@@ -1,0 +1,14 @@
+# Bun configuration for AeroTUI
+
+# Preload SolidJS JSX transform (only for development/bun run)
+preload = ["@opentui/solid/preload"]
+
+# Development settings
+[install]
+# Use lockfile for reproducible builds
+frozenLockfile = false
+
+[test]
+# Test configuration
+coverage = true
+coverageDir = "coverage"
