@@ -177,6 +177,15 @@ function GitStatusPanel(props: {
 	onRefresh: () => void;
 }) {
 	useKeyboard((key) => {
+		// Block when overlays are open
+		if (
+			state.settingsOpen ||
+			state.helpOpen ||
+			state.commandPaletteOpen ||
+			state.exportOpen
+		)
+			return;
+
 		if (state.focusedPanel !== "browser" || state.activeTab !== "git") return;
 
 		if (key.name === "r") {
@@ -432,8 +441,16 @@ export function GitTab() {
 
 	// Global keyboard handler for Git tab
 	useKeyboard((key) => {
+		// Block when overlays are open
+		if (
+			state.settingsOpen ||
+			state.helpOpen ||
+			state.commandPaletteOpen ||
+			state.exportOpen
+		)
+			return;
+
 		if (state.activeTab !== "git") return;
-		if (state.commandPaletteOpen || state.helpOpen) return;
 
 		switch (key.name) {
 			case "g":

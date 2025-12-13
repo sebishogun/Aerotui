@@ -6,6 +6,7 @@
 import { existsSync, unlinkSync } from "node:fs";
 import { type Subprocess, spawn } from "bun";
 import { exportAirfoilDat } from "../../core/airfoil";
+import { parseAirfoilDat } from "../../core/airfoil";
 import type {
 	Airfoil,
 	BoundaryLayerData,
@@ -25,7 +26,6 @@ import {
 	PANEL_PRESETS,
 	type RetryStrategy,
 } from "../../core/types";
-import { parseAirfoilDat } from "../../core/airfoil";
 
 // =============================================================================
 // Types
@@ -281,7 +281,7 @@ export class XfoilWrapper {
 		cmds.push("PANE");
 		cmds.push("OPER");
 		cmds.push(`VISC ${conditions.Re}`);
-		if (conditions.Mach) cmds.push(`MACH ${conditions.Mach}`);
+		if (conditions.Mach != null) cmds.push(`MACH ${conditions.Mach}`);
 		cmds.push(`ITER ${maxIterations}`);
 
 		// Transition parameters
@@ -393,7 +393,7 @@ export class XfoilWrapper {
 		cmds.push("PANE");
 		cmds.push("OPER");
 		cmds.push(`VISC ${Re}`);
-		if (options.Mach) cmds.push(`MACH ${options.Mach}`);
+		if (options.Mach != null) cmds.push(`MACH ${options.Mach}`);
 		cmds.push(`ITER ${this.config.maxIterations}`);
 
 		// Viscous parameters
@@ -510,7 +510,12 @@ export class XfoilWrapper {
 			dumpFile,
 		);
 		await this.execute(commands);
-		const blData = await this.parseDumpFile(dumpFile, alpha, Re, options.Mach ?? 0);
+		const blData = await this.parseDumpFile(
+			dumpFile,
+			alpha,
+			Re,
+			options.Mach ?? 0,
+		);
 
 		// Clean up temp file
 		try {
@@ -554,11 +559,15 @@ export class XfoilWrapper {
 		cmds.push("PANE");
 		cmds.push("OPER");
 		cmds.push(`VISC ${Re}`);
-		if (options.Mach) cmds.push(`MACH ${options.Mach}`);
+		if (options.Mach != null) cmds.push(`MACH ${options.Mach}`);
 		cmds.push(`ITER ${this.config.maxIterations}`);
 
 		// Viscous parameters
-		if (options.Ncrit !== undefined || options.xtrTop !== undefined || options.xtrBot !== undefined) {
+		if (
+			options.Ncrit !== undefined ||
+			options.xtrTop !== undefined ||
+			options.xtrBot !== undefined
+		) {
 			cmds.push("VPAR");
 			if (options.Ncrit !== undefined) cmds.push(`N ${options.Ncrit}`);
 			if (options.xtrTop !== undefined || options.xtrBot !== undefined) {
@@ -787,7 +796,8 @@ export class XfoilWrapper {
 			params.numPanels !== DEFAULT_PANEL_PARAMETERS.numPanels ||
 			params.bunching !== DEFAULT_PANEL_PARAMETERS.bunching ||
 			params.teLeDensityRatio !== DEFAULT_PANEL_PARAMETERS.teLeDensityRatio ||
-			params.refinedAreaLocation !== DEFAULT_PANEL_PARAMETERS.refinedAreaLocation
+			params.refinedAreaLocation !==
+				DEFAULT_PANEL_PARAMETERS.refinedAreaLocation
 		) {
 			cmds.push("PPAR");
 			cmds.push(`N ${params.numPanels}`);
@@ -1080,9 +1090,7 @@ export class XfoilWrapper {
 				coordinates: parsed.coordinates,
 			};
 		} catch (error) {
-			throw new Error(
-				`Failed to parse inverse design result: ${error}`,
-			);
+			throw new Error(`Failed to parse inverse design result: ${error}`);
 		}
 	}
 
@@ -1103,7 +1111,7 @@ export class XfoilWrapper {
 
 			// Find closest point in achieved
 			let closestIdx = 0;
-			let minDist = Infinity;
+			let minDist = Number.POSITIVE_INFINITY;
 			for (let j = 0; j < achieved.x.length; j++) {
 				const dist = Math.abs(achieved.x[j] - targetX);
 				if (dist < minDist) {
@@ -1126,7 +1134,7 @@ export class XfoilWrapper {
 
 			// Find closest point in achieved
 			let closestIdx = 0;
-			let minDist = Infinity;
+			let minDist = Number.POSITIVE_INFINITY;
 			for (let j = 0; j < achieved.x.length; j++) {
 				const dist = Math.abs(achieved.x[j] - targetX);
 				if (dist < minDist) {
@@ -1142,7 +1150,9 @@ export class XfoilWrapper {
 			}
 		}
 
-		return count > 0 ? Math.sqrt(sumSquaredError / count) : Infinity;
+		return count > 0
+			? Math.sqrt(sumSquaredError / count)
+			: Number.POSITIVE_INFINITY;
 	}
 
 	/**
@@ -1180,7 +1190,7 @@ export class XfoilWrapper {
 
 		// Set viscous parameters
 		cmds.push(`VISC ${conditions.Re}`);
-		if (conditions.Mach) cmds.push(`MACH ${conditions.Mach}`);
+		if (conditions.Mach != null) cmds.push(`MACH ${conditions.Mach}`);
 		cmds.push(`ITER ${this.config.maxIterations}`);
 
 		// Set transition parameters
@@ -1244,7 +1254,7 @@ export class XfoilWrapper {
 		cmds.push("PANE");
 		cmds.push("OPER");
 		cmds.push(`VISC ${Re}`);
-		if (options.Mach) cmds.push(`MACH ${options.Mach}`);
+		if (options.Mach != null) cmds.push(`MACH ${options.Mach}`);
 		cmds.push(`ITER ${this.config.maxIterations}`);
 
 		// Viscous parameters
@@ -1304,7 +1314,7 @@ export class XfoilWrapper {
 		cmds.push("PANE");
 		cmds.push("OPER");
 		cmds.push(`VISC ${Re}`);
-		if (options.Mach) cmds.push(`MACH ${options.Mach}`);
+		if (options.Mach != null) cmds.push(`MACH ${options.Mach}`);
 		cmds.push(`ITER ${this.config.maxIterations}`);
 
 		// Viscous parameters
@@ -1541,14 +1551,16 @@ export class XfoilWrapper {
 
 		// Track convergence failures from XFOIL output
 		const failedAlphas: number[] = [];
-		const convergenceFailPattern = /VISCAL.*Convergence failed.*alpha\s*=\s*([-\d.]+)/gi;
+		const convergenceFailPattern =
+			/VISCAL.*Convergence failed.*alpha\s*=\s*([-\d.]+)/gi;
 		let match: RegExpExecArray | null;
 		while ((match = convergenceFailPattern.exec(output)) !== null) {
 			failedAlphas.push(Number.parseFloat(match[1]));
 		}
 
 		// Also check for "Point not converged" messages
-		const pointNotConvergedPattern = /Point not converged.*at.*alpha\s*=\s*([-\d.]+)/gi;
+		const pointNotConvergedPattern =
+			/Point not converged.*at.*alpha\s*=\s*([-\d.]+)/gi;
 		while ((match = pointNotConvergedPattern.exec(output)) !== null) {
 			const alpha = Number.parseFloat(match[1]);
 			if (!failedAlphas.includes(alpha)) {
@@ -1592,9 +1604,8 @@ export class XfoilWrapper {
 		// Calculate expected points from alpha range if provided
 		let totalPoints = points.length + failedAlphas.length;
 		if (alphaRange) {
-			const expectedCount = Math.floor(
-				(alphaRange.end - alphaRange.start) / alphaRange.step,
-			) + 1;
+			const expectedCount =
+				Math.floor((alphaRange.end - alphaRange.start) / alphaRange.step) + 1;
 			totalPoints = Math.max(totalPoints, expectedCount);
 		}
 
@@ -1815,9 +1826,7 @@ export function shiftCpDistribution(
 /**
  * Create a target Cp distribution from an existing Cp result
  */
-export function cpToTargetCp(
-	cp: CpDistribution,
-): TargetCpDistribution {
+export function cpToTargetCp(cp: CpDistribution): TargetCpDistribution {
 	return {
 		xUpper: [...cp.x],
 		cpUpper: [...cp.cpUpper],

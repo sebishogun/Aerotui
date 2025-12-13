@@ -5,7 +5,7 @@
  * for terminal display.
  */
 
-import type { Airfoil, Polar, AeroResult } from "../core/types";
+import type { AeroResult, Airfoil, Polar } from "../core/types";
 
 // =============================================================================
 // Character Sets

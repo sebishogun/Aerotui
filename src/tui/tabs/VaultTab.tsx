@@ -52,6 +52,15 @@ function PolarBrowserPanel(props: {
 	onRefresh: () => void;
 }) {
 	useKeyboard((key) => {
+		// Block when overlays are open
+		if (
+			state.settingsOpen ||
+			state.helpOpen ||
+			state.commandPaletteOpen ||
+			state.exportOpen
+		)
+			return;
+
 		if (state.focusedPanel !== "browser" || state.activeTab !== "vault") return;
 
 		switch (key.name) {
@@ -273,6 +282,15 @@ function VaultActionsPanel(props: {
 	onTogglePin: () => void;
 }) {
 	useKeyboard((key) => {
+		// Block when overlays are open
+		if (
+			state.settingsOpen ||
+			state.helpOpen ||
+			state.commandPaletteOpen ||
+			state.exportOpen
+		)
+			return;
+
 		if (state.focusedPanel !== "results" || state.activeTab !== "vault") return;
 
 		switch (key.name) {

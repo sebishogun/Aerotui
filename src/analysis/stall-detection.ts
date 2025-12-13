@@ -7,7 +7,7 @@
  * - Stall severity (gentle, moderate, sharp)
  */
 
-import type { Polar, StallCharacteristics, AeroResult } from "../core/types";
+import type { AeroResult, Polar, StallCharacteristics } from "../core/types";
 
 // =============================================================================
 // Constants
@@ -188,9 +188,7 @@ function determineStallSeverity(
 		const rangePoint = points[rangeEnd];
 		const totalAlphaDiff = rangePoint.alpha - preStall.alpha;
 		clDropRate =
-			totalAlphaDiff !== 0
-				? (preStall.CL - rangePoint.CL) / totalAlphaDiff
-				: 0;
+			totalAlphaDiff !== 0 ? (preStall.CL - rangePoint.CL) / totalAlphaDiff : 0;
 	} else {
 		clDropRate = (preStall.CL - stall.CL) / alphaDiff;
 	}
@@ -251,10 +249,7 @@ export function detectPreStallWarnings(
 			const cdGrowthBefore = prev.CD - prevPrev.CD;
 			const cdGrowthCurrent = curr.CD - prev.CD;
 
-			if (
-				cdGrowthCurrent > cdGrowthBefore * 2 &&
-				cdGrowthCurrent > 0.002
-			) {
+			if (cdGrowthCurrent > cdGrowthBefore * 2 && cdGrowthCurrent > 0.002) {
 				warnings.push({
 					alpha: curr.alpha,
 					indicator: "CD acceleration",
@@ -321,8 +316,7 @@ export function estimatePostStallLift(
 		if (sorted[i].alpha <= alpha && sorted[i + 1].alpha >= alpha) {
 			// Linear interpolation
 			const t =
-				(alpha - sorted[i].alpha) /
-				(sorted[i + 1].alpha - sorted[i].alpha);
+				(alpha - sorted[i].alpha) / (sorted[i + 1].alpha - sorted[i].alpha);
 			return sorted[i].CL + t * (sorted[i + 1].CL - sorted[i].CL);
 		}
 	}

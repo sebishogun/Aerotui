@@ -14,24 +14,27 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 
 import {
-	createAirfoil,
-	generateNACA4,
-	exportAirfoilDat,
-} from "../core/airfoil";
-import { analyze, generatePolar, analyzePolar } from "../core/polar";
+	detectStall,
+	getStallAnalysisSummary,
+} from "../analysis/stall-detection";
+import { validateAeroResult, validatePolar } from "../analysis/validation";
 import {
 	XfoilWrapper,
-	getBoundaryLayerData,
+	analyzeInviscid,
+	cpToTargetCp,
 	designWithMdes,
 	designWithQdes,
 	generateCLPolarWithXfoil,
-	analyzeInviscid,
-	cpToTargetCp,
+	getBoundaryLayerData,
 	scaleCpDistribution,
 } from "../analysis/xfoil/wrapper";
-import { validateAeroResult, validatePolar } from "../analysis/validation";
-import { detectStall, getStallAnalysisSummary } from "../analysis/stall-detection";
-import type { Airfoil, KulfanParameters, EngineType } from "../core/types";
+import {
+	createAirfoil,
+	exportAirfoilDat,
+	generateNACA4,
+} from "../core/airfoil";
+import { analyze, analyzePolar, generatePolar } from "../core/polar";
+import type { Airfoil, EngineType, KulfanParameters } from "../core/types";
 
 // =============================================================================
 // Server Setup
@@ -57,16 +60,39 @@ server.tool(
 		Re: z.number().describe("Reynolds number"),
 		Mach: z.number().optional().describe("Mach number (default: 0)"),
 		Ncrit: z.number().optional().describe("Transition N-factor (default: 9)"),
-		xtr_top: z.number().optional().describe("Force upper transition location (0-1)"),
-		xtr_bot: z.number().optional().describe("Force lower transition location (0-1)"),
+		xtr_top: z
+			.number()
+			.optional()
+			.describe("Force upper transition location (0-1)"),
+		xtr_bot: z
+			.number()
+			.optional()
+			.describe("Force lower transition location (0-1)"),
 		engine: z
 			.enum(["auto", "neuralfoil", "xfoil", "analytical"])
 			.optional()
 			.describe("Analysis engine"),
-		fallback: z.boolean().optional().describe("Enable NeuralFoil fallback on XFOIL failure"),
-		validate: z.boolean().optional().describe("Validate results for physical plausibility"),
+		fallback: z
+			.boolean()
+			.optional()
+			.describe("Enable NeuralFoil fallback on XFOIL failure"),
+		validate: z
+			.boolean()
+			.optional()
+			.describe("Validate results for physical plausibility"),
 	},
-	async ({ airfoil, alpha, Re, Mach = 0, Ncrit = 9, xtr_top, xtr_bot, engine = "auto", fallback = false, validate = false }) => {
+	async ({
+		airfoil,
+		alpha,
+		Re,
+		Mach = 0,
+		Ncrit = 9,
+		xtr_top,
+		xtr_bot,
+		engine = "auto",
+		fallback = false,
+		validate = false,
+	}) => {
 		try {
 			// Create airfoil from specification
 			const airfoilObj = createAirfoil(airfoil);
@@ -377,7 +403,9 @@ server.tool(
 
 			if (!result.cpDistribution) {
 				return {
-					content: [{ type: "text", text: "Error: Cp distribution not available" }],
+					content: [
+						{ type: "text", text: "Error: Cp distribution not available" },
+					],
 					isError: true,
 				};
 			}
@@ -486,10 +514,21 @@ server.tool(
 	"inverse_design",
 	{
 		airfoil: z.string().describe("Baseline airfoil for inverse design"),
-		mode: z.enum(["mdes", "qdes"]).describe("Design mode: mdes (full inverse) or qdes (mixed inverse)"),
-		alpha: z.number().optional().describe("Design angle of attack (default: 5)"),
-		Re: z.number().optional().describe("Reynolds number for baseline Cp (default: 1e6)"),
-		cp_scale: z.number().optional().describe("Scale factor for target Cp (default: 1.0)"),
+		mode: z
+			.enum(["mdes", "qdes"])
+			.describe("Design mode: mdes (full inverse) or qdes (mixed inverse)"),
+		alpha: z
+			.number()
+			.optional()
+			.describe("Design angle of attack (default: 5)"),
+		Re: z
+			.number()
+			.optional()
+			.describe("Reynolds number for baseline Cp (default: 1e6)"),
+		cp_scale: z
+			.number()
+			.optional()
+			.describe("Scale factor for target Cp (default: 1.0)"),
 	},
 	async ({ airfoil, mode, alpha = 5, Re = 1e6, cp_scale = 1.0 }) => {
 		try {
@@ -508,14 +547,14 @@ server.tool(
 
 			// Create target Cp (optionally scaled)
 			const baseCp = cpToTargetCp(baseline.cpDistribution);
-			const targetCp = cp_scale !== 1.0
-				? scaleCpDistribution(baseCp, cp_scale)
-				: baseCp;
+			const targetCp =
+				cp_scale !== 1.0 ? scaleCpDistribution(baseCp, cp_scale) : baseCp;
 
 			// Run design
-			const result = mode === "mdes"
-				? await designWithMdes(airfoilObj, targetCp, Re)
-				: await designWithQdes(airfoilObj, targetCp, Re);
+			const result =
+				mode === "mdes"
+					? await designWithMdes(airfoilObj, targetCp, Re)
+					: await designWithQdes(airfoilObj, targetCp, Re);
 
 			const text = `
 Inverse Design Result: ${mode.toUpperCase()}
@@ -587,8 +626,14 @@ server.tool(
 	{
 		airfoil: z.string().describe("NACA designation or airfoil name"),
 		Re: z.number().describe("Reynolds number"),
-		alpha_start: z.number().optional().describe("Starting alpha for polar (default: -2)"),
-		alpha_end: z.number().optional().describe("Ending alpha for polar (default: 20)"),
+		alpha_start: z
+			.number()
+			.optional()
+			.describe("Starting alpha for polar (default: -2)"),
+		alpha_end: z
+			.number()
+			.optional()
+			.describe("Ending alpha for polar (default: 20)"),
 	},
 	async ({ airfoil, Re, alpha_start = -2, alpha_end = 20 }) => {
 		try {
@@ -606,14 +651,18 @@ server.tool(
 
 			const text = `
 ${summary}
-${stall ? `
+${
+	stall
+		? `
 Stall Details:
   Type: ${stall.stallType}
   Severity: ${stall.severity}
   Alpha: ${stall.stallAlpha.toFixed(1)}°
   CL at stall: ${stall.stallCL.toFixed(3)}
   CL_max (prior): ${stall.clMaxPrior.toFixed(3)}
-` : "No stall detected in range."}
+`
+		: "No stall detected in range."
+}
 `.trim();
 
 			return {
@@ -639,7 +688,14 @@ server.tool(
 		cl_step: z.number().optional().describe("CL step (default: 0.1)"),
 		Mach: z.number().optional().describe("Mach number (default: 0)"),
 	},
-	async ({ airfoil, Re, cl_start = 0, cl_end = 1.5, cl_step = 0.1, Mach = 0 }) => {
+	async ({
+		airfoil,
+		Re,
+		cl_start = 0,
+		cl_end = 1.5,
+		cl_step = 0.1,
+		Mach = 0,
+	}) => {
 		try {
 			const airfoilObj = createAirfoil(airfoil);
 

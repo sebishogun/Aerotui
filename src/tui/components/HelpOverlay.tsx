@@ -2,10 +2,10 @@
  * Help overlay component showing keybindings and documentation
  */
 
-import { For, Show, createSignal } from "solid-js";
-import { useKeyboard } from "@opentui/solid";
 import { TextAttributes } from "@opentui/core";
-import { state, closeHelp } from "../stores/appStore";
+import { useKeyboard } from "@opentui/solid";
+import { For, Show, createSignal } from "solid-js";
+import { closeHelp, state } from "../stores/appStore";
 
 // =============================================================================
 // Keybinding Data

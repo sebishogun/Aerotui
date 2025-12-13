@@ -3,10 +3,10 @@
  * Fixed to ensure proper alignment on initial render
  */
 
-import { For, createMemo } from "solid-js";
 import { TextAttributes } from "@opentui/core";
-import { state } from "../stores/appStore";
+import { For, createMemo } from "solid-js";
 import type { TabId } from "../../core/types";
+import { state } from "../stores/appStore";
 
 // =============================================================================
 // Types

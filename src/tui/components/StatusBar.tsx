@@ -2,8 +2,8 @@
  * Status bar component showing mode, hints, and status
  */
 
-import { Show, createMemo } from "solid-js";
 import { TextAttributes } from "@opentui/core";
+import { Show, createMemo } from "solid-js";
 import { state } from "../stores/appStore";
 
 // =============================================================================

@@ -4,7 +4,14 @@
 
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard, useRenderer } from "@opentui/solid";
-import { For, Show, createEffect, createMemo, createSignal, onMount } from "solid-js";
+import {
+	For,
+	Show,
+	createEffect,
+	createMemo,
+	createSignal,
+	onMount,
+} from "solid-js";
 import type { TabId } from "../core/types";
 import { RE_PRESETS } from "../core/types";
 import {
@@ -40,6 +47,7 @@ import {
 	setActiveTab,
 	setAlphaRange,
 	setEngine,
+	setInputMode,
 	setMach,
 	setNcrit,
 	setReynolds,
@@ -59,7 +67,13 @@ import { VaultTab } from "./tabs/VaultTab";
 // Analysis Settings Panel
 // =============================================================================
 
-type SettingField = "re" | "alpha_min" | "alpha_max" | "alpha_step" | "mach" | "ncrit";
+type SettingField =
+	| "re"
+	| "alpha_min"
+	| "alpha_max"
+	| "alpha_step"
+	| "mach"
+	| "ncrit";
 
 function AnalysisSettingsPanel() {
 	const settings = () => state.analysisSettings;
@@ -67,6 +81,8 @@ function AnalysisSettingsPanel() {
 	const [selectedReIdx, setSelectedReIdx] = createSignal(
 		RE_PRESETS.findIndex((p) => p.value === settings().Re) ?? 4,
 	);
+	// Editing mode: when true, h/l adjust values instead of switching panels
+	const [editing, setEditing] = createSignal(false);
 
 	// Keep selectedReIdx in sync when settings.Re changes externally
 	createEffect(() => {
@@ -76,67 +92,144 @@ function AnalysisSettingsPanel() {
 		}
 	});
 
-	const fields: SettingField[] = ["re", "alpha_min", "alpha_max", "alpha_step", "mach", "ncrit"];
+	const fields: SettingField[] = [
+		"re",
+		"alpha_min",
+		"alpha_max",
+		"alpha_step",
+		"mach",
+		"ncrit",
+	];
+
+	// Enter/exit editing mode
+	const enterEditing = () => {
+		setEditing(true);
+		setInputMode(true); // Block global h/l panel navigation
+		setStatusMessage("Edit: j/k select field, h/l adjust, Esc exit");
+	};
+
+	const exitEditing = () => {
+		setEditing(false);
+		setInputMode(false);
+		setStatusMessage(null);
+	};
 
 	// Keyboard navigation for settings
 	useKeyboard((key) => {
-		if (state.focusedPanel !== "browser" || state.activeTab !== "analysis")
+		// CRITICAL: Block when ANY overlay is open - they handle their own keys
+		if (
+			state.settingsOpen ||
+			state.helpOpen ||
+			state.commandPaletteOpen ||
+			state.exportOpen
+		) {
 			return;
+		}
+
+		// Only handle keys when in analysis tab's browser panel
+		if (state.focusedPanel !== "browser" || state.activeTab !== "analysis") {
+			// Exit editing if we lose focus
+			if (editing()) exitEditing();
+			return;
+		}
 
 		const field = selectedField();
 		const fieldIdx = fields.indexOf(field);
 
+		// Handle escape to exit editing mode
+		if (key.name === "escape") {
+			if (editing()) {
+				exitEditing();
+				return;
+			}
+		}
+
+		// Handle Enter to enter editing mode (or apply Re preset if already editing)
+		if (key.name === "return") {
+			if (!editing()) {
+				enterEditing();
+				return;
+			}
+			// If editing and on Re field, apply preset immediately
+			if (field === "re") {
+				setReynolds(RE_PRESETS[selectedReIdx()].value);
+				setStatusMessage(
+					`Reynolds set to ${RE_PRESETS[selectedReIdx()].label}`,
+				);
+			}
+			return;
+		}
+
+		// These keys work regardless of editing mode
 		switch (key.name) {
-			// Navigate between fields
+			// Quick toggles always work
+			case "v":
+				setViscousMode(!settings().viscous);
+				setStatusMessage(`Viscous: ${!settings().viscous ? "ON" : "OFF"}`);
+				return;
+			case "n":
+				setEngine("neuralfoil");
+				setStatusMessage("Engine: NeuralFoil");
+				return;
+			case "x":
+				setEngine("xfoil");
+				setStatusMessage("Engine: XFOIL");
+				return;
+		}
+
+		// If NOT editing, only allow Enter to start editing (already handled above)
+		// Don't handle j/k/h/l here - let them pass through to global handler
+		if (!editing()) {
+			return;
+		}
+
+		// EDITING MODE:
+		// j/k (down/up) = navigate fields
+		// h/l (left/right) = decrease/increase values
+		switch (key.name) {
+			// j/k navigates between fields (down/up in list)
 			case "j":
 			case "down":
-				if (field === "re") {
-					// Within Re presets
-					setSelectedReIdx((prev) => Math.min(prev + 1, RE_PRESETS.length - 1));
-				} else {
-					// Move to next field
-					setSelectedField(fields[Math.min(fieldIdx + 1, fields.length - 1)]);
-				}
+				setSelectedField(fields[Math.min(fieldIdx + 1, fields.length - 1)]);
 				break;
 			case "k":
 			case "up":
-				if (field === "re" && selectedReIdx() > 0) {
-					setSelectedReIdx((prev) => Math.max(prev - 1, 0));
-				} else if (field !== "re") {
-					setSelectedField(fields[Math.max(fieldIdx - 1, 0)]);
-				}
-				break;
-			case "tab":
-				// Cycle through fields
-				setSelectedField(fields[(fieldIdx + 1) % fields.length]);
+				setSelectedField(fields[Math.max(fieldIdx - 1, 0)]);
 				break;
 
-			// Adjust values with left/right
+			// h/l adjusts values (left=decrease, right=increase)
 			case "h":
 			case "left":
-				adjustField(field, -1);
+				if (field === "re") {
+					// For Re, h goes to lower Re (higher index in presets since they're sorted high to low)
+					const newIdx = Math.min(selectedReIdx() + 1, RE_PRESETS.length - 1);
+					setSelectedReIdx(newIdx);
+					setReynolds(RE_PRESETS[newIdx].value);
+				} else {
+					adjustField(field, -1);
+				}
 				break;
 			case "l":
 			case "right":
-				adjustField(field, 1);
-				break;
-
-			// Apply Re preset
-			case "return":
 				if (field === "re") {
-					setReynolds(RE_PRESETS[selectedReIdx()].value);
+					// For Re, l goes to higher Re (lower index in presets)
+					const newIdx = Math.max(selectedReIdx() - 1, 0);
+					setSelectedReIdx(newIdx);
+					setReynolds(RE_PRESETS[newIdx].value);
+				} else {
+					adjustField(field, 1);
 				}
 				break;
 
-			// Quick toggles
-			case "v":
-				setViscousMode(!settings().viscous);
-				break;
-			case "n":
-				setEngine("neuralfoil");
-				break;
-			case "x":
-				setEngine("xfoil");
+			case "tab":
+				// Tab cycles through fields
+				if (key.shift) {
+					setSelectedField(
+						fields[(fieldIdx - 1 + fields.length) % fields.length],
+					);
+				} else {
+					setSelectedField(fields[(fieldIdx + 1) % fields.length]);
+				}
 				break;
 		}
 	});
@@ -146,24 +239,16 @@ function AnalysisSettingsPanel() {
 		switch (field) {
 			case "re":
 				setSelectedReIdx((prev) => {
-					const next = Math.max(0, Math.min(prev + dir, RE_PRESETS.length - 1));
+					const next = Math.max(0, Math.min(prev - dir, RE_PRESETS.length - 1));
 					setReynolds(RE_PRESETS[next].value);
 					return next;
 				});
 				break;
 			case "alpha_min":
-				setAlphaRange(
-					Math.max(-20, s.alphaMin + dir),
-					s.alphaMax,
-					s.alphaStep,
-				);
+				setAlphaRange(Math.max(-20, s.alphaMin + dir), s.alphaMax, s.alphaStep);
 				break;
 			case "alpha_max":
-				setAlphaRange(
-					s.alphaMin,
-					Math.min(25, s.alphaMax + dir),
-					s.alphaStep,
-				);
+				setAlphaRange(s.alphaMin, Math.min(25, s.alphaMax + dir), s.alphaStep);
 				break;
 			case "alpha_step":
 				setAlphaRange(
@@ -185,9 +270,16 @@ function AnalysisSettingsPanel() {
 
 	return (
 		<box padding={1} flexDirection="column">
-			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
-				Analysis Settings
-			</text>
+			<box flexDirection="row" justifyContent="space-between">
+				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+					Analysis Settings
+				</text>
+				{editing() && (
+					<text fg="#ff8800" attributes={TextAttributes.BOLD}>
+						[EDIT]
+					</text>
+				)}
+			</box>
 			<box height={1} />
 
 			{/* Engine selection */}
@@ -207,50 +299,79 @@ function AnalysisSettingsPanel() {
 			<box height={1} />
 
 			{/* Reynolds */}
-			<text fg={isSelected("re") ? "#ffffff" : "#888888"}>
-				Reynolds: {(settings().Re / 1e6).toFixed(1)}M
+			<text
+				fg={isSelected("re") ? (editing() ? "#ffffff" : "#aaaaaa") : "#888888"}
+			>
+				{isSelected("re") ? ">" : " "} Reynolds:{" "}
+				{(settings().Re / 1e6).toFixed(1)}M{" "}
+				{isSelected("re") && editing() ? "←→" : ""}
 			</text>
-			<Show when={isSelected("re")}>
-				<For each={RE_PRESETS.slice(0, 6)}>
-					{(preset, idx) => (
-						<text
-							fg={
-								preset.value === settings().Re
-									? "#00ff88"
-									: idx() === selectedReIdx()
-										? "#ffffff"
-										: "#555555"
-							}
-						>
-							{idx() === selectedReIdx() ? " >" : "  "} {preset.label}
-						</text>
-					)}
-				</For>
-			</Show>
 
 			{/* Alpha range */}
-			<text fg={isSelected("alpha_min") ? "#ffffff" : "#888888"}>
-				α min: {settings().alphaMin}° {isSelected("alpha_min") ? "◄►" : ""}
+			<text
+				fg={
+					isSelected("alpha_min")
+						? editing()
+							? "#ffffff"
+							: "#aaaaaa"
+						: "#888888"
+				}
+			>
+				{isSelected("alpha_min") ? ">" : " "} α min: {settings().alphaMin}°{" "}
+				{isSelected("alpha_min") && editing() ? "←→" : ""}
 			</text>
-			<text fg={isSelected("alpha_max") ? "#ffffff" : "#888888"}>
-				α max: {settings().alphaMax}° {isSelected("alpha_max") ? "◄►" : ""}
+			<text
+				fg={
+					isSelected("alpha_max")
+						? editing()
+							? "#ffffff"
+							: "#aaaaaa"
+						: "#888888"
+				}
+			>
+				{isSelected("alpha_max") ? ">" : " "} α max: {settings().alphaMax}°{" "}
+				{isSelected("alpha_max") && editing() ? "←→" : ""}
 			</text>
-			<text fg={isSelected("alpha_step") ? "#ffffff" : "#888888"}>
-				α step: {settings().alphaStep}° {isSelected("alpha_step") ? "◄►" : ""}
+			<text
+				fg={
+					isSelected("alpha_step")
+						? editing()
+							? "#ffffff"
+							: "#aaaaaa"
+						: "#888888"
+				}
+			>
+				{isSelected("alpha_step") ? ">" : " "} α step: {settings().alphaStep}°{" "}
+				{isSelected("alpha_step") && editing() ? "←→" : ""}
 			</text>
 
 			{/* Mach */}
-			<text fg={isSelected("mach") ? "#ffffff" : "#888888"}>
-				Mach: {settings().Mach.toFixed(2)} {isSelected("mach") ? "◄►" : ""}
+			<text
+				fg={
+					isSelected("mach") ? (editing() ? "#ffffff" : "#aaaaaa") : "#888888"
+				}
+			>
+				{isSelected("mach") ? ">" : " "} Mach: {settings().Mach.toFixed(2)}{" "}
+				{isSelected("mach") && editing() ? "←→" : ""}
 			</text>
 
 			{/* Ncrit */}
-			<text fg={isSelected("ncrit") ? "#ffffff" : "#888888"}>
-				Ncrit: {settings().Ncrit} {isSelected("ncrit") ? "◄►" : ""}
+			<text
+				fg={
+					isSelected("ncrit") ? (editing() ? "#ffffff" : "#aaaaaa") : "#888888"
+				}
+			>
+				{isSelected("ncrit") ? ">" : " "} Ncrit: {settings().Ncrit}{" "}
+				{isSelected("ncrit") && editing() ? "←→" : ""}
 			</text>
 
 			<box flexGrow={1} />
-			<text fg="#555555">↑↓ field | ←→ adjust | Tab cycle</text>
+			<Show
+				when={editing()}
+				fallback={<text fg="#555555">[Enter] edit | [v]isc [n]f [x]foil</text>}
+			>
+				<text fg="#888888">j/k field | h/l adjust | Esc exit</text>
+			</Show>
 		</box>
 	);
 }
@@ -322,6 +443,15 @@ function AnalysisTab() {
 
 	// Handle keyboard in main panel
 	useKeyboard((key) => {
+		// Block when any overlay is open
+		if (
+			state.settingsOpen ||
+			state.helpOpen ||
+			state.commandPaletteOpen ||
+			state.exportOpen
+		) {
+			return;
+		}
 		if (state.focusedPanel !== "main" || state.activeTab !== "analysis") return;
 
 		switch (key.name) {
@@ -665,9 +795,13 @@ export function App() {
 					const settings = state.analysisSettings;
 					showPolarPlot(
 						state.selectedAirfoil,
-						{ start: settings.alphaMin, end: settings.alphaMax, step: settings.alphaStep },
+						{
+							start: settings.alphaMin,
+							end: settings.alphaMax,
+							step: settings.alphaStep,
+						},
 						settings.Re,
-						{ Mach: settings.Mach, Ncrit: settings.Ncrit }
+						{ Mach: settings.Mach, Ncrit: settings.Ncrit },
 					);
 				}
 				break;
@@ -815,7 +949,8 @@ function ExportDialog() {
 
 				if (content) {
 					// Generate filename based on selected airfoil/polar
-					const baseName = state.selectedAirfoil?.name.replace(/\s+/g, "_") ?? "export";
+					const baseName =
+						state.selectedAirfoil?.name.replace(/\s+/g, "_") ?? "export";
 					const ext = type === "polar" && fmt === "dat" ? "csv" : fmt;
 					const filename = `exports/${baseName}_${type}.${ext}`;
 
@@ -824,7 +959,9 @@ function ExportDialog() {
 						Bun.write(filename, content);
 						setStatusMessage(`Exported to ${filename}`);
 					} catch (err) {
-						setStatusMessage(`Export failed: ${err instanceof Error ? err.message : "Unknown error"}`);
+						setStatusMessage(
+							`Export failed: ${err instanceof Error ? err.message : "Unknown error"}`,
+						);
 					}
 					closeExport();
 				}

@@ -12,8 +12,14 @@
  */
 
 import { type ChildProcess, spawn as nodeSpawn } from "node:child_process";
-import { existsSync, writeFileSync, unlinkSync, renameSync, copyFileSync } from "node:fs";
-import { join, dirname, resolve } from "node:path";
+import {
+	copyFileSync,
+	existsSync,
+	renameSync,
+	unlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { exportAirfoilDat } from "../core/airfoil";
 import type { Airfoil, Polar } from "../core/types";
 
@@ -128,10 +134,7 @@ export class XfoilGraphics {
 			this.process.stdout?.on("data", (data: Buffer) => {
 				startupOutput += data.toString();
 				// XFOIL is ready when we see the prompt
-				if (
-					startupOutput.includes("XFOIL") ||
-					startupOutput.includes("c>")
-				) {
+				if (startupOutput.includes("XFOIL") || startupOutput.includes("c>")) {
 					this.isReady = true;
 					resolve(true);
 				}
@@ -141,9 +144,9 @@ export class XfoilGraphics {
 				console.error("XFOIL stderr:", data.toString());
 			});
 
-		this.process.on("close", () => {
-			this.process = null;
-			this.isReady = false;
+			this.process.on("close", () => {
+				this.process = null;
+				this.isReady = false;
 				// Clean up temp files
 				for (const f of this.tempFiles) {
 					try {
@@ -225,7 +228,7 @@ export class XfoilGraphics {
 
 		// Set viscous parameters
 		this.sendCommand(`VISC ${Re}`);
-		if (options.Mach) this.sendCommand(`MACH ${options.Mach}`);
+		if (options.Mach != null) this.sendCommand(`MACH ${options.Mach}`);
 
 		// Set transition
 		if (options.Ncrit) {
@@ -243,6 +246,7 @@ export class XfoilGraphics {
 
 	/**
 	 * Plot polar (runs sequence and plots)
+	 * The graphics window stays open for user interaction
 	 */
 	async plotPolar(
 		airfoil: Airfoil | string,
@@ -255,7 +259,7 @@ export class XfoilGraphics {
 		// Enter OPER mode
 		this.sendCommand("OPER");
 		this.sendCommand(`VISC ${Re}`);
-		if (options.Mach) this.sendCommand(`MACH ${options.Mach}`);
+		if (options.Mach != null) this.sendCommand(`MACH ${options.Mach}`);
 
 		if (options.Ncrit) {
 			this.sendCommand("VPAR");
@@ -263,22 +267,47 @@ export class XfoilGraphics {
 			this.sendCommand("");
 		}
 
+		// Set iterations for better convergence
+		this.sendCommand("ITER 100");
+
 		// Enable polar accumulation
 		this.sendCommand("PACC");
 		this.sendCommand(""); // No save file
 		this.sendCommand(""); // No dump file
+
+		// Calculate expected time: ~100-200ms per alpha point
+		const numPoints =
+			Math.ceil((alphaRange.end - alphaRange.start) / alphaRange.step) + 1;
+		const estimatedTime = Math.max(2000, numPoints * 150); // At least 2s, plus 150ms per point
 
 		// Run alpha sequence
 		this.sendCommand(
 			`ASEQ ${alphaRange.start} ${alphaRange.end} ${alphaRange.step}`,
 		);
 
+		// Wait for ASEQ to complete - XFOIL needs time to compute each point
+		await new Promise((resolve) => setTimeout(resolve, estimatedTime));
+
 		// Disable polar accumulation
 		this.sendCommand("PACC");
 
-		// Plot the polar
+		// Small delay before plotting
+		await new Promise((resolve) => setTimeout(resolve, 200));
+
+		// Plot the polar - PPLO opens a submenu
 		this.sendCommand("PPLO");
-		this.sendCommand("1"); // Plot polar 1
+
+		// Wait for menu to appear
+		await new Promise((resolve) => setTimeout(resolve, 100));
+
+		// Select polar 1 to plot
+		this.sendCommand("1");
+
+		// Wait for plot to render
+		await new Promise((resolve) => setTimeout(resolve, 500));
+
+		// The graphics window now stays open
+		// User can interact with it (zoom, etc.) or close with 'q'
 	}
 
 	/**
@@ -294,7 +323,7 @@ export class XfoilGraphics {
 
 		this.sendCommand("OPER");
 		this.sendCommand(`VISC ${Re}`);
-		if (options.Mach) this.sendCommand(`MACH ${options.Mach}`);
+		if (options.Mach != null) this.sendCommand(`MACH ${options.Mach}`);
 
 		if (options.Ncrit) {
 			this.sendCommand("VPAR");
@@ -322,7 +351,7 @@ export class XfoilGraphics {
 
 		this.sendCommand("OPER");
 		this.sendCommand(`VISC ${Re}`);
-		if (options.Mach) this.sendCommand(`MACH ${options.Mach}`);
+		if (options.Mach != null) this.sendCommand(`MACH ${options.Mach}`);
 
 		if (options.Ncrit) {
 			this.sendCommand("VPAR");
@@ -352,7 +381,7 @@ export class XfoilGraphics {
 		// GDES shows geometry with plot
 		this.sendCommand("GDES");
 		this.sendCommand("PLOT");
-		
+
 		// Stay in GDES mode - window remains open
 		// User can interact with XFOIL window directly
 		// Window closes when user presses 'q' in XFOIL or we call close()
@@ -482,7 +511,9 @@ export function isXfoilInstalled(): boolean {
 export function getXfoilGraphics(): XfoilGraphics {
 	if (!globalGraphics) {
 		if (!isXfoilInstalled()) {
-			throw new Error("XFOIL is not installed. Install it with: sudo apt install xfoil");
+			throw new Error(
+				"XFOIL is not installed. Install it with: sudo apt install xfoil",
+			);
 		}
 		globalGraphics = new XfoilGraphics();
 	}

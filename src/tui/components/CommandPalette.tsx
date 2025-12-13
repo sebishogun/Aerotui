@@ -2,21 +2,21 @@
  * Command palette component (fuzzy search for commands)
  */
 
-import { createSignal, createMemo, For, Show } from "solid-js";
 import { useKeyboard } from "@opentui/solid";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import type { TabId } from "../../core/types";
 import { useSearch } from "../hooks/useSearch";
 import {
-	state,
 	closeCommandPalette,
-	setActiveTab,
-	toggleHelp,
-	runQuickAnalysis,
-	runPolarAnalysis,
 	openExport,
 	openSettings,
+	runPolarAnalysis,
+	runQuickAnalysis,
+	setActiveTab,
 	setStatusMessage,
+	state,
+	toggleHelp,
 } from "../stores/appStore";
-import type { TabId } from "../../core/types";
 
 // =============================================================================
 // Command Types
@@ -127,7 +127,9 @@ const COMMANDS: Command[] = [
 			}
 			// Set engine to XFOIL and run analysis
 			setActiveTab("analysis");
-			setStatusMessage("Switching to analysis tab - use 'x' for XFOIL analysis");
+			setStatusMessage(
+				"Switching to analysis tab - use 'x' for XFOIL analysis",
+			);
 		},
 	},
 
@@ -151,7 +153,9 @@ const COMMANDS: Command[] = [
 		category: "Airfoil",
 		action: () => {
 			setActiveTab("airfoils");
-			setStatusMessage("Use airfoils browser to load files from airfoils/ directory");
+			setStatusMessage(
+				"Use airfoils browser to load files from airfoils/ directory",
+			);
 		},
 	},
 	{

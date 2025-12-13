@@ -5,8 +5,8 @@
  * Useful for batch analysis across multiple Reynolds numbers or airfoils.
  */
 
-import { XfoilWrapper, type XfoilFlowConditions } from "./wrapper";
-import type { Airfoil, AeroResult, Polar } from "../../core/types";
+import type { AeroResult, Airfoil, Polar } from "../../core/types";
+import { type XfoilFlowConditions, XfoilWrapper } from "./wrapper";
 
 // =============================================================================
 // Types

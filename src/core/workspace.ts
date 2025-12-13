@@ -9,13 +9,13 @@
  */
 
 import type {
+	AeroResult,
 	Airfoil,
 	AirfoilCoordinates,
+	AnalysisSettings,
+	CpDistribution,
 	KulfanParameters,
 	Polar,
-	AeroResult,
-	CpDistribution,
-	AnalysisSettings,
 } from "./types";
 
 // =============================================================================

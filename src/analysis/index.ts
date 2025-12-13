@@ -38,11 +38,11 @@ export {
 } from "./xfoil/pool";
 
 import type {
-	Airfoil,
 	AeroResult,
+	Airfoil,
+	AnalysisConfig,
 	Polar,
 	PolarCharacteristics,
-	AnalysisConfig,
 } from "../core/types";
 import { NeuralFoilEngine } from "./neuralfoil/engine";
 

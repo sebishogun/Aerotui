@@ -2,20 +2,20 @@
  * Navigation hooks for vim-style keyboard navigation
  */
 
-import { createSignal, onCleanup } from "solid-js";
-import { useKeyboard } from "@opentui/solid";
 import type { KeyEvent } from "@opentui/core";
+import { useKeyboard } from "@opentui/solid";
+import { createSignal, onCleanup } from "solid-js";
+import type { TabId } from "../../core/types";
 import {
-	setActiveTab,
-	nextTab,
-	prevTab,
 	cycleFocusLeft,
 	cycleFocusRight,
+	nextTab,
+	prevTab,
+	setActiveTab,
+	state,
 	toggleCommandPalette,
 	toggleHelp,
-	state,
 } from "../stores/appStore";
-import type { TabId } from "../../core/types";
 
 // =============================================================================
 // Types

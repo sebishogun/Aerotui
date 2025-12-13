@@ -95,14 +95,10 @@ export function validateAeroResult(
 
 	// Transition location checks
 	if (result.Top_Xtr < LIMITS.XTR_MIN || result.Top_Xtr > LIMITS.XTR_MAX) {
-		warnings.push(
-			`Top_Xtr=${result.Top_Xtr.toFixed(3)} outside [0, 1] range`,
-		);
+		warnings.push(`Top_Xtr=${result.Top_Xtr.toFixed(3)} outside [0, 1] range`);
 	}
 	if (result.Bot_Xtr < LIMITS.XTR_MIN || result.Bot_Xtr > LIMITS.XTR_MAX) {
-		warnings.push(
-			`Bot_Xtr=${result.Bot_Xtr.toFixed(3)} outside [0, 1] range`,
-		);
+		warnings.push(`Bot_Xtr=${result.Bot_Xtr.toFixed(3)} outside [0, 1] range`);
 	}
 
 	// L/D sanity check
@@ -132,7 +128,10 @@ export function validateAeroResult(
 	}
 
 	// Confidence check for NeuralFoil results
-	if (result.source === "neuralfoil" && result.analysis_confidence !== undefined) {
+	if (
+		result.source === "neuralfoil" &&
+		result.analysis_confidence !== undefined
+	) {
 		if (result.analysis_confidence < 0.5) {
 			warnings.push(
 				`Low NeuralFoil confidence: ${(result.analysis_confidence * 100).toFixed(0)}%`,
@@ -359,10 +358,8 @@ export function polarQualityScore(polar: Polar): number {
 	// Deduct for NeuralFoil low confidence
 	if (polar.source === "neuralfoil") {
 		const avgConfidence =
-			polar.points.reduce(
-				(sum, p) => sum + (p.analysis_confidence ?? 1),
-				0,
-			) / polar.points.length;
+			polar.points.reduce((sum, p) => sum + (p.analysis_confidence ?? 1), 0) /
+			polar.points.length;
 		if (avgConfidence < 0.8) {
 			score -= (0.8 - avgConfidence) * 0.5;
 		}
