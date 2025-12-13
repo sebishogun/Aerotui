@@ -1,15 +1,15 @@
 /**
  * AeroTUI - Terminal User Interface for Aerodynamic Analysis
- * 
+ *
  * Entry point for the TUI application.
- * 
+ *
  * Usage:
  *   bun run src/index.tsx
  *   bun run dev
  */
 
-import { render } from '@opentui/solid';
-import { App } from './tui/App';
+import { render } from "@opentui/solid";
+import { App } from "./tui/App";
 
 // =============================================================================
 // Startup Banner
@@ -29,17 +29,17 @@ const BANNER = `
 // =============================================================================
 
 async function main() {
-  // Show banner in debug mode
-  if (process.env.DEBUG) {
-    console.log(BANNER);
-  }
-  
-  // Render the app
-  render(App);
+	// Show banner in debug mode
+	if (process.env.DEBUG) {
+		console.log(BANNER);
+	}
+
+	// Render the app
+	render(App);
 }
 
 // Run the application
 main().catch((error) => {
-  console.error('Failed to start AeroTUI:', error);
-  process.exit(1);
+	console.error("Failed to start AeroTUI:", error);
+	process.exit(1);
 });

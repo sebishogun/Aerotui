@@ -3,51 +3,105 @@
  * Subprocess-based interface to XFOIL for high-fidelity analysis
  */
 
-import { spawn, type Subprocess } from 'bun';
-import { existsSync } from 'fs';
-import type { Airfoil, FlowConditions } from '../../core/types';
-import { exportAirfoilDat } from '../../core/airfoil';
+import { existsSync, unlinkSync } from "node:fs";
+import { type Subprocess, spawn } from "bun";
+import { exportAirfoilDat } from "../../core/airfoil";
+import type {
+	Airfoil,
+	BoundaryLayerData,
+	BoundaryLayerPoint,
+	CpDistribution,
+	FlowConditions,
+	InverseDesignResult,
+	MdesOptions,
+	PanelParameters,
+	QdesOptions,
+	SeparationInfo,
+	TargetCpDistribution,
+} from "../../core/types";
+import {
+	DEFAULT_PANEL_PARAMETERS,
+	DEFAULT_RETRY_STRATEGY,
+	PANEL_PRESETS,
+	type RetryStrategy,
+} from "../../core/types";
+import { parseAirfoilDat } from "../../core/airfoil";
 
 // =============================================================================
 // Types
 // =============================================================================
 
 export interface XfoilConfig {
-  /** Path to XFOIL binary */
-  binary?: string;
-  /** Timeout in milliseconds */
-  timeout?: number;
-  /** Maximum viscous iterations */
-  maxIterations?: number;
+	/** Path to XFOIL binary */
+	binary?: string;
+	/** Timeout in milliseconds */
+	timeout?: number;
+	/** Maximum viscous iterations */
+	maxIterations?: number;
+	/** Default panel parameters */
+	panelParams?: PanelParameters;
 }
 
 export interface XfoilFlowConditions {
-  alpha?: number;
-  cl?: number;
-  Re: number;
-  Mach?: number;
-  Ncrit?: number;
-  xtrTop?: number;
-  xtrBot?: number;
+	alpha?: number;
+	cl?: number;
+	Re: number;
+	Mach?: number;
+	Ncrit?: number;
+	xtrTop?: number;
+	xtrBot?: number;
+	/** Panel parameters override */
+	panelParams?: PanelParameters;
+	/** Retry strategy for failed convergence */
+	retryStrategy?: RetryStrategy;
+	/** Enable BL initialization from easier alpha */
+	useBLINI?: boolean;
+	/** Alpha to use for BL initialization (default: 0) */
+	blinIAlpha?: number;
 }
 
 export interface XfoilResult {
-  alpha: number;
-  CL: number;
-  CD: number;
-  CDp: number;
-  CM: number;
-  Top_Xtr: number;
-  Bot_Xtr: number;
-  converged: boolean;
+	alpha: number;
+	CL: number;
+	CD: number;
+	CDp: number;
+	CM: number;
+	Top_Xtr: number;
+	Bot_Xtr: number;
+	converged: boolean;
+	/** Cp distribution (if requested) */
+	cpDistribution?: CpDistribution;
 }
 
 export interface XfoilPolarResult {
-  points: XfoilResult[];
-  airfoil: string;
-  Re: number;
-  Mach: number;
-  Ncrit: number;
+	points: XfoilResult[];
+	airfoil: string;
+	Re: number;
+	Mach: number;
+	Ncrit: number;
+	/** Overall convergence status */
+	converged: boolean;
+	/** Convergence statistics */
+	convergenceStats: {
+		totalPoints: number;
+		convergedPoints: number;
+		/** Alias for convergedPoints */
+		convergedCount: number;
+		failedAlphas: number[];
+	};
+}
+
+export interface XfoilCpResult {
+	/** x/c positions */
+	x: number[];
+	/** y/c positions */
+	y: number[];
+	/** Pressure coefficients */
+	Cp: number[];
+	/** Alpha at which computed */
+	alpha: number;
+	/** Whether this is upper (true) or lower (false) surface */
+	isUpper: boolean[];
 }
 
 // =============================================================================
@@ -55,344 +109,1510 @@ export interface XfoilPolarResult {
 // =============================================================================
 
 export class XfoilWrapper {
-  private config: Required<XfoilConfig>;
-  
-  constructor(config: XfoilConfig = {}) {
-    this.config = {
-      binary: config.binary || this.findXfoil(),
-      timeout: config.timeout || 30000,
-      maxIterations: config.maxIterations || 100,
-    };
-  }
-  
-  /**
-   * Find XFOIL binary in common locations
-   */
-  private findXfoil(): string {
-    const locations = [
-      'xfoil',
-      '/usr/bin/xfoil',
-      '/usr/local/bin/xfoil',
-      '/opt/xfoil/bin/xfoil',
-      `${process.env.HOME}/.local/bin/xfoil`,
-    ];
-    
-    for (const loc of locations) {
-      try {
-        const result = Bun.spawnSync(['which', loc]);
-        if (result.exitCode === 0) {
-          return result.stdout.toString().trim() || loc;
-        }
-      } catch {
-        // Try next location
-      }
-    }
-    
-    // Check if xfoil exists at common locations directly
-    for (const loc of locations) {
-      if (existsSync(loc)) {
-        return loc;
-      }
-    }
-    
-    throw new Error(
-      'XFOIL not found. Install with: apt install xfoil (Linux) or brew install xfoil (macOS)'
-    );
-  }
-  
-  /**
-   * Single-point analysis
-   */
-  async analyze(
-    airfoil: Airfoil | string,
-    conditions: XfoilFlowConditions
-  ): Promise<XfoilResult> {
-    const commands = this.buildAnalysisCommands(airfoil, conditions);
-    const output = await this.execute(commands);
-    return this.parseAnalysisOutput(output, conditions);
-  }
-  
-  /**
-   * Generate polar (alpha sweep)
-   */
-  async generatePolar(
-    airfoil: Airfoil | string,
-    alphaRange: { start: number; end: number; step: number },
-    Re: number,
-    options: Partial<XfoilFlowConditions> = {}
-  ): Promise<XfoilPolarResult> {
-    const commands = this.buildPolarCommands(airfoil, alphaRange, Re, options);
-    const output = await this.execute(commands);
-    return this.parsePolarOutput(output, Re, options);
-  }
-  
-  /**
-   * Build XFOIL command sequence for single-point analysis
-   */
-  private buildAnalysisCommands(
-    airfoil: Airfoil | string,
-    conditions: XfoilFlowConditions
-  ): string[] {
-    const cmds: string[] = [];
-    
-    // Load airfoil
-    if (typeof airfoil === 'string') {
-      if (airfoil.match(/^naca\s*\d{4,5}$/i)) {
-        cmds.push(airfoil.toUpperCase());
-      } else {
-        cmds.push(`LOAD ${airfoil}`);
-      }
-    } else {
-      // Write airfoil to temp file
-      const tempFile = `/tmp/xfoil_airfoil_${Date.now()}.dat`;
-      Bun.write(tempFile, exportAirfoilDat(airfoil));
-      cmds.push(`LOAD ${tempFile}`);
-    }
-    
-    // Panel settings
-    cmds.push('PANE');
-    
-    // Enter OPER mode
-    cmds.push('OPER');
-    
-    // Set viscous parameters
-    cmds.push(`VISC ${conditions.Re}`);
-    if (conditions.Mach) cmds.push(`MACH ${conditions.Mach}`);
-    cmds.push(`ITER ${this.config.maxIterations}`);
-    
-    // Set transition parameters
-    if (conditions.Ncrit !== undefined || 
-        conditions.xtrTop !== undefined || 
-        conditions.xtrBot !== undefined) {
-      cmds.push('VPAR');
-      if (conditions.Ncrit !== undefined) cmds.push(`N ${conditions.Ncrit}`);
-      if (conditions.xtrTop !== undefined || conditions.xtrBot !== undefined) {
-        const top = conditions.xtrTop ?? 1.0;
-        const bot = conditions.xtrBot ?? 1.0;
-        cmds.push(`XTR ${top} ${bot}`);
-      }
-      cmds.push(''); // Exit VPAR
-    }
-    
-    // Run analysis
-    if (conditions.alpha !== undefined) {
-      cmds.push(`ALFA ${conditions.alpha}`);
-    } else if (conditions.cl !== undefined) {
-      cmds.push(`CL ${conditions.cl}`);
-    }
-    
-    // Exit
-    cmds.push('');
-    cmds.push('QUIT');
-    
-    return cmds;
-  }
-  
-  /**
-   * Build XFOIL command sequence for polar generation
-   */
-  private buildPolarCommands(
-    airfoil: Airfoil | string,
-    alphaRange: { start: number; end: number; step: number },
-    Re: number,
-    options: Partial<XfoilFlowConditions>
-  ): string[] {
-    const cmds: string[] = [];
-    
-    // Load airfoil
-    if (typeof airfoil === 'string') {
-      if (airfoil.match(/^naca\s*\d{4,5}$/i)) {
-        cmds.push(airfoil.toUpperCase());
-      } else {
-        cmds.push(`LOAD ${airfoil}`);
-      }
-    } else {
-      const tempFile = `/tmp/xfoil_airfoil_${Date.now()}.dat`;
-      Bun.write(tempFile, exportAirfoilDat(airfoil));
-      cmds.push(`LOAD ${tempFile}`);
-    }
-    
-    cmds.push('PANE');
-    cmds.push('OPER');
-    cmds.push(`VISC ${Re}`);
-    if (options.Mach) cmds.push(`MACH ${options.Mach}`);
-    cmds.push(`ITER ${this.config.maxIterations}`);
-    
-    // Viscous parameters
-    if (options.Ncrit !== undefined) {
-      cmds.push('VPAR');
-      cmds.push(`N ${options.Ncrit}`);
-      cmds.push('');
-    }
-    
-    // Enable polar accumulation
-    cmds.push('PACC');
-    cmds.push(''); // No save file
-    cmds.push(''); // No dump file
-    
-    // Run alpha sequence
-    cmds.push(`ASEQ ${alphaRange.start} ${alphaRange.end} ${alphaRange.step}`);
-    
-    // Disable polar accumulation and print
-    cmds.push('PACC');
-    cmds.push('PLIS'); // Print polar to stdout
-    
-    cmds.push('');
-    cmds.push('QUIT');
-    
-    return cmds;
-  }
-  
-  /**
-   * Execute XFOIL with given commands
-   */
-  private async execute(commands: string[]): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const proc = spawn({
-        cmd: [this.config.binary],
-        stdin: 'pipe',
-        stdout: 'pipe',
-        stderr: 'pipe',
-      });
-      
-      let stdout = '';
-      let stderr = '';
-      let resolved = false;
-      
-      // Timeout handler
-      const timer = setTimeout(() => {
-        if (!resolved) {
-          resolved = true;
-          proc.kill();
-          reject(new Error(`XFOIL timed out after ${this.config.timeout}ms`));
-        }
-      }, this.config.timeout);
-      
-      // Read stdout
-      const readStdout = async () => {
-        const reader = proc.stdout.getReader();
-        const decoder = new TextDecoder();
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          stdout += decoder.decode(value, { stream: true });
-        }
-      };
-      
-      // Read stderr
-      const readStderr = async () => {
-        const reader = proc.stderr.getReader();
-        const decoder = new TextDecoder();
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          stderr += decoder.decode(value, { stream: true });
-        }
-      };
-      
-      // Handle exit
-      proc.exited.then((code) => {
-        clearTimeout(timer);
-        if (!resolved) {
-          resolved = true;
-          if (code === 0 || stdout.includes('QUIT')) {
-            resolve(stdout);
-          } else {
-            reject(new Error(`XFOIL exited with code ${code}: ${stderr}`));
-          }
-        }
-      });
-      
-      // Start reading
-      readStdout();
-      readStderr();
-      
-      // Send commands - Bun's stdin is a FileSink
-      const stdin = proc.stdin;
-      if (stdin) {
-        stdin.write(new TextEncoder().encode(commands.join('\n')));
-        stdin.end();
-      }
-    });
-  }
-  
-  /**
-   * Parse single-point analysis output
-   */
-  private parseAnalysisOutput(output: string, conditions: XfoilFlowConditions): XfoilResult {
-    // Look for result line like:
-    // alpha =   5.000    CL =  0.8234
-    // CD =  0.01234    CDp =  0.00234    CM = -0.0567
-    
-    const alphaMatch = output.match(/alpha\s*=\s*([-\d.]+)/i);
-    const clMatch = output.match(/CL\s*=\s*([-\d.]+)/i);
-    const cdMatch = output.match(/CD\s*=\s*([-\d.]+)/i);
-    const cdpMatch = output.match(/CDp\s*=\s*([-\d.]+)/i);
-    const cmMatch = output.match(/CM\s*=\s*([-\d.]+)/i);
-    const xtrMatches = output.match(/Xtr\s*=\s*([\d.]+)/gi);
-    
-    const converged = !output.includes('VISCAL:  Convergence failed');
-    
-    return {
-      alpha: alphaMatch ? parseFloat(alphaMatch[1]) : (conditions.alpha ?? NaN),
-      CL: clMatch ? parseFloat(clMatch[1]) : NaN,
-      CD: cdMatch ? parseFloat(cdMatch[1]) : NaN,
-      CDp: cdpMatch ? parseFloat(cdpMatch[1]) : NaN,
-      CM: cmMatch ? parseFloat(cmMatch[1]) : NaN,
-      Top_Xtr: xtrMatches?.[0] ? parseFloat(xtrMatches[0].split('=')[1]) : NaN,
-      Bot_Xtr: xtrMatches?.[1] ? parseFloat(xtrMatches[1].split('=')[1]) : NaN,
-      converged,
-    };
-  }
-  
-  /**
-   * Parse polar output from PLIS command
-   */
-  private parsePolarOutput(
-    output: string,
-    Re: number,
-    options: Partial<XfoilFlowConditions>
-  ): XfoilPolarResult {
-    const lines = output.split('\n');
-    const points: XfoilResult[] = [];
-    
-    let inTable = false;
-    for (const line of lines) {
-      // Detect table header
-      if (line.includes('alpha') && line.includes('CL') && line.includes('CD')) {
-        inTable = true;
-        continue;
-      }
-      if (line.includes('----')) continue;
-      if (!inTable) continue;
-      if (line.trim() === '') {
-        inTable = false;
-        continue;
-      }
-      
-      const values = line.trim().split(/\s+/).map(parseFloat);
-      if (values.length >= 7 && !isNaN(values[0])) {
-        points.push({
-          alpha: values[0],
-          CL: values[1],
-          CD: values[2],
-          CDp: values[3],
-          CM: values[4],
-          Top_Xtr: values[5],
-          Bot_Xtr: values[6],
-          converged: true,
-        });
-      }
-    }
-    
-    return {
-      points,
-      airfoil: 'analyzed',
-      Re,
-      Mach: options.Mach ?? 0,
-      Ncrit: options.Ncrit ?? 9,
-    };
-  }
+	private config: Required<XfoilConfig>;
+
+	constructor(config: XfoilConfig = {}) {
+		this.config = {
+			binary: config.binary || this.findXfoil(),
+			timeout: config.timeout || 30000,
+			maxIterations: config.maxIterations || 100,
+			panelParams: config.panelParams || DEFAULT_PANEL_PARAMETERS,
+		};
+	}
+
+	/**
+	 * Find XFOIL binary in common locations
+	 */
+	private findXfoil(): string {
+		const locations = [
+			"xfoil",
+			"/usr/bin/xfoil",
+			"/usr/local/bin/xfoil",
+			"/opt/xfoil/bin/xfoil",
+			`${process.env.HOME}/.local/bin/xfoil`,
+		];
+
+		for (const loc of locations) {
+			try {
+				const result = Bun.spawnSync(["which", loc]);
+				if (result.exitCode === 0) {
+					return result.stdout.toString().trim() || loc;
+				}
+			} catch {
+				// Try next location
+			}
+		}
+
+		// Check if xfoil exists at common locations directly
+		for (const loc of locations) {
+			if (existsSync(loc)) {
+				return loc;
+			}
+		}
+
+		throw new Error(
+			"XFOIL not found. Install with: apt install xfoil (Linux) or brew install xfoil (macOS)",
+		);
+	}
+
+	/**
+	 * Single-point analysis
+	 */
+	async analyze(
+		airfoil: Airfoil | string,
+		conditions: XfoilFlowConditions,
+	): Promise<XfoilResult> {
+		const commands = this.buildAnalysisCommands(airfoil, conditions);
+		const output = await this.execute(commands);
+		return this.parseAnalysisOutput(output, conditions);
+	}
+
+	/**
+	 * Single-point analysis with automatic retry on convergence failure
+	 * Uses progressively more aggressive strategies to achieve convergence
+	 */
+	async analyzeWithRetry(
+		airfoil: Airfoil | string,
+		conditions: XfoilFlowConditions,
+	): Promise<XfoilResult> {
+		const strategy = conditions.retryStrategy ?? DEFAULT_RETRY_STRATEGY;
+		let lastResult: XfoilResult | null = null;
+		let currentIterations = this.config.maxIterations;
+
+		for (let attempt = 0; attempt <= strategy.maxRetries; attempt++) {
+			try {
+				// Build conditions for this attempt
+				const attemptConditions: XfoilFlowConditions = {
+					...conditions,
+				};
+
+				// On retry attempts, modify strategy
+				if (attempt > 0) {
+					// Increase iterations
+					currentIterations = Math.round(
+						currentIterations * strategy.iterationMultiplier,
+					);
+
+					// Use BLINI on later retries
+					if (attempt >= 2 && strategy.useAlphaSequence) {
+						attemptConditions.useBLINI = true;
+						attemptConditions.blinIAlpha =
+							(conditions.alpha ?? 0) -
+							strategy.alphaInitPerturbation * (attempt - 1);
+					}
+				}
+
+				// Create wrapper with modified iterations
+				const tempConfig = {
+					...this.config,
+					maxIterations: currentIterations,
+				};
+
+				const commands = this.buildAnalysisCommandsWithConfig(
+					airfoil,
+					attemptConditions,
+					tempConfig.maxIterations,
+					attemptConditions.useBLINI,
+					attemptConditions.blinIAlpha,
+				);
+				const output = await this.execute(commands);
+				const result = this.parseAnalysisOutput(output, attemptConditions);
+
+				lastResult = result;
+
+				// If converged, return immediately
+				if (result.converged) {
+					return result;
+				}
+
+				// Not converged, continue to next retry
+			} catch (error) {
+				// Execution error, continue to next retry
+			}
+		}
+
+		// Return last result even if not converged
+		if (lastResult) {
+			return lastResult;
+		}
+
+		// All retries failed, return a non-converged result
+		return {
+			alpha: conditions.alpha ?? Number.NaN,
+			CL: Number.NaN,
+			CD: Number.NaN,
+			CDp: Number.NaN,
+			CM: Number.NaN,
+			Top_Xtr: Number.NaN,
+			Bot_Xtr: Number.NaN,
+			converged: false,
+		};
+	}
+
+	/**
+	 * Build analysis commands with custom iteration count and BLINI support
+	 */
+	private buildAnalysisCommandsWithConfig(
+		airfoil: Airfoil | string,
+		conditions: XfoilFlowConditions,
+		maxIterations: number,
+		useBLINI?: boolean,
+		bliniAlpha?: number,
+	): string[] {
+		const cmds: string[] = [];
+
+		// Load airfoil
+		if (typeof airfoil === "string") {
+			if (airfoil.match(/^naca\s*\d{4,5}$/i)) {
+				cmds.push(airfoil.toUpperCase());
+			} else {
+				cmds.push(`LOAD ${airfoil}`);
+			}
+		} else {
+			const tempFile = `/tmp/xfoil_airfoil_${Date.now()}.dat`;
+			Bun.write(tempFile, exportAirfoilDat(airfoil));
+			cmds.push(`LOAD ${tempFile}`);
+		}
+
+		// Panel parameters
+		const panelParams = conditions.panelParams || this.config.panelParams;
+		cmds.push(...this.buildPanelParameterCommands(panelParams));
+
+		cmds.push("PANE");
+		cmds.push("OPER");
+		cmds.push(`VISC ${conditions.Re}`);
+		if (conditions.Mach) cmds.push(`MACH ${conditions.Mach}`);
+		cmds.push(`ITER ${maxIterations}`);
+
+		// Transition parameters
+		if (
+			conditions.Ncrit !== undefined ||
+			conditions.xtrTop !== undefined ||
+			conditions.xtrBot !== undefined
+		) {
+			cmds.push("VPAR");
+			if (conditions.Ncrit !== undefined) cmds.push(`N ${conditions.Ncrit}`);
+			if (conditions.xtrTop !== undefined || conditions.xtrBot !== undefined) {
+				const top = conditions.xtrTop ?? 1.0;
+				const bot = conditions.xtrBot ?? 1.0;
+				cmds.push(`XTR ${top} ${bot}`);
+			}
+			cmds.push("");
+		}
+
+		// If using BLINI, first converge at an easier alpha to initialize BL
+		if (useBLINI && bliniAlpha !== undefined) {
+			cmds.push(`ALFA ${bliniAlpha}`);
+			// Initialize BL from this converged solution
+			cmds.push("INIT");
+		}
+
+		// Run analysis at target alpha
+		if (conditions.alpha !== undefined) {
+			cmds.push(`ALFA ${conditions.alpha}`);
+		} else if (conditions.cl !== undefined) {
+			cmds.push(`CL ${conditions.cl}`);
+		}
+
+		cmds.push("");
+		cmds.push("QUIT");
+
+		return cmds;
+	}
+
+	/**
+	 * Generate polar (alpha sweep)
+	 */
+	async generatePolar(
+		airfoil: Airfoil | string,
+		alphaRange: { start: number; end: number; step: number },
+		Re: number,
+		options: Partial<XfoilFlowConditions> = {},
+	): Promise<XfoilPolarResult> {
+		const commands = this.buildPolarCommands(airfoil, alphaRange, Re, options);
+		const output = await this.execute(commands);
+		return this.parsePolarOutput(output, Re, options, alphaRange);
+	}
+
+	/**
+	 * Generate polar by CL sweep (CSEQ mode)
+	 * Sweeps by target CL instead of alpha - useful for matching specific lift conditions
+	 */
+	async generateCLPolar(
+		airfoil: Airfoil | string,
+		clRange: { start: number; end: number; step: number },
+		Re: number,
+		options: Partial<XfoilFlowConditions> = {},
+	): Promise<XfoilPolarResult> {
+		const commands = this.buildCseqCommands(airfoil, clRange, Re, options);
+		const output = await this.execute(commands);
+		return this.parsePolarOutput(output, Re, options);
+	}
+
+	/**
+	 * Inviscid analysis (no viscous effects)
+	 * Fast, always converges, returns CL and CM only (no drag)
+	 */
+	async analyzeInviscid(
+		airfoil: Airfoil | string,
+		alpha: number,
+	): Promise<{ alpha: number; CL: number; CM: number }> {
+		const commands = this.buildInviscidCommands(airfoil, alpha);
+		const output = await this.execute(commands);
+		return this.parseInviscidOutput(output, alpha);
+	}
+
+	/**
+	 * Build CSEQ command sequence (CL sweep)
+	 */
+	private buildCseqCommands(
+		airfoil: Airfoil | string,
+		clRange: { start: number; end: number; step: number },
+		Re: number,
+		options: Partial<XfoilFlowConditions>,
+	): string[] {
+		const cmds: string[] = [];
+
+		// Load airfoil
+		if (typeof airfoil === "string") {
+			if (airfoil.match(/^naca\s*\d{4,5}$/i)) {
+				cmds.push(airfoil.toUpperCase());
+			} else {
+				cmds.push(`LOAD ${airfoil}`);
+			}
+		} else {
+			const tempFile = `/tmp/xfoil_airfoil_${Date.now()}.dat`;
+			Bun.write(tempFile, exportAirfoilDat(airfoil));
+			cmds.push(`LOAD ${tempFile}`);
+		}
+
+		// Panel parameters
+		const panelParams = options.panelParams || this.config.panelParams;
+		cmds.push(...this.buildPanelParameterCommands(panelParams));
+
+		cmds.push("PANE");
+		cmds.push("OPER");
+		cmds.push(`VISC ${Re}`);
+		if (options.Mach) cmds.push(`MACH ${options.Mach}`);
+		cmds.push(`ITER ${this.config.maxIterations}`);
+
+		// Viscous parameters
+		if (options.Ncrit !== undefined) {
+			cmds.push("VPAR");
+			cmds.push(`N ${options.Ncrit}`);
+			cmds.push("");
+		}
+
+		// Enable polar accumulation
+		cmds.push("PACC");
+		cmds.push(""); // No save file
+		cmds.push(""); // No dump file
+
+		// Run CL sequence (CSEQ) instead of alpha sequence (ASEQ)
+		cmds.push(`CSEQ ${clRange.start} ${clRange.end} ${clRange.step}`);
+
+		// Disable polar accumulation and print
+		cmds.push("PACC");
+		cmds.push("PLIS");
+
+		cmds.push("");
+		cmds.push("QUIT");
+
+		return cmds;
+	}
+
+	/**
+	 * Build inviscid analysis commands
+	 */
+	private buildInviscidCommands(
+		airfoil: Airfoil | string,
+		alpha: number,
+	): string[] {
+		const cmds: string[] = [];
+
+		// Load airfoil
+		if (typeof airfoil === "string") {
+			if (airfoil.match(/^naca\s*\d{4,5}$/i)) {
+				cmds.push(airfoil.toUpperCase());
+			} else {
+				cmds.push(`LOAD ${airfoil}`);
+			}
+		} else {
+			const tempFile = `/tmp/xfoil_airfoil_${Date.now()}.dat`;
+			Bun.write(tempFile, exportAirfoilDat(airfoil));
+			cmds.push(`LOAD ${tempFile}`);
+		}
+
+		cmds.push("PANE");
+		cmds.push("OPER");
+
+		// Do NOT call VISC - this is inviscid mode
+		// Just run at alpha directly
+		cmds.push(`ALFA ${alpha}`);
+
+		cmds.push("");
+		cmds.push("QUIT");
+
+		return cmds;
+	}
+
+	/**
+	 * Parse inviscid output (CL and CM only, no drag)
+	 */
+	private parseInviscidOutput(
+		output: string,
+		requestedAlpha: number,
+	): { alpha: number; CL: number; CM: number } {
+		// In inviscid mode, output shows:
+		// alpha =  5.000    CL =  0.6543    CM = -0.0890
+		const alphaMatch = output.match(/alpha\s*=\s*([-\d.]+)/i);
+		const clMatch = output.match(/CL\s*=\s*([-\d.]+)/i);
+		const cmMatch = output.match(/CM\s*=\s*([-\d.]+)/i);
+
+		return {
+			alpha: alphaMatch ? Number.parseFloat(alphaMatch[1]) : requestedAlpha,
+			CL: clMatch ? Number.parseFloat(clMatch[1]) : Number.NaN,
+			CM: cmMatch ? Number.parseFloat(cmMatch[1]) : Number.NaN,
+		};
+	}
+
+	/**
+	 * Get pressure coefficient distribution at a given alpha
+	 */
+	async getCpDistribution(
+		airfoil: Airfoil | string,
+		alpha: number,
+		Re: number,
+		options: Partial<XfoilFlowConditions> = {},
+	): Promise<CpDistribution> {
+		const cpFile = `/tmp/xfoil_cp_${Date.now()}.txt`;
+		const commands = this.buildCpCommands(airfoil, alpha, Re, options, cpFile);
+		await this.execute(commands);
+		return this.parseCpFile(cpFile, alpha, Re);
+	}
+
+	/**
+	 * Get boundary layer data at a given alpha using XFOIL DUMP command
+	 * Extracts detailed BL parameters: δ*, θ, Cf, H, Ue, etc.
+	 */
+	async getBoundaryLayerData(
+		airfoil: Airfoil | string,
+		alpha: number,
+		Re: number,
+		options: Partial<XfoilFlowConditions> = {},
+	): Promise<BoundaryLayerData> {
+		const dumpFile = `/tmp/xfoil_bl_${Date.now()}.txt`;
+		const commands = this.buildDumpCommands(
+			airfoil,
+			alpha,
+			Re,
+			options,
+			dumpFile,
+		);
+		await this.execute(commands);
+		const blData = await this.parseDumpFile(dumpFile, alpha, Re, options.Mach ?? 0);
+
+		// Clean up temp file
+		try {
+			unlinkSync(dumpFile);
+		} catch {
+			// Ignore cleanup errors
+		}
+
+		return blData;
+	}
+
+	/**
+	 * Build XFOIL command sequence for DUMP (BL extraction)
+	 */
+	private buildDumpCommands(
+		airfoil: Airfoil | string,
+		alpha: number,
+		Re: number,
+		options: Partial<XfoilFlowConditions>,
+		dumpFile: string,
+	): string[] {
+		const cmds: string[] = [];
+
+		// Load airfoil
+		if (typeof airfoil === "string") {
+			if (airfoil.match(/^naca\s*\d{4,5}$/i)) {
+				cmds.push(airfoil.toUpperCase());
+			} else {
+				cmds.push(`LOAD ${airfoil}`);
+			}
+		} else {
+			const tempFile = `/tmp/xfoil_airfoil_${Date.now()}.dat`;
+			Bun.write(tempFile, exportAirfoilDat(airfoil));
+			cmds.push(`LOAD ${tempFile}`);
+		}
+
+		// Panel parameters
+		const panelParams = options.panelParams || this.config.panelParams;
+		cmds.push(...this.buildPanelParameterCommands(panelParams));
+
+		cmds.push("PANE");
+		cmds.push("OPER");
+		cmds.push(`VISC ${Re}`);
+		if (options.Mach) cmds.push(`MACH ${options.Mach}`);
+		cmds.push(`ITER ${this.config.maxIterations}`);
+
+		// Viscous parameters
+		if (options.Ncrit !== undefined || options.xtrTop !== undefined || options.xtrBot !== undefined) {
+			cmds.push("VPAR");
+			if (options.Ncrit !== undefined) cmds.push(`N ${options.Ncrit}`);
+			if (options.xtrTop !== undefined || options.xtrBot !== undefined) {
+				const top = options.xtrTop ?? 1.0;
+				const bot = options.xtrBot ?? 1.0;
+				cmds.push(`XTR ${top} ${bot}`);
+			}
+			cmds.push("");
+		}
+
+		// Run at specified alpha first
+		cmds.push(`ALFA ${alpha}`);
+
+		// Dump boundary layer data
+		cmds.push(`DUMP ${dumpFile}`);
+
+		cmds.push("");
+		cmds.push("QUIT");
+
+		return cmds;
+	}
+
+	/**
+	 * Parse XFOIL DUMP file format
+	 *
+	 * Format:
+	 * #    s        x        y      Ue/Vinf    Dstar     Theta      Cf        H
+	 */
+	private async parseDumpFile(
+		dumpFile: string,
+		alpha: number,
+		Re: number,
+		Mach: number,
+	): Promise<BoundaryLayerData> {
+		// Wait for file to be written
+		await new Promise((resolve) => setTimeout(resolve, 100));
+
+		const upper: BoundaryLayerPoint[] = [];
+		const lower: BoundaryLayerPoint[] = [];
+
+		try {
+			const content = await Bun.file(dumpFile).text();
+			const lines = content.trim().split("\n");
+
+			let currentSurface: "upper" | "lower" | null = null;
+			let prevX = -999;
+
+			for (const line of lines) {
+				// Skip header and comment lines
+				if (line.startsWith("#") || line.trim() === "") continue;
+
+				const parts = line.trim().split(/\s+/).map(Number.parseFloat);
+
+				// DUMP format: s, x, y, Ue/Vinf, Dstar, Theta, Cf, H
+				// Some versions include more columns: Hstar, Re_theta, N, Ctau
+				if (parts.length < 8) continue;
+
+				const [s, x, y, Ue, deltaStar, theta, Cf, H] = parts;
+
+				if (Number.isNaN(s)) continue;
+
+				// Detect surface switch at leading edge
+				// Upper surface: x decreases from 1.0 to 0.0
+				// Lower surface: x increases from 0.0 to 1.0
+				if (currentSurface === null) {
+					currentSurface = "upper";
+				} else if (x < 0.01 && prevX < 0.01 && x > prevX) {
+					// We've passed the LE and x is now increasing = lower surface
+					currentSurface = "lower";
+				}
+
+				const point: BoundaryLayerPoint = {
+					s,
+					x,
+					y,
+					Ue,
+					deltaStar,
+					theta,
+					Cf,
+					H,
+					Hstar: parts.length > 8 ? parts[8] : undefined,
+					ReTheta: parts.length > 9 ? parts[9] : undefined,
+					N: parts.length > 10 ? parts[10] : undefined,
+					Ctau: parts.length > 11 ? parts[11] : undefined,
+				};
+
+				if (currentSurface === "upper") {
+					upper.push(point);
+				} else {
+					lower.push(point);
+				}
+
+				prevX = x;
+			}
+		} catch (error) {
+			// Return empty data on error
+		}
+
+		// Detect separation from Cf sign
+		const separation = this.detectSeparation(upper, lower);
+
+		return {
+			upper,
+			lower,
+			alpha,
+			Re,
+			Mach,
+			stagnationPoint: this.findStagnationPoint(upper, lower),
+			separation,
+		};
+	}
+
+	/**
+	 * Detect separation from boundary layer data
+	 * Separation is indicated by negative Cf (reversed flow)
+	 */
+	private detectSeparation(
+		upper: BoundaryLayerPoint[],
+		lower: BoundaryLayerPoint[],
+	): SeparationInfo {
+		let upperSeparated = false;
+		let upperSeparationX: number | null = null;
+		let lowerSeparated = false;
+		let lowerSeparationX: number | null = null;
+		let trailingEdgeSeparation = false;
+		let laminarBubble = false;
+		let bubbleStart: number | undefined;
+		let bubbleEnd: number | undefined;
+
+		// Check upper surface for separation (Cf <= 0)
+		let inBubble = false;
+		for (const pt of upper) {
+			if (pt.Cf <= 0 && !upperSeparated) {
+				upperSeparated = true;
+				upperSeparationX = pt.x;
+
+				// Check if it might be a laminar bubble (reattaches later)
+				inBubble = true;
+				bubbleStart = pt.x;
+			} else if (pt.Cf > 0 && inBubble) {
+				// Flow reattached - it was a bubble
+				laminarBubble = true;
+				bubbleEnd = pt.x;
+				inBubble = false;
+			}
+		}
+
+		// If still in bubble at TE, it's TE separation not a bubble
+		if (inBubble) {
+			laminarBubble = false;
+			bubbleStart = undefined;
+			trailingEdgeSeparation = true;
+		}
+
+		// Check lower surface
+		for (const pt of lower) {
+			if (pt.Cf <= 0 && !lowerSeparated) {
+				lowerSeparated = true;
+				lowerSeparationX = pt.x;
+				break;
+			}
+		}
+
+		// Check for TE separation on upper surface
+		if (upper.length > 0) {
+			const lastUpper = upper[upper.length - 1];
+			if (lastUpper.x > 0.95 && lastUpper.Cf <= 0) {
+				trailingEdgeSeparation = true;
+			}
+		}
+
+		return {
+			upperSeparated,
+			upperSeparationX,
+			upperSeparation: upperSeparationX,
+			lowerSeparated,
+			lowerSeparationX,
+			lowerSeparation: lowerSeparationX,
+			stagnationPoint: null, // Will be set by caller if needed
+			trailingEdgeSeparation,
+			laminarBubble,
+			bubbleStart,
+			bubbleEnd,
+		};
+	}
+
+	/**
+	 * Find stagnation point location from BL data
+	 */
+	private findStagnationPoint(
+		upper: BoundaryLayerPoint[],
+		lower: BoundaryLayerPoint[],
+	): number | undefined {
+		// Stagnation point is where Ue/Vinf is close to 0
+		// It's typically near x=0 (leading edge)
+
+		// Check both surfaces for minimum Ue
+		let minUe = Number.POSITIVE_INFINITY;
+		let stagnationX: number | undefined;
+
+		for (const pt of upper) {
+			if (Math.abs(pt.Ue) < minUe) {
+				minUe = Math.abs(pt.Ue);
+				stagnationX = pt.x;
+			}
+		}
+
+		for (const pt of lower) {
+			if (Math.abs(pt.Ue) < minUe) {
+				minUe = Math.abs(pt.Ue);
+				stagnationX = pt.x;
+			}
+		}
+
+		return stagnationX;
+	}
+
+	/**
+	 * Build PPAR (panel parameter) commands
+	 */
+	private buildPanelParameterCommands(params: PanelParameters): string[] {
+		const cmds: string[] = [];
+
+		// Only add PPAR if parameters differ from default
+		if (
+			params.numPanels !== DEFAULT_PANEL_PARAMETERS.numPanels ||
+			params.bunching !== DEFAULT_PANEL_PARAMETERS.bunching ||
+			params.teLeDensityRatio !== DEFAULT_PANEL_PARAMETERS.teLeDensityRatio ||
+			params.refinedAreaLocation !== DEFAULT_PANEL_PARAMETERS.refinedAreaLocation
+		) {
+			cmds.push("PPAR");
+			cmds.push(`N ${params.numPanels}`);
+			cmds.push(`P ${params.bunching}`);
+			cmds.push(`T ${params.teLeDensityRatio}`);
+			cmds.push(`R ${params.refinedAreaLocation}`);
+			cmds.push(""); // Exit PPAR
+		}
+
+		return cmds;
+	}
+
+	/**
+	 * Get panel parameters for a specific preset
+	 */
+	static getPanelPreset(preset: keyof typeof PANEL_PRESETS): PanelParameters {
+		return PANEL_PRESETS[preset];
+	}
+
+	// =============================================================================
+	// Inverse Design Methods
+	// =============================================================================
+
+	/**
+	 * MDES Full-Inverse Design
+	 *
+	 * Modifies the entire airfoil geometry to match a target Cp distribution.
+	 * Best for creating new airfoil designs from scratch.
+	 *
+	 * MDES command flow:
+	 * LOAD → PANE → OPER → ALFA → (exit) → MDES → FILT → EXEC → (exit) → PANE → SAVE
+	 */
+	async designMdes(
+		airfoil: Airfoil | string,
+		targetCp: TargetCpDistribution,
+		Re: number,
+		options: MdesOptions = {},
+	): Promise<InverseDesignResult> {
+		const outputFile = `/tmp/xfoil_mdes_${Date.now()}.dat`;
+		const commands = this.buildMdesCommands(
+			airfoil,
+			targetCp,
+			Re,
+			options,
+			outputFile,
+		);
+
+		await this.execute(commands);
+
+		// Parse the resulting airfoil
+		const resultAirfoil = await this.parseDesignResult(outputFile, "mdes");
+
+		// Get achieved Cp distribution
+		const achievedCp = await this.getCpDistribution(
+			resultAirfoil,
+			targetCp.alpha,
+			Re,
+		);
+
+		// Calculate RMS error
+		const rmsError = this.calculateCpRmsError(targetCp, achievedCp);
+
+		// Clean up
+		try {
+			unlinkSync(outputFile);
+		} catch {
+			// Ignore
+		}
+
+		return {
+			airfoil: resultAirfoil,
+			achievedCp,
+			targetCp,
+			converged: rmsError < 0.05, // Threshold for "converged"
+			iterations: options.filterPasses ?? 3,
+			rmsError,
+			mode: "mdes",
+		};
+	}
+
+	/**
+	 * QDES Mixed-Inverse Design
+	 *
+	 * Modifies only specified segments of the airfoil while preserving the rest.
+	 * Best for refining existing designs or modifying specific regions.
+	 *
+	 * QDES command flow:
+	 * LOAD → PANE → OPER → ALFA → (exit) → QDES → MARK → SMOO → EXEC n → (exit) → SAVE
+	 *
+	 * Note: Do NOT call PANE after QDES (unlike MDES)
+	 */
+	async designQdes(
+		airfoil: Airfoil | string,
+		targetCp: TargetCpDistribution,
+		Re: number,
+		options: QdesOptions,
+	): Promise<InverseDesignResult> {
+		if (!options.segments || options.segments.length === 0) {
+			throw new Error("QDES requires at least one segment to modify");
+		}
+
+		const outputFile = `/tmp/xfoil_qdes_${Date.now()}.dat`;
+		const commands = this.buildQdesCommands(
+			airfoil,
+			targetCp,
+			Re,
+			options,
+			outputFile,
+		);
+
+		await this.execute(commands);
+
+		// Parse the resulting airfoil
+		const resultAirfoil = await this.parseDesignResult(outputFile, "qdes");
+
+		// Get achieved Cp distribution
+		const achievedCp = await this.getCpDistribution(
+			resultAirfoil,
+			targetCp.alpha,
+			Re,
+		);
+
+		// Calculate RMS error
+		const rmsError = this.calculateCpRmsError(targetCp, achievedCp);
+
+		// Clean up
+		try {
+			unlinkSync(outputFile);
+		} catch {
+			// Ignore
+		}
+
+		return {
+			airfoil: resultAirfoil,
+			achievedCp,
+			targetCp,
+			converged: rmsError < 0.05,
+			iterations: options.iterations ?? 2,
+			rmsError,
+			mode: "qdes",
+		};
+	}
+
+	/**
+	 * Build MDES command sequence
+	 */
+	private buildMdesCommands(
+		airfoil: Airfoil | string,
+		targetCp: TargetCpDistribution,
+		Re: number,
+		options: MdesOptions,
+		outputFile: string,
+	): string[] {
+		const cmds: string[] = [];
+
+		// Load airfoil
+		if (typeof airfoil === "string") {
+			if (airfoil.match(/^naca\s*\d{4,5}$/i)) {
+				cmds.push(airfoil.toUpperCase());
+			} else {
+				cmds.push(`LOAD ${airfoil}`);
+			}
+		} else {
+			const tempFile = `/tmp/xfoil_airfoil_${Date.now()}.dat`;
+			Bun.write(tempFile, exportAirfoilDat(airfoil));
+			cmds.push(`LOAD ${tempFile}`);
+		}
+
+		cmds.push("PANE");
+		cmds.push("OPER");
+		cmds.push(`VISC ${Re}`);
+		cmds.push(`ITER ${this.config.maxIterations}`);
+
+		// Run at target alpha to get baseline
+		cmds.push(`ALFA ${targetCp.alpha}`);
+
+		// Exit OPER and enter MDES
+		cmds.push("");
+		cmds.push("MDES");
+
+		// Apply filtering passes
+		const filterPasses = options.filterPasses ?? 3;
+		for (let i = 0; i < filterPasses; i++) {
+			cmds.push("FILT");
+		}
+
+		// Execute inverse design
+		cmds.push("EXEC");
+
+		// Exit MDES
+		cmds.push("");
+
+		// Repanel the modified geometry
+		cmds.push("PANE");
+
+		// Save the result
+		cmds.push(`SAVE ${outputFile}`);
+		cmds.push(""); // Confirm overwrite if exists
+
+		cmds.push("QUIT");
+
+		return cmds;
+	}
+
+	/**
+	 * Build QDES command sequence
+	 */
+	private buildQdesCommands(
+		airfoil: Airfoil | string,
+		targetCp: TargetCpDistribution,
+		Re: number,
+		options: QdesOptions,
+		outputFile: string,
+	): string[] {
+		const cmds: string[] = [];
+
+		// Load airfoil
+		if (typeof airfoil === "string") {
+			if (airfoil.match(/^naca\s*\d{4,5}$/i)) {
+				cmds.push(airfoil.toUpperCase());
+			} else {
+				cmds.push(`LOAD ${airfoil}`);
+			}
+		} else {
+			const tempFile = `/tmp/xfoil_airfoil_${Date.now()}.dat`;
+			Bun.write(tempFile, exportAirfoilDat(airfoil));
+			cmds.push(`LOAD ${tempFile}`);
+		}
+
+		cmds.push("PANE");
+		cmds.push("OPER");
+		cmds.push(`VISC ${Re}`);
+		cmds.push(`ITER ${this.config.maxIterations}`);
+
+		// Run at target alpha
+		cmds.push(`ALFA ${targetCp.alpha}`);
+
+		// Exit OPER and enter QDES
+		cmds.push("");
+		cmds.push("QDES");
+
+		// Mark segments to modify
+		for (const segment of options.segments) {
+			// MARK command marks a segment for modification
+			// Format: MARK <xstart> <xend> (for upper or lower surface)
+			const surfaceCmd = segment.isUpper ? "" : "L"; // No prefix for upper, L for lower
+			cmds.push(`MARK${surfaceCmd} ${segment.xStart} ${segment.xEnd}`);
+		}
+
+		// Apply smoothing if requested
+		const smoothingPasses = options.smoothingPasses ?? 0;
+		for (let i = 0; i < smoothingPasses; i++) {
+			cmds.push("SMOO");
+		}
+
+		// Execute iterations
+		const iterations = options.iterations ?? 2;
+		cmds.push(`EXEC ${iterations}`);
+
+		// Exit QDES - do NOT call PANE after QDES
+		cmds.push("");
+
+		// Save the result
+		cmds.push(`SAVE ${outputFile}`);
+		cmds.push(""); // Confirm overwrite
+
+		cmds.push("QUIT");
+
+		return cmds;
+	}
+
+	/**
+	 * Parse the resulting airfoil from inverse design
+	 */
+	private async parseDesignResult(
+		outputFile: string,
+		mode: "mdes" | "qdes",
+	): Promise<Airfoil> {
+		// Wait for file to be written
+		await new Promise((resolve) => setTimeout(resolve, 200));
+
+		try {
+			const content = await Bun.file(outputFile).text();
+			const parsed = parseAirfoilDat(content);
+
+			return {
+				id: `${mode}-design-${Date.now()}`,
+				name: `${mode.toUpperCase()} Design Result`,
+				source: "custom",
+				coordinates: parsed.coordinates,
+			};
+		} catch (error) {
+			throw new Error(
+				`Failed to parse inverse design result: ${error}`,
+			);
+		}
+	}
+
+	/**
+	 * Calculate RMS error between target and achieved Cp distributions
+	 */
+	private calculateCpRmsError(
+		target: TargetCpDistribution,
+		achieved: CpDistribution,
+	): number {
+		let sumSquaredError = 0;
+		let count = 0;
+
+		// Compare upper surface
+		for (let i = 0; i < target.xUpper.length; i++) {
+			const targetX = target.xUpper[i];
+			const targetCp = target.cpUpper[i];
+
+			// Find closest point in achieved
+			let closestIdx = 0;
+			let minDist = Infinity;
+			for (let j = 0; j < achieved.x.length; j++) {
+				const dist = Math.abs(achieved.x[j] - targetX);
+				if (dist < minDist) {
+					minDist = dist;
+					closestIdx = j;
+				}
+			}
+
+			if (minDist < 0.05) {
+				const error = targetCp - achieved.cpUpper[closestIdx];
+				sumSquaredError += error * error;
+				count++;
+			}
+		}
+
+		// Compare lower surface
+		for (let i = 0; i < target.xLower.length; i++) {
+			const targetX = target.xLower[i];
+			const targetCp = target.cpLower[i];
+
+			// Find closest point in achieved
+			let closestIdx = 0;
+			let minDist = Infinity;
+			for (let j = 0; j < achieved.x.length; j++) {
+				const dist = Math.abs(achieved.x[j] - targetX);
+				if (dist < minDist) {
+					minDist = dist;
+					closestIdx = j;
+				}
+			}
+
+			if (minDist < 0.05 && closestIdx < achieved.cpLower.length) {
+				const error = targetCp - achieved.cpLower[closestIdx];
+				sumSquaredError += error * error;
+				count++;
+			}
+		}
+
+		return count > 0 ? Math.sqrt(sumSquaredError / count) : Infinity;
+	}
+
+	/**
+	 * Build XFOIL command sequence for single-point analysis
+	 */
+	private buildAnalysisCommands(
+		airfoil: Airfoil | string,
+		conditions: XfoilFlowConditions,
+	): string[] {
+		const cmds: string[] = [];
+
+		// Load airfoil
+		if (typeof airfoil === "string") {
+			if (airfoil.match(/^naca\s*\d{4,5}$/i)) {
+				cmds.push(airfoil.toUpperCase());
+			} else {
+				cmds.push(`LOAD ${airfoil}`);
+			}
+		} else {
+			// Write airfoil to temp file
+			const tempFile = `/tmp/xfoil_airfoil_${Date.now()}.dat`;
+			Bun.write(tempFile, exportAirfoilDat(airfoil));
+			cmds.push(`LOAD ${tempFile}`);
+		}
+
+		// Panel parameters (before PANE)
+		const panelParams = conditions.panelParams || this.config.panelParams;
+		cmds.push(...this.buildPanelParameterCommands(panelParams));
+
+		// Panel settings
+		cmds.push("PANE");
+
+		// Enter OPER mode
+		cmds.push("OPER");
+
+		// Set viscous parameters
+		cmds.push(`VISC ${conditions.Re}`);
+		if (conditions.Mach) cmds.push(`MACH ${conditions.Mach}`);
+		cmds.push(`ITER ${this.config.maxIterations}`);
+
+		// Set transition parameters
+		if (
+			conditions.Ncrit !== undefined ||
+			conditions.xtrTop !== undefined ||
+			conditions.xtrBot !== undefined
+		) {
+			cmds.push("VPAR");
+			if (conditions.Ncrit !== undefined) cmds.push(`N ${conditions.Ncrit}`);
+			if (conditions.xtrTop !== undefined || conditions.xtrBot !== undefined) {
+				const top = conditions.xtrTop ?? 1.0;
+				const bot = conditions.xtrBot ?? 1.0;
+				cmds.push(`XTR ${top} ${bot}`);
+			}
+			cmds.push(""); // Exit VPAR
+		}
+
+		// Run analysis
+		if (conditions.alpha !== undefined) {
+			cmds.push(`ALFA ${conditions.alpha}`);
+		} else if (conditions.cl !== undefined) {
+			cmds.push(`CL ${conditions.cl}`);
+		}
+
+		// Exit
+		cmds.push("");
+		cmds.push("QUIT");
+
+		return cmds;
+	}
+
+	/**
+	 * Build XFOIL command sequence for polar generation
+	 */
+	private buildPolarCommands(
+		airfoil: Airfoil | string,
+		alphaRange: { start: number; end: number; step: number },
+		Re: number,
+		options: Partial<XfoilFlowConditions>,
+	): string[] {
+		const cmds: string[] = [];
+
+		// Load airfoil
+		if (typeof airfoil === "string") {
+			if (airfoil.match(/^naca\s*\d{4,5}$/i)) {
+				cmds.push(airfoil.toUpperCase());
+			} else {
+				cmds.push(`LOAD ${airfoil}`);
+			}
+		} else {
+			const tempFile = `/tmp/xfoil_airfoil_${Date.now()}.dat`;
+			Bun.write(tempFile, exportAirfoilDat(airfoil));
+			cmds.push(`LOAD ${tempFile}`);
+		}
+
+		// Panel parameters (before PANE)
+		const panelParams = options.panelParams || this.config.panelParams;
+		cmds.push(...this.buildPanelParameterCommands(panelParams));
+
+		cmds.push("PANE");
+		cmds.push("OPER");
+		cmds.push(`VISC ${Re}`);
+		if (options.Mach) cmds.push(`MACH ${options.Mach}`);
+		cmds.push(`ITER ${this.config.maxIterations}`);
+
+		// Viscous parameters
+		if (options.Ncrit !== undefined) {
+			cmds.push("VPAR");
+			cmds.push(`N ${options.Ncrit}`);
+			cmds.push("");
+		}
+
+		// Enable polar accumulation
+		cmds.push("PACC");
+		cmds.push(""); // No save file
+		cmds.push(""); // No dump file
+
+		// Run alpha sequence
+		cmds.push(`ASEQ ${alphaRange.start} ${alphaRange.end} ${alphaRange.step}`);
+
+		// Disable polar accumulation and print
+		cmds.push("PACC");
+		cmds.push("PLIS"); // Print polar to stdout
+
+		cmds.push("");
+		cmds.push("QUIT");
+
+		return cmds;
+	}
+
+	/**
+	 * Build XFOIL command sequence for Cp distribution
+	 */
+	private buildCpCommands(
+		airfoil: Airfoil | string,
+		alpha: number,
+		Re: number,
+		options: Partial<XfoilFlowConditions>,
+		cpFile: string,
+	): string[] {
+		const cmds: string[] = [];
+
+		// Load airfoil
+		if (typeof airfoil === "string") {
+			if (airfoil.match(/^naca\s*\d{4,5}$/i)) {
+				cmds.push(airfoil.toUpperCase());
+			} else {
+				cmds.push(`LOAD ${airfoil}`);
+			}
+		} else {
+			const tempFile = `/tmp/xfoil_airfoil_${Date.now()}.dat`;
+			Bun.write(tempFile, exportAirfoilDat(airfoil));
+			cmds.push(`LOAD ${tempFile}`);
+		}
+
+		// Panel parameters (before PANE)
+		const panelParams = options.panelParams || this.config.panelParams;
+		cmds.push(...this.buildPanelParameterCommands(panelParams));
+
+		cmds.push("PANE");
+		cmds.push("OPER");
+		cmds.push(`VISC ${Re}`);
+		if (options.Mach) cmds.push(`MACH ${options.Mach}`);
+		cmds.push(`ITER ${this.config.maxIterations}`);
+
+		// Viscous parameters
+		if (options.Ncrit !== undefined) {
+			cmds.push("VPAR");
+			cmds.push(`N ${options.Ncrit}`);
+			cmds.push("");
+		}
+
+		// Run at specified alpha
+		cmds.push(`ALFA ${alpha}`);
+
+		// Write Cp distribution to file
+		cmds.push(`CPWR ${cpFile}`);
+
+		cmds.push("");
+		cmds.push("QUIT");
+
+		return cmds;
+	}
+
+	/**
+	 * Parse Cp file written by XFOIL CPWR command
+	 * Format: x  Cp (two columns, upper surface from TE->LE, then lower LE->TE)
+	 */
+	private async parseCpFile(
+		cpFile: string,
+		alpha: number,
+		Re: number,
+	): Promise<CpDistribution> {
+		// Wait a bit for file to be written
+		await new Promise((resolve) => setTimeout(resolve, 100));
+
+		try {
+			const content = await Bun.file(cpFile).text();
+			const lines = content.trim().split("\n");
+
+			const xUpper: number[] = [];
+			const cpUpper: number[] = [];
+			const xLower: number[] = [];
+			const cpLower: number[] = [];
+
+			// XFOIL CPWR format: x Cp (2 columns)
+			// Upper surface runs from TE to LE (x: 1.0 -> 0.0)
+			// Lower surface runs from LE to TE (x: 0.0 -> 1.0)
+			let foundLE = false;
+			let prevX = 2.0; // Start high to detect decreasing x
+
+			for (const line of lines) {
+				// Skip header lines
+				if (line.startsWith("#") || line.trim() === "") continue;
+
+				const parts = line.trim().split(/\s+/);
+				if (parts.length < 2) continue;
+
+				const x = Number.parseFloat(parts[0]);
+				const cp = Number.parseFloat(parts[1]);
+
+				if (Number.isNaN(x) || Number.isNaN(cp)) continue;
+
+				// Detect leading edge - x starts increasing after reaching minimum
+				if (!foundLE && x < 0.01) {
+					foundLE = true;
+					// This point belongs to upper surface (at LE)
+					xUpper.push(x);
+					cpUpper.push(cp);
+					prevX = x;
+					continue;
+				}
+
+				// Also detect LE by x starting to increase
+				if (!foundLE && x > prevX && prevX < 0.1) {
+					foundLE = true;
+				}
+
+				if (!foundLE) {
+					// Upper surface (TE to LE, x decreasing)
+					xUpper.push(x);
+					cpUpper.push(cp);
+				} else {
+					// Lower surface (LE to TE, x increasing)
+					xLower.push(x);
+					cpLower.push(cp);
+				}
+
+				prevX = x;
+			}
+
+			// Reverse upper surface so it goes LE to TE like lower
+			xUpper.reverse();
+			cpUpper.reverse();
+
+			return {
+				x: xUpper, // Use upper surface x positions as reference
+				cpUpper,
+				cpLower,
+				alpha,
+				Re,
+			};
+		} catch (error) {
+			// Return empty distribution if file reading fails
+			return {
+				x: [],
+				cpUpper: [],
+				cpLower: [],
+				alpha,
+				Re,
+			};
+		}
+	}
+
+	/**
+	 * Execute XFOIL with given commands
+	 */
+	private async execute(commands: string[]): Promise<string> {
+		return new Promise((resolve, reject) => {
+			const proc = spawn({
+				cmd: [this.config.binary],
+				stdin: "pipe",
+				stdout: "pipe",
+				stderr: "pipe",
+			});
+
+			let stdout = "";
+			let stderr = "";
+			let resolved = false;
+
+			// Timeout handler
+			const timer = setTimeout(() => {
+				if (!resolved) {
+					resolved = true;
+					proc.kill();
+					reject(new Error(`XFOIL timed out after ${this.config.timeout}ms`));
+				}
+			}, this.config.timeout);
+
+			// Read stdout
+			const readStdout = async () => {
+				const reader = proc.stdout.getReader();
+				const decoder = new TextDecoder();
+				while (true) {
+					const { done, value } = await reader.read();
+					if (done) break;
+					stdout += decoder.decode(value, { stream: true });
+				}
+			};
+
+			// Read stderr
+			const readStderr = async () => {
+				const reader = proc.stderr.getReader();
+				const decoder = new TextDecoder();
+				while (true) {
+					const { done, value } = await reader.read();
+					if (done) break;
+					stderr += decoder.decode(value, { stream: true });
+				}
+			};
+
+			// Handle exit
+			proc.exited.then((code) => {
+				clearTimeout(timer);
+				if (!resolved) {
+					resolved = true;
+					if (code === 0 || stdout.includes("QUIT")) {
+						resolve(stdout);
+					} else {
+						reject(new Error(`XFOIL exited with code ${code}: ${stderr}`));
+					}
+				}
+			});
+
+			// Start reading
+			readStdout();
+			readStderr();
+
+			// Send commands - Bun's stdin is a FileSink
+			const stdin = proc.stdin;
+			if (stdin) {
+				stdin.write(new TextEncoder().encode(commands.join("\n")));
+				stdin.end();
+			}
+		});
+	}
+
+	/**
+	 * Parse single-point analysis output
+	 */
+	private parseAnalysisOutput(
+		output: string,
+		conditions: XfoilFlowConditions,
+	): XfoilResult {
+		// Look for result line like:
+		// alpha =   5.000    CL =  0.8234
+		// CD =  0.01234    CDp =  0.00234    CM = -0.0567
+
+		const alphaMatch = output.match(/alpha\s*=\s*([-\d.]+)/i);
+		const clMatch = output.match(/CL\s*=\s*([-\d.]+)/i);
+		const cdMatch = output.match(/CD\s*=\s*([-\d.]+)/i);
+		const cdpMatch = output.match(/CDp\s*=\s*([-\d.]+)/i);
+		const cmMatch = output.match(/CM\s*=\s*([-\d.]+)/i);
+		const xtrMatches = output.match(/Xtr\s*=\s*([\d.]+)/gi);
+
+		const converged = !output.includes("VISCAL:  Convergence failed");
+
+		return {
+			alpha: alphaMatch
+				? Number.parseFloat(alphaMatch[1])
+				: (conditions.alpha ?? Number.NaN),
+			CL: clMatch ? Number.parseFloat(clMatch[1]) : Number.NaN,
+			CD: cdMatch ? Number.parseFloat(cdMatch[1]) : Number.NaN,
+			CDp: cdpMatch ? Number.parseFloat(cdpMatch[1]) : Number.NaN,
+			CM: cmMatch ? Number.parseFloat(cmMatch[1]) : Number.NaN,
+			Top_Xtr: xtrMatches?.[0]
+				? Number.parseFloat(xtrMatches[0].split("=")[1])
+				: Number.NaN,
+			Bot_Xtr: xtrMatches?.[1]
+				? Number.parseFloat(xtrMatches[1].split("=")[1])
+				: Number.NaN,
+			converged,
+		};
+	}
+
+	/**
+	 * Parse polar output from PLIS command
+	 */
+	private parsePolarOutput(
+		output: string,
+		Re: number,
+		options: Partial<XfoilFlowConditions>,
+		alphaRange?: { start: number; end: number; step: number },
+	): XfoilPolarResult {
+		const lines = output.split("\n");
+		const points: XfoilResult[] = [];
+
+		// Track convergence failures from XFOIL output
+		const failedAlphas: number[] = [];
+		const convergenceFailPattern = /VISCAL.*Convergence failed.*alpha\s*=\s*([-\d.]+)/gi;
+		let match: RegExpExecArray | null;
+		while ((match = convergenceFailPattern.exec(output)) !== null) {
+			failedAlphas.push(Number.parseFloat(match[1]));
+		}
+
+		// Also check for "Point not converged" messages
+		const pointNotConvergedPattern = /Point not converged.*at.*alpha\s*=\s*([-\d.]+)/gi;
+		while ((match = pointNotConvergedPattern.exec(output)) !== null) {
+			const alpha = Number.parseFloat(match[1]);
+			if (!failedAlphas.includes(alpha)) {
+				failedAlphas.push(alpha);
+			}
+		}
+
+		let inTable = false;
+		for (const line of lines) {
+			// Detect table header
+			if (
+				line.includes("alpha") &&
+				line.includes("CL") &&
+				line.includes("CD")
+			) {
+				inTable = true;
+				continue;
+			}
+			if (line.includes("----")) continue;
+			if (!inTable) continue;
+			if (line.trim() === "") {
+				inTable = false;
+				continue;
+			}
+
+			const values = line.trim().split(/\s+/).map(Number.parseFloat);
+			if (values.length >= 7 && !Number.isNaN(values[0])) {
+				points.push({
+					alpha: values[0],
+					CL: values[1],
+					CD: values[2],
+					CDp: values[3],
+					CM: values[4],
+					Top_Xtr: values[5],
+					Bot_Xtr: values[6],
+					converged: true,
+				});
+			}
+		}
+
+		// Calculate expected points from alpha range if provided
+		let totalPoints = points.length + failedAlphas.length;
+		if (alphaRange) {
+			const expectedCount = Math.floor(
+				(alphaRange.end - alphaRange.start) / alphaRange.step,
+			) + 1;
+			totalPoints = Math.max(totalPoints, expectedCount);
+		}
+
+		return {
+			points,
+			airfoil: "analyzed",
+			Re,
+			Mach: options.Mach ?? 0,
+			Ncrit: options.Ncrit ?? 9,
+			converged: failedAlphas.length === 0 && points.length > 0,
+			convergenceStats: {
+				totalPoints,
+				convergedPoints: points.length,
+				convergedCount: points.length,
+				failedAlphas,
+			},
+		};
+	}
 }
 
 // =============================================================================
@@ -405,21 +1625,204 @@ let defaultWrapper: XfoilWrapper | null = null;
  * Get default XFOIL wrapper instance
  */
 export function getXfoil(): XfoilWrapper {
-  if (!defaultWrapper) {
-    defaultWrapper = new XfoilWrapper();
-  }
-  return defaultWrapper;
+	if (!defaultWrapper) {
+		defaultWrapper = new XfoilWrapper();
+	}
+	return defaultWrapper;
 }
 
 /**
  * Quick single-point analysis
  */
 export async function analyzeWithXfoil(
-  airfoil: Airfoil | string,
-  alpha: number,
-  Re: number,
-  options: Partial<XfoilFlowConditions> = {}
+	airfoil: Airfoil | string,
+	alpha: number,
+	Re: number,
+	options: Partial<XfoilFlowConditions> = {},
 ): Promise<XfoilResult> {
-  const wrapper = getXfoil();
-  return wrapper.analyze(airfoil, { ...options, alpha, Re });
+	const wrapper = getXfoil();
+	return wrapper.analyze(airfoil, { ...options, alpha, Re });
+}
+
+/**
+ * Single-point analysis with automatic retry on convergence failure
+ * Uses progressively more aggressive strategies to achieve convergence
+ */
+export async function analyzeWithXfoilRetry(
+	airfoil: Airfoil | string,
+	alpha: number,
+	Re: number,
+	options: Partial<XfoilFlowConditions> = {},
+): Promise<XfoilResult> {
+	const wrapper = getXfoil();
+	return wrapper.analyzeWithRetry(airfoil, { ...options, alpha, Re });
+}
+
+/**
+ * Get Cp distribution at a given angle of attack
+ */
+export async function getCpWithXfoil(
+	airfoil: Airfoil | string,
+	alpha: number,
+	Re: number,
+	options: Partial<XfoilFlowConditions> = {},
+): Promise<CpDistribution> {
+	const wrapper = getXfoil();
+	return wrapper.getCpDistribution(airfoil, alpha, Re, options);
+}
+
+/**
+ * Generate polar with XFOIL
+ */
+export async function generatePolarWithXfoil(
+	airfoil: Airfoil | string,
+	alphaRange: { start: number; end: number; step: number },
+	Re: number,
+	options: Partial<XfoilFlowConditions> = {},
+): Promise<XfoilPolarResult> {
+	const wrapper = getXfoil();
+	return wrapper.generatePolar(airfoil, alphaRange, Re, options);
+}
+
+/**
+ * Generate polar by CL sweep (CSEQ mode)
+ * Sweeps by target CL instead of alpha
+ */
+export async function generateCLPolarWithXfoil(
+	airfoil: Airfoil | string,
+	clRange: { start: number; end: number; step: number },
+	Re: number,
+	options: Partial<XfoilFlowConditions> = {},
+): Promise<XfoilPolarResult> {
+	const wrapper = getXfoil();
+	return wrapper.generateCLPolar(airfoil, clRange, Re, options);
+}
+
+/**
+ * Inviscid analysis (no viscous effects)
+ * Fast, always converges, returns CL and CM only
+ */
+export async function analyzeInviscid(
+	airfoil: Airfoil | string,
+	alpha: number,
+): Promise<{ alpha: number; CL: number; CM: number }> {
+	const wrapper = getXfoil();
+	return wrapper.analyzeInviscid(airfoil, alpha);
+}
+
+/**
+ * Get boundary layer data at a given angle of attack
+ * Returns detailed BL parameters: δ*, θ, Cf, H, Ue, etc.
+ */
+export async function getBoundaryLayerData(
+	airfoil: Airfoil | string,
+	alpha: number,
+	Re: number,
+	options: Partial<XfoilFlowConditions> = {},
+): Promise<BoundaryLayerData> {
+	const wrapper = getXfoil();
+	return wrapper.getBoundaryLayerData(airfoil, alpha, Re, options);
+}
+
+/**
+ * Get panel parameters for a preset
+ */
+export function getPanelPreset(
+	preset: keyof typeof PANEL_PRESETS,
+): PanelParameters {
+	return PANEL_PRESETS[preset];
+}
+
+/**
+ * MDES Full-Inverse Design
+ * Modifies entire airfoil to match target Cp distribution
+ */
+export async function designWithMdes(
+	airfoil: Airfoil | string,
+	targetCp: TargetCpDistribution,
+	Re: number,
+	options: MdesOptions = {},
+): Promise<InverseDesignResult> {
+	const wrapper = getXfoil();
+	return wrapper.designMdes(airfoil, targetCp, Re, options);
+}
+
+/**
+ * QDES Mixed-Inverse Design
+ * Modifies only specified segments of airfoil
+ */
+export async function designWithQdes(
+	airfoil: Airfoil | string,
+	targetCp: TargetCpDistribution,
+	Re: number,
+	options: QdesOptions = { segments: [{ xStart: 0, xEnd: 1, isUpper: true }] },
+): Promise<InverseDesignResult> {
+	const wrapper = getXfoil();
+	return wrapper.designQdes(airfoil, targetCp, Re, options);
+}
+
+// =============================================================================
+// Cp Utility Functions
+// =============================================================================
+
+/**
+ * Convert Cp to incompressible speed ratio q = sqrt(1 - Cp)
+ * Used in XFOIL's speed formulation
+ */
+export function cpToQ(cp: number): number {
+	if (cp > 1) {
+		return 0; // Stagnation point
+	}
+	return Math.sqrt(1 - cp);
+}
+
+/**
+ * Convert speed ratio q to Cp
+ */
+export function qToCp(q: number): number {
+	return 1 - q * q;
+}
+
+/**
+ * Scale a Cp distribution by a factor
+ * Useful for adjusting pressure loading
+ */
+export function scaleCpDistribution(
+	cp: TargetCpDistribution,
+	factor: number,
+): TargetCpDistribution {
+	return {
+		...cp,
+		cpUpper: cp.cpUpper.map((v) => v * factor),
+		cpLower: cp.cpLower.map((v) => v * factor),
+	};
+}
+
+/**
+ * Shift a Cp distribution by a constant
+ */
+export function shiftCpDistribution(
+	cp: TargetCpDistribution,
+	offset: number,
+): TargetCpDistribution {
+	return {
+		...cp,
+		cpUpper: cp.cpUpper.map((v) => v + offset),
+		cpLower: cp.cpLower.map((v) => v + offset),
+	};
+}
+
+/**
+ * Create a target Cp distribution from an existing Cp result
+ */
+export function cpToTargetCp(
+	cp: CpDistribution,
+): TargetCpDistribution {
+	return {
+		xUpper: [...cp.x],
+		cpUpper: [...cp.cpUpper],
+		xLower: [...cp.x],
+		cpLower: [...cp.cpLower],
+		alpha: cp.alpha,
+	};
 }

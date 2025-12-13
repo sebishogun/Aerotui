@@ -1,0 +1,394 @@
+/**
+ * XFOIL Process Pool
+ *
+ * Manages a pool of XFOIL workers for parallel execution.
+ * Useful for batch analysis across multiple Reynolds numbers or airfoils.
+ */
+
+import { XfoilWrapper, type XfoilFlowConditions } from "./wrapper";
+import type { Airfoil, AeroResult, Polar } from "../../core/types";
+
+// =============================================================================
+// Types
+// =============================================================================
+
+export interface PoolOptions {
+	/** Number of workers (default: 4) */
+	workers?: number;
+	/** Max queue size (default: 100) */
+	maxQueueSize?: number;
+	/** XFOIL binary path */
+	xfoilPath?: string;
+}
+
+export interface PoolJob<T = unknown> {
+	id: string;
+	execute: () => Promise<T>;
+	resolve: (value: T) => void;
+	reject: (error: Error) => void;
+}
+
+export interface PoolStats {
+	activeWorkers: number;
+	queuedJobs: number;
+	completedJobs: number;
+	failedJobs: number;
+}
+
+// =============================================================================
+// XFOIL Process Pool
+// =============================================================================
+
+export class XfoilProcessPool {
+	private workers: XfoilWrapper[] = [];
+	private availableWorkers: XfoilWrapper[] = [];
+	private jobQueue: PoolJob[] = [];
+	private options: Required<PoolOptions>;
+	private stats: PoolStats;
+	private initialized = false;
+
+	constructor(options: PoolOptions = {}) {
+		this.options = {
+			workers: options.workers || 4,
+			maxQueueSize: options.maxQueueSize || 100,
+			xfoilPath: options.xfoilPath || process.env.XFOIL_PATH || "xfoil",
+		};
+		this.stats = {
+			activeWorkers: 0,
+			queuedJobs: 0,
+			completedJobs: 0,
+			failedJobs: 0,
+		};
+	}
+
+	/**
+	 * Initialize the pool
+	 */
+	async initialize(): Promise<void> {
+		if (this.initialized) return;
+
+		for (let i = 0; i < this.options.workers; i++) {
+			const worker = new XfoilWrapper({ binary: this.options.xfoilPath });
+			this.workers.push(worker);
+			this.availableWorkers.push(worker);
+		}
+
+		this.initialized = true;
+	}
+
+	/**
+	 * Shutdown the pool
+	 */
+	async shutdown(): Promise<void> {
+		// Clear queue
+		for (const job of this.jobQueue) {
+			job.reject(new Error("Pool shutdown"));
+		}
+		this.jobQueue = [];
+
+		// Clear workers
+		this.workers = [];
+		this.availableWorkers = [];
+		this.initialized = false;
+	}
+
+	/**
+	 * Get pool statistics
+	 */
+	getStats(): PoolStats {
+		return {
+			...this.stats,
+			activeWorkers: this.options.workers - this.availableWorkers.length,
+			queuedJobs: this.jobQueue.length,
+		};
+	}
+
+	/**
+	 * Acquire a worker from the pool
+	 */
+	private async acquireWorker(): Promise<XfoilWrapper | null> {
+		if (this.availableWorkers.length > 0) {
+			return this.availableWorkers.pop()!;
+		}
+		return null;
+	}
+
+	/**
+	 * Release a worker back to the pool
+	 */
+	private releaseWorker(worker: XfoilWrapper): void {
+		this.availableWorkers.push(worker);
+		this.processQueue();
+	}
+
+	/**
+	 * Process the job queue
+	 */
+	private async processQueue(): Promise<void> {
+		while (this.jobQueue.length > 0 && this.availableWorkers.length > 0) {
+			const job = this.jobQueue.shift()!;
+			const worker = await this.acquireWorker();
+
+			if (!worker) {
+				this.jobQueue.unshift(job);
+				break;
+			}
+
+			this.stats.queuedJobs--;
+
+			// Execute job
+			job
+				.execute()
+				.then((result) => {
+					this.stats.completedJobs++;
+					job.resolve(result);
+				})
+				.catch((error) => {
+					this.stats.failedJobs++;
+					job.reject(error);
+				})
+				.finally(() => {
+					this.releaseWorker(worker);
+				});
+		}
+	}
+
+	/**
+	 * Submit a job to the pool
+	 */
+	private submit<T>(execute: () => Promise<T>): Promise<T> {
+		return new Promise((resolve, reject) => {
+			if (this.jobQueue.length >= this.options.maxQueueSize) {
+				reject(new Error("Pool queue full"));
+				return;
+			}
+
+			const job: PoolJob<T> = {
+				id: `job_${Date.now()}_${Math.random().toString(36).slice(2)}`,
+				execute,
+				resolve: resolve as (value: unknown) => void,
+				reject,
+			};
+
+			this.jobQueue.push(job as PoolJob);
+			this.stats.queuedJobs++;
+			this.processQueue();
+		});
+	}
+
+	// ===========================================================================
+	// High-Level API
+	// ===========================================================================
+
+	/**
+	 * Analyze single point
+	 */
+	async analyze(
+		airfoil: Airfoil,
+		options: XfoilFlowConditions,
+	): Promise<AeroResult> {
+		await this.initialize();
+
+		const worker = await this.acquireWorker();
+		if (!worker) {
+			// Queue the job
+			return this.submit(async () => {
+				const w = await this.acquireWorker();
+				if (!w) throw new Error("No worker available");
+				try {
+					const result = await w.analyze(airfoil, options);
+					return {
+						alpha: result.alpha,
+						CL: result.CL,
+						CD: result.CD,
+						CM: result.CM,
+						CDp: result.CDp,
+						Top_Xtr: result.Top_Xtr,
+						Bot_Xtr: result.Bot_Xtr,
+						source: "xfoil" as const,
+						converged: result.converged,
+					};
+				} finally {
+					this.releaseWorker(w);
+				}
+			});
+		}
+
+		try {
+			const result = await worker.analyze(airfoil, options);
+			return {
+				alpha: result.alpha,
+				CL: result.CL,
+				CD: result.CD,
+				CM: result.CM,
+				CDp: result.CDp,
+				Top_Xtr: result.Top_Xtr,
+				Bot_Xtr: result.Bot_Xtr,
+				source: "xfoil" as const,
+				converged: result.converged,
+			};
+		} finally {
+			this.releaseWorker(worker);
+		}
+	}
+
+	/**
+	 * Run analysis on multiple airfoils in parallel
+	 */
+	async analyzeMultiple(
+		jobs: Array<{ airfoil: Airfoil; options: XfoilFlowConditions }>,
+	): Promise<AeroResult[]> {
+		await this.initialize();
+
+		const promises = jobs.map((job) => this.analyze(job.airfoil, job.options));
+		return Promise.all(promises);
+	}
+
+	/**
+	 * Generate polars at multiple Reynolds numbers in parallel
+	 */
+	async generatePolarSweep(
+		airfoil: Airfoil,
+		alphaRange: { start: number; end: number; step: number },
+		reNumbers: number[],
+		options: { Mach?: number; Ncrit?: number } = {},
+	): Promise<Polar[]> {
+		await this.initialize();
+
+		const promises = reNumbers.map((Re) =>
+			this.submit(async () => {
+				const worker = await this.acquireWorker();
+				if (!worker) throw new Error("No worker available");
+
+				try {
+					const result = await worker.generatePolar(airfoil, alphaRange, Re, {
+						Mach: options.Mach,
+						Ncrit: options.Ncrit,
+					});
+
+					const polar: Polar = {
+						airfoil,
+						Re,
+						Mach: options.Mach || 0,
+						Ncrit: options.Ncrit || 9,
+						points: result.points.map((p) => ({
+							alpha: p.alpha,
+							CL: p.CL,
+							CD: p.CD,
+							CM: p.CM,
+							CDp: p.CDp,
+							Top_Xtr: p.Top_Xtr,
+							Bot_Xtr: p.Bot_Xtr,
+							source: "xfoil",
+							converged: p.converged,
+						})),
+						source: "xfoil",
+						timestamp: new Date(),
+						convergenceStats: result.convergenceStats,
+					};
+
+					return polar;
+				} finally {
+					this.releaseWorker(worker);
+				}
+			}),
+		);
+
+		return Promise.all(promises);
+	}
+
+	/**
+	 * Compare multiple airfoils at the same conditions
+	 */
+	async compareAirfoils(
+		airfoils: Airfoil[],
+		alpha: number,
+		Re: number,
+		options: { Mach?: number; Ncrit?: number } = {},
+	): Promise<Map<string, AeroResult>> {
+		await this.initialize();
+
+		const results = new Map<string, AeroResult>();
+
+		const promises = airfoils.map((airfoil) =>
+			this.analyze(airfoil, {
+				alpha,
+				Re,
+				Mach: options.Mach,
+				Ncrit: options.Ncrit,
+			}).then((result) => {
+				results.set(airfoil.name, result);
+			}),
+		);
+
+		await Promise.all(promises);
+		return results;
+	}
+}
+
+// =============================================================================
+// Singleton Pool Manager
+// =============================================================================
+
+let _pool: XfoilProcessPool | null = null;
+
+/**
+ * Get or create the global XFOIL process pool
+ */
+export function getXfoilPool(options?: PoolOptions): XfoilProcessPool {
+	if (!_pool) {
+		_pool = new XfoilProcessPool(options);
+	}
+	return _pool;
+}
+
+/**
+ * Shutdown the global pool
+ */
+export async function shutdownXfoilPool(): Promise<void> {
+	if (_pool) {
+		await _pool.shutdown();
+		_pool = null;
+	}
+}
+
+// =============================================================================
+// Convenience Functions
+// =============================================================================
+
+/**
+ * Run parallel Re sweep using the pool
+ */
+export async function parallelReSweep(
+	airfoil: Airfoil,
+	alphaRange: { start: number; end: number; step: number },
+	reNumbers: number[],
+	options?: PoolOptions & { Mach?: number; Ncrit?: number },
+): Promise<Polar[]> {
+	const pool = getXfoilPool(options);
+	return pool.generatePolarSweep(airfoil, alphaRange, reNumbers, options);
+}
+
+/**
+ * Compare airfoils in parallel using the pool
+ */
+export async function parallelCompare(
+	airfoils: Airfoil[],
+	alpha: number,
+	Re: number,
+	options?: PoolOptions & { Mach?: number; Ncrit?: number },
+): Promise<Map<string, AeroResult>> {
+	const pool = getXfoilPool(options);
+	return pool.compareAirfoils(airfoils, alpha, Re, options);
+}
+
+/**
+ * Batch analyze using the pool
+ */
+export async function parallelAnalyze(
+	jobs: Array<{ airfoil: Airfoil; options: XfoilFlowConditions }>,
+	poolOptions?: PoolOptions,
+): Promise<AeroResult[]> {
+	const pool = getXfoilPool(poolOptions);
+	return pool.analyzeMultiple(jobs);
+}

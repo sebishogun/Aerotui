@@ -1,0 +1,20 @@
+{
+  "version": "1.0.0",
+  "name": "AeroTUI Workspace",
+  "description": "",
+  "defaultSettings": {
+    "Re": 1000000,
+    "Mach": 0,
+    "Ncrit": 9,
+    "xtrTop": 1,
+    "xtrBot": 1,
+    "engine": "auto",
+    "modelSize": "medium",
+    "viscous": true,
+    "maxIterations": 100,
+    "alphaMin": -5,
+    "alphaMax": 15,
+    "alphaStep": 1
+  },
+  "gitEnabled": false
+}

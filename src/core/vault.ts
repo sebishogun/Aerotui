@@ -1,0 +1,676 @@
+/**
+ * Polar Vault - Persistent Storage System
+ *
+ * Provides file-based storage for:
+ * - Airfoil geometries and versions
+ * - Polar data with metadata
+ * - Workspace configuration
+ * - Analysis history
+ */
+
+import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { join, basename } from "node:path";
+import type { Airfoil, Polar, AnalysisSettings } from "./types";
+import { DEFAULT_ANALYSIS_SETTINGS } from "./types";
+import type {
+	Workspace,
+	WorkspaceConfig,
+	StoredPolar,
+	AirfoilHistory,
+	AirfoilVersion,
+	PolarComparison,
+} from "./workspace";
+import {
+	generateId,
+	createWorkspace,
+	createAirfoilHistory,
+	createStoredPolar,
+	computePolarCharacteristics,
+} from "./workspace";
+import { exportAirfoilDat, parseAirfoilDat } from "./airfoil";
+
+// =============================================================================
+// Constants
+// =============================================================================
+
+const VAULT_VERSION = "1.0.0";
+const WORKSPACE_CONFIG_FILE = "aerotui.json";
+const AIRFOILS_DIR = "airfoils";
+const POLARS_DIR = "polars";
+const HISTORY_DIR = "history";
+const EXPORTS_DIR = "exports";
+
+// =============================================================================
+// Vault Manager
+// =============================================================================
+
+export class VaultManager {
+	private workspacePath: string;
+	private workspace: Workspace | null = null;
+
+	constructor(workspacePath: string) {
+		this.workspacePath = workspacePath;
+	}
+
+	/**
+	 * Initialize a new workspace at the given path
+	 */
+	async initializeWorkspace(
+		name: string,
+		settings?: Partial<AnalysisSettings>,
+	): Promise<Workspace> {
+		// Create directory structure
+		const dirs = [
+			this.workspacePath,
+			join(this.workspacePath, AIRFOILS_DIR),
+			join(this.workspacePath, POLARS_DIR),
+			join(this.workspacePath, HISTORY_DIR),
+			join(this.workspacePath, EXPORTS_DIR),
+		];
+
+		for (const dir of dirs) {
+			if (!existsSync(dir)) {
+				mkdirSync(dir, { recursive: true });
+			}
+		}
+
+		// Create workspace
+		const defaultSettings = {
+			...DEFAULT_ANALYSIS_SETTINGS,
+			...settings,
+		};
+		this.workspace = createWorkspace(name, this.workspacePath, defaultSettings);
+
+		// Save config
+		await this.saveWorkspaceConfig();
+
+		return this.workspace;
+	}
+
+	/**
+	 * Load existing workspace from path
+	 */
+	async loadWorkspace(): Promise<Workspace | null> {
+		const configPath = join(this.workspacePath, WORKSPACE_CONFIG_FILE);
+
+		if (!existsSync(configPath)) {
+			return null;
+		}
+
+		try {
+			const configContent = await Bun.file(configPath).text();
+			const config: WorkspaceConfig = JSON.parse(configContent);
+
+			this.workspace = createWorkspace(
+				config.name,
+				this.workspacePath,
+				config.defaultSettings,
+			);
+			this.workspace.gitEnabled = config.gitEnabled;
+			this.workspace.description = config.description;
+
+			// Load airfoils
+			await this.loadAirfoils();
+
+			// Load polars
+			await this.loadPolars();
+
+			return this.workspace;
+		} catch (error) {
+			console.error("Failed to load workspace:", error);
+			return null;
+		}
+	}
+
+	/**
+	 * Get the current workspace
+	 */
+	getWorkspace(): Workspace | null {
+		return this.workspace;
+	}
+
+	/**
+	 * Save workspace configuration
+	 */
+	async saveWorkspaceConfig(): Promise<void> {
+		if (!this.workspace) return;
+
+		const config: WorkspaceConfig = {
+			version: VAULT_VERSION,
+			name: this.workspace.name,
+			description: this.workspace.description,
+			defaultSettings: this.workspace.defaultSettings,
+			gitEnabled: this.workspace.gitEnabled,
+		};
+
+		const configPath = join(this.workspacePath, WORKSPACE_CONFIG_FILE);
+		await Bun.write(configPath, JSON.stringify(config, null, 2));
+	}
+
+	// ===========================================================================
+	// Airfoil Management
+	// ===========================================================================
+
+	/**
+	 * Import an airfoil into the workspace
+	 */
+	async importAirfoil(airfoil: Airfoil): Promise<AirfoilHistory> {
+		if (!this.workspace) {
+			throw new Error("No workspace loaded");
+		}
+
+		// Create history
+		const history = createAirfoilHistory(airfoil);
+
+		// Save to workspace
+		this.workspace.airfoils.set(history.rootId, history);
+
+		// Save to disk
+		await this.saveAirfoilHistory(history);
+
+		return history;
+	}
+
+	/**
+	 * Import airfoil from .dat file
+	 */
+	async importAirfoilFromFile(filePath: string): Promise<AirfoilHistory> {
+		const content = await Bun.file(filePath).text();
+		const airfoil = parseAirfoilDat(content, basename(filePath, ".dat"));
+		return this.importAirfoil(airfoil);
+	}
+
+	/**
+	 * Save airfoil history to disk
+	 */
+	async saveAirfoilHistory(history: AirfoilHistory): Promise<void> {
+		const historyDir = join(this.workspacePath, HISTORY_DIR, history.rootId);
+
+		if (!existsSync(historyDir)) {
+			mkdirSync(historyDir, { recursive: true });
+		}
+
+		// Save history metadata
+		const metaPath = join(historyDir, "history.json");
+		const meta = {
+			rootId: history.rootId,
+			name: history.name,
+			currentBranch: history.currentBranch,
+			branches: Object.fromEntries(history.branches),
+			versionIds: Array.from(history.versions.keys()),
+		};
+		await Bun.write(metaPath, JSON.stringify(meta, null, 2));
+
+		// Save each version
+		for (const [versionId, version] of history.versions) {
+			const versionPath = join(historyDir, `${versionId}.json`);
+			await Bun.write(versionPath, JSON.stringify(version, null, 2));
+		}
+
+		// Save working airfoil as .dat
+		if (history.workingAirfoil) {
+			const datPath = join(
+				this.workspacePath,
+				AIRFOILS_DIR,
+				`${history.rootId}.dat`,
+			);
+			await Bun.write(datPath, exportAirfoilDat(history.workingAirfoil));
+		}
+	}
+
+	/**
+	 * Load airfoils from disk
+	 */
+	private async loadAirfoils(): Promise<void> {
+		if (!this.workspace) return;
+
+		const historyDir = join(this.workspacePath, HISTORY_DIR);
+		if (!existsSync(historyDir)) return;
+
+		const entries = readdirSync(historyDir);
+
+		for (const entry of entries) {
+			const entryPath = join(historyDir, entry);
+			if (!statSync(entryPath).isDirectory()) continue;
+
+			try {
+				const history = await this.loadAirfoilHistory(entry);
+				if (history) {
+					this.workspace.airfoils.set(history.rootId, history);
+				}
+			} catch (error) {
+				console.error(`Failed to load airfoil ${entry}:`, error);
+			}
+		}
+	}
+
+	/**
+	 * Load a single airfoil history
+	 */
+	private async loadAirfoilHistory(
+		rootId: string,
+	): Promise<AirfoilHistory | null> {
+		const historyDir = join(this.workspacePath, HISTORY_DIR, rootId);
+		const metaPath = join(historyDir, "history.json");
+
+		if (!existsSync(metaPath)) return null;
+
+		const metaContent = await Bun.file(metaPath).text();
+		const meta = JSON.parse(metaContent);
+
+		const versions = new Map<string, AirfoilVersion>();
+
+		for (const versionId of meta.versionIds) {
+			const versionPath = join(historyDir, `${versionId}.json`);
+			if (existsSync(versionPath)) {
+				const versionContent = await Bun.file(versionPath).text();
+				const version = JSON.parse(versionContent);
+				version.timestamp = new Date(version.timestamp);
+				if (version.modification) {
+					version.modification.timestamp = new Date(
+						version.modification.timestamp,
+					);
+				}
+				versions.set(versionId, version);
+			}
+		}
+
+		const branches = new Map<string, (typeof meta.branches)[string]>();
+		for (const [name, branch] of Object.entries(meta.branches)) {
+			const b = branch as (typeof meta.branches)[string];
+			b.createdAt = new Date(b.createdAt);
+			branches.set(name, b);
+		}
+
+		// Load working airfoil from .dat
+		let workingAirfoil: Airfoil | null = null;
+		const datPath = join(this.workspacePath, AIRFOILS_DIR, `${rootId}.dat`);
+		if (existsSync(datPath)) {
+			const datContent = await Bun.file(datPath).text();
+			workingAirfoil = parseAirfoilDat(datContent, meta.name);
+		}
+
+		return {
+			rootId: meta.rootId,
+			name: meta.name,
+			versions,
+			branches,
+			currentBranch: meta.currentBranch,
+			workingAirfoil,
+			pendingModifications: [],
+		};
+	}
+
+	/**
+	 * Get airfoil at a specific version
+	 */
+	getAirfoilVersion(rootId: string, versionId: string): AirfoilVersion | null {
+		const history = this.workspace?.airfoils.get(rootId);
+		if (!history) return null;
+		return history.versions.get(versionId) ?? null;
+	}
+
+	/**
+	 * List all airfoils in workspace
+	 */
+	listAirfoils(): Array<{ id: string; name: string; versionCount: number }> {
+		if (!this.workspace) return [];
+
+		return Array.from(this.workspace.airfoils.values()).map((h) => ({
+			id: h.rootId,
+			name: h.name,
+			versionCount: h.versions.size,
+		}));
+	}
+
+	// ===========================================================================
+	// Polar Management
+	// ===========================================================================
+
+	/**
+	 * Store a polar in the vault
+	 */
+	async storePolar(
+		polar: Polar,
+		airfoilVersionId: string,
+		notes = "",
+	): Promise<StoredPolar> {
+		if (!this.workspace) {
+			throw new Error("No workspace loaded");
+		}
+
+		const stored = createStoredPolar(polar, airfoilVersionId, notes);
+		this.workspace.polars.set(stored.id, stored);
+
+		// Save to disk
+		await this.savePolar(stored);
+
+		return stored;
+	}
+
+	/**
+	 * Save polar to disk
+	 */
+	private async savePolar(stored: StoredPolar): Promise<void> {
+		const polarPath = join(this.workspacePath, POLARS_DIR, `${stored.id}.json`);
+		await Bun.write(polarPath, JSON.stringify(stored, null, 2));
+
+		// Also save as CSV for easy viewing
+		const csvPath = join(this.workspacePath, POLARS_DIR, `${stored.id}.csv`);
+		const csvLines = [
+			`# Polar for ${stored.polar.airfoil.name}`,
+			`# Re = ${stored.polar.Re.toExponential(2)}, Mach = ${stored.polar.Mach}, Ncrit = ${stored.polar.Ncrit}`,
+			`# Source: ${stored.polar.source}, Created: ${stored.createdAt.toISOString()}`,
+			"alpha,CL,CD,CM,Top_Xtr,Bot_Xtr,L/D",
+		];
+
+		for (const p of stored.polar.points) {
+			csvLines.push(
+				[
+					p.alpha.toFixed(2),
+					p.CL.toFixed(6),
+					p.CD.toFixed(6),
+					p.CM.toFixed(6),
+					p.Top_Xtr.toFixed(4),
+					p.Bot_Xtr.toFixed(4),
+					(p.CL / p.CD).toFixed(2),
+				].join(","),
+			);
+		}
+
+		await Bun.write(csvPath, csvLines.join("\n"));
+	}
+
+	/**
+	 * Load polars from disk
+	 */
+	private async loadPolars(): Promise<void> {
+		if (!this.workspace) return;
+
+		const polarsDir = join(this.workspacePath, POLARS_DIR);
+		if (!existsSync(polarsDir)) return;
+
+		const entries = readdirSync(polarsDir);
+
+		for (const entry of entries) {
+			if (!entry.endsWith(".json")) continue;
+
+			try {
+				const polarPath = join(polarsDir, entry);
+				const content = await Bun.file(polarPath).text();
+				const stored: StoredPolar = JSON.parse(content);
+
+				// Convert dates
+				stored.createdAt = new Date(stored.createdAt);
+				stored.polar.timestamp = new Date(stored.polar.timestamp);
+
+				// Recompute characteristics if missing
+				if (!stored.characteristics) {
+					stored.characteristics = computePolarCharacteristics(stored.polar);
+				}
+
+				this.workspace.polars.set(stored.id, stored);
+			} catch (error) {
+				console.error(`Failed to load polar ${entry}:`, error);
+			}
+		}
+	}
+
+	/**
+	 * Get a stored polar by ID
+	 */
+	getPolar(id: string): StoredPolar | null {
+		return this.workspace?.polars.get(id) ?? null;
+	}
+
+	/**
+	 * List all polars in workspace
+	 */
+	listPolars(): StoredPolar[] {
+		if (!this.workspace) return [];
+		return Array.from(this.workspace.polars.values()).sort(
+			(a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
+		);
+	}
+
+	/**
+	 * List polars for a specific airfoil
+	 */
+	listPolarsForAirfoil(airfoilId: string): StoredPolar[] {
+		return this.listPolars().filter(
+			(p) =>
+				p.polar.airfoil.id === airfoilId ||
+				p.airfoilVersionId.startsWith(airfoilId),
+		);
+	}
+
+	/**
+	 * Delete a polar
+	 */
+	async deletePolar(id: string): Promise<boolean> {
+		if (!this.workspace) return false;
+
+		const deleted = this.workspace.polars.delete(id);
+		if (deleted) {
+			const jsonPath = join(this.workspacePath, POLARS_DIR, `${id}.json`);
+			const csvPath = join(this.workspacePath, POLARS_DIR, `${id}.csv`);
+
+			try {
+				if (existsSync(jsonPath)) await Bun.write(jsonPath, ""); // Clear file
+				if (existsSync(csvPath)) await Bun.write(csvPath, "");
+			} catch {
+				// Ignore deletion errors
+			}
+		}
+
+		return deleted;
+	}
+
+	/**
+	 * Update polar metadata (notes, tags, pinned)
+	 */
+	async updatePolarMeta(
+		id: string,
+		updates: { notes?: string; tags?: string[]; pinned?: boolean },
+	): Promise<StoredPolar | null> {
+		const polar = this.workspace?.polars.get(id);
+		if (!polar) return null;
+
+		if (updates.notes !== undefined) polar.notes = updates.notes;
+		if (updates.tags !== undefined) polar.tags = updates.tags;
+		if (updates.pinned !== undefined) polar.pinned = updates.pinned;
+
+		await this.savePolar(polar);
+		return polar;
+	}
+
+	// ===========================================================================
+	// Polar Comparisons
+	// ===========================================================================
+
+	/**
+	 * Create a polar comparison set
+	 */
+	async createComparison(
+		name: string,
+		polarIds: string[],
+		notes = "",
+	): Promise<PolarComparison> {
+		if (!this.workspace) {
+			throw new Error("No workspace loaded");
+		}
+
+		const comparison: PolarComparison = {
+			name,
+			polarIds,
+			notes,
+			createdAt: new Date(),
+		};
+
+		const id = generateId();
+		this.workspace.comparisons.set(id, comparison);
+
+		// Save to disk
+		const compPath = join(
+			this.workspacePath,
+			POLARS_DIR,
+			`comparison_${id}.json`,
+		);
+		await Bun.write(compPath, JSON.stringify(comparison, null, 2));
+
+		return comparison;
+	}
+
+	/**
+	 * List all comparisons
+	 */
+	listComparisons(): PolarComparison[] {
+		if (!this.workspace) return [];
+		return Array.from(this.workspace.comparisons.values());
+	}
+
+	// ===========================================================================
+	// Export Functions
+	// ===========================================================================
+
+	/**
+	 * Export airfoil to file
+	 */
+	async exportAirfoil(
+		airfoil: Airfoil,
+		filename: string,
+		format: "dat" | "csv" | "json" = "dat",
+	): Promise<string> {
+		const exportDir = join(this.workspacePath, EXPORTS_DIR);
+		if (!existsSync(exportDir)) {
+			mkdirSync(exportDir, { recursive: true });
+		}
+
+		const filePath = join(exportDir, filename);
+		let content: string;
+
+		switch (format) {
+			case "dat":
+				content = exportAirfoilDat(airfoil);
+				break;
+			case "json":
+				content = JSON.stringify(airfoil, null, 2);
+				break;
+			case "csv": {
+				if (!airfoil.coordinates) {
+					throw new Error("Airfoil has no coordinates");
+				}
+				const lines = ["x,y"];
+				for (let i = 0; i < airfoil.coordinates.x.length; i++) {
+					lines.push(
+						`${airfoil.coordinates.x[i].toFixed(6)},${airfoil.coordinates.y[i].toFixed(6)}`,
+					);
+				}
+				content = lines.join("\n");
+				break;
+			}
+			default:
+				content = exportAirfoilDat(airfoil);
+		}
+
+		await Bun.write(filePath, content);
+		return filePath;
+	}
+
+	/**
+	 * Export polar to file
+	 */
+	async exportPolar(
+		polar: Polar,
+		filename: string,
+		format: "csv" | "json" | "xfoil" = "csv",
+	): Promise<string> {
+		const exportDir = join(this.workspacePath, EXPORTS_DIR);
+		if (!existsSync(exportDir)) {
+			mkdirSync(exportDir, { recursive: true });
+		}
+
+		const filePath = join(exportDir, filename);
+		let content: string;
+
+		switch (format) {
+			case "json":
+				content = JSON.stringify(polar, null, 2);
+				break;
+			case "xfoil": {
+				// XFOIL polar format
+				const xfoilLines = [
+					"XFOIL         Version 6.99",
+					"",
+					`Calculated polar for: ${polar.airfoil.name}`,
+					"",
+					" 1 1 Reynolds number fixed          Mach number fixed",
+					"",
+					"xtrf =   1.000 (top)        1.000 (bottom)",
+					`Mach =   ${polar.Mach.toFixed(3)}     Re =     ${polar.Re.toExponential(3)}     Ncrit =   ${polar.Ncrit.toFixed(3)}`,
+					"",
+					"   alpha    CL        CD       CDp       CM     Top_Xtr  Bot_Xtr",
+					"  ------ -------- --------- --------- -------- -------- --------",
+				];
+				for (const p of polar.points) {
+					xfoilLines.push(
+						`  ${p.alpha.toFixed(3).padStart(6)} ${p.CL.toFixed(4).padStart(8)} ${p.CD.toFixed(5).padStart(9)} ${(p.CDp ?? 0).toFixed(5).padStart(9)} ${p.CM.toFixed(4).padStart(8)} ${p.Top_Xtr.toFixed(4).padStart(8)} ${p.Bot_Xtr.toFixed(4).padStart(8)}`,
+					);
+				}
+				content = xfoilLines.join("\n");
+				break;
+			}
+			default: {
+				const csvLines = [
+					`# Polar for ${polar.airfoil.name}`,
+					`# Re = ${polar.Re.toExponential(2)}, Mach = ${polar.Mach}, Ncrit = ${polar.Ncrit}`,
+					`# Source: ${polar.source}`,
+					"alpha,CL,CD,CM,Top_Xtr,Bot_Xtr",
+				];
+				for (const p of polar.points) {
+					csvLines.push(
+						[
+							p.alpha.toFixed(2),
+							p.CL.toFixed(6),
+							p.CD.toFixed(6),
+							p.CM.toFixed(6),
+							p.Top_Xtr.toFixed(4),
+							p.Bot_Xtr.toFixed(4),
+						].join(","),
+					);
+				}
+				content = csvLines.join("\n");
+			}
+		}
+
+		await Bun.write(filePath, content);
+		return filePath;
+	}
+}
+
+// =============================================================================
+// Singleton Instance
+// =============================================================================
+
+let defaultVault: VaultManager | null = null;
+
+/**
+ * Get or create the default vault manager
+ */
+export function getVaultManager(workspacePath?: string): VaultManager {
+	if (!defaultVault && workspacePath) {
+		defaultVault = new VaultManager(workspacePath);
+	}
+	if (!defaultVault) {
+		throw new Error("Vault not initialized - provide workspace path");
+	}
+	return defaultVault;
+}
+
+/**
+ * Initialize vault with a workspace path
+ */
+export function initVault(workspacePath: string): VaultManager {
+	defaultVault = new VaultManager(workspacePath);
+	return defaultVault;
+}

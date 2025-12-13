@@ -2,174 +2,518 @@
  * Main AeroTUI Application Component
  */
 
-import { createMemo, onMount } from 'solid-js';
-import { useKeyboard, useRenderer } from '@opentui/solid';
-import { TextAttributes } from '@opentui/core';
-import { Layout } from './components/Layout';
-import { TabBar } from './components/TabBar';
-import { StatusBar } from './components/StatusBar';
-import { CommandPalette } from './components/CommandPalette';
-import { HelpOverlay } from './components/HelpOverlay';
-import { AirfoilsTab } from './tabs/AirfoilsTab';
-import { 
-  state, 
-  setActiveTab, 
-  nextTab, 
-  prevTab,
-  cycleFocusLeft,
-  cycleFocusRight,
-  toggleCommandPalette,
-  toggleHelp,
-  closeCommandPalette,
-  closeHelp 
-} from './stores/appStore';
-import type { TabId } from '../core/types';
+import { TextAttributes } from "@opentui/core";
+import { useKeyboard, useRenderer } from "@opentui/solid";
+import { For, Show, createEffect, createMemo, createSignal, onMount } from "solid-js";
+import type { TabId } from "../core/types";
+import { RE_PRESETS } from "../core/types";
+import {
+	closeXfoilGraphics,
+	showCpPlot,
+	showGeometry,
+	showPolarPlot,
+} from "../visualization/xfoil-graphics";
+import { CommandPalette } from "./components/CommandPalette";
+import { HelpOverlay } from "./components/HelpOverlay";
+import { Layout } from "./components/Layout";
+import { SettingsOverlay } from "./components/SettingsOverlay";
+import { StatusBar } from "./components/StatusBar";
+import { TabBar } from "./components/TabBar";
+import {
+	closeCommandPalette,
+	closeExport,
+	closeHelp,
+	closeSettings,
+	cycleDisplayMode,
+	cycleFocusLeft,
+	cycleFocusRight,
+	displayState,
+	exportAirfoil,
+	exportPolar,
+	getDisplayPoints,
+	nextTab,
+	openExport,
+	openSettings,
+	prevTab,
+	runPolarAnalysis,
+	runQuickAnalysis,
+	setActiveTab,
+	setAlphaRange,
+	setEngine,
+	setMach,
+	setNcrit,
+	setReynolds,
+	setStatusMessage,
+	setViscousMode,
+	state,
+	toggleCommandPalette,
+	toggleHelp,
+	toggleShowAllPoints,
+} from "./stores/appStore";
+import { AirfoilsTab } from "./tabs/AirfoilsTab";
+import { DesignTab } from "./tabs/DesignTab";
+import { GitTab } from "./tabs/GitTab";
+import { VaultTab } from "./tabs/VaultTab";
 
 // =============================================================================
-// Placeholder Tab Components
+// Analysis Settings Panel
+// =============================================================================
+
+type SettingField = "re" | "alpha_min" | "alpha_max" | "alpha_step" | "mach" | "ncrit";
+
+function AnalysisSettingsPanel() {
+	const settings = () => state.analysisSettings;
+	const [selectedField, setSelectedField] = createSignal<SettingField>("re");
+	const [selectedReIdx, setSelectedReIdx] = createSignal(
+		RE_PRESETS.findIndex((p) => p.value === settings().Re) ?? 4,
+	);
+
+	// Keep selectedReIdx in sync when settings.Re changes externally
+	createEffect(() => {
+		const newIdx = RE_PRESETS.findIndex((p) => p.value === settings().Re);
+		if (newIdx !== -1 && newIdx !== selectedReIdx()) {
+			setSelectedReIdx(newIdx);
+		}
+	});
+
+	const fields: SettingField[] = ["re", "alpha_min", "alpha_max", "alpha_step", "mach", "ncrit"];
+
+	// Keyboard navigation for settings
+	useKeyboard((key) => {
+		if (state.focusedPanel !== "browser" || state.activeTab !== "analysis")
+			return;
+
+		const field = selectedField();
+		const fieldIdx = fields.indexOf(field);
+
+		switch (key.name) {
+			// Navigate between fields
+			case "j":
+			case "down":
+				if (field === "re") {
+					// Within Re presets
+					setSelectedReIdx((prev) => Math.min(prev + 1, RE_PRESETS.length - 1));
+				} else {
+					// Move to next field
+					setSelectedField(fields[Math.min(fieldIdx + 1, fields.length - 1)]);
+				}
+				break;
+			case "k":
+			case "up":
+				if (field === "re" && selectedReIdx() > 0) {
+					setSelectedReIdx((prev) => Math.max(prev - 1, 0));
+				} else if (field !== "re") {
+					setSelectedField(fields[Math.max(fieldIdx - 1, 0)]);
+				}
+				break;
+			case "tab":
+				// Cycle through fields
+				setSelectedField(fields[(fieldIdx + 1) % fields.length]);
+				break;
+
+			// Adjust values with left/right
+			case "h":
+			case "left":
+				adjustField(field, -1);
+				break;
+			case "l":
+			case "right":
+				adjustField(field, 1);
+				break;
+
+			// Apply Re preset
+			case "return":
+				if (field === "re") {
+					setReynolds(RE_PRESETS[selectedReIdx()].value);
+				}
+				break;
+
+			// Quick toggles
+			case "v":
+				setViscousMode(!settings().viscous);
+				break;
+			case "n":
+				setEngine("neuralfoil");
+				break;
+			case "x":
+				setEngine("xfoil");
+				break;
+		}
+	});
+
+	const adjustField = (field: SettingField, dir: number) => {
+		const s = settings();
+		switch (field) {
+			case "re":
+				setSelectedReIdx((prev) => {
+					const next = Math.max(0, Math.min(prev + dir, RE_PRESETS.length - 1));
+					setReynolds(RE_PRESETS[next].value);
+					return next;
+				});
+				break;
+			case "alpha_min":
+				setAlphaRange(
+					Math.max(-20, s.alphaMin + dir),
+					s.alphaMax,
+					s.alphaStep,
+				);
+				break;
+			case "alpha_max":
+				setAlphaRange(
+					s.alphaMin,
+					Math.min(25, s.alphaMax + dir),
+					s.alphaStep,
+				);
+				break;
+			case "alpha_step":
+				setAlphaRange(
+					s.alphaMin,
+					s.alphaMax,
+					Math.max(0.25, Math.min(5, s.alphaStep + dir * 0.25)),
+				);
+				break;
+			case "mach":
+				setMach(Math.max(0, Math.min(0.9, s.Mach + dir * 0.05)));
+				break;
+			case "ncrit":
+				setNcrit(Math.max(1, Math.min(14, s.Ncrit + dir)));
+				break;
+		}
+	};
+
+	const isSelected = (f: SettingField) => selectedField() === f;
+
+	return (
+		<box padding={1} flexDirection="column">
+			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+				Analysis Settings
+			</text>
+			<box height={1} />
+
+			{/* Engine selection */}
+			<text fg="#888888">Engine:</text>
+			<text fg={settings().engine === "neuralfoil" ? "#00ff88" : "#666666"}>
+				{settings().engine === "neuralfoil" ? ">" : " "} [n] NeuralFoil
+			</text>
+			<text fg={settings().engine === "xfoil" ? "#00ff88" : "#666666"}>
+				{settings().engine === "xfoil" ? ">" : " "} [x] XFOIL
+			</text>
+			<box height={1} />
+
+			{/* Viscous toggle */}
+			<text fg={settings().viscous ? "#00ff88" : "#ff8800"}>
+				[v] Viscous: {settings().viscous ? "ON" : "OFF"}
+			</text>
+			<box height={1} />
+
+			{/* Reynolds */}
+			<text fg={isSelected("re") ? "#ffffff" : "#888888"}>
+				Reynolds: {(settings().Re / 1e6).toFixed(1)}M
+			</text>
+			<Show when={isSelected("re")}>
+				<For each={RE_PRESETS.slice(0, 6)}>
+					{(preset, idx) => (
+						<text
+							fg={
+								preset.value === settings().Re
+									? "#00ff88"
+									: idx() === selectedReIdx()
+										? "#ffffff"
+										: "#555555"
+							}
+						>
+							{idx() === selectedReIdx() ? " >" : "  "} {preset.label}
+						</text>
+					)}
+				</For>
+			</Show>
+
+			{/* Alpha range */}
+			<text fg={isSelected("alpha_min") ? "#ffffff" : "#888888"}>
+				α min: {settings().alphaMin}° {isSelected("alpha_min") ? "◄►" : ""}
+			</text>
+			<text fg={isSelected("alpha_max") ? "#ffffff" : "#888888"}>
+				α max: {settings().alphaMax}° {isSelected("alpha_max") ? "◄►" : ""}
+			</text>
+			<text fg={isSelected("alpha_step") ? "#ffffff" : "#888888"}>
+				α step: {settings().alphaStep}° {isSelected("alpha_step") ? "◄►" : ""}
+			</text>
+
+			{/* Mach */}
+			<text fg={isSelected("mach") ? "#ffffff" : "#888888"}>
+				Mach: {settings().Mach.toFixed(2)} {isSelected("mach") ? "◄►" : ""}
+			</text>
+
+			{/* Ncrit */}
+			<text fg={isSelected("ncrit") ? "#ffffff" : "#888888"}>
+				Ncrit: {settings().Ncrit} {isSelected("ncrit") ? "◄►" : ""}
+			</text>
+
+			<box flexGrow={1} />
+			<text fg="#555555">↑↓ field | ←→ adjust | Tab cycle</text>
+		</box>
+	);
+}
+
+// =============================================================================
+// Analysis Tab Components
 // =============================================================================
 
 function AnalysisTab() {
-  return {
-    browser: (
-      <box padding={1}>
-        <text fg="#888888">Analysis presets</text>
-      </box>
-    ),
-    main: (
-      <box padding={2} flexDirection="column">
-        <text fg="#00aaff" attributes={TextAttributes.BOLD}>Analysis Panel</text>
-        <box height={1} />
-        <text fg="#888888">Configure and run aerodynamic analysis</text>
-        <box height={2} />
-        <text fg="#666666">Features:</text>
-        <text fg="#555555">• NeuralFoil analysis (~0.9ms)</text>
-        <text fg="#555555">• XFOIL validation (~70ms)</text>
-        <text fg="#555555">• Alpha sweep polars</text>
-        <text fg="#555555">• Reynolds number sweeps</text>
-        <box height={2} />
-        <text fg="#444444">[Coming soon - select an airfoil first]</text>
-      </box>
-    ),
-    results: (
-      <box padding={1}>
-        <text fg="#888888">Results will appear here</text>
-      </box>
-    ),
-  };
+	const polar = () => state.currentPolar;
+	const airfoil = () => state.selectedAirfoil;
+	const loading = () => state.loading;
+	const settings = () => state.analysisSettings;
+	const displaySettings = () => state.polarDisplaySettings;
+
+	// Get display points based on settings
+	const displayPoints = createMemo(() => getDisplayPoints());
+
+	// Computed polar characteristics
+	const polarInfo = createMemo(() => {
+		const p = polar();
+		if (!p || p.points.length === 0) return null;
+
+		const pts = p.points;
+		const lastIdx = pts.length - 1;
+		const CLmax = Math.max(...pts.map((pt) => pt.CL));
+		const CLmaxPt = pts.find((pt) => pt.CL === CLmax);
+		const LDs = pts.map((pt) => ({ ld: pt.CL / pt.CD, pt }));
+		const LDmax = Math.max(...LDs.map((d) => d.ld));
+		const LDmaxPt = LDs.find((d) => d.ld === LDmax)?.pt;
+		const CDmin = Math.min(...pts.map((pt) => pt.CD));
+
+		// Find zero-lift alpha
+		let alpha0 = 0;
+		for (let i = 1; i < pts.length; i++) {
+			if (
+				(pts[i - 1].CL <= 0 && pts[i].CL >= 0) ||
+				(pts[i - 1].CL >= 0 && pts[i].CL <= 0)
+			) {
+				const t = -pts[i - 1].CL / (pts[i].CL - pts[i - 1].CL);
+				alpha0 = pts[i - 1].alpha + t * (pts[i].alpha - pts[i - 1].alpha);
+				break;
+			}
+		}
+
+		return {
+			firstAlpha: pts[0].alpha,
+			lastAlpha: pts[lastIdx].alpha,
+			CLmax,
+			CLmaxAlpha: CLmaxPt?.alpha ?? 0,
+			LDmax,
+			LDmaxAlpha: LDmaxPt?.alpha ?? 0,
+			LDmaxCL: LDmaxPt?.CL ?? 0,
+			CDmin,
+			alpha0,
+			pointCount: pts.length,
+		};
+	});
+
+	const formatPolarRow = (p: {
+		alpha: number;
+		CL: number;
+		CD: number;
+		CM: number;
+	}) => {
+		const sign = (n: number) => (n >= 0 ? " " : "");
+		return `${sign(p.alpha)}${p.alpha.toFixed(1).padStart(5)}  ${sign(p.CL)}${p.CL.toFixed(4)}  ${p.CD.toFixed(5)}  ${sign(p.CM)}${p.CM.toFixed(4)}  ${(p.CL / p.CD).toFixed(1).padStart(6)}`;
+	};
+
+	// Handle keyboard in main panel
+	useKeyboard((key) => {
+		if (state.focusedPanel !== "main" || state.activeTab !== "analysis") return;
+
+		switch (key.name) {
+			case "t":
+				toggleShowAllPoints();
+				break;
+			case "e":
+				if (polar()) {
+					const content = exportPolar("csv");
+					if (content) {
+						// For now, just show status - later add file save dialog
+						// In a real app, we'd save to file
+					}
+				}
+				break;
+		}
+	});
+
+	return {
+		browser: <AnalysisSettingsPanel />,
+		main: (
+			<box padding={1} flexDirection="column">
+				<box flexDirection="row" justifyContent="space-between">
+					<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+						Polar Analysis {polar() ? `- ${polar()?.airfoil.name}` : ""}
+					</text>
+					<text fg="#666666">[t] toggle all points</text>
+				</box>
+				<box height={1} />
+
+				<Show when={loading()}>
+					<text fg="#ffff00">Generating polar ({settings().engine})...</text>
+				</Show>
+
+				<Show when={!loading() && polarInfo()}>
+					<text fg="#888888">
+						Re={polar()?.Re.toExponential(0)} M={polar()?.Mach} Ncrit=
+						{polar()?.Ncrit} | α={polarInfo()?.firstAlpha}° to{" "}
+						{polarInfo()?.lastAlpha}° |{settings().engine}
+					</text>
+					<box height={1} />
+
+					{/* Polar table header */}
+					<text fg="#666666">{"  α       CL       CD       CM      L/D"}</text>
+					<text fg="#444444">
+						{"─────────────────────────────────────────"}
+					</text>
+
+					{/* Polar data points */}
+					<For each={displayPoints()}>
+						{(p) => <text fg="#ffffff">{formatPolarRow(p)}</text>}
+					</For>
+
+					<Show
+						when={
+							displaySettings().maxPoints > 0 &&
+							polar() &&
+							(polar()?.points.length ?? 0) > displaySettings().maxPoints
+						}
+					>
+						<text fg="#666666">
+							... {(polar()?.points.length ?? 0) - displaySettings().maxPoints}{" "}
+							more (press 't' for all)
+						</text>
+					</Show>
+				</Show>
+
+				<Show when={!loading() && !polar()}>
+					<text fg="#888888">No polar data available</text>
+					<box height={2} />
+					<text fg="#666666">Generate a polar:</text>
+					<text fg="#555555">1. Select an airfoil in the Airfoils tab</text>
+					<text fg="#555555">2. Configure settings in the left panel</text>
+					<text fg="#555555">3. Press 'p' to generate polar</text>
+					<box height={2} />
+					<text fg="#666666">Current settings:</text>
+					<text fg="#555555">• Engine: {settings().engine}</text>
+					<text fg="#555555">• Re: {settings().Re.toExponential(0)}</text>
+					<text fg="#555555">
+						• Viscous: {settings().viscous ? "Yes" : "No"}
+					</text>
+					<text fg="#555555">
+						• Alpha: {settings().alphaMin}° to {settings().alphaMax}° (Δ
+						{settings().alphaStep}°)
+					</text>
+				</Show>
+			</box>
+		),
+		results: (
+			<box padding={1} flexDirection="column">
+				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+					Characteristics
+				</text>
+				<box height={1} />
+
+				<Show when={polarInfo()}>
+					<text fg="#ffffff">CL_max: {polarInfo()?.CLmax.toFixed(3)}</text>
+					<text fg="#888888">
+						{" "}
+						at α = {polarInfo()?.CLmaxAlpha.toFixed(1)}°
+					</text>
+					<box height={1} />
+					<text fg="#ffffff">L/D_max: {polarInfo()?.LDmax.toFixed(1)}</text>
+					<text fg="#888888">
+						{" "}
+						at α = {polarInfo()?.LDmaxAlpha.toFixed(1)}°
+					</text>
+					<text fg="#888888"> CL = {polarInfo()?.LDmaxCL.toFixed(3)}</text>
+					<box height={1} />
+					<text fg="#ffffff">CD_min: {polarInfo()?.CDmin.toFixed(5)}</text>
+					<box height={1} />
+					<text fg="#ffffff">α_0: {polarInfo()?.alpha0.toFixed(2)}°</text>
+					<box height={1} />
+					<text fg="#666666">Source: {polar()?.source}</text>
+					<text fg="#666666">Points: {polarInfo()?.pointCount}</text>
+
+					<box flexGrow={1} />
+					<text fg="#555555">[e] Export polar</text>
+				</Show>
+
+				<Show when={!polarInfo() && airfoil()}>
+					<text fg="#888888">Press 'p' to generate</text>
+					<text fg="#888888">polar for {airfoil()?.name}</text>
+				</Show>
+
+				<Show when={!polarInfo() && !airfoil()}>
+					<text fg="#666666">Select an airfoil first</text>
+				</Show>
+			</box>
+		),
+	};
 }
 
-function DesignTab() {
-  return {
-    browser: (
-      <box padding={1}>
-        <text fg="#888888">Design tools</text>
-      </box>
-    ),
-    main: (
-      <box padding={2} flexDirection="column">
-        <text fg="#ffaa00" attributes={TextAttributes.BOLD}>Design Panel</text>
-        <box height={1} />
-        <text fg="#888888">Modify and optimize airfoils</text>
-        <box height={2} />
-        <text fg="#666666">Tools:</text>
-        <text fg="#555555">• NACA generator</text>
-        <text fg="#555555">• Flap deflection</text>
-        <text fg="#555555">• TE gap modification</text>
-        <text fg="#555555">• Repaneling</text>
-        <text fg="#555555">• CST parameter editing</text>
-        <box height={2} />
-        <text fg="#444444">[Coming soon]</text>
-      </box>
-    ),
-    results: (
-      <box padding={1}>
-        <text fg="#888888">Comparison view</text>
-      </box>
-    ),
-  };
-}
+// DesignTab is now imported from './tabs/DesignTab'
 
-function VSPTab() {
-  return {
-    browser: (
-      <box padding={1}>
-        <text fg="#888888">Component tree</text>
-      </box>
-    ),
-    main: (
-      <box padding={2} flexDirection="column">
-        <text fg="#ff00ff" attributes={TextAttributes.BOLD}>OpenVSP 3D Panel</text>
-        <box height={1} />
-        <text fg="#888888">3D vehicle geometry and analysis</text>
-        <box height={2} />
-        <text fg="#666666">Features:</text>
-        <text fg="#555555">• Load/save .vsp3 files</text>
-        <text fg="#555555">• Parametric wings</text>
-        <text fg="#555555">• VSPAero analysis</text>
-        <text fg="#555555">• Mass properties</text>
-        <text fg="#555555">• STL export</text>
-        <box height={2} />
-        <text fg="#444444">[Requires OpenVSP library]</text>
-      </box>
-    ),
-    results: (
-      <box padding={1}>
-        <text fg="#888888">3D properties</text>
-      </box>
-    ),
-  };
-}
+// VSPTab removed - replaced with VaultTab for polar storage
 
 function ChatTab() {
-  return {
-    browser: (
-      <box padding={1}>
-        <text fg="#888888">Chat history</text>
-      </box>
-    ),
-    main: (
-      <box padding={2} flexDirection="column">
-        <text fg="#00ff00" attributes={TextAttributes.BOLD}>AI Chat Panel</text>
-        <box height={1} />
-        <text fg="#888888">Interact with AI assistant</text>
-        <box height={2} />
-        <text fg="#666666">Capabilities:</text>
-        <text fg="#555555">• Natural language commands</text>
-        <text fg="#555555">• Design recommendations</text>
-        <text fg="#555555">• Results explanation</text>
-        <text fg="#555555">• MCP server integration</text>
-        <box height={2} />
-        <text fg="#444444">[Configure API key to enable]</text>
-      </box>
-    ),
-    results: (
-      <box padding={1}>
-        <text fg="#888888">Context & tools</text>
-      </box>
-    ),
-  };
+	return {
+		browser: (
+			<box padding={1}>
+				<text fg="#888888">Chat history</text>
+			</box>
+		),
+		main: (
+			<box padding={2} flexDirection="column">
+				<text fg="#00ff00" attributes={TextAttributes.BOLD}>
+					AI Chat Panel
+				</text>
+				<box height={1} />
+				<text fg="#888888">Interact with AI assistant</text>
+				<box height={2} />
+				<text fg="#666666">Capabilities:</text>
+				<text fg="#555555">• Natural language commands</text>
+				<text fg="#555555">• Design recommendations</text>
+				<text fg="#555555">• Results explanation</text>
+				<text fg="#555555">• MCP server integration</text>
+				<box height={2} />
+				<text fg="#444444">[Configure API key to enable]</text>
+			</box>
+		),
+		results: (
+			<box padding={1}>
+				<text fg="#888888">Context & tools</text>
+			</box>
+		),
+	};
 }
 
 // =============================================================================
 // Tab Content Selector
 // =============================================================================
 
+// GitTab is now imported from './tabs/GitTab'
+
 function getTabContent(tabId: TabId) {
-  switch (tabId) {
-    case 'airfoils':
-      return AirfoilsTab();
-    case 'analysis':
-      return AnalysisTab();
-    case 'design':
-      return DesignTab();
-    case 'vsp':
-      return VSPTab();
-    case 'chat':
-      return ChatTab();
-    default:
-      return AirfoilsTab();
-  }
+	switch (tabId) {
+		case "airfoils":
+			return AirfoilsTab();
+		case "analysis":
+			return AnalysisTab();
+		case "design":
+			return DesignTab();
+		case "vault":
+			return VaultTab();
+		case "git":
+			return GitTab();
+		case "chat":
+			return ChatTab();
+		default:
+			return AirfoilsTab();
+	}
 }
 
 // =============================================================================
@@ -177,120 +521,358 @@ function getTabContent(tabId: TabId) {
 // =============================================================================
 
 export function App() {
-  const renderer = useRenderer();
-  
-  onMount(() => {
-    // Set up renderer options
-    renderer.setBackgroundColor('#0a0a1a');
-  });
-  
-  // Global keyboard handler
-  useKeyboard((key) => {
-    // Handle escape to close overlays
-    if (key.name === 'escape') {
-      if (state.commandPaletteOpen) {
-        closeCommandPalette();
-        return;
-      }
-      if (state.helpOpen) {
-        closeHelp();
-        return;
-      }
-    }
-    
-    // Don't process other keys when overlays are open
-    if (state.commandPaletteOpen || state.helpOpen) {
-      return;
-    }
-    
-    // Tab switching
-    switch (key.name) {
-      case '1':
-        setActiveTab('airfoils');
-        break;
-      case '2':
-        setActiveTab('analysis');
-        break;
-      case '3':
-        setActiveTab('design');
-        break;
-      case '4':
-        setActiveTab('vsp');
-        break;
-      case '5':
-        setActiveTab('chat');
-        break;
-      case 'tab':
-        if (key.shift) {
-          prevTab();
-        } else {
-          nextTab();
-        }
-        break;
-      
-      // Panel focus
-      case 'h':
-      case 'left':
-        if (!key.ctrl) cycleFocusLeft();
-        break;
-      case 'l':
-      case 'right':
-        if (!key.ctrl) cycleFocusRight();
-        break;
-      
-      // Command palette
-      case 'g':
-        toggleCommandPalette();
-        break;
-      
-      // Help
-      case '?':
-        toggleHelp();
-        break;
-      
-      // Quit
-      case 'q':
-        if (!key.ctrl && !key.shift) {
-          renderer.stop();
-          process.exit(0);
-        }
-        break;
-    }
-    
-    // Ctrl+C to quit
-    if (key.ctrl && key.name === 'c') {
-      renderer.stop();
-      process.exit(0);
-    }
-    
-    // Ctrl+P for command palette
-    if (key.ctrl && key.name === 'p') {
-      toggleCommandPalette();
-    }
-  });
-  
-  // Get current tab content
-  const tabContent = createMemo(() => getTabContent(state.activeTab));
-  
-  // Overlay content
-  const overlay = createMemo(() => {
-    if (state.helpOpen) {
-      return <HelpOverlay />;
-    }
-    if (state.commandPaletteOpen) {
-      return <CommandPalette />;
-    }
-    return null;
-  });
-  
-  return (
-    <Layout
-      tabBar={<TabBar />}
-      leftPanel={tabContent().browser}
-      centerPanel={tabContent().main}
-      rightPanel={tabContent().results}
-      statusBar={<StatusBar />}
-      overlay={overlay()}
-    />
-  );
+	const renderer = useRenderer();
+
+	onMount(() => {
+		// Set up renderer options
+		renderer.setBackgroundColor("#0a0a1a");
+	});
+
+	// Global keyboard handler
+	useKeyboard((key) => {
+		// Handle escape to close overlays
+		if (key.name === "escape") {
+			if (state.commandPaletteOpen) {
+				closeCommandPalette();
+				return;
+			}
+			if (state.helpOpen) {
+				closeHelp();
+				return;
+			}
+			if (state.settingsOpen) {
+				closeSettings();
+				return;
+			}
+			if (state.exportOpen) {
+				closeExport();
+				return;
+			}
+		}
+
+		// Don't process other keys when overlays are open
+		if (
+			state.commandPaletteOpen ||
+			state.helpOpen ||
+			state.settingsOpen ||
+			state.exportOpen
+		) {
+			return;
+		}
+
+		// Block panel navigation during input mode (e.g., search)
+		if (state.inputMode) {
+			// Only allow tab switching during input mode
+			if (key.name === "tab") {
+				if (key.shift) {
+					prevTab();
+				} else {
+					nextTab();
+				}
+			}
+			return;
+		}
+
+		// Tab switching
+		switch (key.name) {
+			case "1":
+				setActiveTab("airfoils");
+				break;
+			case "2":
+				setActiveTab("analysis");
+				break;
+			case "3":
+				setActiveTab("design");
+				break;
+			case "4":
+				setActiveTab("vault");
+				break;
+			case "5":
+				setActiveTab("git");
+				break;
+			case "6":
+				setActiveTab("chat");
+				break;
+			case "tab":
+				if (key.shift) {
+					prevTab();
+				} else {
+					nextTab();
+				}
+				break;
+
+			// Panel focus (blocked during input mode via early return above)
+			case "h":
+			case "left":
+				if (!key.ctrl) cycleFocusLeft();
+				break;
+			case "l":
+			case "right":
+				if (!key.ctrl) cycleFocusRight();
+				break;
+
+			// Help
+			case "?":
+				toggleHelp();
+				break;
+
+			// Settings
+			case "s":
+				if (key.ctrl) {
+					openSettings();
+				}
+				break;
+
+			// Quit
+			case "q":
+				if (!key.ctrl && !key.shift) {
+					closeXfoilGraphics(); // Clean up XFOIL graphics window
+					renderer.stop();
+					process.exit(0);
+				}
+				break;
+
+			// Global display mode toggle [v]
+			// Note: In analysis tab browser panel, 'v' toggles viscous mode instead
+			// Note: In design tab, 'v' is handled locally with its own modes
+			case "v":
+				if (
+					state.activeTab !== "design" &&
+					!(state.activeTab === "analysis" && state.focusedPanel === "browser")
+				) {
+					cycleDisplayMode();
+				}
+				break;
+
+			// Airfoil actions (works on airfoils OR analysis tab)
+			case "a":
+				if (
+					(state.activeTab === "airfoils" || state.activeTab === "analysis") &&
+					state.selectedAirfoil
+				) {
+					runQuickAnalysis();
+				}
+				break;
+			case "p":
+				if (
+					(state.activeTab === "airfoils" || state.activeTab === "analysis") &&
+					state.selectedAirfoil
+				) {
+					// Run data analysis (for storing results in app state)
+					runPolarAnalysis();
+
+					// Also show persistent XFOIL graphics window
+					const settings = state.analysisSettings;
+					showPolarPlot(
+						state.selectedAirfoil,
+						{ start: settings.alphaMin, end: settings.alphaMax, step: settings.alphaStep },
+						settings.Re,
+						{ Mach: settings.Mach, Ncrit: settings.Ncrit }
+					);
+				}
+				break;
+			case "e":
+				if (state.selectedAirfoil) {
+					openExport();
+				}
+				break;
+
+			// [Shift+G] Command palette OR go-to-last in browser
+			// Note: lowercase 'g' is left to components (browser=gg, git=lazygit)
+			case "G":
+				if (state.focusedPanel === "browser") {
+					// Let browser handle G (go to last item) - do nothing here
+					// The AirfoilBrowser component handles this
+				} else {
+					// Elsewhere: open command palette
+					toggleCommandPalette();
+				}
+				break;
+
+			// XFOIL Graphics: [Shift+O] for geometry, [Shift+C] for Cp
+			case "O":
+			case "o":
+				if (key.shift && state.selectedAirfoil) {
+					setStatusMessage("Opening XFOIL geometry window...");
+					showGeometry(state.selectedAirfoil)
+						.then(() => {
+							setStatusMessage(
+								"XFOIL geometry window open (close with 'q' in XFOIL)",
+							);
+						})
+						.catch((err) => {
+							setStatusMessage(`XFOIL error: ${err.message}`);
+						});
+				}
+				break;
+			case "C":
+				// Shift+C for Cp plot in XFOIL graphics window
+				if (state.selectedAirfoil) {
+					const alpha = state.currentResult?.alpha ?? 5;
+					const Re = state.analysisSettings.Re;
+					setStatusMessage(`Opening XFOIL Cp plot (α=${alpha}°)...`);
+					showCpPlot(state.selectedAirfoil, alpha, Re, {
+						Mach: state.analysisSettings.Mach,
+						Ncrit: state.analysisSettings.Ncrit,
+					})
+						.then(() => {
+							setStatusMessage("XFOIL Cp plot open");
+						})
+						.catch((err) => {
+							setStatusMessage(`XFOIL error: ${err.message}`);
+						});
+				}
+				break;
+		}
+
+		// Ctrl+C to quit
+		if (key.ctrl && key.name === "c") {
+			closeXfoilGraphics(); // Clean up XFOIL graphics window
+			renderer.stop();
+			process.exit(0);
+		}
+
+		// Ctrl+P for command palette
+		if (key.ctrl && key.name === "p") {
+			toggleCommandPalette();
+		}
+	});
+
+	// Get current tab content
+	const tabContent = createMemo(() => getTabContent(state.activeTab));
+
+	// Overlay content
+	const overlay = createMemo(() => {
+		if (state.helpOpen) {
+			return <HelpOverlay />;
+		}
+		if (state.commandPaletteOpen) {
+			return <CommandPalette />;
+		}
+		if (state.settingsOpen) {
+			return <SettingsOverlay />;
+		}
+		if (state.exportOpen) {
+			return <ExportDialog />;
+		}
+		return null;
+	});
+
+	return (
+		<Layout
+			tabBar={<TabBar />}
+			leftPanel={tabContent().browser}
+			centerPanel={tabContent().main}
+			rightPanel={tabContent().results}
+			statusBar={<StatusBar />}
+			overlay={overlay()}
+		/>
+	);
+}
+
+// =============================================================================
+// Export Dialog
+// =============================================================================
+
+function ExportDialog() {
+	const [format, setFormat] = createSignal<"dat" | "csv" | "json">("dat");
+	const [exportType, setExportType] = createSignal<"airfoil" | "polar">(
+		"airfoil",
+	);
+
+	useKeyboard((key) => {
+		if (!state.exportOpen) return;
+
+		switch (key.name) {
+			case "escape":
+				closeExport();
+				break;
+			case "1":
+				setFormat("dat");
+				break;
+			case "2":
+				setFormat("csv");
+				break;
+			case "3":
+				setFormat("json");
+				break;
+			case "a":
+				setExportType("airfoil");
+				break;
+			case "p":
+				setExportType("polar");
+				break;
+			case "return": {
+				let content: string | null = null;
+				const type = exportType();
+				const fmt = format();
+
+				if (type === "airfoil") {
+					content = exportAirfoil(fmt);
+				} else {
+					content = exportPolar(fmt === "dat" ? "csv" : fmt);
+				}
+
+				if (content) {
+					// Generate filename based on selected airfoil/polar
+					const baseName = state.selectedAirfoil?.name.replace(/\s+/g, "_") ?? "export";
+					const ext = type === "polar" && fmt === "dat" ? "csv" : fmt;
+					const filename = `exports/${baseName}_${type}.${ext}`;
+
+					// Write file using Bun
+					try {
+						Bun.write(filename, content);
+						setStatusMessage(`Exported to ${filename}`);
+					} catch (err) {
+						setStatusMessage(`Export failed: ${err instanceof Error ? err.message : "Unknown error"}`);
+					}
+					closeExport();
+				}
+				break;
+			}
+		}
+	});
+
+	return (
+		<box
+			position="absolute"
+			top="30%"
+			left="30%"
+			width="40%"
+			height="40%"
+			border
+			borderColor="#00aaff"
+			backgroundColor="#0a0a1a"
+			flexDirection="column"
+			padding={2}
+		>
+			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+				Export
+			</text>
+			<box height={1} />
+
+			<text fg="#888888">What to export:</text>
+			<text fg={exportType() === "airfoil" ? "#00ff88" : "#666666"}>
+				[a] Airfoil coordinates
+			</text>
+			<text fg={exportType() === "polar" ? "#00ff88" : "#666666"}>
+				[p] Polar data
+			</text>
+			<box height={1} />
+
+			<text fg="#888888">Format:</text>
+			<text fg={format() === "dat" ? "#00ff88" : "#666666"}>
+				[1] .dat (Selig format)
+			</text>
+			<text fg={format() === "csv" ? "#00ff88" : "#666666"}>
+				[2] .csv (spreadsheet)
+			</text>
+			<text fg={format() === "json" ? "#00ff88" : "#666666"}>
+				[3] .json (structured)
+			</text>
+
+			<box flexGrow={1} />
+			<text fg="#555555">Enter to export | Esc to cancel</text>
+		</box>
+	);
 }

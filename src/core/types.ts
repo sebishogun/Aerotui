@@ -11,48 +11,62 @@
  * Uses Bernstein polynomial basis functions
  */
 export interface KulfanParameters {
-  /** Upper surface shape coefficients (typically 8) */
-  upper_weights: number[];
-  /** Lower surface shape coefficients (typically 8) */
-  lower_weights: number[];
-  /** Leading edge radius parameter */
-  leading_edge_weight: number;
-  /** Trailing edge thickness (as fraction of chord) */
-  TE_thickness: number;
+	/** Upper surface shape coefficients (typically 8) */
+	upper_weights: number[];
+	/** Lower surface shape coefficients (typically 8) */
+	lower_weights: number[];
+	/** Leading edge radius parameter */
+	leading_edge_weight: number;
+	/** Trailing edge thickness (as fraction of chord) */
+	TE_thickness: number;
 }
 
 /**
  * Airfoil coordinate representation
  */
 export interface AirfoilCoordinates {
-  /** X coordinates (0-1, normalized by chord) */
-  x: number[];
-  /** Y coordinates (normalized by chord) */
-  y: number[];
+	/** X coordinates (0-1, normalized by chord) */
+	x: number[];
+	/** Y coordinates (normalized by chord) */
+	y: number[];
 }
+
+/**
+ * Airfoil source type
+ */
+export type AirfoilSource =
+	| "naca"
+	| "uiuc"
+	| "custom"
+	| "file"
+	| "eppler"
+	| "selig"
+	| "clarky"
+	| "gottingen"
+	| "wortmann";
 
 /**
  * Complete airfoil definition
  */
 export interface Airfoil {
-  /** Unique identifier */
-  id: string;
-  /** Display name (e.g., "NACA 2412", "S1223") */
-  name: string;
-  /** Source of airfoil (NACA, UIUC, custom, etc.) */
-  source: 'naca' | 'uiuc' | 'custom' | 'file';
-  /** CST parameterization */
-  kulfan?: KulfanParameters;
-  /** Raw coordinates (optional, computed from kulfan if not provided) */
-  coordinates?: AirfoilCoordinates;
-  /** Metadata */
-  metadata?: {
-    description?: string;
-    maxThickness?: number;
-    maxThicknessLocation?: number;
-    maxCamber?: number;
-    maxCamberLocation?: number;
-  };
+	/** Unique identifier */
+	id: string;
+	/** Display name (e.g., "NACA 2412", "S1223") */
+	name: string;
+	/** Source of airfoil (NACA, UIUC, custom, etc.) */
+	source: AirfoilSource;
+	/** CST parameterization */
+	kulfan?: KulfanParameters;
+	/** Raw coordinates (optional, computed from kulfan if not provided) */
+	coordinates?: AirfoilCoordinates;
+	/** Metadata */
+	metadata?: {
+		description?: string;
+		maxThickness?: number;
+		maxThicknessLocation?: number;
+		maxCamber?: number;
+		maxCamberLocation?: number;
+	};
 }
 
 // =============================================================================
@@ -63,18 +77,18 @@ export interface Airfoil {
  * Flow conditions for analysis
  */
 export interface FlowConditions {
-  /** Angle of attack [degrees] */
-  alpha: number | number[];
-  /** Reynolds number */
-  Re: number | number[];
-  /** Mach number (optional, default 0) */
-  Mach?: number;
-  /** Transition N-factor (default 9) */
-  Ncrit?: number;
-  /** Forced transition location on upper surface (0-1) */
-  xtrTop?: number;
-  /** Forced transition location on lower surface (0-1) */
-  xtrBot?: number;
+	/** Angle of attack [degrees] */
+	alpha: number | number[];
+	/** Reynolds number */
+	Re: number | number[];
+	/** Mach number (optional, default 0) */
+	Mach?: number;
+	/** Transition N-factor (default 9) */
+	Ncrit?: number;
+	/** Forced transition location on upper surface (0-1) */
+	xtrTop?: number;
+	/** Forced transition location on lower surface (0-1) */
+	xtrBot?: number;
 }
 
 // =============================================================================
@@ -85,102 +99,190 @@ export interface FlowConditions {
  * Single-point aerodynamic analysis result
  */
 export interface AeroResult {
-  /** Angle of attack [degrees] */
-  alpha: number;
-  /** Lift coefficient */
-  CL: number;
-  /** Drag coefficient */
-  CD: number;
-  /** Moment coefficient (about quarter-chord) */
-  CM: number;
-  /** Transition location on upper surface (x/c) */
-  Top_Xtr: number;
-  /** Transition location on lower surface (x/c) */
-  Bot_Xtr: number;
-  /** Analysis source */
-  source: 'neuralfoil' | 'xfoil' | 'analytical';
-  /** Convergence status (for XFOIL) */
-  converged?: boolean;
-  /** Confidence score (for NeuralFoil, 0-1) */
-  analysis_confidence?: number;
-  /** Pressure drag component (XFOIL only) */
-  CDp?: number;
+	/** Angle of attack [degrees] */
+	alpha: number;
+	/** Lift coefficient */
+	CL: number;
+	/** Drag coefficient */
+	CD: number;
+	/** Moment coefficient (about quarter-chord) */
+	CM: number;
+	/** Transition location on upper surface (x/c) */
+	Top_Xtr: number;
+	/** Transition location on lower surface (x/c) */
+	Bot_Xtr: number;
+	/** Analysis source */
+	source: "neuralfoil" | "xfoil" | "analytical";
+	/** Convergence status (for XFOIL) */
+	converged?: boolean;
+	/** Confidence score (for NeuralFoil, 0-1) */
+	analysis_confidence?: number;
+	/** Pressure drag component (XFOIL only) */
+	CDp?: number;
 }
 
 /**
  * Polar (multi-point alpha sweep)
  */
 export interface Polar {
-  /** Airfoil analyzed */
-  airfoil: Airfoil;
-  /** Reynolds number */
-  Re: number;
-  /** Mach number */
-  Mach: number;
-  /** Transition N-factor */
-  Ncrit: number;
-  /** Individual analysis points */
-  points: AeroResult[];
-  /** Analysis source */
-  source: 'neuralfoil' | 'xfoil' | 'analytical';
-  /** Timestamp */
-  timestamp: Date;
+	/** Airfoil analyzed */
+	airfoil: Airfoil;
+	/** Reynolds number */
+	Re: number;
+	/** Mach number */
+	Mach: number;
+	/** Transition N-factor */
+	Ncrit: number;
+	/** Individual analysis points */
+	points: AeroResult[];
+	/** Analysis source */
+	source: "neuralfoil" | "xfoil" | "analytical";
+	/** Timestamp */
+	timestamp: Date;
+	/** Convergence statistics (XFOIL only) */
+	convergenceStats?: ConvergenceStats;
+}
+
+/**
+ * Pressure coefficient distribution along airfoil surface
+ */
+export interface CpDistribution {
+	/** x/c positions (0-1) */
+	x: number[];
+	/** Cp values on upper surface */
+	cpUpper: number[];
+	/** Cp values on lower surface */
+	cpLower: number[];
+	/** Alpha at which Cp was computed */
+	alpha: number;
+	/** Reynolds number */
+	Re: number;
 }
 
 /**
  * Derived polar characteristics
  */
 export interface PolarCharacteristics {
-  /** Maximum lift coefficient */
-  CL_max: number;
-  /** Angle of attack at CL_max */
-  alpha_CLmax: number;
-  /** Maximum lift-to-drag ratio */
-  LD_max: number;
-  /** CL at L/D max */
-  CL_LDmax: number;
-  /** Alpha at L/D max */
-  alpha_LDmax: number;
-  /** Zero-lift angle of attack */
-  alpha_0: number;
-  /** Lift curve slope (dCL/dalpha, per degree) */
-  CL_alpha: number;
-  /** Minimum drag coefficient */
-  CD_min: number;
-  /** Moment coefficient at zero lift */
-  CM_0: number;
+	/** Maximum lift coefficient */
+	CL_max: number;
+	/** Angle of attack at CL_max */
+	alpha_CLmax: number;
+	/** Maximum lift-to-drag ratio */
+	LD_max: number;
+	/** CL at L/D max */
+	CL_LDmax: number;
+	/** Alpha at L/D max */
+	alpha_LDmax: number;
+	/** Zero-lift angle of attack */
+	alpha_0: number;
+	/** Lift curve slope (dCL/dalpha, per degree) */
+	CL_alpha: number;
+	/** Minimum drag coefficient */
+	CD_min: number;
+	/** Moment coefficient at zero lift */
+	CM_0: number;
 }
 
 // =============================================================================
 // Analysis Engine Types
 // =============================================================================
 
-export type EngineType = 'neuralfoil' | 'xfoil' | 'analytical' | 'auto';
+export type EngineType = "neuralfoil" | "xfoil" | "analytical" | "auto";
 
-export type NeuralFoilModelSize = 
-  | 'xxsmall' 
-  | 'xsmall' 
-  | 'small' 
-  | 'medium' 
-  | 'large' 
-  | 'xlarge' 
-  | 'xxlarge' 
-  | 'xxxlarge';
+export type NeuralFoilModelSize =
+	| "xxsmall"
+	| "xsmall"
+	| "small"
+	| "medium"
+	| "large"
+	| "xlarge"
+	| "xxlarge"
+	| "xxxlarge";
+
+export type ExportFormat = "dat" | "csv" | "json" | "polar";
+
+/**
+ * Reynolds number presets
+ */
+export const RE_PRESETS = [
+	{ label: "50k (Model)", value: 50000 },
+	{ label: "100k (RC)", value: 100000 },
+	{ label: "200k (RC)", value: 200000 },
+	{ label: "500k (Large RC)", value: 500000 },
+	{ label: "1M (GA)", value: 1000000 },
+	{ label: "3M (Light Aircraft)", value: 3000000 },
+	{ label: "6M (Transport)", value: 6000000 },
+	{ label: "9M (Jet)", value: 9000000 },
+] as const;
+
+/**
+ * Analysis settings (user configurable)
+ */
+export interface AnalysisSettings {
+	/** Reynolds number */
+	Re: number;
+	/** Mach number */
+	Mach: number;
+	/** Transition N-factor (e-to-the-n method) */
+	Ncrit: number;
+	/** Forced transition on upper surface (0-1, 1=free) */
+	xtrTop: number;
+	/** Forced transition on lower surface (0-1, 1=free) */
+	xtrBot: number;
+	/** Analysis engine */
+	engine: EngineType;
+	/** NeuralFoil model size */
+	modelSize: NeuralFoilModelSize;
+	/** Viscous mode (true) or inviscid (false) */
+	viscous: boolean;
+	/** Maximum XFOIL iterations */
+	maxIterations: number;
+	/** Alpha range for polars */
+	alphaMin: number;
+	alphaMax: number;
+	alphaStep: number;
+}
+
+/**
+ * Default analysis settings
+ */
+export const DEFAULT_ANALYSIS_SETTINGS: AnalysisSettings = {
+	Re: 1000000,
+	Mach: 0,
+	Ncrit: 9,
+	xtrTop: 1,
+	xtrBot: 1,
+	engine: "auto",
+	modelSize: "medium",
+	viscous: true,
+	maxIterations: 100,
+	alphaMin: -5,
+	alphaMax: 15,
+	alphaStep: 1,
+};
 
 /**
  * Analysis request configuration
  */
 export interface AnalysisConfig {
-  /** Preferred analysis engine */
-  engine?: EngineType;
-  /** NeuralFoil model size (if using NeuralFoil) */
-  modelSize?: NeuralFoilModelSize;
-  /** Maximum iterations (XFOIL) */
-  maxIterations?: number;
-  /** Timeout in milliseconds */
-  timeout?: number;
-  /** Whether to validate with XFOIL */
-  validateWithXfoil?: boolean;
+	/** Preferred analysis engine */
+	engine?: EngineType;
+	/** NeuralFoil model size (if using NeuralFoil) */
+	modelSize?: NeuralFoilModelSize;
+	/** Maximum iterations (XFOIL) */
+	maxIterations?: number;
+	/** Timeout in milliseconds */
+	timeout?: number;
+	/** Whether to validate with XFOIL */
+	validateWithXfoil?: boolean;
+	/** Viscous mode */
+	viscous?: boolean;
+	/** Fall back to NeuralFoil when XFOIL fails to converge */
+	fallbackToNeuralFoil?: boolean;
+	/** Panel parameters for XFOIL */
+	panelParams?: PanelParameters;
+	/** Retry strategy for XFOIL convergence */
+	retryStrategy?: RetryStrategy;
 }
 
 // =============================================================================
@@ -191,144 +293,518 @@ export interface AnalysisConfig {
  * 3D vector
  */
 export interface Vec3d {
-  x: number;
-  y: number;
-  z: number;
+	x: number;
+	y: number;
+	z: number;
 }
 
 /**
  * Wing geometry parameters
  */
 export interface WingParams {
-  /** Half-span (full span = 2 * span) */
-  span: number;
-  /** Root chord */
-  rootChord: number;
-  /** Tip chord */
-  tipChord: number;
-  /** Sweep angle [degrees] */
-  sweep: number;
-  /** Dihedral angle [degrees] */
-  dihedral: number;
-  /** Twist angle at tip [degrees] */
-  twist?: number;
-  /** Root airfoil (NACA designation or Kulfan params) */
-  rootAirfoil?: string | KulfanParameters;
-  /** Tip airfoil (if different from root) */
-  tipAirfoil?: string | KulfanParameters;
+	/** Half-span (full span = 2 * span) */
+	span: number;
+	/** Root chord */
+	rootChord: number;
+	/** Tip chord */
+	tipChord: number;
+	/** Sweep angle [degrees] */
+	sweep: number;
+	/** Dihedral angle [degrees] */
+	dihedral: number;
+	/** Twist angle at tip [degrees] */
+	twist?: number;
+	/** Root airfoil (NACA designation or Kulfan params) */
+	rootAirfoil?: string | KulfanParameters;
+	/** Tip airfoil (if different from root) */
+	tipAirfoil?: string | KulfanParameters;
 }
 
 /**
  * Fuselage geometry parameters
  */
 export interface FuselageParams {
-  /** Total length */
-  length: number;
-  /** Maximum diameter */
-  diameter: number;
-  /** Nose shape (0=blunt, 1=pointed) */
-  noseFineness?: number;
-  /** Tail shape (0=blunt, 1=pointed) */
-  tailFineness?: number;
+	/** Total length */
+	length: number;
+	/** Maximum diameter */
+	diameter: number;
+	/** Nose shape (0=blunt, 1=pointed) */
+	noseFineness?: number;
+	/** Tail shape (0=blunt, 1=pointed) */
+	tailFineness?: number;
 }
 
 /**
  * OpenVSP component
  */
 export interface VSPComponent {
-  /** OpenVSP geometry ID */
-  id: string;
-  /** Display name */
-  name: string;
-  /** Component type */
-  type: 'wing' | 'fuselage' | 'pod' | 'prop' | 'other';
-  /** Parent component ID (if any) */
-  parentId?: string;
+	/** OpenVSP geometry ID */
+	id: string;
+	/** Display name */
+	name: string;
+	/** Component type */
+	type: "wing" | "fuselage" | "pod" | "prop" | "other";
+	/** Parent component ID (if any) */
+	parentId?: string;
 }
 
 /**
  * OpenVSP model
  */
 export interface VSPModel {
-  /** File path */
-  path?: string;
-  /** Model name */
-  name: string;
-  /** Components in the model */
-  components: VSPComponent[];
-  /** Whether model has unsaved changes */
-  modified: boolean;
+	/** File path */
+	path?: string;
+	/** Model name */
+	name: string;
+	/** Components in the model */
+	components: VSPComponent[];
+	/** Whether model has unsaved changes */
+	modified: boolean;
 }
 
 /**
  * Mass properties result
  */
 export interface MassProperties {
-  /** Total mass */
-  mass: number;
-  /** Center of gravity */
-  cg: Vec3d;
-  /** Moments of inertia */
-  inertia: {
-    Ixx: number;
-    Iyy: number;
-    Izz: number;
-    Ixy: number;
-    Ixz: number;
-    Iyz: number;
-  };
+	/** Total mass */
+	mass: number;
+	/** Center of gravity */
+	cg: Vec3d;
+	/** Moments of inertia */
+	inertia: {
+		Ixx: number;
+		Iyy: number;
+		Izz: number;
+		Ixy: number;
+		Ixz: number;
+		Iyz: number;
+	};
 }
 
 /**
  * VSPAero analysis result
  */
 export interface VSPAeroResult {
-  /** Lift coefficient */
-  CL: number;
-  /** Total drag coefficient */
-  CD: number;
-  /** Induced drag coefficient */
-  CDi: number;
-  /** Parasite drag coefficient */
-  CDo: number;
-  /** Moment coefficients */
-  CM: Vec3d;
-  /** Side force coefficient */
-  CY: number;
-  /** Oswald efficiency factor */
-  e: number;
+	/** Lift coefficient */
+	CL: number;
+	/** Total drag coefficient */
+	CD: number;
+	/** Induced drag coefficient */
+	CDi: number;
+	/** Parasite drag coefficient */
+	CDo: number;
+	/** Moment coefficients */
+	CM: Vec3d;
+	/** Side force coefficient */
+	CY: number;
+	/** Oswald efficiency factor */
+	e: number;
 }
 
 // =============================================================================
 // UI State Types
 // =============================================================================
 
-export type TabId = 'airfoils' | 'analysis' | 'design' | 'vsp' | 'chat';
+export type TabId =
+	| "airfoils"
+	| "analysis"
+	| "design"
+	| "vault"
+	| "git"
+	| "chat";
 
-export type PanelId = 'browser' | 'main' | 'results';
+export type PanelId = "browser" | "main" | "results";
+
+/**
+ * Display settings for polar table
+ */
+export interface PolarDisplaySettings {
+	/** Number of points to show (0 = all) */
+	maxPoints: number;
+	/** Show confidence scores */
+	showConfidence: boolean;
+	/** Show transition locations */
+	showTransition: boolean;
+	/** Show pressure drag (CDp) */
+	showCDp: boolean;
+}
+
+/**
+ * Export settings
+ */
+export interface ExportSettings {
+	/** Default format */
+	format: ExportFormat;
+	/** Include header comments */
+	includeHeader: boolean;
+	/** Decimal precision */
+	precision: number;
+}
 
 /**
  * Application state
  */
 export interface AppState {
-  /** Currently active tab */
-  activeTab: TabId;
-  /** Currently focused panel */
-  focusedPanel: PanelId;
-  /** Currently selected airfoil */
-  selectedAirfoil: Airfoil | null;
-  /** Current analysis results */
-  currentPolar: Polar | null;
-  /** VSP model (if loaded) */
-  vspModel: VSPModel | null;
-  /** Search/filter text */
-  searchQuery: string;
-  /** Command palette open */
-  commandPaletteOpen: boolean;
-  /** Help overlay open */
-  helpOpen: boolean;
-  /** Loading state */
-  loading: boolean;
-  /** Error message */
-  error: string | null;
+	/** Currently active tab */
+	activeTab: TabId;
+	/** Currently focused panel */
+	focusedPanel: PanelId;
+	/** Currently selected airfoil */
+	selectedAirfoil: Airfoil | null;
+	/** Current single-point analysis result */
+	currentResult: AeroResult | null;
+	/** Current analysis results */
+	currentPolar: Polar | null;
+	/** Current Cp distribution */
+	currentCp: CpDistribution | null;
+	/** VSP model (if loaded) */
+	vspModel: VSPModel | null;
+	/** Search/filter text */
+	searchQuery: string;
+	/** Command palette open */
+	commandPaletteOpen: boolean;
+	/** Help overlay open */
+	helpOpen: boolean;
+	/** Global search overlay open (double-shift) */
+	globalSearchOpen: boolean;
+	/** Settings panel open */
+	settingsOpen: boolean;
+	/** Export dialog open */
+	exportOpen: boolean;
+	/** Loading state */
+	loading: boolean;
+	/** Error message */
+	error: string | null;
+	/** Status message */
+	statusMessage: string | null;
+	/** Analysis settings */
+	analysisSettings: AnalysisSettings;
+	/** Polar display settings */
+	polarDisplaySettings: PolarDisplaySettings;
+	/** Export settings */
+	exportSettings: ExportSettings;
+	/** Input mode active (blocks global keys) */
+	inputMode: boolean;
+	/** Current boundary layer data */
+	currentBLData: BoundaryLayerData | null;
 }
+
+// =============================================================================
+// Boundary Layer Types
+// =============================================================================
+
+/**
+ * Boundary layer data point at a single surface location
+ */
+export interface BoundaryLayerPoint {
+	/** Arc length along surface from stagnation point */
+	s: number;
+	/** x/c position */
+	x: number;
+	/** y/c position */
+	y: number;
+	/** Edge velocity / freestream velocity (Ue/Vinf) */
+	Ue: number;
+	/** Displacement thickness (delta*) */
+	deltaStar: number;
+	/** Momentum thickness (theta) */
+	theta: number;
+	/** Skin friction coefficient */
+	Cf: number;
+	/** Shape factor (H = δ* / θ) */
+	H: number;
+	/** Kinetic energy shape factor (H*) */
+	Hstar?: number;
+	/** Reynolds number based on momentum thickness (Re_theta) */
+	ReTheta?: number;
+	/** Amplification ratio (N-factor for transition prediction) */
+	N?: number;
+	/** Dissipation coefficient */
+	Ctau?: number;
+}
+
+/**
+ * Flow separation information
+ */
+export interface SeparationInfo {
+	/** Whether separation is detected on upper surface */
+	upperSeparated: boolean;
+	/** Separation location on upper surface (x/c), null if not separated */
+	upperSeparationX: number | null;
+	/** Alias for upperSeparationX for convenience */
+	upperSeparation: number | null;
+	/** Whether separation is detected on lower surface */
+	lowerSeparated: boolean;
+	/** Separation location on lower surface (x/c), null if not separated */
+	lowerSeparationX: number | null;
+	/** Alias for lowerSeparationX for convenience */
+	lowerSeparation: number | null;
+	/** Stagnation point location (x/c) */
+	stagnationPoint: number | null;
+	/** Whether trailing edge separation exists */
+	trailingEdgeSeparation: boolean;
+	/** Whether laminar separation bubble exists */
+	laminarBubble: boolean;
+	/** Laminar bubble start location (x/c) */
+	bubbleStart?: number;
+	/** Laminar bubble end location (x/c) */
+	bubbleEnd?: number;
+}
+
+/**
+ * Complete boundary layer data for an airfoil at a flow condition
+ */
+export interface BoundaryLayerData {
+	/** Upper surface BL data (from LE to TE) */
+	upper: BoundaryLayerPoint[];
+	/** Lower surface BL data (from LE to TE) */
+	lower: BoundaryLayerPoint[];
+	/** Angle of attack at which computed */
+	alpha: number;
+	/** Reynolds number */
+	Re: number;
+	/** Mach number */
+	Mach: number;
+	/** Stagnation point location (x/c) */
+	stagnationPoint?: number;
+	/** Separation detection */
+	separation: SeparationInfo;
+}
+
+// =============================================================================
+// Panel Control Types
+// =============================================================================
+
+/**
+ * XFOIL panel parameter settings
+ */
+export interface PanelParameters {
+	/** Number of panels (default: 160) */
+	numPanels: number;
+	/** Panel bunching parameter (1.0 = uniform, >1 = more at LE/TE) */
+	bunching: number;
+	/** TE/LE density ratio (1.0 = equal, >1 = denser at TE) */
+	teLeDensityRatio: number;
+	/** Refined area location (0-1, where to concentrate panels) */
+	refinedAreaLocation: number;
+}
+
+/**
+ * Predefined panel parameter presets
+ */
+export type PanelPreset =
+	| "default"
+	| "high_fidelity"
+	| "quick"
+	| "le_focus"
+	| "te_focus"
+	| "transition"
+	| "separation";
+
+/**
+ * Default panel parameters
+ */
+export const DEFAULT_PANEL_PARAMETERS: PanelParameters = {
+	numPanels: 160,
+	bunching: 1.0,
+	teLeDensityRatio: 1.0,
+	refinedAreaLocation: 1.0,
+};
+
+/**
+ * Panel parameter presets for different use cases
+ */
+export const PANEL_PRESETS: Record<PanelPreset, PanelParameters> = {
+	default: {
+		numPanels: 160,
+		bunching: 1.0,
+		teLeDensityRatio: 1.0,
+		refinedAreaLocation: 1.0,
+	},
+	high_fidelity: {
+		numPanels: 300,
+		bunching: 1.2,
+		teLeDensityRatio: 1.0,
+		refinedAreaLocation: 1.0,
+	},
+	quick: {
+		numPanels: 80,
+		bunching: 1.0,
+		teLeDensityRatio: 1.0,
+		refinedAreaLocation: 1.0,
+	},
+	le_focus: {
+		numPanels: 200,
+		bunching: 1.5,
+		teLeDensityRatio: 0.7,
+		refinedAreaLocation: 0.0,
+	},
+	te_focus: {
+		numPanels: 200,
+		bunching: 1.3,
+		teLeDensityRatio: 1.5,
+		refinedAreaLocation: 1.0,
+	},
+	transition: {
+		numPanels: 240,
+		bunching: 1.3,
+		teLeDensityRatio: 0.9,
+		refinedAreaLocation: 0.3,
+	},
+	separation: {
+		numPanels: 280,
+		bunching: 1.4,
+		teLeDensityRatio: 1.2,
+		refinedAreaLocation: 0.8,
+	},
+};
+
+// =============================================================================
+// Inverse Design Types
+// =============================================================================
+
+/**
+ * Target pressure distribution for inverse design
+ */
+export interface TargetCpDistribution {
+	/** x/c positions for upper surface (0-1, LE to TE) */
+	xUpper: number[];
+	/** Target Cp values for upper surface */
+	cpUpper: number[];
+	/** x/c positions for lower surface (0-1, LE to TE) */
+	xLower: number[];
+	/** Target Cp values for lower surface */
+	cpLower: number[];
+	/** Alpha at which this Cp distribution is defined */
+	alpha: number;
+}
+
+/**
+ * Segment marker for QDES mixed-inverse design
+ */
+export interface InverseSegment {
+	/** Start x/c position */
+	xStart: number;
+	/** End x/c position */
+	xEnd: number;
+	/** Whether this segment is on upper surface */
+	isUpper: boolean;
+}
+
+/**
+ * MDES (Full-Inverse) design options
+ */
+export interface MdesOptions {
+	/** Number of filter passes (0 = no filtering) */
+	filterPasses?: number;
+	/** Enable slope matching at endpoints */
+	slopeMatching?: boolean;
+	/** Target trailing edge gap (as fraction of chord) */
+	teGap?: number;
+	/** Target trailing edge angle (degrees) */
+	teAngle?: number;
+}
+
+/**
+ * QDES (Mixed-Inverse) design options
+ */
+export interface QdesOptions {
+	/** Number of Newton iterations (2 is usually sufficient) */
+	iterations?: number;
+	/** Segment(s) to modify (rest preserved) */
+	segments: InverseSegment[];
+	/** Enable second-derivative matching at segment endpoints */
+	cpxxMatching?: boolean;
+	/** Enable slope matching */
+	slopeMatching?: boolean;
+	/** Number of smoothing passes within segment */
+	smoothingPasses?: number;
+}
+
+/**
+ * Result from inverse design operation
+ */
+export interface InverseDesignResult {
+	/** The modified airfoil */
+	airfoil: Airfoil;
+	/** Achieved Cp distribution */
+	achievedCp: CpDistribution;
+	/** Target Cp distribution (for comparison) */
+	targetCp: TargetCpDistribution;
+	/** Did the design converge */
+	converged: boolean;
+	/** Number of iterations performed */
+	iterations: number;
+	/** RMS error between target and achieved */
+	rmsError: number;
+	/** Design mode used */
+	mode: "mdes" | "qdes";
+}
+
+// =============================================================================
+// Convergence & Validation Types
+// =============================================================================
+
+/**
+ * Convergence statistics for a polar
+ */
+export interface ConvergenceStats {
+	/** Total number of analysis points */
+	totalPoints: number;
+	/** Number of points that converged */
+	convergedPoints: number;
+	/** Alpha values that failed to converge */
+	failedAlphas: number[];
+}
+
+/**
+ * Result from validation check
+ */
+export interface ValidationResult {
+	/** Whether the result passed validation */
+	valid: boolean;
+	/** Warning messages (non-fatal) */
+	warnings: string[];
+	/** Error messages (fatal) */
+	errors: string[];
+}
+
+/**
+ * Stall detection characteristics
+ */
+export interface StallCharacteristics {
+	/** Angle of attack at stall */
+	stallAlpha: number;
+	/** CL at stall */
+	stallCL: number;
+	/** Maximum CL before stall */
+	clMaxPrior: number;
+	/** Type of stall */
+	stallType: "trailing-edge" | "leading-edge" | "thin-airfoil";
+	/** Stall severity */
+	severity: "gentle" | "moderate" | "sharp";
+}
+
+/**
+ * Retry strategy for XFOIL analysis
+ */
+export interface RetryStrategy {
+	/** Maximum number of retries */
+	maxRetries: number;
+	/** Multiplier for iteration count on each retry */
+	iterationMultiplier: number;
+	/** Perturbation to initial alpha for initialization */
+	alphaInitPerturbation: number;
+	/** Use alpha sequence to approach target */
+	useAlphaSequence: boolean;
+}
+
+/**
+ * Default retry strategy
+ */
+export const DEFAULT_RETRY_STRATEGY: RetryStrategy = {
+	maxRetries: 3,
+	iterationMultiplier: 1.5,
+	alphaInitPerturbation: 2,
+	useAlphaSequence: false,
+};
