@@ -5,12 +5,12 @@
  * Coordinates are stored in Selig format (upper surface TE to LE, then lower surface LE to TE)
  */
 
+import { generateNACA4 } from "../core/airfoil";
 import type {
 	Airfoil,
 	AirfoilCoordinates,
 	KulfanParameters,
 } from "../core/types";
-import { generateNACA4 } from "../core/airfoil";
 
 // =============================================================================
 // Database Types

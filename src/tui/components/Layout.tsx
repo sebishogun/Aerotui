@@ -2,7 +2,7 @@
  * Main 3-panel layout component (lazygit-style)
  */
 
-import { Show, type JSX } from "solid-js";
+import { type JSX, Show } from "solid-js";
 import { state } from "../stores/appStore";
 
 // =============================================================================

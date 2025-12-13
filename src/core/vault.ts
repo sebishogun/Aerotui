@@ -9,25 +9,25 @@
  */
 
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
-import { join, basename } from "node:path";
-import type { Airfoil, Polar, AnalysisSettings } from "./types";
+import { basename, join } from "node:path";
+import { exportAirfoilDat, parseAirfoilDat } from "./airfoil";
+import type { Airfoil, AnalysisSettings, Polar } from "./types";
 import { DEFAULT_ANALYSIS_SETTINGS } from "./types";
 import type {
-	Workspace,
-	WorkspaceConfig,
-	StoredPolar,
 	AirfoilHistory,
 	AirfoilVersion,
 	PolarComparison,
+	StoredPolar,
+	Workspace,
+	WorkspaceConfig,
 } from "./workspace";
 import {
-	generateId,
-	createWorkspace,
+	computePolarCharacteristics,
 	createAirfoilHistory,
 	createStoredPolar,
-	computePolarCharacteristics,
+	createWorkspace,
+	generateId,
 } from "./workspace";
-import { exportAirfoilDat, parseAirfoilDat } from "./airfoil";
 
 // =============================================================================
 // Constants

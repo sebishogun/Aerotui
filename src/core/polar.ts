@@ -2,20 +2,20 @@
  * Polar generation and analysis utilities
  */
 
-import type {
-	Airfoil,
-	FlowConditions,
-	AeroResult,
-	Polar,
-	PolarCharacteristics,
-	AnalysisConfig,
-	EngineType,
-} from "./types";
 import {
 	analyzeAirfoil as analyzeWithNeuralFoil,
 	getNeuralFoil,
 } from "../analysis/neuralfoil/python-bridge";
 import { XfoilWrapper } from "../analysis/xfoil/wrapper";
+import type {
+	AeroResult,
+	Airfoil,
+	AnalysisConfig,
+	EngineType,
+	FlowConditions,
+	Polar,
+	PolarCharacteristics,
+} from "./types";
 
 // =============================================================================
 // Analysis Engine Management
@@ -39,7 +39,7 @@ async function getXfoil(): Promise<XfoilWrapper> {
 function selectEngine(
 	config: AnalysisConfig,
 	batchSize: number,
-	needsInverse: boolean = false,
+	needsInverse = false,
 ): EngineType {
 	// User explicit preference
 	if (config.engine && config.engine !== "auto") {
@@ -360,7 +360,7 @@ export function analyzePolar(polar: Polar): PolarCharacteristics {
 	}
 
 	// Find CL_max
-	let CL_max = -Infinity;
+	let CL_max = Number.NEGATIVE_INFINITY;
 	let alpha_CLmax = 0;
 	for (const p of points) {
 		if (p.CL > CL_max) {
@@ -370,7 +370,7 @@ export function analyzePolar(polar: Polar): PolarCharacteristics {
 	}
 
 	// Find L/D max
-	let LD_max = -Infinity;
+	let LD_max = Number.NEGATIVE_INFINITY;
 	let CL_LDmax = 0;
 	let alpha_LDmax = 0;
 	for (const p of points) {

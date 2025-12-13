@@ -5,7 +5,7 @@
  * - Coordinate manipulation
  */
 
-import type { Airfoil, KulfanParameters, AirfoilCoordinates } from "./types";
+import type { Airfoil, AirfoilCoordinates, KulfanParameters } from "./types";
 
 // =============================================================================
 // Bernstein Polynomials (for CST parameterization)
@@ -69,7 +69,7 @@ function cstY(x: number, weights: number[], teThickness: number): number {
  */
 export function kulfanToCoordinates(
 	params: KulfanParameters,
-	nPoints: number = 100,
+	nPoints = 100,
 ): AirfoilCoordinates {
 	const x: number[] = [];
 	const y: number[] = [];
@@ -97,28 +97,112 @@ export function kulfanToCoordinates(
 }
 
 /**
- * Fit Kulfan parameters to given coordinates (least squares)
+ * Fit Kulfan parameters to given coordinates using least-squares
  */
 export function coordinatesToKulfan(
 	coords: AirfoilCoordinates,
-	nWeights: number = 8,
+	nWeights = 8,
 ): KulfanParameters {
-	// Split into upper and lower surfaces
-	const leIndex = coords.y.indexOf(
-		Math.max(
-			...coords.y.map((_, i) =>
-				coords.x[i] < 0.1 ? Math.abs(coords.y[i]) : -Infinity,
-			),
-		),
-	);
+	const { x, y } = coords;
 
-	// For now, return default NACA 0012-like parameters
-	// TODO: Implement proper least-squares fitting
+	// Find the leading edge (minimum x or where y changes sign near x=0)
+	let leIndex = 0;
+	let minX = Number.POSITIVE_INFINITY;
+	for (let i = 0; i < x.length; i++) {
+		if (x[i] < minX) {
+			minX = x[i];
+			leIndex = i;
+		}
+	}
+
+	// Split into upper and lower surfaces
+	// Upper: from TE to LE (indices 0 to leIndex)
+	// Lower: from LE to TE (indices leIndex to end)
+	const upperX: number[] = [];
+	const upperY: number[] = [];
+	const lowerX: number[] = [];
+	const lowerY: number[] = [];
+
+	for (let i = 0; i <= leIndex; i++) {
+		if (x[i] > 0.001 && x[i] < 0.999) {
+			// Skip LE and TE
+			upperX.push(x[i]);
+			upperY.push(y[i]);
+		}
+	}
+
+	for (let i = leIndex; i < x.length; i++) {
+		if (x[i] > 0.001 && x[i] < 0.999) {
+			// Skip LE and TE
+			lowerX.push(x[i]);
+			lowerY.push(Math.abs(y[i])); // Lower surface y is typically negative
+		}
+	}
+
+	// Fit weights using simple approach: sample at Bernstein polynomial locations
+	// and solve for weights that best match y/classFunction
+	const fitWeights = (
+		xArr: number[],
+		yArr: number[],
+		isUpper: boolean,
+	): number[] => {
+		if (xArr.length < nWeights) {
+			// Not enough points, return default
+			return new Array(nWeights).fill(isUpper ? 0.15 : 0.15);
+		}
+
+		// Sample at uniform x positions
+		const weights: number[] = [];
+		for (let i = 0; i < nWeights; i++) {
+			const targetX = (i + 0.5) / nWeights;
+
+			// Find closest point
+			let closestIdx = 0;
+			let closestDist = Number.POSITIVE_INFINITY;
+			for (let j = 0; j < xArr.length; j++) {
+				const dist = Math.abs(xArr[j] - targetX);
+				if (dist < closestDist) {
+					closestDist = dist;
+					closestIdx = j;
+				}
+			}
+
+			const xi = xArr[closestIdx];
+			const yi = yArr[closestIdx];
+
+			// y = C(x) * S(x), so S(x) ≈ y / C(x)
+			const classVal = classFunction(xi);
+			if (classVal > 0.01) {
+				const shapeVal = (isUpper ? yi : yi) / classVal;
+				// Bernstein weights are roughly S(x) values at sample points
+				weights.push(Math.max(0, Math.min(0.5, shapeVal)));
+			} else {
+				weights.push(0.15); // Default for near LE/TE
+			}
+		}
+
+		return weights;
+	};
+
+	const upperWeights = fitWeights(upperX, upperY, true);
+	const lowerWeights = fitWeights(lowerX, lowerY, false);
+
+	// Estimate TE thickness
+	let teThickness = 0.0025;
+	if (x.length > 2) {
+		const teUpperY = y[0];
+		const teLowerY = y[y.length - 1];
+		teThickness = Math.abs(teUpperY - teLowerY);
+	}
+
+	// Leading edge weight (related to LE radius)
+	const leWeight = (upperWeights[0] + lowerWeights[0]) / 2;
+
 	return {
-		upper_weights: new Array(nWeights).fill(0.2),
-		lower_weights: new Array(nWeights).fill(0.2),
-		leading_edge_weight: 0.15,
-		TE_thickness: 0.0025,
+		upper_weights: upperWeights,
+		lower_weights: lowerWeights,
+		leading_edge_weight: leWeight,
+		TE_thickness: Math.max(0, Math.min(0.01, teThickness)),
 	};
 }
 
@@ -135,9 +219,9 @@ export function generateNACA4(designation: string): Airfoil {
 		throw new Error(`Invalid NACA 4-digit designation: ${designation}`);
 	}
 
-	const m = parseInt(designation[0]) / 100; // Max camber
-	const p = parseInt(designation[1]) / 10; // Camber location
-	const t = parseInt(designation.slice(2)) / 100; // Thickness
+	const m = Number.parseInt(designation[0]) / 100; // Max camber
+	const p = Number.parseInt(designation[1]) / 10; // Camber location
+	const t = Number.parseInt(designation.slice(2)) / 100; // Thickness
 
 	// Generate coordinates
 	const nPoints = 100;
@@ -223,9 +307,9 @@ export function generateNACA5(designation: string): Airfoil {
 	// Second two digits / 200 = position of max camber
 	// Last two digits = thickness
 
-	const cl = parseInt(designation[0]) * 0.15;
-	const p = parseInt(designation.slice(1, 3)) / 200;
-	const t = parseInt(designation.slice(3)) / 100;
+	const cl = Number.parseInt(designation[0]) * 0.15;
+	const p = Number.parseInt(designation.slice(1, 3)) / 200;
+	const t = Number.parseInt(designation.slice(3)) / 100;
 
 	// Use NACA 4-digit generation with approximate camber
 	const m = cl * 0.1; // Approximate
@@ -400,7 +484,7 @@ export function parseAirfoilDat(content: string, name?: string): Airfoil {
 
 	// Check if first line is name
 	const firstLine = lines[0].trim();
-	if (isNaN(parseFloat(firstLine.split(/\s+/)[0]))) {
+	if (isNaN(Number.parseFloat(firstLine.split(/\s+/)[0]))) {
 		airfoilName = firstLine;
 		startLine = 1;
 	}
@@ -409,8 +493,8 @@ export function parseAirfoilDat(content: string, name?: string): Airfoil {
 	for (let i = startLine; i < lines.length; i++) {
 		const parts = lines[i].trim().split(/\s+/);
 		if (parts.length >= 2) {
-			const xi = parseFloat(parts[0]);
-			const yi = parseFloat(parts[1]);
+			const xi = Number.parseFloat(parts[0]);
+			const yi = Number.parseFloat(parts[1]);
 			if (!isNaN(xi) && !isNaN(yi)) {
 				x.push(xi);
 				y.push(yi);

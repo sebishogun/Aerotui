@@ -2,8 +2,8 @@
  * Fuzzy search hook using Fuse.js
  */
 
-import { createSignal, createMemo, createEffect } from "solid-js";
 import Fuse from "fuse.js";
+import { createEffect, createMemo, createSignal } from "solid-js";
 
 // =============================================================================
 // Types

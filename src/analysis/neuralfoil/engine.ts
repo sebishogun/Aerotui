@@ -11,7 +11,7 @@
  * - Output: CL, CD, CM, transition locations, confidence
  */
 
-import type { KulfanParameters, AeroResult, Airfoil } from "../../core/types";
+import type { AeroResult, Airfoil, KulfanParameters } from "../../core/types";
 
 // =============================================================================
 // Types

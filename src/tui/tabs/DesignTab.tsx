@@ -16,6 +16,13 @@
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard } from "@opentui/solid";
 import { For, Show, createMemo, createSignal } from "solid-js";
+import {
+	XfoilWrapper,
+	cpToTargetCp,
+	designWithMdes,
+	designWithQdes,
+	scaleCpDistribution,
+} from "../../analysis/xfoil/wrapper";
 import { generateNACA4, generateNACA5 } from "../../core/airfoil";
 import {
 	type GeometryProperties,
@@ -23,15 +30,12 @@ import {
 	computeGeometryProperties,
 	extractThicknessCamber,
 } from "../../core/geometry";
-import type { Airfoil, AirfoilCoordinates, InverseDesignResult } from "../../core/types";
+import type {
+	Airfoil,
+	AirfoilCoordinates,
+	InverseDesignResult,
+} from "../../core/types";
 import type { ModificationType } from "../../core/workspace";
-import {
-	XfoilWrapper,
-	designWithMdes,
-	designWithQdes,
-	cpToTargetCp,
-	scaleCpDistribution,
-} from "../../analysis/xfoil/wrapper";
 import { ALL_AIRFOILS } from "../components/AirfoilBrowser";
 import {
 	selectAirfoil,
@@ -1015,6 +1019,15 @@ function DesignToolsPanel(props: {
 	const airfoil = () => state.selectedAirfoil;
 
 	useKeyboard((key) => {
+		// Block when overlays are open
+		if (
+			state.settingsOpen ||
+			state.helpOpen ||
+			state.commandPaletteOpen ||
+			state.exportOpen
+		)
+			return;
+
 		if (state.focusedPanel !== "browser" || state.activeTab !== "design")
 			return;
 
@@ -1057,11 +1070,17 @@ function DesignToolsPanel(props: {
 		if (props.mode === "blend") {
 			if (key.name === "h" || key.name === "left") {
 				// Use rounding to avoid floating point precision issues
-				const newVal = Math.max(0, Math.round((props.blendWeight - 0.02) * 100) / 100);
+				const newVal = Math.max(
+					0,
+					Math.round((props.blendWeight - 0.02) * 100) / 100,
+				);
 				props.onBlendWeightChange(newVal);
 			} else if (key.name === "l" || key.name === "right") {
 				// Use rounding to avoid floating point precision issues
-				const newVal = Math.min(1, Math.round((props.blendWeight + 0.02) * 100) / 100);
+				const newVal = Math.min(
+					1,
+					Math.round((props.blendWeight + 0.02) * 100) / 100,
+				);
 				props.onBlendWeightChange(newVal);
 			} else if (key.name === "j" || key.name === "down") {
 				// Navigate blend picker
@@ -1083,13 +1102,19 @@ function DesignToolsPanel(props: {
 		if (props.mode === "inverse") {
 			if (key.name === "m" || key.name === "tab") {
 				// Toggle between MDES and QDES
-				props.onInverseModeChange(props.inverseMode === "mdes" ? "qdes" : "mdes");
+				props.onInverseModeChange(
+					props.inverseMode === "mdes" ? "qdes" : "mdes",
+				);
 			} else if (key.name === "h" || key.name === "left") {
 				// Decrease Cp scale
-				props.onInverseCpScaleChange(Math.max(0.5, props.inverseCpScale - 0.02));
+				props.onInverseCpScaleChange(
+					Math.max(0.5, props.inverseCpScale - 0.02),
+				);
 			} else if (key.name === "l" || key.name === "right") {
 				// Increase Cp scale
-				props.onInverseCpScaleChange(Math.min(1.5, props.inverseCpScale + 0.02));
+				props.onInverseCpScaleChange(
+					Math.min(1.5, props.inverseCpScale + 0.02),
+				);
 			} else if (key.name === "j" || key.name === "down") {
 				// Decrease alpha
 				props.onInverseAlphaChange(Math.max(-5, props.inverseAlpha - 0.5));
@@ -1582,6 +1607,15 @@ function DesignActionsPanel(props: {
 	onDiscard: () => void;
 }) {
 	useKeyboard((key) => {
+		// Block when overlays are open
+		if (
+			state.settingsOpen ||
+			state.helpOpen ||
+			state.commandPaletteOpen ||
+			state.exportOpen
+		)
+			return;
+
 		if (state.focusedPanel !== "results" || state.activeTab !== "design")
 			return;
 		if (props.editing) return;
@@ -1674,7 +1708,8 @@ export function DesignTab() {
 	const [inverseRe, setInverseRe] = createSignal(1e6);
 	const [inverseCpScale, setInverseCpScale] = createSignal(1.0);
 	const [inverseRunning, setInverseRunning] = createSignal(false);
-	const [inverseResult, setInverseResult] = createSignal<InverseDesignResult | null>(null);
+	const [inverseResult, setInverseResult] =
+		createSignal<InverseDesignResult | null>(null);
 
 	// Filter candidates to exclude current airfoil
 	const blendCandidates = createMemo(() => {
@@ -1723,7 +1758,9 @@ export function DesignTab() {
 
 	const handleModeChange = (newMode: DesignMode) => {
 		setMode(newMode);
-		setInputMode(newMode === "naca" || newMode === "blend" || newMode === "inverse");
+		setInputMode(
+			newMode === "naca" || newMode === "blend" || newMode === "inverse",
+		);
 		if (newMode === "modify") handleEditingChange(false);
 		// Reset inverse result when entering inverse mode
 		if (newMode === "inverse") {
@@ -1831,7 +1868,9 @@ export function DesignTab() {
 		} else {
 			// First press - ask for confirmation
 			setConfirmingDiscard(true);
-			setStatusMessage("Press 'd' again to confirm discard, or any other key to cancel");
+			setStatusMessage(
+				"Press 'd' again to confirm discard, or any other key to cancel",
+			);
 			// Auto-cancel after 3 seconds
 			setTimeout(() => {
 				setConfirmingDiscard(false);
@@ -1892,7 +1931,9 @@ export function DesignTab() {
 
 		setInverseRunning(true);
 		setInverseResult(null);
-		setStatusMessage(`Running ${inverseMode().toUpperCase()} inverse design...`);
+		setStatusMessage(
+			`Running ${inverseMode().toUpperCase()} inverse design...`,
+		);
 
 		try {
 			// Get baseline Cp
@@ -1910,20 +1951,24 @@ export function DesignTab() {
 
 			// Scale Cp if needed
 			const baseCp = cpToTargetCp(baseline.cpDistribution);
-			const targetCp = inverseCpScale() !== 1.0
-				? scaleCpDistribution(baseCp, inverseCpScale())
-				: baseCp;
+			const targetCp =
+				inverseCpScale() !== 1.0
+					? scaleCpDistribution(baseCp, inverseCpScale())
+					: baseCp;
 
 			// Run design
-			const result = inverseMode() === "mdes"
-				? await designWithMdes(airfoil, targetCp, inverseRe())
-				: await designWithQdes(airfoil, targetCp, inverseRe());
+			const result =
+				inverseMode() === "mdes"
+					? await designWithMdes(airfoil, targetCp, inverseRe())
+					: await designWithQdes(airfoil, targetCp, inverseRe());
 
 			setInverseResult(result);
 			setModifiedAirfoil(result.airfoil);
 
 			if (result.converged) {
-				setStatusMessage(`${inverseMode().toUpperCase()} converged (RMS: ${result.rmsError.toFixed(5)})`);
+				setStatusMessage(
+					`${inverseMode().toUpperCase()} converged (RMS: ${result.rmsError.toFixed(5)})`,
+				);
 			} else {
 				setStatusMessage(`${inverseMode().toUpperCase()} did not converge`);
 			}

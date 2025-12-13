@@ -5,7 +5,7 @@
  * Provides native performance for 3D geometry operations.
  */
 
-import { dlopen, FFIType, suffix, ptr, type CString } from "bun:ffi";
+import { type CString, FFIType, dlopen, ptr, suffix } from "bun:ffi";
 import { existsSync } from "fs";
 
 // =============================================================================
@@ -378,7 +378,7 @@ export function loadModel(filepath: string): void {
 /**
  * Save current model to file
  */
-export function saveModel(filepath: string, setIndex: number = 0): void {
+export function saveModel(filepath: string, setIndex = 0): void {
 	vspCall(
 		() => getVSP().WriteVSPFile(toCString(filepath), setIndex),
 		"WriteVSPFile",
@@ -388,7 +388,7 @@ export function saveModel(filepath: string, setIndex: number = 0): void {
 /**
  * Add a geometry to the model
  */
-export function addGeom(type: string, parentId: string = ""): string {
+export function addGeom(type: string, parentId = ""): string {
 	const result = vspCall(
 		() => getVSP().AddGeom(toCString(type), toCString(parentId)),
 		"AddGeom",
@@ -450,7 +450,7 @@ export function setParmVal(
 export function exportModel(
 	filepath: string,
 	format: number,
-	setIndex: number = 0,
+	setIndex = 0,
 ): void {
 	vspCall(
 		() => getVSP().ExportFile(toCString(filepath), format, setIndex),
@@ -461,10 +461,7 @@ export function exportModel(
 /**
  * Compute mass properties
  */
-export function computeMassProps(
-	setIndex: number = 0,
-	numSlices: number = 10,
-): string {
+export function computeMassProps(setIndex = 0, numSlices = 10): string {
 	const resultId = vspCall(
 		() => getVSP().ComputeMassProps(setIndex, numSlices),
 		"ComputeMassProps",

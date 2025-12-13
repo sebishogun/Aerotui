@@ -49,6 +49,15 @@ function AirfoilPreview() {
 
 	// Handle keyboard for Cp fetch and display mode
 	useKeyboard((key) => {
+		// Block when overlays are open
+		if (
+			state.settingsOpen ||
+			state.helpOpen ||
+			state.commandPaletteOpen ||
+			state.exportOpen
+		)
+			return;
+
 		if (state.focusedPanel !== "main" || state.activeTab !== "airfoils") return;
 
 		switch (key.name) {

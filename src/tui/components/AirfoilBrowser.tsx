@@ -4,20 +4,25 @@
  * - Auto-scrolls to keep selected item visible
  */
 
+import { TextAttributes } from "@opentui/core";
+import { useKeyboard } from "@opentui/solid";
 import {
-	createSignal,
-	createMemo,
-	createEffect,
 	For,
 	Show,
+	createEffect,
+	createMemo,
+	createSignal,
 	onMount,
 } from "solid-js";
-import { useKeyboard } from "@opentui/solid";
-import { TextAttributes } from "@opentui/core";
-import { useSearch } from "../hooks/useSearch";
-import { state, selectAirfoil, setInputMode, setStatusMessage } from "../stores/appStore";
-import { getAirfoilDatabase, toAirfoil } from "../../data/airfoil-database";
 import type { Airfoil } from "../../core/types";
+import { getAirfoilDatabase, toAirfoil } from "../../data/airfoil-database";
+import { useSearch } from "../hooks/useSearch";
+import {
+	selectAirfoil,
+	setInputMode,
+	setStatusMessage,
+	state,
+} from "../stores/appStore";
 
 // =============================================================================
 // Get All Airfoils from Database
@@ -92,6 +97,15 @@ export function AirfoilBrowser() {
 
 	// Keyboard handling
 	useKeyboard((key) => {
+		// Block when overlays are open
+		if (
+			state.settingsOpen ||
+			state.helpOpen ||
+			state.commandPaletteOpen ||
+			state.exportOpen
+		)
+			return;
+
 		if (!isFocused()) return;
 
 		// Search mode handling

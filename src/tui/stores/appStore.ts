@@ -252,7 +252,10 @@ export function clearError(): void {
 // Track the status message timeout
 let statusMessageTimeout: ReturnType<typeof setTimeout> | null = null;
 
-export function setStatusMessage(message: string | null, autoClear = true): void {
+export function setStatusMessage(
+	message: string | null,
+	autoClear = true,
+): void {
 	// Clear any existing timeout
 	if (statusMessageTimeout) {
 		clearTimeout(statusMessageTimeout);
@@ -393,18 +396,68 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 		return;
 	}
 
-	const airfoil = state.selectedAirfoil;
+	let airfoil = state.selectedAirfoil;
 	if (!airfoil) {
 		setError("No airfoil selected");
 		return;
 	}
 
-	if (!airfoil.kulfan) {
-		setError("Airfoil has no Kulfan parameters");
-		return;
+	const settings = state.analysisSettings;
+
+	// Check if we need Kulfan parameters (only for NeuralFoil)
+	const needsKulfan = settings.engine === "neuralfoil" && settings.viscous;
+
+	if (needsKulfan && !airfoil.kulfan) {
+		// Try to fit Kulfan parameters from coordinates
+		if (airfoil.coordinates) {
+			setStatusMessage(`Fitting Kulfan params for ${airfoil.name}...`);
+			const { coordinatesToKulfan } = await import("../../core/airfoil");
+			const kulfan = coordinatesToKulfan(airfoil.coordinates);
+			// Update the airfoil with fitted params (mutate in place for this session)
+			airfoil = { ...airfoil, kulfan };
+			// Also update the selected airfoil in state
+			setState("selectedAirfoil", airfoil);
+		} else {
+			// No coordinates either - fall back to XFOIL
+			setStatusMessage(`No Kulfan params for ${airfoil.name}, using XFOIL...`);
+			// Temporarily use XFOIL for this analysis
+			const xfoil = new XfoilWrapper();
+			setLoading(true);
+			clearError();
+			try {
+				const xResult = await xfoil.analyze(airfoil, {
+					alpha,
+					Re: settings.Re,
+					Mach: settings.Mach,
+					Ncrit: settings.Ncrit,
+				});
+				const result: AeroResult = {
+					alpha: xResult.alpha,
+					CL: xResult.CL,
+					CD: xResult.CD,
+					CM: xResult.CM,
+					Top_Xtr: xResult.Top_Xtr,
+					Bot_Xtr: xResult.Bot_Xtr,
+					source: "xfoil",
+					converged: xResult.converged,
+					CDp: xResult.CDp,
+				};
+				setCurrentResult(result);
+				const ld = result.CL / result.CD;
+				setStatusMessage(
+					`xfoil (fallback): CL=${result.CL.toFixed(3)} CD=${result.CD.toFixed(5)} L/D=${ld.toFixed(1)}`,
+				);
+			} catch (err) {
+				const errMsg = err instanceof Error ? err.message : "Unknown error";
+				setError(`Analysis failed: ${errMsg}`);
+				setStatusMessage(null);
+			} finally {
+				setLoading(false);
+			}
+			return;
+		}
 	}
 
-	const settings = state.analysisSettings;
 	setLoading(true);
 	setStatusMessage(`Analyzing ${airfoil.name} (${settings.engine})...`);
 	clearError();
@@ -413,7 +466,7 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 		let result: AeroResult;
 
 		if (settings.engine === "xfoil") {
-			// Use XFOIL
+			// Use XFOIL - doesn't need Kulfan params
 			const xfoil = new XfoilWrapper();
 			const xResult = await xfoil.analyze(airfoil, {
 				alpha,
@@ -442,7 +495,7 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 			});
 			result.source = "analytical";
 		} else {
-			// NeuralFoil (default)
+			// NeuralFoil (default) - requires Kulfan params (already ensured above)
 			const service = getAnalysisService();
 			result = await service.analyze(airfoil, alpha, settings.Re);
 		}
@@ -461,7 +514,10 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 		let message = `Analysis failed for ${airfoilName} (${engineName}): ${errMsg}`;
 		if (errMsg.includes("XFOIL") || errMsg.includes("xfoil")) {
 			message = `XFOIL error for ${airfoilName}: ${errMsg}. Try NeuralFoil engine instead.`;
-		} else if (errMsg.includes("convergence") || errMsg.includes("Convergence")) {
+		} else if (
+			errMsg.includes("convergence") ||
+			errMsg.includes("Convergence")
+		) {
 			message = `Convergence failed for ${airfoilName} at α=${alpha}°. Try different conditions.`;
 		} else if (errMsg.includes("socket") || errMsg.includes("connection")) {
 			message = `NeuralFoil service unavailable. Check if Python bridge is running.`;
@@ -517,18 +573,30 @@ export async function runPolarAnalysis(): Promise<void> {
 		return;
 	}
 
-	const airfoil = state.selectedAirfoil;
+	let airfoil = state.selectedAirfoil;
 	if (!airfoil) {
 		setError("No airfoil selected");
 		return;
 	}
 
-	if (!airfoil.kulfan) {
-		setError("Airfoil has no Kulfan parameters");
-		return;
-	}
-
 	const settings = state.analysisSettings;
+
+	// Check if we need Kulfan parameters (only for NeuralFoil)
+	const needsKulfan = settings.engine === "neuralfoil";
+
+	if (needsKulfan && !airfoil.kulfan) {
+		// Try to fit Kulfan parameters from coordinates
+		if (airfoil.coordinates) {
+			setStatusMessage(`Fitting Kulfan params for ${airfoil.name}...`);
+			const { coordinatesToKulfan } = await import("../../core/airfoil");
+			const kulfan = coordinatesToKulfan(airfoil.coordinates);
+			airfoil = { ...airfoil, kulfan };
+			setState("selectedAirfoil", airfoil);
+		} else {
+			setError("Airfoil has no coordinates. Cannot analyze.");
+			return;
+		}
+	}
 	setLoading(true);
 	setStatusMessage(
 		`Generating polar for ${airfoil.name} (${settings.engine})...`,
@@ -612,9 +680,16 @@ export async function runPolarAnalysis(): Promise<void> {
 
 		// Provide more specific error context
 		let message = `Polar generation failed for ${airfoilName} (${engineName}): ${errMsg}`;
-		if (errMsg.includes("XFOIL") || errMsg.includes("xfoil") || errMsg.includes("binary")) {
+		if (
+			errMsg.includes("XFOIL") ||
+			errMsg.includes("xfoil") ||
+			errMsg.includes("binary")
+		) {
 			message = `XFOIL not available for ${airfoilName}. Install XFOIL or use NeuralFoil.`;
-		} else if (errMsg.includes("convergence") || errMsg.includes("Convergence")) {
+		} else if (
+			errMsg.includes("convergence") ||
+			errMsg.includes("Convergence")
+		) {
 			message = `${airfoilName}: Convergence issues in polar sweep. Try narrower alpha range.`;
 		} else if (errMsg.includes("socket") || errMsg.includes("connection")) {
 			message = `NeuralFoil service unavailable. Start Python bridge with: bun run neuralfoil:start`;

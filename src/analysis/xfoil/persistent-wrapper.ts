@@ -5,11 +5,11 @@
  * Avoids startup overhead by reusing the same process.
  */
 
-import { spawn, type Subprocess } from "bun";
 import { tmpdir } from "os";
 import { join } from "path";
+import { type Subprocess, spawn } from "bun";
 import { exportAirfoilDat } from "../../core/airfoil";
-import type { Airfoil, AeroResult, CpDistribution } from "../../core/types";
+import type { AeroResult, Airfoil, CpDistribution } from "../../core/types";
 
 // =============================================================================
 // Types
@@ -51,7 +51,7 @@ export class PersistentXfoilSession {
 	private lastActivity: number = Date.now();
 	private idleTimer: ReturnType<typeof setTimeout> | null = null;
 	private tempDir: string;
-	private responseBuffer: string = "";
+	private responseBuffer = "";
 	private pendingResolve: ((value: string) => void) | null = null;
 
 	constructor(options: PersistentSessionOptions = {}) {
@@ -146,7 +146,8 @@ export class PersistentXfoilSession {
 		this.state.viscousMode = false;
 
 		// Cleanup temp file
-		await Bun.file(airfoilFile).exists() && (await Bun.$`rm ${airfoilFile}`.quiet());
+		(await Bun.file(airfoilFile).exists()) &&
+			(await Bun.$`rm ${airfoilFile}`.quiet());
 	}
 
 	/**
@@ -363,15 +364,15 @@ export class PersistentXfoilSession {
 				/a\s*=\s*([\d.-]+)\s+CL\s*=\s*([\d.-]+).*CD\s*=\s*([\d.-]+)/i,
 			);
 			if (match) {
-				CL = parseFloat(match[2]);
-				CD = parseFloat(match[3]);
+				CL = Number.parseFloat(match[2]);
+				CD = Number.parseFloat(match[3]);
 				converged = true;
 			}
 
 			// Parse CM
 			const cmMatch = line.match(/Cm\s*=\s*([\d.-]+)/i);
 			if (cmMatch) {
-				CM = parseFloat(cmMatch[1]);
+				CM = Number.parseFloat(cmMatch[1]);
 			}
 
 			// Parse transition
@@ -379,8 +380,8 @@ export class PersistentXfoilSession {
 				/Top\s+Xtr\s*=\s*([\d.]+).*Bot\s+Xtr\s*=\s*([\d.]+)/i,
 			);
 			if (xtrMatch) {
-				Top_Xtr = parseFloat(xtrMatch[1]);
-				Bot_Xtr = parseFloat(xtrMatch[2]);
+				Top_Xtr = Number.parseFloat(xtrMatch[1]);
+				Bot_Xtr = Number.parseFloat(xtrMatch[2]);
 			}
 		}
 
@@ -414,13 +415,13 @@ export class PersistentXfoilSession {
 
 			const parts = line.trim().split(/\s+/);
 			if (parts.length >= 7) {
-				const alpha = parseFloat(parts[0]);
-				const CL = parseFloat(parts[1]);
-				const CD = parseFloat(parts[2]);
-				const CDp = parseFloat(parts[3]);
-				const CM = parseFloat(parts[4]);
-				const Top_Xtr = parseFloat(parts[5]);
-				const Bot_Xtr = parseFloat(parts[6]);
+				const alpha = Number.parseFloat(parts[0]);
+				const CL = Number.parseFloat(parts[1]);
+				const CD = Number.parseFloat(parts[2]);
+				const CDp = Number.parseFloat(parts[3]);
+				const CM = Number.parseFloat(parts[4]);
+				const Top_Xtr = Number.parseFloat(parts[5]);
+				const Bot_Xtr = Number.parseFloat(parts[6]);
 
 				if (!isNaN(alpha) && !isNaN(CL) && !isNaN(CD)) {
 					results.push({

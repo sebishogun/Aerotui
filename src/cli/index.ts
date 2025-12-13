@@ -209,7 +209,7 @@ Powered by: NeuralFoil (~0.9ms) | XFOIL | OpenVSP
 
 function parseNumber(val: string | undefined, defaultVal: number): number {
 	if (!val) return defaultVal;
-	const parsed = parseFloat(val);
+	const parsed = Number.parseFloat(val);
 	if (isNaN(parsed)) {
 		console.error(`Error: Invalid number "${val}"`);
 		process.exit(1);
@@ -230,14 +230,23 @@ function getFlowConditions() {
 
 function getAnalysisConfig() {
 	return {
-		engine: (values.engine as "auto" | "neuralfoil" | "xfoil" | "analytical") || "auto",
+		engine:
+			(values.engine as "auto" | "neuralfoil" | "xfoil" | "analytical") ||
+			"auto",
 		fallbackToNeuralFoil: values.fallback,
-		panelParams: values.panels ? { ...DEFAULT_PANEL_PARAMETERS, numPanels: parseInt(values.panels) } : undefined,
+		panelParams: values.panels
+			? {
+					...DEFAULT_PANEL_PARAMETERS,
+					numPanels: Number.parseInt(values.panels),
+				}
+			: undefined,
 	};
 }
 
 async function outputResult(result: unknown, name: string) {
-	const output = values.json ? JSON.stringify(result, null, 2) : formatResult(result, name);
+	const output = values.json
+		? JSON.stringify(result, null, 2)
+		: formatResult(result, name);
 
 	if (values.output) {
 		await Bun.write(values.output, output);
@@ -290,7 +299,10 @@ if (values.mcp) {
 		}
 
 		if (values.json) {
-			await outputResult({ airfoil: airfoilName, conditions, result }, airfoilName);
+			await outputResult(
+				{ airfoil: airfoilName, conditions, result },
+				airfoilName,
+			);
 		} else {
 			console.log(`
 Analysis: ${airfoilObj.name}
@@ -340,14 +352,24 @@ Source: ${result.source}${result.analysis_confidence !== undefined ? `\nConfiden
 			step: parseNumber(values["alpha-step"], 1),
 		};
 
-		const polar = await generatePolar(airfoilObj, alphaRange, conditions.Re, config);
+		const polar = await generatePolar(
+			airfoilObj,
+			alphaRange,
+			conditions.Re,
+			config,
+		);
 		const chars = analyzePolar(polar);
 
 		if (values.json) {
-			await outputResult({ airfoil: airfoilName, conditions, polar, characteristics: chars }, airfoilName);
+			await outputResult(
+				{ airfoil: airfoilName, conditions, polar, characteristics: chars },
+				airfoilName,
+			);
 		} else {
-			let table = "  α[°]     CL       CD        L/D      CM      Xtr_top  Xtr_bot\n";
-			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+			let table =
+				"  α[°]     CL       CD        L/D      CM      Xtr_top  Xtr_bot\n";
+			table +=
+				"━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
 
 			for (const p of polar.points) {
 				const ld = p.CL / p.CD;
@@ -383,7 +405,9 @@ Key Characteristics:
 	}
 
 	const { createAirfoil } = await import("../core/airfoil");
-	const { generateCLPolarWithXfoil } = await import("../analysis/xfoil/wrapper");
+	const { generateCLPolarWithXfoil } = await import(
+		"../analysis/xfoil/wrapper"
+	);
 
 	try {
 		const airfoilObj = createAirfoil(airfoilName);
@@ -396,13 +420,21 @@ Key Characteristics:
 		};
 
 		console.log(`Generating CL-sweep polar for ${airfoilObj.name}...`);
-		const result = await generateCLPolarWithXfoil(airfoilObj, clRange, conditions.Re, {
-			Mach: conditions.Mach,
-			Ncrit: conditions.Ncrit,
-		});
+		const result = await generateCLPolarWithXfoil(
+			airfoilObj,
+			clRange,
+			conditions.Re,
+			{
+				Mach: conditions.Mach,
+				Ncrit: conditions.Ncrit,
+			},
+		);
 
 		if (values.json) {
-			await outputResult({ airfoil: airfoilName, conditions, clRange, result }, airfoilName);
+			await outputResult(
+				{ airfoil: airfoilName, conditions, clRange, result },
+				airfoilName,
+			);
 		} else {
 			let table = "  CL       α[°]     CD        L/D      CM\n";
 			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
@@ -457,7 +489,10 @@ Converged: ${result.converged ? "Yes" : "No"} (${result.convergenceStats?.conver
 		const cp = result.cpDistribution;
 
 		if (values.json) {
-			await outputResult({ airfoil: airfoilName, conditions, cp, aeroResult: result }, airfoilName);
+			await outputResult(
+				{ airfoil: airfoilName, conditions, cp, aeroResult: result },
+				airfoilName,
+			);
 		} else {
 			console.log(`
 Cp Distribution: ${airfoilObj.name}
@@ -467,13 +502,25 @@ Cp Distribution: ${airfoilObj.name}
 Upper Surface (${cp.x.length} points):
   x/c      Cp
   ━━━━━━━━━━━━━
-${cp.x.slice(0, 15).map((x: number, i: number) => `  ${x.toFixed(4).padStart(6)}  ${cp.cpUpper[i].toFixed(4).padStart(7)}`).join("\n")}
+${cp.x
+	.slice(0, 15)
+	.map(
+		(x: number, i: number) =>
+			`  ${x.toFixed(4).padStart(6)}  ${cp.cpUpper[i].toFixed(4).padStart(7)}`,
+	)
+	.join("\n")}
   ...
 
 Lower Surface (${cp.x.length} points):
   x/c      Cp
   ━━━━━━━━━━━━━
-${cp.x.slice(0, 15).map((x: number, i: number) => `  ${x.toFixed(4).padStart(6)}  ${cp.cpLower[i].toFixed(4).padStart(7)}`).join("\n")}
+${cp.x
+	.slice(0, 15)
+	.map(
+		(x: number, i: number) =>
+			`  ${x.toFixed(4).padStart(6)}  ${cp.cpLower[i].toFixed(4).padStart(7)}`,
+	)
+	.join("\n")}
   ...
 
 Aerodynamic Results:
@@ -500,13 +547,21 @@ Aerodynamic Results:
 		const conditions = getFlowConditions();
 
 		console.log(`Extracting boundary layer data for ${airfoilObj.name}...`);
-		const blData = await getBoundaryLayerData(airfoilObj, conditions.alpha, conditions.Re, {
-			Mach: conditions.Mach,
-			Ncrit: conditions.Ncrit,
-		});
+		const blData = await getBoundaryLayerData(
+			airfoilObj,
+			conditions.alpha,
+			conditions.Re,
+			{
+				Mach: conditions.Mach,
+				Ncrit: conditions.Ncrit,
+			},
+		);
 
 		if (values.json) {
-			await outputResult({ airfoil: airfoilName, conditions, blData }, airfoilName);
+			await outputResult(
+				{ airfoil: airfoilName, conditions, blData },
+				airfoilName,
+			);
 		} else {
 			const formatBLTable = (surface: typeof blData.upper, name: string) => {
 				let table = `${name} Surface (${surface.length} points):\n`;
@@ -543,7 +598,9 @@ Separation Info:
 	// Inverse design
 	const airfoilName = positionals[1];
 	if (!airfoilName) {
-		console.error('Error: Please specify a baseline airfoil (e.g., "NACA 2412")');
+		console.error(
+			'Error: Please specify a baseline airfoil (e.g., "NACA 2412")',
+		);
 		process.exit(1);
 	}
 
@@ -554,7 +611,9 @@ Separation Info:
 	}
 
 	const { createAirfoil } = await import("../core/airfoil");
-	const { designWithMdes, designWithQdes, XfoilWrapper } = await import("../analysis/xfoil/wrapper");
+	const { designWithMdes, designWithQdes, XfoilWrapper } = await import(
+		"../analysis/xfoil/wrapper"
+	);
 
 	try {
 		const airfoilObj = createAirfoil(airfoilName);
@@ -574,16 +633,25 @@ Separation Info:
 		}
 
 		// For demo, scale the Cp slightly
-		const { scaleCpDistribution, cpToTargetCp } = await import("../analysis/xfoil/wrapper");
-		const targetCp = scaleCpDistribution(cpToTargetCp(baseline.cpDistribution), 0.95);
+		const { scaleCpDistribution, cpToTargetCp } = await import(
+			"../analysis/xfoil/wrapper"
+		);
+		const targetCp = scaleCpDistribution(
+			cpToTargetCp(baseline.cpDistribution),
+			0.95,
+		);
 
 		console.log(`Running ${mode.toUpperCase()} inverse design...`);
-		const result = mode === "mdes"
-			? await designWithMdes(airfoilObj, targetCp, conditions.Re)
-			: await designWithQdes(airfoilObj, targetCp, conditions.Re);
+		const result =
+			mode === "mdes"
+				? await designWithMdes(airfoilObj, targetCp, conditions.Re)
+				: await designWithQdes(airfoilObj, targetCp, conditions.Re);
 
 		if (values.json) {
-			await outputResult({ airfoil: airfoilName, conditions, mode, result }, airfoilName);
+			await outputResult(
+				{ airfoil: airfoilName, conditions, mode, result },
+				airfoilName,
+			);
 		} else {
 			console.log(`
 Inverse Design: ${airfoilObj.name}
@@ -653,7 +721,13 @@ Note: No CD in inviscid mode (friction/pressure drag requires BL).
 	try {
 		const conditions = getFlowConditions();
 		const config = getAnalysisConfig();
-		const results: Array<{ name: string; CL: number; CD: number; CM: number; LD: number }> = [];
+		const results: Array<{
+			name: string;
+			CL: number;
+			CD: number;
+			CM: number;
+			LD: number;
+		}> = [];
 
 		for (const name of airfoils) {
 			const airfoilObj = createAirfoil(name);
@@ -703,7 +777,8 @@ Best L/D: ${results[0].name} with L/D = ${results[0].LD.toFixed(1)}
 
 	const { createAirfoil } = await import("../core/airfoil");
 	const { generatePolar } = await import("../core/polar");
-	const { getStallAnalysisSummary, detectPreStallWarnings, detectStall } = await import("../analysis/stall-detection");
+	const { getStallAnalysisSummary, detectPreStallWarnings, detectStall } =
+		await import("../analysis/stall-detection");
 
 	try {
 		const airfoilObj = createAirfoil(airfoilName);
@@ -722,12 +797,15 @@ Best L/D: ${results[0].name} with L/D = ${results[0].LD.toFixed(1)}
 		const warnings = detectPreStallWarnings(polar);
 
 		if (values.json) {
-			await outputResult({ airfoil: airfoilName, conditions, stall, warnings }, airfoilName);
+			await outputResult(
+				{ airfoil: airfoilName, conditions, stall, warnings },
+				airfoilName,
+			);
 		} else {
 			console.log(`
 ${getStallAnalysisSummary(polar)}
 Pre-stall Warnings:
-${warnings.length > 0 ? warnings.map(w => `  α = ${w.alpha}°: ${w.indicator}`).join("\n") : "  None detected"}
+${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}`).join("\n") : "  None detected"}
 `);
 		}
 	} catch (error) {

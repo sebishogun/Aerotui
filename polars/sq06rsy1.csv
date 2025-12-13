@@ -1,0 +1,4 @@
+# Polar for NACA 0006
+# Re = 3.00e+6, Mach = 0.5000000000000002, Ncrit = 6
+# Source: xfoil, Created: 2025-12-13T23:29:13.371Z
+alpha,CL,CD,CM,Top_Xtr,Bot_Xtr,L/D

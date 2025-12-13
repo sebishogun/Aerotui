@@ -8,9 +8,9 @@
  * Both keep Python warm so no startup penalty after first call.
  */
 
-import { spawn, type Subprocess } from "bun";
-import { unlinkSync, existsSync } from "fs";
+import { existsSync, unlinkSync } from "fs";
 import { resolve } from "path";
+import { type Subprocess, spawn } from "bun";
 
 const SOCKET_PATH = "/tmp/aerotui-neuralfoil.sock";
 const SERVER_SCRIPT = resolve(
