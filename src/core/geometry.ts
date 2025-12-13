@@ -1,0 +1,718 @@
+/**
+ * Geometry Modification Engine
+ *
+ * XFOIL GDES-like functionality for real-time airfoil modification:
+ * - Thickness/camber scaling and setting
+ * - Flap deflection
+ * - TE gap modification
+ * - LE radius modification
+ * - Transformations (rotate, translate, scale)
+ * - Repaneling
+ */
+
+import type { Airfoil, AirfoilCoordinates } from "./types";
+import type { AirfoilModification, ModificationType } from "./workspace";
+import { generateId } from "./workspace";
+
+// =============================================================================
+// Geometry Analysis
+// =============================================================================
+
+/**
+ * Computed geometric properties of an airfoil
+ */
+export interface GeometryProperties {
+	/** Maximum thickness as fraction of chord */
+	maxThickness: number;
+	/** x/c location of max thickness */
+	maxThicknessLocation: number;
+	/** Maximum camber as fraction of chord */
+	maxCamber: number;
+	/** x/c location of max camber */
+	maxCamberLocation: number;
+	/** Leading edge radius (approximate) */
+	leRadius: number;
+	/** Trailing edge thickness */
+	teThickness: number;
+	/** Trailing edge angle (degrees) */
+	teAngle: number;
+	/** Chord length (should be ~1 if normalized) */
+	chord: number;
+	/** Is the airfoil closed at TE? */
+	teClosed: boolean;
+}
+
+/**
+ * Thickness and camber distributions
+ */
+export interface ThicknessCamberDistribution {
+	/** x/c positions */
+	x: number[];
+	/** Thickness distribution (half-thickness) */
+	thickness: number[];
+	/** Camber line y/c */
+	camber: number[];
+	/** Upper surface y/c */
+	upper: number[];
+	/** Lower surface y/c */
+	lower: number[];
+}
+
+/**
+ * Extract thickness and camber distributions from coordinates
+ */
+export function extractThicknessCamber(
+	coords: AirfoilCoordinates,
+): ThicknessCamberDistribution {
+	// Find the leading edge (minimum x)
+	let leIndex = 0;
+	let minX = coords.x[0];
+	for (let i = 1; i < coords.x.length; i++) {
+		if (coords.x[i] < minX) {
+			minX = coords.x[i];
+			leIndex = i;
+		}
+	}
+
+	// Split into upper and lower surfaces
+	// Upper: indices 0 to leIndex (TE to LE)
+	// Lower: indices leIndex to end (LE to TE)
+	const upperX = coords.x.slice(0, leIndex + 1).reverse();
+	const upperY = coords.y.slice(0, leIndex + 1).reverse();
+	const lowerX = coords.x.slice(leIndex);
+	const lowerY = coords.y.slice(leIndex);
+
+	// Interpolate to common x stations
+	const numPoints = 101;
+	const x: number[] = [];
+	const upper: number[] = [];
+	const lower: number[] = [];
+	const thickness: number[] = [];
+	const camber: number[] = [];
+
+	for (let i = 0; i < numPoints; i++) {
+		const xi = i / (numPoints - 1);
+		x.push(xi);
+
+		const yu = interpolate(upperX, upperY, xi);
+		const yl = interpolate(lowerX, lowerY, xi);
+
+		upper.push(yu);
+		lower.push(yl);
+		thickness.push((yu - yl) / 2);
+		camber.push((yu + yl) / 2);
+	}
+
+	return { x, thickness, camber, upper, lower };
+}
+
+/**
+ * Compute geometric properties from coordinates
+ */
+export function computeGeometryProperties(
+	coords: AirfoilCoordinates,
+): GeometryProperties {
+	const dist = extractThicknessCamber(coords);
+
+	// Find max thickness
+	let maxThickness = 0;
+	let maxThicknessLocation = 0;
+	for (let i = 0; i < dist.x.length; i++) {
+		const t = dist.thickness[i] * 2; // Full thickness
+		if (t > maxThickness) {
+			maxThickness = t;
+			maxThicknessLocation = dist.x[i];
+		}
+	}
+
+	// Find max camber
+	let maxCamber = 0;
+	let maxCamberLocation = 0;
+	for (let i = 0; i < dist.x.length; i++) {
+		const c = Math.abs(dist.camber[i]);
+		if (c > maxCamber) {
+			maxCamber = dist.camber[i]; // Keep sign
+			maxCamberLocation = dist.x[i];
+		}
+	}
+
+	// TE thickness
+	const teThickness = Math.abs(
+		dist.upper[dist.upper.length - 1] - dist.lower[dist.lower.length - 1],
+	);
+
+	// TE angle (approximate from last few points)
+	const n = dist.x.length;
+	const dx = dist.x[n - 1] - dist.x[n - 3];
+	const dyUpper = dist.upper[n - 1] - dist.upper[n - 3];
+	const dyLower = dist.lower[n - 1] - dist.lower[n - 3];
+	const teAngle =
+		(Math.atan2(dyUpper, dx) - Math.atan2(dyLower, dx)) * (180 / Math.PI);
+
+	// LE radius (approximate using curvature at LE)
+	// Using the formula: r ≈ (1 + (dy/dx)²)^(3/2) / |d²y/dx²|
+	const leRadius = estimateLERadius(dist);
+
+	// Chord
+	const chord = Math.max(...coords.x) - Math.min(...coords.x);
+
+	return {
+		maxThickness,
+		maxThicknessLocation,
+		maxCamber,
+		maxCamberLocation,
+		leRadius,
+		teThickness,
+		teAngle,
+		chord,
+		teClosed: teThickness < 0.001,
+	};
+}
+
+// =============================================================================
+// Geometry Modifications
+// =============================================================================
+
+/**
+ * Scale thickness while preserving camber
+ */
+export function scaleThickness(
+	coords: AirfoilCoordinates,
+	factor: number,
+): AirfoilCoordinates {
+	const dist = extractThicknessCamber(coords);
+
+	const newUpper: number[] = [];
+	const newLower: number[] = [];
+
+	for (let i = 0; i < dist.x.length; i++) {
+		const newThickness = dist.thickness[i] * factor;
+		newUpper.push(dist.camber[i] + newThickness);
+		newLower.push(dist.camber[i] - newThickness);
+	}
+
+	return rebuildCoordinates(dist.x, newUpper, newLower);
+}
+
+/**
+ * Scale camber while preserving thickness
+ */
+export function scaleCamber(
+	coords: AirfoilCoordinates,
+	factor: number,
+): AirfoilCoordinates {
+	const dist = extractThicknessCamber(coords);
+
+	const newUpper: number[] = [];
+	const newLower: number[] = [];
+
+	for (let i = 0; i < dist.x.length; i++) {
+		const newCamber = dist.camber[i] * factor;
+		newUpper.push(newCamber + dist.thickness[i]);
+		newLower.push(newCamber - dist.thickness[i]);
+	}
+
+	return rebuildCoordinates(dist.x, newUpper, newLower);
+}
+
+/**
+ * Set specific thickness ratio
+ */
+export function setThickness(
+	coords: AirfoilCoordinates,
+	targetThickness: number,
+): AirfoilCoordinates {
+	const props = computeGeometryProperties(coords);
+	if (props.maxThickness < 0.001) return coords; // Avoid division by zero
+	const factor = targetThickness / props.maxThickness;
+	return scaleThickness(coords, factor);
+}
+
+/**
+ * Set specific camber ratio
+ */
+export function setCamber(
+	coords: AirfoilCoordinates,
+	targetCamber: number,
+): AirfoilCoordinates {
+	const props = computeGeometryProperties(coords);
+	if (Math.abs(props.maxCamber) < 0.0001) {
+		// Symmetric airfoil - need to add camber
+		return addCamber(coords, targetCamber, 0.4); // Default location at 40% chord
+	}
+	const factor = targetCamber / props.maxCamber;
+	return scaleCamber(coords, factor);
+}
+
+/**
+ * Add camber to a symmetric airfoil
+ */
+export function addCamber(
+	coords: AirfoilCoordinates,
+	maxCamber: number,
+	camberLocation: number,
+): AirfoilCoordinates {
+	const dist = extractThicknessCamber(coords);
+
+	const newUpper: number[] = [];
+	const newLower: number[] = [];
+
+	for (let i = 0; i < dist.x.length; i++) {
+		const x = dist.x[i];
+		// NACA 4-digit camber line equation
+		let camberY: number;
+		if (x <= camberLocation) {
+			camberY =
+				(maxCamber / (camberLocation * camberLocation)) *
+				(2 * camberLocation * x - x * x);
+		} else {
+			const p = camberLocation;
+			const m = maxCamber;
+			camberY = (m / ((1 - p) * (1 - p))) * (1 - 2 * p + 2 * p * x - x * x);
+		}
+
+		newUpper.push(camberY + dist.thickness[i]);
+		newLower.push(camberY - dist.thickness[i]);
+	}
+
+	return rebuildCoordinates(dist.x, newUpper, newLower);
+}
+
+/**
+ * Apply flap deflection
+ */
+export function deflectFlap(
+	coords: AirfoilCoordinates,
+	hingeX: number,
+	hingeY: number,
+	deflectionDeg: number,
+): AirfoilCoordinates {
+	const deflectionRad = (deflectionDeg * Math.PI) / 180;
+	const cosD = Math.cos(deflectionRad);
+	const sinD = Math.sin(deflectionRad);
+
+	const newX: number[] = [];
+	const newY: number[] = [];
+
+	for (let i = 0; i < coords.x.length; i++) {
+		const x = coords.x[i];
+		const y = coords.y[i];
+
+		if (x >= hingeX) {
+			// Rotate point about hinge
+			const dx = x - hingeX;
+			const dy = y - hingeY;
+			newX.push(hingeX + dx * cosD + dy * sinD);
+			newY.push(hingeY - dx * sinD + dy * cosD);
+		} else {
+			newX.push(x);
+			newY.push(y);
+		}
+	}
+
+	return { x: newX, y: newY };
+}
+
+/**
+ * Set trailing edge gap
+ */
+export function setTEGap(
+	coords: AirfoilCoordinates,
+	gap: number,
+	blendDistance = 0.8,
+): AirfoilCoordinates {
+	const dist = extractThicknessCamber(coords);
+	const currentGap = Math.abs(
+		dist.upper[dist.upper.length - 1] - dist.lower[dist.lower.length - 1],
+	);
+	const deltaGap = gap - currentGap;
+
+	const newUpper: number[] = [];
+	const newLower: number[] = [];
+
+	for (let i = 0; i < dist.x.length; i++) {
+		const x = dist.x[i];
+		let blend = 0;
+		if (x > blendDistance) {
+			blend = (x - blendDistance) / (1 - blendDistance);
+			blend = blend * blend * (3 - 2 * blend); // Smooth hermite
+		}
+
+		newUpper.push(dist.upper[i] + (deltaGap / 2) * blend);
+		newLower.push(dist.lower[i] - (deltaGap / 2) * blend);
+	}
+
+	return rebuildCoordinates(dist.x, newUpper, newLower);
+}
+
+/**
+ * Modify leading edge radius
+ */
+export function setLERadius(
+	coords: AirfoilCoordinates,
+	targetRadius: number,
+	blendDistance = 0.1,
+): AirfoilCoordinates {
+	const dist = extractThicknessCamber(coords);
+	const currentRadius = estimateLERadius(dist);
+	if (currentRadius < 0.0001) return coords;
+
+	const factor = Math.sqrt(targetRadius / currentRadius);
+
+	const newUpper: number[] = [];
+	const newLower: number[] = [];
+
+	for (let i = 0; i < dist.x.length; i++) {
+		const x = dist.x[i];
+		let blend = 1;
+		if (x > blendDistance) {
+			blend = 1 - (x - blendDistance) / (1 - blendDistance);
+			blend = Math.max(0, blend);
+		}
+
+		const scaledThickness =
+			dist.thickness[i] * (1 + (factor - 1) * blend * (1 - x));
+		newUpper.push(dist.camber[i] + scaledThickness);
+		newLower.push(dist.camber[i] - scaledThickness);
+	}
+
+	return rebuildCoordinates(dist.x, newUpper, newLower);
+}
+
+/**
+ * Rotate airfoil about origin
+ */
+export function rotate(
+	coords: AirfoilCoordinates,
+	angleDeg: number,
+): AirfoilCoordinates {
+	const angleRad = (angleDeg * Math.PI) / 180;
+	const cosA = Math.cos(angleRad);
+	const sinA = Math.sin(angleRad);
+
+	const newX = coords.x.map((x, i) => x * cosA - coords.y[i] * sinA);
+	const newY = coords.x.map((x, i) => x * sinA + coords.y[i] * cosA);
+
+	return { x: newX, y: newY };
+}
+
+/**
+ * Translate airfoil
+ */
+export function translate(
+	coords: AirfoilCoordinates,
+	dx: number,
+	dy: number,
+): AirfoilCoordinates {
+	return {
+		x: coords.x.map((x) => x + dx),
+		y: coords.y.map((y) => y + dy),
+	};
+}
+
+/**
+ * Scale airfoil uniformly
+ */
+export function scale(
+	coords: AirfoilCoordinates,
+	factor: number,
+): AirfoilCoordinates {
+	return {
+		x: coords.x.map((x) => x * factor),
+		y: coords.y.map((y) => y * factor),
+	};
+}
+
+/**
+ * Normalize airfoil to unit chord with LE at origin
+ */
+export function normalize(coords: AirfoilCoordinates): AirfoilCoordinates {
+	const minX = Math.min(...coords.x);
+	const maxX = Math.max(...coords.x);
+	const chord = maxX - minX;
+
+	if (chord < 0.0001) return coords;
+
+	// Translate LE to origin and scale to unit chord
+	const newX = coords.x.map((x) => (x - minX) / chord);
+	const newY = coords.y.map((y) => y / chord);
+
+	return { x: newX, y: newY };
+}
+
+/**
+ * Derotate airfoil (make chord line horizontal)
+ */
+export function derotate(coords: AirfoilCoordinates): AirfoilCoordinates {
+	// Find LE and TE
+	let leIdx = 0;
+	let minX = coords.x[0];
+	for (let i = 1; i < coords.x.length; i++) {
+		if (coords.x[i] < minX) {
+			minX = coords.x[i];
+			leIdx = i;
+		}
+	}
+
+	// TE is typically at index 0 or last
+	const teIdx =
+		coords.x[0] > coords.x[coords.x.length - 1] ? 0 : coords.x.length - 1;
+
+	const dx = coords.x[teIdx] - coords.x[leIdx];
+	const dy = coords.y[teIdx] - coords.y[leIdx];
+	const angle = Math.atan2(dy, dx) * (180 / Math.PI);
+
+	return rotate(coords, -angle);
+}
+
+/**
+ * Repanel airfoil with cosine spacing
+ */
+export function repanel(
+	coords: AirfoilCoordinates,
+	numPanels = 160,
+): AirfoilCoordinates {
+	const dist = extractThicknessCamber(coords);
+
+	// Generate new x stations with cosine spacing
+	const newX: number[] = [];
+	const n = Math.floor(numPanels / 2) + 1;
+
+	for (let i = 0; i < n; i++) {
+		const theta = (Math.PI * i) / (n - 1);
+		newX.push((1 - Math.cos(theta)) / 2);
+	}
+
+	// Interpolate upper and lower surfaces
+	const newUpper = newX.map((x) => interpolate(dist.x, dist.upper, x));
+	const newLower = newX.map((x) => interpolate(dist.x, dist.lower, x));
+
+	return rebuildCoordinates(newX, newUpper, newLower);
+}
+
+// =============================================================================
+// Modification Factory
+// =============================================================================
+
+export interface ModificationParams {
+	thicknessFactor?: number;
+	camberFactor?: number;
+	targetThickness?: number;
+	targetCamber?: number;
+	camberLocation?: number;
+	flapHingeX?: number;
+	flapHingeY?: number;
+	flapDeflection?: number;
+	teGap?: number;
+	teBlend?: number;
+	leRadius?: number;
+	leBlend?: number;
+	rotateAngle?: number;
+	translateX?: number;
+	translateY?: number;
+	scaleFactor?: number;
+	numPanels?: number;
+}
+
+/**
+ * Apply a modification to an airfoil and return the result with modification record
+ */
+export function applyModification(
+	airfoil: Airfoil,
+	type: ModificationType,
+	params: ModificationParams,
+): { airfoil: Airfoil; modification: AirfoilModification } {
+	if (!airfoil.coordinates) {
+		throw new Error("Airfoil has no coordinates");
+	}
+
+	let newCoords: AirfoilCoordinates;
+	let description = "";
+
+	switch (type) {
+		case "thickness_scale":
+			newCoords = scaleThickness(
+				airfoil.coordinates,
+				params.thicknessFactor ?? 1,
+			);
+			description = `Scale thickness by ${((params.thicknessFactor ?? 1) * 100).toFixed(0)}%`;
+			break;
+
+		case "camber_scale":
+			newCoords = scaleCamber(airfoil.coordinates, params.camberFactor ?? 1);
+			description = `Scale camber by ${((params.camberFactor ?? 1) * 100).toFixed(0)}%`;
+			break;
+
+		case "thickness_set":
+			newCoords = setThickness(
+				airfoil.coordinates,
+				params.targetThickness ?? 0.12,
+			);
+			description = `Set thickness to ${((params.targetThickness ?? 0.12) * 100).toFixed(1)}%`;
+			break;
+
+		case "camber_set":
+			newCoords = setCamber(airfoil.coordinates, params.targetCamber ?? 0.02);
+			description = `Set camber to ${((params.targetCamber ?? 0.02) * 100).toFixed(1)}%`;
+			break;
+
+		case "flap_deflection":
+			newCoords = deflectFlap(
+				airfoil.coordinates,
+				params.flapHingeX ?? 0.75,
+				params.flapHingeY ?? 0,
+				params.flapDeflection ?? 0,
+			);
+			description = `Flap deflection ${params.flapDeflection ?? 0}° at x=${params.flapHingeX ?? 0.75}`;
+			break;
+
+		case "te_gap":
+			newCoords = setTEGap(
+				airfoil.coordinates,
+				params.teGap ?? 0,
+				params.teBlend ?? 0.8,
+			);
+			description = `Set TE gap to ${((params.teGap ?? 0) * 100).toFixed(2)}%`;
+			break;
+
+		case "le_radius":
+			newCoords = setLERadius(
+				airfoil.coordinates,
+				params.leRadius ?? 0.01,
+				params.leBlend ?? 0.1,
+			);
+			description = `Set LE radius to ${((params.leRadius ?? 0.01) * 100).toFixed(2)}%`;
+			break;
+
+		case "rotate":
+			newCoords = rotate(airfoil.coordinates, params.rotateAngle ?? 0);
+			description = `Rotate ${params.rotateAngle ?? 0}°`;
+			break;
+
+		case "derotate":
+			newCoords = derotate(airfoil.coordinates);
+			description = "Derotate (level chord line)";
+			break;
+
+		case "translate":
+			newCoords = translate(
+				airfoil.coordinates,
+				params.translateX ?? 0,
+				params.translateY ?? 0,
+			);
+			description = `Translate (${params.translateX ?? 0}, ${params.translateY ?? 0})`;
+			break;
+
+		case "scale":
+			newCoords = scale(airfoil.coordinates, params.scaleFactor ?? 1);
+			description = `Scale by ${params.scaleFactor ?? 1}`;
+			break;
+
+		case "normalize":
+			newCoords = normalize(airfoil.coordinates);
+			description = "Normalize to unit chord";
+			break;
+
+		case "repanel":
+			newCoords = repanel(airfoil.coordinates, params.numPanels ?? 160);
+			description = `Repanel to ${params.numPanels ?? 160} panels`;
+			break;
+
+		default:
+			throw new Error(`Unknown modification type: ${type}`);
+	}
+
+	// Compute new properties
+	const newProps = computeGeometryProperties(newCoords);
+
+	const modification: AirfoilModification = {
+		id: generateId(),
+		type,
+		description,
+		params: params as Record<string, number | string | boolean>,
+		timestamp: new Date(),
+		reversible: true,
+	};
+
+	const newAirfoil: Airfoil = {
+		...airfoil,
+		id: generateId(),
+		coordinates: newCoords,
+		metadata: {
+			...airfoil.metadata,
+			maxThickness: newProps.maxThickness,
+			maxThicknessLocation: newProps.maxThicknessLocation,
+			maxCamber: newProps.maxCamber,
+			maxCamberLocation: newProps.maxCamberLocation,
+		},
+	};
+
+	return { airfoil: newAirfoil, modification };
+}
+
+// =============================================================================
+// Helper Functions
+// =============================================================================
+
+/**
+ * Linear interpolation
+ */
+function interpolate(xData: number[], yData: number[], x: number): number {
+	if (x <= xData[0]) return yData[0];
+	if (x >= xData[xData.length - 1]) return yData[yData.length - 1];
+
+	for (let i = 1; i < xData.length; i++) {
+		if (x <= xData[i]) {
+			const t = (x - xData[i - 1]) / (xData[i] - xData[i - 1]);
+			return yData[i - 1] + t * (yData[i] - yData[i - 1]);
+		}
+	}
+
+	return yData[yData.length - 1];
+}
+
+/**
+ * Rebuild coordinates from upper/lower surfaces
+ */
+function rebuildCoordinates(
+	x: number[],
+	upper: number[],
+	lower: number[],
+): AirfoilCoordinates {
+	// Build coordinates: TE -> LE (upper) -> TE (lower)
+	const newX: number[] = [];
+	const newY: number[] = [];
+
+	// Upper surface: from TE to LE (reverse order)
+	for (let i = x.length - 1; i >= 0; i--) {
+		newX.push(x[i]);
+		newY.push(upper[i]);
+	}
+
+	// Lower surface: from LE to TE (skip first point - already included)
+	for (let i = 1; i < x.length; i++) {
+		newX.push(x[i]);
+		newY.push(lower[i]);
+	}
+
+	return { x: newX, y: newY };
+}
+
+/**
+ * Estimate leading edge radius from thickness distribution
+ */
+function estimateLERadius(dist: ThicknessCamberDistribution): number {
+	// LE radius ≈ (t/c)² / 2 at leading edge for typical airfoils
+	// Use first few points to estimate
+	if (dist.x.length < 3) return 0;
+
+	const x1 = dist.x[1];
+	const t1 = dist.thickness[1] * 2;
+
+	// Approximate: r ≈ t²/(4x) for small x
+	if (x1 > 0.0001) {
+		return (t1 * t1) / (4 * x1);
+	}
+
+	return 0;
+}

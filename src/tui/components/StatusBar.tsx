@@ -2,19 +2,19 @@
  * Status bar component showing mode, hints, and status
  */
 
-import { Show, createMemo } from 'solid-js';
-import { TextAttributes } from '@opentui/core';
-import { state } from '../stores/appStore';
+import { Show, createMemo } from "solid-js";
+import { TextAttributes } from "@opentui/core";
+import { state } from "../stores/appStore";
 
 // =============================================================================
 // Types
 // =============================================================================
 
 export interface StatusBarProps {
-  /** Custom status message */
-  message?: string;
-  /** Whether to show loading indicator */
-  loading?: boolean;
+	/** Custom status message */
+	message?: string;
+	/** Whether to show loading indicator */
+	loading?: boolean;
 }
 
 // =============================================================================
@@ -22,99 +22,97 @@ export interface StatusBarProps {
 // =============================================================================
 
 export function StatusBar(props: StatusBarProps) {
-  const modeText = createMemo(() => {
-    if (state.commandPaletteOpen) return 'COMMAND';
-    if (state.helpOpen) return 'HELP';
-    if (state.loading) return 'LOADING';
-    return 'NORMAL';
-  });
-  
-  const modeColor = createMemo(() => {
-    switch (modeText()) {
-      case 'COMMAND': return '#ff9900';
-      case 'HELP': return '#00ff00';
-      case 'LOADING': return '#ffff00';
-      default: return '#00aaff';
-    }
-  });
-  
-  const hintsText = createMemo(() => {
-    if (state.commandPaletteOpen) {
-      return 'Type to search | Enter to select | Esc to close';
-    }
-    if (state.helpOpen) {
-      return 'Press ? or Esc to close help';
-    }
-    return 'j/k:navigate | h/l:panels | 1-5:tabs | g:commands | ?:help | q:quit';
-  });
-  
-  const airfoilText = createMemo(() => {
-    if (state.selectedAirfoil) {
-      return state.selectedAirfoil.name;
-    }
-    return 'No airfoil selected';
-  });
-  
-  return (
-    <box
-      flexDirection="row"
-      width="100%"
-      height={1}
-      backgroundColor="#1a1a2e"
-      paddingLeft={1}
-      paddingRight={1}
-    >
-      {/* Mode indicator */}
-      <box
-        backgroundColor={modeColor()}
-        paddingLeft={1}
-        paddingRight={1}
-      >
-        <text fg="#000000" attributes={TextAttributes.BOLD}>{modeText()}</text>
-      </box>
-      
-      {/* Current tab/panel info */}
-      <box paddingLeft={1}>
-        <text fg="#888888">
-          [{state.activeTab}]
-        </text>
-      </box>
-      
-      {/* Separator */}
-      <box paddingLeft={1}>
-        <text fg="#444444">|</text>
-      </box>
-      
-      {/* Selected airfoil */}
-      <box paddingLeft={1}>
-        <text fg="#00ff88">{airfoilText()}</text>
-      </box>
-      
-      {/* Spacer */}
-      <box flexGrow={1} />
-      
-      {/* Loading indicator */}
-      <Show when={state.loading}>
-        <box paddingRight={1}>
-          <text fg="#ffff00">[...] </text>
-        </box>
-      </Show>
-      
-      {/* Error indicator */}
-      <Show when={state.error}>
-        <box paddingRight={1}>
-          <text fg="#ff4444">ERR: {state.error}</text>
-        </box>
-      </Show>
-      
-      {/* Custom message or hints */}
-      <box>
-        <text fg="#666666">
-          {props.message || hintsText()}
-        </text>
-      </box>
-    </box>
-  );
+	const modeText = createMemo(() => {
+		if (state.commandPaletteOpen) return "COMMAND";
+		if (state.helpOpen) return "HELP";
+		if (state.loading) return "LOADING";
+		return "NORMAL";
+	});
+
+	const modeColor = createMemo(() => {
+		switch (modeText()) {
+			case "COMMAND":
+				return "#ff9900";
+			case "HELP":
+				return "#00ff00";
+			case "LOADING":
+				return "#ffff00";
+			default:
+				return "#00aaff";
+		}
+	});
+
+	const hintsText = createMemo(() => {
+		if (state.commandPaletteOpen) {
+			return "Type to search | Enter to select | Esc to close";
+		}
+		if (state.helpOpen) {
+			return "Press ? or Esc to close help";
+		}
+		return "j/k:navigate | h/l:panels | 1-6:tabs | Ctrl+p:commands | ?:help | q:quit";
+	});
+
+	const airfoilText = createMemo(() => {
+		if (state.selectedAirfoil) {
+			return state.selectedAirfoil.name;
+		}
+		return "No airfoil selected";
+	});
+
+	return (
+		<box
+			flexDirection="row"
+			width="100%"
+			height={1}
+			backgroundColor="#1a1a2e"
+			paddingLeft={1}
+			paddingRight={1}
+		>
+			{/* Mode indicator */}
+			<box backgroundColor={modeColor()} paddingLeft={1} paddingRight={1}>
+				<text fg="#000000" attributes={TextAttributes.BOLD}>
+					{modeText()}
+				</text>
+			</box>
+
+			{/* Current tab/panel info */}
+			<box paddingLeft={1}>
+				<text fg="#888888">[{state.activeTab}]</text>
+			</box>
+
+			{/* Separator */}
+			<box paddingLeft={1}>
+				<text fg="#444444">|</text>
+			</box>
+
+			{/* Selected airfoil */}
+			<box paddingLeft={1}>
+				<text fg="#00ff88">{airfoilText()}</text>
+			</box>
+
+			{/* Spacer */}
+			<box flexGrow={1} />
+
+			{/* Loading indicator */}
+			<Show when={state.loading}>
+				<box paddingRight={1}>
+					<text fg="#ffff00">[...] </text>
+				</box>
+			</Show>
+
+			{/* Error indicator */}
+			<Show when={state.error}>
+				<box paddingRight={1}>
+					<text fg="#ff4444">ERR: {state.error}</text>
+				</box>
+			</Show>
+
+			{/* Custom message or hints */}
+			<box>
+				<text fg="#666666">{props.message || hintsText()}</text>
+			</box>
+		</box>
+	);
 }
 
 // =============================================================================
@@ -122,15 +120,11 @@ export function StatusBar(props: StatusBarProps) {
 // =============================================================================
 
 export function MinimalStatus() {
-  return (
-    <box
-      flexDirection="row"
-      width="100%"
-      backgroundColor="#0a0a1a"
-    >
-      <text fg="#666666">
-        j/k:nav | h/l:panel | 1-5:tab | g:cmd | ?:help | q:quit
-      </text>
-    </box>
-  );
+	return (
+		<box flexDirection="row" width="100%" backgroundColor="#0a0a1a">
+			<text fg="#666666">
+				j/k:nav | h/l:panel | 1-6:tab | Ctrl+p:cmd | ?:help | q:quit
+			</text>
+		</box>
+	);
 }
