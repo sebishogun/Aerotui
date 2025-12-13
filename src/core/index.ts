@@ -1,0 +1,77 @@
+/**
+ * Core Module Exports
+ * 
+ * Public API for programmatic access to AeroTUI functionality.
+ */
+
+// Types
+export type {
+  // Airfoil types
+  Airfoil,
+  KulfanParameters,
+  AirfoilCoordinates,
+  
+  // Flow conditions
+  FlowConditions,
+  
+  // Analysis results
+  AeroResult,
+  Polar,
+  PolarCharacteristics,
+  
+  // Configuration
+  AnalysisConfig,
+  EngineType,
+  NeuralFoilModelSize,
+  
+  // OpenVSP types
+  Vec3d,
+  WingParams,
+  FuselageParams,
+  VSPComponent,
+  VSPModel,
+  MassProperties,
+  VSPAeroResult,
+  
+  // UI types
+  TabId,
+  PanelId,
+  AppState,
+} from './types';
+
+// Airfoil operations
+export {
+  // Generation
+  generateNACA4,
+  generateNACA5,
+  createAirfoil,
+  
+  // CST/Kulfan
+  kulfanToCoordinates,
+  coordinatesToKulfan,
+  
+  // Modifications
+  deflectFlap,
+  setTrailingEdgeGap,
+  repanel,
+  
+  // I/O
+  parseAirfoilDat,
+  exportAirfoilDat,
+  
+  // Utilities
+  getAirfoilSummary,
+} from './airfoil';
+
+// Polar generation and analysis
+export {
+  // Analysis
+  analyze,
+  generatePolar,
+  generatePolarSweep,
+  
+  // Polar analysis
+  analyzePolar,
+  findAlphaForCL,
+  interpolatePolar,
+} from './polar';
