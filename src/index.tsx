@@ -10,6 +10,7 @@
 
 import { render } from "@opentui/solid";
 import { App } from "./tui/App";
+import { initTerminalBackgroundSync, cleanupTerminalBackground } from "./tui/terminalBackground";
 
 // =============================================================================
 // Startup Banner
@@ -34,12 +35,32 @@ async function main() {
 		console.log(BANNER);
 	}
 
+	// Set terminal background to AeroTUI's color
+	// This will be restored on exit
+	initTerminalBackgroundSync();
+
 	// Render the app
 	render(App);
 }
 
+// Handle unexpected exits - restore terminal background
+process.on("exit", () => {
+	cleanupTerminalBackground();
+});
+
+process.on("SIGINT", () => {
+	cleanupTerminalBackground();
+	process.exit(0);
+});
+
+process.on("SIGTERM", () => {
+	cleanupTerminalBackground();
+	process.exit(0);
+});
+
 // Run the application
 main().catch((error) => {
+	cleanupTerminalBackground();
 	console.error("Failed to start AeroTUI:", error);
 	process.exit(1);
 });

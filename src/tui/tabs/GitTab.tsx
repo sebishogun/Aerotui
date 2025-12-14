@@ -145,10 +145,14 @@ function launchLazygit(
 	if (isLazygitRunning) return;
 	isLazygitRunning = true;
 	
-	// Suspend the renderer - this handles alt screen, stdin, etc.
+	// Suspend the renderer - this exits alternate screen and pauses stdin
 	renderer.suspend();
 	
-	// Use async spawn
+	// Clear screen before launching lazygit
+	// Terminal background is already set to #0a0a1a globally on AeroTUI startup
+	process.stdout.write("\x1b[2J\x1b[H");
+	
+	// Spawn lazygit - it will inherit the terminal's background color
 	const lazygit = spawn("lazygit", [], {
 		cwd: workspacePath,
 		stdio: "inherit",
@@ -164,29 +168,16 @@ function launchLazygit(
 		restored = true;
 		isLazygitRunning = false;
 		
-		// IMPORTANT: Set background color BEFORE resume so that when
-		// resume() clears the buffer, it uses the correct background
-		renderer.setBackgroundColor("#0a0a1a");
-		
-		// Resume the renderer - it will re-enter alternate screen and
-		// clear buffers with the background color we just set
+		// Resume re-enters alternate screen and restarts rendering
 		renderer.resume();
 		
-		// Force a full re-render by triggering a resize to current dimensions
-		// This causes the entire UI to re-layout and re-render with proper background
-		const { width, height } = renderer;
-		renderer.root.resize(width, height);
-		renderer.requestRender();
-		
-		// Do another render pass after a short delay to catch any missed areas
+		// Emit resize to force full re-render of all components
 		setTimeout(() => {
-			renderer.setBackgroundColor("#0a0a1a");
-			renderer.root.resize(renderer.width, renderer.height);
-			renderer.requestRender();
+			renderer.emit("resize", renderer.width, renderer.height);
 			if (onReturn) {
 				onReturn();
 			}
-		}, 150);
+		}, 50);
 	};
 
 	lazygit.on("exit", restoreTUI);
@@ -194,13 +185,11 @@ function launchLazygit(
 	lazygit.on("error", (err) => {
 		restored = true;
 		isLazygitRunning = false;
-		renderer.setBackgroundColor("#0a0a1a");
 		renderer.resume();
-		renderer.root.resize(renderer.width, renderer.height);
-		renderer.requestRender();
 		setTimeout(() => {
+			renderer.emit("resize", renderer.width, renderer.height);
 			setError(`Failed to launch lazygit: ${err.message}`);
-		}, 150);
+		}, 50);
 	});
 }
 

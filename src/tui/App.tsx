@@ -66,17 +66,21 @@ import { AirfoilsTab } from "./tabs/AirfoilsTab";
 
 /**
  * Properly clean up terminal state and exit
- * Exits alternate screen buffer, shows cursor, resets attributes
+ * Uses renderer.suspend() to properly exit alternate screen via native lib,
+ * then does additional cleanup to ensure terminal is fully reset.
  */
 function cleanupAndExit(renderer: ReturnType<typeof useRenderer>, code: number): void {
-	// Stop the renderer first
-	renderer.stop();
+	// suspend() properly exits alternate screen via native performShutdownSequence
+	// which handles all the terminal state cleanup correctly
+	renderer.suspend();
 	
-	// Reset all text attributes first
+	// Restore original terminal background color
+	cleanupTerminalBackground();
+	
+	// Additional cleanup to ensure terminal is fully reset
+	// Reset all text attributes
 	process.stdout.write("\x1b[0m");
-	// Exit alternate screen buffer (returns to main buffer)
-	process.stdout.write("\x1b[?1049l");
-	// Clear the main screen buffer
+	// Clear the screen
 	process.stdout.write("\x1b[2J");
 	// Clear scrollback buffer
 	process.stdout.write("\x1b[3J");
@@ -84,18 +88,13 @@ function cleanupAndExit(renderer: ReturnType<typeof useRenderer>, code: number):
 	process.stdout.write("\x1b[H");
 	// Show cursor
 	process.stdout.write("\x1b[?25h");
-	// Reset terminal modes
-	process.stdout.write("\x1b[?7h");   // Enable line wrapping
-	process.stdout.write("\x1b[?25h");  // Show cursor again (ensure it's visible)
-	
-	// Force flush stdout before exit
-	process.stdout.write("");
 	
 	process.exit(code);
 }
 import { DesignTab } from "./tabs/DesignTab";
 import { GitTab } from "./tabs/GitTab";
 import { VaultTab } from "./tabs/VaultTab";
+import { cleanupTerminalBackground, initTerminalBackgroundSync } from "./terminalBackground";
 
 // =============================================================================
 // Analysis Settings Panel
@@ -108,6 +107,17 @@ type SettingField =
 	| "alpha_step"
 	| "mach"
 	| "ncrit";
+
+/** Format Reynolds number for display (e.g., "500k", "1.5M") */
+function formatReynolds(re: number): string {
+	if (re >= 1000000) {
+		const millions = re / 1000000;
+		// Show decimal only if not a whole number
+		return millions % 1 === 0 ? `${millions}M` : `${millions.toFixed(1)}M`;
+	}
+	const thousands = re / 1000;
+	return thousands % 1 === 0 ? `${thousands}k` : `${thousands.toFixed(0)}k`;
+}
 
 function AnalysisSettingsPanel() {
 	const settings = () => state.analysisSettings;
@@ -234,25 +244,11 @@ function AnalysisSettingsPanel() {
 			// h/l adjusts values (left=decrease, right=increase)
 			case "h":
 			case "left":
-				if (field === "re") {
-					// For Re, h goes to lower Re (higher index in presets since they're sorted high to low)
-					const newIdx = Math.min(selectedReIdx() + 1, RE_PRESETS.length - 1);
-					setSelectedReIdx(newIdx);
-					setReynolds(RE_PRESETS[newIdx].value);
-				} else {
-					adjustField(field, -1);
-				}
+				adjustField(field, -1);
 				break;
 			case "l":
 			case "right":
-				if (field === "re") {
-					// For Re, l goes to higher Re (lower index in presets)
-					const newIdx = Math.max(selectedReIdx() - 1, 0);
-					setSelectedReIdx(newIdx);
-					setReynolds(RE_PRESETS[newIdx].value);
-				} else {
-					adjustField(field, 1);
-				}
+				adjustField(field, 1);
 				break;
 
 			case "tab":
@@ -271,13 +267,33 @@ function AnalysisSettingsPanel() {
 	const adjustField = (field: SettingField, dir: number) => {
 		const s = settings();
 		switch (field) {
-			case "re":
-				setSelectedReIdx((prev) => {
-					const next = Math.max(0, Math.min(prev - dir, RE_PRESETS.length - 1));
-					setReynolds(RE_PRESETS[next].value);
-					return next;
-				});
+			case "re": {
+				// Fine-grained Re control:
+				// - Small steps: 10k increments for Re < 200k
+				// - Medium steps: 50k increments for Re 200k-1M
+				// - Large steps: 500k increments for Re > 1M
+				const currentRe = s.Re;
+				let step: number;
+				if (currentRe < 200000) {
+					step = 10000; // 10k steps for small Re
+				} else if (currentRe < 1000000) {
+					step = 50000; // 50k steps for medium Re
+				} else {
+					step = 500000; // 500k steps for large Re
+				}
+				
+				const newRe = Math.max(10000, Math.min(20000000, currentRe + dir * step));
+				setReynolds(newRe);
+				
+				// Update preset index to closest preset (for display purposes)
+				const closestIdx = RE_PRESETS.reduce((best, preset, idx) => {
+					const bestDiff = Math.abs(RE_PRESETS[best].value - newRe);
+					const thisDiff = Math.abs(preset.value - newRe);
+					return thisDiff < bestDiff ? idx : best;
+				}, 0);
+				setSelectedReIdx(closestIdx);
 				break;
+			}
 			case "alpha_min":
 				setAlphaRange(Math.max(-20, s.alphaMin + dir), s.alphaMax, s.alphaStep);
 				break;
@@ -337,7 +353,7 @@ function AnalysisSettingsPanel() {
 				fg={isSelected("re") ? (editing() ? "#ffffff" : "#aaaaaa") : "#888888"}
 			>
 				{isSelected("re") ? ">" : " "} Reynolds:{" "}
-				{(settings().Re / 1e6).toFixed(1)}M{" "}
+				{formatReynolds(settings().Re)}{" "}
 				{isSelected("re") && editing() ? "←→" : ""}
 			</text>
 
