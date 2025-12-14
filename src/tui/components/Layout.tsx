@@ -42,6 +42,7 @@ function Panel(props: PanelProps) {
 			border
 			title={props.title}
 			borderColor={props.focused ? "#00aaff" : "#444444"}
+			backgroundColor="#0a0a1a"
 			titleAlignment="center"
 			flexGrow={props.flexGrow ?? 1}
 			width={
@@ -67,14 +68,14 @@ export function Layout(props: LayoutProps) {
 	const isResultsFocused = () => state.focusedPanel === "results";
 
 	return (
-		<box flexDirection="column" height="100%" width="100%">
+		<box flexDirection="column" height="100%" width="100%" backgroundColor="#0a0a1a">
 			{/* Tab Bar */}
 			<Show when={props.tabBar}>
-				<box height={3}>{props.tabBar}</box>
+				<box height={3} backgroundColor="#0a0a1a">{props.tabBar}</box>
 			</Show>
 
 			{/* Main Content Area */}
-			<box flexDirection="row" flexGrow={1}>
+			<box flexDirection="row" flexGrow={1} backgroundColor="#0a0a1a">
 				{/* Left Panel (Browser) - 25% width */}
 				<Panel title="Browser" focused={isBrowserFocused()} widthPercent={25}>
 					{props.leftPanel}
@@ -117,22 +118,23 @@ export interface TwoPanelLayoutProps {
 
 export function TwoPanelLayout(props: TwoPanelLayoutProps) {
 	return (
-		<box flexDirection="column" height="100%" width="100%">
-			<box flexDirection="row" flexGrow={1}>
+		<box flexDirection="column" height="100%" width="100%" backgroundColor="#0a0a1a">
+			<box flexDirection="row" flexGrow={1} backgroundColor="#0a0a1a">
 				<box
 					border
 					borderColor="#444444"
+					backgroundColor="#0a0a1a"
 					width={`${props.leftWidthPercent ?? 30}%` as `${number}%`}
 					flexDirection="column"
 				>
 					{props.leftPanel}
 				</box>
-				<box border borderColor="#00aaff" flexGrow={1} flexDirection="column">
+				<box border borderColor="#00aaff" backgroundColor="#0a0a1a" flexGrow={1} flexDirection="column">
 					{props.rightPanel}
 				</box>
 			</box>
 			<Show when={props.statusBar}>
-				<box height={1}>{props.statusBar}</box>
+				<box height={1} backgroundColor="#0a0a1a">{props.statusBar}</box>
 			</Show>
 		</box>
 	);
