@@ -134,28 +134,73 @@ function initGitRepo(workspacePath: string): boolean {
 	}
 }
 
+let isLazygitRunning = false;
+
 function launchLazygit(
 	workspacePath: string,
 	renderer: ReturnType<typeof useRenderer>,
+	onReturn?: () => void,
 ): void {
-	// Stop the TUI renderer temporarily
-	renderer.stop();
-
-	// Launch lazygit
+	// Prevent multiple launches
+	if (isLazygitRunning) return;
+	isLazygitRunning = true;
+	
+	// Suspend the renderer - this handles alt screen, stdin, etc.
+	renderer.suspend();
+	
+	// Use async spawn
 	const lazygit = spawn("lazygit", [], {
 		cwd: workspacePath,
 		stdio: "inherit",
-		env: process.env,
+		env: {
+			...process.env,
+			TERM: process.env.TERM || "xterm-256color",
+		},
 	});
 
-	lazygit.on("close", () => {
-		// Restart the TUI renderer
-		renderer.start();
-	});
+	let restored = false;
+	const restoreTUI = () => {
+		if (restored) return;
+		restored = true;
+		isLazygitRunning = false;
+		
+		// IMPORTANT: Set background color BEFORE resume so that when
+		// resume() clears the buffer, it uses the correct background
+		renderer.setBackgroundColor("#0a0a1a");
+		
+		// Resume the renderer - it will re-enter alternate screen and
+		// clear buffers with the background color we just set
+		renderer.resume();
+		
+		// Force a full re-render by triggering a resize to current dimensions
+		// This causes the entire UI to re-layout and re-render with proper background
+		const { width, height } = renderer;
+		renderer.root.resize(width, height);
+		renderer.requestRender();
+		
+		// Do another render pass after a short delay to catch any missed areas
+		setTimeout(() => {
+			renderer.setBackgroundColor("#0a0a1a");
+			renderer.root.resize(renderer.width, renderer.height);
+			renderer.requestRender();
+			if (onReturn) {
+				onReturn();
+			}
+		}, 150);
+	};
 
+	lazygit.on("exit", restoreTUI);
+	lazygit.on("close", restoreTUI);
 	lazygit.on("error", (err) => {
-		console.error("Failed to launch lazygit:", err.message);
-		renderer.start();
+		restored = true;
+		isLazygitRunning = false;
+		renderer.setBackgroundColor("#0a0a1a");
+		renderer.resume();
+		renderer.root.resize(renderer.width, renderer.height);
+		renderer.requestRender();
+		setTimeout(() => {
+			setError(`Failed to launch lazygit: ${err.message}`);
+		}, 150);
 	});
 }
 
@@ -456,7 +501,11 @@ export function GitTab() {
 			case "g":
 				if (status().isRepo && lazygitInstalled()) {
 					setStatusMessage("Launching lazygit...");
-					launchLazygit(workspacePath, renderer);
+					launchLazygit(workspacePath, renderer, () => {
+						// Refresh git status when returning from lazygit
+						refreshStatus();
+						setStatusMessage("Returned from lazygit");
+					});
 				} else if (!lazygitInstalled()) {
 					setError("lazygit is not installed");
 				} else {
@@ -488,7 +537,10 @@ export function GitTab() {
 				status={status()}
 				lazygitInstalled={lazygitInstalled()}
 				workspacePath={workspacePath}
-				onLaunchLazygit={() => launchLazygit(workspacePath, renderer)}
+				onLaunchLazygit={() => launchLazygit(workspacePath, renderer, () => {
+					refreshStatus();
+					setStatusMessage("Returned from lazygit");
+				})}
 				onInitRepo={() => {
 					if (initGitRepo(workspacePath)) {
 						setStatusMessage("Git repository initialized");
