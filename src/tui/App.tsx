@@ -59,6 +59,40 @@ import {
 	toggleShowAllPoints,
 } from "./stores/appStore";
 import { AirfoilsTab } from "./tabs/AirfoilsTab";
+
+// =============================================================================
+// Terminal Cleanup Utility
+// =============================================================================
+
+/**
+ * Properly clean up terminal state and exit
+ * Exits alternate screen buffer, shows cursor, resets attributes
+ */
+function cleanupAndExit(renderer: ReturnType<typeof useRenderer>, code: number): void {
+	// Stop the renderer first
+	renderer.stop();
+	
+	// Reset all text attributes first
+	process.stdout.write("\x1b[0m");
+	// Exit alternate screen buffer (returns to main buffer)
+	process.stdout.write("\x1b[?1049l");
+	// Clear the main screen buffer
+	process.stdout.write("\x1b[2J");
+	// Clear scrollback buffer
+	process.stdout.write("\x1b[3J");
+	// Move cursor to top-left
+	process.stdout.write("\x1b[H");
+	// Show cursor
+	process.stdout.write("\x1b[?25h");
+	// Reset terminal modes
+	process.stdout.write("\x1b[?7h");   // Enable line wrapping
+	process.stdout.write("\x1b[?25h");  // Show cursor again (ensure it's visible)
+	
+	// Force flush stdout before exit
+	process.stdout.write("");
+	
+	process.exit(code);
+}
 import { DesignTab } from "./tabs/DesignTab";
 import { GitTab } from "./tabs/GitTab";
 import { VaultTab } from "./tabs/VaultTab";
@@ -757,8 +791,7 @@ export function App() {
 			case "q":
 				if (!key.ctrl && !key.shift) {
 					closeXfoilGraphics(); // Clean up XFOIL graphics window
-					renderer.stop();
-					process.exit(0);
+					cleanupAndExit(renderer, 0);
 				}
 				break;
 
@@ -862,8 +895,7 @@ export function App() {
 		// Ctrl+C to quit
 		if (key.ctrl && key.name === "c") {
 			closeXfoilGraphics(); // Clean up XFOIL graphics window
-			renderer.stop();
-			process.exit(0);
+			cleanupAndExit(renderer, 0);
 		}
 
 		// Ctrl+P for command palette
