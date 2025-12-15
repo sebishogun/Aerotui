@@ -62,6 +62,7 @@ export interface Airfoil {
 	/** Metadata */
 	metadata?: {
 		description?: string;
+		category?: string;
 		maxThickness?: number;
 		maxThicknessLocation?: number;
 		maxCamber?: number;

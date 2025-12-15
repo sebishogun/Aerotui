@@ -561,25 +561,41 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 
 	let airfoil = state.selectedAirfoil;
 	if (!airfoil) {
-		setError("No airfoil selected");
+		setError("No airfoil selected - press Enter to select first");
+		return;
+	}
+
+	// Debug: Check airfoil data
+	if (!airfoil.coordinates && !airfoil.kulfan) {
+		setError(`${airfoil.name} has no coordinates or Kulfan params`);
 		return;
 	}
 
 	const settings = state.analysisSettings;
 
-	// Check if we need Kulfan parameters (only for NeuralFoil)
-	const needsKulfan = settings.engine === "neuralfoil" && settings.viscous;
+	// Check if we need Kulfan parameters (for NeuralFoil or auto mode with viscous)
+	// Auto mode typically uses NeuralFoil for viscous analysis
+	const needsKulfan =
+		(settings.engine === "neuralfoil" || settings.engine === "auto") &&
+		settings.viscous;
 
 	if (needsKulfan && !airfoil.kulfan) {
 		// Try to fit Kulfan parameters from coordinates
 		if (airfoil.coordinates) {
 			setStatusMessage(`Fitting Kulfan params for ${airfoil.name}...`);
-			const { coordinatesToKulfan } = await import("../../core/airfoil");
-			const kulfan = coordinatesToKulfan(airfoil.coordinates);
-			// Update the airfoil with fitted params (mutate in place for this session)
-			airfoil = { ...airfoil, kulfan };
-			// Also update the selected airfoil in state
-			setState("selectedAirfoil", airfoil);
+			try {
+				const { coordinatesToKulfan } = await import("../../core/airfoil");
+				const kulfan = coordinatesToKulfan(airfoil.coordinates);
+				// Update the airfoil with fitted params (mutate in place for this session)
+				airfoil = { ...airfoil, kulfan };
+				// Also update the selected airfoil in state
+				setState("selectedAirfoil", airfoil);
+			} catch (fitErr) {
+				const fitErrMsg = fitErr instanceof Error ? fitErr.message : "Unknown error";
+				setError(`Failed to fit Kulfan params for ${airfoil.name}: ${fitErrMsg}`);
+				setLoading(false);
+				return;
+			}
 		} else {
 			// No coordinates either - fall back to XFOIL
 			setStatusMessage(`No Kulfan params for ${airfoil.name}, using XFOIL...`);
@@ -671,7 +687,10 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 	} catch (err) {
 		const airfoilName = airfoil?.name ?? "unknown";
 		const engineName = settings.engine;
-		const errMsg = err instanceof Error ? err.message : "Unknown error";
+		const errMsg = err instanceof Error ? err.message : String(err);
+
+		// Log full error for debugging
+		console.error("Analysis error:", err);
 
 		// Provide more specific error context
 		let message = `Analysis failed for ${airfoilName} (${engineName}): ${errMsg}`;

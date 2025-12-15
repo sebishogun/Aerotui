@@ -206,80 +206,144 @@ function QuickInfo() {
 		return re.toString();
 	};
 
+	// L/D quality color
+	const getLDColor = (ld: number) => {
+		if (ld > 100) return "#00ff88"; // Excellent - bright green
+		if (ld > 50) return "#88ff00"; // Very good - yellow-green
+		if (ld > 25) return "#ffff00"; // Good - yellow
+		if (ld > 10) return "#ffaa00"; // Fair - orange
+		return "#ff6644"; // Poor - red-orange
+	};
+
 	return (
 		<box flexDirection="column" padding={1}>
+			{/* Header */}
 			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
 				Quick Info
 			</text>
-			<box height={1} />
 
 			<Show
 				when={airfoil()}
-				fallback={<text fg="#666666">No airfoil selected</text>}
+				fallback={
+					<box marginTop={1}>
+						<text fg="#555555">Select an airfoil</text>
+					</box>
+				}
 			>
-				<text fg="#ffffff">{airfoil()?.name ?? ""}</text>
-				<box height={1} />
+				{/* Airfoil name - prominent */}
+				<text fg="#00ffff" attributes={TextAttributes.BOLD}>
+					{airfoil()?.name ?? ""}
+				</text>
 
-				{/* Current settings summary */}
+				{/* Current settings - subtle */}
 				<text fg="#666666">
 					Re={formatRe(settings().Re)} {settings().viscous ? "visc" : "inv"} (
 					{settings().engine})
 				</text>
 				<box height={1} />
 
-				{/* Loading indicator */}
+				{/* Loading indicator - animated feel */}
 				<Show when={loading()}>
-					<text fg="#ffff00">Analyzing...</text>
+					<text fg="#ffff00" attributes={TextAttributes.BOLD}>
+						⟳ Analyzing...
+					</text>
 					<box height={1} />
 				</Show>
 
-				{/* Analysis results */}
+				{/* Analysis results - colorful */}
 				<Show when={result() && !loading()}>
 					<text fg="#00ff88" attributes={TextAttributes.BOLD}>
-						Results (α={result()?.alpha}°)
+						━━ Results (α={result()?.alpha}°) ━━
 					</text>
 					<box height={1} />
-					<text fg="#ffffff">CL: {result()?.CL.toFixed(4)}</text>
-					<text fg="#ffffff">CD: {result()?.CD.toFixed(5)}</text>
-					<text fg="#ffffff">CM: {result()?.CM.toFixed(4)}</text>
-					<text fg="#00ff88">
-						L/D: {((result()?.CL ?? 0) / (result()?.CD ?? 1)).toFixed(1)}
-					</text>
+
+					{/* Main coefficients with labels */}
+					<box flexDirection="row">
+						<text fg="#888888">CL </text>
+						<text fg="#ffffff" attributes={TextAttributes.BOLD}>
+							{result()?.CL.toFixed(4)}
+						</text>
+					</box>
+					<box flexDirection="row">
+						<text fg="#888888">CD </text>
+						<text fg="#ffaa00" attributes={TextAttributes.BOLD}>
+							{result()?.CD.toFixed(5)}
+						</text>
+					</box>
+					<box flexDirection="row">
+						<text fg="#888888">CM </text>
+						<text fg="#aaaaff">{result()?.CM.toFixed(4)}</text>
+					</box>
 					<box height={1} />
+
+					{/* L/D - highlighted */}
+					<box flexDirection="row">
+						<text fg="#888888">L/D </text>
+						<text
+							fg={getLDColor(
+								(result()?.CL ?? 0) / (result()?.CD ?? 1),
+							)}
+							attributes={TextAttributes.BOLD}
+						>
+							{((result()?.CL ?? 0) / (result()?.CD ?? 1)).toFixed(1)}
+						</text>
+					</box>
+					<box height={1} />
+
+					{/* Transition locations */}
 					<Show when={settings().viscous}>
 						<text fg="#666666">
-							Xtr_u: {((result()?.Top_Xtr ?? 0) * 100).toFixed(1)}%
-						</text>
-						<text fg="#666666">
-							Xtr_l: {((result()?.Bot_Xtr ?? 0) * 100).toFixed(1)}%
+							Xtr ▲{((result()?.Top_Xtr ?? 0) * 100).toFixed(0)}% ▼
+							{((result()?.Bot_Xtr ?? 0) * 100).toFixed(0)}%
 						</text>
 					</Show>
+
+					{/* Convergence warning */}
 					<Show when={result()?.converged === false}>
-						<text fg="#ff4444">⚠ Not converged</text>
+						<text fg="#ff4444" attributes={TextAttributes.BOLD}>
+							⚠ Not converged
+						</text>
 					</Show>
+
+					{/* Source */}
 					<Show when={result()?.source}>
-						<text fg="#555555">via {result()?.source}</text>
+						<text fg="#444444">via {result()?.source}</text>
 					</Show>
-					<box height={1} />
 				</Show>
 
-				{/* No results yet */}
+				{/* No results yet - prompt to analyze */}
 				<Show when={!result() && !loading()}>
 					<text fg="#888888">Ready for analysis</text>
-					<box height={1} />
 				</Show>
-
-				{/* Actions */}
-				<text fg="#555555">Actions:</text>
-				<text fg="#666666">[a] Quick analyze</text>
-				<text fg="#666666">[p] Generate polar</text>
-				<text fg="#666666">[e] Export</text>
 
 				<box flexGrow={1} />
 
+				{/* Actions - more visible */}
+				<box
+					borderColor="#333333"
+					border={["top"]}
+					paddingTop={1}
+					marginTop={1}
+				>
+					<box flexDirection="row">
+						<text fg="#00aaff">[a]</text>
+						<text fg="#888888"> Quick </text>
+					</box>
+					<box flexDirection="row">
+						<text fg="#00aaff">[p]</text>
+						<text fg="#888888"> Polar </text>
+					</box>
+					<box flexDirection="row">
+						<text fg="#00aaff">[e]</text>
+						<text fg="#888888"> Export</text>
+					</box>
+				</box>
+
 				{/* Status message */}
 				<Show when={status()}>
-					<text fg="#888888">{status()}</text>
+					<box marginTop={1}>
+						<text fg="#ffff88">{status()}</text>
+					</box>
 				</Show>
 			</Show>
 		</box>
