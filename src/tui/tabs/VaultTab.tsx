@@ -54,6 +54,7 @@ function PolarBrowserPanel(props: {
 	useKeyboard((key) => {
 		// Block when overlays are open
 		if (
+			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
 			state.commandPaletteOpen ||
@@ -284,6 +285,7 @@ function VaultActionsPanel(props: {
 	useKeyboard((key) => {
 		// Block when overlays are open
 		if (
+			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
 			state.commandPaletteOpen ||

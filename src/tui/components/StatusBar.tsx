@@ -4,7 +4,7 @@
 
 import { TextAttributes } from "@opentui/core";
 import { Show, createMemo } from "solid-js";
-import { state } from "../stores/appStore";
+import { batchState, state } from "../stores/appStore";
 
 // =============================================================================
 // Types
@@ -23,7 +23,8 @@ export interface StatusBarProps {
 
 export function StatusBar(props: StatusBarProps) {
 	const modeText = createMemo(() => {
-		if (state.commandPaletteOpen) return "COMMAND";
+		if (state.commandModeOpen) return "COMMAND";
+		if (state.commandPaletteOpen) return "PALETTE";
 		if (state.helpOpen) return "HELP";
 		if (state.loading) return "LOADING";
 		return "NORMAL";
@@ -32,6 +33,8 @@ export function StatusBar(props: StatusBarProps) {
 	const modeColor = createMemo(() => {
 		switch (modeText()) {
 			case "COMMAND":
+				return "#00ff88";
+			case "PALETTE":
 				return "#ff9900";
 			case "HELP":
 				return "#00ff00";
@@ -43,13 +46,16 @@ export function StatusBar(props: StatusBarProps) {
 	});
 
 	const hintsText = createMemo(() => {
+		if (state.commandModeOpen) {
+			return "Type command | Tab:complete | Enter:run | Esc:close";
+		}
 		if (state.commandPaletteOpen) {
 			return "Type to search | Enter to select | Esc to close";
 		}
 		if (state.helpOpen) {
 			return "Press ? or Esc to close help";
 		}
-		return "j/k:navigate | h/l:panels | 1-6:tabs | Ctrl+p:commands | ?:help | q:quit";
+		return "j/k:navigate | h/l:panels | 1-6:tabs | ::command | ?:help | q:quit";
 	});
 
 	const airfoilText = createMemo(() => {
@@ -93,8 +99,17 @@ export function StatusBar(props: StatusBarProps) {
 			{/* Spacer */}
 			<box flexGrow={1} />
 
+			{/* Batch progress indicator */}
+			<Show when={batchState.batchProgress}>
+				<box paddingRight={1}>
+					<text fg="#ff8800" attributes={TextAttributes.BOLD}>
+						[BATCH {batchState.batchProgress?.current}/{batchState.batchProgress?.total}]
+					</text>
+				</box>
+			</Show>
+
 			{/* Loading indicator */}
-			<Show when={state.loading}>
+			<Show when={state.loading && !batchState.batchProgress}>
 				<box paddingRight={1}>
 					<text fg="#ffff00">[...] </text>
 				</box>

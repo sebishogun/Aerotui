@@ -50,7 +50,7 @@ import {
 // =============================================================================
 
 type DesignMode = "modify" | "naca" | "blend" | "inverse";
-type DisplayMode = "line" | "points" | "both";
+type DisplayMode = "line" | "points" | "both" | "graph";
 type InverseMode = "mdes" | "qdes";
 
 interface SliderConfig {
@@ -326,8 +326,8 @@ function renderAirfoilBraille(
 		return { dx, dy };
 	};
 
-	// Interpolate more points for smoother curves
-	const interpCoords = interpolateCoords(coords, 400);
+	// Interpolate more points for smoother curves (800 points for very smooth rendering)
+	const interpCoords = interpolateCoords(coords, 800);
 
 	// Draw the airfoil contour
 	for (let i = 0; i < interpCoords.x.length - 1; i++) {
@@ -375,29 +375,52 @@ function renderAirfoilBraille(
 }
 
 /**
- * Interpolate coordinates for smoother curves
+ * Interpolate coordinates for smoother curves using Catmull-Rom splines
+ * This provides much smoother curves than linear interpolation
  */
 function interpolateCoords(
 	coords: AirfoilCoordinates,
 	targetPoints: number,
 ): AirfoilCoordinates {
 	const n = coords.x.length;
-	if (n >= targetPoints) return coords;
+	if (n >= targetPoints || n < 4) return coords;
 
 	const x: number[] = [];
 	const y: number[] = [];
 
-	// Cubic interpolation between points
+	// Use Catmull-Rom spline interpolation for smooth curves
+	const pointsPerSegment = Math.ceil(targetPoints / (n - 1));
+
 	for (let i = 0; i < n - 1; i++) {
-		const segmentPoints = Math.ceil(targetPoints / n);
-		for (let j = 0; j < segmentPoints; j++) {
-			const t = j / segmentPoints;
-			// Simple linear interpolation (could use spline for even smoother)
-			x.push(coords.x[i] + t * (coords.x[i + 1] - coords.x[i]));
-			y.push(coords.y[i] + t * (coords.y[i + 1] - coords.y[i]));
+		// Get 4 control points for Catmull-Rom
+		const p0 = {
+			x: coords.x[Math.max(0, i - 1)],
+			y: coords.y[Math.max(0, i - 1)],
+		};
+		const p1 = { x: coords.x[i], y: coords.y[i] };
+		const p2 = { x: coords.x[i + 1], y: coords.y[i + 1] };
+		const p3 = {
+			x: coords.x[Math.min(n - 1, i + 2)],
+			y: coords.y[Math.min(n - 1, i + 2)],
+		};
+
+		for (let j = 0; j < pointsPerSegment; j++) {
+			const t = j / pointsPerSegment;
+			const t2 = t * t;
+			const t3 = t2 * t;
+
+			// Catmull-Rom coefficients
+			const c0 = -0.5 * t3 + t2 - 0.5 * t;
+			const c1 = 1.5 * t3 - 2.5 * t2 + 1;
+			const c2 = -1.5 * t3 + 2 * t2 + 0.5 * t;
+			const c3 = 0.5 * t3 - 0.5 * t2;
+
+			x.push(c0 * p0.x + c1 * p1.x + c2 * p2.x + c3 * p3.x);
+			y.push(c0 * p0.y + c1 * p1.y + c2 * p2.y + c3 * p3.y);
 		}
 	}
-	// Add last point
+
+	// Add final point
 	x.push(coords.x[n - 1]);
 	y.push(coords.y[n - 1]);
 
@@ -470,8 +493,8 @@ function renderAirfoilHalfBlock(
 		return { px, py };
 	};
 
-	// Interpolate for smoothness
-	const interpCoords = interpolateCoords(coords, 300);
+	// Interpolate for smoothness (600 points for smooth rendering)
+	const interpCoords = interpolateCoords(coords, 600);
 
 	// Draw contour
 	for (let i = 0; i < interpCoords.x.length - 1; i++) {
@@ -573,6 +596,89 @@ function drawLinePixels(
 	}
 }
 
+/**
+ * Render airfoil using box drawing characters for a graph-like appearance
+ * Uses smooth curves with Unicode line drawing characters
+ */
+function renderAirfoilGraph(
+	coords: AirfoilCoordinates,
+	width: number,
+	height: number,
+): string[] {
+	// Box drawing characters for different line directions
+	const LINE_CHARS: Record<string, string> = {
+		"H": "─",     // Horizontal
+		"V": "│",     // Vertical
+		"TL": "╭",    // Top-left corner (round)
+		"TR": "╮",    // Top-right corner (round)
+		"BL": "╰",    // Bottom-left corner (round)
+		"BR": "╯",    // Bottom-right corner (round)
+		"NE": "╱",    // Diagonal NE
+		"NW": "╲",    // Diagonal NW
+		"X": "╳",     // Cross
+		"DOT": "·",   // Dot for chord line
+	};
+
+	const grid: string[][] = Array(height)
+		.fill(null)
+		.map(() => Array(width).fill(" "));
+
+	// Interpolate for smooth curves (800 points)
+	const smooth = interpolateCoords(coords, 800);
+	
+	const minY = Math.min(...smooth.y);
+	const maxY = Math.max(...smooth.y);
+	const absMax = Math.max(Math.abs(minY), Math.abs(maxY));
+	const yRange = absMax * 2.4;
+	const yCenter = (maxY + minY) / 2;
+
+	const toPixel = (ax: number, ay: number) => {
+		const px = Math.round(ax * (width - 3) + 1);
+		const py = Math.round(((yCenter - ay) / yRange + 0.5) * (height - 1));
+		return { px, py };
+	};
+
+	// Draw chord line
+	const chordY = Math.round(0.5 * (height - 1));
+	for (let x = 1; x < width - 1; x += 2) {
+		if (grid[chordY][x] === " ") grid[chordY][x] = LINE_CHARS.DOT;
+	}
+
+	// Draw airfoil contour with direction-aware line characters
+	for (let i = 0; i < smooth.x.length - 1; i++) {
+		const p1 = toPixel(smooth.x[i], smooth.y[i]);
+		const p2 = toPixel(smooth.x[i + 1], smooth.y[i + 1]);
+		
+		// Determine line direction and character
+		const dx = p2.px - p1.px;
+		const dy = p2.py - p1.py;
+		
+		let lineChar: string;
+		if (Math.abs(dx) > Math.abs(dy) * 2) {
+			lineChar = LINE_CHARS.H; // Mostly horizontal
+		} else if (Math.abs(dy) > Math.abs(dx) * 2) {
+			lineChar = LINE_CHARS.V; // Mostly vertical
+		} else if ((dx > 0 && dy < 0) || (dx < 0 && dy > 0)) {
+			lineChar = LINE_CHARS.NE; // Diagonal /
+		} else {
+			lineChar = LINE_CHARS.NW; // Diagonal \
+		}
+		
+		drawLineBresenham(grid, p1.px, p1.py, p2.px, p2.py, lineChar);
+	}
+
+	// Close contour at TE
+	const pFirst = toPixel(smooth.x[0], smooth.y[0]);
+	const pLast = toPixel(smooth.x[smooth.x.length - 1], smooth.y[smooth.y.length - 1]);
+	const dxTE = Math.abs(pFirst.px - pLast.px);
+	const dyTE = Math.abs(pFirst.py - pLast.py);
+	if (dxTE <= 3 && dyTE <= 3) {
+		drawLineBresenham(grid, pLast.px, pLast.py, pFirst.px, pFirst.py, LINE_CHARS.V);
+	}
+
+	return grid.map((row) => row.join(""));
+}
+
 function renderAirfoilASCII(
 	coords: AirfoilCoordinates,
 	width: number,
@@ -589,6 +695,11 @@ function renderAirfoilASCII(
 	// Use half-block for "both" mode
 	if (displayMode === "both") {
 		return renderAirfoilHalfBlock(coords, width, height);
+	}
+
+	// Graph mode - use box drawing characters for traditional graph look
+	if (displayMode === "graph") {
+		return renderAirfoilGraph(coords, width, height);
 	}
 
 	// Points mode - draw connected lines using block characters
@@ -668,8 +779,8 @@ function renderComparisonBrailleLayers(
 		return { dx, dy };
 	};
 
-	// Draw original with full continuous line
-	const origInterp = interpolateCoords(original, 600);
+	// Draw original with full continuous line (800 points for very smooth)
+	const origInterp = interpolateCoords(original, 800);
 	for (let i = 0; i < origInterp.x.length - 1; i++) {
 		const p1 = toDot(origInterp.x[i], origInterp.y[i]);
 		const p2 = toDot(origInterp.x[i + 1], origInterp.y[i + 1]);
@@ -689,8 +800,8 @@ function renderComparisonBrailleLayers(
 		origFirst.dy,
 	);
 
-	// Draw modified with full continuous line
-	const modInterp = interpolateCoords(modified, 600);
+	// Draw modified with full continuous line (800 points for very smooth)
+	const modInterp = interpolateCoords(modified, 800);
 	for (let i = 0; i < modInterp.x.length - 1; i++) {
 		const p1 = toDot(modInterp.x[i], modInterp.y[i]);
 		const p2 = toDot(modInterp.x[i + 1], modInterp.y[i + 1]);
@@ -1033,6 +1144,7 @@ function DesignToolsPanel(props: {
 	useKeyboard((key) => {
 		// Block when overlays are open
 		if (
+			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
 			state.commandPaletteOpen ||
@@ -1058,7 +1170,7 @@ function DesignToolsPanel(props: {
 
 		// Display toggle
 		if (key.name === "v") {
-			const modes: DisplayMode[] = ["line", "points", "both"];
+			const modes: DisplayMode[] = ["line", "both", "graph", "points"];
 			const idx = modes.indexOf(props.displayMode);
 			props.onDisplayModeChange(modes[(idx + 1) % modes.length]);
 			return;
@@ -1617,6 +1729,7 @@ function DesignActionsPanel(props: {
 	useKeyboard((key) => {
 		// Block when overlays are open
 		if (
+			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
 			state.commandPaletteOpen ||

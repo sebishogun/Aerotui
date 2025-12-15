@@ -18,10 +18,17 @@ import type { Airfoil } from "../../core/types";
 import { getAirfoilDatabase, toAirfoil } from "../../data/airfoil-database";
 import { useSearch } from "../hooks/useSearch";
 import {
+	batchState,
+	clearBatchSelection,
+	getBatchSelectionCount,
+	isBatchSelected,
+	runBatchPolarAnalysis,
 	selectAirfoil,
 	setInputMode,
 	setStatusMessage,
 	state,
+	toggleBatchMode,
+	toggleBatchSelect,
 } from "../stores/appStore";
 
 // =============================================================================
@@ -97,8 +104,9 @@ export function AirfoilBrowser() {
 
 	// Keyboard handling
 	useKeyboard((key) => {
-		// Block when overlays are open
+		// Block when overlays are open (including command mode)
 		if (
+			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
 			state.commandPaletteOpen ||
@@ -179,6 +187,56 @@ export function AirfoilBrowser() {
 				if (isSearching()) {
 					clear();
 					setSelectedIndex(0);
+				} else if (batchState.batchMode) {
+					// Exit batch mode on Escape
+					toggleBatchMode();
+				}
+				break;
+
+			// Batch mode toggle with 'b'
+			case "b":
+				toggleBatchMode();
+				break;
+
+			// Space to toggle selection in batch mode
+			case "space": {
+				const airfoil = selectedAirfoil();
+				if (batchState.batchMode && airfoil) {
+					toggleBatchSelect(airfoil.id);
+					// Move to next item after selecting
+					setSelectedIndex((prev) => Math.min(prev + 1, list.length - 1));
+				}
+				break;
+			}
+
+			// Run batch analysis with Shift+P or Enter (when in batch mode with selections)
+			case "P":
+				if (batchState.batchMode && getBatchSelectionCount() > 0) {
+					// Get all selected airfoils
+					const selectedIds = batchState.selectedAirfoils;
+					const airfoilsToAnalyze = list.filter((a) => selectedIds.has(a.id));
+					runBatchPolarAnalysis(airfoilsToAnalyze);
+				}
+				break;
+
+			// Clear batch selection with 'x'
+			case "x":
+				if (batchState.batchMode) {
+					clearBatchSelection();
+					setStatusMessage("Batch selection cleared");
+				}
+				break;
+			
+			// Select all visible with 'a' in batch mode
+			case "a":
+				if (batchState.batchMode) {
+					// Select all in current filtered list
+					for (const airfoil of list) {
+						if (!isBatchSelected(airfoil.id)) {
+							toggleBatchSelect(airfoil.id);
+						}
+					}
+					setStatusMessage(`Selected all ${list.length} airfoils`);
 				}
 				break;
 		}
@@ -249,6 +307,8 @@ export function AirfoilBrowser() {
 									airfoil={airfoil}
 									selected={globalIndex() === selectedIndex()}
 									highlighted={state.selectedAirfoil?.id === airfoil.id}
+									batchSelected={isBatchSelected(airfoil.id)}
+									batchMode={batchState.batchMode}
 								/>
 							);
 						}}
@@ -272,11 +332,19 @@ export function AirfoilBrowser() {
 			</Show>
 
 			{/* Footer with count and position */}
-			<box height={1} borderColor="#333333" border={["top"]}>
+			<box height={1} borderColor="#333333" border={["top"]} flexDirection="row" justifyContent="space-between">
 				<text fg="#666666">
 					{selectedIndex() + 1}/{displayList().length}
 					{isSearching() ? ` (of ${ALL_AIRFOILS.length})` : ""}
 				</text>
+				<Show when={batchState.batchMode}>
+					<text fg="#ff8800" attributes={TextAttributes.BOLD}>
+						BATCH:{getBatchSelectionCount()} [Space]sel [a]ll [Shift+P]run
+					</text>
+				</Show>
+				<Show when={!batchState.batchMode}>
+					<text fg="#444444">[b]atch mode</text>
+				</Show>
 			</box>
 		</box>
 	);
@@ -290,26 +358,38 @@ interface AirfoilListItemProps {
 	airfoil: Airfoil;
 	selected: boolean;
 	highlighted: boolean;
+	batchSelected?: boolean;
+	batchMode?: boolean;
 }
 
 function AirfoilListItem(props: AirfoilListItemProps) {
 	const bgColor = createMemo(() => {
+		if (props.batchSelected) return "#1a3322"; // Green tint for batch selected
 		if (props.highlighted) return "#003366";
 		if (props.selected) return "#1a1a3e";
 		return "transparent";
 	});
 
 	const fgColor = createMemo(() => {
+		if (props.batchSelected) return "#00ff88";
 		if (props.highlighted) return "#00ffff";
 		if (props.selected) return "#ffffff";
 		return "#aaaaaa";
 	});
 
 	const textAttrs = createMemo(() => {
-		if (props.selected || props.highlighted) {
+		if (props.selected || props.highlighted || props.batchSelected) {
 			return TextAttributes.BOLD;
 		}
 		return TextAttributes.NONE;
+	});
+
+	// Show checkbox in batch mode
+	const indicator = createMemo(() => {
+		if (props.batchMode) {
+			return props.batchSelected ? "[x]" : "[ ]";
+		}
+		return props.selected ? ">" : " ";
 	});
 
 	return (
@@ -320,9 +400,9 @@ function AirfoilListItem(props: AirfoilListItemProps) {
 			backgroundColor={bgColor()}
 		>
 			<box flexDirection="row" alignItems="center">
-				{/* Selection indicator */}
-				<text fg={props.selected ? "#00aaff" : "#333333"}>
-					{props.selected ? ">" : " "}
+				{/* Selection indicator / checkbox */}
+				<text fg={props.batchSelected ? "#00ff88" : props.selected ? "#00aaff" : "#333333"}>
+					{indicator()}
 				</text>
 
 				{/* Airfoil name */}

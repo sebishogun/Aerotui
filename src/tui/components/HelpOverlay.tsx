@@ -62,9 +62,18 @@ const KEYBINDINGS: KeybindingGroup[] = [
 		bindings: [
 			{ key: "Enter", description: "Select airfoil" },
 			{ key: "/", description: "Search airfoils" },
-			{ key: "n", description: "New NACA airfoil" },
-			{ key: "i", description: "Import from file" },
-			{ key: "e", description: "Export to file" },
+			{ key: "g / G", description: "Go to first / last" },
+		],
+	},
+	{
+		title: "Batch Mode (press 'b')",
+		bindings: [
+			{ key: "b", description: "Toggle batch mode" },
+			{ key: "Space", description: "Toggle selection" },
+			{ key: "a", description: "Select all" },
+			{ key: "x", description: "Clear selection" },
+			{ key: "Shift+P", description: "Run batch analysis" },
+			{ key: "Escape", description: "Exit batch mode" },
 		],
 	},
 	{
@@ -72,10 +81,20 @@ const KEYBINDINGS: KeybindingGroup[] = [
 		bindings: [
 			{ key: "a", description: "Quick single-point analysis" },
 			{ key: "p", description: "Generate full polar" },
-			{ key: "x", description: "Run with XFOIL" },
+			{ key: "c", description: "Toggle comparison view" },
+			{ key: "+ / =", description: "Add polar to comparison" },
+			{ key: "- / Backspace", description: "Remove selected polar" },
+			{ key: "Shift+X", description: "Clear all comparisons" },
+		],
+	},
+	{
+		title: "Analysis Settings (Enter to edit)",
+		bindings: [
 			{ key: "v", description: "Toggle viscous mode" },
-			{ key: "r", description: "Refresh/re-analyze" },
-			{ key: "c", description: "Clear results" },
+			{ key: "n", description: "Set engine: NeuralFoil" },
+			{ key: "x", description: "Set engine: XFOIL" },
+			{ key: "h/l", description: "Adjust selected value" },
+			{ key: "j/k", description: "Select field" },
 		],
 	},
 	{

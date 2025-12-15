@@ -2,7 +2,7 @@
  * XFOIL Graphics Window Manager
  *
  * Spawns XFOIL with X11 graphics enabled for interactive visualization.
- * The graphics window persists until explicitly closed.
+ * Supports multiple windows - each plot type opens a NEW XFOIL instance.
  *
  * Supports all XFOIL plotting commands:
  * - CPX: Cp vs x distribution
@@ -15,11 +15,12 @@ import { type ChildProcess, spawn as nodeSpawn } from "node:child_process";
 import {
 	copyFileSync,
 	existsSync,
+	mkdirSync,
 	renameSync,
 	unlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { exportAirfoilDat } from "../core/airfoil";
 import type { Airfoil, Polar } from "../core/types";
 
@@ -61,7 +62,7 @@ export interface PlotRequest {
 }
 
 // =============================================================================
-// XFOIL Graphics Manager
+// XFOIL Graphics Instance
 // =============================================================================
 
 export class XfoilGraphics {
@@ -69,8 +70,10 @@ export class XfoilGraphics {
 	private process: ChildProcess | null = null;
 	private isReady = false;
 	private tempFiles: string[] = [];
+	private instanceId: string;
 
 	constructor(config: XfoilGraphicsConfig = {}) {
+		this.instanceId = `xfoil_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 		this.config = {
 			binary: config.binary || this.findXfoil(),
 			persistent: config.persistent ?? true,
@@ -141,7 +144,7 @@ export class XfoilGraphics {
 			});
 
 			this.process.stderr?.on("data", (data: Buffer) => {
-				console.error("XFOIL stderr:", data.toString());
+				// Suppress stderr noise
 			});
 
 			this.process.on("close", () => {
@@ -202,7 +205,7 @@ export class XfoilGraphics {
 			}
 		} else {
 			// Write to temp file
-			const tempFile = `/tmp/xfoil_gfx_${Date.now()}.dat`;
+			const tempFile = `/tmp/${this.instanceId}_airfoil.dat`;
 			writeFileSync(tempFile, exportAirfoilDat(airfoil));
 			this.tempFiles.push(tempFile);
 			this.sendCommand(`LOAD ${tempFile}`);
@@ -510,10 +513,11 @@ export class XfoilGraphics {
 }
 
 // =============================================================================
-// Singleton instance for global access
+// Multiple Window Management
 // =============================================================================
 
-let globalGraphics: XfoilGraphics | null = null;
+/** Track all open XFOIL graphics windows */
+const openWindows: Map<string, XfoilGraphics> = new Map();
 
 /**
  * Check if XFOIL is installed and available
@@ -543,80 +547,110 @@ export function isXfoilInstalled(): boolean {
 }
 
 /**
- * Get global XFOIL graphics instance
+ * Create a NEW XFOIL graphics instance (opens new window)
  * @throws Error if XFOIL is not installed
  */
-export function getXfoilGraphics(): XfoilGraphics {
-	if (!globalGraphics) {
-		if (!isXfoilInstalled()) {
-			throw new Error(
-				"XFOIL is not installed. Install it with: sudo apt install xfoil",
-			);
-		}
-		globalGraphics = new XfoilGraphics();
+export function createXfoilGraphics(): XfoilGraphics {
+	if (!isXfoilInstalled()) {
+		throw new Error(
+			"XFOIL is not installed. Install it with: sudo apt install xfoil",
+		);
 	}
-	return globalGraphics;
+	const instance = new XfoilGraphics();
+	const id = `window_${Date.now()}`;
+	openWindows.set(id, instance);
+	return instance;
 }
 
 /**
- * Close global graphics instance
+ * Close all open XFOIL graphics windows
  */
-export function closeXfoilGraphics(): void {
-	if (globalGraphics) {
-		globalGraphics.close();
-		globalGraphics = null;
+export function closeAllXfoilGraphics(): void {
+	for (const [id, instance] of openWindows) {
+		instance.close();
+	}
+	openWindows.clear();
+}
+
+/**
+ * Close specific XFOIL graphics window
+ */
+export function closeXfoilGraphics(instance?: XfoilGraphics): void {
+	if (instance) {
+		instance.close();
+		// Remove from tracking
+		for (const [id, inst] of openWindows) {
+			if (inst === instance) {
+				openWindows.delete(id);
+				break;
+			}
+		}
+	} else {
+		// Close all
+		closeAllXfoilGraphics();
 	}
 }
 
+/**
+ * Get count of open windows
+ */
+export function getOpenWindowCount(): number {
+	return openWindows.size;
+}
+
 // =============================================================================
-// Convenience functions
+// Convenience functions - Each opens a NEW window
 // =============================================================================
 
 /**
- * Quick plot Cp distribution - opens persistent XFOIL window
+ * Quick plot Cp distribution - opens NEW XFOIL window
  */
 export async function showCpPlot(
 	airfoil: Airfoil | string,
 	alpha: number,
 	Re: number,
 	options?: { Mach?: number; Ncrit?: number },
-): Promise<void> {
-	const gfx = getXfoilGraphics();
+): Promise<XfoilGraphics> {
+	const gfx = createXfoilGraphics();
 	await gfx.plotCp(airfoil, alpha, Re, options);
+	return gfx;
 }
 
 /**
- * Quick plot polar - opens persistent XFOIL window
+ * Quick plot polar - opens NEW XFOIL window
  */
 export async function showPolarPlot(
 	airfoil: Airfoil | string,
 	alphaRange: { start: number; end: number; step: number },
 	Re: number,
 	options?: { Mach?: number; Ncrit?: number; showAllPlots?: boolean },
-): Promise<void> {
-	const gfx = getXfoilGraphics();
+): Promise<XfoilGraphics> {
+	const gfx = createXfoilGraphics();
 	await gfx.plotPolar(airfoil, alphaRange, Re, options);
+	return gfx;
 }
 
 /**
- * Quick show geometry - opens persistent XFOIL window
+ * Quick show geometry - opens NEW XFOIL window
  */
-export async function showGeometry(airfoil: Airfoil | string): Promise<void> {
-	const gfx = getXfoilGraphics();
+export async function showGeometry(airfoil: Airfoil | string): Promise<XfoilGraphics> {
+	const gfx = createXfoilGraphics();
 	await gfx.showGeometry(airfoil);
+	return gfx;
 }
 
 /**
- * Quick plot BL profiles
+ * Quick plot BL profiles - opens NEW XFOIL window
  */
 export async function showBLProfiles(
 	airfoil: Airfoil | string,
 	alpha: number,
 	Re: number,
 	options?: { Mach?: number; Ncrit?: number },
-): Promise<void> {
-	const gfx = getXfoilGraphics();
+): Promise<XfoilGraphics> {
+	const gfx = createXfoilGraphics();
 	await gfx.plotBoundaryLayer(airfoil, alpha, Re, options);
+	return gfx;
 }
 
 export default XfoilGraphics;

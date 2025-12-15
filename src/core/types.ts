@@ -487,6 +487,10 @@ export interface AppState {
 	inputMode: boolean;
 	/** Current boundary layer data */
 	currentBLData: BoundaryLayerData | null;
+	/** Polars for comparison overlay (max 5) */
+	comparisonPolars: Polar[];
+	/** Command mode (: vim-style) active */
+	commandModeOpen: boolean;
 }
 
 // =============================================================================
