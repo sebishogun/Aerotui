@@ -976,13 +976,15 @@ export function App() {
 
 		// Block panel navigation during input mode (e.g., search)
 		if (state.inputMode) {
-			// Only allow tab switching during input mode
+			// Allow tab switching and command mode during input mode
 			if (key.name === "tab") {
 				if (key.shift) {
 					prevTab();
 				} else {
 					nextTab();
 				}
+			} else if (key.sequence === ":") {
+				openCommandMode();
 			}
 			return;
 		}

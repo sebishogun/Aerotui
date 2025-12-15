@@ -2,6 +2,8 @@
  * Airfoil browser component with search and selection
  * - Blocks panel navigation (h/l) during search mode
  * - Auto-scrolls to keep selected item visible
+ * - Async loading from SQLite database (1,678+ airfoils)
+ * - Category filtering with 'c' key
  */
 
 import { TextAttributes } from "@opentui/core";
@@ -11,11 +13,17 @@ import {
 	Show,
 	createEffect,
 	createMemo,
+	createResource,
 	createSignal,
-	onMount,
 } from "solid-js";
 import type { Airfoil } from "../../core/types";
-import { getAirfoilDatabase, toAirfoil } from "../../data/airfoil-database";
+import {
+	type AirfoilCategory,
+	CATEGORY_NAMES,
+	ensureDatabaseInitialized,
+	getAirfoilDatabase,
+	toAirfoil,
+} from "../../data/airfoil-database";
 import { useSearch } from "../hooks/useSearch";
 import {
 	batchState,
@@ -32,12 +40,37 @@ import {
 } from "../stores/appStore";
 
 // =============================================================================
-// Get All Airfoils from Database
+// Category Filter
 // =============================================================================
 
-const ALL_AIRFOILS: Airfoil[] = getAirfoilDatabase().map((entry) =>
-	toAirfoil(entry),
-);
+const ALL_CATEGORIES: (AirfoilCategory | "all")[] = [
+	"all",
+	"symmetric",
+	"general-aviation",
+	"high-lift",
+	"low-reynolds",
+	"laminar",
+	"glider",
+	"rc-aircraft",
+	"wind-turbine",
+	"propeller",
+	"transonic",
+	"historic",
+];
+
+// =============================================================================
+// Async Airfoil Loading
+// =============================================================================
+
+/**
+ * Load all airfoils from the SQLite database
+ */
+async function loadAllAirfoils(): Promise<Airfoil[]> {
+	await ensureDatabaseInitialized();
+	const entries = getAirfoilDatabase();
+	// Convert entries to full Airfoil objects
+	return entries.map((entry) => toAirfoil(entry));
+}
 
 // =============================================================================
 // Constants
@@ -53,12 +86,34 @@ export function AirfoilBrowser() {
 	const [selectedIndex, setSelectedIndex] = createSignal(0);
 	const [searchMode, setSearchMode] = createSignal(false);
 	const [scrollOffset, setScrollOffset] = createSignal(0);
+	const [categoryIndex, setCategoryIndex] = createSignal(0); // 0 = "all"
+
+	// Async load all airfoils from database
+	const [airfoils] = createResource(loadAllAirfoils);
 
 	const isFocused = () => state.focusedPanel === "browser";
 
-	// Search functionality
+	// Get loaded airfoils or empty array while loading
+	const allAirfoils = () => airfoils() ?? [];
+	const totalCount = () => allAirfoils().length;
+
+	// Current category filter
+	const currentCategory = () => ALL_CATEGORIES[categoryIndex()];
+	const categoryName = () => {
+		const cat = currentCategory();
+		return cat === "all" ? "All" : CATEGORY_NAMES[cat] ?? cat;
+	};
+
+	// Filter by category first
+	const categoryFiltered = createMemo(() => {
+		const cat = currentCategory();
+		if (cat === "all") return allAirfoils();
+		return allAirfoils().filter((a) => a.metadata?.category === cat);
+	});
+
+	// Search functionality (searches within category-filtered list)
 	const { query, setQuery, filtered, isSearching, clear } = useSearch(
-		() => ALL_AIRFOILS,
+		categoryFiltered,
 		{
 			keys: ["name", "source"],
 			threshold: 0.4,
@@ -73,6 +128,14 @@ export function AirfoilBrowser() {
 		const list = displayList();
 		const index = selectedIndex();
 		return list[index] ?? null;
+	});
+
+	// Auto-select first airfoil when loaded
+	createEffect(() => {
+		const list = allAirfoils();
+		if (list.length > 0 && !state.selectedAirfoil) {
+			selectAirfoil(list[0]);
+		}
 	});
 
 	// Auto-scroll to keep selected item centered/visible
@@ -225,7 +288,7 @@ export function AirfoilBrowser() {
 					setStatusMessage("Batch selection cleared");
 				}
 				break;
-			
+
 			// Select all visible with 'a' in batch mode
 			case "a":
 				if (batchState.batchMode) {
@@ -238,14 +301,27 @@ export function AirfoilBrowser() {
 					setStatusMessage(`Selected all ${list.length} airfoils`);
 				}
 				break;
-		}
-	});
 
-	// Auto-select first airfoil on mount
-	onMount(() => {
-		const firstAirfoil = ALL_AIRFOILS[0];
-		if (firstAirfoil && !state.selectedAirfoil) {
-			selectAirfoil(firstAirfoil);
+			// Cycle category filter with 'c'
+			case "c":
+				if (!batchState.batchMode) {
+					setCategoryIndex((prev) => (prev + 1) % ALL_CATEGORIES.length);
+					setSelectedIndex(0);
+					const newCat = ALL_CATEGORIES[(categoryIndex() + 1) % ALL_CATEGORIES.length];
+					const catName = newCat === "all" ? "All" : CATEGORY_NAMES[newCat] ?? newCat;
+					setStatusMessage(`Category: ${catName}`);
+				}
+				break;
+
+			// Reverse cycle with 'C' (Shift+c)
+			case "C":
+				if (!batchState.batchMode) {
+					setCategoryIndex((prev) =>
+						prev === 0 ? ALL_CATEGORIES.length - 1 : prev - 1,
+					);
+					setSelectedIndex(0);
+				}
+				break;
 		}
 	});
 
@@ -258,93 +334,129 @@ export function AirfoilBrowser() {
 
 	return (
 		<box flexDirection="column" height="100%">
-			{/* Search input */}
-			<box
-				height={3}
-				border
-				borderColor={searchMode() ? "#00aaff" : "#333333"}
-				padding={0}
-			>
-				<Show
-					when={searchMode()}
-					fallback={
-						<box paddingLeft={1}>
-							<text fg="#666666">
-								{isSearching() ? `Filter: ${query()}` : "/ to search..."}
-							</text>
-						</box>
-					}
-				>
-					<input
-						focused={searchMode()}
-						placeholder="Search airfoils..."
-						value={query()}
-						onInput={(value) => {
-							setQuery(value);
-							setSelectedIndex(0);
-						}}
-						cursorColor="#00aaff"
-					/>
-				</Show>
-			</box>
-
-			{/* Scroll indicator (top) */}
-			<Show when={scrollOffset() > 0}>
-				<box height={1} justifyContent="center">
-					<text fg="#555555">▲ {scrollOffset()} more</text>
+			{/* Loading indicator */}
+			<Show when={airfoils.loading}>
+				<box height={3} justifyContent="center" alignItems="center">
+					<text fg="#00aaff">Loading airfoils...</text>
 				</box>
 			</Show>
 
-			{/* Airfoil list */}
-			<scrollbox flexGrow={1} scrollbarOptions={{ visible: true }}>
-				<box flexDirection="column">
-					<For each={visibleItems()}>
-						{(airfoil, localIdx) => {
-							const globalIndex = () => scrollOffset() + localIdx();
-							return (
-								<AirfoilListItem
-									airfoil={airfoil}
-									selected={globalIndex() === selectedIndex()}
-									highlighted={state.selectedAirfoil?.id === airfoil.id}
-									batchSelected={isBatchSelected(airfoil.id)}
-									batchMode={batchState.batchMode}
-								/>
-							);
-						}}
-					</For>
+			{/* Error state */}
+			<Show when={airfoils.error}>
+				<box height={3} justifyContent="center" alignItems="center">
+					<text fg="#ff4444">Error loading database</text>
+				</box>
+			</Show>
 
-					<Show when={displayList().length === 0}>
-						<box padding={2}>
-							<text fg="#666666">No airfoils found</text>
+			{/* Main content (when loaded) */}
+			<Show when={!airfoils.loading && !airfoils.error}>
+				{/* Search input */}
+				<box
+					height={3}
+					border
+					borderColor={searchMode() ? "#00aaff" : "#333333"}
+					padding={0}
+				>
+					<Show
+						when={searchMode()}
+						fallback={
+							<box paddingLeft={1}>
+								<text fg="#666666">
+									{isSearching() ? `Filter: ${query()}` : "/ to search..."}
+								</text>
+							</box>
+						}
+					>
+						<input
+							focused={searchMode()}
+							placeholder="Search airfoils..."
+							value={query()}
+							onInput={(value) => {
+								setQuery(value);
+								setSelectedIndex(0);
+							}}
+							cursorColor="#00aaff"
+						/>
+					</Show>
+				</box>
+
+				{/* Scroll indicator (top) */}
+				<Show when={scrollOffset() > 0}>
+					<box height={1} justifyContent="center">
+						<text fg="#555555">▲ {scrollOffset()} more</text>
+					</box>
+				</Show>
+
+				{/* Airfoil list */}
+				<scrollbox flexGrow={1} scrollbarOptions={{ visible: true }}>
+					<box flexDirection="column">
+						<For each={visibleItems()}>
+							{(airfoil, localIdx) => {
+								const globalIndex = () => scrollOffset() + localIdx();
+								return (
+									<AirfoilListItem
+										airfoil={airfoil}
+										selected={globalIndex() === selectedIndex()}
+										highlighted={state.selectedAirfoil?.id === airfoil.id}
+										batchSelected={isBatchSelected(airfoil.id)}
+										batchMode={batchState.batchMode}
+									/>
+								);
+							}}
+						</For>
+
+						<Show when={displayList().length === 0}>
+							<box padding={2}>
+								<text fg="#666666">No airfoils found</text>
+							</box>
+						</Show>
+					</box>
+				</scrollbox>
+
+				{/* Scroll indicator (bottom) */}
+				<Show when={scrollOffset() + VISIBLE_ITEMS < displayList().length}>
+					<box height={1} justifyContent="center">
+						<text fg="#555555">
+							▼ {displayList().length - scrollOffset() - VISIBLE_ITEMS} more
+						</text>
+					</box>
+				</Show>
+
+				{/* Footer with count and position */}
+				<box
+					height={1}
+					borderColor="#333333"
+					border={["top"]}
+					flexDirection="row"
+					justifyContent="space-between"
+				>
+					<text fg="#666666">
+						{selectedIndex() + 1}/{displayList().length}
+						{isSearching() || currentCategory() !== "all"
+							? ` (of ${totalCount()})`
+							: ""}
+					</text>
+					<Show when={batchState.batchMode}>
+						<text fg="#ff8800" attributes={TextAttributes.BOLD}>
+							BATCH:{getBatchSelectionCount()} [Space]sel [a]ll [Shift+P]run
+						</text>
+					</Show>
+					<Show when={!batchState.batchMode}>
+						<box flexDirection="row">
+							<Show when={currentCategory() !== "all"}>
+								<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+									{categoryName()}
+								</text>
+								<text fg="#444444"> </text>
+							</Show>
+							<text fg="#00aaff">[c]</text>
+							<text fg="#555555">at </text>
+							<text fg="#00aaff">[b]</text>
+							<text fg="#555555">atch</text>
 						</box>
 					</Show>
 				</box>
-			</scrollbox>
-
-			{/* Scroll indicator (bottom) */}
-			<Show when={scrollOffset() + VISIBLE_ITEMS < displayList().length}>
-				<box height={1} justifyContent="center">
-					<text fg="#555555">
-						▼ {displayList().length - scrollOffset() - VISIBLE_ITEMS} more
-					</text>
-				</box>
 			</Show>
-
-			{/* Footer with count and position */}
-			<box height={1} borderColor="#333333" border={["top"]} flexDirection="row" justifyContent="space-between">
-				<text fg="#666666">
-					{selectedIndex() + 1}/{displayList().length}
-					{isSearching() ? ` (of ${ALL_AIRFOILS.length})` : ""}
-				</text>
-				<Show when={batchState.batchMode}>
-					<text fg="#ff8800" attributes={TextAttributes.BOLD}>
-						BATCH:{getBatchSelectionCount()} [Space]sel [a]ll [Shift+P]run
-					</text>
-				</Show>
-				<Show when={!batchState.batchMode}>
-					<text fg="#444444">[b]atch mode</text>
-				</Show>
-			</box>
 		</box>
 	);
 }
@@ -400,7 +512,15 @@ function AirfoilListItem(props: AirfoilListItemProps) {
 		>
 			<box flexDirection="row" alignItems="center">
 				{/* Selection indicator / checkbox */}
-				<text fg={props.batchSelected ? "#00ff88" : props.selected ? "#00aaff" : "#333333"}>
+				<text
+					fg={
+						props.batchSelected
+							? "#00ff88"
+							: props.selected
+								? "#00aaff"
+								: "#333333"
+					}
+				>
 					{indicator()}
 				</text>
 
@@ -435,7 +555,19 @@ function AirfoilListItem(props: AirfoilListItemProps) {
 }
 
 // =============================================================================
-// Export sample data for use elsewhere
+// Export helper to get loaded airfoils (for other components)
 // =============================================================================
 
-export { ALL_AIRFOILS };
+/**
+ * Get airfoils for external use (sync, requires DB to be initialized)
+ * This is a helper for components that need access to the airfoil list
+ * @deprecated Prefer using the async API directly
+ */
+export function getLoadedAirfoils(): Airfoil[] {
+	try {
+		const entries = getAirfoilDatabase();
+		return entries.map((entry) => toAirfoil(entry));
+	} catch {
+		return [];
+	}
+}

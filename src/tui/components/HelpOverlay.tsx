@@ -62,6 +62,8 @@ const KEYBINDINGS: KeybindingGroup[] = [
 		bindings: [
 			{ key: "Enter", description: "Select airfoil" },
 			{ key: "/", description: "Search airfoils" },
+			{ key: "c", description: "Cycle category filter forward" },
+			{ key: "C (Shift+c)", description: "Cycle category filter backward" },
 			{ key: "g / G", description: "Go to first / last" },
 		],
 	},

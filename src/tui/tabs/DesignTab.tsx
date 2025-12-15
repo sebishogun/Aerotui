@@ -36,7 +36,7 @@ import type {
 	InverseDesignResult,
 } from "../../core/types";
 import type { ModificationType } from "../../core/workspace";
-import { ALL_AIRFOILS } from "../components/AirfoilBrowser";
+import { getLoadedAirfoils } from "../components/AirfoilBrowser";
 import {
 	selectAirfoil,
 	setActiveTab,
@@ -1834,7 +1834,8 @@ export function DesignTab() {
 	// Filter candidates to exclude current airfoil
 	const blendCandidates = createMemo(() => {
 		const current = state.selectedAirfoil;
-		return ALL_AIRFOILS.filter((a) => a.id !== current?.id).slice(0, 20);
+		const allAirfoils = getLoadedAirfoils();
+		return allAirfoils.filter((a) => a.id !== current?.id).slice(0, 20);
 	});
 
 	// Update blend airfoil when picker changes

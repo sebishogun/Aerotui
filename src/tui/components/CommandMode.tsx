@@ -22,6 +22,7 @@ import {
 	clearComparisonPolars,
 	getBatchState,
 	openExport,
+	openHelp,
 	openSettings,
 	runBatchPolarAnalysis,
 	runPolarAnalysis,
@@ -499,12 +500,12 @@ const COMMANDS: CommandDef[] = [
 	{
 		name: "help",
 		aliases: ["h", "?"],
-		description: "Show help",
+		description: "Show help overlay",
 		usage: ":help",
 		category: "app",
 		action: (_, close) => {
-			setStatusMessage("Press ? for help overlay, or type :help <command>");
 			close();
+			openHelp();
 		},
 	},
 ];
