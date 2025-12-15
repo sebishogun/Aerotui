@@ -83,6 +83,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 		bindings: [
 			{ key: "Shift+O", description: "Show airfoil geometry" },
 			{ key: "Shift+C", description: "Show Cp distribution" },
+			{ key: "Shift+P", description: "Show polar plots (CL-CD, CL-α, CM-α)" },
 		],
 	},
 	{

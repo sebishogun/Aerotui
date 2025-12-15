@@ -906,6 +906,29 @@ export function App() {
 						});
 				}
 				break;
+			case "P":
+				// Shift+P for polar plot in XFOIL graphics window (just graphics, no data analysis)
+				if (key.shift && state.selectedAirfoil) {
+					const settings = state.analysisSettings;
+					setStatusMessage("Opening XFOIL polar plots...");
+					showPolarPlot(
+						state.selectedAirfoil,
+						{
+							start: settings.alphaMin,
+							end: settings.alphaMax,
+							step: settings.alphaStep,
+						},
+						settings.Re,
+						{ Mach: settings.Mach, Ncrit: settings.Ncrit, showAllPlots: true },
+					)
+						.then(() => {
+							setStatusMessage("XFOIL polar plots open (CL-CD, CL-α, CM-α)");
+						})
+						.catch((err) => {
+							setStatusMessage(`XFOIL error: ${err.message}`);
+						});
+				}
+				break;
 		}
 
 		// Ctrl+C to quit

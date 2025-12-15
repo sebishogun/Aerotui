@@ -39,6 +39,7 @@ import type { ModificationType } from "../../core/workspace";
 import { ALL_AIRFOILS } from "../components/AirfoilBrowser";
 import {
 	selectAirfoil,
+	setActiveTab,
 	setInputMode,
 	setStatusMessage,
 	state,
@@ -590,7 +591,7 @@ function renderAirfoilASCII(
 		return renderAirfoilHalfBlock(coords, width, height);
 	}
 
-	// Points mode - original behavior with just points
+	// Points mode - draw connected lines using block characters
 	const grid: string[][] = Array(height)
 		.fill(null)
 		.map(() => Array(width).fill(" "));
@@ -612,11 +613,22 @@ function renderAirfoilASCII(
 		if (grid[chordY][x] === " ") grid[chordY][x] = "·";
 	}
 
-	// Points only
-	for (let i = 0; i < coords.x.length; i++) {
-		const { px, py } = toPixel(coords.x[i], coords.y[i]);
-		if (px >= 0 && px < width && py >= 0 && py < height) {
-			grid[py][px] = pointChar;
+	// Draw connected lines between consecutive points using Bresenham
+	for (let i = 0; i < coords.x.length - 1; i++) {
+		const p1 = toPixel(coords.x[i], coords.y[i]);
+		const p2 = toPixel(coords.x[i + 1], coords.y[i + 1]);
+		drawLineBresenham(grid, p1.px, p1.py, p2.px, p2.py, lineChar);
+	}
+
+	// Close the contour (connect last point to first)
+	if (coords.x.length > 2) {
+		const pFirst = toPixel(coords.x[0], coords.y[0]);
+		const pLast = toPixel(coords.x[coords.x.length - 1], coords.y[coords.x.length - 1]);
+		// Only close if the gap is small (TE gap)
+		const dx = Math.abs(pFirst.px - pLast.px);
+		const dy = Math.abs(pFirst.py - pLast.py);
+		if (dx <= 3 && dy <= 3) {
+			drawLineBresenham(grid, pLast.px, pLast.py, pFirst.px, pFirst.py, lineChar);
 		}
 	}
 
@@ -1460,17 +1472,9 @@ function DesignPreviewPanel(props: {
 	const WIDTH = 58;
 	const HEIGHT = 14;
 
-	// Check if we're in comparison mode
-	const isComparison = createMemo(() => {
-		return (
-			props.mode === "modify" &&
-			props.originalAirfoil?.coordinates &&
-			props.modifiedAirfoil?.coordinates
-		);
-	});
-
 	// Single airfoil lines (for non-comparison)
 	const singleLines = createMemo(() => {
+		// NACA preview mode
 		if (props.mode === "naca" && props.nacaPreview?.coordinates) {
 			return renderAirfoilASCII(
 				props.nacaPreview.coordinates,
@@ -1485,6 +1489,7 @@ function DesignPreviewPanel(props: {
 			return ["", "    No airfoil selected", "", "    Select in Airfoils tab"];
 		}
 
+		// If no modifications, show original
 		if (!props.modifiedAirfoil?.coordinates) {
 			return renderAirfoilASCII(
 				orig.coordinates,
@@ -1498,12 +1503,15 @@ function DesignPreviewPanel(props: {
 	});
 
 	// Comparison layers (original=dim, modified=bright)
+	// Explicit dependency on modifiedAirfoil to ensure reactivity
 	const comparisonLayers = createMemo(() => {
-		if (!isComparison()) return null;
-
 		const orig = props.originalAirfoil?.coordinates;
 		const mod = props.modifiedAirfoil?.coordinates;
-		if (!orig || !mod) return null;
+		
+		// Need both airfoils and be in modify mode
+		if (props.mode !== "modify" || !orig || !mod) {
+			return null;
+		}
 
 		// Always use braille layers for comparison - gives solid lines for both airfoils
 		// The renderComparisonBrailleLayers function returns { original: string[], modified: string[] }
@@ -1625,7 +1633,8 @@ function DesignActionsPanel(props: {
 				if (props.pendingChanges) props.onSave();
 				break;
 			case "a":
-				if (props.modifiedAirfoil) props.onAnalyze();
+				// Analyze modified airfoil, or original if no modifications
+				if (props.modifiedAirfoil || props.originalAirfoil) props.onAnalyze();
 				break;
 			case "d":
 				if (props.pendingChanges) props.onDiscard();
@@ -1657,7 +1666,7 @@ function DesignActionsPanel(props: {
 				<text fg={props.pendingChanges ? "#00ff88" : "#666666"}>
 					[s] Save version
 				</text>
-				<text fg={props.modifiedAirfoil ? "#00ff88" : "#666666"}>
+				<text fg={props.modifiedAirfoil || props.originalAirfoil ? "#00ff88" : "#666666"}>
 					[a] Analyze
 				</text>
 				<text fg={props.pendingChanges ? "#ff6666" : "#666666"}>
@@ -1766,6 +1775,18 @@ export function DesignTab() {
 		if (newMode === "inverse") {
 			setInverseResult(null);
 		}
+		// Trigger initial blend when entering blend mode
+		if (newMode === "blend") {
+			const a1 = originalAirfoil();
+			const candidates = blendCandidates();
+			if (a1 && candidates.length > 0) {
+				const a2 = candidates[blendPickerIndex()];
+				if (a2) {
+					const blended = blendAirfoils(a1, a2, blendWeight());
+					if (blended) setModifiedAirfoil(blended);
+				}
+			}
+		}
 	};
 
 	const handleNacaInputChange = (val: string) => {
@@ -1852,10 +1873,11 @@ export function DesignTab() {
 	};
 
 	const handleAnalyze = () => {
-		const mod = modifiedAirfoil() || nacaPreview();
+		const mod = modifiedAirfoil() || nacaPreview() || originalAirfoil();
 		if (mod) {
 			selectAirfoil(mod);
-			setStatusMessage("Ready to analyze");
+			setActiveTab("analysis");
+			setStatusMessage("Switched to Analysis tab");
 		}
 	};
 
