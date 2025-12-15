@@ -15,7 +15,7 @@
 
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard } from "@opentui/solid";
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import {
 	XfoilWrapper,
 	cpToTargetCp,
@@ -23,7 +23,7 @@ import {
 	designWithQdes,
 	scaleCpDistribution,
 } from "../../analysis/xfoil/wrapper";
-import { generateNACA4, generateNACA5 } from "../../core/airfoil";
+import { coordinatesToKulfan, generateNACA4, generateNACA5 } from "../../core/airfoil";
 import {
 	type GeometryProperties,
 	applyModification,
@@ -36,8 +36,10 @@ import type {
 	InverseDesignResult,
 } from "../../core/types";
 import type { ModificationType } from "../../core/workspace";
+import { getAirfoilByIdAsync } from "../../data/airfoil-database";
 import { getLoadedAirfoils } from "../components/AirfoilBrowser";
 import {
+	addPolarToComparison,
 	runPolarAnalysis,
 	runQuickAnalysis,
 	selectAirfoil,
@@ -2005,6 +2007,14 @@ function DesignActionsPanel(props: {
 	onSave: () => void;
 	onAnalyze: () => void;
 	onDiscard: () => void;
+	// Compare mode props
+	compareAirfoilA: Airfoil | null;
+	compareAirfoilB: Airfoil | null;
+	compareLockedA: boolean;
+	compareLockedB: boolean;
+	compareResultA: { CL: number; CD: number; CM: number; LD: number } | null;
+	compareResultB: { CL: number; CD: number; CM: number; LD: number } | null;
+	compareAnalyzing: boolean;
 }) {
 	useKeyboard((key) => {
 		// Block when overlays are open
@@ -2037,40 +2047,161 @@ function DesignActionsPanel(props: {
 	return (
 		<box padding={1} flexDirection="column">
 			<text fg="#ffaa00" attributes={TextAttributes.BOLD}>
-				Actions
+				{props.mode === "compare" ? "Compare Info" : "Actions"}
 			</text>
 			<box height={1} />
 
-			<Show
-				when={props.originalAirfoil || props.mode === "naca"}
-				fallback={<text fg="#666666">Select airfoil first</text>}
-			>
-				<Show when={props.originalAirfoil}>
-					<text fg="#ffffff">{props.originalAirfoil?.name}</text>
-					<box height={1} />
+			{/* Compare mode - show detailed airfoil info */}
+			<Show when={props.mode === "compare"}>
+				{/* Airfoil A info */}
+				<text fg="#00ffff" attributes={TextAttributes.BOLD}>
+					A: {props.compareAirfoilA?.name?.slice(0, 18) || "Not selected"}
+				</text>
+				<Show when={props.compareLockedA && props.compareAirfoilA}>
+					<text fg="#888888">
+						src: {props.compareAirfoilA?.source || "?"}
+					</text>
+					<Show when={props.compareAirfoilA?.metadata?.maxThickness}>
+						<text fg="#666666">
+							t/c: {((props.compareAirfoilA?.metadata?.maxThickness || 0) * 100).toFixed(1)}%
+						</text>
+					</Show>
+					<Show when={props.compareAirfoilA?.metadata?.maxCamber}>
+						<text fg="#666666">
+							cam: {((props.compareAirfoilA?.metadata?.maxCamber || 0) * 100).toFixed(2)}%
+						</text>
+					</Show>
+					<Show when={props.compareAirfoilA?.kulfan}>
+						<text fg="#00ff88">Has Kulfan params</text>
+					</Show>
+					<Show when={!props.compareAirfoilA?.kulfan && props.compareAirfoilA?.coordinates}>
+						<text fg="#ffaa00">Coords only (XFOIL)</text>
+					</Show>
+				</Show>
+				<Show when={!props.compareLockedA}>
+					<text fg="#666666">[not locked]</text>
 				</Show>
 
-				<Show when={props.pendingChanges}>
-					<text fg="#ffff00">Unsaved changes</text>
-					<box height={1} />
+				<box height={1} />
+
+				{/* Airfoil B info */}
+				<text fg="#ffaa00" attributes={TextAttributes.BOLD}>
+					B: {props.compareAirfoilB?.name?.slice(0, 18) || "Not selected"}
+				</text>
+				<Show when={props.compareLockedB && props.compareAirfoilB}>
+					<text fg="#888888">
+						src: {props.compareAirfoilB?.source || "?"}
+					</text>
+					<Show when={props.compareAirfoilB?.metadata?.maxThickness}>
+						<text fg="#666666">
+							t/c: {((props.compareAirfoilB?.metadata?.maxThickness || 0) * 100).toFixed(1)}%
+						</text>
+					</Show>
+					<Show when={props.compareAirfoilB?.metadata?.maxCamber}>
+						<text fg="#666666">
+							cam: {((props.compareAirfoilB?.metadata?.maxCamber || 0) * 100).toFixed(2)}%
+						</text>
+					</Show>
+					<Show when={props.compareAirfoilB?.kulfan}>
+						<text fg="#00ff88">Has Kulfan params</text>
+					</Show>
+					<Show when={!props.compareAirfoilB?.kulfan && props.compareAirfoilB?.coordinates}>
+						<text fg="#ffaa00">Coords only (XFOIL)</text>
+					</Show>
+				</Show>
+				<Show when={!props.compareLockedB}>
+					<text fg="#666666">[not locked]</text>
 				</Show>
 
-				<text fg={props.pendingChanges ? "#00ff88" : "#666666"}>
-					[s] Save version
-				</text>
-				<text fg={props.modifiedAirfoil || props.originalAirfoil ? "#00ff88" : "#666666"}>
-					[a] Analyze
-				</text>
-				<text fg={props.pendingChanges ? "#ff6666" : "#666666"}>
-					[d] Discard
-				</text>
+				{/* Analysis results */}
+				<Show when={props.compareResultA || props.compareResultB}>
+					<box height={1} />
+					<text fg="#555555">────────────</text>
+					<text fg="#ffffff" attributes={TextAttributes.BOLD}>
+						Analysis (α=5°)
+					</text>
+				</Show>
+
+				<Show when={props.compareResultA}>
+					<text fg="#00ffff">
+						A: L/D={props.compareResultA?.LD.toFixed(1)} CL={props.compareResultA?.CL.toFixed(3)}
+					</text>
+				</Show>
+
+				<Show when={props.compareResultB}>
+					<text fg="#ffaa00">
+						B: L/D={props.compareResultB?.LD.toFixed(1)} CL={props.compareResultB?.CL.toFixed(3)}
+					</text>
+				</Show>
+
+				<Show when={props.compareResultA && props.compareResultB}>
+					{(() => {
+						const resA = props.compareResultA;
+						const resB = props.compareResultB;
+						if (!resA || !resB) return null;
+						const diffLD = resB.LD - resA.LD;
+						const diffCL = resB.CL - resA.CL;
+						const better = diffLD > 0 ? "B" : diffLD < 0 ? "A" : "=";
+						return (
+							<>
+								<text fg={diffLD > 0 ? "#00ff88" : diffLD < 0 ? "#ff6666" : "#888888"}>
+									ΔL/D: {diffLD > 0 ? "+" : ""}{diffLD.toFixed(1)} ({better} better)
+								</text>
+								<text fg={diffCL > 0 ? "#00ff88" : diffCL < 0 ? "#ff6666" : "#888888"}>
+									ΔCL: {diffCL > 0 ? "+" : ""}{diffCL.toFixed(3)}
+								</text>
+							</>
+						);
+					})()}
+				</Show>
+
+				<Show when={props.compareAnalyzing}>
+					<text fg="#ffff00">Analyzing...</text>
+				</Show>
 
 				<box flexGrow={1} />
-
 				<text fg="#555555">────────────</text>
-				<text fg="#888888">Mode: {props.mode}</text>
-				<Show when={props.editing}>
-					<text fg="#ff8800">Editing...</text>
+				<Show when={props.compareLockedA && props.compareLockedB}>
+					<text fg="#00ff88">[a] quick | [p] polar</text>
+				</Show>
+				<Show when={!(props.compareLockedA && props.compareLockedB)}>
+					<text fg="#888888">Lock both to analyze</text>
+				</Show>
+			</Show>
+
+			{/* Normal mode actions */}
+			<Show when={props.mode !== "compare"}>
+				<Show
+					when={props.originalAirfoil || props.mode === "naca"}
+					fallback={<text fg="#666666">Select airfoil first</text>}
+				>
+					<Show when={props.originalAirfoil}>
+						<text fg="#ffffff">{props.originalAirfoil?.name}</text>
+						<box height={1} />
+					</Show>
+
+					<Show when={props.pendingChanges}>
+						<text fg="#ffff00">Unsaved changes</text>
+						<box height={1} />
+					</Show>
+
+					<text fg={props.pendingChanges ? "#00ff88" : "#666666"}>
+						[s] Save version
+					</text>
+					<text fg={props.modifiedAirfoil || props.originalAirfoil ? "#00ff88" : "#666666"}>
+						[a] Analyze
+					</text>
+					<text fg={props.pendingChanges ? "#ff6666" : "#666666"}>
+						[d] Discard
+					</text>
+
+					<box flexGrow={1} />
+
+					<text fg="#555555">────────────</text>
+					<text fg="#888888">Mode: {props.mode}</text>
+					<Show when={props.editing}>
+						<text fg="#ff8800">Editing...</text>
+					</Show>
 				</Show>
 			</Show>
 		</box>
@@ -2120,6 +2251,13 @@ export function DesignTab() {
 	const [compareFocus, setCompareFocus] = createSignal<"a" | "b">("a"); // Which picker is active
 	const [compareLockedA, setCompareLockedA] = createSignal(false);
 	const [compareLockedB, setCompareLockedB] = createSignal(false);
+	// Full airfoil data with Kulfan params (fetched from DB when locked)
+	const [compareAirfoilFullA, setCompareAirfoilFullA] = createSignal<Airfoil | null>(null);
+	const [compareAirfoilFullB, setCompareAirfoilFullB] = createSignal<Airfoil | null>(null);
+	// Analysis results for compare mode
+	const [compareResultA, setCompareResultA] = createSignal<{ CL: number; CD: number; CM: number; LD: number } | null>(null);
+	const [compareResultB, setCompareResultB] = createSignal<{ CL: number; CD: number; CM: number; LD: number } | null>(null);
+	const [compareAnalyzing, setCompareAnalyzing] = createSignal(false);
 
 	// Filter candidates to exclude current airfoil (for blend mode)
 	const blendCandidates = createMemo(() => {
@@ -2173,29 +2311,95 @@ export function DesignTab() {
 		setCompareFocus(focus);
 	};
 
-	// Toggle lock state for A or B
-	const handleCompareLockToggle = (which: "a" | "b") => {
+	// Toggle lock state for A or B, and fetch full data from DB when locking
+	const handleCompareLockToggle = async (which: "a" | "b") => {
 		if (which === "a") {
 			const wasLocked = compareLockedA();
-			setCompareLockedA(!wasLocked);
-			// If we just locked A and B is not locked, switch focus to B
-			if (!wasLocked && !compareLockedB()) {
-				setCompareFocus("b");
+			if (!wasLocked) {
+				// Locking A - fetch full airfoil data
+				const airfoil = compareAirfoil1();
+				if (airfoil) {
+					setStatusMessage(`Loading ${airfoil.name} data...`);
+					try {
+						// Fetch full data from database
+						let fullAirfoil = await getAirfoilByIdAsync(airfoil.id);
+						if (!fullAirfoil) {
+							fullAirfoil = airfoil; // Use what we have
+						}
+						// Ensure Kulfan parameters exist
+						if (!fullAirfoil.kulfan && fullAirfoil.coordinates) {
+							setStatusMessage(`Fitting Kulfan params for ${fullAirfoil.name}...`);
+							const kulfan = coordinatesToKulfan(fullAirfoil.coordinates);
+							fullAirfoil = { ...fullAirfoil, kulfan };
+						}
+						setCompareAirfoilFullA(fullAirfoil);
+						setCompareAirfoil1(fullAirfoil); // Update display too
+						setStatusMessage(`Locked A: ${fullAirfoil.name}`);
+					} catch (err) {
+						setStatusMessage(`Error loading ${airfoil.name}: ${err}`);
+						return;
+					}
+				}
+				setCompareLockedA(true);
+				// Clear previous result
+				setCompareResultA(null);
+				// If B is not locked, switch focus to B
+				if (!compareLockedB()) {
+					setCompareFocus("b");
+				}
+			} else {
+				// Unlocking A
+				setCompareLockedA(false);
+				setCompareAirfoilFullA(null);
+				setCompareResultA(null);
 			}
 		} else {
 			const wasLocked = compareLockedB();
-			setCompareLockedB(!wasLocked);
-			// If we just locked B and A is not locked, switch focus to A
-			if (!wasLocked && !compareLockedA()) {
-				setCompareFocus("a");
+			if (!wasLocked) {
+				// Locking B - fetch full airfoil data
+				const airfoil = compareAirfoil2();
+				if (airfoil) {
+					setStatusMessage(`Loading ${airfoil.name} data...`);
+					try {
+						// Fetch full data from database
+						let fullAirfoil = await getAirfoilByIdAsync(airfoil.id);
+						if (!fullAirfoil) {
+							fullAirfoil = airfoil; // Use what we have
+						}
+						// Ensure Kulfan parameters exist
+						if (!fullAirfoil.kulfan && fullAirfoil.coordinates) {
+							setStatusMessage(`Fitting Kulfan params for ${fullAirfoil.name}...`);
+							const kulfan = coordinatesToKulfan(fullAirfoil.coordinates);
+							fullAirfoil = { ...fullAirfoil, kulfan };
+						}
+						setCompareAirfoilFullB(fullAirfoil);
+						setCompareAirfoil2(fullAirfoil); // Update display too
+						setStatusMessage(`Locked B: ${fullAirfoil.name}`);
+					} catch (err) {
+						setStatusMessage(`Error loading ${airfoil.name}: ${err}`);
+						return;
+					}
+				}
+				setCompareLockedB(true);
+				// Clear previous result
+				setCompareResultB(null);
+				// If A is not locked, switch focus to A
+				if (!compareLockedA()) {
+					setCompareFocus("a");
+				}
+			} else {
+				// Unlocking B
+				setCompareLockedB(false);
+				setCompareAirfoilFullB(null);
+				setCompareResultB(null);
 			}
 		}
 	};
 
 	// Run analysis on both locked airfoils
 	const handleCompareRunAnalysis = async (type: "quick" | "polar") => {
-		const airfoilA = compareAirfoil1();
-		const airfoilB = compareAirfoil2();
+		const airfoilA = compareAirfoilFullA() || compareAirfoil1();
+		const airfoilB = compareAirfoilFullB() || compareAirfoil2();
 		
 		if (!airfoilA || !airfoilB) {
 			setStatusMessage("Both airfoils must be selected");
@@ -2207,18 +2411,121 @@ export function DesignTab() {
 			return;
 		}
 		
-		// Run analysis on both
+		// Check that both have required data
+		const aHasData = airfoilA.kulfan || airfoilA.coordinates;
+		const bHasData = airfoilB.kulfan || airfoilB.coordinates;
+		if (!aHasData || !bHasData) {
+			setStatusMessage("Missing airfoil data - try re-locking");
+			return;
+		}
+		
+		setCompareAnalyzing(true);
+		const settings = state.analysisSettings;
+		
 		if (type === "quick") {
 			setStatusMessage(`Analyzing ${airfoilA.name} and ${airfoilB.name}...`);
-			// For now, just run quick analysis on both sequentially
-			// TODO: Could show side-by-side results in a dedicated view
-			selectAirfoil(airfoilA);
-			runQuickAnalysis();
+			
+			try {
+				// Import analysis service
+				const { getAnalysisService } = await import("../../analysis");
+				const service = getAnalysisService();
+				const alpha = 5; // Default alpha for quick analysis
+				
+				// Analyze A
+				let resultA: { CL: number; CD: number; CM: number } | null = null;
+				try {
+					if (airfoilA.kulfan) {
+						resultA = await service.analyze(airfoilA, alpha, settings.Re);
+					} else if (airfoilA.coordinates) {
+						// Use XFOIL as fallback
+						const xfoil = new XfoilWrapper();
+						const xResult = await xfoil.analyze(airfoilA, {
+							alpha,
+							Re: settings.Re,
+							Mach: settings.Mach,
+							Ncrit: settings.Ncrit,
+						});
+						resultA = { CL: xResult.CL, CD: xResult.CD, CM: xResult.CM };
+					}
+					if (resultA) {
+						setCompareResultA({
+							CL: resultA.CL,
+							CD: resultA.CD,
+							CM: resultA.CM,
+							LD: resultA.CL / resultA.CD,
+						});
+					}
+				} catch (errA) {
+					const msg = errA instanceof Error ? errA.message : String(errA);
+					setStatusMessage("Error analyzing " + airfoilA.name + ": " + msg);
+				}
+				
+				// Analyze B
+				let resultB: { CL: number; CD: number; CM: number } | null = null;
+				try {
+					if (airfoilB.kulfan) {
+						resultB = await service.analyze(airfoilB, alpha, settings.Re);
+					} else if (airfoilB.coordinates) {
+						// Use XFOIL as fallback
+						const xfoil = new XfoilWrapper();
+						const xResult = await xfoil.analyze(airfoilB, {
+							alpha,
+							Re: settings.Re,
+							Mach: settings.Mach,
+							Ncrit: settings.Ncrit,
+						});
+						resultB = { CL: xResult.CL, CD: xResult.CD, CM: xResult.CM };
+					}
+					if (resultB) {
+						setCompareResultB({
+							CL: resultB.CL,
+							CD: resultB.CD,
+							CM: resultB.CM,
+							LD: resultB.CL / resultB.CD,
+						});
+					}
+				} catch (errB) {
+					const msg = errB instanceof Error ? errB.message : String(errB);
+					setStatusMessage("Error analyzing " + airfoilB.name + ": " + msg);
+				}
+				
+				if (resultA && resultB) {
+					const ldA = resultA.CL / resultA.CD;
+					const ldB = resultB.CL / resultB.CD;
+					const diffLD = (ldB - ldA).toFixed(1);
+					setStatusMessage("Done! A: L/D=" + ldA.toFixed(1) + ", B: L/D=" + ldB.toFixed(1) + " (diff " + diffLD + ")");
+				}
+			} catch (err) {
+				const msg = err instanceof Error ? err.message : String(err);
+				setStatusMessage("Analysis failed: " + msg);
+			}
 		} else {
-			setStatusMessage(`Generating polars for ${airfoilA.name} and ${airfoilB.name}...`);
-			selectAirfoil(airfoilA);
-			runPolarAnalysis();
+			// Polar analysis - run on A first, add to comparison, then do B
+			setStatusMessage("Generating polar for " + airfoilA.name + "...");
+			
+			try {
+				// Select A and run polar
+				selectAirfoil(airfoilA);
+				await runPolarAnalysis();
+				
+				// Add A's polar to comparison
+				addPolarToComparison();
+				
+				// Now run polar for B
+				setStatusMessage("Generating polar for " + airfoilB.name + "...");
+				selectAirfoil(airfoilB);
+				await runPolarAnalysis();
+				
+				// Switch to Analysis tab to see comparison
+				setActiveTab("analysis");
+				setStatusMessage("Polars ready! View comparison in Analysis tab.");
+			} catch (err) {
+				const msg = err instanceof Error ? err.message : String(err);
+				setStatusMessage("Polar generation failed: " + msg);
+			}
 		}
+		
+		setCompareAnalyzing(false);
 	};
 
 	const originalAirfoil = () => state.selectedAirfoil;
@@ -2286,10 +2593,14 @@ export function DesignTab() {
 				setComparePickerIndex(bIdx);
 				setCompareAirfoil2(candidates[bIdx]);
 				
-				// Start with focus on A, both unlocked
+				// Start with focus on A, both unlocked, clear previous state
 				setCompareFocus("a");
 				setCompareLockedA(false);
 				setCompareLockedB(false);
+				setCompareAirfoilFullA(null);
+				setCompareAirfoilFullB(null);
+				setCompareResultA(null);
+				setCompareResultB(null);
 			}
 		}
 	};
@@ -2582,6 +2893,14 @@ export function DesignTab() {
 				onSave={handleSave}
 				onAnalyze={handleAnalyze}
 				onDiscard={handleDiscard}
+				// Compare mode props
+				compareAirfoilA={compareAirfoilFullA() || compareAirfoil1()}
+				compareAirfoilB={compareAirfoilFullB() || compareAirfoil2()}
+				compareLockedA={compareLockedA()}
+				compareLockedB={compareLockedB()}
+				compareResultA={compareResultA()}
+				compareResultB={compareResultB()}
+				compareAnalyzing={compareAnalyzing()}
 			/>
 		),
 	};
