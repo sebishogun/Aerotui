@@ -21,7 +21,6 @@ import {
 	showPolarPlot,
 } from "../visualization/xfoil-graphics";
 import { CommandMode } from "./components/CommandMode";
-import { CommandPalette } from "./components/CommandPalette";
 import { HelpOverlay } from "./components/HelpOverlay";
 import { Layout } from "./components/Layout";
 import { SettingsOverlay } from "./components/SettingsOverlay";
@@ -31,7 +30,6 @@ import {
 	addPolarToComparison,
 	clearComparisonPolars,
 	closeCommandMode,
-	closeCommandPalette,
 	closeExport,
 	closeHelp,
 	closeSettings,
@@ -60,7 +58,6 @@ import {
 	setStatusMessage,
 	setViscousMode,
 	state,
-	toggleCommandPalette,
 	toggleHelp,
 	toggleShowAllPoints,
 } from "./stores/appStore";
@@ -170,7 +167,6 @@ function AnalysisSettingsPanel() {
 		if (
 			state.settingsOpen ||
 			state.helpOpen ||
-			state.commandPaletteOpen ||
 			state.exportOpen
 		) {
 			return;
@@ -567,7 +563,6 @@ function AnalysisTab() {
 		if (
 			state.settingsOpen ||
 			state.helpOpen ||
-			state.commandPaletteOpen ||
 			state.exportOpen
 		) {
 			return;
@@ -954,10 +949,7 @@ export function App() {
 				closeCommandMode();
 				return;
 			}
-			if (state.commandPaletteOpen) {
-				closeCommandPalette();
-				return;
-			}
+
 			if (state.helpOpen) {
 				closeHelp();
 				return;
@@ -975,7 +967,6 @@ export function App() {
 		// Don't process other keys when overlays are open
 		if (
 			state.commandModeOpen ||
-			state.commandPaletteOpen ||
 			state.helpOpen ||
 			state.settingsOpen ||
 			state.exportOpen
@@ -1108,16 +1099,11 @@ export function App() {
 				}
 				break;
 
-			// [Shift+G] Command palette OR go-to-last in browser
+			// [Shift+G] Go-to-last in browser (handled by AirfoilBrowser)
 			// Note: lowercase 'g' is left to components (browser=gg, git=lazygit)
 			case "G":
-				if (state.focusedPanel === "browser") {
-					// Let browser handle G (go to last item) - do nothing here
-					// The AirfoilBrowser component handles this
-				} else {
-					// Elsewhere: open command palette
-					toggleCommandPalette();
-				}
+				// Let browser handle G (go to last item) - do nothing here
+				// The AirfoilBrowser component handles this
 				break;
 
 			// XFOIL Graphics: [Shift+O] for geometry, [Shift+C] for Cp
@@ -1197,10 +1183,6 @@ export function App() {
 			cleanupAndExit(renderer, 0);
 		}
 
-		// Ctrl+P for command palette
-		if (key.ctrl && key.name === "p") {
-			toggleCommandPalette();
-		}
 	});
 
 	// Get current tab content
@@ -1210,9 +1192,6 @@ export function App() {
 	const overlay = createMemo(() => {
 		if (state.helpOpen) {
 			return <HelpOverlay />;
-		}
-		if (state.commandPaletteOpen) {
-			return <CommandPalette />;
 		}
 		if (state.settingsOpen) {
 			return <SettingsOverlay />;
@@ -1237,7 +1216,6 @@ export function App() {
 				<CommandMode
 					onClose={closeCommandMode}
 					onQuit={() => cleanupAndExit(renderer, 0)}
-					onOpenPalette={toggleCommandPalette}
 				/>
 			</Show>
 		</>

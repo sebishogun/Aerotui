@@ -10,10 +10,10 @@ import {
 	cycleFocusLeft,
 	cycleFocusRight,
 	nextTab,
+	openCommandMode,
 	prevTab,
 	setActiveTab,
 	state,
-	toggleCommandPalette,
 	toggleHelp,
 } from "../stores/appStore";
 
@@ -109,10 +109,10 @@ export function useNavigation(options: NavigationOptions = {}) {
 				cycleFocusRight();
 				break;
 
-			// Command palette (Ctrl+P only - 'g' conflicts with go-to-top in lists)
+			// Command mode (Ctrl+P opens it like Ctrl+: would)
 			case "p":
 				if (key.ctrl) {
-					toggleCommandPalette();
+					openCommandMode();
 				}
 				break;
 

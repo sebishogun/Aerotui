@@ -54,7 +54,6 @@ function AirfoilPreview() {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
-			state.commandPaletteOpen ||
 			state.exportOpen
 		)
 			return;

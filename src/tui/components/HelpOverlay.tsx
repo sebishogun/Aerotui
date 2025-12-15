@@ -48,7 +48,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 	{
 		title: "Commands",
 		bindings: [
-			{ key: "Ctrl+p", description: "Open command palette" },
+			{ key: ":", description: "Open command mode" },
 			{ key: "Ctrl+s", description: "Open settings" },
 			{ key: "/", description: "Search/filter" },
 			{ key: "?", description: "Toggle help" },

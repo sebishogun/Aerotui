@@ -521,13 +521,13 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 const CATEGORY_COLORS: Record<string, string> = {
-	nav: "#00aaff",
-	analysis: "#00ff88",
-	settings: "#ff8800",
-	compare: "#ff00ff",
-	xfoil: "#ffff00",
-	file: "#00ffff",
-	app: "#888888",
+	nav: "#60a5fa",      // Blue
+	analysis: "#34d399", // Green
+	settings: "#fbbf24", // Amber
+	compare: "#c084fc",  // Purple
+	xfoil: "#f472b6",    // Pink
+	file: "#22d3ee",     // Cyan
+	app: "#9ca3af",      // Gray
 };
 
 // =============================================================================
@@ -583,7 +583,6 @@ function filterCommands(query: string): CommandDef[] {
 interface CommandModeProps {
 	onClose: () => void;
 	onQuit: () => void;
-	onOpenPalette: () => void;
 }
 
 export function CommandMode(props: CommandModeProps) {
@@ -673,8 +672,20 @@ export function CommandMode(props: CommandModeProps) {
 	const executeCommand = () => {
 		const { command, args } = parsed();
 		
+		// If no command typed, execute the selected command from the list
 		if (!command) {
-			props.onClose();
+			const selected = selectedCommand();
+			if (selected) {
+				// Add to history
+				const historyEntry = `:${selected.name}`;
+				const newHistory = [historyEntry, ...history().filter(h => h !== historyEntry)].slice(0, 50);
+				setHistory(newHistory);
+				setHistoryIndex(-1);
+				setError(null);
+				selected.action([], props.onClose, props.onQuit);
+			} else {
+				props.onClose();
+			}
 			return;
 		}
 		
@@ -796,28 +807,28 @@ export function CommandMode(props: CommandModeProps) {
 	return (
 		<box
 			position="absolute"
-			top="15%"
-			left="15%"
-			width="70%"
+			top="12%"
+			left="12%"
+			width="76%"
 			height="auto"
-			maxHeight="70%"
+			maxHeight="76%"
 			zIndex={200}
 			border
-			borderColor="#00aaff"
-			backgroundColor="#0d0d1a"
+			borderColor="#7c3aed"
+			backgroundColor="#0f0f1f"
 			flexDirection="column"
 		>
 			{/* Header */}
 			<box
 				height={1}
-				backgroundColor="#1a1a2e"
+				backgroundColor="#7c3aed"
 				paddingLeft={2}
 				paddingRight={2}
 				flexDirection="row"
 				justifyContent="space-between"
 			>
-				<text fg="#00aaff" attributes={TextAttributes.BOLD}>Command Mode</text>
-				<text fg="#555555">j/k:navigate Tab:complete Enter:run Esc:close</text>
+				<text fg="#ffffff" attributes={TextAttributes.BOLD}>Command Mode</text>
+				<text fg="#e0e0ff">j/k:navigate  Tab:complete  Enter:run  Esc:close</text>
 			</box>
 			
 			{/* Input line */}
@@ -826,32 +837,34 @@ export function CommandMode(props: CommandModeProps) {
 				paddingLeft={2}
 				paddingRight={2}
 				paddingTop={1}
-				borderColor="#333333"
+				borderColor="#3b3b5c"
 				border={["bottom"]}
+				backgroundColor="#1a1a2e"
 				flexDirection="column"
 			>
 				<box flexDirection="row">
-					<text fg="#00ff88" attributes={TextAttributes.BOLD}>{input()}</text>
-					<text fg="#00ff88" attributes={TextAttributes.BOLD}>|</text>
+					<text fg="#a78bfa" attributes={TextAttributes.BOLD}>:</text>
+					<text fg="#22d3ee" attributes={TextAttributes.BOLD}>{input().slice(1)}</text>
+					<text fg="#22d3ee" attributes={TextAttributes.BOLD}>█</text>
 					<box flexGrow={1} />
 					<Show when={selectedCommand()?.hasArgs}>
-						<text fg="#666666">{selectedCommand()?.argHint}</text>
+						<text fg="#8b8baa">{selectedCommand()?.argHint}</text>
 					</Show>
 				</box>
 				<Show when={error()}>
-					<text fg="#ff4444">{error()}</text>
+					<text fg="#f87171">{error()}</text>
 				</Show>
 			</box>
 			
 			{/* Scroll up indicator */}
 			<Show when={canScrollUp()}>
-				<box height={1} paddingLeft={2}>
-					<text fg="#555555">{"  ▲ more above"}</text>
+				<box height={1} paddingLeft={2} backgroundColor="#0f0f1f">
+					<text fg="#6366f1">{"  ▲ more above"}</text>
 				</box>
 			</Show>
 			
 			{/* Command list with category headers */}
-			<box flexDirection="column" paddingLeft={1} paddingRight={1}>
+			<box flexDirection="column" paddingLeft={1} paddingRight={1} backgroundColor="#0f0f1f">
 				<For each={visibleItems()}>
 					{(item) => {
 						if (item.type === "header") {
@@ -859,7 +872,7 @@ export function CommandMode(props: CommandModeProps) {
 							return (
 								<box height={1} paddingLeft={1} paddingTop={1}>
 									<text fg={catColor} attributes={TextAttributes.BOLD}>
-										{"─── "}{item.label}{" ───"}
+										{"━━━ "}{item.label}{" ━━━"}
 									</text>
 								</box>
 							);
@@ -868,27 +881,28 @@ export function CommandMode(props: CommandModeProps) {
 						const cmd = item.cmd;
 						const itemIndex = flatList().indexOf(item);
 						const isSelected = () => itemIndex === selectedIndex();
+						const catColor = CATEGORY_COLORS[cmd.category] || "#888888";
 						
 						return (
 							<box
 								height={1}
 								paddingLeft={2}
 								paddingRight={1}
-								backgroundColor={isSelected() ? "#1a3a5a" : "transparent"}
+								backgroundColor={isSelected() ? "#3730a3" : "transparent"}
 								flexDirection="row"
 								alignItems="center"
 							>
-								<text fg={isSelected() ? "#00aaff" : "#444444"}>
-									{isSelected() ? ">" : " "}
+								<text fg={isSelected() ? "#fbbf24" : "#4b5563"}>
+									{isSelected() ? "▸" : " "}
 								</text>
-								<text fg={isSelected() ? "#ffffff" : "#cccccc"} attributes={isSelected() ? TextAttributes.BOLD : 0}>
-									:{cmd.name}
+								<text fg={isSelected() ? "#fbbf24" : catColor} attributes={isSelected() ? TextAttributes.BOLD : 0}>
+									{" :"}{cmd.name}
 								</text>
 								<Show when={cmd.aliases.length > 0 && cmd.aliases[0] !== cmd.name}>
-									<text fg="#555555">{" "}:{cmd.aliases[0]}</text>
+									<text fg={isSelected() ? "#a78bfa" : "#6b7280"}>{" "}:{cmd.aliases[0]}</text>
 								</Show>
-								<text fg="#555555">{" - "}</text>
-								<text fg="#777777">{cmd.description}</text>
+								<text fg={isSelected() ? "#818cf8" : "#4b5563"}>{" — "}</text>
+								<text fg={isSelected() ? "#e0e7ff" : "#9ca3af"}>{cmd.description}</text>
 								<box flexGrow={1} />
 							</box>
 						);
@@ -897,15 +911,15 @@ export function CommandMode(props: CommandModeProps) {
 				
 				<Show when={filteredCommands().length === 0}>
 					<box paddingLeft={2} paddingTop={1}>
-						<text fg="#666666">No matching commands</text>
+						<text fg="#6b7280">No matching commands</text>
 					</box>
 				</Show>
 			</box>
 			
 			{/* Scroll down indicator */}
 			<Show when={canScrollDown()}>
-				<box height={1} paddingLeft={2}>
-					<text fg="#555555">{"  ▼ more below"}</text>
+				<box height={1} paddingLeft={2} backgroundColor="#0f0f1f">
+					<text fg="#6366f1">{"  ▼ more below"}</text>
 				</box>
 			</Show>
 			
@@ -915,26 +929,27 @@ export function CommandMode(props: CommandModeProps) {
 				paddingLeft={2}
 				paddingRight={2}
 				paddingTop={1}
-				borderColor="#333333"
+				borderColor="#3b3b5c"
 				border={["top"]}
+				backgroundColor="#1a1a2e"
 				flexDirection="row"
 				justifyContent="space-between"
 			>
 				<box flexDirection="row" gap={2}>
 					<Show when={state.selectedAirfoil}>
-						<text fg="#00ff88">{state.selectedAirfoil?.name}</text>
+						<text fg="#34d399">{state.selectedAirfoil?.name}</text>
 					</Show>
 					<Show when={!state.selectedAirfoil}>
-						<text fg="#666666">(no airfoil)</text>
+						<text fg="#6b7280">(no airfoil)</text>
 					</Show>
 					<Show when={state.currentPolar}>
-						<text fg="#888888">| polar ready</text>
+						<text fg="#60a5fa">│ polar ready</text>
 					</Show>
 					<Show when={state.comparisonPolars.length > 0}>
-						<text fg="#ff00ff">| {state.comparisonPolars.length} comparing</text>
+						<text fg="#c084fc">│ {state.comparisonPolars.length} comparing</text>
 					</Show>
 				</box>
-				<text fg="#444444">{filteredCommands().length} commands | Re={state.analysisSettings.Re >= 1e6 ? `${(state.analysisSettings.Re/1e6).toFixed(1)}M` : `${(state.analysisSettings.Re/1e3).toFixed(0)}k`}</text>
+				<text fg="#6b7280">{filteredCommands().length} commands │ Re={state.analysisSettings.Re >= 1e6 ? `${(state.analysisSettings.Re/1e6).toFixed(1)}M` : `${(state.analysisSettings.Re/1e3).toFixed(0)}k`}</text>
 			</box>
 		</box>
 	);

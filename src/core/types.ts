@@ -461,8 +461,6 @@ export interface AppState {
 	vspModel: VSPModel | null;
 	/** Search/filter text */
 	searchQuery: string;
-	/** Command palette open */
-	commandPaletteOpen: boolean;
 	/** Help overlay open */
 	helpOpen: boolean;
 	/** Global search overlay open (double-shift) */

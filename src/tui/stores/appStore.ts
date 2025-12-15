@@ -90,7 +90,7 @@ const initialState: AppState = {
 	currentBLData: null,
 	vspModel: null,
 	searchQuery: "",
-	commandPaletteOpen: false,
+
 	helpOpen: false,
 	globalSearchOpen: false,
 	settingsOpen: false,
@@ -364,18 +364,6 @@ export function setVSPModel(model: VSPModel | null): void {
 
 export function setSearchQuery(query: string): void {
 	setState("searchQuery", query);
-}
-
-export function toggleCommandPalette(): void {
-	setState("commandPaletteOpen", !state.commandPaletteOpen);
-}
-
-export function openCommandPalette(): void {
-	setState("commandPaletteOpen", true);
-}
-
-export function closeCommandPalette(): void {
-	setState("commandPaletteOpen", false);
 }
 
 export function toggleHelp(): void {
