@@ -159,10 +159,43 @@ src/
 
 ## State Management Pattern
 
-Overlay guard (prevents keyboard conflicts):
+### CRITICAL: Overlay Keyboard Guard Pattern
+
+**Every component with `useKeyboard` MUST check for ALL overlay states at the start of the handler to prevent keyboard events from leaking through to underlying views.**
+
 ```typescript
-if (state.settingsOpen || state.helpOpen || state.commandPaletteOpen || state.exportOpen) return;
+useKeyboard((key) => {
+  // REQUIRED: Block when ANY overlay/modal is open
+  if (
+    state.commandModeOpen ||      // Command mode (:)
+    state.commandPaletteOpen ||   // Command palette (Ctrl+P)
+    state.settingsOpen ||         // Settings overlay (Ctrl+S)
+    state.helpOpen ||             // Help overlay (?)
+    state.exportOpen              // Export dialog (e)
+  ) return;
+
+  // Rest of keyboard handling...
+});
 ```
+
+**Why this matters:**
+- Multiple components can have `useKeyboard` hooks
+- ALL hooks receive ALL key events
+- Without this guard, pressing `j` in command mode would ALSO move the airfoil browser
+- This is a persistent architectural issue - ALWAYS add this guard
+
+**When adding new overlays:**
+1. Add a new boolean to `AppState` in `src/core/types.ts`
+2. Add the state check to ALL `useKeyboard` handlers across the codebase
+3. Update the guard in `App.tsx` global handler too
+
+**Files that need the guard updated when adding overlays:**
+- `src/tui/App.tsx` (global keyboard handler)
+- `src/tui/components/AirfoilBrowser.tsx`
+- `src/tui/tabs/AirfoilsTab.tsx`
+- `src/tui/tabs/DesignTab.tsx` (2 handlers)
+- `src/tui/tabs/VaultTab.tsx` (2 handlers)
+- `src/tui/tabs/GitTab.tsx` (2 handlers)
 
 ---
 

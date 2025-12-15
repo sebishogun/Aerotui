@@ -213,6 +213,7 @@ function GitStatusPanel(props: {
 	useKeyboard((key) => {
 		// Block when overlays are open
 		if (
+			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
 			state.commandPaletteOpen ||
@@ -477,6 +478,7 @@ export function GitTab() {
 	useKeyboard((key) => {
 		// Block when overlays are open
 		if (
+			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
 			state.commandPaletteOpen ||

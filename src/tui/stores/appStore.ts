@@ -61,6 +61,22 @@ const [displayState, setDisplayState] = createStore<DisplayState>({
 });
 
 // =============================================================================
+// Batch Selection State (for multi-select in browser)
+// =============================================================================
+
+interface BatchState {
+	selectedAirfoils: Set<string>; // Set of airfoil IDs
+	batchMode: boolean;
+	batchProgress: { current: number; total: number } | null;
+}
+
+const [batchState, setBatchState] = createStore<BatchState>({
+	selectedAirfoils: new Set(),
+	batchMode: false,
+	batchProgress: null,
+});
+
+// =============================================================================
 // Initial State
 // =============================================================================
 
@@ -95,6 +111,8 @@ const initialState: AppState = {
 		includeHeader: true,
 		precision: 6,
 	},
+	comparisonPolars: [],
+	commandModeOpen: false,
 };
 
 // =============================================================================
@@ -195,6 +213,141 @@ export function setCurrentResult(result: AeroResult | null): void {
 
 export function setCurrentCp(cp: CpDistribution | null): void {
 	setState("currentCp", cp);
+}
+
+// =============================================================================
+// Polar Comparison Actions
+// =============================================================================
+
+/** Maximum number of polars that can be compared at once */
+const MAX_COMPARISON_POLARS = 5;
+
+/** Colors for comparison polars (first is primary, rest are comparison) */
+export const POLAR_COLORS = [
+	"#00ff88", // Green - primary/current polar
+	"#00aaff", // Blue
+	"#ff8800", // Orange
+	"#ff00ff", // Magenta
+	"#ffff00", // Yellow
+	"#00ffff", // Cyan
+] as const;
+
+/**
+ * Add current polar to comparison set
+ * Returns false if polar already exists or limit reached
+ */
+export function addPolarToComparison(polar?: Polar): boolean {
+	const p = polar ?? state.currentPolar;
+	if (!p) return false;
+	
+	// Check if already in comparison (by airfoil name + Re + source)
+	const exists = state.comparisonPolars.some(
+		(cp) =>
+			cp.airfoil.name === p.airfoil.name &&
+			cp.Re === p.Re &&
+			cp.source === p.source
+	);
+	if (exists) {
+		setStatusMessage(`${p.airfoil.name} already in comparison`);
+		return false;
+	}
+	
+	// Check limit
+	if (state.comparisonPolars.length >= MAX_COMPARISON_POLARS) {
+		setStatusMessage(`Max ${MAX_COMPARISON_POLARS} polars in comparison`);
+		return false;
+	}
+	
+	setState("comparisonPolars", [...state.comparisonPolars, p]);
+	setStatusMessage(`Added ${p.airfoil.name} to comparison (${state.comparisonPolars.length}/${MAX_COMPARISON_POLARS})`);
+	return true;
+}
+
+/**
+ * Remove a polar from comparison by index
+ */
+export function removePolarFromComparison(index: number): void {
+	if (index < 0 || index >= state.comparisonPolars.length) return;
+	
+	const removed = state.comparisonPolars[index];
+	setState(
+		"comparisonPolars",
+		state.comparisonPolars.filter((_, i) => i !== index)
+	);
+	setStatusMessage(`Removed ${removed.airfoil.name} from comparison`);
+}
+
+/**
+ * Clear all comparison polars
+ */
+export function clearComparisonPolars(): void {
+	setState("comparisonPolars", []);
+	setStatusMessage("Comparison cleared");
+}
+
+/**
+ * Get comparison polars
+ */
+export function getComparisonPolars(): Polar[] {
+	return state.comparisonPolars;
+}
+
+// =============================================================================
+// Batch Selection Actions
+// =============================================================================
+
+/**
+ * Toggle batch selection mode
+ */
+export function toggleBatchMode(): void {
+	setBatchState("batchMode", !batchState.batchMode);
+	if (!batchState.batchMode) {
+		// Clear selection when exiting batch mode
+		setBatchState("selectedAirfoils", new Set());
+	}
+	setStatusMessage(batchState.batchMode ? "Batch mode ON - Space to select, Shift+P to analyze all" : "Batch mode OFF");
+}
+
+/**
+ * Toggle selection of an airfoil in batch mode
+ */
+export function toggleBatchSelect(airfoilId: string): void {
+	const current = batchState.selectedAirfoils;
+	const newSet = new Set(current);
+	if (newSet.has(airfoilId)) {
+		newSet.delete(airfoilId);
+	} else {
+		newSet.add(airfoilId);
+	}
+	setBatchState("selectedAirfoils", newSet);
+}
+
+/**
+ * Check if an airfoil is batch-selected
+ */
+export function isBatchSelected(airfoilId: string): boolean {
+	return batchState.selectedAirfoils.has(airfoilId);
+}
+
+/**
+ * Get batch selection state
+ */
+export function getBatchState() {
+	return batchState;
+}
+
+/**
+ * Clear batch selection
+ */
+export function clearBatchSelection(): void {
+	setBatchState("selectedAirfoils", new Set());
+}
+
+/**
+ * Get count of batch-selected airfoils
+ */
+export function getBatchSelectionCount(): number {
+	return batchState.selectedAirfoils.size;
 }
 
 // =============================================================================
@@ -307,6 +460,28 @@ export function openExport(): void {
 
 export function closeExport(): void {
 	setState("exportOpen", false);
+}
+
+// =============================================================================
+// Command Mode Actions
+// =============================================================================
+
+export function openCommandMode(): void {
+	setState("commandModeOpen", true);
+	setInputMode(true);
+}
+
+export function closeCommandMode(): void {
+	setState("commandModeOpen", false);
+	setInputMode(false);
+}
+
+export function toggleCommandMode(): void {
+	if (state.commandModeOpen) {
+		closeCommandMode();
+	} else {
+		openCommandMode();
+	}
 }
 
 // =============================================================================
@@ -702,6 +877,139 @@ export async function runPolarAnalysis(): Promise<void> {
 	}
 }
 
+/**
+ * Run batch polar analysis on multiple airfoils
+ * Generates polars for all batch-selected airfoils and adds them to comparison
+ */
+export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> {
+	if (airfoils.length === 0) {
+		setStatusMessage("No airfoils selected for batch analysis");
+		return;
+	}
+
+	if (state.loading) {
+		setStatusMessage("Analysis already in progress");
+		return;
+	}
+
+	const settings = state.analysisSettings;
+	const total = airfoils.length;
+	let completed = 0;
+	let failed = 0;
+	const results: Polar[] = [];
+
+	setLoading(true);
+	setBatchState("batchProgress", { current: 0, total });
+	setStatusMessage(`Batch analysis: 0/${total} airfoils...`);
+
+	for (const airfoil of airfoils) {
+		try {
+			setBatchState("batchProgress", { current: completed, total });
+			setStatusMessage(`Analyzing ${airfoil.name} (${completed + 1}/${total})...`);
+
+			let processedAirfoil = airfoil;
+
+			// Fit Kulfan if needed for NeuralFoil
+			if (settings.engine === "neuralfoil" && !airfoil.kulfan && airfoil.coordinates) {
+				const { coordinatesToKulfan } = await import("../../core/airfoil");
+				const kulfan = coordinatesToKulfan(airfoil.coordinates);
+				processedAirfoil = { ...airfoil, kulfan };
+			}
+
+			let polar: Polar;
+
+			if (settings.engine === "xfoil") {
+				const xfoil = new XfoilWrapper();
+				const xResult = await xfoil.generatePolar(
+					processedAirfoil,
+					{
+						start: settings.alphaMin,
+						end: settings.alphaMax,
+						step: settings.alphaStep,
+					},
+					settings.Re,
+					{ Mach: settings.Mach, Ncrit: settings.Ncrit },
+				);
+
+				polar = {
+					airfoil: processedAirfoil,
+					Re: settings.Re,
+					Mach: settings.Mach,
+					Ncrit: settings.Ncrit,
+					points: xResult.points.map((p) => ({
+						alpha: p.alpha,
+						CL: p.CL,
+						CD: p.CD,
+						CM: p.CM,
+						Top_Xtr: p.Top_Xtr,
+						Bot_Xtr: p.Bot_Xtr,
+						source: "xfoil" as const,
+						converged: p.converged,
+						CDp: p.CDp,
+					})),
+					source: "xfoil",
+					timestamp: new Date(),
+				};
+			} else {
+				const service = getAnalysisService();
+				polar = await service.generatePolar(
+					processedAirfoil,
+					{
+						start: settings.alphaMin,
+						end: settings.alphaMax,
+						step: settings.alphaStep,
+					},
+					settings.Re,
+					settings.Mach,
+				);
+			}
+
+			results.push(polar);
+			completed++;
+
+			// Auto-save to vault
+			if (vaultState.autoSavePolars && vaultState.initialized) {
+				try {
+					const vault = getVaultManager();
+					const stored = await vault.storePolar(polar, polar.airfoil.id, "batch");
+					setVaultState("storedPolars", [...vaultState.storedPolars, stored]);
+				} catch {
+					// Silently fail
+				}
+			}
+		} catch (err) {
+			failed++;
+			const errMsg = err instanceof Error ? err.message : "Unknown error";
+			console.error(`Batch analysis failed for ${airfoil.name}: ${errMsg}`);
+		}
+	}
+
+	// Set first result as current polar
+	if (results.length > 0) {
+		setCurrentPolar(results[0]);
+		
+		// Add all results to comparison (skip first since it's current)
+		clearComparisonPolars();
+		for (let i = 1; i < results.length && i < MAX_COMPARISON_POLARS; i++) {
+			setState("comparisonPolars", [...state.comparisonPolars, results[i]]);
+		}
+	}
+
+	// Clear batch mode
+	setBatchState("batchMode", false);
+	setBatchState("selectedAirfoils", new Set());
+	setBatchState("batchProgress", null);
+
+	setLoading(false);
+	setActiveTab("analysis");
+	
+	if (failed > 0) {
+		setStatusMessage(`Batch complete: ${completed}/${total} succeeded, ${failed} failed`);
+	} else {
+		setStatusMessage(`Batch complete: ${completed} polars generated and added to comparison`);
+	}
+}
+
 // =============================================================================
 // Export Functions
 // =============================================================================
@@ -770,8 +1078,8 @@ export function exportPolar(format?: ExportFormat): string | null {
 			case "json":
 				return JSON.stringify(polar, null, 2);
 
-			case "csv":
-			case "polar": {
+			case "csv": {
+				// Standard CSV with header
 				const lines = [
 					`# Polar for ${polar.airfoil.name}`,
 					`# Re = ${polar.Re.toExponential(2)}, Mach = ${polar.Mach}, Ncrit = ${polar.Ncrit}`,
@@ -788,6 +1096,32 @@ export function exportPolar(format?: ExportFormat): string | null {
 							p.Top_Xtr.toFixed(3),
 							p.Bot_Xtr.toFixed(3),
 						].join(","),
+					);
+				}
+				return lines.join("\n");
+			}
+
+			case "polar":
+			case "dat": {
+				// XFOIL-compatible polar format
+				const lines = [
+					"",
+					` XFOIL         Version 6.99`,
+					"",
+					` Calculated polar for: ${polar.airfoil.name}`,
+					"",
+					" 1 1 Reynolds number fixed          Mach number fixed         ",
+					"",
+					` xtrf =   1.000 (top)        1.000 (bottom)`,
+					` Mach =   ${polar.Mach.toFixed(3)}     Re =     ${(polar.Re / 1e6).toFixed(3)} e 6     Ncrit =   ${polar.Ncrit.toFixed(3)}`,
+					"",
+					"   alpha    CL        CD       CDp       CM     Top_Xtr  Bot_Xtr",
+					"  ------- -------- --------- --------- -------- -------- --------",
+				];
+				for (const p of polar.points) {
+					const CDp = p.CDp ?? p.CD * 0.7; // Approximate CDp if not available
+					lines.push(
+						`  ${p.alpha.toFixed(3).padStart(7)} ${p.CL.toFixed(4).padStart(8)} ${p.CD.toFixed(5).padStart(9)} ${CDp.toFixed(5).padStart(9)} ${p.CM.toFixed(4).padStart(8)} ${p.Top_Xtr.toFixed(4).padStart(8)} ${p.Bot_Xtr.toFixed(4).padStart(8)}`,
 					);
 				}
 				return lines.join("\n");
@@ -1058,5 +1392,5 @@ export function getDisplayState() {
 // Export Store
 // =============================================================================
 
-export { state, vaultState, displayState, DISPLAY_MODES };
+export { state, vaultState, displayState, batchState, DISPLAY_MODES };
 export default state;

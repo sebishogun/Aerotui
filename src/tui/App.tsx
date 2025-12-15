@@ -20,6 +20,7 @@ import {
 	showGeometry,
 	showPolarPlot,
 } from "../visualization/xfoil-graphics";
+import { CommandMode } from "./components/CommandMode";
 import { CommandPalette } from "./components/CommandPalette";
 import { HelpOverlay } from "./components/HelpOverlay";
 import { Layout } from "./components/Layout";
@@ -27,6 +28,9 @@ import { SettingsOverlay } from "./components/SettingsOverlay";
 import { StatusBar } from "./components/StatusBar";
 import { TabBar } from "./components/TabBar";
 import {
+	addPolarToComparison,
+	clearComparisonPolars,
+	closeCommandMode,
 	closeCommandPalette,
 	closeExport,
 	closeHelp,
@@ -34,14 +38,16 @@ import {
 	cycleDisplayMode,
 	cycleFocusLeft,
 	cycleFocusRight,
-	displayState,
 	exportAirfoil,
 	exportPolar,
 	getDisplayPoints,
 	nextTab,
+	openCommandMode,
 	openExport,
 	openSettings,
+	POLAR_COLORS,
 	prevTab,
+	removePolarFromComparison,
 	runPolarAnalysis,
 	runQuickAnalysis,
 	setActiveTab,
@@ -94,7 +100,7 @@ function cleanupAndExit(renderer: ReturnType<typeof useRenderer>, code: number):
 import { DesignTab } from "./tabs/DesignTab";
 import { GitTab } from "./tabs/GitTab";
 import { VaultTab } from "./tabs/VaultTab";
-import { cleanupTerminalBackground, initTerminalBackgroundSync } from "./terminalBackground";
+import { cleanupTerminalBackground } from "./terminalBackground";
 
 // =============================================================================
 // Analysis Settings Panel
@@ -436,6 +442,12 @@ function AnalysisTab() {
 	const loading = () => state.loading;
 	const settings = () => state.analysisSettings;
 	const displaySettings = () => state.polarDisplaySettings;
+	const comparisonPolars = () => state.comparisonPolars;
+	
+	// View mode: "table" for data table, "compare" for comparison view
+	const [viewMode, setViewMode] = createSignal<"table" | "compare">("table");
+	// Selected comparison polar index for removal
+	const [selectedCompareIdx, setSelectedCompareIdx] = createSignal(0);
 
 	// Get display points based on settings
 	const displayPoints = createMemo(() => getDisplayPoints());
@@ -480,6 +492,64 @@ function AnalysisTab() {
 			pointCount: pts.length,
 		};
 	});
+	
+	// Compute characteristics for all polars (current + comparison) for the comparison view
+	const allPolarStats = createMemo(() => {
+		const all: Array<{
+			polar: typeof polar extends () => infer T ? T : never;
+			color: string;
+			CLmax: number;
+			CLmaxAlpha: number;
+			LDmax: number;
+			LDmaxAlpha: number;
+			CDmin: number;
+		}> = [];
+		
+		const currentP = polar();
+		if (currentP && currentP.points.length > 0) {
+			const pts = currentP.points;
+			const CLmax = Math.max(...pts.map((pt) => pt.CL));
+			const CLmaxPt = pts.find((pt) => pt.CL === CLmax);
+			const LDs = pts.map((pt) => ({ ld: pt.CL / pt.CD, pt }));
+			const LDmax = Math.max(...LDs.map((d) => d.ld));
+			const LDmaxPt = LDs.find((d) => d.ld === LDmax)?.pt;
+			const CDmin = Math.min(...pts.map((pt) => pt.CD));
+			
+			all.push({
+				polar: currentP,
+				color: POLAR_COLORS[0],
+				CLmax,
+				CLmaxAlpha: CLmaxPt?.alpha ?? 0,
+				LDmax,
+				LDmaxAlpha: LDmaxPt?.alpha ?? 0,
+				CDmin,
+			});
+		}
+		
+		comparisonPolars().forEach((cp, i) => {
+			if (cp.points.length > 0) {
+				const pts = cp.points;
+				const CLmax = Math.max(...pts.map((pt) => pt.CL));
+				const CLmaxPt = pts.find((pt) => pt.CL === CLmax);
+				const LDs = pts.map((pt) => ({ ld: pt.CL / pt.CD, pt }));
+				const LDmax = Math.max(...LDs.map((d) => d.ld));
+				const LDmaxPt = LDs.find((d) => d.ld === LDmax)?.pt;
+				const CDmin = Math.min(...pts.map((pt) => pt.CD));
+				
+				all.push({
+					polar: cp,
+					color: POLAR_COLORS[(i + 1) % POLAR_COLORS.length],
+					CLmax,
+					CLmaxAlpha: CLmaxPt?.alpha ?? 0,
+					LDmax,
+					LDmaxAlpha: LDmaxPt?.alpha ?? 0,
+					CDmin,
+				});
+			}
+		});
+		
+		return all;
+	});
 
 	const formatPolarRow = (p: {
 		alpha: number;
@@ -508,13 +578,52 @@ function AnalysisTab() {
 			case "t":
 				toggleShowAllPoints();
 				break;
-			case "e":
+			
+			// Toggle comparison view with 'c'
+			case "c":
+				setViewMode(viewMode() === "table" ? "compare" : "table");
+				break;
+			
+			// Add current polar to comparison with '+' or '='
+			case "+":
+			case "=":
 				if (polar()) {
-					const content = exportPolar("csv");
-					if (content) {
-						// For now, just show status - later add file save dialog
-						// In a real app, we'd save to file
-					}
+					addPolarToComparison();
+				}
+				break;
+			
+			// Navigate comparison list in compare view
+			case "j":
+			case "down":
+				if (viewMode() === "compare" && comparisonPolars().length > 0) {
+					setSelectedCompareIdx(
+						Math.min(selectedCompareIdx() + 1, comparisonPolars().length - 1)
+					);
+				}
+				break;
+			case "k":
+			case "up":
+				if (viewMode() === "compare") {
+					setSelectedCompareIdx(Math.max(selectedCompareIdx() - 1, 0));
+				}
+				break;
+			
+			// Remove selected from comparison with '-' or 'backspace'
+			case "-":
+			case "backspace":
+				if (viewMode() === "compare" && comparisonPolars().length > 0) {
+					removePolarFromComparison(selectedCompareIdx());
+					setSelectedCompareIdx(
+						Math.min(selectedCompareIdx(), Math.max(0, comparisonPolars().length - 2))
+					);
+				}
+				break;
+			
+			// Clear all comparisons with Shift+X
+			case "X":
+				if (viewMode() === "compare") {
+					clearComparisonPolars();
+					setSelectedCompareIdx(0);
 				}
 				break;
 		}
@@ -524,11 +633,20 @@ function AnalysisTab() {
 		browser: <AnalysisSettingsPanel />,
 		main: (
 			<box padding={1} flexDirection="column">
+				{/* Header with view toggle */}
 				<box flexDirection="row" justifyContent="space-between">
-					<text fg="#00aaff" attributes={TextAttributes.BOLD}>
-						Polar Analysis {polar() ? `- ${polar()?.airfoil.name}` : ""}
+					<box flexDirection="row" gap={2}>
+						<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+							{viewMode() === "table" ? "Polar Analysis" : "Comparison"}
+							{polar() && viewMode() === "table" ? ` - ${polar()?.airfoil.name}` : ""}
+						</text>
+						<Show when={comparisonPolars().length > 0}>
+							<text fg="#ff8800">({comparisonPolars().length} comparing)</text>
+						</Show>
+					</box>
+					<text fg="#666666">
+						{viewMode() === "table" ? "[c]ompare [+]add" : "[c]table [-]remove [X]clear"}
 					</text>
-					<text fg="#666666">[t] toggle all points</text>
 				</box>
 				<box height={1} />
 
@@ -536,99 +654,219 @@ function AnalysisTab() {
 					<text fg="#ffff00">Generating polar ({settings().engine})...</text>
 				</Show>
 
-				<Show when={!loading() && polarInfo()}>
-					<text fg="#888888">
-						Re={polar()?.Re.toExponential(0)} M={polar()?.Mach} Ncrit=
-						{polar()?.Ncrit} | α={polarInfo()?.firstAlpha}° to{" "}
-						{polarInfo()?.lastAlpha}° |{settings().engine}
-					</text>
-					<box height={1} />
+				{/* TABLE VIEW */}
+				<Show when={!loading() && viewMode() === "table"}>
+					<Show when={polarInfo()}>
+						<text fg="#888888">
+							Re={polar()?.Re.toExponential(0)} M={polar()?.Mach} Ncrit=
+							{polar()?.Ncrit} | α={polarInfo()?.firstAlpha}° to{" "}
+							{polarInfo()?.lastAlpha}° |{settings().engine}
+						</text>
+						<box height={1} />
 
-					{/* Polar table header */}
-					<text fg="#666666">{"  α       CL       CD       CM      L/D"}</text>
-					<text fg="#444444">
-						{"─────────────────────────────────────────"}
-					</text>
+						{/* Polar table header */}
+						<text fg="#666666">{"  α       CL       CD       CM      L/D"}</text>
+						<text fg="#444444">
+							{"─────────────────────────────────────────"}
+						</text>
 
-					{/* Polar data points */}
-					<For each={displayPoints()}>
-						{(p) => <text fg="#ffffff">{formatPolarRow(p)}</text>}
-					</For>
+						{/* Polar data points */}
+						<For each={displayPoints()}>
+							{(p) => <text fg="#ffffff">{formatPolarRow(p)}</text>}
+						</For>
 
-					<Show
-						when={
-							displaySettings().maxPoints > 0 &&
-							polar() &&
-							(polar()?.points.length ?? 0) > displaySettings().maxPoints
-						}
-					>
-						<text fg="#666666">
-							... {(polar()?.points.length ?? 0) - displaySettings().maxPoints}{" "}
-							more (press 't' for all)
+						<Show
+							when={
+								displaySettings().maxPoints > 0 &&
+								polar() &&
+								(polar()?.points.length ?? 0) > displaySettings().maxPoints
+							}
+						>
+							<text fg="#666666">
+								... {(polar()?.points.length ?? 0) - displaySettings().maxPoints}{" "}
+								more (press 't' for all)
+							</text>
+						</Show>
+					</Show>
+
+					<Show when={!polar()}>
+						<text fg="#888888">No polar data available</text>
+						<box height={2} />
+						<text fg="#666666">Generate a polar:</text>
+						<text fg="#555555">1. Select an airfoil in the Airfoils tab</text>
+						<text fg="#555555">2. Configure settings in the left panel</text>
+						<text fg="#555555">3. Press 'p' to generate polar</text>
+						<box height={2} />
+						<text fg="#666666">Current settings:</text>
+						<text fg="#555555">• Engine: {settings().engine}</text>
+						<text fg="#555555">• Re: {settings().Re.toExponential(0)}</text>
+						<text fg="#555555">
+							• Viscous: {settings().viscous ? "Yes" : "No"}
+						</text>
+						<text fg="#555555">
+							• Alpha: {settings().alphaMin}° to {settings().alphaMax}° (Δ
+							{settings().alphaStep}°)
 						</text>
 					</Show>
 				</Show>
 
-				<Show when={!loading() && !polar()}>
-					<text fg="#888888">No polar data available</text>
-					<box height={2} />
-					<text fg="#666666">Generate a polar:</text>
-					<text fg="#555555">1. Select an airfoil in the Airfoils tab</text>
-					<text fg="#555555">2. Configure settings in the left panel</text>
-					<text fg="#555555">3. Press 'p' to generate polar</text>
-					<box height={2} />
-					<text fg="#666666">Current settings:</text>
-					<text fg="#555555">• Engine: {settings().engine}</text>
-					<text fg="#555555">• Re: {settings().Re.toExponential(0)}</text>
-					<text fg="#555555">
-						• Viscous: {settings().viscous ? "Yes" : "No"}
-					</text>
-					<text fg="#555555">
-						• Alpha: {settings().alphaMin}° to {settings().alphaMax}° (Δ
-						{settings().alphaStep}°)
-					</text>
+				{/* COMPARISON VIEW */}
+				<Show when={!loading() && viewMode() === "compare"}>
+					<Show when={allPolarStats().length > 0}>
+						{/* Comparison table header */}
+						<text fg="#666666">
+							{"Airfoil              Re      CL_max   L/D_max  CD_min"}
+						</text>
+						<text fg="#444444">
+							{"──────────────────────────────────────────────────────"}
+						</text>
+
+						{/* Current polar (always first, green) */}
+						<Show when={polar()}>
+							<text fg={POLAR_COLORS[0]}>
+								{polar()?.airfoil.name.padEnd(20).slice(0, 20)}{" "}
+								{formatReynolds(polar()?.Re ?? 0).padStart(6)}{" "}
+								{allPolarStats()[0]?.CLmax.toFixed(3).padStart(8)}{" "}
+								{allPolarStats()[0]?.LDmax.toFixed(1).padStart(8)}{" "}
+								{allPolarStats()[0]?.CDmin.toFixed(5).padStart(8)}
+							</text>
+						</Show>
+
+						{/* Comparison polars */}
+						<For each={comparisonPolars()}>
+							{(cp, i) => {
+								const isSelected = () => i() === selectedCompareIdx();
+								const color = POLAR_COLORS[(i() + 1) % POLAR_COLORS.length];
+								const stats = () => allPolarStats()[i() + 1];
+								return (
+									<text fg={isSelected() ? "#ffffff" : color}>
+										{isSelected() ? ">" : " "}
+										{cp.airfoil.name.padEnd(19).slice(0, 19)}{" "}
+										{formatReynolds(cp.Re).padStart(6)}{" "}
+										{stats()?.CLmax.toFixed(3).padStart(8)}{" "}
+										{stats()?.LDmax.toFixed(1).padStart(8)}{" "}
+										{stats()?.CDmin.toFixed(5).padStart(8)}
+									</text>
+								);
+							}}
+						</For>
+
+						<box height={1} />
+						<text fg="#555555">j/k: select | -: remove | Shift+X: clear</text>
+					</Show>
+
+					<Show when={allPolarStats().length === 0}>
+						<text fg="#888888">No polars to compare</text>
+						<box height={2} />
+						<text fg="#666666">To compare polars:</text>
+						<text fg="#555555">1. Generate a polar with 'p'</text>
+						<text fg="#555555">2. Press '+' to add it to comparison</text>
+						<text fg="#555555">3. Select another airfoil, generate, add</text>
+						<text fg="#555555">4. Press 'c' to view comparison</text>
+					</Show>
 				</Show>
 			</box>
 		),
 		results: (
 			<box padding={1} flexDirection="column">
 				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
-					Characteristics
+					{viewMode() === "table" ? "Characteristics" : "Legend"}
 				</text>
 				<box height={1} />
 
-				<Show when={polarInfo()}>
-					<text fg="#ffffff">CL_max: {polarInfo()?.CLmax.toFixed(3)}</text>
-					<text fg="#888888">
-						{" "}
-						at α = {polarInfo()?.CLmaxAlpha.toFixed(1)}°
-					</text>
-					<box height={1} />
-					<text fg="#ffffff">L/D_max: {polarInfo()?.LDmax.toFixed(1)}</text>
-					<text fg="#888888">
-						{" "}
-						at α = {polarInfo()?.LDmaxAlpha.toFixed(1)}°
-					</text>
-					<text fg="#888888"> CL = {polarInfo()?.LDmaxCL.toFixed(3)}</text>
-					<box height={1} />
-					<text fg="#ffffff">CD_min: {polarInfo()?.CDmin.toFixed(5)}</text>
-					<box height={1} />
-					<text fg="#ffffff">α_0: {polarInfo()?.alpha0.toFixed(2)}°</text>
-					<box height={1} />
-					<text fg="#666666">Source: {polar()?.source}</text>
-					<text fg="#666666">Points: {polarInfo()?.pointCount}</text>
+				{/* TABLE VIEW - Show characteristics */}
+				<Show when={viewMode() === "table"}>
+					<Show when={polarInfo()}>
+						<text fg="#ffffff">CL_max: {polarInfo()?.CLmax.toFixed(3)}</text>
+						<text fg="#888888">
+							{" "}
+							at α = {polarInfo()?.CLmaxAlpha.toFixed(1)}°
+						</text>
+						<box height={1} />
+						<text fg="#ffffff">L/D_max: {polarInfo()?.LDmax.toFixed(1)}</text>
+						<text fg="#888888">
+							{" "}
+							at α = {polarInfo()?.LDmaxAlpha.toFixed(1)}°
+						</text>
+						<text fg="#888888"> CL = {polarInfo()?.LDmaxCL.toFixed(3)}</text>
+						<box height={1} />
+						<text fg="#ffffff">CD_min: {polarInfo()?.CDmin.toFixed(5)}</text>
+						<box height={1} />
+						<text fg="#ffffff">α_0: {polarInfo()?.alpha0.toFixed(2)}°</text>
+						<box height={1} />
+						<text fg="#666666">Source: {polar()?.source}</text>
+						<text fg="#666666">Points: {polarInfo()?.pointCount}</text>
 
+						<box flexGrow={1} />
+						<text fg="#555555">[e] Export polar</text>
+						<text fg="#555555">[+] Add to</text>
+						<text fg="#555555">comparison</text>
+					</Show>
+
+					<Show when={!polarInfo() && airfoil()}>
+						<text fg="#888888">Press 'p' to generate</text>
+						<text fg="#888888">polar for {airfoil()?.name}</text>
+					</Show>
+
+					<Show when={!polarInfo() && !airfoil()}>
+						<text fg="#666666">Select an airfoil first</text>
+					</Show>
+				</Show>
+
+				{/* COMPARE VIEW - Show legend */}
+				<Show when={viewMode() === "compare"}>
+					<Show when={polar()}>
+						<text fg={POLAR_COLORS[0]} attributes={TextAttributes.BOLD}>
+							● {polar()?.airfoil.name}
+						</text>
+						<text fg="#555555">  (current)</text>
+					</Show>
+					
+					<For each={comparisonPolars()}>
+						{(cp, i) => (
+							<box flexDirection="column">
+								<text fg={POLAR_COLORS[(i() + 1) % POLAR_COLORS.length]}>
+									● {cp.airfoil.name}
+								</text>
+								<text fg="#555555">
+									{"  "}Re={formatReynolds(cp.Re)}
+								</text>
+							</box>
+						)}
+					</For>
+
+					<box height={1} />
+					<Show when={allPolarStats().length >= 2}>
+						<text fg="#666666">Δ Best vs Current:</text>
+						{(() => {
+							const stats = allPolarStats();
+							if (stats.length < 2) return null;
+							const current = stats[0];
+							const bestLDmax = Math.max(...stats.map(s => s.LDmax));
+							const bestCLmax = Math.max(...stats.map(s => s.CLmax));
+							const bestCDmin = Math.min(...stats.map(s => s.CDmin));
+							const deltaLD = ((bestLDmax - current.LDmax) / current.LDmax * 100);
+							const deltaCL = ((bestCLmax - current.CLmax) / current.CLmax * 100);
+							const deltaCD = ((bestCDmin - current.CDmin) / current.CDmin * 100);
+							return (
+								<>
+									<text fg={deltaLD > 0 ? "#00ff88" : deltaLD < 0 ? "#ff4444" : "#888888"}>
+										L/D: {deltaLD >= 0 ? "+" : ""}{deltaLD.toFixed(1)}%
+									</text>
+									<text fg={deltaCL > 0 ? "#00ff88" : deltaCL < 0 ? "#ff4444" : "#888888"}>
+										CL: {deltaCL >= 0 ? "+" : ""}{deltaCL.toFixed(1)}%
+									</text>
+									<text fg={deltaCD < 0 ? "#00ff88" : deltaCD > 0 ? "#ff4444" : "#888888"}>
+										CD: {deltaCD >= 0 ? "+" : ""}{deltaCD.toFixed(1)}%
+									</text>
+								</>
+							);
+						})()}
+					</Show>
+					
 					<box flexGrow={1} />
-					<text fg="#555555">[e] Export polar</text>
-				</Show>
-
-				<Show when={!polarInfo() && airfoil()}>
-					<text fg="#888888">Press 'p' to generate</text>
-					<text fg="#888888">polar for {airfoil()?.name}</text>
-				</Show>
-
-				<Show when={!polarInfo() && !airfoil()}>
-					<text fg="#666666">Select an airfoil first</text>
+					<text fg="#555555">[Shift+P] XFOIL</text>
+					<text fg="#555555">polar plots</text>
 				</Show>
 			</box>
 		),
@@ -712,6 +950,10 @@ export function App() {
 	useKeyboard((key) => {
 		// Handle escape to close overlays
 		if (key.name === "escape") {
+			if (state.commandModeOpen) {
+				closeCommandMode();
+				return;
+			}
 			if (state.commandPaletteOpen) {
 				closeCommandPalette();
 				return;
@@ -732,6 +974,7 @@ export function App() {
 
 		// Don't process other keys when overlays are open
 		if (
+			state.commandModeOpen ||
 			state.commandPaletteOpen ||
 			state.helpOpen ||
 			state.settingsOpen ||
@@ -794,6 +1037,11 @@ export function App() {
 			// Help
 			case "?":
 				toggleHelp();
+				break;
+
+			// Command mode (vim-style :)
+			case ":":
+				openCommandMode();
 				break;
 
 			// Settings
@@ -889,7 +1137,13 @@ export function App() {
 				}
 				break;
 			case "C":
-				// Shift+C for Cp plot in XFOIL graphics window
+				// Shift+C: Context-dependent
+				// - In Analysis tab main panel: adds polar to comparison (handled by AnalysisTab)
+				// - Elsewhere: Cp plot in XFOIL graphics window
+				if (state.activeTab === "analysis" && state.focusedPanel === "main") {
+					// Let AnalysisTab handle adding to comparison
+					break;
+				}
 				if (state.selectedAirfoil) {
 					const alpha = state.currentResult?.alpha ?? 5;
 					const Re = state.analysisSettings.Re;
@@ -907,7 +1161,13 @@ export function App() {
 				}
 				break;
 			case "P":
-				// Shift+P for polar plot in XFOIL graphics window (just graphics, no data analysis)
+				// Shift+P: Context-dependent
+				// - In Airfoils tab browser with batch mode: run batch analysis (handled by AirfoilBrowser)
+				// - Elsewhere with selected airfoil: polar plot in XFOIL graphics window
+				if (state.activeTab === "airfoils" && state.focusedPanel === "browser") {
+					// Let AirfoilBrowser handle batch analysis
+					break;
+				}
 				if (key.shift && state.selectedAirfoil) {
 					const settings = state.analysisSettings;
 					setStatusMessage("Opening XFOIL polar plots...");
@@ -964,14 +1224,23 @@ export function App() {
 	});
 
 	return (
-		<Layout
-			tabBar={<TabBar />}
-			leftPanel={tabContent().browser}
-			centerPanel={tabContent().main}
-			rightPanel={tabContent().results}
-			statusBar={<StatusBar />}
-			overlay={overlay()}
-		/>
+		<>
+			<Layout
+				tabBar={<TabBar />}
+				leftPanel={tabContent().browser}
+				centerPanel={tabContent().main}
+				rightPanel={tabContent().results}
+				statusBar={<StatusBar />}
+				overlay={overlay()}
+			/>
+			<Show when={state.commandModeOpen}>
+				<CommandMode
+					onClose={closeCommandMode}
+					onQuit={() => cleanupAndExit(renderer, 0)}
+					onOpenPalette={toggleCommandPalette}
+				/>
+			</Show>
+		</>
 	);
 }
 
@@ -980,7 +1249,7 @@ export function App() {
 // =============================================================================
 
 function ExportDialog() {
-	const [format, setFormat] = createSignal<"dat" | "csv" | "json">("dat");
+	const [format, setFormat] = createSignal<"dat" | "csv" | "json" | "polar">("dat");
 	const [exportType, setExportType] = createSignal<"airfoil" | "polar">(
 		"airfoil",
 	);
@@ -1001,6 +1270,9 @@ function ExportDialog() {
 			case "3":
 				setFormat("json");
 				break;
+			case "4":
+				setFormat("polar");
+				break;
 			case "a":
 				setExportType("airfoil");
 				break;
@@ -1013,17 +1285,27 @@ function ExportDialog() {
 				const fmt = format();
 
 				if (type === "airfoil") {
-					content = exportAirfoil(fmt);
+					content = exportAirfoil(fmt === "polar" ? "dat" : fmt);
 				} else {
-					content = exportPolar(fmt === "dat" ? "csv" : fmt);
+					content = exportPolar(fmt);
 				}
 
 				if (content) {
 					// Generate filename based on selected airfoil/polar
 					const baseName =
 						state.selectedAirfoil?.name.replace(/\s+/g, "_") ?? "export";
-					const ext = type === "polar" && fmt === "dat" ? "csv" : fmt;
+					let ext: string = fmt;
+					if (type === "polar" && fmt === "polar") ext = "pol";
+					if (type === "airfoil" && fmt === "polar") ext = "dat";
 					const filename = `exports/${baseName}_${type}.${ext}`;
+
+					// Ensure exports directory exists
+					try {
+						const { mkdirSync } = require("node:fs");
+						mkdirSync("exports", { recursive: true });
+					} catch {
+						// Directory may already exist
+					}
 
 					// Write file using Bun
 					try {
@@ -1077,6 +1359,9 @@ function ExportDialog() {
 			</text>
 			<text fg={format() === "json" ? "#00ff88" : "#666666"}>
 				[3] .json (structured)
+			</text>
+			<text fg={format() === "polar" ? "#00ff88" : "#666666"}>
+				[4] .pol (XFOIL polar)
 			</text>
 
 			<box flexGrow={1} />

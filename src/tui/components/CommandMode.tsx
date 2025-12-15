@@ -1,0 +1,947 @@
+/**
+ * Zed-style Command Mode
+ * 
+ * A centered modal command palette activated with ':' key.
+ * Combines command execution with fuzzy search.
+ * 
+ * Features:
+ * - Centered modal design (like Zed/VSCode)
+ * - Fuzzy filtering of commands as you type
+ * - Argument support for commands with parameters
+ * - Inline help hints
+ * - Tab completion
+ * - Command history
+ */
+
+import { TextAttributes } from "@opentui/core";
+import { useKeyboard } from "@opentui/solid";
+import { For, Show, createMemo, createSignal, onMount } from "solid-js";
+import type { EngineType } from "../../core/types";
+import {
+	addPolarToComparison,
+	clearComparisonPolars,
+	getBatchState,
+	openExport,
+	openSettings,
+	runBatchPolarAnalysis,
+	runPolarAnalysis,
+	runQuickAnalysis,
+	setActiveTab,
+	setAlphaRange,
+	setEngine,
+	setMach,
+	setNcrit,
+	setReynolds,
+	setStatusMessage,
+	setViscousMode,
+	state,
+	toggleBatchMode,
+} from "../stores/appStore";
+import {
+	closeXfoilGraphics,
+	showCpPlot,
+	showGeometry,
+	showPolarPlot,
+} from "../../visualization/xfoil-graphics";
+import { getAirfoilDatabase, toAirfoil } from "../../data/airfoil-database";
+
+// =============================================================================
+// Types
+// =============================================================================
+
+interface CommandDef {
+	name: string;
+	aliases: string[];
+	description: string;
+	usage: string;
+	category: "nav" | "analysis" | "settings" | "compare" | "xfoil" | "file" | "app";
+	hasArgs?: boolean;
+	argHint?: string;
+	action: (args: string[], close: () => void, quit: () => void) => void | Promise<void>;
+}
+
+// =============================================================================
+// Command Registry
+// =============================================================================
+
+const COMMANDS: CommandDef[] = [
+	// Navigation
+	{
+		name: "airfoils",
+		aliases: ["1", "af"],
+		description: "Go to Airfoils tab",
+		usage: ":airfoils",
+		category: "nav",
+		action: (_, close) => { setActiveTab("airfoils"); close(); },
+	},
+	{
+		name: "analysis",
+		aliases: ["2", "an"],
+		description: "Go to Analysis tab",
+		usage: ":analysis",
+		category: "nav",
+		action: (_, close) => { setActiveTab("analysis"); close(); },
+	},
+	{
+		name: "design",
+		aliases: ["3", "de"],
+		description: "Go to Design tab",
+		usage: ":design",
+		category: "nav",
+		action: (_, close) => { setActiveTab("design"); close(); },
+	},
+	{
+		name: "vault",
+		aliases: ["4", "va"],
+		description: "Go to Vault tab",
+		usage: ":vault",
+		category: "nav",
+		action: (_, close) => { setActiveTab("vault"); close(); },
+	},
+	{
+		name: "git",
+		aliases: ["5"],
+		description: "Go to Git tab",
+		usage: ":git",
+		category: "nav",
+		action: (_, close) => { setActiveTab("git"); close(); },
+	},
+	{
+		name: "chat",
+		aliases: ["6", "ai"],
+		description: "Go to AI Chat tab",
+		usage: ":chat",
+		category: "nav",
+		action: (_, close) => { setActiveTab("chat"); close(); },
+	},
+
+	// Analysis
+	{
+		name: "analyze",
+		aliases: ["a"],
+		description: "Quick single-point analysis",
+		usage: ":analyze [alpha]",
+		category: "analysis",
+		hasArgs: true,
+		argHint: "alpha (default: 5)",
+		action: (args, close) => {
+			if (!state.selectedAirfoil) {
+				setStatusMessage("No airfoil selected");
+				close();
+				return;
+			}
+			const alpha = args[0] ? Number.parseFloat(args[0]) : 5;
+			if (Number.isNaN(alpha)) {
+				setStatusMessage("Invalid alpha value");
+				close();
+				return;
+			}
+			close();
+			runQuickAnalysis(alpha);
+		},
+	},
+	{
+		name: "polar",
+		aliases: ["p", "pol"],
+		description: "Generate full polar sweep",
+		usage: ":polar",
+		category: "analysis",
+		action: (_, close) => {
+			if (!state.selectedAirfoil) {
+				setStatusMessage("No airfoil selected");
+				close();
+				return;
+			}
+			close();
+			runPolarAnalysis();
+		},
+	},
+	{
+		name: "batch",
+		aliases: ["b", "multi"],
+		description: "Toggle batch selection mode",
+		usage: ":batch",
+		category: "analysis",
+		action: (_, close) => {
+			setActiveTab("airfoils");
+			toggleBatchMode();
+			close();
+		},
+	},
+	{
+		name: "batchrun",
+		aliases: ["br", "runbatch"],
+		description: "Run batch analysis on selected airfoils",
+		usage: ":batchrun",
+		category: "analysis",
+		action: async (_, close) => {
+			const batchState = getBatchState();
+			if (batchState.selectedAirfoils.size === 0) {
+				setStatusMessage("No airfoils selected for batch. Use :batch first.");
+				close();
+				return;
+			}
+			const db = getAirfoilDatabase();
+			const airfoils = Array.from(batchState.selectedAirfoils)
+				.map(id => db.find(entry => entry.id === id))
+				.filter((entry): entry is NonNullable<typeof entry> => entry !== undefined)
+				.map(entry => toAirfoil(entry));
+			close();
+			await runBatchPolarAnalysis(airfoils);
+		},
+	},
+
+	// Settings
+	{
+		name: "set",
+		aliases: ["s"],
+		description: "Set analysis parameter",
+		usage: ":set <param> <value>",
+		category: "settings",
+		hasArgs: true,
+		argHint: "re|mach|ncrit|engine|viscous|alpha",
+		action: (args, close) => {
+			if (args.length < 2) {
+				setStatusMessage("Usage: :set <param> <value>");
+				return; // Don't close - let user fix
+			}
+			const param = args[0].toLowerCase();
+			const value = args[1];
+			
+			switch (param) {
+				case "re":
+				case "reynolds": {
+					const re = Number.parseFloat(value);
+					if (Number.isNaN(re) || re <= 0) {
+						setStatusMessage("Invalid Re (must be positive number)");
+						return;
+					}
+					setReynolds(re);
+					setStatusMessage(`Re = ${re >= 1e6 ? `${(re/1e6).toFixed(1)}M` : `${(re/1e3).toFixed(0)}k`}`);
+					close();
+					break;
+				}
+				case "mach":
+				case "m": {
+					const mach = Number.parseFloat(value);
+					if (Number.isNaN(mach) || mach < 0 || mach > 1) {
+						setStatusMessage("Invalid Mach (0-1)");
+						return;
+					}
+					setMach(mach);
+					setStatusMessage(`Mach = ${mach}`);
+					close();
+					break;
+				}
+				case "ncrit":
+				case "n": {
+					const ncrit = Number.parseFloat(value);
+					if (Number.isNaN(ncrit) || ncrit < 1 || ncrit > 14) {
+						setStatusMessage("Invalid Ncrit (1-14)");
+						return;
+					}
+					setNcrit(ncrit);
+					setStatusMessage(`Ncrit = ${ncrit}`);
+					close();
+					break;
+				}
+				case "engine":
+				case "e": {
+					const eng = value.toLowerCase();
+					if (!["neuralfoil", "xfoil", "auto", "nf", "xf"].includes(eng)) {
+						setStatusMessage("Engine: neuralfoil|xfoil|auto");
+						return;
+					}
+					const engineMap: Record<string, EngineType> = {
+						neuralfoil: "neuralfoil",
+						nf: "neuralfoil",
+						xfoil: "xfoil",
+						xf: "xfoil",
+						auto: "auto",
+					};
+					setEngine(engineMap[eng]);
+					setStatusMessage(`Engine = ${engineMap[eng]}`);
+					close();
+					break;
+				}
+				case "viscous":
+				case "visc":
+				case "v": {
+					const visc = ["true", "1", "on", "yes"].includes(value.toLowerCase());
+					setViscousMode(visc);
+					setStatusMessage(`Viscous = ${visc ? "ON" : "OFF"}`);
+					close();
+					break;
+				}
+				case "alpha":
+				case "a": {
+					const alphaMin = Number.parseFloat(value);
+					const alphaMax = Number.parseFloat(args[2] || "15");
+					const alphaStep = Number.parseFloat(args[3] || "1");
+					if (Number.isNaN(alphaMin) || Number.isNaN(alphaMax)) {
+						setStatusMessage("Usage: :set alpha <min> <max> [step]");
+						return;
+					}
+					setAlphaRange(alphaMin, alphaMax, alphaStep);
+					setStatusMessage(`Alpha: ${alphaMin} to ${alphaMax} (step ${alphaStep})`);
+					close();
+					break;
+				}
+				default:
+					setStatusMessage(`Unknown: ${param}. Try: re|mach|ncrit|engine|viscous|alpha`);
+			}
+		},
+	},
+	{
+		name: "settings",
+		aliases: ["config", "options"],
+		description: "Open settings panel",
+		usage: ":settings",
+		category: "settings",
+		action: (_, close) => { close(); openSettings(); },
+	},
+
+	// Comparison
+	{
+		name: "compare",
+		aliases: ["cmp", "comp"],
+		description: "Manage polar comparison",
+		usage: ":compare [add|clear|view]",
+		category: "compare",
+		hasArgs: true,
+		argHint: "add|clear|view",
+		action: (args, close) => {
+			const subCmd = args[0]?.toLowerCase() || "view";
+			
+			switch (subCmd) {
+				case "add":
+				case "+":
+					if (!state.currentPolar) {
+						setStatusMessage("No polar to add. Generate one first with :polar");
+					} else {
+						addPolarToComparison();
+					}
+					close();
+					break;
+				case "clear":
+				case "reset":
+					clearComparisonPolars();
+					close();
+					break;
+				default:
+					// view, show, or no arg
+					setActiveTab("analysis");
+					setStatusMessage("Press 'c' to toggle comparison view");
+					close();
+					break;
+			}
+		},
+	},
+	{
+		name: "add",
+		aliases: ["+"],
+		description: "Add current polar to comparison",
+		usage: ":add",
+		category: "compare",
+		action: (_, close) => {
+			if (!state.currentPolar) {
+				setStatusMessage("No polar to add. Generate one first with :polar");
+			} else {
+				addPolarToComparison();
+			}
+			close();
+		},
+	},
+	{
+		name: "clear",
+		aliases: ["clr"],
+		description: "Clear comparison polars",
+		usage: ":clear",
+		category: "compare",
+		action: (_, close) => { clearComparisonPolars(); close(); },
+	},
+
+	// XFOIL Graphics
+	{
+		name: "xfoil",
+		aliases: ["xf", "x"],
+		description: "XFOIL graphics commands",
+		usage: ":xfoil <geom|cp|polar|close>",
+		category: "xfoil",
+		hasArgs: true,
+		argHint: "geom|cp|polar|close",
+		action: async (args, close) => {
+			if (!args[0]) {
+				setStatusMessage("Usage: :xfoil <geom|cp|polar|close>");
+				return;
+			}
+			
+			const subCmd = args[0].toLowerCase();
+			const airfoil = state.selectedAirfoil;
+			
+			switch (subCmd) {
+				case "geom":
+				case "geometry":
+				case "g":
+					if (!airfoil) {
+						setStatusMessage("No airfoil selected");
+						close();
+						return;
+					}
+					close();
+					setStatusMessage("Opening XFOIL geometry...");
+					try {
+						await showGeometry(airfoil);
+						setStatusMessage("XFOIL geometry window open");
+					} catch (err) {
+						setStatusMessage(`XFOIL error: ${err instanceof Error ? err.message : "Unknown"}`);
+					}
+					break;
+					
+				case "cp":
+				case "pressure": {
+					if (!airfoil) {
+						setStatusMessage("No airfoil selected");
+						close();
+						return;
+					}
+					const cpAlpha = args[1] ? Number.parseFloat(args[1]) : (state.currentResult?.alpha ?? 5);
+					close();
+					setStatusMessage(`Opening XFOIL Cp plot (alpha=${cpAlpha})...`);
+					try {
+						await showCpPlot(airfoil, cpAlpha, state.analysisSettings.Re, {
+							Mach: state.analysisSettings.Mach,
+							Ncrit: state.analysisSettings.Ncrit,
+						});
+						setStatusMessage("XFOIL Cp plot open");
+					} catch (err) {
+						setStatusMessage(`XFOIL error: ${err instanceof Error ? err.message : "Unknown"}`);
+					}
+					break;
+				}
+					
+				case "polar":
+				case "pol":
+				case "p": {
+					if (!airfoil) {
+						setStatusMessage("No airfoil selected");
+						close();
+						return;
+					}
+					const s = state.analysisSettings;
+					close();
+					setStatusMessage("Opening XFOIL polar plots...");
+					try {
+						await showPolarPlot(airfoil, { start: s.alphaMin, end: s.alphaMax, step: s.alphaStep }, s.Re, { Mach: s.Mach, Ncrit: s.Ncrit, showAllPlots: true });
+						setStatusMessage("XFOIL polar plots open");
+					} catch (err) {
+						setStatusMessage(`XFOIL error: ${err instanceof Error ? err.message : "Unknown"}`);
+					}
+					break;
+				}
+					
+				case "close":
+				case "c":
+					closeXfoilGraphics();
+					setStatusMessage("XFOIL windows closed");
+					close();
+					break;
+					
+				default:
+					setStatusMessage("Usage: :xfoil <geom|cp|polar|close>");
+			}
+		},
+	},
+
+	// File
+	{
+		name: "export",
+		aliases: ["exp"],
+		description: "Open export dialog",
+		usage: ":export",
+		category: "file",
+		action: (_, close) => {
+			if (!state.selectedAirfoil) {
+				setStatusMessage("No airfoil selected");
+				close();
+				return;
+			}
+			close();
+			openExport();
+		},
+	},
+	{
+		name: "write",
+		aliases: ["w", "save"],
+		description: "Export current data",
+		usage: ":write, :w",
+		category: "file",
+		action: (_, close) => {
+			if (!state.selectedAirfoil) {
+				setStatusMessage("No airfoil selected");
+				close();
+				return;
+			}
+			close();
+			openExport();
+		},
+	},
+
+	// App
+	{
+		name: "quit",
+		aliases: ["q", "exit"],
+		description: "Quit application",
+		usage: ":quit, :q",
+		category: "app",
+		action: (_, close, quit) => { close(); quit(); },
+	},
+	{
+		name: "help",
+		aliases: ["h", "?"],
+		description: "Show help",
+		usage: ":help",
+		category: "app",
+		action: (_, close) => {
+			setStatusMessage("Press ? for help overlay, or type :help <command>");
+			close();
+		},
+	},
+];
+
+// Category labels for display
+const CATEGORY_LABELS: Record<string, string> = {
+	nav: "Navigation",
+	analysis: "Analysis",
+	settings: "Settings",
+	compare: "Comparison",
+	xfoil: "XFOIL",
+	file: "File",
+	app: "Application",
+};
+
+const CATEGORY_COLORS: Record<string, string> = {
+	nav: "#00aaff",
+	analysis: "#00ff88",
+	settings: "#ff8800",
+	compare: "#ff00ff",
+	xfoil: "#ffff00",
+	file: "#00ffff",
+	app: "#888888",
+};
+
+// =============================================================================
+// Helper Functions
+// =============================================================================
+
+function parseInput(input: string): { command: string; args: string[] } {
+	const trimmed = input.trim().replace(/^:/, "");
+	if (!trimmed) return { command: "", args: [] };
+	
+	const parts = trimmed.split(/\s+/);
+	return { command: parts[0].toLowerCase(), args: parts.slice(1) };
+}
+
+function findCommand(name: string): CommandDef | undefined {
+	return COMMANDS.find(cmd => cmd.name === name || cmd.aliases.includes(name));
+}
+
+// How many command rows visible at once
+const VISIBLE_ROWS = 10;
+
+// Get commands grouped by category
+function getGroupedCommands(): { category: string; commands: CommandDef[] }[] {
+	const categoryOrder = ["nav", "analysis", "settings", "compare", "xfoil", "file", "app"];
+	const groups: { category: string; commands: CommandDef[] }[] = [];
+	
+	for (const cat of categoryOrder) {
+		const cmds = COMMANDS.filter(c => c.category === cat);
+		if (cmds.length > 0) {
+			groups.push({ category: cat, commands: cmds });
+		}
+	}
+	return groups;
+}
+
+function filterCommands(query: string): CommandDef[] {
+	if (!query) return COMMANDS;
+	
+	const q = query.toLowerCase();
+	
+	return COMMANDS.filter(cmd => {
+		if (cmd.name.toLowerCase().startsWith(q)) return true;
+		if (cmd.aliases.some(a => a.toLowerCase().startsWith(q))) return true;
+		if (cmd.description.toLowerCase().includes(q)) return true;
+		return false;
+	});
+}
+
+// =============================================================================
+// Component
+// =============================================================================
+
+interface CommandModeProps {
+	onClose: () => void;
+	onQuit: () => void;
+	onOpenPalette: () => void;
+}
+
+export function CommandMode(props: CommandModeProps) {
+	const [input, setInput] = createSignal("");
+	const [selectedIndex, setSelectedIndex] = createSignal(0);
+	const [scrollOffset, setScrollOffset] = createSignal(0);
+	const [history, setHistory] = createSignal<string[]>([]);
+	const [historyIndex, setHistoryIndex] = createSignal(-1);
+	const [error, setError] = createSignal<string | null>(null);
+	
+	// Parse current input
+	const parsed = createMemo(() => parseInput(input()));
+	
+	// Filter commands based on input
+	const filteredCommands = createMemo(() => {
+		const { command, args } = parsed();
+		// If we have a complete command with args, show just that command
+		const exactCmd = findCommand(command);
+		if (exactCmd && args.length > 0) {
+			return [exactCmd];
+		}
+		// Otherwise filter by partial match
+		return filterCommands(command);
+	});
+	
+	// Group filtered commands by category
+	const groupedCommands = createMemo(() => {
+		const cmds = filteredCommands();
+		const categoryOrder = ["nav", "analysis", "settings", "compare", "xfoil", "file", "app"];
+		const groups: { category: string; label: string; commands: CommandDef[] }[] = [];
+		
+		for (const cat of categoryOrder) {
+			const catCmds = cmds.filter(c => c.category === cat);
+			if (catCmds.length > 0) {
+				groups.push({ 
+					category: cat, 
+					label: CATEGORY_LABELS[cat] || cat,
+					commands: catCmds 
+				});
+			}
+		}
+		return groups;
+	});
+	
+	// Flatten to a list of items (headers + commands) for navigation
+	type ListItem = { type: "header"; category: string; label: string } | { type: "command"; cmd: CommandDef };
+	
+	const flatList = createMemo((): ListItem[] => {
+		const items: ListItem[] = [];
+		for (const group of groupedCommands()) {
+			items.push({ type: "header", category: group.category, label: group.label });
+			for (const cmd of group.commands) {
+				items.push({ type: "command", cmd });
+			}
+		}
+		return items;
+	});
+	
+	// Currently selected command (skip headers)
+	const selectedCommand = createMemo(() => {
+		const item = flatList()[selectedIndex()];
+		if (item?.type === "command") return item.cmd;
+		return undefined;
+	});
+	
+	// Find next/previous command index (skipping headers)
+	const findNextCommandIndex = (fromIndex: number, direction: 1 | -1): number => {
+		const list = flatList();
+		let idx = fromIndex + direction;
+		while (idx >= 0 && idx < list.length) {
+			if (list[idx].type === "command") return idx;
+			idx += direction;
+		}
+		return fromIndex; // Stay in place if no command found
+	};
+	
+	// Keep scroll in sync with selection
+	const updateScroll = (newIndex: number) => {
+		const halfVisible = Math.floor(VISIBLE_ROWS / 2);
+		let newOffset = Math.max(0, newIndex - halfVisible);
+		const maxOffset = Math.max(0, flatList().length - VISIBLE_ROWS);
+		newOffset = Math.min(newOffset, maxOffset);
+		setScrollOffset(newOffset);
+	};
+	
+	// Execute command
+	const executeCommand = () => {
+		const { command, args } = parsed();
+		
+		if (!command) {
+			props.onClose();
+			return;
+		}
+		
+		// Add to history
+		const newHistory = [input(), ...history().filter(h => h !== input())].slice(0, 50);
+		setHistory(newHistory);
+		setHistoryIndex(-1);
+		
+		// Find and execute
+		const cmd = findCommand(command);
+		if (cmd) {
+			setError(null);
+			cmd.action(args, props.onClose, props.onQuit);
+		} else {
+			setError(`Unknown command: ${command}`);
+		}
+	};
+	
+	// Tab completion
+	const applyCompletion = () => {
+		const cmd = selectedCommand();
+		if (cmd) {
+			const { args } = parsed();
+			if (args.length > 0) {
+				setInput(`:${cmd.name} ${args.join(" ")}`);
+			} else {
+				setInput(`:${cmd.name}${cmd.hasArgs ? " " : ""}`);
+			}
+		}
+	};
+	
+	// Move selection
+	const moveSelection = (direction: 1 | -1) => {
+		const list = flatList();
+		if (list.length === 0) return;
+		
+		// Find next command in direction
+		const newIdx = findNextCommandIndex(selectedIndex(), direction);
+		if (newIdx !== selectedIndex()) {
+			setSelectedIndex(newIdx);
+			updateScroll(newIdx);
+		}
+	};
+	
+	// Keyboard handler - MUST consume all keys to prevent leaking to other views
+	useKeyboard((key) => {
+		// Handle all navigation keys - consume them here
+		switch (key.name) {
+			case "escape":
+				props.onClose();
+				return;
+				
+			case "return":
+				executeCommand();
+				return;
+				
+			case "tab":
+				applyCompletion();
+				return;
+				
+			case "up":
+			case "k":
+				moveSelection(-1);
+				return;
+				
+			case "down":
+			case "j":
+				moveSelection(1);
+				return;
+				
+			case "backspace":
+				if (input().length > 1) {
+					setInput(input().slice(0, -1));
+				} else {
+					setInput(":");
+				}
+				setSelectedIndex(0);
+				setScrollOffset(0);
+				setError(null);
+				return;
+		}
+		
+		// Handle text input
+		if (key.sequence && key.sequence.length === 1 && !key.ctrl && !key.meta) {
+			if (input() === "" && key.sequence === ":") {
+				setInput(":");
+			} else {
+				setInput(input() + key.sequence);
+			}
+			// Reset selection to first command when typing
+			const list = flatList();
+			const firstCmdIdx = list.findIndex(item => item.type === "command");
+			setSelectedIndex(firstCmdIdx >= 0 ? firstCmdIdx : 0);
+			setScrollOffset(0);
+			setError(null);
+		}
+	});
+	
+	// Initialize with : and select first command
+	onMount(() => {
+		if (!input()) setInput(":");
+		// Select first command (skip first header)
+		const list = flatList();
+		const firstCmdIdx = list.findIndex(item => item.type === "command");
+		if (firstCmdIdx >= 0) setSelectedIndex(firstCmdIdx);
+	});
+	
+	// Visible slice of the list
+	const visibleItems = createMemo(() => {
+		const list = flatList();
+		const start = scrollOffset();
+		return list.slice(start, start + VISIBLE_ROWS);
+	});
+	
+	// Check if we can scroll
+	const canScrollUp = () => scrollOffset() > 0;
+	const canScrollDown = () => scrollOffset() + VISIBLE_ROWS < flatList().length;
+	
+	return (
+		<box
+			position="absolute"
+			top="15%"
+			left="15%"
+			width="70%"
+			height="auto"
+			maxHeight="70%"
+			zIndex={200}
+			border
+			borderColor="#00aaff"
+			backgroundColor="#0d0d1a"
+			flexDirection="column"
+		>
+			{/* Header */}
+			<box
+				height={1}
+				backgroundColor="#1a1a2e"
+				paddingLeft={2}
+				paddingRight={2}
+				flexDirection="row"
+				justifyContent="space-between"
+			>
+				<text fg="#00aaff" attributes={TextAttributes.BOLD}>Command Mode</text>
+				<text fg="#555555">j/k:navigate Tab:complete Enter:run Esc:close</text>
+			</box>
+			
+			{/* Input line */}
+			<box
+				height={3}
+				paddingLeft={2}
+				paddingRight={2}
+				paddingTop={1}
+				borderColor="#333333"
+				border={["bottom"]}
+				flexDirection="column"
+			>
+				<box flexDirection="row">
+					<text fg="#00ff88" attributes={TextAttributes.BOLD}>{input()}</text>
+					<text fg="#00ff88" attributes={TextAttributes.BOLD}>|</text>
+					<box flexGrow={1} />
+					<Show when={selectedCommand()?.hasArgs}>
+						<text fg="#666666">{selectedCommand()?.argHint}</text>
+					</Show>
+				</box>
+				<Show when={error()}>
+					<text fg="#ff4444">{error()}</text>
+				</Show>
+			</box>
+			
+			{/* Scroll up indicator */}
+			<Show when={canScrollUp()}>
+				<box height={1} paddingLeft={2}>
+					<text fg="#555555">{"  ▲ more above"}</text>
+				</box>
+			</Show>
+			
+			{/* Command list with category headers */}
+			<box flexDirection="column" paddingLeft={1} paddingRight={1}>
+				<For each={visibleItems()}>
+					{(item) => {
+						if (item.type === "header") {
+							const catColor = CATEGORY_COLORS[item.category] || "#888888";
+							return (
+								<box height={1} paddingLeft={1} paddingTop={1}>
+									<text fg={catColor} attributes={TextAttributes.BOLD}>
+										{"─── "}{item.label}{" ───"}
+									</text>
+								</box>
+							);
+						}
+						
+						const cmd = item.cmd;
+						const itemIndex = flatList().indexOf(item);
+						const isSelected = () => itemIndex === selectedIndex();
+						
+						return (
+							<box
+								height={1}
+								paddingLeft={2}
+								paddingRight={1}
+								backgroundColor={isSelected() ? "#1a3a5a" : "transparent"}
+								flexDirection="row"
+								alignItems="center"
+							>
+								<text fg={isSelected() ? "#00aaff" : "#444444"}>
+									{isSelected() ? ">" : " "}
+								</text>
+								<text fg={isSelected() ? "#ffffff" : "#cccccc"} attributes={isSelected() ? TextAttributes.BOLD : 0}>
+									:{cmd.name}
+								</text>
+								<Show when={cmd.aliases.length > 0 && cmd.aliases[0] !== cmd.name}>
+									<text fg="#555555">{" "}:{cmd.aliases[0]}</text>
+								</Show>
+								<text fg="#555555">{" - "}</text>
+								<text fg="#777777">{cmd.description}</text>
+								<box flexGrow={1} />
+							</box>
+						);
+					}}
+				</For>
+				
+				<Show when={filteredCommands().length === 0}>
+					<box paddingLeft={2} paddingTop={1}>
+						<text fg="#666666">No matching commands</text>
+					</box>
+				</Show>
+			</box>
+			
+			{/* Scroll down indicator */}
+			<Show when={canScrollDown()}>
+				<box height={1} paddingLeft={2}>
+					<text fg="#555555">{"  ▼ more below"}</text>
+				</box>
+			</Show>
+			
+			{/* Footer with context */}
+			<box
+				height={2}
+				paddingLeft={2}
+				paddingRight={2}
+				paddingTop={1}
+				borderColor="#333333"
+				border={["top"]}
+				flexDirection="row"
+				justifyContent="space-between"
+			>
+				<box flexDirection="row" gap={2}>
+					<Show when={state.selectedAirfoil}>
+						<text fg="#00ff88">{state.selectedAirfoil?.name}</text>
+					</Show>
+					<Show when={!state.selectedAirfoil}>
+						<text fg="#666666">(no airfoil)</text>
+					</Show>
+					<Show when={state.currentPolar}>
+						<text fg="#888888">| polar ready</text>
+					</Show>
+					<Show when={state.comparisonPolars.length > 0}>
+						<text fg="#ff00ff">| {state.comparisonPolars.length} comparing</text>
+					</Show>
+				</box>
+				<text fg="#444444">{filteredCommands().length} commands | Re={state.analysisSettings.Re >= 1e6 ? `${(state.analysisSettings.Re/1e6).toFixed(1)}M` : `${(state.analysisSettings.Re/1e3).toFixed(0)}k`}</text>
+			</box>
+		</box>
+	);
+}
+
+// =============================================================================
+// Exports
+// =============================================================================
+
+export { COMMANDS, parseInput, findCommand };
