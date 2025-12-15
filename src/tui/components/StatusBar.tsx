@@ -24,7 +24,6 @@ export interface StatusBarProps {
 export function StatusBar(props: StatusBarProps) {
 	const modeText = createMemo(() => {
 		if (state.commandModeOpen) return "COMMAND";
-		if (state.commandPaletteOpen) return "PALETTE";
 		if (state.helpOpen) return "HELP";
 		if (state.loading) return "LOADING";
 		return "NORMAL";
@@ -34,8 +33,6 @@ export function StatusBar(props: StatusBarProps) {
 		switch (modeText()) {
 			case "COMMAND":
 				return "#00ff88";
-			case "PALETTE":
-				return "#ff9900";
 			case "HELP":
 				return "#00ff00";
 			case "LOADING":
@@ -48,9 +45,6 @@ export function StatusBar(props: StatusBarProps) {
 	const hintsText = createMemo(() => {
 		if (state.commandModeOpen) {
 			return "Type command | Tab:complete | Enter:run | Esc:close";
-		}
-		if (state.commandPaletteOpen) {
-			return "Type to search | Enter to select | Esc to close";
 		}
 		if (state.helpOpen) {
 			return "Press ? or Esc to close help";

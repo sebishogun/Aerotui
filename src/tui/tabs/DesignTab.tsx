@@ -1147,7 +1147,6 @@ function DesignToolsPanel(props: {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
-			state.commandPaletteOpen ||
 			state.exportOpen
 		)
 			return;
@@ -1732,7 +1731,6 @@ function DesignActionsPanel(props: {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
-			state.commandPaletteOpen ||
 			state.exportOpen
 		)
 			return;
