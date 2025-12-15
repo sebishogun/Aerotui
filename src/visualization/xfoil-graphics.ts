@@ -247,12 +247,13 @@ export class XfoilGraphics {
 	/**
 	 * Plot polar (runs sequence and plots)
 	 * The graphics window stays open for user interaction
+	 * Shows CL-alpha, CL-CD, and CM-alpha plots
 	 */
 	async plotPolar(
 		airfoil: Airfoil | string,
 		alphaRange: { start: number; end: number; step: number },
 		Re: number,
-		options: { Mach?: number; Ncrit?: number } = {},
+		options: { Mach?: number; Ncrit?: number; showAllPlots?: boolean } = {},
 	): Promise<void> {
 		await this.loadAirfoil(airfoil);
 
@@ -294,20 +295,57 @@ export class XfoilGraphics {
 		// Small delay before plotting
 		await new Promise((resolve) => setTimeout(resolve, 200));
 
-		// Plot the polar - PPLO opens a submenu
+		// Plot the polar - PPLO opens a submenu for polar plotting
 		this.sendCommand("PPLO");
-
-		// Wait for menu to appear
 		await new Promise((resolve) => setTimeout(resolve, 100));
 
-		// Select polar 1 to plot
+		// Select polar 1 
 		this.sendCommand("1");
+		await new Promise((resolve) => setTimeout(resolve, 300));
 
-		// Wait for plot to render
-		await new Promise((resolve) => setTimeout(resolve, 500));
+		// By default PPLO shows CL vs CD - optionally add more plot types
+		// Use "A" for CL vs alpha, "M" for CM vs alpha in PPLO submenu
+		if (options.showAllPlots === true) {
+			// Show CL vs alpha
+			this.sendCommand("A");
+			await new Promise((resolve) => setTimeout(resolve, 200));
+			
+			// Show CM vs alpha  
+			this.sendCommand("M");
+			await new Promise((resolve) => setTimeout(resolve, 200));
+		}
 
 		// The graphics window now stays open
-		// User can interact with it (zoom, etc.) or close with 'q'
+		// User can interact: press keys in PPLO submenu to change views
+		// - 1,2,3... select different polars
+		// - A = CL vs alpha
+		// - M = CM vs alpha
+		// - (default) = CL vs CD
+		// - H = hardcopy
+		// - Z = zoom
+		// - U = unzoom
+		// Press Enter or blank to exit PPLO and return to OPER
+	}
+
+	/**
+	 * Show specific polar plot type
+	 * Call after plotPolar() to change what's displayed
+	 */
+	showPolarPlotType(plotType: "cl_cd" | "cl_alpha" | "cm_alpha"): void {
+		switch (plotType) {
+			case "cl_cd":
+				// Default view, send empty command to reset
+				this.sendCommand("");
+				this.sendCommand("PPLO");
+				this.sendCommand("1");
+				break;
+			case "cl_alpha":
+				this.sendCommand("A");
+				break;
+			case "cm_alpha":
+				this.sendCommand("M");
+				break;
+		}
 	}
 
 	/**
@@ -554,7 +592,7 @@ export async function showPolarPlot(
 	airfoil: Airfoil | string,
 	alphaRange: { start: number; end: number; step: number },
 	Re: number,
-	options?: { Mach?: number; Ncrit?: number },
+	options?: { Mach?: number; Ncrit?: number; showAllPlots?: boolean },
 ): Promise<void> {
 	const gfx = getXfoilGraphics();
 	await gfx.plotPolar(airfoil, alphaRange, Re, options);

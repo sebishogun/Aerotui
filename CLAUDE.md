@@ -1,3 +1,183 @@
+# AeroTUI - Airfoil Analysis TUI Application
+
+## Overview
+
+**AeroTUI** is a Terminal User Interface (TUI) application for aerodynamic analysis and airfoil design. Built with TypeScript/SolidJS on the OpenTUI framework.
+
+- **Runtime:** Bun
+- **UI Framework:** OpenTUI + SolidJS
+- **Version:** 0.1.0
+
+---
+
+## Project Structure
+
+```
+src/
+├── index.tsx                    # Entry point
+├── tui/                         # Terminal UI layer
+│   ├── App.tsx                  # Main app, global keyboard handling
+│   ├── stores/appStore.ts       # SolidJS state management
+│   ├── components/              # Reusable components
+│   │   ├── Layout.tsx           # 3-panel layout system
+│   │   ├── AirfoilBrowser.tsx   # Airfoil search/selection
+│   │   ├── HelpOverlay.tsx      # Keybindings reference
+│   │   ├── SettingsOverlay.tsx  # Analysis settings
+│   │   └── CommandPalette.tsx   # Command execution
+│   └── tabs/                    # Tab-specific views
+│       ├── AirfoilsTab.tsx      # Browse & preview airfoils
+│       ├── DesignTab.tsx        # GDES-like geometry modification
+│       ├── VaultTab.tsx         # Polar storage & history
+│       └── GitTab.tsx           # Git/lazygit integration
+├── core/                        # Core domain logic
+│   ├── types.ts                 # All TypeScript type definitions
+│   ├── airfoil.ts               # NACA generation, Kulfan, I/O
+│   ├── geometry.ts              # Geometry analysis & modification
+│   ├── polar.ts                 # Polar analysis & interpolation
+│   └── vault.ts                 # Polar persistence
+├── analysis/                    # Aerodynamic analysis engines
+│   ├── index.ts                 # Unified AnalysisService
+│   ├── neuralfoil/              # ML-based fast analysis
+│   │   ├── engine.ts            # Pure TypeScript implementation
+│   │   └── python-bridge.ts     # Python NeuralFoil bridge
+│   ├── xfoil/                   # XFOIL integration
+│   │   ├── wrapper.ts           # XFOIL subprocess wrapper
+│   │   └── pool.ts              # Parallel analysis pool
+│   ├── validation.ts            # Result validation
+│   └── stall-detection.ts       # Stall characteristics
+├── visualization/               # Rendering & graphics
+│   ├── airfoil-renderer.ts      # ASCII/Unicode airfoil display
+│   ├── xfoil-graphics.ts        # Persistent XFOIL X11 windows
+│   └── ascii-charts.ts          # ASCII polar plots
+├── mcp/server.ts                # MCP server for AI agents
+└── cli/                         # Command-line interface
+```
+
+---
+
+## Layout Architecture
+
+3-panel lazygit-style layout:
+```
+┌─────────────────────────────────────────┐
+│              Tab Bar                     │
+├──────────┬──────────────┬───────────────┤
+│  Browser │     Main     │   Results     │
+│   (25%)  │    (50%)     │    (25%)      │
+├──────────┴──────────────┴───────────────┤
+│            Status Bar                    │
+└─────────────────────────────────────────┘
+```
+
+---
+
+## Keyboard Shortcuts
+
+### Global
+| Key | Action |
+|-----|--------|
+| `1-6` | Switch tabs (Airfoils, Analysis, Design, Vault, Git, Chat) |
+| `Tab` / `Shift+Tab` | Cycle tabs |
+| `h` / `l` | Focus left/right panel |
+| `?` | Help overlay |
+| `Ctrl+s` | Settings overlay |
+| `Ctrl+p` | Command palette |
+| `q` / `Ctrl+c` | Quit |
+
+### Navigation (vim-style)
+| Key | Action |
+|-----|--------|
+| `j` / `↓` | Move down |
+| `k` / `↑` | Move up |
+| `g` | Jump to top |
+| `G` | Jump to bottom |
+| `/` | Search mode |
+| `Enter` | Select |
+
+### Analysis
+| Key | Action |
+|-----|--------|
+| `a` | Quick analyze |
+| `p` | Generate polar + XFOIL graphics |
+| `v` | Toggle viscous mode |
+| `n` | NeuralFoil engine |
+| `x` | XFOIL engine |
+
+### XFOIL Graphics
+| Key | Action |
+|-----|--------|
+| `Shift+O` | Geometry window |
+| `Shift+C` | Cp distribution |
+| `Shift+P` | Polar plots |
+
+### Settings Overlay (Ctrl+s)
+| Key | Action |
+|-----|--------|
+| `Tab` | Switch sections |
+| `j` / `k` | Adjust values |
+| `h` / `l` | Switch fields (alpha range) |
+| `Enter` | Apply |
+
+---
+
+## Analysis Engines
+
+| Engine | Speed | Fidelity | Notes |
+|--------|-------|----------|-------|
+| **NeuralFoil** | ~1ms | Good | Pure TS, always converges |
+| **XFOIL** | 50-500ms | High | Panel method + viscous BL |
+| **Auto** | - | - | Selects best engine |
+
+---
+
+## Analysis Settings
+
+| Setting | Default | Range |
+|---------|---------|-------|
+| Reynolds | 1M | 50k - 9M |
+| Alpha Min | -5° | -20° to +20° |
+| Alpha Max | 15° | -20° to +25° |
+| Alpha Step | 1° | 0.25° to 5° |
+| Mach | 0.0 | 0.0 - 0.9 |
+| N-crit | 9 | 1 - 14 |
+
+---
+
+## Design Tab (GDES-like)
+
+| Slider | Type | Range |
+|--------|------|-------|
+| TFAC t/c | thickness_scale | 0.5x - 2.0x |
+| TFAC camber | camber_scale | 0.0x - 3.0x |
+| TSET t/c | thickness_set | 4% - 25% |
+| FLAP | deflection | -25° to +25° |
+| TGAP | trailing_edge_gap | 0% - 2% |
+| LERA | leading_edge_radius | 0% - 1% |
+| Rotation | rotation | -20° to +20° |
+
+---
+
+## State Management Pattern
+
+Overlay guard (prevents keyboard conflicts):
+```typescript
+if (state.settingsOpen || state.helpOpen || state.commandPaletteOpen || state.exportOpen) return;
+```
+
+---
+
+## Running
+
+```bash
+bun run dev              # Development
+bun run src/index.tsx    # Production
+bun run src/mcp/server.ts # MCP Server
+```
+
+---
+
+---
+
 # OpenTUI Framework - Comprehensive Summary
 
 ## Overview
