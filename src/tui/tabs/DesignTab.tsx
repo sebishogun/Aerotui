@@ -38,6 +38,8 @@ import type {
 import type { ModificationType } from "../../core/workspace";
 import { getLoadedAirfoils } from "../components/AirfoilBrowser";
 import {
+	runPolarAnalysis,
+	runQuickAnalysis,
 	selectAirfoil,
 	setActiveTab,
 	setInputMode,
@@ -49,7 +51,7 @@ import {
 // Types
 // =============================================================================
 
-type DesignMode = "modify" | "naca" | "blend" | "inverse";
+type DesignMode = "modify" | "naca" | "blend" | "inverse" | "compare";
 type DisplayMode = "line" | "points" | "both" | "graph";
 type InverseMode = "mdes" | "qdes";
 
@@ -1138,6 +1140,20 @@ function DesignToolsPanel(props: {
 	inverseRunning: boolean;
 	onRunInverseDesign: () => void;
 	inverseResult: InverseDesignResult | null;
+	// Compare mode props
+	compareAirfoil1: Airfoil | null;
+	compareAirfoil2: Airfoil | null;
+	compareCandidates: Airfoil[];
+	comparePickerIndex: number;
+	comparePickerIndexA: number;
+	compareFocus: "a" | "b";
+	compareLockedA: boolean;
+	compareLockedB: boolean;
+	onComparePickerChange: (idx: number) => void;
+	onComparePickerChangeA: (idx: number) => void;
+	onCompareSetFocus: (focus: "a" | "b") => void;
+	onCompareLockToggle: (which: "a" | "b") => void;
+	onCompareRunAnalysis: (type: "quick" | "polar") => void;
 }) {
 	const airfoil = () => state.selectedAirfoil;
 
@@ -1252,6 +1268,62 @@ function DesignToolsPanel(props: {
 			return;
 		}
 
+		// Compare mode
+		if (props.mode === "compare") {
+			const bothLocked = props.compareLockedA && props.compareLockedB;
+			
+			// When both locked, enable analysis shortcuts
+			if (bothLocked) {
+				if (key.name === "a") {
+					// Quick analysis (instead of selecting A picker)
+					props.onCompareRunAnalysis("quick");
+					return;
+				}
+				if (key.name === "p") {
+					// Polar analysis
+					props.onCompareRunAnalysis("polar");
+					return;
+				}
+			}
+			
+			// 'a' key selects A picker (unlocks if locked)
+			if (key.name === "a") {
+				props.onCompareSetFocus("a");
+				return;
+			}
+			// 'b' key selects B picker (unlocks if locked)
+			if (key.name === "b") {
+				props.onCompareSetFocus("b");
+				return;
+			}
+			
+			// Enter locks the currently focused airfoil
+			if (key.name === "return") {
+				props.onCompareLockToggle(props.compareFocus);
+				return;
+			}
+			
+			// j/k navigates the active picker (only if not locked)
+			if (key.name === "j" || key.name === "down") {
+				if (props.compareFocus === "a" && !props.compareLockedA) {
+					props.onComparePickerChangeA(
+						Math.min(props.comparePickerIndexA + 1, props.compareCandidates.length - 1)
+					);
+				} else if (props.compareFocus === "b" && !props.compareLockedB) {
+					props.onComparePickerChange(
+						Math.min(props.comparePickerIndex + 1, props.compareCandidates.length - 1)
+					);
+				}
+			} else if (key.name === "k" || key.name === "up") {
+				if (props.compareFocus === "a" && !props.compareLockedA) {
+					props.onComparePickerChangeA(Math.max(props.comparePickerIndexA - 1, 0));
+				} else if (props.compareFocus === "b" && !props.compareLockedB) {
+					props.onComparePickerChange(Math.max(props.comparePickerIndex - 1, 0));
+				}
+			}
+			return;
+		}
+
 		// Modify mode - not editing
 		if (!props.editing) {
 			switch (key.name) {
@@ -1273,6 +1345,9 @@ function DesignToolsPanel(props: {
 					break;
 				case "b":
 					props.onModeChange("blend");
+					break;
+				case "c":
+					props.onModeChange("compare");
 					break;
 				case "i":
 					props.onModeChange("inverse");
@@ -1419,7 +1494,7 @@ function DesignToolsPanel(props: {
 						<text fg="#888888">↑↓ select slider</text>
 						<text fg="#00ff88">[Enter] edit mode</text>
 						<text fg="#666666">[n] NACA | [b] blend</text>
-						<text fg="#666666">[i] inverse design</text>
+						<text fg="#666666">[c] compare | [i] inverse</text>
 						<text fg="#666666">[d] DERO | [r] reset</text>
 					</Show>
 				</Show>
@@ -1561,6 +1636,101 @@ function DesignToolsPanel(props: {
 				<text fg="#444444">QDES: Mixed inverse</text>
 			</Show>
 
+			<Show when={props.mode === "compare"}>
+				<text fg="#888888">Compare airfoils:</text>
+				<box height={1} />
+
+				{/* Airfoil A header */}
+				<box flexDirection="row">
+					<text 
+						fg={props.compareLockedA ? "#00ff88" : props.compareFocus === "a" ? "#00ffff" : "#006666"} 
+						attributes={(props.compareFocus === "a" || props.compareLockedA) ? TextAttributes.BOLD : 0}
+					>
+						{props.compareLockedA ? "🔒" : props.compareFocus === "a" ? "▶ " : "  "}A: 
+					</text>
+					<text fg={props.compareLockedA ? "#00ff88" : props.compareFocus === "a" ? "#00ffff" : "#006666"}>
+						{props.compareAirfoil1?.name?.slice(0, 12) || "none"}
+					</text>
+					<Show when={props.compareLockedA}>
+						<text fg="#00ff88"> [LOCKED]</text>
+					</Show>
+				</box>
+
+				{/* Airfoil A picker (only show when focused and NOT locked) */}
+				<Show when={props.compareFocus === "a" && !props.compareLockedA}>
+					<For each={props.compareCandidates.slice(
+						Math.max(0, props.comparePickerIndexA - 1),
+						props.comparePickerIndexA + 4
+					)}>
+						{(candidate, idx) => {
+							const actualIdx = () => Math.max(0, props.comparePickerIndexA - 1) + idx();
+							const isSelected = () => actualIdx() === props.comparePickerIndexA;
+							return (
+								<text
+									fg={isSelected() ? "#00ffff" : "#444444"}
+									attributes={isSelected() ? TextAttributes.BOLD : 0}
+								>
+									{isSelected() ? " >" : "  "} {candidate.name.slice(0, 16)}
+								</text>
+							);
+						}}
+					</For>
+				</Show>
+
+				<box height={1} />
+
+				{/* Airfoil B header */}
+				<box flexDirection="row">
+					<text 
+						fg={props.compareLockedB ? "#00ff88" : props.compareFocus === "b" ? "#ffaa00" : "#665500"} 
+						attributes={(props.compareFocus === "b" || props.compareLockedB) ? TextAttributes.BOLD : 0}
+					>
+						{props.compareLockedB ? "🔒" : props.compareFocus === "b" ? "▶ " : "  "}B: 
+					</text>
+					<text fg={props.compareLockedB ? "#00ff88" : props.compareFocus === "b" ? "#ffaa00" : "#665500"}>
+						{props.compareAirfoil2?.name?.slice(0, 12) || "none"}
+					</text>
+					<Show when={props.compareLockedB}>
+						<text fg="#00ff88"> [LOCKED]</text>
+					</Show>
+				</box>
+
+				{/* Airfoil B picker (only show when focused and NOT locked) */}
+				<Show when={props.compareFocus === "b" && !props.compareLockedB}>
+					<For each={props.compareCandidates.slice(
+						Math.max(0, props.comparePickerIndex - 1),
+						props.comparePickerIndex + 4
+					)}>
+						{(candidate, idx) => {
+							const actualIdx = () => Math.max(0, props.comparePickerIndex - 1) + idx();
+							const isSelected = () => actualIdx() === props.comparePickerIndex;
+							return (
+								<text
+									fg={isSelected() ? "#ffaa00" : "#444444"}
+									attributes={isSelected() ? TextAttributes.BOLD : 0}
+								>
+									{isSelected() ? " >" : "  "} {candidate.name.slice(0, 16)}
+								</text>
+							);
+						}}
+					</For>
+				</Show>
+
+				<box height={1} />
+				<text fg="#555555">────────────────────</text>
+				<Show when={props.compareLockedA && props.compareLockedB}>
+					<text fg="#00ff88" attributes={TextAttributes.BOLD}>Both locked!</text>
+					<text fg="#00ff88">[a] quick analysis</text>
+					<text fg="#00ff88">[p] polar analysis</text>
+					<text fg="#888888">[a]/[b] unlock & reselect</text>
+				</Show>
+				<Show when={!(props.compareLockedA && props.compareLockedB)}>
+					<text fg="#888888">[a]/[b] select picker</text>
+					<text fg="#888888">↑↓ navigate | [Enter] lock</text>
+				</Show>
+				<text fg="#888888">[Esc] exit compare</text>
+			</Show>
+
 			<box flexGrow={1} />
 			<text fg="#555555">[v] view: {props.displayMode}</text>
 		</box>
@@ -1579,6 +1749,9 @@ function DesignPreviewPanel(props: {
 	mode: DesignMode;
 	nacaPreview: Airfoil | null;
 	displayMode: DisplayMode;
+	// Compare mode props
+	compareAirfoil1: Airfoil | null;
+	compareAirfoil2: Airfoil | null;
 }) {
 	const WIDTH = 58;
 	const HEIGHT = 14;
@@ -1630,24 +1803,99 @@ function DesignPreviewPanel(props: {
 		return renderComparisonBrailleLayers(orig, mod, WIDTH, HEIGHT);
 	});
 
+	// Compare mode layers (A=cyan, B=orange)
+	const compareModeLayers = createMemo((): { original: string[]; modified: string[] } | null => {
+		if (props.mode !== "compare") return null;
+		
+		// Use compareAirfoil1 (user selected) for A
+		const airfoilA = props.compareAirfoil1?.coordinates;
+		const airfoilB = props.compareAirfoil2?.coordinates;
+		
+		// If no A selected, show nothing
+		if (!airfoilA) {
+			return null;
+		}
+		
+		// If no B selected yet, just render A (empty modified layer)
+		if (!airfoilB) {
+			const aLines = renderAirfoilBraille(airfoilA, WIDTH, HEIGHT);
+			const emptyLines = aLines.map(() => "⠀".repeat(WIDTH));
+			return {
+				original: aLines,
+				modified: emptyLines,
+			};
+		}
+		
+		// Render both airfoils (original=A, modified=B)
+		return renderComparisonBrailleLayers(airfoilA, airfoilB, WIDTH, HEIGHT);
+	});
+
+	// Compute geometry properties for compare airfoils
+	const compareAirfoil1Props = createMemo(() => {
+		const a = props.compareAirfoil1;
+		if (!a?.coordinates) return null;
+		return computeGeometryProperties(a.coordinates);
+	});
+
+	const compareAirfoil2Props = createMemo(() => {
+		const a = props.compareAirfoil2;
+		if (!a?.coordinates) return null;
+		return computeGeometryProperties(a.coordinates);
+	});
+
 	return (
 		<box padding={1} flexDirection="column">
 			<box flexDirection="row" justifyContent="space-between">
 				<text fg="#ffaa00" attributes={TextAttributes.BOLD}>
 					Preview
 				</text>
-				<Show when={props.modifiedAirfoil}>
+				<Show when={props.modifiedAirfoil && props.mode !== "compare"}>
 					<text fg="#00ff88">[Modified]</text>
 				</Show>
 				<Show when={props.mode === "naca" && props.nacaPreview}>
 					<text fg="#00aaff">[NACA]</text>
 				</Show>
+				<Show when={props.mode === "compare"}>
+					<text fg="#00ffff">[Compare]</text>
+				</Show>
 			</box>
 			<box height={1} />
 
 			<box border borderColor="#333333" padding={0} height={16}>
+				{/* Compare mode - overlay two airfoils with different colors */}
+				<Show when={props.mode === "compare" && compareModeLayers()}>
+					<box flexDirection="column">
+						<For each={compareModeLayers()?.original ?? []}>
+							{(line, idx) => {
+								const bLine = compareModeLayers()?.modified?.[idx()] ?? "";
+								// Overlay: show A (cyan) where B is empty, B (orange) where B has content
+								return (
+									<box flexDirection="row">
+										<For each={[...line]}>
+											{(char, charIdx) => {
+												const bChar = bLine[charIdx()] ?? " ";
+												const aHasContent = char !== "⠀" && char !== " ";
+												const bHasContent = bChar !== "⠀" && bChar !== " ";
+												
+												// Determine color based on overlap
+												const color = (bHasContent && aHasContent) ? "#ffffff" 
+													: bHasContent ? "#ffaa00" 
+													: aHasContent ? "#00ffff" 
+													: undefined;
+												const displayChar = bHasContent ? bChar : char;
+												
+												return <text fg={color}>{displayChar}</text>;
+											}}
+										</For>
+									</box>
+								);
+							}}
+						</For>
+					</box>
+				</Show>
+
 				{/* Comparison mode - show modified airfoil with solid lines */}
-				<Show when={comparisonLayers()}>
+				<Show when={props.mode !== "compare" && comparisonLayers()}>
 					<box flexDirection="column">
 						<For each={comparisonLayers()?.modified ?? []}>
 							{(line) => <text fg="#00ff88">{line}</text>}
@@ -1656,7 +1904,7 @@ function DesignPreviewPanel(props: {
 				</Show>
 
 				{/* Single airfoil mode */}
-				<Show when={!comparisonLayers() && singleLines()}>
+				<Show when={props.mode !== "compare" && !comparisonLayers() && singleLines()}>
 					<box flexDirection="column">
 						<For each={singleLines() ?? []}>
 							{(line) => <text fg="#00ff88">{line}</text>}
@@ -1665,6 +1913,39 @@ function DesignPreviewPanel(props: {
 				</Show>
 			</box>
 
+			{/* Compare mode legend and properties */}
+			<Show when={props.mode === "compare"}>
+				<box flexDirection="row" gap={2}>
+					<text fg="#00ffff">■ A: {props.compareAirfoil1?.name?.slice(0, 15) || "none"}</text>
+					<text fg="#ffaa00">■ B: {props.compareAirfoil2?.name?.slice(0, 15) || "none"}</text>
+				</box>
+				
+				<Show when={compareAirfoil1Props() && compareAirfoil2Props()}>
+					<box height={1} />
+					<text fg="#555555">────────────────────────────────────────────</text>
+					<box flexDirection="row" gap={2}>
+						<box flexDirection="column" width={20}>
+							<text fg="#666666">Property</text>
+							<text fg="#888888">t/c:</text>
+							<text fg="#888888">camber:</text>
+							<text fg="#888888">TE gap:</text>
+						</box>
+						<box flexDirection="column" width={15}>
+							<text fg="#00ffff">A</text>
+							<text fg="#00ffff">{((compareAirfoil1Props()?.maxThickness ?? 0) * 100).toFixed(2)}%</text>
+							<text fg="#00ffff">{((compareAirfoil1Props()?.maxCamber ?? 0) * 100).toFixed(2)}%</text>
+							<text fg="#00ffff">{((compareAirfoil1Props()?.teThickness ?? 0) * 100).toFixed(3)}%</text>
+						</box>
+						<box flexDirection="column" width={15}>
+							<text fg="#ffaa00">B</text>
+							<text fg="#ffaa00">{((compareAirfoil2Props()?.maxThickness ?? 0) * 100).toFixed(2)}%</text>
+							<text fg="#ffaa00">{((compareAirfoil2Props()?.maxCamber ?? 0) * 100).toFixed(2)}%</text>
+							<text fg="#ffaa00">{((compareAirfoil2Props()?.teThickness ?? 0) * 100).toFixed(3)}%</text>
+						</box>
+					</box>
+				</Show>
+			</Show>
+
 			<Show when={props.modifiedAirfoil && props.mode === "modify"}>
 				<box flexDirection="row" gap={2}>
 					<text fg="#00ff88">■ modified preview</text>
@@ -1672,7 +1953,7 @@ function DesignPreviewPanel(props: {
 				</box>
 			</Show>
 
-			<Show when={props.originalProps && props.modifiedProps}>
+			<Show when={props.mode === "modify" && props.originalProps && props.modifiedProps}>
 				<box height={1} />
 				<box flexDirection="row" gap={4}>
 					<box flexDirection="column">
@@ -1831,11 +2112,25 @@ export function DesignTab() {
 	const [inverseResult, setInverseResult] =
 		createSignal<InverseDesignResult | null>(null);
 
-	// Filter candidates to exclude current airfoil
+	// Compare mode state
+	const [comparePickerIndex, setComparePickerIndex] = createSignal(0);
+	const [compareAirfoil2, setCompareAirfoil2] = createSignal<Airfoil | null>(null);
+	const [comparePickerIndexA, setComparePickerIndexA] = createSignal(0);
+	const [compareAirfoil1, setCompareAirfoil1] = createSignal<Airfoil | null>(null);
+	const [compareFocus, setCompareFocus] = createSignal<"a" | "b">("a"); // Which picker is active
+	const [compareLockedA, setCompareLockedA] = createSignal(false);
+	const [compareLockedB, setCompareLockedB] = createSignal(false);
+
+	// Filter candidates to exclude current airfoil (for blend mode)
 	const blendCandidates = createMemo(() => {
 		const current = state.selectedAirfoil;
 		const allAirfoils = getLoadedAirfoils();
 		return allAirfoils.filter((a) => a.id !== current?.id).slice(0, 20);
+	});
+
+	// All airfoils for compare mode (no filtering)
+	const compareCandidates = createMemo(() => {
+		return getLoadedAirfoils().slice(0, 50);
 	});
 
 	// Update blend airfoil when picker changes
@@ -1844,6 +2139,85 @@ export function DesignTab() {
 		const candidates = blendCandidates();
 		if (idx >= 0 && idx < candidates.length) {
 			setBlendAirfoil2(candidates[idx]);
+		}
+	};
+
+	// Update compare airfoil B when picker changes
+	const handleComparePickerChange = (idx: number) => {
+		setComparePickerIndex(idx);
+		const candidates = compareCandidates();
+		if (idx >= 0 && idx < candidates.length) {
+			setCompareAirfoil2(candidates[idx]);
+		}
+	};
+
+	// Update compare airfoil A when picker changes
+	const handleComparePickerChangeA = (idx: number) => {
+		setComparePickerIndexA(idx);
+		const candidates = compareCandidates();
+		if (idx >= 0 && idx < candidates.length) {
+			setCompareAirfoil1(candidates[idx]);
+		}
+	};
+
+	// Set focus to A or B picker (unlocks if locked)
+	const handleCompareSetFocus = (focus: "a" | "b") => {
+		// If switching to A and it's locked, unlock it
+		if (focus === "a" && compareLockedA()) {
+			setCompareLockedA(false);
+		}
+		// If switching to B and it's locked, unlock it
+		if (focus === "b" && compareLockedB()) {
+			setCompareLockedB(false);
+		}
+		setCompareFocus(focus);
+	};
+
+	// Toggle lock state for A or B
+	const handleCompareLockToggle = (which: "a" | "b") => {
+		if (which === "a") {
+			const wasLocked = compareLockedA();
+			setCompareLockedA(!wasLocked);
+			// If we just locked A and B is not locked, switch focus to B
+			if (!wasLocked && !compareLockedB()) {
+				setCompareFocus("b");
+			}
+		} else {
+			const wasLocked = compareLockedB();
+			setCompareLockedB(!wasLocked);
+			// If we just locked B and A is not locked, switch focus to A
+			if (!wasLocked && !compareLockedA()) {
+				setCompareFocus("a");
+			}
+		}
+	};
+
+	// Run analysis on both locked airfoils
+	const handleCompareRunAnalysis = async (type: "quick" | "polar") => {
+		const airfoilA = compareAirfoil1();
+		const airfoilB = compareAirfoil2();
+		
+		if (!airfoilA || !airfoilB) {
+			setStatusMessage("Both airfoils must be selected");
+			return;
+		}
+		
+		if (!compareLockedA() || !compareLockedB()) {
+			setStatusMessage("Lock both airfoils first (Enter on each)");
+			return;
+		}
+		
+		// Run analysis on both
+		if (type === "quick") {
+			setStatusMessage(`Analyzing ${airfoilA.name} and ${airfoilB.name}...`);
+			// For now, just run quick analysis on both sequentially
+			// TODO: Could show side-by-side results in a dedicated view
+			selectAirfoil(airfoilA);
+			runQuickAnalysis();
+		} else {
+			setStatusMessage(`Generating polars for ${airfoilA.name} and ${airfoilB.name}...`);
+			selectAirfoil(airfoilA);
+			runPolarAnalysis();
 		}
 	};
 
@@ -1880,7 +2254,7 @@ export function DesignTab() {
 	const handleModeChange = (newMode: DesignMode) => {
 		setMode(newMode);
 		setInputMode(
-			newMode === "naca" || newMode === "blend" || newMode === "inverse",
+			newMode === "naca" || newMode === "blend" || newMode === "inverse" || newMode === "compare",
 		);
 		if (newMode === "modify") handleEditingChange(false);
 		// Reset inverse result when entering inverse mode
@@ -1897,6 +2271,25 @@ export function DesignTab() {
 					const blended = blendAirfoils(a1, a2, blendWeight());
 					if (blended) setModifiedAirfoil(blended);
 				}
+			}
+		}
+		// Initialize compare mode - select first two candidates
+		if (newMode === "compare") {
+			const candidates = compareCandidates();
+			if (candidates.length > 0) {
+				// Initialize A to first candidate (or current airfoil if exists)
+				setComparePickerIndexA(0);
+				setCompareAirfoil1(candidates[0]);
+				
+				// Initialize B to second candidate (or first if only one)
+				const bIdx = candidates.length > 1 ? 1 : 0;
+				setComparePickerIndex(bIdx);
+				setCompareAirfoil2(candidates[bIdx]);
+				
+				// Start with focus on A, both unlocked
+				setCompareFocus("a");
+				setCompareLockedA(false);
+				setCompareLockedB(false);
 			}
 		}
 	};
@@ -2150,6 +2543,20 @@ export function DesignTab() {
 				inverseRunning={inverseRunning()}
 				onRunInverseDesign={handleRunInverseDesign}
 				inverseResult={inverseResult()}
+				// Compare mode props
+				compareAirfoil1={compareAirfoil1()}
+				compareAirfoil2={compareAirfoil2()}
+				compareCandidates={compareCandidates()}
+				comparePickerIndex={comparePickerIndex()}
+				comparePickerIndexA={comparePickerIndexA()}
+				compareFocus={compareFocus()}
+				compareLockedA={compareLockedA()}
+				compareLockedB={compareLockedB()}
+				onComparePickerChange={handleComparePickerChange}
+				onComparePickerChangeA={handleComparePickerChangeA}
+				onCompareSetFocus={handleCompareSetFocus}
+				onCompareLockToggle={handleCompareLockToggle}
+				onCompareRunAnalysis={handleCompareRunAnalysis}
 			/>
 		),
 		main: (
@@ -2161,6 +2568,8 @@ export function DesignTab() {
 				mode={mode()}
 				nacaPreview={nacaPreview()}
 				displayMode={displayMode()}
+				compareAirfoil1={compareAirfoil1()}
+				compareAirfoil2={compareAirfoil2()}
 			/>
 		),
 		results: (

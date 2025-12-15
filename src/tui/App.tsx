@@ -976,14 +976,35 @@ export function App() {
 
 		// Block panel navigation during input mode (e.g., search)
 		if (state.inputMode) {
-			// Allow tab switching and command mode during input mode
-			if (key.name === "tab") {
-				if (key.shift) {
-					prevTab();
-				} else {
-					nextTab();
-				}
-			} else if (key.sequence === ":") {
+			// Allow tab switching (number keys + Tab) and command mode during input mode
+			switch (key.name) {
+				case "1":
+					setActiveTab("airfoils");
+					return;
+				case "2":
+					setActiveTab("analysis");
+					return;
+				case "3":
+					setActiveTab("design");
+					return;
+				case "4":
+					setActiveTab("vault");
+					return;
+				case "5":
+					setActiveTab("git");
+					return;
+				case "6":
+					setActiveTab("chat");
+					return;
+				case "tab":
+					if (key.shift) {
+						prevTab();
+					} else {
+						nextTab();
+					}
+					return;
+			}
+			if (key.sequence === ":") {
 				openCommandMode();
 			}
 			return;
