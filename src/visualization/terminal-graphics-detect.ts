@@ -42,6 +42,9 @@ function detectFromEnvironment(): DetectionResult | null {
 	const wezterm = process.env.TERM_PROGRAM === "WezTerm";
 	const ghostty = process.env.TERM_PROGRAM === "ghostty";
 
+	// Debug: log what we're detecting (remove after testing)
+	// console.error(`[graphics-detect] WT_SESSION=${wtSession}, TERM=${term}, TERM_PROGRAM=${termProgram}`);
+
 	// Kitty terminal - uses Kitty graphics protocol
 	if (kittyWindowId || term === "xterm-kitty") {
 		return { protocol: "kitty", terminal: "kitty", method: "env" };
