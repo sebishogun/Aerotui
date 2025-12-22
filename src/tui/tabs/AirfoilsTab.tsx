@@ -4,10 +4,10 @@
 
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard } from "@opentui/solid";
-import { For, Show, createMemo } from "solid-js";
+import { For, Show, createMemo, createEffect } from "solid-js";
 import { renderAirfoil } from "../../visualization/airfoil-renderer";
 import { renderCpChart } from "../../visualization/ascii-charts";
-import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
+import { getProtocol, renderGraphics } from "../../visualization/graphics-airfoil-renderer";
 import { AirfoilBrowser } from "../components/AirfoilBrowser";
 import {
 	cycleDisplayMode,
@@ -35,6 +35,30 @@ function AirfoilPreview() {
 		return "none";
 	};
 
+	// Experimental: Output Sixel graphics directly when in graphics mode
+	// This writes to stdout after TUI renders - may cause visual glitches
+	createEffect(() => {
+		const a = airfoil();
+		const mode = displayState.mode;
+		const protocol = getProtocol();
+
+		if (mode === "graphics" && protocol !== "none" && a?.coordinates) {
+			// Render Sixel/Kitty graphics
+			const result = renderGraphics(a.coordinates, {
+				width: 320,
+				height: 100,
+				showChord: true,
+				lineColor: "#00ff88",
+				backgroundColor: "#0a0a1a",
+			});
+
+			// Position cursor and output graphics (experimental)
+			// Move to row 5, column 30 (approximate position of main panel)
+			const positionCursor = "\x1b[5;30H";
+			process.stdout.write(positionCursor + result.output);
+		}
+	});
+
 	// Generate ASCII art representation of airfoil using unified renderer
 	// Arc-length interpolation is now used by default for XFOIL-like smoothness
 	// NOTE: This memo is pure - no side effects (setStatusMessage etc.)
@@ -43,10 +67,14 @@ function AirfoilPreview() {
 		if (!a?.coordinates) return [];
 		const mode = displayState.mode;
 
-		// Graphics mode: fall back to braille since terminal graphics
-		// can't be rendered inside TUI framework text components
+		// Graphics mode: show placeholder - actual graphics rendered via effect
 		if (mode === "graphics") {
-			// Just use braille as fallback - graphics mode shows protocol info in UI
+			const protocol = getProtocol();
+			if (protocol !== "none") {
+				// Return empty lines as placeholder - Sixel rendered separately
+				return Array(10).fill("");
+			}
+			// No graphics support - fall back to braille
 			return renderAirfoil(a.coordinates, {
 				mode: "braille",
 				width: 52,
