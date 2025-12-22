@@ -90,10 +90,11 @@ function detectFromEnvironment(): DetectionResult | null {
 		return { protocol: "sixel", terminal: "foot", method: "env" };
 	}
 
-	// xterm with Sixel - needs to check DA1 response
+	// xterm-256color or xterm - many modern terminals report this and support Sixel
+	// Since query-based detection is disabled (interferes with TUI), we optimistically
+	// assume Sixel support for xterm terminals. Users can cycle to another mode if broken.
 	if (term.startsWith("xterm")) {
-		// Can't determine from env alone, need query
-		return null;
+		return { protocol: "sixel", terminal: "xterm-compat", method: "env" };
 	}
 
 	return null;
