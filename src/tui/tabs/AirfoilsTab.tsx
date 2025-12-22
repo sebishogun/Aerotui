@@ -52,10 +52,22 @@ function AirfoilPreview() {
 				backgroundColor: "#0a0a1a",
 			});
 
-			// Position cursor and output graphics (experimental)
-			// Move to row 5, column 30 (approximate position of main panel)
-			const positionCursor = "\x1b[5;30H";
-			process.stdout.write(positionCursor + result.output);
+			// Debug: Log what we're trying to output
+			console.error(`[sixel-debug] Protocol: ${result.protocol}, Output length: ${result.output.length} bytes`);
+
+			// Try multiple approaches:
+			// 1. Direct write with cursor positioning
+			// The issue is TUI redraws immediately after, erasing our output
+
+			// Use setTimeout to write AFTER TUI render cycle completes
+			setTimeout(() => {
+				// Save cursor, move to position, write sixel, restore cursor
+				const saveCursor = "\x1b[s";
+				const restoreCursor = "\x1b[u";
+				const moveCursor = "\x1b[5;32H"; // Row 5, Col 32
+
+				process.stdout.write(saveCursor + moveCursor + result.output + restoreCursor);
+			}, 50); // Small delay to let TUI render first
 		}
 	});
 
@@ -67,14 +79,10 @@ function AirfoilPreview() {
 		if (!a?.coordinates) return [];
 		const mode = displayState.mode;
 
-		// Graphics mode: show placeholder - actual graphics rendered via effect
+		// Graphics mode: show braille as base, Sixel overlaid via effect
 		if (mode === "graphics") {
-			const protocol = getProtocol();
-			if (protocol !== "none") {
-				// Return empty lines as placeholder - Sixel rendered separately
-				return Array(10).fill("");
-			}
-			// No graphics support - fall back to braille
+			// Always render braille as fallback/base layer
+			// The createEffect above will attempt to overlay Sixel graphics
 			return renderAirfoil(a.coordinates, {
 				mode: "braille",
 				width: 52,
