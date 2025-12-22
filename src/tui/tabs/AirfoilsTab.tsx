@@ -45,8 +45,8 @@ function AirfoilPreview() {
 		if (mode === "graphics" && protocol !== "none" && a?.coordinates) {
 			// Render Sixel/Kitty graphics
 			const result = renderGraphics(a.coordinates, {
-				width: 320,
-				height: 100,
+				width: 400,
+				height: 120,
 				showChord: true,
 				lineColor: "#00ff88",
 				backgroundColor: "#0a0a1a",
@@ -55,19 +55,13 @@ function AirfoilPreview() {
 			// Debug: Log what we're trying to output
 			console.error(`[sixel-debug] Protocol: ${result.protocol}, Output length: ${result.output.length} bytes`);
 
-			// Try multiple approaches:
-			// 1. Direct write with cursor positioning
-			// The issue is TUI redraws immediately after, erasing our output
+			// Write Sixel directly - position at row 4, column 28 (main panel area)
+			// The TUI will likely overwrite this, but let's try
+			const moveCursor = "\x1b[4;28H";
 
-			// Use setTimeout to write AFTER TUI render cycle completes
-			setTimeout(() => {
-				// Save cursor, move to position, write sixel, restore cursor
-				const saveCursor = "\x1b[s";
-				const restoreCursor = "\x1b[u";
-				const moveCursor = "\x1b[5;32H"; // Row 5, Col 32
-
-				process.stdout.write(saveCursor + moveCursor + result.output + restoreCursor);
-			}, 50); // Small delay to let TUI render first
+			// Use Bun.write for synchronous output to avoid buffering issues
+			// Write immediately without setTimeout to see if it appears briefly
+			process.stdout.write(moveCursor + result.output);
 		}
 	});
 
