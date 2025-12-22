@@ -23,6 +23,7 @@ export type RenderMode =
 	| "block" // Basic: full block characters
 	| "line" // Box-drawing characters for curves (─│╱╲)
 	| "webgpu" // WebGPU-rendered antialiased lines
+	| "graphics" // Terminal graphics (Sixel/Kitty) - smooth antialiased
 	| "points"; // Just coordinate points
 
 export interface RenderOptions {

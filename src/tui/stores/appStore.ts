@@ -50,10 +50,11 @@ const [vaultState, setVaultState] = createStore<VaultState>({
 
 export type DisplayMode = RenderMode;
 
-// Display modes cycle: braille -> line -> halfblock -> webgpu -> points
+// Display modes cycle: braille -> line -> halfblock -> graphics -> webgpu -> points
 // "line" uses box-drawing characters (─│╱╲)
+// "graphics" uses terminal graphics protocols (Sixel/Kitty) for antialiased rendering
 // "webgpu" uses GPU-accelerated antialiased rendering (if available)
-const DISPLAY_MODES: DisplayMode[] = ["braille", "line", "halfblock", "webgpu", "points"];
+const DISPLAY_MODES: DisplayMode[] = ["braille", "line", "halfblock", "graphics", "webgpu", "points"];
 
 interface DisplayState {
 	mode: DisplayMode;
@@ -1394,6 +1395,7 @@ export function cycleDisplayMode(): void {
 		braille: "Display: braille (2×4 dots per char)",
 		line: "Display: line (box-drawing chars ─│╱╲)",
 		halfblock: "Display: halfblock (▀▄█)",
+		graphics: "Display: graphics (Sixel/Kitty antialiased)",
 		webgpu: "Display: webgpu (GPU antialiased)",
 		block: "Display: block",
 		points: "Display: points (●)",

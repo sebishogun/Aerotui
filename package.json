@@ -33,9 +33,10 @@
     "@modelcontextprotocol/sdk": "^1.0.0",
     "@opentui/core": "^0.1.60",
     "@opentui/solid": "^0.1.60",
+    "fuse.js": "^7.0.0",
+    "sixel": "^0.16.0",
     "solid-js": "^1.8.0",
-    "zod": "^3.23.0",
-    "fuse.js": "^7.0.0"
+    "zod": "^3.23.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.0",
