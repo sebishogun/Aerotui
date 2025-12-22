@@ -4,23 +4,16 @@
 
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard } from "@opentui/solid";
-import { For, Show, createMemo, createSignal, createEffect, onCleanup } from "solid-js";
+import { For, Show, createMemo } from "solid-js";
 import { renderAirfoil } from "../../visualization/airfoil-renderer";
 import { renderCpChart } from "../../visualization/ascii-charts";
-import {
-	renderGraphics,
-	initGraphics,
-	getProtocol,
-	hasGraphics,
-	getProtocolDescription,
-} from "../../visualization/graphics-airfoil-renderer";
+import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
 import { AirfoilBrowser } from "../components/AirfoilBrowser";
 import {
 	cycleDisplayMode,
 	displayState,
 	fetchCpDistribution,
 	setCurrentCp,
-	setStatusMessage,
 	state,
 } from "../stores/appStore";
 
@@ -28,64 +21,40 @@ import {
 // Airfoil Preview Component
 // =============================================================================
 
-// Initialize graphics detection on module load
-let graphicsInitialized = false;
-initGraphics().then(() => {
-	graphicsInitialized = true;
-});
-
 function AirfoilPreview() {
 	// Make it reactive by accessing state directly
 	const airfoil = () => state.selectedAirfoil;
 	const currentCp = () => state.currentCp;
 	const loading = () => state.loading;
 
-	// Track graphics output for graphics mode
-	const [graphicsOutput, setGraphicsOutput] = createSignal<string | null>(null);
-	const [graphicsProtocol, setGraphicsProtocol] = createSignal<string>("none");
+	// Get current graphics protocol for display
+	const graphicsProtocol = () => {
+		if (displayState.mode === "graphics") {
+			return getProtocol();
+		}
+		return "none";
+	};
 
 	// Generate ASCII art representation of airfoil using unified renderer
 	// Arc-length interpolation is now used by default for XFOIL-like smoothness
+	// NOTE: This memo is pure - no side effects (setStatusMessage etc.)
 	const airfoilLines = createMemo(() => {
 		const a = airfoil();
 		if (!a?.coordinates) return [];
 		const mode = displayState.mode;
 
-		// Graphics mode: try to use terminal graphics if available
+		// Graphics mode: fall back to braille since terminal graphics
+		// can't be rendered inside TUI framework text components
 		if (mode === "graphics") {
-			const protocol = getProtocol();
-			setGraphicsProtocol(protocol);
-
-			if (protocol !== "none") {
-				// Render using graphics protocol
-				const result = renderGraphics(a.coordinates, {
-					width: 400,
-					height: 120,
-					showChord: true,
-					lineColor: "#00ff88",
-					backgroundColor: "#0a0a1a",
-				});
-				setGraphicsOutput(result.output);
-
-				// For now, show placeholder in TUI - graphics rendered separately
-				// Return empty for TUI, graphics will be shown via escape sequences
-				return [`[${protocol.toUpperCase()} Graphics - ${result.terminalCols}x${result.terminalRows}]`];
-			} else {
-				// No graphics support - fall back to braille with message
-				setGraphicsOutput(null);
-				setStatusMessage("No graphics protocol detected - using braille fallback");
-				return renderAirfoil(a.coordinates, {
-					mode: "braille",
-					width: 52,
-					height: 10,
-					showChord: true,
-					interpolationPoints: 800,
-				});
-			}
+			// Just use braille as fallback - graphics mode shows protocol info in UI
+			return renderAirfoil(a.coordinates, {
+				mode: "braille",
+				width: 52,
+				height: 10,
+				showChord: true,
+				interpolationPoints: 800,
+			});
 		}
-
-		// Clear graphics output for non-graphics modes
-		setGraphicsOutput(null);
 
 		// Higher interpolation for smoother curves (especially at leading edge)
 		// WebGPU mode falls back to braille sync rendering, async handled separately

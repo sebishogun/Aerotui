@@ -212,7 +212,8 @@ async function queryKittySupport(): Promise<boolean> {
 
 /**
  * Detect the best available graphics protocol
- * Uses environment detection first (fast), then falls back to queries
+ * Uses environment detection ONLY - terminal queries are disabled
+ * because they interfere with TUI frameworks that manage stdin
  */
 export async function detectGraphicsProtocol(): Promise<DetectionResult> {
 	// Return cached result if available
@@ -226,42 +227,22 @@ export async function detectGraphicsProtocol(): Promise<DetectionResult> {
 	}
 
 	detectionPromise = (async () => {
-		// Try environment detection first (fast)
+		// Use environment detection only (safe, doesn't touch stdin)
 		const envResult = detectFromEnvironment();
 		if (envResult) {
 			cachedResult = envResult;
 			return envResult;
 		}
 
-		// Skip queries in non-TTY environments
-		if (!process.stdout.isTTY || !process.stdin.isTTY) {
-			cachedResult = { protocol: "none", terminal: null, method: "fallback" };
-			return cachedResult;
-		}
+		// NOTE: Query-based detection (querySixelSupport, queryKittySupport) is DISABLED
+		// because it interferes with TUI frameworks like OpenTUI that manage stdin.
+		// These functions set setRawMode and add stdin listeners, which corrupts
+		// the TUI's input handling.
+		//
+		// If you need query-based detection, run it BEFORE starting the TUI,
+		// or use a separate process/worker.
 
-		// Try Kitty query first (it's faster and more specific)
-		try {
-			const hasKitty = await queryKittySupport();
-			if (hasKitty) {
-				cachedResult = { protocol: "kitty", terminal: "unknown", method: "query" };
-				return cachedResult;
-			}
-		} catch {
-			// Continue to Sixel check
-		}
-
-		// Try Sixel query
-		try {
-			const hasSixel = await querySixelSupport();
-			if (hasSixel) {
-				cachedResult = { protocol: "sixel", terminal: "unknown", method: "query" };
-				return cachedResult;
-			}
-		} catch {
-			// Fall through to no support
-		}
-
-		// No graphics protocol detected
+		// No graphics protocol detected from environment
 		cachedResult = { protocol: "none", terminal: null, method: "fallback" };
 		return cachedResult;
 	})();
