@@ -35,35 +35,45 @@ function AirfoilPreview() {
 		return "none";
 	};
 
-	// Experimental: Output Sixel graphics directly when in graphics mode
-	// This writes to stdout after TUI renders - may cause visual glitches
-	createEffect(() => {
+	// Fullscreen Sixel preview - press 'g' to show, any key to return
+	const showFullscreenSixel = () => {
 		const a = airfoil();
-		const mode = displayState.mode;
 		const protocol = getProtocol();
 
-		if (mode === "graphics" && protocol !== "none" && a?.coordinates) {
-			// Render Sixel/Kitty graphics
-			const result = renderGraphics(a.coordinates, {
-				width: 400,
-				height: 120,
-				showChord: true,
-				lineColor: "#00ff88",
-				backgroundColor: "#0a0a1a",
-			});
-
-			// Debug: Log what we're trying to output
-			console.error(`[sixel-debug] Protocol: ${result.protocol}, Output length: ${result.output.length} bytes`);
-
-			// Write Sixel directly - position at row 4, column 28 (main panel area)
-			// The TUI will likely overwrite this, but let's try
-			const moveCursor = "\x1b[4;28H";
-
-			// Use Bun.write for synchronous output to avoid buffering issues
-			// Write immediately without setTimeout to see if it appears briefly
-			process.stdout.write(moveCursor + result.output);
+		if (protocol === "none" || !a?.coordinates) {
+			return;
 		}
-	});
+
+		// Render larger Sixel for fullscreen
+		const result = renderGraphics(a.coordinates, {
+			width: 800,
+			height: 300,
+			showChord: true,
+			lineColor: "#00ff88",
+			chordColor: "#444444",
+			backgroundColor: "#0a0a1a",
+		});
+
+		// Exit alternate screen buffer (where TUI runs)
+		const exitAltScreen = "\x1b[?1049l";
+		// Clear main screen
+		const clearScreen = "\x1b[2J\x1b[H";
+		// Re-enter alternate screen buffer
+		const enterAltScreen = "\x1b[?1049h";
+
+		// Show Sixel on main screen
+		process.stdout.write(exitAltScreen + clearScreen);
+		process.stdout.write(`\x1b[1;1H\x1b[1;36m${a.name}\x1b[0m\n\n`);
+		process.stdout.write(result.output);
+		process.stdout.write("\n\n\x1b[90mPress any key to return to TUI...\x1b[0m");
+
+		// Wait for keypress then return to TUI
+		process.stdin.setRawMode?.(true);
+		process.stdin.once("data", () => {
+			process.stdout.write(enterAltScreen);
+			// TUI will redraw automatically
+		});
+	};
 
 	// Generate ASCII art representation of airfoil using unified renderer
 	// Arc-length interpolation is now used by default for XFOIL-like smoothness
@@ -128,6 +138,10 @@ function AirfoilPreview() {
 				}
 				break;
 			}
+			case "g":
+				// Show fullscreen Sixel graphics preview
+				showFullscreenSixel();
+				break;
 			case "v":
 				// Cycle display mode (braille -> halfblock -> points)
 				cycleDisplayMode();
@@ -238,13 +252,11 @@ function AirfoilPreview() {
 					flexDirection="column"
 				>
 					<text fg="#555555">
-						[a] analyze | [p] polar | [c] Cp plot | [e] export
+						[a] analyze | [p] polar | [c] Cp | [e] export | [g] graphics
 					</text>
 					<text fg="#444444">
 						[v] display: {displayState.mode}
-						{displayState.mode === "graphics" && graphicsProtocol() !== "none"
-							? ` (${graphicsProtocol()})`
-							: displayState.mode === "graphics" ? " (fallback)" : ""}
+						{graphicsProtocol() !== "none" ? ` (${graphicsProtocol()})` : ""}
 					</text>
 				</box>
 			</box>
