@@ -27,16 +27,22 @@ function AirfoilPreview() {
 	const loading = () => state.loading;
 
 	// Generate ASCII art representation of airfoil using unified renderer
+	// Arc-length interpolation is now used by default for XFOIL-like smoothness
 	const airfoilLines = createMemo(() => {
 		const a = airfoil();
 		if (!a?.coordinates) return [];
 		const mode = displayState.mode;
+
+		// Higher interpolation for smoother curves (especially at leading edge)
+		// WebGPU mode falls back to braille sync rendering, async handled separately
+		const interpolationPoints = mode === "points" ? 0 : 800;
+
 		return renderAirfoil(a.coordinates, {
 			mode,
 			width: 52,
 			height: 10,
 			showChord: true,
-			interpolationPoints: 400,
+			interpolationPoints,
 		});
 	});
 
