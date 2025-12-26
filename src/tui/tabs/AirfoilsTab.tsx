@@ -3,14 +3,15 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard } from "@opentui/solid";
-import { For, Show, createMemo, createEffect } from "solid-js";
+import { useKeyboard, useRenderer } from "@opentui/solid";
+import { For, Show, createMemo } from "solid-js";
 import { renderAirfoil } from "../../visualization/airfoil-renderer";
 import { renderCpChart } from "../../visualization/ascii-charts";
-import { getProtocol, renderGraphics } from "../../visualization/graphics-airfoil-renderer";
+import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
+import { renderKitty, deleteAllKittyImages } from "../../visualization/kitty-airfoil-renderer";
+import { renderSixel } from "../../visualization/sixel-airfoil-renderer";
 import { AirfoilBrowser } from "../components/AirfoilBrowser";
 import {
-	cycleDisplayMode,
 	displayState,
 	fetchCpDistribution,
 	setCurrentCp,
@@ -35,44 +36,76 @@ function AirfoilPreview() {
 		return "none";
 	};
 
-	// Fullscreen Sixel preview - press 'g' to show, any key to return
-	const showFullscreenSixel = () => {
+	// =========================================================================
+	// Fullscreen Graphics Preview (Kitty + Sixel)
+	// =========================================================================
+	// Press 'g' to show fullscreen graphics (exits TUI temporarily)
+	// Supports both Kitty graphics protocol and Sixel protocol.
+	// This is the only reliable way since graphics are cleared by design
+	// when entering alternate screen mode (which all TUI frameworks use).
+
+	const renderer = useRenderer();
+
+	const showFullscreenGraphics = async () => {
 		const a = airfoil();
 		const protocol = getProtocol();
 
-		if (protocol === "none" || !a?.coordinates) {
+		// Exit if no airfoil or no graphics support
+		if (!a?.coordinates || protocol === "none") {
 			return;
 		}
 
-		// Render larger Sixel for fullscreen
-		const result = renderGraphics(a.coordinates, {
-			width: 800,
-			height: 300,
-			showChord: true,
-			lineColor: "#00ff88",
-			chordColor: "#444444",
-			backgroundColor: "#0a0a1a",
+		// Generate graphics based on detected protocol
+		let graphicsOutput: string;
+		if (protocol === "kitty") {
+			graphicsOutput = renderKitty(a.coordinates, {
+				width: 600,
+				height: 200,
+				showChord: true,
+				lineColor: "#00ff88",
+				chordColor: "#444444",
+				backgroundColor: "#0a0a1a",
+				lineWidth: 3,
+				imageId: 1,
+			});
+		} else if (protocol === "sixel") {
+			graphicsOutput = renderSixel(a.coordinates, {
+				width: 600,
+				height: 200,
+				showChord: true,
+				lineColor: "#00ff88",
+				chordColor: "#444444",
+				backgroundColor: "#0a0a1a",
+				lineWidth: 3,
+			});
+		} else {
+			// Unknown protocol (e.g., "iterm")
+			return;
+		}
+
+		// Exit TUI (suspend rendering, leave alternate screen)
+		renderer.suspend();
+
+		// Clear screen and show graphics
+		process.stdout.write('\x1b[2J\x1b[H');  // Clear + home cursor
+		process.stdout.write(`\x1b[1;36m${a.name}\x1b[0m\n\n`);
+		process.stdout.write(graphicsOutput);
+		process.stdout.write('\n\n\x1b[90mPress any key to return to AeroTUI...\x1b[0m');
+
+		// Wait for keypress
+		await new Promise<void>((resolve) => {
+			process.stdin.setRawMode?.(true);
+			process.stdin.once('data', () => {
+				process.stdin.setRawMode?.(false);
+				resolve();
+			});
 		});
 
-		// Exit alternate screen buffer (where TUI runs)
-		const exitAltScreen = "\x1b[?1049l";
-		// Clear main screen
-		const clearScreen = "\x1b[2J\x1b[H";
-		// Re-enter alternate screen buffer
-		const enterAltScreen = "\x1b[?1049h";
-
-		// Show Sixel on main screen
-		process.stdout.write(exitAltScreen + clearScreen);
-		process.stdout.write(`\x1b[1;1H\x1b[1;36m${a.name}\x1b[0m\n\n`);
-		process.stdout.write(result.output);
-		process.stdout.write("\n\n\x1b[90mPress any key to return to TUI...\x1b[0m");
-
-		// Wait for keypress then return to TUI
-		process.stdin.setRawMode?.(true);
-		process.stdin.once("data", () => {
-			process.stdout.write(enterAltScreen);
-			// TUI will redraw automatically
-		});
+		// Clean up graphics (only needed for Kitty) and resume TUI
+		if (protocol === "kitty") {
+			process.stdout.write(deleteAllKittyImages());
+		}
+		renderer.resume();
 	};
 
 	// Generate ASCII art representation of airfoil using unified renderer
@@ -83,10 +116,8 @@ function AirfoilPreview() {
 		if (!a?.coordinates) return [];
 		const mode = displayState.mode;
 
-		// Graphics mode: show braille as base, Sixel overlaid via effect
+		// Graphics mode: use braille as base layer, Kitty graphics overlaid on top
 		if (mode === "graphics") {
-			// Always render braille as fallback/base layer
-			// The createEffect above will attempt to overlay Sixel graphics
 			return renderAirfoil(a.coordinates, {
 				mode: "braille",
 				width: 52,
@@ -127,9 +158,23 @@ function AirfoilPreview() {
 		)
 			return;
 
-		if (state.focusedPanel !== "main" || state.activeTab !== "airfoils") return;
+		// Must be on airfoils tab
+		if (state.activeTab !== "airfoils") return;
+
+		// NOTE: Display mode cycling ('v') is handled globally in App.tsx
+		// Do NOT duplicate here or it will be called twice, skipping modes
+
+		// These require main panel focus
+		if (state.focusedPanel !== "main") return;
 
 		switch (key.name) {
+			case "g": {
+				// Fullscreen graphics preview (Kitty or Sixel)
+				// IMPORTANT: Use setTimeout to defer async call outside the keyboard handler
+				// to avoid race conditions with renderer.suspend() and stdin management
+				setTimeout(() => showFullscreenGraphics(), 0);
+				break;
+			}
 			case "c": {
 				// Fetch Cp distribution at current result's alpha or default 5°
 				const alpha = state.currentResult?.alpha ?? 5;
@@ -138,14 +183,6 @@ function AirfoilPreview() {
 				}
 				break;
 			}
-			case "g":
-				// Show fullscreen Sixel graphics preview
-				showFullscreenSixel();
-				break;
-			case "v":
-				// Cycle display mode (braille -> halfblock -> points)
-				cycleDisplayMode();
-				break;
 			case "escape":
 				// Clear Cp display
 				setCurrentCp(null);
@@ -185,6 +222,8 @@ function AirfoilPreview() {
 				</box>
 
 				{/* Airfoil shape (unified renderer) */}
+				{/* In graphics mode, braille is rendered here as base layer */}
+				{/* Kitty graphics are overlaid on top via direct stdout output */}
 				<box
 					border
 					borderColor="#333333"

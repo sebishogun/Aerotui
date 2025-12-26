@@ -35,6 +35,8 @@ export interface KittyRenderOptions {
 	imageId?: number;
 	/** Placement ID (for positioning) */
 	placementId?: number;
+	/** Z-index for layering (positive = above text, negative = below) */
+	zIndex?: number;
 }
 
 // =============================================================================
@@ -264,6 +266,7 @@ function encodeKittyGraphics(
 	height: number,
 	imageId?: number,
 	placementId?: number,
+	zIndex?: number,
 ): string {
 	// Convert to base64
 	const base64 = Buffer.from(data).toString("base64");
@@ -281,6 +284,7 @@ function encodeKittyGraphics(
 			let control = `a=T,f=32,s=${width},v=${height},t=d`;
 			if (imageId !== undefined) control += `,i=${imageId}`;
 			if (placementId !== undefined) control += `,p=${placementId}`;
+			if (zIndex !== undefined) control += `,z=${zIndex}`;
 			if (!isLast) control += ",m=1";
 
 			chunks.push(`\x1b_G${control};${chunk}\x1b\\`);
@@ -390,10 +394,76 @@ export function renderKitty(
 	coords: AirfoilCoordinates,
 	options: KittyRenderOptions = {},
 ): string {
-	const { imageId, placementId } = options;
+	const { imageId, placementId, zIndex } = options;
 
 	const buf = renderAirfoilToBuffer(coords, options);
-	return encodeKittyGraphics(buf.data, buf.width, buf.height, imageId, placementId);
+	return encodeKittyGraphics(buf.data, buf.width, buf.height, imageId, placementId, zIndex);
+}
+
+/** Options for positioned Kitty rendering */
+export interface PositionedKittyOptions extends KittyRenderOptions {
+	/** Terminal row (1-indexed) */
+	row: number;
+	/** Terminal column (1-indexed) */
+	col: number;
+	/** Z-index for layering (default 0, positive = above text) */
+	zIndex?: number;
+}
+
+/**
+ * Render airfoil as Kitty graphics at a specific screen position.
+ *
+ * This outputs the image directly at the specified row/column, bypassing
+ * any TUI framework. The image can be layered above or below text using zIndex.
+ *
+ * @param coords - Airfoil coordinates
+ * @param options - Rendering options including position
+ * @returns Escape sequence to display image at position
+ */
+export function renderKittyPositioned(
+	coords: AirfoilCoordinates,
+	options: PositionedKittyOptions,
+): string {
+	const {
+		row,
+		col,
+		zIndex = 0,
+		imageId = Date.now() % 65535,
+		width = 350,
+		height = 120,
+	} = options;
+
+	// Render to pixel buffer
+	const buf = renderAirfoilToBuffer(coords, { ...options, width, height });
+	const base64 = Buffer.from(buf.data).toString('base64');
+
+	// Cursor control sequences
+	const saveCursor = '\x1b[s';
+	const moveCursor = `\x1b[${row};${col}H`;
+	const restoreCursor = '\x1b[u';
+
+	// Encode image with z-index for layering
+	const chunks: string[] = [];
+	const CHUNK_SIZE = 4096;
+
+	for (let i = 0; i < base64.length; i += CHUNK_SIZE) {
+		const chunk = base64.slice(i, i + CHUNK_SIZE);
+		const isLast = i + CHUNK_SIZE >= base64.length;
+
+		if (i === 0) {
+			// a=T = transmit and display
+			// f=32 = RGBA format
+			// z = z-index (positive = above text)
+			// t=d = direct transmission
+			let ctrl = `a=T,f=32,t=d,s=${buf.width},v=${buf.height},i=${imageId},z=${zIndex}`;
+			if (!isLast) ctrl += ',m=1';
+			chunks.push(`\x1b_G${ctrl};${chunk}\x1b\\`);
+		} else {
+			chunks.push(`\x1b_G${isLast ? 'm=0' : 'm=1'};${chunk}\x1b\\`);
+		}
+	}
+
+	return saveCursor + moveCursor + chunks.join('') + restoreCursor;
 }
 
 /**
@@ -413,6 +483,7 @@ export function renderKittyComparison(
 		interpolationPoints = 1200,
 		imageId,
 		placementId,
+		zIndex,
 	} = options;
 
 	const buf = new PixelBuffer(width, height);
@@ -462,12 +533,211 @@ export function renderKittyComparison(
 		drawLineAA(buf, x0, y0, x1, y1, 0, 255, 136, lineWidth);
 	}
 
-	return encodeKittyGraphics(buf.data, buf.width, buf.height, imageId, placementId);
+	return encodeKittyGraphics(buf.data, buf.width, buf.height, imageId, placementId, zIndex);
+}
+
+// =============================================================================
+// Unicode Placeholder Support (for TUI integration)
+// =============================================================================
+
+/**
+ * The 256 combining diacritical marks used to encode row/column positions.
+ * From Kitty's rowcolumn-diacritics.txt
+ */
+const DIACRITICS = [
+	'\u0305', '\u030D', '\u030E', '\u0310', '\u0312', '\u033D', '\u033E', '\u033F',
+	'\u0346', '\u034A', '\u034B', '\u034C', '\u0350', '\u0351', '\u0352', '\u0357',
+	'\u035B', '\u0363', '\u0364', '\u0365', '\u0366', '\u0367', '\u0368', '\u0369',
+	'\u036A', '\u036B', '\u036C', '\u036D', '\u036E', '\u036F', '\u0483', '\u0484',
+	'\u0485', '\u0486', '\u0487', '\u0592', '\u0593', '\u0594', '\u0595', '\u0597',
+	'\u0598', '\u0599', '\u059C', '\u059D', '\u059E', '\u059F', '\u05A0', '\u05A1',
+	'\u05A8', '\u05A9', '\u05AB', '\u05AC', '\u05AF', '\u05C4', '\u0610', '\u0611',
+	'\u0612', '\u0613', '\u0614', '\u0615', '\u0616', '\u0617', '\u0657', '\u0658',
+	'\u0659', '\u065A', '\u065B', '\u065D', '\u065E', '\u06D6', '\u06D7', '\u06D8',
+	'\u06D9', '\u06DA', '\u06DB', '\u06DC', '\u06DF', '\u06E0', '\u06E1', '\u06E2',
+	'\u06E4', '\u06E7', '\u06E8', '\u06EB', '\u06EC', '\u0730', '\u0732', '\u0733',
+	'\u0735', '\u0736', '\u073A', '\u073D', '\u073F', '\u0740', '\u0741', '\u0743',
+	'\u0745', '\u0747', '\u0749', '\u074A', '\u07EB', '\u07EC', '\u07ED', '\u07EE',
+	'\u07EF', '\u07F0', '\u07F1', '\u07F3', '\u0816', '\u0817', '\u0818', '\u0819',
+	'\u081B', '\u081C', '\u081D', '\u081E', '\u081F', '\u0820', '\u0821', '\u0822',
+	'\u0823', '\u0825', '\u0826', '\u0827', '\u0829', '\u082A', '\u082B', '\u082C',
+	'\u082D', '\u0951', '\u0953', '\u0954', '\u0F82', '\u0F83', '\u0F86', '\u0F87',
+	'\u135D', '\u135E', '\u135F', '\u17DD', '\u193A', '\u1A17', '\u1A75', '\u1A76',
+	'\u1A77', '\u1A78', '\u1A79', '\u1A7A', '\u1A7B', '\u1A7C', '\u1B6B', '\u1B6D',
+	'\u1B6E', '\u1B6F', '\u1B70', '\u1B71', '\u1B72', '\u1B73', '\u1CD0', '\u1CD1',
+	'\u1CD2', '\u1CDA', '\u1CDB', '\u1CE0', '\u1DC0', '\u1DC1', '\u1DC3', '\u1DC4',
+	'\u1DC5', '\u1DC6', '\u1DC7', '\u1DC8', '\u1DC9', '\u1DCB', '\u1DCC', '\u1DD1',
+	'\u1DD2', '\u1DD3', '\u1DD4', '\u1DD5', '\u1DD6', '\u1DD7', '\u1DD8', '\u1DD9',
+	'\u1DDA', '\u1DDB', '\u1DDC', '\u1DDD', '\u1DDE', '\u1DDF', '\u1DE0', '\u1DE1',
+	'\u1DE2', '\u1DE3', '\u1DE4', '\u1DE5', '\u1DE6', '\u1DFE', '\u20D0', '\u20D1',
+	'\u20D4', '\u20D5', '\u20D6', '\u20D7', '\u20DB', '\u20DC', '\u20E1', '\u20E7',
+	'\u20E9', '\u20F0', '\u2CEF', '\u2CF0', '\u2CF1', '\u2DE0', '\u2DE1', '\u2DE2',
+	'\u2DE3', '\u2DE4', '\u2DE5', '\u2DE6', '\u2DE7', '\u2DE8', '\u2DE9', '\u2DEA',
+	'\u2DEB', '\u2DEC', '\u2DED', '\u2DEE', '\u2DEF', '\u2DF0', '\u2DF1', '\u2DF2',
+	'\u2DF3', '\u2DF4', '\u2DF5', '\u2DF6', '\u2DF7', '\u2DF8', '\u2DF9', '\u2DFA',
+	'\u2DFB', '\u2DFC', '\u2DFD', '\u2DFE', '\u2DFF', '\uA66F', '\uA67C', '\uA67D',
+	'\uA6F0', '\uA6F1', '\uA8E0', '\uA8E1', '\uA8E2', '\uA8E3', '\uA8E4', '\uA8E5',
+];
+
+/** Unicode Private Use character for Kitty image placeholders */
+const PLACEHOLDER = '\u{10EEEE}';
+
+/** Result from rendering with Unicode placeholders */
+export interface PlaceholderResult {
+	/** Escape sequence to upload image (send once) */
+	uploadSequence: string;
+	/** Array of rows containing placeholder characters (no ANSI codes) */
+	placeholderGrid: string[];
+	/** Escape sequence to delete the image */
+	deleteSequence: string;
+	/** The image ID used */
+	imageId: number;
+	/** Number of rows in the grid */
+	rows: number;
+	/** Number of columns in the grid */
+	cols: number;
+	/** RGB hex color encoding the image ID (use as foreground color) */
+	idColor: string;
+}
+
+/** Options for placeholder rendering */
+export interface PlaceholderRenderOptions extends KittyRenderOptions {
+	/** Terminal cell width in pixels (default 8) */
+	cellWidth?: number;
+	/** Terminal cell height in pixels (default 16) */
+	cellHeight?: number;
+}
+
+/**
+ * Encode image data for virtual placement (Unicode placeholder mode)
+ */
+function encodeVirtualPlacement(
+	base64: string,
+	width: number,
+	height: number,
+	imageId: number,
+	cols: number,
+	rows: number,
+): string {
+	const chunks: string[] = [];
+	const CHUNK_SIZE = 4096;
+
+	for (let i = 0; i < base64.length; i += CHUNK_SIZE) {
+		const chunk = base64.slice(i, i + CHUNK_SIZE);
+		const isFirst = i === 0;
+		const isLast = i + CHUNK_SIZE >= base64.length;
+
+		if (isFirst) {
+			// q=2 = quiet mode (no terminal response)
+			// U=1 = Unicode placeholder mode (virtual placement)
+			// c/r = columns/rows for the placement grid
+			let ctrl = `a=T,U=1,q=2,f=32,s=${width},v=${height},i=${imageId},c=${cols},r=${rows}`;
+			if (!isLast) ctrl += ',m=1';
+			chunks.push(`\x1b_G${ctrl};${chunk}\x1b\\`);
+		} else {
+			chunks.push(`\x1b_G${isLast ? 'm=0' : 'm=1'};${chunk}\x1b\\`);
+		}
+	}
+
+	return chunks.join('');
+}
+
+/**
+ * Generate a grid of placeholder characters that the terminal will replace with the image.
+ * Returns plain placeholder text WITHOUT ANSI codes - the foreground color must be set
+ * externally (via OpenTUI's fg prop or similar) using the idColor from PlaceholderResult.
+ */
+function generatePlaceholderGrid(rows: number, cols: number): string[] {
+	const grid: string[] = [];
+
+	for (let row = 0; row < rows; row++) {
+		let line = '';
+		for (let col = 0; col < cols; col++) {
+			// Each placeholder: base character + row diacritic + column diacritic
+			line += PLACEHOLDER + DIACRITICS[row] + DIACRITICS[col];
+		}
+		grid.push(line);
+	}
+
+	return grid;
+}
+
+/**
+ * Convert an image ID to an RGB hex color for the terminal to identify the image.
+ * The Kitty protocol uses the foreground color to encode which image to display.
+ */
+function imageIdToColor(imageId: number): string {
+	const r = imageId & 0xFF;
+	const g = (imageId >> 8) & 0xFF;
+	const b = (imageId >> 16) & 0xFF;
+	return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+}
+
+/**
+ * Render airfoil as Unicode placeholders for TUI integration.
+ *
+ * This is the recommended approach for displaying graphics in TUI applications.
+ * The placeholder characters are treated as normal text by the TUI framework,
+ * but the terminal renders the actual image where they appear.
+ *
+ * Usage:
+ * 1. Send uploadSequence once to upload the image
+ * 2. Render placeholderGrid as normal text in your TUI
+ * 3. Terminal automatically displays image at placeholder positions
+ * 4. Send deleteSequence when done to free memory
+ *
+ * @param coords - Airfoil coordinates to render
+ * @param options - Rendering options including cell dimensions
+ * @returns PlaceholderResult with upload sequence and placeholder grid
+ */
+export function renderKittyWithPlaceholders(
+	coords: AirfoilCoordinates,
+	options: PlaceholderRenderOptions = {},
+): PlaceholderResult {
+	const {
+		cellWidth = 8,
+		cellHeight = 16,
+		imageId = Date.now() % 65535,
+		width = 400,
+		height = 140,
+	} = options;
+
+	// 1. Render to pixel buffer (reuse existing code)
+	const buf = renderAirfoilToBuffer(coords, { ...options, width, height });
+
+	// 2. Calculate grid size in terminal cells
+	const cols = Math.ceil(buf.width / cellWidth);
+	const rows = Math.ceil(buf.height / cellHeight);
+
+	// 3. Create upload sequence with virtual placement
+	const base64 = Buffer.from(buf.data).toString('base64');
+	const uploadSequence = encodeVirtualPlacement(base64, buf.width, buf.height, imageId, cols, rows);
+
+	// 4. Generate placeholder grid (plain text, no ANSI codes)
+	const placeholderGrid = generatePlaceholderGrid(rows, cols);
+
+	// 5. Convert image ID to color for OpenTUI's fg prop
+	const idColor = imageIdToColor(imageId);
+
+	// 6. Delete sequence for cleanup
+	const deleteSequence = `\x1b_Ga=d,d=I,i=${imageId}\x1b\\`;
+
+	return {
+		uploadSequence,
+		placeholderGrid,
+		deleteSequence,
+		imageId,
+		rows,
+		cols,
+		idColor,
+	};
 }
 
 export default {
 	renderKitty,
+	renderKittyPositioned,
 	renderKittyComparison,
+	renderKittyWithPlaceholders,
 	deleteKittyImage,
 	deleteAllKittyImages,
 };
