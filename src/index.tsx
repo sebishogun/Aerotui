@@ -11,6 +11,7 @@
 import { render } from "@opentui/solid";
 import { App } from "./tui/App";
 import { initTerminalBackgroundSync, cleanupTerminalBackground } from "./tui/terminalBackground";
+import { initGraphics } from "./visualization/graphics-airfoil-renderer";
 
 // =============================================================================
 // Startup Banner
@@ -35,11 +36,19 @@ async function main() {
 		console.log(BANNER);
 	}
 
+	// CRITICAL: Detect graphics protocol BEFORE OpenTUI takes control of stdin
+	// This determines whether to use Kitty (Ghostty) or Sixel (other terminals)
+	const protocol = await initGraphics();
+
+	if (process.env.DEBUG) {
+		console.log(`Graphics protocol: ${protocol}`);
+	}
+
 	// Set terminal background to AeroTUI's color
 	// This will be restored on exit
 	initTerminalBackgroundSync();
 
-	// Render the app
+	// Render the app (OpenTUI takes control of stdin here)
 	render(App);
 }
 

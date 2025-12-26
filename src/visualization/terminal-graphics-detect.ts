@@ -38,9 +38,10 @@ function detectFromEnvironment(): DetectionResult | null {
 	const kittyWindowId = process.env.KITTY_WINDOW_ID;
 	const iterm = process.env.ITERM_SESSION_ID;
 	const konsole = process.env.KONSOLE_VERSION;
-	const vscode = process.env.TERM_PROGRAM === "vscode";
-	const wezterm = process.env.TERM_PROGRAM === "WezTerm";
-	const ghostty = process.env.TERM_PROGRAM === "ghostty";
+	const termProgramLower = process.env.TERM_PROGRAM?.toLowerCase() || "";
+	const vscode = termProgramLower === "vscode";
+	const wezterm = termProgramLower === "wezterm";
+	const ghostty = termProgramLower === "ghostty";
 
 	// Debug: log what we're detecting (remove after testing)
 	// console.error(`[graphics-detect] WT_SESSION=${wtSession}, TERM=${term}, TERM_PROGRAM=${termProgram}`);
@@ -66,7 +67,7 @@ function detectFromEnvironment(): DetectionResult | null {
 	}
 
 	// iTerm2 - supports Sixel and its own protocol
-	if (iterm || termProgram === "iTerm.app") {
+	if (iterm || termProgramLower === "iterm.app") {
 		return { protocol: "sixel", terminal: "iterm2", method: "env" };
 	}
 

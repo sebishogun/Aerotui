@@ -279,7 +279,7 @@ function renderAirfoilToBuffer(
 		lineColor = "#00ff88",
 		chordColor = "#666666",
 		backgroundColor = "#0a0a1a",
-		lineWidth = 2,
+		lineWidth = 3,
 		interpolationPoints = 1200,
 	} = options;
 
@@ -358,7 +358,7 @@ export function renderSixel(
 	coords: AirfoilCoordinates,
 	options: SixelRenderOptions = {},
 ): string {
-	const { maxColors = 64 } = options;
+	const { maxColors = 256 } = options;
 
 	// Render to pixel buffer
 	const buf = renderAirfoilToBuffer(coords, options);
@@ -384,7 +384,7 @@ export function renderSixelComparison(
 		backgroundColor = "#0a0a1a",
 		lineWidth = 2,
 		interpolationPoints = 1200,
-		maxColors = 64,
+		maxColors = 256,
 	} = options;
 
 	const buf = new PixelBuffer(width, height);

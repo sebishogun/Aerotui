@@ -108,6 +108,28 @@ const { values, positionals } = parseArgs({
 			type: "boolean",
 			default: false,
 		},
+		// Render command options
+		width: {
+			type: "string",
+		},
+		height: {
+			type: "string",
+		},
+		protocol: {
+			type: "string",
+		},
+		"show-chord": {
+			type: "boolean",
+			default: true,
+		},
+		"show-camber": {
+			type: "boolean",
+			default: false,
+		},
+		// Completion command options
+		shell: {
+			type: "string",
+		},
 	},
 	allowPositionals: true,
 });
@@ -181,6 +203,23 @@ Commands:
   compare <a1> <a2>    Compare airfoils
     aerotui compare "NACA 0012" "NACA 2412" -a 5 -r 1e6
 
+  render <airfoil>     Render airfoil as Kitty/Sixel graphics
+    --width <px>       Image width in pixels (default: 600)
+    --height <px>      Image height in pixels (default: 200)
+    --protocol <type>  Graphics protocol: auto, kitty, sixel (default: auto)
+    --show-chord       Show chord line (default: true)
+    --show-camber      Show camber line (default: false)
+    aerotui render "NACA 0012"
+    aerotui render "NACA 2412" --width 800 --height 300
+    aerotui render clark-y --protocol kitty
+
+  completion           Generate shell completion scripts
+    --shell <type>     Shell type: bash, zsh, fish, powershell (auto-detected)
+    install            Install completions to shell config
+    aerotui completion                        # Output for detected shell
+    aerotui completion --shell bash           # Output bash completion
+    aerotui completion install                # Install to shell config
+
 Environment Variables:
   AEROTUI_ENGINE       Default analysis engine
   AEROTUI_DEBUG        Enable debug output
@@ -194,6 +233,8 @@ Examples:
   aerotui cp "NACA 4412" -a 8 -r 2e6 --json        # Cp as JSON
   aerotui bl "NACA 0012" -a 10 -r 1e6              # BL data
   aerotui design "NACA 0012" --mode qdes           # Inverse design
+  aerotui render "NACA 0012"                       # Kitty/Sixel graphics
+  aerotui completion install                       # Install shell completions
 
 Documentation:
   https://github.com/sebishogun/aerotui
@@ -812,6 +853,81 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 		console.error("Error:", error);
 		process.exit(1);
 	}
+} else if (command === "render") {
+	// Render airfoil as Kitty/Sixel graphics
+	const airfoilName = positionals[1];
+	if (!airfoilName) {
+		console.error('Error: Please specify an airfoil (e.g., "NACA 2412")');
+		process.exit(1);
+	}
+
+	const { createAirfoil } = await import("../core/airfoil");
+	const { detectGraphicsProtocol } = await import(
+		"../visualization/terminal-graphics-detect"
+	);
+	const { renderKitty } = await import(
+		"../visualization/kitty-airfoil-renderer"
+	);
+	const { renderSixel } = await import(
+		"../visualization/sixel-airfoil-renderer"
+	);
+
+	try {
+		const airfoilObj = createAirfoil(airfoilName);
+
+		// Detect or use specified protocol
+		let protocol = values.protocol as "kitty" | "sixel" | "auto" | undefined;
+		if (!protocol || protocol === "auto") {
+			const detection = await detectGraphicsProtocol();
+			protocol = detection.protocol as "kitty" | "sixel";
+		}
+
+		const width = parseNumber(values.width, 600);
+		const height = parseNumber(values.height, 200);
+		const showChord = values["show-chord"] !== false;
+
+		// Render based on protocol
+		if (protocol === "kitty") {
+			const output = renderKitty(airfoilObj.coordinates!, {
+				width,
+				height,
+				showChord,
+				lineColor: "#00ff88",
+				backgroundColor: "#0a0a1a",
+				lineWidth: 3,
+			});
+			process.stdout.write(`\x1b[1;36m${airfoilObj.name}\x1b[0m\n\n`);
+			process.stdout.write(output);
+			process.stdout.write("\n");
+		} else if (protocol === "sixel") {
+			const output = renderSixel(airfoilObj.coordinates!, {
+				width,
+				height,
+				showChord,
+				lineColor: "#00ff88",
+				backgroundColor: "#0a0a1a",
+				lineWidth: 3,
+			});
+			process.stdout.write(`\x1b[1;36m${airfoilObj.name}\x1b[0m\n\n`);
+			process.stdout.write(output);
+			process.stdout.write("\n");
+		} else {
+			console.error(
+				"Error: No graphics protocol available. Use a terminal with Kitty or Sixel support.",
+			);
+			console.error(
+				"Supported terminals: Kitty, Ghostty, WezTerm, iTerm2, Windows Terminal 1.22+",
+			);
+			process.exit(1);
+		}
+	} catch (error) {
+		console.error("Error:", error);
+		process.exit(1);
+	}
+} else if (command === "completion") {
+	// Generate shell completion scripts
+	const { handleCompletion } = await import("./completions/index");
+	await handleCompletion(positionals[1], values.shell);
 } else if (!command) {
 	// Launch TUI directly (requires bun runtime for JSX)
 	await import("../index");

@@ -1,11 +1,26 @@
 # Binaries
 aerotui-mcp
+aerotui
+aerotui-bin
 
 # Dependencies
 node_modules/
 
 # Build output
 dist/
+
+# Generated analysis data
+polars/
+
+# Test/development scripts
+test-*.ts
+
+# Build artifacts
+:*.bl
+1
+
+# Config files
+aerotui.json
 
 # Environment
 .env
