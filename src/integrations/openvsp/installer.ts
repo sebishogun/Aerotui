@@ -266,15 +266,13 @@ export class VSPInstaller {
 	/**
 	 * Get recommended installation method for platform
 	 */
-	getRecommendedMethod(): "aur" | "download" | "brew" | "manual" {
+	getRecommendedMethod(): "aur" | "download" | "manual" {
 		if (this.platform.os === "linux" && this.platform.distro === "arch") {
 			if (this.platform.aurHelper !== "none") {
 				return "aur";
 			}
 		}
-		if (this.platform.os === "macos" && this.platform.packageManager === "brew") {
-			return "brew";
-		}
+		// Note: No Homebrew formula exists for OpenVSP, so use download method for macOS
 		if (this.platform.os === "linux" || this.platform.os === "macos") {
 			return "download";
 		}
