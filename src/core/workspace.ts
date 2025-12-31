@@ -155,6 +155,7 @@ export interface PolarCharacteristicsCache {
 	CD_min: number;
 	alpha_0: number;
 	CL_alpha: number;
+	CM_0: number;
 }
 
 /**
@@ -362,6 +363,7 @@ export function computePolarCharacteristics(
 			CD_min: 0,
 			alpha_0: 0,
 			CL_alpha: 0,
+			CM_0: 0,
 		};
 	}
 
@@ -398,6 +400,10 @@ export function computePolarCharacteristics(
 		CL_alpha = (last.CL - first.CL) / (last.alpha - first.alpha);
 	}
 
+	// CM at zero-lift alpha
+	const zeroLiftPoint = pts.find((p) => Math.abs(p.alpha - alpha0) < 1);
+	const CM_0 = zeroLiftPoint?.CM ?? 0;
+
 	return {
 		CL_max: CLmax,
 		alpha_CLmax: CLmaxPt?.alpha ?? 0,
@@ -407,6 +413,7 @@ export function computePolarCharacteristics(
 		CD_min: CDmin,
 		alpha_0: alpha0,
 		CL_alpha,
+		CM_0,
 	};
 }
 

@@ -20,10 +20,12 @@ import {
 } from "solid-js";
 import type { StoredPolar } from "../../core/workspace";
 import {
+	addPolarToComparison,
 	deletePolarFromVault,
 	getStoredPolars,
 	getVaultState,
 	initializeVault,
+	openExport,
 	refreshStoredPolars,
 	selectAirfoil,
 	setActiveTab,
@@ -32,6 +34,7 @@ import {
 	state,
 	togglePolarPin,
 } from "../stores/appStore";
+import { isTutorialActive } from "../../tutorials/store";
 
 // =============================================================================
 // Types
@@ -53,6 +56,7 @@ function PolarBrowserPanel(props: {
 }) {
 	useKeyboard((key) => {
 		// Block when overlays are open
+		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
 		if (
 			state.commandModeOpen ||
 			state.settingsOpen ||
@@ -130,28 +134,27 @@ function PolarBrowserPanel(props: {
 				>
 					<text fg="#888888">{props.polars.length} polars</text>
 					<box height={1} />
-					<For each={props.polars.slice(0, 15)}>
-						{(polar, idx) => {
-							const isSelected = () => idx() === props.selectedIdx;
-							return (
-								<box flexDirection="column">
-									<text
-										fg={isSelected() ? "#ffffff" : "#888888"}
-										attributes={isSelected() ? TextAttributes.BOLD : 0}
-									>
-										{isSelected() ? ">" : " "} {polar.polar.airfoil.name}
-									</text>
-									<text fg={isSelected() ? "#00ff88" : "#555555"}>
-										{"  "}Re={polar.polar.Re.toExponential(0)}{" "}
-										{polar.pinned ? "★" : ""}
-									</text>
-								</box>
-							);
-						}}
-					</For>
-					<Show when={props.polars.length > 15}>
-						<text fg="#666666">... {props.polars.length - 15} more</text>
-					</Show>
+					<scrollbox flexGrow={1} flexDirection="column">
+						<For each={props.polars}>
+							{(polar, idx) => {
+								const isSelected = () => idx() === props.selectedIdx;
+								return (
+									<box flexDirection="column">
+										<text
+											fg={isSelected() ? "#ffffff" : "#888888"}
+											attributes={isSelected() ? TextAttributes.BOLD : 0}
+										>
+											{isSelected() ? ">" : " "} {polar.polar.airfoil.name}
+										</text>
+										<text fg={isSelected() ? "#00ff88" : "#555555"}>
+											{"  "}Re={polar.polar.Re.toExponential(0)}{" "}
+											{polar.pinned ? "★" : ""}
+										</text>
+									</box>
+								);
+							}}
+						</For>
+					</scrollbox>
 				</Show>
 			</Show>
 
@@ -170,7 +173,7 @@ function PolarBrowserPanel(props: {
 			</Show>
 
 			<box flexGrow={1} />
-			<text fg="#555555">↑↓ navigate [r] refresh</text>
+			<text fg="#555555">j/k navigate [r] refresh</text>
 		</box>
 	);
 }
@@ -200,10 +203,10 @@ function PolarDetailPanel(props: { polar: StoredPolar | null }) {
 						<text fg="#888888">analysis.</text>
 						<box height={2} />
 						<text fg="#666666">Features:</text>
-						<text fg="#555555">• Auto-save polars on generation</text>
-						<text fg="#555555">• Compare multiple polars</text>
-						<text fg="#555555">• Track airfoil versions</text>
-						<text fg="#555555">• Export in various formats</text>
+						<text fg="#555555">- Auto-save polars on generation</text>
+						<text fg="#555555">- Compare multiple polars</text>
+						<text fg="#555555">- Track airfoil versions</text>
+						<text fg="#555555">- Export in various formats</text>
 						<box height={2} />
 						<text fg="#888888">Polars are saved to:</text>
 						<text fg="#666666">{getVaultState().workspacePath}/polars/</text>
@@ -283,6 +286,7 @@ function VaultActionsPanel(props: {
 }) {
 	useKeyboard((key) => {
 		// Block when overlays are open
+		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
 		if (
 			state.commandModeOpen ||
 			state.settingsOpen ||
@@ -399,8 +403,10 @@ export function VaultTab() {
 	const handleExport = () => {
 		const polar = selectedPolar();
 		if (polar) {
-			// For now, just show path - later implement export dialog
-			setStatusMessage(`Polar saved to: polars/${polar.id}.csv`);
+			// Set the current polar and airfoil in state so ExportDialog can use them
+			setCurrentPolar(polar.polar);
+			selectAirfoil(polar.polar.airfoil);
+			openExport();
 		}
 	};
 
@@ -418,7 +424,14 @@ export function VaultTab() {
 	};
 
 	const handleCompare = () => {
-		setStatusMessage("Comparison mode [coming soon]");
+		const polar = selectedPolar();
+		if (polar) {
+			// Add the vault polar to comparison
+			const added = addPolarToComparison(polar.polar);
+			if (added) {
+				setStatusMessage(`Added ${polar.polar.airfoil.name} to comparison. Press 2 for Analysis tab.`);
+			}
+		}
 	};
 
 	const handleTogglePin = async () => {

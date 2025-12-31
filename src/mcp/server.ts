@@ -80,6 +80,10 @@ server.tool(
 			.boolean()
 			.optional()
 			.describe("Validate results for physical plausibility"),
+		output_format: z
+			.enum(["text", "json", "both"])
+			.optional()
+			.describe("Output format: text (human-readable), json (structured), or both"),
 	},
 	async ({
 		airfoil,
@@ -92,6 +96,7 @@ server.tool(
 		engine = "auto",
 		fallback = false,
 		validate = false,
+		output_format = "both",
 	}) => {
 		try {
 			// Create airfoil from specification
@@ -105,15 +110,39 @@ server.tool(
 			);
 
 			// Validate if requested
-			let validationWarning = "";
+			let validationWarnings: string[] = [];
 			if (validate) {
 				const validation = validateAeroResult(result);
 				if (!validation.valid) {
-					validationWarning = `\nValidation Warnings: ${validation.warnings.join(", ")}`;
+					validationWarnings = validation.warnings;
 				}
 			}
 
-			// Format response
+			// Structured output
+			const structuredResult = {
+				airfoil: airfoilObj.name,
+				conditions: {
+					alpha,
+					Re,
+					Mach,
+					Ncrit,
+					engine: result.source,
+				},
+				results: {
+					CL: result.CL,
+					CD: result.CD,
+					CM: result.CM,
+					LD: result.CL / result.CD,
+				},
+				transition: {
+					top_xtr: result.Top_Xtr,
+					bot_xtr: result.Bot_Xtr,
+				},
+				confidence: result.analysis_confidence,
+				validation: validationWarnings.length > 0 ? validationWarnings : undefined,
+			};
+
+			// Format text response
 			const text = `
 Analysis Results for ${airfoil}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -133,12 +162,28 @@ Results:
 Transition:
   Top: ${(result.Top_Xtr * 100).toFixed(1)}% chord
   Bot: ${(result.Bot_Xtr * 100).toFixed(1)}% chord
-${result.analysis_confidence !== undefined ? `\nConfidence: ${(result.analysis_confidence * 100).toFixed(0)}%` : ""}${validationWarning}
+${result.analysis_confidence !== undefined ? `\nConfidence: ${(result.analysis_confidence * 100).toFixed(0)}%` : ""}
+${validationWarnings.length > 0 ? `Validation Warnings: ${validationWarnings.join(", ")}` : ""}
 `.trim();
 
-			return {
-				content: [{ type: "text", text }],
-			};
+			// Return based on output format
+			if (output_format === "json") {
+				return {
+					content: [{ type: "text", text: JSON.stringify(structuredResult, null, 2) }],
+				};
+			} else if (output_format === "text") {
+				return {
+					content: [{ type: "text", text }],
+				};
+			} else {
+				// Return both text and structured JSON
+				return {
+					content: [
+						{ type: "text", text },
+						{ type: "text", text: `\n---\nStructured Data:\n${JSON.stringify(structuredResult, null, 2)}` },
+					],
+				};
+			}
 		} catch (error) {
 			return {
 				content: [{ type: "text", text: `Error: ${error}` }],
@@ -157,8 +202,12 @@ server.tool(
 		alpha_end: z.number().default(15).describe("Ending angle of attack"),
 		alpha_step: z.number().default(1).describe("Angle of attack step"),
 		Re: z.number().describe("Reynolds number"),
+		output_format: z
+			.enum(["text", "json", "both"])
+			.optional()
+			.describe("Output format: text (human-readable), json (structured), or both"),
 	},
-	async ({ airfoil, alpha_start, alpha_end, alpha_step, Re }) => {
+	async ({ airfoil, alpha_start, alpha_end, alpha_step, Re, output_format = "both" }) => {
 		try {
 			const airfoilObj = createAirfoil(airfoil);
 
@@ -170,6 +219,35 @@ server.tool(
 
 			// Analyze polar
 			const chars = analyzePolar(polar);
+
+			// Structured output
+			const structuredResult = {
+				airfoil: airfoilObj.name,
+				conditions: {
+					Re,
+					Mach: polar.Mach,
+					Ncrit: polar.Ncrit,
+					alpha_range: { start: alpha_start, end: alpha_end, step: alpha_step },
+				},
+				points: polar.points.map((p) => ({
+					alpha: p.alpha,
+					CL: p.CL,
+					CD: p.CD,
+					CM: p.CM,
+					LD: p.CL / p.CD,
+				})),
+				characteristics: {
+					CL_max: chars.CL_max,
+					alpha_CLmax: chars.alpha_CLmax,
+					LD_max: chars.LD_max,
+					alpha_LDmax: chars.alpha_LDmax,
+					alpha_0: chars.alpha_0,
+					CL_alpha: chars.CL_alpha,
+					CD_min: chars.CD_min,
+					CM_0: chars.CM_0,
+				},
+				source: polar.source,
+			};
 
 			// Format table
 			let table = "α[°]     CL       CD        L/D      CM\n";
@@ -194,9 +272,23 @@ Key Characteristics:
   CD_min = ${chars.CD_min.toFixed(5)}
 `.trim();
 
-			return {
-				content: [{ type: "text", text }],
-			};
+			// Return based on output format
+			if (output_format === "json") {
+				return {
+					content: [{ type: "text", text: JSON.stringify(structuredResult, null, 2) }],
+				};
+			} else if (output_format === "text") {
+				return {
+					content: [{ type: "text", text }],
+				};
+			} else {
+				return {
+					content: [
+						{ type: "text", text },
+						{ type: "text", text: `\n---\nStructured Data:\n${JSON.stringify(structuredResult, null, 2)}` },
+					],
+				};
+			}
 		} catch (error) {
 			return {
 				content: [{ type: "text", text: `Error: ${error}` }],
@@ -213,8 +305,12 @@ server.tool(
 		airfoils: z.array(z.string()).describe("List of airfoil names to compare"),
 		alpha: z.number().default(5).describe("Angle of attack for comparison"),
 		Re: z.number().describe("Reynolds number"),
+		output_format: z
+			.enum(["text", "json", "both"])
+			.optional()
+			.describe("Output format: text (human-readable), json (structured), or both"),
 	},
-	async ({ airfoils, alpha, Re }) => {
+	async ({ airfoils, alpha, Re, output_format = "both" }) => {
 		try {
 			const results = [];
 
@@ -226,6 +322,23 @@ server.tool(
 
 			// Sort by L/D
 			results.sort((a, b) => b.CL / b.CD - a.CL / a.CD);
+
+			// Structured output
+			const structuredResult = {
+				conditions: { alpha, Re },
+				results: results.map((r) => ({
+					airfoil: r.name,
+					CL: r.CL,
+					CD: r.CD,
+					CM: r.CM,
+					LD: r.CL / r.CD,
+				})),
+				ranking: {
+					best_LD: { airfoil: results[0].name, LD: results[0].CL / results[0].CD },
+					best_CL: results.reduce((a, b) => (a.CL > b.CL ? a : b)).name,
+					lowest_CD: results.reduce((a, b) => (a.CD < b.CD ? a : b)).name,
+				},
+			};
 
 			let table = "Airfoil        CL       CD        L/D      CM\n";
 			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
@@ -244,9 +357,23 @@ ${table}
 Best L/D: ${results[0].name} with L/D = ${(results[0].CL / results[0].CD).toFixed(1)}
 `.trim();
 
-			return {
-				content: [{ type: "text", text }],
-			};
+			// Return based on output format
+			if (output_format === "json") {
+				return {
+					content: [{ type: "text", text: JSON.stringify(structuredResult, null, 2) }],
+				};
+			} else if (output_format === "text") {
+				return {
+					content: [{ type: "text", text }],
+				};
+			} else {
+				return {
+					content: [
+						{ type: "text", text },
+						{ type: "text", text: `\n---\nStructured Data:\n${JSON.stringify(structuredResult, null, 2)}` },
+					],
+				};
+			}
 		} catch (error) {
 			return {
 				content: [{ type: "text", text: `Error: ${error}` }],
@@ -734,6 +861,301 @@ Converged: ${result.converged ? "Yes" : "No"} (${result.convergenceStats?.conver
 			};
 		}
 	},
+);
+
+// =============================================================================
+// Batch Analysis Tool
+// =============================================================================
+
+server.tool(
+	"batch_analyze",
+	{
+		airfoil: z.string().describe("NACA designation or airfoil name"),
+		alpha_range: z.object({
+			start: z.number().describe("Start angle of attack"),
+			end: z.number().describe("End angle of attack"),
+			step: z.number().describe("Step size"),
+		}).describe("Alpha range for sweep"),
+		Re_list: z.array(z.number()).describe("List of Reynolds numbers to analyze"),
+		Mach: z.number().optional().describe("Mach number (default: 0)"),
+		engine: z.enum(["auto", "neuralfoil", "xfoil"]).optional().describe("Analysis engine"),
+	},
+	async ({ airfoil, alpha_range, Re_list, Mach = 0, engine = "auto" }) => {
+		try {
+			const airfoilObj = createAirfoil(airfoil);
+
+			// Run polars for each Reynolds number
+			const results: Array<{
+				Re: number;
+				points: number;
+				CLmax: number;
+				LDmax: number;
+				alphaLDmax: number;
+			}> = [];
+
+			for (const Re of Re_list) {
+				const polar = await generatePolar(
+					airfoilObj,
+					alpha_range,
+					Re,
+					{ Mach, engine: engine as EngineType },
+				);
+
+				// Extract key metrics
+				const CLmax = Math.max(...polar.points.map((p) => p.CL));
+				const LDs = polar.points.map((p) => ({ ld: p.CL / p.CD, alpha: p.alpha }));
+				const maxLD = LDs.reduce((a, b) => (a.ld > b.ld ? a : b));
+
+				results.push({
+					Re,
+					points: polar.points.length,
+					CLmax,
+					LDmax: maxLD.ld,
+					alphaLDmax: maxLD.alpha,
+				});
+			}
+
+			// Format output
+			let table = "Re           Points   CL_max    L/D_max   α_L/Dmax\n";
+			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+
+			for (const r of results) {
+				table += `${r.Re.toExponential(2).padStart(10)}   ${String(r.points).padStart(6)}   ${r.CLmax.toFixed(3).padStart(7)}   ${r.LDmax.toFixed(1).padStart(7)}   ${r.alphaLDmax.toFixed(1).padStart(8)}°\n`;
+			}
+
+			const jsonData = {
+				airfoil: airfoil,
+				alpha_range,
+				Mach,
+				results,
+			};
+
+			const text = `
+Batch Analysis: ${airfoil}
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+Alpha: ${alpha_range.start}° to ${alpha_range.end}° (step ${alpha_range.step}°)
+Mach: ${Mach}
+Reynolds numbers: ${Re_list.length}
+
+${table}
+
+Analysis complete: ${results.length} polars generated
+`.trim();
+
+			return {
+				content: [
+					{ type: "text", text },
+					{ type: "text", text: "```json\n" + JSON.stringify(jsonData, null, 2) + "\n```" },
+				],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// =============================================================================
+// Sensitivity Analysis Tool
+// =============================================================================
+
+server.tool(
+	"sensitivity_analysis",
+	{
+		baseline_airfoil: z.string().describe("Baseline NACA designation or airfoil name"),
+		alpha: z.number().describe("Angle of attack for analysis"),
+		Re: z.number().describe("Reynolds number"),
+		variables: z.array(z.enum(["thickness", "camber", "camber_pos"])).describe("Variables to analyze sensitivity for"),
+		delta: z.number().optional().describe("Perturbation size (default: 0.01 = 1%)"),
+	},
+	async ({ baseline_airfoil, alpha, Re, variables, delta = 0.01 }) => {
+		try {
+			// Parse baseline airfoil
+			const baseAirfoil = createAirfoil(baseline_airfoil);
+
+			// Analyze baseline
+			const baseResult = await analyze(baseAirfoil, { alpha, Re });
+
+			const sensitivities: Array<{
+				variable: string;
+				dCL: number;
+				dCD: number;
+				dLD: number;
+			}> = [];
+
+			// For NACA 4-digit, perturb each parameter
+			const nacaMatch = baseline_airfoil.match(/NACA\s*(\d)(\d)(\d{2})/i);
+			if (!nacaMatch) {
+				return {
+					content: [{ type: "text", text: "Sensitivity analysis requires NACA 4-digit airfoil format" }],
+					isError: true,
+				};
+			}
+
+			const [, m, p, t] = nacaMatch;
+			const maxCamber = Number.parseInt(m) / 100;
+			const camberPos = Number.parseInt(p) / 10;
+			const thickness = Number.parseInt(t) / 100;
+
+			for (const variable of variables) {
+				let perturbedDesignation: string;
+
+				if (variable === "thickness") {
+					const newT = Math.round((thickness + delta) * 100);
+					perturbedDesignation = `NACA ${m}${p}${String(newT).padStart(2, "0")}`;
+				} else if (variable === "camber") {
+					const newM = Math.min(9, Math.max(0, Math.round((maxCamber + delta) * 100)));
+					perturbedDesignation = `NACA ${newM}${p}${t}`;
+				} else if (variable === "camber_pos") {
+					const newP = Math.min(9, Math.max(1, Math.round((camberPos + delta) * 10)));
+					perturbedDesignation = `NACA ${m}${newP}${t}`;
+				} else {
+					continue;
+				}
+
+				const perturbedAirfoil = createAirfoil(perturbedDesignation);
+				const perturbedResult = await analyze(perturbedAirfoil, { alpha, Re });
+
+				const dCL = (perturbedResult.CL - baseResult.CL) / delta;
+				const dCD = (perturbedResult.CD - baseResult.CD) / delta;
+				const baseLD = baseResult.CL / baseResult.CD;
+				const perturbedLD = perturbedResult.CL / perturbedResult.CD;
+				const dLD = (perturbedLD - baseLD) / delta;
+
+				sensitivities.push({ variable, dCL, dCD, dLD });
+			}
+
+			let table = "Variable       dCL/d(var)    dCD/d(var)    d(L/D)/d(var)\n";
+			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+
+			for (const s of sensitivities) {
+				table += `${s.variable.padEnd(12)}   ${s.dCL.toFixed(4).padStart(10)}   ${s.dCD.toFixed(6).padStart(12)}   ${s.dLD.toFixed(2).padStart(13)}\n`;
+			}
+
+			const text = `
+Sensitivity Analysis: ${baseline_airfoil}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+α = ${alpha}°, Re = ${Re.toExponential(2)}
+Perturbation: ${(delta * 100).toFixed(1)}%
+
+Baseline: CL = ${baseResult.CL.toFixed(4)}, CD = ${baseResult.CD.toFixed(5)}, L/D = ${(baseResult.CL / baseResult.CD).toFixed(1)}
+
+${table}
+
+Interpretation:
+- Positive dCL: increasing variable increases lift
+- Positive dLD: increasing variable improves efficiency
+`.trim();
+
+			return {
+				content: [{ type: "text", text }],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// =============================================================================
+// Resource Providers
+// =============================================================================
+
+// List of available NACA airfoils
+server.resource(
+	"airfoil://naca",
+	"List of common NACA airfoil designations",
+	async () => {
+		const nacaAirfoils = [
+			"NACA 0006", "NACA 0009", "NACA 0012", "NACA 0015", "NACA 0018",
+			"NACA 2412", "NACA 2415", "NACA 2418",
+			"NACA 4412", "NACA 4415", "NACA 4418",
+			"NACA 6409", "NACA 6412",
+			"NACA 23012", "NACA 23015", "NACA 23018",
+		];
+
+		return {
+			contents: [{
+				uri: "airfoil://naca",
+				mimeType: "text/plain",
+				text: nacaAirfoils.join("\n"),
+			}],
+		};
+	}
+);
+
+// Default analysis settings
+server.resource(
+	"settings://defaults",
+	"Default analysis settings for AeroTUI",
+	async () => {
+		const defaults = {
+			Re: 1000000,
+			Mach: 0,
+			Ncrit: 9,
+			alpha_range: { start: -5, end: 15, step: 1 },
+			engine: "auto",
+		};
+
+		return {
+			contents: [{
+				uri: "settings://defaults",
+				mimeType: "application/json",
+				text: JSON.stringify(defaults, null, 2),
+			}],
+		};
+	}
+);
+
+// Analysis documentation
+server.resource(
+	"docs://analysis",
+	"Documentation for aerodynamic analysis concepts",
+	async () => {
+		const docs = `
+# Aerodynamic Analysis Guide
+
+## Key Parameters
+
+- **Reynolds Number (Re)**: Ratio of inertial to viscous forces. Higher Re = thinner boundary layer.
+  - Model aircraft: 50,000 - 500,000
+  - Full-scale light aircraft: 1,000,000 - 5,000,000
+  - Transport aircraft: 10,000,000+
+
+- **Angle of Attack (α)**: Angle between chord line and freestream velocity.
+
+- **Mach Number**: Flight speed relative to speed of sound. Use 0 for low-speed analysis.
+
+- **N-crit (Ncrit)**: Transition criterion. Lower = earlier transition.
+  - 9: Clean wind tunnel
+  - 5-7: Free flight
+
+## Aerodynamic Coefficients
+
+- **CL (Lift Coefficient)**: Non-dimensional lift
+- **CD (Drag Coefficient)**: Non-dimensional drag
+- **CM (Moment Coefficient)**: Non-dimensional pitching moment
+- **L/D (Lift-to-Drag Ratio)**: Aerodynamic efficiency
+
+## Analysis Engines
+
+- **NeuralFoil**: Fast ML-based analysis (~1ms), good for optimization
+- **XFOIL**: Panel method with viscous BL, higher fidelity (50-500ms)
+- **Auto**: Selects best engine based on conditions
+`;
+
+		return {
+			contents: [{
+				uri: "docs://analysis",
+				mimeType: "text/markdown",
+				text: docs.trim(),
+			}],
+		};
+	}
 );
 
 // =============================================================================

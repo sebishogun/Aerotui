@@ -5,6 +5,7 @@
 export * from "./neuralfoil/engine";
 export * from "./validation";
 export * from "./stall-detection";
+export * from "./cache";
 
 // XFOIL exports
 export {
@@ -45,6 +46,7 @@ import type {
 	PolarCharacteristics,
 } from "../core/types";
 import { NeuralFoilEngine } from "./neuralfoil/engine";
+import { getAnalysisCache, type AnalysisCacheKey } from "./cache";
 
 // =============================================================================
 // Analysis Service
@@ -52,6 +54,7 @@ import { NeuralFoilEngine } from "./neuralfoil/engine";
 
 export class AnalysisService {
 	private neuralfoil: NeuralFoilEngine;
+	private cache = getAnalysisCache();
 
 	constructor() {
 		this.neuralfoil = new NeuralFoilEngine("medium");
@@ -59,6 +62,7 @@ export class AnalysisService {
 
 	/**
 	 * Analyze airfoil at a single condition
+	 * Results are cached for performance (1000 entries, 1hr TTL)
 	 */
 	async analyze(
 		airfoil: Airfoil,
@@ -66,7 +70,21 @@ export class AnalysisService {
 		Re: number,
 		config: AnalysisConfig = {},
 	): Promise<AeroResult> {
-		const { engine = "auto" } = config;
+		const { engine = "auto", Mach = 0 } = config;
+
+		// Check cache first
+		const cacheKey: AnalysisCacheKey = {
+			airfoilId: airfoil.id,
+			alpha,
+			Re,
+			Mach,
+			engine,
+		};
+
+		const cached = this.cache.get(cacheKey);
+		if (cached) {
+			return cached;
+		}
 
 		// For now, always use NeuralFoil (fast and no dependencies)
 		if (!airfoil.kulfan) {
@@ -74,11 +92,16 @@ export class AnalysisService {
 		}
 
 		const result = this.neuralfoil.analyzeAirfoil(airfoil, alpha, Re);
+
+		// Cache the result
+		this.cache.set(cacheKey, result);
+
 		return result;
 	}
 
 	/**
 	 * Generate a polar (alpha sweep)
+	 * Individual points are cached for performance
 	 */
 	async generatePolar(
 		airfoil: Airfoil,
@@ -97,12 +120,62 @@ export class AnalysisService {
 			alphas.push(Math.round(a * 10) / 10); // Round to 1 decimal
 		}
 
-		const points = this.neuralfoil.analyzeBatch(
-			airfoil.kulfan,
-			alphas,
-			Re,
-			Mach,
-		);
+		// Check cache for each alpha point
+		const cachedPoints: (AeroResult | null)[] = [];
+		const uncachedAlphas: number[] = [];
+		const uncachedIndices: number[] = [];
+
+		for (let i = 0; i < alphas.length; i++) {
+			const cacheKey: AnalysisCacheKey = {
+				airfoilId: airfoil.id,
+				alpha: alphas[i],
+				Re,
+				Mach,
+				engine: "neuralfoil",
+			};
+			const cached = this.cache.get(cacheKey);
+			if (cached) {
+				cachedPoints[i] = cached;
+			} else {
+				cachedPoints[i] = null;
+				uncachedAlphas.push(alphas[i]);
+				uncachedIndices.push(i);
+			}
+		}
+
+		// Analyze only uncached points
+		let newPoints: AeroResult[] = [];
+		if (uncachedAlphas.length > 0) {
+			newPoints = this.neuralfoil.analyzeBatch(
+				airfoil.kulfan,
+				uncachedAlphas,
+				Re,
+				Mach,
+			);
+
+			// Cache new results
+			for (let j = 0; j < newPoints.length; j++) {
+				const cacheKey: AnalysisCacheKey = {
+					airfoilId: airfoil.id,
+					alpha: uncachedAlphas[j],
+					Re,
+					Mach,
+					engine: "neuralfoil",
+				};
+				this.cache.set(cacheKey, newPoints[j]);
+			}
+		}
+
+		// Merge cached and new results
+		const points: AeroResult[] = [];
+		let newIdx = 0;
+		for (let i = 0; i < alphas.length; i++) {
+			if (cachedPoints[i] !== null) {
+				points.push(cachedPoints[i]!);
+			} else {
+				points.push(newPoints[newIdx++]);
+			}
+		}
 
 		return {
 			airfoil,

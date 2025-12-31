@@ -1,0 +1,1465 @@
+/**
+ * VSP Tab - OpenVSP 3D Aircraft Geometry Integration
+ *
+ * Features:
+ * - View OpenVSP installation status
+ * - Install OpenVSP with progress tracking
+ * - Launch OpenVSP GUI with display fixes
+ * - Create basic geometries (wing, fuselage)
+ * - Load demo models via vspscript
+ * - Load and view .vsp3 models
+ * - Run VSPAERO analysis
+ * - Export to various formats (STL, OBJ, STEP)
+ */
+
+import { TextAttributes } from "@opentui/core";
+import { useKeyboard } from "@opentui/solid";
+import {
+	For,
+	Show,
+	createEffect,
+	createMemo,
+	createSignal,
+	onMount,
+	onCleanup,
+} from "solid-js";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { homedir } from "node:os";
+import { VSPService } from "../../integrations/openvsp/service";
+import { VSPInstaller, detectPlatform, getManualInstallInstructions } from "../../integrations/openvsp/installer";
+import type { InstallProgress, PlatformInfo } from "../../integrations/openvsp/installer";
+import { VSPScriptBridge } from "../../integrations/openvsp/script-bridge";
+import { launchVSPWithFixes, detectDisplay, applyRecommendedVSPSettings, installLaunchScript } from "../../integrations/openvsp/display-fix";
+import type {
+	VSPServiceStatus,
+	VSPModel,
+	VSPGeomInfo,
+	VSPAeroResult,
+	ExportFormat,
+} from "../../integrations/openvsp/types";
+import {
+	setStatusMessage,
+	state,
+} from "../stores/appStore";
+import { isTutorialActive } from "../../tutorials/store";
+
+// =============================================================================
+// Types
+// =============================================================================
+
+type VSPView = "status" | "install" | "model" | "create" | "analyze" | "export";
+type CreateMode = "wing" | "fuselage" | "demo";
+type InstallTarget = "vsp" | "python" | "all";
+
+interface WingParams {
+	name: string;
+	span: number;
+	rootChord: number;
+	tipChord: number;
+	sweep: number;
+	dihedral: number;
+}
+
+interface FuselageParams {
+	name: string;
+	length: number;
+	diameter: number;
+}
+
+interface DemoModel {
+	name: string;
+	description: string;
+	type: "glider" | "cessna" | "uav" | "custom";
+}
+
+const DEMO_MODELS: DemoModel[] = [
+	{ name: "Simple Glider", description: "Basic glider with high AR wing", type: "glider" },
+	{ name: "GA Aircraft", description: "Cessna-style single engine", type: "cessna" },
+	{ name: "UAV", description: "Small unmanned aerial vehicle", type: "uav" },
+];
+
+// =============================================================================
+// Service Instances
+// =============================================================================
+
+const vspService = new VSPService();
+const scriptBridge = new VSPScriptBridge();
+
+// =============================================================================
+// Progress Bar Component
+// =============================================================================
+
+function ProgressBar(props: { progress: number; width?: number; label?: string }) {
+	const width = props.width || 30;
+	const filled = Math.floor((props.progress / 100) * width);
+	const empty = width - filled;
+	const bar = "█".repeat(filled) + "░".repeat(empty);
+
+	return (
+		<box flexDirection="column">
+			<Show when={props.label}>
+				<text fg="#888888">{props.label}</text>
+			</Show>
+			<box>
+				<text fg="#00aaff">[{bar}]</text>
+				<text fg="#ffffff"> {props.progress}%</text>
+			</box>
+		</box>
+	);
+}
+
+// =============================================================================
+// Installation View
+// =============================================================================
+
+function InstallView(props: {
+	platform: PlatformInfo;
+	installProgress: InstallProgress | null;
+	installing: boolean;
+	status: VSPServiceStatus | null;
+	onInstall: (target: InstallTarget) => void;
+	onCancel: () => void;
+	selectedOption: number;
+	onSelectOption: (idx: number) => void;
+}) {
+	// Dynamically build install options based on what's already installed
+	const installOptions = createMemo(() => {
+		const options: { key: InstallTarget; label: string; desc: string }[] = [];
+
+		// If VSP is not installed, offer to install it
+		if (!props.status?.available) {
+			options.push({ key: "vsp", label: "Install OpenVSP", desc: "Core application only" });
+			options.push({ key: "all", label: "Install Everything", desc: "VSP + Python API" });
+		}
+
+		// If VSP is installed but Python API is not, offer to install Python API
+		if (props.status?.available && !props.status?.pythonApiAvailable) {
+			options.push({ key: "python", label: "Install Python API", desc: "Build from source (~20 min)" });
+		}
+
+		// Fallback if nothing is needed (shouldn't happen)
+		if (options.length === 0) {
+			options.push({ key: "python", label: "Reinstall Python API", desc: "Rebuild from source" });
+		}
+
+		return options;
+	});
+
+	useKeyboard((key) => {
+		if (
+			state.commandModeOpen ||
+			state.settingsOpen ||
+			state.helpOpen ||
+			state.exportOpen
+		)
+			return;
+
+		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
+
+		if (props.installing) {
+			if (key.name === "escape") {
+				props.onCancel();
+			}
+			return;
+		}
+
+		const opts = installOptions();
+		switch (key.name) {
+			case "j":
+			case "down":
+				props.onSelectOption(Math.min(props.selectedOption + 1, opts.length - 1));
+				break;
+			case "k":
+			case "up":
+				props.onSelectOption(Math.max(props.selectedOption - 1, 0));
+				break;
+			case "return":
+				props.onInstall(opts[props.selectedOption].key);
+				break;
+		}
+	});
+
+	const methodLabel = () => {
+		if (props.platform.distro === "arch" && props.platform.aurHelper !== "none") {
+			return `via ${props.platform.aurHelper} (AUR)`;
+		}
+		return "via direct download";
+	};
+
+	return (
+		<box padding={1} flexDirection="column">
+			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+				Install OpenVSP
+			</text>
+			<box height={1} />
+
+			{/* Platform Info */}
+			<text fg="#888888">
+				Platform: {props.platform.distro || props.platform.os} ({props.platform.arch})
+			</text>
+			<text fg="#888888">Method: {methodLabel()}</text>
+			<box height={1} />
+
+			{/* Installation Progress */}
+			<Show when={props.installing && props.installProgress}>
+				<box flexDirection="column" marginBottom={1}>
+					<ProgressBar
+						progress={props.installProgress!.progress}
+						label={props.installProgress!.message}
+					/>
+					<Show when={props.installProgress!.detail}>
+						<text fg="#666666">{props.installProgress!.detail}</text>
+					</Show>
+					<Show when={props.installProgress!.error}>
+						<text fg="#ff4444">Error: {props.installProgress!.error}</text>
+					</Show>
+					<box height={1} />
+					<text fg="#ffaa00">Press Escape to cancel</text>
+				</box>
+			</Show>
+
+			{/* Installation Options */}
+			<Show when={!props.installing}>
+				<text fg="#ffffff">Select installation option:</text>
+				<box height={1} />
+				<For each={installOptions()}>
+					{(opt, idx) => (
+						<box>
+							<text
+								fg={idx() === props.selectedOption ? "#00ff88" : "#ffffff"}
+								attributes={idx() === props.selectedOption ? TextAttributes.BOLD : 0}
+							>
+								{idx() === props.selectedOption ? ">" : " "} {opt.label}
+							</text>
+							<text fg="#666666"> - {opt.desc}</text>
+						</box>
+					)}
+				</For>
+				<box height={1} />
+				<text fg="#666666">j/k: navigate, Enter: install</text>
+
+				<box height={2} />
+				<text fg="#888888" attributes={TextAttributes.BOLD}>Notes:</text>
+				<Show when={!props.status?.available}>
+					<text fg="#666666">• OpenVSP install takes ~2-5 minutes</text>
+				</Show>
+				<Show when={props.status?.available && !props.status?.pythonApiAvailable}>
+					<text fg="#666666">• OpenVSP is already installed ✓</text>
+				</Show>
+				<text fg="#666666">• Python API requires building from source (~20 min)</text>
+				<text fg="#ff8800">• Python API requires Python 3.8-3.12</text>
+				<text fg="#666666">• Python API enables advanced features</text>
+				<text fg="#666666">• Basic features work without Python API</text>
+				<box height={1} />
+				<text fg="#555555">If install fails, check: python3 --version</text>
+				<text fg="#555555">Python 3.13+ is NOT supported by OpenVSP</text>
+			</Show>
+		</box>
+	);
+}
+
+// =============================================================================
+// Browser Panel (Left) - Now with j/k navigation
+// =============================================================================
+
+function BrowserPanel(props: {
+	status: VSPServiceStatus | null;
+	loading: boolean;
+	model: VSPModel | null;
+	view: VSPView;
+	selectedIdx: number;
+	onViewChange: (view: VSPView) => void;
+	onSelectIdx: (idx: number) => void;
+	onRefresh: () => void;
+	onLaunchVSP: () => void;
+}) {
+	const views = createMemo(() => {
+		const base: { key: VSPView; label: string; shortcut: string }[] = [
+			{ key: "status", label: "Status", shortcut: "s" },
+		];
+
+		// Show install option if VSP not available OR Python API not available
+		if (!props.status?.available || !props.status?.pythonApiAvailable) {
+			base.push({ key: "install", label: "Install", shortcut: "i" });
+		}
+
+		base.push(
+			{ key: "model", label: "Model", shortcut: "m" },
+			{ key: "create", label: "Create", shortcut: "c" },
+			{ key: "analyze", label: "Analyze", shortcut: "a" },
+			{ key: "export", label: "Export", shortcut: "e" }
+		);
+
+		return base;
+	});
+
+	useKeyboard((key) => {
+		// Block when overlays are open
+		if (
+			state.commandModeOpen ||
+			state.settingsOpen ||
+			state.helpOpen ||
+			state.exportOpen
+		)
+			return;
+
+		if (state.focusedPanel !== "browser" || state.activeTab !== "vsp") return;
+
+		const viewList = views();
+
+		switch (key.name) {
+			case "j":
+			case "down":
+				props.onSelectIdx(Math.min(props.selectedIdx + 1, viewList.length - 1));
+				break;
+			case "k":
+			case "up":
+				props.onSelectIdx(Math.max(props.selectedIdx - 1, 0));
+				break;
+			case "return":
+				props.onViewChange(viewList[props.selectedIdx].key);
+				break;
+			case "s":
+				props.onViewChange("status");
+				break;
+			case "i":
+				// Allow install when VSP not available OR Python API not available
+				if (!props.status?.available || !props.status?.pythonApiAvailable) {
+					props.onViewChange("install");
+				}
+				break;
+			case "m":
+				props.onViewChange("model");
+				break;
+			case "c":
+				props.onViewChange("create");
+				break;
+			case "a":
+				props.onViewChange("analyze");
+				break;
+			case "e":
+				props.onViewChange("export");
+				break;
+			case "r":
+				props.onRefresh();
+				break;
+			case "o":
+				// Launch OpenVSP GUI
+				props.onLaunchVSP();
+				break;
+		}
+	});
+
+	return (
+		<box padding={1} flexDirection="column">
+			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+				OpenVSP
+			</text>
+			<box height={1} />
+
+			{/* View Navigation */}
+			<For each={views()}>
+				{(item, idx) => (
+					<box>
+						<text
+							fg={props.view === item.key ? "#00ff88" : idx() === props.selectedIdx ? "#ffaa00" : "#888888"}
+							attributes={props.view === item.key || idx() === props.selectedIdx ? TextAttributes.BOLD : 0}
+						>
+							{idx() === props.selectedIdx ? ">" : " "} [{item.shortcut}] {item.label}
+						</text>
+					</box>
+				)}
+			</For>
+
+			<box height={1} />
+			<text fg="#666666">j/k: navigate</text>
+			<text fg="#666666">Enter: select view</text>
+			<text fg="#666666">r: refresh status</text>
+			<text fg="#666666">o: open VSP GUI</text>
+
+			{/* Status Summary */}
+			<box height={1} />
+			<Show when={props.loading}>
+				<text fg="#ffaa00">Checking VSP...</text>
+			</Show>
+			<Show when={!props.loading && props.status}>
+				<text fg={props.status!.available ? "#00ff88" : "#ff4444"}>
+					{props.status!.available ? "✓ VSP Ready" : "✗ VSP Not Found"}
+				</text>
+				<Show when={props.status!.pythonApiAvailable}>
+					<text fg="#00ff88">✓ Python API</text>
+				</Show>
+				<Show when={!props.status!.pythonApiAvailable && props.status!.available}>
+					<text fg="#ffaa00">✗ Python API</text>
+				</Show>
+				<Show when={props.status!.vspaeroAvailable}>
+					<text fg="#00ff88">✓ VSPAERO</text>
+				</Show>
+				<Show when={scriptBridge.isAvailable()}>
+					<text fg="#00ff88">✓ vspscript</text>
+				</Show>
+			</Show>
+			<Show when={!props.loading && !props.status}>
+				<text fg="#ff4444">Status unknown</text>
+			</Show>
+
+			{/* Model Summary */}
+			<Show when={props.model}>
+				<box height={1} />
+				<text fg="#888888">Model:</text>
+				<text fg="#ffffff">{props.model!.name}</text>
+				<text fg="#666666">{props.model!.geometries.length} geom(s)</text>
+			</Show>
+		</box>
+	);
+}
+
+// =============================================================================
+// Main Content Panel
+// =============================================================================
+
+function StatusView(props: {
+	status: VSPServiceStatus | null;
+	loading: boolean;
+	platform: PlatformInfo;
+	onLaunchVSP: () => void;
+	onRefresh: () => void;
+	onGoToInstall: () => void;
+}) {
+	const displayInfo = detectDisplay();
+
+	return (
+		<box padding={1} flexDirection="column">
+			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+				OpenVSP Installation Status
+			</text>
+			<box height={1} />
+
+			<Show when={props.loading}>
+				<text fg="#ffaa00">Checking OpenVSP installation...</text>
+			</Show>
+
+			<Show when={!props.loading && props.status}>
+				<box flexDirection="column">
+					{/* Installation Status */}
+					<box>
+						<text>OpenVSP: </text>
+						<text fg={props.status!.available ? "#00ff88" : "#ff4444"}>
+							{props.status!.available ? "Installed" : "Not Found"}
+						</text>
+					</box>
+					<Show when={props.status!.version}>
+						<text fg="#888888">Version: {props.status!.version}</text>
+					</Show>
+					<Show when={props.status!.executablePath}>
+						<text fg="#666666">Path: {props.status!.executablePath}</text>
+					</Show>
+					<box>
+						<text>Python API: </text>
+						<text fg={props.status!.pythonApiAvailable ? "#00ff88" : "#ffaa00"}>
+							{props.status!.pythonApiAvailable
+								? `Available (via ${props.status!.pythonSource || "system"})`
+								: "Not Found (limited mode)"}
+						</text>
+					</box>
+					<box>
+						<text>VSPAERO: </text>
+						<text fg={props.status!.vspaeroAvailable ? "#00ff88" : "#ff4444"}>
+							{props.status!.vspaeroAvailable ? "Available" : "Not Found"}
+						</text>
+					</box>
+					<box>
+						<text>vspscript: </text>
+						<text fg={scriptBridge.isAvailable() ? "#00ff88" : "#ff4444"}>
+							{scriptBridge.isAvailable() ? "Available" : "Not Found"}
+						</text>
+					</box>
+					<Show when={props.status!.error}>
+						<box height={1} />
+						<text fg="#ff4444">Error: {props.status!.error}</text>
+					</Show>
+				</box>
+
+				{/* Display Info */}
+				<box height={1} />
+				<text fg="#888888">Display Environment:</text>
+				<text fg="#666666">
+					Server: {displayInfo.server} | Resolution: {displayInfo.resolution.width}x{displayInfo.resolution.height}
+				</text>
+				<text fg="#666666">
+					Scale: {displayInfo.scaleFactor}x | DPI: {displayInfo.dpi}
+				</text>
+			</Show>
+
+			<Show when={!props.loading && !props.status}>
+				<text fg="#888888">Press 'r' to check status</text>
+			</Show>
+
+			<box height={2} />
+
+			<Show when={props.status?.available}>
+				<text fg="#00ff88" attributes={TextAttributes.BOLD}>Quick Actions:</text>
+				<box height={1} />
+				<text fg="#ffffff">• Press 'o' to launch OpenVSP GUI</text>
+				<text fg="#ffffff">• Press 'c' to create geometry</text>
+				<text fg="#ffffff">• Use CLI: aerotui vsp load file.vsp3</text>
+				<Show when={!props.status?.pythonApiAvailable}>
+					<box height={1} />
+					<text fg="#ffaa00">Tip: Install Python API for full features</text>
+					<text fg="#666666">Press 'i' to open installer</text>
+				</Show>
+			</Show>
+
+			<Show when={!props.status?.available}>
+				<box height={1} />
+				<text fg="#ffaa00" attributes={TextAttributes.BOLD}>OpenVSP Not Installed</text>
+				<box height={1} />
+				<text fg="#ffffff">Press 'i' to install automatically</text>
+				<text fg="#666666">Or install manually:</text>
+				<Show when={props.platform.distro === "arch"}>
+					<text fg="#666666">  yay -S openvsp-bin</text>
+				</Show>
+				<Show when={props.platform.distro !== "arch"}>
+					<text fg="#666666">  Download from openvsp.org</text>
+				</Show>
+			</Show>
+		</box>
+	);
+}
+
+function ModelView(props: {
+	model: VSPModel | null;
+	geoms: VSPGeomInfo[];
+	selectedGeom: number;
+	onSelectGeom: (idx: number) => void;
+}) {
+	useKeyboard((key) => {
+		if (
+			state.commandModeOpen ||
+			state.settingsOpen ||
+			state.helpOpen ||
+			state.exportOpen
+		)
+			return;
+
+		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
+
+		switch (key.name) {
+			case "j":
+			case "down":
+				if (props.geoms.length > 0) {
+					props.onSelectGeom(Math.min(props.selectedGeom + 1, props.geoms.length - 1));
+				}
+				break;
+			case "k":
+			case "up":
+				props.onSelectGeom(Math.max(props.selectedGeom - 1, 0));
+				break;
+		}
+	});
+
+	return (
+		<box padding={1} flexDirection="column">
+			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+				Model Geometry
+			</text>
+			<box height={1} />
+
+			<Show
+				when={props.model}
+				fallback={
+					<box flexDirection="column">
+						<text fg="#888888">No model loaded.</text>
+						<box height={1} />
+						<text fg="#666666">Options:</text>
+						<text fg="#666666">• Press 'c' to create new geometry</text>
+						<text fg="#666666">• Press 'o' to open OpenVSP GUI</text>
+						<text fg="#666666">• CLI: aerotui vsp load file.vsp3</text>
+					</box>
+				}
+			>
+				<text>Name: {props.model!.name}</text>
+				<text fg="#666666">File: {props.model!.filePath || "(unsaved)"}</text>
+				<box height={1} />
+
+				<Show when={props.geoms.length > 0} fallback={<text fg="#888888">No geometries in model</text>}>
+					<text fg="#888888">Geometries ({props.geoms.length}):</text>
+					<For each={props.geoms}>
+						{(geom, idx) => (
+							<box>
+								<text
+									fg={idx() === props.selectedGeom ? "#00ff88" : "#ffffff"}
+									attributes={idx() === props.selectedGeom ? TextAttributes.BOLD : 0}
+								>
+									{idx() === props.selectedGeom ? ">" : " "} {geom.name}
+								</text>
+								<text fg="#666666"> ({geom.type})</text>
+							</box>
+						)}
+					</For>
+					<box height={1} />
+					<text fg="#666666">j/k: select geometry</text>
+				</Show>
+			</Show>
+		</box>
+	);
+}
+
+function CreateView(props: {
+	mode: CreateMode;
+	status: VSPServiceStatus | null;
+	demoIdx: number;
+	paramIdx: number;
+	creating: boolean;
+	onModeChange: (mode: CreateMode) => void;
+	onDemoIdxChange: (idx: number) => void;
+	onParamIdxChange: (idx: number) => void;
+	onCreateWing: (params: WingParams) => void;
+	onCreateFuselage: (params: FuselageParams) => void;
+	onCreateDemo: (demo: DemoModel) => void;
+}) {
+	const [wingParams, setWingParams] = createSignal<WingParams>({
+		name: "MainWing",
+		span: 10,
+		rootChord: 2,
+		tipChord: 1,
+		sweep: 0,
+		dihedral: 5,
+	});
+
+	const [fuselageParams, setFuselageParams] = createSignal<FuselageParams>({
+		name: "Fuselage",
+		length: 15,
+		diameter: 2,
+	});
+
+	const wingLabels = ["Name", "Span", "Root Chord", "Tip Chord", "Sweep", "Dihedral"];
+	const fuselageLabels = ["Name", "Length", "Diameter"];
+
+	const hasPythonAPI = () => props.status?.pythonApiAvailable ?? false;
+	const hasVspscript = () => scriptBridge.isAvailable();
+
+	// Can create if either Python API or vspscript is available
+	const canCreate = () => hasPythonAPI() || hasVspscript();
+
+	useKeyboard((key) => {
+		if (
+			state.commandModeOpen ||
+			state.settingsOpen ||
+			state.helpOpen ||
+			state.exportOpen
+		)
+			return;
+
+		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
+		if (props.creating) return;
+
+		switch (key.name) {
+			case "tab":
+				// Cycle through modes
+				const modes: CreateMode[] = canCreate() ? ["demo", "wing", "fuselage"] : ["demo"];
+				const currentIdx = modes.indexOf(props.mode);
+				const nextIdx = (currentIdx + 1) % modes.length;
+				props.onModeChange(modes[nextIdx]);
+				props.onParamIdxChange(0);
+				break;
+			case "j":
+			case "down":
+				if (props.mode === "demo") {
+					props.onDemoIdxChange(Math.min(props.demoIdx + 1, DEMO_MODELS.length - 1));
+				} else if (props.mode === "wing") {
+					props.onParamIdxChange(Math.min(props.paramIdx + 1, 5));
+				} else {
+					props.onParamIdxChange(Math.min(props.paramIdx + 1, 2));
+				}
+				break;
+			case "k":
+			case "up":
+				if (props.mode === "demo") {
+					props.onDemoIdxChange(Math.max(props.demoIdx - 1, 0));
+				} else {
+					props.onParamIdxChange(Math.max(props.paramIdx - 1, 0));
+				}
+				break;
+			case "return":
+				if (props.mode === "demo") {
+					props.onCreateDemo(DEMO_MODELS[props.demoIdx]);
+				} else if (props.mode === "wing" && canCreate()) {
+					props.onCreateWing(wingParams());
+				} else if (props.mode === "fuselage" && canCreate()) {
+					props.onCreateFuselage(fuselageParams());
+				}
+				break;
+		}
+	});
+
+	return (
+		<box padding={1} flexDirection="column">
+			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+				Create Geometry
+			</text>
+			<box height={1} />
+
+			{/* Mode Tabs */}
+			<box>
+				<text
+					fg={props.mode === "demo" ? "#00ff88" : "#666666"}
+					attributes={props.mode === "demo" ? TextAttributes.BOLD : 0}
+				>
+					[Demo]
+				</text>
+				<Show when={canCreate()}>
+					<text> </text>
+					<text
+						fg={props.mode === "wing" ? "#00ff88" : "#666666"}
+						attributes={props.mode === "wing" ? TextAttributes.BOLD : 0}
+					>
+						[Wing]
+					</text>
+					<text> </text>
+					<text
+						fg={props.mode === "fuselage" ? "#00ff88" : "#666666"}
+						attributes={props.mode === "fuselage" ? TextAttributes.BOLD : 0}
+					>
+						[Fuselage]
+					</text>
+				</Show>
+			</box>
+			<text fg="#666666">Tab to switch modes</text>
+			<box height={1} />
+
+			{/* Creating indicator */}
+			<Show when={props.creating}>
+				<text fg="#ffaa00">Creating geometry...</text>
+				<box height={1} />
+			</Show>
+
+			{/* Demo Models */}
+			<Show when={props.mode === "demo" && !props.creating}>
+				<text fg="#888888">Select a demo model:</text>
+				<box height={1} />
+				<For each={DEMO_MODELS}>
+					{(demo, idx) => (
+						<box flexDirection="column">
+							<box>
+								<text
+									fg={idx() === props.demoIdx ? "#00ff88" : "#ffffff"}
+									attributes={idx() === props.demoIdx ? TextAttributes.BOLD : 0}
+								>
+									{idx() === props.demoIdx ? ">" : " "} {demo.name}
+								</text>
+							</box>
+							<Show when={idx() === props.demoIdx}>
+								<text fg="#888888">   {demo.description}</text>
+							</Show>
+						</box>
+					)}
+				</For>
+				<box height={1} />
+				<Show when={hasVspscript()}>
+					<text fg="#00ff88">Using vspscript to create model</text>
+				</Show>
+				<Show when={!hasVspscript() && !hasPythonAPI()}>
+					<text fg="#ffaa00">Opens OpenVSP GUI to create manually</text>
+				</Show>
+			</Show>
+
+			{/* Wing Parameters */}
+			<Show when={props.mode === "wing" && !props.creating}>
+				<Show when={!canCreate()}>
+					<text fg="#ff4444">vspscript or Python API required</text>
+					<text fg="#666666">Install OpenVSP fully or use Demo mode</text>
+				</Show>
+				<Show when={canCreate()}>
+					<For each={wingLabels}>
+						{(label, idx) => (
+							<box>
+								<text
+									fg={idx() === props.paramIdx ? "#00ff88" : "#888888"}
+									attributes={idx() === props.paramIdx ? TextAttributes.BOLD : 0}
+								>
+									{idx() === props.paramIdx ? ">" : " "} {label}:
+								</text>
+								<text fg="#ffffff">
+									{" "}
+									{idx() === 0
+										? wingParams().name
+										: idx() === 1
+										  ? `${wingParams().span}m`
+										  : idx() === 2
+										    ? `${wingParams().rootChord}m`
+										    : idx() === 3
+										      ? `${wingParams().tipChord}m`
+										      : idx() === 4
+										        ? `${wingParams().sweep}°`
+										        : `${wingParams().dihedral}°`}
+								</text>
+							</box>
+						)}
+					</For>
+				</Show>
+			</Show>
+
+			{/* Fuselage Parameters */}
+			<Show when={props.mode === "fuselage" && !props.creating}>
+				<Show when={!canCreate()}>
+					<text fg="#ff4444">vspscript or Python API required</text>
+					<text fg="#666666">Install OpenVSP fully or use Demo mode</text>
+				</Show>
+				<Show when={canCreate()}>
+					<For each={fuselageLabels}>
+						{(label, idx) => (
+							<box>
+								<text
+									fg={idx() === props.paramIdx ? "#00ff88" : "#888888"}
+									attributes={idx() === props.paramIdx ? TextAttributes.BOLD : 0}
+								>
+									{idx() === props.paramIdx ? ">" : " "} {label}:
+								</text>
+								<text fg="#ffffff">
+									{" "}
+									{idx() === 0
+										? fuselageParams().name
+										: idx() === 1
+										  ? `${fuselageParams().length}m`
+										  : `${fuselageParams().diameter}m`}
+								</text>
+							</box>
+						)}
+					</For>
+				</Show>
+			</Show>
+
+			<box height={1} />
+			<text fg="#666666">j/k: navigate, Enter: create</text>
+		</box>
+	);
+}
+
+function AnalyzeView(props: {
+	model: VSPModel | null;
+	status: VSPServiceStatus | null;
+	results: VSPAeroResult[];
+	running: boolean;
+	onRun: (alpha: number, mach: number) => void;
+}) {
+	const [alpha, setAlpha] = createSignal(5);
+	const [mach, setMach] = createSignal(0.3);
+	const [selectedParam, setSelectedParam] = createSignal(0);
+
+	const canAnalyze = () => props.status?.vspaeroAvailable && props.status?.pythonApiAvailable;
+
+	useKeyboard((key) => {
+		if (
+			state.commandModeOpen ||
+			state.settingsOpen ||
+			state.helpOpen ||
+			state.exportOpen
+		)
+			return;
+
+		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
+
+		switch (key.name) {
+			case "j":
+			case "down":
+				setSelectedParam((p) => Math.min(p + 1, 1));
+				break;
+			case "k":
+			case "up":
+				setSelectedParam((p) => Math.max(p - 1, 0));
+				break;
+			case "h":
+			case "left":
+				if (selectedParam() === 0) setAlpha((a) => a - 1);
+				else setMach((m) => Math.max(0, Math.round((m - 0.01) * 100) / 100));
+				break;
+			case "l":
+			case "right":
+				if (selectedParam() === 0) setAlpha((a) => a + 1);
+				else setMach((m) => Math.min(0.9, Math.round((m + 0.01) * 100) / 100));
+				break;
+			case "return":
+				if (canAnalyze() && props.model && !props.running) {
+					props.onRun(alpha(), mach());
+				}
+				break;
+		}
+	});
+
+	return (
+		<box padding={1} flexDirection="column">
+			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+				VSPAERO Analysis
+			</text>
+			<box height={1} />
+
+			<Show when={!canAnalyze()}>
+				<text fg="#ff4444">VSPAERO Analysis Unavailable</text>
+				<box height={1} />
+				<text fg="#888888">Requirements:</text>
+				<text fg={props.status?.vspaeroAvailable ? "#00ff88" : "#ff4444"}>
+					{props.status?.vspaeroAvailable ? "✓" : "✗"} VSPAERO executable
+				</text>
+				<text fg={props.status?.pythonApiAvailable ? "#00ff88" : "#ff4444"}>
+					{props.status?.pythonApiAvailable ? "✓" : "✗"} Python API
+				</text>
+			</Show>
+
+			<Show when={canAnalyze()}>
+				<Show
+					when={props.model}
+					fallback={<text fg="#888888">Load a model first (press 'm')</text>}
+				>
+					<box flexDirection="column">
+						{/* Alpha parameter */}
+						<box>
+							<text
+								fg={selectedParam() === 0 ? "#00ff88" : "#888888"}
+								attributes={selectedParam() === 0 ? TextAttributes.BOLD : 0}
+							>
+								{selectedParam() === 0 ? ">" : " "} Alpha: {alpha()}°
+							</text>
+						</box>
+						{/* Mach parameter */}
+						<box>
+							<text
+								fg={selectedParam() === 1 ? "#00ff88" : "#888888"}
+								attributes={selectedParam() === 1 ? TextAttributes.BOLD : 0}
+							>
+								{selectedParam() === 1 ? ">" : " "} Mach: {mach().toFixed(2)}
+							</text>
+						</box>
+						<box height={1} />
+						<text fg="#666666">j/k: select param, h/l: adjust</text>
+						<text fg="#666666">Enter: run analysis</text>
+
+						<Show when={props.running}>
+							<box height={1} />
+							<text fg="#ffaa00">Running VSPAERO analysis...</text>
+						</Show>
+
+						<Show when={!props.running && props.results.length === 0}>
+							<box height={1} />
+							<text fg="#888888">Press Enter to run analysis</text>
+						</Show>
+
+						<Show when={props.results.length > 0}>
+							<box height={1} />
+							<text fg="#00ff88">Results:</text>
+							<For each={props.results}>
+								{(r) => (
+									<box flexDirection="column">
+										<text>α = {r.alpha.toFixed(1)}°</text>
+										<text fg="#666666">
+											CL = {r.CL.toFixed(4)}, CDi = {r.CDi.toFixed(5)}
+										</text>
+										<text fg="#666666">L/D = {r.E.toFixed(1)}</text>
+									</box>
+								)}
+							</For>
+						</Show>
+					</box>
+				</Show>
+			</Show>
+		</box>
+	);
+}
+
+function ExportView(props: {
+	model: VSPModel | null;
+	status: VSPServiceStatus | null;
+	onExport: (format: ExportFormat) => void;
+}) {
+	const [selectedFormat, setSelectedFormat] = createSignal(0);
+	const formats: ExportFormat[] = ["stl", "obj", "step", "iges", "dxf", "svg"];
+
+	const canExport = () => (props.status?.pythonApiAvailable || scriptBridge.isAvailable()) && props.model;
+
+	useKeyboard((key) => {
+		if (
+			state.commandModeOpen ||
+			state.settingsOpen ||
+			state.helpOpen ||
+			state.exportOpen
+		)
+			return;
+
+		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
+
+		switch (key.name) {
+			case "j":
+			case "down":
+				setSelectedFormat((f) => Math.min(f + 1, formats.length - 1));
+				break;
+			case "k":
+			case "up":
+				setSelectedFormat((f) => Math.max(f - 1, 0));
+				break;
+			case "return":
+				if (canExport()) {
+					props.onExport(formats[selectedFormat()]);
+				}
+				break;
+		}
+	});
+
+	return (
+		<box padding={1} flexDirection="column">
+			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+				Export Model
+			</text>
+			<box height={1} />
+
+			<Show when={!props.status?.pythonApiAvailable && !scriptBridge.isAvailable()}>
+				<text fg="#ff4444">Python API or vspscript required for export</text>
+				<text fg="#666666">Install OpenVSP fully to enable export</text>
+			</Show>
+
+			<Show when={props.status?.pythonApiAvailable || scriptBridge.isAvailable()}>
+				<Show
+					when={props.model}
+					fallback={<text fg="#888888">Load a model first</text>}
+				>
+					<text>Select format:</text>
+					<box height={1} />
+					<For each={formats}>
+						{(fmt, idx) => (
+							<box>
+								<text
+									fg={idx() === selectedFormat() ? "#00ff88" : "#888888"}
+									attributes={idx() === selectedFormat() ? TextAttributes.BOLD : 0}
+								>
+									{idx() === selectedFormat() ? ">" : " "} {fmt.toUpperCase()}
+								</text>
+							</box>
+						)}
+					</For>
+					<box height={1} />
+					<text fg="#666666">j/k: select, Enter: export</text>
+				</Show>
+			</Show>
+		</box>
+	);
+}
+
+// =============================================================================
+// Results Panel (Right)
+// =============================================================================
+
+function ResultsPanel(props: {
+	status: VSPServiceStatus | null;
+	model: VSPModel | null;
+	results: VSPAeroResult[];
+	installProgress: InstallProgress | null;
+}) {
+	return (
+		<box padding={1} flexDirection="column">
+			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+				Results / Info
+			</text>
+			<box height={1} />
+
+			{/* Installation Progress in Results */}
+			<Show when={props.installProgress}>
+				<text fg="#888888">Installation:</text>
+				<ProgressBar progress={props.installProgress!.progress} width={12} />
+				<text fg="#666666">{props.installProgress!.message}</text>
+				<box height={1} />
+			</Show>
+
+			{/* Analysis Results */}
+			<Show when={props.results.length > 0}>
+				<text fg="#888888">VSPAERO Results:</text>
+				<For each={props.results}>
+					{(r) => (
+						<box flexDirection="column" marginBottom={1}>
+							<text fg="#ffffff">α = {r.alpha.toFixed(1)}°</text>
+							<text>CL = {r.CL.toFixed(4)}</text>
+							<text>CDi = {r.CDi.toFixed(5)}</text>
+							<text>CM = {r.CMy.toFixed(4)}</text>
+							<text fg="#00ff88">L/D = {r.E.toFixed(1)}</text>
+							<text fg={r.converged ? "#00ff88" : "#ff4444"}>
+								{r.converged ? "Converged" : "Not Converged"}
+							</text>
+						</box>
+					)}
+				</For>
+			</Show>
+
+			<Show when={props.results.length === 0 && !props.installProgress}>
+				<text fg="#888888">No analysis results yet</text>
+			</Show>
+
+			{/* Keybindings */}
+			<box flexGrow={1} />
+			<text fg="#666666">──────────────</text>
+			<text fg="#888888">Keybindings:</text>
+			<text fg="#666666">h/l: switch panels</text>
+			<text fg="#666666">j/k: navigate</text>
+			<text fg="#666666">o: open VSP GUI</text>
+			<text fg="#666666">r: refresh status</text>
+			<text fg="#666666">i: install VSP</text>
+		</box>
+	);
+}
+
+// =============================================================================
+// Main VSP Tab Component
+// =============================================================================
+
+export function VSPTab() {
+	const [status, setStatus] = createSignal<VSPServiceStatus | null>(null);
+	const [loading, setLoading] = createSignal(true);
+	const [model, setModel] = createSignal<VSPModel | null>(null);
+	const [geoms, setGeoms] = createSignal<VSPGeomInfo[]>([]);
+	const [results, setResults] = createSignal<VSPAeroResult[]>([]);
+	const [view, setView] = createSignal<VSPView>("status");
+	const [createMode, setCreateMode] = createSignal<CreateMode>("demo");
+	const [analyzing, setAnalyzing] = createSignal(false);
+	const [creating, setCreating] = createSignal(false);
+
+	// Navigation indices
+	const [browserIdx, setBrowserIdx] = createSignal(0);
+	const [selectedGeom, setSelectedGeom] = createSignal(0);
+	const [demoIdx, setDemoIdx] = createSignal(0);
+	const [paramIdx, setParamIdx] = createSignal(0);
+	const [installOptionIdx, setInstallOptionIdx] = createSignal(0);
+
+	// Installation state
+	const [platform] = createSignal(detectPlatform());
+	const [installing, setInstalling] = createSignal(false);
+	const [installProgress, setInstallProgress] = createSignal<InstallProgress | null>(null);
+	const [installer, setInstaller] = createSignal<VSPInstaller | null>(null);
+
+	// Load status on mount
+	onMount(async () => {
+		setLoading(true);
+		try {
+			const s = await vspService.checkAvailability();
+			setStatus(s);
+			if (s.available) {
+				setStatusMessage("OpenVSP ready");
+				// Apply recommended display settings
+				applyRecommendedVSPSettings();
+			} else {
+				setStatusMessage("OpenVSP not found - press 'i' to install");
+				setView("status"); // Show status view with install instructions
+			}
+		} catch (err) {
+			setStatus({
+				available: false,
+				pythonApiAvailable: false,
+				vspaeroAvailable: false,
+				error: String(err),
+			});
+			setStatusMessage(`VSP check failed: ${err}`);
+		} finally {
+			setLoading(false);
+		}
+	});
+
+	const refreshStatus = async () => {
+		setLoading(true);
+		setStatusMessage("Checking OpenVSP...");
+		try {
+			// Clear cache to force re-check
+			const { clearStatusCache } = await import("../../integrations/openvsp/service");
+			clearStatusCache();
+
+			const s = await vspService.checkAvailability();
+			setStatus(s);
+			setStatusMessage(s.available ? "OpenVSP ready" : "OpenVSP not found");
+		} catch (err) {
+			setStatusMessage(`Error: ${err}`);
+		} finally {
+			setLoading(false);
+		}
+	};
+
+	const launchVSP = () => {
+		const s = status();
+		if (!s?.available || !s.executablePath) {
+			setStatusMessage("OpenVSP not found - cannot launch");
+			return;
+		}
+
+		setStatusMessage("Launching OpenVSP...");
+		try {
+			// Use display-fixed launcher
+			launchVSPWithFixes(s.executablePath);
+			setStatusMessage("OpenVSP launched");
+		} catch (err) {
+			setStatusMessage(`Failed to launch: ${err}`);
+		}
+	};
+
+	const handleInstall = async (target: "vsp" | "python" | "all") => {
+		setInstalling(true);
+		setInstallProgress({ step: "detecting", progress: 0, message: "Starting installation..." });
+
+		const inst = new VSPInstaller({
+			installPythonApi: target === "python" || target === "all",
+			onProgress: setInstallProgress,
+		});
+		setInstaller(inst);
+
+		try {
+			const success = await inst.install({ installPythonApi: target === "python" || target === "all" });
+
+			if (success) {
+				setStatusMessage("Installation complete!");
+				// Refresh status
+				await refreshStatus();
+				setView("status");
+			} else {
+				setStatusMessage("Installation failed - check logs");
+			}
+		} catch (err) {
+			setInstallProgress({ step: "failed", progress: 0, message: "Installation failed", error: String(err) });
+			setStatusMessage(`Installation error: ${err}`);
+		} finally {
+			setInstalling(false);
+		}
+	};
+
+	const handleCancelInstall = () => {
+		const inst = installer();
+		if (inst) {
+			inst.abort();
+		}
+		setInstalling(false);
+		setInstallProgress(null);
+		setStatusMessage("Installation cancelled");
+	};
+
+	const handleCreateWing = async (params: WingParams) => {
+		setCreating(true);
+		setStatusMessage("Creating wing...");
+		try {
+			if (status()?.pythonApiAvailable) {
+				await vspService.createModel("AeroTUI_Model");
+				await vspService.addWing({
+					name: params.name,
+					span: params.span,
+					rootChord: params.rootChord,
+					tipChord: params.tipChord,
+					sweep: params.sweep,
+					dihedral: params.dihedral,
+				});
+				const m = vspService.getCurrentModel();
+				if (m) {
+					setModel(m);
+					setGeoms(m.geometries);
+				}
+			} else if (scriptBridge.isAvailable()) {
+				const outputPath = join(homedir(), ".aerotui", "models", `wing_${Date.now()}.vsp3`);
+				const result = await scriptBridge.createWing(params, outputPath);
+				if (result.success) {
+					setStatusMessage(`Wing created: ${params.name}`);
+				} else {
+					setStatusMessage(`Error: ${result.error}`);
+				}
+			}
+			setStatusMessage(`Created wing: ${params.name}`);
+			setView("model");
+		} catch (err) {
+			setStatusMessage(`Error: ${err}`);
+		} finally {
+			setCreating(false);
+		}
+	};
+
+	const handleCreateFuselage = async (params: FuselageParams) => {
+		setCreating(true);
+		setStatusMessage("Creating fuselage...");
+		try {
+			if (status()?.pythonApiAvailable) {
+				await vspService.createModel("AeroTUI_Model");
+				await vspService.addFuselage({
+					name: params.name,
+					length: params.length,
+					diameter: params.diameter,
+				});
+				const m = vspService.getCurrentModel();
+				if (m) {
+					setModel(m);
+					setGeoms(m.geometries);
+				}
+			} else if (scriptBridge.isAvailable()) {
+				const outputPath = join(homedir(), ".aerotui", "models", `fuselage_${Date.now()}.vsp3`);
+				const result = await scriptBridge.createFuselage(params, outputPath);
+				if (!result.success) {
+					setStatusMessage(`Error: ${result.error}`);
+					return;
+				}
+			}
+			setStatusMessage(`Created fuselage: ${params.name}`);
+			setView("model");
+		} catch (err) {
+			setStatusMessage(`Error: ${err}`);
+		} finally {
+			setCreating(false);
+		}
+	};
+
+	const handleCreateDemo = async (demo: DemoModel) => {
+		setCreating(true);
+		setStatusMessage(`Creating ${demo.name}...`);
+
+		try {
+			if (scriptBridge.isAvailable()) {
+				// Use vspscript to create the model
+				const outputPath = join(homedir(), ".aerotui", "models", `${demo.type}_${Date.now()}.vsp3`);
+				const result = await scriptBridge.createDemoModel(demo.type as "glider" | "cessna" | "uav", outputPath);
+
+				if (result.success) {
+					setStatusMessage(`${demo.name} created: ${outputPath}`);
+					// Try to open in VSP
+					const s = status();
+					if (s?.available && s.executablePath) {
+						launchVSPWithFixes(s.executablePath, [outputPath]);
+					}
+				} else {
+					setStatusMessage(`Error: ${result.error}`);
+				}
+			} else {
+				// Fallback: just launch VSP
+				const s = status();
+				if (s?.available && s.executablePath) {
+					launchVSPWithFixes(s.executablePath);
+					setStatusMessage(`OpenVSP launched - create ${demo.name} manually`);
+				} else {
+					setStatusMessage("OpenVSP not available");
+				}
+			}
+		} catch (err) {
+			setStatusMessage(`Error: ${err}`);
+		} finally {
+			setCreating(false);
+		}
+	};
+
+	const handleRunAnalysis = async (alpha: number, mach: number) => {
+		if (!model()) {
+			setStatusMessage("No model loaded");
+			return;
+		}
+
+		setAnalyzing(true);
+		setStatusMessage("Running VSPAERO...");
+		try {
+			const polar = await vspService.runVSPAero({
+				analysisType: "vortex_lattice",
+				alpha,
+				mach,
+			});
+			setResults(polar.results);
+			setStatusMessage(`Analysis complete in ${polar.analysisTime.toFixed(1)}s`);
+		} catch (err) {
+			setStatusMessage(`Error: ${err}`);
+		} finally {
+			setAnalyzing(false);
+		}
+	};
+
+	const handleExport = async (format: ExportFormat) => {
+		if (!model()) {
+			setStatusMessage("No model loaded");
+			return;
+		}
+
+		setStatusMessage(`Exporting as ${format.toUpperCase()}...`);
+		try {
+			const outputPath = `./export_${Date.now()}.${format}`;
+			await vspService.exportModel({ format, outputPath });
+			setStatusMessage(`Exported to: ${outputPath}`);
+		} catch (err) {
+			setStatusMessage(`Error: ${err}`);
+		}
+	};
+
+	// Create the main content based on current view
+	const MainContent = () => (
+		<box flexDirection="column" flexGrow={1}>
+			<Show when={view() === "status"}>
+				<StatusView
+					status={status()}
+					loading={loading()}
+					platform={platform()}
+					onLaunchVSP={launchVSP}
+					onRefresh={refreshStatus}
+					onGoToInstall={() => setView("install")}
+				/>
+			</Show>
+			<Show when={view() === "install"}>
+				<InstallView
+					platform={platform()}
+					installProgress={installProgress()}
+					installing={installing()}
+					status={status()}
+					onInstall={handleInstall}
+					onCancel={handleCancelInstall}
+					selectedOption={installOptionIdx()}
+					onSelectOption={setInstallOptionIdx}
+				/>
+			</Show>
+			<Show when={view() === "model"}>
+				<ModelView
+					model={model()}
+					geoms={geoms()}
+					selectedGeom={selectedGeom()}
+					onSelectGeom={setSelectedGeom}
+				/>
+			</Show>
+			<Show when={view() === "create"}>
+				<CreateView
+					mode={createMode()}
+					status={status()}
+					demoIdx={demoIdx()}
+					paramIdx={paramIdx()}
+					creating={creating()}
+					onModeChange={setCreateMode}
+					onDemoIdxChange={setDemoIdx}
+					onParamIdxChange={setParamIdx}
+					onCreateWing={handleCreateWing}
+					onCreateFuselage={handleCreateFuselage}
+					onCreateDemo={handleCreateDemo}
+				/>
+			</Show>
+			<Show when={view() === "analyze"}>
+				<AnalyzeView
+					model={model()}
+					status={status()}
+					results={results()}
+					running={analyzing()}
+					onRun={handleRunAnalysis}
+				/>
+			</Show>
+			<Show when={view() === "export"}>
+				<ExportView model={model()} status={status()} onExport={handleExport} />
+			</Show>
+		</box>
+	);
+
+	// Return the 3-panel structure expected by the app
+	return {
+		browser: (
+			<BrowserPanel
+				status={status()}
+				loading={loading()}
+				model={model()}
+				view={view()}
+				selectedIdx={browserIdx()}
+				onViewChange={setView}
+				onSelectIdx={setBrowserIdx}
+				onRefresh={refreshStatus}
+				onLaunchVSP={launchVSP}
+			/>
+		),
+		main: <MainContent />,
+		results: <ResultsPanel status={status()} model={model()} results={results()} installProgress={installProgress()} />,
+	};
+}

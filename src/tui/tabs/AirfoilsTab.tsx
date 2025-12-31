@@ -11,12 +11,14 @@ import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
 import { renderKitty, deleteAllKittyImages } from "../../visualization/kitty-airfoil-renderer";
 import { renderSixel } from "../../visualization/sixel-airfoil-renderer";
 import { AirfoilBrowser } from "../components/AirfoilBrowser";
+import { BLAnalysisPanel } from "../components/BLAnalysisPanel";
 import {
 	displayState,
 	fetchCpDistribution,
 	setCurrentCp,
 	state,
 } from "../stores/appStore";
+import { isTutorialActive } from "../../tutorials/store";
 
 // =============================================================================
 // Airfoil Preview Component
@@ -150,6 +152,7 @@ function AirfoilPreview() {
 	// Handle keyboard for Cp fetch and display mode
 	useKeyboard((key) => {
 		// Block when overlays are open
+		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
 		if (
 			state.commandModeOpen ||
 			state.settingsOpen ||
@@ -257,23 +260,22 @@ function AirfoilPreview() {
 						<text fg="#888888">Source: {airfoil()?.source ?? ""}</text>
 
 						<Show when={airfoil()?.metadata}>
-							<text fg="#888888">
-								Thickness:{" "}
-								{((airfoil()?.metadata?.maxThickness ?? 0) * 100).toFixed(1)}%
-							</text>
-							<Show when={(airfoil()?.metadata?.maxCamber ?? 0) > 0}>
-								<text fg="#888888">
-									Camber:{" "}
-									{((airfoil()?.metadata?.maxCamber ?? 0) * 100).toFixed(1)}% at{" "}
-									{(
-										(airfoil()?.metadata?.maxCamberLocation ?? 0) * 100
-									).toFixed(0)}
-									% chord
-								</text>
-							</Show>
-							<Show when={(airfoil()?.metadata?.maxCamber ?? 0) === 0}>
-								<text fg="#888888">Camber: symmetric</text>
-							</Show>
+							{(() => {
+								const thickness = ((airfoil()?.metadata?.maxThickness ?? 0) * 100).toFixed(1);
+								const camber = ((airfoil()?.metadata?.maxCamber ?? 0) * 100).toFixed(1);
+								const camberLoc = ((airfoil()?.metadata?.maxCamberLocation ?? 0) * 100).toFixed(0);
+								const hasCamber = (airfoil()?.metadata?.maxCamber ?? 0) > 0;
+								return (
+									<>
+										<text fg="#888888">{`Thickness: ${thickness}%`}</text>
+										{hasCamber ? (
+											<text fg="#888888">{`Camber: ${camber}% at ${camberLoc}% chord`}</text>
+										) : (
+											<text fg="#888888">Camber: symmetric</text>
+										)}
+									</>
+								);
+							})()}
 						</Show>
 
 						<Show when={airfoil()?.kulfan}>
@@ -466,6 +468,21 @@ function QuickInfo() {
 }
 
 // =============================================================================
+// Results Panel - Shows QuickInfo or BL Analysis
+// =============================================================================
+
+function ResultsPanel() {
+	// Show BL panel when BL data is available, otherwise show QuickInfo
+	const hasBLData = () => state.currentBLData !== null;
+
+	return (
+		<Show when={hasBLData()} fallback={<QuickInfo />}>
+			<BLAnalysisPanel />
+		</Show>
+	);
+}
+
+// =============================================================================
 // Main Tab Component
 // =============================================================================
 
@@ -473,6 +490,6 @@ export function AirfoilsTab() {
 	return {
 		browser: <AirfoilBrowser />,
 		main: <AirfoilPreview />,
-		results: <QuickInfo />,
+		results: <ResultsPanel />,
 	};
 }

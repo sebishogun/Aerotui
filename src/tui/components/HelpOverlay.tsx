@@ -52,6 +52,8 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "Ctrl+s", description: "Open settings" },
 			{ key: "/", description: "Search/filter" },
 			{ key: "?", description: "Toggle help" },
+			{ key: "t", description: "Open tutorials" },
+			{ key: "Ctrl+t", description: "Toggle theme (dark/light)" },
 			{ key: "Esc", description: "Close overlay/cancel" },
 			{ key: "q", description: "Quit application" },
 			{ key: "Ctrl+c", description: "Force quit" },
@@ -90,13 +92,15 @@ const KEYBINDINGS: KeybindingGroup[] = [
 		],
 	},
 	{
-		title: "Analysis Settings (Enter to edit)",
+		title: "Analysis Settings (Ctrl+s)",
 		bindings: [
 			{ key: "v", description: "Toggle viscous mode" },
 			{ key: "n", description: "Set engine: NeuralFoil" },
 			{ key: "x", description: "Set engine: XFOIL" },
-			{ key: "h/l", description: "Adjust selected value" },
-			{ key: "j/k", description: "Select field" },
+			{ key: "Tab", description: "Switch settings section" },
+			{ key: "h/l", description: "Select field in section" },
+			{ key: "j/k", description: "Adjust value / toggle mode" },
+			{ key: "Sweep", description: "Alpha sweep (°) or CL sweep (XFOIL CSEQ)" },
 		],
 	},
 	{
@@ -105,6 +109,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "Shift+O", description: "Show airfoil geometry" },
 			{ key: "Shift+C", description: "Show Cp distribution" },
 			{ key: "Shift+P", description: "Show polar plots (CL-CD, CL-α, CM-α)" },
+			{ key: "Shift+B", description: "Boundary layer analysis (δ*, θ, Cf, H)" },
 		],
 	},
 	{
@@ -115,6 +120,28 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "j/k", description: "Select prev/next slider" },
 			{ key: "Enter", description: "Apply changes" },
 			{ key: "d", description: "Discard changes" },
+		],
+	},
+	{
+		title: "Command Mode (:)",
+		bindings: [
+			{ key: ":analyze [α]", description: "Quick analysis at alpha" },
+			{ key: ":polar", description: "Generate polar sweep" },
+			{ key: ":batch", description: "Toggle batch mode" },
+			{ key: ":set re <n>", description: "Set Reynolds number" },
+			{ key: ":set alpha <min> <max> [step]", description: "Set alpha range" },
+			{ key: ":set cl <min> <max> [step]", description: "Set CL range (CSEQ)" },
+			{ key: ":set preset <name>", description: "Panel preset (quick/default/high_fidelity)" },
+			{ key: ":xfoil geom|cp|polar", description: "XFOIL graphics" },
+			{ key: ":compare add|clear", description: "Manage comparison" },
+			{ key: ":vsave [name]", description: "Save polar to vault" },
+			{ key: ":vdelete <id>", description: "Delete from vault" },
+			{ key: ":tfac <f>", description: "Scale thickness" },
+			{ key: ":cfac <f>", description: "Scale camber" },
+			{ key: ":tset <n%>", description: "Set thickness %" },
+			{ key: ":flap <deg> [hinge]", description: "Deflect flap" },
+			{ key: ":export, :w", description: "Export dialog" },
+			{ key: ":help, :q", description: "Help / Quit" },
 		],
 	},
 ];
@@ -130,11 +157,13 @@ export function HelpOverlay() {
 	useKeyboard((key) => {
 		if (!state.helpOpen) return;
 
+		// Handle '?' to close (shifted character - check sequence)
+		if (key.name === "escape" || key.sequence === "?") {
+			closeHelp();
+			return;
+		}
+
 		switch (key.name) {
-			case "escape":
-			case "?":
-				closeHelp();
-				break;
 
 			case "j":
 			case "down":

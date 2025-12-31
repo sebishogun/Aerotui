@@ -10,11 +10,13 @@ import type { EngineType } from "../../core/types";
 import {
 	closeSettings,
 	setAlphaRange,
+	setClRange,
 	setEngine,
 	setMach,
 	setNcrit,
 	setPolarDisplaySetting,
 	setReynolds,
+	setSweepMode,
 	setViscousMode,
 	state,
 } from "../stores/appStore";
@@ -42,7 +44,7 @@ const ENGINE_OPTIONS: { label: string; value: EngineType }[] = [
 
 type SettingSection =
 	| "reynolds"
-	| "alpha"
+	| "sweep"
 	| "engine"
 	| "viscous"
 	| "mach"
@@ -51,7 +53,7 @@ type SettingSection =
 
 const SECTIONS: SettingSection[] = [
 	"reynolds",
-	"alpha",
+	"sweep",
 	"engine",
 	"viscous",
 	"mach",
@@ -81,8 +83,14 @@ export function SettingsOverlay() {
 	const [alphaMin, setAlphaMin] = createSignal(settings().alphaMin);
 	const [alphaMax, setAlphaMax] = createSignal(settings().alphaMax);
 	const [alphaStep, setAlphaStep] = createSignal(settings().alphaStep);
-	const [alphaField, setAlphaField] = createSignal<"min" | "max" | "step">(
-		"min",
+	// Local CL values for editing
+	const [clMin, setClMin] = createSignal(settings().clMin);
+	const [clMax, setClMax] = createSignal(settings().clMax);
+	const [clStep, setClStep] = createSignal(settings().clStep);
+	// Sweep mode and field selection
+	const [sweepMode, setSweepModeLocal] = createSignal(settings().sweepMode);
+	const [sweepField, setSweepField] = createSignal<"mode" | "min" | "max" | "step">(
+		"mode",
 	);
 
 	// Local mach and ncrit
@@ -94,10 +102,106 @@ export function SettingsOverlay() {
 		"confidence" | "transition" | "cdp"
 	>("confidence");
 
+	// Text input mode state
+	const [isEditing, setIsEditing] = createSignal(false);
+	const [editValue, setEditValue] = createSignal("");
+	const [customRe, setCustomRe] = createSignal<number | null>(null);
+
+	// Start edit mode for current section
+	function startEdit() {
+		const section = activeSection();
+		let initialValue = "";
+		switch (section) {
+			case "reynolds":
+				initialValue = customRe() !== null ? String(customRe()) : String(RE_PRESETS[reIdx()].value);
+				break;
+			case "sweep": {
+				const field = sweepField();
+				const mode = sweepMode();
+				if (field === "min") initialValue = mode === "alpha" ? String(alphaMin()) : String(clMin());
+				else if (field === "max") initialValue = mode === "alpha" ? String(alphaMax()) : String(clMax());
+				else if (field === "step") initialValue = mode === "alpha" ? String(alphaStep()) : String(clStep());
+				break;
+			}
+			case "mach":
+				initialValue = String(mach());
+				break;
+			case "ncrit":
+				initialValue = String(ncrit());
+				break;
+		}
+		setEditValue(initialValue);
+		setIsEditing(true);
+	}
+
+	// Apply edit value
+	function applyEdit() {
+		const section = activeSection();
+		const value = parseFloat(editValue());
+		if (isNaN(value)) {
+			setIsEditing(false);
+			return;
+		}
+
+		switch (section) {
+			case "reynolds":
+				// Clamp to valid range
+				const re = Math.max(10000, Math.min(20000000, value));
+				setCustomRe(re);
+				// Set reIdx to -1 to indicate custom value
+				setReIdx(-1);
+				break;
+			case "sweep": {
+				const field = sweepField();
+				const mode = sweepMode();
+				if (field === "min") {
+					if (mode === "alpha") setAlphaMin(Math.max(-30, Math.min(30, value)));
+					else setClMin(Math.max(-2, Math.min(3, value)));
+				} else if (field === "max") {
+					if (mode === "alpha") setAlphaMax(Math.max(-30, Math.min(30, value)));
+					else setClMax(Math.max(-2, Math.min(3, value)));
+				} else if (field === "step") {
+					if (mode === "alpha") setAlphaStep(Math.max(0.1, Math.min(10, value)));
+					else setClStep(Math.max(0.01, Math.min(1, value)));
+				}
+				break;
+			}
+			case "mach":
+				setMachLocal(Math.max(0, Math.min(0.99, value)));
+				break;
+			case "ncrit":
+				setNcritLocal(Math.max(1, Math.min(14, Math.round(value))));
+				break;
+		}
+		setIsEditing(false);
+	}
+
 	// Keyboard handling - returns true to consume the event when settings is open
 	useKeyboard((key) => {
 		// Only handle keys when settings overlay is open
 		if (!state.settingsOpen) return false;
+
+		// Handle text input mode
+		if (isEditing()) {
+			if (key.name === "escape") {
+				setIsEditing(false);
+				return true;
+			}
+			if (key.name === "return") {
+				applyEdit();
+				return true;
+			}
+			if (key.name === "backspace") {
+				setEditValue((prev) => prev.slice(0, -1));
+				return true;
+			}
+			// Accept digits, decimal point, minus sign, 'e' for scientific notation
+			if (key.sequence && /^[\d.eE\-+]$/.test(key.sequence)) {
+				setEditValue((prev) => prev + key.sequence);
+				return true;
+			}
+			return true; // Consume all other keys in edit mode
+		}
 
 		const section = activeSection();
 		const sectionIdx = SECTIONS.indexOf(section);
@@ -157,6 +261,13 @@ export function SettingsOverlay() {
 				}
 				return true;
 
+			case "i":
+				// Enter text input mode for numeric fields
+				if (section === "reynolds" || section === "sweep" || section === "mach" || section === "ncrit") {
+					startEdit();
+				}
+				return true;
+
 			default:
 				// Consume all other keys when overlay is open to prevent passthrough
 				return true;
@@ -189,12 +300,23 @@ export function SettingsOverlay() {
 			case "reynolds":
 				setReIdx((prev) => Math.min(prev + 1, RE_PRESETS.length - 1));
 				break;
-			case "alpha": {
-				// j/k adjusts the value of the selected field
-				const field = alphaField();
-				if (field === "min") setAlphaMin((prev) => prev - 1);
-				else if (field === "max") setAlphaMax((prev) => prev - 1);
-				else setAlphaStep((prev) => Math.max(0.1, prev - 0.5));
+			case "sweep": {
+				// j/k adjusts the value of the selected field (down = increase)
+				const field = sweepField();
+				const mode = sweepMode();
+				if (field === "mode") {
+					// Toggle sweep mode
+					setSweepModeLocal(mode === "alpha" ? "cl" : "alpha");
+				} else if (mode === "alpha") {
+					if (field === "min") setAlphaMin((prev) => prev + 1);
+					else if (field === "max") setAlphaMax((prev) => prev + 1);
+					else setAlphaStep((prev) => Math.min(5, prev + 0.5));
+				} else {
+					// CL mode
+					if (field === "min") setClMin((prev) => Math.round((prev + 0.1) * 10) / 10);
+					else if (field === "max") setClMax((prev) => Math.round((prev + 0.1) * 10) / 10);
+					else setClStep((prev) => Math.min(0.5, Math.round((prev + 0.05) * 100) / 100));
+				}
 				break;
 			}
 			case "engine":
@@ -215,7 +337,7 @@ export function SettingsOverlay() {
 						? "transition"
 						: prev === "transition"
 							? "cdp"
-							: "cdp",
+							: "confidence",
 				);
 				break;
 		}
@@ -226,12 +348,23 @@ export function SettingsOverlay() {
 			case "reynolds":
 				setReIdx((prev) => Math.max(prev - 1, 0));
 				break;
-			case "alpha": {
-				// j/k adjusts the value of the selected field
-				const field = alphaField();
-				if (field === "min") setAlphaMin((prev) => prev + 1);
-				else if (field === "max") setAlphaMax((prev) => prev + 1);
-				else setAlphaStep((prev) => Math.min(5, prev + 0.5));
+			case "sweep": {
+				// j/k adjusts the value of the selected field (up = decrease)
+				const field = sweepField();
+				const mode = sweepMode();
+				if (field === "mode") {
+					// Toggle sweep mode
+					setSweepModeLocal(mode === "alpha" ? "cl" : "alpha");
+				} else if (mode === "alpha") {
+					if (field === "min") setAlphaMin((prev) => prev - 1);
+					else if (field === "max") setAlphaMax((prev) => prev - 1);
+					else setAlphaStep((prev) => Math.max(0.1, prev - 0.5));
+				} else {
+					// CL mode
+					if (field === "min") setClMin((prev) => Math.round((prev - 0.1) * 10) / 10);
+					else if (field === "max") setClMax((prev) => Math.round((prev - 0.1) * 10) / 10);
+					else setClStep((prev) => Math.max(0.05, Math.round((prev - 0.05) * 100) / 100));
+				}
 				break;
 			}
 			case "engine":
@@ -252,7 +385,7 @@ export function SettingsOverlay() {
 						? "transition"
 						: prev === "transition"
 							? "confidence"
-							: "confidence",
+							: "cdp",  // Cycle back from confidence to cdp
 				);
 				break;
 		}
@@ -260,10 +393,10 @@ export function SettingsOverlay() {
 
 	function handleLeft(section: SettingSection) {
 		switch (section) {
-			case "alpha":
-				// h/l switches between fields (min ← max ← step)
-				setAlphaField((prev) =>
-					prev === "step" ? "max" : prev === "max" ? "min" : "min",
+			case "sweep":
+				// h/l switches between fields (mode ← min ← max ← step ← mode)
+				setSweepField((prev) =>
+					prev === "mode" ? "step" : prev === "step" ? "max" : prev === "max" ? "min" : "mode",
 				);
 				break;
 			case "mach":
@@ -277,10 +410,10 @@ export function SettingsOverlay() {
 
 	function handleRight(section: SettingSection) {
 		switch (section) {
-			case "alpha":
-				// h/l switches between fields (min → max → step)
-				setAlphaField((prev) =>
-					prev === "min" ? "max" : prev === "max" ? "step" : "step",
+			case "sweep":
+				// h/l switches between fields (mode → min → max → step → mode)
+				setSweepField((prev) =>
+					prev === "mode" ? "min" : prev === "min" ? "max" : prev === "max" ? "step" : "mode",
 				);
 				break;
 			case "mach":
@@ -293,9 +426,13 @@ export function SettingsOverlay() {
 	}
 
 	function applySettings() {
-		setReynolds(RE_PRESETS[reIdx()].value);
+		// Use custom Re if set, otherwise use preset
+		const reValue = customRe() !== null ? customRe()! : RE_PRESETS[reIdx()]?.value ?? 1000000;
+		setReynolds(reValue);
 		setEngine(ENGINE_OPTIONS[engineIdx()].value);
 		setAlphaRange(alphaMin(), alphaMax(), alphaStep());
+		setClRange(clMin(), clMax(), clStep());
+		setSweepMode(sweepMode());
 		setMach(mach());
 		setNcrit(ncrit());
 		// Viscous is applied immediately via toggle
@@ -336,12 +473,36 @@ export function SettingsOverlay() {
 				</text>
 				<box flexGrow={1} />
 				<text fg="#666666">
-					Tab: switch section | Enter: apply | Esc: cancel
+					Tab: section | i: input | Enter: apply | Esc: cancel
 				</text>
 			</box>
 
+			{/* Text Input Overlay */}
+			{isEditing() && (
+				<box
+					position="absolute"
+					top="40%"
+					left="30%"
+					width="40%"
+					height={5}
+					border
+					borderColor="#00ff88"
+					backgroundColor="#0a0a2a"
+					flexDirection="column"
+					padding={1}
+					zIndex={300}
+				>
+					<text fg="#00ff88">Enter value (Enter to confirm, Esc to cancel):</text>
+					<box height={1} />
+					<text fg="#ffffff" attributes={TextAttributes.BOLD}>
+						{editValue()}
+						<text fg="#00ff88">_</text>
+					</text>
+				</box>
+			)}
+
 			{/* Content */}
-			<box flexDirection="row" flexGrow={1} padding={1}>
+			<box flexDirection="row" flexGrow={1} padding={1} overflow="hidden">
 				{/* Left: Section navigation */}
 				<box
 					width={22}
@@ -361,7 +522,7 @@ export function SettingsOverlay() {
 								>
 									{activeSection() === sec ? "> " : "  "}
 									{sec === "reynolds" && "Reynolds Number"}
-									{sec === "alpha" && "Alpha Range"}
+									{sec === "sweep" && "Sweep Settings"}
 									{sec === "engine" && "Analysis Engine"}
 									{sec === "viscous" && "Viscous Mode"}
 									{sec === "mach" && "Mach Number"}
@@ -373,8 +534,8 @@ export function SettingsOverlay() {
 					</For>
 				</box>
 
-				{/* Right: Section content */}
-				<box flexGrow={1} paddingLeft={2} flexDirection="column">
+				{/* Right: Section content - scrollable for long content */}
+				<scrollbox flexGrow={1} paddingLeft={2} flexDirection="column">
 					{/* Reynolds Number */}
 					{activeSection() === "reynolds" && (
 						<box flexDirection="column">
@@ -382,13 +543,22 @@ export function SettingsOverlay() {
 								Reynolds Number Presets
 							</text>
 							<text fg="#666666" height={2}>
-								Use j/k to select, Enter to apply
+								j/k: select preset | i: enter custom value
 							</text>
+							{/* Show custom value if set */}
+							{customRe() !== null && (
+								<box height={2}>
+									<text fg={reIdx() === -1 ? "#00ff00" : "#ff8800"}>
+										{reIdx() === -1 ? "[*] " : "[ ] "}
+										Custom: {customRe()!.toExponential(2)}
+									</text>
+								</box>
+							)}
 							<For each={RE_PRESETS}>
 								{(preset, idx) => (
 									<box height={2}>
-										<text fg={idx() === reIdx() ? "#00ff00" : "#cccccc"}>
-											{idx() === reIdx() ? "[*] " : "[ ] "}
+										<text fg={idx() === reIdx() && customRe() === null ? "#00ff00" : "#cccccc"}>
+											{idx() === reIdx() && customRe() === null ? "[*] " : "[ ] "}
 											{preset.label}
 										</text>
 									</box>
@@ -397,33 +567,75 @@ export function SettingsOverlay() {
 						</box>
 					)}
 
-					{/* Alpha Range */}
-					{activeSection() === "alpha" && (
+					{/* Sweep Settings */}
+					{activeSection() === "sweep" && (
 						<box flexDirection="column">
 							<text fg="#aaaaaa" attributes={TextAttributes.BOLD}>
-								Alpha Range for Polar Sweep
+								Polar Sweep Settings
 							</text>
 							<text fg="#666666" height={2}>
 								Use h/l to select field, j/k to adjust value
 							</text>
+
+							{/* Sweep mode toggle */}
 							<box height={2}>
-								<text fg={alphaField() === "min" ? "#00ff00" : "#cccccc"}>
-									{alphaField() === "min" ? "> " : "  "}
-									Min Alpha: {alphaMin().toFixed(1)}
+								<text fg={sweepField() === "mode" ? "#00ff00" : "#cccccc"}>
+									{sweepField() === "mode" ? "> " : "  "}
+									Mode: {sweepMode() === "alpha" ? "Alpha Sweep (°)" : "CL Sweep"}
 								</text>
 							</box>
-							<box height={2}>
-								<text fg={alphaField() === "max" ? "#00ff00" : "#cccccc"}>
-									{alphaField() === "max" ? "> " : "  "}
-									Max Alpha: {alphaMax().toFixed(1)}
-								</text>
-							</box>
-							<box height={2}>
-								<text fg={alphaField() === "step" ? "#00ff00" : "#cccccc"}>
-									{alphaField() === "step" ? "> " : "  "}
-									Step: {alphaStep().toFixed(1)}
-								</text>
-							</box>
+
+							{/* Show alpha or CL fields based on mode */}
+							{sweepMode() === "alpha" ? (
+								<>
+									<box height={2}>
+										<text fg={sweepField() === "min" ? "#00ff00" : "#cccccc"}>
+											{sweepField() === "min" ? "> " : "  "}
+											α Min: {alphaMin().toFixed(1)}°
+										</text>
+									</box>
+									<box height={2}>
+										<text fg={sweepField() === "max" ? "#00ff00" : "#cccccc"}>
+											{sweepField() === "max" ? "> " : "  "}
+											α Max: {alphaMax().toFixed(1)}°
+										</text>
+									</box>
+									<box height={2}>
+										<text fg={sweepField() === "step" ? "#00ff00" : "#cccccc"}>
+											{sweepField() === "step" ? "> " : "  "}
+											α Step: {alphaStep().toFixed(1)}°
+										</text>
+									</box>
+								</>
+							) : (
+								<>
+									<box height={2}>
+										<text fg={sweepField() === "min" ? "#00ff00" : "#cccccc"}>
+											{sweepField() === "min" ? "> " : "  "}
+											CL Min: {clMin().toFixed(2)}
+										</text>
+									</box>
+									<box height={2}>
+										<text fg={sweepField() === "max" ? "#00ff00" : "#cccccc"}>
+											{sweepField() === "max" ? "> " : "  "}
+											CL Max: {clMax().toFixed(2)}
+										</text>
+									</box>
+									<box height={2}>
+										<text fg={sweepField() === "step" ? "#00ff00" : "#cccccc"}>
+											{sweepField() === "step" ? "> " : "  "}
+											CL Step: {clStep().toFixed(2)}
+										</text>
+									</box>
+								</>
+							)}
+
+							<box height={1} />
+							<text fg="#666666" height={3}>
+								{sweepMode() === "alpha"
+									? "Alpha sweep: Standard polar generation over angle range."
+									: "CL sweep: Target specific lift coefficients (XFOIL CSEQ mode)."}
+							</text>
 						</box>
 					)}
 
@@ -571,7 +783,7 @@ export function SettingsOverlay() {
 							</text>
 						</box>
 					)}
-				</box>
+				</scrollbox>
 			</box>
 
 			{/* Footer */}
@@ -584,8 +796,7 @@ export function SettingsOverlay() {
 				alignItems="center"
 			>
 				<text fg="#888888">
-					Current: Re={settings().Re.toExponential(0)} | Engine=
-					{settings().engine} | Viscous={settings().viscous ? "on" : "off"}
+					Re={settings().Re.toExponential(0)} | {settings().engine} | {settings().viscous ? "viscous" : "inviscid"} | {sweepMode() === "alpha" ? "α sweep" : "CL sweep"}
 				</text>
 			</box>
 		</box>

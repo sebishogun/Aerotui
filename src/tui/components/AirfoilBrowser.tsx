@@ -7,7 +7,7 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard } from "@opentui/solid";
+import { useKeyboard, useTerminalDimensions } from "@opentui/solid";
 import {
 	For,
 	Show,
@@ -30,14 +30,18 @@ import {
 	clearBatchSelection,
 	getBatchSelectionCount,
 	isBatchSelected,
+	nextTab,
+	prevTab,
 	runBatchPolarAnalysis,
 	selectAirfoil,
+	setActiveTab,
 	setInputMode,
 	setStatusMessage,
 	state,
 	toggleBatchMode,
 	toggleBatchSelect,
 } from "../stores/appStore";
+import { handleTutorialEvent, isTutorialActive } from "../../tutorials/store";
 
 // =============================================================================
 // Category Filter
@@ -73,12 +77,6 @@ async function loadAllAirfoils(): Promise<Airfoil[]> {
 }
 
 // =============================================================================
-// Constants
-// =============================================================================
-
-const VISIBLE_ITEMS = 8; // Approximate number of visible items
-
-// =============================================================================
 // Airfoil Browser Component
 // =============================================================================
 
@@ -87,6 +85,18 @@ export function AirfoilBrowser() {
 	const [searchMode, setSearchMode] = createSignal(false);
 	const [scrollOffset, setScrollOffset] = createSignal(0);
 	const [categoryIndex, setCategoryIndex] = createSignal(0); // 0 = "all"
+
+	// Get terminal dimensions for dynamic list height
+	const terminalDimensions = useTerminalDimensions();
+
+	// Calculate visible items dynamically based on terminal height
+	// Overhead: tab bar (3) + status bar (1) + panel borders (2) + search box (3) + footer (1) + scroll indicators (2)
+	const OVERHEAD_ROWS = 12;
+	const ITEM_HEIGHT = 2;
+	const visibleItemCount = createMemo(() => {
+		const availableHeight = terminalDimensions().height - OVERHEAD_ROWS;
+		return Math.max(5, Math.floor(availableHeight / ITEM_HEIGHT));
+	});
 
 	// Async load all airfoils from database
 	const [airfoils] = createResource(loadAllAirfoils);
@@ -142,13 +152,14 @@ export function AirfoilBrowser() {
 	createEffect(() => {
 		const index = selectedIndex();
 		const listLen = displayList().length;
+		const visible = visibleItemCount();
 
 		// Calculate ideal scroll position to center the selected item
-		const halfVisible = Math.floor(VISIBLE_ITEMS / 2);
+		const halfVisible = Math.floor(visible / 2);
 		let newOffset = Math.max(0, index - halfVisible);
 
 		// Clamp to valid range
-		const maxOffset = Math.max(0, listLen - VISIBLE_ITEMS);
+		const maxOffset = Math.max(0, listLen - visible);
 		newOffset = Math.min(newOffset, maxOffset);
 
 		setScrollOffset(newOffset);
@@ -167,7 +178,8 @@ export function AirfoilBrowser() {
 
 	// Keyboard handling
 	useKeyboard((key) => {
-		// Block when overlays are open (including command mode)
+		// Block when overlays are open (including command mode and global search)
+		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
 		if (
 			state.commandModeOpen ||
 			state.settingsOpen ||
@@ -180,6 +192,31 @@ export function AirfoilBrowser() {
 
 		// Search mode handling
 		if (searchMode()) {
+			// Allow tab switching keys to pass through even in search mode
+			// Exit search mode and switch tabs directly
+			if (["1", "2", "3", "4", "5", "6"].includes(key.name)) {
+				exitSearchMode();
+				const tabMap: Record<string, Parameters<typeof setActiveTab>[0]> = {
+					"1": "airfoils",
+					"2": "analysis",
+					"3": "design",
+					"4": "vault",
+					"5": "git",
+					"6": "chat",
+				};
+				setActiveTab(tabMap[key.name]);
+				return;
+			}
+			if (key.name === "tab") {
+				exitSearchMode();
+				if (key.shift) {
+					prevTab();
+				} else {
+					nextTab();
+				}
+				return;
+			}
+
 			if (key.name === "escape") {
 				exitSearchMode();
 				clear();
@@ -241,6 +278,8 @@ export function AirfoilBrowser() {
 				const airfoil = selectedAirfoil();
 				if (airfoil) {
 					selectAirfoil(airfoil);
+					// Fire tutorial event for airfoil selection
+					handleTutorialEvent({ type: "selection", itemType: "airfoil" });
 				}
 				break;
 			}
@@ -326,10 +365,11 @@ export function AirfoilBrowser() {
 	});
 
 	// Get visible items based on scroll offset
+	// Note: Use exact visible count to match scroll indicator math
 	const visibleItems = createMemo(() => {
 		const list = displayList();
 		const offset = scrollOffset();
-		return list.slice(offset, offset + VISIBLE_ITEMS + 2); // Extra buffer
+		return list.slice(offset, offset + visibleItemCount());
 	});
 
 	return (
@@ -383,7 +423,7 @@ export function AirfoilBrowser() {
 				{/* Scroll indicator (top) */}
 				<Show when={scrollOffset() > 0}>
 					<box height={1} justifyContent="center">
-						<text fg="#555555">▲ {scrollOffset()} more</text>
+						<text fg="#555555">^ {scrollOffset()} more</text>
 					</box>
 				</Show>
 
@@ -414,10 +454,10 @@ export function AirfoilBrowser() {
 				</scrollbox>
 
 				{/* Scroll indicator (bottom) */}
-				<Show when={scrollOffset() + VISIBLE_ITEMS < displayList().length}>
+				<Show when={scrollOffset() + visibleItemCount() < displayList().length}>
 					<box height={1} justifyContent="center">
 						<text fg="#555555">
-							▼ {displayList().length - scrollOffset() - VISIBLE_ITEMS} more
+							v {displayList().length - scrollOffset() - visibleItemCount()} more
 						</text>
 					</box>
 				</Show>

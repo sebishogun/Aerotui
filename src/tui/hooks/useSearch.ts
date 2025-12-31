@@ -1,9 +1,39 @@
 /**
  * Fuzzy search hook using Fuse.js
+ * Includes debouncing for performance with large datasets
  */
 
 import Fuse from "fuse.js";
-import { createEffect, createMemo, createSignal } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+
+// =============================================================================
+// Debounce Utility
+// =============================================================================
+
+/**
+ * Creates a debounced version of a function
+ */
+// biome-ignore lint/suspicious/noExplicitAny: Generic utility function requires any[] for parameter types
+function debounce<T extends (...args: any[]) => void>(
+	fn: T,
+	delay: number,
+): ((...args: Parameters<T>) => void) & { cancel: () => void } {
+	let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+	const debounced = ((...args: Parameters<T>) => {
+		if (timeoutId) clearTimeout(timeoutId);
+		timeoutId = setTimeout(() => fn(...args), delay);
+	}) as ((...args: Parameters<T>) => void) & { cancel: () => void };
+
+	debounced.cancel = () => {
+		if (timeoutId) {
+			clearTimeout(timeoutId);
+			timeoutId = null;
+		}
+	};
+
+	return debounced;
+}
 
 // =============================================================================
 // Types
@@ -22,6 +52,8 @@ export interface SearchOptions<T> {
 	limit?: number;
 	/** Minimum characters before searching */
 	minMatchCharLength?: number;
+	/** Debounce delay in ms (default: 150ms for performance) */
+	debounceMs?: number;
 }
 
 export interface SearchResult<T> {
@@ -40,12 +72,31 @@ export interface SearchResult<T> {
 
 /**
  * Fuzzy search hook with Fuse.js
+ * Includes debouncing for performance with large datasets (1000+ items)
  */
 export function useSearch<T extends object>(
 	items: () => T[],
 	options: SearchOptions<T>,
 ) {
 	const [query, setQuery] = createSignal("");
+	// Debounced query for actual filtering (reduces CPU on each keystroke)
+	const [debouncedQuery, setDebouncedQuery] = createSignal("");
+
+	const debounceMs = options.debounceMs ?? 150; // Default 150ms debounce
+
+	// Create debounced setter
+	const debouncedSetQuery = debounce((q: string) => {
+		setDebouncedQuery(q);
+	}, debounceMs);
+
+	// Cleanup on unmount
+	onCleanup(() => debouncedSetQuery.cancel());
+
+	// Wrapper that updates both immediate query and debounced query
+	const handleSetQuery = (q: string) => {
+		setQuery(q); // Immediate for input display
+		debouncedSetQuery(q); // Debounced for filtering
+	};
 
 	// Create Fuse instance (memoized)
 	const fuse = createMemo(() => {
@@ -60,9 +111,9 @@ export function useSearch<T extends object>(
 		});
 	});
 
-	// Search results
+	// Search results (uses debounced query for filtering)
 	const results = createMemo(() => {
-		const q = query().trim();
+		const q = debouncedQuery().trim();
 
 		if (q.length === 0) {
 			// Return all items when no query
@@ -85,14 +136,18 @@ export function useSearch<T extends object>(
 	const filtered = createMemo(() => results().map((r) => r.item));
 
 	// Clear search
-	const clear = () => setQuery("");
+	const clear = () => {
+		setQuery("");
+		setDebouncedQuery("");
+		debouncedSetQuery.cancel();
+	};
 
-	// Check if currently searching
+	// Check if currently searching (uses immediate query for responsive UI)
 	const isSearching = () => query().length > 0;
 
 	return {
 		query,
-		setQuery,
+		setQuery: handleSetQuery,
 		results,
 		filtered,
 		clear,
