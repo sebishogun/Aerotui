@@ -504,13 +504,13 @@ export class VSPInstaller {
 	}
 
 	/**
-	 * Install Python API by building from source
+	 * Install Python API by building from source using SuperProject
 	 */
 	async installPythonAPI(onOutput?: (line: string) => void): Promise<boolean> {
 		this.report("building_python", 5, "Finding compatible Python...", "Checking mise, pyenv, and system Python");
 
-		// Check dependencies (except python3 which we'll find separately)
-		const deps = ["cmake", "swig", "git"];
+		// Check dependencies
+		const deps = ["cmake", "swig", "git", "make"];
 		for (const dep of deps) {
 			const which = spawnSync("which", [dep], { encoding: "utf-8" });
 			if (which.status !== 0) {
@@ -523,7 +523,6 @@ export class VSPInstaller {
 		const compatiblePython = findCompatiblePython();
 
 		if (!compatiblePython) {
-			// Get system Python version for error message
 			const sysVersion = spawnSync("python3", ["--version"], { encoding: "utf-8" });
 			const currentVersion = sysVersion.stdout?.trim() || sysVersion.stderr?.trim() || "unknown";
 
@@ -543,22 +542,39 @@ export class VSPInstaller {
 		const pythonVersion = compatiblePython.version;
 		const pythonSource = compatiblePython.source;
 
+		// Get Python library and include paths
+		const pythonPrefix = spawnSync(pythonPath, ["-c", "import sys; print(sys.prefix)"], { encoding: "utf-8" });
+		const pythonInclude = spawnSync(pythonPath, ["-c", "import sysconfig; print(sysconfig.get_path('include'))"], { encoding: "utf-8" });
+
+		if (pythonPrefix.status !== 0 || pythonInclude.status !== 0) {
+			this.reportError("Failed to detect Python paths", "Could not determine Python library and include paths");
+			return false;
+		}
+
+		const prefix = pythonPrefix.stdout.trim();
+		const includePath = pythonInclude.stdout.trim();
+		// Find libpython
+		const libPath = join(prefix, "lib", "libpython3.so");
+		const altLibPath = join(prefix, "lib", `libpython${pythonVersion}.so`);
+		const pythonLib = existsSync(libPath) ? libPath : (existsSync(altLibPath) ? altLibPath : "");
+
 		onOutput?.(`Found compatible Python via ${pythonSource}:\n`);
 		onOutput?.(`  Path: ${pythonPath}\n`);
 		onOutput?.(`  Version: ${pythonVersion}\n`);
+		onOutput?.(`  Library: ${pythonLib}\n`);
 
 		this.report("building_python", 10, `Using Python ${pythonVersion}`, `Found via ${pythonSource}`);
 
 		// Clone OpenVSP source if not present
-		const sourceDir = join(this.tempDir, "OpenVSP-source");
+		const sourceDir = join(tmpdir(), "OpenVSP");
 		if (!existsSync(sourceDir)) {
-			this.report("downloading", 20, "Cloning OpenVSP source...");
+			this.report("downloading", 15, "Cloning OpenVSP source...");
 			onOutput?.("Cloning OpenVSP repository...\n");
 
 			const cloneResult = spawnSync(
 				"git",
 				["clone", "--depth", "1", "--branch", `OpenVSP_${VSP_VERSION}`, VSP_GITHUB_URL, sourceDir],
-				{ encoding: "utf-8", timeout: 300000 }
+				{ encoding: "utf-8", timeout: 600000 }
 			);
 
 			if (cloneResult.status !== 0) {
@@ -567,29 +583,41 @@ export class VSPInstaller {
 			}
 		}
 
-		// Build Python bindings
-		const buildDir = join(sourceDir, "build-python");
+		// Build using SuperProject (includes all dependencies)
+		const buildDir = join(sourceDir, "build-libs");
 		if (!existsSync(buildDir)) {
 			mkdirSync(buildDir, { recursive: true });
 		}
 
-		// Configure
-		this.report("building_python", 40, "Configuring build...");
-		onOutput?.("Running cmake...\n");
-		onOutput?.(`Using Python: ${pythonPath}\n`);
+		// Configure with SuperProject
+		this.report("building_python", 25, "Configuring build (SuperProject)...");
+		onOutput?.("Running cmake SuperProject...\n");
 
-		const cmakeResult = spawnSync(
-			"cmake",
-			[
-				"..",
-				"-DCMAKE_BUILD_TYPE=Release",
-				"-DVSP_NO_GRAPHICS=ON",
-				"-DVSP_LIBRARY_BUILD=ON",
-				`-DPYTHON_EXECUTABLE=${pythonPath}`,
-				`-DPython3_EXECUTABLE=${pythonPath}`,
-			],
-			{ cwd: buildDir, encoding: "utf-8", timeout: 300000 }
-		);
+		const cmakeArgs = [
+			"../SuperProject",
+			"-DCMAKE_BUILD_TYPE=Release",
+			`-DCMAKE_INSTALL_PREFIX=${join(homedir(), ".local")}`,
+			`-DPYTHON_EXECUTABLE=${pythonPath}`,
+		];
+
+		// Add Python library path if found
+		if (pythonLib) {
+			cmakeArgs.push(`-DPYTHON_LIBRARY=${pythonLib}`);
+		}
+		cmakeArgs.push(`-DPYTHON_INCLUDE_DIR=${includePath}`);
+
+		// Add CMake policy workaround for CMake 4.x compatibility
+		const cmakeVersion = spawnSync("cmake", ["--version"], { encoding: "utf-8" });
+		if (cmakeVersion.stdout?.includes("4.")) {
+			cmakeArgs.push("-DCMAKE_POLICY_VERSION_MINIMUM=3.5");
+			onOutput?.("Using CMake 4.x compatibility mode\n");
+		}
+
+		const cmakeResult = spawnSync("cmake", cmakeArgs, {
+			cwd: buildDir,
+			encoding: "utf-8",
+			timeout: 300000
+		});
 
 		if (cmakeResult.status !== 0) {
 			this.reportError("CMake configuration failed", cmakeResult.stderr);
@@ -597,55 +625,85 @@ export class VSPInstaller {
 		}
 
 		// Build
-		this.report("building_python", 60, "Building Python module...", "This may take 10-20 minutes");
+		this.report("building_python", 40, "Building OpenVSP...", "This may take 15-30 minutes");
 		onOutput?.("Building (this takes a while)...\n");
 
-		// Get number of CPUs for parallel build
 		const ncpus = spawnSync("nproc", [], { encoding: "utf-8" });
 		const jobs = ncpus.status === 0 ? ncpus.stdout.trim() : "4";
 		onOutput?.(`Building with ${jobs} parallel jobs...\n`);
 
-		const makeResult = spawnSync("make", [`-j${jobs}`, "python_api"], {
+		const makeResult = spawnSync("make", [`-j${jobs}`], {
 			cwd: buildDir,
 			encoding: "utf-8",
-			timeout: 1800000, // 30 minutes
+			timeout: 3600000, // 60 minutes
+			maxBuffer: 50 * 1024 * 1024, // 50MB buffer for build output
 		});
 
 		if (makeResult.status !== 0) {
-			this.reportError("Build failed", makeResult.stderr.slice(-1000));
+			this.reportError("Build failed", makeResult.stderr?.slice(-2000) || "Unknown error");
 			return false;
 		}
 
-		// Install to Python using the compatible Python's pip
-		this.report("building_python", 90, "Installing Python module...");
-		onOutput?.("Installing module...\n");
+		// Install Python packages in correct dependency order
+		this.report("building_python", 85, "Installing Python packages...");
+		onOutput?.("Installing Python packages in dependency order...\n");
 
-		// Use pip from the same Python installation
+		const pseudoDir = join(buildDir, "OpenVSP-prefix", "src", "OpenVSP-build", "python_pseudo");
 		const pipPath = pythonPath.replace(/python3?$/, "pip3");
 		const pipExists = existsSync(pipPath);
 		const pipCmd = pipExists ? pipPath : pythonPath;
-		const pipArgs = pipExists
-			? ["install", "-e", join(sourceDir, "src", "python_api", "packages", "openvsp")]
-			: ["-m", "pip", "install", "-e", join(sourceDir, "src", "python_api", "packages", "openvsp")];
+		const pipPrefix = pipExists ? [] : ["-m", "pip"];
 
-		onOutput?.(`Using pip: ${pipExists ? pipPath : pythonPath + " -m pip"}\n`);
+		// Install packages in order: utilities, openvsp_config, degen_geom, openvsp
+		const packages = ["utilities", "openvsp_config", "degen_geom", "openvsp"];
 
-		const pipResult = spawnSync(pipCmd, pipArgs, { encoding: "utf-8" });
+		for (const pkg of packages) {
+			const pkgDir = join(pseudoDir, pkg);
+			if (!existsSync(pkgDir)) {
+				onOutput?.(`Package directory not found: ${pkgDir}\n`);
+				continue;
+			}
 
-		if (pipResult.status !== 0) {
-			// Try user install
-			const userArgs = pipExists
-				? ["install", "--user", "-e", join(sourceDir, "src", "python_api", "packages", "openvsp")]
-				: ["-m", "pip", "install", "--user", "-e", join(sourceDir, "src", "python_api", "packages", "openvsp")];
+			onOutput?.(`Installing ${pkg}...\n`);
+			const pipArgs = [...pipPrefix, "install", pkgDir];
+			const pipResult = spawnSync(pipCmd, pipArgs, {
+				encoding: "utf-8",
+				timeout: 120000,
+			});
 
-			const pipUserResult = spawnSync(pipCmd, userArgs, { encoding: "utf-8" });
-			if (pipUserResult.status !== 0) {
-				this.reportError("Python install failed", pipUserResult.stderr);
-				return false;
+			if (pipResult.status !== 0) {
+				onOutput?.(`Warning: Failed to install ${pkg}: ${pipResult.stderr}\n`);
 			}
 		}
 
-		// Verify using the compatible Python
+		// Create symlinks for binaries
+		this.report("building_python", 95, "Creating symlinks...");
+		const cpackDir = join(buildDir, "OpenVSP-prefix", "src", "OpenVSP-build", "_CPack_Packages", "Linux", "ZIP");
+		const vspDirs = existsSync(cpackDir) ? require("fs").readdirSync(cpackDir).filter((d: string) => d.startsWith("OpenVSP-")) : [];
+
+		if (vspDirs.length > 0) {
+			const vspPkgDir = join(cpackDir, vspDirs[0]);
+			const binDir = join(homedir(), ".local", "bin");
+			if (!existsSync(binDir)) mkdirSync(binDir, { recursive: true });
+
+			const executables = ["vsp", "vspscript", "vspaero", "vsploads", "vspviewer"];
+			for (const exe of executables) {
+				const srcPath = join(vspPkgDir, exe);
+				const linkPath = join(binDir, exe);
+				if (existsSync(srcPath)) {
+					if (existsSync(linkPath)) unlinkSync(linkPath);
+					try {
+						const { symlinkSync } = require("fs");
+						symlinkSync(srcPath, linkPath);
+						onOutput?.(`Symlinked ${exe}\n`);
+					} catch (e) {
+						onOutput?.(`Failed to symlink ${exe}: ${e}\n`);
+					}
+				}
+			}
+		}
+
+		// Verify installation using the compatible Python
 		const verifyResult = spawnSync(pythonPath, ["-c", "import openvsp; print(openvsp.GetVSPVersion())"], {
 			encoding: "utf-8",
 		});
@@ -654,7 +712,7 @@ export class VSPInstaller {
 			this.report("complete", 100, "Python API installed!", verifyResult.stdout.trim());
 			return true;
 		} else {
-			this.reportError("Verification failed", "Python API not working after install");
+			this.reportError("Verification failed", `Python API not working after install: ${verifyResult.stderr}`);
 			return false;
 		}
 	}
@@ -759,17 +817,69 @@ export async function installVSPWithConsole(options: InstallOptions = {}): Promi
  * Get installation instructions for manual install
  */
 export function getManualInstallInstructions(platform: PlatformInfo): string {
-	const lines: string[] = ["OpenVSP Manual Installation Instructions", "=" .repeat(40), ""];
+	const lines: string[] = ["OpenVSP Manual Installation Instructions", "=".repeat(40), ""];
 
 	if (platform.os === "linux" && platform.distro === "arch") {
-		lines.push("Arch Linux:", "", "  # Using yay (recommended):", "  yay -S openvsp-bin", "", "  # Or build from source:", "  yay -S openvsp", "");
+		lines.push(
+			"Arch Linux - Install Dependencies:",
+			"",
+			"  sudo pacman -S cmake gcc swig python mesa glew libglvnd \\",
+			"    libxml2 cminpack eigen glm fltk",
+			""
+		);
 	} else if (platform.os === "linux" && platform.distro === "debian") {
-		lines.push("Ubuntu/Debian:", "", "  # Download from:", "  https://openvsp.org/download.shtml", "", "  # Extract and run:", "  unzip OpenVSP-*-Linux.zip", "  cd OpenVSP-*-Linux", "  ./vsp", "");
+		lines.push(
+			"Ubuntu/Debian - Install Dependencies:",
+			"",
+			"  sudo apt install cmake g++ swig python3-dev libfltk1.3-dev \\",
+			"    libglew-dev libglm-dev libeigen3-dev libcminpack-dev libxml2-dev",
+			""
+		);
 	} else if (platform.os === "macos") {
-		lines.push("macOS:", "", "  # Download DMG from:", "  https://openvsp.org/download.shtml", "", "  # Or using Homebrew (if available):", "  brew install openvsp", "");
+		lines.push(
+			"macOS - Install Dependencies:",
+			"",
+			"  brew install cmake swig python fltk glew eigen",
+			""
+		);
 	}
 
-	lines.push("Python API:", "", "  # Requires building from source:", "  git clone https://github.com/OpenVSP/OpenVSP.git", "  cd OpenVSP && mkdir build && cd build", "  cmake .. -DVSP_LIBRARY_BUILD=ON", "  make python_api", "");
+	lines.push(
+		"Build from Source (with Python API):",
+		"",
+		"  # Clone and build",
+		"  git clone https://github.com/OpenVSP/OpenVSP.git /tmp/OpenVSP",
+		"  cd /tmp/OpenVSP && mkdir build-libs && cd build-libs",
+		"",
+		"  # Configure (adjust Python paths as needed)",
+		"  cmake ../SuperProject \\",
+		"    -DCMAKE_BUILD_TYPE=Release \\",
+		"    -DCMAKE_INSTALL_PREFIX=$HOME/.local \\",
+		"    -DPYTHON_EXECUTABLE=$(which python3)",
+		"",
+		"  # Build (takes 15-30 minutes)",
+		"  make -j$(nproc)",
+		"",
+		"Install Python Packages (in order):",
+		"",
+		"  BUILD=$PWD/OpenVSP-prefix/src/OpenVSP-build/python_pseudo",
+		"  pip install $BUILD/utilities",
+		"  pip install $BUILD/openvsp_config",
+		"  pip install $BUILD/degen_geom",
+		"  pip install $BUILD/openvsp",
+		"",
+		"Create Symlinks:",
+		"",
+		"  VSP_PKG=$PWD/OpenVSP-prefix/src/OpenVSP-build/_CPack_Packages/Linux/ZIP/OpenVSP-*/",
+		"  ln -sf $VSP_PKG/vsp ~/.local/bin/vsp",
+		"  ln -sf $VSP_PKG/vspaero ~/.local/bin/vspaero",
+		"  ln -sf $VSP_PKG/vspscript ~/.local/bin/vspscript",
+		"",
+		"Verify:",
+		"",
+		"  python3 -c \"import openvsp; print(openvsp.GetVSPVersion())\"",
+		""
+	);
 
 	return lines.join("\n");
 }
