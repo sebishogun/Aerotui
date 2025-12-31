@@ -41,6 +41,7 @@ import type {
 } from "../../integrations/openvsp/types";
 import {
 	setStatusMessage,
+	setTabKeyLocal,
 	state,
 } from "../stores/appStore";
 import { isTutorialActive } from "../../tutorials/store";
@@ -620,6 +621,18 @@ function CreateView(props: {
 	onCreateFuselage: (params: FuselageParams) => void;
 	onCreateDemo: (demo: DemoModel) => void;
 }) {
+	// Set tabKeyLocal when this component handles Tab key locally
+	// This prevents global Tab navigation when cycling create modes
+	createEffect(() => {
+		const isActive = state.activeTab === "vsp" && state.focusedPanel === "main";
+		setTabKeyLocal(isActive);
+	});
+
+	// Clean up on unmount
+	onCleanup(() => {
+		setTabKeyLocal(false);
+	});
+
 	const [wingParams, setWingParams] = createSignal<WingParams>({
 		name: "MainWing",
 		span: 10,
@@ -760,6 +773,7 @@ function CreateView(props: {
 				<box height={1} />
 				<Show when={hasVspscript()}>
 					<text fg="#00ff88">Using vspscript to create model</text>
+					<text fg="#666666">Tip: Press 'f' in VSP to zoom-to-fit</text>
 				</Show>
 				<Show when={!hasVspscript() && !hasPythonAPI()}>
 					<text fg="#ffaa00">Opens OpenVSP GUI to create manually</text>
@@ -1186,11 +1200,11 @@ export function VSPTab() {
 			return;
 		}
 
-		setStatusMessage("Launching OpenVSP...");
+		setStatusMessage("Launching OpenVSP... (press 'f' in VSP to zoom-to-fit)");
 		try {
 			// Use display-fixed launcher
 			launchVSPWithFixes(s.executablePath);
-			setStatusMessage("OpenVSP launched");
+			setStatusMessage("OpenVSP launched - press 'f' to zoom-to-fit");
 		} catch (err) {
 			setStatusMessage(`Failed to launch: ${err}`);
 		}
@@ -1316,7 +1330,7 @@ export function VSPTab() {
 				const result = await scriptBridge.createDemoModel(demo.type as "glider" | "cessna" | "uav", outputPath);
 
 				if (result.success) {
-					setStatusMessage(`${demo.name} created: ${outputPath}`);
+					setStatusMessage(`${demo.name} created! Opening in VSP (press 'f' to zoom-to-fit)`);
 					// Try to open in VSP
 					const s = status();
 					if (s?.available && s.executablePath) {

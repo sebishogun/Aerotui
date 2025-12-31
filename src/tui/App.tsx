@@ -1046,6 +1046,8 @@ export function App() {
 				setActiveTab("chat");
 				break;
 			case "tab":
+				// Block global tab navigation when a component handles Tab locally
+				if (state.tabKeyLocal) break;
 				if (key.shift) {
 					prevTab();
 				} else {

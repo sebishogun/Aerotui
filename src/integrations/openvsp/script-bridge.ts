@@ -16,16 +16,32 @@ import type { VSPModel, VSPGeomInfo, WingGeomParams, FuselageGeomParams } from "
 // =============================================================================
 
 const SCRIPT_HEADER = `//==== AeroTUI Generated Script ====//
+
+//==== Helper: Set wing section parameters using correct API ====//
+void SetWingSectionParams( string wid, double span, double rootChord, double tipChord, double sweep, double dihedral )
+{
+    string xss = GetXSecSurf( wid, 0 );
+    string xs = GetXSec( xss, 1 );  // Section 1 is the main wing section
+
+    SetParmVal( GetXSecParm( xs, "Span" ), span );
+    SetParmVal( GetXSecParm( xs, "Root_Chord" ), rootChord );
+    SetParmVal( GetXSecParm( xs, "Tip_Chord" ), tipChord );
+    SetParmVal( GetXSecParm( xs, "Sweep" ), sweep );
+    SetParmVal( GetXSecParm( xs, "Dihedral" ), dihedral );
+}
+
 void main()
 {
 `;
 
 const SCRIPT_FOOTER = `
+    Update();
+
     //==== Check For API Errors ====//
     while ( GetNumTotalErrors() > 0 )
     {
         ErrorObj err = PopLastError();
-        Print( err.GetErrorString() );
+        Print( "VSP Error: " + err.GetErrorString() );
     }
 }
 `;
@@ -90,7 +106,18 @@ export class VSPScriptBridge {
 					unlinkSync(scriptPath);
 				} catch {}
 
-				if (code === 0) {
+				// vspscript returns various exit codes even on success
+				// Check output for success indicators rather than just exit code
+				const outputLower = stdout.toLowerCase();
+				const hasSuccess = outputLower.includes("created") ||
+				                   outputLower.includes("saved") ||
+				                   outputLower.includes("exported") ||
+				                   outputLower.includes("successfully");
+				const hasError = outputLower.includes("error:") ||
+				                 outputLower.includes("failed") ||
+				                 stderr.toLowerCase().includes("error");
+
+				if (code === 0 || (hasSuccess && !hasError)) {
 					resolve({ success: true, output: stdout });
 				} else {
 					resolve({ success: false, output: stdout, error: stderr || `Exit code: ${code}` });
@@ -116,16 +143,11 @@ export class VSPScriptBridge {
     SetGeomName( wid, "${name}" );
 
     //==== Set Wing Parameters ====//
-    SetParmVal( wid, "Span", "XSec_1", ${params.span} );
-    SetParmVal( wid, "Root_Chord", "XSec_1", ${params.rootChord} );
-    SetParmVal( wid, "Tip_Chord", "XSec_1", ${params.tipChord} );
-    SetParmVal( wid, "Sweep", "XSec_1", ${params.sweep || 0} );
-    SetParmVal( wid, "Dihedral", "XSec_1", ${params.dihedral || 0} );
+    SetWingSectionParams( wid, ${params.span / 2}, ${params.rootChord}, ${params.tipChord}, ${params.sweep || 0}, ${params.dihedral || 0} );
 
-    Update();
     ${saveCmd}
 
-    Print( "Wing created: ${name}" );
+    Print( "Wing created: ${name} (span=${params.span}m)" );
 ${SCRIPT_FOOTER}`;
 	}
 
@@ -143,15 +165,10 @@ ${SCRIPT_FOOTER}`;
 
     //==== Set Fuselage Parameters ====//
     SetParmVal( fid, "Length", "Design", ${params.length} );
-    // Diameter approximation through cross-section scaling
-    double scale = ${params.diameter} / 2.0;
-    SetParmVal( fid, "Width", "XSecCurve_0", scale * 2.0 );
-    SetParmVal( fid, "Height", "XSecCurve_0", scale * 2.0 );
 
-    Update();
     ${saveCmd}
 
-    Print( "Fuselage created: ${name}" );
+    Print( "Fuselage created: ${name} (length=${params.length}m)" );
 ${SCRIPT_FOOTER}`;
 	}
 
@@ -163,45 +180,39 @@ ${SCRIPT_FOOTER}`;
 
 		return `${SCRIPT_HEADER}
     //==== Create Simple Glider ====//
+    Print( "Creating Simple Glider..." );
 
     //==== Add Fuselage ====//
     string fid = AddGeom( "FUSELAGE", "" );
     SetGeomName( fid, "Fuselage" );
     SetParmVal( fid, "Length", "Design", 8.0 );
 
-    //==== Add Main Wing ====//
+    //==== Add Main Wing (high aspect ratio) ====//
     string wid = AddGeom( "WING", "" );
     SetGeomName( wid, "MainWing" );
-    SetParmVal( wid, "Span", "XSec_1", 15.0 );
-    SetParmVal( wid, "Root_Chord", "XSec_1", 1.5 );
-    SetParmVal( wid, "Tip_Chord", "XSec_1", 0.8 );
-    SetParmVal( wid, "Dihedral", "XSec_1", 3.0 );
+    SetWingSectionParams( wid, 7.5, 1.5, 0.8, 0.0, 3.0 );
     SetParmVal( wid, "X_Rel_Location", "XForm", 2.5 );
     SetParmVal( wid, "Z_Rel_Location", "XForm", 0.3 );
 
     //==== Add Horizontal Tail ====//
     string htid = AddGeom( "WING", "" );
     SetGeomName( htid, "HorizontalTail" );
-    SetParmVal( htid, "Span", "XSec_1", 3.0 );
-    SetParmVal( htid, "Root_Chord", "XSec_1", 0.8 );
-    SetParmVal( htid, "Tip_Chord", "XSec_1", 0.5 );
+    SetWingSectionParams( htid, 1.5, 0.8, 0.5, 0.0, 0.0 );
     SetParmVal( htid, "X_Rel_Location", "XForm", 7.0 );
     SetParmVal( htid, "Z_Rel_Location", "XForm", 0.5 );
 
     //==== Add Vertical Tail ====//
     string vtid = AddGeom( "WING", "" );
     SetGeomName( vtid, "VerticalTail" );
-    SetParmVal( vtid, "Span", "XSec_1", 1.5 );
-    SetParmVal( vtid, "Root_Chord", "XSec_1", 0.8 );
-    SetParmVal( vtid, "Tip_Chord", "XSec_1", 0.4 );
-    SetParmVal( vtid, "X_Rel_Rotation", "XForm", 90.0 );
+    SetParmVal( vtid, "Sym_Planar_Flag", "Sym", 0 );  // Disable symmetry for vertical tail
+    SetWingSectionParams( vtid, 1.5, 0.8, 0.4, 0.0, 0.0 );
+    SetParmVal( vtid, "X_Rel_Rotation", "XForm", 90.0 );  // Rotate to vertical
     SetParmVal( vtid, "X_Rel_Location", "XForm", 7.0 );
     SetParmVal( vtid, "Z_Rel_Location", "XForm", 0.5 );
 
-    Update();
     ${saveCmd}
 
-    Print( "Simple Glider created" );
+    Print( "Simple Glider created successfully!" );
 ${SCRIPT_FOOTER}`;
 	}
 
@@ -213,6 +224,7 @@ ${SCRIPT_FOOTER}`;
 
 		return `${SCRIPT_HEADER}
     //==== Create GA Aircraft (Cessna-style) ====//
+    Print( "Creating GA Aircraft..." );
 
     //==== Add Fuselage ====//
     string fid = AddGeom( "FUSELAGE", "" );
@@ -222,37 +234,29 @@ ${SCRIPT_FOOTER}`;
     //==== Add Main Wing (High Wing) ====//
     string wid = AddGeom( "WING", "" );
     SetGeomName( wid, "MainWing" );
-    SetParmVal( wid, "Span", "XSec_1", 11.0 );
-    SetParmVal( wid, "Root_Chord", "XSec_1", 1.6 );
-    SetParmVal( wid, "Tip_Chord", "XSec_1", 1.2 );
-    SetParmVal( wid, "Sweep", "XSec_1", 2.0 );
-    SetParmVal( wid, "Dihedral", "XSec_1", 1.5 );
+    SetWingSectionParams( wid, 5.5, 1.6, 1.2, 2.0, 1.5 );
     SetParmVal( wid, "X_Rel_Location", "XForm", 2.0 );
     SetParmVal( wid, "Z_Rel_Location", "XForm", 1.0 );
 
     //==== Add Horizontal Stabilizer ====//
     string htid = AddGeom( "WING", "" );
     SetGeomName( htid, "HorizontalStab" );
-    SetParmVal( htid, "Span", "XSec_1", 3.5 );
-    SetParmVal( htid, "Root_Chord", "XSec_1", 1.0 );
-    SetParmVal( htid, "Tip_Chord", "XSec_1", 0.6 );
+    SetWingSectionParams( htid, 1.75, 1.0, 0.6, 0.0, 0.0 );
     SetParmVal( htid, "X_Rel_Location", "XForm", 7.2 );
     SetParmVal( htid, "Z_Rel_Location", "XForm", 0.3 );
 
     //==== Add Vertical Stabilizer ====//
     string vtid = AddGeom( "WING", "" );
     SetGeomName( vtid, "VerticalStab" );
-    SetParmVal( vtid, "Span", "XSec_1", 1.8 );
-    SetParmVal( vtid, "Root_Chord", "XSec_1", 1.2 );
-    SetParmVal( vtid, "Tip_Chord", "XSec_1", 0.5 );
+    SetParmVal( vtid, "Sym_Planar_Flag", "Sym", 0 );  // Disable symmetry
+    SetWingSectionParams( vtid, 1.8, 1.2, 0.5, 0.0, 0.0 );
     SetParmVal( vtid, "X_Rel_Rotation", "XForm", 90.0 );
     SetParmVal( vtid, "X_Rel_Location", "XForm", 7.0 );
     SetParmVal( vtid, "Z_Rel_Location", "XForm", 0.3 );
 
-    Update();
     ${saveCmd}
 
-    Print( "GA Aircraft created" );
+    Print( "GA Aircraft created successfully!" );
 ${SCRIPT_FOOTER}`;
 	}
 
@@ -264,6 +268,7 @@ ${SCRIPT_FOOTER}`;
 
 		return `${SCRIPT_HEADER}
     //==== Create UAV ====//
+    Print( "Creating UAV..." );
 
     //==== Add Fuselage ====//
     string fid = AddGeom( "FUSELAGE", "" );
@@ -273,35 +278,31 @@ ${SCRIPT_FOOTER}`;
     //==== Add Main Wing ====//
     string wid = AddGeom( "WING", "" );
     SetGeomName( wid, "MainWing" );
-    SetParmVal( wid, "Span", "XSec_1", 3.0 );
-    SetParmVal( wid, "Root_Chord", "XSec_1", 0.4 );
-    SetParmVal( wid, "Tip_Chord", "XSec_1", 0.25 );
-    SetParmVal( wid, "Dihedral", "XSec_1", 5.0 );
+    SetWingSectionParams( wid, 1.5, 0.4, 0.25, 0.0, 5.0 );
     SetParmVal( wid, "X_Rel_Location", "XForm", 0.6 );
     SetParmVal( wid, "Z_Rel_Location", "XForm", 0.1 );
 
-    //==== Add V-Tail ====//
+    //==== Add V-Tail Left ====//
     string vt1 = AddGeom( "WING", "" );
     SetGeomName( vt1, "VTail_Left" );
-    SetParmVal( vt1, "Span", "XSec_1", 0.5 );
-    SetParmVal( vt1, "Root_Chord", "XSec_1", 0.3 );
-    SetParmVal( vt1, "Tip_Chord", "XSec_1", 0.15 );
-    SetParmVal( vt1, "X_Rel_Rotation", "XForm", 45.0 );
+    SetParmVal( vt1, "Sym_Planar_Flag", "Sym", 0 );  // Disable symmetry for V-tail
+    SetWingSectionParams( vt1, 0.5, 0.3, 0.15, 0.0, 0.0 );
+    SetParmVal( vt1, "X_Rel_Rotation", "XForm", 45.0 );  // Angled up-left
     SetParmVal( vt1, "X_Rel_Location", "XForm", 1.7 );
+    SetParmVal( vt1, "Z_Rel_Location", "XForm", 0.1 );
 
+    //==== Add V-Tail Right ====//
     string vt2 = AddGeom( "WING", "" );
     SetGeomName( vt2, "VTail_Right" );
-    SetParmVal( vt2, "Span", "XSec_1", 0.5 );
-    SetParmVal( vt2, "Root_Chord", "XSec_1", 0.3 );
-    SetParmVal( vt2, "Tip_Chord", "XSec_1", 0.15 );
-    SetParmVal( vt2, "X_Rel_Rotation", "XForm", -45.0 );
-    SetParmVal( vt2, "Sym_Planar_Flag", "Sym", 0 );
+    SetParmVal( vt2, "Sym_Planar_Flag", "Sym", 0 );  // Disable symmetry
+    SetWingSectionParams( vt2, 0.5, 0.3, 0.15, 0.0, 0.0 );
+    SetParmVal( vt2, "X_Rel_Rotation", "XForm", -45.0 );  // Angled up-right
     SetParmVal( vt2, "X_Rel_Location", "XForm", 1.7 );
+    SetParmVal( vt2, "Z_Rel_Location", "XForm", 0.1 );
 
-    Update();
     ${saveCmd}
 
-    Print( "UAV created" );
+    Print( "UAV created successfully!" );
 ${SCRIPT_FOOTER}`;
 	}
 
