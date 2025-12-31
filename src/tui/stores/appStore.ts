@@ -126,6 +126,7 @@ const initialState: AppState = {
 	},
 	comparisonPolars: [],
 	commandModeOpen: false,
+	tabKeyLocal: false,
 };
 
 // =============================================================================
@@ -485,6 +486,14 @@ export function toggleCommandMode(): void {
 	} else {
 		openCommandMode();
 	}
+}
+
+// =============================================================================
+// Tab Key Local Handling (blocks global Tab navigation)
+// =============================================================================
+
+export function setTabKeyLocal(local: boolean): void {
+	setState("tabKeyLocal", local);
 }
 
 // =============================================================================

@@ -144,27 +144,33 @@ export function getDisplayFixEnv(display: DisplayInfo, options: LaunchOptions = 
 		}
 	}
 
-	// Force X11 backend if on Wayland (VSP has issues with native Wayland)
+	// Force X11 backend if on Wayland (VSP/FLTK has issues with native Wayland)
 	if (display.server === "wayland" || options.forceX11) {
 		env.GDK_BACKEND = "x11";
 		env.QT_QPA_PLATFORM = "xcb";
-		// Disable Wayland for FLTK (which VSP uses)
-		env.FLTK_BACKEND = "x11";
+		env.FLTK_BACKEND = "x11"; // OpenVSP uses FLTK - this is the critical one
+		// XWayland display
+		env.DISPLAY = process.env.DISPLAY || ":0";
 	}
 
-	// Scale factor fixes
+	// Scale factor fixes for HiDPI
+	// FLTK apps often look tiny on HiDPI without these fixes
 	if (display.scaleFactor > 1 || options.scale) {
 		const scale = options.scale || display.scaleFactor;
 
-		// For HiDPI displays, we might need to disable scaling for VSP
-		// as it doesn't handle it well
+		// Disable toolkit scaling - let FLTK handle it natively
 		env.GDK_SCALE = "1";
-		env.GDK_DPI_SCALE = String(scale);
+		env.GDK_DPI_SCALE = "1";
 		env.QT_AUTO_SCREEN_SCALE_FACTOR = "0";
 		env.QT_SCALE_FACTOR = "1";
+	}
 
-		// FLTK specific
-		env.FLTK_SCALING_FACTOR = String(scale);
+	// For large resolution displays without explicit scaling,
+	// FLTK apps may still appear tiny. Check if we should hint larger sizes.
+	if (display.resolution.width >= 2560 && display.scaleFactor === 1) {
+		// Suggest a DPI that makes the UI more readable
+		// 96 DPI is standard, 144 gives 1.5x scaling
+		env.FLTK_SCALING_FACTOR = "1.25";
 	}
 
 	// Font fixes for various locales

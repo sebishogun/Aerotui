@@ -504,6 +504,8 @@ export interface AppState {
 	comparisonPolars: Polar[];
 	/** Command mode (: vim-style) active */
 	commandModeOpen: boolean;
+	/** Tab key handled locally (blocks global tab navigation) */
+	tabKeyLocal: boolean;
 }
 
 // =============================================================================
