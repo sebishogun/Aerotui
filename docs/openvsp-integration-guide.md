@@ -275,6 +275,21 @@ Error: VSPAERO not available for analysis
 Solution: Install VSPAERO (included with OpenVSP)
 ```
 
+**OpenVSP crashes on Wayland (libdecor error)**
+```
+libdecor-gtk-WARNING: Failed to initialize GTK
+Failed to load plugin 'libdecor-gtk.so': failed to init
+```
+
+OpenVSP uses FLTK which has issues with native Wayland. AeroTUI automatically sets `FLTK_BACKEND=x11` to use XWayland instead.
+
+If launching VSP manually on Wayland (Hyprland, Sway, GNOME Wayland, etc.):
+```bash
+FLTK_BACKEND=x11 vsp
+# Or with a file
+FLTK_BACKEND=x11 vsp model.vsp3
+```
+
 ### Debug Mode
 ```bash
 # Enable verbose output
