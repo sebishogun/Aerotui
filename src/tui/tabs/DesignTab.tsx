@@ -38,6 +38,8 @@ import type {
 import type { ModificationType } from "../../core/workspace";
 import { getAirfoilByIdAsync } from "../../data/airfoil-database";
 import { getLoadedAirfoils } from "../components/AirfoilBrowser";
+import { OptimizationPanel } from "../components/OptimizationPanel";
+import type { OptimizationCandidate } from "../../optimization";
 import {
 	addPolarToComparison,
 	runPolarAnalysis,
@@ -48,12 +50,13 @@ import {
 	setStatusMessage,
 	state,
 } from "../stores/appStore";
+import { isTutorialActive } from "../../tutorials/store";
 
 // =============================================================================
 // Types
 // =============================================================================
 
-type DesignMode = "modify" | "naca" | "blend" | "inverse" | "compare";
+type DesignMode = "modify" | "naca" | "blend" | "inverse" | "compare" | "optimize";
 type DisplayMode = "line" | "points" | "both" | "graph";
 type InverseMode = "mdes" | "qdes";
 
@@ -1161,6 +1164,7 @@ function DesignToolsPanel(props: {
 
 	useKeyboard((key) => {
 		// Block when overlays are open
+		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
 		if (
 			state.commandModeOpen ||
 			state.settingsOpen ||
@@ -1354,6 +1358,9 @@ function DesignToolsPanel(props: {
 				case "i":
 					props.onModeChange("inverse");
 					break;
+				case "o":
+					props.onModeChange("optimize");
+					break;
 				case "d":
 					props.onDerotate();
 					break;
@@ -1451,22 +1458,24 @@ function DesignToolsPanel(props: {
 							};
 
 							return (
-								<box flexDirection="row">
-									<text
-										fg={
-											isSelected()
-												? props.editing
-													? "#ff8800"
-													: "#ffffff"
-												: isModified()
-													? "#00ff88"
-													: "#888888"
-										}
-										attributes={isSelected() ? TextAttributes.BOLD : 0}
-									>
-										{isSelected() ? ">" : " "}
-										{slider.label.padEnd(11)}
-									</text>
+								<box flexDirection="row" width="100%">
+									<box width={13}>
+										<text
+											fg={
+												isSelected()
+													? props.editing
+														? "#ff8800"
+														: "#ffffff"
+													: isModified()
+														? "#00ff88"
+														: "#888888"
+											}
+											attributes={isSelected() ? TextAttributes.BOLD : 0}
+										>
+											{isSelected() ? ">" : " "}
+											{slider.label.padEnd(11)}
+										</text>
+									</box>
 									<text fg={isSelected() ? "#00ff88" : "#555555"}>
 										[{"█".repeat(sliderPos())}
 										{"░".repeat(8 - sliderPos())}]
@@ -2018,6 +2027,7 @@ function DesignActionsPanel(props: {
 }) {
 	useKeyboard((key) => {
 		// Block when overlays are open
+		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
 		if (
 			state.commandModeOpen ||
 			state.settingsOpen ||
@@ -2817,8 +2827,22 @@ export function DesignTab() {
 		}
 	};
 
+	// Handle optimization completion
+	const handleOptimizationComplete = (candidate: OptimizationCandidate) => {
+		if (candidate.airfoil) {
+			setModifiedAirfoil(candidate.airfoil);
+			handleModeChange("modify");
+		}
+	};
+
 	return {
-		browser: (
+		browser: mode() === "optimize" ? (
+			<OptimizationPanel
+				baseAirfoil={state.selectedAirfoil}
+				onOptimized={handleOptimizationComplete}
+				isActive={state.focusedPanel === "browser" && state.activeTab === "design"}
+			/>
+		) : (
 			<DesignToolsPanel
 				mode={mode()}
 				selectedSlider={selectedSlider()}

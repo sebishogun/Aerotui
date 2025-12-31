@@ -12,6 +12,8 @@ import { render } from "@opentui/solid";
 import { App } from "./tui/App";
 import { initTerminalBackgroundSync, cleanupTerminalBackground } from "./tui/terminalBackground";
 import { initGraphics } from "./visualization/graphics-airfoil-renderer";
+import { initializeTheme } from "./config/theme";
+import { loadConfig } from "./config/loader";
 
 // =============================================================================
 // Startup Banner
@@ -34,6 +36,23 @@ async function main() {
 	// Show banner in debug mode
 	if (process.env.DEBUG) {
 		console.log(BANNER);
+	}
+
+	// Load user configuration from TOML file
+	const config = loadConfig();
+
+	if (process.env.DEBUG) {
+		console.log("Config loaded:", config.theme?.name ?? "default");
+	}
+
+	// Initialize theme with auto-detection (before any TTY operations)
+	// This detects if terminal has light/dark background
+	// Map "custom" to "auto" since custom themes use auto-detect for base mode
+	const themeMode = config.theme?.name === "custom" ? "auto" : (config.theme?.name ?? "auto");
+	const theme = await initializeTheme(themeMode);
+
+	if (process.env.DEBUG) {
+		console.log(`Theme mode: ${theme.mode}`);
 	}
 
 	// CRITICAL: Detect graphics protocol BEFORE OpenTUI takes control of stdin

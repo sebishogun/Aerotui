@@ -8,7 +8,7 @@
  * - Analysis history
  */
 
-import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { basename, join } from "node:path";
 import { exportAirfoilDat, parseAirfoilDat } from "./airfoil";
 import type { Airfoil, AnalysisSettings, Polar } from "./types";
@@ -456,8 +456,8 @@ export class VaultManager {
 			const csvPath = join(this.workspacePath, POLARS_DIR, `${id}.csv`);
 
 			try {
-				if (existsSync(jsonPath)) await Bun.write(jsonPath, ""); // Clear file
-				if (existsSync(csvPath)) await Bun.write(csvPath, "");
+				if (existsSync(jsonPath)) unlinkSync(jsonPath);
+				if (existsSync(csvPath)) unlinkSync(csvPath);
 			} catch {
 				// Ignore deletion errors
 			}

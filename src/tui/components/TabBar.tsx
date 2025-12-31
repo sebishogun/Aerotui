@@ -1,11 +1,12 @@
 /**
  * Tab bar component for switching between main views
- * Fixed to ensure proper alignment on initial render
+ * Uses arrow prefix style (vim/lazygit-like) with theme colors
  */
 
 import { TextAttributes } from "@opentui/core";
-import { For, createMemo } from "solid-js";
+import { For } from "solid-js";
 import type { TabId } from "../../core/types";
+import { getPalette } from "../../config/theme";
 import { state } from "../stores/appStore";
 
 // =============================================================================
@@ -16,21 +17,20 @@ interface Tab {
 	id: TabId;
 	label: string;
 	shortcut: string;
-	icon: string;
-	width: number; // Fixed width for consistent layout
 }
 
 // =============================================================================
-// Tab Data - with fixed widths for consistent rendering
+// Tab Data
 // =============================================================================
 
 const TABS: Tab[] = [
-	{ id: "airfoils", label: "Airfoils", shortcut: "1", icon: ">", width: 14 },
-	{ id: "analysis", label: "Analysis", shortcut: "2", icon: "a", width: 14 },
-	{ id: "design", label: "Design", shortcut: "3", icon: "d", width: 12 },
-	{ id: "vault", label: "Vault", shortcut: "4", icon: "■", width: 11 },
-	{ id: "git", label: "Git", shortcut: "5", icon: "G", width: 9 },
-	{ id: "chat", label: "Chat", shortcut: "6", icon: "@", width: 10 },
+	{ id: "airfoils", label: "Airfoils", shortcut: "1" },
+	{ id: "analysis", label: "Analysis", shortcut: "2" },
+	{ id: "design", label: "Design", shortcut: "3" },
+	{ id: "vault", label: "Vault", shortcut: "4" },
+	{ id: "vsp", label: "VSP", shortcut: "5" },
+	{ id: "git", label: "Git", shortcut: "6" },
+	{ id: "chat", label: "Chat", shortcut: "7" },
 ];
 
 // =============================================================================
@@ -43,17 +43,20 @@ interface TabItemProps {
 }
 
 function TabItem(props: TabItemProps) {
-	const label = `[${props.tab.shortcut}] ${props.tab.icon} ${props.tab.label}`;
+	const palette = getPalette();
+
+	// Arrow prefix for active tab
+	const prefix = props.active ? "> " : "  ";
+	const label = `${prefix}[${props.tab.shortcut}] ${props.tab.label}`;
 
 	return (
 		<box
-			width={props.tab.width}
+			paddingLeft={1}
+			paddingRight={1}
 			height={1}
-			backgroundColor={props.active ? "#00aaff" : "transparent"}
-			justifyContent="center"
 		>
 			<text
-				fg={props.active ? "#000000" : "#888888"}
+				fg={props.active ? palette.primary : palette.muted}
 				attributes={props.active ? TextAttributes.BOLD : TextAttributes.NONE}
 			>
 				{label}
@@ -68,6 +71,7 @@ function TabItem(props: TabItemProps) {
 
 export function TabBar() {
 	const activeTab = () => state.activeTab;
+	const palette = getPalette();
 
 	return (
 		<box
@@ -75,10 +79,10 @@ export function TabBar() {
 			width="100%"
 			height={2}
 			backgroundColor="#0a0a1a"
-			borderColor="#333333"
+			borderColor={palette.border}
 			border={["bottom"]}
 			alignItems="center"
-			paddingLeft={1}
+			gap={1}
 		>
 			<For each={TABS}>
 				{(tab) => <TabItem tab={tab} active={activeTab() === tab.id} />}
@@ -89,7 +93,7 @@ export function TabBar() {
 
 			{/* App title and version */}
 			<box paddingRight={2}>
-				<text fg="#666666">AeroTUI v0.1.0</text>
+				<text fg={palette.dim}>AeroTUI v0.1.0</text>
 			</box>
 		</box>
 	);
@@ -100,16 +104,14 @@ export function TabBar() {
 // =============================================================================
 
 export function TabIndicator() {
-	const activeIndex = createMemo(() => {
-		return TABS.findIndex((t) => t.id === state.activeTab);
-	});
+	const palette = getPalette();
 
 	return (
 		<box flexDirection="row" gap={1}>
 			<For each={TABS}>
-				{(_, index) => (
-					<text fg={index() === activeIndex() ? "#00aaff" : "#444444"}>
-						{index() === activeIndex() ? "[*]" : "[ ]"}
+				{(tab) => (
+					<text fg={state.activeTab === tab.id ? palette.primary : palette.dim}>
+						{state.activeTab === tab.id ? "[*]" : "[ ]"}
 					</text>
 				)}
 			</For>

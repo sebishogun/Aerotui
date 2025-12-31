@@ -242,6 +242,14 @@ export interface AnalysisSettings {
 	alphaMin: number;
 	alphaMax: number;
 	alphaStep: number;
+	/** CL range for CL-sweep polars */
+	clMin: number;
+	clMax: number;
+	clStep: number;
+	/** Sweep mode: alpha or CL */
+	sweepMode: "alpha" | "cl";
+	/** Panel parameter preset for XFOIL */
+	panelPreset: PanelPreset;
 }
 
 /**
@@ -260,6 +268,11 @@ export const DEFAULT_ANALYSIS_SETTINGS: AnalysisSettings = {
 	alphaMin: -5,
 	alphaMax: 15,
 	alphaStep: 1,
+	clMin: 0,
+	clMax: 1.5,
+	clStep: 0.1,
+	sweepMode: "alpha",
+	panelPreset: "default",
 };
 
 /**
@@ -270,6 +283,8 @@ export interface AnalysisConfig {
 	engine?: EngineType;
 	/** NeuralFoil model size (if using NeuralFoil) */
 	modelSize?: NeuralFoilModelSize;
+	/** Mach number */
+	Mach?: number;
 	/** Maximum iterations (XFOIL) */
 	maxIterations?: number;
 	/** Timeout in milliseconds */
@@ -411,6 +426,7 @@ export type TabId =
 	| "analysis"
 	| "design"
 	| "vault"
+	| "vsp"
 	| "git"
 	| "chat";
 
@@ -464,8 +480,6 @@ export interface AppState {
 	searchQuery: string;
 	/** Help overlay open */
 	helpOpen: boolean;
-	/** Global search overlay open (double-shift) */
-	globalSearchOpen: boolean;
 	/** Settings panel open */
 	settingsOpen: boolean;
 	/** Export dialog open */

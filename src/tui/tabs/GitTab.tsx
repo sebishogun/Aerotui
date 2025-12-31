@@ -15,6 +15,7 @@ import { TextAttributes } from "@opentui/core";
 import { useKeyboard, useRenderer } from "@opentui/solid";
 import { For, Show, createSignal, onMount } from "solid-js";
 import { setError, setStatusMessage, state } from "../stores/appStore";
+import { isTutorialActive } from "../../tutorials/store";
 
 // =============================================================================
 // Types
@@ -212,6 +213,7 @@ function GitStatusPanel(props: {
 }) {
 	useKeyboard((key) => {
 		// Block when overlays are open
+		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
 		if (
 			state.commandModeOpen ||
 			state.settingsOpen ||
@@ -476,6 +478,7 @@ export function GitTab() {
 	// Global keyboard handler for Git tab
 	useKeyboard((key) => {
 		// Block when overlays are open
+		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
 		if (
 			state.commandModeOpen ||
 			state.settingsOpen ||

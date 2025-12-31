@@ -130,6 +130,23 @@ const { values, positionals } = parseArgs({
 		shell: {
 			type: "string",
 		},
+		// VSP geometry options
+		span: {
+			type: "string",
+		},
+		chord: {
+			type: "string",
+		},
+		length: {
+			type: "string",
+		},
+		diameter: {
+			type: "string",
+		},
+		// Blend options
+		weight: {
+			type: "string",
+		},
 	},
 	allowPositionals: true,
 });
@@ -219,6 +236,48 @@ Commands:
     aerotui completion                        # Output for detected shell
     aerotui completion --shell bash           # Output bash completion
     aerotui completion install                # Install to shell config
+
+  vault                Polar storage management
+    init [name]        Initialize vault in current directory
+    list               List stored polars
+    show <id>          Show polar details
+    delete <id>        Delete a polar
+    export <id>        Export polar as CSV
+    aerotui vault init "My Project"
+    aerotui vault list
+    aerotui vault export abc123 -o polar.csv
+
+Geometry Modification:
+  tfac <airfoil> <factor>         Scale thickness
+    aerotui tfac "NACA 0012" 1.2 -o thicker.dat
+
+  tset <airfoil> <percent>        Set thickness percentage
+    aerotui tset "NACA 0012" 15 -o naca0015.dat
+
+  camber <airfoil> <factor>       Scale camber
+    aerotui camber "NACA 2412" 1.5 -o more_camber.dat
+
+  flap <airfoil> <deg> [hinge]    Add flap deflection
+    aerotui flap "NACA 0012" 10 0.75 -o flapped.dat
+
+  blend <a1> <a2> [--weight=0.5]  Blend two airfoils together
+    aerotui blend "NACA 0012" "NACA 4412" --weight=0.3 -o blended.dat
+
+Batch Processing:
+  batch analyze <a1> <a2> ...     Analyze multiple airfoils
+    aerotui batch analyze "NACA 0012" "NACA 2412" -r 1e6 -a 5
+  batch polar <a1> <a2> ...       Generate polars for multiple airfoils
+    aerotui batch polar "NACA 0012" "e423" -r 1e6 --json
+
+OpenVSP Integration:
+  vsp load <file.vsp3>            Load OpenVSP model
+  vsp export <format> <output>    Export model (stl, obj, step, iges, dxf, svg)
+  vsp analyze                     Run VSPAERO analysis
+  vsp mass                        Compute mass properties
+  vsp geom list                   List geometries
+  vsp geom add wing <name>        Add wing (--span, --chord)
+  vsp geom add fuselage <name>    Add fuselage (--length, --diameter)
+  vsp status                      Check OpenVSP availability
 
 Environment Variables:
   AEROTUI_ENGINE       Default analysis engine
@@ -928,6 +987,582 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 	// Generate shell completion scripts
 	const { handleCompletion } = await import("./completions/index");
 	await handleCompletion(positionals[1], values.shell);
+} else if (command === "vault") {
+	// Vault operations
+	const subCommand = positionals[1];
+	const { VaultManager } = await import("../core/vault");
+	const vaultPath = process.env.AEROTUI_VAULT || process.cwd();
+	const vault = new VaultManager(vaultPath);
+
+	if (subCommand === "init") {
+		// Initialize vault
+		const name = positionals[2] || "My Workspace";
+		await vault.initializeWorkspace(name);
+		console.log(`Vault initialized at ${vaultPath}`);
+	} else if (subCommand === "list" || subCommand === "ls") {
+		// List stored polars
+		const workspace = await vault.loadWorkspace();
+		if (!workspace) {
+			console.error("No vault found. Run 'aerotui vault init' first.");
+			process.exit(1);
+		}
+
+		const polars = vault.listPolars();
+		if (polars.length === 0) {
+			console.log("No polars stored in vault.");
+		} else {
+			if (values.json) {
+				await outputResult(polars, "polars");
+			} else {
+				console.log(`\nVault: ${workspace.name}`);
+				console.log("━".repeat(50));
+				console.log("ID                  Airfoil          Re        CL_max");
+				console.log("━".repeat(50));
+				for (const p of polars) {
+					const clMax = p.characteristics?.CL_max?.toFixed(3) || "N/A";
+					console.log(
+						`${p.id.slice(0, 16).padEnd(18)}  ${p.polar.airfoil.name.padEnd(15)}  ${p.polar.Re.toExponential(1).padStart(8)}  ${clMax}`,
+					);
+				}
+				console.log(`\nTotal: ${polars.length} polars`);
+			}
+		}
+	} else if (subCommand === "show" || subCommand === "get") {
+		// Show polar details
+		const polarId = positionals[2];
+		if (!polarId) {
+			console.error("Error: Please specify a polar ID");
+			process.exit(1);
+		}
+
+		await vault.loadWorkspace();
+		const polar = vault.getPolar(polarId);
+		if (!polar) {
+			console.error(`Polar ${polarId} not found`);
+			process.exit(1);
+		}
+
+		if (values.json) {
+			await outputResult(polar, polar.polar.airfoil.name);
+		} else {
+			console.log(`\nPolar: ${polar.polar.airfoil.name}`);
+			console.log("━".repeat(40));
+			console.log(`ID: ${polar.id}`);
+			console.log(`Re: ${polar.polar.Re.toExponential(2)}`);
+			console.log(`Source: ${polar.polar.source}`);
+			console.log(`Points: ${polar.polar.points.length}`);
+			if (polar.characteristics) {
+				console.log(`CL_max: ${polar.characteristics.CL_max?.toFixed(3)}`);
+				console.log(`L/D_max: ${polar.characteristics.LD_max?.toFixed(1)}`);
+			}
+			if (polar.notes) {
+				console.log(`Notes: ${polar.notes}`);
+			}
+		}
+	} else if (subCommand === "delete" || subCommand === "rm") {
+		// Delete polar
+		const polarId = positionals[2];
+		if (!polarId) {
+			console.error("Error: Please specify a polar ID");
+			process.exit(1);
+		}
+
+		await vault.loadWorkspace();
+		const deleted = await vault.deletePolar(polarId);
+		if (deleted) {
+			console.log(`Deleted polar ${polarId}`);
+		} else {
+			console.error(`Polar ${polarId} not found`);
+			process.exit(1);
+		}
+	} else if (subCommand === "export") {
+		// Export polar
+		const polarId = positionals[2];
+		if (!polarId) {
+			console.error("Error: Please specify a polar ID");
+			process.exit(1);
+		}
+
+		await vault.loadWorkspace();
+		const polar = vault.getPolar(polarId);
+		if (!polar) {
+			console.error(`Polar ${polarId} not found`);
+			process.exit(1);
+		}
+
+		// Export as CSV
+		let csv = `# Polar for ${polar.polar.airfoil.name}\n`;
+		csv += `# Re = ${polar.polar.Re.toExponential(2)}, Mach = ${polar.polar.Mach}\n`;
+		csv += "alpha,CL,CD,CM,Top_Xtr,Bot_Xtr\n";
+		for (const p of polar.polar.points) {
+			csv += `${p.alpha},${p.CL},${p.CD},${p.CM},${p.Top_Xtr},${p.Bot_Xtr}\n`;
+		}
+
+		if (values.output) {
+			await Bun.write(values.output, csv);
+			console.log(`Exported to ${values.output}`);
+		} else {
+			console.log(csv);
+		}
+	} else {
+		console.log(`
+Vault Commands:
+  aerotui vault init [name]    Initialize vault in current directory
+  aerotui vault list           List all stored polars
+  aerotui vault show <id>      Show polar details
+  aerotui vault delete <id>    Delete a polar
+  aerotui vault export <id>    Export polar as CSV
+
+Environment:
+  AEROTUI_VAULT    Path to vault directory (default: current dir)
+`);
+	}
+} else if (command === "tfac") {
+	// Thickness factor modification
+	const airfoilName = positionals[1];
+	const factor = parseNumber(positionals[2], 1.0);
+	if (!airfoilName) {
+		console.error('Error: Usage: aerotui tfac "NACA 0012" 1.2');
+		process.exit(1);
+	}
+
+	const { createAirfoil, exportAirfoilDat } = await import("../core/airfoil");
+	const { applyModification } = await import("../core/geometry");
+
+	try {
+		const airfoilObj = createAirfoil(airfoilName);
+		const result = applyModification(airfoilObj, "thickness_scale", {
+			thicknessFactor: factor,
+		});
+
+		if (values.output) {
+			const dat = exportAirfoilDat(result.airfoil);
+			await Bun.write(values.output, dat);
+			console.log(`Wrote ${values.output}`);
+		} else if (values.json) {
+			await outputResult(result.airfoil, result.airfoil.name);
+		} else {
+			console.log(`Modified: ${result.airfoil.name}`);
+			console.log(`Thickness scaled by ${factor}x`);
+			console.log(`Use -o <file>.dat to save`);
+		}
+	} catch (error) {
+		console.error("Error:", error);
+		process.exit(1);
+	}
+} else if (command === "tset") {
+	// Set thickness
+	const airfoilName = positionals[1];
+	const thickness = parseNumber(positionals[2], 12);
+	if (!airfoilName) {
+		console.error('Error: Usage: aerotui tset "NACA 0012" 15');
+		process.exit(1);
+	}
+
+	const { createAirfoil, exportAirfoilDat } = await import("../core/airfoil");
+	const { applyModification } = await import("../core/geometry");
+
+	try {
+		const airfoilObj = createAirfoil(airfoilName);
+		const result = applyModification(airfoilObj, "thickness_set", {
+			targetThickness: thickness / 100,
+		});
+
+		if (values.output) {
+			const dat = exportAirfoilDat(result.airfoil);
+			await Bun.write(values.output, dat);
+			console.log(`Wrote ${values.output}`);
+		} else if (values.json) {
+			await outputResult(result.airfoil, result.airfoil.name);
+		} else {
+			console.log(`Modified: ${result.airfoil.name}`);
+			console.log(`Thickness set to ${thickness}%`);
+			console.log(`Use -o <file>.dat to save`);
+		}
+	} catch (error) {
+		console.error("Error:", error);
+		process.exit(1);
+	}
+} else if (command === "flap") {
+	// Flap deflection
+	const airfoilName = positionals[1];
+	const deflection = parseNumber(positionals[2], 10);
+	const hingePos = parseNumber(positionals[3], 0.75);
+	if (!airfoilName) {
+		console.error('Error: Usage: aerotui flap "NACA 0012" 10 0.75');
+		process.exit(1);
+	}
+
+	const { createAirfoil, exportAirfoilDat } = await import("../core/airfoil");
+	const { applyModification } = await import("../core/geometry");
+
+	try {
+		const airfoilObj = createAirfoil(airfoilName);
+		const result = applyModification(airfoilObj, "flap_deflection", {
+			flapDeflection: deflection,
+			flapHingeX: hingePos,
+		});
+
+		if (values.output) {
+			const dat = exportAirfoilDat(result.airfoil);
+			await Bun.write(values.output, dat);
+			console.log(`Wrote ${values.output}`);
+		} else if (values.json) {
+			await outputResult(result.airfoil, result.airfoil.name);
+		} else {
+			console.log(`Modified: ${result.airfoil.name}`);
+			console.log(`Flap: ${deflection}° at ${(hingePos * 100).toFixed(0)}% chord`);
+			console.log(`Use -o <file>.dat to save`);
+		}
+	} catch (error) {
+		console.error("Error:", error);
+		process.exit(1);
+	}
+} else if (command === "camber") {
+	// Camber scale
+	const airfoilName = positionals[1];
+	const factor = parseNumber(positionals[2], 1.5);
+	if (!airfoilName) {
+		console.error('Error: Usage: aerotui camber "NACA 0012" 1.5');
+		process.exit(1);
+	}
+
+	const { createAirfoil, exportAirfoilDat } = await import("../core/airfoil");
+	const { applyModification } = await import("../core/geometry");
+
+	try {
+		const airfoilObj = createAirfoil(airfoilName);
+		const result = applyModification(airfoilObj, "camber_scale", {
+			camberFactor: factor,
+		});
+
+		if (values.output) {
+			const dat = exportAirfoilDat(result.airfoil);
+			await Bun.write(values.output, dat);
+			console.log(`Wrote ${values.output}`);
+		} else if (values.json) {
+			await outputResult(result.airfoil, result.airfoil.name);
+		} else {
+			console.log(`Modified: ${result.airfoil.name}`);
+			console.log(`Camber scaled by ${factor}x`);
+			console.log(`Use -o <file>.dat to save`);
+		}
+	} catch (error) {
+		console.error("Error:", error);
+		process.exit(1);
+	}
+} else if (command === "blend") {
+	// Blend two airfoils
+	const airfoil1Name = positionals[1];
+	const airfoil2Name = positionals[2];
+	const weight = parseNumber(values["weight"] as string | undefined, 0.5);
+
+	if (!airfoil1Name || !airfoil2Name) {
+		console.error('Error: Usage: aerotui blend "NACA 0012" "NACA 4412" --weight=0.5');
+		console.log("  --weight  Blend weight 0-1 (0 = 100% first, 1 = 100% second, default: 0.5)");
+		process.exit(1);
+	}
+
+	const { createAirfoil, exportAirfoilDat } = await import("../core/airfoil");
+	const { blendAirfoils } = await import("../core/geometry");
+
+	try {
+		const airfoil1 = createAirfoil(airfoil1Name);
+		const airfoil2 = createAirfoil(airfoil2Name);
+		const result = blendAirfoils(airfoil1, airfoil2, weight);
+
+		if (!result) {
+			console.error("Error: Could not blend airfoils (missing coordinates or mismatched points)");
+			process.exit(1);
+		}
+
+		if (values.output) {
+			const dat = exportAirfoilDat(result);
+			await Bun.write(values.output, dat);
+			console.log(`Wrote ${values.output}`);
+		} else if (values.json) {
+			await outputResult(result, result.name);
+		} else {
+			console.log(`Blended: ${result.name}`);
+			console.log(`Weight: ${Math.round(weight * 100)}% ${airfoil2Name}`);
+			console.log(`Use -o <file>.dat to save`);
+		}
+	} catch (error) {
+		console.error("Error:", error);
+		process.exit(1);
+	}
+} else if (command === "batch") {
+	// Batch processing
+	const subCommand = positionals[1];
+	const airfoilArgs = positionals.slice(2);
+
+	if (!subCommand || airfoilArgs.length === 0) {
+		console.error('Error: Usage: aerotui batch <analyze|polar> <airfoil1> [airfoil2] ...');
+		console.log('Example: aerotui batch analyze "NACA 0012" "NACA 2412" "NACA 4412" -r 1e6 -a 5');
+		console.log('Example: aerotui batch polar "NACA 0012" "e423" -r 1e6');
+		process.exit(1);
+	}
+
+	const { createAirfoil } = await import("../core/airfoil");
+	const { analyze, generatePolar } = await import("../core/polar");
+
+	const conditions = getFlowConditions();
+	const config = getAnalysisConfig();
+
+	console.log(`Processing ${airfoilArgs.length} airfoils...`);
+
+	const results: Array<{ name: string; result: unknown; error?: string }> = [];
+
+	if (subCommand === "analyze") {
+		// Batch single-point analysis
+		for (const name of airfoilArgs) {
+			try {
+				const airfoil = createAirfoil(name);
+				const result = await analyze(airfoil, conditions, config);
+				results.push({ name, result });
+				console.log(`✓ ${name}: CL=${result.CL?.toFixed(4) ?? "N/A"} CD=${result.CD?.toFixed(5) ?? "N/A"}`);
+			} catch (error) {
+				const errMsg = error instanceof Error ? error.message : String(error);
+				results.push({ name, result: null, error: errMsg });
+				console.log(`✗ ${name}: ${errMsg}`);
+			}
+		}
+	} else if (subCommand === "polar") {
+		// Batch polar generation
+		const alphaRange = {
+			start: parseNumber(values["alpha-start"], -5),
+			end: parseNumber(values["alpha-end"], 15),
+			step: parseNumber(values["alpha-step"], 1),
+		};
+
+		for (const name of airfoilArgs) {
+			try {
+				const airfoil = createAirfoil(name);
+				const polar = await generatePolar(airfoil, alphaRange, conditions.Re, config);
+				results.push({ name, result: polar });
+				const maxPoint = polar.points.reduce((max, p) => p.CL > max.CL ? p : max, polar.points[0]);
+				console.log(`✓ ${name}: CL_max=${maxPoint?.CL?.toFixed(3) ?? "N/A"} @ α=${maxPoint?.alpha?.toFixed(1) ?? "N/A"}°`);
+			} catch (error) {
+				const errMsg = error instanceof Error ? error.message : String(error);
+				results.push({ name, result: null, error: errMsg });
+				console.log(`✗ ${name}: ${errMsg}`);
+			}
+		}
+	} else {
+		console.error(`Unknown batch subcommand: ${subCommand}`);
+		console.log('Available: analyze, polar');
+		process.exit(1);
+	}
+
+	// Output results
+	if (values.json) {
+		console.log(JSON.stringify(results, null, 2));
+	} else if (values.output) {
+		await Bun.write(values.output, JSON.stringify(results, null, 2));
+		console.log(`\nResults saved to ${values.output}`);
+	}
+
+	console.log(`\nCompleted: ${results.filter((r) => !r.error).length}/${airfoilArgs.length} successful`);
+} else if (command === "vsp") {
+	// OpenVSP operations
+	const subCommand = positionals[1];
+	const { VSPService, checkVSPAvailability } = await import("../integrations/openvsp/service");
+	const vsp = new VSPService();
+
+	// Check availability first
+	const status = await checkVSPAvailability();
+	if (!status.available && !status.pythonApiAvailable) {
+		console.error("Error: OpenVSP is not installed or not available.");
+		console.log("Install OpenVSP from: https://openvsp.org");
+		console.log("Or run: ./scripts/install.sh");
+		process.exit(1);
+	}
+
+	if (subCommand === "load") {
+		// Load a .vsp3 file
+		const filePath = positionals[2];
+		if (!filePath) {
+			console.error("Error: Please specify a .vsp3 file to load");
+			process.exit(1);
+		}
+
+		try {
+			const model = await vsp.loadModel(filePath);
+			if (values.json) {
+				await outputResult(model, "model");
+			} else {
+				console.log(`\nLoaded: ${model.name}`);
+				console.log("━".repeat(40));
+				console.log(`Geometries: ${model.geometries.length}`);
+				for (const geom of model.geometries) {
+					console.log(`  - ${geom.name} (${geom.type})`);
+				}
+			}
+		} catch (error) {
+			console.error("Error loading model:", error);
+			process.exit(1);
+		}
+	} else if (subCommand === "export") {
+		// Export model
+		const format = positionals[2] as "stl" | "obj" | "step" | "iges" | "dxf" | "svg";
+		const outputPath = positionals[3] || values.output;
+
+		if (!format || !outputPath) {
+			console.error("Error: Usage: aerotui vsp export <format> <output>");
+			console.log("Formats: stl, obj, step, iges, dxf, svg");
+			process.exit(1);
+		}
+
+		try {
+			const result = await vsp.exportModel({ format, outputPath });
+			console.log(`Exported to: ${result}`);
+		} catch (error) {
+			console.error("Error exporting:", error);
+			process.exit(1);
+		}
+	} else if (subCommand === "analyze") {
+		// Run VSPAERO analysis
+		const conditions = getFlowConditions();
+
+		try {
+			const result = await vsp.runVSPAero({
+				alpha: conditions.alpha,
+				mach: conditions.Mach,
+				analysisType: "vortex_lattice",
+			});
+
+			if (values.json) {
+				await outputResult(result, "vspaero");
+			} else {
+				console.log(`\nVSPAERO Analysis Results`);
+				console.log("━".repeat(50));
+				console.log(`Analysis time: ${result.analysisTime.toFixed(2)}s`);
+				console.log("\n  α[°]     CL        CDi       L/D      CMy");
+				console.log("━".repeat(50));
+				for (const r of result.results) {
+					const ld = r.CL / (r.CDi || 0.001);
+					console.log(`${r.alpha.toFixed(1).padStart(6)}  ${r.CL.toFixed(4).padStart(8)}  ${r.CDi.toFixed(5).padStart(8)}  ${ld.toFixed(1).padStart(7)}  ${r.CMy.toFixed(4).padStart(7)}`);
+				}
+			}
+		} catch (error) {
+			console.error("Error running VSPAERO:", error);
+			process.exit(1);
+		}
+	} else if (subCommand === "mass") {
+		// Compute mass properties
+		try {
+			const mass = await vsp.computeMassProperties();
+			if (values.json) {
+				await outputResult(mass, "mass");
+			} else {
+				console.log(`\nMass Properties`);
+				console.log("━".repeat(30));
+				console.log(`Mass: ${mass.mass.toFixed(3)} kg`);
+				console.log(`CG: (${mass.cgX.toFixed(4)}, ${mass.cgY.toFixed(4)}, ${mass.cgZ.toFixed(4)})`);
+				console.log(`Ixx: ${mass.ixx.toExponential(3)}`);
+				console.log(`Iyy: ${mass.iyy.toExponential(3)}`);
+				console.log(`Izz: ${mass.izz.toExponential(3)}`);
+			}
+		} catch (error) {
+			console.error("Error computing mass properties:", error);
+			process.exit(1);
+		}
+	} else if (subCommand === "geom") {
+		// Geometry operations
+		const geomCommand = positionals[2];
+
+		if (geomCommand === "list") {
+			const model = vsp.getCurrentModel();
+			if (!model) {
+				console.log("No model loaded. Use 'aerotui vsp load <file.vsp3>' first.");
+			} else {
+				console.log(`\nGeometries in ${model.name}:`);
+				for (const geom of model.geometries) {
+					console.log(`  ${geom.id.slice(0, 8)}: ${geom.name} (${geom.type})`);
+				}
+			}
+		} else if (geomCommand === "add") {
+			const geomType = positionals[3];
+			if (geomType === "wing") {
+				const span = parseNumber(values["span"] as string | undefined, 10);
+				const chord = parseNumber(values["chord"] as string | undefined, 2);
+				const name = positionals[4] || "Wing";
+
+				try {
+					const wingId = await vsp.addWing({
+						name,
+						span,
+						rootChord: chord,
+					});
+					console.log(`Added wing: ${name} (ID: ${wingId.slice(0, 8)})`);
+				} catch (error) {
+					console.error("Error adding wing:", error);
+					process.exit(1);
+				}
+			} else if (geomType === "fuselage") {
+				const length = parseNumber(values["length"] as string | undefined, 10);
+				const diameter = parseNumber(values["diameter"] as string | undefined, 2);
+				const name = positionals[4] || "Fuselage";
+
+				try {
+					const fuseId = await vsp.addFuselage({
+						name,
+						length,
+						diameter,
+					});
+					console.log(`Added fuselage: ${name} (ID: ${fuseId.slice(0, 8)})`);
+				} catch (error) {
+					console.error("Error adding fuselage:", error);
+					process.exit(1);
+				}
+			} else {
+				console.error(`Unknown geometry type: ${geomType}`);
+				console.log("Available: wing, fuselage");
+				process.exit(1);
+			}
+		} else {
+			console.log(`
+VSP Geometry Commands:
+  aerotui vsp geom list                      List geometries in current model
+  aerotui vsp geom add wing <name>           Add wing geometry
+    --span=<meters>                          Wing span (default: 10)
+    --chord=<meters>                         Root chord (default: 2)
+  aerotui vsp geom add fuselage <name>       Add fuselage geometry
+    --length=<meters>                        Fuselage length (default: 10)
+    --diameter=<meters>                      Fuselage diameter (default: 2)
+`);
+		}
+	} else if (subCommand === "status") {
+		// Show OpenVSP status
+		console.log(`\nOpenVSP Status`);
+		console.log("━".repeat(30));
+		console.log(`Executable available: ${status.available ? "Yes" : "No"}`);
+		console.log(`Python API available: ${status.pythonApiAvailable ? "Yes" : "No"}`);
+		console.log(`VSPAERO available: ${status.vspaeroAvailable ? "Yes" : "No"}`);
+		if (status.version) {
+			console.log(`Version: ${status.version}`);
+		}
+		if (status.executablePath) {
+			console.log(`Path: ${status.executablePath}`);
+		}
+	} else {
+		console.log(`
+OpenVSP Commands:
+  aerotui vsp load <file.vsp3>       Load an OpenVSP model
+  aerotui vsp export <format> <out>  Export model (stl, obj, step, iges, dxf, svg)
+  aerotui vsp analyze                Run VSPAERO analysis
+    -a, --alpha <deg>                Angle of attack
+    -M, --mach <number>              Mach number
+  aerotui vsp mass                   Compute mass properties
+  aerotui vsp geom list              List geometries
+  aerotui vsp geom add wing <name>   Add wing geometry
+  aerotui vsp geom add fuselage <n>  Add fuselage geometry
+  aerotui vsp status                 Show OpenVSP availability
+
+Note: OpenVSP Python API must be installed for most commands.
+Install from: https://openvsp.org or run ./scripts/install.sh
+`);
+	}
 } else if (!command) {
 	// Launch TUI directly (requires bun runtime for JSX)
 	await import("../index");

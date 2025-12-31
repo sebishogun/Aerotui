@@ -38,6 +38,7 @@ import {
 	cycleFocusRight,
 	exportAirfoil,
 	exportPolar,
+	fetchBoundaryLayerData,
 	getDisplayPoints,
 	nextTab,
 	openCommandMode,
@@ -94,10 +95,15 @@ function cleanupAndExit(renderer: ReturnType<typeof useRenderer>, code: number):
 	
 	process.exit(code);
 }
+import { ChatTab } from "./tabs/ChatTab";
 import { DesignTab } from "./tabs/DesignTab";
 import { GitTab } from "./tabs/GitTab";
 import { VaultTab } from "./tabs/VaultTab";
+import { VSPTab } from "./tabs/VSPTab";
 import { cleanupTerminalBackground } from "./terminalBackground";
+import { getTheme, setTheme, getPalette } from "../config/theme";
+import { TutorialOverlay, TutorialList } from "./components/TutorialOverlay";
+import { tutorialState, startTutorial, exitTutorial, isTutorialActive, handleTutorialEvent } from "../tutorials/store";
 
 // =============================================================================
 // Analysis Settings Panel
@@ -152,7 +158,7 @@ function AnalysisSettingsPanel() {
 	const enterEditing = () => {
 		setEditing(true);
 		setInputMode(true); // Block global h/l panel navigation
-		setStatusMessage("Edit: j/k select field, h/l adjust, Esc exit");
+		setStatusMessage("Edit: j/k field, h/l adjust, Esc exit");
 	};
 
 	const exitEditing = () => {
@@ -165,6 +171,7 @@ function AnalysisSettingsPanel() {
 	useKeyboard((key) => {
 		// CRITICAL: Block when ANY overlay is open - they handle their own keys
 		if (
+			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
 			state.exportOpen
@@ -310,7 +317,7 @@ function AnalysisSettingsPanel() {
 				);
 				break;
 			case "mach":
-				setMach(Math.max(0, Math.min(0.9, s.Mach + dir * 0.05)));
+				setMach(Math.max(0, Math.min(0.9, s.Mach + dir * 0.01)));
 				break;
 			case "ncrit":
 				setNcrit(Math.max(1, Math.min(14, s.Ncrit + dir)));
@@ -356,7 +363,7 @@ function AnalysisSettingsPanel() {
 			>
 				{isSelected("re") ? ">" : " "} Reynolds:{" "}
 				{formatReynolds(settings().Re)}{" "}
-				{isSelected("re") && editing() ? "←→" : ""}
+				{isSelected("re") && editing() ? "h/l" : ""}
 			</text>
 
 			{/* Alpha range */}
@@ -369,8 +376,8 @@ function AnalysisSettingsPanel() {
 						: "#888888"
 				}
 			>
-				{isSelected("alpha_min") ? ">" : " "} α min: {settings().alphaMin}°{" "}
-				{isSelected("alpha_min") && editing() ? "←→" : ""}
+				{isSelected("alpha_min") ? ">" : " "} alpha min: {settings().alphaMin}deg{" "}
+				{isSelected("alpha_min") && editing() ? "h/l" : ""}
 			</text>
 			<text
 				fg={
@@ -381,8 +388,8 @@ function AnalysisSettingsPanel() {
 						: "#888888"
 				}
 			>
-				{isSelected("alpha_max") ? ">" : " "} α max: {settings().alphaMax}°{" "}
-				{isSelected("alpha_max") && editing() ? "←→" : ""}
+				{isSelected("alpha_max") ? ">" : " "} alpha max: {settings().alphaMax}deg{" "}
+				{isSelected("alpha_max") && editing() ? "h/l" : ""}
 			</text>
 			<text
 				fg={
@@ -393,8 +400,8 @@ function AnalysisSettingsPanel() {
 						: "#888888"
 				}
 			>
-				{isSelected("alpha_step") ? ">" : " "} α step: {settings().alphaStep}°{" "}
-				{isSelected("alpha_step") && editing() ? "←→" : ""}
+				{isSelected("alpha_step") ? ">" : " "} alpha step: {settings().alphaStep}deg{" "}
+				{isSelected("alpha_step") && editing() ? "h/l" : ""}
 			</text>
 
 			{/* Mach */}
@@ -404,7 +411,7 @@ function AnalysisSettingsPanel() {
 				}
 			>
 				{isSelected("mach") ? ">" : " "} Mach: {settings().Mach.toFixed(2)}{" "}
-				{isSelected("mach") && editing() ? "←→" : ""}
+				{isSelected("mach") && editing() ? "h/l" : ""}
 			</text>
 
 			{/* Ncrit */}
@@ -414,7 +421,7 @@ function AnalysisSettingsPanel() {
 				}
 			>
 				{isSelected("ncrit") ? ">" : " "} Ncrit: {settings().Ncrit}{" "}
-				{isSelected("ncrit") && editing() ? "←→" : ""}
+				{isSelected("ncrit") && editing() ? "h/l" : ""}
 			</text>
 
 			<box flexGrow={1} />
@@ -561,6 +568,7 @@ function AnalysisTab() {
 	useKeyboard((key) => {
 		// Block when any overlay is open
 		if (
+			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
 			state.exportOpen
@@ -654,8 +662,8 @@ function AnalysisTab() {
 					<Show when={polarInfo()}>
 						<text fg="#888888">
 							Re={polar()?.Re.toExponential(0)} M={polar()?.Mach} Ncrit=
-							{polar()?.Ncrit} | α={polarInfo()?.firstAlpha}° to{" "}
-							{polarInfo()?.lastAlpha}° |{settings().engine}
+							{polar()?.Ncrit} | alpha={polarInfo()?.firstAlpha}deg to{" "}
+							{polarInfo()?.lastAlpha}deg |{settings().engine}
 						</text>
 						<box height={1} />
 
@@ -693,14 +701,14 @@ function AnalysisTab() {
 						<text fg="#555555">3. Press 'p' to generate polar</text>
 						<box height={2} />
 						<text fg="#666666">Current settings:</text>
-						<text fg="#555555">• Engine: {settings().engine}</text>
-						<text fg="#555555">• Re: {settings().Re.toExponential(0)}</text>
+						<text fg="#555555">- Engine: {settings().engine}</text>
+						<text fg="#555555">- Re: {settings().Re.toExponential(0)}</text>
 						<text fg="#555555">
-							• Viscous: {settings().viscous ? "Yes" : "No"}
+							- Viscous: {settings().viscous ? "Yes" : "No"}
 						</text>
 						<text fg="#555555">
-							• Alpha: {settings().alphaMin}° to {settings().alphaMax}° (Δ
-							{settings().alphaStep}°)
+							- Alpha: {settings().alphaMin}deg to {settings().alphaMax}deg (step
+							{settings().alphaStep}deg)
 						</text>
 					</Show>
 				</Show>
@@ -775,19 +783,19 @@ function AnalysisTab() {
 						<text fg="#ffffff">CL_max: {polarInfo()?.CLmax.toFixed(3)}</text>
 						<text fg="#888888">
 							{" "}
-							at α = {polarInfo()?.CLmaxAlpha.toFixed(1)}°
+							at alpha = {polarInfo()?.CLmaxAlpha.toFixed(1)}deg
 						</text>
 						<box height={1} />
 						<text fg="#ffffff">L/D_max: {polarInfo()?.LDmax.toFixed(1)}</text>
 						<text fg="#888888">
 							{" "}
-							at α = {polarInfo()?.LDmaxAlpha.toFixed(1)}°
+							at alpha = {polarInfo()?.LDmaxAlpha.toFixed(1)}deg
 						</text>
 						<text fg="#888888"> CL = {polarInfo()?.LDmaxCL.toFixed(3)}</text>
 						<box height={1} />
 						<text fg="#ffffff">CD_min: {polarInfo()?.CDmin.toFixed(5)}</text>
 						<box height={1} />
-						<text fg="#ffffff">α_0: {polarInfo()?.alpha0.toFixed(2)}°</text>
+						<text fg="#ffffff">alpha_0: {polarInfo()?.alpha0.toFixed(2)}deg</text>
 						<box height={1} />
 						<text fg="#666666">Source: {polar()?.source}</text>
 						<text fg="#666666">Points: {polarInfo()?.pointCount}</text>
@@ -812,7 +820,7 @@ function AnalysisTab() {
 				<Show when={viewMode() === "compare"}>
 					<Show when={polar()}>
 						<text fg={POLAR_COLORS[0]} attributes={TextAttributes.BOLD}>
-							● {polar()?.airfoil.name}
+							* {polar()?.airfoil.name}
 						</text>
 						<text fg="#555555">  (current)</text>
 					</Show>
@@ -821,7 +829,7 @@ function AnalysisTab() {
 						{(cp, i) => (
 							<box flexDirection="column">
 								<text fg={POLAR_COLORS[(i() + 1) % POLAR_COLORS.length]}>
-									● {cp.airfoil.name}
+									* {cp.airfoil.name}
 								</text>
 								<text fg="#555555">
 									{"  "}Re={formatReynolds(cp.Re)}
@@ -869,40 +877,9 @@ function AnalysisTab() {
 }
 
 // DesignTab is now imported from './tabs/DesignTab'
+// ChatTab is now imported from './tabs/ChatTab'
 
-// VSPTab removed - replaced with VaultTab for polar storage
-
-function ChatTab() {
-	return {
-		browser: (
-			<box padding={1}>
-				<text fg="#888888">Chat history</text>
-			</box>
-		),
-		main: (
-			<box padding={2} flexDirection="column">
-				<text fg="#00ff00" attributes={TextAttributes.BOLD}>
-					AI Chat Panel
-				</text>
-				<box height={1} />
-				<text fg="#888888">Interact with AI assistant</text>
-				<box height={2} />
-				<text fg="#666666">Capabilities:</text>
-				<text fg="#555555">• Natural language commands</text>
-				<text fg="#555555">• Design recommendations</text>
-				<text fg="#555555">• Results explanation</text>
-				<text fg="#555555">• MCP server integration</text>
-				<box height={2} />
-				<text fg="#444444">[Configure API key to enable]</text>
-			</box>
-		),
-		results: (
-			<box padding={1}>
-				<text fg="#888888">Context & tools</text>
-			</box>
-		),
-	};
-}
+// VSPTab provides OpenVSP 3D aircraft geometry integration
 
 // =============================================================================
 // Tab Content Selector
@@ -920,6 +897,8 @@ function getTabContent(tabId: TabId) {
 			return DesignTab();
 		case "vault":
 			return VaultTab();
+		case "vsp":
+			return VSPTab();
 		case "git":
 			return GitTab();
 		case "chat":
@@ -935,6 +914,7 @@ function getTabContent(tabId: TabId) {
 
 export function App() {
 	const renderer = useRenderer();
+	const [tutorialListOpen, setTutorialListOpen] = createSignal(false);
 
 	onMount(() => {
 		// Set up renderer options
@@ -945,6 +925,14 @@ export function App() {
 	useKeyboard((key) => {
 		// Handle escape to close overlays
 		if (key.name === "escape") {
+			if (tutorialListOpen()) {
+				setTutorialListOpen(false);
+				return;
+			}
+			if (isTutorialActive()) {
+				exitTutorial();
+				return;
+			}
 			if (state.commandModeOpen) {
 				closeCommandMode();
 				return;
@@ -964,14 +952,29 @@ export function App() {
 			}
 		}
 
-		// Don't process other keys when overlays are open
+		// Don't process other keys when overlays are open (excluding tutorial)
+		// This prevents key events from leaking to underlying views
 		if (
 			state.commandModeOpen ||
 			state.helpOpen ||
 			state.settingsOpen ||
-			state.exportOpen
+			state.exportOpen ||
+			tutorialListOpen()
 		) {
 			return;
+		}
+
+		// Tutorial mode - send events to tutorial system but DON'T block normal key handling
+		// This allows actions like 'a' (analyze), '/' (search), etc. to work during tutorial
+		if (isTutorialActive()) {
+			// Send key to tutorial system for trigger matching (may advance tutorial)
+			handleTutorialEvent({
+				type: "key",
+				key: key.name,
+				ctrl: key.ctrl,
+				shift: key.shift,
+			});
+			// Don't return - let keys fall through to normal handlers so actions work
 		}
 
 		// Block panel navigation during input mode (e.g., search)
@@ -991,9 +994,12 @@ export function App() {
 					setActiveTab("vault");
 					return;
 				case "5":
-					setActiveTab("git");
+					setActiveTab("vsp");
 					return;
 				case "6":
+					setActiveTab("git");
+					return;
+				case "7":
 					setActiveTab("chat");
 					return;
 				case "tab":
@@ -1007,6 +1013,12 @@ export function App() {
 			if (key.sequence === ":") {
 				openCommandMode();
 			}
+			return;
+		}
+
+		// Help toggle - check sequence for shifted '?' character
+		if (key.sequence === "?") {
+			toggleHelp();
 			return;
 		}
 
@@ -1025,9 +1037,12 @@ export function App() {
 				setActiveTab("vault");
 				break;
 			case "5":
-				setActiveTab("git");
+				setActiveTab("vsp");
 				break;
 			case "6":
+				setActiveTab("git");
+				break;
+			case "7":
 				setActiveTab("chat");
 				break;
 			case "tab":
@@ -1048,11 +1063,6 @@ export function App() {
 				if (!key.ctrl) cycleFocusRight();
 				break;
 
-			// Help
-			case "?":
-				toggleHelp();
-				break;
-
 			// Command mode (vim-style :)
 			case ":":
 				openCommandMode();
@@ -1062,6 +1072,13 @@ export function App() {
 			case "s":
 				if (key.ctrl) {
 					openSettings();
+				}
+				break;
+
+			// Tutorial selector
+			case "t":
+				if (!key.ctrl && !key.shift) {
+					setTutorialListOpen(true);
 				}
 				break;
 
@@ -1156,7 +1173,7 @@ export function App() {
 				if (state.selectedAirfoil) {
 					const alpha = state.currentResult?.alpha ?? 5;
 					const Re = state.analysisSettings.Re;
-					setStatusMessage(`Opening XFOIL Cp plot (α=${alpha}°)...`);
+					setStatusMessage(`Opening XFOIL Cp plot (alpha=${alpha}deg)...`);
 					showCpPlot(state.selectedAirfoil, alpha, Re, {
 						Mach: state.analysisSettings.Mach,
 						Ncrit: state.analysisSettings.Ncrit,
@@ -1191,11 +1208,18 @@ export function App() {
 						{ Mach: settings.Mach, Ncrit: settings.Ncrit, showAllPlots: true },
 					)
 						.then(() => {
-							setStatusMessage("XFOIL polar plots open (CL-CD, CL-α, CM-α)");
+							setStatusMessage("XFOIL polar plots open (CL-CD, CL-a, CM-a)");
 						})
 						.catch((err) => {
 							setStatusMessage(`XFOIL error: ${err.message}`);
 						});
+				}
+				break;
+			case "B":
+				// Shift+B: Boundary layer analysis
+				if (key.shift && state.selectedAirfoil) {
+					const alpha = state.currentResult?.alpha ?? 5;
+					fetchBoundaryLayerData(alpha);
 				}
 				break;
 		}
@@ -1204,6 +1228,14 @@ export function App() {
 		if (key.ctrl && key.name === "c") {
 			closeXfoilGraphics(); // Clean up XFOIL graphics window
 			cleanupAndExit(renderer, 0);
+		}
+
+		// Ctrl+T to toggle theme (dark/light)
+		if (key.ctrl && key.name === "t") {
+			const current = getTheme();
+			const newMode = current.mode === "dark" ? "light" : "dark";
+			setTheme(newMode);
+			setStatusMessage(`Theme: ${newMode} mode`);
 		}
 
 	});
@@ -1239,6 +1271,17 @@ export function App() {
 				<CommandMode
 					onClose={closeCommandMode}
 					onQuit={() => cleanupAndExit(renderer, 0)}
+				/>
+			</Show>
+			{/* Tutorial overlays */}
+			<TutorialOverlay />
+			<Show when={tutorialListOpen()}>
+				<TutorialList
+					onSelect={(tutorialId) => {
+						setTutorialListOpen(false);
+						startTutorial(tutorialId);
+					}}
+					onClose={() => setTutorialListOpen(false)}
 				/>
 			</Show>
 		</>
