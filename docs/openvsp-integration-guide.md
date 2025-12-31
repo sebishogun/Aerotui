@@ -25,14 +25,95 @@ sudo dpkg -i OpenVSP-3.38.0-Ubuntu-22.04_amd64.deb
 sudo apt-get install -f  # Install dependencies
 ```
 
-### Build from Source
+### Build from Source (Recommended for Python API)
+
+Building from source is required to get the Python API working correctly.
+
+#### System Requirements
+
+**Arch Linux:**
 ```bash
-git clone https://github.com/OpenVSP/OpenVSP.git
-cd OpenVSP
-mkdir build && cd build
-cmake .. -DCMAKE_BUILD_TYPE=Release
+sudo pacman -S cmake gcc swig python mesa glew libglvnd libxml2 cminpack eigen glm fltk
+```
+
+**Ubuntu/Debian:**
+```bash
+sudo apt install cmake g++ swig python3-dev libfltk1.3-dev libglew-dev \
+  libglm-dev libeigen3-dev libcminpack-dev libxml2-dev
+```
+
+#### CMake Version Note
+
+OpenVSP requires CMake 3.24+. If your system has CMake 4.x, you may need to add
+`-DCMAKE_POLICY_VERSION_MINIMUM=3.5` to work around compatibility issues with bundled libraries.
+
+#### Build Steps
+
+```bash
+# Clone OpenVSP
+git clone https://github.com/OpenVSP/OpenVSP.git /tmp/OpenVSP
+cd /tmp/OpenVSP
+
+# Create build directory using SuperProject (recommended)
+mkdir build-libs && cd build-libs
+
+# Configure with Python support
+# Note: Replace Python paths with your actual Python installation
+cmake ../SuperProject \
+  -DCMAKE_C_COMPILER=/usr/bin/gcc \
+  -DCMAKE_CXX_COMPILER=/usr/bin/g++ \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX=$HOME/.local \
+  -DPYTHON_EXECUTABLE=$(which python3) \
+  -DPYTHON_LIBRARY=$(python3-config --prefix)/lib/libpython3.so \
+  -DPYTHON_INCLUDE_DIR=$(python3 -c "import sysconfig; print(sysconfig.get_path('include'))")
+
+# Build (takes 10-30 minutes)
 make -j$(nproc)
-sudo make install
+
+# Install binaries
+make install
+```
+
+#### Installing Python Packages
+
+The Python packages must be installed in dependency order:
+
+```bash
+BUILD_DIR=/tmp/OpenVSP/build-libs/OpenVSP-prefix/src/OpenVSP-build/python_pseudo
+
+# 1. Install utilities (base dependency)
+cd $BUILD_DIR/utilities && pip install .
+
+# 2. Install openvsp_config
+cd $BUILD_DIR/openvsp_config && pip install .
+
+# 3. Install degen_geom
+cd $BUILD_DIR/degen_geom && pip install .
+
+# 4. Install openvsp (main package)
+cd $BUILD_DIR/openvsp && pip install .
+```
+
+#### Verify Installation
+
+```bash
+# Test Python import
+python3 -c "import openvsp as vsp; print('OpenVSP version:', vsp.GetVSPVersion())"
+
+# Test binaries
+vsp --version
+vspaero --version
+```
+
+#### Symlink Binaries (if not using make install)
+
+```bash
+VSP_PKG=/tmp/OpenVSP/build-libs/OpenVSP-prefix/src/OpenVSP-build/_CPack_Packages/Linux/ZIP/OpenVSP-*/
+
+ln -sf $VSP_PKG/vsp ~/.local/bin/vsp
+ln -sf $VSP_PKG/vspaero ~/.local/bin/vspaero
+ln -sf $VSP_PKG/vspscript ~/.local/bin/vspscript
 ```
 
 ## Verifying Installation
