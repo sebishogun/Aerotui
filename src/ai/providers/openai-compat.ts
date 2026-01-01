@@ -7,11 +7,19 @@ import type { AIProvider, ProviderConfig, ProviderType } from "./types";
 import type { ChatMessage, ChatContext, StreamCallbacks } from "../client";
 import { formatContext, SYSTEM_PROMPT } from "../client";
 
-// Default URLs for different providers
+// Default URLs for different providers (primary)
 const DEFAULT_URLS: Record<string, string> = {
 	ollama: "http://localhost:11434",
 	llamacpp: "http://localhost:8080",
 	lmstudio: "http://localhost:1234",
+	vllm: "http://localhost:8000",
+};
+
+// Alternative ports to check for each provider
+const ALTERNATIVE_PORTS: Record<string, number[]> = {
+	llamacpp: [9999, 8081, 8888],
+	lmstudio: [1235, 8080],
+	vllm: [8001, 8080],
 };
 
 // Provider display names
@@ -19,6 +27,7 @@ const PROVIDER_NAMES: Record<string, string> = {
 	ollama: "Ollama",
 	llamacpp: "llama.cpp",
 	lmstudio: "LM Studio",
+	vllm: "vLLM",
 };
 
 export class OpenAICompatibleProvider implements AIProvider {
@@ -45,28 +54,76 @@ export class OpenAICompatibleProvider implements AIProvider {
 	}
 
 	async isAvailable(): Promise<boolean> {
+		// Try the configured URL first
+		if (await this.checkUrl(this.baseUrl)) {
+			return true;
+		}
+
+		// Try alternative ports for this provider type
+		const altPorts = ALTERNATIVE_PORTS[this.type] || [];
+		for (const port of altPorts) {
+			const altUrl = `http://localhost:${port}`;
+			if (await this.checkUrl(altUrl)) {
+				// Update baseUrl to the working one
+				this.baseUrl = altUrl;
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Check if a URL is responding
+	 */
+	private async checkUrl(url: string): Promise<boolean> {
+		// Try /health endpoint first (llama.cpp uses this)
 		try {
-			// Try to connect to the API
-			const response = await fetch(`${this.baseUrl}/v1/models`, {
+			const healthResponse = await fetch(`${url}/health`, {
 				method: "GET",
 				signal: AbortSignal.timeout(2000),
 			});
-			return response.ok;
-		} catch {
-			// For Ollama, try the native API endpoint
-			if (this.type === "ollama") {
-				try {
-					const response = await fetch(`${this.baseUrl}/api/tags`, {
-						method: "GET",
-						signal: AbortSignal.timeout(2000),
-					});
-					return response.ok;
-				} catch {
-					return false;
-				}
+			if (healthResponse.ok) {
+				return true;
 			}
-			return false;
+		} catch {
+			// Continue to try other endpoints
 		}
+
+		// Try /v1/models (OpenAI-compatible)
+		try {
+			const response = await fetch(`${url}/v1/models`, {
+				method: "GET",
+				signal: AbortSignal.timeout(2000),
+			});
+			if (response.ok) {
+				return true;
+			}
+		} catch {
+			// Continue to try other endpoints
+		}
+
+		// For Ollama, try the native API endpoint
+		if (this.type === "ollama") {
+			try {
+				const response = await fetch(`${url}/api/tags`, {
+					method: "GET",
+					signal: AbortSignal.timeout(2000),
+				});
+				return response.ok;
+			} catch {
+				return false;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Get the discovered/configured base URL
+	 */
+	getBaseUrl(): string {
+		return this.baseUrl;
 	}
 
 	async streamChat(

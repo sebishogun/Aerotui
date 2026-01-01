@@ -40,6 +40,16 @@ import type {
 	ExportFormat,
 } from "../../integrations/openvsp/types";
 import {
+	getDependencyReport,
+	checkContainerRuntime,
+	installDependencies,
+	checkDocker,
+	pullImage,
+	type DependencyReport,
+	type DependencyStatus,
+	type DockerConfig,
+} from "../../integrations/deps";
+import {
 	setStatusMessage,
 	setTabKeyLocal,
 	state,
@@ -50,7 +60,7 @@ import { isTutorialActive } from "../../tutorials/store";
 // Types
 // =============================================================================
 
-type VSPView = "status" | "install" | "model" | "create" | "analyze" | "export";
+type VSPView = "status" | "install" | "deps" | "model" | "create" | "analyze" | "export";
 type CreateMode = "wing" | "fuselage" | "demo";
 type InstallTarget = "vsp" | "python" | "all";
 
@@ -262,6 +272,204 @@ function InstallView(props: {
 }
 
 // =============================================================================
+// Dependencies View
+// =============================================================================
+
+function DepsView(props: {
+	depsReport: DependencyReport | null;
+	dockerConfig: DockerConfig | null;
+	loading: boolean;
+	installing: boolean;
+	selectedIdx: number;
+	onRefresh: () => void;
+	onInstall: (deps: string[]) => void;
+	onPullDocker: () => void;
+	onSelectIdx: (idx: number) => void;
+}) {
+	const missingDeps = createMemo(() => {
+		if (!props.depsReport) return [];
+		return props.depsReport.missing.filter(d => d.category === "runtime");
+	});
+
+	const buildDeps = createMemo(() => {
+		if (!props.depsReport) return [];
+		return props.depsReport.missing.filter(d => d.category === "build");
+	});
+
+	const options = createMemo(() => {
+		const opts: { key: string; label: string; action: () => void }[] = [];
+
+		// Install missing runtime deps
+		const missing = missingDeps();
+		if (missing.length > 0) {
+			opts.push({
+				key: "install-runtime",
+				label: `Install ${missing.length} missing runtime deps`,
+				action: () => props.onInstall(missing.map(d => d.name)),
+			});
+		}
+
+		// Install build deps
+		const build = buildDeps();
+		if (build.length > 0) {
+			opts.push({
+				key: "install-build",
+				label: `Install ${build.length} build dependencies`,
+				action: () => props.onInstall(build.map(d => d.name)),
+			});
+		}
+
+		// Docker option
+		if (props.dockerConfig?.available) {
+			opts.push({
+				key: "docker-pull",
+				label: "Pull Docker image (fallback)",
+				action: props.onPullDocker,
+			});
+		}
+
+		// Refresh option
+		opts.push({
+			key: "refresh",
+			label: "Refresh status",
+			action: props.onRefresh,
+		});
+
+		return opts;
+	});
+
+	useKeyboard((key) => {
+		if (
+			state.commandModeOpen ||
+			state.settingsOpen ||
+			state.helpOpen ||
+			state.exportOpen
+		)
+			return;
+
+		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
+
+		if (props.installing) return;
+
+		const opts = options();
+		switch (key.name) {
+			case "j":
+			case "down":
+				props.onSelectIdx(Math.min(props.selectedIdx + 1, opts.length - 1));
+				break;
+			case "k":
+			case "up":
+				props.onSelectIdx(Math.max(props.selectedIdx - 1, 0));
+				break;
+			case "return":
+				opts[props.selectedIdx]?.action();
+				break;
+			case "r":
+				props.onRefresh();
+				break;
+		}
+	});
+
+	const DepItem = (dep: DependencyStatus) => (
+		<box>
+			<text fg={dep.installed ? "#00ff88" : "#ff4444"}>
+				{dep.installed ? "✓" : "✗"}
+			</text>
+			<text fg="#ffffff"> {dep.displayName}</text>
+			<Show when={dep.version}>
+				<text fg="#666666"> ({dep.version})</text>
+			</Show>
+			<Show when={!dep.installed}>
+				<text fg="#888888"> - {dep.description}</text>
+			</Show>
+		</box>
+	);
+
+	return (
+		<box padding={1} flexDirection="column">
+			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+				System Dependencies
+			</text>
+			<box height={1} />
+
+			<Show when={props.loading}>
+				<text fg="#ffaa00">Checking dependencies...</text>
+			</Show>
+
+			<Show when={!props.loading && props.depsReport}>
+				{/* Platform Info */}
+				<text fg="#888888">
+					Platform: {props.depsReport!.platform.os} ({props.depsReport!.platform.distro || "unknown"})
+				</text>
+				<text fg="#888888">
+					Package Manager: {props.depsReport!.platform.packageManager.name}
+				</text>
+				<box height={1} />
+
+				{/* Runtime Dependencies */}
+				<text fg="#ffffff" attributes={TextAttributes.BOLD}>Runtime:</text>
+				<DepItem {...props.depsReport!.dependencies.xfoil} />
+				<DepItem {...props.depsReport!.dependencies.xfonts} />
+				<DepItem {...props.depsReport!.dependencies.openvsp} />
+				<DepItem {...props.depsReport!.dependencies.openvspPythonApi} />
+				<DepItem {...props.depsReport!.dependencies.vspaero} />
+				<DepItem {...props.depsReport!.dependencies.python} />
+				<box height={1} />
+
+				{/* Build Tools */}
+				<text fg="#ffffff" attributes={TextAttributes.BOLD}>Build Tools:</text>
+				<DepItem {...props.depsReport!.dependencies.cmake} />
+				<DepItem {...props.depsReport!.dependencies.swig} />
+				<box height={1} />
+
+				{/* Container Runtime */}
+				<text fg="#ffffff" attributes={TextAttributes.BOLD}>Container (Fallback):</text>
+				<DepItem {...props.depsReport!.dependencies.docker} />
+				<DepItem {...props.depsReport!.dependencies.podman} />
+				<box height={1} />
+
+				{/* Summary */}
+				<Show when={props.depsReport!.allRequiredInstalled}>
+					<text fg="#00ff88">✓ All required dependencies installed!</text>
+				</Show>
+				<Show when={!props.depsReport!.allRequiredInstalled}>
+					<text fg="#ff4444">
+						✗ {props.depsReport!.missingRequired.length} required deps missing
+					</text>
+				</Show>
+				<box height={1} />
+
+				{/* Actions */}
+				<Show when={!props.installing}>
+					<text fg="#888888">Actions:</text>
+					<For each={options()}>
+						{(opt, idx) => (
+							<box>
+								<text
+									fg={idx() === props.selectedIdx ? "#00ff88" : "#ffffff"}
+									attributes={idx() === props.selectedIdx ? TextAttributes.BOLD : 0}
+								>
+									{idx() === props.selectedIdx ? ">" : " "} {opt.label}
+								</text>
+							</box>
+						)}
+					</For>
+				</Show>
+
+				<Show when={props.installing}>
+					<text fg="#ffaa00">Installing dependencies...</text>
+					<text fg="#666666">Enter password if prompted</text>
+				</Show>
+			</Show>
+
+			<Show when={!props.loading && !props.depsReport}>
+				<text fg="#888888">Press 'r' to check dependencies</text>
+			</Show>
+		</box>
+	);
+}
+
+// =============================================================================
 // Browser Panel (Left) - Now with j/k navigation
 // =============================================================================
 
@@ -285,6 +493,9 @@ function BrowserPanel(props: {
 		if (!props.status?.available || !props.status?.pythonApiAvailable) {
 			base.push({ key: "install", label: "Install", shortcut: "i" });
 		}
+
+		// Always show deps view for checking/installing dependencies
+		base.push({ key: "deps", label: "Dependencies", shortcut: "d" });
 
 		base.push(
 			{ key: "model", label: "Model", shortcut: "m" },
@@ -330,6 +541,9 @@ function BrowserPanel(props: {
 				if (!props.status?.available || !props.status?.pythonApiAvailable) {
 					props.onViewChange("install");
 				}
+				break;
+			case "d":
+				props.onViewChange("deps");
 				break;
 			case "m":
 				props.onViewChange("model");
@@ -1148,6 +1362,13 @@ export function VSPTab() {
 	const [installProgress, setInstallProgress] = createSignal<InstallProgress | null>(null);
 	const [installer, setInstaller] = createSignal<VSPInstaller | null>(null);
 
+	// Dependency checker state
+	const [depsReport, setDepsReport] = createSignal<DependencyReport | null>(null);
+	const [dockerConfig, setDockerConfig] = createSignal<DockerConfig | null>(null);
+	const [depsOptionIdx, setDepsOptionIdx] = createSignal(0);
+	const [installingDeps, setInstallingDeps] = createSignal(false);
+	const [depsLoading, setDepsLoading] = createSignal(false);
+
 	// Load status on mount
 	onMount(async () => {
 		setLoading(true);
@@ -1248,6 +1469,90 @@ export function VSPTab() {
 		setInstallProgress(null);
 		setStatusMessage("Installation cancelled");
 	};
+
+	// Dependency checker handlers
+	const refreshDeps = async () => {
+		setDepsLoading(true);
+		setStatusMessage("Checking system dependencies...");
+		try {
+			const report = getDependencyReport();
+			setDepsReport(report);
+
+			const docker = checkDocker();
+			setDockerConfig(docker);
+
+			if (report.allRequiredInstalled) {
+				setStatusMessage("All dependencies installed");
+			} else {
+				setStatusMessage(`${report.missingRequired.length} required dependencies missing`);
+			}
+		} catch (err) {
+			setStatusMessage(`Dependency check failed: ${err}`);
+		} finally {
+			setDepsLoading(false);
+		}
+	};
+
+	const handleInstallDeps = async (deps: string[]) => {
+		if (deps.length === 0) return;
+
+		setInstallingDeps(true);
+		setStatusMessage(`Installing ${deps.length} dependencies...`);
+
+		try {
+			const result = await installDependencies(deps, {
+				onProgress: (msg) => setStatusMessage(msg),
+			});
+
+			if (result.success) {
+				setStatusMessage("Dependencies installed successfully!");
+				// Refresh to update status
+				await refreshDeps();
+				// Also refresh VSP status in case OpenVSP was installed
+				await refreshStatus();
+			} else {
+				setStatusMessage(`Install failed: ${result.error}`);
+			}
+		} catch (err) {
+			setStatusMessage(`Install error: ${err}`);
+		} finally {
+			setInstallingDeps(false);
+		}
+	};
+
+	const handlePullDocker = async () => {
+		const config = dockerConfig();
+		if (!config?.available) {
+			setStatusMessage("No container runtime available");
+			return;
+		}
+
+		setInstallingDeps(true);
+		setStatusMessage("Pulling AeroTUI Docker image...");
+
+		try {
+			const result = await pullImage(config, {
+				onProgress: (msg) => setStatusMessage(msg),
+			});
+
+			if (result.success) {
+				setStatusMessage("Docker image ready - can use containerized tools");
+			} else {
+				setStatusMessage(`Pull failed: ${result.error}`);
+			}
+		} catch (err) {
+			setStatusMessage(`Docker error: ${err}`);
+		} finally {
+			setInstallingDeps(false);
+		}
+	};
+
+	// Auto-load deps when navigating to deps view
+	createEffect(() => {
+		if (view() === "deps" && depsReport() === null && !depsLoading()) {
+			refreshDeps();
+		}
+	});
 
 	const handleCreateWing = async (params: WingParams) => {
 		setCreating(true);
@@ -1418,6 +1723,19 @@ export function VSPTab() {
 					onCancel={handleCancelInstall}
 					selectedOption={installOptionIdx()}
 					onSelectOption={setInstallOptionIdx}
+				/>
+			</Show>
+			<Show when={view() === "deps"}>
+				<DepsView
+					depsReport={depsReport()}
+					dockerConfig={dockerConfig()}
+					loading={depsLoading()}
+					installing={installingDeps()}
+					selectedIdx={depsOptionIdx()}
+					onRefresh={refreshDeps}
+					onInstall={handleInstallDeps}
+					onPullDocker={handlePullDocker}
+					onSelectIdx={setDepsOptionIdx}
 				/>
 			</Show>
 			<Show when={view() === "model"}>

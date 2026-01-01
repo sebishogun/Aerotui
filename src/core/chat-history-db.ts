@@ -1,0 +1,487 @@
+/**
+ * SQLite-based Chat History Manager
+ *
+ * Persists chat sessions to ~/.aerotui/chat.db
+ * Features:
+ * - SQLite storage for reliability and querying
+ * - Auto-generated chat names via LLM
+ * - Provider tracking
+ * - Full message history with timestamps
+ */
+
+import { Database } from "bun:sqlite";
+import { join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import type { ChatMessage } from "../ai/client";
+import { getConfigDir } from "../integrations/ai-cli/context";
+
+// =============================================================================
+// Constants
+// =============================================================================
+
+const DB_FILENAME = "chat.db";
+const SCHEMA_VERSION = 1;
+
+// =============================================================================
+// Types
+// =============================================================================
+
+export interface ChatSession {
+	id: number;
+	name: string;
+	provider: string | null;
+	model: string | null;
+	createdAt: Date;
+	updatedAt: Date;
+	messageCount: number;
+}
+
+export interface ChatMessageRecord {
+	id: number;
+	sessionId: number;
+	role: "user" | "assistant" | "system";
+	content: string;
+	timestamp: Date;
+}
+
+interface SessionRow {
+	id: number;
+	name: string;
+	provider: string | null;
+	model: string | null;
+	created_at: string;
+	updated_at: string;
+}
+
+interface MessageRow {
+	id: number;
+	session_id: number;
+	role: string;
+	content: string;
+	timestamp: string;
+}
+
+interface CountRow {
+	count: number;
+}
+
+// =============================================================================
+// Database Schema
+// =============================================================================
+
+const SCHEMA_SQL = `
+-- Chat sessions table
+CREATE TABLE IF NOT EXISTS chat_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL DEFAULT 'New Chat',
+    provider TEXT,
+    model TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Chat messages table
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
+    content TEXT NOT NULL,
+    timestamp TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE
+);
+
+-- Indexes for fast lookups
+CREATE INDEX IF NOT EXISTS idx_messages_session ON chat_messages(session_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_updated ON chat_sessions(updated_at DESC);
+
+-- Schema version tracking
+CREATE TABLE IF NOT EXISTS schema_version (
+    version INTEGER PRIMARY KEY
+);
+`;
+
+// =============================================================================
+// Chat History Database Manager
+// =============================================================================
+
+export class ChatHistoryDB {
+	private db: Database;
+	private dbPath: string;
+
+	constructor() {
+		const configDir = getConfigDir();
+		if (!existsSync(configDir)) {
+			mkdirSync(configDir, { recursive: true });
+		}
+
+		this.dbPath = join(configDir, DB_FILENAME);
+		this.db = new Database(this.dbPath);
+
+		// Enable foreign keys and WAL mode for better performance
+		this.db.run("PRAGMA foreign_keys = ON");
+		this.db.run("PRAGMA journal_mode = WAL");
+
+		this.initSchema();
+	}
+
+	private initSchema(): void {
+		// Check current schema version
+		try {
+			const row = this.db.query("SELECT version FROM schema_version LIMIT 1").get() as { version: number } | null;
+			if (row && row.version >= SCHEMA_VERSION) {
+				return; // Schema is up to date
+			}
+		} catch {
+			// Table doesn't exist, create schema
+		}
+
+		// Apply schema
+		this.db.run(SCHEMA_SQL);
+
+		// Update schema version
+		this.db.run("INSERT OR REPLACE INTO schema_version (version) VALUES (" + SCHEMA_VERSION + ")");
+	}
+
+	// =========================================================================
+	// Session Management
+	// =========================================================================
+
+	/**
+	 * Create a new chat session
+	 */
+	createSession(options?: {
+		name?: string;
+		provider?: string;
+		model?: string;
+	}): number {
+		const stmt = this.db.prepare(
+			"INSERT INTO chat_sessions (name, provider, model) VALUES (?, ?, ?)"
+		);
+
+		const result = stmt.run(
+			options?.name || "New Chat",
+			options?.provider || null,
+			options?.model || null
+		);
+
+		return Number(result.lastInsertRowid);
+	}
+
+	/**
+	 * Update session name (for auto-naming)
+	 */
+	updateSessionName(sessionId: number, name: string): void {
+		this.db.prepare(
+			"UPDATE chat_sessions SET name = ?, updated_at = datetime('now') WHERE id = ?"
+		).run(name, sessionId);
+	}
+
+	/**
+	 * Update session provider/model
+	 */
+	updateSessionProvider(sessionId: number, provider: string, model?: string): void {
+		this.db.prepare(
+			"UPDATE chat_sessions SET provider = ?, model = ?, updated_at = datetime('now') WHERE id = ?"
+		).run(provider, model || null, sessionId);
+	}
+
+	/**
+	 * Get a session by ID
+	 */
+	getSession(sessionId: number): ChatSession | null {
+		const row = this.db.prepare(`
+			SELECT s.*, COUNT(m.id) as message_count
+			FROM chat_sessions s
+			LEFT JOIN chat_messages m ON s.id = m.session_id
+			WHERE s.id = ?
+			GROUP BY s.id
+		`).get(sessionId) as (SessionRow & { message_count: number }) | null;
+
+		if (!row) return null;
+
+		return {
+			id: row.id,
+			name: row.name,
+			provider: row.provider,
+			model: row.model,
+			createdAt: new Date(row.created_at),
+			updatedAt: new Date(row.updated_at),
+			messageCount: row.message_count,
+		};
+	}
+
+	/**
+	 * List all sessions (most recent first)
+	 */
+	listSessions(limit = 50, offset = 0): ChatSession[] {
+		const rows = this.db.prepare(`
+			SELECT s.*, COUNT(m.id) as message_count
+			FROM chat_sessions s
+			LEFT JOIN chat_messages m ON s.id = m.session_id
+			GROUP BY s.id
+			ORDER BY s.updated_at DESC
+			LIMIT ? OFFSET ?
+		`).all(limit, offset) as (SessionRow & { message_count: number })[];
+
+		return rows.map(row => ({
+			id: row.id,
+			name: row.name,
+			provider: row.provider,
+			model: row.model,
+			createdAt: new Date(row.created_at),
+			updatedAt: new Date(row.updated_at),
+			messageCount: row.message_count,
+		}));
+	}
+
+	/**
+	 * Delete a session and all its messages
+	 */
+	deleteSession(sessionId: number): boolean {
+		const result = this.db.prepare("DELETE FROM chat_sessions WHERE id = ?").run(sessionId);
+		return result.changes > 0;
+	}
+
+	/**
+	 * Delete all sessions
+	 */
+	deleteAllSessions(): number {
+		const result = this.db.prepare("DELETE FROM chat_sessions").run();
+		return result.changes;
+	}
+
+	/**
+	 * Get session count
+	 */
+	getSessionCount(): number {
+		const row = this.db.prepare("SELECT COUNT(*) as count FROM chat_sessions").get() as CountRow;
+		return row.count;
+	}
+
+	// =========================================================================
+	// Message Management
+	// =========================================================================
+
+	/**
+	 * Add a message to a session
+	 */
+	addMessage(sessionId: number, role: "user" | "assistant" | "system", content: string): number {
+		const stmt = this.db.prepare(
+			"INSERT INTO chat_messages (session_id, role, content) VALUES (?, ?, ?)"
+		);
+
+		const result = stmt.run(sessionId, role, content);
+
+		// Update session's updated_at
+		this.db.prepare(
+			"UPDATE chat_sessions SET updated_at = datetime('now') WHERE id = ?"
+		).run(sessionId);
+
+		return Number(result.lastInsertRowid);
+	}
+
+	/**
+	 * Add multiple messages at once (for restoring sessions)
+	 */
+	addMessages(sessionId: number, messages: ChatMessage[]): void {
+		const stmt = this.db.prepare(
+			"INSERT INTO chat_messages (session_id, role, content, timestamp) VALUES (?, ?, ?, ?)"
+		);
+
+		const insertMany = this.db.transaction((msgs: ChatMessage[]) => {
+			for (const msg of msgs) {
+				stmt.run(
+					sessionId,
+					msg.role,
+					msg.content,
+					msg.timestamp.toISOString()
+				);
+			}
+		});
+
+		insertMany(messages);
+
+		// Update session's updated_at
+		this.db.prepare(
+			"UPDATE chat_sessions SET updated_at = datetime('now') WHERE id = ?"
+		).run(sessionId);
+	}
+
+	/**
+	 * Get all messages for a session
+	 */
+	getMessages(sessionId: number): ChatMessage[] {
+		const rows = this.db.prepare(`
+			SELECT * FROM chat_messages
+			WHERE session_id = ?
+			ORDER BY timestamp ASC
+		`).all(sessionId) as MessageRow[];
+
+		return rows.map(row => ({
+			role: row.role as "user" | "assistant",
+			content: row.content,
+			timestamp: new Date(row.timestamp),
+		}));
+	}
+
+	/**
+	 * Get first user message (for auto-naming)
+	 */
+	getFirstUserMessage(sessionId: number): string | null {
+		const row = this.db.prepare(`
+			SELECT content FROM chat_messages
+			WHERE session_id = ? AND role = 'user'
+			ORDER BY timestamp ASC
+			LIMIT 1
+		`).get(sessionId) as { content: string } | null;
+
+		return row?.content || null;
+	}
+
+	/**
+	 * Get message count for a session
+	 */
+	getMessageCount(sessionId: number): number {
+		const row = this.db.prepare(
+			"SELECT COUNT(*) as count FROM chat_messages WHERE session_id = ?"
+		).get(sessionId) as CountRow;
+		return row.count;
+	}
+
+	// =========================================================================
+	// Current Session Management (for auto-backup)
+	// =========================================================================
+
+	private currentSessionId: number | null = null;
+
+	/**
+	 * Get or create the current active session
+	 */
+	getCurrentSessionId(): number {
+		if (this.currentSessionId === null) {
+			this.currentSessionId = this.createSession();
+		}
+		return this.currentSessionId;
+	}
+
+	/**
+	 * Set the current session (when loading a previous one)
+	 */
+	setCurrentSessionId(sessionId: number | null): void {
+		this.currentSessionId = sessionId;
+	}
+
+	/**
+	 * Start a new session (clears current)
+	 */
+	startNewSession(options?: { provider?: string; model?: string }): number {
+		this.currentSessionId = this.createSession(options);
+		return this.currentSessionId;
+	}
+
+	/**
+	 * Check if we need to auto-name (after first exchange)
+	 */
+	needsAutoName(sessionId: number): boolean {
+		const session = this.getSession(sessionId);
+		if (!session) return false;
+
+		// Need auto-name if still "New Chat" and has at least 2 messages (user + assistant)
+		return session.name === "New Chat" && session.messageCount >= 2;
+	}
+
+	// =========================================================================
+	// Search
+	// =========================================================================
+
+	/**
+	 * Search sessions by name or message content
+	 */
+	searchSessions(query: string, limit = 20): ChatSession[] {
+		const searchTerm = "%" + query + "%";
+
+		const rows = this.db.prepare(`
+			SELECT DISTINCT s.*, COUNT(m.id) as message_count
+			FROM chat_sessions s
+			LEFT JOIN chat_messages m ON s.id = m.session_id
+			WHERE s.name LIKE ? OR s.id IN (
+				SELECT DISTINCT session_id FROM chat_messages WHERE content LIKE ?
+			)
+			GROUP BY s.id
+			ORDER BY s.updated_at DESC
+			LIMIT ?
+		`).all(searchTerm, searchTerm, limit) as (SessionRow & { message_count: number })[];
+
+		return rows.map(row => ({
+			id: row.id,
+			name: row.name,
+			provider: row.provider,
+			model: row.model,
+			createdAt: new Date(row.created_at),
+			updatedAt: new Date(row.updated_at),
+			messageCount: row.message_count,
+		}));
+	}
+
+	// =========================================================================
+	// Cleanup
+	// =========================================================================
+
+	/**
+	 * Close the database connection
+	 */
+	close(): void {
+		this.db.close();
+	}
+
+	/**
+	 * Prune old sessions keeping only the most recent N
+	 */
+	pruneOldSessions(keepCount = 100): number {
+		const result = this.db.prepare(`
+			DELETE FROM chat_sessions
+			WHERE id NOT IN (
+				SELECT id FROM chat_sessions
+				ORDER BY updated_at DESC
+				LIMIT ?
+			)
+		`).run(keepCount);
+
+		return result.changes;
+	}
+
+	/**
+	 * Delete empty sessions (no messages)
+	 */
+	deleteEmptySessions(): number {
+		const result = this.db.prepare(`
+			DELETE FROM chat_sessions
+			WHERE id NOT IN (
+				SELECT DISTINCT session_id FROM chat_messages
+			)
+		`).run();
+
+		return result.changes;
+	}
+}
+
+// =============================================================================
+// Singleton Instance
+// =============================================================================
+
+let _db: ChatHistoryDB | null = null;
+
+/**
+ * Get the chat history database instance
+ */
+export function getChatHistoryDB(): ChatHistoryDB {
+	if (!_db) {
+		_db = new ChatHistoryDB();
+	}
+	return _db;
+}
+
+export default {
+	ChatHistoryDB,
+	getChatHistoryDB,
+};

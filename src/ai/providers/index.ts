@@ -3,13 +3,15 @@
  * Creates and manages AI providers based on configuration
  */
 
-import type { AIProvider, ProviderConfig, ProviderType } from "./types";
+import type { AIProvider, ProviderConfig, ProviderType, ProviderStatus } from "./types";
 import { AnthropicProvider } from "./anthropic";
 import { OpenAICompatibleProvider } from "./openai-compat";
+import { AeroTUICloudProvider } from "./aerotui-cloud";
 
 export * from "./types";
 export { AnthropicProvider } from "./anthropic";
 export { OpenAICompatibleProvider } from "./openai-compat";
+export { AeroTUICloudProvider } from "./aerotui-cloud";
 
 // =============================================================================
 // Provider Factory
@@ -25,7 +27,10 @@ export function createProvider(config: ProviderConfig): AIProvider {
 		case "ollama":
 		case "llamacpp":
 		case "lmstudio":
+		case "vllm":
 			return new OpenAICompatibleProvider(config);
+		case "aerotui-cloud":
+			return new AeroTUICloudProvider(config);
 		default:
 			throw new Error(`Unknown provider type: ${config.type}`);
 	}
@@ -90,6 +95,24 @@ export async function isAIAvailable(): Promise<boolean> {
 // Auto-detect available providers
 // =============================================================================
 
+/** Provider display names */
+const PROVIDER_DISPLAY_NAMES: Record<ProviderType, string> = {
+	anthropic: "Anthropic Claude",
+	ollama: "Ollama",
+	llamacpp: "llama.cpp",
+	lmstudio: "LM Studio",
+	vllm: "vLLM",
+	"aerotui-cloud": "AeroTUI Cloud",
+};
+
+/** Default URLs for providers */
+const PROVIDER_URLS: Partial<Record<ProviderType, string>> = {
+	ollama: "http://localhost:11434",
+	llamacpp: "http://localhost:8080",
+	lmstudio: "http://localhost:1234",
+	vllm: "http://localhost:8000",
+};
+
 /**
  * Detect which providers are available
  */
@@ -101,8 +124,8 @@ export async function detectAvailableProviders(): Promise<ProviderType[]> {
 		available.push("anthropic");
 	}
 
-	// Check local providers
-	const localProviders: ProviderType[] = ["ollama", "llamacpp", "lmstudio"];
+	// Check local providers (including vLLM)
+	const localProviders: ProviderType[] = ["ollama", "llamacpp", "lmstudio", "vllm"];
 	const checks = localProviders.map(async (type) => {
 		const provider = new OpenAICompatibleProvider({ type, model: "" });
 		const isAvail = await provider.isAvailable();
@@ -111,4 +134,81 @@ export async function detectAvailableProviders(): Promise<ProviderType[]> {
 
 	await Promise.all(checks);
 	return available;
+}
+
+/**
+ * Get detailed status for all providers (for UI display)
+ */
+export async function getProviderStatuses(): Promise<ProviderStatus[]> {
+	const statuses: ProviderStatus[] = [];
+
+	// Check Anthropic
+	const anthropicAvailable = !!process.env.ANTHROPIC_API_KEY;
+	statuses.push({
+		type: "anthropic",
+		available: anthropicAvailable,
+		displayName: PROVIDER_DISPLAY_NAMES.anthropic,
+		error: anthropicAvailable ? undefined : "Set ANTHROPIC_API_KEY environment variable",
+	});
+
+	// Check local providers
+	const localProviders: ProviderType[] = ["ollama", "llamacpp", "lmstudio", "vllm"];
+	const checks = localProviders.map(async (type) => {
+		const provider = new OpenAICompatibleProvider({ type, model: "" });
+		let available = false;
+		let error: string | undefined;
+		let models: string[] | undefined;
+		let discoveredUrl: string | undefined;
+
+		try {
+			available = await provider.isAvailable();
+			if (available) {
+				// Get the discovered URL (may differ from default if alt port was found)
+				discoveredUrl = provider.getBaseUrl();
+
+				if (type === "ollama") {
+					// Try to fetch available models from Ollama
+					try {
+						const response = await fetch(`${discoveredUrl}/api/tags`, {
+							signal: AbortSignal.timeout(2000),
+						});
+						if (response.ok) {
+							const data = await response.json() as { models?: Array<{ name: string }> };
+							models = data.models?.map((m) => m.name) || [];
+						}
+					} catch {
+						// Ignore model fetch errors
+					}
+				}
+			}
+		} catch (e) {
+			error = e instanceof Error ? e.message : "Connection failed";
+		}
+
+		if (!available && !error) {
+			error = "Server not running";
+		}
+
+		statuses.push({
+			type,
+			available,
+			displayName: PROVIDER_DISPLAY_NAMES[type],
+			baseUrl: discoveredUrl || PROVIDER_URLS[type],
+			models,
+			error,
+			recommended: type === "ollama" && available, // Ollama is recommended if available
+		});
+	});
+
+	await Promise.all(checks);
+
+	// Add AeroTUI Cloud (always unavailable for now)
+	statuses.push({
+		type: "aerotui-cloud",
+		available: false,
+		displayName: PROVIDER_DISPLAY_NAMES["aerotui-cloud"],
+		error: "Coming soon - service not available",
+	});
+
+	return statuses;
 }

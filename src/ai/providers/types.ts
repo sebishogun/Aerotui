@@ -9,7 +9,28 @@ import type { ChatMessage, ChatContext, StreamCallbacks } from "../client";
 // Provider Configuration
 // =============================================================================
 
-export type ProviderType = "anthropic" | "ollama" | "llamacpp" | "lmstudio";
+export type ProviderType = "anthropic" | "ollama" | "llamacpp" | "lmstudio" | "vllm" | "aerotui-cloud";
+
+// =============================================================================
+// Provider Status (for UI display)
+// =============================================================================
+
+export interface ProviderStatus {
+	/** Provider type */
+	type: ProviderType;
+	/** Is the provider available */
+	available: boolean;
+	/** Display name for UI */
+	displayName: string;
+	/** Base URL if applicable */
+	baseUrl?: string;
+	/** Available models (for local providers) */
+	models?: string[];
+	/** Error message if unavailable */
+	error?: string;
+	/** Whether this is the recommended provider */
+	recommended?: boolean;
+}
 
 export interface ProviderConfig {
 	/** Provider type */
