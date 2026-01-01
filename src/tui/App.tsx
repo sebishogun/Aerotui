@@ -1055,14 +1055,14 @@ export function App() {
 				}
 				break;
 
-			// Panel focus (blocked during input mode via early return above)
+			// Panel focus (blocked during input mode and when panel is locked)
 			case "h":
 			case "left":
-				if (!key.ctrl) cycleFocusLeft();
+				if (!key.ctrl && !state.tabKeyLocal) cycleFocusLeft();
 				break;
 			case "l":
 			case "right":
-				if (!key.ctrl) cycleFocusRight();
+				if (!key.ctrl && !state.tabKeyLocal) cycleFocusRight();
 				break;
 
 			// Command mode (vim-style :)

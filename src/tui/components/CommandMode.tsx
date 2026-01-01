@@ -51,6 +51,7 @@ import { getAirfoilDatabase, toAirfoil } from "../../data/airfoil-database";
 import { savePolarToVault, deletePolarFromVault } from "../stores/appStore";
 import { scaleThickness, scaleCamber, setThickness, deflectFlap } from "../../core/geometry";
 import type { Airfoil } from "../../core/types";
+import { getChatHistoryDB } from "../../core/chat-history-db";
 
 // =============================================================================
 // Types
@@ -61,7 +62,7 @@ interface CommandDef {
 	aliases: string[];
 	description: string;
 	usage: string;
-	category: "nav" | "analysis" | "settings" | "compare" | "xfoil" | "file" | "app" | "vault" | "design" | "vsp";
+	category: "nav" | "analysis" | "settings" | "compare" | "xfoil" | "file" | "app" | "vault" | "design" | "vsp" | "chat";
 	hasArgs?: boolean;
 	argHint?: string;
 	action: (args: string[], close: () => void, quit: () => void) => void | Promise<void>;
@@ -869,6 +870,126 @@ const COMMANDS: CommandDef[] = [
 			}
 		},
 	},
+
+	// Chat History commands
+	{
+		name: "savechat",
+		aliases: ["sc", "chatsave"],
+		description: "Save current chat session",
+		usage: ":savechat [name]",
+		category: "chat",
+		hasArgs: true,
+		argHint: "session name (optional)",
+		action: async (args, close) => {
+			close();
+			setActiveTab("chat");
+			setStatusMessage("Use [s] in Chat History tab to save session");
+		},
+	},
+	{
+		name: "loadchat",
+		aliases: ["lc", "chatload"],
+		description: "Load a stored chat session",
+		usage: ":loadchat <id>",
+		category: "chat",
+		hasArgs: true,
+		argHint: "session-id (number)",
+		action: (args, close) => {
+			if (!args[0]) {
+				setStatusMessage("Usage: :loadchat <session-id>");
+				return;
+			}
+			const sessionId = Number.parseInt(args[0], 10);
+			if (Number.isNaN(sessionId)) {
+				setStatusMessage("Session ID must be a number");
+				return;
+			}
+			close();
+			try {
+				const chatDB = getChatHistoryDB();
+				const session = chatDB.getSession(sessionId);
+				if (session) {
+					setStatusMessage(`Session found: ${session.name} - go to Chat tab to load`);
+					setActiveTab("chat");
+				} else {
+					setStatusMessage(`Session not found: ${sessionId}`);
+				}
+			} catch (err) {
+				setStatusMessage(`Error: ${err instanceof Error ? err.message : "Unknown"}`);
+			}
+		},
+	},
+	{
+		name: "deletechat",
+		aliases: ["dc", "chatdel"],
+		description: "Delete a stored chat session",
+		usage: ":deletechat <id>",
+		category: "chat",
+		hasArgs: true,
+		argHint: "session-id (number)",
+		action: (args, close) => {
+			if (!args[0]) {
+				setStatusMessage("Usage: :deletechat <session-id>");
+				return;
+			}
+			const sessionId = Number.parseInt(args[0], 10);
+			if (Number.isNaN(sessionId)) {
+				setStatusMessage("Session ID must be a number");
+				return;
+			}
+			close();
+			try {
+				const chatDB = getChatHistoryDB();
+				const success = chatDB.deleteSession(sessionId);
+				if (success) {
+					setStatusMessage(`Deleted session: ${sessionId}`);
+				} else {
+					setStatusMessage(`Session not found: ${sessionId}`);
+				}
+			} catch (err) {
+				setStatusMessage(`Delete error: ${err instanceof Error ? err.message : "Unknown"}`);
+			}
+		},
+	},
+	{
+		name: "clearchats",
+		aliases: ["cc", "chatclear"],
+		description: "Delete all stored chat sessions",
+		usage: ":clearchats",
+		category: "chat",
+		action: (_, close) => {
+			close();
+			try {
+				const chatDB = getChatHistoryDB();
+				const count = chatDB.deleteAllSessions();
+				setStatusMessage(`Deleted ${count} chat sessions`);
+			} catch (err) {
+				setStatusMessage(`Clear error: ${err instanceof Error ? err.message : "Unknown"}`);
+			}
+		},
+	},
+	{
+		name: "listchats",
+		aliases: ["lsc", "chats"],
+		description: "List all stored chat sessions",
+		usage: ":listchats",
+		category: "chat",
+		action: (_, close) => {
+			close();
+			try {
+				const chatDB = getChatHistoryDB();
+				const sessions = chatDB.listSessions();
+				if (sessions.length === 0) {
+					setStatusMessage("No stored chat sessions");
+				} else {
+					setStatusMessage(`${sessions.length} sessions - go to Chat > History to view`);
+					setActiveTab("chat");
+				}
+			} catch (err) {
+				setStatusMessage(`List error: ${err instanceof Error ? err.message : "Unknown"}`);
+			}
+		},
+	},
 ];
 
 // Category labels for display
@@ -883,6 +1004,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 	vault: "Vault",
 	design: "Design",
 	vsp: "OpenVSP",
+	chat: "Chat History",
 };
 
 const CATEGORY_COLORS: Record<string, string> = {
@@ -896,6 +1018,7 @@ const CATEGORY_COLORS: Record<string, string> = {
 	vault: "#fb7185",    // Rose
 	design: "#a78bfa",   // Violet
 	vsp: "#f97316",      // Orange
+	chat: "#22d3ee",     // Cyan (same as file, for AI/chat)
 };
 
 // =============================================================================
@@ -919,9 +1042,9 @@ const VISIBLE_ROWS = 10;
 
 // Get commands grouped by category
 function getGroupedCommands(): { category: string; commands: CommandDef[] }[] {
-	const categoryOrder = ["nav", "analysis", "settings", "compare", "xfoil", "vsp", "vault", "design", "file", "app"];
+	const categoryOrder = ["nav", "analysis", "settings", "compare", "xfoil", "vsp", "vault", "design", "chat", "file", "app"];
 	const groups: { category: string; commands: CommandDef[] }[] = [];
-	
+
 	for (const cat of categoryOrder) {
 		const cmds = COMMANDS.filter(c => c.category === cat);
 		if (cmds.length > 0) {
@@ -979,16 +1102,16 @@ export function CommandMode(props: CommandModeProps) {
 	// Group filtered commands by category
 	const groupedCommands = createMemo(() => {
 		const cmds = filteredCommands();
-		const categoryOrder = ["nav", "analysis", "settings", "compare", "xfoil", "vsp", "vault", "design", "file", "app"];
+		const categoryOrder = ["nav", "analysis", "settings", "compare", "xfoil", "vsp", "vault", "design", "chat", "file", "app"];
 		const groups: { category: string; label: string; commands: CommandDef[] }[] = [];
-		
+
 		for (const cat of categoryOrder) {
 			const catCmds = cmds.filter(c => c.category === cat);
 			if (catCmds.length > 0) {
-				groups.push({ 
-					category: cat, 
+				groups.push({
+					category: cat,
 					label: CATEGORY_LABELS[cat] || cat,
-					commands: catCmds 
+					commands: catCmds
 				});
 			}
 		}

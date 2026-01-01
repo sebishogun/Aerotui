@@ -1,0 +1,102 @@
+# AeroTUI Docker Compose
+#
+# Run XFOIL, OpenVSP, and analysis tools in a container.
+#
+# Usage:
+#   docker compose up -d        # Start container in background
+#   docker compose exec aero vsp  # Launch OpenVSP GUI
+#   docker compose exec aero xfoil # Run XFOIL
+#   docker compose down         # Stop container
+
+services:
+  aero:
+    image: ghcr.io/aerotui/aerotui-deps:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: aerotui-deps
+
+    # Keep container running
+    stdin_open: true
+    tty: true
+    command: sleep infinity
+
+    # X11 forwarding for GUI applications
+    environment:
+      - DISPLAY=${DISPLAY:-:0}
+      - FLTK_BACKEND=x11
+      - WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-}
+      - XDG_RUNTIME_DIR=/tmp
+
+    # Volume mounts
+    volumes:
+      # X11 socket for GUI
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      # X authority file
+      - ${XAUTHORITY:-~/.Xauthority}:/home/user/.Xauthority:ro
+      # Persistent data
+      - ~/.aerotui:/home/user/.aerotui:rw
+      # Temp files
+      - /tmp:/tmp:rw
+      # Current working directory (for loading local models)
+      - .:/workspace:rw
+
+    working_dir: /workspace
+
+    # Run as current user (for file permissions)
+    user: "${UID:-1000}:${GID:-1000}"
+
+    # Allow access to GPU for OpenGL
+    devices:
+      - /dev/dri:/dev/dri
+
+    # Network for any web-based features
+    network_mode: host
+
+  # Optional: Standalone OpenVSP GUI service
+  openvsp:
+    image: ghcr.io/aerotui/aerotui-deps:latest
+    container_name: aerotui-openvsp
+    command: vsp
+    environment:
+      - DISPLAY=${DISPLAY:-:0}
+      - FLTK_BACKEND=x11
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      - ${XAUTHORITY:-~/.Xauthority}:/home/user/.Xauthority:ro
+      - ~/.aerotui:/home/user/.aerotui:rw
+      - .:/workspace:rw
+    working_dir: /workspace
+    user: "${UID:-1000}:${GID:-1000}"
+    devices:
+      - /dev/dri:/dev/dri
+    network_mode: host
+    profiles:
+      - gui  # Only start with: docker compose --profile gui up openvsp
+
+  # Optional: XFOIL service
+  xfoil:
+    image: ghcr.io/aerotui/aerotui-deps:latest
+    container_name: aerotui-xfoil
+    command: xfoil
+    stdin_open: true
+    tty: true
+    environment:
+      - DISPLAY=${DISPLAY:-:0}
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      - ${XAUTHORITY:-~/.Xauthority}:/home/user/.Xauthority:ro
+      - ~/.aerotui:/home/user/.aerotui:rw
+      - .:/workspace:rw
+    working_dir: /workspace
+    user: "${UID:-1000}:${GID:-1000}"
+    devices:
+      - /dev/dri:/dev/dri
+    network_mode: host
+    profiles:
+      - gui
+
+# Named volumes for persistent data (alternative to bind mounts)
+volumes:
+  aerotui-data:
+    driver: local

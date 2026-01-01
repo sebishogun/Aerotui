@@ -1,0 +1,290 @@
+/**
+ * OpenCode Provider
+ *
+ * Integration with OpenCode CLI for AI-powered assistance.
+ * OpenCode is the recommended open-source option.
+ *
+ * @see https://opencode.ai
+ */
+
+import type {
+	AICliProvider,
+	AICliStatus,
+	AICliExecuteOptions,
+	AICliResponse,
+	AICliStreamCallbacks,
+	AICliToolCall,
+} from "../types";
+import { checkOpenCode, getInstallCommand } from "../checker";
+import {
+	serializeContextForPrompt,
+	cleanupContextFile,
+} from "../context";
+
+// =============================================================================
+// OpenCode Provider
+// =============================================================================
+
+export class OpenCodeProvider implements AICliProvider {
+	readonly tool = "opencode" as const;
+	readonly displayName = "OpenCode";
+
+	/**
+	 * Check if OpenCode is installed
+	 */
+	async isInstalled(): Promise<AICliStatus> {
+		return checkOpenCode();
+	}
+
+	/**
+	 * Get the installation command
+	 */
+	getInstallCommand(): string {
+		return getInstallCommand("opencode");
+	}
+
+	/**
+	 * Execute a prompt (non-streaming)
+	 */
+	async execute(options: AICliExecuteOptions): Promise<AICliResponse> {
+		const status = await this.isInstalled();
+		if (!status.installed) {
+			return {
+				success: false,
+				error: `OpenCode is not installed. ${status.error}`,
+			};
+		}
+
+		const args = this.buildArgs(options);
+
+		try {
+			const proc = Bun.spawn(["opencode", ...args], {
+				cwd: options.cwd || process.cwd(),
+				stdout: "pipe",
+				stderr: "pipe",
+				env: {
+					...process.env,
+					// Ensure non-interactive mode
+					CI: "true",
+				},
+			});
+
+			const timeout = options.timeout || 120000;
+			const timeoutPromise = new Promise<never>((_, reject) => {
+				setTimeout(() => {
+					proc.kill();
+					reject(new Error("Command timed out"));
+				}, timeout);
+			});
+
+			const exitPromise = proc.exited.then(async (exitCode) => {
+				const stdout = await new Response(proc.stdout).text();
+				const stderr = await new Response(proc.stderr).text();
+
+				if (exitCode !== 0) {
+					return {
+						success: false,
+						error: stderr || `OpenCode exited with code ${exitCode}`,
+					} as AICliResponse;
+				}
+
+				return this.parseResponse(stdout);
+			});
+
+			return await Promise.race([exitPromise, timeoutPromise]);
+		} catch (err) {
+			return {
+				success: false,
+				error: err instanceof Error ? err.message : String(err),
+			};
+		} finally {
+			// Clean up context file
+			cleanupContextFile();
+		}
+	}
+
+	/**
+	 * Execute a prompt with streaming
+	 */
+	async streamExecute(
+		options: AICliExecuteOptions,
+		callbacks: AICliStreamCallbacks,
+	): Promise<void> {
+		const status = await this.isInstalled();
+		if (!status.installed) {
+			callbacks.onError?.(new Error(`OpenCode is not installed. ${status.error}`));
+			return;
+		}
+
+		const args = this.buildArgs(options);
+
+		try {
+			// Use Bun.spawn with stdin: "ignore" so process doesn't wait for input
+			const proc = Bun.spawn(["opencode", ...args], {
+				cwd: options.cwd || process.cwd(),
+				stdin: "ignore",
+				stdout: "pipe",
+				stderr: "pipe",
+				env: {
+					...process.env,
+					CI: "true",
+				},
+			});
+
+			let fullResponse = "";
+
+			// Read stdout stream
+			const readStream = async () => {
+				const reader = proc.stdout.getReader();
+				const decoder = new TextDecoder();
+
+				try {
+					while (true) {
+						const { done, value } = await reader.read();
+						if (done) break;
+
+						const text = decoder.decode(value, { stream: true });
+						fullResponse += text;
+						callbacks.onToken?.(text);
+					}
+				} catch (err) {
+					// Stream closed
+				}
+			};
+
+			// Read stderr for progress/errors
+			const readStderr = async () => {
+				const reader = proc.stderr.getReader();
+				const decoder = new TextDecoder();
+
+				try {
+					while (true) {
+						const { done, value } = await reader.read();
+						if (done) break;
+
+						const text = decoder.decode(value, { stream: true });
+						// Only emit if it looks like content
+						if (!text.startsWith("[") && !text.includes("Loading")) {
+							callbacks.onToken?.(text);
+						}
+					}
+				} catch (err) {
+					// Stream closed
+				}
+			};
+
+			// Set up timeout
+			const timeout = options.timeout || 120000;
+			const timeoutPromise = new Promise<never>((_, reject) => {
+				setTimeout(() => {
+					proc.kill();
+					reject(new Error("Command timed out"));
+				}, timeout);
+			});
+
+			// Wait for process to complete
+			const processPromise = (async () => {
+				await Promise.all([readStream(), readStderr()]);
+				const exitCode = await proc.exited;
+				return exitCode;
+			})();
+
+			try {
+				const exitCode = await Promise.race([processPromise, timeoutPromise]);
+
+				if (exitCode === 0) {
+					callbacks.onComplete?.({
+						success: true,
+						content: fullResponse,
+						toolCalls: this.extractToolCalls(fullResponse),
+					});
+				} else {
+					callbacks.onError?.(new Error(`OpenCode exited with code ${exitCode}`));
+				}
+			} catch (err) {
+				callbacks.onError?.(err instanceof Error ? err : new Error(String(err)));
+			}
+		} catch (err) {
+			callbacks.onError?.(err instanceof Error ? err : new Error(String(err)));
+		}
+	}
+
+	/**
+	 * Build command arguments
+	 */
+	private buildArgs(options: AICliExecuteOptions): string[] {
+		const args: string[] = ["run"];
+
+		// Add model if specified, otherwise use default local model
+		const model = options.model || process.env.OPENCODE_MODEL || "local/nemotron";
+		args.push("-m", model);
+
+		// Build prompt with context included
+		let fullPrompt = options.prompt;
+		if (options.context) {
+			const contextStr = serializeContextForPrompt(options.context);
+			if (contextStr) {
+				fullPrompt = `Context:\n${contextStr}\n\nUser request: ${options.prompt}`;
+			}
+		}
+
+		// Add the prompt
+		args.push(fullPrompt);
+
+		return args;
+	}
+
+	/**
+	 * Parse OpenCode response
+	 */
+	private parseResponse(output: string): AICliResponse {
+		try {
+			// Try to parse as JSON
+			const parsed = JSON.parse(output);
+			return {
+				success: true,
+				content: parsed.content || parsed.message || output,
+				toolCalls: parsed.toolCalls || [],
+			};
+		} catch {
+			// Return as plain text
+			return {
+				success: true,
+				content: output.trim(),
+			};
+		}
+	}
+
+	/**
+	 * Extract tool calls from output
+	 */
+	private extractToolCalls(output: string): AICliToolCall[] {
+		const toolCalls: AICliToolCall[] = [];
+
+		// Look for tool call patterns in the output
+		// OpenCode format: {"tool_use": {"id": "...", "name": "...", "parameters": {...}}}
+		const toolCallPattern = /\{"tool_use":\s*\{[^}]+\}\}/g;
+		const matches = output.match(toolCallPattern);
+
+		if (matches) {
+			for (const match of matches) {
+				try {
+					const parsed = JSON.parse(match);
+					if (parsed.tool_use) {
+						toolCalls.push({
+							id: parsed.tool_use.id || `tool_${Date.now()}`,
+							name: parsed.tool_use.name,
+							parameters: parsed.tool_use.parameters || {},
+						});
+					}
+				} catch {
+					// Ignore parse errors
+				}
+			}
+		}
+
+		return toolCalls;
+	}
+}
+
+export default OpenCodeProvider;
