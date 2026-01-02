@@ -506,6 +506,68 @@ export interface AppState {
 	commandModeOpen: boolean;
 	/** Tab key handled locally (blocks global tab navigation) */
 	tabKeyLocal: boolean;
+
+	// =========================================================================
+	// Chat Tab State (persisted across tab switches)
+	// =========================================================================
+
+	/** Chat messages for current session */
+	chatMessages: ChatMessage[];
+	/** Current chat session ID */
+	chatSessionId: number | null;
+	/** Current chat input text */
+	chatInput: string;
+	/** Current chat mode */
+	chatMode: "llm" | "opencode" | "claude-code";
+	/** Whether chat input is streaming */
+	chatStreaming: boolean;
+	/** Current streaming response */
+	chatStreamingResponse: string;
+	/** Vim mode enabled for chat input */
+	chatVimMode: boolean;
+
+	// =========================================================================
+	// Session Context Tracking (for AI context)
+	// =========================================================================
+
+	/** All polars generated this session */
+	sessionPolars: SessionPolar[];
+	/** Recent analysis results this session (last 10) */
+	sessionAnalyses: SessionAnalysis[];
+}
+
+/**
+ * Tracked polar for session context
+ */
+export interface SessionPolar {
+	airfoilName: string;
+	Re: number;
+	Mach: number;
+	points: number;
+	maxLD: number;
+	maxCL: number;
+	timestamp: Date;
+}
+
+/**
+ * Tracked analysis for session context
+ */
+export interface SessionAnalysis {
+	airfoilName: string;
+	alpha: number;
+	CL: number;
+	CD: number;
+	CM: number;
+	timestamp: Date;
+}
+
+/**
+ * Chat message for the Chat tab
+ */
+export interface ChatMessage {
+	role: "user" | "assistant" | "system";
+	content: string;
+	timestamp: Date;
 }
 
 // =============================================================================

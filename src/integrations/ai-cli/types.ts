@@ -99,17 +99,39 @@ export interface AeroContext {
 		command: string;
 		args: string[];
 	};
+	/** Session history - all polars generated this session */
+	sessionPolars?: Array<{
+		airfoilName: string;
+		Re: number;
+		points: number;
+		maxLD: number;
+		maxCL: number;
+	}>;
+	/** Session history - recent analysis results */
+	recentAnalyses?: Array<{
+		airfoilName: string;
+		alpha: number;
+		CL: number;
+		CD: number;
+		timestamp: string;
+	}>;
+	/** Summary of session activity */
+	sessionSummary?: string;
 }
 
 // =============================================================================
 // Streaming Callbacks
 // =============================================================================
 
+/** Agent stage for stage labeling */
+export type AICliStage = "thinking" | "responding" | "tool_use" | "idle";
+
 export interface AICliStreamCallbacks {
 	onToken?: (token: string) => void;
 	onToolCall?: (toolCall: AICliToolCall) => void;
 	onComplete?: (response: AICliResponse) => void;
 	onError?: (error: Error) => void;
+	onStageChange?: (stage: AICliStage) => void;
 }
 
 // =============================================================================

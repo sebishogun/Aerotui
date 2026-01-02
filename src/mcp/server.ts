@@ -34,7 +34,12 @@ import {
 	generateNACA4,
 } from "../core/airfoil";
 import { analyze, analyzePolar, generatePolar } from "../core/polar";
-import type { Airfoil, EngineType, KulfanParameters } from "../core/types";
+import type { Airfoil, EngineType, KulfanParameters, Polar } from "../core/types";
+import { VaultManager, initVault, getVaultManager } from "../core/vault";
+import { VSPService, checkVSPAvailability } from "../integrations/openvsp/service";
+import { join } from "node:path";
+import { homedir } from "node:os";
+import { existsSync, mkdirSync } from "node:fs";
 
 // =============================================================================
 // Server Setup
@@ -1055,6 +1060,917 @@ Interpretation:
 		} catch (error) {
 			return {
 				content: [{ type: "text", text: `Error: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// =============================================================================
+// Vault Tools
+// =============================================================================
+
+// Initialize vault manager for polar storage
+const vaultDir = join(homedir(), ".aerotui", "vault");
+if (!existsSync(vaultDir)) {
+	mkdirSync(vaultDir, { recursive: true });
+}
+const vault = initVault(vaultDir);
+
+// Initialize workspace if needed
+(async () => {
+	try {
+		const ws = await vault.loadWorkspace();
+		if (!ws) {
+			await vault.initializeWorkspace("AeroTUI Vault");
+		}
+	} catch {
+		// Workspace init will happen on first use
+	}
+})();
+
+// Save polar to vault
+server.tool(
+	"vault_save_polar",
+	{
+		airfoil: z.string().describe("Airfoil name"),
+		Re: z.number().describe("Reynolds number"),
+		polar: z.array(z.object({
+			alpha: z.number(),
+			CL: z.number(),
+			CD: z.number(),
+			CM: z.number().optional(),
+		})).describe("Polar data points"),
+		notes: z.string().optional().describe("Optional notes"),
+		tags: z.array(z.string()).optional().describe("Optional tags"),
+	},
+	async ({ airfoil, Re, polar, notes, tags }) => {
+		try {
+			// Ensure workspace is loaded
+			let ws = vault.getWorkspace();
+			if (!ws) {
+				ws = await vault.loadWorkspace();
+				if (!ws) {
+					ws = await vault.initializeWorkspace("AeroTUI Vault");
+				}
+			}
+
+			// Create airfoil object
+			const airfoilObj = createAirfoil(airfoil);
+
+			// Import airfoil into workspace (required before storing polars)
+			const history = await vault.importAirfoil(airfoilObj);
+
+			// Create polar object
+			const polarObj: Polar = {
+				airfoil: airfoilObj,
+				Re,
+				Mach: 0,
+				Ncrit: 9,
+				points: polar.map(p => ({
+					alpha: p.alpha,
+					CL: p.CL,
+					CD: p.CD,
+					CM: p.CM ?? 0,
+					CDp: 0,
+					Top_Xtr: 0,
+					Bot_Xtr: 0,
+					source: "xfoil" as const,
+				})),
+				source: "xfoil",
+				timestamp: new Date(),
+			};
+
+			// Store the polar (use history.rootId as the airfoil version reference)
+			const stored = await vault.storePolar(polarObj, history.rootId, notes || "");
+
+			// Update tags if provided
+			if (tags && tags.length > 0) {
+				await vault.updatePolarMeta(stored.id, { tags });
+			}
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						id: stored.id,
+						saved: true,
+						airfoil,
+						Re,
+						points: polar.length,
+						notes: notes || "",
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error saving polar: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// List polars from vault
+server.tool(
+	"vault_list_polars",
+	{
+		airfoil: z.string().optional().describe("Filter by airfoil name"),
+		limit: z.number().optional().describe("Max results (default: 20)"),
+	},
+	async ({ airfoil, limit = 20 }) => {
+		try {
+			let ws = vault.getWorkspace();
+			if (!ws) {
+				ws = await vault.loadWorkspace();
+				if (!ws) {
+					return {
+						content: [{ type: "text", text: "Vault not initialized. Save a polar first." }],
+					};
+				}
+			}
+
+			let polars = vault.listPolars();
+
+			// Filter by airfoil if specified
+			if (airfoil) {
+				const lowerAirfoil = airfoil.toLowerCase();
+				polars = polars.filter(p =>
+					p.polar.airfoil.name.toLowerCase().includes(lowerAirfoil)
+				);
+			}
+
+			// Limit results
+			polars = polars.slice(0, limit);
+
+			const results = polars.map(p => ({
+				id: p.id,
+				airfoil: p.polar.airfoil.name,
+				Re: p.polar.Re,
+				points: p.polar.points.length,
+				createdAt: p.createdAt.toISOString(),
+				notes: p.notes || "",
+				tags: p.tags || [],
+				pinned: p.pinned || false,
+			}));
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({ count: results.length, polars: results }, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error listing polars: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Get a specific polar
+server.tool(
+	"vault_get_polar",
+	{
+		id: z.string().describe("Polar ID"),
+	},
+	async ({ id }) => {
+		try {
+			let ws = vault.getWorkspace();
+			if (!ws) {
+				ws = await vault.loadWorkspace();
+			}
+
+			const polar = vault.getPolar(id);
+			if (!polar) {
+				return {
+					content: [{ type: "text", text: `Polar not found: ${id}` }],
+					isError: true,
+				};
+			}
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						id: polar.id,
+						airfoil: polar.polar.airfoil.name,
+						Re: polar.polar.Re,
+						Mach: polar.polar.Mach,
+						Ncrit: polar.polar.Ncrit,
+						source: polar.polar.source,
+						createdAt: polar.createdAt.toISOString(),
+						notes: polar.notes,
+						tags: polar.tags,
+						points: polar.polar.points.map(p => ({
+							alpha: p.alpha,
+							CL: p.CL,
+							CD: p.CD,
+							CM: p.CM,
+							LD: p.CL / p.CD,
+						})),
+						characteristics: polar.characteristics,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error getting polar: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Delete a polar
+server.tool(
+	"vault_delete_polar",
+	{
+		id: z.string().describe("Polar ID to delete"),
+	},
+	async ({ id }) => {
+		try {
+			let ws = vault.getWorkspace();
+			if (!ws) {
+				ws = await vault.loadWorkspace();
+			}
+
+			const deleted = await vault.deletePolar(id);
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({ deleted, id }, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error deleting polar: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Export a polar
+server.tool(
+	"vault_export_polar",
+	{
+		id: z.string().describe("Polar ID to export"),
+		format: z.enum(["csv", "json", "xfoil"]).describe("Export format"),
+	},
+	async ({ id, format }) => {
+		try {
+			let ws = vault.getWorkspace();
+			if (!ws) {
+				ws = await vault.loadWorkspace();
+			}
+
+			const stored = vault.getPolar(id);
+			if (!stored) {
+				return {
+					content: [{ type: "text", text: `Polar not found: ${id}` }],
+					isError: true,
+				};
+			}
+
+			const polar = stored.polar;
+			let content: string;
+
+			if (format === "json") {
+				content = JSON.stringify({
+					airfoil: polar.airfoil.name,
+					Re: polar.Re,
+					Mach: polar.Mach,
+					Ncrit: polar.Ncrit,
+					points: polar.points,
+				}, null, 2);
+			} else if (format === "xfoil") {
+				// XFOIL polar format
+				const lines = [
+					"XFOIL         Version 6.99",
+					"",
+					`Calculated polar for: ${polar.airfoil.name}`,
+					"",
+					" 1 1 Reynolds number fixed          Mach number fixed",
+					"",
+					"xtrf =   1.000 (top)        1.000 (bottom)",
+					`Mach =   ${polar.Mach.toFixed(3)}     Re =     ${polar.Re.toExponential(3)}     Ncrit =   ${polar.Ncrit.toFixed(3)}`,
+					"",
+					"   alpha    CL        CD       CDp       CM     Top_Xtr  Bot_Xtr",
+					"  ------ -------- --------- --------- -------- -------- --------",
+				];
+				for (const p of polar.points) {
+					lines.push(
+						`  ${p.alpha.toFixed(3).padStart(6)} ${p.CL.toFixed(4).padStart(8)} ${p.CD.toFixed(5).padStart(9)} ${(p.CDp ?? 0).toFixed(5).padStart(9)} ${p.CM.toFixed(4).padStart(8)} ${p.Top_Xtr.toFixed(4).padStart(8)} ${p.Bot_Xtr.toFixed(4).padStart(8)}`
+					);
+				}
+				content = lines.join("\n");
+			} else {
+				// CSV format
+				const lines = [
+					`# Polar for ${polar.airfoil.name}`,
+					`# Re = ${polar.Re.toExponential(2)}, Mach = ${polar.Mach}, Ncrit = ${polar.Ncrit}`,
+					"alpha,CL,CD,CM,L/D",
+				];
+				for (const p of polar.points) {
+					lines.push(`${p.alpha.toFixed(2)},${p.CL.toFixed(6)},${p.CD.toFixed(6)},${p.CM.toFixed(6)},${(p.CL / p.CD).toFixed(2)}`);
+				}
+				content = lines.join("\n");
+			}
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({ format, content }, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error exporting polar: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// =============================================================================
+// OpenVSP Tools
+// =============================================================================
+
+const vspService = new VSPService();
+
+// Create a new VSP model
+server.tool(
+	"vsp_create_model",
+	{
+		name: z.string().optional().describe("Model name (default: 'AeroTUI Design')"),
+	},
+	async ({ name = "AeroTUI Design" }) => {
+		try {
+			const model = await vspService.createModel(name);
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						success: true,
+						name: model.name,
+						version: model.version,
+						message: `Created new OpenVSP model: ${name}`,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error creating model: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Add a wing to the model
+server.tool(
+	"vsp_add_wing",
+	{
+		name: z.string().optional().describe("Wing name (default: 'Main Wing')"),
+		span: z.number().describe("Total wingspan in meters"),
+		rootChord: z.number().describe("Root chord length in meters"),
+		tipChord: z.number().optional().describe("Tip chord length in meters (default: same as root)"),
+		sweep: z.number().optional().describe("Sweep angle in degrees (default: 0)"),
+		dihedral: z.number().optional().describe("Dihedral angle in degrees (default: 0)"),
+		twist: z.number().optional().describe("Tip twist angle in degrees (default: 0)"),
+		airfoilFile: z.string().optional().describe("Path to .dat airfoil file to use"),
+	},
+	async ({ name = "Main Wing", span, rootChord, tipChord, sweep, dihedral, twist, airfoilFile }) => {
+		try {
+			const model = vspService.getCurrentModel();
+			if (!model) {
+				// Auto-create model if none exists
+				await vspService.createModel("AeroTUI Design");
+			}
+
+			const wingId = await vspService.addWing({
+				name,
+				span,
+				rootChord,
+				tipChord,
+				sweep,
+				dihedral,
+				twist,
+				airfoilFile,
+			});
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						success: true,
+						wingId,
+						name,
+						span,
+						rootChord,
+						tipChord: tipChord || rootChord,
+						sweep: sweep || 0,
+						dihedral: dihedral || 0,
+						twist: twist || 0,
+						airfoil: airfoilFile || "NACA 0012 (default)",
+						message: `Added wing '${name}' with span ${span}m`,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error adding wing: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Add a fuselage to the model
+server.tool(
+	"vsp_add_fuselage",
+	{
+		name: z.string().optional().describe("Fuselage name (default: 'Fuselage')"),
+		length: z.number().describe("Fuselage length in meters"),
+		diameter: z.number().describe("Maximum fuselage diameter in meters"),
+	},
+	async ({ name = "Fuselage", length, diameter }) => {
+		try {
+			const model = vspService.getCurrentModel();
+			if (!model) {
+				await vspService.createModel("AeroTUI Design");
+			}
+
+			const fuseId = await vspService.addFuselage({ name, length, diameter });
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						success: true,
+						fuselageId: fuseId,
+						name,
+						length,
+						diameter,
+						message: `Added fuselage '${name}' with length ${length}m`,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error adding fuselage: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Save the current model to file
+server.tool(
+	"vsp_save_model",
+	{
+		filepath: z.string().describe("Output path for .vsp3 file"),
+	},
+	async ({ filepath }) => {
+		try {
+			// Check for temp session model (used by sequential MCP calls)
+			const tempSessionPath = join(require("os").tmpdir(), "aerotui-vsp-session.vsp3");
+			if (!existsSync(tempSessionPath)) {
+				return {
+					content: [{ type: "text", text: "No model to save. Create a model first with vsp_create_model." }],
+					isError: true,
+				};
+			}
+
+			await vspService.saveModel(filepath);
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						success: true,
+						filepath,
+						message: `Saved model to ${filepath}`,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error saving model: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Set airfoil on a wing from AeroTUI airfoil
+server.tool(
+	"vsp_set_wing_airfoil",
+	{
+		wingId: z.string().describe("Wing component ID"),
+		airfoil: z.string().describe("NACA designation or airfoil name from AeroTUI"),
+		sectionIndex: z.number().optional().describe("Wing section index (default: 0 = root, applies to all sections)"),
+	},
+	async ({ wingId, airfoil, sectionIndex = 0 }) => {
+		try {
+			// Create airfoil and export to temp .dat file
+			const airfoilObj = createAirfoil(airfoil);
+			const datContent = exportAirfoilDat(airfoilObj);
+
+			const tempDir = join(homedir(), ".aerotui", "temp");
+			if (!existsSync(tempDir)) {
+				mkdirSync(tempDir, { recursive: true });
+			}
+			const datPath = join(tempDir, `${airfoilObj.name.replace(/\s+/g, "_")}.dat`);
+
+			// Write the .dat file
+			const fs = await import("node:fs/promises");
+			await fs.writeFile(datPath, datContent);
+
+			// Import into wing
+			await vspService.importAirfoilToWing(wingId, datPath, sectionIndex);
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						success: true,
+						wingId,
+						airfoil: airfoilObj.name,
+						sectionIndex,
+						datPath,
+						message: `Applied ${airfoilObj.name} airfoil to wing section ${sectionIndex}`,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error setting airfoil: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Export model to various formats
+server.tool(
+	"vsp_export_model",
+	{
+		filepath: z.string().describe("Output file path"),
+		format: z.enum(["stl", "obj", "step", "iges", "dxf", "svg"]).describe("Export format"),
+	},
+	async ({ filepath, format }) => {
+		try {
+			const model = vspService.getCurrentModel();
+			if (!model) {
+				return {
+					content: [{ type: "text", text: "No model loaded. Load or create a model first." }],
+					isError: true,
+				};
+			}
+
+			const outputPath = await vspService.exportModel({ outputPath: filepath, format });
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						success: true,
+						format,
+						filepath: outputPath,
+						message: `Exported model to ${format.toUpperCase()} format`,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error exporting model: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Open OpenVSP GUI with the current model
+server.tool(
+	"vsp_open_gui",
+	{
+		filepath: z.string().optional().describe("Path to .vsp3 file to open (uses current model if not specified)"),
+	},
+	async ({ filepath }) => {
+		try {
+			const status = await checkVSPAvailability();
+			if (!status.available && !status.executablePath) {
+				return {
+					content: [{ type: "text", text: "OpenVSP GUI executable not found. Install OpenVSP first." }],
+					isError: true,
+				};
+			}
+
+			// Determine the file to open
+			let modelPath = filepath;
+			if (!modelPath) {
+				// Check for temp session model file first (used by sequential MCP calls)
+				const tempSessionPath = join(require("os").tmpdir(), "aerotui-vsp-session.vsp3");
+				if (existsSync(tempSessionPath)) {
+					modelPath = tempSessionPath;
+				} else {
+					// Check VSPService state as fallback
+					const model = vspService.getCurrentModel();
+					if (model?.filePath) {
+						modelPath = model.filePath;
+					}
+				}
+			}
+
+			// Find the VSP executable
+			const vspPaths = [
+				status.executablePath,
+				join(homedir(), ".local/bin/vsp"),
+				"/usr/bin/vsp",
+				"/usr/local/bin/vsp",
+				"/opt/openvsp/vsp",
+				"/opt/OpenVSP/vsp",
+			].filter(Boolean) as string[];
+
+			let vspExe: string | null = null;
+			for (const p of vspPaths) {
+				if (existsSync(p)) {
+					vspExe = p;
+					break;
+				}
+			}
+
+			if (!vspExe) {
+				return {
+					content: [{ type: "text", text: "OpenVSP executable not found in standard locations." }],
+					isError: true,
+				};
+			}
+
+			// Launch OpenVSP GUI
+			const args = modelPath ? [modelPath] : [];
+
+			// Set up environment for OpenVSP
+			// - LD_LIBRARY_PATH: for libcminpack
+			// - FLTK_BACKEND=x11, XDG_SESSION_TYPE=x11: fix Wayland/libdecor crash
+			const localLib = join(homedir(), ".local", "lib");
+			const ldPath = process.env.LD_LIBRARY_PATH
+				? `${localLib}:${process.env.LD_LIBRARY_PATH}`
+				: localLib;
+
+			// Spawn detached so it stays open after MCP server closes
+			const proc = Bun.spawn([vspExe, ...args], {
+				cwd: homedir(),
+				stdin: "ignore",
+				stdout: "ignore",
+				stderr: "ignore",
+				env: {
+					...process.env,
+					LD_LIBRARY_PATH: ldPath,
+					// Fix for Wayland/libdecor crash - force X11/XWayland
+					FLTK_BACKEND: "x11",
+					XDG_SESSION_TYPE: "x11",
+				},
+			});
+
+			// Don't wait for it
+			proc.unref?.();
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						success: true,
+						executable: vspExe,
+						modelPath: modelPath || "empty model",
+						message: `Opened OpenVSP GUI${modelPath ? ` with ${modelPath}` : ""}`,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error opening OpenVSP: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Check VSP availability
+server.tool(
+	"vsp_check_status",
+	{},
+	async () => {
+		try {
+			const status = await checkVSPAvailability();
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						available: status.available,
+						pythonApiAvailable: status.pythonApiAvailable,
+						vspaeroAvailable: status.vspaeroAvailable,
+						version: status.version,
+						executablePath: status.executablePath,
+						pythonPath: status.pythonPath,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error checking VSP status: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Load VSP model
+server.tool(
+	"vsp_load_model",
+	{
+		filepath: z.string().describe("Path to .vsp3 model file"),
+	},
+	async ({ filepath }) => {
+		try {
+			const model = await vspService.loadModel(filepath);
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						loaded: true,
+						name: model.name,
+						filePath: model.filePath,
+						components: model.geometries.map(g => ({
+							id: g.id,
+							name: g.name,
+							type: g.type,
+						})),
+						version: model.version,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error loading VSP model: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// List VSP components
+server.tool(
+	"vsp_list_components",
+	{},
+	async () => {
+		try {
+			const model = vspService.getCurrentModel();
+			if (!model) {
+				return {
+					content: [{ type: "text", text: "No model loaded. Use vsp_load_model first." }],
+					isError: true,
+				};
+			}
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						modelName: model.name,
+						components: model.geometries.map(g => ({
+							id: g.id,
+							name: g.name,
+							type: g.type,
+							parent: g.parent,
+							children: g.children,
+						})),
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error listing components: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Extract airfoil from wing (simplified - returns placeholder)
+server.tool(
+	"vsp_extract_airfoil",
+	{
+		componentId: z.string().describe("Wing component ID"),
+		station: z.number().min(0).max(1).describe("Spanwise station (0-1)"),
+	},
+	async ({ componentId, station }) => {
+		try {
+			const model = vspService.getCurrentModel();
+			if (!model) {
+				return {
+					content: [{ type: "text", text: "No model loaded. Use vsp_load_model first." }],
+					isError: true,
+				};
+			}
+
+			// Find the component
+			const component = model.geometries.find(g => g.id === componentId);
+			if (!component) {
+				return {
+					content: [{ type: "text", text: `Component not found: ${componentId}` }],
+					isError: true,
+				};
+			}
+
+			if (component.type !== "WING") {
+				return {
+					content: [{ type: "text", text: `Component is not a wing: ${component.type}` }],
+					isError: true,
+				};
+			}
+
+			// Note: Full airfoil extraction requires additional Python scripting
+			// This returns the component info for now
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						componentId,
+						componentName: component.name,
+						station,
+						note: "Full airfoil extraction requires OpenVSP Python API. Use vsp_run_vspaero for analysis.",
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error extracting airfoil: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Run VSPAero analysis
+server.tool(
+	"vsp_run_vspaero",
+	{
+		alpha: z.union([z.number(), z.array(z.number())]).describe("Angle(s) of attack"),
+		mach: z.number().optional().describe("Mach number (default: 0)"),
+		analysisType: z.enum(["panel", "vortex_lattice"]).optional().describe("Analysis method"),
+	},
+	async ({ alpha, mach = 0, analysisType = "vortex_lattice" }) => {
+		try {
+			const model = vspService.getCurrentModel();
+			if (!model) {
+				return {
+					content: [{ type: "text", text: "No model loaded. Use vsp_load_model first." }],
+					isError: true,
+				};
+			}
+
+			const results = await vspService.runVSPAero({
+				alpha,
+				mach,
+				analysisType,
+			});
+
+			// Format results
+			let table = "Alpha[°]    CL       CDi       CMy       E\n";
+			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+
+			for (const r of results.results) {
+				table += `${r.alpha.toFixed(2).padStart(7)}  ${r.CL.toFixed(4).padStart(7)}  ${r.CDi.toFixed(5).padStart(8)}  ${r.CMy.toFixed(4).padStart(8)}  ${r.E.toFixed(3).padStart(6)}\n`;
+			}
+
+			const text = `
+VSPAero Analysis Results
+━━━━━━━━━━━━━━━━━━━━━━━━
+Model: ${model.name}
+Mach: ${mach}
+Method: ${analysisType}
+Analysis time: ${results.analysisTime.toFixed(1)}s
+
+${table}
+`.trim();
+
+			return {
+				content: [
+					{ type: "text", text },
+					{ type: "text", text: `\n---\nStructured Data:\n${JSON.stringify(results, null, 2)}` },
+				],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error running VSPAero: ${error}` }],
 				isError: true,
 			};
 		}

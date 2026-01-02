@@ -14,11 +14,14 @@ import type {
 	AICliResponse,
 	AICliStreamCallbacks,
 	AICliToolCall,
+	AICliStage,
 } from "../types";
 import { checkOpenCode, getInstallCommand } from "../checker";
 import {
 	serializeContextForPrompt,
 	cleanupContextFile,
+	setupSystemWideMCP,
+	getMCPSystemPrompt,
 } from "../context";
 
 // =============================================================================
@@ -116,6 +119,17 @@ export class OpenCodeProvider implements AICliProvider {
 			return;
 		}
 
+		// Ensure MCP config is set up system-wide for OpenCode to access AeroTUI tools
+		try {
+			const result = await setupSystemWideMCP();
+			if (result.errors.length > 0) {
+				console.error("MCP setup warnings:", result.errors);
+			}
+		} catch (err) {
+			console.error("MCP setup failed:", err);
+			// Non-fatal - continue without MCP integration
+		}
+
 		const args = this.buildArgs(options);
 
 		try {
@@ -132,6 +146,27 @@ export class OpenCodeProvider implements AICliProvider {
 			});
 
 			let fullResponse = "";
+			let currentStage: AICliStage = "thinking";
+
+			// Stage detection patterns
+			const stagePatterns = {
+				thinking: /\[thinking\]|\[Thinking\.\.\.\]|<thinking>|thinking\.\.\./i,
+				responding: /\[responding\]|<response>|Answer:|Response:/i,
+				tool_use: /Tool call:|Calling tool:|Using tool|Running:|Executing:/i,
+			};
+
+			const detectStage = (text: string) => {
+				for (const [stage, pattern] of Object.entries(stagePatterns)) {
+					if (pattern.test(text)) {
+						const newStage = stage as AICliStage;
+						if (newStage !== currentStage) {
+							currentStage = newStage;
+							callbacks.onStageChange?.(newStage);
+						}
+						return;
+					}
+				}
+			};
 
 			// Read stdout stream
 			const readStream = async () => {
@@ -145,6 +180,10 @@ export class OpenCodeProvider implements AICliProvider {
 
 						const text = decoder.decode(value, { stream: true });
 						fullResponse += text;
+
+						// Detect stage changes
+						detectStage(text);
+
 						callbacks.onToken?.(text);
 					}
 				} catch (err) {
@@ -219,14 +258,20 @@ export class OpenCodeProvider implements AICliProvider {
 		const model = options.model || process.env.OPENCODE_MODEL || "local/nemotron";
 		args.push("-m", model);
 
-		// Build prompt with context included
-		let fullPrompt = options.prompt;
+		// Get MCP system prompt so AI knows about available tools
+		const mcpPrompt = getMCPSystemPrompt();
+
+		// Build prompt with MCP instructions and context included
+		let fullPrompt = mcpPrompt + "\n\n";
+
 		if (options.context) {
 			const contextStr = serializeContextForPrompt(options.context);
 			if (contextStr) {
-				fullPrompt = `Context:\n${contextStr}\n\nUser request: ${options.prompt}`;
+				fullPrompt += `## Current Session Context:\n${contextStr}\n\n`;
 			}
 		}
+
+		fullPrompt += `## User Request:\n${options.prompt}`;
 
 		// Add the prompt
 		args.push(fullPrompt);

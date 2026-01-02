@@ -290,6 +290,20 @@ bun run src/mcp/server.ts # MCP Server
 
 ---
 
+## Known Issues
+
+### OpenVSP Wayland Crash
+
+OpenVSP GUI crashes on Wayland with `libdecor-gtk` error. **Fix:** Set `FLTK_BACKEND=x11 XDG_SESSION_TYPE=x11` before launching. This is handled automatically by the MCP `vsp_open_gui` tool.
+
+### OpenVSP libcminpack
+
+OpenVSP requires `libcminpack.so.1`. Install via `yay -S cminpack` (Arch) and ensure `~/.local/lib` is in `LD_LIBRARY_PATH`.
+
+See `docs/OPENVSP_WAYLAND_BUG.md` for full details.
+
+---
+
 ## CLI Commands
 
 Standalone CLI for headless analysis (no TUI required):

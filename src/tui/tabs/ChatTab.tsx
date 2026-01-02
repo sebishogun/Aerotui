@@ -13,7 +13,8 @@
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard } from "@opentui/solid";
 import { For, Show, createEffect, createSignal, onMount } from "solid-js";
-import type { ChatMessage, ChatContext } from "../../ai/client";
+import type { ChatContext } from "../../ai/client";
+import type { ChatMessage } from "../../core/types";
 import {
 	type ProviderType,
 	type ProviderStatus,
@@ -28,12 +29,25 @@ import {
 	setStatusMessage,
 	setTabKeyLocal,
 	state,
+	// Chat actions for persistent state
+	addChatMessage,
+	setChatMessages,
+	clearChatMessages,
+	setChatSessionId,
+	setChatInput,
+	setChatMode as setGlobalChatMode,
+	setChatStreaming,
+	setChatStreamingResponse,
+	appendChatStreamingResponse,
+	setChatVimMode,
 } from "../stores/appStore";
+import { VimInput } from "../components/VimInput";
 import { isTutorialActive } from "../../tutorials/store";
 import {
 	type AICliStatus,
 	type AICliTool,
 	type AICliStreamCallbacks,
+	type AICliStage,
 	checkAllTools,
 	installOpenCode,
 	installClaudeCode,
@@ -370,16 +384,18 @@ function MainChatPanel(props: {
 	activeProvider: ProviderType | null;
 	providerName: string;
 	chatMode: ChatMode;
+	vimMode: boolean;
+	currentStage: AICliStage;
 }) {
 	// Input lock mechanism: Enter to lock, double-Esc to exit
 	const [inputLocked, setInputLocked] = createSignal(false);
 	const [lastEscapeTime, setLastEscapeTime] = createSignal(0);
 
-	// Only enable input mode when locked
+	// Only enable input mode when locked (and not in vim mode - vim handles its own input)
 	createEffect(() => {
 		if (state.activeTab === "chat" && state.focusedPanel === "main") {
-			// Only set input mode if locked
-			if (inputLocked()) {
+			// Only set input mode if locked and not using vim mode
+			if (inputLocked() && !props.vimMode) {
 				setInputMode(true);
 			} else {
 				setInputMode(false);
@@ -404,12 +420,36 @@ function MainChatPanel(props: {
 		if (state.activeTab !== "chat") return;
 		if (state.focusedPanel !== "main") return;
 
+		// Vim mode handles its own keyboard input when locked
+		if (props.vimMode && inputLocked()) {
+			// Still handle double-escape to exit
+			if (key.name === "escape") {
+				const now = Date.now();
+				if (now - lastEscapeTime() < 500) {
+					setInputLocked(false);
+					setFocusedPanel("browser");
+				} else {
+					setLastEscapeTime(now);
+				}
+			}
+			return;
+		}
+
+		// Ctrl+V to toggle vim mode
+		if (key.ctrl && key.name === "v") {
+			setChatVimMode(!props.vimMode);
+			setStatusMessage(props.vimMode ? "Vim mode OFF" : "Vim mode ON");
+			return;
+		}
+
 		// Enter key: lock input or send message
 		if (key.name === "return") {
 			if (!inputLocked()) {
 				// Lock in to input mode
 				setInputLocked(true);
-				setInputMode(true);
+				if (!props.vimMode) {
+					setInputMode(true);
+				}
 				return;
 			}
 			// If locked and has content, send message
@@ -458,6 +498,27 @@ function MainChatPanel(props: {
 		if (mode === "opencode") return "#ffaa00";
 		if (mode === "claude-code") return "#ff88ff";
 		return "#00ff88";
+	};
+
+	// Stage colors for headless mode
+	const getStageColor = (stage: AICliStage) => {
+		switch (stage) {
+			case "thinking": return "#7aa2f7"; // Blue
+			case "responding": return "#9ece6a"; // Green
+			case "tool_use": return "#e0af68"; // Yellow/Orange
+			case "idle": return "#565f89"; // Gray
+			default: return "#888888";
+		}
+	};
+
+	const getStageLabel = (stage: AICliStage) => {
+		switch (stage) {
+			case "thinking": return "THINKING";
+			case "responding": return "RESPONDING";
+			case "tool_use": return "TOOL USE";
+			case "idle": return "IDLE";
+			default: return "...";
+		}
 	};
 
 	return (
@@ -525,12 +586,19 @@ function MainChatPanel(props: {
 						{/* Streaming response */}
 						<Show when={props.isStreaming}>
 							<box flexDirection="column" marginBottom={1}>
-								<text fg={getModeColor()} attributes={TextAttributes.BOLD}>
-									{getModeDisplay()}
-								</text>
+								<box>
+									<text fg={getModeColor()} attributes={TextAttributes.BOLD}>
+										{getModeDisplay()}
+									</text>
+									<Show when={props.chatMode !== "llm"}>
+										<text fg={getStageColor(props.currentStage)} attributes={TextAttributes.BOLD}>
+											{" "}[{getStageLabel(props.currentStage)}]
+										</text>
+									</Show>
+								</box>
 								<box paddingLeft={2}>
 									<text>
-										{props.streamingResponse || "Thinking..."}
+										{props.streamingResponse || (props.chatMode === "llm" ? "Thinking..." : "")}
 									</text>
 								</box>
 							</box>
@@ -539,25 +607,43 @@ function MainChatPanel(props: {
 				</box>
 
 				{/* Input */}
-				<box border height={3} borderColor={inputLocked() ? "#00aaff" : "#555555"}>
-					<input
-						focused={inputLocked()}
-						placeholder={
-							props.isStreaming
-								? "Waiting..."
-								: inputLocked()
-									? "Type message... (Enter to send, Esc×2 to exit)"
-									: "Press Enter to start typing"
+				<box border height={3} borderColor={inputLocked() ? (props.vimMode ? "#7aa2f7" : "#00aaff") : "#555555"}>
+					<Show
+						when={props.vimMode}
+						fallback={
+							<input
+								focused={inputLocked()}
+								placeholder={
+									props.isStreaming
+										? "Waiting..."
+										: inputLocked()
+											? "Type message... (Enter to send, Esc×2 to exit)"
+											: "Press Enter to start typing"
+								}
+								value={props.input}
+								onInput={(v) => {
+									// Only accept input when locked (prevents keyboard bleed)
+									if (inputLocked()) {
+										props.onInputChange(v);
+									}
+								}}
+							/>
 						}
-						value={props.input}
-						onInput={(v) => {
-							// Only accept input when locked (prevents keyboard bleed)
-							if (inputLocked()) {
-								props.onInputChange(v);
-							}
-						}}
-					/>
+					>
+						<VimInput
+							value={props.input}
+							onInput={props.onInputChange}
+							onSubmit={props.onSend}
+							enabled={inputLocked()}
+							focused={inputLocked()}
+							placeholder={inputLocked() ? "Type message... (Esc×2 to exit)" : "Press Enter to start typing"}
+							isStreaming={props.isStreaming}
+						/>
+					</Show>
 				</box>
+				<Show when={!inputLocked()}>
+					<text fg="#555555">Ctrl+V: Toggle vim mode ({props.vimMode ? "ON" : "OFF"})</text>
+				</Show>
 			</Show>
 		</box>
 	);
@@ -835,10 +921,38 @@ function ResultsPanel(props: {
 // =============================================================================
 
 export function ChatTab() {
-	const [messages, setMessages] = createSignal<ChatMessage[]>([]);
-	const [input, setInput] = createSignal("");
-	const [isStreaming, setIsStreaming] = createSignal(false);
-	const [streamingResponse, setStreamingResponse] = createSignal("");
+	// =========================================================================
+	// Global State Accessors (persisted across tab switches)
+	// =========================================================================
+	// Use global state for messages, input, streaming - these persist
+	const messages = () => state.chatMessages;
+	const setMessages = (msgs: ChatMessage[] | ((prev: ChatMessage[]) => ChatMessage[])) => {
+		if (typeof msgs === "function") {
+			setChatMessages(msgs(state.chatMessages));
+		} else {
+			setChatMessages(msgs);
+		}
+	};
+	const input = () => state.chatInput;
+	const setInput = (val: string) => setChatInput(val);
+	const isStreaming = () => state.chatStreaming;
+	const setIsStreaming = (val: boolean) => setChatStreaming(val);
+	const streamingResponse = () => state.chatStreamingResponse;
+	const setStreamingResponse = (val: string | ((prev: string) => string)) => {
+		if (typeof val === "function") {
+			setChatStreamingResponse(val(state.chatStreamingResponse));
+		} else {
+			setChatStreamingResponse(val);
+		}
+	};
+	const chatMode = () => state.chatMode;
+	const setChatMode = (mode: ChatMode) => setGlobalChatMode(mode);
+	const currentSessionId = () => state.chatSessionId;
+	const setCurrentSessionId = (id: number | null) => setChatSessionId(id);
+
+	// =========================================================================
+	// Local UI State (doesn't need to persist across tab switches)
+	// =========================================================================
 	const [apiConfigured, setApiConfigured] = createSignal(false);
 
 	// Provider state
@@ -852,15 +966,14 @@ export function ChatTab() {
 	const [cliIdx, setCliIdx] = createSignal(0);
 	const [installing, setInstalling] = createSignal(false);
 
-	// Chat mode: "llm" for LLM providers, or AI CLI tool name for headless mode
-	const [chatMode, setChatMode] = createSignal<ChatMode>("llm");
+	// Stage tracking for headless mode
+	const [currentStage, setCurrentStage] = createSignal<AICliStage>("idle");
 
 	// Message selection for history panel
 	const [selectedMsgIdx, setSelectedMsgIdx] = createSignal(0);
 
 	// Chat history state (SQLite-backed)
 	const [storedSessions, setStoredSessions] = createSignal<ChatSession[]>([]);
-	const [currentSessionId, setCurrentSessionId] = createSignal<number | null>(null);
 	const chatDB = getChatHistoryDB();
 
 	// Auto-select latest message when messages change
@@ -971,8 +1084,10 @@ export function ChatTab() {
 		detectProviders();
 		loadStoredSessions();
 
-		// Start a fresh session
-		startNewSession();
+		// Only start a new session if there isn't one active (preserves state across tab switches)
+		if (!currentSessionId()) {
+			startNewSession();
+		}
 	});
 
 	const handleSend = async () => {
@@ -995,6 +1110,7 @@ export function ChatTab() {
 		setInput("");
 		setIsStreaming(true);
 		setStreamingResponse("");
+		setCurrentStage("thinking"); // Reset stage for headless mode
 
 		// Save user message to DB
 		chatDB.addMessage(sessionId, "user", text);
@@ -1026,6 +1142,7 @@ export function ChatTab() {
 							setMessages((prev) => [...prev, assistantMessage]);
 							setStreamingResponse("");
 							setIsStreaming(false);
+							setCurrentStage("idle");
 
 							// Save to DB and try auto-naming
 							const sid = currentSessionId();
@@ -1039,9 +1156,13 @@ export function ChatTab() {
 							setStatusMessage(`${getToolDisplayName(mode as AICliTool)} Error: ${error.message}`);
 							setIsStreaming(false);
 							setStreamingResponse("");
+							setCurrentStage("idle");
 						},
 						onToolCall: (toolCall) => {
 							setStatusMessage(`Tool call: ${toolCall.name}`);
+						},
+						onStageChange: (stage) => {
+							setCurrentStage(stage);
 						},
 					} as AICliStreamCallbacks,
 				);
@@ -1299,6 +1420,8 @@ export function ChatTab() {
 				activeProvider={activeProvider()}
 				providerName={getActiveProviderName()}
 				chatMode={chatMode()}
+				vimMode={state.chatVimMode}
+				currentStage={currentStage()}
 			/>
 		),
 		results: (
