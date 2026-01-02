@@ -84,7 +84,7 @@ async function main() {
     }
 
     // 4. Save model (equivalent to vsp_save_model)
-    const outputPath = join(homedir(), "clark-y-wing.vsp3");
+    const outputPath = join(homedir(), "test-wing.vsp3");
     console.log(`4. Saving model to ${outputPath}...`);
     const saveResult = await saveModel(outputPath);
     if (!saveResult.success) {
