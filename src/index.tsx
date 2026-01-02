@@ -14,6 +14,7 @@ import { initTerminalBackgroundSync, cleanupTerminalBackground } from "./tui/ter
 import { initGraphics } from "./visualization/graphics-airfoil-renderer";
 import { initializeTheme } from "./config/theme";
 import { loadConfig } from "./config/loader";
+import { setupSystemWideMCP } from "./integrations/ai-cli/context";
 
 // =============================================================================
 // Startup Banner
@@ -61,6 +62,22 @@ async function main() {
 
 	if (process.env.DEBUG) {
 		console.log(`Graphics protocol: ${protocol}`);
+	}
+
+	// Set up MCP servers system-wide for AI agents
+	// This makes AeroTUI tools available to OpenCode, Claude Code, etc.
+	try {
+		const mcpResult = await setupSystemWideMCP();
+		if (process.env.DEBUG) {
+			console.log(`MCP config written to ${mcpResult.locations.length} locations`);
+			if (mcpResult.errors.length > 0) {
+				console.log("MCP setup warnings:", mcpResult.errors);
+			}
+		}
+	} catch (err) {
+		if (process.env.DEBUG) {
+			console.error("MCP setup failed:", err);
+		}
 	}
 
 	// Set terminal background to AeroTUI's color

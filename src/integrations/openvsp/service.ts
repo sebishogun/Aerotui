@@ -8,8 +8,15 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync, readFileSync, unlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
-import { tmpdir } from "node:os";
+import { tmpdir, homedir } from "node:os";
 import { findCompatiblePython } from "./installer";
+
+// LD_LIBRARY_PATH with ~/.local/lib for libcminpack
+const getLibraryPath = () => {
+	const localLib = join(homedir(), ".local", "lib");
+	const current = process.env.LD_LIBRARY_PATH || "";
+	return current ? `${localLib}:${current}` : localLib;
+};
 import type {
 	VSPServiceStatus,
 	VSPModel,
@@ -29,6 +36,9 @@ import type {
 
 const VSP_PYTHON_SCRIPT_DIR = join(dirname(import.meta.path), "scripts");
 const DEFAULT_TIMEOUT = 60000; // 60 seconds
+
+// Temp file for persisting OpenVSP model between Python subprocess calls
+const VSP_TEMP_MODEL_PATH = join(tmpdir(), "aerotui-vsp-session.vsp3");
 
 // =============================================================================
 // Service Status
@@ -87,6 +97,10 @@ export async function checkVSPAvailability(): Promise<VSPServiceStatus> {
 			const pythonCheck = spawnSync(compatiblePython.path, ["-c", "import openvsp; print(openvsp.GetVSPVersion())"], {
 				encoding: "utf-8",
 				timeout: 5000,
+				env: {
+					...process.env,
+					LD_LIBRARY_PATH: getLibraryPath(),
+				},
 			});
 
 			if (pythonCheck.status === 0) {
@@ -207,6 +221,10 @@ with open('${resultPath}', 'w') as f:
 		const proc = spawn("python3", [scriptPath], {
 			timeout,
 			stdio: ["pipe", "pipe", "pipe"],
+			env: {
+				...process.env,
+				LD_LIBRARY_PATH: getLibraryPath(),
+			},
 		});
 
 		let stdout = "";
@@ -274,17 +292,22 @@ with open('${resultPath}', 'w') as f:
 
 /**
  * Create a new empty OpenVSP model
+ * Saves to temp file to persist state between Python subprocess calls
  */
 export async function createModel(name = "Untitled"): Promise<PythonScriptResult<VSPModel>> {
 	const script = `
 vsp.ClearVSPModel()
-vsp.SetVSP3FileName("")
+vsp.SetVSP3FileName("${name}")
+
+# Save to temp file to persist state between subprocess calls
+vsp.WriteVSPFile("${VSP_TEMP_MODEL_PATH}", vsp.SET_ALL)
 
 result["data"] = {
     "name": "${name}",
     "geometries": [],
     "modified": False,
-    "version": vsp.GetVSPVersion()
+    "version": vsp.GetVSPVersion(),
+    "tempPath": "${VSP_TEMP_MODEL_PATH}"
 }
 `;
 
@@ -326,11 +349,24 @@ result["data"] = {
 
 /**
  * Save current model to file
+ * Loads from temp file, then saves to target path
  */
 export async function saveModel(filePath: string): Promise<PythonScriptResult<boolean>> {
 	const script = `
-vsp.WriteVSPFile("${filePath}", vsp.SET_ALL)
-result["data"] = True
+import os
+
+# Load model from temp file if it exists
+if os.path.exists("${VSP_TEMP_MODEL_PATH}"):
+    vsp.ReadVSPFile("${VSP_TEMP_MODEL_PATH}")
+else:
+    result["error"] = "No model to save. Create a model first."
+    result["data"] = False
+
+if not result.get("error"):
+    # Expand home directory if needed
+    output_path = os.path.expanduser("${filePath}")
+    vsp.WriteVSPFile(output_path, vsp.SET_ALL)
+    result["data"] = True
 `;
 
 	return runVSPPythonScript<boolean>(script);
@@ -342,9 +378,16 @@ result["data"] = True
 
 /**
  * Add a wing geometry to the model
+ * Loads from temp file, adds wing, saves back
  */
 export async function addWing(params: WingGeomParams): Promise<PythonScriptResult<VSPGeomInfo>> {
 	const script = `
+import os
+
+# Load existing model from temp file if it exists
+if os.path.exists("${VSP_TEMP_MODEL_PATH}"):
+    vsp.ReadVSPFile("${VSP_TEMP_MODEL_PATH}")
+
 # Add wing
 wing_id = vsp.AddGeom("WING", "")
 vsp.SetGeomName(wing_id, "${params.name}")
@@ -377,6 +420,9 @@ vsp.ReadFileAirfoil(vsp.GetXSec(vsp.GetXSecSurf(wing_id, 0), 1), "${params.airfo
 
 vsp.Update()
 
+# Save back to temp file to persist state
+vsp.WriteVSPFile("${VSP_TEMP_MODEL_PATH}", vsp.SET_ALL)
+
 result["data"] = {
     "id": wing_id,
     "name": "${params.name}",
@@ -390,9 +436,16 @@ result["data"] = {
 
 /**
  * Add a fuselage geometry to the model
+ * Loads from temp file, adds fuselage, saves back
  */
 export async function addFuselage(params: FuselageGeomParams): Promise<PythonScriptResult<VSPGeomInfo>> {
 	const script = `
+import os
+
+# Load existing model from temp file if it exists
+if os.path.exists("${VSP_TEMP_MODEL_PATH}"):
+    vsp.ReadVSPFile("${VSP_TEMP_MODEL_PATH}")
+
 # Add fuselage
 fuse_id = vsp.AddGeom("FUSELAGE", "")
 vsp.SetGeomName(fuse_id, "${params.name}")
@@ -406,6 +459,9 @@ vsp.SetParmVal(fuse_id, "Ellipse_Width", "XSecCurve_1", ${params.diameter})
 vsp.SetParmVal(fuse_id, "Ellipse_Height", "XSecCurve_1", ${params.diameter})
 
 vsp.Update()
+
+# Save back to temp file to persist state
+vsp.WriteVSPFile("${VSP_TEMP_MODEL_PATH}", vsp.SET_ALL)
 
 result["data"] = {
     "id": fuse_id,
@@ -424,6 +480,7 @@ result["data"] = {
 
 /**
  * Run VSPAERO analysis
+ * Loads model from temp file first
  */
 export async function runVSPAero(config: VSPAeroConfig): Promise<PythonScriptResult<VSPAeroPolar>> {
 	const alphas = Array.isArray(config.alpha) ? config.alpha : [config.alpha];
@@ -431,8 +488,13 @@ export async function runVSPAero(config: VSPAeroConfig): Promise<PythonScriptRes
 
 	const script = `
 import time
+import os
 
 start_time = time.time()
+
+# Load model from temp file if it exists
+if os.path.exists("${VSP_TEMP_MODEL_PATH}"):
+    vsp.ReadVSPFile("${VSP_TEMP_MODEL_PATH}")
 
 # Set up analysis
 analysis_name = "VSPAEROComputeGeometry"

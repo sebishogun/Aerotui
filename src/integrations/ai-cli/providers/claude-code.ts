@@ -14,11 +14,14 @@ import type {
 	AICliResponse,
 	AICliStreamCallbacks,
 	AICliToolCall,
+	AICliStage,
 } from "../types";
 import { checkClaudeCode, getInstallCommand } from "../checker";
 import {
 	serializeContextForPrompt,
 	cleanupContextFile,
+	setupSystemWideMCP,
+	getMCPSystemPrompt,
 } from "../context";
 
 // =============================================================================
@@ -113,6 +116,17 @@ export class ClaudeCodeProvider implements AICliProvider {
 			return;
 		}
 
+		// Ensure MCP config is set up system-wide for Claude Code to access AeroTUI tools
+		try {
+			const result = await setupSystemWideMCP();
+			if (result.errors.length > 0) {
+				console.error("MCP setup warnings:", result.errors);
+			}
+		} catch (err) {
+			console.error("MCP setup failed:", err);
+			// Non-fatal - continue without MCP integration
+		}
+
 		const { args } = this.buildArgs(options);
 
 		try {
@@ -127,11 +141,35 @@ export class ClaudeCodeProvider implements AICliProvider {
 
 			let fullResponse = "";
 			let buffer = "";
+			let currentStage: AICliStage = "thinking";
+
+			// Stage detection patterns
+			const stagePatterns = {
+				thinking: /\[thinking\]|\[Thinking\.\.\.\]|<thinking>|thinking\.\.\./i,
+				responding: /\[responding\]|<response>|Answer:|Response:/i,
+				tool_use: /Tool call:|Calling tool:|Using tool|Running:|Executing:/i,
+			};
+
+			const detectStage = (text: string) => {
+				for (const [stage, pattern] of Object.entries(stagePatterns)) {
+					if (pattern.test(text)) {
+						const newStage = stage as AICliStage;
+						if (newStage !== currentStage) {
+							currentStage = newStage;
+							callbacks.onStageChange?.(newStage);
+						}
+						return;
+					}
+				}
+			};
 
 			proc.stdout?.on("data", (data: Buffer) => {
 				const text = data.toString();
 				buffer += text;
 				fullResponse += text;
+
+				// Detect stage changes
+				detectStage(text);
 
 				// Emit tokens as they come
 				callbacks.onToken?.(text);
@@ -189,18 +227,20 @@ export class ClaudeCodeProvider implements AICliProvider {
 		// Use print mode for non-interactive execution
 		args.push("-p");
 
-		// Build prompt with context
-		let prompt = options.prompt;
-		let systemPrompt: string | undefined;
+		// Build system prompt with MCP tools info and context
+		const mcpPrompt = getMCPSystemPrompt();
+		let systemPrompt = mcpPrompt;
 
 		if (options.context) {
-			systemPrompt = serializeContextForPrompt(options.context);
-			// Append system prompt with context
-			args.push("--append-system-prompt", systemPrompt);
+			const contextStr = serializeContextForPrompt(options.context);
+			systemPrompt += `\n\n## Current Session Context:\n${contextStr}`;
 		}
 
-		// Add the prompt
-		args.push(prompt);
+		// Append system prompt with MCP tools and context
+		args.push("--append-system-prompt", systemPrompt);
+
+		// Add the user prompt
+		args.push(options.prompt);
 
 		// Request JSON output for parsing
 		args.push("--output-format", "json");

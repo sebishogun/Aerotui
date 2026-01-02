@@ -11,7 +11,7 @@ import type { Airfoil, AeroResult, Polar, AnalysisSettings } from "../core/types
 // =============================================================================
 
 export interface ChatMessage {
-	role: "user" | "assistant";
+	role: "user" | "assistant" | "system";
 	content: string;
 	timestamp: Date;
 }

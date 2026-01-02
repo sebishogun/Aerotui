@@ -127,6 +127,19 @@ const initialState: AppState = {
 	comparisonPolars: [],
 	commandModeOpen: false,
 	tabKeyLocal: false,
+
+	// Chat tab state (persisted across tab switches)
+	chatMessages: [],
+	chatSessionId: null,
+	chatInput: "",
+	chatMode: "llm",
+	chatStreaming: false,
+	chatStreamingResponse: "",
+	chatVimMode: false,
+
+	// Session tracking
+	sessionPolars: [],
+	sessionAnalyses: [],
 };
 
 // =============================================================================
@@ -1569,6 +1582,129 @@ export function cycleDisplayMode(): void {
  */
 export function getDisplayState() {
 	return displayState;
+}
+
+// =============================================================================
+// Chat Actions
+// =============================================================================
+
+/**
+ * Add a message to the chat
+ */
+export function addChatMessage(message: { role: "user" | "assistant" | "system"; content: string }): void {
+	setState("chatMessages", (prev) => [
+		...prev,
+		{ ...message, timestamp: new Date() },
+	]);
+}
+
+/**
+ * Set chat messages (e.g., when loading from DB)
+ */
+export function setChatMessages(messages: Array<{ role: "user" | "assistant" | "system"; content: string; timestamp: Date }>): void {
+	setState("chatMessages", messages);
+}
+
+/**
+ * Clear chat messages
+ */
+export function clearChatMessages(): void {
+	setState("chatMessages", []);
+}
+
+/**
+ * Set chat session ID
+ */
+export function setChatSessionId(id: number | null): void {
+	setState("chatSessionId", id);
+}
+
+/**
+ * Set chat input text
+ */
+export function setChatInput(text: string): void {
+	setState("chatInput", text);
+}
+
+/**
+ * Set chat mode
+ */
+export function setChatMode(mode: "llm" | "opencode" | "claude-code"): void {
+	setState("chatMode", mode);
+}
+
+/**
+ * Set chat streaming state
+ */
+export function setChatStreaming(streaming: boolean): void {
+	setState("chatStreaming", streaming);
+}
+
+/**
+ * Set streaming response
+ */
+export function setChatStreamingResponse(response: string): void {
+	setState("chatStreamingResponse", response);
+}
+
+/**
+ * Append to streaming response
+ */
+export function appendChatStreamingResponse(text: string): void {
+	setState("chatStreamingResponse", (prev) => prev + text);
+}
+
+/**
+ * Set vim mode for chat
+ */
+export function setChatVimMode(enabled: boolean): void {
+	setState("chatVimMode", enabled);
+}
+
+// =============================================================================
+// Session Tracking Actions
+// =============================================================================
+
+import type { SessionPolar, SessionAnalysis } from "../../core/types";
+
+/**
+ * Track a polar generated this session
+ */
+export function trackSessionPolar(polar: SessionPolar): void {
+	setState("sessionPolars", (polars) => [...polars, polar]);
+}
+
+/**
+ * Track an analysis result this session (keeps last 10)
+ */
+export function trackSessionAnalysis(analysis: SessionAnalysis): void {
+	setState("sessionAnalyses", (analyses) => {
+		const updated = [...analyses, analysis];
+		// Keep only last 10
+		return updated.slice(-10);
+	});
+}
+
+/**
+ * Clear session tracking (for new session)
+ */
+export function clearSessionTracking(): void {
+	setState("sessionPolars", []);
+	setState("sessionAnalyses", []);
+}
+
+/**
+ * Get session polars for context
+ */
+export function getSessionPolars(): SessionPolar[] {
+	return state.sessionPolars;
+}
+
+/**
+ * Get session analyses for context
+ */
+export function getSessionAnalyses(): SessionAnalysis[] {
+	return state.sessionAnalyses;
 }
 
 // =============================================================================
