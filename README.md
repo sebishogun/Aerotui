@@ -32,13 +32,17 @@
 ## Quick Start
 
 ```bash
-# Install globally
-npm install -g aerotui
+# Recommended: run with Bun
+bunx aerotui
 
-# Or run directly
+# Install globally with Bun
+bun add -g aerotui
+
+# Fallback (if Bun is unavailable)
+npm install -g aerotui
 npx aerotui
 
-# Or use as library
+# Library install fallback
 npm install aerotui
 ```
 
