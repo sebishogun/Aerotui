@@ -9,8 +9,8 @@
 
 import type { AirfoilCoordinates } from "../core/types";
 import {
-	interpolateArcLength,
 	interpolateAdaptive,
+	interpolateArcLength,
 } from "./webgpu-airfoil-renderer";
 
 // =============================================================================
@@ -181,6 +181,13 @@ function computeYBounds(
 	};
 }
 
+function projectX(ax: number, width: number, fillRatio = 0.88): number {
+	const clamped = Math.max(0, Math.min(1, ax));
+	const padding = Math.max(1, Math.round((width * (1 - fillRatio)) / 2));
+	const plotWidth = Math.max(1, width - 1 - padding * 2);
+	return Math.round(padding + clamped * plotWidth);
+}
+
 // =============================================================================
 // Braille Renderer (Smoothest)
 // =============================================================================
@@ -215,7 +222,7 @@ export function renderBraille(
 
 	// Map coordinate to dot position
 	const toDot = (ax: number, ay: number) => ({
-		dx: Math.round(ax * (dotsW - 3) + 1),
+		dx: projectX(ax, dotsW),
 		dy: Math.round(((bounds.yCenter - ay) / bounds.yRange + 0.5) * (dotsH - 1)),
 	});
 
@@ -352,7 +359,7 @@ export function renderHalfBlock(
 	const bounds = computeYBounds(smooth);
 
 	const toPixel = (ax: number, ay: number) => ({
-		px: Math.round(ax * (width - 3) + 1),
+		px: projectX(ax, width),
 		py: Math.round(
 			((bounds.yCenter - ay) / bounds.yRange + 0.5) * (pixelH - 1),
 		),
@@ -504,7 +511,7 @@ export function renderComparisonBraille(
 	const yCenter = (maxY + minY) / 2;
 
 	const toDot = (ax: number, ay: number) => ({
-		dx: Math.round(ax * (dotsW - 3) + 1),
+		dx: projectX(ax, dotsW),
 		dy: Math.round(((yCenter - ay) / yRange + 0.5) * (dotsH - 1)),
 	});
 
@@ -621,7 +628,7 @@ export function renderComparisonLayers(
 	const yCenter = (maxY + minY) / 2;
 
 	const toDot = (ax: number, ay: number) => ({
-		dx: Math.round(ax * (dotsW - 3) + 1),
+		dx: projectX(ax, dotsW),
 		dy: Math.round(((yCenter - ay) / yRange + 0.5) * (dotsH - 1)),
 	});
 
@@ -697,7 +704,7 @@ export function renderPoints(
 	const bounds = computeYBounds(coords);
 
 	const toPixel = (ax: number, ay: number) => ({
-		px: Math.round(ax * (width - 3) + 1),
+		px: projectX(ax, width),
 		py: Math.round(
 			((bounds.yCenter - ay) / bounds.yRange + 0.5) * (height - 1),
 		),
@@ -763,8 +770,10 @@ export function renderLine(
 	const bounds = computeYBounds(smooth);
 
 	const toPixel = (ax: number, ay: number) => ({
-		px: Math.round(ax * (width - 3) + 1),
-		py: Math.round(((bounds.yCenter - ay) / bounds.yRange + 0.5) * (height - 1)),
+		px: projectX(ax, width),
+		py: Math.round(
+			((bounds.yCenter - ay) / bounds.yRange + 0.5) * (height - 1),
+		),
 	});
 
 	// Draw chord line (dotted)
@@ -808,7 +817,14 @@ export function renderLine(
 		Math.abs(pFirst.px - pLast.px) > 1 ||
 		Math.abs(pFirst.py - pLast.py) > 1
 	) {
-		drawLineOnGrid(grid, pLast.px, pLast.py, pFirst.px, pFirst.py, LINE_CHARS.V);
+		drawLineOnGrid(
+			grid,
+			pLast.px,
+			pLast.py,
+			pFirst.px,
+			pFirst.py,
+			LINE_CHARS.V,
+		);
 	}
 
 	return grid.map((row) => row.join(""));
@@ -880,7 +896,6 @@ export function renderAirfoil(
 			// WebGPU is handled asynchronously in the component
 			// Fall back to braille for sync rendering
 			return renderBraille(coords, options);
-		case "block":
 		default:
 			// Default to braille for best quality
 			return renderBraille(coords, options);
