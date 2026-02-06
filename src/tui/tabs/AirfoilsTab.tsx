@@ -111,15 +111,32 @@ function AirfoilPreview() {
 
 		const contentCol = previewBox.x + 3;
 		const contentRow = previewBox.y + 3;
-		const contentWidthCells = Math.max(10, previewBox.width - 4);
-		const contentHeightCells = Math.max(4, previewBox.height - 4);
+		const contentWidthCells = Math.max(8, previewBox.width - 6);
+		const contentHeightCells = Math.max(4, previewBox.height - 5);
+
+		const resolution = renderer.resolution;
+		const cellPixelWidth = resolution
+			? resolution.width / Math.max(renderer.width, 1)
+			: 8;
+		const cellPixelHeight = resolution
+			? resolution.height / Math.max(renderer.height, 1)
+			: 16;
+
+		const imageWidthPx = Math.max(
+			80,
+			Math.floor((contentWidthCells - 1) * cellPixelWidth),
+		);
+		const imageHeightPx = Math.max(
+			48,
+			Math.floor((contentHeightCells - 1) * cellPixelHeight),
+		);
 
 		const imageId = kittyPreviewImageIdCounter;
 		const overlay = renderKittyPositioned(coords, {
 			row: contentRow,
 			col: contentCol,
-			width: contentWidthCells * 8,
-			height: contentHeightCells * 16,
+			width: imageWidthPx,
+			height: imageHeightPx,
 			showChord: true,
 			lineColor: "#00ff88",
 			chordColor: "#444444",
