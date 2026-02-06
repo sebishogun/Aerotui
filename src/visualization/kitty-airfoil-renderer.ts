@@ -588,6 +588,8 @@ export interface PlaceholderResult {
 	uploadSequence: string;
 	/** Array of rows containing placeholder characters (no ANSI codes) */
 	placeholderGrid: string[];
+	/** Array of rows, each containing per-cell placeholder strings */
+	placeholderCells: string[][];
 	/** Escape sequence to delete the image */
 	deleteSequence: string;
 	/** The image ID used */
@@ -609,7 +611,11 @@ export interface PlaceholderRenderOptions extends KittyRenderOptions {
 }
 
 /**
- * Encode image data for virtual placement (Unicode placeholder mode)
+ * Encode image data upload + virtual placement (Unicode placeholder mode).
+ *
+ * Uses the canonical two-step flow from Kitty docs:
+ * 1) Upload image data with a=T
+ * 2) Create virtual placement with a=p,U=1,c,r
  */
 function encodeVirtualPlacement(
 	base64: string,
@@ -629,15 +635,16 @@ function encodeVirtualPlacement(
 
 		if (isFirst) {
 			// q=2 = quiet mode (no terminal response)
-			// U=1 = Unicode placeholder mode (virtual placement)
-			// c/r = columns/rows for the placement grid
-			let ctrl = `a=T,U=1,q=2,f=32,s=${width},v=${height},i=${imageId},c=${cols},r=${rows}`;
+			let ctrl = `a=T,q=2,f=32,s=${width},v=${height},i=${imageId}`;
 			if (!isLast) ctrl += ',m=1';
 			chunks.push(`\x1b_G${ctrl};${chunk}\x1b\\`);
 		} else {
 			chunks.push(`\x1b_G${isLast ? 'm=0' : 'm=1'};${chunk}\x1b\\`);
 		}
 	}
+
+	// Create virtual placement for Unicode placeholders
+	chunks.push(`\x1b_Ga=p,U=1,q=2,i=${imageId},c=${cols},r=${rows}\x1b\\`);
 
 	return chunks.join('');
 }
@@ -647,19 +654,18 @@ function encodeVirtualPlacement(
  * Returns plain placeholder text WITHOUT ANSI codes - the foreground color must be set
  * externally (via OpenTUI's fg prop or similar) using the idColor from PlaceholderResult.
  */
-function generatePlaceholderGrid(rows: number, cols: number): string[] {
-	const grid: string[] = [];
+function generatePlaceholderCells(rows: number, cols: number): string[][] {
+	const cells: string[][] = [];
 
 	for (let row = 0; row < rows; row++) {
-		let line = '';
+		const line: string[] = [];
 		for (let col = 0; col < cols; col++) {
-			// Each placeholder: base character + row diacritic + column diacritic
-			line += PLACEHOLDER + DIACRITICS[row] + DIACRITICS[col];
+			line.push(PLACEHOLDER + DIACRITICS[row] + DIACRITICS[col]);
 		}
-		grid.push(line);
+		cells.push(line);
 	}
 
-	return grid;
+	return cells;
 }
 
 /**
@@ -714,7 +720,8 @@ export function renderKittyWithPlaceholders(
 	const uploadSequence = encodeVirtualPlacement(base64, buf.width, buf.height, imageId, cols, rows);
 
 	// 4. Generate placeholder grid (plain text, no ANSI codes)
-	const placeholderGrid = generatePlaceholderGrid(rows, cols);
+	const placeholderCells = generatePlaceholderCells(rows, cols);
+	const placeholderGrid = placeholderCells.map((row) => row.join(""));
 
 	// 5. Convert image ID to color for OpenTUI's fg prop
 	const idColor = imageIdToColor(imageId);
@@ -725,6 +732,7 @@ export function renderKittyWithPlaceholders(
 	return {
 		uploadSequence,
 		placeholderGrid,
+		placeholderCells,
 		deleteSequence,
 		imageId,
 		rows,
