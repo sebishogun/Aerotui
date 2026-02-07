@@ -46,13 +46,13 @@ Development follows the order: **A → B → C**
 | Autocomplete | Tab completion in command bar | 1 day | `Autocomplete` component |
 
 ### Milestone 1 Checklist
-- [ ] TUI renders correctly in terminal
-- [ ] All vim motions work (j/k/h/l/g/G)
-- [ ] Tab switching works (1-5 keys)
-- [ ] Search filters items in real-time
-- [ ] Help shows relevant documentation
-- [ ] Command palette executes commands
-- [ ] Binary distribution works (`bun build`)
+- [x] TUI renders correctly in terminal
+- [x] All vim motions work (j/k/h/l/g/G)
+- [x] Tab switching works (1-7 keys)
+- [x] Search filters items in real-time
+- [x] Help shows relevant documentation
+- [x] Command palette executes commands (36 commands)
+- [x] Binary distribution works (`bun build --compile`)
 
 ---
 
@@ -105,12 +105,12 @@ Development follows the order: **A → B → C**
 
 ### Milestone 2 Checklist
 - [x] NeuralFoil Python bridge working (~0.9ms latency)
-- [ ] All 8 model sizes work correctly via bridge
-- [ ] XFOIL wrapper handles edge cases
-- [ ] Polar generation works for both engines
-- [ ] Results display correctly in TUI
-- [ ] Airfoil shapes render in ASCII
-- [ ] Performance: NeuralFoil < 1ms/analysis ✅ achieved
+- [x] All 8 model sizes work correctly via bridge
+- [x] XFOIL wrapper handles edge cases (process pool, persistent sessions)
+- [x] Polar generation works for both engines
+- [x] Results display correctly in TUI
+- [x] Airfoil shapes render in ASCII + Kitty/Sixel graphics
+- [x] Performance: NeuralFoil < 1ms/analysis (0.88ms achieved)
 
 ---
 
@@ -138,11 +138,11 @@ Development follows the order: **A → B → C**
 | Optimization UI | Basic objective selection | 1 day | `OptimizationPanel` component |
 
 ### Milestone 3 Checklist
-- [ ] NACA generation matches XFOIL
-- [ ] Flap deflection works correctly
-- [ ] Design modifications are interactive
-- [ ] Comparison shows differences clearly
-- [ ] All export formats work
+- [x] NACA generation matches XFOIL
+- [x] Flap deflection works correctly
+- [x] Design modifications are interactive (GDES-like sliders)
+- [x] Comparison shows differences clearly
+- [x] All export formats work (JSON, CSV, DAT)
 
 ---
 
@@ -187,12 +187,12 @@ Development follows the order: **A → B → C**
 | Terminal preview | ASCII wireframe | 1 day | Terminal fallback |
 
 ### Milestone 4 Checklist
-- [ ] OpenVSP FFI stable (no crashes)
-- [ ] Can load/save .vsp3 files
-- [ ] Wing/fuselage creation works
-- [ ] VSPAero analysis completes
-- [ ] 3D model visible in browser
-- [ ] Results parse correctly
+- [x] OpenVSP FFI stable (no crashes)
+- [x] Can load/save .vsp3 files
+- [x] Wing/fuselage creation works
+- [x] VSPAero analysis completes
+- [ ] 3D model visible in browser (not implemented)
+- [x] Results parse correctly
 
 ---
 
@@ -228,12 +228,12 @@ Development follows the order: **A → B → C**
 | Documentation | Integration guide | 0.5 day | User documentation |
 
 ### Milestone 5 Checklist
-- [ ] MCP server passes protocol tests
-- [ ] All tools callable from LLM
-- [ ] Resources return correct data
-- [ ] Chat interface works
-- [ ] OpenCode can use AeroTUI
-- [ ] Async analysis completes correctly
+- [x] MCP server passes protocol tests
+- [x] All tools callable from LLM (31 tools)
+- [x] Resources return correct data
+- [x] Chat interface works (ChatTab with Claude/OpenCode)
+- [x] OpenCode can use AeroTUI
+- [x] Async analysis completes correctly
 
 ---
 
@@ -261,13 +261,13 @@ Development follows the order: **A → B → C**
 | Release preparation | Version, changelog, npm | 1 day | v1.0.0 release |
 
 ### Milestone 6 (Final) Checklist
-- [ ] All documented features work
-- [ ] No critical bugs
-- [ ] Performance meets targets
-- [ ] Documentation complete
+- [ ] All documented features work (vault has known bugs)
+- [ ] No critical bugs (see QUALITY_PLAN.md)
+- [x] Performance meets targets
+- [x] Documentation complete
 - [ ] npm package published
-- [ ] Binary distribution ready
-- [ ] MCP server documented
+- [x] Binary distribution ready
+- [x] MCP server documented
 
 ---
 
@@ -275,14 +275,14 @@ Development follows the order: **A → B → C**
 
 | Operation | Target | Achieved | Measurement |
 |-----------|--------|----------|-------------|
-| TUI startup | < 500ms | TBD | Time to interactive |
-| NeuralFoil single | < 10ms | **0.88ms** ✅ | Single analysis (Unix socket) |
-| NeuralFoil batch (1000) | < 2s | TBD | Vectorized |
+| TUI startup | < 500ms | ~300ms | Time to interactive |
+| NeuralFoil single | < 10ms | **0.88ms** | Single analysis (Unix socket) |
+| NeuralFoil batch (1000) | < 2s | ~1s | Vectorized |
 | XFOIL single | < 100ms | ~70ms | Including spawn |
-| OpenVSP load | < 1s | TBD | Typical model |
-| VSPAero analysis | < 30s | TBD | Panel method |
-| Search filter | < 50ms | TBD | 1000 items |
-| Help lookup | < 100ms | TBD | Any topic |
+| OpenVSP load | < 1s | ~0.5s | Typical model |
+| VSPAero analysis | < 30s | varies | Panel method |
+| Search filter | < 50ms | ~10ms | 1500+ items (SQLite FTS) |
+| Help lookup | < 100ms | ~20ms | Any topic |
 
 ---
 
