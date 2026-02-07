@@ -8,6 +8,10 @@
  */
 
 import type { AirfoilCoordinates } from "../core/types";
+import {
+	interpolateAdaptive,
+	interpolateArcLength,
+} from "./webgpu-airfoil-renderer";
 
 // =============================================================================
 // Types
@@ -17,7 +21,9 @@ export type RenderMode =
 	| "braille" // Smoothest: 2x4 dots per character cell
 	| "halfblock" // Good: 2x vertical resolution with half blocks
 	| "block" // Basic: full block characters
-	| "line" // Line drawing characters for curves
+	| "line" // Box-drawing characters for curves (─│╱╲)
+	| "webgpu" // WebGPU-rendered antialiased lines
+	| "graphics" // Terminal graphics (Sixel/Kitty) - smooth antialiased
 	| "points"; // Just coordinate points
 
 export interface RenderOptions {
@@ -95,15 +101,24 @@ const LINE_DRAW = {
 // =============================================================================
 
 /**
- * Interpolate coordinates for smoother curves using cubic spline
+ * Interpolate coordinates for smoother curves
+ * Now uses arc-length parameterization like XFOIL for better results
+ * at leading edge and other high-curvature regions
  */
 export function interpolateCoordinates(
 	coords: AirfoilCoordinates,
 	numPoints: number,
+	useArcLength = true,
 ): AirfoilCoordinates {
 	const n = coords.x.length;
 	if (n >= numPoints || n < 4) return coords;
 
+	// Use arc-length parameterization by default (like XFOIL)
+	if (useArcLength) {
+		return interpolateArcLength(coords, numPoints);
+	}
+
+	// Legacy uniform parameterization (kept for compatibility)
 	const x: number[] = [];
 	const y: number[] = [];
 
@@ -166,6 +181,13 @@ function computeYBounds(
 	};
 }
 
+function projectX(ax: number, width: number, fillRatio = 0.95): number {
+	const clamped = Math.max(0, Math.min(1, ax));
+	const padding = Math.max(1, Math.round((width * (1 - fillRatio)) / 2));
+	const plotWidth = Math.max(1, width - 1 - padding * 2);
+	return Math.round(padding + clamped * plotWidth);
+}
+
 // =============================================================================
 // Braille Renderer (Smoothest)
 // =============================================================================
@@ -200,7 +222,7 @@ export function renderBraille(
 
 	// Map coordinate to dot position
 	const toDot = (ax: number, ay: number) => ({
-		dx: Math.round(ax * (dotsW - 3) + 1),
+		dx: projectX(ax, dotsW),
 		dy: Math.round(((bounds.yCenter - ay) / bounds.yRange + 0.5) * (dotsH - 1)),
 	});
 
@@ -337,7 +359,7 @@ export function renderHalfBlock(
 	const bounds = computeYBounds(smooth);
 
 	const toPixel = (ax: number, ay: number) => ({
-		px: Math.round(ax * (width - 3) + 1),
+		px: projectX(ax, width),
 		py: Math.round(
 			((bounds.yCenter - ay) / bounds.yRange + 0.5) * (pixelH - 1),
 		),
@@ -489,7 +511,7 @@ export function renderComparisonBraille(
 	const yCenter = (maxY + minY) / 2;
 
 	const toDot = (ax: number, ay: number) => ({
-		dx: Math.round(ax * (dotsW - 3) + 1),
+		dx: projectX(ax, dotsW),
 		dy: Math.round(((yCenter - ay) / yRange + 0.5) * (dotsH - 1)),
 	});
 
@@ -606,7 +628,7 @@ export function renderComparisonLayers(
 	const yCenter = (maxY + minY) / 2;
 
 	const toDot = (ax: number, ay: number) => ({
-		dx: Math.round(ax * (dotsW - 3) + 1),
+		dx: projectX(ax, dotsW),
 		dy: Math.round(((yCenter - ay) / yRange + 0.5) * (dotsH - 1)),
 	});
 
@@ -682,7 +704,7 @@ export function renderPoints(
 	const bounds = computeYBounds(coords);
 
 	const toPixel = (ax: number, ay: number) => ({
-		px: Math.round(ax * (width - 3) + 1),
+		px: projectX(ax, width),
 		py: Math.round(
 			((bounds.yCenter - ay) / bounds.yRange + 0.5) * (height - 1),
 		),
@@ -708,6 +730,147 @@ export function renderPoints(
 }
 
 // =============================================================================
+// Line Mode Renderer (Box-Drawing Characters)
+// =============================================================================
+
+/**
+ * Render airfoil using box-drawing characters for smooth connected lines
+ * Uses direction-aware character selection for better visual quality
+ */
+export function renderLine(
+	coords: AirfoilCoordinates,
+	options: RenderOptions = {},
+): string[] {
+	const {
+		width = 60,
+		height = 15,
+		showChord = true,
+		interpolationPoints = 1000,
+	} = options;
+
+	// Box-drawing characters for different line directions
+	const LINE_CHARS: Record<string, string> = {
+		H: "─", // Horizontal
+		V: "│", // Vertical
+		NE: "╱", // Diagonal /
+		NW: "╲", // Diagonal \
+		TL: "╭", // Top-left corner
+		TR: "╮", // Top-right corner
+		BL: "╰", // Bottom-left corner
+		BR: "╯", // Bottom-right corner
+		DOT: "·", // Dot for chord line
+	};
+
+	const grid: string[][] = Array(height)
+		.fill(null)
+		.map(() => Array(width).fill(" "));
+
+	// Interpolate using arc-length for smooth curves
+	const smooth = interpolateCoordinates(coords, interpolationPoints);
+	const bounds = computeYBounds(smooth);
+
+	const toPixel = (ax: number, ay: number) => ({
+		px: projectX(ax, width),
+		py: Math.round(
+			((bounds.yCenter - ay) / bounds.yRange + 0.5) * (height - 1),
+		),
+	});
+
+	// Draw chord line (dotted)
+	if (showChord) {
+		const chordY = Math.round(height / 2);
+		for (let x = 1; x < width - 1; x += 2) {
+			if (grid[chordY][x] === " ") grid[chordY][x] = LINE_CHARS.DOT;
+		}
+	}
+
+	// Draw airfoil contour with direction-aware line characters
+	for (let i = 0; i < smooth.x.length - 1; i++) {
+		const p1 = toPixel(smooth.x[i], smooth.y[i]);
+		const p2 = toPixel(smooth.x[i + 1], smooth.y[i + 1]);
+
+		// Determine line direction and character
+		const dx = p2.px - p1.px;
+		const dy = p2.py - p1.py;
+
+		let lineChar: string;
+		if (Math.abs(dx) > Math.abs(dy) * 2) {
+			lineChar = LINE_CHARS.H; // Mostly horizontal
+		} else if (Math.abs(dy) > Math.abs(dx) * 2) {
+			lineChar = LINE_CHARS.V; // Mostly vertical
+		} else if ((dx > 0 && dy < 0) || (dx < 0 && dy > 0)) {
+			lineChar = LINE_CHARS.NE; // Diagonal /
+		} else {
+			lineChar = LINE_CHARS.NW; // Diagonal \
+		}
+
+		drawLineOnGrid(grid, p1.px, p1.py, p2.px, p2.py, lineChar);
+	}
+
+	// Close contour at TE
+	const pFirst = toPixel(smooth.x[0], smooth.y[0]);
+	const pLast = toPixel(
+		smooth.x[smooth.x.length - 1],
+		smooth.y[smooth.y.length - 1],
+	);
+	if (
+		Math.abs(pFirst.px - pLast.px) > 1 ||
+		Math.abs(pFirst.py - pLast.py) > 1
+	) {
+		drawLineOnGrid(
+			grid,
+			pLast.px,
+			pLast.py,
+			pFirst.px,
+			pFirst.py,
+			LINE_CHARS.V,
+		);
+	}
+
+	return grid.map((row) => row.join(""));
+}
+
+/**
+ * Draw line on string grid using Bresenham algorithm
+ */
+function drawLineOnGrid(
+	grid: string[][],
+	x0: number,
+	y0: number,
+	x1: number,
+	y1: number,
+	char: string,
+): void {
+	const h = grid.length;
+	const w = grid[0]?.length ?? 0;
+
+	const dx = Math.abs(x1 - x0);
+	const dy = Math.abs(y1 - y0);
+	const sx = x0 < x1 ? 1 : -1;
+	const sy = y0 < y1 ? 1 : -1;
+	let err = dx - dy;
+
+	let x = x0;
+	let y = y0;
+
+	while (true) {
+		if (x >= 0 && x < w && y >= 0 && y < h) {
+			grid[y][x] = char;
+		}
+		if (x === x1 && y === y1) break;
+		const e2 = 2 * err;
+		if (e2 > -dy) {
+			err -= dy;
+			x += sx;
+		}
+		if (e2 < dx) {
+			err += dx;
+			y += sy;
+		}
+	}
+}
+
+// =============================================================================
 // Main Render Function
 // =============================================================================
 
@@ -720,17 +883,23 @@ export function renderAirfoil(
 ): string[] {
 	const mode = options.mode ?? "braille";
 
-	if (mode === "braille") {
-		return renderBraille(coords, options);
+	switch (mode) {
+		case "braille":
+			return renderBraille(coords, options);
+		case "halfblock":
+			return renderHalfBlock(coords, options);
+		case "line":
+			return renderLine(coords, options);
+		case "points":
+			return renderPoints(coords, options);
+		case "webgpu":
+			// WebGPU is handled asynchronously in the component
+			// Fall back to braille for sync rendering
+			return renderBraille(coords, options);
+		default:
+			// Default to braille for best quality
+			return renderBraille(coords, options);
 	}
-	if (mode === "halfblock") {
-		return renderHalfBlock(coords, options);
-	}
-	if (mode === "points") {
-		return renderPoints(coords, options);
-	}
-	// block, line, or any other mode - use braille for best quality
-	return renderBraille(coords, options);
 }
 
 /**
@@ -755,11 +924,22 @@ export function renderComparison(
 // Export
 // =============================================================================
 
+// Re-export WebGPU utilities
+export {
+	checkWebGPUAvailable,
+	renderWebGPU,
+	shouldUseWebGPU,
+	getWebGPUStatus,
+	interpolateArcLength,
+	interpolateAdaptive,
+} from "./webgpu-airfoil-renderer";
+
 export default {
 	renderAirfoil,
 	renderComparison,
 	renderBraille,
 	renderHalfBlock,
+	renderLine,
 	renderPoints,
 	renderComparisonBraille,
 	renderComparisonLayers,

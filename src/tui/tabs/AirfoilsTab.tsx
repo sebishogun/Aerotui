@@ -3,18 +3,56 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard } from "@opentui/solid";
-import { For, Show, createMemo } from "solid-js";
+import { useKeyboard, useRenderer } from "@opentui/solid";
+import {
+	For,
+	Show,
+	createEffect,
+	createMemo,
+	createSignal,
+	onCleanup,
+} from "solid-js";
+import { isTutorialActive } from "../../tutorials/store";
 import { renderAirfoil } from "../../visualization/airfoil-renderer";
 import { renderCpChart } from "../../visualization/ascii-charts";
-import { AirfoilBrowser } from "../components/AirfoilBrowser";
+import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
 import {
-	cycleDisplayMode,
+	deleteKittyImage,
+	renderKitty,
+	renderKittyPositioned,
+} from "../../visualization/kitty-airfoil-renderer";
+import { renderSixel } from "../../visualization/sixel-airfoil-renderer";
+import { AirfoilBrowser } from "../components/AirfoilBrowser";
+import { BLAnalysisPanel } from "../components/BLAnalysisPanel";
+import {
 	displayState,
 	fetchCpDistribution,
+	isAnyOverlayOpen,
 	setCurrentCp,
 	state,
 } from "../stores/appStore";
+
+let kittyPreviewImageIdCounter = 2000;
+
+function writeTerminalRaw(
+	renderer: ReturnType<typeof useRenderer>,
+	data: string,
+): void {
+	const internal = renderer as unknown as {
+		realStdoutWrite?: (
+			this: typeof process.stdout,
+			chunk: string,
+			encoding?: BufferEncoding,
+		) => boolean;
+	};
+
+	if (typeof internal.realStdoutWrite === "function") {
+		internal.realStdoutWrite.call(process.stdout, data, "utf8");
+		return;
+	}
+
+	process.stdout.write(data);
+}
 
 // =============================================================================
 // Airfoil Preview Component
@@ -25,18 +63,243 @@ function AirfoilPreview() {
 	const airfoil = () => state.selectedAirfoil;
 	const currentCp = () => state.currentCp;
 	const loading = () => state.loading;
+	const renderer = useRenderer();
+
+	// Get current graphics protocol for display
+	const graphicsProtocol = () => {
+		if (displayState.mode === "graphics") {
+			return getProtocol();
+		}
+		return "none";
+	};
+
+	const [previewLayoutTick, setPreviewLayoutTick] = createSignal(0);
+	const [previewTextSize, setPreviewTextSize] = createSignal({
+		width: 52,
+		height: 10,
+	});
+	let activeKittyPreviewImageId: number | null = null;
+	let kittyWriteTimer: ReturnType<typeof setTimeout> | undefined;
+
+	createEffect(() => {
+		previewLayoutTick();
+		const previewBox = renderer.root.findDescendantById("airfoil-preview-box");
+		if (!previewBox) return;
+
+		setPreviewTextSize({
+			width: Math.max(24, previewBox.width - 4),
+			height: Math.max(6, previewBox.height - 3),
+		});
+	});
+
+	createEffect(() => {
+		previewLayoutTick();
+		const a = airfoil();
+		const mode = displayState.mode;
+		const protocol = mode === "graphics" ? getProtocol() : "none";
+		const coords = a?.coordinates;
+		const shouldUseKittyOverlay =
+			state.activeTab === "airfoils" &&
+			mode === "graphics" &&
+			protocol === "kitty" &&
+			!!coords &&
+			!isAnyOverlayOpen();
+
+		if (!shouldUseKittyOverlay) {
+			if (activeKittyPreviewImageId !== null) {
+				writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
+				activeKittyPreviewImageId = null;
+			}
+			return;
+		}
+
+		if (!coords) {
+			return;
+		}
+
+		const previewBox = renderer.root.findDescendantById("airfoil-preview-box");
+		if (!previewBox) {
+			if (activeKittyPreviewImageId !== null) {
+				writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
+				activeKittyPreviewImageId = null;
+			}
+			return;
+		}
+
+		const contentCol = previewBox.x + 3;
+		const contentRow = previewBox.y + 3;
+		const contentWidthCells = Math.max(8, previewBox.width - 6);
+		const contentHeightCells = Math.max(4, previewBox.height - 5);
+
+		const resolution = renderer.resolution;
+		const cellPixelWidth = resolution
+			? resolution.width / Math.max(renderer.width, 1)
+			: 8;
+		const cellPixelHeight = resolution
+			? resolution.height / Math.max(renderer.height, 1)
+			: 16;
+
+		const imageWidthPx = Math.max(
+			80,
+			Math.floor((contentWidthCells - 1) * cellPixelWidth),
+		);
+		const imageHeightPx = Math.max(
+			48,
+			Math.floor((contentHeightCells - 1) * cellPixelHeight),
+		);
+
+		const imageId = kittyPreviewImageIdCounter;
+		const overlay = renderKittyPositioned(coords, {
+			row: contentRow,
+			col: contentCol,
+			width: imageWidthPx,
+			height: imageHeightPx,
+			showChord: true,
+			lineColor: "#00ff88",
+			chordColor: "#444444",
+			backgroundColor: "#0a0a1a",
+			lineWidth: 3,
+			interpolationPoints: 1200,
+			imageId,
+			zIndex: 10,
+		});
+
+		kittyPreviewImageIdCounter =
+			kittyPreviewImageIdCounter >= 65500
+				? 2000
+				: kittyPreviewImageIdCounter + 1;
+
+		const preDelete =
+			activeKittyPreviewImageId !== null
+				? deleteKittyImage(activeKittyPreviewImageId)
+				: "";
+		if (kittyWriteTimer) {
+			clearTimeout(kittyWriteTimer);
+		}
+		kittyWriteTimer = setTimeout(() => {
+			writeTerminalRaw(renderer, preDelete + overlay);
+		}, 16);
+
+		activeKittyPreviewImageId = imageId;
+	});
+
+	onCleanup(() => {
+		if (kittyWriteTimer) {
+			clearTimeout(kittyWriteTimer);
+		}
+		if (activeKittyPreviewImageId !== null) {
+			writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
+			activeKittyPreviewImageId = null;
+		}
+	});
+
+	// =========================================================================
+	// Fullscreen Graphics Preview (Kitty + Sixel)
+	// =========================================================================
+	// Press 'g' to show fullscreen graphics (exits TUI temporarily)
+	// Supports both Kitty graphics protocol and Sixel protocol.
+	// This is the only reliable way since graphics are cleared by design
+	// when entering alternate screen mode (which all TUI frameworks use).
+
+	const showFullscreenGraphics = async () => {
+		const a = airfoil();
+		const protocol = getProtocol();
+
+		// Exit if no airfoil or no graphics support
+		if (!a?.coordinates || protocol === "none") {
+			return;
+		}
+
+		// Generate graphics based on detected protocol
+		let graphicsOutput: string;
+		if (protocol === "kitty") {
+			graphicsOutput = renderKitty(a.coordinates, {
+				width: 600,
+				height: 200,
+				showChord: true,
+				lineColor: "#00ff88",
+				chordColor: "#444444",
+				backgroundColor: "#0a0a1a",
+				lineWidth: 3,
+				imageId: 1,
+			});
+		} else if (protocol === "sixel") {
+			graphicsOutput = renderSixel(a.coordinates, {
+				width: 600,
+				height: 200,
+				showChord: true,
+				lineColor: "#00ff88",
+				chordColor: "#444444",
+				backgroundColor: "#0a0a1a",
+				lineWidth: 3,
+			});
+		} else {
+			// Unknown protocol (e.g., "iterm")
+			return;
+		}
+
+		// Exit TUI (suspend rendering, leave alternate screen)
+		renderer.suspend();
+
+		// Clear screen and show graphics
+		process.stdout.write("\x1b[2J\x1b[H"); // Clear + home cursor
+		process.stdout.write(`\x1b[1;36m${a.name}\x1b[0m\n\n`);
+		process.stdout.write(graphicsOutput);
+		process.stdout.write(
+			"\n\n\x1b[90mPress any key to return to AeroTUI...\x1b[0m",
+		);
+
+		// Wait for keypress
+		await new Promise<void>((resolve) => {
+			process.stdin.setRawMode?.(true);
+			process.stdin.once("data", () => {
+				process.stdin.setRawMode?.(false);
+				resolve();
+			});
+		});
+
+		// Clean up fullscreen image and resume TUI
+		if (protocol === "kitty") {
+			process.stdout.write(deleteKittyImage(1));
+		}
+		renderer.resume();
+	};
 
 	// Generate ASCII art representation of airfoil using unified renderer
+	// Arc-length interpolation is now used by default for XFOIL-like smoothness
+	// NOTE: This memo is pure - no side effects (setStatusMessage etc.)
 	const airfoilLines = createMemo(() => {
 		const a = airfoil();
 		if (!a?.coordinates) return [];
 		const mode = displayState.mode;
+		const textSize = previewTextSize();
+
+		// In kitty graphics mode the preview box is intentionally left empty and
+		// painted by direct terminal graphics overlay.
+		if (mode === "graphics") {
+			if (getProtocol() === "kitty") {
+				return Array.from({ length: textSize.height }, () => " ");
+			}
+
+			return renderAirfoil(a.coordinates, {
+				mode: "braille",
+				width: textSize.width,
+				height: textSize.height,
+				showChord: true,
+				interpolationPoints: 800,
+			});
+		}
+
+		// Higher interpolation for smoother curves (especially at leading edge)
+		// WebGPU mode falls back to braille sync rendering, async handled separately
+		const interpolationPoints = mode === "points" ? 0 : 800;
+
 		return renderAirfoil(a.coordinates, {
 			mode,
-			width: 52,
-			height: 10,
+			width: textSize.width,
+			height: textSize.height,
 			showChord: true,
-			interpolationPoints: 400,
+			interpolationPoints,
 		});
 	});
 
@@ -50,6 +313,7 @@ function AirfoilPreview() {
 	// Handle keyboard for Cp fetch and display mode
 	useKeyboard((key) => {
 		// Block when overlays are open
+		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
 		if (
 			state.commandModeOpen ||
 			state.settingsOpen ||
@@ -58,9 +322,23 @@ function AirfoilPreview() {
 		)
 			return;
 
-		if (state.focusedPanel !== "main" || state.activeTab !== "airfoils") return;
+		// Must be on airfoils tab
+		if (state.activeTab !== "airfoils") return;
+
+		// NOTE: Display mode cycling ('v') is handled globally in App.tsx
+		// Do NOT duplicate here or it will be called twice, skipping modes
+
+		// These require main panel focus
+		if (state.focusedPanel !== "main") return;
 
 		switch (key.name) {
+			case "g": {
+				// Fullscreen graphics preview (Kitty or Sixel)
+				// IMPORTANT: Use setTimeout to defer async call outside the keyboard handler
+				// to avoid race conditions with renderer.suspend() and stdin management
+				setTimeout(() => showFullscreenGraphics(), 0);
+				break;
+			}
 			case "c": {
 				// Fetch Cp distribution at current result's alpha or default 5°
 				const alpha = state.currentResult?.alpha ?? 5;
@@ -69,10 +347,6 @@ function AirfoilPreview() {
 				}
 				break;
 			}
-			case "v":
-				// Cycle display mode (braille -> halfblock -> points)
-				cycleDisplayMode();
-				break;
 			case "escape":
 				// Clear Cp display
 				setCurrentCp(null);
@@ -113,11 +387,13 @@ function AirfoilPreview() {
 
 				{/* Airfoil shape (unified renderer) */}
 				<box
+					id="airfoil-preview-box"
 					border
 					borderColor="#333333"
 					padding={1}
 					height={13}
 					flexDirection="column"
+					onSizeChange={() => setPreviewLayoutTick((value) => value + 1)}
 				>
 					<For each={airfoilLines()}>
 						{(line) => <text fg="#00ff88">{line}</text>}
@@ -145,23 +421,28 @@ function AirfoilPreview() {
 						<text fg="#888888">Source: {airfoil()?.source ?? ""}</text>
 
 						<Show when={airfoil()?.metadata}>
-							<text fg="#888888">
-								Thickness:{" "}
-								{((airfoil()?.metadata?.maxThickness ?? 0) * 100).toFixed(1)}%
-							</text>
-							<Show when={(airfoil()?.metadata?.maxCamber ?? 0) > 0}>
-								<text fg="#888888">
-									Camber:{" "}
-									{((airfoil()?.metadata?.maxCamber ?? 0) * 100).toFixed(1)}% at{" "}
-									{(
-										(airfoil()?.metadata?.maxCamberLocation ?? 0) * 100
-									).toFixed(0)}
-									% chord
-								</text>
-							</Show>
-							<Show when={(airfoil()?.metadata?.maxCamber ?? 0) === 0}>
-								<text fg="#888888">Camber: symmetric</text>
-							</Show>
+							{(() => {
+								const thickness = (
+									(airfoil()?.metadata?.maxThickness ?? 0) * 100
+								).toFixed(1);
+								const camber = (
+									(airfoil()?.metadata?.maxCamber ?? 0) * 100
+								).toFixed(1);
+								const camberLoc = (
+									(airfoil()?.metadata?.maxCamberLocation ?? 0) * 100
+								).toFixed(0);
+								const hasCamber = (airfoil()?.metadata?.maxCamber ?? 0) > 0;
+								return (
+									<>
+										<text fg="#888888">{`Thickness: ${thickness}%`}</text>
+										{hasCamber ? (
+											<text fg="#888888">{`Camber: ${camber}% at ${camberLoc}% chord`}</text>
+										) : (
+											<text fg="#888888">Camber: symmetric</text>
+										)}
+									</>
+								);
+							})()}
 						</Show>
 
 						<Show when={airfoil()?.kulfan}>
@@ -179,9 +460,12 @@ function AirfoilPreview() {
 					flexDirection="column"
 				>
 					<text fg="#555555">
-						[a] analyze | [p] polar | [c] Cp plot | [e] export
+						[a] analyze | [p] polar | [c] Cp | [e] export | [g] graphics
 					</text>
-					<text fg="#444444">[v] display: {displayState.mode}</text>
+					<text fg="#444444">
+						[v] display: {displayState.mode}
+						{graphicsProtocol() !== "none" ? ` (${graphicsProtocol()})` : ""}
+					</text>
 				</box>
 			</box>
 		</Show>
@@ -280,9 +564,7 @@ function QuickInfo() {
 					<box flexDirection="row">
 						<text fg="#888888">L/D </text>
 						<text
-							fg={getLDColor(
-								(result()?.CL ?? 0) / (result()?.CD ?? 1),
-							)}
+							fg={getLDColor((result()?.CL ?? 0) / (result()?.CD ?? 1))}
 							attributes={TextAttributes.BOLD}
 						>
 							{((result()?.CL ?? 0) / (result()?.CD ?? 1)).toFixed(1)}
@@ -351,6 +633,21 @@ function QuickInfo() {
 }
 
 // =============================================================================
+// Results Panel - Shows QuickInfo or BL Analysis
+// =============================================================================
+
+function ResultsPanel() {
+	// Show BL panel when BL data is available, otherwise show QuickInfo
+	const hasBLData = () => state.currentBLData !== null;
+
+	return (
+		<Show when={hasBLData()} fallback={<QuickInfo />}>
+			<BLAnalysisPanel />
+		</Show>
+	);
+}
+
+// =============================================================================
 // Main Tab Component
 // =============================================================================
 
@@ -358,6 +655,6 @@ export function AirfoilsTab() {
 	return {
 		browser: <AirfoilBrowser />,
 		main: <AirfoilPreview />,
-		results: <QuickInfo />,
+		results: <ResultsPanel />,
 	};
 }

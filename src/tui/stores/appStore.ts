@@ -12,19 +12,22 @@ import type {
 	Airfoil,
 	AnalysisSettings,
 	AppState,
+	BoundaryLayerData,
 	CpDistribution,
 	EngineType,
 	ExportFormat,
 	PanelId,
+	PanelPreset,
 	Polar,
 	PolarDisplaySettings,
 	TabId,
 	VSPModel,
 } from "../../core/types";
-import { DEFAULT_ANALYSIS_SETTINGS } from "../../core/types";
+import { DEFAULT_ANALYSIS_SETTINGS, PANEL_PRESETS } from "../../core/types";
 import { getVaultManager, initVault } from "../../core/vault";
 import type { StoredPolar } from "../../core/workspace";
 import type { RenderMode } from "../../visualization/airfoil-renderer";
+import { handleTutorialEvent } from "../../tutorials/store";
 
 // =============================================================================
 // Vault State (separate from UI state for persistence)
@@ -50,7 +53,11 @@ const [vaultState, setVaultState] = createStore<VaultState>({
 
 export type DisplayMode = RenderMode;
 
-const DISPLAY_MODES: DisplayMode[] = ["braille", "halfblock", "points"];
+// Display modes cycle: braille -> line -> halfblock -> graphics -> webgpu -> points
+// "line" uses box-drawing characters (─│╱╲)
+// "graphics" uses terminal graphics protocols (Sixel/Kitty) for antialiased rendering
+// "webgpu" uses GPU-accelerated antialiased rendering (if available)
+const DISPLAY_MODES: DisplayMode[] = ["braille", "line", "halfblock", "graphics", "webgpu", "points"];
 
 interface DisplayState {
 	mode: DisplayMode;
@@ -77,6 +84,13 @@ const [batchState, setBatchState] = createStore<BatchState>({
 });
 
 // =============================================================================
+// Analysis Race Condition Guard
+// =============================================================================
+// Module-level atomic flag to prevent concurrent analyses
+// This is more reliable than checking state.loading which can have race conditions
+let _isAnalyzing = false;
+
+// =============================================================================
 // Initial State
 // =============================================================================
 
@@ -92,7 +106,6 @@ const initialState: AppState = {
 	searchQuery: "",
 
 	helpOpen: false,
-	globalSearchOpen: false,
 	settingsOpen: false,
 	exportOpen: false,
 	loading: false,
@@ -113,6 +126,20 @@ const initialState: AppState = {
 	},
 	comparisonPolars: [],
 	commandModeOpen: false,
+	tabKeyLocal: false,
+
+	// Chat tab state (persisted across tab switches)
+	chatMessages: [],
+	chatSessionId: null,
+	chatInput: "",
+	chatMode: "llm",
+	chatStreaming: false,
+	chatStreamingResponse: "",
+	chatVimMode: false,
+
+	// Session tracking
+	sessionPolars: [],
+	sessionAnalyses: [],
 };
 
 // =============================================================================
@@ -127,6 +154,8 @@ const [state, setState] = createStore<AppState>(initialState);
 
 export function setActiveTab(tab: TabId): void {
 	setState("activeTab", tab);
+	// Fire tutorial event for tab navigation
+	handleTutorialEvent({ type: "navigation", tab });
 }
 
 export function nextTab(): void {
@@ -135,12 +164,16 @@ export function nextTab(): void {
 		"analysis",
 		"design",
 		"vault",
+		"vsp",
 		"git",
 		"chat",
 	];
 	const currentIndex = tabs.indexOf(state.activeTab);
 	const nextIndex = (currentIndex + 1) % tabs.length;
-	setState("activeTab", tabs[nextIndex]);
+	const nextTabId = tabs[nextIndex];
+	setState("activeTab", nextTabId);
+	// Fire tutorial event for tab navigation
+	handleTutorialEvent({ type: "navigation", tab: nextTabId });
 }
 
 export function prevTab(): void {
@@ -149,12 +182,16 @@ export function prevTab(): void {
 		"analysis",
 		"design",
 		"vault",
+		"vsp",
 		"git",
 		"chat",
 	];
 	const currentIndex = tabs.indexOf(state.activeTab);
 	const prevIndex = (currentIndex - 1 + tabs.length) % tabs.length;
-	setState("activeTab", tabs[prevIndex]);
+	const prevTabId = tabs[prevIndex];
+	setState("activeTab", prevTabId);
+	// Fire tutorial event for tab navigation
+	handleTutorialEvent({ type: "navigation", tab: prevTabId });
 }
 
 // =============================================================================
@@ -198,7 +235,11 @@ export function isInputMode(): boolean {
 // =============================================================================
 
 export function selectAirfoil(airfoil: Airfoil | null): void {
-	setState("selectedAirfoil", airfoil);
+	// Clone the airfoil to prevent Solid's store from mutating the original
+	// object in-place via mergeStoreNode. Without this, setState merges
+	// properties into the existing selectedAirfoil object, which corrupts
+	// shared references (e.g., the resource array in AirfoilBrowser).
+	setState("selectedAirfoil", airfoil ? structuredClone(airfoil) : null);
 	// Clear previous results when selecting new airfoil
 	setState("currentResult", null);
 }
@@ -213,6 +254,10 @@ export function setCurrentResult(result: AeroResult | null): void {
 
 export function setCurrentCp(cp: CpDistribution | null): void {
 	setState("currentCp", cp);
+}
+
+export function setCurrentBLData(data: BoundaryLayerData | null): void {
+	setState("currentBLData", data);
 }
 
 // =============================================================================
@@ -414,18 +459,6 @@ export function setStatusMessage(
 	}
 }
 
-export function toggleGlobalSearch(): void {
-	setState("globalSearchOpen", !state.globalSearchOpen);
-}
-
-export function openGlobalSearch(): void {
-	setState("globalSearchOpen", true);
-}
-
-export function closeGlobalSearch(): void {
-	setState("globalSearchOpen", false);
-}
-
 export function toggleSettings(): void {
 	setState("settingsOpen", !state.settingsOpen);
 }
@@ -472,6 +505,31 @@ export function toggleCommandMode(): void {
 	}
 }
 
+/**
+ * Returns true if any modal overlay is currently open
+ * (command palette, help, settings, or export dialog).
+ *
+ * Use this to suppress rendering that conflicts with overlays,
+ * e.g. Kitty/Sixel graphics images that sit outside the TUI
+ * compositing pipeline.
+ */
+export function isAnyOverlayOpen(): boolean {
+	return (
+		state.commandModeOpen ||
+		state.helpOpen ||
+		state.settingsOpen ||
+		state.exportOpen
+	);
+}
+
+// =============================================================================
+// Tab Key Local Handling (blocks global Tab navigation)
+// =============================================================================
+
+export function setTabKeyLocal(local: boolean): void {
+	setState("tabKeyLocal", local);
+}
+
 // =============================================================================
 // Analysis Settings Actions
 // =============================================================================
@@ -507,6 +565,20 @@ export function setAlphaRange(min: number, max: number, step: number): void {
 	setState("analysisSettings", "alphaMin", min);
 	setState("analysisSettings", "alphaMax", max);
 	setState("analysisSettings", "alphaStep", step);
+}
+
+export function setClRange(min: number, max: number, step: number): void {
+	setState("analysisSettings", "clMin", min);
+	setState("analysisSettings", "clMax", max);
+	setState("analysisSettings", "clStep", step);
+}
+
+export function setSweepMode(mode: "alpha" | "cl"): void {
+	setState("analysisSettings", "sweepMode", mode);
+}
+
+export function setPanelPreset(preset: PanelPreset): void {
+	setState("analysisSettings", "panelPreset", preset);
 }
 
 export function resetAnalysisSettings(): void {
@@ -553,21 +625,25 @@ export function reset(): void {
  * Run quick analysis on selected airfoil using current settings
  */
 export async function runQuickAnalysis(alpha = 5): Promise<void> {
-	// Guard against concurrent analyses
-	if (state.loading) {
+	// Guard against concurrent analyses using module-level atomic flag
+	// This prevents race conditions from multiple keyboard handlers
+	if (_isAnalyzing || state.loading) {
 		setStatusMessage("Analysis already in progress");
 		return;
 	}
+	_isAnalyzing = true;
 
 	let airfoil = state.selectedAirfoil;
 	if (!airfoil) {
 		setError("No airfoil selected - press Enter to select first");
+		_isAnalyzing = false;
 		return;
 	}
 
 	// Debug: Check airfoil data
 	if (!airfoil.coordinates && !airfoil.kulfan) {
 		setError(`${airfoil.name} has no coordinates or Kulfan params`);
+		_isAnalyzing = false;
 		return;
 	}
 
@@ -594,6 +670,7 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 				const fitErrMsg = fitErr instanceof Error ? fitErr.message : "Unknown error";
 				setError(`Failed to fit Kulfan params for ${airfoil.name}: ${fitErrMsg}`);
 				setLoading(false);
+				_isAnalyzing = false;
 				return;
 			}
 		} else {
@@ -609,6 +686,7 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 					Re: settings.Re,
 					Mach: settings.Mach,
 					Ncrit: settings.Ncrit,
+					panelParams: PANEL_PRESETS[settings.panelPreset],
 				});
 				const result: AeroResult = {
 					alpha: xResult.alpha,
@@ -632,6 +710,7 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 				setStatusMessage(null);
 			} finally {
 				setLoading(false);
+				_isAnalyzing = false;
 			}
 			return;
 		}
@@ -654,6 +733,7 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 				Ncrit: settings.Ncrit,
 				xtrTop: settings.xtrTop,
 				xtrBot: settings.xtrBot,
+				panelParams: PANEL_PRESETS[settings.panelPreset],
 			});
 			result = {
 				alpha: xResult.alpha,
@@ -709,6 +789,7 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 		setStatusMessage(null);
 	} finally {
 		setLoading(false);
+		_isAnalyzing = false;
 	}
 }
 
@@ -746,18 +827,56 @@ export async function fetchCpDistribution(alpha = 5): Promise<void> {
 }
 
 /**
+ * Fetch boundary layer data at a given alpha using XFOIL
+ */
+export async function fetchBoundaryLayerData(alpha = 5): Promise<void> {
+	const airfoil = state.selectedAirfoil;
+	if (!airfoil) {
+		setError("No airfoil selected");
+		return;
+	}
+
+	const settings = state.analysisSettings;
+	setLoading(true);
+	setStatusMessage(`Fetching BL data at α=${alpha}° (XFOIL)...`);
+	clearError();
+
+	try {
+		const xfoil = new XfoilWrapper();
+		const blData = await xfoil.getBoundaryLayerData(airfoil, alpha, settings.Re, {
+			Mach: settings.Mach,
+			Ncrit: settings.Ncrit,
+		});
+
+		setCurrentBLData(blData);
+		const upperPts = blData.upper.length;
+		const lowerPts = blData.lower.length;
+		const sepInfo = blData.separation.upperSeparated ? "sep detected" : "attached";
+		setStatusMessage(`BL at α=${alpha}° (${upperPts}+${lowerPts} pts, ${sepInfo})`);
+	} catch (err) {
+		const message = err instanceof Error ? err.message : "BL fetch failed";
+		setError(message);
+		setStatusMessage(null);
+	} finally {
+		setLoading(false);
+	}
+}
+
+/**
  * Generate polar sweep for selected airfoil using current settings
  */
 export async function runPolarAnalysis(): Promise<void> {
-	// Guard against concurrent analyses
-	if (state.loading) {
+	// Guard against concurrent analyses using module-level atomic flag
+	if (_isAnalyzing || state.loading) {
 		setStatusMessage("Analysis already in progress");
 		return;
 	}
+	_isAnalyzing = true;
 
 	let airfoil = state.selectedAirfoil;
 	if (!airfoil) {
 		setError("No airfoil selected");
+		_isAnalyzing = false;
 		return;
 	}
 
@@ -776,12 +895,35 @@ export async function runPolarAnalysis(): Promise<void> {
 			setState("selectedAirfoil", airfoil);
 		} else {
 			setError("Airfoil has no coordinates. Cannot analyze.");
+			_isAnalyzing = false;
 			return;
 		}
 	}
 	setLoading(true);
+
+	// Determine sweep mode and check compatibility
+	const isClSweep = settings.sweepMode === "cl";
+
+	// Calculate expected number of points for progress tracking
+	const numPoints = isClSweep
+		? Math.ceil((settings.clMax - settings.clMin) / settings.clStep) + 1
+		: Math.ceil((settings.alphaMax - settings.alphaMin) / settings.alphaStep) + 1;
+
+	const sweepDesc = isClSweep
+		? `CL ${settings.clMin.toFixed(1)}→${settings.clMax.toFixed(1)}`
+		: `α ${settings.alphaMin}°→${settings.alphaMax}°`;
+
+	const presetInfo = settings.panelPreset !== "default"
+		? ` [${settings.panelPreset}]`
+		: "";
+
+	// CL sweep only works with XFOIL
+	if (isClSweep && settings.engine !== "xfoil") {
+		setStatusMessage("CL sweep requires XFOIL engine. Falling back to alpha sweep...");
+	}
+
 	setStatusMessage(
-		`Generating polar for ${airfoil.name} (${settings.engine})...`,
+		`Generating ${numPoints}-point polar for ${airfoil.name} (${sweepDesc}${presetInfo})...`,
 	);
 	clearError();
 
@@ -791,38 +933,82 @@ export async function runPolarAnalysis(): Promise<void> {
 		if (settings.engine === "xfoil") {
 			// Use XFOIL for polar
 			const xfoil = new XfoilWrapper();
-			const xResult = await xfoil.generatePolar(
-				airfoil,
-				{
-					start: settings.alphaMin,
-					end: settings.alphaMax,
-					step: settings.alphaStep,
-				},
-				settings.Re,
-				{ Mach: settings.Mach, Ncrit: settings.Ncrit },
-			);
 
-			polar = {
-				airfoil,
-				Re: settings.Re,
-				Mach: settings.Mach,
-				Ncrit: settings.Ncrit,
-				points: xResult.points.map((p) => ({
-					alpha: p.alpha,
-					CL: p.CL,
-					CD: p.CD,
-					CM: p.CM,
-					Top_Xtr: p.Top_Xtr,
-					Bot_Xtr: p.Bot_Xtr,
-					source: "xfoil" as const,
-					converged: p.converged,
-					CDp: p.CDp,
-				})),
-				source: "xfoil",
-				timestamp: new Date(),
-			};
+			if (isClSweep) {
+				// CL sweep mode (CSEQ)
+				const xResult = await xfoil.generateCLPolar(
+					airfoil,
+					{
+						start: settings.clMin,
+						end: settings.clMax,
+						step: settings.clStep,
+					},
+					settings.Re,
+					{
+						Mach: settings.Mach,
+						Ncrit: settings.Ncrit,
+						panelParams: PANEL_PRESETS[settings.panelPreset],
+					},
+				);
+
+				polar = {
+					airfoil,
+					Re: settings.Re,
+					Mach: settings.Mach,
+					Ncrit: settings.Ncrit,
+					points: xResult.points.map((p) => ({
+						alpha: p.alpha,
+						CL: p.CL,
+						CD: p.CD,
+						CM: p.CM,
+						Top_Xtr: p.Top_Xtr,
+						Bot_Xtr: p.Bot_Xtr,
+						source: "xfoil" as const,
+						converged: p.converged,
+						CDp: p.CDp,
+					})),
+					source: "xfoil",
+					timestamp: new Date(),
+				};
+			} else {
+				// Alpha sweep mode (ASEQ)
+				const xResult = await xfoil.generatePolar(
+					airfoil,
+					{
+						start: settings.alphaMin,
+						end: settings.alphaMax,
+						step: settings.alphaStep,
+					},
+					settings.Re,
+					{
+						Mach: settings.Mach,
+						Ncrit: settings.Ncrit,
+						panelParams: PANEL_PRESETS[settings.panelPreset],
+					},
+				);
+
+				polar = {
+					airfoil,
+					Re: settings.Re,
+					Mach: settings.Mach,
+					Ncrit: settings.Ncrit,
+					points: xResult.points.map((p) => ({
+						alpha: p.alpha,
+						CL: p.CL,
+						CD: p.CD,
+						CM: p.CM,
+						Top_Xtr: p.Top_Xtr,
+						Bot_Xtr: p.Bot_Xtr,
+						source: "xfoil" as const,
+						converged: p.converged,
+						CDp: p.CDp,
+					})),
+					source: "xfoil",
+					timestamp: new Date(),
+				};
+			}
 		} else {
-			// NeuralFoil (default)
+			// NeuralFoil (default) - always uses alpha sweep
 			const service = getAnalysisService();
 			polar = await service.generatePolar(
 				airfoil,
@@ -837,8 +1023,16 @@ export async function runPolarAnalysis(): Promise<void> {
 		}
 
 		setCurrentPolar(polar);
+
+		// Calculate convergence stats for status message
+		const convergedPoints = polar.points.filter((p) => p.converged !== false).length;
+		const convergeInfo =
+			convergedPoints < polar.points.length
+				? ` (${convergedPoints}/${polar.points.length} converged)`
+				: "";
+
 		setStatusMessage(
-			`Polar complete: ${polar.points.length} points (${settings.engine})`,
+			`Polar complete: ${polar.points.length} points${convergeInfo} (${settings.engine})`,
 		);
 		setActiveTab("analysis");
 
@@ -881,6 +1075,7 @@ export async function runPolarAnalysis(): Promise<void> {
 		setStatusMessage(null);
 	} finally {
 		setLoading(false);
+		_isAnalyzing = false;
 	}
 }
 
@@ -935,7 +1130,11 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 						step: settings.alphaStep,
 					},
 					settings.Re,
-					{ Mach: settings.Mach, Ncrit: settings.Ncrit },
+					{
+						Mach: settings.Mach,
+						Ncrit: settings.Ncrit,
+						panelParams: PANEL_PRESETS[settings.panelPreset],
+					},
 				);
 
 				polar = {
@@ -994,12 +1193,12 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 	// Set first result as current polar
 	if (results.length > 0) {
 		setCurrentPolar(results[0]);
-		
+
 		// Add all results to comparison (skip first since it's current)
+		// Build entire array atomically to avoid read-modify-write race
 		clearComparisonPolars();
-		for (let i = 1; i < results.length && i < MAX_COMPARISON_POLARS; i++) {
-			setState("comparisonPolars", [...state.comparisonPolars, results[i]]);
-		}
+		const comparisonPolars = results.slice(1, MAX_COMPARISON_POLARS);
+		setState("comparisonPolars", comparisonPolars);
 	}
 
 	// Clear batch mode
@@ -1385,7 +1584,18 @@ export function cycleDisplayMode(): void {
 	const nextIndex = (currentIndex + 1) % DISPLAY_MODES.length;
 	const nextMode = DISPLAY_MODES[nextIndex];
 	setDisplayState("mode", nextMode);
-	setStatusMessage(`Display: ${nextMode}`);
+
+	// Show descriptive message for each mode
+	const modeDescriptions: Record<DisplayMode, string> = {
+		braille: "Display: braille (2×4 dots per char)",
+		line: "Display: line (box-drawing chars ─│╱╲)",
+		halfblock: "Display: halfblock (▀▄█)",
+		graphics: "Display: graphics (Sixel/Kitty antialiased)",
+		webgpu: "Display: webgpu (GPU antialiased)",
+		block: "Display: block",
+		points: "Display: points (●)",
+	};
+	setStatusMessage(modeDescriptions[nextMode] || `Display: ${nextMode}`);
 }
 
 /**
@@ -1393,6 +1603,129 @@ export function cycleDisplayMode(): void {
  */
 export function getDisplayState() {
 	return displayState;
+}
+
+// =============================================================================
+// Chat Actions
+// =============================================================================
+
+/**
+ * Add a message to the chat
+ */
+export function addChatMessage(message: { role: "user" | "assistant" | "system"; content: string }): void {
+	setState("chatMessages", (prev) => [
+		...prev,
+		{ ...message, timestamp: new Date() },
+	]);
+}
+
+/**
+ * Set chat messages (e.g., when loading from DB)
+ */
+export function setChatMessages(messages: Array<{ role: "user" | "assistant" | "system"; content: string; timestamp: Date }>): void {
+	setState("chatMessages", messages);
+}
+
+/**
+ * Clear chat messages
+ */
+export function clearChatMessages(): void {
+	setState("chatMessages", []);
+}
+
+/**
+ * Set chat session ID
+ */
+export function setChatSessionId(id: number | null): void {
+	setState("chatSessionId", id);
+}
+
+/**
+ * Set chat input text
+ */
+export function setChatInput(text: string): void {
+	setState("chatInput", text);
+}
+
+/**
+ * Set chat mode
+ */
+export function setChatMode(mode: "llm" | "opencode" | "claude-code"): void {
+	setState("chatMode", mode);
+}
+
+/**
+ * Set chat streaming state
+ */
+export function setChatStreaming(streaming: boolean): void {
+	setState("chatStreaming", streaming);
+}
+
+/**
+ * Set streaming response
+ */
+export function setChatStreamingResponse(response: string): void {
+	setState("chatStreamingResponse", response);
+}
+
+/**
+ * Append to streaming response
+ */
+export function appendChatStreamingResponse(text: string): void {
+	setState("chatStreamingResponse", (prev) => prev + text);
+}
+
+/**
+ * Set vim mode for chat
+ */
+export function setChatVimMode(enabled: boolean): void {
+	setState("chatVimMode", enabled);
+}
+
+// =============================================================================
+// Session Tracking Actions
+// =============================================================================
+
+import type { SessionPolar, SessionAnalysis } from "../../core/types";
+
+/**
+ * Track a polar generated this session
+ */
+export function trackSessionPolar(polar: SessionPolar): void {
+	setState("sessionPolars", (polars) => [...polars, polar]);
+}
+
+/**
+ * Track an analysis result this session (keeps last 10)
+ */
+export function trackSessionAnalysis(analysis: SessionAnalysis): void {
+	setState("sessionAnalyses", (analyses) => {
+		const updated = [...analyses, analysis];
+		// Keep only last 10
+		return updated.slice(-10);
+	});
+}
+
+/**
+ * Clear session tracking (for new session)
+ */
+export function clearSessionTracking(): void {
+	setState("sessionPolars", []);
+	setState("sessionAnalyses", []);
+}
+
+/**
+ * Get session polars for context
+ */
+export function getSessionPolars(): SessionPolar[] {
+	return state.sessionPolars;
+}
+
+/**
+ * Get session analyses for context
+ */
+export function getSessionAnalyses(): SessionAnalysis[] {
+	return state.sessionAnalyses;
 }
 
 // =============================================================================

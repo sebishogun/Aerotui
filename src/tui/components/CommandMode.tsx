@@ -16,7 +16,7 @@
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard } from "@opentui/solid";
 import { For, Show, createMemo, createSignal, onMount } from "solid-js";
-import type { EngineType } from "../../core/types";
+import { type EngineType, PANEL_PRESETS, type PanelPreset } from "../../core/types";
 import {
 	addPolarToComparison,
 	clearComparisonPolars,
@@ -29,11 +29,14 @@ import {
 	runQuickAnalysis,
 	setActiveTab,
 	setAlphaRange,
+	setClRange,
 	setEngine,
 	setMach,
 	setNcrit,
+	setPanelPreset,
 	setReynolds,
 	setStatusMessage,
+	setSweepMode,
 	setViscousMode,
 	state,
 	toggleBatchMode,
@@ -45,6 +48,10 @@ import {
 	showPolarPlot,
 } from "../../visualization/xfoil-graphics";
 import { getAirfoilDatabase, toAirfoil } from "../../data/airfoil-database";
+import { savePolarToVault, deletePolarFromVault } from "../stores/appStore";
+import { scaleThickness, scaleCamber, setThickness, deflectFlap } from "../../core/geometry";
+import type { Airfoil } from "../../core/types";
+import { getChatHistoryDB } from "../../core/chat-history-db";
 
 // =============================================================================
 // Types
@@ -55,7 +62,7 @@ interface CommandDef {
 	aliases: string[];
 	description: string;
 	usage: string;
-	category: "nav" | "analysis" | "settings" | "compare" | "xfoil" | "file" | "app";
+	category: "nav" | "analysis" | "settings" | "compare" | "xfoil" | "file" | "app" | "vault" | "design" | "vsp" | "chat";
 	hasArgs?: boolean;
 	argHint?: string;
 	action: (args: string[], close: () => void, quit: () => void) => void | Promise<void>;
@@ -200,7 +207,7 @@ const COMMANDS: CommandDef[] = [
 		usage: ":set <param> <value>",
 		category: "settings",
 		hasArgs: true,
-		argHint: "re|mach|ncrit|engine|viscous|alpha",
+		argHint: "re|mach|ncrit|engine|viscous|alpha|cl|sweep|preset",
 		action: (args, close) => {
 			if (args.length < 2) {
 				setStatusMessage("Usage: :set <param> <value>");
@@ -288,8 +295,48 @@ const COMMANDS: CommandDef[] = [
 					close();
 					break;
 				}
+				case "cl": {
+					const clMin = Number.parseFloat(value);
+					const clMax = Number.parseFloat(args[2] || "1.5");
+					const clStep = Number.parseFloat(args[3] || "0.1");
+					if (Number.isNaN(clMin) || Number.isNaN(clMax)) {
+						setStatusMessage("Usage: :set cl <min> <max> [step]");
+						return;
+					}
+					setClRange(clMin, clMax, clStep);
+					setStatusMessage(`CL: ${clMin} to ${clMax} (step ${clStep})`);
+					close();
+					break;
+				}
+				case "sweep":
+				case "sw": {
+					const mode = value.toLowerCase();
+					if (!["alpha", "cl", "a", "c"].includes(mode)) {
+						setStatusMessage("Sweep mode: alpha or cl");
+						return;
+					}
+					const sweepMode = (mode === "alpha" || mode === "a") ? "alpha" : "cl";
+					setSweepMode(sweepMode);
+					setStatusMessage(`Sweep mode: ${sweepMode === "alpha" ? "Alpha (°)" : "CL (XFOIL CSEQ)"}`);
+					close();
+					break;
+				}
+				case "preset":
+				case "panels": {
+					const presetName = value.toLowerCase() as PanelPreset;
+					if (!(presetName in PANEL_PRESETS)) {
+						const presets = Object.keys(PANEL_PRESETS).join("|");
+						setStatusMessage(`Preset: ${presets}`);
+						return;
+					}
+					const preset = PANEL_PRESETS[presetName];
+					setPanelPreset(presetName);
+					setStatusMessage(`Preset: ${presetName} (${preset.numPanels} panels)`);
+					close();
+					break;
+				}
 				default:
-					setStatusMessage(`Unknown: ${param}. Try: re|mach|ncrit|engine|viscous|alpha`);
+					setStatusMessage(`Unknown: ${param}. Try: re|mach|ncrit|engine|viscous|alpha|cl|sweep|preset`);
 			}
 		},
 	},
@@ -508,6 +555,441 @@ const COMMANDS: CommandDef[] = [
 			openHelp();
 		},
 	},
+
+	// Vault commands
+	{
+		name: "vsave",
+		aliases: ["vs"],
+		description: "Save current polar to vault",
+		usage: ":vsave [notes]",
+		category: "vault",
+		hasArgs: true,
+		argHint: "notes (optional)",
+		action: async (args, close) => {
+			if (!state.currentPolar || !state.selectedAirfoil) {
+				setStatusMessage("No polar to save. Generate one first with :polar");
+				close();
+				return;
+			}
+			const notes = args.join(" ") || "";
+			close();
+			try {
+				const polar = await savePolarToVault(notes);
+				if (polar) {
+					setStatusMessage(`Saved polar to vault (${state.currentPolar.points.length} pts)`);
+				} else {
+					setStatusMessage("Save failed");
+				}
+			} catch (err) {
+				setStatusMessage(`Save failed: ${err instanceof Error ? err.message : "Unknown"}`);
+			}
+		},
+	},
+	{
+		name: "vdelete",
+		aliases: ["vd", "vdel"],
+		description: "Delete polar from vault by ID",
+		usage: ":vdelete <id>",
+		category: "vault",
+		hasArgs: true,
+		argHint: "polar-id",
+		action: async (args, close) => {
+			if (!args[0]) {
+				setStatusMessage("Usage: :vdelete <polar-id>");
+				return;
+			}
+			const id = args[0];
+			close();
+			try {
+				const success = await deletePolarFromVault(id);
+				if (success) {
+					setStatusMessage(`Deleted polar ${id}`);
+				} else {
+					setStatusMessage(`Polar ${id} not found`);
+				}
+			} catch (err) {
+				setStatusMessage(`Delete failed: ${err instanceof Error ? err.message : "Unknown"}`);
+			}
+		},
+	},
+
+	// Design commands (apply geometry modifications)
+	{
+		name: "tfac",
+		aliases: ["thickness-scale"],
+		description: "Scale thickness (XFOIL TFAC t/c)",
+		usage: ":tfac <factor>",
+		category: "design",
+		hasArgs: true,
+		argHint: "factor (0.5-2.0)",
+		action: (args, close) => {
+			if (!args[0]) {
+				setStatusMessage("Usage: :tfac <factor> (e.g., :tfac 1.2)");
+				return;
+			}
+			const factor = Number.parseFloat(args[0]);
+			if (Number.isNaN(factor) || factor <= 0 || factor > 3) {
+				setStatusMessage("Factor must be 0.1-3.0");
+				return;
+			}
+			const airfoil = state.selectedAirfoil;
+			if (!airfoil?.coordinates) {
+				setStatusMessage("No airfoil selected");
+				close();
+				return;
+			}
+			try {
+				const modified = scaleThickness(airfoil.coordinates, factor);
+				setStatusMessage(`Thickness scaled by ${factor}x (${modified.x.length} pts) - go to Design tab to apply`);
+				close();
+			} catch (err) {
+				setStatusMessage(`Error: ${err instanceof Error ? err.message : "Unknown"}`);
+				close();
+			}
+		},
+	},
+	{
+		name: "cfac",
+		aliases: ["camber-scale"],
+		description: "Scale camber (XFOIL TFAC camber)",
+		usage: ":cfac <factor>",
+		category: "design",
+		hasArgs: true,
+		argHint: "factor (0.0-3.0)",
+		action: (args, close) => {
+			if (!args[0]) {
+				setStatusMessage("Usage: :cfac <factor> (e.g., :cfac 1.5)");
+				return;
+			}
+			const factor = Number.parseFloat(args[0]);
+			if (Number.isNaN(factor) || factor < 0 || factor > 3) {
+				setStatusMessage("Factor must be 0.0-3.0");
+				return;
+			}
+			const airfoil = state.selectedAirfoil;
+			if (!airfoil?.coordinates) {
+				setStatusMessage("No airfoil selected");
+				close();
+				return;
+			}
+			try {
+				const modified = scaleCamber(airfoil.coordinates, factor);
+				setStatusMessage(`Camber scaled by ${factor}x (${modified.x.length} pts) - go to Design tab to apply`);
+				close();
+			} catch (err) {
+				setStatusMessage(`Error: ${err instanceof Error ? err.message : "Unknown"}`);
+				close();
+			}
+		},
+	},
+	{
+		name: "tset",
+		aliases: ["thickness-set"],
+		description: "Set thickness percentage (XFOIL TSET)",
+		usage: ":tset <percent>",
+		category: "design",
+		hasArgs: true,
+		argHint: "thickness% (4-25)",
+		action: (args, close) => {
+			if (!args[0]) {
+				setStatusMessage("Usage: :tset <percent> (e.g., :tset 12)");
+				return;
+			}
+			const percent = Number.parseFloat(args[0]);
+			if (Number.isNaN(percent) || percent < 1 || percent > 30) {
+				setStatusMessage("Thickness must be 1-30%");
+				return;
+			}
+			const airfoil = state.selectedAirfoil;
+			if (!airfoil?.coordinates) {
+				setStatusMessage("No airfoil selected");
+				close();
+				return;
+			}
+			try {
+				const modified = setThickness(airfoil.coordinates, percent / 100);
+				setStatusMessage(`Thickness set to ${percent}% (${modified.x.length} pts) - go to Design tab to apply`);
+				close();
+			} catch (err) {
+				setStatusMessage(`Error: ${err instanceof Error ? err.message : "Unknown"}`);
+				close();
+			}
+		},
+	},
+	{
+		name: "flap",
+		aliases: ["deflect"],
+		description: "Deflect trailing edge flap",
+		usage: ":flap <angle> [hinge]",
+		category: "design",
+		hasArgs: true,
+		argHint: "angle (-25 to 25), hinge (0.6-0.95)",
+		action: (args, close) => {
+			if (!args[0]) {
+				setStatusMessage("Usage: :flap <angle> [hinge] (e.g., :flap 10 0.75)");
+				return;
+			}
+			const angle = Number.parseFloat(args[0]);
+			const hingeX = args[1] ? Number.parseFloat(args[1]) : 0.75;
+			if (Number.isNaN(angle) || angle < -30 || angle > 30) {
+				setStatusMessage("Angle must be -30 to 30 degrees");
+				return;
+			}
+			if (Number.isNaN(hingeX) || hingeX < 0.5 || hingeX > 0.99) {
+				setStatusMessage("Hinge must be 0.5-0.99 chord");
+				return;
+			}
+			const airfoil = state.selectedAirfoil;
+			if (!airfoil?.coordinates) {
+				setStatusMessage("No airfoil selected");
+				close();
+				return;
+			}
+			try {
+				// hingeY defaults to 0 (on chord line)
+				const modified = deflectFlap(airfoil.coordinates, hingeX, 0, angle);
+				setStatusMessage(`Flap ${angle}° at ${(hingeX * 100).toFixed(0)}% chord (${modified.x.length} pts) - go to Design tab to apply`);
+				close();
+			} catch (err) {
+				setStatusMessage(`Error: ${err instanceof Error ? err.message : "Unknown"}`);
+				close();
+			}
+		},
+	},
+
+	// VSP (OpenVSP) commands
+	{
+		name: "vsp",
+		aliases: ["5", "openvsp"],
+		description: "Go to VSP (OpenVSP) tab",
+		usage: ":vsp",
+		category: "nav",
+		action: (_, close) => { setActiveTab("vsp"); close(); },
+	},
+	{
+		name: "vspstatus",
+		aliases: ["vsps"],
+		description: "Check OpenVSP availability",
+		usage: ":vspstatus",
+		category: "vsp",
+		action: async (_, close) => {
+			close();
+			setStatusMessage("Checking OpenVSP...");
+			try {
+				const { VSPService } = await import("../../integrations/openvsp/service");
+				const vsp = new VSPService();
+				const status = await vsp.checkAvailability();
+				if (status.available) {
+					setStatusMessage(`OpenVSP v${status.version} available at ${status.executablePath}`);
+				} else {
+					setStatusMessage(`OpenVSP not available: ${status.error}`);
+				}
+			} catch (err) {
+				setStatusMessage(`Error checking VSP: ${err instanceof Error ? err.message : "Unknown"}`);
+			}
+		},
+	},
+	{
+		name: "vspload",
+		aliases: ["vspl"],
+		description: "Load VSP model from file",
+		usage: ":vspload <path>",
+		category: "vsp",
+		hasArgs: true,
+		argHint: "filepath.vsp3",
+		action: async (args, close) => {
+			if (!args[0]) {
+				setStatusMessage("Usage: :vspload <filepath.vsp3>");
+				return;
+			}
+			close();
+			setStatusMessage(`Loading VSP model: ${args[0]}...`);
+			try {
+				const { VSPService } = await import("../../integrations/openvsp/service");
+				const vsp = new VSPService();
+				await vsp.loadModel(args[0]);
+				setStatusMessage(`Loaded VSP model: ${args[0]}`);
+			} catch (err) {
+				setStatusMessage(`Error loading VSP model: ${err instanceof Error ? err.message : "Unknown"}`);
+			}
+		},
+	},
+	{
+		name: "vspexport",
+		aliases: ["vspe"],
+		description: "Export current airfoil to .dat file",
+		usage: ":vspexport",
+		category: "vsp",
+		action: async (_, close) => {
+			const airfoil = state.selectedAirfoil;
+			if (!airfoil) {
+				setStatusMessage("No airfoil selected");
+				close();
+				return;
+			}
+			close();
+			setStatusMessage("Exporting airfoil...");
+			try {
+				const { exportAirfoilDat } = await import("../../core/airfoil");
+				const { writeFileSync } = await import("fs");
+				const tmpPath = `/tmp/${airfoil.name.replace(/\s+/g, "_")}.dat`;
+				const datContent = exportAirfoilDat(airfoil);
+				writeFileSync(tmpPath, datContent);
+				setStatusMessage(`Exported ${airfoil.name} to ${tmpPath}`);
+			} catch (err) {
+				setStatusMessage(`Export error: ${err instanceof Error ? err.message : "Unknown"}`);
+			}
+		},
+	},
+
+	// BL Analysis command
+	{
+		name: "bl",
+		aliases: ["boundary"],
+		description: "Analyze boundary layer at current alpha",
+		usage: ":bl [alpha]",
+		category: "xfoil",
+		hasArgs: true,
+		argHint: "alpha (default: 5)",
+		action: async (args, close) => {
+			const airfoil = state.selectedAirfoil;
+			if (!airfoil) {
+				setStatusMessage("No airfoil selected");
+				close();
+				return;
+			}
+			const alpha = args[0] ? Number.parseFloat(args[0]) : 5;
+			close();
+			setStatusMessage(`Analyzing BL at α=${alpha}°...`);
+			try {
+				const { fetchBoundaryLayerData } = await import("../stores/appStore");
+				await fetchBoundaryLayerData(alpha);
+				setStatusMessage(`BL analysis complete at α=${alpha}°`);
+			} catch (err) {
+				setStatusMessage(`BL error: ${err instanceof Error ? err.message : "Unknown"}`);
+			}
+		},
+	},
+
+	// Chat History commands
+	{
+		name: "savechat",
+		aliases: ["sc", "chatsave"],
+		description: "Save current chat session",
+		usage: ":savechat [name]",
+		category: "chat",
+		hasArgs: true,
+		argHint: "session name (optional)",
+		action: async (args, close) => {
+			close();
+			setActiveTab("chat");
+			setStatusMessage("Use [s] in Chat History tab to save session");
+		},
+	},
+	{
+		name: "loadchat",
+		aliases: ["lc", "chatload"],
+		description: "Load a stored chat session",
+		usage: ":loadchat <id>",
+		category: "chat",
+		hasArgs: true,
+		argHint: "session-id (number)",
+		action: (args, close) => {
+			if (!args[0]) {
+				setStatusMessage("Usage: :loadchat <session-id>");
+				return;
+			}
+			const sessionId = Number.parseInt(args[0], 10);
+			if (Number.isNaN(sessionId)) {
+				setStatusMessage("Session ID must be a number");
+				return;
+			}
+			close();
+			try {
+				const chatDB = getChatHistoryDB();
+				const session = chatDB.getSession(sessionId);
+				if (session) {
+					setStatusMessage(`Session found: ${session.name} - go to Chat tab to load`);
+					setActiveTab("chat");
+				} else {
+					setStatusMessage(`Session not found: ${sessionId}`);
+				}
+			} catch (err) {
+				setStatusMessage(`Error: ${err instanceof Error ? err.message : "Unknown"}`);
+			}
+		},
+	},
+	{
+		name: "deletechat",
+		aliases: ["dc", "chatdel"],
+		description: "Delete a stored chat session",
+		usage: ":deletechat <id>",
+		category: "chat",
+		hasArgs: true,
+		argHint: "session-id (number)",
+		action: (args, close) => {
+			if (!args[0]) {
+				setStatusMessage("Usage: :deletechat <session-id>");
+				return;
+			}
+			const sessionId = Number.parseInt(args[0], 10);
+			if (Number.isNaN(sessionId)) {
+				setStatusMessage("Session ID must be a number");
+				return;
+			}
+			close();
+			try {
+				const chatDB = getChatHistoryDB();
+				const success = chatDB.deleteSession(sessionId);
+				if (success) {
+					setStatusMessage(`Deleted session: ${sessionId}`);
+				} else {
+					setStatusMessage(`Session not found: ${sessionId}`);
+				}
+			} catch (err) {
+				setStatusMessage(`Delete error: ${err instanceof Error ? err.message : "Unknown"}`);
+			}
+		},
+	},
+	{
+		name: "clearchats",
+		aliases: ["cc", "chatclear"],
+		description: "Delete all stored chat sessions",
+		usage: ":clearchats",
+		category: "chat",
+		action: (_, close) => {
+			close();
+			try {
+				const chatDB = getChatHistoryDB();
+				const count = chatDB.deleteAllSessions();
+				setStatusMessage(`Deleted ${count} chat sessions`);
+			} catch (err) {
+				setStatusMessage(`Clear error: ${err instanceof Error ? err.message : "Unknown"}`);
+			}
+		},
+	},
+	{
+		name: "listchats",
+		aliases: ["lsc", "chats"],
+		description: "List all stored chat sessions",
+		usage: ":listchats",
+		category: "chat",
+		action: (_, close) => {
+			close();
+			try {
+				const chatDB = getChatHistoryDB();
+				const sessions = chatDB.listSessions();
+				if (sessions.length === 0) {
+					setStatusMessage("No stored chat sessions");
+				} else {
+					setStatusMessage(`${sessions.length} sessions - go to Chat > History to view`);
+					setActiveTab("chat");
+				}
+			} catch (err) {
+				setStatusMessage(`List error: ${err instanceof Error ? err.message : "Unknown"}`);
+			}
+		},
+	},
 ];
 
 // Category labels for display
@@ -519,6 +1001,10 @@ const CATEGORY_LABELS: Record<string, string> = {
 	xfoil: "XFOIL",
 	file: "File",
 	app: "Application",
+	vault: "Vault",
+	design: "Design",
+	vsp: "OpenVSP",
+	chat: "Chat History",
 };
 
 const CATEGORY_COLORS: Record<string, string> = {
@@ -529,6 +1015,10 @@ const CATEGORY_COLORS: Record<string, string> = {
 	xfoil: "#f472b6",    // Pink
 	file: "#22d3ee",     // Cyan
 	app: "#9ca3af",      // Gray
+	vault: "#fb7185",    // Rose
+	design: "#a78bfa",   // Violet
+	vsp: "#f97316",      // Orange
+	chat: "#22d3ee",     // Cyan (same as file, for AI/chat)
 };
 
 // =============================================================================
@@ -552,9 +1042,9 @@ const VISIBLE_ROWS = 10;
 
 // Get commands grouped by category
 function getGroupedCommands(): { category: string; commands: CommandDef[] }[] {
-	const categoryOrder = ["nav", "analysis", "settings", "compare", "xfoil", "file", "app"];
+	const categoryOrder = ["nav", "analysis", "settings", "compare", "xfoil", "vsp", "vault", "design", "chat", "file", "app"];
 	const groups: { category: string; commands: CommandDef[] }[] = [];
-	
+
 	for (const cat of categoryOrder) {
 		const cmds = COMMANDS.filter(c => c.category === cat);
 		if (cmds.length > 0) {
@@ -612,16 +1102,16 @@ export function CommandMode(props: CommandModeProps) {
 	// Group filtered commands by category
 	const groupedCommands = createMemo(() => {
 		const cmds = filteredCommands();
-		const categoryOrder = ["nav", "analysis", "settings", "compare", "xfoil", "file", "app"];
+		const categoryOrder = ["nav", "analysis", "settings", "compare", "xfoil", "vsp", "vault", "design", "chat", "file", "app"];
 		const groups: { category: string; label: string; commands: CommandDef[] }[] = [];
-		
+
 		for (const cat of categoryOrder) {
 			const catCmds = cmds.filter(c => c.category === cat);
 			if (catCmds.length > 0) {
-				groups.push({ 
-					category: cat, 
+				groups.push({
+					category: cat,
 					label: CATEGORY_LABELS[cat] || cat,
-					commands: catCmds 
+					commands: catCmds
 				});
 			}
 		}
@@ -811,8 +1301,7 @@ export function CommandMode(props: CommandModeProps) {
 			top="12%"
 			left="12%"
 			width="76%"
-			height="auto"
-			maxHeight="76%"
+			height="76%"
 			zIndex={200}
 			border
 			borderColor="#7c3aed"

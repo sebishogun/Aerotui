@@ -2,7 +2,13 @@
  * AeroTUI MCP Server
  *
  * Model Context Protocol server for AI agent integration.
- * Exposes aerodynamic analysis tools to AI assistants.
+ * Exposes aerodynamic analysis tools to AI assistants via Lazy Router pattern.
+ *
+ * Instead of exposing all 31 tools at once (which overwhelms local LLMs),
+ * we expose 3 meta-tools that allow progressive tool discovery:
+ *   - browse_tools: Explore available tool categories
+ *   - get_tool_schema: Get full schema for a specific tool
+ *   - execute_tool: Execute any tool by name
  *
  * Usage:
  *   bun run src/mcp/server.ts
@@ -11,7 +17,7 @@
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { z } from "zod";
+import { z, type ZodType } from "zod";
 
 import {
 	detectStall,
@@ -34,7 +40,34 @@ import {
 	generateNACA4,
 } from "../core/airfoil";
 import { analyze, analyzePolar, generatePolar } from "../core/polar";
-import type { Airfoil, EngineType, KulfanParameters } from "../core/types";
+import type { Airfoil, EngineType, KulfanParameters, Polar } from "../core/types";
+import { VaultManager, initVault, getVaultManager } from "../core/vault";
+import { VSPService, checkVSPAvailability } from "../integrations/openvsp/service";
+import { join } from "node:path";
+import { homedir } from "node:os";
+import { existsSync, mkdirSync } from "node:fs";
+
+// =============================================================================
+// Tool Definition Types
+// =============================================================================
+
+interface ToolParameter {
+	name: string;
+	type: string;
+	description: string;
+	required: boolean;
+	default?: unknown;
+	enum?: string[];
+}
+
+interface ToolDefinition {
+	name: string;
+	summary: string;
+	description: string;
+	parameters: ToolParameter[];
+	schema: ZodType;
+	handler: (args: Record<string, unknown>) => Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean }>;
+}
 
 // =============================================================================
 // Server Setup
@@ -46,110 +79,357 @@ const server = new McpServer({
 });
 
 // =============================================================================
+// Lazy Router Mode
+// =============================================================================
+// When true, only expose 3 meta-tools for progressive discovery (for local LLMs)
+// When false, expose all 31 tools directly (default, for Claude/large models)
+// Set AEROTUI_MCP_LAZY=true to enable lazy mode for local models
+const LAZY_ROUTER_MODE = process.env.AEROTUI_MCP_LAZY === "true";
+
+if (LAZY_ROUTER_MODE) {
+	console.error("AeroTUI MCP Server: Lazy Router mode (3 meta-tools for local LLMs)");
+} else {
+	console.error("AeroTUI MCP Server: Standard mode (all 31 tools)");
+}
+
+// =============================================================================
+// Tool Registry for Lazy Router
+// =============================================================================
+
+interface ToolMeta {
+	name: string;
+	summary: string;
+	description: string;
+	parameters: string; // JSON schema description
+}
+
+const TOOL_REGISTRY: Record<string, ToolMeta[]> = {
+	analysis: [
+		{ name: "analyze_airfoil", summary: "Single-point analysis at alpha/Re", description: "Analyze airfoil at a single operating point. Returns CL, CD, CM, L/D.", parameters: "airfoil (string), alpha (number), Re (number), Mach? (number), engine? (auto|neuralfoil|xfoil)" },
+		{ name: "generate_polar", summary: "Alpha sweep polar generation", description: "Generate polar (CL vs CD curve) over alpha range.", parameters: "airfoil (string), Re (number), alpha_start? (-5), alpha_end? (15), alpha_step? (1)" },
+		{ name: "compare_airfoils", summary: "Compare multiple airfoils", description: "Compare performance of multiple airfoils at same conditions.", parameters: "airfoils (string[]), alpha (number), Re (number)" },
+		{ name: "analyze_stall", summary: "Stall characteristics analysis", description: "Analyze stall behavior and characteristics.", parameters: "airfoil (string), Re (number), alpha_start? (-2), alpha_end? (20)" },
+		{ name: "generate_cl_polar", summary: "CL-sweep polar (CSEQ mode)", description: "Generate polar by sweeping target CL values.", parameters: "airfoil (string), Re (number), cl_start? (0), cl_end? (1.5), cl_step? (0.1)" },
+		{ name: "get_cp_distribution", summary: "Pressure coefficient distribution", description: "Get Cp distribution over airfoil surface.", parameters: "airfoil (string), alpha (number), Re (number)" },
+		{ name: "get_bl_data", summary: "Boundary layer data", description: "Get boundary layer properties (delta*, theta, Cf, H).", parameters: "airfoil (string), alpha (number), Re (number)" },
+	],
+	geometry: [
+		{ name: "generate_naca", summary: "Generate NACA airfoil coordinates", description: "Generate NACA 4-digit airfoil geometry.", parameters: "designation (string, e.g., '2412')" },
+		{ name: "export_coordinates", summary: "Export airfoil coordinates", description: "Export airfoil in .dat or JSON format.", parameters: "airfoil (string), format? (dat|json)" },
+		{ name: "list_airfoils", summary: "List available airfoils", description: "List all available NACA airfoils.", parameters: "(none)" },
+		{ name: "analyze_inviscid", summary: "Inviscid panel analysis", description: "Run inviscid (no boundary layer) analysis.", parameters: "airfoil (string), alpha (number)" },
+		{ name: "inverse_design", summary: "Inverse design (MDES/QDES)", description: "Design airfoil to match target Cp distribution.", parameters: "airfoil (string), mode (mdes|qdes), alpha? (5), Re? (1e6)" },
+	],
+	batch: [
+		{ name: "batch_analyze", summary: "Batch analysis at multiple Re", description: "Run polar sweeps at multiple Reynolds numbers.", parameters: "airfoil (string), alpha_range ({start, end, step}), Re_list (number[])" },
+		{ name: "sensitivity_analysis", summary: "Sensitivity to geometry changes", description: "Analyze sensitivity of aero coefficients to geometry parameters.", parameters: "baseline_airfoil (string), alpha (number), Re (number), variables (thickness|camber|camber_pos)[]" },
+	],
+	vault: [
+		{ name: "vault_save_polar", summary: "Save polar to vault", description: "Store polar data for later retrieval.", parameters: "airfoil (string), Re (number), polar (array of {alpha, CL, CD, CM?}), notes? (string)" },
+		{ name: "vault_list_polars", summary: "List stored polars", description: "List all polars in the vault.", parameters: "airfoil? (string), limit? (20)" },
+		{ name: "vault_get_polar", summary: "Get stored polar", description: "Retrieve a specific polar by ID.", parameters: "id (string)" },
+		{ name: "vault_delete_polar", summary: "Delete polar from vault", description: "Remove a polar from storage.", parameters: "id (string)" },
+		{ name: "vault_export_polar", summary: "Export polar to file", description: "Export polar as CSV, JSON, or XFOIL format.", parameters: "id (string), format (csv|json|xfoil)" },
+	],
+	vsp: [
+		{ name: "vsp_create_model", summary: "Create OpenVSP model", description: "Create a new empty OpenVSP model.", parameters: "name? (string)" },
+		{ name: "vsp_add_wing", summary: "Add wing to model", description: "Add a wing with specified geometry.", parameters: "span (number), rootChord (number), tipChord? (number), sweep? (number), dihedral? (number), twist? (number), airfoilFile? (string)" },
+		{ name: "vsp_add_fuselage", summary: "Add fuselage to model", description: "Add a fuselage with length and diameter.", parameters: "length (number), diameter (number), name? (string)" },
+		{ name: "vsp_save_model", summary: "Save model to .vsp3 file", description: "Save current model to disk.", parameters: "filepath (string)" },
+		{ name: "vsp_set_wing_airfoil", summary: "Set wing airfoil profile", description: "Apply airfoil to wing section.", parameters: "wingId (string), airfoil (string), sectionIndex? (number)" },
+		{ name: "vsp_export_model", summary: "Export model to CAD format", description: "Export as STL, OBJ, STEP, etc.", parameters: "filepath (string), format (stl|obj|step|iges|dxf|svg)" },
+		{ name: "vsp_open_gui", summary: "Open OpenVSP GUI", description: "Launch OpenVSP graphical interface.", parameters: "filepath? (string)" },
+		{ name: "vsp_check_status", summary: "Check OpenVSP availability", description: "Check if OpenVSP is installed.", parameters: "(none)" },
+		{ name: "vsp_load_model", summary: "Load .vsp3 model file", description: "Load existing OpenVSP model.", parameters: "filepath (string)" },
+		{ name: "vsp_list_components", summary: "List model components", description: "List all geometries in model.", parameters: "(none)" },
+		{ name: "vsp_extract_airfoil", summary: "Extract airfoil from wing", description: "Get airfoil at spanwise station.", parameters: "componentId (string), station (number 0-1)" },
+		{ name: "vsp_run_vspaero", summary: "Run VSPAero analysis", description: "Run aerodynamic analysis on model.", parameters: "alpha (number|number[]), mach? (number), analysisType? (panel|vortex_lattice)" },
+	],
+};
+
+// Helper to find tool by name
+function findToolInRegistry(toolName: string): { category: string; tool: ToolMeta } | null {
+	for (const [category, tools] of Object.entries(TOOL_REGISTRY)) {
+		const tool = tools.find(t => t.name === toolName);
+		if (tool) return { category, tool };
+	}
+	return null;
+}
+
+// =============================================================================
+// Meta-Tools (Lazy Router Pattern)
+// =============================================================================
+
+if (LAZY_ROUTER_MODE) {
+	// META-TOOL 1: Browse available tools
+	server.registerTool(
+		"browse_tools",
+		{
+			description: "List available AeroTUI tool categories and tools",
+			inputSchema: {
+				category: z.string().optional().describe("Category to browse: analysis, geometry, vsp, batch, vault. Omit for overview."),
+			},
+		},
+		async ({ category }) => {
+			if (!category) {
+				// Return category overview
+				const overview = Object.entries(TOOL_REGISTRY).map(([cat, tools]) => ({
+					category: cat,
+					tool_count: tools.length,
+					tools: tools.map(t => t.name),
+				}));
+				return {
+					content: [{
+						type: "text",
+						text: JSON.stringify({
+							message: "AeroTUI Tool Categories. Use browse_tools with a category for details, or get_tool_schema for full parameters.",
+							categories: overview,
+							total_tools: Object.values(TOOL_REGISTRY).flat().length,
+						}, null, 2),
+					}],
+				};
+			}
+
+			// Return tools in category with summaries
+			const tools = TOOL_REGISTRY[category];
+			if (!tools) {
+				return {
+					content: [{ type: "text", text: `Unknown category: ${category}. Valid: ${Object.keys(TOOL_REGISTRY).join(", ")}` }],
+					isError: true,
+				};
+			}
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						category,
+						tools: tools.map(t => ({
+							name: t.name,
+							summary: t.summary,
+							description: t.description,
+						})),
+						hint: "Use get_tool_schema(tool_name) for full parameters, then execute_tool(tool_name, arguments) to run.",
+					}, null, 2),
+				}],
+			};
+		},
+	);
+
+	// META-TOOL 2: Get full schema for a specific tool
+	server.registerTool(
+		"get_tool_schema",
+		{
+			description: "Get full parameter schema for a specific tool",
+			inputSchema: {
+				tool_name: z.string().describe("Tool name (e.g., 'analyze_airfoil', 'vsp_add_wing')"),
+			},
+		},
+		async ({ tool_name }) => {
+			const found = findToolInRegistry(tool_name);
+			if (!found) {
+				const allTools = Object.values(TOOL_REGISTRY).flat().map(t => t.name);
+				return {
+					content: [{
+						type: "text",
+						text: `Tool not found: ${tool_name}\n\nAvailable tools:\n${allTools.join("\n")}`,
+					}],
+					isError: true,
+				};
+			}
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						tool: found.tool.name,
+						category: found.category,
+						summary: found.tool.summary,
+						description: found.tool.description,
+						parameters: found.tool.parameters,
+						usage: `execute_tool({ tool_name: "${found.tool.name}", arguments: { ... } })`,
+					}, null, 2),
+				}],
+			};
+		},
+	);
+
+	// META-TOOL 3: Execute any tool
+	server.registerTool(
+		"execute_tool",
+		{
+			description: "Execute an AeroTUI tool by name with arguments",
+			inputSchema: {
+				tool_name: z.string().describe("Tool to execute"),
+				arguments: z.record(z.any()).describe("Tool arguments as JSON object"),
+			},
+		},
+		async ({ tool_name, arguments: args }) => {
+			const found = findToolInRegistry(tool_name);
+			if (!found) {
+				return {
+					content: [{ type: "text", text: `Tool not found: ${tool_name}. Use browse_tools() to see available tools.` }],
+					isError: true,
+				};
+			}
+
+			// Normalize arguments - local models sometimes send malformed nested objects.
+			// Known patterns from local models:
+			// 1. {"name":{"name":"value"}} - key repeated inside
+			// 2. {"name":{"value":"value"}} - "value" key
+			// 3. {"name":{"type":"string","value":"value"}} - schema-like
+			// 4. {"name":{"ClarkY Test Wing":"ClarkY Test Wing"}} - value as both key and value
+			// 5. {"span":{"8":"8"}} - number as string, key=value pair
+			// We need to unwrap these to just {"name":"value"} or {"span":8}
+			const normalizedArgs: Record<string, unknown> = {};
+			for (const [key, val] of Object.entries(args || {})) {
+				if (val && typeof val === "object" && !Array.isArray(val)) {
+					const obj = val as Record<string, unknown>;
+					const objKeys = Object.keys(obj);
+
+					// Check for common malformed patterns from local models
+					if ("value" in obj) {
+						// Pattern 2 & 3: {"value": X} or {"type": "string", "value": X}
+						normalizedArgs[key] = obj.value;
+					} else if (key in obj) {
+						// Pattern 1: {"name": {"name": X}}
+						normalizedArgs[key] = obj[key];
+					} else if ("default" in obj) {
+						normalizedArgs[key] = obj.default;
+					} else if (objKeys.length === 1) {
+						// Pattern 4, 5, 6: Single key-value pair patterns
+						// e.g., {"ClarkY Test Wing": "ClarkY Test Wing"} or {"8": "8"} or {"TestWing": true}
+						const innerKey = objKeys[0];
+						const innerVal = obj[innerKey];
+
+						// Pattern 6: {"TestWing": true} - value as key, true as value
+						if (innerVal === true || innerVal === false) {
+							// The key IS the value - try to parse as number
+							const numVal = Number(innerKey);
+							normalizedArgs[key] = !isNaN(numVal) ? numVal : innerKey;
+						} else if (innerKey === innerVal || innerKey === String(innerVal)) {
+							// Pattern 4 & 5: key and value are the same
+							const numVal = Number(innerKey);
+							normalizedArgs[key] = !isNaN(numVal) ? numVal : innerKey;
+						} else {
+							// Otherwise use the inner value
+							const numVal = Number(innerVal);
+							normalizedArgs[key] = typeof innerVal === "string" && !isNaN(numVal) ? numVal : innerVal;
+						}
+					} else {
+						// Keep as-is if no recognized pattern
+						normalizedArgs[key] = val;
+					}
+				} else {
+					normalizedArgs[key] = val;
+				}
+			}
+
+			// Log normalization for debugging
+			console.error(`[execute_tool] ${tool_name}`);
+			console.error(`  Raw args: ${JSON.stringify(args)}`);
+			console.error(`  Normalized: ${JSON.stringify(normalizedArgs)}`);
+
+			// Dispatch to the actual handler
+			try {
+				const handler = TOOL_HANDLERS[tool_name];
+				if (!handler) {
+					return {
+						content: [{ type: "text", text: `Handler not implemented for: ${tool_name}` }],
+						isError: true,
+					};
+				}
+				return await handler(normalizedArgs);
+			} catch (error) {
+				return {
+					content: [{ type: "text", text: `Error executing ${tool_name}: ${error}` }],
+					isError: true,
+				};
+			}
+		},
+	);
+}
+
+// =============================================================================
+// Tool Handlers Map (used by execute_tool dispatcher)
+// =============================================================================
+
+type ToolHandler = (args: Record<string, unknown>) => Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean }>;
+const TOOL_HANDLERS: Record<string, ToolHandler> = {};
+
+// Helper to register a tool: stores handler for lazy mode, registers with server for legacy mode
+function registerTool(
+	name: string,
+	schema: Record<string, ZodType>,
+	handler: ToolHandler,
+) {
+	// Always register handler for lazy router
+	TOOL_HANDLERS[name] = handler;
+
+	// Only register with server in legacy mode
+	if (!LAZY_ROUTER_MODE) {
+		server.tool(name, schema, async (args) => handler(args as Record<string, unknown>));
+	}
+}
+
+// =============================================================================
 // Analysis Tools
 // =============================================================================
 
 // Analyze airfoil at a single point
-server.tool(
+registerTool(
 	"analyze_airfoil",
 	{
-		airfoil: z
-			.string()
-			.describe('NACA designation (e.g., "NACA 2412") or airfoil name'),
+		airfoil: z.string().describe('NACA designation (e.g., "NACA 2412") or airfoil name'),
 		alpha: z.number().describe("Angle of attack in degrees"),
 		Re: z.number().describe("Reynolds number"),
 		Mach: z.number().optional().describe("Mach number (default: 0)"),
 		Ncrit: z.number().optional().describe("Transition N-factor (default: 9)"),
-		xtr_top: z
-			.number()
-			.optional()
-			.describe("Force upper transition location (0-1)"),
-		xtr_bot: z
-			.number()
-			.optional()
-			.describe("Force lower transition location (0-1)"),
-		engine: z
-			.enum(["auto", "neuralfoil", "xfoil", "analytical"])
-			.optional()
-			.describe("Analysis engine"),
-		fallback: z
-			.boolean()
-			.optional()
-			.describe("Enable NeuralFoil fallback on XFOIL failure"),
-		validate: z
-			.boolean()
-			.optional()
-			.describe("Validate results for physical plausibility"),
+		xtr_top: z.number().optional().describe("Force upper transition location (0-1)"),
+		xtr_bot: z.number().optional().describe("Force lower transition location (0-1)"),
+		engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical"]).optional().describe("Analysis engine"),
+		fallback: z.boolean().optional().describe("Enable NeuralFoil fallback on XFOIL failure"),
+		validate: z.boolean().optional().describe("Validate results for physical plausibility"),
+		output_format: z.enum(["text", "json", "both"]).optional().describe("Output format"),
 	},
-	async ({
-		airfoil,
-		alpha,
-		Re,
-		Mach = 0,
-		Ncrit = 9,
-		xtr_top,
-		xtr_bot,
-		engine = "auto",
-		fallback = false,
-		validate = false,
-	}) => {
+	async (args) => {
+		const { airfoil, alpha, Re, Mach = 0, Ncrit = 9, xtr_top, xtr_bot, engine = "auto", fallback = false, validate = false, output_format = "both" } = args as Record<string, unknown>;
 		try {
-			// Create airfoil from specification
-			const airfoilObj = createAirfoil(airfoil);
-
-			// Run analysis
+			const airfoilObj = createAirfoil(airfoil as string);
 			const result = await analyze(
 				airfoilObj,
-				{ alpha, Re, Mach, Ncrit, xtrTop: xtr_top, xtrBot: xtr_bot },
-				{ engine: engine as EngineType, fallbackToNeuralFoil: fallback },
+				{ alpha: alpha as number, Re: Re as number, Mach: Mach as number, Ncrit: Ncrit as number, xtrTop: xtr_top as number | undefined, xtrBot: xtr_bot as number | undefined },
+				{ engine: engine as EngineType, fallbackToNeuralFoil: fallback as boolean },
 			);
 
-			// Validate if requested
-			let validationWarning = "";
+			let validationWarnings: string[] = [];
 			if (validate) {
 				const validation = validateAeroResult(result);
-				if (!validation.valid) {
-					validationWarning = `\nValidation Warnings: ${validation.warnings.join(", ")}`;
-				}
+				if (!validation.valid) validationWarnings = validation.warnings;
 			}
 
-			// Format response
-			const text = `
-Analysis Results for ${airfoil}
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Conditions:
-  α = ${alpha}°
-  Re = ${Re.toExponential(2)}
-  Mach = ${Mach}
-  Ncrit = ${Ncrit}
-  Engine: ${result.source}
-
-Results:
-  CL = ${result.CL.toFixed(4)}
-  CD = ${result.CD.toFixed(5)}
-  CM = ${result.CM.toFixed(4)}
-  L/D = ${(result.CL / result.CD).toFixed(1)}
-
-Transition:
-  Top: ${(result.Top_Xtr * 100).toFixed(1)}% chord
-  Bot: ${(result.Bot_Xtr * 100).toFixed(1)}% chord
-${result.analysis_confidence !== undefined ? `\nConfidence: ${(result.analysis_confidence * 100).toFixed(0)}%` : ""}${validationWarning}
-`.trim();
-
-			return {
-				content: [{ type: "text", text }],
+			const structuredResult = {
+				airfoil: airfoilObj.name,
+				conditions: { alpha, Re, Mach, Ncrit, engine: result.source },
+				results: { CL: result.CL, CD: result.CD, CM: result.CM, LD: result.CL / result.CD },
+				transition: { top_xtr: result.Top_Xtr, bot_xtr: result.Bot_Xtr },
+				confidence: result.analysis_confidence,
+				validation: validationWarnings.length > 0 ? validationWarnings : undefined,
 			};
+
+			const text = `Analysis: ${airfoil} | α=${alpha}° Re=${(Re as number).toExponential(2)} | CL=${result.CL.toFixed(4)} CD=${result.CD.toFixed(5)} L/D=${(result.CL / result.CD).toFixed(1)}`;
+
+			if (output_format === "json") return { content: [{ type: "text", text: JSON.stringify(structuredResult, null, 2) }] };
+			if (output_format === "text") return { content: [{ type: "text", text }] };
+			return { content: [{ type: "text", text }, { type: "text", text: JSON.stringify(structuredResult, null, 2) }] };
 		} catch (error) {
-			return {
-				content: [{ type: "text", text: `Error: ${error}` }],
-				isError: true,
-			};
+			return { content: [{ type: "text", text: `Error: ${error}` }], isError: true };
 		}
 	},
 );
 
 // Generate polar (alpha sweep)
-server.tool(
+registerTool(
 	"generate_polar",
 	{
 		airfoil: z.string().describe("NACA designation or airfoil name"),
@@ -157,8 +437,12 @@ server.tool(
 		alpha_end: z.number().default(15).describe("Ending angle of attack"),
 		alpha_step: z.number().default(1).describe("Angle of attack step"),
 		Re: z.number().describe("Reynolds number"),
+		output_format: z
+			.enum(["text", "json", "both"])
+			.optional()
+			.describe("Output format: text (human-readable), json (structured), or both"),
 	},
-	async ({ airfoil, alpha_start, alpha_end, alpha_step, Re }) => {
+	async ({ airfoil, alpha_start, alpha_end, alpha_step, Re, output_format = "both" }) => {
 		try {
 			const airfoilObj = createAirfoil(airfoil);
 
@@ -170,6 +454,35 @@ server.tool(
 
 			// Analyze polar
 			const chars = analyzePolar(polar);
+
+			// Structured output
+			const structuredResult = {
+				airfoil: airfoilObj.name,
+				conditions: {
+					Re,
+					Mach: polar.Mach,
+					Ncrit: polar.Ncrit,
+					alpha_range: { start: alpha_start, end: alpha_end, step: alpha_step },
+				},
+				points: polar.points.map((p) => ({
+					alpha: p.alpha,
+					CL: p.CL,
+					CD: p.CD,
+					CM: p.CM,
+					LD: p.CL / p.CD,
+				})),
+				characteristics: {
+					CL_max: chars.CL_max,
+					alpha_CLmax: chars.alpha_CLmax,
+					LD_max: chars.LD_max,
+					alpha_LDmax: chars.alpha_LDmax,
+					alpha_0: chars.alpha_0,
+					CL_alpha: chars.CL_alpha,
+					CD_min: chars.CD_min,
+					CM_0: chars.CM_0,
+				},
+				source: polar.source,
+			};
 
 			// Format table
 			let table = "α[°]     CL       CD        L/D      CM\n";
@@ -194,9 +507,23 @@ Key Characteristics:
   CD_min = ${chars.CD_min.toFixed(5)}
 `.trim();
 
-			return {
-				content: [{ type: "text", text }],
-			};
+			// Return based on output format
+			if (output_format === "json") {
+				return {
+					content: [{ type: "text", text: JSON.stringify(structuredResult, null, 2) }],
+				};
+			} else if (output_format === "text") {
+				return {
+					content: [{ type: "text", text }],
+				};
+			} else {
+				return {
+					content: [
+						{ type: "text", text },
+						{ type: "text", text: `\n---\nStructured Data:\n${JSON.stringify(structuredResult, null, 2)}` },
+					],
+				};
+			}
 		} catch (error) {
 			return {
 				content: [{ type: "text", text: `Error: ${error}` }],
@@ -206,6 +533,16 @@ Key Characteristics:
 	},
 );
 
+// =============================================================================
+// VSP Service (shared between lazy and legacy mode)
+// =============================================================================
+const vspService = new VSPService();
+
+// =============================================================================
+// Legacy Mode: Direct Tool Registration (skip in lazy router mode)
+// =============================================================================
+if (!LAZY_ROUTER_MODE) {
+
 // Compare multiple airfoils
 server.tool(
 	"compare_airfoils",
@@ -213,8 +550,12 @@ server.tool(
 		airfoils: z.array(z.string()).describe("List of airfoil names to compare"),
 		alpha: z.number().default(5).describe("Angle of attack for comparison"),
 		Re: z.number().describe("Reynolds number"),
+		output_format: z
+			.enum(["text", "json", "both"])
+			.optional()
+			.describe("Output format: text (human-readable), json (structured), or both"),
 	},
-	async ({ airfoils, alpha, Re }) => {
+	async ({ airfoils, alpha, Re, output_format = "both" }) => {
 		try {
 			const results = [];
 
@@ -226,6 +567,23 @@ server.tool(
 
 			// Sort by L/D
 			results.sort((a, b) => b.CL / b.CD - a.CL / a.CD);
+
+			// Structured output
+			const structuredResult = {
+				conditions: { alpha, Re },
+				results: results.map((r) => ({
+					airfoil: r.name,
+					CL: r.CL,
+					CD: r.CD,
+					CM: r.CM,
+					LD: r.CL / r.CD,
+				})),
+				ranking: {
+					best_LD: { airfoil: results[0].name, LD: results[0].CL / results[0].CD },
+					best_CL: results.reduce((a, b) => (a.CL > b.CL ? a : b)).name,
+					lowest_CD: results.reduce((a, b) => (a.CD < b.CD ? a : b)).name,
+				},
+			};
 
 			let table = "Airfoil        CL       CD        L/D      CM\n";
 			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
@@ -244,9 +602,23 @@ ${table}
 Best L/D: ${results[0].name} with L/D = ${(results[0].CL / results[0].CD).toFixed(1)}
 `.trim();
 
-			return {
-				content: [{ type: "text", text }],
-			};
+			// Return based on output format
+			if (output_format === "json") {
+				return {
+					content: [{ type: "text", text: JSON.stringify(structuredResult, null, 2) }],
+				};
+			} else if (output_format === "text") {
+				return {
+					content: [{ type: "text", text }],
+				};
+			} else {
+				return {
+					content: [
+						{ type: "text", text },
+						{ type: "text", text: `\n---\nStructured Data:\n${JSON.stringify(structuredResult, null, 2)}` },
+					],
+				};
+			}
 		} catch (error) {
 			return {
 				content: [{ type: "text", text: `Error: ${error}` }],
@@ -735,6 +1107,1316 @@ Converged: ${result.converged ? "Yes" : "No"} (${result.convergenceStats?.conver
 		}
 	},
 );
+
+// =============================================================================
+// Batch Analysis Tool
+// =============================================================================
+
+server.tool(
+	"batch_analyze",
+	{
+		airfoil: z.string().describe("NACA designation or airfoil name"),
+		alpha_range: z.object({
+			start: z.number().describe("Start angle of attack"),
+			end: z.number().describe("End angle of attack"),
+			step: z.number().describe("Step size"),
+		}).describe("Alpha range for sweep"),
+		Re_list: z.array(z.number()).describe("List of Reynolds numbers to analyze"),
+		Mach: z.number().optional().describe("Mach number (default: 0)"),
+		engine: z.enum(["auto", "neuralfoil", "xfoil"]).optional().describe("Analysis engine"),
+	},
+	async ({ airfoil, alpha_range, Re_list, Mach = 0, engine = "auto" }) => {
+		try {
+			const airfoilObj = createAirfoil(airfoil);
+
+			// Run polars for each Reynolds number
+			const results: Array<{
+				Re: number;
+				points: number;
+				CLmax: number;
+				LDmax: number;
+				alphaLDmax: number;
+			}> = [];
+
+			for (const Re of Re_list) {
+				const polar = await generatePolar(
+					airfoilObj,
+					alpha_range,
+					Re,
+					{ Mach, engine: engine as EngineType },
+				);
+
+				// Extract key metrics
+				const CLmax = Math.max(...polar.points.map((p) => p.CL));
+				const LDs = polar.points.map((p) => ({ ld: p.CL / p.CD, alpha: p.alpha }));
+				const maxLD = LDs.reduce((a, b) => (a.ld > b.ld ? a : b));
+
+				results.push({
+					Re,
+					points: polar.points.length,
+					CLmax,
+					LDmax: maxLD.ld,
+					alphaLDmax: maxLD.alpha,
+				});
+			}
+
+			// Format output
+			let table = "Re           Points   CL_max    L/D_max   α_L/Dmax\n";
+			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+
+			for (const r of results) {
+				table += `${r.Re.toExponential(2).padStart(10)}   ${String(r.points).padStart(6)}   ${r.CLmax.toFixed(3).padStart(7)}   ${r.LDmax.toFixed(1).padStart(7)}   ${r.alphaLDmax.toFixed(1).padStart(8)}°\n`;
+			}
+
+			const jsonData = {
+				airfoil: airfoil,
+				alpha_range,
+				Mach,
+				results,
+			};
+
+			const text = `
+Batch Analysis: ${airfoil}
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+Alpha: ${alpha_range.start}° to ${alpha_range.end}° (step ${alpha_range.step}°)
+Mach: ${Mach}
+Reynolds numbers: ${Re_list.length}
+
+${table}
+
+Analysis complete: ${results.length} polars generated
+`.trim();
+
+			return {
+				content: [
+					{ type: "text", text },
+					{ type: "text", text: "```json\n" + JSON.stringify(jsonData, null, 2) + "\n```" },
+				],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// =============================================================================
+// Sensitivity Analysis Tool
+// =============================================================================
+
+server.tool(
+	"sensitivity_analysis",
+	{
+		baseline_airfoil: z.string().describe("Baseline NACA designation or airfoil name"),
+		alpha: z.number().describe("Angle of attack for analysis"),
+		Re: z.number().describe("Reynolds number"),
+		variables: z.array(z.enum(["thickness", "camber", "camber_pos"])).describe("Variables to analyze sensitivity for"),
+		delta: z.number().optional().describe("Perturbation size (default: 0.01 = 1%)"),
+	},
+	async ({ baseline_airfoil, alpha, Re, variables, delta = 0.01 }) => {
+		try {
+			// Parse baseline airfoil
+			const baseAirfoil = createAirfoil(baseline_airfoil);
+
+			// Analyze baseline
+			const baseResult = await analyze(baseAirfoil, { alpha, Re });
+
+			const sensitivities: Array<{
+				variable: string;
+				dCL: number;
+				dCD: number;
+				dLD: number;
+			}> = [];
+
+			// For NACA 4-digit, perturb each parameter
+			const nacaMatch = baseline_airfoil.match(/NACA\s*(\d)(\d)(\d{2})/i);
+			if (!nacaMatch) {
+				return {
+					content: [{ type: "text", text: "Sensitivity analysis requires NACA 4-digit airfoil format" }],
+					isError: true,
+				};
+			}
+
+			const [, m, p, t] = nacaMatch;
+			const maxCamber = Number.parseInt(m) / 100;
+			const camberPos = Number.parseInt(p) / 10;
+			const thickness = Number.parseInt(t) / 100;
+
+			for (const variable of variables) {
+				let perturbedDesignation: string;
+
+				if (variable === "thickness") {
+					const newT = Math.round((thickness + delta) * 100);
+					perturbedDesignation = `NACA ${m}${p}${String(newT).padStart(2, "0")}`;
+				} else if (variable === "camber") {
+					const newM = Math.min(9, Math.max(0, Math.round((maxCamber + delta) * 100)));
+					perturbedDesignation = `NACA ${newM}${p}${t}`;
+				} else if (variable === "camber_pos") {
+					const newP = Math.min(9, Math.max(1, Math.round((camberPos + delta) * 10)));
+					perturbedDesignation = `NACA ${m}${newP}${t}`;
+				} else {
+					continue;
+				}
+
+				const perturbedAirfoil = createAirfoil(perturbedDesignation);
+				const perturbedResult = await analyze(perturbedAirfoil, { alpha, Re });
+
+				const dCL = (perturbedResult.CL - baseResult.CL) / delta;
+				const dCD = (perturbedResult.CD - baseResult.CD) / delta;
+				const baseLD = baseResult.CL / baseResult.CD;
+				const perturbedLD = perturbedResult.CL / perturbedResult.CD;
+				const dLD = (perturbedLD - baseLD) / delta;
+
+				sensitivities.push({ variable, dCL, dCD, dLD });
+			}
+
+			let table = "Variable       dCL/d(var)    dCD/d(var)    d(L/D)/d(var)\n";
+			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+
+			for (const s of sensitivities) {
+				table += `${s.variable.padEnd(12)}   ${s.dCL.toFixed(4).padStart(10)}   ${s.dCD.toFixed(6).padStart(12)}   ${s.dLD.toFixed(2).padStart(13)}\n`;
+			}
+
+			const text = `
+Sensitivity Analysis: ${baseline_airfoil}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+α = ${alpha}°, Re = ${Re.toExponential(2)}
+Perturbation: ${(delta * 100).toFixed(1)}%
+
+Baseline: CL = ${baseResult.CL.toFixed(4)}, CD = ${baseResult.CD.toFixed(5)}, L/D = ${(baseResult.CL / baseResult.CD).toFixed(1)}
+
+${table}
+
+Interpretation:
+- Positive dCL: increasing variable increases lift
+- Positive dLD: increasing variable improves efficiency
+`.trim();
+
+			return {
+				content: [{ type: "text", text }],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// =============================================================================
+// Vault Tools
+// =============================================================================
+
+// Initialize vault manager for polar storage
+const vaultDir = join(homedir(), ".aerotui", "vault");
+if (!existsSync(vaultDir)) {
+	mkdirSync(vaultDir, { recursive: true });
+}
+const vault = initVault(vaultDir);
+
+// Initialize workspace if needed
+(async () => {
+	try {
+		const ws = await vault.loadWorkspace();
+		if (!ws) {
+			await vault.initializeWorkspace("AeroTUI Vault");
+		}
+	} catch {
+		// Workspace init will happen on first use
+	}
+})();
+
+// Save polar to vault
+server.tool(
+	"vault_save_polar",
+	{
+		airfoil: z.string().describe("Airfoil name"),
+		Re: z.number().describe("Reynolds number"),
+		polar: z.array(z.object({
+			alpha: z.number(),
+			CL: z.number(),
+			CD: z.number(),
+			CM: z.number().optional(),
+		})).describe("Polar data points"),
+		notes: z.string().optional().describe("Optional notes"),
+		tags: z.array(z.string()).optional().describe("Optional tags"),
+	},
+	async ({ airfoil, Re, polar, notes, tags }) => {
+		try {
+			// Ensure workspace is loaded
+			let ws = vault.getWorkspace();
+			if (!ws) {
+				ws = await vault.loadWorkspace();
+				if (!ws) {
+					ws = await vault.initializeWorkspace("AeroTUI Vault");
+				}
+			}
+
+			// Create airfoil object
+			const airfoilObj = createAirfoil(airfoil);
+
+			// Import airfoil into workspace (required before storing polars)
+			const history = await vault.importAirfoil(airfoilObj);
+
+			// Create polar object
+			const polarObj: Polar = {
+				airfoil: airfoilObj,
+				Re,
+				Mach: 0,
+				Ncrit: 9,
+				points: polar.map(p => ({
+					alpha: p.alpha,
+					CL: p.CL,
+					CD: p.CD,
+					CM: p.CM ?? 0,
+					CDp: 0,
+					Top_Xtr: 0,
+					Bot_Xtr: 0,
+					source: "xfoil" as const,
+				})),
+				source: "xfoil",
+				timestamp: new Date(),
+			};
+
+			// Store the polar (use history.rootId as the airfoil version reference)
+			const stored = await vault.storePolar(polarObj, history.rootId, notes || "");
+
+			// Update tags if provided
+			if (tags && tags.length > 0) {
+				await vault.updatePolarMeta(stored.id, { tags });
+			}
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						id: stored.id,
+						saved: true,
+						airfoil,
+						Re,
+						points: polar.length,
+						notes: notes || "",
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error saving polar: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// List polars from vault
+server.tool(
+	"vault_list_polars",
+	{
+		airfoil: z.string().optional().describe("Filter by airfoil name"),
+		limit: z.number().optional().describe("Max results (default: 20)"),
+	},
+	async ({ airfoil, limit = 20 }) => {
+		try {
+			let ws = vault.getWorkspace();
+			if (!ws) {
+				ws = await vault.loadWorkspace();
+				if (!ws) {
+					return {
+						content: [{ type: "text", text: "Vault not initialized. Save a polar first." }],
+					};
+				}
+			}
+
+			let polars = vault.listPolars();
+
+			// Filter by airfoil if specified
+			if (airfoil) {
+				const lowerAirfoil = airfoil.toLowerCase();
+				polars = polars.filter(p =>
+					p.polar.airfoil.name.toLowerCase().includes(lowerAirfoil)
+				);
+			}
+
+			// Limit results
+			polars = polars.slice(0, limit);
+
+			const results = polars.map(p => ({
+				id: p.id,
+				airfoil: p.polar.airfoil.name,
+				Re: p.polar.Re,
+				points: p.polar.points.length,
+				createdAt: p.createdAt.toISOString(),
+				notes: p.notes || "",
+				tags: p.tags || [],
+				pinned: p.pinned || false,
+			}));
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({ count: results.length, polars: results }, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error listing polars: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Get a specific polar
+server.tool(
+	"vault_get_polar",
+	{
+		id: z.string().describe("Polar ID"),
+	},
+	async ({ id }) => {
+		try {
+			let ws = vault.getWorkspace();
+			if (!ws) {
+				ws = await vault.loadWorkspace();
+			}
+
+			const polar = vault.getPolar(id);
+			if (!polar) {
+				return {
+					content: [{ type: "text", text: `Polar not found: ${id}` }],
+					isError: true,
+				};
+			}
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						id: polar.id,
+						airfoil: polar.polar.airfoil.name,
+						Re: polar.polar.Re,
+						Mach: polar.polar.Mach,
+						Ncrit: polar.polar.Ncrit,
+						source: polar.polar.source,
+						createdAt: polar.createdAt.toISOString(),
+						notes: polar.notes,
+						tags: polar.tags,
+						points: polar.polar.points.map(p => ({
+							alpha: p.alpha,
+							CL: p.CL,
+							CD: p.CD,
+							CM: p.CM,
+							LD: p.CL / p.CD,
+						})),
+						characteristics: polar.characteristics,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error getting polar: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Delete a polar
+server.tool(
+	"vault_delete_polar",
+	{
+		id: z.string().describe("Polar ID to delete"),
+	},
+	async ({ id }) => {
+		try {
+			let ws = vault.getWorkspace();
+			if (!ws) {
+				ws = await vault.loadWorkspace();
+			}
+
+			const deleted = await vault.deletePolar(id);
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({ deleted, id }, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error deleting polar: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Export a polar
+server.tool(
+	"vault_export_polar",
+	{
+		id: z.string().describe("Polar ID to export"),
+		format: z.enum(["csv", "json", "xfoil"]).describe("Export format"),
+	},
+	async ({ id, format }) => {
+		try {
+			let ws = vault.getWorkspace();
+			if (!ws) {
+				ws = await vault.loadWorkspace();
+			}
+
+			const stored = vault.getPolar(id);
+			if (!stored) {
+				return {
+					content: [{ type: "text", text: `Polar not found: ${id}` }],
+					isError: true,
+				};
+			}
+
+			const polar = stored.polar;
+			let content: string;
+
+			if (format === "json") {
+				content = JSON.stringify({
+					airfoil: polar.airfoil.name,
+					Re: polar.Re,
+					Mach: polar.Mach,
+					Ncrit: polar.Ncrit,
+					points: polar.points,
+				}, null, 2);
+			} else if (format === "xfoil") {
+				// XFOIL polar format
+				const lines = [
+					"XFOIL         Version 6.99",
+					"",
+					`Calculated polar for: ${polar.airfoil.name}`,
+					"",
+					" 1 1 Reynolds number fixed          Mach number fixed",
+					"",
+					"xtrf =   1.000 (top)        1.000 (bottom)",
+					`Mach =   ${polar.Mach.toFixed(3)}     Re =     ${polar.Re.toExponential(3)}     Ncrit =   ${polar.Ncrit.toFixed(3)}`,
+					"",
+					"   alpha    CL        CD       CDp       CM     Top_Xtr  Bot_Xtr",
+					"  ------ -------- --------- --------- -------- -------- --------",
+				];
+				for (const p of polar.points) {
+					lines.push(
+						`  ${p.alpha.toFixed(3).padStart(6)} ${p.CL.toFixed(4).padStart(8)} ${p.CD.toFixed(5).padStart(9)} ${(p.CDp ?? 0).toFixed(5).padStart(9)} ${p.CM.toFixed(4).padStart(8)} ${p.Top_Xtr.toFixed(4).padStart(8)} ${p.Bot_Xtr.toFixed(4).padStart(8)}`
+					);
+				}
+				content = lines.join("\n");
+			} else {
+				// CSV format
+				const lines = [
+					`# Polar for ${polar.airfoil.name}`,
+					`# Re = ${polar.Re.toExponential(2)}, Mach = ${polar.Mach}, Ncrit = ${polar.Ncrit}`,
+					"alpha,CL,CD,CM,L/D",
+				];
+				for (const p of polar.points) {
+					lines.push(`${p.alpha.toFixed(2)},${p.CL.toFixed(6)},${p.CD.toFixed(6)},${p.CM.toFixed(6)},${(p.CL / p.CD).toFixed(2)}`);
+				}
+				content = lines.join("\n");
+			}
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({ format, content }, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error exporting polar: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// =============================================================================
+// OpenVSP Tools
+// =============================================================================
+
+// Create a new VSP model
+server.tool(
+	"vsp_create_model",
+	{
+		name: z.string().optional().describe("Model name (default: 'AeroTUI Design')"),
+	},
+	async ({ name = "AeroTUI Design" }) => {
+		try {
+			const model = await vspService.createModel(name);
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						success: true,
+						name: model.name,
+						version: model.version,
+						message: `Created new OpenVSP model: ${name}`,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error creating model: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Add a wing to the model
+server.tool(
+	"vsp_add_wing",
+	{
+		name: z.string().optional().describe("Wing name (default: 'Main Wing')"),
+		span: z.number().describe("Total wingspan in meters"),
+		rootChord: z.number().describe("Root chord length in meters"),
+		tipChord: z.number().optional().describe("Tip chord length in meters (default: same as root)"),
+		sweep: z.number().optional().describe("Sweep angle in degrees (default: 0)"),
+		dihedral: z.number().optional().describe("Dihedral angle in degrees (default: 0)"),
+		twist: z.number().optional().describe("Tip twist angle in degrees (default: 0)"),
+		airfoilFile: z.string().optional().describe("Path to .dat airfoil file to use"),
+	},
+	async ({ name = "Main Wing", span, rootChord, tipChord, sweep, dihedral, twist, airfoilFile }) => {
+		try {
+			const model = vspService.getCurrentModel();
+			if (!model) {
+				// Auto-create model if none exists
+				await vspService.createModel("AeroTUI Design");
+			}
+
+			const wingId = await vspService.addWing({
+				name,
+				span,
+				rootChord,
+				tipChord,
+				sweep,
+				dihedral,
+				twist,
+				airfoilFile,
+			});
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						success: true,
+						wingId,
+						name,
+						span,
+						rootChord,
+						tipChord: tipChord || rootChord,
+						sweep: sweep || 0,
+						dihedral: dihedral || 0,
+						twist: twist || 0,
+						airfoil: airfoilFile || "NACA 0012 (default)",
+						message: `Added wing '${name}' with span ${span}m`,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error adding wing: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Add a fuselage to the model
+server.tool(
+	"vsp_add_fuselage",
+	{
+		name: z.string().optional().describe("Fuselage name (default: 'Fuselage')"),
+		length: z.number().describe("Fuselage length in meters"),
+		diameter: z.number().describe("Maximum fuselage diameter in meters"),
+	},
+	async ({ name = "Fuselage", length, diameter }) => {
+		try {
+			const model = vspService.getCurrentModel();
+			if (!model) {
+				await vspService.createModel("AeroTUI Design");
+			}
+
+			const fuseId = await vspService.addFuselage({ name, length, diameter });
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						success: true,
+						fuselageId: fuseId,
+						name,
+						length,
+						diameter,
+						message: `Added fuselage '${name}' with length ${length}m`,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error adding fuselage: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Save the current model to file
+server.tool(
+	"vsp_save_model",
+	{
+		filepath: z.string().describe("Output path for .vsp3 file"),
+	},
+	async ({ filepath }) => {
+		try {
+			// Check for temp session model (used by sequential MCP calls)
+			const tempSessionPath = join(require("os").tmpdir(), "aerotui-vsp-session.vsp3");
+			if (!existsSync(tempSessionPath)) {
+				return {
+					content: [{ type: "text", text: "No model to save. Create a model first with vsp_create_model." }],
+					isError: true,
+				};
+			}
+
+			await vspService.saveModel(filepath);
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						success: true,
+						filepath,
+						message: `Saved model to ${filepath}`,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error saving model: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Set airfoil on a wing from AeroTUI airfoil
+server.tool(
+	"vsp_set_wing_airfoil",
+	{
+		wingId: z.string().describe("Wing component ID"),
+		airfoil: z.string().describe("NACA designation or airfoil name from AeroTUI"),
+		sectionIndex: z.number().optional().describe("Wing section index (default: 0 = root, applies to all sections)"),
+	},
+	async ({ wingId, airfoil, sectionIndex = 0 }) => {
+		try {
+			// Create airfoil and export to temp .dat file
+			const airfoilObj = createAirfoil(airfoil);
+			const datContent = exportAirfoilDat(airfoilObj);
+
+			const tempDir = join(homedir(), ".aerotui", "temp");
+			if (!existsSync(tempDir)) {
+				mkdirSync(tempDir, { recursive: true });
+			}
+			const datPath = join(tempDir, `${airfoilObj.name.replace(/\s+/g, "_")}.dat`);
+
+			// Write the .dat file
+			const fs = await import("node:fs/promises");
+			await fs.writeFile(datPath, datContent);
+
+			// Import into wing
+			await vspService.importAirfoilToWing(wingId, datPath, sectionIndex);
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						success: true,
+						wingId,
+						airfoil: airfoilObj.name,
+						sectionIndex,
+						datPath,
+						message: `Applied ${airfoilObj.name} airfoil to wing section ${sectionIndex}`,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error setting airfoil: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Export model to various formats
+server.tool(
+	"vsp_export_model",
+	{
+		filepath: z.string().describe("Output file path"),
+		format: z.enum(["stl", "obj", "step", "iges", "dxf", "svg"]).describe("Export format"),
+	},
+	async ({ filepath, format }) => {
+		try {
+			const model = vspService.getCurrentModel();
+			if (!model) {
+				return {
+					content: [{ type: "text", text: "No model loaded. Load or create a model first." }],
+					isError: true,
+				};
+			}
+
+			const outputPath = await vspService.exportModel({ outputPath: filepath, format });
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						success: true,
+						format,
+						filepath: outputPath,
+						message: `Exported model to ${format.toUpperCase()} format`,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error exporting model: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Open OpenVSP GUI with the current model
+server.tool(
+	"vsp_open_gui",
+	{
+		filepath: z.string().optional().describe("Path to .vsp3 file to open (uses current model if not specified)"),
+	},
+	async ({ filepath }) => {
+		try {
+			const status = await checkVSPAvailability();
+			if (!status.available && !status.executablePath) {
+				return {
+					content: [{ type: "text", text: "OpenVSP GUI executable not found. Install OpenVSP first." }],
+					isError: true,
+				};
+			}
+
+			// Determine the file to open
+			let modelPath = filepath;
+			if (!modelPath) {
+				// Check for temp session model file first (used by sequential MCP calls)
+				const tempSessionPath = join(require("os").tmpdir(), "aerotui-vsp-session.vsp3");
+				if (existsSync(tempSessionPath)) {
+					modelPath = tempSessionPath;
+				} else {
+					// Check VSPService state as fallback
+					const model = vspService.getCurrentModel();
+					if (model?.filePath) {
+						modelPath = model.filePath;
+					}
+				}
+			}
+
+			// Find the VSP executable
+			const vspPaths = [
+				status.executablePath,
+				join(homedir(), ".local/bin/vsp"),
+				"/usr/bin/vsp",
+				"/usr/local/bin/vsp",
+				"/opt/openvsp/vsp",
+				"/opt/OpenVSP/vsp",
+			].filter(Boolean) as string[];
+
+			let vspExe: string | null = null;
+			for (const p of vspPaths) {
+				if (existsSync(p)) {
+					vspExe = p;
+					break;
+				}
+			}
+
+			if (!vspExe) {
+				return {
+					content: [{ type: "text", text: "OpenVSP executable not found in standard locations." }],
+					isError: true,
+				};
+			}
+
+			// Launch OpenVSP GUI
+			const args = modelPath ? [modelPath] : [];
+
+			// Set up environment for OpenVSP
+			// - LD_LIBRARY_PATH: for libcminpack
+			// - FLTK_BACKEND=x11, XDG_SESSION_TYPE=x11: fix Wayland/libdecor crash
+			const localLib = join(homedir(), ".local", "lib");
+			const ldPath = process.env.LD_LIBRARY_PATH
+				? `${localLib}:${process.env.LD_LIBRARY_PATH}`
+				: localLib;
+
+			// Spawn detached so it stays open after MCP server closes
+			const proc = Bun.spawn([vspExe, ...args], {
+				cwd: homedir(),
+				stdin: "ignore",
+				stdout: "ignore",
+				stderr: "ignore",
+				env: {
+					...process.env,
+					LD_LIBRARY_PATH: ldPath,
+					// Fix for Wayland/libdecor crash - force X11/XWayland
+					FLTK_BACKEND: "x11",
+					XDG_SESSION_TYPE: "x11",
+				},
+			});
+
+			// Don't wait for it
+			proc.unref?.();
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						success: true,
+						executable: vspExe,
+						modelPath: modelPath || "empty model",
+						message: `Opened OpenVSP GUI${modelPath ? ` with ${modelPath}` : ""}`,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error opening OpenVSP: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Check VSP availability
+server.tool(
+	"vsp_check_status",
+	{},
+	async () => {
+		try {
+			const status = await checkVSPAvailability();
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						available: status.available,
+						pythonApiAvailable: status.pythonApiAvailable,
+						vspaeroAvailable: status.vspaeroAvailable,
+						version: status.version,
+						executablePath: status.executablePath,
+						pythonPath: status.pythonPath,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error checking VSP status: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Load VSP model
+server.tool(
+	"vsp_load_model",
+	{
+		filepath: z.string().describe("Path to .vsp3 model file"),
+	},
+	async ({ filepath }) => {
+		try {
+			const model = await vspService.loadModel(filepath);
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						loaded: true,
+						name: model.name,
+						filePath: model.filePath,
+						components: model.geometries.map(g => ({
+							id: g.id,
+							name: g.name,
+							type: g.type,
+						})),
+						version: model.version,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error loading VSP model: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// List VSP components
+server.tool(
+	"vsp_list_components",
+	{},
+	async () => {
+		try {
+			const model = vspService.getCurrentModel();
+			if (!model) {
+				return {
+					content: [{ type: "text", text: "No model loaded. Use vsp_load_model first." }],
+					isError: true,
+				};
+			}
+
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						modelName: model.name,
+						components: model.geometries.map(g => ({
+							id: g.id,
+							name: g.name,
+							type: g.type,
+							parent: g.parent,
+							children: g.children,
+						})),
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error listing components: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Extract airfoil from wing (simplified - returns placeholder)
+server.tool(
+	"vsp_extract_airfoil",
+	{
+		componentId: z.string().describe("Wing component ID"),
+		station: z.number().min(0).max(1).describe("Spanwise station (0-1)"),
+	},
+	async ({ componentId, station }) => {
+		try {
+			const model = vspService.getCurrentModel();
+			if (!model) {
+				return {
+					content: [{ type: "text", text: "No model loaded. Use vsp_load_model first." }],
+					isError: true,
+				};
+			}
+
+			// Find the component
+			const component = model.geometries.find(g => g.id === componentId);
+			if (!component) {
+				return {
+					content: [{ type: "text", text: `Component not found: ${componentId}` }],
+					isError: true,
+				};
+			}
+
+			if (component.type !== "WING") {
+				return {
+					content: [{ type: "text", text: `Component is not a wing: ${component.type}` }],
+					isError: true,
+				};
+			}
+
+			// Note: Full airfoil extraction requires additional Python scripting
+			// This returns the component info for now
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						componentId,
+						componentName: component.name,
+						station,
+						note: "Full airfoil extraction requires OpenVSP Python API. Use vsp_run_vspaero for analysis.",
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error extracting airfoil: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Run VSPAero analysis
+server.tool(
+	"vsp_run_vspaero",
+	{
+		alpha: z.union([z.number(), z.array(z.number())]).describe("Angle(s) of attack"),
+		mach: z.number().optional().describe("Mach number (default: 0)"),
+		analysisType: z.enum(["panel", "vortex_lattice"]).optional().describe("Analysis method"),
+	},
+	async ({ alpha, mach = 0, analysisType = "vortex_lattice" }) => {
+		try {
+			const model = vspService.getCurrentModel();
+			if (!model) {
+				return {
+					content: [{ type: "text", text: "No model loaded. Use vsp_load_model first." }],
+					isError: true,
+				};
+			}
+
+			const results = await vspService.runVSPAero({
+				alpha,
+				mach,
+				analysisType,
+			});
+
+			// Format results
+			let table = "Alpha[°]    CL       CDi       CMy       E\n";
+			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+
+			for (const r of results.results) {
+				table += `${r.alpha.toFixed(2).padStart(7)}  ${r.CL.toFixed(4).padStart(7)}  ${r.CDi.toFixed(5).padStart(8)}  ${r.CMy.toFixed(4).padStart(8)}  ${r.E.toFixed(3).padStart(6)}\n`;
+			}
+
+			const text = `
+VSPAero Analysis Results
+━━━━━━━━━━━━━━━━━━━━━━━━
+Model: ${model.name}
+Mach: ${mach}
+Method: ${analysisType}
+Analysis time: ${results.analysisTime.toFixed(1)}s
+
+${table}
+`.trim();
+
+			return {
+				content: [
+					{ type: "text", text },
+					{ type: "text", text: `\n---\nStructured Data:\n${JSON.stringify(results, null, 2)}` },
+				],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error running VSPAero: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// =============================================================================
+// Resource Providers
+// =============================================================================
+
+// List of available NACA airfoils
+server.resource(
+	"airfoil://naca",
+	"List of common NACA airfoil designations",
+	async () => {
+		const nacaAirfoils = [
+			"NACA 0006", "NACA 0009", "NACA 0012", "NACA 0015", "NACA 0018",
+			"NACA 2412", "NACA 2415", "NACA 2418",
+			"NACA 4412", "NACA 4415", "NACA 4418",
+			"NACA 6409", "NACA 6412",
+			"NACA 23012", "NACA 23015", "NACA 23018",
+		];
+
+		return {
+			contents: [{
+				uri: "airfoil://naca",
+				mimeType: "text/plain",
+				text: nacaAirfoils.join("\n"),
+			}],
+		};
+	}
+);
+
+// Default analysis settings
+server.resource(
+	"settings://defaults",
+	"Default analysis settings for AeroTUI",
+	async () => {
+		const defaults = {
+			Re: 1000000,
+			Mach: 0,
+			Ncrit: 9,
+			alpha_range: { start: -5, end: 15, step: 1 },
+			engine: "auto",
+		};
+
+		return {
+			contents: [{
+				uri: "settings://defaults",
+				mimeType: "application/json",
+				text: JSON.stringify(defaults, null, 2),
+			}],
+		};
+	}
+);
+
+// Analysis documentation
+server.resource(
+	"docs://analysis",
+	"Documentation for aerodynamic analysis concepts",
+	async () => {
+		const docs = `
+# Aerodynamic Analysis Guide
+
+## Key Parameters
+
+- **Reynolds Number (Re)**: Ratio of inertial to viscous forces. Higher Re = thinner boundary layer.
+  - Model aircraft: 50,000 - 500,000
+  - Full-scale light aircraft: 1,000,000 - 5,000,000
+  - Transport aircraft: 10,000,000+
+
+- **Angle of Attack (α)**: Angle between chord line and freestream velocity.
+
+- **Mach Number**: Flight speed relative to speed of sound. Use 0 for low-speed analysis.
+
+- **N-crit (Ncrit)**: Transition criterion. Lower = earlier transition.
+  - 9: Clean wind tunnel
+  - 5-7: Free flight
+
+## Aerodynamic Coefficients
+
+- **CL (Lift Coefficient)**: Non-dimensional lift
+- **CD (Drag Coefficient)**: Non-dimensional drag
+- **CM (Moment Coefficient)**: Non-dimensional pitching moment
+- **L/D (Lift-to-Drag Ratio)**: Aerodynamic efficiency
+
+## Analysis Engines
+
+- **NeuralFoil**: Fast ML-based analysis (~1ms), good for optimization
+- **XFOIL**: Panel method with viscous BL, higher fidelity (50-500ms)
+- **Auto**: Selects best engine based on conditions
+`;
+
+		return {
+			contents: [{
+				uri: "docs://analysis",
+				mimeType: "text/markdown",
+				text: docs.trim(),
+			}],
+		};
+	}
+);
+
+} // End of legacy mode tool registrations
+
+// =============================================================================
+// Lazy Mode Handler Registration (for execute_tool dispatcher)
+// =============================================================================
+
+// Register VSP handlers for lazy mode
+if (LAZY_ROUTER_MODE) {
+	TOOL_HANDLERS["vsp_create_model"] = async (args) => {
+		const { name = "AeroTUI Design" } = args as { name?: string };
+		try {
+			const model = await vspService.createModel(name);
+			return { content: [{ type: "text", text: JSON.stringify({ success: true, name: model.name, version: model.version, message: `Created OpenVSP model: ${name}` }, null, 2) }] };
+		} catch (error) { return { content: [{ type: "text", text: `Error: ${error}` }], isError: true }; }
+	};
+
+	TOOL_HANDLERS["vsp_add_wing"] = async (args) => {
+		const { name = "Main Wing", span, rootChord, tipChord, sweep, dihedral, twist, airfoilFile } = args as Record<string, unknown>;
+		try {
+			if (!vspService.getCurrentModel()) await vspService.createModel("AeroTUI Design");
+			const wingId = await vspService.addWing({ name: name as string, span: span as number, rootChord: rootChord as number, tipChord: tipChord as number, sweep: sweep as number, dihedral: dihedral as number, twist: twist as number, airfoilFile: airfoilFile as string });
+			return { content: [{ type: "text", text: JSON.stringify({ success: true, wingId, name, span, rootChord, tipChord: tipChord || rootChord, message: `Added wing '${name}' with span ${span}m` }, null, 2) }] };
+		} catch (error) { return { content: [{ type: "text", text: `Error: ${error}` }], isError: true }; }
+	};
+
+	TOOL_HANDLERS["vsp_add_fuselage"] = async (args) => {
+		const { name = "Fuselage", length, diameter } = args as Record<string, unknown>;
+		try {
+			if (!vspService.getCurrentModel()) await vspService.createModel("AeroTUI Design");
+			const fuseId = await vspService.addFuselage({ name: name as string, length: length as number, diameter: diameter as number });
+			return { content: [{ type: "text", text: JSON.stringify({ success: true, fuselageId: fuseId, name, length, diameter, message: `Added fuselage '${name}'` }, null, 2) }] };
+		} catch (error) { return { content: [{ type: "text", text: `Error: ${error}` }], isError: true }; }
+	};
+
+	TOOL_HANDLERS["vsp_save_model"] = async (args) => {
+		const { filepath } = args as { filepath: string };
+		try {
+			await vspService.saveModel(filepath);
+			return { content: [{ type: "text", text: JSON.stringify({ success: true, filepath, message: `Saved model to ${filepath}` }, null, 2) }] };
+		} catch (error) { return { content: [{ type: "text", text: `Error: ${error}` }], isError: true }; }
+	};
+
+	TOOL_HANDLERS["vsp_open_gui"] = async (args) => {
+		const { filepath } = args as { filepath?: string };
+		try {
+			const status = await checkVSPAvailability();
+			if (!status.available && !status.executablePath) {
+				return { content: [{ type: "text", text: "OpenVSP GUI not found." }], isError: true };
+			}
+
+			let modelPath = filepath;
+			// Expand ~ to home directory (Bun.spawn doesn't use shell so ~ isn't expanded)
+			if (modelPath?.startsWith("~/")) {
+				modelPath = join(homedir(), modelPath.slice(2));
+			}
+			if (!modelPath) {
+				const tempSessionPath = join(require("os").tmpdir(), "aerotui-vsp-session.vsp3");
+				if (existsSync(tempSessionPath)) modelPath = tempSessionPath;
+			}
+
+			const vspPaths = [status.executablePath, join(homedir(), ".local/bin/vsp"), "/usr/bin/vsp"].filter(Boolean) as string[];
+			const vspExe = vspPaths.find(p => existsSync(p));
+			if (!vspExe) return { content: [{ type: "text", text: "OpenVSP executable not found." }], isError: true };
+
+			const localLib = join(homedir(), ".local", "lib");
+			const ldPath = process.env.LD_LIBRARY_PATH ? `${localLib}:${process.env.LD_LIBRARY_PATH}` : localLib;
+			const proc = Bun.spawn([vspExe, ...(modelPath ? [modelPath] : [])], {
+				cwd: homedir(), stdin: "ignore", stdout: "ignore", stderr: "ignore",
+				env: { ...process.env, LD_LIBRARY_PATH: ldPath, FLTK_BACKEND: "x11", XDG_SESSION_TYPE: "x11" },
+			});
+			proc.unref?.();
+
+			return { content: [{ type: "text", text: JSON.stringify({ success: true, executable: vspExe, modelPath: modelPath || "empty", message: `Opened OpenVSP GUI` }, null, 2) }] };
+		} catch (error) { return { content: [{ type: "text", text: `Error: ${error}` }], isError: true }; }
+	};
+
+	TOOL_HANDLERS["vsp_check_status"] = async () => {
+		try {
+			const status = await checkVSPAvailability();
+			return { content: [{ type: "text", text: JSON.stringify({ available: status.available, pythonApiAvailable: status.pythonApiAvailable, executablePath: status.executablePath }, null, 2) }] };
+		} catch (error) { return { content: [{ type: "text", text: `Error: ${error}` }], isError: true }; }
+	};
+
+	TOOL_HANDLERS["vsp_load_model"] = async (args) => {
+		let { filepath } = args as { filepath: string };
+		try {
+			// Expand ~ to home directory
+			if (filepath?.startsWith("~/")) {
+				filepath = join(homedir(), filepath.slice(2));
+			}
+			const model = await vspService.loadModel(filepath);
+			return { content: [{ type: "text", text: JSON.stringify({ loaded: true, name: model.name, components: model.geometries.map(g => ({ id: g.id, name: g.name, type: g.type })) }, null, 2) }] };
+		} catch (error) { return { content: [{ type: "text", text: `Error: ${error}` }], isError: true }; }
+	};
+
+	TOOL_HANDLERS["vsp_list_components"] = async () => {
+		try {
+			const model = vspService.getCurrentModel();
+			if (!model) return { content: [{ type: "text", text: "No model loaded." }], isError: true };
+			return { content: [{ type: "text", text: JSON.stringify({ modelName: model.name, components: model.geometries.map(g => ({ id: g.id, name: g.name, type: g.type })) }, null, 2) }] };
+		} catch (error) { return { content: [{ type: "text", text: `Error: ${error}` }], isError: true }; }
+	};
+
+	console.error("AeroTUI: Registered VSP handlers for lazy mode");
+}
 
 // =============================================================================
 // Server Startup

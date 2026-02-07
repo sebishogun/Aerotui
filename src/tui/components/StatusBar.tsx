@@ -117,7 +117,7 @@ export function StatusBar(props: StatusBarProps) {
 			</Show>
 
 			{/* Custom message or hints */}
-			<box>
+			<box flexGrow={1} overflow="hidden">
 				<text fg="#666666">{props.message || hintsText()}</text>
 			</box>
 		</box>

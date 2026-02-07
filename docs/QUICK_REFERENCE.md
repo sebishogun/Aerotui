@@ -1,0 +1,192 @@
+# AeroTUI Quick Reference
+
+## TUI Mode
+
+### Launch
+```bash
+aerotui              # Start terminal UI
+aerotui --mcp        # Start with MCP server
+```
+
+### Global Keys
+| Key | Action |
+|-----|--------|
+| `1-6` | Switch tabs (Airfoils, Analysis, Design, Vault, Git, VSP) |
+| `?` | Help overlay |
+| `Ctrl+s` | Settings |
+| `Ctrl+p` | Command palette |
+| `q` | Quit |
+
+### Analysis Keys
+| Key | Action |
+|-----|--------|
+| `a` | Quick analyze at current alpha |
+| `p` | Generate full polar |
+| `n` | Use NeuralFoil engine |
+| `x` | Use XFOIL engine |
+| `Shift+C` | Show Cp distribution |
+| `Shift+B` | Show boundary layer data |
+
+### Navigation (vim-style)
+| Key | Action |
+|-----|--------|
+| `j/k` | Move down/up |
+| `h/l` | Focus left/right panel |
+| `/` | Search |
+| `Enter` | Select |
+
+---
+
+## CLI Mode
+
+### Analysis Commands
+```bash
+# Single-point analysis
+aerotui analyze "NACA 2412" -a 5 -r 1e6
+
+# Generate polar
+aerotui polar "NACA 0012" -r 1e6 --alpha-start -5 --alpha-end 15
+
+# Compare airfoils
+aerotui compare "NACA 0012" "NACA 2412" "clark-y" -a 5 -r 1e6
+
+# Stall analysis
+aerotui stall "NACA 2412" -r 1e6
+
+# Pressure distribution
+aerotui cp "NACA 2412" -a 5 -r 1e6
+
+# Boundary layer
+aerotui bl "NACA 0012" -a 5 -r 1e6
+```
+
+### Geometry Commands
+```bash
+# Render airfoil (Kitty/Sixel graphics)
+aerotui render "NACA 2412"
+
+# Scale thickness
+aerotui tfac "NACA 0012" 1.2 -o thicker.dat
+
+# Set thickness percentage
+aerotui tset "NACA 0012" 15 -o naca0015.dat
+
+# Add flap deflection
+aerotui flap "NACA 0012" 10 0.75 -o flapped.dat
+```
+
+### Output Options
+```bash
+--json           # JSON output
+-o file.json     # Write to file
+-e xfoil         # Force XFOIL engine
+-e neuralfoil    # Force NeuralFoil engine
+```
+
+---
+
+## MCP Server (AI Agents)
+
+### Start Server
+```bash
+# Standard mode (31 tools)
+bun run src/mcp/server.ts
+
+# Lazy mode (3 meta-tools, for local models)
+AEROTUI_MCP_LAZY=true bun run src/mcp/server.ts
+```
+
+### OpenCode Integration
+```bash
+# Single command
+opencode run -m opencode/grok-code "Analyze NACA 2412 at 5 degrees"
+
+# Complex workflow
+opencode run -m opencode/grok-code "Create OpenVSP wing, span=10m, save and open GUI"
+```
+
+### Lazy Router Meta-Tools
+| Tool | Purpose |
+|------|---------|
+| `browse_tools` | List categories and tools |
+| `get_tool_schema` | Get tool parameters |
+| `execute_tool` | Run any tool |
+
+### Tool Categories
+| Category | Tools | Description |
+|----------|-------|-------------|
+| `analysis` | 7 | Airfoil aerodynamics |
+| `geometry` | 5 | Airfoil generation |
+| `vsp` | 12 | OpenVSP 3D modeling |
+| `batch` | 2 | Batch analysis |
+| `vault` | 5 | Polar storage |
+
+---
+
+## Command Mode (`:`)
+
+Type `:` in TUI to enter command mode:
+
+```vim
+:analyze 5          # Analyze at alpha=5
+:polar              # Generate polar
+:set re 2e6         # Set Reynolds to 2 million
+:set alpha -5 15 1  # Set alpha range
+:xfoil geom         # Show XFOIL geometry window
+:xfoil cp           # Show Cp distribution
+:vsave "test run"   # Save polar to vault
+:vsp                # Go to VSP tab
+:q                  # Quit
+```
+
+---
+
+## OpenVSP Workflow
+
+### From CLI
+```bash
+# Check OpenVSP status
+aerotui vsp status
+
+# Load and analyze
+aerotui vsp load ~/model.vsp3
+aerotui vsp extract-airfoil --wing "Main Wing" --station 0.5
+```
+
+### From AI Agent
+```
+1. vsp_create_model({name: "My Aircraft"})
+2. vsp_add_wing({span: 10, rootChord: 2, tipChord: 1, sweep: 15})
+3. vsp_save_model({filepath: "~/aircraft.vsp3"})
+4. vsp_open_gui({filepath: "~/aircraft.vsp3"})
+```
+
+### Troubleshooting
+```bash
+# Wayland crash fix (automatic in MCP)
+FLTK_BACKEND=x11 XDG_SESSION_TYPE=x11 vsp
+
+# Missing libcminpack
+yay -S cminpack  # Arch
+export LD_LIBRARY_PATH=~/.local/lib:$LD_LIBRARY_PATH
+```
+
+---
+
+## Model Recommendations
+
+| Task | Recommended Model |
+|------|-------------------|
+| Complex multi-step | Grok, Claude |
+| Simple analysis | Any model |
+| Local/offline | Nemotron + lazy mode |
+
+---
+
+## Files
+
+| Path | Description |
+|------|-------------|
+| `~/.aerotui/vault/` | Stored polars |
+| `~/.config/opencode/config.json` | OpenCode MCP config |
+| `/tmp/aerotui-vsp-session.vsp3` | Temp VSP session |

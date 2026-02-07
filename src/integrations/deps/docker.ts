@@ -1,0 +1,447 @@
+/**
+ * Docker Fallback
+ *
+ * Provides containerized fallback for running XFOIL and OpenVSP
+ * when native installation fails or is not available.
+ */
+
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { homedir } from "node:os";
+
+// =============================================================================
+// Types
+// =============================================================================
+
+export interface DockerConfig {
+	available: boolean;
+	runtime: "docker" | "podman" | null;
+	runtimePath?: string;
+	version?: string;
+}
+
+export interface ContainerOptions {
+	/** Mount paths for data access */
+	mounts?: { host: string; container: string }[];
+	/** Environment variables */
+	env?: Record<string, string>;
+	/** Working directory inside container */
+	workdir?: string;
+	/** Enable X11 forwarding for GUI apps */
+	x11?: boolean;
+	/** Remove container after exit */
+	remove?: boolean;
+	/** Timeout in ms */
+	timeout?: number;
+	/** Callback for output */
+	onOutput?: (line: string) => void;
+}
+
+export interface ContainerResult {
+	success: boolean;
+	output: string;
+	error?: string;
+	exitCode?: number;
+}
+
+// =============================================================================
+// Constants
+// =============================================================================
+
+// AeroTUI container image with all deps pre-installed
+export const AEROTUI_IMAGE = "ghcr.io/aerotui/aerotui-deps:latest";
+
+// Alternative: build from Dockerfile
+export const DOCKERFILE_PATH = join(homedir(), ".aerotui", "docker");
+
+// Default mounts for data persistence
+export const DEFAULT_MOUNTS = [
+	{ host: join(homedir(), ".aerotui"), container: "/home/user/.aerotui" },
+	{ host: "/tmp", container: "/tmp" },
+];
+
+// =============================================================================
+// Docker Detection
+// =============================================================================
+
+/**
+ * Check if Docker or Podman is available
+ */
+export function checkDocker(): DockerConfig {
+	// Try Docker first
+	const docker = spawnSync("which", ["docker"], { encoding: "utf-8" });
+	if (docker.status === 0) {
+		const version = spawnSync("docker", ["--version"], { encoding: "utf-8" });
+		const verMatch = version.stdout.match(/Docker version ([\d.]+)/);
+
+		// Check if docker daemon is running
+		const info = spawnSync("docker", ["info"], {
+			encoding: "utf-8",
+			timeout: 5000,
+			stdio: ["pipe", "pipe", "pipe"],
+		});
+
+		if (info.status === 0) {
+			return {
+				available: true,
+				runtime: "docker",
+				runtimePath: docker.stdout.trim(),
+				version: verMatch ? verMatch[1] : undefined,
+			};
+		}
+	}
+
+	// Try Podman
+	const podman = spawnSync("which", ["podman"], { encoding: "utf-8" });
+	if (podman.status === 0) {
+		const version = spawnSync("podman", ["--version"], { encoding: "utf-8" });
+		const verMatch = version.stdout.match(/podman version ([\d.]+)/);
+
+		return {
+			available: true,
+			runtime: "podman",
+			runtimePath: podman.stdout.trim(),
+			version: verMatch ? verMatch[1] : undefined,
+		};
+	}
+
+	return { available: false, runtime: null };
+}
+
+/**
+ * Check if the AeroTUI image is available locally
+ */
+export function isImageAvailable(config: DockerConfig): boolean {
+	if (!config.available || !config.runtime) return false;
+
+	const result = spawnSync(config.runtime, ["image", "inspect", AEROTUI_IMAGE], {
+		encoding: "utf-8",
+		stdio: ["pipe", "pipe", "pipe"],
+	});
+
+	return result.status === 0;
+}
+
+// =============================================================================
+// Image Management
+// =============================================================================
+
+/**
+ * Pull the AeroTUI container image
+ */
+export async function pullImage(
+	config: DockerConfig,
+	options: { onProgress?: (msg: string) => void } = {}
+): Promise<{ success: boolean; error?: string }> {
+	if (!config.available || !config.runtime) {
+		return { success: false, error: "No container runtime available" };
+	}
+
+	const { onProgress } = options;
+	onProgress?.(`Pulling ${AEROTUI_IMAGE}...`);
+
+	return new Promise((resolve) => {
+		const proc = spawn(config.runtime!, ["pull", AEROTUI_IMAGE], {
+			stdio: ["pipe", "pipe", "pipe"],
+		});
+
+		let stderr = "";
+
+		proc.stdout?.on("data", (data) => {
+			const line = data.toString().trim();
+			if (line) onProgress?.(line);
+		});
+
+		proc.stderr?.on("data", (data) => {
+			stderr += data.toString();
+		});
+
+		proc.on("close", (code) => {
+			if (code === 0) {
+				onProgress?.("Image pulled successfully!");
+				resolve({ success: true });
+			} else {
+				resolve({ success: false, error: stderr || `Exit code: ${code}` });
+			}
+		});
+
+		proc.on("error", (err) => {
+			resolve({ success: false, error: err.message });
+		});
+	});
+}
+
+// =============================================================================
+// Container Execution
+// =============================================================================
+
+/**
+ * Run a command inside the AeroTUI container
+ */
+export async function runInContainer(
+	config: DockerConfig,
+	command: string[],
+	options: ContainerOptions = {}
+): Promise<ContainerResult> {
+	if (!config.available || !config.runtime) {
+		return { success: false, output: "", error: "No container runtime available" };
+	}
+
+	const { mounts = DEFAULT_MOUNTS, env = {}, workdir, x11 = false, remove = true, timeout = 60000, onOutput } = options;
+
+	// Build docker run command
+	const args: string[] = ["run"];
+
+	if (remove) args.push("--rm");
+
+	// Add mounts
+	for (const mount of mounts) {
+		if (existsSync(mount.host)) {
+			args.push("-v", `${mount.host}:${mount.container}`);
+		}
+	}
+
+	// Add environment variables
+	for (const [key, value] of Object.entries(env)) {
+		args.push("-e", `${key}=${value}`);
+	}
+
+	// X11 forwarding for GUI apps
+	if (x11) {
+		const display = process.env.DISPLAY || ":0";
+		args.push("-e", `DISPLAY=${display}`);
+		args.push("-e", "FLTK_BACKEND=x11"); // For OpenVSP
+		args.push("-v", "/tmp/.X11-unix:/tmp/.X11-unix:rw");
+
+		// For Wayland with XWayland
+		if (process.env.WAYLAND_DISPLAY) {
+			args.push("-e", `WAYLAND_DISPLAY=${process.env.WAYLAND_DISPLAY}`);
+			const uid = process.getuid?.() ?? 1000;
+			args.push("-v", `/run/user/${uid}/wayland-0:/run/user/1000/wayland-0:rw`);
+		}
+
+		// Share X authority
+		const xauth = process.env.XAUTHORITY || join(homedir(), ".Xauthority");
+		if (existsSync(xauth)) {
+			args.push("-v", `${xauth}:/home/user/.Xauthority:ro`);
+			args.push("-e", "XAUTHORITY=/home/user/.Xauthority");
+		}
+	}
+
+	// Working directory
+	if (workdir) {
+		args.push("-w", workdir);
+	}
+
+	// Image and command
+	args.push(AEROTUI_IMAGE);
+	args.push(...command);
+
+	return new Promise((resolve) => {
+		const proc = spawn(config.runtime!, args, {
+			stdio: ["pipe", "pipe", "pipe"],
+		});
+
+		let stdout = "";
+		let stderr = "";
+
+		const timeoutId = setTimeout(() => {
+			proc.kill("SIGTERM");
+			resolve({ success: false, output: stdout, error: "Command timed out" });
+		}, timeout);
+
+		proc.stdout?.on("data", (data) => {
+			const line = data.toString();
+			stdout += line;
+			onOutput?.(line.trim());
+		});
+
+		proc.stderr?.on("data", (data) => {
+			stderr += data.toString();
+		});
+
+		proc.on("close", (code) => {
+			clearTimeout(timeoutId);
+			resolve({
+				success: code === 0,
+				output: stdout,
+				exitCode: code ?? undefined,
+				error: code !== 0 ? stderr || `Exit code: ${code}` : undefined,
+			});
+		});
+
+		proc.on("error", (err) => {
+			clearTimeout(timeoutId);
+			resolve({ success: false, output: stdout, error: err.message });
+		});
+	});
+}
+
+// =============================================================================
+// Application-Specific Launchers
+// =============================================================================
+
+/**
+ * Run XFOIL in container
+ */
+export async function runXfoilContainer(
+	config: DockerConfig,
+	args: string[] = [],
+	options: ContainerOptions = {}
+): Promise<ContainerResult> {
+	return runInContainer(config, ["xfoil", ...args], {
+		...options,
+		x11: true,
+	});
+}
+
+/**
+ * Launch OpenVSP GUI in container
+ */
+export async function launchVSPContainer(config: DockerConfig, modelPath?: string, options: ContainerOptions = {}): Promise<void> {
+	if (!config.available || !config.runtime) {
+		throw new Error("No container runtime available");
+	}
+
+	const args: string[] = ["run", "--rm", "-d"]; // Detached
+
+	// X11 forwarding
+	const display = process.env.DISPLAY || ":0";
+	args.push("-e", `DISPLAY=${display}`);
+	args.push("-e", "FLTK_BACKEND=x11");
+	args.push("-v", "/tmp/.X11-unix:/tmp/.X11-unix:rw");
+
+	// X authority
+	const xauth = process.env.XAUTHORITY || join(homedir(), ".Xauthority");
+	if (existsSync(xauth)) {
+		args.push("-v", `${xauth}:/home/user/.Xauthority:ro`);
+		args.push("-e", "XAUTHORITY=/home/user/.Xauthority");
+	}
+
+	// Mount model directory if provided
+	if (modelPath) {
+		const modelDir = join(modelPath, "..");
+		args.push("-v", `${modelDir}:${modelDir}:rw`);
+	}
+
+	// Default mounts
+	for (const mount of DEFAULT_MOUNTS) {
+		if (existsSync(mount.host)) {
+			args.push("-v", `${mount.host}:${mount.container}`);
+		}
+	}
+
+	args.push(AEROTUI_IMAGE);
+	args.push("vsp");
+	if (modelPath) args.push(modelPath);
+
+	// Launch detached
+	const result = spawnSync(config.runtime, args, { encoding: "utf-8" });
+
+	if (result.status !== 0) {
+		throw new Error(result.stderr || `Failed to launch VSP container`);
+	}
+}
+
+/**
+ * Run vspscript in container
+ */
+export async function runVspscriptContainer(
+	config: DockerConfig,
+	scriptPath: string,
+	options: ContainerOptions = {}
+): Promise<ContainerResult> {
+	// Mount the script directory
+	const mounts = [...(options.mounts || DEFAULT_MOUNTS)];
+	const scriptDir = join(scriptPath, "..");
+	mounts.push({ host: scriptDir, container: scriptDir });
+
+	return runInContainer(config, ["vspscript", "-script", scriptPath], {
+		...options,
+		mounts,
+	});
+}
+
+/**
+ * Run vspaero in container
+ */
+export async function runVspaeroContainer(
+	config: DockerConfig,
+	modelPath: string,
+	analysisArgs: string[] = [],
+	options: ContainerOptions = {}
+): Promise<ContainerResult> {
+	const mounts = [...(options.mounts || DEFAULT_MOUNTS)];
+	const modelDir = join(modelPath, "..");
+	mounts.push({ host: modelDir, container: modelDir });
+
+	return runInContainer(config, ["vspaero", ...analysisArgs, modelPath], {
+		...options,
+		mounts,
+		timeout: options.timeout || 300000, // 5 min default for analysis
+	});
+}
+
+// =============================================================================
+// Setup Helpers
+// =============================================================================
+
+/**
+ * Ensure the AeroTUI container setup directory exists
+ */
+export function ensureDockerSetup(): void {
+	if (!existsSync(DOCKERFILE_PATH)) {
+		mkdirSync(DOCKERFILE_PATH, { recursive: true });
+	}
+}
+
+/**
+ * Get docker/podman install instructions
+ */
+export function getInstallInstructions(platform: "linux" | "macos" | "windows"): string {
+	switch (platform) {
+		case "linux":
+			return `Install Docker:
+  curl -fsSL https://get.docker.com | sh
+  sudo usermod -aG docker $USER
+  # Log out and back in
+
+Or install Podman:
+  # Arch: sudo pacman -S podman
+  # Ubuntu: sudo apt install podman
+  # Fedora: sudo dnf install podman`;
+
+		case "macos":
+			return `Install Docker Desktop:
+  brew install --cask docker
+  # Or download from https://docker.com/products/docker-desktop
+
+Or install Podman:
+  brew install podman
+  podman machine init
+  podman machine start`;
+
+		case "windows":
+			return `Install Docker Desktop:
+  # Download from https://docker.com/products/docker-desktop
+  # Enable WSL 2 backend
+
+Or install Podman:
+  winget install RedHat.Podman`;
+	}
+}
+
+export default {
+	checkDocker,
+	isImageAvailable,
+	pullImage,
+	runInContainer,
+	runXfoilContainer,
+	launchVSPContainer,
+	runVspscriptContainer,
+	runVspaeroContainer,
+	ensureDockerSetup,
+	getInstallInstructions,
+	AEROTUI_IMAGE,
+};
