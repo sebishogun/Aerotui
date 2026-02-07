@@ -716,3 +716,63 @@ function estimateLERadius(dist: ThicknessCamberDistribution): number {
 
 	return 0;
 }
+
+// =============================================================================
+// Airfoil Blending
+// =============================================================================
+
+/**
+ * Blend two airfoils together with a specified weight
+ * @param airfoil1 First airfoil (weight 0 = 100% this airfoil)
+ * @param airfoil2 Second airfoil (weight 1 = 100% this airfoil)
+ * @param weight Blend weight (0-1), default 0.5 for 50/50 blend
+ * @returns Blended airfoil or null if coordinates are missing
+ */
+export function blendAirfoils(
+	airfoil1: Airfoil,
+	airfoil2: Airfoil,
+	weight = 0.5,
+): Airfoil | null {
+	const coords1 = airfoil1.coordinates;
+	const coords2 = airfoil2.coordinates;
+	if (!coords1 || !coords2) return null;
+
+	const dist1 = extractThicknessCamber(coords1);
+	const dist2 = extractThicknessCamber(coords2);
+
+	// Ensure both distributions have same number of points
+	if (dist1.x.length !== dist2.x.length) {
+		// Resample to match - use dist1's x distribution
+		// This is a simplified approach; production code might interpolate
+		return null;
+	}
+
+	const x: number[] = [];
+	const y: number[] = [];
+
+	// Upper surface (TE to LE)
+	for (let i = dist1.x.length - 1; i >= 0; i--) {
+		const xi = dist1.x[i];
+		const yu1 = dist1.upper[i];
+		const yu2 = dist2.upper[i];
+		x.push(xi);
+		y.push(yu1 * (1 - weight) + yu2 * weight);
+	}
+
+	// Lower surface (LE to TE, skip LE)
+	for (let i = 1; i < dist1.x.length; i++) {
+		const xi = dist1.x[i];
+		const yl1 = dist1.lower[i];
+		const yl2 = dist2.lower[i];
+		x.push(xi);
+		y.push(yl1 * (1 - weight) + yl2 * weight);
+	}
+
+	const w = Math.round(weight * 100);
+	return {
+		id: `blend-${airfoil1.id}-${airfoil2.id}-${w}`,
+		name: `Blend(${airfoil1.name}, ${airfoil2.name}) ${100 - w}/${w}`,
+		source: "custom",
+		coordinates: { x, y },
+	};
+}

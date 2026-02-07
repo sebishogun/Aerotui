@@ -242,6 +242,14 @@ export interface AnalysisSettings {
 	alphaMin: number;
 	alphaMax: number;
 	alphaStep: number;
+	/** CL range for CL-sweep polars */
+	clMin: number;
+	clMax: number;
+	clStep: number;
+	/** Sweep mode: alpha or CL */
+	sweepMode: "alpha" | "cl";
+	/** Panel parameter preset for XFOIL */
+	panelPreset: PanelPreset;
 }
 
 /**
@@ -260,6 +268,11 @@ export const DEFAULT_ANALYSIS_SETTINGS: AnalysisSettings = {
 	alphaMin: -5,
 	alphaMax: 15,
 	alphaStep: 1,
+	clMin: 0,
+	clMax: 1.5,
+	clStep: 0.1,
+	sweepMode: "alpha",
+	panelPreset: "default",
 };
 
 /**
@@ -270,6 +283,8 @@ export interface AnalysisConfig {
 	engine?: EngineType;
 	/** NeuralFoil model size (if using NeuralFoil) */
 	modelSize?: NeuralFoilModelSize;
+	/** Mach number */
+	Mach?: number;
 	/** Maximum iterations (XFOIL) */
 	maxIterations?: number;
 	/** Timeout in milliseconds */
@@ -411,6 +426,7 @@ export type TabId =
 	| "analysis"
 	| "design"
 	| "vault"
+	| "vsp"
 	| "git"
 	| "chat";
 
@@ -464,8 +480,6 @@ export interface AppState {
 	searchQuery: string;
 	/** Help overlay open */
 	helpOpen: boolean;
-	/** Global search overlay open (double-shift) */
-	globalSearchOpen: boolean;
 	/** Settings panel open */
 	settingsOpen: boolean;
 	/** Export dialog open */
@@ -490,6 +504,70 @@ export interface AppState {
 	comparisonPolars: Polar[];
 	/** Command mode (: vim-style) active */
 	commandModeOpen: boolean;
+	/** Tab key handled locally (blocks global tab navigation) */
+	tabKeyLocal: boolean;
+
+	// =========================================================================
+	// Chat Tab State (persisted across tab switches)
+	// =========================================================================
+
+	/** Chat messages for current session */
+	chatMessages: ChatMessage[];
+	/** Current chat session ID */
+	chatSessionId: number | null;
+	/** Current chat input text */
+	chatInput: string;
+	/** Current chat mode */
+	chatMode: "llm" | "opencode" | "claude-code";
+	/** Whether chat input is streaming */
+	chatStreaming: boolean;
+	/** Current streaming response */
+	chatStreamingResponse: string;
+	/** Vim mode enabled for chat input */
+	chatVimMode: boolean;
+
+	// =========================================================================
+	// Session Context Tracking (for AI context)
+	// =========================================================================
+
+	/** All polars generated this session */
+	sessionPolars: SessionPolar[];
+	/** Recent analysis results this session (last 10) */
+	sessionAnalyses: SessionAnalysis[];
+}
+
+/**
+ * Tracked polar for session context
+ */
+export interface SessionPolar {
+	airfoilName: string;
+	Re: number;
+	Mach: number;
+	points: number;
+	maxLD: number;
+	maxCL: number;
+	timestamp: Date;
+}
+
+/**
+ * Tracked analysis for session context
+ */
+export interface SessionAnalysis {
+	airfoilName: string;
+	alpha: number;
+	CL: number;
+	CD: number;
+	CM: number;
+	timestamp: Date;
+}
+
+/**
+ * Chat message for the Chat tab
+ */
+export interface ChatMessage {
+	role: "user" | "assistant" | "system";
+	content: string;
+	timestamp: Date;
 }
 
 // =============================================================================

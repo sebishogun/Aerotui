@@ -23,7 +23,10 @@ src/
 │   │   ├── AirfoilBrowser.tsx   # Airfoil search/selection
 │   │   ├── HelpOverlay.tsx      # Keybindings reference
 │   │   ├── SettingsOverlay.tsx  # Analysis settings
-│   │   └── CommandPalette.tsx   # Command execution
+│   │   ├── CommandMode.tsx      # Vim-style : command mode
+│   │   ├── CommandPalette.tsx   # Command execution
+│   │   ├── BLAnalysisPanel.tsx  # Boundary layer visualization
+│   │   └── InverseDesignMode.tsx # MDES/QDES inverse design UI
 │   └── tabs/                    # Tab-specific views
 │       ├── AirfoilsTab.tsx      # Browse & preview airfoils
 │       ├── DesignTab.tsx        # GDES-like geometry modification
@@ -103,12 +106,22 @@ src/
 | `n` | NeuralFoil engine |
 | `x` | XFOIL engine |
 
-### XFOIL Graphics
+### XFOIL Graphics & Analysis
 | Key | Action |
 |-----|--------|
 | `Shift+O` | Geometry window |
 | `Shift+C` | Cp distribution |
 | `Shift+P` | Polar plots |
+| `Shift+B` | Fetch & display boundary layer data |
+| `c` | Fetch Cp distribution |
+| `g` | Fullscreen graphics preview (Kitty/Sixel) |
+
+### BL Analysis Panel
+When BL data is available (via `Shift+B`), the Results panel shows:
+- **H meter**: Shape factor visualization (color-coded: green=laminar, yellow=transitional, red=separated)
+- **Cf sparkline**: Skin friction coefficient distribution
+- **Transition info**: Location of laminar-to-turbulent transition
+- **Separation info**: Separation point if detected
 
 ### Settings Overlay (Ctrl+s)
 | Key | Action |
@@ -117,6 +130,42 @@ src/
 | `j` / `k` | Adjust values |
 | `h` / `l` | Switch fields (alpha range) |
 | `Enter` | Apply |
+
+### Command Mode (:)
+Vim-style command mode for advanced operations.
+
+| Command | Aliases | Description |
+|---------|---------|-------------|
+| `:analyze [α]` | `:a` | Quick analysis at alpha (default: 5°) |
+| `:polar` | `:p`, `:pol` | Generate full polar sweep |
+| `:batch` | `:b` | Toggle batch selection mode |
+| `:batchrun` | `:br` | Run batch analysis on selected |
+| `:set re <n>` | - | Set Reynolds number |
+| `:set alpha <min> <max> [step]` | - | Set alpha range |
+| `:set cl <min> <max> [step]` | - | Set CL range (XFOIL CSEQ) |
+| `:set sweep alpha\|cl` | - | Set sweep mode |
+| `:set preset <name>` | `:set panels` | Panel preset (quick/default/high_fidelity) |
+| `:xfoil geom` | `:xf g` | Show geometry window |
+| `:xfoil cp [α]` | `:xf cp` | Show Cp distribution |
+| `:xfoil polar` | `:xf p` | Show polar plots |
+| `:xfoil close` | `:xf c` | Close XFOIL windows |
+| `:compare add` | `:cmp +` | Add polar to comparison |
+| `:compare clear` | `:cmp reset` | Clear comparison |
+| `:vsave [notes]` | `:vs` | Save polar to vault |
+| `:vdelete <id>` | `:vd` | Delete from vault |
+| `:tfac <f>` | - | Scale thickness by factor |
+| `:cfac <f>` | - | Scale camber by factor |
+| `:tset <n%>` | - | Set thickness percentage |
+| `:flap <deg> [hinge]` | `:deflect` | Deflect flap |
+| `:export` | `:w`, `:exp` | Open export dialog |
+| `:settings` | `:config` | Open settings panel |
+| `:help` | `:h`, `:?` | Show help overlay |
+| `:quit` | `:q` | Quit application |
+| `:bl [α]` | `:boundary` | Analyze boundary layer |
+| `:vsp` | `:5`, `:openvsp` | Go to VSP tab |
+| `:vspstatus` | `:vsps` | Check OpenVSP availability |
+| `:vspload <file>` | `:vspl` | Load VSP model |
+| `:vspexport` | `:vspe` | Export airfoil to .dat file |
 
 ---
 
@@ -138,13 +187,22 @@ src/
 | Alpha Min | -5° | -20° to +20° |
 | Alpha Max | 15° | -20° to +25° |
 | Alpha Step | 1° | 0.25° to 5° |
+| CL Min | 0.0 | -2 to +2 |
+| CL Max | 1.5 | 0 to +3 |
+| CL Step | 0.1 | 0.05 to 0.5 |
+| Sweep Mode | alpha | alpha / cl |
 | Mach | 0.0 | 0.0 - 0.9 |
 | N-crit | 9 | 1 - 14 |
+
+**Sweep Modes:**
+- **Alpha sweep**: Standard polar generation over angle of attack range
+- **CL sweep**: Target specific lift coefficients (XFOIL CSEQ mode only)
 
 ---
 
 ## Design Tab (GDES-like)
 
+### Geometry Modification Sliders
 | Slider | Type | Range |
 |--------|------|-------|
 | TFAC t/c | thickness_scale | 0.5x - 2.0x |
@@ -154,6 +212,29 @@ src/
 | TGAP | trailing_edge_gap | 0% - 2% |
 | LERA | leading_edge_radius | 0% - 1% |
 | Rotation | rotation | -20° to +20° |
+
+### Inverse Design (MDES/QDES)
+XFOIL-style inverse design to modify airfoil geometry based on target Cp distribution.
+
+| Mode | Description |
+|------|-------------|
+| **MDES** | Full-inverse: modifies entire airfoil to match target Cp |
+| **QDES** | Mixed-inverse: modifies only specified segments |
+
+**Keyboard controls in Inverse Design mode:**
+| Key | Action |
+|-----|--------|
+| `m` / `Tab` | Toggle MDES/QDES mode |
+| `j` / `k` | Adjust design alpha |
+| `h` / `l` | Adjust Cp scale |
+| `Shift+h` / `Shift+l` | Adjust Cp shift |
+| `f` | Fetch baseline Cp |
+| `Enter` | Run inverse design |
+
+**Convergence visualization:**
+- RMS error with color coding (green < 0.001, red > 0.05)
+- Sparkline history of convergence progress
+- ASCII Cp comparison chart (target vs achieved)
 
 ---
 
@@ -205,6 +286,101 @@ useKeyboard((key) => {
 bun run dev              # Development
 bun run src/index.tsx    # Production
 bun run src/mcp/server.ts # MCP Server
+```
+
+---
+
+## Known Issues
+
+### OpenVSP Wayland Crash
+
+OpenVSP GUI crashes on Wayland with `libdecor-gtk` error. **Fix:** Set `FLTK_BACKEND=x11 XDG_SESSION_TYPE=x11` before launching. This is handled automatically by the MCP `vsp_open_gui` tool.
+
+### OpenVSP libcminpack
+
+OpenVSP requires `libcminpack.so.1`. Install via `yay -S cminpack` (Arch) and ensure `~/.local/lib` is in `LD_LIBRARY_PATH`.
+
+See `docs/OPENVSP_WAYLAND_BUG.md` for full details.
+
+---
+
+## CLI Commands
+
+Standalone CLI for headless analysis (no TUI required):
+
+```bash
+# Launch TUI
+aerotui                            # Start terminal UI
+aerotui --mcp                      # Start MCP server for AI agents
+
+# Single-point analysis
+aerotui analyze "NACA 2412" -a 5 -r 1e6
+aerotui analyze "NACA 0012" -a 8 -r 2e6 -M 0.3 --json
+
+# Polar generation (alpha sweep)
+aerotui polar "NACA 0012" -r 1e6 --alpha-start -2 --alpha-end 12
+aerotui polar "NACA 2412" -e xfoil --json -o polar.json
+
+# CL-sweep polar (XFOIL CSEQ mode)
+aerotui clpolar "NACA 2412" -r 1e6 --cl-start 0 --cl-end 1.2 --cl-step 0.1
+
+# Cp distribution extraction
+aerotui cp "NACA 2412" -a 5 -r 1e6
+aerotui cp "NACA 4412" -a 8 -r 2e6 --json
+
+# Boundary layer data extraction
+aerotui bl "NACA 0012" -a 5 -r 1e6
+aerotui bl "NACA 2412" -a 10 -r 2e6 --json
+
+# Inverse design (MDES/QDES)
+aerotui design "NACA 2412" --mode mdes  # Full-inverse
+aerotui design "NACA 0012" --mode qdes  # Mixed-inverse
+
+# Inviscid analysis (no BL)
+aerotui inviscid "NACA 0012" -a 5
+
+# Compare airfoils
+aerotui compare "NACA 0012" "NACA 2412" -a 5 -r 1e6
+aerotui compare "NACA 0012" "NACA 2412" "clark-y" --json
+
+# Stall analysis
+aerotui stall "NACA 2412" -r 1e6
+
+# Graphics rendering (Kitty/Sixel)
+aerotui render "NACA 0012"
+aerotui render "NACA 2412" --width 800 --height 300 --protocol kitty
+
+# Shell completions
+aerotui completion                 # Output for detected shell
+aerotui completion --shell bash    # Output bash completion
+aerotui completion install         # Install to shell config
+
+# Global options
+-a, --alpha <deg>    # Angle of attack
+-r, --re <number>    # Reynolds number (e.g., 1e6)
+-M, --mach <number>  # Mach number
+-n, --ncrit <number> # Transition N-factor
+-e, --engine <type>  # Engine: auto, neuralfoil, xfoil
+-p, --panels <num>   # XFOIL panel count
+--json               # Output as JSON
+-o, --output <file>  # Write to file
+
+# Vault commands (polar storage)
+aerotui vault init "My Project"   # Initialize vault in current directory
+aerotui vault list                # List stored polars
+aerotui vault show <id>           # Show polar details
+aerotui vault delete <id>         # Delete a polar
+aerotui vault export <id>         # Export polar as CSV
+
+# Geometry modification commands
+aerotui tfac "NACA 0012" 1.2 -o thicker.dat   # Scale thickness by factor
+aerotui tset "NACA 0012" 15 -o naca0015.dat   # Set thickness to 15%
+aerotui camber "NACA 2412" 1.5 -o more.dat    # Scale camber by factor
+aerotui flap "NACA 0012" 10 0.75 -o flap.dat  # 10° flap at 75% chord
+
+# Batch processing
+aerotui batch analyze "NACA 0012" "NACA 2412" -r 1e6 -a 5
+aerotui batch polar "NACA 0012" "e423" -r 1e6 --json
 ```
 
 ---

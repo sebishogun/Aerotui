@@ -1,0 +1,329 @@
+/**
+ * Claude Code Provider
+ *
+ * Integration with Claude Code CLI for AI-powered assistance.
+ *
+ * @see https://docs.anthropic.com/en/docs/claude-code
+ */
+
+import { spawn } from "node:child_process";
+import type {
+	AICliProvider,
+	AICliStatus,
+	AICliExecuteOptions,
+	AICliResponse,
+	AICliStreamCallbacks,
+	AICliToolCall,
+	AICliStage,
+} from "../types";
+import { checkClaudeCode, getInstallCommand } from "../checker";
+import {
+	serializeContextForPrompt,
+	cleanupContextFile,
+	setupSystemWideMCP,
+	getMCPSystemPrompt,
+} from "../context";
+
+// =============================================================================
+// Claude Code Provider
+// =============================================================================
+
+export class ClaudeCodeProvider implements AICliProvider {
+	readonly tool = "claude-code" as const;
+	readonly displayName = "Claude Code";
+
+	/**
+	 * Check if Claude Code is installed
+	 */
+	async isInstalled(): Promise<AICliStatus> {
+		return checkClaudeCode();
+	}
+
+	/**
+	 * Get the installation command
+	 */
+	getInstallCommand(): string {
+		return getInstallCommand("claude-code");
+	}
+
+	/**
+	 * Execute a prompt (non-streaming)
+	 */
+	async execute(options: AICliExecuteOptions): Promise<AICliResponse> {
+		const status = await this.isInstalled();
+		if (!status.installed) {
+			return {
+				success: false,
+				error: `Claude Code is not installed. ${status.error}`,
+			};
+		}
+
+		const { args, systemPrompt } = this.buildArgs(options);
+
+		try {
+			const proc = Bun.spawn(["claude", ...args], {
+				cwd: options.cwd || process.cwd(),
+				stdout: "pipe",
+				stderr: "pipe",
+				env: {
+					...process.env,
+					// Non-interactive mode
+					CI: "true",
+				},
+			});
+
+			const timeout = options.timeout || 120000;
+			const timeoutPromise = new Promise<never>((_, reject) => {
+				setTimeout(() => {
+					proc.kill();
+					reject(new Error("Command timed out"));
+				}, timeout);
+			});
+
+			const exitPromise = proc.exited.then(async (exitCode) => {
+				const stdout = await new Response(proc.stdout).text();
+				const stderr = await new Response(proc.stderr).text();
+
+				if (exitCode !== 0) {
+					return {
+						success: false,
+						error: stderr || `Claude Code exited with code ${exitCode}`,
+					} as AICliResponse;
+				}
+
+				return this.parseResponse(stdout);
+			});
+
+			return await Promise.race([exitPromise, timeoutPromise]);
+		} catch (err) {
+			return {
+				success: false,
+				error: err instanceof Error ? err.message : String(err),
+			};
+		}
+	}
+
+	/**
+	 * Execute a prompt with streaming
+	 */
+	async streamExecute(
+		options: AICliExecuteOptions,
+		callbacks: AICliStreamCallbacks,
+	): Promise<void> {
+		const status = await this.isInstalled();
+		if (!status.installed) {
+			callbacks.onError?.(new Error(`Claude Code is not installed. ${status.error}`));
+			return;
+		}
+
+		// Ensure MCP config is set up system-wide for Claude Code to access AeroTUI tools
+		try {
+			const result = await setupSystemWideMCP();
+			if (result.errors.length > 0) {
+				console.error("MCP setup warnings:", result.errors);
+			}
+		} catch (err) {
+			console.error("MCP setup failed:", err);
+			// Non-fatal - continue without MCP integration
+		}
+
+		const { args } = this.buildArgs(options);
+
+		try {
+			const proc = spawn("claude", args, {
+				cwd: options.cwd || process.cwd(),
+				stdio: ["pipe", "pipe", "pipe"],
+				env: {
+					...process.env,
+					CI: "true",
+				},
+			});
+
+			let fullResponse = "";
+			let buffer = "";
+			let currentStage: AICliStage = "thinking";
+
+			// Stage detection patterns
+			const stagePatterns = {
+				thinking: /\[thinking\]|\[Thinking\.\.\.\]|<thinking>|thinking\.\.\./i,
+				responding: /\[responding\]|<response>|Answer:|Response:/i,
+				tool_use: /Tool call:|Calling tool:|Using tool|Running:|Executing:/i,
+			};
+
+			const detectStage = (text: string) => {
+				for (const [stage, pattern] of Object.entries(stagePatterns)) {
+					if (pattern.test(text)) {
+						const newStage = stage as AICliStage;
+						if (newStage !== currentStage) {
+							currentStage = newStage;
+							callbacks.onStageChange?.(newStage);
+						}
+						return;
+					}
+				}
+			};
+
+			proc.stdout?.on("data", (data: Buffer) => {
+				const text = data.toString();
+				buffer += text;
+				fullResponse += text;
+
+				// Detect stage changes
+				detectStage(text);
+
+				// Emit tokens as they come
+				callbacks.onToken?.(text);
+
+				// Check for tool calls in the output
+				const toolCalls = this.extractToolCalls(buffer);
+				for (const toolCall of toolCalls) {
+					callbacks.onToolCall?.(toolCall);
+				}
+			});
+
+			proc.stderr?.on("data", (data: Buffer) => {
+				const text = data.toString();
+				// Only emit content-like output
+				if (!text.startsWith("⠋") && !text.startsWith("⠙") && !text.includes("Thinking")) {
+					callbacks.onToken?.(text);
+				}
+			});
+
+			const timeout = options.timeout || 120000;
+			const timeoutId = setTimeout(() => {
+				proc.kill("SIGTERM");
+				callbacks.onError?.(new Error("Command timed out"));
+			}, timeout);
+
+			proc.on("close", (code) => {
+				clearTimeout(timeoutId);
+
+				if (code === 0) {
+					callbacks.onComplete?.({
+						success: true,
+						content: fullResponse,
+						toolCalls: this.extractToolCalls(fullResponse),
+					});
+				} else {
+					callbacks.onError?.(new Error(`Claude Code exited with code ${code}`));
+				}
+			});
+
+			proc.on("error", (err) => {
+				clearTimeout(timeoutId);
+				callbacks.onError?.(err);
+			});
+		} catch (err) {
+			callbacks.onError?.(err instanceof Error ? err : new Error(String(err)));
+		}
+	}
+
+	/**
+	 * Build command arguments
+	 */
+	private buildArgs(options: AICliExecuteOptions): { args: string[]; systemPrompt?: string } {
+		const args: string[] = [];
+
+		// Use print mode for non-interactive execution
+		args.push("-p");
+
+		// Build system prompt with MCP tools info and context
+		const mcpPrompt = getMCPSystemPrompt();
+		let systemPrompt = mcpPrompt;
+
+		if (options.context) {
+			const contextStr = serializeContextForPrompt(options.context);
+			systemPrompt += `\n\n## Current Session Context:\n${contextStr}`;
+		}
+
+		// Append system prompt with MCP tools and context
+		args.push("--append-system-prompt", systemPrompt);
+
+		// Add the user prompt
+		args.push(options.prompt);
+
+		// Request JSON output for parsing
+		args.push("--output-format", "json");
+
+		return { args, systemPrompt };
+	}
+
+	/**
+	 * Parse Claude Code response
+	 */
+	private parseResponse(output: string): AICliResponse {
+		try {
+			// Try to parse as JSON
+			const parsed = JSON.parse(output);
+
+			// Claude Code JSON format has different structure
+			const content = parsed.result?.content ||
+				parsed.result?.message ||
+				parsed.content ||
+				parsed.message ||
+				output;
+
+			// Extract tool calls from the response
+			const toolCalls: AICliToolCall[] = [];
+			if (parsed.result?.tool_calls) {
+				for (const tc of parsed.result.tool_calls) {
+					toolCalls.push({
+						id: tc.id || `tool_${Date.now()}`,
+						name: tc.name,
+						parameters: tc.input || tc.parameters || {},
+						result: tc.result ? {
+							content: tc.result.content || JSON.stringify(tc.result),
+							isError: tc.result.is_error || false,
+						} : undefined,
+					});
+				}
+			}
+
+			return {
+				success: true,
+				content: typeof content === "string" ? content : JSON.stringify(content),
+				toolCalls,
+			};
+		} catch {
+			// Return as plain text
+			return {
+				success: true,
+				content: output.trim(),
+			};
+		}
+	}
+
+	/**
+	 * Extract tool calls from streaming output
+	 */
+	private extractToolCalls(output: string): AICliToolCall[] {
+		const toolCalls: AICliToolCall[] = [];
+
+		// Look for tool call patterns in Claude Code output
+		// Format may vary but typically includes tool_use blocks
+		const toolUsePattern = /"tool_use":\s*\{[^}]+\}/g;
+		const matches = output.match(toolUsePattern);
+
+		if (matches) {
+			for (const match of matches) {
+				try {
+					// Wrap in braces for valid JSON
+					const parsed = JSON.parse(`{${match}}`);
+					if (parsed.tool_use) {
+						toolCalls.push({
+							id: parsed.tool_use.id || `tool_${Date.now()}`,
+							name: parsed.tool_use.name,
+							parameters: parsed.tool_use.input || parsed.tool_use.parameters || {},
+						});
+					}
+				} catch {
+					// Ignore parse errors
+				}
+			}
+		}
+
+		return toolCalls;
+	}
+}
+
+export default ClaudeCodeProvider;

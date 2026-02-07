@@ -1,0 +1,751 @@
+/**
+ * Kitty Graphics Protocol Airfoil Renderer
+ *
+ * Renders airfoils using the Kitty terminal graphics protocol.
+ * Works on: kitty, Ghostty, WezTerm
+ *
+ * Protocol spec: https://sw.kovidgoyal.net/kitty/graphics-protocol/
+ */
+
+import type { AirfoilCoordinates } from "../core/types";
+import { interpolateArcLength } from "./webgpu-airfoil-renderer";
+
+// =============================================================================
+// Types
+// =============================================================================
+
+export interface KittyRenderOptions {
+	/** Width in pixels */
+	width?: number;
+	/** Height in pixels */
+	height?: number;
+	/** Show chord line */
+	showChord?: boolean;
+	/** Airfoil line color (hex) */
+	lineColor?: string;
+	/** Chord line color (hex) */
+	chordColor?: string;
+	/** Background color (hex) */
+	backgroundColor?: string;
+	/** Line thickness in pixels */
+	lineWidth?: number;
+	/** Number of interpolation points */
+	interpolationPoints?: number;
+	/** Unique image ID (for updates) */
+	imageId?: number;
+	/** Placement ID (for positioning) */
+	placementId?: number;
+	/** Z-index for layering (positive = above text, negative = below) */
+	zIndex?: number;
+}
+
+// =============================================================================
+// Color Utilities
+// =============================================================================
+
+function hexToRgba(hex: string): [number, number, number, number] {
+	const h = hex.replace("#", "");
+	const r = parseInt(h.substring(0, 2), 16) || 0;
+	const g = parseInt(h.substring(2, 4), 16) || 0;
+	const b = parseInt(h.substring(4, 6), 16) || 0;
+	const a = h.length >= 8 ? parseInt(h.substring(6, 8), 16) : 255;
+	return [r, g, b, a];
+}
+
+// =============================================================================
+// Pixel Buffer (shared with sixel renderer)
+// =============================================================================
+
+class PixelBuffer {
+	data: Uint8ClampedArray;
+	width: number;
+	height: number;
+
+	constructor(width: number, height: number) {
+		this.width = width;
+		this.height = height;
+		this.data = new Uint8ClampedArray(width * height * 4);
+	}
+
+	fill(r: number, g: number, b: number, a = 255): void {
+		for (let i = 0; i < this.data.length; i += 4) {
+			this.data[i] = r;
+			this.data[i + 1] = g;
+			this.data[i + 2] = b;
+			this.data[i + 3] = a;
+		}
+	}
+
+	blendPixel(x: number, y: number, r: number, g: number, b: number, a: number): void {
+		if (x < 0 || x >= this.width || y < 0 || y >= this.height) return;
+		const ix = Math.floor(x);
+		const iy = Math.floor(y);
+		const i = (iy * this.width + ix) * 4;
+
+		const srcA = a / 255;
+		const dstA = this.data[i + 3] / 255;
+		const outA = srcA + dstA * (1 - srcA);
+
+		if (outA > 0) {
+			this.data[i] = (r * srcA + this.data[i] * dstA * (1 - srcA)) / outA;
+			this.data[i + 1] = (g * srcA + this.data[i + 1] * dstA * (1 - srcA)) / outA;
+			this.data[i + 2] = (b * srcA + this.data[i + 2] * dstA * (1 - srcA)) / outA;
+			this.data[i + 3] = outA * 255;
+		}
+	}
+}
+
+// =============================================================================
+// Anti-aliased Line Drawing (Xiaolin Wu's Algorithm)
+// =============================================================================
+
+function fpart(x: number): number {
+	return x - Math.floor(x);
+}
+
+function rfpart(x: number): number {
+	return 1 - fpart(x);
+}
+
+function drawLineAA(
+	buf: PixelBuffer,
+	x0: number,
+	y0: number,
+	x1: number,
+	y1: number,
+	r: number,
+	g: number,
+	b: number,
+	thickness = 1,
+): void {
+	if (thickness > 1) {
+		const dx = x1 - x0;
+		const dy = y1 - y0;
+		const len = Math.sqrt(dx * dx + dy * dy);
+		if (len < 0.0001) return;
+
+		const px = -dy / len;
+		const py = dx / len;
+
+		const half = (thickness - 1) / 2;
+		for (let t = -half; t <= half; t += 0.5) {
+			drawLineAA(buf, x0 + px * t, y0 + py * t, x1 + px * t, y1 + py * t, r, g, b, 1);
+		}
+		return;
+	}
+
+	const steep = Math.abs(y1 - y0) > Math.abs(x1 - x0);
+
+	if (steep) {
+		[x0, y0] = [y0, x0];
+		[x1, y1] = [y1, x1];
+	}
+
+	if (x0 > x1) {
+		[x0, x1] = [x1, x0];
+		[y0, y1] = [y1, y0];
+	}
+
+	const dx = x1 - x0;
+	const dy = y1 - y0;
+	const gradient = dx === 0 ? 1 : dy / dx;
+
+	let xend = Math.round(x0);
+	let yend = y0 + gradient * (xend - x0);
+	let xgap = rfpart(x0 + 0.5);
+	const xpxl1 = xend;
+	const ypxl1 = Math.floor(yend);
+
+	if (steep) {
+		buf.blendPixel(ypxl1, xpxl1, r, g, b, rfpart(yend) * xgap * 255);
+		buf.blendPixel(ypxl1 + 1, xpxl1, r, g, b, fpart(yend) * xgap * 255);
+	} else {
+		buf.blendPixel(xpxl1, ypxl1, r, g, b, rfpart(yend) * xgap * 255);
+		buf.blendPixel(xpxl1, ypxl1 + 1, r, g, b, fpart(yend) * xgap * 255);
+	}
+
+	let intery = yend + gradient;
+
+	xend = Math.round(x1);
+	yend = y1 + gradient * (xend - x1);
+	xgap = fpart(x1 + 0.5);
+	const xpxl2 = xend;
+	const ypxl2 = Math.floor(yend);
+
+	if (steep) {
+		buf.blendPixel(ypxl2, xpxl2, r, g, b, rfpart(yend) * xgap * 255);
+		buf.blendPixel(ypxl2 + 1, xpxl2, r, g, b, fpart(yend) * xgap * 255);
+	} else {
+		buf.blendPixel(xpxl2, ypxl2, r, g, b, rfpart(yend) * xgap * 255);
+		buf.blendPixel(xpxl2, ypxl2 + 1, r, g, b, fpart(yend) * xgap * 255);
+	}
+
+	if (steep) {
+		for (let x = xpxl1 + 1; x < xpxl2; x++) {
+			buf.blendPixel(Math.floor(intery), x, r, g, b, rfpart(intery) * 255);
+			buf.blendPixel(Math.floor(intery) + 1, x, r, g, b, fpart(intery) * 255);
+			intery += gradient;
+		}
+	} else {
+		for (let x = xpxl1 + 1; x < xpxl2; x++) {
+			buf.blendPixel(x, Math.floor(intery), r, g, b, rfpart(intery) * 255);
+			buf.blendPixel(x, Math.floor(intery) + 1, r, g, b, fpart(intery) * 255);
+			intery += gradient;
+		}
+	}
+}
+
+function drawDashedLine(
+	buf: PixelBuffer,
+	x0: number,
+	y0: number,
+	x1: number,
+	y1: number,
+	r: number,
+	g: number,
+	b: number,
+	dashLength = 5,
+	gapLength = 3,
+): void {
+	const dx = x1 - x0;
+	const dy = y1 - y0;
+	const len = Math.sqrt(dx * dx + dy * dy);
+	if (len < 0.0001) return;
+
+	const ux = dx / len;
+	const uy = dy / len;
+
+	let pos = 0;
+	let drawing = true;
+
+	while (pos < len) {
+		const segLen = drawing ? dashLength : gapLength;
+		const endPos = Math.min(pos + segLen, len);
+
+		if (drawing) {
+			drawLineAA(
+				buf,
+				x0 + ux * pos,
+				y0 + uy * pos,
+				x0 + ux * endPos,
+				y0 + uy * endPos,
+				r,
+				g,
+				b,
+				1,
+			);
+		}
+
+		pos = endPos;
+		drawing = !drawing;
+	}
+}
+
+// =============================================================================
+// Kitty Graphics Protocol Encoding
+// =============================================================================
+
+/**
+ * Encode raw RGBA pixel data to Kitty graphics protocol escape sequence
+ *
+ * Protocol format:
+ * ESC_G<control data>;<payload>ESC\
+ *
+ * Control data includes:
+ * - a=T (transmit and display)
+ * - f=32 (RGBA format)
+ * - s=width, v=height
+ * - t=d (direct transmission)
+ * - i=imageId (optional)
+ * - p=placementId (optional)
+ * - m=1 (more data follows) or m=0 (last chunk)
+ */
+function encodeKittyGraphics(
+	data: Uint8ClampedArray,
+	width: number,
+	height: number,
+	imageId?: number,
+	placementId?: number,
+	zIndex?: number,
+): string {
+	// Convert to base64
+	const base64 = Buffer.from(data).toString("base64");
+
+	// Kitty protocol has a chunk size limit (4096 bytes for the payload)
+	const CHUNK_SIZE = 4096;
+	const chunks: string[] = [];
+
+	for (let i = 0; i < base64.length; i += CHUNK_SIZE) {
+		const chunk = base64.slice(i, i + CHUNK_SIZE);
+		const isLast = i + CHUNK_SIZE >= base64.length;
+
+		if (i === 0) {
+			// First chunk includes full control data
+			let control = `a=T,f=32,s=${width},v=${height},t=d`;
+			if (imageId !== undefined) control += `,i=${imageId}`;
+			if (placementId !== undefined) control += `,p=${placementId}`;
+			if (zIndex !== undefined) control += `,z=${zIndex}`;
+			if (!isLast) control += ",m=1";
+
+			chunks.push(`\x1b_G${control};${chunk}\x1b\\`);
+		} else {
+			// Continuation chunks
+			const m = isLast ? "m=0" : "m=1";
+			chunks.push(`\x1b_G${m};${chunk}\x1b\\`);
+		}
+	}
+
+	return chunks.join("");
+}
+
+/**
+ * Delete a Kitty graphics image by ID
+ */
+export function deleteKittyImage(imageId: number): string {
+	return `\x1b_Ga=d,d=I,i=${imageId}\x1b\\`;
+}
+
+/**
+ * Delete all Kitty graphics images
+ */
+export function deleteAllKittyImages(): string {
+	return "\x1b_Ga=d,d=A\x1b\\";
+}
+
+// =============================================================================
+// Airfoil Rendering
+// =============================================================================
+
+function renderAirfoilToBuffer(
+	coords: AirfoilCoordinates,
+	options: KittyRenderOptions,
+): PixelBuffer {
+	const {
+		width = 400,
+		height = 150,
+		showChord = true,
+		lineColor = "#00ff88",
+		chordColor = "#666666",
+		backgroundColor = "#0a0a1a",
+		lineWidth = 2,
+		interpolationPoints = 1200,
+	} = options;
+
+	const buf = new PixelBuffer(width, height);
+
+	const [bgR, bgG, bgB] = hexToRgba(backgroundColor);
+	buf.fill(bgR, bgG, bgB, 255);
+
+	const smooth = interpolateArcLength(coords, interpolationPoints);
+
+	const minY = Math.min(...smooth.y);
+	const maxY = Math.max(...smooth.y);
+	const absMax = Math.max(Math.abs(minY), Math.abs(maxY));
+	const yPad = absMax * 0.3;
+	const yRange = (absMax + yPad) * 2;
+	const yCenter = (maxY + minY) / 2;
+
+	const marginX = width * 0.05;
+	const marginY = height * 0.1;
+	const plotWidth = width - 2 * marginX;
+	const plotHeight = height - 2 * marginY;
+
+	const toPixel = (ax: number, ay: number): [number, number] => {
+		const px = marginX + ax * plotWidth;
+		const py = marginY + ((yCenter - ay) / yRange + 0.5) * plotHeight;
+		return [px, py];
+	};
+
+	if (showChord) {
+		const [chordR, chordG, chordB] = hexToRgba(chordColor);
+		const [cx0, cy0] = toPixel(0, 0);
+		const [cx1, cy1] = toPixel(1, 0);
+		drawDashedLine(buf, cx0, cy0, cx1, cy1, chordR, chordG, chordB, 8, 4);
+	}
+
+	const [lineR, lineG, lineB] = hexToRgba(lineColor);
+
+	for (let i = 0; i < smooth.x.length - 1; i++) {
+		const [x0, y0] = toPixel(smooth.x[i], smooth.y[i]);
+		const [x1, y1] = toPixel(smooth.x[i + 1], smooth.y[i + 1]);
+		drawLineAA(buf, x0, y0, x1, y1, lineR, lineG, lineB, lineWidth);
+	}
+
+	const [firstX, firstY] = toPixel(smooth.x[0], smooth.y[0]);
+	const [lastX, lastY] = toPixel(
+		smooth.x[smooth.x.length - 1],
+		smooth.y[smooth.y.length - 1],
+	);
+	if (Math.abs(firstX - lastX) > 2 || Math.abs(firstY - lastY) > 2) {
+		drawLineAA(buf, lastX, lastY, firstX, firstY, lineR, lineG, lineB, lineWidth);
+	}
+
+	return buf;
+}
+
+// =============================================================================
+// Main Export
+// =============================================================================
+
+/**
+ * Render airfoil as Kitty graphics protocol escape sequence
+ */
+export function renderKitty(
+	coords: AirfoilCoordinates,
+	options: KittyRenderOptions = {},
+): string {
+	const { imageId, placementId, zIndex } = options;
+
+	const buf = renderAirfoilToBuffer(coords, options);
+	return encodeKittyGraphics(buf.data, buf.width, buf.height, imageId, placementId, zIndex);
+}
+
+/** Options for positioned Kitty rendering */
+export interface PositionedKittyOptions extends KittyRenderOptions {
+	/** Terminal row (1-indexed) */
+	row: number;
+	/** Terminal column (1-indexed) */
+	col: number;
+	/** Z-index for layering (default 0, positive = above text) */
+	zIndex?: number;
+}
+
+/**
+ * Render airfoil as Kitty graphics at a specific screen position.
+ *
+ * This outputs the image directly at the specified row/column, bypassing
+ * any TUI framework. The image can be layered above or below text using zIndex.
+ *
+ * @param coords - Airfoil coordinates
+ * @param options - Rendering options including position
+ * @returns Escape sequence to display image at position
+ */
+export function renderKittyPositioned(
+	coords: AirfoilCoordinates,
+	options: PositionedKittyOptions,
+): string {
+	const {
+		row,
+		col,
+		zIndex = 0,
+		imageId = Date.now() % 65535,
+		width = 350,
+		height = 120,
+	} = options;
+
+	// Render to pixel buffer
+	const buf = renderAirfoilToBuffer(coords, { ...options, width, height });
+	const base64 = Buffer.from(buf.data).toString('base64');
+
+	// Cursor control sequences
+	const saveCursor = '\x1b[s';
+	const moveCursor = `\x1b[${row};${col}H`;
+	const restoreCursor = '\x1b[u';
+
+	// Encode image with z-index for layering
+	const chunks: string[] = [];
+	const CHUNK_SIZE = 4096;
+
+	for (let i = 0; i < base64.length; i += CHUNK_SIZE) {
+		const chunk = base64.slice(i, i + CHUNK_SIZE);
+		const isLast = i + CHUNK_SIZE >= base64.length;
+
+		if (i === 0) {
+			// a=T = transmit and display
+			// f=32 = RGBA format
+			// z = z-index (positive = above text)
+			// t=d = direct transmission
+			let ctrl = `a=T,f=32,t=d,s=${buf.width},v=${buf.height},i=${imageId},z=${zIndex}`;
+			if (!isLast) ctrl += ',m=1';
+			chunks.push(`\x1b_G${ctrl};${chunk}\x1b\\`);
+		} else {
+			chunks.push(`\x1b_G${isLast ? 'm=0' : 'm=1'};${chunk}\x1b\\`);
+		}
+	}
+
+	return saveCursor + moveCursor + chunks.join('') + restoreCursor;
+}
+
+/**
+ * Render airfoil comparison as Kitty graphics
+ */
+export function renderKittyComparison(
+	original: AirfoilCoordinates,
+	modified: AirfoilCoordinates,
+	options: KittyRenderOptions = {},
+): string {
+	const {
+		width = 400,
+		height = 150,
+		showChord = true,
+		backgroundColor = "#0a0a1a",
+		lineWidth = 2,
+		interpolationPoints = 1200,
+		imageId,
+		placementId,
+		zIndex,
+	} = options;
+
+	const buf = new PixelBuffer(width, height);
+
+	const [bgR, bgG, bgB] = hexToRgba(backgroundColor);
+	buf.fill(bgR, bgG, bgB, 255);
+
+	const origSmooth = interpolateArcLength(original, interpolationPoints);
+	const modSmooth = interpolateArcLength(modified, interpolationPoints);
+
+	const allY = [...origSmooth.y, ...modSmooth.y];
+	const minY = Math.min(...allY);
+	const maxY = Math.max(...allY);
+	const absMax = Math.max(Math.abs(minY), Math.abs(maxY));
+	const yPad = absMax * 0.3;
+	const yRange = (absMax + yPad) * 2;
+	const yCenter = (maxY + minY) / 2;
+
+	const marginX = width * 0.05;
+	const marginY = height * 0.1;
+	const plotWidth = width - 2 * marginX;
+	const plotHeight = height - 2 * marginY;
+
+	const toPixel = (ax: number, ay: number): [number, number] => {
+		const px = marginX + ax * plotWidth;
+		const py = marginY + ((yCenter - ay) / yRange + 0.5) * plotHeight;
+		return [px, py];
+	};
+
+	if (showChord) {
+		const [cx0, cy0] = toPixel(0, 0);
+		const [cx1, cy1] = toPixel(1, 0);
+		drawDashedLine(buf, cx0, cy0, cx1, cy1, 102, 102, 102, 8, 4);
+	}
+
+	// Original (dimmer)
+	for (let i = 0; i < origSmooth.x.length - 1; i++) {
+		const [x0, y0] = toPixel(origSmooth.x[i], origSmooth.y[i]);
+		const [x1, y1] = toPixel(origSmooth.x[i + 1], origSmooth.y[i + 1]);
+		drawLineAA(buf, x0, y0, x1, y1, 100, 100, 140, lineWidth);
+	}
+
+	// Modified (bright)
+	for (let i = 0; i < modSmooth.x.length - 1; i++) {
+		const [x0, y0] = toPixel(modSmooth.x[i], modSmooth.y[i]);
+		const [x1, y1] = toPixel(modSmooth.x[i + 1], modSmooth.y[i + 1]);
+		drawLineAA(buf, x0, y0, x1, y1, 0, 255, 136, lineWidth);
+	}
+
+	return encodeKittyGraphics(buf.data, buf.width, buf.height, imageId, placementId, zIndex);
+}
+
+// =============================================================================
+// Unicode Placeholder Support (for TUI integration)
+// =============================================================================
+
+/**
+ * The 256 combining diacritical marks used to encode row/column positions.
+ * From Kitty's rowcolumn-diacritics.txt
+ */
+const DIACRITICS = [
+	'\u0305', '\u030D', '\u030E', '\u0310', '\u0312', '\u033D', '\u033E', '\u033F',
+	'\u0346', '\u034A', '\u034B', '\u034C', '\u0350', '\u0351', '\u0352', '\u0357',
+	'\u035B', '\u0363', '\u0364', '\u0365', '\u0366', '\u0367', '\u0368', '\u0369',
+	'\u036A', '\u036B', '\u036C', '\u036D', '\u036E', '\u036F', '\u0483', '\u0484',
+	'\u0485', '\u0486', '\u0487', '\u0592', '\u0593', '\u0594', '\u0595', '\u0597',
+	'\u0598', '\u0599', '\u059C', '\u059D', '\u059E', '\u059F', '\u05A0', '\u05A1',
+	'\u05A8', '\u05A9', '\u05AB', '\u05AC', '\u05AF', '\u05C4', '\u0610', '\u0611',
+	'\u0612', '\u0613', '\u0614', '\u0615', '\u0616', '\u0617', '\u0657', '\u0658',
+	'\u0659', '\u065A', '\u065B', '\u065D', '\u065E', '\u06D6', '\u06D7', '\u06D8',
+	'\u06D9', '\u06DA', '\u06DB', '\u06DC', '\u06DF', '\u06E0', '\u06E1', '\u06E2',
+	'\u06E4', '\u06E7', '\u06E8', '\u06EB', '\u06EC', '\u0730', '\u0732', '\u0733',
+	'\u0735', '\u0736', '\u073A', '\u073D', '\u073F', '\u0740', '\u0741', '\u0743',
+	'\u0745', '\u0747', '\u0749', '\u074A', '\u07EB', '\u07EC', '\u07ED', '\u07EE',
+	'\u07EF', '\u07F0', '\u07F1', '\u07F3', '\u0816', '\u0817', '\u0818', '\u0819',
+	'\u081B', '\u081C', '\u081D', '\u081E', '\u081F', '\u0820', '\u0821', '\u0822',
+	'\u0823', '\u0825', '\u0826', '\u0827', '\u0829', '\u082A', '\u082B', '\u082C',
+	'\u082D', '\u0951', '\u0953', '\u0954', '\u0F82', '\u0F83', '\u0F86', '\u0F87',
+	'\u135D', '\u135E', '\u135F', '\u17DD', '\u193A', '\u1A17', '\u1A75', '\u1A76',
+	'\u1A77', '\u1A78', '\u1A79', '\u1A7A', '\u1A7B', '\u1A7C', '\u1B6B', '\u1B6D',
+	'\u1B6E', '\u1B6F', '\u1B70', '\u1B71', '\u1B72', '\u1B73', '\u1CD0', '\u1CD1',
+	'\u1CD2', '\u1CDA', '\u1CDB', '\u1CE0', '\u1DC0', '\u1DC1', '\u1DC3', '\u1DC4',
+	'\u1DC5', '\u1DC6', '\u1DC7', '\u1DC8', '\u1DC9', '\u1DCB', '\u1DCC', '\u1DD1',
+	'\u1DD2', '\u1DD3', '\u1DD4', '\u1DD5', '\u1DD6', '\u1DD7', '\u1DD8', '\u1DD9',
+	'\u1DDA', '\u1DDB', '\u1DDC', '\u1DDD', '\u1DDE', '\u1DDF', '\u1DE0', '\u1DE1',
+	'\u1DE2', '\u1DE3', '\u1DE4', '\u1DE5', '\u1DE6', '\u1DFE', '\u20D0', '\u20D1',
+	'\u20D4', '\u20D5', '\u20D6', '\u20D7', '\u20DB', '\u20DC', '\u20E1', '\u20E7',
+	'\u20E9', '\u20F0', '\u2CEF', '\u2CF0', '\u2CF1', '\u2DE0', '\u2DE1', '\u2DE2',
+	'\u2DE3', '\u2DE4', '\u2DE5', '\u2DE6', '\u2DE7', '\u2DE8', '\u2DE9', '\u2DEA',
+	'\u2DEB', '\u2DEC', '\u2DED', '\u2DEE', '\u2DEF', '\u2DF0', '\u2DF1', '\u2DF2',
+	'\u2DF3', '\u2DF4', '\u2DF5', '\u2DF6', '\u2DF7', '\u2DF8', '\u2DF9', '\u2DFA',
+	'\u2DFB', '\u2DFC', '\u2DFD', '\u2DFE', '\u2DFF', '\uA66F', '\uA67C', '\uA67D',
+	'\uA6F0', '\uA6F1', '\uA8E0', '\uA8E1', '\uA8E2', '\uA8E3', '\uA8E4', '\uA8E5',
+];
+
+/** Unicode Private Use character for Kitty image placeholders */
+const PLACEHOLDER = '\u{10EEEE}';
+
+/** Result from rendering with Unicode placeholders */
+export interface PlaceholderResult {
+	/** Escape sequence to upload image (send once) */
+	uploadSequence: string;
+	/** Array of rows containing placeholder characters (no ANSI codes) */
+	placeholderGrid: string[];
+	/** Array of rows, each containing per-cell placeholder strings */
+	placeholderCells: string[][];
+	/** Escape sequence to delete the image */
+	deleteSequence: string;
+	/** The image ID used */
+	imageId: number;
+	/** Number of rows in the grid */
+	rows: number;
+	/** Number of columns in the grid */
+	cols: number;
+	/** RGB hex color encoding the image ID (use as foreground color) */
+	idColor: string;
+}
+
+/** Options for placeholder rendering */
+export interface PlaceholderRenderOptions extends KittyRenderOptions {
+	/** Terminal cell width in pixels (default 8) */
+	cellWidth?: number;
+	/** Terminal cell height in pixels (default 16) */
+	cellHeight?: number;
+}
+
+/**
+ * Encode image data upload + virtual placement (Unicode placeholder mode).
+ *
+ * Uses the canonical two-step flow from Kitty docs:
+ * 1) Upload image data with a=T
+ * 2) Create virtual placement with a=p,U=1,c,r
+ */
+function encodeVirtualPlacement(
+	base64: string,
+	width: number,
+	height: number,
+	imageId: number,
+	cols: number,
+	rows: number,
+): string {
+	const chunks: string[] = [];
+	const CHUNK_SIZE = 4096;
+
+	for (let i = 0; i < base64.length; i += CHUNK_SIZE) {
+		const chunk = base64.slice(i, i + CHUNK_SIZE);
+		const isFirst = i === 0;
+		const isLast = i + CHUNK_SIZE >= base64.length;
+
+		if (isFirst) {
+			// q=2 = quiet mode (no terminal response)
+			let ctrl = `a=T,q=2,f=32,s=${width},v=${height},i=${imageId}`;
+			if (!isLast) ctrl += ',m=1';
+			chunks.push(`\x1b_G${ctrl};${chunk}\x1b\\`);
+		} else {
+			chunks.push(`\x1b_G${isLast ? 'm=0' : 'm=1'};${chunk}\x1b\\`);
+		}
+	}
+
+	// Create virtual placement for Unicode placeholders
+	chunks.push(`\x1b_Ga=p,U=1,q=2,i=${imageId},c=${cols},r=${rows}\x1b\\`);
+
+	return chunks.join('');
+}
+
+/**
+ * Generate a grid of placeholder characters that the terminal will replace with the image.
+ * Returns plain placeholder text WITHOUT ANSI codes - the foreground color must be set
+ * externally (via OpenTUI's fg prop or similar) using the idColor from PlaceholderResult.
+ */
+function generatePlaceholderCells(rows: number, cols: number): string[][] {
+	const cells: string[][] = [];
+
+	for (let row = 0; row < rows; row++) {
+		const line: string[] = [];
+		for (let col = 0; col < cols; col++) {
+			line.push(PLACEHOLDER + DIACRITICS[row] + DIACRITICS[col]);
+		}
+		cells.push(line);
+	}
+
+	return cells;
+}
+
+/**
+ * Convert an image ID to an RGB hex color for the terminal to identify the image.
+ * The Kitty protocol uses the foreground color to encode which image to display.
+ */
+function imageIdToColor(imageId: number): string {
+	const r = imageId & 0xFF;
+	const g = (imageId >> 8) & 0xFF;
+	const b = (imageId >> 16) & 0xFF;
+	return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+}
+
+/**
+ * Render airfoil as Unicode placeholders for TUI integration.
+ *
+ * This is the recommended approach for displaying graphics in TUI applications.
+ * The placeholder characters are treated as normal text by the TUI framework,
+ * but the terminal renders the actual image where they appear.
+ *
+ * Usage:
+ * 1. Send uploadSequence once to upload the image
+ * 2. Render placeholderGrid as normal text in your TUI
+ * 3. Terminal automatically displays image at placeholder positions
+ * 4. Send deleteSequence when done to free memory
+ *
+ * @param coords - Airfoil coordinates to render
+ * @param options - Rendering options including cell dimensions
+ * @returns PlaceholderResult with upload sequence and placeholder grid
+ */
+export function renderKittyWithPlaceholders(
+	coords: AirfoilCoordinates,
+	options: PlaceholderRenderOptions = {},
+): PlaceholderResult {
+	const {
+		cellWidth = 8,
+		cellHeight = 16,
+		imageId = Date.now() % 65535,
+		width = 400,
+		height = 140,
+	} = options;
+
+	// 1. Render to pixel buffer (reuse existing code)
+	const buf = renderAirfoilToBuffer(coords, { ...options, width, height });
+
+	// 2. Calculate grid size in terminal cells
+	const cols = Math.ceil(buf.width / cellWidth);
+	const rows = Math.ceil(buf.height / cellHeight);
+
+	// 3. Create upload sequence with virtual placement
+	const base64 = Buffer.from(buf.data).toString('base64');
+	const uploadSequence = encodeVirtualPlacement(base64, buf.width, buf.height, imageId, cols, rows);
+
+	// 4. Generate placeholder grid (plain text, no ANSI codes)
+	const placeholderCells = generatePlaceholderCells(rows, cols);
+	const placeholderGrid = placeholderCells.map((row) => row.join(""));
+
+	// 5. Convert image ID to color for OpenTUI's fg prop
+	const idColor = imageIdToColor(imageId);
+
+	// 6. Delete sequence for cleanup
+	const deleteSequence = `\x1b_Ga=d,d=I,i=${imageId}\x1b\\`;
+
+	return {
+		uploadSequence,
+		placeholderGrid,
+		placeholderCells,
+		deleteSequence,
+		imageId,
+		rows,
+		cols,
+		idColor,
+	};
+}
+
+export default {
+	renderKitty,
+	renderKittyPositioned,
+	renderKittyComparison,
+	renderKittyWithPlaceholders,
+	deleteKittyImage,
+	deleteAllKittyImages,
+};

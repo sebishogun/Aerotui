@@ -65,3 +65,13 @@ export {
 	findAlphaForCL,
 	interpolatePolar,
 } from "./polar";
+
+// Polar comparison utilities
+export {
+	comparePolars,
+	formatComparisonTable,
+	getBestFor,
+	type ComparisonRow,
+	type ComparisonSummary,
+	type PolarComparison,
+} from "./comparison";

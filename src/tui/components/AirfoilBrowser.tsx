@@ -7,10 +7,11 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard } from "@opentui/solid";
+import { useKeyboard, useTerminalDimensions } from "@opentui/solid";
 import {
-	For,
+	Index,
 	Show,
+	batch,
 	createEffect,
 	createMemo,
 	createResource,
@@ -24,14 +25,18 @@ import {
 	getAirfoilDatabase,
 	toAirfoil,
 } from "../../data/airfoil-database";
+import { handleTutorialEvent } from "../../tutorials/store";
 import { useSearch } from "../hooks/useSearch";
 import {
 	batchState,
 	clearBatchSelection,
 	getBatchSelectionCount,
 	isBatchSelected,
+	nextTab,
+	prevTab,
 	runBatchPolarAnalysis,
 	selectAirfoil,
+	setActiveTab,
 	setInputMode,
 	setStatusMessage,
 	state,
@@ -73,20 +78,34 @@ async function loadAllAirfoils(): Promise<Airfoil[]> {
 }
 
 // =============================================================================
-// Constants
-// =============================================================================
-
-const VISIBLE_ITEMS = 8; // Approximate number of visible items
-
-// =============================================================================
 // Airfoil Browser Component
 // =============================================================================
 
 export function AirfoilBrowser() {
 	const [selectedIndex, setSelectedIndex] = createSignal(0);
+	const [lockedAirfoilId, setLockedAirfoilId] = createSignal<string | null>(
+		null,
+	);
 	const [searchMode, setSearchMode] = createSignal(false);
 	const [scrollOffset, setScrollOffset] = createSignal(0);
 	const [categoryIndex, setCategoryIndex] = createSignal(0); // 0 = "all"
+
+	// Get terminal dimensions for dynamic list height
+	const terminalDimensions = useTerminalDimensions();
+
+	// Calculate visible items dynamically based on terminal height
+	// Overhead: tab bar (3) + status bar (1) + panel borders (2) + search box (3) + footer (1) + scroll indicators (2)
+	const OVERHEAD_ROWS = 12;
+	const ITEM_HEIGHT = 2;
+	const visibleItemCount = createMemo(() => {
+		const availableHeight = terminalDimensions().height - OVERHEAD_ROWS;
+		return Math.max(5, Math.floor(availableHeight / ITEM_HEIGHT));
+	});
+
+	// Stable array of slot indices for <Index> — only changes when count changes
+	const visibleSlots = createMemo(() =>
+		Array.from({ length: visibleItemCount() }, (_, i) => i),
+	);
 
 	// Async load all airfoils from database
 	const [airfoils] = createResource(loadAllAirfoils);
@@ -101,7 +120,7 @@ export function AirfoilBrowser() {
 	const currentCategory = () => ALL_CATEGORIES[categoryIndex()];
 	const categoryName = () => {
 		const cat = currentCategory();
-		return cat === "all" ? "All" : CATEGORY_NAMES[cat] ?? cat;
+		return cat === "all" ? "All" : (CATEGORY_NAMES[cat] ?? cat);
 	};
 
 	// Filter by category first
@@ -130,28 +149,63 @@ export function AirfoilBrowser() {
 		return list[index] ?? null;
 	});
 
+	const setIndexClamped = (nextIndex: number) => {
+		const list = displayList();
+		if (list.length === 0) {
+			setSelectedIndex(0);
+			return;
+		}
+		setSelectedIndex(Math.max(0, Math.min(nextIndex, list.length - 1)));
+	};
+
+	const lockAirfoilSelection = (airfoil: Airfoil) => {
+		batch(() => {
+			setLockedAirfoilId(airfoil.id);
+			selectAirfoil(airfoil);
+		});
+	};
+
 	// Auto-select first airfoil when loaded
 	createEffect(() => {
 		const list = allAirfoils();
-		if (list.length > 0 && !state.selectedAirfoil) {
-			selectAirfoil(list[0]);
+		if (list.length === 0 || lockedAirfoilId()) return;
+
+		const stateSelectedId = state.selectedAirfoil?.id;
+		const matched = stateSelectedId
+			? list.find((airfoil) => airfoil.id === stateSelectedId)
+			: null;
+		const initial = matched ?? list[0];
+
+		if (initial) {
+			lockAirfoilSelection(initial);
 		}
 	});
 
-	// Auto-scroll to keep selected item centered/visible
+	// Auto-scroll to keep selected item visible (without centering)
 	createEffect(() => {
 		const index = selectedIndex();
 		const listLen = displayList().length;
+		const visible = visibleItemCount();
+		const offset = scrollOffset();
 
-		// Calculate ideal scroll position to center the selected item
-		const halfVisible = Math.floor(VISIBLE_ITEMS / 2);
-		let newOffset = Math.max(0, index - halfVisible);
+		let newOffset = offset;
+
+		// Scroll down if cursor goes below visible area
+		if (index >= offset + visible) {
+			newOffset = index - visible + 1;
+		}
+		// Scroll up if cursor goes above visible area
+		if (index < offset) {
+			newOffset = index;
+		}
 
 		// Clamp to valid range
-		const maxOffset = Math.max(0, listLen - VISIBLE_ITEMS);
-		newOffset = Math.min(newOffset, maxOffset);
+		const maxOffset = Math.max(0, listLen - visible);
+		newOffset = Math.max(0, Math.min(newOffset, maxOffset));
 
-		setScrollOffset(newOffset);
+		if (newOffset !== offset) {
+			setScrollOffset(newOffset);
+		}
 	});
 
 	// Enter/exit search mode - notify store to block panel navigation
@@ -167,7 +221,8 @@ export function AirfoilBrowser() {
 
 	// Keyboard handling
 	useKeyboard((key) => {
-		// Block when overlays are open (including command mode)
+		// Block when overlays are open (including command mode and global search)
+		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
 		if (
 			state.commandModeOpen ||
 			state.settingsOpen ||
@@ -180,6 +235,31 @@ export function AirfoilBrowser() {
 
 		// Search mode handling
 		if (searchMode()) {
+			// Allow tab switching keys to pass through even in search mode
+			// Exit search mode and switch tabs directly
+			if (["1", "2", "3", "4", "5", "6"].includes(key.name)) {
+				exitSearchMode();
+				const tabMap: Record<string, Parameters<typeof setActiveTab>[0]> = {
+					"1": "airfoils",
+					"2": "analysis",
+					"3": "design",
+					"4": "vault",
+					"5": "git",
+					"6": "chat",
+				};
+				setActiveTab(tabMap[key.name]);
+				return;
+			}
+			if (key.name === "tab") {
+				exitSearchMode();
+				if (key.shift) {
+					prevTab();
+				} else {
+					nextTab();
+				}
+				return;
+			}
+
 			if (key.name === "escape") {
 				exitSearchMode();
 				clear();
@@ -190,7 +270,15 @@ export function AirfoilBrowser() {
 				// Also select the current airfoil
 				const airfoil = selectedAirfoil();
 				if (airfoil) {
-					selectAirfoil(airfoil);
+					lockAirfoilSelection(airfoil);
+					// Clear search so full list is restored after locking
+					clear();
+					// Find the locked airfoil's position in the unfiltered list and scroll to it
+					const fullList = categoryFiltered();
+					const lockedIdx = fullList.findIndex((a) => a.id === airfoil.id);
+					if (lockedIdx >= 0) {
+						setSelectedIndex(lockedIdx);
+					}
 				} else if (query()) {
 					// No matches found - show feedback and clear
 					setStatusMessage(`No airfoils matching "${query()}"`);
@@ -200,12 +288,11 @@ export function AirfoilBrowser() {
 			}
 			// In search mode, only allow navigation keys (not h/l for panels)
 			if (key.name === "down" || key.name === "j") {
-				const list = displayList();
-				setSelectedIndex((prev) => Math.min(prev + 1, list.length - 1));
+				setIndexClamped(selectedIndex() + 1);
 				return;
 			}
 			if (key.name === "up" || key.name === "k") {
-				setSelectedIndex((prev) => Math.max(prev - 1, 0));
+				setIndexClamped(selectedIndex() - 1);
 				return;
 			}
 			// Let input handle other keys
@@ -217,20 +304,20 @@ export function AirfoilBrowser() {
 		switch (key.name) {
 			case "j":
 			case "down":
-				setSelectedIndex((prev) => Math.min(prev + 1, list.length - 1));
+				setIndexClamped(selectedIndex() + 1);
 				break;
 
 			case "k":
 			case "up":
-				setSelectedIndex((prev) => Math.max(prev - 1, 0));
+				setIndexClamped(selectedIndex() - 1);
 				break;
 
 			case "g":
-				if (!key.shift) setSelectedIndex(0);
+				if (!key.shift) setIndexClamped(0);
 				break;
 
 			case "G":
-				setSelectedIndex(list.length - 1);
+				setIndexClamped(list.length - 1);
 				break;
 
 			case "/":
@@ -240,7 +327,9 @@ export function AirfoilBrowser() {
 			case "return": {
 				const airfoil = selectedAirfoil();
 				if (airfoil) {
-					selectAirfoil(airfoil);
+					lockAirfoilSelection(airfoil);
+					// Fire tutorial event for airfoil selection
+					handleTutorialEvent({ type: "selection", itemType: "airfoil" });
 				}
 				break;
 			}
@@ -248,7 +337,7 @@ export function AirfoilBrowser() {
 			case "escape":
 				if (isSearching()) {
 					clear();
-					setSelectedIndex(0);
+					setIndexClamped(0);
 				} else if (batchState.batchMode) {
 					// Exit batch mode on Escape
 					toggleBatchMode();
@@ -266,7 +355,7 @@ export function AirfoilBrowser() {
 				if (batchState.batchMode && airfoil) {
 					toggleBatchSelect(airfoil.id);
 					// Move to next item after selecting
-					setSelectedIndex((prev) => Math.min(prev + 1, list.length - 1));
+					setIndexClamped(selectedIndex() + 1);
 				}
 				break;
 			}
@@ -306,9 +395,11 @@ export function AirfoilBrowser() {
 			case "c":
 				if (!batchState.batchMode) {
 					setCategoryIndex((prev) => (prev + 1) % ALL_CATEGORIES.length);
-					setSelectedIndex(0);
-					const newCat = ALL_CATEGORIES[(categoryIndex() + 1) % ALL_CATEGORIES.length];
-					const catName = newCat === "all" ? "All" : CATEGORY_NAMES[newCat] ?? newCat;
+					setIndexClamped(0);
+					const newCat =
+						ALL_CATEGORIES[(categoryIndex() + 1) % ALL_CATEGORIES.length];
+					const catName =
+						newCat === "all" ? "All" : (CATEGORY_NAMES[newCat] ?? newCat);
 					setStatusMessage(`Category: ${catName}`);
 				}
 				break;
@@ -319,18 +410,13 @@ export function AirfoilBrowser() {
 					setCategoryIndex((prev) =>
 						prev === 0 ? ALL_CATEGORIES.length - 1 : prev - 1,
 					);
-					setSelectedIndex(0);
+					setIndexClamped(0);
 				}
 				break;
 		}
 	});
 
-	// Get visible items based on scroll offset
-	const visibleItems = createMemo(() => {
-		const list = displayList();
-		const offset = scrollOffset();
-		return list.slice(offset, offset + VISIBLE_ITEMS + 2); // Extra buffer
-	});
+	// No memo needed — the reactive function in JSX handles updates
 
 	return (
 		<box flexDirection="column" height="100%">
@@ -383,27 +469,29 @@ export function AirfoilBrowser() {
 				{/* Scroll indicator (top) */}
 				<Show when={scrollOffset() > 0}>
 					<box height={1} justifyContent="center">
-						<text fg="#555555">▲ {scrollOffset()} more</text>
+						<text fg="#555555">^ {scrollOffset()} more</text>
 					</box>
 				</Show>
 
 				{/* Airfoil list */}
 				<scrollbox flexGrow={1} scrollbarOptions={{ visible: true }}>
 					<box flexDirection="column">
-						<For each={visibleItems()}>
-							{(airfoil, localIdx) => {
-								const globalIndex = () => scrollOffset() + localIdx();
-								return (
-									<AirfoilListItem
-										airfoil={airfoil}
-										selected={globalIndex() === selectedIndex()}
-										highlighted={state.selectedAirfoil?.id === airfoil.id}
-										batchSelected={isBatchSelected(airfoil.id)}
-										batchMode={batchState.batchMode}
-									/>
-								);
-							}}
-						</For>
+						<Index each={visibleSlots()}>
+							{(_, slotIndex) => (
+								<AirfoilListItem
+									getAirfoil={() => displayList()[scrollOffset() + slotIndex]}
+									getGlobalIndex={() => scrollOffset() + slotIndex}
+									getSelectedIndex={selectedIndex}
+									getLockedId={lockedAirfoilId}
+									getBatchSelected={() =>
+										isBatchSelected(
+											displayList()[scrollOffset() + slotIndex]?.id ?? "",
+										)
+									}
+									batchMode={batchState.batchMode}
+								/>
+							)}
+						</Index>
 
 						<Show when={displayList().length === 0}>
 							<box padding={2}>
@@ -414,10 +502,11 @@ export function AirfoilBrowser() {
 				</scrollbox>
 
 				{/* Scroll indicator (bottom) */}
-				<Show when={scrollOffset() + VISIBLE_ITEMS < displayList().length}>
+				<Show when={scrollOffset() + visibleItemCount() < displayList().length}>
 					<box height={1} justifyContent="center">
 						<text fg="#555555">
-							▼ {displayList().length - scrollOffset() - VISIBLE_ITEMS} more
+							v {displayList().length - scrollOffset() - visibleItemCount()}{" "}
+							more
 						</text>
 					</box>
 				</Show>
@@ -466,91 +555,100 @@ export function AirfoilBrowser() {
 // =============================================================================
 
 interface AirfoilListItemProps {
-	airfoil: Airfoil;
-	selected: boolean;
-	highlighted: boolean;
-	batchSelected?: boolean;
+	/** Signal accessor returning the airfoil for this slot */
+	getAirfoil: () => Airfoil | undefined;
+	/** Signal accessor returning the global index */
+	getGlobalIndex: () => number;
+	/** Signal accessor returning the selected index */
+	getSelectedIndex: () => number;
+	/** Signal accessor returning the locked airfoil ID */
+	getLockedId: () => string | null;
+	/** Signal accessor returning batch selection state */
+	getBatchSelected: () => boolean;
 	batchMode?: boolean;
 }
 
 function AirfoilListItem(props: AirfoilListItemProps) {
-	const bgColor = createMemo(() => {
-		if (props.batchSelected) return "#1a3322"; // Green tint for batch selected
-		if (props.highlighted) return "#003366";
-		if (props.selected) return "#1a1a3e";
-		return "transparent";
-	});
+	// All derived values read signal accessors — fully reactive
+	const airfoil = () => props.getAirfoil();
+	const isSelected = () => props.getGlobalIndex() === props.getSelectedIndex();
+	const isHighlighted = () => props.getLockedId() === airfoil()?.id;
+	const isBatch = () => props.getBatchSelected();
 
-	const fgColor = createMemo(() => {
-		if (props.batchSelected) return "#00ff88";
-		if (props.highlighted) return "#00ffff";
-		if (props.selected) return "#ffffff";
+	const bgColor = () => {
+		if (isBatch()) return "#1a3322";
+		if (isHighlighted() && isSelected()) return "#004477";
+		if (isHighlighted()) return "#003366";
+		if (isSelected()) return "#1a1a3e";
+		return "#0a0a1a";
+	};
+
+	const fgColor = () => {
+		if (isBatch()) return "#00ff88";
+		if (isHighlighted()) return "#00ffff";
+		if (isSelected()) return "#ffffff";
 		return "#aaaaaa";
-	});
+	};
 
-	const textAttrs = createMemo(() => {
-		if (props.selected || props.highlighted || props.batchSelected) {
+	const textAttrs = () => {
+		if (isSelected() || isHighlighted() || isBatch()) {
 			return TextAttributes.BOLD;
 		}
 		return TextAttributes.NONE;
-	});
+	};
 
-	// Show checkbox in batch mode
-	const indicator = createMemo(() => {
+	const indicator = () => {
 		if (props.batchMode) {
-			return props.batchSelected ? "[x]" : "[ ]";
+			return isBatch() ? "[x]" : "[ ]";
 		}
-		return props.selected ? ">" : " ";
-	});
+		if (isHighlighted()) return "◆";
+		return isSelected() ? ">" : " ";
+	};
 
 	return (
-		<box
-			height={2}
-			paddingLeft={1}
-			paddingRight={1}
-			backgroundColor={bgColor()}
-		>
-			<box flexDirection="row" alignItems="center">
-				{/* Selection indicator / checkbox */}
-				<text
-					fg={
-						props.batchSelected
-							? "#00ff88"
-							: props.selected
-								? "#00aaff"
-								: "#333333"
-					}
-				>
-					{indicator()}
-				</text>
-
-				{/* Airfoil name */}
-				<box paddingLeft={1}>
-					<text fg={fgColor()} attributes={textAttrs()}>
-						{props.airfoil.name}
+		<Show when={airfoil()}>
+			<box
+				height={2}
+				width="100%"
+				paddingLeft={1}
+				paddingRight={1}
+				backgroundColor={bgColor()}
+			>
+				<box flexDirection="row" alignItems="center" width="100%">
+					{/* Selection indicator / checkbox */}
+					<text
+						fg={isBatch() ? "#00ff88" : isSelected() ? "#00aaff" : "#333333"}
+					>
+						{indicator()}
 					</text>
+
+					{/* Airfoil name */}
+					<box paddingLeft={1}>
+						<text fg={fgColor()} attributes={textAttrs()}>
+							{airfoil()?.name ?? ""}
+						</text>
+					</box>
+
+					{/* Source badge */}
+					<box paddingLeft={1}>
+						<text fg="#666666">[{airfoil()?.source ?? ""}]</text>
+					</box>
 				</box>
 
-				{/* Source badge */}
-				<box paddingLeft={1}>
-					<text fg="#666666">[{props.airfoil.source}]</text>
-				</box>
+				{/* Metadata line */}
+				<Show when={airfoil()?.metadata}>
+					<box paddingLeft={3} width="100%">
+						<text fg="#555555">
+							t/c=
+							{((airfoil()?.metadata?.maxThickness ?? 0) * 100).toFixed(1)}%
+							{(airfoil()?.metadata?.maxCamber ?? 0) > 0
+								? ` camber=${((airfoil()?.metadata?.maxCamber ?? 0) * 100).toFixed(1)}%`
+								: " symmetric"}
+						</text>
+					</box>
+				</Show>
 			</box>
-
-			{/* Metadata line */}
-			<Show when={props.airfoil.metadata}>
-				<box paddingLeft={3}>
-					<text fg="#555555">
-						t/c={((props.airfoil.metadata?.maxThickness ?? 0) * 100).toFixed(1)}
-						%
-						{props.airfoil.metadata?.maxCamber &&
-						props.airfoil.metadata.maxCamber > 0
-							? ` camber=${(props.airfoil.metadata.maxCamber * 100).toFixed(1)}%`
-							: " symmetric"}
-					</text>
-				</box>
-			</Show>
-		</box>
+		</Show>
 	);
 }
 

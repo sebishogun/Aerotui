@@ -1,0 +1,207 @@
+/**
+ * LRU Cache for Analysis Results
+ * Reduces redundant computations for frequently analyzed conditions
+ */
+
+import type { AeroResult, EngineType } from "../core/types";
+
+// =============================================================================
+// Cache Key Types
+// =============================================================================
+
+export interface AnalysisCacheKey {
+	/** Airfoil identifier */
+	airfoilId: string;
+	/** Angle of attack */
+	alpha: number;
+	/** Reynolds number */
+	Re: number;
+	/** Mach number */
+	Mach: number;
+	/** Analysis engine */
+	engine: EngineType;
+}
+
+interface CacheEntry {
+	result: AeroResult;
+	timestamp: number;
+}
+
+// =============================================================================
+// LRU Cache Implementation
+// =============================================================================
+
+export class AnalysisCache {
+	private cache: Map<string, CacheEntry>;
+	private readonly maxSize: number;
+	private readonly maxAge: number; // milliseconds
+
+	/**
+	 * Create a new analysis cache
+	 * @param maxSize Maximum number of entries (default: 1000)
+	 * @param maxAgeMs Maximum age in milliseconds (default: 1 hour)
+	 */
+	constructor(maxSize = 1000, maxAgeMs = 60 * 60 * 1000) {
+		this.cache = new Map();
+		this.maxSize = maxSize;
+		this.maxAge = maxAgeMs;
+	}
+
+	/**
+	 * Generate a unique key string from cache key object
+	 */
+	private keyToString(key: AnalysisCacheKey): string {
+		// Round alpha to 2 decimal places for consistent keying
+		const alphaRounded = Math.round(key.alpha * 100) / 100;
+		// Round Re to avoid floating point issues
+		const ReRounded = Math.round(key.Re);
+		// Round Mach to 3 decimal places
+		const MachRounded = Math.round(key.Mach * 1000) / 1000;
+
+		return `${key.airfoilId}:${alphaRounded}:${ReRounded}:${MachRounded}:${key.engine}`;
+	}
+
+	/**
+	 * Get a cached result
+	 * @returns The cached result or undefined if not found/expired
+	 */
+	get(key: AnalysisCacheKey): AeroResult | undefined {
+		const keyStr = this.keyToString(key);
+		const entry = this.cache.get(keyStr);
+
+		if (!entry) {
+			return undefined;
+		}
+
+		// Check if entry has expired
+		const age = Date.now() - entry.timestamp;
+		if (age > this.maxAge) {
+			this.cache.delete(keyStr);
+			return undefined;
+		}
+
+		// Move to end for LRU (delete and re-add)
+		this.cache.delete(keyStr);
+		this.cache.set(keyStr, entry);
+
+		return entry.result;
+	}
+
+	/**
+	 * Store a result in the cache
+	 */
+	set(key: AnalysisCacheKey, result: AeroResult): void {
+		const keyStr = this.keyToString(key);
+
+		// If key exists, delete it first (to update position)
+		if (this.cache.has(keyStr)) {
+			this.cache.delete(keyStr);
+		}
+
+		// Evict oldest entries if at capacity
+		while (this.cache.size >= this.maxSize) {
+			// Map iterator gives oldest first
+			const oldestKey = this.cache.keys().next().value;
+			if (oldestKey) {
+				this.cache.delete(oldestKey);
+			}
+		}
+
+		// Add new entry
+		this.cache.set(keyStr, {
+			result,
+			timestamp: Date.now(),
+		});
+	}
+
+	/**
+	 * Check if a key exists and is not expired
+	 */
+	has(key: AnalysisCacheKey): boolean {
+		return this.get(key) !== undefined;
+	}
+
+	/**
+	 * Remove a specific entry
+	 */
+	delete(key: AnalysisCacheKey): boolean {
+		return this.cache.delete(this.keyToString(key));
+	}
+
+	/**
+	 * Clear all cached entries
+	 */
+	clear(): void {
+		this.cache.clear();
+	}
+
+	/**
+	 * Remove all expired entries
+	 */
+	prune(): number {
+		const now = Date.now();
+		let pruned = 0;
+
+		for (const [keyStr, entry] of this.cache) {
+			if (now - entry.timestamp > this.maxAge) {
+				this.cache.delete(keyStr);
+				pruned++;
+			}
+		}
+
+		return pruned;
+	}
+
+	/**
+	 * Get cache statistics
+	 */
+	stats(): { size: number; maxSize: number; maxAgeMs: number } {
+		return {
+			size: this.cache.size,
+			maxSize: this.maxSize,
+			maxAgeMs: this.maxAge,
+		};
+	}
+
+	/**
+	 * Invalidate all entries for a specific airfoil
+	 */
+	invalidateAirfoil(airfoilId: string): number {
+		let invalidated = 0;
+		const prefix = `${airfoilId}:`;
+
+		for (const keyStr of this.cache.keys()) {
+			if (keyStr.startsWith(prefix)) {
+				this.cache.delete(keyStr);
+				invalidated++;
+			}
+		}
+
+		return invalidated;
+	}
+}
+
+// =============================================================================
+// Singleton Instance
+// =============================================================================
+
+let _cache: AnalysisCache | null = null;
+
+/**
+ * Get the global analysis cache instance
+ */
+export function getAnalysisCache(): AnalysisCache {
+	if (!_cache) {
+		_cache = new AnalysisCache();
+	}
+	return _cache;
+}
+
+/**
+ * Clear the global cache
+ */
+export function clearAnalysisCache(): void {
+	if (_cache) {
+		_cache.clear();
+	}
+}
