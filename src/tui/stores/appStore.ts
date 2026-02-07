@@ -235,7 +235,11 @@ export function isInputMode(): boolean {
 // =============================================================================
 
 export function selectAirfoil(airfoil: Airfoil | null): void {
-	setState("selectedAirfoil", airfoil);
+	// Clone the airfoil to prevent Solid's store from mutating the original
+	// object in-place via mergeStoreNode. Without this, setState merges
+	// properties into the existing selectedAirfoil object, which corrupts
+	// shared references (e.g., the resource array in AirfoilBrowser).
+	setState("selectedAirfoil", airfoil ? structuredClone(airfoil) : null);
 	// Clear previous results when selecting new airfoil
 	setState("currentResult", null);
 }
