@@ -27,6 +27,7 @@ import { BLAnalysisPanel } from "../components/BLAnalysisPanel";
 import {
 	displayState,
 	fetchCpDistribution,
+	isAnyOverlayOpen,
 	setCurrentCp,
 	state,
 } from "../stores/appStore";
@@ -101,7 +102,8 @@ function AirfoilPreview() {
 			state.activeTab === "airfoils" &&
 			mode === "graphics" &&
 			protocol === "kitty" &&
-			!!coords;
+			!!coords &&
+			!isAnyOverlayOpen();
 
 		if (!shouldUseKittyOverlay) {
 			if (activeKittyPreviewImageId !== null) {

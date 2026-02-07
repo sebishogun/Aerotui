@@ -60,6 +60,7 @@ import { getLoadedAirfoils } from "../components/AirfoilBrowser";
 import { OptimizationPanel } from "../components/OptimizationPanel";
 import {
 	addPolarToComparison,
+	isAnyOverlayOpen,
 	runPolarAnalysis,
 	runQuickAnalysis,
 	selectAirfoil,
@@ -1928,7 +1929,10 @@ function DesignPreviewPanel(props: {
 		const isGraphicsMode = props.displayMode === "graphics";
 		const protocol = isGraphicsMode ? getProtocol() : "none";
 		const shouldUseKittyOverlay =
-			state.activeTab === "design" && isGraphicsMode && protocol === "kitty";
+			state.activeTab === "design" &&
+			isGraphicsMode &&
+			protocol === "kitty" &&
+			!isAnyOverlayOpen();
 
 		if (!shouldUseKittyOverlay) {
 			if (activeKittyPreviewImageId !== null) {

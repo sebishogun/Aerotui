@@ -505,6 +505,23 @@ export function toggleCommandMode(): void {
 	}
 }
 
+/**
+ * Returns true if any modal overlay is currently open
+ * (command palette, help, settings, or export dialog).
+ *
+ * Use this to suppress rendering that conflicts with overlays,
+ * e.g. Kitty/Sixel graphics images that sit outside the TUI
+ * compositing pipeline.
+ */
+export function isAnyOverlayOpen(): boolean {
+	return (
+		state.commandModeOpen ||
+		state.helpOpen ||
+		state.settingsOpen ||
+		state.exportOpen
+	);
+}
+
 // =============================================================================
 // Tab Key Local Handling (blocks global Tab navigation)
 // =============================================================================
