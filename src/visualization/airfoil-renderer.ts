@@ -181,7 +181,7 @@ function computeYBounds(
 	};
 }
 
-function projectX(ax: number, width: number, fillRatio = 0.88): number {
+function projectX(ax: number, width: number, fillRatio = 0.95): number {
 	const clamped = Math.max(0, Math.min(1, ax));
 	const padding = Math.max(1, Math.round((width * (1 - fillRatio)) / 2));
 	const plotWidth = Math.max(1, width - 1 - padding * 2);
