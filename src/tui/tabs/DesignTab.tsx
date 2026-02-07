@@ -85,7 +85,7 @@ type InverseMode = "mdes" | "qdes";
 
 let kittyDesignPreviewImageIdCounter = 30000;
 
-function projectX(ax: number, width: number, fillRatio = 0.88): number {
+function projectX(ax: number, width: number, fillRatio = 0.95): number {
 	const clamped = Math.max(0, Math.min(1, ax));
 	const padding = Math.max(1, Math.round((width * (1 - fillRatio)) / 2));
 	const plotWidth = Math.max(1, width - 1 - padding * 2);
@@ -1911,8 +1911,12 @@ function DesignPreviewPanel(props: {
 	compareAirfoil1: Airfoil | null;
 	compareAirfoil2: Airfoil | null;
 }) {
-	const WIDTH = 58;
-	const HEIGHT = 14;
+	const [previewTextSize, setPreviewTextSize] = createSignal({
+		width: 58,
+		height: 14,
+	});
+	const WIDTH = () => previewTextSize().width;
+	const HEIGHT = () => previewTextSize().height;
 	const renderer = useRenderer();
 	const [previewLayoutTick, setPreviewLayoutTick] = createSignal(0);
 	let activeKittyPreviewImageId: number | null = null;
@@ -1942,6 +1946,11 @@ function DesignPreviewPanel(props: {
 			}
 			return;
 		}
+
+		setPreviewTextSize({
+			width: Math.max(30, previewBox.width - 2),
+			height: Math.max(8, previewBox.height - 2),
+		});
 
 		const contentCol = previewBox.x + 2;
 		const contentRow = previewBox.y + 2;
@@ -2071,15 +2080,15 @@ function DesignPreviewPanel(props: {
 	// Single airfoil lines (for non-comparison)
 	const singleLines = createMemo(() => {
 		if (props.displayMode === "graphics") {
-			return Array.from({ length: HEIGHT }, () => " ");
+			return Array.from({ length: HEIGHT() }, () => " ");
 		}
 
 		// NACA preview mode
 		if (props.mode === "naca" && props.nacaPreview?.coordinates) {
 			return renderAirfoilASCII(
 				props.nacaPreview.coordinates,
-				WIDTH,
-				HEIGHT,
+				WIDTH(),
+				HEIGHT(),
 				props.displayMode,
 			);
 		}
@@ -2093,8 +2102,8 @@ function DesignPreviewPanel(props: {
 		if (!props.modifiedAirfoil?.coordinates) {
 			return renderAirfoilASCII(
 				orig.coordinates,
-				WIDTH,
-				HEIGHT,
+				WIDTH(),
+				HEIGHT(),
 				props.displayMode,
 			);
 		}
@@ -2116,7 +2125,7 @@ function DesignPreviewPanel(props: {
 		// Always use braille layers for comparison - gives solid lines for both airfoils
 		// The renderComparisonBrailleLayers function returns { original: string[], modified: string[] }
 		// which allows overlaying original (dim) and modified (bright) layers
-		return renderComparisonBrailleLayers(orig, mod, WIDTH, HEIGHT);
+		return renderComparisonBrailleLayers(orig, mod, WIDTH(), HEIGHT());
 	});
 
 	// Compare mode layers (A=cyan, B=orange)
@@ -2135,8 +2144,8 @@ function DesignPreviewPanel(props: {
 
 			// If no B selected yet, just render A (empty modified layer)
 			if (!airfoilB) {
-				const aLines = renderAirfoilBraille(airfoilA, WIDTH, HEIGHT);
-				const emptyLines = aLines.map(() => "⠀".repeat(WIDTH));
+				const aLines = renderAirfoilBraille(airfoilA, WIDTH(), HEIGHT());
+				const emptyLines = aLines.map(() => "⠀".repeat(WIDTH()));
 				return {
 					original: aLines,
 					modified: emptyLines,
@@ -2144,7 +2153,12 @@ function DesignPreviewPanel(props: {
 			}
 
 			// Render both airfoils (original=A, modified=B)
-			return renderComparisonBrailleLayers(airfoilA, airfoilB, WIDTH, HEIGHT);
+			return renderComparisonBrailleLayers(
+				airfoilA,
+				airfoilB,
+				WIDTH(),
+				HEIGHT(),
+			);
 		},
 	);
 

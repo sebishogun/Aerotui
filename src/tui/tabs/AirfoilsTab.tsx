@@ -73,8 +73,23 @@ function AirfoilPreview() {
 	};
 
 	const [previewLayoutTick, setPreviewLayoutTick] = createSignal(0);
+	const [previewTextSize, setPreviewTextSize] = createSignal({
+		width: 52,
+		height: 10,
+	});
 	let activeKittyPreviewImageId: number | null = null;
 	let kittyWriteTimer: ReturnType<typeof setTimeout> | undefined;
+
+	createEffect(() => {
+		previewLayoutTick();
+		const previewBox = renderer.root.findDescendantById("airfoil-preview-box");
+		if (!previewBox) return;
+
+		setPreviewTextSize({
+			width: Math.max(24, previewBox.width - 4),
+			height: Math.max(6, previewBox.height - 3),
+		});
+	});
 
 	createEffect(() => {
 		previewLayoutTick();
@@ -255,18 +270,19 @@ function AirfoilPreview() {
 		const a = airfoil();
 		if (!a?.coordinates) return [];
 		const mode = displayState.mode;
+		const textSize = previewTextSize();
 
 		// In kitty graphics mode the preview box is intentionally left empty and
 		// painted by direct terminal graphics overlay.
 		if (mode === "graphics") {
 			if (getProtocol() === "kitty") {
-				return Array.from({ length: 10 }, () => " ");
+				return Array.from({ length: textSize.height }, () => " ");
 			}
 
 			return renderAirfoil(a.coordinates, {
 				mode: "braille",
-				width: 52,
-				height: 10,
+				width: textSize.width,
+				height: textSize.height,
 				showChord: true,
 				interpolationPoints: 800,
 			});
@@ -278,8 +294,8 @@ function AirfoilPreview() {
 
 		return renderAirfoil(a.coordinates, {
 			mode,
-			width: 52,
-			height: 10,
+			width: textSize.width,
+			height: textSize.height,
 			showChord: true,
 			interpolationPoints,
 		});
