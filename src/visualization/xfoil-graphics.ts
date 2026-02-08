@@ -306,28 +306,13 @@ export class XfoilGraphics {
 		this.sendCommand("1");
 		await new Promise((resolve) => setTimeout(resolve, 300));
 
-		// By default PPLO shows CL vs CD - optionally add more plot types
-		// Use "A" for CL vs alpha, "M" for CM vs alpha in PPLO submenu
-		if (options.showAllPlots === true) {
-			// Show CL vs alpha
-			this.sendCommand("A");
-			await new Promise((resolve) => setTimeout(resolve, 200));
-			
-			// Show CM vs alpha  
-			this.sendCommand("M");
-			await new Promise((resolve) => setTimeout(resolve, 200));
-		}
-
-		// The graphics window now stays open
-		// User can interact: press keys in PPLO submenu to change views
-		// - 1,2,3... select different polars
-		// - A = CL vs alpha
-		// - M = CM vs alpha
-		// - (default) = CL vs CD
-		// - H = hardcopy
-		// - Z = zoom
-		// - U = unzoom
-		// Press Enter or blank to exit PPLO and return to OPER
+		// PPLO now shows CL vs CD by default.
+		// User can switch views via AeroTUI keybindings:
+		//   a → CL vs alpha (sends "A" to PPLO)
+		//   m → CM vs alpha (sends "M" to PPLO)
+		//   c → CL vs CD    (sends "1" to PPLO — reselects polar 1)
+		// These keybindings are handled in App.tsx and forwarded
+		// via getLastActiveGraphics().rawCommand()
 	}
 
 	/**
@@ -335,17 +320,23 @@ export class XfoilGraphics {
 	 * Call after plotPolar() to change what's displayed
 	 */
 	showPolarPlotType(plotType: "cl_cd" | "cl_alpha" | "cm_alpha"): void {
+		// Robust re-entry: exit PPLO (if in it), re-enter, then send the view command.
+		// "" in PPLO exits to OPER; "" in OPER is harmless (ignored).
+		// This ensures we're always in the correct submenu state.
 		switch (plotType) {
 			case "cl_cd":
-				// Default view, send empty command to reset
 				this.sendCommand("");
 				this.sendCommand("PPLO");
 				this.sendCommand("1");
 				break;
 			case "cl_alpha":
+				this.sendCommand("");
+				this.sendCommand("PPLO");
 				this.sendCommand("A");
 				break;
 			case "cm_alpha":
+				this.sendCommand("");
+				this.sendCommand("PPLO");
 				this.sendCommand("M");
 				break;
 		}
@@ -483,17 +474,23 @@ export class XfoilGraphics {
 	}
 
 	/**
-	 * Close XFOIL process
+	 * Close XFOIL process.
+	 * Sends QUIT command then immediately kills to avoid orphaned processes
+	 * (the previous 500ms setTimeout was pre-empted by process.exit).
 	 */
 	close(): void {
 		if (this.process) {
-			this.sendCommand("QUIT");
-			setTimeout(() => {
-				if (this.process) {
-					this.process.kill();
-					this.process = null;
-				}
-			}, 500);
+			try {
+				this.sendCommand("QUIT");
+			} catch {
+				// stdin may already be closed — ignore
+			}
+			try {
+				this.process.kill();
+			} catch {
+				// process may already be dead — ignore
+			}
+			this.process = null;
 		}
 	}
 
@@ -518,6 +515,27 @@ export class XfoilGraphics {
 
 /** Track all open XFOIL graphics windows */
 const openWindows: Map<string, XfoilGraphics> = new Map();
+
+/** Track the most recently created XFOIL graphics instance for keybinding forwarding */
+let lastActiveGraphics: XfoilGraphics | null = null;
+
+/**
+ * Get the most recently opened XFOIL graphics instance.
+ * Used by App.tsx to forward view-switching keybindings (a/m/c).
+ */
+export function getLastActiveGraphics(): XfoilGraphics | null {
+	// Return lastActive only if it's still running
+	if (lastActiveGraphics?.isRunning()) {
+		return lastActiveGraphics;
+	}
+	// Fallback: find any running instance
+	for (const instance of openWindows.values()) {
+		if (instance.isRunning()) {
+			return instance;
+		}
+	}
+	return null;
+}
 
 /**
  * Check if XFOIL is installed and available
@@ -559,6 +577,7 @@ export function createXfoilGraphics(): XfoilGraphics {
 	const instance = new XfoilGraphics();
 	const id = `window_${Date.now()}`;
 	openWindows.set(id, instance);
+	lastActiveGraphics = instance;
 	return instance;
 }
 
@@ -566,10 +585,11 @@ export function createXfoilGraphics(): XfoilGraphics {
  * Close all open XFOIL graphics windows
  */
 export function closeAllXfoilGraphics(): void {
-	for (const [id, instance] of openWindows) {
+	for (const [, instance] of openWindows) {
 		instance.close();
 	}
 	openWindows.clear();
+	lastActiveGraphics = null;
 }
 
 /**

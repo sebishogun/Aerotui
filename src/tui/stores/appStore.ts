@@ -112,6 +112,7 @@ const initialState: AppState = {
 	error: null,
 	statusMessage: null,
 	inputMode: false,
+	numericInputActive: false,
 	analysisSettings: { ...DEFAULT_ANALYSIS_SETTINGS },
 	polarDisplaySettings: {
 		maxPoints: 0, // 0 = show all
@@ -228,6 +229,10 @@ export function setInputMode(active: boolean): void {
 
 export function isInputMode(): boolean {
 	return state.inputMode;
+}
+
+export function setNumericInputActive(active: boolean): void {
+	setState("numericInputActive", active);
 }
 
 // =============================================================================
