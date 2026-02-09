@@ -102,33 +102,50 @@ initializeDatabase()
 
 ---
 
-### WI-3: XFOIL Polar View Keybindings
+### WI-3: XFOIL Graphics View Switching
 
 **Status:** Code complete, tests pass
 **Priority:** High
-**Impact:** `plotPolar()` auto-cycles through CL-CD, CL-alpha, CM-alpha views in <1 second — too fast to read. User chose option B: AeroTUI keybindings that forward to XFOIL.
+**Impact:** Users need to view different XFOIL plot types (Cp, polar, BL variables) for a single airfoil analysis session.
+
+**Root cause of previous approach failure:**
+PPLO is NOT a submenu — it's a single command that draws a multi-panel plot (CL-CD, CL-alpha, CM-alpha, transition) and returns to OPER. There are no A/M sub-commands. The previous `a`/`m` keybindings were sending OPER-level commands (ALFA, MACH) which drew additional plots on top, causing the overlapping mess.
+
+**Correct approach — OPER-level plot command switching:**
+Each XFOIL plot command (CPX, PPLO, VPLO H, etc.) clears the graphics window and redraws. Within a single XFOIL session that has a computed solution, we can freely switch between views by sending different commands to stdin. This is cross-platform (works on any OS/compositor).
 
 **Plan:**
-- [x] Removed auto-cycling from `plotPolar()` — just shows CL vs CD and stops
-- [x] Added `lastActiveGraphics` module-level tracking + `getLastActiveGraphics()` export
-- [x] `createXfoilGraphics()` sets `lastActiveGraphics`, `closeAllXfoilGraphics()` clears it
-- [x] Added keybindings in `App.tsx`:
-  - `a` → forwards `A` to XFOIL (CL vs alpha view) — only when XFOIL window is active
-  - `m` → forwards `M` to XFOIL (CM vs alpha view)
-  - `c` → forwards `1` to XFOIL (CL vs CD view)
-- [x] Removed `showAllPlots: true` from `Shift+P` handler
-- [x] Updated status message to show available keys: "a: CL-alpha, m: CM-alpha, c: CL-CD"
+- [x] Removed broken `showPolarPlotType()` and `a`/`m` keybindings
+- [x] Removed `getWindowNumber()` — no longer needed
+- [x] Added `XfoilPlotType` union type covering all XFOIL plot commands (13 types)
+- [x] Added `XFOIL_PLOT_LABELS` — human-readable descriptions for each plot type
+- [x] Added `showPlot(plotType)` to `XfoilGraphics` class — sends correct OPER/VPLO commands
+- [x] Added `changeAlpha(alpha)` to re-run XFOIL at a new angle of attack
+- [x] Added `ensureOperMode()` private method with menu state tracking
+- [x] Added `menuState` tracker ("top" | "oper" | "vplo" | "gdes") to all existing methods
+- [x] Expanded `:xfoil` command to support all plot types with view switching on active sessions
+- [x] Optional `[alpha]` argument on cp/bl/h/etc. re-runs ALFA before switching view
+- [x] Restored `a` key to quick-analysis-only (no XFOIL forwarding)
+
+**Available `:xfoil` commands:**
+| Command | Plot | Requires |
+|---------|------|----------|
+| `:xfoil cp [alpha]` | Cp vs x | Active session |
+| `:xfoil cpv` | Pressure vectors | Active session |
+| `:xfoil polar` | Multi-panel polar (PPLO) | Stored polar |
+| `:xfoil bl` | BL velocity profiles | Viscous solution |
+| `:xfoil h` | Shape parameter H vs x | Viscous solution |
+| `:xfoil ue` | Edge velocity vs x | Viscous solution |
+| `:xfoil cf` | Skin friction Cf vs x | Viscous solution |
+| `:xfoil cd` | Dissipation coefficient vs x | Viscous solution |
+| `:xfoil n` | Amplification ratio (e^n) vs x | Viscous solution |
+| `:xfoil dt` / `db` | Displacement/momentum thickness | Viscous solution |
+| `:xfoil close` | Close all windows | — |
 
 **Key files:**
-- `src/visualization/xfoil-graphics.ts` — `plotPolar()` at line 255, `rawCommand()` at line 510, `showPolarPlotType()` at line 337
-- `src/tui/App.tsx` — XFOIL keybindings around line 1116 (`p`/`P` handlers)
-
-**PPLO submenu reference (from XFOIL docs):**
-- `1`/`2`/`3` — select polar 1/2/3
-- `A` — CL vs alpha
-- `M` — CM vs alpha
-- `H` — hardcopy
-- `Z` — zoom, `U` — unzoom
+- `src/visualization/xfoil-graphics.ts` — `XfoilPlotType`, `showPlot()`, `changeAlpha()`, `ensureOperMode()`
+- `src/tui/components/CommandMode.tsx` — Expanded `:xfoil` command
+- `src/tui/App.tsx` — Cleaned up keybindings
 
 ---
 

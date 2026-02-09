@@ -18,7 +18,6 @@ import { closePersistentSession } from "../analysis/xfoil/persistent-wrapper";
 import { shutdownXfoilPool } from "../analysis/xfoil/pool";
 import {
 	closeXfoilGraphics,
-	getLastActiveGraphics,
 	showCpPlot,
 	showGeometry,
 	showPolarPlot,
@@ -1258,14 +1257,7 @@ export function App() {
 				break;
 
 			// Airfoil actions (works on airfoils OR analysis tab)
-			case "a": {
-				// If an XFOIL graphics window is active, forward to switch to CL vs alpha view
-				const xfoilGfxA = getLastActiveGraphics();
-				if (xfoilGfxA && !key.shift && !key.ctrl) {
-					xfoilGfxA.showPolarPlotType("cl_alpha");
-					setStatusMessage("XFOIL polar: CL vs alpha");
-					break;
-				}
+			case "a":
 				if (
 					(state.activeTab === "airfoils" || state.activeTab === "analysis") &&
 					state.selectedAirfoil
@@ -1273,27 +1265,7 @@ export function App() {
 					runQuickAnalysis();
 				}
 				break;
-			}
-			case "m":
-				// Forward 'm' to XFOIL for CM vs alpha view
-				if (!key.shift && !key.ctrl) {
-					const xfoilGfxM = getLastActiveGraphics();
-					if (xfoilGfxM) {
-						xfoilGfxM.showPolarPlotType("cm_alpha");
-						setStatusMessage("XFOIL polar: CM vs alpha");
-					}
-				}
-				break;
-			case "c":
-				// Forward 'c' to XFOIL for CL vs CD view (reselect polar 1)
-				if (!key.shift && !key.ctrl) {
-					const xfoilGfxC = getLastActiveGraphics();
-					if (xfoilGfxC) {
-						xfoilGfxC.showPolarPlotType("cl_cd");
-						setStatusMessage("XFOIL polar: CL vs CD");
-					}
-				}
-				break;
+
 			case "p":
 				if (
 					(state.activeTab === "airfoils" || state.activeTab === "analysis") &&
@@ -1391,7 +1363,7 @@ export function App() {
 						{ Mach: settings.Mach, Ncrit: settings.Ncrit },
 					)
 						.then(() => {
-							setStatusMessage("XFOIL polar open — a: CL-alpha, m: CM-alpha, c: CL-CD");
+							setStatusMessage("XFOIL polar open — :xfoil cp/bl/h/cf/n to switch view");
 						})
 						.catch((err) => {
 							setStatusMessage(`XFOIL error: ${err.message}`);
