@@ -141,25 +141,54 @@ describe("Cleanup Sequencing", () => {
 // Polar Plot Type Switching
 // =============================================================================
 
-describe("showPolarPlotType Design", () => {
-	test("XfoilGraphics should export showPolarPlotType method", async () => {
+describe("showPlot() API", () => {
+	test("XfoilGraphics should export showPlot method", async () => {
 		const { XfoilGraphics } = await import(
 			"../../visualization/xfoil-graphics"
 		);
-		// The class should have the method
-		expect(typeof XfoilGraphics.prototype.showPolarPlotType).toBe("function");
+		expect(typeof XfoilGraphics.prototype.showPlot).toBe("function");
 	});
 
-	test("showPolarPlotType should accept valid plot types", async () => {
+	test("showPlot should be async", async () => {
 		const { XfoilGraphics } = await import(
 			"../../visualization/xfoil-graphics"
 		);
-		// Verify the method exists and accepts the expected string literals
-		// (actual execution requires XFOIL process, so we just verify the API)
-		const proto = XfoilGraphics.prototype;
-		expect(proto.showPolarPlotType).toBeDefined();
-		// Can't call it without a running process, but TypeScript ensures
-		// only "cl_cd" | "cl_alpha" | "cm_alpha" are accepted
+		const method = XfoilGraphics.prototype.showPlot;
+		expect(method.constructor.name).toBe("AsyncFunction");
+	});
+
+	test("changeAlpha should be exported as async method", async () => {
+		const { XfoilGraphics } = await import(
+			"../../visualization/xfoil-graphics"
+		);
+		expect(typeof XfoilGraphics.prototype.changeAlpha).toBe("function");
+		expect(XfoilGraphics.prototype.changeAlpha.constructor.name).toBe("AsyncFunction");
+	});
+
+	test("XFOIL_PLOT_LABELS should cover all XfoilPlotType values", async () => {
+		const { XFOIL_PLOT_LABELS } = await import(
+			"../../visualization/xfoil-graphics"
+		);
+		const expectedTypes = [
+			"cp", "cpv", "polar", "bl",
+			"bl_h", "bl_ue", "bl_cf", "bl_cd", "bl_n",
+			"bl_dt", "bl_db", "bl_ct", "bl_rt",
+		];
+		for (const t of expectedTypes) {
+			expect(XFOIL_PLOT_LABELS[t as keyof typeof XFOIL_PLOT_LABELS]).toBeDefined();
+			expect(typeof XFOIL_PLOT_LABELS[t as keyof typeof XFOIL_PLOT_LABELS]).toBe("string");
+		}
+	});
+
+	test("XFOIL_PLOT_LABELS should have human-readable descriptions", async () => {
+		const { XFOIL_PLOT_LABELS } = await import(
+			"../../visualization/xfoil-graphics"
+		);
+		// Spot-check a few labels
+		expect(XFOIL_PLOT_LABELS.cp).toContain("Cp");
+		expect(XFOIL_PLOT_LABELS.polar).toContain("Polar");
+		expect(XFOIL_PLOT_LABELS.bl_h).toContain("H");
+		expect(XFOIL_PLOT_LABELS.bl_cf).toContain("Cf");
 	});
 });
 
@@ -174,6 +203,8 @@ describe("Exit Path Coverage", () => {
 		expect(typeof mod.closeAllXfoilGraphics).toBe("function");
 		expect(typeof mod.getOpenWindowCount).toBe("function");
 		expect(typeof mod.getLastActiveGraphics).toBe("function");
+		// XFOIL_PLOT_LABELS should be exported as an object
+		expect(typeof mod.XFOIL_PLOT_LABELS).toBe("object");
 	});
 
 	test("getLastActiveGraphics should return null when no windows open", async () => {
