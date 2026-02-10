@@ -12,8 +12,8 @@ dist/
 # Generated analysis data
 polars/
 
-# Test/development scripts
-test-*.ts
+# Test/development scripts (root-level only, not src/__tests__/)
+/test-*.ts
 
 # Build artifacts
 :*.bl

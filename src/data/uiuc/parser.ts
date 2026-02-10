@@ -76,27 +76,63 @@ function detectFormat(lines: string[]): "selig" | "lednicer" {
 }
 
 /**
+ * Check if a comment line is a multi-element separator (e.g. "# Slat", "# Main Element", "# Flap")
+ */
+function isElementSeparator(line: string): boolean {
+	const trimmed = line.trim();
+	if (!trimmed.startsWith("#")) return false;
+	const label = trimmed.slice(1).trim().toLowerCase();
+	// Match common multi-element section labels
+	return /^(slat|main|main\s+element|flap|fore|aft|front|rear|element|vane|spoiler)$/i.test(label);
+}
+
+/**
  * Parse Selig format .dat file
  * Format: name on first line, then x y pairs
+ *
+ * Multi-element airfoils (e.g. MDA 30P-30N with slat + main + flap) are detected
+ * by comment-line separators between coordinate blocks. When found, only the main
+ * element (largest segment) is kept — slats/flaps cannot be rendered as a single
+ * airfoil contour.
  */
 function parseSeligFormat(lines: string[], fileName: string): ParsedDatFile {
-	const x: number[] = [];
-	const y: number[] = [];
 	let name = fileName.replace(/\.dat$/i, "");
 	let startLine = 0;
+	let isMultiElement = false;
 
-	// Check if first line is a name
+	// Check if first line is a name (or a header comment block)
 	const firstLine = lines[0].trim();
 	const firstParts = firstLine.split(/\s+/);
 	if (firstParts.length < 2 || Number.isNaN(Number.parseFloat(firstParts[0]))) {
-		name = firstLine || name;
+		name = firstLine.replace(/^#\s*/, "") || name;
 		startLine = 1;
 	}
 
-	// Parse coordinates
+	// Skip additional header comment lines (metadata like "# Delta  30  30")
+	// but stop at element separators (e.g. "# Slat", "# Main Element")
+	while (startLine < lines.length && lines[startLine].trim().startsWith("#") && !isElementSeparator(lines[startLine])) {
+		startLine++;
+	}
+
+	// First pass: detect multi-element files by scanning for element separator comments
+	for (let i = startLine; i < lines.length; i++) {
+		if (isElementSeparator(lines[i])) {
+			isMultiElement = true;
+			break;
+		}
+	}
+
+	if (isMultiElement) {
+		return parseMultiElementSelig(lines, startLine, name, fileName);
+	}
+
+	// Standard single-element parsing
+	const x: number[] = [];
+	const y: number[] = [];
+
 	for (let i = startLine; i < lines.length; i++) {
 		const line = lines[i].trim();
-		if (!line) continue;
+		if (!line || line.startsWith("#")) continue;
 
 		const parts = line.split(/\s+/);
 		if (parts.length >= 2) {
@@ -115,6 +151,85 @@ function parseSeligFormat(lines: string[], fileName: string): ParsedDatFile {
 		coordinates: { x, y },
 		format: "selig",
 		pointCount: x.length,
+	};
+}
+
+/**
+ * Parse a multi-element Selig format file.
+ * Splits coordinates into segments at element separator comments,
+ * then returns only the largest segment (the main element).
+ */
+function parseMultiElementSelig(
+	lines: string[],
+	startLine: number,
+	name: string,
+	_fileName: string,
+): ParsedDatFile {
+	const segments: Array<{ label: string; x: number[]; y: number[] }> = [];
+	let currentLabel = "unknown";
+	let currentX: number[] = [];
+	let currentY: number[] = [];
+
+	for (let i = startLine; i < lines.length; i++) {
+		const line = lines[i].trim();
+		if (!line) continue;
+
+		if (isElementSeparator(line)) {
+			// Save previous segment if it has data
+			if (currentX.length > 0) {
+				segments.push({ label: currentLabel, x: [...currentX], y: [...currentY] });
+			}
+			currentLabel = line.replace(/^#\s*/, "").trim();
+			currentX = [];
+			currentY = [];
+			continue;
+		}
+
+		// Skip non-separator comment lines
+		if (line.startsWith("#")) continue;
+
+		const parts = line.split(/\s+/);
+		if (parts.length >= 2) {
+			const xi = Number.parseFloat(parts[0]);
+			const yi = Number.parseFloat(parts[1]);
+			if (!Number.isNaN(xi) && !Number.isNaN(yi)) {
+				currentX.push(xi);
+				currentY.push(yi);
+			}
+		}
+	}
+
+	// Push final segment
+	if (currentX.length > 0) {
+		segments.push({ label: currentLabel, x: currentX, y: currentY });
+	}
+
+	// Prefer "Main Element" or "Main" by label, otherwise pick the largest segment
+	let mainSegment = segments.find(s => /main/i.test(s.label));
+	if (!mainSegment) {
+		mainSegment = segments.reduce((a, b) => (a.x.length >= b.x.length ? a : b), segments[0]);
+	}
+
+	// Normalize coordinates: shift so x ranges from 0 to 1
+	const xMin = Math.min(...mainSegment.x);
+	const xMax = Math.max(...mainSegment.x);
+	const xRange = xMax - xMin;
+	const normalizedX = xRange > 0
+		? mainSegment.x.map(xi => (xi - xMin) / xRange)
+		: mainSegment.x;
+	const normalizedY = xRange > 0
+		? mainSegment.y.map(yi => yi / xRange)
+		: mainSegment.y;
+
+	// Update name to indicate main element was extracted
+	const elementNames = segments.map(s => s.label).join(" + ");
+	const multiName = `${name} [${mainSegment.label} of ${elementNames}]`;
+
+	return {
+		name: multiName,
+		coordinates: { x: normalizedX, y: normalizedY },
+		format: "selig",
+		pointCount: normalizedX.length,
 	};
 }
 

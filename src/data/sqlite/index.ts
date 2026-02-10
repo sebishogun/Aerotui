@@ -23,6 +23,7 @@ export {
 	initializeDatabase,
 	optimizeFtsIndex,
 	rebuildFtsIndex,
+	resolveUIUCDataDir,
 } from "./schema";
 
 // Repository

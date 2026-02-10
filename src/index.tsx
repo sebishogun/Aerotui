@@ -9,12 +9,15 @@
  */
 
 import { render } from "@opentui/solid";
-import { App } from "./tui/App";
-import { initTerminalBackgroundSync, cleanupTerminalBackground } from "./tui/terminalBackground";
-import { initGraphics } from "./visualization/graphics-airfoil-renderer";
-import { initializeTheme } from "./config/theme";
+import { closePersistentSession } from "./analysis/xfoil/persistent-wrapper";
+import { shutdownXfoilPool } from "./analysis/xfoil/pool";
 import { loadConfig } from "./config/loader";
+import { initializeTheme } from "./config/theme";
 import { setupSystemWideMCP } from "./integrations/ai-cli/context";
+import { App } from "./tui/App";
+import { cleanupTerminalBackground, initTerminalBackgroundSync } from "./tui/terminalBackground";
+import { closeXfoilGraphics } from "./visualization/xfoil-graphics";
+import { initGraphics } from "./visualization/graphics-airfoil-renderer";
 
 // =============================================================================
 // Startup Banner
@@ -88,24 +91,35 @@ async function main() {
 	render(App);
 }
 
-// Handle unexpected exits - restore terminal background
-process.on("exit", () => {
+/**
+ * Clean up all XFOIL child processes and restore terminal state.
+ * Called from every exit path to prevent orphaned processes.
+ */
+function cleanupAll(): void {
+	closeXfoilGraphics();
+	closePersistentSession().catch(() => {});
+	shutdownXfoilPool().catch(() => {});
 	cleanupTerminalBackground();
+}
+
+// Handle unexpected exits - restore terminal background and kill XFOIL
+process.on("exit", () => {
+	cleanupAll();
 });
 
 process.on("SIGINT", () => {
-	cleanupTerminalBackground();
+	cleanupAll();
 	process.exit(0);
 });
 
 process.on("SIGTERM", () => {
-	cleanupTerminalBackground();
+	cleanupAll();
 	process.exit(0);
 });
 
 // Run the application
 main().catch((error) => {
-	cleanupTerminalBackground();
+	cleanupAll();
 	console.error("Failed to start AeroTUI:", error);
 	process.exit(1);
 });
