@@ -385,7 +385,6 @@ export class AirfoilRepository {
 			}
 		}
 
-		// biome-ignore lint/suspicious/noExplicitAny: dynamic query requires flexible params
 		return db.query<AirfoilRow, any>(sql).all(params);
 	}
 
@@ -458,7 +457,6 @@ export class AirfoilRepository {
 			sql += ` LIMIT ${options.limit}`;
 		}
 
-		// biome-ignore lint/suspicious/noExplicitAny: dynamic query requires flexible params
 		return db.query<AirfoilRow, any>(sql).all(params);
 	}
 

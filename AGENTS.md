@@ -5,7 +5,7 @@
 ## Project Overview
 
 **AeroTUI** is a Terminal User Interface for aerodynamic analysis combining:
-- **NeuralFoil**: ML-based airfoil analysis (TypeScript port)
+- **NeuralFoil**: ML-based airfoil analysis (Python bridge)
 - **XFOIL**: Traditional panel method (binary wrapper)
 - **OpenVSP**: 3D vehicle geometry and analysis (C++ FFI)
 - **MCP Server**: AI agent integration via Model Context Protocol
@@ -26,10 +26,10 @@ Read these before making changes:
 
 | File | Purpose |
 |------|---------|
-| `ARCHITECTURE.md` | System design, layers, data flow |
-| `ROADMAP.md` | Development phases, timeline |
+| `docs/architecture/ARCHITECTURE.md` | System design, layers, data flow |
+| `docs/roadmap/ROADMAP.md` | Development phases, timeline |
 | `CLAUDE.md` | OpenTUI framework reference |
-| `docs/api/neuralfoil-api.md` | NeuralFoil port implementation |
+| `docs/api/neuralfoil-api.md` | NeuralFoil Python bridge implementation |
 | `docs/api/xfoil-api.md` | XFOIL binary integration |
 | `docs/api/openvsp-api.md` | OpenVSP FFI bindings |
 | `docs/api/mcp-server.md` | MCP server tools/resources |
@@ -41,23 +41,26 @@ Read these before making changes:
 ```
 aerotui/
 ├── src/
-│   ├── core/           # Core data structures (airfoil, kulfan, polar)
-│   ├── analysis/       # Analysis engines
-│   │   ├── neuralfoil/ # NeuralFoil TypeScript port
-│   │   ├── xfoil/      # XFOIL binary wrapper
-│   │   └── analytical/ # Thin airfoil theory, post-stall
+│   ├── core/              # Data structures (airfoil, polar, vault, geometry)
+│   ├── data/              # UIUC database, SQLite layer
+│   ├── analysis/          # Analysis engines
+│   │   ├── neuralfoil/    # NeuralFoil Python bridge + TS engine
+│   │   └── xfoil/         # XFOIL binary wrapper + process pool
 │   ├── integrations/
-│   │   └── openvsp/    # OpenVSP FFI bindings
-│   ├── tui/            # Terminal UI (OpenTUI + SolidJS)
-│   │   ├── components/ # Reusable UI components
-│   │   ├── tabs/       # Main tab views
-│   │   ├── hooks/      # Custom hooks
-│   │   └── stores/     # State management
-│   ├── mcp/            # MCP server implementation
-│   └── visualization/  # Rendering (ASCII, terminal, browser, native)
-├── weights/            # NeuralFoil model weights (JSON)
-├── docs/               # Documentation
-└── packages/           # Publishable packages
+│   │   ├── openvsp/       # OpenVSP FFI + Python bridge
+│   │   ├── ai-cli/        # Claude Code / OpenCode integration
+│   │   └── deps/          # Dependency installer
+│   ├── tui/               # Terminal UI (OpenTUI + SolidJS)
+│   │   ├── components/    # 16 reusable UI components
+│   │   ├── tabs/          # 7 tab views
+│   │   ├── hooks/         # Navigation, search, keyboard hooks
+│   │   └── stores/        # SolidJS reactive state
+│   ├── mcp/               # MCP server (31 tools, lazy router)
+│   ├── visualization/     # ASCII, Kitty, Sixel renderers
+│   └── cli/               # CLI entry points + shell completions
+├── scripts/               # Python bridge server, benchmarks
+├── docs/                  # Documentation (organized by topic)
+└── tests/                 # 11 test suites
 ```
 
 ## Development Guidelines

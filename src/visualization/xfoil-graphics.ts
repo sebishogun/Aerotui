@@ -51,6 +51,45 @@ export type PlotType =
 	| "bl_n" // Amplification ratio
 	| "all"; // All available plots
 
+/**
+ * Plot types for showPlot() — maps to XFOIL OPER-level commands.
+ * Each command clears the XFOIL graphics window and redraws.
+ *
+ * OPER-level:   CPX, CPV, PPLO, BL (overlay)
+ * VPLO submenu: H, UE, CF, CD, N, DT, DB, CT, RT
+ */
+export type XfoilPlotType =
+	| "cp"        // CPX  — Cp vs x at current alpha
+	| "cpv"       // CPV  — Airfoil with pressure vectors
+	| "polar"     // PPLO — Multi-panel polar (CL-CD, CL-alpha, CM-alpha, transition)
+	| "bl"        // BL   — Boundary layer velocity profiles (overlays on Cp plot)
+	| "bl_h"      // H    — Shape parameter Hk vs x
+	| "bl_ue"     // UE   — Edge velocity Ue/Vinf vs x
+	| "bl_cf"     // CF   — Skin friction coefficient vs x
+	| "bl_cd"     // CD   — Dissipation coefficient vs x (NOT drag coefficient)
+	| "bl_n"      // N    — Amplification ratio (e^n) vs x
+	| "bl_dt"     // DT   — Top side displacement & momentum thickness vs x
+	| "bl_db"     // DB   — Bottom side displacement & momentum thickness vs x
+	| "bl_ct"     // CT   — Max shear stress coefficient vs x
+	| "bl_rt";    // RT   — Re_theta vs x
+
+/** Human-readable labels for each plot type */
+export const XFOIL_PLOT_LABELS: Record<XfoilPlotType, string> = {
+	cp: "Cp vs x",
+	cpv: "Pressure vectors",
+	polar: "Polar (multi-panel)",
+	bl: "BL velocity profiles",
+	bl_h: "Shape parameter H",
+	bl_ue: "Edge velocity Ue",
+	bl_cf: "Skin friction Cf",
+	bl_cd: "Dissipation coeff CD'",
+	bl_n: "Amplification ratio N",
+	bl_dt: "Top Dstar/Theta",
+	bl_db: "Bottom Dstar/Theta",
+	bl_ct: "Max shear stress Ct",
+	bl_rt: "Re_theta",
+};
+
 export interface PlotRequest {
 	type: PlotType;
 	airfoil: Airfoil | string;
@@ -71,6 +110,8 @@ export class XfoilGraphics {
 	private isReady = false;
 	private tempFiles: string[] = [];
 	private instanceId: string;
+	/** Tracks which XFOIL menu we're currently in for correct command routing */
+	private menuState: "top" | "oper" | "vplo" | "gdes" = "top";
 
 	constructor(config: XfoilGraphicsConfig = {}) {
 		this.instanceId = `xfoil_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -228,6 +269,7 @@ export class XfoilGraphics {
 
 		// Enter OPER mode
 		this.sendCommand("OPER");
+		this.menuState = "oper";
 
 		// Set viscous parameters
 		this.sendCommand(`VISC ${Re}`);
@@ -262,6 +304,7 @@ export class XfoilGraphics {
 
 		// Enter OPER mode
 		this.sendCommand("OPER");
+		this.menuState = "oper";
 		this.sendCommand(`VISC ${Re}`);
 		if (options.Mach != null) this.sendCommand(`MACH ${options.Mach}`);
 
@@ -298,57 +341,122 @@ export class XfoilGraphics {
 		// Small delay before plotting
 		await new Promise((resolve) => setTimeout(resolve, 200));
 
-		// Plot the polar - PPLO opens a submenu for polar plotting
+		// Plot the polar — PPLO draws multi-panel plot (CL-CD, CL-alpha,
+		// CM-alpha, transition) and returns to the OPER prompt.
+		// PPLO is NOT a submenu — it takes polar indices as arguments.
 		this.sendCommand("PPLO");
-		await new Promise((resolve) => setTimeout(resolve, 100));
-
-		// Select polar 1 
-		this.sendCommand("1");
 		await new Promise((resolve) => setTimeout(resolve, 300));
+		// menuState stays "oper" — PPLO returns to OPER after drawing.
 
-		// By default PPLO shows CL vs CD - optionally add more plot types
-		// Use "A" for CL vs alpha, "M" for CM vs alpha in PPLO submenu
-		if (options.showAllPlots === true) {
-			// Show CL vs alpha
-			this.sendCommand("A");
-			await new Promise((resolve) => setTimeout(resolve, 200));
-			
-			// Show CM vs alpha  
-			this.sendCommand("M");
-			await new Promise((resolve) => setTimeout(resolve, 200));
-		}
-
-		// The graphics window now stays open
-		// User can interact: press keys in PPLO submenu to change views
-		// - 1,2,3... select different polars
-		// - A = CL vs alpha
-		// - M = CM vs alpha
-		// - (default) = CL vs CD
-		// - H = hardcopy
-		// - Z = zoom
-		// - U = unzoom
-		// Press Enter or blank to exit PPLO and return to OPER
+		// User can switch views with :xfoil <cp|bl|h|cf|n|...> commands.
+		// Each command clears the window and redraws the requested plot.
 	}
 
 	/**
-	 * Show specific polar plot type
-	 * Call after plotPolar() to change what's displayed
+	 * Navigate XFOIL to the OPER menu from any state.
+	 * Uses menuState tracker to send minimal commands.
 	 */
-	showPolarPlotType(plotType: "cl_cd" | "cl_alpha" | "cm_alpha"): void {
-		switch (plotType) {
-			case "cl_cd":
-				// Default view, send empty command to reset
+	private async ensureOperMode(): Promise<void> {
+		const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+		switch (this.menuState) {
+			case "oper":
+				// Already in OPER — nothing to do
+				return;
+			case "vplo":
+				// VPLO → OPER: send empty line
 				this.sendCommand("");
+				await delay(50);
+				this.menuState = "oper";
+				return;
+			case "gdes":
+				// GDES → Top Level: send empty line
+				this.sendCommand("");
+				await delay(50);
+				// Top Level → OPER
+				this.sendCommand("OPER");
+				await delay(50);
+				this.menuState = "oper";
+				return;
+			case "top":
+				// Top Level → OPER
+				this.sendCommand("OPER");
+				await delay(50);
+				this.menuState = "oper";
+				return;
+		}
+	}
+
+	/**
+	 * Switch the XFOIL graphics window to a different plot type.
+	 *
+	 * Each OPER-level command (CPX, PPLO, etc.) clears the graphics window
+	 * and redraws from scratch. VPLO commands enter the BL variable submenu.
+	 *
+	 * Prerequisites:
+	 * - A viscous solution must exist (from plotPolar/plotCp) for BL plots
+	 * - A stored polar must exist (from plotPolar with PACC) for PPLO
+	 *
+	 * @param plotType - Which plot to display
+	 */
+	async showPlot(plotType: XfoilPlotType): Promise<void> {
+		const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+		// VPLO commands need special handling (enter/exit submenu)
+		const vploCommands: Record<string, string> = {
+			bl_h: "H", bl_ue: "UE", bl_cf: "CF", bl_cd: "CD",
+			bl_n: "N", bl_dt: "DT", bl_db: "DB", bl_ct: "CT", bl_rt: "RT",
+		};
+
+		if (plotType in vploCommands) {
+			// Navigate to VPLO submenu
+			if (this.menuState === "vplo") {
+				// Already in VPLO — just send the variable command
+				this.sendCommand(vploCommands[plotType]);
+			} else {
+				await this.ensureOperMode();
+				this.sendCommand("VPLO");
+				await delay(50);
+				this.menuState = "vplo";
+				this.sendCommand(vploCommands[plotType]);
+			}
+			return;
+		}
+
+		// OPER-level commands
+		await this.ensureOperMode();
+
+		switch (plotType) {
+			case "cp":
+				this.sendCommand("CPX");
+				break;
+			case "cpv":
+				this.sendCommand("CPV");
+				break;
+			case "polar":
 				this.sendCommand("PPLO");
-				this.sendCommand("1");
 				break;
-			case "cl_alpha":
-				this.sendCommand("A");
-				break;
-			case "cm_alpha":
-				this.sendCommand("M");
+			case "bl":
+				// BL overlays velocity profiles onto the current Cp plot.
+				// Show Cp first so there's something to overlay on.
+				this.sendCommand("CPX");
+				await delay(100);
+				this.sendCommand("BL");
 				break;
 		}
+	}
+
+	/**
+	 * Change the operating point alpha and redisplay.
+	 * After this, CPX/BL/VPLO plots will reflect the new alpha.
+	 * The polar (PPLO) is unaffected — it shows all accumulated points.
+	 *
+	 * @param alpha - New angle of attack in degrees
+	 */
+	async changeAlpha(alpha: number): Promise<void> {
+		await this.ensureOperMode();
+		this.sendCommand(`ALFA ${alpha}`);
+		// ALFA auto-displays Cp vs x after computation
 	}
 
 	/**
@@ -363,6 +471,7 @@ export class XfoilGraphics {
 		await this.loadAirfoil(airfoil);
 
 		this.sendCommand("OPER");
+		this.menuState = "oper";
 		this.sendCommand(`VISC ${Re}`);
 		if (options.Mach != null) this.sendCommand(`MACH ${options.Mach}`);
 
@@ -391,6 +500,7 @@ export class XfoilGraphics {
 		await this.loadAirfoil(airfoil);
 
 		this.sendCommand("OPER");
+		this.menuState = "oper";
 		this.sendCommand(`VISC ${Re}`);
 		if (options.Mach != null) this.sendCommand(`MACH ${options.Mach}`);
 
@@ -404,12 +514,14 @@ export class XfoilGraphics {
 
 		// Enter VPLO menu
 		this.sendCommand("VPLO");
+		this.menuState = "vplo";
 
 		// Plot requested variable
 		this.sendCommand(variable);
 
-		// Exit VPLO
+		// Exit VPLO back to OPER
 		this.sendCommand("");
+		this.menuState = "oper";
 	}
 
 	/**
@@ -421,6 +533,7 @@ export class XfoilGraphics {
 
 		// GDES shows geometry with plot
 		this.sendCommand("GDES");
+		this.menuState = "gdes";
 		this.sendCommand("PLOT");
 
 		// Stay in GDES mode - window remains open
@@ -483,17 +596,23 @@ export class XfoilGraphics {
 	}
 
 	/**
-	 * Close XFOIL process
+	 * Close XFOIL process.
+	 * Sends QUIT command then immediately kills to avoid orphaned processes
+	 * (the previous 500ms setTimeout was pre-empted by process.exit).
 	 */
 	close(): void {
 		if (this.process) {
-			this.sendCommand("QUIT");
-			setTimeout(() => {
-				if (this.process) {
-					this.process.kill();
-					this.process = null;
-				}
-			}, 500);
+			try {
+				this.sendCommand("QUIT");
+			} catch {
+				// stdin may already be closed — ignore
+			}
+			try {
+				this.process.kill();
+			} catch {
+				// process may already be dead — ignore
+			}
+			this.process = null;
 		}
 	}
 
@@ -518,6 +637,27 @@ export class XfoilGraphics {
 
 /** Track all open XFOIL graphics windows */
 const openWindows: Map<string, XfoilGraphics> = new Map();
+
+/** Track the most recently created XFOIL graphics instance for keybinding forwarding */
+let lastActiveGraphics: XfoilGraphics | null = null;
+
+/**
+ * Get the most recently opened XFOIL graphics instance.
+ * Used by App.tsx and CommandMode.tsx for plot switching via showPlot().
+ */
+export function getLastActiveGraphics(): XfoilGraphics | null {
+	// Return lastActive only if it's still running
+	if (lastActiveGraphics?.isRunning()) {
+		return lastActiveGraphics;
+	}
+	// Fallback: find any running instance
+	for (const instance of openWindows.values()) {
+		if (instance.isRunning()) {
+			return instance;
+		}
+	}
+	return null;
+}
 
 /**
  * Check if XFOIL is installed and available
@@ -559,6 +699,7 @@ export function createXfoilGraphics(): XfoilGraphics {
 	const instance = new XfoilGraphics();
 	const id = `window_${Date.now()}`;
 	openWindows.set(id, instance);
+	lastActiveGraphics = instance;
 	return instance;
 }
 
@@ -566,10 +707,11 @@ export function createXfoilGraphics(): XfoilGraphics {
  * Close all open XFOIL graphics windows
  */
 export function closeAllXfoilGraphics(): void {
-	for (const [id, instance] of openWindows) {
+	for (const [, instance] of openWindows) {
 		instance.close();
 	}
 	openWindows.clear();
+	lastActiveGraphics = null;
 }
 
 /**

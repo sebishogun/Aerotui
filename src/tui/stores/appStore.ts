@@ -27,6 +27,7 @@ import { DEFAULT_ANALYSIS_SETTINGS, PANEL_PRESETS } from "../../core/types";
 import { getVaultManager, initVault } from "../../core/vault";
 import type { StoredPolar } from "../../core/workspace";
 import type { RenderMode } from "../../visualization/airfoil-renderer";
+import { detectFromEnvSync } from "../../visualization/terminal-graphics-detect";
 import { handleTutorialEvent } from "../../tutorials/store";
 
 // =============================================================================
@@ -63,8 +64,11 @@ interface DisplayState {
 	mode: DisplayMode;
 }
 
+// Default to Kitty graphics when the terminal supports it, otherwise braille
+const defaultDisplayMode: DisplayMode = detectFromEnvSync() === "kitty" ? "graphics" : "braille";
+
 const [displayState, setDisplayState] = createStore<DisplayState>({
-	mode: "braille",
+	mode: defaultDisplayMode,
 });
 
 // =============================================================================
@@ -112,6 +116,7 @@ const initialState: AppState = {
 	error: null,
 	statusMessage: null,
 	inputMode: false,
+	numericInputActive: false,
 	analysisSettings: { ...DEFAULT_ANALYSIS_SETTINGS },
 	polarDisplaySettings: {
 		maxPoints: 0, // 0 = show all
@@ -228,6 +233,10 @@ export function setInputMode(active: boolean): void {
 
 export function isInputMode(): boolean {
 	return state.inputMode;
+}
+
+export function setNumericInputActive(active: boolean): void {
+	setState("numericInputActive", active);
 }
 
 // =============================================================================

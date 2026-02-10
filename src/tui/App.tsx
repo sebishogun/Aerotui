@@ -14,6 +14,8 @@ import {
 } from "solid-js";
 import type { TabId } from "../core/types";
 import { RE_PRESETS } from "../core/types";
+import { closePersistentSession } from "../analysis/xfoil/persistent-wrapper";
+import { shutdownXfoilPool } from "../analysis/xfoil/pool";
 import {
 	closeXfoilGraphics,
 	showCpPlot,
@@ -55,6 +57,7 @@ import {
 	setInputMode,
 	setMach,
 	setNcrit,
+	setNumericInputActive,
 	setReynolds,
 	setStatusMessage,
 	setViscousMode,
@@ -74,6 +77,13 @@ import { AirfoilsTab } from "./tabs/AirfoilsTab";
  * then does additional cleanup to ensure terminal is fully reset.
  */
 function cleanupAndExit(renderer: ReturnType<typeof useRenderer>, code: number): void {
+	// Kill all XFOIL child processes before exiting
+	closeXfoilGraphics();
+	// These are fire-and-forget — we can't await in a sync exit path,
+	// but the underlying .stop()/.shutdown() calls kill() synchronously
+	closePersistentSession().catch(() => {});
+	shutdownXfoilPool().catch(() => {});
+
 	// suspend() properly exits alternate screen via native performShutdownSequence
 	// which handles all the terminal state cleanup correctly
 	renderer.suspend();
@@ -136,6 +146,9 @@ function AnalysisSettingsPanel() {
 	);
 	// Editing mode: when true, h/l adjust values instead of switching panels
 	const [editing, setEditing] = createSignal(false);
+	// Typing mode: when true, user is typing a numeric value directly
+	const [isTyping, setIsTyping] = createSignal(false);
+	const [typedValue, setTypedValue] = createSignal("");
 
 	// Keep selectedReIdx in sync when settings.Re changes externally
 	createEffect(() => {
@@ -158,13 +171,107 @@ function AnalysisSettingsPanel() {
 	const enterEditing = () => {
 		setEditing(true);
 		setInputMode(true); // Block global h/l panel navigation
-		setStatusMessage("Edit: j/k field, h/l adjust, Esc exit");
+		setStatusMessage("Edit: j/k field, h/l adjust, i type, Esc exit");
 	};
 
 	const exitEditing = () => {
 		setEditing(false);
+		setIsTyping(false);
+		setNumericInputActive(false);
 		setInputMode(false);
 		setStatusMessage(null);
+	};
+
+	// Start typing mode — reads current field value into string for editing
+	const startTyping = () => {
+		const s = settings();
+		const field = selectedField();
+		let initialValue: string;
+		switch (field) {
+			case "re":
+				initialValue = String(s.Re);
+				break;
+			case "alpha_min":
+				initialValue = String(s.alphaMin);
+				break;
+			case "alpha_max":
+				initialValue = String(s.alphaMax);
+				break;
+			case "alpha_step":
+				initialValue = String(s.alphaStep);
+				break;
+			case "mach":
+				initialValue = String(s.Mach);
+				break;
+			case "ncrit":
+				initialValue = String(s.Ncrit);
+				break;
+		}
+		setTypedValue(initialValue);
+		setIsTyping(true);
+		setNumericInputActive(true);
+		setStatusMessage("Type value, Enter to apply, Esc to cancel");
+	};
+
+	// Apply typed value — parses, clamps, and applies to the appropriate setting
+	const applyTypedValue = () => {
+		const value = Number.parseFloat(typedValue());
+		if (Number.isNaN(value)) {
+			setIsTyping(false);
+			setNumericInputActive(false);
+			setStatusMessage("Invalid number — cancelled");
+			return;
+		}
+
+		const field = selectedField();
+		const s = settings();
+		switch (field) {
+			case "re": {
+				const clampedRe = Math.max(10000, Math.min(20000000, Math.round(value)));
+				setReynolds(clampedRe);
+				// Update preset index to closest
+				const closestIdx = RE_PRESETS.reduce((best, preset, idx) => {
+					const bestDiff = Math.abs(RE_PRESETS[best].value - clampedRe);
+					const thisDiff = Math.abs(preset.value - clampedRe);
+					return thisDiff < bestDiff ? idx : best;
+				}, 0);
+				setSelectedReIdx(closestIdx);
+				setStatusMessage(`Reynolds set to ${formatReynolds(clampedRe)}`);
+				break;
+			}
+			case "alpha_min": {
+				const clamped = Math.max(-20, Math.min(25, value));
+				setAlphaRange(clamped, s.alphaMax, s.alphaStep);
+				setStatusMessage(`Alpha min set to ${clamped}deg`);
+				break;
+			}
+			case "alpha_max": {
+				const clamped = Math.max(-20, Math.min(25, value));
+				setAlphaRange(s.alphaMin, clamped, s.alphaStep);
+				setStatusMessage(`Alpha max set to ${clamped}deg`);
+				break;
+			}
+			case "alpha_step": {
+				const clamped = Math.max(0.25, Math.min(5, value));
+				setAlphaRange(s.alphaMin, s.alphaMax, clamped);
+				setStatusMessage(`Alpha step set to ${clamped}deg`);
+				break;
+			}
+			case "mach": {
+				const clamped = Math.max(0, Math.min(0.9, value));
+				setMach(clamped);
+				setStatusMessage(`Mach set to ${clamped.toFixed(2)}`);
+				break;
+			}
+			case "ncrit": {
+				const clamped = Math.max(1, Math.min(14, Math.round(value)));
+				setNcrit(clamped);
+				setStatusMessage(`Ncrit set to ${clamped}`);
+				break;
+			}
+		}
+		setIsTyping(false);
+		setNumericInputActive(false);
 	};
 
 	// Keyboard navigation for settings
@@ -188,6 +295,31 @@ function AnalysisSettingsPanel() {
 
 		const field = selectedField();
 		const fieldIdx = fields.indexOf(field);
+
+		// TYPING MODE: intercept all keys for numeric input
+		if (isTyping()) {
+			if (key.name === "escape") {
+				setIsTyping(false);
+				setNumericInputActive(false);
+				setStatusMessage("Edit: j/k field, h/l adjust, i type, Esc exit");
+				return;
+			}
+			if (key.name === "return") {
+				applyTypedValue();
+				return;
+			}
+			if (key.name === "backspace") {
+				setTypedValue((prev) => prev.slice(0, -1));
+				return;
+			}
+			// Accept numeric chars, decimal, scientific notation, sign
+			if (key.sequence && /^[\d.eE\-+]$/.test(key.sequence)) {
+				setTypedValue((prev) => prev + key.sequence);
+				return;
+			}
+			// Consume all other keys in typing mode
+			return;
+		}
 
 		// Handle escape to exit editing mode
 		if (key.name === "escape") {
@@ -239,7 +371,13 @@ function AnalysisSettingsPanel() {
 		// EDITING MODE:
 		// j/k (down/up) = navigate fields
 		// h/l (left/right) = decrease/increase values
+		// i = enter typing mode for exact numeric input
 		switch (key.name) {
+			// i enters typing mode for the current field
+			case "i":
+				startTyping();
+				break;
+
 			// j/k navigates between fields (down/up in list)
 			case "j":
 			case "down":
@@ -362,8 +500,8 @@ function AnalysisSettingsPanel() {
 				fg={isSelected("re") ? (editing() ? "#ffffff" : "#aaaaaa") : "#888888"}
 			>
 				{isSelected("re") ? ">" : " "} Reynolds:{" "}
-				{formatReynolds(settings().Re)}{" "}
-				{isSelected("re") && editing() ? "h/l" : ""}
+				{isSelected("re") && isTyping() ? `[${typedValue()}_]` : formatReynolds(settings().Re)}{" "}
+				{isSelected("re") && editing() && !isTyping() ? "h/l/i" : ""}
 			</text>
 
 			{/* Alpha range */}
@@ -376,8 +514,9 @@ function AnalysisSettingsPanel() {
 						: "#888888"
 				}
 			>
-				{isSelected("alpha_min") ? ">" : " "} alpha min: {settings().alphaMin}deg{" "}
-				{isSelected("alpha_min") && editing() ? "h/l" : ""}
+				{isSelected("alpha_min") ? ">" : " "} alpha min:{" "}
+				{isSelected("alpha_min") && isTyping() ? `[${typedValue()}_]` : `${settings().alphaMin}deg`}{" "}
+				{isSelected("alpha_min") && editing() && !isTyping() ? "h/l/i" : ""}
 			</text>
 			<text
 				fg={
@@ -388,8 +527,9 @@ function AnalysisSettingsPanel() {
 						: "#888888"
 				}
 			>
-				{isSelected("alpha_max") ? ">" : " "} alpha max: {settings().alphaMax}deg{" "}
-				{isSelected("alpha_max") && editing() ? "h/l" : ""}
+				{isSelected("alpha_max") ? ">" : " "} alpha max:{" "}
+				{isSelected("alpha_max") && isTyping() ? `[${typedValue()}_]` : `${settings().alphaMax}deg`}{" "}
+				{isSelected("alpha_max") && editing() && !isTyping() ? "h/l/i" : ""}
 			</text>
 			<text
 				fg={
@@ -400,8 +540,9 @@ function AnalysisSettingsPanel() {
 						: "#888888"
 				}
 			>
-				{isSelected("alpha_step") ? ">" : " "} alpha step: {settings().alphaStep}deg{" "}
-				{isSelected("alpha_step") && editing() ? "h/l" : ""}
+				{isSelected("alpha_step") ? ">" : " "} alpha step:{" "}
+				{isSelected("alpha_step") && isTyping() ? `[${typedValue()}_]` : `${settings().alphaStep}deg`}{" "}
+				{isSelected("alpha_step") && editing() && !isTyping() ? "h/l/i" : ""}
 			</text>
 
 			{/* Mach */}
@@ -410,8 +551,9 @@ function AnalysisSettingsPanel() {
 					isSelected("mach") ? (editing() ? "#ffffff" : "#aaaaaa") : "#888888"
 				}
 			>
-				{isSelected("mach") ? ">" : " "} Mach: {settings().Mach.toFixed(2)}{" "}
-				{isSelected("mach") && editing() ? "h/l" : ""}
+				{isSelected("mach") ? ">" : " "} Mach:{" "}
+				{isSelected("mach") && isTyping() ? `[${typedValue()}_]` : settings().Mach.toFixed(2)}{" "}
+				{isSelected("mach") && editing() && !isTyping() ? "h/l/i" : ""}
 			</text>
 
 			{/* Ncrit */}
@@ -420,8 +562,9 @@ function AnalysisSettingsPanel() {
 					isSelected("ncrit") ? (editing() ? "#ffffff" : "#aaaaaa") : "#888888"
 				}
 			>
-				{isSelected("ncrit") ? ">" : " "} Ncrit: {settings().Ncrit}{" "}
-				{isSelected("ncrit") && editing() ? "h/l" : ""}
+				{isSelected("ncrit") ? ">" : " "} Ncrit:{" "}
+				{isSelected("ncrit") && isTyping() ? `[${typedValue()}_]` : String(settings().Ncrit)}{" "}
+				{isSelected("ncrit") && editing() && !isTyping() ? "h/l/i" : ""}
 			</text>
 
 			<box flexGrow={1} />
@@ -429,7 +572,12 @@ function AnalysisSettingsPanel() {
 				when={editing()}
 				fallback={<text fg="#555555">[Enter] edit | [v]isc [n]f [x]foil</text>}
 			>
-				<text fg="#888888">j/k field | h/l adjust | Esc exit</text>
+				<Show
+					when={isTyping()}
+					fallback={<text fg="#888888">j/k field | h/l adjust | i type | Esc exit</text>}
+				>
+					<text fg="#00ff88">Type value | Enter apply | Esc cancel</text>
+				</Show>
 			</Show>
 		</box>
 	);
@@ -979,6 +1127,11 @@ export function App() {
 
 		// Block panel navigation during input mode (e.g., search)
 		if (state.inputMode) {
+			// When numeric input is active (typing a value), block ALL keys here
+			// so digits 1-7 pass through to the component's typing handler
+			if (state.numericInputActive) {
+				return;
+			}
 			// Allow tab switching (number keys + Tab) and command mode during input mode
 			switch (key.name) {
 				case "1":
@@ -1087,7 +1240,6 @@ export function App() {
 			// Quit
 			case "q":
 				if (!key.ctrl && !key.shift) {
-					closeXfoilGraphics(); // Clean up XFOIL graphics window
 					cleanupAndExit(renderer, 0);
 				}
 				break;
@@ -1113,6 +1265,7 @@ export function App() {
 					runQuickAnalysis();
 				}
 				break;
+
 			case "p":
 				if (
 					(state.activeTab === "airfoils" || state.activeTab === "analysis") &&
@@ -1198,7 +1351,7 @@ export function App() {
 				}
 				if (key.shift && state.selectedAirfoil) {
 					const settings = state.analysisSettings;
-					setStatusMessage("Opening XFOIL polar plots...");
+					setStatusMessage("Opening XFOIL polar plot (CL vs CD)...");
 					showPolarPlot(
 						state.selectedAirfoil,
 						{
@@ -1207,10 +1360,10 @@ export function App() {
 							step: settings.alphaStep,
 						},
 						settings.Re,
-						{ Mach: settings.Mach, Ncrit: settings.Ncrit, showAllPlots: true },
+						{ Mach: settings.Mach, Ncrit: settings.Ncrit },
 					)
 						.then(() => {
-							setStatusMessage("XFOIL polar plots open (CL-CD, CL-a, CM-a)");
+							setStatusMessage("XFOIL polar open — :xfoil cp/bl/h/cf/n to switch view");
 						})
 						.catch((err) => {
 							setStatusMessage(`XFOIL error: ${err.message}`);
@@ -1228,7 +1381,6 @@ export function App() {
 
 		// Ctrl+C to quit
 		if (key.ctrl && key.name === "c") {
-			closeXfoilGraphics(); // Clean up XFOIL graphics window
 			cleanupAndExit(renderer, 0);
 		}
 

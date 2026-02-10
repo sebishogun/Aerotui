@@ -1380,7 +1380,7 @@ export function ChatTab() {
 				setStatusMessage(`Launched ${getToolDisplayName(tool)} in new terminal`);
 				return;
 			} catch {
-				continue;
+				// try next terminal emulator
 			}
 		}
 

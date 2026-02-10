@@ -43,9 +43,12 @@ import {
 } from "../stores/appStore";
 import {
 	closeXfoilGraphics,
+	getLastActiveGraphics,
 	showCpPlot,
 	showGeometry,
 	showPolarPlot,
+	XFOIL_PLOT_LABELS,
+	type XfoilPlotType,
 } from "../../visualization/xfoil-graphics";
 import { getAirfoilDatabase, toAirfoil } from "../../data/airfoil-database";
 import { savePolarToVault, deletePolarFromVault } from "../stores/appStore";
@@ -414,19 +417,57 @@ const COMMANDS: CommandDef[] = [
 		name: "xfoil",
 		aliases: ["xf", "x"],
 		description: "XFOIL graphics commands",
-		usage: ":xfoil <geom|cp|polar|close>",
+		usage: ":xfoil <geom|cp|cpv|polar|bl|h|ue|cf|cd|n|dt|db|close> [alpha]",
 		category: "xfoil",
 		hasArgs: true,
-		argHint: "geom|cp|polar|close",
+		argHint: "geom|cp|polar|bl|h|ue|cf|n|close",
 		action: async (args, close) => {
 			if (!args[0]) {
-				setStatusMessage("Usage: :xfoil <geom|cp|polar|close>");
+				setStatusMessage("Usage: :xfoil <geom|cp|polar|bl|h|ue|cf|n|close> [alpha]");
 				return;
 			}
 			
 			const subCmd = args[0].toLowerCase();
 			const airfoil = state.selectedAirfoil;
-			
+
+			// Map sub-commands to XfoilPlotType for view switching on active session
+			const plotTypeMap: Record<string, XfoilPlotType> = {
+				h: "bl_h", ue: "bl_ue", cf: "bl_cf", cd: "bl_cd",
+				n: "bl_n", dt: "bl_dt", db: "bl_db", ct: "bl_ct", rt: "bl_rt",
+				cpv: "cpv",
+			};
+
+			// Check if this is a view-switch on an active XFOIL session
+			const activeGfx = getLastActiveGraphics();
+			if (activeGfx && (subCmd in plotTypeMap || subCmd === "cp" || subCmd === "polar" || subCmd === "bl")) {
+				close();
+
+				// Handle optional alpha parameter for cp/bl commands
+				const alphaArg = args[1] ? Number.parseFloat(args[1]) : null;
+				if (alphaArg !== null && (subCmd === "cp" || subCmd === "bl" || subCmd in plotTypeMap)) {
+					setStatusMessage(`Switching to alpha=${alphaArg}...`);
+					await activeGfx.changeAlpha(alphaArg);
+					await new Promise(r => setTimeout(r, 500)); // Wait for XFOIL to compute
+				}
+
+				let plotType: XfoilPlotType;
+				if (subCmd === "cp") plotType = "cp";
+				else if (subCmd === "polar") plotType = "polar";
+				else if (subCmd === "bl") plotType = "bl";
+				else plotType = plotTypeMap[subCmd];
+
+				const label = XFOIL_PLOT_LABELS[plotType];
+				setStatusMessage(`XFOIL: ${label}...`);
+				try {
+					await activeGfx.showPlot(plotType);
+					setStatusMessage(`XFOIL: ${label}`);
+				} catch (err) {
+					setStatusMessage(`XFOIL error: ${err instanceof Error ? err.message : "Unknown"}`);
+				}
+				return;
+			}
+
+			// No active session — spawn a new one
 			switch (subCmd) {
 				case "geom":
 				case "geometry":
@@ -461,7 +502,7 @@ const COMMANDS: CommandDef[] = [
 							Mach: state.analysisSettings.Mach,
 							Ncrit: state.analysisSettings.Ncrit,
 						});
-						setStatusMessage("XFOIL Cp plot open");
+						setStatusMessage("XFOIL Cp plot open — :xfoil polar/bl/h/cf/n to switch");
 					} catch (err) {
 						setStatusMessage(`XFOIL error: ${err instanceof Error ? err.message : "Unknown"}`);
 					}
@@ -478,10 +519,10 @@ const COMMANDS: CommandDef[] = [
 					}
 					const s = state.analysisSettings;
 					close();
-					setStatusMessage("Opening XFOIL polar plots...");
+					setStatusMessage("Opening XFOIL polar...");
 					try {
-						await showPolarPlot(airfoil, { start: s.alphaMin, end: s.alphaMax, step: s.alphaStep }, s.Re, { Mach: s.Mach, Ncrit: s.Ncrit, showAllPlots: true });
-						setStatusMessage("XFOIL polar plots open");
+						await showPolarPlot(airfoil, { start: s.alphaMin, end: s.alphaMax, step: s.alphaStep }, s.Re, { Mach: s.Mach, Ncrit: s.Ncrit });
+						setStatusMessage("XFOIL polar open — :xfoil cp/bl/h/cf/n to switch view");
 					} catch (err) {
 						setStatusMessage(`XFOIL error: ${err instanceof Error ? err.message : "Unknown"}`);
 					}
@@ -489,14 +530,21 @@ const COMMANDS: CommandDef[] = [
 				}
 					
 				case "close":
-				case "c":
+				case "quit":
 					closeXfoilGraphics();
 					setStatusMessage("XFOIL windows closed");
 					close();
 					break;
+
+				// BL plots need an active session (they require a computed solution)
+				case "bl": case "h": case "ue": case "cf": case "cd":
+				case "n": case "dt": case "db": case "ct": case "rt": case "cpv":
+					setStatusMessage("No active XFOIL session. Run :xfoil polar or :xfoil cp first.");
+					close();
+					break;
 					
 				default:
-					setStatusMessage("Usage: :xfoil <geom|cp|polar|close>");
+					setStatusMessage("Usage: :xfoil <geom|cp|polar|bl|h|ue|cf|n|close> [alpha]");
 			}
 		},
 	},

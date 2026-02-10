@@ -498,6 +498,8 @@ export interface AppState {
 	exportSettings: ExportSettings;
 	/** Input mode active (blocks global keys) */
 	inputMode: boolean;
+	/** Numeric input active — blocks tab switching on digit keys (1-7) */
+	numericInputActive: boolean;
 	/** Current boundary layer data */
 	currentBLData: BoundaryLayerData | null;
 	/** Polars for comparison overlay (max 5) */

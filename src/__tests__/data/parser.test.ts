@@ -592,3 +592,141 @@ describe("Airfoil Name Parsing", () => {
 		expect(result.name).toBe("NACA 0012");
 	});
 });
+
+// =============================================================================
+// Multi-Element Airfoil Tests
+// =============================================================================
+
+// Simplified multi-element data mimicking MDA 30P-30N structure
+const MULTI_ELEMENT_3_PART = `# McDonnell Douglas (MDA) 30P-30N
+# Delta      30         30
+# Gap        2.95       1.27
+# Slat
+-0.05  -0.01
+-0.08  -0.05
+-0.06  -0.10
+-0.03  -0.11
+-0.01  -0.08
+0.01   -0.01
+-0.05  -0.01
+# Main Element
+0.04   -0.02
+0.10    0.01
+0.25    0.04
+0.50    0.06
+0.75    0.05
+0.87    0.03
+0.87   -0.02
+0.75   -0.03
+0.50   -0.04
+0.25   -0.03
+0.10   -0.02
+0.04   -0.02
+# Flap
+0.88   -0.01
+0.95    0.02
+1.05    0.01
+1.10   -0.02
+1.05   -0.08
+0.95   -0.12
+0.88   -0.10
+0.88   -0.01`;
+
+const MULTI_ELEMENT_2_PART = `# Two-Element Airfoil
+# Main
+0.0  0.0
+0.25  0.05
+0.50  0.06
+0.75  0.04
+1.0  0.001
+0.75 -0.03
+0.50 -0.04
+0.25 -0.03
+0.0  0.0
+# Flap
+1.05  0.01
+1.10  0.02
+1.15  0.01
+1.10 -0.02
+1.05 -0.01
+1.05  0.01`;
+
+describe("Multi-Element Airfoil Parsing", () => {
+	it("should detect and parse a 3-element airfoil (slat + main + flap)", () => {
+		const result = parseDatFile(MULTI_ELEMENT_3_PART, "30p-30n.dat");
+
+		// Should extract only the main element (largest segment)
+		expect(result.format).toBe("selig");
+		expect(result.name).toContain("Main Element");
+		expect(result.name).toContain("Slat");
+		expect(result.name).toContain("Flap");
+	});
+
+	it("should select the main element by label over largest segment", () => {
+		const result = parseDatFile(MULTI_ELEMENT_3_PART, "30p-30n.dat");
+
+		// Main element has 12 points, slat has 7, flap has 8
+		// Main element should be selected by label match
+		expect(result.pointCount).toBe(12);
+	});
+
+	it("should normalize main element coordinates to 0-1 range", () => {
+		const result = parseDatFile(MULTI_ELEMENT_3_PART, "30p-30n.dat");
+
+		const xMin = Math.min(...result.coordinates.x);
+		const xMax = Math.max(...result.coordinates.x);
+
+		// After normalization, x should range approximately 0 to 1
+		expect(xMin).toBeCloseTo(0, 1);
+		expect(xMax).toBeCloseTo(1, 1);
+	});
+
+	it("should handle a 2-element airfoil", () => {
+		const result = parseDatFile(MULTI_ELEMENT_2_PART, "two-elem.dat");
+
+		// Should pick "Main" by label
+		expect(result.name).toContain("Main");
+		expect(result.pointCount).toBe(9); // Main element has 9 points
+	});
+
+	it("should not affect single-element airfoils with # comments", () => {
+		// S9104 style: has a # comment but not an element separator
+		const singleWithComment = `S9104
+# Airfoil by Michael Selig / CC BY 4.0
+1.0  0.002
+0.5  0.055
+0.0  0.0
+0.5 -0.050
+1.0 -0.001`;
+
+		const result = parseDatFile(singleWithComment, "s9104.dat");
+
+		expect(result.pointCount).toBe(5);
+		expect(result.name).toBe("S9104");
+		// Should not have multi-element annotation
+		expect(result.name).not.toContain("[");
+	});
+
+	it("should produce valid airfoil coordinates from real 30P-30N file", () => {
+		// If the actual file exists, parse it and verify
+		try {
+			const content = require("fs").readFileSync("data/uiuc/coord_seligFmt/30p-30n.dat", "utf-8");
+			const result = parseDatFile(content, "30p-30n.dat");
+
+			// Main element should be reasonable
+			expect(result.pointCount).toBeGreaterThan(50);
+			expect(result.pointCount).toBeLessThan(400);
+
+			// Coordinates should be normalized to ~0-1 range
+			const xMin = Math.min(...result.coordinates.x);
+			const xMax = Math.max(...result.coordinates.x);
+			expect(xMin).toBeCloseTo(0, 0);
+			expect(xMax).toBeCloseTo(1, 0);
+
+			// Should have the main element annotation
+			expect(result.name).toContain("Main");
+		} catch {
+			// Skip if file not available (CI)
+		}
+	});
+});

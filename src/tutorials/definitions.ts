@@ -236,6 +236,89 @@ export const designBasics: Tutorial = {
 };
 
 // =============================================================================
+// XFOIL Graphics Tutorial
+// =============================================================================
+
+export const xfoilGraphics: Tutorial = {
+	id: "xfoil-graphics",
+	name: "XFOIL Graphics",
+	description: "Use XFOIL's native plots to visualize Cp, polars, and boundary layers",
+	duration: "5 min",
+	prerequisites: ["first-analysis"],
+	steps: [
+		{
+			id: "xgfx-intro",
+			title: "XFOIL Graphics Overview",
+			instruction:
+				"XFOIL can draw native X11 plots for Cp distributions, polar sweeps, and boundary layer variables. " +
+				"These open in a separate window and can be switched without restarting XFOIL.",
+			hints: ["Make sure an airfoil is selected first"],
+			trigger: { type: "manual" },
+		},
+		{
+			id: "xgfx-ensure-airfoil",
+			title: "Select an Airfoil",
+			instruction: "Navigate to the Airfoils tab (press '1') and select any airfoil with Enter.",
+			targetTab: "airfoils",
+			trigger: { type: "navigation", tab: "airfoils" },
+		},
+		{
+			id: "xgfx-open-cp",
+			title: "Open a Cp Plot",
+			instruction:
+				"Press Shift+C to open an XFOIL Cp (pressure coefficient) plot. " +
+				"A new window will appear showing Cp vs x/c at the default alpha.",
+			hints: ["Shift+C spawns a new XFOIL session in OPER mode"],
+			trigger: { type: "key", key: "C", shift: true },
+		},
+		{
+			id: "xgfx-switch-polar",
+			title: "Switch to Polar View",
+			instruction:
+				"Type ':xfoil polar' in command mode to switch the same window to a multi-panel polar plot " +
+				"(CL-alpha, CL-CD, CM-alpha, and transition). No new session is created — it reuses the existing one.",
+			hints: ["Press ':' to enter command mode, then type 'xfoil polar'"],
+			trigger: { type: "action", action: "xfoil-plot" },
+		},
+		{
+			id: "xgfx-switch-bl",
+			title: "Switch to Boundary Layer",
+			instruction:
+				"Type ':xfoil h' to view the shape parameter (H) vs x. " +
+				"H indicates whether the boundary layer is laminar (~2.5) or turbulent (~1.4). " +
+				"Other BL variables: ':xfoil cf' (skin friction), ':xfoil n' (amplification), ':xfoil ue' (edge velocity).",
+			hints: ["All :xfoil commands reuse the active XFOIL session"],
+			trigger: { type: "action", action: "xfoil-plot" },
+		},
+		{
+			id: "xgfx-change-alpha",
+			title: "Change Alpha",
+			instruction:
+				"You can re-analyze at a different angle: ':xfoil cp 8' shows Cp at alpha=8 degrees. " +
+				"This runs XFOIL at the new alpha and redraws the plot.",
+			hints: ["Works with any plot type: ':xfoil h 12', ':xfoil cf 3', etc."],
+			trigger: { type: "manual" },
+		},
+		{
+			id: "xgfx-close",
+			title: "Closing XFOIL Windows",
+			instruction:
+				"Type ':xfoil close' to terminate the XFOIL session and close the graphics window. " +
+				"You can also just press Shift+C/P/B again to start a fresh session.",
+			trigger: { type: "manual" },
+		},
+		{
+			id: "xgfx-done",
+			title: "XFOIL Graphics Master!",
+			instruction:
+				"You now know how to use XFOIL's native graphics: Cp plots, polars, " +
+				"and all boundary layer variables — all switchable within a single session.",
+			trigger: { type: "manual" },
+		},
+	],
+};
+
+// =============================================================================
 // All Tutorials
 // =============================================================================
 
@@ -244,6 +327,7 @@ export const ALL_TUTORIALS: Tutorial[] = [
 	firstAnalysis,
 	understandingPolars,
 	designBasics,
+	xfoilGraphics,
 ];
 
 export function getTutorialById(id: string): Tutorial | undefined {

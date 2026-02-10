@@ -3,6 +3,8 @@
  * Table definitions, indexes, and migration system
  */
 
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import {
 	CURRENT_SCHEMA_VERSION,
 	getDatabase,
@@ -216,8 +218,11 @@ export async function initializeDatabase(): Promise<void> {
 		createSchema();
 		setSchemaVersion(CURRENT_SCHEMA_VERSION);
 
-		// Seed with embedded airfoils
+		// Seed with embedded airfoils (NACA + classics)
 		await seedEmbeddedAirfoils();
+
+		// Auto-import UIUC airfoil database if available
+		await seedUIUCAirfoils();
 	} else if (version < CURRENT_SCHEMA_VERSION) {
 		// Run migrations
 		await runMigrations(version);
@@ -261,6 +266,118 @@ async function seedEmbeddedAirfoils(): Promise<void> {
 
 	// Bulk insert
 	repo.bulkInsert([...nacaAirfoils, ...classicAirfoils]);
+}
+
+/**
+ * Resolve the UIUC coordinate data directory path.
+ * Checks multiple possible locations relative to the project root.
+ */
+export function resolveUIUCDataDir(): string | null {
+	// Possible locations depending on how AeroTUI is run
+	const candidates = [
+		// Running from project root (bun run dev, bun test)
+		join(process.cwd(), "data", "uiuc", "coord_seligFmt"),
+		// Relative to this file: src/data/sqlite/schema.ts -> ../../.. -> data/
+		join(import.meta.dir, "..", "..", "..", "data", "uiuc", "coord_seligFmt"),
+	];
+
+	for (const dir of candidates) {
+		if (existsSync(dir)) {
+			return dir;
+		}
+	}
+
+	return null;
+}
+
+/**
+ * Auto-import UIUC airfoil .dat files into the database.
+ * Scans data/uiuc/coord_seligFmt/ for .dat files, parses them,
+ * and inserts in batches. Skips files already in the database.
+ *
+ * Called automatically on first DB init after embedded airfoils are seeded.
+ */
+async function seedUIUCAirfoils(): Promise<{ imported: number; skipped: number; errors: number }> {
+	const uiucDir = resolveUIUCDataDir();
+
+	if (!uiucDir) {
+		// UIUC data not available (e.g. standalone binary, CI) — not an error
+		return { imported: 0, skipped: 0, errors: 0 };
+	}
+
+	// Dynamic imports to avoid circular deps
+	const { AirfoilRepository } = await import("./repository");
+	const { parseDatFileToSeedAirfoil } = await import("../uiuc/parser");
+	const { seedAirfoilToInsertParams } = await import("./seed");
+
+	const repo = new AirfoilRepository();
+
+	// Collect all .dat filenames
+	const glob = new Bun.Glob("*.dat");
+	const datFiles: string[] = [];
+	for await (const file of glob.scan({ cwd: uiucDir })) {
+		datFiles.push(file);
+	}
+
+	if (datFiles.length === 0) {
+		return { imported: 0, skipped: 0, errors: 0 };
+	}
+
+	const BATCH_SIZE = 100;
+	let imported = 0;
+	let skipped = 0;
+	let errors = 0;
+
+	for (let i = 0; i < datFiles.length; i += BATCH_SIZE) {
+		const batch = datFiles.slice(i, i + BATCH_SIZE);
+		const batchAirfoils: Array<{
+			params: ReturnType<typeof seedAirfoilToInsertParams>;
+			coordinates: import("../../core/types").AirfoilCoordinates | undefined;
+			kulfan: import("../../core/types").KulfanParameters | undefined;
+		}> = [];
+
+		for (const fileName of batch) {
+			try {
+				const filePath = join(uiucDir, fileName);
+				const content = await Bun.file(filePath).text();
+
+				// Generate ID to check for duplicates
+				const id = `uiuc-${fileName
+					.replace(/\.dat$/i, "")
+					.toLowerCase()
+					.replace(/[^a-z0-9]+/g, "-")
+					.replace(/^-|-$/g, "")}`;
+
+				if (repo.getById(id)) {
+					skipped++;
+					continue;
+				}
+
+				const airfoil = parseDatFileToSeedAirfoil(content, fileName);
+				const params = seedAirfoilToInsertParams(airfoil);
+
+				batchAirfoils.push({
+					params,
+					coordinates: airfoil.coordinates ?? undefined,
+					kulfan: airfoil.kulfan ?? undefined,
+				});
+			} catch {
+				errors++;
+			}
+		}
+
+		// Insert batch in a single transaction
+		if (batchAirfoils.length > 0) {
+			withTransaction(() => {
+				for (const { params, coordinates, kulfan } of batchAirfoils) {
+					repo.insert(params, coordinates, kulfan);
+					imported++;
+				}
+			});
+		}
+	}
+
+	return { imported, skipped, errors };
 }
 
 /**
