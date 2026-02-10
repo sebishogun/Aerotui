@@ -13,7 +13,6 @@ import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 /**
  * Creates a debounced version of a function
  */
-// biome-ignore lint/suspicious/noExplicitAny: Generic utility function requires any[] for parameter types
 function debounce<T extends (...args: any[]) => void>(
 	fn: T,
 	delay: number,
