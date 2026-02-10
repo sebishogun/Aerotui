@@ -56,6 +56,7 @@ import {
 	renderKittyComparison,
 	renderKittyPositioned,
 } from "../../visualization/kitty-airfoil-renderer";
+import { detectFromEnvSync } from "../../visualization/terminal-graphics-detect";
 import { getLoadedAirfoils } from "../components/AirfoilBrowser";
 import { OptimizationPanel } from "../components/OptimizationPanel";
 import {
@@ -2646,7 +2647,9 @@ export function DesignTab() {
 		null,
 	);
 	const [editing, setEditing] = createSignal(false);
-	const [displayMode, setDisplayMode] = createSignal<DisplayMode>("line");
+	// Default to Kitty graphics when the terminal supports it, otherwise line
+	const defaultDesignDisplay: DisplayMode = detectFromEnvSync() === "kitty" ? "graphics" : "line";
+	const [displayMode, setDisplayMode] = createSignal<DisplayMode>(defaultDesignDisplay);
 
 	const [nacaInput, setNacaInput] = createSignal("");
 	const [nacaPreview, setNacaPreview] = createSignal<Airfoil | null>(null);
