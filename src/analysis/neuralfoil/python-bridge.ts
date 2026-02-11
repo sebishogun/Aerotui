@@ -57,7 +57,9 @@ export class NeuralFoilSocketClient {
 		if (existsSync(SOCKET_PATH)) {
 			try {
 				unlinkSync(SOCKET_PATH);
-			} catch {}
+			} catch {
+				/* stale socket file removal failed — start() will fail if path is unusable */
+			}
 		}
 
 		// Start Python server
@@ -157,7 +159,9 @@ export class NeuralFoilSocketClient {
 		if (existsSync(SOCKET_PATH)) {
 			try {
 				unlinkSync(SOCKET_PATH);
-			} catch {}
+			} catch {
+				/* socket cleanup on stop is best-effort — leftover file cleaned on next start */
+			}
 		}
 		this.connected = false;
 	}

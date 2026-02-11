@@ -1,8 +1,20 @@
 /**
- * OpenVSP FFI Bindings
+ * OpenVSP Native FFI Bindings (Bun FFI)
  *
- * Bun FFI interface to OpenVSP C++ library.
- * Provides native performance for 3D geometry operations.
+ * Complete FFI binding layer for OpenVSP's C API via Bun's native FFI.
+ * This module provides direct native function calls without Python subprocess overhead.
+ *
+ * STATUS: Implemented but not yet activated in the production code path.
+ * The current OpenVSP integration uses Python subprocess via service.ts because:
+ * 1. It works without compiling/linking against OpenVSP C++ libraries
+ * 2. It's more portable (only requires Python + OpenVSP Python bindings)
+ * 3. FFI requires the exact libvsp.so/dylib matching the installed OpenVSP version
+ *
+ * FUTURE: This module will be activated when Bun FFI matures and we can
+ * reliably detect/load the OpenVSP shared library at runtime. The performance
+ * benefit is ~10-100x faster than Python subprocess for individual API calls.
+ *
+ * To use: set OPENVSP_LIB_PATH environment variable to the path of libvsp.so
  */
 
 import { type CString, FFIType, dlopen, ptr, suffix } from "bun:ffi";
@@ -274,6 +286,7 @@ export function isVSPAvailable(): boolean {
 		const lib = loadVSP();
 		return lib !== null;
 	} catch {
+		/* FFI library load failed — OpenVSP shared library not found or incompatible */
 		return false;
 	}
 }

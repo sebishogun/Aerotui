@@ -666,6 +666,7 @@ export function getLoadedAirfoils(): Airfoil[] {
 		const entries = getAirfoilDatabase();
 		return entries.map((entry) => toAirfoil(entry));
 	} catch {
+		/* database not initialized or query failed — return empty list for graceful degradation */
 		return [];
 	}
 }

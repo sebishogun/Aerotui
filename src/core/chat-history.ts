@@ -123,7 +123,9 @@ export class ChatHistoryManager {
 			}));
 
 			return session;
-		} catch {
+	} catch (err) {
+			/* corrupted or incompatible session file — return null so caller skips it */
+			console.error(`Failed to load chat session file:`, err);
 			return null;
 		}
 	}
@@ -148,8 +150,8 @@ export class ChatHistoryManager {
 				if (session) {
 					sessions.push(session);
 				}
-			} catch {
-				// Skip corrupted files
+		} catch {
+				/* skip corrupted/unreadable session files — continue listing others */
 			}
 		}
 
@@ -168,8 +170,9 @@ export class ChatHistoryManager {
 				unlinkSync(filePath);
 				return true;
 			}
-		} catch {
-			// Ignore deletion errors
+	} catch (err) {
+		/* file deletion may fail due to permissions or concurrent access — non-fatal */
+		console.error(`Failed to delete chat session ${sessionId}:`, err);
 		}
 
 		return false;
@@ -224,7 +227,9 @@ export class ChatHistoryManager {
 				...msg,
 				timestamp: new Date(msg.timestamp),
 			}));
-		} catch {
+	} catch (err) {
+			/* backup file may be corrupted or from incompatible version — return null */
+			console.error("Failed to load chat auto-backup:", err);
 			return null;
 		}
 	}

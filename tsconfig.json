@@ -29,9 +29,8 @@
       "@visualization/*": ["src/visualization/*"]
     },
     
-    "declaration": true,
-    "declarationMap": true,
-    "sourceMap": true
+    // For declaration output, use: bunx tsc --declaration --emitDeclarationOnly
+    "declaration": false
   },
   "include": [
     "src/**/*.ts",

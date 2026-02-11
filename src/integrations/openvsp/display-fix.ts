@@ -75,7 +75,9 @@ export function detectDisplay(): DisplayInfo {
 				info.dpi = parseInt(dpiMatch[1]);
 			}
 		}
-	} catch {}
+	} catch {
+		/* xrandr not available (Wayland-only, headless, etc.) — continue with defaults */
+	}
 
 	// Detect scale factor from various sources
 	const gdkScale = process.env.GDK_SCALE;
@@ -104,7 +106,9 @@ export function detectDisplay(): DisplayInfo {
 				info.compositor = compositors[0];
 			}
 		}
-	} catch {}
+	} catch {
+		/* compositor detection failed (pgrep unavailable, etc.) — non-essential */
+	}
 
 	return info;
 }
@@ -243,7 +247,9 @@ export function launchVSPWithFixes(
 						});
 					}, 2000);
 				}
-			} catch {}
+			} catch {
+				/* wmctrl window positioning is best-effort — VSP works without it */
+			}
 		}, 1000);
 	}
 
@@ -313,7 +319,9 @@ export function readVSPPrefs(): Record<string, string> {
 					prefs[match[1]] = match[2].trim();
 				}
 			}
-		} catch {}
+		} catch {
+			/* VSP prefs file may be corrupted or locked — return empty prefs */
+		}
 	}
 
 	return prefs;

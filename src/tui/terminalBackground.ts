@@ -59,7 +59,7 @@ export async function queryTerminalBackground(): Promise<string | null> {
 		try {
 			process.stdin.setRawMode?.(true);
 		} catch {
-			// Ignore if can't set raw mode
+		/* terminal may not support raw mode (piped stdin, etc.) — query will time out */
 		}
 		
 		process.stdin.on("data", onData);
@@ -120,6 +120,7 @@ export async function initTerminalBackground(): Promise<void> {
 	try {
 		originalBackground = await queryTerminalBackground();
 	} catch {
+		/* background query unsupported in this terminal — will reset to default on exit */
 		originalBackground = null;
 	}
 	

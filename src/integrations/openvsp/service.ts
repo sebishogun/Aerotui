@@ -17,6 +17,45 @@ const getLibraryPath = () => {
 	const current = process.env.LD_LIBRARY_PATH || "";
 	return current ? `${localLib}:${current}` : localLib;
 };
+
+// =============================================================================
+// Security: Python string escaping
+// =============================================================================
+
+/**
+ * Escape a string for safe embedding inside a Python double-quoted string literal.
+ *
+ * Handles: backslash, double-quote, single-quote, newline, carriage return,
+ * null byte, and all other ASCII control characters (0x01-0x1f, 0x7f).
+ */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: intentional — must match control chars to escape them
+const PYTHON_ESCAPE_RE = /[\\'"'\n\r\x00-\x1f\x7f]/g;
+
+function escapePythonString(s: string): string {
+	return s.replace(PYTHON_ESCAPE_RE, (ch) => {
+		switch (ch) {
+			case "\\": return "\\\\";
+			case '"':  return '\\"';
+			case "'":  return "\\'";
+			case "\n": return "\\n";
+			case "\r": return "\\r";
+			case "\0": return "\\x00";
+			default:   return `\\x${ch.charCodeAt(0).toString(16).padStart(2, "0")}`;
+		}
+	});
+}
+
+/**
+ * Validate that a value is a finite number and return its string representation.
+ * Throws if the value is not a valid finite number.
+ */
+function safeNum(value: unknown, name: string): string {
+	const n = typeof value === "number" ? value : parseFloat(String(value));
+	if (!Number.isFinite(n)) {
+		throw new Error(`Invalid numeric value for ${name}: ${String(value)}`);
+	}
+	return String(n);
+}
 import type {
 	VSPServiceStatus,
 	VSPModel,
@@ -111,7 +150,7 @@ export async function checkVSPAvailability(): Promise<VSPServiceStatus> {
 			}
 		}
 	} catch {
-		// Python API not available
+		/* Python API detection failed — VSP Python bindings not installed or incompatible */
 	}
 
 	// Check for VSPAERO
@@ -191,13 +230,15 @@ async function runVSPPythonScript<T>(
 	writeFileSync(argsPath, JSON.stringify(args));
 
 	// Create the Python script wrapper
+	const safeArgsPath = escapePythonString(argsPath);
+	const safeResultPath = escapePythonString(resultPath);
 	const wrappedScript = `
 import sys
 import json
 import openvsp as vsp
 
 # Load arguments
-with open('${argsPath}', 'r') as f:
+with open('${safeArgsPath}', 'r') as f:
     args = json.load(f)
 
 result = {"success": False, "data": None, "error": None}
@@ -211,7 +252,7 @@ except Exception as e:
     result["error"] = str(e)
 
 # Write result
-with open('${resultPath}', 'w') as f:
+with open('${safeResultPath}', 'w') as f:
     json.dump(result, f)
 `;
 
@@ -295,19 +336,21 @@ with open('${resultPath}', 'w') as f:
  * Saves to temp file to persist state between Python subprocess calls
  */
 export async function createModel(name = "Untitled"): Promise<PythonScriptResult<VSPModel>> {
+	const safeName = escapePythonString(name);
+	const safeTempPath = escapePythonString(VSP_TEMP_MODEL_PATH);
 	const script = `
 vsp.ClearVSPModel()
-vsp.SetVSP3FileName("${name}")
+vsp.SetVSP3FileName("${safeName}")
 
 # Save to temp file to persist state between subprocess calls
-vsp.WriteVSPFile("${VSP_TEMP_MODEL_PATH}", vsp.SET_ALL)
+vsp.WriteVSPFile("${safeTempPath}", vsp.SET_ALL)
 
 result["data"] = {
-    "name": "${name}",
+    "name": "${safeName}",
     "geometries": [],
     "modified": False,
     "version": vsp.GetVSPVersion(),
-    "tempPath": "${VSP_TEMP_MODEL_PATH}"
+    "tempPath": "${safeTempPath}"
 }
 `;
 
@@ -318,9 +361,10 @@ result["data"] = {
  * Load an existing OpenVSP model
  */
 export async function loadModel(filePath: string): Promise<PythonScriptResult<VSPModel>> {
+	const safeFilePath = escapePythonString(filePath);
 	const script = `
 vsp.ClearVSPModel()
-vsp.ReadVSPFile("${filePath}")
+vsp.ReadVSPFile("${safeFilePath}")
 
 geom_ids = vsp.FindGeoms()
 geometries = []
@@ -336,7 +380,7 @@ for gid in geom_ids:
     geometries.append(geom_info)
 
 result["data"] = {
-    "filePath": "${filePath}",
+    "filePath": "${safeFilePath}",
     "name": vsp.GetVSP3FileName(),
     "geometries": geometries,
     "modified": False,
@@ -352,19 +396,21 @@ result["data"] = {
  * Loads from temp file, then saves to target path
  */
 export async function saveModel(filePath: string): Promise<PythonScriptResult<boolean>> {
+	const safeTempPath = escapePythonString(VSP_TEMP_MODEL_PATH);
+	const safeFilePath = escapePythonString(filePath);
 	const script = `
 import os
 
 # Load model from temp file if it exists
-if os.path.exists("${VSP_TEMP_MODEL_PATH}"):
-    vsp.ReadVSPFile("${VSP_TEMP_MODEL_PATH}")
+if os.path.exists("${safeTempPath}"):
+    vsp.ReadVSPFile("${safeTempPath}")
 else:
     result["error"] = "No model to save. Create a model first."
     result["data"] = False
 
 if not result.get("error"):
     # Expand home directory if needed
-    output_path = os.path.expanduser("${filePath}")
+    output_path = os.path.expanduser("${safeFilePath}")
     vsp.WriteVSPFile(output_path, vsp.SET_ALL)
     result["data"] = True
 `;
@@ -381,51 +427,66 @@ if not result.get("error"):
  * Loads from temp file, adds wing, saves back
  */
 export async function addWing(params: WingGeomParams): Promise<PythonScriptResult<VSPGeomInfo>> {
+	const safeTempPath = escapePythonString(VSP_TEMP_MODEL_PATH);
+	const safeName = escapePythonString(params.name);
+	const safeSpan = safeNum(params.span, "span");
+	const safeRootChord = safeNum(params.rootChord, "rootChord");
+
+	let optionalLines = "";
+	if (params.tipChord != null) {
+		optionalLines += `vsp.SetParmVal(wing_id, "Tip_Chord", "XSec_1", ${safeNum(params.tipChord, "tipChord")})\n`;
+	}
+	if (params.sweep != null) {
+		optionalLines += `vsp.SetParmVal(wing_id, "Sweep", "XSec_1", ${safeNum(params.sweep, "sweep")})\n`;
+	}
+	if (params.dihedral != null) {
+		optionalLines += `vsp.SetParmVal(wing_id, "Dihedral", "XSec_1", ${safeNum(params.dihedral, "dihedral")})\n`;
+	}
+	if (params.twist != null) {
+		optionalLines += `vsp.SetParmVal(wing_id, "Twist", "XSec_1", ${safeNum(params.twist, "twist")})\n`;
+	}
+
+	let airfoilLines = "";
+	if (params.airfoilFile) {
+		const safeAirfoilFile = escapePythonString(params.airfoilFile);
+		airfoilLines = `
+vsp.ChangeXSecShape(vsp.GetXSecSurf(wing_id, 0), 0, vsp.XS_FILE_AIRFOIL)
+vsp.ChangeXSecShape(vsp.GetXSecSurf(wing_id, 0), 1, vsp.XS_FILE_AIRFOIL)
+vsp.ReadFileAirfoil(vsp.GetXSec(vsp.GetXSecSurf(wing_id, 0), 0), "${safeAirfoilFile}")
+vsp.ReadFileAirfoil(vsp.GetXSec(vsp.GetXSecSurf(wing_id, 0), 1), "${safeAirfoilFile}")
+`;
+	}
+
 	const script = `
 import os
 
 # Load existing model from temp file if it exists
-if os.path.exists("${VSP_TEMP_MODEL_PATH}"):
-    vsp.ReadVSPFile("${VSP_TEMP_MODEL_PATH}")
+if os.path.exists("${safeTempPath}"):
+    vsp.ReadVSPFile("${safeTempPath}")
 
 # Add wing
 wing_id = vsp.AddGeom("WING", "")
-vsp.SetGeomName(wing_id, "${params.name}")
+vsp.SetGeomName(wing_id, "${safeName}")
 
 # Set span
-vsp.SetParmVal(wing_id, "TotalSpan", "WingGeom", ${params.span})
+vsp.SetParmVal(wing_id, "TotalSpan", "WingGeom", ${safeSpan})
 
 # Set root chord
-vsp.SetParmVal(wing_id, "Root_Chord", "XSec_1", ${params.rootChord})
+vsp.SetParmVal(wing_id, "Root_Chord", "XSec_1", ${safeRootChord})
 
-# Set tip chord
-${params.tipChord ? `vsp.SetParmVal(wing_id, "Tip_Chord", "XSec_1", ${params.tipChord})` : ""}
-
-# Set sweep
-${params.sweep ? `vsp.SetParmVal(wing_id, "Sweep", "XSec_1", ${params.sweep})` : ""}
-
-# Set dihedral
-${params.dihedral ? `vsp.SetParmVal(wing_id, "Dihedral", "XSec_1", ${params.dihedral})` : ""}
-
-# Set twist
-${params.twist ? `vsp.SetParmVal(wing_id, "Twist", "XSec_1", ${params.twist})` : ""}
-
+# Set optional parameters
+${optionalLines}
 # Load airfoil if specified
-${params.airfoilFile ? `
-vsp.ChangeXSecShape(vsp.GetXSecSurf(wing_id, 0), 0, vsp.XS_FILE_AIRFOIL)
-vsp.ChangeXSecShape(vsp.GetXSecSurf(wing_id, 0), 1, vsp.XS_FILE_AIRFOIL)
-vsp.ReadFileAirfoil(vsp.GetXSec(vsp.GetXSecSurf(wing_id, 0), 0), "${params.airfoilFile}")
-vsp.ReadFileAirfoil(vsp.GetXSec(vsp.GetXSecSurf(wing_id, 0), 1), "${params.airfoilFile}")
-` : ""}
+${airfoilLines}
 
 vsp.Update()
 
 # Save back to temp file to persist state
-vsp.WriteVSPFile("${VSP_TEMP_MODEL_PATH}", vsp.SET_ALL)
+vsp.WriteVSPFile("${safeTempPath}", vsp.SET_ALL)
 
 result["data"] = {
     "id": wing_id,
-    "name": "${params.name}",
+    "name": "${safeName}",
     "type": "WING",
     "children": []
 }
@@ -439,33 +500,38 @@ result["data"] = {
  * Loads from temp file, adds fuselage, saves back
  */
 export async function addFuselage(params: FuselageGeomParams): Promise<PythonScriptResult<VSPGeomInfo>> {
+	const safeTempPath = escapePythonString(VSP_TEMP_MODEL_PATH);
+	const safeName = escapePythonString(params.name);
+	const safeLength = safeNum(params.length, "length");
+	const safeDiameter = safeNum(params.diameter, "diameter");
+
 	const script = `
 import os
 
 # Load existing model from temp file if it exists
-if os.path.exists("${VSP_TEMP_MODEL_PATH}"):
-    vsp.ReadVSPFile("${VSP_TEMP_MODEL_PATH}")
+if os.path.exists("${safeTempPath}"):
+    vsp.ReadVSPFile("${safeTempPath}")
 
 # Add fuselage
 fuse_id = vsp.AddGeom("FUSELAGE", "")
-vsp.SetGeomName(fuse_id, "${params.name}")
+vsp.SetGeomName(fuse_id, "${safeName}")
 
 # Set length
-vsp.SetParmVal(fuse_id, "Length", "Design", ${params.length})
+vsp.SetParmVal(fuse_id, "Length", "Design", ${safeLength})
 
 # Calculate diameter from cross-sections
 # For simplicity, set max width
-vsp.SetParmVal(fuse_id, "Ellipse_Width", "XSecCurve_1", ${params.diameter})
-vsp.SetParmVal(fuse_id, "Ellipse_Height", "XSecCurve_1", ${params.diameter})
+vsp.SetParmVal(fuse_id, "Ellipse_Width", "XSecCurve_1", ${safeDiameter})
+vsp.SetParmVal(fuse_id, "Ellipse_Height", "XSecCurve_1", ${safeDiameter})
 
 vsp.Update()
 
 # Save back to temp file to persist state
-vsp.WriteVSPFile("${VSP_TEMP_MODEL_PATH}", vsp.SET_ALL)
+vsp.WriteVSPFile("${safeTempPath}", vsp.SET_ALL)
 
 result["data"] = {
     "id": fuse_id,
-    "name": "${params.name}",
+    "name": "${safeName}",
     "type": "FUSELAGE",
     "children": []
 }
@@ -484,17 +550,45 @@ result["data"] = {
  */
 export async function runVSPAero(config: VSPAeroConfig): Promise<PythonScriptResult<VSPAeroPolar>> {
 	const alphas = Array.isArray(config.alpha) ? config.alpha : [config.alpha];
-	const alphaList = `[${alphas.join(", ")}]`;
+	// Validate all alpha values are finite numbers
+	const safeAlphas = alphas.map((a, i) => safeNum(a, `alpha[${i}]`));
+	const alphaList = `[${safeAlphas.join(", ")}]`;
+
+	const safeTempPath = escapePythonString(VSP_TEMP_MODEL_PATH);
+	const safeMach = safeNum(config.mach, "mach");
+	const safeBeta = safeNum(config.beta ?? 0, "beta");
+
+	let refLines = "";
+	if (config.refArea != null) {
+		refLines += `vsp.SetParmVal(vsp.FindParm(vsp.FindContainer("VSPAEROSettings", 0), "Sref", "VSPAERO"), ${safeNum(config.refArea, "refArea")})\n`;
+	}
+	if (config.refSpan != null) {
+		refLines += `vsp.SetParmVal(vsp.FindParm(vsp.FindContainer("VSPAEROSettings", 0), "bref", "VSPAERO"), ${safeNum(config.refSpan, "refSpan")})\n`;
+	}
+	if (config.refChord != null) {
+		refLines += `vsp.SetParmVal(vsp.FindParm(vsp.FindContainer("VSPAEROSettings", 0), "cref", "VSPAERO"), ${safeNum(config.refChord, "refChord")})\n`;
+	}
+
+	const analysisMethod = config.analysisType === "vortex_lattice" ? "vsp.VORTEX_LATTICE" : "vsp.PANEL";
+
+	let cpuLine = "";
+	if (config.numCpuThreads != null) {
+		cpuLine = `vsp.SetIntAnalysisInput(sweep_name, "NCPU", [${safeNum(config.numCpuThreads, "numCpuThreads")}], 0)`;
+	}
+
+	// Safely serialize config for embedding in Python — escape for Python string context
+	const safeConfigJson = escapePythonString(JSON.stringify(config));
 
 	const script = `
 import time
+import json
 import os
 
 start_time = time.time()
 
 # Load model from temp file if it exists
-if os.path.exists("${VSP_TEMP_MODEL_PATH}"):
-    vsp.ReadVSPFile("${VSP_TEMP_MODEL_PATH}")
+if os.path.exists("${safeTempPath}"):
+    vsp.ReadVSPFile("${safeTempPath}")
 
 # Set up analysis
 analysis_name = "VSPAEROComputeGeometry"
@@ -503,9 +597,7 @@ analysis_name = "VSPAEROComputeGeometry"
 vsp.SetAnalysisInputDefaults(analysis_name)
 
 # Set reference values
-${config.refArea ? `vsp.SetParmVal(vsp.FindParm(vsp.FindContainer("VSPAEROSettings", 0), "Sref", "VSPAERO"), ${config.refArea})` : ""}
-${config.refSpan ? `vsp.SetParmVal(vsp.FindParm(vsp.FindContainer("VSPAEROSettings", 0), "bref", "VSPAERO"), ${config.refSpan})` : ""}
-${config.refChord ? `vsp.SetParmVal(vsp.FindParm(vsp.FindContainer("VSPAEROSettings", 0), "cref", "VSPAERO"), ${config.refChord})` : ""}
+${refLines}
 
 # Generate DegenGeom
 vsp.ComputeDegenGeom(vsp.SET_ALL, vsp.DEGEN_GEOM_ONE)
@@ -521,21 +613,21 @@ vsp.SetDoubleAnalysisInput(sweep_name, "AlphaEnd", [alphas[-1] if len(alphas) > 
 vsp.SetIntAnalysisInput(sweep_name, "AlphaNpts", [len(alphas)], 0)
 
 # Set Mach
-vsp.SetDoubleAnalysisInput(sweep_name, "MachStart", [${config.mach}], 0)
-vsp.SetDoubleAnalysisInput(sweep_name, "MachEnd", [${config.mach}], 0)
+vsp.SetDoubleAnalysisInput(sweep_name, "MachStart", [${safeMach}], 0)
+vsp.SetDoubleAnalysisInput(sweep_name, "MachEnd", [${safeMach}], 0)
 vsp.SetIntAnalysisInput(sweep_name, "MachNpts", [1], 0)
 
 # Set beta
-vsp.SetDoubleAnalysisInput(sweep_name, "BetaStart", [${config.beta ?? 0}], 0)
-vsp.SetDoubleAnalysisInput(sweep_name, "BetaEnd", [${config.beta ?? 0}], 0)
+vsp.SetDoubleAnalysisInput(sweep_name, "BetaStart", [${safeBeta}], 0)
+vsp.SetDoubleAnalysisInput(sweep_name, "BetaEnd", [${safeBeta}], 0)
 vsp.SetIntAnalysisInput(sweep_name, "BetaNpts", [1], 0)
 
 # Analysis type
-analysis_method = ${config.analysisType === "vortex_lattice" ? "vsp.VORTEX_LATTICE" : "vsp.PANEL"}
+analysis_method = ${analysisMethod}
 vsp.SetIntAnalysisInput(sweep_name, "AnalysisMethod", [analysis_method], 0)
 
 # Number of threads
-${config.numCpuThreads ? `vsp.SetIntAnalysisInput(sweep_name, "NCPU", [${config.numCpuThreads}], 0)` : ""}
+${cpuLine}
 
 # Run analysis
 rid = vsp.ExecAnalysis(sweep_name)
@@ -563,8 +655,8 @@ for i in range(num_results):
         for j in range(len(alpha_data)):
             results.append({
                 "alpha": alpha_data[j] if j < len(alpha_data) else 0,
-                "beta": ${config.beta ?? 0},
-                "mach": ${config.mach},
+                "beta": ${safeBeta},
+                "mach": ${safeMach},
                 "CL": cl_data[j] if j < len(cl_data) else 0,
                 "CDi": cdi_data[j] if j < len(cdi_data) else 0,
                 "CY": cy_data[j] if j < len(cy_data) else 0,
@@ -583,7 +675,7 @@ for i in range(num_results):
 elapsed = time.time() - start_time
 
 result["data"] = {
-    "config": ${JSON.stringify(config)},
+    "config": json.loads("${safeConfigJson}"),
     "results": results,
     "analysisTime": elapsed
 }
@@ -614,9 +706,10 @@ export async function exportModel(options: ExportOptions): Promise<PythonScriptR
 	};
 
 	const exportType = formatMap[options.format] || "vsp.EXPORT_STL";
+	const safeOutputPath = escapePythonString(options.outputPath);
 
 	const script = `
-output_path = "${options.outputPath}"
+output_path = "${safeOutputPath}"
 
 # Export
 vsp.ExportFile(output_path, vsp.SET_ALL, ${exportType})
@@ -682,10 +775,14 @@ export async function importAirfoilToWing(
 	airfoilDatPath: string,
 	sectionIndex = 0,
 ): Promise<PythonScriptResult<boolean>> {
+	const safeWingId = escapePythonString(wingId);
+	const safeAirfoilPath = escapePythonString(airfoilDatPath);
+	const safeSectionIndex = safeNum(sectionIndex, "sectionIndex");
+
 	const script = `
-wing_id = "${wingId}"
-airfoil_path = "${airfoilDatPath}"
-section_idx = ${sectionIndex}
+wing_id = "${safeWingId}"
+airfoil_path = "${safeAirfoilPath}"
+section_idx = ${safeSectionIndex}
 
 # Get the XSec surface
 xsec_surf = vsp.GetXSecSurf(wing_id, 0)
@@ -703,6 +800,119 @@ result["data"] = True
 `;
 
 	return runVSPPythonScript<boolean>(script);
+}
+
+// =============================================================================
+// Airfoil Extraction
+// =============================================================================
+
+/**
+ * Extract airfoil coordinates from a wing at a spanwise station
+ * Uses OpenVSP Python API to get cross-section coordinates
+ */
+export async function extractAirfoilFromWing(
+	componentId: string,
+	station: number,
+): Promise<PythonScriptResult<{ x: number[]; y: number[]; name: string }>> {
+	const safeComponentId = escapePythonString(componentId);
+	const safeStation = safeNum(station, "station");
+	const safeTempPath = escapePythonString(VSP_TEMP_MODEL_PATH);
+
+	const script = `
+import os
+import math
+
+# Load model from temp file if it exists
+if os.path.exists("${safeTempPath}"):
+    vsp.ReadVSPFile("${safeTempPath}")
+
+wing_id = "${safeComponentId}"
+station = ${safeStation}
+
+# Verify this is a wing
+geom_type = vsp.GetGeomTypeName(wing_id)
+if geom_type != "Wing":
+    result["error"] = f"Component is not a wing: {geom_type}"
+else:
+    # Get the XSec surface
+    xsec_surf = vsp.GetXSecSurf(wing_id, 0)
+    num_xsec = vsp.GetNumXSec(xsec_surf)
+    
+    if num_xsec == 0:
+        result["error"] = "Wing has no cross-sections"
+    else:
+        # Map station (0-1) to section index
+        section_idx = int(round(station * (num_xsec - 1)))
+        section_idx = max(0, min(section_idx, num_xsec - 1))
+        
+        # Get the XSec
+        xsec = vsp.GetXSec(xsec_surf, section_idx)
+        
+        # Get the airfoil coordinates from the XSec shape
+        # Use GetAirfoilCoordinates which returns upper and lower surface points
+        upper_x = []
+        upper_y = []
+        lower_x = []
+        lower_y = []
+        
+        # Try to get coordinates via the XSec curve
+        try:
+            # GetXSecPnts returns a vector of vec3d
+            pnts = vsp.GetAirfoilCoordinates(wing_id, station)
+            
+            x_coords = []
+            y_coords = []
+            
+            if len(pnts) > 0:
+                # pnts is typically a flat array of alternating x,y pairs
+                # or vec3d objects depending on OpenVSP version
+                for i in range(0, len(pnts), 3):
+                    if i + 1 < len(pnts):
+                        x_coords.append(pnts[i])
+                        y_coords.append(pnts[i + 1])
+            
+            if len(x_coords) > 2:
+                result["data"] = {
+                    "x": x_coords,
+                    "y": y_coords,
+                    "name": vsp.GetGeomName(wing_id) + "_station_" + str(round(station, 2))
+                }
+            else:
+                raise Exception("GetAirfoilCoordinates returned insufficient points")
+                
+        except Exception as e1:
+            # Fallback: Use CompPntCoord approach - tessellate the XSec shape
+            try:
+                # Get XSec shape points
+                num_pts = 101  # number of points around the airfoil
+                coords_x = []
+                coords_y = []
+                
+                for i in range(num_pts):
+                    u = float(i) / float(num_pts - 1)
+                    pnt = vsp.CompPnt01(wing_id, 0, u, station)
+                    coords_x.append(pnt.x())
+                    coords_y.append(pnt.z())  # z is typically the thickness direction
+                
+                # Normalize to chord
+                if len(coords_x) > 0:
+                    min_x = min(coords_x)
+                    max_x = max(coords_x)
+                    chord = max_x - min_x
+                    if chord > 1e-10:
+                        coords_x = [(x - min_x) / chord for x in coords_x]
+                        coords_y = [y / chord for y in coords_y]
+                
+                result["data"] = {
+                    "x": coords_x,
+                    "y": coords_y,
+                    "name": vsp.GetGeomName(wing_id) + "_station_" + str(round(station, 2))
+                }
+            except Exception as e2:
+                result["error"] = f"Failed to extract airfoil coordinates: primary method: {str(e1)}, fallback method: {str(e2)}"
+`;
+
+	return runVSPPythonScript<{ x: number[]; y: number[]; name: string }>(script);
 }
 
 // =============================================================================

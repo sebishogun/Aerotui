@@ -86,8 +86,8 @@ export class OpenAICompatibleProvider implements AIProvider {
 			if (healthResponse.ok) {
 				return true;
 			}
-		} catch {
-			// Continue to try other endpoints
+	} catch {
+			/* /health endpoint not available — try other endpoints */
 		}
 
 		// Try /v1/models (OpenAI-compatible)
@@ -99,8 +99,8 @@ export class OpenAICompatibleProvider implements AIProvider {
 			if (response.ok) {
 				return true;
 			}
-		} catch {
-			// Continue to try other endpoints
+	} catch {
+			/* /v1/models endpoint not available — try provider-specific endpoint */
 		}
 
 		// For Ollama, try the native API endpoint
@@ -111,7 +111,8 @@ export class OpenAICompatibleProvider implements AIProvider {
 					signal: AbortSignal.timeout(2000),
 				});
 				return response.ok;
-			} catch {
+		} catch {
+				/* all Ollama API endpoints unreachable — server not running */
 				return false;
 			}
 		}
@@ -190,8 +191,8 @@ export class OpenAICompatibleProvider implements AIProvider {
 								fullResponse += content;
 								callbacks.onToken?.(content);
 							}
-						} catch {
-							// Ignore parse errors for incomplete JSON
+					} catch {
+							/* SSE data chunk contained incomplete JSON — skip this chunk */
 						}
 					}
 				}

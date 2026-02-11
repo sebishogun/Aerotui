@@ -163,7 +163,8 @@ export async function detectTerminalBackground(
 			// Send OSC 11 query (request background color)
 			// \x1b]11;?\x07 or \x1b]11;?\x1b\\
 			process.stdout.write("\x1b]11;?\x07");
-		} catch {
+	} catch {
+			/* terminal doesn't support OSC 11 background query or raw mode — default to dark */
 			if (!resolved) {
 				resolved = true;
 				cleanup();
