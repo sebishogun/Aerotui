@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       include_macos:
-        description: "Include macOS binaries (requires macOS Actions runner support)"
+        description: "Include macOS binaries (requires macOS runner support)"
         required: false
         default: false
         type: boolean
@@ -16,49 +16,6 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    name: Build ${{ matrix.target }}
-    runs-on: ${{ matrix.os }}
-    if: ${{ !startsWith(matrix.os, 'macos') || (github.event_name == 'workflow_dispatch' && inputs.include_macos == 'true') }}
-    strategy:
-      matrix:
-        include:
-          - target: bun-linux-x64
-            os: ubuntu-latest
-            artifact: aerotui-linux-x64
-          - target: bun-linux-arm64
-            os: ubuntu-24.04-arm
-            artifact: aerotui-linux-arm64
-          - target: bun-darwin-x64
-            os: macos-13
-            artifact: aerotui-darwin-x64
-          - target: bun-darwin-arm64
-            os: macos-latest
-            artifact: aerotui-darwin-arm64
-          - target: bun-windows-x64
-            os: windows-latest
-            artifact: aerotui-windows-x64.exe
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Build standalone binary
-        run: bun build src/cli/standalone.ts --compile --minify --target=${{ matrix.target }} --outfile ${{ matrix.artifact }}
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}
-
   test:
     name: Test before release
     runs-on: ubuntu-latest
@@ -76,9 +33,133 @@ jobs:
       - name: Run tests
         run: bun test
 
+  build-linux-x64:
+    name: Build bun-linux-x64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build standalone binary
+        run: bun build src/cli/standalone.ts --compile --minify --target=bun-linux-x64 --outfile aerotui-linux-x64
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aerotui-linux-x64
+          path: aerotui-linux-x64
+
+  build-linux-arm64:
+    name: Build bun-linux-arm64
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build standalone binary
+        run: bun build src/cli/standalone.ts --compile --minify --target=bun-linux-arm64 --outfile aerotui-linux-arm64
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aerotui-linux-arm64
+          path: aerotui-linux-arm64
+
+  build-windows-x64:
+    name: Build bun-windows-x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build standalone binary
+        run: bun build src/cli/standalone.ts --compile --minify --target=bun-windows-x64 --outfile aerotui-windows-x64.exe
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aerotui-windows-x64.exe
+          path: aerotui-windows-x64.exe
+
+  build-macos-x64:
+    name: Build bun-darwin-x64 (opt-in)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.include_macos }}
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build standalone binary
+        run: bun build src/cli/standalone.ts --compile --minify --target=bun-darwin-x64 --outfile aerotui-darwin-x64
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aerotui-darwin-x64
+          path: aerotui-darwin-x64
+
+  build-macos-arm64:
+    name: Build bun-darwin-arm64 (opt-in)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.include_macos }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build standalone binary
+        run: bun build src/cli/standalone.ts --compile --minify --target=bun-darwin-arm64 --outfile aerotui-darwin-arm64
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aerotui-darwin-arm64
+          path: aerotui-darwin-arm64
+
   release:
     name: Create Release
-    needs: [build, test]
+    needs:
+      - test
+      - build-linux-x64
+      - build-linux-arm64
+      - build-windows-x64
+      - build-macos-x64
+      - build-macos-arm64
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.test.result == 'success' && needs.build-linux-x64.result == 'success' && needs.build-linux-arm64.result == 'success' && needs.build-windows-x64.result == 'success' && (needs.build-macos-x64.result == 'success' || needs.build-macos-x64.result == 'skipped') && (needs.build-macos-arm64.result == 'success' || needs.build-macos-arm64.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
