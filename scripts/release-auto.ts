@@ -1,11 +1,16 @@
 #!/usr/bin/env bun
 
+export {};
+
 type BumpType = "patch" | "minor" | "major";
 
 interface Options {
 	bump: BumpType;
 	includeMacOS: boolean;
 	tagOverride?: string;
+	releaseName?: string;
+	releaseNotes?: string;
+	releaseNotesFile?: string;
 	dryRun: boolean;
 }
 
@@ -41,6 +46,9 @@ function parseArgs(argv: string[]): Options {
 	let bump: BumpType = "patch";
 	let includeMacOS = true;
 	let tagOverride: string | undefined;
+	let releaseName: string | undefined;
+	let releaseNotes: string | undefined;
+	let releaseNotesFile: string | undefined;
 	let dryRun = false;
 
 	for (let i = 0; i < argv.length; i++) {
@@ -81,6 +89,24 @@ function parseArgs(argv: string[]): Options {
 			continue;
 		}
 
+		if (arg === "--name" && argv[i + 1]) {
+			releaseName = argv[i + 1];
+			i++;
+			continue;
+		}
+
+		if (arg === "--notes" && argv[i + 1]) {
+			releaseNotes = argv[i + 1];
+			i++;
+			continue;
+		}
+
+		if (arg === "--notes-file" && argv[i + 1]) {
+			releaseNotesFile = argv[i + 1];
+			i++;
+			continue;
+		}
+
 		if (arg === "--dry-run") {
 			dryRun = true;
 			continue;
@@ -99,6 +125,9 @@ Options:
   --major                    Shortcut for --bump major
   --patch                    Shortcut for --bump patch
   --tag vX.Y.Z               Explicit tag override
+  --name "Release title"     Custom GitHub release title
+  --notes "Text"             Custom GitHub release notes/description
+  --notes-file path.md        Read release notes from file
   --no-macos                 Do not include macOS builds in dispatched Release workflow
   --dry-run                  Compute and print actions without creating/pushing tag
   --help                     Show this help
@@ -109,7 +138,11 @@ Options:
 		throw new Error(`Unknown argument: ${arg}`);
 	}
 
-	return { bump, includeMacOS, tagOverride, dryRun };
+	if (releaseNotes && releaseNotesFile) {
+		throw new Error("Use either --notes or --notes-file, not both.");
+	}
+
+	return { bump, includeMacOS, tagOverride, releaseName, releaseNotes, releaseNotesFile, dryRun };
 }
 
 function normalizeTag(tag: string): string {
@@ -149,7 +182,12 @@ function bumpSemver(tag: string, bump: BumpType): string {
 	return `v${major}.${minor}.${patch}`;
 }
 
-function main(): void {
+function applyTagTemplate(input: string | undefined, tag: string): string | undefined {
+	if (!input) return undefined;
+	return input.split("{tag}").join(tag);
+}
+
+async function main(): Promise<void> {
 	const options = parseArgs(process.argv.slice(2));
 
 	const branch = runCommand(["git", "branch", "--show-current"]);
@@ -181,11 +219,33 @@ function main(): void {
 	console.log(`\n[release] next tag: ${tag}`);
 	console.log(`[release] include macOS builds: ${options.includeMacOS ? "yes" : "no"}`);
 
+	const releaseName = applyTagTemplate(options.releaseName, tag);
+	let releaseNotes = applyTagTemplate(options.releaseNotes, tag);
+
+	if (options.releaseNotesFile) {
+		releaseNotes = await Bun.file(options.releaseNotesFile).text();
+		releaseNotes = applyTagTemplate(releaseNotes, tag);
+	}
+
+	if (releaseName) {
+		console.log(`[release] release name: ${releaseName}`);
+	}
+
+	if (releaseNotes) {
+		console.log("[release] release notes: custom text provided");
+	}
+
 	if (options.dryRun) {
 		console.log("[dry-run] Would run:");
 		console.log(`  git tag -a ${tag} -m \"AeroTUI ${tag}\"`);
 		console.log(`  git push origin ${tag}`);
 		console.log(`  gh workflow run Release --ref ${tag} -f include_macos=${options.includeMacOS ? "true" : "false"}`);
+		if (releaseName) {
+			console.log(`  gh workflow run Release --ref ${tag} -f release_name=\"${releaseName}\"`);
+		}
+		if (releaseNotes) {
+			console.log("  gh workflow run Release --ref <tag> -f release_notes=\"<custom notes>\"");
+		}
 		return;
 	}
 
@@ -199,7 +259,7 @@ function main(): void {
 		return;
 	}
 
-	runCommand([
+	const workflowArgs = [
 		"gh",
 		"workflow",
 		"run",
@@ -208,16 +268,24 @@ function main(): void {
 		tag,
 		"-f",
 		`include_macos=${options.includeMacOS ? "true" : "false"}`,
-	]);
+	];
+
+	if (releaseName) {
+		workflowArgs.push("-f", `release_name=${releaseName}`);
+	}
+
+	if (releaseNotes) {
+		workflowArgs.push("-f", `release_notes=${releaseNotes}`);
+	}
+
+	runCommand(workflowArgs);
 
 	console.log(`\n[release] dispatched Release workflow for ${tag}`);
 	console.log("[release] monitor with: gh run list --workflow Release --limit 5");
 }
 
-try {
-	main();
-} catch (error) {
+await main().catch((error) => {
 	const msg = error instanceof Error ? error.message : String(error);
 	console.error(`[release] ${msg}`);
 	process.exit(1);
-}
+});
