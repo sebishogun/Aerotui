@@ -1,0 +1,150 @@
+name: Release Full (Auto Tag)
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version bump type for auto-tagging"
+        required: false
+        default: patch
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+      include_macos:
+        description: "Also build macOS binaries"
+        required: false
+        default: true
+        type: boolean
+      tag_override:
+        description: "Optional explicit tag (e.g. v0.1.5). If set, bump is ignored."
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  create-tag:
+    name: Create next tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: main
+
+      - name: Configure git author
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Compute and push tag
+        id: tag
+        env:
+          BUMP: ${{ inputs.bump }}
+          TAG_OVERRIDE: ${{ inputs.tag_override }}
+        run: |
+          set -euo pipefail
+
+          git fetch --tags origin
+
+          if [ -n "${TAG_OVERRIDE:-}" ]; then
+            tag="${TAG_OVERRIDE}"
+            case "$tag" in
+              v*) ;;
+              *) tag="v$tag" ;;
+            esac
+          else
+            latest="$(git tag -l 'v*' --sort=-v:refname | head -n1)"
+
+            if [ -z "$latest" ]; then
+              major=0
+              minor=1
+              patch=0
+            else
+              if [[ "$latest" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+                major="${BASH_REMATCH[1]}"
+                minor="${BASH_REMATCH[2]}"
+                patch="${BASH_REMATCH[3]}"
+              else
+                echo "Latest tag '$latest' is not semver (vX.Y.Z). Use tag_override." >&2
+                exit 1
+              fi
+
+              case "${BUMP:-patch}" in
+                major)
+                  major=$((major + 1))
+                  minor=0
+                  patch=0
+                  ;;
+                minor)
+                  minor=$((minor + 1))
+                  patch=0
+                  ;;
+                patch|*)
+                  patch=$((patch + 1))
+                  ;;
+              esac
+            fi
+
+            tag="v${major}.${minor}.${patch}"
+          fi
+
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Tag must match vX.Y.Z. Got: $tag" >&2
+            exit 1
+          fi
+
+          if git ls-remote --tags origin "refs/tags/${tag}" | grep -q "refs/tags/${tag}$"; then
+            echo "Tag ${tag} already exists on origin" >&2
+            exit 1
+          fi
+
+          git tag -a "$tag" -m "AeroTUI $tag"
+          git push origin "$tag"
+
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Created and pushed tag: $tag"
+
+  dispatch-release:
+    name: Dispatch release workflow
+    runs-on: ubuntu-latest
+    needs: create-tag
+    steps:
+      - name: Trigger Release workflow
+        uses: actions/github-script@v7
+        env:
+          RELEASE_TAG: ${{ needs.create-tag.outputs.tag }}
+          INCLUDE_MACOS: ${{ inputs.include_macos }}
+        with:
+          script: |
+            const tag = process.env.RELEASE_TAG;
+            const includeMac = process.env.INCLUDE_MACOS === "true" ? "true" : "false";
+
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: "release.yml",
+              ref: tag,
+              inputs: {
+                include_macos: includeMac,
+              },
+            });
+
+            core.summary
+              .addHeading("Release dispatched")
+              .addRaw(`Tag: ${tag}\n`)
+              .addRaw(`include_macos: ${includeMac}\n`)
+              .addRaw("Open Actions > Release to watch build progress.")
+              .write();
+
+      - name: Print next steps
+        run: |
+          echo "Release workflow triggered for tag ${{ needs.create-tag.outputs.tag }}"
+          echo "Go to Actions -> Release to watch all target builds."
