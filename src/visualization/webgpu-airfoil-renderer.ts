@@ -13,6 +13,17 @@
 
 import type { AirfoilCoordinates } from "../core/types";
 
+/**
+ * Runtime-only dynamic import helper.
+ *
+ * This intentionally avoids a static `import("bun-webgpu")` so Bun's cross-target
+ * compiler does not try to resolve target-specific optional packages at build time.
+ */
+async function runtimeImport(moduleName: string): Promise<unknown> {
+	const importer = new Function("m", "return import(m)") as (m: string) => Promise<unknown>;
+	return importer(moduleName);
+}
+
 // =============================================================================
 // Arc-Length Parameterized Interpolation (XFOIL-style)
 // =============================================================================
@@ -247,7 +258,10 @@ export async function checkWebGPUAvailable(): Promise<boolean> {
 	}
 
 	try {
-		const { createWebGPUDevice } = await import("bun-webgpu");
+		const module = await runtimeImport("bun-webgpu");
+		const { createWebGPUDevice } = module as {
+			createWebGPUDevice: () => Promise<unknown>;
+		};
 		const device = await createWebGPUDevice();
 		webgpuState.available = device != null;
 		webgpuState.initialized = true;
