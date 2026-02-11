@@ -28,7 +28,6 @@ import { getVaultManager, initVault } from "../../core/vault";
 import type { StoredPolar } from "../../core/workspace";
 import type { RenderMode } from "../../visualization/airfoil-renderer";
 import { detectFromEnvSync } from "../../visualization/terminal-graphics-detect";
-import { getWebGPUStatus } from "../../visualization/webgpu-airfoil-renderer";
 import { handleTutorialEvent } from "../../tutorials/store";
 
 // =============================================================================
@@ -1593,22 +1592,12 @@ export function setDisplayMode(mode: DisplayMode): void {
 
 /**
  * Cycle to next display mode.
- * Skips "webgpu" if WebGPU is not available.
+ * WebGPU mode will gracefully fall back to text rendering when unavailable.
  */
 export function cycleDisplayMode(): void {
 	const currentIndex = DISPLAY_MODES.indexOf(displayState.mode);
-	let nextIndex = (currentIndex + 1) % DISPLAY_MODES.length;
-	let nextMode = DISPLAY_MODES[nextIndex];
-
-	// Skip webgpu if not available
-	if (nextMode === "webgpu") {
-		const status = getWebGPUStatus();
-		if (!status.available) {
-			setStatusMessage("WebGPU not available — skipping");
-			nextIndex = (nextIndex + 1) % DISPLAY_MODES.length;
-			nextMode = DISPLAY_MODES[nextIndex];
-		}
-	}
+	const nextIndex = (currentIndex + 1) % DISPLAY_MODES.length;
+	const nextMode = DISPLAY_MODES[nextIndex];
 
 	setDisplayState("mode", nextMode);
 
