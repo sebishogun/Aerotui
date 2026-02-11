@@ -14,12 +14,13 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard } from "@opentui/solid";
-import { For, Show, createMemo, createSignal, onMount } from "solid-js";
+import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/solid";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { type EngineType, PANEL_PRESETS, type PanelPreset } from "../../core/types";
 import {
 	addPolarToComparison,
 	clearComparisonPolars,
+	cycleDisplayMode,
 	getBatchState,
 	openExport,
 	openHelp,
@@ -27,9 +28,11 @@ import {
 	runBatchPolarAnalysis,
 	runPolarAnalysis,
 	runQuickAnalysis,
+	selectAirfoil,
 	setActiveTab,
 	setAlphaRange,
 	setClRange,
+	setDisplayMode,
 	setEngine,
 	setMach,
 	setNcrit,
@@ -41,6 +44,7 @@ import {
 	state,
 	toggleBatchMode,
 } from "../stores/appStore";
+import { displayState } from "../stores/appStore";
 import {
 	closeXfoilGraphics,
 	getLastActiveGraphics,
@@ -50,7 +54,18 @@ import {
 	XFOIL_PLOT_LABELS,
 	type XfoilPlotType,
 } from "../../visualization/xfoil-graphics";
-import { getAirfoilDatabase, toAirfoil } from "../../data/airfoil-database";
+import { renderAirfoil } from "../../visualization/airfoil-renderer";
+import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
+import {
+	deleteKittyImage,
+	renderKittyPositioned,
+} from "../../visualization/kitty-airfoil-renderer";
+import {
+	ensureDatabaseInitialized,
+	getAirfoilDatabase,
+	toAirfoil,
+	type AirfoilEntry,
+} from "../../data/airfoil-database";
 import { savePolarToVault, deletePolarFromVault } from "../stores/appStore";
 import { scaleThickness, scaleCamber, setThickness, deflectFlap } from "../../core/geometry";
 import type { Airfoil } from "../../core/types";
@@ -124,6 +139,93 @@ const COMMANDS: CommandDef[] = [
 		usage: ":chat",
 		category: "nav",
 		action: (_, close) => { setActiveTab("chat"); close(); },
+	},
+	{
+		name: "airfoil",
+		aliases: ["pick", "selaf"],
+		description: "Select airfoil by name/id",
+		usage: ":airfoil <query>",
+		category: "nav",
+		hasArgs: true,
+		argHint: "name fragment or id",
+		action: (args) => {
+			const query = args.join(" ").trim().toLowerCase();
+			if (!query) {
+				setStatusMessage("Usage: :airfoil <query>");
+				return;
+			}
+
+			const entries = getAirfoilEntriesSafe();
+			if (entries.length === 0) {
+				setStatusMessage("Airfoil database not loaded");
+				return;
+			}
+
+			const matches = findAirfoilMatches(entries, query, entries.length);
+
+			if (matches.length === 0) {
+				setStatusMessage(`No airfoil match: ${query}`);
+				return;
+			}
+
+			const selected = toAirfoil(matches[0]);
+			selectAirfoil(selected);
+			if (matches.length > 1) {
+				setStatusMessage(`Airfoil: ${selected.name} (${matches.length} matches, using first)`);
+			} else {
+				setStatusMessage(`Airfoil: ${selected.name}`);
+			}
+		},
+	},
+	{
+		name: "afnext",
+		aliases: ["nextaf"],
+		description: "Select next airfoil",
+		usage: ":afnext",
+		category: "nav",
+		action: () => {
+			const entries = getAirfoilEntriesSafe();
+			if (entries.length === 0) {
+				setStatusMessage("Airfoil database not loaded");
+				return;
+			}
+
+			const currentId = state.selectedAirfoil?.id;
+			const currentIndex = currentId
+				? entries.findIndex((entry) => entry.id === currentId)
+				: -1;
+			const nextIndex = currentIndex >= 0
+				? (currentIndex + 1) % entries.length
+				: 0;
+			const selected = toAirfoil(entries[nextIndex]);
+			selectAirfoil(selected);
+			setStatusMessage(`Airfoil: ${selected.name}`);
+		},
+	},
+	{
+		name: "afprev",
+		aliases: ["prevaf"],
+		description: "Select previous airfoil",
+		usage: ":afprev",
+		category: "nav",
+		action: () => {
+			const entries = getAirfoilEntriesSafe();
+			if (entries.length === 0) {
+				setStatusMessage("Airfoil database not loaded");
+				return;
+			}
+
+			const currentId = state.selectedAirfoil?.id;
+			const currentIndex = currentId
+				? entries.findIndex((entry) => entry.id === currentId)
+				: -1;
+			const prevIndex = currentIndex >= 0
+				? (currentIndex - 1 + entries.length) % entries.length
+				: entries.length - 1;
+			const selected = toAirfoil(entries[prevIndex]);
+			selectAirfoil(selected);
+			setStatusMessage(`Airfoil: ${selected.name}`);
+		},
 	},
 
 	// Analysis
@@ -341,6 +443,39 @@ const COMMANDS: CommandDef[] = [
 				default:
 					setStatusMessage(`Unknown: ${param}. Try: re|mach|ncrit|engine|viscous|alpha|cl|sweep|preset`);
 			}
+		},
+	},
+	{
+		name: "display",
+		aliases: ["view", "mode"],
+		description: "Set or cycle display mode",
+		usage: ":display [cycle|braille|line|halfblock|points|graphics|webgpu|block]",
+		category: "settings",
+		hasArgs: true,
+		argHint: "cycle|braille|line|halfblock|points|graphics|webgpu|block",
+		action: (args) => {
+			const sub = args[0]?.toLowerCase();
+			if (!sub || sub === "cycle" || sub === "next") {
+				cycleDisplayMode();
+				return;
+			}
+
+			const validModes = new Set([
+				"braille",
+				"line",
+				"halfblock",
+				"points",
+				"graphics",
+				"webgpu",
+				"block",
+			]);
+
+			if (!validModes.has(sub)) {
+				setStatusMessage("Display modes: cycle|braille|line|halfblock|points|graphics|webgpu|block");
+				return;
+			}
+
+			setDisplayMode(sub as typeof displayState.mode);
 		},
 	},
 	{
@@ -1076,6 +1211,17 @@ const CATEGORY_COLORS: Record<string, string> = {
 function parseInput(input: string): { command: string; args: string[] } {
 	const trimmed = input.trim().replace(/^:/, "");
 	if (!trimmed) return { command: "", args: [] };
+
+	// Support command:arg style (e.g. :airfoil:clarky)
+	if (!trimmed.includes(" ") && trimmed.includes(":")) {
+		const parts = trimmed.split(":");
+		const command = (parts.shift() ?? "").toLowerCase();
+		const remainder = parts.join(":").trim();
+		return {
+			command,
+			args: remainder ? [remainder] : [],
+		};
+	}
 	
 	const parts = trimmed.split(/\s+/);
 	return { command: parts[0].toLowerCase(), args: parts.slice(1) };
@@ -1087,6 +1233,37 @@ function findCommand(name: string): CommandDef | undefined {
 
 // How many command rows visible at once
 const VISIBLE_ROWS = 10;
+
+// Command preview visibility thresholds (terminal cells)
+const MIN_PREVIEW_TERMINAL_WIDTH = 110;
+const MIN_PREVIEW_TERMINAL_HEIGHT = 34;
+
+// Minimum box size for Kitty overlay (terminal cells)
+const MIN_KITTY_PREVIEW_WIDTH_CELLS = 36;
+const MIN_KITTY_PREVIEW_HEIGHT_CELLS = 10;
+
+// Kitty image IDs for command preview overlays
+let kittyCommandPreviewImageIdCounter = 40000;
+
+function writeTerminalRaw(
+	renderer: ReturnType<typeof useRenderer>,
+	data: string,
+): void {
+	const internal = renderer as unknown as {
+		realStdoutWrite?: (
+			this: typeof process.stdout,
+			chunk: string,
+			encoding?: BufferEncoding,
+		) => boolean;
+	};
+
+	if (typeof internal.realStdoutWrite === "function") {
+		internal.realStdoutWrite.call(process.stdout, data, "utf8");
+		return;
+	}
+
+	process.stdout.write(data);
+}
 
 // Get commands grouped by category
 function getGroupedCommands(): { category: string; commands: CommandDef[] }[] {
@@ -1115,6 +1292,86 @@ function filterCommands(query: string): CommandDef[] {
 	});
 }
 
+function normalizeAirfoilQuery(value: string): string {
+	return value.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function compactAirfoilText(value: string): string {
+	return value.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function getAirfoilEntriesSafe(): AirfoilEntry[] {
+	try {
+		return getAirfoilDatabase();
+	} catch {
+		return [];
+	}
+}
+
+function scoreAirfoilEntry(entry: AirfoilEntry, query: string): number {
+	const id = normalizeAirfoilQuery(entry.id);
+	const name = normalizeAirfoilQuery(entry.name);
+	const q = normalizeAirfoilQuery(query);
+
+	if (!q) return 0;
+
+	const qCompact = compactAirfoilText(q);
+	const idCompact = compactAirfoilText(id);
+	const nameCompact = compactAirfoilText(name);
+
+	if (id === q || idCompact === qCompact) return 1000;
+	if (name === q || nameCompact === qCompact) return 950;
+	if (id.startsWith(q) || idCompact.startsWith(qCompact)) return 850;
+	if (name.startsWith(q) || nameCompact.startsWith(qCompact)) return 800;
+
+	const nameWords = name.split(" ");
+	if (nameWords.some((word) => word.startsWith(q))) return 740;
+
+	if (id.includes(q) || idCompact.includes(qCompact)) return 680;
+	if (name.includes(q) || nameCompact.includes(qCompact)) return 620;
+
+	return -1;
+}
+
+function findAirfoilMatches(
+	entries: AirfoilEntry[],
+	query: string,
+	limit = 25,
+): AirfoilEntry[] {
+	const q = normalizeAirfoilQuery(query);
+	if (!q) return [];
+
+	const ranked = entries
+		.map((entry) => ({
+			entry,
+			score: scoreAirfoilEntry(entry, q),
+		}))
+		.filter((item) => item.score >= 0)
+		.sort((a, b) => {
+			if (b.score !== a.score) return b.score - a.score;
+			if (a.entry.name.length !== b.entry.name.length) {
+				return a.entry.name.length - b.entry.name.length;
+			}
+			return a.entry.name.localeCompare(b.entry.name);
+		});
+
+	return ranked.slice(0, limit).map((item) => item.entry);
+}
+
+function completionSuffix(typed: string, completion: string): string {
+	const rawTyped = typed.trim();
+	if (!rawTyped) return "";
+
+	const typedLower = rawTyped.toLowerCase();
+	const completionLower = completion.toLowerCase();
+
+	if (completionLower.startsWith(typedLower)) {
+		return completion.slice(rawTyped.length);
+	}
+
+	return "";
+}
+
 // =============================================================================
 // Component
 // =============================================================================
@@ -1125,12 +1382,318 @@ interface CommandModeProps {
 }
 
 export function CommandMode(props: CommandModeProps) {
+	const renderer = useRenderer();
+	const terminalDimensions = useTerminalDimensions();
 	const [input, setInput] = createSignal("");
 	const [selectedIndex, setSelectedIndex] = createSignal(0);
 	const [scrollOffset, setScrollOffset] = createSignal(0);
 	const [history, setHistory] = createSignal<string[]>([]);
 	const [historyIndex, setHistoryIndex] = createSignal(-1);
 	const [error, setError] = createSignal<string | null>(null);
+	const [airfoilDbReadyTick, setAirfoilDbReadyTick] = createSignal(0);
+	const [previewLayoutTick, setPreviewLayoutTick] = createSignal(0);
+	const [previewTextSize, setPreviewTextSize] = createSignal({
+		width: 56,
+		height: 12,
+	});
+	let activeKittyPreviewImageId: number | null = null;
+	let kittyWriteTimer: ReturnType<typeof setTimeout> | undefined;
+
+	const showPreviewPanel = createMemo(() => {
+		const dims = terminalDimensions();
+		return (
+			dims.width >= MIN_PREVIEW_TERMINAL_WIDTH
+			&& dims.height >= MIN_PREVIEW_TERMINAL_HEIGHT
+		);
+	});
+
+	const previewAirfoil = createMemo(() => state.selectedAirfoil);
+	const previewProtocol = createMemo(() => {
+		if (displayState.mode !== "graphics") return "none";
+		return getProtocol();
+	});
+
+	createEffect(() => {
+		previewLayoutTick();
+		const previewBox = renderer.root.findDescendantById("command-preview-box");
+		if (!previewBox) return;
+
+		setPreviewTextSize({
+			width: Math.max(26, previewBox.width - 4),
+			height: Math.max(8, previewBox.height - 3),
+		});
+	});
+
+	createEffect(() => {
+		previewLayoutTick();
+		showPreviewPanel();
+		const mode = displayState.mode;
+		const protocol = mode === "graphics" ? getProtocol() : "none";
+		const coords = previewAirfoil()?.coordinates;
+		const shouldUseKittyOverlay =
+			showPreviewPanel() &&
+			state.commandModeOpen &&
+			mode === "graphics" &&
+			protocol === "kitty" &&
+			!!coords;
+
+		if (!shouldUseKittyOverlay) {
+			if (kittyWriteTimer) {
+				clearTimeout(kittyWriteTimer);
+				kittyWriteTimer = undefined;
+			}
+			if (activeKittyPreviewImageId !== null) {
+				writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
+				activeKittyPreviewImageId = null;
+			}
+			return;
+		}
+
+		if (kittyWriteTimer) {
+			clearTimeout(kittyWriteTimer);
+			kittyWriteTimer = undefined;
+		}
+
+		const previousImageId = activeKittyPreviewImageId;
+		kittyWriteTimer = setTimeout(() => {
+			const latestMode = displayState.mode;
+			const latestProtocol = latestMode === "graphics" ? getProtocol() : "none";
+			const latestCoords = previewAirfoil()?.coordinates;
+
+			const stillValid =
+				showPreviewPanel() &&
+				state.commandModeOpen &&
+				latestMode === "graphics" &&
+				latestProtocol === "kitty" &&
+				!!latestCoords;
+
+			if (!stillValid) {
+				if (previousImageId !== null) {
+					writeTerminalRaw(renderer, deleteKittyImage(previousImageId));
+				}
+				activeKittyPreviewImageId = null;
+				return;
+			}
+
+			const previewBox = renderer.root.findDescendantById("command-preview-box");
+			if (!previewBox) {
+				if (previousImageId !== null) {
+					writeTerminalRaw(renderer, deleteKittyImage(previousImageId));
+				}
+				activeKittyPreviewImageId = null;
+				return;
+			}
+
+			if (
+				previewBox.width < MIN_KITTY_PREVIEW_WIDTH_CELLS
+				|| previewBox.height < MIN_KITTY_PREVIEW_HEIGHT_CELLS
+			) {
+				if (previousImageId !== null) {
+					writeTerminalRaw(renderer, deleteKittyImage(previousImageId));
+				}
+				activeKittyPreviewImageId = null;
+				return;
+			}
+
+			const contentCol = previewBox.x + 3;
+			const contentRow = previewBox.y + 4;
+			const contentWidthCells = Math.max(8, previewBox.width - 6);
+			const contentHeightCells = Math.max(4, previewBox.height - 7);
+
+			const resolution = renderer.resolution;
+			const cellPixelWidth = resolution
+				? resolution.width / Math.max(renderer.width, 1)
+				: 8;
+			const cellPixelHeight = resolution
+				? resolution.height / Math.max(renderer.height, 1)
+				: 16;
+
+			const imageWidthPx = Math.floor(
+				Math.max(80, (contentWidthCells - 1) * cellPixelWidth),
+			);
+			const imageHeightPx = Math.floor(
+				Math.max(48, (contentHeightCells - 1) * cellPixelHeight),
+			);
+
+			const imageId = kittyCommandPreviewImageIdCounter;
+			const overlay = renderKittyPositioned(latestCoords, {
+				row: contentRow,
+				col: contentCol,
+				width: imageWidthPx,
+				height: imageHeightPx,
+				showChord: true,
+				lineColor: "#00ff88",
+				chordColor: "#444444",
+				backgroundColor: "#0a0a1a",
+				lineWidth: 3,
+				interpolationPoints: 1200,
+				imageId,
+				zIndex: -5,
+			});
+
+			kittyCommandPreviewImageIdCounter =
+				kittyCommandPreviewImageIdCounter >= 65000
+					? 40000
+					: kittyCommandPreviewImageIdCounter + 1;
+
+			const preDelete = previousImageId !== null
+				? deleteKittyImage(previousImageId)
+				: "";
+
+			writeTerminalRaw(renderer, preDelete + overlay);
+			activeKittyPreviewImageId = imageId;
+		}, 32);
+	});
+
+	onCleanup(() => {
+		if (kittyWriteTimer) {
+			clearTimeout(kittyWriteTimer);
+		}
+		if (activeKittyPreviewImageId !== null) {
+			writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
+			activeKittyPreviewImageId = null;
+		}
+	});
+
+	const previewLines = createMemo(() => {
+		if (!showPreviewPanel()) return [];
+
+		const a = previewAirfoil();
+		if (!a?.coordinates) {
+			return ["", "  No airfoil selected", "  Pick an airfoil in [1] Airfoils tab", ""];
+		}
+
+		const mode = displayState.mode;
+		const size = previewTextSize();
+
+		if (mode === "graphics") {
+			if (previewProtocol() === "kitty") {
+				return Array.from({ length: size.height }, () => " ");
+			}
+
+			// Sixel/non-kitty fallback inside modal to avoid inline graphics artifacts
+			return renderAirfoil(a.coordinates, {
+				mode: "braille",
+				width: size.width,
+				height: size.height,
+				showChord: true,
+				interpolationPoints: 800,
+			});
+		}
+
+		const interpolationPoints = mode === "points" ? 0 : 800;
+		return renderAirfoil(a.coordinates, {
+			mode,
+			width: size.width,
+			height: size.height,
+			showChord: true,
+			interpolationPoints,
+		});
+	});
+
+	const previewModeLabel = createMemo(() => {
+		if (displayState.mode !== "graphics") return displayState.mode;
+		const protocol = previewProtocol();
+		if (protocol === "kitty") return "graphics (kitty)";
+		if (protocol === "sixel") return "graphics (sixel -> braille fallback)";
+		if (protocol === "iterm") return "graphics (iterm -> braille fallback)";
+		return "graphics (text fallback)";
+	});
+
+	const previewModeColor = createMemo(() => {
+		if (displayState.mode !== "graphics") return "#6b7280";
+		const protocol = previewProtocol();
+		if (protocol === "kitty") return "#22d3ee";
+		if (protocol === "sixel" || protocol === "iterm") return "#f59e0b";
+		return "#9ca3af";
+	});
+
+	const inputBody = createMemo(() => input().slice(1));
+
+	const airfoilEntries = createMemo(() => {
+		airfoilDbReadyTick();
+		return getAirfoilEntriesSafe();
+	});
+
+	const airfoilInputContext = createMemo(() => {
+		const raw = inputBody().trim();
+		if (!raw) return null as null | { command: string; query: string };
+
+		// Accept both command styles:
+		// - :airfoil clarky
+		// - :airfoil:clarky
+		const match = raw.match(/^(airfoil|pick|selaf)(?:[\s:]+(.*))?$/i);
+		if (!match) return null;
+
+		return {
+			command: match[1].toLowerCase(),
+			query: (match[2] ?? "").trimStart(),
+		};
+	});
+
+	const isAirfoilAutocompleteContext = createMemo(() => airfoilInputContext() !== null);
+
+	const airfoilQueryRaw = createMemo(() => airfoilInputContext()?.query ?? "");
+
+	const airfoilAutocompleteMatches = createMemo(() => {
+		if (!isAirfoilAutocompleteContext()) return [] as AirfoilEntry[];
+		const entries = airfoilEntries();
+		return findAirfoilMatches(entries, airfoilQueryRaw(), entries.length);
+	});
+
+	const [airfoilSuggestionIndex, setAirfoilSuggestionIndex] = createSignal(0);
+
+	createEffect(() => {
+		airfoilQueryRaw();
+		setAirfoilSuggestionIndex(0);
+	});
+
+	createEffect(() => {
+		const matches = airfoilAutocompleteMatches();
+		const maxIndex = Math.max(0, matches.length - 1);
+		if (airfoilSuggestionIndex() > maxIndex) {
+			setAirfoilSuggestionIndex(maxIndex);
+		}
+	});
+
+	const showAirfoilSuggestions = createMemo(() => {
+		return isAirfoilAutocompleteContext() && normalizeAirfoilQuery(airfoilQueryRaw()).length > 0;
+	});
+
+	const selectedAirfoilSuggestion = createMemo(() => {
+		const matches = airfoilAutocompleteMatches();
+		if (matches.length === 0) return null;
+		return matches[Math.min(airfoilSuggestionIndex(), matches.length - 1)] ?? null;
+	});
+
+	const topAirfoilSuggestion = createMemo(() => {
+		const matches = airfoilAutocompleteMatches();
+		return matches.length > 0 ? matches[0] : null;
+	});
+
+	const inlineAirfoilCompletion = createMemo(() => {
+		if (!isAirfoilAutocompleteContext()) return "";
+		const query = airfoilQueryRaw();
+		if (!normalizeAirfoilQuery(query)) return "";
+
+		const top = selectedAirfoilSuggestion() ?? topAirfoilSuggestion();
+		if (!top) return "";
+
+		return completionSuffix(query, top.name);
+	});
+
+	const airfoilAutocompleteHint = createMemo(() => {
+		if (!isAirfoilAutocompleteContext()) return null;
+		const query = airfoilQueryRaw();
+		if (!normalizeAirfoilQuery(query)) {
+			return "Type airfoil name/id";
+		}
+
+		const matches = airfoilAutocompleteMatches();
+		if (matches.length === 0) return "No matches";
+		const active = selectedAirfoilSuggestion() ?? matches[0];
+		return `Tab: ${active.name} (${matches.length} matches)`;
+	});
 	
 	// Parse current input
 	const parsed = createMemo(() => parseInput(input()));
@@ -1145,6 +1708,13 @@ export function CommandMode(props: CommandModeProps) {
 		}
 		// Otherwise filter by partial match
 		return filterCommands(command);
+	});
+
+	const commandOrSuggestionCountLabel = createMemo(() => {
+		if (showAirfoilSuggestions()) {
+			return `${airfoilAutocompleteMatches().length} airfoils`;
+		}
+		return `${filteredCommands().length} commands`;
 	});
 	
 	// Group filtered commands by category
@@ -1179,6 +1749,11 @@ export function CommandMode(props: CommandModeProps) {
 		}
 		return items;
 	});
+
+	const visibleRows = createMemo(() => {
+		if (showPreviewPanel()) return VISIBLE_ROWS;
+		return 24;
+	});
 	
 	// Currently selected command (skip headers)
 	const selectedCommand = createMemo(() => {
@@ -1200,9 +1775,10 @@ export function CommandMode(props: CommandModeProps) {
 	
 	// Keep scroll in sync with selection
 	const updateScroll = (newIndex: number) => {
-		const halfVisible = Math.floor(VISIBLE_ROWS / 2);
+		const rowCount = visibleRows();
+		const halfVisible = Math.floor(rowCount / 2);
 		let newOffset = Math.max(0, newIndex - halfVisible);
-		const maxOffset = Math.max(0, flatList().length - VISIBLE_ROWS);
+		const maxOffset = Math.max(0, flatList().length - rowCount);
 		newOffset = Math.min(newOffset, maxOffset);
 		setScrollOffset(newOffset);
 	};
@@ -1237,6 +1813,13 @@ export function CommandMode(props: CommandModeProps) {
 		const cmd = findCommand(command);
 		if (cmd) {
 			setError(null);
+			if (isAirfoilAutocompleteContext()) {
+				const suggestion = selectedAirfoilSuggestion();
+				if (suggestion) {
+					cmd.action([suggestion.name], props.onClose, props.onQuit);
+					return;
+				}
+			}
 			cmd.action(args, props.onClose, props.onQuit);
 		} else {
 			setError(`Unknown command: ${command}`);
@@ -1245,6 +1828,15 @@ export function CommandMode(props: CommandModeProps) {
 	
 	// Tab completion
 	const applyCompletion = () => {
+		if (isAirfoilAutocompleteContext()) {
+			const suggestion = selectedAirfoilSuggestion() ?? topAirfoilSuggestion();
+			if (suggestion) {
+				setInput(`:airfoil ${suggestion.name}`);
+				setError(null);
+				return;
+			}
+		}
+
 		const cmd = selectedCommand();
 		if (cmd) {
 			const { args } = parsed();
@@ -1271,6 +1863,50 @@ export function CommandMode(props: CommandModeProps) {
 	
 	// Keyboard handler - MUST consume all keys to prevent leaking to other views
 	useKeyboard((key) => {
+		// Command-mode-local shortcuts
+		if (key.ctrl && key.name === "v") {
+			cycleDisplayMode();
+			return;
+		}
+
+		if (key.ctrl && (key.name === "j" || key.name === "down")) {
+			const entries = getAirfoilEntriesSafe();
+			if (entries.length === 0) {
+				setStatusMessage("Airfoil database not loaded");
+				return;
+			}
+
+			const currentId = state.selectedAirfoil?.id;
+			const currentIndex = currentId
+				? entries.findIndex((entry) => entry.id === currentId)
+				: -1;
+			const nextIndex = currentIndex >= 0 ? (currentIndex + 1) % entries.length : 0;
+			const selected = toAirfoil(entries[nextIndex]);
+			selectAirfoil(selected);
+			setStatusMessage(`Airfoil: ${selected.name}`);
+			return;
+		}
+
+		if (key.ctrl && (key.name === "k" || key.name === "up")) {
+			const entries = getAirfoilEntriesSafe();
+			if (entries.length === 0) {
+				setStatusMessage("Airfoil database not loaded");
+				return;
+			}
+
+			const currentId = state.selectedAirfoil?.id;
+			const currentIndex = currentId
+				? entries.findIndex((entry) => entry.id === currentId)
+				: -1;
+			const prevIndex = currentIndex >= 0
+				? (currentIndex - 1 + entries.length) % entries.length
+				: entries.length - 1;
+			const selected = toAirfoil(entries[prevIndex]);
+			selectAirfoil(selected);
+			setStatusMessage(`Airfoil: ${selected.name}`);
+			return;
+		}
+
 		// Handle all navigation keys - consume them here
 		switch (key.name) {
 			case "escape":
@@ -1286,14 +1922,37 @@ export function CommandMode(props: CommandModeProps) {
 				return;
 				
 			case "up":
-			case "k":
+				if (showAirfoilSuggestions()) {
+					setAirfoilSuggestionIndex((idx) => Math.max(0, idx - 1));
+					return;
+				}
 				moveSelection(-1);
 				return;
-				
+
 			case "down":
-			case "j":
+				if (showAirfoilSuggestions()) {
+					const matches = airfoilAutocompleteMatches();
+					setAirfoilSuggestionIndex((idx) => Math.min(matches.length - 1, idx + 1));
+					return;
+				}
 				moveSelection(1);
 				return;
+
+			case "k":
+				if (key.ctrl) return;
+				if (input() === ":" || input() === "") {
+					moveSelection(-1);
+					return;
+				}
+				break;
+				
+			case "j":
+				if (key.ctrl) return;
+				if (input() === ":" || input() === "") {
+					moveSelection(1);
+					return;
+				}
+				break;
 				
 			case "backspace":
 				if (input().length > 1) {
@@ -1330,18 +1989,27 @@ export function CommandMode(props: CommandModeProps) {
 		const list = flatList();
 		const firstCmdIdx = list.findIndex(item => item.type === "command");
 		if (firstCmdIdx >= 0) setSelectedIndex(firstCmdIdx);
+
+		void (async () => {
+			try {
+				await ensureDatabaseInitialized();
+				setAirfoilDbReadyTick((value) => value + 1);
+			} catch {
+				// Database may be unavailable in minimal/testing environments.
+			}
+		})();
 	});
 	
 	// Visible slice of the list
 	const visibleItems = createMemo(() => {
 		const list = flatList();
 		const start = scrollOffset();
-		return list.slice(start, start + VISIBLE_ROWS);
+		return list.slice(start, start + visibleRows());
 	});
 	
 	// Check if we can scroll
-	const canScrollUp = () => scrollOffset() > 0;
-	const canScrollDown = () => scrollOffset() + VISIBLE_ROWS < flatList().length;
+	const canScrollUp = () => !showAirfoilSuggestions() && scrollOffset() > 0;
+	const canScrollDown = () => !showAirfoilSuggestions() && scrollOffset() + visibleRows() < flatList().length;
 	
 	return (
 		<box
@@ -1366,7 +2034,7 @@ export function CommandMode(props: CommandModeProps) {
 				justifyContent="space-between"
 			>
 				<text fg="#ffffff" attributes={TextAttributes.BOLD}>Command Mode</text>
-				<text fg="#e0e0ff">j/k:navigate  Tab:complete  Enter:run  Esc:close</text>
+				<text fg="#e0e0ff">↑/↓:navigate  Ctrl+J/K:airfoil  Ctrl+V:display  Tab:complete  Enter:run  Esc:close</text>
 			</box>
 			
 			{/* Input line */}
@@ -1382,11 +2050,14 @@ export function CommandMode(props: CommandModeProps) {
 			>
 				<box flexDirection="row">
 					<text fg="#a78bfa" attributes={TextAttributes.BOLD}>:</text>
-					<text fg="#22d3ee" attributes={TextAttributes.BOLD}>{input().slice(1)}</text>
+					<text fg="#22d3ee" attributes={TextAttributes.BOLD}>{inputBody()}</text>
 					<text fg="#22d3ee" attributes={TextAttributes.BOLD}>█</text>
+					<Show when={inlineAirfoilCompletion().length > 0}>
+						<text fg="#4b5563">{inlineAirfoilCompletion()}</text>
+					</Show>
 					<box flexGrow={1} />
-					<Show when={selectedCommand()?.hasArgs}>
-						<text fg="#8b8baa">{selectedCommand()?.argHint}</text>
+					<Show when={airfoilAutocompleteHint() ?? selectedCommand()?.hasArgs}>
+						<text fg="#8b8baa">{airfoilAutocompleteHint() ?? selectedCommand()?.argHint}</text>
 					</Show>
 				</box>
 				<Show when={error()}>
@@ -1394,73 +2065,169 @@ export function CommandMode(props: CommandModeProps) {
 				</Show>
 			</box>
 			
-			{/* Scroll up indicator */}
-			<Show when={canScrollUp()}>
-				<box height={1} paddingLeft={2} backgroundColor="#0f0f1f">
+			{/* Scroll up indicator (always reserved to keep preview position stable) */}
+			<box height={1} paddingLeft={2} backgroundColor="#0f0f1f">
+				<Show
+					when={canScrollUp()}
+					fallback={<text fg="#0f0f1f">{"  "}</text>}
+				>
 					<text fg="#6366f1">{"  ▲ more above"}</text>
-				</box>
-			</Show>
-			
-			{/* Command list with category headers */}
-			<box flexDirection="column" paddingLeft={1} paddingRight={1} backgroundColor="#0f0f1f">
-				<For each={visibleItems()}>
-					{(item) => {
-						if (item.type === "header") {
-							const catColor = CATEGORY_COLORS[item.category] || "#888888";
-							return (
-								<box height={1} paddingLeft={1} paddingTop={1}>
-									<text fg={catColor} attributes={TextAttributes.BOLD}>
-										{"━━━ "}{item.label}{" ━━━"}
-									</text>
-								</box>
-							);
-						}
-						
-						const cmd = item.cmd;
-						const itemIndex = flatList().indexOf(item);
-						const isSelected = () => itemIndex === selectedIndex();
-						const catColor = CATEGORY_COLORS[cmd.category] || "#888888";
-						
-						return (
-							<box
-								height={1}
-								paddingLeft={2}
-								paddingRight={1}
-								backgroundColor={isSelected() ? "#3730a3" : "transparent"}
-								flexDirection="row"
-								alignItems="center"
-							>
-								<text fg={isSelected() ? "#fbbf24" : "#4b5563"}>
-									{isSelected() ? "▸" : " "}
-								</text>
-								<text fg={isSelected() ? "#fbbf24" : catColor} attributes={isSelected() ? TextAttributes.BOLD : 0}>
-									{" :"}{cmd.name}
-								</text>
-								<Show when={cmd.aliases.length > 0 && cmd.aliases[0] !== cmd.name}>
-									<text fg={isSelected() ? "#a78bfa" : "#6b7280"}>{" "}:{cmd.aliases[0]}</text>
-								</Show>
-								<text fg={isSelected() ? "#818cf8" : "#4b5563"}>{" — "}</text>
-								<text fg={isSelected() ? "#e0e7ff" : "#9ca3af"}>{cmd.description}</text>
-								<box flexGrow={1} />
-							</box>
-						);
-					}}
-				</For>
-				
-				<Show when={filteredCommands().length === 0}>
-					<box paddingLeft={2} paddingTop={1}>
-						<text fg="#6b7280">No matching commands</text>
-					</box>
 				</Show>
 			</box>
 			
-			{/* Scroll down indicator */}
-			<Show when={canScrollDown()}>
-				<box height={1} paddingLeft={2} backgroundColor="#0f0f1f">
+			{/* Command list with category headers */}
+			<box
+				flexDirection="column"
+				paddingLeft={1}
+				paddingRight={1}
+				backgroundColor="#0f0f1f"
+				height={showPreviewPanel() ? visibleRows() + 1 : undefined}
+				flexGrow={showPreviewPanel() ? undefined : 1}
+			>
+				<Show
+					when={showAirfoilSuggestions()}
+					fallback={
+						<>
+							<For each={visibleItems()}>
+								{(item) => {
+									if (item.type === "header") {
+										const catColor = CATEGORY_COLORS[item.category] || "#888888";
+										return (
+											<box height={1} paddingLeft={1}>
+												<text fg={catColor} attributes={TextAttributes.BOLD}>
+													{"━━━ "}{item.label}{" ━━━"}
+												</text>
+											</box>
+										);
+									}
+
+									const cmd = item.cmd;
+									const itemIndex = flatList().indexOf(item);
+									const isSelected = () => itemIndex === selectedIndex();
+									const catColor = CATEGORY_COLORS[cmd.category] || "#888888";
+
+									return (
+										<box
+											height={1}
+											paddingLeft={2}
+											paddingRight={1}
+											backgroundColor={isSelected() ? "#3730a3" : "transparent"}
+											flexDirection="row"
+											alignItems="center"
+										>
+											<text fg={isSelected() ? "#fbbf24" : "#4b5563"}>
+												{isSelected() ? "▸" : " "}
+											</text>
+											<text fg={isSelected() ? "#fbbf24" : catColor} attributes={isSelected() ? TextAttributes.BOLD : 0}>
+												{" :"}{cmd.name}
+											</text>
+											<Show when={cmd.aliases.length > 0 && cmd.aliases[0] !== cmd.name}>
+												<text fg={isSelected() ? "#a78bfa" : "#6b7280"}>{" "}:{cmd.aliases[0]}</text>
+											</Show>
+											<text fg={isSelected() ? "#818cf8" : "#4b5563"}>{" — "}</text>
+											<text fg={isSelected() ? "#e0e7ff" : "#9ca3af"}>{cmd.description}</text>
+											<box flexGrow={1} />
+										</box>
+									);
+								}}
+							</For>
+
+							<Show when={filteredCommands().length === 0}>
+								<box paddingLeft={2} paddingTop={1}>
+									<text fg="#6b7280">No matching commands</text>
+								</box>
+							</Show>
+						</>
+					}
+				>
+					<For each={airfoilAutocompleteMatches().slice(0, visibleRows())}>
+						{(entry, idx) => {
+							const isSelected = () => idx() === airfoilSuggestionIndex();
+							return (
+								<box
+									height={1}
+									paddingLeft={2}
+									paddingRight={1}
+									backgroundColor={isSelected() ? "#0d3b2e" : "transparent"}
+									flexDirection="row"
+									alignItems="center"
+								>
+									<text fg={isSelected() ? "#34d399" : "#4b5563"}>{isSelected() ? "▸" : " "}</text>
+									<text fg={isSelected() ? "#34d399" : "#9ca3af"} attributes={isSelected() ? TextAttributes.BOLD : TextAttributes.NONE}>
+										{entry.name}
+									</text>
+									<text fg="#4b5563">{"  ["}{entry.id}{"]"}</text>
+								</box>
+							);
+						}}
+					</For>
+
+					<Show when={airfoilAutocompleteMatches().length > visibleRows()}>
+						<box height={1} paddingLeft={2}>
+							<text fg="#6b7280">...
+								 {airfoilAutocompleteMatches().length - visibleRows()} more matches
+							</text>
+						</box>
+					</Show>
+				</Show>
+			</box>
+			
+			{/* Scroll down indicator (always reserved to keep preview position stable) */}
+			<box height={1} paddingLeft={2} backgroundColor="#0f0f1f">
+				<Show
+					when={canScrollDown()}
+					fallback={<text fg="#0f0f1f">{"  "}</text>}
+				>
 					<text fg="#6366f1">{"  ▼ more below"}</text>
+				</Show>
+			</box>
+
+			{/* Airfoil preview area (uses remaining vertical space when terminal allows) */}
+			<Show when={showPreviewPanel()}>
+				<box
+					id="command-preview-box"
+					flexGrow={1}
+					border
+					borderColor="#2b2b45"
+					marginLeft={1}
+					marginRight={1}
+					marginTop={1}
+					paddingLeft={1}
+					paddingRight={1}
+					overflow="hidden"
+					onSizeChange={() => setPreviewLayoutTick((value) => value + 1)}
+				>
+					<box
+						height={1}
+						paddingTop={0}
+						flexDirection="row"
+						justifyContent="space-between"
+					>
+						<text fg="#34d399" attributes={TextAttributes.BOLD}>
+							Preview
+						</text>
+						<text fg={previewModeColor()}>{previewModeLabel()}</text>
+					</box>
+
+					<Show
+						when={previewAirfoil()?.coordinates}
+						fallback={
+							<box flexGrow={1} justifyContent="center" alignItems="center">
+								<text fg="#6b7280">
+									Select an airfoil in [1] Airfoils to preview here
+								</text>
+							</box>
+						}
+					>
+						<box flexDirection="column" flexGrow={1} overflow="hidden">
+							<For each={previewLines()}>
+								{(line) => <text fg="#00ff88">{line}</text>}
+							</For>
+						</box>
+					</Show>
 				</box>
 			</Show>
-			
+
 			{/* Footer with context */}
 			<box
 				height={2}
@@ -1487,7 +2254,7 @@ export function CommandMode(props: CommandModeProps) {
 						<text fg="#c084fc">│ {state.comparisonPolars.length} comparing</text>
 					</Show>
 				</box>
-				<text fg="#6b7280">{filteredCommands().length} commands │ Re={state.analysisSettings.Re >= 1e6 ? `${(state.analysisSettings.Re/1e6).toFixed(1)}M` : `${(state.analysisSettings.Re/1e3).toFixed(0)}k`}</text>
+				<text fg="#6b7280">{commandOrSuggestionCountLabel()} │ Re={state.analysisSettings.Re >= 1e6 ? `${(state.analysisSettings.Re/1e6).toFixed(1)}M` : `${(state.analysisSettings.Re/1e3).toFixed(0)}k`}</text>
 			</box>
 		</box>
 	);
