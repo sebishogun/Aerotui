@@ -2,7 +2,7 @@
 
 > Terminal User Interface for aerodynamic analysis -- XFOIL, NeuralFoil, and OpenVSP with AI-powered tooling.
 
-**Latest release:** [GitHub Releases](https://github.com/sebishogun/Aerotui/releases/latest)
+[![Latest Release](docs/assets/badges/release.svg)](https://github.com/sebishogun/Aerotui/releases/latest)
 
 ![AeroTUI Airfoils tab with Kitty graphics preview](docs/assets/screenshots/airfoils-browser-kitty.png)
 
@@ -251,6 +251,9 @@ git push origin vX.Y.Z
 
 This triggers `.github/workflows/release.yml`, which builds and publishes Linux/Windows binaries.
 
+The local release badge (`docs/assets/badges/release.svg`) is updated automatically by
+`.github/workflows/update-release-badge.yml` on each `v*` tag push.
+
 To include macOS binaries for an existing tag, run:
 
 ```bash
@@ -268,7 +271,7 @@ gh workflow run Release --ref vX.Y.Z \
 
 ## Current Status
 
-**Latest release:** [GitHub Releases](https://github.com/sebishogun/Aerotui/releases/latest)
+**Latest release:** [![Latest Release](docs/assets/badges/release.svg)](https://github.com/sebishogun/Aerotui/releases/latest)
 
 ### What Works
 

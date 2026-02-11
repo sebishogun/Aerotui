@@ -1,0 +1,81 @@
+name: Update Release Badge
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional explicit tag to display (defaults to latest vX.Y.Z tag)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  update-badge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: main
+
+      - name: Resolve release tag
+        id: tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+
+          git fetch --tags origin
+
+          if [ -n "${INPUT_TAG:-}" ]; then
+            tag="${INPUT_TAG}"
+          else
+            tag="$(git tag -l 'v*' --sort=-v:refname | head -n1)"
+          fi
+
+          if [ -z "$tag" ]; then
+            echo "No release tags found; skipping badge update."
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          case "$tag" in
+            v*) ;;
+            *) tag="v$tag" ;;
+          esac
+
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Using release tag: $tag"
+
+      - name: Generate badge SVG
+        if: ${{ steps.tag.outputs.tag != '' }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p docs/assets/badges
+
+          encoded_tag="$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))" "${{ steps.tag.outputs.tag }}")"
+          curl -fsSL "https://img.shields.io/badge/release-${encoded_tag}-2ea44f?style=flat-square" \
+            -o docs/assets/badges/release.svg
+
+      - name: Commit and push if changed
+        if: ${{ steps.tag.outputs.tag != '' }}
+        run: |
+          set -euo pipefail
+
+          if git diff --quiet -- docs/assets/badges/release.svg; then
+            echo "Release badge already up to date."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/assets/badges/release.svg
+          git commit -m "docs(badge): update release badge to ${{ steps.tag.outputs.tag }}"
+          git push origin HEAD:main
