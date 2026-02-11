@@ -210,6 +210,15 @@ export function AirfoilBrowser() {
 		const globalIndex = fullList.findIndex((a) => a.id === selectedId);
 		if (globalIndex < 0) return;
 
+		// Don't break active /-search interaction in the browser.
+		// If user is actively searching/filtering, keep their query/category intact.
+		if (searchMode() || (state.activeTab === "airfoils" && isSearching())) {
+			if (lockedAirfoilId() !== selectedId) {
+				setLockedAirfoilId(selectedId);
+			}
+			return;
+		}
+
 		batch(() => {
 			if (isSearching()) {
 				clear();
