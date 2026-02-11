@@ -1348,92 +1348,111 @@ export function CommandMode(props: CommandModeProps) {
 			!!coords;
 
 		if (!shouldUseKittyOverlay) {
+			if (kittyWriteTimer) {
+				clearTimeout(kittyWriteTimer);
+				kittyWriteTimer = undefined;
+			}
 			if (activeKittyPreviewImageId !== null) {
 				writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
 				activeKittyPreviewImageId = null;
 			}
 			return;
 		}
-
-		if (!coords) return;
-
-		const previewBox = renderer.root.findDescendantById("command-preview-box");
-		if (!previewBox) {
-			if (activeKittyPreviewImageId !== null) {
-				writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
-				activeKittyPreviewImageId = null;
-			}
-			return;
-		}
-
-		if (
-			previewBox.width < MIN_KITTY_PREVIEW_WIDTH_CELLS
-			|| previewBox.height < MIN_KITTY_PREVIEW_HEIGHT_CELLS
-		) {
-			if (activeKittyPreviewImageId !== null) {
-				writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
-				activeKittyPreviewImageId = null;
-			}
-			return;
-		}
-
-		const contentCol = previewBox.x + 3;
-		const contentRow = previewBox.y + 3;
-		const contentWidthCells = Math.max(8, previewBox.width - 6);
-		const contentHeightCells = Math.max(4, previewBox.height - 6);
-
-		const resolution = renderer.resolution;
-		const cellPixelWidth = resolution
-			? resolution.width / Math.max(renderer.width, 1)
-			: 8;
-		const cellPixelHeight = resolution
-			? resolution.height / Math.max(renderer.height, 1)
-			: 16;
-
-		const imageWidthPx = Math.max(
-			80,
-			Math.floor((contentWidthCells - 1) * cellPixelWidth),
-		);
-		const imageHeightPx = Math.max(
-			48,
-			Math.floor((contentHeightCells - 1) * cellPixelHeight),
-		);
-
-		const imageId = kittyCommandPreviewImageIdCounter;
-		const overlay = renderKittyPositioned(coords, {
-			row: contentRow,
-			col: contentCol,
-			width: imageWidthPx,
-			height: imageHeightPx,
-			showChord: true,
-			lineColor: "#00ff88",
-			chordColor: "#444444",
-			backgroundColor: "#0a0a1a",
-			lineWidth: 3,
-			interpolationPoints: 1200,
-			imageId,
-			zIndex: -5,
-		});
-
-		kittyCommandPreviewImageIdCounter =
-			kittyCommandPreviewImageIdCounter >= 65000
-				? 40000
-				: kittyCommandPreviewImageIdCounter + 1;
-
-		const preDelete =
-			activeKittyPreviewImageId !== null
-				? deleteKittyImage(activeKittyPreviewImageId)
-				: "";
 
 		if (kittyWriteTimer) {
 			clearTimeout(kittyWriteTimer);
+			kittyWriteTimer = undefined;
 		}
 
+		const previousImageId = activeKittyPreviewImageId;
 		kittyWriteTimer = setTimeout(() => {
-			writeTerminalRaw(renderer, preDelete + overlay);
-		}, 16);
+			const latestMode = displayState.mode;
+			const latestProtocol = latestMode === "graphics" ? getProtocol() : "none";
+			const latestCoords = previewAirfoil()?.coordinates;
 
-		activeKittyPreviewImageId = imageId;
+			const stillValid =
+				showPreviewPanel() &&
+				state.commandModeOpen &&
+				latestMode === "graphics" &&
+				latestProtocol === "kitty" &&
+				!!latestCoords;
+
+			if (!stillValid) {
+				if (previousImageId !== null) {
+					writeTerminalRaw(renderer, deleteKittyImage(previousImageId));
+				}
+				activeKittyPreviewImageId = null;
+				return;
+			}
+
+			const previewBox = renderer.root.findDescendantById("command-preview-box");
+			if (!previewBox) {
+				if (previousImageId !== null) {
+					writeTerminalRaw(renderer, deleteKittyImage(previousImageId));
+				}
+				activeKittyPreviewImageId = null;
+				return;
+			}
+
+			if (
+				previewBox.width < MIN_KITTY_PREVIEW_WIDTH_CELLS
+				|| previewBox.height < MIN_KITTY_PREVIEW_HEIGHT_CELLS
+			) {
+				if (previousImageId !== null) {
+					writeTerminalRaw(renderer, deleteKittyImage(previousImageId));
+				}
+				activeKittyPreviewImageId = null;
+				return;
+			}
+
+			const contentCol = previewBox.x + 3;
+			const contentRow = previewBox.y + 4;
+			const contentWidthCells = Math.max(8, previewBox.width - 6);
+			const contentHeightCells = Math.max(4, previewBox.height - 7);
+
+			const resolution = renderer.resolution;
+			const cellPixelWidth = resolution
+				? resolution.width / Math.max(renderer.width, 1)
+				: 8;
+			const cellPixelHeight = resolution
+				? resolution.height / Math.max(renderer.height, 1)
+				: 16;
+
+			const imageWidthPx = Math.floor(
+				Math.max(80, (contentWidthCells - 1) * cellPixelWidth),
+			);
+			const imageHeightPx = Math.floor(
+				Math.max(48, (contentHeightCells - 1) * cellPixelHeight),
+			);
+
+			const imageId = kittyCommandPreviewImageIdCounter;
+			const overlay = renderKittyPositioned(latestCoords, {
+				row: contentRow,
+				col: contentCol,
+				width: imageWidthPx,
+				height: imageHeightPx,
+				showChord: true,
+				lineColor: "#00ff88",
+				chordColor: "#444444",
+				backgroundColor: "#0a0a1a",
+				lineWidth: 3,
+				interpolationPoints: 1200,
+				imageId,
+				zIndex: -5,
+			});
+
+			kittyCommandPreviewImageIdCounter =
+				kittyCommandPreviewImageIdCounter >= 65000
+					? 40000
+					: kittyCommandPreviewImageIdCounter + 1;
+
+			const preDelete = previousImageId !== null
+				? deleteKittyImage(previousImageId)
+				: "";
+
+			writeTerminalRaw(renderer, preDelete + overlay);
+			activeKittyPreviewImageId = imageId;
+		}, 32);
 	});
 
 	onCleanup(() => {
