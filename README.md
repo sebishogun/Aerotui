@@ -199,6 +199,22 @@ bun run typecheck    # TypeScript type check
 bun run mcp          # Start MCP server
 ```
 
+## Releasing
+
+The release workflow only runs when you push a version tag that matches `v*`.
+
+```bash
+# 1) Merge the release branch to main first
+git checkout main
+git pull origin main
+
+# 2) Tag the main commit
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+This triggers `.github/workflows/release.yml`, which builds and publishes binaries for Linux, macOS, and Windows.
+
 ## Current Status
 
 **Version: 0.1.0 (pre-release)**
@@ -219,10 +235,10 @@ bun run mcp          # Start MCP server
 
 ### Known Issues
 
-- Vault polar data persistence has bugs (empty points, deletion)
-- Settings overlay has minor UI bugs (key inversion, cycling)
-- No CI/CD pipeline yet
-- Not published to npm (v0.1.0 pre-release)
+- OpenVSP GUI on Wayland may require X11 fallback in some environments (see `docs/guides/OPENVSP_WAYLAND_BUG.md`)
+- WebGPU rendering mode is experimental and auto-skips when unavailable
+- AeroTUI Cloud provider is not yet available (use Anthropic or local OpenAI-compatible providers)
+- Not published to npm yet (v0.1.0 pre-release)
 
 See [QUALITY_PLAN.md](docs/roadmap/QUALITY_PLAN.md) for the full bug tracker.
 
