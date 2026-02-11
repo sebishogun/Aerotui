@@ -20,6 +20,7 @@ import { type EngineType, PANEL_PRESETS, type PanelPreset } from "../../core/typ
 import {
 	addPolarToComparison,
 	clearComparisonPolars,
+	cycleDisplayMode,
 	getBatchState,
 	openExport,
 	openHelp,
@@ -27,9 +28,11 @@ import {
 	runBatchPolarAnalysis,
 	runPolarAnalysis,
 	runQuickAnalysis,
+	selectAirfoil,
 	setActiveTab,
 	setAlphaRange,
 	setClRange,
+	setDisplayMode,
 	setEngine,
 	setMach,
 	setNcrit,
@@ -131,6 +134,100 @@ const COMMANDS: CommandDef[] = [
 		usage: ":chat",
 		category: "nav",
 		action: (_, close) => { setActiveTab("chat"); close(); },
+	},
+	{
+		name: "airfoil",
+		aliases: ["pick", "selaf"],
+		description: "Select airfoil by name/id",
+		usage: ":airfoil <query>",
+		category: "nav",
+		hasArgs: true,
+		argHint: "name fragment or id",
+		action: (args) => {
+			const query = args.join(" ").trim().toLowerCase();
+			if (!query) {
+				setStatusMessage("Usage: :airfoil <query>");
+				return;
+			}
+
+			const entries = getAirfoilDatabase();
+			if (entries.length === 0) {
+				setStatusMessage("Airfoil database not loaded");
+				return;
+			}
+
+			const exact = entries.find((entry) => entry.id.toLowerCase() === query);
+			const matches = exact
+				? [exact]
+				: entries.filter((entry) => {
+					const name = entry.name.toLowerCase();
+					const id = entry.id.toLowerCase();
+					return name.includes(query) || id.includes(query);
+				});
+
+			if (matches.length === 0) {
+				setStatusMessage(`No airfoil match: ${query}`);
+				return;
+			}
+
+			const selected = toAirfoil(matches[0]);
+			selectAirfoil(selected);
+			if (matches.length > 1) {
+				setStatusMessage(`Airfoil: ${selected.name} (${matches.length} matches, using first)`);
+			} else {
+				setStatusMessage(`Airfoil: ${selected.name}`);
+			}
+		},
+	},
+	{
+		name: "afnext",
+		aliases: ["nextaf"],
+		description: "Select next airfoil",
+		usage: ":afnext",
+		category: "nav",
+		action: () => {
+			const entries = getAirfoilDatabase();
+			if (entries.length === 0) {
+				setStatusMessage("Airfoil database not loaded");
+				return;
+			}
+
+			const currentId = state.selectedAirfoil?.id;
+			const currentIndex = currentId
+				? entries.findIndex((entry) => entry.id === currentId)
+				: -1;
+			const nextIndex = currentIndex >= 0
+				? (currentIndex + 1) % entries.length
+				: 0;
+			const selected = toAirfoil(entries[nextIndex]);
+			selectAirfoil(selected);
+			setStatusMessage(`Airfoil: ${selected.name}`);
+		},
+	},
+	{
+		name: "afprev",
+		aliases: ["prevaf"],
+		description: "Select previous airfoil",
+		usage: ":afprev",
+		category: "nav",
+		action: () => {
+			const entries = getAirfoilDatabase();
+			if (entries.length === 0) {
+				setStatusMessage("Airfoil database not loaded");
+				return;
+			}
+
+			const currentId = state.selectedAirfoil?.id;
+			const currentIndex = currentId
+				? entries.findIndex((entry) => entry.id === currentId)
+				: -1;
+			const prevIndex = currentIndex >= 0
+				? (currentIndex - 1 + entries.length) % entries.length
+				: entries.length - 1;
+			const selected = toAirfoil(entries[prevIndex]);
+			selectAirfoil(selected);
+			setStatusMessage(`Airfoil: ${selected.name}`);
+		},
 	},
 
 	// Analysis
@@ -348,6 +445,39 @@ const COMMANDS: CommandDef[] = [
 				default:
 					setStatusMessage(`Unknown: ${param}. Try: re|mach|ncrit|engine|viscous|alpha|cl|sweep|preset`);
 			}
+		},
+	},
+	{
+		name: "display",
+		aliases: ["view", "mode"],
+		description: "Set or cycle display mode",
+		usage: ":display [cycle|braille|line|halfblock|points|graphics|webgpu|block]",
+		category: "settings",
+		hasArgs: true,
+		argHint: "cycle|braille|line|halfblock|points|graphics|webgpu|block",
+		action: (args) => {
+			const sub = args[0]?.toLowerCase();
+			if (!sub || sub === "cycle" || sub === "next") {
+				cycleDisplayMode();
+				return;
+			}
+
+			const validModes = new Set([
+				"braille",
+				"line",
+				"halfblock",
+				"points",
+				"graphics",
+				"webgpu",
+				"block",
+			]);
+
+			if (!validModes.has(sub)) {
+				setStatusMessage("Display modes: cycle|braille|line|halfblock|points|graphics|webgpu|block");
+				return;
+			}
+
+			setDisplayMode(sub as typeof displayState.mode);
 		},
 	},
 	{
@@ -1328,6 +1458,14 @@ export function CommandMode(props: CommandModeProps) {
 		if (protocol === "iterm") return "graphics (iterm -> braille fallback)";
 		return "graphics (text fallback)";
 	});
+
+	const previewModeColor = createMemo(() => {
+		if (displayState.mode !== "graphics") return "#6b7280";
+		const protocol = previewProtocol();
+		if (protocol === "kitty") return "#22d3ee";
+		if (protocol === "sixel" || protocol === "iterm") return "#f59e0b";
+		return "#9ca3af";
+	});
 	
 	// Parse current input
 	const parsed = createMemo(() => parseInput(input()));
@@ -1468,6 +1606,50 @@ export function CommandMode(props: CommandModeProps) {
 	
 	// Keyboard handler - MUST consume all keys to prevent leaking to other views
 	useKeyboard((key) => {
+		// Command-mode-local shortcuts
+		if (key.ctrl && key.name === "v") {
+			cycleDisplayMode();
+			return;
+		}
+
+		if (key.ctrl && (key.name === "j" || key.name === "down")) {
+			const entries = getAirfoilDatabase();
+			if (entries.length === 0) {
+				setStatusMessage("Airfoil database not loaded");
+				return;
+			}
+
+			const currentId = state.selectedAirfoil?.id;
+			const currentIndex = currentId
+				? entries.findIndex((entry) => entry.id === currentId)
+				: -1;
+			const nextIndex = currentIndex >= 0 ? (currentIndex + 1) % entries.length : 0;
+			const selected = toAirfoil(entries[nextIndex]);
+			selectAirfoil(selected);
+			setStatusMessage(`Airfoil: ${selected.name}`);
+			return;
+		}
+
+		if (key.ctrl && (key.name === "k" || key.name === "up")) {
+			const entries = getAirfoilDatabase();
+			if (entries.length === 0) {
+				setStatusMessage("Airfoil database not loaded");
+				return;
+			}
+
+			const currentId = state.selectedAirfoil?.id;
+			const currentIndex = currentId
+				? entries.findIndex((entry) => entry.id === currentId)
+				: -1;
+			const prevIndex = currentIndex >= 0
+				? (currentIndex - 1 + entries.length) % entries.length
+				: entries.length - 1;
+			const selected = toAirfoil(entries[prevIndex]);
+			selectAirfoil(selected);
+			setStatusMessage(`Airfoil: ${selected.name}`);
+			return;
+		}
+
 		// Handle all navigation keys - consume them here
 		switch (key.name) {
 			case "escape":
@@ -1484,11 +1666,13 @@ export function CommandMode(props: CommandModeProps) {
 				
 			case "up":
 			case "k":
+				if (key.ctrl) return;
 				moveSelection(-1);
 				return;
 				
 			case "down":
 			case "j":
+				if (key.ctrl) return;
 				moveSelection(1);
 				return;
 				
@@ -1563,7 +1747,7 @@ export function CommandMode(props: CommandModeProps) {
 				justifyContent="space-between"
 			>
 				<text fg="#ffffff" attributes={TextAttributes.BOLD}>Command Mode</text>
-				<text fg="#e0e0ff">j/k:navigate  Tab:complete  Enter:run  Esc:close</text>
+				<text fg="#e0e0ff">j/k:navigate  Ctrl+J/K:airfoil  Ctrl+V:display  Tab:complete  Enter:run  Esc:close</text>
 			</box>
 			
 			{/* Input line */}
@@ -1591,21 +1775,30 @@ export function CommandMode(props: CommandModeProps) {
 				</Show>
 			</box>
 			
-			{/* Scroll up indicator */}
-			<Show when={canScrollUp()}>
-				<box height={1} paddingLeft={2} backgroundColor="#0f0f1f">
+			{/* Scroll up indicator (always reserved to keep preview position stable) */}
+			<box height={1} paddingLeft={2} backgroundColor="#0f0f1f">
+				<Show
+					when={canScrollUp()}
+					fallback={<text fg="#0f0f1f">{"  "}</text>}
+				>
 					<text fg="#6366f1">{"  ▲ more above"}</text>
-				</box>
-			</Show>
+				</Show>
+			</box>
 			
 			{/* Command list with category headers */}
-			<box flexDirection="column" paddingLeft={1} paddingRight={1} backgroundColor="#0f0f1f">
+			<box
+				flexDirection="column"
+				paddingLeft={1}
+				paddingRight={1}
+				backgroundColor="#0f0f1f"
+				height={VISIBLE_ROWS + 1}
+			>
 				<For each={visibleItems()}>
 					{(item) => {
 						if (item.type === "header") {
 							const catColor = CATEGORY_COLORS[item.category] || "#888888";
 							return (
-								<box height={1} paddingLeft={1} paddingTop={1}>
+								<box height={1} paddingLeft={1}>
 									<text fg={catColor} attributes={TextAttributes.BOLD}>
 										{"━━━ "}{item.label}{" ━━━"}
 									</text>
@@ -1651,12 +1844,15 @@ export function CommandMode(props: CommandModeProps) {
 				</Show>
 			</box>
 			
-			{/* Scroll down indicator */}
-			<Show when={canScrollDown()}>
-				<box height={1} paddingLeft={2} backgroundColor="#0f0f1f">
+			{/* Scroll down indicator (always reserved to keep preview position stable) */}
+			<box height={1} paddingLeft={2} backgroundColor="#0f0f1f">
+				<Show
+					when={canScrollDown()}
+					fallback={<text fg="#0f0f1f">{"  "}</text>}
+				>
 					<text fg="#6366f1">{"  ▼ more below"}</text>
-				</box>
-			</Show>
+				</Show>
+			</box>
 
 			{/* Airfoil preview area (uses remaining vertical space) */}
 			<box
@@ -1681,7 +1877,7 @@ export function CommandMode(props: CommandModeProps) {
 					<text fg="#34d399" attributes={TextAttributes.BOLD}>
 						Preview
 					</text>
-					<text fg="#6b7280">{previewModeLabel()}</text>
+					<text fg={previewModeColor()}>{previewModeLabel()}</text>
 				</box>
 
 				<Show
