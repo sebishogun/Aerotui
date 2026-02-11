@@ -201,25 +201,48 @@ bun run mcp          # Start MCP server
 
 ## Releasing
 
-The release workflow only runs when you push a version tag that matches `v*`.
+There are now three release paths, depending on how automated you want it.
+
+1) Fully automatic (local one-command, auto-increment + dispatch release)
 
 ```bash
-# 1) Merge the release branch to main first
-git checkout main
-git pull origin main
-
-# 2) Tag the main commit
-git tag v0.1.0
-git push origin v0.1.0
+bun run release:auto
 ```
 
-This triggers `.github/workflows/release.yml`, which builds and publishes binaries for Linux and Windows by default.
-
-If your repository has macOS runner access, you can also run the workflow manually with macOS enabled.
-Pass the release tag ref explicitly so artifacts attach to the correct tag:
+Useful flags:
 
 ```bash
-gh workflow run Release --ref v0.1.0 -f include_macos=true
+bun run release:auto --minor
+bun run release:auto --major
+bun run release:auto --tag v0.2.0
+bun run release:auto --dry-run
+```
+
+2) GitHub UI only (no local tag commands)
+
+- Go to **Actions** -> **Release Full (Auto Tag)** -> **Run workflow**
+- Choose bump type (`patch`/`minor`/`major`)
+- Leave `include_macos=true` for full cross-platform release
+
+This creates and pushes the next `vX.Y.Z` tag and then dispatches the `Release` workflow.
+
+3) Manual tag flow (traditional)
+
+The release workflow runs when you push a version tag that matches `v*`.
+
+```bash
+git checkout main
+git pull --ff-only origin main
+git tag -a v0.1.5 -m "AeroTUI v0.1.5"
+git push origin v0.1.5
+```
+
+This triggers `.github/workflows/release.yml`, which builds and publishes Linux/Windows binaries.
+
+To include macOS binaries for an existing tag, run:
+
+```bash
+gh workflow run Release --ref v0.1.5 -f include_macos=true
 ```
 
 ## Current Status
