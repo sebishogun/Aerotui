@@ -5,6 +5,12 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      include_macos:
+        description: "Include macOS binaries (requires macOS Actions runner support)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -13,6 +19,7 @@ jobs:
   build:
     name: Build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
+    if: ${{ !startsWith(matrix.os, 'macos') || (github.event_name == 'workflow_dispatch' && inputs.include_macos == 'true') }}
     strategy:
       matrix:
         include:
@@ -85,9 +92,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: |
-            artifacts/aerotui-linux-x64/aerotui-linux-x64
-            artifacts/aerotui-linux-arm64/aerotui-linux-arm64
-            artifacts/aerotui-darwin-x64/aerotui-darwin-x64
-            artifacts/aerotui-darwin-arm64/aerotui-darwin-arm64
-            artifacts/aerotui-windows-x64.exe/aerotui-windows-x64.exe
+          files: artifacts/**/*
