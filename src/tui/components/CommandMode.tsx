@@ -61,6 +61,7 @@ import {
 	renderKittyPositioned,
 } from "../../visualization/kitty-airfoil-renderer";
 import {
+	ensureDatabaseInitialized,
 	getAirfoilDatabase,
 	toAirfoil,
 	type AirfoilEntry,
@@ -1374,6 +1375,7 @@ export function CommandMode(props: CommandModeProps) {
 	const [history, setHistory] = createSignal<string[]>([]);
 	const [historyIndex, setHistoryIndex] = createSignal(-1);
 	const [error, setError] = createSignal<string | null>(null);
+	const [airfoilDbReadyTick, setAirfoilDbReadyTick] = createSignal(0);
 	const [previewLayoutTick, setPreviewLayoutTick] = createSignal(0);
 	const [previewTextSize, setPreviewTextSize] = createSignal({
 		width: 56,
@@ -1593,6 +1595,11 @@ export function CommandMode(props: CommandModeProps) {
 
 	const inputBody = createMemo(() => input().slice(1));
 
+	const airfoilEntries = createMemo(() => {
+		airfoilDbReadyTick();
+		return getAirfoilEntriesSafe();
+	});
+
 	const activeCommandToken = createMemo(() => {
 		const raw = inputBody();
 		if (!raw) return "";
@@ -1615,8 +1622,33 @@ export function CommandMode(props: CommandModeProps) {
 
 	const airfoilAutocompleteMatches = createMemo(() => {
 		if (!isAirfoilAutocompleteContext()) return [] as AirfoilEntry[];
-		const entries = getAirfoilEntriesSafe();
+		const entries = airfoilEntries();
 		return findAirfoilMatches(entries, airfoilQueryRaw(), 10);
+	});
+
+	const [airfoilSuggestionIndex, setAirfoilSuggestionIndex] = createSignal(0);
+
+	createEffect(() => {
+		airfoilQueryRaw();
+		setAirfoilSuggestionIndex(0);
+	});
+
+	createEffect(() => {
+		const matches = airfoilAutocompleteMatches();
+		const maxIndex = Math.max(0, matches.length - 1);
+		if (airfoilSuggestionIndex() > maxIndex) {
+			setAirfoilSuggestionIndex(maxIndex);
+		}
+	});
+
+	const showAirfoilSuggestions = createMemo(() => {
+		return isAirfoilAutocompleteContext() && normalizeAirfoilQuery(airfoilQueryRaw()).length > 0;
+	});
+
+	const selectedAirfoilSuggestion = createMemo(() => {
+		const matches = airfoilAutocompleteMatches();
+		if (matches.length === 0) return null;
+		return matches[Math.min(airfoilSuggestionIndex(), matches.length - 1)] ?? null;
 	});
 
 	const topAirfoilSuggestion = createMemo(() => {
@@ -1629,7 +1661,7 @@ export function CommandMode(props: CommandModeProps) {
 		const query = airfoilQueryRaw();
 		if (!normalizeAirfoilQuery(query)) return "";
 
-		const top = topAirfoilSuggestion();
+		const top = selectedAirfoilSuggestion() ?? topAirfoilSuggestion();
 		if (!top) return "";
 
 		return completionSuffix(query, top.name);
@@ -1644,7 +1676,8 @@ export function CommandMode(props: CommandModeProps) {
 
 		const matches = airfoilAutocompleteMatches();
 		if (matches.length === 0) return "No matches";
-		return `Tab: ${matches[0].name} (${matches.length} matches)`;
+		const active = selectedAirfoilSuggestion() ?? matches[0];
+		return `Tab: ${active.name} (${matches.length} matches)`;
 	});
 	
 	// Parse current input
@@ -1660,6 +1693,13 @@ export function CommandMode(props: CommandModeProps) {
 		}
 		// Otherwise filter by partial match
 		return filterCommands(command);
+	});
+
+	const commandOrSuggestionCountLabel = createMemo(() => {
+		if (showAirfoilSuggestions()) {
+			return `${airfoilAutocompleteMatches().length} airfoils`;
+		}
+		return `${filteredCommands().length} commands`;
 	});
 	
 	// Group filtered commands by category
@@ -1758,6 +1798,13 @@ export function CommandMode(props: CommandModeProps) {
 		const cmd = findCommand(command);
 		if (cmd) {
 			setError(null);
+			if (isAirfoilAutocompleteContext()) {
+				const suggestion = selectedAirfoilSuggestion();
+				if (suggestion) {
+					cmd.action([suggestion.name], props.onClose, props.onQuit);
+					return;
+				}
+			}
 			cmd.action(args, props.onClose, props.onQuit);
 		} else {
 			setError(`Unknown command: ${command}`);
@@ -1767,7 +1814,7 @@ export function CommandMode(props: CommandModeProps) {
 	// Tab completion
 	const applyCompletion = () => {
 		if (isAirfoilAutocompleteContext()) {
-			const suggestion = topAirfoilSuggestion();
+			const suggestion = selectedAirfoilSuggestion() ?? topAirfoilSuggestion();
 			if (suggestion) {
 				setInput(`:airfoil ${suggestion.name}`);
 				setError(null);
@@ -1860,16 +1907,37 @@ export function CommandMode(props: CommandModeProps) {
 				return;
 				
 			case "up":
-			case "k":
-				if (key.ctrl) return;
+				if (showAirfoilSuggestions()) {
+					setAirfoilSuggestionIndex((idx) => Math.max(0, idx - 1));
+					return;
+				}
 				moveSelection(-1);
 				return;
-				
+
 			case "down":
-			case "j":
-				if (key.ctrl) return;
+				if (showAirfoilSuggestions()) {
+					const matches = airfoilAutocompleteMatches();
+					setAirfoilSuggestionIndex((idx) => Math.min(matches.length - 1, idx + 1));
+					return;
+				}
 				moveSelection(1);
 				return;
+
+			case "k":
+				if (key.ctrl) return;
+				if (input() === ":" || input() === "") {
+					moveSelection(-1);
+					return;
+				}
+				break;
+				
+			case "j":
+				if (key.ctrl) return;
+				if (input() === ":" || input() === "") {
+					moveSelection(1);
+					return;
+				}
+				break;
 				
 			case "backspace":
 				if (input().length > 1) {
@@ -1906,6 +1974,15 @@ export function CommandMode(props: CommandModeProps) {
 		const list = flatList();
 		const firstCmdIdx = list.findIndex(item => item.type === "command");
 		if (firstCmdIdx >= 0) setSelectedIndex(firstCmdIdx);
+
+		void (async () => {
+			try {
+				await ensureDatabaseInitialized();
+				setAirfoilDbReadyTick((value) => value + 1);
+			} catch {
+				// Database may be unavailable in minimal/testing environments.
+			}
+		})();
 	});
 	
 	// Visible slice of the list
@@ -1916,8 +1993,8 @@ export function CommandMode(props: CommandModeProps) {
 	});
 	
 	// Check if we can scroll
-	const canScrollUp = () => scrollOffset() > 0;
-	const canScrollDown = () => scrollOffset() + visibleRows() < flatList().length;
+	const canScrollUp = () => !showAirfoilSuggestions() && scrollOffset() > 0;
+	const canScrollDown = () => !showAirfoilSuggestions() && scrollOffset() + visibleRows() < flatList().length;
 	
 	return (
 		<box
@@ -1942,7 +2019,7 @@ export function CommandMode(props: CommandModeProps) {
 				justifyContent="space-between"
 			>
 				<text fg="#ffffff" attributes={TextAttributes.BOLD}>Command Mode</text>
-				<text fg="#e0e0ff">j/k:navigate  Ctrl+J/K:airfoil  Ctrl+V:display  Tab:complete  Enter:run  Esc:close</text>
+				<text fg="#e0e0ff">↑/↓:navigate  Ctrl+J/K:airfoil  Ctrl+V:display  Tab:complete  Enter:run  Esc:close</text>
 			</box>
 			
 			{/* Input line */}
@@ -1992,54 +2069,91 @@ export function CommandMode(props: CommandModeProps) {
 				height={showPreviewPanel() ? visibleRows() + 1 : undefined}
 				flexGrow={showPreviewPanel() ? undefined : 1}
 			>
-				<For each={visibleItems()}>
-					{(item) => {
-						if (item.type === "header") {
-							const catColor = CATEGORY_COLORS[item.category] || "#888888";
+				<Show
+					when={showAirfoilSuggestions()}
+					fallback={
+						<>
+							<For each={visibleItems()}>
+								{(item) => {
+									if (item.type === "header") {
+										const catColor = CATEGORY_COLORS[item.category] || "#888888";
+										return (
+											<box height={1} paddingLeft={1}>
+												<text fg={catColor} attributes={TextAttributes.BOLD}>
+													{"━━━ "}{item.label}{" ━━━"}
+												</text>
+											</box>
+										);
+									}
+
+									const cmd = item.cmd;
+									const itemIndex = flatList().indexOf(item);
+									const isSelected = () => itemIndex === selectedIndex();
+									const catColor = CATEGORY_COLORS[cmd.category] || "#888888";
+
+									return (
+										<box
+											height={1}
+											paddingLeft={2}
+											paddingRight={1}
+											backgroundColor={isSelected() ? "#3730a3" : "transparent"}
+											flexDirection="row"
+											alignItems="center"
+										>
+											<text fg={isSelected() ? "#fbbf24" : "#4b5563"}>
+												{isSelected() ? "▸" : " "}
+											</text>
+											<text fg={isSelected() ? "#fbbf24" : catColor} attributes={isSelected() ? TextAttributes.BOLD : 0}>
+												{" :"}{cmd.name}
+											</text>
+											<Show when={cmd.aliases.length > 0 && cmd.aliases[0] !== cmd.name}>
+												<text fg={isSelected() ? "#a78bfa" : "#6b7280"}>{" "}:{cmd.aliases[0]}</text>
+											</Show>
+											<text fg={isSelected() ? "#818cf8" : "#4b5563"}>{" — "}</text>
+											<text fg={isSelected() ? "#e0e7ff" : "#9ca3af"}>{cmd.description}</text>
+											<box flexGrow={1} />
+										</box>
+									);
+								}}
+							</For>
+
+							<Show when={filteredCommands().length === 0}>
+								<box paddingLeft={2} paddingTop={1}>
+									<text fg="#6b7280">No matching commands</text>
+								</box>
+							</Show>
+						</>
+					}
+				>
+					<For each={airfoilAutocompleteMatches().slice(0, visibleRows())}>
+						{(entry, idx) => {
+							const isSelected = () => idx() === airfoilSuggestionIndex();
 							return (
-								<box height={1} paddingLeft={1}>
-									<text fg={catColor} attributes={TextAttributes.BOLD}>
-										{"━━━ "}{item.label}{" ━━━"}
+								<box
+									height={1}
+									paddingLeft={2}
+									paddingRight={1}
+									backgroundColor={isSelected() ? "#0d3b2e" : "transparent"}
+									flexDirection="row"
+									alignItems="center"
+								>
+									<text fg={isSelected() ? "#34d399" : "#4b5563"}>{isSelected() ? "▸" : " "}</text>
+									<text fg={isSelected() ? "#34d399" : "#9ca3af"} attributes={isSelected() ? TextAttributes.BOLD : TextAttributes.NONE}>
+										{entry.name}
 									</text>
+									<text fg="#4b5563">{"  ["}{entry.id}{"]"}</text>
 								</box>
 							);
-						}
-						
-						const cmd = item.cmd;
-						const itemIndex = flatList().indexOf(item);
-						const isSelected = () => itemIndex === selectedIndex();
-						const catColor = CATEGORY_COLORS[cmd.category] || "#888888";
-						
-						return (
-							<box
-								height={1}
-								paddingLeft={2}
-								paddingRight={1}
-								backgroundColor={isSelected() ? "#3730a3" : "transparent"}
-								flexDirection="row"
-								alignItems="center"
-							>
-								<text fg={isSelected() ? "#fbbf24" : "#4b5563"}>
-									{isSelected() ? "▸" : " "}
-								</text>
-								<text fg={isSelected() ? "#fbbf24" : catColor} attributes={isSelected() ? TextAttributes.BOLD : 0}>
-									{" :"}{cmd.name}
-								</text>
-								<Show when={cmd.aliases.length > 0 && cmd.aliases[0] !== cmd.name}>
-									<text fg={isSelected() ? "#a78bfa" : "#6b7280"}>{" "}:{cmd.aliases[0]}</text>
-								</Show>
-								<text fg={isSelected() ? "#818cf8" : "#4b5563"}>{" — "}</text>
-								<text fg={isSelected() ? "#e0e7ff" : "#9ca3af"}>{cmd.description}</text>
-								<box flexGrow={1} />
-							</box>
-						);
-					}}
-				</For>
-				
-				<Show when={filteredCommands().length === 0}>
-					<box paddingLeft={2} paddingTop={1}>
-						<text fg="#6b7280">No matching commands</text>
-					</box>
+						}}
+					</For>
+
+					<Show when={airfoilAutocompleteMatches().length > visibleRows()}>
+						<box height={1} paddingLeft={2}>
+							<text fg="#6b7280">...
+								 {airfoilAutocompleteMatches().length - visibleRows()} more matches
+							</text>
+						</box>
+					</Show>
 				</Show>
 			</box>
 			
@@ -2125,7 +2239,7 @@ export function CommandMode(props: CommandModeProps) {
 						<text fg="#c084fc">│ {state.comparisonPolars.length} comparing</text>
 					</Show>
 				</box>
-				<text fg="#6b7280">{filteredCommands().length} commands │ Re={state.analysisSettings.Re >= 1e6 ? `${(state.analysisSettings.Re/1e6).toFixed(1)}M` : `${(state.analysisSettings.Re/1e3).toFixed(0)}k`}</text>
+				<text fg="#6b7280">{commandOrSuggestionCountLabel()} │ Re={state.analysisSettings.Re >= 1e6 ? `${(state.analysisSettings.Re/1e6).toFixed(1)}M` : `${(state.analysisSettings.Re/1e3).toFixed(0)}k`}</text>
 			</box>
 		</box>
 	);
