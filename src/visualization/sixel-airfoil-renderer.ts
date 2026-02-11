@@ -7,7 +7,7 @@
 
 import { image2sixel } from "sixel";
 import type { AirfoilCoordinates } from "../core/types";
-import { interpolateArcLength } from "./webgpu-airfoil-renderer";
+import { interpolateArcLength } from "./airfoil-interpolation";
 
 // =============================================================================
 // Types
