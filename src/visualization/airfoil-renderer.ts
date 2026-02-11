@@ -11,7 +11,7 @@ import type { AirfoilCoordinates } from "../core/types";
 import {
 	interpolateAdaptive,
 	interpolateArcLength,
-} from "./webgpu-airfoil-renderer";
+} from "./airfoil-interpolation";
 
 // =============================================================================
 // Types
@@ -924,15 +924,13 @@ export function renderComparison(
 // Export
 // =============================================================================
 
-// Re-export WebGPU utilities
+// Re-export interpolation utilities
 export {
-	checkWebGPUAvailable,
-	renderWebGPU,
-	shouldUseWebGPU,
-	getWebGPUStatus,
 	interpolateArcLength,
 	interpolateAdaptive,
-} from "./webgpu-airfoil-renderer";
+	computeArcLengths,
+	computeCurvature,
+} from "./airfoil-interpolation";
 
 export default {
 	renderAirfoil,
