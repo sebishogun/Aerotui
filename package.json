@@ -28,7 +28,10 @@
     "test": "bun test",
     "lint": "bunx biome check .",
     "format": "bunx biome format --write .",
-    "typecheck": "bunx tsc --noEmit"
+    "typecheck": "bunx tsc --noEmit",
+    "release:auto": "bun run scripts/release-auto.ts",
+    "release:auto:minor": "bun run scripts/release-auto.ts --minor",
+    "release:auto:major": "bun run scripts/release-auto.ts --major"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.71.2",
