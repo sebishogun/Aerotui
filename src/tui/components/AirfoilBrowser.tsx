@@ -198,9 +198,7 @@ export function AirfoilBrowser() {
 				if (lockedAirfoilId() !== selectedId) {
 					setLockedAirfoilId(selectedId);
 				}
-				if (selectedIndex() !== visibleIndex) {
-					setSelectedIndex(visibleIndex);
-				}
+				setSelectedIndex(visibleIndex);
 			});
 			return;
 		}
