@@ -14,7 +14,7 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard, useRenderer } from "@opentui/solid";
+import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/solid";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { type EngineType, PANEL_PRESETS, type PanelPreset } from "../../core/types";
 import {
@@ -1225,6 +1225,14 @@ function findCommand(name: string): CommandDef | undefined {
 // How many command rows visible at once
 const VISIBLE_ROWS = 10;
 
+// Command preview visibility thresholds (terminal cells)
+const MIN_PREVIEW_TERMINAL_WIDTH = 110;
+const MIN_PREVIEW_TERMINAL_HEIGHT = 34;
+
+// Minimum box size for Kitty overlay (terminal cells)
+const MIN_KITTY_PREVIEW_WIDTH_CELLS = 36;
+const MIN_KITTY_PREVIEW_HEIGHT_CELLS = 10;
+
 // Kitty image IDs for command preview overlays
 let kittyCommandPreviewImageIdCounter = 40000;
 
@@ -1286,6 +1294,7 @@ interface CommandModeProps {
 
 export function CommandMode(props: CommandModeProps) {
 	const renderer = useRenderer();
+	const terminalDimensions = useTerminalDimensions();
 	const [input, setInput] = createSignal("");
 	const [selectedIndex, setSelectedIndex] = createSignal(0);
 	const [scrollOffset, setScrollOffset] = createSignal(0);
@@ -1299,6 +1308,14 @@ export function CommandMode(props: CommandModeProps) {
 	});
 	let activeKittyPreviewImageId: number | null = null;
 	let kittyWriteTimer: ReturnType<typeof setTimeout> | undefined;
+
+	const showPreviewPanel = createMemo(() => {
+		const dims = terminalDimensions();
+		return (
+			dims.width >= MIN_PREVIEW_TERMINAL_WIDTH
+			&& dims.height >= MIN_PREVIEW_TERMINAL_HEIGHT
+		);
+	});
 
 	const previewAirfoil = createMemo(() => state.selectedAirfoil);
 	const previewProtocol = createMemo(() => {
@@ -1319,10 +1336,12 @@ export function CommandMode(props: CommandModeProps) {
 
 	createEffect(() => {
 		previewLayoutTick();
+		showPreviewPanel();
 		const mode = displayState.mode;
 		const protocol = mode === "graphics" ? getProtocol() : "none";
 		const coords = previewAirfoil()?.coordinates;
 		const shouldUseKittyOverlay =
+			showPreviewPanel() &&
 			state.commandModeOpen &&
 			mode === "graphics" &&
 			protocol === "kitty" &&
@@ -1347,10 +1366,21 @@ export function CommandMode(props: CommandModeProps) {
 			return;
 		}
 
+		if (
+			previewBox.width < MIN_KITTY_PREVIEW_WIDTH_CELLS
+			|| previewBox.height < MIN_KITTY_PREVIEW_HEIGHT_CELLS
+		) {
+			if (activeKittyPreviewImageId !== null) {
+				writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
+				activeKittyPreviewImageId = null;
+			}
+			return;
+		}
+
 		const contentCol = previewBox.x + 3;
-		const contentRow = previewBox.y + 2;
+		const contentRow = previewBox.y + 3;
 		const contentWidthCells = Math.max(8, previewBox.width - 6);
-		const contentHeightCells = Math.max(6, previewBox.height - 4);
+		const contentHeightCells = Math.max(4, previewBox.height - 6);
 
 		const resolution = renderer.resolution;
 		const cellPixelWidth = resolution
@@ -1382,7 +1412,7 @@ export function CommandMode(props: CommandModeProps) {
 			lineWidth: 3,
 			interpolationPoints: 1200,
 			imageId,
-			zIndex: 10,
+			zIndex: -5,
 		});
 
 		kittyCommandPreviewImageIdCounter =
@@ -1417,6 +1447,8 @@ export function CommandMode(props: CommandModeProps) {
 	});
 
 	const previewLines = createMemo(() => {
+		if (!showPreviewPanel()) return [];
+
 		const a = previewAirfoil();
 		if (!a?.coordinates) {
 			return ["", "  No airfoil selected", "  Pick an airfoil in [1] Airfoils tab", ""];
@@ -1514,6 +1546,11 @@ export function CommandMode(props: CommandModeProps) {
 		}
 		return items;
 	});
+
+	const visibleRows = createMemo(() => {
+		if (showPreviewPanel()) return VISIBLE_ROWS;
+		return 24;
+	});
 	
 	// Currently selected command (skip headers)
 	const selectedCommand = createMemo(() => {
@@ -1535,9 +1572,10 @@ export function CommandMode(props: CommandModeProps) {
 	
 	// Keep scroll in sync with selection
 	const updateScroll = (newIndex: number) => {
-		const halfVisible = Math.floor(VISIBLE_ROWS / 2);
+		const rowCount = visibleRows();
+		const halfVisible = Math.floor(rowCount / 2);
 		let newOffset = Math.max(0, newIndex - halfVisible);
-		const maxOffset = Math.max(0, flatList().length - VISIBLE_ROWS);
+		const maxOffset = Math.max(0, flatList().length - rowCount);
 		newOffset = Math.min(newOffset, maxOffset);
 		setScrollOffset(newOffset);
 	};
@@ -1717,12 +1755,12 @@ export function CommandMode(props: CommandModeProps) {
 	const visibleItems = createMemo(() => {
 		const list = flatList();
 		const start = scrollOffset();
-		return list.slice(start, start + VISIBLE_ROWS);
+		return list.slice(start, start + visibleRows());
 	});
 	
 	// Check if we can scroll
 	const canScrollUp = () => scrollOffset() > 0;
-	const canScrollDown = () => scrollOffset() + VISIBLE_ROWS < flatList().length;
+	const canScrollDown = () => scrollOffset() + visibleRows() < flatList().length;
 	
 	return (
 		<box
@@ -1791,7 +1829,8 @@ export function CommandMode(props: CommandModeProps) {
 				paddingLeft={1}
 				paddingRight={1}
 				backgroundColor="#0f0f1f"
-				height={VISIBLE_ROWS + 1}
+				height={showPreviewPanel() ? visibleRows() + 1 : undefined}
+				flexGrow={showPreviewPanel() ? undefined : 1}
 			>
 				<For each={visibleItems()}>
 					{(item) => {
@@ -1854,49 +1893,51 @@ export function CommandMode(props: CommandModeProps) {
 				</Show>
 			</box>
 
-			{/* Airfoil preview area (uses remaining vertical space) */}
-			<box
-				id="command-preview-box"
-				flexGrow={1}
-				border
-				borderColor="#2b2b45"
-				marginLeft={1}
-				marginRight={1}
-				marginTop={1}
-				paddingLeft={1}
-				paddingRight={1}
-				overflow="hidden"
-				onSizeChange={() => setPreviewLayoutTick((value) => value + 1)}
-			>
+			{/* Airfoil preview area (uses remaining vertical space when terminal allows) */}
+			<Show when={showPreviewPanel()}>
 				<box
-					height={1}
-					paddingTop={0}
-					flexDirection="row"
-					justifyContent="space-between"
+					id="command-preview-box"
+					flexGrow={1}
+					border
+					borderColor="#2b2b45"
+					marginLeft={1}
+					marginRight={1}
+					marginTop={1}
+					paddingLeft={1}
+					paddingRight={1}
+					overflow="hidden"
+					onSizeChange={() => setPreviewLayoutTick((value) => value + 1)}
 				>
-					<text fg="#34d399" attributes={TextAttributes.BOLD}>
-						Preview
-					</text>
-					<text fg={previewModeColor()}>{previewModeLabel()}</text>
-				</box>
-
-				<Show
-					when={previewAirfoil()?.coordinates}
-					fallback={
-						<box flexGrow={1} justifyContent="center" alignItems="center">
-							<text fg="#6b7280">
-								Select an airfoil in [1] Airfoils to preview here
-							</text>
-						</box>
-					}
-				>
-					<box flexDirection="column" flexGrow={1} overflow="hidden">
-						<For each={previewLines()}>
-							{(line) => <text fg="#00ff88">{line}</text>}
-						</For>
+					<box
+						height={1}
+						paddingTop={0}
+						flexDirection="row"
+						justifyContent="space-between"
+					>
+						<text fg="#34d399" attributes={TextAttributes.BOLD}>
+							Preview
+						</text>
+						<text fg={previewModeColor()}>{previewModeLabel()}</text>
 					</box>
-				</Show>
-			</box>
+
+					<Show
+						when={previewAirfoil()?.coordinates}
+						fallback={
+							<box flexGrow={1} justifyContent="center" alignItems="center">
+								<text fg="#6b7280">
+									Select an airfoil in [1] Airfoils to preview here
+								</text>
+							</box>
+						}
+					>
+						<box flexDirection="column" flexGrow={1} overflow="hidden">
+							<For each={previewLines()}>
+								{(line) => <text fg="#00ff88">{line}</text>}
+							</For>
+						</box>
+					</Show>
+				</box>
+			</Show>
 
 			{/* Footer with context */}
 			<box
