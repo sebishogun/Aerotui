@@ -152,6 +152,7 @@ async function querySixelSupport(): Promise<boolean> {
 			// Send DA1 query
 			process.stdout.write("\x1b[c");
 		} catch {
+			/* stdin raw mode or DA1 query failed — terminal doesn't support sixel probing */
 			cleanup();
 			resolve(false);
 		}
@@ -205,6 +206,7 @@ async function queryKittySupport(): Promise<boolean> {
 			// AAAA is base64 for a single black pixel (3 bytes)
 			process.stdout.write("\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\");
 		} catch {
+			/* stdin raw mode or Kitty graphics query failed — terminal doesn't support probing */
 			cleanup();
 			resolve(false);
 		}

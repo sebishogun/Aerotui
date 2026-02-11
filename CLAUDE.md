@@ -393,10 +393,10 @@ aerotui batch polar "NACA 0012" "e423" -r 1e6 --json
 
 **OpenTUI** is a TypeScript library for building Terminal User Interfaces (TUIs), created by [SST](https://github.com/sst/opentui). It's the foundational TUI framework for [opencode](https://opencode.ai) and [terminal.shop](https://terminal.shop).
 
-**Installation Locations on this machine:**
-- **Source Repository:** `/home/sebishogun/opentui`
-- **Learning Project:** `/home/sebishogun/opentui-ts-learning`
-- **Go Module Cache:** `/home/sebishogun/go/pkg/mod/github.com/sst/opentui@v0.1.60`
+**Reference Locations (adjust to your system):**
+- **Source Repository:** `~/opentui` (clone from https://github.com/sst/opentui)
+- **Learning Project:** `~/opentui-ts-learning`
+- **Go Module Cache:** `~/go/pkg/mod/github.com/sst/opentui@v0.1.60`
 - **System Library:** `/usr/local/lib/libopentui.so`
 
 ---
@@ -570,7 +570,7 @@ render(FilterList)
 
 ## Autocomplete/Search UI Pattern
 
-From `/home/sebishogun/opentui/packages/solid/examples/components/autocomplete-demo.tsx`:
+From `~/opentui/packages/solid/examples/components/autocomplete-demo.tsx`:
 
 ```tsx
 const AutocompleteDemo = () => {
@@ -721,11 +721,11 @@ const styledText = t`${bold("Important")} ${fg("#FF0000")("red")} ${bg("#00FF00"
 
 ```bash
 # From the opentui repo
-cd /home/sebishogun/opentui/packages/core
+cd ~/opentui/packages/core
 bun run src/examples/index.ts
 
 # Or run the learning project
-cd /home/sebishogun/opentui-ts-learning
+cd ~/opentui-ts-learning
 bun index.tsx
 ```
 
@@ -735,11 +735,11 @@ bun index.tsx
 
 | File | Description |
 |------|-------------|
-| `/home/sebishogun/opentui/packages/core/docs/getting-started.md` | Full API guide |
-| `/home/sebishogun/opentui/packages/core/docs/development.md` | Development setup |
-| `/home/sebishogun/opentui/packages/core/docs/env-vars.md` | Environment variables |
-| `/home/sebishogun/opentui/packages/react/README.md` | Complete React documentation with all components |
-| `/home/sebishogun/opentui/packages/solid/README.md` | SolidJS setup |
+| `~/opentui/packages/core/docs/getting-started.md` | Full API guide |
+| `~/opentui/packages/core/docs/development.md` | Development setup |
+| `~/opentui/packages/core/docs/env-vars.md` | Environment variables |
+| `~/opentui/packages/react/README.md` | Complete React documentation with all components |
+| `~/opentui/packages/solid/README.md` | SolidJS setup |
 
 ---
 
@@ -747,13 +747,13 @@ bun index.tsx
 
 | File | Description |
 |------|-------------|
-| `/home/sebishogun/opentui/packages/core/src/examples/index.ts` | Main example selector with 50+ demos |
-| `/home/sebishogun/opentui/packages/core/src/examples/select-demo.ts` | SelectRenderable demo |
-| `/home/sebishogun/opentui/packages/core/src/examples/input-demo.ts` | InputRenderable with focus navigation |
-| `/home/sebishogun/opentui/packages/core/src/examples/scroll-example.ts` | ScrollBox with 1000 items |
-| `/home/sebishogun/opentui/packages/solid/examples/components/autocomplete-demo.tsx` | Autocomplete with search |
-| `/home/sebishogun/opentui/packages/solid/examples/repro-filter-list.tsx` | Filter list pattern |
-| `/home/sebishogun/opentui-ts-learning/index.tsx` | Comprehensive learning tutorial |
+| `~/opentui/packages/core/src/examples/index.ts` | Main example selector with 50+ demos |
+| `~/opentui/packages/core/src/examples/select-demo.ts` | SelectRenderable demo |
+| `~/opentui/packages/core/src/examples/input-demo.ts` | InputRenderable with focus navigation |
+| `~/opentui/packages/core/src/examples/scroll-example.ts` | ScrollBox with 1000 items |
+| `~/opentui/packages/solid/examples/components/autocomplete-demo.tsx` | Autocomplete with search |
+| `~/opentui/packages/solid/examples/repro-filter-list.tsx` | Filter list pattern |
+| `~/opentui-ts-learning/index.tsx` | Comprehensive learning tutorial |
 
 ---
 
@@ -761,8 +761,8 @@ bun index.tsx
 
 | File | Description |
 |------|-------------|
-| `/home/sebishogun/opentui/packages/core/src/Renderable.ts` | Base Renderable class with Yoga layout |
-| `/home/sebishogun/opentui/packages/core/src/renderables/Select.ts` | SelectRenderable implementation |
-| `/home/sebishogun/opentui/packages/core/src/renderables/Input.ts` | InputRenderable implementation |
-| `/home/sebishogun/opentui/packages/core/src/renderables/ScrollBox.ts` | ScrollBox implementation |
-| `/home/sebishogun/opentui/packages/core/src/renderables/Box.ts` | BoxRenderable implementation |
+| `~/opentui/packages/core/src/Renderable.ts` | Base Renderable class with Yoga layout |
+| `~/opentui/packages/core/src/renderables/Select.ts` | SelectRenderable implementation |
+| `~/opentui/packages/core/src/renderables/Input.ts` | InputRenderable implementation |
+| `~/opentui/packages/core/src/renderables/ScrollBox.ts` | ScrollBox implementation |
+| `~/opentui/packages/core/src/renderables/Box.ts` | BoxRenderable implementation |

@@ -139,7 +139,7 @@ export class XfoilWrapper {
 					return result.stdout.toString().trim() || loc;
 				}
 			} catch {
-				// Try next location
+				/* `which` failed for this location — try next one */
 			}
 		}
 
@@ -521,7 +521,7 @@ export class XfoilWrapper {
 		try {
 			unlinkSync(dumpFile);
 		} catch {
-			// Ignore cleanup errors
+			/* temp dump file cleanup is best-effort — OS will reclaim on reboot */
 		}
 
 		return blData;
@@ -864,7 +864,7 @@ export class XfoilWrapper {
 		try {
 			unlinkSync(outputFile);
 		} catch {
-			// Ignore
+			/* temp output file cleanup is best-effort */
 		}
 
 		return {
@@ -927,7 +927,7 @@ export class XfoilWrapper {
 		try {
 			unlinkSync(outputFile);
 		} catch {
-			// Ignore
+			/* temp output file cleanup is best-effort */
 		}
 
 		return {

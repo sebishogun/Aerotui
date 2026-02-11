@@ -198,7 +198,9 @@ function detectDistro(): string | undefined {
 				if (id.includes("fedora") || id.includes("rhel") || id.includes("centos") || id.includes("rocky") || id.includes("alma")) return "fedora";
 				return id;
 			}
-		} catch {}
+		} catch {
+			/* /etc/os-release unreadable — fall back to package manager detection below */
+		}
 	}
 
 	// Fallback: check for package managers

@@ -127,8 +127,8 @@ export function detectPlatform(): PlatformInfo {
 				info.distro = "fedora";
 				info.packageManager = "dnf";
 			}
-		} catch {
-			// Unable to detect distro
+	} catch {
+			/* /etc/os-release unreadable — distro detection falls back to package manager checks */
 		}
 	} else if (os === "macos") {
 		if (spawnSync("which", ["brew"], { encoding: "utf-8" }).status === 0) {
@@ -171,8 +171,8 @@ export function findCompatiblePython(): CompatiblePython | null {
 						}
 					}
 				}
-			} catch {
-				// Continue to next source
+		} catch {
+				/* mise versions dir unreadable — try next Python source */
 			}
 		}
 	}
@@ -191,8 +191,8 @@ export function findCompatiblePython(): CompatiblePython | null {
 						}
 					}
 				}
-			} catch {
-				// Continue to next source
+		} catch {
+				/* pyenv versions dir unreadable — try system Python */
 			}
 		}
 	}
@@ -492,8 +492,8 @@ export class VSPInstaller {
 				try {
 					const { symlinkSync } = await import("node:fs");
 					symlinkSync(srcPath, linkPath);
-				} catch {
-					// Fallback to copy if symlink fails
+			} catch {
+					/* symlink creation failed (permissions, filesystem) — fallback to file copy */
 					spawnSync("cp", [srcPath, linkPath]);
 					chmodSync(linkPath, 0o755);
 				}

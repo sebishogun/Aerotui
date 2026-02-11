@@ -107,7 +107,7 @@ export function closeDatabase(): void {
 		try {
 			_db.run("PRAGMA wal_checkpoint(TRUNCATE)");
 		} catch {
-			// Ignore checkpoint errors
+			/* WAL checkpoint on shutdown is best-effort — database remains consistent without it */
 		}
 		_db.close();
 		_db = null;
@@ -184,7 +184,7 @@ export function getDatabaseInfo(): {
 		const file = Bun.file(path);
 		sizeBytes = file.size;
 	} catch {
-		// File may not exist yet
+		/* database file may not exist yet on first run — sizeBytes stays 0 */
 	}
 
 	// Get WAL mode

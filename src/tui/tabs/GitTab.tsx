@@ -122,6 +122,7 @@ function getGitStatus(workspacePath: string): GitStatus {
 				staged.length > 0 || modified.length > 0 || untracked.length > 0,
 		};
 	} catch {
+		/* git commands failed (not a repo, git not installed, etc.) — return default empty status */
 		return defaultStatus;
 	}
 }
@@ -131,6 +132,7 @@ function initGitRepo(workspacePath: string): boolean {
 		const result = spawnSync("git", ["init"], { cwd: workspacePath });
 		return result.status === 0;
 	} catch {
+		/* git init failed — likely permissions issue or invalid path */
 		return false;
 	}
 }
@@ -199,6 +201,7 @@ function checkLazygitInstalled(): boolean {
 		const result = spawnSync("which", ["lazygit"]);
 		return result.status === 0;
 	} catch {
+		/* `which lazygit` command failed — treat as not installed */
 		return false;
 	}
 }

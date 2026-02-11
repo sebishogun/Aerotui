@@ -41,6 +41,7 @@ async function whichCommand(command: string): Promise<string | null> {
 		}
 		return null;
 	} catch {
+		/* command lookup failed (not in PATH, spawn error) — treat as not found */
 		return null;
 	}
 }
@@ -63,6 +64,7 @@ async function getVersion(command: string): Promise<string | null> {
 		}
 		return null;
 	} catch {
+		/* version command failed or timed out — version unknown */
 		return null;
 	}
 }

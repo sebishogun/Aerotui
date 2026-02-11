@@ -989,8 +989,9 @@ export function ChatTab() {
 		try {
 			const sessions = chatDB.listSessions();
 			setStoredSessions(sessions);
-		} catch {
-			// Ignore errors
+		} catch (err) {
+			/* session list load failure is non-fatal — UI shows empty list */
+			console.error("Failed to load stored chat sessions:", err);
 		}
 	};
 
@@ -1017,7 +1018,7 @@ export function ChatTab() {
 			chatDB.updateSessionName(sessionId, name);
 			loadStoredSessions(); // Refresh list
 		} catch {
-			// Ignore naming errors
+			/* auto-naming is best-effort — fallback name is already set by generateChatName */
 		}
 	};
 
@@ -1345,7 +1346,7 @@ export function ChatTab() {
 				setStatusMessage(`Launched ${getToolDisplayName(tool)} in ${cwd}`);
 				return;
 			} catch {
-				// Fall through to other options
+				/* default terminal launch failed — fall through to try other terminal emulators */
 			}
 		}
 
@@ -1380,7 +1381,7 @@ export function ChatTab() {
 				setStatusMessage(`Launched ${getToolDisplayName(tool)} in new terminal`);
 				return;
 			} catch {
-				// try next terminal emulator
+				/* this terminal emulator failed or not found — try next one in list */
 			}
 		}
 

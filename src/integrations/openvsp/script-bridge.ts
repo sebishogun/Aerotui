@@ -102,9 +102,11 @@ export class VSPScriptBridge {
 
 			proc.on("close", (code) => {
 				// Clean up script file
-				try {
+			try {
 					unlinkSync(scriptPath);
-				} catch {}
+				} catch {
+					/* temp script cleanup is best-effort — won't affect results */
+				}
 
 				// vspscript returns various exit codes even on success
 				// Check output for success indicators rather than just exit code

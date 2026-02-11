@@ -132,7 +132,7 @@ export class ChatHistoryDB {
 				return; // Schema is up to date
 			}
 		} catch {
-			// Table doesn't exist, create schema
+			/* schema_version table doesn't exist yet — proceed to create full schema below */
 		}
 
 		// Apply schema

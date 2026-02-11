@@ -271,6 +271,7 @@ function generateNACA(digits: string): Airfoil | null {
 		if (digits.length === 5) return generateNACA5(digits);
 		return null;
 	} catch {
+		/* NACA generation can fail for invalid digit combinations — return null to signal failure */
 		return null;
 	}
 }
