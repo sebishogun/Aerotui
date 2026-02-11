@@ -2,7 +2,7 @@
 
 > Terminal User Interface for aerodynamic analysis -- XFOIL, NeuralFoil, and OpenVSP with AI-powered tooling.
 
-![Latest Release](https://img.shields.io/github/v/release/sebishogun/Aerotui?display_name=tag&sort=semver)
+**Latest release:** [GitHub Releases](https://github.com/sebishogun/Aerotui/releases/latest)
 
 ![AeroTUI Airfoils tab with Kitty graphics preview](docs/assets/screenshots/airfoils-browser-kitty.png)
 
@@ -268,7 +268,7 @@ gh workflow run Release --ref vX.Y.Z \
 
 ## Current Status
 
-**Latest release:** ![Latest Release](https://img.shields.io/github/v/release/sebishogun/Aerotui?display_name=tag&sort=semver)
+**Latest release:** [GitHub Releases](https://github.com/sebishogun/Aerotui/releases/latest)
 
 ### What Works
 
