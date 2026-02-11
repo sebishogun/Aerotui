@@ -2,25 +2,7 @@
 
 > Terminal User Interface for aerodynamic analysis -- XFOIL, NeuralFoil, and OpenVSP with AI-powered tooling.
 
-```
- ┌─ AeroTUI ─────────────────────────────────────────────────────────────────┐
- │ [1] Airfoils  [2] Analysis  [3] Design  [4] Vault  [5] VSP  [6] Git  [7] Chat │
- ├────────────────────┬──────────────────────────────────────────────────────┤
- │  Browser           │  Clark Y                                            │
- │                    │                                                     │
- │  / to search...    │      ╭───────────────────────╮                      │
- │                    │   ──╴│  Kitty/Sixel preview   │╶──                  │
- │ ▸ Clark Y [cl]     │      ╰───────────────────────╯                      │
- │   Eppler 387       │                                                     │
- │   Gottingen 535    │  Re=1.0M  CL=0.821  CD=0.0091  L/D=90.2            │
- │   HQ 3.0/12       │                                                     │
- │   NACA 0006        ├─────────────────────────────────────────────────────┤
- │   NACA 0009        │  Quick Info                                         │
- │   NACA 0012        │  t/c=11.7%  camber=3.4%  LE radius=1.8%            │
- ├────────────────────┴─────────────────────────────────────────────────────┤
- │ : analyze alpha=-5:15:0.5 Re=1e6                                  [ESC] │
- └──────────────────────────────────────────────────────────────────────────┘
-```
+![AeroTUI Airfoils tab with Kitty graphics preview](docs/assets/screenshots/airfoils-browser-kitty.png)
 
 ## What It Does
 
@@ -46,6 +28,32 @@ AeroTUI is a lazygit-style terminal application for airfoil analysis and design.
 - **Vim-style UX**: `j/k` navigation, `/` search, `:` command palette, `?` help, `Tab` to switch panels
 - **CLI mode**: headless analysis without TUI (`aerotui analyze naca2412 --alpha 5 --Re 1e6`)
 - **Standalone binary**: single-file compiled binary via `bun build --compile`
+
+## Screenshots
+
+### Airfoils Browser + Kitty Preview
+
+![Airfoils browser and real-time Kitty-rendered airfoil preview](docs/assets/screenshots/airfoils-browser-kitty.png)
+
+### Command Palette
+
+![Command mode palette with searchable commands](docs/assets/screenshots/command-mode-palette.png)
+
+### Contextual Help Overlay
+
+![Help overlay with navigation and keybindings](docs/assets/screenshots/help-overlay-navigation.png)
+
+### Design Tab (GDES-style Editing)
+
+![Design tab with modified airfoil preview and GDES controls](docs/assets/screenshots/design-gdes-preview.png)
+
+### XFOIL Polar Panels
+
+![XFOIL polar panel view integrated in AeroTUI](docs/assets/screenshots/analysis-polar-panels.png)
+
+### XFOIL VPLO Overlay
+
+![XFOIL VPLO-style visualization overlay from Analysis tab](docs/assets/screenshots/analysis-vplo-overlay.png)
 
 ## Install
 
@@ -215,6 +223,7 @@ Useful flags:
 bun run release:auto --minor
 bun run release:auto --major
 bun run release:auto --tag v0.2.0
+bun run release:auto --name "AeroTUI v0.2.0" --notes-file docs/release-notes/v0.2.0.md
 bun run release:auto --dry-run
 ```
 
@@ -223,6 +232,7 @@ bun run release:auto --dry-run
 - Go to **Actions** -> **Release Full (Auto Tag)** -> **Run workflow**
 - Choose bump type (`patch`/`minor`/`major`)
 - Leave `include_macos=true` for full cross-platform release
+- Optional: set `release_name` and `release_notes` (supports `{tag}` placeholder)
 
 This creates and pushes the next `vX.Y.Z` tag and then dispatches the `Release` workflow.
 
@@ -243,6 +253,15 @@ To include macOS binaries for an existing tag, run:
 
 ```bash
 gh workflow run Release --ref v0.1.5 -f include_macos=true
+```
+
+To set custom release title and description from CLI:
+
+```bash
+gh workflow run Release --ref v0.1.5 \
+  -f include_macos=true \
+  -f release_name="AeroTUI v0.1.5" \
+  -f release_notes="Patch release with cross-platform binary and release workflow fixes"
 ```
 
 ## Current Status
