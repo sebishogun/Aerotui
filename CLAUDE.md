@@ -300,7 +300,7 @@ OpenVSP GUI crashes on Wayland with `libdecor-gtk` error. **Fix:** Set `FLTK_BAC
 
 OpenVSP requires `libcminpack.so.1`. Install via `yay -S cminpack` (Arch) and ensure `~/.local/lib` is in `LD_LIBRARY_PATH`.
 
-See `docs/OPENVSP_WAYLAND_BUG.md` for full details.
+See `docs/guides/OPENVSP_WAYLAND_BUG.md` for full details.
 
 ---
 
