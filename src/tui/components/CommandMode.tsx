@@ -14,8 +14,8 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard } from "@opentui/solid";
-import { For, Show, createMemo, createSignal, onMount } from "solid-js";
+import { useKeyboard, useRenderer } from "@opentui/solid";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { type EngineType, PANEL_PRESETS, type PanelPreset } from "../../core/types";
 import {
 	addPolarToComparison,
@@ -41,6 +41,7 @@ import {
 	state,
 	toggleBatchMode,
 } from "../stores/appStore";
+import { displayState } from "../stores/appStore";
 import {
 	closeXfoilGraphics,
 	getLastActiveGraphics,
@@ -50,6 +51,12 @@ import {
 	XFOIL_PLOT_LABELS,
 	type XfoilPlotType,
 } from "../../visualization/xfoil-graphics";
+import { renderAirfoil } from "../../visualization/airfoil-renderer";
+import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
+import {
+	deleteKittyImage,
+	renderKittyPositioned,
+} from "../../visualization/kitty-airfoil-renderer";
 import { getAirfoilDatabase, toAirfoil } from "../../data/airfoil-database";
 import { savePolarToVault, deletePolarFromVault } from "../stores/appStore";
 import { scaleThickness, scaleCamber, setThickness, deflectFlap } from "../../core/geometry";
@@ -1088,6 +1095,29 @@ function findCommand(name: string): CommandDef | undefined {
 // How many command rows visible at once
 const VISIBLE_ROWS = 10;
 
+// Kitty image IDs for command preview overlays
+let kittyCommandPreviewImageIdCounter = 40000;
+
+function writeTerminalRaw(
+	renderer: ReturnType<typeof useRenderer>,
+	data: string,
+): void {
+	const internal = renderer as unknown as {
+		realStdoutWrite?: (
+			this: typeof process.stdout,
+			chunk: string,
+			encoding?: BufferEncoding,
+		) => boolean;
+	};
+
+	if (typeof internal.realStdoutWrite === "function") {
+		internal.realStdoutWrite.call(process.stdout, data, "utf8");
+		return;
+	}
+
+	process.stdout.write(data);
+}
+
 // Get commands grouped by category
 function getGroupedCommands(): { category: string; commands: CommandDef[] }[] {
 	const categoryOrder = ["nav", "analysis", "settings", "compare", "xfoil", "vsp", "vault", "design", "chat", "file", "app"];
@@ -1125,12 +1155,179 @@ interface CommandModeProps {
 }
 
 export function CommandMode(props: CommandModeProps) {
+	const renderer = useRenderer();
 	const [input, setInput] = createSignal("");
 	const [selectedIndex, setSelectedIndex] = createSignal(0);
 	const [scrollOffset, setScrollOffset] = createSignal(0);
 	const [history, setHistory] = createSignal<string[]>([]);
 	const [historyIndex, setHistoryIndex] = createSignal(-1);
 	const [error, setError] = createSignal<string | null>(null);
+	const [previewLayoutTick, setPreviewLayoutTick] = createSignal(0);
+	const [previewTextSize, setPreviewTextSize] = createSignal({
+		width: 56,
+		height: 12,
+	});
+	let activeKittyPreviewImageId: number | null = null;
+	let kittyWriteTimer: ReturnType<typeof setTimeout> | undefined;
+
+	const previewAirfoil = createMemo(() => state.selectedAirfoil);
+	const previewProtocol = createMemo(() => {
+		if (displayState.mode !== "graphics") return "none";
+		return getProtocol();
+	});
+
+	createEffect(() => {
+		previewLayoutTick();
+		const previewBox = renderer.root.findDescendantById("command-preview-box");
+		if (!previewBox) return;
+
+		setPreviewTextSize({
+			width: Math.max(26, previewBox.width - 4),
+			height: Math.max(8, previewBox.height - 3),
+		});
+	});
+
+	createEffect(() => {
+		previewLayoutTick();
+		const mode = displayState.mode;
+		const protocol = mode === "graphics" ? getProtocol() : "none";
+		const coords = previewAirfoil()?.coordinates;
+		const shouldUseKittyOverlay =
+			state.commandModeOpen &&
+			mode === "graphics" &&
+			protocol === "kitty" &&
+			!!coords;
+
+		if (!shouldUseKittyOverlay) {
+			if (activeKittyPreviewImageId !== null) {
+				writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
+				activeKittyPreviewImageId = null;
+			}
+			return;
+		}
+
+		if (!coords) return;
+
+		const previewBox = renderer.root.findDescendantById("command-preview-box");
+		if (!previewBox) {
+			if (activeKittyPreviewImageId !== null) {
+				writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
+				activeKittyPreviewImageId = null;
+			}
+			return;
+		}
+
+		const contentCol = previewBox.x + 3;
+		const contentRow = previewBox.y + 2;
+		const contentWidthCells = Math.max(8, previewBox.width - 6);
+		const contentHeightCells = Math.max(6, previewBox.height - 4);
+
+		const resolution = renderer.resolution;
+		const cellPixelWidth = resolution
+			? resolution.width / Math.max(renderer.width, 1)
+			: 8;
+		const cellPixelHeight = resolution
+			? resolution.height / Math.max(renderer.height, 1)
+			: 16;
+
+		const imageWidthPx = Math.max(
+			80,
+			Math.floor((contentWidthCells - 1) * cellPixelWidth),
+		);
+		const imageHeightPx = Math.max(
+			48,
+			Math.floor((contentHeightCells - 1) * cellPixelHeight),
+		);
+
+		const imageId = kittyCommandPreviewImageIdCounter;
+		const overlay = renderKittyPositioned(coords, {
+			row: contentRow,
+			col: contentCol,
+			width: imageWidthPx,
+			height: imageHeightPx,
+			showChord: true,
+			lineColor: "#00ff88",
+			chordColor: "#444444",
+			backgroundColor: "#0a0a1a",
+			lineWidth: 3,
+			interpolationPoints: 1200,
+			imageId,
+			zIndex: 10,
+		});
+
+		kittyCommandPreviewImageIdCounter =
+			kittyCommandPreviewImageIdCounter >= 65000
+				? 40000
+				: kittyCommandPreviewImageIdCounter + 1;
+
+		const preDelete =
+			activeKittyPreviewImageId !== null
+				? deleteKittyImage(activeKittyPreviewImageId)
+				: "";
+
+		if (kittyWriteTimer) {
+			clearTimeout(kittyWriteTimer);
+		}
+
+		kittyWriteTimer = setTimeout(() => {
+			writeTerminalRaw(renderer, preDelete + overlay);
+		}, 16);
+
+		activeKittyPreviewImageId = imageId;
+	});
+
+	onCleanup(() => {
+		if (kittyWriteTimer) {
+			clearTimeout(kittyWriteTimer);
+		}
+		if (activeKittyPreviewImageId !== null) {
+			writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
+			activeKittyPreviewImageId = null;
+		}
+	});
+
+	const previewLines = createMemo(() => {
+		const a = previewAirfoil();
+		if (!a?.coordinates) {
+			return ["", "  No airfoil selected", "  Pick an airfoil in [1] Airfoils tab", ""];
+		}
+
+		const mode = displayState.mode;
+		const size = previewTextSize();
+
+		if (mode === "graphics") {
+			if (previewProtocol() === "kitty") {
+				return Array.from({ length: size.height }, () => " ");
+			}
+
+			// Sixel/non-kitty fallback inside modal to avoid inline graphics artifacts
+			return renderAirfoil(a.coordinates, {
+				mode: "braille",
+				width: size.width,
+				height: size.height,
+				showChord: true,
+				interpolationPoints: 800,
+			});
+		}
+
+		const interpolationPoints = mode === "points" ? 0 : 800;
+		return renderAirfoil(a.coordinates, {
+			mode,
+			width: size.width,
+			height: size.height,
+			showChord: true,
+			interpolationPoints,
+		});
+	});
+
+	const previewModeLabel = createMemo(() => {
+		if (displayState.mode !== "graphics") return displayState.mode;
+		const protocol = previewProtocol();
+		if (protocol === "kitty") return "graphics (kitty)";
+		if (protocol === "sixel") return "graphics (sixel -> braille fallback)";
+		if (protocol === "iterm") return "graphics (iterm -> braille fallback)";
+		return "graphics (text fallback)";
+	});
 	
 	// Parse current input
 	const parsed = createMemo(() => parseInput(input()));
@@ -1460,7 +1657,51 @@ export function CommandMode(props: CommandModeProps) {
 					<text fg="#6366f1">{"  ▼ more below"}</text>
 				</box>
 			</Show>
-			
+
+			{/* Airfoil preview area (uses remaining vertical space) */}
+			<box
+				id="command-preview-box"
+				flexGrow={1}
+				border
+				borderColor="#2b2b45"
+				marginLeft={1}
+				marginRight={1}
+				marginTop={1}
+				paddingLeft={1}
+				paddingRight={1}
+				overflow="hidden"
+				onSizeChange={() => setPreviewLayoutTick((value) => value + 1)}
+			>
+				<box
+					height={1}
+					paddingTop={0}
+					flexDirection="row"
+					justifyContent="space-between"
+				>
+					<text fg="#34d399" attributes={TextAttributes.BOLD}>
+						Preview
+					</text>
+					<text fg="#6b7280">{previewModeLabel()}</text>
+				</box>
+
+				<Show
+					when={previewAirfoil()?.coordinates}
+					fallback={
+						<box flexGrow={1} justifyContent="center" alignItems="center">
+							<text fg="#6b7280">
+								Select an airfoil in [1] Airfoils to preview here
+							</text>
+						</box>
+					}
+				>
+					<box flexDirection="column" flexGrow={1} overflow="hidden">
+						<For each={previewLines()}>
+							{(line) => <text fg="#00ff88">{line}</text>}
+						</For>
+					</box>
+				</Show>
+			</box>
+
 			{/* Footer with context */}
 			<box
 				height={2}
