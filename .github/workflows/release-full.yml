@@ -21,6 +21,14 @@ on:
         description: "Optional explicit tag (e.g. v0.1.5). If set, bump is ignored."
         required: false
         type: string
+      release_name:
+        description: "Optional release title. Use {tag} placeholder (e.g. AeroTUI {tag})"
+        required: false
+        type: string
+      release_notes:
+        description: "Optional release description/notes. Use {tag} placeholder."
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -122,25 +130,43 @@ jobs:
         env:
           RELEASE_TAG: ${{ needs.create-tag.outputs.tag }}
           INCLUDE_MACOS: ${{ inputs.include_macos }}
+          RELEASE_NAME: ${{ inputs.release_name }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
         with:
           script: |
             const tag = process.env.RELEASE_TAG;
             const includeMac = process.env.INCLUDE_MACOS === "true" ? "true" : "false";
+            const nameTemplate = process.env.RELEASE_NAME || "";
+            const notesTemplate = process.env.RELEASE_NOTES || "";
+
+            const releaseName = nameTemplate.replaceAll("{tag}", tag);
+            const releaseNotes = notesTemplate.replaceAll("{tag}", tag);
+
+            const dispatchInputs = {
+              include_macos: includeMac,
+            };
+
+            if (releaseName.trim()) {
+              dispatchInputs.release_name = releaseName;
+            }
+
+            if (releaseNotes.trim()) {
+              dispatchInputs.release_notes = releaseNotes;
+            }
 
             await github.rest.actions.createWorkflowDispatch({
               owner: context.repo.owner,
               repo: context.repo.repo,
               workflow_id: "release.yml",
               ref: tag,
-              inputs: {
-                include_macos: includeMac,
-              },
+              inputs: dispatchInputs,
             });
 
             core.summary
               .addHeading("Release dispatched")
               .addRaw(`Tag: ${tag}\n`)
               .addRaw(`include_macos: ${includeMac}\n`)
+              .addRaw(`release_name: ${releaseName || "(default tag name)"}\n`)
               .addRaw("Open Actions > Release to watch build progress.")
               .write();
 
