@@ -67,8 +67,13 @@ interface ToolDefinition {
 	description: string;
 	parameters: ToolParameter[];
 	schema: ZodType;
-	handler: (args: Record<string, unknown>) => Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean }>;
+	handler: (args: Record<string, unknown>) => Promise<ToolResult>;
 }
+
+type ToolResult = {
+	content: Array<{ type: "text"; text: string }>;
+	isError?: boolean;
+};
 
 // =============================================================================
 // Server Setup
@@ -355,7 +360,7 @@ if (LAZY_ROUTER_MODE) {
 // Tool Handlers Map (used by execute_tool dispatcher)
 // =============================================================================
 
-type ToolHandler = (args: Record<string, unknown>) => Promise<{ content: Array<{ type: string; text: string }>; isError?: boolean }>;
+type ToolHandler = (args: Record<string, unknown>) => Promise<ToolResult>;
 const TOOL_HANDLERS: Record<string, ToolHandler> = {};
 
 // Helper to register a tool: stores handler for lazy mode, registers with server for legacy mode
@@ -443,14 +448,41 @@ registerTool(
 			.optional()
 			.describe("Output format: text (human-readable), json (structured), or both"),
 	},
-	async ({ airfoil, alpha_start, alpha_end, alpha_step, Re, output_format = "both" }) => {
+	async (args) => {
+		const {
+			airfoil,
+			alpha_start = -5,
+			alpha_end = 15,
+			alpha_step = 1,
+			Re,
+			output_format = "both",
+		} = args as Record<string, unknown>;
+
+		const airfoilName = String(airfoil);
+		const alphaStartNum = Number(alpha_start);
+		const alphaEndNum = Number(alpha_end);
+		const alphaStepNum = Number(alpha_step);
+		const reNum = Number(Re);
+
+		if (
+			!Number.isFinite(alphaStartNum)
+			|| !Number.isFinite(alphaEndNum)
+			|| !Number.isFinite(alphaStepNum)
+			|| !Number.isFinite(reNum)
+		) {
+			return {
+				content: [{ type: "text", text: "Error: alpha_start, alpha_end, alpha_step, and Re must be finite numbers" }],
+				isError: true,
+			};
+		}
+
 		try {
-			const airfoilObj = createAirfoil(airfoil);
+			const airfoilObj = createAirfoil(airfoilName);
 
 			const polar = await generatePolar(
 				airfoilObj,
-				{ start: alpha_start, end: alpha_end, step: alpha_step },
-				Re,
+				{ start: alphaStartNum, end: alphaEndNum, step: alphaStepNum },
+				reNum,
 			);
 
 			// Analyze polar
@@ -460,10 +492,10 @@ registerTool(
 			const structuredResult = {
 				airfoil: airfoilObj.name,
 				conditions: {
-					Re,
+					Re: reNum,
 					Mach: polar.Mach,
 					Ncrit: polar.Ncrit,
-					alpha_range: { start: alpha_start, end: alpha_end, step: alpha_step },
+					alpha_range: { start: alphaStartNum, end: alphaEndNum, step: alphaStepNum },
 				},
 				points: polar.points.map((p) => ({
 					alpha: p.alpha,
@@ -495,7 +527,7 @@ registerTool(
 			}
 
 			const text = `
-Polar for ${airfoil} at Re = ${Re.toExponential(2)}
+Polar for ${airfoilName} at Re = ${reNum.toExponential(2)}
 ${"═".repeat(50)}
 
 ${table}
