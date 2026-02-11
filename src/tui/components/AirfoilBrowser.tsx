@@ -181,6 +181,55 @@ export function AirfoilBrowser() {
 		}
 	});
 
+	// Keep browser highlight/index in sync with globally selected airfoil.
+	// This allows selections made outside the browser (e.g. command mode) to
+	// immediately reflect in the Airfoils list when returning to tab [1].
+	createEffect(() => {
+		const selectedId = state.selectedAirfoil?.id;
+		if (!selectedId) return;
+
+		const fullList = allAirfoils();
+		if (fullList.length === 0) return;
+
+		// First try to keep current filters if selected airfoil is visible
+		const visibleIndex = displayList().findIndex((a) => a.id === selectedId);
+		if (visibleIndex >= 0) {
+			batch(() => {
+				if (lockedAirfoilId() !== selectedId) {
+					setLockedAirfoilId(selectedId);
+				}
+				setSelectedIndex(visibleIndex);
+			});
+			return;
+		}
+
+		// If not visible due to category/search filters, relax filters so the
+		// selected airfoil can be highlighted in the browser.
+		const globalIndex = fullList.findIndex((a) => a.id === selectedId);
+		if (globalIndex < 0) return;
+
+		// Don't break active /-search interaction in the browser.
+		// If user is actively searching/filtering, keep their query/category intact.
+		if (searchMode() || (state.activeTab === "airfoils" && isSearching())) {
+			if (lockedAirfoilId() !== selectedId) {
+				setLockedAirfoilId(selectedId);
+			}
+			return;
+		}
+
+		batch(() => {
+			if (isSearching()) {
+				clear();
+				exitSearchMode();
+			}
+			if (currentCategory() !== "all") {
+				setCategoryIndex(0);
+			}
+			setLockedAirfoilId(selectedId);
+			setSelectedIndex(globalIndex);
+		});
+	});
+
 	// Auto-scroll to keep selected item visible (without centering)
 	createEffect(() => {
 		const index = selectedIndex();
