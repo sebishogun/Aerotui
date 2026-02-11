@@ -1502,7 +1502,7 @@ function ExportDialog() {
 						const { mkdirSync } = require("node:fs");
 						mkdirSync("exports", { recursive: true });
 					} catch {
-						// Directory may already exist
+						/* mkdirSync with recursive:true only fails on permission errors — non-fatal since write below will catch it */
 					}
 
 					// Write file using Bun

@@ -458,8 +458,9 @@ export class VaultManager {
 			try {
 				if (existsSync(jsonPath)) unlinkSync(jsonPath);
 				if (existsSync(csvPath)) unlinkSync(csvPath);
-			} catch {
-				// Ignore deletion errors
+			} catch (err) {
+				/* polar file cleanup failed (permissions, already deleted) — metadata already removed */
+				console.error(`Failed to delete polar files for ${id}:`, err);
 			}
 		}
 

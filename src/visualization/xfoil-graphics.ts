@@ -147,7 +147,7 @@ export class XfoilGraphics {
 				return result.stdout.toString().trim();
 			}
 		} catch {
-			// Continue
+			/* `which xfoil` failed — fall back to bare "xfoil" and hope it's in PATH */
 		}
 
 		return "xfoil"; // Hope it's in PATH
@@ -196,7 +196,7 @@ export class XfoilGraphics {
 					try {
 						unlinkSync(f);
 					} catch {
-						// Ignore
+						/* temp file cleanup on process close is best-effort */
 					}
 				}
 				this.tempFiles = [];
@@ -570,7 +570,7 @@ export class XfoilGraphics {
 				// Try rename first (same filesystem)
 				renameSync(defaultFile, targetFile);
 			} catch {
-				// Fall back to copy + delete (cross-filesystem)
+				/* rename failed (likely cross-filesystem) — fall back to copy + delete */
 				try {
 					copyFileSync(defaultFile, targetFile);
 					unlinkSync(defaultFile);
@@ -605,12 +605,12 @@ export class XfoilGraphics {
 			try {
 				this.sendCommand("QUIT");
 			} catch {
-				// stdin may already be closed — ignore
+				/* stdin may already be closed during shutdown — safe to ignore */
 			}
 			try {
 				this.process.kill();
 			} catch {
-				// process may already be dead — ignore
+				/* process may already be dead during shutdown — safe to ignore */
 			}
 			this.process = null;
 		}
@@ -682,6 +682,7 @@ export function isXfoilInstalled(): boolean {
 		const result = Bun.spawnSync(["which", "xfoil"]);
 		return result.exitCode === 0;
 	} catch {
+		/* `which xfoil` command failed — treat as not installed */
 		return false;
 	}
 }

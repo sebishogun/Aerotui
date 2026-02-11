@@ -380,6 +380,7 @@ describe("Real UIUC Data Smoke Tests", () => {
 
 				parsed++;
 			} catch {
+				/* individual airfoil parsing failure in bulk test — counted as error */
 				errors++;
 			}
 		}
@@ -410,7 +411,7 @@ describe("Real UIUC Data Smoke Tests", () => {
 				ids.add(airfoil.id);
 				count++;
 			} catch {
-				// Skip unparseable files
+				/* skip unparseable files in unique ID test — only testing successfully parsed ones */
 			}
 		}
 

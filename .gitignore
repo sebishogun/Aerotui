@@ -16,12 +16,51 @@ polars/
 /test-*.ts
 
 # Build artifacts
-:*.bl
-1
+*.bl
+PPLO
+
+# XFOIL/OpenVSP artifacts
+.vsptime
+*.vsp3
 
 # Config files
 aerotui.json
 
+# Vault (user-specific data)
+aerotui-vault/
+
 # Environment
 .env
-.env.local
+.env.*
+
+# Database files
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# AI agent configs (local)
+.claude/
+.opencode/
+
+# IDE / Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*.code-workspace
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Python artifacts
+*.pyc
+__pycache__/
+
+# Coverage
+coverage/
+
+# Misc dev artifacts
+/create_clark_y_wing.ts

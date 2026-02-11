@@ -1,8 +1,9 @@
 /**
- * AeroTUI Cloud Provider (Stub)
+ * AeroTUI Cloud AI Provider — Not yet available.
  *
- * Placeholder for future subscription-based cloud AI service.
- * Currently returns "Coming soon - service not available".
+ * This provider will offer a hosted AI service for aerodynamic analysis.
+ * Currently non-functional. Use Anthropic (ANTHROPIC_API_KEY) or a local
+ * LLM (Ollama, llama.cpp) instead.
  */
 
 import type { AIProvider, ProviderConfig, ProviderType } from "./types";
@@ -23,23 +24,24 @@ export class AeroTUICloudProvider implements AIProvider {
 	}
 
 	/**
-	 * Cloud service is not yet available
+	 * Cloud service is not yet available.
+	 * Future-proofed: will check AEROTUI_CLOUD_API_KEY when the service launches.
 	 */
 	async isAvailable(): Promise<boolean> {
-		return false;
+		return !!process.env.AEROTUI_CLOUD_API_KEY;
 	}
 
 	/**
-	 * Streaming chat - shows "coming soon" message
+	 * Streaming chat - returns error message since service is not available
 	 */
 	async streamChat(
 		_messages: ChatMessage[],
 		_context: ChatContext,
 		callbacks: StreamCallbacks,
 	): Promise<void> {
-		const message = this.getComingSoonMessage();
+		const message = this.getUnavailableMessage();
 
-		// Simulate streaming the message
+		// Stream the error message
 		for (const char of message) {
 			callbacks.onToken?.(char);
 			await new Promise((resolve) => setTimeout(resolve, 10));
@@ -49,32 +51,16 @@ export class AeroTUICloudProvider implements AIProvider {
 	}
 
 	/**
-	 * Non-streaming chat - returns "coming soon" message
+	 * Non-streaming chat - returns error message since service is not available
 	 */
 	async chat(
 		_messages: ChatMessage[],
 		_context: ChatContext,
 	): Promise<string> {
-		return this.getComingSoonMessage();
+		return this.getUnavailableMessage();
 	}
 
-	private getComingSoonMessage(): string {
-		return `AeroTUI Cloud is coming soon!
-
-This subscription-based service will provide:
-- Unlimited AI-powered aerodynamic analysis
-- Access to advanced models optimized for aerospace
-- No API key management required
-- Priority support
-
-For now, please use one of the local providers:
-- Ollama (recommended, open-source)
-- llama.cpp
-- LM Studio
-- vLLM
-
-Or set your ANTHROPIC_API_KEY to use Claude directly.
-
-Stay tuned for updates!`;
+	private getUnavailableMessage(): string {
+		return "AeroTUI Cloud is not yet available. Please use Anthropic (ANTHROPIC_API_KEY) or a local LLM (Ollama, llama.cpp) instead. See docs for setup.";
 	}
 }

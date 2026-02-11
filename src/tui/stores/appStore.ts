@@ -28,6 +28,7 @@ import { getVaultManager, initVault } from "../../core/vault";
 import type { StoredPolar } from "../../core/workspace";
 import type { RenderMode } from "../../visualization/airfoil-renderer";
 import { detectFromEnvSync } from "../../visualization/terminal-graphics-detect";
+import { getWebGPUStatus } from "../../visualization/webgpu-airfoil-renderer";
 import { handleTutorialEvent } from "../../tutorials/store";
 
 // =============================================================================
@@ -1054,8 +1055,9 @@ export async function runPolarAnalysis(): Promise<void> {
 				const vault = getVaultManager();
 				const stored = await vault.storePolar(polar, polar.airfoil.id, "");
 				setVaultState("storedPolars", [...vaultState.storedPolars, stored]);
-			} catch {
-				// Silently fail auto-save - don't interrupt the flow
+			} catch (err) {
+				/* auto-save to vault is best-effort — don't interrupt polar generation flow */
+				console.error("Vault auto-save failed:", err);
 			}
 		}
 	} catch (err) {
@@ -1188,8 +1190,9 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 					const vault = getVaultManager();
 					const stored = await vault.storePolar(polar, polar.airfoil.id, "batch");
 					setVaultState("storedPolars", [...vaultState.storedPolars, stored]);
-				} catch {
-					// Silently fail
+				} catch (err) {
+					/* batch auto-save to vault is best-effort — don't interrupt batch analysis */
+					console.error("Vault batch auto-save failed:", err);
 				}
 			}
 		} catch (err) {
@@ -1458,8 +1461,9 @@ export function refreshStoredPolars(): void {
 		const vault = getVaultManager();
 		const polars = vault.listPolars();
 		setVaultState("storedPolars", polars);
-	} catch {
-		// Vault not initialized
+	} catch (err) {
+		/* vault may not be initialized yet — caller handles empty list gracefully */
+		console.error("Failed to refresh stored polars:", err);
 	}
 }
 
@@ -1540,7 +1544,9 @@ export async function togglePolarPin(id: string): Promise<boolean> {
 		}
 
 		return !!updated;
-	} catch {
+	} catch (err) {
+		/* toggle pin is non-critical UI operation — return false on failure */
+		console.error("Failed to toggle polar pin:", err);
 		return false;
 	}
 }
@@ -1586,12 +1592,24 @@ export function setDisplayMode(mode: DisplayMode): void {
 }
 
 /**
- * Cycle to next display mode
+ * Cycle to next display mode.
+ * Skips "webgpu" if WebGPU is not available.
  */
 export function cycleDisplayMode(): void {
 	const currentIndex = DISPLAY_MODES.indexOf(displayState.mode);
-	const nextIndex = (currentIndex + 1) % DISPLAY_MODES.length;
-	const nextMode = DISPLAY_MODES[nextIndex];
+	let nextIndex = (currentIndex + 1) % DISPLAY_MODES.length;
+	let nextMode = DISPLAY_MODES[nextIndex];
+
+	// Skip webgpu if not available
+	if (nextMode === "webgpu") {
+		const status = getWebGPUStatus();
+		if (!status.available) {
+			setStatusMessage("WebGPU not available — skipping");
+			nextIndex = (nextIndex + 1) % DISPLAY_MODES.length;
+			nextMode = DISPLAY_MODES[nextIndex];
+		}
+	}
+
 	setDisplayState("mode", nextMode);
 
 	// Show descriptive message for each mode

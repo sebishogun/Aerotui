@@ -176,8 +176,8 @@ export async function getProviderStatuses(): Promise<ProviderStatus[]> {
 							const data = await response.json() as { models?: Array<{ name: string }> };
 							models = data.models?.map((m) => m.name) || [];
 						}
-					} catch {
-						// Ignore model fetch errors
+				} catch {
+						/* Ollama model list fetch failed — provider is available but model list unknown */
 					}
 				}
 			}
@@ -202,12 +202,13 @@ export async function getProviderStatuses(): Promise<ProviderStatus[]> {
 
 	await Promise.all(checks);
 
-	// Add AeroTUI Cloud (always unavailable for now)
+	// Add AeroTUI Cloud (not yet available)
+	const cloudAvailable = !!process.env.AEROTUI_CLOUD_API_KEY;
 	statuses.push({
 		type: "aerotui-cloud",
-		available: false,
+		available: cloudAvailable,
 		displayName: PROVIDER_DISPLAY_NAMES["aerotui-cloud"],
-		error: "Coming soon - service not available",
+		error: cloudAvailable ? undefined : "Not yet available — use Anthropic or local LLM",
 	});
 
 	return statuses;

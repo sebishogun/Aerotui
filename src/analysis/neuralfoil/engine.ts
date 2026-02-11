@@ -1,14 +1,20 @@
 /**
- * NeuralFoil TypeScript Implementation
+ * Analytical Aerodynamic Estimation Engine
  *
- * A pure TypeScript neural network for airfoil aerodynamic analysis.
- * This is a simplified but functional implementation that provides
- * fast (~1ms) aerodynamic coefficient predictions.
+ * Analytical aerodynamic estimation engine using thin airfoil theory,
+ * empirical correlations, and semi-empirical methods. Provides fast
+ * approximate CL, CD, CM estimates without requiring XFOIL or external tools.
  *
- * The network architecture mimics the original NeuralFoil:
- * - Input: Kulfan parameters (16 weights) + flow conditions (alpha, Re, Mach)
- * - Hidden layers: Dense layers with ReLU activation
- * - Output: CL, CD, CM, transition locations, confidence
+ * Methods used:
+ * - Lift: Thin airfoil theory (CL = 2*pi*alpha) with thickness and Re corrections
+ * - Drag: Blasius/turbulent skin friction + Hoerner form factor + induced drag
+ * - Moment: Quarter-chord thin airfoil approximation
+ * - Stall: Sigmoid rolloff model
+ * - Compressibility: Prandtl-Glauert correction
+ * - Transition: Semi-empirical Re/alpha/thickness model
+ *
+ * For true ML-based NeuralFoil analysis, use the Python bridge
+ * (python-bridge.ts) which calls the real NeuralFoil library.
  */
 
 import type { AeroResult, Airfoil, KulfanParameters } from "../../core/types";
@@ -36,11 +42,18 @@ export interface NeuralFoilOutput extends AeroResult {
 }
 
 // =============================================================================
-// Neural Network Utilities
+// Neural Network Infrastructure
+//
+// Reserved for future use when trained weights are available.
+// Currently unused; the engine uses analytical methods instead.
+// These utilities implement standard neural network building blocks
+// (activation functions and dense layer forward pass) that can be
+// activated once model weights are integrated.
 // =============================================================================
 
 /**
  * ReLU activation function
+ * @reserved For future neural network integration
  */
 function relu(x: number): number {
 	return Math.max(0, x);
@@ -48,6 +61,8 @@ function relu(x: number): number {
 
 /**
  * Sigmoid activation function
+ *
+ * Note: Also used by the analytical stall model (estimateCL).
  */
 function sigmoid(x: number): number {
 	return 1 / (1 + Math.exp(-Math.max(-500, Math.min(500, x))));
@@ -55,15 +70,19 @@ function sigmoid(x: number): number {
 
 /**
  * Tanh activation function
+ * @reserved For future neural network integration
  */
-function tanh(x: number): number {
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+function _tanh(x: number): number {
 	return Math.tanh(x);
 }
 
 /**
  * Dense layer forward pass
+ * @reserved For future neural network integration
  */
-function denseLayer(
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+function _denseLayer(
 	input: number[],
 	weights: number[][],
 	biases: number[],
@@ -82,7 +101,7 @@ function denseLayer(
 				output.push(relu(sum));
 				break;
 			case "tanh":
-				output.push(tanh(sum));
+				output.push(_tanh(sum));
 				break;
 			case "sigmoid":
 				output.push(sigmoid(sum));
@@ -97,16 +116,14 @@ function denseLayer(
 }
 
 // =============================================================================
-// Pre-trained Weights (Simplified Model)
+// Normalization Constants
+//
+// Reserved for future neural network integration. These would be used to
+// normalize inputs before feeding them into a trained network. Currently
+// unused by the analytical methods below.
 // =============================================================================
 
-/**
- * These weights are derived from thin airfoil theory and empirical correlations.
- * For production use, these would be trained neural network weights.
- * This simplified model provides reasonable estimates for typical airfoils.
- */
-
-// Input normalization parameters
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const INPUT_MEAN = {
 	alpha: 5.0,
 	Re: 1e6,
@@ -115,6 +132,7 @@ const INPUT_MEAN = {
 	camber: 0.02,
 };
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const INPUT_STD = {
 	alpha: 10.0,
 	Re: 2e6,
@@ -124,11 +142,17 @@ const INPUT_STD = {
 };
 
 // =============================================================================
-// Aerodynamic Model
+// Analytical Aerodynamic Model
+//
+// These functions compute aerodynamic coefficients using classical
+// thin airfoil theory and empirical correlations — not neural network inference.
 // =============================================================================
 
 /**
- * Estimate lift coefficient using thin airfoil theory + corrections
+ * Estimate lift coefficient using thin airfoil theory with empirical corrections.
+ *
+ * Method: CL = 2*pi*(alpha - alpha_L0) with thickness-based lift curve slope
+ * reduction, Reynolds number correction, and sigmoid stall rolloff model.
  */
 function estimateCL(
 	alpha: number,
@@ -170,7 +194,11 @@ function estimateCL(
 }
 
 /**
- * Estimate drag coefficient using empirical correlations
+ * Estimate drag coefficient using empirical skin friction and form factor correlations.
+ *
+ * Method: Blasius laminar + turbulent flat plate friction (assuming 30% transition),
+ * Hoerner form factor for pressure drag, quadratic induced drag model,
+ * and separation drag penalty at high angles of attack.
  */
 function estimateCD(
 	alpha: number,
@@ -211,7 +239,10 @@ function estimateCD(
 }
 
 /**
- * Estimate moment coefficient
+ * Estimate pitching moment coefficient using thin airfoil theory.
+ *
+ * Method: Quarter-chord moment CM0 = -pi/2 * camber, with a small
+ * thickness-dependent variation with lift coefficient.
  */
 function estimateCM(
 	alpha: number,
@@ -295,7 +326,17 @@ function calculateConfidence(
 // Main Engine Class
 // =============================================================================
 
-export class NeuralFoilEngine {
+/**
+ * Analytical aerodynamic estimation engine.
+ *
+ * Uses thin airfoil theory, empirical correlations, and semi-empirical
+ * methods to estimate CL, CD, CM, and transition locations. Provides
+ * fast (~1ms) approximate predictions without external dependencies.
+ *
+ * For ML-based predictions, use the Python bridge (python-bridge.ts)
+ * which calls the real NeuralFoil library.
+ */
+export class AnalyticalEngine {
 	private modelSize: string;
 
 	constructor(modelSize: "small" | "medium" | "large" = "medium") {
@@ -303,7 +344,7 @@ export class NeuralFoilEngine {
 	}
 
 	/**
-	 * Analyze airfoil at given conditions
+	 * Analyze airfoil at given conditions using analytical methods.
 	 */
 	analyze(input: NeuralFoilInput): NeuralFoilOutput {
 		const { kulfan, alpha, Re, Mach = 0 } = input;
@@ -370,7 +411,7 @@ export class NeuralFoilEngine {
 	): NeuralFoilOutput {
 		if (!airfoil.kulfan) {
 			throw new Error(
-				"Airfoil must have Kulfan parameters for NeuralFoil analysis",
+				"Airfoil must have Kulfan parameters for analytical engine analysis",
 			);
 		}
 
@@ -419,16 +460,16 @@ export class NeuralFoilEngine {
 // =============================================================================
 
 // Default engine instance
-let defaultEngine: NeuralFoilEngine | null = null;
+let defaultEngine: AnalyticalEngine | null = null;
 
 /**
  * Get or create default engine
  */
 export function getEngine(
 	modelSize: "small" | "medium" | "large" = "medium",
-): NeuralFoilEngine {
+): AnalyticalEngine {
 	if (!defaultEngine) {
-		defaultEngine = new NeuralFoilEngine(modelSize);
+		defaultEngine = new AnalyticalEngine(modelSize);
 	}
 	return defaultEngine;
 }
@@ -465,3 +506,13 @@ export function generatePolar(
 
 	return getEngine().analyzeBatch(airfoil.kulfan, alphas, Re, Mach);
 }
+
+// =============================================================================
+// Backward Compatibility
+// =============================================================================
+
+/**
+ * Type alias for backward compatibility.
+ * Existing code that imports `NeuralFoilEngine` will continue to work.
+ */
+export { AnalyticalEngine as NeuralFoilEngine };

@@ -726,7 +726,7 @@ describe("Multi-Element Airfoil Parsing", () => {
 			// Should have the main element annotation
 			expect(result.name).toContain("Main");
 		} catch {
-			// Skip if file not available (CI)
+			/* test data file not available in CI environment — skip gracefully */
 		}
 	});
 });

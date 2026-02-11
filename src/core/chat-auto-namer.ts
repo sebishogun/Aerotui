@@ -41,6 +41,7 @@ export async function generateChatName(firstUserMessage: string): Promise<string
 
 		return name || generateFallbackName(firstUserMessage);
 	} catch {
+		/* LLM-based naming failed (provider unavailable, timeout, etc.) — use fallback */
 		return generateFallbackName(firstUserMessage);
 	}
 }

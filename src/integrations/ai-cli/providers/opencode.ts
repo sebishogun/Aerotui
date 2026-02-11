@@ -291,8 +291,8 @@ export class OpenCodeProvider implements AICliProvider {
 				content: parsed.content || parsed.message || output,
 				toolCalls: parsed.toolCalls || [],
 			};
-		} catch {
-			// Return as plain text
+	} catch {
+			/* JSON parsing failed — OpenCode output is plain text, not structured JSON */
 			return {
 				success: true,
 				content: output.trim(),
@@ -322,8 +322,8 @@ export class OpenCodeProvider implements AICliProvider {
 							parameters: parsed.tool_use.parameters || {},
 						});
 					}
-				} catch {
-					// Ignore parse errors
+			} catch {
+					/* tool_use JSON fragment malformed — skip this match */
 				}
 			}
 		}

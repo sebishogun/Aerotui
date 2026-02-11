@@ -362,6 +362,7 @@ async function seedUIUCAirfoils(): Promise<{ imported: number; skipped: number; 
 					kulfan: airfoil.kulfan ?? undefined,
 				});
 			} catch {
+				/* individual airfoil parse/import failure — count error and continue batch */
 				errors++;
 			}
 		}

@@ -252,7 +252,9 @@ export function readContextFromFile(): AeroContext | null {
 	try {
 		const content = fs.readFileSync(filePath, "utf-8");
 		return JSON.parse(content) as AeroContext;
-	} catch {
+	} catch (err) {
+		/* context file corrupted or incompatible — return null so caller uses defaults */
+		console.error("Failed to read AI CLI context file:", err);
 		return null;
 	}
 }
