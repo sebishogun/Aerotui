@@ -104,7 +104,7 @@ jobs:
 
   build-macos-x64:
     name: Build bun-darwin-x64 (opt-in)
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.include_macos }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.include_macos == true || inputs.include_macos == 'true') }}
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
@@ -128,7 +128,7 @@ jobs:
 
   build-macos-arm64:
     name: Build bun-darwin-arm64 (opt-in)
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.include_macos }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.include_macos == true || inputs.include_macos == 'true') }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
