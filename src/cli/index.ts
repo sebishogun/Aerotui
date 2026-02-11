@@ -14,6 +14,7 @@
 
 import { parseArgs } from "util";
 import { DEFAULT_PANEL_PARAMETERS } from "../core/types";
+import { AEROTUI_VERSION_LABEL } from "../version";
 
 const { values, positionals } = parseArgs({
 	args: Bun.argv.slice(2),
@@ -153,7 +154,7 @@ const { values, positionals } = parseArgs({
 
 // Version
 if (values.version) {
-	console.log("AeroTUI v0.1.0");
+	console.log(`AeroTUI ${AEROTUI_VERSION_LABEL}`);
 	process.exit(0);
 }
 

@@ -2,6 +2,8 @@
 
 > Terminal User Interface for aerodynamic analysis -- XFOIL, NeuralFoil, and OpenVSP with AI-powered tooling.
 
+![Latest Release](https://img.shields.io/github/v/release/sebishogun/Aerotui?display_name=tag&sort=semver)
+
 ![AeroTUI Airfoils tab with Kitty graphics preview](docs/assets/screenshots/airfoils-browser-kitty.png)
 
 ## What It Does
@@ -243,8 +245,8 @@ The release workflow runs when you push a version tag that matches `v*`.
 ```bash
 git checkout main
 git pull --ff-only origin main
-git tag -a v0.1.5 -m "AeroTUI v0.1.5"
-git push origin v0.1.5
+git tag -a vX.Y.Z -m "AeroTUI vX.Y.Z"
+git push origin vX.Y.Z
 ```
 
 This triggers `.github/workflows/release.yml`, which builds and publishes Linux/Windows binaries.
@@ -252,21 +254,21 @@ This triggers `.github/workflows/release.yml`, which builds and publishes Linux/
 To include macOS binaries for an existing tag, run:
 
 ```bash
-gh workflow run Release --ref v0.1.5 -f include_macos=true
+gh workflow run Release --ref vX.Y.Z -f include_macos=true
 ```
 
 To set custom release title and description from CLI:
 
 ```bash
-gh workflow run Release --ref v0.1.5 \
+gh workflow run Release --ref vX.Y.Z \
   -f include_macos=true \
-  -f release_name="AeroTUI v0.1.5" \
+  -f release_name="AeroTUI vX.Y.Z" \
   -f release_notes="Patch release with cross-platform binary and release workflow fixes"
 ```
 
 ## Current Status
 
-**Version: 0.1.0 (pre-release)**
+**Latest release:** ![Latest Release](https://img.shields.io/github/v/release/sebishogun/Aerotui?display_name=tag&sort=semver)
 
 ### What Works
 
@@ -287,7 +289,7 @@ gh workflow run Release --ref v0.1.5 \
 - OpenVSP GUI on Wayland may require X11 fallback in some environments (see `docs/guides/OPENVSP_WAYLAND_BUG.md`)
 - WebGPU rendering mode is experimental and auto-skips when unavailable
 - AeroTUI Cloud provider is not yet available (use Anthropic or local OpenAI-compatible providers)
-- Not published to npm yet (v0.1.0 pre-release)
+- Not published to npm yet
 
 See [QUALITY_PLAN.md](docs/roadmap/QUALITY_PLAN.md) for the full bug tracker.
 
