@@ -18,7 +18,7 @@ on:
         default: true
         type: boolean
       tag_override:
-        description: "Optional explicit tag (e.g. v0.1.5). If set, bump is ignored."
+        description: "Optional explicit tag (e.g. vX.Y.Z). If set, bump is ignored."
         required: false
         type: string
       release_name:

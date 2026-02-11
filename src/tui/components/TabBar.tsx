@@ -7,6 +7,7 @@ import { TextAttributes } from "@opentui/core";
 import { For } from "solid-js";
 import type { TabId } from "../../core/types";
 import { getPalette } from "../../config/theme";
+import { AEROTUI_VERSION_LABEL } from "../../version";
 import { state } from "../stores/appStore";
 
 // =============================================================================
@@ -93,7 +94,7 @@ export function TabBar() {
 
 			{/* App title and version */}
 			<box paddingRight={2}>
-				<text fg={palette.dim}>AeroTUI v0.1.0</text>
+				<text fg={palette.dim}>AeroTUI {AEROTUI_VERSION_LABEL}</text>
 			</box>
 		</box>
 	);
