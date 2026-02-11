@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -19,7 +20,7 @@ jobs:
             os: ubuntu-latest
             artifact: aerotui-linux-x64
           - target: bun-linux-arm64
-            os: ubuntu-latest
+            os: ubuntu-24.04-arm
             artifact: aerotui-linux-arm64
           - target: bun-darwin-x64
             os: macos-13
@@ -28,7 +29,7 @@ jobs:
             os: macos-latest
             artifact: aerotui-darwin-arm64
           - target: bun-windows-x64
-            os: ubuntu-latest
+            os: windows-latest
             artifact: aerotui-windows-x64.exe
 
     steps:
