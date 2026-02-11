@@ -35,9 +35,9 @@ AeroTUI is a lazygit-style terminal application for airfoil analysis and design.
 
 ![Airfoils browser and real-time Kitty-rendered airfoil preview](docs/assets/screenshots/airfoils-browser-kitty.png)
 
-### Command Palette
+### Command Mode with Live Preview
 
-![Command mode palette with searchable commands](docs/assets/screenshots/command-mode-palette.png)
+![Command mode with searchable commands and inline airfoil preview](docs/assets/screenshots/command-mode-palette.png)
 
 ### Contextual Help Overlay
 
