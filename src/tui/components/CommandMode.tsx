@@ -161,7 +161,7 @@ const COMMANDS: CommandDef[] = [
 				return;
 			}
 
-			const matches = findAirfoilMatches(entries, query, 50);
+			const matches = findAirfoilMatches(entries, query, entries.length);
 
 			if (matches.length === 0) {
 				setStatusMessage(`No airfoil match: ${query}`);
@@ -1211,6 +1211,17 @@ const CATEGORY_COLORS: Record<string, string> = {
 function parseInput(input: string): { command: string; args: string[] } {
 	const trimmed = input.trim().replace(/^:/, "");
 	if (!trimmed) return { command: "", args: [] };
+
+	// Support command:arg style (e.g. :airfoil:clarky)
+	if (!trimmed.includes(" ") && trimmed.includes(":")) {
+		const parts = trimmed.split(":");
+		const command = (parts.shift() ?? "").toLowerCase();
+		const remainder = parts.join(":").trim();
+		return {
+			command,
+			args: remainder ? [remainder] : [],
+		};
+	}
 	
 	const parts = trimmed.split(/\s+/);
 	return { command: parts[0].toLowerCase(), args: parts.slice(1) };
@@ -1285,6 +1296,10 @@ function normalizeAirfoilQuery(value: string): string {
 	return value.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
+function compactAirfoilText(value: string): string {
+	return value.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
 function getAirfoilEntriesSafe(): AirfoilEntry[] {
 	try {
 		return getAirfoilDatabase();
@@ -1300,9 +1315,9 @@ function scoreAirfoilEntry(entry: AirfoilEntry, query: string): number {
 
 	if (!q) return 0;
 
-	const qCompact = q.replace(/\s+/g, "");
-	const idCompact = id.replace(/\s+/g, "");
-	const nameCompact = name.replace(/\s+/g, "");
+	const qCompact = compactAirfoilText(q);
+	const idCompact = compactAirfoilText(id);
+	const nameCompact = compactAirfoilText(name);
 
 	if (id === q || idCompact === qCompact) return 1000;
 	if (name === q || nameCompact === qCompact) return 950;
@@ -1600,30 +1615,30 @@ export function CommandMode(props: CommandModeProps) {
 		return getAirfoilEntriesSafe();
 	});
 
-	const activeCommandToken = createMemo(() => {
-		const raw = inputBody();
-		if (!raw) return "";
-		const firstSpace = raw.search(/\s/);
-		return (firstSpace === -1 ? raw : raw.slice(0, firstSpace)).toLowerCase();
+	const airfoilInputContext = createMemo(() => {
+		const raw = inputBody().trim();
+		if (!raw) return null as null | { command: string; query: string };
+
+		// Accept both command styles:
+		// - :airfoil clarky
+		// - :airfoil:clarky
+		const match = raw.match(/^(airfoil|pick|selaf)(?:[\s:]+(.*))?$/i);
+		if (!match) return null;
+
+		return {
+			command: match[1].toLowerCase(),
+			query: (match[2] ?? "").trimStart(),
+		};
 	});
 
-	const isAirfoilAutocompleteContext = createMemo(() => {
-		const token = activeCommandToken();
-		return token === "airfoil" || token === "pick" || token === "selaf";
-	});
+	const isAirfoilAutocompleteContext = createMemo(() => airfoilInputContext() !== null);
 
-	const airfoilQueryRaw = createMemo(() => {
-		if (!isAirfoilAutocompleteContext()) return "";
-		const raw = inputBody();
-		const firstSpace = raw.search(/\s/);
-		if (firstSpace === -1) return "";
-		return raw.slice(firstSpace + 1);
-	});
+	const airfoilQueryRaw = createMemo(() => airfoilInputContext()?.query ?? "");
 
 	const airfoilAutocompleteMatches = createMemo(() => {
 		if (!isAirfoilAutocompleteContext()) return [] as AirfoilEntry[];
 		const entries = airfoilEntries();
-		return findAirfoilMatches(entries, airfoilQueryRaw(), 10);
+		return findAirfoilMatches(entries, airfoilQueryRaw(), entries.length);
 	});
 
 	const [airfoilSuggestionIndex, setAirfoilSuggestionIndex] = createSignal(0);
