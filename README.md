@@ -213,7 +213,13 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-This triggers `.github/workflows/release.yml`, which builds and publishes binaries for Linux, macOS, and Windows.
+This triggers `.github/workflows/release.yml`, which builds and publishes binaries for Linux and Windows by default.
+
+If your repository has macOS runner access, you can also run the workflow manually with macOS enabled:
+
+```bash
+gh workflow run Release -f include_macos=true
+```
 
 ## Current Status
 
