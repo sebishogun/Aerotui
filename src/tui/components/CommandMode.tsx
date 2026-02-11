@@ -60,7 +60,11 @@ import {
 	deleteKittyImage,
 	renderKittyPositioned,
 } from "../../visualization/kitty-airfoil-renderer";
-import { getAirfoilDatabase, toAirfoil } from "../../data/airfoil-database";
+import {
+	getAirfoilDatabase,
+	toAirfoil,
+	type AirfoilEntry,
+} from "../../data/airfoil-database";
 import { savePolarToVault, deletePolarFromVault } from "../stores/appStore";
 import { scaleThickness, scaleCamber, setThickness, deflectFlap } from "../../core/geometry";
 import type { Airfoil } from "../../core/types";
@@ -150,20 +154,13 @@ const COMMANDS: CommandDef[] = [
 				return;
 			}
 
-			const entries = getAirfoilDatabase();
+			const entries = getAirfoilEntriesSafe();
 			if (entries.length === 0) {
 				setStatusMessage("Airfoil database not loaded");
 				return;
 			}
 
-			const exact = entries.find((entry) => entry.id.toLowerCase() === query);
-			const matches = exact
-				? [exact]
-				: entries.filter((entry) => {
-					const name = entry.name.toLowerCase();
-					const id = entry.id.toLowerCase();
-					return name.includes(query) || id.includes(query);
-				});
+			const matches = findAirfoilMatches(entries, query, 50);
 
 			if (matches.length === 0) {
 				setStatusMessage(`No airfoil match: ${query}`);
@@ -186,7 +183,7 @@ const COMMANDS: CommandDef[] = [
 		usage: ":afnext",
 		category: "nav",
 		action: () => {
-			const entries = getAirfoilDatabase();
+			const entries = getAirfoilEntriesSafe();
 			if (entries.length === 0) {
 				setStatusMessage("Airfoil database not loaded");
 				return;
@@ -211,7 +208,7 @@ const COMMANDS: CommandDef[] = [
 		usage: ":afprev",
 		category: "nav",
 		action: () => {
-			const entries = getAirfoilDatabase();
+			const entries = getAirfoilEntriesSafe();
 			if (entries.length === 0) {
 				setStatusMessage("Airfoil database not loaded");
 				return;
@@ -1283,6 +1280,82 @@ function filterCommands(query: string): CommandDef[] {
 	});
 }
 
+function normalizeAirfoilQuery(value: string): string {
+	return value.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function getAirfoilEntriesSafe(): AirfoilEntry[] {
+	try {
+		return getAirfoilDatabase();
+	} catch {
+		return [];
+	}
+}
+
+function scoreAirfoilEntry(entry: AirfoilEntry, query: string): number {
+	const id = normalizeAirfoilQuery(entry.id);
+	const name = normalizeAirfoilQuery(entry.name);
+	const q = normalizeAirfoilQuery(query);
+
+	if (!q) return 0;
+
+	const qCompact = q.replace(/\s+/g, "");
+	const idCompact = id.replace(/\s+/g, "");
+	const nameCompact = name.replace(/\s+/g, "");
+
+	if (id === q || idCompact === qCompact) return 1000;
+	if (name === q || nameCompact === qCompact) return 950;
+	if (id.startsWith(q) || idCompact.startsWith(qCompact)) return 850;
+	if (name.startsWith(q) || nameCompact.startsWith(qCompact)) return 800;
+
+	const nameWords = name.split(" ");
+	if (nameWords.some((word) => word.startsWith(q))) return 740;
+
+	if (id.includes(q) || idCompact.includes(qCompact)) return 680;
+	if (name.includes(q) || nameCompact.includes(qCompact)) return 620;
+
+	return -1;
+}
+
+function findAirfoilMatches(
+	entries: AirfoilEntry[],
+	query: string,
+	limit = 25,
+): AirfoilEntry[] {
+	const q = normalizeAirfoilQuery(query);
+	if (!q) return [];
+
+	const ranked = entries
+		.map((entry) => ({
+			entry,
+			score: scoreAirfoilEntry(entry, q),
+		}))
+		.filter((item) => item.score >= 0)
+		.sort((a, b) => {
+			if (b.score !== a.score) return b.score - a.score;
+			if (a.entry.name.length !== b.entry.name.length) {
+				return a.entry.name.length - b.entry.name.length;
+			}
+			return a.entry.name.localeCompare(b.entry.name);
+		});
+
+	return ranked.slice(0, limit).map((item) => item.entry);
+}
+
+function completionSuffix(typed: string, completion: string): string {
+	const rawTyped = typed.trim();
+	if (!rawTyped) return "";
+
+	const typedLower = rawTyped.toLowerCase();
+	const completionLower = completion.toLowerCase();
+
+	if (completionLower.startsWith(typedLower)) {
+		return completion.slice(rawTyped.length);
+	}
+
+	return "";
+}
+
 // =============================================================================
 // Component
 // =============================================================================
@@ -1517,6 +1590,62 @@ export function CommandMode(props: CommandModeProps) {
 		if (protocol === "sixel" || protocol === "iterm") return "#f59e0b";
 		return "#9ca3af";
 	});
+
+	const inputBody = createMemo(() => input().slice(1));
+
+	const activeCommandToken = createMemo(() => {
+		const raw = inputBody();
+		if (!raw) return "";
+		const firstSpace = raw.search(/\s/);
+		return (firstSpace === -1 ? raw : raw.slice(0, firstSpace)).toLowerCase();
+	});
+
+	const isAirfoilAutocompleteContext = createMemo(() => {
+		const token = activeCommandToken();
+		return token === "airfoil" || token === "pick" || token === "selaf";
+	});
+
+	const airfoilQueryRaw = createMemo(() => {
+		if (!isAirfoilAutocompleteContext()) return "";
+		const raw = inputBody();
+		const firstSpace = raw.search(/\s/);
+		if (firstSpace === -1) return "";
+		return raw.slice(firstSpace + 1);
+	});
+
+	const airfoilAutocompleteMatches = createMemo(() => {
+		if (!isAirfoilAutocompleteContext()) return [] as AirfoilEntry[];
+		const entries = getAirfoilEntriesSafe();
+		return findAirfoilMatches(entries, airfoilQueryRaw(), 10);
+	});
+
+	const topAirfoilSuggestion = createMemo(() => {
+		const matches = airfoilAutocompleteMatches();
+		return matches.length > 0 ? matches[0] : null;
+	});
+
+	const inlineAirfoilCompletion = createMemo(() => {
+		if (!isAirfoilAutocompleteContext()) return "";
+		const query = airfoilQueryRaw();
+		if (!normalizeAirfoilQuery(query)) return "";
+
+		const top = topAirfoilSuggestion();
+		if (!top) return "";
+
+		return completionSuffix(query, top.name);
+	});
+
+	const airfoilAutocompleteHint = createMemo(() => {
+		if (!isAirfoilAutocompleteContext()) return null;
+		const query = airfoilQueryRaw();
+		if (!normalizeAirfoilQuery(query)) {
+			return "Type airfoil name/id";
+		}
+
+		const matches = airfoilAutocompleteMatches();
+		if (matches.length === 0) return "No matches";
+		return `Tab: ${matches[0].name} (${matches.length} matches)`;
+	});
 	
 	// Parse current input
 	const parsed = createMemo(() => parseInput(input()));
@@ -1637,6 +1766,15 @@ export function CommandMode(props: CommandModeProps) {
 	
 	// Tab completion
 	const applyCompletion = () => {
+		if (isAirfoilAutocompleteContext()) {
+			const suggestion = topAirfoilSuggestion();
+			if (suggestion) {
+				setInput(`:airfoil ${suggestion.name}`);
+				setError(null);
+				return;
+			}
+		}
+
 		const cmd = selectedCommand();
 		if (cmd) {
 			const { args } = parsed();
@@ -1670,7 +1808,7 @@ export function CommandMode(props: CommandModeProps) {
 		}
 
 		if (key.ctrl && (key.name === "j" || key.name === "down")) {
-			const entries = getAirfoilDatabase();
+			const entries = getAirfoilEntriesSafe();
 			if (entries.length === 0) {
 				setStatusMessage("Airfoil database not loaded");
 				return;
@@ -1688,7 +1826,7 @@ export function CommandMode(props: CommandModeProps) {
 		}
 
 		if (key.ctrl && (key.name === "k" || key.name === "up")) {
-			const entries = getAirfoilDatabase();
+			const entries = getAirfoilEntriesSafe();
 			if (entries.length === 0) {
 				setStatusMessage("Airfoil database not loaded");
 				return;
@@ -1820,11 +1958,14 @@ export function CommandMode(props: CommandModeProps) {
 			>
 				<box flexDirection="row">
 					<text fg="#a78bfa" attributes={TextAttributes.BOLD}>:</text>
-					<text fg="#22d3ee" attributes={TextAttributes.BOLD}>{input().slice(1)}</text>
+					<text fg="#22d3ee" attributes={TextAttributes.BOLD}>{inputBody()}</text>
 					<text fg="#22d3ee" attributes={TextAttributes.BOLD}>█</text>
+					<Show when={inlineAirfoilCompletion().length > 0}>
+						<text fg="#4b5563">{inlineAirfoilCompletion()}</text>
+					</Show>
 					<box flexGrow={1} />
-					<Show when={selectedCommand()?.hasArgs}>
-						<text fg="#8b8baa">{selectedCommand()?.argHint}</text>
+					<Show when={airfoilAutocompleteHint() ?? selectedCommand()?.hasArgs}>
+						<text fg="#8b8baa">{airfoilAutocompleteHint() ?? selectedCommand()?.argHint}</text>
 					</Show>
 				</box>
 				<Show when={error()}>
