@@ -81,7 +81,7 @@ export function isVSPRunning(): { running: boolean; pid?: number } {
 			return { running: true, pid: pids[0] };
 		}
 	} catch {
-		// pgrep not available or error
+		/* pgrep not available or process lookup failed — treat VSP as not running */
 	}
 
 	return { running: false };
@@ -108,7 +108,7 @@ export function getVSPCurrentFile(pid: number): string | undefined {
 			}
 		}
 	} catch {
-		// lsof not available
+		/* lsof not available or failed — cannot determine VSP current file */
 	}
 
 	return undefined;
@@ -204,8 +204,8 @@ export class VSPSyncService extends EventEmitter {
 						lastMtime = newStat.mtimeMs;
 						this.handleExternalChange(filePath);
 					}
-				} catch {
-					// File might have been deleted
+			} catch {
+					/* watched file may have been deleted between change event and stat — non-fatal */
 				}
 			}
 		});
@@ -249,8 +249,8 @@ export class VSPSyncService extends EventEmitter {
 			try {
 				const stat = statSync(this.state.currentModelPath);
 				this.state.lastModified = stat.mtime;
-			} catch {
-				// File might not exist yet
+		} catch {
+				/* file may not exist yet after markSaved — lastModified stays unchanged */
 			}
 		}
 
@@ -313,8 +313,8 @@ export class VSPSyncService extends EventEmitter {
 		try {
 			const stat = statSync(filePath);
 			this.state.lastModified = stat.mtime;
-		} catch {
-			// File might be temporarily inaccessible during save
+	} catch {
+			/* file may be temporarily locked during external save — proceed with stale mtime */
 		}
 
 		this.emitEvent("external-change", { path: filePath });

@@ -217,6 +217,7 @@ export async function isBunAvailable(): Promise<boolean> {
 		const exitCode = await proc.exited;
 		return exitCode === 0;
 	} catch {
+		/* `which bun` failed — bun not available */
 		return false;
 	}
 }
@@ -230,6 +231,7 @@ export async function isNpmAvailable(): Promise<boolean> {
 		const exitCode = await proc.exited;
 		return exitCode === 0;
 	} catch {
+		/* `which npm` failed — npm not available */
 		return false;
 	}
 }

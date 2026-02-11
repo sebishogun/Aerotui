@@ -30,7 +30,7 @@ async function getVault(): Promise<VaultManager> {
 	try {
 		await vault.loadWorkspace();
 	} catch {
-		// If workspace doesn't exist, initialize it
+		/* workspace doesn't exist yet — initialize with default name */
 		await vault.initializeWorkspace("default");
 	}
 	return vault;

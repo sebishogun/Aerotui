@@ -9,7 +9,7 @@
 // Types
 // =============================================================================
 
-export type MCPToolCategory = "analysis" | "geometry" | "advanced" | "batch";
+export type MCPToolCategory = "analysis" | "geometry" | "advanced" | "batch" | "vault" | "vsp";
 
 export interface MCPToolParameter {
 	name: string;
@@ -223,6 +223,197 @@ export const MCP_TOOLS: MCPToolDefinition[] = [
 		],
 		returns: "Sensitivity derivatives dCL/dvar, dCD/dvar, d(L/D)/dvar",
 	},
+
+	// Vault Tools
+	{
+		name: "vault_save_polar",
+		displayName: "Save Polar",
+		description: "Save polar data to the vault for later retrieval",
+		category: "vault",
+		parameters: [
+			{ name: "airfoil", type: "string", description: "Airfoil name", required: true },
+			{ name: "Re", type: "number", description: "Reynolds number", required: true },
+			{ name: "polar", type: "array", description: "Polar data points [{alpha, CL, CD, CM?}]", required: true },
+			{ name: "notes", type: "string", description: "Optional notes", required: false },
+			{ name: "tags", type: "array", description: "Optional tags", required: false },
+		],
+		returns: "Saved polar ID and confirmation",
+	},
+	{
+		name: "vault_list_polars",
+		displayName: "List Polars",
+		description: "List all polars stored in the vault",
+		category: "vault",
+		parameters: [
+			{ name: "airfoil", type: "string", description: "Filter by airfoil name", required: false },
+			{ name: "limit", type: "number", description: "Max results", required: false, default: 20 },
+		],
+		returns: "List of stored polars with metadata",
+	},
+	{
+		name: "vault_get_polar",
+		displayName: "Get Polar",
+		description: "Retrieve a specific polar by ID from the vault",
+		category: "vault",
+		parameters: [
+			{ name: "id", type: "string", description: "Polar ID", required: true },
+		],
+		returns: "Full polar data with points and characteristics",
+	},
+	{
+		name: "vault_delete_polar",
+		displayName: "Delete Polar",
+		description: "Remove a polar from the vault",
+		category: "vault",
+		parameters: [
+			{ name: "id", type: "string", description: "Polar ID to delete", required: true },
+		],
+		returns: "Deletion confirmation",
+	},
+	{
+		name: "vault_export_polar",
+		displayName: "Export Polar",
+		description: "Export a polar in CSV, JSON, or XFOIL format",
+		category: "vault",
+		parameters: [
+			{ name: "id", type: "string", description: "Polar ID to export", required: true },
+			{ name: "format", type: "string", description: "Export format", required: true, enum: ["csv", "json", "xfoil"] },
+		],
+		returns: "Exported polar data in the specified format",
+	},
+
+	// OpenVSP Tools
+	{
+		name: "vsp_create_model",
+		displayName: "Create VSP Model",
+		description: "Create a new empty OpenVSP model",
+		category: "vsp",
+		parameters: [
+			{ name: "name", type: "string", description: "Model name", required: false, default: "AeroTUI Design" },
+		],
+		returns: "Model info with name and version",
+	},
+	{
+		name: "vsp_add_wing",
+		displayName: "Add Wing",
+		description: "Add a wing geometry to the OpenVSP model",
+		category: "vsp",
+		parameters: [
+			{ name: "name", type: "string", description: "Wing name", required: false, default: "Main Wing" },
+			{ name: "span", type: "number", description: "Total wingspan in meters", required: true },
+			{ name: "rootChord", type: "number", description: "Root chord length in meters", required: true },
+			{ name: "tipChord", type: "number", description: "Tip chord length in meters", required: false },
+			{ name: "sweep", type: "number", description: "Sweep angle in degrees", required: false, default: 0 },
+			{ name: "dihedral", type: "number", description: "Dihedral angle in degrees", required: false, default: 0 },
+			{ name: "twist", type: "number", description: "Tip twist angle in degrees", required: false, default: 0 },
+			{ name: "airfoilFile", type: "string", description: "Path to .dat airfoil file", required: false },
+		],
+		returns: "Wing ID and geometry parameters",
+	},
+	{
+		name: "vsp_add_fuselage",
+		displayName: "Add Fuselage",
+		description: "Add a fuselage geometry to the OpenVSP model",
+		category: "vsp",
+		parameters: [
+			{ name: "name", type: "string", description: "Fuselage name", required: false, default: "Fuselage" },
+			{ name: "length", type: "number", description: "Fuselage length in meters", required: true },
+			{ name: "diameter", type: "number", description: "Maximum fuselage diameter in meters", required: true },
+		],
+		returns: "Fuselage ID and geometry parameters",
+	},
+	{
+		name: "vsp_save_model",
+		displayName: "Save Model",
+		description: "Save the current OpenVSP model to a .vsp3 file",
+		category: "vsp",
+		parameters: [
+			{ name: "filepath", type: "string", description: "Output path for .vsp3 file", required: true },
+		],
+		returns: "Save confirmation with filepath",
+	},
+	{
+		name: "vsp_set_wing_airfoil",
+		displayName: "Set Wing Airfoil",
+		description: "Apply an airfoil profile to a wing section",
+		category: "vsp",
+		parameters: [
+			{ name: "wingId", type: "string", description: "Wing component ID", required: true },
+			{ name: "airfoil", type: "string", description: "NACA designation or airfoil name", required: true },
+			{ name: "sectionIndex", type: "number", description: "Wing section index", required: false, default: 0 },
+		],
+		returns: "Confirmation with airfoil and section details",
+	},
+	{
+		name: "vsp_export_model",
+		displayName: "Export Model",
+		description: "Export the OpenVSP model to a CAD format (STL, OBJ, STEP, etc.)",
+		category: "vsp",
+		parameters: [
+			{ name: "filepath", type: "string", description: "Output file path", required: true },
+			{ name: "format", type: "string", description: "Export format", required: true, enum: ["stl", "obj", "step", "iges", "dxf", "svg"] },
+		],
+		returns: "Export confirmation with filepath and format",
+	},
+	{
+		name: "vsp_open_gui",
+		displayName: "Open VSP GUI",
+		description: "Launch the OpenVSP graphical interface",
+		category: "vsp",
+		parameters: [
+			{ name: "filepath", type: "string", description: "Path to .vsp3 file to open", required: false },
+		],
+		returns: "GUI launch confirmation",
+	},
+	{
+		name: "vsp_check_status",
+		displayName: "Check VSP Status",
+		description: "Check if OpenVSP is installed and available",
+		category: "vsp",
+		parameters: [],
+		returns: "OpenVSP availability status, version, and paths",
+	},
+	{
+		name: "vsp_load_model",
+		displayName: "Load Model",
+		description: "Load an existing .vsp3 OpenVSP model file",
+		category: "vsp",
+		parameters: [
+			{ name: "filepath", type: "string", description: "Path to .vsp3 model file", required: true },
+		],
+		returns: "Loaded model info with components list",
+	},
+	{
+		name: "vsp_list_components",
+		displayName: "List Components",
+		description: "List all geometry components in the current OpenVSP model",
+		category: "vsp",
+		parameters: [],
+		returns: "List of components with ID, name, and type",
+	},
+	{
+		name: "vsp_extract_airfoil",
+		displayName: "Extract Airfoil",
+		description: "Extract airfoil coordinates from a wing at a spanwise station",
+		category: "vsp",
+		parameters: [
+			{ name: "componentId", type: "string", description: "Wing component ID", required: true },
+			{ name: "station", type: "number", description: "Spanwise station (0-1)", required: true },
+		],
+		returns: "Airfoil x,y coordinate arrays",
+	},
+	{
+		name: "vsp_run_vspaero",
+		displayName: "Run VSPAero",
+		description: "Run aerodynamic analysis (panel or vortex lattice) on the current model",
+		category: "vsp",
+		parameters: [
+			{ name: "alpha", type: "number", description: "Angle(s) of attack", required: true },
+			{ name: "mach", type: "number", description: "Mach number", required: false, default: 0 },
+			{ name: "analysisType", type: "string", description: "Analysis method", required: false, default: "vortex_lattice", enum: ["panel", "vortex_lattice"] },
+		],
+		returns: "CL, CDi, CMy, efficiency for each alpha",
+	},
 ];
 
 // =============================================================================
@@ -240,12 +431,14 @@ export function getToolsByCategory(category: MCPToolCategory): MCPToolDefinition
  * Get all categories with tool counts
  */
 export function getCategoriesWithCounts(): Array<{ category: MCPToolCategory; count: number; displayName: string }> {
-	const categories: MCPToolCategory[] = ["analysis", "geometry", "advanced", "batch"];
+	const categories: MCPToolCategory[] = ["analysis", "geometry", "advanced", "batch", "vault", "vsp"];
 	const displayNames: Record<MCPToolCategory, string> = {
 		analysis: "Analysis",
 		geometry: "Geometry",
 		advanced: "Advanced",
 		batch: "Batch",
+		vault: "Vault",
+		vsp: "OpenVSP",
 	};
 
 	return categories.map((category) => ({

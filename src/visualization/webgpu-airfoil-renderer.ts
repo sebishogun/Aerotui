@@ -1,8 +1,9 @@
 /**
- * WebGPU-based Airfoil Renderer
+ * EXPERIMENTAL: WebGPU rendering support.
+ * Requires bun-webgpu (not yet published) or @opentui/core/3d.
+ * Falls back to braille rendering when unavailable.
  *
  * Uses OpenTUI's ThreeCliRenderer for smooth, antialiased airfoil curves.
- * Falls back to braille rendering if WebGPU is unavailable.
  *
  * Key improvements over braille:
  * - True antialiased lines via GPU super-sampling
@@ -258,6 +259,7 @@ export async function checkWebGPUAvailable(): Promise<boolean> {
 		webgpuState.available = false;
 		webgpuState.initialized = true;
 		webgpuState.error = err?.message || "WebGPU not available";
+		console.error("[webgpu] WebGPU not available: bun-webgpu package not found. Using braille fallback.");
 	}
 
 	return webgpuState.available;

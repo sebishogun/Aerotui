@@ -27,7 +27,7 @@ function loadCompletedTutorials(): string[] {
 			}
 		}
 	} catch {
-		// Ignore errors, return empty
+		/* progress file missing, corrupted, or unreadable — start fresh */
 	}
 	return [];
 }
@@ -42,8 +42,9 @@ function saveCompletedTutorials(completedTutorials: string[]): void {
 			JSON.stringify({ completedTutorials }, null, 2),
 			"utf-8"
 		);
-	} catch {
-		// Ignore save errors
+	} catch (err) {
+		/* tutorial progress save is best-effort — user won't lose critical data */
+		console.error("Failed to save tutorial progress:", err);
 	}
 }
 

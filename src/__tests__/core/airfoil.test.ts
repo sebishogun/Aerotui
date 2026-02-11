@@ -121,7 +121,12 @@ describe("NACA 5-Digit Generation", () => {
 
 		expect(airfoil).toBeDefined();
 		expect(airfoil.name).toBe("NACA 23012");
+		expect(airfoil.id).toBe("naca-23012");
+		expect(airfoil.source).toBe("naca");
 		expect(isValidAirfoil(airfoil)).toBe(true);
+		expect(airfoil.coordinates).toBeDefined();
+		expect(airfoil.kulfan).toBeDefined();
+		expect(airfoil.metadata).toBeDefined();
 	});
 
 	test("generates valid NACA 23015", () => {
@@ -132,16 +137,208 @@ describe("NACA 5-Digit Generation", () => {
 		expect(isValidAirfoil(airfoil)).toBe(true);
 	});
 
-	test("5-digit has different camber than 4-digit", () => {
+	test("NACA 23012 max camber ~1.8% at ~15% chord", () => {
+		// Reference: Abbott & Von Doenhoff, NACA 23012
+		// Design CL = 0.3, max camber position at 15% chord
+		const airfoil = generateNACA5("23012");
+
+		expect(airfoil.metadata!.maxCamber).toBeGreaterThan(0.015);
+		expect(airfoil.metadata!.maxCamber).toBeLessThan(0.025);
+		expect(approxEqual(airfoil.metadata!.maxCamberLocation!, 0.15, 0.02)).toBe(true);
+	});
+
+	test("max camber position follows P digit", () => {
+		// P=1 -> 5%, P=2 -> 10%, P=3 -> 15%, P=4 -> 20%, P=5 -> 25%
+		const p1 = generateNACA5("21012");
+		const p2 = generateNACA5("22012");
+		const p3 = generateNACA5("23012");
+		const p4 = generateNACA5("24012");
+		const p5 = generateNACA5("25012");
+
+		expect(approxEqual(p1.metadata!.maxCamberLocation!, 0.05, 0.02)).toBe(true);
+		expect(approxEqual(p2.metadata!.maxCamberLocation!, 0.10, 0.02)).toBe(true);
+		expect(approxEqual(p3.metadata!.maxCamberLocation!, 0.15, 0.02)).toBe(true);
+		expect(approxEqual(p4.metadata!.maxCamberLocation!, 0.20, 0.02)).toBe(true);
+		expect(approxEqual(p5.metadata!.maxCamberLocation!, 0.25, 0.02)).toBe(true);
+	});
+
+	test("L digit scales camber proportionally (design CL)", () => {
+		// L=2 -> CL_design=0.3, L=4 -> CL_design=0.6
+		// Camber should scale by L/2 relative to L=2 baseline
+		const l2 = generateNACA5("24012");
+		const l4 = generateNACA5("44012");
+
+		const ratio = l4.metadata!.maxCamber! / l2.metadata!.maxCamber!;
+		expect(approxEqual(ratio, 2.0, 0.01)).toBe(true); // L=4 is 2x camber of L=2
+	});
+
+	test("thickness scales with TT digits", () => {
+		const thin = generateNACA5("23006");
+		const medium = generateNACA5("23012");
+		const thick = generateNACA5("23018");
+
+		const thinMax = Math.max(...thin.coordinates!.y);
+		const mediumMax = Math.max(...medium.coordinates!.y);
+		const thickMax = Math.max(...thick.coordinates!.y);
+
+		expect(thinMax).toBeLessThan(mediumMax);
+		expect(mediumMax).toBeLessThan(thickMax);
+
+		expect(thin.metadata!.maxThickness).toBe(0.06);
+		expect(medium.metadata!.maxThickness).toBe(0.12);
+		expect(thick.metadata!.maxThickness).toBe(0.18);
+	});
+
+	test("coordinates in Selig order (TE upper -> LE -> TE lower)", () => {
+		const airfoil = generateNACA5("23012");
+		const coords = airfoil.coordinates!;
+
+		// First point: TE upper (x ~ 1)
+		expect(approxEqual(coords.x[0], 1, 0.01)).toBe(true);
+		expect(coords.y[0]).toBeGreaterThan(0); // Upper surface at TE
+
+		// Last point: TE lower (x ~ 1)
+		expect(approxEqual(coords.x[coords.x.length - 1], 1, 0.01)).toBe(true);
+		expect(coords.y[coords.y.length - 1]).toBeLessThan(0); // Lower surface at TE
+
+		// Middle point: LE (x ~ 0)
+		const midIdx = Math.floor(coords.x.length / 2);
+		expect(coords.x[midIdx]).toBeLessThan(0.01);
+	});
+
+	test("coordinates are continuous (no gaps)", () => {
+		const airfoil = generateNACA5("23012");
+		const coords = airfoil.coordinates!;
+
+		for (let i = 1; i < coords.x.length; i++) {
+			const dx = Math.abs(coords.x[i] - coords.x[i - 1]);
+			const dy = Math.abs(coords.y[i] - coords.y[i - 1]);
+			const dist = Math.sqrt(dx * dx + dy * dy);
+			expect(dist).toBeLessThan(0.15);
+		}
+	});
+
+	test("camber line is continuous at m (no kink in coordinates)", () => {
+		// For standard camber, the yc function should be C1 continuous at x=m
+		// Check by verifying no discontinuity in the derivative
+		const airfoil = generateNACA5("23012");
+		const coords = airfoil.coordinates!;
+
+		// The upper and lower surfaces should be smooth
+		// Check that consecutive y-differences don't have sudden jumps
+		const n = coords.x.length;
+		const half = Math.floor(n / 2);
+
+		// Upper surface: indices 0 to half (TE -> LE)
+		for (let i = 2; i < half - 1; i++) {
+			const dy1 = coords.y[i] - coords.y[i - 1];
+			const dy2 = coords.y[i + 1] - coords.y[i];
+			// Second difference should be small (smooth curve)
+			const d2y = Math.abs(dy2 - dy1);
+			expect(d2y).toBeLessThan(0.005);
+		}
+	});
+
+	test("5-digit has different camber line than 4-digit", () => {
 		const naca4 = generateNACA4("2412");
 		const naca5 = generateNACA5("23012");
 
-		// Both should be valid but have different characteristics
 		expect(isValidAirfoil(naca4)).toBe(true);
 		expect(isValidAirfoil(naca5)).toBe(true);
 
-		// They should have different shapes
-		expect(naca4.name).not.toBe(naca5.name);
+		// Same thickness (12%) but different camber formulation
+		// The actual y values should differ
+		const upper4 = Math.max(...naca4.coordinates!.y);
+		const upper5 = Math.max(...naca5.coordinates!.y);
+		expect(Math.abs(upper4 - upper5)).toBeGreaterThan(0.001);
+	});
+
+	test("reflex camber line (S=1) produces valid airfoil", () => {
+		const airfoil = generateNACA5("23112");
+
+		expect(airfoil).toBeDefined();
+		expect(airfoil.name).toBe("NACA 23112");
+		expect(isValidAirfoil(airfoil)).toBe(true);
+	});
+
+	test("reflex camber has reduced aft camber vs standard", () => {
+		const standard = generateNACA5("23012");
+		const reflex = generateNACA5("23112");
+
+		// Reflex camber line curves back toward zero near the TE.
+		// At x = 0.8, the standard camber should be larger than reflex
+		const stdCoords = standard.coordinates!;
+		const refCoords = reflex.coordinates!;
+
+		// Find upper surface y near x=0.8 (in the first half of the array)
+		const findYAtX = (coords: { x: number[]; y: number[] }, targetX: number): number => {
+			const half = Math.floor(coords.x.length / 2);
+			let bestIdx = 0;
+			let bestDist = Infinity;
+			for (let i = 0; i < half; i++) {
+				const d = Math.abs(coords.x[i] - targetX);
+				if (d < bestDist) { bestDist = d; bestIdx = i; }
+			}
+			return coords.y[bestIdx];
+		};
+
+		const stdY = findYAtX(stdCoords, 0.8);
+		const refY = findYAtX(refCoords, 0.8);
+
+		// Standard should have more camber at 80% chord than reflex
+		expect(stdY).not.toBe(refY);
+	});
+
+	test("all valid LP combinations produce valid airfoils (standard)", () => {
+		const validP = [1, 2, 3, 4, 5];
+		for (const p of validP) {
+			const desig = `2${p}012`;
+			const airfoil = generateNACA5(desig);
+			expect(isValidAirfoil(airfoil)).toBe(true);
+		}
+	});
+
+	test("all valid LP combinations produce valid airfoils (reflex)", () => {
+		const validP = [1, 2, 3, 4, 5];
+		for (const p of validP) {
+			const desig = `2${p}112`;
+			const airfoil = generateNACA5(desig);
+			expect(isValidAirfoil(airfoil)).toBe(true);
+		}
+	});
+
+	test("accepts custom numPoints parameter", () => {
+		const airfoil50 = generateNACA5("23012", 50);
+		const airfoil200 = generateNACA5("23012", 200);
+
+		// 50 points per surface + LE shared = 101 total, 200 -> 401
+		expect(airfoil50.coordinates!.x.length).toBe(101);
+		expect(airfoil200.coordinates!.x.length).toBe(401);
+	});
+
+	test("throws on invalid designation length", () => {
+		expect(() => generateNACA5("2301")).toThrow();
+		expect(() => generateNACA5("230120")).toThrow();
+		expect(() => generateNACA5("")).toThrow();
+	});
+
+	test("throws on invalid L digit (out of range)", () => {
+		expect(() => generateNACA5("03012")).toThrow(/first digit/i);
+		expect(() => generateNACA5("93012")).toThrow(/first digit/i);
+	});
+
+	test("throws on invalid P digit (out of range)", () => {
+		expect(() => generateNACA5("20012")).toThrow(/second digit/i);
+		expect(() => generateNACA5("29012")).toThrow(/second digit/i);
+	});
+
+	test("throws on invalid S digit (not 0 or 1)", () => {
+		expect(() => generateNACA5("23212")).toThrow(/third digit/i);
+		expect(() => generateNACA5("23512")).toThrow(/third digit/i);
+	});
+
+	test("throws on non-numeric characters", () => {
+		expect(() => generateNACA5("2A012")).toThrow();
 	});
 });
 

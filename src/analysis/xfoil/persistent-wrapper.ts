@@ -106,7 +106,7 @@ export class PersistentXfoilSession {
 		try {
 			await this.sendCommand("QUIT");
 		} catch {
-			// Ignore errors on quit
+			/* QUIT command may fail if process already exited — safe to ignore during shutdown */
 		}
 
 		this.process.kill();

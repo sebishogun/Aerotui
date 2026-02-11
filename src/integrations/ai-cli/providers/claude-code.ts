@@ -284,8 +284,8 @@ export class ClaudeCodeProvider implements AICliProvider {
 				content: typeof content === "string" ? content : JSON.stringify(content),
 				toolCalls,
 			};
-		} catch {
-			// Return as plain text
+	} catch {
+			/* JSON parsing failed — Claude Code output is plain text, not structured JSON */
 			return {
 				success: true,
 				content: output.trim(),
@@ -316,8 +316,8 @@ export class ClaudeCodeProvider implements AICliProvider {
 							parameters: parsed.tool_use.input || parsed.tool_use.parameters || {},
 						});
 					}
-				} catch {
-					// Ignore parse errors
+			} catch {
+					/* tool_use JSON fragment malformed — skip this match */
 				}
 			}
 		}

@@ -294,32 +294,249 @@ export function generateNACA4(designation: string): Airfoil {
 	};
 }
 
+// =============================================================================
+// NACA 5-Digit Camber Line Parameters
+// =============================================================================
+
+/**
+ * Standard (non-reflex) camber line parameters indexed by P digit (position).
+ * Table values correspond to design CL_i = 0.3 (L=2). For other L values,
+ * the camber is scaled by L/2.
+ * Key = P * 10 (P=1..5 -> key 10,20,30,40,50).
+ */
+const NACA5_STANDARD: Record<number, { m: number; k1: number }> = {
+	10: { m: 0.0580, k1: 361.400 },
+	20: { m: 0.1260, k1: 51.640 },
+	30: { m: 0.2025, k1: 15.957 },
+	40: { m: 0.2900, k1: 6.643 },
+	50: { m: 0.3910, k1: 3.230 },
+};
+
+/**
+ * Reflex camber line parameters indexed by P digit (position).
+ * Table values correspond to design CL_i = 0.3 (L=2). For other L values,
+ * the camber is scaled by L/2.
+ * Key = P * 10 (P=1..5 -> key 10,20,30,40,50).
+ */
+const NACA5_REFLEX: Record<number, { m: number; k1: number; k2_k1: number }> = {
+	10: { m: 0.1300, k1: 51.990, k2_k1: 0.000764 },
+	20: { m: 0.2170, k1: 15.793, k2_k1: 0.00677 },
+	30: { m: 0.3180, k1: 6.520, k2_k1: 0.0303 },
+	40: { m: 0.4410, k1: 3.191, k2_k1: 0.1355 },
+	50: { m: 0.5780, k1: 1.646, k2_k1: 0.2995 },
+};
+
 /**
  * Generate NACA 5-digit airfoil
+ *
+ * Designation LPSTT:
+ *   L: design CL = L * 0.15
+ *   P: max camber position = P * 5 (% chord)
+ *   S: 0 = standard camber, 1 = reflex camber
+ *   TT: max thickness (% chord)
+ *
+ * @param designation - 5-digit code (e.g., "23012", "23112")
+ * @param numPoints - number of points per surface (default 100)
  */
-export function generateNACA5(designation: string): Airfoil {
+export function generateNACA5(
+	designation: string,
+	numPoints = 100,
+): Airfoil {
 	if (designation.length !== 5) {
 		throw new Error(`Invalid NACA 5-digit designation: ${designation}`);
 	}
 
-	// 5-digit series is more complex - simplified implementation
-	// First digit * 0.15 = design CL
-	// Second two digits / 200 = position of max camber
-	// Last two digits = thickness
+	// Parse the designation
+	const L = Number.parseInt(designation[0], 10);
+	const P = Number.parseInt(designation[1], 10);
+	const S = Number.parseInt(designation[2], 10);
+	const TT = Number.parseInt(designation.slice(3), 10);
 
-	const cl = Number.parseInt(designation[0]) * 0.15;
-	const p = Number.parseInt(designation.slice(1, 3)) / 200;
-	const t = Number.parseInt(designation.slice(3)) / 100;
+	if (isNaN(L) || isNaN(P) || isNaN(S) || isNaN(TT)) {
+		throw new Error(
+			`Invalid NACA 5-digit designation "${designation}": contains non-numeric characters`,
+		);
+	}
 
-	// Use NACA 4-digit generation with approximate camber
-	const m = cl * 0.1; // Approximate
+	if (L < 1 || L > 5) {
+		throw new Error(
+			`Invalid NACA 5-digit designation "${designation}": first digit L=${L} must be 1-5`,
+		);
+	}
+
+	if (P < 1 || P > 5) {
+		throw new Error(
+			`Invalid NACA 5-digit designation "${designation}": second digit P=${P} must be 1-5`,
+		);
+	}
+
+	if (S !== 0 && S !== 1) {
+		throw new Error(
+			`Invalid NACA 5-digit designation "${designation}": third digit S=${S} must be 0 (standard) or 1 (reflex)`,
+		);
+	}
+
+	// The table is indexed by P (camber position digit). Key = P * 10.
+	// L controls the design CL (= L * 0.15). The table values are for L=2 (CL=0.3).
+	// For other L values, camber ordinates are scaled by L/2.
+	const pKey = P * 10;
+	const clScale = L / 2; // Camber scaling factor relative to L=2 baseline
+
+	const t = TT / 100; // Max thickness as fraction of chord
+
+	if (t <= 0 || t > 0.40) {
+		throw new Error(
+			`Invalid NACA 5-digit designation "${designation}": thickness ${TT}% out of valid range`,
+		);
+	}
+
+	// Look up camber line parameters
+	let m: number;
+	let k1: number;
+	let k2_k1 = 0;
+	const isReflex = S === 1;
+
+	if (isReflex) {
+		const params = NACA5_REFLEX[pKey];
+		if (!params) {
+			throw new Error(
+				`Invalid NACA 5-digit designation "${designation}": no reflex camber data for P=${P}`,
+			);
+		}
+		m = params.m;
+		k1 = params.k1;
+		k2_k1 = params.k2_k1;
+	} else {
+		const params = NACA5_STANDARD[pKey];
+		if (!params) {
+			throw new Error(
+				`Invalid NACA 5-digit designation "${designation}": no standard camber data for P=${P}`,
+			);
+		}
+		m = params.m;
+		k1 = params.k1;
+	}
+
+	// Generate coordinates
+	const nPoints = numPoints;
+	const x: number[] = [];
+	const y: number[] = [];
+
+	// Cosine spacing for better LE resolution
+	const cosineX = (i: number): number =>
+		0.5 * (1 - Math.cos((Math.PI * i) / nPoints));
+
+	// NACA 4-digit thickness distribution (same for 5-digit)
+	const yt = (xi: number): number =>
+		5 *
+		t *
+		(0.2969 * Math.sqrt(xi) -
+			0.1260 * xi -
+			0.3516 * xi ** 2 +
+			0.2843 * xi ** 3 -
+			0.1015 * xi ** 4);
+
+	// Mean camber line for standard (non-reflex) NACA 5-digit
+	// Scaled by clScale = L/2 to adjust for design lift coefficient
+	const ycStandard = (xi: number): number => {
+		if (xi <= m) {
+			return clScale * (k1 / 6) * (xi ** 3 - 3 * m * xi ** 2 + m * m * (3 - m) * xi);
+		}
+		return clScale * (k1 * m ** 3 / 6) * (1 - xi);
+	};
+
+	// Mean camber line for reflex NACA 5-digit
+	const ycReflex = (xi: number): number => {
+		if (xi <= m) {
+			return clScale * (k1 / 6) * (
+				(xi - m) ** 3 -
+				k2_k1 * (1 - m) ** 3 * xi -
+				m ** 3 * xi +
+				m ** 3
+			);
+		}
+		return clScale * (k1 / 6) * (
+			k2_k1 * (xi - m) ** 3 -
+			k2_k1 * (1 - m) ** 3 * xi -
+			m ** 3 * xi +
+			m ** 3
+		);
+	};
+
+	const yc = isReflex ? ycReflex : ycStandard;
+
+	// Camber line derivative (dy_c/dx) for standard
+	const dycStandard = (xi: number): number => {
+		if (xi <= m) {
+			return clScale * (k1 / 6) * (3 * xi ** 2 - 6 * m * xi + m * m * (3 - m));
+		}
+		return clScale * (-(k1 * m ** 3 / 6));
+	};
+
+	// Camber line derivative for reflex
+	const dycReflex = (xi: number): number => {
+		if (xi <= m) {
+			return clScale * (k1 / 6) * (
+				3 * (xi - m) ** 2 -
+				k2_k1 * (1 - m) ** 3 -
+				m ** 3
+			);
+		}
+		return clScale * (k1 / 6) * (
+			3 * k2_k1 * (xi - m) ** 2 -
+			k2_k1 * (1 - m) ** 3 -
+			m ** 3
+		);
+	};
+
+	const dyc = isReflex ? dycReflex : dycStandard;
+
+	// Upper surface (TE to LE) — Selig order
+	for (let i = nPoints; i >= 0; i--) {
+		const xi = cosineX(i);
+		const theta = Math.atan(dyc(xi));
+		const ytVal = yt(xi);
+		x.push(xi - ytVal * Math.sin(theta));
+		y.push(yc(xi) + ytVal * Math.cos(theta));
+	}
+
+	// Lower surface (LE to TE, skip LE to avoid duplicate)
+	for (let i = 1; i <= nPoints; i++) {
+		const xi = cosineX(i);
+		const theta = Math.atan(dyc(xi));
+		const ytVal = yt(xi);
+		x.push(xi + ytVal * Math.sin(theta));
+		y.push(yc(xi) - ytVal * Math.cos(theta));
+	}
+
+	// Compute metadata: find actual max camber and its location by sampling
+	let maxCamber = 0;
+	let maxCamberLoc = 0;
+	for (let i = 0; i <= 200; i++) {
+		const xi = i / 200;
+		const ycVal = Math.abs(yc(xi));
+		if (ycVal > maxCamber) {
+			maxCamber = ycVal;
+			maxCamberLoc = xi;
+		}
+	}
+
+	// Fit Kulfan parameters from the generated coordinates
+	const coords: AirfoilCoordinates = { x, y };
+	const kulfan = coordinatesToKulfan(coords);
 
 	return {
-		...generateNACA4(
-			`${Math.round(m * 100)}${Math.round(p * 10)}${designation.slice(3)}`,
-		),
 		id: `naca-${designation}`,
 		name: `NACA ${designation}`,
+		source: "naca",
+		kulfan,
+		coordinates: coords,
+		metadata: {
+			maxThickness: t,
+			maxThicknessLocation: 0.3,
+			maxCamber,
+			maxCamberLocation: maxCamberLoc,
+		},
 	};
 }
 
