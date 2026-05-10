@@ -9,9 +9,9 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard } from "@opentui/solid";
+import { useKeyboard, useTerminalDimensions } from "@opentui/solid";
 import {
-	For,
+	Index,
 	Show,
 	createEffect,
 	createMemo,
@@ -54,6 +54,40 @@ function PolarBrowserPanel(props: {
 	onViewChange: (view: VaultView) => void;
 	onRefresh: () => void;
 }) {
+	// Virtualized list — mirrors AirfoilBrowser.tsx:85-258 so scroll
+	// follows the cursor like in tab 1 / command palette.
+	const [scrollOffset, setScrollOffset] = createSignal(0);
+	const terminalDimensions = useTerminalDimensions();
+
+	// Layout outer (6) + inner above scrollbox (padding+title+spacer+
+	// selector+spacer+count+spacer+^reserve = 8) + below scrollbox
+	// (v reserve+footer+padding = 3) = 17.
+	const OVERHEAD_ROWS = 17;
+	const ITEM_HEIGHT = 2;
+	const visibleItemCount = createMemo(() => {
+		const availableHeight = terminalDimensions().height - OVERHEAD_ROWS;
+		return Math.max(3, Math.floor(availableHeight / ITEM_HEIGHT));
+	});
+
+	const visibleSlots = createMemo(() =>
+		Array.from({ length: visibleItemCount() }, (_, i) => i),
+	);
+
+	createEffect(() => {
+		const index = props.selectedIdx;
+		const listLen = props.polars.length;
+		const visible = visibleItemCount();
+		const offset = scrollOffset();
+
+		let newOffset = offset;
+		if (index >= offset + visible) newOffset = index - visible + 1;
+		if (index < offset) newOffset = index;
+		const maxOffset = Math.max(0, listLen - visible);
+		newOffset = Math.max(0, Math.min(newOffset, maxOffset));
+
+		if (newOffset !== offset) setScrollOffset(newOffset);
+	});
+
 	useKeyboard((key) => {
 		// Block when overlays are open
 		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
@@ -97,7 +131,7 @@ function PolarBrowserPanel(props: {
 	});
 
 	return (
-		<box padding={1} flexDirection="column">
+		<box padding={1} flexDirection="column" height="100%">
 			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
 				Vault
 			</text>
@@ -134,27 +168,53 @@ function PolarBrowserPanel(props: {
 				>
 					<text fg="#888888">{props.polars.length} polars</text>
 					<box height={1} />
-					<scrollbox flexGrow={1} flexDirection="column">
-						<For each={props.polars}>
-							{(polar, idx) => {
-								const isSelected = () => idx() === props.selectedIdx;
-								return (
-									<box flexDirection="column">
-										<text
-											fg={isSelected() ? "#ffffff" : "#888888"}
-											attributes={isSelected() ? TextAttributes.BOLD : 0}
-										>
-											{isSelected() ? ">" : " "} {polar.polar.airfoil.name}
-										</text>
-										<text fg={isSelected() ? "#00ff88" : "#555555"}>
-											{"  "}Re={polar.polar.Re.toExponential(0)}{" "}
-											{polar.pinned ? "★" : ""}
-										</text>
-									</box>
-								);
-							}}
-						</For>
+
+					<Show when={scrollOffset() > 0}>
+						<box height={1} justifyContent="center">
+							<text fg="#555555">^ {scrollOffset()} more</text>
+						</box>
+					</Show>
+
+					<scrollbox flexGrow={1} scrollbarOptions={{ visible: true }}>
+						<box flexDirection="column">
+							<Index each={visibleSlots()}>
+								{(_slot, slotIndex) => {
+									const polar = () => props.polars[scrollOffset() + slotIndex];
+									const globalIdx = () => scrollOffset() + slotIndex;
+									const isSelected = () => globalIdx() === props.selectedIdx;
+									return (
+										<Show when={polar()}>
+											<box flexDirection="column">
+												<text
+													fg={isSelected() ? "#ffffff" : "#888888"}
+													attributes={isSelected() ? TextAttributes.BOLD : 0}
+												>
+													{isSelected() ? ">" : " "} {polar()!.polar.airfoil.name}
+												</text>
+												<text fg={isSelected() ? "#00ff88" : "#555555"}>
+													{"  "}Re={polar()!.polar.Re.toExponential(0)}{" "}
+													{polar()!.pinned ? "★" : ""}
+												</text>
+											</box>
+										</Show>
+									);
+								}}
+							</Index>
+						</box>
 					</scrollbox>
+
+					<Show
+						when={
+							scrollOffset() + visibleItemCount() < props.polars.length
+						}
+					>
+						<box height={1} justifyContent="center">
+							<text fg="#555555">
+								v {props.polars.length - scrollOffset() - visibleItemCount()}{" "}
+								more
+							</text>
+						</box>
+					</Show>
 				</Show>
 			</Show>
 
@@ -172,7 +232,13 @@ function PolarBrowserPanel(props: {
 				<text fg="#555555">Press 'e' in Analysis tab or use exports/</text>
 			</Show>
 
-			<box flexGrow={1} />
+			{/* Spacer only when no scrollbox is taking remaining space.
+			    With polars present, scrollbox flexGrow={1} fills the
+			    column on its own — adding another flexGrow here would
+			    halve the visible list height. */}
+			<Show when={props.view !== "polars" || props.polars.length === 0}>
+				<box flexGrow={1} />
+			</Show>
 			<text fg="#555555">j/k navigate [r] refresh</text>
 		</box>
 	);
