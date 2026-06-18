@@ -259,7 +259,12 @@ with open('${safeResultPath}', 'w') as f:
 	writeFileSync(scriptPath, wrappedScript);
 
 	return new Promise((resolve) => {
-		const proc = spawn("python3", [scriptPath], {
+		// Use the same OpenVSP-capable interpreter the availability check found,
+		// not a bare "python3" — that resolves to a system Python without the
+		// openvsp module in MCP/agent/compiled-binary PATH contexts (where the
+		// mise/pyenv shims are absent), which silently breaks every VSP op.
+		const pythonBin = findCompatiblePython()?.path ?? "python3";
+		const proc = spawn(pythonBin, [scriptPath], {
 			timeout,
 			stdio: ["pipe", "pipe", "pipe"],
 			env: {
