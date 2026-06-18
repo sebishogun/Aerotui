@@ -85,6 +85,9 @@ shoot() {
 echo "[e2e] capturing states ..."
 shoot "01-airfoils-default"          # default airfoil preview (bugs A + B)
 
+send "a"; settle 4.0                 # quick analyze -> results in Results panel
+shoot "01b-analyzed"
+
 send "j"; settle; send "j"; settle; send "j"; settle 1.0
 shoot "02-airfoils-browse"           # different airfoil after navigation
 
