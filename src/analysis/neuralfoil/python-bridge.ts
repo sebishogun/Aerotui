@@ -66,7 +66,7 @@ export class NeuralFoilSocketClient {
 		this.pythonProcess = spawn({
 			cmd: ["python3", SERVER_SCRIPT, "--socket", SOCKET_PATH],
 			stdout: "pipe",
-			stderr: "inherit",
+			stderr: "ignore",
 		});
 
 		// Wait for READY signal
@@ -176,7 +176,7 @@ export class NeuralFoilSocketClient {
  * Simple and reliable, slightly higher latency than sockets
  */
 export class NeuralFoilSubprocess {
-	private process: Subprocess<"pipe", "pipe", "inherit"> | null = null;
+	private process: Subprocess<"pipe", "pipe", "ignore"> | null = null;
 	private ready = false;
 	private pendingRequests: Map<
 		number,
@@ -193,19 +193,23 @@ export class NeuralFoilSubprocess {
 			cmd: ["python3", "-u", "-c", PYTHON_SUBPROCESS_SERVER],
 			stdin: "pipe",
 			stdout: "pipe",
-			stderr: "inherit",
+			stderr: "ignore",
 		});
 
 		// Read responses
 		this.readResponses();
 
-		// Wait for ready signal
+		// Wait for ready signal. Short timeout, and KILL the child on failure:
+		// if NeuralFoil isn't importable the server never signals ready, and a
+		// surviving child process keeps the event loop alive (hanging the CLI).
 		await new Promise<void>((resolve, reject) => {
-			const timeout = setTimeout(
-				() => reject(new Error("Python startup timeout")),
-				10000,
-			);
-			const checkReady = setInterval(() => {
+			let checkReady: ReturnType<typeof setInterval>;
+			const timeout = setTimeout(() => {
+				clearInterval(checkReady);
+				this.process?.kill();
+				reject(new Error("Python NeuralFoil startup timeout"));
+			}, 3000);
+			checkReady = setInterval(() => {
 				if (this.ready) {
 					clearInterval(checkReady);
 					clearTimeout(timeout);
