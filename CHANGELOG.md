@@ -1,0 +1,52 @@
+# Changelog
+
+All notable changes to AeroTUI are documented here. This project follows
+[Keep a Changelog](https://keepachangelog.com/) and
+[Semantic Versioning](https://semver.org/).
+
+## [0.2.2] - 2026-06-19
+
+### Fixed
+- **Analysis never hangs.** The default/auto and `neuralfoil` engines spawned the
+  Python NeuralFoil bridge and, when the optional `neuralfoil` package was
+  missing, waited 10s then threw — and the surviving Python child kept the event
+  loop alive, hanging the CLI. The bridge now fails fast (3s) and kills the
+  child, and both single-point analysis and polar generation degrade gracefully
+  to the pure-TS estimation engine, so analysis always returns a result. The
+  availability probe is cached (timeout paid at most once per process).
+
+## [0.2.1] - 2026-06-18
+
+### Added
+- `aerotui doctor` — dependency/environment report (XFOIL, Python, NeuralFoil,
+  OpenVSP, VSPAERO, Docker, build tools, …) with versions, install hints, `--json`.
+
+### Changed
+- **CI/release now run on a self-hosted runner** (no GitHub-hosted Actions
+  billing). A single Linux runner cross-compiles every target (linux x64/arm64,
+  windows x64, darwin x64/arm64) via `bun build --target=...` and publishes them.
+
+## [0.2.0] - 2026-06-18
+
+### Changed
+- **Upgraded OpenTUI 0.1.78 → 0.4.1** (reworked compositor; all 7 tabs verified).
+
+### Fixed
+- **Airfoil previews**: image now sizes in terminal *cells* (kitty `c=`/`r=`) so
+  it fills the box at any font/resolution, is centered (placement is unit-tested
+  so it can't touch/cross the panel border), de-distorted (no more "raindrop"),
+  and free of stale duplicates — across the Airfoils, Design, and command-palette
+  previews.
+- **Command palette** no longer tears: the visible-row count was hardcoded and
+  overflowed the palette onto the status bar; it now derives from terminal height.
+- **OpenVSP works for agents/MCP**: the Python bridge resolves a compatible
+  interpreter by absolute path and propagates `LD_LIBRARY_PATH` (fixes silent
+  failures in non-mise PATH contexts).
+
+### Added
+- e2e Hyprland screenshot harness (`scripts/e2e/render-capture.sh`) for visual
+  regression testing.
+
+[0.2.2]: https://github.com/sebishogun/Aerotui/releases/tag/v0.2.2
+[0.2.1]: https://github.com/sebishogun/Aerotui/releases/tag/v0.2.1
+[0.2.0]: https://github.com/sebishogun/Aerotui/releases/tag/v0.2.0
