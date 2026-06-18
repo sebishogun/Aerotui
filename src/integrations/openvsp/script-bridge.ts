@@ -84,9 +84,18 @@ export class VSPScriptBridge {
 		writeFileSync(scriptPath, script);
 
 		return new Promise((resolve) => {
+			// vspscript links libvsp/libcminpack at runtime — keep ~/.local/lib on
+			// the loader path (matches the Python bridge's LD_LIBRARY_PATH).
+			const localLib = `${process.env.HOME}/.local/lib`;
 			const proc = spawn(this.vspscriptPath, ["-script", scriptPath], {
 				timeout,
 				stdio: ["pipe", "pipe", "pipe"],
+				env: {
+					...process.env,
+					LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH
+						? `${localLib}:${process.env.LD_LIBRARY_PATH}`
+						: localLib,
+				},
 			});
 
 			let stdout = "";
