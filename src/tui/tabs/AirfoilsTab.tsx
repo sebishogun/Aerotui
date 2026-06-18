@@ -24,6 +24,7 @@ import {
 import { renderSixel } from "../../visualization/sixel-airfoil-renderer";
 import { AirfoilBrowser } from "../components/AirfoilBrowser";
 import { BLAnalysisPanel } from "../components/BLAnalysisPanel";
+import { computePreviewPlacement } from "../utils/preview-placement";
 import {
 	displayState,
 	fetchCpDistribution,
@@ -32,7 +33,9 @@ import {
 	state,
 } from "../stores/appStore";
 
-let kittyPreviewImageIdCounter = 2000;
+// Fixed id for the airfoil preview image: re-transmitting the same id replaces
+// the placement, so redraws can't leave a stale duplicate on screen.
+const AIRFOIL_PREVIEW_IMAGE_ID = 4242;
 
 function writeTerminalRaw(
 	renderer: ReturnType<typeof useRenderer>,
@@ -92,6 +95,11 @@ function AirfoilPreview() {
 		});
 	});
 
+	// Crisp Kitty airfoil image, painted into the (blank) preview box via a
+	// position-anchored raw write. Done "correctly": sized in CELLS (kitty c=/r=)
+	// so it fills the box at any font; a FIXED image id so redraws REPLACE rather
+	// than leave duplicates; suppressed whenever any overlay is open; and the
+	// pending write is cancelled if the tab/overlay state changes mid-debounce.
 	createEffect(() => {
 		previewLayoutTick();
 		const a = airfoil();
@@ -106,6 +114,10 @@ function AirfoilPreview() {
 			!isAnyOverlayOpen();
 
 		if (!shouldUseKittyOverlay) {
+			if (kittyWriteTimer) {
+				clearTimeout(kittyWriteTimer);
+				kittyWriteTimer = undefined;
+			}
 			if (activeKittyPreviewImageId !== null) {
 				writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
 				activeKittyPreviewImageId = null;
@@ -119,6 +131,10 @@ function AirfoilPreview() {
 
 		const previewBox = renderer.root.findDescendantById("airfoil-preview-box");
 		if (!previewBox) {
+			if (kittyWriteTimer) {
+				clearTimeout(kittyWriteTimer);
+				kittyWriteTimer = undefined;
+			}
 			if (activeKittyPreviewImageId !== null) {
 				writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
 				activeKittyPreviewImageId = null;
@@ -126,61 +142,48 @@ function AirfoilPreview() {
 			return;
 		}
 
-		const contentCol = previewBox.x + 3;
-		const contentRow = previewBox.y + 3;
-		const contentWidthCells = Math.max(8, previewBox.width - 6);
-		const contentHeightCells = Math.max(4, previewBox.height - 5);
+		// Placement math is unit-tested in preview-placement.test.ts (guards that
+		// the image never touches/crosses the border and stays centered).
+		const placement = computePreviewPlacement(previewBox);
+		const contentCol = placement.col;
+		const contentRow = placement.row;
+		const contentWidthCells = placement.cols;
+		const contentHeightCells = placement.rows;
 
-		const resolution = renderer.resolution;
-		const cellPixelWidth = resolution
-			? resolution.width / Math.max(renderer.width, 1)
-			: 8;
-		const cellPixelHeight = resolution
-			? resolution.height / Math.max(renderer.height, 1)
-			: 16;
+		// Pixel buffer keeps a ~2:1 cell aspect; kitty c=/r= then scales it to the
+		// box, so the fill is independent of (unreliable) cell-pixel detection.
+		const imageWidthPx = Math.max(120, contentWidthCells * 10);
+		const imageHeightPx = Math.max(72, contentHeightCells * 20);
 
-		const imageWidthPx = Math.max(
-			80,
-			Math.floor((contentWidthCells - 1) * cellPixelWidth),
-		);
-		const imageHeightPx = Math.max(
-			48,
-			Math.floor((contentHeightCells - 1) * cellPixelHeight),
-		);
-
-		const imageId = kittyPreviewImageIdCounter;
 		const overlay = renderKittyPositioned(coords, {
 			row: contentRow,
 			col: contentCol,
 			width: imageWidthPx,
 			height: imageHeightPx,
+			cols: contentWidthCells,
+			rows: contentHeightCells,
 			showChord: true,
 			lineColor: "#00ff88",
 			chordColor: "#444444",
 			backgroundColor: "#0a0a1a",
 			lineWidth: 3,
 			interpolationPoints: 1200,
-			imageId,
+			imageId: AIRFOIL_PREVIEW_IMAGE_ID,
 			zIndex: 10,
 		});
 
-		kittyPreviewImageIdCounter =
-			kittyPreviewImageIdCounter >= 65500
-				? 2000
-				: kittyPreviewImageIdCounter + 1;
-
-		const preDelete =
-			activeKittyPreviewImageId !== null
-				? deleteKittyImage(activeKittyPreviewImageId)
-				: "";
+		const preDelete = deleteKittyImage(AIRFOIL_PREVIEW_IMAGE_ID);
 		if (kittyWriteTimer) {
 			clearTimeout(kittyWriteTimer);
 		}
 		kittyWriteTimer = setTimeout(() => {
+			if (isAnyOverlayOpen() || state.activeTab !== "airfoils") {
+				return;
+			}
 			writeTerminalRaw(renderer, preDelete + overlay);
 		}, 16);
 
-		activeKittyPreviewImageId = imageId;
+		activeKittyPreviewImageId = AIRFOIL_PREVIEW_IMAGE_ID;
 	});
 
 	onCleanup(() => {
@@ -274,8 +277,9 @@ function AirfoilPreview() {
 		const mode = displayState.mode;
 		const textSize = previewTextSize();
 
-		// In kitty graphics mode the preview box is intentionally left empty and
-		// painted by direct terminal graphics overlay.
+		// In kitty graphics mode the preview box is left blank and painted by the
+		// position-anchored Kitty overlay below (renderKittyPositioned, sized in
+		// cells so it fills the box). Other protocols fall back to braille text.
 		if (mode === "graphics") {
 			if (getProtocol() === "kitty") {
 				return Array.from({ length: textSize.height }, () => " ");
@@ -370,28 +374,20 @@ function AirfoilPreview() {
 				</box>
 			}
 		>
-			<box flexDirection="column" padding={1}>
-				{/* Airfoil name */}
-				<box
-					paddingBottom={1}
-					flexDirection="row"
-					justifyContent="space-between"
-				>
-					<text fg="#00ffff" attributes={TextAttributes.BOLD}>
-						{airfoil()?.name ?? ""}
-					</text>
-					<Show when={currentCp()}>
-						<text fg="#888888">α={currentCp()?.alpha}°</text>
-					</Show>
-				</box>
-
-				{/* Airfoil shape (unified renderer) */}
+			<box flexDirection="column" padding={1} flexGrow={1}>
+				{/* Airfoil shape (unified renderer). The airfoil name lives in the
+				    box's border-title slot so it can't collide with the panel
+				    border (it used to be a separate row above). The box grows to
+				    fill the Main panel instead of a fixed height={13}. */}
 				<box
 					id="airfoil-preview-box"
 					border
 					borderColor="#333333"
+					title={airfoil()?.name ?? ""}
+					titleAlignment="left"
 					padding={1}
-					height={13}
+					flexGrow={1}
+					minHeight={10}
 					flexDirection="column"
 					onSizeChange={() => setPreviewLayoutTick((value) => value + 1)}
 				>
@@ -451,8 +447,7 @@ function AirfoilPreview() {
 					</box>
 				</Show>
 
-				{/* Actions hint */}
-				<box flexGrow={1} />
+				{/* Actions hint (pinned below the grown preview box) */}
 				<box
 					borderColor="#333333"
 					border={["top"]}

@@ -37,6 +37,10 @@ export interface KittyRenderOptions {
 	placementId?: number;
 	/** Z-index for layering (positive = above text, negative = below) */
 	zIndex?: number;
+	/** Display size in terminal CELLS — kitty scales the image to fit this many
+	 *  columns/rows, independent of (unreliable) cell-pixel detection. */
+	cols?: number;
+	rows?: number;
 }
 
 // =============================================================================
@@ -267,6 +271,8 @@ function encodeKittyGraphics(
 	imageId?: number,
 	placementId?: number,
 	zIndex?: number,
+	cols?: number,
+	rows?: number,
 ): string {
 	// Convert to base64
 	const base64 = Buffer.from(data).toString("base64");
@@ -285,6 +291,7 @@ function encodeKittyGraphics(
 			if (imageId !== undefined) control += `,i=${imageId}`;
 			if (placementId !== undefined) control += `,p=${placementId}`;
 			if (zIndex !== undefined) control += `,z=${zIndex}`;
+			if (cols && rows) control += `,c=${cols},r=${rows}`;
 			if (!isLast) control += ",m=1";
 
 			chunks.push(`\x1b_G${control};${chunk}\x1b\\`);
@@ -340,19 +347,32 @@ function renderAirfoilToBuffer(
 
 	const minY = Math.min(...smooth.y);
 	const maxY = Math.max(...smooth.y);
-	const absMax = Math.max(Math.abs(minY), Math.abs(maxY));
-	const yPad = absMax * 0.3;
-	const yRange = (absMax + yPad) * 2;
-	const yCenter = (maxY + minY) / 2;
+	const minX = Math.min(...smooth.x);
+	const maxX = Math.max(...smooth.x);
+	const xSpan = maxX - minX || 1;
+	const ySpan = maxY - minY || 0.1;
 
-	const marginX = width * 0.05;
-	const marginY = height * 0.1;
+	const marginX = width * 0.03;
+	const marginY = height * 0.04;
 	const plotWidth = width - 2 * marginX;
 	const plotHeight = height - 2 * marginY;
 
+	// Fill the width, then emphasise thickness by a fixed, modest factor so a
+	// thin section still reads as an airfoil — NOT the ~5x vertical stretch that
+	// turned a 12% airfoil into a raindrop. Clamp so it never overflows the box
+	// vertically, and centre what's left.
+	const THICKNESS_EMPHASIS = 3.0;
+	const scaleX = plotWidth / xSpan;
+	let scaleY = scaleX * THICKNESS_EMPHASIS;
+	if (ySpan * scaleY > plotHeight) {
+		scaleY = plotHeight / ySpan;
+	}
+	const drawnHeight = ySpan * scaleY;
+	const offsetY = marginY + (plotHeight - drawnHeight) / 2;
+
 	const toPixel = (ax: number, ay: number): [number, number] => {
-		const px = marginX + ax * plotWidth;
-		const py = marginY + ((yCenter - ay) / yRange + 0.5) * plotHeight;
+		const px = marginX + (ax - minX) * scaleX;
+		const py = offsetY + (maxY - ay) * scaleY;
 		return [px, py];
 	};
 
@@ -394,10 +414,10 @@ export function renderKitty(
 	coords: AirfoilCoordinates,
 	options: KittyRenderOptions = {},
 ): string {
-	const { imageId, placementId, zIndex } = options;
+	const { imageId, placementId, zIndex, cols, rows } = options;
 
 	const buf = renderAirfoilToBuffer(coords, options);
-	return encodeKittyGraphics(buf.data, buf.width, buf.height, imageId, placementId, zIndex);
+	return encodeKittyGraphics(buf.data, buf.width, buf.height, imageId, placementId, zIndex, cols, rows);
 }
 
 /** Options for positioned Kitty rendering */
@@ -431,6 +451,8 @@ export function renderKittyPositioned(
 		imageId = Date.now() % 65535,
 		width = 350,
 		height = 120,
+		cols,
+		rows,
 	} = options;
 
 	// Render to pixel buffer
@@ -456,6 +478,9 @@ export function renderKittyPositioned(
 			// z = z-index (positive = above text)
 			// t=d = direct transmission
 			let ctrl = `a=T,f=32,t=d,s=${buf.width},v=${buf.height},i=${imageId},z=${zIndex}`;
+			// Size the placement in cells so kitty scales the image to the box,
+			// regardless of (unreliable) cell-pixel detection.
+			if (cols && rows) ctrl += `,c=${cols},r=${rows}`;
 			if (!isLast) ctrl += ',m=1';
 			chunks.push(`\x1b_G${ctrl};${chunk}\x1b\\`);
 		} else {
@@ -484,6 +509,8 @@ export function renderKittyComparison(
 		imageId,
 		placementId,
 		zIndex,
+		cols,
+		rows,
 	} = options;
 
 	const buf = new PixelBuffer(width, height);
@@ -494,22 +521,34 @@ export function renderKittyComparison(
 	const origSmooth = interpolateArcLength(original, interpolationPoints);
 	const modSmooth = interpolateArcLength(modified, interpolationPoints);
 
+	const allX = [...origSmooth.x, ...modSmooth.x];
 	const allY = [...origSmooth.y, ...modSmooth.y];
+	const minX = Math.min(...allX);
+	const maxX = Math.max(...allX);
 	const minY = Math.min(...allY);
 	const maxY = Math.max(...allY);
-	const absMax = Math.max(Math.abs(minY), Math.abs(maxY));
-	const yPad = absMax * 0.3;
-	const yRange = (absMax + yPad) * 2;
-	const yCenter = (maxY + minY) / 2;
+	const xSpan = maxX - minX || 1;
+	const ySpan = maxY - minY || 0.1;
 
-	const marginX = width * 0.05;
-	const marginY = height * 0.1;
+	const marginX = width * 0.03;
+	const marginY = height * 0.04;
 	const plotWidth = width - 2 * marginX;
 	const plotHeight = height - 2 * marginY;
 
+	// Match the single-airfoil renderer: fill width, emphasise thickness so it
+	// fills the box (not a thin lens), clamp to the box, centre vertically.
+	const THICKNESS_EMPHASIS = 3.0;
+	const scaleX = plotWidth / xSpan;
+	let scaleY = scaleX * THICKNESS_EMPHASIS;
+	if (ySpan * scaleY > plotHeight) {
+		scaleY = plotHeight / ySpan;
+	}
+	const drawnHeight = ySpan * scaleY;
+	const offsetY = marginY + (plotHeight - drawnHeight) / 2;
+
 	const toPixel = (ax: number, ay: number): [number, number] => {
-		const px = marginX + ax * plotWidth;
-		const py = marginY + ((yCenter - ay) / yRange + 0.5) * plotHeight;
+		const px = marginX + (ax - minX) * scaleX;
+		const py = offsetY + (maxY - ay) * scaleY;
 		return [px, py];
 	};
 
@@ -533,7 +572,7 @@ export function renderKittyComparison(
 		drawLineAA(buf, x0, y0, x1, y1, 0, 255, 136, lineWidth);
 	}
 
-	return encodeKittyGraphics(buf.data, buf.width, buf.height, imageId, placementId, zIndex);
+	return encodeKittyGraphics(buf.data, buf.width, buf.height, imageId, placementId, zIndex, cols, rows);
 }
 
 // =============================================================================

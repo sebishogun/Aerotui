@@ -59,6 +59,7 @@ import {
 import { detectFromEnvSync } from "../../visualization/terminal-graphics-detect";
 import { getLoadedAirfoils } from "../components/AirfoilBrowser";
 import { OptimizationPanel } from "../components/OptimizationPanel";
+import { computePreviewPlacement } from "../utils/preview-placement";
 import {
 	addPolarToComparison,
 	isAnyOverlayOpen,
@@ -85,7 +86,9 @@ type DesignMode =
 type DisplayMode = "line" | "points" | "both" | "graph" | "graphics";
 type InverseMode = "mdes" | "qdes";
 
-let kittyDesignPreviewImageIdCounter = 30000;
+// Fixed id for the Design preview image: re-transmitting the same id replaces
+// the placement, so redraws can't leave stale duplicates on screen.
+const DESIGN_PREVIEW_IMAGE_ID = 30000;
 
 function projectX(ax: number, width: number, fillRatio = 0.95): number {
 	const clamped = Math.max(0, Math.min(1, ax));
@@ -1958,29 +1961,20 @@ function DesignPreviewPanel(props: {
 			height: Math.max(8, previewBox.height - 2),
 		});
 
-		const contentCol = previewBox.x + 2;
-		const contentRow = previewBox.y + 2;
-		const contentWidthCells = Math.max(8, previewBox.width - 4);
-		const contentHeightCells = Math.max(6, previewBox.height - 4);
+		// Centered, border-clearing, box-filling placement (unit-tested in
+		// preview-placement.test.ts) — same as the Airfoils tab.
+		const placement = computePreviewPlacement(previewBox);
+		const contentCol = placement.col;
+		const contentRow = placement.row;
+		const contentWidthCells = placement.cols;
+		const contentHeightCells = placement.rows;
 
-		const resolution = renderer.resolution;
-		const cellPixelWidth = resolution
-			? resolution.width / Math.max(renderer.width, 1)
-			: 8;
-		const cellPixelHeight = resolution
-			? resolution.height / Math.max(renderer.height, 1)
-			: 16;
+		// Size in cells (kitty c=/r=) so the preview fills its box regardless of
+		// cell-pixel detection (unreliable / often null). Nominal 2:1 cell aspect.
+		const imageWidthPx = Math.max(120, contentWidthCells * 10);
+		const imageHeightPx = Math.max(72, contentHeightCells * 20);
 
-		const imageWidthPx = Math.max(
-			80,
-			Math.floor((contentWidthCells - 1) * cellPixelWidth),
-		);
-		const imageHeightPx = Math.max(
-			48,
-			Math.floor((contentHeightCells - 1) * cellPixelHeight),
-		);
-
-		const imageId = kittyDesignPreviewImageIdCounter;
+		const imageId = DESIGN_PREVIEW_IMAGE_ID;
 		const preDelete =
 			activeKittyPreviewImageId !== null
 				? deleteKittyImage(activeKittyPreviewImageId)
@@ -1999,6 +1993,8 @@ function DesignPreviewPanel(props: {
 				{
 					width: imageWidthPx,
 					height: imageHeightPx,
+					cols: contentWidthCells,
+					rows: contentHeightCells,
 					backgroundColor: "#0a0a1a",
 					lineWidth: 3,
 					interpolationPoints: 1200,
@@ -2017,6 +2013,8 @@ function DesignPreviewPanel(props: {
 				{
 					width: imageWidthPx,
 					height: imageHeightPx,
+					cols: contentWidthCells,
+					rows: contentHeightCells,
 					backgroundColor: "#0a0a1a",
 					lineWidth: 3,
 					interpolationPoints: 1200,
@@ -2038,6 +2036,8 @@ function DesignPreviewPanel(props: {
 					col: contentCol,
 					width: imageWidthPx,
 					height: imageHeightPx,
+					cols: contentWidthCells,
+					rows: contentHeightCells,
 					showChord: true,
 					lineColor: "#00ff88",
 					chordColor: "#444444",
@@ -2057,11 +2057,6 @@ function DesignPreviewPanel(props: {
 				? overlay
 				: `${positionPrefix}${overlay}${positionSuffix}`;
 		}
-
-		kittyDesignPreviewImageIdCounter =
-			kittyDesignPreviewImageIdCounter >= 65000
-				? 30000
-				: kittyDesignPreviewImageIdCounter + 1;
 
 		if (kittyWriteTimer) {
 			clearTimeout(kittyWriteTimer);
