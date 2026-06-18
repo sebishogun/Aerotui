@@ -203,6 +203,7 @@ Panel Settings:
                        transition, separation
 
 Commands:
+  doctor               Check dependencies (XFOIL, NeuralFoil, OpenVSP, ...)
   analyze <airfoil>    Single-point analysis
   polar <airfoil>      Alpha-sweep polar generation
   render <airfoil>     Render as Kitty/Sixel graphics
@@ -531,6 +532,9 @@ Alternatives:
 } else if (command === "completion") {
 	const { handleCompletion } = await import("./completions/index");
 	await handleCompletion(positionals[1], values.shell);
+} else if (command === "doctor") {
+	const { runDoctor } = await import("./doctor");
+	runDoctor(values.json ?? false);
 } else if (command === "vault") {
 	const subcommand = positionals[1];
 	const { VaultManager } = await import("../core/vault");

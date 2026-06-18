@@ -190,6 +190,9 @@ Engine Configuration:
   -p, --panels <num>   XFOIL panel count (default: 160)
 
 Commands:
+  doctor               Check dependencies (XFOIL, NeuralFoil, OpenVSP, ...) and print a status report
+    aerotui doctor [--json]
+
   analyze <airfoil>    Single-point analysis
     aerotui analyze "NACA 2412" -a 5 -r 1e6
 
@@ -988,6 +991,9 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 	// Generate shell completion scripts
 	const { handleCompletion } = await import("./completions/index");
 	await handleCompletion(positionals[1], values.shell);
+} else if (command === "doctor") {
+	const { runDoctor } = await import("./doctor");
+	runDoctor(values.json ?? false);
 } else if (command === "vault") {
 	// Vault operations
 	const subCommand = positionals[1];

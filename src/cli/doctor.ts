@@ -1,0 +1,75 @@
+/**
+ * `aerotui doctor` — dependency / environment status report.
+ *
+ * Shared by both CLI entry points (src/cli/index.ts for `bun run` and
+ * src/cli/standalone.ts for the compiled binary) so the output never drifts.
+ */
+import { getDependencyReport } from "../integrations/deps/checker";
+
+export function runDoctor(json = false): void {
+	const report = getDependencyReport();
+
+	if (json) {
+		console.log(JSON.stringify(report, null, 2));
+		return;
+	}
+
+	const G = "\x1b[32m";
+	const R = "\x1b[31m";
+	const Y = "\x1b[33m";
+	const D = "\x1b[2m";
+	const X = "\x1b[0m";
+
+	const rows = Object.values(report.dependencies);
+	const mark = (d: (typeof rows)[number]) =>
+		d.installed ? `${G}✓${X}` : d.required ? `${R}✗${X}` : `${Y}–${X}`;
+	const line = (d: (typeof rows)[number]) => {
+		const ver = d.installed && d.version ? ` ${D}(${d.version})${X}` : "";
+		const tag = d.required ? "required" : "optional";
+		console.log(
+			`  ${mark(d)} ${d.displayName.padEnd(20)} ${D}${tag.padEnd(8)}${X} ${d.description}${ver}`,
+		);
+	};
+
+	console.log(
+		`\nAeroTUI environment — ${report.platform.os}/${report.platform.arch}${report.platform.distro ? ` · ${report.platform.distro}` : ""}\n`,
+	);
+	console.log("Runtime:");
+	rows.filter((d) => d.category === "runtime").forEach(line);
+
+	const optional = rows.filter((d) => d.category === "optional");
+	if (optional.length) {
+		console.log("\nOptional:");
+		optional.forEach(line);
+	}
+
+	const build = rows.filter((d) => d.category === "build");
+	if (build.length) {
+		console.log("\nBuild (to compile OpenVSP / its Python API):");
+		build.forEach(line);
+	}
+
+	console.log("");
+	if (report.allRequiredInstalled) {
+		console.log(`${G}✓ All required dependencies present.${X}`);
+	} else {
+		console.log(
+			`${R}✗ Missing required: ${report.missingRequired.map((d) => d.displayName).join(", ")}${X}`,
+		);
+	}
+
+	if (report.missing.length) {
+		const hints: Record<string, string> = {
+			xfoil: "XFOIL       — AUR `xfoil`  /  `apt install xfoil`",
+			openvsp: "OpenVSP     — https://openvsp.org/download.php",
+			openvspPythonApi:
+				"OpenVSP API — `pip install openvsp` (must match the OpenVSP version)",
+			python: "Python 3    — install via your package manager or mise",
+		};
+		console.log(`\n${D}Install hints:${X}`);
+		for (const d of report.missing) {
+			if (hints[d.name]) console.log(`  ${hints[d.name]}`);
+		}
+		console.log("  NeuralFoil  — `pip install neuralfoil` (optional ML engine)");
+	}
+}
