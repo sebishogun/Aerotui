@@ -6,6 +6,8 @@ All notable changes to AeroTUI are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-06-19
+
 ### Added
 - **Global search (`Ctrl+F`)** — a Telescope-style fuzzy finder over the airfoil
   database and the tabs, reachable from anywhere; Enter jumps to the result.
@@ -60,7 +62,8 @@ All notable changes to AeroTUI are documented here. This project follows
 - e2e Hyprland screenshot harness (`scripts/e2e/render-capture.sh`) for visual
   regression testing.
 
-[Unreleased]: https://github.com/sebishogun/Aerotui/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/sebishogun/Aerotui/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/sebishogun/Aerotui/releases/tag/v0.2.3
 [0.2.2]: https://github.com/sebishogun/Aerotui/releases/tag/v0.2.2
 [0.2.1]: https://github.com/sebishogun/Aerotui/releases/tag/v0.2.1
 [0.2.0]: https://github.com/sebishogun/Aerotui/releases/tag/v0.2.0
