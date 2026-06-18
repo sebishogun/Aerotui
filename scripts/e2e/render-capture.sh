@@ -103,8 +103,21 @@ send "/"; settle 1.0
 shoot "04-search-mode"               # search overlay
 send $'\e'; settle
 
+send "?"; settle 1.0                 # help overlay
+shoot "04b-help"
+send $'\e'; settle 0.5
+send $'\x13'; settle 1.0             # Ctrl+S settings overlay
+shoot "04c-settings"
+send $'\e'; settle 0.5
+
 send "3"; settle 1.2
 shoot "05-design-tab"                # design tab render
+# design interactions: nudge a GDES slider, then enter inverse-design mode
+send "j"; settle 0.4; send "l"; settle 0.4; send "l"; settle 0.6
+shoot "05b-design-slider"
+send "i"; settle 1.2
+shoot "05c-inverse-design"
+send $'\e'; settle 0.5
 
 # All-tabs smoke: verify the OpenTUI 0.4.1 upgrade didn't break any tab.
 send "2"; settle 1.0; shoot "tab2-analysis"
