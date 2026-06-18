@@ -56,6 +56,7 @@ import {
 } from "../../visualization/xfoil-graphics";
 import { renderAirfoil } from "../../visualization/airfoil-renderer";
 import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
+import { computePreviewPlacement } from "../utils/preview-placement";
 import {
 	deleteKittyImage,
 	renderKittyPositioned,
@@ -1243,7 +1244,10 @@ const MIN_KITTY_PREVIEW_WIDTH_CELLS = 36;
 const MIN_KITTY_PREVIEW_HEIGHT_CELLS = 10;
 
 // Kitty image IDs for command preview overlays
-let kittyCommandPreviewImageIdCounter = 40000;
+// Fixed id for the command-palette airfoil preview: re-transmitting the same id
+// replaces the placement, so redraws can't leave stale duplicates smeared over
+// the palette text (the "writing all over the place" / tearing).
+const COMMAND_PREVIEW_IMAGE_ID = 40000;
 
 function writeTerminalRaw(
 	renderer: ReturnType<typeof useRenderer>,
@@ -1424,6 +1428,10 @@ export function CommandMode(props: CommandModeProps) {
 		});
 	});
 
+	// Crisp Kitty preview for the palette's airfoil panel, painted into the
+	// (blank) command-preview-box with the same centered, border-clearing,
+	// box-filling placement as the Airfoils tab (unit-tested). The list-overflow
+	// fix (visibleRows) is what stopped the palette text tearing — not this.
 	createEffect(() => {
 		previewLayoutTick();
 		showPreviewPanel();
@@ -1459,7 +1467,6 @@ export function CommandMode(props: CommandModeProps) {
 			const latestMode = displayState.mode;
 			const latestProtocol = latestMode === "graphics" ? getProtocol() : "none";
 			const latestCoords = previewAirfoil()?.coordinates;
-
 			const stillValid =
 				showPreviewPanel() &&
 				state.commandModeOpen &&
@@ -1476,17 +1483,10 @@ export function CommandMode(props: CommandModeProps) {
 			}
 
 			const previewBox = renderer.root.findDescendantById("command-preview-box");
-			if (!previewBox) {
-				if (previousImageId !== null) {
-					writeTerminalRaw(renderer, deleteKittyImage(previousImageId));
-				}
-				activeKittyPreviewImageId = null;
-				return;
-			}
-
 			if (
-				previewBox.width < MIN_KITTY_PREVIEW_WIDTH_CELLS
-				|| previewBox.height < MIN_KITTY_PREVIEW_HEIGHT_CELLS
+				!previewBox ||
+				previewBox.width < MIN_KITTY_PREVIEW_WIDTH_CELLS ||
+				previewBox.height < MIN_KITTY_PREVIEW_HEIGHT_CELLS
 			) {
 				if (previousImageId !== null) {
 					writeTerminalRaw(renderer, deleteKittyImage(previousImageId));
@@ -1495,53 +1495,30 @@ export function CommandMode(props: CommandModeProps) {
 				return;
 			}
 
-			const contentCol = previewBox.x + 3;
-			const contentRow = previewBox.y + 4;
-			const contentWidthCells = Math.max(8, previewBox.width - 6);
-			const contentHeightCells = Math.max(4, previewBox.height - 7);
+			const placement = computePreviewPlacement(previewBox);
+			const imageWidthPx = Math.max(120, placement.cols * 10);
+			const imageHeightPx = Math.max(72, placement.rows * 20);
 
-			const resolution = renderer.resolution;
-			const cellPixelWidth = resolution
-				? resolution.width / Math.max(renderer.width, 1)
-				: 8;
-			const cellPixelHeight = resolution
-				? resolution.height / Math.max(renderer.height, 1)
-				: 16;
-
-			const imageWidthPx = Math.floor(
-				Math.max(80, (contentWidthCells - 1) * cellPixelWidth),
-			);
-			const imageHeightPx = Math.floor(
-				Math.max(48, (contentHeightCells - 1) * cellPixelHeight),
-			);
-
-			const imageId = kittyCommandPreviewImageIdCounter;
 			const overlay = renderKittyPositioned(latestCoords, {
-				row: contentRow,
-				col: contentCol,
+				row: placement.row,
+				col: placement.col,
 				width: imageWidthPx,
 				height: imageHeightPx,
+				cols: placement.cols,
+				rows: placement.rows,
 				showChord: true,
 				lineColor: "#00ff88",
 				chordColor: "#444444",
 				backgroundColor: "#0a0a1a",
 				lineWidth: 3,
 				interpolationPoints: 1200,
-				imageId,
+				imageId: COMMAND_PREVIEW_IMAGE_ID,
 				zIndex: -5,
 			});
 
-			kittyCommandPreviewImageIdCounter =
-				kittyCommandPreviewImageIdCounter >= 65000
-					? 40000
-					: kittyCommandPreviewImageIdCounter + 1;
-
-			const preDelete = previousImageId !== null
-				? deleteKittyImage(previousImageId)
-				: "";
-
+			const preDelete = deleteKittyImage(COMMAND_PREVIEW_IMAGE_ID);
 			writeTerminalRaw(renderer, preDelete + overlay);
-			activeKittyPreviewImageId = imageId;
+			activeKittyPreviewImageId = COMMAND_PREVIEW_IMAGE_ID;
 		}, 32);
 	});
 
@@ -1568,10 +1545,10 @@ export function CommandMode(props: CommandModeProps) {
 
 		if (mode === "graphics") {
 			if (previewProtocol() === "kitty") {
+				// Box left blank; painted by the centered Kitty overlay above.
 				return Array.from({ length: size.height }, () => " ");
 			}
-
-			// Sixel/non-kitty fallback inside modal to avoid inline graphics artifacts
+			// Sixel/non-kitty fallback: braille inside the modal.
 			return renderAirfoil(a.coordinates, {
 				mode: "braille",
 				width: size.width,
@@ -1751,8 +1728,14 @@ export function CommandMode(props: CommandModeProps) {
 	});
 
 	const visibleRows = createMemo(() => {
-		if (showPreviewPanel()) return VISIBLE_ROWS;
-		return 24;
+		// Fit the command list inside the 76%-height palette (minus header/title/
+		// input/footer chrome) so it can NEVER overflow past the bottom and
+		// collide with the status bar underneath. Was hardcoded 24, which spilled
+		// on shorter terminals ("writing all over the place" when scrolling).
+		const paletteRows = Math.floor(terminalDimensions().height * 0.76);
+		const chrome = 11; // border + header + title bar + input + footer
+		const fit = Math.max(4, paletteRows - chrome);
+		return showPreviewPanel() ? Math.min(VISIBLE_ROWS, fit) : fit;
 	});
 	
 	// Currently selected command (skip headers)
@@ -2023,6 +2006,7 @@ export function CommandMode(props: CommandModeProps) {
 			borderColor="#7c3aed"
 			backgroundColor="#0f0f1f"
 			flexDirection="column"
+			overflow="hidden"
 		>
 			{/* Header */}
 			<box
