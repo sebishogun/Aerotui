@@ -6,6 +6,7 @@ import {
 	analyzeAirfoil as analyzeWithNeuralFoil,
 	getNeuralFoil,
 } from "../analysis/neuralfoil/python-bridge";
+import { NeuralFoilEngine } from "../analysis/neuralfoil/engine";
 import { XfoilWrapper } from "../analysis/xfoil/wrapper";
 import type {
 	AeroResult,
@@ -83,8 +84,22 @@ export async function analyze(
 	}
 }
 
+// Pure-TS NeuralFoil estimation engine — the always-available fallback for when
+// the optional Python NeuralFoil package isn't installed. The availability flag
+// means we only pay the Python startup-timeout probe ONCE, not on every call.
+let tsNeuralFoil: NeuralFoilEngine | null = null;
+let pythonNeuralFoilAvailable: boolean | null = null; // null = not yet probed
+
+function getTsNeuralFoil(): NeuralFoilEngine {
+	if (!tsNeuralFoil) tsNeuralFoil = new NeuralFoilEngine("medium");
+	return tsNeuralFoil;
+}
+
 /**
- * Analyze using NeuralFoil Python bridge
+ * Analyze with NeuralFoil. Prefers the Python bridge (real ML model); if that's
+ * unavailable (package missing / startup timeout) it transparently degrades to
+ * the pure-TS estimation engine so analysis always returns a result instead of
+ * hanging or throwing.
  */
 async function analyzeWithNeuralFoilEngine(
 	airfoil: Airfoil,
@@ -102,27 +117,39 @@ async function analyzeWithNeuralFoilEngine(
 		: conditions.alpha;
 	const Re = Array.isArray(conditions.Re) ? conditions.Re[0] : conditions.Re;
 
-	const result = await analyzeWithNeuralFoil({
-		kulfan_parameters: airfoil.kulfan,
-		alpha,
-		Re,
-		model_size: config.modelSize || "large",
-		n_crit: conditions.Ncrit,
-	});
+	if (pythonNeuralFoilAvailable !== false) {
+		try {
+			const result = await analyzeWithNeuralFoil({
+				kulfan_parameters: airfoil.kulfan,
+				alpha,
+				Re,
+				model_size: config.modelSize || "large",
+				n_crit: conditions.Ncrit,
+			});
+			pythonNeuralFoilAvailable = true;
 
-	const extractValue = (v: number | number[]): number =>
-		Array.isArray(v) ? v[0] : v;
+			const extractValue = (v: number | number[]): number =>
+				Array.isArray(v) ? v[0] : v;
 
-	return {
-		alpha,
-		CL: extractValue(result.CL),
-		CD: extractValue(result.CD),
-		CM: extractValue(result.CM),
-		Top_Xtr: extractValue(result.Top_Xtr),
-		Bot_Xtr: extractValue(result.Bot_Xtr),
-		source: "neuralfoil",
-		analysis_confidence: extractValue(result.analysis_confidence),
-	};
+			return {
+				alpha,
+				CL: extractValue(result.CL),
+				CD: extractValue(result.CD),
+				CM: extractValue(result.CM),
+				Top_Xtr: extractValue(result.Top_Xtr),
+				Bot_Xtr: extractValue(result.Bot_Xtr),
+				source: "neuralfoil",
+				analysis_confidence: extractValue(result.analysis_confidence),
+			};
+		} catch {
+			// Python NeuralFoil unavailable — stop probing the slow path.
+			pythonNeuralFoilAvailable = false;
+		}
+	}
+
+	// Pure-TS fallback (always converges, no external deps).
+	const out = getTsNeuralFoil().analyzeAirfoil(airfoil, alpha, Re);
+	return { ...out, alpha, source: "neuralfoil" };
 }
 
 /**
@@ -268,36 +295,42 @@ export async function generatePolar(
 	const points: AeroResult[] = [];
 
 	if (engine === "neuralfoil") {
-		// Batch analysis with NeuralFoil
-		const nf = await getNeuralFoil();
-
 		if (!airfoil.kulfan) {
 			throw new Error("Airfoil must have Kulfan parameters for NeuralFoil");
 		}
 
-		// NeuralFoil can handle vectorized alpha
-		const result = await nf.analyze({
-			kulfan_parameters: airfoil.kulfan,
-			alpha: alphas,
-			Re,
-			model_size: config.modelSize || "large",
-		});
-
-		// Unpack vectorized results
-		for (let i = 0; i < alphas.length; i++) {
-			const extractValue = (v: number | number[], idx: number): number =>
-				Array.isArray(v) ? v[idx] : v;
-
-			points.push({
-				alpha: alphas[i],
-				CL: extractValue(result.CL, i),
-				CD: extractValue(result.CD, i),
-				CM: extractValue(result.CM, i),
-				Top_Xtr: extractValue(result.Top_Xtr, i),
-				Bot_Xtr: extractValue(result.Bot_Xtr, i),
-				source: "neuralfoil",
-				analysis_confidence: extractValue(result.analysis_confidence, i),
+		try {
+			// Vectorized Python NeuralFoil (real ML model).
+			const nf = await getNeuralFoil();
+			const result = await nf.analyze({
+				kulfan_parameters: airfoil.kulfan,
+				alpha: alphas,
+				Re,
+				model_size: config.modelSize || "large",
 			});
+
+			for (let i = 0; i < alphas.length; i++) {
+				const extractValue = (v: number | number[], idx: number): number =>
+					Array.isArray(v) ? v[idx] : v;
+
+				points.push({
+					alpha: alphas[i],
+					CL: extractValue(result.CL, i),
+					CD: extractValue(result.CD, i),
+					CM: extractValue(result.CM, i),
+					Top_Xtr: extractValue(result.Top_Xtr, i),
+					Bot_Xtr: extractValue(result.Bot_Xtr, i),
+					source: "neuralfoil",
+					analysis_confidence: extractValue(result.analysis_confidence, i),
+				});
+			}
+		} catch {
+			// Python NeuralFoil unavailable — degrade to the pure-TS engine.
+			const tsEngine = getTsNeuralFoil();
+			for (const alpha of alphas) {
+				const out = tsEngine.analyzeAirfoil(airfoil, alpha, Re);
+				points.push({ ...out, alpha, source: "neuralfoil" });
+			}
 		}
 	} else {
 		// Sequential analysis with XFOIL or analytical
