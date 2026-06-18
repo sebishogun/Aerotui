@@ -506,6 +506,8 @@ export interface AppState {
 	comparisonPolars: Polar[];
 	/** Command mode (: vim-style) active */
 	commandModeOpen: boolean;
+	/** Global fuzzy search (Ctrl+F) overlay open */
+	globalSearchOpen: boolean;
 	/** Tab key handled locally (blocks global tab navigation) */
 	tabKeyLocal: boolean;
 

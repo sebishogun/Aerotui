@@ -27,7 +27,7 @@ AeroTUI is a lazygit-style terminal application for airfoil analysis and design.
 - **Polar vault**: save, compare, and export analysis results (JSON, CSV, XFOIL format)
 - **31 MCP tools**: full AI agent integration via Model Context Protocol
 - **AI chat tab**: direct LLM conversation with Claude/OpenCode integration
-- **Vim-style UX**: `j/k` navigation, `/` search, `:` command palette, `?` help, `Tab` to switch panels
+- **Vim-style UX**: `j/k` navigation, `/` search, `Ctrl+F` global finder, `:` command palette, `?` help, `Tab` to switch panels
 - **CLI mode**: headless analysis without TUI (`aerotui analyze naca2412 --alpha 5 --Re 1e6`)
 - **Standalone binary**: single-file compiled binary via `bun build --compile`
 
@@ -154,7 +154,7 @@ Configure in your AI tool:
 | Component | Technology |
 |-----------|------------|
 | Runtime | [Bun](https://bun.sh) >= 1.1.0 |
-| TUI Framework | [OpenTUI](https://github.com/anthropics/opencode) + [SolidJS](https://www.solidjs.com) |
+| TUI Framework | [OpenTUI](https://github.com/sst/opentui) + [SolidJS](https://www.solidjs.com) |
 | 2D Aero (fast) | [NeuralFoil](https://github.com/peterdsharpe/NeuralFoil) via Python Unix socket bridge |
 | 2D Aero (reference) | [XFOIL](https://web.mit.edu/drela/Public/web/xfoil/) via binary subprocess |
 | 3D Aero | [OpenVSP](https://openvsp.org) via Bun FFI + Python bridge |
@@ -209,92 +209,29 @@ bun run typecheck    # TypeScript type check
 bun run mcp          # Start MCP server
 ```
 
-## Releasing
-
-There are now three release paths, depending on how automated you want it.
-
-1) Fully automatic (local one-command, auto-increment + dispatch release)
-
-```bash
-bun run release:auto
-```
-
-Useful flags:
-
-```bash
-bun run release:auto --minor
-bun run release:auto --major
-bun run release:auto --tag v0.2.0
-bun run release:auto --name "AeroTUI v0.2.0" --notes-file docs/release-notes/v0.2.0.md
-bun run release:auto --dry-run
-```
-
-2) GitHub UI only (no local tag commands)
-
-- Go to **Actions** -> **Release Full (Auto Tag)** -> **Run workflow**
-- Choose bump type (`patch`/`minor`/`major`)
-- Leave `include_macos=true` for full cross-platform release
-- Optional: set `release_name` and `release_notes` (supports `{tag}` placeholder)
-
-This creates and pushes the next `vX.Y.Z` tag and then dispatches the `Release` workflow.
-
-3) Manual tag flow (traditional)
-
-The release workflow runs when you push a version tag that matches `v*`.
-
-```bash
-git checkout main
-git pull --ff-only origin main
-git tag -a vX.Y.Z -m "AeroTUI vX.Y.Z"
-git push origin vX.Y.Z
-```
-
-This triggers `.github/workflows/release.yml`, which builds and publishes Linux/Windows binaries.
-
-The local release badge (`docs/assets/badges/release.svg`) is updated automatically by
-`.github/workflows/update-release-badge.yml` on each `v*` tag push.
-
-To include macOS binaries for an existing tag, run:
-
-```bash
-gh workflow run Release --ref vX.Y.Z -f include_macos=true
-```
-
-To set custom release title and description from CLI:
-
-```bash
-gh workflow run Release --ref vX.Y.Z \
-  -f include_macos=true \
-  -f release_name="AeroTUI vX.Y.Z" \
-  -f release_notes="Patch release with cross-platform binary and release workflow fixes"
-```
-
-## Current Status
+## Status
 
 **Latest release:** [![Latest Release](docs/assets/badges/release.svg)](https://github.com/sebishogun/Aerotui/releases/latest)
 
-### What Works
+| Area | State |
+|------|-------|
+| Core TUI — 7 tabs, vim navigation, command palette, help, tutorials | ✅ Stable |
+| Airfoil database — 1,500+ UIUC, fuzzy search | ✅ Stable |
+| NeuralFoil analysis | ✅ Stable — pure-TS estimator out of the box; `pip install neuralfoil` for the ML model |
+| XFOIL analysis — process pool, persistent sessions, Cp/BL | ✅ Stable — needs the `xfoil` binary |
+| Design tools (GDES-like) + inverse design (MDES/QDES) | ✅ Stable |
+| Vault — save / compare / export polars | ✅ Stable |
+| Graphics — Kitty/Sixel previews, polar plots, boundary-layer panel | ✅ Stable |
+| MCP server (31 tools) + AI chat | ✅ Stable — bring your own API key |
+| CLI — analyze, polar, cp, bl, vault, design, batch, `doctor` | ✅ Stable |
+| OpenVSP — 3D geometry + VSPAERO | 🟡 Works; needs OpenVSP installed (Wayland needs the X11 fallback) |
+| WebGPU 3D rendering | 🧪 Experimental — auto-skips when unavailable |
+| Global search (`Ctrl+F`) — fuzzy finder over airfoils + tabs | ✅ Stable |
+| npm package | 🚧 Not published — run from source or grab a binary from [Releases](https://github.com/sebishogun/Aerotui/releases/latest) |
 
-- Full TUI with 7 functional tabs and vim-style navigation
-- NeuralFoil analysis (~0.9ms per point via Python bridge)
-- XFOIL analysis with process pooling and persistent sessions
-- OpenVSP integration (model creation, VSPAERO, export)
-- 1,500+ UIUC airfoils in searchable SQLite database
-- Kitty and Sixel terminal graphics with auto-detection
-- GDES-like design tools (thickness, camber, flap, blend, etc.)
-- Command palette with 36 commands
-- MCP server with 31 tools for AI agent integration
-- CLI mode with 20+ commands and shell completions
-- Standalone compiled binary
-
-### Known Issues
-
-- OpenVSP GUI on Wayland may require X11 fallback in some environments (see `docs/guides/OPENVSP_WAYLAND_BUG.md`)
-- WebGPU rendering mode is experimental and auto-skips when unavailable
-- AeroTUI Cloud provider is not yet available (use Anthropic or local OpenAI-compatible providers)
-- Not published to npm yet
-
-See [QUALITY_PLAN.md](docs/roadmap/QUALITY_PLAN.md) for the full bug tracker.
+Run `aerotui doctor` to see exactly what's available on your machine. CI and
+releases run on a self-hosted runner (no GitHub-hosted minutes). See
+[QUALITY_PLAN.md](docs/roadmap/QUALITY_PLAN.md) for the detailed tracker.
 
 ## License
 
@@ -302,4 +239,9 @@ MIT
 
 ## Contributing
 
-See [AGENTS.md](./AGENTS.md) for development guidelines and AI agent instructions.
+New to real-project development? Start with **[CONTRIBUTING.md](./CONTRIBUTING.md)** —
+it's written for students and people learning to build software, with curated
+learning resources (vim/Neovim, git, the stack) and an honest note on *why not to
+lean on AI* if you're here to actually learn.
+
+For AI-agent development guidelines, see [AGENTS.md](./AGENTS.md).

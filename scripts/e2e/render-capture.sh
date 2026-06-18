@@ -111,5 +111,15 @@ send "6"; settle 1.0; shoot "tab6-git"
 send "7"; settle 1.0; shoot "tab7-chat"
 send "1"; settle 0.8                 # back to airfoils
 
+# Global search (Ctrl+F) — the new Telescope-style finder
+send $'\x06'; settle 1.0             # Ctrl+F opens the finder
+shoot "06-globalsearch-open"
+send "naca"; settle 1.0              # fuzzy filter
+shoot "07-globalsearch-naca"
+send $'\e[B'; settle 0.3; send $'\e[B'; settle 0.3; send $'\e[B'; settle 0.6
+shoot "08-globalsearch-nav"
+send $'\r'; settle 1.5               # Enter — jump to the selected result
+shoot "09-globalsearch-selected"
+
 echo "[e2e] done. screenshots in $OUT"
 ls -1 "$OUT"
