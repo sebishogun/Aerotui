@@ -307,13 +307,9 @@ async function loadThree(): Promise<typeof import("three") | null> {
 	if (THREE) return THREE;
 
 	try {
-		// Use OpenTUI's bundled THREE.js to ensure compatibility
-		const threeModule = await import("@opentui/core/3d");
-		THREE = (threeModule as any).THREE;
-		if (!THREE) {
-			// Fallback to direct import
-			THREE = await import("three");
-		}
+		// OpenTUI removed the bundled three subpath (@opentui/core/3d) in 0.4;
+		// import three directly.
+		THREE = await import("three");
 		return THREE;
 	} catch (err) {
 		console.error("Failed to load THREE.js:", err);
@@ -454,9 +450,13 @@ export async function renderWebGPU(
 	}
 
 	try {
-		// Dynamic import of 3D module
+		// @opentui/core/3d was removed in 0.4. Resolve it dynamically (string
+		// specifier so TS doesn't bind to the missing module); at runtime this
+		// throws and the catch returns null, so the caller falls back to
+		// kitty/braille rendering.
+		const threeDModulePath: string = "@opentui/core/3d";
 		const { ThreeCliRenderer, SuperSampleType } = await import(
-			"@opentui/core/3d"
+			threeDModulePath
 		);
 
 		// Create ThreeJS scene
