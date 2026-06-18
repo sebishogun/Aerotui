@@ -4,6 +4,17 @@ All notable changes to AeroTUI are documented here. This project follows
 [Keep a Changelog](https://keepachangelog.com/) and
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- `CONTRIBUTING.md` — a contributor guide for students learning real-project
+  development (curated vim/Neovim, git, and stack resources; an honest note on
+  learning without leaning on AI).
+
+### Changed
+- README: replaced the feature bullet list with an honest status / maturity
+  matrix, and moved the release process out of the README (maintainer-only).
+
 ## [0.2.2] - 2026-06-19
 
 ### Fixed
@@ -47,6 +58,7 @@ All notable changes to AeroTUI are documented here. This project follows
 - e2e Hyprland screenshot harness (`scripts/e2e/render-capture.sh`) for visual
   regression testing.
 
+[Unreleased]: https://github.com/sebishogun/Aerotui/compare/v0.2.2...HEAD
 [0.2.2]: https://github.com/sebishogun/Aerotui/releases/tag/v0.2.2
 [0.2.1]: https://github.com/sebishogun/Aerotui/releases/tag/v0.2.1
 [0.2.0]: https://github.com/sebishogun/Aerotui/releases/tag/v0.2.0
