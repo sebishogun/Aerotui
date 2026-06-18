@@ -7,6 +7,8 @@ All notable changes to AeroTUI are documented here. This project follows
 ## [Unreleased]
 
 ### Added
+- **Global search (`Ctrl+F`)** — a Telescope-style fuzzy finder over the airfoil
+  database and the tabs, reachable from anywhere; Enter jumps to the result.
 - `CONTRIBUTING.md` — a contributor guide for students learning real-project
   development (curated vim/Neovim, git, and stack resources; an honest note on
   learning without leaning on AI).

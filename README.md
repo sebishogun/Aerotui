@@ -27,7 +27,7 @@ AeroTUI is a lazygit-style terminal application for airfoil analysis and design.
 - **Polar vault**: save, compare, and export analysis results (JSON, CSV, XFOIL format)
 - **31 MCP tools**: full AI agent integration via Model Context Protocol
 - **AI chat tab**: direct LLM conversation with Claude/OpenCode integration
-- **Vim-style UX**: `j/k` navigation, `/` search, `:` command palette, `?` help, `Tab` to switch panels
+- **Vim-style UX**: `j/k` navigation, `/` search, `Ctrl+F` global finder, `:` command palette, `?` help, `Tab` to switch panels
 - **CLI mode**: headless analysis without TUI (`aerotui analyze naca2412 --alpha 5 --Re 1e6`)
 - **Standalone binary**: single-file compiled binary via `bun build --compile`
 
@@ -226,7 +226,7 @@ bun run mcp          # Start MCP server
 | CLI — analyze, polar, cp, bl, vault, design, batch, `doctor` | ✅ Stable |
 | OpenVSP — 3D geometry + VSPAERO | 🟡 Works; needs OpenVSP installed (Wayland needs the X11 fallback) |
 | WebGPU 3D rendering | 🧪 Experimental — auto-skips when unavailable |
-| Global search across everything | 🚧 Planned |
+| Global search (`Ctrl+F`) — fuzzy finder over airfoils + tabs | ✅ Stable |
 | npm package | 🚧 Not published — run from source or grab a binary from [Releases](https://github.com/sebishogun/Aerotui/releases/latest) |
 
 Run `aerotui doctor` to see exactly what's available on your machine. CI and

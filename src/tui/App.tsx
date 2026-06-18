@@ -23,6 +23,7 @@ import {
 	showPolarPlot,
 } from "../visualization/xfoil-graphics";
 import { CommandMode } from "./components/CommandMode";
+import { GlobalSearchOverlay } from "./components/GlobalSearchOverlay";
 import { HelpOverlay } from "./components/HelpOverlay";
 import { Layout } from "./components/Layout";
 import { SettingsOverlay } from "./components/SettingsOverlay";
@@ -32,6 +33,8 @@ import {
 	addPolarToComparison,
 	clearComparisonPolars,
 	closeCommandMode,
+	closeGlobalSearch,
+	openGlobalSearch,
 	closeExport,
 	closeHelp,
 	closeSettings,
@@ -1107,6 +1110,7 @@ export function App() {
 			state.helpOpen ||
 			state.settingsOpen ||
 			state.exportOpen ||
+			state.globalSearchOpen ||
 			tutorialListOpen()
 		) {
 			return;
@@ -1392,6 +1396,11 @@ export function App() {
 			setStatusMessage(`Theme: ${newMode} mode`);
 		}
 
+		// Ctrl+F — global fuzzy finder (airfoils + tabs) from anywhere
+		if (key.ctrl && key.name === "f") {
+			openGlobalSearch();
+		}
+
 	});
 
 	// Get current tab content
@@ -1426,6 +1435,9 @@ export function App() {
 					onClose={closeCommandMode}
 					onQuit={() => cleanupAndExit(renderer, 0)}
 				/>
+			</Show>
+			<Show when={state.globalSearchOpen}>
+				<GlobalSearchOverlay onClose={closeGlobalSearch} />
 			</Show>
 			{/* Tutorial overlays */}
 			<TutorialOverlay />

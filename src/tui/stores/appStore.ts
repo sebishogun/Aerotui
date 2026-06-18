@@ -131,6 +131,7 @@ const initialState: AppState = {
 	},
 	comparisonPolars: [],
 	commandModeOpen: false,
+	globalSearchOpen: false,
 	tabKeyLocal: false,
 
 	// Chat tab state (persisted across tab switches)
@@ -506,6 +507,14 @@ export function closeCommandMode(): void {
 	setInputMode(false);
 }
 
+export function openGlobalSearch(): void {
+	setState("globalSearchOpen", true);
+}
+
+export function closeGlobalSearch(): void {
+	setState("globalSearchOpen", false);
+}
+
 export function toggleCommandMode(): void {
 	if (state.commandModeOpen) {
 		closeCommandMode();
@@ -527,7 +536,8 @@ export function isAnyOverlayOpen(): boolean {
 		state.commandModeOpen ||
 		state.helpOpen ||
 		state.settingsOpen ||
-		state.exportOpen
+		state.exportOpen ||
+		state.globalSearchOpen
 	);
 }
 
