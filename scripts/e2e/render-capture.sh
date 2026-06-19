@@ -95,6 +95,7 @@ shoot() {
 
 # 5. Scenario sequence (single app session) --------------------------------
 echo "[e2e] capturing states ..."
+
 shoot "01-airfoils-default"          # default airfoil preview (bugs A + B)
 
 send "a"; settle 4.0                 # quick analyze -> results in Results panel
@@ -174,13 +175,36 @@ send ":"; settle 0.5; send "vsave e2etest"; settle 0.5; send $'\r'; settle 1.5
 shoot "d5-vsaved"
 send "4"; settle 1.5                 # Vault tab (saved polar)
 shoot "d6-vault"
-send "3"; settle 1.0; send "c"; settle 1.5   # Design compare mode
+send "3"; settle 1.0                 # Design tab (clean modify state)
+send "i"; settle 1.5                 # Design inverse-design mode
+shoot "d8-design-inverse"
+send $'\e'; settle 0.6               # back to modify
+send "c"; settle 1.5                 # Design compare mode
 shoot "d7-design-compare"
 send $'\e'; settle 0.5
-send "i"; settle 1.5                 # Design inverse-design mode (from slider list)
-shoot "d8-design-inverse"
-send $'\e'; settle 0.5
 send "1"; settle 0.6
+
+# --- Multiple polars for ONE airfoil at different Re, then overlay them ---
+# Run one :command reliably: open mode, type, submit, wait. Generous settles so
+# command mode is fully open before typing and fully closed before the next one.
+cmd() { settle 0.8; send ":"; settle 1.0; send "$1"; settle 1.0; send $'\r'; settle "${2:-1.8}"; }
+
+send "1"; settle 1.2                 # airfoils tab (one airfoil selected)
+cmd "set re 200000" 1.5
+shoot "mp0-re-set"                   # verify the Reynolds setting actually changed
+cmd "polar" 8.0
+cmd "compare add" 2.0
+cmd "set re 1000000" 1.5
+cmd "polar" 8.0
+cmd "compare add" 2.0
+cmd "set re 3000000" 1.5
+cmd "polar" 8.0
+cmd "compare add" 2.0
+shoot "mp1-three-polars-added"       # 3 polars (Re 200k/1M/3M) of one airfoil
+send "2"; settle 1.5                 # analysis tab
+send "l"; settle 0.8                 # focus main panel
+send "c"; settle 1.8                 # toggle compare view -> overlay of all 3
+shoot "mp2-comparison-overlay"
 
 echo "[e2e] done. screenshots in $OUT"
 ls -1 "$OUT"
