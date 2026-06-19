@@ -19,6 +19,7 @@ import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
 import {
 	deleteKittyImage,
 	renderAirfoilToBuffer,
+	renderCpVectorsKittyPositioned,
 	renderKitty,
 	renderKittyPositioned,
 	renderPlotKittyPositioned,
@@ -58,6 +59,7 @@ const TAB_LABELS: Record<string, string> = {
 	"bl-h": "H",
 	"bl-thickness": "δ*/θ",
 	cp: "Cp",
+	"cp-vectors": "CpV",
 };
 
 function writeTerminalRaw(
@@ -115,7 +117,11 @@ function AirfoilPreview() {
 		const specs: PlotSpec[] = [];
 		if (state.currentPolar) specs.push(...polarSpecs([state.currentPolar]));
 		if (state.currentBLData) specs.push(...blSpecs(state.currentBLData));
-		if (state.currentCp) specs.push(cpSpec(state.currentCp));
+		if (state.currentCp) {
+			specs.push(cpSpec(state.currentCp));
+			// CPV pressure-vector view (rendered specially, not as an XY graph).
+			specs.push({ id: "cp-vectors", title: "Cp vectors", series: [], opts: {} });
+		}
 		return specs;
 	});
 	const previewTitle = createMemo(() => {
@@ -256,7 +262,19 @@ function AirfoilPreview() {
 						imageId: AIRFOIL_PREVIEW_IMAGE_ID,
 						zIndex: 10,
 					})
-				: renderPlotKittyPositioned(specs[viewIdx - 1].series, {
+				: specs[viewIdx - 1].id === "cp-vectors" && state.currentCp
+					? renderCpVectorsKittyPositioned(coords, state.currentCp, {
+							row: contentRow,
+							col: contentCol,
+							width: imageWidthPx,
+							height: imageHeightPx,
+							cols: contentWidthCells,
+							rows: contentHeightCells,
+							backgroundColor: "#0a0a1a",
+							imageId: AIRFOIL_PREVIEW_IMAGE_ID,
+							zIndex: 10,
+						})
+					: renderPlotKittyPositioned(specs[viewIdx - 1].series, {
 						row: contentRow,
 						col: contentCol,
 						width: imageWidthPx,
