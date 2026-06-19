@@ -7,6 +7,10 @@ All notable changes to AeroTUI are documented here. This project follows
 ## [Unreleased]
 
 ### Added
+- **More boundary-layer plots.** The BL views (fetched with `Shift+B`) now also
+  include edge velocity Ue/Vinf, the amplification ratio N (the e^N transition
+  curve, shown when XFOIL provides it), and Re_θ — alongside the existing Cf, H
+  and δ*/θ.
 - **Plot views in the airfoil preview.** The center preview now cycles (`.` / `,`)
   through the airfoil and graph-paper plots of its analysis data — the polars
   (CL-α, CL-CD drag polar, CM-α, L/D-α, one curve per Reynolds), the boundary
