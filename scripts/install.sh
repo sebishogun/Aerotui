@@ -334,6 +334,29 @@ EOF
     print_step "Created launcher: $SCRIPT_DIR/aerotui"
 }
 
+# Install Ollama (optional local AI backend for the Chat tab / agent).
+# llama.cpp / LM Studio / vLLM also work — point the Chat tab at any of them.
+install_ollama() {
+    if command -v ollama &> /dev/null; then
+        print_step "Ollama already installed"
+        return
+    fi
+    print_step "Installing Ollama (local AI backend)..."
+    if [[ "$(uname)" == "Darwin" ]]; then
+        if command -v brew &> /dev/null; then
+            brew install ollama || print_warn "brew install ollama failed — see https://ollama.com/download"
+        else
+            print_warn "Install Ollama from https://ollama.com/download"
+        fi
+    else
+        # Official Linux installer
+        curl -fsSL https://ollama.com/install.sh | sh || print_warn "Ollama install failed — see https://ollama.com/download"
+    fi
+    if command -v ollama &> /dev/null; then
+        print_step "Ollama installed. Pull a model with: ollama pull llama3.2"
+    fi
+}
+
 # Main installation
 main() {
     print_header
@@ -346,8 +369,9 @@ main() {
     echo "This script will install:"
     echo "  1. Bun (JavaScript runtime)"
     echo "  2. XFOIL (aerodynamic analysis)"
-    echo "  3. OpenVSP (3D aircraft geometry)"
+    echo "  3. OpenVSP + VSPAERO (3D geometry, optional — long compile)"
     echo "  4. AeroTUI and dependencies"
+    echo "  5. Ollama (optional local AI backend, asked separately)"
     echo ""
 
     read -p "Continue? [Y/n] " -n 1 -r
@@ -364,6 +388,21 @@ main() {
     install_python_deps
     create_launcher
     install_aerotui
+
+    # Optional: local AI backend for the Chat tab / agent.
+    echo ""
+    read -p "Install Ollama (optional local AI backend for the Chat tab)? [y/N] " -n 1 -r
+    echo
+    if [[ $REPLY =~ ^[Yy]$ ]]; then
+        install_ollama
+    else
+        echo "  Skipped — any OpenAI-compatible backend works (llama.cpp, LM Studio, vLLM)."
+    fi
+
+    # Show what got installed and what's still missing.
+    echo ""
+    print_step "Checking your environment (aerotui doctor)..."
+    (cd "$(dirname "$0")/.." && bun run src/cli/index.ts doctor) || true
 
     echo ""
     echo -e "${GREEN}╭─────────────────────────────────────────────────────────╮${NC}"

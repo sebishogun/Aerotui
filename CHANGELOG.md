@@ -13,6 +13,10 @@ All notable changes to AeroTUI are documented here. This project follows
   use. Included in the `--json` output too.
 
 ### Fixed
+- **`install.sh` / `build-binary.sh` were CRLF and wouldn't run.** They had Windows
+  line endings, so bash failed at the first line (`$'{\r'`) — the installer was
+  effectively broken on Linux/macOS. Converted to LF and added a `.gitattributes`
+  that forces LF for scripts and source, so it can't regress.
 - **UIUC airfoils can now be analyzed.** The 1,600+ airfoils loaded from the
   UIUC database are stored without Kulfan/CST parameters, so analysis and polar
   generation threw "Airfoil must have Kulfan parameters". Kulfan is now fitted on
@@ -47,6 +51,10 @@ All notable changes to AeroTUI are documented here. This project follows
   it.
 
 ### Changed
+- **`install.sh` sets up AI backends and self-checks.** Added an optional Ollama
+  install step (any OpenAI-compatible backend works too) and a final
+  `aerotui doctor` run so you immediately see what's installed and what's missing.
+  VSPAERO ships with OpenVSP, which the script already builds/installs.
 - **Cross-platform paths + binary detection.** Runtime `process.platform` checks
   now pick the right location per OS instead of assuming Linux. XFOIL / OpenVSP /
   VSPAERO detection uses `Bun.which` plus platform-specific install dirs (including
