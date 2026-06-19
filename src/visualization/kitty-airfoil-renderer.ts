@@ -652,6 +652,8 @@ export interface KittyPlotOptions {
 	zeroLineX?: boolean;
 	zeroLineY?: boolean;
 	legend?: boolean;
+	/** When set, draw the airfoil outline as a small inset on the plot. */
+	airfoil?: AirfoilCoordinates;
 }
 
 /**
@@ -670,12 +672,31 @@ export function renderPlotToBuffer(
 	buf.fill(bgR, bgG, bgB, 255);
 	const fs = opts.fs ?? Math.max(2, Math.round(height / 150));
 	const gh = 5 * fs;
+	const hasAirfoil = !!opts.airfoil && opts.airfoil.x.length > 2;
 	const box: PlotBox = {
 		left: Math.round((opts.yTitle ? 20 : 18) * fs),
 		top: Math.round(opts.yTitle ? gh + 6 : height * 0.05),
 		right: Math.round(width - width * 0.03),
-		bottom: Math.round(height - (gh + 8 + (opts.xTitle ? gh + 4 : 0))),
+		// With an airfoil, shrink the graph to the top ~62% and leave the bottom
+		// for a full-width airfoil section (graph on top, section underneath).
+		bottom: hasAirfoil
+			? Math.round(height * 0.62)
+			: Math.round(height - (gh + 8 + (opts.xTitle ? gh + 4 : 0))),
 	};
+	// No plottable series but an airfoil → an airfoil-only buffer (the data view's
+	// filler): draw the section large + centred and skip the empty graph.
+	const hasData = series.some((s) => s.x.length > 1 && s.y.length > 1);
+	if (!hasData && hasAirfoil && opts.airfoil) {
+		drawAirfoilBand(
+			buf,
+			opts.airfoil,
+			Math.round(width * 0.06),
+			Math.round(width * 0.94),
+			Math.round(height * 0.14),
+			Math.round(height * 0.86),
+		);
+		return buf;
+	}
 	renderGraphPaperPlot(buf, series, box, {
 		fs,
 		xRange: opts.xRange,
@@ -686,7 +707,46 @@ export function renderPlotToBuffer(
 		zeroLineY: opts.zeroLineY,
 		legend: opts.legend,
 	});
+	// Optional airfoil section, full-width in a band UNDER the graph (below the
+	// x-axis labels/title): graph on top, the section it belongs to underneath.
+	if (hasAirfoil && opts.airfoil) {
+		const bandTop = box.bottom + gh + (opts.xTitle ? gh + 8 : 6) + 4;
+		drawAirfoilBand(buf, opts.airfoil, box.left, box.right, bandTop, Math.round(height * 0.97));
+	}
 	return buf;
+}
+
+/** Draw the airfoil outline full-width into a band [top,bottom] of `buf`. */
+function drawAirfoilBand(
+	buf: PixelBuffer,
+	coords: AirfoilCoordinates,
+	left: number,
+	right: number,
+	top: number,
+	bottom: number,
+): void {
+	if (bottom - top < 8) return;
+	const smooth = interpolateArcLength(coords, 600);
+	const minX = Math.min(...smooth.x);
+	const maxX = Math.max(...smooth.x);
+	const minY = Math.min(...smooth.y);
+	const maxY = Math.max(...smooth.y);
+	const xSpan = maxX - minX || 1;
+	const ySpan = maxY - minY || 0.1;
+	const w = right - left;
+	const h = bottom - top;
+	const sx = w / xSpan;
+	let sy = sx * 2.0; // emphasise thickness a touch (matches the airfoil preview)
+	if (ySpan * sy > h) sy = h / ySpan;
+	const offY = top + (h - ySpan * sy) / 2;
+	const px = (ax: number): number => left + (ax - minX) * sx;
+	const py = (ay: number): number => offY + (maxY - ay) * sy;
+	// Faint dashed chord line, then the section outline.
+	drawDashedLine(buf, px(minX), py(0), px(maxX), py(0), 80, 86, 104, 6, 4);
+	const [r, g, b] = hexToRgba("#00ff88");
+	for (let i = 0; i < smooth.x.length - 1; i++) {
+		drawLineAA(buf, px(smooth.x[i]), py(smooth.y[i]), px(smooth.x[i + 1]), py(smooth.y[i + 1]), r, g, b, 2);
+	}
 }
 
 /**
