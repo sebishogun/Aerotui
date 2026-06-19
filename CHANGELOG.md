@@ -32,6 +32,13 @@ All notable changes to AeroTUI are documented here. This project follows
   recomputed the memo and re-ran the tab from scratch — pressing `i` reset the mode
   straight back to "modify". Tabs are now created untracked, so they keep their
   internal state.
+- **Chart panels no longer drift sideways.** The ASCII charts (`renderLineChart`,
+  `renderCpChart` — Cp distribution, CL-α, drag polar) used a *minimum*-width y-axis
+  label, so larger or negative values widened the gutter and the plotted line
+  "moved out from underneath" the axis. Labels are now a strict fixed width, so the
+  plot stays aligned regardless of magnitude or sign. The airfoil image is also
+  suppressed while a Cp distribution is shown, so the Cp chart isn't hidden behind
+  it.
 
 ### Changed
 - **The polar comparison view is much clearer.** It's reachable with `c` from

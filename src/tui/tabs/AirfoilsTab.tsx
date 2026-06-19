@@ -111,6 +111,9 @@ function AirfoilPreview() {
 			mode === "graphics" &&
 			protocol === "kitty" &&
 			!!coords &&
+			// While a Cp distribution is being shown, the ASCII Cp chart occupies the
+			// preview box — suppress the raw airfoil image so it doesn't cover it.
+			!state.currentCp &&
 			!isAnyOverlayOpen();
 
 		if (!shouldUseKittyOverlay) {

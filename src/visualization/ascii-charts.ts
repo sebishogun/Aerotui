@@ -135,6 +135,25 @@ function chartDotsTobraille(
 	return result;
 }
 
+// Plot gutter: every chart row is `<AXIS_W-char y-label> <axis ┤/│><plot>`, so the
+// plot body always starts at the same column (AXIS_W + 2) no matter a value's
+// magnitude or sign — that's what stops the line "moving out from underneath us".
+const AXIS_W = 6;
+
+/**
+ * Format a numeric axis label to EXACTLY `w` characters (right-aligned), so the
+ * gutter never changes width. Degrades gracefully: 2dp → 1dp → 0dp → exponent →
+ * hard truncation, then pads back up to `w`.
+ */
+function fmtAxisLabel(v: number, w = AXIS_W): string {
+	let s = v.toFixed(2);
+	if (s.length > w) s = v.toFixed(1);
+	if (s.length > w) s = v.toFixed(0);
+	if (s.length > w) s = v.toExponential(0).replace("e+", "e");
+	if (s.length > w) s = s.slice(0, w);
+	return s.padStart(w);
+}
+
 export function renderLineChart(
 	data: DataPoint[],
 	options: ChartOptions,
@@ -194,36 +213,35 @@ export function renderLineChart(
 	// Convert to braille
 	const brailleLines = chartDotsTobraille(dots, width, height);
 
-	// Build output with axis labels
+	// Build output with a FIXED-WIDTH gutter so the plot never shifts sideways.
+	// Vertical axis sits at column AXIS_W+1, the plot at AXIS_W+2; every row uses
+	// the same gutter whether or not it carries a label.
 	const lines: string[] = [];
+	const pad = " ".repeat(AXIS_W);
+	const centered = (text: string): string => {
+		const left = AXIS_W + 2 + Math.max(0, Math.floor((width - text.length) / 2));
+		return " ".repeat(left) + text;
+	};
 
-	if (title) {
-		lines.push(title.padStart(Math.floor((width + title.length) / 2) + 7));
-	}
+	if (title) lines.push(centered(title));
 
+	const midY = Math.floor(height / 2);
 	for (let y = 0; y < height; y++) {
-		const yVal = yHigh - (y / (height - 1)) * (yHigh - yLow);
-		if (y === 0) {
-			lines.push(`${yHigh.toFixed(2).padStart(6)} ┤${brailleLines[y]}`);
-		} else if (y === height - 1) {
-			lines.push(`${yLow.toFixed(2).padStart(6)} ┤${brailleLines[y]}`);
-		} else if (y === Math.floor(height / 2)) {
-			const mid = ((yHigh + yLow) / 2).toFixed(2);
-			lines.push(`${mid.padStart(6)} ┤${brailleLines[y]}`);
-		} else {
-			lines.push(`       │${brailleLines[y]}`);
-		}
+		let gutter = `${pad} │`;
+		if (y === 0) gutter = `${fmtAxisLabel(yHigh)} ┤`;
+		else if (y === height - 1) gutter = `${fmtAxisLabel(yLow)} ┤`;
+		else if (y === midY) gutter = `${fmtAxisLabel((yHigh + yLow) / 2)} ┤`;
+		lines.push(`${gutter}${brailleLines[y]}`);
 	}
 
-	// X-axis
-	lines.push(`       └${"─".repeat(width)}`);
-	lines.push(
-		`       ${xMin.toFixed(1).padStart(5)}${" ".repeat(width - 10)}${xMax.toFixed(1)}`,
-	);
+	// X-axis line + min/max labels, anchored to the same plot column (AXIS_W+2).
+	lines.push(`${pad} └${"─".repeat(width)}`);
+	const xMinS = fmtAxisLabel(xMin).trim();
+	const xMaxS = fmtAxisLabel(xMax).trim();
+	const gap = Math.max(1, width - xMinS.length - xMaxS.length);
+	lines.push(`${pad}  ${xMinS}${" ".repeat(gap)}${xMaxS}`);
 
-	if (xLabel) {
-		lines.push(xLabel.padStart(Math.floor((width + xLabel.length) / 2) + 7));
-	}
+	if (xLabel) lines.push(centered(xLabel));
 
 	return lines;
 }
@@ -311,20 +329,17 @@ export function renderCpChart(
 	lines.push("       -Cp Distribution (upper surface / lower surface)");
 	lines.push("");
 
+	const pad = " ".repeat(AXIS_W);
 	for (let y = 0; y < height; y++) {
-		if (y === 0) {
-			lines.push(`${(-yLow).toFixed(1).padStart(6)} ┤${brailleLines[y]}│`);
-		} else if (y === height - 1) {
-			lines.push(`${(-yHigh).toFixed(1).padStart(6)} ┤${brailleLines[y]}│`);
-		} else if (y === zeroCharY) {
-			lines.push(`  0.00 ┼${brailleLines[y]}┤`);
-		} else {
-			lines.push(`       │${brailleLines[y]}│`);
-		}
+		let gutter = `${pad} │`;
+		if (y === 0) gutter = `${fmtAxisLabel(-yLow)} ┤`;
+		else if (y === height - 1) gutter = `${fmtAxisLabel(-yHigh)} ┤`;
+		else if (y === zeroCharY) gutter = `${fmtAxisLabel(0)} ┼`;
+		lines.push(`${gutter}${brailleLines[y]}│`);
 	}
 
-	lines.push(`       └${"─".repeat(width)}┘`);
-	lines.push(`       0.0${" ".repeat(width - 8)}1.0 x/c`);
+	lines.push(`${pad} └${"─".repeat(width)}┘`);
+	lines.push(`${pad}  0.0${" ".repeat(Math.max(1, width - 6))}1.0 x/c`);
 
 	return lines;
 }
