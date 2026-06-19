@@ -47,6 +47,19 @@ import {
 // the placement, so redraws can't leave a stale duplicate on screen.
 const AIRFOIL_PREVIEW_IMAGE_ID = 4242;
 
+// Compact tab-bar labels for each plot view (the full titles live in the box
+// title); falls back to the spec title for anything not listed.
+const TAB_LABELS: Record<string, string> = {
+	"cl-alpha": "CL-α",
+	"drag-polar": "drag",
+	"cm-alpha": "CM-α",
+	"ld-alpha": "L/D",
+	"bl-cf": "Cf",
+	"bl-h": "H",
+	"bl-thickness": "δ*/θ",
+	cp: "Cp",
+};
+
 function writeTerminalRaw(
 	renderer: ReturnType<typeof useRenderer>,
 	data: string,
@@ -111,6 +124,13 @@ function AirfoilPreview() {
 		const i = Math.min(previewIndex(), specs.length);
 		return i > 0 ? `${name} · ${specs[i - 1].title}` : name;
 	});
+	// Tab-bar model: a visible header per view (airfoil + each plot), so all the
+	// available views read at a glance instead of having to blind-cycle to find one.
+	const viewTabs = createMemo(() => [
+		"airfoil",
+		...plotViews().map((s) => TAB_LABELS[s.id] ?? s.title),
+	]);
+	const activeViewIdx = createMemo(() => Math.min(previewIndex(), plotViews().length));
 
 	createEffect(() => {
 		previewLayoutTick();
@@ -501,6 +521,24 @@ function AirfoilPreview() {
 			}
 		>
 			<box flexDirection="column" padding={1} flexGrow={1}>
+				{/* Plot-view tab bar — a visible header per view (airfoil + each plot)
+				    so all views read at a glance; the active one is highlighted.
+				    Navigate with "." / "," ; "w" pops the active view to its own
+				    window. Only shown once there are plots to switch between. */}
+				<Show when={plotViews().length > 0}>
+					<box flexDirection="row" gap={1} flexWrap="wrap" paddingBottom={1}>
+						<For each={viewTabs()}>
+							{(tab, i) => (
+								<text
+									fg={i() === activeViewIdx() ? "#0a0a1a" : "#777777"}
+									bg={i() === activeViewIdx() ? "#00d0ff" : undefined}
+								>
+									{` ${tab} `}
+								</text>
+							)}
+						</For>
+					</box>
+				</Show>
 				{/* Airfoil shape (unified renderer). The airfoil name lives in the
 				    box's border-title slot so it can't collide with the panel
 				    border (it used to be a separate row above). The box grows to
