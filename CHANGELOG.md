@@ -57,6 +57,12 @@ All notable changes to AeroTUI are documented here. This project follows
   use. Included in the `--json` output too.
 
 ### Fixed
+- **Cross-platform parity gaps.** The NeuralFoil Python bridge used a hard-coded
+  `/tmp` socket and `python3`; it now uses the OS temp dir and the platform's
+  Python (`python` on Windows), and the bridge already falls back to a
+  stdin/stdout subprocess where Unix sockets aren't available. The vault CLI's
+  default workspace now goes through the central `core/paths` helper (override-
+  aware via `AEROTUI_VAULT`/`AEROTUI_HOME`) instead of a hard-coded path.
 - **opencode integration now actually registers AeroTUI's tools.** AeroTUI wrote
   its MCP server to `~/.config/opencode/mcp.json` in the Claude/`mcpServers` format,
   but opencode reads `opencode.json` with a different `mcp` shape — so the server

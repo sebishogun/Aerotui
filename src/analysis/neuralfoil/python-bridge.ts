@@ -9,10 +9,14 @@
  */
 
 import { existsSync, unlinkSync } from "fs";
-import { resolve } from "path";
+import { tmpdir } from "node:os";
+import { join, resolve } from "path";
 import { type Subprocess, spawn } from "bun";
+import { isWindows } from "../../core/paths";
 
-const SOCKET_PATH = "/tmp/aerotui-neuralfoil.sock";
+// OS temp dir (not hard-coded /tmp) so the bridge works on macOS/Windows too.
+const SOCKET_PATH = join(tmpdir(), "aerotui-neuralfoil.sock");
+const PYTHON = isWindows ? "python" : "python3";
 const SERVER_SCRIPT = resolve(
 	import.meta.dir,
 	"../../../scripts/neuralfoil_server.py",
@@ -64,7 +68,7 @@ export class NeuralFoilSocketClient {
 
 		// Start Python server
 		this.pythonProcess = spawn({
-			cmd: ["python3", SERVER_SCRIPT, "--socket", SOCKET_PATH],
+			cmd: [PYTHON, SERVER_SCRIPT, "--socket", SOCKET_PATH],
 			stdout: "pipe",
 			stderr: "ignore",
 		});
@@ -190,7 +194,7 @@ export class NeuralFoilSubprocess {
 
 	async start(): Promise<void> {
 		this.process = spawn({
-			cmd: ["python3", "-u", "-c", PYTHON_SUBPROCESS_SERVER],
+			cmd: [PYTHON, "-u", "-c", PYTHON_SUBPROCESS_SERVER],
 			stdin: "pipe",
 			stdout: "pipe",
 			stderr: "ignore",
