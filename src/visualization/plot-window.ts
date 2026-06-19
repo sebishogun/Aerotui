@@ -1,0 +1,37 @@
+/**
+ * "Spawn plot window" display mode — dump a rendered PixelBuffer to a PNG under
+ * the data dir and open it in the OS image viewer. Cross-platform + compositor-
+ * agnostic (PNG via png-encoder, launch via paths.openPath), so a plot can live
+ * in its own window alongside the TUI on Hyprland/X11/macOS/Windows.
+ */
+import { join } from "node:path";
+import { ensureDir, getDataDir, openPath } from "../core/paths";
+import { encodePng } from "./png-encoder";
+
+interface RenderedBuffer {
+	data: Uint8Array | Uint8ClampedArray;
+	width: number;
+	height: number;
+}
+
+/** Directory where spawned plot images are written (`<data>/plots`). */
+export function getPlotsDir(): string {
+	return ensureDir(join(getDataDir(), "plots"));
+}
+
+/**
+ * Write `buf` to `<data>/plots/<label>.png` and open it in the default image
+ * viewer. Returns the file path (so the caller can report it). A fixed filename
+ * per label means re-spawning the same view overwrites rather than piling up.
+ */
+export async function spawnImageWindow(
+	buf: RenderedBuffer,
+	label: string,
+): Promise<string> {
+	const png = encodePng(buf.data, buf.width, buf.height);
+	const safe = label.replace(/[^a-z0-9]+/gi, "-").toLowerCase() || "plot";
+	const path = join(getPlotsDir(), `${safe}.png`);
+	await Bun.write(path, png);
+	openPath(path);
+	return path;
+}

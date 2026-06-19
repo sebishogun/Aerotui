@@ -13,6 +13,11 @@ All notable changes to AeroTUI are documented here. This project follows
   layer (Cf, shape factor H, δ*/θ), and the Cp distribution — each a crisp kitty
   image with gridlines, axis values, sub/superscript titles and a legend, built
   on a shared `renderGraphPaperPlot`. The active view is shown in the box title.
+- **Spawn a plot in its own window (`w`).** Any preview view (the airfoil or a
+  plot) can be popped out as a PNG opened in your OS image viewer — cross-platform
+  and compositor-agnostic (`xdg-open` / `open` / `start`), so plots can sit in
+  separate windows next to the TUI. Uses a tiny built-in PNG encoder, so no
+  external image tools are required.
 - **Pressure (Cp) overlaid on the airfoil.** Fetching the Cp distribution now draws
   it XFOIL CPx-style directly on the airfoil image — the −Cp curves (upper surface
   cyan, lower orange, suction up) over the airfoil shape, in one crisp view —

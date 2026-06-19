@@ -54,6 +54,28 @@ export function getDefaultVaultDir(): string {
 export const isWindows = process.platform === "win32";
 
 /**
+ * Open a file (or URL) in the OS default application, detached — `xdg-open` on
+ * Linux/BSD, `open` on macOS, `start` on Windows. Compositor-agnostic: the
+ * desktop's own handler picks the window, so it works the same under Hyprland,
+ * X11, GNOME, macOS, Windows. Fire-and-forget; returns true if a launcher was
+ * spawned (not whether the app actually opened).
+ */
+export function openPath(target: string): boolean {
+	const cmd =
+		process.platform === "darwin"
+			? ["open", target]
+			: isWindows
+				? ["cmd", "/c", "start", "", target]
+				: ["xdg-open", target];
+	try {
+		Bun.spawn(cmd, { stdout: "ignore", stderr: "ignore", stdin: "ignore" });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/**
  * Locate an executable cross-platform: first a PATH lookup (Bun.which, which
  * resolves `.exe`/PATHEXT on Windows), then the given platform-specific
  * candidate locations. Returns the resolved absolute path or null.

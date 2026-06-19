@@ -18,9 +18,11 @@ import { renderCpChart } from "../../visualization/ascii-charts";
 import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
 import {
 	deleteKittyImage,
+	renderAirfoilToBuffer,
 	renderKitty,
 	renderKittyPositioned,
 	renderPlotKittyPositioned,
+	renderPlotToBuffer,
 } from "../../visualization/kitty-airfoil-renderer";
 import {
 	blSpecs,
@@ -28,6 +30,7 @@ import {
 	type PlotSpec,
 	polarSpecs,
 } from "../../visualization/plot-adapters";
+import { spawnImageWindow } from "../../visualization/plot-window";
 import { renderSixel } from "../../visualization/sixel-airfoil-renderer";
 import { AirfoilBrowser } from "../components/AirfoilBrowser";
 import { BLAnalysisPanel } from "../components/BLAnalysisPanel";
@@ -434,6 +437,44 @@ function AirfoilPreview() {
 				if (airfoil()) {
 					fetchCpDistribution(alpha);
 				}
+				break;
+			}
+			case "w": {
+				// Spawn the current preview view in its own OS window (a PNG opened
+				// in the default image viewer — works on any compositor). Deferred so
+				// the encode/write happens off the keyboard handler.
+				const a = airfoil();
+				const coords = a?.coordinates;
+				if (!coords) break;
+				const specs = plotViews();
+				const viewIdx = Math.min(previewIndex(), specs.length);
+				setTimeout(() => {
+					try {
+						const buf =
+							viewIdx === 0
+								? renderAirfoilToBuffer(coords, {
+										width: 960,
+										height: 720,
+										showChord: true,
+										lineColor: "#00ff88",
+										chordColor: "#444444",
+										backgroundColor: "#0a0a1a",
+										lineWidth: 3,
+										interpolationPoints: 1200,
+										cp: state.currentCp ?? undefined,
+									})
+								: renderPlotToBuffer(specs[viewIdx - 1].series, {
+										width: 960,
+										height: 720,
+										backgroundColor: "#0a0a1a",
+										...specs[viewIdx - 1].opts,
+									});
+						const label = viewIdx === 0 ? (a?.name ?? "airfoil") : specs[viewIdx - 1].id;
+						void spawnImageWindow(buf, label);
+					} catch {
+						/* best-effort: a missing image viewer shouldn't crash the TUI */
+					}
+				}, 0);
 				break;
 			}
 			case "escape":
