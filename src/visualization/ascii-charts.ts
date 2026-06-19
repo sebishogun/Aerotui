@@ -502,6 +502,36 @@ export function renderPolarTable(
 }
 
 // =============================================================================
+// Sparkline (compact single-line series)
+// =============================================================================
+
+/**
+ * Render values as a compact one-line sparkline using block characters — useful
+ * for showing the shape of a curve (e.g. CL vs alpha) inline in a single colored
+ * row. Resamples to `width` columns and scales to the value range.
+ */
+export function renderSparkline(values: number[], width = 24): string {
+	if (values.length === 0) return "";
+	const blocks = "▁▂▃▄▅▆▇█";
+	const min = Math.min(...values);
+	const max = Math.max(...values);
+	const range = max - min || 1;
+	let out = "";
+	for (let i = 0; i < width; i++) {
+		const idx = Math.min(
+			values.length - 1,
+			Math.floor((i / width) * values.length),
+		);
+		const level = Math.max(
+			0,
+			Math.min(7, Math.round(((values[idx] - min) / range) * 7)),
+		);
+		out += blocks[level];
+	}
+	return out;
+}
+
+// =============================================================================
 // Export all
 // =============================================================================
 
@@ -512,4 +542,5 @@ export default {
 	renderClAlphaChart,
 	renderAirfoilWithCp,
 	renderPolarTable,
+	renderSparkline,
 };

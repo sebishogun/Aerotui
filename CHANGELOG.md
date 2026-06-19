@@ -20,6 +20,17 @@ All notable changes to AeroTUI are documented here. This project follows
   `state.currentPolar` is a Solid store proxy, which `structuredClone` rejects; it
   is now `unwrap()`-ed before being persisted. The same guard is applied to
   airfoil selection.
+- **One airfoil can now be compared at multiple Reynolds numbers.** The comparison
+  set stored a live reference to `state.currentPolar`, so regenerating the polar
+  mutated every prior entry in place and the dedup then rejected each new add — the
+  comparison never held more than one. It now stores an unwrapped snapshot.
+
+### Changed
+- **The polar comparison view is much clearer.** It's reachable with `c` from
+  anywhere on the Analysis tab (not only the focused center panel), shows how many
+  polars are being compared, and gives each polar a colour-coded CL-vs-α sparkline
+  so several polars (e.g. one airfoil swept across Reynolds numbers) are visible at
+  a glance.
 
 ## [0.2.3] - 2026-06-19
 

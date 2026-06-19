@@ -14,6 +14,7 @@ import {
 } from "solid-js";
 import type { TabId } from "../core/types";
 import { RE_PRESETS } from "../core/types";
+import { renderSparkline } from "../visualization/ascii-charts";
 import { closePersistentSession } from "../analysis/xfoil/persistent-wrapper";
 import { shutdownXfoilPool } from "../analysis/xfoil/pool";
 import {
@@ -728,18 +729,22 @@ function AnalysisTab() {
 		) {
 			return;
 		}
-		if (state.focusedPanel !== "main" || state.activeTab !== "analysis") return;
+		if (state.activeTab !== "analysis") return;
+
+		// 'c' toggles the comparison view from anywhere on the analysis tab, so the
+		// comparison is reachable without first moving focus to the center panel.
+		if (key.name === "c") {
+			setViewMode(viewMode() === "table" ? "compare" : "table");
+			return;
+		}
+
+		if (state.focusedPanel !== "main") return;
 
 		switch (key.name) {
 			case "t":
 				toggleShowAllPoints();
 				break;
-			
-			// Toggle comparison view with 'c'
-			case "c":
-				setViewMode(viewMode() === "table" ? "compare" : "table");
-				break;
-			
+
 			// Add current polar to comparison with '+' or '='
 			case "+":
 			case "=":
@@ -869,9 +874,13 @@ function AnalysisTab() {
 				{/* COMPARISON VIEW */}
 				<Show when={!loading() && viewMode() === "compare"}>
 					<Show when={allPolarStats().length > 0}>
-						{/* Comparison table header */}
+						{/* Count + what each row shows, so it's clearly N polars */}
+						<text fg="#00aaff">
+							{`Comparing ${allPolarStats().length} polar${allPolarStats().length === 1 ? "" : "s"} — one row per polar, each in its colour`}
+						</text>
+						<box height={1} />
 						<text fg="#666666">
-							{"Airfoil              Re      CL_max   L/D_max  CD_min"}
+							{"   Airfoil           Re     CL_max  L/D    CL-vs-α curve"}
 						</text>
 						<text fg="#444444">
 							{"──────────────────────────────────────────────────────"}
@@ -880,11 +889,15 @@ function AnalysisTab() {
 						{/* Current polar (always first, green) */}
 						<Show when={polar()}>
 							<text fg={POLAR_COLORS[0]}>
-								{polar()?.airfoil.name.padEnd(20).slice(0, 20)}{" "}
+								{"●  "}
+								{(polar()?.airfoil.name ?? "").padEnd(16).slice(0, 16)}{" "}
 								{formatReynolds(polar()?.Re ?? 0).padStart(6)}{" "}
-								{allPolarStats()[0]?.CLmax.toFixed(3).padStart(8)}{" "}
-								{allPolarStats()[0]?.LDmax.toFixed(1).padStart(8)}{" "}
-								{allPolarStats()[0]?.CDmin.toFixed(5).padStart(8)}
+								{(allPolarStats()[0]?.CLmax ?? 0).toFixed(2).padStart(6)}{" "}
+								{(allPolarStats()[0]?.LDmax ?? 0).toFixed(0).padStart(4)}{"  "}
+								{renderSparkline(
+									(polar()?.points ?? []).map((pt) => pt.CL),
+									20,
+								)}
 							</text>
 						</Show>
 
@@ -896,19 +909,21 @@ function AnalysisTab() {
 								const stats = () => allPolarStats()[i() + 1];
 								return (
 									<text fg={isSelected() ? "#ffffff" : color}>
-										{isSelected() ? ">" : " "}
-										{cp.airfoil.name.padEnd(19).slice(0, 19)}{" "}
+										{isSelected() ? "▶  " : "●  "}
+										{cp.airfoil.name.padEnd(16).slice(0, 16)}{" "}
 										{formatReynolds(cp.Re).padStart(6)}{" "}
-										{stats()?.CLmax.toFixed(3).padStart(8)}{" "}
-										{stats()?.LDmax.toFixed(1).padStart(8)}{" "}
-										{stats()?.CDmin.toFixed(5).padStart(8)}
+										{(stats()?.CLmax ?? 0).toFixed(2).padStart(6)}{" "}
+										{(stats()?.LDmax ?? 0).toFixed(0).padStart(4)}{"  "}
+										{renderSparkline(cp.points.map((pt) => pt.CL), 20)}
 									</text>
 								);
 							}}
 						</For>
 
 						<box height={1} />
-						<text fg="#555555">j/k: select | -: remove | Shift+X: clear</text>
+						<text fg="#555555">
+							j/k: select · -: remove · Shift+X: clear · c: back to table
+						</text>
 					</Show>
 
 					<Show when={allPolarStats().length === 0}>
