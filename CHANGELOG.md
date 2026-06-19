@@ -24,6 +24,14 @@ All notable changes to AeroTUI are documented here. This project follows
   set stored a live reference to `state.currentPolar`, so regenerating the polar
   mutated every prior entry in place and the dedup then rejected each new add — the
   comparison never held more than one. It now stores an unwrapped snapshot.
+- **Inverse design (`i`) and the other Design-tab mode switches now work.** Two
+  bugs: (1) `i`/`c`/`n`/`b`/`o` required the left GDES panel to be focused, so they
+  did nothing from the preview/actions panel — they now switch mode from any
+  Design-tab panel (and Esc exits a sub-mode from any panel too); (2) tab content
+  was built by calling the tab function *inside* a memo, so any state a tab read
+  recomputed the memo and re-ran the tab from scratch — pressing `i` reset the mode
+  straight back to "modify". Tabs are now created untracked, so they keep their
+  internal state.
 
 ### Changed
 - **The polar comparison view is much clearer.** It's reachable with `c` from

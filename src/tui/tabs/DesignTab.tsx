@@ -1255,10 +1255,10 @@ function DesignToolsPanel(props: {
 		)
 			return;
 
-		if (state.focusedPanel !== "browser" || state.activeTab !== "design")
-			return;
+		if (state.activeTab !== "design") return;
 
-		// Escape exits editing/mode
+		// Esc exits editing / a sub-mode back to modify — works from any panel focus
+		// (symmetric with the mode switches below, so you can never get stuck).
 		if (key.name === "escape") {
 			if (props.editing) {
 				props.onEditingChange(false);
@@ -1268,8 +1268,32 @@ function DesignToolsPanel(props: {
 				props.onModeChange("modify");
 				return;
 			}
-			return;
 		}
+
+		// Mode switches affect the whole Design tab, so they work from any panel
+		// focus (not only the GDES/browser panel) — same shortcuts as the slider
+		// list, only from the base "modify" mode and when not mid-edit.
+		if (!props.editing && props.mode === "modify") {
+			switch (key.name) {
+				case "n":
+					props.onModeChange("naca");
+					return;
+				case "b":
+					props.onModeChange("blend");
+					return;
+				case "c":
+					props.onModeChange("compare");
+					return;
+				case "i":
+					props.onModeChange("inverse");
+					return;
+				case "o":
+					props.onModeChange("optimize");
+					return;
+			}
+		}
+
+		if (state.focusedPanel !== "browser") return;
 
 		// Display toggle
 		if (key.name === "v") {
@@ -1444,21 +1468,8 @@ function DesignToolsPanel(props: {
 				case "return":
 					props.onEditingChange(true);
 					break;
-				case "n":
-					props.onModeChange("naca");
-					break;
-				case "b":
-					props.onModeChange("blend");
-					break;
-				case "c":
-					props.onModeChange("compare");
-					break;
-				case "i":
-					props.onModeChange("inverse");
-					break;
-				case "o":
-					props.onModeChange("optimize");
-					break;
+				// n/b/c/i/o (mode switches) are handled near the top of this handler
+				// so they work from any panel focus, not only the GDES panel.
 				case "d":
 					props.onDerotate();
 					break;

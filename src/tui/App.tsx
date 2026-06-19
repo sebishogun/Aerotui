@@ -11,6 +11,7 @@ import {
 	createMemo,
 	createSignal,
 	onMount,
+	untrack,
 } from "solid-js";
 import type { TabId } from "../core/types";
 import { RE_PRESETS } from "../core/types";
@@ -1056,23 +1057,29 @@ function AnalysisTab() {
 // GitTab is now imported from './tabs/GitTab'
 
 function getTabContent(tabId: TabId) {
+	// Each tab is a function that builds its {browser, main, results} panels and
+	// owns its internal signals. Call it untracked so this memo depends only on
+	// `tabId` — otherwise a tab's own state changes would recompute the memo and
+	// re-run the tab from scratch, wiping its local state (this is what made the
+	// Design tab revert to "modify" the instant you pressed `i` for inverse mode,
+	// because handleModeChange touched state the re-run then reset).
 	switch (tabId) {
 		case "airfoils":
-			return AirfoilsTab();
+			return untrack(AirfoilsTab);
 		case "analysis":
-			return AnalysisTab();
+			return untrack(AnalysisTab);
 		case "design":
-			return DesignTab();
+			return untrack(DesignTab);
 		case "vault":
-			return VaultTab();
+			return untrack(VaultTab);
 		case "vsp":
-			return VSPTab();
+			return untrack(VSPTab);
 		case "git":
-			return GitTab();
+			return untrack(GitTab);
 		case "chat":
-			return ChatTab();
+			return untrack(ChatTab);
 		default:
-			return AirfoilsTab();
+			return untrack(AirfoilsTab);
 	}
 }
 
