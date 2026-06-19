@@ -8,6 +8,7 @@ import {
 } from "../analysis/neuralfoil/python-bridge";
 import { NeuralFoilEngine } from "../analysis/neuralfoil/engine";
 import { XfoilWrapper } from "../analysis/xfoil/wrapper";
+import { coordinatesToKulfan } from "./airfoil";
 import type {
 	AeroResult,
 	Airfoil,
@@ -66,6 +67,18 @@ function selectEngine(
 // =============================================================================
 
 /**
+ * Ensure an airfoil has Kulfan/CST parameters, fitting them from the coordinates
+ * when missing. UIUC airfoils loaded from .dat files are stored without Kulfan,
+ * and analysis requires it — without this, any UIUC airfoil throws "must have
+ * Kulfan parameters".
+ */
+function ensureKulfan(airfoil: Airfoil): Airfoil {
+	if (airfoil.kulfan) return airfoil;
+	if (!airfoil.coordinates || airfoil.coordinates.x.length < 4) return airfoil;
+	return { ...airfoil, kulfan: coordinatesToKulfan(airfoil.coordinates) };
+}
+
+/**
  * Analyze airfoil at a single flow condition
  */
 export async function analyze(
@@ -73,14 +86,15 @@ export async function analyze(
 	conditions: FlowConditions,
 	config: AnalysisConfig = {},
 ): Promise<AeroResult> {
+	const af = ensureKulfan(airfoil);
 	const engine = selectEngine(config, 1);
 
 	if (engine === "neuralfoil") {
-		return analyzeWithNeuralFoilEngine(airfoil, conditions, config);
+		return analyzeWithNeuralFoilEngine(af, conditions, config);
 	} else if (engine === "xfoil") {
-		return analyzeWithXfoilEngine(airfoil, conditions, config);
+		return analyzeWithXfoilEngine(af, conditions, config);
 	} else {
-		return analyzeWithAnalytical(airfoil, conditions);
+		return analyzeWithAnalytical(af, conditions);
 	}
 }
 
@@ -286,6 +300,7 @@ export async function generatePolar(
 	Re: number,
 	config: AnalysisConfig = {},
 ): Promise<Polar> {
+	airfoil = ensureKulfan(airfoil);
 	const alphas: number[] = [];
 	for (let a = alphaRange.start; a <= alphaRange.end; a += alphaRange.step) {
 		alphas.push(a);

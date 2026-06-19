@@ -6,6 +6,12 @@ All notable changes to AeroTUI are documented here. This project follows
 
 ## [Unreleased]
 
+### Fixed
+- **UIUC airfoils can now be analyzed.** Airfoils loaded from the UIUC database
+  are stored without Kulfan/CST parameters, so analysis and polar generation
+  threw "Airfoil must have Kulfan parameters". They're now fitted on demand from
+  the coordinates (surfaced by the deeper e2e drive).
+
 ## [0.2.3] - 2026-06-19
 
 ### Added
