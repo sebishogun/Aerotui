@@ -333,10 +333,11 @@ export async function setupSystemWideMCP(): Promise<{ locations: string[]; error
 	const config = getMCPConfigObject();
 	const configContent = JSON.stringify(config, null, 2);
 
-	// All standard MCP config locations
+	// Standard `mcpServers`-format locations (Claude Code + generic MCP readers).
+	// OpenCode is NOT here — it uses a different file/format (opencode.json), so
+	// it's handled by setupOpenCodeMCP() below.
 	const locations = [
-		path.join(os.homedir(), ".aerotui", ".mcp.json"),        // AeroTUI native
-		path.join(os.homedir(), ".config", "opencode", "mcp.json"), // OpenCode
+		path.join(os.homedir(), ".aerotui", ".mcp.json"),         // AeroTUI native
 		path.join(os.homedir(), ".claude", "mcp.json"),           // Claude Code
 		path.join(os.homedir(), ".config", "mcp", "servers.json"), // Generic MCP
 		path.join(os.homedir(), ".mcp.json"),                     // Root fallback
@@ -358,27 +359,80 @@ export async function setupSystemWideMCP(): Promise<{ locations: string[]; error
 		}
 	}
 
+	// OpenCode uses opencode.json + an `mcp` key with its own server shape.
+	try {
+		written.push(await setupOpenCodeMCP());
+	} catch (err) {
+		errors.push(`opencode: ${err instanceof Error ? err.message : String(err)}`);
+	}
+
 	return { locations: written, errors };
 }
 
 /**
- * Set up MCP configuration for OpenCode
- * Copies config to ~/.config/opencode/mcp.json
+ * Build the AeroTUI MCP entry in OpenCode's own format
+ * (https://opencode.ai/config.json): a local MCP server with a command array.
  */
-export async function setupOpenCodeMCP(): Promise<void> {
-	const config = getMCPConfigObject();
-	const configContent = JSON.stringify(config, null, 2);
+function getOpenCodeMcpEntry(): Record<string, unknown> {
+	const serverPath = getMCPServerPath();
+	const vaultDir = path.join(getConfigDir(), "vault");
+	const localLib = path.join(os.homedir(), ".local", "lib");
+	const ldLibraryPath = process.env.LD_LIBRARY_PATH
+		? `${localLib}:${process.env.LD_LIBRARY_PATH}`
+		: localLib;
+	return {
+		type: "local",
+		command: ["bun", "run", serverPath],
+		enabled: true,
+		environment: {
+			AEROTUI_VAULT_DIR: vaultDir,
+			LD_LIBRARY_PATH: ldLibraryPath,
+		},
+	};
+}
 
-	// OpenCode reads from ~/.config/opencode/mcp.json
+/**
+ * Register AeroTUI's MCP server with OpenCode.
+ *
+ * OpenCode reads `~/.config/opencode/opencode.json` (NOT `mcp.json`) and uses an
+ * `mcp` key with its own server shape — so we merge an `mcp.aerotui` entry into
+ * that file, preserving the user's existing config (providers, theme, …) and
+ * backing it up first.
+ */
+export async function setupOpenCodeMCP(): Promise<string> {
 	const opencodeDir = path.join(os.homedir(), ".config", "opencode");
-	const opencodeMcpPath = path.join(opencodeDir, "mcp.json");
-
-	// Create directory if needed
+	const configPath = path.join(opencodeDir, "opencode.json");
 	if (!fs.existsSync(opencodeDir)) {
 		fs.mkdirSync(opencodeDir, { recursive: true });
 	}
 
-	fs.writeFileSync(opencodeMcpPath, configContent);
+	// Read + parse the existing config (tolerate empty / invalid).
+	let config: Record<string, unknown> = {};
+	if (fs.existsSync(configPath)) {
+		try {
+			const raw = fs.readFileSync(configPath, "utf-8").trim();
+			if (raw) config = JSON.parse(raw) as Record<string, unknown>;
+		} catch {
+			/* unparseable — start fresh, but we back up the original below */
+		}
+		try {
+			fs.copyFileSync(configPath, `${configPath}.aerotui.bak`);
+		} catch {
+			/* best-effort backup */
+		}
+	}
+
+	// Merge in our entry without clobbering other servers.
+	const mcp =
+		config.mcp && typeof config.mcp === "object"
+			? (config.mcp as Record<string, unknown>)
+			: {};
+	mcp.aerotui = getOpenCodeMcpEntry();
+	config.mcp = mcp;
+	if (!config.$schema) config.$schema = "https://opencode.ai/config.json";
+
+	fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+	return configPath;
 }
 
 /**

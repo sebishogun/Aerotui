@@ -13,6 +13,13 @@ All notable changes to AeroTUI are documented here. This project follows
   use. Included in the `--json` output too.
 
 ### Fixed
+- **opencode integration now actually registers AeroTUI's tools.** AeroTUI wrote
+  its MCP server to `~/.config/opencode/mcp.json` in the Claude/`mcpServers` format,
+  but opencode reads `opencode.json` with a different `mcp` shape — so the server
+  was silently ignored and the agent couldn't call any AeroTUI tools. It now merges
+  an `mcp.aerotui` entry into `opencode.json` in opencode's own format (preserving
+  and backing up your existing config). Verified: `opencode mcp list` now reports
+  `aerotui connected`, so the local agent can drive AeroTUI through opencode.
 - **`install.sh` / `build-binary.sh` were CRLF and wouldn't run.** They had Windows
   line endings, so bash failed at the first line (`$'{\r'`) — the installer was
   effectively broken on Linux/macOS. Converted to LF and added a `.gitattributes`
