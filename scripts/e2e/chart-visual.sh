@@ -16,5 +16,6 @@ send(){ "${RC[@]}" send-text -- "$1" >/dev/null 2>&1; }
 shoot(){ hyprctl dispatch workspace "$WS">/dev/null 2>&1; hyprctl dispatch focuswindow "class:^(${CLASS})$">/dev/null 2>&1; sleep 0.4; grim -o "$MON" "$OUT/$1.png" && echo "shot $1"; }
 send "x"; sleep 1            # XFOIL engine (Cp/BL need it)
 send "a"; sleep 4           # analyze
-send "c"; sleep 3; shoot "01-cp-chart"      # fetch Cp distribution
+send "l"; sleep 1            # focus main panel (Cp fetch needs it)
+send "c"; sleep 6; shoot "01-cp-chart"      # fetch Cp distribution
 send "B"; sleep 6; shoot "02-bl-panel"      # Shift+B boundary layer

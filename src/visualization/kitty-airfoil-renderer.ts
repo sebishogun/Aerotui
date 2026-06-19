@@ -345,6 +345,7 @@ const FONT3x5: Record<string, number[]> = {
 	".": [0b000, 0b000, 0b000, 0b000, 0b010],
 	"-": [0b000, 0b000, 0b111, 0b000, 0b000],
 	"/": [0b001, 0b001, 0b010, 0b100, 0b100],
+	"*": [0b000, 0b101, 0b010, 0b101, 0b000],
 	C: [0b111, 0b100, 0b100, 0b100, 0b111],
 	P: [0b111, 0b101, 0b111, 0b100, 0b100],
 	X: [0b101, 0b101, 0b010, 0b101, 0b101],
@@ -353,6 +354,25 @@ const FONT3x5: Record<string, number[]> = {
 	O: [0b111, 0b101, 0b101, 0b101, 0b111],
 	D: [0b110, 0b101, 0b101, 0b101, 0b110],
 	M: [0b101, 0b111, 0b111, 0b101, 0b101],
+	// Remaining uppercase A-Z so arbitrary axis titles render (alpha, Re, x/c …).
+	A: [0b010, 0b101, 0b111, 0b101, 0b101],
+	B: [0b110, 0b101, 0b110, 0b101, 0b110],
+	E: [0b111, 0b100, 0b110, 0b100, 0b111],
+	F: [0b111, 0b100, 0b110, 0b100, 0b100],
+	G: [0b011, 0b100, 0b101, 0b101, 0b011],
+	H: [0b101, 0b101, 0b111, 0b101, 0b101],
+	I: [0b111, 0b010, 0b010, 0b010, 0b111],
+	J: [0b001, 0b001, 0b001, 0b101, 0b010],
+	K: [0b101, 0b101, 0b110, 0b101, 0b101],
+	N: [0b101, 0b111, 0b111, 0b111, 0b101],
+	Q: [0b111, 0b101, 0b101, 0b111, 0b001],
+	R: [0b110, 0b101, 0b110, 0b101, 0b101],
+	S: [0b111, 0b100, 0b111, 0b001, 0b111],
+	T: [0b111, 0b010, 0b010, 0b010, 0b010],
+	V: [0b101, 0b101, 0b101, 0b101, 0b010],
+	W: [0b101, 0b101, 0b111, 0b111, 0b101],
+	Y: [0b101, 0b101, 0b010, 0b010, 0b010],
+	Z: [0b111, 0b001, 0b010, 0b100, 0b111],
 	p: [0b110, 0b101, 0b110, 0b100, 0b100],
 	l: [0b110, 0b010, 0b010, 0b010, 0b111],
 };
@@ -470,11 +490,210 @@ function niceStep(range: number, target: number): number {
 	return (norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10) * mag;
 }
 
+/** One labelled curve for {@link renderGraphPaperPlot}. */
+export interface PlotSeries {
+	x: number[];
+	y: number[];
+	color: string; // hex
+	label?: string; // legend key (omit to hide from legend)
+}
+
+/** Pixel bounds of a plot's data area (axes sit on its edges). */
+export interface PlotBox {
+	left: number;
+	top: number;
+	right: number;
+	bottom: number;
+}
+
+export interface PlotStyle {
+	fs?: number; // font scale (default derived from box height)
+	xRange?: [number, number]; // else auto from data
+	yRange?: [number, number]; // else auto (padded) from data
+	yTitle?: string; // drawLabel markup, top-left above the box (e.g. "-C_p")
+	xTitle?: string; // centred below the box (e.g. "x/c", "α")
+	zeroLineX?: boolean; // emphasise x=0
+	zeroLineY?: boolean; // emphasise y=0
+	legend?: boolean;
+	yPad?: number; // fractional y padding when auto-ranging (default 0.08)
+}
+
+/** Nice round tick values in [lo, hi] at `step`. */
+function ticksFor(lo: number, hi: number, step: number): number[] {
+	const out: number[] = [];
+	for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + 1e-9; v += step)
+		out.push(Math.abs(v) < step * 1e-6 ? 0 : v);
+	return out;
+}
+
+/** Format a tick to the precision implied by its step. */
+function fmtTick(v: number, step: number): string {
+	const prec = step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3;
+	return (Math.abs(v) < step * 1e-6 ? 0 : v).toFixed(prec);
+}
+
 /**
- * Draw an XFOIL-style -Cp distribution into the top of the buffer (suction up),
- * graph-paper style: faint grid, axis values, a Cp=0 line and a small legend.
- * Upper surface cyan, lower orange. Shares the same left edge + width as the
- * airfoil so the x/c axes line up. `afTop` is where the airfoil band begins.
+ * Generic graph-paper XY plot into a pixel buffer — the shared foundation for
+ * every AeroTUI kitty plot (Cp, polars, boundary layer, inverse design). `box`
+ * is the data area (axes on its edges); value labels and titles are drawn just
+ * outside it, so a caller that needs the x-axis to line up with something else
+ * (e.g. the airfoil under a Cp plot) just passes a matching left/right. Faint
+ * grid at nice steps, fixed-width value labels, optional zero lines, any number
+ * of overlaid series, and a top-right legend keyed off each series' `label`.
+ */
+export function renderGraphPaperPlot(
+	buf: PixelBuffer,
+	series: PlotSeries[],
+	box: PlotBox,
+	style: PlotStyle = {},
+): void {
+	const data = series.filter((s) => s.x.length > 1 && s.y.length > 1);
+	if (!data.length || box.right - box.left < 24 || box.bottom - box.top < 24)
+		return;
+
+	const fs = style.fs ?? Math.max(2, Math.round((box.bottom - box.top) / 150));
+	const gh = 5 * fs; // glyph height
+	const lw = Math.max(1, Math.round(fs / 2)); // line thickness
+
+	const xs = data.flatMap((s) => s.x).filter(Number.isFinite);
+	const ys = data.flatMap((s) => s.y).filter(Number.isFinite);
+	if (xs.length < 2 || ys.length < 2) return;
+	const xLo = style.xRange?.[0] ?? Math.min(...xs);
+	const xHi = style.xRange?.[1] ?? Math.max(...xs);
+	let yLo = style.yRange?.[0] ?? Math.min(...ys);
+	let yHi = style.yRange?.[1] ?? Math.max(...ys);
+	if (!style.yRange) {
+		const p = (yHi - yLo) * (style.yPad ?? 0.08) || 0.2;
+		yLo -= p;
+		yHi += p;
+	}
+	const xSpan = xHi - xLo || 1;
+	const ySpan = yHi - yLo || 1;
+	const xToPx = (x: number): number =>
+		box.left + ((x - xLo) / xSpan) * (box.right - box.left);
+	const yToPy = (y: number): number =>
+		box.bottom - ((y - yLo) / ySpan) * (box.bottom - box.top);
+
+	const grid = [40, 44, 58];
+	const axisC = [110, 116, 134];
+	const lblC = [170, 176, 200];
+
+	// Vertical grid + x value labels (centred below the box).
+	const xStep = niceStep(xSpan, 5);
+	for (const xt of ticksFor(xLo, xHi, xStep)) {
+		const px = xToPx(xt);
+		if (px < box.left - 0.5 || px > box.right + 0.5) continue;
+		drawVLine(buf, px, box.top, box.bottom, grid[0], grid[1], grid[2], 170);
+		const lbl = fmtTick(xt, xStep);
+		drawText(buf, lbl, px - (lbl.length * 4 * fs) / 2, box.bottom + 4, fs, lblC[0], lblC[1], lblC[2]);
+	}
+	// Horizontal grid + y value labels (right-aligned, just left of the box).
+	const yStep = niceStep(ySpan, 5);
+	for (const yt of ticksFor(yLo, yHi, yStep)) {
+		const py = yToPy(yt);
+		if (py < box.top - 0.5 || py > box.bottom + 0.5) continue;
+		drawHLine(buf, box.left, box.right, py, grid[0], grid[1], grid[2], 170);
+		const lbl = fmtTick(yt, yStep);
+		drawText(buf, lbl, Math.max(1, box.left - 3 - lbl.length * 4 * fs), py - gh / 2, fs, lblC[0], lblC[1], lblC[2]);
+	}
+
+	// Axis frame (left + bottom) + optional zero lines, brighter.
+	for (let k = 0; k < lw; k++)
+		drawVLine(buf, box.left + k, box.top, box.bottom, axisC[0], axisC[1], axisC[2], 255);
+	drawHLine(buf, box.left, box.right, box.bottom, axisC[0], axisC[1], axisC[2], 255);
+	if (style.zeroLineY && yLo < 0 && yHi > 0)
+		drawHLine(buf, box.left, box.right, yToPy(0), axisC[0], axisC[1], axisC[2], 220);
+	if (style.zeroLineX && xLo < 0 && xHi > 0)
+		drawVLine(buf, xToPx(0), box.top, box.bottom, axisC[0], axisC[1], axisC[2], 220);
+
+	// Series curves.
+	for (const s of data) {
+		const [r, g, b] = hexToRgba(s.color);
+		for (let i = 0; i < s.x.length - 1 && i < s.y.length - 1; i++) {
+			if (!Number.isFinite(s.x[i]) || !Number.isFinite(s.x[i + 1]) || !Number.isFinite(s.y[i]) || !Number.isFinite(s.y[i + 1])) continue;
+			drawLineAA(buf, xToPx(s.x[i]), yToPy(s.y[i]), xToPx(s.x[i + 1]), yToPy(s.y[i + 1]), r, g, b, lw + 1);
+		}
+	}
+
+	// Axis titles.
+	if (style.yTitle)
+		drawLabel(buf, style.yTitle, Math.max(1, box.left - 17 * fs), Math.max(1, box.top - gh - 2), fs, lblC[0], lblC[1], lblC[2]);
+	if (style.xTitle) {
+		const w = style.xTitle.length * 4 * fs;
+		drawLabel(buf, style.xTitle, (box.left + box.right) / 2 - w / 2, box.bottom + gh + 6, fs, lblC[0], lblC[1], lblC[2]);
+	}
+
+	// Legend (top-right inside the box): colour swatch + label, one per row.
+	if (style.legend) {
+		const sw = 6 * fs;
+		let ly = box.top + 3;
+		for (const s of data) {
+			if (!s.label) continue;
+			const [r, g, b] = hexToRgba(s.color);
+			const lx = box.right - (sw + 4 + s.label.length * 4 * fs);
+			for (let k = -lw; k <= lw; k++)
+				drawHLine(buf, lx, lx + sw, ly + gh / 2 + k, r, g, b, 255);
+			drawText(buf, s.label, lx + sw + 4, ly, fs, r, g, b);
+			ly += gh + 5;
+		}
+	}
+}
+
+/** Options for a standalone graph-paper plot rendered to its own buffer. */
+export interface KittyPlotOptions {
+	width?: number;
+	height?: number;
+	backgroundColor?: string;
+	fs?: number;
+	xRange?: [number, number];
+	yRange?: [number, number];
+	xTitle?: string;
+	yTitle?: string;
+	zeroLineX?: boolean;
+	zeroLineY?: boolean;
+	legend?: boolean;
+}
+
+/**
+ * Render a standalone graph-paper plot (polar, boundary layer, inverse design …)
+ * to a fresh pixel buffer, reserving margins for the axis labels + titles. The
+ * shared entry point the TUI plot views build on; pair with kitty wrapping to
+ * place it on screen.
+ */
+export function renderPlotToBuffer(
+	series: PlotSeries[],
+	opts: KittyPlotOptions = {},
+): PixelBuffer {
+	const { width = 540, height = 480, backgroundColor = "#0a0a1a" } = opts;
+	const buf = new PixelBuffer(width, height);
+	const [bgR, bgG, bgB] = hexToRgba(backgroundColor);
+	buf.fill(bgR, bgG, bgB, 255);
+	const fs = opts.fs ?? Math.max(2, Math.round(height / 150));
+	const gh = 5 * fs;
+	const box: PlotBox = {
+		left: Math.round((opts.yTitle ? 20 : 18) * fs),
+		top: Math.round(opts.yTitle ? gh + 6 : height * 0.05),
+		right: Math.round(width - width * 0.03),
+		bottom: Math.round(height - (gh + 8 + (opts.xTitle ? gh + 4 : 0))),
+	};
+	renderGraphPaperPlot(buf, series, box, {
+		fs,
+		xRange: opts.xRange,
+		yRange: opts.yRange,
+		xTitle: opts.xTitle,
+		yTitle: opts.yTitle,
+		zeroLineX: opts.zeroLineX,
+		zeroLineY: opts.zeroLineY,
+		legend: opts.legend,
+	});
+	return buf;
+}
+
+/**
+ * Draw an XFOIL-style -Cp distribution into the top of the buffer (suction up).
+ * Thin wrapper over {@link renderGraphPaperPlot}: plots -Cp so suction reads up,
+ * sharing the airfoil's left edge + width so the x/c axes line up. `afTop` is
+ * where the airfoil band begins.
  */
 function drawCpOverlay(
 	buf: PixelBuffer,
@@ -484,75 +703,24 @@ function drawCpOverlay(
 	minX: number,
 	xSpan: number,
 	afTop: number,
+	fs: number,
 ): void {
-	const cpTop = buf.height * 0.07;
-	const cpBot = afTop - 12;
-	if (cpBot - cpTop <= 12) return;
-	const plotRight = leftMargin + plotWidth;
-
-	const xToPx = (x: number): number =>
-		leftMargin + ((x - minX) / xSpan) * plotWidth;
-
-	const all = [...cp.cpUpper, ...cp.cpLower].filter((v) => Number.isFinite(v));
-	if (all.length < 2) return;
-	// We plot -Cp (suction up); range [-max(Cp), -min(Cp)], padded.
-	const lo = -Math.max(...all) - (Math.max(...all) - Math.min(...all)) * 0.08;
-	const hi = -Math.min(...all) + (Math.max(...all) - Math.min(...all)) * 0.08;
-	const span = hi - lo || 1;
-	const yToPy = (negCp: number): number =>
-		cpBot - ((negCp - lo) / span) * (cpBot - cpTop);
-
-	const grid = [40, 44, 58];
-	const axisC = [110, 116, 134];
-	const lblC = [150, 156, 176];
-
-	// Vertical grid + x/c labels.
-	for (const xt of [0, 0.25, 0.5, 0.75, 1.0]) {
-		const px = xToPx(xt);
-		drawVLine(buf, px, cpTop, cpBot, grid[0], grid[1], grid[2], 180);
-		if (xt === 0 || xt === 0.5 || xt === 1)
-			drawText(buf, xt.toFixed(1), px - 5, cpBot + 3, 2, lblC[0], lblC[1], lblC[2]);
-	}
-
-	// Horizontal grid + -Cp value labels at nice steps.
-	const step = niceStep(span, 5);
-	for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) {
-		const py = yToPy(v);
-		if (py < cpTop - 0.5 || py > cpBot + 0.5) continue;
-		drawHLine(buf, leftMargin, plotRight, py, grid[0], grid[1], grid[2], 180);
-		const label = Math.abs(v) < 1e-9 ? "0" : v.toFixed(1);
-		drawText(buf, label, 1, py - 5, 2, lblC[0], lblC[1], lblC[2]);
-	}
-
-	// Axis frame (left edge) + Cp=0 line, brighter.
-	drawVLine(buf, leftMargin, cpTop, cpBot, axisC[0], axisC[1], axisC[2], 255);
-	const zeroPy = yToPy(0);
-	if (zeroPy >= cpTop && zeroPy <= cpBot)
-		drawHLine(buf, leftMargin, plotRight, zeroPy, axisC[0], axisC[1], axisC[2], 230);
-
-	// -Cp curves.
-	const drawCurve = (cpArr: number[], hex: string): void => {
-		const [r, g, b] = hexToRgba(hex);
-		for (let i = 0; i < cp.x.length - 1 && i < cpArr.length - 1; i++) {
-			if (!Number.isFinite(cpArr[i]) || !Number.isFinite(cpArr[i + 1])) continue;
-			drawLineAA(buf, xToPx(cp.x[i]), yToPy(-cpArr[i]), xToPx(cp.x[i + 1]), yToPy(-cpArr[i + 1]), r, g, b, 2);
-		}
-	};
-	drawCurve(cp.cpUpper, "#00d0ff"); // upper surface (suction)
-	drawCurve(cp.cpLower, "#ff9030"); // lower surface (pressure)
-
-	// Axis title (top-left) + legend (top-right).
-	drawLabel(buf, "-C_p", 1, cpTop - 1, 2, lblC[0], lblC[1], lblC[2]);
-	const [cR, cG, cB] = hexToRgba("#00d0ff");
-	const [oR, oG, oB] = hexToRgba("#ff9030");
-	const lx = plotRight - 40;
-	drawHLine(buf, lx, lx + 9, cpTop + 4, cR, cG, cB, 255);
-	drawText(buf, "UP", lx + 12, cpTop + 1, 2, cR, cG, cB);
-	drawHLine(buf, lx, lx + 9, cpTop + 14, oR, oG, oB, 255);
-	drawText(buf, "LO", lx + 12, cpTop + 11, 2, oR, oG, oB);
+	const gh = 5 * fs;
+	const cpTop = buf.height * 0.05 + gh + 4; // title row above
+	const cpBot = afTop - (gh + 5); // x-label row below
+	if (cpBot - cpTop <= 16) return;
+	renderGraphPaperPlot(
+		buf,
+		[
+			{ x: cp.x, y: cp.cpUpper.map((v) => -v), color: "#00d0ff", label: "UP" },
+			{ x: cp.x, y: cp.cpLower.map((v) => -v), color: "#ff9030", label: "LO" },
+		],
+		{ left: leftMargin, top: cpTop, right: leftMargin + plotWidth, bottom: cpBot },
+		{ fs, xRange: [minX, minX + xSpan], yTitle: "-C_p", zeroLineY: true, legend: true },
+	);
 }
 
-function renderAirfoilToBuffer(
+export function renderAirfoilToBuffer(
 	coords: AirfoilCoordinates,
 	options: KittyRenderOptions,
 ): PixelBuffer {
@@ -587,7 +755,11 @@ function renderAirfoilToBuffer(
 	// With a Cp overlay, leave a left gutter for the -Cp value labels and push the
 	// airfoil into a band at the bottom so the -Cp curves get the top of the frame.
 	const hasCp = !!cp && cp.x.length > 1 && cp.cpUpper.length > 1;
-	const leftMargin = width * 0.03 + (hasCp ? Math.round(width * 0.085) : 0);
+	// Label glyphs scale with the image height so they stay legible (and anti-alias
+	// when the caller renders at higher resolution); the gutter holds ~4-char
+	// -Cp values ("-1.0"), each glyph being 4*fs wide.
+	const labelScale = hasCp ? Math.max(2, Math.round(height / 170)) : 0;
+	const leftMargin = width * 0.02 + 17 * labelScale;
 	const rightMargin = width * 0.03;
 	const plotWidth = width - leftMargin - rightMargin;
 	const afTop = hasCp ? height * 0.66 : marginY;
@@ -614,7 +786,7 @@ function renderAirfoilToBuffer(
 
 	// -Cp curves first (behind the airfoil line), in the top region.
 	if (hasCp && cp) {
-		drawCpOverlay(buf, cp, leftMargin, plotWidth, minX, xSpan, afTop);
+		drawCpOverlay(buf, cp, leftMargin, plotWidth, minX, xSpan, afTop, labelScale);
 	}
 
 	if (showChord) {
@@ -696,40 +868,71 @@ export function renderKittyPositioned(
 		rows,
 	} = options;
 
-	// Render to pixel buffer
 	const buf = renderAirfoilToBuffer(coords, { ...options, width, height });
-	const base64 = Buffer.from(buf.data).toString('base64');
+	return bufferToPositionedKitty(buf, row, col, zIndex, imageId, cols, rows);
+}
 
-	// Cursor control sequences
-	const saveCursor = '\x1b[s';
+/** Wrap an already-rendered pixel buffer into a positioned kitty image escape. */
+function bufferToPositionedKitty(
+	buf: PixelBuffer,
+	row: number,
+	col: number,
+	zIndex: number,
+	imageId: number,
+	cols?: number,
+	rows?: number,
+): string {
+	const base64 = Buffer.from(buf.data).toString("base64");
+	const saveCursor = "\x1b[s";
 	const moveCursor = `\x1b[${row};${col}H`;
-	const restoreCursor = '\x1b[u';
-
-	// Encode image with z-index for layering
+	const restoreCursor = "\x1b[u";
 	const chunks: string[] = [];
 	const CHUNK_SIZE = 4096;
-
 	for (let i = 0; i < base64.length; i += CHUNK_SIZE) {
 		const chunk = base64.slice(i, i + CHUNK_SIZE);
 		const isLast = i + CHUNK_SIZE >= base64.length;
-
 		if (i === 0) {
-			// a=T = transmit and display
-			// f=32 = RGBA format
-			// z = z-index (positive = above text)
-			// t=d = direct transmission
+			// a=T transmit+display, f=32 RGBA, t=d direct, z z-index (above text),
+			// c=/r= size in cells so kitty scales the image to the box.
 			let ctrl = `a=T,f=32,t=d,s=${buf.width},v=${buf.height},i=${imageId},z=${zIndex}`;
-			// Size the placement in cells so kitty scales the image to the box,
-			// regardless of (unreliable) cell-pixel detection.
 			if (cols && rows) ctrl += `,c=${cols},r=${rows}`;
-			if (!isLast) ctrl += ',m=1';
+			if (!isLast) ctrl += ",m=1";
 			chunks.push(`\x1b_G${ctrl};${chunk}\x1b\\`);
 		} else {
-			chunks.push(`\x1b_G${isLast ? 'm=0' : 'm=1'};${chunk}\x1b\\`);
+			chunks.push(`\x1b_G${isLast ? "m=0" : "m=1"};${chunk}\x1b\\`);
 		}
 	}
+	return saveCursor + moveCursor + chunks.join("") + restoreCursor;
+}
 
-	return saveCursor + moveCursor + chunks.join('') + restoreCursor;
+/** Options to place a standalone graph-paper plot as a kitty image. */
+export interface PositionedPlotOptions extends KittyPlotOptions {
+	row: number;
+	col: number;
+	cols?: number;
+	rows?: number;
+	zIndex?: number;
+	imageId?: number;
+}
+
+/**
+ * Render plot series to a positioned kitty image — the TUI bridge for standalone
+ * polar/BL/Cp plot views. Mirrors {@link renderKittyPositioned} but for plots.
+ */
+export function renderPlotKittyPositioned(
+	series: PlotSeries[],
+	options: PositionedPlotOptions,
+): string {
+	const {
+		row,
+		col,
+		cols,
+		rows,
+		zIndex = 0,
+		imageId = Date.now() % 65535,
+	} = options;
+	const buf = renderPlotToBuffer(series, options);
+	return bufferToPositionedKitty(buf, row, col, zIndex, imageId, cols, rows);
 }
 
 /**

@@ -20,7 +20,14 @@ import {
 	deleteKittyImage,
 	renderKitty,
 	renderKittyPositioned,
+	renderPlotKittyPositioned,
 } from "../../visualization/kitty-airfoil-renderer";
+import {
+	blSpecs,
+	cpSpec,
+	type PlotSpec,
+	polarSpecs,
+} from "../../visualization/plot-adapters";
 import { renderSixel } from "../../visualization/sixel-airfoil-renderer";
 import { AirfoilBrowser } from "../components/AirfoilBrowser";
 import { BLAnalysisPanel } from "../components/BLAnalysisPanel";
@@ -83,6 +90,24 @@ function AirfoilPreview() {
 	});
 	let activeKittyPreviewImageId: number | null = null;
 	let kittyWriteTimer: ReturnType<typeof setTimeout> | undefined;
+
+	// Cyclable main preview: index 0 is the airfoil (with the Cp overlay when a Cp
+	// distribution is loaded); indices 1.. are graph-paper plot views built from
+	// the current polar / boundary layer / Cp. Cycle with "." / "," (graphics mode).
+	const [previewIndex, setPreviewIndex] = createSignal(0);
+	const plotViews = createMemo<PlotSpec[]>(() => {
+		const specs: PlotSpec[] = [];
+		if (state.currentPolar) specs.push(...polarSpecs([state.currentPolar]));
+		if (state.currentBLData) specs.push(...blSpecs(state.currentBLData));
+		if (state.currentCp) specs.push(cpSpec(state.currentCp));
+		return specs;
+	});
+	const previewTitle = createMemo(() => {
+		const name = airfoil()?.name ?? "";
+		const specs = plotViews();
+		const i = Math.min(previewIndex(), specs.length);
+		return i > 0 ? `${name} · ${specs[i - 1].title}` : name;
+	});
 
 	createEffect(() => {
 		previewLayoutTick();
@@ -178,28 +203,48 @@ function AirfoilPreview() {
 
 		// Pixel buffer keeps a ~2:1 cell aspect; kitty c=/r= then scales it to the
 		// box, so the fill is independent of (unreliable) cell-pixel detection.
-		const imageWidthPx = Math.max(120, contentWidthCells * 10);
-		const imageHeightPx = Math.max(72, contentHeightCells * 20);
+		// The labelled Cp plot renders at 1.5x so its axis text anti-aliases when
+		// kitty scales the (denser) image back down to the same cells.
+		const specs = plotViews();
+		const viewIdx = Math.min(previewIndex(), specs.length);
+		const sup = state.currentCp || viewIdx > 0 ? 1.5 : 1;
+		const imageWidthPx = Math.max(120, Math.round(contentWidthCells * 10 * sup));
+		const imageHeightPx = Math.max(72, Math.round(contentHeightCells * 20 * sup));
 
-		const overlay = renderKittyPositioned(coords, {
-			row: contentRow,
-			col: contentCol,
-			width: imageWidthPx,
-			height: imageHeightPx,
-			cols: contentWidthCells,
-			rows: contentHeightCells,
-			showChord: true,
-			lineColor: "#00ff88",
-			chordColor: "#444444",
-			backgroundColor: "#0a0a1a",
-			lineWidth: 3,
-			interpolationPoints: 1200,
-			// When a Cp distribution is available, overlay it on the airfoil
-			// (XFOIL CPx-style) so the pressure on the section reads in one image.
-			cp: state.currentCp ?? undefined,
-			imageId: AIRFOIL_PREVIEW_IMAGE_ID,
-			zIndex: 10,
-		});
+		// View 0 = airfoil (Cp overlaid when present); 1.. = standalone plot views.
+		const overlay =
+			viewIdx === 0
+				? renderKittyPositioned(coords, {
+						row: contentRow,
+						col: contentCol,
+						width: imageWidthPx,
+						height: imageHeightPx,
+						cols: contentWidthCells,
+						rows: contentHeightCells,
+						showChord: true,
+						lineColor: "#00ff88",
+						chordColor: "#444444",
+						backgroundColor: "#0a0a1a",
+						lineWidth: 3,
+						interpolationPoints: 1200,
+						// When a Cp distribution is available, overlay it on the airfoil
+						// (XFOIL CPx-style) so the pressure on the section reads in one image.
+						cp: state.currentCp ?? undefined,
+						imageId: AIRFOIL_PREVIEW_IMAGE_ID,
+						zIndex: 10,
+					})
+				: renderPlotKittyPositioned(specs[viewIdx - 1].series, {
+						row: contentRow,
+						col: contentCol,
+						width: imageWidthPx,
+						height: imageHeightPx,
+						cols: contentWidthCells,
+						rows: contentHeightCells,
+						backgroundColor: "#0a0a1a",
+						...specs[viewIdx - 1].opts,
+						imageId: AIRFOIL_PREVIEW_IMAGE_ID,
+						zIndex: 10,
+					});
 
 		const preDelete = deleteKittyImage(AIRFOIL_PREVIEW_IMAGE_ID);
 		if (kittyWriteTimer) {
@@ -364,6 +409,17 @@ function AirfoilPreview() {
 		// These require main panel focus
 		if (state.focusedPanel !== "main") return;
 
+		// Cycle the main preview: airfoil <-> plot views (polar / BL / Cp). "."
+		// next, "," previous. No-op when there are no plots yet.
+		if (key.sequence === "." || key.sequence === ",") {
+			const n = plotViews().length + 1;
+			if (n > 1) {
+				const dir = key.sequence === "." ? 1 : -1;
+				setPreviewIndex((previewIndex() + dir + n) % n);
+			}
+			return;
+		}
+
 		switch (key.name) {
 			case "g": {
 				// Fullscreen graphics preview (Kitty or Sixel)
@@ -412,7 +468,7 @@ function AirfoilPreview() {
 					id="airfoil-preview-box"
 					border
 					borderColor="#333333"
-					title={airfoil()?.name ?? ""}
+					title={previewTitle()}
 					titleAlignment="left"
 					padding={1}
 					flexGrow={1}
