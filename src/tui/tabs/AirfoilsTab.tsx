@@ -265,6 +265,8 @@ function AirfoilPreview() {
 						rows: contentHeightCells,
 						backgroundColor: "#0a0a1a",
 						...specs[viewIdx - 1].opts,
+						// Show the section under each plot too, like the Analysis tab.
+						airfoil: coords,
 						imageId: AIRFOIL_PREVIEW_IMAGE_ID,
 						zIndex: 10,
 					});
@@ -429,11 +431,9 @@ function AirfoilPreview() {
 		// NOTE: Display mode cycling ('v') is handled globally in App.tsx
 		// Do NOT duplicate here or it will be called twice, skipping modes
 
-		// These require main panel focus
-		if (state.focusedPanel !== "main") return;
-
 		// Cycle the main preview: airfoil <-> plot views (polar / BL / Cp). "."
-		// next, "," previous. No-op when there are no plots yet.
+		// next, "," previous; works from any panel on the tab (like the Analysis
+		// tab). No-op when there are no plots yet.
 		if (key.sequence === "." || key.sequence === ",") {
 			const n = plotViews().length + 1;
 			if (n > 1) {
@@ -442,6 +442,9 @@ function AirfoilPreview() {
 			}
 			return;
 		}
+
+		// These require main panel focus
+		if (state.focusedPanel !== "main") return;
 
 		switch (key.name) {
 			case "g": {
