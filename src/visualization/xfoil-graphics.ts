@@ -20,8 +20,10 @@ import {
 	unlinkSync,
 	writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { exportAirfoilDat } from "../core/airfoil";
+import { findExecutable } from "../core/paths";
 import type { Airfoil, Polar } from "../core/types";
 
 // =============================================================================
@@ -126,31 +128,20 @@ export class XfoilGraphics {
 	 * Find XFOIL binary
 	 */
 	private findXfoil(): string {
-		const locations = [
-			"xfoil",
-			"/usr/bin/xfoil",
-			"/usr/local/bin/xfoil",
-			"/opt/xfoil/bin/xfoil",
-			`${process.env.HOME}/.local/bin/xfoil`,
-		];
-
-		for (const loc of locations) {
-			if (existsSync(loc)) {
-				return loc;
-			}
-		}
-
-		// Try which command
-		try {
-			const result = Bun.spawnSync(["which", "xfoil"]);
-			if (result.exitCode === 0) {
-				return result.stdout.toString().trim();
-			}
-		} catch {
-			/* `which xfoil` failed — fall back to bare "xfoil" and hope it's in PATH */
-		}
-
-		return "xfoil"; // Hope it's in PATH
+		const found = findExecutable("xfoil", {
+			posix: [
+				"/usr/bin/xfoil",
+				"/usr/local/bin/xfoil",
+				"/opt/xfoil/bin/xfoil",
+				join(homedir(), ".local", "bin", "xfoil"),
+			],
+			win32: [
+				"C:\\Program Files\\XFOIL\\xfoil.exe",
+				"C:\\xfoil\\xfoil.exe",
+				join(homedir(), "xfoil", "xfoil.exe"),
+			],
+		});
+		return found ?? "xfoil"; // fall back to the bare PATH name
 	}
 
 	/**
