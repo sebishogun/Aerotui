@@ -13,6 +13,12 @@ All notable changes to AeroTUI are documented here. This project follows
   layer (Cf, shape factor H, δ*/θ), and the Cp distribution — each a crisp kitty
   image with gridlines, axis values, sub/superscript titles and a legend, built
   on a shared `renderGraphPaperPlot`. The active view is shown in the box title.
+- **Polar plots on the Analysis tab.** Generating a polar lands you on the Analysis
+  tab; its center view now cycles (`.` / `,`) from the data table through the polar
+  plots (CL-α, drag, CM-α, L/D), drawn large with the airfoil section full-width
+  underneath the graph, and `w` pops the active plot to a window. Comparison polars
+  overlay on each plot. Also fixed the data table's column alignment — negative
+  values no longer shift the columns sideways.
 - **Plot-view tab bar.** Above the preview, a header per view (airfoil + each
   available plot — CL-α, drag, CM-α, L/D, Cf, H, δ*/θ, Cp) with the active one
   highlighted, so every view reads at a glance instead of blind-cycling to find

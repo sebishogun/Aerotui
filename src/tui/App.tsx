@@ -18,6 +18,9 @@ import type { TabId } from "../core/types";
 import { RE_PRESETS } from "../core/types";
 import { getExportDir } from "../core/paths";
 import { renderSparkline } from "../visualization/ascii-charts";
+import { renderPlotToBuffer } from "../visualization/kitty-airfoil-renderer";
+import { type PlotSpec, polarSpecs } from "../visualization/plot-adapters";
+import { spawnImageWindow } from "../visualization/plot-window";
 import { closePersistentSession } from "../analysis/xfoil/persistent-wrapper";
 import { shutdownXfoilPool } from "../analysis/xfoil/pool";
 import {
@@ -29,6 +32,7 @@ import {
 import { CommandMode } from "./components/CommandMode";
 import { GlobalSearchOverlay } from "./components/GlobalSearchOverlay";
 import { HelpOverlay } from "./components/HelpOverlay";
+import { KittyPlotImage } from "./components/KittyPlotImage";
 import { Layout } from "./components/Layout";
 import { SettingsOverlay } from "./components/SettingsOverlay";
 import { StatusBar } from "./components/StatusBar";
@@ -596,6 +600,14 @@ function AnalysisSettingsPanel() {
 // Analysis Tab Components
 // =============================================================================
 
+// Compact tab labels for the analysis-tab center views (data + polar plots).
+const ANALYSIS_PLOT_LABELS: Record<string, string> = {
+	"cl-alpha": "CL-α",
+	"drag-polar": "drag",
+	"cm-alpha": "CM-α",
+	"ld-alpha": "L/D",
+};
+
 function AnalysisTab() {
 	const polar = () => state.currentPolar;
 	const airfoil = () => state.selectedAirfoil;
@@ -608,6 +620,26 @@ function AnalysisTab() {
 	const [viewMode, setViewMode] = createSignal<"table" | "compare">("table");
 	// Selected comparison polar index for removal
 	const [selectedCompareIdx, setSelectedCompareIdx] = createSignal(0);
+
+	// Center view: 0 = data (table/compare), 1.. = polar plots (current + any
+	// comparison polars overlaid) drawn as kitty images. Cycle with "." / ",".
+	const [plotIdx, setPlotIdx] = createSignal(0);
+	const [analysisLayoutTick, setAnalysisLayoutTick] = createSignal(0);
+	const plotViews = createMemo<PlotSpec[]>(() => {
+		const p = polar();
+		const all = p ? [p, ...comparisonPolars()] : comparisonPolars();
+		return all.length ? polarSpecs(all) : [];
+	});
+	const activePlot = createMemo<PlotSpec | null>(() => {
+		const specs = plotViews();
+		const i = Math.min(plotIdx(), specs.length);
+		return i > 0 ? specs[i - 1] : null;
+	});
+	const plotTabs = createMemo(() => [
+		"data",
+		...plotViews().map((s) => ANALYSIS_PLOT_LABELS[s.id] ?? s.title),
+	]);
+	const activeTabIdx = createMemo(() => Math.min(plotIdx(), plotViews().length));
 
 	// Get display points based on settings
 	const displayPoints = createMemo(() => getDisplayPoints());
@@ -716,10 +748,10 @@ function AnalysisTab() {
 		CL: number;
 		CD: number;
 		CM: number;
-	}) => {
-		const sign = (n: number) => (n >= 0 ? " " : "");
-		return `${sign(p.alpha)}${p.alpha.toFixed(1).padStart(5)}  ${sign(p.CL)}${p.CL.toFixed(4)}  ${p.CD.toFixed(5)}  ${sign(p.CM)}${p.CM.toFixed(4)}  ${(p.CL / p.CD).toFixed(1).padStart(6)}`;
-	};
+	}) =>
+		// Right-align every column with padStart so the leading "-" can't shift the
+		// digits (a separate sign space + padStart used to over-pad positives by 1).
+		`${p.alpha.toFixed(1).padStart(6)}  ${p.CL.toFixed(4).padStart(8)}  ${p.CD.toFixed(5).padStart(8)}  ${p.CM.toFixed(4).padStart(8)}  ${(p.CL / p.CD).toFixed(1).padStart(7)}`;
 
 	// Handle keyboard in main panel
 	useKeyboard((key) => {
@@ -738,6 +770,33 @@ function AnalysisTab() {
 		// comparison is reachable without first moving focus to the center panel.
 		if (key.name === "c") {
 			setViewMode(viewMode() === "table" ? "compare" : "table");
+			return;
+		}
+
+		// Cycle the center view: data <-> polar plots (CL-α / drag / CM-α / L/D).
+		if (key.sequence === "." || key.sequence === ",") {
+			const n = plotViews().length + 1;
+			if (n > 1) setPlotIdx((plotIdx() + (key.sequence === "." ? 1 : -1) + n) % n);
+			return;
+		}
+		// Pop the active plot to its own window.
+		if (key.name === "w") {
+			const spec = activePlot();
+			if (spec) {
+				setTimeout(() => {
+					try {
+						const buf = renderPlotToBuffer(spec.series, {
+							width: 960,
+							height: 720,
+							backgroundColor: "#0a0a1a",
+							...spec.opts,
+						});
+						void spawnImageWindow(buf, spec.id);
+					} catch {
+						/* best-effort */
+					}
+				}, 0);
+			}
 			return;
 		}
 
@@ -796,7 +855,7 @@ function AnalysisTab() {
 	return {
 		browser: <AnalysisSettingsPanel />,
 		main: (
-			<box padding={1} flexDirection="column">
+			<box padding={1} flexDirection="column" flexGrow={1}>
 				{/* Header with view toggle */}
 				<box flexDirection="row" justifyContent="space-between">
 					<box flexDirection="row" gap={2}>
@@ -814,12 +873,29 @@ function AnalysisTab() {
 				</box>
 				<box height={1} />
 
+				{/* Plot-view tab bar: "data" + each polar plot; active highlighted.
+				    Cycle with "." / "," ; "w" pops the active plot to a window. */}
+				<Show when={plotViews().length > 0}>
+					<box flexDirection="row" gap={1} flexWrap="wrap" paddingBottom={1}>
+						<For each={plotTabs()}>
+							{(tab, i) => (
+								<text
+									fg={i() === activeTabIdx() ? "#0a0a1a" : "#777777"}
+									bg={i() === activeTabIdx() ? "#00d0ff" : undefined}
+								>
+									{` ${tab} `}
+								</text>
+							)}
+						</For>
+					</box>
+				</Show>
+
 				<Show when={loading()}>
 					<text fg="#ffff00">Generating polar ({settings().engine})...</text>
 				</Show>
 
 				{/* TABLE VIEW */}
-				<Show when={!loading() && viewMode() === "table"}>
+				<Show when={!loading() && plotIdx() === 0 && viewMode() === "table"}>
 					<Show when={polarInfo()}>
 						<text fg="#888888">
 							Re={polar()?.Re.toExponential(0)} M={polar()?.Mach} Ncrit=
@@ -828,10 +904,12 @@ function AnalysisTab() {
 						</text>
 						<box height={1} />
 
-						{/* Polar table header */}
-						<text fg="#666666">{"  α       CL       CD       CM      L/D"}</text>
+						{/* Polar table header (widths match formatPolarRow) */}
+						<text fg="#666666">
+							{`${"α".padStart(6)}  ${"CL".padStart(8)}  ${"CD".padStart(8)}  ${"CM".padStart(8)}  ${"L/D".padStart(7)}`}
+						</text>
 						<text fg="#444444">
-							{"─────────────────────────────────────────"}
+							{"─────────────────────────────────────────────"}
 						</text>
 
 						{/* Polar data points */}
@@ -875,7 +953,7 @@ function AnalysisTab() {
 				</Show>
 
 				{/* COMPARISON VIEW */}
-				<Show when={!loading() && viewMode() === "compare"}>
+				<Show when={!loading() && plotIdx() === 0 && viewMode() === "compare"}>
 					<Show when={allPolarStats().length > 0}>
 						{/* Count + what each row shows, so it's clearly N polars */}
 						<text fg="#00aaff">
@@ -939,6 +1017,29 @@ function AnalysisTab() {
 						<text fg="#555555">4. Press 'c' to view comparison</text>
 					</Show>
 				</Show>
+
+				{/* PLOT VIEW (center): the active polar plot, big. The painter is
+				    always mounted and clears itself when the view/tab is hidden. */}
+				<Show when={!loading() && plotIdx() > 0}>
+					<box
+						id="analysis-plot-box"
+						flexGrow={1}
+						minHeight={10}
+						border
+						borderColor="#333333"
+						title={activePlot()?.title ?? ""}
+						titleAlignment="left"
+						onSizeChange={() => setAnalysisLayoutTick((v) => v + 1)}
+					/>
+				</Show>
+				<KittyPlotImage
+					spec={activePlot}
+					boxId="analysis-plot-box"
+					imageId={4343}
+					active={() => state.activeTab === "analysis" && plotIdx() > 0}
+					layoutTick={analysisLayoutTick}
+					airfoil={() => airfoil()?.coordinates}
+				/>
 			</box>
 		),
 		results: (
