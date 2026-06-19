@@ -1,0 +1,155 @@
+// Adapters: turn AeroTUI domain data (polars, boundary layer, Cp) into the
+// generic PlotSeries + KittyPlotOptions consumed by renderGraphPaperPlot /
+// renderPlotToBuffer. One spec per XFOIL-style view; the TUI cycles through
+// these. Keeping the mapping here keeps the renderer domain-agnostic.
+import type {
+	BoundaryLayerData,
+	CpDistribution,
+	Polar,
+} from "../core/types";
+import type { KittyPlotOptions, PlotSeries } from "./kitty-airfoil-renderer";
+
+/** A ready-to-render plot: its series, render options, and a short view name. */
+export interface PlotSpec {
+	id: string; // stable id for view cycling / selection
+	title: string; // short human label (e.g. "CL-alpha")
+	series: PlotSeries[];
+	opts: KittyPlotOptions;
+}
+
+const UPPER = "#00d0ff";
+const LOWER = "#ff9030";
+/** Distinct colours for overlaid polars (e.g. one airfoil across Reynolds). */
+const PALETTE = ["#00d0ff", "#ff9030", "#22dd77", "#e85d9c", "#f5d76e", "#a78bfa"];
+
+/** Compact Reynolds label, e.g. 1e6 -> "1M", 5e5 -> "500K". */
+export function reLabel(re: number): string {
+	if (re >= 1e6) return `${(re / 1e6).toFixed(re % 1e6 === 0 ? 0 : 1)}M`;
+	if (re >= 1e3) return `${Math.round(re / 1e3)}K`;
+	return `${Math.round(re)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Polars — one series per polar so several (e.g. Reynolds sweep) overlay.
+// ---------------------------------------------------------------------------
+
+function polarSeries(
+	polars: Polar[],
+	x: (p: Polar["points"][number]) => number,
+	y: (p: Polar["points"][number]) => number,
+): PlotSeries[] {
+	return polars.map((p, i) => ({
+		x: p.points.map(x),
+		y: p.points.map(y),
+		color: PALETTE[i % PALETTE.length],
+		label: reLabel(p.Re),
+	}));
+}
+
+export function clAlphaSpec(polars: Polar[]): PlotSpec {
+	return {
+		id: "cl-alpha",
+		title: "CL-alpha",
+		series: polarSeries(polars, (p) => p.alpha, (p) => p.CL),
+		opts: { xTitle: "alpha", yTitle: "C_L", zeroLineX: true, zeroLineY: true, legend: polars.length > 1 },
+	};
+}
+
+export function dragPolarSpec(polars: Polar[]): PlotSpec {
+	return {
+		id: "drag-polar",
+		title: "drag polar",
+		series: polarSeries(polars, (p) => p.CD, (p) => p.CL),
+		opts: { xTitle: "C_D", yTitle: "C_L", zeroLineY: true, legend: polars.length > 1 },
+	};
+}
+
+export function cmAlphaSpec(polars: Polar[]): PlotSpec {
+	return {
+		id: "cm-alpha",
+		title: "CM-alpha",
+		series: polarSeries(polars, (p) => p.alpha, (p) => p.CM),
+		opts: { xTitle: "alpha", yTitle: "C_M", zeroLineX: true, zeroLineY: true, legend: polars.length > 1 },
+	};
+}
+
+export function ldAlphaSpec(polars: Polar[]): PlotSpec {
+	return {
+		id: "ld-alpha",
+		title: "L/D-alpha",
+		series: polarSeries(polars, (p) => p.alpha, (p) => (p.CD !== 0 ? p.CL / p.CD : 0)),
+		opts: { xTitle: "alpha", yTitle: "L/D", zeroLineX: true, zeroLineY: true, legend: polars.length > 1 },
+	};
+}
+
+/** All polar views available for a set of polars. */
+export function polarSpecs(polars: Polar[]): PlotSpec[] {
+	if (!polars.length) return [];
+	return [clAlphaSpec(polars), dragPolarSpec(polars), cmAlphaSpec(polars), ldAlphaSpec(polars)];
+}
+
+// ---------------------------------------------------------------------------
+// Boundary layer — upper/lower distributions vs x/c.
+// ---------------------------------------------------------------------------
+
+function blSeries(
+	bl: BoundaryLayerData,
+	y: (p: BoundaryLayerData["upper"][number]) => number,
+): PlotSeries[] {
+	return [
+		{ x: bl.upper.map((p) => p.x), y: bl.upper.map(y), color: UPPER, label: "UP" },
+		{ x: bl.lower.map((p) => p.x), y: bl.lower.map(y), color: LOWER, label: "LO" },
+	];
+}
+
+export function cfSpec(bl: BoundaryLayerData): PlotSpec {
+	return {
+		id: "bl-cf",
+		title: "Cf",
+		series: blSeries(bl, (p) => p.Cf),
+		opts: { xTitle: "x/c", yTitle: "C_F", zeroLineY: true, legend: true },
+	};
+}
+
+export function shapeFactorSpec(bl: BoundaryLayerData): PlotSpec {
+	return {
+		id: "bl-h",
+		title: "shape factor H",
+		series: blSeries(bl, (p) => p.H),
+		opts: { xTitle: "x/c", yTitle: "H", legend: true },
+	};
+}
+
+export function thicknessSpec(bl: BoundaryLayerData): PlotSpec {
+	// Displacement thickness (delta*) and momentum thickness (theta), upper surface.
+	return {
+		id: "bl-thickness",
+		title: "delta*/theta",
+		series: [
+			{ x: bl.upper.map((p) => p.x), y: bl.upper.map((p) => p.deltaStar), color: UPPER, label: "D* UP" },
+			{ x: bl.upper.map((p) => p.x), y: bl.upper.map((p) => p.theta), color: "#7aa2f7", label: "TH UP" },
+		],
+		opts: { xTitle: "x/c", yTitle: "delta*", legend: true },
+	};
+}
+
+/** All boundary-layer views. */
+export function blSpecs(bl: BoundaryLayerData): PlotSpec[] {
+	return [cfSpec(bl), shapeFactorSpec(bl), thicknessSpec(bl)];
+}
+
+// ---------------------------------------------------------------------------
+// Cp — full standalone -Cp plot (suction up), distinct from the on-airfoil overlay.
+// ---------------------------------------------------------------------------
+
+export function cpSpec(cp: CpDistribution): PlotSpec {
+	return {
+		id: "cp",
+		title: "Cp",
+		series: [
+			{ x: cp.x, y: cp.cpUpper.map((v) => -v), color: UPPER, label: "UP" },
+			{ x: cp.x, y: cp.cpLower.map((v) => -v), color: LOWER, label: "LO" },
+		],
+		opts: { xTitle: "x/c", yTitle: "-C_p", zeroLineY: true, legend: true },
+	};
+}
