@@ -133,9 +133,52 @@ export function thicknessSpec(bl: BoundaryLayerData): PlotSpec {
 	};
 }
 
-/** All boundary-layer views. */
+export function edgeVelocitySpec(bl: BoundaryLayerData): PlotSpec {
+	// Edge velocity Ue/Vinf — the inviscid-ish surface speed driving the BL.
+	return {
+		id: "bl-ue",
+		title: "Ue",
+		series: blSeries(bl, (p) => p.Ue),
+		opts: { xTitle: "x/c", yTitle: "Ue/V", legend: true },
+	};
+}
+
+export function nFactorSpec(bl: BoundaryLayerData): PlotSpec {
+	// Amplification ratio N(x); transition is where N reaches Ncrit (e^N method).
+	return {
+		id: "bl-n",
+		title: "N",
+		series: blSeries(bl, (p) => p.N ?? 0),
+		opts: { xTitle: "x/c", yTitle: "N", legend: true },
+	};
+}
+
+export function reThetaSpec(bl: BoundaryLayerData): PlotSpec {
+	// Reynolds number based on momentum thickness, Re_theta.
+	return {
+		id: "bl-retheta",
+		title: "Reθ",
+		series: blSeries(bl, (p) => p.ReTheta ?? 0),
+		opts: { xTitle: "x/c", yTitle: "Re", legend: true },
+	};
+}
+
+/** All boundary-layer views (N / Re-theta only when XFOIL provided them). */
 export function blSpecs(bl: BoundaryLayerData): PlotSpec[] {
-	return [cfSpec(bl), shapeFactorSpec(bl), thicknessSpec(bl)];
+	const specs = [
+		cfSpec(bl),
+		shapeFactorSpec(bl),
+		edgeVelocitySpec(bl),
+		thicknessSpec(bl),
+	];
+	if (bl.upper.some((p) => p.N != null) || bl.lower.some((p) => p.N != null))
+		specs.push(nFactorSpec(bl));
+	if (
+		bl.upper.some((p) => p.ReTheta != null) ||
+		bl.lower.some((p) => p.ReTheta != null)
+	)
+		specs.push(reThetaSpec(bl));
+	return specs;
 }
 
 // ---------------------------------------------------------------------------

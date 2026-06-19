@@ -749,6 +749,101 @@ function drawAirfoilBand(
 	}
 }
 
+/** Linear-interpolate y at x along a polyline (monotonic-ish x). */
+function interpAt(xs: number[], ys: number[], x: number): number {
+	for (let i = 0; i < xs.length - 1; i++) {
+		const a = xs[i];
+		const b = xs[i + 1];
+		if ((x >= a && x <= b) || (x >= b && x <= a)) {
+			const t = b === a ? 0 : (x - a) / (b - a);
+			return ys[i] + t * (ys[i + 1] - ys[i]);
+		}
+	}
+	return ys[ys.length - 1] ?? 0;
+}
+
+/**
+ * XFOIL "CPV"-style pressure-vector view: the airfoil with a vector at each
+ * surface station drawn NORMAL to the surface, length ∝ -Cp (suction points
+ * outward, pressure inward). Upper cyan, lower orange.
+ */
+export function renderCpVectorsToBuffer(
+	coords: AirfoilCoordinates,
+	cp: CpDistribution,
+	opts: { width?: number; height?: number; backgroundColor?: string } = {},
+): PixelBuffer {
+	const { width = 620, height = 460, backgroundColor = "#0a0a1a" } = opts;
+	const buf = new PixelBuffer(width, height);
+	const [bgR, bgG, bgB] = hexToRgba(backgroundColor);
+	buf.fill(bgR, bgG, bgB, 255);
+
+	const smooth = interpolateArcLength(coords, 600);
+	const minX = Math.min(...smooth.x);
+	const maxX = Math.max(...smooth.x);
+	const xSpan = maxX - minX || 1;
+	const marginX = width * 0.1;
+	const sx = (width - 2 * marginX) / xSpan;
+	const thick = 2.0; // emphasise thickness so the section reads
+	const cy = height * 0.5;
+	const px = (x: number): number => marginX + (x - minX) * sx;
+	const py = (y: number): number => cy - y * sx * thick;
+
+	// Split the section into upper / lower at the leading edge (min x).
+	let leIdx = 0;
+	for (let i = 1; i < smooth.x.length; i++)
+		if (smooth.x[i] < smooth.x[leIdx]) leIdx = i;
+	const upX = smooth.x.slice(0, leIdx + 1);
+	const upY = smooth.y.slice(0, leIdx + 1);
+	const loX = smooth.x.slice(leIdx);
+	const loY = smooth.y.slice(leIdx);
+
+	const allCp = [...cp.cpUpper, ...cp.cpLower].filter(Number.isFinite);
+	const maxAbs = Math.max(0.2, ...allCp.map(Math.abs));
+	const vScale = (height * 0.3) / maxAbs;
+
+	// Draw the surface-normal vectors. Iterate the section points (sampled) and
+	// interpolate Cp at each from the distribution.
+	const drawVectors = (
+		xs: number[],
+		ys: number[],
+		cpVals: number[],
+		outwardUp: boolean,
+		hex: string,
+	): void => {
+		const [r, g, b] = hexToRgba(hex);
+		const step = Math.max(1, Math.floor(xs.length / 36));
+		for (let i = 1; i < xs.length - 1; i += step) {
+			const cpVal = interpAt(cp.x, cpVals, xs[i]);
+			if (!Number.isFinite(cpVal)) continue;
+			const ptX = px(xs[i]);
+			const ptY = py(ys[i]);
+			let nX = -(py(ys[i + 1]) - py(ys[i - 1]));
+			let nY = px(xs[i + 1]) - px(xs[i - 1]);
+			const nLen = Math.hypot(nX, nY) || 1;
+			nX /= nLen;
+			nY /= nLen;
+			// Outward: up = screen-y negative for the upper surface, down for lower.
+			if (outwardUp ? nY > 0 : nY < 0) {
+				nX = -nX;
+				nY = -nY;
+			}
+			const len = -cpVal * vScale; // suction (Cp<0) → outward
+			drawLineAA(buf, ptX, ptY, ptX + nX * len, ptY + nY * len, r, g, b, 1);
+		}
+	};
+	drawVectors(upX, upY, cp.cpUpper, true, "#00d0ff");
+	drawVectors(loX, loY, cp.cpLower, false, "#ff9030");
+
+	// Section outline on top of the vectors.
+	const [aR, aG, aB] = hexToRgba("#00ff88");
+	for (let i = 0; i < smooth.x.length - 1; i++)
+		drawLineAA(buf, px(smooth.x[i]), py(smooth.y[i]), px(smooth.x[i + 1]), py(smooth.y[i + 1]), aR, aG, aB, 2);
+
+	// Title.
+	drawLabel(buf, "C_p vectors", 4, 3, Math.max(2, Math.round(height / 150)), 170, 176, 200);
+	return buf;
+}
+
 /**
  * Draw an XFOIL-style -Cp distribution into the top of the buffer (suction up).
  * Thin wrapper over {@link renderGraphPaperPlot}: plots -Cp so suction reads up,
@@ -992,6 +1087,24 @@ export function renderPlotKittyPositioned(
 		imageId = Date.now() % 65535,
 	} = options;
 	const buf = renderPlotToBuffer(series, options);
+	return bufferToPositionedKitty(buf, row, col, zIndex, imageId, cols, rows);
+}
+
+/** Positioned kitty image of the CPV pressure-vector view. */
+export function renderCpVectorsKittyPositioned(
+	coords: AirfoilCoordinates,
+	cp: CpDistribution,
+	options: PositionedPlotOptions,
+): string {
+	const {
+		row,
+		col,
+		cols,
+		rows,
+		zIndex = 0,
+		imageId = Date.now() % 65535,
+	} = options;
+	const buf = renderCpVectorsToBuffer(coords, cp, options);
 	return bufferToPositionedKitty(buf, row, col, zIndex, imageId, cols, rows);
 }
 
