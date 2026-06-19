@@ -8,7 +8,7 @@ import {
 } from "../analysis/neuralfoil/python-bridge";
 import { NeuralFoilEngine } from "../analysis/neuralfoil/engine";
 import { XfoilWrapper } from "../analysis/xfoil/wrapper";
-import { coordinatesToKulfan } from "./airfoil";
+import { ensureKulfan } from "./airfoil";
 import type {
 	AeroResult,
 	Airfoil,
@@ -65,18 +65,6 @@ function selectEngine(
 // =============================================================================
 // Single-Point Analysis
 // =============================================================================
-
-/**
- * Ensure an airfoil has Kulfan/CST parameters, fitting them from the coordinates
- * when missing. UIUC airfoils loaded from .dat files are stored without Kulfan,
- * and analysis requires it — without this, any UIUC airfoil throws "must have
- * Kulfan parameters".
- */
-function ensureKulfan(airfoil: Airfoil): Airfoil {
-	if (airfoil.kulfan) return airfoil;
-	if (!airfoil.coordinates || airfoil.coordinates.x.length < 4) return airfoil;
-	return { ...airfoil, kulfan: coordinatesToKulfan(airfoil.coordinates) };
-}
 
 /**
  * Analyze airfoil at a single flow condition

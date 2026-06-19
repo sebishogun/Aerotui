@@ -46,6 +46,7 @@ import type {
 	PolarCharacteristics,
 } from "../core/types";
 import { NeuralFoilEngine } from "./neuralfoil/engine";
+import { ensureKulfan } from "../core/airfoil";
 import { getAnalysisCache, type AnalysisCacheKey } from "./cache";
 
 // =============================================================================
@@ -86,12 +87,16 @@ export class AnalysisService {
 			return cached;
 		}
 
-		// For now, always use NeuralFoil (fast and no dependencies)
-		if (!airfoil.kulfan) {
-			throw new Error("Airfoil must have Kulfan parameters for analysis");
+		// For now, always use NeuralFoil (fast and no dependencies).
+		// Fit Kulfan params from coordinates when missing (UIUC airfoils lack them).
+		const af = ensureKulfan(airfoil);
+		if (!af.kulfan) {
+			throw new Error(
+				"Airfoil must have Kulfan parameters or coordinates for analysis",
+			);
 		}
 
-		const result = this.neuralfoil.analyzeAirfoil(airfoil, alpha, Re);
+		const result = this.neuralfoil.analyzeAirfoil(af, alpha, Re);
 
 		// Cache the result
 		this.cache.set(cacheKey, result);
@@ -109,9 +114,11 @@ export class AnalysisService {
 		Re: number,
 		Mach = 0,
 	): Promise<Polar> {
+		// Fit Kulfan params from coordinates when missing (UIUC airfoils lack them).
+		airfoil = ensureKulfan(airfoil);
 		if (!airfoil.kulfan) {
 			throw new Error(
-				"Airfoil must have Kulfan parameters for polar generation",
+				"Airfoil must have Kulfan parameters or coordinates for polar generation",
 			);
 		}
 

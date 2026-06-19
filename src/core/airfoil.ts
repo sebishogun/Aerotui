@@ -206,6 +206,19 @@ export function coordinatesToKulfan(
 	};
 }
 
+/**
+ * Ensure an airfoil has Kulfan/CST parameters, fitting them from the coordinates
+ * when missing. UIUC airfoils loaded from .dat files are stored without Kulfan,
+ * and every analysis path requires it — without this, any coordinate-only airfoil
+ * throws "must have Kulfan parameters". Returns the airfoil unchanged when it
+ * already has Kulfan, or when there are too few coordinates to fit.
+ */
+export function ensureKulfan(airfoil: Airfoil): Airfoil {
+	if (airfoil.kulfan) return airfoil;
+	if (!airfoil.coordinates || airfoil.coordinates.x.length < 4) return airfoil;
+	return { ...airfoil, kulfan: coordinatesToKulfan(airfoil.coordinates) };
+}
+
 // =============================================================================
 // NACA Airfoil Generation
 // =============================================================================
