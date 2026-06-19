@@ -13,8 +13,10 @@ import {
 	onMount,
 	untrack,
 } from "solid-js";
+import { join } from "node:path";
 import type { TabId } from "../core/types";
 import { RE_PRESETS } from "../core/types";
+import { getExportDir } from "../core/paths";
 import { renderSparkline } from "../visualization/ascii-charts";
 import { closePersistentSession } from "../analysis/xfoil/persistent-wrapper";
 import { shutdownXfoilPool } from "../analysis/xfoil/pool";
@@ -1530,20 +1532,17 @@ function ExportDialog() {
 					let ext: string = fmt;
 					if (type === "polar" && fmt === "polar") ext = "pol";
 					if (type === "airfoil" && fmt === "polar") ext = "dat";
-					const filename = `exports/${baseName}_${type}.${ext}`;
+					// getExportDir() resolves + creates the output folder (configurable
+					// via AEROTUI_OUTPUT_DIR) and we write an absolute path, so it's
+					// always clear where the file landed and it works on every OS.
+					const filePath = join(
+						getExportDir(),
+						`${baseName}_${type}.${ext}`,
+					);
 
-					// Ensure exports directory exists
 					try {
-						const { mkdirSync } = require("node:fs");
-						mkdirSync("exports", { recursive: true });
-					} catch {
-						/* mkdirSync with recursive:true only fails on permission errors — non-fatal since write below will catch it */
-					}
-
-					// Write file using Bun
-					try {
-						Bun.write(filename, content);
-						setStatusMessage(`Exported to ${filename}`);
+						Bun.write(filePath, content);
+						setStatusMessage(`Exported to ${filePath}`);
 					} catch (err) {
 						setStatusMessage(
 							`Export failed: ${err instanceof Error ? err.message : "Unknown error"}`,
@@ -1596,6 +1595,11 @@ function ExportDialog() {
 			<text fg={format() === "polar" ? "#00ff88" : "#666666"}>
 				[4] .pol (XFOIL polar)
 			</text>
+
+			<box height={1} />
+			<text fg="#888888">Saving to this folder:</text>
+			<text fg="#00aaff">{getExportDir()}</text>
+			<text fg="#444444">(override with the AEROTUI_OUTPUT_DIR env var)</text>
 
 			<box flexGrow={1} />
 			<text fg="#555555">Enter to export | Esc to cancel</text>

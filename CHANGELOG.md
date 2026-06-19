@@ -47,6 +47,12 @@ All notable changes to AeroTUI are documented here. This project follows
   it.
 
 ### Changed
+- **Exports go to a clear, configurable folder.** The TUI export dialog used to
+  write to a relative `exports/` (wherever you happened to launch from). It now
+  writes to `~/.aerotui/exports` (override with `AEROTUI_OUTPUT_DIR`), shows the
+  full destination folder in the dialog, and reports the absolute path on success.
+  Backed by a new cross-platform `core/paths.ts` (uses the OS home dir + path.join,
+  so it works the same on Windows/macOS/Linux).
 - **The polar comparison view is much clearer.** It's reachable with `c` from
   anywhere on the Analysis tab (not only the focused center panel), shows how many
   polars are being compared, and gives each polar a colour-coded CL-vs-α sparkline
