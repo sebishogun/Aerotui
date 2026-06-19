@@ -163,7 +163,27 @@ export function reThetaSpec(bl: BoundaryLayerData): PlotSpec {
 	};
 }
 
-/** All boundary-layer views (N / Re-theta only when XFOIL provided them). */
+export function hStarSpec(bl: BoundaryLayerData): PlotSpec {
+	// Kinetic-energy shape factor H* = theta*/theta.
+	return {
+		id: "bl-hstar",
+		title: "H*",
+		series: blSeries(bl, (p) => p.Hstar ?? 0),
+		opts: { xTitle: "x/c", yTitle: "H*", legend: true },
+	};
+}
+
+export function cTauSpec(bl: BoundaryLayerData): PlotSpec {
+	// Maximum shear-stress coefficient Ctau (turbulent closure).
+	return {
+		id: "bl-ctau",
+		title: "Cτ",
+		series: blSeries(bl, (p) => p.Ctau ?? 0),
+		opts: { xTitle: "x/c", yTitle: "Ctau", legend: true },
+	};
+}
+
+/** All boundary-layer views (optional ones only when XFOIL provided them). */
 export function blSpecs(bl: BoundaryLayerData): PlotSpec[] {
 	const specs = [
 		cfSpec(bl),
@@ -178,6 +198,10 @@ export function blSpecs(bl: BoundaryLayerData): PlotSpec[] {
 		bl.lower.some((p) => p.ReTheta != null)
 	)
 		specs.push(reThetaSpec(bl));
+	if (bl.upper.some((p) => p.Hstar != null) || bl.lower.some((p) => p.Hstar != null))
+		specs.push(hStarSpec(bl));
+	if (bl.upper.some((p) => p.Ctau != null) || bl.lower.some((p) => p.Ctau != null))
+		specs.push(cTauSpec(bl));
 	return specs;
 }
 

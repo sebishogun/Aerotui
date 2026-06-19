@@ -12,10 +12,12 @@ All notable changes to AeroTUI are documented here. This project follows
   surface and scaled by -Cp — suction outward, pressure inward, upper cyan / lower
   orange — exactly like XFOIL's CPV. The vectors fan out at the leading-edge
   suction peak.
-- **More boundary-layer plots.** The BL views (fetched with `Shift+B`) now also
-  include edge velocity Ue/Vinf, the amplification ratio N (the e^N transition
-  curve, shown when XFOIL provides it), and Re_θ — alongside the existing Cf, H
-  and δ*/θ.
+- **Full boundary-layer plot set.** The BL views (fetched with `Shift+B`) now
+  cover every XFOIL BL output: skin friction Cf, shape factor H, kinetic-energy
+  shape factor H*, edge velocity Ue/Vinf, displacement/momentum thickness δ*/θ,
+  max shear coefficient Ctau, amplification ratio N (the e^N transition curve),
+  and Re_θ. The optional ones (H*, Ctau, N, Re_θ) appear only when XFOIL
+  populated them.
 - **Plot views in the airfoil preview.** The center preview now cycles (`.` / `,`)
   through the airfoil and graph-paper plots of its analysis data — the polars
   (CL-α, CL-CD drag polar, CM-α, L/D-α, one curve per Reynolds), the boundary
