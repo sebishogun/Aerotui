@@ -608,6 +608,9 @@ const ANALYSIS_PLOT_LABELS: Record<string, string> = {
 	"ld-alpha": "L/D",
 };
 
+// A no-series spec whose only job is to draw the airfoil — the data view's filler.
+const AIRFOIL_VIEW_SPEC: PlotSpec = { id: "airfoil", title: "airfoil", series: [], opts: {} };
+
 function AnalysisTab() {
 	const polar = () => state.currentPolar;
 	const airfoil = () => state.selectedAirfoil;
@@ -950,6 +953,9 @@ function AnalysisTab() {
 							{settings().alphaStep}deg)
 						</text>
 					</Show>
+					{/* Fill the space under the table with the airfoil section, so
+					    the data view occupies the whole panel like the plot views. */}
+					<box id="analysis-airfoil-box" flexGrow={1} minHeight={6} />
 				</Show>
 
 				{/* COMPARISON VIEW */}
@@ -1037,6 +1043,24 @@ function AnalysisTab() {
 					boxId="analysis-plot-box"
 					imageId={4343}
 					active={() => state.activeTab === "analysis" && plotIdx() > 0}
+					layoutTick={analysisLayoutTick}
+					airfoil={() => airfoil()?.coordinates}
+				/>
+				{/* Airfoil section filling the data view's space below the table. */}
+				<KittyPlotImage
+					spec={() =>
+						plotIdx() === 0 && viewMode() === "table" && airfoil()
+							? AIRFOIL_VIEW_SPEC
+							: null
+					}
+					boxId="analysis-airfoil-box"
+					imageId={4344}
+					active={() =>
+						state.activeTab === "analysis" &&
+						plotIdx() === 0 &&
+						viewMode() === "table" &&
+						!!airfoil()
+					}
 					layoutTick={analysisLayoutTick}
 					airfoil={() => airfoil()?.coordinates}
 				/>

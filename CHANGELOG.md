@@ -17,8 +17,10 @@ All notable changes to AeroTUI are documented here. This project follows
   tab; its center view now cycles (`.` / `,`) from the data table through the polar
   plots (CL-α, drag, CM-α, L/D), drawn large with the airfoil section full-width
   underneath the graph, and `w` pops the active plot to a window. Comparison polars
-  overlay on each plot. Also fixed the data table's column alignment — negative
-  values no longer shift the columns sideways.
+  overlay on each plot, and the data-table view fills the rest of the panel with
+  the airfoil section beneath the numbers (so it doesn't leave a void at larger
+  window sizes). Also fixed the data table's column alignment — negative values no
+  longer shift the columns sideways.
 - **Plot-view tab bar.** Above the preview, a header per view (airfoil + each
   available plot — CL-α, drag, CM-α, L/D, Cf, H, δ*/θ, Cp) with the active one
   highlighted, so every view reads at a glance instead of blind-cycling to find

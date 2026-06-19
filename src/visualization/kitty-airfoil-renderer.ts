@@ -683,6 +683,20 @@ export function renderPlotToBuffer(
 			? Math.round(height * 0.62)
 			: Math.round(height - (gh + 8 + (opts.xTitle ? gh + 4 : 0))),
 	};
+	// No plottable series but an airfoil → an airfoil-only buffer (the data view's
+	// filler): draw the section large + centred and skip the empty graph.
+	const hasData = series.some((s) => s.x.length > 1 && s.y.length > 1);
+	if (!hasData && hasAirfoil && opts.airfoil) {
+		drawAirfoilBand(
+			buf,
+			opts.airfoil,
+			Math.round(width * 0.06),
+			Math.round(width * 0.94),
+			Math.round(height * 0.14),
+			Math.round(height * 0.86),
+		);
+		return buf;
+	}
 	renderGraphPaperPlot(buf, series, box, {
 		fs,
 		xRange: opts.xRange,
