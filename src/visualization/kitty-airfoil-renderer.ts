@@ -484,10 +484,13 @@ function drawCpOverlay(
 	minX: number,
 	xSpan: number,
 	afTop: number,
+	fs: number,
 ): void {
-	const cpTop = buf.height * 0.07;
-	const cpBot = afTop - 12;
-	if (cpBot - cpTop <= 12) return;
+	const gh = 5 * fs; // glyph height
+	const lw = Math.max(1, Math.round(fs / 2)); // line thickness scales with size
+	const cpTop = buf.height * 0.05 + gh + 4; // leave a title row above
+	const cpBot = afTop - (gh + 5); // leave an x-label row below
+	if (cpBot - cpTop <= 16) return;
 	const plotRight = leftMargin + plotWidth;
 
 	const xToPx = (x: number): number =>
@@ -496,22 +499,23 @@ function drawCpOverlay(
 	const all = [...cp.cpUpper, ...cp.cpLower].filter((v) => Number.isFinite(v));
 	if (all.length < 2) return;
 	// We plot -Cp (suction up); range [-max(Cp), -min(Cp)], padded.
-	const lo = -Math.max(...all) - (Math.max(...all) - Math.min(...all)) * 0.08;
-	const hi = -Math.min(...all) + (Math.max(...all) - Math.min(...all)) * 0.08;
+	const padv = (Math.max(...all) - Math.min(...all)) * 0.08 || 0.2;
+	const lo = -Math.max(...all) - padv;
+	const hi = -Math.min(...all) + padv;
 	const span = hi - lo || 1;
 	const yToPy = (negCp: number): number =>
 		cpBot - ((negCp - lo) / span) * (cpBot - cpTop);
 
 	const grid = [40, 44, 58];
 	const axisC = [110, 116, 134];
-	const lblC = [150, 156, 176];
+	const lblC = [170, 176, 200];
 
 	// Vertical grid + x/c labels.
 	for (const xt of [0, 0.25, 0.5, 0.75, 1.0]) {
 		const px = xToPx(xt);
-		drawVLine(buf, px, cpTop, cpBot, grid[0], grid[1], grid[2], 180);
+		drawVLine(buf, px, cpTop, cpBot, grid[0], grid[1], grid[2], 170);
 		if (xt === 0 || xt === 0.5 || xt === 1)
-			drawText(buf, xt.toFixed(1), px - 5, cpBot + 3, 2, lblC[0], lblC[1], lblC[2]);
+			drawText(buf, xt.toFixed(1), px - 5 * fs, cpBot + 4, fs, lblC[0], lblC[1], lblC[2]);
 	}
 
 	// Horizontal grid + -Cp value labels at nice steps.
@@ -519,13 +523,13 @@ function drawCpOverlay(
 	for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) {
 		const py = yToPy(v);
 		if (py < cpTop - 0.5 || py > cpBot + 0.5) continue;
-		drawHLine(buf, leftMargin, plotRight, py, grid[0], grid[1], grid[2], 180);
-		const label = Math.abs(v) < 1e-9 ? "0" : v.toFixed(1);
-		drawText(buf, label, 1, py - 5, 2, lblC[0], lblC[1], lblC[2]);
+		drawHLine(buf, leftMargin, plotRight, py, grid[0], grid[1], grid[2], 170);
+		drawText(buf, v.toFixed(1), 2, py - gh / 2, fs, lblC[0], lblC[1], lblC[2]);
 	}
 
 	// Axis frame (left edge) + Cp=0 line, brighter.
-	drawVLine(buf, leftMargin, cpTop, cpBot, axisC[0], axisC[1], axisC[2], 255);
+	for (let k = 0; k < lw; k++)
+		drawVLine(buf, leftMargin + k, cpTop, cpBot, axisC[0], axisC[1], axisC[2], 255);
 	const zeroPy = yToPy(0);
 	if (zeroPy >= cpTop && zeroPy <= cpBot)
 		drawHLine(buf, leftMargin, plotRight, zeroPy, axisC[0], axisC[1], axisC[2], 230);
@@ -535,24 +539,31 @@ function drawCpOverlay(
 		const [r, g, b] = hexToRgba(hex);
 		for (let i = 0; i < cp.x.length - 1 && i < cpArr.length - 1; i++) {
 			if (!Number.isFinite(cpArr[i]) || !Number.isFinite(cpArr[i + 1])) continue;
-			drawLineAA(buf, xToPx(cp.x[i]), yToPy(-cpArr[i]), xToPx(cp.x[i + 1]), yToPy(-cpArr[i + 1]), r, g, b, 2);
+			drawLineAA(buf, xToPx(cp.x[i]), yToPy(-cpArr[i]), xToPx(cp.x[i + 1]), yToPy(-cpArr[i + 1]), r, g, b, lw + 1);
 		}
 	};
 	drawCurve(cp.cpUpper, "#00d0ff"); // upper surface (suction)
 	drawCurve(cp.cpLower, "#ff9030"); // lower surface (pressure)
 
-	// Axis title (top-left) + legend (top-right).
-	drawLabel(buf, "-C_p", 1, cpTop - 1, 2, lblC[0], lblC[1], lblC[2]);
+	// Title "-Cp" (subscript p) top-left, above the plot.
+	drawLabel(buf, "-C_p", 2, buf.height * 0.05 - 1, fs, lblC[0], lblC[1], lblC[2]);
+
+	// Legend top-right: a thick colour swatch + the surface, one per row.
 	const [cR, cG, cB] = hexToRgba("#00d0ff");
 	const [oR, oG, oB] = hexToRgba("#ff9030");
-	const lx = plotRight - 40;
-	drawHLine(buf, lx, lx + 9, cpTop + 4, cR, cG, cB, 255);
-	drawText(buf, "UP", lx + 12, cpTop + 1, 2, cR, cG, cB);
-	drawHLine(buf, lx, lx + 9, cpTop + 14, oR, oG, oB, 255);
-	drawText(buf, "LO", lx + 12, cpTop + 11, 2, oR, oG, oB);
+	const sw = 6 * fs;
+	const lx = plotRight - (sw + 4 + 8 * fs);
+	const ly = cpTop + 3;
+	for (let k = -lw; k <= lw; k++)
+		drawHLine(buf, lx, lx + sw, ly + gh / 2 + k, cR, cG, cB, 255);
+	drawText(buf, "UP", lx + sw + 4, ly, fs, cR, cG, cB);
+	const ly2 = ly + gh + 5;
+	for (let k = -lw; k <= lw; k++)
+		drawHLine(buf, lx, lx + sw, ly2 + gh / 2 + k, oR, oG, oB, 255);
+	drawText(buf, "LO", lx + sw + 4, ly2, fs, oR, oG, oB);
 }
 
-function renderAirfoilToBuffer(
+export function renderAirfoilToBuffer(
 	coords: AirfoilCoordinates,
 	options: KittyRenderOptions,
 ): PixelBuffer {
@@ -587,7 +598,11 @@ function renderAirfoilToBuffer(
 	// With a Cp overlay, leave a left gutter for the -Cp value labels and push the
 	// airfoil into a band at the bottom so the -Cp curves get the top of the frame.
 	const hasCp = !!cp && cp.x.length > 1 && cp.cpUpper.length > 1;
-	const leftMargin = width * 0.03 + (hasCp ? Math.round(width * 0.085) : 0);
+	// Label glyphs scale with the image height so they stay legible (and anti-alias
+	// when the caller renders at higher resolution); the gutter holds ~4-char
+	// -Cp values ("-1.0"), each glyph being 4*fs wide.
+	const labelScale = hasCp ? Math.max(2, Math.round(height / 170)) : 0;
+	const leftMargin = width * 0.02 + 17 * labelScale;
 	const rightMargin = width * 0.03;
 	const plotWidth = width - leftMargin - rightMargin;
 	const afTop = hasCp ? height * 0.66 : marginY;
@@ -614,7 +629,7 @@ function renderAirfoilToBuffer(
 
 	// -Cp curves first (behind the airfoil line), in the top region.
 	if (hasCp && cp) {
-		drawCpOverlay(buf, cp, leftMargin, plotWidth, minX, xSpan, afTop);
+		drawCpOverlay(buf, cp, leftMargin, plotWidth, minX, xSpan, afTop, labelScale);
 	}
 
 	if (showChord) {

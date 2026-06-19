@@ -178,8 +178,11 @@ function AirfoilPreview() {
 
 		// Pixel buffer keeps a ~2:1 cell aspect; kitty c=/r= then scales it to the
 		// box, so the fill is independent of (unreliable) cell-pixel detection.
-		const imageWidthPx = Math.max(120, contentWidthCells * 10);
-		const imageHeightPx = Math.max(72, contentHeightCells * 20);
+		// The labelled Cp plot renders at 1.5x so its axis text anti-aliases when
+		// kitty scales the (denser) image back down to the same cells.
+		const sup = state.currentCp ? 1.5 : 1;
+		const imageWidthPx = Math.max(120, Math.round(contentWidthCells * 10 * sup));
+		const imageHeightPx = Math.max(72, Math.round(contentHeightCells * 20 * sup));
 
 		const overlay = renderKittyPositioned(coords, {
 			row: contentRow,
