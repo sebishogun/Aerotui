@@ -64,8 +64,16 @@ GEOM="$(win_geom)"
 [ -z "$GEOM" ] && { echo "[e2e] FATAL: window never appeared"; exit 3; }
 echo "[e2e] window geometry: $GEOM"
 
-# 3. Make ws visible so the compositor actually paints it (grim reads framebuffer).
+# 3. Make ws visible + fullscreen the app window so screenshots are deterministic
+#    (grim the whole monitor instead of a floating window's geometry, which could
+#    capture whatever was stacked behind it).
 hyprctl dispatch workspace "$WS" >/dev/null 2>&1
+sleep 0.6
+hyprctl dispatch focuswindow "class:^(${CLASS})$" >/dev/null 2>&1
+hyprctl dispatch fullscreen 1 >/dev/null 2>&1
+MON="$(hyprctl monitors -j | jq -r '.[] | select(.focused==true) | .name' | head -1)"
+[ -z "$MON" ] && MON="$(hyprctl monitors -j | jq -r '.[0].name')"
+echo "[e2e] monitor=$MON (app fullscreened)"
 
 # 4. Let the app boot + seed DB + first render.
 echo "[e2e] booting app (${BOOT_SECS}s)..."
@@ -75,10 +83,14 @@ sleep "$BOOT_SECS"
 send() { "${RC[@]}" send-text -- "$1" >/dev/null 2>&1; }   # literal text/keys
 settle() { sleep "${1:-0.8}"; }
 shoot() {
-  local name="$1"; local g; g="$(win_geom)"
-  [ -z "$g" ] && { echo "[e2e]   ! window gone, skip $name"; return; }
+  local name="$1"
+  if [ -z "$(win_geom)" ]; then echo "[e2e]   ! window gone, skip $name"; return; fi
+  # Re-assert: active ws + focus the app window, then grim the whole monitor so
+  # AeroTUI is always what's captured (no floating-window stacking surprises).
+  hyprctl dispatch workspace "$WS" >/dev/null 2>&1
+  hyprctl dispatch focuswindow "class:^(${CLASS})$" >/dev/null 2>&1
   settle 0.4
-  grim -g "$g" "$OUT/$name.png" && echo "[e2e]   shot -> $name.png"
+  grim -o "$MON" "$OUT/$name.png" && echo "[e2e]   shot -> $name.png"
 }
 
 # 5. Scenario sequence (single app session) --------------------------------
@@ -87,6 +99,14 @@ shoot "01-airfoils-default"          # default airfoil preview (bugs A + B)
 
 send "a"; settle 4.0                 # quick analyze -> results in Results panel
 shoot "01b-analyzed"
+
+# Tutorial overlays must not be covered by the airfoil kitty image (z-order).
+send "t"; settle 1.2                 # open tutorial list (centered overlay)
+shoot "10-tutorial-list"             # list must NOT be hidden behind the airfoil
+send $'\r'; settle 1.2               # start selected tutorial -> bottom banner shows
+send "1"; settle 1.2                 # ensure airfoils tab (banner stays up)
+shoot "11-tutorial-active"           # airfoil must sit ABOVE the bottom banner
+send $'\e'; settle 0.6               # ESC -> exit tutorial
 
 send "j"; settle; send "j"; settle; send "j"; settle 1.0
 shoot "02-airfoils-browse"           # different airfoil after navigation

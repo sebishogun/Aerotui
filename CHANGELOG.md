@@ -7,10 +7,15 @@ All notable changes to AeroTUI are documented here. This project follows
 ## [Unreleased]
 
 ### Fixed
-- **UIUC airfoils can now be analyzed.** Airfoils loaded from the UIUC database
-  are stored without Kulfan/CST parameters, so analysis and polar generation
-  threw "Airfoil must have Kulfan parameters". They're now fitted on demand from
-  the coordinates (surfaced by the deeper e2e drive).
+- **UIUC airfoils can now be analyzed.** The 1,600+ airfoils loaded from the
+  UIUC database are stored without Kulfan/CST parameters, so analysis and polar
+  generation threw "Airfoil must have Kulfan parameters". Kulfan is now fitted on
+  demand from the coordinates at the analysis-service chokepoint, so every path
+  (single-point, polar, CL-sweep) is covered. Surfaced by the deeper e2e drive.
+- **Tutorial overlays are no longer hidden behind the airfoil preview.** The
+  preview is a raw Kitty image that always wins z-order. The tutorial list is now
+  suppressed while open, and the bottom tutorial banner is kept clear by shrinking
+  the preview to sit above it.
 
 ## [0.2.3] - 2026-06-19
 
