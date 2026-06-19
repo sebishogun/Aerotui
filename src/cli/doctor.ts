@@ -4,13 +4,15 @@
  * Shared by both CLI entry points (src/cli/index.ts for `bun run` and
  * src/cli/standalone.ts for the compiled binary) so the output never drifts.
  */
+import { detectAiBackends } from "../ai/providers/detect";
 import { getDependencyReport } from "../integrations/deps/checker";
 
-export function runDoctor(json = false): void {
+export async function runDoctor(json = false): Promise<void> {
 	const report = getDependencyReport();
+	const aiBackends = await detectAiBackends();
 
 	if (json) {
-		console.log(JSON.stringify(report, null, 2));
+		console.log(JSON.stringify({ ...report, aiBackends }, null, 2));
 		return;
 	}
 
@@ -47,6 +49,20 @@ export function runDoctor(json = false): void {
 	if (build.length) {
 		console.log("\nBuild (to compile OpenVSP / its Python API):");
 		build.forEach(line);
+	}
+
+	console.log("\nAI backends (local, for the Chat tab / agent):");
+	for (const b of aiBackends) {
+		const m = b.available ? `${G}✓${X}` : `${Y}–${X}`;
+		const note = b.available
+			? `${D}running at ${b.url}${X}`
+			: `${D}not running${X}`;
+		console.log(`  ${m} ${b.name.padEnd(20)} ${note}`);
+	}
+	if (!aiBackends.some((b) => b.available)) {
+		console.log(
+			`  ${D}Start one to use the local agent — e.g. \`ollama serve\` or a llama.cpp server.${X}`,
+		);
 	}
 
 	console.log("");

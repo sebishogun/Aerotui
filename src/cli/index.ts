@@ -993,7 +993,7 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 	await handleCompletion(positionals[1], values.shell);
 } else if (command === "doctor") {
 	const { runDoctor } = await import("./doctor");
-	runDoctor(values.json ?? false);
+	await runDoctor(values.json ?? false);
 } else if (command === "vault") {
 	// Vault operations
 	const subCommand = positionals[1];

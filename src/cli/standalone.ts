@@ -534,7 +534,7 @@ Alternatives:
 	await handleCompletion(positionals[1], values.shell);
 } else if (command === "doctor") {
 	const { runDoctor } = await import("./doctor");
-	runDoctor(values.json ?? false);
+	await runDoctor(values.json ?? false);
 } else if (command === "vault") {
 	const subcommand = positionals[1];
 	const { VaultManager } = await import("../core/vault");

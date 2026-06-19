@@ -6,6 +6,12 @@ All notable changes to AeroTUI are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+- **`aerotui doctor` now detects local AI backends.** It probes Ollama, llama.cpp,
+  LM Studio and vLLM at their well-known ports (with fast timeouts) and reports
+  which are running, so you can see at a glance what the Chat tab / local agent can
+  use. Included in the `--json` output too.
+
 ### Fixed
 - **UIUC airfoils can now be analyzed.** The 1,600+ airfoils loaded from the
   UIUC database are stored without Kulfan/CST parameters, so analysis and polar
