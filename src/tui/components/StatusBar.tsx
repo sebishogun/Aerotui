@@ -49,7 +49,13 @@ export function StatusBar(props: StatusBarProps) {
 		if (state.helpOpen) {
 			return "Press ? or Esc to close help";
 		}
-		return "j/k:navigate | h/l:panels | 1-6:tabs | ::command | ?:help | q:quit";
+		if (state.activeTab === "airfoils") {
+			return "p:polar | c:Cp | Shift+B:BL | ./,:cycle views | w:window | ?:help";
+		}
+		if (state.activeTab === "analysis") {
+			return "./,:cycle views | w:window | c:compare | +:add | ?:help | q:quit";
+		}
+		return "j/k:navigate | h/l:panels | 1-7:tabs | ::command | ?:help | q:quit";
 	});
 
 	const airfoilText = createMemo(() => {
@@ -132,7 +138,7 @@ export function MinimalStatus() {
 	return (
 		<box flexDirection="row" width="100%" backgroundColor="#0a0a1a">
 			<text fg="#666666">
-				j/k:nav | h/l:panel | 1-6:tab | Ctrl+p:cmd | ?:help | q:quit
+				j/k:nav | h/l:panel | 1-7:tab | Ctrl+p:cmd | ?:help | q:quit
 			</text>
 		</box>
 	);

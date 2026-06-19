@@ -102,6 +102,12 @@ All notable changes to AeroTUI are documented here. This project follows
   it.
 
 ### Changed
+- **Help + status bar cover everything.** The help overlay (`?`) now has a
+  dedicated "Preview & Plot Views" section listing the cycle (`.`/`,`), window
+  (`w`) and fetch keys (`p`/`c`/`Shift+B`) with the views each adds; the Tabs
+  section is corrected to all seven tabs (the VSP tab was missing, numbers were
+  off); and the Design tab lists inverse design (`i`). The status bar is now
+  context-aware — on the Airfoils/Analysis tabs it shows the live preview keys.
 - **`install.sh` sets up AI backends and self-checks.** Added an optional Ollama
   install step (any OpenAI-compatible backend works too) and a final
   `aerotui doctor` run so you immediately see what's installed and what's missing.

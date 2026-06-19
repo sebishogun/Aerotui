@@ -159,7 +159,7 @@ export function reThetaSpec(bl: BoundaryLayerData): PlotSpec {
 		id: "bl-retheta",
 		title: "Reθ",
 		series: blSeries(bl, (p) => p.ReTheta ?? 0),
-		opts: { xTitle: "x/c", yTitle: "Re", legend: true },
+		opts: { xTitle: "x/c", yTitle: "Re_t", legend: true },
 	};
 }
 
