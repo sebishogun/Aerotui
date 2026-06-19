@@ -7,6 +7,11 @@ All notable changes to AeroTUI are documented here. This project follows
 ## [Unreleased]
 
 ### Added
+- **Pressure (Cp) overlaid on the airfoil.** Fetching the Cp distribution now draws
+  it XFOIL CPx-style directly on the airfoil image — the −Cp curves (upper surface
+  cyan, lower orange, suction up) over the airfoil shape, in one crisp view —
+  instead of a separate chart squeezed underneath. Text mode still shows the ASCII
+  Cp chart below the airfoil.
 - **`aerotui doctor` now detects local AI backends.** It probes Ollama, llama.cpp,
   LM Studio and vLLM at their well-known ports (with fast timeouts) and reports
   which are running, so you can see at a glance what the Chat tab / local agent can

@@ -7,7 +7,7 @@
  * Protocol spec: https://sw.kovidgoyal.net/kitty/graphics-protocol/
  */
 
-import type { AirfoilCoordinates } from "../core/types";
+import type { AirfoilCoordinates, CpDistribution } from "../core/types";
 import { interpolateArcLength } from "./airfoil-interpolation";
 
 // =============================================================================
@@ -31,6 +31,12 @@ export interface KittyRenderOptions {
 	lineWidth?: number;
 	/** Number of interpolation points */
 	interpolationPoints?: number;
+	/**
+	 * When provided, draw an XFOIL-style -Cp distribution OVER the airfoil: the
+	 * -Cp curves fill the upper portion (suction up) and the airfoil is drawn in a
+	 * band at the bottom, all in one image.
+	 */
+	cp?: CpDistribution;
 	/** Unique image ID (for updates) */
 	imageId?: number;
 	/** Placement ID (for positioning) */
@@ -323,6 +329,68 @@ export function deleteAllKittyImages(): string {
 // Airfoil Rendering
 // =============================================================================
 
+/**
+ * Draw an XFOIL-style -Cp distribution into the top portion of the buffer
+ * (suction up): the upper surface in cyan, the lower in orange, with a dashed
+ * Cp=0 reference line. `afTop` is where the airfoil band begins; the Cp plot
+ * fills the space above it.
+ */
+function drawCpOverlay(
+	buf: PixelBuffer,
+	cp: CpDistribution,
+	width: number,
+	marginX: number,
+	plotWidth: number,
+	minX: number,
+	xSpan: number,
+	afTop: number,
+): void {
+	const cpTop = buf.height * 0.06;
+	const cpBot = afTop - buf.height * 0.04;
+	const cpPlotH = cpBot - cpTop;
+	if (cpPlotH <= 4) return;
+
+	const xToPx = (x: number): number =>
+		marginX + ((x - minX) / xSpan) * plotWidth;
+
+	const all = [...cp.cpUpper, ...cp.cpLower].filter((v) => Number.isFinite(v));
+	if (all.length < 2) return;
+	// We plot -Cp, so the value range is [-max(Cp), -min(Cp)]; pad it a touch.
+	const negMin = -Math.max(...all);
+	const negMax = -Math.min(...all);
+	const pad = (negMax - negMin) * 0.1 || 0.2;
+	const lo = negMin - pad;
+	const hi = negMax + pad;
+	const cpToPy = (cpVal: number): number =>
+		cpBot - ((-cpVal - lo) / (hi - lo)) * cpPlotH;
+
+	// Cp = 0 reference line.
+	const zeroPy = cpToPy(0);
+	if (zeroPy >= cpTop && zeroPy <= cpBot) {
+		drawDashedLine(buf, marginX, zeroPy, width - marginX, zeroPy, 80, 80, 90, 6, 4);
+	}
+
+	const drawCurve = (cpArr: number[], hex: string): void => {
+		const [r, g, b] = hexToRgba(hex);
+		for (let i = 0; i < cp.x.length - 1 && i < cpArr.length - 1; i++) {
+			if (!Number.isFinite(cpArr[i]) || !Number.isFinite(cpArr[i + 1])) continue;
+			drawLineAA(
+				buf,
+				xToPx(cp.x[i]),
+				cpToPy(cpArr[i]),
+				xToPx(cp.x[i + 1]),
+				cpToPy(cpArr[i + 1]),
+				r,
+				g,
+				b,
+				2,
+			);
+		}
+	};
+	drawCurve(cp.cpUpper, "#00d0ff"); // upper surface (suction) — cyan
+	drawCurve(cp.cpLower, "#ff9030"); // lower surface (pressure) — orange
+}
+
 function renderAirfoilToBuffer(
 	coords: AirfoilCoordinates,
 	options: KittyRenderOptions,
@@ -336,6 +404,7 @@ function renderAirfoilToBuffer(
 		backgroundColor = "#0a0a1a",
 		lineWidth = 2,
 		interpolationPoints = 1200,
+		cp,
 	} = options;
 
 	const buf = new PixelBuffer(width, height);
@@ -355,26 +424,36 @@ function renderAirfoilToBuffer(
 	const marginX = width * 0.03;
 	const marginY = height * 0.04;
 	const plotWidth = width - 2 * marginX;
-	const plotHeight = height - 2 * marginY;
 
-	// Fill the width, then emphasise thickness by a fixed, modest factor so a
-	// thin section still reads as an airfoil — NOT the ~5x vertical stretch that
-	// turned a 12% airfoil into a raindrop. Clamp so it never overflows the box
-	// vertically, and centre what's left.
-	const THICKNESS_EMPHASIS = 3.0;
+	// With a Cp overlay the airfoil sits in a band at the bottom so the -Cp curves
+	// get the top of the frame; otherwise it's centred in the whole frame.
+	const hasCp = !!cp && cp.x.length > 1 && cp.cpUpper.length > 1;
+	const afTop = hasCp ? height * 0.63 : marginY;
+	const afBot = height - marginY;
+	const afPlotHeight = afBot - afTop;
+
+	// Emphasise thickness a touch so a thin section still reads as an airfoil
+	// (not the ~5x stretch that made a 12% section look like a raindrop); clamp
+	// so it never overflows its band, and centre what's left.
+	const THICKNESS_EMPHASIS = hasCp ? 2.0 : 3.0;
 	const scaleX = plotWidth / xSpan;
 	let scaleY = scaleX * THICKNESS_EMPHASIS;
-	if (ySpan * scaleY > plotHeight) {
-		scaleY = plotHeight / ySpan;
+	if (ySpan * scaleY > afPlotHeight) {
+		scaleY = afPlotHeight / ySpan;
 	}
 	const drawnHeight = ySpan * scaleY;
-	const offsetY = marginY + (plotHeight - drawnHeight) / 2;
+	const offsetY = afTop + (afPlotHeight - drawnHeight) / 2;
 
 	const toPixel = (ax: number, ay: number): [number, number] => {
 		const px = marginX + (ax - minX) * scaleX;
 		const py = offsetY + (maxY - ay) * scaleY;
 		return [px, py];
 	};
+
+	// -Cp curves first (behind the airfoil line), in the top region.
+	if (hasCp && cp) {
+		drawCpOverlay(buf, cp, width, marginX, plotWidth, minX, xSpan, afTop);
+	}
 
 	if (showChord) {
 		const [chordR, chordG, chordB] = hexToRgba(chordColor);

@@ -111,9 +111,6 @@ function AirfoilPreview() {
 			mode === "graphics" &&
 			protocol === "kitty" &&
 			!!coords &&
-			// While a Cp distribution is being shown, the ASCII Cp chart occupies the
-			// preview box — suppress the raw airfoil image so it doesn't cover it.
-			!state.currentCp &&
 			!isAnyOverlayOpen();
 
 		if (!shouldUseKittyOverlay) {
@@ -197,6 +194,9 @@ function AirfoilPreview() {
 			backgroundColor: "#0a0a1a",
 			lineWidth: 3,
 			interpolationPoints: 1200,
+			// When a Cp distribution is available, overlay it on the airfoil
+			// (XFOIL CPx-style) so the pressure on the section reads in one image.
+			cp: state.currentCp ?? undefined,
 			imageId: AIRFOIL_PREVIEW_IMAGE_ID,
 			zIndex: 10,
 		});
@@ -425,8 +425,16 @@ function AirfoilPreview() {
 					</For>
 				</box>
 
-				{/* Cp distribution (if available) */}
-				<Show when={cpChart().length > 0 && !loading()}>
+				{/* Cp distribution (ASCII) — only in text mode. In graphics mode the
+				    Cp is drawn directly on the airfoil image instead, so both fit in
+				    one view. */}
+				<Show
+					when={
+						cpChart().length > 0 &&
+						!loading() &&
+						displayState.mode !== "graphics"
+					}
+				>
 					<box paddingTop={1} flexDirection="column">
 						<For each={cpChart()}>
 							{(line) => <text fg="#00aaff">{line}</text>}
