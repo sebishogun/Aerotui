@@ -48,7 +48,7 @@ hyprctl dispatch exec "[workspace $WS silent; float; size 1900 1010; move 10 60]
   -o allow_remote_control=yes -o confirm_os_window_close=0 \
   -o enable_audio_bell=no -o font_size=${E2E_FONT:-12} \
   --listen-on $SOCK \
-  -e bash -lc 'cd $PROJ && exec bun run dev'" >/dev/null 2>&1
+  -e bash -lc 'cd $PROJ && exec bun run dev 2>/tmp/aerotui-e2e-stderr.log'" >/dev/null 2>&1
 
 # 2. Wait for the window to register in Hyprland.
 win_geom() {
@@ -136,6 +136,31 @@ send $'\e[B'; settle 0.3; send $'\e[B'; settle 0.3; send $'\e[B'; settle 0.6
 shoot "08-globalsearch-nav"
 send $'\r'; settle 1.5               # Enter — jump to the selected result
 shoot "09-globalsearch-selected"
+
+# --- Deeper feature drives ---
+send "1"; settle 0.8                 # airfoils tab
+send "v"; settle 0.8                 # toggle viscous mode
+shoot "d1-viscous"
+send "B"; settle 5.0                 # Shift+B: boundary-layer panel (XFOIL viscous)
+shoot "d2-bl-panel"
+send "e"; settle 1.2                 # export dialog
+shoot "d3-export"
+send $'\e'; settle 0.5
+send ":"; settle 0.5; send "polar"; settle 0.5; send $'\r'; settle 6.0   # generate polar
+send "2"; settle 1.5                 # Analysis tab shows the polar
+shoot "d4-polar-analysis"
+send "1"; settle 0.6
+send ":"; settle 0.5; send "vsave e2etest"; settle 0.5; send $'\r'; settle 1.5
+shoot "d5-vsaved"
+send "4"; settle 1.5                 # Vault tab (saved polar)
+shoot "d6-vault"
+send "3"; settle 1.0; send "c"; settle 1.5   # Design compare mode
+shoot "d7-design-compare"
+send $'\e'; settle 0.5
+send "i"; settle 1.5                 # Design inverse-design mode (from slider list)
+shoot "d8-design-inverse"
+send $'\e'; settle 0.5
+send "1"; settle 0.6
 
 echo "[e2e] done. screenshots in $OUT"
 ls -1 "$OUT"
