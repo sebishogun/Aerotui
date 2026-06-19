@@ -16,6 +16,10 @@ All notable changes to AeroTUI are documented here. This project follows
   preview is a raw Kitty image that always wins z-order. The tutorial list is now
   suppressed while open, and the bottom tutorial banner is kept clear by shrinking
   the preview to sit above it.
+- **Saving a polar to the vault no longer fails with "object can not be cloned".**
+  `state.currentPolar` is a Solid store proxy, which `structuredClone` rejects; it
+  is now `unwrap()`-ed before being persisted. The same guard is applied to
+  airfoil selection.
 
 ## [0.2.3] - 2026-06-19
 

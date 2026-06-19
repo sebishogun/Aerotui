@@ -3,7 +3,7 @@
  * Using SolidJS store for reactive state management
  */
 
-import { createStore } from "solid-js/store";
+import { createStore, unwrap } from "solid-js/store";
 import { getAnalysisService } from "../../analysis";
 import { XfoilWrapper } from "../../analysis/xfoil/wrapper";
 import { exportAirfoilDat } from "../../core/airfoil";
@@ -250,7 +250,10 @@ export function selectAirfoil(airfoil: Airfoil | null): void {
 	// object in-place via mergeStoreNode. Without this, setState merges
 	// properties into the existing selectedAirfoil object, which corrupts
 	// shared references (e.g., the resource array in AirfoilBrowser).
-	setState("selectedAirfoil", airfoil ? structuredClone(airfoil) : null);
+	// unwrap() first: a Solid store proxy (e.g. an airfoil already held in state)
+	// can't be structuredClone'd ("object can not be cloned"); unwrap is a no-op
+	// for plain objects.
+	setState("selectedAirfoil", airfoil ? structuredClone(unwrap(airfoil)) : null);
 	// Clear previous results when selecting new airfoil
 	setState("currentResult", null);
 }
@@ -1072,7 +1075,7 @@ export async function runPolarAnalysis(): Promise<void> {
 					await initializeVault();
 				}
 				const vault = getVaultManager();
-				const stored = await vault.storePolar(polar, polar.airfoil.id, "");
+				const stored = await vault.storePolar(unwrap(polar), polar.airfoil.id, "");
 				setVaultState("storedPolars", [...vaultState.storedPolars, stored]);
 			} catch (err) {
 				/* auto-save to vault is best-effort — don't interrupt polar generation flow */
@@ -1207,7 +1210,7 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 			if (vaultState.autoSavePolars && vaultState.initialized) {
 				try {
 					const vault = getVaultManager();
-					const stored = await vault.storePolar(polar, polar.airfoil.id, "batch");
+					const stored = await vault.storePolar(unwrap(polar), polar.airfoil.id, "batch");
 					setVaultState("storedPolars", [...vaultState.storedPolars, stored]);
 				} catch (err) {
 					/* batch auto-save to vault is best-effort — don't interrupt batch analysis */
@@ -1504,7 +1507,7 @@ export async function savePolarToVault(
 
 	try {
 		const vault = getVaultManager();
-		const stored = await vault.storePolar(polar, polar.airfoil.id, notes);
+		const stored = await vault.storePolar(unwrap(polar), polar.airfoil.id, notes);
 
 		// Update local state
 		setVaultState("storedPolars", [...vaultState.storedPolars, stored]);
