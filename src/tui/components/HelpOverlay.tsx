@@ -86,6 +86,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "a", description: "Quick single-point analysis" },
 			{ key: "p", description: "Generate full polar" },
 			{ key: ". / ,", description: "Cycle preview: airfoil <-> polar/BL/Cp plots" },
+			{ key: "w", description: "Open current preview view in its own window" },
 			{ key: "c", description: "Toggle comparison view" },
 			{ key: "+ / =", description: "Add polar to comparison" },
 			{ key: "- / Backspace", description: "Remove selected polar" },
