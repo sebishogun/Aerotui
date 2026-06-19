@@ -13,6 +13,11 @@ All notable changes to AeroTUI are documented here. This project follows
   layer (Cf, shape factor H, δ*/θ), and the Cp distribution — each a crisp kitty
   image with gridlines, axis values, sub/superscript titles and a legend, built
   on a shared `renderGraphPaperPlot`. The active view is shown in the box title.
+- **Plot-view tab bar.** Above the preview, a header per view (airfoil + each
+  available plot — CL-α, drag, CM-α, L/D, Cf, H, δ*/θ, Cp) with the active one
+  highlighted, so every view reads at a glance instead of blind-cycling to find
+  one. Still navigated with `.` / `,`; only shown once there are plots to switch
+  between.
 - **Spawn a plot in its own window (`w`).** Any preview view (the airfoil or a
   plot) can be popped out as a PNG opened in your OS image viewer — cross-platform
   and compositor-agnostic (`xdg-open` / `open` / `start`), so plots can sit in
