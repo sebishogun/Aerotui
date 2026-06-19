@@ -298,7 +298,7 @@ export const POLAR_COLORS = [
 export function addPolarToComparison(polar?: Polar): boolean {
 	const p = polar ?? state.currentPolar;
 	if (!p) return false;
-	
+
 	// Check if already in comparison (by airfoil name + Re + source)
 	const exists = state.comparisonPolars.some(
 		(cp) =>
@@ -307,7 +307,7 @@ export function addPolarToComparison(polar?: Polar): boolean {
 			cp.source === p.source
 	);
 	if (exists) {
-		setStatusMessage(`${p.airfoil.name} already in comparison`);
+		setStatusMessage(`${p.airfoil.name} at Re=${p.Re} already in comparison`);
 		return false;
 	}
 	
@@ -316,8 +316,16 @@ export function addPolarToComparison(polar?: Polar): boolean {
 		setStatusMessage(`Max ${MAX_COMPARISON_POLARS} polars in comparison`);
 		return false;
 	}
-	
-	setState("comparisonPolars", [...state.comparisonPolars, p]);
+
+	// Store an independent snapshot, NOT the live state.currentPolar proxy.
+	// Otherwise every comparison entry shares the same Solid store node, so
+	// regenerating the polar (e.g. at a new Re) mutates the already-added entries
+	// in place — they all collapse to the latest polar and the dedup above then
+	// rejects further adds. This is what lets one airfoil be compared at several Re.
+	setState("comparisonPolars", [
+		...state.comparisonPolars,
+		structuredClone(unwrap(p)),
+	]);
 	setStatusMessage(`Added ${p.airfoil.name} to comparison (${state.comparisonPolars.length}/${MAX_COMPARISON_POLARS})`);
 	return true;
 }
