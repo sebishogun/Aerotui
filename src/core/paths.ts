@@ -49,3 +49,31 @@ export function getExportDir(): string {
 export function getDefaultVaultDir(): string {
 	return process.env.AEROTUI_VAULT || join(getDataDir(), "workspace");
 }
+
+/** True on Windows. Use this for any platform-specific branching. */
+export const isWindows = process.platform === "win32";
+
+/**
+ * Locate an executable cross-platform: first a PATH lookup (Bun.which, which
+ * resolves `.exe`/PATHEXT on Windows), then the given platform-specific
+ * candidate locations. Returns the resolved absolute path or null.
+ *
+ * This is the single place that decides "which path on which platform" so the
+ * rest of the code never hard-codes `/usr/bin/...` vs `C:\Program Files\...`.
+ */
+export function findExecutable(
+	name: string,
+	candidates: { win32?: string[]; posix?: string[] } = {},
+): string | null {
+	try {
+		const onPath = Bun.which(name) ?? (isWindows ? Bun.which(`${name}.exe`) : null);
+		if (onPath) return onPath;
+	} catch {
+		/* Bun.which unavailable — fall back to the candidate list */
+	}
+	const list = (isWindows ? candidates.win32 : candidates.posix) ?? [];
+	for (const p of list) {
+		if (existsSync(p)) return p;
+	}
+	return null;
+}

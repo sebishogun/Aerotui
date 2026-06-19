@@ -4,7 +4,10 @@
  */
 
 import { existsSync, unlinkSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 import { type Subprocess, spawn } from "bun";
+import { findExecutable, isWindows } from "../../core/paths";
 import { exportAirfoilDat } from "../../core/airfoil";
 import { parseAirfoilDat } from "../../core/airfoil";
 import type {
@@ -124,34 +127,27 @@ export class XfoilWrapper {
 	 * Find XFOIL binary in common locations
 	 */
 	private findXfoil(): string {
-		const locations = [
-			"xfoil",
-			"/usr/bin/xfoil",
-			"/usr/local/bin/xfoil",
-			"/opt/xfoil/bin/xfoil",
-			`${process.env.HOME}/.local/bin/xfoil`,
-		];
-
-		for (const loc of locations) {
-			try {
-				const result = Bun.spawnSync(["which", loc]);
-				if (result.exitCode === 0) {
-					return result.stdout.toString().trim() || loc;
-				}
-			} catch {
-				/* `which` failed for this location — try next one */
-			}
-		}
-
-		// Check if xfoil exists at common locations directly
-		for (const loc of locations) {
-			if (existsSync(loc)) {
-				return loc;
-			}
-		}
+		const found = findExecutable("xfoil", {
+			posix: [
+				"/usr/bin/xfoil",
+				"/usr/local/bin/xfoil",
+				"/opt/xfoil/bin/xfoil",
+				join(homedir(), ".local", "bin", "xfoil"),
+			],
+			win32: [
+				"C:\\Program Files\\XFOIL\\xfoil.exe",
+				"C:\\Program Files (x86)\\XFOIL\\xfoil.exe",
+				"C:\\xfoil\\xfoil.exe",
+				join(homedir(), "xfoil", "xfoil.exe"),
+				join(homedir(), "Desktop", "xfoil.exe"),
+			],
+		});
+		if (found) return found;
 
 		throw new Error(
-			"XFOIL not found. Install with: apt install xfoil (Linux) or brew install xfoil (macOS)",
+			isWindows
+				? "XFOIL not found. Put xfoil.exe on your PATH or in C:\\Program Files\\XFOIL."
+				: "XFOIL not found. Install with: apt install xfoil (Linux) or brew install xfoil (macOS).",
 		);
 	}
 
@@ -269,7 +265,7 @@ export class XfoilWrapper {
 				cmds.push(`LOAD ${airfoil}`);
 			}
 		} else {
-			const tempFile = `/tmp/xfoil_airfoil_${Date.now()}.dat`;
+			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}.dat`);
 			Bun.write(tempFile, exportAirfoilDat(airfoil));
 			cmds.push(`LOAD ${tempFile}`);
 		}
@@ -381,7 +377,7 @@ export class XfoilWrapper {
 				cmds.push(`LOAD ${airfoil}`);
 			}
 		} else {
-			const tempFile = `/tmp/xfoil_airfoil_${Date.now()}.dat`;
+			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}.dat`);
 			Bun.write(tempFile, exportAirfoilDat(airfoil));
 			cmds.push(`LOAD ${tempFile}`);
 		}
@@ -438,7 +434,7 @@ export class XfoilWrapper {
 				cmds.push(`LOAD ${airfoil}`);
 			}
 		} else {
-			const tempFile = `/tmp/xfoil_airfoil_${Date.now()}.dat`;
+			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}.dat`);
 			Bun.write(tempFile, exportAirfoilDat(airfoil));
 			cmds.push(`LOAD ${tempFile}`);
 		}
@@ -485,7 +481,7 @@ export class XfoilWrapper {
 		Re: number,
 		options: Partial<XfoilFlowConditions> = {},
 	): Promise<CpDistribution> {
-		const cpFile = `/tmp/xfoil_cp_${Date.now()}.txt`;
+		const cpFile = join(tmpdir(), `xfoil_cp_${Date.now()}.txt`);
 		const commands = this.buildCpCommands(airfoil, alpha, Re, options, cpFile);
 		await this.execute(commands);
 		return this.parseCpFile(cpFile, alpha, Re);
@@ -501,7 +497,7 @@ export class XfoilWrapper {
 		Re: number,
 		options: Partial<XfoilFlowConditions> = {},
 	): Promise<BoundaryLayerData> {
-		const dumpFile = `/tmp/xfoil_bl_${Date.now()}.txt`;
+		const dumpFile = join(tmpdir(), `xfoil_bl_${Date.now()}.txt`);
 		const commands = this.buildDumpCommands(
 			airfoil,
 			alpha,
@@ -547,7 +543,7 @@ export class XfoilWrapper {
 				cmds.push(`LOAD ${airfoil}`);
 			}
 		} else {
-			const tempFile = `/tmp/xfoil_airfoil_${Date.now()}.dat`;
+			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}.dat`);
 			Bun.write(tempFile, exportAirfoilDat(airfoil));
 			cmds.push(`LOAD ${tempFile}`);
 		}
@@ -836,7 +832,7 @@ export class XfoilWrapper {
 		Re: number,
 		options: MdesOptions = {},
 	): Promise<InverseDesignResult> {
-		const outputFile = `/tmp/xfoil_mdes_${Date.now()}.dat`;
+		const outputFile = join(tmpdir(), `xfoil_mdes_${Date.now()}.dat`);
 		const commands = this.buildMdesCommands(
 			airfoil,
 			targetCp,
@@ -899,7 +895,7 @@ export class XfoilWrapper {
 			throw new Error("QDES requires at least one segment to modify");
 		}
 
-		const outputFile = `/tmp/xfoil_qdes_${Date.now()}.dat`;
+		const outputFile = join(tmpdir(), `xfoil_qdes_${Date.now()}.dat`);
 		const commands = this.buildQdesCommands(
 			airfoil,
 			targetCp,
@@ -961,7 +957,7 @@ export class XfoilWrapper {
 				cmds.push(`LOAD ${airfoil}`);
 			}
 		} else {
-			const tempFile = `/tmp/xfoil_airfoil_${Date.now()}.dat`;
+			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}.dat`);
 			Bun.write(tempFile, exportAirfoilDat(airfoil));
 			cmds.push(`LOAD ${tempFile}`);
 		}
@@ -1022,7 +1018,7 @@ export class XfoilWrapper {
 				cmds.push(`LOAD ${airfoil}`);
 			}
 		} else {
-			const tempFile = `/tmp/xfoil_airfoil_${Date.now()}.dat`;
+			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}.dat`);
 			Bun.write(tempFile, exportAirfoilDat(airfoil));
 			cmds.push(`LOAD ${tempFile}`);
 		}
@@ -1173,7 +1169,7 @@ export class XfoilWrapper {
 			}
 		} else {
 			// Write airfoil to temp file
-			const tempFile = `/tmp/xfoil_airfoil_${Date.now()}.dat`;
+			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}.dat`);
 			Bun.write(tempFile, exportAirfoilDat(airfoil));
 			cmds.push(`LOAD ${tempFile}`);
 		}
@@ -1242,7 +1238,7 @@ export class XfoilWrapper {
 				cmds.push(`LOAD ${airfoil}`);
 			}
 		} else {
-			const tempFile = `/tmp/xfoil_airfoil_${Date.now()}.dat`;
+			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}.dat`);
 			Bun.write(tempFile, exportAirfoilDat(airfoil));
 			cmds.push(`LOAD ${tempFile}`);
 		}
@@ -1302,7 +1298,7 @@ export class XfoilWrapper {
 				cmds.push(`LOAD ${airfoil}`);
 			}
 		} else {
-			const tempFile = `/tmp/xfoil_airfoil_${Date.now()}.dat`;
+			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}.dat`);
 			Bun.write(tempFile, exportAirfoilDat(airfoil));
 			cmds.push(`LOAD ${tempFile}`);
 		}

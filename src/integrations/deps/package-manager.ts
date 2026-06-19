@@ -276,10 +276,18 @@ function detectAURHelper(): AURHelper {
 // =============================================================================
 
 /**
- * Check if a command exists in PATH
+ * Check if a command exists in PATH (cross-platform).
  */
 export function commandExists(cmd: string): boolean {
-	const result = spawnSync("which", [cmd], { encoding: "utf-8" });
+	// Bun.which resolves via PATH and handles PATHEXT (.exe/.cmd/.bat) on Windows.
+	try {
+		if (typeof Bun !== "undefined" && Bun.which(cmd)) return true;
+	} catch {
+		/* fall through to the shell finder */
+	}
+	// Fallback for non-Bun contexts: `where` on Windows, `which` elsewhere.
+	const finder = process.platform === "win32" ? "where" : "which";
+	const result = spawnSync(finder, [cmd], { encoding: "utf-8" });
 	return result.status === 0;
 }
 

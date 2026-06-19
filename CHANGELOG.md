@@ -47,6 +47,14 @@ All notable changes to AeroTUI are documented here. This project follows
   it.
 
 ### Changed
+- **Cross-platform paths + binary detection.** Runtime `process.platform` checks
+  now pick the right location per OS instead of assuming Linux. XFOIL / OpenVSP /
+  VSPAERO detection uses `Bun.which` plus platform-specific install dirs (including
+  `C:\Program Files\...` and `xfoil.exe` on Windows); `commandExists` uses `where`
+  on Windows and `which` elsewhere; Python resolves to `python3` or `python`; and
+  XFOIL's scratch files use the OS temp dir instead of `/tmp`. Centralised in
+  `core/paths.ts` (`findExecutable`, `isWindows`) so there's one place that decides
+  which path on which platform.
 - **Exports go to a clear, configurable folder.** The TUI export dialog used to
   write to a relative `exports/` (wherever you happened to launch from). It now
   writes to `~/.aerotui/exports` (override with `AEROTUI_OUTPUT_DIR`), shows the

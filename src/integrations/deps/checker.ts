@@ -8,7 +8,20 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
+import { findExecutable } from "../../core/paths";
 import { detectPlatform, commandExists, getMissingPackages, DEPENDENCY_GROUPS, type PlatformInfo } from "./package-manager";
+
+// PATH-lookup command for the current platform (`where` on Windows, `which`
+// elsewhere) — there is no `which` on Windows.
+const WHICH = process.platform === "win32" ? "where" : "which";
+
+// The Python interpreter command for this platform: `python3` on POSIX, `python`
+// on Windows — falling back to whichever is actually on PATH.
+function pythonCmd(): string {
+	if (commandExists("python3")) return "python3";
+	if (commandExists("python")) return "python";
+	return process.platform === "win32" ? "python" : "python3";
+}
 
 // =============================================================================
 // Types
@@ -53,44 +66,30 @@ export interface DependencyReport {
 // =============================================================================
 
 function checkXfoil(): DependencyStatus {
-	const paths = ["/usr/bin/xfoil", "/usr/local/bin/xfoil", join(homedir(), ".local/bin/xfoil"), "/opt/xfoil/bin/xfoil"];
-
-	for (const p of paths) {
-		if (existsSync(p)) {
-			return {
-				name: "xfoil",
-				displayName: "XFOIL",
-				installed: true,
-				path: p,
-				required: true,
-				category: "runtime",
-				description: "Panel method airfoil analysis",
-			};
-		}
-	}
-
-	// Try which
-	const which = spawnSync("which", ["xfoil"], { encoding: "utf-8" });
-	if (which.status === 0) {
-		return {
-			name: "xfoil",
-			displayName: "XFOIL",
-			installed: true,
-			path: which.stdout.trim(),
-			required: true,
-			category: "runtime",
-			description: "Panel method airfoil analysis",
-		};
-	}
-
-	return {
+	const found = findExecutable("xfoil", {
+		posix: [
+			"/usr/bin/xfoil",
+			"/usr/local/bin/xfoil",
+			"/opt/xfoil/bin/xfoil",
+			join(homedir(), ".local", "bin", "xfoil"),
+		],
+		win32: [
+			"C:\\Program Files\\XFOIL\\xfoil.exe",
+			"C:\\Program Files (x86)\\XFOIL\\xfoil.exe",
+			"C:\\xfoil\\xfoil.exe",
+			join(homedir(), "xfoil", "xfoil.exe"),
+		],
+	});
+	const status: DependencyStatus = {
 		name: "xfoil",
 		displayName: "XFOIL",
-		installed: false,
+		installed: !!found,
 		required: true,
 		category: "runtime",
 		description: "Panel method airfoil analysis",
 	};
+	if (found) status.path = found;
+	return status;
 }
 
 function checkXfonts(): DependencyStatus {
@@ -124,55 +123,48 @@ function checkXfonts(): DependencyStatus {
 }
 
 function checkOpenVSP(): DependencyStatus {
-	const paths = ["/usr/bin/vsp", "/usr/local/bin/vsp", join(homedir(), ".local/bin/vsp"), "/opt/OpenVSP/vsp"];
-
-	for (const p of paths) {
-		if (existsSync(p)) {
-			// Try to get version
-			const version = spawnSync(p, ["--version"], { encoding: "utf-8", timeout: 5000 });
-			const ver = version.status === 0 ? version.stdout.trim().split("\n")[0] : undefined;
-
-			return {
-				name: "openvsp",
-				displayName: "OpenVSP",
-				installed: true,
-				version: ver,
-				path: p,
-				required: false,
-				category: "runtime",
-				description: "3D parametric aircraft geometry",
-			};
-		}
-	}
-
-	const which = spawnSync("which", ["vsp"], { encoding: "utf-8" });
-	if (which.status === 0) {
-		return {
-			name: "openvsp",
-			displayName: "OpenVSP",
-			installed: true,
-			path: which.stdout.trim(),
-			required: false,
-			category: "runtime",
-			description: "3D parametric aircraft geometry",
-		};
-	}
-
-	return {
+	const found = findExecutable("vsp", {
+		posix: [
+			"/usr/bin/vsp",
+			"/usr/local/bin/vsp",
+			"/opt/OpenVSP/vsp",
+			join(homedir(), ".local", "bin", "vsp"),
+		],
+		win32: [
+			"C:\\Program Files\\OpenVSP\\vsp.exe",
+			join(homedir(), "OpenVSP", "vsp.exe"),
+		],
+	});
+	const status: DependencyStatus = {
 		name: "openvsp",
 		displayName: "OpenVSP",
-		installed: false,
+		installed: !!found,
 		required: false,
 		category: "runtime",
 		description: "3D parametric aircraft geometry",
 	};
+	if (found) {
+		status.path = found;
+		const version = spawnSync(found, ["--version"], {
+			encoding: "utf-8",
+			timeout: 5000,
+		});
+		if (version.status === 0) {
+			status.version = version.stdout.trim().split("\n")[0];
+		}
+	}
+	return status;
 }
 
 function checkOpenVSPPythonApi(): DependencyStatus {
-	const pythonCheck = spawnSync("python3", ["-c", "import openvsp; print(openvsp.GetVSPVersion())"], {
-		encoding: "utf-8",
-		timeout: 10000,
-	});
+	const pythonCheck = spawnSync(
+		pythonCmd(),
+		["-c", "import openvsp; print(openvsp.GetVSPVersion())"],
+		{
+			encoding: "utf-8",
+			timeout: 10000,
+		},
+	);
 
 	if (pythonCheck.status === 0) {
 		return {
@@ -197,31 +189,32 @@ function checkOpenVSPPythonApi(): DependencyStatus {
 }
 
 function checkVspaero(): DependencyStatus {
-	const which = spawnSync("which", ["vspaero"], { encoding: "utf-8" });
-	if (which.status === 0) {
-		return {
-			name: "vspaero",
-			displayName: "VSPAERO",
-			installed: true,
-			path: which.stdout.trim(),
-			required: false,
-			category: "runtime",
-			description: "Vortex lattice aerodynamic solver",
-		};
-	}
-
-	return {
+	const found = findExecutable("vspaero", {
+		posix: [
+			"/usr/bin/vspaero",
+			"/usr/local/bin/vspaero",
+			"/opt/OpenVSP/vspaero",
+			join(homedir(), ".local", "bin", "vspaero"),
+		],
+		win32: [
+			"C:\\Program Files\\OpenVSP\\vspaero.exe",
+			join(homedir(), "OpenVSP", "vspaero.exe"),
+		],
+	});
+	const status: DependencyStatus = {
 		name: "vspaero",
 		displayName: "VSPAERO",
-		installed: false,
+		installed: !!found,
 		required: false,
 		category: "runtime",
 		description: "Vortex lattice aerodynamic solver",
 	};
+	if (found) status.path = found;
+	return status;
 }
 
 function checkVspscript(): DependencyStatus {
-	const which = spawnSync("which", ["vspscript"], { encoding: "utf-8" });
+	const which = spawnSync(WHICH, ["vspscript"], { encoding: "utf-8" });
 	if (which.status === 0) {
 		return {
 			name: "vspscript",
@@ -245,7 +238,7 @@ function checkVspscript(): DependencyStatus {
 }
 
 function checkCmake(): DependencyStatus {
-	const which = spawnSync("which", ["cmake"], { encoding: "utf-8" });
+	const which = spawnSync(WHICH, ["cmake"], { encoding: "utf-8" });
 	if (which.status === 0) {
 		const version = spawnSync("cmake", ["--version"], { encoding: "utf-8" });
 		const verMatch = version.stdout.match(/cmake version ([\d.]+)/);
@@ -273,7 +266,7 @@ function checkCmake(): DependencyStatus {
 }
 
 function checkSwig(): DependencyStatus {
-	const which = spawnSync("which", ["swig"], { encoding: "utf-8" });
+	const which = spawnSync(WHICH, ["swig"], { encoding: "utf-8" });
 	if (which.status === 0) {
 		const version = spawnSync("swig", ["-version"], { encoding: "utf-8" });
 		const verMatch = version.stdout.match(/SWIG Version ([\d.]+)/);
@@ -301,35 +294,30 @@ function checkSwig(): DependencyStatus {
 }
 
 function checkPython(): DependencyStatus {
-	const which = spawnSync("which", ["python3"], { encoding: "utf-8" });
-	if (which.status === 0) {
-		const version = spawnSync("python3", ["--version"], { encoding: "utf-8" });
-		const verMatch = version.stdout.match(/Python ([\d.]+)/);
-
-		return {
-			name: "python",
-			displayName: "Python 3",
-			installed: true,
-			version: verMatch ? verMatch[1] : undefined,
-			path: which.stdout.trim(),
-			required: true,
-			category: "runtime",
-			description: "Python interpreter",
-		};
-	}
-
-	return {
+	const cmd = pythonCmd();
+	const found = findExecutable(cmd);
+	const status: DependencyStatus = {
 		name: "python",
 		displayName: "Python 3",
-		installed: false,
+		installed: !!found,
 		required: true,
 		category: "runtime",
 		description: "Python interpreter",
 	};
+	if (found) {
+		status.path = found;
+		const version = spawnSync(cmd, ["--version"], { encoding: "utf-8" });
+		// Older Python prints --version to stderr, newer to stdout — check both.
+		const verMatch = `${version.stdout ?? ""}${version.stderr ?? ""}`.match(
+			/Python ([\d.]+)/,
+		);
+		if (verMatch) status.version = verMatch[1];
+	}
+	return status;
 }
 
 function checkDocker(): DependencyStatus {
-	const which = spawnSync("which", ["docker"], { encoding: "utf-8" });
+	const which = spawnSync(WHICH, ["docker"], { encoding: "utf-8" });
 	if (which.status === 0) {
 		const version = spawnSync("docker", ["--version"], { encoding: "utf-8" });
 		const verMatch = version.stdout.match(/Docker version ([\d.]+)/);
@@ -357,7 +345,7 @@ function checkDocker(): DependencyStatus {
 }
 
 function checkPodman(): DependencyStatus {
-	const which = spawnSync("which", ["podman"], { encoding: "utf-8" });
+	const which = spawnSync(WHICH, ["podman"], { encoding: "utf-8" });
 	if (which.status === 0) {
 		const version = spawnSync("podman", ["--version"], { encoding: "utf-8" });
 		const verMatch = version.stdout.match(/podman version ([\d.]+)/);
