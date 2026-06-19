@@ -868,40 +868,71 @@ export function renderKittyPositioned(
 		rows,
 	} = options;
 
-	// Render to pixel buffer
 	const buf = renderAirfoilToBuffer(coords, { ...options, width, height });
-	const base64 = Buffer.from(buf.data).toString('base64');
+	return bufferToPositionedKitty(buf, row, col, zIndex, imageId, cols, rows);
+}
 
-	// Cursor control sequences
-	const saveCursor = '\x1b[s';
+/** Wrap an already-rendered pixel buffer into a positioned kitty image escape. */
+function bufferToPositionedKitty(
+	buf: PixelBuffer,
+	row: number,
+	col: number,
+	zIndex: number,
+	imageId: number,
+	cols?: number,
+	rows?: number,
+): string {
+	const base64 = Buffer.from(buf.data).toString("base64");
+	const saveCursor = "\x1b[s";
 	const moveCursor = `\x1b[${row};${col}H`;
-	const restoreCursor = '\x1b[u';
-
-	// Encode image with z-index for layering
+	const restoreCursor = "\x1b[u";
 	const chunks: string[] = [];
 	const CHUNK_SIZE = 4096;
-
 	for (let i = 0; i < base64.length; i += CHUNK_SIZE) {
 		const chunk = base64.slice(i, i + CHUNK_SIZE);
 		const isLast = i + CHUNK_SIZE >= base64.length;
-
 		if (i === 0) {
-			// a=T = transmit and display
-			// f=32 = RGBA format
-			// z = z-index (positive = above text)
-			// t=d = direct transmission
+			// a=T transmit+display, f=32 RGBA, t=d direct, z z-index (above text),
+			// c=/r= size in cells so kitty scales the image to the box.
 			let ctrl = `a=T,f=32,t=d,s=${buf.width},v=${buf.height},i=${imageId},z=${zIndex}`;
-			// Size the placement in cells so kitty scales the image to the box,
-			// regardless of (unreliable) cell-pixel detection.
 			if (cols && rows) ctrl += `,c=${cols},r=${rows}`;
-			if (!isLast) ctrl += ',m=1';
+			if (!isLast) ctrl += ",m=1";
 			chunks.push(`\x1b_G${ctrl};${chunk}\x1b\\`);
 		} else {
-			chunks.push(`\x1b_G${isLast ? 'm=0' : 'm=1'};${chunk}\x1b\\`);
+			chunks.push(`\x1b_G${isLast ? "m=0" : "m=1"};${chunk}\x1b\\`);
 		}
 	}
+	return saveCursor + moveCursor + chunks.join("") + restoreCursor;
+}
 
-	return saveCursor + moveCursor + chunks.join('') + restoreCursor;
+/** Options to place a standalone graph-paper plot as a kitty image. */
+export interface PositionedPlotOptions extends KittyPlotOptions {
+	row: number;
+	col: number;
+	cols?: number;
+	rows?: number;
+	zIndex?: number;
+	imageId?: number;
+}
+
+/**
+ * Render plot series to a positioned kitty image — the TUI bridge for standalone
+ * polar/BL/Cp plot views. Mirrors {@link renderKittyPositioned} but for plots.
+ */
+export function renderPlotKittyPositioned(
+	series: PlotSeries[],
+	options: PositionedPlotOptions,
+): string {
+	const {
+		row,
+		col,
+		cols,
+		rows,
+		zIndex = 0,
+		imageId = Date.now() % 65535,
+	} = options;
+	const buf = renderPlotToBuffer(series, options);
+	return bufferToPositionedKitty(buf, row, col, zIndex, imageId, cols, rows);
 }
 
 /**
