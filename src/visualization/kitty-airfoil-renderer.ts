@@ -329,66 +329,227 @@ export function deleteAllKittyImages(): string {
 // Airfoil Rendering
 // =============================================================================
 
+// 3x5 bitmap font — just what the chart labels need: digits, `.` `-` `/`, and a
+// few caps for the legend / axis title. Each glyph is 5 rows of 3 bits (MSB left).
+const FONT3x5: Record<string, number[]> = {
+	"0": [0b111, 0b101, 0b101, 0b101, 0b111],
+	"1": [0b010, 0b110, 0b010, 0b010, 0b111],
+	"2": [0b111, 0b001, 0b111, 0b100, 0b111],
+	"3": [0b111, 0b001, 0b111, 0b001, 0b111],
+	"4": [0b101, 0b101, 0b111, 0b001, 0b001],
+	"5": [0b111, 0b100, 0b111, 0b001, 0b111],
+	"6": [0b111, 0b100, 0b111, 0b101, 0b111],
+	"7": [0b111, 0b001, 0b010, 0b010, 0b010],
+	"8": [0b111, 0b101, 0b111, 0b101, 0b111],
+	"9": [0b111, 0b101, 0b111, 0b001, 0b111],
+	".": [0b000, 0b000, 0b000, 0b000, 0b010],
+	"-": [0b000, 0b000, 0b111, 0b000, 0b000],
+	"/": [0b001, 0b001, 0b010, 0b100, 0b100],
+	C: [0b111, 0b100, 0b100, 0b100, 0b111],
+	P: [0b111, 0b101, 0b111, 0b100, 0b100],
+	X: [0b101, 0b101, 0b010, 0b101, 0b101],
+	U: [0b101, 0b101, 0b101, 0b101, 0b111],
+	L: [0b100, 0b100, 0b100, 0b100, 0b111],
+	O: [0b111, 0b101, 0b101, 0b101, 0b111],
+	D: [0b110, 0b101, 0b101, 0b101, 0b110],
+	M: [0b101, 0b111, 0b111, 0b101, 0b101],
+	p: [0b110, 0b101, 0b110, 0b100, 0b100],
+	l: [0b110, 0b010, 0b010, 0b010, 0b111],
+};
+
+/** Draw a short string with the 3x5 font; each font-pixel is `scale` px square. */
+function drawText(
+	buf: PixelBuffer,
+	text: string,
+	x: number,
+	y: number,
+	scale: number,
+	r: number,
+	g: number,
+	b: number,
+): void {
+	let cx = Math.round(x);
+	const top = Math.round(y);
+	for (const ch of text) {
+		const glyph = FONT3x5[ch] ?? FONT3x5[ch.toUpperCase()];
+		if (glyph) {
+			for (let row = 0; row < 5; row++) {
+				for (let col = 0; col < 3; col++) {
+					if (glyph[row] & (1 << (2 - col))) {
+						for (let dy = 0; dy < scale; dy++) {
+							for (let dx = 0; dx < scale; dx++) {
+								buf.blendPixel(
+									cx + col * scale + dx,
+									top + row * scale + dy,
+									r,
+									g,
+									b,
+									255,
+								);
+							}
+						}
+					}
+				}
+			}
+		}
+		cx += 4 * scale; // 3 wide + 1 spacing
+	}
+}
+
 /**
- * Draw an XFOIL-style -Cp distribution into the top portion of the buffer
- * (suction up): the upper surface in cyan, the lower in orange, with a dashed
- * Cp=0 reference line. `afTop` is where the airfoil band begins; the Cp plot
- * fills the space above it.
+ * Like drawText but with simple sub/superscript markup: `_x` draws `x` smaller
+ * and lowered (subscript), `^x` smaller and raised (superscript). So "C_p" reads
+ * as a proper C with a subscript p — not inline "Cp".
+ */
+function drawLabel(
+	buf: PixelBuffer,
+	text: string,
+	x: number,
+	y: number,
+	scale: number,
+	r: number,
+	g: number,
+	b: number,
+): number {
+	const sub = Math.max(1, scale - 1);
+	let cx = Math.round(x);
+	for (let i = 0; i < text.length; i++) {
+		const ch = text[i];
+		if ((ch === "_" || ch === "^") && i + 1 < text.length) {
+			const c = text[i + 1];
+			i++;
+			// subscript drops below the baseline; superscript rides above the top.
+			const yy =
+				ch === "_" ? y + (5 * scale - 5 * sub) + scale : y - sub;
+			drawText(buf, c, cx, yy, sub, r, g, b);
+			cx += 4 * sub;
+		} else {
+			drawText(buf, ch, cx, y, scale, r, g, b);
+			cx += 4 * scale;
+		}
+	}
+	return cx; // x after the label, so callers can place a unit/suffix
+}
+
+function drawHLine(
+	buf: PixelBuffer,
+	x0: number,
+	x1: number,
+	y: number,
+	r: number,
+	g: number,
+	b: number,
+	a: number,
+): void {
+	const yy = Math.round(y);
+	for (let x = Math.round(x0); x <= Math.round(x1); x++)
+		buf.blendPixel(x, yy, r, g, b, a);
+}
+
+function drawVLine(
+	buf: PixelBuffer,
+	x: number,
+	y0: number,
+	y1: number,
+	r: number,
+	g: number,
+	b: number,
+	a: number,
+): void {
+	const xx = Math.round(x);
+	for (let y = Math.round(y0); y <= Math.round(y1); y++)
+		buf.blendPixel(xx, y, r, g, b, a);
+}
+
+/** A "nice" round step (1/2/5 × 10^n) for ~`target` ticks across `range`. */
+function niceStep(range: number, target: number): number {
+	if (range <= 0) return 1;
+	const rough = range / target;
+	const mag = 10 ** Math.floor(Math.log10(rough));
+	const norm = rough / mag;
+	return (norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10) * mag;
+}
+
+/**
+ * Draw an XFOIL-style -Cp distribution into the top of the buffer (suction up),
+ * graph-paper style: faint grid, axis values, a Cp=0 line and a small legend.
+ * Upper surface cyan, lower orange. Shares the same left edge + width as the
+ * airfoil so the x/c axes line up. `afTop` is where the airfoil band begins.
  */
 function drawCpOverlay(
 	buf: PixelBuffer,
 	cp: CpDistribution,
-	width: number,
-	marginX: number,
+	leftMargin: number,
 	plotWidth: number,
 	minX: number,
 	xSpan: number,
 	afTop: number,
 ): void {
-	const cpTop = buf.height * 0.06;
-	const cpBot = afTop - buf.height * 0.04;
-	const cpPlotH = cpBot - cpTop;
-	if (cpPlotH <= 4) return;
+	const cpTop = buf.height * 0.07;
+	const cpBot = afTop - 12;
+	if (cpBot - cpTop <= 12) return;
+	const plotRight = leftMargin + plotWidth;
 
 	const xToPx = (x: number): number =>
-		marginX + ((x - minX) / xSpan) * plotWidth;
+		leftMargin + ((x - minX) / xSpan) * plotWidth;
 
 	const all = [...cp.cpUpper, ...cp.cpLower].filter((v) => Number.isFinite(v));
 	if (all.length < 2) return;
-	// We plot -Cp, so the value range is [-max(Cp), -min(Cp)]; pad it a touch.
-	const negMin = -Math.max(...all);
-	const negMax = -Math.min(...all);
-	const pad = (negMax - negMin) * 0.1 || 0.2;
-	const lo = negMin - pad;
-	const hi = negMax + pad;
-	const cpToPy = (cpVal: number): number =>
-		cpBot - ((-cpVal - lo) / (hi - lo)) * cpPlotH;
+	// We plot -Cp (suction up); range [-max(Cp), -min(Cp)], padded.
+	const lo = -Math.max(...all) - (Math.max(...all) - Math.min(...all)) * 0.08;
+	const hi = -Math.min(...all) + (Math.max(...all) - Math.min(...all)) * 0.08;
+	const span = hi - lo || 1;
+	const yToPy = (negCp: number): number =>
+		cpBot - ((negCp - lo) / span) * (cpBot - cpTop);
 
-	// Cp = 0 reference line.
-	const zeroPy = cpToPy(0);
-	if (zeroPy >= cpTop && zeroPy <= cpBot) {
-		drawDashedLine(buf, marginX, zeroPy, width - marginX, zeroPy, 80, 80, 90, 6, 4);
+	const grid = [40, 44, 58];
+	const axisC = [110, 116, 134];
+	const lblC = [150, 156, 176];
+
+	// Vertical grid + x/c labels.
+	for (const xt of [0, 0.25, 0.5, 0.75, 1.0]) {
+		const px = xToPx(xt);
+		drawVLine(buf, px, cpTop, cpBot, grid[0], grid[1], grid[2], 180);
+		if (xt === 0 || xt === 0.5 || xt === 1)
+			drawText(buf, xt.toFixed(1), px - 5, cpBot + 3, 2, lblC[0], lblC[1], lblC[2]);
 	}
 
+	// Horizontal grid + -Cp value labels at nice steps.
+	const step = niceStep(span, 5);
+	for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) {
+		const py = yToPy(v);
+		if (py < cpTop - 0.5 || py > cpBot + 0.5) continue;
+		drawHLine(buf, leftMargin, plotRight, py, grid[0], grid[1], grid[2], 180);
+		const label = Math.abs(v) < 1e-9 ? "0" : v.toFixed(1);
+		drawText(buf, label, 1, py - 5, 2, lblC[0], lblC[1], lblC[2]);
+	}
+
+	// Axis frame (left edge) + Cp=0 line, brighter.
+	drawVLine(buf, leftMargin, cpTop, cpBot, axisC[0], axisC[1], axisC[2], 255);
+	const zeroPy = yToPy(0);
+	if (zeroPy >= cpTop && zeroPy <= cpBot)
+		drawHLine(buf, leftMargin, plotRight, zeroPy, axisC[0], axisC[1], axisC[2], 230);
+
+	// -Cp curves.
 	const drawCurve = (cpArr: number[], hex: string): void => {
 		const [r, g, b] = hexToRgba(hex);
 		for (let i = 0; i < cp.x.length - 1 && i < cpArr.length - 1; i++) {
 			if (!Number.isFinite(cpArr[i]) || !Number.isFinite(cpArr[i + 1])) continue;
-			drawLineAA(
-				buf,
-				xToPx(cp.x[i]),
-				cpToPy(cpArr[i]),
-				xToPx(cp.x[i + 1]),
-				cpToPy(cpArr[i + 1]),
-				r,
-				g,
-				b,
-				2,
-			);
+			drawLineAA(buf, xToPx(cp.x[i]), yToPy(-cpArr[i]), xToPx(cp.x[i + 1]), yToPy(-cpArr[i + 1]), r, g, b, 2);
 		}
 	};
-	drawCurve(cp.cpUpper, "#00d0ff"); // upper surface (suction) — cyan
-	drawCurve(cp.cpLower, "#ff9030"); // lower surface (pressure) — orange
+	drawCurve(cp.cpUpper, "#00d0ff"); // upper surface (suction)
+	drawCurve(cp.cpLower, "#ff9030"); // lower surface (pressure)
+
+	// Axis title (top-left) + legend (top-right).
+	drawLabel(buf, "-C_p", 1, cpTop - 1, 2, lblC[0], lblC[1], lblC[2]);
+	const [cR, cG, cB] = hexToRgba("#00d0ff");
+	const [oR, oG, oB] = hexToRgba("#ff9030");
+	const lx = plotRight - 40;
+	drawHLine(buf, lx, lx + 9, cpTop + 4, cR, cG, cB, 255);
+	drawText(buf, "UP", lx + 12, cpTop + 1, 2, cR, cG, cB);
+	drawHLine(buf, lx, lx + 9, cpTop + 14, oR, oG, oB, 255);
+	drawText(buf, "LO", lx + 12, cpTop + 11, 2, oR, oG, oB);
 }
 
 function renderAirfoilToBuffer(
@@ -421,14 +582,15 @@ function renderAirfoilToBuffer(
 	const xSpan = maxX - minX || 1;
 	const ySpan = maxY - minY || 0.1;
 
-	const marginX = width * 0.03;
 	const marginY = height * 0.04;
-	const plotWidth = width - 2 * marginX;
 
-	// With a Cp overlay the airfoil sits in a band at the bottom so the -Cp curves
-	// get the top of the frame; otherwise it's centred in the whole frame.
+	// With a Cp overlay, leave a left gutter for the -Cp value labels and push the
+	// airfoil into a band at the bottom so the -Cp curves get the top of the frame.
 	const hasCp = !!cp && cp.x.length > 1 && cp.cpUpper.length > 1;
-	const afTop = hasCp ? height * 0.63 : marginY;
+	const leftMargin = width * 0.03 + (hasCp ? Math.round(width * 0.085) : 0);
+	const rightMargin = width * 0.03;
+	const plotWidth = width - leftMargin - rightMargin;
+	const afTop = hasCp ? height * 0.66 : marginY;
 	const afBot = height - marginY;
 	const afPlotHeight = afBot - afTop;
 
@@ -445,14 +607,14 @@ function renderAirfoilToBuffer(
 	const offsetY = afTop + (afPlotHeight - drawnHeight) / 2;
 
 	const toPixel = (ax: number, ay: number): [number, number] => {
-		const px = marginX + (ax - minX) * scaleX;
+		const px = leftMargin + (ax - minX) * scaleX;
 		const py = offsetY + (maxY - ay) * scaleY;
 		return [px, py];
 	};
 
 	// -Cp curves first (behind the airfoil line), in the top region.
 	if (hasCp && cp) {
-		drawCpOverlay(buf, cp, width, marginX, plotWidth, minX, xSpan, afTop);
+		drawCpOverlay(buf, cp, leftMargin, plotWidth, minX, xSpan, afTop);
 	}
 
 	if (showChord) {
