@@ -35,6 +35,8 @@ import {
 	closeCommandMode,
 	closeGlobalSearch,
 	openGlobalSearch,
+	openTutorialList,
+	closeTutorialList,
 	closeExport,
 	closeHelp,
 	closeSettings,
@@ -1065,7 +1067,6 @@ function getTabContent(tabId: TabId) {
 
 export function App() {
 	const renderer = useRenderer();
-	const [tutorialListOpen, setTutorialListOpen] = createSignal(false);
 
 	onMount(() => {
 		// Set up renderer options
@@ -1076,8 +1077,8 @@ export function App() {
 	useKeyboard((key) => {
 		// Handle escape to close overlays
 		if (key.name === "escape") {
-			if (tutorialListOpen()) {
-				setTutorialListOpen(false);
+			if (state.tutorialListOpen) {
+				closeTutorialList();
 				return;
 			}
 			if (isTutorialActive()) {
@@ -1111,7 +1112,7 @@ export function App() {
 			state.settingsOpen ||
 			state.exportOpen ||
 			state.globalSearchOpen ||
-			tutorialListOpen()
+			state.tutorialListOpen
 		) {
 			return;
 		}
@@ -1237,7 +1238,7 @@ export function App() {
 			// Tutorial selector
 			case "t":
 				if (!key.ctrl && !key.shift) {
-					setTutorialListOpen(true);
+					openTutorialList();
 				}
 				break;
 
@@ -1441,13 +1442,13 @@ export function App() {
 			</Show>
 			{/* Tutorial overlays */}
 			<TutorialOverlay />
-			<Show when={tutorialListOpen()}>
+			<Show when={state.tutorialListOpen}>
 				<TutorialList
 					onSelect={(tutorialId) => {
-						setTutorialListOpen(false);
+						closeTutorialList();
 						startTutorial(tutorialId);
 					}}
-					onClose={() => setTutorialListOpen(false)}
+					onClose={closeTutorialList}
 				/>
 			</Show>
 		</>

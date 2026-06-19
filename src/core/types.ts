@@ -508,6 +508,8 @@ export interface AppState {
 	commandModeOpen: boolean;
 	/** Global fuzzy search (Ctrl+F) overlay open */
 	globalSearchOpen: boolean;
+	/** Tutorial selector list (t) overlay open */
+	tutorialListOpen: boolean;
 	/** Tab key handled locally (blocks global tab navigation) */
 	tabKeyLocal: boolean;
 

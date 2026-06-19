@@ -12,7 +12,7 @@ import {
 	createSignal,
 	onCleanup,
 } from "solid-js";
-import { isTutorialActive } from "../../tutorials/store";
+import { isTutorialActive, tutorialState } from "../../tutorials/store";
 import { renderAirfoil } from "../../visualization/airfoil-renderer";
 import { renderCpChart } from "../../visualization/ascii-charts";
 import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
@@ -148,7 +148,33 @@ function AirfoilPreview() {
 		const contentCol = placement.col;
 		const contentRow = placement.row;
 		const contentWidthCells = placement.cols;
-		const contentHeightCells = placement.rows;
+		let contentHeightCells = placement.rows;
+
+		// The tutorial banner is an absolute box pinned to the bottom 16 rows
+		// (bottom:2 + height:14). The kitty image is a raw terminal write and
+		// always wins z-order, so if the preview extends into those rows it covers
+		// the tutorial text. Shrink the image to sit above the banner (rather than
+		// hiding it) so the preview still shows during the guided tour.
+		if (tutorialState.activeTutorial && tutorialState.overlayVisible) {
+			const maxBottom = renderer.height - 16 - 1; // 1-row gap above the banner
+			if (contentRow + contentHeightCells > maxBottom) {
+				contentHeightCells = maxBottom - contentRow;
+			}
+		}
+
+		// Too little room left above the banner to draw a sensible airfoil — clear
+		// the image rather than squash it into a sliver.
+		if (contentHeightCells < 4) {
+			if (kittyWriteTimer) {
+				clearTimeout(kittyWriteTimer);
+				kittyWriteTimer = undefined;
+			}
+			if (activeKittyPreviewImageId !== null) {
+				writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
+				activeKittyPreviewImageId = null;
+			}
+			return;
+		}
 
 		// Pixel buffer keeps a ~2:1 cell aspect; kitty c=/r= then scales it to the
 		// box, so the fill is independent of (unreliable) cell-pixel detection.

@@ -49,7 +49,7 @@ import type {
 import type { ModificationType } from "../../core/workspace";
 import { getAirfoilByIdAsync } from "../../data/airfoil-database";
 import type { OptimizationCandidate } from "../../optimization";
-import { isTutorialActive } from "../../tutorials/store";
+import { isTutorialActive, tutorialState } from "../../tutorials/store";
 import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
 import {
 	deleteKittyImage,
@@ -1967,7 +1967,31 @@ function DesignPreviewPanel(props: {
 		const contentCol = placement.col;
 		const contentRow = placement.row;
 		const contentWidthCells = placement.cols;
-		const contentHeightCells = placement.rows;
+		let contentHeightCells = placement.rows;
+
+		// Keep the image above the tutorial banner (an absolute box pinned to the
+		// bottom 16 rows) so the raw kitty write doesn't cover the tutorial text —
+		// same as the Airfoils tab. Shrink rather than hide during the tour.
+		if (tutorialState.activeTutorial && tutorialState.overlayVisible) {
+			const maxBottom = renderer.height - 16 - 1; // 1-row gap above the banner
+			if (contentRow + contentHeightCells > maxBottom) {
+				contentHeightCells = maxBottom - contentRow;
+			}
+		}
+
+		// Too little room left above the banner to draw a sensible airfoil — clear
+		// rather than squash it into a sliver.
+		if (contentHeightCells < 4) {
+			if (kittyWriteTimer) {
+				clearTimeout(kittyWriteTimer);
+				kittyWriteTimer = undefined;
+			}
+			if (activeKittyPreviewImageId !== null) {
+				writeTerminalRaw(renderer, deleteKittyImage(activeKittyPreviewImageId));
+				activeKittyPreviewImageId = null;
+			}
+			return;
+		}
 
 		// Size in cells (kitty c=/r=) so the preview fills its box regardless of
 		// cell-pixel detection (unreliable / often null). Nominal 2:1 cell aspect.
