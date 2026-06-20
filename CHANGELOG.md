@@ -7,6 +7,13 @@ All notable changes to AeroTUI are documented here. This project follows
 ## [Unreleased]
 
 ### Added
+- **Native in-terminal git diff + hunk (Git tab).** Press `d` to render the
+  working-tree diff *inside* AeroTUI — colourised (adds green, dels red, hunks
+  cyan), scrollable, `Esc` to close — with no subprocess taking over the terminal,
+  so none of lazygit's redraw glitches. The old lazygit shell-out is replaced by
+  `hunk` (a review-first diff viewer built on the same OpenTUI stack) on `g` when
+  installed (`npm i -g hunkdiff`). New `docs/guides/GIT.md` explains what git is,
+  the Git-tab keys, the CLI essentials, remotes/GitHub, `jj`, and tutorial links.
 - **Save graphs per-project (`Shift+S`).** The current preview/plot is written as a
   timestamped PNG under the project vault (`<vault>/plots/`), kept (never
   overwritten) so graphs accumulate per-project and can be recovered. `w` still

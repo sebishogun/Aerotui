@@ -164,7 +164,8 @@ const KEYBINDINGS: KeybindingGroup[] = [
 	{
 		title: "Git Tab",
 		bindings: [
-			{ key: "g", description: "Launch lazygit" },
+			{ key: "d", description: "View the working-tree diff in-terminal (Esc to close)" },
+			{ key: "g", description: "Launch hunk diff reviewer (if installed)" },
 			{ key: "i", description: "Initialise a git repo" },
 			{ key: "r", description: "Refresh git status" },
 		],
