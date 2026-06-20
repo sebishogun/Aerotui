@@ -4,7 +4,14 @@
  * separately via scripts/dev/*-preview.ts PNG dumps; these guard the contracts.)
  */
 import { describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { generateNACA4 } from "../../core/airfoil";
+import {
+	getSavedPlotsDir,
+	savePlotToProject,
+} from "../../visualization/plot-window";
 import {
 	renderCpVectorsKittyPositioned,
 	renderCpVectorsToBuffer,
@@ -233,5 +240,25 @@ describe("inverse + extended BL adapters", () => {
 		expect(s.series[0].label).toBe("t/c");
 		expect(s.series[1].label).toBe("camber");
 		expect(Math.max(...s.series[0].y)).toBeGreaterThan(0.03); // ~6% half-thickness
+	});
+});
+
+describe("savePlotToProject", () => {
+	test("writes a timestamped PNG under the project vault and returns its path", async () => {
+		const prev = process.env.AEROTUI_VAULT;
+		process.env.AEROTUI_VAULT = join(tmpdir(), `aerotui-test-vault-${process.pid}`);
+		try {
+			const buf = renderPlotToBuffer(SERIES, { width: 80, height: 60 });
+			const p = await savePlotToProject(buf, "NACA 2412 / cl-alpha");
+			expect(p.startsWith(getSavedPlotsDir())).toBe(true);
+			expect(p).toMatch(/naca-2412-cl-alpha-\d{4}-\d{2}-\d{2}T[\d-]+\.png$/);
+			expect(existsSync(p)).toBe(true);
+			// PNG magic bytes — it really is an image, not an empty file.
+			const magic = Array.from(readFileSync(p).subarray(0, 4));
+			expect(magic).toEqual([0x89, 0x50, 0x4e, 0x47]);
+		} finally {
+			if (prev === undefined) delete process.env.AEROTUI_VAULT;
+			else process.env.AEROTUI_VAULT = prev;
+		}
 	});
 });

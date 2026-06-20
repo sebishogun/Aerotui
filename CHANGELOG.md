@@ -7,6 +7,10 @@ All notable changes to AeroTUI are documented here. This project follows
 ## [Unreleased]
 
 ### Added
+- **Save graphs per-project (`Shift+S`).** The current preview/plot is written as a
+  timestamped PNG under the project vault (`<vault>/plots/`), kept (never
+  overwritten) so graphs accumulate per-project and can be recovered. `w` still
+  pops a view to a throwaway OS window; `Shift+S` persists it.
 - **CDp drag-breakdown view.** A new polar view (in the Airfoils- and Analysis-tab
   cycles, labelled `CDp`) splits total drag into its pressure (CDp) and friction
   (CDf = CD − CDp) components vs alpha. Appears only when XFOIL provides CDp —
@@ -75,6 +79,16 @@ All notable changes to AeroTUI are documented here. This project follows
   use. Included in the `--json` output too.
 
 ### Fixed
+- **Honest plot provenance + no fabricated aero values.** A data-provenance audit
+  confirmed the plots/renderer are faithful (XFOIL parsers extract every field from
+  real output; the graph-paper renderer maps real points with linear scaling). Two
+  upstream issues are fixed: (1) the pure-TS thin-airfoil engine stamped results
+  `source:"neuralfoil"`, so a plot could read as NeuralFoil while being analytical —
+  it now stamps `"analytical"` (only the real Python ML bridge keeps `"neuralfoil"`),
+  surfaced via an `analysisSourceLabel()` in the UI; (2) fabricated fallbacks reaching
+  plots/exports are removed — analytical `Top_Xtr/Bot_Xtr` constant `0.1` → `NaN`
+  (gaps), BL H-meter `2.5` → `N/A`, BL specs `?? 0` → `NaN`, and `CDp ?? CD*0.7` /
+  `?? 0` in `.dat`/CSV/vault/MCP exports → `---`/blank.
 - **Cross-platform parity gaps.** The NeuralFoil Python bridge used a hard-coded
   `/tmp` socket and `python3`; it now uses the OS temp dir and the platform's
   Python (`python` on Windows), and the bridge already falls back to a

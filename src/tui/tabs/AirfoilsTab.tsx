@@ -33,7 +33,7 @@ import {
 	type PlotSpec,
 	polarSpecs,
 } from "../../visualization/plot-adapters";
-import { spawnImageWindow } from "../../visualization/plot-window";
+import { savePlotToProject, spawnImageWindow } from "../../visualization/plot-window";
 import { renderSixel } from "../../visualization/sixel-airfoil-renderer";
 import { AirfoilBrowser } from "../components/AirfoilBrowser";
 import { BLAnalysisPanel } from "../components/BLAnalysisPanel";
@@ -44,6 +44,7 @@ import {
 	fetchCpDistribution,
 	isAnyOverlayOpen,
 	setCurrentCp,
+	setStatusMessage,
 	state,
 } from "../stores/appStore";
 
@@ -443,6 +444,37 @@ function AirfoilPreview() {
 		return renderCpChart(cp, { width: 50, height: 10 });
 	});
 
+	// Render the current preview (airfoil or active plot view) to a PNG buffer —
+	// shared by the 'w' (open in a window) and 'S' (save to the project) keys.
+	const buildViewBuffer = () => {
+		const a = airfoil();
+		const coords = a?.coordinates;
+		if (!coords) return null;
+		const specs = plotViews();
+		const viewIdx = Math.min(previewIndex(), specs.length);
+		const buf =
+			viewIdx === 0
+				? renderAirfoilToBuffer(coords, {
+						width: 960,
+						height: 720,
+						showChord: true,
+						lineColor: "#00ff88",
+						chordColor: "#444444",
+						backgroundColor: "#0a0a1a",
+						lineWidth: 3,
+						interpolationPoints: 1200,
+						cp: state.currentCp ?? undefined,
+					})
+				: renderPlotToBuffer(specs[viewIdx - 1].series, {
+						width: 960,
+						height: 720,
+						backgroundColor: "#0a0a1a",
+						...specs[viewIdx - 1].opts,
+					});
+		const label = viewIdx === 0 ? (a?.name ?? "airfoil") : specs[viewIdx - 1].id;
+		return { buf, label, name: `${a?.name ?? "airfoil"}-${label}` };
+	};
+
 	// Handle keyboard for Cp fetch and display mode
 	useKeyboard((key) => {
 		// Block when overlays are open
@@ -493,39 +525,31 @@ function AirfoilPreview() {
 				break;
 			}
 			case "w": {
-				// Spawn the current preview view in its own OS window (a PNG opened
-				// in the default image viewer — works on any compositor). Deferred so
-				// the encode/write happens off the keyboard handler.
-				const a = airfoil();
-				const coords = a?.coordinates;
-				if (!coords) break;
-				const specs = plotViews();
-				const viewIdx = Math.min(previewIndex(), specs.length);
+				// Spawn the current preview view in its own OS window (a PNG opened in
+				// the default image viewer — works on any compositor). Deferred so the
+				// encode/write happens off the keyboard handler.
 				setTimeout(() => {
 					try {
-						const buf =
-							viewIdx === 0
-								? renderAirfoilToBuffer(coords, {
-										width: 960,
-										height: 720,
-										showChord: true,
-										lineColor: "#00ff88",
-										chordColor: "#444444",
-										backgroundColor: "#0a0a1a",
-										lineWidth: 3,
-										interpolationPoints: 1200,
-										cp: state.currentCp ?? undefined,
-									})
-								: renderPlotToBuffer(specs[viewIdx - 1].series, {
-										width: 960,
-										height: 720,
-										backgroundColor: "#0a0a1a",
-										...specs[viewIdx - 1].opts,
-									});
-						const label = viewIdx === 0 ? (a?.name ?? "airfoil") : specs[viewIdx - 1].id;
-						void spawnImageWindow(buf, label);
+						const r = buildViewBuffer();
+						if (r) void spawnImageWindow(r.buf, r.label);
 					} catch {
 						/* best-effort: a missing image viewer shouldn't crash the TUI */
+					}
+				}, 0);
+				break;
+			}
+			case "S": {
+				// Save the current preview as a kept PNG under the project vault, so
+				// graphs persist per-project and can be recovered later.
+				setTimeout(() => {
+					try {
+						const r = buildViewBuffer();
+						if (!r) return;
+						void savePlotToProject(r.buf, r.name).then((p) =>
+							setStatusMessage(`Saved graph → ${p}`),
+						);
+					} catch {
+						/* best-effort */
 					}
 				}, 0);
 				break;

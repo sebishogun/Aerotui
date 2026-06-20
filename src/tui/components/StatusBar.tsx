@@ -50,10 +50,10 @@ export function StatusBar(props: StatusBarProps) {
 			return "Press ? or Esc to close help";
 		}
 		if (state.activeTab === "airfoils") {
-			return "p:polar | c:Cp | Shift+B:BL | ./,:cycle views | w:window | ?:help";
+			return "p:polar | c:Cp | Shift+B:BL | ./,:cycle | w:window | S:save | ?:help";
 		}
 		if (state.activeTab === "analysis") {
-			return "./,:cycle views | w:window | c:compare | +:add | ?:help | q:quit";
+			return "./,:cycle | w:window | S:save | c:compare | +:add | ?:help | q:quit";
 		}
 		return "j/k:navigate | h/l:panels | 1-7:tabs | ::command | ?:help | q:quit";
 	});
