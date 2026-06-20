@@ -6,6 +6,8 @@ All notable changes to AeroTUI are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-06-20
+
 ### Added
 - **OpenVSP install — GUI password dialog.** The AUR/sudo install used to prompt
   for the password on the terminal, which AeroTUI's alternate screen hides. It now
