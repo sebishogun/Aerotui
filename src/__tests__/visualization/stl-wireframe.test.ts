@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { renderWireframeToBuffer } from "../../visualization/kitty-airfoil-renderer";
 import {
 	parseStl,
 	renderWireframe,
@@ -76,5 +77,15 @@ describe("renderWireframe", () => {
 
 	test("empty mesh → empty string", () => {
 		expect(renderWireframe([])).toBe("");
+	});
+
+	test("renderWireframeToBuffer draws anti-aliased edges into an RGBA buffer (kitty path)", () => {
+		const buf = renderWireframeToBuffer(cubeTriangles(), { width: 200, height: 160 });
+		expect(buf.width).toBe(200);
+		expect(buf.height).toBe(160);
+		let drawn = 0;
+		for (let i = 0; i < buf.data.length; i += 4)
+			if (buf.data[i] > 20 || buf.data[i + 1] > 20 || buf.data[i + 2] > 40) drawn++;
+		expect(drawn).toBeGreaterThan(50); // the cube edges are visible over the dark bg
 	});
 });

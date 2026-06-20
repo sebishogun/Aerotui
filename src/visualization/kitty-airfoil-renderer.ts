@@ -9,6 +9,7 @@
 
 import type { AirfoilCoordinates, CpDistribution } from "../core/types";
 import { interpolateArcLength } from "./airfoil-interpolation";
+import { type Triangle, projectEdges } from "./stl-wireframe";
 
 // =============================================================================
 // Types
@@ -1087,6 +1088,68 @@ export function renderPlotKittyPositioned(
 		imageId = Date.now() % 65535,
 	} = options;
 	const buf = renderPlotToBuffer(series, options);
+	return bufferToPositionedKitty(buf, row, col, zIndex, imageId, cols, rows);
+}
+
+// =============================================================================
+// STL wireframe — drawn as a kitty graphic (anti-aliased), exactly like the
+// airfoil, so the VSP 3D view gets the same crisp rendering + save/window keys.
+// =============================================================================
+
+/** Options for a kitty-rendered STL wireframe. */
+export interface WireframeKittyOptions {
+	width?: number;
+	height?: number;
+	backgroundColor?: string;
+	color?: string;
+	lineWidth?: number;
+	yaw?: number; // rotation about the vertical axis (radians)
+	pitch?: number; // rotation about the horizontal axis (radians)
+}
+
+/** Render an STL mesh to a PixelBuffer as an anti-aliased wireframe (kitty-ready). */
+export function renderWireframeToBuffer(
+	triangles: Triangle[],
+	opts: WireframeKittyOptions = {},
+): PixelBuffer {
+	const width = opts.width ?? 800;
+	const height = opts.height ?? 600;
+	const buf = new PixelBuffer(width, height);
+	const [br, bgc, bb] = hexToRgba(opts.backgroundColor ?? "#0a0a1a");
+	buf.fill(br, bgc, bb, 255);
+	const edges = projectEdges(triangles, opts.yaw ?? 0.6, opts.pitch ?? 0.5);
+	const [r, g, b] = hexToRgba(opts.color ?? "#00d0ff");
+	const m = 0.06;
+	const px = (nx: number): number => (m + nx * (1 - 2 * m)) * (width - 1);
+	// Flip Y so +Y points up on screen.
+	const py = (ny: number): number => (m + (1 - ny) * (1 - 2 * m)) * (height - 1);
+	const lw = opts.lineWidth ?? Math.max(1, Math.round(height / 360));
+	for (const e of edges)
+		drawLineAA(buf, px(e.ax), py(e.ay), px(e.bx), py(e.by), r, g, b, lw);
+	return buf;
+}
+
+/** Positioned kitty image of an STL wireframe — placed like the airfoil/plots. */
+export function renderWireframeKittyPositioned(
+	triangles: Triangle[],
+	options: WireframeKittyOptions & {
+		row: number;
+		col: number;
+		cols?: number;
+		rows?: number;
+		zIndex?: number;
+		imageId?: number;
+	},
+): string {
+	const {
+		row,
+		col,
+		cols,
+		rows,
+		zIndex = 0,
+		imageId = Date.now() % 65535,
+	} = options;
+	const buf = renderWireframeToBuffer(triangles, options);
 	return bufferToPositionedKitty(buf, row, col, zIndex, imageId, cols, rows);
 }
 
