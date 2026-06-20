@@ -2,7 +2,9 @@
 // generic PlotSeries + KittyPlotOptions consumed by renderGraphPaperPlot /
 // renderPlotToBuffer. One spec per XFOIL-style view; the TUI cycles through
 // these. Keeping the mapping here keeps the renderer domain-agnostic.
+import { extractThicknessCamber } from "../core/geometry";
 import type {
+	AirfoilCoordinates,
 	BoundaryLayerData,
 	CpDistribution,
 	InverseDesignResult,
@@ -263,5 +265,23 @@ export function inverseCpSpec(result: InverseDesignResult): PlotSpec {
 			{ x: a.x, y: a.cpLower.map((v) => -v), color: LOWER, label: "LO" },
 		],
 		opts: { xTitle: "x/c", yTitle: "-C_p", zeroLineY: true, legend: true },
+	};
+}
+
+// ---------------------------------------------------------------------------
+// Geometry — thickness + camber distribution vs x/c (GDES-style).
+// ---------------------------------------------------------------------------
+
+/** Thickness (t/c) and camber distribution of an airfoil section vs x/c. */
+export function geometrySpec(coords: AirfoilCoordinates): PlotSpec {
+	const tc = extractThicknessCamber(coords);
+	return {
+		id: "geometry",
+		title: "thickness/camber",
+		series: [
+			{ x: tc.x, y: tc.thickness, color: UPPER, label: "t/c" },
+			{ x: tc.x, y: tc.camber, color: LOWER, label: "camber" },
+		],
+		opts: { xTitle: "x/c", yTitle: "y/c", zeroLineY: true, legend: true },
 	};
 }

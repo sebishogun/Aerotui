@@ -17,6 +17,7 @@ import {
 	clAlphaSpec,
 	dragPolarSpec,
 	edgeVelocitySpec,
+	geometrySpec,
 	inverseCpSpec,
 	nFactorSpec,
 	polarSpecs,
@@ -206,5 +207,13 @@ describe("inverse + extended BL adapters", () => {
 		expect(ids).toContain("bl-retheta");
 		expect(ids).toContain("bl-hstar");
 		expect(ids).toContain("bl-ctau");
+	});
+
+	test("geometrySpec builds thickness + camber series", () => {
+		const s = geometrySpec(generateNACA4("4412").coordinates as AirfoilCoordinates);
+		expect(s.series).toHaveLength(2);
+		expect(s.series[0].label).toBe("t/c");
+		expect(s.series[1].label).toBe("camber");
+		expect(Math.max(...s.series[0].y)).toBeGreaterThan(0.03); // ~6% half-thickness
 	});
 });

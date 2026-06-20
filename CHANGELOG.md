@@ -26,7 +26,8 @@ All notable changes to AeroTUI are documented here. This project follows
   through the airfoil and graph-paper plots of its analysis data — the polars
   (CL-α, CL-CD drag polar, CM-α, L/D-α, transition location Xtr-α, one curve per
   Reynolds), the boundary
-  layer (Cf, shape factor H, δ*/θ), and the Cp distribution — each a crisp kitty
+  layer (Cf, shape factor H, H*, Ue, δ*/θ, Ctau, N, Re_θ), the section geometry
+  (thickness + camber vs x/c), and the Cp distribution — each a crisp kitty
   image with gridlines, axis values, sub/superscript titles and a legend, built
   on a shared `renderGraphPaperPlot`. The active view is shown in the box title.
   Each plot also shows the airfoil section beneath it, and `.` / `,` work from any

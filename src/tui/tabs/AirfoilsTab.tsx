@@ -28,6 +28,7 @@ import {
 import {
 	blSpecs,
 	cpSpec,
+	geometrySpec,
 	type PlotSpec,
 	polarSpecs,
 } from "../../visualization/plot-adapters";
@@ -61,6 +62,7 @@ const TAB_LABELS: Record<string, string> = {
 	"bl-thickness": "δ*/θ",
 	cp: "Cp",
 	"cp-vectors": "CpV",
+	geometry: "geom",
 };
 
 function writeTerminalRaw(
@@ -116,6 +118,9 @@ function AirfoilPreview() {
 	const [previewIndex, setPreviewIndex] = createSignal(0);
 	const plotViews = createMemo<PlotSpec[]>(() => {
 		const specs: PlotSpec[] = [];
+		// Geometry (thickness/camber) is always available from the section itself.
+		const coords = airfoil()?.coordinates;
+		if (coords) specs.push(geometrySpec(coords));
 		if (state.currentPolar) specs.push(...polarSpecs([state.currentPolar]));
 		if (state.currentBLData) specs.push(...blSpecs(state.currentBLData));
 		if (state.currentCp) {
