@@ -328,50 +328,24 @@ export class VSPInstaller {
 		this.report("installing", 10, `Installing via ${helper}...`, "This may take several minutes");
 
 		return new Promise((resolve) => {
-			// Use openvsp-bin for faster installation (prebuilt binary). Route the
-			// sudo password through a GUI askpass so it isn't lost to the alternate
-			// screen; only fall back to a terminal prompt if no dialog is available.
-			const askpass = getSudoAskpass();
-			const args = ["-S", "--noconfirm"];
-			if (askpass) args.push("--sudoflags", "-A");
-			args.push("openvsp-bin");
-			if (!askpass) {
-				onOutput?.(
-					"[no graphical askpass found — sudo will prompt on the terminal; install zenity or ssh-askpass for a password dialog]\n",
-				);
-			}
-			const proc = spawn(helper, args, {
-				stdio: [askpass ? "ignore" : "inherit", "pipe", "pipe"] as const,
-				env: askpass ? { ...process.env, SUDO_ASKPASS: askpass } : process.env,
+			// Install the audited-clean `openvsp-bin` (it unpacks the official
+			// openvsp.org .deb and drops `vsp` into /usr/bin). Run INTERACTIVELY —
+			// no --noconfirm — so the user reviews the PKGBUILD, confirms, and enters
+			// their sudo password directly in the terminal. stdio is inherited (this
+			// path runs from the CLI / a real TTY; the TUI uses its own suspend-then-
+			// run flow).
+			onOutput?.(
+				`Running: ${helper} -S openvsp-bin\n` +
+					`Review the PKGBUILD, confirm the prompts, and enter your sudo password when asked.\n\n`,
+			);
+			const proc = spawn(helper, ["-S", "openvsp-bin"], {
+				stdio: "inherit",
+				env: { ...process.env, TERM: process.env.TERM || "xterm-256color" },
 			});
 
-			let outputBuffer = "";
-
-			const stdout = proc.stdout;
-			const stderr = proc.stderr;
-
-			if (stdout) {
-				stdout.on("data", (data: Buffer) => {
-					const text = data.toString();
-					outputBuffer += text;
-					onOutput?.(text);
-
-					// Parse progress from output
-					if (text.includes("downloading")) {
-						this.report("downloading", 30, "Downloading package...", text.trim());
-					} else if (text.includes("extracting") || text.includes("Extracting")) {
-						this.report("extracting", 50, "Extracting files...", text.trim());
-					} else if (text.includes("installing") || text.includes("Installing")) {
-						this.report("installing", 70, "Installing package...", text.trim());
-					}
-				});
-			}
-
-			if (stderr) {
-				stderr.on("data", (data: Buffer) => {
-					onOutput?.(data.toString());
-				});
-			}
+			// Output is shown directly in the terminal (inherited), so there's no
+			// captured buffer to echo back on failure.
+			const outputBuffer = "";
 
 			proc.on("close", (code) => {
 				if (code === 0) {
