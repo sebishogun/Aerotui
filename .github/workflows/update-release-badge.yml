@@ -17,7 +17,23 @@ permissions:
 jobs:
   update-badge:
     runs-on: [self-hosted, linux]
+    # Same container as ci.yml — a host-based checkout fails with EACCES on the
+    # root-owned .git files the docker CI job leaves in the shared workspace.
+    container:
+      image: oven/bun:1.3.5
+    defaults:
+      run:
+        shell: bash
     steps:
+      # git + curl must exist BEFORE checkout/badge fetch (the slim image is bare);
+      # trust the workspace (the container runs as root).
+      - name: System deps (git, curl)
+        run: |
+          set -e
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends git curl ca-certificates
+          git config --global --add safe.directory '*'
+
       - name: Checkout main
         uses: actions/checkout@v4
         with:
@@ -55,17 +71,23 @@ jobs:
 
       - name: Generate badge SVG
         if: ${{ steps.tag.outputs.tag != '' }}
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
           set -euo pipefail
 
           mkdir -p docs/assets/badges
 
-          encoded_tag="$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))" "${{ steps.tag.outputs.tag }}")"
+          # bun is in the image (python3 is not); read the tag from env, not from
+          # inline interpolation, so a tag value can't break out of the command.
+          encoded_tag="$(bun -e 'process.stdout.write(encodeURIComponent(process.env.TAG))')"
           curl -fsSL "https://img.shields.io/badge/release-${encoded_tag}-2ea44f?style=flat-square" \
             -o docs/assets/badges/release.svg
 
       - name: Commit and push if changed
         if: ${{ steps.tag.outputs.tag != '' }}
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
           set -euo pipefail
 
@@ -77,5 +99,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/assets/badges/release.svg
-          git commit -m "docs(badge): update release badge to ${{ steps.tag.outputs.tag }}"
+          git commit -m "docs(badge): update release badge to ${TAG}"
           git push origin HEAD:main
