@@ -9,10 +9,10 @@ All notable changes to AeroTUI are documented here. This project follows
 ### Added
 - **Programmatic examples (`examples/`).** How to drive AeroTUI from any language
   via the CLI + `--json`: a README with the JSON contract + operation/concurrency
-  notes, and a verified Python reference (single analysis, polar-to-file, a
-  concurrent multi-config sweep with a work estimate, and a matplotlib plot). Go,
-  TypeScript and Rust are done; Java, C, C++ and R follow the same subprocess
-  pattern (being added).
+  notes, plus a runnable example in **Python, Go, TypeScript, Rust, Java, C, C++
+  and R**. Each does single analysis, polar-to-file and a concurrent multi-config
+  sweep with a work estimate (Python also plots with matplotlib), using only that
+  language's standard tooling. All but R are verified against the CLI.
 
 ## [0.3.2] - 2026-06-20
 

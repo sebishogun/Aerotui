@@ -82,12 +82,27 @@ concurrency at the core count and print an up-front estimate before launching.
 
 ## Examples by language
 
-Each does the same four things — **single analysis · polar to file · concurrent
-sweep with a work estimate · (where natural) a quick plot**:
+Each does the same three things — **single analysis · polar to file · concurrent
+sweep with a work estimate** — using only that language's standard tooling (no
+JSON dependency: the compiled examples scan the few fields they need). Python
+also draws a matplotlib plot.
 
-- [`python/`](python/) — reference implementation (the most complete)
-- `go/`, `typescript/`, `rust/`, `java/`, `c/`, `cpp/`, `r/` — same pattern,
-  one subprocess + JSON parse (being added — see the project todo)
+| Language | File | Run from the repo root |
+|----------|------|------------------------|
+| Python | [`python/research_example.py`](python/research_example.py) | `python3 examples/python/research_example.py` |
+| Go | [`go/research_example.go`](go/research_example.go) | `go run examples/go/research_example.go` |
+| TypeScript | [`typescript/research_example.ts`](typescript/research_example.ts) | `bun run examples/typescript/research_example.ts` |
+| Rust | [`rust/research_example.rs`](rust/research_example.rs) | `rustc -O examples/rust/research_example.rs -o /tmp/re && /tmp/re` |
+| Java | [`java/ResearchExample.java`](java/ResearchExample.java) | `java examples/java/ResearchExample.java` |
+| C | [`c/research_example.c`](c/research_example.c) | `cc -O2 examples/c/research_example.c -o /tmp/re && /tmp/re` |
+| C++ | [`cpp/research_example.cpp`](cpp/research_example.cpp) | `c++ -O2 -std=c++17 examples/cpp/research_example.cpp -o /tmp/re && /tmp/re` |
+| R | [`r/research_example.R`](r/research_example.R) | `Rscript examples/r/research_example.R` (needs `jsonlite`) |
 
-If a language isn't here yet, the Python example is the blueprint: spawn the CLI,
-parse the JSON, fan out with your language's concurrency primitive.
+For a **source checkout** (no installed `aerotui` binary), prefix any of the above
+with `AEROTUI="bun run src/cli/index.ts"`. The compiled examples write
+`naca2412_polar.json` to the current directory.
+
+> Python, Go, TypeScript, Rust, Java, C and C++ are verified against the CLI. The
+> R example follows the same subprocess pattern but isn't run in CI (no R runtime
+> on the build image). The Python example is the blueprint for any language not
+> here: spawn the CLI, parse the JSON, fan out with your concurrency primitive.
