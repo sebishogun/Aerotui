@@ -61,6 +61,8 @@ import {
 	renderWireframe,
 } from "../../visualization/stl-wireframe";
 import { KittyWireframeImage } from "../components/KittyWireframeImage";
+import { KittyPlotImage } from "../components/KittyPlotImage";
+import { type PlotSpec, vspPolarSpecs } from "../../visualization/plot-adapters";
 
 // =============================================================================
 // Types
@@ -1094,8 +1096,15 @@ function AnalyzeView(props: {
 	const [alpha, setAlpha] = createSignal(5);
 	const [mach, setMach] = createSignal(0.3);
 	const [selectedParam, setSelectedParam] = createSignal(0);
+	const [plotIdx, setPlotIdx] = createSignal(0);
 
 	const canAnalyze = () => props.status?.vspaeroAvailable && props.status?.pythonApiAvailable;
+	// VSPAERO sweep results → the same CL-α / drag / CM-α / L/D polars as airfoils.
+	const specs = createMemo<PlotSpec[]>(() =>
+		props.results.length ? vspPolarSpecs(props.results) : [],
+	);
+	const activeSpec = (): PlotSpec | null =>
+		specs()[Math.min(plotIdx(), Math.max(0, specs().length - 1))] ?? null;
 
 	useKeyboard((key) => {
 		if (
@@ -1107,6 +1116,13 @@ function AnalyzeView(props: {
 			return;
 
 		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
+
+		// Cycle the result polars (CL-α / drag / CM-α / L/D).
+		if ((key.sequence === "." || key.sequence === ",") && specs().length > 1) {
+			const n = specs().length;
+			setPlotIdx((i) => (i + (key.sequence === "." ? 1 : -1) + n) % n);
+			return;
+		}
 
 		switch (key.name) {
 			case "j":
@@ -1194,18 +1210,24 @@ function AnalyzeView(props: {
 
 						<Show when={props.results.length > 0}>
 							<box height={1} />
-							<text fg="#00ff88">Results:</text>
-							<For each={props.results}>
-								{(r) => (
-									<box flexDirection="column">
-										<text>α = {r.alpha.toFixed(1)}°</text>
-										<text fg="#666666">
-											CL = {r.CL.toFixed(4)}, CDi = {r.CDi.toFixed(5)}
+							<box flexDirection="row">
+								<For each={specs()}>
+									{(s, i) => (
+										<text fg={i() === plotIdx() ? "#00d0ff" : "#666666"}>
+											{s.title}
+											{"  "}
 										</text>
-										<text fg="#666666">L/D = {r.E.toFixed(1)}</text>
-									</box>
-								)}
-							</For>
+									)}
+								</For>
+							</box>
+							<text fg="#555555">. / , cycle · {props.results.length} points</text>
+							<box id="vsp-analyze-plot" flexGrow={1} />
+							<KittyPlotImage
+								spec={activeSpec}
+								boxId="vsp-analyze-plot"
+								imageId={4600}
+								active={() => state.activeTab === "vsp" && specs().length > 0}
+							/>
 						</Show>
 					</box>
 				</Show>

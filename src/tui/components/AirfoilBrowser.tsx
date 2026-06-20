@@ -362,11 +362,9 @@ export function AirfoilBrowser() {
 				break;
 
 			case "g":
-				if (!key.shift) setIndexClamped(0);
-				break;
-
-			case "G":
-				setIndexClamped(list.length - 1);
+				// Shift+G arrives as name "g" + shift (not "G"), so branch here.
+				if (key.shift) setIndexClamped(list.length - 1); // bottom
+				else setIndexClamped(0); // top
 				break;
 
 			case "/":

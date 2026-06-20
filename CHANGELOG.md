@@ -6,6 +6,16 @@ All notable changes to AeroTUI are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+- **VSPAERO results plot as polars.** The VSP Analyze view renders a VSPAERO sweep
+  as cyclable CL-α / drag / CM-α / L/D plots (`.` / `,`), like the airfoil polars,
+  instead of a raw text table (shown once a run produces results).
+
+### Fixed
+- **`Shift+G` (jump to bottom)** now works in the airfoil browser, the shared list
+  navigation, and the Chat tab — it arrives as `name:"g", shift:true`, so the dead
+  `case "G"` never fired (same class of bug as the `Shift+S` fix).
+
 ## [0.3.0] - 2026-06-20
 
 ### Added
