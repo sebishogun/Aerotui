@@ -166,6 +166,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 		bindings: [
 			{ key: "d", description: "View the working-tree diff in-terminal (Esc to close)" },
 			{ key: "g", description: "Launch hunk diff reviewer (if installed)" },
+			{ key: "p", description: "Set hunk as this repo's git pager" },
 			{ key: "i", description: "Initialise a git repo" },
 			{ key: "r", description: "Refresh git status" },
 		],

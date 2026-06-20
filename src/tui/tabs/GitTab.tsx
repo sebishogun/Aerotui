@@ -206,6 +206,20 @@ function checkHunkInstalled(): boolean {
 	}
 }
 
+/** Set hunk as this repo's git pager (`git config core.pager "hunk pager"`). */
+function setHunkPager(workspacePath: string): boolean {
+	try {
+		return (
+			spawnSync("git", ["config", "core.pager", "hunk pager"], {
+				cwd: workspacePath,
+			}).status === 0
+		);
+	} catch {
+		/* git config failed — not a repo, or git missing */
+		return false;
+	}
+}
+
 // =============================================================================
 // Git Status Panel (Left)
 // =============================================================================
@@ -564,6 +578,19 @@ export function GitTab() {
 					}
 				} else {
 					setError("Initialize git repository first");
+				}
+				break;
+
+			case "p":
+				// Set hunk as this repo's git pager (git diff/log/show → hunk).
+				if (!status().isRepo) {
+					setError("Initialize git repository first");
+				} else if (!hunkInstalled()) {
+					setError("hunk is not installed (npm i -g hunkdiff)");
+				} else if (setHunkPager(workspacePath)) {
+					setStatusMessage('git pager set to "hunk pager" for this repo');
+				} else {
+					setError("Failed to set git pager");
 				}
 				break;
 

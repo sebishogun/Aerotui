@@ -538,9 +538,10 @@ function AirfoilPreview() {
 				}, 0);
 				break;
 			}
-			case "S": {
-				// Save the current preview as a kept PNG under the project vault, so
-				// graphs persist per-project and can be recovered later.
+			case "s": {
+				// Shift+S (arrives as name "s" + shift) — save the current preview as a
+				// kept PNG under the project vault, so graphs persist per-project.
+				if (!key.shift) break;
 				setTimeout(() => {
 					try {
 						const r = buildViewBuffer();
