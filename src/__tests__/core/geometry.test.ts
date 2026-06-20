@@ -24,7 +24,9 @@ import {
 	repanel,
 	applyModification,
 	blendAirfoils,
+	computeHingeMoment,
 } from "../../core/geometry";
+import type { CpDistribution } from "../../core/types";
 import { generateNACA4 } from "../../core/airfoil";
 import { generateMockCoordinates, approxEqual, getMaxThickness } from "../utils/test-helpers";
 
@@ -552,5 +554,41 @@ describe("blendAirfoils", () => {
 
 		expect(blended).not.toBeNull();
 		expect(blended!.name).toContain("70/30");
+	});
+});
+
+// =============================================================================
+// Hinge Moment
+// =============================================================================
+
+describe("computeHingeMoment", () => {
+	test("constant ΔCp over the flap gives Ch = k/2 (analytic check)", () => {
+		// ΔCp = Cp_lower - Cp_upper = 2 everywhere; hinge at 0.5c -> Ch = k/2 = 1.0
+		const cp: CpDistribution = {
+			x: [0, 0.25, 0.5, 0.75, 1.0],
+			cpUpper: [-1, -1, -1, -1, -1],
+			cpLower: [1, 1, 1, 1, 1],
+			alpha: 0,
+			Re: 1e6,
+		};
+		const hm = computeHingeMoment(cp, 0.5);
+		expect(hm.hingeX).toBe(0.5);
+		expect(hm.flapChord).toBeCloseTo(0.5);
+		expect(hm.Ch).toBeCloseTo(1.0, 6);
+		// load = ΔCp·(x - hinge): zero at the hinge, ΔCp·c_f at the TE
+		expect(hm.x).toEqual([0.5, 0.75, 1.0]);
+		expect(hm.load[0]).toBeCloseTo(0);
+		expect(hm.load[2]).toBeCloseTo(2 * 0.5);
+	});
+
+	test("no net load yields zero hinge moment", () => {
+		const cp: CpDistribution = {
+			x: [0, 0.5, 1.0],
+			cpUpper: [0, 0, 0],
+			cpLower: [0, 0, 0],
+			alpha: 0,
+			Re: 1e6,
+		};
+		expect(computeHingeMoment(cp, 0.75).Ch).toBe(0);
 	});
 });

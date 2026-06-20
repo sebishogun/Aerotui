@@ -10,7 +10,7 @@
  * - Repaneling
  */
 
-import type { Airfoil, AirfoilCoordinates } from "./types";
+import type { Airfoil, AirfoilCoordinates, CpDistribution } from "./types";
 import type { AirfoilModification, ModificationType } from "./workspace";
 import { generateId } from "./workspace";
 
@@ -775,4 +775,55 @@ export function blendAirfoils(
 		source: "custom",
 		coordinates: { x, y },
 	};
+}
+
+// =============================================================================
+// Hinge Moment (control-surface load from a Cp distribution, XFOIL HMOM-style)
+// =============================================================================
+
+/** Result of a hinge-moment calculation about a trailing-edge flap hinge. */
+export interface HingeMomentResult {
+	/** Hinge-moment coefficient about the hinge, referenced to flap chord². */
+	Ch: number;
+	/** Hinge x/c actually used (clamped). */
+	hingeX: number;
+	/** Flap-chord fraction c_f = 1 - hingeX. */
+	flapChord: number;
+	/** x/c stations on the flap (>= hinge), for plotting the load. */
+	x: number[];
+	/** Moment-arm-weighted load (Cp_lower - Cp_upper)·(x - hingeX) at each station. */
+	load: number[];
+}
+
+/**
+ * Hinge-moment coefficient about a trailing-edge flap hinge, integrated from a
+ * Cp distribution. Uses the net upward load ΔCp = Cp_lower - Cp_upper over the
+ * flap (x >= hingeX), weighted by the moment arm (x - hingeX), trapezoidally
+ * integrated and normalised by the flap chord squared:
+ *
+ *   Ch = (1/c_f²) ∫_{x_h}^{1} (Cp_lower - Cp_upper)·(x - x_h) dx,   c_f = 1 - x_h
+ *
+ * Positive Ch is a trailing-edge-down (closing) tendency. Also returns the
+ * moment-arm-weighted load distribution so the flap loading can be plotted.
+ */
+export function computeHingeMoment(
+	cp: CpDistribution,
+	hingeX: number,
+): HingeMomentResult {
+	const xh = Math.max(0, Math.min(0.999, hingeX));
+	const flapChord = 1 - xh;
+	const x: number[] = [];
+	const load: number[] = [];
+	for (let i = 0; i < cp.x.length; i++) {
+		if (cp.x[i] < xh) continue;
+		x.push(cp.x[i]);
+		load.push((cp.cpLower[i] - cp.cpUpper[i]) * (cp.x[i] - xh));
+	}
+	// Trapezoidal integral of the moment-arm-weighted load over the flap.
+	let integral = 0;
+	for (let i = 1; i < x.length; i++) {
+		integral += ((x[i] - x[i - 1]) * (load[i] + load[i - 1])) / 2;
+	}
+	const Ch = flapChord > 0 ? integral / (flapChord * flapChord) : 0;
+	return { Ch, hingeX: xh, flapChord, x, load };
 }

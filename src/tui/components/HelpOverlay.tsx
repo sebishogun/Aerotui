@@ -196,6 +196,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: ":cfac <f>", description: "Scale camber" },
 			{ key: ":tset <n%>", description: "Set thickness %" },
 			{ key: ":flap <deg> [hinge]", description: "Deflect flap" },
+			{ key: ":hmom [hinge]", description: "Hinge moment (Ch) about hinge x/c" },
 			{ key: ":export, :w", description: "Export dialog" },
 			{ key: ":help, :q", description: "Help / Quit" },
 		],

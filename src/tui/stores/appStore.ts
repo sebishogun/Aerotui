@@ -106,6 +106,7 @@ const initialState: AppState = {
 	currentPolar: null,
 	currentCp: null,
 	currentBLData: null,
+	hingeX: 0.75,
 	vspModel: null,
 	searchQuery: "",
 
@@ -597,6 +598,11 @@ export function setNcrit(Ncrit: number): void {
 export function setForcedTransition(xtrTop: number, xtrBot: number): void {
 	setState("analysisSettings", "xtrTop", Math.max(0, Math.min(1, xtrTop)));
 	setState("analysisSettings", "xtrBot", Math.max(0, Math.min(1, xtrBot)));
+}
+
+/** Flap hinge x/c used by the hinge-moment view; clamped to [0.5, 0.99]. */
+export function setHingeX(hingeX: number): void {
+	setState("hingeX", Math.max(0.5, Math.min(0.99, hingeX)));
 }
 
 export function setEngine(engine: EngineType): void {
