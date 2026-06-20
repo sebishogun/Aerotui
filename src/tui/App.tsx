@@ -20,7 +20,10 @@ import { getExportDir } from "../core/paths";
 import { renderSparkline } from "../visualization/ascii-charts";
 import { renderPlotToBuffer } from "../visualization/kitty-airfoil-renderer";
 import { type PlotSpec, polarSpecs } from "../visualization/plot-adapters";
-import { spawnImageWindow } from "../visualization/plot-window";
+import {
+	savePlotToProject,
+	spawnImageWindow,
+} from "../visualization/plot-window";
 import { closePersistentSession } from "../analysis/xfoil/persistent-wrapper";
 import { shutdownXfoilPool } from "../analysis/xfoil/pool";
 import {
@@ -798,6 +801,26 @@ function AnalysisTab() {
 							...spec.opts,
 						});
 						void spawnImageWindow(buf, spec.id);
+					} catch {
+						/* best-effort */
+					}
+				}, 0);
+			}
+			return;
+		}
+		// Save the active plot as a kept PNG under the project vault.
+		if (key.name === "S") {
+			const spec = activePlot();
+			if (spec) {
+				setTimeout(() => {
+					try {
+						const buf = renderPlotToBuffer(spec.series, {
+							width: 960,
+							height: 720,
+							backgroundColor: "#0a0a1a",
+							...spec.opts,
+						});
+						void savePlotToProject(buf, `${airfoil()?.name ?? "airfoil"}-${spec.id}`).then((path) => setStatusMessage(`Saved graph \u2192 ${path}`));
 					} catch {
 						/* best-effort */
 					}

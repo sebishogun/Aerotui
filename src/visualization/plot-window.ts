@@ -5,7 +5,12 @@
  * in its own window alongside the TUI on Hyprland/X11/macOS/Windows.
  */
 import { join } from "node:path";
-import { ensureDir, getDataDir, openPath } from "../core/paths";
+import {
+	ensureDir,
+	getDataDir,
+	getDefaultVaultDir,
+	openPath,
+} from "../core/paths";
 import { encodePng } from "./png-encoder";
 
 interface RenderedBuffer {
@@ -33,5 +38,28 @@ export async function spawnImageWindow(
 	const path = join(getPlotsDir(), `${safe}.png`);
 	await Bun.write(path, png);
 	openPath(path);
+	return path;
+}
+
+/** Directory for kept plot images, under the project vault (`<vault>/plots`). */
+export function getSavedPlotsDir(): string {
+	return ensureDir(join(getDefaultVaultDir(), "plots"));
+}
+
+/**
+ * Save `buf` as a timestamped PNG under the project vault — kept, never
+ * overwritten, so plots accumulate per-project and can be recovered later.
+ * Returns the file path (the caller reports it). Unlike {@link spawnImageWindow}
+ * this does NOT open a viewer; it just persists the graph.
+ */
+export async function savePlotToProject(
+	buf: RenderedBuffer,
+	label: string,
+): Promise<string> {
+	const png = encodePng(buf.data, buf.width, buf.height);
+	const safe = label.replace(/[^a-z0-9]+/gi, "-").toLowerCase() || "plot";
+	const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+	const path = join(getSavedPlotsDir(), `${safe}-${stamp}.png`);
+	await Bun.write(path, png);
 	return path;
 }

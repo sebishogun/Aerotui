@@ -97,6 +97,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 		bindings: [
 			{ key: ". / ,", description: "Cycle the centre view forward / back (any panel)" },
 			{ key: "w", description: "Open the current view in its own OS window" },
+			{ key: "Shift+S", description: "Save the current graph as a PNG in the project vault" },
 			{ key: "p", description: "Polar → CL-α, drag polar, CM-α, L/D views" },
 			{ key: "c", description: "Fetch Cp (Airfoils tab) → Cp curve + CpV vectors" },
 			{ key: "Shift+B", description: "Fetch BL → Cf, H, H*, Ue, δ*/θ, Ctau, N, Re-θ" },
