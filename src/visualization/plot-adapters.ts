@@ -5,6 +5,7 @@
 import type {
 	BoundaryLayerData,
 	CpDistribution,
+	InverseDesignResult,
 	Polar,
 } from "../core/types";
 import type { KittyPlotOptions, PlotSeries } from "./kitty-airfoil-renderer";
@@ -216,6 +217,27 @@ export function cpSpec(cp: CpDistribution): PlotSpec {
 		series: [
 			{ x: cp.x, y: cp.cpUpper.map((v) => -v), color: UPPER, label: "UP" },
 			{ x: cp.x, y: cp.cpLower.map((v) => -v), color: LOWER, label: "LO" },
+		],
+		opts: { xTitle: "x/c", yTitle: "-C_p", zeroLineY: true, legend: true },
+	};
+}
+
+// ---------------------------------------------------------------------------
+// Inverse design (MDES/QDES) — target vs achieved -Cp.
+// ---------------------------------------------------------------------------
+
+/** Target-vs-achieved -Cp for an inverse-design result (grey target, coloured achieved). */
+export function inverseCpSpec(result: InverseDesignResult): PlotSpec {
+	const t = result.targetCp;
+	const a = result.achievedCp;
+	return {
+		id: "inverse-cp",
+		title: "target vs achieved Cp",
+		series: [
+			{ x: t.xUpper, y: t.cpUpper.map((v) => -v), color: "#888888", label: "target" },
+			{ x: t.xLower, y: t.cpLower.map((v) => -v), color: "#888888" },
+			{ x: a.x, y: a.cpUpper.map((v) => -v), color: UPPER, label: "UP" },
+			{ x: a.x, y: a.cpLower.map((v) => -v), color: LOWER, label: "LO" },
 		],
 		opts: { xTitle: "x/c", yTitle: "-C_p", zeroLineY: true, legend: true },
 	};

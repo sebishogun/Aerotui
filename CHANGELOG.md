@@ -7,6 +7,10 @@ All notable changes to AeroTUI are documented here. This project follows
 ## [Unreleased]
 
 ### Added
+- **Inverse-design Cp comparison.** Running MDES/QDES inverse design now draws a
+  target-vs-achieved −Cp plot in the Design-tab preview (grey target, cyan/orange
+  achieved upper/lower), so you can see how closely the redesign matched the
+  target distribution — graph-paper style like the rest of the plots.
 - **CPV pressure-vector view.** A new Airfoils-tab cycle view (after fetching Cp
   with `c`) draws the airfoil with a vector at each surface station, normal to the
   surface and scaled by -Cp — suction outward, pressure inward, upper cyan / lower
