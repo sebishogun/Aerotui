@@ -119,6 +119,18 @@ const { values, positionals } = parseArgs({
 		protocol: {
 			type: "string",
 		},
+		cols: {
+			type: "string",
+		},
+		rows: {
+			type: "string",
+		},
+		yaw: {
+			type: "string",
+		},
+		pitch: {
+			type: "string",
+		},
 		"show-chord": {
 			type: "boolean",
 			default: true,
@@ -985,6 +997,33 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 		}
 	} catch (error) {
 		console.error("Error:", error);
+		process.exit(1);
+	}
+} else if (command === "wireframe") {
+	// Render an STL mesh (e.g. an OpenVSP export) as a terminal braille wireframe.
+	const file = positionals[1];
+	if (!file) {
+		console.error("Error: Please specify an STL file (e.g., aerotui wireframe model.stl)");
+		process.exit(1);
+	}
+	const { readFileSync } = await import("node:fs");
+	const { parseStl, renderWireframe } = await import(
+		"../visualization/stl-wireframe"
+	);
+	try {
+		const tris = parseStl(new Uint8Array(readFileSync(file)));
+		if (!tris.length) {
+			console.error(`Error: no triangles parsed from ${file}`);
+			process.exit(1);
+		}
+		const cols = parseNumber(values.cols, 80);
+		const rows = parseNumber(values.rows, 30);
+		const yaw = (parseNumber(values.yaw, 40) * Math.PI) / 180;
+		const pitch = (parseNumber(values.pitch, 25) * Math.PI) / 180;
+		console.log(`${tris.length} triangles · ${file}`);
+		console.log(renderWireframe(tris, { cols, rows, yaw, pitch }));
+	} catch (error) {
+		console.error("Error:", error instanceof Error ? error.message : error);
 		process.exit(1);
 	}
 } else if (command === "completion") {

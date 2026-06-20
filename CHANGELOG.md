@@ -7,6 +7,13 @@ All notable changes to AeroTUI are documented here. This project follows
 ## [Unreleased]
 
 ### Added
+- **Terminal 3D wireframe.** Parse an STL mesh (the format OpenVSP exports) and
+  draw it as a rotatable **braille wireframe right in the terminal** — AeroTUI's
+  "never leave the terminal" answer to a 3D model view, no browser or GL window.
+  `aerotui wireframe model.stl [--cols --rows --yaw --pitch]`; the renderer
+  (`src/visualization/stl-wireframe.ts`, ASCII + binary STL) is reused by the VSP
+  tab. For the full interactive 3D of an aircraft/wing, the VSP tab's `o` still
+  opens the OpenVSP GUI.
 - **VSPAERO full flight-condition control + result polars.** The `vsp_run_vspaero`
   MCP tool now accepts **beta** (sideslip), **Reynolds** (ReCref) and reference
   **area/span/chord** — not just alpha/Mach — so an agent can drive VSPAERO across
