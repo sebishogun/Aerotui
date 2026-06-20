@@ -7,19 +7,27 @@ All notable changes to AeroTUI are documented here. This project follows
 ## [Unreleased]
 
 ### Added
+- **Inverse-design Cp comparison.** Running MDES/QDES inverse design now draws a
+  target-vs-achieved −Cp plot in the Design-tab preview (grey target, cyan/orange
+  achieved upper/lower), so you can see how closely the redesign matched the
+  target distribution — graph-paper style like the rest of the plots.
 - **CPV pressure-vector view.** A new Airfoils-tab cycle view (after fetching Cp
   with `c`) draws the airfoil with a vector at each surface station, normal to the
   surface and scaled by -Cp — suction outward, pressure inward, upper cyan / lower
   orange — exactly like XFOIL's CPV. The vectors fan out at the leading-edge
   suction peak.
-- **More boundary-layer plots.** The BL views (fetched with `Shift+B`) now also
-  include edge velocity Ue/Vinf, the amplification ratio N (the e^N transition
-  curve, shown when XFOIL provides it), and Re_θ — alongside the existing Cf, H
-  and δ*/θ.
+- **Full boundary-layer plot set.** The BL views (fetched with `Shift+B`) now
+  cover every XFOIL BL output: skin friction Cf, shape factor H, kinetic-energy
+  shape factor H*, edge velocity Ue/Vinf, displacement/momentum thickness δ*/θ,
+  max shear coefficient Ctau, amplification ratio N (the e^N transition curve),
+  and Re_θ. The optional ones (H*, Ctau, N, Re_θ) appear only when XFOIL
+  populated them.
 - **Plot views in the airfoil preview.** The center preview now cycles (`.` / `,`)
   through the airfoil and graph-paper plots of its analysis data — the polars
-  (CL-α, CL-CD drag polar, CM-α, L/D-α, one curve per Reynolds), the boundary
-  layer (Cf, shape factor H, δ*/θ), and the Cp distribution — each a crisp kitty
+  (CL-α, CL-CD drag polar, CM-α, L/D-α, transition location Xtr-α, one curve per
+  Reynolds), the boundary
+  layer (Cf, shape factor H, H*, Ue, δ*/θ, Ctau, N, Re_θ), the section geometry
+  (thickness + camber vs x/c), and the Cp distribution — each a crisp kitty
   image with gridlines, axis values, sub/superscript titles and a legend, built
   on a shared `renderGraphPaperPlot`. The active view is shown in the box title.
   Each plot also shows the airfoil section beneath it, and `.` / `,` work from any
@@ -55,6 +63,12 @@ All notable changes to AeroTUI are documented here. This project follows
   use. Included in the `--json` output too.
 
 ### Fixed
+- **Cross-platform parity gaps.** The NeuralFoil Python bridge used a hard-coded
+  `/tmp` socket and `python3`; it now uses the OS temp dir and the platform's
+  Python (`python` on Windows), and the bridge already falls back to a
+  stdin/stdout subprocess where Unix sockets aren't available. The vault CLI's
+  default workspace now goes through the central `core/paths` helper (override-
+  aware via `AEROTUI_VAULT`/`AEROTUI_HOME`) instead of a hard-coded path.
 - **opencode integration now actually registers AeroTUI's tools.** AeroTUI wrote
   its MCP server to `~/.config/opencode/mcp.json` in the Claude/`mcpServers` format,
   but opencode reads `opencode.json` with a different `mcp` shape — so the server
@@ -100,6 +114,12 @@ All notable changes to AeroTUI are documented here. This project follows
   it.
 
 ### Changed
+- **Help + status bar cover everything.** The help overlay (`?`) now has a
+  dedicated "Preview & Plot Views" section listing the cycle (`.`/`,`), window
+  (`w`) and fetch keys (`p`/`c`/`Shift+B`) with the views each adds; the Tabs
+  section is corrected to all seven tabs (the VSP tab was missing, numbers were
+  off); and the Design tab lists inverse design (`i`). The status bar is now
+  context-aware — on the Airfoils/Analysis tabs it shows the live preview keys.
 - **`install.sh` sets up AI backends and self-checks.** Added an optional Ollama
   install step (any OpenAI-compatible backend works too) and a final
   `aerotui doctor` run so you immediately see what's installed and what's missing.

@@ -55,7 +55,9 @@ import {
 	deleteKittyImage,
 	renderKittyComparison,
 	renderKittyPositioned,
+	renderPlotKittyPositioned,
 } from "../../visualization/kitty-airfoil-renderer";
+import { inverseCpSpec } from "../../visualization/plot-adapters";
 import { detectFromEnvSync } from "../../visualization/terminal-graphics-detect";
 import { getLoadedAirfoils } from "../components/AirfoilBrowser";
 import { OptimizationPanel } from "../components/OptimizationPanel";
@@ -1927,6 +1929,8 @@ function DesignPreviewPanel(props: {
 	// Compare mode props
 	compareAirfoil1: Airfoil | null;
 	compareAirfoil2: Airfoil | null;
+	// Inverse-design result (its Cp comparison shows in the preview)
+	inverseResult: InverseDesignResult | null;
 }) {
 	const [previewTextSize, setPreviewTextSize] = createSignal({
 		width: 58,
@@ -2057,6 +2061,21 @@ function DesignPreviewPanel(props: {
 					zIndex: 10,
 				},
 			);
+		} else if (props.mode === "inverse" && props.inverseResult) {
+			// Inverse design: show the target-vs-achieved Cp comparison.
+			const spec = inverseCpSpec(props.inverseResult);
+			overlay = renderPlotKittyPositioned(spec.series, {
+				row: contentRow,
+				col: contentCol,
+				width: imageWidthPx,
+				height: imageHeightPx,
+				cols: contentWidthCells,
+				rows: contentHeightCells,
+				backgroundColor: "#0a0a1a",
+				...spec.opts,
+				imageId,
+				zIndex: 10,
+			});
 		} else {
 			const coords =
 				(props.mode === "naca" ? props.nacaPreview?.coordinates : null) ??
@@ -3381,6 +3400,7 @@ export function DesignTab() {
 				displayMode={displayMode()}
 				compareAirfoil1={compareAirfoil1()}
 				compareAirfoil2={compareAirfoil2()}
+				inverseResult={inverseResult()}
 			/>
 		),
 		results: (

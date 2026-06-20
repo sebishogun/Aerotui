@@ -3,12 +3,14 @@
 > Terminal User Interface for aerodynamic analysis -- XFOIL, NeuralFoil, and OpenVSP with AI-powered tooling.
 
 [![Latest Release](docs/assets/badges/release.svg)](https://github.com/sebishogun/Aerotui/releases/latest)
+[![Built with OpenTUI](https://img.shields.io/badge/built%20with-OpenTUI-7c3aed?style=flat-square)](https://github.com/sst/opentui)
+[![Bun](https://img.shields.io/badge/runtime-Bun-fbf0df?style=flat-square&logo=bun&logoColor=black)](https://bun.sh)
 
 ![AeroTUI Airfoils tab with Kitty graphics preview](docs/assets/screenshots/airfoils-browser-kitty.png)
 
 ## What It Does
 
-AeroTUI is a lazygit-style terminal application for airfoil analysis and design. It runs entirely in the terminal with vim-style keybindings, real-time graphics previews (Kitty/Sixel protocols), and integrates three analysis engines under one interface.
+AeroTUI is a lazygit-style terminal application for airfoil analysis and design, built with **[OpenTUI](https://github.com/sst/opentui)** — the SST TUI framework that also powers [opencode](https://opencode.ai) and [terminal.shop](https://terminal.shop). It runs entirely in the terminal with vim-style keybindings, real-time graphics previews (Kitty/Sixel protocols), and integrates three analysis engines under one interface.
 
 ### Analysis Engines
 
@@ -30,6 +32,30 @@ AeroTUI is a lazygit-style terminal application for airfoil analysis and design.
 - **Vim-style UX**: `j/k` navigation, `/` search, `Ctrl+F` global finder, `:` command palette, `?` help, `Tab` to switch panels
 - **CLI mode**: headless analysis without TUI (`aerotui analyze naca2412 --alpha 5 --Re 1e6`)
 - **Standalone binary**: single-file compiled binary via `bun build --compile`
+
+## Terminal-native, like Neovim
+
+The whole point of AeroTUI is that **you never leave your terminal** — never leave
+your development environment. Browsing airfoils, running XFOIL, reading polars,
+designing geometry, even talking to an AI agent all happen in one keyboard-driven
+TUI, the way [Neovim](https://neovim.io/) and
+[lazygit](https://github.com/jesseduffield/lazygit) keep you in flow. No
+context-switching to a GUI, no leaving the keyboard.
+
+It's directly inspired by **Neovim and vim motions**: `j`/`k` move, `h`/`l` switch
+panels, `/` searches, `g`/`G` jump, `.`/`,` cycle plot views, `:` opens command
+mode, `?` shows help. If you live in Neovim this feels like home; if you don't
+yet, it's a great excuse to learn the motions.
+
+**New to vim / Neovim?**
+
+- **`vimtutor`** — the built-in ~30-minute tutorial; just run it in your terminal
+- [Vim Adventures](https://vim-adventures.com/) — learn the motions as a game
+- [Learn Vim the Smart Way](https://github.com/iggredible/Learn-Vim)
+- [Neovim](https://neovim.io/) + [kickstart.nvim](https://github.com/nvim-lua/kickstart.nvim) — a clean starting config
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for more curated vim/Neovim and stack
+learning resources.
 
 ## Screenshots
 
@@ -59,25 +85,43 @@ AeroTUI is a lazygit-style terminal application for airfoil analysis and design.
 
 ## Install
 
+AeroTUI is **cross-platform** — the same keyboard-driven experience on Linux,
+macOS and Windows. All it needs to run is [Bun](https://bun.sh) (>= 1.1.0); file
+paths, the "open in your viewer" actions, temp dirs and binary lookup are all
+platform-aware, so it behaves identically everywhere.
+
+### 1 · Install Bun
+
+| Platform | Command |
+|----------|---------|
+| Linux / macOS | `curl -fsSL https://bun.sh/install \| bash` |
+| Windows (PowerShell) | `powershell -c "irm bun.sh/install.ps1 \| iex"` |
+
+### 2 · Get AeroTUI
+
 ```bash
-# Clone and run (requires Bun >= 1.1.0)
 git clone https://github.com/sebishogun/aerotui.git
 cd aerotui
 bun install
-bun run dev
-
-# Build standalone binary
-bun run build
-./aerotui
+bun run dev            # or: bun run build && ./aerotui
 ```
 
-### Optional Dependencies
+On Linux/macOS, `scripts/install.sh` automates the rest (optional engines + a
+final `aerotui doctor`). Windows users grab the optional engines below.
 
-| Dependency | Required For | Install |
-|------------|-------------|---------|
-| **Python 3 + NeuralFoil** | ML-based analysis | `pip install neuralfoil` |
-| **XFOIL** | Panel method analysis | `sudo apt install xfoil` or AUR `xfoil` |
-| **OpenVSP** | 3D vehicle geometry | See [OpenVSP guide](docs/guides/openvsp-integration-guide.md) |
+### 3 · Optional engines (per platform)
+
+AeroTUI works out of the box with a pure-TS estimator. For the high-fidelity
+engines:
+
+| Engine | Linux | macOS | Windows |
+|--------|-------|-------|---------|
+| **XFOIL** — panel method, Cp / BL | `sudo apt install xfoil` (Debian/Ubuntu) · `yay -S xfoil` (Arch AUR) | build from [MIT source](https://web.mit.edu/drela/Public/web/xfoil/) (or a Homebrew tap) | download `xfoil.exe` from [MIT](https://web.mit.edu/drela/Public/web/xfoil/), add it to `PATH` |
+| **NeuralFoil** — ML model | `pip install neuralfoil` | `pip install neuralfoil` | `py -m pip install neuralfoil` |
+| **OpenVSP** — 3D / VSPAERO | [guide](docs/guides/openvsp-integration-guide.md) | [guide](docs/guides/openvsp-integration-guide.md) | [guide](docs/guides/openvsp-integration-guide.md) |
+
+Run **`aerotui doctor`** to see exactly which engines were found, and where, on
+your platform.
 
 ## Usage
 

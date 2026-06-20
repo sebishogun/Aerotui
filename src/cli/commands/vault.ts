@@ -4,8 +4,7 @@
  * Commands for managing stored polars and airfoils in the vault.
  */
 
-import { join } from "path";
-import { homedir } from "os";
+import { getDefaultVaultDir } from "../../core/paths";
 import { VaultManager } from "../../core/vault";
 
 export interface VaultCommandOptions {
@@ -15,10 +14,11 @@ export interface VaultCommandOptions {
 }
 
 /**
- * Get default workspace path
+ * Default workspace path — centralised + override-aware (AEROTUI_VAULT /
+ * AEROTUI_HOME), so it's consistent across platforms.
  */
 function getDefaultWorkspacePath(): string {
-	return join(homedir(), ".aerotui", "workspace");
+	return getDefaultVaultDir();
 }
 
 /**

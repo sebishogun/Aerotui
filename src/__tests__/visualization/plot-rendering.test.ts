@@ -4,18 +4,32 @@
  * separately via scripts/dev/*-preview.ts PNG dumps; these guard the contracts.)
  */
 import { describe, expect, test } from "bun:test";
+import { generateNACA4 } from "../../core/airfoil";
 import {
+	renderCpVectorsKittyPositioned,
+	renderCpVectorsToBuffer,
 	renderPlotKittyPositioned,
 	renderPlotToBuffer,
 } from "../../visualization/kitty-airfoil-renderer";
 import {
+	blSpecs,
 	cfSpec,
 	clAlphaSpec,
 	dragPolarSpec,
+	edgeVelocitySpec,
+	geometrySpec,
+	inverseCpSpec,
+	nFactorSpec,
 	polarSpecs,
 	reLabel,
 } from "../../visualization/plot-adapters";
-import type { BoundaryLayerData, Polar } from "../../core/types";
+import type {
+	AirfoilCoordinates,
+	BoundaryLayerData,
+	CpDistribution,
+	InverseDesignResult,
+	Polar,
+} from "../../core/types";
 
 const SERIES = [{ x: [0, 1, 2], y: [0, 1, 0.5], color: "#00d0ff", label: "A" }];
 
@@ -85,9 +99,15 @@ describe("plot adapters", () => {
 		expect(s.series[0].y).toEqual([0.2, 0.8]);
 	});
 
-	test("polarSpecs returns all four views with legend when >1 polar", () => {
+	test("polarSpecs returns all five views with legend when >1 polar", () => {
 		const specs = polarSpecs([polar(1e6), polar(3e6)]);
-		expect(specs.map((s) => s.id)).toEqual(["cl-alpha", "drag-polar", "cm-alpha", "ld-alpha"]);
+		expect(specs.map((s) => s.id)).toEqual([
+			"cl-alpha",
+			"drag-polar",
+			"cm-alpha",
+			"ld-alpha",
+			"xtr-alpha",
+		]);
 		expect(specs[0].series).toHaveLength(2);
 		expect(specs[0].opts.legend).toBe(true);
 	});
@@ -107,5 +127,93 @@ describe("plot adapters", () => {
 		expect(s.series).toHaveLength(2);
 		expect(s.series[0].label).toBe("UP");
 		expect(s.series[0].y).toEqual([0.005, 0.002]);
+	});
+});
+
+describe("CPV pressure-vector view", () => {
+	const coords = generateNACA4("2412").coordinates as AirfoilCoordinates;
+	const cp: CpDistribution = {
+		x: [0, 0.25, 0.5, 0.75, 1],
+		cpUpper: [-2, -1, -0.5, -0.2, 0],
+		cpLower: [0.5, 0.2, 0, -0.1, 0],
+		alpha: 5,
+		Re: 1e6,
+	};
+
+	test("renderCpVectorsToBuffer draws the section + vectors into the buffer", () => {
+		const buf = renderCpVectorsToBuffer(coords, cp, { width: 240, height: 180 });
+		expect(buf.width).toBe(240);
+		expect(buf.height).toBe(180);
+		let drawn = 0;
+		for (let i = 0; i < buf.data.length; i += 4)
+			if (buf.data[i] > 20 || buf.data[i + 1] > 20 || buf.data[i + 2] > 30) drawn++;
+		expect(drawn).toBeGreaterThan(30);
+	});
+
+	test("renderCpVectorsKittyPositioned positions the image in cells", () => {
+		const esc = renderCpVectorsKittyPositioned(coords, cp, {
+			row: 4,
+			col: 7,
+			cols: 30,
+			rows: 16,
+			width: 240,
+			height: 180,
+			imageId: 99,
+		});
+		expect(esc).toContain("\x1b_G");
+		expect(esc).toContain("s=240,v=180"); // pixel dimensions
+		expect(esc).toContain("c=30,r=16"); // cell placement — fills the box
+		expect(esc).toContain("\x1b[4;7H"); // cursor move to row;col
+		expect(esc).toContain("i=99");
+	});
+});
+
+describe("inverse + extended BL adapters", () => {
+	test("inverseCpSpec overlays grey target + cyan/orange achieved (-Cp)", () => {
+		const result = {
+			achievedCp: { x: [0, 1], cpUpper: [-1, 0.3], cpLower: [0.2, 0.1], alpha: 5, Re: 1e6 },
+			targetCp: { xUpper: [0, 1], cpUpper: [-1.1, 0.3], xLower: [0, 1], cpLower: [0.25, 0.1], alpha: 5 },
+		} as InverseDesignResult;
+		const s = inverseCpSpec(result);
+		expect(s.series).toHaveLength(4);
+		expect(s.series[0].color).toBe("#888888"); // target grey
+		expect(s.series[0].label).toBe("target");
+		expect(s.series[2].label).toBe("UP"); // achieved upper
+		expect(s.series[2].y[0]).toBeCloseTo(1); // -achievedCp.cpUpper[0]
+	});
+
+	test("edge velocity + N-factor map the right field", () => {
+		const bl = {
+			upper: [{ x: 0, Ue: 1.3, N: 2 }, { x: 1, Ue: 0.9, N: 9 }],
+			lower: [{ x: 0, Ue: 1.2, N: 1 }, { x: 1, Ue: 0.8, N: 8 }],
+		} as unknown as BoundaryLayerData;
+		expect(edgeVelocitySpec(bl).series[0].y).toEqual([1.3, 0.9]);
+		expect(nFactorSpec(bl).series[0].y).toEqual([2, 9]);
+	});
+
+	test("blSpecs adds optional views only when XFOIL populated them", () => {
+		const base = { x: 0, Cf: 0.005, H: 2.5, Ue: 1.2, deltaStar: 0.001, theta: 0.0005 };
+		const minimal = { upper: [base], lower: [base] } as unknown as BoundaryLayerData;
+		expect(blSpecs(minimal).map((s) => s.id)).toEqual([
+			"bl-cf",
+			"bl-h",
+			"bl-ue",
+			"bl-thickness",
+		]);
+		const rich = { ...base, N: 3, ReTheta: 200, Hstar: 1.7, Ctau: 0.01 };
+		const full = { upper: [rich], lower: [rich] } as unknown as BoundaryLayerData;
+		const ids = blSpecs(full).map((s) => s.id);
+		expect(ids).toContain("bl-n");
+		expect(ids).toContain("bl-retheta");
+		expect(ids).toContain("bl-hstar");
+		expect(ids).toContain("bl-ctau");
+	});
+
+	test("geometrySpec builds thickness + camber series", () => {
+		const s = geometrySpec(generateNACA4("4412").coordinates as AirfoilCoordinates);
+		expect(s.series).toHaveLength(2);
+		expect(s.series[0].label).toBe("t/c");
+		expect(s.series[1].label).toBe("camber");
+		expect(Math.max(...s.series[0].y)).toBeGreaterThan(0.03); // ~6% half-thickness
 	});
 });

@@ -2,9 +2,12 @@
 // generic PlotSeries + KittyPlotOptions consumed by renderGraphPaperPlot /
 // renderPlotToBuffer. One spec per XFOIL-style view; the TUI cycles through
 // these. Keeping the mapping here keeps the renderer domain-agnostic.
+import { extractThicknessCamber } from "../core/geometry";
 import type {
+	AirfoilCoordinates,
 	BoundaryLayerData,
 	CpDistribution,
+	InverseDesignResult,
 	Polar,
 } from "../core/types";
 import type { KittyPlotOptions, PlotSeries } from "./kitty-airfoil-renderer";
@@ -82,10 +85,33 @@ export function ldAlphaSpec(polars: Polar[]): PlotSpec {
 	};
 }
 
+export function xtrAlphaSpec(polars: Polar[]): PlotSpec {
+	// Transition location (x/c) vs alpha — top surface cyan, bottom orange.
+	const series: PlotSeries[] = [];
+	for (const [i, p] of polars.entries()) {
+		const a = p.points.map((pt) => pt.alpha);
+		const tag = polars.length > 1 ? `${reLabel(p.Re)} ` : "";
+		series.push({ x: a, y: p.points.map((pt) => pt.Top_Xtr), color: i === 0 ? "#00d0ff" : PALETTE[(2 * i) % PALETTE.length], label: `${tag}top` });
+		series.push({ x: a, y: p.points.map((pt) => pt.Bot_Xtr), color: i === 0 ? "#ff9030" : PALETTE[(2 * i + 1) % PALETTE.length], label: `${tag}bot` });
+	}
+	return {
+		id: "xtr-alpha",
+		title: "Xtr-alpha",
+		series,
+		opts: { xTitle: "alpha", yTitle: "xtr/c", yRange: [0, 1], zeroLineX: true, legend: true },
+	};
+}
+
 /** All polar views available for a set of polars. */
 export function polarSpecs(polars: Polar[]): PlotSpec[] {
 	if (!polars.length) return [];
-	return [clAlphaSpec(polars), dragPolarSpec(polars), cmAlphaSpec(polars), ldAlphaSpec(polars)];
+	return [
+		clAlphaSpec(polars),
+		dragPolarSpec(polars),
+		cmAlphaSpec(polars),
+		ldAlphaSpec(polars),
+		xtrAlphaSpec(polars),
+	];
 }
 
 // ---------------------------------------------------------------------------
@@ -159,11 +185,31 @@ export function reThetaSpec(bl: BoundaryLayerData): PlotSpec {
 		id: "bl-retheta",
 		title: "Reθ",
 		series: blSeries(bl, (p) => p.ReTheta ?? 0),
-		opts: { xTitle: "x/c", yTitle: "Re", legend: true },
+		opts: { xTitle: "x/c", yTitle: "Re_t", legend: true },
 	};
 }
 
-/** All boundary-layer views (N / Re-theta only when XFOIL provided them). */
+export function hStarSpec(bl: BoundaryLayerData): PlotSpec {
+	// Kinetic-energy shape factor H* = theta*/theta.
+	return {
+		id: "bl-hstar",
+		title: "H*",
+		series: blSeries(bl, (p) => p.Hstar ?? 0),
+		opts: { xTitle: "x/c", yTitle: "H*", legend: true },
+	};
+}
+
+export function cTauSpec(bl: BoundaryLayerData): PlotSpec {
+	// Maximum shear-stress coefficient Ctau (turbulent closure).
+	return {
+		id: "bl-ctau",
+		title: "Cτ",
+		series: blSeries(bl, (p) => p.Ctau ?? 0),
+		opts: { xTitle: "x/c", yTitle: "Ctau", legend: true },
+	};
+}
+
+/** All boundary-layer views (optional ones only when XFOIL provided them). */
 export function blSpecs(bl: BoundaryLayerData): PlotSpec[] {
 	const specs = [
 		cfSpec(bl),
@@ -178,6 +224,10 @@ export function blSpecs(bl: BoundaryLayerData): PlotSpec[] {
 		bl.lower.some((p) => p.ReTheta != null)
 	)
 		specs.push(reThetaSpec(bl));
+	if (bl.upper.some((p) => p.Hstar != null) || bl.lower.some((p) => p.Hstar != null))
+		specs.push(hStarSpec(bl));
+	if (bl.upper.some((p) => p.Ctau != null) || bl.lower.some((p) => p.Ctau != null))
+		specs.push(cTauSpec(bl));
 	return specs;
 }
 
@@ -194,5 +244,44 @@ export function cpSpec(cp: CpDistribution): PlotSpec {
 			{ x: cp.x, y: cp.cpLower.map((v) => -v), color: LOWER, label: "LO" },
 		],
 		opts: { xTitle: "x/c", yTitle: "-C_p", zeroLineY: true, legend: true },
+	};
+}
+
+// ---------------------------------------------------------------------------
+// Inverse design (MDES/QDES) — target vs achieved -Cp.
+// ---------------------------------------------------------------------------
+
+/** Target-vs-achieved -Cp for an inverse-design result (grey target, coloured achieved). */
+export function inverseCpSpec(result: InverseDesignResult): PlotSpec {
+	const t = result.targetCp;
+	const a = result.achievedCp;
+	return {
+		id: "inverse-cp",
+		title: "target vs achieved Cp",
+		series: [
+			{ x: t.xUpper, y: t.cpUpper.map((v) => -v), color: "#888888", label: "target" },
+			{ x: t.xLower, y: t.cpLower.map((v) => -v), color: "#888888" },
+			{ x: a.x, y: a.cpUpper.map((v) => -v), color: UPPER, label: "UP" },
+			{ x: a.x, y: a.cpLower.map((v) => -v), color: LOWER, label: "LO" },
+		],
+		opts: { xTitle: "x/c", yTitle: "-C_p", zeroLineY: true, legend: true },
+	};
+}
+
+// ---------------------------------------------------------------------------
+// Geometry — thickness + camber distribution vs x/c (GDES-style).
+// ---------------------------------------------------------------------------
+
+/** Thickness (t/c) and camber distribution of an airfoil section vs x/c. */
+export function geometrySpec(coords: AirfoilCoordinates): PlotSpec {
+	const tc = extractThicknessCamber(coords);
+	return {
+		id: "geometry",
+		title: "thickness/camber",
+		series: [
+			{ x: tc.x, y: tc.thickness, color: UPPER, label: "t/c" },
+			{ x: tc.x, y: tc.camber, color: LOWER, label: "camber" },
+		],
+		opts: { xTitle: "x/c", yTitle: "y/c", zeroLineY: true, legend: true },
 	};
 }
