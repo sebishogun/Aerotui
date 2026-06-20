@@ -1,0 +1,75 @@
+/**
+ * Git diff helpers — fetch the working-tree diff and colourise it for NATIVE
+ * in-terminal display. Rendering the diff inside AeroTUI (rather than handing the
+ * terminal to a subprocess pager) means no alternate-screen handoff and so none
+ * of the redraw glitches that came with shelling out to lazygit.
+ */
+import { spawnSync } from "node:child_process";
+
+/** One colourised diff line for terminal rendering. */
+export interface DiffLine {
+	text: string;
+	fg: string;
+}
+
+const DIFF_COLORS = {
+	add: "#22dd77", // +added
+	del: "#ff6b6b", // -removed
+	hunk: "#00d0ff", // @@ -a,b +c,d @@
+	file: "#f5d76e", // diff --git, ---/+++ headers, section markers
+	meta: "#888888", // index, mode, rename, similarity
+	context: "#bbbbbb", // unchanged context
+} as const;
+
+/** Colour for a single unified-diff line, by its prefix. */
+function diffLineColor(line: string): string {
+	if (
+		line.startsWith("diff --git") ||
+		line.startsWith("+++ ") ||
+		line.startsWith("--- ") ||
+		line.startsWith("# ")
+	)
+		return DIFF_COLORS.file;
+	if (line.startsWith("@@")) return DIFF_COLORS.hunk;
+	if (
+		line.startsWith("index ") ||
+		line.startsWith("new file") ||
+		line.startsWith("deleted file") ||
+		line.startsWith("rename ") ||
+		line.startsWith("similarity ") ||
+		line.startsWith("old mode") ||
+		line.startsWith("new mode")
+	)
+		return DIFF_COLORS.meta;
+	// Order matters: the +++/--- file headers are handled above, so a lone
+	// +/- here is a real addition/deletion.
+	if (line.startsWith("+")) return DIFF_COLORS.add;
+	if (line.startsWith("-")) return DIFF_COLORS.del;
+	return DIFF_COLORS.context;
+}
+
+/** Colourise unified `git diff` output line-by-line for terminal rendering. */
+export function colorizeDiff(diff: string): DiffLine[] {
+	const lines = diff.split("\n");
+	if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+	return lines.map((text) => ({ text, fg: diffLineColor(text) }));
+}
+
+/**
+ * Working-tree diff for `cwd` — staged then unstaged, each under a section
+ * marker. `--no-color` because we colourise ourselves. Returns "" on failure or
+ * when there is nothing to show.
+ */
+export function getGitDiff(cwd: string): string {
+	try {
+		const opts = { cwd, encoding: "utf8" as const, maxBuffer: 16 * 1024 * 1024 };
+		const staged = spawnSync("git", ["diff", "--cached", "--no-color"], opts);
+		const unstaged = spawnSync("git", ["diff", "--no-color"], opts);
+		const parts: string[] = [];
+		if (staged.stdout?.trim()) parts.push("# ─── staged ───", staged.stdout.trimEnd(), "");
+		if (unstaged.stdout?.trim()) parts.push("# ─── unstaged ───", unstaged.stdout.trimEnd());
+		return parts.join("\n").trimEnd();
+	} catch {
+		return "";
+	}
+}

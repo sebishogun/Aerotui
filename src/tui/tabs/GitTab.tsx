@@ -1,11 +1,10 @@
 /**
- * Git Tab - Lazygit integration and git status
+ * Git Tab - native in-terminal diff + git status (+ optional hunk reviewer)
  *
  * Features:
- * - Launch lazygit subprocess
- * - Show git status
- * - Initialize git repo
- * - Quick git actions
+ * - View the working-tree diff natively, in-terminal (no subprocess handoff)
+ * - Launch hunk (review-first diff viewer, same OpenTUI stack) when installed
+ * - Show git status, initialize a repo, quick git actions
  */
 
 import { spawn, spawnSync } from "node:child_process";
@@ -14,6 +13,7 @@ import { join } from "node:path";
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard, useRenderer } from "@opentui/solid";
 import { For, Show, createSignal, onMount } from "solid-js";
+import { type DiffLine, colorizeDiff, getGitDiff } from "../../core/git-diff";
 import { setError, setStatusMessage, state } from "../stores/appStore";
 import { isTutorialActive } from "../../tutorials/store";
 
@@ -137,26 +137,26 @@ function initGitRepo(workspacePath: string): boolean {
 	}
 }
 
-let isLazygitRunning = false;
+let isHunkRunning = false;
 
-function launchLazygit(
+function launchHunk(
 	workspacePath: string,
 	renderer: ReturnType<typeof useRenderer>,
 	onReturn?: () => void,
 ): void {
 	// Prevent multiple launches
-	if (isLazygitRunning) return;
-	isLazygitRunning = true;
+	if (isHunkRunning) return;
+	isHunkRunning = true;
 	
 	// Suspend the renderer - this exits alternate screen and pauses stdin
 	renderer.suspend();
 	
-	// Clear screen before launching lazygit
+	// Clear screen before launching hunk
 	// Terminal background is already set to #0a0a1a globally on AeroTUI startup
 	process.stdout.write("\x1b[2J\x1b[H");
 	
-	// Spawn lazygit - it will inherit the terminal's background color
-	const lazygit = spawn("lazygit", [], {
+	// Spawn hunk - it will inherit the terminal's background color
+	const hunk = spawn("hunk", ["diff"], {
 		cwd: workspacePath,
 		stdio: "inherit",
 		env: {
@@ -169,7 +169,7 @@ function launchLazygit(
 	const restoreTUI = () => {
 		if (restored) return;
 		restored = true;
-		isLazygitRunning = false;
+		isHunkRunning = false;
 		
 		// Resume re-enters alternate screen and restarts rendering
 		renderer.resume();
@@ -183,25 +183,25 @@ function launchLazygit(
 		}, 50);
 	};
 
-	lazygit.on("exit", restoreTUI);
-	lazygit.on("close", restoreTUI);
-	lazygit.on("error", (err) => {
+	hunk.on("exit", restoreTUI);
+	hunk.on("close", restoreTUI);
+	hunk.on("error", (err) => {
 		restored = true;
-		isLazygitRunning = false;
+		isHunkRunning = false;
 		renderer.resume();
 		setTimeout(() => {
 			renderer.emit("resize", renderer.width, renderer.height);
-			setError(`Failed to launch lazygit: ${err.message}`);
+			setError(`Failed to launch hunk: ${err.message} (npm i -g hunkdiff)`);
 		}, 50);
 	});
 }
 
-function checkLazygitInstalled(): boolean {
+function checkHunkInstalled(): boolean {
 	try {
-		const result = spawnSync("which", ["lazygit"]);
+		const result = spawnSync("which", ["hunk"]);
 		return result.status === 0;
 	} catch {
-		/* `which lazygit` command failed — treat as not installed */
+		/* `which hunk` command failed — treat as not installed */
 		return false;
 	}
 }
@@ -287,9 +287,9 @@ function GitStatusPanel(props: {
 
 function GitMainPanel(props: {
 	status: GitStatus;
-	lazygitInstalled: boolean;
+	hunkInstalled: boolean;
 	workspacePath: string;
-	onLaunchLazygit: () => void;
+	onLaunchHunk: () => void;
 	onInitRepo: () => void;
 }) {
 	return (
@@ -378,22 +378,29 @@ function GitMainPanel(props: {
 
 				<box flexGrow={1} />
 
-				{/* Lazygit launcher */}
+				{/* Native in-terminal diff — the primary review path, no install */}
+				<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
+					[d] View diff (in terminal)
+				</text>
+				<text fg="#666666">Colourised working-tree diff — never leaves AeroTUI</text>
+				<box height={1} />
+
+				{/* Hunk launcher (optional richer review) */}
 				<text fg="#666666">-------------------</text>
 				<Show
-					when={props.lazygitInstalled}
+					when={props.hunkInstalled}
 					fallback={
 						<box flexDirection="column">
-							<text fg="#ff6666">lazygit not installed</text>
-							<text fg="#555555">Install: brew install lazygit</text>
-							<text fg="#555555"> or: sudo apt install lazygit</text>
+							<text fg="#ff6666">hunk not installed</text>
+							<text fg="#555555">Install: npm i -g hunkdiff</text>
+							<text fg="#555555"> or: brew install modem-dev/tap/hunk</text>
 						</box>
 					}
 				>
 					<text fg="#00aaff" attributes={TextAttributes.BOLD}>
-						[g] Launch lazygit
+						[g] Launch hunk
 					</text>
-					<text fg="#666666">Full-featured git TUI</text>
+					<text fg="#666666">Review-first diff viewer (same OpenTUI stack)</text>
 				</Show>
 			</Show>
 		</box>
@@ -406,7 +413,7 @@ function GitMainPanel(props: {
 
 function GitActionsPanel(props: {
 	status: GitStatus;
-	lazygitInstalled: boolean;
+	hunkInstalled: boolean;
 }) {
 	return (
 		<box padding={1} flexDirection="column">
@@ -423,12 +430,12 @@ function GitActionsPanel(props: {
 					</box>
 				}
 			>
-				<Show when={props.lazygitInstalled}>
-					<text fg="#00ff88">[g] Launch lazygit</text>
+				<Show when={props.hunkInstalled}>
+					<text fg="#00ff88">[g] Launch hunk</text>
 					<box height={1} />
 				</Show>
 
-				<text fg="#888888">In lazygit:</text>
+				<text fg="#888888">In hunk:</text>
 				<text fg="#666666"> space - stage/unstage</text>
 				<text fg="#666666"> c - commit</text>
 				<text fg="#666666"> p - push</text>
@@ -451,6 +458,27 @@ function GitActionsPanel(props: {
 // Main Git Tab Export
 // =============================================================================
 
+// =============================================================================
+// Native in-terminal diff view (no subprocess — never leave the terminal)
+// =============================================================================
+
+function GitDiffView(props: { lines: DiffLine[] }) {
+	return (
+		<box padding={1} flexDirection="column">
+			<text fg="#ff8800" attributes={TextAttributes.BOLD}>
+				Working-tree diff
+			</text>
+			<text fg="#555555">Esc to close · {props.lines.length} lines</text>
+			<box height={1} />
+			<scrollbox flexGrow={1}>
+				<For each={props.lines}>
+					{(line) => <text fg={line.fg}>{line.text || " "}</text>}
+				</For>
+			</scrollbox>
+		</box>
+	);
+}
+
 export function GitTab() {
 	const renderer = useRenderer();
 	const [status, setStatus] = createSignal<GitStatus>({
@@ -463,7 +491,8 @@ export function GitTab() {
 		untracked: [],
 		hasChanges: false,
 	});
-	const [lazygitInstalled, setLazygitInstalled] = createSignal(false);
+	const [hunkInstalled, setHunkInstalled] = createSignal(false);
+	const [diff, setDiff] = createSignal<DiffLine[] | null>(null);
 
 	// Get workspace path - default to current directory
 	const workspacePath = process.cwd();
@@ -474,7 +503,7 @@ export function GitTab() {
 	};
 
 	onMount(() => {
-		setLazygitInstalled(checkLazygitInstalled());
+		setHunkInstalled(checkHunkInstalled());
 		refreshStatus();
 	});
 
@@ -494,15 +523,15 @@ export function GitTab() {
 
 		switch (key.name) {
 			case "g":
-				if (status().isRepo && lazygitInstalled()) {
-					setStatusMessage("Launching lazygit...");
-					launchLazygit(workspacePath, renderer, () => {
-						// Refresh git status when returning from lazygit
+				if (status().isRepo && hunkInstalled()) {
+					setStatusMessage("Launching hunk...");
+					launchHunk(workspacePath, renderer, () => {
+						// Refresh git status when returning from hunk
 						refreshStatus();
-						setStatusMessage("Returned from lazygit");
+						setStatusMessage("Returned from hunk");
 					});
-				} else if (!lazygitInstalled()) {
-					setError("lazygit is not installed");
+				} else if (!hunkInstalled()) {
+					setError("hunk is not installed");
 				} else {
 					setError("Initialize git repository first");
 				}
@@ -522,32 +551,63 @@ export function GitTab() {
 			case "r":
 				refreshStatus();
 				break;
+
+			case "d":
+				// Native in-terminal diff — no subprocess, no screen handoff.
+				if (status().isRepo) {
+					const out = getGitDiff(workspacePath);
+					if (out) {
+						setDiff(colorizeDiff(out));
+						setStatusMessage("Diff shown — Esc to close");
+					} else {
+						setStatusMessage("No changes to diff");
+					}
+				} else {
+					setError("Initialize git repository first");
+				}
+				break;
+
+			case "escape":
+				if (diff()) {
+					setDiff(null);
+					setStatusMessage("Closed diff");
+				}
+				break;
 		}
 	});
 
 	return {
 		browser: <GitStatusPanel status={status()} onRefresh={refreshStatus} />,
 		main: (
-			<GitMainPanel
-				status={status()}
-				lazygitInstalled={lazygitInstalled()}
-				workspacePath={workspacePath}
-				onLaunchLazygit={() => launchLazygit(workspacePath, renderer, () => {
-					refreshStatus();
-					setStatusMessage("Returned from lazygit");
-				})}
-				onInitRepo={() => {
-					if (initGitRepo(workspacePath)) {
-						setStatusMessage("Git repository initialized");
-						refreshStatus();
-					}
-				}}
-			/>
+			<Show
+				when={diff()}
+				fallback={
+					<GitMainPanel
+						status={status()}
+						hunkInstalled={hunkInstalled()}
+						workspacePath={workspacePath}
+						onLaunchHunk={() =>
+							launchHunk(workspacePath, renderer, () => {
+								refreshStatus();
+								setStatusMessage("Returned from hunk");
+							})
+						}
+						onInitRepo={() => {
+							if (initGitRepo(workspacePath)) {
+								setStatusMessage("Git repository initialized");
+								refreshStatus();
+							}
+						}}
+					/>
+				}
+			>
+				<GitDiffView lines={diff() ?? []} />
+			</Show>
 		),
 		results: (
 			<GitActionsPanel
 				status={status()}
-				lazygitInstalled={lazygitInstalled()}
+				hunkInstalled={hunkInstalled()}
 			/>
 		),
 	};
