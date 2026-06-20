@@ -52,6 +52,10 @@ const { values, positionals } = parseArgs({
 			type: "string",
 			short: "n",
 		},
+		iterations: {
+			type: "string",
+			short: "i",
+		},
 		"xtr-top": {
 			type: "string",
 		},
@@ -708,6 +712,64 @@ Separation Info:
 		}
 	} catch (error) {
 		console.error("Error:", error);
+		process.exit(1);
+	}
+} else if (command === "foam") {
+	// High-fidelity steady RANS (OpenFOAM). Phase 1: NACA 0012.
+	const { detectOpenFOAM, runAirfoilCFD } = await import(
+		"../integrations/openfoam/service"
+	);
+	const status = detectOpenFOAM();
+	if (!status.available) {
+		console.error(
+			"OpenFOAM not found. AeroTUI detects an existing install via its etc/bashrc (see openfoam.org).",
+		);
+		process.exit(1);
+	}
+	const conditions = getFlowConditions();
+	const iterations = parseNumber(values.iterations, 2000);
+	if (!values.json) {
+		console.log(
+			`OpenFOAM ${status.version} — NACA 0012 steady RANS (kOmegaSST)\n` +
+				`alpha = ${conditions.alpha}deg, Re = ${conditions.Re.toExponential(2)}, ${iterations} iterations\n`,
+		);
+	}
+	try {
+		const result = await runAirfoilCFD({
+			alpha: conditions.alpha,
+			reynolds: conditions.Re,
+			iterations,
+			onLog: values.json
+				? undefined
+				: (line) => {
+						// stream the mesh/solve milestones + the iteration counter
+						if (/^\[|Time = \d/.test(line)) console.log(line);
+					},
+		});
+		if (values.json) {
+			await outputResult(
+				{
+					airfoil: "NACA 0012",
+					conditions: { alpha: conditions.alpha, Re: conditions.Re },
+					engine: "openfoam",
+					version: status.version,
+					result,
+				},
+				"NACA0012",
+			);
+		} else {
+			console.log(
+				`\nNACA 0012 @ alpha=${conditions.alpha}deg, Re=${conditions.Re.toExponential(2)}:\n` +
+					`  CL = ${result.Cl.toFixed(4)}\n` +
+					`  CD = ${result.Cd.toFixed(4)}\n` +
+					`  CM = ${result.Cm.toFixed(4)}\n` +
+					`  L/D = ${(result.Cl / result.Cd).toFixed(1)}\n` +
+					`  iterations: ${result.iterations}${result.completed ? "" : " (incomplete)"}\n` +
+					`  case: ${result.caseDir}`,
+			);
+		}
+	} catch (error) {
+		console.error("Error:", error instanceof Error ? error.message : error);
 		process.exit(1);
 	}
 } else if (command === "design") {
