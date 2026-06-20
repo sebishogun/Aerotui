@@ -353,7 +353,7 @@ export class PersistentXfoilSession {
 		let CL = 0,
 			CD = 0,
 			CM = 0,
-			CDp = 0,
+			CDp = Number.NaN, // not parsed from the persistent session — honest "unknown"
 			Top_Xtr = 0,
 			Bot_Xtr = 0;
 		let converged = false;

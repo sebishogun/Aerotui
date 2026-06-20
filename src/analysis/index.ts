@@ -190,7 +190,8 @@ export class AnalysisService {
 			Mach,
 			Ncrit: 9,
 			points,
-			source: "neuralfoil",
+			// this.neuralfoil is the pure-TS analytical engine (no ML model here).
+			source: "analytical",
 			timestamp: new Date(),
 		};
 	}

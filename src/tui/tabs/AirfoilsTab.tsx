@@ -39,6 +39,7 @@ import { AirfoilBrowser } from "../components/AirfoilBrowser";
 import { BLAnalysisPanel } from "../components/BLAnalysisPanel";
 import { computePreviewPlacement } from "../utils/preview-placement";
 import {
+	analysisSourceLabel,
 	displayState,
 	fetchCpDistribution,
 	isAnyOverlayOpen,
@@ -788,7 +789,7 @@ function QuickInfo() {
 
 					{/* Source */}
 					<Show when={result()?.source}>
-						<text fg="#444444">via {result()?.source}</text>
+						<text fg="#444444">via {analysisSourceLabel(result()?.source)}</text>
 					</Show>
 				</Show>
 

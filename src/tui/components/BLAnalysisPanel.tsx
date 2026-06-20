@@ -136,14 +136,17 @@ function getBLAtLocation(
 function HMeter(props: { H: number; label: string }) {
 	const barWidth = 10;
 	// Map H from 1.5-5.0 to 0-barWidth
-	const fillRatio = () => Math.min(1, Math.max(0, (props.H - 1.5) / 3.5));
+	const fillRatio = () =>
+		Number.isFinite(props.H)
+			? Math.min(1, Math.max(0, (props.H - 1.5) / 3.5))
+			: 0;
 	const filled = () => Math.round(fillRatio() * barWidth);
 	const empty = () => barWidth - filled();
 
 	return (
 		<box flexDirection="row">
 			<text fg="#666666">{props.label} H=</text>
-			<text fg={getHColor(props.H)}>{props.H.toFixed(2)}</text>
+			<text fg={getHColor(props.H)}>{Number.isFinite(props.H) ? props.H.toFixed(2) : "N/A"}</text>
 			<text fg="#444444"> [</text>
 			<text fg={getHColor(props.H)}>{"=".repeat(filled())}</text>
 			<text fg="#333333">{"-".repeat(empty())}</text>
@@ -228,8 +231,8 @@ function ShapeFactorDisplay(props: { blData: BoundaryLayerData }) {
 		const upperPt = getBLAtLocation(props.blData.upper, 0.5);
 		const lowerPt = getBLAtLocation(props.blData.lower, 0.5);
 		return {
-			upper: upperPt?.H ?? 2.5,
-			lower: lowerPt?.H ?? 2.5,
+			upper: upperPt?.H ?? Number.NaN,
+			lower: lowerPt?.H ?? Number.NaN,
 		};
 	});
 
