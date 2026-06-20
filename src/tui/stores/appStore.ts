@@ -177,6 +177,7 @@ export function nextTab(): void {
 		"vsp",
 		"git",
 		"chat",
+		"cfd",
 	];
 	const currentIndex = tabs.indexOf(state.activeTab);
 	const nextIndex = (currentIndex + 1) % tabs.length;
@@ -195,6 +196,7 @@ export function prevTab(): void {
 		"vsp",
 		"git",
 		"chat",
+		"cfd",
 	];
 	const currentIndex = tabs.indexOf(state.activeTab);
 	const prevIndex = (currentIndex - 1 + tabs.length) % tabs.length;

@@ -32,6 +32,7 @@ const TABS: Tab[] = [
 	{ id: "vsp", label: "VSP", shortcut: "5" },
 	{ id: "git", label: "Git", shortcut: "6" },
 	{ id: "chat", label: "Chat", shortcut: "7" },
+	{ id: "cfd", label: "CFD", shortcut: "8" },
 ];
 
 // =============================================================================

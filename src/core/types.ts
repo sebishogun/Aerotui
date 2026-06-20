@@ -428,7 +428,8 @@ export type TabId =
 	| "vault"
 	| "vsp"
 	| "git"
-	| "chat";
+	| "chat"
+	| "cfd";
 
 export type PanelId = "browser" | "main" | "results";
 
