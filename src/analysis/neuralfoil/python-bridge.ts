@@ -12,11 +12,11 @@ import { existsSync, unlinkSync } from "fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "path";
 import { type Subprocess, spawn } from "bun";
-import { isWindows } from "../../core/paths";
+import { pythonExecutable } from "../../core/paths";
 
 // OS temp dir (not hard-coded /tmp) so the bridge works on macOS/Windows too.
 const SOCKET_PATH = join(tmpdir(), "aerotui-neuralfoil.sock");
-const PYTHON = isWindows ? "python" : "python3";
+const PYTHON = pythonExecutable();
 const SERVER_SCRIPT = resolve(
 	import.meta.dir,
 	"../../../scripts/neuralfoil_server.py",
