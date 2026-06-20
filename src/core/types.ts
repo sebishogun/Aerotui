@@ -474,6 +474,8 @@ export interface AppState {
 	currentPolar: Polar | null;
 	/** Current Cp distribution */
 	currentCp: CpDistribution | null;
+	/** Flap hinge x/c for the hinge-moment view (default 0.75) */
+	hingeX: number;
 	/** VSP model (if loaded) */
 	vspModel: VSPModel | null;
 	/** Search/filter text */

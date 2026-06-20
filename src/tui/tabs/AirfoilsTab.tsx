@@ -29,6 +29,7 @@ import {
 	blSpecs,
 	cpSpec,
 	geometrySpec,
+	hingeMomentSpec,
 	type PlotSpec,
 	polarSpecs,
 } from "../../visualization/plot-adapters";
@@ -63,6 +64,7 @@ const TAB_LABELS: Record<string, string> = {
 	"bl-thickness": "δ*/θ",
 	cp: "Cp",
 	"cp-vectors": "CpV",
+	"hinge-moment": "Ch",
 	geometry: "geom",
 };
 
@@ -128,6 +130,8 @@ function AirfoilPreview() {
 			specs.push(cpSpec(state.currentCp));
 			// CPV pressure-vector view (rendered specially, not as an XY graph).
 			specs.push({ id: "cp-vectors", title: "Cp vectors", series: [], opts: {} });
+			// Hinge moment about the flap hinge (default 0.75c, set via :hmom).
+			specs.push(hingeMomentSpec(state.currentCp, state.hingeX));
 		}
 		return specs;
 	});

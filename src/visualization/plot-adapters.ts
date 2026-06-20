@@ -2,7 +2,7 @@
 // generic PlotSeries + KittyPlotOptions consumed by renderGraphPaperPlot /
 // renderPlotToBuffer. One spec per XFOIL-style view; the TUI cycles through
 // these. Keeping the mapping here keeps the renderer domain-agnostic.
-import { extractThicknessCamber } from "../core/geometry";
+import { computeHingeMoment, extractThicknessCamber } from "../core/geometry";
 import type {
 	AirfoilCoordinates,
 	BoundaryLayerData,
@@ -297,6 +297,21 @@ export function inverseCpSpec(result: InverseDesignResult): PlotSpec {
 // ---------------------------------------------------------------------------
 // Geometry — thickness + camber distribution vs x/c (GDES-style).
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Hinge moment — flap load distribution about a hinge, with Ch annotated.
+// ---------------------------------------------------------------------------
+
+/** Flap load (Cp_lower − Cp_upper)·(x − hinge) vs x/c, titled with the Ch value. */
+export function hingeMomentSpec(cp: CpDistribution, hingeX: number): PlotSpec {
+	const hm = computeHingeMoment(cp, hingeX);
+	return {
+		id: "hinge-moment",
+		title: `Ch = ${hm.Ch.toFixed(4)}  (hinge x/c=${hm.hingeX.toFixed(2)})`,
+		series: [{ x: hm.x, y: hm.load, color: UPPER, label: "flap load" }],
+		opts: { xTitle: "x/c", yTitle: "dCp*arm", zeroLineY: true, legend: false },
+	};
+}
 
 /** Thickness (t/c) and camber distribution of an airfoil section vs x/c. */
 export function geometrySpec(coords: AirfoilCoordinates): PlotSpec {

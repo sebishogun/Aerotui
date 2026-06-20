@@ -15,6 +15,10 @@ All notable changes to AeroTUI are documented here. This project follows
   transition at a given x/c on each surface (1 = free, `:set xtr free` resets);
   the trip flows through to XFOIL's VPAR. The current trip is shown in the
   Settings → N-crit section so its state is always visible.
+- **Hinge-moment view.** After fetching Cp (`c`), a new `Ch` view integrates the
+  flap load about a hinge (default 0.75c, set with `:hmom [hinge]`) to give the
+  hinge-moment coefficient — XFOIL HMOM-style — and plots the moment-arm-weighted
+  load distribution with `Ch` annotated.
 - **Inverse-design Cp comparison.** Running MDES/QDES inverse design now draws a
   target-vs-achieved −Cp plot in the Design-tab preview (grey target, cyan/orange
   achieved upper/lower), so you can see how closely the redesign matched the

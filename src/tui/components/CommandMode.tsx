@@ -35,6 +35,7 @@ import {
 	setDisplayMode,
 	setEngine,
 	setForcedTransition,
+	setHingeX,
 	setMach,
 	setNcrit,
 	setPanelPreset,
@@ -69,7 +70,7 @@ import {
 	type AirfoilEntry,
 } from "../../data/airfoil-database";
 import { savePolarToVault, deletePolarFromVault } from "../stores/appStore";
-import { scaleThickness, scaleCamber, setThickness, deflectFlap } from "../../core/geometry";
+import { scaleThickness, scaleCamber, setThickness, deflectFlap, computeHingeMoment } from "../../core/geometry";
 import type { Airfoil } from "../../core/types";
 import { getChatHistoryDB } from "../../core/chat-history-db";
 
@@ -961,6 +962,30 @@ const COMMANDS: CommandDef[] = [
 				setStatusMessage(`Error: ${err instanceof Error ? err.message : "Unknown"}`);
 				close();
 			}
+		},
+	},
+	{
+		name: "hmom",
+		aliases: ["hinge"],
+		description: "Set flap hinge for the hinge-moment (Ch) view",
+		usage: ":hmom [hinge]",
+		category: "design",
+		hasArgs: true,
+		argHint: "hinge x/c (0.5-0.99, default 0.75)",
+		action: (args, close) => {
+			const hinge = args[0] ? Number.parseFloat(args[0]) : 0.75;
+			if (Number.isNaN(hinge) || hinge < 0.5 || hinge > 0.99) {
+				setStatusMessage("Hinge must be 0.5-0.99 chord");
+				return;
+			}
+			setHingeX(hinge);
+			if (state.currentCp) {
+				const hm = computeHingeMoment(state.currentCp, hinge);
+				setStatusMessage(`Hinge ${(hinge * 100).toFixed(0)}% chord → Ch = ${hm.Ch.toFixed(4)}`);
+			} else {
+				setStatusMessage(`Hinge ${(hinge * 100).toFixed(0)}% chord (fetch Cp with 'c' to see Ch)`);
+			}
+			close();
 		},
 	},
 
