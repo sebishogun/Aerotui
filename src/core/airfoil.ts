@@ -10,6 +10,7 @@ import {
 	searchAirfoils,
 	toAirfoil,
 } from "../data/airfoil-database";
+import { getClassicAirfoils, type SeedAirfoil } from "../data/sqlite/seed";
 import type { Airfoil, AirfoilCoordinates, KulfanParameters } from "./types";
 
 // =============================================================================
@@ -776,6 +777,30 @@ export function exportAirfoilDat(airfoil: Airfoil): string {
 /**
  * Create an airfoil from NACA designation
  */
+/** Collapse an airfoil id/name to a comparison key: lowercase, alphanumerics only. */
+function normalizeAirfoilKey(s: string): string {
+	return s.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/** Convert an embedded seed record into a runtime Airfoil (null → undefined). */
+function seedToAirfoil(s: SeedAirfoil): Airfoil {
+	return {
+		id: s.id,
+		name: s.name,
+		source: s.source as Airfoil["source"],
+		coordinates: s.coordinates ?? undefined,
+		kulfan: s.kulfan ?? undefined,
+		metadata: {
+			description: s.description ?? undefined,
+			category: s.category,
+			maxThickness: s.metadata.maxThickness ?? undefined,
+			maxThicknessLocation: s.metadata.maxThicknessLocation ?? undefined,
+			maxCamber: s.metadata.maxCamber ?? undefined,
+			maxCamberLocation: s.metadata.maxCamberLocation ?? undefined,
+		},
+	};
+}
+
 export function createAirfoil(spec: string): Airfoil {
 	const upper = spec.toUpperCase().replace(/\s+/g, "");
 
@@ -790,12 +815,29 @@ export function createAirfoil(spec: string): Airfoil {
 		throw new Error(`Invalid NACA designation: ${spec}`);
 	}
 
-	// Non-NACA: resolve from the embedded airfoil database — by id (e.g. "clark-y",
-	// "e423") then a name search ("clark" → clark-y). Coordinates come back; the
-	// analysis path fits Kulfan from them when needed.
-	const id = spec.trim().toLowerCase().replace(/\s+/g, "-");
-	const entry = getAirfoilById(id) ?? searchAirfoils(spec)[0];
-	if (entry) return toAirfoil(entry);
+	// Non-NACA: resolve by id/name. Try the embedded classics first — they're
+	// in-memory (no DB), so common airfoils like clark-y/e423 resolve even on a
+	// fresh install or in CI where the sqlite catalogue isn't seeded. Match on a
+	// normalized key so "clark-y", "clarky" and "Clark Y" all hit the same entry.
+	const key = normalizeAirfoilKey(spec);
+	// A blank or punctuation-only spec is not a wildcard — an empty DB query would
+	// otherwise match the whole catalogue and "resolve" to an arbitrary airfoil.
+	if (!key) throw new Error(`Unknown airfoil specification: ${spec}`);
+	const embedded = getClassicAirfoils().find(
+		(a) => normalizeAirfoilKey(a.id) === key || normalizeAirfoilKey(a.name) === key,
+	);
+	if (embedded?.coordinates) return seedToAirfoil(embedded);
+
+	// Long tail: the seeded UIUC catalogue. A missing/unseeded DB throws a
+	// SQLiteError ("no such table") — that must not crash createAirfoil, so guard
+	// it and fall through to the explicit "unknown" error below.
+	try {
+		const id = spec.trim().toLowerCase().replace(/\s+/g, "-");
+		const entry = getAirfoilById(id) ?? searchAirfoils(spec)[0];
+		if (entry) return toAirfoil(entry);
+	} catch {
+		// DB unavailable (fresh install / CI) — treat as "not found".
+	}
 
 	throw new Error(`Unknown airfoil specification: ${spec}`);
 }
