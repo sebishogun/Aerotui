@@ -809,7 +809,8 @@ function AnalysisTab() {
 			return;
 		}
 		// Save the active plot as a kept PNG under the project vault.
-		if (key.name === "S") {
+		// Shift+S arrives as name "s" + shift, not name "S".
+		if (key.name === "s" && key.shift) {
 			const spec = activePlot();
 			if (spec) {
 				setTimeout(() => {
@@ -1498,9 +1499,11 @@ export function App() {
 				}
 				break;
 			case "C":
-				// Shift+C: Context-dependent
+			case "c":
+				// Shift+C (arrives as name "c" + shift): Context-dependent
 				// - In Analysis tab main panel: adds polar to comparison (handled by AnalysisTab)
 				// - Elsewhere: Cp plot in XFOIL graphics window
+				if (!key.shift) break; // plain 'c' is handled by the tab components
 				if (state.activeTab === "analysis" && state.focusedPanel === "main") {
 					// Let AnalysisTab handle adding to comparison
 					break;
@@ -1551,7 +1554,8 @@ export function App() {
 				}
 				break;
 			case "B":
-				// Shift+B: Boundary layer analysis
+			case "b":
+				// Shift+B: Boundary layer analysis (arrives as name "b" + shift).
 				if (key.shift && state.selectedAirfoil) {
 					const alpha = state.currentResult?.alpha ?? 5;
 					fetchBoundaryLayerData(alpha);
