@@ -58,6 +58,8 @@ export interface VSPAeroConfig {
 	alpha: number | number[];
 	beta?: number;
 	mach: number;
+	/** Reference Reynolds number (ReCref) — needed for viscous corrections. */
+	reynoldsNumber?: number;
 	refArea?: number;
 	refSpan?: number;
 	refChord?: number;

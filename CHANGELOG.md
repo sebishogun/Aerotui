@@ -7,6 +7,13 @@ All notable changes to AeroTUI are documented here. This project follows
 ## [Unreleased]
 
 ### Added
+- **VSPAERO full flight-condition control + result polars.** The `vsp_run_vspaero`
+  MCP tool now accepts **beta** (sideslip), **Reynolds** (ReCref) and reference
+  **area/span/chord** — not just alpha/Mach — so an agent can drive VSPAERO across
+  the full flight envelope; Reynolds flows through to the VSPAERO sweep script
+  (`ReCref`). A new `vspPolarSpecs` adapter turns a VSPAERO alpha-sweep into the
+  same CL-α / drag / CM-α / L/D polar views as the 2D airfoil polars. (The VSPAERO
+  Analysis-tab plot rendering + a live run need OpenVSP installed to verify.)
 - **Native in-terminal git diff + hunk (Git tab).** Press `d` to render the
   working-tree diff *inside* AeroTUI — colourised (adds green, dels red, hunks
   cyan), scrollable, `Esc` to close — with no subprocess taking over the terminal,

@@ -30,7 +30,9 @@ import {
 	nFactorSpec,
 	polarSpecs,
 	reLabel,
+	vspPolarSpecs,
 } from "../../visualization/plot-adapters";
+import type { VSPAeroResult } from "../../integrations/openvsp/types";
 import type {
 	AirfoilCoordinates,
 	BoundaryLayerData,
@@ -240,6 +242,26 @@ describe("inverse + extended BL adapters", () => {
 		expect(s.series[0].label).toBe("t/c");
 		expect(s.series[1].label).toBe("camber");
 		expect(Math.max(...s.series[0].y)).toBeGreaterThan(0.03); // ~6% half-thickness
+	});
+});
+
+describe("vspPolarSpecs", () => {
+	const mk = (alpha: number, CL: number, CDi: number, CDtot: number, CMy: number, E: number): VSPAeroResult =>
+		({ alpha, beta: 0, mach: 0, CL, CDi, CDtot, CY: 0, CMx: 0, CMy, CMz: 0, CFx: 0, CFy: 0, CFz: 0, E, converged: true });
+	const results = [mk(0, 0.1, 0.005, 0.012, -0.02, 8), mk(5, 0.6, 0.02, 0.03, -0.05, 20)];
+
+	test("maps a VSPAERO sweep to CL-α / drag / CM-α / L/D", () => {
+		const specs = vspPolarSpecs(results);
+		expect(specs.map((s) => s.id)).toEqual(["vsp-cl-alpha", "vsp-drag", "vsp-cm-alpha", "vsp-ld"]);
+		expect(specs[0].series[0].x).toEqual([0, 5]); // alpha
+		expect(specs[0].series[0].y).toEqual([0.1, 0.6]); // CL
+		expect(specs[1].series[0].x).toEqual([0.012, 0.03]); // CDtot drives the drag polar
+		expect(specs[2].series[0].y).toEqual([-0.02, -0.05]); // CMy pitching moment
+		expect(specs[3].series[0].y).toEqual([8, 20]); // E (L/D)
+	});
+
+	test("empty results → no specs", () => {
+		expect(vspPolarSpecs([])).toEqual([]);
 	});
 });
 

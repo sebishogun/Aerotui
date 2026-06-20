@@ -150,7 +150,7 @@ const TOOL_REGISTRY: Record<string, ToolMeta[]> = {
 		{ name: "vsp_load_model", summary: "Load .vsp3 model file", description: "Load existing OpenVSP model.", parameters: "filepath (string)" },
 		{ name: "vsp_list_components", summary: "List model components", description: "List all geometries in model.", parameters: "(none)" },
 		{ name: "vsp_extract_airfoil", summary: "Extract airfoil from wing", description: "Get airfoil at spanwise station.", parameters: "componentId (string), station (number 0-1)" },
-		{ name: "vsp_run_vspaero", summary: "Run VSPAero analysis", description: "Run aerodynamic analysis on model.", parameters: "alpha (number|number[]), mach? (number), analysisType? (panel|vortex_lattice)" },
+		{ name: "vsp_run_vspaero", summary: "Run VSPAero analysis", description: "Run aerodynamic analysis on model (full flight conditions).", parameters: "alpha (number|number[]), mach?, beta?, reynoldsNumber?, refArea?, refSpan?, refChord?, analysisType? (panel|vortex_lattice)" },
 	],
 };
 
@@ -2250,11 +2250,16 @@ server.tool(
 server.tool(
 	"vsp_run_vspaero",
 	{
-		alpha: z.union([z.number(), z.array(z.number())]).describe("Angle(s) of attack"),
+		alpha: z.union([z.number(), z.array(z.number())]).describe("Angle(s) of attack (a single value or a sweep array)"),
 		mach: z.number().optional().describe("Mach number (default: 0)"),
+		beta: z.number().optional().describe("Sideslip angle β in degrees (default: 0)"),
+		reynoldsNumber: z.number().optional().describe("Reference Reynolds number (ReCref)"),
+		refArea: z.number().optional().describe("Reference area Sref"),
+		refSpan: z.number().optional().describe("Reference span bref"),
+		refChord: z.number().optional().describe("Reference chord cref"),
 		analysisType: z.enum(["panel", "vortex_lattice"]).optional().describe("Analysis method"),
 	},
-	async ({ alpha, mach = 0, analysisType = "vortex_lattice" }) => {
+	async ({ alpha, mach = 0, beta, reynoldsNumber, refArea, refSpan, refChord, analysisType = "vortex_lattice" }) => {
 		try {
 			const model = vspService.getCurrentModel();
 			if (!model) {
@@ -2267,6 +2272,11 @@ server.tool(
 			const results = await vspService.runVSPAero({
 				alpha,
 				mach,
+				beta,
+				reynoldsNumber,
+				refArea,
+				refSpan,
+				refChord,
 				analysisType,
 			});
 
@@ -2282,7 +2292,7 @@ server.tool(
 VSPAero Analysis Results
 ━━━━━━━━━━━━━━━━━━━━━━━━
 Model: ${model.name}
-Mach: ${mach}
+Mach: ${mach}${beta != null ? `, beta: ${beta} deg` : ""}${reynoldsNumber != null ? `, Re: ${reynoldsNumber.toExponential(1)}` : ""}
 Method: ${analysisType}
 Analysis time: ${results.analysisTime.toFixed(1)}s
 

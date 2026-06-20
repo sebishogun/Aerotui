@@ -562,6 +562,10 @@ export async function runVSPAero(config: VSPAeroConfig): Promise<PythonScriptRes
 	const safeTempPath = escapePythonString(VSP_TEMP_MODEL_PATH);
 	const safeMach = safeNum(config.mach, "mach");
 	const safeBeta = safeNum(config.beta ?? 0, "beta");
+	const reLine =
+		config.reynoldsNumber != null
+			? `vsp.SetDoubleAnalysisInput(sweep_name, "ReCref", [${safeNum(config.reynoldsNumber, "reynoldsNumber")}], 0)\n`
+			: "";
 
 	let refLines = "";
 	if (config.refArea != null) {
@@ -627,6 +631,8 @@ vsp.SetDoubleAnalysisInput(sweep_name, "BetaStart", [${safeBeta}], 0)
 vsp.SetDoubleAnalysisInput(sweep_name, "BetaEnd", [${safeBeta}], 0)
 vsp.SetIntAnalysisInput(sweep_name, "BetaNpts", [1], 0)
 
+# Reference Reynolds number (only when provided)
+${reLine}
 # Analysis type
 analysis_method = ${analysisMethod}
 vsp.SetIntAnalysisInput(sweep_name, "AnalysisMethod", [analysis_method], 0)

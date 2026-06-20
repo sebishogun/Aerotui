@@ -10,6 +10,7 @@ import type {
 	InverseDesignResult,
 	Polar,
 } from "../core/types";
+import type { VSPAeroResult } from "../integrations/openvsp/types";
 import type { KittyPlotOptions, PlotSeries } from "./kitty-airfoil-renderer";
 
 /** A ready-to-render plot: its series, render options, and a short view name. */
@@ -311,6 +312,58 @@ export function hingeMomentSpec(cp: CpDistribution, hingeX: number): PlotSpec {
 		series: [{ x: hm.x, y: hm.load, color: UPPER, label: "flap load" }],
 		opts: { xTitle: "x/c", yTitle: "dCp*arm", zeroLineY: true, legend: false },
 	};
+}
+
+// ---------------------------------------------------------------------------
+// VSPAERO (3D aircraft) sweep results — the same polar views as the 2D airfoil
+// polars, so a VSPAERO alpha-sweep plots like everything else in AeroTUI.
+// ---------------------------------------------------------------------------
+
+/** VSPAERO sweep results → polar views: CL-α, drag (CL-CD), CM-α, L/D-α. */
+export function vspPolarSpecs(results: VSPAeroResult[]): PlotSpec[] {
+	if (!results.length) return [];
+	const a = results.map((r) => r.alpha);
+	const one = (
+		id: string,
+		title: string,
+		x: number[],
+		y: number[],
+		color: string,
+		label: string,
+		opts: KittyPlotOptions,
+	): PlotSpec => ({ id, title, series: [{ x, y, color, label }], opts });
+	return [
+		one("vsp-cl-alpha", "CL-alpha", a, results.map((r) => r.CL), UPPER, "CL", {
+			xTitle: "alpha",
+			yTitle: "C_L",
+			zeroLineX: true,
+			zeroLineY: true,
+		}),
+		one(
+			"vsp-drag",
+			"drag polar",
+			results.map((r) => r.CDtot ?? r.CDi),
+			results.map((r) => r.CL),
+			UPPER,
+			"CL-CD",
+			{ xTitle: "C_D", yTitle: "C_L", zeroLineY: true },
+		),
+		one("vsp-cm-alpha", "CM-alpha", a, results.map((r) => r.CMy), LOWER, "CMy", {
+			xTitle: "alpha",
+			yTitle: "C_M",
+			zeroLineX: true,
+			zeroLineY: true,
+		}),
+		one(
+			"vsp-ld",
+			"L/D-alpha",
+			a,
+			results.map((r) => r.E ?? (r.CDi ? r.CL / r.CDi : 0)),
+			"#22dd77",
+			"L/D",
+			{ xTitle: "alpha", yTitle: "L/D", zeroLineX: true, zeroLineY: true },
+		),
+	];
 }
 
 /** Thickness (t/c) and camber distribution of an airfoil section vs x/c. */
