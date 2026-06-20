@@ -50,17 +50,31 @@ import {
 	type DockerConfig,
 } from "../../integrations/deps";
 import {
+	isAnyOverlayOpen,
 	setStatusMessage,
 	setTabKeyLocal,
 	state,
 } from "../stores/appStore";
 import { isTutorialActive } from "../../tutorials/store";
+import {
+	type Triangle,
+	renderWireframe,
+} from "../../visualization/stl-wireframe";
+import { KittyWireframeImage } from "../components/KittyWireframeImage";
 
 // =============================================================================
 // Types
 // =============================================================================
 
-type VSPView = "status" | "install" | "deps" | "model" | "create" | "analyze" | "export";
+type VSPView =
+	| "status"
+	| "install"
+	| "deps"
+	| "model"
+	| "create"
+	| "analyze"
+	| "export"
+	| "wireframe";
 type CreateMode = "wing" | "fuselage" | "demo";
 type InstallTarget = "vsp" | "python" | "all";
 
@@ -501,7 +515,8 @@ function BrowserPanel(props: {
 			{ key: "model", label: "Model", shortcut: "m" },
 			{ key: "create", label: "Create", shortcut: "c" },
 			{ key: "analyze", label: "Analyze", shortcut: "a" },
-			{ key: "export", label: "Export", shortcut: "e" }
+			{ key: "export", label: "Export", shortcut: "e" },
+			{ key: "wireframe", label: "3D Wireframe", shortcut: "w" }
 		);
 
 		return base;
@@ -556,6 +571,9 @@ function BrowserPanel(props: {
 				break;
 			case "e":
 				props.onViewChange("export");
+				break;
+			case "w":
+				props.onViewChange("wireframe");
 				break;
 			case "r":
 				props.onRefresh();
@@ -1338,6 +1356,80 @@ function ResultsPanel(props: {
 // Main VSP Tab Component
 // =============================================================================
 
+// Demo swept-tapered wing so the 3D view shows something even before an OpenVSP
+// model is loaded/exported. (x chordwise, y spanwise, z thickness.)
+const DEMO_WING: Triangle[] = (() => {
+	const t = 0.12;
+	const v: [number, number, number][] = [
+		[0, 0, 0], [1, 0, 0], [1, 0, t], [0, 0, t],
+		[0.8, 3, 0], [1.3, 3, 0], [1.3, 3, t], [0.8, 3, t],
+	];
+	const faces = [
+		[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7],
+		[0, 1, 5], [0, 5, 4], [2, 3, 7], [2, 7, 6],
+		[1, 2, 6], [1, 6, 5], [0, 3, 7], [0, 7, 4],
+	];
+	return faces.map((f) => [v[f[0]], v[f[1]], v[f[2]]] as Triangle);
+})();
+
+/**
+ * In-terminal 3D wireframe view — a braille fallback with a crisp kitty image
+ * painted over it (like the airfoil). Focus the centre panel, then arrows rotate.
+ */
+function WireframeView(props: { triangles: Triangle[] }) {
+	const [yaw, setYaw] = createSignal(0.7);
+	const [pitch, setPitch] = createSignal(0.45);
+	const tris = () => props.triangles;
+	const braille = createMemo(() =>
+		renderWireframe(tris(), { cols: 48, rows: 18, yaw: yaw(), pitch: pitch() }),
+	);
+	const active = () => state.activeTab === "vsp" && !isAnyOverlayOpen();
+
+	useKeyboard((key) => {
+		if (state.activeTab !== "vsp" || isAnyOverlayOpen()) return;
+		if (state.focusedPanel !== "main") return;
+		switch (key.name) {
+			case "left":
+				setYaw((y) => y - 0.15);
+				break;
+			case "right":
+				setYaw((y) => y + 0.15);
+				break;
+			case "up":
+				setPitch((p) => p - 0.12);
+				break;
+			case "down":
+				setPitch((p) => p + 0.12);
+				break;
+		}
+	});
+
+	return (
+		<box padding={1} flexDirection="column">
+			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+				3D Wireframe
+			</text>
+			<text fg="#666666">
+				focus centre (l) · arrows rotate · {tris().length} triangles · demo wing
+			</text>
+			<box height={1} />
+			<box id="vsp-wireframe-box" flexGrow={1} flexDirection="column">
+				<For each={braille().split("\n")}>
+					{(line) => <text fg="#00d0ff">{line}</text>}
+				</For>
+			</box>
+			<KittyWireframeImage
+				triangles={tris}
+				boxId="vsp-wireframe-box"
+				imageId={4500}
+				active={active}
+				yaw={yaw}
+				pitch={pitch}
+			/>
+		</box>
+	);
+}
+
 export function VSPTab() {
 	const [status, setStatus] = createSignal<VSPServiceStatus | null>(null);
 	const [loading, setLoading] = createSignal(true);
@@ -1772,6 +1864,9 @@ export function VSPTab() {
 			</Show>
 			<Show when={view() === "export"}>
 				<ExportView model={model()} status={status()} onExport={handleExport} />
+			</Show>
+			<Show when={view() === "wireframe"}>
+				<WireframeView triangles={DEMO_WING} />
 			</Show>
 		</box>
 	);
