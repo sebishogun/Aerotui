@@ -126,6 +126,7 @@ function cleanupAndExit(renderer: ReturnType<typeof useRenderer>, code: number):
 	process.exit(code);
 }
 import { ChatTab } from "./tabs/ChatTab";
+import { CfdTab } from "./tabs/CfdTab";
 import { DesignTab } from "./tabs/DesignTab";
 import { GitTab } from "./tabs/GitTab";
 import { VaultTab } from "./tabs/VaultTab";
@@ -1235,6 +1236,8 @@ function getTabContent(tabId: TabId) {
 			return untrack(GitTab);
 		case "chat":
 			return untrack(ChatTab);
+		case "cfd":
+			return untrack(CfdTab);
 		default:
 			return untrack(AirfoilsTab);
 	}
@@ -1345,6 +1348,9 @@ export function App() {
 				case "7":
 					setActiveTab("chat");
 					return;
+				case "8":
+					setActiveTab("cfd");
+					return;
 				case "tab":
 					if (key.shift) {
 						prevTab();
@@ -1387,6 +1393,9 @@ export function App() {
 				break;
 			case "7":
 				setActiveTab("chat");
+				break;
+			case "8":
+				setActiveTab("cfd");
 				break;
 			case "tab":
 				// Block global tab navigation when a component handles Tab locally
