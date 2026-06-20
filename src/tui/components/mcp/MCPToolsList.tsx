@@ -15,7 +15,7 @@ import {
 	getCategoriesWithCounts,
 	getShortDescription,
 } from "../../../mcp/tools-registry";
-import { state } from "../../stores/appStore";
+import { isPanelEngaged, state } from "../../stores/appStore";
 
 // =============================================================================
 // Types
@@ -63,7 +63,7 @@ export function MCPToolsList(props: MCPToolsListProps) {
 			state.exportOpen
 		) return;
 		if (state.activeTab !== "chat") return;
-		if (state.focusedPanel !== "results") return;
+		if (!isPanelEngaged("results")) return;
 
 		// Tab to switch between category and tool list
 		if (key.name === "tab") {

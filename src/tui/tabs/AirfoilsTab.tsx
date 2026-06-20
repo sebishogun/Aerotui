@@ -45,6 +45,7 @@ import {
 	isAnyOverlayOpen,
 	setCurrentCp,
 	setStatusMessage,
+	isPanelEngaged,
 	state,
 } from "../stores/appStore";
 
@@ -506,7 +507,7 @@ function AirfoilPreview() {
 		}
 
 		// These require main panel focus
-		if (state.focusedPanel !== "main") return;
+		if (!isPanelEngaged("main")) return;
 
 		switch (key.name) {
 			case "g": {

@@ -464,8 +464,14 @@ export interface ExportSettings {
 export interface AppState {
 	/** Currently active tab */
 	activeTab: TabId;
-	/** Currently focused panel */
+	/** Panel the cursor is on (free-nav: h/l moves it between panels) */
 	focusedPanel: PanelId;
+	/**
+	 * Panel locked for interaction via Enter (lazygit-style). When set, h/l panel
+	 * navigation is disabled and only this panel's controls respond; Esc clears it.
+	 * null = free-nav mode (no panel engaged).
+	 */
+	selectedPanel: PanelId | null;
 	/** Currently selected airfoil */
 	selectedAirfoil: Airfoil | null;
 	/** Current single-point analysis result */

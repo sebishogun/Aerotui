@@ -28,6 +28,7 @@ import {
 	setInputMode,
 	setStatusMessage,
 	setTabKeyLocal,
+	isPanelEngaged,
 	state,
 	// Chat actions for persistent state
 	addChatMessage,
@@ -119,7 +120,7 @@ function ProviderPanel(props: {
 
 	// Reset lock when panel loses focus
 	createEffect(() => {
-		if (state.focusedPanel !== "browser") {
+		if (!isPanelEngaged("browser")) {
 			setLocked(false);
 		}
 	});
@@ -134,7 +135,7 @@ function ProviderPanel(props: {
 		)
 			return;
 		if (state.activeTab !== "chat") return;
-		if (state.focusedPanel !== "browser") return;
+		if (!isPanelEngaged("browser")) return;
 
 		// Enter to lock panel or select LLM provider
 		if (key.name === "return") {
@@ -393,7 +394,7 @@ function MainChatPanel(props: {
 
 	// Only enable input mode when locked (and not in vim mode - vim handles its own input)
 	createEffect(() => {
-		if (state.activeTab === "chat" && state.focusedPanel === "main") {
+		if (state.activeTab === "chat" && isPanelEngaged("main")) {
 			// Only set input mode if locked and not using vim mode
 			if (inputLocked() && !props.vimMode) {
 				setInputMode(true);
@@ -418,7 +419,7 @@ function MainChatPanel(props: {
 		)
 			return;
 		if (state.activeTab !== "chat") return;
-		if (state.focusedPanel !== "main") return;
+		if (!isPanelEngaged("main")) return;
 
 		// Vim mode handles its own keyboard input when locked
 		if (props.vimMode && inputLocked()) {
@@ -671,7 +672,7 @@ function ResultsPanel(props: {
 
 	// Reset lock when panel loses focus
 	createEffect(() => {
-		if (state.focusedPanel !== "results") {
+		if (!isPanelEngaged("results")) {
 			setLocked(false);
 		}
 	});
@@ -686,7 +687,7 @@ function ResultsPanel(props: {
 		)
 			return;
 		if (state.activeTab !== "chat") return;
-		if (state.focusedPanel !== "results") return;
+		if (!isPanelEngaged("results")) return;
 
 		// Enter to lock or perform action
 		if (key.name === "return") {

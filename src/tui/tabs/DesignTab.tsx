@@ -71,6 +71,7 @@ import {
 	setActiveTab,
 	setInputMode,
 	setStatusMessage,
+	isPanelEngaged,
 	state,
 } from "../stores/appStore";
 
@@ -1295,7 +1296,7 @@ function DesignToolsPanel(props: {
 			}
 		}
 
-		if (state.focusedPanel !== "browser") return;
+		if (!isPanelEngaged("browser")) return;
 
 		// Display toggle
 		if (key.name === "v") {
@@ -2461,7 +2462,7 @@ function DesignActionsPanel(props: {
 		)
 			return;
 
-		if (state.focusedPanel !== "results" || state.activeTab !== "design")
+		if (!isPanelEngaged("results") || state.activeTab !== "design")
 			return;
 		if (props.editing) return;
 
@@ -3334,7 +3335,7 @@ export function DesignTab() {
 					baseAirfoil={state.selectedAirfoil}
 					onOptimized={handleOptimizationComplete}
 					isActive={
-						state.focusedPanel === "browser" && state.activeTab === "design"
+						isPanelEngaged("browser") && state.activeTab === "design"
 					}
 				/>
 			) : (

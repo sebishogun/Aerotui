@@ -101,6 +101,7 @@ let _isAnalyzing = false;
 const initialState: AppState = {
 	activeTab: "airfoils",
 	focusedPanel: "browser",
+	selectedPanel: null,
 	selectedAirfoil: null,
 	currentResult: null,
 	currentPolar: null,
@@ -162,6 +163,7 @@ const [state, setState] = createStore<AppState>(initialState);
 
 export function setActiveTab(tab: TabId): void {
 	setState("activeTab", tab);
+	setState("selectedPanel", null); // leave any locked panel when changing tabs
 	// Fire tutorial event for tab navigation
 	handleTutorialEvent({ type: "navigation", tab });
 }
@@ -207,11 +209,14 @@ export function prevTab(): void {
 // =============================================================================
 
 export function setFocusedPanel(panel: PanelId): void {
+	// Moving focus implicitly leaves any locked panel (free-nav).
 	setState("focusedPanel", panel);
+	setState("selectedPanel", null);
 }
 
 export function cycleFocusRight(): void {
 	if (state.inputMode) return; // Block during input
+	if (state.selectedPanel) return; // Locked into a panel — h/l no longer navigates
 	const panels: PanelId[] = ["browser", "main", "results"];
 	const currentIndex = panels.indexOf(state.focusedPanel);
 	const nextIndex = (currentIndex + 1) % panels.length;
@@ -220,10 +225,33 @@ export function cycleFocusRight(): void {
 
 export function cycleFocusLeft(): void {
 	if (state.inputMode) return; // Block during input
+	if (state.selectedPanel) return; // Locked into a panel — h/l no longer navigates
 	const panels: PanelId[] = ["browser", "main", "results"];
 	const currentIndex = panels.indexOf(state.focusedPanel);
 	const prevIndex = (currentIndex - 1 + panels.length) % panels.length;
 	setState("focusedPanel", panels[prevIndex]);
+}
+
+/**
+ * Lock the focused panel for interaction (lazygit "enter a pane"). After this,
+ * h/l no longer switches panels and only this panel's controls respond.
+ */
+export function selectFocusedPanel(): void {
+	if (state.inputMode) return;
+	setState("selectedPanel", state.focusedPanel);
+}
+
+/** Leave the locked panel, returning to free panel navigation. */
+export function deselectPanel(): void {
+	setState("selectedPanel", null);
+}
+
+/**
+ * Whether a panel is engaged (locked) for input. Tab keyboard handlers gate
+ * their controls on this so keys only act inside the entered panel.
+ */
+export function isPanelEngaged(panel: PanelId): boolean {
+	return state.selectedPanel === panel;
 }
 
 // =============================================================================

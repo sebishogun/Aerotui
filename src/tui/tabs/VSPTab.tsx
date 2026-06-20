@@ -53,6 +53,7 @@ import {
 	isAnyOverlayOpen,
 	setStatusMessage,
 	setTabKeyLocal,
+	isPanelEngaged,
 	state,
 } from "../stores/appStore";
 import { isTutorialActive } from "../../tutorials/store";
@@ -183,7 +184,7 @@ function InstallView(props: {
 		)
 			return;
 
-		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
+		if (!isPanelEngaged("main") || state.activeTab !== "vsp") return;
 
 		if (props.installing) {
 			if (key.name === "escape") {
@@ -363,7 +364,7 @@ function DepsView(props: {
 		)
 			return;
 
-		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
+		if (!isPanelEngaged("main") || state.activeTab !== "vsp") return;
 
 		if (props.installing) return;
 
@@ -534,7 +535,7 @@ function BrowserPanel(props: {
 		)
 			return;
 
-		if (state.focusedPanel !== "browser" || state.activeTab !== "vsp") return;
+		if (!isPanelEngaged("browser") || state.activeTab !== "vsp") return;
 
 		const viewList = views();
 
@@ -779,7 +780,7 @@ function ModelView(props: {
 		)
 			return;
 
-		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
+		if (!isPanelEngaged("main") || state.activeTab !== "vsp") return;
 
 		switch (key.name) {
 			case "j":
@@ -858,7 +859,7 @@ function CreateView(props: {
 	// Set tabKeyLocal when this component handles Tab key locally
 	// This prevents global Tab navigation when cycling create modes
 	createEffect(() => {
-		const isActive = state.activeTab === "vsp" && state.focusedPanel === "main";
+		const isActive = state.activeTab === "vsp" && isPanelEngaged("main");
 		setTabKeyLocal(isActive);
 	});
 
@@ -900,7 +901,7 @@ function CreateView(props: {
 		)
 			return;
 
-		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
+		if (!isPanelEngaged("main") || state.activeTab !== "vsp") return;
 		if (props.creating) return;
 
 		switch (key.name) {
@@ -1115,7 +1116,7 @@ function AnalyzeView(props: {
 		)
 			return;
 
-		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
+		if (!isPanelEngaged("main") || state.activeTab !== "vsp") return;
 
 		// Cycle the result polars (CL-α / drag / CM-α / L/D).
 		if ((key.sequence === "." || key.sequence === ",") && specs().length > 1) {
@@ -1255,7 +1256,7 @@ function ExportView(props: {
 		)
 			return;
 
-		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
+		if (!isPanelEngaged("main") || state.activeTab !== "vsp") return;
 
 		switch (key.name) {
 			case "j":
@@ -1409,7 +1410,7 @@ function WireframeView(props: { triangles: Triangle[] }) {
 
 	useKeyboard((key) => {
 		if (state.activeTab !== "vsp" || isAnyOverlayOpen()) return;
-		if (state.focusedPanel !== "main") return;
+		if (!isPanelEngaged("main")) return;
 		switch (key.name) {
 			case "left":
 				setYaw((y) => y - 0.15);
