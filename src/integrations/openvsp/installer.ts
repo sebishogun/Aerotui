@@ -216,6 +216,42 @@ export function findCompatiblePython(): CompatiblePython | null {
 	return null;
 }
 
+/**
+ * A sudo askpass helper so install password prompts pop a GUI dialog instead of
+ * blocking on the terminal — AeroTUI runs on the alternate screen, so a terminal
+ * prompt is invisible. Prefers a real ssh-askpass; otherwise writes a tiny
+ * zenity/kdialog wrapper. Returns null if no graphical helper is available.
+ */
+export function getSudoAskpass(): string | null {
+	const real = [
+		"/usr/lib/ssh/ssh-askpass",
+		"/usr/lib/seahorse/ssh-askpass",
+		"ksshaskpass",
+		"lxqt-openssh-askpass",
+		"x11-ssh-askpass",
+	];
+	for (const c of real) {
+		const r = spawnSync("which", [c], { encoding: "utf-8" });
+		if (r.status === 0 && r.stdout.trim()) return r.stdout.trim();
+	}
+	const title = "AeroTUI: OpenVSP install needs your sudo password";
+	const gui =
+		spawnSync("which", ["zenity"], { encoding: "utf-8" }).status === 0
+			? `exec zenity --password --title="${title}"`
+			: spawnSync("which", ["kdialog"], { encoding: "utf-8" }).status === 0
+				? `exec kdialog --password "${title}"`
+				: null;
+	if (!gui) return null;
+	try {
+		const p = join(tmpdir(), "aerotui-askpass.sh");
+		writeFileSync(p, `#!/bin/sh\n${gui}\n`, { mode: 0o755 });
+		chmodSync(p, 0o755);
+		return p;
+	} catch {
+		return null;
+	}
+}
+
 // =============================================================================
 // Installer Class
 // =============================================================================
@@ -292,9 +328,21 @@ export class VSPInstaller {
 		this.report("installing", 10, `Installing via ${helper}...`, "This may take several minutes");
 
 		return new Promise((resolve) => {
-			// Use openvsp-bin for faster installation (prebuilt binary)
-			const proc = spawn(helper, ["-S", "--noconfirm", "openvsp-bin"], {
-				stdio: ["inherit", "pipe", "pipe"] as const,
+			// Use openvsp-bin for faster installation (prebuilt binary). Route the
+			// sudo password through a GUI askpass so it isn't lost to the alternate
+			// screen; only fall back to a terminal prompt if no dialog is available.
+			const askpass = getSudoAskpass();
+			const args = ["-S", "--noconfirm"];
+			if (askpass) args.push("--sudoflags", "-A");
+			args.push("openvsp-bin");
+			if (!askpass) {
+				onOutput?.(
+					"[no graphical askpass found — sudo will prompt on the terminal; install zenity or ssh-askpass for a password dialog]\n",
+				);
+			}
+			const proc = spawn(helper, args, {
+				stdio: [askpass ? "ignore" : "inherit", "pipe", "pipe"] as const,
+				env: askpass ? { ...process.env, SUDO_ASKPASS: askpass } : process.env,
 			});
 
 			let outputBuffer = "";

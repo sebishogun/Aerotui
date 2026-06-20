@@ -7,6 +7,13 @@ All notable changes to AeroTUI are documented here. This project follows
 ## [Unreleased]
 
 ### Added
+- **OpenVSP install — GUI password dialog.** The AUR/sudo install used to prompt
+  for the password on the terminal, which AeroTUI's alternate screen hides. It now
+  routes sudo through a graphical askpass (a real ssh-askpass, else a zenity/kdialog
+  wrapper) via `--sudoflags -A` + `SUDO_ASKPASS`, so a password **dialog box** pops
+  up; it only falls back to a terminal prompt when no dialog helper exists. (Platform
+  + package-manager detection — pacman/apt/dnf/brew, yay/paru — and on-open install
+  detection in the VSP tab were already present.)
 - **Terminal 3D wireframe.** Parse an STL mesh (the format OpenVSP exports) and
   draw it as a rotatable **braille wireframe right in the terminal** — AeroTUI's
   "never leave the terminal" answer to a 3D model view, no browser or GL window.
