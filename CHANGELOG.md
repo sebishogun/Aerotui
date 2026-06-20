@@ -24,7 +24,8 @@ All notable changes to AeroTUI are documented here. This project follows
   populated them.
 - **Plot views in the airfoil preview.** The center preview now cycles (`.` / `,`)
   through the airfoil and graph-paper plots of its analysis data — the polars
-  (CL-α, CL-CD drag polar, CM-α, L/D-α, one curve per Reynolds), the boundary
+  (CL-α, CL-CD drag polar, CM-α, L/D-α, transition location Xtr-α, one curve per
+  Reynolds), the boundary
   layer (Cf, shape factor H, δ*/θ), and the Cp distribution — each a crisp kitty
   image with gridlines, axis values, sub/superscript titles and a legend, built
   on a shared `renderGraphPaperPlot`. The active view is shown in the box title.

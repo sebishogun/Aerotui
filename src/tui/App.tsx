@@ -606,6 +606,7 @@ const ANALYSIS_PLOT_LABELS: Record<string, string> = {
 	"drag-polar": "drag",
 	"cm-alpha": "CM-α",
 	"ld-alpha": "L/D",
+	"xtr-alpha": "Xtr",
 };
 
 // A no-series spec whose only job is to draw the airfoil — the data view's filler.

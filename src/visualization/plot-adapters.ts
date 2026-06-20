@@ -83,10 +83,33 @@ export function ldAlphaSpec(polars: Polar[]): PlotSpec {
 	};
 }
 
+export function xtrAlphaSpec(polars: Polar[]): PlotSpec {
+	// Transition location (x/c) vs alpha — top surface cyan, bottom orange.
+	const series: PlotSeries[] = [];
+	for (const [i, p] of polars.entries()) {
+		const a = p.points.map((pt) => pt.alpha);
+		const tag = polars.length > 1 ? `${reLabel(p.Re)} ` : "";
+		series.push({ x: a, y: p.points.map((pt) => pt.Top_Xtr), color: i === 0 ? "#00d0ff" : PALETTE[(2 * i) % PALETTE.length], label: `${tag}top` });
+		series.push({ x: a, y: p.points.map((pt) => pt.Bot_Xtr), color: i === 0 ? "#ff9030" : PALETTE[(2 * i + 1) % PALETTE.length], label: `${tag}bot` });
+	}
+	return {
+		id: "xtr-alpha",
+		title: "Xtr-alpha",
+		series,
+		opts: { xTitle: "alpha", yTitle: "xtr/c", yRange: [0, 1], zeroLineX: true, legend: true },
+	};
+}
+
 /** All polar views available for a set of polars. */
 export function polarSpecs(polars: Polar[]): PlotSpec[] {
 	if (!polars.length) return [];
-	return [clAlphaSpec(polars), dragPolarSpec(polars), cmAlphaSpec(polars), ldAlphaSpec(polars)];
+	return [
+		clAlphaSpec(polars),
+		dragPolarSpec(polars),
+		cmAlphaSpec(polars),
+		ldAlphaSpec(polars),
+		xtrAlphaSpec(polars),
+	];
 }
 
 // ---------------------------------------------------------------------------

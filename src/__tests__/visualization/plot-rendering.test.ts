@@ -98,9 +98,15 @@ describe("plot adapters", () => {
 		expect(s.series[0].y).toEqual([0.2, 0.8]);
 	});
 
-	test("polarSpecs returns all four views with legend when >1 polar", () => {
+	test("polarSpecs returns all five views with legend when >1 polar", () => {
 		const specs = polarSpecs([polar(1e6), polar(3e6)]);
-		expect(specs.map((s) => s.id)).toEqual(["cl-alpha", "drag-polar", "cm-alpha", "ld-alpha"]);
+		expect(specs.map((s) => s.id)).toEqual([
+			"cl-alpha",
+			"drag-polar",
+			"cm-alpha",
+			"ld-alpha",
+			"xtr-alpha",
+		]);
 		expect(specs[0].series).toHaveLength(2);
 		expect(specs[0].opts.legend).toBe(true);
 	});

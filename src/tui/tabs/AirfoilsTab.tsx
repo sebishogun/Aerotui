@@ -55,6 +55,7 @@ const TAB_LABELS: Record<string, string> = {
 	"drag-polar": "drag",
 	"cm-alpha": "CM-α",
 	"ld-alpha": "L/D",
+	"xtr-alpha": "Xtr",
 	"bl-cf": "Cf",
 	"bl-h": "H",
 	"bl-thickness": "δ*/θ",
