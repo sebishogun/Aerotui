@@ -12,6 +12,18 @@ All notable changes to AeroTUI are documented here. This project follows
   instead of a raw text table (shown once a run produces results).
 
 ### Fixed
+- **Use a local OpenVSP install instead of asking to install it.** Detection only
+  did `which vsp`/`which vspaero`, so a perfectly good local install (e.g. the
+  OpenVSP Python package, which bundles `vspaero` in its own dir) read as "not
+  found" and AeroTUI offered to install it. `checkVSPAvailability` now treats a
+  working Python API as OpenVSP being available and detects the bundled `vspaero`,
+  so the VSP tab shows **Available** + the Analyze view is usable (verified live
+  with OpenVSP 3.46.0).
+- **OpenVSP 3.46 API crashes in the VSPAERO run.** The embedded Python used
+  `vsp.DEGEN_GEOM_ONE` and `vsp.VORTEX_LATTICE`, both removed in newer OpenVSP — so
+  a run threw `module 'openvsp' has no attribute …`. Use `DEGEN_GEOM_CSV_TYPE` and
+  the integer `AnalysisMethod` (0 = VLM). (A full VSPAERO *result* read-back for
+  3.46 / VSPAERO 7.2.2 — which reorganised the results — is still in progress.)
 - **`Shift+G` (jump to bottom)** now works in the airfoil browser, the shared list
   navigation, and the Chat tab — it arrives as `name:"g", shift:true`, so the dead
   `case "G"` never fired (same class of bug as the `Shift+S` fix).
