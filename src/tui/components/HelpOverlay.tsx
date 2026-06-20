@@ -176,6 +176,8 @@ const KEYBINDINGS: KeybindingGroup[] = [
 		bindings: [
 			{ key: "j / k", description: "Navigate components / actions" },
 			{ key: "Enter", description: "Select / run" },
+			{ key: "w", description: "3D wireframe view (arrows rotate, in-terminal)" },
+			{ key: "o", description: "Open the OpenVSP GUI (full interactive 3D)" },
 			{ key: "r", description: "Refresh" },
 			{ key: ":vsp …", description: "OpenVSP commands (status / load / export)" },
 		],
