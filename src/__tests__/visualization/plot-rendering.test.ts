@@ -13,6 +13,7 @@ import {
 } from "../../visualization/kitty-airfoil-renderer";
 import {
 	blSpecs,
+	cdBreakdownSpec,
 	cfSpec,
 	clAlphaSpec,
 	dragPolarSpec,
@@ -110,6 +111,23 @@ describe("plot adapters", () => {
 		]);
 		expect(specs[0].series).toHaveLength(2);
 		expect(specs[0].opts.legend).toBe(true);
+	});
+
+	test("cdBreakdownSpec splits CD into CDp + CDf; polarSpecs adds it only with CDp", () => {
+		const withCDp = {
+			...polar(1e6),
+			points: [
+				{ alpha: 0, CL: 0.2, CD: 0.01, CDp: 0.004, CM: -0.05, Top_Xtr: 0.5, Bot_Xtr: 0.5, source: "neuralfoil" },
+				{ alpha: 5, CL: 0.8, CD: 0.02, CDp: 0.009, CM: -0.06, Top_Xtr: 0.4, Bot_Xtr: 0.6, source: "neuralfoil" },
+			],
+		} as Polar;
+		const s = cdBreakdownSpec([withCDp]);
+		expect(s.series.map((x) => x.label)).toEqual(["CD", "CDp", "CDf"]);
+		expect(s.series[0].y).toEqual([0.01, 0.02]); // CD total
+		expect(s.series[1].y).toEqual([0.004, 0.009]); // CDp pressure
+		expect(s.series[2].y[0]).toBeCloseTo(0.006); // CDf = CD - CDp
+		expect(polarSpecs([withCDp]).map((v) => v.id)).toContain("cd-breakdown");
+		expect(polarSpecs([polar(1e6)]).map((v) => v.id)).not.toContain("cd-breakdown");
 	});
 
 	test("reLabel formats Reynolds compactly", () => {

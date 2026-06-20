@@ -330,3 +330,24 @@ describe("Edge Cases", () => {
 		expect(clampValue("ncrit", 14)).toBe(14);
 	});
 });
+
+// =============================================================================
+// Forced transition (xtr trip) Clamping
+// setForcedTransition clamps each surface to [0, 1]; 1.0 = free transition.
+// Replicated here since the store setter can't be exercised under OpenTUI.
+// =============================================================================
+
+describe("Forced transition (xtr trip) clamping", () => {
+	const clampXtr = (v: number): number => Math.max(0, Math.min(1, v));
+
+	test("should clamp trip location to [0, 1]", () => {
+		expect(clampXtr(0.3)).toBe(0.3);
+		expect(clampXtr(-0.5)).toBe(0); // forward of the LE -> LE
+		expect(clampXtr(1.7)).toBe(1); // aft of the TE -> free
+	});
+
+	test("1.0 is the free-transition sentinel (upper bound)", () => {
+		expect(clampXtr(1)).toBe(1);
+		expect(clampXtr(99)).toBe(1); // 'free' / out-of-range collapses to free
+	});
+});

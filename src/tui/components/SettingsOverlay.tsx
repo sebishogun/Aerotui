@@ -719,6 +719,14 @@ export function SettingsOverlay() {
 								earlier transition (more turbulent). Typical: 9 (clean tunnel),
 								5-7 (free flight)
 							</text>
+							<box height={2}>
+								<text fg="#00d0ff">
+									{`Forced trip  top: ${(settings().xtrTop ?? 1) >= 1 ? "free" : (settings().xtrTop ?? 1).toFixed(2)}   bot: ${(settings().xtrBot ?? 1) >= 1 ? "free" : (settings().xtrBot ?? 1).toFixed(2)}`}
+								</text>
+							</box>
+							<text fg="#555555" height={2}>
+								{"Set forced transition via  :set xtr <top> [bot]   (1 = free)"}
+							</text>
 						</box>
 					)}
 

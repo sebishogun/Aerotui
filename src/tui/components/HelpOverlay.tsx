@@ -186,6 +186,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: ":set re <n>", description: "Set Reynolds number" },
 			{ key: ":set alpha <min> <max> [step]", description: "Set alpha range" },
 			{ key: ":set cl <min> <max> [step]", description: "Set CL range (CSEQ)" },
+			{ key: ":set xtr <top> [bot]", description: "Force transition x/c (1=free, 'free'=reset)" },
 			{ key: ":set preset <name>", description: "Panel preset (quick/default/high_fidelity)" },
 			{ key: ":xfoil <cmd> [alpha]", description: "XFOIL graphics (see XFOIL section)" },
 			{ key: ":compare add|clear", description: "Manage comparison" },

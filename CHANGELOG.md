@@ -7,6 +7,14 @@ All notable changes to AeroTUI are documented here. This project follows
 ## [Unreleased]
 
 ### Added
+- **CDp drag-breakdown view.** A new polar view (in the Airfoils- and Analysis-tab
+  cycles, labelled `CDp`) splits total drag into its pressure (CDp) and friction
+  (CDf = CD − CDp) components vs alpha. Appears only when XFOIL provides CDp —
+  NeuralFoil omits it.
+- **Forced (tripped) transition.** `:set xtr <top> [bot]` forces boundary-layer
+  transition at a given x/c on each surface (1 = free, `:set xtr free` resets);
+  the trip flows through to XFOIL's VPAR. The current trip is shown in the
+  Settings → N-crit section so its state is always visible.
 - **Inverse-design Cp comparison.** Running MDES/QDES inverse design now draws a
   target-vs-achieved −Cp plot in the Design-tab preview (grey target, cyan/orange
   achieved upper/lower), so you can see how closely the redesign matched the

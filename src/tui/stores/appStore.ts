@@ -593,6 +593,12 @@ export function setNcrit(Ncrit: number): void {
 	setState("analysisSettings", "Ncrit", Ncrit);
 }
 
+/** Forced (tripped) transition x/c on each surface; 1.0 = free transition. */
+export function setForcedTransition(xtrTop: number, xtrBot: number): void {
+	setState("analysisSettings", "xtrTop", Math.max(0, Math.min(1, xtrTop)));
+	setState("analysisSettings", "xtrBot", Math.max(0, Math.min(1, xtrBot)));
+}
+
 export function setEngine(engine: EngineType): void {
 	setState("analysisSettings", "engine", engine);
 }
