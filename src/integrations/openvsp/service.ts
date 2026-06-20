@@ -133,7 +133,7 @@ export async function checkVSPAvailability(): Promise<VSPServiceStatus> {
 	try {
 		const compatiblePython = findCompatiblePython();
 		if (compatiblePython) {
-			const pythonCheck = spawnSync(compatiblePython.path, ["-c", "import openvsp; print(openvsp.GetVSPVersion())"], {
+			const pythonCheck = spawnSync(compatiblePython.path, ["-c", "import openvsp, os; print(openvsp.GetVSPVersion()); d=os.path.dirname(openvsp.__file__); v=os.path.join(d,'vspaero'); print(v if os.path.exists(v) else '')"], {
 				encoding: "utf-8",
 				timeout: 5000,
 				env: {
@@ -144,9 +144,9 @@ export async function checkVSPAvailability(): Promise<VSPServiceStatus> {
 
 			if (pythonCheck.status === 0) {
 				status.pythonApiAvailable = true;
-				status.version = pythonCheck.stdout.trim();
+				status.version = (pythonCheck.stdout.split("\n")[0] || "OpenVSP").trim();
 				status.pythonPath = compatiblePython.path;
-				status.pythonSource = compatiblePython.source;
+				status.pythonSource = compatiblePython.source; status.available = true; if (pythonCheck.stdout.split("\n")[1]?.trim()) status.vspaeroAvailable = true;
 			}
 		}
 	} catch {
@@ -578,7 +578,9 @@ export async function runVSPAero(config: VSPAeroConfig): Promise<PythonScriptRes
 		refLines += `vsp.SetParmVal(vsp.FindParm(vsp.FindContainer("VSPAEROSettings", 0), "cref", "VSPAERO"), ${safeNum(config.refChord, "refChord")})\n`;
 	}
 
-	const analysisMethod = config.analysisType === "vortex_lattice" ? "vsp.VORTEX_LATTICE" : "vsp.PANEL";
+	// AnalysisMethod is an int input (0 = vortex lattice, 1 = panel); the named
+	// vsp.VORTEX_LATTICE / vsp.PANEL constants were removed in newer OpenVSP.
+	const analysisMethod = config.analysisType === "vortex_lattice" ? "0" : "1";
 
 	let cpuLine = "";
 	if (config.numCpuThreads != null) {
@@ -609,7 +611,7 @@ vsp.SetAnalysisInputDefaults(analysis_name)
 ${refLines}
 
 # Generate DegenGeom
-vsp.ComputeDegenGeom(vsp.SET_ALL, vsp.DEGEN_GEOM_ONE)
+vsp.ComputeDegenGeom(vsp.SET_ALL, vsp.DEGEN_GEOM_CSV_TYPE)
 
 # Set up sweep analysis
 sweep_name = "VSPAEROSweep"
