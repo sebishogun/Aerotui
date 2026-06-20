@@ -54,21 +54,45 @@ export function getDefaultVaultDir(): string {
 export const isWindows = process.platform === "win32";
 
 /**
+ * The Python interpreter command for a platform: `python` on Windows (where
+ * `python3` is usually not on PATH), `python3` elsewhere. Pure for testing.
+ */
+export function pythonExecutable(
+	plat: NodeJS.Platform = process.platform,
+): string {
+	return plat === "win32" ? "python" : "python3";
+}
+
+/**
  * Open a file (or URL) in the OS default application, detached — `xdg-open` on
  * Linux/BSD, `open` on macOS, `start` on Windows. Compositor-agnostic: the
  * desktop's own handler picks the window, so it works the same under Hyprland,
  * X11, GNOME, macOS, Windows. Fire-and-forget; returns true if a launcher was
  * spawned (not whether the app actually opened).
  */
+/**
+ * The OS "open in the default app" command for a given platform — `open` on
+ * macOS, `start` (via cmd) on Windows, `xdg-open` elsewhere. Pure so the
+ * platform branching can be unit-tested without actually being on that OS.
+ */
+export function openCommand(
+	target: string,
+	plat: NodeJS.Platform = process.platform,
+): string[] {
+	return plat === "darwin"
+		? ["open", target]
+		: plat === "win32"
+			? ["cmd", "/c", "start", "", target]
+			: ["xdg-open", target];
+}
+
 export function openPath(target: string): boolean {
-	const cmd =
-		process.platform === "darwin"
-			? ["open", target]
-			: isWindows
-				? ["cmd", "/c", "start", "", target]
-				: ["xdg-open", target];
 	try {
-		Bun.spawn(cmd, { stdout: "ignore", stderr: "ignore", stdin: "ignore" });
+		Bun.spawn(openCommand(target), {
+			stdout: "ignore",
+			stderr: "ignore",
+			stdin: "ignore",
+		});
 		return true;
 	} catch {
 		return false;

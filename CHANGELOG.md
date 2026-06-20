@@ -6,6 +6,8 @@ All notable changes to AeroTUI are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-06-20
+
 ### Added
 - **VSPAERO results plot as polars.** The VSP Analyze view renders a VSPAERO sweep
   as cyclable CL-α / drag / CM-α / L/D plots (`.` / `,`), like the airfoil polars,
@@ -27,6 +29,13 @@ All notable changes to AeroTUI are documented here. This project follows
 - **`Shift+G` (jump to bottom)** now works in the airfoil browser, the shared list
   navigation, and the Chat tab — it arrives as `name:"g", shift:true`, so the dead
   `case "G"` never fired (same class of bug as the `Shift+S` fix).
+
+### Changed
+- **More cross-platform tests + testable platform helpers.** `openCommand` and
+  `pythonExecutable` (core/paths) are now pure functions taking the platform, and
+  `python-bridge` uses the latter. New cross-platform suite: macOS / Windows /
+  Linux open + python commands, env-overridable data/export/vault dirs, ensureDir,
+  findExecutable. 568 tests.
 
 ## [0.3.0] - 2026-06-20
 
