@@ -80,7 +80,9 @@ jobs:
 
           # bun is in the image (python3 is not); read the tag from env, not from
           # inline interpolation, so a tag value can't break out of the command.
-          encoded_tag="$(bun -e 'process.stdout.write(encodeURIComponent(process.env.TAG))')"
+          # Run from /tmp so bun ignores the repo's bunfig.toml preload — this job
+          # has no node_modules, so loading @opentui/solid/preload would crash.
+          encoded_tag="$(cd /tmp && bun -e 'process.stdout.write(encodeURIComponent(process.env.TAG))')"
           curl -fsSL "https://img.shields.io/badge/release-${encoded_tag}-2ea44f?style=flat-square" \
             -o docs/assets/badges/release.svg
 
