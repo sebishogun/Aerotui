@@ -504,6 +504,7 @@ function BrowserPanel(props: {
 	onSelectIdx: (idx: number) => void;
 	onRefresh: () => void;
 	onLaunchVSP: () => void;
+	onInstall: (target: "vsp" | "python" | "all") => void;
 }) {
 	const views = createMemo(() => {
 		const base: { key: VSPView; label: string; shortcut: string }[] = [
@@ -539,7 +540,19 @@ function BrowserPanel(props: {
 		)
 			return;
 
-		if (!isPanelEngaged("browser") || state.activeTab !== "vsp") return;
+		if (state.activeTab !== "vsp") return;
+
+		// `i` installs the missing GUI directly — a tab-level shortcut that works
+		// WITHOUT engaging the panel. The status panel says "press i to install",
+		// and the install action otherwise lived in a sibling (main) panel, so a
+		// single keypress could never reach it. This is the primary install path.
+		if (key.name === "i" && !props.status?.executablePath) {
+			props.onInstall("vsp");
+			return;
+		}
+
+		// Everything else needs the panel engaged (the lazygit lock model).
+		if (!isPanelEngaged("browser")) return;
 
 		const viewList = views();
 
@@ -1560,14 +1573,14 @@ export function VSPTab() {
 	};
 
 	const handleInstall = async (target: "vsp" | "python" | "all") => {
-		// Arch + an AUR helper: install the GUI interactively. Suspend the TUI (like
-		// the hunk launcher) and run `yay -S openvsp-bin` in the real terminal — so
-		// the user REVIEWS the PKGBUILD, confirms, and enters their sudo password.
-		// Never --noconfirm. openvsp-bin is the audited-clean package that unpacks
-		// the official openvsp.org .deb and drops `vsp` into /usr/bin.
+		// Linux GUI install: download the OFFICIAL openvsp.org binary and place it
+		// per-user (no AUR, no sudo). Suspend the TUI like the hunk launcher and run
+		// the installer in the real terminal so the user sees the verified download
+		// + confirms. The AUR `openvsp-bin` package is broken (out-of-date URL → HTML
+		// error page → integrity-check failure), so we don't use it.
 		const plat = platform();
-		if (plat.aurHelper !== "none" && target !== "python") {
-			runAurInstallInteractive(plat.aurHelper);
+		if (plat.os === "linux" && target !== "python") {
+			runOfficialInstall();
 			return;
 		}
 
@@ -1602,21 +1615,34 @@ export function VSPTab() {
 	};
 
 	/**
-	 * Run the AUR helper interactively to install OpenVSP's GUI. Mirrors the hunk
-	 * launcher: suspend the renderer, hand the real terminal to the helper (stdio
-	 * inherit) so the PKGBUILD review / [Y/n] / sudo prompts work, then resume and
-	 * re-detect. No --noconfirm — the user confirms every step themselves.
+	 * Install OpenVSP's GUI from the official openvsp.org binary. Mirrors the hunk
+	 * launcher: suspend the renderer, hand the real terminal to the installer script
+	 * (stdio inherit) so the user sees each verified download + the [y/N] confirm,
+	 * then resume and re-detect. Per-user install to ~/.local — no AUR, no sudo.
 	 */
-	const runAurInstallInteractive = (helper: "yay" | "paru") => {
-		setStatusMessage(`Launching ${helper} — review the PKGBUILD, confirm, enter your password…`);
+	const runOfficialInstall = () => {
+		const script = join(
+			import.meta.dir,
+			"..",
+			"..",
+			"..",
+			"scripts",
+			"install-openvsp-linux.sh",
+		);
+		if (!existsSync(script)) {
+			setStatusMessage(
+				`Installer not found at ${script} — run scripts/install-openvsp-linux.sh manually`,
+			);
+			return;
+		}
+		setStatusMessage("Installing OpenVSP from the official binary…");
 		renderer.suspend();
 		process.stdout.write("\x1b[2J\x1b[H");
 		process.stdout.write(
-			`Installing OpenVSP via ${helper} (openvsp-bin)\n` +
-				`Review the PKGBUILD it shows, answer the prompts, and enter your sudo password when asked.\n` +
-				`Ctrl-C to cancel.\n\n`,
+			"Installing OpenVSP — official openvsp.org binary, per-user, no sudo.\n" +
+				"Each download is verified by sha256; you'll be asked to confirm. Ctrl-C to cancel.\n\n",
 		);
-		const proc = spawn(helper, ["-S", "openvsp-bin"], {
+		const proc = spawn("bash", [script], {
 			stdio: "inherit",
 			env: { ...process.env, TERM: process.env.TERM || "xterm-256color" },
 		});
@@ -1634,14 +1660,14 @@ export function VSPTab() {
 			restore();
 			if (code === 0) {
 				setView("status");
-				setStatusMessage("OpenVSP install finished — re-checking availability…");
+				setStatusMessage("OpenVSP installed — press o to launch the GUI.");
 			} else {
-				setStatusMessage(`Install exited (code ${code})`);
+				setStatusMessage(`Install exited (code ${code}) — see the messages above.`);
 			}
 		});
 		proc.on("error", (err) => {
 			restore();
-			setStatusMessage(`Could not launch ${helper}: ${err.message}`);
+			setStatusMessage(`Could not run the installer: ${err.message}`);
 		});
 	};
 
@@ -1977,6 +2003,7 @@ export function VSPTab() {
 				onSelectIdx={setBrowserIdx}
 				onRefresh={refreshStatus}
 				onLaunchVSP={launchVSP}
+				onInstall={handleInstall}
 			/>
 		),
 		main: <MainContent />,
