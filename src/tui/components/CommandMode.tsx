@@ -34,6 +34,7 @@ import {
 	setClRange,
 	setDisplayMode,
 	setEngine,
+	setForcedTransition,
 	setMach,
 	setNcrit,
 	setPanelPreset,
@@ -313,7 +314,7 @@ const COMMANDS: CommandDef[] = [
 		usage: ":set <param> <value>",
 		category: "settings",
 		hasArgs: true,
-		argHint: "re|mach|ncrit|engine|viscous|alpha|cl|sweep|preset",
+		argHint: "re|mach|ncrit|xtr|engine|viscous|alpha|cl|sweep|preset",
 		action: (args, close) => {
 			if (args.length < 2) {
 				setStatusMessage("Usage: :set <param> <value>");
@@ -356,6 +357,28 @@ const COMMANDS: CommandDef[] = [
 					}
 					setNcrit(ncrit);
 					setStatusMessage(`Ncrit = ${ncrit}`);
+					close();
+					break;
+				}
+				case "xtr":
+				case "trip": {
+					if (["free", "off", "none"].includes(value.toLowerCase())) {
+						setForcedTransition(1, 1);
+						setStatusMessage("Forced transition: free (both surfaces)");
+						close();
+						break;
+					}
+					const xtrTop = Number.parseFloat(value);
+					const xtrBot = Number.parseFloat(args[2] ?? "1");
+					if (
+						Number.isNaN(xtrTop) || xtrTop < 0 || xtrTop > 1 ||
+						Number.isNaN(xtrBot) || xtrBot < 0 || xtrBot > 1
+					) {
+						setStatusMessage("Usage: :set xtr <top 0-1> [bot 0-1]  (1=free, or 'free')");
+						return;
+					}
+					setForcedTransition(xtrTop, xtrBot);
+					setStatusMessage(`Trip: top ${xtrTop.toFixed(2)}, bot ${xtrBot.toFixed(2)} (1=free)`);
 					close();
 					break;
 				}

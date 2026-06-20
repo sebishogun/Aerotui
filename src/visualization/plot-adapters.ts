@@ -102,16 +102,42 @@ export function xtrAlphaSpec(polars: Polar[]): PlotSpec {
 	};
 }
 
+export function cdBreakdownSpec(polars: Polar[]): PlotSpec {
+	// Total drag split into pressure (CDp) and friction (CDf = CD - CDp) vs alpha.
+	const series: PlotSeries[] = [];
+	for (const [i, p] of polars.entries()) {
+		const a = p.points.map((pt) => pt.alpha);
+		const tag = polars.length > 1 ? `${reLabel(p.Re)} ` : "";
+		series.push({ x: a, y: p.points.map((pt) => pt.CD), color: i === 0 ? "#dddddd" : PALETTE[(3 * i) % PALETTE.length], label: `${tag}CD` });
+		series.push({ x: a, y: p.points.map((pt) => pt.CDp ?? Number.NaN), color: i === 0 ? LOWER : PALETTE[(3 * i + 1) % PALETTE.length], label: `${tag}CDp` });
+		series.push({ x: a, y: p.points.map((pt) => (pt.CDp != null ? pt.CD - pt.CDp : Number.NaN)), color: i === 0 ? UPPER : PALETTE[(3 * i + 2) % PALETTE.length], label: `${tag}CDf` });
+	}
+	return {
+		id: "cd-breakdown",
+		title: "drag breakdown",
+		series,
+		opts: { xTitle: "alpha", yTitle: "C_D", zeroLineX: true, zeroLineY: true, legend: true },
+	};
+}
+
+/** True when any point in any polar carries a pressure-drag value. */
+function hasCDp(polars: Polar[]): boolean {
+	return polars.some((p) => p.points.some((pt) => pt.CDp != null));
+}
+
 /** All polar views available for a set of polars. */
 export function polarSpecs(polars: Polar[]): PlotSpec[] {
 	if (!polars.length) return [];
-	return [
+	const specs = [
 		clAlphaSpec(polars),
 		dragPolarSpec(polars),
 		cmAlphaSpec(polars),
 		ldAlphaSpec(polars),
 		xtrAlphaSpec(polars),
 	];
+	// Pressure/friction split only when XFOIL provided CDp (NeuralFoil omits it).
+	if (hasCDp(polars)) specs.push(cdBreakdownSpec(polars));
+	return specs;
 }
 
 // ---------------------------------------------------------------------------
