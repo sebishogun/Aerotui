@@ -114,8 +114,10 @@ def main() -> int:
     try:
         single_analysis()
         polar = polar_to_file("NACA 2412", Path("naca2412_polar.json"))
+        # NACA airfoils are generated; named airfoils (clark-y, e423, …) resolve
+        # from the embedded UIUC database — mix them freely.
         concurrent_sweep(
-            ["NACA 0012", "NACA 2412", "NACA 4412", "NACA 23012"], [5e5, 1e6, 3e6]
+            ["NACA 0012", "NACA 2412", "clark-y", "NACA 4412"], [5e5, 1e6, 3e6]
         )
         maybe_plot(polar)
     except FileNotFoundError:

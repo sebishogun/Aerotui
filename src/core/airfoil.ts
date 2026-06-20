@@ -5,6 +5,11 @@
  * - Coordinate manipulation
  */
 
+import {
+	getAirfoilById,
+	searchAirfoils,
+	toAirfoil,
+} from "../data/airfoil-database";
 import type { Airfoil, AirfoilCoordinates, KulfanParameters } from "./types";
 
 // =============================================================================
@@ -784,6 +789,13 @@ export function createAirfoil(spec: string): Airfoil {
 		}
 		throw new Error(`Invalid NACA designation: ${spec}`);
 	}
+
+	// Non-NACA: resolve from the embedded airfoil database — by id (e.g. "clark-y",
+	// "e423") then a name search ("clark" → clark-y). Coordinates come back; the
+	// analysis path fits Kulfan from them when needed.
+	const id = spec.trim().toLowerCase().replace(/\s+/g, "-");
+	const entry = getAirfoilById(id) ?? searchAirfoils(spec)[0];
+	if (entry) return toAirfoil(entry);
 
 	throw new Error(`Unknown airfoil specification: ${spec}`);
 }
