@@ -200,7 +200,7 @@ export function nFactorSpec(bl: BoundaryLayerData): PlotSpec {
 	return {
 		id: "bl-n",
 		title: "N",
-		series: blSeries(bl, (p) => p.N ?? 0),
+		series: blSeries(bl, (p) => p.N ?? Number.NaN),
 		opts: { xTitle: "x/c", yTitle: "N", legend: true },
 	};
 }
@@ -210,7 +210,7 @@ export function reThetaSpec(bl: BoundaryLayerData): PlotSpec {
 	return {
 		id: "bl-retheta",
 		title: "Reθ",
-		series: blSeries(bl, (p) => p.ReTheta ?? 0),
+		series: blSeries(bl, (p) => p.ReTheta ?? Number.NaN),
 		opts: { xTitle: "x/c", yTitle: "Re_t", legend: true },
 	};
 }
@@ -220,7 +220,7 @@ export function hStarSpec(bl: BoundaryLayerData): PlotSpec {
 	return {
 		id: "bl-hstar",
 		title: "H*",
-		series: blSeries(bl, (p) => p.Hstar ?? 0),
+		series: blSeries(bl, (p) => p.Hstar ?? Number.NaN),
 		opts: { xTitle: "x/c", yTitle: "H*", legend: true },
 	};
 }
@@ -230,7 +230,7 @@ export function cTauSpec(bl: BoundaryLayerData): PlotSpec {
 	return {
 		id: "bl-ctau",
 		title: "Cτ",
-		series: blSeries(bl, (p) => p.Ctau ?? 0),
+		series: blSeries(bl, (p) => p.Ctau ?? Number.NaN),
 		opts: { xTitle: "x/c", yTitle: "Ctau", legend: true },
 	};
 }

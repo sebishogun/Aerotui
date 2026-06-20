@@ -149,9 +149,9 @@ async function analyzeWithNeuralFoilEngine(
 		}
 	}
 
-	// Pure-TS fallback (always converges, no external deps).
+	// Pure-TS analytical fallback (always converges, no external deps).
 	const out = getTsNeuralFoil().analyzeAirfoil(airfoil, alpha, Re);
-	return { ...out, alpha, source: "neuralfoil" };
+	return { ...out, alpha, source: "analytical" };
 }
 
 /**
@@ -204,10 +204,8 @@ async function analyzeWithXfoilEngine(
 				conditions,
 				config,
 			);
-			return {
-				...nfResult,
-				source: "neuralfoil", // Mark as fallback
-			};
+			// Keep the fallback's real provenance (ML "neuralfoil" or "analytical").
+			return nfResult;
 		}
 
 		// Return unconverged XFOIL result
@@ -269,8 +267,8 @@ function analyzeWithAnalytical(
 		CL,
 		CD,
 		CM,
-		Top_Xtr: 0.1,
-		Bot_Xtr: 0.1,
+		Top_Xtr: Number.NaN, // analytical model does not predict transition
+		Bot_Xtr: Number.NaN,
 		source: "analytical",
 	};
 }
@@ -332,7 +330,7 @@ export async function generatePolar(
 			const tsEngine = getTsNeuralFoil();
 			for (const alpha of alphas) {
 				const out = tsEngine.analyzeAirfoil(airfoil, alpha, Re);
-				points.push({ ...out, alpha, source: "neuralfoil" });
+				points.push({ ...out, alpha, source: "analytical" });
 			}
 		}
 	} else {

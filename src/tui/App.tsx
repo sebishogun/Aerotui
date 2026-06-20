@@ -40,6 +40,7 @@ import { TabBar } from "./components/TabBar";
 import {
 	addPolarToComparison,
 	clearComparisonPolars,
+	analysisSourceLabel,
 	closeCommandMode,
 	closeGlobalSearch,
 	openGlobalSearch,
@@ -1095,7 +1096,7 @@ function AnalysisTab() {
 						<box height={1} />
 						<text fg="#ffffff">alpha_0: {polarInfo()?.alpha0.toFixed(2)}deg</text>
 						<box height={1} />
-						<text fg="#666666">Source: {polar()?.source}</text>
+						<text fg="#666666">Source: {analysisSourceLabel(polar()?.source)}</text>
 						<text fg="#666666">Points: {polarInfo()?.pointCount}</text>
 
 						<box flexGrow={1} />

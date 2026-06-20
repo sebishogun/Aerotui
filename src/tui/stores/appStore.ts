@@ -605,6 +605,23 @@ export function setHingeX(hingeX: number): void {
 	setState("hingeX", Math.max(0.5, Math.min(0.99, hingeX)));
 }
 
+/**
+ * Human label for a result/polar `source`, making the provenance explicit so an
+ * analytical estimate is never mistaken for the real backend.
+ */
+export function analysisSourceLabel(source: string | undefined): string {
+	switch (source) {
+		case "xfoil":
+			return "XFOIL";
+		case "neuralfoil":
+			return "NeuralFoil (ML)";
+		case "analytical":
+			return "analytical (thin-airfoil)";
+		default:
+			return source ?? "";
+	}
+}
+
 export function setEngine(engine: EngineType): void {
 	setState("analysisSettings", "engine", engine);
 }
@@ -1353,8 +1370,8 @@ export function exportPolar(format?: ExportFormat): string | null {
 							p.CL.toFixed(precision),
 							p.CD.toFixed(precision),
 							p.CM.toFixed(precision),
-							p.Top_Xtr.toFixed(3),
-							p.Bot_Xtr.toFixed(3),
+							Number.isFinite(p.Top_Xtr) ? p.Top_Xtr.toFixed(3) : "",
+							Number.isFinite(p.Bot_Xtr) ? p.Bot_Xtr.toFixed(3) : "",
 						].join(","),
 					);
 				}
@@ -1378,10 +1395,14 @@ export function exportPolar(format?: ExportFormat): string | null {
 					"   alpha    CL        CD       CDp       CM     Top_Xtr  Bot_Xtr",
 					"  ------- -------- --------- --------- -------- -------- --------",
 				];
+				// Honest fixed-width: "---" for any value the backend didn't provide
+				// (e.g. CDp from NeuralFoil, Xtr from the analytical engine) — never
+				// a fabricated number under the XFOIL header.
+				const f = (v: number | undefined, dec: number, w: number): string =>
+					(v != null && Number.isFinite(v) ? v.toFixed(dec) : "---").padStart(w);
 				for (const p of polar.points) {
-					const CDp = p.CDp ?? p.CD * 0.7; // Approximate CDp if not available
 					lines.push(
-						`  ${p.alpha.toFixed(3).padStart(7)} ${p.CL.toFixed(4).padStart(8)} ${p.CD.toFixed(5).padStart(9)} ${CDp.toFixed(5).padStart(9)} ${p.CM.toFixed(4).padStart(8)} ${p.Top_Xtr.toFixed(4).padStart(8)} ${p.Bot_Xtr.toFixed(4).padStart(8)}`,
+						`  ${f(p.alpha, 3, 7)} ${f(p.CL, 4, 8)} ${f(p.CD, 5, 9)} ${f(p.CDp, 5, 9)} ${f(p.CM, 4, 8)} ${f(p.Top_Xtr, 4, 8)} ${f(p.Bot_Xtr, 4, 8)}`,
 					);
 				}
 				return lines.join("\n");

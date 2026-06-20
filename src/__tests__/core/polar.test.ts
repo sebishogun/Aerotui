@@ -636,7 +636,7 @@ describe("analyze function", () => {
 			expect(result.CD).toBeGreaterThan(0);
 		});
 
-		it("should set transition locations", async () => {
+		it("does not predict transition (analytical model → NaN)", async () => {
 			const airfoil = createMockAirfoil();
 			const result = await analyze(
 				airfoil,
@@ -644,10 +644,12 @@ describe("analyze function", () => {
 				{ engine: "analytical" }
 			);
 
-			expect(result.Top_Xtr).toBeDefined();
-			expect(result.Bot_Xtr).toBeDefined();
-			expect(result.Top_Xtr).toBeGreaterThan(0);
-			expect(result.Bot_Xtr).toBeGreaterThan(0);
+			// The analytical model does not predict transition — honest NaN, not a
+			// fabricated constant (it used to return a flat 0.1 that plotted as a fake line).
+			expect(result.Top_Xtr).toBeNaN();
+			expect(result.Bot_Xtr).toBeNaN();
+			// Provenance is honest: analytical, never mislabeled as "neuralfoil"/"xfoil".
+			expect(result.source).toBe("analytical");
 		});
 
 		it("should calculate CD based on Reynolds number", async () => {

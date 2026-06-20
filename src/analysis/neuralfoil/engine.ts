@@ -382,7 +382,8 @@ export class AnalyticalEngine {
 			CM,
 			Top_Xtr,
 			Bot_Xtr,
-			source: "neuralfoil",
+			// Thin-airfoil analytical estimate — not the NeuralFoil ML model.
+			source: "analytical",
 			converged: true,
 			analysis_confidence,
 		};

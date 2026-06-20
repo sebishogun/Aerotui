@@ -613,9 +613,10 @@ export class VaultManager {
 					"   alpha    CL        CD       CDp       CM     Top_Xtr  Bot_Xtr",
 					"  ------ -------- --------- --------- -------- -------- --------",
 				];
+				const gf = (v: number | undefined, d: number, w: number): string => (v != null && Number.isFinite(v) ? v.toFixed(d) : "---").padStart(w);
 				for (const p of polar.points) {
 					xfoilLines.push(
-						`  ${p.alpha.toFixed(3).padStart(6)} ${p.CL.toFixed(4).padStart(8)} ${p.CD.toFixed(5).padStart(9)} ${(p.CDp ?? 0).toFixed(5).padStart(9)} ${p.CM.toFixed(4).padStart(8)} ${p.Top_Xtr.toFixed(4).padStart(8)} ${p.Bot_Xtr.toFixed(4).padStart(8)}`,
+						`  ${gf(p.alpha, 3, 6)} ${gf(p.CL, 4, 8)} ${gf(p.CD, 5, 9)} ${gf(p.CDp, 5, 9)} ${gf(p.CM, 4, 8)} ${gf(p.Top_Xtr, 4, 8)} ${gf(p.Bot_Xtr, 4, 8)}`,
 					);
 				}
 				content = xfoilLines.join("\n");

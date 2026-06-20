@@ -127,9 +127,9 @@ export function validateAeroResult(
 		warnings.push("XFOIL did not converge - results may be inaccurate");
 	}
 
-	// Confidence check for NeuralFoil results
+	// Confidence check for NeuralFoil / analytical results
 	if (
-		result.source === "neuralfoil" &&
+		(result.source === "neuralfoil" || result.source === "analytical") &&
 		result.analysis_confidence !== undefined
 	) {
 		if (result.analysis_confidence < 0.5) {
@@ -355,8 +355,8 @@ export function polarQualityScore(polar: Polar): number {
 		score -= 0.2;
 	}
 
-	// Deduct for NeuralFoil low confidence
-	if (polar.source === "neuralfoil") {
+	// Deduct for NeuralFoil / analytical low confidence
+	if (polar.source === "neuralfoil" || polar.source === "analytical") {
 		const avgConfidence =
 			polar.points.reduce((sum, p) => sum + (p.analysis_confidence ?? 1), 0) /
 			polar.points.length;

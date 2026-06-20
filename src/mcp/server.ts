@@ -2716,7 +2716,8 @@ if (LAZY_ROUTER_MODE) {
 			const polarObj: Polar = {
 				airfoil: airfoilObj, Re: Re as number, Mach: 0, Ncrit: 9,
 				points: (polar as Array<{ alpha: number; CL: number; CD: number; CM?: number }>).map(p => ({
-					alpha: p.alpha, CL: p.CL, CD: p.CD, CM: p.CM ?? 0, CDp: 0, Top_Xtr: 0, Bot_Xtr: 0, source: "xfoil" as const,
+					// Caller supplies only CL/CD/CM; don't fabricate CDp/transition or claim XFOIL.
+					alpha: p.alpha, CL: p.CL, CD: p.CD, CM: p.CM ?? 0, Top_Xtr: Number.NaN, Bot_Xtr: Number.NaN, source: "analytical" as const,
 				})),
 				source: "xfoil", timestamp: new Date(),
 			};
@@ -2795,7 +2796,8 @@ if (LAZY_ROUTER_MODE) {
 					"  ------ -------- --------- --------- -------- -------- --------",
 				];
 				for (const p of polar.points) {
-					lines.push(`  ${p.alpha.toFixed(3).padStart(6)} ${p.CL.toFixed(4).padStart(8)} ${p.CD.toFixed(5).padStart(9)} ${(p.CDp ?? 0).toFixed(5).padStart(9)} ${p.CM.toFixed(4).padStart(8)} ${p.Top_Xtr.toFixed(4).padStart(8)} ${p.Bot_Xtr.toFixed(4).padStart(8)}`);
+					const g = (v: number | undefined, d: number, w: number): string => (v != null && Number.isFinite(v) ? v.toFixed(d) : "---").padStart(w);
+					lines.push(`  ${g(p.alpha, 3, 6)} ${g(p.CL, 4, 8)} ${g(p.CD, 5, 9)} ${g(p.CDp, 5, 9)} ${g(p.CM, 4, 8)} ${g(p.Top_Xtr, 4, 8)} ${g(p.Bot_Xtr, 4, 8)}`);
 				}
 				content = lines.join("\n");
 			} else {
