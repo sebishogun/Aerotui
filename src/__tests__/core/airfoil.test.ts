@@ -560,6 +560,20 @@ describe("createAirfoil Factory", () => {
 		expect(airfoil).toBeDefined();
 		expect(isValidAirfoil(airfoil)).toBe(true);
 	});
+
+	test("resolves a classic / UIUC airfoil from the database (clark-y)", () => {
+		const airfoil = createAirfoil("clark-y");
+		expect(airfoil.id).toBe("clark-y");
+		expect(airfoil.coordinates?.x.length ?? 0).toBeGreaterThan(10);
+	});
+
+	test("resolves a UIUC airfoil by fuzzy name search (clarky)", () => {
+		expect(createAirfoil("clarky").coordinates?.x.length ?? 0).toBeGreaterThan(10);
+	});
+
+	test("still throws for a genuinely unknown airfoil", () => {
+		expect(() => createAirfoil("not-a-real-airfoil-xyz-123")).toThrow();
+	});
 });
 
 // =============================================================================

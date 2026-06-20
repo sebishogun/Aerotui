@@ -6,6 +6,19 @@ All notable changes to AeroTUI are documented here. This project follows
 
 ## [Unreleased]
 
+### Fixed
+- **`createAirfoil` resolves any UIUC / classic airfoil, not just NACA.** It used
+  to throw `Unknown airfoil specification` for famous sections like `clark-y` or
+  `e423` — now it falls back to the embedded airfoil database (by id, then a name
+  search), so the CLI/library accept them everywhere NACA works.
+
+### Added
+- **Programmatic examples (`examples/`).** How to drive AeroTUI from any language
+  via the CLI + `--json`: a README with the JSON contract + operation/concurrency
+  notes, and a verified Python reference (single analysis, polar-to-file, a
+  concurrent multi-config sweep with a work estimate, and a matplotlib plot). Go,
+  TypeScript, Rust, Java, C, C++ and R follow the same subprocess pattern.
+
 ## [0.3.1] - 2026-06-20
 
 ### Added
