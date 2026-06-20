@@ -13,7 +13,7 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard } from "@opentui/solid";
+import { useKeyboard, useRenderer } from "@opentui/solid";
 import {
 	For,
 	Show,
@@ -152,24 +152,28 @@ function InstallView(props: {
 	selectedOption: number;
 	onSelectOption: (idx: number) => void;
 }) {
-	// Dynamically build install options based on what's already installed
+	// Dynamically build install options from what's ACTUALLY present. Note: the
+	// Python API and the `vsp` GUI binary are independent — having the API (status
+	// .available via the wheel) does NOT mean the GUI is installed. `executablePath`
+	// is set only when a real, non-broken `vsp` binary is found, so it's the GUI
+	// signal we gate on.
 	const installOptions = createMemo(() => {
 		const options: { key: InstallTarget; label: string; desc: string }[] = [];
+		const s = props.status;
 
-		// If VSP is not installed, offer to install it
-		if (!props.status?.available) {
-			options.push({ key: "vsp", label: "Install OpenVSP", desc: "Core application only" });
-			options.push({ key: "all", label: "Install Everything", desc: "VSP + Python API" });
+		// GUI binary missing (even if the Python API works) → offer to install it.
+		if (!s?.executablePath) {
+			options.push({ key: "vsp", label: "Install OpenVSP GUI", desc: "the vsp 3D app (AUR helper on Arch)" });
 		}
 
-		// If VSP is installed but Python API is not, offer to install Python API
-		if (props.status?.available && !props.status?.pythonApiAvailable) {
+		// Python API missing → offer to build it.
+		if (!s?.pythonApiAvailable) {
 			options.push({ key: "python", label: "Install Python API", desc: "Build from source (~20 min)" });
 		}
 
-		// Fallback if nothing is needed (shouldn't happen)
+		// Everything present → offer a reinstall.
 		if (options.length === 0) {
-			options.push({ key: "python", label: "Reinstall Python API", desc: "Rebuild from source" });
+			options.push({ key: "all", label: "Reinstall OpenVSP", desc: "GUI + Python API" });
 		}
 
 		return options;
@@ -507,7 +511,7 @@ function BrowserPanel(props: {
 		];
 
 		// Show install option if VSP not available OR Python API not available
-		if (!props.status?.available || !props.status?.pythonApiAvailable) {
+		if (!props.status?.executablePath || !props.status?.pythonApiAvailable) {
 			base.push({ key: "install", label: "Install", shortcut: "i" });
 		}
 
@@ -556,7 +560,7 @@ function BrowserPanel(props: {
 				break;
 			case "i":
 				// Allow install when VSP not available OR Python API not available
-				if (!props.status?.available || !props.status?.pythonApiAvailable) {
+				if (!props.status?.executablePath || !props.status?.pythonApiAvailable) {
 					props.onViewChange("install");
 				}
 				break;
@@ -692,6 +696,14 @@ function StatusView(props: {
 					<Show when={props.status!.executablePath}>
 						<text fg="#666666">Path: {props.status!.executablePath}</text>
 					</Show>
+					<box>
+						<text>GUI app: </text>
+						<text fg={props.status!.executablePath ? "#00ff88" : "#ffaa00"}>
+							{props.status!.executablePath
+								? "Installed"
+								: "Not installed — press i to install"}
+						</text>
+					</box>
 					<box>
 						<text>Python API: </text>
 						<text fg={props.status!.pythonApiAvailable ? "#00ff88" : "#ffaa00"}>
@@ -1454,6 +1466,7 @@ function WireframeView(props: { triangles: Triangle[] }) {
 }
 
 export function VSPTab() {
+	const renderer = useRenderer();
 	const [status, setStatus] = createSignal<VSPServiceStatus | null>(null);
 	const [loading, setLoading] = createSignal(true);
 	const [model, setModel] = createSignal<VSPModel | null>(null);
@@ -1547,6 +1560,19 @@ export function VSPTab() {
 	};
 
 	const handleInstall = async (target: "vsp" | "python" | "all") => {
+		// Arch + an AUR helper: install the GUI interactively. Suspend the TUI (like
+		// the hunk launcher) and run `yay -S openvsp-bin` in the real terminal — so
+		// the user REVIEWS the PKGBUILD, confirms, and enters their sudo password.
+		// Never --noconfirm. openvsp-bin is the audited-clean package that unpacks
+		// the official openvsp.org .deb and drops `vsp` into /usr/bin.
+		const plat = platform();
+		if (plat.aurHelper !== "none" && target !== "python") {
+			runAurInstallInteractive(plat.aurHelper);
+			return;
+		}
+
+		// Non-AUR platforms (macOS/Windows/other Linux) + the Python-API rebuild:
+		// the existing source/download path.
 		setInstalling(true);
 		setInstallProgress({ step: "detecting", progress: 0, message: "Starting installation..." });
 
@@ -1573,6 +1599,50 @@ export function VSPTab() {
 		} finally {
 			setInstalling(false);
 		}
+	};
+
+	/**
+	 * Run the AUR helper interactively to install OpenVSP's GUI. Mirrors the hunk
+	 * launcher: suspend the renderer, hand the real terminal to the helper (stdio
+	 * inherit) so the PKGBUILD review / [Y/n] / sudo prompts work, then resume and
+	 * re-detect. No --noconfirm — the user confirms every step themselves.
+	 */
+	const runAurInstallInteractive = (helper: "yay" | "paru") => {
+		setStatusMessage(`Launching ${helper} — review the PKGBUILD, confirm, enter your password…`);
+		renderer.suspend();
+		process.stdout.write("\x1b[2J\x1b[H");
+		process.stdout.write(
+			`Installing OpenVSP via ${helper} (openvsp-bin)\n` +
+				`Review the PKGBUILD it shows, answer the prompts, and enter your sudo password when asked.\n` +
+				`Ctrl-C to cancel.\n\n`,
+		);
+		const proc = spawn(helper, ["-S", "openvsp-bin"], {
+			stdio: "inherit",
+			env: { ...process.env, TERM: process.env.TERM || "xterm-256color" },
+		});
+		let restored = false;
+		const restore = () => {
+			if (restored) return;
+			restored = true;
+			renderer.resume();
+			setTimeout(() => {
+				renderer.emit("resize", renderer.width, renderer.height);
+				void refreshStatus();
+			}, 50);
+		};
+		proc.on("close", (code) => {
+			restore();
+			if (code === 0) {
+				setView("status");
+				setStatusMessage("OpenVSP install finished — re-checking availability…");
+			} else {
+				setStatusMessage(`Install exited (code ${code})`);
+			}
+		});
+		proc.on("error", (err) => {
+			restore();
+			setStatusMessage(`Could not launch ${helper}: ${err.message}`);
+		});
 	};
 
 	const handleCancelInstall = () => {
