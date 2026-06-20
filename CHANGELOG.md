@@ -6,18 +6,30 @@ All notable changes to AeroTUI are documented here. This project follows
 
 ## [Unreleased]
 
-### Fixed
-- **`createAirfoil` resolves any UIUC / classic airfoil, not just NACA.** It used
-  to throw `Unknown airfoil specification` for famous sections like `clark-y` or
-  `e423` — now it falls back to the embedded airfoil database (by id, then a name
-  search), so the CLI/library accept them everywhere NACA works.
-
 ### Added
 - **Programmatic examples (`examples/`).** How to drive AeroTUI from any language
   via the CLI + `--json`: a README with the JSON contract + operation/concurrency
   notes, and a verified Python reference (single analysis, polar-to-file, a
   concurrent multi-config sweep with a work estimate, and a matplotlib plot). Go,
-  TypeScript, Rust, Java, C, C++ and R follow the same subprocess pattern.
+  TypeScript and Rust are done; Java, C, C++ and R follow the same subprocess
+  pattern (being added).
+
+## [0.3.2] - 2026-06-20
+
+### Fixed
+- **Release binaries now actually build and upload.** The self-hosted runner ran
+  the `Release` / `Update Release Badge` jobs on the host while CI ran inside a
+  root Docker container — so every tag failed `actions/checkout` with
+  `EACCES … .git/index.lock` and published a release with **no binaries** (0.3.0
+  and 0.3.1 carry no assets for this reason). All release workflows now run in the
+  same `oven/bun` container, so checkout can clean the shared workspace and the
+  cross-compiled binaries (linux/macos/windows × x64/arm64) attach to the release.
+- **`createAirfoil` resolves any UIUC / classic airfoil, not just NACA.** It used
+  to throw `Unknown airfoil specification` for famous sections like `clark-y` or
+  `e423`. It now resolves the common classics from the in-memory embedded catalogue
+  first (normalized id/name match, so `clark-y`, `clarky` and `Clark Y` all hit),
+  then the seeded UIUC database — and a missing/unseeded database degrades to a
+  clean "unknown" error instead of crashing with a raw `SQLiteError`.
 
 ## [0.3.1] - 2026-06-20
 
