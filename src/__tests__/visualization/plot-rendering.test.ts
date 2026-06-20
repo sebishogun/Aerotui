@@ -263,6 +263,17 @@ describe("vspPolarSpecs", () => {
 	test("empty results → no specs", () => {
 		expect(vspPolarSpecs([])).toEqual([]);
 	});
+
+	test("a VSPAERO polar spec renders to a non-empty buffer (Analyze-tab plot)", () => {
+		const buf = renderPlotToBuffer(vspPolarSpecs(results)[0].series, {
+			width: 200,
+			height: 160,
+		});
+		let drawn = 0;
+		for (let i = 0; i < buf.data.length; i += 4)
+			if (buf.data[i] > 20 || buf.data[i + 1] > 20 || buf.data[i + 2] > 30) drawn++;
+		expect(drawn).toBeGreaterThan(30);
+	});
 });
 
 describe("savePlotToProject", () => {

@@ -746,17 +746,17 @@ function ResultsPanel(props: {
 				}
 				break;
 			case "g":
-				if (section() === "context") {
+				// Shift+G (bottom) arrives as name "g" + shift, not "G".
+				if (key.shift) {
+					if (section() === "context" && props.messages.length > 0) {
+						props.onSelectMsgIdx(props.messages.length - 1);
+					} else if (section() === "history" && props.storedSessions.length > 0) {
+						setSelectedSessionIdx(props.storedSessions.length - 1);
+					}
+				} else if (section() === "context") {
 					props.onSelectMsgIdx(0);
 				} else if (section() === "history") {
 					setSelectedSessionIdx(0);
-				}
-				break;
-			case "G":
-				if (section() === "context" && props.messages.length > 0) {
-					props.onSelectMsgIdx(props.messages.length - 1);
-				} else if (section() === "history" && props.storedSessions.length > 0) {
-					setSelectedSessionIdx(props.storedSessions.length - 1);
 				}
 				break;
 			case "d":

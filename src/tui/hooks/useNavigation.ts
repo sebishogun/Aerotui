@@ -222,16 +222,13 @@ export function useListNavigation(options: ListNavigationOptions) {
 				}
 				break;
 
-			// Go to top
+			// Go to top (g) / bottom (Shift+G arrives as name "g" + shift)
 			case "g":
-				if (!key.shift) {
+				if (key.shift) {
+					goToEnd();
+				} else {
 					goToStart();
 				}
-				break;
-
-			// Go to bottom
-			case "G":
-				goToEnd();
 				break;
 
 			// Activate
