@@ -26,12 +26,15 @@ export function StatusBar(props: StatusBarProps) {
 		if (state.commandModeOpen) return "COMMAND";
 		if (state.helpOpen) return "HELP";
 		if (state.loading) return "LOADING";
+		if (state.selectedPanel) return "LOCKED";
 		return "NORMAL";
 	});
 
 	const modeColor = createMemo(() => {
 		switch (modeText()) {
 			case "COMMAND":
+				return "#00ff88";
+			case "LOCKED":
 				return "#00ff88";
 			case "HELP":
 				return "#00ff00";
@@ -42,6 +45,13 @@ export function StatusBar(props: StatusBarProps) {
 		}
 	});
 
+	// Which panel the cursor is on, and whether it's locked (lazygit ● / › cue).
+	const panelText = createMemo(() =>
+		state.selectedPanel
+			? `● ${state.selectedPanel}`
+			: `› ${state.focusedPanel}`,
+	);
+
 	const hintsText = createMemo(() => {
 		if (state.commandModeOpen) {
 			return "Type command | Tab:complete | Enter:run | Esc:close";
@@ -49,13 +59,18 @@ export function StatusBar(props: StatusBarProps) {
 		if (state.helpOpen) {
 			return "Press ? or Esc to close help";
 		}
+		// Free-nav: explain how to enter a panel (controls are locked until you do).
+		if (!state.selectedPanel) {
+			return "Enter:enter panel | h/l:switch panels | 1-7:tabs | ::command | ?:help";
+		}
+		// Locked into a panel: that panel's controls are live; Esc releases.
 		if (state.activeTab === "airfoils") {
-			return "p:polar | c:Cp | Shift+B:BL | ./,:cycle | w:window | S:save | ?:help";
+			return "Esc:release | p:polar | c:Cp | Shift+B:BL | ./,:cycle | w:window | S:save";
 		}
 		if (state.activeTab === "analysis") {
-			return "./,:cycle | w:window | S:save | c:compare | +:add | ?:help | q:quit";
+			return "Esc:release | ./,:cycle | w:window | S:save | c:compare | +:add";
 		}
-		return "j/k:navigate | h/l:panels | 1-7:tabs | ::command | ?:help | q:quit";
+		return `Esc:release | j/k:navigate — controls active in ${state.selectedPanel}`;
 	});
 
 	const airfoilText = createMemo(() => {
@@ -81,9 +96,12 @@ export function StatusBar(props: StatusBarProps) {
 				</text>
 			</box>
 
-			{/* Current tab/panel info */}
+			{/* Current tab + panel (focused › / locked ●) */}
 			<box paddingLeft={1}>
-				<text fg="#888888">[{state.activeTab}]</text>
+				<text fg="#888888">[{state.activeTab}] </text>
+				<text fg={state.selectedPanel ? "#00ff88" : "#00aaff"}>
+					{panelText()}
+				</text>
 			</box>
 
 			{/* Separator */}

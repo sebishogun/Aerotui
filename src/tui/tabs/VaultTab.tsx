@@ -31,6 +31,7 @@ import {
 	setActiveTab,
 	setCurrentPolar,
 	setStatusMessage,
+	isPanelEngaged,
 	state,
 	togglePolarPin,
 } from "../stores/appStore";
@@ -99,7 +100,7 @@ function PolarBrowserPanel(props: {
 		)
 			return;
 
-		if (state.focusedPanel !== "browser" || state.activeTab !== "vault") return;
+		if (!isPanelEngaged("browser") || state.activeTab !== "vault") return;
 
 		switch (key.name) {
 			case "j":
@@ -361,7 +362,7 @@ function VaultActionsPanel(props: {
 		)
 			return;
 
-		if (state.focusedPanel !== "results" || state.activeTab !== "vault") return;
+		if (!isPanelEngaged("results") || state.activeTab !== "vault") return;
 
 		switch (key.name) {
 			case "return":

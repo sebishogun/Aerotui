@@ -14,7 +14,7 @@ import { TextAttributes } from "@opentui/core";
 import { useKeyboard, useRenderer } from "@opentui/solid";
 import { For, Show, createSignal, onMount } from "solid-js";
 import { type DiffLine, colorizeDiff, getGitDiff } from "../../core/git-diff";
-import { setError, setStatusMessage, state } from "../stores/appStore";
+import { isPanelEngaged, setError, setStatusMessage, state } from "../stores/appStore";
 import { isTutorialActive } from "../../tutorials/store";
 
 // =============================================================================
@@ -239,7 +239,7 @@ function GitStatusPanel(props: {
 		)
 			return;
 
-		if (state.focusedPanel !== "browser" || state.activeTab !== "git") return;
+		if (!isPanelEngaged("browser") || state.activeTab !== "git") return;
 
 		if (key.name === "r") {
 			props.onRefresh();

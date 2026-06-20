@@ -55,6 +55,8 @@ import {
 	cycleDisplayMode,
 	cycleFocusLeft,
 	cycleFocusRight,
+	deselectPanel,
+	selectFocusedPanel,
 	exportAirfoil,
 	exportPolar,
 	fetchBoundaryLayerData,
@@ -78,6 +80,7 @@ import {
 	setReynolds,
 	setStatusMessage,
 	setViscousMode,
+	isPanelEngaged,
 	state,
 	toggleHelp,
 	toggleShowAllPoints,
@@ -304,7 +307,7 @@ function AnalysisSettingsPanel() {
 		}
 
 		// Only handle keys when in analysis tab's browser panel
-		if (state.focusedPanel !== "browser" || state.activeTab !== "analysis") {
+		if (!isPanelEngaged("browser") || state.activeTab !== "analysis") {
 			// Exit editing if we lose focus
 			if (editing()) exitEditing();
 			return;
@@ -830,7 +833,7 @@ function AnalysisTab() {
 			return;
 		}
 
-		if (state.focusedPanel !== "main") return;
+		if (!isPanelEngaged("main")) return;
 
 		switch (key.name) {
 			case "t":
@@ -1278,6 +1281,12 @@ export function App() {
 				closeExport();
 				return;
 			}
+			// Esc leaves a locked panel (back to free panel navigation). Skipped
+			// during input/edit mode so an active edit cancels itself first.
+			if (state.selectedPanel && !state.inputMode) {
+				deselectPanel();
+				return;
+			}
 		}
 
 		// Don't process other keys when overlays are open (excluding tutorial)
@@ -1389,7 +1398,9 @@ export function App() {
 				}
 				break;
 
-			// Panel focus (blocked during input mode and when panel is locked)
+			// Panel focus (blocked during input mode and when panel is locked).
+			// cycleFocusLeft/Right no-op while a panel is selected, so h/l fall
+			// through to the locked panel's own handler.
 			case "h":
 			case "left":
 				if (!key.ctrl && !state.tabKeyLocal) cycleFocusLeft();
@@ -1397,6 +1408,13 @@ export function App() {
 			case "l":
 			case "right":
 				if (!key.ctrl && !state.tabKeyLocal) cycleFocusRight();
+				break;
+
+			// Enter locks the focused panel for interaction (lazygit "enter a
+			// pane"): nav locks, the panel's own controls take over. Only fires in
+			// free-nav mode — once engaged, Enter falls through to the panel.
+			case "return":
+				if (!state.selectedPanel && !state.inputMode) selectFocusedPanel();
 				break;
 
 			// Command mode (vim-style :)
@@ -1431,7 +1449,7 @@ export function App() {
 			case "v":
 				if (
 					state.activeTab !== "design" &&
-					!(state.activeTab === "analysis" && state.focusedPanel === "browser")
+					!(state.activeTab === "analysis" && isPanelEngaged("browser"))
 				) {
 					cycleDisplayMode();
 				}
@@ -1504,7 +1522,7 @@ export function App() {
 				// - In Analysis tab main panel: adds polar to comparison (handled by AnalysisTab)
 				// - Elsewhere: Cp plot in XFOIL graphics window
 				if (!key.shift) break; // plain 'c' is handled by the tab components
-				if (state.activeTab === "analysis" && state.focusedPanel === "main") {
+				if (state.activeTab === "analysis" && isPanelEngaged("main")) {
 					// Let AnalysisTab handle adding to comparison
 					break;
 				}
@@ -1528,7 +1546,7 @@ export function App() {
 				// Shift+P: Context-dependent
 				// - In Airfoils tab browser with batch mode: run batch analysis (handled by AirfoilBrowser)
 				// - Elsewhere with selected airfoil: polar plot in XFOIL graphics window
-				if (state.activeTab === "airfoils" && state.focusedPanel === "browser") {
+				if (state.activeTab === "airfoils" && isPanelEngaged("browser")) {
 					// Let AirfoilBrowser handle batch analysis
 					break;
 				}

@@ -30,18 +30,31 @@ export interface LayoutProps {
 
 interface PanelProps {
 	title: string;
+	/** cursor is on this panel (free-nav) */
 	focused: boolean;
+	/** panel is locked for interaction via Enter (controls active, nav locked) */
+	selected: boolean;
 	children: JSX.Element;
 	widthPercent?: number;
 	flexGrow?: number;
 }
 
 function Panel(props: PanelProps) {
+	// Three states: selected (green, locked) > focused (blue) > free (grey).
+	const borderColor = () =>
+		props.selected ? "#00ff88" : props.focused ? "#00aaff" : "#444444";
+	// Title carries the state so it's legible without colour: ● locked, › focused.
+	const title = () =>
+		props.selected
+			? `● ${props.title}`
+			: props.focused
+				? `› ${props.title}`
+				: props.title;
 	return (
 		<box
 			border
-			title={props.title}
-			borderColor={props.focused ? "#00aaff" : "#444444"}
+			title={title()}
+			borderColor={borderColor()}
 			backgroundColor="#0a0a1a"
 			titleAlignment="center"
 			flexGrow={props.flexGrow ?? 1}
@@ -66,6 +79,9 @@ export function Layout(props: LayoutProps) {
 	const isBrowserFocused = () => state.focusedPanel === "browser";
 	const isMainFocused = () => state.focusedPanel === "main";
 	const isResultsFocused = () => state.focusedPanel === "results";
+	const isBrowserSelected = () => state.selectedPanel === "browser";
+	const isMainSelected = () => state.selectedPanel === "main";
+	const isResultsSelected = () => state.selectedPanel === "results";
 
 	return (
 		<box flexDirection="column" height="100%" width="100%" backgroundColor="#0a0a1a">
@@ -77,17 +93,32 @@ export function Layout(props: LayoutProps) {
 			{/* Main Content Area */}
 			<box flexDirection="row" flexGrow={1} backgroundColor="#0a0a1a">
 				{/* Left Panel (Browser) - 25% width */}
-				<Panel title="Browser" focused={isBrowserFocused()} widthPercent={25}>
+				<Panel
+					title="Browser"
+					focused={isBrowserFocused()}
+					selected={isBrowserSelected()}
+					widthPercent={25}
+				>
 					{props.leftPanel}
 				</Panel>
 
 				{/* Center Panel (Main) - 50% width */}
-				<Panel title="Main" focused={isMainFocused()} flexGrow={2}>
+				<Panel
+					title="Main"
+					focused={isMainFocused()}
+					selected={isMainSelected()}
+					flexGrow={2}
+				>
 					{props.centerPanel}
 				</Panel>
 
 				{/* Right Panel (Results) - 25% width */}
-				<Panel title="Results" focused={isResultsFocused()} widthPercent={25}>
+				<Panel
+					title="Results"
+					focused={isResultsFocused()}
+					selected={isResultsSelected()}
+					widthPercent={25}
+				>
 					{props.rightPanel}
 				</Panel>
 			</box>
