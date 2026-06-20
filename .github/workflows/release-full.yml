@@ -38,9 +38,25 @@ jobs:
   create-tag:
     name: Create next tag
     runs-on: [self-hosted, linux]
+    # Same container as ci.yml — a host-based checkout fails with EACCES on the
+    # root-owned .git files the docker CI job leaves in the shared workspace.
+    container:
+      image: oven/bun:1.3.5
+    defaults:
+      run:
+        shell: bash
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
+      # git must exist BEFORE checkout (the slim image ships without it); trust
+      # the workspace (the container runs as root).
+      - name: System deps (git for checkout)
+        run: |
+          set -e
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends git ca-certificates
+          git config --global --add safe.directory '*'
+
       - name: Checkout main
         uses: actions/checkout@v4
         with:
