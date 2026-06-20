@@ -149,6 +149,35 @@ const KEYBINDINGS: KeybindingGroup[] = [
 		],
 	},
 	{
+		title: "Vault Tab",
+		bindings: [
+			{ key: "p / f / m", description: "View polars / airfoils / comparisons" },
+			{ key: "j / k", description: "Navigate the list" },
+			{ key: "Enter", description: "Load the selected polar" },
+			{ key: "e", description: "Export (CSV / JSON)" },
+			{ key: "d", description: "Delete from vault" },
+			{ key: "c", description: "Add to comparison" },
+			{ key: "r", description: "Refresh" },
+		],
+	},
+	{
+		title: "Git Tab",
+		bindings: [
+			{ key: "g", description: "Launch lazygit" },
+			{ key: "i", description: "Initialise a git repo" },
+			{ key: "r", description: "Refresh git status" },
+		],
+	},
+	{
+		title: "VSP Tab (OpenVSP)",
+		bindings: [
+			{ key: "j / k", description: "Navigate components / actions" },
+			{ key: "Enter", description: "Select / run" },
+			{ key: "r", description: "Refresh" },
+			{ key: ":vsp …", description: "OpenVSP commands (status / load / export)" },
+		],
+	},
+	{
 		title: "Command Mode (:)",
 		bindings: [
 			{ key: ":analyze [α]", description: "Quick analysis at alpha" },
