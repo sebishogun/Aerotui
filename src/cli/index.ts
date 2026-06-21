@@ -726,11 +726,17 @@ Separation Info:
 		);
 		process.exit(1);
 	}
+	const airfoilName = positionals[1] || "NACA 0012";
+	const { createAirfoil } = await import("../core/airfoil");
+	const airfoilObj = createAirfoil(airfoilName);
+	// NACA 0012 uses the bundled (finer) mesh; any other airfoil is meshed from its
+	// coordinates.
+	const isNaca0012 = airfoilObj.id === "naca-0012" || /NACA\s*0012$/i.test(airfoilObj.name);
 	const conditions = getFlowConditions();
 	const iterations = parseNumber(values.iterations, 2000);
 	if (!values.json) {
 		console.log(
-			`OpenFOAM ${status.version} — NACA 0012 steady RANS (kOmegaSST)\n` +
+			`OpenFOAM ${status.version} — ${airfoilObj.name} steady RANS (kOmegaSST)\n` +
 				`alpha = ${conditions.alpha}deg, Re = ${conditions.Re.toExponential(2)}, ${iterations} iterations\n`,
 		);
 	}
@@ -739,6 +745,10 @@ Separation Info:
 			alpha: conditions.alpha,
 			reynolds: conditions.Re,
 			iterations,
+			airfoil:
+				isNaca0012 || !airfoilObj.coordinates
+					? undefined
+					: { name: airfoilObj.name, coordinates: airfoilObj.coordinates },
 			onLog: values.json
 				? undefined
 				: (line) => {
@@ -749,17 +759,17 @@ Separation Info:
 		if (values.json) {
 			await outputResult(
 				{
-					airfoil: "NACA 0012",
+					airfoil: airfoilObj.name,
 					conditions: { alpha: conditions.alpha, Re: conditions.Re },
 					engine: "openfoam",
 					version: status.version,
 					result,
 				},
-				"NACA0012",
+				airfoilObj.name,
 			);
 		} else {
 			console.log(
-				`\nNACA 0012 @ alpha=${conditions.alpha}deg, Re=${conditions.Re.toExponential(2)}:\n` +
+				`\n${airfoilObj.name} @ alpha=${conditions.alpha}deg, Re=${conditions.Re.toExponential(2)}:\n` +
 					`  CL = ${result.Cl.toFixed(4)}\n` +
 					`  CD = ${result.Cd.toFixed(4)}\n` +
 					`  CM = ${result.Cm.toFixed(4)}\n` +

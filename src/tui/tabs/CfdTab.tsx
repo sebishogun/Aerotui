@@ -31,6 +31,9 @@ export function CfdTab() {
 
 	const re = () => state.analysisSettings.Re;
 
+	// The airfoil to mesh: the selected one (its coords), or NACA 0012 (bundled mesh).
+	const airfoilName = () => state.selectedAirfoil?.name ?? "NACA 0012";
+
 	const run = () => {
 		const s = status();
 		if (!s?.available) {
@@ -38,12 +41,14 @@ export function CfdTab() {
 			return;
 		}
 		if (running()) return;
+		const af = state.selectedAirfoil;
+		const isNaca0012 = !af || af.id === "naca-0012";
 		setRunning(true);
 		setStatusMessage("Running OpenFOAM RANS — watch the terminal…");
 		renderer.suspend();
 		process.stdout.write("\x1b[2J\x1b[H");
 		process.stdout.write(
-			`OpenFOAM ${s.version} — NACA 0012 steady RANS (kOmegaSST)\n` +
+			`OpenFOAM ${s.version} — ${airfoilName()} steady RANS (kOmegaSST)\n` +
 				`alpha = ${alpha()}deg, Re = ${re().toExponential(2)}, ${iterations()} iterations\n` +
 				`Watch it converge — Ctrl-C to cancel.\n\n`,
 		);
@@ -51,6 +56,10 @@ export function CfdTab() {
 			alpha: alpha(),
 			reynolds: re(),
 			iterations: iterations(),
+			airfoil:
+				isNaca0012 || !af?.coordinates
+					? undefined
+					: { name: af.name, coordinates: af.coordinates },
 			onLog: (line) => {
 				if (/^\[|Time = \d|ExecutionTime/.test(line)) process.stdout.write(`${line}\n`);
 			},
@@ -154,7 +163,7 @@ export function CfdTab() {
 		main: (
 			<box flexDirection="column" padding={1}>
 				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
-					NACA 0012 — steady RANS (kOmegaSST)
+					{airfoilName()} — steady RANS (kOmegaSST)
 				</text>
 				<box height={1} />
 				<Show
