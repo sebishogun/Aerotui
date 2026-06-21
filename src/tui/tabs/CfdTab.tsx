@@ -611,7 +611,7 @@ export function CfdTab() {
 						</text>
 						<box height={1} />
 						<box id="cfd-field-box" flexGrow={1} flexDirection="column">
-							<text fg="#444444">[GPU {fieldName()} field — kitty graphics required]</text>
+							<text fg="#333333">[{fieldName()} field — needs a kitty/sixel graphics terminal]</text>
 						</box>
 					</box>
 				</Show>

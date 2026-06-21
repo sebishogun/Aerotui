@@ -113,11 +113,10 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 		}
 		retries = 0;
 
-		// Kitty rescales via c/r (oversample for crispness); sixel paints at pixel size.
-		const cw = protocol === "sixel" ? 9 : 13;
-		const ch = protocol === "sixel" ? 18 : 26;
-		const W = Math.max(160, Math.round(placement.cols * cw));
-		const H = Math.max(120, Math.round(placement.rows * ch));
+		// Output ≈ the box's pixel size (kitty rescales via c/r; sixel paints 1:1);
+		// 2× supersampling anti-aliases the field edges + the thin overlay lines.
+		const W = Math.max(120, Math.round(placement.cols * 9));
+		const H = Math.max(90, Math.round(placement.rows * 18));
 		const rasterLayers: RasterLayer[] = layers.map((layer, idx) => ({
 			positions: layer.mesh.positions,
 			scalars: layer.mesh.scalars,
@@ -131,6 +130,7 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 			pitch: props.pitch(),
 			fitBounds: props.fitBounds?.() ?? undefined,
 			background: [0.039, 0.039, 0.102],
+			supersample: 2,
 		});
 		const img = { data, width: W, height: H };
 

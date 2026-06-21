@@ -28,6 +28,44 @@ export interface RasterOptions {
 	/** shared camera framing (defaults to the first layer's bounds) */
 	fitBounds?: Bounds;
 	background?: [number, number, number];
+	/** supersampling factor for anti-aliasing (render N× then box-downsample; default 1) */
+	supersample?: number;
+}
+
+/** Box-downsample an RGBA buffer by an integer factor (averaging supersamples). */
+function downsampleBox(
+	src: Uint8Array,
+	sw: number,
+	sh: number,
+	factor: number,
+): Uint8Array {
+	const dw = Math.floor(sw / factor);
+	const dh = Math.floor(sh / factor);
+	const out = new Uint8Array(dw * dh * 4);
+	const n = factor * factor;
+	for (let dy = 0; dy < dh; dy++) {
+		for (let dx = 0; dx < dw; dx++) {
+			let r = 0;
+			let g = 0;
+			let b = 0;
+			for (let fy = 0; fy < factor; fy++) {
+				const sy = dy * factor + fy;
+				let si = (sy * sw + dx * factor) * 4;
+				for (let fx = 0; fx < factor; fx++) {
+					r += src[si];
+					g += src[si + 1];
+					b += src[si + 2];
+					si += 4;
+				}
+			}
+			const o = (dy * dw + dx) * 4;
+			out[o] = (r / n) | 0;
+			out[o + 1] = (g / n) | 0;
+			out[o + 2] = (b / n) | 0;
+			out[o + 3] = 255;
+		}
+	}
+	return out;
 }
 
 // --- column-major mat4 (out = m * v), matching gpu-renderer.ts ---
@@ -110,8 +148,10 @@ function viridis(t: number, out: [number, number, number]): void {
  * field. Returns width*height*4 bytes.
  */
 export function rasterizeScene(layers: RasterLayer[], opts: RasterOptions): Uint8Array {
-	const W = opts.width;
-	const H = opts.height;
+	// Render at supersample× then box-downsample for anti-aliasing.
+	const ss = Math.max(1, Math.floor(opts.supersample ?? 1));
+	const W = opts.width * ss;
+	const H = opts.height * ss;
 	const rgba = new Uint8Array(W * H * 4);
 	const bg = opts.background ?? [0.039, 0.039, 0.102];
 	for (let i = 0; i < W * H; i++) {
@@ -120,7 +160,9 @@ export function rasterizeScene(layers: RasterLayer[], opts: RasterOptions): Uint
 		rgba[i * 4 + 2] = Math.round(bg[2] * 255);
 		rgba[i * 4 + 3] = 255;
 	}
-	if (!layers.length || layers[0].positions.length < 9) return rgba;
+	const finish = (buf: Uint8Array): Uint8Array =>
+		ss > 1 ? downsampleBox(buf, W, H, ss) : buf;
+	if (!layers.length || layers[0].positions.length < 9) return finish(rgba);
 
 	const { cx, cy, cz, radius } = opts.fitBounds ?? computeBounds(layers[0].positions);
 	const aspect = W / H;
@@ -229,5 +271,5 @@ export function rasterizeScene(layers: RasterLayer[], opts: RasterOptions): Uint
 			}
 		}
 	}
-	return rgba;
+	return finish(rgba);
 }

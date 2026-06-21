@@ -52,6 +52,14 @@ describe("rasterizeScene", () => {
 		expect(foundRed).toBe(true);
 	});
 
+	it("supersamples then downsamples to the requested size (anti-aliasing)", () => {
+		const layers: RasterLayer[] = [{ positions: tri, scalars: new Float32Array([0, 0.5, 1]) }];
+		const out = rasterizeScene(layers, { ...opts, supersample: 2 });
+		// Output is still width*height (the 2× render is downsampled back).
+		expect(out.length).toBe(80 * 60 * 4);
+		expect(countNonBackground(out, [0, 0, 0])).toBeGreaterThan(200);
+	});
+
 	it("draws overlay layers on top of the base", () => {
 		const base: RasterLayer = { positions: tri, color: [0, 0, 1] }; // blue
 		const over: RasterLayer = { positions: tri, color: [1, 1, 1], overlay: true }; // white on top
