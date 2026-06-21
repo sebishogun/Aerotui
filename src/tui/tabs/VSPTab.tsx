@@ -62,6 +62,7 @@ import {
 	renderWireframe,
 } from "../../visualization/stl-wireframe";
 import { KittyWireframeImage } from "../components/KittyWireframeImage";
+import { KittyMeshImage } from "../components/KittyMeshImage";
 import { KittyPlotImage } from "../components/KittyPlotImage";
 import { type PlotSpec, vspPolarSpecs } from "../../visualization/plot-adapters";
 
@@ -1420,16 +1421,36 @@ const DEMO_WING: Triangle[] = (() => {
 	return faces.map((f) => [v[f[0]], v[f[1]], v[f[2]]] as Triangle);
 })();
 
+/** Flatten triangles to GPU positions (3 floats/vertex, 3 verts/triangle). */
+function trianglesToPositions(tris: Triangle[]): Float32Array {
+	const out = new Float32Array(tris.length * 9);
+	let o = 0;
+	for (const t of tris) {
+		for (const v of t) {
+			out[o++] = v[0];
+			out[o++] = v[1];
+			out[o++] = v[2];
+		}
+	}
+	return out;
+}
+
 /**
- * In-terminal 3D wireframe view — a braille fallback with a crisp kitty image
- * painted over it (like the airfoil). Focus the centre panel, then arrows rotate.
+ * In-terminal 3D model view — a braille fallback with a crisp kitty image painted
+ * over it. `s` toggles wireframe ↔ GPU solid-shaded (the same WebGPU pipeline that
+ * renders the CFD fields, so dense models rotate smoothly). Focus the centre panel,
+ * then arrows rotate.
  */
 function WireframeView(props: { triangles: Triangle[] }) {
 	const [yaw, setYaw] = createSignal(0.7);
 	const [pitch, setPitch] = createSignal(0.45);
+	const [solid, setSolid] = createSignal(false);
 	const tris = () => props.triangles;
 	const braille = createMemo(() =>
 		renderWireframe(tris(), { cols: 48, rows: 18, yaw: yaw(), pitch: pitch() }),
+	);
+	const gpuMesh = createMemo(() =>
+		solid() ? { positions: trianglesToPositions(tris()) } : null,
 	);
 	const active = () => state.activeTab === "vsp" && !isAnyOverlayOpen();
 
@@ -1449,16 +1470,20 @@ function WireframeView(props: { triangles: Triangle[] }) {
 			case "down":
 				setPitch((p) => p + 0.12);
 				break;
+			case "s":
+				setSolid((s) => !s);
+				break;
 		}
 	});
 
 	return (
 		<box padding={1} flexDirection="column">
 			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
-				3D Wireframe
+				3D {solid() ? "Solid" : "Wireframe"}
 			</text>
 			<text fg="#666666">
-				focus centre (l) · arrows rotate · {tris().length} triangles · demo wing
+				focus centre (l) · arrows rotate · s: {solid() ? "wireframe" : "solid"} ·{" "}
+				{tris().length} triangles
 			</text>
 			<box height={1} />
 			<box id="vsp-wireframe-box" flexGrow={1} flexDirection="column">
@@ -1466,11 +1491,21 @@ function WireframeView(props: { triangles: Triangle[] }) {
 					{(line) => <text fg="#00d0ff">{line}</text>}
 				</For>
 			</box>
+			{/* CPU wireframe and GPU solid share the host box; one is active at a time. */}
 			<KittyWireframeImage
 				triangles={tris}
 				boxId="vsp-wireframe-box"
 				imageId={4500}
-				active={active}
+				active={() => active() && !solid()}
+				yaw={yaw}
+				pitch={pitch}
+			/>
+			<KittyMeshImage
+				mesh={gpuMesh}
+				boxId="vsp-wireframe-box"
+				imageId={4501}
+				active={() => active() && solid()}
+				color={[0.0, 0.82, 1.0]}
 				yaw={yaw}
 				pitch={pitch}
 			/>

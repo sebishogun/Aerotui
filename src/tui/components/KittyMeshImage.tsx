@@ -1,12 +1,13 @@
 /**
- * Reusable kitty CFD-field painter — GPU-renders a scalar-coloured airfoil
- * surface (e.g. OpenFOAM pressure) and paints it as a crisp kitty image into a
- * host box, the in-terminal equivalent of ParaView's surface view. Mirrors
- * {@link KittyWireframeImage}, but the render is asynchronous (WebGPU readback),
- * so a render token discards stale frames when the view rotates or the mesh
- * changes. Renders nothing itself (returns null); the PARENT renders the host
- * `<box id={boxId}>` (with a text fallback inside) and this paints over it when
- * graphics + kitty are available.
+ * Reusable kitty mesh painter — GPU-renders a triangle mesh (solid Lambert, or
+ * scalar-colour-mapped when the mesh carries scalars) and paints it as a crisp
+ * kitty image into a host box. The in-terminal 3D surface: used for OpenFOAM
+ * fields (pressure/velocity, with scalars) and solid-shaded geometry (the VSP
+ * model, no scalars). Mirrors {@link KittyWireframeImage}, but the render is
+ * asynchronous (WebGPU readback), so a render token discards stale frames when
+ * the view rotates or the mesh changes. Renders nothing itself (returns null);
+ * the PARENT renders the host `<box id={boxId}>` (with a text fallback inside)
+ * and this paints over it when graphics + kitty are available.
  */
 import { useRenderer } from "@opentui/solid";
 import { createEffect, onCleanup } from "solid-js";
@@ -37,18 +38,20 @@ function writeTerminalRaw(
 	process.stdout.write(data);
 }
 
-interface KittyCfdFieldProps {
-	/** Scalar-coloured surface mesh to draw (null clears). */
+interface KittyMeshImageProps {
+	/** Mesh to draw (null clears). Solid-shaded unless it carries `scalars`. */
 	mesh: () => GpuMesh | null;
 	boxId: string;
 	imageId: number;
 	active: () => boolean;
 	yaw: () => number;
 	pitch: () => number;
+	/** solid colour 0..1 when the mesh has no scalars (default cyan) */
+	color?: [number, number, number];
 	layoutTick?: () => number;
 }
 
-export function KittyCfdField(props: KittyCfdFieldProps): null {
+export function KittyMeshImage(props: KittyMeshImageProps): null {
 	const renderer = useRenderer();
 	let activeImageId: number | null = null;
 	let renderToken = 0;
@@ -99,6 +102,7 @@ export function KittyCfdField(props: KittyCfdFieldProps): null {
 			height,
 			yaw,
 			pitch,
+			color: props.color,
 			background: [0.039, 0.039, 0.102],
 		})
 			.then((img) => {
