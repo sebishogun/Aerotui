@@ -35,6 +35,7 @@ export function TutorialOverlay() {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
+			state.guideOpen ||
 			state.exportOpen
 		) return false;
 
@@ -155,6 +156,7 @@ export function TutorialList(props: {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
+			state.guideOpen ||
 			state.exportOpen
 		) return;
 
