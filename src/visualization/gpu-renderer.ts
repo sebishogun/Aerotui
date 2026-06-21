@@ -56,6 +56,13 @@ export interface GpuMesh {
 	scalars?: Float32Array;
 }
 
+export interface Bounds {
+	cx: number;
+	cy: number;
+	cz: number;
+	radius: number;
+}
+
 export interface GpuRenderOptions {
 	width: number;
 	height: number;
@@ -66,12 +73,46 @@ export interface GpuRenderOptions {
 	/** solid colour 0..1 when the mesh has no scalars */
 	color?: [number, number, number];
 	background?: [number, number, number];
+	/**
+	 * Override the auto-fit centre + radius. Pass the SAME bounds to several renders
+	 * so they share one camera and align — e.g. a field + its glyph/streamline
+	 * overlays, each rendered separately then composited by kitty z-index.
+	 */
+	fitBounds?: Bounds;
+	/** Override the scalar colour range (e.g. [0,1] for pre-normalised scalars). */
+	scalarRange?: [number, number];
+	/** Clear to transparent (alpha 0) instead of the background — for overlays. */
+	transparent?: boolean;
 }
 
 export interface GpuImage {
 	data: Uint8Array;
 	width: number;
 	height: number;
+}
+
+/** Centre + bounding radius of a flat positions array (3 floats/vertex). */
+export function computeBounds(positions: Float32Array): Bounds {
+	let minX = Infinity;
+	let minY = Infinity;
+	let minZ = Infinity;
+	let maxX = -Infinity;
+	let maxY = -Infinity;
+	let maxZ = -Infinity;
+	for (let i = 0; i < positions.length; i += 3) {
+		minX = Math.min(minX, positions[i]);
+		maxX = Math.max(maxX, positions[i]);
+		minY = Math.min(minY, positions[i + 1]);
+		maxY = Math.max(maxY, positions[i + 1]);
+		minZ = Math.min(minZ, positions[i + 2]);
+		maxZ = Math.max(maxZ, positions[i + 2]);
+	}
+	return {
+		cx: (minX + maxX) / 2,
+		cy: (minY + maxY) / 2,
+		cz: (minZ + maxZ) / 2,
+		radius: Math.max(maxX - minX, maxY - minY, maxZ - minZ, 1e-6) / 2,
+	};
 }
 
 // --- column-major mat4 helpers (WGSL convention: out = m * v) ---
@@ -172,38 +213,24 @@ export async function renderMeshGPU(mesh: GpuMesh, opts: GpuRenderOptions): Prom
 	const pos = mesh.positions;
 	const vertexCount = pos.length / 3;
 
-	// Bounds → centre + uniform scale so the model fits the view.
-	let minX = Infinity;
-	let minY = Infinity;
-	let minZ = Infinity;
-	let maxX = -Infinity;
-	let maxY = -Infinity;
-	let maxZ = -Infinity;
-	for (let i = 0; i < pos.length; i += 3) {
-		minX = Math.min(minX, pos[i]);
-		maxX = Math.max(maxX, pos[i]);
-		minY = Math.min(minY, pos[i + 1]);
-		maxY = Math.max(maxY, pos[i + 1]);
-		minZ = Math.min(minZ, pos[i + 2]);
-		maxZ = Math.max(maxZ, pos[i + 2]);
-	}
-	const cx = (minX + maxX) / 2;
-	const cy = (minY + maxY) / 2;
-	const cz = (minZ + maxZ) / 2;
-	const radius = Math.max(maxX - minX, maxY - minY, maxZ - minZ, 1e-6) / 2;
+	// Bounds → centre + uniform scale so the model fits the view. Callers can pass
+	// shared bounds so overlays line up with the field they sit on.
+	const { cx, cy, cz, radius } = opts.fitBounds ?? computeBounds(pos);
 
-	// Scalar range for colour mapping.
+	// Scalar range for colour mapping (overridable for pre-normalised scalars).
 	let sMin = 0;
 	let sMax = 1;
-	if (mesh.scalars && mesh.scalars.length) {
+	if (opts.scalarRange) {
+		[sMin, sMax] = opts.scalarRange;
+	} else if (mesh.scalars && mesh.scalars.length) {
 		sMin = Infinity;
 		sMax = -Infinity;
 		for (const s of mesh.scalars) {
 			sMin = Math.min(sMin, s);
 			sMax = Math.max(sMax, s);
 		}
-		if (sMax - sMin < 1e-9) sMax = sMin + 1;
 	}
+	if (sMax - sMin < 1e-9) sMax = sMin + 1;
 
 	// Interleaved vertex data: position(3) normal(3) scalar(1) = 7 floats.
 	const stride = 7;
@@ -301,12 +328,16 @@ export async function renderMeshGPU(mesh: GpuMesh, opts: GpuRenderOptions): Prom
 	});
 
 	const bg = opts.background ?? [0.043, 0.055, 0.078];
+	// Overlays clear to transparent so kitty composites them over the field below.
+	const clearValue = opts.transparent
+		? { r: 0, g: 0, b: 0, a: 0 }
+		: { r: bg[0], g: bg[1], b: bg[2], a: 1 };
 	const enc = device.createCommandEncoder();
 	const pass = enc.beginRenderPass({
 		colorAttachments: [
 			{
 				view: colorTex.createView(),
-				clearValue: { r: bg[0], g: bg[1], b: bg[2], a: 1 },
+				clearValue,
 				loadOp: "clear",
 				storeOp: "store",
 			},

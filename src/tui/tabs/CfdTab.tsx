@@ -16,13 +16,16 @@ import {
 	type SurfaceField,
 	detectOpenFOAM,
 	extractSurfaceField,
+	extractVelocityGlyphs,
 	extractVolumeField,
 	openInParaView,
 	runAirfoilCFD,
 	runAirfoilPolarCFD,
 } from "../../integrations/openfoam/service";
+import type { VizMesh } from "../../integrations/openfoam/field-viz";
 import { createAirfoil } from "../../core/airfoil";
 import { renderSparkline } from "../../visualization/ascii-charts";
+import { computeBounds } from "../../visualization/gpu-renderer";
 import { KittyMeshImage } from "../components/KittyMeshImage";
 import {
 	addPolarToComparison,
@@ -93,6 +96,25 @@ export function CfdTab() {
 			.catch(() => {
 				if (token === extractToken) setActiveField(null);
 			});
+	});
+
+	// Vector-glyph overlay (the flow field, ParaView's Glyph filter): an in-plane
+	// arrow at each grid sample. Only meaningful over the volume/flow view; lazily
+	// extracted + cached, drawn solid-white over the field with a shared camera.
+	const [glyphMesh, setGlyphMesh] = createSignal<VizMesh | null>(null);
+	const [showGlyphs, setShowGlyphs] = createSignal(false);
+	// Shared camera framing so overlays line up exactly with the field below.
+	const fieldBounds = createMemo(() => {
+		const f = activeField();
+		return f ? computeBounds(f.positions) : null;
+	});
+	createEffect(() => {
+		if (!showGlyphs() || glyphMesh()) return;
+		const r = result();
+		if (!r) return;
+		extractVelocityGlyphs(r.caseDir)
+			.then(setGlyphMesh)
+			.catch(() => setGlyphMesh(null));
 	});
 
 	// `f` cycles the view (none → surface → volume), setting the camera per mode.
@@ -171,6 +193,7 @@ export function CfdTab() {
 					setFieldMode("surface");
 					setFieldYaw(0.15);
 					setFieldPitch(-1.35);
+					setGlyphMesh(null); // new case → drop the cached overlay
 				});
 				setStatusMessage(
 					`CFD done — CL=${r.Cl.toFixed(3)} CD=${r.Cd.toFixed(4)} L/D=${(r.Cl / r.Cd).toFixed(1)}`,
@@ -279,6 +302,15 @@ export function CfdTab() {
 		if (key.name === "f" && !key.ctrl) {
 			if (key.shift) cycleColorField();
 			else cycleField();
+			return;
+		}
+		// `g` toggles the vector-glyph overlay (flow view only).
+		if (key.name === "g" && !key.ctrl) {
+			if (fieldMode() !== "volume") {
+				setStatusMessage("Glyphs overlay the flow field — press f to the flow view first");
+			} else {
+				setShowGlyphs((s) => !s);
+			}
 			return;
 		}
 
@@ -433,6 +465,10 @@ export function CfdTab() {
 						<text fg="#666666">
 							engage main (l) · arrows rotate · Shift+F: field · f:{" "}
 							{fieldMode() === "surface" ? "flow field" : "hide"}
+							<Show when={fieldMode() === "volume"}>
+								{" "}
+								· g: glyphs {showGlyphs() ? "✓" : ""}
+							</Show>
 						</text>
 						<box height={1} />
 						<box id="cfd-field-box" flexGrow={1} flexDirection="column">
@@ -453,6 +489,29 @@ export function CfdTab() {
 					yaw={fieldYaw}
 					pitch={fieldPitch}
 				/>
+				{/* Vector-glyph overlay — solid white over the flow field, shared camera. */}
+				<KittyMeshImage
+					mesh={() => {
+						const g = glyphMesh();
+						return showGlyphs() && fieldMode() === "volume" && g
+							? { positions: g.positions }
+							: null;
+					}}
+					boxId="cfd-field-box"
+					imageId={4701}
+					active={() =>
+						state.activeTab === "cfd" &&
+						fieldMode() === "volume" &&
+						showGlyphs() &&
+						!!glyphMesh() &&
+						!isAnyOverlayOpen()
+					}
+					color={[0.95, 0.97, 1]}
+					transparent
+					fitBounds={fieldBounds}
+					yaw={fieldYaw}
+					pitch={fieldPitch}
+				/>
 			</box>
 		),
 		results: (
@@ -464,6 +523,7 @@ export function CfdTab() {
 				<Show when={result()}>
 					<text fg="#00d0ff">f: field (surf/flow)</text>
 					<text fg="#00d0ff">Shift+F: p/U/Ma</text>
+					<text fg="#00d0ff">g: glyphs (flow)</text>
 				</Show>
 				<Show when={status()?.paraviewAvailable}>
 					<text fg="#00d0ff">v: open in ParaView</text>

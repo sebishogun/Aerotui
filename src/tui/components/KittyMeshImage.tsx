@@ -11,7 +11,11 @@
  */
 import { useRenderer } from "@opentui/solid";
 import { createEffect, onCleanup } from "solid-js";
-import { type GpuMesh, renderMeshGPU } from "../../visualization/gpu-renderer";
+import {
+	type Bounds,
+	type GpuMesh,
+	renderMeshGPU,
+} from "../../visualization/gpu-renderer";
 import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
 import {
 	deleteKittyImage,
@@ -48,6 +52,10 @@ interface KittyMeshImageProps {
 	pitch: () => number;
 	/** solid colour 0..1 when the mesh has no scalars (default cyan) */
 	color?: [number, number, number];
+	/** shared camera framing — pass the field's bounds so an overlay lines up */
+	fitBounds?: () => Bounds | null | undefined;
+	/** clear to transparent (overlay) so kitty composites it over the layer below */
+	transparent?: boolean;
 	layoutTick?: () => number;
 }
 
@@ -104,6 +112,8 @@ export function KittyMeshImage(props: KittyMeshImageProps): null {
 			pitch,
 			color: props.color,
 			background: [0.039, 0.039, 0.102],
+			fitBounds: props.fitBounds?.() ?? undefined,
+			transparent: props.transparent,
 		})
 			.then((img) => {
 				// Stale (rotated/changed/closed since this render started) → drop it.
