@@ -166,6 +166,7 @@ Vim-style command mode for advanced operations.
 | `:vspstatus` | `:vsps` | Check OpenVSP availability |
 | `:vspload <file>` | `:vspl` | Load VSP model |
 | `:vspexport` | `:vspe` | Export airfoil to .dat file |
+| `:foam <path>` | `:foamopen`, `:foamload` | Load an OpenFOAM case into the CFD viewer |
 
 ---
 
@@ -250,21 +251,33 @@ milliseconds, but resolves separation/stall. Re comes from the Analysis settings
 | `r` | Run one point — suspends the TUI, streams the solver log live, resumes with Cl/Cd/Cm + a CL-convergence sparkline |
 | `p` | Alpha-sweep polar (capped ~9 pts) → overlays on the Analysis-tab plots (`source: "openfoam"`) |
 | `f` | Cycle the in-terminal field view: none → **surface** (field ON the airfoil) → **volume** (the flow-plane contour AROUND it) → none |
-| `Shift+F` | Cycle the coloured scalar: **p** (Pa) → **U** (m/s) → **Ma** |
+| `Shift+F` | Cycle the coloured scalar through the case's fields (p, U, Ma, T, k, …) |
+| `g` | Toggle **vector glyphs** over the flow view (ParaView's Glyph filter) |
+| `s` | Toggle **streamlines** over the flow view (ParaView's StreamTracer) |
 | `v` | Open the case in **ParaView** (OpenFOAM's built-in viewer, X11 Qt) |
 | `Enter` | Engage a panel; on the browser, `j/k` alpha + `h/l` iterations; on main (with a field shown) arrows rotate |
 
+Load an **external** result with `:foam <case-dir-or-.foam>` (command mode) — it
+inspects the case, lists its point fields, and jumps to the flow view; the viewer
+then works on any case, not just AeroTUI's own runs.
+
 ### In-terminal GPU field viewer (ParaView parity)
 
-`f`/`Shift+F` render the OpenFOAM results **in the terminal** via WebGPU (Vulkan)
-→ kitty graphics — the in-terminal equivalent of ParaView's coloured-field view:
+The CFD results render **in the terminal** via WebGPU (Vulkan) → kitty **or sixel**
+graphics — the in-terminal equivalent of ParaView's coloured-field view:
 
 - **Surface** view: the airfoil patch, GPU-rendered at the profile angle, coloured by the chosen field (e.g. LE stagnation peak in pressure).
-- **Volume** view: the internal mesh's near-field, front-faced + clipped around the airfoil, in the x-z flow plane — the iconic contour view (stagnation, suction, wake).
-- A **viridis colourbar** (low→high) with the live value range + units; arrows rotate either view.
-- Requires kitty graphics; a text fallback shows otherwise. The same `KittyMeshImage` painter drives the VSP solid view.
+- **Volume** view: the internal mesh's near-field, the constant-y spanwise slice around the airfoil in the x-z flow plane — the iconic contour view (stagnation, suction, wake).
+- **Glyphs** (`g`): velocity arrows on a grid, length ∝ speed, solid white over the field. **Streamlines** (`s`): inlet-rake RK4 traces, ribbon-ised, speed-coloured. Both compose over the field.
+- A **viridis colourbar** (low→high) with the live value range + units; arrows rotate; `g`+`s` overlay together.
+- Requires kitty or sixel graphics; a text fallback shows otherwise. The same `KittySceneImage` painter (composite → kitty/sixel) drives the VSP solid view.
 
-Pipeline: `foamToVTK -ascii -latestTime` → parse (`parseSurfaceVtk` / `parseVolumeField`, both pure + tested) → `GpuMesh` → `renderMeshGPU` → `rgbaToPositionedKitty`.
+Pipeline: `foamToVTK -ascii -latestTime` → fast `Scan` tokenizer into typed-array
+arenas (`parseVolumeRaw`, all fields, ~20 ms for 6 MB) → cached by VTK mtime
+(`loadVolume`, so colour-by switches reuse one parse) → `buildVolumeContour` /
+`buildGlyphs` / `buildStreamlines` (a shared `VelocitySampler`) → `renderMeshGPU` →
+composite → `rgbaToPositionedKitty` / `rgbaToPositionedSixel`. Parsers are pure +
+unit-tested.
 
 ---
 
