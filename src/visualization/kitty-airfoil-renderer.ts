@@ -1061,6 +1061,27 @@ function bufferToPositionedKitty(
 	return saveCursor + moveCursor + chunks.join("") + restoreCursor;
 }
 
+/**
+ * Transmit a raw RGBA image (e.g. a GPU render) to the terminal as a positioned
+ * kitty graphic, scaled to fit `cols`×`rows` cells. Reuses the chunked transport.
+ */
+export function rgbaToPositionedKitty(
+	image: { data: Uint8Array | Uint8ClampedArray; width: number; height: number },
+	row: number,
+	col: number,
+	opts: { cols?: number; rows?: number; zIndex?: number; imageId?: number } = {},
+): string {
+	return bufferToPositionedKitty(
+		image as PixelBuffer,
+		row,
+		col,
+		opts.zIndex ?? 0,
+		opts.imageId ?? Math.floor(Math.random() * 60000) + 1000,
+		opts.cols,
+		opts.rows,
+	);
+}
+
 /** Options to place a standalone graph-paper plot as a kitty image. */
 export interface PositionedPlotOptions extends KittyPlotOptions {
 	row: number;
