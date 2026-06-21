@@ -70,22 +70,26 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 	let activeImageId: number | null = null;
 	let writeTimer: ReturnType<typeof setTimeout> | undefined;
 	let retryTimer: ReturnType<typeof setTimeout> | undefined;
+	let settleTimer: ReturnType<typeof setTimeout> | undefined;
 	let retries = 0;
 
 	const clear = (): void => {
 		if (writeTimer) clearTimeout(writeTimer);
 		if (retryTimer) clearTimeout(retryTimer);
+		if (settleTimer) clearTimeout(settleTimer);
 		writeTimer = undefined;
 		retryTimer = undefined;
+		settleTimer = undefined;
 		if (activeImageId !== null) {
 			writeTerminalRaw(renderer, deleteKittyImage(activeImageId));
 			activeImageId = null;
 		}
 	};
 
-	// Measure → rasterise → paint. Re-reads the accessors so a retry uses current
-	// state. Returns true once it has painted (or legitimately cleared).
-	const tryPaint = (): void => {
+	// Measure → rasterise at `ss`× supersampling → paint. Re-reads the accessors so
+	// a retry/settle uses current state. Rotation paints at ss=1 (fast, low latency)
+	// then re-paints at ss=2 once it settles (crisp when static).
+	const tryPaint = (ss: number): void => {
 		const layers = props.layers();
 		const mode = displayState.mode;
 		const protocol = mode === "graphics" ? getProtocol() : "none";
@@ -107,14 +111,13 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 			// Box not laid out yet — retry briefly until it has real dimensions.
 			if (retries++ < 12) {
 				if (retryTimer) clearTimeout(retryTimer);
-				retryTimer = setTimeout(tryPaint, 50);
+				retryTimer = setTimeout(() => tryPaint(ss), 50);
 			}
 			return;
 		}
 		retries = 0;
 
-		// Output ≈ the box's pixel size (kitty rescales via c/r; sixel paints 1:1);
-		// 2× supersampling anti-aliases the field edges + the thin overlay lines.
+		// Output ≈ the box's pixel size (kitty rescales via c/r; sixel paints 1:1).
 		const W = Math.max(120, Math.round(placement.cols * 9));
 		const H = Math.max(90, Math.round(placement.rows * 18));
 		const rasterLayers: RasterLayer[] = layers.map((layer, idx) => ({
@@ -130,9 +133,14 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 			pitch: props.pitch(),
 			fitBounds: props.fitBounds?.() ?? undefined,
 			background: [0.039, 0.039, 0.102],
-			supersample: 2,
+			supersample: ss,
 		});
 		const img = { data, width: W, height: H };
+
+		// After a fast (ss=1) paint, schedule a crisp (ss=2) re-paint once it settles;
+		// any new change cancels it, so active rotation stays at ss=1.
+		if (settleTimer) clearTimeout(settleTimer);
+		if (ss < 2) settleTimer = setTimeout(() => tryPaint(2), 160);
 
 		if (writeTimer) clearTimeout(writeTimer);
 		writeTimer = setTimeout(() => {
@@ -163,7 +171,8 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 		void displayState.mode;
 		retries = 0;
 		if (retryTimer) clearTimeout(retryTimer);
-		tryPaint();
+		if (settleTimer) clearTimeout(settleTimer);
+		tryPaint(1); // fast first; tryPaint schedules the crisp ss=2 settle
 	});
 
 	onCleanup(clear);
