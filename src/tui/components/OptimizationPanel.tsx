@@ -143,6 +143,7 @@ export function OptimizationPanel(props: OptimizationPanelProps) {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
+			state.guideOpen ||
 			state.exportOpen
 		) {
 			return;

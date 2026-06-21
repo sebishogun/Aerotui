@@ -30,6 +30,7 @@ export function MCPToolDetail(props: MCPToolDetailProps) {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
+			state.guideOpen ||
 			state.exportOpen
 		) return;
 
