@@ -480,7 +480,7 @@ export function CfdTab() {
 			</box>
 		),
 		main: (
-			<box flexDirection="column" padding={1}>
+			<box flexDirection="column" padding={1} height="100%">
 				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
 					{loadedFoamCase()
 						? `${loadedFoamCase()!.label} (loaded)`

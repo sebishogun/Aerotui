@@ -1,29 +1,29 @@
 /**
- * Reusable kitty/sixel scene painter — GPU-renders one or more triangle-mesh
- * layers with a SHARED camera, alpha-composites them into a single opaque image,
- * and paints it into a host box via the terminal's graphics protocol (kitty z-index
- * placement, or sixel for terminals that speak it). The first layer is the opaque
- * base (e.g. the CFD pressure field or a solid model); the rest are transparent
- * overlays (glyphs, streamlines) composited on top.
+ * Reusable kitty/sixel scene painter — CPU-rasterises one or more triangle-mesh
+ * layers (viridis-coloured by scalar, or solid) with a shared camera and paints
+ * the result into a host box via the terminal's graphics protocol (kitty z-index
+ * placement, or sixel). The first layer is the opaque base (e.g. the CFD pressure
+ * field or a solid model); later layers draw on top (glyphs, streamlines).
  *
- * Compositing in JS (rather than separate z-index images) means the SAME pipeline
- * drives both kitty and sixel — sixel has no layering, so the overlays must be
- * baked into one image first. Renders nothing itself (returns null); the parent
- * renders the host `<box id={boxId}>` with a text fallback.
+ * It renders on the CPU — NOT the GPU — on purpose: bun-webgpu's async readback
+ * (mapAsync) needs the device polled, and inside the OpenTUI render loop that
+ * polling starves and the render hangs forever. CPU rasterisation is synchronous,
+ * works on machines with no usable GPU (e.g. integrated APUs), and is fast enough
+ * at terminal resolution (~10-30 ms).
+ *
+ * The host box is often rendered conditionally (a <Show>), so it can still be
+ * 1×1 (un-laid-out) the instant the data arrives; the painter therefore RETRIES
+ * the measurement for a short window until the box has real dimensions.
  */
 import { useRenderer } from "@opentui/solid";
 import { createEffect, onCleanup } from "solid-js";
-import {
-	type Bounds,
-	type GpuMesh,
-	computeBounds,
-	renderMeshGPU,
-} from "../../visualization/gpu-renderer";
+import type { Bounds, GpuMesh } from "../../visualization/gpu-renderer";
 import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
 import {
 	deleteKittyImage,
 	rgbaToPositionedKitty,
 } from "../../visualization/kitty-airfoil-renderer";
+import { type RasterLayer, rasterizeScene } from "../../visualization/mesh-raster";
 import { rgbaToPositionedSixel } from "../../visualization/sixel-airfoil-renderer";
 import { displayState, isAnyOverlayOpen } from "../stores/appStore";
 import { computePreviewPlacement } from "../utils/preview-placement";
@@ -52,19 +52,8 @@ function writeTerminalRaw(
 	process.stdout.write(data);
 }
 
-/** Alpha-composite `over` onto `base` in place (base stays opaque). */
-function compositeOver(base: Uint8Array, over: Uint8Array): void {
-	for (let i = 0; i < base.length; i += 4) {
-		const a = over[i + 3] / 255;
-		if (a <= 0) continue;
-		base[i] = Math.round(over[i] * a + base[i] * (1 - a));
-		base[i + 1] = Math.round(over[i + 1] * a + base[i + 1] * (1 - a));
-		base[i + 2] = Math.round(over[i + 2] * a + base[i + 2] * (1 - a));
-	}
-}
-
 interface KittySceneImageProps {
-	/** [base (opaque), ...overlays (transparent)]; empty clears. */
+	/** [base (opaque), ...overlays]; empty clears. */
 	layers: () => SceneLayer[];
 	boxId: string;
 	imageId: number;
@@ -79,23 +68,27 @@ interface KittySceneImageProps {
 export function KittySceneImage(props: KittySceneImageProps): null {
 	const renderer = useRenderer();
 	let activeImageId: number | null = null;
-	let renderToken = 0;
+	let writeTimer: ReturnType<typeof setTimeout> | undefined;
+	let retryTimer: ReturnType<typeof setTimeout> | undefined;
+	let retries = 0;
 
 	const clear = (): void => {
+		if (writeTimer) clearTimeout(writeTimer);
+		if (retryTimer) clearTimeout(retryTimer);
+		writeTimer = undefined;
+		retryTimer = undefined;
 		if (activeImageId !== null) {
 			writeTerminalRaw(renderer, deleteKittyImage(activeImageId));
 			activeImageId = null;
 		}
 	};
 
-	createEffect(() => {
-		props.layoutTick?.();
+	// Measure → rasterise → paint. Re-reads the accessors so a retry uses current
+	// state. Returns true once it has painted (or legitimately cleared).
+	const tryPaint = (): void => {
 		const layers = props.layers();
-		const yaw = props.yaw();
-		const pitch = props.pitch();
 		const mode = displayState.mode;
 		const protocol = mode === "graphics" ? getProtocol() : "none";
-		const token = ++renderToken;
 		const drawable =
 			props.active() &&
 			mode === "graphics" &&
@@ -109,63 +102,68 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 		}
 
 		const box = renderer.root.findDescendantById(props.boxId);
-		if (!box) {
-			clear();
+		const placement = box ? computePreviewPlacement(box) : null;
+		if (!placement || placement.rows < 4 || placement.cols < 4) {
+			// Box not laid out yet — retry briefly until it has real dimensions.
+			if (retries++ < 12) {
+				if (retryTimer) clearTimeout(retryTimer);
+				retryTimer = setTimeout(tryPaint, 50);
+			}
 			return;
 		}
-		const placement = computePreviewPlacement(box);
-		if (placement.rows < 4 || placement.cols < 4) {
-			clear();
-			return;
-		}
+		retries = 0;
 
-		// Kitty rescales via c/r (oversample for crispness); sixel paints at pixel
-		// size, so render near the box's pixel size directly.
-		const cw = protocol === "sixel" ? 10 : 15;
-		const ch = protocol === "sixel" ? 20 : 30;
+		// Kitty rescales via c/r (oversample for crispness); sixel paints at pixel size.
+		const cw = protocol === "sixel" ? 9 : 13;
+		const ch = protocol === "sixel" ? 18 : 26;
 		const W = Math.max(160, Math.round(placement.cols * cw));
 		const H = Math.max(120, Math.round(placement.rows * ch));
-		const bounds = props.fitBounds?.() ?? computeBounds(layers[0].mesh.positions);
+		const rasterLayers: RasterLayer[] = layers.map((layer, idx) => ({
+			positions: layer.mesh.positions,
+			scalars: layer.mesh.scalars,
+			color: layer.color,
+			overlay: idx > 0,
+		}));
+		const data = rasterizeScene(rasterLayers, {
+			width: W,
+			height: H,
+			yaw: props.yaw(),
+			pitch: props.pitch(),
+			fitBounds: props.fitBounds?.() ?? undefined,
+			background: [0.039, 0.039, 0.102],
+		});
+		const img = { data, width: W, height: H };
 
-		Promise.all(
-			layers.map((layer, idx) =>
-				renderMeshGPU(layer.mesh, {
-					width: W,
-					height: H,
-					yaw,
-					pitch,
-					color: layer.color,
-					fitBounds: bounds,
-					transparent: idx > 0, // base opaque, overlays transparent
-					background: [0.039, 0.039, 0.102],
-				}),
-			),
-		)
-			.then((imgs) => {
-				if (token !== renderToken || isAnyOverlayOpen() || !props.active()) return;
-				const out = new Uint8Array(imgs[0].data); // opaque base
-				for (let l = 1; l < imgs.length; l++) compositeOver(out, imgs[l].data);
-				const img = { data: out, width: W, height: H };
-				if (protocol === "sixel") {
-					writeTerminalRaw(
-						renderer,
-						rgbaToPositionedSixel(img, placement.row, placement.col),
-					);
-					activeImageId = null; // sixel isn't id-addressable
-				} else {
-					const overlay = rgbaToPositionedKitty(img, placement.row, placement.col, {
-						cols: placement.cols,
-						rows: placement.rows,
-						zIndex: 10,
-						imageId: props.imageId,
-					});
-					writeTerminalRaw(renderer, deleteKittyImage(props.imageId) + overlay);
-					activeImageId = props.imageId;
-				}
-			})
-			.catch(() => {
-				/* GPU/readback failed — leave the text fallback */
-			});
+		if (writeTimer) clearTimeout(writeTimer);
+		writeTimer = setTimeout(() => {
+			if (!props.active() || isAnyOverlayOpen()) return;
+			if (protocol === "sixel") {
+				writeTerminalRaw(renderer, rgbaToPositionedSixel(img, placement.row, placement.col));
+				activeImageId = null; // sixel isn't id-addressable
+			} else {
+				const overlay = rgbaToPositionedKitty(img, placement.row, placement.col, {
+					cols: placement.cols,
+					rows: placement.rows,
+					zIndex: 10,
+					imageId: props.imageId,
+				});
+				writeTerminalRaw(renderer, deleteKittyImage(props.imageId) + overlay);
+				activeImageId = props.imageId;
+			}
+		}, 16);
+	};
+
+	createEffect(() => {
+		// Track reactive deps so the paint re-runs when any change.
+		props.layoutTick?.();
+		props.layers();
+		props.yaw();
+		props.pitch();
+		props.active();
+		void displayState.mode;
+		retries = 0;
+		if (retryTimer) clearTimeout(retryTimer);
+		tryPaint();
 	});
 
 	onCleanup(clear);

@@ -1,0 +1,233 @@
+/**
+ * CPU triangle-mesh rasteriser — projects 3D triangle layers and fills them into
+ * an RGBA buffer, viridis-colour-mapped by a per-vertex scalar (or a solid colour).
+ * This is the in-terminal field renderer: unlike the GPU path (bun-webgpu), it runs
+ * SYNCHRONOUSLY on the CPU, so it works inside the OpenTUI render loop where the
+ * GPU's async readback (mapAsync) starves and never resolves. Same projection math
+ * as the GPU renderer, so framing matches; fast enough at terminal resolution
+ * (a few thousand triangles, a few hundred pixels).
+ */
+import { type Bounds, computeBounds } from "./gpu-renderer";
+
+export interface RasterLayer {
+	/** flat positions, 3 floats/vertex, 3 vertices/triangle */
+	positions: Float32Array;
+	/** optional per-vertex scalar → viridis colour-mapped (normalised over the layer) */
+	scalars?: Float32Array;
+	/** solid colour 0..1 when there are no scalars (default cyan) */
+	color?: [number, number, number];
+	/** draw on top of earlier layers regardless of depth (overlays) */
+	overlay?: boolean;
+}
+
+export interface RasterOptions {
+	width: number;
+	height: number;
+	yaw: number;
+	pitch: number;
+	/** shared camera framing (defaults to the first layer's bounds) */
+	fitBounds?: Bounds;
+	background?: [number, number, number];
+}
+
+// --- column-major mat4 (out = m * v), matching gpu-renderer.ts ---
+type Mat4 = Float32Array;
+function identity(): Mat4 {
+	const m = new Float32Array(16);
+	m[0] = m[5] = m[10] = m[15] = 1;
+	return m;
+}
+function multiply(a: Mat4, b: Mat4): Mat4 {
+	const o = new Float32Array(16);
+	for (let c = 0; c < 4; c++)
+		for (let r = 0; r < 4; r++) {
+			let s = 0;
+			for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k];
+			o[c * 4 + r] = s;
+		}
+	return o;
+}
+function perspective(fovy: number, aspect: number, near: number, far: number): Mat4 {
+	const f = 1 / Math.tan(fovy / 2);
+	const m = new Float32Array(16);
+	m[0] = f / aspect;
+	m[5] = f;
+	m[10] = far / (near - far);
+	m[11] = -1;
+	m[14] = (far * near) / (near - far);
+	return m;
+}
+function translate(x: number, y: number, z: number): Mat4 {
+	const m = identity();
+	m[12] = x;
+	m[13] = y;
+	m[14] = z;
+	return m;
+}
+function rotateY(a: number): Mat4 {
+	const c = Math.cos(a);
+	const s = Math.sin(a);
+	const m = identity();
+	m[0] = c;
+	m[2] = -s;
+	m[8] = s;
+	m[10] = c;
+	return m;
+}
+function rotateX(a: number): Mat4 {
+	const c = Math.cos(a);
+	const s = Math.sin(a);
+	const m = identity();
+	m[5] = c;
+	m[6] = s;
+	m[9] = -s;
+	m[10] = c;
+	return m;
+}
+
+/** viridis-ish colormap matching the GPU shader's 3-stop ramp. */
+function viridis(t: number, out: [number, number, number]): void {
+	const x = t < 0 ? 0 : t > 1 ? 1 : t;
+	const c0 = [0.27, 0.0, 0.33];
+	const c1 = [0.13, 0.57, 0.55];
+	const c2 = [0.99, 0.91, 0.14];
+	if (x < 0.5) {
+		const u = x * 2;
+		out[0] = c0[0] + (c1[0] - c0[0]) * u;
+		out[1] = c0[1] + (c1[1] - c0[1]) * u;
+		out[2] = c0[2] + (c1[2] - c0[2]) * u;
+	} else {
+		const u = (x - 0.5) * 2;
+		out[0] = c1[0] + (c2[0] - c1[0]) * u;
+		out[1] = c1[1] + (c2[1] - c1[1]) * u;
+		out[2] = c1[2] + (c2[2] - c1[2]) * u;
+	}
+}
+
+/**
+ * Rasterise the scene to a tight RGBA buffer (opaque). The first layer is the base;
+ * later layers paint on top (each with its own depth pass) so overlays sit over the
+ * field. Returns width*height*4 bytes.
+ */
+export function rasterizeScene(layers: RasterLayer[], opts: RasterOptions): Uint8Array {
+	const W = opts.width;
+	const H = opts.height;
+	const rgba = new Uint8Array(W * H * 4);
+	const bg = opts.background ?? [0.039, 0.039, 0.102];
+	for (let i = 0; i < W * H; i++) {
+		rgba[i * 4] = Math.round(bg[0] * 255);
+		rgba[i * 4 + 1] = Math.round(bg[1] * 255);
+		rgba[i * 4 + 2] = Math.round(bg[2] * 255);
+		rgba[i * 4 + 3] = 255;
+	}
+	if (!layers.length || layers[0].positions.length < 9) return rgba;
+
+	const { cx, cy, cz, radius } = opts.fitBounds ?? computeBounds(layers[0].positions);
+	const aspect = W / H;
+	const model = multiply(rotateX(opts.pitch), rotateY(opts.yaw));
+	const view = translate(0, 0, -3.0);
+	const proj = perspective(Math.PI / 4, aspect, 0.1, 100);
+	const mvp = multiply(proj, multiply(view, model));
+
+	const zbuf = new Float32Array(W * H);
+	// Project a normalised vertex (centred + scaled) to screen x,y + ndc depth.
+	const sx = new Float32Array(3);
+	const sy = new Float32Array(3);
+	const sz = new Float32Array(3);
+	const col = [0, 0, 0] as [number, number, number];
+
+	for (let li = 0; li < layers.length; li++) {
+		const layer = layers[li];
+		const pos = layer.positions;
+		const sc = layer.scalars;
+		// normalise this layer's scalars
+		let sMin = Number.POSITIVE_INFINITY;
+		let sMax = Number.NEGATIVE_INFINITY;
+		if (sc) {
+			for (let k = 0; k < sc.length; k++) {
+				if (sc[k] < sMin) sMin = sc[k];
+				if (sc[k] > sMax) sMax = sc[k];
+			}
+			if (sMax - sMin < 1e-9) sMax = sMin + 1;
+		}
+		const solid = layer.color ?? [0.0, 0.82, 1.0];
+		// overlay layers get a fresh depth buffer so they sit on top of the base
+		if (li === 0 || layer.overlay) zbuf.fill(Number.POSITIVE_INFINITY);
+
+		for (let t = 0; t + 8 < pos.length; t += 9) {
+			let visible = true;
+			for (let k = 0; k < 3; k++) {
+				const x = (pos[t + k * 3] - cx) / radius;
+				const y = (pos[t + k * 3 + 1] - cy) / radius;
+				const z = (pos[t + k * 3 + 2] - cz) / radius;
+				const cxx = mvp[0] * x + mvp[4] * y + mvp[8] * z + mvp[12];
+				const cyy = mvp[1] * x + mvp[5] * y + mvp[9] * z + mvp[13];
+				const czz = mvp[2] * x + mvp[6] * y + mvp[10] * z + mvp[14];
+				const cww = mvp[3] * x + mvp[7] * y + mvp[11] * z + mvp[15];
+				if (cww <= 0) {
+					visible = false;
+					break;
+				}
+				sx[k] = (cxx / cww * 0.5 + 0.5) * (W - 1);
+				sy[k] = (1 - (cyy / cww * 0.5 + 0.5)) * (H - 1);
+				sz[k] = czz / cww;
+			}
+			if (!visible) continue;
+
+			// per-vertex scalars (interpolated per pixel below for a smooth gradient);
+			// solid-colour layers precompute their single colour.
+			const vi = (t / 3) | 0;
+			const v0 = sc ? sc[vi] : 0;
+			const v1 = sc ? sc[vi + 1] : 0;
+			const v2 = sc ? sc[vi + 2] : 0;
+			const sSpan = sMax - sMin;
+			const solidR = Math.round(solid[0] * 255);
+			const solidG = Math.round(solid[1] * 255);
+			const solidB = Math.round(solid[2] * 255);
+
+			// bounding box
+			let minX = Math.floor(Math.min(sx[0], sx[1], sx[2]));
+			let maxX = Math.ceil(Math.max(sx[0], sx[1], sx[2]));
+			let minY = Math.floor(Math.min(sy[0], sy[1], sy[2]));
+			let maxY = Math.ceil(Math.max(sy[0], sy[1], sy[2]));
+			if (minX < 0) minX = 0;
+			if (minY < 0) minY = 0;
+			if (maxX > W - 1) maxX = W - 1;
+			if (maxY > H - 1) maxY = H - 1;
+			const area =
+				(sx[1] - sx[0]) * (sy[2] - sy[0]) - (sx[2] - sx[0]) * (sy[1] - sy[0]);
+			if (Math.abs(area) < 1e-9) continue;
+			const invArea = 1 / area;
+
+			for (let py = minY; py <= maxY; py++) {
+				for (let px = minX; px <= maxX; px++) {
+					const w0 =
+						((sx[1] - px) * (sy[2] - py) - (sx[2] - px) * (sy[1] - py)) * invArea;
+					const w1 =
+						((sx[2] - px) * (sy[0] - py) - (sx[0] - px) * (sy[2] - py)) * invArea;
+					const w2 = 1 - w0 - w1;
+					if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+					const depth = w0 * sz[0] + w1 * sz[1] + w2 * sz[2];
+					const zi = py * W + px;
+					if (depth >= zbuf[zi]) continue;
+					zbuf[zi] = depth;
+					const o = zi * 4;
+					if (sc) {
+						// interpolate the scalar at this pixel → viridis (smooth gradient)
+						const s = (w0 * v0 + w1 * v1 + w2 * v2 - sMin) / sSpan;
+						viridis(s, col);
+						rgba[o] = Math.round(col[0] * 255);
+						rgba[o + 1] = Math.round(col[1] * 255);
+						rgba[o + 2] = Math.round(col[2] * 255);
+					} else {
+						rgba[o] = solidR;
+						rgba[o + 1] = solidG;
+						rgba[o + 2] = solidB;
+					}
+					rgba[o + 3] = 255;
+				}
+			}
+		}
+	}
+	return rgba;
+}
