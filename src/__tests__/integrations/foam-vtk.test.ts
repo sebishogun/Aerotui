@@ -8,6 +8,7 @@ import {
 	listVtkFields,
 	parseSurfaceVtk,
 	parseVolumeField,
+	parseVolumeRaw,
 } from "../../integrations/openfoam/service";
 
 // A minimal 4-point, 2-quad surface with a per-point pressure FIELD, in exactly
@@ -133,5 +134,45 @@ Ma 1 2 float
 
 	it("returns empty for a VTK with no point fields", () => {
 		expect(listVtkFields("POINTS 1 float\n0 0 0\n")).toEqual([]);
+	});
+});
+
+describe("parseVolumeRaw all-fields mode (parse cache)", () => {
+	// One hex (8 verts) + a 2-field POINT_DATA (scalar p, vector U).
+	const VTK = `DATASET UNSTRUCTURED_GRID
+POINTS 8 float
+0 0 0  1 0 0  1 0 1  0 0 1
+0 0.1 0  1 0.1 0  1 0.1 1  0 0.1 1
+CELLS 1 9
+8 0 1 2 3 4 5 6 7
+CELL_TYPES 1
+12
+POINT_DATA 8
+FIELD attributes 2
+p 1 8 float
+10 20 30 40 50 60 70 80
+U 3 8 float
+1 0 0  2 0 0  3 0 0  4 0 0  5 0 0  6 0 0  7 0 0  8 0 0
+`;
+
+	it("parses every field in one pass — scalars and vectors", () => {
+		const raw = parseVolumeRaw(VTK, { all: true });
+		expect(raw).not.toBeNull();
+		if (!raw) return;
+		expect(Object.keys(raw.scalars)).toEqual(["p"]);
+		expect(Object.keys(raw.vectors)).toEqual(["U"]);
+		expect(raw.scalars.p.length).toBe(8);
+		expect(raw.vectors.U.length).toBe(8 * 3);
+		expect(raw.scalars.p[4]).toBeCloseTo(50, 5);
+		expect(raw.vectors.U[15]).toBeCloseTo(6, 5); // 6th vertex U.x
+	});
+
+	it("colours a contour by a vector field's magnitude", () => {
+		// U.x runs 1..8; the max-y face (verts 4–7) carries 5,6,7,8 → mag range.
+		const sf = parseVolumeField(VTK, "U", { xmin: -1, xmax: 2, zmin: -1, zmax: 2 });
+		expect(sf).not.toBeNull();
+		if (!sf) return;
+		expect(sf.range[0]).toBeCloseTo(5, 5);
+		expect(sf.range[1]).toBeCloseTo(8, 5);
 	});
 });
