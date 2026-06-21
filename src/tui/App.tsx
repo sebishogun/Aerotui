@@ -35,6 +35,7 @@ import {
 import { CommandMode } from "./components/CommandMode";
 import { GlobalSearchOverlay } from "./components/GlobalSearchOverlay";
 import { HelpOverlay } from "./components/HelpOverlay";
+import { GuideOverlay } from "./components/GuideOverlay";
 import { KittyPlotImage } from "./components/KittyPlotImage";
 import { Layout } from "./components/Layout";
 import { SettingsOverlay } from "./components/SettingsOverlay";
@@ -83,6 +84,7 @@ import {
 	isPanelEngaged,
 	state,
 	toggleHelp,
+	toggleGuide,
 	toggleShowAllPoints,
 } from "./stores/appStore";
 import { AirfoilsTab } from "./tabs/AirfoilsTab";
@@ -302,6 +304,7 @@ function AnalysisSettingsPanel() {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
+			state.guideOpen ||
 			state.exportOpen
 		) {
 			return;
@@ -773,6 +776,7 @@ function AnalysisTab() {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
+			state.guideOpen ||
 			state.exportOpen
 		) {
 			return;
@@ -1297,6 +1301,7 @@ export function App() {
 		if (
 			state.commandModeOpen ||
 			state.helpOpen ||
+			state.guideOpen ||
 			state.settingsOpen ||
 			state.exportOpen ||
 			state.globalSearchOpen ||
@@ -1368,6 +1373,21 @@ export function App() {
 		// Help toggle - check sequence for shifted '?' character
 		if (key.sequence === "?") {
 			toggleHelp();
+			return;
+		}
+
+		// Panel guide ('i' = intro/info). Only in free-nav (no panel locked) and not
+		// on tabs where `i` is already a tab action (git=init, vsp=install,
+		// design=inverse). `:guide` works everywhere regardless.
+		if (
+			key.name === "i" &&
+			!state.inputMode &&
+			!state.selectedPanel &&
+			state.activeTab !== "git" &&
+			state.activeTab !== "vsp" &&
+			state.activeTab !== "design"
+		) {
+			toggleGuide();
 			return;
 		}
 
@@ -1617,6 +1637,9 @@ export function App() {
 	const overlay = createMemo(() => {
 		if (state.helpOpen) {
 			return <HelpOverlay />;
+		}
+		if (state.guideOpen) {
+			return <GuideOverlay />;
 		}
 		if (state.settingsOpen) {
 			return <SettingsOverlay />;

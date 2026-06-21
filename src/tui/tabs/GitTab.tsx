@@ -235,6 +235,7 @@ function GitStatusPanel(props: {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
+			state.guideOpen ||
 			state.exportOpen
 		)
 			return;
@@ -529,6 +530,7 @@ export function GitTab() {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
+			state.guideOpen ||
 			state.exportOpen
 		)
 			return;

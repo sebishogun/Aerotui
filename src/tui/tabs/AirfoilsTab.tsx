@@ -484,6 +484,7 @@ function AirfoilPreview() {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
+			state.guideOpen ||
 			state.exportOpen
 		)
 			return;

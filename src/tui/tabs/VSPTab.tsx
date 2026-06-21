@@ -185,6 +185,7 @@ function InstallView(props: {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
+			state.guideOpen ||
 			state.exportOpen
 		)
 			return;
@@ -365,6 +366,7 @@ function DepsView(props: {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
+			state.guideOpen ||
 			state.exportOpen
 		)
 			return;
@@ -537,6 +539,7 @@ function BrowserPanel(props: {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
+			state.guideOpen ||
 			state.exportOpen
 		)
 			return;
@@ -802,6 +805,7 @@ function ModelView(props: {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
+			state.guideOpen ||
 			state.exportOpen
 		)
 			return;
@@ -923,6 +927,7 @@ function CreateView(props: {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
+			state.guideOpen ||
 			state.exportOpen
 		)
 			return;
@@ -1138,6 +1143,7 @@ function AnalyzeView(props: {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
+			state.guideOpen ||
 			state.exportOpen
 		)
 			return;
@@ -1278,6 +1284,7 @@ function ExportView(props: {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
+			state.guideOpen ||
 			state.exportOpen
 		)
 			return;
