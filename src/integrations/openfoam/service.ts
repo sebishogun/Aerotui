@@ -13,7 +13,7 @@
  * airfoils (coords → OBJ → mesh) are Phase 2.
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { AeroResult, Airfoil, Polar } from "../../core/types";
@@ -504,9 +504,8 @@ export async function extractVolumeField(
 	signal?: AbortSignal,
 ): Promise<SurfaceField | null> {
 	if (!(await ensureVtk(caseDir, signal))) return null;
-	const vtkPath = internalVtkPath(caseDir);
-	if (!vtkPath) return null;
-	return parseVolumeField(readFileSync(vtkPath, "utf-8"), field, near);
+	const raw = loadVolume(caseDir);
+	return raw ? buildVolumeContour(raw, field, near) : null;
 }
 
 /** Path to the internal-mesh VTK (the .vtk directly under VTK/; patches are in subdirs). */
@@ -584,11 +583,8 @@ export async function extractVelocityGlyphs(
 	signal?: AbortSignal,
 ): Promise<VizMesh | null> {
 	if (!(await ensureVtk(caseDir, signal))) return null;
-	const vtkPath = internalVtkPath(caseDir);
-	if (!vtkPath) return null;
-	const raw = parseVolumeRaw(readFileSync(vtkPath, "utf-8"), { vectors: ["U"] });
-	if (!raw) return null;
-	return buildGlyphs(raw, "U", near, opts);
+	const raw = loadVolume(caseDir);
+	return raw ? buildGlyphs(raw, "U", near, opts) : null;
 }
 
 /**
@@ -603,11 +599,8 @@ export async function extractStreamlines(
 	signal?: AbortSignal,
 ): Promise<VizMesh | null> {
 	if (!(await ensureVtk(caseDir, signal))) return null;
-	const vtkPath = internalVtkPath(caseDir);
-	if (!vtkPath) return null;
-	const raw = parseVolumeRaw(readFileSync(vtkPath, "utf-8"), { vectors: ["U"] });
-	if (!raw) return null;
-	return buildStreamlines(raw, "U", near, opts);
+	const raw = loadVolume(caseDir);
+	return raw ? buildStreamlines(raw, "U", near, opts) : null;
 }
 
 /**
@@ -745,7 +738,7 @@ export interface VolumeRaw {
  */
 export function parseVolumeRaw(
 	text: string,
-	want: { vectors?: string[]; scalars?: string[] } = {},
+	want: { vectors?: string[]; scalars?: string[]; all?: boolean } = {},
 ): VolumeRaw | null {
 	const tok = text.split(/\s+/).filter(Boolean);
 	let i = 0;
@@ -805,31 +798,80 @@ export function parseVolumeRaw(
 	find("POINT_DATA");
 	const vectors: Record<string, Float32Array> = {};
 	const scalars: Record<string, Float32Array> = {};
-	for (const f of want.vectors ?? []) {
-		const v = findPointVector(tok, i, f, nP);
-		if (v) vectors[f] = v;
-	}
-	for (const f of want.scalars ?? []) {
-		const s = findPointScalar(tok, i, f, nP);
-		if (s) scalars[f] = s;
+	if (want.all) {
+		// Walk every POINT_DATA FIELD array sequentially (one pass — caches need all
+		// fields so a colour-by switch never re-parses the multi-MB VTK).
+		let j = i;
+		while (j < tok.length && tok[j] !== "FIELD") j++;
+		if (j < tok.length) {
+			const count = +tok[j + 2];
+			j += 3;
+			for (let f = 0; f < count && j + 3 < tok.length; f++) {
+				const name = tok[j];
+				const comp = +tok[j + 1];
+				const nt = +tok[j + 2];
+				j += 4;
+				if (comp === 1) {
+					const arr = new Float32Array(nt);
+					for (let k = 0; k < nt; k++) arr[k] = +tok[j++];
+					scalars[name] = arr;
+				} else if (comp === 3) {
+					const arr = new Float32Array(nt * 3);
+					for (let k = 0; k < nt * 3; k++) arr[k] = +tok[j++];
+					vectors[name] = arr;
+				} else {
+					j += nt * comp;
+				}
+			}
+		}
+	} else {
+		for (const f of want.vectors ?? []) {
+			const v = findPointVector(tok, i, f, nP);
+			if (v) vectors[f] = v;
+		}
+		for (const f of want.scalars ?? []) {
+			const s = findPointScalar(tok, i, f, nP);
+			if (s) scalars[f] = s;
+		}
 	}
 	return { pts, nP, faces: faces.subarray(0, nFaces * 4), nFaces, vectors, scalars };
 }
 
-/**
- * Build the near-field flow-plane contour mesh from a parsed volume: each cell's
- * front face clipped to `near`, fan-triangulated, coloured by the named scalar.
- * The in-terminal equivalent of ParaView's contour view.
- */
-export function parseVolumeField(
-	text: string,
-	field = "p",
-	near: NearField = DEFAULT_NEAR,
-): SurfaceField | null {
-	const raw = parseVolumeRaw(text, { scalars: [field] });
-	if (!raw) return null;
-	const sc = raw.scalars[field];
+// Parse cache: the internal VTK keyed by path+mtime, so colour-by-field switches
+// and overlay toggles reuse one parse instead of re-reading + re-parsing ~6 MB.
+const volumeCache = new Map<string, { mtimeMs: number; raw: VolumeRaw }>();
 
+/** Parse (or reuse a cached) full VolumeRaw — all fields — for a case's internal VTK. */
+function loadVolume(caseDir: string): VolumeRaw | null {
+	const vtk = internalVtkPath(caseDir);
+	if (!vtk) return null;
+	const mtimeMs = statSync(vtk).mtimeMs;
+	const hit = volumeCache.get(vtk);
+	if (hit && hit.mtimeMs === mtimeMs) return hit.raw;
+	const raw = parseVolumeRaw(readFileSync(vtk, "utf-8"), { all: true });
+	if (raw) volumeCache.set(vtk, { mtimeMs, raw });
+	return raw;
+}
+
+/** A point scalar for `field` from a parsed volume — the array, or a vector's magnitude. */
+function rawScalar(raw: VolumeRaw, field: string): Float32Array | undefined {
+	if (raw.scalars[field]) return raw.scalars[field];
+	const v = raw.vectors[field];
+	if (!v) return undefined;
+	const out = new Float32Array(raw.nP);
+	for (let p = 0; p < raw.nP; p++) {
+		out[p] = Math.hypot(v[p * 3], v[p * 3 + 1], v[p * 3 + 2]);
+	}
+	return out;
+}
+
+/** Clip a parsed volume's front faces to `near` and build the contour mesh. */
+function buildVolumeContour(
+	raw: VolumeRaw,
+	field: string,
+	near: NearField,
+): SurfaceField | null {
+	const sc = rawScalar(raw, field);
 	const tris: [number, number, number][] = [];
 	for (let f = 0; f < raw.nFaces; f++) {
 		const a = raw.faces[f * 4];
@@ -850,4 +892,19 @@ export function parseVolumeField(
 	}
 	if (!tris.length) return null;
 	return buildSurfaceField(raw.pts, tris, sc, field);
+}
+
+/**
+ * Build the near-field flow-plane contour mesh from a parsed volume: each cell's
+ * front face clipped to `near`, fan-triangulated, coloured by the named scalar.
+ * The in-terminal equivalent of ParaView's contour view.
+ */
+export function parseVolumeField(
+	text: string,
+	field = "p",
+	near: NearField = DEFAULT_NEAR,
+): SurfaceField | null {
+	const raw = parseVolumeRaw(text, { vectors: [field], scalars: [field] });
+	if (!raw) return null;
+	return buildVolumeContour(raw, field, near);
 }
