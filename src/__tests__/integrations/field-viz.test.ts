@@ -3,7 +3,11 @@
  * front faces) and buildGlyphs (grid-sampled in-plane arrows).
  */
 import { describe, expect, it } from "bun:test";
-import { VelocitySampler, buildGlyphs } from "../../integrations/openfoam/field-viz";
+import {
+	VelocitySampler,
+	buildGlyphs,
+	buildStreamlines,
+} from "../../integrations/openfoam/field-viz";
 import type { NearField, VolumeRaw } from "../../integrations/openfoam/service";
 
 // One unit quad in the x-z plane at y=0, uniform velocity U = (10, 0, 0).
@@ -46,5 +50,25 @@ describe("buildGlyphs", () => {
 
 	it("returns null when the vector field is absent", () => {
 		expect(buildGlyphs({ ...raw, vectors: {} }, "U", near)).toBeNull();
+	});
+});
+
+describe("buildStreamlines", () => {
+	// Near-field == the unit quad so the inlet rake seeds land in the mesh.
+	const box: NearField = { xmin: 0, xmax: 1, zmin: 0, zmax: 1 };
+
+	it("traces ribbons through the velocity field", () => {
+		const sl = buildStreamlines(raw, "U", box, { seeds: 4 });
+		expect(sl).not.toBeNull();
+		if (!sl) return;
+		expect(sl.positions.length).toBeGreaterThan(0);
+		expect(sl.positions.length % 18).toBe(0); // whole ribbon segments (2 tris)
+		// Uniform 10 m/s field → speed range collapses to ~10.
+		expect(sl.range[0]).toBeCloseTo(10, 1);
+		expect(sl.range[1]).toBeCloseTo(10, 1);
+	});
+
+	it("returns null without a velocity field", () => {
+		expect(buildStreamlines({ ...raw, vectors: {} }, "U", box)).toBeNull();
 	});
 });

@@ -17,7 +17,13 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AeroResult, Airfoil, Polar } from "../../core/types";
-import { type GlyphOptions, type VizMesh, buildGlyphs } from "./field-viz";
+import {
+	type GlyphOptions,
+	type StreamlineOptions,
+	type VizMesh,
+	buildGlyphs,
+	buildStreamlines,
+} from "./field-viz";
 
 export interface OpenFOAMStatus {
 	available: boolean;
@@ -530,6 +536,25 @@ export async function extractVelocityGlyphs(
 	const raw = parseVolumeRaw(readFileSync(vtkPath, "utf-8"), { vectors: ["U"] });
 	if (!raw) return null;
 	return buildGlyphs(raw, "U", near, opts);
+}
+
+/**
+ * Streamlines over the near-field flow plane — ParaView's StreamTracer in the
+ * terminal: RK4-integrated traces from an inlet rake, ribbon-ised and coloured by
+ * speed. Returns a GPU mesh with scalars pre-normalised to 0..1 (`range` is m/s).
+ */
+export async function extractStreamlines(
+	caseDir: string,
+	near: NearField = DEFAULT_NEAR,
+	opts: StreamlineOptions = {},
+	signal?: AbortSignal,
+): Promise<VizMesh | null> {
+	if (!(await ensureVtk(caseDir, signal))) return null;
+	const vtkPath = internalVtkPath(caseDir);
+	if (!vtkPath) return null;
+	const raw = parseVolumeRaw(readFileSync(vtkPath, "utf-8"), { vectors: ["U"] });
+	if (!raw) return null;
+	return buildStreamlines(raw, "U", near, opts);
 }
 
 /**

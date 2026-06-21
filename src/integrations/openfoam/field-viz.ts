@@ -287,3 +287,125 @@ export function buildGlyphs(
 		range: [sMin, sMax],
 	};
 }
+
+export interface StreamlineOptions {
+	/** inlet-rake seed count (default 26) */
+	seeds?: number;
+	/** arc-length step as a fraction of the domain (default 1/200) */
+	stepFrac?: number;
+	/** max integration steps per line (default 900) */
+	maxSteps?: number;
+	/** ribbon half-width as a fraction of the domain (default 0.0022) */
+	widthFrac?: number;
+	samplerRes?: number;
+}
+
+/**
+ * Streamlines: RK4-integrate an inlet rake of seeds through the velocity field
+ * (arc-length parametrised on the normalised field for evenly-spaced points), each
+ * trace ribbon-ised into triangles coloured by speed. Lines stop at the airfoil
+ * (where the sampler finds no cell) or on leaving the near-field — ParaView's
+ * StreamTracer in the terminal. Returns null if there's no velocity field.
+ */
+export function buildStreamlines(
+	raw: VolumeRaw,
+	field = "U",
+	near: NearField,
+	opts: StreamlineOptions = {},
+): VizMesh | null {
+	const vel = raw.vectors[field];
+	if (!vel) return null;
+	const sampler = new VelocitySampler(raw, vel, near, opts.samplerRes ?? 96);
+	const w = near.xmax - near.xmin;
+	const h = near.zmax - near.zmin;
+	const domain = Math.max(w, h);
+	const nSeeds = opts.seeds ?? 26;
+	const ds = domain * (opts.stepFrac ?? 1 / 200);
+	const maxSteps = opts.maxSteps ?? 900;
+	const halfW = domain * (opts.widthFrac ?? 0.0022);
+	const y = sampler.planeY;
+	const u = new Float32Array(3);
+
+	// Unit in-plane direction at (x,z); returns full speed for colour, or -1 if dry.
+	const dir = (x: number, z: number, out: Float32Array): number => {
+		if (!sampler.sample(x, z, u)) return -1;
+		const inPlane = Math.hypot(u[0], u[2]);
+		if (inPlane < 1e-9) return -1;
+		out[0] = u[0] / inPlane;
+		out[1] = u[2] / inPlane;
+		return vlen(u[0], u[1], u[2]);
+	};
+
+	// Output arena (ribbon: 2 triangles = 6 verts per segment).
+	const maxVerts = nSeeds * maxSteps * 6;
+	const pos = new Float32Array(maxVerts * 3);
+	const scl = new Float32Array(maxVerts); // raw speed, normalised at the end
+	let vo = 0;
+	let so = 0;
+	let sMin = Number.POSITIVE_INFINITY;
+	let sMax = Number.NEGATIVE_INFINITY;
+
+	const k1 = new Float32Array(2);
+	const k2 = new Float32Array(2);
+	const k3 = new Float32Array(2);
+	const k4 = new Float32Array(2);
+	const pad = 0.04 * h;
+	for (let s = 0; s < nSeeds; s++) {
+		let px = near.xmin + 0.02 * w;
+		let pz = near.zmin + pad + ((h - 2 * pad) * s) / Math.max(1, nSeeds - 1);
+		let prevX = px;
+		let prevZ = pz;
+		let prevSpeed = -1;
+		let started = false;
+		for (let step = 0; step < maxSteps; step++) {
+			// classic RK4 on the unit field (each stage must stay in the mesh)
+			const s1 = dir(px, pz, k1);
+			if (s1 < 0) break;
+			if (dir(px + (ds / 2) * k1[0], pz + (ds / 2) * k1[1], k2) < 0) break;
+			if (dir(px + (ds / 2) * k2[0], pz + (ds / 2) * k2[1], k3) < 0) break;
+			if (dir(px + ds * k3[0], pz + ds * k3[1], k4) < 0) break;
+			const nx = px + (ds / 6) * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]);
+			const nz = pz + (ds / 6) * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]);
+
+			if (started) {
+				// ribbon segment prev→(px,pz), perpendicular to the segment in-plane
+				let dx = px - prevX;
+				let dz = pz - prevZ;
+				const len = Math.hypot(dx, dz) || 1;
+				dx /= len;
+				dz /= len;
+				const ox = -dz * halfW;
+				const oz = dx * halfW;
+				const sv = prevSpeed >= 0 ? prevSpeed : s1;
+				const put = (x: number, z: number) => {
+					pos[vo++] = x;
+					pos[vo++] = y;
+					pos[vo++] = z;
+					scl[so++] = sv;
+				};
+				put(prevX + ox, prevZ + oz);
+				put(prevX - ox, prevZ - oz);
+				put(px + ox, pz + oz);
+				put(prevX - ox, prevZ - oz);
+				put(px - ox, pz - oz);
+				put(px + ox, pz + oz);
+				if (sv < sMin) sMin = sv;
+				if (sv > sMax) sMax = sv;
+			}
+			started = true;
+			prevX = px;
+			prevZ = pz;
+			prevSpeed = s1;
+			px = nx;
+			pz = nz;
+		}
+	}
+	if (so === 0) return null;
+	const span = sMax - sMin || 1;
+	for (let i = 0; i < so; i++) scl[i] = (scl[i] - sMin) / span;
+	return {
+		positions: pos.subarray(0, vo),
+		scalars: scl.subarray(0, so),
+		range: [sMin, sMax],
+	};
+}
