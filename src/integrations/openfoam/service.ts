@@ -13,8 +13,8 @@
  * airfoils (coords → OBJ → mesh) are Phase 2.
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 export interface OpenFOAMStatus {
@@ -35,6 +35,12 @@ export interface FoamRunOptions {
 	iterations?: number;
 	/** case working directory; default ~/.local/share/aerotui/openfoam/run */
 	caseDir?: string;
+	/**
+	 * Airfoil to mesh. Omit for NACA 0012 (the bundled geometry). When given, its
+	 * coordinates are turned into a triSurface the case projects onto, so any
+	 * airfoil can be run — not just NACA 0012.
+	 */
+	airfoil?: { name: string; coordinates: { x: number[]; y: number[] } };
 	/** streamed solver output, line by line */
 	onLog?: (line: string) => void;
 	/** abort the run */
@@ -132,6 +138,33 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 	const tutorial = join(status.tutorialsDir, "fluid", "aerofoilNACA0012Steady");
 	const geometry = join(status.tutorialsDir, "resources", "geometry", "NACA0012.obj.gz");
 
+	// Geometry: NACA 0012 (the bundled triSurface) unless an airfoil is supplied —
+	// then write a triSurface from its coordinates and re-point the case's mesh
+	// projection (file + the four shape extents) at it.
+	const geomSteps: string[] = [];
+	if (opts.airfoil?.coordinates) {
+		const { x, y } = opts.airfoil.coordinates;
+		const objPath = join(mkdtempSync(join(tmpdir(), "aerotui-foam-")), "airfoil.obj");
+		writeFileSync(objPath, airfoilToObj(x, y));
+		const e = airfoilExtents(x, y);
+		const set = (k: string, v: number) =>
+			`foamDictionary -entry 'aerofoil/${k}' -set '${v.toFixed(5)}' system/blockMeshDict >/dev/null`;
+		geomSteps.push(
+			`cp '${objPath}' constant/geometry/airfoil.obj`,
+			`foamDictionary -entry 'geometry/aerofoil/file' -set '"airfoil.obj"' system/blockMeshDict >/dev/null`,
+			set("xLead", e.xLead),
+			set("zLead", e.zLead),
+			set("xTrail", e.xTrail),
+			set("zTrail", e.zTrail),
+			set("xUpper", e.xUpper),
+			set("zUpper", e.zUpper),
+			set("xLower", e.xLower),
+			set("zLower", e.zLower),
+		);
+	} else {
+		geomSteps.push(`cp '${geometry}' constant/geometry/`);
+	}
+
 	// One sourced shell does setup + the run; foamRun's residual log streams out.
 	const script = [
 		// Source first — OpenFOAM's bashrc returns non-zero, which would trip `set -e`.
@@ -141,8 +174,8 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 		`mkdir -p '${caseDir}'`,
 		`cp -r '${tutorial}/.' '${caseDir}/'`,
 		`mkdir -p '${caseDir}/constant/geometry'`,
-		`cp '${geometry}' '${caseDir}/constant/geometry/'`,
 		`cd '${caseDir}'`,
+		...geomSteps,
 		`foamDictionary -entry angleOfAttack -set '${opts.alpha}' 0/U >/dev/null`,
 		`foamDictionary -entry speed -set '${SPEED}' 0/U >/dev/null`,
 		`foamDictionary -entry magUInf -set '${SPEED}' system/forceCoeffsCompressible >/dev/null`,
@@ -190,6 +223,49 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 			}
 		});
 	});
+}
+
+/** Airfoil coordinates → a triSurface OBJ: the 2D profile swept along span (y). */
+function airfoilToObj(x: number[], y: number[], span = 0.5): string {
+	const n = x.length;
+	const lines = ["# AeroTUI airfoil triSurface (chord x, span y, thickness z)", "g airfoil"];
+	// vertices: left span station then right station (OBJ z = airfoil thickness)
+	for (let i = 0; i < n; i++) lines.push(`v ${x[i]} ${-span} ${y[i]}`);
+	for (let i = 0; i < n; i++) lines.push(`v ${x[i]} ${span} ${y[i]}`);
+	// two triangles per profile segment, wrapping the closed loop
+	for (let i = 0; i < n; i++) {
+		const j = (i + 1) % n;
+		const li = i + 1;
+		const lj = j + 1;
+		const ri = n + i + 1;
+		const rj = n + j + 1;
+		lines.push(`f ${li} ${lj} ${ri}`, `f ${lj} ${rj} ${ri}`);
+	}
+	return `${lines.join("\n")}\n`;
+}
+
+/** The four shape extents the blockMeshDict projects from: edges + crests. */
+function airfoilExtents(x: number[], y: number[]) {
+	let lead = 0;
+	let trail = 0;
+	let up = 0;
+	let lo = 0;
+	for (let i = 1; i < x.length; i++) {
+		if (x[i] < x[lead]) lead = i;
+		if (x[i] > x[trail]) trail = i;
+		if (y[i] > y[up]) up = i;
+		if (y[i] < y[lo]) lo = i;
+	}
+	return {
+		xLead: x[lead],
+		zLead: y[lead],
+		xTrail: x[trail],
+		zTrail: y[trail],
+		xUpper: x[up],
+		zUpper: y[up],
+		xLower: x[lo],
+		zLower: y[lo],
+	};
 }
 
 /** Read postProcessing/forceCoeffsCompressible/<t>/forceCoeffs.dat → Cl/Cd/Cm. */
