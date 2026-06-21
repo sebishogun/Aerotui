@@ -79,7 +79,7 @@ src/
 ### Global
 | Key | Action |
 |-----|--------|
-| `1-6` | Switch tabs (Airfoils, Analysis, Design, Vault, Git, Chat) |
+| `1-8` | Switch tabs (Airfoils, Analysis, Design, Vault, VSP, Git, Chat, CFD) |
 | `Tab` / `Shift+Tab` | Cycle tabs |
 | `h` / `l` | Focus left/right panel |
 | `?` | Help overlay |
@@ -235,6 +235,36 @@ XFOIL-style inverse design to modify airfoil geometry based on target Cp distrib
 - RMS error with color coding (green < 0.001, red > 0.05)
 - Sparkline history of convergence progress
 - ASCII Cp comparison chart (target vs achieved)
+
+---
+
+## CFD Tab (OpenFOAM)
+
+High-fidelity **steady RANS (kOmegaSST)** via a detected OpenFOAM install (it
+drives the bundled `aerofoilNACA0012Steady` tutorial; arbitrary airfoils become a
+triSurface the mesh projects onto). Minutes per point vs XFOIL/NeuralFoil's
+milliseconds, but resolves separation/stall. Re comes from the Analysis settings.
+
+| Key | Action |
+|-----|--------|
+| `r` | Run one point — suspends the TUI, streams the solver log live, resumes with Cl/Cd/Cm + a CL-convergence sparkline |
+| `p` | Alpha-sweep polar (capped ~9 pts) → overlays on the Analysis-tab plots (`source: "openfoam"`) |
+| `f` | Cycle the in-terminal field view: none → **surface** (field ON the airfoil) → **volume** (the flow-plane contour AROUND it) → none |
+| `Shift+F` | Cycle the coloured scalar: **p** (Pa) → **U** (m/s) → **Ma** |
+| `v` | Open the case in **ParaView** (OpenFOAM's built-in viewer, X11 Qt) |
+| `Enter` | Engage a panel; on the browser, `j/k` alpha + `h/l` iterations; on main (with a field shown) arrows rotate |
+
+### In-terminal GPU field viewer (ParaView parity)
+
+`f`/`Shift+F` render the OpenFOAM results **in the terminal** via WebGPU (Vulkan)
+→ kitty graphics — the in-terminal equivalent of ParaView's coloured-field view:
+
+- **Surface** view: the airfoil patch, GPU-rendered at the profile angle, coloured by the chosen field (e.g. LE stagnation peak in pressure).
+- **Volume** view: the internal mesh's near-field, front-faced + clipped around the airfoil, in the x-z flow plane — the iconic contour view (stagnation, suction, wake).
+- A **viridis colourbar** (low→high) with the live value range + units; arrows rotate either view.
+- Requires kitty graphics; a text fallback shows otherwise. The same `KittyMeshImage` painter drives the VSP solid view.
+
+Pipeline: `foamToVTK -ascii -latestTime` → parse (`parseSurfaceVtk` / `parseVolumeField`, both pure + tested) → `GpuMesh` → `renderMeshGPU` → `rgbaToPositionedKitty`.
 
 ---
 
