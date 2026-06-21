@@ -27,7 +27,7 @@ import type { VizMesh } from "../../integrations/openfoam/field-viz";
 import { createAirfoil } from "../../core/airfoil";
 import { renderSparkline } from "../../visualization/ascii-charts";
 import { computeBounds } from "../../visualization/gpu-renderer";
-import { KittyMeshImage } from "../components/KittyMeshImage";
+import { type SceneLayer, KittySceneImage } from "../components/KittySceneImage";
 import {
 	addPolarToComparison,
 	isAnyOverlayOpen,
@@ -109,6 +109,21 @@ export function CfdTab() {
 		const f = activeField();
 		return f ? computeBounds(f.positions) : null;
 	});
+
+	// The composited scene: the field (base), then streamlines, then glyphs on top.
+	// Overlays only apply to the volume/flow view. One image → kitty OR sixel.
+	const sceneLayers = (): SceneLayer[] => {
+		const f = activeField();
+		if (!f) return [];
+		const layers: SceneLayer[] = [{ mesh: f }];
+		if (fieldMode() === "volume") {
+			const s = streamMesh();
+			if (showStreams() && s) layers.push({ mesh: { positions: s.positions, scalars: s.scalars } });
+			const g = glyphMesh();
+			if (showGlyphs() && g) layers.push({ mesh: { positions: g.positions }, color: [0.95, 0.97, 1] });
+		}
+		return layers;
+	};
 	createEffect(() => {
 		if (!showGlyphs() || glyphMesh()) return;
 		const r = result();
@@ -500,8 +515,9 @@ export function CfdTab() {
 						</box>
 					</box>
 				</Show>
-				<KittyMeshImage
-					mesh={activeField}
+				{/* Field + overlays composited into one image → kitty or sixel. */}
+				<KittySceneImage
+					layers={sceneLayers}
 					boxId="cfd-field-box"
 					imageId={4700}
 					active={() =>
@@ -510,47 +526,6 @@ export function CfdTab() {
 						!!activeField() &&
 						!isAnyOverlayOpen()
 					}
-					yaw={fieldYaw}
-					pitch={fieldPitch}
-				/>
-				{/* Vector-glyph overlay — solid white over the flow field, shared camera. */}
-				<KittyMeshImage
-					mesh={() => {
-						const g = glyphMesh();
-						return showGlyphs() && fieldMode() === "volume" && g
-							? { positions: g.positions }
-							: null;
-					}}
-					boxId="cfd-field-box"
-					imageId={4701}
-					active={() =>
-						state.activeTab === "cfd" &&
-						fieldMode() === "volume" &&
-						showGlyphs() &&
-						!!glyphMesh() &&
-						!isAnyOverlayOpen()
-					}
-					color={[0.95, 0.97, 1]}
-					transparent
-					fitBounds={fieldBounds}
-					yaw={fieldYaw}
-					pitch={fieldPitch}
-				/>
-				{/* Streamline overlay — speed-coloured ribbons over the flow field. */}
-				<KittyMeshImage
-					mesh={() =>
-						showStreams() && fieldMode() === "volume" ? streamMesh() : null
-					}
-					boxId="cfd-field-box"
-					imageId={4702}
-					active={() =>
-						state.activeTab === "cfd" &&
-						fieldMode() === "volume" &&
-						showStreams() &&
-						!!streamMesh() &&
-						!isAnyOverlayOpen()
-					}
-					transparent
 					fitBounds={fieldBounds}
 					yaw={fieldYaw}
 					pitch={fieldPitch}

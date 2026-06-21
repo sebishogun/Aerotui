@@ -62,7 +62,7 @@ import {
 	renderWireframe,
 } from "../../visualization/stl-wireframe";
 import { KittyWireframeImage } from "../components/KittyWireframeImage";
-import { KittyMeshImage } from "../components/KittyMeshImage";
+import { KittySceneImage } from "../components/KittySceneImage";
 import { KittyPlotImage } from "../components/KittyPlotImage";
 import { type PlotSpec, vspPolarSpecs } from "../../visualization/plot-adapters";
 
@@ -1500,12 +1500,14 @@ function WireframeView(props: { triangles: Triangle[] }) {
 				yaw={yaw}
 				pitch={pitch}
 			/>
-			<KittyMeshImage
-				mesh={gpuMesh}
+			<KittySceneImage
+				layers={() => {
+					const m = gpuMesh();
+					return solid() && m ? [{ mesh: m, color: [0.0, 0.82, 1.0] }] : [];
+				}}
 				boxId="vsp-wireframe-box"
 				imageId={4501}
 				active={() => active() && solid()}
-				color={[0.0, 0.82, 1.0]}
 				yaw={yaw}
 				pitch={pitch}
 			/>

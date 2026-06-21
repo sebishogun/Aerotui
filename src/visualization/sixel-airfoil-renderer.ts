@@ -370,6 +370,24 @@ export function renderSixel(
 }
 
 /**
+ * Transmit a raw RGBA image (e.g. a GPU render) as a positioned sixel graphic —
+ * the sixel counterpart of {@link rgbaToPositionedKitty}, for terminals that speak
+ * sixel rather than kitty. Saves the cursor, moves to row/col, emits the sixel,
+ * restores. The image must be fully opaque (composite overlays beforehand — sixel
+ * has no z-index layering).
+ */
+export function rgbaToPositionedSixel(
+	image: { data: Uint8Array | Uint8ClampedArray; width: number; height: number },
+	row: number,
+	col: number,
+	opts: { maxColors?: number } = {},
+): string {
+	const data = image.data instanceof Uint8Array ? image.data : new Uint8Array(image.data);
+	const sixel = image2sixel(data, image.width, image.height, opts.maxColors ?? 255, 0);
+	return `\x1b[s\x1b[${row};${col}H${sixel}\x1b[u`;
+}
+
+/**
  * Render airfoil comparison as Sixel graphics
  */
 export function renderSixelComparison(
