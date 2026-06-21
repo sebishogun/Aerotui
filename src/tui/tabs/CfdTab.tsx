@@ -28,6 +28,7 @@ import { createAirfoil } from "../../core/airfoil";
 import { renderSparkline } from "../../visualization/ascii-charts";
 import { computeBounds } from "../../visualization/gpu-renderer";
 import { type SceneLayer, KittySceneImage } from "../components/KittySceneImage";
+import { type LoadedFoamCase, loadedFoamCase } from "../stores/cfdViewerStore";
 import {
 	addPolarToComparison,
 	isAnyOverlayOpen,
@@ -73,23 +74,28 @@ export function CfdTab() {
 
 	const re = () => state.analysisSettings.Re;
 
+	// The case being viewed: an externally-loaded one (`:foam <path>`) takes
+	// precedence over AeroTUI's own last run, so the viewer works on ANY result.
+	const viewerCaseDir = (): string | null =>
+		loadedFoamCase()?.dir ?? result()?.caseDir ?? null;
+	// Fields to cycle (Shift+F): the loaded case's discovered fields, else p/U/Ma.
+	const availableFields = (): string[] => loadedFoamCase()?.fields ?? [...FIELDS];
+
 	// (Re)extract the active mesh on mode/field/case change — async + race-guarded
 	// so a slow extract can't clobber a newer one. Rotation doesn't read these.
 	let extractToken = 0;
 	createEffect(() => {
 		const mode = fieldMode();
 		const fn = fieldName();
-		const r = result();
+		const cd = viewerCaseDir();
 		const token = ++extractToken;
-		if (mode === "none" || !r) {
+		if (mode === "none" || !cd) {
 			setActiveField(null);
 			return;
 		}
 		setActiveField(null); // loading fallback while it extracts
 		const job =
-			mode === "surface"
-				? extractSurfaceField(r.caseDir, fn)
-				: extractVolumeField(r.caseDir, fn);
+			mode === "surface" ? extractSurfaceField(cd, fn) : extractVolumeField(cd, fn);
 		job
 			.then((f) => {
 				if (token === extractToken) setActiveField(f);
@@ -126,9 +132,9 @@ export function CfdTab() {
 	};
 	createEffect(() => {
 		if (!showGlyphs() || glyphMesh()) return;
-		const r = result();
-		if (!r) return;
-		extractVelocityGlyphs(r.caseDir)
+		const cd = viewerCaseDir();
+		if (!cd) return;
+		extractVelocityGlyphs(cd)
 			.then(setGlyphMesh)
 			.catch(() => setGlyphMesh(null));
 	});
@@ -139,17 +145,32 @@ export function CfdTab() {
 	const [showStreams, setShowStreams] = createSignal(false);
 	createEffect(() => {
 		if (!showStreams() || streamMesh()) return;
-		const r = result();
-		if (!r) return;
-		extractStreamlines(r.caseDir)
+		const cd = viewerCaseDir();
+		if (!cd) return;
+		extractStreamlines(cd)
 			.then(setStreamMesh)
 			.catch(() => setStreamMesh(null));
 	});
 
+	// Loading an external case (`:foam`) → jump straight to its flow-field view,
+	// dropping any cached overlays from the previous case.
+	createEffect(() => {
+		const c = loadedFoamCase();
+		if (!c) return;
+		batch(() => {
+			setFieldName(c.fields.includes("p") ? "p" : c.fields[0]);
+			setFieldMode("volume");
+			setFieldYaw(0);
+			setFieldPitch(-1.5708);
+			setGlyphMesh(null);
+			setStreamMesh(null);
+		});
+	});
+
 	// `f` cycles the view (none → surface → volume), setting the camera per mode.
 	const cycleField = () => {
-		if (!result()) {
-			setStatusMessage("Run a solve first — f then shows the field");
+		if (!viewerCaseDir()) {
+			setStatusMessage("Run a solve (r) or load a case (:foam <path>) first");
 			return;
 		}
 		const next =
@@ -168,17 +189,23 @@ export function CfdTab() {
 		}
 	};
 
-	// Shift+F cycles which scalar colours the view (pressure → velocity → Mach).
+	// Shift+F cycles which scalar colours the view through the case's fields.
 	const cycleColorField = () => {
 		if (fieldMode() === "none") return;
-		const i = FIELDS.indexOf(fieldName() as (typeof FIELDS)[number]);
-		const next = FIELDS[(i + 1) % FIELDS.length];
+		const fields = availableFields();
+		const i = fields.indexOf(fieldName());
+		const next = fields[(i + 1) % fields.length] ?? fields[0];
 		setFieldName(next);
 		setStatusMessage(`Colouring by ${next}${FIELD_UNITS[next] ? ` (${FIELD_UNITS[next]})` : ""}`);
 	};
 
-	// Decimal places for a field's value range (Mach is small; p/U large).
-	const fieldDp = (): number => (fieldName() === "Ma" ? 3 : fieldName() === "U" ? 1 : 0);
+	// Decimal places scaled to the field's magnitude (p ~1e5 → 0, U ~75 → 1, Ma → 3).
+	const fieldDp = (): number => {
+		const r = activeField()?.range;
+		if (!r) return 2;
+		const m = Math.max(Math.abs(r[0]), Math.abs(r[1]));
+		return m < 2 ? 3 : m < 20 ? 2 : m < 2000 ? 1 : 0;
+	};
 
 	// The airfoil to mesh: the selected one (its coords), or NACA 0012 (bundled mesh).
 	const airfoilName = () => state.selectedAirfoil?.name ?? "NACA 0012";
@@ -317,14 +344,14 @@ export function CfdTab() {
 			runSweep();
 			return;
 		}
-		// `v` opens the last case in ParaView — OpenFOAM's built-in viewer.
+		// `v` opens the viewed case in ParaView — OpenFOAM's built-in viewer.
 		if (key.name === "v" && !key.ctrl) {
-			const r = result();
-			if (!r) {
-				setStatusMessage("Run a solve first, then v opens it in ParaView");
+			const cd = viewerCaseDir();
+			if (!cd) {
+				setStatusMessage("Run a solve or load a case first, then v opens it in ParaView");
 				return;
 			}
-			const res = openInParaView(r.caseDir);
+			const res = openInParaView(cd);
 			setStatusMessage(res.ok ? "Opening the case in ParaView…" : `ParaView: ${res.error}`);
 			return;
 		}
@@ -437,12 +464,26 @@ export function CfdTab() {
 				<text fg={running() ? "#ffaa00" : "#00ff88"}>
 					{running() ? "running…" : "r: run point · p: polar sweep"}
 				</text>
+				<Show when={loadedFoamCase()}>
+					{(c: () => LoadedFoamCase) => (
+						<box flexDirection="column">
+							<box height={1} />
+							<text fg="#ffaa00">loaded case</text>
+							<text fg="#888888">{c().label}</text>
+							<text fg="#666666">{c().fields.length} fields · Shift+F to cycle</text>
+						</box>
+					)}
+				</Show>
+				<box height={1} />
+				<text fg="#444444">:foam &lt;path&gt; loads a case</text>
 			</box>
 		),
 		main: (
 			<box flexDirection="column" padding={1}>
 				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
-					{airfoilName()} — steady RANS (kOmegaSST)
+					{loadedFoamCase()
+						? `${loadedFoamCase()!.label} (loaded)`
+						: `${airfoilName()} — steady RANS (kOmegaSST)`}
 				</text>
 				<box height={1} />
 				<Show

@@ -15,7 +15,7 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { AeroResult, Airfoil, Polar } from "../../core/types";
 import {
 	type GlyphOptions,
@@ -517,6 +517,59 @@ function internalVtkPath(caseDir: string): string | null {
 		{ encoding: "utf-8" },
 	).stdout.trim();
 	return p && existsSync(p) ? p : null;
+}
+
+/** List the POINT_DATA field names in a legacy-ASCII VTK (scalars + vectors). */
+export function listVtkFields(text: string): string[] {
+	const tok = text.split(/\s+/).filter(Boolean);
+	let j = 0;
+	while (j < tok.length && tok[j] !== "POINT_DATA") j++;
+	while (j < tok.length && tok[j] !== "FIELD") j++;
+	if (j >= tok.length) return [];
+	const count = +tok[j + 2]; // FIELD attributes <count>
+	j += 3;
+	const fields: string[] = [];
+	for (let f = 0; f < count && j + 3 < tok.length; f++) {
+		const name = tok[j];
+		const comp = +tok[j + 1];
+		const nt = +tok[j + 2];
+		if (!Number.isFinite(comp) || !Number.isFinite(nt)) break;
+		fields.push(name);
+		j += 4 + nt * comp; // skip "<name> <comp> <nt> float" + the values
+	}
+	return fields;
+}
+
+/** Result of inspecting a path for a viewable OpenFOAM case. */
+export interface CaseInfo {
+	ok: boolean;
+	/** the resolved case directory */
+	dir: string;
+	/** point fields available to colour by (p, U, Ma, T, …) */
+	fields: string[];
+	error?: string;
+}
+
+/**
+ * Inspect a path (a case directory or a `.foam` stub) as a viewable OpenFOAM case:
+ * validate it, convert the latest time to VTK, and list its point fields — so
+ * AeroTUI can load and render an EXTERNAL simulation result, not just its own runs.
+ */
+export async function inspectCase(path: string, signal?: AbortSignal): Promise<CaseInfo> {
+	let dir = path.trim().replace(/^~(?=\/|$)/, homedir());
+	if (/\.(foam|OpenFOAM)$/i.test(dir)) dir = dirname(dir);
+	dir = resolve(dir);
+	const fail = (error: string): CaseInfo => ({ ok: false, dir, fields: [], error });
+	if (!existsSync(dir)) return fail("path not found");
+	if (!existsSync(join(dir, "system")) && !existsSync(join(dir, "constant"))) {
+		return fail("not an OpenFOAM case (no system/ or constant/)");
+	}
+	if (!(await ensureVtk(dir, signal))) return fail("foamToVTK failed — is the case solved?");
+	const vtk = internalVtkPath(dir);
+	if (!vtk) return fail("no internal VTK produced");
+	const fields = listVtkFields(readFileSync(vtk, "utf-8"));
+	if (!fields.length) return fail("no point fields found in the case");
+	return { ok: true, dir, fields };
 }
 
 /**
