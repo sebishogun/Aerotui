@@ -4,7 +4,11 @@
  * triangle mesh for the in-terminal pressure-field view.
  */
 import { describe, expect, it } from "bun:test";
-import { parseSurfaceVtk, parseVolumeField } from "../../integrations/openfoam/service";
+import {
+	listVtkFields,
+	parseSurfaceVtk,
+	parseVolumeField,
+} from "../../integrations/openfoam/service";
 
 // A minimal 4-point, 2-quad surface with a per-point pressure FIELD, in exactly
 // the shape foamToVTK -ascii emits (POINTS / POLYGONS / POINT_DATA FIELD).
@@ -107,5 +111,27 @@ describe("parseVolumeField", () => {
 	it("returns null when no cell lies in the near-field", () => {
 		const f = parseVolumeField(VOL, "p", { xmin: 10, xmax: 20, zmin: 10, zmax: 20 });
 		expect(f).toBeNull();
+	});
+});
+
+describe("listVtkFields", () => {
+	it("lists scalar and vector point fields in declaration order", () => {
+		const vtk = `DATASET UNSTRUCTURED_GRID
+POINTS 2 float
+0 0 0  1 0 0
+POINT_DATA 2
+FIELD attributes 3
+p 1 2 float
+100 200
+U 3 2 float
+1 2 3 4 5 6
+Ma 1 2 float
+0.1 0.2
+`;
+		expect(listVtkFields(vtk)).toEqual(["p", "U", "Ma"]);
+	});
+
+	it("returns empty for a VTK with no point fields", () => {
+		expect(listVtkFields("POINTS 1 float\n0 0 0\n")).toEqual([]);
 	});
 });

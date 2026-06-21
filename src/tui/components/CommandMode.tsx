@@ -1074,6 +1074,42 @@ const COMMANDS: CommandDef[] = [
 		},
 	},
 
+	// Load an external OpenFOAM case into the CFD viewer.
+	{
+		name: "foam",
+		aliases: ["foamopen", "foamload"],
+		description: "Load an OpenFOAM case to view in the CFD tab",
+		usage: ":foam <case-dir-or-.foam>",
+		category: "analysis",
+		hasArgs: true,
+		argHint: "path/to/case",
+		action: async (args, close) => {
+			const path = args.join(" ").trim();
+			if (!path) {
+				setStatusMessage("Usage: :foam <case-dir or .foam file>");
+				return;
+			}
+			close();
+			setStatusMessage(`Loading OpenFOAM case: ${path}…`);
+			try {
+				const { inspectCase } = await import("../../integrations/openfoam/service");
+				const { setLoadedFoamCase } = await import("../stores/cfdViewerStore");
+				const info = await inspectCase(path);
+				if (!info.ok) {
+					setStatusMessage(`Foam load failed: ${info.error}`);
+					return;
+				}
+				setLoadedFoamCase({ dir: info.dir, fields: info.fields, label: path });
+				setActiveTab("cfd");
+				setStatusMessage(
+					`Loaded ${info.fields.length} fields — CFD tab · f: view · Shift+F: field`,
+				);
+			} catch (err) {
+				setStatusMessage(`Foam load error: ${err instanceof Error ? err.message : "Unknown"}`);
+			}
+		},
+	},
+
 	// BL Analysis command
 	{
 		name: "bl",
