@@ -15,6 +15,7 @@ import {
 	type OpenFOAMStatus,
 	type SurfaceField,
 	type TurbulenceModel,
+	TURBULENCE_MODELS,
 	detectOpenFOAM,
 	extractSurfaceField,
 	extractStreamlines,
@@ -69,7 +70,7 @@ export function CfdTab() {
 	const [turbIntensity, setTurbIntensity] = createSignal(5);
 	const [selectedControl, setSelectedControl] = createSignal(0);
 	const round1 = (n: number) => Math.round(n * 10) / 10;
-	const TURB_MODELS: TurbulenceModel[] = ["kOmegaSST", "kOmega", "laminar"];
+	const TURB_MODELS: TurbulenceModel[] = TURBULENCE_MODELS;
 	// Each condition: label, current value, and how h/l adjusts it.
 	const controls = [
 		{
