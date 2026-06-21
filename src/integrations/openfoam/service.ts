@@ -63,6 +63,22 @@ export interface FoamResult {
 	history: { iter: number; Cl: number; Cd: number }[];
 }
 
+/**
+ * A triangulated airfoil surface coloured by a scalar field (e.g. pressure),
+ * ready for the GPU renderer — the in-terminal equivalent of ParaView's surface
+ * view. `positions` is flat xyz, 3 verts/triangle; `scalars` is one value/vertex.
+ */
+export interface SurfaceField {
+	/** flat positions, 3 floats/vertex, 3 vertices/triangle (GpuMesh-shaped) */
+	positions: Float32Array;
+	/** per-vertex scalar (e.g. pressure), parallel to positions */
+	scalars?: Float32Array;
+	/** [min, max] of the scalar over the surface, for a legend */
+	range: [number, number];
+	/** which field was extracted (e.g. "p") */
+	field: string;
+}
+
 // Fixed low freestream speed → low Mach (~0.15) for incompressible-like aero.
 // Reynolds is then set purely by the viscosity: Re = rhoInf * speed * chord / mu.
 const SPEED = 50; // m/s
@@ -403,5 +419,128 @@ function parseForceCoeffs(
 		Cm: finalRow[1] ?? 0,
 		iterations: last.iter,
 		history,
+	};
+}
+
+/** Run a bash script to completion, discarding output (for foamToVTK et al). */
+function runBashQuiet(script: string, signal?: AbortSignal): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const proc = spawn("bash", ["-c", script], { stdio: "ignore", signal });
+		proc.on("error", reject);
+		proc.on("close", () => resolve());
+	});
+}
+
+/**
+ * Extract the airfoil-surface field (default pressure) from a finished case as a
+ * GPU-renderable, scalar-coloured triangle mesh — the data behind the in-terminal
+ * "ParaView surface" view. Runs `foamToVTK -ascii -latestTime` to dump the
+ * aerofoil patch, then parses its POINTS/POLYGONS/POINT_DATA. Returns null if the
+ * case has no results or the patch VTK can't be produced.
+ */
+export async function extractSurfaceField(
+	caseDir: string,
+	field = "p",
+	signal?: AbortSignal,
+): Promise<SurfaceField | null> {
+	const status = detectOpenFOAM();
+	if (!status.bashrc || !existsSync(caseDir)) return null;
+	await runBashQuiet(
+		`source '${status.bashrc}' >/dev/null 2>&1 || true; cd '${caseDir}' && foamToVTK -ascii -latestTime >/dev/null 2>&1`,
+		signal,
+	);
+	// foamToVTK writes boundary patches to VTK/<patch>/<patch>_<time>.vtk.
+	const vtkPath = spawnSync(
+		"bash",
+		["-lc", `ls -t '${caseDir}'/VTK/aerofoil/aerofoil_*.vtk 2>/dev/null | head -1`],
+		{ encoding: "utf-8" },
+	).stdout.trim();
+	if (!vtkPath || !existsSync(vtkPath)) return null;
+	return parseSurfaceVtk(readFileSync(vtkPath, "utf-8"), field);
+}
+
+/**
+ * Parse a legacy-ASCII VTK polydata surface (as written by foamToVTK) into a
+ * triangulated, per-vertex-scalar mesh. Handles POINTS, POLYGONS (fan-triangulated)
+ * and a named POINT_DATA FIELD array ("<name> <comp> <nTuples> float <values…>");
+ * vector fields are reduced to magnitude.
+ */
+export function parseSurfaceVtk(text: string, field = "p"): SurfaceField | null {
+	const tok = text.split(/\s+/).filter(Boolean);
+	let i = 0;
+	const find = (s: string): void => {
+		while (i < tok.length && tok[i] !== s) i++;
+	};
+
+	find("POINTS");
+	if (i >= tok.length) return null;
+	const nP = +tok[i + 1];
+	i += 3;
+	const pts = new Float32Array(nP * 3);
+	for (let k = 0; k < nP * 3; k++) pts[k] = +tok[i++];
+
+	find("POLYGONS");
+	if (i >= tok.length) return null;
+	const polyStream = +tok[i + 2]; // total ints in the connectivity stream
+	i += 3;
+	const end = i + polyStream;
+	const tris: [number, number, number][] = [];
+	while (i < end && i < tok.length) {
+		const c = +tok[i++];
+		const idx: number[] = [];
+		for (let k = 0; k < c; k++) idx.push(+tok[i++]);
+		for (let k = 1; k < c - 1; k++) tris.push([idx[0], idx[k], idx[k + 1]]); // fan
+	}
+	if (!tris.length) return null;
+
+	// Named scalar in POINT_DATA, written as a FIELD: "<name> <comp> <nTuples> float".
+	let sc: Float32Array | undefined;
+	find("POINT_DATA");
+	let j = i;
+	while (j < tok.length - 3) {
+		if (tok[j] === field && +tok[j + 2] === nP && tok[j + 3] === "float") {
+			const comp = +tok[j + 1];
+			j += 4;
+			sc = new Float32Array(nP);
+			for (let k = 0; k < nP; k++) {
+				if (comp === 1) sc[k] = +tok[j++];
+				else {
+					let m = 0;
+					for (let c = 0; c < comp; c++) {
+						const v = +tok[j++];
+						m += v * v;
+					}
+					sc[k] = Math.sqrt(m); // vector → magnitude
+				}
+			}
+			break;
+		}
+		j++;
+	}
+
+	const positions = new Float32Array(tris.length * 9);
+	const scalars = sc ? new Float32Array(tris.length * 3) : undefined;
+	let o = 0;
+	let so = 0;
+	let sMin = Number.POSITIVE_INFINITY;
+	let sMax = Number.NEGATIVE_INFINITY;
+	for (const [a, b, c] of tris) {
+		for (const vi of [a, b, c]) {
+			positions[o++] = pts[vi * 3];
+			positions[o++] = pts[vi * 3 + 1];
+			positions[o++] = pts[vi * 3 + 2];
+			if (scalars && sc) {
+				const v = sc[vi];
+				scalars[so++] = v;
+				if (v < sMin) sMin = v;
+				if (v > sMax) sMax = v;
+			}
+		}
+	}
+	return {
+		positions,
+		scalars,
+		range: sc ? [sMin, sMax] : [0, 1],
+		field,
 	};
 }

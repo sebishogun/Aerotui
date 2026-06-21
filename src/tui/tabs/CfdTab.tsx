@@ -13,15 +13,19 @@ import { Show, createMemo, createSignal, onMount } from "solid-js";
 import {
 	type FoamResult,
 	type OpenFOAMStatus,
+	type SurfaceField,
 	detectOpenFOAM,
+	extractSurfaceField,
 	openInParaView,
 	runAirfoilCFD,
 	runAirfoilPolarCFD,
 } from "../../integrations/openfoam/service";
 import { createAirfoil } from "../../core/airfoil";
 import { renderSparkline } from "../../visualization/ascii-charts";
+import { KittyCfdField } from "../components/KittyCfdField";
 import {
 	addPolarToComparison,
+	isAnyOverlayOpen,
 	isPanelEngaged,
 	setStatusMessage,
 	state,
@@ -35,9 +39,33 @@ export function CfdTab() {
 	const [running, setRunning] = createSignal(false);
 	const [result, setResult] = createSignal<FoamResult | null>(null);
 
+	// In-terminal pressure-field view (the GPU "ParaView surface" parity view).
+	const [field, setField] = createSignal<SurfaceField | null>(null);
+	const [showField, setShowField] = createSignal(false);
+	// Default to the airfoil-profile view (looking along span) with a slight tilt —
+	// the recognizable section coloured by pressure; arrows rotate from there.
+	const [fieldYaw, setFieldYaw] = createSignal(0.15);
+	const [fieldPitch, setFieldPitch] = createSignal(-1.35);
+
 	onMount(() => setStatus(detectOpenFOAM()));
 
 	const re = () => state.analysisSettings.Re;
+
+	// Pull the airfoil-surface pressure field out of the finished case so the main
+	// panel can show it GPU-rendered + colour-mapped, like ParaView, in the terminal.
+	const loadField = (caseDir: string) => {
+		extractSurfaceField(caseDir, "p")
+			.then((f) => {
+				setField(f);
+				if (f) {
+					setShowField(true);
+					setStatusMessage(
+						`Pressure field ready — f toggles, engage main + arrows rotate`,
+					);
+				}
+			})
+			.catch(() => setField(null));
+	};
 
 	// The airfoil to mesh: the selected one (its coords), or NACA 0012 (bundled mesh).
 	const airfoilName = () => state.selectedAirfoil?.name ?? "NACA 0012";
@@ -77,6 +105,7 @@ export function CfdTab() {
 				setStatusMessage(
 					`CFD done — CL=${r.Cl.toFixed(3)} CD=${r.Cd.toFixed(4)} L/D=${(r.Cl / r.Cd).toFixed(1)}`,
 				);
+				loadField(r.caseDir); // extract the pressure field for the in-terminal view
 			})
 			.catch((e) => {
 				setStatusMessage(`CFD failed: ${e instanceof Error ? e.message : e}`);
@@ -177,6 +206,39 @@ export function CfdTab() {
 			setStatusMessage(res.ok ? "Opening the case in ParaView…" : `ParaView: ${res.error}`);
 			return;
 		}
+		// `f` toggles the in-terminal pressure-field view (GPU surface, like ParaView).
+		if (key.name === "f" && !key.ctrl) {
+			if (field()) {
+				setShowField((s) => !s);
+			} else {
+				setStatusMessage("Run a solve first — f then shows the pressure field");
+			}
+			return;
+		}
+
+		// With the field shown, engage the MAIN panel and arrows rotate it (the
+		// wireframe model); otherwise engage the browser to tweak the conditions.
+		if (showField() && field() && isPanelEngaged("main")) {
+			switch (key.name) {
+				case "h":
+				case "left":
+					setFieldYaw((y) => y - 0.15);
+					break;
+				case "l":
+				case "right":
+					setFieldYaw((y) => y + 0.15);
+					break;
+				case "k":
+				case "up":
+					setFieldPitch((p) => p - 0.12);
+					break;
+				case "j":
+				case "down":
+					setFieldPitch((p) => p + 0.12);
+					break;
+			}
+			return;
+		}
 
 		// Condition tweaks need the panel engaged (the lazygit lock model).
 		if (!isPanelEngaged("browser")) return;
@@ -248,40 +310,72 @@ export function CfdTab() {
 				</text>
 				<box height={1} />
 				<Show
-					when={result()}
+					when={showField() && field()}
 					fallback={
-						<box flexDirection="column">
-							<text fg="#888888">
-								Press r to run a CFD solve (~1–2 min for 2000 iterations).
-							</text>
-							<text fg="#888888">
-								The live solver log streams in the terminal while it converges.
-							</text>
-							<box height={1} />
-							<text fg="#666666">
-								Higher fidelity than XFOIL/NeuralFoil — resolves separation and
-								stall, at minutes per point instead of milliseconds.
-							</text>
-						</box>
+						<Show
+							when={result()}
+							fallback={
+								<box flexDirection="column">
+									<text fg="#888888">
+										Press r to run a CFD solve (~1–2 min for 2000 iterations).
+									</text>
+									<text fg="#888888">
+										The live solver log streams in the terminal while it converges.
+									</text>
+									<box height={1} />
+									<text fg="#666666">
+										Higher fidelity than XFOIL/NeuralFoil — resolves separation and
+										stall, at minutes per point instead of milliseconds.
+									</text>
+								</box>
+							}
+						>
+							{(r: () => FoamResult) => (
+								<box flexDirection="column">
+									<text fg="#00ff88">CL = {r().Cl.toFixed(4)}</text>
+									<text>CD = {r().Cd.toFixed(4)}</text>
+									<text>CM = {r().Cm.toFixed(4)}</text>
+									<text>L/D = {(r().Cl / r().Cd).toFixed(1)}</text>
+									<box height={1} />
+									<text fg="#666666">
+										{r().iterations} iterations
+										{r().completed ? "" : " (incomplete)"}
+									</text>
+									<box height={1} />
+									<text fg="#888888">CL convergence</text>
+									<text fg="#00d0ff">{clSpark()}</text>
+									<box height={1} />
+									<text fg="#666666">f: pressure field (in-terminal)</text>
+								</box>
+							)}
+						</Show>
 					}
 				>
-					{(r: () => FoamResult) => (
-						<box flexDirection="column">
-							<text fg="#00ff88">CL = {r().Cl.toFixed(4)}</text>
-							<text>CD = {r().Cd.toFixed(4)}</text>
-							<text>CM = {r().Cm.toFixed(4)}</text>
-							<text>L/D = {(r().Cl / r().Cd).toFixed(1)}</text>
-							<box height={1} />
-							<text fg="#666666">
-								{r().iterations} iterations
-								{r().completed ? "" : " (incomplete)"}
-							</text>
-							<box height={1} />
-							<text fg="#888888">CL convergence</text>
-							<text fg="#00d0ff">{clSpark()}</text>
+					<box flexDirection="column" flexGrow={1}>
+						<text fg="#888888">
+							Surface pressure · p ∈ [{field()?.range[0].toFixed(0)},{" "}
+							{field()?.range[1].toFixed(0)}] Pa · viridis low→high
+						</text>
+						<text fg="#666666">engage main (l) · arrows rotate · f: hide</text>
+						<box height={1} />
+						<box id="cfd-field-box" flexGrow={1} flexDirection="column">
+							<text fg="#444444">[GPU pressure surface — kitty graphics required]</text>
 						</box>
-					)}
+					</box>
 				</Show>
+				<KittyCfdField
+					mesh={() => (showField() ? field() : null)}
+					boxId="cfd-field-box"
+					imageId={4700}
+					active={() =>
+						state.activeTab === "cfd" &&
+						showField() &&
+						!!field() &&
+						!isAnyOverlayOpen()
+					}
+					yaw={fieldYaw}
+					pitch={fieldPitch}
+				/>
 			</box>
 		),
 		results: (
@@ -290,6 +384,9 @@ export function CfdTab() {
 				<text fg="#666666">──────────</text>
 				<text>r: run point</text>
 				<text>p: polar sweep</text>
+				<Show when={field()}>
+					<text fg="#00d0ff">f: pressure field</text>
+				</Show>
 				<Show when={status()?.paraviewAvailable}>
 					<text fg="#00d0ff">v: open in ParaView</text>
 				</Show>
