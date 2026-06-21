@@ -88,8 +88,11 @@ async function main() {
 	// This will be restored on exit
 	initTerminalBackgroundSync();
 
-	// Render the app (OpenTUI takes control of stdin here)
-	render(App);
+	// Render the app (OpenTUI takes control of stdin here). useMouse enables the
+	// terminal's mouse reporting so the 3D views (CFD field, VSP model) can be
+	// click-dragged to rotate — see createDragRotate. Cross-platform: any terminal
+	// that reports mouse (kitty, Windows Terminal, WezTerm, xterm, tmux).
+	render(App, { useMouse: true });
 }
 
 /**
