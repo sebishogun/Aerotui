@@ -702,22 +702,107 @@ export function parseSurfaceVtk(text: string, field = "p"): SurfaceField | null 
 	return buildSurfaceField(pts, tris, sc, field);
 }
 
-/** Find a named POINT_DATA VECTOR (FIELD "<name> 3 <nTuples> float"), nP*3 flat. */
-function findPointVector(
-	tok: string[],
-	from: number,
-	field: string,
-	nP: number,
-): Float32Array | undefined {
-	for (let j = from; j < tok.length - 3; j++) {
-		if (tok[j] === field && +tok[j + 1] === 3 && +tok[j + 2] === nP && tok[j + 3] === "float") {
-			let k = j + 4;
-			const v = new Float32Array(nP * 3);
-			for (let p = 0; p < nP * 3; p++) v[p] = +tok[k++];
-			return v;
+/**
+ * Whitespace-delimited number scanner over a VTK string — parses directly into
+ * typed-array arenas with a hand-rolled float parser (no intermediate token array,
+ * no per-number substring), so the multi-MB internal mesh parses in one pass.
+ */
+class Scan {
+	pos = 0;
+	private readonly n: number;
+	constructor(private readonly s: string) {
+		this.n = s.length;
+	}
+	private skipWs(): void {
+		const s = this.s;
+		let p = this.pos;
+		const n = this.n;
+		while (p < n) {
+			const c = s.charCodeAt(p);
+			if (c === 32 || c === 10 || c === 13 || c === 9) p++;
+			else break;
+		}
+		this.pos = p;
+	}
+	/** Next whitespace-delimited word, or "" at end. */
+	word(): string {
+		this.skipWs();
+		const start = this.pos;
+		const s = this.s;
+		let p = start;
+		const n = this.n;
+		while (p < n) {
+			const c = s.charCodeAt(p);
+			if (c === 32 || c === 10 || c === 13 || c === 9) break;
+			p++;
+		}
+		this.pos = p;
+		return s.slice(start, p);
+	}
+	/** Advance past the next word === target; false if the end is hit first. */
+	to(target: string): boolean {
+		for (;;) {
+			this.skipWs();
+			if (this.pos >= this.n) return false;
+			if (this.word() === target) return true;
 		}
 	}
-	return undefined;
+	/** Parse one float (sign, int, fraction, exponent) at the cursor. */
+	float(): number {
+		this.skipWs();
+		const s = this.s;
+		let p = this.pos;
+		const n = this.n;
+		let neg = false;
+		let c = s.charCodeAt(p);
+		if (c === 45) {
+			neg = true;
+			p++;
+		} else if (c === 43) p++;
+		let val = 0;
+		for (; p < n; p++) {
+			c = s.charCodeAt(p);
+			if (c >= 48 && c <= 57) val = val * 10 + (c - 48);
+			else break;
+		}
+		if (c === 46) {
+			p++;
+			let f = 0.1;
+			for (; p < n; p++) {
+				c = s.charCodeAt(p);
+				if (c >= 48 && c <= 57) {
+					val += (c - 48) * f;
+					f *= 0.1;
+				} else break;
+			}
+		}
+		if (c === 101 || c === 69) {
+			p++;
+			let es = 1;
+			c = s.charCodeAt(p);
+			if (c === 45) {
+				es = -1;
+				p++;
+			} else if (c === 43) p++;
+			let e = 0;
+			for (; p < n; p++) {
+				c = s.charCodeAt(p);
+				if (c >= 48 && c <= 57) e = e * 10 + (c - 48);
+				else break;
+			}
+			val *= 10 ** (es * e);
+		}
+		this.pos = p;
+		return neg ? -val : val;
+	}
+	/** Parse one integer. */
+	int(): number {
+		return Math.trunc(this.float());
+	}
+	/** Parse `count` floats into `out` at `off`. */
+	floats(out: Float32Array, count: number, off = 0): void {
+		for (let k = 0; k < count; k++) out[off + k] = this.float();
+	}
 }
 
 /** Raw internal mesh: points + spanwise front-face quads + requested fields. */
@@ -738,25 +823,19 @@ export interface VolumeRaw {
  */
 export function parseVolumeRaw(
 	text: string,
-	want: { vectors?: string[]; scalars?: string[]; all?: boolean } = {},
+	_want: { vectors?: string[]; scalars?: string[]; all?: boolean } = {},
 ): VolumeRaw | null {
-	const tok = text.split(/\s+/).filter(Boolean);
-	let i = 0;
-	const find = (s: string): void => {
-		while (i < tok.length && tok[i] !== s) i++;
-	};
+	const sc = new Scan(text);
 
-	find("POINTS");
-	if (i >= tok.length) return null;
-	const nP = +tok[i + 1];
-	i += 3;
+	if (!sc.to("POINTS")) return null;
+	const nP = sc.int();
+	sc.word(); // "float"
 	const pts = new Float32Array(nP * 3);
-	for (let k = 0; k < nP * 3; k++) pts[k] = +tok[i++];
+	sc.floats(pts, nP * 3);
 
-	find("CELLS");
-	if (i >= tok.length) return null;
-	const nC = +tok[i + 1];
-	i += 3;
+	if (!sc.to("CELLS")) return null;
+	const nC = sc.int();
+	sc.int(); // total connectivity-stream ints (unused)
 	// Each cell is a hex one layer thick in span (y): 4 verts at one y, 4 at the
 	// other. We want the constant-y spanwise face (the true x-z flow-plane quad) —
 	// NOT the first four verts (which mix both span stations → degenerate in x-z).
@@ -764,10 +843,11 @@ export function parseVolumeRaw(
 	const faces = new Int32Array(nC * 4);
 	let nFaces = 0;
 	const cellV: number[] = [];
-	for (let c = 0; c < nC && i < tok.length; c++) {
-		const cnt = +tok[i++];
+	for (let c = 0; c < nC; c++) {
+		const cnt = sc.int();
+		if (cnt <= 0) break;
 		cellV.length = 0;
-		for (let k = 0; k < cnt; k++) cellV.push(+tok[i++]);
+		for (let k = 0; k < cnt; k++) cellV.push(sc.int());
 		if (cnt < 8) continue;
 		let maxY = Number.NEGATIVE_INFINITY;
 		for (const v of cellV) if (pts[v * 3 + 1] > maxY) maxY = pts[v * 3 + 1];
@@ -795,43 +875,24 @@ export function parseVolumeRaw(
 		nFaces++;
 	}
 
-	find("POINT_DATA");
+	// Point fields: scan to POINT_DATA (past CELL_TYPES + any CELL_DATA), then walk
+	// every FIELD array in one pass into typed arrays. All fields are kept so a
+	// colour-by switch never re-parses; callers pick by name.
 	const vectors: Record<string, Float32Array> = {};
 	const scalars: Record<string, Float32Array> = {};
-	if (want.all) {
-		// Walk every POINT_DATA FIELD array sequentially (one pass — caches need all
-		// fields so a colour-by switch never re-parses the multi-MB VTK).
-		let j = i;
-		while (j < tok.length && tok[j] !== "FIELD") j++;
-		if (j < tok.length) {
-			const count = +tok[j + 2];
-			j += 3;
-			for (let f = 0; f < count && j + 3 < tok.length; f++) {
-				const name = tok[j];
-				const comp = +tok[j + 1];
-				const nt = +tok[j + 2];
-				j += 4;
-				if (comp === 1) {
-					const arr = new Float32Array(nt);
-					for (let k = 0; k < nt; k++) arr[k] = +tok[j++];
-					scalars[name] = arr;
-				} else if (comp === 3) {
-					const arr = new Float32Array(nt * 3);
-					for (let k = 0; k < nt * 3; k++) arr[k] = +tok[j++];
-					vectors[name] = arr;
-				} else {
-					j += nt * comp;
-				}
-			}
-		}
-	} else {
-		for (const f of want.vectors ?? []) {
-			const v = findPointVector(tok, i, f, nP);
-			if (v) vectors[f] = v;
-		}
-		for (const f of want.scalars ?? []) {
-			const s = findPointScalar(tok, i, f, nP);
-			if (s) scalars[f] = s;
+	if (sc.to("POINT_DATA") && sc.to("FIELD")) {
+		sc.word(); // "attributes"
+		const count = sc.int();
+		for (let f = 0; f < count; f++) {
+			const name = sc.word();
+			if (!name) break;
+			const comp = sc.int();
+			const nt = sc.int();
+			sc.word(); // "float"
+			const arr = new Float32Array(nt * comp);
+			sc.floats(arr, nt * comp);
+			if (comp === 1) scalars[name] = arr;
+			else if (comp === 3) vectors[name] = arr;
 		}
 	}
 	return { pts, nP, faces: faces.subarray(0, nFaces * 4), nFaces, vectors, scalars };
