@@ -19,10 +19,8 @@ import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
 import {
 	deleteKittyImage,
 	renderAirfoilToBuffer,
-	renderCpVectorsKittyPositioned,
+	renderCpVectorsToBuffer,
 	renderKitty,
-	renderKittyPositioned,
-	renderPlotKittyPositioned,
 	renderPlotToBuffer,
 } from "../../visualization/kitty-airfoil-renderer";
 import {
@@ -34,7 +32,10 @@ import {
 	polarSpecs,
 } from "../../visualization/plot-adapters";
 import { savePlotToProject, spawnImageWindow } from "../../visualization/plot-window";
-import { renderSixel } from "../../visualization/sixel-airfoil-renderer";
+import {
+	renderSixel,
+	rgbaToPositionedGraphics,
+} from "../../visualization/sixel-airfoil-renderer";
 import { AirfoilBrowser } from "../components/AirfoilBrowser";
 import { BLAnalysisPanel } from "../components/BLAnalysisPanel";
 import { computePreviewPlacement } from "../utils/preview-placement";
@@ -177,7 +178,7 @@ function AirfoilPreview() {
 		const shouldUseKittyOverlay =
 			state.activeTab === "airfoils" &&
 			mode === "graphics" &&
-			protocol === "kitty" &&
+			(protocol === "kitty" || protocol === "sixel") &&
 			!!coords &&
 			!isAnyOverlayOpen();
 
@@ -255,55 +256,50 @@ function AirfoilPreview() {
 		const imageHeightPx = Math.max(72, Math.round(contentHeightCells * 20 * sup));
 
 		// View 0 = airfoil (Cp overlaid when present); 1.. = standalone plot views.
-		const overlay =
+		// Render to ONE opaque buffer then emit kitty OR sixel via the shared
+		// dispatcher, so the preview shows identically on Windows/sixel and kitty.
+		const geom = {
+			width: imageWidthPx,
+			height: imageHeightPx,
+			backgroundColor: "#0a0a1a",
+		};
+		const buf =
 			viewIdx === 0
-				? renderKittyPositioned(coords, {
-						row: contentRow,
-						col: contentCol,
-						width: imageWidthPx,
-						height: imageHeightPx,
-						cols: contentWidthCells,
-						rows: contentHeightCells,
+				? renderAirfoilToBuffer(coords, {
+						...geom,
 						showChord: true,
 						lineColor: "#00ff88",
 						chordColor: "#444444",
-						backgroundColor: "#0a0a1a",
 						lineWidth: 3,
 						interpolationPoints: 1200,
 						// When a Cp distribution is available, overlay it on the airfoil
 						// (XFOIL CPx-style) so the pressure on the section reads in one image.
 						cp: state.currentCp ?? undefined,
-						imageId: AIRFOIL_PREVIEW_IMAGE_ID,
-						zIndex: 10,
 					})
 				: specs[viewIdx - 1].id === "cp-vectors" && state.currentCp
-					? renderCpVectorsKittyPositioned(coords, state.currentCp, {
-							row: contentRow,
-							col: contentCol,
-							width: imageWidthPx,
-							height: imageHeightPx,
-							cols: contentWidthCells,
-							rows: contentHeightCells,
-							backgroundColor: "#0a0a1a",
-							imageId: AIRFOIL_PREVIEW_IMAGE_ID,
-							zIndex: 10,
-						})
-					: renderPlotKittyPositioned(specs[viewIdx - 1].series, {
-						row: contentRow,
-						col: contentCol,
-						width: imageWidthPx,
-						height: imageHeightPx,
-						cols: contentWidthCells,
-						rows: contentHeightCells,
-						backgroundColor: "#0a0a1a",
-						...specs[viewIdx - 1].opts,
-						// Show the section under each plot too, like the Analysis tab.
-						airfoil: coords,
-						imageId: AIRFOIL_PREVIEW_IMAGE_ID,
-						zIndex: 10,
-					});
+					? renderCpVectorsToBuffer(coords, state.currentCp, geom)
+					: renderPlotToBuffer(specs[viewIdx - 1].series, {
+							...geom,
+							...specs[viewIdx - 1].opts,
+							// Show the section under each plot too, like the Analysis tab.
+							airfoil: coords,
+						});
+		const proto = protocol as "kitty" | "sixel";
+		const overlay = rgbaToPositionedGraphics(
+			buf,
+			proto,
+			contentRow,
+			contentCol,
+			{
+				cols: contentWidthCells,
+				rows: contentHeightCells,
+				zIndex: 10,
+				imageId: AIRFOIL_PREVIEW_IMAGE_ID,
+			},
+		);
 
-		const preDelete = deleteKittyImage(AIRFOIL_PREVIEW_IMAGE_ID);
+		const preDelete =
+			proto === "kitty" ? deleteKittyImage(AIRFOIL_PREVIEW_IMAGE_ID) : "";
 		if (kittyWriteTimer) {
 			clearTimeout(kittyWriteTimer);
 		}
@@ -314,7 +310,8 @@ function AirfoilPreview() {
 			writeTerminalRaw(renderer, preDelete + overlay);
 		}, 16);
 
-		activeKittyPreviewImageId = AIRFOIL_PREVIEW_IMAGE_ID;
+		activeKittyPreviewImageId =
+			proto === "kitty" ? AIRFOIL_PREVIEW_IMAGE_ID : null;
 	});
 
 	onCleanup(() => {
@@ -408,11 +405,12 @@ function AirfoilPreview() {
 		const mode = displayState.mode;
 		const textSize = previewTextSize();
 
-		// In kitty graphics mode the preview box is left blank and painted by the
-		// position-anchored Kitty overlay below (renderKittyPositioned, sized in
-		// cells so it fills the box). Other protocols fall back to braille text.
+		// In kitty/sixel graphics mode the preview box is left blank and painted by
+		// the position-anchored image overlay below (sized in cells so it fills the
+		// box). Any other protocol falls back to braille text.
 		if (mode === "graphics") {
-			if (getProtocol() === "kitty") {
+			const proto = getProtocol();
+			if (proto === "kitty" || proto === "sixel") {
 				return Array.from({ length: textSize.height }, () => " ");
 			}
 

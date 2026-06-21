@@ -53,10 +53,11 @@ import { isTutorialActive, tutorialState } from "../../tutorials/store";
 import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
 import {
 	deleteKittyImage,
-	renderKittyComparison,
-	renderKittyPositioned,
-	renderPlotKittyPositioned,
+	renderAirfoilToBuffer,
+	renderComparisonToBuffer,
+	renderPlotToBuffer,
 } from "../../visualization/kitty-airfoil-renderer";
+import { rgbaToPositionedGraphics } from "../../visualization/sixel-airfoil-renderer";
 import { inverseCpSpec } from "../../visualization/plot-adapters";
 import { detectFromEnvSync } from "../../visualization/terminal-graphics-detect";
 import { getLoadedAirfoils } from "../components/AirfoilBrowser";
@@ -1953,7 +1954,7 @@ function DesignPreviewPanel(props: {
 		const shouldUseKittyOverlay =
 			state.activeTab === "design" &&
 			isGraphicsMode &&
-			protocol === "kitty" &&
+			(protocol === "kitty" || protocol === "sixel") &&
 			!isAnyOverlayOpen();
 
 		if (!shouldUseKittyOverlay) {
@@ -2016,68 +2017,42 @@ function DesignPreviewPanel(props: {
 		const imageHeightPx = Math.max(72, contentHeightCells * 20);
 
 		const imageId = DESIGN_PREVIEW_IMAGE_ID;
-		const preDelete =
-			activeKittyPreviewImageId !== null
-				? deleteKittyImage(activeKittyPreviewImageId)
-				: "";
+		const proto = protocol as "kitty" | "sixel";
+		const geom = {
+			width: imageWidthPx,
+			height: imageHeightPx,
+			backgroundColor: "#0a0a1a",
+		};
 
-		let overlay: string | null = null;
+		// Render the active view to ONE opaque buffer, then emit kitty OR sixel via
+		// the shared dispatcher — so compare/modify/inverse/preview all show on
+		// Windows/sixel terminals exactly as they do on kitty.
+		let buf: ReturnType<typeof renderAirfoilToBuffer> | null = null;
 
 		if (
 			props.mode === "compare" &&
 			props.compareAirfoil1?.coordinates &&
 			props.compareAirfoil2?.coordinates
 		) {
-			overlay = renderKittyComparison(
+			buf = renderComparisonToBuffer(
 				props.compareAirfoil1.coordinates,
 				props.compareAirfoil2.coordinates,
-				{
-					width: imageWidthPx,
-					height: imageHeightPx,
-					cols: contentWidthCells,
-					rows: contentHeightCells,
-					backgroundColor: "#0a0a1a",
-					lineWidth: 3,
-					interpolationPoints: 1200,
-					imageId,
-					zIndex: 10,
-				},
+				{ ...geom, lineWidth: 3, interpolationPoints: 1200 },
 			);
 		} else if (
 			props.mode === "modify" &&
 			props.originalAirfoil?.coordinates &&
 			props.modifiedAirfoil?.coordinates
 		) {
-			overlay = renderKittyComparison(
+			buf = renderComparisonToBuffer(
 				props.originalAirfoil.coordinates,
 				props.modifiedAirfoil.coordinates,
-				{
-					width: imageWidthPx,
-					height: imageHeightPx,
-					cols: contentWidthCells,
-					rows: contentHeightCells,
-					backgroundColor: "#0a0a1a",
-					lineWidth: 3,
-					interpolationPoints: 1200,
-					imageId,
-					zIndex: 10,
-				},
+				{ ...geom, lineWidth: 3, interpolationPoints: 1200 },
 			);
 		} else if (props.mode === "inverse" && props.inverseResult) {
 			// Inverse design: show the target-vs-achieved Cp comparison.
 			const spec = inverseCpSpec(props.inverseResult);
-			overlay = renderPlotKittyPositioned(spec.series, {
-				row: contentRow,
-				col: contentCol,
-				width: imageWidthPx,
-				height: imageHeightPx,
-				cols: contentWidthCells,
-				rows: contentHeightCells,
-				backgroundColor: "#0a0a1a",
-				...spec.opts,
-				imageId,
-				zIndex: 10,
-			});
+			buf = renderPlotToBuffer(spec.series, { ...geom, ...spec.opts });
 		} else {
 			const coords =
 				(props.mode === "naca" ? props.nacaPreview?.coordinates : null) ??
@@ -2087,32 +2062,30 @@ function DesignPreviewPanel(props: {
 				null;
 
 			if (coords) {
-				overlay = renderKittyPositioned(coords, {
-					row: contentRow,
-					col: contentCol,
-					width: imageWidthPx,
-					height: imageHeightPx,
-					cols: contentWidthCells,
-					rows: contentHeightCells,
+				buf = renderAirfoilToBuffer(coords, {
+					...geom,
 					showChord: true,
 					lineColor: "#00ff88",
 					chordColor: "#444444",
-					backgroundColor: "#0a0a1a",
 					lineWidth: 3,
 					interpolationPoints: 1200,
-					imageId,
-					zIndex: 10,
 				});
 			}
 		}
 
-		if (overlay) {
-			const positionPrefix = `\x1b[s\x1b[${contentRow};${contentCol}H`;
-			const positionSuffix = "\x1b[u";
-			overlay = overlay.startsWith("\x1b[s")
-				? overlay
-				: `${positionPrefix}${overlay}${positionSuffix}`;
-		}
+		const overlay = buf
+			? rgbaToPositionedGraphics(buf, proto, contentRow, contentCol, {
+					cols: contentWidthCells,
+					rows: contentHeightCells,
+					zIndex: 10,
+					imageId,
+				})
+			: null;
+
+		const preDelete =
+			proto === "kitty" && activeKittyPreviewImageId !== null
+				? deleteKittyImage(activeKittyPreviewImageId)
+				: "";
 
 		if (kittyWriteTimer) {
 			clearTimeout(kittyWriteTimer);
@@ -2121,7 +2094,7 @@ function DesignPreviewPanel(props: {
 			writeTerminalRaw(renderer, preDelete + (overlay ?? ""));
 		}, 16);
 
-		activeKittyPreviewImageId = overlay ? imageId : null;
+		activeKittyPreviewImageId = overlay && proto === "kitty" ? imageId : null;
 	});
 
 	onCleanup(() => {
@@ -2700,8 +2673,13 @@ export function DesignTab() {
 		null,
 	);
 	const [editing, setEditing] = createSignal(false);
-	// Default to Kitty graphics when the terminal supports it, otherwise line
-	const defaultDesignDisplay: DisplayMode = detectFromEnvSync() === "kitty" ? "graphics" : "line";
+	// Default to image graphics when the terminal supports them (kitty OR sixel,
+	// the Windows Terminal default), otherwise line.
+	const detectedDesignProtocol = detectFromEnvSync();
+	const defaultDesignDisplay: DisplayMode =
+		detectedDesignProtocol === "kitty" || detectedDesignProtocol === "sixel"
+			? "graphics"
+			: "line";
 	const [displayMode, setDisplayMode] = createSignal<DisplayMode>(defaultDesignDisplay);
 
 	const [nacaInput, setNacaInput] = createSignal("");

@@ -1195,11 +1195,15 @@ export function renderCpVectorsKittyPositioned(
 /**
  * Render airfoil comparison as Kitty graphics
  */
-export function renderKittyComparison(
+/**
+ * Render two overlaid airfoils (original dim, modified bright) to a pixel buffer —
+ * the protocol-agnostic core shared by the kitty comparison and the sixel path.
+ */
+export function renderComparisonToBuffer(
 	original: AirfoilCoordinates,
 	modified: AirfoilCoordinates,
 	options: KittyRenderOptions = {},
-): string {
+): PixelBuffer {
 	const {
 		width = 400,
 		height = 150,
@@ -1207,11 +1211,6 @@ export function renderKittyComparison(
 		backgroundColor = "#0a0a1a",
 		lineWidth = 2,
 		interpolationPoints = 1200,
-		imageId,
-		placementId,
-		zIndex,
-		cols,
-		rows,
 	} = options;
 
 	const buf = new PixelBuffer(width, height);
@@ -1273,7 +1272,27 @@ export function renderKittyComparison(
 		drawLineAA(buf, x0, y0, x1, y1, 0, 255, 136, lineWidth);
 	}
 
-	return encodeKittyGraphics(buf.data, buf.width, buf.height, imageId, placementId, zIndex, cols, rows);
+	return buf;
+}
+
+/** Positioned/placeholder kitty image of two overlaid airfoils (compare/modify). */
+export function renderKittyComparison(
+	original: AirfoilCoordinates,
+	modified: AirfoilCoordinates,
+	options: KittyRenderOptions = {},
+): string {
+	const { imageId, placementId, zIndex, cols, rows } = options;
+	const buf = renderComparisonToBuffer(original, modified, options);
+	return encodeKittyGraphics(
+		buf.data,
+		buf.width,
+		buf.height,
+		imageId,
+		placementId,
+		zIndex,
+		cols,
+		rows,
+	);
 }
 
 // =============================================================================

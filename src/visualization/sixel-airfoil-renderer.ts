@@ -8,6 +8,7 @@
 import { image2sixel } from "sixel";
 import type { AirfoilCoordinates } from "../core/types";
 import { interpolateArcLength } from "./airfoil-interpolation";
+import { rgbaToPositionedKitty } from "./kitty-airfoil-renderer";
 
 // =============================================================================
 // Types
@@ -385,6 +386,33 @@ export function rgbaToPositionedSixel(
 	const data = image.data instanceof Uint8Array ? image.data : new Uint8Array(image.data);
 	const sixel = image2sixel(data, image.width, image.height, opts.maxColors ?? 255, 0);
 	return `\x1b[s\x1b[${row};${col}H${sixel}\x1b[u`;
+}
+
+/**
+ * Protocol-agnostic positioned image: emits a kitty OR sixel graphic from the same
+ * opaque RGBA buffer, so every in-terminal view renders identically on kitty
+ * terminals AND sixel terminals (Windows Terminal 1.22+, Konsole, WezTerm, xterm,
+ * VS Code). Composite any overlays into the buffer first — sixel has no z-index.
+ *
+ * `cols`/`rows`/`zIndex`/`imageId` apply to kitty only; on sixel the image is placed
+ * 1:1 at row/col and a later cell repaint over the region erases it (no image ids).
+ */
+export function rgbaToPositionedGraphics(
+	image: { data: Uint8Array | Uint8ClampedArray; width: number; height: number },
+	protocol: "kitty" | "sixel",
+	row: number,
+	col: number,
+	opts: {
+		cols?: number;
+		rows?: number;
+		zIndex?: number;
+		imageId?: number;
+		maxColors?: number;
+	} = {},
+): string {
+	return protocol === "sixel"
+		? rgbaToPositionedSixel(image, row, col, { maxColors: opts.maxColors })
+		: rgbaToPositionedKitty(image, row, col, opts);
 }
 
 /**

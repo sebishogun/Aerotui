@@ -59,6 +59,24 @@ learning resources.
 
 ## Screenshots
 
+### CFD — OpenFOAM Flow Field in the Terminal
+
+The in-terminal equivalent of ParaView's coloured-field view: the OpenFOAM
+pressure field, velocity glyphs, and streamlines composited into one image and
+painted via the terminal's own graphics protocol (kitty **or** sixel). The
+solver conditions — α, freestream Mach, turbulence model, intensity, iterations —
+are editable right in the conditions panel.
+
+![CFD flow-plane pressure field with velocity glyphs and streamlines](docs/assets/screenshots/cfd-field-streamlines-glyphs.png)
+
+### VSP — 3D Model in the Terminal
+
+OpenVSP geometry rendered in the centre panel — wireframe and solid-shaded,
+rotatable in place. Renders on kitty and sixel terminals, with a braille fallback
+everywhere else.
+
+![VSP 3D solid-shaded model rendered in the terminal](docs/assets/screenshots/vsp-3d-solid.png)
+
 ### Airfoils Browser + Kitty Preview
 
 ![Airfoils browser and real-time Kitty-rendered airfoil preview](docs/assets/screenshots/airfoils-browser-kitty.png)
