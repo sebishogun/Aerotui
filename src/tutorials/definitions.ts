@@ -32,7 +32,7 @@ export const welcomeTour: Tutorial = {
 		{
 			id: "welcome-tabs",
 			title: "Tab Navigation",
-			instruction: "Use number keys 1-6 to switch tabs: Airfoils, Analysis, Design, Vault, Git, Chat. Or use Tab/Shift+Tab.",
+			instruction: "Use number keys 1-8 to switch tabs: Airfoils, Analysis, Design, Vault, VSP, Git, Chat, CFD. Or use Tab/Shift+Tab.",
 			hints: ["Try pressing '2' to go to Analysis tab"],
 			targetTab: "analysis",
 			trigger: { type: "navigation", tab: "analysis" },
@@ -40,8 +40,8 @@ export const welcomeTour: Tutorial = {
 		{
 			id: "welcome-help",
 			title: "Getting Help",
-			instruction: "Press '?' anytime to see all keyboard shortcuts. Press 'Ctrl+S' for settings.",
-			hints: ["Press '?' to see the help overlay"],
+			instruction: "Press '?' anytime for the keybindings, and 'i' for the panel guide — a plain-language overview of whatever tab you're on (what it is, the tool behind it, how to use it). Press 'Ctrl+S' for settings.",
+			hints: ["Press '?' for keys, 'i' for the guide", "The full docs live in docs/guides/"],
 			trigger: { type: "key", key: "?" },
 		},
 		{
@@ -319,6 +319,125 @@ export const xfoilGraphics: Tutorial = {
 };
 
 // =============================================================================
+// CFD & the Flow-Field Viewer (OpenFOAM)
+// =============================================================================
+
+export const cfdViewer: Tutorial = {
+	id: "cfd-viewer",
+	name: "CFD & the Flow-Field Viewer",
+	description: "Run OpenFOAM and explore the flow field in the terminal",
+	duration: "8 min",
+	prerequisites: ["understanding-polars"],
+	steps: [
+		{
+			id: "cfd-intro",
+			title: "What CFD Buys You",
+			instruction:
+				"NeuralFoil (~1 ms) and XFOIL (~0.1 s) MODEL the flow. OpenFOAM SIMULATES it — it solves the Navier-Stokes equations over a mesh of ~16,000 cells, so it resolves separation, stall, and the wake that the cheaper tools can only approximate. The price is minutes per point. That's physics, not slow code.",
+			hints: ["Use CFD to confirm the hard cases, not to explore"],
+			trigger: { type: "manual" },
+		},
+		{
+			id: "cfd-tab",
+			title: "The CFD Tab",
+			instruction: "Press '8' to open the CFD tab. It needs an OpenFOAM install detected on your system (it says so at the top); if it's missing, see openfoam.org.",
+			targetTab: "cfd",
+			trigger: { type: "navigation", tab: "cfd" },
+		},
+		{
+			id: "cfd-run",
+			title: "Run a Solve",
+			instruction:
+				"Press 'r' to run one point. The TUI suspends and the solver log streams live so you watch the residuals fall; it resumes with Cl/Cd/Cm and a convergence sparkline. (This takes ~1-2 minutes — press Enter here to keep reading.)",
+			hints: ["'p' runs an alpha-sweep that overlays on the Analysis-tab polars"],
+			trigger: { type: "manual" },
+		},
+		{
+			id: "cfd-field",
+			title: "See the Field — in the Terminal",
+			instruction:
+				"After a solve, press 'f' to cycle the in-terminal field view: SURFACE (the field painted on the airfoil) then VOLUME (the flow-plane contour AROUND it — the iconic CFD picture: stagnation, suction, wake). It's GPU-rendered (WebGPU) and pushed to the terminal via kitty/sixel.",
+			hints: ["Engage the centre panel and the arrows rotate the view"],
+			targetPanel: "main",
+			trigger: { type: "manual" },
+		},
+		{
+			id: "cfd-colorby",
+			title: "Colour by Any Field",
+			instruction:
+				"Press Shift+F to cycle which quantity colours the view: pressure, velocity, Mach — whatever the case computed. Velocity, for instance, shows the freestream accelerating over the suction side (that acceleration IS the lift).",
+			trigger: { type: "manual" },
+		},
+		{
+			id: "cfd-glyphs-streams",
+			title: "Glyphs & Streamlines",
+			instruction:
+				"On the flow view, 'g' overlays velocity GLYPHS (arrows showing direction + speed) and 's' overlays STREAMLINES (the paths fluid follows — watch them bunch over the top). These are ParaView's Glyph and StreamTracer filters, in your terminal. They compose.",
+			hints: ["Both overlay the volume/flow view"],
+			trigger: { type: "manual" },
+		},
+		{
+			id: "cfd-load",
+			title: "Load Any Result",
+			instruction:
+				"You don't have to run the solve here. ':foam <case-dir-or-.foam>' loads ANY external OpenFOAM case — it inspects the fields and drops you into the viewer. AeroTUI becomes a lightweight in-terminal post-processor for CFD you ran elsewhere.",
+			hints: ["'v' opens the case in the full desktop ParaView when you want it"],
+			trigger: { type: "manual" },
+		},
+		{
+			id: "cfd-done",
+			title: "CFD Explorer!",
+			instruction:
+				"You can now run and SEE high-fidelity CFD without leaving the terminal. For the deep version — what RANS and kOmegaSST mean, the fidelity ladder, why the solvers are C++ — read docs/guides/TOOLS.md (press 'i' on this tab for the quick version).",
+			trigger: { type: "manual" },
+		},
+	],
+};
+
+// =============================================================================
+// 3D Geometry with OpenVSP
+// =============================================================================
+
+export const vspBasics: Tutorial = {
+	id: "vsp-basics",
+	name: "3D Geometry with OpenVSP",
+	description: "Put your airfoil on a 3D wing and view it in the terminal",
+	duration: "5 min",
+	prerequisites: ["first-analysis"],
+	steps: [
+		{
+			id: "vsp-intro",
+			title: "From 2D Section to 3D Wing",
+			instruction:
+				"An airfoil is a 2D slice; a real wing is 3D. OpenVSP (NASA's parametric aircraft-geometry tool, C++) builds the wing — span, sweep, dihedral, twist, an airfoil at each station — and VSPAERO computes its 3D flow, including INDUCED drag (the drag of making lift with a finite wing, which doesn't exist in 2D).",
+			trigger: { type: "manual" },
+		},
+		{
+			id: "vsp-tab",
+			title: "The VSP Tab",
+			instruction: "Press '5' to open the VSP tab. The status panel shows whether OpenVSP is available; the GUI binary is often missing (the Python wheel ships the API + solvers, not the GUI) — which is exactly why the in-terminal 3D view exists.",
+			targetTab: "vsp",
+			trigger: { type: "navigation", tab: "vsp" },
+		},
+		{
+			id: "vsp-view",
+			title: "The In-Terminal 3D View",
+			instruction:
+				"Engage the centre panel and the arrows rotate the model. Press 's' to toggle wireframe ↔ solid-shaded — the solid view uses the same GPU pipeline (WebGPU → kitty/sixel) as the CFD field viewer, so dense models rotate smoothly.",
+			targetPanel: "main",
+			trigger: { type: "manual" },
+		},
+		{
+			id: "vsp-done",
+			title: "3D Ready!",
+			instruction:
+				"You can now take a 2D section into 3D. For the full story on OpenVSP, VSPAERO, and induced drag, read docs/guides/TOOLS.md (or press 'i' on this tab).",
+			trigger: { type: "manual" },
+		},
+	],
+};
+
+// =============================================================================
 // All Tutorials
 // =============================================================================
 
@@ -328,6 +447,8 @@ export const ALL_TUTORIALS: Tutorial[] = [
 	understandingPolars,
 	designBasics,
 	xfoilGraphics,
+	cfdViewer,
+	vspBasics,
 ];
 
 export function getTutorialById(id: string): Tutorial | undefined {
