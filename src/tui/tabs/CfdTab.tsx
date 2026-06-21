@@ -9,7 +9,7 @@
  */
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard, useRenderer } from "@opentui/solid";
-import { Show, createMemo, createSignal, onMount } from "solid-js";
+import { For, Show, batch, createEffect, createMemo, createSignal, onMount } from "solid-js";
 import {
 	type FoamResult,
 	type OpenFOAMStatus,
@@ -32,6 +32,21 @@ import {
 	state,
 } from "../stores/appStore";
 
+/** viridis-ish colormap matching the GPU shader's 3-stop ramp, for the legend bar. */
+function viridisHex(t: number): string {
+	const x = Math.max(0, Math.min(1, t));
+	const c0 = [0.27, 0.0, 0.33];
+	const c1 = [0.13, 0.57, 0.55];
+	const c2 = [0.99, 0.91, 0.14];
+	const mix = (a: number[], b: number[], u: number) => a.map((v, i) => v + (b[i] - v) * u);
+	const c = x < 0.5 ? mix(c0, c1, x * 2) : mix(c1, c2, (x - 0.5) * 2);
+	return `#${c.map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("")}`;
+}
+const COLORBAR_N = 22;
+/** Which scalar colours the field view, and its display units. */
+const FIELDS = ["p", "U", "Ma"] as const;
+const FIELD_UNITS: Record<string, string> = { p: "Pa", U: "m/s", Ma: "" };
+
 export function CfdTab() {
 	const renderer = useRenderer();
 	const [status, setStatus] = createSignal<OpenFOAMStatus | null>(null);
@@ -40,67 +55,79 @@ export function CfdTab() {
 	const [running, setRunning] = createSignal(false);
 	const [result, setResult] = createSignal<FoamResult | null>(null);
 
-	// In-terminal GPU pressure-field views — ParaView parity in the terminal. `f`
-	// cycles none → surface (pressure ON the airfoil) → volume (the flow-plane
-	// contour AROUND it) → none. Each mesh is extracted lazily + cached.
+	// In-terminal GPU field views — ParaView parity in the terminal. `f` cycles
+	// none → surface (field ON the airfoil) → volume (the flow-plane contour AROUND
+	// it) → none; Shift+F cycles which scalar colours it (p → U → Ma). The mesh is
+	// (re)extracted whenever the mode/field/case changes — never on rotation.
 	const [fieldMode, setFieldMode] = createSignal<"none" | "surface" | "volume">("none");
-	const [surfaceField, setSurfaceField] = createSignal<SurfaceField | null>(null);
-	const [volumeField, setVolumeField] = createSignal<SurfaceField | null>(null);
+	const [fieldName, setFieldName] = createSignal<string>("p");
+	const [activeField, setActiveField] = createSignal<SurfaceField | null>(null);
 	const [fieldYaw, setFieldYaw] = createSignal(0.15);
 	const [fieldPitch, setFieldPitch] = createSignal(-1.35);
-
-	const activeField = (): SurfaceField | null =>
-		fieldMode() === "surface"
-			? surfaceField()
-			: fieldMode() === "volume"
-				? volumeField()
-				: null;
 
 	onMount(() => setStatus(detectOpenFOAM()));
 
 	const re = () => state.analysisSettings.Re;
 
-	// Show a field view, lazily extracting + caching its mesh. Surface defaults to
-	// the airfoil-profile angle (look along span, slight tilt); volume to the
-	// flow-plane (straight down the span), matching ParaView's contour view.
-	const showMode = (mode: "surface" | "volume") => {
+	// (Re)extract the active mesh on mode/field/case change — async + race-guarded
+	// so a slow extract can't clobber a newer one. Rotation doesn't read these.
+	let extractToken = 0;
+	createEffect(() => {
+		const mode = fieldMode();
+		const fn = fieldName();
 		const r = result();
-		if (!r) {
-			setStatusMessage("Run a solve first — f then shows the pressure field");
+		const token = ++extractToken;
+		if (mode === "none" || !r) {
+			setActiveField(null);
 			return;
 		}
-		setFieldMode(mode);
-		if (mode === "surface") {
+		setActiveField(null); // loading fallback while it extracts
+		const job =
+			mode === "surface"
+				? extractSurfaceField(r.caseDir, fn)
+				: extractVolumeField(r.caseDir, fn);
+		job
+			.then((f) => {
+				if (token === extractToken) setActiveField(f);
+			})
+			.catch(() => {
+				if (token === extractToken) setActiveField(null);
+			});
+	});
+
+	// `f` cycles the view (none → surface → volume), setting the camera per mode.
+	const cycleField = () => {
+		if (!result()) {
+			setStatusMessage("Run a solve first — f then shows the field");
+			return;
+		}
+		const next =
+			fieldMode() === "none" ? "surface" : fieldMode() === "surface" ? "volume" : "none";
+		setFieldMode(next);
+		if (next === "surface") {
 			setFieldYaw(0.15);
 			setFieldPitch(-1.35);
-			if (!surfaceField()) {
-				extractSurfaceField(r.caseDir, "p")
-					.then(setSurfaceField)
-					.catch(() => setSurfaceField(null));
-			}
-			setStatusMessage("Surface pressure — engage main + arrows rotate · f: flow field");
-		} else {
+			setStatusMessage("Surface field — engage main + arrows rotate · Shift+F: field · f: flow");
+		} else if (next === "volume") {
 			setFieldYaw(0);
 			setFieldPitch(-1.5708);
-			if (!volumeField()) {
-				extractVolumeField(r.caseDir, "p")
-					.then(setVolumeField)
-					.catch(() => setVolumeField(null));
-			}
-			setStatusMessage("Flow-plane pressure field — engage main + arrows rotate · f: hide");
-		}
-	};
-
-	// `f` cycles none → surface → volume → none.
-	const cycleField = () => {
-		const m = fieldMode();
-		if (m === "none") showMode("surface");
-		else if (m === "surface") showMode("volume");
-		else {
-			setFieldMode("none");
+			setStatusMessage("Flow-plane field — engage main + arrows rotate · Shift+F: field · f: hide");
+		} else {
 			setStatusMessage("Field view hidden");
 		}
 	};
+
+	// Shift+F cycles which scalar colours the view (pressure → velocity → Mach).
+	const cycleColorField = () => {
+		if (fieldMode() === "none") return;
+		const i = FIELDS.indexOf(fieldName() as (typeof FIELDS)[number]);
+		const next = FIELDS[(i + 1) % FIELDS.length];
+		setFieldName(next);
+		setStatusMessage(`Colouring by ${next}${FIELD_UNITS[next] ? ` (${FIELD_UNITS[next]})` : ""}`);
+	};
+
+	// Decimal places for a field's value range (Mach is small; p/U large).
+	const fieldDp = (): number => (fieldName() === "Ma" ? 3 : fieldName() === "U" ? 1 : 0);
 
 	// The airfoil to mesh: the selected one (its coords), or NACA 0012 (bundled mesh).
 	const airfoilName = () => state.selectedAirfoil?.name ?? "NACA 0012";
@@ -136,14 +163,18 @@ export function CfdTab() {
 			},
 		})
 			.then((r) => {
-				setResult(r);
-				// New case → drop any cached fields, then auto-show the surface pressure.
-				setSurfaceField(null);
-				setVolumeField(null);
+				// New case → auto-show the surface pressure at the profile angle. One
+				// batch so the re-extract effect fires once for the final state.
+				batch(() => {
+					setResult(r);
+					setFieldName("p");
+					setFieldMode("surface");
+					setFieldYaw(0.15);
+					setFieldPitch(-1.35);
+				});
 				setStatusMessage(
 					`CFD done — CL=${r.Cl.toFixed(3)} CD=${r.Cd.toFixed(4)} L/D=${(r.Cl / r.Cd).toFixed(1)}`,
 				);
-				showMode("surface"); // extract + show the pressure field in the terminal
 			})
 			.catch((e) => {
 				setStatusMessage(`CFD failed: ${e instanceof Error ? e.message : e}`);
@@ -244,9 +275,10 @@ export function CfdTab() {
 			setStatusMessage(res.ok ? "Opening the case in ParaView…" : `ParaView: ${res.error}`);
 			return;
 		}
-		// `f` cycles the in-terminal pressure-field views (surface → flow field).
+		// `f` cycles the view (surface → flow field); Shift+F cycles the coloured field.
 		if (key.name === "f" && !key.ctrl) {
-			cycleField();
+			if (key.shift) cycleColorField();
+			else cycleField();
 			return;
 		}
 
@@ -387,17 +419,24 @@ export function CfdTab() {
 				>
 					<box flexDirection="column" flexGrow={1}>
 						<text fg="#888888">
-							{fieldMode() === "surface" ? "Surface pressure" : "Flow-plane pressure"} ·
-							p ∈ [{activeField()?.range[0].toFixed(0)},{" "}
-							{activeField()?.range[1].toFixed(0)}] Pa · viridis low→high
+							{fieldMode() === "surface" ? "Surface" : "Flow-plane"} {fieldName()}
+							{FIELD_UNITS[fieldName()] ? ` (${FIELD_UNITS[fieldName()]})` : ""}
 						</text>
+						{/* viridis colourbar: low → high, with the value range. */}
+						<box flexDirection="row">
+							<text fg="#666666">{activeField()?.range[0].toFixed(fieldDp())} </text>
+							<For each={Array.from({ length: COLORBAR_N })}>
+								{(_, i) => <text fg={viridisHex(i() / (COLORBAR_N - 1))}>█</text>}
+							</For>
+							<text fg="#666666"> {activeField()?.range[1].toFixed(fieldDp())}</text>
+						</box>
 						<text fg="#666666">
-							engage main (l) · arrows rotate · f:{" "}
+							engage main (l) · arrows rotate · Shift+F: field · f:{" "}
 							{fieldMode() === "surface" ? "flow field" : "hide"}
 						</text>
 						<box height={1} />
 						<box id="cfd-field-box" flexGrow={1} flexDirection="column">
-							<text fg="#444444">[GPU pressure field — kitty graphics required]</text>
+							<text fg="#444444">[GPU {fieldName()} field — kitty graphics required]</text>
 						</box>
 					</box>
 				</Show>
@@ -424,6 +463,7 @@ export function CfdTab() {
 				<text>p: polar sweep</text>
 				<Show when={result()}>
 					<text fg="#00d0ff">f: field (surf/flow)</text>
+					<text fg="#00d0ff">Shift+F: p/U/Ma</text>
 				</Show>
 				<Show when={status()?.paraviewAvailable}>
 					<text fg="#00d0ff">v: open in ParaView</text>
