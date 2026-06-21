@@ -16,6 +16,7 @@ import {
 	type SurfaceField,
 	detectOpenFOAM,
 	extractSurfaceField,
+	extractStreamlines,
 	extractVelocityGlyphs,
 	extractVolumeField,
 	openInParaView,
@@ -117,6 +118,19 @@ export function CfdTab() {
 			.catch(() => setGlyphMesh(null));
 	});
 
+	// Streamline overlay (ParaView's StreamTracer): inlet-rake traces coloured by
+	// speed. Same lazy-extract + shared-camera overlay pattern as the glyphs.
+	const [streamMesh, setStreamMesh] = createSignal<VizMesh | null>(null);
+	const [showStreams, setShowStreams] = createSignal(false);
+	createEffect(() => {
+		if (!showStreams() || streamMesh()) return;
+		const r = result();
+		if (!r) return;
+		extractStreamlines(r.caseDir)
+			.then(setStreamMesh)
+			.catch(() => setStreamMesh(null));
+	});
+
 	// `f` cycles the view (none → surface → volume), setting the camera per mode.
 	const cycleField = () => {
 		if (!result()) {
@@ -193,7 +207,8 @@ export function CfdTab() {
 					setFieldMode("surface");
 					setFieldYaw(0.15);
 					setFieldPitch(-1.35);
-					setGlyphMesh(null); // new case → drop the cached overlay
+					setGlyphMesh(null); // new case → drop the cached overlays
+					setStreamMesh(null);
 				});
 				setStatusMessage(
 					`CFD done — CL=${r.Cl.toFixed(3)} CD=${r.Cd.toFixed(4)} L/D=${(r.Cl / r.Cd).toFixed(1)}`,
@@ -304,12 +319,20 @@ export function CfdTab() {
 			else cycleField();
 			return;
 		}
-		// `g` toggles the vector-glyph overlay (flow view only).
+		// `g` glyphs, `s` streamlines — both overlay the flow view.
 		if (key.name === "g" && !key.ctrl) {
 			if (fieldMode() !== "volume") {
 				setStatusMessage("Glyphs overlay the flow field — press f to the flow view first");
 			} else {
-				setShowGlyphs((s) => !s);
+				setShowGlyphs((v) => !v);
+			}
+			return;
+		}
+		if (key.name === "s" && !key.ctrl) {
+			if (fieldMode() !== "volume") {
+				setStatusMessage("Streamlines overlay the flow field — press f to the flow view first");
+			} else {
+				setShowStreams((v) => !v);
 			}
 			return;
 		}
@@ -467,7 +490,8 @@ export function CfdTab() {
 							{fieldMode() === "surface" ? "flow field" : "hide"}
 							<Show when={fieldMode() === "volume"}>
 								{" "}
-								· g: glyphs {showGlyphs() ? "✓" : ""}
+								· g: glyphs {showGlyphs() ? "✓" : ""} · s: streams{" "}
+								{showStreams() ? "✓" : ""}
 							</Show>
 						</text>
 						<box height={1} />
@@ -512,6 +536,25 @@ export function CfdTab() {
 					yaw={fieldYaw}
 					pitch={fieldPitch}
 				/>
+				{/* Streamline overlay — speed-coloured ribbons over the flow field. */}
+				<KittyMeshImage
+					mesh={() =>
+						showStreams() && fieldMode() === "volume" ? streamMesh() : null
+					}
+					boxId="cfd-field-box"
+					imageId={4702}
+					active={() =>
+						state.activeTab === "cfd" &&
+						fieldMode() === "volume" &&
+						showStreams() &&
+						!!streamMesh() &&
+						!isAnyOverlayOpen()
+					}
+					transparent
+					fitBounds={fieldBounds}
+					yaw={fieldYaw}
+					pitch={fieldPitch}
+				/>
 			</box>
 		),
 		results: (
@@ -524,6 +567,7 @@ export function CfdTab() {
 					<text fg="#00d0ff">f: field (surf/flow)</text>
 					<text fg="#00d0ff">Shift+F: p/U/Ma</text>
 					<text fg="#00d0ff">g: glyphs (flow)</text>
+					<text fg="#00d0ff">s: streamlines</text>
 				</Show>
 				<Show when={status()?.paraviewAvailable}>
 					<text fg="#00d0ff">v: open in ParaView</text>
