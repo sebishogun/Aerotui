@@ -22,7 +22,12 @@ let devicePromise: Promise<GPU> | null = null;
 async function getDevice(): Promise<GPU> {
 	if (!devicePromise) {
 		devicePromise = (async () => {
-			const wgpu = (await import("bun-webgpu")) as {
+			// Dynamic import via Function so tsc doesn't resolve the optional,
+			// unpublished `bun-webgpu` at typecheck (it isn't a declared dependency).
+			const importer = new Function("m", "return import(m)") as (
+				m: string,
+			) => Promise<unknown>;
+			const wgpu = (await importer("bun-webgpu")) as {
 				createGPUInstance: () => GPU;
 			};
 			const instance = wgpu.createGPUInstance();
