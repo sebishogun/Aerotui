@@ -25,6 +25,8 @@ export interface OpenFOAMStatus {
 	bashrc: string | null;
 	/** $FOAM_TUTORIALS once sourced */
 	tutorialsDir: string | null;
+	/** ParaView is available to open a case (the built-in OpenFOAM viewer) */
+	paraviewAvailable: boolean;
 }
 
 export interface FoamRunOptions {
@@ -85,6 +87,7 @@ export function detectOpenFOAM(): OpenFOAMStatus {
 		version: null,
 		bashrc: null,
 		tutorialsDir: null,
+		paraviewAvailable: false,
 	};
 
 	const found = spawnSync(
@@ -103,15 +106,16 @@ export function detectOpenFOAM(): OpenFOAMStatus {
 		"bash",
 		[
 			"-c",
-			`source '${found}' >/dev/null 2>&1; printf '%s\\n%s\\n%s' "$WM_PROJECT_VERSION" "$FOAM_TUTORIALS" "$(command -v foamRun)"`,
+			`source '${found}' >/dev/null 2>&1; printf '%s\\n%s\\n%s\\n%s' "$WM_PROJECT_VERSION" "$FOAM_TUTORIALS" "$(command -v foamRun)" "$(command -v paraview || command -v paraFoam)"`,
 		],
 		{ encoding: "utf-8" },
 	);
-	const [version, tutorials, foamRun] = (probe.stdout ?? "").split("\n");
+	const [version, tutorials, foamRun, paraview] = (probe.stdout ?? "").split("\n");
 	if (version?.trim() && foamRun?.trim()) {
 		status.available = true;
 		status.version = version.trim();
 		status.tutorialsDir = tutorials?.trim() || null;
+		status.paraviewAvailable = !!paraview?.trim();
 	}
 	cached = status;
 	return status;
@@ -120,6 +124,36 @@ export function detectOpenFOAM(): OpenFOAMStatus {
 /** Reset the cached detection (e.g. after the user installs OpenFOAM). */
 export function resetOpenFOAMCache(): void {
 	cached = null;
+}
+
+/**
+ * Open a finished case in ParaView — OpenFOAM's built-in viewer. Writes the
+ * standard `.foam` stub and launches ParaView detached, forcing the X11 Qt
+ * backend (like the OpenVSP GUI) to dodge Wayland issues.
+ */
+export function openInParaView(caseDir: string): { ok: boolean; error?: string } {
+	const status = detectOpenFOAM();
+	if (!status.available || !status.bashrc) return { ok: false, error: "OpenFOAM not found" };
+	if (!status.paraviewAvailable) {
+		return { ok: false, error: "ParaView not found — install it to view the case" };
+	}
+	if (!existsSync(caseDir)) {
+		return { ok: false, error: "no case to view yet — run a solve first" };
+	}
+	try {
+		const proc = spawn(
+			"bash",
+			[
+				"-c",
+				`source '${status.bashrc}' >/dev/null 2>&1 || true; cd '${caseDir}' && touch case.foam && exec paraview case.foam`,
+			],
+			{ detached: true, stdio: "ignore", env: { ...process.env, QT_QPA_PLATFORM: "xcb" } },
+		);
+		proc.unref();
+		return { ok: true };
+	} catch (e) {
+		return { ok: false, error: e instanceof Error ? e.message : String(e) };
+	}
 }
 
 /**

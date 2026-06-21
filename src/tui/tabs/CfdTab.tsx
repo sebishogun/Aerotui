@@ -14,6 +14,7 @@ import {
 	type FoamResult,
 	type OpenFOAMStatus,
 	detectOpenFOAM,
+	openInParaView,
 	runAirfoilCFD,
 	runAirfoilPolarCFD,
 } from "../../integrations/openfoam/service";
@@ -165,6 +166,17 @@ export function CfdTab() {
 			runSweep();
 			return;
 		}
+		// `v` opens the last case in ParaView — OpenFOAM's built-in viewer.
+		if (key.name === "v" && !key.ctrl) {
+			const r = result();
+			if (!r) {
+				setStatusMessage("Run a solve first, then v opens it in ParaView");
+				return;
+			}
+			const res = openInParaView(r.caseDir);
+			setStatusMessage(res.ok ? "Opening the case in ParaView…" : `ParaView: ${res.error}`);
+			return;
+		}
 
 		// Condition tweaks need the panel engaged (the lazygit lock model).
 		if (!isPanelEngaged("browser")) return;
@@ -278,6 +290,9 @@ export function CfdTab() {
 				<text fg="#666666">──────────</text>
 				<text>r: run point</text>
 				<text>p: polar sweep</text>
+				<Show when={status()?.paraviewAvailable}>
+					<text fg="#00d0ff">v: open in ParaView</text>
+				</Show>
 				<text>Enter: engage panel</text>
 				<text>j/k: alpha</text>
 				<text>h/l: iterations</text>
