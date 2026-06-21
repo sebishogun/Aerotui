@@ -14,8 +14,9 @@ import type { AirfoilCoordinates } from "../../core/types";
 import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
 import {
 	deleteKittyImage,
-	renderPlotKittyPositioned,
+	renderPlotToBuffer,
 } from "../../visualization/kitty-airfoil-renderer";
+import { rgbaToPositionedGraphics } from "../../visualization/sixel-airfoil-renderer";
 import type { PlotSpec } from "../../visualization/plot-adapters";
 import { computePreviewPlacement } from "../utils/preview-placement";
 import { displayState, isAnyOverlayOpen } from "../stores/appStore";
@@ -58,26 +59,31 @@ export function KittyPlotImage(props: KittyPlotImageProps): null {
 	let activeImageId: number | null = null;
 	let writeTimer: ReturnType<typeof setTimeout> | undefined;
 
+	let retryTimer: ReturnType<typeof setTimeout> | undefined;
+	let retries = 0;
+
 	const clear = (): void => {
-		if (writeTimer) {
-			clearTimeout(writeTimer);
-			writeTimer = undefined;
-		}
+		if (writeTimer) clearTimeout(writeTimer);
+		if (retryTimer) clearTimeout(retryTimer);
+		writeTimer = undefined;
+		retryTimer = undefined;
 		if (activeImageId !== null) {
 			writeTerminalRaw(renderer, deleteKittyImage(activeImageId));
 			activeImageId = null;
 		}
 	};
 
-	createEffect(() => {
-		props.layoutTick?.();
+	// Measure host box → render plot to one buffer → paint via kitty OR sixel, so
+	// the plot shows identically on Windows/sixel terminals and kitty. The host box
+	// can be 1×1 on the first tick (mounted by a <Show>), so retry until it's laid out.
+	const tryPaint = (): void => {
 		const spec = props.spec();
 		const mode = displayState.mode;
 		const protocol = mode === "graphics" ? getProtocol() : "none";
 		const draw =
 			props.active() &&
 			mode === "graphics" &&
-			protocol === "kitty" &&
+			(protocol === "kitty" || protocol === "sixel") &&
 			!!spec &&
 			!isAnyOverlayOpen();
 		if (!draw) {
@@ -86,40 +92,54 @@ export function KittyPlotImage(props: KittyPlotImageProps): null {
 		}
 
 		const box = renderer.root.findDescendantById(props.boxId);
-		if (!box) {
-			clear();
+		const placement = box ? computePreviewPlacement(box) : null;
+		if (!placement || placement.rows < 4 || placement.cols < 4) {
+			if (retries++ < 12) {
+				if (retryTimer) clearTimeout(retryTimer);
+				retryTimer = setTimeout(tryPaint, 50);
+			}
 			return;
 		}
-		const placement = computePreviewPlacement(box);
-		if (placement.rows < 4 || placement.cols < 4) {
-			clear();
-			return;
-		}
+		retries = 0;
 
-		// 1.5x supersample so the axis labels anti-alias when kitty scales down.
+		// 1.5x supersample so the axis labels anti-alias when the protocol scales down.
 		const width = Math.max(120, Math.round(placement.cols * 10 * 1.5));
 		const height = Math.max(72, Math.round(placement.rows * 20 * 1.5));
-		const overlay = renderPlotKittyPositioned((spec as PlotSpec).series, {
-			row: placement.row,
-			col: placement.col,
+		const buf = renderPlotToBuffer((spec as PlotSpec).series, {
 			width,
 			height,
-			cols: placement.cols,
-			rows: placement.rows,
 			backgroundColor: "#0a0a1a",
 			...(spec as PlotSpec).opts,
 			airfoil: props.airfoil?.(),
-			imageId: props.imageId,
-			zIndex: 10,
 		});
+		const proto = protocol as "kitty" | "sixel";
+		const overlay = rgbaToPositionedGraphics(
+			buf,
+			proto,
+			placement.row,
+			placement.col,
+			{ cols: placement.cols, rows: placement.rows, zIndex: 10, imageId: props.imageId },
+		);
+		const preDelete = proto === "kitty" ? deleteKittyImage(props.imageId) : "";
 
-		const preDelete = deleteKittyImage(props.imageId);
 		if (writeTimer) clearTimeout(writeTimer);
 		writeTimer = setTimeout(() => {
 			if (isAnyOverlayOpen() || !props.active()) return;
 			writeTerminalRaw(renderer, preDelete + overlay);
 		}, 16);
-		activeImageId = props.imageId;
+		activeImageId = proto === "kitty" ? props.imageId : null;
+	};
+
+	createEffect(() => {
+		// Track reactive deps so the paint re-runs when any change.
+		props.layoutTick?.();
+		props.spec();
+		props.active();
+		props.airfoil?.();
+		void displayState.mode;
+		retries = 0;
+		if (retryTimer) clearTimeout(retryTimer);
+		tryPaint();
 	});
 
 	onCleanup(clear);

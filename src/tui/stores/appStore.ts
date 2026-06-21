@@ -64,8 +64,13 @@ interface DisplayState {
 	mode: DisplayMode;
 }
 
-// Default to Kitty graphics when the terminal supports it, otherwise braille
-const defaultDisplayMode: DisplayMode = detectFromEnvSync() === "kitty" ? "graphics" : "braille";
+// Default to image graphics when the terminal supports them (kitty OR sixel —
+// sixel is the default on Windows Terminal 1.22+), otherwise braille.
+const detectedProtocol = detectFromEnvSync();
+const defaultDisplayMode: DisplayMode =
+	detectedProtocol === "kitty" || detectedProtocol === "sixel"
+		? "graphics"
+		: "braille";
 
 const [displayState, setDisplayState] = createStore<DisplayState>({
 	mode: defaultDisplayMode,

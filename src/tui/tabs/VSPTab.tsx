@@ -1484,7 +1484,7 @@ function WireframeView(props: { triangles: Triangle[] }) {
 	});
 
 	return (
-		<box padding={1} flexDirection="column">
+		<box padding={1} flexDirection="column" flexGrow={1}>
 			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
 				3D {solid() ? "Solid" : "Wireframe"}
 			</text>

@@ -61,8 +61,9 @@ import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
 import { computePreviewPlacement } from "../utils/preview-placement";
 import {
 	deleteKittyImage,
-	renderKittyPositioned,
+	renderAirfoilToBuffer,
 } from "../../visualization/kitty-airfoil-renderer";
+import { rgbaToPositionedGraphics } from "../../visualization/sixel-airfoil-renderer";
 import {
 	ensureDatabaseInitialized,
 	getAirfoilDatabase,
@@ -1538,7 +1539,7 @@ export function CommandMode(props: CommandModeProps) {
 			showPreviewPanel() &&
 			state.commandModeOpen &&
 			mode === "graphics" &&
-			protocol === "kitty" &&
+			(protocol === "kitty" || protocol === "sixel") &&
 			!!coords;
 
 		if (!shouldUseKittyOverlay) {
@@ -1567,7 +1568,7 @@ export function CommandMode(props: CommandModeProps) {
 				showPreviewPanel() &&
 				state.commandModeOpen &&
 				latestMode === "graphics" &&
-				latestProtocol === "kitty" &&
+				(latestProtocol === "kitty" || latestProtocol === "sixel") &&
 				!!latestCoords;
 
 			if (!stillValid) {
@@ -1595,26 +1596,35 @@ export function CommandMode(props: CommandModeProps) {
 			const imageWidthPx = Math.max(120, placement.cols * 10);
 			const imageHeightPx = Math.max(72, placement.rows * 20);
 
-			const overlay = renderKittyPositioned(latestCoords, {
-				row: placement.row,
-				col: placement.col,
+			const proto = latestProtocol as "kitty" | "sixel";
+			const buf = renderAirfoilToBuffer(latestCoords, {
 				width: imageWidthPx,
 				height: imageHeightPx,
-				cols: placement.cols,
-				rows: placement.rows,
 				showChord: true,
 				lineColor: "#00ff88",
 				chordColor: "#444444",
 				backgroundColor: "#0a0a1a",
 				lineWidth: 3,
 				interpolationPoints: 1200,
-				imageId: COMMAND_PREVIEW_IMAGE_ID,
-				zIndex: -5,
 			});
+			const overlay = rgbaToPositionedGraphics(
+				buf,
+				proto,
+				placement.row,
+				placement.col,
+				{
+					cols: placement.cols,
+					rows: placement.rows,
+					zIndex: -5,
+					imageId: COMMAND_PREVIEW_IMAGE_ID,
+				},
+			);
 
-			const preDelete = deleteKittyImage(COMMAND_PREVIEW_IMAGE_ID);
+			const preDelete =
+				proto === "kitty" ? deleteKittyImage(COMMAND_PREVIEW_IMAGE_ID) : "";
 			writeTerminalRaw(renderer, preDelete + overlay);
-			activeKittyPreviewImageId = COMMAND_PREVIEW_IMAGE_ID;
+			activeKittyPreviewImageId =
+				proto === "kitty" ? COMMAND_PREVIEW_IMAGE_ID : null;
 		}, 32);
 	});
 
@@ -1640,11 +1650,12 @@ export function CommandMode(props: CommandModeProps) {
 		const size = previewTextSize();
 
 		if (mode === "graphics") {
-			if (previewProtocol() === "kitty") {
-				// Box left blank; painted by the centered Kitty overlay above.
+			const proto = previewProtocol();
+			if (proto === "kitty" || proto === "sixel") {
+				// Box left blank; painted by the centered image overlay above.
 				return Array.from({ length: size.height }, () => " ");
 			}
-			// Sixel/non-kitty fallback: braille inside the modal.
+			// Non-image protocol fallback: braille inside the modal.
 			return renderAirfoil(a.coordinates, {
 				mode: "braille",
 				width: size.width,
@@ -1668,7 +1679,7 @@ export function CommandMode(props: CommandModeProps) {
 		if (displayState.mode !== "graphics") return displayState.mode;
 		const protocol = previewProtocol();
 		if (protocol === "kitty") return "graphics (kitty)";
-		if (protocol === "sixel") return "graphics (sixel -> braille fallback)";
+		if (protocol === "sixel") return "graphics (sixel)";
 		if (protocol === "iterm") return "graphics (iterm -> braille fallback)";
 		return "graphics (text fallback)";
 	});
