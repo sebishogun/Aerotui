@@ -4,7 +4,7 @@
  * triangle mesh for the in-terminal pressure-field view.
  */
 import { describe, expect, it } from "bun:test";
-import { parseSurfaceVtk } from "../../integrations/openfoam/service";
+import { parseSurfaceVtk, parseVolumeField } from "../../integrations/openfoam/service";
 
 // A minimal 4-point, 2-quad surface with a per-point pressure FIELD, in exactly
 // the shape foamToVTK -ascii emits (POINTS / POLYGONS / POINT_DATA FIELD).
@@ -53,5 +53,57 @@ describe("parseSurfaceVtk", () => {
 		if (!f) return;
 		expect(f.scalars).toBeUndefined();
 		expect(f.range).toEqual([0, 1]);
+	});
+});
+
+// Two hexahedra: one inside the near-field, one beyond x=1.4. Each cell's first
+// four vertices are its spanwise front face; only the in-field cell survives.
+const VOL = `# vtk DataFile Version 2.0
+run
+ASCII
+DATASET UNSTRUCTURED_GRID
+POINTS 16 float
+0 0 0   0.5 0 0   0.5 0 0.5   0 0 0.5
+0 0.1 0  0.5 0.1 0  0.5 0.1 0.5  0 0.1 0.5
+2 0 0   2.5 0 0   2.5 0 0.5   2 0 0.5
+2 0.1 0  2.5 0.1 0  2.5 0.1 0.5  2 0.1 0.5
+CELLS 2 18
+8 0 1 2 3 4 5 6 7
+8 8 9 10 11 12 13 14 15
+CELL_TYPES 2
+12
+12
+POINT_DATA 16
+FIELD attributes 1
+p 1 16 float
+100 200 300 400 0 0 0 0
+500 600 700 800 0 0 0 0
+`;
+
+describe("parseVolumeField", () => {
+	it("front-faces hexes, clips to the near-field, colours by point scalar", () => {
+		const f = parseVolumeField(VOL, "p");
+		expect(f).not.toBeNull();
+		if (!f) return;
+		// Only the in-field cell's front face survives → 1 quad = 2 tris.
+		expect(f.positions.length).toBe(2 * 9);
+		expect(f.scalars?.length).toBe(2 * 3);
+		// Its four vertices carry p = 100,200,300,400 → range over what's rendered.
+		expect(f.range[0]).toBeCloseTo(100, 5);
+		expect(f.range[1]).toBeCloseTo(400, 5);
+	});
+
+	it("respects a custom near-field box", () => {
+		// Widen x to include the second cell (x up to 2.5) → both front faces = 4 tris.
+		const f = parseVolumeField(VOL, "p", { xmin: -1, xmax: 3, zmin: -1, zmax: 1 });
+		expect(f).not.toBeNull();
+		if (!f) return;
+		expect(f.positions.length).toBe(4 * 9);
+		expect(f.range[1]).toBeCloseTo(800, 5);
+	});
+
+	it("returns null when no cell lies in the near-field", () => {
+		const f = parseVolumeField(VOL, "p", { xmin: 10, xmax: 20, zmin: 10, zmax: 20 });
+		expect(f).toBeNull();
 	});
 });

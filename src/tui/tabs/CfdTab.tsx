@@ -16,6 +16,7 @@ import {
 	type SurfaceField,
 	detectOpenFOAM,
 	extractSurfaceField,
+	extractVolumeField,
 	openInParaView,
 	runAirfoilCFD,
 	runAirfoilPolarCFD,
@@ -39,32 +40,66 @@ export function CfdTab() {
 	const [running, setRunning] = createSignal(false);
 	const [result, setResult] = createSignal<FoamResult | null>(null);
 
-	// In-terminal pressure-field view (the GPU "ParaView surface" parity view).
-	const [field, setField] = createSignal<SurfaceField | null>(null);
-	const [showField, setShowField] = createSignal(false);
-	// Default to the airfoil-profile view (looking along span) with a slight tilt —
-	// the recognizable section coloured by pressure; arrows rotate from there.
+	// In-terminal GPU pressure-field views — ParaView parity in the terminal. `f`
+	// cycles none → surface (pressure ON the airfoil) → volume (the flow-plane
+	// contour AROUND it) → none. Each mesh is extracted lazily + cached.
+	const [fieldMode, setFieldMode] = createSignal<"none" | "surface" | "volume">("none");
+	const [surfaceField, setSurfaceField] = createSignal<SurfaceField | null>(null);
+	const [volumeField, setVolumeField] = createSignal<SurfaceField | null>(null);
 	const [fieldYaw, setFieldYaw] = createSignal(0.15);
 	const [fieldPitch, setFieldPitch] = createSignal(-1.35);
+
+	const activeField = (): SurfaceField | null =>
+		fieldMode() === "surface"
+			? surfaceField()
+			: fieldMode() === "volume"
+				? volumeField()
+				: null;
 
 	onMount(() => setStatus(detectOpenFOAM()));
 
 	const re = () => state.analysisSettings.Re;
 
-	// Pull the airfoil-surface pressure field out of the finished case so the main
-	// panel can show it GPU-rendered + colour-mapped, like ParaView, in the terminal.
-	const loadField = (caseDir: string) => {
-		extractSurfaceField(caseDir, "p")
-			.then((f) => {
-				setField(f);
-				if (f) {
-					setShowField(true);
-					setStatusMessage(
-						`Pressure field ready — f toggles, engage main + arrows rotate`,
-					);
-				}
-			})
-			.catch(() => setField(null));
+	// Show a field view, lazily extracting + caching its mesh. Surface defaults to
+	// the airfoil-profile angle (look along span, slight tilt); volume to the
+	// flow-plane (straight down the span), matching ParaView's contour view.
+	const showMode = (mode: "surface" | "volume") => {
+		const r = result();
+		if (!r) {
+			setStatusMessage("Run a solve first — f then shows the pressure field");
+			return;
+		}
+		setFieldMode(mode);
+		if (mode === "surface") {
+			setFieldYaw(0.15);
+			setFieldPitch(-1.35);
+			if (!surfaceField()) {
+				extractSurfaceField(r.caseDir, "p")
+					.then(setSurfaceField)
+					.catch(() => setSurfaceField(null));
+			}
+			setStatusMessage("Surface pressure — engage main + arrows rotate · f: flow field");
+		} else {
+			setFieldYaw(0);
+			setFieldPitch(-1.5708);
+			if (!volumeField()) {
+				extractVolumeField(r.caseDir, "p")
+					.then(setVolumeField)
+					.catch(() => setVolumeField(null));
+			}
+			setStatusMessage("Flow-plane pressure field — engage main + arrows rotate · f: hide");
+		}
+	};
+
+	// `f` cycles none → surface → volume → none.
+	const cycleField = () => {
+		const m = fieldMode();
+		if (m === "none") showMode("surface");
+		else if (m === "surface") showMode("volume");
+		else {
+			setFieldMode("none");
+			setStatusMessage("Field view hidden");
+		}
 	};
 
 	// The airfoil to mesh: the selected one (its coords), or NACA 0012 (bundled mesh).
@@ -102,10 +137,13 @@ export function CfdTab() {
 		})
 			.then((r) => {
 				setResult(r);
+				// New case → drop any cached fields, then auto-show the surface pressure.
+				setSurfaceField(null);
+				setVolumeField(null);
 				setStatusMessage(
 					`CFD done — CL=${r.Cl.toFixed(3)} CD=${r.Cd.toFixed(4)} L/D=${(r.Cl / r.Cd).toFixed(1)}`,
 				);
-				loadField(r.caseDir); // extract the pressure field for the in-terminal view
+				showMode("surface"); // extract + show the pressure field in the terminal
 			})
 			.catch((e) => {
 				setStatusMessage(`CFD failed: ${e instanceof Error ? e.message : e}`);
@@ -206,19 +244,15 @@ export function CfdTab() {
 			setStatusMessage(res.ok ? "Opening the case in ParaView…" : `ParaView: ${res.error}`);
 			return;
 		}
-		// `f` toggles the in-terminal pressure-field view (GPU surface, like ParaView).
+		// `f` cycles the in-terminal pressure-field views (surface → flow field).
 		if (key.name === "f" && !key.ctrl) {
-			if (field()) {
-				setShowField((s) => !s);
-			} else {
-				setStatusMessage("Run a solve first — f then shows the pressure field");
-			}
+			cycleField();
 			return;
 		}
 
-		// With the field shown, engage the MAIN panel and arrows rotate it (the
-		// wireframe model); otherwise engage the browser to tweak the conditions.
-		if (showField() && field() && isPanelEngaged("main")) {
+		// With a field shown, engage the MAIN panel and arrows rotate it (the
+		// model); otherwise engage the browser to tweak the conditions.
+		if (fieldMode() !== "none" && activeField() && isPanelEngaged("main")) {
 			switch (key.name) {
 				case "h":
 				case "left":
@@ -310,7 +344,7 @@ export function CfdTab() {
 				</text>
 				<box height={1} />
 				<Show
-					when={showField() && field()}
+					when={fieldMode() !== "none" && activeField()}
 					fallback={
 						<Show
 							when={result()}
@@ -353,24 +387,28 @@ export function CfdTab() {
 				>
 					<box flexDirection="column" flexGrow={1}>
 						<text fg="#888888">
-							Surface pressure · p ∈ [{field()?.range[0].toFixed(0)},{" "}
-							{field()?.range[1].toFixed(0)}] Pa · viridis low→high
+							{fieldMode() === "surface" ? "Surface pressure" : "Flow-plane pressure"} ·
+							p ∈ [{activeField()?.range[0].toFixed(0)},{" "}
+							{activeField()?.range[1].toFixed(0)}] Pa · viridis low→high
 						</text>
-						<text fg="#666666">engage main (l) · arrows rotate · f: hide</text>
+						<text fg="#666666">
+							engage main (l) · arrows rotate · f:{" "}
+							{fieldMode() === "surface" ? "flow field" : "hide"}
+						</text>
 						<box height={1} />
 						<box id="cfd-field-box" flexGrow={1} flexDirection="column">
-							<text fg="#444444">[GPU pressure surface — kitty graphics required]</text>
+							<text fg="#444444">[GPU pressure field — kitty graphics required]</text>
 						</box>
 					</box>
 				</Show>
 				<KittyCfdField
-					mesh={() => (showField() ? field() : null)}
+					mesh={activeField}
 					boxId="cfd-field-box"
 					imageId={4700}
 					active={() =>
 						state.activeTab === "cfd" &&
-						showField() &&
-						!!field() &&
+						fieldMode() !== "none" &&
+						!!activeField() &&
 						!isAnyOverlayOpen()
 					}
 					yaw={fieldYaw}
@@ -384,8 +422,8 @@ export function CfdTab() {
 				<text fg="#666666">──────────</text>
 				<text>r: run point</text>
 				<text>p: polar sweep</text>
-				<Show when={field()}>
-					<text fg="#00d0ff">f: pressure field</text>
+				<Show when={result()}>
+					<text fg="#00d0ff">f: field (surf/flow)</text>
 				</Show>
 				<Show when={status()?.paraviewAvailable}>
 					<text fg="#00d0ff">v: open in ParaView</text>

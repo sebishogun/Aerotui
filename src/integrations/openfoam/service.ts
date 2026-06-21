@@ -431,25 +431,50 @@ function runBashQuiet(script: string, signal?: AbortSignal): Promise<void> {
 	});
 }
 
+/** A near-field clip box (chord x, normal z) for the volume-field view. */
+export interface NearField {
+	xmin: number;
+	xmax: number;
+	zmin: number;
+	zmax: number;
+}
+
+/** Default near-field: the airfoil + its immediate pressure field (chord ≈ [0,1]). */
+export const DEFAULT_NEAR: NearField = { xmin: -0.6, xmax: 1.4, zmin: -0.7, zmax: 0.7 };
+
+/**
+ * Ensure the case has been converted to legacy-ASCII VTK (idempotent — skips if a
+ * VTK/*.vtk already exists). foamToVTK writes the internal mesh to VTK/<case>_<t>.vtk
+ * and each boundary patch to VTK/<patch>/<patch>_<t>.vtk.
+ */
+async function ensureVtk(caseDir: string, signal?: AbortSignal): Promise<boolean> {
+	const status = detectOpenFOAM();
+	if (!status.bashrc || !existsSync(caseDir)) return false;
+	const existing = spawnSync(
+		"bash",
+		["-lc", `ls '${caseDir}'/VTK/*.vtk 2>/dev/null | head -1`],
+		{ encoding: "utf-8" },
+	).stdout.trim();
+	if (existing) return true;
+	await runBashQuiet(
+		`source '${status.bashrc}' >/dev/null 2>&1 || true; cd '${caseDir}' && foamToVTK -ascii -latestTime >/dev/null 2>&1`,
+		signal,
+	);
+	return true;
+}
+
 /**
  * Extract the airfoil-surface field (default pressure) from a finished case as a
  * GPU-renderable, scalar-coloured triangle mesh — the data behind the in-terminal
- * "ParaView surface" view. Runs `foamToVTK -ascii -latestTime` to dump the
- * aerofoil patch, then parses its POINTS/POLYGONS/POINT_DATA. Returns null if the
- * case has no results or the patch VTK can't be produced.
+ * "ParaView surface" view. Parses the aerofoil boundary patch VTK. Returns null if
+ * the case has no results or the patch VTK can't be produced.
  */
 export async function extractSurfaceField(
 	caseDir: string,
 	field = "p",
 	signal?: AbortSignal,
 ): Promise<SurfaceField | null> {
-	const status = detectOpenFOAM();
-	if (!status.bashrc || !existsSync(caseDir)) return null;
-	await runBashQuiet(
-		`source '${status.bashrc}' >/dev/null 2>&1 || true; cd '${caseDir}' && foamToVTK -ascii -latestTime >/dev/null 2>&1`,
-		signal,
-	);
-	// foamToVTK writes boundary patches to VTK/<patch>/<patch>_<time>.vtk.
+	if (!(await ensureVtk(caseDir, signal))) return null;
 	const vtkPath = spawnSync(
 		"bash",
 		["-lc", `ls -t '${caseDir}'/VTK/aerofoil/aerofoil_*.vtk 2>/dev/null | head -1`],
@@ -460,10 +485,98 @@ export async function extractSurfaceField(
 }
 
 /**
+ * Extract the FLOW-PLANE field (the iconic ParaView contour view): the internal
+ * mesh's near-field, scalar-coloured, in the x-z plane around the airfoil. Parses
+ * the internal UNSTRUCTURED_GRID, takes each cell's spanwise front face, clips to
+ * `near`, and colours by the point field. Returns null if no internal VTK exists.
+ */
+export async function extractVolumeField(
+	caseDir: string,
+	field = "p",
+	near: NearField = DEFAULT_NEAR,
+	signal?: AbortSignal,
+): Promise<SurfaceField | null> {
+	if (!(await ensureVtk(caseDir, signal))) return null;
+	// The internal mesh is the .vtk directly under VTK/ (patches live in subdirs).
+	const vtkPath = spawnSync(
+		"bash",
+		["-lc", `ls -t '${caseDir}'/VTK/*.vtk 2>/dev/null | head -1`],
+		{ encoding: "utf-8" },
+	).stdout.trim();
+	if (!vtkPath || !existsSync(vtkPath)) return null;
+	return parseVolumeField(readFileSync(vtkPath, "utf-8"), field, near);
+}
+
+/** Index into the flat points array → [x,y,z] of vertex `v`. */
+function px(pts: Float32Array, v: number): [number, number, number] {
+	return [pts[v * 3], pts[v * 3 + 1], pts[v * 3 + 2]];
+}
+
+/**
+ * Find a named POINT_DATA scalar (a VTK FIELD array "<name> <comp> <nTuples> float
+ * <values…>") starting at token `from`; vector fields (comp>1) reduce to magnitude.
+ */
+function findPointScalar(
+	tok: string[],
+	from: number,
+	field: string,
+	nP: number,
+): Float32Array | undefined {
+	for (let j = from; j < tok.length - 3; j++) {
+		if (tok[j] === field && +tok[j + 2] === nP && tok[j + 3] === "float") {
+			const comp = +tok[j + 1];
+			let k = j + 4;
+			const sc = new Float32Array(nP);
+			for (let p = 0; p < nP; p++) {
+				if (comp === 1) sc[p] = +tok[k++];
+				else {
+					let m = 0;
+					for (let c = 0; c < comp; c++) {
+						const v = +tok[k++];
+						m += v * v;
+					}
+					sc[p] = Math.sqrt(m);
+				}
+			}
+			return sc;
+		}
+	}
+	return undefined;
+}
+
+/** Assemble flat positions + per-vertex scalars (and the scalar range) from tris. */
+function buildSurfaceField(
+	pts: Float32Array,
+	tris: [number, number, number][],
+	sc: Float32Array | undefined,
+	field: string,
+): SurfaceField {
+	const positions = new Float32Array(tris.length * 9);
+	const scalars = sc ? new Float32Array(tris.length * 3) : undefined;
+	let o = 0;
+	let so = 0;
+	let sMin = Number.POSITIVE_INFINITY;
+	let sMax = Number.NEGATIVE_INFINITY;
+	for (const [a, b, c] of tris) {
+		for (const vi of [a, b, c]) {
+			positions[o++] = pts[vi * 3];
+			positions[o++] = pts[vi * 3 + 1];
+			positions[o++] = pts[vi * 3 + 2];
+			if (scalars && sc) {
+				const v = sc[vi];
+				scalars[so++] = v;
+				if (v < sMin) sMin = v;
+				if (v > sMax) sMax = v;
+			}
+		}
+	}
+	return { positions, scalars, range: sc ? [sMin, sMax] : [0, 1], field };
+}
+
+/**
  * Parse a legacy-ASCII VTK polydata surface (as written by foamToVTK) into a
  * triangulated, per-vertex-scalar mesh. Handles POINTS, POLYGONS (fan-triangulated)
- * and a named POINT_DATA FIELD array ("<name> <comp> <nTuples> float <values…>");
- * vector fields are reduced to magnitude.
+ * and a named POINT_DATA FIELD array; vector fields are reduced to magnitude.
  */
 export function parseSurfaceVtk(text: string, field = "p"): SurfaceField | null {
 	const tok = text.split(/\s+/).filter(Boolean);
@@ -493,54 +606,65 @@ export function parseSurfaceVtk(text: string, field = "p"): SurfaceField | null 
 	}
 	if (!tris.length) return null;
 
-	// Named scalar in POINT_DATA, written as a FIELD: "<name> <comp> <nTuples> float".
-	let sc: Float32Array | undefined;
 	find("POINT_DATA");
-	let j = i;
-	while (j < tok.length - 3) {
-		if (tok[j] === field && +tok[j + 2] === nP && tok[j + 3] === "float") {
-			const comp = +tok[j + 1];
-			j += 4;
-			sc = new Float32Array(nP);
-			for (let k = 0; k < nP; k++) {
-				if (comp === 1) sc[k] = +tok[j++];
-				else {
-					let m = 0;
-					for (let c = 0; c < comp; c++) {
-						const v = +tok[j++];
-						m += v * v;
-					}
-					sc[k] = Math.sqrt(m); // vector → magnitude
-				}
-			}
-			break;
-		}
-		j++;
+	const sc = findPointScalar(tok, i, field, nP);
+	return buildSurfaceField(pts, tris, sc, field);
+}
+
+/**
+ * Parse an internal UNSTRUCTURED_GRID (foamToVTK) into the near-field flow-plane
+ * mesh: each cell's spanwise front face (its first four vertices — the y-low face
+ * of the extruded 2D mesh) clipped to `near` and fan-triangulated, coloured by the
+ * named point field. This is the in-terminal equivalent of ParaView's contour view.
+ */
+export function parseVolumeField(
+	text: string,
+	field = "p",
+	near: NearField = DEFAULT_NEAR,
+): SurfaceField | null {
+	const tok = text.split(/\s+/).filter(Boolean);
+	let i = 0;
+	const find = (s: string): void => {
+		while (i < tok.length && tok[i] !== s) i++;
+	};
+
+	find("POINTS");
+	if (i >= tok.length) return null;
+	const nP = +tok[i + 1];
+	i += 3;
+	const pts = new Float32Array(nP * 3);
+	for (let k = 0; k < nP * 3; k++) pts[k] = +tok[i++];
+
+	find("CELLS");
+	if (i >= tok.length) return null;
+	const nC = +tok[i + 1];
+	i += 3;
+	// Each cell's spanwise front face = its first four vertices (extruded y-low face).
+	const faces: [number, number, number, number][] = [];
+	for (let c = 0; c < nC && i < tok.length; c++) {
+		const cnt = +tok[i++];
+		const a = i;
+		i += cnt;
+		if (cnt >= 4) faces.push([+tok[a], +tok[a + 1], +tok[a + 2], +tok[a + 3]]);
 	}
 
-	const positions = new Float32Array(tris.length * 9);
-	const scalars = sc ? new Float32Array(tris.length * 3) : undefined;
-	let o = 0;
-	let so = 0;
-	let sMin = Number.POSITIVE_INFINITY;
-	let sMax = Number.NEGATIVE_INFINITY;
-	for (const [a, b, c] of tris) {
-		for (const vi of [a, b, c]) {
-			positions[o++] = pts[vi * 3];
-			positions[o++] = pts[vi * 3 + 1];
-			positions[o++] = pts[vi * 3 + 2];
-			if (scalars && sc) {
-				const v = sc[vi];
-				scalars[so++] = v;
-				if (v < sMin) sMin = v;
-				if (v > sMax) sMax = v;
+	find("POINT_DATA");
+	const sc = findPointScalar(tok, i, field, nP);
+
+	// Clip each face to the near-field (all vertices inside) and fan-triangulate.
+	const tris: [number, number, number][] = [];
+	for (const f of faces) {
+		let inside = true;
+		for (const v of f) {
+			const [x, , z] = px(pts, v);
+			if (x < near.xmin || x > near.xmax || z < near.zmin || z > near.zmax) {
+				inside = false;
+				break;
 			}
 		}
+		if (!inside) continue;
+		tris.push([f[0], f[1], f[2]], [f[0], f[2], f[3]]);
 	}
-	return {
-		positions,
-		scalars,
-		range: sc ? [sMin, sMax] : [0, 1],
-		field,
-	};
+	if (!tris.length) return null;
+	return buildSurfaceField(pts, tris, sc, field);
 }
