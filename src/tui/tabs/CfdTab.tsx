@@ -14,6 +14,7 @@ import {
 	type FoamResult,
 	type OpenFOAMStatus,
 	type SurfaceField,
+	type TurbulenceModel,
 	detectOpenFOAM,
 	extractSurfaceField,
 	extractStreamlines,
@@ -59,6 +60,53 @@ export function CfdTab() {
 	const [iterations, setIterations] = createSignal(2000);
 	const [running, setRunning] = createSignal(false);
 	const [result, setResult] = createSignal<FoamResult | null>(null);
+
+	// CFD case setup the user can drive (the "what's happening" knobs): freestream
+	// speed (→ Mach), turbulence model, inlet turbulence intensity. j/k selects a
+	// condition in the browser panel, h/l adjusts it.
+	const [speed, setSpeed] = createSignal(50);
+	const [turbModel, setTurbModel] = createSignal<TurbulenceModel>("kOmegaSST");
+	const [turbIntensity, setTurbIntensity] = createSignal(5);
+	const [selectedControl, setSelectedControl] = createSignal(0);
+	const round1 = (n: number) => Math.round(n * 10) / 10;
+	const TURB_MODELS: TurbulenceModel[] = ["kOmegaSST", "kOmega", "laminar"];
+	// Each condition: label, current value, and how h/l adjusts it.
+	const controls = [
+		{
+			label: "alpha",
+			value: () => `${alpha()}°`,
+			dec: () => setAlpha((a) => round1(a - 0.5)),
+			inc: () => setAlpha((a) => round1(a + 0.5)),
+		},
+		{
+			label: "freestream",
+			value: () => `${speed()} m/s · M${(speed() / 343).toFixed(2)}`,
+			dec: () => setSpeed((s) => Math.max(10, s - 5)),
+			inc: () => setSpeed((s) => Math.min(280, s + 5)),
+		},
+		{
+			label: "turbulence",
+			value: () => turbModel(),
+			dec: () =>
+				setTurbModel(
+					(m) => TURB_MODELS[(TURB_MODELS.indexOf(m) + TURB_MODELS.length - 1) % TURB_MODELS.length],
+				),
+			inc: () =>
+				setTurbModel((m) => TURB_MODELS[(TURB_MODELS.indexOf(m) + 1) % TURB_MODELS.length]),
+		},
+		{
+			label: "turb intensity",
+			value: () => (turbModel() === "laminar" ? "— (laminar)" : `${turbIntensity()}%`),
+			dec: () => setTurbIntensity((t) => round1(Math.max(0.1, t - 0.5))),
+			inc: () => setTurbIntensity((t) => round1(Math.min(20, t + 0.5))),
+		},
+		{
+			label: "iterations",
+			value: () => `${iterations()}`,
+			dec: () => setIterations((n) => Math.max(200, n - 500)),
+			inc: () => setIterations((n) => Math.min(10000, n + 500)),
+		},
+	];
 
 	// In-terminal GPU field views — ParaView parity in the terminal. `f` cycles
 	// none → surface (field ON the airfoil) → volume (the flow-plane contour AROUND
@@ -232,6 +280,9 @@ export function CfdTab() {
 			alpha: alpha(),
 			reynolds: re(),
 			iterations: iterations(),
+			freestreamSpeed: speed(),
+			turbulenceModel: turbModel(),
+			turbulenceIntensity: turbIntensity(),
 			airfoil:
 				isNaca0012 || !af?.coordinates
 					? undefined
@@ -301,6 +352,9 @@ export function CfdTab() {
 			alphas,
 			reynolds: cfg.Re,
 			iterations: iterations(),
+			freestreamSpeed: speed(),
+			turbulenceModel: turbModel(),
+			turbulenceIntensity: turbIntensity(),
 			airfoil,
 			onPoint: (done, total, alpha, r) =>
 				process.stdout.write(
@@ -404,24 +458,25 @@ export function CfdTab() {
 			return;
 		}
 
-		// Condition tweaks need the panel engaged (the lazygit lock model).
+		// Condition tweaks need the panel engaged (the lazygit lock model). j/k pick
+		// a condition, h/l adjust it.
 		if (!isPanelEngaged("browser")) return;
 		switch (key.name) {
 			case "k":
 			case "up":
-				setAlpha((a) => Math.round((a + 0.5) * 10) / 10);
+				setSelectedControl((i) => (i + controls.length - 1) % controls.length);
 				break;
 			case "j":
 			case "down":
-				setAlpha((a) => Math.round((a - 0.5) * 10) / 10);
+				setSelectedControl((i) => (i + 1) % controls.length);
 				break;
 			case "l":
 			case "right":
-				setIterations((n) => Math.min(10000, n + 500));
+				controls[selectedControl()].inc();
 				break;
 			case "h":
 			case "left":
-				setIterations((n) => Math.max(200, n - 500));
+				controls[selectedControl()].dec();
 				break;
 		}
 	});
@@ -450,18 +505,21 @@ export function CfdTab() {
 					<text fg="#00ff88">✓ OpenFOAM {status()!.version}</text>
 				</Show>
 				<box height={1} />
-				<text fg="#888888">Conditions</text>
-				<text>
-					{"  "}alpha = {alpha()} deg
-				</text>
-				<text>
-					{"  "}Re = {re().toExponential(1)}
-				</text>
-				<text>
-					{"  "}iters = {iterations()}
-				</text>
+				<text fg="#888888">Conditions (j/k pick · h/l adjust)</text>
+				<For each={controls}>
+					{(c, i) => (
+						<box flexDirection="row">
+							<text fg={i() === selectedControl() ? "#00ff88" : "#666666"}>
+								{i() === selectedControl() ? "› " : "  "}
+								{c.label.padEnd(14)}
+							</text>
+							<text fg={i() === selectedControl() ? "#ffffff" : "#aaaaaa"}>{c.value()}</text>
+						</box>
+					)}
+				</For>
+				<text fg="#666666">{"  "}Re (from Analysis) {re().toExponential(1)}</text>
 				<box height={1} />
-				<text fg="#666666">Enter: engage · j/k: alpha · h/l: iters</text>
+				<text fg="#666666">Enter: engage panel to edit</text>
 				<text fg={running() ? "#ffaa00" : "#00ff88"}>
 					{running() ? "running…" : "r: run point · p: polar sweep"}
 				</text>

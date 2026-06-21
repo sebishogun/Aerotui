@@ -51,11 +51,20 @@ export interface FoamRunOptions {
 	 * airfoil can be run — not just NACA 0012.
 	 */
 	airfoil?: { name: string; coordinates: { x: number[]; y: number[] } };
+	/** freestream speed, m/s (sets the Mach number; default 50 ≈ M0.15). */
+	freestreamSpeed?: number;
+	/** turbulence model — RAS kOmegaSST/kOmega, or laminar (no turbulence). */
+	turbulenceModel?: TurbulenceModel;
+	/** freestream turbulence intensity, % (sets inlet k + omega; default 5). */
+	turbulenceIntensity?: number;
 	/** streamed solver output, line by line */
 	onLog?: (line: string) => void;
 	/** abort the run */
 	signal?: AbortSignal;
 }
+
+/** Turbulence treatments AeroTUI can drive on the bundled case (share k+omega). */
+export type TurbulenceModel = "kOmegaSST" | "kOmega" | "laminar";
 
 export interface FoamResult {
 	Cl: number;
@@ -91,6 +100,21 @@ export interface SurfaceField {
 const SPEED = 50; // m/s
 const RHO_INF = 1.2; // kg/m^3 (matches the case's forceCoeffs rhoInf)
 const CHORD = 1; // lRef
+
+/**
+ * Inlet turbulence (k, ω) from the freestream turbulence intensity, for the RAS
+ * initial + inlet conditions: k = 1.5·(I·U)², ω = √k/(Cμ^¼·L), Cμ=0.09, mixing
+ * length L ≈ 0.1·chord. `intensityPct` is the intensity in percent.
+ */
+export function inletTurbulence(
+	speed: number,
+	intensityPct: number,
+): { k: number; omega: number } {
+	const I = intensityPct / 100;
+	const k = 1.5 * (I * speed) ** 2;
+	const omega = Math.sqrt(k) / (0.09 ** 0.25 * 0.1 * CHORD);
+	return { k, omega };
+}
 
 const CANDIDATE_GLOBS = [
 	"/opt/OpenFOAM/OpenFOAM-*/etc/bashrc",
@@ -190,7 +214,11 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 	}
 
 	const iterations = Math.max(100, Math.round(opts.iterations ?? 2000));
-	const mu = (RHO_INF * SPEED * CHORD) / opts.reynolds; // Re = rho*U*c/mu
+	const speed = opts.freestreamSpeed ?? SPEED;
+	const mu = (RHO_INF * speed * CHORD) / opts.reynolds; // Re = rho*U*c/mu
+	const turbModel: TurbulenceModel = opts.turbulenceModel ?? "kOmegaSST";
+	const intensityPct = Math.max(0.1, opts.turbulenceIntensity ?? 5);
+	const { k: k0, omega: omega0 } = inletTurbulence(speed, intensityPct);
 	const caseDir =
 		opts.caseDir ?? join(homedir(), ".local", "share", "aerotui", "openfoam", "run");
 	const tutorial = join(status.tutorialsDir, "fluid", "aerofoilNACA0012Steady");
@@ -235,15 +263,23 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 		`cd '${caseDir}'`,
 		...geomSteps,
 		`foamDictionary -entry angleOfAttack -set '${opts.alpha}' 0/U >/dev/null`,
-		`foamDictionary -entry speed -set '${SPEED}' 0/U >/dev/null`,
-		`foamDictionary -entry magUInf -set '${SPEED}' system/forceCoeffsCompressible >/dev/null`,
+		`foamDictionary -entry speed -set '${speed}' 0/U >/dev/null`,
+		`foamDictionary -entry magUInf -set '${speed}' system/forceCoeffsCompressible >/dev/null`,
 		`foamDictionary -entry 'mixture/transport/mu' -set '${mu.toExponential(6)}' constant/physicalProperties >/dev/null`,
 		`foamDictionary -entry endTime -set '${iterations}' system/controlDict >/dev/null`,
+		// Turbulence: RAS (kOmegaSST/kOmega) or laminar; both RAS models use k+omega.
+		turbModel === "laminar"
+			? `foamDictionary -entry simulationType -set 'laminar' constant/momentumTransport >/dev/null`
+			: `foamDictionary -entry simulationType -set 'RAS' constant/momentumTransport >/dev/null; foamDictionary -entry 'RAS/model' -set '${turbModel}' constant/momentumTransport >/dev/null`,
+		// Inlet turbulence (the kInlet/omegaInlet vars drive internalField + the BCs).
+		turbModel === "laminar"
+			? "true"
+			: `foamDictionary -entry kInlet -set '${k0.toExponential(5)}' 0/k >/dev/null; foamDictionary -entry omegaInlet -set '${omega0.toExponential(5)}' 0/omega >/dev/null`,
 		`echo '[mesh] blockMesh + extrude...'`,
 		`blockMesh >/dev/null 2>&1`,
 		`transformPoints "scale=(1 0 1)" >/dev/null 2>&1`,
 		`extrudeMesh >/dev/null 2>&1`,
-		`echo '[solve] foamRun — ${iterations} iterations (kOmegaSST RANS)...'`,
+		`echo '[solve] foamRun — ${iterations} iters · ${turbModel} · U=${speed} m/s · TI=${intensityPct.toFixed(1)}%'`,
 		`foamRun`,
 	].join("\n");
 
@@ -291,6 +327,12 @@ export interface FoamPolarOptions {
 	iterations?: number;
 	/** the airfoil to mesh (full object, for the resulting Polar) */
 	airfoil: Airfoil;
+	/** freestream speed, m/s (sets Mach; default 50) */
+	freestreamSpeed?: number;
+	/** turbulence model (default kOmegaSST) */
+	turbulenceModel?: TurbulenceModel;
+	/** turbulence intensity, % (default 5) */
+	turbulenceIntensity?: number;
 	/** called after each point completes */
 	onPoint?: (done: number, total: number, alpha: number, result: FoamResult) => void;
 	onLog?: (line: string) => void;
@@ -313,6 +355,9 @@ export async function runAirfoilPolarCFD(opts: FoamPolarOptions): Promise<Polar>
 				alpha,
 				reynolds: opts.reynolds,
 				iterations,
+				freestreamSpeed: opts.freestreamSpeed,
+				turbulenceModel: opts.turbulenceModel,
+				turbulenceIntensity: opts.turbulenceIntensity,
 				airfoil:
 					useGenerated && opts.airfoil.coordinates
 						? { name: opts.airfoil.name, coordinates: opts.airfoil.coordinates }
