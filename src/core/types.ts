@@ -113,7 +113,7 @@ export interface AeroResult {
 	/** Transition location on lower surface (x/c) */
 	Bot_Xtr: number;
 	/** Analysis source */
-	source: "neuralfoil" | "xfoil" | "analytical";
+	source: "neuralfoil" | "xfoil" | "analytical" | "openfoam";
 	/** Convergence status (for XFOIL) */
 	converged?: boolean;
 	/** Confidence score (for NeuralFoil, 0-1) */
@@ -137,7 +137,7 @@ export interface Polar {
 	/** Individual analysis points */
 	points: AeroResult[];
 	/** Analysis source */
-	source: "neuralfoil" | "xfoil" | "analytical";
+	source: "neuralfoil" | "xfoil" | "analytical" | "openfoam";
 	/** Timestamp */
 	timestamp: Date;
 	/** Convergence statistics (XFOIL only) */

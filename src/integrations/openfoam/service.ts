@@ -16,6 +16,7 @@ import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import type { AeroResult, Airfoil, Polar } from "../../core/types";
 
 export interface OpenFOAMStatus {
 	available: boolean;
@@ -223,6 +224,69 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 			}
 		});
 	});
+}
+
+export interface FoamPolarOptions {
+	/** angles of attack to sweep, degrees */
+	alphas: number[];
+	reynolds: number;
+	/** iterations per point (default 1500 — polars favour trend over precision) */
+	iterations?: number;
+	/** the airfoil to mesh (full object, for the resulting Polar) */
+	airfoil: Airfoil;
+	/** called after each point completes */
+	onPoint?: (done: number, total: number, alpha: number, result: FoamResult) => void;
+	onLog?: (line: string) => void;
+	signal?: AbortSignal;
+}
+
+/**
+ * Run a CFD alpha-sweep and assemble a Polar (source "openfoam") that overlays
+ * directly on the XFOIL/NeuralFoil plots. Points run sequentially (each is a full
+ * RANS solve); a point that fails is skipped so one bad alpha doesn't sink the sweep.
+ */
+export async function runAirfoilPolarCFD(opts: FoamPolarOptions): Promise<Polar> {
+	const iterations = opts.iterations ?? 1500;
+	const useGenerated = opts.airfoil.id !== "naca-0012" && !!opts.airfoil.coordinates;
+	const points: AeroResult[] = [];
+	for (let i = 0; i < opts.alphas.length; i++) {
+		const alpha = opts.alphas[i];
+		try {
+			const r = await runAirfoilCFD({
+				alpha,
+				reynolds: opts.reynolds,
+				iterations,
+				airfoil:
+					useGenerated && opts.airfoil.coordinates
+						? { name: opts.airfoil.name, coordinates: opts.airfoil.coordinates }
+						: undefined,
+				onLog: opts.onLog,
+				signal: opts.signal,
+			});
+			points.push({
+				alpha,
+				CL: r.Cl,
+				CD: r.Cd,
+				CM: r.Cm,
+				Top_Xtr: 0,
+				Bot_Xtr: 0,
+				source: "openfoam",
+				converged: r.completed,
+			});
+			opts.onPoint?.(i + 1, opts.alphas.length, alpha, r);
+		} catch {
+			// skip this alpha — keep the rest of the sweep
+		}
+	}
+	return {
+		airfoil: opts.airfoil,
+		Re: opts.reynolds,
+		Mach: 0,
+		Ncrit: 9,
+		points,
+		source: "openfoam",
+		timestamp: new Date(),
+	};
 }
 
 /** Airfoil coordinates → a triSurface OBJ: the 2D profile swept along span (y). */

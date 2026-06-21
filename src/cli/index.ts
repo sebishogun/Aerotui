@@ -782,6 +782,62 @@ Separation Info:
 		console.error("Error:", error instanceof Error ? error.message : error);
 		process.exit(1);
 	}
+} else if (command === "foampolar") {
+	// OpenFOAM RANS alpha-sweep → a polar (overlays on the XFOIL/NeuralFoil plots)
+	const { detectOpenFOAM, runAirfoilPolarCFD } = await import(
+		"../integrations/openfoam/service"
+	);
+	const status = detectOpenFOAM();
+	if (!status.available) {
+		console.error("OpenFOAM not found (detected via its etc/bashrc; see openfoam.org).");
+		process.exit(1);
+	}
+	const { createAirfoil } = await import("../core/airfoil");
+	const airfoil = createAirfoil(positionals[1] || "NACA 0012");
+	const a0 = parseNumber(values["alpha-start"], -2);
+	const a1 = parseNumber(values["alpha-end"], 10);
+	const step = parseNumber(values["alpha-step"], 2);
+	const reynolds = parseNumber(values.re, 1e6);
+	const iterations = parseNumber(values.iterations, 1500);
+	const alphas: number[] = [];
+	for (let a = a0; a <= a1 + 1e-9; a += step) alphas.push(Math.round(a * 100) / 100);
+	if (!values.json) {
+		console.log(
+			`OpenFOAM ${status.version} — ${airfoil.name} polar: alpha ${a0}..${a1} step ${step}, ` +
+				`Re ${reynolds.toExponential(1)}, ${iterations} iters/pt (${alphas.length} points)\n`,
+		);
+	}
+	try {
+		const polar = await runAirfoilPolarCFD({
+			alphas,
+			reynolds,
+			iterations,
+			airfoil,
+			onPoint: values.json
+				? undefined
+				: (done, total, alpha, r) =>
+						console.log(
+							`  [${done}/${total}] alpha=${alpha}deg  CL=${r.Cl.toFixed(3)}  CD=${r.Cd.toFixed(4)}`,
+						),
+		});
+		if (values.json) {
+			await outputResult(
+				{ airfoil: airfoil.name, engine: "openfoam", Re: reynolds, polar },
+				airfoil.name,
+			);
+		} else {
+			console.log(`\n${airfoil.name} polar (OpenFOAM RANS):`);
+			console.log("  alpha     CL        CD        CM       L/D");
+			for (const p of polar.points) {
+				console.log(
+					`  ${p.alpha.toFixed(1).padStart(5)}  ${p.CL.toFixed(4).padStart(8)}  ${p.CD.toFixed(4).padStart(8)}  ${p.CM.toFixed(4).padStart(7)}  ${(p.CL / p.CD).toFixed(1).padStart(6)}`,
+				);
+			}
+		}
+	} catch (error) {
+		console.error("Error:", error instanceof Error ? error.message : error);
+		process.exit(1);
+	}
 } else if (command === "design") {
 	// Inverse design
 	const airfoilName = positionals[1];
