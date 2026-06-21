@@ -23,7 +23,7 @@ import {
 } from "../../integrations/openfoam/service";
 import { createAirfoil } from "../../core/airfoil";
 import { renderSparkline } from "../../visualization/ascii-charts";
-import { KittyCfdField } from "../components/KittyCfdField";
+import { KittyMeshImage } from "../components/KittyMeshImage";
 import {
 	addPolarToComparison,
 	isAnyOverlayOpen,
@@ -440,7 +440,7 @@ export function CfdTab() {
 						</box>
 					</box>
 				</Show>
-				<KittyCfdField
+				<KittyMeshImage
 					mesh={activeField}
 					boxId="cfd-field-box"
 					imageId={4700}
