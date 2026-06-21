@@ -60,6 +60,7 @@ export function MCPToolsList(props: MCPToolsListProps) {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
+			state.guideOpen ||
 			state.exportOpen
 		) return;
 		if (state.activeTab !== "chat") return;

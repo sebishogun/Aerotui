@@ -112,6 +112,7 @@ const initialState: AppState = {
 	searchQuery: "",
 
 	helpOpen: false,
+	guideOpen: false,
 	settingsOpen: false,
 	exportOpen: false,
 	loading: false,
@@ -476,6 +477,14 @@ export function closeHelp(): void {
 	setState("helpOpen", false);
 }
 
+export function toggleGuide(): void {
+	setState("guideOpen", !state.guideOpen);
+}
+
+export function closeGuide(): void {
+	setState("guideOpen", false);
+}
+
 export function setLoading(loading: boolean): void {
 	setState("loading", loading);
 }
@@ -586,6 +595,7 @@ export function isAnyOverlayOpen(): boolean {
 	return (
 		state.commandModeOpen ||
 		state.helpOpen ||
+		state.guideOpen ||
 		state.settingsOpen ||
 		state.exportOpen ||
 		state.globalSearchOpen ||

@@ -489,6 +489,8 @@ export interface AppState {
 	searchQuery: string;
 	/** Help overlay open */
 	helpOpen: boolean;
+	/** Guide (per-panel educational overview) overlay open */
+	guideOpen: boolean;
 	/** Settings panel open */
 	settingsOpen: boolean;
 	/** Export dialog open */

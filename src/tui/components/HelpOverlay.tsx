@@ -30,6 +30,8 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "g", description: "Go to top" },
 			{ key: "G", description: "Go to bottom" },
 			{ key: "Shift+j/k", description: "Fast scroll" },
+			{ key: "i", description: "Panel guide — what this tab is + how to use it" },
+			{ key: "?", description: "This help (keybindings)" },
 		],
 	},
 	{
@@ -42,6 +44,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "5", description: "VSP — OpenVSP 3D / VSPAERO" },
 			{ key: "6", description: "Git — lazygit integration" },
 			{ key: "7", description: "Chat — local AI agent" },
+			{ key: "8", description: "CFD — OpenFOAM simulation + in-terminal viewer" },
 			{ key: "Tab / Shift+Tab", description: "Next / previous tab" },
 		],
 	},

@@ -763,6 +763,18 @@ const COMMANDS: CommandDef[] = [
 			openHelp();
 		},
 	},
+	{
+		name: "guide",
+		aliases: ["overview", "about", "info"],
+		description: "Show the panel guide (what this tab is + how to use it)",
+		usage: ":guide",
+		category: "app",
+		action: async (_, close) => {
+			close();
+			const { toggleGuide } = await import("../stores/appStore");
+			toggleGuide();
+		},
+	},
 
 	// Vault commands
 	{

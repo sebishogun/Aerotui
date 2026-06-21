@@ -96,6 +96,7 @@ function PolarBrowserPanel(props: {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
+			state.guideOpen ||
 			state.exportOpen
 		)
 			return;
@@ -358,6 +359,7 @@ function VaultActionsPanel(props: {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
+			state.guideOpen ||
 			state.exportOpen
 		)
 			return;

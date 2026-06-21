@@ -59,9 +59,12 @@ export function StatusBar(props: StatusBarProps) {
 		if (state.helpOpen) {
 			return "Press ? or Esc to close help";
 		}
+		if (state.guideOpen) {
+			return "Panel guide | i or Esc to close | ?:keybindings";
+		}
 		// Free-nav: explain how to enter a panel (controls are locked until you do).
 		if (!state.selectedPanel) {
-			return "Enter:enter panel | h/l:switch panels | 1-7:tabs | ::command | ?:help";
+			return "Enter:panel | h/l:panels | 1-8:tabs | i:guide | ::command | ?:help";
 		}
 		// Locked into a panel: that panel's controls are live; Esc releases.
 		if (state.activeTab === "airfoils") {
@@ -156,7 +159,7 @@ export function MinimalStatus() {
 	return (
 		<box flexDirection="row" width="100%" backgroundColor="#0a0a1a">
 			<text fg="#666666">
-				j/k:nav | h/l:panel | 1-7:tab | Ctrl+p:cmd | ?:help | q:quit
+				j/k:nav | h/l:panel | 1-8:tab | i:guide | Ctrl+p:cmd | ?:help | q:quit
 			</text>
 		</box>
 	);
