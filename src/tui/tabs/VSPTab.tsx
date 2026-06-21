@@ -56,6 +56,7 @@ import {
 	isPanelEngaged,
 	state,
 } from "../stores/appStore";
+import { createDragRotate } from "../utils/drag-rotate";
 import { isTutorialActive } from "../../tutorials/store";
 import {
 	type Triangle,
@@ -1452,6 +1453,9 @@ function WireframeView(props: { triangles: Triangle[] }) {
 	const [yaw, setYaw] = createSignal(0.7);
 	const [pitch, setPitch] = createSignal(0.45);
 	const [solid, setSolid] = createSignal(false);
+	// Click-drag to spin the model (mirrors the arrow keys; any mouse-reporting
+	// terminal). The painted image floats above the box but doesn't intercept.
+	const drag = createDragRotate(setYaw, setPitch);
 	const tris = () => props.triangles;
 	const braille = createMemo(() =>
 		renderWireframe(tris(), { cols: 48, rows: 18, yaw: yaw(), pitch: pitch() }),
@@ -1493,7 +1497,14 @@ function WireframeView(props: { triangles: Triangle[] }) {
 				{tris().length} triangles
 			</text>
 			<box height={1} />
-			<box id="vsp-wireframe-box" flexGrow={1} flexDirection="column">
+			<box
+				id="vsp-wireframe-box"
+				flexGrow={1}
+				flexDirection="column"
+				onMouseDown={drag.onMouseDown}
+				onMouseDrag={drag.onMouseDrag}
+				onMouseDragEnd={drag.onMouseDragEnd}
+			>
 				<For each={braille().split("\n")}>
 					{(line) => <text fg="#00d0ff">{line}</text>}
 				</For>

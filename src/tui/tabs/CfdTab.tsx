@@ -38,6 +38,7 @@ import {
 	setStatusMessage,
 	state,
 } from "../stores/appStore";
+import { createDragRotate } from "../utils/drag-rotate";
 
 /** viridis-ish colormap matching the GPU shader's 3-stop ramp, for the legend bar. */
 function viridisHex(t: number): string {
@@ -118,6 +119,10 @@ export function CfdTab() {
 	const [activeField, setActiveField] = createSignal<SurfaceField | null>(null);
 	const [fieldYaw, setFieldYaw] = createSignal(0.15);
 	const [fieldPitch, setFieldPitch] = createSignal(-1.35);
+	// Click-drag the field to spin it (mirrors the arrow keys; works on any
+	// mouse-reporting terminal). The host box owns the cells; the painted image
+	// floats above but doesn't intercept, so the drag still lands.
+	const fieldDrag = createDragRotate(setFieldYaw, setFieldPitch);
 
 	onMount(() => setStatus(detectOpenFOAM()));
 
@@ -611,7 +616,14 @@ export function CfdTab() {
 							</Show>
 						</text>
 						<box height={1} />
-						<box id="cfd-field-box" flexGrow={1} flexDirection="column">
+						<box
+							id="cfd-field-box"
+							flexGrow={1}
+							flexDirection="column"
+							onMouseDown={fieldDrag.onMouseDown}
+							onMouseDrag={fieldDrag.onMouseDrag}
+							onMouseDragEnd={fieldDrag.onMouseDragEnd}
+						>
 							<text fg="#333333">[{fieldName()} field — needs a kitty/sixel graphics terminal]</text>
 						</box>
 					</box>
