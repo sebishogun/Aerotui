@@ -15,9 +15,16 @@ import {
 	type OpenFOAMStatus,
 	detectOpenFOAM,
 	runAirfoilCFD,
+	runAirfoilPolarCFD,
 } from "../../integrations/openfoam/service";
+import { createAirfoil } from "../../core/airfoil";
 import { renderSparkline } from "../../visualization/ascii-charts";
-import { isPanelEngaged, setStatusMessage, state } from "../stores/appStore";
+import {
+	addPolarToComparison,
+	isPanelEngaged,
+	setStatusMessage,
+	state,
+} from "../stores/appStore";
 
 export function CfdTab() {
 	const renderer = useRenderer();
@@ -80,6 +87,65 @@ export function CfdTab() {
 			});
 	};
 
+	// Alpha-sweep → a Polar that overlays on the XFOIL/NeuralFoil plots. Uses the
+	// Analysis-settings alpha range + Re, so it lines up with the other engines.
+	const runSweep = () => {
+		const s = status();
+		if (!s?.available) {
+			setStatusMessage("OpenFOAM not detected — install it (see openfoam.org)");
+			return;
+		}
+		if (running()) return;
+		const cfg = state.analysisSettings;
+		// CFD is minutes per point, so cap the sweep (coarsen the step) at ~9 points
+		// even if the XFOIL alpha range is finer.
+		const MAX_POINTS = 9;
+		const span = cfg.alphaMax - cfg.alphaMin;
+		let step = cfg.alphaStep;
+		if (span > 0 && span / step + 1 > MAX_POINTS) step = span / (MAX_POINTS - 1);
+		const alphas: number[] = [];
+		for (let a = cfg.alphaMin; a <= cfg.alphaMax + 1e-9; a += step) {
+			alphas.push(Math.round(a * 100) / 100);
+		}
+		const af = state.selectedAirfoil;
+		const airfoil = af ?? createAirfoil("NACA 0012");
+		setRunning(true);
+		renderer.suspend();
+		process.stdout.write("\x1b[2J\x1b[H");
+		process.stdout.write(
+			`OpenFOAM ${s.version} — ${airfoil.name} polar sweep\n` +
+				`alpha ${cfg.alphaMin}..${cfg.alphaMax} step ${cfg.alphaStep} (${alphas.length} points), ` +
+				`Re ${cfg.Re.toExponential(2)}, ${iterations()} iters/pt\n` +
+				`Each point is a full RANS solve — Ctrl-C to cancel.\n\n`,
+		);
+		runAirfoilPolarCFD({
+			alphas,
+			reynolds: cfg.Re,
+			iterations: iterations(),
+			airfoil,
+			onPoint: (done, total, alpha, r) =>
+				process.stdout.write(
+					`[${done}/${total}] alpha=${alpha}deg  CL=${r.Cl.toFixed(3)}  CD=${r.Cd.toFixed(4)}\n`,
+				),
+		})
+			.then((polar) => {
+				if (polar.points.length > 0) {
+					addPolarToComparison(polar);
+					setStatusMessage(
+						`OpenFOAM polar (${polar.points.length} pts) added — see the Analysis tab plots`,
+					);
+				} else {
+					setStatusMessage("Sweep produced no points");
+				}
+			})
+			.catch((e) => setStatusMessage(`Sweep failed: ${e instanceof Error ? e.message : e}`))
+			.finally(() => {
+				setRunning(false);
+				renderer.resume();
+				setTimeout(() => renderer.emit("resize", renderer.width, renderer.height), 50);
+			});
+	};
+
 	useKeyboard((key) => {
 		if (
 			state.commandModeOpen ||
@@ -90,10 +156,13 @@ export function CfdTab() {
 			return;
 		if (state.activeTab !== "cfd") return;
 
-		// `r` runs the solve — a tab-level shortcut (no engage needed), like the
-		// OpenVSP-install `i`.
+		// `r` runs one point, `p` runs the alpha-sweep polar — tab-level shortcuts.
 		if (key.name === "r" && !key.ctrl) {
 			run();
+			return;
+		}
+		if (key.name === "p" && !key.ctrl) {
+			runSweep();
 			return;
 		}
 
@@ -156,7 +225,7 @@ export function CfdTab() {
 				<box height={1} />
 				<text fg="#666666">Enter: engage · j/k: alpha · h/l: iters</text>
 				<text fg={running() ? "#ffaa00" : "#00ff88"}>
-					{running() ? "running…" : "r: run CFD"}
+					{running() ? "running…" : "r: run point · p: polar sweep"}
 				</text>
 			</box>
 		),
@@ -207,7 +276,8 @@ export function CfdTab() {
 			<box flexDirection="column" padding={1}>
 				<text fg="#888888">Controls</text>
 				<text fg="#666666">──────────</text>
-				<text>r: run solve</text>
+				<text>r: run point</text>
+				<text>p: polar sweep</text>
 				<text>Enter: engage panel</text>
 				<text>j/k: alpha</text>
 				<text>h/l: iterations</text>
