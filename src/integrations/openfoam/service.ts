@@ -17,6 +17,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AeroResult, Airfoil, Polar } from "../../core/types";
+import { type GlyphOptions, type VizMesh, buildGlyphs } from "./field-viz";
 
 export interface OpenFOAMStatus {
 	available: boolean;
@@ -497,19 +498,38 @@ export async function extractVolumeField(
 	signal?: AbortSignal,
 ): Promise<SurfaceField | null> {
 	if (!(await ensureVtk(caseDir, signal))) return null;
-	// The internal mesh is the .vtk directly under VTK/ (patches live in subdirs).
-	const vtkPath = spawnSync(
+	const vtkPath = internalVtkPath(caseDir);
+	if (!vtkPath) return null;
+	return parseVolumeField(readFileSync(vtkPath, "utf-8"), field, near);
+}
+
+/** Path to the internal-mesh VTK (the .vtk directly under VTK/; patches are in subdirs). */
+function internalVtkPath(caseDir: string): string | null {
+	const p = spawnSync(
 		"bash",
 		["-lc", `ls -t '${caseDir}'/VTK/*.vtk 2>/dev/null | head -1`],
 		{ encoding: "utf-8" },
 	).stdout.trim();
-	if (!vtkPath || !existsSync(vtkPath)) return null;
-	return parseVolumeField(readFileSync(vtkPath, "utf-8"), field, near);
+	return p && existsSync(p) ? p : null;
 }
 
-/** Index into the flat points array → [x,y,z] of vertex `v`. */
-function px(pts: Float32Array, v: number): [number, number, number] {
-	return [pts[v * 3], pts[v * 3 + 1], pts[v * 3 + 2]];
+/**
+ * Vector glyphs over the near-field flow plane — ParaView's Glyph filter in the
+ * terminal: an in-plane arrow at each grid sample, scaled + coloured by speed.
+ * Returns a GPU mesh with scalars pre-normalised to 0..1 (`range` is the m/s span).
+ */
+export async function extractVelocityGlyphs(
+	caseDir: string,
+	near: NearField = DEFAULT_NEAR,
+	opts: GlyphOptions = {},
+	signal?: AbortSignal,
+): Promise<VizMesh | null> {
+	if (!(await ensureVtk(caseDir, signal))) return null;
+	const vtkPath = internalVtkPath(caseDir);
+	if (!vtkPath) return null;
+	const raw = parseVolumeRaw(readFileSync(vtkPath, "utf-8"), { vectors: ["U"] });
+	if (!raw) return null;
+	return buildGlyphs(raw, "U", near, opts);
 }
 
 /**
@@ -611,17 +631,44 @@ export function parseSurfaceVtk(text: string, field = "p"): SurfaceField | null 
 	return buildSurfaceField(pts, tris, sc, field);
 }
 
+/** Find a named POINT_DATA VECTOR (FIELD "<name> 3 <nTuples> float"), nP*3 flat. */
+function findPointVector(
+	tok: string[],
+	from: number,
+	field: string,
+	nP: number,
+): Float32Array | undefined {
+	for (let j = from; j < tok.length - 3; j++) {
+		if (tok[j] === field && +tok[j + 1] === 3 && +tok[j + 2] === nP && tok[j + 3] === "float") {
+			let k = j + 4;
+			const v = new Float32Array(nP * 3);
+			for (let p = 0; p < nP * 3; p++) v[p] = +tok[k++];
+			return v;
+		}
+	}
+	return undefined;
+}
+
+/** Raw internal mesh: points + spanwise front-face quads + requested fields. */
+export interface VolumeRaw {
+	pts: Float32Array; // nP*3
+	nP: number;
+	faces: Int32Array; // nFaces*4 (each cell's first four vertices)
+	nFaces: number;
+	vectors: Record<string, Float32Array>; // field → nP*3
+	scalars: Record<string, Float32Array>; // field → nP
+}
+
 /**
- * Parse an internal UNSTRUCTURED_GRID (foamToVTK) into the near-field flow-plane
- * mesh: each cell's spanwise front face (its first four vertices — the y-low face
- * of the extruded 2D mesh) clipped to `near` and fan-triangulated, coloured by the
- * named point field. This is the in-terminal equivalent of ParaView's contour view.
+ * Parse an internal UNSTRUCTURED_GRID (foamToVTK): points, each cell's spanwise
+ * front face (its first four vertices — the y-low face of the extruded 2D mesh),
+ * and the requested point fields (vectors kept 3-comp; scalars 1-comp). The shared
+ * foundation for the contour, glyph, and streamline views — parse the VTK once.
  */
-export function parseVolumeField(
+export function parseVolumeRaw(
 	text: string,
-	field = "p",
-	near: NearField = DEFAULT_NEAR,
-): SurfaceField | null {
+	want: { vectors?: string[]; scalars?: string[] } = {},
+): VolumeRaw | null {
 	const tok = text.split(/\s+/).filter(Boolean);
 	let i = 0;
 	const find = (s: string): void => {
@@ -639,32 +686,90 @@ export function parseVolumeField(
 	if (i >= tok.length) return null;
 	const nC = +tok[i + 1];
 	i += 3;
-	// Each cell's spanwise front face = its first four vertices (extruded y-low face).
-	const faces: [number, number, number, number][] = [];
+	// Each cell is a hex one layer thick in span (y): 4 verts at one y, 4 at the
+	// other. We want the constant-y spanwise face (the true x-z flow-plane quad) —
+	// NOT the first four verts (which mix both span stations → degenerate in x-z).
+	// Collect the max-y verts and order them CCW around their centroid.
+	const faces = new Int32Array(nC * 4);
+	let nFaces = 0;
+	const cellV: number[] = [];
 	for (let c = 0; c < nC && i < tok.length; c++) {
 		const cnt = +tok[i++];
-		const a = i;
-		i += cnt;
-		if (cnt >= 4) faces.push([+tok[a], +tok[a + 1], +tok[a + 2], +tok[a + 3]]);
+		cellV.length = 0;
+		for (let k = 0; k < cnt; k++) cellV.push(+tok[i++]);
+		if (cnt < 8) continue;
+		let maxY = Number.NEGATIVE_INFINITY;
+		for (const v of cellV) if (pts[v * 3 + 1] > maxY) maxY = pts[v * 3 + 1];
+		const q: number[] = [];
+		for (const v of cellV) if (Math.abs(pts[v * 3 + 1] - maxY) < 1e-6) q.push(v);
+		if (q.length < 4) continue;
+		let cx = 0;
+		let cz = 0;
+		for (let k = 0; k < 4; k++) {
+			cx += pts[q[k] * 3];
+			cz += pts[q[k] * 3 + 2];
+		}
+		cx /= 4;
+		cz /= 4;
+		q.length = 4;
+		q.sort(
+			(a, b) =>
+				Math.atan2(pts[a * 3 + 2] - cz, pts[a * 3] - cx) -
+				Math.atan2(pts[b * 3 + 2] - cz, pts[b * 3] - cx),
+		);
+		faces[nFaces * 4] = q[0];
+		faces[nFaces * 4 + 1] = q[1];
+		faces[nFaces * 4 + 2] = q[2];
+		faces[nFaces * 4 + 3] = q[3];
+		nFaces++;
 	}
 
 	find("POINT_DATA");
-	const sc = findPointScalar(tok, i, field, nP);
+	const vectors: Record<string, Float32Array> = {};
+	const scalars: Record<string, Float32Array> = {};
+	for (const f of want.vectors ?? []) {
+		const v = findPointVector(tok, i, f, nP);
+		if (v) vectors[f] = v;
+	}
+	for (const f of want.scalars ?? []) {
+		const s = findPointScalar(tok, i, f, nP);
+		if (s) scalars[f] = s;
+	}
+	return { pts, nP, faces: faces.subarray(0, nFaces * 4), nFaces, vectors, scalars };
+}
 
-	// Clip each face to the near-field (all vertices inside) and fan-triangulate.
+/**
+ * Build the near-field flow-plane contour mesh from a parsed volume: each cell's
+ * front face clipped to `near`, fan-triangulated, coloured by the named scalar.
+ * The in-terminal equivalent of ParaView's contour view.
+ */
+export function parseVolumeField(
+	text: string,
+	field = "p",
+	near: NearField = DEFAULT_NEAR,
+): SurfaceField | null {
+	const raw = parseVolumeRaw(text, { scalars: [field] });
+	if (!raw) return null;
+	const sc = raw.scalars[field];
+
 	const tris: [number, number, number][] = [];
-	for (const f of faces) {
+	for (let f = 0; f < raw.nFaces; f++) {
+		const a = raw.faces[f * 4];
+		const b = raw.faces[f * 4 + 1];
+		const c = raw.faces[f * 4 + 2];
+		const d = raw.faces[f * 4 + 3];
 		let inside = true;
-		for (const v of f) {
-			const [x, , z] = px(pts, v);
+		for (const v of [a, b, c, d]) {
+			const x = raw.pts[v * 3];
+			const z = raw.pts[v * 3 + 2];
 			if (x < near.xmin || x > near.xmax || z < near.zmin || z > near.zmax) {
 				inside = false;
 				break;
 			}
 		}
 		if (!inside) continue;
-		tris.push([f[0], f[1], f[2]], [f[0], f[2], f[3]]);
+		tris.push([a, b, c], [a, c, d]);
 	}
 	if (!tris.length) return null;
-	return buildSurfaceField(pts, tris, sc, field);
+	return buildSurfaceField(raw.pts, tris, sc, field);
 }

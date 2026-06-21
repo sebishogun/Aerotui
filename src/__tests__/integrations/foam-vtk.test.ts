@@ -56,8 +56,10 @@ describe("parseSurfaceVtk", () => {
 	});
 });
 
-// Two hexahedra: one inside the near-field, one beyond x=1.4. Each cell's first
-// four vertices are its spanwise front face; only the in-field cell survives.
+// Two hexahedra (one layer thick in span y): one inside the near-field, one beyond
+// x=1.4. The constant-y (max-y) face is the x-z flow-plane quad; the scalar is
+// mirrored across both span stations as a real 2D-extruded case has it. Only the
+// in-field cell survives the near-field clip.
 const VOL = `# vtk DataFile Version 2.0
 run
 ASCII
@@ -76,8 +78,8 @@ CELL_TYPES 2
 POINT_DATA 16
 FIELD attributes 1
 p 1 16 float
-100 200 300 400 0 0 0 0
-500 600 700 800 0 0 0 0
+100 200 300 400 100 200 300 400
+500 600 700 800 500 600 700 800
 `;
 
 describe("parseVolumeField", () => {
