@@ -63,8 +63,22 @@ export interface FoamRunOptions {
 	signal?: AbortSignal;
 }
 
-/** Turbulence treatments AeroTUI can drive on the bundled case (share k+omega). */
-export type TurbulenceModel = "kOmegaSST" | "kOmega" | "laminar";
+/**
+ * Turbulence treatments AeroTUI drives on the bundled RAS airfoil case — the ones
+ * that are appropriate AND robust for wall-bounded external aero. kOmega family
+ * uses the case's k+omega; SpalartAllmaras needs a generated 0/nuTilda; laminar
+ * needs none. (kEpsilon/realizableKE are high-Re wall-function models that diverge
+ * on this near-wall airfoil mesh — deliberately not offered.)
+ */
+export type TurbulenceModel = "kOmegaSST" | "kOmega" | "SpalartAllmaras" | "laminar";
+
+/** All selectable models, in cycle order. */
+export const TURBULENCE_MODELS: TurbulenceModel[] = [
+	"kOmegaSST",
+	"kOmega",
+	"SpalartAllmaras",
+	"laminar",
+];
 
 export interface FoamResult {
 	Cl: number;
@@ -103,17 +117,55 @@ const CHORD = 1; // lRef
 
 /**
  * Inlet turbulence (k, ω) from the freestream turbulence intensity, for the RAS
- * initial + inlet conditions: k = 1.5·(I·U)², ω = √k/(Cμ^¼·L), Cμ=0.09, mixing
- * length L ≈ 0.1·chord. `intensityPct` is the intensity in percent.
+ * initial + inlet conditions (mixing length L ≈ 0.1·chord, Cμ=0.09):
+ *   k = 1.5·(I·U)²,  ω = √k/(Cμ^¼·L).
+ * `intensityPct` is the intensity in percent. (Spalart-Allmaras' ν̃ is set from the
+ * molecular viscosity instead — see runAirfoilCFD.)
  */
 export function inletTurbulence(
 	speed: number,
 	intensityPct: number,
 ): { k: number; omega: number } {
 	const I = intensityPct / 100;
+	const L = 0.1 * CHORD;
 	const k = 1.5 * (I * speed) ** 2;
-	const omega = Math.sqrt(k) / (0.09 ** 0.25 * 0.1 * CHORD);
+	const omega = Math.sqrt(k) / (0.09 ** 0.25 * L);
 	return { k, omega };
+}
+
+/** OpenFOAM 0/ field file (mirrors the case's 0/k: freestream inletOutlet + wall). */
+function turbulenceFieldFile(
+	object: string,
+	dims: string,
+	varName: string,
+	value: number,
+	wall: { type: string; value: string },
+): string {
+	return `FoamFile
+{
+    format          ascii;
+    class           volScalarField;
+    object          ${object};
+}
+${varName}          ${value.toExponential(6)};
+dimensions      ${dims};
+internalField   uniform $${varName};
+boundaryField
+{
+    freestream
+    {
+        type            inletOutlet;
+        inletValue      uniform $${varName};
+        value           uniform $${varName};
+    }
+    wall
+    {
+        type            ${wall.type};
+        value           uniform ${wall.value};
+    }
+    #includeEtc     "caseDicts/setConstraintTypes"
+}
+`;
 }
 
 const CANDIDATE_GLOBS = [
@@ -219,6 +271,10 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 	const turbModel: TurbulenceModel = opts.turbulenceModel ?? "kOmegaSST";
 	const intensityPct = Math.max(0.1, opts.turbulenceIntensity ?? 5);
 	const { k: k0, omega: omega0 } = inletTurbulence(speed, intensityPct);
+	// Spalart-Allmaras' ν̃ is a few × the molecular viscosity (ν = μ/ρ), not an
+	// intensity quantity — the intensity formula over-energises it wildly.
+	const nut0 = 3 * (mu / RHO_INF);
+	const needsNuTilda = turbModel === "SpalartAllmaras";
 	const caseDir =
 		opts.caseDir ?? join(homedir(), ".local", "share", "aerotui", "openfoam", "run");
 	const tutorial = join(status.tutorialsDir, "fluid", "aerofoilNACA0012Steady");
@@ -267,14 +323,23 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 		`foamDictionary -entry magUInf -set '${speed}' system/forceCoeffsCompressible >/dev/null`,
 		`foamDictionary -entry 'mixture/transport/mu' -set '${mu.toExponential(6)}' constant/physicalProperties >/dev/null`,
 		`foamDictionary -entry endTime -set '${iterations}' system/controlDict >/dev/null`,
-		// Turbulence: RAS (kOmegaSST/kOmega) or laminar; both RAS models use k+omega.
+		// Turbulence: laminar, or a RAS model (kOmega/kEpsilon family, SpalartAllmaras).
 		turbModel === "laminar"
 			? `foamDictionary -entry simulationType -set 'laminar' constant/momentumTransport >/dev/null`
 			: `foamDictionary -entry simulationType -set 'RAS' constant/momentumTransport >/dev/null; foamDictionary -entry 'RAS/model' -set '${turbModel}' constant/momentumTransport >/dev/null`,
-		// Inlet turbulence (the kInlet/omegaInlet vars drive internalField + the BCs).
+		// Inlet k + omega (ship with the case; harmless for non-kOmega RAS models).
 		turbModel === "laminar"
 			? "true"
 			: `foamDictionary -entry kInlet -set '${k0.toExponential(5)}' 0/k >/dev/null; foamDictionary -entry omegaInlet -set '${omega0.toExponential(5)}' 0/omega >/dev/null`,
+		// SpalartAllmaras needs 0/nuTilda (the inlet var drives internalField + the
+		// BCs, like the case's 0/k) plus a matching div scheme + linear solver (the
+		// case ships only k+omega).
+		needsNuTilda
+			? `cat > 0/nuTilda << 'FOAMEOF'\n${turbulenceFieldFile("nuTilda", "[ 0 2 -1 0 0 0 0 ]", "nuTildaInlet", nut0, { type: "fixedValue", value: "0" })}FOAMEOF`
+			: "true",
+		needsNuTilda
+			? `foamDictionary -entry 'divSchemes/div(phi,nuTilda)' -set 'bounded Gauss upwind' system/fvSchemes >/dev/null; foamDictionary -entry 'solvers/nuTilda' -set '{ solver PBiCGStab; preconditioner DILU; tolerance 1e-10; relTol 0.1; }' system/fvSolution >/dev/null`
+			: "true",
 		`echo '[mesh] blockMesh + extrude...'`,
 		`blockMesh >/dev/null 2>&1`,
 		`transformPoints "scale=(1 0 1)" >/dev/null 2>&1`,
