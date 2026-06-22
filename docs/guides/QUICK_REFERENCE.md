@@ -11,7 +11,7 @@ aerotui --mcp        # Start with MCP server
 ### Global Keys
 | Key | Action |
 |-----|--------|
-| `1-6` | Switch tabs (Airfoils, Analysis, Design, Vault, Git, VSP) |
+| `1-8` | Switch tabs (Airfoils, Analysis, Design, VSP, CFD, Vault, Chat, Git) |
 | `?` | Help overlay |
 | `Ctrl+s` | Settings |
 | `Ctrl+p` | Command palette |

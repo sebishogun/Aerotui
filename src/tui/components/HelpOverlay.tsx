@@ -35,16 +35,29 @@ const KEYBINDINGS: KeybindingGroup[] = [
 		],
 	},
 	{
+		title: "Mouse",
+		bindings: [
+			{
+				key: "Click + drag",
+				description: "Rotate the 3D views (CFD field, VSP model)",
+			},
+			{
+				key: "Shift + drag",
+				description: "Select / copy text — the app captures the mouse",
+			},
+		],
+	},
+	{
 		title: "Tabs",
 		bindings: [
 			{ key: "1", description: "Airfoils — browse + preview" },
 			{ key: "2", description: "Analysis — polars + plots" },
 			{ key: "3", description: "Design — geometry + inverse design" },
-			{ key: "4", description: "Vault — saved polars" },
-			{ key: "5", description: "VSP — OpenVSP 3D / VSPAERO" },
-			{ key: "6", description: "Git — lazygit integration" },
-			{ key: "7", description: "Chat — local AI agent" },
-			{ key: "8", description: "CFD — OpenFOAM simulation + in-terminal viewer" },
+			{ key: "4", description: "VSP — OpenVSP 3D / VSPAERO" },
+			{ key: "5", description: "CFD — OpenFOAM simulation + in-terminal viewer" },
+			{ key: "6", description: "Vault — saved polars" },
+			{ key: "7", description: "Chat — local AI agent + OpenCode / Claude Code" },
+			{ key: "8", description: "Git — version your designs (in-terminal diff)" },
 			{ key: "Tab / Shift+Tab", description: "Next / previous tab" },
 		],
 	},

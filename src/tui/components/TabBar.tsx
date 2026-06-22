@@ -24,15 +24,19 @@ interface Tab {
 // Tab Data
 // =============================================================================
 
-const TABS: Tab[] = [
+// Ordered by workflow: geometry -> 2D analysis -> design -> 3D (VSP) ->
+// high-fidelity (CFD) -> storage (Vault) -> utilities (Chat, Git last). This is
+// the single source of truth for tab order + number keys (App.tsx switches and
+// CommandMode aliases mirror it; locked by tab-order.test.ts).
+export const TABS: Tab[] = [
 	{ id: "airfoils", label: "Airfoils", shortcut: "1" },
 	{ id: "analysis", label: "Analysis", shortcut: "2" },
 	{ id: "design", label: "Design", shortcut: "3" },
-	{ id: "vault", label: "Vault", shortcut: "4" },
-	{ id: "vsp", label: "VSP", shortcut: "5" },
-	{ id: "git", label: "Git", shortcut: "6" },
+	{ id: "vsp", label: "VSP", shortcut: "4" },
+	{ id: "cfd", label: "CFD", shortcut: "5" },
+	{ id: "vault", label: "Vault", shortcut: "6" },
 	{ id: "chat", label: "Chat", shortcut: "7" },
-	{ id: "cfd", label: "CFD", shortcut: "8" },
+	{ id: "git", label: "Git", shortcut: "8" },
 ];
 
 // =============================================================================
