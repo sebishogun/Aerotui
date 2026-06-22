@@ -287,15 +287,18 @@ export function AirfoilBrowser() {
 		if (searchMode()) {
 			// Allow tab switching keys to pass through even in search mode
 			// Exit search mode and switch tabs directly
-			if (["1", "2", "3", "4", "5", "6"].includes(key.name)) {
+			if (["1", "2", "3", "4", "5", "6", "7", "8"].includes(key.name)) {
 				exitSearchMode();
+				// Must match the canonical tab order (TabBar.TABS / App.tsx).
 				const tabMap: Record<string, Parameters<typeof setActiveTab>[0]> = {
 					"1": "airfoils",
 					"2": "analysis",
 					"3": "design",
-					"4": "vault",
-					"5": "git",
-					"6": "chat",
+					"4": "vsp",
+					"5": "cfd",
+					"6": "vault",
+					"7": "chat",
+					"8": "git",
 				};
 				setActiveTab(tabMap[key.name]);
 				return;
