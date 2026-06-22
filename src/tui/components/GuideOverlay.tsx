@@ -19,6 +19,10 @@ interface PanelGuide {
 	howTo: string[];
 	/** what's actually happening underneath */
 	science: string;
+	/** optional: origin story — who built it, when, and why (e.g. the git guide) */
+	history?: string;
+	/** optional: external documentation links */
+	links?: { label: string; url: string }[];
 	/** the full write-up */
 	doc: string;
 }
@@ -70,12 +74,23 @@ const GUIDES: Record<TabId, PanelGuide> = {
 		doc: "docs/guides/TOOLS.md",
 	},
 	git: {
-		title: "Git — version your work",
-		what: "lazygit-style git integration. Airfoil designs are files; files belong in version control.",
-		tool: "git (+ optional hunk reviewer).",
-		howTo: ["d working-tree diff · g hunk reviewer", "i init repo · r refresh"],
+		title: "Git — version control (Linus Torvalds, 2005)",
+		what: "Track every change to your files so any past state is reproducible, work can branch and merge, and nothing is silently lost. Airfoil designs are files — 'final_v3_REAL_actually_final.dat' is not a versioning strategy; an airfoil you can't reproduce is an airfoil you don't have.",
+		tool: "git — the distributed version-control system that underpins ~all modern software (+ optional hunk diff reviewer).",
+		howTo: [
+			"d native working-tree diff · g launch hunk (richer reviewer)",
+			"i init repo · r refresh · p set hunk as this repo's git pager",
+			"in a shell: git add (stage) → git commit (snapshot) → git push (share)",
+		],
 		science:
-			"'final_v3_REAL_actually_final.dat' is not a versioning strategy. An airfoil you can't reproduce is an airfoil you don't have.",
+			"A commit is a SNAPSHOT of your whole tree plus a pointer to its parent(s); together the commits form a directed acyclic graph — the history. Every object is named by a cryptographic hash of its content (SHA-1, migrating to SHA-256), so changing one byte changes the name: history is tamper-evident, not edited in place. 'Distributed' means every clone is a COMPLETE repo with all history — you commit, branch and merge locally with no server, then sync with push/pull.",
+		history:
+			"Linus Torvalds wrote git in April 2005 — a usable version in about ten days — after the proprietary BitKeeper tool the Linux kernel had relied on (for free) withdrew its licence. He needed something fast enough for a kernel-sized tree, fully distributed, and that made corruption detectable by design. He handed maintenance to Junio Hamano within months, who still leads it today. ('git' is British slang for an unpleasant person — Linus joked he names every project after himself: first Linux, then git.)",
+		links: [
+			{ label: "Official site + downloads", url: "https://git-scm.com" },
+			{ label: "Pro Git — free book", url: "https://git-scm.com/book" },
+			{ label: "GitHub — getting started", url: "https://docs.github.com/get-started" },
+		],
 		doc: "docs/guides/PANELS_GUIDE.md",
 	},
 	chat: {
@@ -171,6 +186,28 @@ export function GuideOverlay() {
 					</text>
 					<text fg="#cccccc">{guide().science}</text>
 					<box height={1} />
+
+					<Show when={guide().history}>
+						<text fg="#888888" attributes={TextAttributes.BOLD}>
+							HISTORY
+						</text>
+						<text fg="#cccccc">{guide().history}</text>
+						<box height={1} />
+					</Show>
+
+					<Show when={guide().links}>
+						<text fg="#888888" attributes={TextAttributes.BOLD}>
+							LEARN MORE
+						</text>
+						<For each={guide().links}>
+							{(l) => (
+								<text fg="#00aaff">
+									· {l.label} — {l.url}
+								</text>
+							)}
+						</For>
+						<box height={1} />
+					</Show>
 
 					<box border={["top"]} borderColor="#333333" paddingTop={1} flexDirection="column">
 						<text fg="#ffaa00">Full guide → {guide().doc}</text>

@@ -198,7 +198,7 @@ function launchHunk(
 
 function checkHunkInstalled(): boolean {
 	// Cross-platform PATH lookup (resolves hunk.exe on Windows too); the Unix-only
-	// `which` would always miss on Windows where sixel/cmd users live.
+	// `which` would always miss on Windows.
 	try {
 		return Bun.which("hunk") !== null;
 	} catch {
@@ -210,31 +210,12 @@ function checkHunkInstalled(): boolean {
 function setHunkPager(workspacePath: string): boolean {
 	try {
 		return (
-			spawnSync("git", ["config", "--local", "core.pager", "hunk pager"], {
+			spawnSync("git", ["config", "core.pager", "hunk pager"], {
 				cwd: workspacePath,
 			}).status === 0
 		);
 	} catch {
 		/* git config failed — not a repo, or git missing */
-		return false;
-	}
-}
-
-/**
- * Embed hunk as THIS project's git viewer: make `hunk pager` the repo-local
- * core.pager so git diff/log/show render through hunk. Idempotent — only writes
- * when it isn't already set, so it's safe to call on every Git-tab mount.
- * Returns true when hunk is (now) the pager.
- */
-function ensureHunkPager(workspacePath: string): boolean {
-	try {
-		const cur = spawnSync("git", ["config", "--local", "core.pager"], {
-			cwd: workspacePath,
-			encoding: "utf8",
-		});
-		if (cur.stdout?.trim() === "hunk pager") return true;
-		return setHunkPager(workspacePath);
-	} catch {
 		return false;
 	}
 }
@@ -412,32 +393,29 @@ function GitMainPanel(props: {
 
 				<box flexGrow={1} />
 
-				{/* [d] diff — hunk is the viewer (this repo's git pager); the native
-				    in-terminal diff is the fallback when hunk isn't installed. */}
+				{/* Native in-terminal diff — the primary review path, no install */}
+				<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
+					[d] View diff (in terminal)
+				</text>
+				<text fg="#666666">Colourised working-tree diff — never leaves AeroTUI</text>
+				<box height={1} />
+
+				{/* Hunk launcher (optional richer review) */}
+				<text fg="#666666">-------------------</text>
 				<Show
 					when={props.hunkInstalled}
 					fallback={
 						<box flexDirection="column">
-							<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
-								[d] View diff (native, in terminal)
-							</text>
-							<text fg="#666666">
-								Colourised working-tree diff — never leaves AeroTUI
-							</text>
-							<box height={1} />
-							<text fg="#666666">-------------------</text>
-							<text fg="#ffaa66">Install hunk for the richer review viewer:</text>
-							<text fg="#555555"> npm i -g hunkdiff</text>
+							<text fg="#ff6666">hunk not installed</text>
+							<text fg="#555555">Install: npm i -g hunkdiff</text>
 							<text fg="#555555"> or: brew install modem-dev/tap/hunk</text>
 						</box>
 					}
 				>
 					<text fg="#00aaff" attributes={TextAttributes.BOLD}>
-						[d] View diff → opens in hunk
+						[g] Launch hunk
 					</text>
-					<text fg="#666666">hunk is this repo's git viewer (core.pager = hunk)</text>
-					<box height={1} />
-					<text fg="#666666">git diff/log/show in this project render in hunk too</text>
+					<text fg="#666666">Review-first diff viewer (same OpenTUI stack)</text>
 				</Show>
 			</Show>
 		</box>
@@ -468,8 +446,7 @@ function GitActionsPanel(props: {
 				}
 			>
 				<Show when={props.hunkInstalled}>
-					<text fg="#00ff88">[d] diff in hunk · [g] launch hunk</text>
-					<text fg="#666666">hunk is this repo's git viewer</text>
+					<text fg="#00ff88">[g] Launch hunk</text>
 					<box height={1} />
 				</Show>
 
@@ -503,11 +480,16 @@ function GitActionsPanel(props: {
 function GitDiffView(props: { lines: DiffLine[] }) {
 	return (
 		<box padding={1} flexDirection="column">
-			<text fg="#ff8800" attributes={TextAttributes.BOLD}>
-				Working-tree diff
-			</text>
-			<text fg="#555555">Esc to close · {props.lines.length} lines</text>
-			<box height={1} />
+			{/* Header in its own non-shrinking column — without flexShrink={0} the
+			    flexGrow scrollbox below squeezes these two rows onto one, so the
+			    orange title bled through the grey subtitle (the k/g/i artifact). */}
+			<box flexShrink={0} flexDirection="column">
+				<text fg="#ff8800" attributes={TextAttributes.BOLD}>
+					Working-tree diff
+				</text>
+				<text fg="#555555">Esc to close · {props.lines.length} lines</text>
+				<box height={1} />
+			</box>
 			<scrollbox flexGrow={1}>
 				<For each={props.lines}>
 					{(line) => <text fg={line.fg}>{line.text || " "}</text>}
@@ -541,14 +523,8 @@ export function GitTab() {
 	};
 
 	onMount(() => {
-		const installed = checkHunkInstalled();
-		setHunkInstalled(installed);
-		const st = getGitStatus(workspacePath);
-		setStatus(st);
-		// Embed hunk as this project's git viewer: diff/log/show render through
-		// `hunk pager`. The native in-terminal diff stays as the fallback for
-		// machines where hunk isn't installed.
-		if (installed && st.isRepo) ensureHunkPager(workspacePath);
+		setHunkInstalled(checkHunkInstalled());
+		refreshStatus();
 	});
 
 	// Global keyboard handler for Git tab
@@ -598,26 +574,17 @@ export function GitTab() {
 				break;
 
 			case "d":
-				// Primary viewer: hunk (this repo's git pager). Native in-terminal
-				// diff is the fallback when hunk isn't installed.
-				if (!status().isRepo) {
-					setError("Initialize git repository first");
-				} else if (hunkInstalled()) {
-					setStatusMessage("Opening diff in hunk…");
-					launchHunk(workspacePath, renderer, () => {
-						refreshStatus();
-						setStatusMessage("Returned from hunk");
-					});
-				} else {
+				// Native in-terminal diff — no subprocess, no screen handoff.
+				if (status().isRepo) {
 					const out = getGitDiff(workspacePath);
 					if (out) {
 						setDiff(colorizeDiff(out));
-						setStatusMessage(
-							"Native diff — Esc to close (install hunk for the richer viewer)",
-						);
+						setStatusMessage("Diff shown — Esc to close");
 					} else {
 						setStatusMessage("No changes to diff");
 					}
+				} else {
+					setError("Initialize git repository first");
 				}
 				break;
 
