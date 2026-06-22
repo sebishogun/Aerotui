@@ -14,7 +14,7 @@ import { TextAttributes } from "@opentui/core";
 import { useKeyboard, useRenderer } from "@opentui/solid";
 import { For, Show, createSignal, onMount } from "solid-js";
 import { type DiffLine, colorizeDiff, getGitDiff } from "../../core/git-diff";
-import { isPanelEngaged, setError, setStatusMessage, state } from "../stores/appStore";
+import { setError, setStatusMessage, state } from "../stores/appStore";
 import { isTutorialActive } from "../../tutorials/store";
 
 // =============================================================================
@@ -240,7 +240,8 @@ function GitStatusPanel(props: {
 		)
 			return;
 
-		if (!isPanelEngaged("browser") || state.activeTab !== "git") return;
+		// Focused (free-nav), not engaged — consistent with the Airfoils/Vault browsers.
+		if (state.focusedPanel !== "browser" || state.activeTab !== "git") return;
 
 		if (key.name === "r") {
 			props.onRefresh();
@@ -574,15 +575,13 @@ export function GitTab() {
 				break;
 
 			case "d":
-				// Native in-terminal diff — no subprocess, no screen handoff.
+				// Native in-terminal diff — no subprocess, no screen handoff. Always
+				// open the view so `d` visibly responds even on a clean tree (else it
+				// looks like nothing happened).
 				if (status().isRepo) {
 					const out = getGitDiff(workspacePath);
-					if (out) {
-						setDiff(colorizeDiff(out));
-						setStatusMessage("Diff shown — Esc to close");
-					} else {
-						setStatusMessage("No changes to diff");
-					}
+					setDiff(colorizeDiff(out || "# Working tree clean — nothing to diff"));
+					setStatusMessage(out ? "Diff — Esc to close" : "Working tree clean");
 				} else {
 					setError("Initialize git repository first");
 				}

@@ -65,9 +65,24 @@ export function getGitDiff(cwd: string): string {
 		const opts = { cwd, encoding: "utf8" as const, maxBuffer: 16 * 1024 * 1024 };
 		const staged = spawnSync("git", ["diff", "--cached", "--no-color"], opts);
 		const unstaged = spawnSync("git", ["diff", "--no-color"], opts);
+		// Untracked files don't appear in `git diff` — list them explicitly, else a
+		// tree with only new files looks empty ("d shows nothing"). Names only, so
+		// binary/large untracked files aren't dumped into the view.
+		const untracked = spawnSync(
+			"git",
+			["ls-files", "--others", "--exclude-standard"],
+			opts,
+		);
 		const parts: string[] = [];
 		if (staged.stdout?.trim()) parts.push("# ─── staged ───", staged.stdout.trimEnd(), "");
-		if (unstaged.stdout?.trim()) parts.push("# ─── unstaged ───", unstaged.stdout.trimEnd());
+		if (unstaged.stdout?.trim()) parts.push("# ─── unstaged ───", unstaged.stdout.trimEnd(), "");
+		const untrackedFiles = untracked.stdout?.trim()
+			? untracked.stdout.trim().split("\n")
+			: [];
+		if (untrackedFiles.length) {
+			parts.push("# ─── untracked (new files — not yet staged) ───");
+			for (const f of untrackedFiles) parts.push(`+ ${f}`);
+		}
 		return parts.join("\n").trimEnd();
 	} catch {
 		return "";

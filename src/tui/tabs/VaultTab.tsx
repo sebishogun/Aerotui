@@ -101,7 +101,10 @@ function PolarBrowserPanel(props: {
 		)
 			return;
 
-		if (!isPanelEngaged("browser") || state.activeTab !== "vault") return;
+		// Navigate the list when the browser is FOCUSED (free-nav) — same as the
+		// Airfoils browser. Requiring Enter-to-engage here was the inconsistency
+		// that made vault j/k feel broken.
+		if (state.focusedPanel !== "browser" || state.activeTab !== "vault") return;
 
 		switch (key.name) {
 			case "j":
