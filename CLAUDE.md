@@ -79,7 +79,7 @@ src/
 ### Global
 | Key | Action |
 |-----|--------|
-| `1-8` | Switch tabs (Airfoils, Analysis, Design, Vault, VSP, Git, Chat, CFD) |
+| `1-8` | Switch tabs (Airfoils, Analysis, Design, VSP, CFD, Vault, Chat, Git) |
 | `Tab` / `Shift+Tab` | Cycle tabs |
 | `h` / `l` | Focus left/right panel |
 | `?` | Help overlay |
@@ -162,7 +162,7 @@ Vim-style command mode for advanced operations.
 | `:help` | `:h`, `:?` | Show help overlay |
 | `:quit` | `:q` | Quit application |
 | `:bl [α]` | `:boundary` | Analyze boundary layer |
-| `:vsp` | `:5`, `:openvsp` | Go to VSP tab |
+| `:vsp` | `:4`, `:openvsp` | Go to VSP tab |
 | `:vspstatus` | `:vsps` | Check OpenVSP availability |
 | `:vspload <file>` | `:vspl` | Load VSP model |
 | `:vspexport` | `:vspe` | Export airfoil to .dat file |

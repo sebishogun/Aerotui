@@ -1342,19 +1342,19 @@ export function App() {
 					setActiveTab("design");
 					return;
 				case "4":
-					setActiveTab("vault");
-					return;
-				case "5":
 					setActiveTab("vsp");
 					return;
+				case "5":
+					setActiveTab("cfd");
+					return;
 				case "6":
-					setActiveTab("git");
+					setActiveTab("vault");
 					return;
 				case "7":
 					setActiveTab("chat");
 					return;
 				case "8":
-					setActiveTab("cfd");
+					setActiveTab("git");
 					return;
 				case "tab":
 					if (key.shift) {
@@ -1403,19 +1403,19 @@ export function App() {
 				setActiveTab("design");
 				break;
 			case "4":
-				setActiveTab("vault");
-				break;
-			case "5":
 				setActiveTab("vsp");
 				break;
+			case "5":
+				setActiveTab("cfd");
+				break;
 			case "6":
-				setActiveTab("git");
+				setActiveTab("vault");
 				break;
 			case "7":
 				setActiveTab("chat");
 				break;
 			case "8":
-				setActiveTab("cfd");
+				setActiveTab("git");
 				break;
 			case "tab":
 				// Block global tab navigation when a component handles Tab locally

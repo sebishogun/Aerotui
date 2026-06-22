@@ -16,10 +16,11 @@ const TABS: { tab: TabId; label: string }[] = [
 	{ tab: "airfoils", label: "Airfoils" },
 	{ tab: "analysis", label: "Analysis" },
 	{ tab: "design", label: "Design" },
-	{ tab: "vault", label: "Vault" },
 	{ tab: "vsp", label: "VSP" },
-	{ tab: "git", label: "Git" },
+	{ tab: "cfd", label: "CFD" },
+	{ tab: "vault", label: "Vault" },
 	{ tab: "chat", label: "Chat" },
+	{ tab: "git", label: "Git" },
 ];
 
 const MAX_AIRFOILS = 12;
