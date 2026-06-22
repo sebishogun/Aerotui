@@ -16,7 +16,8 @@ const DB_DIR_NAME = ".aerotui";
 const DB_FILE_NAME = "airfoils.db";
 
 // Schema version for migrations
-export const CURRENT_SCHEMA_VERSION = 1;
+// v2: fix Eppler airfoils seeded with a thickness annotation as their name.
+export const CURRENT_SCHEMA_VERSION = 2;
 
 // =============================================================================
 // Connection State

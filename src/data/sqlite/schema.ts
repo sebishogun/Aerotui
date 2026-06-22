@@ -242,12 +242,38 @@ async function runMigrations(fromVersion: number): Promise<void> {
 		setSchemaVersion(currentVersion);
 	}
 
-	// Future migrations would go here:
-	// if (currentVersion < 2) {
-	//     runMigration2();
-	//     currentVersion = 2;
-	//     setSchemaVersion(currentVersion);
-	// }
+	// Migration 2: Eppler airfoils were seeded with their German thickness
+	// annotation as the name (e171 → "(Dicke 12.28%)", e174 → "E174 (Dicke 8.92%)").
+	// Strip it in place so they read as E171, E174, … on existing databases.
+	if (currentVersion < 2) {
+		fixEpplerAirfoilNames();
+		currentVersion = 2;
+		setSchemaVersion(currentVersion);
+	}
+}
+
+/**
+ * Repair airfoils whose name is (or ends in) a thickness annotation like
+ * "(Dicke 12.28%)" / "(12.45%)" — strip the annotation, and when nothing's left
+ * derive the designation from the `uiuc-eNNN` id (→ "ENNN").
+ */
+function fixEpplerAirfoilNames(): void {
+	const db = getDatabase();
+	const rows = db
+		.query(
+			`SELECT id, name FROM airfoils
+			 WHERE name LIKE '%Dicke%' OR name GLOB '*([0-9]*%)'`,
+		)
+		.all() as Array<{ id: string; name: string }>;
+	const update = db.query(`UPDATE airfoils SET name = ? WHERE id = ?`);
+	for (const { id, name } of rows) {
+		let cleaned = name
+			.replace(/\s*\([^)]*(?:dicke|%)[^)]*\)\s*/gi, " ")
+			.replace(/\s+/g, " ")
+			.trim();
+		if (!cleaned) cleaned = id.replace(/^uiuc-/i, "").toUpperCase();
+		if (cleaned && cleaned !== name) update.run(cleaned, id);
+	}
 }
 
 /**

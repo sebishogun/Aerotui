@@ -104,7 +104,16 @@ function parseSeligFormat(lines: string[], fileName: string): ParsedDatFile {
 	const firstLine = lines[0].trim();
 	const firstParts = firstLine.split(/\s+/);
 	if (firstParts.length < 2 || Number.isNaN(Number.parseFloat(firstParts[0]))) {
-		name = firstLine.replace(/^#\s*/, "") || name;
+		// Some UIUC/Eppler headers carry only a thickness annotation, e.g.
+		// "(Dicke 12.28%)" (e171) or "E174  (Dicke 8.92%)" — strip those so the
+		// airfoil isn't NAMED after its thickness, and fall back to the filename
+		// when nothing else remains.
+		const cleaned = firstLine
+			.replace(/^#\s*/, "")
+			.replace(/\s*\([^)]*(?:dicke|%)[^)]*\)\s*/gi, " ")
+			.replace(/\s+/g, " ")
+			.trim();
+		name = cleaned || name;
 		startLine = 1;
 	}
 
