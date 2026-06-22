@@ -3,8 +3,45 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { Show, createMemo } from "solid-js";
+import { useKeyboard } from "@opentui/solid";
+import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 import { batchState, state } from "../stores/appStore";
+
+/** A short, screencast-style label for a key event (the keycast widget). */
+function keyLabel(key: {
+	name?: string;
+	sequence?: string;
+	ctrl?: boolean;
+	alt?: boolean;
+	shift?: boolean;
+}): string | null {
+	const name = key.name ?? "";
+	if (!name || name === "shift" || name === "ctrl" || name === "alt" || name === "meta") {
+		return null; // ignore bare modifier presses
+	}
+	const glyphs: Record<string, string> = {
+		return: "⏎",
+		escape: "Esc",
+		space: "␣",
+		tab: "⇥",
+		up: "↑",
+		down: "↓",
+		left: "←",
+		right: "→",
+		backspace: "⌫",
+		delete: "Del",
+		home: "Home",
+		end: "End",
+		pageup: "PgUp",
+		pagedown: "PgDn",
+	};
+	let base = glyphs[name] ?? name;
+	if (base.length === 1 && key.shift && base >= "a" && base <= "z") {
+		base = base.toUpperCase();
+	}
+	const mods = (key.ctrl ? "C-" : "") + (key.alt ? "M-" : "");
+	return mods + base;
+}
 
 // =============================================================================
 // Types
@@ -22,6 +59,22 @@ export interface StatusBarProps {
 // =============================================================================
 
 export function StatusBar(props: StatusBarProps) {
+	// Keycast: the keys you've just pressed, in order, fading after a short idle.
+	const [recentKeys, setRecentKeys] = createSignal<string[]>([]);
+	let keycastTimer: ReturnType<typeof setTimeout> | undefined;
+	useKeyboard((key) => {
+		// Skip while typing into the command palette / numeric fields (just noise).
+		if (state.commandModeOpen || state.inputMode) return;
+		const label = keyLabel(key);
+		if (!label) return;
+		setRecentKeys((ks) => [...ks, label].slice(-8));
+		if (keycastTimer) clearTimeout(keycastTimer);
+		keycastTimer = setTimeout(() => setRecentKeys([]), 1800);
+	});
+	onCleanup(() => {
+		if (keycastTimer) clearTimeout(keycastTimer);
+	});
+
 	const modeText = createMemo(() => {
 		if (state.commandModeOpen) return "COMMAND";
 		if (state.helpOpen) return "HELP";
@@ -52,28 +105,37 @@ export function StatusBar(props: StatusBarProps) {
 			: `› ${state.focusedPanel}`,
 	);
 
-	const hintsText = createMemo(() => {
+	// Hints as [key, label] pairs so the key renders highlighted and the colon is
+	// obviously a KEY (": command" — press `:` for command mode), not "::command".
+	const hintPairs = createMemo<[string, string][]>(() => {
 		if (state.commandModeOpen) {
-			return "Type command | Tab:complete | Enter:run | Esc:close";
+			return [["Tab", "complete"], ["Enter", "run"], ["Esc", "close"]];
 		}
 		if (state.helpOpen) {
-			return "Press ? or Esc to close help";
+			return [["?", "close help"], ["Esc", "close"]];
 		}
 		if (state.guideOpen) {
-			return "Panel guide | i or Esc to close | ?:keybindings";
+			return [["i", "close"], ["?", "keybindings"]];
 		}
 		// Free-nav: explain how to enter a panel (controls are locked until you do).
 		if (!state.selectedPanel) {
-			return "Enter:panel | h/l:panels | 1-8:tabs | i:guide | ::command | ?:help";
+			return [
+				["Enter", "panel"],
+				["h/l", "panels"],
+				["1-8", "tabs"],
+				["i", "guide"],
+				[":", "command"],
+				["?", "help"],
+			];
 		}
 		// Locked into a panel: that panel's controls are live; Esc releases.
 		if (state.activeTab === "airfoils") {
-			return "Esc:release | p:polar | c:Cp | Shift+B:BL | ./,:cycle | w:window | S:save";
+			return [["Esc", "release"], ["p", "polar"], ["c", "Cp"], ["Shift+B", "BL"], [". ,", "cycle"], ["w", "window"], ["S", "save"]];
 		}
 		if (state.activeTab === "analysis") {
-			return "Esc:release | ./,:cycle | w:window | S:save | c:compare | +:add";
+			return [["Esc", "release"], [". ,", "cycle"], ["w", "window"], ["S", "save"], ["c", "compare"], ["+", "add"]];
 		}
-		return `Esc:release | j/k:navigate — controls active in ${state.selectedPanel}`;
+		return [["Esc", "release"], ["j/k", "navigate"]];
 	});
 
 	const airfoilText = createMemo(() => {
@@ -99,8 +161,11 @@ export function StatusBar(props: StatusBarProps) {
 				</text>
 			</box>
 
-			{/* Current tab + panel (focused › / locked ●) */}
-			<box paddingLeft={1}>
+			{/* Current tab + panel (focused › / locked ●). flexDirection MUST be row:
+			    a box defaults to column, which stacks these two texts onto the same
+			    1-row status bar — the tab's first letter then bled through the panel
+			    text ([git]+›main → ›gmain, [airfoils]+›browser → ›abrowser). */}
+			<box paddingLeft={1} flexDirection="row">
 				<text fg="#888888">[{state.activeTab}] </text>
 				<text fg={state.selectedPanel ? "#00ff88" : "#00aaff"}>
 					{panelText()}
@@ -143,9 +208,42 @@ export function StatusBar(props: StatusBarProps) {
 				</box>
 			</Show>
 
-			{/* Custom message or hints */}
-			<box flexGrow={1} overflow="hidden">
-				<text fg="#666666">{props.message || hintsText()}</text>
+			{/* Keycast — the keys you're pressing, in order */}
+			<Show when={recentKeys().length > 0}>
+				<box
+					paddingLeft={1}
+					paddingRight={1}
+					backgroundColor="#16213e"
+					flexDirection="row"
+				>
+					<text fg="#445588">⌨ </text>
+					<text fg="#00ffaa" attributes={TextAttributes.BOLD}>
+						{recentKeys().join(" ")}
+					</text>
+				</box>
+			</Show>
+
+			{/* Custom message, or hints with the key highlighted (so ':' reads as a
+			    key → command, not '::command'). */}
+			<box flexGrow={1} overflow="hidden" flexDirection="row" paddingLeft={1}>
+				<Show
+					when={!props.message}
+					fallback={<text fg="#666666">{props.message}</text>}
+				>
+					<For each={hintPairs()}>
+						{(pair, i) => (
+							<box flexDirection="row">
+								<Show when={i() > 0}>
+									<text fg="#3a3a55"> · </text>
+								</Show>
+								<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
+									{pair[0]}
+								</text>
+								<text fg="#666666"> {pair[1]}</text>
+							</box>
+						)}
+					</For>
+				</Show>
 			</box>
 		</box>
 	);
