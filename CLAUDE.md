@@ -31,7 +31,7 @@ src/
 │       ├── AirfoilsTab.tsx      # Browse & preview airfoils
 │       ├── DesignTab.tsx        # GDES-like geometry modification
 │       ├── VaultTab.tsx         # Polar storage & history
-│       └── GitTab.tsx           # Git/lazygit integration
+│       └── GitTab.tsx           # Git: native diff + hunk viewer (hunk pager)
 ├── core/                        # Core domain logic
 │   ├── types.ts                 # All TypeScript type definitions
 │   ├── airfoil.ts               # NACA generation, Kulfan, I/O

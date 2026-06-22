@@ -357,6 +357,36 @@ install_ollama() {
     fi
 }
 
+# Install hunk — the review-first git diff viewer. AeroTUI's Git tab embeds it as
+# the project's git viewer (sets repo core.pager to "hunk pager"); without it the
+# Git tab falls back to its built-in native diff.
+install_hunk() {
+    if command -v hunk &> /dev/null; then
+        print_step "hunk already installed"
+        return 0
+    fi
+    print_step "Installing hunk (git diff viewer for the Git tab)..."
+    # Prefer npm — its global bin is usually already on PATH (AeroTUI spawns
+    # `hunk` by name, so it MUST be on PATH). bun's global bin frequently isn't.
+    if command -v npm &> /dev/null; then
+        npm install -g hunkdiff 2>/dev/null || true
+    fi
+    if ! command -v hunk &> /dev/null && command -v bun &> /dev/null; then
+        bun add -g hunkdiff 2>/dev/null || true
+        local gbin; gbin="$(bun pm bin -g 2>/dev/null)"
+        if [ -n "$gbin" ] && [ -x "$gbin/hunk" ] && ! command -v hunk &> /dev/null; then
+            print_warn "hunk installed to $gbin (not on PATH). Add it:"
+            print_warn "  export PATH=\"$gbin:\$PATH\"   # add to your shell profile"
+        fi
+    fi
+    if command -v hunk &> /dev/null; then
+        print_step "hunk installed — it's now the Git tab's diff viewer"
+    else
+        print_warn "hunk not on PATH yet — install manually: npm i -g hunkdiff"
+        print_warn "  (the Git tab still works with its native diff fallback)"
+    fi
+}
+
 # Main installation
 main() {
     print_header
@@ -371,7 +401,8 @@ main() {
     echo "  2. XFOIL (aerodynamic analysis)"
     echo "  3. OpenVSP + VSPAERO (3D geometry, optional — long compile)"
     echo "  4. AeroTUI and dependencies"
-    echo "  5. Ollama (optional local AI backend, asked separately)"
+    echo "  5. hunk (git diff viewer for the Git tab)"
+    echo "  6. Ollama (optional local AI backend, asked separately)"
     echo ""
 
     read -p "Continue? [Y/n] " -n 1 -r
@@ -388,6 +419,7 @@ main() {
     install_python_deps
     create_launcher
     install_aerotui
+    install_hunk
 
     # Optional: local AI backend for the Chat tab / agent.
     echo ""

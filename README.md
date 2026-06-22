@@ -124,8 +124,22 @@ bun install
 bun run dev            # or: bun run build && ./aerotui
 ```
 
-On Linux/macOS, `scripts/install.sh` automates the rest (optional engines + a
-final `aerotui doctor`). Windows users grab the optional engines below.
+On Linux/macOS, `scripts/install.sh` automates the rest (optional engines, the
+**hunk** git viewer, and a final `aerotui doctor`). Windows users grab the
+optional engines below.
+
+### 2.5 · Git viewer (hunk)
+
+The **Git tab** uses [hunk](https://www.npmjs.com/package/hunkdiff) — a
+review-first terminal diff viewer — and embeds it as the project's git viewer
+(sets the repo's `core.pager` to `hunk pager`, so `git diff`/`log`/`show` render
+through it). `scripts/install.sh` installs it; to add it manually:
+
+```bash
+npm i -g hunkdiff        # or: bun add -g hunkdiff
+```
+
+Without hunk the Git tab falls back to its built-in native in-terminal diff.
 
 ### 3 · Optional engines (per platform)
 
