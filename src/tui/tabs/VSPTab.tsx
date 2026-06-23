@@ -80,7 +80,9 @@ import {
 import type { PythonScriptResult } from "../../integrations/openvsp/service";
 import {
 	buildResultMesh as feaBuildResultMesh,
+	FEA_MATERIALS,
 	type ResultField,
+	safetyFactor as feaSafetyFactor,
 	solveCalculix as feaSolve,
 	type SolveResult,
 } from "../../integrations/openvsp/fea-solve";
@@ -1490,6 +1492,8 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 	const [solve, setSolve] = createSignal<SolveResult | null>(null);
 	const [field, setField] = createSignal<ResultField>("vonMises");
 	const [deform, setDeform] = createSignal(true);
+	const [matIdx, setMatIdx] = createSignal(0);
+	const material = () => FEA_MATERIALS[matIdx()];
 	const [busy, setBusy] = createSignal(false);
 	const [msg, setMsg] = createSignal("");
 	const [yaw, setYaw] = createSignal(0.6);
@@ -1662,22 +1666,31 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 				setGpuMesh(loadFeaMesh(mr.data.stlPath)?.mesh ?? null);
 				m = mr.data;
 			}
-			const r = await feaSolve(m.calculixPath, { load: 2000 });
+			const r = await feaSolve(m.calculixPath, { load: 2000, material: material() });
 			if (!r.success) {
 				setSolve(null);
 				setMsg(r.error ?? "solve failed");
 				return;
 			}
 			setSolve(r);
+			const sf = feaSafetyFactor(r);
 			setMsg(
-				`Solved · σ_vm max ${(r.maxVonMises! / 1e6).toFixed(2)} MPa · ` +
-					`δ max ${(r.maxDisp! * 1000).toFixed(1)} mm · t/d cycle field/deform`,
+				`Solved (${material().name}) · σ_vm ${(r.maxVonMises! / 1e6).toFixed(2)} MPa · ` +
+					`δ ${(r.maxDisp! * 1000).toFixed(1)} mm` +
+					(sf != null ? ` · SF ${sf.toFixed(1)}` : "") +
+					` · t/d/c field/deform/material`,
 			);
 		});
 
 	const cycleField = (): void => {
 		if (!solve()) return;
 		setField((f) => (f === "vonMises" ? "displacement" : "vonMises"));
+	};
+	// Cycle material; re-solve if a result is already up so the change is visible.
+	const cycleMaterial = (): void => {
+		setMatIdx((i) => (i + 1) % FEA_MATERIALS.length);
+		if (solve()) void solveIt();
+		else setMsg(`Material: ${material().name}`);
 	};
 
 	useKeyboard((key) => {
@@ -1736,6 +1749,9 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 			case "d":
 				setDeform((v) => !v);
 				break;
+			case "c":
+				cycleMaterial();
+				break;
 			case "r":
 				void refresh();
 				break;
@@ -1748,7 +1764,7 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 				FEA Structures
 			</text>
 			<text fg="#666666">
-				n:struct b:rib p:spar h/l:move x:del m:mesh s:solve · arrows/drag rotate · tab:next
+				n:struct b:rib p:spar h/l:move x:del m:mesh s:solve c:material · arrows/drag · tab:next
 			</text>
 			<box height={1} />
 			<Show
