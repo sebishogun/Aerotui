@@ -418,8 +418,17 @@ export async function solveCalculix(
 	writeFileSync(deckPath, buildSolveDeck(inp, model, opts));
 
 	const ccx = findCalculix();
+	// Capture ccx's log so we can explain a solver crash (SPOOLES "GPart" fatal,
+	// divergence, …) instead of silently reporting success on an empty .frd.
+	let log = "";
 	const code = await new Promise<number | null>((resolve) => {
-		const proc = spawn(ccx, ["-i", deckBase], { timeout, stdio: "ignore" });
+		const proc = spawn(ccx, ["-i", deckBase], { timeout, stdio: ["ignore", "pipe", "pipe"] });
+		proc.stdout?.on("data", (d) => {
+			log += d.toString();
+		});
+		proc.stderr?.on("data", (d) => {
+			log += d.toString();
+		});
 		proc.on("close", resolve);
 		proc.on("error", () => resolve(-1));
 	});
@@ -429,14 +438,25 @@ export async function solveCalculix(
 			error: "CalculiX (ccx) not found — install it to solve (e.g. `pacman -S calculix` / `apt install calculix-ccx`).",
 		};
 	}
-	if (!existsSync(frdPath)) {
-		return { success: false, error: `CalculiX did not produce results (ccx exit ${code}).` };
-	}
-	const frd = readFileSync(frdPath, "utf8");
+	const frd = existsSync(frdPath) ? readFileSync(frdPath, "utf8") : "";
 	const results = parseFrd(frd);
 	// Colour the .frd's OWN (shell-expanded) mesh — its node ids match the results,
 	// unlike the .inp's.
 	const frdMesh = parseFrdMesh(frd);
+	// A crashed/diverged solve leaves an empty .frd → no nodes/results. Detect it and
+	// explain why instead of returning a bogus zero-stress "success".
+	if (frdMesh.nodes.size === 0 || results.size === 0) {
+		const crashed = /fatal error|GPart|\*ERROR|singular/i.test(log);
+		const diverged = /divergence|did not converge/i.test(log);
+		return {
+			success: false,
+			error: crashed
+				? "CalculiX could not factor this structure (singular/ill-conditioned — usually disconnected mesh parts or too few internal members). Add more ribs/spars so the skin is fully tied to the clamped root, then re-mesh and solve."
+				: diverged
+					? "CalculiX did not converge — the structure is under-constrained. Add more internal members and re-mesh."
+					: `CalculiX produced no results (ccx exit ${code}).`,
+		};
+	}
 	let maxVonMises = 0;
 	let maxDisp = 0;
 	for (const r of results.values()) {

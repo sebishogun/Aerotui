@@ -44,6 +44,20 @@ import { analyze, analyzePolar, generatePolar } from "../core/polar";
 import type { Airfoil, EngineType, KulfanParameters, Polar } from "../core/types";
 import { VaultManager, initVault, getVaultManager } from "../core/vault";
 import { VSPService, checkVSPAvailability } from "../integrations/openvsp/service";
+import {
+	addPart as feaAddPart,
+	addStructure as feaAddStructure,
+	computeMesh as feaComputeMesh,
+	deletePart as feaDeletePart,
+	type FeaPartType,
+	listGeoms as feaListGeoms,
+	listStructures as feaListStructures,
+} from "../integrations/openvsp/fea";
+import {
+	FEA_MATERIALS,
+	safetyFactor as feaSafetyFactor,
+	solveCalculix as feaSolve,
+} from "../integrations/openvsp/fea-solve";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { existsSync, mkdirSync } from "node:fs";
@@ -151,6 +165,13 @@ const TOOL_REGISTRY: Record<string, ToolMeta[]> = {
 		{ name: "vsp_list_components", summary: "List model components", description: "List all geometries in model.", parameters: "(none)" },
 		{ name: "vsp_extract_airfoil", summary: "Extract airfoil from wing", description: "Get airfoil at spanwise station.", parameters: "componentId (string), station (number 0-1)" },
 		{ name: "vsp_run_vspaero", summary: "Run VSPAero analysis", description: "Run aerodynamic analysis on model (full flight conditions).", parameters: "alpha (number|number[]), mach?, beta?, reynoldsNumber?, refArea?, refSpan?, refChord?, analysisType? (panel|vortex_lattice)" },
+		{ name: "vsp_fea_list_structures", summary: "List FEA structures", description: "List internal structures (ribs/spars/skin) and their parts on the model.", parameters: "(none)" },
+		{ name: "vsp_fea_add_structure", summary: "Add an FEA structure", description: "Create an FEA structure (skin included) on a geometry. Auto-picks the first geom if geomId omitted.", parameters: "geomId? (string), name? (string)" },
+		{ name: "vsp_fea_add_part", summary: "Add a rib/spar to a structure", description: "Add an FEA part. Keep spars forward of mid-chord (location ≲0.45) to avoid the mesher's thin-TE crash.", parameters: "type (rib|spar|polyspar|slice|ribarray|fixpoint|dome|trim), location? (0-1), theta? (deg), structIndex? (0), geomId? (string)" },
+		{ name: "vsp_fea_delete_part", summary: "Delete an FEA part", description: "Remove a part by id from a structure.", parameters: "partId (string), structIndex? (0), geomId? (string)" },
+		{ name: "vsp_fea_mesh", summary: "Mesh an FEA structure", description: "Generate the FEM mesh (STL + CalculiX .inp); returns node/element counts + file paths.", parameters: "structIndex? (0), geomId? (string), baseLen? (number)" },
+		{ name: "vsp_fea_solve", summary: "Solve with CalculiX", description: "Cantilever static solve (clamp centreline, lift tips). Returns max von Mises, tip deflection, safety factor.", parameters: "structIndex? (0), geomId? (string), load? (N, default 2000), material? (name)" },
+		{ name: "vsp_fea_list_materials", summary: "List FEA materials", description: "List the structural material library (E, ν, ρ, yield).", parameters: "(none)" },
 	],
 };
 
@@ -2313,7 +2334,199 @@ ${table}
 		}
 	},
 );
+} // End of legacy-only server.tool registrations
 
+// =============================================================================
+// FEA / Structures Tools (OpenVSP FEA mesh + CalculiX solve)
+//
+// Registered at TOP LEVEL (outside the !LAZY_ROUTER_MODE block) via registerTool,
+// so the handlers land in TOOL_HANDLERS for lazy/router mode AND register with the
+// server in legacy mode. (Inside the legacy block they were invisible to the lazy
+// execute_tool router.)
+// =============================================================================
+
+const feaText = (obj: unknown) => ({
+	content: [{ type: "text" as const, text: JSON.stringify(obj, null, 2) }],
+});
+const feaError = (msg: string) => ({
+	content: [{ type: "text" as const, text: `Error: ${msg}` }],
+	isError: true,
+});
+
+/** Resolve a geom id, defaulting to the first geometry in the session model. */
+async function resolveFeaGeom(geomId?: string): Promise<string | null> {
+	if (geomId) return geomId;
+	const g = await feaListGeoms();
+	return g.success && g.data && g.data.length > 0 ? g.data[0].id : null;
+}
+
+registerTool("vsp_fea_list_structures", {}, async () => {
+	const r = await feaListStructures();
+	if (!r.success) return feaError(r.error ?? "list failed");
+	return feaText({
+		success: true,
+		count: r.data?.length ?? 0,
+		structures: (r.data ?? []).map((s) => ({
+			index: s.index,
+			name: s.name,
+			geomId: s.geomId,
+			geomName: s.geomName,
+			parts: s.parts.map((p) => ({
+				id: p.id,
+				name: p.name,
+				type: p.type,
+				isSkin: p.isSkin,
+				relLocation: p.relLocation,
+			})),
+		})),
+	});
+});
+
+registerTool(
+	"vsp_fea_add_structure",
+	{
+		geomId: z.string().optional().describe("Parent geometry id (default: first geom)"),
+		name: z.string().optional().describe("Structure name"),
+	},
+	async (args) => {
+		const { geomId, name } = args as { geomId?: string; name?: string };
+		const gid = await resolveFeaGeom(geomId);
+		if (!gid) return feaError("no geometry in the model — add a wing first (vsp_add_wing)");
+		const r = await feaAddStructure(gid, { name });
+		if (!r.success) return feaError(r.error ?? "add failed");
+		return feaText({ success: true, structure: r.data, message: `Added structure '${r.data?.name}'` });
+	},
+);
+
+registerTool(
+	"vsp_fea_add_part",
+	{
+		type: z
+			.enum(["rib", "spar", "polyspar", "slice", "ribarray", "fixpoint", "dome", "trim"])
+			.describe("Part kind"),
+		location: z.number().optional().describe("relative span/chord centre 0-1 (spars: keep ≲0.45)"),
+		theta: z.number().optional().describe("in-plane angle, degrees"),
+		structIndex: z.number().optional().describe("structure index (default 0)"),
+		geomId: z.string().optional().describe("Parent geometry id (default: first geom)"),
+	},
+	async (args) => {
+		const { type, location, theta, structIndex = 0, geomId } = args as {
+			type: FeaPartType;
+			location?: number;
+			theta?: number;
+			structIndex?: number;
+			geomId?: string;
+		};
+		const gid = await resolveFeaGeom(geomId);
+		if (!gid) return feaError("no geometry in the model — add a wing first");
+		const r = await feaAddPart(gid, structIndex, type, { location, theta });
+		if (!r.success) return feaError(r.error ?? "add failed");
+		return feaText({ success: true, structure: r.data, message: `Added ${type}` });
+	},
+);
+
+registerTool(
+	"vsp_fea_delete_part",
+	{
+		partId: z.string().describe("Part id to delete"),
+		structIndex: z.number().optional().describe("structure index (default 0)"),
+		geomId: z.string().optional().describe("Parent geometry id (default: first geom)"),
+	},
+	async (args) => {
+		const { partId, structIndex = 0, geomId } = args as {
+			partId: string;
+			structIndex?: number;
+			geomId?: string;
+		};
+		const gid = await resolveFeaGeom(geomId);
+		if (!gid) return feaError("no geometry in the model");
+		const r = await feaDeletePart(gid, structIndex, partId);
+		if (!r.success) return feaError(r.error ?? "delete failed");
+		return feaText({ success: true, structure: r.data });
+	},
+);
+
+registerTool(
+	"vsp_fea_mesh",
+	{
+		structIndex: z.number().optional().describe("structure index (default 0)"),
+		geomId: z.string().optional().describe("Parent geometry id (default: first geom)"),
+		baseLen: z.number().optional().describe("base element edge length (omit for OpenVSP default)"),
+	},
+	async (args) => {
+		const { structIndex = 0, geomId, baseLen } = args as {
+			structIndex?: number;
+			geomId?: string;
+			baseLen?: number;
+		};
+		const gid = await resolveFeaGeom(geomId);
+		if (!gid) return feaError("no geometry in the model");
+		const r = await feaComputeMesh(gid, structIndex, baseLen != null ? { baseLen } : {});
+		if (!r.success || !r.data) return feaError(r.error ?? "mesh failed");
+		return feaText({
+			success: true,
+			nodes: r.data.nodes,
+			elements: r.data.elements,
+			stlPath: r.data.stlPath,
+			calculixPath: r.data.calculixPath,
+			message: `Meshed: ${r.data.nodes} nodes, ${r.data.elements} elements`,
+		});
+	},
+);
+
+registerTool(
+	"vsp_fea_solve",
+	{
+		structIndex: z.number().optional().describe("structure index (default 0)"),
+		geomId: z.string().optional().describe("Parent geometry id (default: first geom)"),
+		load: z.number().optional().describe("total tip lift in Newtons (default 2000)"),
+		material: z.string().optional().describe("material name (see vsp_fea_list_materials)"),
+	},
+	async (args) => {
+		const { structIndex = 0, geomId, load = 2000, material } = args as {
+			structIndex?: number;
+			geomId?: string;
+			load?: number;
+			material?: string;
+		};
+		const gid = await resolveFeaGeom(geomId);
+		if (!gid) return feaError("no geometry in the model");
+		const mat = material
+			? FEA_MATERIALS.find((m) => m.name.toLowerCase().includes(material.toLowerCase()))
+			: FEA_MATERIALS[0];
+		// Mesh first so we have an .inp to solve.
+		const mesh = await feaComputeMesh(gid, structIndex, {});
+		if (!mesh.success || !mesh.data) return feaError(mesh.error ?? "mesh failed");
+		const r = await feaSolve(mesh.data.calculixPath, { load, material: mat });
+		if (!r.success) return feaError(r.error ?? "solve failed");
+		const sf = feaSafetyFactor(r);
+		return feaText({
+			success: true,
+			material: mat?.name,
+			nodes: r.nodes,
+			elements: r.elements,
+			maxVonMises_MPa: (r.maxVonMises ?? 0) / 1e6,
+			maxDisplacement_mm: (r.maxDisp ?? 0) * 1000,
+			safetyFactor: sf,
+			frdPath: r.frdPath,
+		});
+	},
+);
+
+registerTool("vsp_fea_list_materials", {}, async () =>
+	feaText({
+		success: true,
+		materials: FEA_MATERIALS.map((m) => ({
+			name: m.name,
+			youngsModulus_GPa: m.E / 1e9,
+			poissonRatio: m.nu,
+			density_kgm3: m.rho,
+			yield_MPa: m.yield / 1e6,
+		})),
+	}),
+);
+
+if (!LAZY_ROUTER_MODE) {
 // =============================================================================
 // Resource Providers
 // =============================================================================
