@@ -8,7 +8,11 @@
  * are next.
  */
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard, useRenderer } from "@opentui/solid";
+import {
+	useKeyboard,
+	useRenderer,
+	useTerminalDimensions,
+} from "@opentui/solid";
 import { For, Show, batch, createEffect, createMemo, createSignal, onMount } from "solid-js";
 import {
 	type FoamResult,
@@ -57,6 +61,11 @@ const FIELD_UNITS: Record<string, string> = { p: "Pa", U: "m/s", Ma: "" };
 
 export function CfdTab() {
 	const renderer = useRenderer();
+	const dims = useTerminalDimensions();
+	// The browser panel is ~25% of the window. Below ~34 cols there isn't room for
+	// an aligned "label    value" line, so stack the value under the label instead
+	// of letting it wrap mid-word.
+	const condWide = createMemo(() => dims().width * 0.25 >= 34);
 	const [status, setStatus] = createSignal<OpenFOAMStatus | null>(null);
 	const [alpha, setAlpha] = createSignal(5);
 	const [iterations, setIterations] = createSignal(2000);
@@ -514,16 +523,47 @@ export function CfdTab() {
 				<text fg="#888888">Conditions (j/k pick · h/l adjust)</text>
 				<For each={controls}>
 					{(c, i) => (
-						<box flexDirection="row">
-							<text fg={i() === selectedControl() ? "#00ff88" : "#666666"}>
-								{i() === selectedControl() ? "› " : "  "}
-								{c.label.padEnd(14)}
-							</text>
-							<text fg={i() === selectedControl() ? "#ffffff" : "#aaaaaa"}>{c.value()}</text>
-						</box>
+						<Show
+							when={condWide()}
+							fallback={
+								<box flexDirection="column">
+									<text fg={i() === selectedControl() ? "#00ff88" : "#666666"}>
+										{i() === selectedControl() ? "› " : "  "}
+										{c.label}
+									</text>
+									<text fg={i() === selectedControl() ? "#ffffff" : "#aaaaaa"}>
+										{"      "}
+										{c.value()}
+									</text>
+								</box>
+							}
+						>
+							<box flexDirection="row">
+								<text fg={i() === selectedControl() ? "#00ff88" : "#666666"}>
+									{i() === selectedControl() ? "› " : "  "}
+									{c.label.padEnd(16)}
+								</text>
+								<text fg={i() === selectedControl() ? "#ffffff" : "#aaaaaa"}>
+									{c.value()}
+								</text>
+							</box>
+						</Show>
 					)}
 				</For>
-				<text fg="#666666">{"  "}Re (from Analysis) {re().toExponential(1)}</text>
+				<Show
+					when={condWide()}
+					fallback={
+						<box flexDirection="column">
+							<text fg="#666666">{"  "}Re (from Analysis)</text>
+							<text fg="#888888">{"      "}{re().toExponential(1)}</text>
+						</box>
+					}
+				>
+					<box flexDirection="row">
+						<text fg="#666666">{"  "}{"Re (Analysis)".padEnd(16)}</text>
+						<text fg="#888888">{re().toExponential(1)}</text>
+					</box>
+				</Show>
 				<box height={1} />
 				<text fg="#666666">Enter: engage panel to edit</text>
 				<text fg={running() ? "#ffaa00" : "#00ff88"}>
