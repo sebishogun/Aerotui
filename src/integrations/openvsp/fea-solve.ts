@@ -77,12 +77,54 @@ export function parseInp(inp: string): InpModel {
 }
 
 // =============================================================================
+// Materials
+// =============================================================================
+
+/** An isotropic structural material (SI units). */
+export interface FeaMaterial {
+	name: string;
+	/** Young's modulus, Pa */
+	E: number;
+	/** Poisson's ratio */
+	nu: number;
+	/** density, kg/m³ */
+	rho: number;
+	/** yield strength, Pa (for a safety-factor readout) */
+	yield: number;
+}
+
+/**
+ * Material library. OpenVSP's exported `.inp` carries a default material whose
+ * units come out oddly scaled (≈1.4 GPa "aluminium"); overriding with these SI
+ * values makes the solve physically meaningful and gives the user real choice.
+ */
+export const FEA_MATERIALS: FeaMaterial[] = [
+	{ name: "Aluminum 6061-T6", E: 68.9e9, nu: 0.33, rho: 2700, yield: 276e6 },
+	{ name: "Steel 4130", E: 205e9, nu: 0.29, rho: 7850, yield: 460e6 },
+	{ name: "Titanium Ti-6Al-4V", E: 113.8e9, nu: 0.342, rho: 4430, yield: 880e6 },
+	{ name: "CFRP (quasi-iso)", E: 70e9, nu: 0.3, rho: 1600, yield: 600e6 },
+];
+
+/**
+ * Override the material data lines in an OpenVSP `.inp` with SI values. OpenVSP
+ * writes one `*MATERIAL` with `*DENSITY` then `*ELASTIC, TYPE=ISO`; we replace the
+ * single data line after each so every part (they all share the material) updates.
+ */
+export function applyMaterial(inp: string, mat: FeaMaterial): string {
+	return inp
+		.replace(/(\*DENSITY[^\n]*\n)[^\n]*/i, `$1${mat.rho}`)
+		.replace(/(\*ELASTIC[^\n]*\n)[^\n]*/i, `$1${mat.E.toExponential(4)}, ${mat.nu}`);
+}
+
+// =============================================================================
 // Solve deck
 // =============================================================================
 
 export interface SolveOptions {
 	/** total lift applied across the tip nodes, Newtons (default 1000) */
 	load?: number;
+	/** override the .inp material (SI); omit to keep OpenVSP's */
+	material?: FeaMaterial;
 	/** fraction of span (from each tip) loaded (default 0.1) */
 	tipFraction?: number;
 	/** fraction of span (around the centreline) clamped (default 0.03) */
@@ -105,6 +147,7 @@ export function buildSolveDeck(
 	model: InpModel,
 	opts: SolveOptions = {},
 ): string {
+	const base = opts.material ? applyMaterial(inp, opts.material) : inp;
 	const { minY, maxY } = model.bounds;
 	const span = maxY - minY || 1;
 	const midY = (minY + maxY) / 2;
@@ -121,7 +164,7 @@ export function buildSolveDeck(
 	// Fall back to a single fixed node so the deck is always valid (ccx needs ≥1
 	// constraint); a real meshed wing always has centreline nodes.
 	const rootSet = root.length ? root : [...model.nodes.keys()].slice(0, 1);
-	return `${inp.trimEnd()}
+	return `${base.trimEnd()}
 *NSET,NSET=AT_ROOT
 ${chunkIds(rootSet)}
 ${tip.length ? `*NSET,NSET=AT_TIP\n${chunkIds(tip)}` : ""}
@@ -333,6 +376,14 @@ export interface SolveResult {
 	maxDisp?: number;
 	results?: Map<number, NodeResult>;
 	model?: InpModel;
+	/** material used (echoed back for a safety-factor readout) */
+	material?: FeaMaterial;
+}
+
+/** Yield safety factor for a solved result, or null if unknown. */
+export function safetyFactor(r: SolveResult): number | null {
+	if (!r.material || !r.maxVonMises || r.maxVonMises <= 0) return null;
+	return r.material.yield / r.maxVonMises;
 }
 
 /** Path to the `ccx` binary — a known location, else bare "ccx" (resolved on PATH). */
@@ -401,5 +452,6 @@ export async function solveCalculix(
 		maxDisp,
 		results,
 		model: frdMesh,
+		material: opts.material,
 	};
 }

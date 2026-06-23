@@ -6,11 +6,14 @@
 
 import { describe, expect, test } from "bun:test";
 import {
+	applyMaterial,
 	buildResultMesh,
 	buildSolveDeck,
+	FEA_MATERIALS,
 	parseFrd,
 	parseFrdMesh,
 	parseInp,
+	safetyFactor,
 } from "../../../integrations/openvsp/fea-solve";
 
 // --- helpers to build column-exact CalculiX FRD records ----------------------
@@ -52,6 +55,48 @@ describe("parseInp", () => {
 	});
 	test("ignores comment lines", () => {
 		expect([...m.nodes.keys()]).not.toContain(Number.NaN);
+	});
+});
+
+describe("applyMaterial", () => {
+	const INP_MAT = `*MATERIAL, NAME=Aluminum_6061-T6
+*DENSITY
+5.26338
+*ELASTIC, TYPE=ISO
+1.4256e+09, 0.33
+*EXPANSION, TYPE=ISO
+1.3e-05
+`;
+	test("overrides the density and elastic data lines with SI values", () => {
+		const steel = FEA_MATERIALS[1];
+		const out = applyMaterial(INP_MAT, steel);
+		expect(out).toContain(`${steel.rho}`);
+		expect(out).toContain(`${steel.nu}`);
+		expect(out).not.toContain("1.4256e+09");
+		expect(out).not.toContain("5.26338");
+		// expansion line is untouched
+		expect(out).toContain("1.3e-05");
+	});
+
+	test("library materials have plausible metal/composite moduli", () => {
+		for (const m of FEA_MATERIALS) {
+			expect(m.E).toBeGreaterThan(1e10);
+			expect(m.E).toBeLessThan(3e11);
+			expect(m.nu).toBeGreaterThan(0);
+			expect(m.nu).toBeLessThan(0.5);
+			expect(m.yield).toBeGreaterThan(0);
+		}
+	});
+});
+
+describe("safetyFactor", () => {
+	test("is yield / max von Mises", () => {
+		const r = { success: true, maxVonMises: 100e6, material: FEA_MATERIALS[0] };
+		expect(safetyFactor(r)).toBeCloseTo(FEA_MATERIALS[0].yield / 100e6, 6);
+	});
+	test("is null without a material or stress", () => {
+		expect(safetyFactor({ success: true, maxVonMises: 100e6 })).toBeNull();
+		expect(safetyFactor({ success: true, material: FEA_MATERIALS[0], maxVonMises: 0 })).toBeNull();
 	});
 });
 
