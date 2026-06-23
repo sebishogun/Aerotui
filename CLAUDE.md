@@ -281,6 +281,60 @@ unit-tested.
 
 ---
 
+## FEA / Structures (OpenVSP + CalculiX)
+
+Build, mesh, and **solve** internal wing structure (ribs, spars, skin) without
+leaving the terminal — the in-terminal equivalent of OpenVSP's Structures workshop
+plus a CalculiX run. Lives in the VSP tab's **Structures (FEA)** view (browser
+shortcut `f`).
+
+Pipeline: `AddFeaStruct`/`AddFeaPart` (Python bridge, `integrations/openvsp/fea.ts`)
+→ `ComputeFeaMesh` → STL + CalculiX `.inp` → append a static step (clamp the
+centreline, lift the tips) → `ccx` → parse the `.frd` → viridis-coloured `GpuMesh`
+(`integrations/openvsp/fea-solve.ts`). Parsers + deck builder + von Mises are pure
+and unit-tested; the live bridge + solve are covered by `scripts/e2e/fea-verify.sh`.
+
+### Structures view controls (centre panel)
+| Key | Action |
+|-----|--------|
+| `n` | Add a structure (on the session wing) |
+| `b` / `p` | Add a rib / spar (spars auto-placed ≲0.45 chord — aft spars crash the mesher on the thin TE) |
+| `h` / `l` | Move the selected part along span/chord |
+| `x` | Delete the selected part |
+| `m` | Mesh → render the FEM mesh in-terminal (node/element counts) |
+| `s` | Solve (CalculiX) → von Mises + tip deflection + safety factor |
+| `w` | Aero-structural wizard — size for a 100 kg · 2.5 g flight load, PASS/FAIL |
+| `c` | Cycle material (Aluminium / Steel / Titanium / CFRP) |
+| `t` / `d` | Cycle field (von Mises ↔ displacement) / toggle deformed shape |
+| `j`/`k` · `tab` · arrows/drag · `r` | Select parts · next structure · rotate · reload |
+
+The view reloads on entry and when the **OpenVSP GUI window closes** (`vspReloadEpoch`),
+so structures built in the GUI panels appear in the TUI.
+
+### Notes
+- **Materials**: OpenVSP's exported material is oddly scaled (~1.4 GPa "aluminium");
+  the library overrides it with SI values so the solve is physical.
+- **Solver robustness**: an under-braced/disconnected structure makes CalculiX's
+  SPOOLES solver crash; the solve fails loudly with guidance ("add more ribs/spars")
+  instead of a bogus zero-stress success. Subprocess isolation keeps the TUI alive.
+- **VSPAERO** result extraction is flaky (returns empty), so the wizard sizes from
+  the integrated lift `n·W` (standard limit-load method) rather than a VSPAERO run.
+
+### MCP tools (for AI agents)
+`vsp_fea_list_structures`, `vsp_fea_add_structure`, `vsp_fea_add_part`,
+`vsp_fea_delete_part`, `vsp_fea_mesh`, `vsp_fea_solve`, `vsp_fea_list_materials`,
+`vsp_fea_aerostructural`. Registered at top level so they work in both the legacy
+and lazy/router MCP modes.
+
+### CLI
+```bash
+# One-shot aero-structural sizing (headless)
+aerotui vsp fea --span 8 --root 1.2 --tip 0.8 --ribs 3 --spar 0.35 \
+                --material steel --weight 120 --loadfactor 2.5 [--json]
+```
+
+---
+
 ## State Management Pattern
 
 ### CRITICAL: Overlay Keyboard Guard Pattern

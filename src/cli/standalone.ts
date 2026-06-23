@@ -150,6 +150,25 @@ const { values, positionals } = parseArgs({
 		chord: {
 			type: "string",
 		},
+		// VSP FEA options
+		root: {
+			type: "string",
+		},
+		tip: {
+			type: "string",
+		},
+		ribs: {
+			type: "string",
+		},
+		spar: {
+			type: "string",
+		},
+		material: {
+			type: "string",
+		},
+		loadfactor: {
+			type: "string",
+		},
 		length: {
 			type: "string",
 		},
@@ -235,6 +254,10 @@ Commands:
     vsp demo <type>           Create demo model (glider/cessna/uav)
     vsp load <file.vsp3>      Load OpenVSP model
     vsp export <file.vsp3>    Export to STL/OBJ/STEP (-o output.stl)
+    vsp fea                   Aero-structural sizing: build wing + ribs/spar,
+                              mesh, CalculiX solve, report stress/SF
+                              (--span --root --tip --ribs --spar --material
+                               --weight --loadfactor [--json])
     vsp analyze <file.vsp3>   Run VSPAERO analysis
     vsp wing <name> [span] [chord]     Create wing geometry
     vsp fuselage <name> [len] [dia]    Create fuselage geometry
@@ -1405,9 +1428,82 @@ Alternatives:
 			console.error("Error computing mass properties:", error);
 			process.exit(1);
 		}
+	} else if (subcommand === "fea") {
+		// One-shot aero-structural sizing: build a wing + internal structure,
+		// mesh it, and solve for a flight load. Self-contained + headless.
+		//   aerotui vsp fea --span 8 --root 1.2 --tip 0.8 --ribs 3 --spar 0.35 \
+		//                   --material steel --weight 120 --loadfactor 2.5 [--json]
+		const { addStructure, addPart, computeMesh } = await import(
+			"../integrations/openvsp/fea"
+		);
+		const { aeroStructuralSolve, FEA_MATERIALS, safetyFactor } = await import(
+			"../integrations/openvsp/fea-solve"
+		);
+		const span = parseNumber(values.span as string | undefined, 8);
+		const root = parseNumber(values.root as string | undefined, 1.2);
+		const tip = parseNumber(values.tip as string | undefined, 0.8);
+		const nRibs = Math.max(1, Math.round(parseNumber(values.ribs as string | undefined, 3)));
+		const sparLoc = parseNumber(values.spar as string | undefined, 0.35);
+		const weightKg = parseNumber(values.weight as string | undefined, 100);
+		const loadFactor = parseNumber(values.loadfactor as string | undefined, 2.5);
+		const matName = (values.material as string | undefined) ?? "Aluminum";
+		const material =
+			FEA_MATERIALS.find((m) => m.name.toLowerCase().includes(matName.toLowerCase())) ??
+			FEA_MATERIALS[0];
+		try {
+			await vsp.createModel("FEA");
+			const geomId = await vsp.addWing({ name: "Wing", span, rootChord: root, tipChord: tip });
+			const s = await addStructure(geomId, { name: "Main" });
+			if (!s.success || !s.data) throw new Error(s.error ?? "addStructure failed");
+			const si = s.data.index;
+			for (let i = 0; i < nRibs; i++) {
+				await addPart(geomId, si, "rib", { location: (i + 1) / (nRibs + 1) });
+			}
+			await addPart(geomId, si, "spar", { location: Math.min(0.45, sparLoc) });
+			if (!values.json) console.error("Meshing + solving (CalculiX)…");
+			const mesh = await computeMesh(geomId, si, {});
+			if (!mesh.success || !mesh.data) throw new Error(mesh.error ?? "mesh failed");
+			const r = await aeroStructuralSolve(mesh.data.calculixPath, {
+				weightKg,
+				loadFactor,
+				material,
+			});
+			if (!r.success) throw new Error(r.error ?? "solve failed");
+			const sf = safetyFactor(r);
+			const report = {
+				wing: { span, rootChord: root, tipChord: tip },
+				structure: { ribs: nRibs, spar: Math.min(0.45, sparLoc) },
+				material: material.name,
+				mesh: { nodes: r.nodes, elements: r.elements },
+				designLoad_N: r.designLoad,
+				loadFactor: r.loadFactor,
+				maxVonMises_MPa: (r.maxVonMises ?? 0) / 1e6,
+				maxDisplacement_mm: (r.maxDisp ?? 0) * 1000,
+				safetyFactor: sf,
+				targetSafetyFactor: r.targetSF,
+				pass: r.pass,
+			};
+			if (values.json) {
+				console.log(JSON.stringify(report, null, 2));
+			} else {
+				console.log(`\nAero-structural sizing — ${material.name}`);
+				console.log("━".repeat(46));
+				console.log(`Wing       : span ${span} m, chord ${root}→${tip} m`);
+				console.log(`Structure  : ${nRibs} ribs + spar @ ${Math.min(0.45, sparLoc).toFixed(2)} chord`);
+				console.log(`Mesh       : ${r.nodes} nodes, ${r.elements} elements`);
+				console.log(`Design load: ${(r.designLoad! / 1000).toFixed(2)} kN  (${weightKg} kg × ${loadFactor} g)`);
+				console.log(`Max stress : ${((r.maxVonMises ?? 0) / 1e6).toFixed(1)} MPa von Mises`);
+				console.log(`Max defl.  : ${((r.maxDisp ?? 0) * 1000).toFixed(1)} mm`);
+				console.log(`Safety fac.: ${sf?.toFixed(1)} (target ${r.targetSF})`);
+				console.log(`Verdict    : ${r.pass ? "PASS ✓" : "FAIL ✗"}`);
+			}
+		} catch (error) {
+			console.error("Error in FEA sizing:", error);
+			process.exit(1);
+		}
 	} else {
 		console.error(`Unknown vsp subcommand: ${subcommand}`);
-		console.log("Available: install, install-python, open, demo, status, load, export, analyze, wing, fuselage, mass");
+		console.log("Available: install, install-python, open, demo, status, load, export, analyze, wing, fuselage, mass, fea");
 		process.exit(1);
 	}
 } else if (!command) {
