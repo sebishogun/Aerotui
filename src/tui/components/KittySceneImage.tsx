@@ -36,6 +36,8 @@ import { computePreviewPlacement } from "../utils/preview-placement";
 export interface SceneLayer {
 	mesh: GpuMesh;
 	color?: [number, number, number];
+	/** flat-shade a solid layer by its face normals (3D form, not a flat cutout) */
+	shade?: boolean;
 }
 
 function writeTerminalRaw(
@@ -128,6 +130,7 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 			positions: layer.mesh.positions,
 			scalars: layer.mesh.scalars,
 			color: layer.color,
+			shade: layer.shade,
 			overlay: idx > 0,
 		}));
 		const data = rasterizeScene(rasterLayers, {

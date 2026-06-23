@@ -160,6 +160,24 @@ def _serialise_parts(gid, idx):
 // Operations
 // =============================================================================
 
+/** A geometry in the session model — the parent a structure attaches to. */
+export interface FeaGeom {
+	id: string;
+	name: string;
+}
+
+/** List the geometries in the session model (FEA structures attach to one). */
+export async function listGeoms(
+	modelPath = VSP_TEMP_MODEL_PATH,
+): Promise<PythonScriptResult<FeaGeom[]>> {
+	const script = `
+${readModel(modelPath)}
+geoms = [{"id": gid, "name": vsp.GetGeomName(gid)} for gid in vsp.FindGeoms()]
+result["data"] = geoms
+`;
+	return runVSPPythonScript<FeaGeom[]>(script, {}, 30000);
+}
+
 /** List every FEA structure (and its parts) across all geometries in the model. */
 export async function listStructures(
 	modelPath = VSP_TEMP_MODEL_PATH,
@@ -268,6 +286,37 @@ export async function deletePart(
 ${readModel(modelPath)}
 ${PART_SERIALISER}
 vsp.DeleteFeaPart("${gid}", ${structIndex}, "${escapePythonString(partId)}")
+vsp.Update()
+${writeModel(modelPath)}
+result["data"] = {
+    "index": ${structIndex}, "id": vsp.GetFeaStructID("${gid}", ${structIndex}),
+    "name": vsp.GetFeaStructName("${gid}", ${structIndex}),
+    "geomId": "${gid}", "geomName": vsp.GetGeomName("${gid}"),
+    "parts": _serialise_parts("${gid}", ${structIndex}),
+}
+`;
+	const res = await runVSPPythonScript<RawStructure>(script);
+	return mapStructureResult(res);
+}
+
+/** Move a part along its span/chord (relative 0–1 centre location). */
+export async function setPartLocation(
+	geomId: string,
+	structIndex: number,
+	partId: string,
+	location: number,
+	modelPath = VSP_TEMP_MODEL_PATH,
+): Promise<PythonScriptResult<FeaStructure>> {
+	const gid = escapePythonString(geomId);
+	const pid = escapePythonString(partId);
+	const script = `
+${readModel(modelPath)}
+${PART_SERIALISER}
+_p = vsp.FindParm("${pid}", "RelCenterLocation", "FeaPart")
+if _p:
+    vsp.SetParmValUpdate(_p, ${clampNum(location, 0, 1)})
+    _a = vsp.FindParm("${pid}", "AbsRelParmFlag", "FeaPart")
+    if _a: vsp.SetParmValUpdate(_a, 1)
 vsp.Update()
 ${writeModel(modelPath)}
 result["data"] = {

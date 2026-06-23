@@ -65,6 +65,21 @@ import { KittyWireframeImage } from "../components/KittyWireframeImage";
 import { KittySceneImage } from "../components/KittySceneImage";
 import { KittyPlotImage } from "../components/KittyPlotImage";
 import { type PlotSpec, vspPolarSpecs } from "../../visualization/plot-adapters";
+import {
+	addPart as feaAddPart,
+	addStructure as feaAddStructure,
+	computeMesh as feaComputeMesh,
+	deletePart as feaDeletePart,
+	feaPartTypeLabel,
+	listGeoms as feaListGeoms,
+	listStructures as feaListStructures,
+	setPartLocation as feaSetPartLocation,
+	type FeaMeshResult,
+	type FeaStructure,
+} from "../../integrations/openvsp/fea";
+import type { PythonScriptResult } from "../../integrations/openvsp/service";
+import { FEA_MESH_COLOR, loadFeaMesh } from "../../visualization/fea-mesh";
+import type { GpuMesh } from "../../visualization/gpu-renderer";
 
 // =============================================================================
 // Types
@@ -78,6 +93,7 @@ type VSPView =
 	| "create"
 	| "analyze"
 	| "export"
+	| "structures"
 	| "wireframe";
 type CreateMode = "wing" | "fuselage" | "demo";
 type InstallTarget = "vsp" | "python" | "all";
@@ -526,6 +542,7 @@ function BrowserPanel(props: {
 			{ key: "model", label: "Model", shortcut: "m" },
 			{ key: "create", label: "Create", shortcut: "c" },
 			{ key: "analyze", label: "Analyze", shortcut: "a" },
+			{ key: "structures", label: "Structures (FEA)", shortcut: "f" },
 			{ key: "export", label: "Export", shortcut: "e" },
 			{ key: "wireframe", label: "3D Wireframe", shortcut: "w" }
 		);
@@ -594,6 +611,9 @@ function BrowserPanel(props: {
 				break;
 			case "a":
 				props.onViewChange("analyze");
+				break;
+			case "f":
+				props.onViewChange("structures");
 				break;
 			case "e":
 				props.onViewChange("export");
@@ -1450,6 +1470,273 @@ function trianglesToPositions(tris: Triangle[]): Float32Array {
  * renders the CFD fields, so dense models rotate smoothly). Focus the centre panel,
  * then arrows rotate.
  */
+// =============================================================================
+// Structures (FEA) View — build + mesh internal wing structure, in the terminal
+// =============================================================================
+function StructuresView(props: { status: VSPServiceStatus | null }) {
+	const [structs, setStructs] = createSignal<FeaStructure[]>([]);
+	const [geomIds, setGeomIds] = createSignal<{ id: string; name: string }[]>([]);
+	const [selStruct, setSelStruct] = createSignal(0);
+	const [selPart, setSelPart] = createSignal(0);
+	const [mesh, setMesh] = createSignal<FeaMeshResult | null>(null);
+	const [gpuMesh, setGpuMesh] = createSignal<GpuMesh | null>(null);
+	const [busy, setBusy] = createSignal(false);
+	const [msg, setMsg] = createSignal("");
+	const [yaw, setYaw] = createSignal(0.6);
+	const [pitch, setPitch] = createSignal(-0.45);
+	const drag = createDragRotate(setYaw, setPitch);
+
+	const current = () => structs()[selStruct()];
+	const parts = () => current()?.parts ?? [];
+	const active = () => state.activeTab === "vsp" && !isAnyOverlayOpen();
+	const apiOk = () => props.status?.pythonApiAvailable ?? false;
+
+	const refresh = async (): Promise<void> => {
+		const [sres, gres] = await Promise.all([feaListStructures(), feaListGeoms()]);
+		const list = sres.success ? (sres.data ?? []) : [];
+		setStructs(list);
+		setGeomIds(gres.success ? (gres.data ?? []) : []);
+		setSelStruct((i) => Math.max(0, Math.min(i, list.length - 1)));
+		setSelPart((i) => Math.max(0, Math.min(i, (list[selStruct()]?.parts.length ?? 1) - 1)));
+		if (!sres.success && sres.error) setMsg(sres.error);
+	};
+
+	onMount(() => {
+		if (!apiOk()) {
+			setMsg("OpenVSP Python API not available — install it from the Status panel.");
+			return;
+		}
+		setMsg("Loading structures…");
+		refresh().then(() => setMsg(structs().length ? "" : "No structures yet — press n to add one."));
+	});
+
+	// Re-apply the structure's parts onto the result panel hint as selection moves.
+	const applyResult = (r: PythonScriptResult<FeaStructure>): void => {
+		if (r.success && r.data) {
+			setStructs((prev) => {
+				const next = [...prev];
+				next[selStruct()] = r.data as FeaStructure;
+				return next;
+			});
+		} else {
+			setMsg(r.error ?? "operation failed");
+		}
+	};
+
+	const run = async (label: string, fn: () => Promise<void>): Promise<void> => {
+		if (busy() || !apiOk()) return;
+		setBusy(true);
+		setMsg(label);
+		try {
+			await fn();
+		} catch (err) {
+			setMsg(String(err));
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	const addStructure = (): Promise<void> =>
+		run("Adding structure…", async () => {
+			const gid = geomIds()[0]?.id;
+			if (!gid) {
+				setMsg("Create a wing first (Create panel · c).");
+				return;
+			}
+			const r = await feaAddStructure(gid, { name: `Struct ${structs().length + 1}` });
+			if (!r.success) {
+				setMsg(r.error ?? "add failed");
+				return;
+			}
+			await refresh();
+			setSelStruct(structs().length - 1);
+			setMsg(`Added ${r.data?.name}`);
+		});
+
+	const addRib = (): Promise<void> =>
+		run("Adding rib…", async () => {
+			const s = current();
+			if (!s) return;
+			const ribN = s.parts.filter((p) => p.type === "rib").length;
+			const loc = 0.2 + 0.15 * (ribN % 5); // 0.20…0.80 spanwise
+			applyResult(await feaAddPart(s.geomId, s.index, "rib", { location: loc }));
+			setSelPart(parts().length - 1);
+			setMsg(`Rib @ ${loc.toFixed(2)} span`);
+		});
+
+	const addSpar = (): Promise<void> =>
+		run("Adding spar…", async () => {
+			const s = current();
+			if (!s) return;
+			const sparN = s.parts.filter((p) => p.type === "spar").length;
+			// Keep spars forward of mid-chord — aft spars cross the thin TE and crash
+			// the OpenVSP mesher.
+			const loc = Math.min(0.42, 0.25 + 0.08 * sparN);
+			applyResult(await feaAddPart(s.geomId, s.index, "spar", { location: loc }));
+			setSelPart(parts().length - 1);
+			setMsg(`Spar @ ${loc.toFixed(2)} chord`);
+		});
+
+	const deleteSelected = (): Promise<void> =>
+		run("Deleting part…", async () => {
+			const s = current();
+			const p = parts()[selPart()];
+			if (!s || !p) return;
+			if (p.isSkin) {
+				setMsg("Can't delete the skin part.");
+				return;
+			}
+			applyResult(await feaDeletePart(s.geomId, s.index, p.id));
+			setSelPart((i) => Math.max(0, Math.min(i, parts().length - 1)));
+			setMsg(`Deleted ${p.name}`);
+		});
+
+	const nudge = (delta: number): Promise<void> =>
+		run("Moving part…", async () => {
+			const s = current();
+			const p = parts()[selPart()];
+			if (!s || !p || p.isSkin || p.relLocation == null) return;
+			const loc = Math.max(0, Math.min(1, p.relLocation + delta));
+			applyResult(await feaSetPartLocation(s.geomId, s.index, p.id, loc));
+			setMsg(`${p.name} → ${loc.toFixed(2)}`);
+		});
+
+	const meshIt = (): Promise<void> =>
+		run("Meshing… (this can take a few seconds)", async () => {
+			const s = current();
+			if (!s) return;
+			setGpuMesh(null);
+			const r = await feaComputeMesh(s.geomId, s.index);
+			if (!r.success || !r.data) {
+				setMesh(null);
+				setMsg(r.error ?? "mesh failed");
+				return;
+			}
+			setMesh(r.data);
+			setGpuMesh(loadFeaMesh(r.data.stlPath)?.mesh ?? null);
+			setMsg(`Meshed: ${r.data.nodes.toLocaleString()} nodes · ${r.data.elements.toLocaleString()} elements`);
+		});
+
+	useKeyboard((key) => {
+		if (state.activeTab !== "vsp" || isAnyOverlayOpen()) return;
+		if (state.focusedPanel !== "main") return;
+		switch (key.name) {
+			case "j":
+			case "down":
+				if (key.name === "down" && gpuMesh()) setPitch((p) => p + 0.12);
+				else setSelPart((i) => Math.min(i + 1, parts().length - 1));
+				break;
+			case "k":
+			case "up":
+				if (key.name === "up" && gpuMesh()) setPitch((p) => p - 0.12);
+				else setSelPart((i) => Math.max(i - 1, 0));
+				break;
+			case "left":
+				setYaw((y) => y - 0.15);
+				break;
+			case "right":
+				setYaw((y) => y + 0.15);
+				break;
+			case "tab":
+				if (structs().length) {
+					setSelStruct((i) => (i + 1) % structs().length);
+					setSelPart(0);
+				}
+				break;
+			case "n":
+				void addStructure();
+				break;
+			case "b":
+				void addRib();
+				break;
+			case "p":
+				void addSpar();
+				break;
+			case "h":
+				void nudge(-0.05);
+				break;
+			case "l":
+				void nudge(0.05);
+				break;
+			case "x":
+				void deleteSelected();
+				break;
+			case "m":
+				void meshIt();
+				break;
+			case "r":
+				void refresh();
+				break;
+		}
+	});
+
+	return (
+		<box padding={1} flexDirection="column" flexGrow={1}>
+			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+				FEA Structures
+			</text>
+			<text fg="#666666">
+				n:struct b:rib p:spar h/l:move x:del m:mesh · arrows/drag rotate · tab:next
+			</text>
+			<box height={1} />
+			<Show
+				when={apiOk()}
+				fallback={<text fg="#ff8800">OpenVSP Python API not available — see Status panel.</text>}
+			>
+				<Show when={structs().length} fallback={<text fg="#888888">No structures. Press n (needs a wing — Create · c).</text>}>
+					<text fg="#aaaaaa">
+						Structure {selStruct() + 1}/{structs().length}: {current()?.name} on {current()?.geomName}
+					</text>
+					<box flexDirection="column" marginTop={1}>
+						<For each={parts()}>
+							{(p, i) => (
+								<text
+									fg={i() === selPart() ? "#00ff88" : "#cccccc"}
+									attributes={i() === selPart() ? TextAttributes.BOLD : undefined}
+								>
+									{i() === selPart() ? "▸ " : "  "}
+									{feaPartTypeLabel(p.type)}
+									{p.isSkin ? " (skin)" : ""}
+									{p.relLocation != null ? `  @ ${p.relLocation.toFixed(2)}` : ""}
+								</text>
+							)}
+						</For>
+					</box>
+				</Show>
+			</Show>
+			<box height={1} />
+			<Show when={msg()}>
+				<text fg={busy() ? "#ffcc00" : "#888888"}>{busy() ? "⏳ " : ""}{msg()}</text>
+			</Show>
+			{/* FEM mesh 3D view (after meshing) */}
+			<box
+				id="vsp-fea-mesh-box"
+				flexGrow={1}
+				flexDirection="column"
+				marginTop={1}
+				onMouseDown={drag.onMouseDown}
+				onMouseDrag={drag.onMouseDrag}
+				onMouseDragEnd={drag.onMouseDragEnd}
+			>
+				<Show when={!gpuMesh() && mesh()}>
+					<text fg="#555555">mesh ready — graphics terminal needed to render it</text>
+				</Show>
+			</box>
+			<KittySceneImage
+				layers={() => {
+					const m = gpuMesh();
+					return m ? [{ mesh: m, color: FEA_MESH_COLOR, shade: true }] : [];
+				}}
+				boxId="vsp-fea-mesh-box"
+				imageId={4600}
+				active={() => active() && gpuMesh() !== null}
+				yaw={yaw}
+				pitch={pitch}
+			/>
+		</box>
+	);
+}
+
 function WireframeView(props: { triangles: Triangle[] }) {
 	const [yaw, setYaw] = createSignal(0.7);
 	const [pitch, setPitch] = createSignal(0.45);
@@ -2049,6 +2336,9 @@ export function VSPTab() {
 					running={analyzing()}
 					onRun={handleRunAnalysis}
 				/>
+			</Show>
+			<Show when={view() === "structures"}>
+				<StructuresView status={status()} />
 			</Show>
 			<Show when={view() === "export"}>
 				<ExportView model={model()} status={status()} onExport={handleExport} />
