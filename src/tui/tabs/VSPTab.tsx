@@ -53,7 +53,6 @@ import {
 	isAnyOverlayOpen,
 	setStatusMessage,
 	setTabKeyLocal,
-	isPanelEngaged,
 	state,
 } from "../stores/appStore";
 import { createDragRotate } from "../utils/drag-rotate";
@@ -191,7 +190,7 @@ function InstallView(props: {
 		)
 			return;
 
-		if (!isPanelEngaged("main") || state.activeTab !== "vsp") return;
+		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
 
 		if (props.installing) {
 			if (key.name === "escape") {
@@ -372,7 +371,7 @@ function DepsView(props: {
 		)
 			return;
 
-		if (!isPanelEngaged("main") || state.activeTab !== "vsp") return;
+		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
 
 		if (props.installing) return;
 
@@ -556,8 +555,10 @@ function BrowserPanel(props: {
 			return;
 		}
 
-		// Everything else needs the panel engaged (the lazygit lock model).
-		if (!isPanelEngaged("browser")) return;
+		// Navigate/act when the browser is FOCUSED (free-nav) — consistent with the
+		// Airfoils/Vault/Git browsers. Requiring Enter-to-engage here meant o/c/w
+		// did nothing until you locked the panel, which read as "it's broken".
+		if (state.focusedPanel !== "browser") return;
 
 		const viewList = views();
 
@@ -811,7 +812,7 @@ function ModelView(props: {
 		)
 			return;
 
-		if (!isPanelEngaged("main") || state.activeTab !== "vsp") return;
+		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
 
 		switch (key.name) {
 			case "j":
@@ -890,7 +891,7 @@ function CreateView(props: {
 	// Set tabKeyLocal when this component handles Tab key locally
 	// This prevents global Tab navigation when cycling create modes
 	createEffect(() => {
-		const isActive = state.activeTab === "vsp" && isPanelEngaged("main");
+		const isActive = state.activeTab === "vsp" && state.focusedPanel === "main";
 		setTabKeyLocal(isActive);
 	});
 
@@ -933,7 +934,7 @@ function CreateView(props: {
 		)
 			return;
 
-		if (!isPanelEngaged("main") || state.activeTab !== "vsp") return;
+		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
 		if (props.creating) return;
 
 		switch (key.name) {
@@ -1149,7 +1150,7 @@ function AnalyzeView(props: {
 		)
 			return;
 
-		if (!isPanelEngaged("main") || state.activeTab !== "vsp") return;
+		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
 
 		// Cycle the result polars (CL-α / drag / CM-α / L/D).
 		if ((key.sequence === "." || key.sequence === ",") && specs().length > 1) {
@@ -1290,7 +1291,7 @@ function ExportView(props: {
 		)
 			return;
 
-		if (!isPanelEngaged("main") || state.activeTab !== "vsp") return;
+		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
 
 		switch (key.name) {
 			case "j":
@@ -1467,7 +1468,9 @@ function WireframeView(props: { triangles: Triangle[] }) {
 
 	useKeyboard((key) => {
 		if (state.activeTab !== "vsp" || isAnyOverlayOpen()) return;
-		if (!isPanelEngaged("main")) return;
+		// Rotate/solid-toggle when the centre panel is FOCUSED (free-nav) — plus
+		// mouse-drag works regardless. (Was: engaged-only, so arrows did nothing.)
+		if (state.focusedPanel !== "main") return;
 		switch (key.name) {
 			case "left":
 				setYaw((y) => y - 0.15);
@@ -1613,7 +1616,13 @@ export function VSPTab() {
 	const launchVSP = () => {
 		const s = status();
 		if (!s?.available || !s.executablePath) {
-			setStatusMessage("OpenVSP not found - cannot launch");
+			// The pip wheel ships only the API + solvers (no GUI binary), so the
+			// desktop app usually can't launch. Don't dead-end — fall back to the
+			// in-app 3D view so `o` always shows the geometry, and point at install.
+			setStatusMessage(
+				"OpenVSP GUI not installed — showing the in-app 3D view. Press i to install the desktop GUI.",
+			);
+			setView("wireframe");
 			return;
 		}
 
@@ -1623,7 +1632,12 @@ export function VSPTab() {
 			launchVSPWithFixes(s.executablePath);
 			setStatusMessage("OpenVSP launched - press 'f' to zoom-to-fit");
 		} catch (err) {
-			setStatusMessage(`Failed to launch: ${err}`);
+			// Surface the failure AND fall back to the in-app view so the user still
+			// sees the model rather than nothing.
+			setStatusMessage(
+				`OpenVSP GUI failed to launch (${err}) — showing the in-app 3D view instead.`,
+			);
+			setView("wireframe");
 		}
 	};
 
