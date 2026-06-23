@@ -92,7 +92,7 @@ export function MCPToolDetail(props: MCPToolDetailProps) {
 					backgroundColor="#1a1a1a"
 				>
 					{/* Header */}
-					<box>
+					<box flexDirection="row">
 						<text fg="#00aaff" attributes={TextAttributes.BOLD}>
 							{tool().displayName}
 						</text>
@@ -118,7 +118,7 @@ export function MCPToolDetail(props: MCPToolDetailProps) {
 					<For each={tool().parameters}>
 						{(param) => (
 							<box flexDirection="column" marginBottom={1}>
-								<box>
+								<box flexDirection="row">
 									<text fg={param.required ? "#ffffff" : "#888888"}>
 										{param.required ? "*" : " "}
 									</text>
