@@ -32,7 +32,11 @@ export function parseStl(data: Uint8Array): Triangle[] {
 function parseAsciiStl(data: Uint8Array): Triangle[] {
 	const text = new TextDecoder().decode(data);
 	const verts: Vec3[] = [];
-	const re = /vertex\s+(-?[\d.eE+]+)\s+(-?[\d.eE+]+)\s+(-?[\d.eE+]+)/g;
+	// Each coord is a float that may use scientific notation with a SIGNED
+	// exponent (OpenVSP exports e.g. "1.234e-05") — the exponent sign must be
+	// inside the token, not just a leading minus.
+	const num = String.raw`[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?`;
+	const re = new RegExp(`vertex\\s+(${num})\\s+(${num})\\s+(${num})`, "g");
 	let m: RegExpExecArray | null = re.exec(text);
 	while (m !== null) {
 		verts.push([Number(m[1]), Number(m[2]), Number(m[3])]);

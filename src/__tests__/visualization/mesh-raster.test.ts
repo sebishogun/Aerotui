@@ -60,6 +60,29 @@ describe("rasterizeScene", () => {
 		expect(countNonBackground(out, [0, 0, 0])).toBeGreaterThan(200);
 	});
 
+	it("shade dims a solid face by its normal (vs unshaded full brightness)", () => {
+		const maxRed = (out: Uint8Array): number => {
+			let m = 0;
+			for (let i = 0; i < out.length; i += 4) {
+				if (out[i] > m && out[i + 1] === 0 && out[i + 2] === 0) m = out[i];
+			}
+			return m;
+		};
+		const unshaded = rasterizeScene([{ positions: tri, color: [1, 0, 0] }], opts);
+		const shaded = rasterizeScene([{ positions: tri, color: [1, 0, 0], shade: true }], opts);
+		expect(maxRed(unshaded)).toBe(255); // solid stays full brightness
+		// Lit but not edge-on: dimmed below full, still well above black.
+		expect(maxRed(shaded)).toBeLessThan(255);
+		expect(maxRed(shaded)).toBeGreaterThan(100);
+	});
+
+	it("shade is a no-op on scalar (viridis) layers", () => {
+		const scalars = new Float32Array([0, 0.5, 1]);
+		const plain = rasterizeScene([{ positions: tri, scalars }], opts);
+		const flagged = rasterizeScene([{ positions: tri, scalars, shade: true }], opts);
+		expect(Array.from(flagged)).toEqual(Array.from(plain));
+	});
+
 	it("draws overlay layers on top of the base", () => {
 		const base: RasterLayer = { positions: tri, color: [0, 0, 1] }; // blue
 		const over: RasterLayer = { positions: tri, color: [1, 1, 1], overlay: true }; // white on top

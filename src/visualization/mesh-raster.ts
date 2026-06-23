@@ -18,7 +18,19 @@ export interface RasterLayer {
 	color?: [number, number, number];
 	/** draw on top of earlier layers regardless of depth (overlays) */
 	overlay?: boolean;
+	/**
+	 * Flat-shade solid (no-scalar) triangles by their face normal so the surface
+	 * reads as a 3D form instead of a flat cutout — used by the FEA mesh view.
+	 * Two-sided (a thin FEM shell is seen from both faces). No effect on scalar
+	 * layers; opt-in so existing solid callers are unchanged.
+	 */
+	shade?: boolean;
 }
+
+// Light direction in eye space (upper-front-left), normalised. Brightness ramps
+// from AMBIENT (faces edge-on/away) to 1 (faces toward the light).
+const LIGHT_DIR: [number, number, number] = [0.41, 0.51, 0.76];
+const SHADE_AMBIENT = 0.4;
 
 export interface RasterOptions {
 	width: number;
@@ -176,6 +188,10 @@ export function rasterizeScene(layers: RasterLayer[], opts: RasterOptions): Uint
 	const sx = new Float32Array(3);
 	const sy = new Float32Array(3);
 	const sz = new Float32Array(3);
+	// normalised model-space verts of the current triangle (for face shading)
+	const mx = new Float32Array(3);
+	const my = new Float32Array(3);
+	const mz = new Float32Array(3);
 	const col = [0, 0, 0] as [number, number, number];
 
 	for (let li = 0; li < layers.length; li++) {
@@ -202,6 +218,9 @@ export function rasterizeScene(layers: RasterLayer[], opts: RasterOptions): Uint
 				const x = (pos[t + k * 3] - cx) / radius;
 				const y = (pos[t + k * 3 + 1] - cy) / radius;
 				const z = (pos[t + k * 3 + 2] - cz) / radius;
+				mx[k] = x;
+				my[k] = y;
+				mz[k] = z;
 				const cxx = mvp[0] * x + mvp[4] * y + mvp[8] * z + mvp[12];
 				const cyy = mvp[1] * x + mvp[5] * y + mvp[9] * z + mvp[13];
 				const czz = mvp[2] * x + mvp[6] * y + mvp[10] * z + mvp[14];
@@ -223,9 +242,32 @@ export function rasterizeScene(layers: RasterLayer[], opts: RasterOptions): Uint
 			const v1 = sc ? sc[vi + 1] : 0;
 			const v2 = sc ? sc[vi + 2] : 0;
 			const sSpan = sMax - sMin;
-			const solidR = Math.round(solid[0] * 255);
-			const solidG = Math.round(solid[1] * 255);
-			const solidB = Math.round(solid[2] * 255);
+			let shade = 1;
+			if (layer.shade && !sc) {
+				// face normal (normalised model space) rotated into eye space by the
+				// model matrix's 3×3, lit two-sided → brightness in [AMBIENT, 1].
+				const ex1 = mx[1] - mx[0];
+				const ey1 = my[1] - my[0];
+				const ez1 = mz[1] - mz[0];
+				const ex2 = mx[2] - mx[0];
+				const ey2 = my[2] - my[0];
+				const ez2 = mz[2] - mz[0];
+				let nx = ey1 * ez2 - ez1 * ey2;
+				let ny = ez1 * ex2 - ex1 * ez2;
+				let nz = ex1 * ey2 - ey1 * ex2;
+				const rx = model[0] * nx + model[4] * ny + model[8] * nz;
+				const ry = model[1] * nx + model[5] * ny + model[9] * nz;
+				const rz = model[2] * nx + model[6] * ny + model[10] * nz;
+				const len = Math.hypot(rx, ry, rz) || 1;
+				nx = rx / len;
+				ny = ry / len;
+				nz = rz / len;
+				const d = Math.abs(nx * LIGHT_DIR[0] + ny * LIGHT_DIR[1] + nz * LIGHT_DIR[2]);
+				shade = SHADE_AMBIENT + (1 - SHADE_AMBIENT) * Math.min(1, d);
+			}
+			const solidR = Math.round(solid[0] * 255 * shade);
+			const solidG = Math.round(solid[1] * 255 * shade);
+			const solidB = Math.round(solid[2] * 255 * shade);
 
 			// bounding box
 			let minX = Math.floor(Math.min(sx[0], sx[1], sx[2]));
