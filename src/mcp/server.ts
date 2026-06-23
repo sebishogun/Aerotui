@@ -54,6 +54,7 @@ import {
 	listStructures as feaListStructures,
 } from "../integrations/openvsp/fea";
 import {
+	aeroStructuralSolve as feaAeroStructural,
 	FEA_MATERIALS,
 	safetyFactor as feaSafetyFactor,
 	solveCalculix as feaSolve,
@@ -172,6 +173,7 @@ const TOOL_REGISTRY: Record<string, ToolMeta[]> = {
 		{ name: "vsp_fea_mesh", summary: "Mesh an FEA structure", description: "Generate the FEM mesh (STL + CalculiX .inp); returns node/element counts + file paths.", parameters: "structIndex? (0), geomId? (string), baseLen? (number)" },
 		{ name: "vsp_fea_solve", summary: "Solve with CalculiX", description: "Cantilever static solve (clamp centreline, lift tips). Returns max von Mises, tip deflection, safety factor.", parameters: "structIndex? (0), geomId? (string), load? (N, default 2000), material? (name)" },
 		{ name: "vsp_fea_list_materials", summary: "List FEA materials", description: "List the structural material library (E, ν, ρ, yield).", parameters: "(none)" },
+		{ name: "vsp_fea_aerostructural", summary: "Aero-structural sizing wizard", description: "Size the wing structure for a flight load (n·W): mesh, solve, report stress/deflection/safety-factor + PASS/FAIL vs target.", parameters: "weightKg (number) | weightN (number), loadFactor? (2.5), material? (name), targetSF? (1.5), structIndex? (0), geomId? (string)" },
 	],
 };
 
@@ -2524,6 +2526,57 @@ registerTool("vsp_fea_list_materials", {}, async () =>
 			yield_MPa: m.yield / 1e6,
 		})),
 	}),
+);
+
+registerTool(
+	"vsp_fea_aerostructural",
+	{
+		weightKg: z.number().optional().describe("aircraft weight in kg"),
+		weightN: z.number().optional().describe("aircraft weight in N (overrides weightKg)"),
+		loadFactor: z.number().optional().describe("limit load factor n (default 2.5)"),
+		material: z.string().optional().describe("material name (default Aluminium)"),
+		targetSF: z.number().optional().describe("required safety factor (default 1.5)"),
+		structIndex: z.number().optional().describe("structure index (default 0)"),
+		geomId: z.string().optional().describe("Parent geometry id (default: first geom)"),
+	},
+	async (args) => {
+		const { weightKg, weightN, loadFactor, material, targetSF, structIndex = 0, geomId } = args as {
+			weightKg?: number;
+			weightN?: number;
+			loadFactor?: number;
+			material?: string;
+			targetSF?: number;
+			structIndex?: number;
+			geomId?: string;
+		};
+		const gid = await resolveFeaGeom(geomId);
+		if (!gid) return feaError("no geometry in the model — add a wing first");
+		const mat = material
+			? FEA_MATERIALS.find((m) => m.name.toLowerCase().includes(material.toLowerCase()))
+			: FEA_MATERIALS[0];
+		const mesh = await feaComputeMesh(gid, structIndex, {});
+		if (!mesh.success || !mesh.data) return feaError(mesh.error ?? "mesh failed");
+		const r = await feaAeroStructural(mesh.data.calculixPath, {
+			weightKg,
+			weightN,
+			loadFactor,
+			material: mat,
+			targetSF,
+		});
+		if (!r.success) return feaError(r.error ?? "solve failed");
+		return feaText({
+			success: true,
+			material: mat?.name,
+			designLoad_N: r.designLoad,
+			loadFactor: r.loadFactor,
+			maxVonMises_MPa: (r.maxVonMises ?? 0) / 1e6,
+			maxDisplacement_mm: (r.maxDisp ?? 0) * 1000,
+			safetyFactor: feaSafetyFactor(r),
+			targetSafetyFactor: r.targetSF,
+			pass: r.pass,
+			verdict: r.pass ? "PASS — structure meets the target margin" : "FAIL — increase structure or reduce load",
+		});
+	},
 );
 
 if (!LAZY_ROUTER_MODE) {

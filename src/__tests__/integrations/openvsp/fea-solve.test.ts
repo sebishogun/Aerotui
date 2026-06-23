@@ -9,6 +9,7 @@ import {
 	applyMaterial,
 	buildResultMesh,
 	buildSolveDeck,
+	designLoadN,
 	FEA_MATERIALS,
 	parseFrd,
 	parseFrdMesh,
@@ -86,6 +87,18 @@ describe("applyMaterial", () => {
 			expect(m.nu).toBeLessThan(0.5);
 			expect(m.yield).toBeGreaterThan(0);
 		}
+	});
+});
+
+describe("designLoadN (aero-structural sizing)", () => {
+	test("is n · W from weight in Newtons", () => {
+		expect(designLoadN({ weightN: 1000, loadFactor: 3 })).toBeCloseTo(3000, 6);
+	});
+	test("converts kg to Newtons (×g) before applying n", () => {
+		expect(designLoadN({ weightKg: 100, loadFactor: 2 })).toBeCloseTo(100 * 9.81 * 2, 4);
+	});
+	test("defaults to a 2.5 g limit load factor", () => {
+		expect(designLoadN({ weightN: 1000 })).toBeCloseTo(2500, 6);
 	});
 });
 
