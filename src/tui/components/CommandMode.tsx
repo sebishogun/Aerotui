@@ -46,7 +46,7 @@ import {
 	state,
 	toggleBatchMode,
 } from "../stores/appStore";
-import { displayState } from "../stores/appStore";
+import { displayState, layoutEpoch } from "../stores/appStore";
 import {
 	closeXfoilGraphics,
 	getLastActiveGraphics,
@@ -1539,6 +1539,7 @@ export function CommandMode(props: CommandModeProps) {
 	// fix (visibleRows) is what stopped the palette text tearing — not this.
 	createEffect(() => {
 		previewLayoutTick();
+		void layoutEpoch(); // re-paint at the new box position after a resize settles
 		showPreviewPanel();
 		const mode = displayState.mode;
 		const protocol = mode === "graphics" ? getProtocol() : "none";

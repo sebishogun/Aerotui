@@ -66,6 +66,7 @@ import { computePreviewPlacement } from "../utils/preview-placement";
 import {
 	addPolarToComparison,
 	isAnyOverlayOpen,
+	layoutEpoch,
 	runPolarAnalysis,
 	runQuickAnalysis,
 	selectAirfoil,
@@ -1948,6 +1949,7 @@ function DesignPreviewPanel(props: {
 
 	createEffect(() => {
 		previewLayoutTick();
+		void layoutEpoch(); // re-paint at the new box position after a resize settles
 
 		const isGraphicsMode = props.displayMode === "graphics";
 		const protocol = isGraphicsMode ? getProtocol() : "none";

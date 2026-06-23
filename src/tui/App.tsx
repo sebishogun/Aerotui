@@ -10,6 +10,7 @@ import {
 	createEffect,
 	createMemo,
 	createSignal,
+	onCleanup,
 	onMount,
 	untrack,
 } from "solid-js";
@@ -43,6 +44,7 @@ import { StatusBar } from "./components/StatusBar";
 import { TabBar } from "./components/TabBar";
 import {
 	addPolarToComparison,
+	bumpLayoutEpoch,
 	clearComparisonPolars,
 	analysisSourceLabel,
 	closeCommandMode,
@@ -1257,6 +1259,25 @@ export function App() {
 	onMount(() => {
 		// Set up renderer options
 		renderer.setBackgroundColor("#0a0a1a");
+
+		// Re-paint in-terminal images after a window resize/maximise SETTLES. The box
+		// layout lags the resize event, so debounce: bump the layout epoch ~150 ms
+		// after the last resize, by which point boxes have their final size AND
+		// position and every painter can re-measure + re-paint at the right place.
+		let resizeSettle: ReturnType<typeof setTimeout> | undefined;
+		const onResize = (): void => {
+			if (resizeSettle) clearTimeout(resizeSettle);
+			resizeSettle = setTimeout(() => bumpLayoutEpoch(), 150);
+		};
+		const emitter = renderer as unknown as {
+			on?: (event: string, cb: () => void) => void;
+			off?: (event: string, cb: () => void) => void;
+		};
+		emitter.on?.("resize", onResize);
+		onCleanup(() => {
+			if (resizeSettle) clearTimeout(resizeSettle);
+			emitter.off?.("resize", onResize);
+		});
 	});
 
 	// Global keyboard handler

@@ -25,7 +25,11 @@ import {
 } from "../../visualization/kitty-airfoil-renderer";
 import { type RasterLayer, rasterizeScene } from "../../visualization/mesh-raster";
 import { rgbaToPositionedSixel } from "../../visualization/sixel-airfoil-renderer";
-import { displayState, isAnyOverlayOpen } from "../stores/appStore";
+import {
+	displayState,
+	isAnyOverlayOpen,
+	layoutEpoch,
+} from "../stores/appStore";
 import { computePreviewPlacement } from "../utils/preview-placement";
 
 /** One scene layer: a mesh, optionally a solid colour when it has no scalars. */
@@ -164,6 +168,7 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 	createEffect(() => {
 		// Track reactive deps so the paint re-runs when any change.
 		props.layoutTick?.();
+		void layoutEpoch(); // re-measure + re-paint after a window resize settles
 		props.layers();
 		props.yaw();
 		props.pitch();

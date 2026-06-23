@@ -16,7 +16,11 @@ import {
 import { rgbaToPositionedSixel } from "../../visualization/sixel-airfoil-renderer";
 import type { Triangle } from "../../visualization/stl-wireframe";
 import { computePreviewPlacement } from "../utils/preview-placement";
-import { displayState, isAnyOverlayOpen } from "../stores/appStore";
+import {
+	displayState,
+	isAnyOverlayOpen,
+	layoutEpoch,
+} from "../stores/appStore";
 
 function writeTerminalRaw(
 	renderer: ReturnType<typeof useRenderer>,
@@ -135,6 +139,7 @@ export function KittyWireframeImage(props: KittyWireframeImageProps): null {
 	createEffect(() => {
 		// Track reactive deps so the paint re-runs when any change.
 		props.layoutTick?.();
+		void layoutEpoch(); // re-measure + re-paint after a window resize settles
 		props.triangles();
 		props.yaw();
 		props.pitch();
