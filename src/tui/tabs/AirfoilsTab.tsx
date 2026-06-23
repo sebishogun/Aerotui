@@ -44,6 +44,7 @@ import {
 	displayState,
 	fetchCpDistribution,
 	isAnyOverlayOpen,
+	layoutEpoch,
 	setCurrentCp,
 	setStatusMessage,
 	isPanelEngaged,
@@ -155,6 +156,7 @@ function AirfoilPreview() {
 
 	createEffect(() => {
 		previewLayoutTick();
+		void layoutEpoch();
 		const previewBox = renderer.root.findDescendantById("airfoil-preview-box");
 		if (!previewBox) return;
 
@@ -171,6 +173,7 @@ function AirfoilPreview() {
 	// pending write is cancelled if the tab/overlay state changes mid-debounce.
 	createEffect(() => {
 		previewLayoutTick();
+		void layoutEpoch(); // re-paint at the new box position after a resize settles
 		const a = airfoil();
 		const mode = displayState.mode;
 		const protocol = mode === "graphics" ? getProtocol() : "none";

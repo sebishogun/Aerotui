@@ -3,6 +3,7 @@
  * Using SolidJS store for reactive state management
  */
 
+import { createSignal } from "solid-js";
 import { createStore, unwrap } from "solid-js/store";
 import { getAnalysisService } from "../../analysis";
 import { XfoilWrapper } from "../../analysis/xfoil/wrapper";
@@ -75,6 +76,16 @@ const defaultDisplayMode: DisplayMode =
 const [displayState, setDisplayState] = createStore<DisplayState>({
 	mode: defaultDisplayMode,
 });
+
+// A monotonic "layout settled" counter, bumped after a window resize settles
+// (see App.tsx). Every in-terminal image painter tracks it so it re-measures its
+// host box and re-paints at the new coordinates — without this the kitty/sixel
+// image stays at its old position when the window is resized or maximised.
+const [layoutEpoch, setLayoutEpochInternal] = createSignal(0);
+export { layoutEpoch };
+export function bumpLayoutEpoch(): void {
+	setLayoutEpochInternal((n) => n + 1);
+}
 
 // =============================================================================
 // Batch Selection State (for multi-select in browser)

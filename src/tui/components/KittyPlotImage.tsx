@@ -19,7 +19,11 @@ import {
 import { rgbaToPositionedGraphics } from "../../visualization/sixel-airfoil-renderer";
 import type { PlotSpec } from "../../visualization/plot-adapters";
 import { computePreviewPlacement } from "../utils/preview-placement";
-import { displayState, isAnyOverlayOpen } from "../stores/appStore";
+import {
+	displayState,
+	isAnyOverlayOpen,
+	layoutEpoch,
+} from "../stores/appStore";
 
 function writeTerminalRaw(
 	renderer: ReturnType<typeof useRenderer>,
@@ -133,6 +137,7 @@ export function KittyPlotImage(props: KittyPlotImageProps): null {
 	createEffect(() => {
 		// Track reactive deps so the paint re-runs when any change.
 		props.layoutTick?.();
+		void layoutEpoch(); // re-measure + re-paint after a window resize settles
 		props.spec();
 		props.active();
 		props.airfoil?.();
