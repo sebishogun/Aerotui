@@ -166,50 +166,21 @@ install_openvsp() {
         return 0
     fi
 
-    print_step "Installing OpenVSP (this may take 10-30 minutes for compilation)..."
-
-    case $OS in
-        arch|manjaro|endeavouros|garuda)
-            # Install from AUR with Python API support
-            if command -v yay &> /dev/null; then
-                yay -S --noconfirm openvsp
-            elif command -v paru &> /dev/null; then
-                paru -S --noconfirm openvsp
-            else
-                print_warn "No AUR helper found. Installing yay first..."
-                install_yay
-                yay -S --noconfirm openvsp
-            fi
-            ;;
-        ubuntu|debian|linuxmint|pop)
-            # Download pre-built binaries
-            local VSP_VERSION="3.46.0"
-            local UBUNTU_VERSION=$(lsb_release -rs | cut -d. -f1)
-            local DOWNLOAD_URL=""
-
-            if [ "$UBUNTU_VERSION" -ge 24 ]; then
-                DOWNLOAD_URL="https://github.com/OpenVSP/OpenVSP/releases/download/OpenVSP_${VSP_VERSION}/OpenVSP-${VSP_VERSION}-Ubuntu-24.04_amd64.deb"
-            elif [ "$UBUNTU_VERSION" -ge 22 ]; then
-                DOWNLOAD_URL="https://github.com/OpenVSP/OpenVSP/releases/download/OpenVSP_${VSP_VERSION}/OpenVSP-${VSP_VERSION}-Ubuntu-22.04_amd64.deb"
-            else
-                print_warn "Ubuntu version too old. Building from source..."
-                install_openvsp_from_source
-                return
-            fi
-
-            wget -q "$DOWNLOAD_URL" -O /tmp/openvsp.deb
-            sudo dpkg -i /tmp/openvsp.deb || sudo apt-get install -f -y
-            rm /tmp/openvsp.deb
-            ;;
-        fedora|rhel|centos)
-            print_warn "No pre-built OpenVSP for Fedora/RHEL. Building from source..."
-            install_openvsp_from_source
-            ;;
-        *)
-            print_warn "Unknown OS. Attempting source build..."
-            install_openvsp_from_source
-            ;;
-    esac
+    # Delegate to the verified openvsp.org installer — the SAME per-user, no-sudo
+    # path the in-app `i` action runs (pinned version + sha256, works across Linux
+    # distros). The old AUR `openvsp-bin` is stale and the GitHub .deb URLs now 404,
+    # so the official openvsp.org binary is the only reliable source.
+    local VSP_SCRIPT_DIR
+    VSP_SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+    if [ -f "$VSP_SCRIPT_DIR/install-openvsp-linux.sh" ]; then
+        print_step "Installing OpenVSP from the official openvsp.org binary (~140 MB, no sudo)..."
+        bash "$VSP_SCRIPT_DIR/install-openvsp-linux.sh" \
+            || print_warn "OpenVSP install failed — re-run: bash scripts/install-openvsp-linux.sh (or press i in the VSP tab)"
+        # Pick up the per-user symlink this script writes.
+        export PATH="$HOME/.local/bin:$PATH"
+    else
+        print_warn "OpenVSP installer not found — install it from the VSP tab (press i)."
+    fi
 
     # Verify installation
     if command -v vsp &> /dev/null || command -v vspscript &> /dev/null; then
