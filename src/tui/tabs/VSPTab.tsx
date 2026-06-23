@@ -131,7 +131,7 @@ function ProgressBar(props: { progress: number; width?: number; label?: string }
 			<Show when={props.label}>
 				<text fg="#888888">{props.label}</text>
 			</Show>
-			<box>
+			<box flexDirection="row">
 				<text fg="#00aaff">[{bar}]</text>
 				<text fg="#ffffff"> {props.progress}%</text>
 			</box>
@@ -260,7 +260,7 @@ function InstallView(props: {
 				<box height={1} />
 				<For each={installOptions()}>
 					{(opt, idx) => (
-						<box>
+						<box flexDirection="row">
 							<text
 								fg={idx() === props.selectedOption ? "#00ff88" : "#ffffff"}
 								attributes={idx() === props.selectedOption ? TextAttributes.BOLD : 0}
@@ -395,7 +395,7 @@ function DepsView(props: {
 	});
 
 	const DepItem = (dep: DependencyStatus) => (
-		<box>
+		<box flexDirection="row">
 			<text fg={dep.installed ? "#00ff88" : "#ff4444"}>
 				{dep.installed ? "✓" : "✗"}
 			</text>
@@ -703,7 +703,7 @@ function StatusView(props: {
 			<Show when={!props.loading && props.status}>
 				<box flexDirection="column">
 					{/* Installation Status */}
-					<box>
+					<box flexDirection="row">
 						<text>OpenVSP: </text>
 						<text fg={props.status!.available ? "#00ff88" : "#ff4444"}>
 							{props.status!.available ? "Installed" : "Not Found"}
@@ -715,7 +715,7 @@ function StatusView(props: {
 					<Show when={props.status!.executablePath}>
 						<text fg="#666666">Path: {props.status!.executablePath}</text>
 					</Show>
-					<box>
+					<box flexDirection="row">
 						<text>GUI app: </text>
 						<text fg={props.status!.executablePath ? "#00ff88" : "#ffaa00"}>
 							{props.status!.executablePath
@@ -723,7 +723,7 @@ function StatusView(props: {
 								: "Not installed — press i to install"}
 						</text>
 					</box>
-					<box>
+					<box flexDirection="row">
 						<text>Python API: </text>
 						<text fg={props.status!.pythonApiAvailable ? "#00ff88" : "#ffaa00"}>
 							{props.status!.pythonApiAvailable
@@ -731,13 +731,13 @@ function StatusView(props: {
 								: "Not Found (limited mode)"}
 						</text>
 					</box>
-					<box>
+					<box flexDirection="row">
 						<text>VSPAERO: </text>
 						<text fg={props.status!.vspaeroAvailable ? "#00ff88" : "#ff4444"}>
 							{props.status!.vspaeroAvailable ? "Available" : "Not Found"}
 						</text>
 					</box>
-					<box>
+					<box flexDirection="row">
 						<text>vspscript: </text>
 						<text fg={scriptBridge.isAvailable() ? "#00ff88" : "#ff4444"}>
 							{scriptBridge.isAvailable() ? "Available" : "Not Found"}
@@ -856,7 +856,7 @@ function ModelView(props: {
 					<text fg="#888888">Geometries ({props.geoms.length}):</text>
 					<For each={props.geoms}>
 						{(geom, idx) => (
-							<box>
+							<box flexDirection="row">
 								<text
 									fg={idx() === props.selectedGeom ? "#00ff88" : "#ffffff"}
 									attributes={idx() === props.selectedGeom ? TextAttributes.BOLD : 0}
@@ -984,7 +984,7 @@ function CreateView(props: {
 			<box height={1} />
 
 			{/* Mode Tabs */}
-			<box>
+			<box flexDirection="row">
 				<text
 					fg={props.mode === "demo" ? "#00ff88" : "#666666"}
 					attributes={props.mode === "demo" ? TextAttributes.BOLD : 0}
@@ -1057,7 +1057,7 @@ function CreateView(props: {
 				<Show when={canCreate()}>
 					<For each={wingLabels}>
 						{(label, idx) => (
-							<box>
+							<box flexDirection="row">
 								<text
 									fg={idx() === props.paramIdx ? "#00ff88" : "#888888"}
 									attributes={idx() === props.paramIdx ? TextAttributes.BOLD : 0}
@@ -1093,7 +1093,7 @@ function CreateView(props: {
 				<Show when={canCreate()}>
 					<For each={fuselageLabels}>
 						{(label, idx) => (
-							<box>
+							<box flexDirection="row">
 								<text
 									fg={idx() === props.paramIdx ? "#00ff88" : "#888888"}
 									attributes={idx() === props.paramIdx ? TextAttributes.BOLD : 0}

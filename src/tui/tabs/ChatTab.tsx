@@ -267,7 +267,7 @@ function ProviderPanel(props: {
 	return (
 		<box padding={1} flexDirection="column">
 			{/* Section Tabs */}
-			<box>
+			<box flexDirection="row">
 				<text
 					fg={section() === "providers" ? "#00aaff" : "#555555"}
 					attributes={section() === "providers" ? TextAttributes.BOLD : 0}
@@ -293,7 +293,7 @@ function ProviderPanel(props: {
 				<text fg="#888888">LLM Providers:</text>
 				<For each={props.providers}>
 					{(provider, idx) => (
-						<box>
+						<box flexDirection="row">
 							<text
 								fg={idx() === props.selectedIdx ? getStatusColor(provider) : "#666666"}
 								attributes={idx() === props.selectedIdx ? TextAttributes.BOLD : 0}
@@ -326,7 +326,7 @@ function ProviderPanel(props: {
 				<For each={props.aiCliTools}>
 					{(tool, idx) => (
 						<box flexDirection="column">
-							<box>
+							<box flexDirection="row">
 								<text
 									fg={idx() === props.selectedCliIdx ? getCliColor(tool) : "#666666"}
 									attributes={idx() === props.selectedCliIdx ? TextAttributes.BOLD : 0}
@@ -526,7 +526,7 @@ function MainChatPanel(props: {
 
 	return (
 		<box flexDirection="column" flexGrow={1} padding={1}>
-			<box>
+			<box flexDirection="row">
 				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
 					AI Assistant
 				</text>
@@ -589,7 +589,7 @@ function MainChatPanel(props: {
 						{/* Streaming response */}
 						<Show when={props.isStreaming}>
 							<box flexDirection="column" marginBottom={1}>
-								<box>
+								<box flexDirection="row">
 									<text fg={getModeColor()} attributes={TextAttributes.BOLD}>
 										{getModeDisplay()}
 									</text>
@@ -785,7 +785,7 @@ function ResultsPanel(props: {
 	return (
 		<box padding={1} flexDirection="column">
 			{/* Section Tabs */}
-			<box>
+			<box flexDirection="row">
 				<text
 					fg={section() === "context" ? "#00aaff" : "#555555"}
 					attributes={section() === "context" ? TextAttributes.BOLD : 0}
