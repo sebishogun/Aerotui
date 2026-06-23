@@ -31,7 +31,7 @@ const getLibraryPath = () => {
 // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional — must match control chars to escape them
 const PYTHON_ESCAPE_RE = /[\\'"'\n\r\x00-\x1f\x7f]/g;
 
-function escapePythonString(s: string): string {
+export function escapePythonString(s: string): string {
 	return s.replace(PYTHON_ESCAPE_RE, (ch) => {
 		switch (ch) {
 			case "\\": return "\\\\";
@@ -77,7 +77,7 @@ const VSP_PYTHON_SCRIPT_DIR = join(dirname(import.meta.path), "scripts");
 const DEFAULT_TIMEOUT = 60000; // 60 seconds
 
 // Temp file for persisting OpenVSP model between Python subprocess calls
-const VSP_TEMP_MODEL_PATH = join(tmpdir(), "aerotui-vsp-session.vsp3");
+export const VSP_TEMP_MODEL_PATH = join(tmpdir(), "aerotui-vsp-session.vsp3");
 
 // =============================================================================
 // Service Status
@@ -191,7 +191,7 @@ export function clearStatusCache(): void {
 // Python Script Execution
 // =============================================================================
 
-interface PythonScriptResult<T> {
+export interface PythonScriptResult<T> {
 	success: boolean;
 	data?: T;
 	error?: string;
@@ -200,9 +200,36 @@ interface PythonScriptResult<T> {
 }
 
 /**
+ * Turn an abnormal OpenVSP subprocess exit (no result file written) into a
+ * human/agent-actionable message. OpenVSP's FEA mesher can hard-crash
+ * (SIGSEGV → exit code `null`) on degenerate part placements — it prints
+ * "Can't find point in LookupPnt" to stderr just before dying. Subprocess
+ * isolation keeps the TUI alive; this surfaces *why* it failed.
+ */
+export function interpretVSPCrash(code: number | null, stdout: string, stderr: string): string {
+	// OpenVSP's C++ mesher prints diagnostics to stdout, Python tracebacks to
+	// stderr — scan both.
+	const combined = `${stdout}\n${stderr}`;
+	const tail = combined.trim().split("\n").slice(-4).join(" ").slice(-400);
+	if (/LookupPnt|Can't find point/i.test(combined)) {
+		return (
+			"OpenVSP FEA mesher could not resolve a part intersection " +
+			"(degenerate placement — e.g. a spar at/aft of mid-chord crossing the thin " +
+			"trailing edge, or coincident parts). Move the part forward/off the seam or " +
+			"coarsen the mesh and retry." + (tail ? ` [${tail}]` : "")
+		);
+	}
+	if (code === null) {
+		// killed by a signal (segfault/abort) rather than a clean non-zero exit
+		return `OpenVSP crashed (likely a mesher segfault on this geometry).${tail ? ` ${tail}` : ""}`;
+	}
+	return `OpenVSP process exited with code ${code}.${tail ? ` ${tail}` : ""}`;
+}
+
+/**
  * Execute a Python script that uses the OpenVSP API
  */
-async function runVSPPythonScript<T>(
+export async function runVSPPythonScript<T>(
 	script: string,
 	args: Record<string, unknown> = {},
 	timeout = DEFAULT_TIMEOUT,
@@ -306,7 +333,7 @@ with open('${safeResultPath}', 'w') as f:
 				} else {
 					resolve({
 						success: false,
-						error: `Process exited with code ${code}`,
+						error: interpretVSPCrash(code, stdout, stderr),
 						stdout,
 						stderr,
 					});
