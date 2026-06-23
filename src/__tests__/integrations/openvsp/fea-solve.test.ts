@@ -1,0 +1,171 @@
+/**
+ * CalculiX FEA solve — pure-logic unit tests (no ccx / OpenVSP needed).
+ * Covers the .inp + .frd parsers, the cantilever deck builder, the von Mises
+ * computation, and the result→mesh transform.
+ */
+
+import { describe, expect, test } from "bun:test";
+import {
+	buildResultMesh,
+	buildSolveDeck,
+	parseFrd,
+	parseFrdMesh,
+	parseInp,
+} from "../../../integrations/openvsp/fea-solve";
+
+// --- helpers to build column-exact CalculiX FRD records ----------------------
+const pad10 = (n: number): string => String(n).padStart(10);
+/** 12-wide field: a space + an 11-char scientific number. */
+const e12 = (v: number): string => ` ${v.toExponential(5).padStart(11)}`;
+const frdRec = (id: number, vals: number[]): string =>
+	` -1${pad10(id)}${vals.map(e12).join("")}`;
+
+const INP = `** Calculix structure data file generated from OpenVSP
+** Main
+*NODE, NSET=N1
+1,0.0,0.0,0.0
+2,1.0,0.0,0.0
+3,1.0,2.0,0.0
+4,0.0,2.0,0.0
+5,0.5,0.0,0.0
+6,1.0,1.0,0.0
+7,0.5,2.0,0.0
+8,0.0,1.0,0.0
+*ELEMENT, TYPE=S8, ELSET=E1
+1,1,2,3,4,5,6,7,8
+*MATERIAL, NAME=Aluminum_6061-T6
+*ELASTIC
+6.89E+10,0.33
+`;
+
+describe("parseInp", () => {
+	const m = parseInp(INP);
+	test("reads every node with coordinates", () => {
+		expect(m.nodes.size).toBe(8);
+		expect(m.nodes.get(3)).toEqual([1, 2, 0]);
+	});
+	test("takes the first four nodes of an S8 element as the shell quad", () => {
+		expect(m.quads).toEqual([[1, 2, 3, 4]]);
+	});
+	test("tracks the spanwise (y) bounds", () => {
+		expect(m.bounds).toEqual({ minY: 0, maxY: 2 });
+	});
+	test("ignores comment lines", () => {
+		expect([...m.nodes.keys()]).not.toContain(Number.NaN);
+	});
+});
+
+describe("buildSolveDeck", () => {
+	const m = parseInp(INP);
+	const deck = buildSolveDeck(INP, m, { load: 1000 });
+	test("appends a static step with root constraint + tip load + output", () => {
+		expect(deck).toContain("*STEP");
+		expect(deck).toContain("*STATIC");
+		expect(deck).toContain("*BOUNDARY");
+		expect(deck).toContain("AT_ROOT,1,6");
+		expect(deck).toContain("*CLOAD");
+		expect(deck).toContain("*NODE FILE");
+		expect(deck).toContain("*EL FILE");
+		expect(deck).toContain("*END STEP");
+	});
+	test("preserves the original mesh content", () => {
+		expect(deck).toContain("*ELEMENT, TYPE=S8");
+		expect(deck).toContain("Aluminum_6061-T6");
+	});
+	test("clamps the centreline (y≈1), not a tip", () => {
+		// nodes 6 and 8 sit at y=1 (mid-span) → the root set.
+		const rootBlock = deck.split("*NSET,NSET=AT_ROOT")[1].split("*NSET")[0];
+		expect(rootBlock).toMatch(/\b6\b/);
+		expect(rootBlock).toMatch(/\b8\b/);
+	});
+});
+
+describe("parseFrd", () => {
+	const frd = `    1C
+ -4  DISP        4    1
+ -5  D1
+${frdRec(1, [1e-3, 2e-3, 2e-2])}
+ -3
+ -4  STRESS      6    1
+ -5  SXX
+${frdRec(1, [1e6, 0, 0, 0, 0, 0])}
+${frdRec(2, [0, 0, 0, 1e6, 0, 0])}
+ -3
+`;
+	const r = parseFrd(frd);
+	test("parses displacement and its magnitude", () => {
+		const d = r.get(1)!;
+		expect(d.disp[2]).toBeCloseTo(0.02, 6);
+		expect(d.dispMag).toBeCloseTo(Math.hypot(1e-3, 2e-3, 2e-2), 6);
+	});
+	test("von Mises from uniaxial SXX equals SXX", () => {
+		expect(r.get(1)!.vonMises).toBeCloseTo(1e6, 0);
+	});
+	test("von Mises from pure shear SXY equals sqrt(3)·SXY", () => {
+		expect(r.get(2)!.vonMises).toBeCloseTo(Math.sqrt(3) * 1e6, 0);
+	});
+});
+
+describe("parseFrdMesh", () => {
+	// 2C nodes (4) + 3C one element whose first 4 connectivity ids are 1..4.
+	const frd = `    2C                            4
+${frdRec(1, [0, 0, 0]).replace(/E[+-]\d+/g, (s) => s)}
+${frdRec(2, [1, 0, 0])}
+${frdRec(3, [1, 1, 0])}
+${frdRec(4, [0, 1, 0])}
+ -3
+    3C                            1
+ -1         1    4    0    1
+ -2         1         2         3         4         5         6         7         8         9        10
+ -2        11        12        13        14        15        16        17        18        19        20
+ -3
+`;
+	const m = parseFrdMesh(frd);
+	test("reads the .frd's own node coordinates", () => {
+		expect(m.nodes.size).toBe(4);
+		expect(m.nodes.get(2)?.[0]).toBeCloseTo(1, 5);
+	});
+	test("takes each brick's first four nodes as a face quad", () => {
+		expect(m.quads).toEqual([[1, 2, 3, 4]]);
+	});
+});
+
+describe("buildResultMesh", () => {
+	const model = {
+		nodes: new Map<number, [number, number, number]>([
+			[1, [0, 0, 0]],
+			[2, [1, 0, 0]],
+			[3, [1, 1, 0]],
+			[4, [0, 1, 0]],
+		]),
+		quads: [[1, 2, 3, 4]],
+		bounds: { minY: 0, maxY: 1 },
+	};
+	const results = new Map([
+		[1, { disp: [0, 0, 0] as [number, number, number], dispMag: 0, vonMises: 0 }],
+		[2, { disp: [0, 0, 1] as [number, number, number], dispMag: 1, vonMises: 5e6 }],
+		[3, { disp: [0, 0, 2] as [number, number, number], dispMag: 2, vonMises: 1e7 }],
+		[4, { disp: [0, 0, 0] as [number, number, number], dispMag: 0, vonMises: 0 }],
+	]);
+
+	test("emits two triangles per quad with a scalar per vertex", () => {
+		const rm = buildResultMesh(model, results, "vonMises");
+		expect(rm.mesh.positions.length).toBe(2 * 9);
+		expect(rm.mesh.scalars?.length).toBe(2 * 3);
+		expect(rm.range).toEqual([0, 1e7]);
+	});
+
+	test("displacement field uses dispMag and ranges accordingly", () => {
+		const rm = buildResultMesh(model, results, "displacement");
+		expect(rm.field).toBe("displacement");
+		expect(rm.range).toEqual([0, 2]);
+	});
+
+	test("deformScale displaces vertices along their displacement vector", () => {
+		const flat = buildResultMesh(model, results, "vonMises", { deformScale: 0 });
+		const bent = buildResultMesh(model, results, "vonMises", { deformScale: 10 });
+		// node 3 has Uz=2 → with scale 10 its z moves to 20; flat stays 0.
+		expect(Math.max(...bent.mesh.positions)).toBeCloseTo(20, 4);
+		expect(Math.max(...flat.mesh.positions)).toBeLessThan(2);
+	});
+});

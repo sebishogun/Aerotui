@@ -78,7 +78,14 @@ import {
 	type FeaStructure,
 } from "../../integrations/openvsp/fea";
 import type { PythonScriptResult } from "../../integrations/openvsp/service";
+import {
+	buildResultMesh as feaBuildResultMesh,
+	type ResultField,
+	solveCalculix as feaSolve,
+	type SolveResult,
+} from "../../integrations/openvsp/fea-solve";
 import { FEA_MESH_COLOR, loadFeaMesh } from "../../visualization/fea-mesh";
+import { computeBounds } from "../../visualization/gpu-renderer";
 import type { GpuMesh } from "../../visualization/gpu-renderer";
 
 // =============================================================================
@@ -1480,11 +1487,31 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 	const [selPart, setSelPart] = createSignal(0);
 	const [mesh, setMesh] = createSignal<FeaMeshResult | null>(null);
 	const [gpuMesh, setGpuMesh] = createSignal<GpuMesh | null>(null);
+	const [solve, setSolve] = createSignal<SolveResult | null>(null);
+	const [field, setField] = createSignal<ResultField>("vonMises");
+	const [deform, setDeform] = createSignal(true);
 	const [busy, setBusy] = createSignal(false);
 	const [msg, setMsg] = createSignal("");
 	const [yaw, setYaw] = createSignal(0.6);
 	const [pitch, setPitch] = createSignal(-0.45);
 	const drag = createDragRotate(setYaw, setPitch);
+
+	// The solved result coloured by the chosen field, optionally on the deformed
+	// shape (auto-scaled so the bending is visible). Falls back to the raw mesh.
+	const resultMesh = createMemo(() => {
+		const s = solve();
+		if (!s?.success || !s.model || !s.results) return null;
+		const radius = computeBounds(
+			feaBuildResultMesh(s.model, s.results, field()).mesh.positions,
+		).radius;
+		const scale =
+			deform() && s.maxDisp ? (0.18 * radius) / Math.max(1e-9, s.maxDisp) : 0;
+		return feaBuildResultMesh(s.model, s.results, field(), { deformScale: scale });
+	});
+	const fmtSci = (v: number): string =>
+		Math.abs(v) >= 1e4 || (v !== 0 && Math.abs(v) < 1e-2)
+			? v.toExponential(1)
+			: v.toFixed(2);
 
 	const current = () => structs()[selStruct()];
 	const parts = () => current()?.parts ?? [];
@@ -1606,6 +1633,7 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 			const s = current();
 			if (!s) return;
 			setGpuMesh(null);
+			setSolve(null); // a fresh mesh invalidates any prior solve
 			const r = await feaComputeMesh(s.geomId, s.index);
 			if (!r.success || !r.data) {
 				setMesh(null);
@@ -1617,18 +1645,53 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 			setMsg(`Meshed: ${r.data.nodes.toLocaleString()} nodes · ${r.data.elements.toLocaleString()} elements`);
 		});
 
+	const solveIt = (): Promise<void> =>
+		run("Solving (CalculiX)…", async () => {
+			let m = mesh();
+			if (!m) {
+				// Mesh first if the user jumped straight to solve.
+				const s = current();
+				if (!s) return;
+				setMsg("Meshing for solve…");
+				const mr = await feaComputeMesh(s.geomId, s.index);
+				if (!mr.success || !mr.data) {
+					setMsg(mr.error ?? "mesh failed");
+					return;
+				}
+				setMesh(mr.data);
+				setGpuMesh(loadFeaMesh(mr.data.stlPath)?.mesh ?? null);
+				m = mr.data;
+			}
+			const r = await feaSolve(m.calculixPath, { load: 2000 });
+			if (!r.success) {
+				setSolve(null);
+				setMsg(r.error ?? "solve failed");
+				return;
+			}
+			setSolve(r);
+			setMsg(
+				`Solved · σ_vm max ${(r.maxVonMises! / 1e6).toFixed(2)} MPa · ` +
+					`δ max ${(r.maxDisp! * 1000).toFixed(1)} mm · t/d cycle field/deform`,
+			);
+		});
+
+	const cycleField = (): void => {
+		if (!solve()) return;
+		setField((f) => (f === "vonMises" ? "displacement" : "vonMises"));
+	};
+
 	useKeyboard((key) => {
 		if (state.activeTab !== "vsp" || isAnyOverlayOpen()) return;
 		if (state.focusedPanel !== "main") return;
 		switch (key.name) {
 			case "j":
 			case "down":
-				if (key.name === "down" && gpuMesh()) setPitch((p) => p + 0.12);
+				if (key.name === "down" && (gpuMesh() || resultMesh())) setPitch((p) => p + 0.12);
 				else setSelPart((i) => Math.min(i + 1, parts().length - 1));
 				break;
 			case "k":
 			case "up":
-				if (key.name === "up" && gpuMesh()) setPitch((p) => p - 0.12);
+				if (key.name === "up" && (gpuMesh() || resultMesh())) setPitch((p) => p - 0.12);
 				else setSelPart((i) => Math.max(i - 1, 0));
 				break;
 			case "left":
@@ -1664,6 +1727,15 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 			case "m":
 				void meshIt();
 				break;
+			case "s":
+				void solveIt();
+				break;
+			case "t":
+				cycleField();
+				break;
+			case "d":
+				setDeform((v) => !v);
+				break;
 			case "r":
 				void refresh();
 				break;
@@ -1676,7 +1748,7 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 				FEA Structures
 			</text>
 			<text fg="#666666">
-				n:struct b:rib p:spar h/l:move x:del m:mesh · arrows/drag rotate · tab:next
+				n:struct b:rib p:spar h/l:move x:del m:mesh s:solve · arrows/drag rotate · tab:next
 			</text>
 			<box height={1} />
 			<Show
@@ -1708,7 +1780,26 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 			<Show when={msg()}>
 				<text fg={busy() ? "#ffcc00" : "#888888"}>{busy() ? "⏳ " : ""}{msg()}</text>
 			</Show>
-			{/* FEM mesh 3D view (after meshing) */}
+			{/* Result legend: which field is shown + its viridis range (low→high). */}
+			<Show when={resultMesh()}>
+				<box flexDirection="row">
+					<text fg="#aaaaaa">
+						{field() === "vonMises" ? "von Mises" : "displacement"}
+						{deform() ? " · deformed  " : "  "}
+					</text>
+					<text fg="#440154">▆</text>
+					<text fg="#31688e">▆</text>
+					<text fg="#35b779">▆</text>
+					<text fg="#fde725">▆</text>
+					<text fg="#aaaaaa">
+						{"  "}
+						{field() === "vonMises"
+							? `${fmtSci(resultMesh()!.range[0] / 1e6)}–${fmtSci(resultMesh()!.range[1] / 1e6)} MPa`
+							: `0–${fmtSci(resultMesh()!.range[1] * 1000)} mm`}
+					</text>
+				</box>
+			</Show>
+			{/* FEM mesh 3D view — solved result (viridis) if present, else the raw mesh. */}
 			<box
 				id="vsp-fea-mesh-box"
 				flexGrow={1}
@@ -1718,18 +1809,20 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 				onMouseDrag={drag.onMouseDrag}
 				onMouseDragEnd={drag.onMouseDragEnd}
 			>
-				<Show when={!gpuMesh() && mesh()}>
+				<Show when={!gpuMesh() && !resultMesh() && mesh()}>
 					<text fg="#555555">mesh ready — graphics terminal needed to render it</text>
 				</Show>
 			</box>
 			<KittySceneImage
 				layers={() => {
+					const rm = resultMesh();
+					if (rm) return [{ mesh: rm.mesh }]; // scalar → viridis
 					const m = gpuMesh();
 					return m ? [{ mesh: m, color: FEA_MESH_COLOR, shade: true }] : [];
 				}}
 				boxId="vsp-fea-mesh-box"
 				imageId={4600}
-				active={() => active() && gpuMesh() !== null}
+				active={() => active() && (gpuMesh() !== null || resultMesh() !== null)}
 				yaw={yaw}
 				pitch={pitch}
 			/>
