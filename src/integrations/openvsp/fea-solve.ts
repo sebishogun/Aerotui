@@ -18,6 +18,7 @@
 
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import type { GpuMesh } from "../../visualization/gpu-renderer";
 
 // =============================================================================
@@ -422,7 +423,13 @@ export async function solveCalculix(
 	// divergence, …) instead of silently reporting success on an empty .frd.
 	let log = "";
 	const code = await new Promise<number | null>((resolve) => {
-		const proc = spawn(ccx, ["-i", deckBase], { timeout, stdio: ["ignore", "pipe", "pipe"] });
+		// Run in the deck's dir so ccx's scratch (spooles.out, *.cvg, …) lands in the
+		// temp output dir, not the user's working directory.
+		const proc = spawn(ccx, ["-i", deckBase], {
+			timeout,
+			stdio: ["ignore", "pipe", "pipe"],
+			cwd: dirname(deckBase),
+		});
 		proc.stdout?.on("data", (d) => {
 			log += d.toString();
 		});
