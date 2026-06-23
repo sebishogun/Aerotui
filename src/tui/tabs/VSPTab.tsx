@@ -27,7 +27,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { VSPService } from "../../integrations/openvsp/service";
+import { VSPService, VSP_TEMP_MODEL_PATH } from "../../integrations/openvsp/service";
 import { VSPInstaller, detectPlatform, getManualInstallInstructions } from "../../integrations/openvsp/installer";
 import type { InstallProgress, PlatformInfo } from "../../integrations/openvsp/installer";
 import { VSPScriptBridge } from "../../integrations/openvsp/script-bridge";
@@ -50,10 +50,12 @@ import {
 	type DockerConfig,
 } from "../../integrations/deps";
 import {
+	bumpVspReloadEpoch,
 	isAnyOverlayOpen,
 	setStatusMessage,
 	setTabKeyLocal,
 	state,
+	vspReloadEpoch,
 } from "../stores/appStore";
 import { createDragRotate } from "../utils/drag-rotate";
 import { isTutorialActive } from "../../tutorials/store";
@@ -1541,6 +1543,21 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 		refresh().then(() => setMsg(structs().length ? "" : "No structures yet — press n to add one."));
 	});
 
+	// Re-list when the OpenVSP GUI closes (it may have added structures). Skip the
+	// initial run — onMount already loaded.
+	let seenReload = false;
+	createEffect(() => {
+		const epoch = vspReloadEpoch();
+		if (!seenReload) {
+			seenReload = true;
+			return;
+		}
+		if (epoch >= 0 && apiOk()) {
+			setMsg("Reloading structures from OpenVSP…");
+			refresh().then(() => setMsg(`Reloaded ${structs().length} structure(s) from OpenVSP`));
+		}
+	});
+
 	// Re-apply the structure's parts onto the result panel hint as selection moves.
 	const applyResult = (r: PythonScriptResult<FeaStructure>): void => {
 		if (r.success && r.data) {
@@ -2024,8 +2041,28 @@ export function VSPTab() {
 
 		setStatusMessage("Launching OpenVSP... (press 'f' in VSP to zoom-to-fit)");
 		try {
-			// Use display-fixed launcher
-			launchVSPWithFixes(s.executablePath);
+			// Open the SESSION model so the GUI shows what the TUI built; on Save it
+			// overwrites the same .vsp3. Launch with that path when it exists.
+			const openArgs = existsSync(VSP_TEMP_MODEL_PATH) ? [VSP_TEMP_MODEL_PATH] : [];
+			const proc = launchVSPWithFixes(s.executablePath, openArgs);
+			// When the GUI window closes, reload the (GUI-saved) model so geometry +
+			// structures built in the GUI appear in the TUI. bumpVspReloadEpoch nudges
+			// the Structures view to re-list; we also refresh this tab's geoms.
+			proc.on("exit", () => {
+				void (async () => {
+					try {
+						const m = await vspService.loadModel(VSP_TEMP_MODEL_PATH);
+						if (m) {
+							setModel(m);
+							setGeoms(m.geometries);
+						}
+					} catch {
+						/* GUI may have saved elsewhere; the reload epoch still re-lists */
+					}
+					bumpVspReloadEpoch();
+					setStatusMessage("OpenVSP closed — reloaded model from disk");
+				})();
+			});
 			setStatusMessage("OpenVSP launched - press 'f' to zoom-to-fit");
 		} catch (err) {
 			// Surface the failure AND fall back to the in-app view so the user still

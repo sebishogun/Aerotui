@@ -87,6 +87,14 @@ export function bumpLayoutEpoch(): void {
 	setLayoutEpochInternal((n) => n + 1);
 }
 
+// Bumped when the OpenVSP GUI window closes, so VSP-tab views reload the .vsp3
+// the GUI saved — geometry/structures built in the GUI then appear in the TUI.
+const [vspReloadEpoch, setVspReloadEpochInternal] = createSignal(0);
+export { vspReloadEpoch };
+export function bumpVspReloadEpoch(): void {
+	setVspReloadEpochInternal((n) => n + 1);
+}
+
 // =============================================================================
 // Batch Selection State (for multi-select in browser)
 // =============================================================================
