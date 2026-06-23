@@ -475,3 +475,65 @@ export async function solveCalculix(
 		material: opts.material,
 	};
 }
+
+// =============================================================================
+// Aero-structural wizard
+// =============================================================================
+
+const G = 9.81; // m/s²
+
+/** Inputs to size a wing structure for a flight load. */
+export interface AeroStructuralInput {
+	/** aircraft weight in Newtons (takes precedence over weightKg) */
+	weightN?: number;
+	/** aircraft weight in kg (→ weightN = kg·g) */
+	weightKg?: number;
+	/** limit load factor n (default 2.5) — the design manoeuvre/gust factor */
+	loadFactor?: number;
+	/** structural material (default Aluminium) */
+	material?: FeaMaterial;
+	/** required safety factor for a PASS (default 1.5) */
+	targetSF?: number;
+}
+
+/** Result of the aero-structural sizing: the solve plus the design verdict. */
+export interface AeroStructuralResult extends SolveResult {
+	/** total design lift applied, N (= n · W) */
+	designLoad?: number;
+	loadFactor?: number;
+	targetSF?: number;
+	/** true when the yield safety factor meets the target */
+	pass?: boolean;
+}
+
+/**
+ * Aero-structural sizing: convert a flight condition (weight × limit load factor)
+ * into the wing's design lift, solve the structure, and report the margin. The
+ * integrated lift n·W is exactly the load the root carries in the manoeuvre, so it
+ * drives the bending stress regardless of the spanwise distribution — the standard
+ * limit-load wing-sizing approach, and reliable without a VSPAERO run.
+ */
+/** Design lift load (N) for a flight condition: n · W. */
+export function designLoadN(input: AeroStructuralInput): number {
+	const weightN = input.weightN ?? (input.weightKg ?? 100) * G;
+	return weightN * (input.loadFactor ?? 2.5);
+}
+
+export async function aeroStructuralSolve(
+	inpPath: string,
+	input: AeroStructuralInput = {},
+): Promise<AeroStructuralResult> {
+	const n = input.loadFactor ?? 2.5;
+	const designLoad = designLoadN(input);
+	const targetSF = input.targetSF ?? 1.5;
+	const r = await solveCalculix(inpPath, { load: designLoad, material: input.material });
+	if (!r.success) return { ...r, designLoad, loadFactor: n, targetSF };
+	const sf = safetyFactor(r);
+	return {
+		...r,
+		designLoad,
+		loadFactor: n,
+		targetSF,
+		pass: sf != null && sf >= targetSF,
+	};
+}

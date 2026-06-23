@@ -81,6 +81,7 @@ import {
 } from "../../integrations/openvsp/fea";
 import type { PythonScriptResult } from "../../integrations/openvsp/service";
 import {
+	aeroStructuralSolve as feaAeroStructural,
 	buildResultMesh as feaBuildResultMesh,
 	FEA_MATERIALS,
 	type ResultField,
@@ -1710,6 +1711,40 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 		else setMsg(`Material: ${material().name}`);
 	};
 
+	// Aero-structural sizing wizard: size for a 100 kg airframe at 2.5 g and report
+	// the margin. (The MCP/CLI take an explicit weight; here we use a sensible demo.)
+	const wizardIt = (): Promise<void> =>
+		run("Aero-structural sizing (100 kg · 2.5 g)…", async () => {
+			let m = mesh();
+			if (!m) {
+				const st = current();
+				if (!st) return;
+				const mr = await feaComputeMesh(st.geomId, st.index);
+				if (!mr.success || !mr.data) {
+					setMsg(mr.error ?? "mesh failed");
+					return;
+				}
+				setMesh(mr.data);
+				setGpuMesh(loadFeaMesh(mr.data.stlPath)?.mesh ?? null);
+				m = mr.data;
+			}
+			const r = await feaAeroStructural(m.calculixPath, {
+				weightKg: 100,
+				loadFactor: 2.5,
+				material: material(),
+			});
+			if (!r.success) {
+				setMsg(r.error ?? "wizard failed");
+				return;
+			}
+			setSolve(r);
+			const sf = feaSafetyFactor(r);
+			setMsg(
+				`${r.pass ? "PASS" : "FAIL"} · ${material().name} · load ${(r.designLoad! / 1000).toFixed(1)} kN (n=${r.loadFactor}) · ` +
+					`σ ${(r.maxVonMises! / 1e6).toFixed(1)} MPa · SF ${sf?.toFixed(1)} vs ${r.targetSF}`,
+			);
+		});
+
 	useKeyboard((key) => {
 		if (state.activeTab !== "vsp" || isAnyOverlayOpen()) return;
 		if (state.focusedPanel !== "main") return;
@@ -1760,6 +1795,9 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 			case "s":
 				void solveIt();
 				break;
+			case "w":
+				void wizardIt();
+				break;
 			case "t":
 				cycleField();
 				break;
@@ -1781,7 +1819,7 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 				FEA Structures
 			</text>
 			<text fg="#666666">
-				n:struct b:rib p:spar h/l:move x:del m:mesh s:solve c:material · arrows/drag · tab:next
+				n:struct b:rib p:spar h/l:move x:del m:mesh s:solve w:wizard c:material · arrows/drag
 			</text>
 			<box height={1} />
 			<Show
