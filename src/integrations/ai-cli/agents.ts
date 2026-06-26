@@ -3,12 +3,62 @@
  * can drive (OpenCode, Crush, pi, Claude Code).
  *
  * Each agent is just data: the binary, how to launch it interactively vs run a
- * one-shot prompt, where to get it, and a human description shown in the Chat tab.
- * Adding an agent = one entry here (plus a `ProviderType`-style class only if it
- * needs bespoke streaming — the generic provider covers the common case).
+ * one-shot prompt, how to list + select its models, where to get it, and a human
+ * description shown in the Chat tab. Adding an agent = one entry here.
  */
 
 import type { AICliTool } from "./types";
+
+/** One selectable model, as the tool itself reports it. */
+export interface ModelInfo {
+	/** the exact id to pass to the tool's model flag (e.g. "anthropic/claude-sonnet-4") */
+	id: string;
+	/** provider segment (for grouping in the palette) */
+	provider: string;
+	/** display label */
+	label: string;
+}
+
+// ---------------------------------------------------------------------------
+// Model-list parsers — match each tool's actual `… models` output exactly so a
+// chosen model is always one the tool really supports.
+// ---------------------------------------------------------------------------
+
+/** opencode/crush: one `provider/model` id per line. */
+export function parseSlashModels(out: string): ModelInfo[] {
+	const seen = new Set<string>();
+	const models: ModelInfo[] = [];
+	for (const raw of out.split("\n")) {
+		const id = raw.trim();
+		if (!id || !id.includes("/") || id.startsWith("#") || /\s/.test(id)) continue;
+		if (seen.has(id)) continue;
+		seen.add(id);
+		const slash = id.indexOf("/");
+		models.push({ id, provider: id.slice(0, slash), label: id.slice(slash + 1) });
+	}
+	return models;
+}
+
+/** pi `--list-models`: a whitespace table whose first two columns are provider, model. */
+export function parsePiModels(out: string): ModelInfo[] {
+	const models: ModelInfo[] = [];
+	for (const line of out.split("\n")) {
+		const row = line.trim();
+		if (!row) continue;
+		const cols = row.split(/\s{2,}/);
+		if (cols.length < 2) continue;
+		if (cols[0].toLowerCase() === "provider") continue; // header
+		models.push({ id: cols[1], provider: cols[0], label: cols[1] });
+	}
+	return models;
+}
+
+/** Claude Code has no list command — these are its current aliases. */
+export const CLAUDE_MODELS: ModelInfo[] = [
+	{ id: "opus", provider: "claude", label: "Claude Opus (latest)" },
+	{ id: "sonnet", provider: "claude", label: "Claude Sonnet (latest)" },
+	{ id: "haiku", provider: "claude", label: "Claude Haiku (latest)" },
+];
 
 export interface AgentMeta {
 	tool: AICliTool;
@@ -31,12 +81,20 @@ export interface AgentMeta {
 	/** copy-pasteable install command */
 	installCommand: string;
 	/**
-	 * argv (after the binary) to run a single prompt non-interactively.
-	 * `model` is optional and only used by agents that take a model flag.
+	 * argv to list the tool's supported models, or null if it has no list command
+	 * (then `parseModels` returns a curated set regardless of input).
+	 */
+	listModelsArgs: string[] | null;
+	/** parse the list-models stdout into selectable models */
+	parseModels: (stdout: string) => ModelInfo[];
+	/**
+	 * argv (after the binary) to run a single prompt non-interactively. A chosen
+	 * `model` is passed through; when omitted the tool uses ITS OWN configured
+	 * default (never a hardcoded one — that's how we used to land on a junk model).
 	 */
 	headlessArgs: (prompt: string, model?: string) => string[];
-	/** argv (after the binary) to launch the interactive TUI */
-	interactiveArgs: string[];
+	/** argv (after the binary) to launch the interactive TUI, optionally on a model */
+	interactiveArgs: (model?: string) => string[];
 }
 
 /**
@@ -51,13 +109,15 @@ export const AGENTS: Record<AICliTool, AgentMeta> = {
 		recommended: true,
 		tagline: "Open-source, model-agnostic — recommended",
 		description:
-			"OpenCode is an open-source AI coding agent (by SST) that works with any model — a local LLM or a cloud provider like Anthropic. It's the AeroTUI default.",
+			"OpenCode is an open-source AI coding agent (by SST) that works with any model — a local LLM or a cloud provider like Google or OpenAI. It's the AeroTUI default.",
 		howItWorks:
-			"Launches with your project as context and AeroTUI's MCP tools wired in, so it can run airfoil analysis, CFD, and FEA on your behalf. `o` opens it interactively; `h` runs a one-shot prompt headless (`opencode run -m <model>`).",
+			"Launches with your project as context and AeroTUI's MCP tools wired in, so it can run airfoil analysis, CFD, and FEA on your behalf. `o` opens it interactively, `h` runs one-shot. By default it uses the model you've set in OpenCode; press `m` to pick another from its full list.",
 		homepage: "https://opencode.ai",
 		installCommand: "bun install -g opencode",
-		headlessArgs: (prompt, model) => ["run", "-m", model || "local/nemotron", prompt],
-		interactiveArgs: [],
+		listModelsArgs: ["models"],
+		parseModels: parseSlashModels,
+		headlessArgs: (prompt, model) => ["run", ...(model ? ["-m", model] : []), prompt],
+		interactiveArgs: (model) => (model ? ["-m", model] : []),
 	},
 	crush: {
 		tool: "crush",
@@ -66,13 +126,15 @@ export const AGENTS: Record<AICliTool, AgentMeta> = {
 		versionArgs: ["--version"],
 		tagline: "Charm's glamorous multi-model agent",
 		description:
-			"Crush is Charm's AI coding agent — a polished terminal UI with multi-model support and MCP integration.",
+			"Crush is Charm's AI coding agent — a polished terminal UI with multi-model support (Google, OpenAI, local, …) and MCP integration.",
 		howItWorks:
-			"`o` opens Crush interactively in your project; `h` pipes a one-shot prompt through `crush run`. It picks up AeroTUI's MCP server, so it can call the analysis tools.",
+			"`o` opens Crush interactively in your project; `h` pipes a one-shot prompt through `crush run`. It uses the model from your Crush config by default; press `m` to pick from its provider/model list. It picks up AeroTUI's MCP server to call the analysis tools.",
 		homepage: "https://github.com/charmbracelet/crush",
 		installCommand: "npm install -g @charmland/crush",
-		headlessArgs: (prompt) => ["run", prompt],
-		interactiveArgs: [],
+		listModelsArgs: ["models"],
+		parseModels: parseSlashModels,
+		headlessArgs: (prompt, model) => ["run", ...(model ? ["-m", model] : []), prompt],
+		interactiveArgs: (model) => (model ? ["-m", model] : []),
 	},
 	pi: {
 		tool: "pi",
@@ -81,28 +143,32 @@ export const AGENTS: Record<AICliTool, AgentMeta> = {
 		versionArgs: ["--version"],
 		tagline: "Lightweight agent with an extension system",
 		description:
-			"pi (by earendil-works) is a fast AI coding assistant with read/bash/edit/write tools and an installable extension system; it works across providers.",
+			"pi (by earendil-works) is a fast AI coding assistant with read/bash/edit/write tools and an installable extension system; it works across providers (Google by default, OpenAI, local, …).",
 		howItWorks:
-			"`o` opens pi interactively; `h` runs a one-shot prompt with `pi -p`. Point it at AeroTUI's MCP tools to let it drive the analysis. Configure its provider/model with `pi config`.",
+			"`o` opens pi interactively; `h` runs a one-shot prompt with `pi -p`. It defaults to your configured pi provider/model; press `m` to pick another. Point it at AeroTUI's MCP tools to let it drive the analysis.",
 		homepage: "https://www.npmjs.com/package/@earendil-works/pi-coding-agent",
 		installCommand: "npm install -g @earendil-works/pi-coding-agent",
-		headlessArgs: (prompt) => ["-p", prompt],
-		interactiveArgs: [],
+		listModelsArgs: ["--list-models"],
+		parseModels: parsePiModels,
+		headlessArgs: (prompt, model) => ["-p", prompt, ...(model ? ["--model", model] : [])],
+		interactiveArgs: (model) => (model ? ["--model", model] : []),
 	},
 	"claude-code": {
 		tool: "claude-code",
 		displayName: "Claude Code",
 		command: "claude",
 		versionArgs: ["--version"],
-		tagline: "Anthropic's official agentic CLI",
+		tagline: "Anthropic's agentic CLI (needs an Anthropic account)",
 		description:
-			"Claude Code is Anthropic's official agentic coding tool, powered by Claude. It needs an Anthropic subscription or API key.",
+			"Claude Code is Anthropic's agentic coding tool. It's capable but locked to Anthropic and needs their subscription/API key — prefer OpenCode/Crush/pi with Google or OpenAI if you'd rather not depend on Anthropic.",
 		howItWorks:
-			"`o` opens Claude Code interactively in your project; `h` runs a one-shot prompt with `claude -p`. It reads AeroTUI's MCP tools to run the analysis.",
+			"`o` opens Claude Code interactively in your project; `h` runs a one-shot prompt with `claude -p`. Press `m` to pick a Claude model. It reads AeroTUI's MCP tools to run the analysis.",
 		homepage: "https://claude.com/claude-code",
 		installCommand: "npm install -g @anthropic-ai/claude-code",
-		headlessArgs: (prompt) => ["-p", prompt],
-		interactiveArgs: [],
+		listModelsArgs: null,
+		parseModels: () => CLAUDE_MODELS,
+		headlessArgs: (prompt, model) => ["-p", prompt, ...(model ? ["--model", model] : [])],
+		interactiveArgs: (model) => (model ? ["--model", model] : []),
 	},
 };
 

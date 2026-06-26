@@ -519,6 +519,9 @@ export interface AppState {
 	commandModeOpen: boolean;
 	/** Global fuzzy search (Ctrl+F) overlay open */
 	globalSearchOpen: boolean;
+	/** AI agent model-picker palette open + which agent it's for */
+	modelPaletteOpen: boolean;
+	modelPaletteTool: string | null;
 	/** Tutorial selector list (t) overlay open */
 	tutorialListOpen: boolean;
 	/** Tab key handled locally (blocks global tab navigation) */
