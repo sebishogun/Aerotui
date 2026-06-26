@@ -95,6 +95,12 @@ export function bumpVspReloadEpoch(): void {
 	setVspReloadEpochInternal((n) => n + 1);
 }
 
+// Chosen model per AI agent (tool name → "provider/model"). A plain signal, not a
+// store object, so reading `agentModels()[tool]` reacts even when a key is added
+// for the first time (a SolidJS store doesn't track newly-added dynamic keys).
+const [agentModels, setAgentModelsSig] = createSignal<Record<string, string>>({});
+export { agentModels };
+
 // =============================================================================
 // Batch Selection State (for multi-select in browser)
 // =============================================================================
@@ -159,6 +165,8 @@ const initialState: AppState = {
 	comparisonPolars: [],
 	commandModeOpen: false,
 	globalSearchOpen: false,
+	modelPaletteOpen: false,
+	modelPaletteTool: null,
 	tutorialListOpen: false,
 	tabKeyLocal: false,
 
@@ -587,6 +595,24 @@ export function openGlobalSearch(): void {
 	setState("globalSearchOpen", true);
 }
 
+// --- AI agent model palette -------------------------------------------------
+export function openModelPalette(tool: string): void {
+	setState("modelPaletteTool", tool);
+	setState("modelPaletteOpen", true);
+}
+export function closeModelPalette(): void {
+	setState("modelPaletteOpen", false);
+}
+/** Set (or clear, with undefined) the chosen model for an agent. */
+export function setAgentModel(tool: string, model: string | undefined): void {
+	setAgentModelsSig((m) => {
+		const next = { ...m };
+		if (model) next[tool] = model;
+		else delete next[tool];
+		return next;
+	});
+}
+
 export function closeGlobalSearch(): void {
 	setState("globalSearchOpen", false);
 }
@@ -623,6 +649,7 @@ export function isAnyOverlayOpen(): boolean {
 		state.settingsOpen ||
 		state.exportOpen ||
 		state.globalSearchOpen ||
+		state.modelPaletteOpen ||
 		state.tutorialListOpen
 	);
 }

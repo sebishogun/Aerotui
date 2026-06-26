@@ -254,9 +254,11 @@ export class OpenCodeProvider implements AICliProvider {
 	private buildArgs(options: AICliExecuteOptions): string[] {
 		const args: string[] = ["run"];
 
-		// Add model if specified, otherwise use default local model
-		const model = options.model || process.env.OPENCODE_MODEL || "local/nemotron";
-		args.push("-m", model);
+		// Only pass a model when one is explicitly chosen; otherwise OpenCode uses
+		// the model you've configured in it. (Forcing a default here is how we used
+		// to send requests to an irrelevant junk model.)
+		const model = options.model || process.env.OPENCODE_MODEL;
+		if (model) args.push("-m", model);
 
 		// Get MCP system prompt so AI knows about available tools
 		const mcpPrompt = getMCPSystemPrompt();

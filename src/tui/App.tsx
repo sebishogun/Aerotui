@@ -35,6 +35,8 @@ import {
 } from "../visualization/xfoil-graphics";
 import { CommandMode } from "./components/CommandMode";
 import { GlobalSearchOverlay } from "./components/GlobalSearchOverlay";
+import { ModelPalette } from "./components/ModelPalette";
+import type { AICliTool } from "../integrations/ai-cli";
 import { HelpOverlay } from "./components/HelpOverlay";
 import { GuideOverlay } from "./components/GuideOverlay";
 import { KittyPlotImage } from "./components/KittyPlotImage";
@@ -50,6 +52,9 @@ import {
 	closeCommandMode,
 	closeGlobalSearch,
 	openGlobalSearch,
+	closeModelPalette,
+	setAgentModel,
+	agentModels,
 	openTutorialList,
 	closeTutorialList,
 	closeExport,
@@ -1326,6 +1331,7 @@ export function App() {
 			state.settingsOpen ||
 			state.exportOpen ||
 			state.globalSearchOpen ||
+			state.modelPaletteOpen ||
 			state.tutorialListOpen
 		) {
 			return;
@@ -1689,6 +1695,14 @@ export function App() {
 			</Show>
 			<Show when={state.globalSearchOpen}>
 				<GlobalSearchOverlay onClose={closeGlobalSearch} />
+			</Show>
+			<Show when={state.modelPaletteOpen && state.modelPaletteTool}>
+				<ModelPalette
+					tool={state.modelPaletteTool as AICliTool}
+					current={agentModels()[state.modelPaletteTool as string]}
+					onSelect={(model) => setAgentModel(state.modelPaletteTool as string, model)}
+					onClose={closeModelPalette}
+				/>
 			</Show>
 			{/* Tutorial overlays */}
 			<TutorialOverlay />

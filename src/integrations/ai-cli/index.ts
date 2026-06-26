@@ -17,7 +17,11 @@ export {
 	DEFAULT_AGENT,
 	getAgent,
 	type AgentMeta,
+	type ModelInfo,
 } from "./agents";
+
+// Model discovery (list + select the tool's own supported models)
+export { listAgentModels, clearModelCache } from "./models";
 
 // Detection
 export {

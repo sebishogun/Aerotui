@@ -6,8 +6,11 @@ import { describe, expect, test } from "bun:test";
 import {
 	AGENTS,
 	AGENT_ORDER,
+	CLAUDE_MODELS,
 	DEFAULT_AGENT,
 	getAgent,
+	parsePiModels,
+	parseSlashModels,
 } from "../../integrations/ai-cli/agents";
 import type { AICliTool } from "../../integrations/ai-cli/types";
 
@@ -66,5 +69,69 @@ describe("AI agent registry", () => {
 		expect(getAgent("crush").headlessArgs("p")).toEqual(["run", "p"]);
 		expect(getAgent("pi").headlessArgs("p")).toEqual(["-p", "p"]);
 		expect(getAgent("claude-code").headlessArgs("p")).toEqual(["-p", "p"]);
+	});
+});
+
+describe("model selection", () => {
+	test("no model → no model flag (never a hardcoded junk default)", () => {
+		// The bug was forcing `-m local/nemotron`; now omitting model omits -m.
+		expect(getAgent("opencode").headlessArgs("p")).toEqual(["run", "p"]);
+		expect(getAgent("opencode").headlessArgs("p")).not.toContain("-m");
+		expect(getAgent("opencode").headlessArgs("p")).not.toContain("local/nemotron");
+	});
+
+	test("a chosen model is passed with each tool's own flag", () => {
+		expect(getAgent("opencode").headlessArgs("p", "openai/gpt-5")).toEqual([
+			"run",
+			"-m",
+			"openai/gpt-5",
+			"p",
+		]);
+		expect(getAgent("pi").headlessArgs("p", "google/gemini")).toEqual([
+			"-p",
+			"p",
+			"--model",
+			"google/gemini",
+		]);
+	});
+
+	test("interactiveArgs is model-aware", () => {
+		expect(getAgent("opencode").interactiveArgs()).toEqual([]);
+		expect(getAgent("opencode").interactiveArgs("openai/gpt-5")).toEqual(["-m", "openai/gpt-5"]);
+		expect(getAgent("claude-code").interactiveArgs("opus")).toEqual(["--model", "opus"]);
+	});
+
+	test("parseSlashModels (opencode/crush): provider/model lines", () => {
+		const out = "openai/gpt-5\ngoogle/gemini-3-pro\n\n# comment\nopenai/gpt-5\n";
+		const models = parseSlashModels(out);
+		expect(models).toEqual([
+			{ id: "openai/gpt-5", provider: "openai", label: "gpt-5" },
+			{ id: "google/gemini-3-pro", provider: "google", label: "gemini-3-pro" },
+		]);
+	});
+
+	test("parsePiModels: skips the header, takes provider + model columns", () => {
+		const out = [
+			"provider           model                    context  max-out",
+			"gemma4-31b         gemma4-31b-local         200K     8.2K",
+			"google             gemini-3-pro             1M       64K",
+		].join("\n");
+		const models = parsePiModels(out);
+		expect(models).toEqual([
+			{ id: "gemma4-31b-local", provider: "gemma4-31b", label: "gemma4-31b-local" },
+			{ id: "gemini-3-pro", provider: "google", label: "gemini-3-pro" },
+		]);
+	});
+
+	test("Claude has a curated alias set (no list command)", () => {
+		expect(getAgent("claude-code").listModelsArgs).toBeNull();
+		expect(getAgent("claude-code").parseModels("")).toBe(CLAUDE_MODELS);
+		expect(CLAUDE_MODELS.map((m) => m.id)).toContain("sonnet");
+	});
+
+	test("opencode/crush/pi expose a list command", () => {
+		expect(getAgent("opencode").listModelsArgs).toEqual(["models"]);
+		expect(getAgent("crush").listModelsArgs).toEqual(["models"]);
+		expect(getAgent("pi").listModelsArgs).toEqual(["--list-models"]);
 	});
 });

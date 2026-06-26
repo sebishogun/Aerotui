@@ -25,6 +25,8 @@ import {
 } from "../../ai/providers";
 import {
 	deselectPanel,
+	openModelPalette,
+	agentModels,
 	setInputMode,
 	setStatusMessage,
 	setTabKeyLocal,
@@ -137,7 +139,8 @@ function ProviderPanel(props: {
 			state.settingsOpen ||
 			state.helpOpen ||
 			state.guideOpen ||
-			state.exportOpen
+			state.exportOpen ||
+			state.modelPaletteOpen
 		)
 			return;
 		if (state.activeTab !== "chat") return;
@@ -187,6 +190,13 @@ function ProviderPanel(props: {
 					if (tool?.installed) {
 						props.onLaunchInteractive(tool.tool);
 					}
+				}
+				break;
+			case "m":
+				// Open the model palette for the selected agent.
+				if (section() === "ai-tools") {
+					const tool = props.aiCliTools[props.selectedCliIdx];
+					if (tool?.installed) openModelPalette(tool.tool);
 				}
 				break;
 			case "h":
@@ -339,6 +349,10 @@ function ProviderPanel(props: {
 								<text fg="#666666" attributes={TextAttributes.BOLD}>How it works</text>
 								<text fg="#777777">{meta().howItWorks}</text>
 								<box height={1} />
+								<box flexDirection="row">
+									<text fg="#666666">model: </text>
+									<text fg="#00ff88">{agentModels()[tool().tool] ?? "default (tool's own)"}</text>
+								</box>
 								<text fg="#555555">{meta().homepage}</text>
 								<Show when={!tool().installed}>
 									<text fg="#ffaa00">install: {meta().installCommand}</text>
@@ -356,6 +370,7 @@ function ProviderPanel(props: {
 					<box flexDirection="row">
 						<text fg="#00aaff">[o] launch  </text>
 						<text fg="#ffaa00">[h] headless  </text>
+						<text fg="#00ff88">[m] model  </text>
 						<text fg="#555555">[i] install</text>
 					</box>
 				</Show>
@@ -411,7 +426,8 @@ function MainChatPanel(props: {
 			state.settingsOpen ||
 			state.helpOpen ||
 			state.guideOpen ||
-			state.exportOpen
+			state.exportOpen ||
+			state.modelPaletteOpen
 		)
 			return;
 		if (state.activeTab !== "chat") return;
@@ -514,9 +530,11 @@ function MainChatPanel(props: {
 						<text fg="#555555">  • vLLM: python -m vllm.entrypoints.openai.api_server</text>
 						<box height={1} />
 						<text fg="#00aaff">Cloud:</text>
-						<text fg="#555555">  • export ANTHROPIC_API_KEY="sk-ant-..."</text>
+						<text fg="#555555">  • Google: export GEMINI_API_KEY="..."</text>
+						<text fg="#555555">  • OpenAI: export OPENAI_API_KEY="sk-..."</text>
 						<box height={1} />
-						<text fg="#888888">Press 'r' in browser panel to refresh</text>
+						<text fg="#666666">Tip: the AI agents (OpenCode ★) bring their own models —</text>
+						<text fg="#666666">pick one with [m]. Press 'r' to refresh providers.</text>
 					</box>
 				}
 			>
@@ -628,7 +646,8 @@ function ResultsPanel(props: {
 			state.settingsOpen ||
 			state.helpOpen ||
 			state.guideOpen ||
-			state.exportOpen
+			state.exportOpen ||
+			state.modelPaletteOpen
 		)
 			return;
 		if (state.activeTab !== "chat") return;
@@ -874,6 +893,11 @@ export function ChatTab() {
 	const [cliIdx, setCliIdx] = createSignal(0);
 	const [installing, setInstalling] = createSignal(false);
 
+	// Per-agent chosen model lives in the global store (the model palette renders
+	// above the layout and writes it). Undefined → the tool uses ITS OWN configured
+	// default — the fix for landing on a junk model.
+	const modelFor = (tool: AICliTool): string | undefined => agentModels()[tool];
+
 	// Stage tracking for headless mode
 	const [currentStage, setCurrentStage] = createSignal<AICliStage>("idle");
 
@@ -1026,16 +1050,17 @@ export function ChatTab() {
 
 		const mode = chatMode();
 
-		// Handle AI CLI tools (OpenCode, Claude Code) in headless mode
-		if (mode === "opencode" || mode === "claude-code") {
+		// Handle AI CLI agents (OpenCode, Crush, pi, Claude Code) in headless mode
+		if (mode !== "llm") {
 			try {
-				const provider = createAICliProvider(mode as AICliTool);
+				const provider = createAICliProvider(mode);
 				const context = buildContextFromState();
 
 				await provider.streamExecute(
 					{
 						prompt: text,
 						context,
+						model: modelFor(mode),
 					},
 					{
 						onToken: (token) => {
@@ -1236,7 +1261,7 @@ export function ChatTab() {
 		// Each agent picks up the working directory; we do NOT pass it as a
 		// positional — Crush/pi would read a path arg as a prompt/@file.
 		const cmd = AGENTS[tool].command;
-		const cmdArgs = AGENTS[tool].interactiveArgs;
+		const cmdArgs = AGENTS[tool].interactiveArgs(modelFor(tool));
 
 		// Try $TERMINAL env var first (user's preferred terminal)
 		const defaultTerminal = process.env.TERMINAL;
