@@ -1794,7 +1794,7 @@ export function setChatInput(text: string): void {
 /**
  * Set chat mode
  */
-export function setChatMode(mode: "llm" | "opencode" | "claude-code"): void {
+export function setChatMode(mode: "llm" | "opencode" | "claude-code" | "crush" | "pi"): void {
 	setState("chatMode", mode);
 }
 

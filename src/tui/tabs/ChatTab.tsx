@@ -24,7 +24,7 @@ import {
 	getDefaultProvider,
 } from "../../ai/providers";
 import {
-	setFocusedPanel,
+	deselectPanel,
 	setInputMode,
 	setStatusMessage,
 	setTabKeyLocal,
@@ -49,9 +49,10 @@ import {
 	type AICliTool,
 	type AICliStreamCallbacks,
 	type AICliStage,
+	AGENTS,
+	getAgent,
 	checkAllTools,
-	installOpenCode,
-	installClaudeCode,
+	installAICliTool,
 	getToolDisplayName,
 	createAICliProvider,
 	buildContextFromState,
@@ -63,7 +64,7 @@ import { generateChatName } from "../../core/chat-auto-namer";
 // Types
 // =============================================================================
 
-type ChatMode = "llm" | "opencode" | "claude-code";
+type ChatMode = "llm" | AICliTool;
 
 // =============================================================================
 // Chat Message Component
@@ -111,18 +112,22 @@ function ProviderPanel(props: {
 	onRefresh: () => void;
 	onClear: () => void;
 }) {
-	const [section, setSection] = createSignal<PanelSection>("providers");
-	const [locked, setLocked] = createSignal(false);
-	const [lastEscTime, setLastEscTime] = createSignal(0);
+	// Default to the AI agents (OpenCode is the recommended default).
+	const [section, setSection] = createSignal<PanelSection>("ai-tools");
 
 	const totalProviderItems = () => props.providers.length;
 	const totalCliItems = () => props.aiCliTools.length;
 
-	// Reset lock when panel loses focus
+	// While the browser OR results panel is engaged, claim Tab (and h/l) for in-panel
+	// use — section switching + agent actions — instead of switching app tabs/panels.
+	// Released the moment you Esc out, so free-nav works again. (Esc itself is handled
+	// by the global handler, which deselects an engaged non-input panel.) Managed here
+	// once — the browser panel is always mounted — to avoid two effects racing.
 	createEffect(() => {
-		if (!isPanelEngaged("browser")) {
-			setLocked(false);
-		}
+		setTabKeyLocal(
+			state.activeTab === "chat" &&
+				(isPanelEngaged("browser") || isPanelEngaged("results")),
+		);
 	});
 
 	useKeyboard((key) => {
@@ -136,49 +141,20 @@ function ProviderPanel(props: {
 		)
 			return;
 		if (state.activeTab !== "chat") return;
+		// Act whenever the panel is engaged — one step (focus + Enter), no inner lock.
 		if (!isPanelEngaged("browser")) return;
-
-		// Enter to lock panel or select LLM provider
-		if (key.name === "return") {
-			if (!locked()) {
-				setLocked(true);
-				setTabKeyLocal(true); // Block global tab while locked
-				return;
-			}
-			// If locked and on providers section, select provider
-			if (section() === "providers") {
-				const provider = props.providers[props.selectedIdx];
-				if (provider?.available) {
-					props.onSelectProvider(provider.type);
-				}
-			}
-			// For AI CLI tools, use 'h' for headless, 'o' for interactive
-			return;
-		}
-
-		// Escape to unlock
-		if (key.name === "escape") {
-			if (locked()) {
-				const now = Date.now();
-				if (now - lastEscTime() < 500) {
-					setLocked(false);
-					setTabKeyLocal(false);
-					setFocusedPanel("main");
-				} else {
-					setLastEscTime(now);
-				}
-			} else {
-				setFocusedPanel("main");
-			}
-			return;
-		}
-
-		// Only allow navigation when locked
-		if (!locked()) return;
 
 		switch (key.name) {
 			case "tab":
 				setSection(section() === "providers" ? "ai-tools" : "providers");
+				break;
+			case "return":
+				// Providers: select. Agents: explicit o/h launch (Enter is a no-op so
+				// the keypress that engaged the panel doesn't trip an action).
+				if (section() === "providers") {
+					const provider = props.providers[props.selectedIdx];
+					if (provider?.available) props.onSelectProvider(provider.type);
+				}
 				break;
 			case "j":
 			case "down":
@@ -322,36 +298,66 @@ function ProviderPanel(props: {
 
 			{/* AI CLI Tools Section */}
 			<Show when={!props.detecting && section() === "ai-tools"}>
-				<text fg="#888888">AI Coding Assistants:</text>
+				<text fg="#888888">AI Coding Agents:</text>
 				<For each={props.aiCliTools}>
 					{(tool, idx) => (
-						<box flexDirection="column">
-							<box flexDirection="row">
-								<text
-									fg={idx() === props.selectedCliIdx ? getCliColor(tool) : "#666666"}
-									attributes={idx() === props.selectedCliIdx ? TextAttributes.BOLD : 0}
-								>
-									{idx() === props.selectedCliIdx ? ">" : " "}[{getCliIcon(tool)}] {getToolDisplayName(tool.tool)}
-								</text>
-								<text fg="#555555">
-									{tool.installed ? ` v${tool.version || "?"}` : " Not installed"}
-								</text>
-							</box>
-							<Show when={idx() === props.selectedCliIdx && tool.tool === "opencode"}>
-								<text fg="#555555" paddingLeft={3}>Recommended (OSS)</text>
+						<box flexDirection="row">
+							<text
+								fg={idx() === props.selectedCliIdx ? getCliColor(tool) : "#666666"}
+								attributes={idx() === props.selectedCliIdx ? TextAttributes.BOLD : 0}
+							>
+								{idx() === props.selectedCliIdx ? ">" : " "}[{getCliIcon(tool)}] {AGENTS[tool.tool].displayName}
+							</text>
+							<Show when={AGENTS[tool.tool].recommended}>
+								<text fg="#00ff88"> ★</text>
 							</Show>
+							<text fg="#555555">
+								{tool.installed ? ` v${tool.version || "?"}` : " — not installed"}
+							</text>
 						</box>
 					)}
 				</For>
+
+				{/* Description of the selected agent (what it is + how it works) */}
+				<Show when={props.aiCliTools.at(props.selectedCliIdx)}>
+					{(tool: () => AICliStatus) => {
+						const meta = () => AGENTS[tool().tool];
+						return (
+							<box flexDirection="column" marginTop={1} paddingLeft={1} border borderColor="#333333">
+								<box flexDirection="row">
+									<text fg={getCliColor(tool())} attributes={TextAttributes.BOLD}>
+										{meta().displayName}
+									</text>
+									<Show when={meta().recommended}>
+										<text fg="#00ff88"> · recommended</text>
+									</Show>
+								</box>
+								<text fg="#aaaaaa">{meta().tagline}</text>
+								<box height={1} />
+								<text fg="#888888">{meta().description}</text>
+								<box height={1} />
+								<text fg="#666666" attributes={TextAttributes.BOLD}>How it works</text>
+								<text fg="#777777">{meta().howItWorks}</text>
+								<box height={1} />
+								<text fg="#555555">{meta().homepage}</text>
+								<Show when={!tool().installed}>
+									<text fg="#ffaa00">install: {meta().installCommand}</text>
+								</Show>
+							</box>
+						);
+					}}
+				</Show>
 
 				<box height={1} />
 				<Show when={props.installing}>
 					<text fg="#ffaa00">Installing...</text>
 				</Show>
 				<Show when={!props.installing}>
-					<text fg="#555555">[i] Install</text>
-					<text fg="#00aaff">[o] Launch</text>
-					<text fg="#ffaa00">[h] Headless</text>
+					<box flexDirection="row">
+						<text fg="#00aaff">[o] launch  </text>
+						<text fg="#ffaa00">[h] headless  </text>
+						<text fg="#555555">[i] install</text>
+					</box>
 				</Show>
 			</Show>
 
@@ -360,12 +366,8 @@ function ProviderPanel(props: {
 			<text fg="#888888">{props.messages.length} messages</text>
 
 			<box flexGrow={1} />
-			<Show when={!locked()}>
-				<text fg="#ffaa00">[Enter] Lock panel</text>
-			</Show>
-			<Show when={locked()}>
-				<text fg="#00ff88">[Tab] Switch section</text>
-				<text fg="#555555">[Esc×2] Unlock</text>
+			<Show when={isPanelEngaged("browser")} fallback={<text fg="#ffaa00">[Enter] engage panel</text>}>
+				<text fg="#00ff88">[Tab] section · j/k move · [Esc] back</text>
 			</Show>
 		</box>
 	);
@@ -389,29 +391,21 @@ function MainChatPanel(props: {
 	vimMode: boolean;
 	currentStage: AICliStage;
 }) {
-	// Input lock mechanism: Enter to lock, double-Esc to exit
-	const [inputLocked, setInputLocked] = createSignal(false);
-	const [lastEscapeTime, setLastEscapeTime] = createSignal(0);
+	// The chat input is "engaged" when its panel is selected (focus the centre
+	// panel with `l`, press Enter to engage). While engaged, the textbox is focused
+	// and captures typing; Enter sends, Esc exits back to free panel navigation.
+	// This replaces the old two-step lock (engage + an inner inputLocked) that made
+	// you press Enter twice to start typing — modelled on opencode's prompt, where
+	// the input is simply focused while active.
+	const engaged = () => isPanelEngaged("main");
 
-	// Only enable input mode when locked (and not in vim mode - vim handles its own input)
 	createEffect(() => {
-		if (state.activeTab === "chat" && isPanelEngaged("main")) {
-			// Only set input mode if locked and not using vim mode
-			if (inputLocked() && !props.vimMode) {
-				setInputMode(true);
-			} else {
-				setInputMode(false);
-			}
-		} else {
-			// Reset lock when leaving panel
-			setInputLocked(false);
-			setInputMode(false);
-		}
+		// Tell the global handler to let keystrokes through to the focused input.
+		setInputMode(state.activeTab === "chat" && engaged());
 	});
 
 	useKeyboard((key) => {
-		// Block when overlays are open
-		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
+		// Block when overlays are open (tutorial observes, doesn't block).
 		if (
 			state.commandModeOpen ||
 			state.settingsOpen ||
@@ -421,86 +415,45 @@ function MainChatPanel(props: {
 		)
 			return;
 		if (state.activeTab !== "chat") return;
-		if (!isPanelEngaged("main")) return;
+		if (!engaged()) return;
 
-		// Vim mode handles its own keyboard input when locked
-		if (props.vimMode && inputLocked()) {
-			// Still handle double-escape to exit
-			if (key.name === "escape") {
-				const now = Date.now();
-				if (now - lastEscapeTime() < 500) {
-					setInputLocked(false);
-					setFocusedPanel("browser");
-				} else {
-					setLastEscapeTime(now);
-				}
-			}
-			return;
-		}
-
-		// Ctrl+V to toggle vim mode
+		// Ctrl+V toggles vim editing in the input.
 		if (key.ctrl && key.name === "v") {
 			setChatVimMode(!props.vimMode);
 			setStatusMessage(props.vimMode ? "Vim mode OFF" : "Vim mode ON");
 			return;
 		}
 
-		// Enter key: lock input or send message
-		if (key.name === "return") {
-			if (!inputLocked()) {
-				// Lock in to input mode
-				setInputLocked(true);
-				if (!props.vimMode) {
-					setInputMode(true);
-				}
-				return;
-			}
-			// If locked and has content, send message
-			if (!props.isStreaming && props.input.trim()) {
-				props.onSend();
-			}
+		// Esc exits the input back to free panel navigation (single press).
+		if (key.name === "escape") {
+			deselectPanel();
 			return;
 		}
 
-		// Escape key: clear input or double-escape to exit
-		if (key.name === "escape") {
-			if (inputLocked()) {
-				const now = Date.now();
-				const lastEsc = lastEscapeTime();
-
-				if (props.input.trim()) {
-					// First escape clears input
-					props.onInputChange("");
-					setLastEscapeTime(now);
-				} else if (now - lastEsc < 500) {
-					// Double escape (within 500ms) - exit lock
-					setInputLocked(false);
-					setInputMode(false);
-					setFocusedPanel("browser");
-				} else {
-					// Single escape on empty - record time for double-escape detection
-					setLastEscapeTime(now);
-				}
-			} else {
-				// Not locked, just move to browser
-				setFocusedPanel("browser");
-			}
+		// Enter sends (non-vim; vim mode submits through VimInput's own handler).
+		if (key.name === "return" && !props.vimMode) {
+			if (!props.isStreaming && props.input.trim()) props.onSend();
 			return;
 		}
 	});
 
 	const getModeDisplay = () => {
 		const mode = props.chatMode;
-		if (mode === "opencode") return "OpenCode";
-		if (mode === "claude-code") return "Claude Code";
-		return props.providerName || "LLM";
+		if (mode === "llm") return props.providerName || "LLM";
+		return AGENTS[mode].displayName;
 	};
 
 	const getModeColor = () => {
 		const mode = props.chatMode;
-		if (mode === "opencode") return "#ffaa00";
-		if (mode === "claude-code") return "#ff88ff";
-		return "#00ff88";
+		if (mode === "llm") return "#00ff88";
+		// agent accent colours
+		const colors: Record<AICliTool, string> = {
+			opencode: "#ffaa00",
+			crush: "#ff79c6",
+			pi: "#8be9fd",
+			"claude-code": "#ff88ff",
+		};
+		return colors[mode];
 	};
 
 	// Stage colors for headless mode
@@ -610,25 +563,23 @@ function MainChatPanel(props: {
 				</box>
 
 				{/* Input */}
-				<box border height={3} borderColor={inputLocked() ? (props.vimMode ? "#7aa2f7" : "#00aaff") : "#555555"}>
+				<box border height={3} borderColor={engaged() ? (props.vimMode ? "#7aa2f7" : "#00aaff") : "#555555"}>
 					<Show
 						when={props.vimMode}
 						fallback={
 							<input
-								focused={inputLocked()}
+								focused={engaged()}
 								placeholder={
 									props.isStreaming
 										? "Waiting..."
-										: inputLocked()
-											? "Type message... (Enter to send, Esc×2 to exit)"
-											: "Press Enter to start typing"
+										: engaged()
+											? "Type your message — Enter to send · Esc to exit"
+											: "Press Enter to type"
 								}
 								value={props.input}
 								onInput={(v) => {
-									// Only accept input when locked (prevents keyboard bleed)
-									if (inputLocked()) {
-										props.onInputChange(v);
-									}
+									// Accept input only while engaged (prevents stray keys bleeding in).
+									if (engaged()) props.onInputChange(v);
 								}}
 							/>
 						}
@@ -637,15 +588,15 @@ function MainChatPanel(props: {
 							value={props.input}
 							onInput={props.onInputChange}
 							onSubmit={props.onSend}
-							enabled={inputLocked()}
-							focused={inputLocked()}
-							placeholder={inputLocked() ? "Type message... (Esc×2 to exit)" : "Press Enter to start typing"}
+							enabled={engaged()}
+							focused={engaged()}
+							placeholder={engaged() ? "Type your message — Esc to exit" : "Press Enter to type"}
 							isStreaming={props.isStreaming}
 						/>
 					</Show>
 				</box>
-				<Show when={!inputLocked()}>
-					<text fg="#555555">Ctrl+V: Toggle vim mode ({props.vimMode ? "ON" : "OFF"})</text>
+				<Show when={!engaged()}>
+					<text fg="#555555">l → focus · Enter → type · Ctrl+V vim ({props.vimMode ? "ON" : "OFF"})</text>
 				</Show>
 			</Show>
 		</box>
@@ -669,15 +620,6 @@ function ResultsPanel(props: {
 }) {
 	const [section, setSection] = createSignal<ResultsSection>("context");
 	const [selectedSessionIdx, setSelectedSessionIdx] = createSignal(0);
-	const [locked, setLocked] = createSignal(false);
-	const [lastEscTime, setLastEscTime] = createSignal(0);
-
-	// Reset lock when panel loses focus
-	createEffect(() => {
-		if (!isPanelEngaged("results")) {
-			setLocked(false);
-		}
-	});
 
 	useKeyboard((key) => {
 		// Block when overlays are open
@@ -690,48 +632,19 @@ function ResultsPanel(props: {
 		)
 			return;
 		if (state.activeTab !== "chat") return;
+		// Act whenever the panel is engaged — one step, no inner lock.
 		if (!isPanelEngaged("results")) return;
-
-		// Enter to lock or perform action
-		if (key.name === "return") {
-			if (!locked()) {
-				setLocked(true);
-				setTabKeyLocal(true);
-				return;
-			}
-			// If locked in history, load session
-			if (section() === "history" && props.storedSessions.length > 0) {
-				const session = props.storedSessions[selectedSessionIdx()];
-				if (session) {
-					props.onLoadSession(session.id);
-				}
-			}
-			return;
-		}
-
-		// Escape to unlock
-		if (key.name === "escape") {
-			if (locked()) {
-				const now = Date.now();
-				if (now - lastEscTime() < 500) {
-					setLocked(false);
-					setTabKeyLocal(false);
-					setFocusedPanel("main");
-				} else {
-					setLastEscTime(now);
-				}
-			} else {
-				setFocusedPanel("main");
-			}
-			return;
-		}
-
-		// Only allow navigation when locked
-		if (!locked()) return;
 
 		switch (key.name) {
 			case "tab":
 				setSection(section() === "context" ? "history" : "context");
+				break;
+			case "return":
+				// History: load the highlighted session.
+				if (section() === "history" && props.storedSessions.length > 0) {
+					const session = props.storedSessions[selectedSessionIdx()];
+					if (session) props.onLoadSession(session.id);
+				}
 				break;
 			case "j":
 			case "down":
@@ -900,21 +813,12 @@ function ResultsPanel(props: {
 
 			<box flexGrow={1} />
 			<text fg="#555555">───────────</text>
-			<Show when={!locked()}>
-				<text fg="#ffaa00">[Enter] Lock panel</text>
-			</Show>
-			<Show when={locked()}>
-				<text fg="#00ff88">[Tab] Switch</text>
-				<Show when={section() === "context" && props.messages.length > 0}>
-					<text fg="#555555">[j/k] Navigate</text>
-				</Show>
+			<Show when={isPanelEngaged("results")} fallback={<text fg="#ffaa00">[Enter] engage panel</text>}>
+				<text fg="#00ff88">[Tab] switch · [j/k] move</text>
 				<Show when={section() === "history"}>
-					<text fg="#555555">[s] Save [Enter] Load</text>
-					<Show when={props.storedSessions.length > 0}>
-						<text fg="#555555">[d] Delete</text>
-					</Show>
+					<text fg="#555555">[s] save · [Enter] load · [d] delete</text>
 				</Show>
-				<text fg="#555555">[Esc×2] Unlock</text>
+				<text fg="#555555">[Esc] back</text>
 			</Show>
 		</box>
 	);
@@ -1288,15 +1192,10 @@ export function ChatTab() {
 		setStatusMessage(`Installing ${getToolDisplayName(tool)}...`);
 
 		try {
-			const result = tool === "opencode"
-				? await installOpenCode({
-					onProgress: (msg) => setStatusMessage(msg),
-					onError: (err) => setStatusMessage(`Error: ${err}`),
-				})
-				: await installClaudeCode({
-					onProgress: (msg) => setStatusMessage(msg),
-					onError: (err) => setStatusMessage(`Error: ${err}`),
-				});
+			const result = await installAICliTool(tool, {
+				onProgress: (msg) => setStatusMessage(msg),
+				onError: (err) => setStatusMessage(`Error: ${err}`),
+			});
 
 			if (result.success) {
 				setStatusMessage(`${getToolDisplayName(tool)} installed successfully!`);
@@ -1333,15 +1232,18 @@ export function ChatTab() {
 		}
 
 		const cwd = process.cwd();
-		// Pass project path to opencode/claude so it opens with project context
-		const cmd = tool === "opencode" ? "opencode" : "claude";
+		// Launch the agent in the project directory (set via the terminal's cwd).
+		// Each agent picks up the working directory; we do NOT pass it as a
+		// positional — Crush/pi would read a path arg as a prompt/@file.
+		const cmd = AGENTS[tool].command;
+		const cmdArgs = AGENTS[tool].interactiveArgs;
 
 		// Try $TERMINAL env var first (user's preferred terminal)
 		const defaultTerminal = process.env.TERMINAL;
 		if (defaultTerminal) {
 			try {
 				// xdg-terminal-exec: just pass command directly, no -- needed
-				Bun.spawn([defaultTerminal, cmd, cwd], {
+				Bun.spawn([defaultTerminal, cmd, ...cmdArgs], {
 					cwd,
 					stdin: "ignore",
 					stdout: "ignore",
@@ -1357,17 +1259,17 @@ export function ChatTab() {
 		// Fallback terminal emulators
 		const terminalCmds: [string, string[]][] = [
 			// XDG default - just pass command directly
-			["xdg-terminal-exec", [cmd, cwd]],
+			["xdg-terminal-exec", [cmd, ...cmdArgs]],
 			// Ghostty
-			["ghostty", ["-e", cmd, cwd]],
+			["ghostty", ["-e", cmd, ...cmdArgs]],
 			// GNOME Terminal
-			["gnome-terminal", ["--", cmd, cwd]],
+			["gnome-terminal", ["--", cmd, ...cmdArgs]],
 			// Konsole
-			["konsole", ["-e", cmd, cwd]],
+			["konsole", ["-e", cmd, ...cmdArgs]],
 			// Kitty
-			["kitty", ["--detach", cmd, cwd]],
+			["kitty", ["--detach", cmd, ...cmdArgs]],
 			// xterm fallback
-			["xterm", ["-e", cmd, cwd]],
+			["xterm", ["-e", cmd, ...cmdArgs]],
 		];
 
 		for (const [terminal, args] of terminalCmds) {
