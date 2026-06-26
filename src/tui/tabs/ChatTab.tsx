@@ -81,7 +81,7 @@ function MessageBubble(props: { message: ChatMessage }) {
 				fg={isUser() ? "#00aaff" : "#00ff88"}
 				attributes={TextAttributes.BOLD}
 			>
-				{isUser() ? "You" : "Claude"}
+				{isUser() ? "You" : (props.message.author ?? "Assistant")}
 			</text>
 			<box paddingLeft={2} width="100%" overflow="hidden">
 				<text>{props.message.content}</text>
@@ -898,6 +898,14 @@ export function ChatTab() {
 	// default — the fix for landing on a junk model.
 	const modelFor = (tool: AICliTool): string | undefined => agentModels()[tool];
 
+	// Native session continuation for headless agents: once an agent has answered in
+	// this chat (with a given mode+model), the next turn passes --continue so it keeps
+	// the conversation (and autocompacts it) itself. The key resets the session when
+	// the agent or model changes, or a new/cleared chat starts.
+	const [headlessSessionKey, setHeadlessSessionKey] = createSignal<string | null>(null);
+	const sessionKeyFor = (mode: ChatMode): string =>
+		mode === "llm" ? "" : `${mode}:${modelFor(mode) ?? "default"}`;
+
 	// Stage tracking for headless mode
 	const [currentStage, setCurrentStage] = createSignal<AICliStage>("idle");
 
@@ -935,6 +943,7 @@ export function ChatTab() {
 		});
 		setCurrentSessionId(sessionId);
 		setMessages([]);
+		setHeadlessSessionKey(null); // fresh chat → don't continue a prior agent session
 		return sessionId;
 	};
 
@@ -1013,6 +1022,14 @@ export function ChatTab() {
 		return provider?.displayName || active;
 	};
 
+	// Who an assistant reply is from — the agent's name (OpenCode/Crush/pi/Claude
+	// Code) or the LLM provider — so message bubbles aren't all mislabelled "Claude".
+	const assistantLabel = (): string => {
+		const mode = chatMode();
+		if (mode === "llm") return getActiveProviderName() || "Assistant";
+		return AGENTS[mode].displayName;
+	};
+
 	onMount(async () => {
 		detectProviders();
 		loadStoredSessions();
@@ -1055,12 +1072,17 @@ export function ChatTab() {
 			try {
 				const provider = createAICliProvider(mode);
 				const context = buildContextFromState();
+				const key = sessionKeyFor(mode);
+				// Continue the agent's session (native memory + autocompaction) once
+				// it's been started for this agent+model in this chat.
+				const continueSession = headlessSessionKey() === key;
 
 				await provider.streamExecute(
 					{
 						prompt: text,
 						context,
 						model: modelFor(mode),
+						continueSession,
 					},
 					{
 						onToken: (token) => {
@@ -1072,8 +1094,11 @@ export function ChatTab() {
 								role: "assistant",
 								content,
 								timestamp: new Date(),
+								author: assistantLabel(),
 							};
 							setMessages((prev) => [...prev, assistantMessage]);
+							// Agent now has a session for this agent+model — continue it next turn.
+							setHeadlessSessionKey(key);
 							setStreamingResponse("");
 							setIsStreaming(false);
 							setCurrentStage("idle");
@@ -1133,6 +1158,7 @@ export function ChatTab() {
 					role: "assistant",
 					content: fullResponse,
 					timestamp: new Date(),
+					author: assistantLabel(),
 				};
 				setMessages((prev) => [...prev, assistantMessage]);
 				setStreamingResponse("");
@@ -1190,6 +1216,7 @@ export function ChatTab() {
 				setCurrentSessionId(sessionId);
 				chatDB.setCurrentSessionId(sessionId);
 				setMessages(msgs);
+				setHeadlessSessionKey(null); // loaded chat → next agent turn starts fresh
 				setStatusMessage(`Loaded: ${session.name}`);
 			}
 		} catch (err) {

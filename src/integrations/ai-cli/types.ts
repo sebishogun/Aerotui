@@ -27,8 +27,14 @@ export interface AICliExecuteOptions {
 	prompt: string;
 	/** Context to include (serialized as JSON) */
 	context?: AeroContext;
-	/** Model to use (e.g., "local/nemotron", "opencode/grok-code") */
+	/** Model to use (e.g., "openai/gpt-5", "google/gemini-3-pro") */
 	model?: string;
+	/**
+	 * Continue the agent's most recent session instead of starting fresh. This is
+	 * how headless chats get memory: each agent keeps the conversation (and
+	 * autocompacts it) natively across runs, so we only prime the first turn.
+	 */
+	continueSession?: boolean;
 	/** Whether to stream the response */
 	stream?: boolean;
 	/** Timeout in milliseconds */

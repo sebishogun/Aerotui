@@ -17,11 +17,7 @@ import type {
 } from "../types";
 import { getAgent } from "../agents";
 import { checkTool, getInstallCommand } from "../checker";
-import {
-	getMCPSystemPrompt,
-	serializeContextForPrompt,
-	setupSystemWideMCP,
-} from "../context";
+import { serializeContextForPrompt, setupSystemWideMCP } from "../context";
 
 export class GenericCliAgentProvider implements AICliProvider {
 	readonly tool: AICliTool;
@@ -40,15 +36,19 @@ export class GenericCliAgentProvider implements AICliProvider {
 		return getInstallCommand(this.tool);
 	}
 
-	/** Compose the full prompt (MCP instructions + session context + user request). */
+	/**
+	 * The prompt to send. The agent keeps its own system prompt + conversation
+	 * across runs (we pass --continue), so a continued turn is just the user's
+	 * message; the first turn primes it with the current AeroTUI context.
+	 */
 	private buildPrompt(options: AICliExecuteOptions): string {
-		let prompt = `${getMCPSystemPrompt()}\n\n`;
+		if (options.continueSession) return options.prompt;
+		let prompt = "";
 		if (options.context) {
 			const ctx = serializeContextForPrompt(options.context);
-			if (ctx) prompt += `## Current Session Context:\n${ctx}\n\n`;
+			if (ctx) prompt += `Current AeroTUI session context:\n${ctx}\n\n`;
 		}
-		prompt += `## User Request:\n${options.prompt}`;
-		return prompt;
+		return prompt + options.prompt;
 	}
 
 	async execute(options: AICliExecuteOptions): Promise<AICliResponse> {
@@ -57,7 +57,7 @@ export class GenericCliAgentProvider implements AICliProvider {
 			return { success: false, error: `${this.displayName} is not installed. ${status.error}` };
 		}
 		const agent = getAgent(this.tool);
-		const args = agent.headlessArgs(this.buildPrompt(options), options.model);
+		const args = agent.headlessArgs(this.buildPrompt(options), options.model, options.continueSession);
 		try {
 			const proc = Bun.spawn([agent.command, ...args], {
 				cwd: options.cwd || process.cwd(),
@@ -103,7 +103,7 @@ export class GenericCliAgentProvider implements AICliProvider {
 		}
 
 		const agent = getAgent(this.tool);
-		const args = agent.headlessArgs(this.buildPrompt(options), options.model);
+		const args = agent.headlessArgs(this.buildPrompt(options), options.model, options.continueSession);
 		callbacks.onStageChange?.("thinking");
 		try {
 			const proc = Bun.spawn([agent.command, ...args], {
