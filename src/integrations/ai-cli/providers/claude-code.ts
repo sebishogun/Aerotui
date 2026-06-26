@@ -21,7 +21,6 @@ import {
 	serializeContextForPrompt,
 	cleanupContextFile,
 	setupSystemWideMCP,
-	getMCPSystemPrompt,
 } from "../context";
 
 // =============================================================================
@@ -58,7 +57,7 @@ export class ClaudeCodeProvider implements AICliProvider {
 			};
 		}
 
-		const { args, systemPrompt } = this.buildArgs(options);
+		const { args } = this.buildArgs(options);
 
 		try {
 			const proc = Bun.spawn(["claude", ...args], {
@@ -221,31 +220,31 @@ export class ClaudeCodeProvider implements AICliProvider {
 	/**
 	 * Build command arguments
 	 */
-	private buildArgs(options: AICliExecuteOptions): { args: string[]; systemPrompt?: string } {
+	private buildArgs(options: AICliExecuteOptions): { args: string[] } {
 		const args: string[] = [];
 
 		// Use print mode for non-interactive execution
 		args.push("-p");
 
-		// Build system prompt with MCP tools info and context
-		const mcpPrompt = getMCPSystemPrompt();
-		let systemPrompt = mcpPrompt;
+		// Continue the most recent session so the chat has native memory +
+		// autocompaction; the first turn starts fresh.
+		if (options.continueSession) args.push("--continue");
 
-		if (options.context) {
+		// Claude Code brings its own system prompt and reads the AeroTUI MCP tools
+		// from its config. On the first turn, prime it with the current context;
+		// continued turns just send the user's message (the session keeps the rest).
+		let userPrompt = "";
+		if (!options.continueSession && options.context) {
 			const contextStr = serializeContextForPrompt(options.context);
-			systemPrompt += `\n\n## Current Session Context:\n${contextStr}`;
+			if (contextStr) userPrompt += `Current AeroTUI session context:\n${contextStr}\n\n`;
 		}
-
-		// Append system prompt with MCP tools and context
-		args.push("--append-system-prompt", systemPrompt);
-
-		// Add the user prompt
-		args.push(options.prompt);
+		userPrompt += options.prompt;
+		args.push(userPrompt);
 
 		// Request JSON output for parsing
 		args.push("--output-format", "json");
 
-		return { args, systemPrompt };
+		return { args };
 	}
 
 	/**

@@ -588,6 +588,8 @@ export interface ChatMessage {
 	role: "user" | "assistant" | "system";
 	content: string;
 	timestamp: Date;
+	/** display name of who produced an assistant message (the agent/provider) */
+	author?: string;
 }
 
 // =============================================================================

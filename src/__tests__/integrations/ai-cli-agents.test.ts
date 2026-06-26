@@ -101,6 +101,23 @@ describe("model selection", () => {
 		expect(getAgent("claude-code").interactiveArgs("opus")).toEqual(["--model", "opus"]);
 	});
 
+	test("continueSession adds each tool's --continue flag for native memory", () => {
+		// first turn (no continue) vs follow-up (continue)
+		expect(getAgent("opencode").headlessArgs("p")).not.toContain("--continue");
+		expect(getAgent("opencode").headlessArgs("p", undefined, true)).toEqual(["run", "--continue", "p"]);
+		expect(getAgent("crush").headlessArgs("p", undefined, true)).toEqual(["run", "--continue", "p"]);
+		expect(getAgent("pi").headlessArgs("p", undefined, true)).toEqual(["-p", "p", "--continue"]);
+		expect(getAgent("claude-code").headlessArgs("p", undefined, true)).toEqual(["-p", "p", "--continue"]);
+		// continue + a chosen model
+		expect(getAgent("opencode").headlessArgs("p", "openai/gpt-5", true)).toEqual([
+			"run",
+			"--continue",
+			"-m",
+			"openai/gpt-5",
+			"p",
+		]);
+	});
+
 	test("parseSlashModels (opencode/crush): provider/model lines", () => {
 		const out = "openai/gpt-5\ngoogle/gemini-3-pro\n\n# comment\nopenai/gpt-5\n";
 		const models = parseSlashModels(out);

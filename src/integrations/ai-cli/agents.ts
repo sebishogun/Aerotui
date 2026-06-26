@@ -91,8 +91,10 @@ export interface AgentMeta {
 	 * argv (after the binary) to run a single prompt non-interactively. A chosen
 	 * `model` is passed through; when omitted the tool uses ITS OWN configured
 	 * default (never a hardcoded one — that's how we used to land on a junk model).
+	 * `continueSession` adds the agent's "continue last session" flag so the chat
+	 * has native memory across runs.
 	 */
-	headlessArgs: (prompt: string, model?: string) => string[];
+	headlessArgs: (prompt: string, model?: string, continueSession?: boolean) => string[];
 	/** argv (after the binary) to launch the interactive TUI, optionally on a model */
 	interactiveArgs: (model?: string) => string[];
 }
@@ -116,7 +118,12 @@ export const AGENTS: Record<AICliTool, AgentMeta> = {
 		installCommand: "bun install -g opencode",
 		listModelsArgs: ["models"],
 		parseModels: parseSlashModels,
-		headlessArgs: (prompt, model) => ["run", ...(model ? ["-m", model] : []), prompt],
+		headlessArgs: (prompt, model, cont) => [
+			"run",
+			...(cont ? ["--continue"] : []),
+			...(model ? ["-m", model] : []),
+			prompt,
+		],
 		interactiveArgs: (model) => (model ? ["-m", model] : []),
 	},
 	crush: {
@@ -133,7 +140,12 @@ export const AGENTS: Record<AICliTool, AgentMeta> = {
 		installCommand: "npm install -g @charmland/crush",
 		listModelsArgs: ["models"],
 		parseModels: parseSlashModels,
-		headlessArgs: (prompt, model) => ["run", ...(model ? ["-m", model] : []), prompt],
+		headlessArgs: (prompt, model, cont) => [
+			"run",
+			...(cont ? ["--continue"] : []),
+			...(model ? ["-m", model] : []),
+			prompt,
+		],
 		interactiveArgs: (model) => (model ? ["-m", model] : []),
 	},
 	pi: {
@@ -150,7 +162,12 @@ export const AGENTS: Record<AICliTool, AgentMeta> = {
 		installCommand: "npm install -g @earendil-works/pi-coding-agent",
 		listModelsArgs: ["--list-models"],
 		parseModels: parsePiModels,
-		headlessArgs: (prompt, model) => ["-p", prompt, ...(model ? ["--model", model] : [])],
+		headlessArgs: (prompt, model, cont) => [
+			"-p",
+			prompt,
+			...(cont ? ["--continue"] : []),
+			...(model ? ["--model", model] : []),
+		],
 		interactiveArgs: (model) => (model ? ["--model", model] : []),
 	},
 	"claude-code": {
@@ -167,7 +184,12 @@ export const AGENTS: Record<AICliTool, AgentMeta> = {
 		installCommand: "npm install -g @anthropic-ai/claude-code",
 		listModelsArgs: null,
 		parseModels: () => CLAUDE_MODELS,
-		headlessArgs: (prompt, model) => ["-p", prompt, ...(model ? ["--model", model] : [])],
+		headlessArgs: (prompt, model, cont) => [
+			"-p",
+			prompt,
+			...(cont ? ["--continue"] : []),
+			...(model ? ["--model", model] : []),
+		],
 		interactiveArgs: (model) => (model ? ["--model", model] : []),
 	},
 };

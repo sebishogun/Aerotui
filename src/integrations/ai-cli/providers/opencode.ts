@@ -21,7 +21,6 @@ import {
 	serializeContextForPrompt,
 	cleanupContextFile,
 	setupSystemWideMCP,
-	getMCPSystemPrompt,
 } from "../context";
 
 // =============================================================================
@@ -254,26 +253,25 @@ export class OpenCodeProvider implements AICliProvider {
 	private buildArgs(options: AICliExecuteOptions): string[] {
 		const args: string[] = ["run"];
 
+		// Continue OpenCode's last session so the chat has native memory +
+		// autocompaction across runs; the first turn starts fresh.
+		if (options.continueSession) args.push("--continue");
+
 		// Only pass a model when one is explicitly chosen; otherwise OpenCode uses
 		// the model you've configured in it. (Forcing a default here is how we used
 		// to send requests to an irrelevant junk model.)
 		const model = options.model || process.env.OPENCODE_MODEL;
 		if (model) args.push("-m", model);
 
-		// Get MCP system prompt so AI knows about available tools
-		const mcpPrompt = getMCPSystemPrompt();
-
-		// Build prompt with MCP instructions and context included
-		let fullPrompt = mcpPrompt + "\n\n";
-
-		if (options.context) {
+		// OpenCode brings its own system prompt and discovers the AeroTUI MCP tools
+		// from its config, so a continued turn is just the user's message; the first
+		// turn primes it with the current AeroTUI context.
+		let fullPrompt = "";
+		if (!options.continueSession && options.context) {
 			const contextStr = serializeContextForPrompt(options.context);
-			if (contextStr) {
-				fullPrompt += `## Current Session Context:\n${contextStr}\n\n`;
-			}
+			if (contextStr) fullPrompt += `Current AeroTUI session context:\n${contextStr}\n\n`;
 		}
-
-		fullPrompt += `## User Request:\n${options.prompt}`;
+		fullPrompt += options.prompt;
 
 		// Add the prompt
 		args.push(fullPrompt);
