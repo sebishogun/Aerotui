@@ -535,7 +535,7 @@ export interface AppState {
 	/** Current chat input text */
 	chatInput: string;
 	/** Current chat mode */
-	chatMode: "llm" | "opencode" | "claude-code";
+	chatMode: "llm" | "opencode" | "claude-code" | "crush" | "pi";
 	/** Whether chat input is streaming */
 	chatStreaming: boolean;
 	/** Current streaming response */
