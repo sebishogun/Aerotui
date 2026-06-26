@@ -10,10 +10,22 @@
 // Types
 export * from "./types";
 
+// Agent registry (metadata + descriptions + launch commands)
+export {
+	AGENTS,
+	AGENT_ORDER,
+	DEFAULT_AGENT,
+	getAgent,
+	type AgentMeta,
+} from "./agents";
+
 // Detection
 export {
+	checkTool,
 	checkOpenCode,
 	checkClaudeCode,
+	checkCrush,
+	checkPi,
 	checkAllTools,
 	getBestAvailableTool,
 	getToolDisplayName,
@@ -49,6 +61,7 @@ export {
 // Providers
 export { OpenCodeProvider } from "./providers/opencode";
 export { ClaudeCodeProvider } from "./providers/claude-code";
+export { GenericCliAgentProvider } from "./providers/generic";
 
 // =============================================================================
 // Convenience Functions
@@ -57,6 +70,7 @@ export { ClaudeCodeProvider } from "./providers/claude-code";
 import type { AICliProvider, AICliTool, AICliStatus } from "./types";
 import { OpenCodeProvider } from "./providers/opencode";
 import { ClaudeCodeProvider } from "./providers/claude-code";
+import { GenericCliAgentProvider } from "./providers/generic";
 import { getBestAvailableTool, checkAllTools } from "./checker";
 
 /**
@@ -68,6 +82,9 @@ export function createAICliProvider(tool: AICliTool): AICliProvider {
 			return new OpenCodeProvider();
 		case "claude-code":
 			return new ClaudeCodeProvider();
+		case "crush":
+		case "pi":
+			return new GenericCliAgentProvider(tool);
 		default:
 			throw new Error(`Unknown AI CLI tool: ${tool}`);
 	}

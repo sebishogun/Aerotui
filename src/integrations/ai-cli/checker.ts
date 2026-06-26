@@ -1,25 +1,12 @@
 /**
  * AI CLI Tool Detection
  *
- * Detects installed AI CLI tools (OpenCode, Claude Code).
+ * Detects installed AI coding agents (OpenCode, Crush, pi, Claude Code) from the
+ * agent registry.
  */
 
 import type { AICliStatus, AICliTool } from "./types";
-
-// =============================================================================
-// Tool Commands
-// =============================================================================
-
-const TOOL_COMMANDS: Record<AICliTool, { which: string; version: string }> = {
-	opencode: {
-		which: "opencode",
-		version: "opencode --version",
-	},
-	"claude-code": {
-		which: "claude",
-		version: "claude --version",
-	},
-};
+import { AGENT_ORDER, AGENTS, DEFAULT_AGENT, getAgent } from "./agents";
 
 // =============================================================================
 // Detection Functions
@@ -49,9 +36,9 @@ async function whichCommand(command: string): Promise<string | null> {
 /**
  * Get version of a CLI tool
  */
-async function getVersion(command: string): Promise<string | null> {
+async function getVersion(command: string, args: string[]): Promise<string | null> {
 	try {
-		const proc = Bun.spawn(command.split(" "), {
+		const proc = Bun.spawn([command, ...args], {
 			stdout: "pipe",
 			stderr: "pipe",
 		});
@@ -70,104 +57,63 @@ async function getVersion(command: string): Promise<string | null> {
 }
 
 /**
- * Check OpenCode installation status
+ * Check a single agent's installation status from the registry.
  */
-export async function checkOpenCode(): Promise<AICliStatus> {
-	const commands = TOOL_COMMANDS.opencode;
-	const path = await whichCommand(commands.which);
+export async function checkTool(tool: AICliTool): Promise<AICliStatus> {
+	const agent = getAgent(tool);
+	const path = await whichCommand(agent.command);
 
 	if (!path) {
 		return {
-			tool: "opencode",
+			tool,
 			installed: false,
-			error: "OpenCode not found. Install with: bun install -g opencode",
+			error: `${agent.displayName} not found. Install with: ${agent.installCommand}`,
 		};
 	}
 
-	const version = await getVersion(commands.version);
-
+	const version = await getVersion(agent.command, agent.versionArgs);
 	return {
-		tool: "opencode",
+		tool,
 		installed: true,
 		version: version || undefined,
 		path,
 	};
 }
 
-/**
- * Check Claude Code installation status
- */
-export async function checkClaudeCode(): Promise<AICliStatus> {
-	const commands = TOOL_COMMANDS["claude-code"];
-	const path = await whichCommand(commands.which);
-
-	if (!path) {
-		return {
-			tool: "claude-code",
-			installed: false,
-			error: "Claude Code not found. Install with: npm install -g @anthropic-ai/claude-code",
-		};
-	}
-
-	const version = await getVersion(commands.version);
-
-	return {
-		tool: "claude-code",
-		installed: true,
-		version: version || undefined,
-		path,
-	};
-}
+/** Back-compat thin wrappers (used by the bespoke OpenCode/Claude providers). */
+export const checkOpenCode = (): Promise<AICliStatus> => checkTool("opencode");
+export const checkClaudeCode = (): Promise<AICliStatus> => checkTool("claude-code");
+export const checkCrush = (): Promise<AICliStatus> => checkTool("crush");
+export const checkPi = (): Promise<AICliStatus> => checkTool("pi");
 
 /**
- * Check all AI CLI tools
+ * Check all AI CLI tools (registry order).
  */
 export async function checkAllTools(): Promise<AICliStatus[]> {
-	const [opencode, claudeCode] = await Promise.all([
-		checkOpenCode(),
-		checkClaudeCode(),
-	]);
-	return [opencode, claudeCode];
+	return Promise.all(AGENT_ORDER.map((tool) => checkTool(tool)));
 }
 
 /**
- * Get the best available AI CLI tool
- * Prefers OpenCode (open source) over Claude Code
+ * Get the best available AI CLI tool — the recommended default if installed,
+ * otherwise the first installed agent in registry order.
  */
 export async function getBestAvailableTool(): Promise<AICliStatus | null> {
 	const tools = await checkAllTools();
-
-	// Prefer OpenCode (open source)
-	const opencode = tools.find((t) => t.tool === "opencode" && t.installed);
-	if (opencode) return opencode;
-
-	// Fall back to Claude Code
-	const claudeCode = tools.find((t) => t.tool === "claude-code" && t.installed);
-	if (claudeCode) return claudeCode;
-
-	return null;
+	const preferred = tools.find((t) => t.tool === DEFAULT_AGENT && t.installed);
+	if (preferred) return preferred;
+	return tools.find((t) => t.installed) ?? null;
 }
 
 /**
  * Get display name for a tool
  */
 export function getToolDisplayName(tool: AICliTool): string {
-	switch (tool) {
-		case "opencode":
-			return "OpenCode";
-		case "claude-code":
-			return "Claude Code";
-	}
+	return AGENTS[tool].displayName;
 }
 
 /**
  * Get installation command for a tool
  */
 export function getInstallCommand(tool: AICliTool): string {
-	switch (tool) {
-		case "opencode":
-			return "bun install -g opencode";
-		case "claude-code":
-			return "npm install -g @anthropic-ai/claude-code";
-	}
+	return AGENTS[tool].installCommand;
 }

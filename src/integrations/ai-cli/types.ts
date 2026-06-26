@@ -8,7 +8,7 @@
 // CLI Tool Types
 // =============================================================================
 
-export type AICliTool = "opencode" | "claude-code";
+export type AICliTool = "opencode" | "claude-code" | "crush" | "pi";
 
 export interface AICliStatus {
 	tool: AICliTool;

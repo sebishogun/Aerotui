@@ -1,0 +1,166 @@
+/**
+ * Generic CLI agent provider.
+ *
+ * Drives any agent described in the registry (`agents.ts`) by spawning its binary
+ * with the registry's headless args and streaming stdout/stderr back. Used for
+ * Crush and pi; OpenCode and Claude Code keep their bespoke providers (richer
+ * stage detection / arg building), but this could back them too.
+ */
+
+import type {
+	AICliExecuteOptions,
+	AICliProvider,
+	AICliResponse,
+	AICliStatus,
+	AICliStreamCallbacks,
+	AICliTool,
+} from "../types";
+import { getAgent } from "../agents";
+import { checkTool, getInstallCommand } from "../checker";
+import {
+	getMCPSystemPrompt,
+	serializeContextForPrompt,
+	setupSystemWideMCP,
+} from "../context";
+
+export class GenericCliAgentProvider implements AICliProvider {
+	readonly tool: AICliTool;
+	readonly displayName: string;
+
+	constructor(tool: AICliTool) {
+		this.tool = tool;
+		this.displayName = getAgent(tool).displayName;
+	}
+
+	isInstalled(): Promise<AICliStatus> {
+		return checkTool(this.tool);
+	}
+
+	getInstallCommand(): string {
+		return getInstallCommand(this.tool);
+	}
+
+	/** Compose the full prompt (MCP instructions + session context + user request). */
+	private buildPrompt(options: AICliExecuteOptions): string {
+		let prompt = `${getMCPSystemPrompt()}\n\n`;
+		if (options.context) {
+			const ctx = serializeContextForPrompt(options.context);
+			if (ctx) prompt += `## Current Session Context:\n${ctx}\n\n`;
+		}
+		prompt += `## User Request:\n${options.prompt}`;
+		return prompt;
+	}
+
+	async execute(options: AICliExecuteOptions): Promise<AICliResponse> {
+		const status = await this.isInstalled();
+		if (!status.installed) {
+			return { success: false, error: `${this.displayName} is not installed. ${status.error}` };
+		}
+		const agent = getAgent(this.tool);
+		const args = agent.headlessArgs(this.buildPrompt(options), options.model);
+		try {
+			const proc = Bun.spawn([agent.command, ...args], {
+				cwd: options.cwd || process.cwd(),
+				stdin: "ignore",
+				stdout: "pipe",
+				stderr: "pipe",
+				env: { ...process.env, CI: "true" },
+			});
+			const timeout = options.timeout || 120000;
+			const timer = new Promise<never>((_, reject) =>
+				setTimeout(() => {
+					proc.kill();
+					reject(new Error("Command timed out"));
+				}, timeout),
+			);
+			const run = proc.exited.then(async (code) => {
+				const stdout = await new Response(proc.stdout).text();
+				const stderr = await new Response(proc.stderr).text();
+				return code === 0
+					? ({ success: true, content: stdout.trim() } as AICliResponse)
+					: ({ success: false, error: stderr || `${this.displayName} exited with code ${code}` } as AICliResponse);
+			});
+			return await Promise.race([run, timer]);
+		} catch (err) {
+			return { success: false, error: err instanceof Error ? err.message : String(err) };
+		}
+	}
+
+	async streamExecute(
+		options: AICliExecuteOptions,
+		callbacks: AICliStreamCallbacks,
+	): Promise<void> {
+		const status = await this.isInstalled();
+		if (!status.installed) {
+			callbacks.onError?.(new Error(`${this.displayName} is not installed. ${status.error}`));
+			return;
+		}
+		// Best-effort: make AeroTUI's MCP tools available to the agent.
+		try {
+			await setupSystemWideMCP();
+		} catch {
+			/* non-fatal — agent still runs, just without AeroTUI MCP tools */
+		}
+
+		const agent = getAgent(this.tool);
+		const args = agent.headlessArgs(this.buildPrompt(options), options.model);
+		callbacks.onStageChange?.("thinking");
+		try {
+			const proc = Bun.spawn([agent.command, ...args], {
+				cwd: options.cwd || process.cwd(),
+				stdin: "ignore",
+				stdout: "pipe",
+				stderr: "pipe",
+				env: { ...process.env, CI: "true" },
+			});
+
+			let full = "";
+			let responded = false;
+			const pump = async (stream: ReadableStream<Uint8Array>, isErr: boolean) => {
+				const reader = stream.getReader();
+				const decoder = new TextDecoder();
+				try {
+					while (true) {
+						const { done, value } = await reader.read();
+						if (done) break;
+						const text = decoder.decode(value, { stream: true });
+						// stderr is usually progress/log noise; only surface stdout as content.
+						if (isErr) continue;
+						if (!responded) {
+							responded = true;
+							callbacks.onStageChange?.("responding");
+						}
+						full += text;
+						callbacks.onToken?.(text);
+					}
+				} catch {
+					/* stream closed */
+				}
+			};
+
+			const timeout = options.timeout || 120000;
+			const timer = new Promise<never>((_, reject) =>
+				setTimeout(() => {
+					proc.kill();
+					reject(new Error("Command timed out"));
+				}, timeout),
+			);
+			const run = (async () => {
+				await Promise.all([pump(proc.stdout, false), pump(proc.stderr, true)]);
+				return proc.exited;
+			})();
+
+			const code = await Promise.race([run, timer]);
+			if (code === 0) {
+				callbacks.onStageChange?.("idle");
+				callbacks.onComplete?.({ success: true, content: full });
+			} else {
+				callbacks.onError?.(new Error(`${this.displayName} exited with code ${code}`));
+			}
+		} catch (err) {
+			callbacks.onError?.(err instanceof Error ? err : new Error(String(err)));
+		}
+	}
+}
+
+export default GenericCliAgentProvider;
