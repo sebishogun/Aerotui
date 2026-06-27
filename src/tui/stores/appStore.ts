@@ -101,6 +101,20 @@ export function bumpVspReloadEpoch(): void {
 const [agentModels, setAgentModelsSig] = createSignal<Record<string, string>>({});
 export { agentModels };
 
+// Chosen reasoning/thinking effort per agent (tool name → level). Same signal
+// pattern as agentModels.
+const [agentEfforts, setAgentEffortsSig] = createSignal<Record<string, string>>({});
+export { agentEfforts };
+/** Set (or clear, with undefined) the chosen effort level for an agent. */
+export function setAgentEffort(tool: string, effort: string | undefined): void {
+	setAgentEffortsSig((m) => {
+		const next = { ...m };
+		if (effort) next[tool] = effort;
+		else delete next[tool];
+		return next;
+	});
+}
+
 // =============================================================================
 // Batch Selection State (for multi-select in browser)
 // =============================================================================

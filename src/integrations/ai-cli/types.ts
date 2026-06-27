@@ -35,6 +35,8 @@ export interface AICliExecuteOptions {
 	 * autocompacts it) natively across runs, so we only prime the first turn.
 	 */
 	continueSession?: boolean;
+	/** reasoning/thinking effort level (tool-specific, e.g. "high"); omit for default */
+	effort?: string;
 	/** Whether to stream the response */
 	stream?: boolean;
 	/** Timeout in milliseconds */

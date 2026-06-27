@@ -230,6 +230,9 @@ export class ClaudeCodeProvider implements AICliProvider {
 		// autocompaction; the first turn starts fresh.
 		if (options.continueSession) args.push("--continue");
 
+		// Reasoning effort for the session.
+		if (options.effort) args.push("--effort", options.effort);
+
 		// Claude Code brings its own system prompt and reads the AeroTUI MCP tools
 		// from its config. On the first turn, prime it with the current context;
 		// continued turns just send the user's message (the session keeps the rest).

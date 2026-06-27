@@ -264,6 +264,9 @@ export class OpenCodeProvider implements AICliProvider {
 		const model = options.model || process.env.OPENCODE_MODEL;
 		if (model) args.push("-m", model);
 
+		// Reasoning effort (provider-specific variant, e.g. high/max).
+		if (options.effort) args.push("--variant", options.effort);
+
 		// OpenCode brings its own system prompt and discovers the AeroTUI MCP tools
 		// from its config, so a continued turn is just the user's message; the first
 		// turn primes it with the current AeroTUI context.
