@@ -51,6 +51,7 @@ import {
 } from "../../integrations/deps";
 import {
 	bumpVspReloadEpoch,
+	focusAndEngagePanel,
 	isAnyOverlayOpen,
 	setStatusMessage,
 	setTabKeyLocal,
@@ -1995,6 +1996,13 @@ export function VSPTab() {
 	const [geoms, setGeoms] = createSignal<VSPGeomInfo[]>([]);
 	const [results, setResults] = createSignal<VSPAeroResult[]>([]);
 	const [view, setView] = createSignal<VSPView>("status");
+	// Picking a view from the browser drops the user straight into the centre
+	// panel, engaged — so a command like "create" needs no Esc → arrow → Enter.
+	// "status" is just the info/landing screen, so it stays in browser free-nav.
+	const changeView = (v: VSPView): void => {
+		setView(v);
+		if (v !== "status") focusAndEngagePanel("main");
+	};
 	const [createMode, setCreateMode] = createSignal<CreateMode>("demo");
 	const [analyzing, setAnalyzing] = createSignal(false);
 	const [creating, setCreating] = createSignal(false);
@@ -2542,7 +2550,7 @@ export function VSPTab() {
 				model={model()}
 				view={view()}
 				selectedIdx={browserIdx()}
-				onViewChange={setView}
+				onViewChange={changeView}
 				onSelectIdx={setBrowserIdx}
 				onRefresh={refreshStatus}
 				onLaunchVSP={launchVSP}
