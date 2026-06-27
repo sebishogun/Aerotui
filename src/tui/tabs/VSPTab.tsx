@@ -51,6 +51,7 @@ import {
 } from "../../integrations/deps";
 import {
 	bumpVspReloadEpoch,
+	displayState,
 	focusAndEngagePanel,
 	isAnyOverlayOpen,
 	setStatusMessage,
@@ -1960,9 +1961,16 @@ function WireframeView(props: { triangles: Triangle[] }) {
 				onMouseDrag={drag.onMouseDrag}
 				onMouseDragEnd={drag.onMouseDragEnd}
 			>
-				<For each={braille().split("\n")}>
-					{(line) => <text fg="#00d0ff">{line}</text>}
-				</For>
+				{/* Braille is the TEXT-mode fallback only. In graphics mode the kitty
+				    image paints over this box, so rendering the braille underneath just
+				    gives OpenTUI text to redraw under the image every rotation frame —
+				    which tears through as solid cyan bands. Hide it (same rule the
+				    airfoil/Cp views use) so only the kitty image shows. */}
+				<Show when={displayState.mode !== "graphics"}>
+					<For each={braille().split("\n")}>
+						{(line) => <text fg="#00d0ff">{line}</text>}
+					</For>
+				</Show>
 			</box>
 			{/* CPU wireframe and GPU solid share the host box; one is active at a time. */}
 			<KittyWireframeImage
