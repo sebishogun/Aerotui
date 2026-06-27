@@ -152,3 +152,18 @@ describe("model selection", () => {
 		expect(getAgent("pi").listModelsArgs).toEqual(["--list-models"]);
 	});
 });
+
+describe("stripAnsi", () => {
+	const ESC = String.fromCharCode(27);
+	test("removes colour/reset SGR codes, keeps the text", () => {
+		const { stripAnsi } = require("../../integrations/ai-cli/context");
+		const input = `${ESC}[32m> build${ESC}[0m hello`;
+		expect(stripAnsi(input)).toBe("> build hello");
+		expect(stripAnsi(input)).not.toContain(ESC);
+		expect(stripAnsi(input)).not.toContain("[0m");
+	});
+	test("leaves plain text (incl. markdown) untouched", () => {
+		const { stripAnsi } = require("../../integrations/ai-cli/context");
+		expect(stripAnsi("Hello **world** | a | b |")).toBe("Hello **world** | a | b |");
+	});
+});

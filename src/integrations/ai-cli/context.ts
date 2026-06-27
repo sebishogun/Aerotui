@@ -120,6 +120,19 @@ export function buildContextFromState(): AeroContext {
 // =============================================================================
 
 /**
+ * Strip ANSI escape sequences (colours, cursor moves, the agents' status chrome)
+ * from streamed agent output so it doesn't show up as `[0m`-style garbage in the
+ * chat panel.
+ */
+// Build the ANSI matcher from char codes so the source has no raw control bytes.
+const ESC = String.fromCharCode(27);
+const BEL = String.fromCharCode(7);
+const ANSI_RE = new RegExp(ESC + "\\[[0-9;?]*[ -/]*[@-~]|" + ESC + "\\][^" + BEL + "]*" + BEL + "|" + ESC, "g");
+export function stripAnsi(text: string): string {
+	return text.replace(ANSI_RE, "");
+}
+
+/**
  * Serialize context for inclusion in prompts
  */
 export function serializeContextForPrompt(context: AeroContext): string {

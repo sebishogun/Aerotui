@@ -71,6 +71,17 @@ export function ModelPalette(props: {
 		return out;
 	});
 
+	// Show a fixed window of rows around the selection so a long list (60+ models)
+	// stays inside the box instead of overflowing past it.
+	const VISIBLE = 14;
+	const view = createMemo(() => {
+		const all = rows();
+		const sel = selected();
+		let start = Math.max(0, sel - Math.floor(VISIBLE / 2));
+		start = Math.min(start, Math.max(0, all.length - VISIBLE));
+		return { items: all.slice(start, start + VISIBLE), start, total: all.length };
+	});
+
 	const activate = (r: Row | undefined): void => {
 		if (!r) return;
 		props.onSelect(r.id);
@@ -88,13 +99,22 @@ export function ModelPalette(props: {
 	});
 
 	return (
+		// Full-screen opaque backdrop so the panels underneath don't bleed through,
+		// with the palette centred on top.
 		<box
 			position="absolute"
-			top="10%"
-			left="20%"
-			width="60%"
-			height="78%"
+			top={0}
+			left={0}
+			width="100%"
+			height="100%"
 			zIndex={250}
+			backgroundColor="#080810"
+			alignItems="center"
+			justifyContent="center"
+		>
+		<box
+			width="80%"
+			height="86%"
 			border
 			borderColor="#7c3aed"
 			backgroundColor="#0f0f1f"
@@ -131,23 +151,36 @@ export function ModelPalette(props: {
 			</Show>
 
 			<box flexDirection="column" flexGrow={1}>
-				<For each={rows()}>
-					{(r, i) => (
-						<box
-							height={1}
-							paddingLeft={1}
-							backgroundColor={i() === selected() ? "#3730a3" : "transparent"}
-							flexDirection="row"
-							justifyContent="space-between"
-						>
-							<text fg={i() === selected() ? "#ffffff" : "#cccccc"}>
-								{i() === selected() ? "> " : r.id === props.current ? "* " : "  "}
-								{r.label}
-							</text>
-							<text fg="#666666">{r.provider}</text>
-						</box>
-					)}
+				<box height={1} paddingLeft={1}>
+					<text fg="#555555">{view().start > 0 ? `▲ ${view().start} more` : ""}</text>
+				</box>
+				<For each={view().items}>
+					{(r, i) => {
+						const idx = () => view().start + i();
+						return (
+							<box
+								height={1}
+								paddingLeft={1}
+								backgroundColor={idx() === selected() ? "#3730a3" : "transparent"}
+								flexDirection="row"
+								justifyContent="space-between"
+							>
+								<text fg={idx() === selected() ? "#ffffff" : "#cccccc"}>
+									{idx() === selected() ? "> " : r.id === props.current ? "* " : "  "}
+									{r.label}
+								</text>
+								<text fg="#666666">{r.provider}</text>
+							</box>
+						);
+					}}
 				</For>
+				<box height={1} paddingLeft={1}>
+					<text fg="#555555">
+						{view().start + VISIBLE < view().total
+							? `▼ ${view().total - view().start - VISIBLE} more`
+							: ""}
+					</text>
+				</box>
 				<Show when={!loading() && rows().length === 0}>
 					<box paddingLeft={1}>
 						<text fg="#666666">no matches</text>
@@ -159,6 +192,7 @@ export function ModelPalette(props: {
 			<box paddingLeft={1}>
 				<text fg="#555555">↑/↓ or Ctrl+j/k · Enter to select · Esc to close</text>
 			</box>
+		</box>
 		</box>
 	);
 }

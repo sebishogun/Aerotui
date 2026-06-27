@@ -10,7 +10,7 @@
  * - Message history
  */
 
-import { TextAttributes } from "@opentui/core";
+import { SyntaxStyle, TextAttributes } from "@opentui/core";
 import { useKeyboard } from "@opentui/solid";
 import { For, Show, createEffect, createSignal, onMount } from "solid-js";
 import type { ChatContext } from "../../ai/client";
@@ -72,6 +72,31 @@ type ChatMode = "llm" | AICliTool;
 // Chat Message Component
 // =============================================================================
 
+// One shared syntax style for markdown code highlighting. Created lazily (it needs
+// the render lib up) and cached; `false` means it failed → fall back to plain text.
+let _mdStyle: SyntaxStyle | false | null = null;
+function mdStyle(): SyntaxStyle | undefined {
+	if (_mdStyle === null) {
+		try {
+			_mdStyle = SyntaxStyle.create();
+		} catch {
+			_mdStyle = false;
+		}
+	}
+	return _mdStyle || undefined;
+}
+
+/** Render a string as markdown (bold, headings, tables, code), or plain text if
+ *  the markdown renderer isn't available. */
+function MarkdownText(props: { content: string }) {
+	const style = mdStyle();
+	return (
+		<Show when={style} fallback={<text>{props.content}</text>}>
+			<markdown content={props.content} syntaxStyle={style as SyntaxStyle} />
+		</Show>
+	);
+}
+
 function MessageBubble(props: { message: ChatMessage }) {
 	const isUser = () => props.message.role === "user";
 
@@ -83,8 +108,15 @@ function MessageBubble(props: { message: ChatMessage }) {
 			>
 				{isUser() ? "You" : (props.message.author ?? "Assistant")}
 			</text>
-			<box paddingLeft={2} width="100%" overflow="hidden">
-				<text>{props.message.content}</text>
+			<box paddingLeft={2} width="100%">
+				{/* Render assistant replies as markdown (bold, headings, tables, code);
+				    keep the user's own text literal so their `*`/`#` aren't reformatted. */}
+				<Show
+					when={!isUser()}
+					fallback={<text>{props.message.content}</text>}
+				>
+					<MarkdownText content={props.message.content} />
+				</Show>
 			</box>
 		</box>
 	);
@@ -505,9 +537,10 @@ function MainChatPanel(props: {
 				<Show when={props.chatMode !== "llm"}>
 					<text fg="#555555"> [headless]</text>
 				</Show>
+				<text fg="#ffaa00" attributes={TextAttributes.BOLD}> · WIP</text>
 			</box>
-			<text fg="#888888">
-				Ask about airfoils, aerodynamics, and analysis
+			<text fg="#666666">
+				Experimental — the AI agent integration is a work in progress.
 			</text>
 			<box height={1} />
 
@@ -899,12 +932,13 @@ export function ChatTab() {
 	const modelFor = (tool: AICliTool): string | undefined => agentModels()[tool];
 
 	// Native session continuation for headless agents: once an agent has answered in
-	// this chat (with a given mode+model), the next turn passes --continue so it keeps
-	// the conversation (and autocompacts it) itself. The key resets the session when
-	// the agent or model changes, or a new/cleared chat starts.
+	// this chat, the next turn passes --continue so it keeps the conversation (and
+	// autocompacts it) itself. The key is the AGENT only (not the model) — the agents
+	// keep their session across a model change (verified: `opencode run --continue -m
+	// other` still remembers), so switching models mid-chat preserves awareness. The
+	// session resets only when the agent changes or a new/cleared/loaded chat starts.
 	const [headlessSessionKey, setHeadlessSessionKey] = createSignal<string | null>(null);
-	const sessionKeyFor = (mode: ChatMode): string =>
-		mode === "llm" ? "" : `${mode}:${modelFor(mode) ?? "default"}`;
+	const sessionKeyFor = (mode: ChatMode): string => (mode === "llm" ? "" : mode);
 
 	// Stage tracking for headless mode
 	const [currentStage, setCurrentStage] = createSignal<AICliStage>("idle");
