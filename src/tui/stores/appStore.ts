@@ -290,6 +290,18 @@ export function selectFocusedPanel(): void {
 	setState("selectedPanel", state.focusedPanel);
 }
 
+/**
+ * Move focus to a panel AND lock it in one step — for cross-panel commands.
+ * When a browser/left-panel action kicks off work that lives in another panel
+ * (e.g. VSP "create" opens the create form in the centre), call this so the user
+ * lands engaged in the target panel instead of having to Esc → arrow → Enter.
+ */
+export function focusAndEngagePanel(panel: PanelId): void {
+	if (state.inputMode) return;
+	setState("focusedPanel", panel);
+	setState("selectedPanel", panel);
+}
+
 /** Leave the locked panel, returning to free panel navigation. */
 export function deselectPanel(): void {
 	setState("selectedPanel", null);
