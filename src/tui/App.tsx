@@ -1454,16 +1454,19 @@ export function App() {
 				}
 				break;
 
-			// Panel focus (blocked during input mode and when panel is locked).
-			// cycleFocusLeft/Right no-op while a panel is selected, so h/l fall
-			// through to the locked panel's own handler.
+			// Panel focus. cycleFocusLeft/Right already no-op during input mode and
+			// while a panel is selected (h/l then fall through to the locked panel's
+			// own handler), so we do NOT gate on tabKeyLocal here: that flag only
+			// claims the Tab key, and gating h/l on it stranded you on a focused-but-
+			// unlocked centre panel (e.g. after Esc on the VSP create screen, where
+			// the view keeps tabKeyLocal set while focused — h/l then did nothing).
 			case "h":
 			case "left":
-				if (!key.ctrl && !state.tabKeyLocal) cycleFocusLeft();
+				if (!key.ctrl) cycleFocusLeft();
 				break;
 			case "l":
 			case "right":
-				if (!key.ctrl && !state.tabKeyLocal) cycleFocusRight();
+				if (!key.ctrl) cycleFocusRight();
 				break;
 
 			// Enter locks the focused panel for interaction (lazygit "enter a
