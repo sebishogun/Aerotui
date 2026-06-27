@@ -488,10 +488,12 @@ function GitDiffView(props: { lines: DiffLine[] }) {
 				<text fg="#ff8800" attributes={TextAttributes.BOLD}>
 					Working-tree diff
 				</text>
-				<text fg="#555555">Esc to close · {props.lines.length} lines</text>
+				<text fg="#555555">
+					j/k · ↑/↓ · space/PgDn · g/G scroll · Esc close · {props.lines.length} lines
+				</text>
 				<box height={1} />
 			</box>
-			<scrollbox flexGrow={1}>
+			<scrollbox id="git-diff-scroll" flexGrow={1}>
 				<For each={props.lines}>
 					{(line) => <text fg={line.fg}>{line.text || " "}</text>}
 				</For>
@@ -523,6 +525,25 @@ export function GitTab() {
 		setStatusMessage("Git status refreshed");
 	};
 
+	// Find the live diff scrollbox renderable so the keyboard can drive it (the
+	// scrollbox only scrolls itself on mouse wheel otherwise). scrollTop is in
+	// rows; the setter clamps to the content, so we don't have to.
+	const diffScrollBox = (): { scrollTop: number; scrollHeight: number } | null =>
+		(renderer.root.findDescendantById("git-diff-scroll") as unknown as {
+			scrollTop: number;
+			scrollHeight: number;
+		} | null) ?? null;
+
+	const scrollDiff = (rows: number): void => {
+		const sb = diffScrollBox();
+		if (sb) sb.scrollTop = Math.max(0, sb.scrollTop + rows);
+	};
+
+	const scrollDiffTo = (row: number): void => {
+		const sb = diffScrollBox();
+		if (sb) sb.scrollTop = row === Number.POSITIVE_INFINITY ? sb.scrollHeight : Math.max(0, row);
+	};
+
 	onMount(() => {
 		setHunkInstalled(checkHunkInstalled());
 		refreshStatus();
@@ -542,6 +563,46 @@ export function GitTab() {
 			return;
 
 		if (state.activeTab !== "git") return;
+
+		// When the native diff is open, the keys drive its scroller — so a long
+		// diff is actually readable (before this, `d` showed only the first
+		// screenful and j/k/arrows did nothing, which read as "diff is broken").
+		if (diff()) {
+			const PAGE = 15;
+			switch (key.name) {
+				case "escape":
+				case "d":
+					setDiff(null);
+					setStatusMessage("Closed diff");
+					return;
+				case "j":
+				case "down":
+					scrollDiff(3);
+					return;
+				case "k":
+				case "up":
+					scrollDiff(-3);
+					return;
+				case "space":
+				case "pagedown":
+					scrollDiff(PAGE);
+					return;
+				case "pageup":
+					scrollDiff(-PAGE);
+					return;
+				case "g":
+					// Shift+letter arrives as lowercase + shift, so G == bottom, g == top.
+					scrollDiffTo(key.shift ? Number.POSITIVE_INFINITY : 0);
+					return;
+				case "r": {
+					const out = getGitDiff(workspacePath);
+					setDiff(colorizeDiff(out || "# Working tree clean — nothing to diff"));
+					return;
+				}
+				default:
+					return; // swallow other keys while viewing the diff
+			}
+		}
 
 		switch (key.name) {
 			case "g":
@@ -599,13 +660,7 @@ export function GitTab() {
 					setError("Failed to set git pager");
 				}
 				break;
-
-			case "escape":
-				if (diff()) {
-					setDiff(null);
-					setStatusMessage("Closed diff");
-				}
-				break;
+			// Esc/scroll while the diff is open is handled by the diff branch above.
 		}
 	});
 
