@@ -24,7 +24,7 @@ import {
 	onCleanup,
 } from "solid-js";
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync } from "node:fs";
+import { copyFileSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { VSPService, VSP_TEMP_MODEL_PATH } from "../../integrations/openvsp/service";
@@ -2343,6 +2343,11 @@ export function VSPTab() {
 	const publishSessionModel = (modelPath: string): void => {
 		try {
 			if (modelPath !== VSP_TEMP_MODEL_PATH && existsSync(modelPath)) {
+				// Drop any existing destination entry first so the copy can't FOLLOW a
+				// symlink sitting at the path and write through to an arbitrary file
+				// (CWE-59). The session dir is user-private now, so this is belt-and-
+				// braces, but it keeps the write unconditionally safe.
+				rmSync(VSP_TEMP_MODEL_PATH, { force: true });
 				copyFileSync(modelPath, VSP_TEMP_MODEL_PATH);
 			}
 		} catch (err) {

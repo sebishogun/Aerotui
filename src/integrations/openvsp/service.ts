@@ -76,8 +76,18 @@ import type {
 const VSP_PYTHON_SCRIPT_DIR = join(dirname(import.meta.path), "scripts");
 const DEFAULT_TIMEOUT = 60000; // 60 seconds
 
-// Temp file for persisting OpenVSP model between Python subprocess calls
-export const VSP_TEMP_MODEL_PATH = join(tmpdir(), "aerotui-vsp-session.vsp3");
+// Session file for persisting the OpenVSP model between Python subprocess calls.
+// Lives under the user-private ~/.aerotui (created 0700) rather than the shared,
+// world-writable /tmp: a predictable name in /tmp let another local user pre-plant
+// a symlink there and have our writes follow it onto an arbitrary file
+// (CWE-59/CWE-377). The home dir isn't writable by others, so no such planting.
+const VSP_SESSION_DIR = join(homedir(), ".aerotui");
+try {
+	mkdirSync(VSP_SESSION_DIR, { recursive: true, mode: 0o700 });
+} catch {
+	/* dir already exists or can't be created; writers surface their own errors */
+}
+export const VSP_TEMP_MODEL_PATH = join(VSP_SESSION_DIR, "aerotui-vsp-session.vsp3");
 
 // =============================================================================
 // Service Status
