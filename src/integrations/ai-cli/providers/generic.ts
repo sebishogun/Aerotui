@@ -17,7 +17,7 @@ import type {
 } from "../types";
 import { getAgent } from "../agents";
 import { checkTool, getInstallCommand } from "../checker";
-import { serializeContextForPrompt, setupSystemWideMCP } from "../context";
+import { serializeContextForPrompt, setupSystemWideMCP, stripAnsi } from "../context";
 
 export class GenericCliAgentProvider implements AICliProvider {
 	readonly tool: AICliTool;
@@ -123,7 +123,7 @@ export class GenericCliAgentProvider implements AICliProvider {
 					while (true) {
 						const { done, value } = await reader.read();
 						if (done) break;
-						const text = decoder.decode(value, { stream: true });
+						const text = stripAnsi(decoder.decode(value, { stream: true }));
 						// stderr is usually progress/log noise; only surface stdout as content.
 						if (isErr) continue;
 						if (!responded) {

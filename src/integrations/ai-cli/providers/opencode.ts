@@ -21,6 +21,7 @@ import {
 	serializeContextForPrompt,
 	cleanupContextFile,
 	setupSystemWideMCP,
+	stripAnsi,
 } from "../context";
 
 // =============================================================================
@@ -177,7 +178,7 @@ export class OpenCodeProvider implements AICliProvider {
 						const { done, value } = await reader.read();
 						if (done) break;
 
-						const text = decoder.decode(value, { stream: true });
+						const text = stripAnsi(decoder.decode(value, { stream: true }));
 						fullResponse += text;
 
 						// Detect stage changes
@@ -200,7 +201,7 @@ export class OpenCodeProvider implements AICliProvider {
 						const { done, value } = await reader.read();
 						if (done) break;
 
-						const text = decoder.decode(value, { stream: true });
+						const text = stripAnsi(decoder.decode(value, { stream: true }));
 						// Only emit if it looks like content
 						if (!text.startsWith("[") && !text.includes("Loading")) {
 							callbacks.onToken?.(text);
