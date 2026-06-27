@@ -63,6 +63,7 @@ import {
 } from "../../integrations/ai-cli";
 import { getChatHistoryDB, type ChatSession } from "../../core/chat-history-db";
 import { generateChatName } from "../../core/chat-auto-namer";
+import { spawn as nodeSpawn, spawnSync as nodeSpawnSync } from "node:child_process";
 
 // =============================================================================
 // Types
@@ -1356,17 +1357,21 @@ export function ChatTab() {
 		const cmd = AGENTS[tool].command;
 		const cmdArgs = AGENTS[tool].interactiveArgs(modelFor(tool), effortFor(tool));
 
-		// Try $TERMINAL env var first (user's preferred terminal)
+		// Try $TERMINAL env var first (user's preferred terminal).
+		// Spawn DETACHED (new session) + unref so the terminal is fully independent
+		// of AeroTUI — a non-detached Bun.spawn keeps the child in our TTY/session,
+		// which kills the agent (and can corrupt our renderer) right after launch.
+		// This mirrors the proven GUI-launch idiom used for ParaView/OpenVSP.
 		const defaultTerminal = process.env.TERMINAL;
 		if (defaultTerminal) {
 			try {
 				// xdg-terminal-exec: just pass command directly, no -- needed
-				Bun.spawn([defaultTerminal, cmd, ...cmdArgs], {
+				const child = nodeSpawn(defaultTerminal, [cmd, ...cmdArgs], {
 					cwd,
-					stdin: "ignore",
-					stdout: "ignore",
-					stderr: "ignore",
+					detached: true,
+					stdio: "ignore",
 				});
+				child.unref();
 				setStatusMessage(`Launched ${getToolDisplayName(tool)} in ${cwd}`);
 				return;
 			} catch {
@@ -1392,15 +1397,15 @@ export function ChatTab() {
 
 		for (const [terminal, args] of terminalCmds) {
 			try {
-				const which = Bun.spawnSync(["which", terminal]);
-				if (which.exitCode !== 0) continue;
+				const which = nodeSpawnSync("which", [terminal]);
+				if (which.status !== 0) continue;
 
-				Bun.spawn([terminal, ...args], {
+				const child = nodeSpawn(terminal, args, {
 					cwd,
-					stdin: "ignore",
-					stdout: "ignore",
-					stderr: "ignore",
+					detached: true,
+					stdio: "ignore",
 				});
+				child.unref();
 
 				setStatusMessage(`Launched ${getToolDisplayName(tool)} in new terminal`);
 				return;
