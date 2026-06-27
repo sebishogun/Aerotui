@@ -24,7 +24,7 @@ import {
 	onCleanup,
 } from "solid-js";
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { copyFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { VSPService, VSP_TEMP_MODEL_PATH } from "../../integrations/openvsp/service";
@@ -1607,7 +1607,10 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 	const addRib = (): Promise<void> =>
 		run("Adding rib…", async () => {
 			const s = current();
-			if (!s) return;
+			if (!s) {
+				setMsg("Add a structure first (press n — needs a wing from Create · c).");
+				return;
+			}
 			const ribN = s.parts.filter((p) => p.type === "rib").length;
 			const loc = 0.2 + 0.15 * (ribN % 5); // 0.20…0.80 spanwise
 			applyResult(await feaAddPart(s.geomId, s.index, "rib", { location: loc }));
@@ -1618,7 +1621,10 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 	const addSpar = (): Promise<void> =>
 		run("Adding spar…", async () => {
 			const s = current();
-			if (!s) return;
+			if (!s) {
+				setMsg("Add a structure first (press n — needs a wing from Create · c).");
+				return;
+			}
 			const sparN = s.parts.filter((p) => p.type === "spar").length;
 			// Keep spars forward of mid-chord — aft spars cross the thin TE and crash
 			// the OpenVSP mesher.
@@ -1655,7 +1661,10 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 	const meshIt = (): Promise<void> =>
 		run("Meshing… (this can take a few seconds)", async () => {
 			const s = current();
-			if (!s) return;
+			if (!s) {
+				setMsg("Nothing to mesh — add a structure first (press n).");
+				return;
+			}
 			setGpuMesh(null);
 			setSolve(null); // a fresh mesh invalidates any prior solve
 			const r = await feaComputeMesh(s.geomId, s.index);
@@ -1675,7 +1684,10 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 			if (!m) {
 				// Mesh first if the user jumped straight to solve.
 				const s = current();
-				if (!s) return;
+				if (!s) {
+					setMsg("Nothing to solve — add a structure first (press n).");
+					return;
+				}
 				setMsg("Meshing for solve…");
 				const mr = await feaComputeMesh(s.geomId, s.index);
 				if (!mr.success || !mr.data) {
@@ -1720,7 +1732,10 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 			let m = mesh();
 			if (!m) {
 				const st = current();
-				if (!st) return;
+				if (!st) {
+					setMsg("Add a structure first (press n — needs a wing from Create · c).");
+					return;
+				}
 				const mr = await feaComputeMesh(st.geomId, st.index);
 				if (!mr.success || !mr.data) {
 					setMsg(mr.error ?? "mesh failed");
@@ -2321,6 +2336,20 @@ export function VSPTab() {
 		}
 	});
 
+	// Copy a freshly-created .vsp3 onto the shared session model path so the FEA
+	// Structures view (and the GUI-reload) pick it up. The Python-API create path
+	// already writes VSP_TEMP_MODEL_PATH itself; the vspscript path only wrote a
+	// timestamped file, so without this the session model stayed empty.
+	const publishSessionModel = (modelPath: string): void => {
+		try {
+			if (modelPath !== VSP_TEMP_MODEL_PATH && existsSync(modelPath)) {
+				copyFileSync(modelPath, VSP_TEMP_MODEL_PATH);
+			}
+		} catch (err) {
+			setStatusMessage(`Created, but couldn't set session model: ${err}`);
+		}
+	};
+
 	const handleCreateWing = async (params: WingParams) => {
 		setCreating(true);
 		setStatusMessage("Creating wing...");
@@ -2344,6 +2373,7 @@ export function VSPTab() {
 				const outputPath = join(homedir(), ".aerotui", "models", `wing_${Date.now()}.vsp3`);
 				const result = await scriptBridge.createWing(params, outputPath);
 				if (result.success) {
+					publishSessionModel(outputPath);
 					setStatusMessage(`Wing created: ${params.name}`);
 				} else {
 					setStatusMessage(`Error: ${result.error}`);
@@ -2381,6 +2411,7 @@ export function VSPTab() {
 					setStatusMessage(`Error: ${result.error}`);
 					return;
 				}
+				publishSessionModel(outputPath);
 			}
 			setStatusMessage(`Created fuselage: ${params.name}`);
 			setView("model");
@@ -2402,6 +2433,11 @@ export function VSPTab() {
 				const result = await scriptBridge.createDemoModel(demo.type as "glider" | "cessna" | "uav", outputPath);
 
 				if (result.success) {
+					// Publish it as THE session model so the FEA Structures view and the
+					// GUI-reload both see it — vspscript only wrote the timestamped copy,
+					// which left /tmp/aerotui-vsp-session.vsp3 empty and made `f` → `n`
+					// say "create a wing first" even after a model was created.
+					publishSessionModel(outputPath);
 					setStatusMessage(`${demo.name} created! Opening in VSP (press 'f' to zoom-to-fit)`);
 					// Try to open in VSP
 					const s = status();
