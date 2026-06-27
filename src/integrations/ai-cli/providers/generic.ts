@@ -57,7 +57,7 @@ export class GenericCliAgentProvider implements AICliProvider {
 			return { success: false, error: `${this.displayName} is not installed. ${status.error}` };
 		}
 		const agent = getAgent(this.tool);
-		const args = agent.headlessArgs(this.buildPrompt(options), options.model, options.continueSession);
+		const args = agent.headlessArgs(this.buildPrompt(options), options.model, options.continueSession, options.effort);
 		try {
 			const proc = Bun.spawn([agent.command, ...args], {
 				cwd: options.cwd || process.cwd(),
@@ -103,7 +103,7 @@ export class GenericCliAgentProvider implements AICliProvider {
 		}
 
 		const agent = getAgent(this.tool);
-		const args = agent.headlessArgs(this.buildPrompt(options), options.model, options.continueSession);
+		const args = agent.headlessArgs(this.buildPrompt(options), options.model, options.continueSession, options.effort);
 		callbacks.onStageChange?.("thinking");
 		try {
 			const proc = Bun.spawn([agent.command, ...args], {

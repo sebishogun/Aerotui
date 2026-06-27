@@ -88,15 +88,25 @@ export interface AgentMeta {
 	/** parse the list-models stdout into selectable models */
 	parseModels: (stdout: string) => ModelInfo[];
 	/**
+	 * Reasoning-effort / thinking control: the tool's flag + the levels it accepts,
+	 * or null if it has none. Used both for the UI options and to build the arg.
+	 */
+	effort: { flag: string; levels: string[] } | null;
+	/**
 	 * argv (after the binary) to run a single prompt non-interactively. A chosen
 	 * `model` is passed through; when omitted the tool uses ITS OWN configured
 	 * default (never a hardcoded one — that's how we used to land on a junk model).
 	 * `continueSession` adds the agent's "continue last session" flag so the chat
-	 * has native memory across runs.
+	 * has native memory across runs. `effort` sets the thinking/effort level.
 	 */
-	headlessArgs: (prompt: string, model?: string, continueSession?: boolean) => string[];
-	/** argv (after the binary) to launch the interactive TUI, optionally on a model */
-	interactiveArgs: (model?: string) => string[];
+	headlessArgs: (
+		prompt: string,
+		model?: string,
+		continueSession?: boolean,
+		effort?: string,
+	) => string[];
+	/** argv (after the binary) to launch the interactive TUI, optionally on a model + effort */
+	interactiveArgs: (model?: string, effort?: string) => string[];
 }
 
 /**
@@ -118,13 +128,18 @@ export const AGENTS: Record<AICliTool, AgentMeta> = {
 		installCommand: "bun install -g opencode",
 		listModelsArgs: ["models"],
 		parseModels: parseSlashModels,
-		headlessArgs: (prompt, model, cont) => [
+		effort: { flag: "--variant", levels: ["minimal", "low", "medium", "high", "max"] },
+		headlessArgs: (prompt, model, cont, effort) => [
 			"run",
 			...(cont ? ["--continue"] : []),
 			...(model ? ["-m", model] : []),
+			...(effort ? ["--variant", effort] : []),
 			prompt,
 		],
-		interactiveArgs: (model) => (model ? ["-m", model] : []),
+		interactiveArgs: (model, effort) => [
+			...(model ? ["-m", model] : []),
+			...(effort ? ["--variant", effort] : []),
+		],
 	},
 	crush: {
 		tool: "crush",
@@ -140,6 +155,8 @@ export const AGENTS: Record<AICliTool, AgentMeta> = {
 		installCommand: "npm install -g @charmland/crush",
 		listModelsArgs: ["models"],
 		parseModels: parseSlashModels,
+		// Crush has no run-time reasoning-effort flag (it's per-model in its config).
+		effort: null,
 		headlessArgs: (prompt, model, cont) => [
 			"run",
 			...(cont ? ["--continue"] : []),
@@ -162,13 +179,18 @@ export const AGENTS: Record<AICliTool, AgentMeta> = {
 		installCommand: "npm install -g @earendil-works/pi-coding-agent",
 		listModelsArgs: ["--list-models"],
 		parseModels: parsePiModels,
-		headlessArgs: (prompt, model, cont) => [
+		effort: { flag: "--thinking", levels: ["off", "minimal", "low", "medium", "high", "xhigh"] },
+		headlessArgs: (prompt, model, cont, effort) => [
 			"-p",
 			prompt,
 			...(cont ? ["--continue"] : []),
 			...(model ? ["--model", model] : []),
+			...(effort ? ["--thinking", effort] : []),
 		],
-		interactiveArgs: (model) => (model ? ["--model", model] : []),
+		interactiveArgs: (model, effort) => [
+			...(model ? ["--model", model] : []),
+			...(effort ? ["--thinking", effort] : []),
+		],
 	},
 	"claude-code": {
 		tool: "claude-code",
@@ -184,13 +206,18 @@ export const AGENTS: Record<AICliTool, AgentMeta> = {
 		installCommand: "npm install -g @anthropic-ai/claude-code",
 		listModelsArgs: null,
 		parseModels: () => CLAUDE_MODELS,
-		headlessArgs: (prompt, model, cont) => [
+		effort: { flag: "--effort", levels: ["low", "medium", "high", "xhigh", "max"] },
+		headlessArgs: (prompt, model, cont, effort) => [
 			"-p",
 			prompt,
 			...(cont ? ["--continue"] : []),
 			...(model ? ["--model", model] : []),
+			...(effort ? ["--effort", effort] : []),
 		],
-		interactiveArgs: (model) => (model ? ["--model", model] : []),
+		interactiveArgs: (model, effort) => [
+			...(model ? ["--model", model] : []),
+			...(effort ? ["--effort", effort] : []),
+		],
 	},
 };
 

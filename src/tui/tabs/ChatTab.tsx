@@ -27,6 +27,8 @@ import {
 	deselectPanel,
 	openModelPalette,
 	agentModels,
+	agentEfforts,
+	setAgentEffort,
 	setInputMode,
 	setStatusMessage,
 	setTabKeyLocal,
@@ -143,6 +145,7 @@ function ProviderPanel(props: {
 	onInstallTool: (tool: AICliTool) => void;
 	onLaunchTool: (tool: AICliTool) => void;
 	onLaunchInteractive: (tool: AICliTool) => void;
+	onCycleEffort: (tool: AICliTool) => void;
 	onRefresh: () => void;
 	onClear: () => void;
 }) {
@@ -229,6 +232,13 @@ function ProviderPanel(props: {
 				if (section() === "ai-tools") {
 					const tool = props.aiCliTools[props.selectedCliIdx];
 					if (tool?.installed) openModelPalette(tool.tool);
+				}
+				break;
+			case "e":
+				// Cycle the reasoning/thinking effort for the selected agent.
+				if (section() === "ai-tools") {
+					const tool = props.aiCliTools[props.selectedCliIdx];
+					if (tool?.installed) props.onCycleEffort(tool.tool);
 				}
 				break;
 			case "h":
@@ -385,6 +395,12 @@ function ProviderPanel(props: {
 									<text fg="#666666">model: </text>
 									<text fg="#00ff88">{agentModels()[tool().tool] ?? "default (tool's own)"}</text>
 								</box>
+								<Show when={meta().effort}>
+									<box flexDirection="row">
+										<text fg="#666666">thinking: </text>
+										<text fg="#00ff88">{agentEfforts()[tool().tool] ?? "default"}</text>
+									</box>
+								</Show>
 								<text fg="#555555">{meta().homepage}</text>
 								<Show when={!tool().installed}>
 									<text fg="#ffaa00">install: {meta().installCommand}</text>
@@ -403,6 +419,7 @@ function ProviderPanel(props: {
 						<text fg="#00aaff">[o] launch  </text>
 						<text fg="#ffaa00">[h] headless  </text>
 						<text fg="#00ff88">[m] model  </text>
+						<text fg="#bb88ff">[e] effort  </text>
 						<text fg="#555555">[i] install</text>
 					</box>
 				</Show>
@@ -930,6 +947,20 @@ export function ChatTab() {
 	// above the layout and writes it). Undefined → the tool uses ITS OWN configured
 	// default — the fix for landing on a junk model.
 	const modelFor = (tool: AICliTool): string | undefined => agentModels()[tool];
+	const effortFor = (tool: AICliTool): string | undefined => agentEfforts()[tool];
+	// Cycle the reasoning-effort level for an agent through [default, ...its levels].
+	const cycleEffort = (tool: AICliTool): void => {
+		const meta = AGENTS[tool].effort;
+		if (!meta) {
+			setStatusMessage(`${AGENTS[tool].displayName} has no thinking-effort control.`);
+			return;
+		}
+		const opts = [undefined, ...meta.levels];
+		const cur = effortFor(tool);
+		const next = opts[(opts.indexOf(cur) + 1) % opts.length];
+		setAgentEffort(tool, next);
+		setStatusMessage(`${AGENTS[tool].displayName} effort: ${next ?? "default"}`);
+	};
 
 	// Native session continuation for headless agents: once an agent has answered in
 	// this chat, the next turn passes --continue so it keeps the conversation (and
@@ -1117,6 +1148,7 @@ export function ChatTab() {
 						context,
 						model: modelFor(mode),
 						continueSession,
+						effort: effortFor(mode),
 					},
 					{
 						onToken: (token) => {
@@ -1322,7 +1354,7 @@ export function ChatTab() {
 		// Each agent picks up the working directory; we do NOT pass it as a
 		// positional — Crush/pi would read a path arg as a prompt/@file.
 		const cmd = AGENTS[tool].command;
-		const cmdArgs = AGENTS[tool].interactiveArgs(modelFor(tool));
+		const cmdArgs = AGENTS[tool].interactiveArgs(modelFor(tool), effortFor(tool));
 
 		// Try $TERMINAL env var first (user's preferred terminal)
 		const defaultTerminal = process.env.TERMINAL;
@@ -1397,6 +1429,7 @@ export function ChatTab() {
 				onInstallTool={handleInstallTool}
 				onLaunchTool={handleLaunchTool}
 				onLaunchInteractive={handleLaunchInteractive}
+				onCycleEffort={cycleEffort}
 				onRefresh={detectProviders}
 				onClear={clearChat}
 			/>

@@ -1544,7 +1544,9 @@ export function App() {
 				}
 				break;
 			case "e":
-				if (state.selectedAirfoil) {
+				// Only the free-nav export shortcut; when a panel is engaged, `e` is
+				// the panel's own (e.g. the Chat agent's effort cycle).
+				if (state.selectedAirfoil && !state.selectedPanel) {
 					openExport();
 				}
 				break;

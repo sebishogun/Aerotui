@@ -167,3 +167,48 @@ describe("stripAnsi", () => {
 		expect(stripAnsi("Hello **world** | a | b |")).toBe("Hello **world** | a | b |");
 	});
 });
+
+describe("reasoning effort", () => {
+	test("each agent declares the right effort flag + levels (or null for Crush)", () => {
+		expect(getAgent("opencode").effort).toEqual({
+			flag: "--variant",
+			levels: ["minimal", "low", "medium", "high", "max"],
+		});
+		expect(getAgent("pi").effort?.flag).toBe("--thinking");
+		expect(getAgent("pi").effort?.levels).toContain("xhigh");
+		expect(getAgent("claude-code").effort?.flag).toBe("--effort");
+		expect(getAgent("crush").effort).toBeNull();
+	});
+
+	test("effort is appended with the tool's own flag", () => {
+		expect(getAgent("opencode").headlessArgs("p", undefined, false, "high")).toEqual([
+			"run",
+			"--variant",
+			"high",
+			"p",
+		]);
+		expect(getAgent("pi").headlessArgs("p", undefined, false, "xhigh")).toEqual([
+			"-p",
+			"p",
+			"--thinking",
+			"xhigh",
+		]);
+		expect(getAgent("claude-code").headlessArgs("p", undefined, false, "max")).toEqual([
+			"-p",
+			"p",
+			"--effort",
+			"max",
+		]);
+		// Crush ignores effort (no flag)
+		expect(getAgent("crush").headlessArgs("p", undefined, false, "high")).toEqual(["run", "p"]);
+	});
+
+	test("interactiveArgs carries model + effort together", () => {
+		expect(getAgent("opencode").interactiveArgs("openai/gpt-5", "high")).toEqual([
+			"-m",
+			"openai/gpt-5",
+			"--variant",
+			"high",
+		]);
+	});
+});
