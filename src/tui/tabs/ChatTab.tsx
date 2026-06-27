@@ -469,6 +469,12 @@ function MainChatPanel(props: {
 		setInputMode(state.activeTab === "chat" && engaged());
 	});
 
+	// In vim mode a single Esc means "insert → normal" (handled inside VimInput),
+	// so it must NOT also leave the chat — otherwise you can never reach normal
+	// mode. Leaving then needs a quick DOUBLE Esc. Track the last Esc time.
+	let lastEscAt = 0;
+	const DOUBLE_ESC_MS = 500;
+
 	useKeyboard((key) => {
 		// Block when overlays are open (tutorial observes, doesn't block).
 		if (
@@ -490,9 +496,22 @@ function MainChatPanel(props: {
 			return;
 		}
 
-		// Esc exits the input back to free panel navigation (single press).
+		// Esc leaves the input back to free panel navigation. In vim mode the first
+		// Esc is consumed by VimInput (→ normal mode); only a quick second Esc
+		// actually leaves, so vim's Esc stays usable.
 		if (key.name === "escape") {
-			deselectPanel();
+			if (props.vimMode) {
+				const now = Date.now();
+				if (now - lastEscAt < DOUBLE_ESC_MS) {
+					lastEscAt = 0;
+					deselectPanel();
+				} else {
+					lastEscAt = now;
+					setStatusMessage("Normal mode — press Esc again to leave chat");
+				}
+			} else {
+				deselectPanel();
+			}
 			return;
 		}
 
@@ -659,7 +678,7 @@ function MainChatPanel(props: {
 							onSubmit={props.onSend}
 							enabled={engaged()}
 							focused={engaged()}
-							placeholder={engaged() ? "Type your message — Esc to exit" : "Press Enter to type"}
+							placeholder={engaged() ? "i insert · Esc normal · Esc Esc leave" : "Press Enter to type"}
 							isStreaming={props.isStreaming}
 						/>
 					</Show>
