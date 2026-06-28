@@ -6,6 +6,7 @@ import {
 	analyzeAirfoil as analyzeWithNeuralFoil,
 	getNeuralFoil,
 } from "../analysis/neuralfoil/python-bridge";
+import { isNeuralFoilInstalled } from "../integrations/neuralfoil/installer";
 import { NeuralFoilEngine } from "../analysis/neuralfoil/engine";
 import { XfoilWrapper } from "../analysis/xfoil/wrapper";
 import { ensureKulfan } from "./airfoil";
@@ -98,6 +99,16 @@ function getTsNeuralFoil(): NeuralFoilEngine {
 }
 
 /**
+ * Reach for the Python bridge only when the managed venv is installed AND we're
+ * not under the test runner (Bun sets NODE_ENV=test). This keeps the suite
+ * deterministic and subprocess-free even on a dev machine with NeuralFoil
+ * installed, while CI/default users (no venv) take the analytical path for free.
+ */
+function neuralFoilBridgeEnabled(): boolean {
+	return process.env.NODE_ENV !== "test" && isNeuralFoilInstalled();
+}
+
+/**
  * Analyze with NeuralFoil. Prefers the Python bridge (real ML model); if that's
  * unavailable (package missing / startup timeout) it transparently degrades to
  * the pure-TS estimation engine so analysis always returns a result instead of
@@ -119,7 +130,10 @@ async function analyzeWithNeuralFoilEngine(
 		: conditions.alpha;
 	const Re = Array.isArray(conditions.Re) ? conditions.Re[0] : conditions.Re;
 
-	if (pythonNeuralFoilAvailable !== false) {
+	// Only reach for the Python bridge when it's enabled (managed venv installed,
+	// not under the test runner). Otherwise this is a cheap miss — CI, the test
+	// suite, and default users take the analytical path with zero subprocess spawn.
+	if (pythonNeuralFoilAvailable !== false && neuralFoilBridgeEnabled()) {
 		try {
 			const result = await analyzeWithNeuralFoil({
 				kulfan_parameters: airfoil.kulfan,
@@ -300,33 +314,44 @@ export async function generatePolar(
 			throw new Error("Airfoil must have Kulfan parameters for NeuralFoil");
 		}
 
-		try {
-			// Vectorized Python NeuralFoil (real ML model).
-			const nf = await getNeuralFoil();
-			const result = await nf.analyze({
-				kulfan_parameters: airfoil.kulfan,
-				alpha: alphas,
-				Re,
-				model_size: config.modelSize || "large",
-			});
-
-			for (let i = 0; i < alphas.length; i++) {
-				const extractValue = (v: number | number[], idx: number): number =>
-					Array.isArray(v) ? v[idx] : v;
-
-				points.push({
-					alpha: alphas[i],
-					CL: extractValue(result.CL, i),
-					CD: extractValue(result.CD, i),
-					CM: extractValue(result.CM, i),
-					Top_Xtr: extractValue(result.Top_Xtr, i),
-					Bot_Xtr: extractValue(result.Bot_Xtr, i),
-					source: "neuralfoil",
-					analysis_confidence: extractValue(result.analysis_confidence, i),
+		// Only spawn the Python bridge when it's enabled; otherwise go straight to
+		// the pure-TS engine (no subprocess, no timeout) — same gate as the
+		// single-point path so CI/default users/tests stay fast.
+		let bridgeDone = false;
+		if (neuralFoilBridgeEnabled()) {
+			try {
+				// Vectorized Python NeuralFoil (real ML model).
+				const nf = await getNeuralFoil();
+				const result = await nf.analyze({
+					kulfan_parameters: airfoil.kulfan,
+					alpha: alphas,
+					Re,
+					model_size: config.modelSize || "large",
 				});
+
+				for (let i = 0; i < alphas.length; i++) {
+					const extractValue = (v: number | number[], idx: number): number =>
+						Array.isArray(v) ? v[idx] : v;
+
+					points.push({
+						alpha: alphas[i],
+						CL: extractValue(result.CL, i),
+						CD: extractValue(result.CD, i),
+						CM: extractValue(result.CM, i),
+						Top_Xtr: extractValue(result.Top_Xtr, i),
+						Bot_Xtr: extractValue(result.Bot_Xtr, i),
+						source: "neuralfoil",
+						analysis_confidence: extractValue(result.analysis_confidence, i),
+					});
+				}
+				bridgeDone = true;
+			} catch {
+				// Python NeuralFoil unavailable — degrade to the pure-TS engine.
+				bridgeDone = false;
 			}
-		} catch {
-			// Python NeuralFoil unavailable — degrade to the pure-TS engine.
+		}
+		if (!bridgeDone) {
+			points.length = 0;
 			const tsEngine = getTsNeuralFoil();
 			for (const alpha of alphas) {
 				const out = tsEngine.analyzeAirfoil(airfoil, alpha, Re);

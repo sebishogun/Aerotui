@@ -1161,6 +1161,46 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 } else if (command === "doctor") {
 	const { runDoctor } = await import("./doctor");
 	await runDoctor(values.json ?? false);
+} else if (command === "neuralfoil") {
+	// One-command install / status of the real NeuralFoil ML engine.
+	const sub = positionals[1] ?? "status";
+	const {
+		installNeuralFoil,
+		neuralFoilPython,
+		verifyNeuralFoilImport,
+		NEURALFOIL_VENV_DIR,
+	} = await import("../integrations/neuralfoil/installer");
+	if (sub === "install") {
+		console.log("Installing the NeuralFoil ML engine into a managed venv…");
+		const r = installNeuralFoil((line) => console.log(`  ${line}`));
+		if (r.ok) {
+			console.log(`\n✓ NeuralFoil ML installed (${r.python})`);
+			console.log(
+				"  AeroTUI now uses it automatically for the 'neuralfoil' and 'auto' engines.",
+			);
+		} else {
+			console.error(`\n✗ ${r.error}`);
+			process.exit(1);
+		}
+	} else if (sub === "status") {
+		const py = neuralFoilPython();
+		if (py && verifyNeuralFoilImport()) {
+			console.log(`✓ NeuralFoil ML engine installed (${py})`);
+		} else if (py) {
+			console.log("✗ venv present but `import neuralfoil` fails — reinstall:");
+			console.log("  Run 'aerotui neuralfoil install'.");
+		} else {
+			console.log("✗ NeuralFoil ML engine not installed.");
+			console.log("  Run 'aerotui neuralfoil install' for high-fidelity results.");
+			console.log(
+				"  Without it, analysis uses the analytical thin-airfoil estimate.",
+			);
+			console.log(`  (managed venv: ${NEURALFOIL_VENV_DIR})`);
+		}
+	} else {
+		console.error(`Unknown subcommand 'neuralfoil ${sub}'. Use: install | status`);
+		process.exit(1);
+	}
 } else if (command === "vault") {
 	// Vault operations
 	const subCommand = positionals[1];
