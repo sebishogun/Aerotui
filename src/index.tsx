@@ -92,7 +92,11 @@ async function main() {
 	// terminal's mouse reporting so the 3D views (CFD field, VSP model) can be
 	// click-dragged to rotate — see createDragRotate. Cross-platform: any terminal
 	// that reports mouse (kitty, Windows Terminal, WezTerm, xterm, tmux).
-	render(App, { useMouse: true });
+	// Render loop targets hundreds of fps (the diff render is ~0.2 ms and the
+	// in-terminal image painters are separately debounced, so this only makes the
+	// UI smoother — it does NOT busy-spin when idle: OpenTUI is event-driven and
+	// only renders continuously while something requests it (animation/streaming).
+	render(App, { useMouse: true, targetFps: 240 });
 }
 
 /**
