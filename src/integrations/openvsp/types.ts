@@ -91,6 +91,11 @@ export interface VSPAeroPolar {
 	config: VSPAeroConfig;
 	results: VSPAeroResult[];
 	analysisTime: number;
+	/** Populated only when extraction returned no points — explains why. */
+	diagnostics?: {
+		resultNames?: string[];
+		hint?: string;
+	};
 }
 
 // =============================================================================
