@@ -86,6 +86,21 @@ export async function runDoctor(json = false): Promise<void> {
 		for (const d of report.missing) {
 			if (hints[d.name]) console.log(`  ${hints[d.name]}`);
 		}
-		console.log("  NeuralFoil  — `pip install neuralfoil` (optional ML engine)");
+	}
+
+	// NeuralFoil ML engine — one-command install into a managed venv.
+	const { neuralFoilPython, verifyNeuralFoilImport } = await import(
+		"../integrations/neuralfoil/installer"
+	);
+	const nfPy = neuralFoilPython();
+	console.log(`\n${D}NeuralFoil ML engine:${X}`);
+	if (nfPy && verifyNeuralFoilImport()) {
+		console.log(`  ${G}✓${X} installed (${nfPy})`);
+	} else if (nfPy) {
+		console.log(`  ${R}✗${X} venv present but \`import neuralfoil\` fails — reinstall:`);
+		console.log("    `aerotui neuralfoil install`");
+	} else {
+		console.log(`  ${Y}–${X} not installed — analysis uses the analytical thin-airfoil estimate`);
+		console.log("    Install for high-fidelity results: `aerotui neuralfoil install`");
 	}
 }

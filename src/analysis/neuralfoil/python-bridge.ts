@@ -13,10 +13,17 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "path";
 import { type Subprocess, spawn } from "bun";
 import { pythonExecutable } from "../../core/paths";
+import { neuralFoilPython } from "../../integrations/neuralfoil/installer";
 
 // OS temp dir (not hard-coded /tmp) so the bridge works on macOS/Windows too.
 const SOCKET_PATH = join(tmpdir(), "aerotui-neuralfoil.sock");
-const PYTHON = pythonExecutable();
+// Max wait for the Python server to become ready. Generous for a warm start
+// (`aerotui neuralfoil install` pre-compiles the heavy aerosandbox import); if
+// it's exceeded the analysis degrades to the analytical engine, never hangs.
+const STARTUP_TIMEOUT_MS = 20000;
+// Prefer the managed venv (where `aerotui neuralfoil install` puts the real ML
+// engine); fall back to a system python that may have neuralfoil on PATH.
+const PYTHON = (): string => neuralFoilPython() ?? pythonExecutable();
 const SERVER_SCRIPT = resolve(
 	import.meta.dir,
 	"../../../scripts/neuralfoil_server.py",
@@ -57,6 +64,30 @@ export class NeuralFoilSocketClient {
 	private pendingReject: ((error: Error) => void) | null = null;
 
 	async start(): Promise<void> {
+		// Bound the whole startup: if the server's `import neuralfoil` (cold .pyc
+		// compile) stalls or it never says READY, an unbounded `reader.read()` would
+		// FREEZE every analysis forever. Race it with a deadline, then kill + throw
+		// so the caller degrades to the analytical engine instead of hanging.
+		await Promise.race([
+			this._doStart(),
+			new Promise<never>((_, reject) => {
+				setTimeout(() => {
+					try {
+						this.pythonProcess?.kill();
+					} catch {
+						/* already gone */
+					}
+					reject(
+						new Error(
+							`NeuralFoil server not ready within ${STARTUP_TIMEOUT_MS / 1000}s`,
+						),
+					);
+				}, STARTUP_TIMEOUT_MS);
+			}),
+		]);
+	}
+
+	private async _doStart(): Promise<void> {
 		// Clean up old socket
 		if (existsSync(SOCKET_PATH)) {
 			try {
@@ -68,7 +99,7 @@ export class NeuralFoilSocketClient {
 
 		// Start Python server
 		this.pythonProcess = spawn({
-			cmd: [PYTHON, SERVER_SCRIPT, "--socket", SOCKET_PATH],
+			cmd: [PYTHON(), SERVER_SCRIPT, "--socket", SOCKET_PATH],
 			stdout: "pipe",
 			stderr: "ignore",
 		});
@@ -194,7 +225,7 @@ export class NeuralFoilSubprocess {
 
 	async start(): Promise<void> {
 		this.process = spawn({
-			cmd: [PYTHON, "-u", "-c", PYTHON_SUBPROCESS_SERVER],
+			cmd: [PYTHON(), "-u", "-c", PYTHON_SUBPROCESS_SERVER],
 			stdin: "pipe",
 			stdout: "pipe",
 			stderr: "ignore",

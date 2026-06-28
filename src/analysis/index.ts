@@ -45,7 +45,6 @@ import type {
 	Polar,
 	PolarCharacteristics,
 } from "../core/types";
-import { NeuralFoilEngine } from "./neuralfoil/engine";
 import { ensureKulfan } from "../core/airfoil";
 import { getAnalysisCache, type AnalysisCacheKey } from "./cache";
 
@@ -54,12 +53,7 @@ import { getAnalysisCache, type AnalysisCacheKey } from "./cache";
 // =============================================================================
 
 export class AnalysisService {
-	private neuralfoil: NeuralFoilEngine;
 	private cache = getAnalysisCache();
-
-	constructor() {
-		this.neuralfoil = new NeuralFoilEngine("medium");
-	}
 
 	/**
 	 * Analyze airfoil at a single condition
@@ -87,7 +81,6 @@ export class AnalysisService {
 			return cached;
 		}
 
-		// For now, always use NeuralFoil (fast and no dependencies).
 		// Fit Kulfan params from coordinates when missing (UIUC airfoils lack them).
 		const af = ensureKulfan(airfoil);
 		if (!af.kulfan) {
@@ -96,7 +89,12 @@ export class AnalysisService {
 			);
 		}
 
-		const result = this.neuralfoil.analyzeAirfoil(af, alpha, Re);
+		// Route through the engine-aware analyze so a `neuralfoil`/`auto` request
+		// uses the REAL NeuralFoil (Python bridge / managed venv) when installed,
+		// and only degrades to the pure-TS analytical estimate when it isn't — the
+		// service used to hard-wire the analytical engine regardless.
+		const { analyze: routeAnalyze } = await import("../core/polar");
+		const result = await routeAnalyze(af, { alpha, Re, Mach }, config);
 
 		// Cache the result
 		this.cache.set(cacheKey, result);
@@ -105,14 +103,19 @@ export class AnalysisService {
 	}
 
 	/**
-	 * Generate a polar (alpha sweep)
-	 * Individual points are cached for performance
+	 * Generate a polar (alpha sweep).
+	 *
+	 * Routes through the engine-aware `core/polar` generator so an installed
+	 * NeuralFoil venv yields ML-fidelity points (a single vectorised bridge call
+	 * over all alphas), transparently degrading to the pure-TS analytical engine
+	 * when it isn't — and tagging `source` honestly either way.
 	 */
 	async generatePolar(
 		airfoil: Airfoil,
 		alphaRange: { start: number; end: number; step: number },
 		Re: number,
 		Mach = 0,
+		config: AnalysisConfig = {},
 	): Promise<Polar> {
 		// Fit Kulfan params from coordinates when missing (UIUC airfoils lack them).
 		airfoil = ensureKulfan(airfoil);
@@ -122,78 +125,12 @@ export class AnalysisService {
 			);
 		}
 
-		const alphas: number[] = [];
-		for (let a = alphaRange.start; a <= alphaRange.end; a += alphaRange.step) {
-			alphas.push(Math.round(a * 10) / 10); // Round to 1 decimal
-		}
-
-		// Check cache for each alpha point
-		const cachedPoints: (AeroResult | null)[] = [];
-		const uncachedAlphas: number[] = [];
-		const uncachedIndices: number[] = [];
-
-		for (let i = 0; i < alphas.length; i++) {
-			const cacheKey: AnalysisCacheKey = {
-				airfoilId: airfoil.id,
-				alpha: alphas[i],
-				Re,
-				Mach,
-				engine: "neuralfoil",
-			};
-			const cached = this.cache.get(cacheKey);
-			if (cached) {
-				cachedPoints[i] = cached;
-			} else {
-				cachedPoints[i] = null;
-				uncachedAlphas.push(alphas[i]);
-				uncachedIndices.push(i);
-			}
-		}
-
-		// Analyze only uncached points
-		let newPoints: AeroResult[] = [];
-		if (uncachedAlphas.length > 0) {
-			newPoints = this.neuralfoil.analyzeBatch(
-				airfoil.kulfan,
-				uncachedAlphas,
-				Re,
-				Mach,
-			);
-
-			// Cache new results
-			for (let j = 0; j < newPoints.length; j++) {
-				const cacheKey: AnalysisCacheKey = {
-					airfoilId: airfoil.id,
-					alpha: uncachedAlphas[j],
-					Re,
-					Mach,
-					engine: "neuralfoil",
-				};
-				this.cache.set(cacheKey, newPoints[j]);
-			}
-		}
-
-		// Merge cached and new results
-		const points: AeroResult[] = [];
-		let newIdx = 0;
-		for (let i = 0; i < alphas.length; i++) {
-			if (cachedPoints[i] !== null) {
-				points.push(cachedPoints[i]!);
-			} else {
-				points.push(newPoints[newIdx++]);
-			}
-		}
-
-		return {
-			airfoil,
-			Re,
+		const { generatePolar: routePolar } = await import("../core/polar");
+		return routePolar(airfoil, alphaRange, Re, {
+			...config,
 			Mach,
-			Ncrit: 9,
-			points,
-			// this.neuralfoil is the pure-TS analytical engine (no ML model here).
-			source: "analytical",
-			timestamp: new Date(),
-		};
+			engine: config.engine ?? "neuralfoil",
+		});
 	}
 
 	/**

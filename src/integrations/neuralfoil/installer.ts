@@ -1,0 +1,129 @@
+/**
+ * One-command install of the *real* NeuralFoil ML engine into a managed
+ * virtualenv, so users get high-fidelity predictions out of the box instead of
+ * the pure-TS analytical estimate. The bridge prefers this venv automatically.
+ *
+ * Pure spawn-based + a small detection surface; no network or pip is hit unless
+ * `installNeuralFoil()` is called.
+ */
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { findCompatiblePython } from "../openvsp/installer";
+
+const isWin = process.platform === "win32";
+
+/** Managed venv that holds the NeuralFoil install (next to the other app data). */
+export const NEURALFOIL_VENV_DIR = join(homedir(), ".aerotui", "neuralfoil-venv");
+
+/** The venv's python interpreter (platform-correct layout). */
+export function neuralFoilVenvPython(): string {
+	return join(NEURALFOIL_VENV_DIR, isWin ? "Scripts/python.exe" : "bin/python");
+}
+
+/**
+ * The managed venv's python IF the venv exists, else null. This is a cheap
+ * `existsSync` (no subprocess) so it's safe to call on the analysis hot path /
+ * every render — the bridge's own timed startup is what actually verifies the
+ * import, degrading to the analytical engine if the venv is broken.
+ * Cached for the process — installing flips it via {@link clearNeuralFoilCache}.
+ */
+let _cached: string | null | undefined;
+export function neuralFoilPython(): string | null {
+	if (_cached !== undefined) return _cached;
+	const py = neuralFoilVenvPython();
+	_cached = existsSync(py) ? py : null;
+	return _cached;
+}
+
+/** Forget the cached detection (call after an install/uninstall). */
+export function clearNeuralFoilCache(): void {
+	_cached = undefined;
+}
+
+/** Whether the managed NeuralFoil venv is present (cheap, no subprocess). */
+export function isNeuralFoilInstalled(): boolean {
+	return neuralFoilPython() !== null;
+}
+
+/**
+ * Actually run `import neuralfoil` in the venv to confirm it's functional.
+ * Spawns a subprocess (≈0.5s warm) — for `status`/`doctor`, NOT the hot path.
+ */
+export function verifyNeuralFoilImport(): boolean {
+	const py = neuralFoilPython();
+	if (!py) return false;
+	const check = spawnSync(py, ["-c", "import neuralfoil"], {
+		encoding: "utf-8",
+		timeout: 20000,
+	});
+	return check.status === 0;
+}
+
+export interface NeuralFoilInstallResult {
+	ok: boolean;
+	/** the venv python on success */
+	python?: string;
+	error?: string;
+}
+
+/**
+ * Create the managed venv and `pip install neuralfoil`. Synchronous (spawnSync)
+ * so the CLI/installer can stream progress via `onLog`; the pip step can take a
+ * minute as it pulls NeuralFoil + numpy.
+ */
+export function installNeuralFoil(
+	onLog?: (line: string) => void,
+): NeuralFoilInstallResult {
+	const base = findCompatiblePython();
+	if (!base) {
+		return {
+			ok: false,
+			error: "No compatible Python (3.8–3.12) found — install Python first, then retry.",
+		};
+	}
+
+	onLog?.(`Using ${base.path} (${base.source}) to build the venv…`);
+	const venv = spawnSync(base.path, ["-m", "venv", NEURALFOIL_VENV_DIR], {
+		encoding: "utf-8",
+		timeout: 120000,
+	});
+	if (venv.status !== 0) {
+		return {
+			ok: false,
+			error: `Could not create venv: ${(venv.stderr || venv.error || "unknown").toString().slice(-200)}`,
+		};
+	}
+
+	onLog?.("Installing neuralfoil + numpy (downloads ~tens of MB)…");
+	const pip = spawnSync(
+		neuralFoilVenvPython(),
+		["-m", "pip", "install", "--upgrade", "--quiet", "neuralfoil", "numpy"],
+		{ encoding: "utf-8", timeout: 600000 },
+	);
+	if (pip.status !== 0) {
+		return {
+			ok: false,
+			error: `pip install failed: ${(pip.stderr || pip.error || "unknown").toString().slice(-300)}`,
+		};
+	}
+
+	// Pre-warm: the first `import neuralfoil` compiles the heavy aerosandbox/casadi
+	// bytecode (tens of seconds). Pay it HERE, where the user expects to wait, so
+	// the first real analysis isn't slow (and the bridge's startup timeout isn't
+	// tripped). Best-effort — a failure here doesn't fail the install.
+	onLog?.("Warming up the engine (one-time compile)…");
+	spawnSync(neuralFoilVenvPython(), ["-c", "import neuralfoil, numpy"], {
+		encoding: "utf-8",
+		timeout: 300000,
+	});
+
+	clearNeuralFoilCache();
+	const py = neuralFoilPython();
+	if (!py) {
+		return { ok: false, error: "Installed, but `import neuralfoil` still fails." };
+	}
+	onLog?.("NeuralFoil ML engine installed ✓");
+	return { ok: true, python: py };
+}
