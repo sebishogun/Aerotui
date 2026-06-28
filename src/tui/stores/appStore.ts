@@ -947,8 +947,17 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 
 		setCurrentResult(result);
 		const ld = result.CL / result.CD;
+		// Report the engine that ACTUALLY ran, and call out a NeuralFoil→analytical
+		// degrade so the user knows they got the thin-airfoil estimate, not the ML
+		// model (the headline "NeuralFoil" only runs with the Python bridge).
+		const degradedToAnalytical =
+			(settings.engine === "neuralfoil" || settings.engine === "auto") &&
+			result.source === "analytical";
 		setStatusMessage(
-			`${settings.engine}: CL=${result.CL.toFixed(3)} CD=${result.CD.toFixed(5)} L/D=${ld.toFixed(1)}`,
+			`${analysisSourceLabel(result.source)}: CL=${result.CL.toFixed(3)} CD=${result.CD.toFixed(5)} L/D=${ld.toFixed(1)}` +
+				(degradedToAnalytical
+					? " · NeuralFoil ML unavailable — run `bun run neuralfoil:start` or use XFOIL for higher fidelity"
+					: ""),
 		);
 	} catch (err) {
 		const airfoilName = airfoil?.name ?? "unknown";

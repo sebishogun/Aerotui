@@ -174,9 +174,15 @@ Vim-style command mode for advanced operations.
 
 | Engine | Speed | Fidelity | Notes |
 |--------|-------|----------|-------|
-| **NeuralFoil** | ~1ms | Good | Pure TS, always converges |
+| **NeuralFoil (ML)** | ~1ms | High | The real trained net — **needs the Python bridge** (`bun run neuralfoil:start`) |
+| **Analytical** | <1ms | Approximate | Pure-TS thin-airfoil estimate; always-available fallback when the NeuralFoil bridge is down (tagged `source: "analytical"`) |
 | **XFOIL** | 50-500ms | High | Panel method + viscous BL |
-| **Auto** | - | - | Selects best engine |
+| **Auto** | - | - | Selects best available engine |
+
+> The pure-TS engine is an **analytical (thin-airfoil) approximation**, not the
+> ML model — it's labelled `Analytical` everywhere it's surfaced. The headline
+> "NeuralFoil" fidelity requires the Python bridge; without it, analysis degrades
+> to the analytical estimate and says so.
 
 ---
 

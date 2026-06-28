@@ -38,7 +38,8 @@ const RE_PRESETS = [
 
 const ENGINE_OPTIONS: { label: string; value: EngineType }[] = [
 	{ label: "Auto (fastest for task)", value: "auto" },
-	{ label: "NeuralFoil (ML, fast)", value: "neuralfoil" },
+	{ label: "NeuralFoil (ML — needs Python bridge)", value: "neuralfoil" },
+	{ label: "Analytical (thin-airfoil, instant)", value: "analytical" },
 	{ label: "XFOIL (high-fidelity)", value: "xfoil" },
 ];
 
