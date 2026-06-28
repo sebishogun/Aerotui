@@ -6,6 +6,7 @@
 import { createSignal } from "solid-js";
 import { createStore, unwrap } from "solid-js/store";
 import { getAnalysisService } from "../../analysis";
+import { logError } from "../logger";
 import { XfoilWrapper } from "../../analysis/xfoil/wrapper";
 import { exportAirfoilDat } from "../../core/airfoil";
 import type {
@@ -965,7 +966,7 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 		const errMsg = err instanceof Error ? err.message : String(err);
 
 		// Log full error for debugging
-		console.error("Analysis error:", err);
+		logError("Analysis", err);
 
 		// Provide more specific error context
 		let message = `Analysis failed for ${airfoilName} (${engineName}): ${errMsg}`;
@@ -1242,7 +1243,7 @@ export async function runPolarAnalysis(): Promise<void> {
 				setVaultState("storedPolars", [...vaultState.storedPolars, stored]);
 			} catch (err) {
 				/* auto-save to vault is best-effort — don't interrupt polar generation flow */
-				console.error("Vault auto-save failed:", err);
+				logError("Vault auto-save", err);
 			}
 		}
 	} catch (err) {
@@ -1377,13 +1378,13 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 					setVaultState("storedPolars", [...vaultState.storedPolars, stored]);
 				} catch (err) {
 					/* batch auto-save to vault is best-effort — don't interrupt batch analysis */
-					console.error("Vault batch auto-save failed:", err);
+					logError("Vault batch auto-save", err);
 				}
 			}
 		} catch (err) {
 			failed++;
 			const errMsg = err instanceof Error ? err.message : "Unknown error";
-			console.error(`Batch analysis failed for ${airfoil.name}: ${errMsg}`);
+			logError(`Batch analysis (${airfoil.name})`, errMsg);
 		}
 	}
 
@@ -1628,7 +1629,7 @@ export async function initializeVault(
 
 		return true;
 	} catch (err) {
-		console.error("Failed to initialize vault:", err);
+		logError("Vault init", err);
 		return false;
 	}
 }
@@ -1652,7 +1653,7 @@ export function refreshStoredPolars(): void {
 		setVaultState("storedPolars", polars);
 	} catch (err) {
 		/* vault may not be initialized yet — caller handles empty list gracefully */
-		console.error("Failed to refresh stored polars:", err);
+		logError("Refresh stored polars", err);
 	}
 }
 
@@ -1763,7 +1764,7 @@ export async function togglePolarPin(id: string): Promise<boolean> {
 		return !!updated;
 	} catch (err) {
 		/* toggle pin is non-critical UI operation — return false on failure */
-		console.error("Failed to toggle polar pin:", err);
+		logError("Toggle polar pin", err);
 		return false;
 	}
 }

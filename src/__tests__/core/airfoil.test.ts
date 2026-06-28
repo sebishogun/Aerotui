@@ -681,6 +681,27 @@ describe("Repaneling", () => {
 
 		expect(isValidAirfoil(repaneled)).toBe(true);
 	});
+
+	test("resamples a coordinate-only airfoil (no Kulfan params)", () => {
+		// Strip the Kulfan params so repanel takes the coordinate-interpolation
+		// path (formerly a silent no-op) — e.g. an imported .dat file.
+		const base = generateNACA4("2412");
+		const coordsOnly = { ...base, kulfan: undefined };
+		const repaneled = repanel(coordsOnly, 80);
+
+		expect(repaneled.coordinates!.x.length).not.toBe(base.coordinates!.x.length);
+		expect(repaneled.coordinates!.x.length).toBeGreaterThan(20);
+		expect(isValidAirfoil(repaneled)).toBe(true);
+		// Shape preserved: max thickness within a few percent of the original.
+		const origMaxY = Math.max(...base.coordinates!.y);
+		const newMaxY = Math.max(...repaneled.coordinates!.y);
+		expect(Math.abs(origMaxY - newMaxY) / origMaxY).toBeLessThan(0.1);
+	});
+
+	test("leaves a coordinate-less airfoil untouched", () => {
+		const af = { ...generateNACA4("0012"), kulfan: undefined, coordinates: undefined };
+		expect(repanel(af, 50)).toBe(af);
+	});
 });
 
 // =============================================================================

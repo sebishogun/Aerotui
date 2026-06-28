@@ -153,26 +153,28 @@ server.tool(
 );
 ```
 
-### Adding OpenVSP FFI Function
+### Adding an OpenVSP Operation
 
-1. Find function signature in OpenVSP headers
-2. Add to FFI symbols in `src/integrations/openvsp/ffi.ts`
-3. Create TypeScript wrapper with proper types
-4. Document in `docs/api/openvsp-api.md`
+OpenVSP is driven through its **Python API** via a subprocess bridge
+(`runVSPPythonScript`), not Bun FFI — the bridge is what's installed and tested.
+To add an operation:
+
+1. Find the call in the OpenVSP Python API (`vsp.*`).
+2. Add a TypeScript wrapper in `src/integrations/openvsp/service.ts` (or
+   `fea.ts`) that builds a Python script string and runs it through the bridge.
+3. Read results back by **name** (`FindLatestResultsID` / `GetDoubleResults`),
+   and map the parsed dict into a typed result.
+4. Document in `docs/api/openvsp-api.md`.
 
 ```typescript
-// In ffi.ts symbols
-MyNewFunction: {
-  args: [FFIType.cstring, FFIType.double],
-  returns: FFIType.int,
-},
-
-// Wrapper
-export function myNewFunction(name: string, value: number): number {
-  return safeVSPCall(
-    () => vsp.symbols.MyNewFunction(name, value),
-    'MyNewFunction'
-  );
+export async function myOp(name: string, value: number) {
+  const script = `
+${readModel(modelPath)}
+vsp.MyApiCall("${escapePythonString(name)}", ${Number(value)})
+vsp.Update()
+result["data"] = { "ok": True }
+`;
+  return runVSPPythonScript(script);
 }
 ```
 
