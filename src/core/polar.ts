@@ -355,7 +355,10 @@ export async function generatePolar(
 		Mach: 0,
 		Ncrit: config.modelSize ? 9 : 9,
 		points,
-		source: engine === "auto" ? "neuralfoil" : engine,
+		// Reflect the engine that ACTUALLY ran (the points are tagged honestly),
+		// so a NeuralFoil/auto run that degraded to the analytical fallback isn't
+		// mislabelled as "neuralfoil".
+		source: points[0]?.source ?? (engine === "auto" ? "neuralfoil" : engine),
 		timestamp: new Date(),
 	};
 }
