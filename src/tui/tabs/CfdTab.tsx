@@ -20,7 +20,7 @@ import {
 	type SurfaceField,
 	type TurbulenceModel,
 	TURBULENCE_MODELS,
-	detectOpenFOAM,
+	detectOpenFOAMAsync,
 	extractSurfaceField,
 	extractStreamlines,
 	extractVelocityGlyphs,
@@ -67,6 +67,9 @@ export function CfdTab() {
 	// of letting it wrap mid-word.
 	const condWide = createMemo(() => dims().width * 0.25 >= 34);
 	const [status, setStatus] = createSignal<OpenFOAMStatus | null>(null);
+	// Detecting OpenFOAM cold-spawns two bash shells (~2.5 s); do it async so the
+	// tab paints a loading screen instead of freezing, then clears when done.
+	const [detecting, setDetecting] = createSignal(true);
 	const [alpha, setAlpha] = createSignal(5);
 	const [iterations, setIterations] = createSignal(2000);
 	const [running, setRunning] = createSignal(false);
@@ -133,7 +136,15 @@ export function CfdTab() {
 	// floats above but doesn't intercept, so the drag still lands.
 	const fieldDrag = createDragRotate(setFieldYaw, setFieldPitch);
 
-	onMount(() => setStatus(detectOpenFOAM()));
+	onMount(() => {
+		// Async detection (cached after the first run, so repeat visits are instant).
+		detectOpenFOAMAsync().then((s) => {
+			batch(() => {
+				setStatus(s);
+				setDetecting(false);
+			});
+		});
+	});
 
 	const re = () => state.analysisSettings.Re;
 
@@ -514,10 +525,15 @@ export function CfdTab() {
 				</text>
 				<box height={1} />
 				<Show
-					when={status()?.available}
-					fallback={<text fg="#ff4444">✗ not detected</text>}
+					when={!detecting()}
+					fallback={<text fg="#ffaa00">⏳ detecting…</text>}
 				>
-					<text fg="#00ff88">✓ OpenFOAM {status()!.version}</text>
+					<Show
+						when={status()?.available}
+						fallback={<text fg="#ff4444">✗ not detected</text>}
+					>
+						<text fg="#00ff88">✓ OpenFOAM {status()!.version}</text>
+					</Show>
 				</Show>
 				<box height={1} />
 				<text fg="#888888">Conditions (j/k pick · h/l adjust)</text>
@@ -585,6 +601,24 @@ export function CfdTab() {
 		),
 		main: (
 			<box flexDirection="column" padding={1} height="100%">
+				<Show
+					when={!detecting()}
+					fallback={
+						<box
+							flexGrow={1}
+							flexDirection="column"
+							justifyContent="center"
+							alignItems="center"
+						>
+							<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+								⏳ Loading CFD…
+							</text>
+							<box height={1} />
+							<text fg="#888888">Detecting your OpenFOAM install</text>
+							<text fg="#666666">(first load only — this is cached afterwards)</text>
+						</box>
+					}
+				>
 				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
 					{loadedFoamCase()
 						? `${loadedFoamCase()!.label} (loaded)`
@@ -683,6 +717,7 @@ export function CfdTab() {
 					yaw={fieldYaw}
 					pitch={fieldPitch}
 				/>
+				</Show>
 			</box>
 		),
 		results: (

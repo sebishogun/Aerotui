@@ -220,6 +220,63 @@ export function detectOpenFOAM(): OpenFOAMStatus {
 	return status;
 }
 
+/** Run a bash command and resolve its stdout, never rejecting (async, non-blocking). */
+function runBash(args: string[]): Promise<string> {
+	return new Promise((resolve) => {
+		try {
+			const p = spawn("bash", args);
+			let out = "";
+			p.stdout?.on("data", (d) => {
+				out += d.toString();
+			});
+			p.on("close", () => resolve(out));
+			p.on("error", () => resolve(""));
+		} catch {
+			resolve("");
+		}
+	});
+}
+
+/**
+ * Async twin of {@link detectOpenFOAM}: the two bash probes take ~2.5 s cold, so
+ * running them with spawnSync froze the CFD tab's first render. This runs them
+ * non-blocking (event loop stays free → the tab can paint a loading screen and
+ * stay responsive) and shares the same cache, so later visits are instant.
+ */
+export async function detectOpenFOAMAsync(): Promise<OpenFOAMStatus> {
+	if (cached) return cached;
+	const status: OpenFOAMStatus = {
+		available: false,
+		version: null,
+		bashrc: null,
+		tutorialsDir: null,
+		paraviewAvailable: false,
+	};
+
+	const found = (
+		await runBash(["-lc", `ls -d ${CANDIDATE_GLOBS} 2>/dev/null | head -1`])
+	).trim();
+	if (!found || !existsSync(found)) {
+		cached = status;
+		return status;
+	}
+	status.bashrc = found;
+
+	const probe = await runBash([
+		"-c",
+		`source '${found}' >/dev/null 2>&1; printf '%s\\n%s\\n%s\\n%s' "$WM_PROJECT_VERSION" "$FOAM_TUTORIALS" "$(command -v foamRun)" "$(command -v paraview || command -v paraFoam)"`,
+	]);
+	const [version, tutorials, foamRun, paraview] = probe.split("\n");
+	if (version?.trim() && foamRun?.trim()) {
+		status.available = true;
+		status.version = version.trim();
+		status.tutorialsDir = tutorials?.trim() || null;
+		status.paraviewAvailable = !!paraview?.trim();
+	}
+	cached = status;
+	return status;
+}
+
 /** Reset the cached detection (e.g. after the user installs OpenFOAM). */
 export function resetOpenFOAMCache(): void {
 	cached = null;
