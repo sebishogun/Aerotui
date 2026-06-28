@@ -1562,16 +1562,17 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 	});
 
 	// Re-apply the structure's parts onto the result panel hint as selection moves.
-	const applyResult = (r: PythonScriptResult<FeaStructure>): void => {
+	const applyResult = (r: PythonScriptResult<FeaStructure>): boolean => {
 		if (r.success && r.data) {
 			setStructs((prev) => {
 				const next = [...prev];
 				next[selStruct()] = r.data as FeaStructure;
 				return next;
 			});
-		} else {
-			setMsg(r.error ?? "operation failed");
+			return true;
 		}
+		setMsg(r.error ?? "operation failed");
+		return false;
 	};
 
 	const run = async (label: string, fn: () => Promise<void>): Promise<void> => {
@@ -1589,7 +1590,12 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 
 	const addStructure = (): Promise<void> =>
 		run("Adding structure…", async () => {
-			const gid = geomIds()[0]?.id;
+			// Attach to the WING, not geomIds()[0] (often the fuselage) — ribs/spars
+			// on a fuselage structure segfault OpenVSP's mesher, which is what made
+			// "add rib" silently do nothing. Fall back to the first geom if unnamed.
+			const geoms = geomIds();
+			const wing = geoms.find((g) => /wing/i.test(g.name)) ?? geoms[0];
+			const gid = wing?.id;
 			if (!gid) {
 				setMsg("Create a wing first (Create panel · c).");
 				return;
@@ -1613,9 +1619,10 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 			}
 			const ribN = s.parts.filter((p) => p.type === "rib").length;
 			const loc = 0.2 + 0.15 * (ribN % 5); // 0.20…0.80 spanwise
-			applyResult(await feaAddPart(s.geomId, s.index, "rib", { location: loc }));
-			setSelPart(parts().length - 1);
-			setMsg(`Rib @ ${loc.toFixed(2)} span`);
+			if (applyResult(await feaAddPart(s.geomId, s.index, "rib", { location: loc }))) {
+				setSelPart(parts().length - 1);
+				setMsg(`Rib @ ${loc.toFixed(2)} span`);
+			}
 		});
 
 	const addSpar = (): Promise<void> =>
@@ -1629,9 +1636,10 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 			// Keep spars forward of mid-chord — aft spars cross the thin TE and crash
 			// the OpenVSP mesher.
 			const loc = Math.min(0.42, 0.25 + 0.08 * sparN);
-			applyResult(await feaAddPart(s.geomId, s.index, "spar", { location: loc }));
-			setSelPart(parts().length - 1);
-			setMsg(`Spar @ ${loc.toFixed(2)} chord`);
+			if (applyResult(await feaAddPart(s.geomId, s.index, "spar", { location: loc }))) {
+				setSelPart(parts().length - 1);
+				setMsg(`Spar @ ${loc.toFixed(2)} chord`);
+			}
 		});
 
 	const deleteSelected = (): Promise<void> =>
@@ -1643,9 +1651,10 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 				setMsg("Can't delete the skin part.");
 				return;
 			}
-			applyResult(await feaDeletePart(s.geomId, s.index, p.id));
-			setSelPart((i) => Math.max(0, Math.min(i, parts().length - 1)));
-			setMsg(`Deleted ${p.name}`);
+			if (applyResult(await feaDeletePart(s.geomId, s.index, p.id))) {
+				setSelPart((i) => Math.max(0, Math.min(i, parts().length - 1)));
+				setMsg(`Deleted ${p.name}`);
+			}
 		});
 
 	const nudge = (delta: number): Promise<void> =>
@@ -1654,8 +1663,9 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 			const p = parts()[selPart()];
 			if (!s || !p || p.isSkin || p.relLocation == null) return;
 			const loc = Math.max(0, Math.min(1, p.relLocation + delta));
-			applyResult(await feaSetPartLocation(s.geomId, s.index, p.id, loc));
-			setMsg(`${p.name} → ${loc.toFixed(2)}`);
+			if (applyResult(await feaSetPartLocation(s.geomId, s.index, p.id, loc))) {
+				setMsg(`${p.name} → ${loc.toFixed(2)}`);
+			}
 		});
 
 	const meshIt = (): Promise<void> =>
