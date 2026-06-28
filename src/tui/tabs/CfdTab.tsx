@@ -581,6 +581,28 @@ export function CfdTab() {
 				)
 			: "";
 	});
+	const cdSpark = createMemo(() => {
+		const r = result();
+		return r && r.history.length > 1
+			? renderSparkline(
+					r.history.map((h) => h.Cd),
+					42,
+				)
+			: "";
+	});
+	// Convergence quality: peak-to-peak spread of Cl/Cd over the last fifth of the
+	// run, relative to the mean — small means the coefficients have settled.
+	const convergence = createMemo(() => {
+		const r = result();
+		if (!r || r.history.length < 5) return null;
+		const tail = r.history.slice(-Math.max(3, Math.floor(r.history.length / 5)));
+		const spread = (vals: number[]) => {
+			const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+			const pp = Math.max(...vals) - Math.min(...vals);
+			return Math.abs(mean) > 1e-9 ? pp / Math.abs(mean) : pp;
+		};
+		return { cl: spread(tail.map((h) => h.Cl)), cd: spread(tail.map((h) => h.Cd)) };
+	});
 
 	return {
 		browser: (
@@ -758,6 +780,20 @@ export function CfdTab() {
 									<box height={1} />
 									<text fg="#888888">CL convergence</text>
 									<text fg="#00d0ff">{clSpark()}</text>
+									<text fg="#888888">CD convergence</text>
+									<text fg="#ff9966">{cdSpark()}</text>
+									<Show when={convergence()}>
+										<text
+											fg={
+												(convergence()?.cl ?? 1) < 0.01 && (convergence()?.cd ?? 1) < 0.01
+													? "#00ff88"
+													: "#ffaa00"
+											}
+										>
+											settled (last ⅕): CL ±{((convergence()?.cl ?? 0) * 100).toFixed(2)}% · CD ±
+											{((convergence()?.cd ?? 0) * 100).toFixed(2)}%
+										</text>
+									</Show>
 									<box height={1} />
 									<text fg="#666666">f: pressure field (in-terminal)</text>
 									<text fg="#666666">Shift+S: save run to vault</text>
