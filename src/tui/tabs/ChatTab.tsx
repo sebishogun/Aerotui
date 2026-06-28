@@ -313,6 +313,9 @@ function ProviderPanel(props: {
 			</box>
 			<box height={1} />
 
+			{/* Scroll the (variable-height) provider/agent content so a long agent
+			    description scrolls instead of compressing or overlapping the rows. */}
+			<scrollbox flexGrow={1} flexDirection="column">
 			<Show when={props.detecting}>
 				<text fg="#ffaa00">Detecting...</text>
 			</Show>
@@ -376,7 +379,7 @@ function ProviderPanel(props: {
 					{(tool: () => AICliStatus) => {
 						const meta = () => AGENTS[tool().tool];
 						return (
-							<box flexDirection="column" marginTop={1} paddingLeft={1} border borderColor="#333333">
+							<box flexDirection="column" flexShrink={0} marginTop={1} paddingLeft={1} border borderColor="#333333">
 								<box flexDirection="row" flexShrink={0}>
 									<text fg={getCliColor(tool())} attributes={TextAttributes.BOLD}>
 										{meta().displayName}
@@ -410,30 +413,31 @@ function ProviderPanel(props: {
 						);
 					}}
 				</Show>
-
-				<box height={1} />
-				<Show when={props.installing}>
-					<text fg="#ffaa00">Installing...</text>
-				</Show>
-				<Show when={!props.installing}>
-					<box flexDirection="row" flexShrink={0}>
-						<text fg="#00aaff">[o] launch  </text>
-						<text fg="#ffaa00">[h] headless  </text>
-						<text fg="#00ff88">[m] model  </text>
-						<text fg="#bb88ff">[e] effort  </text>
-						<text fg="#555555">[i] install</text>
-					</box>
-				</Show>
 			</Show>
 
 			<box height={1} />
 			<text fg="#555555">───────────</text>
 			<text fg="#888888">{props.messages.length} messages</text>
+			</scrollbox>
 
-			<box flexGrow={1} />
-			<Show when={isPanelEngaged("browser")} fallback={<text fg="#ffaa00">[Enter] engage panel</text>}>
-				<text fg="#00ff88">[Tab] section · j/k move · [Esc] back</text>
-			</Show>
+			{/* Fixed footer (stays put while the content above scrolls) — the agent
+			    action keys live here so they're always visible, not scrolled away. */}
+			<box flexShrink={0} flexDirection="column">
+				<Show when={!props.detecting && section() === "ai-tools"}>
+					<Show
+						when={!props.installing}
+						fallback={<text fg="#ffaa00">Installing...</text>}
+					>
+						{/* Two compact lines — one wide row overflowed the narrow panel
+						    and the labels overlapped ("headlessmodel"). */}
+						<text fg="#888888">[o]launch [h]headless</text>
+						<text fg="#888888">[m]model [e]effort [i]install</text>
+					</Show>
+				</Show>
+				<Show when={isPanelEngaged("browser")} fallback={<text fg="#ffaa00">[Enter] engage panel</text>}>
+					<text fg="#00ff88">[Tab] section · j/k move · [Esc] back</text>
+				</Show>
+			</box>
 		</box>
 	);
 }
