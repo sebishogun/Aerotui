@@ -61,6 +61,6 @@ export class AeroTUICloudProvider implements AIProvider {
 	}
 
 	private getUnavailableMessage(): string {
-		return "AeroTUI Cloud is not yet available. Please use Anthropic (ANTHROPIC_API_KEY) or a local LLM (Ollama, llama.cpp) instead. See docs for setup.";
+		return "AeroTUI Cloud is in development (no hosted backend yet). Use a local LLM (Ollama, llama.cpp, LM Studio, vLLM) or a cloud API (Google, OpenAI) instead. See docs for setup.";
 	}
 }

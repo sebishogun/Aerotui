@@ -523,6 +523,7 @@ export function CfdTab() {
 				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
 					OpenFOAM CFD
 				</text>
+				<text fg="#ffaa00">(in development)</text>
 				<box height={1} />
 				<Show
 					when={!detecting()}

@@ -1832,9 +1832,12 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 
 	return (
 		<box padding={1} flexDirection="column" flexGrow={1}>
-			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
-				FEA Structures
-			</text>
+			<box flexDirection="row">
+				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+					FEA Structures
+				</text>
+				<text fg="#ffaa00"> · in development</text>
+			</box>
 			<text fg="#666666">
 				n:struct b:rib p:spar h/l:move x:del m:mesh s:solve w:wizard c:material · arrows/drag
 			</text>

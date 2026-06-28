@@ -4,7 +4,7 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { For } from "solid-js";
+import { For, Show } from "solid-js";
 import type { TabId } from "../../core/types";
 import { getPalette } from "../../config/theme";
 import { AEROTUI_VERSION_LABEL } from "../../version";
@@ -18,6 +18,8 @@ interface Tab {
 	id: TabId;
 	label: string;
 	shortcut: string;
+	/** Feature is still in development — shown with a small "dev" badge. */
+	wip?: boolean;
 }
 
 // =============================================================================
@@ -33,9 +35,9 @@ export const TABS: Tab[] = [
 	{ id: "analysis", label: "Analysis", shortcut: "2" },
 	{ id: "design", label: "Design", shortcut: "3" },
 	{ id: "vsp", label: "VSP", shortcut: "4" },
-	{ id: "cfd", label: "CFD", shortcut: "5" },
+	{ id: "cfd", label: "CFD", shortcut: "5", wip: true },
 	{ id: "vault", label: "Vault", shortcut: "6" },
-	{ id: "chat", label: "Chat", shortcut: "7" },
+	{ id: "chat", label: "Chat", shortcut: "7", wip: true },
 	{ id: "git", label: "Git", shortcut: "8" },
 ];
 
@@ -60,6 +62,7 @@ function TabItem(props: TabItemProps) {
 			paddingLeft={1}
 			paddingRight={1}
 			height={1}
+			flexDirection="row"
 		>
 			<text
 				fg={props.active ? palette.primary : palette.muted}
@@ -67,6 +70,11 @@ function TabItem(props: TabItemProps) {
 			>
 				{label}
 			</text>
+			{/* Mark in-development features so users know they aren't release-ready.
+			    Plain ASCII badge — renders identically on kitty/sixel/Windows. */}
+			<Show when={props.tab.wip}>
+				<text fg="#ffaa00"> ·dev</text>
+			</Show>
 		</box>
 	);
 }
