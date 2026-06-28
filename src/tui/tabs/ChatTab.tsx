@@ -296,7 +296,7 @@ function ProviderPanel(props: {
 	return (
 		<box padding={1} flexDirection="column">
 			{/* Section Tabs */}
-			<box flexDirection="row">
+			<box flexDirection="row" flexShrink={0}>
 				<text
 					fg={section() === "providers" ? "#00aaff" : "#555555"}
 					attributes={section() === "providers" ? TextAttributes.BOLD : 0}
@@ -322,7 +322,7 @@ function ProviderPanel(props: {
 				<text fg="#888888">LLM Providers:</text>
 				<For each={props.providers}>
 					{(provider, idx) => (
-						<box flexDirection="row">
+						<box flexDirection="row" flexShrink={0}>
 							<text
 								fg={idx() === props.selectedIdx ? getStatusColor(provider) : "#666666"}
 								attributes={idx() === props.selectedIdx ? TextAttributes.BOLD : 0}
@@ -354,7 +354,7 @@ function ProviderPanel(props: {
 				<text fg="#888888">AI Coding Agents:</text>
 				<For each={props.aiCliTools}>
 					{(tool, idx) => (
-						<box flexDirection="row">
+						<box flexDirection="row" flexShrink={0}>
 							<text
 								fg={idx() === props.selectedCliIdx ? getCliColor(tool) : "#666666"}
 								attributes={idx() === props.selectedCliIdx ? TextAttributes.BOLD : 0}
@@ -377,7 +377,7 @@ function ProviderPanel(props: {
 						const meta = () => AGENTS[tool().tool];
 						return (
 							<box flexDirection="column" marginTop={1} paddingLeft={1} border borderColor="#333333">
-								<box flexDirection="row">
+								<box flexDirection="row" flexShrink={0}>
 									<text fg={getCliColor(tool())} attributes={TextAttributes.BOLD}>
 										{meta().displayName}
 									</text>
@@ -392,12 +392,12 @@ function ProviderPanel(props: {
 								<text fg="#666666" attributes={TextAttributes.BOLD}>How it works</text>
 								<text fg="#777777">{meta().howItWorks}</text>
 								<box height={1} />
-								<box flexDirection="row">
+								<box flexDirection="row" flexShrink={0}>
 									<text fg="#666666">model: </text>
 									<text fg="#00ff88">{agentModels()[tool().tool] ?? "default (tool's own)"}</text>
 								</box>
 								<Show when={meta().effort}>
-									<box flexDirection="row">
+									<box flexDirection="row" flexShrink={0}>
 										<text fg="#666666">thinking: </text>
 										<text fg="#00ff88">{agentEfforts()[tool().tool] ?? "default"}</text>
 									</box>
@@ -416,7 +416,7 @@ function ProviderPanel(props: {
 					<text fg="#ffaa00">Installing...</text>
 				</Show>
 				<Show when={!props.installing}>
-					<box flexDirection="row">
+					<box flexDirection="row" flexShrink={0}>
 						<text fg="#00aaff">[o] launch  </text>
 						<text fg="#ffaa00">[h] headless  </text>
 						<text fg="#00ff88">[m] model  </text>
@@ -564,7 +564,7 @@ function MainChatPanel(props: {
 
 	return (
 		<box flexDirection="column" flexGrow={1} padding={1}>
-			<box flexDirection="row">
+			<box flexDirection="row" flexShrink={0}>
 				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
 					AI Assistant
 				</text>
@@ -630,7 +630,7 @@ function MainChatPanel(props: {
 						{/* Streaming response */}
 						<Show when={props.isStreaming}>
 							<box flexDirection="column" marginBottom={1}>
-								<box flexDirection="row">
+								<box flexDirection="row" flexShrink={0}>
 									<text fg={getModeColor()} attributes={TextAttributes.BOLD}>
 										{getModeDisplay()}
 									</text>
@@ -796,7 +796,7 @@ function ResultsPanel(props: {
 	return (
 		<box padding={1} flexDirection="column">
 			{/* Section Tabs */}
-			<box flexDirection="row">
+			<box flexDirection="row" flexShrink={0}>
 				<text
 					fg={section() === "context" ? "#00aaff" : "#555555"}
 					attributes={section() === "context" ? TextAttributes.BOLD : 0}
