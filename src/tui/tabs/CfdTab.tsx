@@ -57,9 +57,11 @@ import {
 	addPolarToComparison,
 	isAnyOverlayOpen,
 	isPanelEngaged,
+	saveOpenfoamPolarToVault,
 	setStatusMessage,
 	state,
 } from "../stores/appStore";
+import type { AeroResult, Polar } from "../../core/types";
 import { createDragRotate } from "../utils/drag-rotate";
 
 /** viridis-ish colormap matching the GPU shader's 3-stop ramp, for the legend bar. */
@@ -429,6 +431,40 @@ export function CfdTab() {
 			});
 	};
 
+	// Save the current CFD run to the vault as a one-point openfoam polar, so a
+	// minutes-long solve can be kept + compared alongside XFOIL/NeuralFoil polars.
+	const saveResult = () => {
+		const r = result();
+		if (!r) {
+			setStatusMessage("No CFD result to save — run one first (r).");
+			return;
+		}
+		const af = state.selectedAirfoil ?? createAirfoil("NACA 0012");
+		const point: AeroResult = {
+			alpha: alpha(),
+			CL: r.Cl,
+			CD: r.Cd,
+			CM: r.Cm,
+			Top_Xtr: 0,
+			Bot_Xtr: 0,
+			source: "openfoam",
+			converged: r.completed,
+		};
+		const polar: Polar = {
+			airfoil: af,
+			Re: re(),
+			Mach: speed() / 343,
+			Ncrit: 9,
+			points: [point],
+			source: "openfoam",
+			timestamp: new Date(),
+		};
+		void saveOpenfoamPolarToVault(
+			polar,
+			`CFD α=${alpha()}° Re=${re().toExponential(1)} CL=${r.Cl.toFixed(3)} CD=${r.Cd.toFixed(4)}`,
+		);
+	};
+
 	useKeyboard((key) => {
 		if (
 			state.commandModeOpen ||
@@ -473,6 +509,11 @@ export function CfdTab() {
 			} else {
 				setShowGlyphs((v) => !v);
 			}
+			return;
+		}
+		// Shift+S saves the current run to the vault; lowercase s toggles streamlines.
+		if (key.name === "s" && key.shift && !key.ctrl) {
+			saveResult();
 			return;
 		}
 		if (key.name === "s" && !key.ctrl) {
@@ -719,6 +760,7 @@ export function CfdTab() {
 									<text fg="#00d0ff">{clSpark()}</text>
 									<box height={1} />
 									<text fg="#666666">f: pressure field (in-terminal)</text>
+									<text fg="#666666">Shift+S: save run to vault</text>
 								</box>
 							)}
 						</Show>
@@ -784,6 +826,7 @@ export function CfdTab() {
 				<text>r: run point</text>
 				<text>p: polar sweep</text>
 				<Show when={result()}>
+					<text fg="#00ff88">Shift+S: save to vault</text>
 					<text fg="#00d0ff">f: field (surf/flow)</text>
 					<text fg="#00d0ff">Shift+F: p/U/Ma</text>
 					<text fg="#00d0ff">g: glyphs (flow)</text>

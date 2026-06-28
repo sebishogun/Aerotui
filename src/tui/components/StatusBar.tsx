@@ -226,9 +226,15 @@ export function StatusBar(props: StatusBarProps) {
 			{/* Custom message, or hints with the key highlighted (so ':' reads as a
 			    key → command, not '::command'). */}
 			<box flexGrow={1} overflow="hidden" flexDirection="row" paddingLeft={1}>
+				{/* Prefer an explicit prop, else the global status message (transient,
+				    auto-clears after 5 s → reverts to hints). Without this, setStatus
+				    Message feedback was invisible on tabs that don't render it
+				    themselves — e.g. the CFD tab's "saved to vault". */}
 				<Show
-					when={!props.message}
-					fallback={<text fg="#666666">{props.message}</text>}
+					when={!(props.message ?? state.statusMessage)}
+					fallback={
+						<text fg="#666666">{props.message ?? state.statusMessage}</text>
+					}
 				>
 					<For each={hintPairs()}>
 						{(pair, i) => (

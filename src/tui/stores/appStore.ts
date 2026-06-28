@@ -1680,6 +1680,34 @@ export async function savePolarToVault(
 }
 
 /**
+ * Save an externally-built polar (e.g. a CFD/OpenFOAM run) to the vault. Unlike
+ * savePolarToVault it takes the polar directly instead of state.currentPolar,
+ * so a CFD result can be stored without clobbering the analysis polar.
+ */
+export async function saveOpenfoamPolarToVault(
+	polar: Polar,
+	notes = "",
+): Promise<StoredPolar | null> {
+	if (!polar.airfoil?.id) {
+		setError("No airfoil for the CFD result");
+		return null;
+	}
+	if (!vaultState.initialized) {
+		await initializeVault();
+	}
+	try {
+		const vault = getVaultManager();
+		const stored = await vault.storePolar(unwrap(polar), polar.airfoil.id, notes);
+		setVaultState("storedPolars", [...vaultState.storedPolars, stored]);
+		setStatusMessage(`CFD result saved to vault: ${polar.airfoil.name}`);
+		return stored;
+	} catch (err) {
+		setError(err instanceof Error ? err.message : "Failed to save CFD result");
+		return null;
+	}
+}
+
+/**
  * Delete polar from vault
  */
 export async function deletePolarFromVault(id: string): Promise<boolean> {
