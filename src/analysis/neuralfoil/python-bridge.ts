@@ -21,6 +21,9 @@ const SOCKET_PATH = join(tmpdir(), "aerotui-neuralfoil.sock");
 // (`aerotui neuralfoil install` pre-compiles the heavy aerosandbox import); if
 // it's exceeded the analysis degrades to the analytical engine, never hangs.
 const STARTUP_TIMEOUT_MS = 20000;
+// Per-request ceiling. A warm NeuralFoil call is ~2ms (a whole vectorised polar
+// is one request); this only fires if the child wedges, so the caller falls back.
+const REQUEST_TIMEOUT_MS = 15000;
 // Prefer the managed venv (where `aerotui neuralfoil install` puts the real ML
 // engine); fall back to a system python that may have neuralfoil on PATH.
 const PYTHON = (): string => neuralFoilPython() ?? pythonExecutable();
@@ -302,8 +305,27 @@ export class NeuralFoilSubprocess {
 		const request = JSON.stringify({ id, ...input }) + "\n";
 
 		return new Promise((resolve, reject) => {
-			this.pendingRequests.set(id, { resolve, reject });
+			// Bound each request so a wedged child can't freeze analysis forever;
+			// the caller then degrades to the analytical engine.
+			const timer = setTimeout(() => {
+				if (this.pendingRequests.delete(id)) {
+					reject(new Error("NeuralFoil request timed out"));
+				}
+			}, REQUEST_TIMEOUT_MS);
+			this.pendingRequests.set(id, {
+				resolve: (r) => {
+					clearTimeout(timer);
+					resolve(r);
+				},
+				reject: (e) => {
+					clearTimeout(timer);
+					reject(e);
+				},
+			});
 			this.process!.stdin.write(request);
+			// CRITICAL: Bun's stdin FileSink buffers — without flush the request
+			// never reaches Python and the request Promise hangs forever.
+			this.process!.stdin.flush();
 		});
 	}
 
@@ -354,7 +376,14 @@ for line in sys.stdin:
     try:
         request = json.loads(line.strip())
         req_id = request.pop('id', 0)
-        
+
+        # alpha/Re arrive as JSON scalars or lists; aerosandbox needs numpy
+        # (a raw Python list breaks its trig: "can't multiply sequence by float").
+        if 'alpha' in request:
+            request['alpha'] = np.array(request['alpha'], dtype=float)
+        if isinstance(request.get('Re'), list):
+            request['Re'] = np.array(request['Re'], dtype=float)
+
         result = nf.get_aero_from_kulfan_parameters(**request)
         response = {'id': req_id, 'result': convert_result(result)}
         
