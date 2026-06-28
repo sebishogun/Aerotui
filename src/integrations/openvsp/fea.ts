@@ -249,7 +249,7 @@ export async function addPart(
 	const typeNum = FEA_PART_TYPE_NUM[type];
 	const setLoc =
 		params.location !== undefined
-			? `_p = vsp.FindParm(pid, "RelCenterLocation", "FeaPart")\nif _p: vsp.SetParmValUpdate(_p, ${clampNum(params.location, 0, 1)})\n_a = vsp.FindParm(pid, "AbsRelParmFlag", "FeaPart")\nif _a: vsp.SetParmValUpdate(_a, 1)`
+			? `_p = vsp.FindParm(pid, "RelCenterLocation", "FeaPart")\nif _p: vsp.SetParmValUpdate(_p, ${safePartLocation(type, params.location)})\n_a = vsp.FindParm(pid, "AbsRelParmFlag", "FeaPart")\nif _a: vsp.SetParmValUpdate(_a, 1)`
 			: "";
 	const setTheta =
 		params.theta !== undefined
@@ -299,12 +299,17 @@ result["data"] = {
 	return mapStructureResult(res);
 }
 
-/** Move a part along its span/chord (relative 0–1 centre location). */
+/**
+ * Move a part along its span/chord (relative centre location). The location is
+ * clamped to a meshable range for the part kind — spars are capped at
+ * {@link MAX_SPAR_CHORD} so a move toward the trailing edge can't crash the mesher.
+ */
 export async function setPartLocation(
 	geomId: string,
 	structIndex: number,
 	partId: string,
 	location: number,
+	type: FeaPartType,
 	modelPath = VSP_TEMP_MODEL_PATH,
 ): Promise<PythonScriptResult<FeaStructure>> {
 	const gid = escapePythonString(geomId);
@@ -314,7 +319,7 @@ ${readModel(modelPath)}
 ${PART_SERIALISER}
 _p = vsp.FindParm("${pid}", "RelCenterLocation", "FeaPart")
 if _p:
-    vsp.SetParmValUpdate(_p, ${clampNum(location, 0, 1)})
+    vsp.SetParmValUpdate(_p, ${safePartLocation(type, location)})
     _a = vsp.FindParm("${pid}", "AbsRelParmFlag", "FeaPart")
     if _a: vsp.SetParmValUpdate(_a, 1)
 vsp.Update()
@@ -456,4 +461,24 @@ function mapStructuresResult(
 
 function clampNum(v: number, lo: number, hi: number): number {
 	return Math.max(lo, Math.min(hi, v));
+}
+
+/**
+ * Chordwise centre cap for spars. A spar placed at/aft of mid-chord runs into the
+ * thin trailing edge and crashes OpenVSP's mesher ("Can't find point in
+ * LookupPnt"). Capping the location turns that hard crash into a clamp.
+ */
+export const MAX_SPAR_CHORD = 0.45;
+
+/** Spars / poly-spars run chordwise and are subject to the trailing-edge cap. */
+export function isChordwisePart(type: FeaPartType): boolean {
+	return type === "spar" || type === "polyspar";
+}
+
+/**
+ * Clamp a part's relative centre location to a *meshable* range: [0,1] for ribs
+ * etc., but [0, MAX_SPAR_CHORD] for spars so an aft spar can't crash the mesher.
+ */
+export function safePartLocation(type: FeaPartType, location: number): number {
+	return clampNum(location, 0, isChordwisePart(type) ? MAX_SPAR_CHORD : 1);
 }

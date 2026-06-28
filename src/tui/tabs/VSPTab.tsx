@@ -77,6 +77,7 @@ import {
 	feaPartTypeLabel,
 	listGeoms as feaListGeoms,
 	listStructures as feaListStructures,
+	safePartLocation as feaSafePartLocation,
 	setPartLocation as feaSetPartLocation,
 	type FeaMeshResult,
 	type FeaStructure,
@@ -1662,8 +1663,9 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 			const s = current();
 			const p = parts()[selPart()];
 			if (!s || !p || p.isSkin || p.relLocation == null) return;
-			const loc = Math.max(0, Math.min(1, p.relLocation + delta));
-			if (applyResult(await feaSetPartLocation(s.geomId, s.index, p.id, loc))) {
+			// Clamp to the part's meshable range (spars are capped short of the TE).
+			const loc = feaSafePartLocation(p.type, p.relLocation + delta);
+			if (applyResult(await feaSetPartLocation(s.geomId, s.index, p.id, loc, p.type))) {
 				setMsg(`${p.name} → ${loc.toFixed(2)}`);
 			}
 		});

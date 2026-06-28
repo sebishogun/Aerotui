@@ -343,6 +343,12 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 	const geomSteps: string[] = [];
 	if (opts.airfoil?.coordinates) {
 		const { x, y } = opts.airfoil.coordinates;
+		const invalid = validateAirfoilForCfd(x, y);
+		if (invalid) {
+			return Promise.reject(
+				new Error(`Cannot mesh this airfoil for CFD: ${invalid}`),
+			);
+		}
 		const objPath = join(mkdtempSync(join(tmpdir(), "aerotui-foam-")), "airfoil.obj");
 		writeFileSync(objPath, airfoilToObj(x, y));
 		const e = airfoilExtents(x, y);
@@ -511,6 +517,31 @@ export async function runAirfoilPolarCFD(opts: FoamPolarOptions): Promise<Polar>
 		source: "openfoam",
 		timestamp: new Date(),
 	};
+}
+
+/**
+ * Validate that airfoil coordinates can become a meshable CFD triSurface.
+ * Returns a human-readable reason when they can't, else null — so the caller can
+ * fail fast with a clear message instead of crashing blockMesh/snappyHexMesh deep
+ * in the OpenFOAM pipeline on a degenerate profile.
+ */
+export function validateAirfoilForCfd(x: number[], y: number[]): string | null {
+	if (x.length !== y.length) {
+		return `coordinate arrays differ in length (${x.length} x vs ${y.length} y)`;
+	}
+	if (x.length < 8) {
+		return `too few points (${x.length}) to form a surface — need at least 8`;
+	}
+	for (let i = 0; i < x.length; i++) {
+		if (!Number.isFinite(x[i]) || !Number.isFinite(y[i])) {
+			return "coordinates contain non-finite values (NaN/Infinity)";
+		}
+	}
+	const chord = Math.max(...x) - Math.min(...x);
+	const thickness = Math.max(...y) - Math.min(...y);
+	if (chord <= 1e-6) return "zero chord (all x equal) — not a usable profile";
+	if (thickness <= 1e-6) return "zero thickness (all y equal) — not a usable profile";
+	return null;
 }
 
 /** Airfoil coordinates → a triSurface OBJ: the 2D profile swept along span (y). */
