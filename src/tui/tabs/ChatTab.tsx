@@ -279,7 +279,7 @@ function ProviderPanel(props: {
 	const getStatusText = (p: ProviderStatus) => {
 		if (p.type === props.selectedProvider) return "Active";
 		if (p.available) return "Online";
-		if (p.type === "aerotui-cloud") return "Soon";
+		if (p.type === "aerotui-cloud") return "in dev";
 		return "Offline";
 	};
 

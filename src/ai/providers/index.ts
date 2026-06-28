@@ -202,13 +202,15 @@ export async function getProviderStatuses(): Promise<ProviderStatus[]> {
 
 	await Promise.all(checks);
 
-	// Add AeroTUI Cloud (not yet available)
+	// Add AeroTUI Cloud (in development — no hosted backend yet)
 	const cloudAvailable = !!process.env.AEROTUI_CLOUD_API_KEY;
 	statuses.push({
 		type: "aerotui-cloud",
 		available: cloudAvailable,
 		displayName: PROVIDER_DISPLAY_NAMES["aerotui-cloud"],
-		error: cloudAvailable ? undefined : "Not yet available — use Anthropic or local LLM",
+		error: cloudAvailable
+			? undefined
+			: "In development — use a local LLM (Ollama, llama.cpp) or a cloud API (Google, OpenAI) for now",
 	});
 
 	return statuses;
