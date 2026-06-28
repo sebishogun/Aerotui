@@ -21,6 +21,7 @@ import {
 	type TurbulenceModel,
 	TURBULENCE_MODELS,
 	detectOpenFOAMAsync,
+	resetOpenFOAMCache,
 	extractSurfaceField,
 	extractStreamlines,
 	extractVelocityGlyphs,
@@ -29,6 +30,7 @@ import {
 	runAirfoilCFD,
 	runAirfoilPolarCFD,
 } from "../../integrations/openfoam/service";
+import { detectOpenFoamInstallGuide } from "../../integrations/openfoam/install-guide";
 import type { VizMesh } from "../../integrations/openfoam/field-viz";
 import { createAirfoil } from "../../core/airfoil";
 import { renderSparkline } from "../../visualization/ascii-charts";
@@ -70,6 +72,8 @@ export function CfdTab() {
 	// Detecting OpenFOAM cold-spawns two bash shells (~2.5 s); do it async so the
 	// tab paints a loading screen instead of freezing, then clears when done.
 	const [detecting, setDetecting] = createSignal(true);
+	// Platform-specific install steps, shown when no OpenFOAM is detected.
+	const installGuide = detectOpenFoamInstallGuide();
 	const [alpha, setAlpha] = createSignal(5);
 	const [iterations, setIterations] = createSignal(2000);
 	const [running, setRunning] = createSignal(false);
@@ -136,15 +140,24 @@ export function CfdTab() {
 	// floats above but doesn't intercept, so the drag still lands.
 	const fieldDrag = createDragRotate(setFieldYaw, setFieldPitch);
 
-	onMount(() => {
-		// Async detection (cached after the first run, so repeat visits are instant).
+	// Async detection (cached after the first run, so repeat visits are instant).
+	const runDetect = () => {
+		setDetecting(true);
 		detectOpenFOAMAsync().then((s) => {
 			batch(() => {
 				setStatus(s);
 				setDetecting(false);
 			});
 		});
-	});
+	};
+	// Re-detect after the user follows the install steps — drop the cache + re-probe.
+	const recheck = () => {
+		resetOpenFOAMCache();
+		setStatusMessage("Re-checking for OpenFOAM…");
+		runDetect();
+	};
+
+	onMount(runDetect);
 
 	const re = () => state.analysisSettings.Re;
 
@@ -287,7 +300,8 @@ export function CfdTab() {
 	const run = () => {
 		const s = status();
 		if (!s?.available) {
-			setStatusMessage("OpenFOAM not detected — install it (see openfoam.org)");
+			// Not installed yet — `r` re-checks (the panel shows the install steps).
+			recheck();
 			return;
 		}
 		if (running()) return;
@@ -632,19 +646,51 @@ export function CfdTab() {
 						<Show
 							when={result()}
 							fallback={
-								<box flexDirection="column">
-									<text fg="#888888">
-										Press r to run a CFD solve (~1–2 min for 2000 iterations).
-									</text>
-									<text fg="#888888">
-										The live solver log streams in the terminal while it converges.
-									</text>
-									<box height={1} />
-									<text fg="#666666">
-										Higher fidelity than XFOIL/NeuralFoil — resolves separation and
-										stall, at minutes per point instead of milliseconds.
-									</text>
-								</box>
+								<Show
+									when={status()?.available}
+									fallback={
+										<box flexDirection="column">
+											<text fg="#ff8800" attributes={TextAttributes.BOLD}>
+												OpenFOAM not installed
+											</text>
+											<text fg="#888888">
+												CFD needs OpenFOAM. Install for {installGuide.platform}:
+											</text>
+											<box height={1} />
+											<For each={installGuide.steps}>
+												{(s) => (
+													<box flexDirection="column">
+														<text fg="#aaaaaa">{s.label}</text>
+														<Show when={s.cmd}>
+															<text fg="#00d0ff">{"  "}{s.cmd}</text>
+														</Show>
+													</box>
+												)}
+											</For>
+											<box height={1} />
+											<Show when={installGuide.note}>
+												<text fg="#666666">{installGuide.note}</text>
+											</Show>
+											<text fg="#4488ff">{installGuide.url}</text>
+											<box height={1} />
+											<text fg="#555555">Press r to re-check after installing.</text>
+										</box>
+									}
+								>
+									<box flexDirection="column">
+										<text fg="#888888">
+											Press r to run a CFD solve (~1–2 min for 2000 iterations).
+										</text>
+										<text fg="#888888">
+											The live solver log streams in the terminal while it converges.
+										</text>
+										<box height={1} />
+										<text fg="#666666">
+											Higher fidelity than XFOIL/NeuralFoil — resolves separation and
+											stall, at minutes per point instead of milliseconds.
+										</text>
+									</box>
+								</Show>
 							}
 						>
 							{(r: () => FoamResult) => (
