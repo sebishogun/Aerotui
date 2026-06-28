@@ -640,10 +640,19 @@ function MainChatPanel(props: {
 										</text>
 									</Show>
 								</box>
-								<box paddingLeft={2}>
-									<text>
-										{props.streamingResponse || (props.chatMode === "llm" ? "Thinking..." : "")}
-									</text>
+								<box paddingLeft={2} width="100%">
+									{/* Render the live stream as markdown too, so it doesn't show
+									    raw bold/heading/table syntax and then snap when done. */}
+									<Show
+										when={props.streamingResponse}
+										fallback={
+											<text fg="#888888">
+												{props.chatMode === "llm" ? "Thinking..." : ""}
+											</text>
+										}
+									>
+										<MarkdownText content={props.streamingResponse} />
+									</Show>
 								</box>
 							</box>
 						</Show>
