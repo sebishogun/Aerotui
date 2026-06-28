@@ -191,7 +191,11 @@ export class OpenCodeProvider implements AICliProvider {
 				}
 			};
 
-			// Read stderr for progress/errors
+			// Read stderr ONLY to drive the stage indicator. OpenCode's reply comes on
+			// stdout; stderr carries status/progress lines ("> build · gpt-5.5",
+			// "→ Read …", spinners) that are NOT the answer — emitting them as content
+			// polluted the chat message. A genuine failure surfaces via the non-zero
+			// exit code below, so dropping stderr content is safe.
 			const readStderr = async () => {
 				const reader = proc.stderr.getReader();
 				const decoder = new TextDecoder();
@@ -200,12 +204,7 @@ export class OpenCodeProvider implements AICliProvider {
 					while (true) {
 						const { done, value } = await reader.read();
 						if (done) break;
-
-						const text = stripAnsi(decoder.decode(value, { stream: true }));
-						// Only emit if it looks like content
-						if (!text.startsWith("[") && !text.includes("Loading")) {
-							callbacks.onToken?.(text);
-						}
+						detectStage(stripAnsi(decoder.decode(value, { stream: true })));
 					}
 				} catch (err) {
 					// Stream closed
