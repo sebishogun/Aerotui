@@ -36,7 +36,23 @@ import { createAirfoil } from "../../core/airfoil";
 import { renderSparkline } from "../../visualization/ascii-charts";
 import { computeBounds } from "../../visualization/gpu-renderer";
 import { type SceneLayer, KittySceneImage } from "../components/KittySceneImage";
-import { type LoadedFoamCase, loadedFoamCase } from "../stores/cfdViewerStore";
+import {
+	type LoadedFoamCase,
+	loadedFoamCase,
+	// Persisted across tab switches (the tab is recreated on switch).
+	cfdResult as result,
+	setCfdResult as setResult,
+	cfdAlpha as alpha,
+	setCfdAlpha as setAlpha,
+	cfdIterations as iterations,
+	setCfdIterations as setIterations,
+	cfdSpeed as speed,
+	setCfdSpeed as setSpeed,
+	cfdTurbModel as turbModel,
+	setCfdTurbModel as setTurbModel,
+	cfdTurbIntensity as turbIntensity,
+	setCfdTurbIntensity as setTurbIntensity,
+} from "../stores/cfdViewerStore";
 import {
 	addPolarToComparison,
 	isAnyOverlayOpen,
@@ -74,17 +90,11 @@ export function CfdTab() {
 	const [detecting, setDetecting] = createSignal(true);
 	// Platform-specific install steps, shown when no OpenFOAM is detected.
 	const installGuide = detectOpenFoamInstallGuide();
-	const [alpha, setAlpha] = createSignal(5);
-	const [iterations, setIterations] = createSignal(2000);
 	const [running, setRunning] = createSignal(false);
-	const [result, setResult] = createSignal<FoamResult | null>(null);
 
 	// CFD case setup the user can drive (the "what's happening" knobs): freestream
 	// speed (→ Mach), turbulence model, inlet turbulence intensity. j/k selects a
 	// condition in the browser panel, h/l adjusts it.
-	const [speed, setSpeed] = createSignal(50);
-	const [turbModel, setTurbModel] = createSignal<TurbulenceModel>("kOmegaSST");
-	const [turbIntensity, setTurbIntensity] = createSignal(5);
 	const [selectedControl, setSelectedControl] = createSignal(0);
 	const round1 = (n: number) => Math.round(n * 10) / 10;
 	const TURB_MODELS: TurbulenceModel[] = TURBULENCE_MODELS;
