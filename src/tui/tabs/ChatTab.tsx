@@ -91,11 +91,19 @@ function mdStyle(): SyntaxStyle | undefined {
 
 /** Render a string as markdown (bold, headings, tables, code), or plain text if
  *  the markdown renderer isn't available. */
-function MarkdownText(props: { content: string }) {
+function MarkdownText(props: { content: string; streaming?: boolean }) {
 	const style = mdStyle();
 	return (
 		<Show when={style} fallback={<text>{props.content}</text>}>
-			<markdown content={props.content} syntaxStyle={style as SyntaxStyle} />
+			<markdown
+				content={props.content}
+				syntaxStyle={style as SyntaxStyle}
+				// Wrap/shrink tables to the (narrow) chat panel instead of overflowing
+				// it; word-wrap long cells. streaming=true tolerates half-written
+				// tables/markdown while tokens are still arriving.
+				tableOptions={{ widthMode: "full", wrapMode: "word" }}
+				streaming={props.streaming}
+			/>
 		</Show>
 	);
 }
@@ -655,7 +663,7 @@ function MainChatPanel(props: {
 											</text>
 										}
 									>
-										<MarkdownText content={props.streamingResponse} />
+										<MarkdownText content={props.streamingResponse} streaming />
 									</Show>
 								</box>
 							</box>
