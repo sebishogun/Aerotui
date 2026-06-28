@@ -101,9 +101,12 @@ export interface FeaMaterial {
  */
 export const FEA_MATERIALS: FeaMaterial[] = [
 	{ name: "Aluminum 6061-T6", E: 68.9e9, nu: 0.33, rho: 2700, yield: 276e6 },
+	{ name: "Aluminum 7075-T6", E: 71.7e9, nu: 0.33, rho: 2810, yield: 503e6 },
 	{ name: "Steel 4130", E: 205e9, nu: 0.29, rho: 7850, yield: 460e6 },
 	{ name: "Titanium Ti-6Al-4V", E: 113.8e9, nu: 0.342, rho: 4430, yield: 880e6 },
 	{ name: "CFRP (quasi-iso)", E: 70e9, nu: 0.3, rho: 1600, yield: 600e6 },
+	{ name: "GFRP (E-glass/epoxy)", E: 25e9, nu: 0.3, rho: 1900, yield: 250e6 },
+	{ name: "Balsa (grain dir.)", E: 3.2e9, nu: 0.3, rho: 160, yield: 19e6 },
 ];
 
 /**

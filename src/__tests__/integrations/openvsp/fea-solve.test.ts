@@ -69,24 +69,31 @@ describe("applyMaterial", () => {
 1.3e-05
 `;
 	test("overrides the density and elastic data lines with SI values", () => {
-		const steel = FEA_MATERIALS[1];
-		const out = applyMaterial(INP_MAT, steel);
-		expect(out).toContain(`${steel.rho}`);
-		expect(out).toContain(`${steel.nu}`);
+		const mat = FEA_MATERIALS[1];
+		const out = applyMaterial(INP_MAT, mat);
+		expect(out).toContain(`${mat.rho}`);
+		expect(out).toContain(`${mat.nu}`);
 		expect(out).not.toContain("1.4256e+09");
 		expect(out).not.toContain("5.26338");
 		// expansion line is untouched
 		expect(out).toContain("1.3e-05");
 	});
 
-	test("library materials have plausible metal/composite moduli", () => {
+	test("library materials have physically plausible properties", () => {
 		for (const m of FEA_MATERIALS) {
-			expect(m.E).toBeGreaterThan(1e10);
+			// E spans wood (balsa ≈3 GPa) to steel (≈205 GPa).
+			expect(m.E).toBeGreaterThan(1e9);
 			expect(m.E).toBeLessThan(3e11);
 			expect(m.nu).toBeGreaterThan(0);
 			expect(m.nu).toBeLessThan(0.5);
+			expect(m.rho).toBeGreaterThan(0);
 			expect(m.yield).toBeGreaterThan(0);
 		}
+	});
+
+	test("material names are unique", () => {
+		const names = FEA_MATERIALS.map((m) => m.name);
+		expect(new Set(names).size).toBe(names.length);
 	});
 });
 
