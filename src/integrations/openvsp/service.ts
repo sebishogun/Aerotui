@@ -679,54 +679,108 @@ vsp.SetIntAnalysisInput(sweep_name, "AnalysisMethod", [analysis_method], 0)
 # Number of threads
 ${cpuLine}
 
-# Run analysis
+# Run analysis (returns a wrapper results ID; the actual polar lives in named
+# result containers that we look up by NAME, exactly like the Mass_Properties
+# extraction below).
 rid = vsp.ExecAnalysis(sweep_name)
 
-# Get results
 results = []
-num_results = vsp.GetNumResults(rid)
+diagnostics = {}
 
-for i in range(num_results):
-    res_name = vsp.GetResultsName(rid, i)
-    if "VSPAERO_History" in res_name or "VSPAERO_Rotor" in res_name:
-        continue
+# Read a numeric column, tolerating field-name drift across OpenVSP versions
+# (e.g. Alpha vs AoA, CDtot vs CD). Returns [] when none of the candidates exist.
+def _col(res_id, *names):
+    for nm in names:
+        try:
+            if vsp.GetNumData(res_id, nm) > 0:
+                return list(vsp.GetDoubleResults(res_id, nm, 0))
+        except:
+            pass
+    return []
 
-    # Get data arrays
+# Preferred path: the summary polar holds parallel arrays over every sweep point.
+polar_id = vsp.FindLatestResultsID("VSPAERO_Polar")
+if polar_id:
+    alpha_data = _col(polar_id, "Alpha", "AoA")
+    cl_data = _col(polar_id, "CL")
+    cdi_data = _col(polar_id, "CDi")
+    cdtot_data = _col(polar_id, "CDtot", "CD")
+    cy_data = _col(polar_id, "CS", "CY")
+    cmx_data = _col(polar_id, "CMx")
+    cmy_data = _col(polar_id, "CMy")
+    cmz_data = _col(polar_id, "CMz")
+    e_data = _col(polar_id, "E")
+    npts = max(len(cl_data), len(alpha_data))
+    for j in range(npts):
+        def _g(arr):
+            return arr[j] if j < len(arr) else 0
+        results.append({
+            "alpha": _g(alpha_data),
+            "beta": ${safeBeta},
+            "mach": ${safeMach},
+            "CL": _g(cl_data),
+            "CDi": _g(cdi_data),
+            "CDtot": _g(cdtot_data) if cdtot_data else _g(cdi_data),
+            "CY": _g(cy_data),
+            "CMx": _g(cmx_data),
+            "CMy": _g(cmy_data),
+            "CMz": _g(cmz_data),
+            "CFx": 0, "CFy": 0, "CFz": 0,
+            "E": _g(e_data),
+            "converged": True
+        })
+
+# Fallback: no polar container — pull the converged (last) iteration from each
+# per-point VSPAERO_History container instead.
+if not results:
+    nhist = vsp.GetNumResults("VSPAERO_History")
+    for i in range(nhist):
+        hid = vsp.FindResultsID("VSPAERO_History", i)
+        if not hid:
+            continue
+        cl = _col(hid, "CL")
+        if not cl:
+            continue
+        a = _col(hid, "Alpha", "AoA")
+        cdt = _col(hid, "CDtot", "CD")
+        cdi = _col(hid, "CDi")
+        cy = _col(hid, "CS", "CY")
+        cmx = _col(hid, "CMx")
+        cmy = _col(hid, "CMy")
+        cmz = _col(hid, "CMz")
+        e = _col(hid, "E")
+        last = lambda arr, d=0: (arr[-1] if arr else d)
+        results.append({
+            "alpha": last(a),
+            "beta": ${safeBeta},
+            "mach": ${safeMach},
+            "CL": last(cl),
+            "CDi": last(cdi),
+            "CDtot": last(cdt) if cdt else last(cdi),
+            "CY": last(cy),
+            "CMx": last(cmx),
+            "CMy": last(cmy),
+            "CMz": last(cmz),
+            "CFx": 0, "CFy": 0, "CFz": 0,
+            "E": last(e),
+            "converged": True
+        })
+
+# Surface WHY extraction came back empty instead of failing silently, so an
+# unexpected OpenVSP build is diagnosable from the result rather than guesswork.
+if not results:
     try:
-        alpha_data = vsp.GetDoubleResults(rid, "Alpha", i) if i == 0 else []
-        cl_data = vsp.GetDoubleResults(rid, "CL", i) if i == 0 else []
-        cdi_data = vsp.GetDoubleResults(rid, "CDi", i) if i == 0 else []
-        cy_data = vsp.GetDoubleResults(rid, "CY", i) if i == 0 else []
-        cmx_data = vsp.GetDoubleResults(rid, "CMx", i) if i == 0 else []
-        cmy_data = vsp.GetDoubleResults(rid, "CMy", i) if i == 0 else []
-        cmz_data = vsp.GetDoubleResults(rid, "CMz", i) if i == 0 else []
-        e_data = vsp.GetDoubleResults(rid, "E", i) if i == 0 else []
-
-        for j in range(len(alpha_data)):
-            results.append({
-                "alpha": alpha_data[j] if j < len(alpha_data) else 0,
-                "beta": ${safeBeta},
-                "mach": ${safeMach},
-                "CL": cl_data[j] if j < len(cl_data) else 0,
-                "CDi": cdi_data[j] if j < len(cdi_data) else 0,
-                "CY": cy_data[j] if j < len(cy_data) else 0,
-                "CMx": cmx_data[j] if j < len(cmx_data) else 0,
-                "CMy": cmy_data[j] if j < len(cmy_data) else 0,
-                "CMz": cmz_data[j] if j < len(cmz_data) else 0,
-                "CFx": 0,
-                "CFy": 0,
-                "CFz": 0,
-                "E": e_data[j] if j < len(e_data) else 0,
-                "converged": True
-            })
+        diagnostics["resultNames"] = list(vsp.GetAllResultsNames())
     except:
-        pass
+        diagnostics["resultNames"] = []
+    diagnostics["hint"] = "VSPAERO produced no CL data — check that the model has a lifting surface and VSPAERO ran"
 
 elapsed = time.time() - start_time
 
 result["data"] = {
     "config": json.loads("${safeConfigJson}"),
     "results": results,
+    "diagnostics": diagnostics,
     "analysisTime": elapsed
 }
 `;

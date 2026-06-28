@@ -174,6 +174,10 @@ L/D = ${firstResult.CL && cd ? (firstResult.CL / cd).toFixed(2) : "N/A"}
 `);
 	} else {
 		console.log("No results available");
+		if (data.diagnostics?.hint) console.log(`  ${data.diagnostics.hint}`);
+		if (data.diagnostics?.resultNames?.length) {
+			console.log(`  VSPAERO result containers: ${data.diagnostics.resultNames.join(", ")}`);
+		}
 	}
 }
 
