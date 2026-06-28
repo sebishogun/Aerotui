@@ -1688,8 +1688,23 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 			setMsg(`Meshed: ${r.data.nodes.toLocaleString()} nodes · ${r.data.elements.toLocaleString()} elements`);
 		});
 
+	// A structure with only its skin (no ribs/spars) is under-constrained, and
+	// CalculiX's SPOOLES solver crashes on it — guard with a clear message so the
+	// user adds bracing instead of waiting on a doomed solve.
+	const hasBracing = (s: FeaStructure): boolean =>
+		s.parts.some((p) => p.type === "rib" || p.type === "spar");
+
 	const solveIt = (): Promise<void> =>
 		run("Solving (CalculiX)…", async () => {
+			const cur = current();
+			if (!cur) {
+				setMsg("Nothing to solve — add a structure first (press n).");
+				return;
+			}
+			if (!hasBracing(cur)) {
+				setMsg("Add a rib or spar first — a bare skin is under-braced and the solver will crash.");
+				return;
+			}
 			let m = mesh();
 			if (!m) {
 				// Mesh first if the user jumped straight to solve.
@@ -1739,6 +1754,15 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 	// the margin. (The MCP/CLI take an explicit weight; here we use a sensible demo.)
 	const wizardIt = (): Promise<void> =>
 		run("Aero-structural sizing (100 kg · 2.5 g)…", async () => {
+			const cur = current();
+			if (!cur) {
+				setMsg("Add a structure first (press n — needs a wing from Create · c).");
+				return;
+			}
+			if (!hasBracing(cur)) {
+				setMsg("Add a rib or spar first — a bare skin is under-braced and the solver will crash.");
+				return;
+			}
 			let m = mesh();
 			if (!m) {
 				const st = current();
