@@ -6,13 +6,50 @@ All notable changes to AeroTUI are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-06-28
+
+A polish + reliability pass over the in-development features (Chat / CFD /
+FEA), plus a render-performance bump. These features are now functional
+end-to-end and carry an "in development" marker.
+
 ### Added
-- **Programmatic examples (`examples/`).** How to drive AeroTUI from any language
-  via the CLI + `--json`: a README with the JSON contract + operation/concurrency
-  notes, plus a runnable example in **Python, Go, TypeScript, Rust, Java, C, C++
-  and R**. Each does single analysis, polar-to-file and a concurrent multi-config
-  sweep with a work estimate (Python also plots with matplotlib), using only that
-  language's standard tooling. All but R are verified against the CLI.
+- **CFD: save a run to the Vault** (`Shift+S`) as a one-point OpenFOAM polar,
+  to keep + compare alongside XFOIL/NeuralFoil polars.
+- **CFD: platform-aware OpenFOAM install guide** shown when none is detected
+  (Arch/Ubuntu/Fedora/macOS/Windows); `r` re-checks after installing.
+- **CFD: richer convergence** — a CD-convergence sparkline plus a
+  "settled (last ⅕)" CL/CD spread readout (green when converged).
+- **FEA: more materials** — Aluminium 7075-T6, fiberglass (GFRP), balsa.
+- **"In development" markers** on the CFD and Chat tabs and the AeroTUI Cloud
+  provider, so users know what isn't release-ready yet.
+- **Programmatic examples (`examples/`)** for driving AeroTUI from Python, Go,
+  TypeScript, Rust, Java, C, C++ and R via the CLI + `--json`.
+
+### Fixed
+- **Chat**: launch agents detached so OpenCode doesn't crash on `o`; render the
+  streaming reply as markdown and fit tables to the panel; stop OpenCode's
+  stderr status lines (`> build · …`) polluting the message; fix the garbled
+  agent-list rows + make the description scroll with the action keys pinned;
+  vim mode now needs a double-Esc to leave.
+- **VSP FEA**: the structure now attaches to the **wing** (not the fuselage) —
+  the real cause of "add rib does nothing / mesh never completes"; the shared
+  session model is no longer empty after Create; part-add failures surface
+  instead of a fake success; a bare-skin solve is guarded before it crashes
+  CalculiX.
+- **VSP wireframe**: rotation no longer paints solid cyan bars.
+- **CFD**: async OpenFOAM detection + a loading screen (no first-load freeze);
+  the run result and setup persist across tab switches; status-message
+  feedback is now visible.
+- **Git**: the in-terminal diff scrolls with the keyboard (j/k · g/G · PgDn).
+- **Navigation**: cross-panel commands (e.g. VSP Create) auto-engage the centre
+  panel; `h/l` is no longer stuck after `Esc`.
+- **Security**: moved the VSP session model out of world-writable `/tmp`
+  (CWE-59 / CWE-377).
+- Normalized all line endings to LF.
+
+### Changed
+- **Render fps cap raised 30 → 240** (idle stays event-driven, so no CPU cost
+  when nothing is animating).
 
 ## [0.3.2] - 2026-06-20
 
