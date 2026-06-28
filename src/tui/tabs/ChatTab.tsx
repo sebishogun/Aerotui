@@ -11,6 +11,7 @@
  */
 
 import { SyntaxStyle, TextAttributes } from "@opentui/core";
+import { logError } from "../logger";
 import { useKeyboard } from "@opentui/solid";
 import { For, Show, createEffect, createSignal, onMount } from "solid-js";
 import type { ChatContext } from "../../ai/client";
@@ -1037,7 +1038,7 @@ export function ChatTab() {
 			setStoredSessions(sessions);
 		} catch (err) {
 			/* session list load failure is non-fatal — UI shows empty list */
-			console.error("Failed to load stored chat sessions:", err);
+			logError("Load chat sessions", err);
 		}
 	};
 

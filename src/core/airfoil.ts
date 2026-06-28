@@ -11,6 +11,7 @@ import {
 	toAirfoil,
 } from "../data/airfoil-database";
 import { getClassicAirfoils, type SeedAirfoil } from "../data/sqlite/seed";
+import { repanel as repanelCoordinates } from "./geometry";
 import type { Airfoil, AirfoilCoordinates, KulfanParameters } from "./types";
 
 // =============================================================================
@@ -698,8 +699,16 @@ export function repanel(airfoil: Airfoil, nPoints: number): Airfoil {
 		};
 	}
 
-	// If no Kulfan params, interpolate coordinates
-	// TODO: Implement cubic spline interpolation
+	// No Kulfan params (e.g. an imported .dat) — resample the existing contour via
+	// the geometry module's cosine-spaced interpolator instead of silently
+	// returning the airfoil unchanged.
+	if (airfoil.coordinates) {
+		return {
+			...airfoil,
+			coordinates: repanelCoordinates(airfoil.coordinates, nPoints),
+		};
+	}
+
 	return airfoil;
 }
 

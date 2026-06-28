@@ -14,6 +14,7 @@
  */
 
 import { TextAttributes } from "@opentui/core";
+import { logError } from "../logger";
 import { useKeyboard, useRenderer } from "@opentui/solid";
 import {
 	For,
@@ -3133,7 +3134,7 @@ export function DesignTab() {
 				const result = applyModification(current, slider.type, params);
 				current = result.airfoil;
 			} catch (e) {
-				console.error(`Modification ${slider.id} failed:`, e);
+				logError(`Modification ${slider.id}`, e);
 			}
 		}
 
@@ -3210,7 +3211,7 @@ export function DesignTab() {
 			setModifiedAirfoil(result.airfoil);
 			setStatusMessage("Derotated (chord line leveled)");
 		} catch (e) {
-			console.error("Derotate failed:", e);
+			logError("Derotate", e);
 		}
 	};
 

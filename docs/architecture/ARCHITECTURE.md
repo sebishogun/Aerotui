@@ -401,9 +401,9 @@ aerotui/
 │   │   │   ├── wrapper.ts     # Binary wrapper
 │   │   │   └── parser.ts      # Output parsing
 │   │   ├── openvsp/
-│   │   │   ├── ffi.ts         # FFI bindings
-│   │   │   ├── geometry.ts    # Geometry operations
-│   │   │   └── vspaero.ts     # VSPAero interface
+│   │   │   ├── service.ts     # Python-bridge operations (runVSPPythonScript)
+│   │   │   ├── fea.ts         # FEA structures / mesh / solve
+│   │   │   └── installer.ts   # Managed OpenVSP install
 │   │   └── analytical/
 │   │       ├── thin-airfoil.ts
 │   │       └── post-stall.ts
