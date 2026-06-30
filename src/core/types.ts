@@ -533,6 +533,8 @@ export interface AppState {
 	helpOpen: boolean;
 	/** Guide (per-panel educational overview) overlay open */
 	guideOpen: boolean;
+	/** Learn (theory + tool manuals reader) overlay open */
+	learnOpen: boolean;
 	/** Settings panel open */
 	settingsOpen: boolean;
 	/** Export dialog open */

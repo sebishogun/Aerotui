@@ -1,0 +1,428 @@
+/**
+ * Learn / Theory reader — a full-screen, navigable, searchable reference for the
+ * aerospace curriculum + tool manuals (content in src/learn/).
+ *
+ * Layout: nav tree (modules → sections) · content · sources. Keys: j/k move
+ * section · [ / ] previous/next module · g/G ends · Tab cycles code blocks ·
+ * y copies the focused code block to the system clipboard (OSC-52) · / search ·
+ * Esc closes (or leaves search). Equations render as their Unicode fallback for
+ * now; a kitty/sixel image render lands in a follow-up.
+ */
+
+import { TextAttributes } from "@opentui/core";
+import { useKeyboard, useRenderer } from "@opentui/solid";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import { COURSE } from "../../learn/content";
+import { searchCourse, type SearchHit } from "../../learn/search";
+import { copyToClipboard } from "../../learn/clipboard";
+import type { Block, Module, Section, Source, Tone } from "../../learn/types";
+import { closeLearn, setStatusMessage, state } from "../stores/appStore";
+
+// Flat, addressable list of sections for linear j/k navigation.
+interface FlatEntry {
+	module: Module;
+	section: Section;
+	moduleIndex: number;
+	sectionIndex: number;
+	/** True on the first section of a module (renders a module header in nav). */
+	moduleStart: boolean;
+}
+
+const FLAT: FlatEntry[] = COURSE.modules.flatMap((module, moduleIndex) =>
+	module.sections.map((section, sectionIndex) => ({
+		module,
+		section,
+		moduleIndex,
+		sectionIndex,
+		moduleStart: sectionIndex === 0,
+	})),
+);
+
+const TONE_STYLE: Record<Tone, { color: string; icon: string }> = {
+	note: { color: "#4a90d9", icon: "ℹ" },
+	tip: { color: "#22dd77", icon: "➜" },
+	warning: { color: "#ff9030", icon: "⚠" },
+	insight: { color: "#cc88ff", icon: "✦" },
+	history: { color: "#9a8c98", icon: "❧" },
+};
+
+function writeTerminalRaw(renderer: ReturnType<typeof useRenderer>, data: string): void {
+	const internal = renderer as unknown as {
+		realStdoutWrite?: (this: typeof process.stdout, chunk: string, enc?: BufferEncoding) => boolean;
+	};
+	if (typeof internal.realStdoutWrite === "function") {
+		internal.realStdoutWrite.call(process.stdout, data, "utf8");
+		return;
+	}
+	process.stdout.write(data);
+}
+
+function formatSource(s: Source): string {
+	const bits = [s.authors, `“${s.title}”`, s.publisher];
+	if (s.year) bits.push(String(s.year));
+	let out = bits.join(", ");
+	if (s.locator) out += ` (${s.locator})`;
+	return out;
+}
+
+/** Render one content block. `focused` highlights the active code block. */
+function BlockView(props: { block: Block; focused: boolean }) {
+	const b = props.block;
+	switch (b.kind) {
+		case "heading":
+			return (
+				<box marginTop={1}>
+					<text fg={b.level === 3 ? "#66ccff" : "#00d0ff"} attributes={TextAttributes.BOLD}>
+						{b.level === 3 ? "" : "▌ "}
+						{b.text}
+					</text>
+				</box>
+			);
+		case "prose":
+			return (
+				<box marginTop={1}>
+					<text fg="#cfd4dc">{b.text}</text>
+				</box>
+			);
+		case "list":
+			return (
+				<box flexDirection="column" marginTop={1}>
+					<For each={b.items}>
+						{(item, i) => (
+							<box flexDirection="row">
+								<text fg="#00ff88">{b.ordered ? ` ${i() + 1}. ` : " · "}</text>
+								<text fg="#cfd4dc">{item}</text>
+							</box>
+						)}
+					</For>
+				</box>
+			);
+		case "math":
+			return (
+				<box
+					flexDirection="column"
+					marginTop={1}
+					marginLeft={b.display ? 2 : 0}
+					border={b.display ? ["left"] : undefined}
+					borderColor="#2a3550"
+					paddingLeft={b.display ? 2 : 0}
+				>
+					<text fg="#8ad0ff" attributes={TextAttributes.BOLD}>
+						{b.unicode}
+					</text>
+					<Show when={b.caption}>
+						<text fg="#7a8290">{b.caption}</text>
+					</Show>
+				</box>
+			);
+		case "code":
+			return (
+				<box
+					flexDirection="column"
+					marginTop={1}
+					border
+					borderColor={props.focused ? "#00d0ff" : "#334"}
+					paddingLeft={1}
+					paddingRight={1}
+				>
+					<box flexDirection="row">
+						<text fg="#ffaa00">{b.lang}</text>
+						<box flexGrow={1} />
+						<text fg={props.focused ? "#00d0ff" : "#556"}>
+							{props.focused ? "▶ y: copy" : "Tab to focus"}
+						</text>
+					</box>
+					<text fg="#d4d4d4">{b.code}</text>
+					<Show when={b.caption}>
+						<text fg="#7a8290">{b.caption}</text>
+					</Show>
+				</box>
+			);
+		case "ascii":
+			return (
+				<box
+					flexDirection="column"
+					marginTop={1}
+					border
+					borderColor="#2a3550"
+					paddingLeft={1}
+					paddingRight={1}
+				>
+					<For each={b.art.split("\n")}>{(line) => <text fg="#9fd0ff">{line || " "}</text>}</For>
+					<Show when={b.caption}>
+						<text fg="#7a8290">{b.caption}</text>
+					</Show>
+				</box>
+			);
+		case "callout": {
+			const t = TONE_STYLE[b.tone];
+			return (
+				<box marginTop={1} border={["left"]} borderColor={t.color} paddingLeft={1}>
+					<text fg={t.color}>
+						{t.icon} {b.text}
+					</text>
+				</box>
+			);
+		}
+		case "citation":
+			return (
+				<box flexDirection="column" marginTop={1}>
+					<Show when={b.note}>
+						<text fg="#8a93a0">{b.note}</text>
+					</Show>
+					<For each={b.sources}>
+						{(id) => (
+							<Show when={COURSE.sources[id]}>
+								<text fg="#7799bb">— {formatSource(COURSE.sources[id])}</text>
+							</Show>
+						)}
+					</For>
+				</box>
+			);
+	}
+}
+
+export function LearnOverlay() {
+	const renderer = useRenderer();
+	const [cursor, setCursor] = createSignal(0);
+	const [codeIdx, setCodeIdx] = createSignal(0);
+	const [searching, setSearching] = createSignal(false);
+	const [query, setQuery] = createSignal("");
+	const [hitSel, setHitSel] = createSignal(0);
+
+	const entry = createMemo(() => FLAT[Math.max(0, Math.min(FLAT.length - 1, cursor()))]);
+	const codeBlocks = createMemo(() => entry().section.blocks.filter((b) => b.kind === "code"));
+	const cited = createMemo(() => {
+		const ids = new Set<string>();
+		for (const b of entry().section.blocks) if (b.kind === "citation") for (const s of b.sources) ids.add(s);
+		return [...ids].map((id) => COURSE.sources[id]).filter(Boolean) as Source[];
+	});
+	const hits = createMemo<SearchHit[]>(() => (query().trim() ? searchCourse(COURSE, query()) : []));
+
+	const goTo = (moduleId: string, sectionId: string): void => {
+		const idx = FLAT.findIndex((e) => e.module.id === moduleId && e.section.id === sectionId);
+		if (idx >= 0) {
+			setCursor(idx);
+			setCodeIdx(0);
+		}
+	};
+
+	const move = (delta: number): void => {
+		setCursor((c) => Math.max(0, Math.min(FLAT.length - 1, c + delta)));
+		setCodeIdx(0);
+	};
+
+	const jumpModule = (dir: 1 | -1): void => {
+		const m = entry().moduleIndex + dir;
+		const target = FLAT.findIndex((e) => e.moduleIndex === m && e.moduleStart);
+		if (target >= 0) {
+			setCursor(target);
+			setCodeIdx(0);
+		}
+	};
+
+	const copyFocusedCode = async (): Promise<void> => {
+		const blocks = codeBlocks();
+		if (blocks.length === 0) {
+			setStatusMessage("No code/command block in this section to copy");
+			return;
+		}
+		const block = blocks[Math.min(codeIdx(), blocks.length - 1)];
+		if (block.kind !== "code") return;
+		const how = await copyToClipboard(block.code, (d) => writeTerminalRaw(renderer, d));
+		setStatusMessage(`Copied to clipboard (${how}): ${block.code.split("\n")[0].slice(0, 60)}`);
+	};
+
+	useKeyboard((key) => {
+		if (!state.learnOpen) return;
+
+		if (searching()) {
+			if (key.name === "escape") return setSearching(false);
+			if (key.name === "return") {
+				const h = hits()[hitSel()];
+				if (h) {
+					goTo(h.moduleId, h.sectionId);
+					setSearching(false);
+				}
+				return;
+			}
+			if (key.name === "up") return setHitSel((i) => Math.max(0, i - 1));
+			if (key.name === "down") return setHitSel((i) => Math.min(hits().length - 1, i + 1));
+			if (key.name === "backspace") {
+				setQuery((q) => q.slice(0, -1));
+				setHitSel(0);
+				return;
+			}
+			if (key.sequence && key.sequence.length === 1 && !key.ctrl && !key.meta) {
+				setQuery((q) => q + key.sequence);
+				setHitSel(0);
+			}
+			return;
+		}
+
+		switch (key.name) {
+			case "escape":
+			case "q":
+				return closeLearn();
+			case "j":
+			case "down":
+				return move(1);
+			case "k":
+			case "up":
+				return move(-1);
+			case "g":
+				return key.shift ? setCursor(FLAT.length - 1) : setCursor(0);
+			case "tab":
+				return setCodeIdx((i) => (codeBlocks().length ? (i + 1) % codeBlocks().length : 0));
+			case "y":
+				void copyFocusedCode();
+				return;
+		}
+		// Symbol keys arrive primarily via key.name in OpenTUI (key.sequence is a
+		// less reliable fallback) — check both.
+		if (key.name === "[" || key.sequence === "[") return jumpModule(-1);
+		if (key.name === "]" || key.sequence === "]") return jumpModule(1);
+		if (key.name === "/" || key.sequence === "/") {
+			setSearching(true);
+			setQuery("");
+			setHitSel(0);
+		}
+	});
+
+	if (!state.learnOpen) return null;
+
+	return (
+		<box
+			position="absolute"
+			top={1}
+			left={1}
+			right={1}
+			bottom={1}
+			zIndex={300}
+			border
+			borderColor="#00d0ff"
+			backgroundColor="#070710"
+			flexDirection="column"
+		>
+			{/* Header */}
+			<box height={1} flexDirection="row" paddingLeft={2} paddingRight={2}>
+				<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
+					📚 Learn — {COURSE.title}
+				</text>
+				<box flexGrow={1} />
+				<box flexGrow={1} />
+				<text fg="#666666">
+					j/k section · [ ] module · Tab code · y copy · / search · Esc close
+				</text>
+			</box>
+
+			<box flexGrow={1} flexDirection="row" borderColor="#222a3a" border={["top"]}>
+				{/* Left: nav OR search results */}
+				<box width={32} flexDirection="column" paddingLeft={1} paddingRight={1} borderColor="#222a3a" border={["right"]}>
+					<Show
+						when={!searching()}
+						fallback={
+							<box flexDirection="column">
+								<text fg="#00d0ff" attributes={TextAttributes.BOLD}>/{query()}▌</text>
+								<text fg="#555">{hits().length} hits · ↑↓ Enter</text>
+								<box height={1} />
+								<For each={hits()}>
+									{(h, i) => (
+										<box flexDirection="column" marginTop={i() === 0 ? 0 : 1}>
+											<text
+												fg={i() === hitSel() ? "#0a0a1a" : "#cccccc"}
+												bg={i() === hitSel() ? "#00d0ff" : undefined}
+											>
+												{h.sectionTitle}
+											</text>
+											<text fg="#667">{h.moduleTitle}</text>
+										</box>
+									)}
+								</For>
+							</box>
+						}
+					>
+						<scrollbox flexGrow={1}>
+							<box flexDirection="column">
+								<For each={FLAT}>
+									{(e, i) => (
+										<box flexDirection="column">
+											<Show when={e.moduleStart}>
+												<box marginTop={i() === 0 ? 0 : 1}>
+													<text fg="#ffaa00" attributes={TextAttributes.BOLD}>
+														{e.module.title}
+													</text>
+												</box>
+												<Show when={e.module.minutes}>
+													<text fg="#556">
+														{e.module.level} · {e.module.minutes} min
+													</text>
+												</Show>
+											</Show>
+											<text
+												fg={i() === cursor() ? "#0a0a1a" : "#aab2c0"}
+												bg={i() === cursor() ? "#00d0ff" : undefined}
+											>
+												{i() === cursor() ? "› " : "  "}
+												{e.section.title}
+											</text>
+										</box>
+									)}
+								</For>
+							</box>
+						</scrollbox>
+					</Show>
+				</box>
+
+				{/* Center: content */}
+				<box flexGrow={1} flexDirection="column" paddingLeft={2} paddingRight={2}>
+					<box height={1}>
+						<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
+							{entry().section.title}
+						</text>
+					</box>
+					<Show when={entry().section.summary}>
+						<text fg="#7a8290">{entry().section.summary}</text>
+					</Show>
+					<scrollbox flexGrow={1}>
+						<box flexDirection="column" paddingBottom={1}>
+							<For each={entry().section.blocks}>
+								{(block) => {
+									const isFocusedCode =
+										block.kind === "code" &&
+										codeBlocks()[Math.min(codeIdx(), Math.max(0, codeBlocks().length - 1))] === block;
+									return <BlockView block={block} focused={isFocusedCode} />;
+								}}
+							</For>
+						</box>
+					</scrollbox>
+				</box>
+
+				{/* Right: sources for this section */}
+				<box width={34} flexDirection="column" paddingLeft={1} paddingRight={1} borderColor="#222a3a" border={["left"]}>
+					<text fg="#888888" attributes={TextAttributes.BOLD}>
+						SOURCES
+					</text>
+					<box height={1} />
+					<Show
+						when={cited().length > 0}
+						fallback={<text fg="#556">(no citations in this section)</text>}
+					>
+						<For each={cited()}>
+							{(s) => (
+								<box flexDirection="column" marginTop={1}>
+									<text fg="#9ab">{s.authors}{s.year ? ` (${s.year})` : ""}</text>
+									<text fg="#778">{s.title}</text>
+									<text fg="#556">{s.publisher}</text>
+									<Show when={s.url}>
+										<text fg="#46607a">{s.url}</text>
+									</Show>
+								</box>
+							)}
+						</For>
+					</Show>
+				</box>
+			</box>
+		</box>
+	);
+}

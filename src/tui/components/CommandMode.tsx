@@ -939,6 +939,18 @@ const COMMANDS: CommandDef[] = [
 			toggleGuide();
 		},
 	},
+	{
+		name: "learn",
+		aliases: ["theory", "manual", "docs", "curriculum"],
+		description: "Open the Learn reader — aerospace theory + tool manuals (also Shift+L)",
+		usage: ":learn",
+		category: "app",
+		action: async (_, close) => {
+			close();
+			const { openLearn } = await import("../stores/appStore");
+			openLearn();
+		},
+	},
 
 	// Vault commands
 	{

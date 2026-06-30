@@ -1259,7 +1259,7 @@ function DesignToolsPanel(props: {
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
-			state.guideOpen ||
+			state.guideOpen || state.learnOpen ||
 			state.exportOpen
 		)
 			return;
@@ -2439,7 +2439,7 @@ function DesignActionsPanel(props: {
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
-			state.guideOpen ||
+			state.guideOpen || state.learnOpen ||
 			state.exportOpen
 		)
 			return;

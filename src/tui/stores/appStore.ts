@@ -168,6 +168,7 @@ const initialState: AppState = {
 
 	helpOpen: false,
 	guideOpen: false,
+	learnOpen: false,
 	settingsOpen: false,
 	exportOpen: false,
 	pparOpen: false,
@@ -556,6 +557,14 @@ export function closeGuide(): void {
 	setState("guideOpen", false);
 }
 
+export function openLearn(): void {
+	setState("learnOpen", true);
+}
+
+export function closeLearn(): void {
+	setState("learnOpen", false);
+}
+
 export function setLoading(loading: boolean): void {
 	setState("loading", loading);
 }
@@ -891,7 +900,7 @@ export function isAnyOverlayOpen(): boolean {
 	return (
 		state.commandModeOpen ||
 		state.helpOpen ||
-		state.guideOpen ||
+		state.guideOpen || state.learnOpen ||
 		state.settingsOpen ||
 		state.exportOpen ||
 		state.pparOpen ||

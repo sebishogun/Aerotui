@@ -183,7 +183,7 @@ function ProviderPanel(props: {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
-			state.guideOpen ||
+			state.guideOpen || state.learnOpen ||
 			state.exportOpen ||
 			state.modelPaletteOpen
 		)
@@ -494,7 +494,7 @@ function MainChatPanel(props: {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
-			state.guideOpen ||
+			state.guideOpen || state.learnOpen ||
 			state.exportOpen ||
 			state.modelPaletteOpen
 		)
@@ -737,7 +737,7 @@ function ResultsPanel(props: {
 			state.commandModeOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
-			state.guideOpen ||
+			state.guideOpen || state.learnOpen ||
 			state.exportOpen ||
 			state.modelPaletteOpen
 		)

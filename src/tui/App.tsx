@@ -40,6 +40,7 @@ import { PparOverlay } from "./components/PparOverlay";
 import { PointEditorOverlay } from "./components/PointEditorOverlay";
 import { HelpOverlay } from "./components/HelpOverlay";
 import { GuideOverlay } from "./components/GuideOverlay";
+import { LearnOverlay } from "./components/LearnOverlay";
 import { KittyPlotImage } from "./components/KittyPlotImage";
 import { Layout } from "./components/Layout";
 import { SettingsOverlay } from "./components/SettingsOverlay";
@@ -91,6 +92,7 @@ import {
 	state,
 	toggleHelp,
 	toggleGuide,
+	openLearn,
 	toggleShowAllPoints,
 } from "./stores/appStore";
 import { AirfoilsTab } from "./tabs/AirfoilsTab";
@@ -312,7 +314,7 @@ function AnalysisSettingsPanel() {
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
-			state.guideOpen ||
+			state.guideOpen || state.learnOpen ||
 			state.exportOpen
 		) {
 			return;
@@ -790,7 +792,7 @@ function AnalysisTab() {
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
-			state.guideOpen ||
+			state.guideOpen || state.learnOpen ||
 			state.exportOpen
 		) {
 			return;
@@ -1333,7 +1335,7 @@ export function App() {
 			state.pointEditorOpen ||
 			state.pparOpen ||
 			state.helpOpen ||
-			state.guideOpen ||
+			state.guideOpen || state.learnOpen ||
 			state.settingsOpen ||
 			state.exportOpen ||
 			state.globalSearchOpen ||
@@ -1406,6 +1408,13 @@ export function App() {
 		// Help toggle - check sequence for shifted '?' character
 		if (key.sequence === "?") {
 			toggleHelp();
+			return;
+		}
+
+		// Learn (theory + tool manuals reader) — Shift+L, or :learn. Works
+		// everywhere (lowercase 'l' is panel focus, so the reader uses Shift).
+		if (key.sequence === "L") {
+			openLearn();
 			return;
 		}
 
@@ -1670,6 +1679,9 @@ export function App() {
 		}
 		if (state.guideOpen) {
 			return <GuideOverlay />;
+		}
+		if (state.learnOpen) {
+			return <LearnOverlay />;
 		}
 		if (state.settingsOpen) {
 			return <SettingsOverlay />;
