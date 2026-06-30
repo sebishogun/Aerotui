@@ -203,4 +203,32 @@ export const SOURCES: Record<string, Source> = {
 		year: 2009,
 		url: "https://www.nrel.gov/docs/fy09osti/38060.pdf",
 	},
+	holland_ga: {
+		id: "holland_ga",
+		authors: "Holland, J. H.",
+		title: "Adaptation in Natural and Artificial Systems",
+		publisher: "University of Michigan Press",
+		year: 1975,
+	},
+	goldberg_ga: {
+		id: "goldberg_ga",
+		authors: "Goldberg, D. E.",
+		title: "Genetic Algorithms in Search, Optimization, and Machine Learning",
+		publisher: "Addison-Wesley",
+		year: 1989,
+	},
+	wiki_ga: {
+		id: "wiki_ga",
+		authors: "Wikipedia contributors",
+		title: "Genetic algorithm",
+		publisher: "Wikipedia (CC BY-SA 4.0)",
+		url: "https://en.wikipedia.org/wiki/Genetic_algorithm",
+	},
+	wiki_nfl: {
+		id: "wiki_nfl",
+		authors: "Wikipedia contributors",
+		title: "No free lunch in search and optimization",
+		publisher: "Wikipedia (CC BY-SA 4.0)",
+		url: "https://en.wikipedia.org/wiki/No_free_lunch_in_search_and_optimization",
+	},
 };
