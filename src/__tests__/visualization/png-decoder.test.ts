@@ -46,8 +46,14 @@ describe("decodePNG", () => {
 		const src = "/tmp/aerotui-pngdec-src.png";
 		const dst = "/tmp/aerotui-pngdec-mg.png";
 		await Bun.write(src, png);
-		const proc = Bun.spawnSync(["magick", src, "-define", "png:compression-filter=5", dst]);
-		if (proc.exitCode !== 0) return; // magick unavailable — skip
+		// magick may be absent (e.g. CI) — spawnSync throws ENOENT there; skip.
+		let ok = false;
+		try {
+			ok = Bun.spawnSync(["magick", src, "-define", "png:compression-filter=5", dst]).exitCode === 0;
+		} catch {
+			ok = false;
+		}
+		if (!ok) return; // magick unavailable — skip
 		const out = decodePNG(new Uint8Array(await Bun.file(dst).arrayBuffer()));
 		expect(out.width).toBe(w);
 		expect(out.height).toBe(h);
