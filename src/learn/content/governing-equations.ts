@@ -205,6 +205,20 @@ export const GOVERNING_EQUATIONS: Module = {
 					text: "Two flows with the same shape and the same Re are dynamically identical — this is why a wind-tunnel model at matched Re predicts the full-scale aircraft. Re also tells you which physics dominates: at low Re viscosity smooths everything (a fly's world, model airplanes); at high Re inertia wins and thin shear layers, transition and turbulence appear (airliners).",
 				},
 				{
+					kind: "ascii",
+					diagramId: "reynolds",
+					caption: "Same cylinder, two Reynolds numbers. Low Re: viscosity dominates, the flow stays smooth and attached. High Re: inertia dominates, the flow separates into a turbulent (von Kármán) wake.",
+					art: [
+						"   LOW Re  (viscous wins)            HIGH Re  (inertia wins)",
+						"   ----________----                  --------___",
+						"   ------(  O  )------   smooth      --------( O ) ° o ° o   vortex wake",
+						"   ----________----      attached     --------___",
+						"   flow wraps the body cleanly        flow separates -> turbulent wake",
+						"",
+						"   Re = ρ U L / μ = inertia / viscosity",
+					].join("\n"),
+				},
+				{
 					kind: "list",
 					items: [
 						"Re ≈ 10⁵ — model gliders, drones: laminar, fragile, separation bubbles matter most.",

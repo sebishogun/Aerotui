@@ -118,6 +118,20 @@ export const BOUNDARY_LAYER: Module = {
 					text: "Past the suction peak the pressure rises again toward the trailing edge — an adverse pressure gradient that pushes back on the boundary layer. The near-wall fluid, already slowed by friction, can run out of momentum, halt, and reverse. When it does, the flow separates from the surface: the boundary layer leaves the wing, a thick wake forms, pressure drag spikes and lift drops. That is stall.",
 				},
 				{
+					kind: "ascii",
+					diagramId: "separation",
+					caption: "Into a rising pressure the near-wall profile loses momentum, goes inflected, then reverses. Where it reverses is the separation point — the boundary layer lets go and the wing stalls.",
+					art: [
+						"  flow slows ->  pressure rises ->  ADVERSE GRADIENT",
+						"    -->      -->     ->     ->      .   (arrows shrink)",
+						"   |U          |U        |U_       |  reversed",
+						"   | \\          | \\       |  )      | <-- near wall",
+						"   |  |         | |       | /       |",
+						"  _|__|________|_|_______●_________ wall",
+						"   full       inflected  ^ SEPARATION POINT -> reversed flow",
+					].join("\n"),
+				},
+				{
 					kind: "prose",
 					text: "Turbulent layers resist separation far better than laminar ones (the fuller profile carries more near-wall momentum) — which is why dimples, trips and vortex generators deliberately trip the layer turbulent. In AeroTUI, separation shows up as Cf going negative and H shooting up in the BL panel; the stall-detection logic keys off exactly these.",
 				},

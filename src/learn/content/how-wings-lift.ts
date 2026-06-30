@@ -182,6 +182,20 @@ export const HOW_WINGS_LIFT: Module = {
 					text: "NASA's preferred framing is momentum bookkeeping. A lifting wing deflects a large mass of air downward (downwash). By Newton's third law, imparting downward momentum to the air produces an equal and opposite upward force on the wing. Lift equals the rate at which downward momentum is added to the flow:",
 				},
 				{
+					kind: "ascii",
+					diagramId: "downwash",
+					caption: "Flow turning: the wing deflects the oncoming air downward (downwash). By Newton's third law, pushing air down pushes the wing up — that reaction is lift.",
+					art: [
+						"   flow in            ^ LIFT (reaction)",
+						"   ----->   _____     |",
+						"   ----->  /     ----<##airfoil##>___",
+						"   ----->                            ----____",
+						"   ----->                                    ----->  (air leaves",
+						"                                                      angled DOWN)",
+						"   push the air DOWN  ->  the air pushes the wing UP   (Newton's 3rd law)",
+					].join("\n"),
+				},
+				{
 					kind: "math",
 					display: true,
 					latex: "L = \\frac{d}{dt}\\big(m\\, v_{\\text{down}}\\big) = \\dot{m}\\, \\Delta v_{\\text{down}}",

@@ -178,6 +178,22 @@ export const STEADY_FLIGHT: Module = {
 					text: "Plot CL against CD and you get the DRAG POLAR — the single most useful performance curve for a wing. The point on it furthest from the origin (the tangent line from 0) is max L/D: minimum drag per unit lift, the best cruise and best glide.",
 				},
 				{
+					kind: "ascii",
+					diagramId: "dragPolar",
+					caption: "The drag polar: CL vs CD. Drawing a line from the origin, the point it's tangent to is max L/D — the best lift per unit drag. The intercept at CL=0 is the parasite drag CD0.",
+					art: [
+						"  CL",
+						"   |                _____------ (more lift, more drag)",
+						"   |          __--``",
+						"   |     _.-*'  <- MAX L/D (tangent from origin touches here)",
+						"   |   ,'  the line from 0 of steepest CL/CD",
+						"   | ,'",
+						"   |( CD0   parasite-drag intercept",
+						"   +---------------------------------- CD",
+						"   CD = CD0 + k*CL^2  (parasite + induced)",
+					].join("\n"),
+				},
+				{
 					kind: "callout",
 					tone: "insight",
 					text: "Where it shows up: the Analysis tab's drag polar and L/D plots come from exactly these. Maximising L/D is the objective the Genetic-Optimization module evolves airfoils for, and the design point the Wind-Turbine blade sections are chosen at. This one ratio drives most aerodynamic design.",
