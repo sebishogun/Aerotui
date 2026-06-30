@@ -1244,6 +1244,57 @@ export async function fetchBoundaryLayerData(alpha = 5): Promise<void> {
 }
 
 /**
+ * Flap hinge moment about `hingeX`. Prefers XFOIL's real viscous Ch
+ * (FNEW/FMOM); falls back to the thin-airfoil estimate from the current Cp when
+ * XFOIL is unavailable or fails to converge.
+ */
+export async function fetchHingeMoment(alpha: number, hingeX: number): Promise<void> {
+	const airfoil = state.selectedAirfoil;
+	if (!airfoil) {
+		setError("No airfoil selected");
+		return;
+	}
+	const settings = state.analysisSettings;
+	setLoading(true);
+	setStatusMessage(`Computing hinge moment at α=${alpha}° (XFOIL FMOM)...`);
+	clearError();
+
+	try {
+		const xfoil = new XfoilWrapper();
+		const hm = await xfoil.getHingeMoment(airfoil, alpha, settings.Re, hingeX, 0, {
+			Mach: settings.Mach,
+			Ncrit: settings.Ncrit,
+			xtrTop: settings.xtrTop,
+			xtrBot: settings.xtrBot,
+		});
+		if (hm.converged && Number.isFinite(hm.Ch)) {
+			setStatusMessage(
+				`Hinge ${(hingeX * 100).toFixed(0)}% chord, α=${alpha}° → Ch = ${hm.Ch.toFixed(4)} ` +
+					`(viscous XFOIL · Fx ${hm.xForce.toFixed(4)} Fy ${hm.yForce.toFixed(4)})`,
+			);
+			return;
+		}
+		throw new Error("XFOIL did not converge");
+	} catch (err) {
+		// Fall back to the thin-airfoil estimate from the current Cp, if we have one.
+		const cp = state.currentCp;
+		if (cp) {
+			const { computeHingeMoment } = await import("../../core/geometry");
+			const hm = computeHingeMoment(cp, hingeX);
+			setStatusMessage(
+				`Hinge ${(hingeX * 100).toFixed(0)}% chord → Ch = ${hm.Ch.toFixed(4)} (thin-airfoil estimate — XFOIL unavailable)`,
+			);
+		} else {
+			const message = err instanceof Error ? err.message : "Hinge moment failed";
+			setError(message);
+			setStatusMessage("Hinge moment needs XFOIL or a fetched Cp ('c')");
+		}
+	} finally {
+		setLoading(false);
+	}
+}
+
+/**
  * Generate polar sweep for selected airfoil using current settings
  */
 export async function runPolarAnalysis(): Promise<void> {

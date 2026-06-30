@@ -74,7 +74,7 @@ import {
 	type AirfoilEntry,
 } from "../../data/airfoil-database";
 import { savePolarToVault, deletePolarFromVault } from "../stores/appStore";
-import { scaleThickness, scaleCamber, setThickness, deflectFlap, computeHingeMoment } from "../../core/geometry";
+import { scaleThickness, scaleCamber, setThickness, deflectFlap } from "../../core/geometry";
 import type { Airfoil } from "../../core/types";
 import { getChatHistoryDB } from "../../core/chat-history-db";
 
@@ -1032,25 +1032,25 @@ const COMMANDS: CommandDef[] = [
 	{
 		name: "hmom",
 		aliases: ["hinge"],
-		description: "Set flap hinge for the hinge-moment (Ch) view",
-		usage: ":hmom [hinge]",
+		description: "Flap hinge moment (Ch) — real viscous XFOIL FMOM",
+		usage: ":hmom [hinge] [alpha]",
 		category: "design",
 		hasArgs: true,
-		argHint: "hinge x/c (0.5-0.99, default 0.75)",
-		action: (args, close) => {
+		argHint: "hinge x/c (0.5-0.99, default 0.75) [alpha]",
+		action: async (args, close) => {
 			const hinge = args[0] ? Number.parseFloat(args[0]) : 0.75;
 			if (Number.isNaN(hinge) || hinge < 0.5 || hinge > 0.99) {
 				setStatusMessage("Hinge must be 0.5-0.99 chord");
 				return;
 			}
+			const alpha = args[1]
+				? Number.parseFloat(args[1])
+				: (state.currentResult?.alpha ?? 5);
 			setHingeX(hinge);
-			if (state.currentCp) {
-				const hm = computeHingeMoment(state.currentCp, hinge);
-				setStatusMessage(`Hinge ${(hinge * 100).toFixed(0)}% chord → Ch = ${hm.Ch.toFixed(4)}`);
-			} else {
-				setStatusMessage(`Hinge ${(hinge * 100).toFixed(0)}% chord (fetch Cp with 'c' to see Ch)`);
-			}
 			close();
+			// Real viscous Ch via XFOIL (FNEW/FMOM); falls back to the Cp estimate.
+			const { fetchHingeMoment } = await import("../stores/appStore");
+			await fetchHingeMoment(alpha, hinge);
 		},
 	},
 

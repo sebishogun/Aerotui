@@ -230,6 +230,9 @@ Commands:
   bl <airfoil>         Boundary layer data extraction
     aerotui bl "NACA 0012" -a 5 -r 1e6
 
+  hmom <airfoil> [hinge]  Flap hinge moment (real viscous XFOIL FMOM)
+    aerotui hmom "NACA 0012" 0.75 -a 5 -r 1e6
+
   design <airfoil>     Inverse design (MDES/QDES)
     --mode <type>      Design mode: mdes (full) or qdes (mixed)
     aerotui design "NACA 2412" --mode mdes
@@ -731,6 +734,50 @@ Separation Info:
   Upper: ${blData.separation.upperSeparation ? `Separated at x/c = ${blData.separation.upperSeparation.toFixed(3)}` : "No separation"}
   Lower: ${blData.separation.lowerSeparation ? `Separated at x/c = ${blData.separation.lowerSeparation.toFixed(3)}` : "No separation"}
   Stagnation: x/c = ${blData.separation.stagnationPoint?.toFixed(4) || "N/A"}
+`);
+		}
+	} catch (error) {
+		console.error("Error:", error);
+		process.exit(1);
+	}
+} else if (command === "hmom") {
+	// Flap hinge moment (real viscous XFOIL FNEW/FMOM)
+	const airfoilName = positionals[1];
+	if (!airfoilName) {
+		console.error('Error: Please specify an airfoil (e.g., "NACA 0012")');
+		process.exit(1);
+	}
+	const hinge = parseNumber(positionals[2], 0.75);
+	const { createAirfoil } = await import("../core/airfoil");
+	const { XfoilWrapper } = await import("../analysis/xfoil/wrapper");
+	try {
+		const airfoilObj = createAirfoil(airfoilName);
+		const conditions = getFlowConditions();
+		const xfoil = new XfoilWrapper();
+		const hm = await xfoil.getHingeMoment(
+			airfoilObj,
+			conditions.alpha ?? 5,
+			conditions.Re,
+			hinge,
+			0,
+			{ Mach: conditions.Mach, Ncrit: conditions.Ncrit, xtrTop: conditions.xtrTop, xtrBot: conditions.xtrBot },
+		);
+		if (!hm.converged) {
+			console.error("Error: XFOIL did not converge — no hinge moment");
+			process.exit(1);
+		}
+		if (values.json) {
+			await outputResult({ airfoil: airfoilName, conditions, hingeMoment: hm }, airfoilName);
+		} else {
+			console.log(`
+Flap Hinge Moment: ${airfoilObj.name}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+α = ${conditions.alpha}°, Re = ${conditions.Re.toExponential(2)}, hinge x/c = ${hinge.toFixed(3)}
+
+  Ch (hinge moment/span) = ${hm.Ch.toFixed(5)}
+  x-Force/span           = ${hm.xForce.toFixed(5)}
+  y-Force/span           = ${hm.yForce.toFixed(5)}
+  (real viscous — XFOIL FMOM, normalised by ½ρV²c²)
 `);
 		}
 	} catch (error) {
