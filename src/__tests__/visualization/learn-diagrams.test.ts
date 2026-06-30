@@ -18,6 +18,22 @@ describe("DIAGRAMS", () => {
 		}
 	});
 
+	test("every diagram is robust at degenerate sizes (no out-of-bounds throws)", () => {
+		// KittyPlotImage probes renderBuffer(1,1) to track deps, so a diagram MUST
+		// not throw at tiny sizes (this regressed: stagnation accessed pts[3] when
+		// the streamline array was shorter than that).
+		for (const [id, draw] of Object.entries(DIAGRAMS)) {
+			for (const [w, h] of [
+				[1, 1],
+				[2, 2],
+				[8, 8],
+				[20, 12],
+			] as const) {
+				expect(() => draw(w, h), `${id} threw at ${w}x${h}`).not.toThrow();
+			}
+		}
+	});
+
 	test("each diagram actually draws ink (not just the background)", () => {
 		for (const [id, draw] of Object.entries(DIAGRAMS)) {
 			const { data } = draw(W, H);
