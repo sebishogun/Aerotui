@@ -27,6 +27,7 @@
     "build:mcp": "bun build src/cli/mcp-server.ts --compile --outfile aerotui-mcp",
     "test": "bun test",
     "lint": "bunx biome check .",
+    "docs:learn": "bun run scripts/docs/generate-learn-docs.ts",
     "format": "bunx biome format --write .",
     "typecheck": "bunx tsc --noEmit",
     "release:auto": "bun run scripts/release-auto.ts",

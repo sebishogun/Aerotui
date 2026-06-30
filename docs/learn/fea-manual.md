@@ -1,0 +1,164 @@
+# Manual — FEA / Structures (CalculiX)
+
+> Will the wing survive the lift? Mesh it, solve it, read the safety factor
+
+_advanced · 12 min read_
+
+_Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
+
+## Why structures — will the wing survive the lift?
+
+_Aerodynamics makes the load; FEA tells you whether the structure can carry it._
+
+### From load to stress
+
+Every other tool in AeroTUI computes the AERODYNAMIC load — lift, drag, the pressure distribution. None of them tell you whether the wing will physically survive that load. A wing is a cantilever beam: clamped at the root, lifted along its span, it bends up and the material feels stress. Too much stress and it yields or breaks. Finite Element Analysis (FEA) answers the structural question: given this geometry, this material, and this load, what is the stress everywhere, how far does it deflect, and is there margin left?
+
+FEA works by DISCRETISING the part into many small elements (a mesh), writing the stiffness of each, and assembling them into one big linear system relating the forces to the displacements:
+
+$$
+\mathbf{K}\,\mathbf{u}=\mathbf{F}
+$$
+
+> K u = F        (stiffness × displacement = force)
+
+_Solve for the nodal displacements u; differentiate to get strains, multiply by stiffness to get the stress field._
+
+The stress at a point is a tensor (six numbers). To judge 'is this too much?' for a ductile metal you collapse it into one equivalent number — the VON MISES stress — and compare it to the material's yield strength. The ratio is the FACTOR OF SAFETY:
+
+$$
+\text{FoS}=\dfrac{\sigma_\text{yield}}{\sigma_\text{von Mises,\,max}}
+$$
+
+> Factor of Safety = σ_yield / σ_vonMises,max
+
+_FoS > 1 means the structure stays below yield; aircraft typically want a margin (and an extra 1.5 ultimate factor on top)._
+
+> [!IMPORTANT]
+> This closes the design loop the CAD and wind-turbine modules point to: optimise the section aerodynamically, build the 3-D shape, then come HERE to prove it's strong enough before you cut metal. AeroTUI computes σ_vonMises,max for you and divides by the material yield to report the safety factor directly.
+
+- Wikipedia contributors, *Finite element method*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Finite_element_method>
+- Wikipedia contributors, *von Mises yield criterion*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Von_Mises_yield_criterion>
+- Wikipedia contributors, *Factor of safety*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Factor_of_safety>
+
+## How AeroTUI runs the solve
+
+_VSP geometry → ribs/spars/skin → mesh → CalculiX static deck → .frd → von Mises field._
+
+The Structures (FEA) view drives a real pipeline end to end, entirely from the terminal. You add internal structure to a wing, mesh it, and solve — the result comes back as a colour-mapped stress field rendered in-terminal.
+
+1. Geometry: an OpenVSP wing carries the FEA structure — AddFeaStruct on the wing, then AddFeaPart for each rib, spar and the skin.
+2. Mesh: ComputeFeaMesh turns the parts into a finite-element surface mesh (an STL) plus a CalculiX .inp input deck.
+3. Load case: AeroTUI appends a STATIC step — clamp the wing's centreline (the root boundary condition) and apply the lift up at the tips — so the deck is a solvable cantilever-bending problem.
+4. Solve: CalculiX (ccx) solves K u = F and writes a .frd results file.
+5. Read back: the .frd is parsed for the displacement and stress fields, von Mises is computed per node, and the wing is drawn as a viridis-coloured GPU mesh (von Mises or displacement, optionally on the deformed shape).
+
+> [!TIP]
+> The MESH matters. Too coarse and the peak stress is under-resolved (FEA under-predicts at stress concentrations); refine until the peak von Mises stops changing — that's mesh convergence. The view reports node and element counts so you can see how fine you are.
+
+> [!NOTE]
+> The solve runs in an ISOLATED subprocess. CalculiX can hard-crash on a pathological structure (see robustness below); isolating it means a failed solve reports an error instead of taking the whole TUI down with it. The parsers, the deck builder and the von Mises calculation are pure and unit-tested; the live mesh+solve is covered by scripts/e2e/fea-verify.sh.
+
+- Dhondt, G. & Wittig, K., *CalculiX — A Three-Dimensional Structural Finite Element Program*, calculix.de — <https://www.calculix.de/>
+- NASA, *OpenVSP — Open Vehicle Sketch Pad*, NASA — <https://openvsp.org/>
+- Wikipedia contributors, *Finite element method*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Finite_element_method>
+
+## The Structures (FEA) view
+
+_Browser shortcut f; build parts, pick a material, mesh, solve, view the field._
+
+Open it from the VSP tab's browser with f (Structures). Build the structure on the session wing, choose a material, then mesh and solve. The view reloads on entry and whenever the OpenVSP GUI window closes, so structure you build in the GUI panels shows up here too.
+
+```text
+n          add a structure (on the session wing)
+b / p      add a rib / spar  (spars auto-clamped ≲0.45 chord)
+h / l      move the selected part along span / chord
+x          delete the selected part
+m          mesh → render the FEM mesh (node/element counts)
+s          solve (CalculiX) → von Mises + tip deflection + safety factor
+w          aero-structural wizard — size for 100 kg · 2.5 g, PASS/FAIL
+c          cycle material (Aluminium / Steel / Titanium / CFRP / …)
+t / d      cycle field (von Mises ↔ displacement) / toggle deformed shape
+j/k · tab  select parts · next structure
+arrows/drag · r   rotate the 3-D view · reload
+```
+
+_Structures view controls (centre panel)._
+
+Materials cycle through Aluminium (6061-T6 / 7075-T6), Steel 4130, Titanium Ti-6Al-4V, CFRP and more — each with proper SI stiffness (E), density and yield strength, so the deflection and safety factor are physical.
+
+> [!WARNING]
+> Why the override? OpenVSP exports an oddly-scaled material (its 'aluminium' comes through at ~1.4 GPa, ~50× too soft). AeroTUI ignores that and substitutes real SI material properties — otherwise every deflection would be wildly wrong. If a stress result looks absurd, check which material is selected, not just the mesh.
+
+- NASA, *OpenVSP — Open Vehicle Sketch Pad*, NASA — <https://openvsp.org/>
+- Dhondt, G. & Wittig, K., *CalculiX — A Three-Dimensional Structural Finite Element Program*, calculix.de — <https://www.calculix.de/>
+
+## The aero-structural wizard & solver robustness
+
+_Size for a flight load (limit-load n·W), and why a bad structure fails loudly._
+
+### The wizard (key w)
+
+The aero-structural wizard sizes the structure against a real flight load in one step: it builds wing + ribs + spar, meshes, applies a design load of weight × load-factor (default 100 kg at 2.5 g), solves, and returns PASS/FAIL against a target safety factor. It is the fastest way to ask 'is this structure strong enough to fly?'.
+
+> [!NOTE]
+> The wizard sizes from the INTEGRATED lift n·W (the standard limit-load method: in a steady n-g pull-up the wing must carry n times the weight) rather than from a VSPAERO run. VSPAERO's result extraction is flaky here (it returns empty), so the robust, physical choice is the integrated load — n × weight — applied to the structure.
+
+#### When the solve fails
+
+A finite-element model only solves if the structure is properly connected and constrained. An under-braced or disconnected structure (a floating rib, a single spar with nothing tying it down) makes the stiffness matrix singular — CalculiX's SPOOLES solver then hard-crashes. AeroTUI treats that as a loud, actionable failure, not a silent zero-stress 'success'.
+
+- A singular/under-braced model → the solve fails with guidance ('add more ribs/spars'), never a bogus zero-stress pass.
+- Spars are auto-clamped to ≲0.45 chord: an aft spar sits on the thin trailing edge and crashes the mesher, so the location is capped.
+- Subprocess isolation means even a CalculiX crash leaves the TUI alive — you get the error and can fix the structure.
+
+> [!TIP]
+> If a solve fails, the fix is almost always topological: add ribs and a spar so the load has a connected path from the skin to the clamped root. A real wing box is ribs + spar(s) + skin acting together — model that, not a lone part.
+
+- Dhondt, G. & Wittig, K., *CalculiX — A Three-Dimensional Structural Finite Element Program*, calculix.de — <https://www.calculix.de/>
+- Wikipedia contributors, *Finite element method*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Finite_element_method>
+
+## Headless CLI, MCP & platform notes
+
+_aerotui vsp fea …, the FEA MCP tools, and CalculiX on Windows via WSL2._
+
+```bash
+aerotui vsp fea --span 8 --root 1.2 --tip 0.8 --ribs 3 --spar 0.35 \
+                --material steel --weight 120 --loadfactor 2.5
+
+# JSON for scripting (nodes, elements, maxVonMises_MPa, safetyFactor, pass)
+aerotui vsp fea --span 10 --ribs 4 --material titanium --weight 100 --json
+```
+
+_One-shot aero-structural sizing from the command line (no TUI)._
+
+It prints the wing + structure summary, the mesh size, the design load in kN (weight × g), the max von Mises stress, the tip deflection, the safety factor and a PASS/FAIL verdict. For AI agents, the same capabilities are MCP tools: vsp_fea_list_structures, vsp_fea_add_structure, vsp_fea_add_part, vsp_fea_delete_part, vsp_fea_mesh, vsp_fea_solve, vsp_fea_list_materials and vsp_fea_aerostructural.
+
+> [!TIP]
+> Windows: CalculiX (the ccx solver) is easiest inside WSL2 (sudo apt install calculix-ccx), exactly like the other heavy solvers — see Setup → 'The heavy tools'. Run the FEA from AeroTUI under WSL2; the OpenVSP geometry side has a native Windows build. On macOS/Linux, ccx installs natively.
+
+> **✎ Problem.** A 100 kg aircraft pulls a 2.5 g manoeuvre. (a) What limit load must each wing-pair carry? (b) Aircraft add a 1.5 ultimate factor on top — what ultimate load? (c) The solve reports a peak von Mises of 180 MPa in 6061-T6 aluminium (yield 276 MPa). What is the safety factor against yield, and does it pass a target of 1.5?
+>
+> **Given:** m = 100 kg; n = 2.5 g; ultimate factor 1.5; σ_vonMises,max = 180 MPa; 6061-T6 yield = 276 MPa
+>
+> **Hint:** Limit load = n·m·g; ultimate = 1.5 × limit; FoS = σ_yield / σ_vonMises.
+
+<details>
+<summary>Show solution</summary>
+
+(a) L_limit = n·m·g = 2.5 × 100 × 9.81 = 2452 N ≈ 2.45 kN
+(b) L_ult = 1.5 × 2452 = 3679 N ≈ 3.68 kN
+(c) FoS = 276 / 180 = 1.53
+
+**Answer:** Limit load ≈ 2.45 kN, ultimate ≈ 3.68 kN, and FoS = 276/180 ≈ 1.53 — just above the 1.5 target, so it PASSES (barely). AeroTUI computes exactly this safety factor (σ_yield / σ_vonMises,max) and reports PASS/FAIL for you.
+</details>
+
+**Learn more:**
+
+- [CalculiX — open-source FEA solver](https://www.calculix.de/)
+- [Finite element method (Wikipedia)](https://en.wikipedia.org/wiki/Finite_element_method)
+- [von Mises yield criterion (Wikipedia)](https://en.wikipedia.org/wiki/Von_Mises_yield_criterion)
+
+- Dhondt, G. & Wittig, K., *CalculiX — A Three-Dimensional Structural Finite Element Program*, calculix.de — <https://www.calculix.de/>
+- Microsoft, *Windows Subsystem for Linux (WSL) documentation*, Microsoft Learn — <https://learn.microsoft.com/windows/wsl/>
+- Wikipedia contributors, *Factor of safety*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Factor_of_safety>

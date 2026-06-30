@@ -1,0 +1,54 @@
+# Manual — NeuralFoil
+
+> Airfoil aerodynamics by trained neural net — ~1 ms per point
+
+_intro · 8 min read_
+
+_Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
+
+## What NeuralFoil is
+
+_A physics-informed neural net trained on millions of XFOIL solutions._
+
+NeuralFoil (Peter Sharpe, MIT) is a small neural network trained on tens of millions of XFOIL runs. Give it an airfoil shape and flow conditions and it predicts CL, CD, CM (and more) in about a millisecond — typically within a count or two of XFOIL itself. It's written in Python and runs on the same maths libraries as modern ML (NumPy/JAX), so it's both fast and differentiable.
+
+- Where it shines: instant feedback, sweeping thousands of shapes, and OPTIMISATION — because it's smooth and differentiable, gradient-based and evolutionary optimisers love it.
+- Where XFOIL is better: the exact viscous detail (separation bubbles, off-design transition) and conditions far outside the training set.
+- Honesty: it's an APPROXIMATION of XFOIL, which is itself an approximation. See the approximation ladder in 'The Governing Equations'.
+
+NeuralFoil: physics-informed ML surrogate trained on XFOIL.
+
+- Sharpe, P. & Hansman, R. J., *NeuralFoil: An Airfoil Aerodynamics Analysis Tool Using Physics-Informed Machine Learning*, MIT / GitHub (peterdsharpe/NeuralFoil), 2023 — <https://github.com/peterdsharpe/NeuralFoil>
+- Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
+
+## Using NeuralFoil from AeroTUI
+
+_Press n, or -e neuralfoil — but start the Python bridge first._
+
+NeuralFoil is a Python package; AeroTUI talks to it over a small bridge. Install it once, start the bridge, then it's the fastest engine in the app.
+
+```bash
+pip install neuralfoil          # once (python3 -m pip on macOS/Linux/WSL)
+bun run neuralfoil:start        # start the bridge AeroTUI talks to
+# then in AeroTUI: press  n  to select the NeuralFoil engine
+# CLI:
+aerotui analyze "NACA 2412" -a 5 -r 1e6 -e neuralfoil
+aerotui polar   "NACA 2412" -e neuralfoil -r 1e6
+```
+
+_Install + bridge + use. Without the bridge, AeroTUI falls back to a pure-TS analytical estimate (labelled 'analytical')._
+
+> [!WARNING]
+> Windows: install Python first (winget install Python.Python.3.12), then pip install neuralfoil. If the bridge can't find Python, AeroTUI degrades gracefully to the analytical engine and says so — it never silently pretends to be the ML model.
+
+> [!TIP]
+> Feel the speed/fidelity trade: analyse the same airfoil with n (NeuralFoil, ~1 ms) and x (XFOIL, ~100 ms) and compare. They should nearly agree — where they don't is exactly the viscous detail the net smooths over.
+
+**Learn more:**
+
+- [NeuralFoil (GitHub, Peter Sharpe)](https://github.com/peterdsharpe/NeuralFoil) — docs, accuracy, the paper
+- [AeroSandbox (the toolbox it ships with)](https://github.com/peterdsharpe/AeroSandbox)
+
+NeuralFoil usage and the AeroSandbox toolbox.
+
+- Sharpe, P. & Hansman, R. J., *NeuralFoil: An Airfoil Aerodynamics Analysis Tool Using Physics-Informed Machine Learning*, MIT / GitHub (peterdsharpe/NeuralFoil), 2023 — <https://github.com/peterdsharpe/NeuralFoil>
