@@ -296,6 +296,9 @@ Geometry Modification:
   tfac <airfoil> <factor>         Scale thickness
     aerotui tfac "NACA 0012" 1.2 -o thicker.dat
 
+  smooth <airfoil> [strength] [iters]  Smooth surface (GDES SMOO; de-noise)
+    aerotui smooth "e423" 0.5 3 -o e423-smooth.dat
+
   tset <airfoil> <percent>        Set thickness percentage
     aerotui tset "NACA 0012" 15 -o naca0015.dat
 
@@ -1527,6 +1530,38 @@ Vault Commands:
 Environment:
   AEROTUI_VAULT    Path to vault directory (default: current dir)
 `);
+	}
+} else if (command === "smooth") {
+	// Surface smoothing (GDES SMOO equivalent) — de-noise coordinates.
+	const airfoilName = positionals[1];
+	const strength = parseNumber(positionals[2], 0.5);
+	const iterations = parseNumber(positionals[3], 2);
+	if (!airfoilName) {
+		console.error('Error: Usage: aerotui smooth "NACA 0012" [strength 0-1] [iters] -o out.dat');
+		process.exit(1);
+	}
+	const { createAirfoil, exportAirfoilDat } = await import("../core/airfoil");
+	const { smoothSurface } = await import("../core/geometry");
+	try {
+		const airfoilObj = createAirfoil(airfoilName);
+		if (!airfoilObj.coordinates || airfoilObj.coordinates.x.length < 5) {
+			console.error("Error: airfoil has no coordinates to smooth");
+			process.exit(1);
+		}
+		const smoothed = smoothSurface(airfoilObj.coordinates, strength, iterations);
+		const out = { ...airfoilObj, name: `${airfoilObj.name} (smoothed)`, coordinates: smoothed };
+		if (values.output) {
+			await Bun.write(values.output, exportAirfoilDat(out));
+			console.log(`Wrote ${values.output}`);
+		} else if (values.json) {
+			await outputResult(out, out.name);
+		} else {
+			console.log(`Smoothed: ${out.name} (λ=${strength}, ${iterations} iters, ${smoothed.x.length} pts)`);
+			console.log("Use -o <file>.dat to save");
+		}
+	} catch (error) {
+		console.error("Error:", error);
+		process.exit(1);
 	}
 } else if (command === "tfac") {
 	// Thickness factor modification

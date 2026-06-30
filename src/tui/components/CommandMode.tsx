@@ -28,6 +28,7 @@ import {
 	openPpar,
 	openPointEditor,
 	refineCurrentAirfoil,
+	smoothCurrentAirfoil,
 	runBatchPolarAnalysis,
 	runPolarAnalysis,
 	runQuickAnalysis,
@@ -619,7 +620,7 @@ const COMMANDS: CommandDef[] = [
 	},
 	{
 		name: "refine",
-		aliases: ["repanel", "smooth"],
+		aliases: ["repanel"],
 		description: "Refine the airfoil to finer geometry → saved as a new library airfoil",
 		usage: ":refine [points] [name]",
 		category: "design",
@@ -633,6 +634,30 @@ const COMMANDS: CommandDef[] = [
 			const name = args.slice(nameStart).join(" ") || undefined;
 			close();
 			void refineCurrentAirfoil(n, name);
+		},
+	},
+	{
+		name: "smooth",
+		aliases: ["smoo"],
+		description: "Smooth the airfoil surface (GDES SMOO) — de-noise → saved as a new library airfoil",
+		usage: ":smooth [strength 0-1] [iterations] [name]",
+		category: "design",
+		action: (args, close) => {
+			// Optional leading numeric args: strength then iterations.
+			let strength = 0.5;
+			let iterations = 2;
+			let nameStart = 0;
+			if (args[0] && Number.isFinite(Number(args[0]))) {
+				strength = Number(args[0]);
+				nameStart = 1;
+				if (args[1] && Number.isFinite(Number(args[1]))) {
+					iterations = Number(args[1]);
+					nameStart = 2;
+				}
+			}
+			const name = args.slice(nameStart).join(" ") || undefined;
+			close();
+			void smoothCurrentAirfoil(strength, iterations, name);
 		},
 	},
 	{

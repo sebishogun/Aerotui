@@ -697,6 +697,58 @@ export async function refineCurrentAirfoil(
 }
 
 /**
+ * Smooth the selected airfoil's surface (GDES SMOO equivalent) — de-noise
+ * kinks/scan artefacts — and save the result to the library as a new airfoil.
+ */
+export async function smoothCurrentAirfoil(
+	strength = 0.5,
+	iterations = 2,
+	name?: string,
+): Promise<void> {
+	const af = state.selectedAirfoil;
+	if (!af) {
+		setError("No airfoil selected to smooth");
+		return;
+	}
+	const coords = af.coordinates;
+	if (!coords || coords.x.length < 5) {
+		setError(`${af.name} has no coordinates to smooth`);
+		return;
+	}
+	try {
+		const { smoothSurface, computeGeometryProperties } = await import("../../core/geometry");
+		const { saveAirfoilToLibrary } = await import("../../core/airfoil-library");
+		const s = Math.max(0, Math.min(1, strength));
+		const iters = Math.max(1, Math.min(10, Math.round(iterations)));
+		const smoothed = smoothSurface(coords, s, iters);
+		const props = computeGeometryProperties(smoothed);
+		const newName = name?.trim() || `${af.name} (smoothed)`;
+		const edited: Airfoil = {
+			id: "",
+			name: newName,
+			source: "custom",
+			coordinates: smoothed,
+			metadata: {
+				...(af.metadata ?? {}),
+				maxThickness: props.maxThickness,
+				maxThicknessLocation: props.maxThicknessLocation,
+				maxCamber: props.maxCamber,
+				maxCamberLocation: props.maxCamberLocation,
+			},
+		};
+		const saved = saveAirfoilToLibrary(edited, newName);
+		selectAirfoil(saved);
+		bumpAirfoilLibraryEpoch();
+		setStatusMessage(
+			`Smoothed '${af.name}' → '${newName}' (λ=${s}, ${iters} iters) · saved to the Airfoils library and selected`,
+		);
+	} catch (err) {
+		logError("Smooth airfoil", err);
+		setError(`Could not smooth ${af.name}: ${err instanceof Error ? err.message : "error"}`);
+	}
+}
+
+/**
  * Save the current selected airfoil into the library under a (new) name — used by
  * the airfoil point-editor. Returns nothing; surfaces the result via status/error.
  */
