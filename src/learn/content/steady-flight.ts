@@ -72,6 +72,18 @@ export const STEADY_FLIGHT: Module = {
 					unicode: "q = ½ ρ V²   (dynamic pressure, Pa)        p₀ = p∞ + ½ρV²   (stagnation pressure)",
 				},
 				{
+					kind: "ascii",
+					diagramId: "stagnation",
+					caption: "At the stagnation point the flow is brought to rest (U → 0); its kinetic energy ½ρV² becomes pressure, so the pressure peaks there at p₀ = p∞ + ½ρV². That ½ρV² is the dynamic pressure every aero force scales with.",
+					art: [
+						"   U∞ --->   ___________",
+						"   ---->    /           ‾‾--   streamlines split",
+						"   ---->   ●===( blunt nose )    around the body",
+						"   ---->    \\___________ __--",
+						"   ↑ stagnation point: U = 0, pressure = p0 = p∞ + ½ρV²",
+					].join("\n"),
+				},
+				{
 					kind: "prose",
 					text: "Because the force is the pressure difference acting over the wing area S, every aerodynamic force is q × S × (a dimensionless shape/attitude number). That dimensionless number is the COEFFICIENT — the airfoil's job, isolated from how big or how fast the wing is.",
 				},
