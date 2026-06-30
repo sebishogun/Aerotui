@@ -8,6 +8,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Subprocess, spawn } from "bun";
 import { findExecutable, isWindows } from "../../core/paths";
+import { compressibilityInfo } from "../../core/compressibility";
 import { exportAirfoilDat } from "../../core/airfoil";
 import { parseAirfoilDat } from "../../core/airfoil";
 import type {
@@ -484,7 +485,13 @@ export class XfoilWrapper {
 		const cpFile = join(tmpdir(), `xfoil_cp_${Date.now()}.txt`);
 		const commands = this.buildCpCommands(airfoil, alpha, Re, options, cpFile);
 		await this.execute(commands);
-		return this.parseCpFile(cpFile, alpha, Re);
+		const cp = await this.parseCpFile(cpFile, alpha, Re);
+		// Derive CPmin (suction peak) + critical Mach from the distribution — the
+		// XFOIL numbers that aren't otherwise parseable.
+		const { CPmin, Mcrit } = compressibilityInfo(cp, options.Mach ?? 0);
+		cp.CPmin = CPmin;
+		cp.Mcrit = Mcrit;
+		return cp;
 	}
 
 	/**

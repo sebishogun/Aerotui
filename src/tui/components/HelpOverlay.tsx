@@ -218,6 +218,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: ":tset <n%>", description: "Set thickness %" },
 			{ key: ":flap <deg> [hinge]", description: "Deflect flap" },
 			{ key: ":hmom [hinge]", description: "Hinge moment (Ch) about hinge x/c" },
+			{ key: ":crit [α]", description: "CPmin (suction peak) + critical Mach" },
 			{ key: ":export, :w", description: "Export data + figures + vault" },
 			{ key: ":help, :q", description: "Help / Quit" },
 		],

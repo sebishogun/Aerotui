@@ -120,6 +120,10 @@ export interface AeroResult {
 	analysis_confidence?: number;
 	/** Pressure drag component (XFOIL only) */
 	CDp?: number;
+	/** Minimum (most-negative) surface Cp — the suction peak (XFOIL's CPmin) */
+	CPmin?: number;
+	/** Critical free-stream Mach (local flow first reaches sonic at the peak) */
+	Mcrit?: number;
 }
 
 /**
@@ -158,6 +162,10 @@ export interface CpDistribution {
 	alpha: number;
 	/** Reynolds number */
 	Re: number;
+	/** Minimum (most-negative) surface Cp — the suction peak (XFOIL's CPmin) */
+	CPmin?: number;
+	/** Critical free-stream Mach (local flow first reaches sonic at the peak) */
+	Mcrit?: number;
 }
 
 /**

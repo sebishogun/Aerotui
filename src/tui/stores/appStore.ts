@@ -1182,7 +1182,22 @@ export async function fetchCpDistribution(alpha = 5): Promise<void> {
 		});
 
 		setCurrentCp(cp);
-		setStatusMessage(`Cp distribution at α=${alpha}° (${cp.x.length} points)`);
+		// Propagate CPmin/Mcrit onto the current result so the results panel shows them.
+		if (state.currentResult && cp.CPmin != null) {
+			setCurrentResult({
+				...state.currentResult,
+				CPmin: cp.CPmin,
+				Mcrit: cp.Mcrit,
+			});
+		}
+		const crit =
+			cp.CPmin != null
+				? ` · CPmin ${cp.CPmin.toFixed(2)}` +
+					(cp.Mcrit != null && cp.Mcrit < 1 ? ` · Mcrit ${cp.Mcrit.toFixed(3)}` : "")
+				: "";
+		setStatusMessage(
+			`Cp distribution at α=${alpha}° (${cp.x.length} points)${crit}`,
+		);
 	} catch (err) {
 		const message = err instanceof Error ? err.message : "Cp fetch failed";
 		setError(message);

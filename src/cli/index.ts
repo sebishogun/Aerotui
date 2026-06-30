@@ -594,19 +594,25 @@ Converged: ${result.converged ? "Yes" : "No"} (${result.convergenceStats?.conver
 		const conditions = getFlowConditions();
 
 		const xfoil = new XfoilWrapper();
-		const result = await xfoil.analyze(airfoilObj, {
-			alpha: conditions.alpha,
-			Re: conditions.Re,
+		const xfOpts = {
 			Mach: conditions.Mach,
 			Ncrit: conditions.Ncrit,
-		});
-
-		if (!result.cpDistribution) {
-			console.error("Error: Cp distribution not available");
-			process.exit(1);
-		}
-
-		const cp = result.cpDistribution;
+			xtrTop: conditions.xtrTop,
+			xtrBot: conditions.xtrBot,
+		};
+		// Canonical Cp path (CPWR) — also stamps CPmin (suction peak) + Mcrit.
+		const cp = await xfoil.getCpDistribution(
+			airfoilObj,
+			conditions.alpha ?? 0,
+			conditions.Re,
+			xfOpts,
+		);
+		// Aero coefficients (best-effort — a failed solve still leaves a valid Cp).
+		const result = await xfoil
+			.analyze(airfoilObj, { alpha: conditions.alpha, Re: conditions.Re, ...xfOpts })
+			.catch(() => null);
+		const CPmin = cp.CPmin ?? Number.NaN;
+		const Mcrit = cp.Mcrit ?? 1;
 
 		if (values.json) {
 			await outputResult(
@@ -644,7 +650,8 @@ ${cp.x
   ...
 
 Aerodynamic Results:
-  CL = ${result.CL.toFixed(4)}, CD = ${result.CD.toFixed(5)}, CM = ${result.CM.toFixed(4)}
+  ${result ? `CL = ${result.CL.toFixed(4)}, CD = ${result.CD.toFixed(5)}, CM = ${result.CM.toFixed(4)}` : "(coefficients unavailable — solve did not converge)"}
+  CPmin = ${CPmin.toFixed(3)}${Mcrit < 1 ? `, Mcrit = ${Mcrit.toFixed(3)}` : ""}
 `);
 		}
 	} catch (error) {

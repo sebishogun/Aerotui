@@ -162,6 +162,7 @@ Vim-style command mode for advanced operations.
 | `:help` | `:h`, `:?` | Show help overlay |
 | `:quit` | `:q` | Quit application |
 | `:bl [α]` | `:boundary` | Analyze boundary layer |
+| `:crit [α]` | `:cpmin`, `:mcrit` | CPmin (suction peak) + critical Mach |
 | `:vsp` | `:4`, `:openvsp` | Go to VSP tab |
 | `:vspstatus` | `:vsps` | Check OpenVSP availability |
 | `:vspload <file>` | `:vspl` | Load VSP model |
