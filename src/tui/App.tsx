@@ -1529,26 +1529,13 @@ export function App() {
 					(state.activeTab === "airfoils" || state.activeTab === "analysis") &&
 					state.selectedAirfoil
 				) {
-					// Run data analysis (uses the selected engine — NeuralFoil/analytical
-					// render in-TUI). Stored in app state + shown in the polar view.
+					// Generate the polar with the selected engine and render it IN the
+					// TUI (cycle the plots with "."). We deliberately do NOT pop XFOIL's
+					// native X11 graphics windows here: on a floating WM they sit ON TOP
+					// of the terminal and hide the in-TUI plots — which is exactly why
+					// `x` then `p` looked like "the graphs don't draw". The XFOIL native
+					// windows are still available explicitly via Shift+O/C/P.
 					runPolarAnalysis();
-
-					// Only pop XFOIL's native X11 graphics window when XFOIL is the
-					// engine. For NeuralFoil/analytical/auto it makes no sense (and a
-					// surprise XFOIL window made it look like 'p' ignored the engine).
-					if (state.analysisSettings.engine === "xfoil") {
-						const settings = state.analysisSettings;
-						showPolarPlot(
-							state.selectedAirfoil,
-							{
-								start: settings.alphaMin,
-								end: settings.alphaMax,
-								step: settings.alphaStep,
-							},
-							settings.Re,
-							{ Mach: settings.Mach, Ncrit: settings.Ncrit },
-						);
-					}
 				}
 				break;
 			case "e":
