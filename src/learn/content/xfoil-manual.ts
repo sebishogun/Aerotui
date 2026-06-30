@@ -163,5 +163,33 @@ export const XFOIL_MANUAL: Module = {
 				{ kind: "citation", sources: ["drela_xfoil", "mit_16100"], note: "XFOIL coordinate I/O and documentation." },
 			],
 		},
+		{
+			id: "see-it",
+			title: "See it in action — pictures, sessions & video",
+			summary: "Screenshots of XFOIL's geometry/Cp/polar plots and worked sessions, online.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "XFOIL's own plots are X11 windows — geometry, the Cp distribution (solid = viscous, dashed = inviscid), and the polar (CL–α, the drag polar CL–CD, CM–α). Rather than ship copyrighted screenshots, here are the best picture-rich, openly-readable resources to see exactly what each command draws and what the output means:",
+				},
+				{
+					kind: "links",
+					items: [
+						{ label: "XFoil community docs — Plotting", url: "https://v0xnihili.github.io/xfoil-docs/plotting/", note: "annotated screenshots of the geometry / Cp / polar plot windows" },
+						{ label: "XFoil community docs — Analysis", url: "https://v0xnihili.github.io/xfoil-docs/analysis/", note: "OPER walkthrough with figures" },
+						{ label: "Drela — XFOIL User Primer (MIT)", url: "https://web.mit.edu/aeroutil_v1.0/xfoil_doc.txt", note: "the canonical manual, every command" },
+						{ label: "Drela — example XFOIL sessions", url: "https://web.mit.edu/drela/Public/web/xfoil/sessions.txt", note: "copy-along transcripts" },
+						{ label: "AirfoilDesign — XFOIL video tutorials", url: "https://airfoildesign.com/helpful-youtube-videos-to-master-xfoil/", note: "watch the plots being driven live" },
+						{ label: "XFOIL Tutorial 5 — Polar plots (YouTube)", url: "https://www.youtube.com/watch?v=NP8ZEcE7TDs", note: "CL–α, CL–CD, CM–α explained" },
+					],
+				},
+				{
+					kind: "callout",
+					tone: "tip",
+					text: "You don't actually need XFOIL's X11 windows: AeroTUI renders the same Cp / polar / boundary-layer plots IN the terminal (kitty/sixel) from real XFOIL runs — press p for a polar, c for Cp, Shift+B for the boundary layer, and g for a fullscreen preview.",
+				},
+				{ kind: "citation", sources: ["drela_xfoil"], note: "External XFOIL galleries and sessions (linked, not redistributed)." },
+			],
+		},
 	],
 };
