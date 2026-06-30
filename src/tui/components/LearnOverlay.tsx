@@ -73,7 +73,7 @@ function formatSource(s: Source): string {
 
 /** Render one content block. `focused` highlights the active code block;
  * `reveal` un-hides problem answers. */
-function BlockView(props: { block: Block; focused: boolean; reveal?: boolean }) {
+function BlockView(props: { block: Block; focused: boolean; reveal?: boolean; flash?: boolean }) {
 	const b = props.block;
 	switch (b.kind) {
 		case "heading":
@@ -128,15 +128,16 @@ function BlockView(props: { block: Block; focused: boolean; reveal?: boolean }) 
 					flexDirection="column"
 					marginTop={1}
 					border
-					borderColor={props.focused ? "#00d0ff" : "#334"}
+					borderColor={props.flash ? "#22dd77" : props.focused ? "#00d0ff" : "#334"}
+					backgroundColor={props.flash ? "#16301f" : undefined}
 					paddingLeft={1}
 					paddingRight={1}
 				>
 					<box flexDirection="row">
 						<text fg="#ffaa00">{b.lang}</text>
 						<box flexGrow={1} />
-						<text fg={props.focused ? "#00d0ff" : "#556"}>
-							{props.focused ? "▶ y: copy" : "Tab to focus"}
+						<text fg={props.flash ? "#22dd77" : props.focused ? "#00d0ff" : "#556"}>
+							{props.flash ? "✓ copied" : props.focused ? "▶ y: copy" : "Tab to focus"}
 						</text>
 					</box>
 					<text fg="#d4d4d4">{b.code}</text>
@@ -275,6 +276,10 @@ export function LearnOverlay() {
 	const [notesLoaded, setNotesLoaded] = createSignal(false);
 	const [editingNote, setEditingNote] = createSignal(false);
 	const [noteDraft, setNoteDraft] = createSignal("");
+	// neovim-style "yank flash": flashes the copied code block for a moment.
+	const [flashCopy, setFlashCopy] = createSignal(false);
+	let flashTimer: ReturnType<typeof setTimeout> | undefined;
+	let navScrollTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const entry = createMemo(() => FLAT[Math.max(0, Math.min(FLAT.length - 1, cursor()))]);
 	const currentNote = createMemo(() => getNote(notes(), entry().module.id, entry().section.id));
@@ -299,6 +304,24 @@ export function LearnOverlay() {
 	createEffect(() => {
 		void cursor();
 		setRevealAnswers(false);
+	});
+	// Keep the selected section centered in the nav (the list follows the cursor).
+	createEffect(() => {
+		void cursor();
+		if (!state.learnOpen || searching()) return;
+		if (navScrollTimer) clearTimeout(navScrollTimer);
+		navScrollTimer = setTimeout(() => {
+			const sb = renderer.root.findDescendantById("learn-nav-scroll") as unknown as
+				| { y: number; height: number; scrollTop: number }
+				| null;
+			const row = renderer.root.findDescendantById("learn-nav-cursor") as unknown as
+				| { y: number }
+				| null;
+			if (!sb || !row) return;
+			// Row's offset within the scroll content, then center it in the viewport.
+			const contentY = row.y - sb.y + sb.scrollTop;
+			sb.scrollTop = Math.max(0, Math.round(contentY - sb.height / 2)); // setter clamps to content
+		}, 0);
 	});
 	// Figures viewable in the fullscreen `d` viewer: procedural diagrams (ascii
 	// blocks with a diagramId) and bundled images (image blocks).
@@ -371,6 +394,10 @@ export function LearnOverlay() {
 		if (block.kind !== "code") return;
 		const how = await copyToClipboard(block.code, (d) => writeTerminalRaw(renderer, d));
 		setStatusMessage(`Copied to clipboard (${how}): ${block.code.split("\n")[0].slice(0, 60)}`);
+		// neovim-style yank flash: briefly highlight the block that was copied.
+		setFlashCopy(true);
+		if (flashTimer) clearTimeout(flashTimer);
+		flashTimer = setTimeout(() => setFlashCopy(false), 220);
 	};
 
 	useKeyboard((key) => {
@@ -387,14 +414,12 @@ export function LearnOverlay() {
 			return;
 		}
 
-		// Note editor captures all keys while open (a simple single-line input).
+		// While the note editor is open, a focused <input> owns the keystrokes
+		// (cursor, editing, horizontal scroll). We only intercept Esc to cancel;
+		// everything else is swallowed here so reader nav keys don't also fire.
+		// (Enter saves via the input's onSubmit.)
 		if (editingNote()) {
 			if (key.name === "escape") return setEditingNote(false);
-			if (key.name === "return") return saveNote();
-			if (key.name === "backspace") return setNoteDraft((s) => s.slice(0, -1));
-			if (key.sequence && key.sequence.length === 1 && !key.ctrl && !key.meta) {
-				setNoteDraft((s) => s + key.sequence);
-			}
 			return;
 		}
 
@@ -523,11 +548,11 @@ export function LearnOverlay() {
 							</box>
 						}
 					>
-						<scrollbox flexGrow={1}>
+						<scrollbox id="learn-nav-scroll" flexGrow={1}>
 							<box flexDirection="column">
 								<For each={FLAT}>
 									{(e, i) => (
-										<box flexDirection="column">
+										<box flexDirection="column" id={i() === cursor() ? "learn-nav-cursor" : undefined}>
 											<Show when={e.moduleStart}>
 												<box marginTop={i() === 0 ? 0 : 1}>
 													<text fg="#ffaa00" attributes={TextAttributes.BOLD}>
@@ -578,20 +603,36 @@ export function LearnOverlay() {
 									const isFocusedCode =
 										block.kind === "code" &&
 										codeBlocks()[Math.min(codeIdx(), Math.max(0, codeBlocks().length - 1))] === block;
-									return <BlockView block={block} focused={isFocusedCode} reveal={revealAnswers()} />;
+									return (
+										<BlockView
+											block={block}
+											focused={isFocusedCode}
+											reveal={revealAnswers()}
+											flash={isFocusedCode && flashCopy()}
+										/>
+									);
 								}}
 							</For>
 						</box>
 					</scrollbox>
-					{/* Note editor — single-line input pinned to the bottom of the content column. */}
+					{/* Note editor — a managed <input> (proper cursor + horizontal scroll;
+					    no more typing-on-top-of-itself). Enter saves, Esc cancels,
+					    clearing the text then saving deletes the note. */}
 					<Show when={editingNote()}>
-						<box flexDirection="column" border borderColor="#e0b000" paddingLeft={1} paddingRight={1}>
+						<box flexDirection="column" flexShrink={0} border borderColor="#e0b000" paddingLeft={1} paddingRight={1}>
 							<box flexDirection="row">
 								<text fg="#f0c850" attributes={TextAttributes.BOLD}>📝 note</text>
 								<box flexGrow={1} />
 								<text fg="#7a8290">Enter save · Esc cancel · clear to delete</text>
 							</box>
-							<text fg="#f0e0a0">{noteDraft()}▌</text>
+							<input
+								focused={editingNote()}
+								value={noteDraft()}
+								placeholder="Type your note…"
+								onInput={setNoteDraft}
+								onSubmit={() => saveNote()}
+								cursorColor="#f0c850"
+							/>
 						</box>
 					</Show>
 				</box>
