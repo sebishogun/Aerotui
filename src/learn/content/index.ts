@@ -8,6 +8,7 @@
 
 import type { Course } from "../types";
 import { SOURCES } from "./sources";
+import { SETUP } from "./setup";
 import { GOVERNING_EQUATIONS } from "./governing-equations";
 import { HOW_WINGS_LIFT } from "./how-wings-lift";
 import { BOUNDARY_LAYER } from "./boundary-layer";
@@ -18,6 +19,8 @@ export const COURSE: Course = {
 	id: "aerotui-learn",
 	title: "AeroTUI — Theory & Tools",
 	modules: [
+		// Start here.
+		SETUP,
 		// Theory track (story order: motivate, then explain lift, then deepen).
 		GOVERNING_EQUATIONS,
 		HOW_WINGS_LIFT,
