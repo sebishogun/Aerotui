@@ -81,7 +81,17 @@ export function getGitDiff(cwd: string): string {
 			: [];
 		if (untrackedFiles.length) {
 			parts.push("# ─── untracked (new files — not yet staged) ───");
-			for (const f of untrackedFiles) parts.push(`+ ${f}`);
+			for (const f of untrackedFiles) {
+				// --no-index exits 1 when the files differ (always, vs /dev/null),
+				// so read stdout regardless of exit status; fall back to the name.
+				const d = spawnSync(
+					"git",
+					["diff", "--no-index", "--no-color", "--", "/dev/null", f],
+					opts,
+				);
+				if (d.stdout?.trim()) parts.push(d.stdout.trimEnd(), "");
+				else parts.push(`+ ${f}`);
+			}
 		}
 		return parts.join("\n").trimEnd();
 	} catch {
