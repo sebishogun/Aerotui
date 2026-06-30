@@ -1,0 +1,363 @@
+# Mathematical Foundations
+
+> Trig, vectors, calculus, complex numbers & the tools the rest of the course uses
+
+_intro · 24 min read_
+
+_Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
+
+## Why start with the maths
+
+_The handful of tools every later chapter quietly assumes — gathered first._
+
+Aerodynamics is written in mathematics, and the later chapters move fast because they assume a small toolbox: angles and triangles (trigonometry), arrows you can add and multiply (vectors), slopes and areas (calculus), the strange-but-useful complex numbers, a compact way to write sums over directions (Einstein notation), and two geometric ideas — curvature and saddle points — that turn out to BE the physics. This chapter builds each from the ground up and points forward to exactly where it's used, so nothing later feels like it appeared from nowhere.
+
+- Trigonometry → resolving lift/drag from the relative wind, the angle of attack, rotating reference frames.
+- Vectors & dot/cross products → velocity fields, the del operator, circulation and vorticity.
+- Calculus → rates of change (the governing equations) and areas/integrals (lift from pressure).
+- Complex numbers → the complex potential and the Joukowsky map (a circle → an airfoil).
+- Einstein notation → writing Navier–Stokes without drowning in subscripts.
+- Curvature → the Cambridge streamline-curvature explanation of lift.
+- Critical & saddle points → optimisation (escaping local optima) and stagnation points in a flow.
+
+> [!TIP]
+> You don't need to master all of this before moving on — skim it, then come back when a later chapter cites a section. Every block links forward to where the idea is used.
+
+Full, free treatments — MIT OCW calculus and 3Blue1Brown's visual series.
+
+- Jerison, D. (MIT), *18.01 Single Variable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-01-single-variable-calculus-fall-2006/>
+- Auroux, D. (MIT), *18.02 Multivariable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-02-multivariable-calculus-fall-2007/>
+- Sanderson, G. (3Blue1Brown), *Essence of Calculus & Essence of Linear Algebra (video series)*, 3blue1brown.com / YouTube — <https://www.3blue1brown.com/topics/calculus>
+
+## Trigonometry from the unit circle
+
+_sin, cos and tan are just the coordinates of a point going round a circle._
+
+Forget 'SOH-CAH-TOA' for a moment. Put a point P on a circle of radius 1, at angle θ measured anticlockwise from the positive x-axis. Then cos θ and sin θ are simply the x- and y-coordinates of P. Everything else follows.
+
+![On the unit circle, cos θ is the horizontal coordinate of the point and sin θ the vertical one; tan θ = sin θ / cos θ is the slope of the radius.](diagrams/unitCircle.png)
+
+_On the unit circle, cos θ is the horizontal coordinate of the point and sin θ the vertical one; tan θ = sin θ / cos θ is the slope of the radius._
+
+<details>
+<summary>ASCII version</summary>
+
+```text
+            y
+            |        P = (cos θ, sin θ)
+            |       /|
+      r = 1 |    /   | sin θ
+            | /  θ   |
+   ---------+--------+--------- x
+            |  cos θ
+   cos θ = x-coord,   sin θ = y-coord,   tan θ = sin θ / cos θ
+```
+</details>
+
+$$
+\cos^2\theta+\sin^2\theta=1,\qquad \tan\theta=\frac{\sin\theta}{\cos\theta}
+$$
+
+> cos²θ + sin²θ = 1     tan θ = sin θ / cos θ
+
+_The Pythagorean identity is just |P| = 1 (the circle's radius) written with coordinates._
+
+Angles are measured in RADIANS (the arc length on the unit circle): a full turn is 2π, so 180° = π. Radians make calculus clean — in particular the small-angle limits that show up whenever an angle of attack is small:
+
+$$
+\theta\ll1:\quad \sin\theta\approx\theta,\quad \tan\theta\approx\theta,\quad \cos\theta\approx1-\tfrac{\theta^2}{2}
+$$
+
+> small θ:   sin θ ≈ θ,   tan θ ≈ θ,   cos θ ≈ 1 − θ²/2   (θ in radians)
+
+_Why thin-airfoil theory can write lift slope as 2π per radian and treat sin α ≈ α._
+
+> [!NOTE]
+> Used later: resolving a section's lift (⟂ to the wind) and drag (∥ to the wind) into rotor thrust/torque (Wind-Turbine module) is pure trigonometry — Cn = Cl cos φ + Cd sin φ. The small-angle rules underpin thin-airfoil theory's 2π lift slope.
+
+- Wikipedia contributors, *Trigonometric functions*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Trigonometric_functions>
+- Jerison, D. (MIT), *18.01 Single Variable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-01-single-variable-calculus-fall-2006/>
+
+## Vectors, the dot product & the cross product
+
+_Arrows you can add; two ways to multiply them — projection and area._
+
+A vector is an arrow with magnitude and direction — velocity, force, a pressure gradient. Add them tip-to-tail; scale them by numbers. There are two ways to 'multiply' two vectors, and aerodynamics uses both constantly.
+
+$$
+\mathbf{a}\cdot\mathbf{b}=|\mathbf{a}||\mathbf{b}|\cos\theta=a_xb_x+a_yb_y+a_zb_z
+$$
+
+> a · b = |a||b| cos θ = aₓbₓ + a_y b_y + a_z b_z   (a scalar)
+
+_Dot product: how much of a points along b (projection). Zero ⇒ perpendicular._
+
+$$
+|\mathbf{a}\times\mathbf{b}|=|\mathbf{a}||\mathbf{b}|\sin\theta
+$$
+
+> |a × b| = |a||b| sin θ   (a vector ⟂ to both; length = area of the parallelogram)
+
+_Cross product: area, torque, and the 'spin' that becomes vorticity (∇×u)._
+
+```text
+   dot:  a · b = |a| |b| cos θ           cross: |a × b| = |b| · h
+        b                                      ^ a×b (out of page)
+        ^                                      |
+        |   a                            b ___ |
+        |  /                                \  |   h = |a| sin θ
+        | / θ                                \ | /
+        +----------> projection of a on b      +----> a
+   = 0 when a ⟂ b (perpendicular)        area of the parallelogram
+```
+
+_The dot product projects one vector onto another; the cross product's magnitude is the area they span._
+
+> [!NOTE]
+> Used later: the dot product builds the del operator's divergence ∇·u (Governing Equations); the cross product builds curl ∇×u = vorticity (the heart of the Circulation chapter). Work = force · displacement; torque = r × force (rotor power).
+
+- Wikipedia contributors, *Dot product & Cross product*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Dot_product>
+- Auroux, D. (MIT), *18.02 Multivariable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-02-multivariable-calculus-fall-2007/>
+- Sanderson, G. (3Blue1Brown), *Essence of Calculus & Essence of Linear Algebra (video series)*, 3blue1brown.com / YouTube — <https://www.3blue1brown.com/topics/calculus>
+
+## Matrices & linear algebra
+
+_A matrix is a linear map; Ax = b is the workhorse of every numerical method here._
+
+A matrix is a grid of numbers that acts as a LINEAR MAP — feed it a vector, it stretches/rotates/shears it into another vector. Matrix×vector takes dot products of each row with the vector; matrix×matrix composes two maps. The identity I leaves a vector unchanged; the inverse A⁻¹ undoes A (when it exists).
+
+$$
+(\mathbf{A}\mathbf{x})_i=\sum_j A_{ij}x_j,\qquad \mathbf{A}\mathbf{A}^{-1}=\mathbf{I}
+$$
+
+> (A x)ᵢ = Σⱼ Aᵢⱼ xⱼ        A A⁻¹ = I   (the inverse undoes the map)
+
+_Row · vector for each component — the dot product again, in bulk._
+
+The DETERMINANT det(A) is the factor by which the map scales area (2-D) or volume (3-D). det = 0 means the map collapses a dimension — the matrix is SINGULAR, has no inverse, and the system has no unique solution. That single number decides whether a structure is solvable or a mechanism, whether a flow problem is well-posed.
+
+$$
+\det\!\begin{pmatrix}a&b\\c&d\end{pmatrix}=ad-bc,\qquad R(\theta)=\begin{pmatrix}\cos\theta&-\sin\theta\\\sin\theta&\cos\theta\end{pmatrix}
+$$
+
+> det[[a,b],[c,d]] = ad − bc        R(θ) = [[cos θ, −sin θ],[sin θ, cos θ]]  (2-D rotation)
+
+_A 2×2 determinant; the rotation matrix that turns a vector by θ (resolving lift/drag frames)._
+
+Almost every numerical method in AeroTUI ends in 'solve A x = b'. EIGENVALUES λ and eigenvectors v (Av = λv) are the directions the map only stretches, not rotates — they tell you stability, resonance, and whether a critical point is a min, max or saddle (the Hessian's eigenvalues, from the last section).
+
+$$
+\mathbf{A}\mathbf{x}=\mathbf{b}\;\;(\text{Gaussian elimination}),\qquad \mathbf{A}\mathbf{v}=\lambda\mathbf{v}\;\;(\text{eigenproblem})
+$$
+
+> A x = b   (solve by Gaussian elimination)        A v = λ v   (eigenvalues/vectors)
+
+> [!IMPORTANT]
+> Where this shows up — everywhere a solver runs: FEA assembles a stiffness matrix and solves K u = F for the deflections (Structures/CalculiX tab); panel & vortex-lattice methods solve an influence matrix for the vortex strengths (XFOIL/VSPAERO); the Hessian's eigenvalues classify saddle points (optimisation); rotation matrices resolve forces between frames. Learn Ax = b and you understand what every one of those tools is doing under the hood.
+
+**Learn more:**
+
+- [MIT OCW 18.06 — Gilbert Strang's Linear Algebra (the classic)](https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/)
+- [3Blue1Brown — Essence of Linear Algebra (visual intuition)](https://www.3blue1brown.com/topics/linear-algebra)
+- [Matrix (mathematics) — Wikipedia](https://en.wikipedia.org/wiki/Matrix_(mathematics))
+
+Strang's 18.06 is the canonical free course; ties directly to FEA's K u = F.
+
+- Strang, G. (MIT), *18.06 Linear Algebra*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/>
+- Wikipedia contributors, *Matrix (mathematics)*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Matrix_(mathematics)>
+- Sanderson, G. (3Blue1Brown), *Essence of Calculus & Essence of Linear Algebra (video series)*, 3blue1brown.com / YouTube — <https://www.3blue1brown.com/topics/calculus>
+
+## Calculus in sixty seconds
+
+_Derivative = slope (rate of change); integral = area; they're inverse._
+
+Two ideas. The DERIVATIVE is an instantaneous rate of change — the slope of a curve, the limit of rise-over-run as the run shrinks to zero. The INTEGRAL is an accumulated total — the area under a curve, the limit of a sum of thin strips. The Fundamental Theorem ties them: integration undoes differentiation.
+
+$$
+\frac{df}{dx}=\lim_{h\to0}\frac{f(x+h)-f(x)}{h},\qquad \int_a^b f'(x)\,dx=f(b)-f(a)
+$$
+
+> df/dx = limₕ→₀ [f(x+h) − f(x)] / h        ∫ₐᵇ f′(x) dx = f(b) − f(a)
+
+Fields depend on several variables (x, y, z, t), so we use PARTIAL derivatives ∂f/∂x (vary one, hold the rest). Pack the partials of a scalar into a vector and you have the gradient ∇f — the steepest-uphill direction. That single object, applied three ways (grad, div, curl), generates the whole language of the governing equations.
+
+$$
+\nabla f=\left(\frac{\partial f}{\partial x},\frac{\partial f}{\partial y},\frac{\partial f}{\partial z}\right)
+$$
+
+> ∇f = (∂f/∂x, ∂f/∂y, ∂f/∂z)   — the gradient (steepest ascent)
+
+> [!TIP]
+> Used everywhere next: the Navier–Stokes equations ARE statements about derivatives (rates) of the velocity field; lift is the INTEGRAL of pressure over the surface. See Governing Equations for grad/div/curl in full.
+
+- Jerison, D. (MIT), *18.01 Single Variable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-01-single-variable-calculus-fall-2006/>
+- Auroux, D. (MIT), *18.02 Multivariable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-02-multivariable-calculus-fall-2007/>
+- Sanderson, G. (3Blue1Brown), *Essence of Calculus & Essence of Linear Algebra (video series)*, 3blue1brown.com / YouTube — <https://www.3blue1brown.com/topics/calculus>
+
+## Complex numbers, Euler & the Joukowsky map
+
+_i, the complex plane, e^{iθ} = cos θ + i sin θ — and how a circle becomes an airfoil._
+
+Define i with i² = −1 and a complex number z = x + iy becomes a POINT in a plane (x across, y up). Multiplying by i rotates by 90°; multiplying by e^{iθ} rotates by θ. That rotation fact is captured by the most beautiful identity in mathematics, Euler's formula — which is literally the unit circle in disguise:
+
+$$
+e^{i\theta}=\cos\theta+i\sin\theta\quad\Rightarrow\quad e^{i\pi}+1=0
+$$
+
+> e^{iθ} = cos θ + i sin θ        (so e^{iπ} + 1 = 0)
+
+_A point on the unit circle at angle θ. The same cos/sin from the trig section — now one exponential._
+
+![Euler's formula IS the unit circle: e^{iθ} traces a point at angle θ, with real part cos θ and imaginary part sin θ. Multiplying a complex number by e^{iθ} just rotates it by θ.](diagrams/unitCircle.png)
+
+_Euler's formula IS the unit circle: e^{iθ} traces a point at angle θ, with real part cos θ and imaginary part sin θ. Multiplying a complex number by e^{iθ} just rotates it by θ._
+
+<details>
+<summary>ASCII version</summary>
+
+```text
+          imaginary
+            |       e^{iθ} = (cos θ, sin θ)
+            |      /|
+            |    /  | i·sin θ
+            |  / θ  |
+   ---------+-------+------- real
+            |  cos θ        |z| = 1 on the unit circle
+```
+</details>
+
+Why does aerodynamics care? Because 2-D incompressible, irrotational flow can be written as a single COMPLEX POTENTIAL, and a clever change of variable — the Joukowsky transform — maps the simple flow around a CIRCLE onto the flow around an AIRFOIL. The flow around a cylinder is elementary; the map carries it, exactly, to a wing shape, giving closed-form lift before computers existed.
+
+$$
+\zeta=z+\frac{c^2}{z}\quad(\text{circle in }z\;\longrightarrow\;\text{airfoil in }\zeta)
+$$
+
+> ζ = z + c²/z     maps a circle (z-plane) to an airfoil (ζ-plane) — the Joukowsky transform
+
+> [!IMPORTANT]
+> This is the historical root of the whole subject: conformal mapping gave the first real airfoil theory (and the Kutta–Joukowski lift law, L′ = ρUΓ, you'll meet in Circulation). Panel methods like XFOIL are the numerical descendants of this idea.
+
+Euler's formula; the Joukowsky map; Anderson ch. 3–4 for the complex-potential theory.
+
+- Wikipedia contributors, *Complex number & Euler's formula*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Euler%27s_formula>
+- Wikipedia contributors, *Joukowsky transform*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Joukowsky_transform>
+- Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
+
+## Einstein's summation notation
+
+_Repeated index ⇒ sum over it. The compact language of Navier–Stokes._
+
+Vector calculus in 3-D drowns in subscripts. Einstein's convention cuts through it with one rule: a repeated index in a term is automatically summed over its range (1,2,3). Write u_i for the velocity components and the bookkeeping disappears.
+
+$$
+a_ib_i\equiv\sum_{i=1}^{3}a_ib_i=\mathbf{a}\cdot\mathbf{b},\qquad \frac{\partial u_i}{\partial x_i}=0\;\Leftrightarrow\;\nabla\cdot\mathbf{u}=0
+$$
+
+> aᵢbᵢ ≡ Σᵢ aᵢbᵢ = a·b        ∂uᵢ/∂xᵢ = 0  ⇔  ∇·u = 0  (incompressible)
+
+_The repeated i is summed. Continuity (mass conservation) in three characters._
+
+With the Kronecker delta δ_ij (1 if i=j, else 0) the momentum equation — the Navier–Stokes equation you'll meet next — fits on one line instead of three. It's not new physics, just a notation that makes the physics readable.
+
+$$
+\rho\left(\frac{\partial u_i}{\partial t}+u_j\frac{\partial u_i}{\partial x_j}\right)=-\frac{\partial p}{\partial x_i}+\mu\frac{\partial^2 u_i}{\partial x_j\partial x_j}
+$$
+
+> ρ(∂uᵢ/∂t + u_j ∂uᵢ/∂x_j) = −∂p/∂xᵢ + μ ∂²uᵢ/∂x_j∂x_j   (Navier–Stokes, index form)
+
+> [!NOTE]
+> Used next: the Governing Equations chapter writes Navier–Stokes both ways. Seeing the index form here means the vector form there reads as a translation, not a new beast.
+
+- Wikipedia contributors, *Einstein notation*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Einstein_notation>
+- Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
+
+## Curvature — how sharply a curve bends
+
+_κ = 1/R of the osculating circle. This IS the streamline-curvature lift story._
+
+Curvature κ measures how fast a curve changes direction. At any point, fit the circle that best hugs the curve there — the OSCULATING circle, radius R. Then κ = 1/R: a gentle bend has a big radius and small curvature; a tight bend has a small radius and large curvature. For a path r(t):
+
+![The osculating circle (radius R = 1/κ) kissing the curve at a point. Tighter bend ⇒ smaller R ⇒ larger curvature.](diagrams/curvature.png)
+
+_The osculating circle (radius R = 1/κ) kissing the curve at a point. Tighter bend ⇒ smaller R ⇒ larger curvature._
+
+<details>
+<summary>ASCII version</summary>
+
+```text
+          ___----‾‾‾‾----___        the curve
+      __--                  --__
+    -'         . P (here)        '-
+              /|\
+             / | \   R = 1/κ  (radius of the
+            /  |  \           osculating circle)
+           (   •   )  ← centre of curvature
+            \__   __/
+   κ large  =  small R  =  sharp bend  (tangent turns fast)
+```
+</details>
+
+$$
+\kappa=\frac{|\mathbf{r}'\times\mathbf{r}''|}{|\mathbf{r}'|^3}=\frac1R
+$$
+
+> κ = |r′ × r″| / |r′|³ = 1/R   (R = radius of the osculating circle)
+
+> [!IMPORTANT]
+> This is not abstract: the Cambridge explanation of lift (How a Wing Makes Lift) is ALL curvature. Curved streamlines need a pressure gradient pointing toward their centre of curvature — ρV²/R per unit volume. Bend the air over the top of a wing and you MUST have low pressure above: that's the lift. Curvature is the bridge from this chapter to that one.
+
+**See also:**
+
+- [How a Wing Makes Lift — streamline curvature creates lift](how-wings-lift.md#cambridge)
+- [Circulation & Vorticity — the quantitative version](circulation.md#what-is-circulation)
+
+- Wikipedia contributors, *Curvature*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Curvature>
+- Babinsky, H., *How do wings work?*, Physics Education 38(6), Cambridge, 2003 — <https://doi.org/10.1088/0031-9120/38/6/001>
+- Auroux, D. (MIT), *18.02 Multivariable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-02-multivariable-calculus-fall-2007/>
+
+## Critical points & saddle points
+
+_Where the gradient vanishes — minima, maxima, and the saddle in between._
+
+A CRITICAL point of a function is where the gradient is zero (∇f = 0) — the surface is locally flat. There are three flavours, told apart by the second derivatives (the Hessian / second-derivative test): a minimum (a bowl, curving up every way), a maximum (a dome, curving down every way), and a SADDLE — up in one direction, down in another, like a mountain pass or a Pringle.
+
+![The saddle z = x² − y²: a minimum along x (the valley rises away) and a maximum along y (the ridge falls away). The gradient is zero at the centre, yet it's neither a peak nor a pit.](diagrams/saddle.png)
+
+_The saddle z = x² − y²: a minimum along x (the valley rises away) and a maximum along y (the ridge falls away). The gradient is zero at the centre, yet it's neither a peak nor a pit._
+
+<details>
+<summary>ASCII version</summary>
+
+```text
+   z = x² − y²   (contours)        a saddle / mountain pass
+        |  max along y (ridge)
+     \  |  /                         min ← • → min   (valley, along x)
+   ----+----  min along x (valley)        |
+     /  |  \                              v
+        |                            max (ridge, along y)
+   ∇f = 0 at the centre — flat, but neither a peak nor a pit
+```
+</details>
+
+$$
+\nabla f=\mathbf{0};\quad \text{Hessian }H:\;\text{eigenvalues } >0\;(\min),\;<0\;(\max),\;\text{mixed signs}\;(\text{saddle})
+$$
+
+> ∇f = 0 ;   Hessian eigenvalues: all + → min,  all − → max,  mixed → saddle
+
+> [!NOTE]
+> Used later, twice: in optimisation (Genetic Optimization), saddles and local minima are exactly what a gradient method gets stuck on and a population method escapes. In flow fields, a STAGNATION point (where the flow splits at a leading edge) is a saddle point of the streamfunction — the dot in the streamlines diagram.
+
+**Learn more:**
+
+- [MIT OCW 18.02 — multivariable calculus (gradients, Hessian, critical points)](https://ocw.mit.edu/courses/18-02-multivariable-calculus-fall-2007/)
+- [Saddle point (Wikipedia)](https://en.wikipedia.org/wiki/Saddle_point)
+- [3Blue1Brown — Essence of Calculus](https://www.3blue1brown.com/topics/calculus)
+
+**See also:**
+
+- [Genetic Optimization — escaping local optima & saddles](genetic-optimization.md#how-ga-works)
+- [How a Wing Makes Lift — the stagnation (saddle) point](how-wings-lift.md#cambridge)
+
+- Wikipedia contributors, *Saddle point*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Saddle_point>
+- Auroux, D. (MIT), *18.02 Multivariable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-02-multivariable-calculus-fall-2007/>

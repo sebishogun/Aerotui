@@ -1,0 +1,65 @@
+# Bibliography
+
+Sources cited across the AeroTUI Learn curriculum and manuals.
+
+- Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
+- Anderson, J. D., *A History of Aerodynamics*, Cambridge University Press, 1997
+- Auroux, D. (MIT), *18.02 Multivariable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-02-multivariable-calculus-fall-2007/>
+- Babinsky, H., *How do wings work?*, Physics Education 38(6), Cambridge, 2003 — <https://doi.org/10.1088/0031-9120/38/6/001>
+- Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
+- Betz, A., *Das Maximum der theoretisch möglichen Ausnützung des Windes durch Windmotoren*, Zeitschrift für das gesamte Turbinenwesen 26, 1920
+- Blasius, H., *Grenzschichten in Flüssigkeiten mit kleiner Reibung*, Zeitschrift für Mathematik und Physik 56, 1908
+- Dhondt, G. & Wittig, K., *CalculiX — A Three-Dimensional Structural Finite Element Program*, calculix.de — <https://www.calculix.de/>
+- Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
+- Drela, M., *Flight Vehicle Aerodynamics*, MIT Press, 2014
+- Drela, M. & Darmofal, D., *16.100 Aerodynamics (lecture notes)*, MIT OpenCourseWare (CC BY-NC-SA 4.0), 2005 — <https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/>
+- FreeCAD Project, *FreeCAD — Your own 3D parametric modeler (LGPL, cross-platform)*, freecad.org — <https://www.freecad.org/>
+- Goldberg, D. E., *Genetic Algorithms in Search, Optimization, and Machine Learning*, Addison-Wesley, 1989
+- Hairer, E., Nørsett, S. P. & Wanner, G., *Solving Ordinary Differential Equations I: Nonstiff Problems*, Springer, 1993
+- Hansen, M. O. L., *Aerodynamics of Wind Turbines*, Routledge, 2015 (3rd ed.)
+- Holland, J. H., *Adaptation in Natural and Artificial Systems*, University of Michigan Press, 1975
+- Jerison, D. (MIT), *18.01 Single Variable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-01-single-variable-calculus-fall-2006/>
+- Jonkman, J., Butterfield, S., Musial, W. & Scott, G., *Definition of a 5-MW Reference Wind Turbine for Offshore System Development*, NREL/TP-500-38060 (public domain), 2009 — <https://www.nrel.gov/docs/fy09osti/38060.pdf>
+- Manwell, J. F., McGowan, J. G. & Rogers, A. L., *Wind Energy Explained: Theory, Design and Application*, Wiley, 2009 (2nd ed.)
+- Microsoft, *Windows Subsystem for Linux (WSL) documentation*, Microsoft Learn — <https://learn.microsoft.com/windows/wsl/>
+- NASA, *OpenVSP — Open Vehicle Sketch Pad*, NASA — <https://openvsp.org/>
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/lift1.html>
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Navier-Stokes Equations*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/nseqs.html>
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Drag Equation*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/drageq.html>
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift Equation*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/lifteq.html>
+- Prandtl, L., *Über Flüssigkeitsbewegung bei sehr kleiner Reibung*, 3rd Intl. Math. Congress, Heidelberg, 1904
+- Sanderson, G. (3Blue1Brown), *Essence of Calculus & Essence of Linear Algebra (video series)*, 3blue1brown.com / YouTube — <https://www.3blue1brown.com/topics/calculus>
+- Schlichting, H. & Gersten, K., *Boundary-Layer Theory*, Springer, 2017 (9th ed.)
+- Sharpe, P. & Hansman, R. J., *NeuralFoil: An Airfoil Aerodynamics Analysis Tool Using Physics-Informed Machine Learning*, MIT / GitHub (peterdsharpe/NeuralFoil), 2023 — <https://github.com/peterdsharpe/NeuralFoil>
+- Strang, G. (MIT), *18.06 Linear Algebra*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/>
+- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007
+- Wikipedia contributors, *Navier–Stokes existence and smoothness*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Navier%E2%80%93Stokes_existence_and_smoothness>
+- Wikipedia contributors, *Direct numerical simulation*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Direct_numerical_simulation>
+- Wikipedia contributors, *Boundary layer*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Boundary_layer>
+- Wikipedia contributors, *Runge–Kutta methods*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Runge%E2%80%93Kutta_methods>
+- Wikipedia contributors, *Git*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Git>
+- Wikipedia contributors, *Vortex lattice method*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Vortex_lattice_method>
+- Wikipedia contributors, *Betz's law*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Betz%27s_law>
+- Wikipedia contributors, *Blade element momentum theory*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Blade_element_momentum_theory>
+- Wikipedia contributors, *Genetic algorithm*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Genetic_algorithm>
+- Wikipedia contributors, *No free lunch in search and optimization*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/No_free_lunch_in_search_and_optimization>
+- Wikipedia contributors, *ISO 10303 (STEP) — Standard for the Exchange of Product model data*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/ISO_10303>
+- Wikipedia contributors, *Computer-aided design*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Computer-aided_design>
+- Wikipedia contributors, *Finite element method*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Finite_element_method>
+- Wikipedia contributors, *von Mises yield criterion*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Von_Mises_yield_criterion>
+- Wikipedia contributors, *Factor of safety*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Factor_of_safety>
+- Wikipedia contributors, *Trigonometric functions*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Trigonometric_functions>
+- Wikipedia contributors, *Curvature*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Curvature>
+- Wikipedia contributors, *Saddle point*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Saddle_point>
+- Wikipedia contributors, *Dot product & Cross product*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Dot_product>
+- Wikipedia contributors, *Complex number & Euler's formula*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Euler%27s_formula>
+- Wikipedia contributors, *Joukowsky transform*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Joukowsky_transform>
+- Wikipedia contributors, *Einstein notation*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Einstein_notation>
+- Wikipedia contributors, *Matrix (mathematics)*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Matrix_(mathematics)>
+- Wikipedia contributors, *Circulation (physics)*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Circulation_(physics)>
+- Wikipedia contributors, *Kutta–Joukowski theorem*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Kutta%E2%80%93Joukowski_theorem>
+- Wikipedia contributors, *Kelvin's circulation theorem*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Kelvin%27s_circulation_theorem>
+- Wikipedia contributors, *Starting vortex*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Starting_vortex>
+- Wikipedia contributors, *Blasius boundary layer*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Blasius_boundary_layer>
+
+_Generated from `src/learn/content/sources.ts` — do not edit by hand (run `bun run docs:learn`)._

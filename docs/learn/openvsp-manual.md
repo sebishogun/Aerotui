@@ -1,0 +1,59 @@
+# Manual — OpenVSP & VSPAERO
+
+> Whole-aircraft geometry + a vortex-lattice aero solver
+
+_intro · 9 min read_
+
+_Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
+
+## What OpenVSP and VSPAERO are
+
+_NASA's parametric aircraft geometry + a fast 3-D aero solver._
+
+OpenVSP (Open Vehicle Sketch Pad, NASA, written in C++) lets you build a parametric 3-D aircraft from components — wings, fuselages, tails — defined by a handful of intuitive parameters. VSPAERO is its companion aerodynamics solver: a vortex-lattice / panel method that computes whole-vehicle lift, induced drag and stability in seconds. It's the conceptual-design tool — broad and fast, not deep.
+
+How does it differ from XFOIL? XFOIL solves ONE 2-D airfoil section in viscous detail. VSPAERO solves the WHOLE 3-D aircraft but inviscidly — it captures 3-D effects (finite-wing downwash, induced drag, the influence of the tail) that a 2-D method simply can't, at the cost of the fine viscous physics. They answer different questions; you use both.
+
+$$
+C_{D_i} = \frac{C_L^2}{\pi\,e\,AR}
+$$
+
+> C_Di = C_L² / (π · e · AR)   (induced drag — a 3-D effect VSPAERO captures, XFOIL can't)
+
+_Induced drag falls with aspect ratio AR and span efficiency e — the kind of whole-wing result VSPAERO gives._
+
+**Learn more:**
+
+- [OpenVSP — home & download](https://openvsp.org/) — native Windows/macOS/Linux builds
+- [OpenVSP — ground school (tutorials)](https://openvsp.org/wiki/doku.php?id=tutorial_pages) — step-by-step with figures
+- [Wikipedia — Vortex lattice method](https://en.wikipedia.org/wiki/Vortex_lattice_method)
+
+OpenVSP geometry + VSPAERO vortex-lattice aerodynamics.
+
+- NASA, *OpenVSP — Open Vehicle Sketch Pad*, NASA — <https://openvsp.org/>
+- Wikipedia contributors, *Vortex lattice method*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Vortex_lattice_method>
+
+## Using it from AeroTUI (VSP tab)
+
+_Build, analyse and even mesh/solve structures without leaving the terminal._
+
+AeroTUI drives OpenVSP through its Python API. The VSP tab (press 4) lets you create a model, set wing airfoils, run VSPAERO, and even open the FEA Structures workshop (ribs/spars → mesh → CalculiX solve). There's a wireframe view in-terminal, and the full OpenVSP GUI is one key away.
+
+```bash
+# Headless aero-structural sizing from the CLI:
+aerotui vsp fea --span 8 --root 1.2 --tip 0.8 --ribs 3 --spar 0.35 \
+                --material steel --weight 120 --loadfactor 2.5
+# In the TUI: tab 4 (VSP) → create wing → run VSPAERO → Structures (f)
+```
+
+_OpenVSP/VSPAERO + the FEA workshop, from AeroTUI._
+
+> [!WARNING]
+> Windows: install the native OpenVSP build from openvsp.org (the GUI is Windows-friendly). On Linux/WSL it needs libcminpack and an X server for the GUI; AeroTUI's in-terminal wireframe works without the GUI either way.
+
+> [!TIP]
+> Workflow: design the section in XFOIL/NeuralFoil (2-D), then take it to OpenVSP/VSPAERO to see how the whole wing/aircraft behaves in 3-D. Extract a section back out with the VSP airfoil tools to refine in 2-D again.
+
+AeroTUI's OpenVSP integration.
+
+- NASA, *OpenVSP — Open Vehicle Sketch Pad*, NASA — <https://openvsp.org/>
