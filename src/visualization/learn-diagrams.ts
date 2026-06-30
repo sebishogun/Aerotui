@@ -266,6 +266,53 @@ function boundaryLayer(w: number, h: number): DiagramBuffer {
 	return { data: buf.data, width: w, height: h };
 }
 
+/** Runge–Kutta RK4: the four slope samples that get weight-averaged into one step. */
+function rk4(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const x0 = w * 0.18;
+	const x1 = w * 0.82;
+	const h_step = x1 - x0;
+	const baseY = h * 0.78;
+	// true solution curve y(x) (just an illustrative rising curve)
+	const yof = (xf: number): number => baseY - h * 0.5 * (1 - Math.cos(xf * 1.7)) * 0.6 - xf * h * 0.18;
+	let px = x0;
+	let py = yof(0);
+	for (let t = 0.02; t <= 1.001; t += 0.02) {
+		const cx = x0 + t * h_step;
+		const cy = yof(t);
+		drawLineAA(buf, px, py, cx, cy, 90, 100, 120, 1.4);
+		px = cx;
+		py = cy;
+	}
+	// step interval H
+	drawLineAA(buf, x0, baseY + 18, x1, baseY + 18, DIM[0], DIM[1], DIM[2], 1);
+	drawLineAA(buf, x0, baseY + 12, x0, baseY + 24, DIM[0], DIM[1], DIM[2], 1);
+	drawLineAA(buf, x1, baseY + 12, x1, baseY + 24, DIM[0], DIM[1], DIM[2], 1);
+	label(buf, "H", (x0 + x1) / 2 - 4, baseY + 22, DIM, 3);
+	label(buf, "XN", x0 - 8, baseY + 30, DIM, 3);
+	label(buf, "XN PLUS H", x1 - 50, baseY + 30, DIM, 3);
+
+	// the four slope samples, as short tangent segments at their evaluation points
+	const sl = h * 0.5; // visual segment half-length
+	const seg = (cx: number, cy: number, slope: number, c: RGB, lab: string): void => {
+		const dx = sl;
+		drawLineAA(buf, cx - dx, cy - slope * dx, cx + dx, cy + slope * dx, c[0], c[1], c[2], 2.4);
+		for (let r = 4; r <= 5; r++) drawLineAA(buf, cx - r, cy - r, cx + r, cy + r, c[0], c[1], c[2], 1);
+		label(buf, lab, cx - 6, cy - 22, c, 3);
+	};
+	const yStart = yof(0);
+	seg(x0, yStart, -0.25, GREEN, "K1"); // slope at the start
+	seg((x0 + x1) / 2, yof(0.5) + h * 0.04, -0.55, ACCENT, "K2"); // midpoint, using k1
+	seg((x0 + x1) / 2, yof(0.5) - h * 0.04, -0.7, COOL, "K3"); // midpoint, using k2
+	seg(x1, yof(1), -0.95, HOT, "K4"); // end, using k3
+
+	// the resulting step (weighted average) as a bold arrow start→next
+	arrow(buf, x0, yStart, x1, yof(1), [230, 230, 120], 2.6);
+	label(buf, "STEP", x1 - 90, yof(1) + 14, [230, 230, 120], 3);
+	label(buf, "RK4 SLOPES", w * 0.04, h * 0.04, INK, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
 /** Diagram id → drawing function. The `ascii` block's `diagramId` selects one. */
 export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> = {
 	streamlines,
@@ -274,6 +321,7 @@ export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> =
 	curl,
 	forces,
 	boundaryLayer,
+	rk4,
 };
 
 export type DiagramId = keyof typeof DIAGRAMS;
