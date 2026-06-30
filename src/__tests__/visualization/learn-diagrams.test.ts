@@ -32,7 +32,7 @@ describe("DIAGRAMS", () => {
 
 	test("ids match the diagramIds used in content", () => {
 		expect(Object.keys(DIAGRAMS).sort()).toEqual(
-			["curl", "divergence", "forces", "gradient", "streamlines"],
+			["boundaryLayer", "curl", "divergence", "forces", "gradient", "streamlines"],
 		);
 	});
 });

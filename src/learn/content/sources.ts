@@ -115,4 +115,18 @@ export const SOURCES: Record<string, Source> = {
 		year: 2005,
 		url: "https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/",
 	},
+	wiki_bl: {
+		id: "wiki_bl",
+		authors: "Wikipedia contributors",
+		title: "Boundary layer",
+		publisher: "Wikipedia (CC BY-SA 4.0)",
+		url: "https://en.wikipedia.org/wiki/Boundary_layer",
+	},
+	wiki_rk: {
+		id: "wiki_rk",
+		authors: "Wikipedia contributors",
+		title: "Runge–Kutta methods",
+		publisher: "Wikipedia (CC BY-SA 4.0)",
+		url: "https://en.wikipedia.org/wiki/Runge%E2%80%93Kutta_methods",
+	},
 };
