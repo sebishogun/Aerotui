@@ -23,6 +23,13 @@ export const HOW_WINGS_LIFT: Module = {
 			summary: "Why 'the top is longer so the air goes faster' is wrong.",
 			blocks: [
 				{
+					kind: "image",
+					asset: "airfoil-nomenclature-cleynen-cc0.png",
+					alt: "Labelled airfoil: chord line, mean camber line, leading and trailing edge, upper and lower surface, max thickness and camber, and the angle of attack between the chord and the relative wind.",
+					caption: "The vocabulary used throughout this module — chord, camber line, leading/trailing edge, and the angle of attack α between the chord and the relative wind. Press d to view full-screen.",
+					credit: "Olivier Cleynen — CC0 / public domain (Wikimedia Commons).",
+				},
+				{
 					kind: "prose",
 					text: "The popular story says: the upper surface is longer, so air over the top must travel faster to 'meet up' with the air underneath at the trailing edge; faster air → lower pressure (Bernoulli) → lift. Two of those clauses are simply false.",
 				},

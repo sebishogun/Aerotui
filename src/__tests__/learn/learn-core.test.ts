@@ -8,6 +8,7 @@ import { searchCourse, blockText } from "../../learn/search";
 import { osc52 } from "../../learn/clipboard";
 import { wrapText } from "../../learn/text";
 import { COURSE } from "../../learn/content";
+import { decodeAsset } from "../../learn/image-asset";
 import type { Course } from "../../learn/types";
 
 describe("searchCourse", () => {
@@ -150,6 +151,31 @@ describe("content integrity", () => {
 					if (b.kind === "math") expect(b.unicode.trim().length).toBeGreaterThan(0);
 				}
 			}
+		}
+	});
+	test("every image block carries alt text + a licence/credit line", () => {
+		for (const mod of course.modules) {
+			for (const sec of mod.sections) {
+				for (const b of sec.blocks) {
+					if (b.kind === "image") {
+						expect(b.alt.trim().length, `${mod.id}/${sec.id} alt`).toBeGreaterThan(0);
+						expect((b.credit ?? "").trim().length, `${mod.id}/${sec.id} credit`).toBeGreaterThan(0);
+					}
+				}
+			}
+		}
+	});
+	test("every image block's asset exists and decodes", async () => {
+		const assets = new Set<string>();
+		for (const mod of course.modules)
+			for (const sec of mod.sections)
+				for (const b of sec.blocks) if (b.kind === "image") assets.add(b.asset);
+		expect(assets.size).toBeGreaterThan(0);
+		for (const asset of assets) {
+			const img = await decodeAsset(asset);
+			expect(img, `asset '${asset}' should decode`).not.toBeNull();
+			expect(img?.width ?? 0).toBeGreaterThan(0);
+			expect(img?.height ?? 0).toBeGreaterThan(0);
 		}
 	});
 });

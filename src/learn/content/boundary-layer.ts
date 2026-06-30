@@ -87,6 +87,13 @@ export const BOUNDARY_LAYER: Module = {
 					caption: "Boundary-layer profiles thickening along a wall: laminar (concave, low friction) → transition → turbulent (fuller, thicker).",
 				},
 				{
+					kind: "image",
+					asset: "bl-transition-settles-ccbysa3.png",
+					alt: "Schlieren photograph of the hot plume above a candle: a smooth laminar column that rises, becomes wavy, and breaks down into chaotic turbulent eddies.",
+					caption: "Real transition, made visible: the schlieren plume above a candle rises laminar (smooth column), goes unstable, then breaks into turbulence — exactly the laminar→transition→turbulent sequence on a wing. Press d to view.",
+					credit: "Gary Settles — CC BY-SA 3.0 (Wikimedia Commons).",
+				},
+				{
 					kind: "prose",
 					text: "Predicting WHERE it trips is the e^N method: track how much the most-unstable disturbance has amplified; when the amplification factor ñ reaches a critical value Ncrit (≈9 for a clean wind tunnel), call it transition. AeroTUI reconstructs this ñ envelope from the BL data — it's the Amplification (e^N) readout in the BL panel and the `:xfoil n` plot.",
 				},
