@@ -692,15 +692,27 @@ Aerodynamic Results:
 		} else {
 			const formatBLTable = (surface: typeof blData.upper, name: string) => {
 				let table = `${name} Surface (${surface.length} points):\n`;
-				table += "     x/c      δ*        θ         Cf        H\n";
-				table += "  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+				table += "     x/c      δ*        θ         Cf        H       Reθ        N\n";
+				table += "  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
 				const points = surface.slice(0, 12);
 				for (const p of points) {
-					table += `  ${p.x.toFixed(4).padStart(6)}  ${(p.deltaStar * 1000).toFixed(3).padStart(7)}  ${(p.theta * 1000).toFixed(4).padStart(8)}  ${p.Cf.toFixed(5).padStart(8)}  ${p.H.toFixed(2).padStart(6)}\n`;
+					const reT = p.ReTheta != null ? p.ReTheta.toFixed(0) : "-";
+					const n = p.N != null ? p.N.toFixed(2) : "-";
+					table += `  ${p.x.toFixed(4).padStart(6)}  ${(p.deltaStar * 1000).toFixed(3).padStart(7)}  ${(p.theta * 1000).toFixed(4).padStart(8)}  ${p.Cf.toFixed(5).padStart(8)}  ${p.H.toFixed(2).padStart(6)}  ${reT.padStart(7)}  ${n.padStart(6)}\n`;
 				}
 				if (surface.length > 12) table += "  ...\n";
 				return table;
 			};
+
+			// e^N transition prediction from the computed amplification envelope.
+			const { predictTransition } = await import("../analysis/transition");
+			const ncrit = conditions.Ncrit ?? 9;
+			const txu = predictTransition(blData.upper, ncrit);
+			const txl = predictTransition(blData.lower, ncrit);
+			const fmtTx = (t: { xTransition: number | null; nMax: number }) =>
+				t.xTransition != null
+					? `x/c = ${t.xTransition.toFixed(3)} (Nmax ${t.nMax.toFixed(1)})`
+					: `none — laminar (Nmax ${t.nMax.toFixed(1)} < Ncrit ${ncrit})`;
 
 			console.log(`
 Boundary Layer Data: ${airfoilObj.name}
@@ -710,6 +722,10 @@ Boundary Layer Data: ${airfoilObj.name}
 ${formatBLTable(blData.upper, "Upper")}
 
 ${formatBLTable(blData.lower, "Lower")}
+
+Transition (e^N envelope, Ncrit=${ncrit}):
+  Upper: ${fmtTx(txu)}
+  Lower: ${fmtTx(txl)}
 
 Separation Info:
   Upper: ${blData.separation.upperSeparation ? `Separated at x/c = ${blData.separation.upperSeparation.toFixed(3)}` : "No separation"}

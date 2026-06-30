@@ -14,6 +14,7 @@ import { TextAttributes } from "@opentui/core";
 import { useKeyboard } from "@opentui/solid";
 import { For, Show, createMemo } from "solid-js";
 import type { BoundaryLayerData, BoundaryLayerPoint } from "../../core/types";
+import { predictTransition } from "../../analysis/transition";
 import { state, fetchBoundaryLayerData, setCurrentBLData } from "../stores/appStore";
 
 // =============================================================================
@@ -219,6 +220,72 @@ function TransitionInfo(props: { blData: BoundaryLayerData }) {
 					{lowerTr() !== null ? `x/c = ${(lowerTr()! * 100).toFixed(1)}%` : "N/A"}
 				</text>
 			</box>
+		</box>
+	);
+}
+
+/**
+ * Amplification (e^N) envelope sparkline for one surface, with the transition
+ * marker where ñ crosses Ncrit. Normalised so the top of the bar == Ncrit.
+ */
+function NSparkline(props: {
+	points: BoundaryLayerPoint[];
+	label: string;
+	ncrit: number;
+}) {
+	const sparkWidth = 20;
+	const blocks = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
+
+	const sparkline = createMemo(() => {
+		const pts = [...props.points].sort((a, b) => a.x - b.x);
+		if (pts.length === 0) return "";
+		const chars: string[] = [];
+		for (let i = 0; i < sparkWidth; i++) {
+			const idx = Math.floor((i / sparkWidth) * pts.length);
+			const n = pts[Math.min(idx, pts.length - 1)].N ?? 0;
+			const norm = Math.min(1, n / Math.max(props.ncrit, 1e-6));
+			chars.push(blocks[Math.min(blocks.length - 1, Math.floor(norm * 8))]);
+		}
+		return chars.join("");
+	});
+
+	return (
+		<box flexDirection="row">
+			<text fg="#666666">{props.label} ñ </text>
+			<text fg="#cc88ff">{sparkline()}</text>
+		</box>
+	);
+}
+
+/**
+ * Amplification envelope (e^N) display — the real transition predictor XFOIL
+ * plots: ñ grows from the leading edge; transition is where ñ reaches Ncrit.
+ */
+function NFactorDisplay(props: { blData: BoundaryLayerData; ncrit: number }) {
+	const upper = createMemo(() => predictTransition(props.blData.upper, props.ncrit));
+	const lower = createMemo(() => predictTransition(props.blData.lower, props.ncrit));
+
+	const line = (label: string, t: { xTransition: number | null; nMax: number }) => (
+		<box flexDirection="row">
+			<text fg="#666666">{label} </text>
+			<text fg="#00ffff">
+				{t.xTransition !== null
+					? `xtr ${(t.xTransition * 100).toFixed(1)}%`
+					: "laminar"}
+			</text>
+			<text fg="#555555">{`  ñmax ${t.nMax.toFixed(1)}`}</text>
+		</box>
+	);
+
+	return (
+		<box flexDirection="column">
+			<text fg="#888888" attributes={TextAttributes.BOLD}>
+				Amplification (e^N, Ncrit={props.ncrit})
+			</text>
+			{line("▲", upper())}
+			<NSparkline points={props.blData.upper} label="▲" ncrit={props.ncrit} />
+			{line("▼", lower())}
+			<NSparkline points={props.blData.lower} label="▼" ncrit={props.ncrit} />
 		</box>
 	);
 }
@@ -508,8 +575,15 @@ export function BLAnalysisPanel() {
 						<BLSummarySection blData={blData()!} />
 						<box height={1} />
 
-						{/* Transition locations */}
+						{/* Transition locations (H-crossing heuristic) */}
 						<TransitionInfo blData={blData()!} />
+						<box height={1} />
+
+						{/* Amplification envelope — e^N transition predictor */}
+						<NFactorDisplay
+							blData={blData()!}
+							ncrit={state.analysisSettings.Ncrit}
+						/>
 						<box height={1} />
 
 						{/* Shape factor visualization */}

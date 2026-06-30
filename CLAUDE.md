@@ -121,6 +121,10 @@ When BL data is available (via `Shift+B`), the Results panel shows:
 - **H meter**: Shape factor visualization (color-coded: green=laminar, yellow=transitional, red=separated)
 - **Cf sparkline**: Skin friction coefficient distribution
 - **Transition info**: Location of laminar-to-turbulent transition
+- **Amplification (e^N)**: ñ(x) envelope sparkline + e^N-predicted transition x/c per
+  surface. XFOIL's `DUMP` carries neither the amplification factor nor Re_θ, so both
+  are reconstructed (Re_θ = Re·|Ue|·θ; ñ by integrating Drela's envelope correlation,
+  `src/analysis/transition.ts`). Drives the `:xfoil n` (ñ vs x) and Re_θ plot views.
 - **Separation info**: Separation point if detected
 
 ### Settings Overlay (Ctrl+s)

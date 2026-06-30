@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { type Subprocess, spawn } from "bun";
 import { findExecutable, isWindows } from "../../core/paths";
 import { compressibilityInfo } from "../../core/compressibility";
+import { computeSurfaceAmplification } from "../transition";
 import { exportAirfoilDat } from "../../core/airfoil";
 import { parseAirfoilDat } from "../../core/airfoil";
 import type {
@@ -632,6 +633,11 @@ export class XfoilWrapper {
 
 				if (Number.isNaN(s)) continue;
 
+				// XFOIL's DUMP columns past H are the kinetic-energy shape factor H*
+				// then the defect integrals P, m, K — NOT Re_θ / ñ / Ctau (XFOIL never
+				// dumps those). Only H* is meaningful here; Re_θ and the amplification
+				// envelope are reconstructed below via the e^N method.
+
 				// Detect surface switch at leading edge
 				// Upper surface: x decreases from 1.0 to 0.0
 				// Lower surface: x increases from 0.0 to 1.0
@@ -652,9 +658,6 @@ export class XfoilWrapper {
 					Cf,
 					H,
 					Hstar: parts.length > 8 ? parts[8] : undefined,
-					ReTheta: parts.length > 9 ? parts[9] : undefined,
-					N: parts.length > 10 ? parts[10] : undefined,
-					Ctau: parts.length > 11 ? parts[11] : undefined,
 				};
 
 				if (currentSurface === "upper") {
@@ -668,6 +671,12 @@ export class XfoilWrapper {
 		} catch (error) {
 			// Return empty data on error
 		}
+
+		// XFOIL's DUMP never includes Re_θ or the amplification factor, so
+		// reconstruct both — Re_θ = Re·|Ue|·θ and the ñ(x) envelope — via the e^N
+		// (Drela) method from the BL we do have.
+		computeSurfaceAmplification(upper, Re);
+		computeSurfaceAmplification(lower, Re);
 
 		// Detect separation from Cf sign
 		const separation = this.detectSeparation(upper, lower);
