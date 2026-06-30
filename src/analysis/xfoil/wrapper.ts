@@ -63,6 +63,10 @@ export interface XfoilFlowConditions {
 	useBLINI?: boolean;
 	/** Alpha to use for BL initialization (default: 0) */
 	blinIAlpha?: number;
+	/** VPAR Newton-solution acceleration parameter (XFOIL default 0.01) */
+	vacc?: number;
+	/** VPAR wake length / chord (XFOIL default 1.0) */
+	wakeLength?: number;
 }
 
 export interface XfoilResult {
@@ -122,6 +126,43 @@ export interface XfoilHingeMomentResult {
 	alpha: number;
 	/** Whether XFOIL produced a hinge moment (converged + FMOM printed). */
 	converged: boolean;
+}
+
+/**
+ * Build the VPAR (viscous-parameter) block: Ncrit, forced transition, the Newton
+ * acceleration parameter (Vacc) and wake length. Returns [] when nothing needs
+ * setting so callers can splat it unconditionally. Vacc/Wake are emitted only
+ * when they differ from XFOIL's defaults (0.01 / 1.0), so passing the defaults
+ * from settings is a no-op on the command stream. Pure + unit-tested.
+ */
+export function buildVparCommands(opts: {
+	Ncrit?: number;
+	xtrTop?: number;
+	xtrBot?: number;
+	vacc?: number;
+	wakeLength?: number;
+}): string[] {
+	const { Ncrit, xtrTop, xtrBot, vacc, wakeLength } = opts;
+	const emitVacc = vacc !== undefined && Math.abs(vacc - 0.01) > 1e-9;
+	const emitWake = wakeLength !== undefined && Math.abs(wakeLength - 1.0) > 1e-9;
+	if (
+		Ncrit === undefined &&
+		xtrTop === undefined &&
+		xtrBot === undefined &&
+		!emitVacc &&
+		!emitWake
+	) {
+		return [];
+	}
+	const c: string[] = ["VPAR"];
+	if (Ncrit !== undefined) c.push(`N ${Ncrit}`);
+	if (xtrTop !== undefined || xtrBot !== undefined) {
+		c.push(`XTR ${xtrTop ?? 1.0} ${xtrBot ?? 1.0}`);
+	}
+	if (emitVacc) c.push(`Vacc ${vacc}`);
+	if (emitWake) c.push(`Wake ${wakeLength}`);
+	c.push(""); // exit VPAR
+	return c;
 }
 
 /**
@@ -322,20 +363,15 @@ export class XfoilWrapper {
 		cmds.push(`ITER ${maxIterations}`);
 
 		// Transition parameters
-		if (
-			conditions.Ncrit !== undefined ||
-			conditions.xtrTop !== undefined ||
-			conditions.xtrBot !== undefined
-		) {
-			cmds.push("VPAR");
-			if (conditions.Ncrit !== undefined) cmds.push(`N ${conditions.Ncrit}`);
-			if (conditions.xtrTop !== undefined || conditions.xtrBot !== undefined) {
-				const top = conditions.xtrTop ?? 1.0;
-				const bot = conditions.xtrBot ?? 1.0;
-				cmds.push(`XTR ${top} ${bot}`);
-			}
-			cmds.push("");
-		}
+		cmds.push(
+			...buildVparCommands({
+				Ncrit: conditions.Ncrit,
+				xtrTop: conditions.xtrTop,
+				xtrBot: conditions.xtrBot,
+				vacc: conditions.vacc,
+				wakeLength: conditions.wakeLength,
+			}),
+		);
 
 		// If using BLINI, first converge at an easier alpha to initialize BL
 		if (useBLINI && bliniAlpha !== undefined) {
@@ -434,11 +470,15 @@ export class XfoilWrapper {
 		cmds.push(`ITER ${this.config.maxIterations}`);
 
 		// Viscous parameters
-		if (options.Ncrit !== undefined) {
-			cmds.push("VPAR");
-			cmds.push(`N ${options.Ncrit}`);
-			cmds.push("");
-		}
+		cmds.push(
+			...buildVparCommands({
+				Ncrit: options.Ncrit,
+				xtrTop: options.xtrTop,
+				xtrBot: options.xtrBot,
+				vacc: options.vacc,
+				wakeLength: options.wakeLength,
+			}),
+		);
 
 		// Enable polar accumulation
 		cmds.push("PACC");
@@ -633,18 +673,15 @@ export class XfoilWrapper {
 		if (options.Mach != null) cmds.push(`MACH ${options.Mach}`);
 		cmds.push(`ITER ${this.config.maxIterations}`);
 
-		if (
-			options.Ncrit !== undefined ||
-			options.xtrTop !== undefined ||
-			options.xtrBot !== undefined
-		) {
-			cmds.push("VPAR");
-			if (options.Ncrit !== undefined) cmds.push(`N ${options.Ncrit}`);
-			if (options.xtrTop !== undefined || options.xtrBot !== undefined) {
-				cmds.push(`XTR ${options.xtrTop ?? 1.0} ${options.xtrBot ?? 1.0}`);
-			}
-			cmds.push("");
-		}
+		cmds.push(
+			...buildVparCommands({
+				Ncrit: options.Ncrit,
+				xtrTop: options.xtrTop,
+				xtrBot: options.xtrBot,
+				vacc: options.vacc,
+				wakeLength: options.wakeLength,
+			}),
+		);
 
 		cmds.push(`ALFA ${alpha}`); // converge the operating point first
 		cmds.push(`FNEW ${hingeX} ${hingeY}`); // set the hinge point
@@ -690,20 +727,15 @@ export class XfoilWrapper {
 		cmds.push(`ITER ${this.config.maxIterations}`);
 
 		// Viscous parameters
-		if (
-			options.Ncrit !== undefined ||
-			options.xtrTop !== undefined ||
-			options.xtrBot !== undefined
-		) {
-			cmds.push("VPAR");
-			if (options.Ncrit !== undefined) cmds.push(`N ${options.Ncrit}`);
-			if (options.xtrTop !== undefined || options.xtrBot !== undefined) {
-				const top = options.xtrTop ?? 1.0;
-				const bot = options.xtrBot ?? 1.0;
-				cmds.push(`XTR ${top} ${bot}`);
-			}
-			cmds.push("");
-		}
+		cmds.push(
+			...buildVparCommands({
+				Ncrit: options.Ncrit,
+				xtrTop: options.xtrTop,
+				xtrBot: options.xtrBot,
+				vacc: options.vacc,
+				wakeLength: options.wakeLength,
+			}),
+		);
 
 		// Run at specified alpha first
 		cmds.push(`ALFA ${alpha}`);
@@ -1341,20 +1373,15 @@ export class XfoilWrapper {
 		cmds.push(`ITER ${this.config.maxIterations}`);
 
 		// Set transition parameters
-		if (
-			conditions.Ncrit !== undefined ||
-			conditions.xtrTop !== undefined ||
-			conditions.xtrBot !== undefined
-		) {
-			cmds.push("VPAR");
-			if (conditions.Ncrit !== undefined) cmds.push(`N ${conditions.Ncrit}`);
-			if (conditions.xtrTop !== undefined || conditions.xtrBot !== undefined) {
-				const top = conditions.xtrTop ?? 1.0;
-				const bot = conditions.xtrBot ?? 1.0;
-				cmds.push(`XTR ${top} ${bot}`);
-			}
-			cmds.push(""); // Exit VPAR
-		}
+		cmds.push(
+			...buildVparCommands({
+				Ncrit: conditions.Ncrit,
+				xtrTop: conditions.xtrTop,
+				xtrBot: conditions.xtrBot,
+				vacc: conditions.vacc,
+				wakeLength: conditions.wakeLength,
+			}),
+		);
 
 		// Run analysis
 		if (conditions.alpha !== undefined) {
@@ -1405,11 +1432,15 @@ export class XfoilWrapper {
 		cmds.push(`ITER ${this.config.maxIterations}`);
 
 		// Viscous parameters
-		if (options.Ncrit !== undefined) {
-			cmds.push("VPAR");
-			cmds.push(`N ${options.Ncrit}`);
-			cmds.push("");
-		}
+		cmds.push(
+			...buildVparCommands({
+				Ncrit: options.Ncrit,
+				xtrTop: options.xtrTop,
+				xtrBot: options.xtrBot,
+				vacc: options.vacc,
+				wakeLength: options.wakeLength,
+			}),
+		);
 
 		// Enable polar accumulation
 		cmds.push("PACC");
@@ -1482,11 +1513,15 @@ export class XfoilWrapper {
 		cmds.push(`ITER ${this.config.maxIterations}`);
 
 		// Viscous parameters
-		if (options.Ncrit !== undefined) {
-			cmds.push("VPAR");
-			cmds.push(`N ${options.Ncrit}`);
-			cmds.push("");
-		}
+		cmds.push(
+			...buildVparCommands({
+				Ncrit: options.Ncrit,
+				xtrTop: options.xtrTop,
+				xtrBot: options.xtrBot,
+				vacc: options.vacc,
+				wakeLength: options.wakeLength,
+			}),
+		);
 
 		// Run at specified alpha
 		cmds.push(`ALFA ${alpha}`);

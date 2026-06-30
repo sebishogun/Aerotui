@@ -48,6 +48,8 @@ import {
 	setReSweepRange,
 	setMachSweepRange,
 	setSweepAlpha,
+	setVacc,
+	setWakeLength,
 	setViscousMode,
 	state,
 	toggleBatchMode,
@@ -330,7 +332,7 @@ const COMMANDS: CommandDef[] = [
 		usage: ":set <param> <value>",
 		category: "settings",
 		hasArgs: true,
-		argHint: "re|mach|ncrit|xtr|engine|alpha|cl|sweep|rerange|machrange|sweepalpha|preset",
+		argHint: "re|mach|ncrit|xtr|vacc|wake|engine|alpha|cl|sweep|rerange|machrange|sweepalpha|preset",
 		action: (args, close) => {
 			if (args.length < 2) {
 				setStatusMessage("Usage: :set <param> <value>");
@@ -395,6 +397,29 @@ const COMMANDS: CommandDef[] = [
 					}
 					setForcedTransition(xtrTop, xtrBot);
 					setStatusMessage(`Trip: top ${xtrTop.toFixed(2)}, bot ${xtrBot.toFixed(2)} (1=free)`);
+					close();
+					break;
+				}
+				case "vacc": {
+					const v = Number.parseFloat(value);
+					if (Number.isNaN(v) || v <= 0 || v > 1) {
+						setStatusMessage("Usage: :set vacc <0.0001-1>  (XFOIL default 0.01)");
+						return;
+					}
+					setVacc(v);
+					setStatusMessage(`VPAR Vacc = ${v} (Newton accel; lower = more robust, slower)`);
+					close();
+					break;
+				}
+				case "wake":
+				case "wakelength": {
+					const w = Number.parseFloat(value);
+					if (Number.isNaN(w) || w < 0.5 || w > 20) {
+						setStatusMessage("Usage: :set wake <0.5-20>  (wake length/chord, default 1.0)");
+						return;
+					}
+					setWakeLength(w);
+					setStatusMessage(`VPAR wake length = ${w} chords`);
 					close();
 					break;
 				}

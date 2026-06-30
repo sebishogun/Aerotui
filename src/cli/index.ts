@@ -100,6 +100,9 @@ const { values, positionals } = parseArgs({
 		"cl-step": {
 			type: "string",
 		},
+		// XFOIL VPAR knobs
+		vacc: { type: "string" },
+		wake: { type: "string" },
 		// Re/Mach parametric sweeps
 		"re-min": { type: "string" },
 		"re-max": { type: "string" },
@@ -363,6 +366,8 @@ function getFlowConditions() {
 		Ncrit: parseNumber(values.ncrit, 9),
 		xtrTop: values["xtr-top"] ? parseNumber(values["xtr-top"], 1) : undefined,
 		xtrBot: values["xtr-bot"] ? parseNumber(values["xtr-bot"], 1) : undefined,
+		vacc: values.vacc ? parseNumber(values.vacc, 0.01) : undefined,
+		wakeLength: values.wake ? parseNumber(values.wake, 1) : undefined,
 	};
 }
 
@@ -679,6 +684,8 @@ ${table}`);
 			Ncrit: conditions.Ncrit,
 			xtrTop: conditions.xtrTop,
 			xtrBot: conditions.xtrBot,
+			vacc: conditions.vacc,
+			wakeLength: conditions.wakeLength,
 		};
 		// Canonical Cp path (CPWR) — also stamps CPmin (suction peak) + Mcrit.
 		const cp = await xfoil.getCpDistribution(
@@ -761,6 +768,10 @@ Aerodynamic Results:
 			{
 				Mach: conditions.Mach,
 				Ncrit: conditions.Ncrit,
+				xtrTop: conditions.xtrTop,
+				xtrBot: conditions.xtrBot,
+				vacc: conditions.vacc,
+				wakeLength: conditions.wakeLength,
 			},
 		);
 
@@ -837,7 +848,7 @@ Separation Info:
 			conditions.Re,
 			hinge,
 			0,
-			{ Mach: conditions.Mach, Ncrit: conditions.Ncrit, xtrTop: conditions.xtrTop, xtrBot: conditions.xtrBot },
+			{ Mach: conditions.Mach, Ncrit: conditions.Ncrit, xtrTop: conditions.xtrTop, xtrBot: conditions.xtrBot, vacc: conditions.vacc, wakeLength: conditions.wakeLength },
 		);
 		if (!hm.converged) {
 			console.error("Error: XFOIL did not converge — no hinge moment");
