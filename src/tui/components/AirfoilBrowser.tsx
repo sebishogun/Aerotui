@@ -660,6 +660,19 @@ function AirfoilListItem(props: AirfoilListItemProps) {
 		return isSelected() ? ">" : " ";
 	};
 
+	// Keep each row a single line: long UIUC names/descriptions (e.g. the AG2x
+	// "Bubble Dancer DLG by Mark Drela | The AG2x airfoils are intended…") would
+	// otherwise wrap past the fixed height={2} item and overlap the next row,
+	// leaving stray characters in the gaps. Truncate to the browser panel width
+	// (~25% of the terminal) so it always fits one line.
+	const itemDims = useTerminalDimensions();
+	const displayName = () => {
+		const name = airfoil()?.name ?? "";
+		const panelCols = Math.floor(itemDims().width * 0.25);
+		const max = Math.max(8, panelCols - 14);
+		return name.length > max ? `${name.slice(0, max - 1)}…` : name;
+	};
+
 	return (
 		<Show when={airfoil()}>
 			<box
@@ -677,15 +690,15 @@ function AirfoilListItem(props: AirfoilListItemProps) {
 						{indicator()}
 					</text>
 
-					{/* Airfoil name */}
-					<box paddingLeft={1}>
+					{/* Airfoil name (truncated to one line — see displayName) */}
+					<box paddingLeft={1} flexShrink={0}>
 						<text fg={fgColor()} attributes={textAttrs()}>
-							{airfoil()?.name ?? ""}
+							{displayName()}
 						</text>
 					</box>
 
 					{/* Source badge */}
-					<box paddingLeft={1}>
+					<box paddingLeft={1} flexShrink={0}>
 						<text fg="#666666">[{airfoil()?.source ?? ""}]</text>
 					</box>
 				</box>

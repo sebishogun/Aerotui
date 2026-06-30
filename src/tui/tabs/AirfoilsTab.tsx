@@ -589,7 +589,7 @@ function AirfoilPreview() {
 				    Navigate with "." / "," ; "w" pops the active view to its own
 				    window. Only shown once there are plots to switch between. */}
 				<Show when={plotViews().length > 0}>
-					<box flexDirection="row" gap={1} flexWrap="wrap" paddingBottom={1}>
+					<box flexDirection="row" gap={1} flexWrap="wrap" paddingBottom={1} flexShrink={0}>
 						<For each={viewTabs()}>
 							{(tab, i) => (
 								<text
@@ -633,7 +633,7 @@ function AirfoilPreview() {
 						displayState.mode !== "graphics"
 					}
 				>
-					<box paddingTop={1} flexDirection="column">
+					<box paddingTop={1} flexDirection="column" flexShrink={0}>
 						<For each={cpChart()}>
 							{(line) => <text fg="#00aaff">{line}</text>}
 						</For>
@@ -641,14 +641,14 @@ function AirfoilPreview() {
 				</Show>
 
 				<Show when={loading()}>
-					<box paddingTop={1}>
+					<box paddingTop={1} flexShrink={0}>
 						<text fg="#ffff00">Loading...</text>
 					</box>
 				</Show>
 
 				{/* Airfoil info */}
 				<Show when={!currentCp() || cpChart().length === 0}>
-					<box paddingTop={1} flexDirection="column">
+					<box paddingTop={1} flexDirection="column" flexShrink={0}>
 						<text fg="#888888">Source: {airfoil()?.source ?? ""}</text>
 
 						<Show when={airfoil()?.metadata}>
@@ -688,6 +688,7 @@ function AirfoilPreview() {
 					border={["top"]}
 					paddingTop={1}
 					flexDirection="column"
+					flexShrink={0}
 				>
 					<text fg="#555555">
 						[a] analyze | [p] polar | [c] Cp | [e] export | [g] graphics
