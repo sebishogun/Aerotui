@@ -38,6 +38,8 @@ export function blockText(block: Block): string {
 			return `${block.text} ${block.attribution}`;
 		case "links":
 			return block.items.map((l) => `${l.label} ${l.note ?? ""}`).join(" ");
+		case "problem":
+			return `${block.prompt} ${block.answer} ${(block.given ?? []).join(" ")}`;
 		case "citation":
 			return block.note ?? "";
 	}

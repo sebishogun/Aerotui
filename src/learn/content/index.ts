@@ -15,6 +15,7 @@ import { BOUNDARY_LAYER } from "./boundary-layer";
 import { NUMERICAL_METHODS } from "./numerical-methods";
 import { COMPRESSIBILITY } from "./compressibility";
 import { CFD_THEORY } from "./cfd-theory";
+import { PROBLEMS } from "./problems";
 import { XFOIL_MANUAL } from "./xfoil-manual";
 import { NEURALFOIL_MANUAL } from "./neuralfoil-manual";
 import { OPENVSP_MANUAL } from "./openvsp-manual";
@@ -34,6 +35,8 @@ export const COURSE: Course = {
 		NUMERICAL_METHODS,
 		COMPRESSIBILITY,
 		CFD_THEORY,
+		// Practice.
+		PROBLEMS,
 		// Tool manuals.
 		XFOIL_MANUAL,
 		NEURALFOIL_MANUAL,
