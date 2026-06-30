@@ -14,9 +14,11 @@ import { HOW_WINGS_LIFT } from "./how-wings-lift";
 import { BOUNDARY_LAYER } from "./boundary-layer";
 import { NUMERICAL_METHODS } from "./numerical-methods";
 import { COMPRESSIBILITY } from "./compressibility";
+import { CFD_THEORY } from "./cfd-theory";
 import { XFOIL_MANUAL } from "./xfoil-manual";
 import { NEURALFOIL_MANUAL } from "./neuralfoil-manual";
 import { OPENVSP_MANUAL } from "./openvsp-manual";
+import { CFD_MANUAL } from "./cfd-manual";
 import { GIT_MANUAL } from "./git-manual";
 
 export const COURSE: Course = {
@@ -31,10 +33,12 @@ export const COURSE: Course = {
 		BOUNDARY_LAYER,
 		NUMERICAL_METHODS,
 		COMPRESSIBILITY,
+		CFD_THEORY,
 		// Tool manuals.
 		XFOIL_MANUAL,
 		NEURALFOIL_MANUAL,
 		OPENVSP_MANUAL,
+		CFD_MANUAL,
 		GIT_MANUAL,
 	],
 	sources: SOURCES,

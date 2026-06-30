@@ -357,6 +357,50 @@ function transonic(w: number, h: number): DiagramBuffer {
 	return { data: buf.data, width: w, height: h };
 }
 
+/** A body-fitted CFD mesh around an airfoil — cells clustered near the wall. */
+function mesh(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const cx = w * 0.5;
+	const cy = h * 0.55;
+	const chord = w * 0.4;
+	const coords = generateNACA4("0012").coordinates!;
+	const N = coords.x.length;
+	const cxc = 0.5; // chord-fraction centre for the radial approximation
+
+	// surface points + outward normals (radial from the chord centre — schematic)
+	const surf: Array<{ x: number; y: number; nx: number; ny: number }> = [];
+	for (let i = 0; i < N; i += 2) {
+		const px = cx + (coords.x[i] - cxc) * chord;
+		const py = cy - coords.y[i] * chord;
+		let nx = px - cx;
+		let ny = py - cy - 1; // bias up so upper/lower separate
+		const len = Math.hypot(nx, ny) || 1;
+		nx /= len;
+		ny /= len;
+		surf.push({ x: px, y: py, nx, ny });
+	}
+	// growth layers (geometric — fine near the wall)
+	const layers = [0, 4, 10, 20, 36, 60, 96, 150, 230];
+	// wrap-around grid lines (one per layer)
+	for (const d of layers) {
+		for (let i = 1; i < surf.length; i++) {
+			const a = surf[i - 1];
+			const b = surf[i];
+			drawLineAA(buf, a.x + a.nx * d, a.y + a.ny * d, b.x + b.nx * d, b.y + b.ny * d, 70, 86, 120, d === 0 ? 2.2 : 1);
+		}
+	}
+	// radial grid lines (every few stations)
+	for (let i = 0; i < surf.length; i += 3) {
+		const s = surf[i];
+		const last = layers[layers.length - 1];
+		drawLineAA(buf, s.x, s.y, s.x + s.nx * last, s.y + s.ny * last, 60, 74, 104, 1);
+	}
+	label(buf, "CFD MESH", w * 0.04, h * 0.04, INK, 3);
+	label(buf, "FINE NEAR WALL", cx - 50, cy + chord * 0.4, GREEN, 3);
+	label(buf, "FAR FIELD COARSE", w * 0.62, h * 0.08, DIM, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
 /** Diagram id → drawing function. The `ascii` block's `diagramId` selects one. */
 export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> = {
 	streamlines,
@@ -367,6 +411,7 @@ export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> =
 	boundaryLayer,
 	rk4,
 	transonic,
+	mesh,
 };
 
 export type DiagramId = keyof typeof DIAGRAMS;
