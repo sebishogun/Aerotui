@@ -279,6 +279,16 @@ export function LearnOverlay() {
 	const [notes, setNotes] = createSignal<NoteMap>({});
 	const [notesLoaded, setNotesLoaded] = createSignal(false);
 	const [editingNote, setEditingNote] = createSignal(false);
+	// Focus the note <input> one tick AFTER it opens, so the `n` keypress that
+	// opened it isn't also delivered to the freshly-focused input (it would leak
+	// in as a leading "n").
+	const [noteFocused, setNoteFocused] = createSignal(false);
+	let noteFocusTimer: ReturnType<typeof setTimeout> | undefined;
+	createEffect(() => {
+		if (noteFocusTimer) clearTimeout(noteFocusTimer);
+		if (editingNote()) noteFocusTimer = setTimeout(() => setNoteFocused(true), 0);
+		else setNoteFocused(false);
+	});
 	const [noteDraft, setNoteDraft] = createSignal("");
 	// neovim-style "yank flash": flashes the copied code block for a moment.
 	const [flashCopy, setFlashCopy] = createSignal(false);
@@ -408,7 +418,7 @@ export function LearnOverlay() {
 		// neovim-style yank flash: briefly highlight the block that was copied.
 		setFlashCopy(true);
 		if (flashTimer) clearTimeout(flashTimer);
-		flashTimer = setTimeout(() => setFlashCopy(false), 220);
+		flashTimer = setTimeout(() => setFlashCopy(false), 450);
 	};
 
 	useKeyboard((key) => {
@@ -660,7 +670,7 @@ export function LearnOverlay() {
 								<text fg="#7a8290">Enter save · Esc cancel · clear to delete</text>
 							</box>
 							<input
-								focused={editingNote()}
+								focused={noteFocused()}
 								value={noteDraft()}
 								placeholder="Type your note…"
 								onInput={setNoteDraft}
