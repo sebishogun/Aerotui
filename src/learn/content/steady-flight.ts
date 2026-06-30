@@ -1,0 +1,243 @@
+/**
+ * Module: Steady Flight & the Force Balance.
+ *
+ * The bridge from the maths to the physics: the four forces, why every
+ * aerodynamic force scales with the dynamic pressure ½ρV², the lift and drag
+ * equations and where their coefficients come from, the lift curve and the drag
+ * polar, and gliding flight (glide ratio = L/D). Plain-language first, then the
+ * derivation, and a forward link at every step to where it's used in AeroTUI.
+ */
+
+import type { Module } from "../types";
+
+export const STEADY_FLIGHT: Module = {
+	id: "steady-flight",
+	title: "Steady Flight & the Force Balance",
+	subtitle: "The four forces, the lift & drag equations, and the glide — derived from scratch",
+	level: "intro",
+	minutes: 18,
+	sections: [
+		{
+			id: "four-forces",
+			title: "The four forces",
+			summary: "In steady flight, lift balances weight and thrust balances drag. That's it.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "In plain terms: an aeroplane in steady, level flight is in a tug-of-war that nobody is winning. Four forces act on it — LIFT (up), WEIGHT (down), THRUST (forward), DRAG (back) — and 'steady' means they exactly cancel in pairs. Nothing accelerates, so by Newton's first law the forces must balance.",
+				},
+				{
+					kind: "ascii",
+					diagramId: "flightForces",
+					caption: "Steady level flight: lift = weight, thrust = drag. Unbalance any pair and the aircraft accelerates that way (climb/descend, speed up/slow down).",
+					art: [
+						"                  LIFT",
+						"                   ^",
+						"                   |",
+						"     DRAG  <------[ * ]------>  THRUST",
+						"                   |          (* = centre of gravity)",
+						"                   v",
+						"                 WEIGHT",
+						"",
+						"   steady level flight:   LIFT = WEIGHT    and    THRUST = DRAG",
+					].join("\n"),
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "L=W\\quad(\\text{vertical}),\\qquad T=D\\quad(\\text{horizontal})",
+					unicode: "L = W   (vertical balance)        T = D   (horizontal balance)",
+				},
+				{
+					kind: "callout",
+					tone: "insight",
+					text: "Why it matters: this is the whole reason we compute lift and drag. The wing must make L = W to stay up, and the engine must make T = D to hold speed. Everything else in this course — airfoils, polars, the boundary layer — exists to make lift cheaply (low drag) so these two equations can be satisfied efficiently.",
+				},
+				{ kind: "citation", sources: ["anderson_fundamentals", "nasa_lift"] },
+			],
+		},
+		{
+			id: "dynamic-pressure",
+			title: "Dynamic pressure — why ½ρV² is everywhere",
+			summary: "The kinetic energy per unit volume of the oncoming air sets the scale of every aero force.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "Plain idea: a force from moving air should grow with how DENSE the air is and how FAST it hits — and faster matters a lot. Stopping a parcel of air converts its kinetic energy ½mV² into pressure; per unit volume (m → ρ) that's the DYNAMIC PRESSURE q. It is the natural 'unit' of aerodynamic pressure, and Bernoulli says it's exactly the pressure rise at a stagnation point.",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "q=\\tfrac12\\rho V^2\\quad[\\text{Pa}],\\qquad p_0=p_\\infty+\\tfrac12\\rho V^2\\;(\\text{Bernoulli})",
+					unicode: "q = ½ ρ V²   (dynamic pressure, Pa)        p₀ = p∞ + ½ρV²   (stagnation pressure)",
+				},
+				{
+					kind: "prose",
+					text: "Because the force is the pressure difference acting over the wing area S, every aerodynamic force is q × S × (a dimensionless shape/attitude number). That dimensionless number is the COEFFICIENT — the airfoil's job, isolated from how big or how fast the wing is.",
+				},
+				{
+					kind: "callout",
+					tone: "note",
+					text: "Note the V² (quadratic): double the speed → four times the dynamic pressure → four times the lift at the same attitude. It's also why drag (and the power to overcome it, ∝ V³) punishes high speed so hard — the theme of the Compressibility chapter.",
+				},
+				{ kind: "citation", sources: ["anderson_fundamentals", "nasa_lift_eq"] },
+			],
+		},
+		{
+			id: "lift-drag-equations",
+			title: "The lift & drag equations",
+			summary: "L = ½ρV²S·CL and D = ½ρV²S·CD — and what the coefficients mean.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "Put the last two sections together. The force is dynamic pressure × area × a dimensionless coefficient. That gives the two equations the whole field revolves around — and, read backwards, the DEFINITION of the lift and drag coefficients as the force made non-dimensional:",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "L=\\tfrac12\\rho V^2 S\\,C_L,\\qquad D=\\tfrac12\\rho V^2 S\\,C_D",
+					unicode: "L = ½ ρ V² S · C_L          D = ½ ρ V² S · C_D",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "C_L=\\frac{L}{\\tfrac12\\rho V^2 S},\\qquad C_D=\\frac{D}{\\tfrac12\\rho V^2 S}",
+					unicode: "C_L = L / (½ρV²S)          C_D = D / (½ρV²S)   (dimensionless)",
+					caption: "Coefficients strip out size, speed and air density, leaving the pure aerodynamics of the SHAPE at a given angle and Reynolds number.",
+				},
+				{
+					kind: "prose",
+					text: "This is why a wind-tunnel test of a small model at low speed predicts a full-size wing at high speed: matched coefficients (at the same angle of attack, Reynolds and Mach number) mean matched aerodynamics. It is the entire reason airfoil databases and tools like XFOIL/NeuralFoil report CL, CD and not raw forces.",
+				},
+				{
+					kind: "callout",
+					tone: "insight",
+					text: "Where it shows up in AeroTUI: `aerotui analyze` and every polar return CL and CD for exactly this reason. To get an actual force, you supply ½ρV²S yourself. The 2-D section coefficients here become the 3-D wing's via finite-wing corrections (OpenVSP manual).",
+				},
+				{ kind: "citation", sources: ["nasa_lift_eq", "nasa_drag", "anderson_fundamentals"] },
+			],
+		},
+		{
+			id: "lift-curve",
+			title: "The lift curve: CL vs angle of attack",
+			summary: "Lift rises ~linearly with α — slope ≈ 2π per radian — until the wing stalls.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "Tilt the wing up (increase the angle of attack α) and CL rises, very nearly in a straight line. Thin-airfoil theory derives the slope exactly: 2π per radian (about 0.11 per degree). It keeps rising until the boundary layer can't stay attached — the flow separates, CL peaks at CLmax, and the wing STALLS.",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "C_L\\approx a_0\\,(\\alpha-\\alpha_{L=0}),\\qquad a_0=2\\pi\\,/\\text{rad (thin airfoil)}",
+					unicode: "C_L ≈ a₀ (α − α_L=0),     a₀ = 2π per rad ≈ 0.11 per degree (thin-airfoil slope)",
+					caption: "α_L=0 is the zero-lift angle (negative for a cambered airfoil — it lifts at α = 0).",
+				},
+				{
+					kind: "ascii",
+					caption: "The lift curve: linear with α (slope 2π/rad), then it rolls over at CLmax and stalls.",
+					art: [
+						"  C_L",
+						"   |                    CLmax",
+						"   |                 __----___   <- stall (flow separates)",
+						"   |              _-'         '",
+						"   |           _-'   slope a0 = 2*pi / rad",
+						"   |        _-'",
+						"   |     _-'",
+						"   |  _-'",
+						"   +-'-------+-------------------- alpha (angle of attack)",
+						"   α_L=0 (zero-lift angle; < 0 if cambered)",
+					].join("\n"),
+				},
+				{
+					kind: "callout",
+					tone: "note",
+					text: "Where it shows up: this is the CL–α plot the Analysis tab draws from a polar. The slope, zero-lift angle and CLmax come straight out of `aerotui polar`. Why the curve bends over is the whole Boundary-Layer + stall story.",
+				},
+				{ kind: "citation", sources: ["anderson_fundamentals", "mit_16100", "drela_flight"] },
+			],
+		},
+		{
+			id: "drag-polar",
+			title: "Drag & the drag polar: chasing max L/D",
+			summary: "Drag = parasite + induced; the best lift-to-drag ratio is the efficiency sweet spot.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "Drag comes in two families. PARASITE drag (skin friction + pressure/form drag) is there even at zero lift and grows with q. INDUCED drag is the price of making lift on a finite wing (the tip vortices) and FALLS as speed rises. Their sum has a minimum — and the ratio L/D, which you want as large as possible, peaks near there.",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "C_D=C_{D,0}+\\frac{C_L^2}{\\pi e\\,AR},\\qquad \\left(\\frac{L}{D}\\right)_{\\max}\\ \\text{at}\\ C_L=\\sqrt{\\pi e\\,AR\\,C_{D,0}}",
+					unicode: "C_D = C_D0 + C_L² / (π e AR)        max L/D where C_L = √(π e AR · C_D0)",
+					caption: "C_D0 = parasite drag; the C_L² term is induced drag (AR = aspect ratio, e = span efficiency).",
+				},
+				{
+					kind: "prose",
+					text: "Plot CL against CD and you get the DRAG POLAR — the single most useful performance curve for a wing. The point on it furthest from the origin (the tangent line from 0) is max L/D: minimum drag per unit lift, the best cruise and best glide.",
+				},
+				{
+					kind: "callout",
+					tone: "insight",
+					text: "Where it shows up: the Analysis tab's drag polar and L/D plots come from exactly these. Maximising L/D is the objective the Genetic-Optimization module evolves airfoils for, and the design point the Wind-Turbine blade sections are chosen at. This one ratio drives most aerodynamic design.",
+				},
+				{ kind: "citation", sources: ["anderson_fundamentals", "drela_flight"] },
+			],
+		},
+		{
+			id: "gliding",
+			title: "Gliding flight & the glide ratio",
+			summary: "Engine off, the glide ratio IS L/D: how far you go per metre of height lost.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "Cut the thrust and the aircraft trades height for distance. In a steady glide, lift is (almost) perpendicular to the flight path, weight is straight down, and the geometry gives a beautifully simple result: the glide ratio — horizontal distance per unit height lost — equals L/D exactly.",
+				},
+				{
+					kind: "ascii",
+					diagramId: "glide",
+					caption: "Steady glide: the glide ratio = horizontal range / height lost = L/D = 1/tan γ. A high-L/D sailplane (L/D ≈ 50) glides 50 m forward for every 1 m down.",
+					art: [
+						"   ____  flight path (descending at glide angle γ)",
+						"   |   '''----____",
+						"   |  γ            '''----____   L (⟂ path)",
+						"   |                          '''-+. ",
+						"  H|  height                      |'''----____",
+						"   |  lost                        v           '''---->",
+						"   |_____________________________ W ___________________",
+						"            range  (horizontal distance)",
+						"",
+						"   glide ratio = range / H = L / D = 1 / tan γ",
+					].join("\n"),
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "\\frac{\\text{range}}{\\text{height}}=\\frac{L}{D}=\\frac{1}{\\tan\\gamma}",
+					unicode: "range / height = L / D = 1 / tan γ      (γ = glide angle)",
+				},
+				{
+					kind: "callout",
+					tone: "tip",
+					text: "This makes L/D tangible: it's literally how many metres forward you travel per metre of descent. It's why sailplanes obsess over L/D, and why every airfoil/blade design in AeroTUI is judged on it.",
+				},
+				{
+					kind: "problem",
+					prompt:
+						"A 1200 kg light aircraft has a wing area S = 16 m² and cruises at V = 55 m/s at sea level (ρ = 1.225 kg/m³). (a) What lift coefficient CL must it hold for level flight? (b) If its airfoils run best near CL ≈ 0.5, is it cruising efficiently?",
+					given: ["m = 1200 kg → W = mg ≈ 11 770 N", "S = 16 m²", "V = 55 m/s", "ρ = 1.225 kg/m³"],
+					hint: "Level flight: L = W. Then CL = L / (½ρV²S).",
+					working: [
+						"W = m g = 1200 × 9.81 = 11 772 N   (and L = W in level flight)",
+						"½ρV²S = 0.5 × 1.225 × 55² × 16 = 0.5 × 1.225 × 3025 × 16 = 29 645 N",
+						"CL = 11 772 / 29 645 = 0.397",
+					],
+					answer:
+						"CL ≈ 0.40 — close to the airfoil's best-L/D CL ≈ 0.5, so yes, it's cruising in a sensible, efficient part of the polar. (Run `aerotui analyze` at the matching α/Re to read the actual L/D.)",
+				},
+				{ kind: "citation", sources: ["anderson_fundamentals", "drela_flight", "nasa_drag"] },
+			],
+		},
+	],
+};
