@@ -247,6 +247,10 @@ export interface AnalysisSettings {
 	xtrTop: number;
 	/** Forced transition on lower surface (0-1, 1=free) */
 	xtrBot: number;
+	/** XFOIL VPAR Newton-solution acceleration parameter (default 0.01) */
+	vacc: number;
+	/** XFOIL VPAR wake length / chord (default 1.0) */
+	wakeLength: number;
 	/** Analysis engine */
 	engine: EngineType;
 	/** NeuralFoil model size */
@@ -290,6 +294,8 @@ export const DEFAULT_ANALYSIS_SETTINGS: AnalysisSettings = {
 	Ncrit: 9,
 	xtrTop: 1,
 	xtrBot: 1,
+	vacc: 0.01,
+	wakeLength: 1.0,
 	engine: "auto",
 	modelSize: "medium",
 	viscous: true,

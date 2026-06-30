@@ -147,6 +147,8 @@ Vim-style command mode for advanced operations.
 | `:set re <n>` | - | Set Reynolds number |
 | `:set alpha <min> <max> [step]` | - | Set alpha range |
 | `:set cl <min> <max> [step]` | - | Set CL range (XFOIL CSEQ) |
+| `:set vacc <n>` | - | XFOIL VPAR Newton accel (default 0.01; lower = robust) |
+| `:set wake <n>` | `:set wakelength` | XFOIL VPAR wake length / chord (default 1.0) |
 | `:set sweep alpha\|cl\|re\|mach` | - | Set sweep mode |
 | `:set rerange <min> <max> [pts]` | `:set resweep` | Reynolds-sweep range (log-spaced) |
 | `:set machrange <min> <max> [step]` | `:set machsweep` | Mach-sweep range (linear) |
@@ -209,6 +211,8 @@ Vim-style command mode for advanced operations.
 | Sweep Mode | alpha | alpha / cl |
 | Mach | 0.0 | 0.0 - 0.9 |
 | N-crit | 9 | 1 - 14 |
+| Vacc (VPAR) | 0.01 | 0.0001 - 1 |
+| Wake length (VPAR) | 1.0 | 0.5 - 20 |
 
 **Sweep Modes:**
 - **Alpha sweep**: Standard polar generation over angle of attack range

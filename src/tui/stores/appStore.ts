@@ -887,6 +887,16 @@ export function setForcedTransition(xtrTop: number, xtrBot: number): void {
 	setState("analysisSettings", "xtrBot", Math.max(0, Math.min(1, xtrBot)));
 }
 
+/** XFOIL VPAR Newton-solution acceleration parameter (default 0.01). */
+export function setVacc(vacc: number): void {
+	setState("analysisSettings", "vacc", Math.max(0.0001, Math.min(1, vacc)));
+}
+
+/** XFOIL VPAR wake length / chord (default 1.0). */
+export function setWakeLength(wakeLength: number): void {
+	setState("analysisSettings", "wakeLength", Math.max(0.5, Math.min(20, wakeLength)));
+}
+
 /** Flap hinge x/c used by the hinge-moment view; clamped to [0.5, 0.99]. */
 export function setHingeX(hingeX: number): void {
 	setState("hingeX", Math.max(0.5, Math.min(0.99, hingeX)));
@@ -1068,6 +1078,8 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 					Mach: settings.Mach,
 					Ncrit: settings.Ncrit,
 					panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
+					vacc: settings.vacc,
+					wakeLength: settings.wakeLength,
 				});
 				const result: AeroResult = {
 					alpha: xResult.alpha,
@@ -1115,6 +1127,8 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 				xtrTop: settings.xtrTop,
 				xtrBot: settings.xtrBot,
 				panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
+				vacc: settings.vacc,
+				wakeLength: settings.wakeLength,
 			});
 			result = {
 				alpha: xResult.alpha,
@@ -1203,6 +1217,8 @@ export async function fetchCpDistribution(alpha = 5): Promise<void> {
 		const cp = await xfoil.getCpDistribution(airfoil, alpha, settings.Re, {
 			Mach: settings.Mach,
 			Ncrit: settings.Ncrit,
+			vacc: settings.vacc,
+			wakeLength: settings.wakeLength,
 		});
 
 		setCurrentCp(cp);
@@ -1251,6 +1267,8 @@ export async function fetchBoundaryLayerData(alpha = 5): Promise<void> {
 		const blData = await xfoil.getBoundaryLayerData(airfoil, alpha, settings.Re, {
 			Mach: settings.Mach,
 			Ncrit: settings.Ncrit,
+			vacc: settings.vacc,
+			wakeLength: settings.wakeLength,
 		});
 
 		setCurrentBLData(blData);
@@ -1290,6 +1308,8 @@ export async function fetchHingeMoment(alpha: number, hingeX: number): Promise<v
 			Ncrit: settings.Ncrit,
 			xtrTop: settings.xtrTop,
 			xtrBot: settings.xtrBot,
+			vacc: settings.vacc,
+			wakeLength: settings.wakeLength,
 		});
 		if (hm.converged && Number.isFinite(hm.Ch)) {
 			setStatusMessage(
@@ -1439,6 +1459,8 @@ export async function runPolarAnalysis(): Promise<void> {
 						Mach: settings.Mach,
 						Ncrit: settings.Ncrit,
 						panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
+						vacc: settings.vacc,
+						wakeLength: settings.wakeLength,
 					},
 				);
 
@@ -1475,6 +1497,8 @@ export async function runPolarAnalysis(): Promise<void> {
 						Mach: settings.Mach,
 						Ncrit: settings.Ncrit,
 						panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
+						vacc: settings.vacc,
+						wakeLength: settings.wakeLength,
 					},
 				);
 
@@ -1638,6 +1662,8 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 						Mach: settings.Mach,
 						Ncrit: settings.Ncrit,
 						panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
+						vacc: settings.vacc,
+						wakeLength: settings.wakeLength,
 					},
 				);
 
