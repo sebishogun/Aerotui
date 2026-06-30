@@ -324,6 +324,14 @@ export const GOVERNING_EQUATIONS: Module = {
 						{ label: "MIT OCW 16.100 Aerodynamics", url: "https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/", note: "full free course (panel methods, BL, lifting line)" },
 					],
 				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "CFD & Turbulence — the RANS rung in detail", moduleId: "cfd-theory", sectionId: "rans" },
+						{ label: "The Boundary Layer — Prandtl's rung that made it tractable", moduleId: "boundary-layer", sectionId: "prandtls-equations" },
+						{ label: "Numerical Methods — how the equations are actually marched", moduleId: "numerical-methods", sectionId: "why-integrate" },
+					],
+				},
 				{ kind: "citation", sources: ["nasa_ns", "wiki_ns_clay", "wiki_dns", "prandtl_1904", "drela_xfoil", "mit_16100"], note: "The approximation hierarchy from molecular dynamics down to ML surrogates." },
 			],
 		},
