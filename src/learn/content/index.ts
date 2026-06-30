@@ -11,6 +11,7 @@ import { SOURCES } from "./sources";
 import { GOVERNING_EQUATIONS } from "./governing-equations";
 import { HOW_WINGS_LIFT } from "./how-wings-lift";
 import { BOUNDARY_LAYER } from "./boundary-layer";
+import { XFOIL_MANUAL } from "./xfoil-manual";
 
 export const COURSE: Course = {
 	id: "aerotui-learn",
@@ -20,6 +21,8 @@ export const COURSE: Course = {
 		GOVERNING_EQUATIONS,
 		HOW_WINGS_LIFT,
 		BOUNDARY_LAYER,
+		// Tool manuals.
+		XFOIL_MANUAL,
 	],
 	sources: SOURCES,
 };

@@ -159,6 +159,7 @@ Vim-style command mode for advanced operations.
 | `:xfoil cp [α]` | `:xf cp` | Show Cp distribution |
 | `:xfoil polar` | `:xf p` | Show polar plots |
 | `:xfoil close` | `:xf c` | Close XFOIL windows |
+| `:xfoil dat` | `:xf export`, `:xf load` | Export selected airfoil to a .dat + show the XFOIL `LOAD` line |
 | `:compare add` | `:cmp +` | Add polar to comparison |
 | `:compare clear` | `:cmp reset` | Clear comparison |
 | `:vsave [notes]` | `:vs` | Save polar to vault |

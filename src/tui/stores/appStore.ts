@@ -758,6 +758,33 @@ export async function smoothCurrentAirfoil(
 }
 
 /**
+ * Write the selected airfoil to a `.dat` file and report the exact XFOIL `LOAD`
+ * command — so you can drop the airfoil straight into your own XFOIL session.
+ * Returns the path (or null).
+ */
+export async function exportSelectedAirfoilForXfoil(): Promise<string | null> {
+	const airfoil = state.selectedAirfoil;
+	if (!airfoil) {
+		setError("No airfoil selected");
+		return null;
+	}
+	try {
+		const { homedir } = await import("node:os");
+		const { join } = await import("node:path");
+		const { exportAirfoilDat } = await import("../../core/airfoil");
+		const safe = airfoil.name.replace(/[^a-z0-9]+/gi, "_").toLowerCase() || "airfoil";
+		const path = join(homedir(), ".aerotui", "exports", `${safe}.dat`);
+		await Bun.write(path, exportAirfoilDat(airfoil)); // Bun.write creates parent dirs
+		setStatusMessage(`Exported '${airfoil.name}' → ${path}  ·  in XFOIL:  LOAD ${path}`);
+		return path;
+	} catch (err) {
+		logError("Export for XFOIL", err);
+		setError(`Could not export for XFOIL: ${err instanceof Error ? err.message : "error"}`);
+		return null;
+	}
+}
+
+/**
  * Save the current selected airfoil into the library under a (new) name — used by
  * the airfoil point-editor. Returns nothing; surfaces the result via status/error.
  */
