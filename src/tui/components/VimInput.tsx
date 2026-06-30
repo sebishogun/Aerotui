@@ -214,6 +214,7 @@ export function VimInput(props: VimInputProps) {
 		// Block when overlays are open
 		if (
 			state.commandModeOpen ||
+			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
 			state.guideOpen ||

@@ -393,7 +393,7 @@ export function InverseDesignMode(props: InverseDesignModeProps) {
 	};
 
 	useKeyboard((key) => {
-		if (state.commandModeOpen || state.settingsOpen || state.helpOpen || state.guideOpen || state.exportOpen) return;
+		if (state.commandModeOpen || state.pparOpen || state.settingsOpen || state.helpOpen || state.guideOpen || state.exportOpen) return;
 		if (state.activeTab !== "design") return;
 
 		switch (key.name) {

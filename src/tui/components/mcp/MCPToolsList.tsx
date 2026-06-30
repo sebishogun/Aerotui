@@ -58,6 +58,7 @@ export function MCPToolsList(props: MCPToolsListProps) {
 		// Block when overlays are open
 		if (
 			state.commandModeOpen ||
+			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
 			state.guideOpen ||
