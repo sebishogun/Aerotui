@@ -86,4 +86,33 @@ export const SOURCES: Record<string, Source> = {
 		publisher: "Pearson",
 		year: 2007,
 	},
+	nasa_ns: {
+		id: "nasa_ns",
+		authors: "NASA Glenn Research Center",
+		title: "Beginner's Guide to Aeronautics — Navier-Stokes Equations",
+		publisher: "NASA GRC",
+		url: "https://www.grc.nasa.gov/www/k-12/airplane/nseqs.html",
+	},
+	wiki_ns_clay: {
+		id: "wiki_ns_clay",
+		authors: "Wikipedia contributors",
+		title: "Navier–Stokes existence and smoothness",
+		publisher: "Wikipedia (CC BY-SA 4.0)",
+		url: "https://en.wikipedia.org/wiki/Navier%E2%80%93Stokes_existence_and_smoothness",
+	},
+	wiki_dns: {
+		id: "wiki_dns",
+		authors: "Wikipedia contributors",
+		title: "Direct numerical simulation",
+		publisher: "Wikipedia (CC BY-SA 4.0)",
+		url: "https://en.wikipedia.org/wiki/Direct_numerical_simulation",
+	},
+	mit_16100: {
+		id: "mit_16100",
+		authors: "Drela, M. & Darmofal, D.",
+		title: "16.100 Aerodynamics (lecture notes)",
+		publisher: "MIT OpenCourseWare (CC BY-NC-SA 4.0)",
+		year: 2005,
+		url: "https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/",
+	},
 };

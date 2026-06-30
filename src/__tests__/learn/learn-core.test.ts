@@ -57,6 +57,20 @@ describe("blockText", () => {
 		const t = blockText({ kind: "code", lang: "bash", code: "aerotui polar" });
 		expect(t).toContain("aerotui polar");
 	});
+
+	test("quote block is searchable by text + attribution", () => {
+		const t = blockText({ kind: "quote", text: "too difficult to solve", attribution: "NASA" });
+		expect(t).toContain("too difficult");
+		expect(t).toContain("NASA");
+	});
+
+	test("links block is searchable by labels", () => {
+		const t = blockText({
+			kind: "links",
+			items: [{ label: "MIT OCW 16.100", url: "https://ocw.mit.edu" }],
+		});
+		expect(t).toContain("MIT OCW 16.100");
+	});
 });
 
 describe("osc52", () => {

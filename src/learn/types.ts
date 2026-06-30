@@ -49,6 +49,10 @@ export type Block =
 	 */
 	| { kind: "ascii"; art: string; caption?: string }
 	| { kind: "callout"; tone: Tone; text: string }
+	/** A verbatim quotation with attribution (and optional source URL). */
+	| { kind: "quote"; text: string; attribution: string; url?: string }
+	/** Curated external links (Wikipedia / NASA / MIT OCW / canonical texts). */
+	| { kind: "links"; items: { label: string; url: string; note?: string }[] }
 	/** Cites one or more Sources by id, with optional inline note. */
 	| { kind: "citation"; sources: string[]; note?: string };
 
