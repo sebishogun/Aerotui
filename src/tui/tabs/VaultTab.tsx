@@ -475,7 +475,7 @@ export function VaultTab() {
 	const handleExport = () => {
 		const polar = selectedPolar();
 		if (polar) {
-			// Set the current polar and airfoil in state so ExportDialog can use them
+			// Set the current polar and airfoil in state so ExportOverlay can use them
 			setCurrentPolar(polar.polar);
 			selectAirfoil(polar.polar.airfoil);
 			openExport();
