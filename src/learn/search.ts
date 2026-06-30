@@ -32,6 +32,10 @@ export function blockText(block: Block): string {
 			return `${block.code} ${block.caption ?? ""}`.trim();
 		case "ascii":
 			return block.caption ?? "";
+		case "quote":
+			return `${block.text} ${block.attribution}`;
+		case "links":
+			return block.items.map((l) => `${l.label} ${l.note ?? ""}`).join(" ");
 		case "citation":
 			return block.note ?? "";
 	}

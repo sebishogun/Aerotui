@@ -164,6 +164,34 @@ function BlockView(props: { block: Block; focused: boolean }) {
 				</box>
 			);
 		}
+		case "quote":
+			return (
+				<box flexDirection="column" marginTop={1} border={["left"]} borderColor="#5a6b8a" paddingLeft={2}>
+					<text fg="#c8d2e0" attributes={TextAttributes.ITALIC}>
+						“{b.text}”
+					</text>
+					<text fg="#7799bb">— {b.attribution}</text>
+					<Show when={b.url}>
+						<text fg="#46607a">{b.url}</text>
+					</Show>
+				</box>
+			);
+		case "links":
+			return (
+				<box flexDirection="column" marginTop={1}>
+					<text fg="#888888" attributes={TextAttributes.BOLD}>
+						LEARN MORE ↗
+					</text>
+					<For each={b.items}>
+						{(l) => (
+							<box flexDirection="column">
+								<text fg="#66ccff">· {l.label}{l.note ? ` — ${l.note}` : ""}</text>
+								<text fg="#46607a">  {l.url}</text>
+							</box>
+						)}
+					</For>
+				</box>
+			);
 		case "citation":
 			return (
 				<box flexDirection="column" marginTop={1}>
