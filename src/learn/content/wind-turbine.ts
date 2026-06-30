@@ -24,6 +24,13 @@ export const WIND_TURBINE: Module = {
 			blocks: [
 				{ kind: "heading", text: "From lifting wings to harvesting rotors", level: 2 },
 				{
+					kind: "image",
+					asset: "wind-turbine-diagram-tva-pd.png",
+					alt: "Labelled horizontal-axis wind turbine: rotor blade, gearbox, nacelle, generator, power cables, tower, transformer and switchyard, with the wind arriving from the left.",
+					caption: "A horizontal-axis wind turbine end to end — the rotor blades (our airfoil sections) feed the gearbox/generator in the nacelle atop the tower. Press d to view full-screen.",
+					credit: "Tennessee Valley Authority — public domain (US federal government work, Wikimedia Commons).",
+				},
+				{
 					kind: "prose",
 					text: "A wind-turbine blade is a wing that goes in a circle. Each radial slice is an airfoil section: it sees an oncoming wind, makes lift and drag, and the lift — tilted forward by the blade's rotation — is what spins the rotor and extracts power. So the whole theory track applies directly: Reynolds number, the boundary layer, stall, L/D. What is new is (1) where the oncoming wind comes from (free-stream PLUS the blade's own motion), and (2) a hard thermodynamic ceiling on how much power any rotor can take from the wind — the Betz limit.",
 				},

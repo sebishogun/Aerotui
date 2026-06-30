@@ -63,6 +63,9 @@ lecture PDFs themselves stay at the linked OCW URLs.
 | File | Source / licence |
 |------|------------------|
 | `naca0012-streamlines-belisle-pd.png` | "Streamlines around a NACA 0012" by **Michael Belisle**, **public domain** ([Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Streamlines_around_a_NACA_0012.svg)). |
+| `airfoil-nomenclature-cleynen-cc0.png` | "Wing profile nomenclature" by **Olivier Cleynen**, **CC0 / public domain** ([Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Wing_profile_nomenclature.svg)). |
+| `bl-transition-settles-ccbysa3.png` | "Laminar-turbulent transition" (schlieren) by **Gary Settles**, **CC BY-SA 3.0** ([Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Laminar-turbulent_transition.jpg)). Converted to grayscale PNG; shared under the same licence. |
+| `wind-turbine-diagram-tva-pd.png` | "Wind turbine diagram" by the **Tennessee Valley Authority**, **public domain** (US federal government work) ([Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Wind_turbine_diagram.svg)). |
 
 Only openly-licensed (public-domain / CC) images are bundled, with attribution.
 Copyrighted screenshots are linked from the manuals, never redistributed.
