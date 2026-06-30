@@ -37,7 +37,7 @@ export function TutorialOverlay() {
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
-			state.guideOpen ||
+			state.guideOpen || state.learnOpen ||
 			state.exportOpen
 		) return false;
 
@@ -160,7 +160,7 @@ export function TutorialList(props: {
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
-			state.guideOpen ||
+			state.guideOpen || state.learnOpen ||
 			state.exportOpen
 		) return;
 

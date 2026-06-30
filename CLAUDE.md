@@ -83,6 +83,7 @@ src/
 | `Tab` / `Shift+Tab` | Cycle tabs |
 | `h` / `l` | Focus left/right panel |
 | `?` | Help overlay |
+| `Shift+L` | Learn reader (aerospace theory + tool manuals) |
 | `Ctrl+s` | Settings overlay |
 | `Ctrl+p` | Command palette |
 | `q` / `Ctrl+c` | Quit |
@@ -171,6 +172,7 @@ Vim-style command mode for advanced operations.
 | `:export` | `:w`, `:exp` | Open export dialog |
 | `:settings` | `:config` | Open settings panel |
 | `:help` | `:h`, `:?` | Show help overlay |
+| `:learn` | `:theory`, `:manual`, `:docs` | Open the Learn reader (aerospace theory + tool manuals); also `Shift+L` |
 | `:quit` | `:q` | Quit application |
 | `:bl [α]` | `:boundary` | Analyze boundary layer |
 | `:crit [α]` | `:cpmin`, `:mcrit` | CPmin (suction peak) + critical Mach |
@@ -396,6 +398,7 @@ useKeyboard((key) => {
 
 **Files that need the guard updated when adding overlays:**
 - `src/tui/App.tsx` (global keyboard handler)
+- `src/tui/components/LearnOverlay.tsx`
 - `src/tui/components/AirfoilBrowser.tsx`
 - `src/tui/tabs/AirfoilsTab.tsx`
 - `src/tui/tabs/DesignTab.tsx` (2 handlers)
