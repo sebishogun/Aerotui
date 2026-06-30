@@ -284,6 +284,18 @@ export function LearnOverlay() {
 	// in as a leading "n").
 	const [noteFocused, setNoteFocused] = createSignal(false);
 	let noteFocusTimer: ReturnType<typeof setTimeout> | undefined;
+	// The fullscreen diagram box is an empty flexGrow box; its measured size can
+	// oscillate, and writing setDiagramTick SYNCHRONOUSLY inside onSizeChange
+	// re-enters OpenTUI's layout pass → an infinite onResize→updateLayout→render
+	// loop. Defer + throttle the tick so the signal write lands OUTSIDE layout.
+	let diagramSizeTimer: ReturnType<typeof setTimeout> | undefined;
+	const onDiagramBoxResize = (): void => {
+		if (diagramSizeTimer) return;
+		diagramSizeTimer = setTimeout(() => {
+			diagramSizeTimer = undefined;
+			setDiagramTick((v) => v + 1);
+		}, 60);
+	};
 	createEffect(() => {
 		if (noteFocusTimer) clearTimeout(noteFocusTimer);
 		if (editingNote()) noteFocusTimer = setTimeout(() => setNoteFocused(true), 0);
@@ -747,7 +759,7 @@ export function LearnOverlay() {
 						<box
 							id="learn-diagram-box"
 							flexGrow={1}
-							onSizeChange={() => setDiagramTick((v) => v + 1)}
+							onSizeChange={onDiagramBoxResize}
 						/>
 					</Show>
 				</box>
@@ -756,10 +768,19 @@ export function LearnOverlay() {
 			<KittyPlotImage
 				spec={() => null}
 				renderBuffer={(w, h) => {
+					const blank = { data: new Uint8ClampedArray(Math.max(1, w * h * 4)), width: w, height: h };
+					// Guard tiny sizes: KittyPlotImage probes renderBuffer(1,1) to track
+					// deps, and a procedural diagram at 1×1 can throw (degenerate arrays).
+					if (w < 8 || h < 8) return blank;
 					const v = activeViewable();
-					const blank = { data: new Uint8ClampedArray(w * h * 4), width: w, height: h };
 					if (!v) return blank;
-					if (v.kind === "diagram") return DIAGRAMS[v.diagramId](w, h);
+					if (v.kind === "diagram") {
+						try {
+							return DIAGRAMS[v.diagramId](w, h);
+						} catch {
+							return blank; // never let a bad diagram crash the reader
+						}
+					}
 					const img = decodedImg();
 					return img ? scaleImage(img, w, h) : blank;
 				}}

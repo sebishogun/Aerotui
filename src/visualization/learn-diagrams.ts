@@ -758,7 +758,7 @@ function reynolds(w: number, h: number): DiagramBuffer {
 		}
 		const col: RGB = COOL;
 		for (let i = 1; i < pts.length; i++) drawLineAA(buf, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], col[0], col[1], col[2], 1.4);
-		if (k !== 0) arrow(buf, pts[2][0], pts[2][1], pts[4][0], pts[4][1], col, 1.4);
+		if (k !== 0 && pts.length > 4) arrow(buf, pts[2][0], pts[2][1], pts[4][0], pts[4][1], col, 1.4);
 	}
 	label(buf, "LOW RE", lcx - 26, h * 0.12, GREEN, 3);
 	label(buf, "VISCOUS WINS", lcx - 44, h * 0.86, DIM, 3);
@@ -908,7 +908,8 @@ function downwash(w: number, h: number): DiagramBuffer {
 			pts.push([x, yb + turn]);
 		}
 		for (let i = 1; i < pts.length; i++) drawLineAA(buf, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], COOL[0], COOL[1], COOL[2], 1.4);
-		arrow(buf, pts[pts.length - 3][0], pts[pts.length - 3][1], pts[pts.length - 1][0], pts[pts.length - 1][1], COOL, 1.6);
+		if (pts.length >= 3)
+			arrow(buf, pts[pts.length - 3][0], pts[pts.length - 3][1], pts[pts.length - 1][0], pts[pts.length - 1][1], COOL, 1.6);
 	}
 	arrow(buf, w * 0.04, cy - h * 0.3, w * 0.16, cy - h * 0.3, ACCENT, 2);
 	label(buf, "FLOW IN", w * 0.04, cy - h * 0.3 + 10, ACCENT, 3);
@@ -1016,7 +1017,7 @@ function stagnation(w: number, h: number): DiagramBuffer {
 		}
 		const col: RGB = k === 0 ? GREEN : COOL;
 		for (let i = 1; i < pts.length; i++) drawLineAA(buf, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], col[0], col[1], col[2], k === 0 ? 2 : 1.4);
-		if (k !== 0) arrow(buf, pts[3][0], pts[3][1], pts[5][0], pts[5][1], col, 1.4);
+		if (k !== 0 && pts.length > 5) arrow(buf, pts[3][0], pts[3][1], pts[5][0], pts[5][1], col, 1.4);
 	}
 	dot(buf, cx - r, cy, 5, HOT);
 	label(buf, "STAGNATION POINT", cx - r - 20, cy - h * 0.3, HOT, 3);
