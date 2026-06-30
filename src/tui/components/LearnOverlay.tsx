@@ -70,8 +70,9 @@ function formatSource(s: Source): string {
 	return out;
 }
 
-/** Render one content block. `focused` highlights the active code block. */
-function BlockView(props: { block: Block; focused: boolean }) {
+/** Render one content block. `focused` highlights the active code block;
+ * `reveal` un-hides problem answers. */
+function BlockView(props: { block: Block; focused: boolean; reveal?: boolean }) {
 	const b = props.block;
 	switch (b.kind) {
 		case "heading":
@@ -195,6 +196,34 @@ function BlockView(props: { block: Block; focused: boolean }) {
 					</Show>
 				</box>
 			);
+		case "problem":
+			return (
+				<box flexDirection="column" marginTop={1} border borderColor="#3a4a2a" paddingLeft={1} paddingRight={1}>
+					<box flexDirection="row">
+						<text fg="#9fd66a" attributes={TextAttributes.BOLD}>✎ PROBLEM</text>
+						<box flexGrow={1} />
+						<text fg={props.reveal ? "#9fd66a" : "#667"}>{props.reveal ? "answer shown" : "press a to reveal"}</text>
+					</box>
+					<text fg="#cfd4dc">{b.prompt}</text>
+					<Show when={b.given && b.given.length}>
+						<box flexDirection="column" marginTop={1}>
+							<text fg="#888">Given:</text>
+							<For each={b.given}>{(g) => <text fg="#aab2c0"> · {g}</text>}</For>
+						</box>
+					</Show>
+					<Show when={b.hint}>
+						<text fg="#8a8">💡 hint: {b.hint}</text>
+					</Show>
+					<Show when={props.reveal}>
+						<box flexDirection="column" marginTop={1} border={["top"]} borderColor="#3a4a2a" paddingTop={1}>
+							<Show when={b.working && b.working.length}>
+								<For each={b.working}>{(line) => <text fg="#aab2c0">{line}</text>}</For>
+							</Show>
+							<text fg="#9fd66a" attributes={TextAttributes.BOLD}>✓ {b.answer}</text>
+						</box>
+					</Show>
+				</box>
+			);
 		case "links":
 			return (
 				<box flexDirection="column" marginTop={1}>
@@ -239,9 +268,16 @@ export function LearnOverlay() {
 	const [diagramOpen, setDiagramOpen] = createSignal(false);
 	const [diagramSel, setDiagramSel] = createSignal(0);
 	const [diagramTick, setDiagramTick] = createSignal(0);
+	const [revealAnswers, setRevealAnswers] = createSignal(false);
 
 	const entry = createMemo(() => FLAT[Math.max(0, Math.min(FLAT.length - 1, cursor()))]);
 	const codeBlocks = createMemo(() => entry().section.blocks.filter((b) => b.kind === "code"));
+	const hasProblems = createMemo(() => entry().section.blocks.some((b) => b.kind === "problem"));
+	// Hide answers again whenever the section changes.
+	createEffect(() => {
+		void cursor();
+		setRevealAnswers(false);
+	});
 	// Figures viewable in the fullscreen `d` viewer: procedural diagrams (ascii
 	// blocks with a diagramId) and bundled images (image blocks).
 	type Viewable =
@@ -378,6 +414,10 @@ export function LearnOverlay() {
 					setStatusMessage("No diagram in this section");
 				}
 				return;
+			case "a":
+				if (hasProblems()) setRevealAnswers((v) => !v);
+				else setStatusMessage("No problems in this section");
+				return;
 		}
 		// Symbol keys arrive primarily via key.name in OpenTUI (key.sequence is a
 		// less reliable fallback) — check both.
@@ -495,7 +535,7 @@ export function LearnOverlay() {
 									const isFocusedCode =
 										block.kind === "code" &&
 										codeBlocks()[Math.min(codeIdx(), Math.max(0, codeBlocks().length - 1))] === block;
-									return <BlockView block={block} focused={isFocusedCode} />;
+									return <BlockView block={block} focused={isFocusedCode} reveal={revealAnswers()} />;
 								}}
 							</For>
 						</box>

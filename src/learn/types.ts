@@ -61,6 +61,19 @@ export type Block =
 	| { kind: "quote"; text: string; attribution: string; url?: string }
 	/** Curated external links (Wikipedia / NASA / MIT OCW / canonical texts). */
 	| { kind: "links"; items: { label: string; url: string; note?: string }[] }
+	/**
+	 * A practice problem: prompt + givens + an optional hint shown always; the
+	 * worked solution and answer are hidden until the reader reveals them (key
+	 * `a`) — the "solve it, then check" flow.
+	 */
+	| {
+			kind: "problem";
+			prompt: string;
+			given?: string[];
+			hint?: string;
+			working?: string[];
+			answer: string;
+	  }
 	/** Cites one or more Sources by id, with optional inline note. */
 	| { kind: "citation"; sources: string[]; note?: string };
 

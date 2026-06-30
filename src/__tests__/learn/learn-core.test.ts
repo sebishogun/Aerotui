@@ -71,6 +71,21 @@ describe("blockText", () => {
 		});
 		expect(t).toContain("MIT OCW 16.100");
 	});
+
+	test("problem block is searchable by prompt + answer", () => {
+		const t = blockText({ kind: "problem", prompt: "Find Re", answer: "Re ≈ 2.7e5" });
+		expect(t).toContain("Find Re");
+		expect(t).toContain("2.7e5");
+	});
+});
+
+describe("problems content", () => {
+	test("every problem has a non-empty answer", () => {
+		for (const mod of COURSE.modules)
+			for (const sec of mod.sections)
+				for (const b of sec.blocks)
+					if (b.kind === "problem") expect(b.answer.trim().length).toBeGreaterThan(0);
+	});
 });
 
 describe("osc52", () => {
