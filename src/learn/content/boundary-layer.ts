@@ -40,6 +40,72 @@ export const BOUNDARY_LAYER: Module = {
 			],
 		},
 		{
+			id: "prandtls-equations",
+			title: "Deriving Prandtl's boundary-layer equations",
+			summary: "Scale the Navier–Stokes equations by the thin-layer geometry and most terms vanish.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "Where do the 'cheap 1-D equations' actually come from? From scaling. Inside the layer, changes across it (over the tiny thickness δ) are huge compared with changes along it (over the chord L), because δ ≪ L. Put that one fact — ∂/∂y ≫ ∂/∂x — into the full Navier–Stokes equations and term after term drops out.",
+				},
+				{
+					kind: "list",
+					items: [
+						"The y-momentum equation collapses to ∂p/∂y ≈ 0 — pressure does NOT vary across the thin layer. So the OUTER (inviscid) pressure is simply imposed on the wall. This is the key simplification.",
+						"In x-momentum, viscous diffusion along the flow (∂²u/∂x²) is negligible next to diffusion across it (∂²u/∂y²).",
+						"What's left is one parabolic equation you can march downstream, instead of the full elliptic problem.",
+					],
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "u\\frac{\\partial u}{\\partial x}+v\\frac{\\partial u}{\\partial y}=-\\frac1\\rho\\frac{dp}{dx}+\\nu\\frac{\\partial^2 u}{\\partial y^2},\\qquad \\frac{\\partial p}{\\partial y}=0",
+					unicode: "u·∂u/∂x + v·∂u/∂y = −(1/ρ)·dp/dx + ν·∂²u/∂y²        ∂p/∂y = 0",
+					caption: "Prandtl's boundary-layer equations: the full N–S momentum, stripped to the thin-layer essentials. dp/dx comes from the outer flow.",
+				},
+				{
+					kind: "callout",
+					tone: "insight",
+					text: "This 1904 scaling argument is one of the most important ideas in all of fluid mechanics: it turned an unsolvable problem into a solvable one and created modern aerodynamics. It's why the e^N + integral BL inside XFOIL is fast — it solves THIS, not the full Navier–Stokes.",
+				},
+				{ kind: "citation", sources: ["prandtl_1904", "schlichting", "mit_16100"], note: "Boundary-layer equations by order-of-magnitude scaling (Schlichting ch. 2)." },
+			],
+		},
+		{
+			id: "blasius",
+			title: "The Blasius solution (flat plate, exact)",
+			summary: "A similarity trick collapses the PDE to one ODE: δ ∝ √(νx/U), Cf = 0.664/√Reₓ.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "For the simplest case — a flat plate with no pressure gradient — Blasius (1908) found an exact solution with a beautiful trick. The velocity profiles at every downstream station are the SAME shape, just stretched: they're 'self-similar'. Introduce the similarity variable η that measures y in units of the local layer thickness, and the partial differential equation collapses into a single ordinary differential equation:",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "\\eta=y\\sqrt{\\frac{U}{\\nu x}},\\qquad f'''+\\tfrac12 f f''=0",
+					unicode: "η = y·√(U/νx)        f‴ + ½ f f″ = 0     (the Blasius equation; u/U = f′(η))",
+				},
+				{
+					kind: "prose",
+					text: "Solve that one ODE once (numerically — it has no closed form) and you get the whole flat-plate boundary layer for all time. Two results you'll use constantly fall out: how the layer THICKENS, and how much skin-friction DRAG it makes:",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "\\delta\\approx 5.0\\sqrt{\\frac{\\nu x}{U}}\\;\\propto\\sqrt{x},\\qquad C_f=\\frac{0.664}{\\sqrt{\\mathrm{Re}_x}}",
+					unicode: "δ ≈ 5.0·√(νx/U) ∝ √x        C_f = 0.664 / √Reₓ        (laminar flat plate)",
+					caption: "The layer grows like √x (so it's thin and grows slowly), and local friction falls like 1/√Reₓ.",
+				},
+				{
+					kind: "callout",
+					tone: "note",
+					text: "These are the laminar baseline every real case is measured against. A turbulent layer grows faster (≈ x^0.8) and has much higher Cf (≈ 0.027/Reₓ^{1/5}) — more drag, but it resists separation (the laminar→turbulent trade-off from the transition section).",
+				},
+				{ kind: "citation", sources: ["blasius_1908", "wiki_blasius", "schlichting"], note: "Blasius similarity solution for the flat-plate boundary layer." },
+			],
+		},
+		{
 			id: "thicknesses",
 			title: "Measuring the layer: δ, δ*, θ and the shape factor H",
 			summary: "Displacement and momentum thickness summarise the layer in two numbers.",
@@ -75,6 +141,34 @@ export const BOUNDARY_LAYER: Module = {
 				},
 				{
 					kind: "citation", sources: ["schlichting", "drela_flight"], note: "Displacement/momentum thickness and the shape factor." },
+			],
+		},
+		{
+			id: "momentum-integral",
+			title: "The momentum-integral (von Kármán) equation",
+			summary: "Integrate across the layer and you get one ODE in θ(x) — the practical engineering method.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "Solving the full Blasius ODE is only possible for the flat plate. For a real airfoil with a pressure gradient, engineers use a shortcut von Kármán found in 1921: don't resolve the profile — integrate the boundary-layer momentum equation ACROSS the layer. The detailed profile washes out and you're left with one ordinary differential equation for the momentum thickness θ(x):",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "\\frac{d\\theta}{dx}+\\frac{\\theta}{U}\\,(2+H)\\,\\frac{dU}{dx}=\\frac{C_f}{2}",
+					unicode: "dθ/dx + (θ/U)(2 + H)·dU/dx = C_f / 2     (von Kármán momentum-integral equation)",
+					caption: "One ODE marching θ downstream. The dU/dx term is the pressure gradient (from the outer flow); H = δ*/θ is the shape factor.",
+				},
+				{
+					kind: "prose",
+					text: "Close it with a model relating Cf and H to θ (a 'closure'), give it the outer velocity U(x), and march from the leading edge. You get θ(x), the drag (∝ θ at the trailing edge), and — when the adverse-gradient term overwhelms the friction term and H runs away — the separation point. This integral method, not a full PDE solve, is the viscous engine inside XFOIL.",
+				},
+				{
+					kind: "callout",
+					tone: "insight",
+					text: "Why this matters for AeroTUI: the BL panel's θ, H and Cf readouts, the e^N transition and the separation prediction all come from marching exactly this equation along the coupled inviscid/viscous solution. You're watching von Kármán's 1921 integral run in real time.",
+				},
+				{ kind: "citation", sources: ["schlichting", "drela_xfoil", "drela_flight"], note: "Von Kármán momentum-integral equation and integral BL methods." },
 			],
 		},
 		{

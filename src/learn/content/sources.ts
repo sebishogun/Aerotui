@@ -413,4 +413,18 @@ export const SOURCES: Record<string, Source> = {
 		publisher: "Wikipedia (CC BY-SA 4.0)",
 		url: "https://en.wikipedia.org/wiki/Starting_vortex",
 	},
+	blasius_1908: {
+		id: "blasius_1908",
+		authors: "Blasius, H.",
+		title: "Grenzschichten in Flüssigkeiten mit kleiner Reibung",
+		publisher: "Zeitschrift für Mathematik und Physik 56",
+		year: 1908,
+	},
+	wiki_blasius: {
+		id: "wiki_blasius",
+		authors: "Wikipedia contributors",
+		title: "Blasius boundary layer",
+		publisher: "Wikipedia (CC BY-SA 4.0)",
+		url: "https://en.wikipedia.org/wiki/Blasius_boundary_layer",
+	},
 };
