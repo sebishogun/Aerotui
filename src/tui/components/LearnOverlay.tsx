@@ -15,6 +15,7 @@ import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import { COURSE } from "../../learn/content";
 import { searchCourse, type SearchHit } from "../../learn/search";
 import { copyToClipboard } from "../../learn/clipboard";
+import { type NoteMap, getNote, loadNotes, persistNotes, setNote } from "../../learn/notes";
 import type { Block, Module, Section, Source, Tone } from "../../learn/types";
 import { DIAGRAMS } from "../../visualization/learn-diagrams";
 import { decodeAsset, scaleImage } from "../../learn/image-asset";
@@ -269,8 +270,29 @@ export function LearnOverlay() {
 	const [diagramSel, setDiagramSel] = createSignal(0);
 	const [diagramTick, setDiagramTick] = createSignal(0);
 	const [revealAnswers, setRevealAnswers] = createSignal(false);
+	// Personal notes pinned to sections (persisted to ~/.aerotui/learn-notes.json).
+	const [notes, setNotes] = createSignal<NoteMap>({});
+	const [notesLoaded, setNotesLoaded] = createSignal(false);
+	const [editingNote, setEditingNote] = createSignal(false);
+	const [noteDraft, setNoteDraft] = createSignal("");
 
 	const entry = createMemo(() => FLAT[Math.max(0, Math.min(FLAT.length - 1, cursor()))]);
+	const currentNote = createMemo(() => getNote(notes(), entry().module.id, entry().section.id));
+	// Load saved notes once, the first time the reader opens.
+	createEffect(() => {
+		if (state.learnOpen && !notesLoaded()) {
+			setNotesLoaded(true);
+			void loadNotes().then(setNotes);
+		}
+	});
+	const saveNote = (): void => {
+		const e = entry();
+		const next = setNote(notes(), e.module.id, e.section.id, noteDraft(), Date.now());
+		setNotes(next);
+		setEditingNote(false);
+		void persistNotes(next);
+		setStatusMessage(noteDraft().trim() ? "Note saved" : "Note cleared");
+	};
 	const codeBlocks = createMemo(() => entry().section.blocks.filter((b) => b.kind === "code"));
 	const hasProblems = createMemo(() => entry().section.blocks.some((b) => b.kind === "problem"));
 	// Hide answers again whenever the section changes.
@@ -365,6 +387,17 @@ export function LearnOverlay() {
 			return;
 		}
 
+		// Note editor captures all keys while open (a simple single-line input).
+		if (editingNote()) {
+			if (key.name === "escape") return setEditingNote(false);
+			if (key.name === "return") return saveNote();
+			if (key.name === "backspace") return setNoteDraft((s) => s.slice(0, -1));
+			if (key.sequence && key.sequence.length === 1 && !key.ctrl && !key.meta) {
+				setNoteDraft((s) => s + key.sequence);
+			}
+			return;
+		}
+
 		if (searching()) {
 			if (key.name === "escape") return setSearching(false);
 			if (key.name === "return") {
@@ -418,6 +451,10 @@ export function LearnOverlay() {
 				if (hasProblems()) setRevealAnswers((v) => !v);
 				else setStatusMessage("No problems in this section");
 				return;
+			case "n":
+				setNoteDraft(currentNote()?.text ?? "");
+				setEditingNote(true);
+				return;
 		}
 		// Symbol keys arrive primarily via key.name in OpenTUI (key.sequence is a
 		// less reliable fallback) — check both.
@@ -455,7 +492,7 @@ export function LearnOverlay() {
 				</Show>
 				<box flexGrow={1} />
 				<text fg="#666666">
-					j/k section · [ ] module · Tab code · y copy · / search · Esc close
+					j/k section · [ ] module · Tab code · y copy · n note · / search · Esc close
 				</text>
 			</box>
 
@@ -508,6 +545,7 @@ export function LearnOverlay() {
 												bg={i() === cursor() ? "#00d0ff" : undefined}
 											>
 												{i() === cursor() ? "› " : "  "}
+												{getNote(notes(), e.module.id, e.section.id) ? "📝 " : ""}
 												{e.section.title}
 											</text>
 										</box>
@@ -528,6 +566,11 @@ export function LearnOverlay() {
 					<Show when={entry().section.summary}>
 						<text fg="#7a8290">{entry().section.summary}</text>
 					</Show>
+					<Show when={currentNote() && !editingNote()}>
+						<box marginTop={1} border={["left"]} borderColor="#e0b000" paddingLeft={1}>
+							<text fg="#f0c850">📝 {currentNote()?.text}</text>
+						</box>
+					</Show>
 					<scrollbox flexGrow={1}>
 						<box flexDirection="column" paddingBottom={1}>
 							<For each={entry().section.blocks}>
@@ -540,6 +583,17 @@ export function LearnOverlay() {
 							</For>
 						</box>
 					</scrollbox>
+					{/* Note editor — single-line input pinned to the bottom of the content column. */}
+					<Show when={editingNote()}>
+						<box flexDirection="column" border borderColor="#e0b000" paddingLeft={1} paddingRight={1}>
+							<box flexDirection="row">
+								<text fg="#f0c850" attributes={TextAttributes.BOLD}>📝 note</text>
+								<box flexGrow={1} />
+								<text fg="#7a8290">Enter save · Esc cancel · clear to delete</text>
+							</box>
+							<text fg="#f0e0a0">{noteDraft()}▌</text>
+						</box>
+					</Show>
 				</box>
 
 				{/* Right: sources for this section */}
