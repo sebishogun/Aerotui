@@ -23,6 +23,7 @@ import { XFOIL_MANUAL } from "./xfoil-manual";
 import { NEURALFOIL_MANUAL } from "./neuralfoil-manual";
 import { OPENVSP_MANUAL } from "./openvsp-manual";
 import { CFD_MANUAL } from "./cfd-manual";
+import { FEA_MANUAL } from "./fea-manual";
 import { GIT_MANUAL } from "./git-manual";
 
 export const COURSE: Course = {
@@ -49,6 +50,7 @@ export const COURSE: Course = {
 		NEURALFOIL_MANUAL,
 		OPENVSP_MANUAL,
 		CFD_MANUAL,
+		FEA_MANUAL,
 		GIT_MANUAL,
 	],
 	sources: SOURCES,
