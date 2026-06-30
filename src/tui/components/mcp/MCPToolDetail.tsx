@@ -28,6 +28,7 @@ export function MCPToolDetail(props: MCPToolDetailProps) {
 		// Block when overlays are open
 		if (
 			state.commandModeOpen ||
+			state.pointEditorOpen ||
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||

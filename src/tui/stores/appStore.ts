@@ -170,6 +170,7 @@ const initialState: AppState = {
 	settingsOpen: false,
 	exportOpen: false,
 	pparOpen: false,
+	pointEditorOpen: false,
 	loading: false,
 	error: null,
 	statusMessage: null,
@@ -626,6 +627,14 @@ export function closePpar(): void {
 	setState("pparOpen", false);
 }
 
+export function openPointEditor(): void {
+	setState("pointEditorOpen", true);
+}
+
+export function closePointEditor(): void {
+	setState("pointEditorOpen", false);
+}
+
 /**
  * Set custom XFOIL panel parameters (from the PPAR screen). Passing null clears
  * the override so the chosen panel PRESET applies again. The effective params are
@@ -713,6 +722,54 @@ export async function saveCurrentAirfoilToLibrary(name: string): Promise<void> {
 	}
 }
 
+/**
+ * Save edited coordinates (from the point editor) as a NEW named library airfoil.
+ * Recomputes geometry metadata from the new coords and drops any stale Kulfan fit;
+ * the original airfoil is left untouched.
+ */
+export async function saveAirfoilWithCoordinates(
+	coordinates: { x: number[]; y: number[] },
+	name: string,
+): Promise<void> {
+	const trimmed = name.trim();
+	if (!trimmed) {
+		setError("Enter a name to save the airfoil");
+		return;
+	}
+	if (coordinates.x.length < 4) {
+		setError("Need at least 4 points to save an airfoil");
+		return;
+	}
+	try {
+		const { saveAirfoilToLibrary } = await import("../../core/airfoil-library");
+		const { computeGeometryProperties } = await import("../../core/geometry");
+		const props = computeGeometryProperties(coordinates);
+		const src = state.selectedAirfoil;
+		const edited: Airfoil = {
+			id: src?.id ?? "",
+			name: trimmed,
+			source: "custom",
+			coordinates,
+			metadata: {
+				...(src?.metadata ?? {}),
+				maxThickness: props.maxThickness,
+				maxThicknessLocation: props.maxThicknessLocation,
+				maxCamber: props.maxCamber,
+				maxCamberLocation: props.maxCamberLocation,
+			},
+		};
+		const saved = saveAirfoilToLibrary(edited, trimmed);
+		selectAirfoil(saved);
+		bumpAirfoilLibraryEpoch();
+		setStatusMessage(
+			`Saved edited airfoil '${trimmed}' to the library (${coordinates.x.length} pts)`,
+		);
+	} catch (err) {
+		logError("Save edited airfoil", err);
+		setError(`Could not save airfoil: ${err instanceof Error ? err.message : "error"}`);
+	}
+}
+
 // =============================================================================
 // Command Mode Actions
 // =============================================================================
@@ -785,6 +842,7 @@ export function isAnyOverlayOpen(): boolean {
 		state.settingsOpen ||
 		state.exportOpen ||
 		state.pparOpen ||
+		state.pointEditorOpen ||
 		state.globalSearchOpen ||
 		state.modelPaletteOpen ||
 		state.tutorialListOpen

@@ -499,6 +499,8 @@ export interface AppState {
 	exportOpen: boolean;
 	/** XFOIL PPAR panel-control overlay open */
 	pparOpen: boolean;
+	/** Airfoil point-editor (coordinate table) overlay open */
+	pointEditorOpen: boolean;
 	/** Loading state */
 	loading: boolean;
 	/** Error message */
