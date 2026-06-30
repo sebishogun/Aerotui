@@ -1,5 +1,9 @@
-import { describe, expect, test } from "bun:test";
-import { colorizeDiff } from "../../core/git-diff";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { colorizeDiff, getGitDiff } from "../../core/git-diff";
 
 describe("colorizeDiff", () => {
 	const diff = [
@@ -34,5 +38,40 @@ describe("colorizeDiff", () => {
 	test("drops the trailing empty line from a final newline", () => {
 		expect(colorizeDiff("+a\n")).toHaveLength(1);
 		expect(colorizeDiff("")).toHaveLength(0);
+	});
+});
+
+describe("getGitDiff — untracked files show their content", () => {
+	let dir = "";
+	beforeAll(() => {
+		dir = mkdtempSync(join(tmpdir(), "aerotui-gitdiff-"));
+		const run = (args: string[]) => spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+		run(["init"]);
+		run(["config", "user.email", "t@t.t"]);
+		run(["config", "user.name", "t"]);
+		// one committed+modified file (tracked) and one brand-new file (untracked)
+		writeFileSync(join(dir, "tracked.txt"), "line one\nline two\n");
+		run(["add", "tracked.txt"]);
+		run(["commit", "-m", "init"]);
+		writeFileSync(join(dir, "tracked.txt"), "line one\nline two CHANGED\n");
+		writeFileSync(join(dir, "brand-new.txt"), "hello from a new file\nsecond line\n");
+	});
+	afterAll(() => {
+		if (dir) rmSync(dir, { recursive: true, force: true });
+	});
+
+	test("includes the new untracked file's content as added lines (not just its name)", () => {
+		const diff = getGitDiff(dir);
+		expect(diff).toContain("brand-new.txt");
+		// the actual content must be present as additions, not merely the filename
+		expect(diff).toContain("+hello from a new file");
+		expect(diff).toContain("new file");
+	});
+
+	test("still shows tracked-file modifications as a unified hunk", () => {
+		const diff = getGitDiff(dir);
+		expect(diff).toContain("@@");
+		expect(diff).toContain("+line two CHANGED");
+		expect(diff).toContain("-line two");
 	});
 });
