@@ -2103,7 +2103,16 @@ export function CommandMode(props: CommandModeProps) {
 			}
 			cmd.action(args, props.onClose, props.onQuit);
 		} else {
-			setError(`Unknown command: ${command}`);
+			// Abbreviated/partial command (e.g. ":pp" while ":ppar" is highlighted):
+			// run the focused suggestion shown in the list instead of erroring.
+			// Any typed args are passed straight through (e.g. ":ref 200").
+			const selected = selectedCommand();
+			if (selected) {
+				setError(null);
+				selected.action(args, props.onClose, props.onQuit);
+			} else {
+				setError(`Unknown command: ${command}`);
+			}
 		}
 	};
 	
@@ -2546,4 +2555,4 @@ export function CommandMode(props: CommandModeProps) {
 // Exports
 // =============================================================================
 
-export { COMMANDS, parseInput, findCommand };
+export { COMMANDS, parseInput, findCommand, filterCommands };
