@@ -689,6 +689,48 @@ function glide(w: number, h: number): DiagramBuffer {
 	return { data: buf.data, width: w, height: h };
 }
 
+/** Git's three local areas + the remote, and the commands that move work between them. */
+function gitFlow(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const bw = w * 0.19;
+	const bh = h * 0.3;
+	const by = h * 0.38;
+	const boxes: Array<{ x: number; label: string; c: RGB }> = [
+		{ x: 0.03, label: "WORKING DIR", c: INK },
+		{ x: 0.27, label: "STAGING", c: ACCENT },
+		{ x: 0.51, label: "REPO GIT", c: GREEN },
+		{ x: 0.78, label: "REMOTE", c: COOL },
+	];
+	for (const b of boxes) {
+		const x = b.x * w;
+		drawLineAA(buf, x, by, x + bw, by, b.c[0], b.c[1], b.c[2], 2);
+		drawLineAA(buf, x, by + bh, x + bw, by + bh, b.c[0], b.c[1], b.c[2], 2);
+		drawLineAA(buf, x, by, x, by + bh, b.c[0], b.c[1], b.c[2], 2);
+		drawLineAA(buf, x + bw, by, x + bw, by + bh, b.c[0], b.c[1], b.c[2], 2);
+		label(buf, b.label, x + 8, by + bh / 2 - 6, b.c, 3);
+	}
+	const rightOf = (i: number): number => boxes[i].x * w + bw;
+	const leftOf = (i: number): number => boxes[i].x * w;
+	const cyTop = by - h * 0.07;
+	const cyBot = by + bh + h * 0.07;
+	const fwd: Array<[string, number]> = [
+		["GIT ADD", 0],
+		["GIT COMMIT", 1],
+		["GIT PUSH", 2],
+	];
+	for (const [lab, i] of fwd) {
+		arrow(buf, rightOf(i) + 2, cyTop, leftOf(i + 1) - 2, cyTop, GREEN, 2);
+		label(buf, lab, (rightOf(i) + leftOf(i + 1)) / 2 - 28, cyTop - 14, GREEN, 3);
+	}
+	arrow(buf, leftOf(3) - 2, cyBot, rightOf(2) + 2, cyBot, COOL, 2);
+	label(buf, "GIT PULL", (rightOf(2) + leftOf(3)) / 2 - 24, cyBot + 4, COOL, 3);
+	arrow(buf, leftOf(1) - 2, cyBot, rightOf(0) + 2, cyBot, HOT, 2);
+	label(buf, "GIT RESTORE", (rightOf(0) + leftOf(1)) / 2 - 34, cyBot + 4, HOT, 3);
+	label(buf, "GIT THE THREE AREAS", w * 0.04, h * 0.06, INK, 3);
+	label(buf, "EDIT  STAGE  COMMIT  SHARE", w * 0.04, h * 0.9, DIM, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
 /** Diagram id → drawing function. The `ascii` block's `diagramId` selects one. */
 export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> = {
 	streamlines,
@@ -707,6 +749,7 @@ export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> =
 	saddle,
 	flightForces,
 	glide,
+	gitFlow,
 };
 
 export type DiagramId = keyof typeof DIAGRAMS;
