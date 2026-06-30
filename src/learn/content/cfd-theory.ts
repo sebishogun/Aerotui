@@ -80,6 +80,14 @@ export const CFD_THEORY: Module = {
 						{ label: "Wikipedia — Turbulence modeling (k-ω SST)", url: "https://en.wikipedia.org/wiki/Turbulence_modeling" },
 					],
 				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "Governing Equations — the approximation ladder RANS sits on", moduleId: "governing-equations", sectionId: "why-hard" },
+						{ label: "The Boundary Layer — what RANS models near the wall", moduleId: "boundary-layer", sectionId: "laminar-turbulent" },
+						{ label: "Math Foundations — the index notation RANS is written in", moduleId: "math-foundations", sectionId: "einstein-notation" },
+					],
+				},
 				{ kind: "citation", sources: ["versteeg_cfd"], note: "RANS averaging, the closure problem, and turbulence models." },
 			],
 		},

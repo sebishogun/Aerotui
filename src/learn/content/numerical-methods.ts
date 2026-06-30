@@ -105,6 +105,14 @@ export const NUMERICAL_METHODS: Module = {
 					items: [
 						{ label: "Wikipedia — Runge–Kutta methods", url: "https://en.wikipedia.org/wiki/Runge%E2%80%93Kutta_methods" },
 						{ label: "MIT OCW — numerical methods for ODEs", url: "https://ocw.mit.edu/search/?q=numerical+methods+differential+equations", note: "free courses" },
+						{ label: "3Blue1Brown — Differential equations (visual intuition)", url: "https://www.3blue1brown.com/topics/differential-equations" },
+					],
+				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "Math Foundations — the calculus these methods discretise", moduleId: "math-foundations", sectionId: "calculus-primer" },
+						{ label: "The Boundary Layer — where RK4 marches the BL equations", moduleId: "boundary-layer", sectionId: "momentum-integral" },
 					],
 				},
 				{ kind: "citation", sources: ["wiki_rk", "hairer_ode"], note: "Runge–Kutta methods and RK4's fourth-order accuracy." },

@@ -114,6 +114,13 @@ export const COMPRESSIBILITY: Module = {
 						{ label: "Wikipedia — Prandtl–Glauert transformation", url: "https://en.wikipedia.org/wiki/Prandtl%E2%80%93Glauert_transformation" },
 					],
 				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "Steady Flight — why the V³ power penalty bites at speed", moduleId: "steady-flight", sectionId: "dynamic-pressure" },
+						{ label: "How a Wing Makes Lift — the suction peak that goes sonic first", moduleId: "how-wings-lift", sectionId: "cambridge" },
+					],
+				},
 				{ kind: "citation", sources: ["anderson_fundamentals"], note: "Critical Mach, transonic shocks and drag divergence." },
 			],
 		},

@@ -241,6 +241,22 @@ export const HOW_WINGS_LIFT: Module = {
 					kind: "prose",
 					text: "So: a wing makes the air follow its curved upper surface (boundary layer staying attached), which curves the streamlines, which sets up suction, which both lowers the pressure (Bernoulli, correctly) and turns the flow downward (momentum). When the boundary layer can no longer stay attached against the adverse pressure gradient, the flow separates — that is stall, and AeroTUI's BL panel and e^N transition model are about predicting exactly that limit.",
 				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "Circulation & Vorticity — the quantitative 'why the top is faster'", moduleId: "circulation", sectionId: "what-is-circulation" },
+						{ label: "The Boundary Layer — separation & stall, the limit of all this", moduleId: "boundary-layer", sectionId: "separation" },
+						{ label: "Steady Flight — turning lift into the L = W balance", moduleId: "steady-flight", sectionId: "four-forces" },
+					],
+				},
+				{
+					kind: "links",
+					items: [
+						{ label: "Babinsky — 'How do wings work?' (Cambridge, the classic paper)", url: "https://doi.org/10.1088/0031-9120/38/6/001" },
+						{ label: "NASA Glenn — Beginner's Guide to Aeronautics (Lift)", url: "https://www.grc.nasa.gov/www/k-12/airplane/lift1.html" },
+						{ label: "MIT OCW 16.100 — Aerodynamics", url: "https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/" },
+					],
+				},
 				{ kind: "citation", sources: ["babinsky", "nasa_lift", "schlichting"], note: "Equivalence of the pressure and momentum accounts; correct scope of the Coandă effect." },
 			],
 		},
