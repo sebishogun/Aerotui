@@ -250,6 +250,8 @@ export interface AnalysisSettings {
 	sweepMode: "alpha" | "cl";
 	/** Panel parameter preset for XFOIL */
 	panelPreset: PanelPreset;
+	/** Custom XFOIL panel parameters (PPAR screen). Overrides the preset when set. */
+	panelParams?: PanelParameters;
 }
 
 /**
@@ -495,6 +497,8 @@ export interface AppState {
 	settingsOpen: boolean;
 	/** Export dialog open */
 	exportOpen: boolean;
+	/** XFOIL PPAR panel-control overlay open */
+	pparOpen: boolean;
 	/** Loading state */
 	loading: boolean;
 	/** Error message */

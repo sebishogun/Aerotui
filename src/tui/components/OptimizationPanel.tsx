@@ -141,6 +141,7 @@ export function OptimizationPanel(props: OptimizationPanelProps) {
 		// Block when overlays are open
 		if (
 			state.commandModeOpen ||
+			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
 			state.guideOpen ||

@@ -25,6 +25,7 @@ import {
 	openExport,
 	openHelp,
 	openSettings,
+	openPpar,
 	runBatchPolarAnalysis,
 	runPolarAnalysis,
 	runQuickAnalysis,
@@ -519,6 +520,14 @@ const COMMANDS: CommandDef[] = [
 		usage: ":settings",
 		category: "settings",
 		action: (_, close) => { close(); openSettings(); },
+	},
+	{
+		name: "ppar",
+		aliases: ["panels", "paneling"],
+		description: "XFOIL panel control (N/P/T/R) with a live density preview",
+		usage: ":ppar",
+		category: "settings",
+		action: (_, close) => { close(); openPpar(); },
 	},
 
 	// Comparison

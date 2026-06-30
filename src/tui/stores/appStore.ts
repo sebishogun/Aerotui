@@ -19,6 +19,7 @@ import type {
 	EngineType,
 	ExportFormat,
 	PanelId,
+	PanelParameters,
 	PanelPreset,
 	Polar,
 	PolarDisplaySettings,
@@ -160,6 +161,7 @@ const initialState: AppState = {
 	guideOpen: false,
 	settingsOpen: false,
 	exportOpen: false,
+	pparOpen: false,
 	loading: false,
 	error: null,
 	statusMessage: null,
@@ -605,6 +607,32 @@ export function closeExport(): void {
 }
 
 // =============================================================================
+// PPAR (XFOIL panel control) Actions
+// =============================================================================
+
+export function openPpar(): void {
+	setState("pparOpen", true);
+}
+
+export function closePpar(): void {
+	setState("pparOpen", false);
+}
+
+/**
+ * Set custom XFOIL panel parameters (from the PPAR screen). Passing null clears
+ * the override so the chosen panel PRESET applies again. The effective params are
+ * `analysisSettings.panelParams ?? PANEL_PRESETS[panelPreset]`.
+ */
+export function setPanelParams(params: PanelParameters | null): void {
+	setState("analysisSettings", "panelParams", params ?? undefined);
+}
+
+/** The panel parameters the XFOIL runs actually use (custom override or preset). */
+export function effectivePanelParams(): PanelParameters {
+	return state.analysisSettings.panelParams ?? PANEL_PRESETS[state.analysisSettings.panelPreset];
+}
+
+// =============================================================================
 // Command Mode Actions
 // =============================================================================
 
@@ -675,6 +703,7 @@ export function isAnyOverlayOpen(): boolean {
 		state.guideOpen ||
 		state.settingsOpen ||
 		state.exportOpen ||
+		state.pparOpen ||
 		state.globalSearchOpen ||
 		state.modelPaletteOpen ||
 		state.tutorialListOpen
@@ -766,6 +795,8 @@ export function setSweepMode(mode: "alpha" | "cl"): void {
 
 export function setPanelPreset(preset: PanelPreset): void {
 	setState("analysisSettings", "panelPreset", preset);
+	// Choosing a preset clears any custom PPAR override so the preset takes effect.
+	setState("analysisSettings", "panelParams", undefined);
 }
 
 export function resetAnalysisSettings(): void {
@@ -873,7 +904,7 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 					Re: settings.Re,
 					Mach: settings.Mach,
 					Ncrit: settings.Ncrit,
-					panelParams: PANEL_PRESETS[settings.panelPreset],
+					panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
 				});
 				const result: AeroResult = {
 					alpha: xResult.alpha,
@@ -920,7 +951,7 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 				Ncrit: settings.Ncrit,
 				xtrTop: settings.xtrTop,
 				xtrBot: settings.xtrBot,
-				panelParams: PANEL_PRESETS[settings.panelPreset],
+				panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
 			});
 			result = {
 				alpha: xResult.alpha,
@@ -1143,7 +1174,7 @@ export async function runPolarAnalysis(): Promise<void> {
 					{
 						Mach: settings.Mach,
 						Ncrit: settings.Ncrit,
-						panelParams: PANEL_PRESETS[settings.panelPreset],
+						panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
 					},
 				);
 
@@ -1179,7 +1210,7 @@ export async function runPolarAnalysis(): Promise<void> {
 					{
 						Mach: settings.Mach,
 						Ncrit: settings.Ncrit,
-						panelParams: PANEL_PRESETS[settings.panelPreset],
+						panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
 					},
 				);
 
@@ -1342,7 +1373,7 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 					{
 						Mach: settings.Mach,
 						Ncrit: settings.Ncrit,
-						panelParams: PANEL_PRESETS[settings.panelPreset],
+						panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
 					},
 				);
 
