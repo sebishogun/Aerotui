@@ -26,6 +26,7 @@ import {
 	openHelp,
 	openSettings,
 	openPpar,
+	refineCurrentAirfoil,
 	runBatchPolarAnalysis,
 	runPolarAnalysis,
 	runQuickAnalysis,
@@ -528,6 +529,24 @@ const COMMANDS: CommandDef[] = [
 		usage: ":ppar",
 		category: "settings",
 		action: (_, close) => { close(); openPpar(); },
+	},
+	{
+		name: "refine",
+		aliases: ["repanel", "smooth"],
+		description: "Refine the airfoil to finer geometry → saved as a new library airfoil",
+		usage: ":refine [points] [name]",
+		category: "design",
+		action: (args, close) => {
+			let n = 200;
+			let nameStart = 0;
+			if (args[0] && Number.isFinite(Number(args[0]))) {
+				n = Number(args[0]);
+				nameStart = 1;
+			}
+			const name = args.slice(nameStart).join(" ") || undefined;
+			close();
+			void refineCurrentAirfoil(n, name);
+		},
 	},
 
 	// Comparison

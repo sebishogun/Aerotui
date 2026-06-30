@@ -97,6 +97,14 @@ export function bumpVspReloadEpoch(): void {
 	setVspReloadEpochInternal((n) => n + 1);
 }
 
+// Bumped whenever a user airfoil is saved/edited/refined into the library DB, so
+// the Airfoils browser re-queries and the new airfoil shows up immediately.
+const [airfoilLibraryEpoch, setAirfoilLibraryEpochInternal] = createSignal(0);
+export { airfoilLibraryEpoch };
+export function bumpAirfoilLibraryEpoch(): void {
+	setAirfoilLibraryEpochInternal((n) => n + 1);
+}
+
 // Chosen model per AI agent (tool name → "provider/model"). A plain signal, not a
 // store object, so reading `agentModels()[tool]` reacts even when a key is added
 // for the first time (a SolidJS store doesn't track newly-added dynamic keys).
@@ -630,6 +638,79 @@ export function setPanelParams(params: PanelParameters | null): void {
 /** The panel parameters the XFOIL runs actually use (custom override or preset). */
 export function effectivePanelParams(): PanelParameters {
 	return state.analysisSettings.panelParams ?? PANEL_PRESETS[state.analysisSettings.panelPreset];
+}
+
+// =============================================================================
+// Airfoil Library (refine / save user airfoils)
+// =============================================================================
+
+/**
+ * Refine the selected airfoil to a finer, cosine-spaced geometry WITHOUT touching
+ * the original: it's saved as a NEW library airfoil (so it appears in the Airfoils
+ * browser), becomes the current selection, and the user is told. Coarse imports
+ * (e.g. UIUC foils XFOIL can't converge) become smooth and analysable this way.
+ */
+export async function refineCurrentAirfoil(
+	nPoints = 200,
+	name?: string,
+): Promise<void> {
+	const af = state.selectedAirfoil;
+	if (!af) {
+		setError("No airfoil selected to refine");
+		return;
+	}
+	if (!af.coordinates && !af.kulfan) {
+		setError(`${af.name} has no geometry to refine`);
+		return;
+	}
+	const n = Math.max(40, Math.min(400, Math.round(nPoints)));
+	try {
+		const { repanel } = await import("../../core/airfoil");
+		const { saveAirfoilToLibrary } = await import("../../core/airfoil-library");
+		const before = af.coordinates?.x.length ?? 0;
+		const refined = repanel(af, n);
+		const newName = name?.trim() || `${af.name} (refined ${n})`;
+		const saved = saveAirfoilToLibrary(
+			refined,
+			newName,
+			`Refined from ${af.name} (${before} → ${refined.coordinates?.x.length ?? n} pts)`,
+		);
+		selectAirfoil(saved);
+		bumpAirfoilLibraryEpoch();
+		setStatusMessage(
+			`Refined '${af.name}' → '${newName}' (${before} → ${refined.coordinates?.x.length ?? n} pts) · saved to the Airfoils library and selected`,
+		);
+	} catch (err) {
+		logError("Refine airfoil", err);
+		setError(`Could not refine ${af.name}: ${err instanceof Error ? err.message : "error"}`);
+	}
+}
+
+/**
+ * Save the current selected airfoil into the library under a (new) name — used by
+ * the airfoil point-editor. Returns nothing; surfaces the result via status/error.
+ */
+export async function saveCurrentAirfoilToLibrary(name: string): Promise<void> {
+	const af = state.selectedAirfoil;
+	if (!af) {
+		setError("No airfoil to save");
+		return;
+	}
+	const trimmed = name.trim();
+	if (!trimmed) {
+		setError("Enter a name to save the airfoil");
+		return;
+	}
+	try {
+		const { saveAirfoilToLibrary } = await import("../../core/airfoil-library");
+		const saved = saveAirfoilToLibrary(af, trimmed);
+		selectAirfoil(saved);
+		bumpAirfoilLibraryEpoch();
+		setStatusMessage(`Saved '${trimmed}' to the Airfoils library (id: ${saved.id})`);
+	} catch (err) {
+		logError("Save airfoil", err);
+		setError(`Could not save airfoil: ${err instanceof Error ? err.message : "error"}`);
+	}
 }
 
 // =============================================================================
