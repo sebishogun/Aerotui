@@ -1,0 +1,155 @@
+/**
+ * Module: Circulation & Vorticity.
+ *
+ * The deep "why" behind lift, expanded from the one equation in How a Wing Makes
+ * Lift: what circulation Γ actually is, the Kutta–Joukowski theorem L′ = ρUΓ,
+ * why a sharp trailing edge fixes a unique Γ (the Kutta condition), the starting
+ * vortex and Kelvin's theorem that demand it, vorticity ω = ∇×u as the real
+ * object, and how panel methods exploit all of this to compute lift.
+ */
+
+import type { Module } from "../types";
+
+export const CIRCULATION: Module = {
+	id: "circulation",
+	title: "Circulation & Vorticity",
+	subtitle: "What Γ really is, Kutta–Joukowski, the starting vortex & Kelvin's theorem",
+	level: "core",
+	minutes: 16,
+	sections: [
+		{
+			id: "what-is-circulation",
+			title: "What circulation actually is",
+			summary: "The net 'swirl' of the flow around the wing — and lift is proportional to it.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "Plain idea: walk a closed loop around the airfoil and add up how much the wind pushes you ALONG the loop. If the flow over the top is faster than underneath, that sum isn't zero — there's a net circulation, a 'bound swirl' the wing carries with it. Formally, circulation Γ is the line integral of velocity around a closed curve:",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "\\Gamma=\\oint_C \\mathbf{u}\\cdot d\\mathbf{l}",
+					unicode: "Γ = ∮_C  u · dl     (add up the along-loop velocity around any curve enclosing the wing)",
+				},
+				{
+					kind: "ascii",
+					diagramId: "circulation",
+					caption: "The wing carries a BOUND vortex of strength Γ (the green loop). The faster top flow + slower bottom flow add up to a net circulation; Kutta–Joukowski turns that directly into lift.",
+					art: [
+						"        ___ Γ (bound circulation) ___",
+						"      /        faster over top        \\",
+						"     |   =====<##  airfoil  ##>=====    |   ∮ u·dl ≠ 0",
+						"      \\        slower underneath      /",
+						"        ‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾",
+						"   lift per unit span:   L' = ρ U Γ   (Kutta–Joukowski)",
+					].join("\n"),
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "L'=\\rho_\\infty U_\\infty \\Gamma",
+					unicode: "L′ = ρ∞ U∞ Γ     (Kutta–Joukowski theorem: lift per unit span)",
+					caption: "Lift is EXACTLY density × speed × circulation. No circulation, no lift.",
+				},
+				{
+					kind: "callout",
+					tone: "insight",
+					text: "This is the quantitative heart of the 'How a Wing Makes Lift' chapter. The streamline-curvature and flow-turning stories explain WHY the top goes faster; circulation is the number that captures it, and Kutta–Joukowski converts it straight into lift.",
+				},
+				{ kind: "citation", sources: ["wiki_circulation", "wiki_kutta_joukowski", "anderson_fundamentals"], note: "Circulation and the Kutta–Joukowski theorem (Anderson ch. 3)." },
+			],
+		},
+		{
+			id: "kutta-condition",
+			title: "Why a UNIQUE Γ develops: the Kutta condition",
+			summary: "Inviscid theory allows any Γ; the sharp trailing edge picks the one that makes the flow leave smoothly.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "Here's the puzzle: pure inviscid theory says an airfoil could have ANY circulation — the maths doesn't pin it down. Real wings pick exactly one. The tie-breaker is the sharp TRAILING EDGE: a real (slightly viscous) flow cannot whip around that sharp corner at infinite speed, so it must leave the trailing edge SMOOTHLY. That single physical requirement — the KUTTA CONDITION — selects the unique circulation, and hence the unique lift.",
+				},
+				{
+					kind: "callout",
+					tone: "note",
+					text: "This is precisely what a panel method like XFOIL enforces numerically: it adjusts the vortex strengths until the velocities at the trailing edge match (the flow leaves smoothly), which fixes Γ and therefore CL. The Kutta condition is the rule that makes inviscid lift computable.",
+				},
+				{
+					kind: "prose",
+					text: "But where does the circulation physically COME FROM? When a wing starts moving, for an instant the flow tries to whip around the trailing edge. That can't last — it sheds a STARTING VORTEX off the trailing edge, spinning the opposite way, and the reaction is to leave an equal-and-opposite bound circulation on the wing. The bound vortex (lift) is born together with the starting vortex (left behind).",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "\\frac{D\\Gamma}{Dt}=0\\quad(\\text{Kelvin}):\\qquad \\Gamma_\\text{bound}+\\Gamma_\\text{starting}=0",
+					unicode: "DΓ/Dt = 0  (Kelvin's theorem) ⇒  Γ_bound + Γ_starting = 0",
+					caption: "Kelvin: total circulation in the fluid is conserved (= 0 to start). So bound and starting vortices are equal and opposite.",
+				},
+				{
+					kind: "callout",
+					tone: "history",
+					text: "You can SEE the starting vortex: start an airfoil (or a spoon) moving in still water with a little dye at the trailing edge and a vortex rolls off and stays behind, marking the circulation the wing took on. Prandtl filmed exactly this a century ago.",
+				},
+				{ kind: "citation", sources: ["wiki_kelvin", "wiki_starting_vortex", "anderson_fundamentals", "batchelor"] },
+			],
+		},
+		{
+			id: "vorticity",
+			title: "Vorticity — circulation's local cousin",
+			summary: "ω = ∇×u is the spin at a point; circulation is its integral over an area (Stokes).",
+			blocks: [
+				{
+					kind: "prose",
+					text: "Circulation is a property of a whole loop; VORTICITY is its local version — the curl of the velocity, the microscopic spin a tiny paddle wheel would feel at a point (the same curl from the Governing-Equations chapter). Stokes' theorem ties them: the circulation around a loop equals the vorticity threading the area it encloses.",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "\\boldsymbol{\\omega}=\\nabla\\times\\mathbf{u},\\qquad \\Gamma=\\oint_C\\mathbf{u}\\cdot d\\mathbf{l}=\\iint_S(\\nabla\\times\\mathbf{u})\\cdot d\\mathbf{A}",
+					unicode: "ω = ∇×u        Γ = ∮ u·dl = ∬_S (∇×u)·dA   (Stokes' theorem)",
+				},
+				{
+					kind: "prose",
+					text: "The clean trick of airfoil theory: the OUTER flow is irrotational (ω = 0), so all the vorticity is squeezed into the thin boundary layer and a bound vortex SHEET on the surface. Model the wing as that sheet of vorticity, enforce the Kutta condition, integrate — and you've computed the lift. That is exactly what vortex-panel and vortex-lattice methods do.",
+				},
+				{
+					kind: "callout",
+					tone: "note",
+					text: "Links: the curl ∇×u is introduced in Governing Equations; that the outer flow is irrotational is why Bernoulli works across streamlines (How a Wing Makes Lift); the complex potential + Joukowsky map (Math Foundations) is the same theory in closed form.",
+				},
+				{ kind: "citation", sources: ["batchelor", "wiki_vlm", "anderson_fundamentals"] },
+			],
+		},
+		{
+			id: "trailing-vortices",
+			title: "From 2-D to a real wing: trailing vortices",
+			summary: "A finite wing can't keep its bound vortex inside it — it trails off the tips as induced drag.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "On an infinite (2-D) wing the bound vortex just runs along the span. A REAL, finite wing can't do that — by Helmholtz's vortex laws a vortex line can't simply end, so the bound vortex turns the corners at the tips and trails downstream as two TIP VORTICES (the 'horseshoe' vortex). Those trailing vortices induce a downwash that tilts the lift back: that backward tilt is INDUCED DRAG, the CL²/(πeAR) term from the Steady-Flight chapter.",
+				},
+				{
+					kind: "callout",
+					tone: "insight",
+					text: "So the wingtip vortices you see condensing off airliners are literally the wing's circulation made visible — and paying for itself as induced drag. Higher aspect ratio spreads them out and cuts the penalty (why sailplanes and albatrosses have long thin wings).",
+				},
+				{
+					kind: "callout",
+					tone: "note",
+					text: "Where it's computed: OpenVSP's VSPAERO (a vortex-lattice method) models exactly this horseshoe-vortex system to get a 3-D wing's lift and induced drag — see the OpenVSP manual.",
+				},
+				{
+					kind: "links",
+					items: [
+						{ label: "Kutta–Joukowski theorem (Wikipedia)", url: "https://en.wikipedia.org/wiki/Kutta%E2%80%93Joukowski_theorem" },
+						{ label: "Kelvin's circulation theorem (Wikipedia)", url: "https://en.wikipedia.org/wiki/Kelvin%27s_circulation_theorem" },
+						{ label: "Starting vortex (Wikipedia)", url: "https://en.wikipedia.org/wiki/Starting_vortex" },
+						{ label: "MIT OCW 16.100 — Aerodynamics (potential flow, lifting line)", url: "https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/" },
+					],
+				},
+				{ kind: "citation", sources: ["anderson_fundamentals", "wiki_vlm", "mit_16100"], note: "Finite-wing theory, horseshoe vortices and induced drag." },
+			],
+		},
+	],
+};

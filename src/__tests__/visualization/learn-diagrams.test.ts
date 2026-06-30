@@ -32,7 +32,7 @@ describe("DIAGRAMS", () => {
 
 	test("ids match the diagramIds used in content", () => {
 		expect(Object.keys(DIAGRAMS).sort()).toEqual(
-			["bem","blThickness","boundaryLayer","curl","curvature","divergence","downwash","dragPolar","flightForces","forces","ga","gitFlow","glide","gradient","machCone","mesh","reynolds","rk4","saddle","separation","stagnation","streamlines","transonic","unitCircle"],
+			["bem","blThickness","boundaryLayer","circulation","curl","curvature","divergence","downwash","dragPolar","flightForces","forces","ga","gitFlow","glide","gradient","machCone","mesh","reynolds","rk4","saddle","separation","stagnation","streamlines","transonic","unitCircle"],
 		);
 	});
 });

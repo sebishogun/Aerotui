@@ -385,4 +385,32 @@ export const SOURCES: Record<string, Source> = {
 		publisher: "NASA GRC",
 		url: "https://www.grc.nasa.gov/www/k-12/airplane/lifteq.html",
 	},
+	wiki_circulation: {
+		id: "wiki_circulation",
+		authors: "Wikipedia contributors",
+		title: "Circulation (physics)",
+		publisher: "Wikipedia (CC BY-SA 4.0)",
+		url: "https://en.wikipedia.org/wiki/Circulation_(physics)",
+	},
+	wiki_kutta_joukowski: {
+		id: "wiki_kutta_joukowski",
+		authors: "Wikipedia contributors",
+		title: "Kutta–Joukowski theorem",
+		publisher: "Wikipedia (CC BY-SA 4.0)",
+		url: "https://en.wikipedia.org/wiki/Kutta%E2%80%93Joukowski_theorem",
+	},
+	wiki_kelvin: {
+		id: "wiki_kelvin",
+		authors: "Wikipedia contributors",
+		title: "Kelvin's circulation theorem",
+		publisher: "Wikipedia (CC BY-SA 4.0)",
+		url: "https://en.wikipedia.org/wiki/Kelvin%27s_circulation_theorem",
+	},
+	wiki_starting_vortex: {
+		id: "wiki_starting_vortex",
+		authors: "Wikipedia contributors",
+		title: "Starting vortex",
+		publisher: "Wikipedia (CC BY-SA 4.0)",
+		url: "https://en.wikipedia.org/wiki/Starting_vortex",
+	},
 };

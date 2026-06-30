@@ -1028,6 +1028,69 @@ function stagnation(w: number, h: number): DiagramBuffer {
 	return { data: buf.data, width: w, height: h };
 }
 
+/** Circulation: the bound vortex Γ on the airfoil + the equal-opposite starting vortex (Kelvin). */
+function circulation(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const cx = w * 0.34;
+	const cy = h * 0.5;
+	const chord = w * 0.32;
+	const coords = generateNACA4("2412").coordinates!;
+	const aoa = -0.12;
+	const tx = (x: number, y: number): [number, number] => {
+		const xr = (x - 0.5) * chord;
+		const yr = -y * chord;
+		return [cx + xr * Math.cos(aoa) - yr * Math.sin(aoa), cy + xr * Math.sin(aoa) + yr * Math.cos(aoa)];
+	};
+	for (let i = 0; i < coords.x.length - 1; i++) {
+		const [ax, ay] = tx(coords.x[i], coords.y[i]);
+		const [bx, by] = tx(coords.x[i + 1], coords.y[i + 1]);
+		drawLineAA(buf, ax, ay, bx, by, INK[0], INK[1], INK[2], 2.4);
+	}
+	// bound circulation: a clockwise loop around the airfoil (lift ⇒ Γ this way)
+	const R = chord * 0.62;
+	const segs = 40;
+	for (let i = 0; i < segs; i++) {
+		const a0 = (i / segs) * Math.PI * 2;
+		const a1 = ((i + 1) / segs) * Math.PI * 2;
+		drawLineAA(buf, cx + R * 1.05 * Math.cos(a0), cy + R * 0.62 * Math.sin(a0), cx + R * 1.05 * Math.cos(a1), cy + R * 0.62 * Math.sin(a1), GREEN[0], GREEN[1], GREEN[2], 1.8);
+	}
+	for (const at of [0.1, Math.PI * 0.7, Math.PI * 1.4]) {
+		const ax = cx + R * 1.05 * Math.cos(at);
+		const ay = cy + R * 0.62 * Math.sin(at);
+		const bx = cx + R * 1.05 * Math.cos(at - 0.2);
+		const by = cy + R * 0.62 * Math.sin(at - 0.2);
+		arrow(buf, ax, ay, bx, by, GREEN, 1.8);
+	}
+	label(buf, "BOUND VORTEX", cx - 44, cy - R * 0.72 - 16, GREEN, 3);
+	label(buf, "GAMMA", cx - 16, cy - 6, GREEN, 3);
+	// starting vortex shed at the trailing edge, opposite sense, drifting downstream
+	const sx = w * 0.78;
+	const sy = cy + h * 0.04;
+	for (const rr of [chord * 0.18, chord * 0.1]) {
+		for (let i = 0; i < segs; i++) {
+			const a0 = (i / segs) * Math.PI * 2;
+			const a1 = ((i + 1) / segs) * Math.PI * 2;
+			drawLineAA(buf, sx + rr * Math.cos(a0), sy + rr * Math.sin(a0), sx + rr * Math.cos(a1), sy + rr * Math.sin(a1), HOT[0], HOT[1], HOT[2], 1.6);
+		}
+	}
+	for (const at of [0.3, Math.PI, Math.PI * 1.6]) {
+		const ax = sx + chord * 0.18 * Math.cos(at);
+		const ay = sy + chord * 0.18 * Math.sin(at);
+		const bx = sx + chord * 0.18 * Math.cos(at + 0.2);
+		const by = sy + chord * 0.18 * Math.sin(at + 0.2);
+		arrow(buf, ax, ay, bx, by, HOT, 1.6);
+	}
+	label(buf, "STARTING VORTEX", sx - 50, sy + chord * 0.3, HOT, 3);
+	label(buf, "MINUS GAMMA", sx - 32, sy - chord * 0.34, HOT, 3);
+	const [tex, tey] = tx(1, 0);
+	drawLineAA(buf, tex, tey, sx - chord * 0.2, sy, 80, 90, 110, 1);
+	arrow(buf, w * 0.04, cy - h * 0.36, w * 0.13, cy - h * 0.36, ACCENT, 2);
+	label(buf, "FLOW", w * 0.04, cy - h * 0.36 + 10, ACCENT, 3);
+	label(buf, "KELVIN  TOTAL CIRCULATION STAYS ZERO  BOUND PLUS STARTING 0", w * 0.04, h * 0.05, INK, 3);
+	label(buf, "LIFT PER SPAN  L RHO U GAMMA", w * 0.04, h * 0.92, DIM, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
 /** Diagram id → drawing function. The `ascii` block's `diagramId` selects one. */
 export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> = {
 	streamlines,
@@ -1054,6 +1117,7 @@ export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> =
 	machCone,
 	blThickness,
 	stagnation,
+	circulation,
 };
 
 export type DiagramId = keyof typeof DIAGRAMS;

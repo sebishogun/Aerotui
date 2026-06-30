@@ -13,6 +13,7 @@ import { MATH_FOUNDATIONS } from "./math-foundations";
 import { STEADY_FLIGHT } from "./steady-flight";
 import { GOVERNING_EQUATIONS } from "./governing-equations";
 import { HOW_WINGS_LIFT } from "./how-wings-lift";
+import { CIRCULATION } from "./circulation";
 import { BOUNDARY_LAYER } from "./boundary-layer";
 import { NUMERICAL_METHODS } from "./numerical-methods";
 import { COMPRESSIBILITY } from "./compressibility";
@@ -41,6 +42,7 @@ export const COURSE: Course = {
 		// Theory track (story order: motivate, then explain lift, then deepen).
 		GOVERNING_EQUATIONS,
 		HOW_WINGS_LIFT,
+		CIRCULATION,
 		BOUNDARY_LAYER,
 		NUMERICAL_METHODS,
 		COMPRESSIBILITY,
