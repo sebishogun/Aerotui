@@ -731,6 +731,195 @@ function gitFlow(w: number, h: number): DiagramBuffer {
 	return { data: buf.data, width: w, height: h };
 }
 
+/** Reynolds number: low-Re (viscous, attached, smooth) vs high-Re (inertia, separated wake). */
+function reynolds(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const half = w / 2;
+	const drawCyl = (cx: number, cy: number, r: number, c: RGB): void => {
+		const segs = 40;
+		for (let i = 0; i < segs; i++) {
+			const a0 = (i / segs) * Math.PI * 2;
+			const a1 = ((i + 1) / segs) * Math.PI * 2;
+			drawLineAA(buf, cx + r * Math.cos(a0), cy + r * Math.sin(a0), cx + r * Math.cos(a1), cy + r * Math.sin(a1), c[0], c[1], c[2], 2);
+		}
+	};
+	// LEFT: low Re — smooth streamlines wrapping the cylinder, no wake
+	const lcx = half * 0.5;
+	const cy = h * 0.52;
+	const r = Math.min(half, h) * 0.16;
+	drawCyl(lcx, cy, r, INK);
+	for (let k = -2; k <= 2; k++) {
+		const yb = cy + k * r * 0.9;
+		const pts: Array<[number, number]> = [];
+		for (let x = half * 0.06; x <= half * 0.94; x += 4) {
+			const d = x - lcx;
+			const bow = Math.exp(-(d * d) / (r * r * 6)) * (k === 0 ? 0 : Math.sign(k)) * r * 1.1;
+			pts.push([x, yb + bow]);
+		}
+		const col: RGB = COOL;
+		for (let i = 1; i < pts.length; i++) drawLineAA(buf, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], col[0], col[1], col[2], 1.4);
+		if (k !== 0) arrow(buf, pts[2][0], pts[2][1], pts[4][0], pts[4][1], col, 1.4);
+	}
+	label(buf, "LOW RE", lcx - 26, h * 0.12, GREEN, 3);
+	label(buf, "VISCOUS WINS", lcx - 44, h * 0.86, DIM, 3);
+	label(buf, "SMOOTH ATTACHED", lcx - 56, h * 0.92, DIM, 3);
+	// RIGHT: high Re — separation + a turbulent vortex wake
+	const rcx = half + half * 0.42;
+	drawCyl(rcx, cy, r, INK);
+	for (let k = -2; k <= 2; k++) {
+		const yb = cy + k * r * 0.9;
+		if (Math.abs(k) === 2) {
+			const pts: Array<[number, number]> = [];
+			for (let x = half + half * 0.04; x <= rcx; x += 4) pts.push([x, yb]);
+			for (let i = 1; i < pts.length; i++) drawLineAA(buf, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], COOL[0], COOL[1], COOL[2], 1.4);
+		}
+	}
+	// vortices in the wake (alternating) — von Kármán street
+	for (let i = 0; i < 4; i++) {
+		const vx = rcx + r * 1.4 + i * r * 1.1;
+		const vy = cy + (i % 2 === 0 ? -1 : 1) * r * 0.5;
+		drawCyl(vx, vy, r * 0.35, HOT);
+	}
+	arrow(buf, half + half * 0.04, cy, half + half * 0.16, cy, COOL, 2);
+	label(buf, "HIGH RE", rcx - 30, h * 0.12, HOT, 3);
+	label(buf, "INERTIA WINS", rcx - 44, h * 0.86, DIM, 3);
+	label(buf, "SEPARATED WAKE", rcx - 52, h * 0.92, DIM, 3);
+	drawLineAA(buf, half, h * 0.16, half, h * 0.84, 40, 46, 64, 1);
+	label(buf, "RE  INERTIA OVER VISCOUS  RHO U L OVER MU", w * 0.04, h * 0.04, INK, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
+/** Boundary-layer separation: an adverse pressure gradient reverses the near-wall flow. */
+function separation(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	// a curved wall (the aft upper surface), pressure rising downstream
+	const wallY = (x: number): number => h * 0.74 - Math.sin((x / w) * Math.PI * 0.5) * h * 0.12;
+	let prev: [number, number] | null = null;
+	for (let x = 0; x <= w; x += 3) {
+		const p: [number, number] = [x, wallY(x)];
+		if (prev) drawLineAA(buf, prev[0], prev[1], p[0], p[1], 70, 86, 120, 3);
+		prev = p;
+	}
+	label(buf, "WALL", w * 0.02, h * 0.8, DIM, 3);
+	// free stream slowing (adverse gradient): arrows shrink downstream
+	for (let i = 0; i < 5; i++) {
+		const x = w * (0.1 + i * 0.18);
+		const len = (w * 0.1) * (1 - i * 0.16);
+		arrow(buf, x, h * 0.2, x + len, h * 0.2, COOL, 2);
+	}
+	label(buf, "FLOW SLOWS  PRESSURE RISES  ADVERSE GRADIENT", w * 0.08, h * 0.1, COOL, 3);
+	// velocity profiles: full → inflected → reversed at the wall
+	const sx = w * 0.66; // separation station
+	const profile = (x: number, kind: "full" | "infl" | "rev"): void => {
+		const wy = wallY(x);
+		for (let j = 0; j <= 10; j++) {
+			const yy = wy - j * h * 0.035;
+			let u = j / 10;
+			if (kind === "infl") u = (j / 10) ** 1.6;
+			if (kind === "rev") u = j < 3 ? -(0.25 - j * 0.08) : (j / 10) ** 1.8;
+			const px = x + u * w * 0.1;
+			buf.blendPixel(Math.round(px), Math.round(yy), GREEN[0], GREEN[1], GREEN[2], 255);
+			if (j > 0) drawLineAA(buf, x, yy, px, yy, GREEN[0], GREEN[1], GREEN[2], 1);
+		}
+		drawLineAA(buf, x, wy, x, wy - h * 0.35, GREEN[0], GREEN[1], GREEN[2], 1);
+	};
+	profile(w * 0.3, "full");
+	profile(w * 0.5, "infl");
+	profile(sx, "rev");
+	dot(buf, sx, wallY(sx), 4, HOT);
+	label(buf, "SEPARATION POINT", sx - 50, wallY(sx) - h * 0.4, HOT, 3);
+	// reversed-flow bubble after separation
+	for (let i = 0; i < 3; i++) {
+		const bx = sx + w * 0.08 + i * w * 0.07;
+		arrow(buf, bx + w * 0.04, wallY(bx) - h * 0.03, bx, wallY(bx) - h * 0.03, HOT, 1.6);
+	}
+	label(buf, "REVERSED FLOW", sx + w * 0.06, wallY(sx) + h * 0.06, HOT, 3);
+	label(buf, "SEPARATION  THE BIRTH OF STALL", w * 0.04, h * 0.04, INK, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
+/** The drag polar: CL vs CD, with the max-L/D tangent from the origin. */
+function dragPolar(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const ox = w * 0.16;
+	const oy = h * 0.84;
+	const sx = w * 0.7;
+	const sy = h * 0.66;
+	arrow(buf, ox, oy, ox + sx + w * 0.06, oy, DIM, 1.5);
+	label(buf, "CD", ox + sx + w * 0.04, oy - 6, INK, 3);
+	arrow(buf, ox, oy, ox, oy - sy - h * 0.06, DIM, 1.5);
+	label(buf, "CL", ox + 6, oy - sy - h * 0.04, INK, 3);
+	// polar: CD = CD0 + k CL²  → x(CL) curve, CL from -0.2..1.4
+	const CD0 = 0.12;
+	const k = 0.5;
+	const xOf = (cl: number): number => ox + (CD0 + k * cl * cl) * sx;
+	const yOf = (cl: number): number => oy - (cl + 0.2) / 1.6 * sy;
+	let prev: [number, number] | null = null;
+	for (let cl = -0.2; cl <= 1.4; cl += 0.03) {
+		const p: [number, number] = [xOf(cl), yOf(cl)];
+		if (prev) drawLineAA(buf, prev[0], prev[1], p[0], p[1], ACCENT[0], ACCENT[1], ACCENT[2], 2.2);
+		prev = p;
+	}
+	// max L/D = point where a line from the origin is tangent (max CL/CD)
+	let best = 0.2;
+	let bestLD = 0;
+	for (let cl = 0.1; cl <= 1.4; cl += 0.01) {
+		const ld = cl / (CD0 + k * cl * cl);
+		if (ld > bestLD) {
+			bestLD = ld;
+			best = cl;
+		}
+	}
+	drawLineAA(buf, ox, oy, xOf(best), yOf(best), GREEN[0], GREEN[1], GREEN[2], 1.6);
+	dot(buf, xOf(best), yOf(best), 4, GREEN);
+	label(buf, "MAX L OVER D", xOf(best) + 8, yOf(best) - 6, GREEN, 3);
+	label(buf, "CD0 PARASITE", xOf(0) + 6, oy - 14, DIM, 3);
+	label(buf, "DRAG POLAR  CD CD0 PLUS K CL2", w * 0.04, h * 0.06, INK, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
+/** Downwash / flow turning: the wing deflects air down; the reaction is lift up. */
+function downwash(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const cx = w * 0.5;
+	const cy = h * 0.46;
+	const chord = w * 0.4;
+	const coords = generateNACA4("4412").coordinates!;
+	const aoa = -0.16;
+	const tx = (x: number, y: number): [number, number] => {
+		const xr = (x - 0.5) * chord;
+		const yr = -y * chord;
+		return [cx + xr * Math.cos(aoa) - yr * Math.sin(aoa), cy + xr * Math.sin(aoa) + yr * Math.cos(aoa)];
+	};
+	for (let i = 0; i < coords.x.length - 1; i++) {
+		const [ax, ay] = tx(coords.x[i], coords.y[i]);
+		const [bx, by] = tx(coords.x[i + 1], coords.y[i + 1]);
+		drawLineAA(buf, ax, ay, bx, by, INK[0], INK[1], INK[2], 2.4);
+	}
+	// incoming streamlines horizontal, leaving angled DOWN (downwash)
+	for (let k = -2; k <= 2; k++) {
+		const yb = cy + k * h * 0.12;
+		const x0 = w * 0.04;
+		const x1 = w * 0.96;
+		const pts: Array<[number, number]> = [];
+		for (let x = x0; x <= x1; x += 4) {
+			const t = (x - cx) / chord;
+			const turn = t > -0.5 ? Math.min(1, (t + 0.5) / 1.5) * h * 0.12 : 0;
+			pts.push([x, yb + turn]);
+		}
+		for (let i = 1; i < pts.length; i++) drawLineAA(buf, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], COOL[0], COOL[1], COOL[2], 1.4);
+		arrow(buf, pts[pts.length - 3][0], pts[pts.length - 3][1], pts[pts.length - 1][0], pts[pts.length - 1][1], COOL, 1.6);
+	}
+	arrow(buf, w * 0.04, cy - h * 0.3, w * 0.16, cy - h * 0.3, ACCENT, 2);
+	label(buf, "FLOW IN", w * 0.04, cy - h * 0.3 + 10, ACCENT, 3);
+	label(buf, "AIR PUSHED DOWN  DOWNWASH", w * 0.6, h * 0.82, COOL, 3);
+	const [lx, ly] = tx(0.3, 0);
+	arrow(buf, lx, ly, lx, ly - h * 0.32, GREEN, 3);
+	label(buf, "LIFT UP", lx + 8, ly - h * 0.32, GREEN, 3);
+	label(buf, "NEWTON 3  PUSH AIR DOWN  AIR PUSHES WING UP", w * 0.04, h * 0.05, INK, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
 /** Diagram id → drawing function. The `ascii` block's `diagramId` selects one. */
 export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> = {
 	streamlines,
@@ -750,6 +939,10 @@ export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> =
 	flightForces,
 	glide,
 	gitFlow,
+	reynolds,
+	separation,
+	dragPolar,
+	downwash,
 };
 
 export type DiagramId = keyof typeof DIAGRAMS;

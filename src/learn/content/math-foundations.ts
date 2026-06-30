@@ -246,6 +246,20 @@ export const MATH_FOUNDATIONS: Module = {
 					caption: "A point on the unit circle at angle θ. The same cos/sin from the trig section — now one exponential.",
 				},
 				{
+					kind: "ascii",
+					diagramId: "unitCircle",
+					caption: "Euler's formula IS the unit circle: e^{iθ} traces a point at angle θ, with real part cos θ and imaginary part sin θ. Multiplying a complex number by e^{iθ} just rotates it by θ.",
+					art: [
+						"          imaginary",
+						"            |       e^{iθ} = (cos θ, sin θ)",
+						"            |      /|",
+						"            |    /  | i·sin θ",
+						"            |  / θ  |",
+						"   ---------+-------+------- real",
+						"            |  cos θ        |z| = 1 on the unit circle",
+					].join("\n"),
+				},
+				{
 					kind: "prose",
 					text: "Why does aerodynamics care? Because 2-D incompressible, irrotational flow can be written as a single COMPLEX POTENTIAL, and a clever change of variable — the Joukowsky transform — maps the simple flow around a CIRCLE onto the flow around an AIRFOIL. The flow around a cylinder is elementary; the map carries it, exactly, to a wing shape, giving closed-form lift before computers existed.",
 				},
