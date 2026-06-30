@@ -32,6 +32,37 @@ AeroTUI is a lazygit-style terminal application for airfoil analysis and design,
 - **Vim-style UX**: `j/k` navigation, `/` search, `Ctrl+F` global finder, `:` command palette, `?` help, `Tab` to switch panels
 - **CLI mode**: headless analysis without TUI (`aerotui analyze naca2412 --alpha 5 --Re 1e6`)
 - **Standalone binary**: single-file compiled binary via `bun build --compile`
+- **Built-in Learn course** (`Shift+L`): a free, in-app aerodynamics curriculum + tool manuals — searchable, with rendered equations, kitty/sixel diagrams, worked problems and personal notes (see below)
+
+## Learn — a free aerodynamics course, built into the app
+
+Press **`Shift+L`** (or run `:learn`) and AeroTUI opens a full, **free** aerospace
+course for students — no account, no paywall, no internet required. It builds from
+the maths up to the physics and the tools, as one connected story:
+
+- **Foundations** — the maths you need (trigonometry, vectors, matrices, calculus,
+  complex numbers & the Joukowsky map, Einstein notation, curvature, saddle points)
+  and the force balance of steady flight (where the lift & drag equations come from).
+- **Theory** — the governing equations, *three correct explanations of how a wing
+  lifts*, the boundary layer, numerical methods, compressibility and CFD.
+- **Applied** — wind-turbine aerodynamics, genetic optimization, and CAD/manufacture.
+- **Tool manuals** — XFOIL, NeuralFoil, OpenVSP, OpenFOAM (CFD), CalculiX (FEA) and Git.
+
+Every claim is **cited** to open references (NASA, MIT OpenCourseWare, Wikipedia,
+3Blue1Brown, and the standard texts), real **kitty/sixel diagrams** illustrate each
+idea (with ASCII fallbacks), commands are **copy-to-clipboard**, problems reveal
+their worked solutions, and you can pin your own **notes** to any section.
+
+### Contributing to the curriculum
+
+**Are you a professor, aerodynamicist, or educator?** The course is for students and
+it should be *correct* — so corrections and additions are very welcome, and **you do
+not need to write any code**. Open an **[issue](../../issues)** or a **pull request**
+with theory, a clearer explanation, a derivation, a good quote, or just "this bit is
+wrong, here's why" — in **any format** (prose, a photo of a sketch, a paragraph, a
+reference). The maintainer will adapt it into the in-app content and credit the
+source. Bundled material is kept openly licensed (CC / public-domain) with
+attribution; copyrighted references are linked, not copied.
 
 ## Terminal-native, like Neovim
 
