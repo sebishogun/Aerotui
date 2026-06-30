@@ -688,14 +688,20 @@ export interface BoundaryLayerData {
  * XFOIL panel parameter settings
  */
 export interface PanelParameters {
-	/** Number of panels (default: 160) */
+	/** Number of panels (XFOIL PPAR N, default: 160) */
 	numPanels: number;
-	/** Panel bunching parameter (1.0 = uniform, >1 = more at LE/TE) */
+	/** Panel bunching parameter (XFOIL P; 1.0 = uniform, >1 = more at LE/TE) */
 	bunching: number;
-	/** TE/LE density ratio (1.0 = equal, >1 = denser at TE) */
+	/** TE/LE density ratio (XFOIL T; 1.0 = equal, >1 = denser at TE) */
 	teLeDensityRatio: number;
-	/** Refined area location (0-1, where to concentrate panels) */
+	/** Legacy single refined-area location (0-1). Superseded by refine* below. */
 	refinedAreaLocation: number;
+	/** Refinement density ratio in the refined area (XFOIL R; 1 = none, >1 = denser). */
+	refineRatio?: number;
+	/** Refined-area x/c range start (XFOIL XsRef1/XpRef1). */
+	refineStart?: number;
+	/** Refined-area x/c range end (XFOIL XsRef2/XpRef2). */
+	refineEnd?: number;
 }
 
 /**

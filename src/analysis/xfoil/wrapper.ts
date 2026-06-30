@@ -787,19 +787,31 @@ export class XfoilWrapper {
 	private buildPanelParameterCommands(params: PanelParameters): string[] {
 		const cmds: string[] = [];
 
-		// Only add PPAR if parameters differ from default
+		const refineRatio = params.refineRatio ?? 1;
+		const hasRefine =
+			refineRatio > 1 &&
+			params.refineStart != null &&
+			params.refineEnd != null &&
+			params.refineEnd > params.refineStart;
+
+		// Only add PPAR if parameters differ from default (or a refined area is set)
 		if (
 			params.numPanels !== DEFAULT_PANEL_PARAMETERS.numPanels ||
 			params.bunching !== DEFAULT_PANEL_PARAMETERS.bunching ||
 			params.teLeDensityRatio !== DEFAULT_PANEL_PARAMETERS.teLeDensityRatio ||
-			params.refinedAreaLocation !==
-				DEFAULT_PANEL_PARAMETERS.refinedAreaLocation
+			hasRefine
 		) {
 			cmds.push("PPAR");
 			cmds.push(`N ${params.numPanels}`);
 			cmds.push(`P ${params.bunching}`);
 			cmds.push(`T ${params.teLeDensityRatio}`);
-			cmds.push(`R ${params.refinedAreaLocation}`);
+			if (hasRefine) {
+				// XFOIL refined-area density ratio R, and the top/bottom x/c ranges
+				// (XsRef1/2, XpRef1/2) — concentrate panels over [refineStart, refineEnd].
+				cmds.push(`R ${refineRatio}`);
+				cmds.push(`XT ${params.refineStart} ${params.refineEnd}`);
+				cmds.push(`XB ${params.refineStart} ${params.refineEnd}`);
+			}
 			cmds.push(""); // Exit PPAR
 		}
 
