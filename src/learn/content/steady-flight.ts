@@ -210,6 +210,13 @@ export const STEADY_FLIGHT: Module = {
 					tone: "insight",
 					text: "Where it shows up: the Analysis tab's drag polar and L/D plots come from exactly these. Maximising L/D is the objective the Genetic-Optimization module evolves airfoils for, and the design point the Wind-Turbine blade sections are chosen at. This one ratio drives most aerodynamic design.",
 				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "Genetic Optimization — evolving airfoils for max L/D", moduleId: "genetic-optimization", sectionId: "why-search" },
+						{ label: "Wind-Turbine Aerodynamics — choosing blade sections", moduleId: "wind-turbine", sectionId: "airfoil-selection" },
+					],
+				},
 				{ kind: "citation", sources: ["anderson_fundamentals", "drela_flight"] },
 			],
 		},

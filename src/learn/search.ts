@@ -42,6 +42,8 @@ export function blockText(block: Block): string {
 			return `${block.prompt} ${block.answer} ${(block.given ?? []).join(" ")}`;
 		case "citation":
 			return block.note ?? "";
+		case "xref":
+			return block.items.map((i) => i.label).join(" ");
 	}
 }
 

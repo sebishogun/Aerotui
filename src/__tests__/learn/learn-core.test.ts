@@ -78,6 +78,14 @@ describe("blockText", () => {
 		expect(t).toContain("Find Re");
 		expect(t).toContain("2.7e5");
 	});
+
+	test("xref block is searchable by its link labels", () => {
+		const t = blockText({
+			kind: "xref",
+			items: [{ label: "How a Wing Makes Lift", moduleId: "how-wings-lift", sectionId: "the-myth" }],
+		});
+		expect(t).toContain("How a Wing Makes Lift");
+	});
 });
 
 describe("problems content", () => {
@@ -130,6 +138,24 @@ describe("content integrity", () => {
 					if (b.kind === "citation") {
 						for (const id of b.sources) {
 							expect(course.sources[id], `missing source '${id}'`).toBeDefined();
+						}
+					}
+				}
+			}
+		}
+	});
+	test("every xref cross-reference resolves to a real module + section", () => {
+		const sectionExists = (moduleId: string, sectionId: string): boolean =>
+			course.modules.some((m) => m.id === moduleId && m.sections.some((s) => s.id === sectionId));
+		for (const mod of course.modules) {
+			for (const sec of mod.sections) {
+				for (const b of sec.blocks) {
+					if (b.kind === "xref") {
+						for (const it of b.items) {
+							expect(
+								sectionExists(it.moduleId, it.sectionId),
+								`xref in ${mod.id}/${sec.id} → '${it.moduleId}/${it.sectionId}' does not resolve`,
+							).toBe(true);
 						}
 					}
 				}

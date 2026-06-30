@@ -347,6 +347,13 @@ export const MATH_FOUNDATIONS: Module = {
 					tone: "insight",
 					text: "This is not abstract: the Cambridge explanation of lift (How a Wing Makes Lift) is ALL curvature. Curved streamlines need a pressure gradient pointing toward their centre of curvature — ρV²/R per unit volume. Bend the air over the top of a wing and you MUST have low pressure above: that's the lift. Curvature is the bridge from this chapter to that one.",
 				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "How a Wing Makes Lift — streamline curvature creates lift", moduleId: "how-wings-lift", sectionId: "cambridge" },
+						{ label: "Circulation & Vorticity — the quantitative version", moduleId: "circulation", sectionId: "what-is-circulation" },
+					],
+				},
 				{ kind: "citation", sources: ["wiki_curvature", "babinsky", "mit_1802"] },
 			],
 		},
@@ -390,6 +397,13 @@ export const MATH_FOUNDATIONS: Module = {
 						{ label: "MIT OCW 18.02 — multivariable calculus (gradients, Hessian, critical points)", url: "https://ocw.mit.edu/courses/18-02-multivariable-calculus-fall-2007/" },
 						{ label: "Saddle point (Wikipedia)", url: "https://en.wikipedia.org/wiki/Saddle_point" },
 						{ label: "3Blue1Brown — Essence of Calculus", url: "https://www.3blue1brown.com/topics/calculus" },
+					],
+				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "Genetic Optimization — escaping local optima & saddles", moduleId: "genetic-optimization", sectionId: "how-ga-works" },
+						{ label: "How a Wing Makes Lift — the stagnation (saddle) point", moduleId: "how-wings-lift", sectionId: "cambridge" },
 					],
 				},
 				{ kind: "citation", sources: ["wiki_saddle", "mit_1802"] },

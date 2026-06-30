@@ -75,7 +75,13 @@ export type Block =
 			answer: string;
 	  }
 	/** Cites one or more Sources by id, with optional inline note. */
-	| { kind: "citation"; sources: string[]; note?: string };
+	| { kind: "citation"; sources: string[]; note?: string }
+	/**
+	 * Navigable cross-references to OTHER sections of the course — "see also".
+	 * Each item targets a module+section; the reader numbers them and a digit key
+	 * jumps there (so the curriculum links to itself).
+	 */
+	| { kind: "xref"; items: { label: string; moduleId: string; sectionId: string }[] };
 
 export interface Section {
 	id: string;

@@ -257,6 +257,10 @@ function BlockView(props: { block: Block; focused: boolean; reveal?: boolean; fl
 					</For>
 				</box>
 			);
+		case "xref":
+			// Rendered by the content loop (it needs the section-wide numbering for
+			// the digit-key jump); nothing to draw here.
+			return null;
 	}
 }
 
@@ -361,6 +365,13 @@ export function LearnOverlay() {
 		return [...ids].map((id) => COURSE.sources[id]).filter(Boolean) as Source[];
 	});
 	const hits = createMemo<SearchHit[]>(() => (query().trim() ? searchCourse(COURSE, query()) : []));
+	// "See also" cross-references in this section, flattened + numbered for the
+	// digit-key jump (the course links to itself).
+	const xrefTargets = createMemo<{ label: string; moduleId: string; sectionId: string }[]>(() => {
+		const out: { label: string; moduleId: string; sectionId: string }[] = [];
+		for (const b of entry().section.blocks) if (b.kind === "xref") out.push(...b.items);
+		return out;
+	});
 
 	const goTo = (moduleId: string, sectionId: string): void => {
 		const idx = FLAT.findIndex((e) => e.module.id === moduleId && e.section.id === sectionId);
@@ -481,6 +492,14 @@ export function LearnOverlay() {
 				setEditingNote(true);
 				return;
 		}
+		// Digit keys 1–9 follow the Nth "see also" cross-reference in this section.
+		if (/^[1-9]$/.test(key.name ?? "")) {
+			const t = xrefTargets()[Number(key.name) - 1];
+			if (t) {
+				goTo(t.moduleId, t.sectionId);
+				return;
+			}
+		}
 		// Symbol keys arrive primarily via key.name in OpenTUI (key.sequence is a
 		// less reliable fallback) — check both.
 		if (key.name === "[" || key.sequence === "[") return jumpModule(-1);
@@ -517,7 +536,7 @@ export function LearnOverlay() {
 				</Show>
 				<box flexGrow={1} />
 				<text fg="#666666">
-					j/k section · [ ] module · Tab code · y copy · n note · / search · Esc close
+					j/k section · [ ] module · Tab code · y copy · n note · 1-9 see-also · / search · Esc
 				</text>
 			</box>
 
@@ -600,6 +619,21 @@ export function LearnOverlay() {
 						<box flexDirection="column" paddingBottom={1}>
 							<For each={entry().section.blocks}>
 								{(block) => {
+									if (block.kind === "xref") {
+										return (
+											<box flexDirection="column" marginTop={1} border={["left"]} borderColor="#5aa0ff" paddingLeft={1}>
+												<text fg="#8ab4ff" attributes={TextAttributes.BOLD}>↪ SEE ALSO (press the number to jump)</text>
+												<For each={block.items}>
+													{(it) => (
+														<text fg="#8ab4ff">
+															{" "}
+															{xrefTargets().indexOf(it) + 1}. {it.label}
+														</text>
+													)}
+												</For>
+											</box>
+										);
+									}
 									const isFocusedCode =
 										block.kind === "code" &&
 										codeBlocks()[Math.min(codeIdx(), Math.max(0, codeBlocks().length - 1))] === block;
