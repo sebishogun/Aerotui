@@ -56,6 +56,19 @@ interface KittyPlotImageProps {
 	layoutTick?: () => number;
 	/** Optional airfoil to draw as an inset on the plot. */
 	airfoil?: () => AirfoilCoordinates | undefined;
+	/**
+	 * Custom buffer renderer (e.g. the PPAR panel view). When set it's used instead
+	 * of renderPlotToBuffer, sized to the host box so it scales/redraws responsively.
+	 */
+	renderBuffer?: (
+		width: number,
+		height: number,
+	) => { data: Uint8ClampedArray; width: number; height: number };
+	/**
+	 * Paint even while an overlay is open — for a graphic that lives INSIDE an
+	 * overlay (otherwise the painter clears whenever any overlay is open).
+	 */
+	paintOverOverlay?: boolean;
 }
 
 export function KittyPlotImage(props: KittyPlotImageProps): null {
@@ -84,12 +97,13 @@ export function KittyPlotImage(props: KittyPlotImageProps): null {
 		const spec = props.spec();
 		const mode = displayState.mode;
 		const protocol = mode === "graphics" ? getProtocol() : "none";
+		const overlayBlocks = props.paintOverOverlay ? false : isAnyOverlayOpen();
 		const draw =
 			props.active() &&
 			mode === "graphics" &&
 			(protocol === "kitty" || protocol === "sixel") &&
-			!!spec &&
-			!isAnyOverlayOpen();
+			(!!spec || !!props.renderBuffer) &&
+			!overlayBlocks;
 		if (!draw) {
 			clear();
 			return;
@@ -109,13 +123,15 @@ export function KittyPlotImage(props: KittyPlotImageProps): null {
 		// 1.5x supersample so the axis labels anti-alias when the protocol scales down.
 		const width = Math.max(120, Math.round(placement.cols * 10 * 1.5));
 		const height = Math.max(72, Math.round(placement.rows * 20 * 1.5));
-		const buf = renderPlotToBuffer((spec as PlotSpec).series, {
-			width,
-			height,
-			backgroundColor: "#0a0a1a",
-			...(spec as PlotSpec).opts,
-			airfoil: props.airfoil?.(),
-		});
+		const buf = props.renderBuffer
+			? props.renderBuffer(width, height)
+			: renderPlotToBuffer((spec as PlotSpec).series, {
+					width,
+					height,
+					backgroundColor: "#0a0a1a",
+					...(spec as PlotSpec).opts,
+					airfoil: props.airfoil?.(),
+				});
 		const proto = protocol as "kitty" | "sixel";
 		const overlay = rgbaToPositionedGraphics(
 			buf,
@@ -128,7 +144,7 @@ export function KittyPlotImage(props: KittyPlotImageProps): null {
 
 		if (writeTimer) clearTimeout(writeTimer);
 		writeTimer = setTimeout(() => {
-			if (isAnyOverlayOpen() || !props.active()) return;
+			if ((!props.paintOverOverlay && isAnyOverlayOpen()) || !props.active()) return;
 			writeTerminalRaw(renderer, preDelete + overlay);
 		}, 16);
 		activeImageId = proto === "kitty" ? props.imageId : null;
@@ -141,6 +157,7 @@ export function KittyPlotImage(props: KittyPlotImageProps): null {
 		props.spec();
 		props.active();
 		props.airfoil?.();
+		props.renderBuffer?.(1, 1); // track param changes for the custom renderer
 		void displayState.mode;
 		retries = 0;
 		if (retryTimer) clearTimeout(retryTimer);
