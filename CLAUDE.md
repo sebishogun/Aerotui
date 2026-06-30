@@ -484,6 +484,10 @@ aerotui polar "NACA 2412" -e xfoil --json -o polar.json
 # CL-sweep polar (XFOIL CSEQ mode)
 aerotui clpolar "NACA 2412" -r 1e6 --cl-start 0 --cl-end 1.2 --cl-step 0.1
 
+# XFOIL native .plr polar file I/O (interop with XFOIL/XFLR5/pyXFOIL)
+aerotui polar "NACA 2412" -e xfoil -o mypolar.plr   # -o *.plr writes XFOIL format
+aerotui plr mypolar.plr                             # read a .plr back (--json too)
+
 # Reynolds sweep (log-spaced) at fixed alpha
 aerotui resweep "NACA 2412" -a 5 --re-min 2e5 --re-max 3e6 --re-points 6
 

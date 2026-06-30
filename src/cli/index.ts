@@ -234,6 +234,10 @@ Commands:
     --cl-step          CL increment (default: 0.1)
     aerotui clpolar "NACA 2412" -r 1e6 --cl-start 0 --cl-end 1.2
 
+  plr <file.plr>       Read an XFOIL-native .plr polar file (interop)
+    aerotui polar "NACA 2412" -e xfoil -o p.plr   # write .plr
+    aerotui plr p.plr                             # read it back
+
   resweep <airfoil>    Reynolds sweep (log-spaced) at fixed alpha
     --re-min --re-max --re-points
     aerotui resweep "NACA 2412" -a 5 --re-min 2e5 --re-max 3e6 --re-points 6
@@ -503,7 +507,12 @@ Source: ${result.source}${result.analysis_confidence !== undefined ? `\nConfiden
 		);
 		const chars = analyzePolar(polar);
 
-		if (values.json) {
+		// Write XFOIL-native .plr when the output path asks for it.
+		if (values.output?.toLowerCase().endsWith(".plr")) {
+			const { formatPolarFile } = await import("../core/polar-file");
+			await Bun.write(values.output, formatPolarFile(polar));
+			console.log(`Wrote XFOIL polar → ${values.output}`);
+		} else if (values.json) {
 			await outputResult(
 				{ airfoil: airfoilName, conditions, polar, characteristics: chars },
 				airfoilName,
@@ -867,6 +876,36 @@ Flap Hinge Moment: ${airfoilObj.name}
   y-Force/span           = ${hm.yForce.toFixed(5)}
   (real viscous — XFOIL FMOM, normalised by ½ρV²c²)
 `);
+		}
+	} catch (error) {
+		console.error("Error:", error);
+		process.exit(1);
+	}
+} else if (command === "plr") {
+	// Read an XFOIL-native .plr polar file (interop with XFOIL/XFLR5/pyXFOIL).
+	const file = positionals[1];
+	if (!file) {
+		console.error("Error: Please specify a .plr file path");
+		process.exit(1);
+	}
+	try {
+		const { parsePolarFile } = await import("../core/polar-file");
+		const text = await Bun.file(file).text();
+		const p = parsePolarFile(text);
+		if (values.json) {
+			console.log(JSON.stringify(p, null, 2));
+		} else {
+			let table = "  α[°]     CL       CD        CDp       CM      Top_Xtr  Bot_Xtr\n";
+			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+			for (const pt of p.points) {
+				table += `${pt.alpha.toFixed(2).padStart(6)}  ${pt.CL.toFixed(4).padStart(7)}  ${pt.CD.toFixed(5).padStart(8)}  ${(pt.CDp ?? 0).toFixed(5).padStart(8)}  ${pt.CM.toFixed(4).padStart(7)}  ${(pt.Top_Xtr * 100).toFixed(1).padStart(6)}%  ${(pt.Bot_Xtr * 100).toFixed(1).padStart(6)}%\n`;
+			}
+			console.log(`
+XFOIL Polar: ${p.airfoilName}
+━━━━━━━━━━━━━━━━━━━━━━━━━
+Re = ${p.Re.toExponential(2)}, Mach = ${p.Mach}, Ncrit = ${p.Ncrit}  (${p.points.length} points)
+
+${table}`);
 		}
 	} catch (error) {
 		console.error("Error:", error);

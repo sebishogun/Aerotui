@@ -599,27 +599,9 @@ export class VaultManager {
 				content = JSON.stringify(polar, null, 2);
 				break;
 			case "xfoil": {
-				// XFOIL polar format
-				const xfoilLines = [
-					"XFOIL         Version 6.99",
-					"",
-					`Calculated polar for: ${polar.airfoil.name}`,
-					"",
-					" 1 1 Reynolds number fixed          Mach number fixed",
-					"",
-					"xtrf =   1.000 (top)        1.000 (bottom)",
-					`Mach =   ${polar.Mach.toFixed(3)}     Re =     ${polar.Re.toExponential(3)}     Ncrit =   ${polar.Ncrit.toFixed(3)}`,
-					"",
-					"   alpha    CL        CD       CDp       CM     Top_Xtr  Bot_Xtr",
-					"  ------ -------- --------- --------- -------- -------- --------",
-				];
-				const gf = (v: number | undefined, d: number, w: number): string => (v != null && Number.isFinite(v) ? v.toFixed(d) : "---").padStart(w);
-				for (const p of polar.points) {
-					xfoilLines.push(
-						`  ${gf(p.alpha, 3, 6)} ${gf(p.CL, 4, 8)} ${gf(p.CD, 5, 9)} ${gf(p.CDp, 5, 9)} ${gf(p.CM, 4, 8)} ${gf(p.Top_Xtr, 4, 8)} ${gf(p.Bot_Xtr, 4, 8)}`,
-					);
-				}
-				content = xfoilLines.join("\n");
+				// XFOIL native .plr format (shared, round-trip-tested writer).
+				const { formatPolarFile } = await import("./polar-file");
+				content = formatPolarFile(polar);
 				break;
 			}
 			default: {
