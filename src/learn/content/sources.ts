@@ -129,4 +129,33 @@ export const SOURCES: Record<string, Source> = {
 		publisher: "Wikipedia (CC BY-SA 4.0)",
 		url: "https://en.wikipedia.org/wiki/Runge%E2%80%93Kutta_methods",
 	},
+	neuralfoil: {
+		id: "neuralfoil",
+		authors: "Sharpe, P. & Hansman, R. J.",
+		title: "NeuralFoil: An Airfoil Aerodynamics Analysis Tool Using Physics-Informed Machine Learning",
+		publisher: "MIT / GitHub (peterdsharpe/NeuralFoil)",
+		year: 2023,
+		url: "https://github.com/peterdsharpe/NeuralFoil",
+	},
+	openvsp: {
+		id: "openvsp",
+		authors: "NASA",
+		title: "OpenVSP — Open Vehicle Sketch Pad",
+		publisher: "NASA",
+		url: "https://openvsp.org/",
+	},
+	wiki_git: {
+		id: "wiki_git",
+		authors: "Wikipedia contributors",
+		title: "Git",
+		publisher: "Wikipedia (CC BY-SA 4.0)",
+		url: "https://en.wikipedia.org/wiki/Git",
+	},
+	wiki_vlm: {
+		id: "wiki_vlm",
+		authors: "Wikipedia contributors",
+		title: "Vortex lattice method",
+		publisher: "Wikipedia (CC BY-SA 4.0)",
+		url: "https://en.wikipedia.org/wiki/Vortex_lattice_method",
+	},
 };
