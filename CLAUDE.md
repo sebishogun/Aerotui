@@ -166,6 +166,7 @@ Vim-style command mode for advanced operations.
 | `:cfac <f>` | - | Scale camber by factor |
 | `:tset <n%>` | - | Set thickness percentage |
 | `:flap <deg> [hinge]` | `:deflect` | Deflect flap |
+| `:smooth [strength] [iters]` | `:smoo` | Smooth airfoil surface (GDES SMOO; de-noise) → new library airfoil |
 | `:hmom [hinge] [α]` | `:hinge` | Flap hinge moment Ch (real viscous XFOIL FMOM) |
 | `:export` | `:w`, `:exp` | Open export dialog |
 | `:settings` | `:config` | Open settings panel |

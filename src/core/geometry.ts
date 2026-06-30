@@ -490,6 +490,54 @@ export function repanel(
 	return rebuildCoordinates(newX, newUpper, newLower);
 }
 
+/**
+ * Smooth an airfoil surface — the GDES `SMOO` equivalent. Removes high-frequency
+ * coordinate noise / kinks (common in scanned or coarse UIUC `.dat` files) using
+ * Taubin λ|μ smoothing along the coordinate polyline: a Laplacian pass followed
+ * by an inverse pass, which de-noises WITHOUT the area/thickness shrinkage that
+ * plain Laplacian smoothing causes. The trailing-edge endpoints and the
+ * leading-edge node are pinned so the chord and nose stay put.
+ *
+ * @param strength   0–1, smoothing aggressiveness (λ). Default 0.5.
+ * @param iterations number of Taubin passes. Default 2.
+ */
+export function smoothSurface(
+	coords: AirfoilCoordinates,
+	strength = 0.5,
+	iterations = 2,
+): AirfoilCoordinates {
+	const n = coords.x.length;
+	if (n < 5 || strength <= 0 || iterations <= 0) {
+		return { x: [...coords.x], y: [...coords.y] };
+	}
+	const lambda = Math.min(0.95, strength);
+	// Taubin inverse-pass factor: |μ| > λ so the second pass undoes shrinkage.
+	const mu = -lambda / (1 - 0.1 * lambda);
+
+	// Pin the leading-edge node (global min-x) so the nose stays anchored.
+	let leIdx = 0;
+	for (let i = 1; i < n; i++) if (coords.x[i] < coords.x[leIdx]) leIdx = i;
+
+	let x = [...coords.x];
+	let y = [...coords.y];
+	const pass = (f: number): void => {
+		const nx = x.slice();
+		const ny = y.slice();
+		for (let i = 1; i < n - 1; i++) {
+			if (i === leIdx) continue; // keep the LE fixed
+			nx[i] = x[i] + f * 0.5 * (x[i - 1] + x[i + 1] - 2 * x[i]);
+			ny[i] = y[i] + f * 0.5 * (y[i - 1] + y[i + 1] - 2 * y[i]);
+		}
+		x = nx;
+		y = ny;
+	};
+	for (let it = 0; it < iterations; it++) {
+		pass(lambda); // Laplacian (shrinking) pass
+		pass(mu); // inverse (un-shrinking) pass
+	}
+	return { x, y };
+}
+
 // =============================================================================
 // Modification Factory
 // =============================================================================
