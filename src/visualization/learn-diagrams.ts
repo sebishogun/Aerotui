@@ -587,13 +587,45 @@ function curvature(w: number, h: number): DiagramBuffer {
 /** Saddle point of z = x² − y²: a min along one axis, a max along the other. */
 function saddle(w: number, h: number): DiagramBuffer {
 	const buf = newBuf(w, h);
-	const cx = w * 0.5;
-	const cy = h * 0.54;
-	const S = Math.min(w, h) * 0.4;
-	// asymptotes y = ±x (the z = 0 lines)
-	drawLineAA(buf, cx - S, cy - S, cx + S, cy + S, DIM[0], DIM[1], DIM[2], 1.2);
-	drawLineAA(buf, cx - S, cy + S, cx + S, cy - S, DIM[0], DIM[1], DIM[2], 1.2);
-	// a couple of contour levels: x²−y²=c (hot, open L/R) and y²−x²=c (cool, open U/D)
+	label(buf, "SADDLE POINT  Z X2 MINUS Y2  TWO VIEWS", w * 0.04, h * 0.05, INK, 3);
+	// ---- LEFT: the 3-D surface (a Pringle), oblique-projected wireframe ----
+	const px = w * 0.27;
+	const py = h * 0.54;
+	const sc = Math.min(w, h) * 0.3;
+	const proj = (u: number, v: number): [number, number] => {
+		const z = u * u - v * v;
+		return [px + (u - v) * 0.72 * sc, py + (u + v) * 0.34 * sc - z * 0.5 * sc];
+	};
+	const N = 8;
+	for (let j = 0; j <= N; j++) {
+		const v = -1 + (2 * j) / N;
+		let prev: [number, number] | null = null;
+		for (let i = 0; i <= N; i++) {
+			const p = proj(-1 + (2 * i) / N, v);
+			if (prev) drawLineAA(buf, prev[0], prev[1], p[0], p[1], HOT[0], HOT[1], HOT[2], 1.3);
+			prev = p;
+		}
+	}
+	for (let i = 0; i <= N; i++) {
+		const u = -1 + (2 * i) / N;
+		let prev: [number, number] | null = null;
+		for (let j = 0; j <= N; j++) {
+			const p = proj(u, -1 + (2 * j) / N);
+			if (prev) drawLineAA(buf, prev[0], prev[1], p[0], p[1], COOL[0], COOL[1], COOL[2], 1.3);
+			prev = p;
+		}
+	}
+	const c0 = proj(0, 0);
+	dot(buf, c0[0], c0[1], 5, GREEN);
+	label(buf, "VALLEY MIN", proj(0.9, 0)[0] - 20, proj(0.9, 0)[1] - 12, HOT, 3);
+	label(buf, "RIDGE MAX", proj(0, 0.9)[0] - 60, proj(0, 0.9)[1], COOL, 3);
+	label(buf, "SEEN IN 3D  A PRINGLE", px - 64, h * 0.9, DIM, 3);
+	// ---- RIGHT: the same surface from above (contours) ----
+	const rx = w * 0.74;
+	const ry = h * 0.54;
+	const S = Math.min(w, h) * 0.32;
+	drawLineAA(buf, rx - S, ry - S, rx + S, ry + S, DIM[0], DIM[1], DIM[2], 1.2);
+	drawLineAA(buf, rx - S, ry + S, rx + S, ry - S, DIM[0], DIM[1], DIM[2], 1.2);
 	for (const c of [0.3, 0.7]) {
 		for (const sgn of [1, -1]) {
 			let pa: [number, number] | null = null;
@@ -601,28 +633,27 @@ function saddle(w: number, h: number): DiagramBuffer {
 			for (let t = -1; t <= 1; t += 0.04) {
 				const xa = sgn * Math.sqrt(c + t * t);
 				if (Math.abs(xa) <= 1.05) {
-					const p: [number, number] = [cx + xa * S, cy + t * S];
+					const p: [number, number] = [rx + xa * S, ry + t * S];
 					if (pa) drawLineAA(buf, pa[0], pa[1], p[0], p[1], HOT[0], HOT[1], HOT[2], 1.4);
 					pa = p;
 				} else pa = null;
 				const yb = sgn * Math.sqrt(c + t * t);
 				if (Math.abs(yb) <= 1.05) {
-					const p: [number, number] = [cx + t * S, cy + yb * S];
+					const p: [number, number] = [rx + t * S, ry + yb * S];
 					if (pb) drawLineAA(buf, pb[0], pb[1], p[0], p[1], COOL[0], COOL[1], COOL[2], 1.4);
 					pb = p;
 				} else pb = null;
 			}
 		}
 	}
-	arrow(buf, cx, cy, cx + S * 0.92, cy, HOT, 2.2);
-	arrow(buf, cx, cy, cx - S * 0.92, cy, HOT, 2.2);
-	label(buf, "MIN ALONG X RISES", cx - S * 0.5, cy - 16, HOT, 3);
-	arrow(buf, cx, cy, cx, cy + S * 0.92, COOL, 2.2);
-	arrow(buf, cx, cy, cx, cy - S * 0.92, COOL, 2.2);
-	label(buf, "MAX ALONG Y FALLS", cx + 10, cy + S * 0.55, COOL, 3);
-	dot(buf, cx, cy, 5, GREEN);
-	label(buf, "SADDLE GRAD 0", cx + 10, cy + 12, GREEN, 3);
-	label(buf, "SADDLE POINT", w * 0.04, h * 0.05, INK, 3);
+	arrow(buf, rx, ry, rx + S * 0.92, ry, HOT, 2);
+	arrow(buf, rx, ry, rx - S * 0.92, ry, HOT, 2);
+	arrow(buf, rx, ry, rx, ry + S * 0.92, COOL, 2);
+	arrow(buf, rx, ry, rx, ry - S * 0.92, COOL, 2);
+	dot(buf, rx, ry, 5, GREEN);
+	label(buf, "GRAD 0", rx + 8, ry + 12, GREEN, 3);
+	label(buf, "FROM ABOVE  CONTOURS", rx - 70, h * 0.9, DIM, 3);
+	drawLineAA(buf, w * 0.5, h * 0.16, w * 0.5, h * 0.84, 40, 46, 64, 1);
 	return { data: buf.data, width: w, height: h };
 }
 
@@ -630,24 +661,53 @@ function saddle(w: number, h: number): DiagramBuffer {
 function flightForces(w: number, h: number): DiagramBuffer {
 	const buf = newBuf(w, h);
 	const cx = w * 0.5;
-	const cy = h * 0.52;
-	const S = Math.min(w, h) * 0.32;
-	// a minimal side-view aircraft at the centre of gravity
-	drawLineAA(buf, cx - S * 0.75, cy, cx + S * 0.85, cy, INK[0], INK[1], INK[2], 3); // fuselage
-	drawLineAA(buf, cx + S * 0.7, cy, cx + S * 0.85, cy - S * 0.07, INK[0], INK[1], INK[2], 2); // nose
-	drawLineAA(buf, cx - S * 0.1, cy - S * 0.16, cx + S * 0.18, cy + S * 0.16, INK[0], INK[1], INK[2], 2.4); // wing
-	drawLineAA(buf, cx - S * 0.65, cy - S * 0.16, cx - S * 0.5, cy, INK[0], INK[1], INK[2], 2); // tail
-	// the four forces from the CG
-	arrow(buf, cx, cy, cx, cy - S, GREEN, 3.2);
-	label(buf, "LIFT", cx + 8, cy - S, GREEN, 3);
-	arrow(buf, cx, cy, cx, cy + S, HOT, 3.2);
-	label(buf, "WEIGHT", cx + 8, cy + S - 12, HOT, 3);
-	arrow(buf, cx, cy, cx + S * 1.25, cy, ACCENT, 3.2);
-	label(buf, "THRUST", cx + S * 0.55, cy - 16, ACCENT, 3);
-	arrow(buf, cx, cy, cx - S * 1.25, cy, COOL, 3.2);
-	label(buf, "DRAG", cx - S * 1.15, cy - 16, COOL, 3);
+	const cy = h * 0.5;
+	const S = Math.min(w, h) * 0.3;
+	// Normalised plane space (nose at +x, up = −y), scaled to pixels.
+	const X = (nx: number): number => cx + nx * S;
+	const Y = (ny: number): number => cy + ny * S;
+	const poly = (pts: Array<[number, number]>, c: RGB, th = 2.4): void => {
+		for (let i = 1; i < pts.length; i++)
+			drawLineAA(buf, X(pts[i - 1][0]), Y(pts[i - 1][1]), X(pts[i][0]), Y(pts[i][1]), c[0], c[1], c[2], th);
+	};
+	// jet silhouette, nose right
+	poly(
+		[
+			[1.18, 0],
+			[0.95, -0.16],
+			[0.4, -0.21],
+			[-0.5, -0.2],
+			[-1.0, -0.12],
+			[-1.18, -0.05],
+			[-1.18, 0.06],
+			[-1.0, 0.13],
+			[-0.5, 0.21],
+			[0.4, 0.22],
+			[0.95, 0.16],
+			[1.18, 0],
+		],
+		INK,
+		2.6,
+	); // fuselage
+	poly([[-0.98, -0.12], [-1.28, -0.62], [-0.62, -0.12]], INK, 2.4); // vertical fin
+	poly([[-0.95, 0.02], [-1.32, -0.12], [-0.78, 0.02]], INK, 2); // tailplane (swept)
+	poly([[0.2, 0.2], [-0.55, 0.62], [-0.28, 0.62], [0.05, 0.2]], INK, 2.4); // swept wing (low)
+	// engine nacelle under the wing
+	poly([[-0.2, 0.42], [0.0, 0.42], [0.04, 0.52], [-0.24, 0.52], [-0.2, 0.42]], DIM, 1.8);
+	// cockpit windows + cabin windows
+	for (let i = 0; i < 8; i++) buf.blendPixel(Math.round(X(0.55 - i * 0.16)), Math.round(Y(-0.02)), 150, 180, 220, 255);
+	drawLineAA(buf, X(0.78), Y(-0.1), X(0.95), Y(-0.06), COOL[0], COOL[1], COOL[2], 1.6); // cockpit
+	// The four forces, emanating FROM the aircraft (not a bare cross through it).
+	arrow(buf, X(-0.1), Y(-0.2), X(-0.1), cy - S * 1.15, GREEN, 3.2); // lift, off the wing
+	label(buf, "LIFT", X(-0.1) + 8, cy - S * 1.15, GREEN, 3);
+	arrow(buf, X(0), Y(0.22), X(0), cy + S * 1.15, HOT, 3.2); // weight, off the belly (CG)
+	label(buf, "WEIGHT", X(0) + 8, cy + S * 1.05, HOT, 3);
+	arrow(buf, X(1.18), cy, cx + S * 1.55, cy, ACCENT, 3.2); // thrust, forward off the nose
+	label(buf, "THRUST", X(1.2), cy - 14, ACCENT, 3);
+	arrow(buf, X(-1.18), cy, cx - S * 1.55, cy, COOL, 3.2); // drag, back off the tail
+	label(buf, "DRAG", cx - S * 1.5, cy - 14, COOL, 3);
 	label(buf, "STEADY LEVEL FLIGHT", w * 0.04, h * 0.05, INK, 3);
-	label(buf, "LIFT BALANCES WEIGHT    THRUST BALANCES DRAG", w * 0.04, h * 0.92, DIM, 3);
+	label(buf, "LIFT BALANCES WEIGHT    THRUST BALANCES DRAG", w * 0.04, h * 0.93, DIM, 3);
 	return { data: buf.data, width: w, height: h };
 }
 
