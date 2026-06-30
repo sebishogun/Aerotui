@@ -52,6 +52,10 @@ export const GOVERNING_EQUATIONS: Module = {
 			blocks: [
 				{
 					kind: "prose",
+					text: "Plain idea first: ∇ is a 'direction-aware slope machine'. Feed it a field and it measures how that field changes as you move through space. There are exactly three useful ways to point it — uphill (grad), outward (div), and around (curl) — and those three describe a flow completely. Now the formal version:",
+				},
+				{
+					kind: "prose",
 					text: "Every field equation in this app is written with one symbol: ∇ (\"del\" or \"nabla\"). It is not a number — it is a vector of partial-derivative operators waiting to act on a field. In 3D:",
 				},
 				{
@@ -142,6 +146,10 @@ export const GOVERNING_EQUATIONS: Module = {
 			summary:
 				"Mass, momentum and energy bookkeeping gives continuity + Navier–Stokes.",
 			blocks: [
+				{
+					kind: "prose",
+					text: "Plain idea: the whole of fluid dynamics is just careful book-keeping. Draw an imaginary little box in the air; whatever amount of stuff (mass, momentum, energy) is inside can only change if some flows in or out across the walls, or something pushes on it. Write that sentence three times — for mass, momentum, energy — and you've derived the governing equations. Newton's F = ma, applied to a blob of fluid.",
+				},
 				{ kind: "heading", text: "Conservation of mass (continuity)", level: 3 },
 				{
 					kind: "prose",
