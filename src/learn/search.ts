@@ -39,9 +39,11 @@ export function blockText(block: Block): string {
 
 /** Lowercase + strip diacritics so "coanda" matches "Coandã", "reθ" → "re", etc. */
 export function fold(s: string): string {
+	// NFD splits accented letters into base + combining marks; strip the marks
+	// (Unicode Mark category) so "Coandã" folds to "coanda".
 	return s
 		.normalize("NFD")
-		.replace(/[̀-ͯ]/g, "")
+		.replace(/\p{M}/gu, "")
 		.toLowerCase();
 }
 

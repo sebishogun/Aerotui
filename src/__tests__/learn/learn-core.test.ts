@@ -68,8 +68,10 @@ describe("osc52", () => {
 		expect(osc52("x", "p")).toContain(";p;");
 	});
 	test("round-trips arbitrary text through base64", () => {
-		const text = "aerotui smooth \"NACA 0012\" 0.5 3 -o out.dat";
-		const b64 = osc52(text).match(/;c;(.*)\x07$/)![1];
+		const text = 'aerotui smooth "NACA 0012" 0.5 3 -o out.dat';
+		// Strip the known prefix `ESC ] 52 ; c ;` and the trailing BEL, then decode.
+		const seq = osc52(text);
+		const b64 = seq.slice(seq.indexOf(";c;") + 3, -1);
 		expect(Buffer.from(b64, "base64").toString("utf8")).toBe(text);
 	});
 });
