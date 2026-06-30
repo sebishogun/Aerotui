@@ -109,6 +109,45 @@ export interface XfoilCpResult {
 	isUpper: boolean[];
 }
 
+export interface XfoilHingeMomentResult {
+	/** Hinge moment coefficient per span (Ch = M_hinge / ½ρV²c²) — real viscous. */
+	Ch: number;
+	/** Chordwise flap force per span (x-Force/span). */
+	xForce: number;
+	/** Normal flap force per span (y-Force/span). */
+	yForce: number;
+	/** Hinge x/c the moment was taken about. */
+	hingeX: number;
+	/** Alpha at which computed. */
+	alpha: number;
+	/** Whether XFOIL produced a hinge moment (converged + FMOM printed). */
+	converged: boolean;
+}
+
+/**
+ * Parse the FMOM hinge-moment block from XFOIL stdout. Pure + unit-tested.
+ * XFOIL prints negatives without a leading zero ("-.0065"), so the number
+ * pattern allows a leading dot.
+ */
+export function parseHingeMomentOutput(
+	output: string,
+	alpha: number,
+	hingeX: number,
+): XfoilHingeMomentResult {
+	const num = "([-+]?\\.?\\d[\\d.eE+-]*)";
+	const ch = output.match(new RegExp(`Hinge moment/span\\s*=\\s*${num}`));
+	const fx = output.match(new RegExp(`x-Force\\s*/span\\s*=\\s*${num}`));
+	const fy = output.match(new RegExp(`y-Force\\s*/span\\s*=\\s*${num}`));
+	return {
+		Ch: ch ? Number.parseFloat(ch[1]) : Number.NaN,
+		xForce: fx ? Number.parseFloat(fx[1]) : Number.NaN,
+		yForce: fy ? Number.parseFloat(fy[1]) : Number.NaN,
+		hingeX,
+		alpha,
+		converged: ch != null,
+	};
+}
+
 // =============================================================================
 // XFOIL Wrapper Class
 // =============================================================================
@@ -529,6 +568,90 @@ export class XfoilWrapper {
 		}
 
 		return blData;
+	}
+
+	/**
+	 * Real viscous flap hinge moment via XFOIL's OPER `FNEW`/`FMOM` — converge the
+	 * operating point, set the hinge point, then read the printed
+	 * `Hinge moment/span = …` (the genuine pressure+friction integral, not a
+	 * geometry estimate).
+	 */
+	async getHingeMoment(
+		airfoil: Airfoil | string,
+		alpha: number,
+		Re: number,
+		hingeX: number,
+		hingeY = 0,
+		options: Partial<XfoilFlowConditions> = {},
+	): Promise<XfoilHingeMomentResult> {
+		const commands = this.buildHingeMomentCommands(
+			airfoil,
+			alpha,
+			Re,
+			hingeX,
+			hingeY,
+			options,
+		);
+		const output = await this.execute(commands);
+		return this.parseHingeMoment(output, alpha, hingeX);
+	}
+
+	/** Parse the `Hinge moment/span = …` block printed by FMOM. */
+	private parseHingeMoment(
+		output: string,
+		alpha: number,
+		hingeX: number,
+	): XfoilHingeMomentResult {
+		return parseHingeMomentOutput(output, alpha, hingeX);
+	}
+
+	/** Build the converge → FNEW → FMOM command sequence. */
+	private buildHingeMomentCommands(
+		airfoil: Airfoil | string,
+		alpha: number,
+		Re: number,
+		hingeX: number,
+		hingeY: number,
+		options: Partial<XfoilFlowConditions>,
+	): string[] {
+		const cmds: string[] = [];
+
+		if (typeof airfoil === "string") {
+			if (airfoil.match(/^naca\s*\d{4,5}$/i)) cmds.push(airfoil.toUpperCase());
+			else cmds.push(`LOAD ${airfoil}`);
+		} else {
+			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}.dat`);
+			Bun.write(tempFile, exportAirfoilDat(airfoil));
+			cmds.push(`LOAD ${tempFile}`);
+		}
+
+		const panelParams = options.panelParams || this.config.panelParams;
+		cmds.push(...this.buildPanelParameterCommands(panelParams));
+		cmds.push("PANE");
+		cmds.push("OPER");
+		cmds.push(`VISC ${Re}`);
+		if (options.Mach != null) cmds.push(`MACH ${options.Mach}`);
+		cmds.push(`ITER ${this.config.maxIterations}`);
+
+		if (
+			options.Ncrit !== undefined ||
+			options.xtrTop !== undefined ||
+			options.xtrBot !== undefined
+		) {
+			cmds.push("VPAR");
+			if (options.Ncrit !== undefined) cmds.push(`N ${options.Ncrit}`);
+			if (options.xtrTop !== undefined || options.xtrBot !== undefined) {
+				cmds.push(`XTR ${options.xtrTop ?? 1.0} ${options.xtrBot ?? 1.0}`);
+			}
+			cmds.push("");
+		}
+
+		cmds.push(`ALFA ${alpha}`); // converge the operating point first
+		cmds.push(`FNEW ${hingeX} ${hingeY}`); // set the hinge point
+		cmds.push("FMOM"); // compute + print the hinge moment & forces
+		cmds.push("");
+		cmds.push("QUIT");
+		return cmds;
 	}
 
 	/**
