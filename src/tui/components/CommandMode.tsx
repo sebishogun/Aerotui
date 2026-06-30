@@ -45,6 +45,9 @@ import {
 	setReynolds,
 	setStatusMessage,
 	setSweepMode,
+	setReSweepRange,
+	setMachSweepRange,
+	setSweepAlpha,
 	setViscousMode,
 	state,
 	toggleBatchMode,
@@ -75,7 +78,7 @@ import {
 } from "../../data/airfoil-database";
 import { savePolarToVault, deletePolarFromVault } from "../stores/appStore";
 import { scaleThickness, scaleCamber, setThickness, deflectFlap } from "../../core/geometry";
-import type { Airfoil } from "../../core/types";
+import type { Airfoil, SweepVar } from "../../core/types";
 import { getChatHistoryDB } from "../../core/chat-history-db";
 
 // =============================================================================
@@ -327,7 +330,7 @@ const COMMANDS: CommandDef[] = [
 		usage: ":set <param> <value>",
 		category: "settings",
 		hasArgs: true,
-		argHint: "re|mach|ncrit|xtr|engine|viscous|alpha|cl|sweep|preset",
+		argHint: "re|mach|ncrit|xtr|engine|alpha|cl|sweep|rerange|machrange|sweepalpha|preset",
 		action: (args, close) => {
 			if (args.length < 2) {
 				setStatusMessage("Usage: :set <param> <value>");
@@ -453,13 +456,71 @@ const COMMANDS: CommandDef[] = [
 				case "sweep":
 				case "sw": {
 					const mode = value.toLowerCase();
-					if (!["alpha", "cl", "a", "c"].includes(mode)) {
-						setStatusMessage("Sweep mode: alpha or cl");
+					const map: Record<string, SweepVar> = {
+						alpha: "alpha", a: "alpha",
+						cl: "cl", c: "cl",
+						re: "re", reynolds: "re", r: "re",
+						mach: "mach", m: "mach",
+					};
+					const sweepMode = map[mode];
+					if (!sweepMode) {
+						setStatusMessage("Sweep mode: alpha | cl | re | mach");
 						return;
 					}
-					const sweepMode = (mode === "alpha" || mode === "a") ? "alpha" : "cl";
 					setSweepMode(sweepMode);
-					setStatusMessage(`Sweep mode: ${sweepMode === "alpha" ? "Alpha (°)" : "CL (XFOIL CSEQ)"}`);
+					const label = {
+						alpha: "Alpha (°)",
+						cl: "CL (XFOIL CSEQ)",
+						re: "Reynolds (log)",
+						mach: "Mach (linear)",
+					}[sweepMode];
+					setStatusMessage(`Sweep mode: ${label}`);
+					close();
+					break;
+				}
+				case "rerange":
+				case "resweep": {
+					const min = Number.parseFloat(value);
+					const max = Number.parseFloat(args[2] ?? "");
+					const pts = args[3] ? Number.parseFloat(args[3]) : undefined;
+					if (Number.isNaN(min) || Number.isNaN(max) || min <= 0 || max <= 0) {
+						setStatusMessage("Usage: :set rerange <min> <max> [points]  (e.g. 2e5 3e6 6)");
+						return;
+					}
+					setReSweepRange(min, max, pts);
+					setStatusMessage(
+						`Re sweep: ${(Math.min(min, max) / 1e6).toFixed(2)}M→${(Math.max(min, max) / 1e6).toFixed(2)}M` +
+							(pts ? ` (${pts} pts)` : "") + " — :set sweep re to use",
+					);
+					close();
+					break;
+				}
+				case "machrange":
+				case "machsweep": {
+					const min = Number.parseFloat(value);
+					const max = Number.parseFloat(args[2] ?? "");
+					const step = args[3] ? Number.parseFloat(args[3]) : undefined;
+					if (Number.isNaN(min) || Number.isNaN(max) || min < 0 || max > 0.95) {
+						setStatusMessage("Usage: :set machrange <min> <max> [step]  (0-0.95)");
+						return;
+					}
+					setMachSweepRange(min, max, step);
+					setStatusMessage(
+						`Mach sweep: ${Math.min(min, max)}→${Math.max(min, max)}` +
+							(step ? ` (step ${step})` : "") + " — :set sweep mach to use",
+					);
+					close();
+					break;
+				}
+				case "sweepalpha":
+				case "swa": {
+					const a = Number.parseFloat(value);
+					if (Number.isNaN(a) || a < -20 || a > 25) {
+						setStatusMessage("Usage: :set sweepalpha <deg>  (-20 to 25)");
+						return;
+					}
+					setSweepAlpha(a);
+					setStatusMessage(`Sweep alpha (fixed for Re/Mach sweep) = ${a}°`);
 					close();
 					break;
 				}

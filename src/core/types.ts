@@ -124,7 +124,14 @@ export interface AeroResult {
 	CPmin?: number;
 	/** Critical free-stream Mach (local flow first reaches sonic at the peak) */
 	Mcrit?: number;
+	/** Per-point Reynolds number (set on Re/Mach sweeps where it varies). */
+	Re?: number;
+	/** Per-point Mach number (set on Re/Mach sweeps where it varies). */
+	Mach?: number;
 }
+
+/** Independent variable a polar sweeps over. */
+export type SweepVar = "alpha" | "cl" | "re" | "mach";
 
 /**
  * Polar (multi-point alpha sweep)
@@ -146,6 +153,8 @@ export interface Polar {
 	timestamp: Date;
 	/** Convergence statistics (XFOIL only) */
 	convergenceStats?: ConvergenceStats;
+	/** Independent variable swept (default "alpha"); drives plot x-axes. */
+	sweepVar?: SweepVar;
 }
 
 /**
@@ -254,8 +263,18 @@ export interface AnalysisSettings {
 	clMin: number;
 	clMax: number;
 	clStep: number;
-	/** Sweep mode: alpha or CL */
-	sweepMode: "alpha" | "cl";
+	/** Reynolds range for Re-sweep polars (log-spaced, `rePoints` points) */
+	reMin: number;
+	reMax: number;
+	rePoints: number;
+	/** Mach range for Mach-sweep polars (linear, `machStep` increments) */
+	machSweepMin: number;
+	machSweepMax: number;
+	machSweepStep: number;
+	/** Fixed alpha held during Re/Mach sweeps */
+	sweepAlpha: number;
+	/** Sweep mode: alpha, CL, Reynolds, or Mach */
+	sweepMode: SweepVar;
 	/** Panel parameter preset for XFOIL */
 	panelPreset: PanelPreset;
 	/** Custom XFOIL panel parameters (PPAR screen). Overrides the preset when set. */
@@ -281,6 +300,13 @@ export const DEFAULT_ANALYSIS_SETTINGS: AnalysisSettings = {
 	clMin: 0,
 	clMax: 1.5,
 	clStep: 0.1,
+	reMin: 200000,
+	reMax: 3000000,
+	rePoints: 6,
+	machSweepMin: 0,
+	machSweepMax: 0.6,
+	machSweepStep: 0.1,
+	sweepAlpha: 5,
 	sweepMode: "alpha",
 	panelPreset: "default",
 };

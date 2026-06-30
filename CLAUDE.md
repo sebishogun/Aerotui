@@ -147,7 +147,10 @@ Vim-style command mode for advanced operations.
 | `:set re <n>` | - | Set Reynolds number |
 | `:set alpha <min> <max> [step]` | - | Set alpha range |
 | `:set cl <min> <max> [step]` | - | Set CL range (XFOIL CSEQ) |
-| `:set sweep alpha\|cl` | - | Set sweep mode |
+| `:set sweep alpha\|cl\|re\|mach` | - | Set sweep mode |
+| `:set rerange <min> <max> [pts]` | `:set resweep` | Reynolds-sweep range (log-spaced) |
+| `:set machrange <min> <max> [step]` | `:set machsweep` | Mach-sweep range (linear) |
+| `:set sweepalpha <deg>` | `:set swa` | Fixed α for Re/Mach sweeps |
 | `:set preset <name>` | `:set panels` | Panel preset (quick/default/high_fidelity) |
 | `:xfoil geom` | `:xf g` | Show geometry window |
 | `:xfoil cp [α]` | `:xf cp` | Show Cp distribution |
@@ -210,6 +213,13 @@ Vim-style command mode for advanced operations.
 **Sweep Modes:**
 - **Alpha sweep**: Standard polar generation over angle of attack range
 - **CL sweep**: Target specific lift coefficients (XFOIL CSEQ mode only)
+- **Re sweep**: Hold α fixed, vary Reynolds (log-spaced `rePoints` points) — drag /
+  L-D vs Re. Engine-agnostic loop of single points (XFOIL has no Re-sequence).
+- **Mach sweep**: Hold α + Re fixed, vary Mach (linear) — compressibility trends.
+  XFOIL/NeuralFoil show the Mach effect; the analytical engine does not model it.
+
+Re/Mach sweeps plot against the swept variable (the Analysis-tab plots switch x-axis
+to Re/Mach automatically via `polar.sweepVar`). Points capped at 12 (`MAX_SWEEP_POINTS`).
 
 ---
 
@@ -469,6 +479,12 @@ aerotui polar "NACA 2412" -e xfoil --json -o polar.json
 
 # CL-sweep polar (XFOIL CSEQ mode)
 aerotui clpolar "NACA 2412" -r 1e6 --cl-start 0 --cl-end 1.2 --cl-step 0.1
+
+# Reynolds sweep (log-spaced) at fixed alpha
+aerotui resweep "NACA 2412" -a 5 --re-min 2e5 --re-max 3e6 --re-points 6
+
+# Mach sweep (linear) at fixed alpha & Re — compressibility (use -e xfoil)
+aerotui machsweep "NACA 0012" -a 2 -r 3e6 -e xfoil --mach-min 0 --mach-max 0.6 --mach-step 0.1
 
 # Cp distribution extraction
 aerotui cp "NACA 2412" -a 5 -r 1e6

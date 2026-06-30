@@ -134,6 +134,70 @@ export class AnalysisService {
 	}
 
 	/**
+	 * Reynolds sweep: hold alpha fixed, vary Re (log-spaced). XFOIL has no
+	 * Re-sequence, so this loops single-point analyses (engine-agnostic — works
+	 * for XFOIL, NeuralFoil, or analytical). Each point carries its own Re.
+	 */
+	async generateReSweep(
+		airfoil: Airfoil,
+		alpha: number,
+		reRange: { min: number; max: number; points: number },
+		Mach = 0,
+		config: AnalysisConfig = {},
+	): Promise<Polar> {
+		const { logspace } = await import("../core/sweep");
+		const values = logspace(reRange.min, reRange.max, reRange.points);
+		const points: AeroResult[] = [];
+		for (const Re of values) {
+			const r = await this.analyze(airfoil, alpha, Re, { ...config, Mach });
+			points.push({ ...r, alpha, Re, Mach });
+		}
+		return this.assembleSweep(airfoil, points, "re", values[0] ?? 0, Mach);
+	}
+
+	/**
+	 * Mach sweep: hold alpha + Re fixed, vary Mach (linear). Loops single-point
+	 * analyses; each point carries its own Mach.
+	 */
+	async generateMachSweep(
+		airfoil: Airfoil,
+		alpha: number,
+		Re: number,
+		machRange: { min: number; max: number; step: number },
+		config: AnalysisConfig = {},
+	): Promise<Polar> {
+		const { linspaceStep } = await import("../core/sweep");
+		const values = linspaceStep(machRange.min, machRange.max, machRange.step);
+		const points: AeroResult[] = [];
+		for (const Mach of values) {
+			const r = await this.analyze(airfoil, alpha, Re, { ...config, Mach });
+			points.push({ ...r, alpha, Re, Mach });
+		}
+		return this.assembleSweep(airfoil, points, "mach", Re, values[0] ?? 0);
+	}
+
+	/** Wrap swept points into a Polar tagged with the swept variable. */
+	private assembleSweep(
+		airfoil: Airfoil,
+		points: AeroResult[],
+		sweepVar: "re" | "mach",
+		Re: number,
+		Mach: number,
+	): Polar {
+		const source = points.find((p) => p.source)?.source ?? "analytical";
+		return {
+			airfoil,
+			Re,
+			Mach,
+			Ncrit: 9,
+			points,
+			source,
+			timestamp: new Date(),
+			sweepVar,
+		};
+	}
+
+	/**
 	 * Analyze polar characteristics
 	 */
 	analyzePolar(polar: Polar): PolarCharacteristics {

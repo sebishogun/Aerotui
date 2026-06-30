@@ -627,6 +627,10 @@ const ANALYSIS_PLOT_LABELS: Record<string, string> = {
 	"ld-alpha": "L/D",
 	"xtr-alpha": "Xtr",
 	"cd-breakdown": "CDp",
+	"sweep-cl": "CL",
+	"sweep-cd": "CD",
+	"sweep-ld": "L/D",
+	"sweep-cm": "CM",
 };
 
 // A no-series spec whose only job is to draw the airfoil — the data view's filler.

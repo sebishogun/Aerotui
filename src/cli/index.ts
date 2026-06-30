@@ -100,6 +100,13 @@ const { values, positionals } = parseArgs({
 		"cl-step": {
 			type: "string",
 		},
+		// Re/Mach parametric sweeps
+		"re-min": { type: "string" },
+		"re-max": { type: "string" },
+		"re-points": { type: "string" },
+		"mach-min": { type: "string" },
+		"mach-max": { type: "string" },
+		"mach-step": { type: "string" },
 		// Design mode
 		mode: {
 			type: "string",
@@ -223,6 +230,14 @@ Commands:
     --cl-end           Ending CL (default: 1.5)
     --cl-step          CL increment (default: 0.1)
     aerotui clpolar "NACA 2412" -r 1e6 --cl-start 0 --cl-end 1.2
+
+  resweep <airfoil>    Reynolds sweep (log-spaced) at fixed alpha
+    --re-min --re-max --re-points
+    aerotui resweep "NACA 2412" -a 5 --re-min 2e5 --re-max 3e6 --re-points 6
+
+  machsweep <airfoil>  Mach sweep (linear) at fixed alpha & Re
+    --mach-min --mach-max --mach-step
+    aerotui machsweep "NACA 0012" -a 2 -r 3e6 --mach-min 0 --mach-max 0.6
 
   cp <airfoil>         Cp distribution extraction
     aerotui cp "NACA 2412" -a 5 -r 1e6
@@ -576,6 +591,68 @@ CL range: ${clRange.start} to ${clRange.end} (step ${clRange.step})
 ${table}
 Converged: ${result.converged ? "Yes" : "No"} (${result.convergenceStats?.convergedCount || 0}/${result.convergenceStats?.totalPoints || 0} points)
 `);
+		}
+	} catch (error) {
+		console.error("Error:", error);
+		process.exit(1);
+	}
+} else if (command === "resweep" || command === "machsweep") {
+	// Parametric sweep: hold alpha fixed, vary Re (log) or Mach (linear).
+	const airfoilName = positionals[1];
+	if (!airfoilName) {
+		console.error('Error: Please specify an airfoil (e.g., "NACA 2412")');
+		process.exit(1);
+	}
+	const { createAirfoil } = await import("../core/airfoil");
+	const { getAnalysisService } = await import("../analysis/index");
+	try {
+		const airfoilObj = createAirfoil(airfoilName);
+		const conditions = getFlowConditions();
+		const config = getAnalysisConfig();
+		const svc = getAnalysisService();
+		const alpha = conditions.alpha ?? 5;
+		const isRe = command === "resweep";
+		const polar = isRe
+			? await svc.generateReSweep(
+					airfoilObj,
+					alpha,
+					{
+						min: parseNumber(values["re-min"], 2e5),
+						max: parseNumber(values["re-max"], 3e6),
+						points: parseNumber(values["re-points"], 6),
+					},
+					conditions.Mach,
+					config,
+				)
+			: await svc.generateMachSweep(
+					airfoilObj,
+					alpha,
+					conditions.Re,
+					{
+						min: parseNumber(values["mach-min"], 0),
+						max: parseNumber(values["mach-max"], 0.6),
+						step: parseNumber(values["mach-step"], 0.1),
+					},
+					config,
+				);
+
+		if (values.json) {
+			await outputResult({ airfoil: airfoilName, conditions, polar }, airfoilName);
+		} else {
+			const head = isRe ? "Re[×10⁶]" : "Mach   ";
+			let table = `  ${head}  CL       CD        L/D      CM\n`;
+			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+			for (const p of polar.points) {
+				const xv = isRe ? ((p.Re ?? 0) / 1e6).toFixed(2) : (p.Mach ?? 0).toFixed(2);
+				const ld = p.CD !== 0 ? p.CL / p.CD : 0;
+				table += `  ${xv.padStart(7)}  ${p.CL.toFixed(4).padStart(7)}  ${p.CD.toFixed(5).padStart(8)}  ${ld.toFixed(1).padStart(7)}  ${p.CM.toFixed(4).padStart(7)}\n`;
+			}
+			console.log(`
+${isRe ? "Reynolds" : "Mach"} Sweep: ${airfoilObj.name}  (α = ${alpha}° fixed)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+${isRe ? `Mach = ${conditions.Mach}` : `Re = ${conditions.Re.toExponential(2)}`}, Engine: ${polar.source}
+
+${table}`);
 		}
 	} catch (error) {
 		console.error("Error:", error);

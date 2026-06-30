@@ -126,9 +126,42 @@ function hasCDp(polars: Polar[]): boolean {
 	return polars.some((p) => p.points.some((pt) => pt.CDp != null));
 }
 
+/**
+ * Parametric-sweep views (Reynolds or Mach): CL / CD / L-D / CM vs the swept
+ * variable, alpha held fixed. Re is plotted in millions for a readable axis.
+ */
+export function sweepSpecs(polars: Polar[], variable: "re" | "mach"): PlotSpec[] {
+	const xOf =
+		variable === "re"
+			? (pt: Polar["points"][number]) => (pt.Re ?? 0) / 1e6
+			: (pt: Polar["points"][number]) => pt.Mach ?? 0;
+	const xTitle = variable === "re" ? "Re [M]" : "Mach";
+	const legend = polars.length > 1;
+	const mk = (
+		id: string,
+		title: string,
+		yTitle: string,
+		y: (pt: Polar["points"][number]) => number,
+	): PlotSpec => ({
+		id,
+		title,
+		series: polarSeries(polars, xOf, y),
+		opts: { xTitle, yTitle, zeroLineY: true, legend },
+	});
+	return [
+		mk("sweep-cl", `CL-${variable}`, "C_L", (p) => p.CL),
+		mk("sweep-cd", `CD-${variable}`, "C_D", (p) => p.CD),
+		mk("sweep-ld", `LD-${variable}`, "L/D", (p) => (p.CD !== 0 ? p.CL / p.CD : 0)),
+		mk("sweep-cm", `CM-${variable}`, "C_M", (p) => p.CM),
+	];
+}
+
 /** All polar views available for a set of polars. */
 export function polarSpecs(polars: Polar[]): PlotSpec[] {
 	if (!polars.length) return [];
+	// Re/Mach sweeps plot against the swept variable, not alpha.
+	const sv = polars[0].sweepVar;
+	if (sv === "re" || sv === "mach") return sweepSpecs(polars, sv);
 	const specs = [
 		clAlphaSpec(polars),
 		dragPolarSpec(polars),
