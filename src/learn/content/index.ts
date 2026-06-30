@@ -9,6 +9,7 @@
 import type { Course } from "../types";
 import { SOURCES } from "./sources";
 import { SETUP } from "./setup";
+import { MATH_FOUNDATIONS } from "./math-foundations";
 import { GOVERNING_EQUATIONS } from "./governing-equations";
 import { HOW_WINGS_LIFT } from "./how-wings-lift";
 import { BOUNDARY_LAYER } from "./boundary-layer";
@@ -32,6 +33,8 @@ export const COURSE: Course = {
 	modules: [
 		// Start here.
 		SETUP,
+		// Foundations: the maths the rest of the course leans on.
+		MATH_FOUNDATIONS,
 		// Theory track (story order: motivate, then explain lift, then deepen).
 		GOVERNING_EQUATIONS,
 		HOW_WINGS_LIFT,

@@ -513,6 +513,119 @@ function ga(w: number, h: number): DiagramBuffer {
 	return { data: buf.data, width: w, height: h };
 }
 
+/** Unit circle: sin, cos and the angle θ as a point travelling round the circle. */
+function unitCircle(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const cx = w * 0.44;
+	const cy = h * 0.54;
+	const R = Math.min(w, h) * 0.36;
+	arrow(buf, cx - R * 1.25, cy, cx + R * 1.3, cy, DIM, 1.5);
+	label(buf, "X", cx + R * 1.3 + 4, cy - 6, DIM, 3);
+	arrow(buf, cx, cy + R * 1.25, cx, cy - R * 1.3, DIM, 1.5);
+	label(buf, "Y", cx + 6, cy - R * 1.3 - 4, DIM, 3);
+	const segs = 80;
+	for (let i = 0; i < segs; i++) {
+		const a0 = (i / segs) * Math.PI * 2;
+		const a1 = ((i + 1) / segs) * Math.PI * 2;
+		drawLineAA(buf, cx + R * Math.cos(a0), cy - R * Math.sin(a0), cx + R * Math.cos(a1), cy - R * Math.sin(a1), INK[0], INK[1], INK[2], 1.6);
+	}
+	const th = 0.92;
+	const px = cx + R * Math.cos(th);
+	const py = cy - R * Math.sin(th);
+	arrow(buf, cx, cy, px, py, ACCENT, 2.4);
+	label(buf, "R 1", cx + R * 0.5 * Math.cos(th) + 4, cy - R * 0.5 * Math.sin(th) - 12, ACCENT, 3);
+	drawLineAA(buf, px, py, px, cy, GREEN[0], GREEN[1], GREEN[2], 2.4);
+	label(buf, "SIN", px + 8, (py + cy) / 2 - 6, GREEN, 3);
+	drawLineAA(buf, cx, cy, px, cy, COOL[0], COOL[1], COOL[2], 2.4);
+	label(buf, "COS", (cx + px) / 2 - 12, cy + 10, COOL, 3);
+	dot(buf, px, py, 4, HOT);
+	label(buf, "P", px + 8, py - 16, HOT, 3);
+	for (let i = 0; i <= 18; i++) {
+		const a = (i / 18) * th;
+		const rr = R * 0.22;
+		buf.blendPixel(Math.round(cx + rr * Math.cos(a)), Math.round(cy - rr * Math.sin(a)), 225, 225, 120, 255);
+	}
+	label(buf, "THETA", cx + R * 0.26, cy - R * 0.12, [225, 225, 120], 3);
+	label(buf, "UNIT CIRCLE", w * 0.04, h * 0.05, INK, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
+/** Curvature: the osculating circle (radius R = 1/κ) kissing a curve at a point. */
+function curvature(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const x0 = w * 0.08;
+	const x1 = w * 0.82;
+	const yOf = (x: number): number => h * 0.64 - Math.sin(((x - x0) / (x1 - x0)) * Math.PI) * h * 0.3;
+	let prev: [number, number] | null = null;
+	for (let x = x0; x <= x1; x += 3) {
+		const p: [number, number] = [x, yOf(x)];
+		if (prev) drawLineAA(buf, prev[0], prev[1], p[0], p[1], INK[0], INK[1], INK[2], 2.6);
+		prev = p;
+	}
+	label(buf, "CURVE", x1 - 36, yOf(x1) + 6, INK, 3);
+	const xp = (x0 + x1) / 2;
+	const yp = yOf(xp);
+	const Rc = h * 0.2;
+	const ccx = xp;
+	const ccy = yp + Rc; // crest: tangent horizontal, centre directly below
+	const segs = 72;
+	for (let i = 0; i < segs; i++) {
+		const a0 = (i / segs) * Math.PI * 2;
+		const a1 = ((i + 1) / segs) * Math.PI * 2;
+		drawLineAA(buf, ccx + Rc * Math.cos(a0), ccy + Rc * Math.sin(a0), ccx + Rc * Math.cos(a1), ccy + Rc * Math.sin(a1), ACCENT[0], ACCENT[1], ACCENT[2], 1.6);
+	}
+	drawLineAA(buf, ccx, ccy, xp, yp, COOL[0], COOL[1], COOL[2], 2);
+	dot(buf, ccx, ccy, 3, ACCENT);
+	dot(buf, xp, yp, 4, HOT);
+	label(buf, "R 1 OVER K", ccx + 8, (ccy + yp) / 2 - 4, COOL, 3);
+	label(buf, "CENTRE", ccx + 8, ccy + 4, ACCENT, 3);
+	label(buf, "OSCULATING CIRCLE", ccx - Rc, ccy + Rc + 8, ACCENT, 3);
+	label(buf, "CURVATURE K TANGENT TURN RATE", w * 0.04, h * 0.05, INK, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
+/** Saddle point of z = x² − y²: a min along one axis, a max along the other. */
+function saddle(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const cx = w * 0.5;
+	const cy = h * 0.54;
+	const S = Math.min(w, h) * 0.4;
+	// asymptotes y = ±x (the z = 0 lines)
+	drawLineAA(buf, cx - S, cy - S, cx + S, cy + S, DIM[0], DIM[1], DIM[2], 1.2);
+	drawLineAA(buf, cx - S, cy + S, cx + S, cy - S, DIM[0], DIM[1], DIM[2], 1.2);
+	// a couple of contour levels: x²−y²=c (hot, open L/R) and y²−x²=c (cool, open U/D)
+	for (const c of [0.3, 0.7]) {
+		for (const sgn of [1, -1]) {
+			let pa: [number, number] | null = null;
+			let pb: [number, number] | null = null;
+			for (let t = -1; t <= 1; t += 0.04) {
+				const xa = sgn * Math.sqrt(c + t * t);
+				if (Math.abs(xa) <= 1.05) {
+					const p: [number, number] = [cx + xa * S, cy + t * S];
+					if (pa) drawLineAA(buf, pa[0], pa[1], p[0], p[1], HOT[0], HOT[1], HOT[2], 1.4);
+					pa = p;
+				} else pa = null;
+				const yb = sgn * Math.sqrt(c + t * t);
+				if (Math.abs(yb) <= 1.05) {
+					const p: [number, number] = [cx + t * S, cy + yb * S];
+					if (pb) drawLineAA(buf, pb[0], pb[1], p[0], p[1], COOL[0], COOL[1], COOL[2], 1.4);
+					pb = p;
+				} else pb = null;
+			}
+		}
+	}
+	arrow(buf, cx, cy, cx + S * 0.92, cy, HOT, 2.2);
+	arrow(buf, cx, cy, cx - S * 0.92, cy, HOT, 2.2);
+	label(buf, "MIN ALONG X RISES", cx - S * 0.5, cy - 16, HOT, 3);
+	arrow(buf, cx, cy, cx, cy + S * 0.92, COOL, 2.2);
+	arrow(buf, cx, cy, cx, cy - S * 0.92, COOL, 2.2);
+	label(buf, "MAX ALONG Y FALLS", cx + 10, cy + S * 0.55, COOL, 3);
+	dot(buf, cx, cy, 5, GREEN);
+	label(buf, "SADDLE GRAD 0", cx + 10, cy + 12, GREEN, 3);
+	label(buf, "SADDLE POINT", w * 0.04, h * 0.05, INK, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
 /** Diagram id → drawing function. The `ascii` block's `diagramId` selects one. */
 export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> = {
 	streamlines,
@@ -526,6 +639,9 @@ export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> =
 	mesh,
 	bem,
 	ga,
+	unitCircle,
+	curvature,
+	saddle,
 };
 
 export type DiagramId = keyof typeof DIAGRAMS;
