@@ -453,6 +453,66 @@ function bem(w: number, h: number): DiagramBuffer {
 	return { data: buf.data, width: w, height: h };
 }
 
+/** Filled dot (a small disc) — for scatter/population plots. */
+function dot(buf: PixelBuffer, x: number, y: number, r: number, [cr, cg, cb]: RGB): void {
+	for (let dy = -r; dy <= r; dy++) {
+		for (let dx = -r; dx <= r; dx++) {
+			if (dx * dx + dy * dy <= r * r) buf.blendPixel(Math.round(x + dx), Math.round(y + dy), cr, cg, cb, 255);
+		}
+	}
+}
+
+/**
+ * Genetic-algorithm fitness landscape: a multimodal curve (a deceptive local
+ * optimum + the true global peak), a scattered generation-0 population, and the
+ * converged swarm that selection + mutation has climbed to the global best.
+ */
+function ga(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const mx = w * 0.1;
+	const baseY = h * 0.86; // x-axis (fitness = 0)
+	const topY = h * 0.16;
+	const span = w - mx * 2;
+	const amp = baseY - topY;
+	// Fitness over the design variable x∈[0,1]: a tall global peak + a smaller local one.
+	const fit = (t: number): number =>
+		0.62 * Math.exp(-((t - 0.72) ** 2) / 0.012) + 0.34 * Math.exp(-((t - 0.28) ** 2) / 0.009) + 0.06;
+	const px = (t: number): number => mx + t * span;
+	const py = (t: number): number => baseY - fit(t) * amp;
+
+	// axes
+	drawLineAA(buf, mx, baseY, mx + span, baseY, DIM[0], DIM[1], DIM[2], 1.5);
+	drawLineAA(buf, mx, baseY, mx, topY, DIM[0], DIM[1], DIM[2], 1.5);
+	label(buf, "FITNESS", mx + 6, topY - 12, INK, 3);
+	label(buf, "DESIGN VARIABLE", mx + span * 0.5 - 70, baseY + 16, INK, 3);
+
+	// the fitness curve
+	let prev: [number, number] | null = null;
+	for (let i = 0; i <= 120; i++) {
+		const t = i / 120;
+		const p: [number, number] = [px(t), py(t)];
+		if (prev) drawLineAA(buf, prev[0], prev[1], p[0], p[1], ACCENT[0], ACCENT[1], ACCENT[2], 2);
+		prev = p;
+	}
+	label(buf, "GLOBAL BEST", px(0.72) - 44, py(0.72) - 18, GREEN, 3);
+	label(buf, "LOCAL OPTIMUM", px(0.28) - 52, py(0.28) - 18, HOT, 3);
+
+	// generation-0 population: scattered along the design axis (dim, on the curve)
+	const gen0 = [0.06, 0.15, 0.24, 0.33, 0.4, 0.5, 0.58, 0.66, 0.83, 0.93];
+	for (const t of gen0) dot(buf, px(t), py(t), 3, DIM);
+	label(buf, "GEN 0 SCATTER", px(0.04), baseY - amp * 0.12, DIM, 3);
+
+	// converged swarm: clustered on the global peak (bright green)
+	const conv = [0.69, 0.71, 0.72, 0.73, 0.745];
+	for (const t of conv) dot(buf, px(t), py(t), 3, GREEN);
+
+	// climb arrow: selection+mutation walks the population uphill toward the peak
+	arrow(buf, px(0.45), py(0.45) - 10, px(0.66), py(0.7) - 10, INK, 2);
+	label(buf, "SELECT MUTATE CLIMB", px(0.3), py(0.5) - 30, INK, 3);
+	label(buf, "GENETIC SEARCH", w * 0.04, h * 0.05, INK, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
 /** Diagram id → drawing function. The `ascii` block's `diagramId` selects one. */
 export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> = {
 	streamlines,
@@ -465,6 +525,7 @@ export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> =
 	transonic,
 	mesh,
 	bem,
+	ga,
 };
 
 export type DiagramId = keyof typeof DIAGRAMS;
