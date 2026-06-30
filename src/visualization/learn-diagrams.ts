@@ -216,6 +216,56 @@ function forces(w: number, h: number): DiagramBuffer {
 	return { data: buf.data, width: w, height: h };
 }
 
+/** Boundary layer along a wall: profiles thickening laminar → turbulent → separation. */
+function boundaryLayer(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const wall = h * 0.84;
+	const Umax = w * 0.07; // pixel length of a full-speed (u=U) arrow
+	// the wall
+	drawLineAA(buf, w * 0.04, wall, w * 0.97, wall, 90, 96, 112, 3);
+	for (let x = w * 0.06; x < w * 0.96; x += 14) drawLineAA(buf, x, wall, x - 8, wall + 8, 70, 76, 92, 1); // hatching
+	// free stream
+	for (let i = 0; i < 4; i++) {
+		const y = h * (0.08 + i * 0.07);
+		arrow(buf, w * 0.05, y, w * 0.05 + Umax, y, COOL, 2);
+	}
+	label(buf, "U FREE STREAM", w * 0.06, h * 0.02, COOL, 3);
+
+	const xtr = w * 0.5; // transition station
+	const delta = (x: number): number => {
+		const xc = (x - w * 0.08) / (w * 0.88);
+		if (x < xtr) return h * 0.06 + h * 0.34 * Math.sqrt(Math.max(0, xc)); // laminar ~ sqrt(x)
+		return h * 0.18 + h * 0.5 * Math.max(0, xc - 0.45) ** 0.8; // turbulent: thicker, fuller
+	};
+	// velocity profiles at stations
+	const stations = [0.16, 0.3, 0.43, 0.6, 0.74, 0.9].map((f) => w * f);
+	for (const xs of stations) {
+		const turb = xs >= xtr;
+		const d = Math.min(delta(xs), wall - h * 0.04);
+		const pts: Array<[number, number]> = [];
+		const N = 16;
+		for (let k = 0; k <= N; k++) {
+			const yf = k / N; // 0 wall .. 1 edge
+			const uU = turb ? yf ** (1 / 7) : Math.sin((Math.PI / 2) * yf); // fuller vs concave
+			pts.push([xs + uU * Umax, wall - yf * d]);
+		}
+		for (let i = 1; i < pts.length; i++) drawLineAA(buf, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], turb ? HOT[0] : GREEN[0], turb ? HOT[1] : GREEN[1], turb ? HOT[2] : GREEN[2], 1.8);
+		// a few u(y) arrows inside the profile
+		for (const yf of [0.3, 0.6, 0.95]) {
+			const uU = turb ? yf ** (1 / 7) : Math.sin((Math.PI / 2) * yf);
+			arrow(buf, xs, wall - yf * d, xs + uU * Umax, wall - yf * d, turb ? HOT : GREEN, 1.2);
+		}
+		drawLineAA(buf, xs, wall, xs, wall - d, 70, 80, 100, 1); // δ marker
+	}
+	// transition marker
+	for (let y = h * 0.1; y < wall; y += 10) drawLineAA(buf, xtr, y, xtr, y + 5, 200, 200, 90, 1);
+	label(buf, "LAMINAR", w * 0.14, wall + 14, GREEN, 3);
+	label(buf, "TRANSITION", xtr - 50, h * 0.06, [220, 220, 110], 3);
+	label(buf, "TURBULENT", w * 0.66, wall + 14, HOT, 3);
+	label(buf, "DELTA GROWS", w * 0.36, h * 0.92, DIM, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
 /** Diagram id → drawing function. The `ascii` block's `diagramId` selects one. */
 export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> = {
 	streamlines,
@@ -223,6 +273,7 @@ export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> =
 	divergence,
 	curl,
 	forces,
+	boundaryLayer,
 };
 
 export type DiagramId = keyof typeof DIAGRAMS;
