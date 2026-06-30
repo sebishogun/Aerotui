@@ -67,7 +67,7 @@ function hexToRgba(hex: string): [number, number, number, number] {
 // Pixel Buffer (shared with sixel renderer)
 // =============================================================================
 
-class PixelBuffer {
+export class PixelBuffer {
 	data: Uint8ClampedArray;
 	width: number;
 	height: number;
@@ -118,7 +118,7 @@ function rfpart(x: number): number {
 	return 1 - fpart(x);
 }
 
-function drawLineAA(
+export function drawLineAA(
 	buf: PixelBuffer,
 	x0: number,
 	y0: number,
@@ -379,7 +379,7 @@ const FONT3x5: Record<string, number[]> = {
 };
 
 /** Draw a short string with the 3x5 font; each font-pixel is `scale` px square. */
-function drawText(
+export function drawText(
 	buf: PixelBuffer,
 	text: string,
 	x: number,

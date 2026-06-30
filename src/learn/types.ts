@@ -44,10 +44,12 @@ export type Block =
 	/** A copyable command/code block. `lang` tags it (bash, fortran, ts, …). */
 	| { kind: "code"; lang: string; code: string; caption?: string }
 	/**
-	 * Preformatted ASCII/Unicode diagram, rendered verbatim (no word-wrap). Used
-	 * for hand-drawn figures until the kitty/sixel image diagrams land.
+	 * Preformatted ASCII/Unicode diagram, rendered verbatim (no word-wrap). When
+	 * `diagramId` is set and the terminal supports graphics, the reader can also
+	 * render a real kitty/sixel line drawing (see visualization/learn-diagrams);
+	 * the ASCII `art` is the always-available fallback.
 	 */
-	| { kind: "ascii"; art: string; caption?: string }
+	| { kind: "ascii"; art: string; caption?: string; diagramId?: string }
 	| { kind: "callout"; tone: Tone; text: string }
 	/** A verbatim quotation with attribution (and optional source URL). */
 	| { kind: "quote"; text: string; attribution: string; url?: string }
