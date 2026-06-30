@@ -14,6 +14,9 @@ import { HOW_WINGS_LIFT } from "./how-wings-lift";
 import { BOUNDARY_LAYER } from "./boundary-layer";
 import { NUMERICAL_METHODS } from "./numerical-methods";
 import { XFOIL_MANUAL } from "./xfoil-manual";
+import { NEURALFOIL_MANUAL } from "./neuralfoil-manual";
+import { OPENVSP_MANUAL } from "./openvsp-manual";
+import { GIT_MANUAL } from "./git-manual";
 
 export const COURSE: Course = {
 	id: "aerotui-learn",
@@ -28,6 +31,9 @@ export const COURSE: Course = {
 		NUMERICAL_METHODS,
 		// Tool manuals.
 		XFOIL_MANUAL,
+		NEURALFOIL_MANUAL,
+		OPENVSP_MANUAL,
+		GIT_MANUAL,
 	],
 	sources: SOURCES,
 };
