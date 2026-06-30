@@ -33,6 +33,7 @@ export function TutorialOverlay() {
 		// Block when other overlays are open
 		if (
 			state.commandModeOpen ||
+			state.pointEditorOpen ||
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
@@ -155,6 +156,7 @@ export function TutorialList(props: {
 		// Block when other overlays are open
 		if (
 			state.commandModeOpen ||
+			state.pointEditorOpen ||
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||

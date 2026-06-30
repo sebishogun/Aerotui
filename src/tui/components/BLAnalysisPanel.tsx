@@ -449,6 +449,7 @@ export function BLAnalysisPanel() {
 		// Block when overlays are open
 		if (
 			state.commandModeOpen ||
+			state.pointEditorOpen ||
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||

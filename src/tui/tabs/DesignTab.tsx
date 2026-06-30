@@ -1255,6 +1255,7 @@ function DesignToolsPanel(props: {
 		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
 		if (
 			state.commandModeOpen ||
+			state.pointEditorOpen ||
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
@@ -2434,6 +2435,7 @@ function DesignActionsPanel(props: {
 		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
 		if (
 			state.commandModeOpen ||
+			state.pointEditorOpen ||
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||

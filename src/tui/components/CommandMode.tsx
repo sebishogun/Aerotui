@@ -26,6 +26,7 @@ import {
 	openHelp,
 	openSettings,
 	openPpar,
+	openPointEditor,
 	refineCurrentAirfoil,
 	runBatchPolarAnalysis,
 	runPolarAnalysis,
@@ -546,6 +547,21 @@ const COMMANDS: CommandDef[] = [
 			const name = args.slice(nameStart).join(" ") || undefined;
 			close();
 			void refineCurrentAirfoil(n, name);
+		},
+	},
+	{
+		name: "edit",
+		aliases: ["points", "coords"],
+		description: "Open the airfoil point editor (coordinate table) to edit/add points",
+		usage: ":edit",
+		category: "design",
+		action: (_, close) => {
+			close();
+			if (!state.selectedAirfoil) {
+				setStatusMessage("Select an airfoil first to edit its points");
+				return;
+			}
+			openPointEditor();
 		},
 	},
 

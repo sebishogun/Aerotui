@@ -214,6 +214,7 @@ function InstallView(props: {
 	useKeyboard((key) => {
 		if (
 			state.commandModeOpen ||
+			state.pointEditorOpen ||
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
@@ -396,6 +397,7 @@ function DepsView(props: {
 	useKeyboard((key) => {
 		if (
 			state.commandModeOpen ||
+			state.pointEditorOpen ||
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
@@ -571,6 +573,7 @@ function BrowserPanel(props: {
 		// Block when overlays are open
 		if (
 			state.commandModeOpen ||
+			state.pointEditorOpen ||
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
@@ -843,6 +846,7 @@ function ModelView(props: {
 	useKeyboard((key) => {
 		if (
 			state.commandModeOpen ||
+			state.pointEditorOpen ||
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
@@ -966,6 +970,7 @@ function CreateView(props: {
 	useKeyboard((key) => {
 		if (
 			state.commandModeOpen ||
+			state.pointEditorOpen ||
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
@@ -1183,6 +1188,7 @@ function AnalyzeView(props: {
 	useKeyboard((key) => {
 		if (
 			state.commandModeOpen ||
+			state.pointEditorOpen ||
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
@@ -1325,6 +1331,7 @@ function ExportView(props: {
 	useKeyboard((key) => {
 		if (
 			state.commandModeOpen ||
+			state.pointEditorOpen ||
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||

@@ -37,6 +37,7 @@ import { ModelPalette } from "./components/ModelPalette";
 import type { AICliTool } from "../integrations/ai-cli";
 import { ExportOverlay } from "./components/ExportOverlay";
 import { PparOverlay } from "./components/PparOverlay";
+import { PointEditorOverlay } from "./components/PointEditorOverlay";
 import { HelpOverlay } from "./components/HelpOverlay";
 import { GuideOverlay } from "./components/GuideOverlay";
 import { KittyPlotImage } from "./components/KittyPlotImage";
@@ -307,6 +308,7 @@ function AnalysisSettingsPanel() {
 		// CRITICAL: Block when ANY overlay is open - they handle their own keys
 		if (
 			state.commandModeOpen ||
+			state.pointEditorOpen ||
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
@@ -780,6 +782,7 @@ function AnalysisTab() {
 		// Block when any overlay is open
 		if (
 			state.commandModeOpen ||
+			state.pointEditorOpen ||
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
@@ -1323,6 +1326,7 @@ export function App() {
 		// This prevents key events from leaking to underlying views
 		if (
 			state.commandModeOpen ||
+			state.pointEditorOpen ||
 			state.pparOpen ||
 			state.helpOpen ||
 			state.guideOpen ||
@@ -1671,6 +1675,9 @@ export function App() {
 		}
 		if (state.pparOpen) {
 			return <PparOverlay />;
+		}
+		if (state.pointEditorOpen) {
+			return <PointEditorOverlay />;
 		}
 		return null;
 	});

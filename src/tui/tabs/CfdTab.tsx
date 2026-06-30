@@ -468,6 +468,7 @@ export function CfdTab() {
 	useKeyboard((key) => {
 		if (
 			state.commandModeOpen ||
+			state.pointEditorOpen ||
 			state.pparOpen ||
 			state.settingsOpen ||
 			state.helpOpen ||
