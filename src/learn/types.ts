@@ -50,6 +50,12 @@ export type Block =
 	 * the ASCII `art` is the always-available fallback.
 	 */
 	| { kind: "ascii"; art: string; caption?: string; diagramId?: string }
+	/**
+	 * A bundled (openly-licensed) raster image, shown in the diagram viewer via
+	 * the PNG decoder → kitty/sixel. `asset` is a filename under src/learn/assets;
+	 * `alt` is the text fallback; `credit` is the licence/attribution line.
+	 */
+	| { kind: "image"; asset: string; alt: string; caption?: string; credit?: string }
 	| { kind: "callout"; tone: Tone; text: string }
 	/** A verbatim quotation with attribution (and optional source URL). */
 	| { kind: "quote"; text: string; attribution: string; url?: string }

@@ -32,6 +32,8 @@ export function blockText(block: Block): string {
 			return `${block.code} ${block.caption ?? ""}`.trim();
 		case "ascii":
 			return block.caption ?? "";
+		case "image":
+			return `${block.alt} ${block.caption ?? ""}`.trim();
 		case "quote":
 			return `${block.text} ${block.attribution}`;
 		case "links":

@@ -58,6 +58,15 @@ lecture PDFs themselves stay at the linked OCW URLs.
 |------|--------|
 | `16.100-aerodynamics-lecture-notes-index.md` | [16.100 Aerodynamics, Fall 2005](https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/) |
 
+## Bundled images — `src/learn/assets/` (shown inline in the Learn reader)
+
+| File | Source / licence |
+|------|------------------|
+| `naca0012-streamlines-belisle-pd.png` | "Streamlines around a NACA 0012" by **Michael Belisle**, **public domain** ([Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Streamlines_around_a_NACA_0012.svg)). |
+
+Only openly-licensed (public-domain / CC) images are bundled, with attribution.
+Copyrighted screenshots are linked from the manuals, never redistributed.
+
 ## Cited but **NOT** bundled (copyrighted — link only)
 
 These are referenced in the curriculum but are under standard copyright, so they
