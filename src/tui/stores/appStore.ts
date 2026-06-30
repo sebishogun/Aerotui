@@ -23,6 +23,7 @@ import type {
 	PanelPreset,
 	Polar,
 	PolarDisplaySettings,
+	SweepVar,
 	TabId,
 	VSPModel,
 } from "../../core/types";
@@ -928,8 +929,31 @@ export function setClRange(min: number, max: number, step: number): void {
 	setState("analysisSettings", "clStep", step);
 }
 
-export function setSweepMode(mode: "alpha" | "cl"): void {
+export function setSweepMode(mode: SweepVar): void {
 	setState("analysisSettings", "sweepMode", mode);
+}
+
+/** Reynolds-sweep range (log-spaced); points capped to MAX_SWEEP_POINTS. */
+export function setReSweepRange(min: number, max: number, points?: number): void {
+	setState("analysisSettings", "reMin", Math.max(1000, Math.min(min, max)));
+	setState("analysisSettings", "reMax", Math.max(min, max));
+	if (points != null && Number.isFinite(points)) {
+		setState("analysisSettings", "rePoints", Math.max(2, Math.min(12, Math.round(points))));
+	}
+}
+
+/** Mach-sweep range (linear). */
+export function setMachSweepRange(min: number, max: number, step?: number): void {
+	setState("analysisSettings", "machSweepMin", Math.max(0, Math.min(min, max)));
+	setState("analysisSettings", "machSweepMax", Math.max(0, Math.max(min, max)));
+	if (step != null && Number.isFinite(step) && step > 0) {
+		setState("analysisSettings", "machSweepStep", step);
+	}
+}
+
+/** Fixed alpha held during Re/Mach sweeps. */
+export function setSweepAlpha(alpha: number): void {
+	setState("analysisSettings", "sweepAlpha", alpha);
 }
 
 export function setPanelPreset(preset: PanelPreset): void {
@@ -1335,15 +1359,25 @@ export async function runPolarAnalysis(): Promise<void> {
 
 	// Determine sweep mode and check compatibility
 	const isClSweep = settings.sweepMode === "cl";
+	const isReSweep = settings.sweepMode === "re";
+	const isMachSweep = settings.sweepMode === "mach";
 
 	// Calculate expected number of points for progress tracking
 	const numPoints = isClSweep
 		? Math.ceil((settings.clMax - settings.clMin) / settings.clStep) + 1
-		: Math.ceil((settings.alphaMax - settings.alphaMin) / settings.alphaStep) + 1;
+		: isReSweep
+			? settings.rePoints
+			: isMachSweep
+				? Math.ceil((settings.machSweepMax - settings.machSweepMin) / settings.machSweepStep) + 1
+				: Math.ceil((settings.alphaMax - settings.alphaMin) / settings.alphaStep) + 1;
 
 	const sweepDesc = isClSweep
 		? `CL ${settings.clMin.toFixed(1)}→${settings.clMax.toFixed(1)}`
-		: `α ${settings.alphaMin}°→${settings.alphaMax}°`;
+		: isReSweep
+			? `Re ${(settings.reMin / 1e6).toFixed(2)}→${(settings.reMax / 1e6).toFixed(2)}M @ α=${settings.sweepAlpha}°`
+			: isMachSweep
+				? `Mach ${settings.machSweepMin}→${settings.machSweepMax} @ α=${settings.sweepAlpha}°`
+				: `α ${settings.alphaMin}°→${settings.alphaMax}°`;
 
 	const presetInfo = settings.panelPreset !== "default"
 		? ` [${settings.panelPreset}]`
@@ -1362,7 +1396,32 @@ export async function runPolarAnalysis(): Promise<void> {
 	try {
 		let polar: Polar;
 
-		if (settings.engine === "xfoil") {
+		if (isReSweep || isMachSweep) {
+			// Parametric sweep (Re or Mach) — engine-agnostic loop of single points.
+			const service = getAnalysisService();
+			const cfg = {
+				engine: settings.engine,
+				modelSize: settings.modelSize,
+				maxIterations: settings.maxIterations,
+				viscous: settings.viscous,
+				panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
+			};
+			polar = isReSweep
+				? await service.generateReSweep(
+						airfoil,
+						settings.sweepAlpha,
+						{ min: settings.reMin, max: settings.reMax, points: settings.rePoints },
+						settings.Mach,
+						cfg,
+					)
+				: await service.generateMachSweep(
+						airfoil,
+						settings.sweepAlpha,
+						settings.Re,
+						{ min: settings.machSweepMin, max: settings.machSweepMax, step: settings.machSweepStep },
+						cfg,
+					);
+		} else if (settings.engine === "xfoil") {
 			// Use XFOIL for polar
 			const xfoil = new XfoilWrapper();
 

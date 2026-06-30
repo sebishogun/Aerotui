@@ -5,12 +5,15 @@
 
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard } from "@opentui/solid";
-import { For, createSignal } from "solid-js";
-import type { EngineType } from "../../core/types";
+import { For, Show, createSignal } from "solid-js";
+import type { EngineType, SweepVar } from "../../core/types";
 import {
 	closeSettings,
 	setAlphaRange,
 	setClRange,
+	setReSweepRange,
+	setMachSweepRange,
+	setSweepAlpha,
 	setEngine,
 	setMach,
 	setNcrit,
@@ -93,10 +96,86 @@ export function SettingsOverlay() {
 	const [sweepField, setSweepField] = createSignal<"mode" | "min" | "max" | "step">(
 		"mode",
 	);
+	// Local Re-sweep (log) and Mach-sweep (linear) ranges + the fixed alpha.
+	const [reMin, setReMin] = createSignal(settings().reMin);
+	const [reMax, setReMax] = createSignal(settings().reMax);
+	const [rePoints, setRePoints] = createSignal(settings().rePoints);
+	const [machSMin, setMachSMin] = createSignal(settings().machSweepMin);
+	const [machSMax, setMachSMax] = createSignal(settings().machSweepMax);
+	const [machSStep, setMachSStep] = createSignal(settings().machSweepStep);
+	const [sweepAlphaLocal, setSweepAlphaLocal] = createSignal(settings().sweepAlpha);
 
 	// Local mach and ncrit
 	const [mach, setMachLocal] = createSignal(settings().Mach);
 	const [ncrit, setNcritLocal] = createSignal(settings().Ncrit);
+
+	// --- Sweep field helpers (4 modes: alpha | cl | re | mach) ---------------
+	const SWEEP_MODES: SweepVar[] = ["alpha", "cl", "re", "mach"];
+	const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+	const cycleMode = (dir: number) =>
+		setSweepModeLocal(
+			(m) => SWEEP_MODES[(SWEEP_MODES.indexOf(m) + dir + 4) % 4],
+		);
+	type Field = "min" | "max" | "step";
+	const getField = (field: Field): number => {
+		switch (sweepMode()) {
+			case "alpha": return field === "min" ? alphaMin() : field === "max" ? alphaMax() : alphaStep();
+			case "cl": return field === "min" ? clMin() : field === "max" ? clMax() : clStep();
+			case "re": return field === "min" ? reMin() : field === "max" ? reMax() : rePoints();
+			default: return field === "min" ? machSMin() : field === "max" ? machSMax() : machSStep();
+		}
+	};
+	const setFieldClamped = (field: Field, v: number): void => {
+		switch (sweepMode()) {
+			case "alpha":
+				if (field === "min") setAlphaMin(clamp(v, -30, 30));
+				else if (field === "max") setAlphaMax(clamp(v, -30, 30));
+				else setAlphaStep(clamp(v, 0.1, 10));
+				break;
+			case "cl":
+				if (field === "min") setClMin(clamp(v, -2, 3));
+				else if (field === "max") setClMax(clamp(v, -2, 3));
+				else setClStep(clamp(v, 0.01, 1));
+				break;
+			case "re":
+				if (field === "min") setReMin(clamp(v, 1e4, 2e7));
+				else if (field === "max") setReMax(clamp(v, 1e4, 2e7));
+				else setRePoints(Math.round(clamp(v, 2, 12)));
+				break;
+			default:
+				if (field === "min") setMachSMin(clamp(v, 0, 0.95));
+				else if (field === "max") setMachSMax(clamp(v, 0, 0.95));
+				else setMachSStep(clamp(v, 0.01, 0.5));
+		}
+	};
+	const adjustField = (field: Field, dir: number): void => {
+		const m = sweepMode();
+		if (m === "re" && field !== "step") {
+			// Log-ish: scale by 1.25 per step.
+			setFieldClamped(field, getField(field) * (dir > 0 ? 1.25 : 0.8));
+			return;
+		}
+		const stepBy =
+			field === "step"
+				? m === "alpha" ? 0.5 : m === "re" ? 1 : m === "cl" ? 0.05 : 0.05
+				: m === "alpha" ? 1 : m === "mach" ? 0.05 : 0.1;
+		setFieldClamped(field, getField(field) + dir * stepBy);
+	};
+	const fieldRow = (field: Field): { label: string; value: string } => {
+		const v = getField(field);
+		switch (sweepMode()) {
+			case "alpha": return { label: `α ${field === "step" ? "Step" : field === "min" ? "Min" : "Max"}`, value: `${v.toFixed(1)}°` };
+			case "cl": return { label: `CL ${field === "step" ? "Step" : field === "min" ? "Min" : "Max"}`, value: v.toFixed(2) };
+			case "re": return field === "step"
+				? { label: "Re Points", value: v.toFixed(0) }
+				: { label: `Re ${field === "min" ? "Min" : "Max"}`, value: `${(v / 1e6).toFixed(2)}M` };
+			default: return field === "step"
+				? { label: "Mach Step", value: v.toFixed(2) }
+				: { label: `Mach ${field === "min" ? "Min" : "Max"}`, value: v.toFixed(2) };
+		}
+	};
+	const modeLabel = (): string =>
+		({ alpha: "Alpha Sweep (°)", cl: "CL Sweep (CSEQ)", re: "Reynolds Sweep (log)", mach: "Mach Sweep" })[sweepMode()];
 
 	// Display options selection
 	const [displayOption, setDisplayOption] = createSignal<
@@ -118,10 +197,7 @@ export function SettingsOverlay() {
 				break;
 			case "sweep": {
 				const field = sweepField();
-				const mode = sweepMode();
-				if (field === "min") initialValue = mode === "alpha" ? String(alphaMin()) : String(clMin());
-				else if (field === "max") initialValue = mode === "alpha" ? String(alphaMax()) : String(clMax());
-				else if (field === "step") initialValue = mode === "alpha" ? String(alphaStep()) : String(clStep());
+				if (field !== "mode") initialValue = String(getField(field));
 				break;
 			}
 			case "mach":
@@ -154,17 +230,7 @@ export function SettingsOverlay() {
 				break;
 			case "sweep": {
 				const field = sweepField();
-				const mode = sweepMode();
-				if (field === "min") {
-					if (mode === "alpha") setAlphaMin(Math.max(-30, Math.min(30, value)));
-					else setClMin(Math.max(-2, Math.min(3, value)));
-				} else if (field === "max") {
-					if (mode === "alpha") setAlphaMax(Math.max(-30, Math.min(30, value)));
-					else setClMax(Math.max(-2, Math.min(3, value)));
-				} else if (field === "step") {
-					if (mode === "alpha") setAlphaStep(Math.max(0.1, Math.min(10, value)));
-					else setClStep(Math.max(0.01, Math.min(1, value)));
-				}
+				if (field !== "mode") setFieldClamped(field, value);
 				break;
 			}
 			case "mach":
@@ -304,20 +370,8 @@ export function SettingsOverlay() {
 			case "sweep": {
 				// j/k adjusts the value of the selected field (down = increase)
 				const field = sweepField();
-				const mode = sweepMode();
-				if (field === "mode") {
-					// Toggle sweep mode
-					setSweepModeLocal(mode === "alpha" ? "cl" : "alpha");
-				} else if (mode === "alpha") {
-					if (field === "min") setAlphaMin((prev) => prev + 1);
-					else if (field === "max") setAlphaMax((prev) => prev + 1);
-					else setAlphaStep((prev) => Math.min(5, prev + 0.5));
-				} else {
-					// CL mode
-					if (field === "min") setClMin((prev) => Math.round((prev + 0.1) * 10) / 10);
-					else if (field === "max") setClMax((prev) => Math.round((prev + 0.1) * 10) / 10);
-					else setClStep((prev) => Math.min(0.5, Math.round((prev + 0.05) * 100) / 100));
-				}
+				if (field === "mode") cycleMode(1);
+				else adjustField(field, 1);
 				break;
 			}
 			case "engine":
@@ -352,20 +406,8 @@ export function SettingsOverlay() {
 			case "sweep": {
 				// j/k adjusts the value of the selected field (up = decrease)
 				const field = sweepField();
-				const mode = sweepMode();
-				if (field === "mode") {
-					// Toggle sweep mode
-					setSweepModeLocal(mode === "alpha" ? "cl" : "alpha");
-				} else if (mode === "alpha") {
-					if (field === "min") setAlphaMin((prev) => prev - 1);
-					else if (field === "max") setAlphaMax((prev) => prev - 1);
-					else setAlphaStep((prev) => Math.max(0.1, prev - 0.5));
-				} else {
-					// CL mode
-					if (field === "min") setClMin((prev) => Math.round((prev - 0.1) * 10) / 10);
-					else if (field === "max") setClMax((prev) => Math.round((prev - 0.1) * 10) / 10);
-					else setClStep((prev) => Math.max(0.05, Math.round((prev - 0.05) * 100) / 100));
-				}
+				if (field === "mode") cycleMode(-1);
+				else adjustField(field, -1);
 				break;
 			}
 			case "engine":
@@ -433,6 +475,9 @@ export function SettingsOverlay() {
 		setEngine(ENGINE_OPTIONS[engineIdx()].value);
 		setAlphaRange(alphaMin(), alphaMax(), alphaStep());
 		setClRange(clMin(), clMax(), clStep());
+		setReSweepRange(reMin(), reMax(), rePoints());
+		setMachSweepRange(machSMin(), machSMax(), machSStep());
+		setSweepAlpha(sweepAlphaLocal());
 		setSweepMode(sweepMode());
 		setMach(mach());
 		setNcrit(ncrit());
@@ -578,64 +623,44 @@ export function SettingsOverlay() {
 								Use h/l to select field, j/k to adjust value
 							</text>
 
-							{/* Sweep mode toggle */}
+							{/* Sweep mode (j/k cycles alpha → cl → re → mach) */}
 							<box height={2}>
 								<text fg={sweepField() === "mode" ? "#00ff00" : "#cccccc"}>
 									{sweepField() === "mode" ? "> " : "  "}
-									Mode: {sweepMode() === "alpha" ? "Alpha Sweep (°)" : "CL Sweep"}
+									Mode: {modeLabel()}
 								</text>
 							</box>
 
-							{/* Show alpha or CL fields based on mode */}
-							{sweepMode() === "alpha" ? (
-								<>
+							{/* Min / Max / Step (or Points) for the active mode */}
+							<For each={["min", "max", "step"] as const}>
+								{(f) => (
 									<box height={2}>
-										<text fg={sweepField() === "min" ? "#00ff00" : "#cccccc"}>
-											{sweepField() === "min" ? "> " : "  "}
-											α Min: {alphaMin().toFixed(1)}°
+										<text fg={sweepField() === f ? "#00ff00" : "#cccccc"}>
+											{sweepField() === f ? "> " : "  "}
+											{fieldRow(f).label}: {fieldRow(f).value}
 										</text>
 									</box>
-									<box height={2}>
-										<text fg={sweepField() === "max" ? "#00ff00" : "#cccccc"}>
-											{sweepField() === "max" ? "> " : "  "}
-											α Max: {alphaMax().toFixed(1)}°
-										</text>
-									</box>
-									<box height={2}>
-										<text fg={sweepField() === "step" ? "#00ff00" : "#cccccc"}>
-											{sweepField() === "step" ? "> " : "  "}
-											α Step: {alphaStep().toFixed(1)}°
-										</text>
-									</box>
-								</>
-							) : (
-								<>
-									<box height={2}>
-										<text fg={sweepField() === "min" ? "#00ff00" : "#cccccc"}>
-											{sweepField() === "min" ? "> " : "  "}
-											CL Min: {clMin().toFixed(2)}
-										</text>
-									</box>
-									<box height={2}>
-										<text fg={sweepField() === "max" ? "#00ff00" : "#cccccc"}>
-											{sweepField() === "max" ? "> " : "  "}
-											CL Max: {clMax().toFixed(2)}
-										</text>
-									</box>
-									<box height={2}>
-										<text fg={sweepField() === "step" ? "#00ff00" : "#cccccc"}>
-											{sweepField() === "step" ? "> " : "  "}
-											CL Step: {clStep().toFixed(2)}
-										</text>
-									</box>
-								</>
-							)}
+								)}
+							</For>
+
+							{/* Re/Mach sweeps hold alpha fixed — show it (set via :set sweepalpha). */}
+							<Show when={sweepMode() === "re" || sweepMode() === "mach"}>
+								<box height={2}>
+									<text fg="#888844">
+										{"  "}Fixed α: {sweepAlphaLocal().toFixed(1)}°  (:set sweepalpha)
+									</text>
+								</box>
+							</Show>
 
 							<box height={1} />
 							<text fg="#666666" height={3}>
 								{sweepMode() === "alpha"
-									? "Alpha sweep: Standard polar generation over angle range."
-									: "CL sweep: Target specific lift coefficients (XFOIL CSEQ mode)."}
+									? "Alpha sweep: standard polar over the angle range."
+									: sweepMode() === "cl"
+										? "CL sweep: target specific lift coefficients (XFOIL CSEQ)."
+										: sweepMode() === "re"
+											? "Re sweep: vary Reynolds (log) at fixed α — drag/L-D vs Re."
+											: "Mach sweep: vary Mach (linear) at fixed α & Re — compressibility."}
 							</text>
 						</box>
 					)}
