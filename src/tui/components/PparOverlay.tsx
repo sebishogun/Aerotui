@@ -1,21 +1,26 @@
 /**
  * XFOIL PPAR Panel-Control Overlay
  *
- * Fine, per-parameter control of XFOIL's paneling (the `PPAR` menu): panel count
- * N, bunching P, TE/LE density ratio T, and refinement location R — beyond the 7
- * fixed presets. A live, approximate panel-density preview shows where panels
- * concentrate along the chord as the parameters change. Applying sets a custom
- * `analysisSettings.panelParams` override that the XFOIL polar/Cp/BL runs use.
+ * Granular control of XFOIL's paneling (PPAR): panel count N, bunching P, TE/LE
+ * ratio T, and a refined AREA — a refinement density ratio R over an x/c band
+ * [start, end] (XFOIL's XsRef/XpRef). A live preview draws the ACTUAL panel nodes
+ * on the airfoil, so you can see exactly where panels land and concentrate them
+ * over a chord interval (or a single point with a narrow band). Applying sets a
+ * custom analysisSettings.panelParams the XFOIL runs use; the wrapper emits the
+ * matching N/P/T/R + XT/XB commands.
  */
 
-import { useKeyboard } from "@opentui/solid";
 import { For, createMemo, createSignal } from "solid-js";
+import { useKeyboard } from "@opentui/solid";
 import {
 	DEFAULT_PANEL_PARAMETERS,
 	PANEL_PRESETS,
 	type PanelParameters,
 	type PanelPreset,
 } from "../../core/types";
+import { generateNACA4 } from "../../core/airfoil";
+import { panelNodeCount, panelNodes } from "../../core/paneling";
+import { renderAirfoil } from "../../visualization/airfoil-renderer";
 import {
 	closePpar,
 	effectivePanelParams,
@@ -25,7 +30,13 @@ import {
 	state,
 } from "../stores/appStore";
 
-type Field = "numPanels" | "bunching" | "teLeDensityRatio" | "refinedAreaLocation";
+type Field =
+	| "numPanels"
+	| "bunching"
+	| "teLeDensityRatio"
+	| "refineRatio"
+	| "refineStart"
+	| "refineEnd";
 
 const FIELDS: {
 	key: Field;
@@ -36,10 +47,12 @@ const FIELDS: {
 	step: number;
 	hint: string;
 }[] = [
-	{ key: "numPanels", label: "Panels (N)", xfoil: "N", min: 40, max: 400, step: 10, hint: "more panels = finer surface (slower)" },
-	{ key: "bunching", label: "Bunching (P)", xfoil: "P", min: 0.5, max: 3.0, step: 0.1, hint: ">1 concentrates panels at LE & TE" },
-	{ key: "teLeDensityRatio", label: "TE/LE ratio (T)", xfoil: "T", min: 0.2, max: 3.0, step: 0.1, hint: ">1 = denser toward the trailing edge" },
-	{ key: "refinedAreaLocation", label: "Refine x/c (R)", xfoil: "R", min: 0.0, max: 1.0, step: 0.05, hint: "extra density near this chord station" },
+	{ key: "numPanels", label: "Panels (N)", xfoil: "N", min: 40, max: 400, step: 10, hint: "more = finer surface (slower)" },
+	{ key: "bunching", label: "Bunching (P)", xfoil: "P", min: 0.5, max: 3.0, step: 0.1, hint: ">1 concentrates at LE & TE" },
+	{ key: "teLeDensityRatio", label: "TE/LE ratio (T)", xfoil: "T", min: 0.2, max: 3.0, step: 0.1, hint: ">1 denser toward the TE" },
+	{ key: "refineRatio", label: "Refine ratio (R)", xfoil: "R", min: 1.0, max: 5.0, step: 0.5, hint: "panel density in the refined band" },
+	{ key: "refineStart", label: "Refine x/c start", xfoil: "XT/XB₁", min: 0.0, max: 1.0, step: 0.05, hint: "band start (= end for a single point)" },
+	{ key: "refineEnd", label: "Refine x/c end", xfoil: "XT/XB₂", min: 0.0, max: 1.0, step: 0.05, hint: "band end" },
 ];
 
 const PRESET_NAMES: PanelPreset[] = [
@@ -52,83 +65,74 @@ const PRESET_NAMES: PanelPreset[] = [
 	"high_fidelity",
 ];
 
-const BLOCKS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
-
-/**
- * Approximate the chordwise panel-density profile for a given PPAR set — purely
- * for the preview (XFOIL's exact LCALC paneling isn't reproduced here). Cosine
- * nodes give the LE/TE concentration; bunching sharpens it, the TE/LE ratio skews
- * it aft, and the refinement location adds a local bump.
- */
-function densityProfile(p: PanelParameters, bins = 50): number[] {
-	const n = Math.max(20, Math.round(p.numPanels));
-	const counts = new Array(bins).fill(0);
-	for (let i = 0; i < n; i++) {
-		const t = (Math.PI * i) / (n - 1);
-		let x = 0.5 * (1 - Math.cos(t)); // dense at both ends
-		// Bunching: push samples toward the ends (P>1) or flatten (P<1).
-		const e = (x - 0.5) * 2; // -1..1
-		x = 0.5 + (Math.sign(e) * Math.abs(e) ** (1 / Math.max(0.1, p.bunching))) / 2;
-		counts[Math.min(bins - 1, Math.max(0, Math.floor(x * bins)))]++;
-	}
-	// TE/LE density ratio: weight bins linearly from LE→TE.
-	for (let b = 0; b < bins; b++) {
-		const f = b / (bins - 1);
-		counts[b] *= 1 + (p.teLeDensityRatio - 1) * f;
-	}
-	// Refinement bump around R.
-	if (p.refinedAreaLocation > 0 && p.refinedAreaLocation < 1) {
-		for (let b = 0; b < bins; b++) {
-			const d = Math.abs(b / (bins - 1) - p.refinedAreaLocation);
-			counts[b] *= 1 + 0.6 * Math.exp(-((d / 0.08) ** 2));
-		}
-	}
-	return counts;
-}
-
-function sparkline(values: number[]): string {
-	const max = Math.max(...values, 1e-9);
-	return values
-		.map((v) => BLOCKS[Math.min(BLOCKS.length - 1, Math.round((v / max) * (BLOCKS.length - 1)))])
-		.join("");
+function withRefineDefaults(p: PanelParameters): Required<PanelParameters> {
+	return {
+		...p,
+		refineRatio: p.refineRatio ?? 1,
+		refineStart: p.refineStart ?? 0.2,
+		refineEnd: p.refineEnd ?? 0.6,
+	};
 }
 
 export function PparOverlay() {
-	// Local working copy seeded from the current effective params.
-	const seed = effectivePanelParams();
-	const [params, setParams] = createSignal<PanelParameters>({ ...seed });
+	const [params, setParams] = createSignal<Required<PanelParameters>>(
+		withRefineDefaults(effectivePanelParams()),
+	);
 	const [fieldIdx, setFieldIdx] = createSignal(0);
 
-	const profile = createMemo(() => densityProfile(params()));
+	// Airfoil to lay panels on: the selection, else a NACA 0012 reference.
+	const baseCoords = createMemo(() => {
+		const af = state.selectedAirfoil;
+		if (af?.coordinates && af.coordinates.x.length > 4) return af.coordinates;
+		return generateNACA4("0012").coordinates!;
+	});
+
+	// Live panel NODES drawn on the airfoil (points mode), redrawn as params change.
+	const previewLines = createMemo(() => {
+		const nodes = panelNodes(baseCoords(), params());
+		return renderAirfoil(nodes, { mode: "points", width: 70, height: 22 });
+	});
+
 	const isCustom = () => state.analysisSettings.panelParams != null;
+	const refineActive = () => params().refineRatio > 1 && params().refineEnd > params().refineStart;
 
 	const adjust = (dir: number): void => {
 		const f = FIELDS[fieldIdx()];
 		setParams((p) => {
-			const raw = (p[f.key] as number) + dir * f.step;
-			const clamped = Math.max(f.min, Math.min(f.max, raw));
-			const val = f.key === "numPanels" ? Math.round(clamped) : Math.round(clamped * 100) / 100;
-			return { ...p, [f.key]: val };
+			let v = (p[f.key] as number) + dir * f.step;
+			v = Math.max(f.min, Math.min(f.max, v));
+			v = f.key === "numPanels" ? Math.round(v) : Math.round(v * 100) / 100;
+			const next = { ...p, [f.key]: v };
+			// Keep the band valid.
+			if (next.refineEnd < next.refineStart) {
+				if (f.key === "refineStart") next.refineEnd = next.refineStart;
+				else next.refineStart = next.refineEnd;
+			}
+			return next;
 		});
 	};
 
 	const apply = (): void => {
-		setPanelParams({ ...params() });
+		const p = params();
+		// Drop the override entirely when it's just the bare defaults with no refine.
+		setPanelParams({ ...p });
 		setStatusMessage(
-			`Custom paneling applied: N=${params().numPanels} P=${params().bunching} T=${params().teLeDensityRatio} R=${params().refinedAreaLocation} — used by XFOIL runs`,
+			`Paneling applied: N=${p.numPanels} P=${p.bunching} T=${p.teLeDensityRatio}` +
+				(refineActive() ? ` · refine ×${p.refineRatio} over x/c ${p.refineStart}–${p.refineEnd}` : "") +
+				" — used by XFOIL runs",
 		);
 		closePpar();
 	};
 
 	const resetToPreset = (): void => {
 		setPanelParams(null);
-		setParams({ ...PANEL_PRESETS[state.analysisSettings.panelPreset] });
+		setParams(withRefineDefaults(PANEL_PRESETS[state.analysisSettings.panelPreset]));
 		setStatusMessage(`Paneling reset to preset '${state.analysisSettings.panelPreset}'`);
 	};
 
 	const pickPreset = (name: PanelPreset): void => {
 		setPanelPreset(name);
-		setParams({ ...PANEL_PRESETS[name] });
+		setParams(withRefineDefaults(PANEL_PRESETS[name]));
 		setStatusMessage(`Panel preset '${name}' selected`);
 	};
 
@@ -136,32 +140,24 @@ export function PparOverlay() {
 		if (!state.pparOpen) return;
 		switch (key.name) {
 			case "escape":
-				closePpar();
-				return;
+				return closePpar();
 			case "return":
-				apply();
-				return;
+				return apply();
 			case "j":
 			case "down":
-				setFieldIdx((i) => (i + 1) % FIELDS.length);
-				return;
+				return setFieldIdx((i) => (i + 1) % FIELDS.length);
 			case "k":
 			case "up":
-				setFieldIdx((i) => (i - 1 + FIELDS.length) % FIELDS.length);
-				return;
+				return setFieldIdx((i) => (i - 1 + FIELDS.length) % FIELDS.length);
 			case "h":
 			case "left":
-				adjust(-1);
-				return;
+				return adjust(-1);
 			case "l":
 			case "right":
-				adjust(1);
-				return;
+				return adjust(1);
 			case "r":
-				resetToPreset();
-				return;
+				return resetToPreset();
 		}
-		// Number keys 1-7 pick a preset.
 		if (key.sequence && /^[1-7]$/.test(key.sequence)) {
 			pickPreset(PRESET_NAMES[Number(key.sequence) - 1]);
 		}
@@ -172,10 +168,10 @@ export function PparOverlay() {
 	return (
 		<box
 			position="absolute"
-			top={2}
-			left={4}
-			right={4}
-			bottom={2}
+			top={1}
+			left={2}
+			right={2}
+			bottom={1}
 			border
 			borderColor="#00d0ff"
 			backgroundColor="#0a0a1a"
@@ -185,49 +181,65 @@ export function PparOverlay() {
 			title=" XFOIL Panel Control — PPAR "
 		>
 			<text fg="#888888">
-				Granular paneling for the XFOIL engine. j/k pick a field · h/l adjust · 1-7 preset · r
-				reset · Enter apply · Esc cancel
+				j/k field · h/l adjust · 1-7 preset · r reset · Enter apply · Esc cancel
 			</text>
 			<box height={1} />
 
-			{/* Parameter fields */}
-			<For each={FIELDS}>
-				{(f, i) => {
-					const sel = () => i() === fieldIdx();
-					const val = () => params()[f.key] as number;
-					return (
-						<box flexDirection="row" gap={1}>
-							<text fg={sel() ? "#0a0a1a" : "#cccccc"} bg={sel() ? "#00d0ff" : undefined}>
-								{` ${sel() ? "›" : " "} ${f.label.padEnd(16)} `}
-							</text>
-							<text fg="#ffffff">
-								{(f.key === "numPanels" ? val().toFixed(0) : val().toFixed(2)).padStart(7)}
-							</text>
-							<text fg="#555555">{`[XFOIL ${f.xfoil}]  ${f.hint}`}</text>
-						</box>
-					);
-				}}
-			</For>
+			<box flexDirection="row" flexGrow={1}>
+				{/* Parameters */}
+				<box flexDirection="column" width={52}>
+					<For each={FIELDS}>
+						{(f, i) => {
+							const sel = () => i() === fieldIdx();
+							const val = () => params()[f.key] as number;
+							const refineRow = () =>
+								f.key === "refineRatio" || f.key === "refineStart" || f.key === "refineEnd";
+							const dim = () => refineRow() && !refineActive() && f.key !== "refineRatio";
+							return (
+								<box flexDirection="column">
+									<box flexDirection="row">
+										<text fg={sel() ? "#0a0a1a" : dim() ? "#666666" : "#cccccc"} bg={sel() ? "#00d0ff" : undefined}>
+											{` ${sel() ? "›" : " "} ${f.label.padEnd(16)} `}
+										</text>
+										<text fg={dim() ? "#555555" : "#ffffff"}>
+											{(f.key === "numPanels" ? val().toFixed(0) : val().toFixed(2)).padStart(7)}
+										</text>
+										<text fg="#555555">{` [${f.xfoil}]`}</text>
+									</box>
+									<text fg="#444444">{`        ${f.hint}`}</text>
+								</box>
+							);
+						}}
+					</For>
+
+					<box height={1} />
+					<text fg={refineActive() ? "#22dd77" : "#555555"}>
+						{refineActive()
+							? `● refined band x/c ${params().refineStart}–${params().refineEnd}, ×${params().refineRatio} density`
+							: "○ no refined band (set Refine ratio > 1)"}
+					</text>
+					<text fg="#777777">{`≈ ${panelNodeCount(params())} panel nodes`}</text>
+					<box height={1} />
+					<text fg="#888888">{`Presets (1-7): ${PRESET_NAMES.map((n, i) => `${i + 1}:${n}`).join("  ")}`}</text>
+					<text fg={isCustom() ? "#ff9030" : "#555555"}>
+						{isCustom()
+							? "● CUSTOM override active"
+							: `○ preset '${state.analysisSettings.panelPreset}'`}
+					</text>
+				</box>
+
+				{/* Panel nodes drawn on the airfoil */}
+				<box flexDirection="column" flexGrow={1} marginLeft={2} border borderColor="#333333" title="panels on airfoil" paddingLeft={1}>
+					<For each={previewLines()}>
+						{(line) => <text fg="#22dd77">{line}</text>}
+					</For>
+				</box>
+			</box>
 
 			<box height={1} />
-			<text fg="#00d0ff">Approx. panel density   LE ◀──────── chord ────────▶ TE</text>
-			<text fg="#22dd77">{sparkline(profile())}</text>
-			<text fg="#555555">
-				{`${params().numPanels} panels total · denser bars = more panels there`}
-			</text>
-
-			<box height={1} />
-			<text fg="#888888">
-				Presets (1-7): {PRESET_NAMES.map((n, i) => `${i + 1}:${n}`).join("  ")}
-			</text>
-			<text fg={isCustom() ? "#ff9030" : "#555555"}>
-				{isCustom()
-					? "● CUSTOM override active — XFOIL uses these N/P/T/R"
-					: `○ using preset '${state.analysisSettings.panelPreset}' (defaults shown; edit to override)`}
-			</text>
-			<box flexGrow={1} />
 			<text fg="#444444">
-				{`default N=${DEFAULT_PANEL_PARAMETERS.numPanels} · Enter writes a custom override · r restores the preset`}
+				Each dot is a panel node · raise Refine ratio + set the x/c band to concentrate panels there
+				(start = end → a single station)
 			</text>
 		</box>
 	);
