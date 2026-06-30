@@ -11,6 +11,7 @@ import { SOURCES } from "./sources";
 import { GOVERNING_EQUATIONS } from "./governing-equations";
 import { HOW_WINGS_LIFT } from "./how-wings-lift";
 import { BOUNDARY_LAYER } from "./boundary-layer";
+import { NUMERICAL_METHODS } from "./numerical-methods";
 import { XFOIL_MANUAL } from "./xfoil-manual";
 
 export const COURSE: Course = {
@@ -21,6 +22,7 @@ export const COURSE: Course = {
 		GOVERNING_EQUATIONS,
 		HOW_WINGS_LIFT,
 		BOUNDARY_LAYER,
+		NUMERICAL_METHODS,
 		// Tool manuals.
 		XFOIL_MANUAL,
 	],
