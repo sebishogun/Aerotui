@@ -1,0 +1,167 @@
+/**
+ * Tool manual: XFOIL.
+ *
+ * What XFOIL is, why it's still the workhorse of low-Reynolds airfoil analysis,
+ * and a copy-pasteable 90%/10% command set — both real XFOIL sessions and the
+ * AeroTUI CLI/commands that wrap them — plus how to drop the selected airfoil
+ * straight into your own XFOIL.
+ */
+
+import type { Module } from "../types";
+
+export const XFOIL_MANUAL: Module = {
+	id: "xfoil-manual",
+	title: "Manual — XFOIL",
+	subtitle: "The workhorse: panel method + viscous boundary layer, in milliseconds",
+	level: "intro",
+	minutes: 12,
+	sections: [
+		{
+			id: "what",
+			title: "What XFOIL is, and when to reach for it",
+			summary: "Mark Drela's MIT code: inviscid panels coupled to a boundary layer, ~ms per point.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "XFOIL is an interactive program for the design and analysis of subsonic isolated airfoils, written by Mark Drela at MIT (in Fortran) and released in 1989. It pairs a fast inviscid panel method for the outer flow with an integral boundary-layer method coupled through the displacement thickness, and an e^N transition criterion. That combination gives you lift, drag, moment, pressure distributions and transition/separation in tens to a few hundred milliseconds per operating point.",
+				},
+				{
+					kind: "list",
+					items: [
+						"Strength: low-to-moderate Reynolds numbers (model aircraft, drones, sailplanes, UAVs, wind-turbine sections) where the viscous boundary layer and laminar separation bubbles dominate.",
+						"Speed/fidelity: ~ms per point — orders of magnitude faster than CFD, far more physical than a pure inviscid or analytical estimate.",
+						"Limits: a single 2-D airfoil, attached-ish flow, low Mach (compressibility via a Karman–Tsien correction). Deep stall and strong 3-D effects need CFD.",
+					],
+				},
+				{
+					kind: "callout",
+					tone: "history",
+					text: "Language matters for speed: XFOIL is Fortran (compiled, numeric-tight), which is why it's so fast; AeroTUI is TypeScript and SHELLS OUT to the real xfoil binary rather than reimplementing it. You get the genuine Drela solver, driven by a modern UI.",
+				},
+				{ kind: "citation", sources: ["drela_xfoil", "mit_16100"], note: "XFOIL's method and origins." },
+			],
+		},
+		{
+			id: "core",
+			title: "90% with 10% of the commands — a full viscous polar",
+			summary: "Copy-paste these. One NACA section, a viscous sweep, a saved polar.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "XFOIL is a nest of menus, but you only need a handful to do real work. Here is a complete interactive session: generate a NACA 2412, set viscous Re = 1e6, accumulate a polar to a file, sweep α from 0° to 12°, and quit. Lines you type are shown; menu prompts are in the comments.",
+				},
+				{
+					kind: "code",
+					lang: "xfoil",
+					code: [
+						"NACA 2412          # generate the airfoil (or: LOAD myfoil.dat)",
+						"OPER               # enter the operating-point menu",
+						"VISC 1e6           # viscous, Reynolds = 1,000,000",
+						"ITER 200           # allow up to 200 BL iterations",
+						"PACC               # start polar accumulation",
+						"mypolar.txt        #   (filename to save the polar to)",
+						"                   #   (blank = no dump file)",
+						"ASEQ 0 12 1        # alpha sequence: 0 to 12 deg, step 1",
+						"                   # (blank line leaves the OPER menu)",
+						"QUIT",
+					].join("\n"),
+					caption: "A complete XFOIL viscous-polar session. PACC toggles polar accumulation; ASEQ sweeps alpha.",
+				},
+				{
+					kind: "prose",
+					text: "The other three commands you'll use constantly, inside OPER after a converged point:",
+				},
+				{
+					kind: "code",
+					lang: "xfoil",
+					code: [
+						"ALFA 5         # solve a single angle of attack (5 deg)",
+						"CPWR cp.txt    # write the surface Cp distribution to a file",
+						"VPAR           # viscous params: N (Ncrit), XTR (forced transition)…",
+					].join("\n"),
+					caption: "Single-point solve, Cp export, and the viscous-parameter sub-menu.",
+				},
+				{
+					kind: "callout",
+					tone: "tip",
+					text: "Convergence tip: if a polar stalls at a hard alpha, don't start the sweep there. Begin near α=0 and sweep OUTWARD (0→12, then INIT, 0→−5). AeroTUI's polar generator does exactly this for you.",
+				},
+				{ kind: "citation", sources: ["drela_xfoil"], note: "XFOIL OPER command set." },
+			],
+		},
+		{
+			id: "from-aerotui",
+			title: "Drive XFOIL from AeroTUI (no menus needed)",
+			summary: "The CLI + commands wrap the same binary — same results, zero menu-wrangling.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "Everything above is one command in AeroTUI, which builds the XFOIL session for you and parses the output. From the shell:",
+				},
+				{
+					kind: "code",
+					lang: "bash",
+					code: [
+						'aerotui polar "NACA 2412" -e xfoil -r 1e6 --alpha-start 0 --alpha-end 12',
+						'aerotui cp    "NACA 2412" -a 5 -r 1e6        # Cp + CPmin + critical Mach',
+						'aerotui bl    "NACA 2412" -a 5 -r 1e6        # boundary layer + e^N transition',
+						'aerotui hmom  "NACA 2412" 0.75 -a 5 -r 1e6   # real viscous hinge moment',
+						'aerotui polar "NACA 2412" -e xfoil -o my.plr # write a native XFOIL .plr file',
+					].join("\n"),
+					caption: "AeroTUI CLI — the XFOIL workflow without touching a menu.",
+				},
+				{
+					kind: "prose",
+					text: "Inside the TUI, the same lives on keys and `:` commands: `x` selects the XFOIL engine, `p` runs a polar, `c` fetches Cp, `Shift+B` the boundary layer, `:crit` CPmin/critical-Mach, `:hmom` the hinge moment, `:ppar` the panel-control screen.",
+				},
+				{ kind: "citation", sources: ["drela_xfoil"], note: "AeroTUI wraps the xfoil binary." },
+			],
+		},
+		{
+			id: "load-your-airfoil",
+			title: "Use your OWN XFOIL with the selected airfoil",
+			summary: "Export the airfoil to a .dat and LOAD it in any XFOIL session.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "Want to keep using raw XFOIL but with an airfoil you've selected or edited here? Export it to a coordinate file and load it. In AeroTUI, run:",
+				},
+				{
+					kind: "code",
+					lang: "bash",
+					code: ":xfoil dat        # writes ~/.aerotui/exports/<name>.dat and prints the LOAD line",
+					caption: "AeroTUI command — exports the selected airfoil to a standard XFOIL .dat.",
+				},
+				{
+					kind: "prose",
+					text: "Then start your own XFOIL and load that file (the exact path is shown in the status bar after the export):",
+				},
+				{
+					kind: "code",
+					lang: "xfoil",
+					code: [
+						"xfoil                                  # (in your shell)",
+						"LOAD ~/.aerotui/exports/your_name.dat  # load the exported airfoil",
+						"PANE                                   # re-panel cleanly",
+						"OPER                                   # …and you're off",
+					].join("\n"),
+					caption: "Loading the AeroTUI-exported airfoil into a standalone XFOIL session.",
+				},
+				{
+					kind: "callout",
+					tone: "tip",
+					text: "The CLI can also write .dat directly: `aerotui tfac \"NACA 0012\" 1.2 -o thick.dat`, `aerotui smooth e423 0.5 3 -o e423s.dat`, etc. — then LOAD the result in XFOIL.",
+				},
+				{
+					kind: "links",
+					items: [
+						{ label: "XFOIL home (Mark Drela, MIT)", url: "https://web.mit.edu/drela/Public/web/xfoil/", note: "binary, docs, user guide" },
+						{ label: "XFOIL user guide (PDF)", url: "https://web.mit.edu/drela/Public/web/xfoil/xfoil_doc.txt" },
+						{ label: "MIT OCW 16.100 — panel & BL methods", url: "https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/" },
+					],
+				},
+				{ kind: "citation", sources: ["drela_xfoil", "mit_16100"], note: "XFOIL coordinate I/O and documentation." },
+			],
+		},
+	],
+};

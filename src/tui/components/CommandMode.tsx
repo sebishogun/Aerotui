@@ -754,6 +754,14 @@ const COMMANDS: CommandDef[] = [
 			const subCmd = args[0].toLowerCase();
 			const airfoil = state.selectedAirfoil;
 
+			// Export the selected airfoil to a .dat for use in your own XFOIL session.
+			if (subCmd === "dat" || subCmd === "export" || subCmd === "load") {
+				close();
+				const { exportSelectedAirfoilForXfoil } = await import("../stores/appStore");
+				await exportSelectedAirfoilForXfoil();
+				return;
+			}
+
 			// Map sub-commands to XfoilPlotType for view switching on active session
 			const plotTypeMap: Record<string, XfoilPlotType> = {
 				h: "bl_h", ue: "bl_ue", cf: "bl_cf", cd: "bl_cd",
