@@ -20,7 +20,8 @@ import {
 } from "../../core/types";
 import { generateNACA4 } from "../../core/airfoil";
 import { panelNodeCount, panelNodes } from "../../core/paneling";
-import { renderAirfoil } from "../../visualization/airfoil-renderer";
+import { renderPanelView } from "../../visualization/kitty-airfoil-renderer";
+import { KittyPlotImage } from "./KittyPlotImage";
 import {
 	closePpar,
 	effectivePanelParams,
@@ -79,6 +80,7 @@ export function PparOverlay() {
 		withRefineDefaults(effectivePanelParams()),
 	);
 	const [fieldIdx, setFieldIdx] = createSignal(0);
+	const [layoutTick, setLayoutTick] = createSignal(0);
 
 	// Airfoil to lay panels on: the selection, else a NACA 0012 reference.
 	const baseCoords = createMemo(() => {
@@ -88,10 +90,10 @@ export function PparOverlay() {
 	});
 
 	// Live panel NODES drawn on the airfoil (points mode), redrawn as params change.
-	const previewLines = createMemo(() => {
-		const nodes = panelNodes(baseCoords(), params());
-		return renderAirfoil(nodes, { mode: "points", width: 70, height: 22 });
-	});
+	// Pixel render (kitty/sixel) of the surface + panel nodes + perpendicular
+	// normals, sized to the host box so it fills and redraws on resize.
+	const renderPanels = (w: number, h: number) =>
+		renderPanelView(baseCoords(), panelNodes(baseCoords(), params()), w, h);
 
 	const isCustom = () => state.analysisSettings.panelParams != null;
 	const refineActive = () => params().refineRatio > 1 && params().refineEnd > params().refineStart;
@@ -228,19 +230,34 @@ export function PparOverlay() {
 					</text>
 				</box>
 
-				{/* Panel nodes drawn on the airfoil */}
-				<box flexDirection="column" flexGrow={1} marginLeft={2} border borderColor="#333333" title="panels on airfoil" paddingLeft={1}>
-					<For each={previewLines()}>
-						{(line) => <text fg="#22dd77">{line}</text>}
-					</For>
-				</box>
+				{/* Panel nodes drawn on the airfoil — kitty/sixel pixel render that
+				    fills the box and redraws on resize / param change. */}
+				<box
+					id="ppar-panel-box"
+					flexGrow={1}
+					marginLeft={2}
+					border
+					borderColor="#333333"
+					title="panels on airfoil"
+					onSizeChange={() => setLayoutTick((v) => v + 1)}
+				/>
 			</box>
 
 			<box height={1} />
 			<text fg="#444444">
-				Each dot is a panel node · raise Refine ratio + set the x/c band to concentrate panels there
-				(start = end → a single station)
+				Green = panel node · cyan tick = panel normal · raise Refine ratio + set the x/c band to
+				concentrate panels there (start = end → a single station)
 			</text>
+
+			<KittyPlotImage
+				spec={() => null}
+				renderBuffer={renderPanels}
+				boxId="ppar-panel-box"
+				imageId={4360}
+				active={() => state.pparOpen}
+				paintOverOverlay
+				layoutTick={layoutTick}
+			/>
 		</box>
 	);
 }

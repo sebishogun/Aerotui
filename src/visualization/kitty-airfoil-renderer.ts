@@ -1508,3 +1508,83 @@ export default {
 	deleteKittyImage,
 	deleteAllKittyImages,
 };
+
+// =============================================================================
+// XFOIL-style panel view: surface line + node points + perpendicular normals
+// =============================================================================
+
+/**
+ * Render an airfoil with its panel nodes the way XFOIL shows paneling: the surface
+ * as a smooth line, each panel node a point, and a short tick perpendicular to the
+ * surface (the panel normal) at each node. Equal-ish fill of the buffer; the caller
+ * sizes width/height to the host box so it scales + redraws responsively.
+ */
+export function renderPanelView(
+	surface: AirfoilCoordinates,
+	nodes: AirfoilCoordinates,
+	width: number,
+	height: number,
+): { data: Uint8ClampedArray; width: number; height: number } {
+	const buf = new PixelBuffer(width, height);
+	buf.fill(10, 10, 26, 255);
+	const sx = surface.x;
+	const sy = surface.y;
+	if (sx.length < 3) return buf;
+
+	let xMin = sx[0];
+	let xMax = sx[0];
+	let yMin = sy[0];
+	let yMax = sy[0];
+	for (let i = 1; i < sx.length; i++) {
+		if (sx[i] < xMin) xMin = sx[i];
+		if (sx[i] > xMax) xMax = sx[i];
+		if (sy[i] < yMin) yMin = sy[i];
+		if (sy[i] > yMax) yMax = sy[i];
+	}
+	const padX = 0.06 * width;
+	const padY = 0.16 * height;
+	const xToPx = (x: number) =>
+		padX + ((x - xMin) / (xMax - xMin || 1)) * (width - 2 * padX);
+	const yToPy = (y: number) =>
+		height - (padY + ((y - yMin) / (yMax - yMin || 1)) * (height - 2 * padY));
+
+	// Surface line (light grey).
+	for (let i = 1; i < sx.length; i++) {
+		drawLineAA(buf, xToPx(sx[i - 1]), yToPy(sy[i - 1]), xToPx(sx[i]), yToPy(sy[i]), 185, 195, 215, 1.6);
+	}
+
+	// Panel nodes: a perpendicular normal tick (cyan) + a point (green) at each.
+	const nx = nodes.x;
+	const ny = nodes.y;
+	const half = nx.length / 2;
+	const tickLen = Math.max(6, Math.round(Math.min(width, height) * 0.05));
+	const dot = (cx: number, cy: number, r: number, g: number, b: number): void => {
+		for (let dy = -1.5; dy <= 1.5; dy += 1) {
+			for (let dx = -1.5; dx <= 1.5; dx += 1) {
+				if (dx * dx + dy * dy <= 2.6) buf.blendPixel(cx + dx, cy + dy, r, g, b, 255);
+			}
+		}
+	};
+	for (let i = 0; i < nx.length; i++) {
+		const pxc = xToPx(nx[i]);
+		const pyc = yToPy(ny[i]);
+		const a = Math.max(0, i - 1);
+		const c = Math.min(nx.length - 1, i + 1);
+		let tx = xToPx(nx[c]) - xToPx(nx[a]);
+		let ty = yToPy(ny[c]) - yToPy(ny[a]);
+		const tl = Math.hypot(tx, ty) || 1;
+		tx /= tl;
+		ty /= tl;
+		// Perpendicular; flip so it points OUTWARD (upper nodes up, lower nodes down).
+		let pnx = -ty;
+		let pny = tx;
+		const isUpper = i < half;
+		if ((isUpper && pny > 0) || (!isUpper && pny < 0)) {
+			pnx = -pnx;
+			pny = -pny;
+		}
+		drawLineAA(buf, pxc, pyc, pxc + pnx * tickLen, pyc + pny * tickLen, 0, 200, 255, 1);
+		dot(pxc, pyc, 90, 255, 150);
+	}
+	return buf;
+}
