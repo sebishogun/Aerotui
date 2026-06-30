@@ -259,4 +259,32 @@ export const SOURCES: Record<string, Source> = {
 		publisher: "Microsoft Learn",
 		url: "https://learn.microsoft.com/windows/wsl/",
 	},
+	calculix: {
+		id: "calculix",
+		authors: "Dhondt, G. & Wittig, K.",
+		title: "CalculiX — A Three-Dimensional Structural Finite Element Program",
+		publisher: "calculix.de",
+		url: "https://www.calculix.de/",
+	},
+	wiki_fem: {
+		id: "wiki_fem",
+		authors: "Wikipedia contributors",
+		title: "Finite element method",
+		publisher: "Wikipedia (CC BY-SA 4.0)",
+		url: "https://en.wikipedia.org/wiki/Finite_element_method",
+	},
+	wiki_vonmises: {
+		id: "wiki_vonmises",
+		authors: "Wikipedia contributors",
+		title: "von Mises yield criterion",
+		publisher: "Wikipedia (CC BY-SA 4.0)",
+		url: "https://en.wikipedia.org/wiki/Von_Mises_yield_criterion",
+	},
+	wiki_factor_safety: {
+		id: "wiki_factor_safety",
+		authors: "Wikipedia contributors",
+		title: "Factor of safety",
+		publisher: "Wikipedia (CC BY-SA 4.0)",
+		url: "https://en.wikipedia.org/wiki/Factor_of_safety",
+	},
 };
