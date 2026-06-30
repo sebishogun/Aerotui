@@ -995,9 +995,6 @@ function AnalysisTab() {
 							{settings().alphaStep}deg)
 						</text>
 					</Show>
-					{/* Fill the space under the table with the airfoil section, so
-					    the data view occupies the whole panel like the plot views. */}
-					<box id="analysis-airfoil-box" flexGrow={1} minHeight={6} />
 				</Show>
 
 				{/* COMPARISON VIEW */}

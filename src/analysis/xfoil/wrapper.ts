@@ -1265,8 +1265,25 @@ export class XfoilWrapper {
 		cmds.push(""); // No save file
 		cmds.push(""); // No dump file
 
-		// Run alpha sequence
-		cmds.push(`ASEQ ${alphaRange.start} ${alphaRange.end} ${alphaRange.step}`);
+		// Sweep OUTWARD from an anchor near alpha=0 rather than starting ASEQ at the
+		// range's lower bound. Starting at a hard alpha (e.g. -5 on a cambered
+		// airfoil) makes XFOIL "halt the sequence" after a few non-converged points
+		// and emit an EMPTY polar — which is why coarse/cambered airfoils produced no
+		// plots. Anchoring near 0 and sweeping up then down lets each point converge
+		// from its already-converged neighbour. (NACA foils converged either way.)
+		const { start, end, step } = alphaRange;
+		const aStep = Math.abs(step) || 1;
+		const anchor =
+			start <= 0 && end >= 0 ? 0 : Math.abs(start) <= Math.abs(end) ? start : end;
+		if (end > anchor) {
+			// Up-sweep: anchor → end (anchor converges first, then each step up).
+			cmds.push(`ASEQ ${anchor} ${end} ${aStep}`);
+		}
+		if (start < anchor) {
+			// Re-initialise the BL, then down-sweep: anchor → start.
+			cmds.push("INIT");
+			cmds.push(`ASEQ ${anchor} ${start} ${-aStep}`);
+		}
 
 		// Disable polar accumulation and print
 		cmds.push("PACC");

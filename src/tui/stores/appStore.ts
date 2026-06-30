@@ -1218,6 +1218,18 @@ export async function runPolarAnalysis(): Promise<void> {
 			);
 		}
 
+		// Any engine can return zero converged points (e.g. XFOIL on a coarse or
+		// strongly-cambered airfoil where the sweep never converges). Surface that
+		// clearly instead of leaving the plot tabs blank with no explanation.
+		if (polar.points.length === 0) {
+			setError(
+				`No converged polar points for ${airfoil.name} (${settings.engine}). ` +
+					"Try a narrower alpha range, ':refine' for finer geometry, or the NeuralFoil engine.",
+			);
+			setStatusMessage(null);
+			return;
+		}
+
 		setCurrentPolar(polar);
 
 		// Calculate convergence stats for status message
