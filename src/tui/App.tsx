@@ -14,10 +14,8 @@ import {
 	onMount,
 	untrack,
 } from "solid-js";
-import { join } from "node:path";
 import type { TabId } from "../core/types";
 import { RE_PRESETS } from "../core/types";
-import { getExportDir } from "../core/paths";
 import { renderSparkline } from "../visualization/ascii-charts";
 import { renderPlotToBuffer } from "../visualization/kitty-airfoil-renderer";
 import { type PlotSpec, polarSpecs } from "../visualization/plot-adapters";
@@ -37,6 +35,7 @@ import { CommandMode } from "./components/CommandMode";
 import { GlobalSearchOverlay } from "./components/GlobalSearchOverlay";
 import { ModelPalette } from "./components/ModelPalette";
 import type { AICliTool } from "../integrations/ai-cli";
+import { ExportOverlay } from "./components/ExportOverlay";
 import { HelpOverlay } from "./components/HelpOverlay";
 import { GuideOverlay } from "./components/GuideOverlay";
 import { KittyPlotImage } from "./components/KittyPlotImage";
@@ -65,8 +64,6 @@ import {
 	cycleFocusRight,
 	deselectPanel,
 	selectFocusedPanel,
-	exportAirfoil,
-	exportPolar,
 	fetchBoundaryLayerData,
 	getDisplayPoints,
 	nextTab,
@@ -1666,7 +1663,7 @@ export function App() {
 			return <SettingsOverlay />;
 		}
 		if (state.exportOpen) {
-			return <ExportDialog />;
+			return <ExportOverlay />;
 		}
 		return null;
 	});
@@ -1710,133 +1707,5 @@ export function App() {
 				/>
 			</Show>
 		</>
-	);
-}
-
-// =============================================================================
-// Export Dialog
-// =============================================================================
-
-function ExportDialog() {
-	const [format, setFormat] = createSignal<"dat" | "csv" | "json" | "polar">("dat");
-	const [exportType, setExportType] = createSignal<"airfoil" | "polar">(
-		"airfoil",
-	);
-
-	useKeyboard((key) => {
-		if (!state.exportOpen) return;
-
-		switch (key.name) {
-			case "escape":
-				closeExport();
-				break;
-			case "1":
-				setFormat("dat");
-				break;
-			case "2":
-				setFormat("csv");
-				break;
-			case "3":
-				setFormat("json");
-				break;
-			case "4":
-				setFormat("polar");
-				break;
-			case "a":
-				setExportType("airfoil");
-				break;
-			case "p":
-				setExportType("polar");
-				break;
-			case "return": {
-				let content: string | null = null;
-				const type = exportType();
-				const fmt = format();
-
-				if (type === "airfoil") {
-					content = exportAirfoil(fmt === "polar" ? "dat" : fmt);
-				} else {
-					content = exportPolar(fmt);
-				}
-
-				if (content) {
-					// Generate filename based on selected airfoil/polar
-					const baseName =
-						state.selectedAirfoil?.name.replace(/\s+/g, "_") ?? "export";
-					let ext: string = fmt;
-					if (type === "polar" && fmt === "polar") ext = "pol";
-					if (type === "airfoil" && fmt === "polar") ext = "dat";
-					// getExportDir() resolves + creates the output folder (configurable
-					// via AEROTUI_OUTPUT_DIR) and we write an absolute path, so it's
-					// always clear where the file landed and it works on every OS.
-					const filePath = join(
-						getExportDir(),
-						`${baseName}_${type}.${ext}`,
-					);
-
-					try {
-						Bun.write(filePath, content);
-						setStatusMessage(`Exported to ${filePath}`);
-					} catch (err) {
-						setStatusMessage(
-							`Export failed: ${err instanceof Error ? err.message : "Unknown error"}`,
-						);
-					}
-					closeExport();
-				}
-				break;
-			}
-		}
-	});
-
-	return (
-		<box
-			position="absolute"
-			top="30%"
-			left="30%"
-			width="40%"
-			height="40%"
-			border
-			borderColor="#00aaff"
-			backgroundColor="#0a0a1a"
-			flexDirection="column"
-			padding={2}
-		>
-			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
-				Export
-			</text>
-			<box height={1} />
-
-			<text fg="#888888">What to export:</text>
-			<text fg={exportType() === "airfoil" ? "#00ff88" : "#666666"}>
-				[a] Airfoil coordinates
-			</text>
-			<text fg={exportType() === "polar" ? "#00ff88" : "#666666"}>
-				[p] Polar data
-			</text>
-			<box height={1} />
-
-			<text fg="#888888">Format:</text>
-			<text fg={format() === "dat" ? "#00ff88" : "#666666"}>
-				[1] .dat (Selig format)
-			</text>
-			<text fg={format() === "csv" ? "#00ff88" : "#666666"}>
-				[2] .csv (spreadsheet)
-			</text>
-			<text fg={format() === "json" ? "#00ff88" : "#666666"}>
-				[3] .json (structured)
-			</text>
-			<text fg={format() === "polar" ? "#00ff88" : "#666666"}>
-				[4] .pol (XFOIL polar)
-			</text>
-
-			<box height={1} />
-			<text fg="#888888">Saving to this folder:</text>
-			<text fg="#00aaff">{getExportDir()}</text>
-			<text fg="#444444">(override with the AEROTUI_OUTPUT_DIR env var)</text>
-
-			<box flexGrow={1} />
-			<text fg="#555555">Enter to export | Esc to cancel</text>
-		</box>
 	);
 }

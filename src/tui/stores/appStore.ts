@@ -1654,6 +1654,14 @@ export function getStoredPolars(): StoredPolar[] {
 }
 
 /**
+ * Absolute path of the vault (workspace) directory polars are persisted under —
+ * surfaced so the export overlay can tell the user where a vault-saved polar lives.
+ */
+export function getVaultDir(): string {
+	return vaultState.workspacePath;
+}
+
+/**
  * Refresh polars from vault
  */
 export function refreshStoredPolars(): void {
