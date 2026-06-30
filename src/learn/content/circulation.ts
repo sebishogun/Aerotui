@@ -57,6 +57,13 @@ export const CIRCULATION: Module = {
 					tone: "insight",
 					text: "This is the quantitative heart of the 'How a Wing Makes Lift' chapter. The streamline-curvature and flow-turning stories explain WHY the top goes faster; circulation is the number that captures it, and Kutta–Joukowski converts it straight into lift.",
 				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "How a Wing Makes Lift — why the top goes faster", moduleId: "how-wings-lift", sectionId: "cambridge" },
+						{ label: "Math Foundations — the complex potential & Joukowsky map", moduleId: "math-foundations", sectionId: "complex-numbers" },
+					],
+				},
 				{ kind: "citation", sources: ["wiki_circulation", "wiki_kutta_joukowski", "anderson_fundamentals"], note: "Circulation and the Kutta–Joukowski theorem (Anderson ch. 3)." },
 			],
 		},

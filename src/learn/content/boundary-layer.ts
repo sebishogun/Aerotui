@@ -257,6 +257,13 @@ export const BOUNDARY_LAYER: Module = {
 						{ label: "MIT OCW 16.100 — viscous flows / BL lectures", url: "https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/pages/lecture-notes/" },
 					],
 				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "How a Wing Makes Lift — the suction that also kills lift", moduleId: "how-wings-lift", sectionId: "reconcile" },
+						{ label: "Steady Flight — the lift curve & CLmax", moduleId: "steady-flight", sectionId: "lift-curve" },
+					],
+				},
 				{ kind: "citation", sources: ["schlichting", "nasa_lift", "drela_flight"], note: "Separation, adverse pressure gradients, and stall." },
 			],
 		},
