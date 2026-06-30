@@ -37,6 +37,7 @@ import {
 	runBatchPolarAnalysis,
 	selectAirfoil,
 	setActiveTab,
+	airfoilLibraryEpoch,
 	setInputMode,
 	setStatusMessage,
 	state,
@@ -107,8 +108,9 @@ export function AirfoilBrowser() {
 		Array.from({ length: visibleItemCount() }, (_, i) => i),
 	);
 
-	// Async load all airfoils from database
-	const [airfoils] = createResource(loadAllAirfoils);
+	// Async load all airfoils from database. Keyed on airfoilLibraryEpoch so saving
+	// a refined/edited airfoil re-queries and it appears in the list immediately.
+	const [airfoils] = createResource(airfoilLibraryEpoch, loadAllAirfoils);
 
 	const isFocused = () => state.focusedPanel === "browser";
 
