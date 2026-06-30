@@ -55,6 +55,21 @@ export const BOUNDARY_LAYER: Module = {
 					unicode: "δ* = ∫ (1 − u/U) dy        θ = ∫ (u/U)(1 − u/U) dy",
 				},
 				{
+					kind: "ascii",
+					diagramId: "blThickness",
+					caption: "The velocity profile u(y) rises from 0 at the wall to U at the edge (δ ≈ 99%). The shaded velocity DEFICIT (U − u) is what the integrals measure: δ* (mass deficit) and θ (momentum deficit, ∝ skin-friction drag).",
+					art: [
+						"   y ^            u = U  (edge, δ)",
+						"     |          /|::::|  <- deficit (U − u): the shaded gap",
+						"     |        /  |::::|     δ* = ∫(1−u/U)dy   (mass)",
+						"     |      /    |::::|     θ  = ∫(u/U)(1−u/U)dy (momentum)",
+						"     |    /      |::::|",
+						"     |  /        |::::|",
+						"   __|/__________|____|___ wall   (u = 0 at the wall)",
+						"        u(y) profile      U",
+					].join("\n"),
+				},
+				{
 					kind: "prose",
 					text: "Their ratio is the shape factor H = δ*/θ — a single number that tells you the health of the layer. Low H (~1.4) is a full, turbulent, attached profile; rising H means the profile is becoming distended and is about to separate. AeroTUI's BL panel colour-codes exactly this H.",
 				},

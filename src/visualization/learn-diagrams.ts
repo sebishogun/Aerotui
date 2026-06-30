@@ -920,6 +920,114 @@ function downwash(w: number, h: number): DiagramBuffer {
 	return { data: buf.data, width: w, height: h };
 }
 
+/** Mach cone: subsonic waves spread; supersonic waves pile into a cone + shock. */
+function machCone(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const half = w / 2;
+	const cy = h * 0.52;
+	const circ = (cx: number, r: number, c: RGB): void => {
+		const segs = 36;
+		for (let i = 0; i < segs; i++) {
+			const a0 = (i / segs) * Math.PI * 2;
+			const a1 = ((i + 1) / segs) * Math.PI * 2;
+			drawLineAA(buf, cx + r * Math.cos(a0), cy + r * Math.sin(a0), cx + r * Math.cos(a1), cy + r * Math.sin(a1), c[0], c[1], c[2], 1.4);
+		}
+	};
+	// LEFT: subsonic — source moved a little; wavefronts still nested, spread out
+	const lcx = half * 0.5;
+	for (let k = 1; k <= 4; k++) circ(lcx - k * half * 0.05, k * Math.min(half, h) * 0.09, COOL);
+	dot(buf, lcx, cy, 4, HOT);
+	label(buf, "SUBSONIC M LT 1", lcx - 56, h * 0.12, GREEN, 3);
+	label(buf, "WAVES SPREAD", lcx - 46, h * 0.86, DIM, 3);
+	// RIGHT: supersonic — source outran its waves; fronts pile into a cone
+	const rcx = half + half * 0.62;
+	for (let k = 1; k <= 4; k++) circ(rcx - k * half * 0.16, k * Math.min(half, h) * 0.09, HOT);
+	dot(buf, rcx, cy, 4, HOT);
+	// the Mach cone (tangent to all the circles), apex at the source
+	const mu = 0.5; // half-angle
+	drawLineAA(buf, rcx, cy, half + half * 0.06, cy - (rcx - (half + half * 0.06)) * Math.tan(mu), ACCENT[0], ACCENT[1], ACCENT[2], 2.2);
+	drawLineAA(buf, rcx, cy, half + half * 0.06, cy + (rcx - (half + half * 0.06)) * Math.tan(mu), ACCENT[0], ACCENT[1], ACCENT[2], 2.2);
+	label(buf, "SUPERSONIC M GT 1", rcx - 70, h * 0.12, HOT, 3);
+	label(buf, "MACH CONE SHOCK", rcx - 60, h * 0.86, ACCENT, 3);
+	label(buf, "SIN MU 1 OVER M", half + half * 0.1, cy - h * 0.28, ACCENT, 3);
+	drawLineAA(buf, half, h * 0.16, half, h * 0.84, 40, 46, 64, 1);
+	label(buf, "WHY SOUND BARRIER  WAVES CANT OUTRUN THE BODY", w * 0.04, h * 0.04, INK, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
+/** Boundary-layer thicknesses: δ (99%), δ* (displacement), θ (momentum). */
+function blThickness(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const ox = w * 0.3;
+	const wallY = h * 0.82;
+	const top = h * 0.2;
+	const Hd = wallY - top;
+	// wall
+	drawLineAA(buf, w * 0.05, wallY, w * 0.95, wallY, 70, 86, 120, 3);
+	label(buf, "WALL", w * 0.06, wallY + 8, DIM, 3);
+	// free-stream reference line (u = U) and the δ edge
+	const Ue = ox + w * 0.34;
+	drawLineAA(buf, Ue, top, Ue, wallY, DIM[0], DIM[1], DIM[2], 1.2);
+	label(buf, "U EDGE", Ue + 6, top + 4, DIM, 3);
+	// the velocity profile u(y): 0 at wall, U at the edge (curved)
+	const prof = (t: number): number => t ** 0.42; // u/U as function of y/δ
+	let prev: [number, number] | null = null;
+	for (let j = 0; j <= 40; j++) {
+		const t = j / 40;
+		const y = wallY - t * Hd;
+		const x = ox + prof(t) * (Ue - ox);
+		const p: [number, number] = [x, y];
+		if (prev) drawLineAA(buf, prev[0], prev[1], p[0], p[1], GREEN[0], GREEN[1], GREEN[2], 2.4);
+		prev = p;
+		// shade the velocity DEFICIT (U − u): the area that defines δ* / θ
+		if (j % 2 === 0) drawLineAA(buf, x, y, Ue, y, 60, 110, 80, 1);
+	}
+	drawLineAA(buf, ox, wallY, ox, top, INK[0], INK[1], INK[2], 1.5);
+	// δ marker (edge of the layer)
+	drawLineAA(buf, ox - 10, top, Ue + 10, top, 80, 90, 110, 1);
+	label(buf, "DELTA 99 PERCENT", w * 0.05, top - 6, INK, 3);
+	label(buf, "U Y PROFILE", ox + w * 0.04, wallY - Hd * 0.5, GREEN, 3);
+	label(buf, "DEFICIT U MINUS U  GIVES DELTA STAR AND THETA", ox - 10, wallY + 8, [120, 200, 140], 3);
+	label(buf, "BOUNDARY LAYER THICKNESSES", w * 0.04, h * 0.04, INK, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
+/** Stagnation point: the flow stops, kinetic energy → pressure (p0 = p∞ + ½ρV²). */
+function stagnation(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const cx = w * 0.62;
+	const cy = h * 0.52;
+	const r = Math.min(w, h) * 0.26;
+	// the blunt body (a half-circle nose facing the flow)
+	const segs = 40;
+	for (let i = 0; i <= segs; i++) {
+		const a = -Math.PI / 2 + (i / segs) * Math.PI; // right half
+		drawLineAA(buf, cx + r * Math.cos(a), cy + r * Math.sin(a) - (i > 0 ? 0 : 0), cx + r * Math.cos(a + Math.PI / segs), cy + r * Math.sin(a + Math.PI / segs), INK[0], INK[1], INK[2], 2.4);
+	}
+	// streamlines approaching and splitting around the nose
+	for (let k = -2; k <= 2; k++) {
+		const yb = cy + k * h * 0.13;
+		const x0 = w * 0.04;
+		const pts: Array<[number, number]> = [];
+		for (let x = x0; x <= cx - r; x += 4) {
+			const d = (x - x0) / (cx - r - x0);
+			const spread = k === 0 ? 0 : Math.sign(k) * d * d * h * 0.13;
+			pts.push([x, yb + spread]);
+		}
+		const col: RGB = k === 0 ? GREEN : COOL;
+		for (let i = 1; i < pts.length; i++) drawLineAA(buf, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], col[0], col[1], col[2], k === 0 ? 2 : 1.4);
+		if (k !== 0) arrow(buf, pts[3][0], pts[3][1], pts[5][0], pts[5][1], col, 1.4);
+	}
+	dot(buf, cx - r, cy, 5, HOT);
+	label(buf, "STAGNATION POINT", cx - r - 20, cy - h * 0.3, HOT, 3);
+	label(buf, "U 0  P MAX", cx - r - 10, cy + h * 0.06, HOT, 3);
+	arrow(buf, w * 0.04, cy - h * 0.3, w * 0.14, cy - h * 0.3, ACCENT, 2);
+	label(buf, "U INFINITY", w * 0.04, cy - h * 0.3 + 10, ACCENT, 3);
+	label(buf, "P0 P INF PLUS HALF RHO U2  DYNAMIC PRESSURE", w * 0.04, h * 0.05, INK, 3);
+	label(buf, "KINETIC ENERGY BECOMES PRESSURE", w * 0.04, h * 0.92, DIM, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
 /** Diagram id → drawing function. The `ascii` block's `diagramId` selects one. */
 export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> = {
 	streamlines,
@@ -943,6 +1051,9 @@ export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> =
 	separation,
 	dragPolar,
 	downwash,
+	machCone,
+	blThickness,
+	stagnation,
 };
 
 export type DiagramId = keyof typeof DIAGRAMS;
