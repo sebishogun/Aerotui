@@ -18,6 +18,7 @@ import { CFD_THEORY } from "./cfd-theory";
 import { PROBLEMS } from "./problems";
 import { WIND_TURBINE } from "./wind-turbine";
 import { GENETIC_OPTIMIZATION } from "./genetic-optimization";
+import { CAD } from "./cad";
 import { XFOIL_MANUAL } from "./xfoil-manual";
 import { NEURALFOIL_MANUAL } from "./neuralfoil-manual";
 import { OPENVSP_MANUAL } from "./openvsp-manual";
@@ -42,6 +43,7 @@ export const COURSE: Course = {
 		// Applied use cases.
 		WIND_TURBINE,
 		GENETIC_OPTIMIZATION,
+		CAD,
 		// Tool manuals.
 		XFOIL_MANUAL,
 		NEURALFOIL_MANUAL,

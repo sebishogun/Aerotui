@@ -231,4 +231,32 @@ export const SOURCES: Record<string, Source> = {
 		publisher: "Wikipedia (CC BY-SA 4.0)",
 		url: "https://en.wikipedia.org/wiki/No_free_lunch_in_search_and_optimization",
 	},
+	freecad: {
+		id: "freecad",
+		authors: "FreeCAD Project",
+		title: "FreeCAD — Your own 3D parametric modeler (LGPL, cross-platform)",
+		publisher: "freecad.org",
+		url: "https://www.freecad.org/",
+	},
+	wiki_step: {
+		id: "wiki_step",
+		authors: "Wikipedia contributors",
+		title: "ISO 10303 (STEP) — Standard for the Exchange of Product model data",
+		publisher: "Wikipedia (CC BY-SA 4.0)",
+		url: "https://en.wikipedia.org/wiki/ISO_10303",
+	},
+	wiki_cad: {
+		id: "wiki_cad",
+		authors: "Wikipedia contributors",
+		title: "Computer-aided design",
+		publisher: "Wikipedia (CC BY-SA 4.0)",
+		url: "https://en.wikipedia.org/wiki/Computer-aided_design",
+	},
+	microsoft_wsl: {
+		id: "microsoft_wsl",
+		authors: "Microsoft",
+		title: "Windows Subsystem for Linux (WSL) documentation",
+		publisher: "Microsoft Learn",
+		url: "https://learn.microsoft.com/windows/wsl/",
+	},
 };
