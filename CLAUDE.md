@@ -383,6 +383,43 @@ useKeyboard((key) => {
 
 ---
 
+## CRITICAL: Responsive Graphics Pattern
+
+**Every in-terminal drawing MUST rescale and redraw when the terminal window is
+resized.** This is a recurring, non-negotiable requirement — a graphic that
+renders at a fixed size, or that doesn't re-measure its host box on resize, goes
+stale: it stays small in a corner, clips, or stops filling the box when the
+window changes. This applies to ALL graphics — kitty/sixel pixel renders, braille
+fallbacks, panel/airfoil previews, polar plots, and the CFD/VSP/FEA viewers.
+
+**When placing ANY graphic, wire BOTH responsiveness paths:**
+
+1. **Host box → painter (box reflow).** The host `<box id=...>` gets
+   `onSizeChange={() => setLayoutTick(v => v + 1)}`, and you pass that `layoutTick`
+   to the painter (`KittyPlotImage`). This catches the box reflowing within a
+   still-sized window.
+2. **Global resize-settled signal.** The painter must also re-measure + re-paint on
+   the `layoutEpoch` signal from `appStore` (fires when a window resize settles).
+   `KittyPlotImage` already tracks it — don't bypass it.
+3. **Size the buffer FROM the measured box.** Compute width/height from the box's
+   placement (`computePreviewPlacement` → `placement.cols/rows`). NEVER hardcode a
+   pixel `width`/`height`.
+4. **In-overlay graphics need `paintOverOverlay`.** The painter otherwise clears
+   whenever any overlay is open (the overlay keyboard-guard's visual twin), so a
+   graphic that lives inside an overlay (PPAR, point editor) must pass
+   `paintOverOverlay`.
+
+**Verify by actually resizing** the window in a real-TUI screenshot (the e2e
+harness / PNG dumps), not just by opening the view once. Keep every graphic
+dual-protocol (kitty AND sixel) — route paints through `rgbaToPositionedGraphics`.
+
+`KittyPlotImage` (`src/tui/components/KittyPlotImage.tsx`) is the reference
+implementation: it tracks `layoutTick` + `layoutEpoch`, measures the host box every
+paint, sizes the buffer from `placement`, and supports `renderBuffer` (custom
+per-box render) + `paintOverOverlay`.
+
+---
+
 ## Running
 
 ```bash
