@@ -136,6 +136,7 @@ export const HOW_WINGS_LIFT: Module = {
 						"            free stream  ──▶                          curved streamlines",
 						"                                                       need a pressure gradient",
 					].join("\n"),
+					diagramId: "streamlines",
 					caption: "Curved streamlines ⇒ pressure gradients ⇒ suction on top, higher pressure below ⇒ lift. Tighter spacing over the top = faster flow = lower pressure (Bernoulli, used correctly because the outer flow is irrotational).",
 				},
 				{

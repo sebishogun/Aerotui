@@ -16,7 +16,10 @@ import { COURSE } from "../../learn/content";
 import { searchCourse, type SearchHit } from "../../learn/search";
 import { copyToClipboard } from "../../learn/clipboard";
 import type { Block, Module, Section, Source, Tone } from "../../learn/types";
-import { closeLearn, setStatusMessage, state } from "../stores/appStore";
+import { DIAGRAMS } from "../../visualization/learn-diagrams";
+import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
+import { closeLearn, displayState, setStatusMessage, state } from "../stores/appStore";
+import { KittyPlotImage } from "./KittyPlotImage";
 
 // Flat, addressable list of sections for linear j/k navigation.
 interface FlatEntry {
@@ -217,9 +220,25 @@ export function LearnOverlay() {
 	const [searching, setSearching] = createSignal(false);
 	const [query, setQuery] = createSignal("");
 	const [hitSel, setHitSel] = createSignal(0);
+	const [diagramOpen, setDiagramOpen] = createSignal(false);
+	const [diagramSel, setDiagramSel] = createSignal(0);
+	const [diagramTick, setDiagramTick] = createSignal(0);
 
 	const entry = createMemo(() => FLAT[Math.max(0, Math.min(FLAT.length - 1, cursor()))]);
 	const codeBlocks = createMemo(() => entry().section.blocks.filter((b) => b.kind === "code"));
+	// ASCII blocks that also have a real kitty/sixel drawing.
+	const sectionDiagrams = createMemo(() =>
+		entry().section.blocks.filter(
+			(b): b is Extract<Block, { kind: "ascii" }> =>
+				b.kind === "ascii" && !!b.diagramId && b.diagramId in DIAGRAMS,
+		),
+	);
+	const graphicsOK = (): boolean =>
+		displayState.mode === "graphics" && (getProtocol() === "kitty" || getProtocol() === "sixel");
+	const activeDiagram = createMemo(() => {
+		const ds = sectionDiagrams();
+		return ds.length ? ds[Math.min(diagramSel(), ds.length - 1)] : null;
+	});
 	const cited = createMemo(() => {
 		const ids = new Set<string>();
 		for (const b of entry().section.blocks) if (b.kind === "citation") for (const s of b.sources) ids.add(s);
@@ -264,6 +283,17 @@ export function LearnOverlay() {
 	useKeyboard((key) => {
 		if (!state.learnOpen) return;
 
+		// Fullscreen diagram viewer captures keys while open.
+		if (diagramOpen()) {
+			if (key.name === "escape" || key.name === "d" || key.name === "q") return setDiagramOpen(false);
+			const n = sectionDiagrams().length;
+			if (key.name === "right" || key.name === "l" || key.name === "down" || key.name === "j")
+				return setDiagramSel((i) => (n ? (i + 1) % n : 0));
+			if (key.name === "left" || key.name === "h" || key.name === "up" || key.name === "k")
+				return setDiagramSel((i) => (n ? (i - 1 + n) % n : 0));
+			return;
+		}
+
 		if (searching()) {
 			if (key.name === "escape") return setSearching(false);
 			if (key.name === "return") {
@@ -305,6 +335,14 @@ export function LearnOverlay() {
 			case "y":
 				void copyFocusedCode();
 				return;
+			case "d":
+				if (sectionDiagrams().length) {
+					setDiagramSel(0);
+					setDiagramOpen(true);
+				} else {
+					setStatusMessage("No diagram in this section");
+				}
+				return;
 		}
 		// Symbol keys arrive primarily via key.name in OpenTUI (key.sequence is a
 		// less reliable fallback) — check both.
@@ -337,13 +375,16 @@ export function LearnOverlay() {
 				<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
 					📚 Learn — {COURSE.title}
 				</text>
-				<box flexGrow={1} />
+				<Show when={sectionDiagrams().length > 0}>
+					<text fg="#00ff88">  ◆ d: diagram</text>
+				</Show>
 				<box flexGrow={1} />
 				<text fg="#666666">
 					j/k section · [ ] module · Tab code · y copy · / search · Esc close
 				</text>
 			</box>
 
+			<Show when={!diagramOpen()}>
 			<box flexGrow={1} flexDirection="row" borderColor="#222a3a" border={["top"]}>
 				{/* Left: nav OR search results */}
 				<box width={32} flexDirection="column" paddingLeft={1} paddingRight={1} borderColor="#222a3a" border={["right"]}>
@@ -451,6 +492,66 @@ export function LearnOverlay() {
 					</Show>
 				</box>
 			</box>
+			</Show>
+
+			{/* Fullscreen diagram viewer — real kitty/sixel line drawing, ASCII fallback. */}
+			<Show when={diagramOpen()}>
+				<box
+					position="absolute"
+					top={1}
+					left={1}
+					right={1}
+					bottom={1}
+					zIndex={400}
+					border
+					borderColor="#00ff88"
+					backgroundColor="#060610"
+					flexDirection="column"
+					padding={1}
+				>
+					<box height={1} flexDirection="row">
+						<text fg="#00ff88" attributes={TextAttributes.BOLD}>
+							◆ {activeDiagram()?.caption ?? "Diagram"}
+						</text>
+						<box flexGrow={1} />
+						<text fg="#666666">
+							{diagramSel() + 1}/{sectionDiagrams().length} · ←/→ cycle · Esc/d close
+						</text>
+					</box>
+					<Show
+						when={graphicsOK()}
+						fallback={
+							<box flexDirection="column" flexGrow={1}>
+								<For each={(activeDiagram()?.art ?? "").split("\n")}>
+									{(line) => <text fg="#9fd0ff">{line || " "}</text>}
+								</For>
+								<box height={1} />
+								<text fg="#777777">(text fallback — terminal has no kitty/sixel graphics)</text>
+							</box>
+						}
+					>
+						<box
+							id="learn-diagram-box"
+							flexGrow={1}
+							onSizeChange={() => setDiagramTick((v) => v + 1)}
+						/>
+					</Show>
+				</box>
+			</Show>
+
+			<KittyPlotImage
+				spec={() => null}
+				renderBuffer={(w, h) => {
+					const d = activeDiagram();
+					const draw = d?.diagramId ? DIAGRAMS[d.diagramId] : undefined;
+					return draw ? draw(w, h) : { data: new Uint8ClampedArray(w * h * 4), width: w, height: h };
+				}}
+				boxId="learn-diagram-box"
+				imageId={4380}
+				active={() => state.learnOpen && diagramOpen() && graphicsOK()}
+				paintOverOverlay
+				layoutTick={diagramTick}
+			/>
 		</box>
 	);
 }

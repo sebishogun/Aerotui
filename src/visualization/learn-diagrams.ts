@@ -1,0 +1,228 @@
+/**
+ * Learn-tab diagrams — real anti-aliased line drawings (kitty/sixel), with the
+ * ASCII art in the content as the always-available fallback.
+ *
+ * Each diagram is a pure function (width, height) → RGBA buffer, drawn with the
+ * shared PixelBuffer + drawLineAA + drawText primitives. They are proper labeled
+ * VECTOR FIELDS (arrows showing the flow), not just a few lines. Returned in the
+ * { data, width, height } shape KittyPlotImage's `renderBuffer` expects, so they
+ * paint dual-protocol + responsively.
+ */
+
+import { generateNACA4 } from "../core/airfoil";
+import { PixelBuffer, drawLineAA, drawText } from "./kitty-airfoil-renderer";
+
+export interface DiagramBuffer {
+	data: Uint8ClampedArray;
+	width: number;
+	height: number;
+}
+
+type RGB = [number, number, number];
+const BG: RGB = [10, 10, 26];
+const INK: RGB = [205, 214, 230];
+const ACCENT: RGB = [0, 208, 255];
+const HOT: RGB = [255, 120, 80];
+const COOL: RGB = [120, 180, 255];
+const GREEN: RGB = [90, 255, 150];
+const DIM: RGB = [120, 130, 150];
+
+/** Arrow = shaft + two head barbs. Pixel coordinates. */
+function arrow(buf: PixelBuffer, x0: number, y0: number, x1: number, y1: number, [r, g, b]: RGB, th = 2): void {
+	drawLineAA(buf, x0, y0, x1, y1, r, g, b, th);
+	const ang = Math.atan2(y1 - y0, x1 - x0);
+	const head = Math.max(5, th * 3.2);
+	for (const s of [2.7, -2.7]) {
+		drawLineAA(buf, x1, y1, x1 - head * Math.cos(ang + s), y1 - head * Math.sin(ang + s), r, g, b, th);
+	}
+}
+
+/** Label using the shared 3x5 bitmap font (A–Z, digits). `s` = pixel scale. */
+function label(buf: PixelBuffer, text: string, x: number, y: number, c: RGB, s = 3): void {
+	drawText(buf, text.toUpperCase(), x, y, s, c[0], c[1], c[2]);
+}
+
+function newBuf(w: number, h: number): PixelBuffer {
+	const buf = new PixelBuffer(w, h);
+	buf.fill(...BG);
+	return buf;
+}
+
+/** Streamlines over a lifting airfoil — with flow-direction arrows + labels. */
+function streamlines(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const cx = w * 0.5;
+	const cy = h * 0.54;
+	const chord = w * 0.42;
+
+	const coords = generateNACA4("2412").coordinates!;
+	const aoa = -0.12;
+	const tx = (x: number, y: number): [number, number] => {
+		const xr = (x - 0.5) * chord;
+		const yr = -y * chord;
+		return [cx + xr * Math.cos(aoa) - yr * Math.sin(aoa), cy + xr * Math.sin(aoa) + yr * Math.cos(aoa)];
+	};
+	for (let i = 0; i < coords.x.length - 1; i++) {
+		const [ax, ay] = tx(coords.x[i], coords.y[i]);
+		const [bx, by] = tx(coords.x[i + 1], coords.y[i + 1]);
+		drawLineAA(buf, ax, ay, bx, by, ...INK, 2.4);
+	}
+
+	const x0 = cx - chord * 1.0;
+	const x1 = cx + chord * 1.2;
+	const bump = (px: number, above: boolean, gap: number): number => {
+		const t = (px - (cx - chord / 2)) / chord;
+		if (t < -0.3 || t > 1.3) return 0;
+		const env = Math.exp(-((t - 0.35) ** 2) / 0.12);
+		const strength = (above ? 1 : 0.5) * Math.exp(-gap / (h * 0.18));
+		return env * strength * (above ? -1 : 1) * h * 0.17;
+	};
+	const rows = 8;
+	for (let k = 1; k <= rows; k++) {
+		for (const above of [true, false]) {
+			const gap = (k / rows) * h * 0.46;
+			const yb = cy + (above ? -gap : gap);
+			const col: RGB = above ? COOL : INK;
+			const pts: Array<[number, number]> = [];
+			for (let px = x0; px <= x1; px += 4) pts.push([px, yb + bump(px, above, gap)]);
+			for (let i = 1; i < pts.length; i++) {
+				drawLineAA(buf, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], col[0], col[1], col[2], above && k <= 2 ? 1.8 : 1.2);
+			}
+			// flow-direction arrowheads along the streamline (left → right)
+			for (const frac of [0.18, 0.86]) {
+				const j = Math.floor(frac * (pts.length - 1));
+				if (j > 1) arrow(buf, pts[j - 1][0], pts[j - 1][1], pts[j][0], pts[j][1], col, 1.6);
+			}
+		}
+	}
+
+	const [lx, ly] = tx(0.25, 0);
+	arrow(buf, lx, ly, lx, ly - h * 0.3, GREEN, 3);
+	label(buf, "LIFT", lx + 8, ly - h * 0.3, GREEN, 3);
+	arrow(buf, w * 0.03, cy, w * 0.12, cy, ACCENT, 2);
+	label(buf, "FLOW", w * 0.03, cy + 10, ACCENT, 3);
+	label(buf, "FAST LOW P", cx - 40, cy - h * 0.34, COOL, 3);
+	label(buf, "SLOW HIGH P", cx - 40, cy + h * 0.36, DIM, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
+/** Gradient ∇φ: a scalar field (graded background) + a field of uphill arrows. */
+function gradient(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	// Scalar field φ: brighter toward the top ("high"). Draw graded bands.
+	const bands = 40;
+	for (let i = 0; i < bands; i++) {
+		const y0 = (h * i) / bands;
+		const v = 18 + (1 - i / bands) * 70; // brighter up top
+		for (let y = Math.floor(y0); y < (h * (i + 1)) / bands; y++) {
+			for (let x = 0; x < w; x++) buf.blendPixel(x, y, v, v, v + 14, 255);
+		}
+	}
+	// Gradient vector field: every arrow points UP the slope (toward high φ).
+	const nx = 7;
+	const ny = 4;
+	for (let i = 0; i < nx; i++) {
+		for (let j = 0; j < ny; j++) {
+			const x = (w * (i + 0.5)) / nx;
+			const y = (h * (j + 0.7)) / ny;
+			const len = h * 0.13;
+			arrow(buf, x, y, x, y - len, ACCENT, 2);
+		}
+	}
+	label(buf, "HIGH PHI", 8, 6, INK, 3);
+	label(buf, "LOW PHI", 8, h - 22, DIM, 3);
+	label(buf, "GRAD PHI", w - 96, 6, ACCENT, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
+/** Divergence: three labelled cells — source (out), sink (in), through (∇·u=0). */
+function divergence(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const cellW = w / 3;
+	const cy = h * 0.52;
+	const L = Math.min(cellW, h) * 0.3;
+	const dirs: Array<[number, number]> = [
+		[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7],
+	];
+	for (let c = 0; c < 3; c++) {
+		const cx = cellW * (c + 0.5);
+		if (c === 0) {
+			for (const [dx, dy] of dirs) arrow(buf, cx, cy, cx + dx * L, cy + dy * L, HOT, 2);
+			label(buf, "SOURCE", cx - 36, h - 26, HOT, 3);
+			label(buf, "DIV GT 0", cx - 40, 8, HOT, 3);
+		} else if (c === 1) {
+			for (const [dx, dy] of dirs) arrow(buf, cx + dx * L, cy + dy * L, cx, cy, COOL, 2);
+			label(buf, "SINK", cx - 24, h - 26, COOL, 3);
+			label(buf, "DIV LT 0", cx - 40, 8, COOL, 3);
+		} else {
+			for (let i = -1; i <= 1; i++) arrow(buf, cx - L, cy + i * L * 0.6, cx + L, cy + i * L * 0.6, GREEN, 2);
+			label(buf, "THROUGH", cx - 44, h - 26, GREEN, 3);
+			label(buf, "DIV 0", cx - 28, 8, GREEN, 3);
+		}
+		if (c < 2) drawLineAA(buf, cellW * (c + 1), 0, cellW * (c + 1), h, 40, 46, 64, 1);
+	}
+	return { data: buf.data, width: w, height: h };
+}
+
+/** Curl: a uniform field (∇×u=0) vs a vortex (∇×u≠0), labelled. */
+function curl(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const half = w / 2;
+	for (let i = 0; i < 5; i++) {
+		const y = (h * (i + 0.6)) / 6;
+		arrow(buf, half * 0.16, y, half * 0.82, y, INK, 2);
+	}
+	label(buf, "NO SPIN", half * 0.2, h - 26, DIM, 3);
+	label(buf, "CURL 0", half * 0.2, 8, INK, 3);
+
+	const cx = half + half * 0.5;
+	const cy = h * 0.5;
+	for (const R of [Math.min(half, h) * 0.34, Math.min(half, h) * 0.2]) {
+		const segs = 18;
+		for (let i = 0; i < segs; i++) {
+			const a0 = (i / segs) * Math.PI * 2;
+			const a1 = ((i + 1) / segs) * Math.PI * 2;
+			drawLineAA(buf, cx + R * Math.cos(a0), cy + R * Math.sin(a0), cx + R * Math.cos(a1), cy + R * Math.sin(a1), ACCENT[0], ACCENT[1], ACCENT[2], 2);
+		}
+		// tangential arrowheads (counter-clockwise) at a few stations
+		for (const at of [0.2, Math.PI * 0.7, Math.PI * 1.3]) {
+			const ax = cx + R * Math.cos(at), ay = cy + R * Math.sin(at);
+			const tx = cx + R * Math.cos(at + 0.18), ty = cy + R * Math.sin(at + 0.18);
+			arrow(buf, ax, ay, tx, ty, ACCENT, 2);
+		}
+	}
+	label(buf, "VORTEX", cx - 36, h - 26, ACCENT, 3);
+	label(buf, "CURL NE 0", cx - 48, 8, ACCENT, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
+/** The four forces on an aircraft in steady flight, labelled. */
+function forces(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const cx = w * 0.5;
+	const cy = h * 0.52;
+	drawLineAA(buf, cx - w * 0.16, cy, cx + w * 0.18, cy, ...INK, 3);
+	drawLineAA(buf, cx - w * 0.05, cy - h * 0.13, cx + w * 0.07, cy + h * 0.13, ...INK, 3);
+	drawLineAA(buf, cx + w * 0.13, cy - h * 0.1, cx + w * 0.2, cy + h * 0.03, ...INK, 2);
+	const Lp = Math.min(w, h) * 0.3;
+	arrow(buf, cx, cy, cx, cy - Lp, GREEN, 3);
+	label(buf, "LIFT", cx + 8, cy - Lp, GREEN, 3);
+	arrow(buf, cx, cy, cx, cy + Lp, HOT, 3);
+	label(buf, "WEIGHT", cx + 8, cy + Lp - 10, HOT, 3);
+	arrow(buf, cx, cy, cx + Lp, cy, ACCENT, 3);
+	label(buf, "THRUST", cx + Lp - 60, cy - 18, ACCENT, 3);
+	arrow(buf, cx, cy, cx - Lp, cy, COOL, 3);
+	label(buf, "DRAG", cx - Lp + 6, cy - 18, COOL, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
+/** Diagram id → drawing function. The `ascii` block's `diagramId` selects one. */
+export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> = {
+	streamlines,
+	gradient,
+	divergence,
+	curl,
+	forces,
+};
+
+export type DiagramId = keyof typeof DIAGRAMS;
