@@ -313,6 +313,50 @@ function rk4(w: number, h: number): DiagramBuffer {
 	return { data: buf.data, width: w, height: h };
 }
 
+/** Transonic flow: a supersonic pocket over the airfoil terminated by a shock. */
+function transonic(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const cx = w * 0.5;
+	const cy = h * 0.6;
+	const chord = w * 0.5;
+
+	const coords = generateNACA4("0012").coordinates!;
+	const tx = (x: number, y: number): [number, number] => [cx + (x - 0.5) * chord, cy - y * chord];
+	for (let i = 0; i < coords.x.length - 1; i++) {
+		const [ax, ay] = tx(coords.x[i], coords.y[i]);
+		const [bx, by] = tx(coords.x[i + 1], coords.y[i + 1]);
+		drawLineAA(buf, ax, ay, bx, by, ...INK, 2.4);
+	}
+	// free-stream arrows (high subsonic)
+	for (let i = 0; i < 3; i++) {
+		const y = cy - h * 0.34 + i * h * 0.12;
+		arrow(buf, w * 0.04, y, w * 0.13, y, COOL, 2);
+	}
+	label(buf, "M LT 1", w * 0.04, cy - h * 0.42, COOL, 3);
+
+	// supersonic pocket boundary over the forward upper surface (sonic line)
+	const pocket: Array<[number, number]> = [];
+	for (let t = 0.04; t <= 0.6; t += 0.02) {
+		const [sxp] = tx(t, 0);
+		const surfY = tx(t, coords.y[Math.round(t * (coords.x.length / 2))] ?? 0.04)[1];
+		const lift = h * 0.16 * Math.sin((t / 0.6) * Math.PI);
+		pocket.push([sxp, surfY - 6 - lift]);
+	}
+	for (let i = 1; i < pocket.length; i++)
+		drawLineAA(buf, pocket[i - 1][0], pocket[i - 1][1], pocket[i][0], pocket[i][1], 200, 200, 110, 1.6);
+	label(buf, "M GT 1", cx - chord * 0.18, cy - h * 0.2, [220, 220, 110], 3);
+	label(buf, "SONIC LINE", cx - chord * 0.4, cy - h * 0.3, DIM, 3);
+
+	// the terminating shock (bold near-vertical line at the back of the pocket)
+	const shockX = pocket[pocket.length - 1][0];
+	const shockTopY = pocket[pocket.length - 1][1];
+	const [, surfAtShock] = tx(0.6, 0.04);
+	drawLineAA(buf, shockX, shockTopY, shockX + 6, surfAtShock - 2, HOT[0], HOT[1], HOT[2], 3);
+	label(buf, "SHOCK", shockX + 8, shockTopY, HOT, 3);
+	label(buf, "TRANSONIC FLOW", w * 0.04, h * 0.04, INK, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
 /** Diagram id → drawing function. The `ascii` block's `diagramId` selects one. */
 export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> = {
 	streamlines,
@@ -322,6 +366,7 @@ export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> =
 	forces,
 	boundaryLayer,
 	rk4,
+	transonic,
 };
 
 export type DiagramId = keyof typeof DIAGRAMS;

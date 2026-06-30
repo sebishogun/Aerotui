@@ -13,6 +13,7 @@ import { GOVERNING_EQUATIONS } from "./governing-equations";
 import { HOW_WINGS_LIFT } from "./how-wings-lift";
 import { BOUNDARY_LAYER } from "./boundary-layer";
 import { NUMERICAL_METHODS } from "./numerical-methods";
+import { COMPRESSIBILITY } from "./compressibility";
 import { XFOIL_MANUAL } from "./xfoil-manual";
 import { NEURALFOIL_MANUAL } from "./neuralfoil-manual";
 import { OPENVSP_MANUAL } from "./openvsp-manual";
@@ -29,6 +30,7 @@ export const COURSE: Course = {
 		HOW_WINGS_LIFT,
 		BOUNDARY_LAYER,
 		NUMERICAL_METHODS,
+		COMPRESSIBILITY,
 		// Tool manuals.
 		XFOIL_MANUAL,
 		NEURALFOIL_MANUAL,
