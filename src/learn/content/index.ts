@@ -16,6 +16,7 @@ import { NUMERICAL_METHODS } from "./numerical-methods";
 import { COMPRESSIBILITY } from "./compressibility";
 import { CFD_THEORY } from "./cfd-theory";
 import { PROBLEMS } from "./problems";
+import { WIND_TURBINE } from "./wind-turbine";
 import { XFOIL_MANUAL } from "./xfoil-manual";
 import { NEURALFOIL_MANUAL } from "./neuralfoil-manual";
 import { OPENVSP_MANUAL } from "./openvsp-manual";
@@ -37,6 +38,8 @@ export const COURSE: Course = {
 		CFD_THEORY,
 		// Practice.
 		PROBLEMS,
+		// Applied use cases.
+		WIND_TURBINE,
 		// Tool manuals.
 		XFOIL_MANUAL,
 		NEURALFOIL_MANUAL,

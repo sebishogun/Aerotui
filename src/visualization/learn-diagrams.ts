@@ -401,6 +401,58 @@ function mesh(w: number, h: number): DiagramBuffer {
 	return { data: buf.data, width: w, height: h };
 }
 
+/** Blade-element velocity triangle: how a turbine/propeller blade section sees the wind. */
+function bem(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const ox = w * 0.3;
+	const oy = h * 0.4;
+	const Sx = Math.min(w * 0.46, h * 0.8);
+	const Sy = Sx * 0.55;
+	const tipx = ox + Sx;
+	const tipy = oy + Sy;
+	const phi = Math.atan2(Sy, Sx); // inflow angle of W below the rotor plane
+
+	// 1) axial free-stream component U(1−a) through the disc: →
+	arrow(buf, ox, oy, tipx, oy, COOL, 2.4);
+	label(buf, "U AXIAL", ox + Sx * 0.26, oy - 22, COOL, 3);
+	// 2) tangential component Ω r (1+a′) from blade spin: ↓
+	arrow(buf, ox, oy, ox, tipy, ACCENT, 2.4);
+	label(buf, "OMEGA R", ox - 80, oy + Sy * 0.42, ACCENT, 3);
+	// 3) resultant relative wind W — what the section actually feels (white hypotenuse)
+	arrow(buf, ox, oy, tipx, tipy, INK, 3);
+	label(buf, "W", tipx + 10, tipy - 4, INK, 4);
+	label(buf, "REL WIND", tipx - 6, tipy + 18, INK, 3);
+
+	// the blade chord, pitched above W by the angle of attack α
+	const alpha = 0.26;
+	const beta = phi - alpha; // chord sits above W (shallower angle)
+	const len = Sx * 0.72;
+	const back = 0.22; // a little leading-edge overhang behind O
+	const lex = ox - Math.cos(beta) * len * back;
+	const ley = oy - Math.sin(beta) * len * back;
+	const tex = ox + Math.cos(beta) * len * (1 - back);
+	const tey = oy + Math.sin(beta) * len * (1 - back);
+	drawLineAA(buf, lex, ley, tex, tey, DIM[0], DIM[1], DIM[2], 3);
+	// leading-edge nub so the chord reads as a blade section
+	for (let r = -2; r <= 2; r++) buf.blendPixel(Math.round(lex), Math.round(ley) + r, INK[0], INK[1], INK[2], 255);
+	label(buf, "CHORD", lex - 58, ley - 2, DIM, 3);
+	// angle of attack α — the wedge between the chord and W, marked near O
+	label(buf, "ALPHA", ox + Sx * 0.16, oy + Sy * 0.14, [225, 225, 120], 3);
+
+	// forces at the aerodynamic centre (≈¼ chord): L ⟂ W, D ∥ W
+	const acx = ox + Math.cos(beta) * len * 0.28;
+	const acy = oy + Math.sin(beta) * len * 0.28;
+	const fL = Sx * 0.34;
+	const fD = Sx * 0.24;
+	arrow(buf, acx, acy, acx - Math.sin(phi) * fL, acy - Math.cos(phi) * fL, GREEN, 2.4);
+	label(buf, "LIFT", acx - Math.sin(phi) * fL - 30, acy - Math.cos(phi) * fL - 16, GREEN, 3);
+	arrow(buf, acx, acy, acx + Math.cos(phi) * fD, acy + Math.sin(phi) * fD, HOT, 2.2);
+	label(buf, "DRAG", acx + Math.cos(phi) * fD + 8, acy + Math.sin(phi) * fD + 6, HOT, 3);
+
+	label(buf, "BLADE ELEMENT", w * 0.04, h * 0.05, INK, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
 /** Diagram id → drawing function. The `ascii` block's `diagramId` selects one. */
 export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> = {
 	streamlines,
@@ -412,6 +464,7 @@ export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> =
 	rk4,
 	transonic,
 	mesh,
+	bem,
 };
 
 export type DiagramId = keyof typeof DIAGRAMS;
