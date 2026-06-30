@@ -32,7 +32,7 @@ describe("DIAGRAMS", () => {
 
 	test("ids match the diagramIds used in content", () => {
 		expect(Object.keys(DIAGRAMS).sort()).toEqual(
-			["bem", "boundaryLayer", "curl", "curvature", "divergence", "forces", "ga", "gradient", "mesh", "rk4", "saddle", "streamlines", "transonic", "unitCircle"],
+			["bem", "boundaryLayer", "curl", "curvature", "divergence", "flightForces", "forces", "ga", "glide", "gradient", "mesh", "rk4", "saddle", "streamlines", "transonic", "unitCircle"],
 		);
 	});
 });

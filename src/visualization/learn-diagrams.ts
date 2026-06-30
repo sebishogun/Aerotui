@@ -626,6 +626,69 @@ function saddle(w: number, h: number): DiagramBuffer {
 	return { data: buf.data, width: w, height: h };
 }
 
+/** The four forces in steady level flight: lift = weight, thrust = drag. */
+function flightForces(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const cx = w * 0.5;
+	const cy = h * 0.52;
+	const S = Math.min(w, h) * 0.32;
+	// a minimal side-view aircraft at the centre of gravity
+	drawLineAA(buf, cx - S * 0.75, cy, cx + S * 0.85, cy, INK[0], INK[1], INK[2], 3); // fuselage
+	drawLineAA(buf, cx + S * 0.7, cy, cx + S * 0.85, cy - S * 0.07, INK[0], INK[1], INK[2], 2); // nose
+	drawLineAA(buf, cx - S * 0.1, cy - S * 0.16, cx + S * 0.18, cy + S * 0.16, INK[0], INK[1], INK[2], 2.4); // wing
+	drawLineAA(buf, cx - S * 0.65, cy - S * 0.16, cx - S * 0.5, cy, INK[0], INK[1], INK[2], 2); // tail
+	// the four forces from the CG
+	arrow(buf, cx, cy, cx, cy - S, GREEN, 3.2);
+	label(buf, "LIFT", cx + 8, cy - S, GREEN, 3);
+	arrow(buf, cx, cy, cx, cy + S, HOT, 3.2);
+	label(buf, "WEIGHT", cx + 8, cy + S - 12, HOT, 3);
+	arrow(buf, cx, cy, cx + S * 1.25, cy, ACCENT, 3.2);
+	label(buf, "THRUST", cx + S * 0.55, cy - 16, ACCENT, 3);
+	arrow(buf, cx, cy, cx - S * 1.25, cy, COOL, 3.2);
+	label(buf, "DRAG", cx - S * 1.15, cy - 16, COOL, 3);
+	label(buf, "STEADY LEVEL FLIGHT", w * 0.04, h * 0.05, INK, 3);
+	label(buf, "LIFT BALANCES WEIGHT    THRUST BALANCES DRAG", w * 0.04, h * 0.92, DIM, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
+/** Gliding flight: glide ratio = L/D = horizontal range / height lost = 1/tan γ. */
+function glide(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const x0 = w * 0.14;
+	const y0 = h * 0.2;
+	const x1 = w * 0.84;
+	const y1 = h * 0.74;
+	const ang = Math.atan2(y1 - y0, x1 - x0);
+	// the right triangle: horizontal range (bottom) + height lost (left)
+	drawLineAA(buf, x0, y1, x1, y1, DIM[0], DIM[1], DIM[2], 1.6);
+	drawLineAA(buf, x0, y0, x0, y1, DIM[0], DIM[1], DIM[2], 1.6);
+	label(buf, "RANGE", (x0 + x1) / 2 - 20, y1 + 6, DIM, 3);
+	label(buf, "HEIGHT", x0 - 58, (y0 + y1) / 2, DIM, 3);
+	// the flight path (hypotenuse), descending
+	arrow(buf, x0, y0, x1, y1, INK, 3);
+	label(buf, "FLIGHT PATH", (x0 + x1) / 2 - 6, (y0 + y1) / 2 + 10, INK, 3);
+	// glide-angle arc at the top corner
+	for (let i = 0; i <= 16; i++) {
+		const a = (i / 16) * ang;
+		const rr = Math.min(w, h) * 0.13;
+		buf.blendPixel(Math.round(x0 + rr * Math.cos(a)), Math.round(y0 + rr * Math.sin(a)), 225, 225, 120, 255);
+	}
+	label(buf, "GAMMA", x0 + 30, y0 + 14, [225, 225, 120], 3);
+	// forces on the glider at mid-path
+	const mx = (x0 + x1) / 2;
+	const my = (y0 + y1) / 2;
+	const F = Math.min(w, h) * 0.26;
+	dot(buf, mx, my, 4, HOT);
+	arrow(buf, mx, my, mx + Math.sin(ang) * F, my - Math.cos(ang) * F, GREEN, 2.4); // lift ⟂ path (upper side)
+	label(buf, "LIFT", mx + Math.sin(ang) * F - 30, my - Math.cos(ang) * F - 14, GREEN, 3);
+	arrow(buf, mx, my, mx - Math.cos(ang) * F * 0.7, my - Math.sin(ang) * F * 0.7, COOL, 2.2); // drag ∥ path, backward
+	label(buf, "DRAG", mx - Math.cos(ang) * F * 0.7 - 28, my - Math.sin(ang) * F * 0.7, COOL, 3);
+	arrow(buf, mx, my, mx, my + F * 0.8, HOT, 2.2); // weight down
+	label(buf, "WEIGHT", mx + 6, my + F * 0.8 - 10, HOT, 3);
+	label(buf, "GLIDE RATIO  L OVER D  RANGE OVER HEIGHT  1 OVER TAN GAMMA", w * 0.04, h * 0.05, INK, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
 /** Diagram id → drawing function. The `ascii` block's `diagramId` selects one. */
 export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> = {
 	streamlines,
@@ -642,6 +705,8 @@ export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> =
 	unitCircle,
 	curvature,
 	saddle,
+	flightForces,
+	glide,
 };
 
 export type DiagramId = keyof typeof DIAGRAMS;

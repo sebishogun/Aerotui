@@ -371,4 +371,18 @@ export const SOURCES: Record<string, Source> = {
 		publisher: "Wikipedia (CC BY-SA 4.0)",
 		url: "https://en.wikipedia.org/wiki/Matrix_(mathematics)",
 	},
+	nasa_drag: {
+		id: "nasa_drag",
+		authors: "NASA Glenn Research Center",
+		title: "Beginner's Guide to Aeronautics — Drag Equation",
+		publisher: "NASA GRC",
+		url: "https://www.grc.nasa.gov/www/k-12/airplane/drageq.html",
+	},
+	nasa_lift_eq: {
+		id: "nasa_lift_eq",
+		authors: "NASA Glenn Research Center",
+		title: "Beginner's Guide to Aeronautics — Lift Equation",
+		publisher: "NASA GRC",
+		url: "https://www.grc.nasa.gov/www/k-12/airplane/lifteq.html",
+	},
 };
