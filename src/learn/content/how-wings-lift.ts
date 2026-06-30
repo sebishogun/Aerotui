@@ -140,6 +140,13 @@ export const HOW_WINGS_LIFT: Module = {
 					caption: "Curved streamlines ⇒ pressure gradients ⇒ suction on top, higher pressure below ⇒ lift. Tighter spacing over the top = faster flow = lower pressure (Bernoulli, used correctly because the outer flow is irrotational).",
 				},
 				{
+					kind: "image",
+					asset: "naca0012-streamlines-belisle-pd.png",
+					alt: "Potential-flow streamlines around a NACA 0012 airfoil at 11 degrees angle of attack — the flow is turned and the streamlines crowd over the upper surface.",
+					caption: "Potential-flow streamlines around a NACA 0012 at 11° AoA — the flow is turned, streamlines bunch over the top.",
+					credit: "© Michael Belisle — public domain (Wikimedia Commons).",
+				},
+				{
 					kind: "prose",
 					text: "Where does the speed-up (and hence Bernoulli's low pressure) come from quantitatively? Circulation. Define the circulation Γ as the line integral of velocity around the airfoil; the Kutta–Joukowski theorem ties lift per span directly to it:",
 				},

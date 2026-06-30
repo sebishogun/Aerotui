@@ -11,12 +11,14 @@
 
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard, useRenderer } from "@opentui/solid";
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import { COURSE } from "../../learn/content";
 import { searchCourse, type SearchHit } from "../../learn/search";
 import { copyToClipboard } from "../../learn/clipboard";
 import type { Block, Module, Section, Source, Tone } from "../../learn/types";
 import { DIAGRAMS } from "../../visualization/learn-diagrams";
+import { decodeAsset, scaleImage } from "../../learn/image-asset";
+import type { DecodedImage } from "../../visualization/png-decoder";
 import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
 import { closeLearn, displayState, setStatusMessage, state } from "../stores/appStore";
 import { KittyPlotImage } from "./KittyPlotImage";
@@ -157,6 +159,20 @@ function BlockView(props: { block: Block; focused: boolean }) {
 					</Show>
 				</box>
 			);
+		case "image":
+			return (
+				<box flexDirection="column" marginTop={1} border borderColor="#2a3550" paddingLeft={1} paddingRight={1}>
+					<box flexDirection="row">
+						<text fg="#00ff88" attributes={TextAttributes.BOLD}>🖼  figure</text>
+						<box flexGrow={1} />
+						<text fg="#00ff88">press d to view</text>
+					</box>
+					<text fg="#cfd4dc">{b.caption ?? b.alt}</text>
+					<Show when={b.credit}>
+						<text fg="#5a6b8a">{b.credit}</text>
+					</Show>
+				</box>
+			);
 		case "callout": {
 			const t = TONE_STYLE[b.tone];
 			return (
@@ -226,18 +242,37 @@ export function LearnOverlay() {
 
 	const entry = createMemo(() => FLAT[Math.max(0, Math.min(FLAT.length - 1, cursor()))]);
 	const codeBlocks = createMemo(() => entry().section.blocks.filter((b) => b.kind === "code"));
-	// ASCII blocks that also have a real kitty/sixel drawing.
-	const sectionDiagrams = createMemo(() =>
-		entry().section.blocks.filter(
-			(b): b is Extract<Block, { kind: "ascii" }> =>
-				b.kind === "ascii" && !!b.diagramId && b.diagramId in DIAGRAMS,
-		),
-	);
+	// Figures viewable in the fullscreen `d` viewer: procedural diagrams (ascii
+	// blocks with a diagramId) and bundled images (image blocks).
+	type Viewable =
+		| { kind: "diagram"; diagramId: string; caption?: string; fallback: string }
+		| { kind: "image"; asset: string; caption?: string; fallback: string; credit?: string };
+	const viewables = createMemo<Viewable[]>(() => {
+		const out: Viewable[] = [];
+		for (const b of entry().section.blocks) {
+			if (b.kind === "ascii" && b.diagramId && b.diagramId in DIAGRAMS)
+				out.push({ kind: "diagram", diagramId: b.diagramId, caption: b.caption, fallback: b.art });
+			else if (b.kind === "image")
+				out.push({ kind: "image", asset: b.asset, caption: b.caption, fallback: b.alt, credit: b.credit });
+		}
+		return out;
+	});
 	const graphicsOK = (): boolean =>
 		displayState.mode === "graphics" && (getProtocol() === "kitty" || getProtocol() === "sixel");
-	const activeDiagram = createMemo(() => {
-		const ds = sectionDiagrams();
+	const activeViewable = createMemo(() => {
+		const ds = viewables();
 		return ds.length ? ds[Math.min(diagramSel(), ds.length - 1)] : null;
+	});
+	const [decodedImg, setDecodedImg] = createSignal<DecodedImage | null>(null);
+	// Decode the active image asset (async) when the viewer shows one.
+	createEffect(() => {
+		const v = activeViewable();
+		if (diagramOpen() && v?.kind === "image") {
+			setDecodedImg(null);
+			void decodeAsset(v.asset).then((img) => {
+				if (activeViewable()?.kind === "image") setDecodedImg(img);
+			});
+		}
 	});
 	const cited = createMemo(() => {
 		const ids = new Set<string>();
@@ -286,7 +321,7 @@ export function LearnOverlay() {
 		// Fullscreen diagram viewer captures keys while open.
 		if (diagramOpen()) {
 			if (key.name === "escape" || key.name === "d" || key.name === "q") return setDiagramOpen(false);
-			const n = sectionDiagrams().length;
+			const n = viewables().length;
 			if (key.name === "right" || key.name === "l" || key.name === "down" || key.name === "j")
 				return setDiagramSel((i) => (n ? (i + 1) % n : 0));
 			if (key.name === "left" || key.name === "h" || key.name === "up" || key.name === "k")
@@ -336,7 +371,7 @@ export function LearnOverlay() {
 				void copyFocusedCode();
 				return;
 			case "d":
-				if (sectionDiagrams().length) {
+				if (viewables().length) {
 					setDiagramSel(0);
 					setDiagramOpen(true);
 				} else {
@@ -375,7 +410,7 @@ export function LearnOverlay() {
 				<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
 					📚 Learn — {COURSE.title}
 				</text>
-				<Show when={sectionDiagrams().length > 0}>
+				<Show when={viewables().length > 0}>
 					<text fg="#00ff88">  ◆ d: diagram</text>
 				</Show>
 				<box flexGrow={1} />
@@ -511,18 +546,18 @@ export function LearnOverlay() {
 				>
 					<box height={1} flexDirection="row">
 						<text fg="#00ff88" attributes={TextAttributes.BOLD}>
-							◆ {activeDiagram()?.caption ?? "Diagram"}
+							◆ {activeViewable()?.caption ?? "Diagram"}
 						</text>
 						<box flexGrow={1} />
 						<text fg="#666666">
-							{diagramSel() + 1}/{sectionDiagrams().length} · ←/→ cycle · Esc/d close
+							{diagramSel() + 1}/{viewables().length} · ←/→ cycle · Esc/d close
 						</text>
 					</box>
 					<Show
 						when={graphicsOK()}
 						fallback={
 							<box flexDirection="column" flexGrow={1}>
-								<For each={(activeDiagram()?.art ?? "").split("\n")}>
+								<For each={(activeViewable()?.fallback ?? "").split("\n")}>
 									{(line) => <text fg="#9fd0ff">{line || " "}</text>}
 								</For>
 								<box height={1} />
@@ -542,9 +577,12 @@ export function LearnOverlay() {
 			<KittyPlotImage
 				spec={() => null}
 				renderBuffer={(w, h) => {
-					const d = activeDiagram();
-					const draw = d?.diagramId ? DIAGRAMS[d.diagramId] : undefined;
-					return draw ? draw(w, h) : { data: new Uint8ClampedArray(w * h * 4), width: w, height: h };
+					const v = activeViewable();
+					const blank = { data: new Uint8ClampedArray(w * h * 4), width: w, height: h };
+					if (!v) return blank;
+					if (v.kind === "diagram") return DIAGRAMS[v.diagramId](w, h);
+					const img = decodedImg();
+					return img ? scaleImage(img, w, h) : blank;
 				}}
 				boxId="learn-diagram-box"
 				imageId={4380}
