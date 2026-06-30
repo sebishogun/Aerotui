@@ -810,6 +810,20 @@ function QuickInfo() {
 						</text>
 					</Show>
 
+					{/* CPmin (suction peak) + critical Mach — from a fetched Cp ('c') */}
+					<Show when={result()?.CPmin != null}>
+						<box flexDirection="row">
+							<text fg="#888888">CPmin </text>
+							<text fg="#66ccff">{result()?.CPmin?.toFixed(3)}</text>
+							<Show when={(result()?.Mcrit ?? 1) < 1}>
+								<text fg="#888888">  Mcrit </text>
+								<text fg={(result()?.Mcrit ?? 1) < 0.6 ? "#ff8844" : "#66ddaa"}>
+									{result()?.Mcrit?.toFixed(3)}
+								</text>
+							</Show>
+						</box>
+					</Show>
+
 					{/* Convergence warning */}
 					<Show when={result()?.converged === false}>
 						<text fg="#ff4444" attributes={TextAttributes.BOLD}>

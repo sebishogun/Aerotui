@@ -1203,6 +1203,33 @@ const COMMANDS: CommandDef[] = [
 			}
 		},
 	},
+	{
+		name: "crit",
+		aliases: ["cpmin", "mcrit"],
+		description: "CPmin (suction peak) + critical Mach from the Cp distribution",
+		usage: ":crit [alpha]",
+		category: "xfoil",
+		hasArgs: true,
+		argHint: "alpha (default: 5)",
+		action: async (args, close) => {
+			const airfoil = state.selectedAirfoil;
+			if (!airfoil) {
+				setStatusMessage("No airfoil selected");
+				close();
+				return;
+			}
+			const alpha = args[0] ? Number.parseFloat(args[0]) : 5;
+			close();
+			setStatusMessage(`Computing CPmin / Mcrit at α=${alpha}°...`);
+			try {
+				// fetchCpDistribution computes CPmin + Mcrit and surfaces them.
+				const { fetchCpDistribution } = await import("../stores/appStore");
+				await fetchCpDistribution(alpha);
+			} catch (err) {
+				setStatusMessage(`Crit error: ${err instanceof Error ? err.message : "Unknown"}`);
+			}
+		},
+	},
 
 	// Chat History commands
 	{
