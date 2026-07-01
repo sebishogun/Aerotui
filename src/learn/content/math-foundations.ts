@@ -151,7 +151,24 @@ export const MATH_FOUNDATIONS: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "A matrix is a grid of numbers that acts as a LINEAR MAP — feed it a vector, it stretches/rotates/shears it into another vector. Matrix×vector takes dot products of each row with the vector; matrix×matrix composes two maps. The identity I leaves a vector unchanged; the inverse A⁻¹ undoes A (when it exists).",
+					text: "Plain idea first: a matrix is a MACHINE THAT TRANSFORMS SPACE in a straight-line (linear) way — it stretches, rotates, shears and flips the whole plane at once, keeping the origin fixed and grid lines straight and evenly spaced. The clearest way to read a 2×2 matrix: its two COLUMNS tell you exactly where the basis arrows î = (1,0) and ĵ = (0,1) land. Once you know where î and ĵ go, you know where EVERY vector goes, because a linear map sends x·î + y·ĵ to x·(Aî) + y·(Aĵ).",
+				},
+				{
+					kind: "ascii",
+					diagramId: "matrices",
+					caption: "A matrix maps the unit square (basis î, ĵ) to a parallelogram — its two COLUMNS are where î and ĵ land, and the area of that parallelogram is the determinant.",
+					art: [
+						"   ĵ                         Aĵ",
+						"   ^                          \\_",
+						"   |    unit        A           \\  ‾-_",
+						"   |    square    ------->        \\     ‾-_ Aî",
+						"   +-----> î                       +--------->",
+						"   columns of A = (Aî, Aĵ);   area of the image = det A",
+					].join("\n"),
+				},
+				{
+					kind: "prose",
+					text: "Feed a matrix a vector and each output component is a ROW dotted with the vector (the dot product again, in bulk). Multiply two matrices and you COMPOSE their maps — 'do B, then A' is the matrix AB. The identity I leaves everything unchanged; the inverse A⁻¹ undoes A (when it exists).",
 				},
 				{
 					kind: "math",
@@ -180,6 +197,17 @@ export const MATH_FOUNDATIONS: Module = {
 					display: true,
 					latex: "\\mathbf{A}\\mathbf{x}=\\mathbf{b}\\;\\;(\\text{Gaussian elimination}),\\qquad \\mathbf{A}\\mathbf{v}=\\lambda\\mathbf{v}\\;\\;(\\text{eigenproblem})",
 					unicode: "A x = b   (solve by Gaussian elimination)        A v = λ v   (eigenvalues/vectors)",
+				},
+				{
+					kind: "prose",
+					text: "An eigenvector is special because the map only STRETCHES it (by λ), never knocks it off its own line. Eigenvalues are how you read a matrix's 'personality': all λ > 0 means the map is a pure stretch (a bowl — a minimum); mixed-sign λ means it stretches one way and flips another (a saddle) — which is exactly the Hessian test from the previous section. In vibration they're natural frequencies; in stability they decide whether a disturbance grows or decays.",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "\\begin{pmatrix}2&1\\\\1&2\\end{pmatrix}\\begin{pmatrix}1\\\\1\\end{pmatrix}=\\begin{pmatrix}3\\\\3\\end{pmatrix}=3\\begin{pmatrix}1\\\\1\\end{pmatrix},\\qquad \\det=2\\cdot2-1\\cdot1=3",
+					unicode: "[[2,1],[1,2]]·(1,1) = (3,3) = 3·(1,1)   → (1,1) is an eigenvector, λ = 3;   det = 2·2 − 1·1 = 3",
+					caption: "A worked example: (1,1) comes back tripled (eigenvalue 3); the determinant 3 is the area-scale factor.",
 				},
 				{
 					kind: "callout",
@@ -211,6 +239,30 @@ export const MATH_FOUNDATIONS: Module = {
 					display: true,
 					latex: "\\frac{df}{dx}=\\lim_{h\\to0}\\frac{f(x+h)-f(x)}{h},\\qquad \\int_a^b f'(x)\\,dx=f(b)-f(a)",
 					unicode: "df/dx = limₕ→₀ [f(x+h) − f(x)] / h        ∫ₐᵇ f′(x) dx = f(b) − f(a)",
+				},
+				{
+					kind: "ascii",
+					diagramId: "calculus",
+					caption: "Derivative = the slope of the tangent line at a point (rise/run in the limit). Integral = the area under the curve (sum of thin strips). The Fundamental Theorem says these two operations undo each other.",
+					art: [
+						"   DERIVATIVE (slope)              INTEGRAL (area)",
+						"        /tangent                     |‾|‾|‾|‾|‾|",
+						"      _-* slope = df/dx             |█|█|█|█|█| area = ∫ f dx",
+						"    _-  /                           |█|█|█|█|█|",
+						"   curve f(x)                       curve f(x) over [a,b]",
+						"   how fast f changes          how much f accumulates",
+					].join("\n"),
+				},
+				{
+					kind: "prose",
+					text: "In practice you rarely take limits by hand — you use a few rules. The POWER RULE differentiates polynomials (d/dx of xⁿ is n·xⁿ⁻¹); the CHAIN RULE differentiates a function of a function (peel the layers, multiply the rates). Those two cover most of what the boundary-layer and numerical chapters need.",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "\\frac{d}{dx}x^n=n\\,x^{n-1},\\qquad \\frac{d}{dx}f(g(x))=f'(g(x))\\,g'(x)\\;\\;(\\text{chain rule})",
+					unicode: "d/dx xⁿ = n·xⁿ⁻¹        d/dx f(g(x)) = f′(g(x))·g′(x)   (chain rule)",
+					caption: "The SECOND derivative d²f/dx² is the rate of change of the slope — the concavity, which links straight to curvature.",
 				},
 				{
 					kind: "prose",
