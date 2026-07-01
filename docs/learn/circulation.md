@@ -18,6 +18,12 @@ $$
 
 > Γ = ∮_C  u · dl     (add up the along-loop velocity around any curve enclosing the wing)
 
+![Two flow patterns around the same airfoil. Top: zero-lift flow, the rear stagnation point on the upper surface, flow wrapping around the sharp trailing edge. Bottom: lifting flow with circulation so both streams leave the trailing edge smoothly (the Kutta condition).](../../src/learn/assets/circulation-kutta-mclean-ccbysa3.png)
+
+_Real airfoils select ONE circulation: the value that makes the flow leave the sharp trailing edge smoothly (bottom) instead of wrapping around it (top, zero-lift). That selected Γ is exactly the L′ = ρUΓ lift. Press d for full-screen._
+
+<sub>J. Doug McLean — CC BY-SA 3.0 (Wikimedia Commons).</sub>
+
 ![The wing carries a BOUND vortex of strength Γ (the green loop). The faster top flow + slower bottom flow add up to a net circulation; Kutta–Joukowski turns that directly into lift.](diagrams/circulation.png)
 
 _The wing carries a BOUND vortex of strength Γ (the green loop). The faster top flow + slower bottom flow add up to a net circulation; Kutta–Joukowski turns that directly into lift._

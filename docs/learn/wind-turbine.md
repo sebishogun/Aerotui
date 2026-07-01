@@ -18,6 +18,12 @@ _A horizontal-axis wind turbine end to end — the rotor blades (our airfoil sec
 
 <sub>Tennessee Valley Authority — public domain (US federal government work, Wikimedia Commons).</sub>
 
+![A row of large offshore wind turbines (Thornton Bank, North Sea) standing in the water at dusk, three-bladed rotors facing the wind.](../../src/learn/assets/wind-turbines-thornton-hillewaert-ccbysa4.png)
+
+_Real machines: an offshore wind farm. Each of those slender blades is a spanwise STACK of the airfoil sections this module designs — twisted and tapered from a thick structural root to a thin, high-L/D tip. Press d for full-screen._
+
+<sub>Hans Hillewaert — CC BY-SA 4.0 (Wikimedia Commons).</sub>
+
 A wind-turbine blade is a wing that goes in a circle. Each radial slice is an airfoil section: it sees an oncoming wind, makes lift and drag, and the lift — tilted forward by the blade's rotation — is what spins the rotor and extracts power. So the whole theory track applies directly: Reynolds number, the boundary layer, stall, L/D. What is new is (1) where the oncoming wind comes from (free-stream PLUS the blade's own motion), and (2) a hard thermodynamic ceiling on how much power any rotor can take from the wind — the Betz limit.
 
 > [!NOTE]
@@ -308,6 +314,94 @@ _Characterise a candidate section at its design Reynolds number._
 - [NREL 5-MW reference turbine (public-domain report)](https://www.nrel.gov/docs/fy09osti/38060.pdf)
 - [NREL airfoil families (S-series) — overview](https://www.nrel.gov/wind/airfoils.html)
 
+- Hansen, M. O. L., *Aerodynamics of Wind Turbines*, Routledge, 2015 (3rd ed.)
+- Manwell, J. F., McGowan, J. G. & Rogers, A. L., *Wind Energy Explained: Theory, Design and Application*, Wiley, 2009 (2nd ed.)
+- Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
+
+## Worked case study: choosing an airfoil for a turbine
+
+_Pick a machine, find the section Reynolds number, sweep candidate airfoils in AeroTUI/XFOIL, read L/D, decide._
+
+### Why the airfoil choice is the whole game
+
+A wind turbine is the purest example of 'airfoil study pays the bills'. Recall the tangential (torque-producing) force coefficient from the blade-element section, Ct = Cl sinφ − Cd cosφ: DRAG enters with a minus sign, so every drag count is torque — and therefore annual energy — thrown away. Because the inflow angle φ is small on the fast-moving outboard blade, sinφ is small and cosφ ≈ 1, which means drag is subtracted almost at full strength while lift only contributes its small sinφ projection. The consequence is stark: outboard sections live or die on their LIFT-TO-DRAG RATIO at the operating Reynolds number. Picking the right airfoil is not a detail; it sets the power curve.
+
+Let us actually design one. Take a small horizontal-axis machine: rotor radius R = 4 m, three blades, rated near a wind of U ≈ 8 m/s, run at a tip-speed ratio λ = 7 (typical for a modern 3-blade rotor). We will design the OUTBOARD section at 80% span (r = 3.2 m), where most of the torque is made (torque ∝ r) and where L/D matters most.
+
+#### Step 1 — pin down the design point (speed, Reynolds number)
+
+The section does not feel the wind speed U — it feels the RELATIVE wind W, dominated on the outboard blade by its own rotational speed Ωr. From λ we get the rotor speed Ω = λU/R, then the in-plane speed Ωr, then the relative wind W (ignoring induction for a first estimate), and finally the section Reynolds number that every polar must be run at:
+
+$$
+\Omega=\frac{\lambda U}{R},\quad W\approx\sqrt{U^2+(\Omega r)^2},\quad Re=\frac{W\,c}{\nu},\quad \tan\phi=\frac{U}{\Omega r}
+$$
+
+> Ω = λU/R ,   W ≈ √(U² + (Ωr)²) ,   Re = W·c/ν ,   tan φ = U/(Ωr)
+
+> **✎ Problem.** For the machine above (R = 4 m, λ = 7, U = 8 m/s) with a chord c = 0.15 m at r = 3.2 m and air ν = 1.5×10⁻⁵ m²/s, find Ω, the relative wind W, the inflow angle φ, and the section Reynolds number.
+>
+> **Given:** R = 4 m; λ = 7; U = 8 m/s; r = 3.2 m (0.8R); c = 0.15 m; ν = 1.5e-5 m²/s
+>
+> **Hint:** Ω = λU/R; Ωr; W = √(U² + (Ωr)²); φ = atan(U/Ωr); Re = Wc/ν.
+
+<details>
+<summary>Show solution</summary>
+
+Ω = 7 × 8 / 4 = 14 rad/s  (≈ 134 rpm)
+Ωr = 14 × 3.2 = 44.8 m/s
+W = √(8² + 44.8²) = √(64 + 2007) ≈ 45.5 m/s
+φ = atan(8 / 44.8) = 10.1°
+Re = 45.5 × 0.15 / 1.5e-5 ≈ 4.5×10⁵
+
+**Answer:** Ω ≈ 14 rad/s, W ≈ 45.5 m/s, φ ≈ 10.1°, Re ≈ 4.5×10⁵. So this section must be characterised at Re ≈ 0.45 M — NOT a textbook 3 M — and the blade must be twisted so its α sits near φ ≈ 10° minus the best-L/D angle. Everything downstream is decided at THIS Reynolds number.
+</details>
+
+#### Step 2 — the airfoil brief for THIS machine
+
+At Re ≈ 0.45 M the boundary layer is easily tripped and laminar separation bubbles are a real risk, so the brief is: high max-L/D at low Re, a gentle (not abrupt) stall, and tolerance to leading-edge roughness (bugs, rain, erosion degrade a peaky airfoil fast). Different turbine CLASSES shift this brief — worth knowing before you shortlist:
+
+- Small turbines (<100 kW, Re 0.3–1 M): thin (12–16% t/c), high-L/D, roughness-tolerant. Families: SG604x, SD70xx, NREL S822/S823, and the well-documented NACA 4415 as a first cut.
+- Utility turbines (MW, Re 3–9 M): dedicated families — NREL S-series (S816/S817/S818), Delft DU (DU 91-W2-250, DU 93-W-210, DU 97-W-300), FFA-W3, Risø. Thick (25–40%) structural sections inboard, thin high-L/D outboard.
+- Stall-regulated rotors (fixed pitch): you WANT a well-defined, gentle stall at the rated wind, because the airfoil ITSELF caps the power — the classic NREL S809 was designed for exactly this.
+- Pitch-regulated rotors: you want the highest clean L/D you can get; the blade pitches to shed excess power, so stall behaviour matters less than peak efficiency.
+- High-λ / low-solidity rotors: thin outboard sections for high L/D at the high local Reynolds number the fast tip sees.
+
+#### Step 3 — measure the candidates in AeroTUI / XFOIL
+
+Now stop guessing and MEASURE. Sweep each shortlisted airfoil's polar at the station Reynolds number, read the maximum L/D and the angle of attack where it occurs, and compare candidates head-to-head at the SAME Re. This is the initial-metrics loop the whole app is built for:
+
+```bash
+# Full polar (CL, CD, CL/CD vs alpha) at THIS station's Reynolds number
+aerotui polar "NACA 4415" -r 4.5e5 --alpha-start -4 --alpha-end 16 --json -o n4415.json
+
+# Compare candidate small-turbine sections head-to-head at the same Re
+aerotui compare "NACA 4415" "sg6043" "s822" -r 4.5e5
+
+# Read the design point: L/D and stall margin at a trial angle
+aerotui analyze "sg6043" -a 6 -r 4.5e5
+```
+
+_Get the initial metrics: sweep + compare candidate sections at the design Re ≈ 4.5e5._
+
+> [!TIP]
+> What to read off the polars: (1) the PEAK L/D value — bigger is more energy; (2) the α at that peak — it sets the blade TWIST at this station (θ = φ − α_bestLD); (3) CLmax and how ABRUPT the stall is — a soft stall is safer for gust loads and essential for a stall-regulated rotor; (4) how much L/D drops with roughness or a Re change — a robust airfoil beats a peaky one that only shines in the tunnel. Always compare candidates at the SAME Re, because L/D at 0.45 M and at 3 M can rank airfoils differently.
+
+#### Step 4 — decide and set the twist
+
+Pick the airfoil with the best robust L/D at the station Re and an acceptable stall, then twist the blade so this station runs at its best-L/D angle at the design wind: θ(r) = φ(r) − α_bestLD. Repeat Steps 1–4 at each spanwise station (thicker, more structural sections inboard where φ is large and the torque arm is short; thin high-L/D sections outboard) and you have the blade's full chord-and-twist schedule — the aerodynamic design of the rotor. Hand that to the FEA tab to size the spar, and to the Genetic-Optimization module to automate the section/twist search.
+
+> [!IMPORTANT]
+> This is the answer to 'why do I need airfoil analysis to build a turbine?' — because the airfoil's L/D at the real, per-station Reynolds number, chosen against the turbine's class and control strategy, is what sets the power curve. AeroTUI (or XFOIL directly) turns that from folklore into numbers you can compare before you ever cut a mould.
+
+**See also:**
+
+- [Steady Flight — the drag polar & max-L/D you are reading off](steady-flight.md#drag-polar)
+- [The Boundary Layer — the stall behaviour you are judging](boundary-layer.md#separation)
+- [Genetic Optimization — automate the section/twist search](genetic-optimization.md#why-search)
+
+Turbine airfoil families, per-station Reynolds design and the selection workflow.
+
+- Jonkman, J., Butterfield, S., Musial, W. & Scott, G., *Definition of a 5-MW Reference Wind Turbine for Offshore System Development*, NREL/TP-500-38060 (public domain), 2009 — <https://www.nrel.gov/docs/fy09osti/38060.pdf>
 - Hansen, M. O. L., *Aerodynamics of Wind Turbines*, Routledge, 2015 (3rd ed.)
 - Manwell, J. F., McGowan, J. G. & Rogers, A. L., *Wind Energy Explained: Theory, Design and Application*, Wiley, 2009 (2nd ed.)
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989

@@ -432,9 +432,21 @@ function bem(w: number, h: number): DiagramBuffer {
 	const ley = oy - Math.sin(beta) * len * back;
 	const tex = ox + Math.cos(beta) * len * (1 - back);
 	const tey = oy + Math.sin(beta) * len * (1 - back);
-	drawLineAA(buf, lex, ley, tex, tey, DIM[0], DIM[1], DIM[2], 3);
-	// leading-edge nub so the chord reads as a blade section
-	for (let r = -2; r <= 2; r++) buf.blendPixel(Math.round(lex), Math.round(ley) + r, INK[0], INK[1], INK[2], 255);
+	// the blade SECTION itself — a real (filled) airfoil laid along the chord,
+	// pitched by α above the relative wind W. This is the "blade element".
+	{
+		const cvx = tex - lex;
+		const cvy = tey - ley;
+		const upx = cvy / len; // unit perpendicular toward the suction / lift side
+		const upy = -cvx / len;
+		const foil = generateNACA4("4415").coordinates!;
+		const fpts: Array<[number, number]> = [];
+		for (let i = 0; i < foil.x.length; i++)
+			fpts.push([lex + foil.x[i] * cvx + foil.y[i] * len * upx, ley + foil.x[i] * cvy + foil.y[i] * len * upy]);
+		fillPoly(buf, fpts, [70, 84, 112]);
+		for (let i = 0; i < fpts.length - 1; i++)
+			drawLineAA(buf, fpts[i][0], fpts[i][1], fpts[i + 1][0], fpts[i + 1][1], 150, 165, 195, 1.6);
+	}
 	label(buf, "CHORD", lex - 58, ley - 2, DIM, 3);
 	// angle of attack α — the wedge between the chord and W, marked near O
 	label(buf, "ALPHA", ox + Sx * 0.16, oy + Sy * 0.14, [225, 225, 120], 3);
@@ -458,6 +470,28 @@ function dot(buf: PixelBuffer, x: number, y: number, r: number, [cr, cg, cb]: RG
 	for (let dy = -r; dy <= r; dy++) {
 		for (let dx = -r; dx <= r; dx++) {
 			if (dx * dx + dy * dy <= r * r) buf.blendPixel(Math.round(x + dx), Math.round(y + dy), cr, cg, cb, 255);
+		}
+	}
+}
+
+/** Scanline-fill a polygon (even-odd rule) — for solid silhouettes. */
+function fillPoly(buf: PixelBuffer, pts: Array<[number, number]>, [cr, cg, cb]: RGB, alpha = 255): void {
+	let minY = Number.POSITIVE_INFINITY;
+	let maxY = Number.NEGATIVE_INFINITY;
+	for (const [, y] of pts) {
+		if (y < minY) minY = y;
+		if (y > maxY) maxY = y;
+	}
+	for (let y = Math.floor(minY); y <= Math.ceil(maxY); y++) {
+		const xs: number[] = [];
+		for (let i = 0; i < pts.length; i++) {
+			const [x1, y1] = pts[i];
+			const [x2, y2] = pts[(i + 1) % pts.length];
+			if ((y1 <= y && y2 > y) || (y2 <= y && y1 > y)) xs.push(x1 + ((y - y1) / (y2 - y1)) * (x2 - x1));
+		}
+		xs.sort((a, b) => a - b);
+		for (let k = 0; k + 1 < xs.length; k += 2) {
+			for (let x = Math.round(xs[k]); x <= Math.round(xs[k + 1]); x++) buf.blendPixel(x, y, cr, cg, cb, alpha);
 		}
 	}
 }
@@ -660,52 +694,62 @@ function saddle(w: number, h: number): DiagramBuffer {
 /** The four forces in steady level flight: lift = weight, thrust = drag. */
 function flightForces(w: number, h: number): DiagramBuffer {
 	const buf = newBuf(w, h);
-	const cx = w * 0.5;
-	const cy = h * 0.5;
+	const cx = w * 0.48;
+	const cy = h * 0.48;
 	const S = Math.min(w, h) * 0.3;
-	// Normalised plane space (nose at +x, up = −y), scaled to pixels.
 	const X = (nx: number): number => cx + nx * S;
 	const Y = (ny: number): number => cy + ny * S;
-	const poly = (pts: Array<[number, number]>, c: RGB, th = 2.4): void => {
-		for (let i = 1; i < pts.length; i++)
-			drawLineAA(buf, X(pts[i - 1][0]), Y(pts[i - 1][1]), X(pts[i][0]), Y(pts[i][1]), c[0], c[1], c[2], th);
+	const pp = (pts: Array<[number, number]>): Array<[number, number]> => pts.map(([nx, ny]) => [X(nx), Y(ny)]);
+	const BODY: RGB = [66, 80, 108];
+	const DARK: RGB = [46, 58, 82];
+	const EDGE: RGB = [158, 172, 200];
+	// solid filled shape + crisp outline
+	const shape = (pts: Array<[number, number]>, fill: RGB, th = 2): void => {
+		const p = pp(pts);
+		fillPoly(buf, p, fill);
+		for (let i = 0; i < p.length; i++) {
+			const a = p[i];
+			const b = p[(i + 1) % p.length];
+			drawLineAA(buf, a[0], a[1], b[0], b[1], EDGE[0], EDGE[1], EDGE[2], th);
+		}
 	};
-	// jet silhouette, nose right
-	poly(
+	// wing + tail behind, fuselage on top, so overlaps read cleanly
+	shape([[0.32, 0.14], [-0.38, 0.54], [-0.14, 0.56], [0.06, 0.15]], DARK, 1.8); // swept wing
+	shape([[-0.72, -0.15], [-1.14, -0.7], [-0.98, -0.7], [-0.9, -0.13]], DARK, 1.8); // vertical fin
+	shape([[-0.98, -0.02], [-1.34, -0.17], [-1.22, -0.17], [-1.08, -0.02]], DARK, 1.6); // tailplane
+	shape([[-0.26, 0.32], [-0.02, 0.32], [0.06, 0.4], [0.02, 0.48], [-0.3, 0.48], [-0.34, 0.4]], [58, 66, 86], 1.6); // engine
+	shape(
 		[
-			[1.18, 0],
-			[0.95, -0.16],
-			[0.4, -0.21],
-			[-0.5, -0.2],
-			[-1.0, -0.12],
-			[-1.18, -0.05],
-			[-1.18, 0.06],
-			[-1.0, 0.13],
-			[-0.5, 0.21],
-			[0.4, 0.22],
-			[0.95, 0.16],
-			[1.18, 0],
+			[1.26, 0],
+			[1.06, -0.1],
+			[0.7, -0.16],
+			[0.2, -0.18],
+			[-0.4, -0.17],
+			[-0.82, -0.13],
+			[-1.06, -0.09],
+			[-1.3, -0.03],
+			[-1.06, 0.05],
+			[-0.82, 0.11],
+			[-0.4, 0.16],
+			[0.2, 0.17],
+			[0.7, 0.15],
+			[1.06, 0.09],
 		],
-		INK,
-		2.6,
+		BODY,
+		2.4,
 	); // fuselage
-	poly([[-0.98, -0.12], [-1.28, -0.62], [-0.62, -0.12]], INK, 2.4); // vertical fin
-	poly([[-0.95, 0.02], [-1.32, -0.12], [-0.78, 0.02]], INK, 2); // tailplane (swept)
-	poly([[0.2, 0.2], [-0.55, 0.62], [-0.28, 0.62], [0.05, 0.2]], INK, 2.4); // swept wing (low)
-	// engine nacelle under the wing
-	poly([[-0.2, 0.42], [0.0, 0.42], [0.04, 0.52], [-0.24, 0.52], [-0.2, 0.42]], DIM, 1.8);
-	// cockpit windows + cabin windows
-	for (let i = 0; i < 8; i++) buf.blendPixel(Math.round(X(0.55 - i * 0.16)), Math.round(Y(-0.02)), 150, 180, 220, 255);
-	drawLineAA(buf, X(0.78), Y(-0.1), X(0.95), Y(-0.06), COOL[0], COOL[1], COOL[2], 1.6); // cockpit
-	// The four forces, emanating FROM the aircraft (not a bare cross through it).
-	arrow(buf, X(-0.1), Y(-0.2), X(-0.1), cy - S * 1.15, GREEN, 3.2); // lift, off the wing
-	label(buf, "LIFT", X(-0.1) + 8, cy - S * 1.15, GREEN, 3);
-	arrow(buf, X(0), Y(0.22), X(0), cy + S * 1.15, HOT, 3.2); // weight, off the belly (CG)
-	label(buf, "WEIGHT", X(0) + 8, cy + S * 1.05, HOT, 3);
-	arrow(buf, X(1.18), cy, cx + S * 1.55, cy, ACCENT, 3.2); // thrust, forward off the nose
-	label(buf, "THRUST", X(1.2), cy - 14, ACCENT, 3);
-	arrow(buf, X(-1.18), cy, cx - S * 1.55, cy, COOL, 3.2); // drag, back off the tail
-	label(buf, "DRAG", cx - S * 1.5, cy - 14, COOL, 3);
+	// cockpit windscreen + a neat row of cabin windows
+	fillPoly(buf, pp([[0.82, -0.11], [1.02, -0.06], [1.0, -0.02], [0.82, -0.05]]), [120, 165, 215]);
+	for (let i = 0; i < 9; i++) dot(buf, X(0.6 - i * 0.14), Y(-0.02), 2, [185, 210, 240]);
+	// The four forces, emanating FROM the aircraft.
+	arrow(buf, X(-0.1), Y(0.14), X(-0.1), cy - S * 1.2, GREEN, 3.4); // lift, off the wing
+	label(buf, "LIFT", X(-0.1) + 8, cy - S * 1.2, GREEN, 3);
+	arrow(buf, X(0.02), Y(0.16), X(0.02), cy + S * 1.2, HOT, 3.4); // weight, off the belly
+	label(buf, "WEIGHT", X(0.02) + 8, cy + S * 1.1, HOT, 3);
+	arrow(buf, X(1.26), cy, cx + S * 1.6, cy, ACCENT, 3.4); // thrust, off the nose
+	label(buf, "THRUST", cx + S * 1.62, cy - 14, ACCENT, 3);
+	arrow(buf, X(-1.3), cy, cx - S * 1.6, cy, COOL, 3.4); // drag, off the tail
+	label(buf, "DRAG", cx - S * 1.55, cy - 14, COOL, 3);
 	label(buf, "STEADY LEVEL FLIGHT", w * 0.04, h * 0.05, INK, 3);
 	label(buf, "LIFT BALANCES WEIGHT    THRUST BALANCES DRAG", w * 0.04, h * 0.93, DIM, 3);
 	return { data: buf.data, width: w, height: h };
@@ -752,27 +796,63 @@ function glide(w: number, h: number): DiagramBuffer {
 /** Git's three local areas + the remote, and the commands that move work between them. */
 function gitFlow(w: number, h: number): DiagramBuffer {
 	const buf = newBuf(w, h);
-	const bw = w * 0.19;
-	const bh = h * 0.3;
-	const by = h * 0.38;
-	const boxes: Array<{ x: number; label: string; c: RGB }> = [
-		{ x: 0.03, label: "WORKING DIR", c: INK },
-		{ x: 0.27, label: "STAGING", c: ACCENT },
-		{ x: 0.51, label: "REPO GIT", c: GREEN },
-		{ x: 0.78, label: "REMOTE", c: COOL },
+	const fs = Math.max(2, Math.round(Math.min(w, h) / 120)); // font scales with size
+	const bw = w * 0.2;
+	const bh = Math.min(h * 0.4, bw * 0.95); // cap height so boxes don't go hollow
+	const by = h * 0.54 - bh / 2;
+	const boxes: Array<{ x: number; label: string; c: RGB; kind: "files" | "commits"; n: number }> = [
+		{ x: 0.02, label: "WORKING DIR", c: INK, kind: "files", n: 3 },
+		{ x: 0.265, label: "STAGING", c: ACCENT, kind: "files", n: 2 },
+		{ x: 0.51, label: "REPO (.git)", c: GREEN, kind: "commits", n: 3 },
+		{ x: 0.775, label: "REMOTE", c: COOL, kind: "commits", n: 3 },
 	];
+	const rect = (x: number, y: number, ww: number, hh: number, c: RGB, th: number): void => {
+		drawLineAA(buf, x, y, x + ww, y, c[0], c[1], c[2], th);
+		drawLineAA(buf, x, y + hh, x + ww, y + hh, c[0], c[1], c[2], th);
+		drawLineAA(buf, x, y, x, y + hh, c[0], c[1], c[2], th);
+		drawLineAA(buf, x + ww, y, x + ww, y + hh, c[0], c[1], c[2], th);
+	};
 	for (const b of boxes) {
 		const x = b.x * w;
-		drawLineAA(buf, x, by, x + bw, by, b.c[0], b.c[1], b.c[2], 2);
-		drawLineAA(buf, x, by + bh, x + bw, by + bh, b.c[0], b.c[1], b.c[2], 2);
-		drawLineAA(buf, x, by, x, by + bh, b.c[0], b.c[1], b.c[2], 2);
-		drawLineAA(buf, x + bw, by, x + bw, by + bh, b.c[0], b.c[1], b.c[2], 2);
-		label(buf, b.label, x + 8, by + bh / 2 - 6, b.c, 3);
+		rect(x, by, bw, bh, b.c, 2);
+		label(buf, b.label, x + bw * 0.08, by + bh * 0.09, b.c, fs);
+		const top = by + bh * 0.32;
+		if (b.kind === "files") {
+			const cw = bw * 0.6;
+			const chh = bh * 0.15;
+			const gap = bh * 0.1;
+			for (let k = 0; k < b.n; k++) {
+				const fx = x + bw * 0.2;
+				const fy = top + k * (chh + gap);
+				// a little file "card" with a folded top-right corner
+				fillPoly(
+					buf,
+					[
+						[fx, fy],
+						[fx + cw * 0.78, fy],
+						[fx + cw, fy + chh * 0.4],
+						[fx + cw, fy + chh],
+						[fx, fy + chh],
+					],
+					[42, 50, 70],
+				);
+				rect(fx, fy, cw, chh, b.c, 1.4);
+			}
+		} else {
+			// a little commit graph: dots on a branch line
+			const gx = x + bw * 0.32;
+			const bot = by + bh * 0.9;
+			drawLineAA(buf, gx, top, gx, bot, b.c[0], b.c[1], b.c[2], 1.6);
+			for (let k = 0; k < b.n; k++) {
+				const gy = top + (k * (bot - top)) / Math.max(1, b.n - 1);
+				dot(buf, gx, gy, Math.max(2, bh * 0.05), b.c);
+			}
+		}
 	}
 	const rightOf = (i: number): number => boxes[i].x * w + bw;
 	const leftOf = (i: number): number => boxes[i].x * w;
-	const cyTop = by - h * 0.07;
-	const cyBot = by + bh + h * 0.07;
+	const cyTop = by - h * 0.09;
+	const cyBot = by + bh + h * 0.09;
 	const fwd: Array<[string, number]> = [
 		["GIT ADD", 0],
 		["GIT COMMIT", 1],
@@ -780,14 +860,14 @@ function gitFlow(w: number, h: number): DiagramBuffer {
 	];
 	for (const [lab, i] of fwd) {
 		arrow(buf, rightOf(i) + 2, cyTop, leftOf(i + 1) - 2, cyTop, GREEN, 2);
-		label(buf, lab, (rightOf(i) + leftOf(i + 1)) / 2 - 28, cyTop - 14, GREEN, 3);
+		label(buf, lab, (rightOf(i) + leftOf(i + 1)) / 2 - lab.length * fs * 1.6, cyTop - fs * 6, GREEN, fs);
 	}
 	arrow(buf, leftOf(3) - 2, cyBot, rightOf(2) + 2, cyBot, COOL, 2);
-	label(buf, "GIT PULL", (rightOf(2) + leftOf(3)) / 2 - 24, cyBot + 4, COOL, 3);
+	label(buf, "GIT PULL", (rightOf(2) + leftOf(3)) / 2 - 4 * fs * 1.6, cyBot + fs * 2, COOL, fs);
 	arrow(buf, leftOf(1) - 2, cyBot, rightOf(0) + 2, cyBot, HOT, 2);
-	label(buf, "GIT RESTORE", (rightOf(0) + leftOf(1)) / 2 - 34, cyBot + 4, HOT, 3);
-	label(buf, "GIT THE THREE AREAS", w * 0.04, h * 0.06, INK, 3);
-	label(buf, "EDIT  STAGE  COMMIT  SHARE", w * 0.04, h * 0.9, DIM, 3);
+	label(buf, "GIT RESTORE", (rightOf(0) + leftOf(1)) / 2 - 5 * fs * 1.6, cyBot + fs * 2, HOT, fs);
+	label(buf, "GIT: THE THREE AREAS + THE REMOTE", w * 0.03, h * 0.06, INK, fs);
+	label(buf, "EDIT  STAGE  COMMIT  SHARE", w * 0.03, h * 0.92, DIM, fs);
 	return { data: buf.data, width: w, height: h };
 }
 
@@ -1303,32 +1383,78 @@ function actuatorDisc(w: number, h: number): DiagramBuffer {
 /** CAD pipeline: section → 3-D solid → CAD detailing → manufacture (.dat/STEP/STL). */
 function cadPipeline(w: number, h: number): DiagramBuffer {
 	const buf = newBuf(w, h);
-	const bw = w * 0.19;
-	const bh = h * 0.3;
-	const by = h * 0.38;
-	const boxes: Array<{ x: number; label: string; c: RGB }> = [
-		{ x: 0.03, label: "SECTION", c: GREEN },
-		{ x: 0.27, label: "3D SOLID", c: ACCENT },
-		{ x: 0.51, label: "CAD DETAIL", c: INK },
-		{ x: 0.78, label: "MANUFACTURE", c: COOL },
+	const fs = Math.max(2, Math.round(Math.min(w, h) / 120));
+	const bw = w * 0.2;
+	const bh = Math.min(h * 0.4, bw * 0.95);
+	const by = h * 0.54 - bh / 2;
+	const boxes: Array<{ x: number; label: string; c: RGB; kind: "foil" | "loft" | "detail" | "make" }> = [
+		{ x: 0.02, label: "SECTION", c: GREEN, kind: "foil" },
+		{ x: 0.265, label: "3D SOLID", c: ACCENT, kind: "loft" },
+		{ x: 0.51, label: "CAD DETAIL", c: INK, kind: "detail" },
+		{ x: 0.775, label: "MANUFACTURE", c: COOL, kind: "make" },
 	];
+	const foil = generateNACA4("2412").coordinates!;
+	const drawFoil = (rx: number, ry: number, rw: number, c: RGB): void => {
+		let prev: [number, number] | null = null;
+		for (let i = 0; i < foil.x.length; i++) {
+			const p: [number, number] = [rx + foil.x[i] * rw, ry - foil.y[i] * rw];
+			if (prev) drawLineAA(buf, prev[0], prev[1], p[0], p[1], c[0], c[1], c[2], 1.6);
+			prev = p;
+		}
+	};
 	for (const b of boxes) {
 		const x = b.x * w;
 		drawLineAA(buf, x, by, x + bw, by, b.c[0], b.c[1], b.c[2], 2);
 		drawLineAA(buf, x, by + bh, x + bw, by + bh, b.c[0], b.c[1], b.c[2], 2);
 		drawLineAA(buf, x, by, x, by + bh, b.c[0], b.c[1], b.c[2], 2);
 		drawLineAA(buf, x + bw, by, x + bw, by + bh, b.c[0], b.c[1], b.c[2], 2);
-		label(buf, b.label, x + 8, by + bh / 2 - 6, b.c, 3);
+		label(buf, b.label, x + bw * 0.08, by + bh * 0.09, b.c, fs);
+		const rx = x + bw * 0.14;
+		const rw = bw * 0.7;
+		const my = by + bh * 0.62;
+		if (b.kind === "foil") {
+			drawFoil(rx, my, rw, b.c);
+		} else if (b.kind === "loft") {
+			// extruded wing: two sections offset along an isometric depth axis
+			const dx = rw * 0.26;
+			const dy = -bh * 0.16;
+			drawFoil(rx, my, rw * 0.72, b.c);
+			drawFoil(rx + dx, my + dy, rw * 0.72, b.c);
+			for (const t of [0, 0.5, 1]) {
+				const i = Math.min(foil.x.length - 1, Math.round(t * (foil.x.length - 1)));
+				drawLineAA(buf, rx + foil.x[i] * rw * 0.72, my - foil.y[i] * rw * 0.72, rx + dx + foil.x[i] * rw * 0.72, my + dy - foil.y[i] * rw * 0.72, b.c[0], b.c[1], b.c[2], 1.2);
+			}
+		} else if (b.kind === "detail") {
+			// a wing-box solid with internal ribs + a bolt hole (CAD detailing)
+			const bx = rx;
+			const bw2 = rw;
+			const bh2 = bh * 0.32;
+			const byy = my - bh2 * 0.5;
+			drawLineAA(buf, bx, byy, bx + bw2, byy, b.c[0], b.c[1], b.c[2], 1.6);
+			drawLineAA(buf, bx, byy + bh2, bx + bw2, byy + bh2, b.c[0], b.c[1], b.c[2], 1.6);
+			drawLineAA(buf, bx, byy, bx, byy + bh2, b.c[0], b.c[1], b.c[2], 1.6);
+			drawLineAA(buf, bx + bw2, byy, bx + bw2, byy + bh2, b.c[0], b.c[1], b.c[2], 1.6);
+			for (let k = 1; k < 4; k++) drawLineAA(buf, bx + (k * bw2) / 4, byy, bx + (k * bw2) / 4, byy + bh2, DIM[0], DIM[1], DIM[2], 1);
+			dot(buf, bx + bw2 * 0.5, byy + bh2 * 0.5, Math.max(2, bh * 0.04), DIM);
+		} else {
+			// layered part (3-D print / manufacture) — stacked deposition lines
+			const layers = 6;
+			for (let k = 0; k < layers; k++) {
+				const ly = my - bh * 0.16 + (k * bh * 0.32) / layers;
+				const inset = rw * 0.12 * Math.sin((k / layers) * Math.PI);
+				drawLineAA(buf, rx + inset, ly, rx + rw - inset, ly, b.c[0], b.c[1], b.c[2], 1.4);
+			}
+		}
 	}
 	const fmts = ["DAT", "STEP", "STL"];
 	for (let i = 0; i < 3; i++) {
 		const r = boxes[i].x * w + bw;
 		const l = boxes[i + 1].x * w;
 		arrow(buf, r + 2, by + bh / 2, l - 2, by + bh / 2, INK, 2);
-		label(buf, fmts[i], (r + l) / 2 - 12, by + bh / 2 - 16, INK, 3);
+		label(buf, fmts[i], (r + l) / 2 - fmts[i].length * fs * 1.6, by + bh / 2 - fs * 6, INK, fs);
 	}
-	label(buf, "OPTIMISE  LOFT  DETAIL  MAKE", w * 0.04, h * 0.06, INK, 3);
-	label(buf, "STEP FOR CAD  STL FOR PRINT AND MESH", w * 0.04, h * 0.9, DIM, 3);
+	label(buf, "AIRFOIL TO PART:  OPTIMISE  LOFT  DETAIL  MAKE", w * 0.03, h * 0.06, INK, fs);
+	label(buf, "STEP FOR CAD   STL FOR PRINT AND MESH", w * 0.03, h * 0.92, DIM, fs);
 	return { data: buf.data, width: w, height: h };
 }
 

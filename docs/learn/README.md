@@ -9,13 +9,13 @@ Read it interactively in the app (`bun run dev` → **Shift+L**), where the diag
 | [Getting Set Up](setup.md) | Install AeroTUI and the tools — Windows-first, macOS/Linux noted | intro · 12 min |
 | [Mathematical Foundations](math-foundations.md) | Trig, vectors, calculus, complex numbers & the tools the rest of the course uses | intro · 24 min |
 | [Steady Flight & the Force Balance](steady-flight.md) | The four forces, the lift & drag equations, and the glide — derived from scratch | intro · 18 min |
-| [The Governing Equations](governing-equations.md) | Why flight is hard — and why every tool in this app exists | core · 14 min |
-| [How a Wing Makes Lift](how-wings-lift.md) | Three correct stories, one myth, and why they all agree | intro · 16 min |
+| [The Governing Equations](governing-equations.md) | Why flight is hard — and why every tool in this app exists | core · 30 min |
+| [How a Wing Makes Lift](how-wings-lift.md) | Three correct stories, one myth, and why they all agree | intro · 30 min |
 | [Circulation & Vorticity](circulation.md) | What Γ really is, Kutta–Joukowski, the starting vortex & Kelvin's theorem | core · 16 min |
 | [The Boundary Layer](boundary-layer.md) | Prandtl's thin skin — where drag and stall are born | core · 13 min |
-| [Numerical Methods](numerical-methods.md) | How a computer actually integrates the equations | core · 11 min |
-| [Compressibility & Critical Mach](compressibility.md) | When air stops behaving like an incompressible fluid | advanced · 10 min |
-| [CFD & Turbulence](cfd-theory.md) | Solving the equations on a mesh — and modelling what you can't resolve | advanced · 12 min |
+| [Numerical Methods](numerical-methods.md) | How a computer actually solves the equations — with the code | core · 26 min |
+| [Compressibility & Critical Mach](compressibility.md) | When air stops behaving like an incompressible fluid | advanced · 24 min |
+| [CFD & Turbulence](cfd-theory.md) | What turbulence is, how we discretise & model it — and how a solver runs it | advanced · 30 min |
 | [Worked Problems](problems.md) | Try them, then press a to reveal the solution | core · 15 min |
 | [Wind-Turbine Aerodynamics](wind-turbine.md) | Rotors are rotating wings — momentum, Betz, blade-element & BEM | advanced · 22 min |
 | [Genetic Optimization](genetic-optimization.md) | Evolve better airfoils — the GA behind AeroTUI's optimizer | advanced · 20 min |
