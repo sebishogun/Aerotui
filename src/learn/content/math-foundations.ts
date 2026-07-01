@@ -91,6 +91,17 @@ export const MATH_FOUNDATIONS: Module = {
 					caption: "Why thin-airfoil theory can write lift slope as 2π per radian and treat sin α ≈ α.",
 				},
 				{
+					kind: "prose",
+					text: "Two more facts earn their keep. The ANGLE-ADDITION formulas are the algebra of rotating a frame by an angle — exactly what the rotation matrix (next section) does, and what resolves a section's forces between the wind frame and the rotor frame. And in calculus, sine and cosine are each other's derivatives (up to a sign), which is why they're the natural language of anything that oscillates or rotates.",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "\\sin(A\\pm B)=\\sin A\\cos B\\pm\\cos A\\sin B,\\quad \\frac{d}{d\\theta}\\sin\\theta=\\cos\\theta,\\;\\frac{d}{d\\theta}\\cos\\theta=-\\sin\\theta",
+					unicode: "sin(A±B) = sinA cosB ± cosA sinB ;   d/dθ sinθ = cosθ,   d/dθ cosθ = −sinθ",
+					caption: "Angle addition (the maths of rotating a reference frame) and the derivatives of sin/cos.",
+				},
+				{
 					kind: "callout",
 					tone: "note",
 					text: "Used later: resolving a section's lift (⟂ to the wind) and drag (∥ to the wind) into rotor thrust/torque (Wind-Turbine module) is pure trigonometry — Cn = Cl cos φ + Cd sin φ. The small-angle rules underpin thin-airfoil theory's 2π lift slope.",
@@ -105,7 +116,17 @@ export const MATH_FOUNDATIONS: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "A vector is an arrow with magnitude and direction — velocity, force, a pressure gradient. Add them tip-to-tail; scale them by numbers. There are two ways to 'multiply' two vectors, and aerodynamics uses both constantly.",
+					text: "A vector is an arrow with magnitude and direction — velocity, force, a pressure gradient. Add them tip-to-tail; scale them by numbers. In coordinates a vector is just its COMPONENTS along the axes, a = (aₓ, a_y, a_z) = aₓî + a_yĵ + a_zk̂ (the basis arrows). Its length is Pythagoras in 3-D, and dividing by that length gives a UNIT vector â — a pure direction, which is how surface normals and flow directions are stored.",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "|\\mathbf{a}|=\\sqrt{a_x^2+a_y^2+a_z^2},\\qquad \\hat{\\mathbf{a}}=\\frac{\\mathbf{a}}{|\\mathbf{a}|}\\;(|\\hat{\\mathbf{a}}|=1)",
+					unicode: "|a| = √(aₓ² + a_y² + a_z²)        â = a / |a|   (a unit vector: pure direction)",
+				},
+				{
+					kind: "prose",
+					text: "There are two ways to 'multiply' two vectors, and aerodynamics uses both constantly.",
 				},
 				{
 					kind: "math",
