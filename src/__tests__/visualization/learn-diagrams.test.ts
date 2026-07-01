@@ -48,7 +48,7 @@ describe("DIAGRAMS", () => {
 
 	test("ids match the diagramIds used in content", () => {
 		expect(Object.keys(DIAGRAMS).sort()).toEqual(
-			["actuatorDisc","approxLadder","bem","bernoulli","blThickness","boundaryLayer","cadPipeline","circulation","curl","curvature","divergence","downwash","dragPolar","flightForces","forces","ga","gitFlow","glide","gradient","liftCurve","machCone","mesh","reynolds","rk4","saddle","separation","stagnation","streamlines","transonic","unitCircle","vectors"],
+			["actuatorDisc","approxLadder","bem","bernoulli","blThickness","boundaryLayer","cadPipeline","calculus","circulation","curl","curvature","divergence","downwash","dragPolar","flightForces","forces","ga","gitFlow","glide","gradient","liftCurve","machCone","matrices","mesh","reynolds","rk4","saddle","separation","stagnation","streamlines","transonic","unitCircle","vectors"],
 		);
 	});
 });

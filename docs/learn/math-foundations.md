@@ -130,7 +130,26 @@ _The dot product projects one vector onto another; the cross product's magnitude
 
 _A matrix is a linear map; Ax = b is the workhorse of every numerical method here._
 
-A matrix is a grid of numbers that acts as a LINEAR MAP — feed it a vector, it stretches/rotates/shears it into another vector. Matrix×vector takes dot products of each row with the vector; matrix×matrix composes two maps. The identity I leaves a vector unchanged; the inverse A⁻¹ undoes A (when it exists).
+Plain idea first: a matrix is a MACHINE THAT TRANSFORMS SPACE in a straight-line (linear) way — it stretches, rotates, shears and flips the whole plane at once, keeping the origin fixed and grid lines straight and evenly spaced. The clearest way to read a 2×2 matrix: its two COLUMNS tell you exactly where the basis arrows î = (1,0) and ĵ = (0,1) land. Once you know where î and ĵ go, you know where EVERY vector goes, because a linear map sends x·î + y·ĵ to x·(Aî) + y·(Aĵ).
+
+![A matrix maps the unit square (basis î, ĵ) to a parallelogram — its two COLUMNS are where î and ĵ land, and the area of that parallelogram is the determinant.](diagrams/matrices.png)
+
+_A matrix maps the unit square (basis î, ĵ) to a parallelogram — its two COLUMNS are where î and ĵ land, and the area of that parallelogram is the determinant._
+
+<details>
+<summary>ASCII version</summary>
+
+```text
+   ĵ                         Aĵ
+   ^                          \_
+   |    unit        A           \  ‾-_
+   |    square    ------->        \     ‾-_ Aî
+   +-----> î                       +--------->
+   columns of A = (Aî, Aĵ);   area of the image = det A
+```
+</details>
+
+Feed a matrix a vector and each output component is a ROW dotted with the vector (the dot product again, in bulk). Multiply two matrices and you COMPOSE their maps — 'do B, then A' is the matrix AB. The identity I leaves everything unchanged; the inverse A⁻¹ undoes A (when it exists).
 
 $$
 (\mathbf{A}\mathbf{x})_i=\sum_j A_{ij}x_j,\qquad \mathbf{A}\mathbf{A}^{-1}=\mathbf{I}
@@ -158,6 +177,16 @@ $$
 
 > A x = b   (solve by Gaussian elimination)        A v = λ v   (eigenvalues/vectors)
 
+An eigenvector is special because the map only STRETCHES it (by λ), never knocks it off its own line. Eigenvalues are how you read a matrix's 'personality': all λ > 0 means the map is a pure stretch (a bowl — a minimum); mixed-sign λ means it stretches one way and flips another (a saddle) — which is exactly the Hessian test from the previous section. In vibration they're natural frequencies; in stability they decide whether a disturbance grows or decays.
+
+$$
+\begin{pmatrix}2&1\\1&2\end{pmatrix}\begin{pmatrix}1\\1\end{pmatrix}=\begin{pmatrix}3\\3\end{pmatrix}=3\begin{pmatrix}1\\1\end{pmatrix},\qquad \det=2\cdot2-1\cdot1=3
+$$
+
+> [[2,1],[1,2]]·(1,1) = (3,3) = 3·(1,1)   → (1,1) is an eigenvector, λ = 3;   det = 2·2 − 1·1 = 3
+
+_A worked example: (1,1) comes back tripled (eigenvalue 3); the determinant 3 is the area-scale factor._
+
 > [!IMPORTANT]
 > Where this shows up — everywhere a solver runs: FEA assembles a stiffness matrix and solves K u = F for the deflections (Structures/CalculiX tab); panel & vortex-lattice methods solve an influence matrix for the vortex strengths (XFOIL/VSPAERO); the Hessian's eigenvalues classify saddle points (optimisation); rotation matrices resolve forces between frames. Learn Ax = b and you understand what every one of those tools is doing under the hood.
 
@@ -184,6 +213,33 @@ $$
 $$
 
 > df/dx = limₕ→₀ [f(x+h) − f(x)] / h        ∫ₐᵇ f′(x) dx = f(b) − f(a)
+
+![Derivative = the slope of the tangent line at a point (rise/run in the limit). Integral = the area under the curve (sum of thin strips). The Fundamental Theorem says these two operations undo each other.](diagrams/calculus.png)
+
+_Derivative = the slope of the tangent line at a point (rise/run in the limit). Integral = the area under the curve (sum of thin strips). The Fundamental Theorem says these two operations undo each other._
+
+<details>
+<summary>ASCII version</summary>
+
+```text
+   DERIVATIVE (slope)              INTEGRAL (area)
+        /tangent                     |‾|‾|‾|‾|‾|
+      _-* slope = df/dx             |█|█|█|█|█| area = ∫ f dx
+    _-  /                           |█|█|█|█|█|
+   curve f(x)                       curve f(x) over [a,b]
+   how fast f changes          how much f accumulates
+```
+</details>
+
+In practice you rarely take limits by hand — you use a few rules. The POWER RULE differentiates polynomials (d/dx of xⁿ is n·xⁿ⁻¹); the CHAIN RULE differentiates a function of a function (peel the layers, multiply the rates). Those two cover most of what the boundary-layer and numerical chapters need.
+
+$$
+\frac{d}{dx}x^n=n\,x^{n-1},\qquad \frac{d}{dx}f(g(x))=f'(g(x))\,g'(x)\;\;(\text{chain rule})
+$$
+
+> d/dx xⁿ = n·xⁿ⁻¹        d/dx f(g(x)) = f′(g(x))·g′(x)   (chain rule)
+
+_The SECOND derivative d²f/dx² is the rate of change of the slope — the concavity, which links straight to curvature._
 
 Fields depend on several variables (x, y, z, t), so we use PARTIAL derivatives ∂f/∂x (vary one, hold the rest). Pack the partials of a scalar into a vector and you have the gradient ∇f — the steepest-uphill direction. That single object, applied three ways (grad, div, curl), generates the whole language of the governing equations.
 

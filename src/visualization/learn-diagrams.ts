@@ -1363,6 +1363,102 @@ function approxLadder(w: number, h: number): DiagramBuffer {
 	return { data: buf.data, width: w, height: h };
 }
 
+/** Calculus: derivative = slope of the tangent; integral = area under the curve. */
+function calculus(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const half = w / 2;
+	// a shared curve f(x) = gentle cubic-ish bump
+	const fy = (t: number): number => 0.5 + 0.42 * Math.sin(t * Math.PI * 0.9 - 0.4);
+	// LEFT — derivative: curve + tangent at a point
+	const lx0 = half * 0.12;
+	const lx1 = half * 0.9;
+	const ly = (t: number): number => h * 0.82 - fy(t) * h * 0.6;
+	let prev: [number, number] | null = null;
+	for (let i = 0; i <= 60; i++) {
+		const t = i / 60;
+		const p: [number, number] = [lx0 + t * (lx1 - lx0), ly(t)];
+		if (prev) drawLineAA(buf, prev[0], prev[1], p[0], p[1], INK[0], INK[1], INK[2], 2.4);
+		prev = p;
+	}
+	const tp = 0.42;
+	const px = lx0 + tp * (lx1 - lx0);
+	const py = ly(tp);
+	// tangent slope via finite difference in screen space
+	const dxScreen = (lx1 - lx0) * 0.02;
+	const slope = (ly(tp + 0.02) - ly(tp - 0.02)) / (2 * dxScreen);
+	const tl = half * 0.28;
+	drawLineAA(buf, px - tl, py - slope * tl, px + tl, py + slope * tl, GREEN[0], GREEN[1], GREEN[2], 2.4);
+	// little rise/run triangle
+	drawLineAA(buf, px, py, px + tl * 0.6, py, DIM[0], DIM[1], DIM[2], 1.4);
+	drawLineAA(buf, px + tl * 0.6, py, px + tl * 0.6, py + slope * tl * 0.6, DIM[0], DIM[1], DIM[2], 1.4);
+	dot(buf, px, py, 4, HOT);
+	label(buf, "DF DX SLOPE", px + 8, py - 18, GREEN, 3);
+	label(buf, "RUN", px + tl * 0.2, py + 8, DIM, 3);
+	label(buf, "DERIVATIVE  RATE OF CHANGE", half * 0.04, h * 0.08, INK, 3);
+	drawLineAA(buf, half, h * 0.12, half, h * 0.88, 40, 46, 64, 1);
+	// RIGHT — integral: same curve, shaded area under it (Riemann strips)
+	const rx0 = half + half * 0.12;
+	const rx1 = half + half * 0.9;
+	const ry = (t: number): number => h * 0.82 - fy(t) * h * 0.6;
+	const base = h * 0.82;
+	for (let i = 0; i <= 24; i++) {
+		const t = i / 24;
+		const x = rx0 + t * (rx1 - rx0);
+		drawLineAA(buf, x, base, x, ry(t), 60, 90, 130, 1);
+	}
+	prev = null;
+	for (let i = 0; i <= 60; i++) {
+		const t = i / 60;
+		const p: [number, number] = [rx0 + t * (rx1 - rx0), ry(t)];
+		if (prev) drawLineAA(buf, prev[0], prev[1], p[0], p[1], ACCENT[0], ACCENT[1], ACCENT[2], 2.4);
+		prev = p;
+	}
+	drawLineAA(buf, rx0, base, rx1, base, DIM[0], DIM[1], DIM[2], 1.4);
+	label(buf, "AREA", (rx0 + rx1) / 2 - 14, base - h * 0.18, [120, 170, 220], 3);
+	label(buf, "INTEGRAL  ACCUMULATED AREA", half + half * 0.04, h * 0.08, INK, 3);
+	label(buf, "FTC  INTEGRAL UNDOES THE DERIVATIVE", w * 0.04, h * 0.93, DIM, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
+/** A matrix is a linear map: it sends the unit square (basis i, j) to a parallelogram. */
+function matrices(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const ox = w * 0.32;
+	const oy = h * 0.72;
+	const u = Math.min(w, h) * 0.34; // one unit in pixels
+	const P = (x: number, y: number): [number, number] => [ox + x * u, oy - y * u];
+	// faint reference grid (unit square + axes)
+	for (let g = 0; g <= 2; g++) {
+		drawLineAA(buf, ox + g * u, oy, ox + g * u, oy - 2 * u, 42, 48, 66, 1);
+		drawLineAA(buf, ox, oy - g * u, ox + 2 * u, oy - g * u, 42, 48, 66, 1);
+	}
+	// original basis i (right), j (up) + unit square
+	const sq = (a: [number, number], b: [number, number], c: [number, number], d: [number, number], col: RGB, th: number): void => {
+		drawLineAA(buf, a[0], a[1], b[0], b[1], col[0], col[1], col[2], th);
+		drawLineAA(buf, b[0], b[1], c[0], c[1], col[0], col[1], col[2], th);
+		drawLineAA(buf, c[0], c[1], d[0], d[1], col[0], col[1], col[2], th);
+		drawLineAA(buf, d[0], d[1], a[0], a[1], col[0], col[1], col[2], th);
+	};
+	sq(P(0, 0), P(1, 0), P(1, 1), P(0, 1), DIM, 1.4);
+	// the matrix A = [[a,b],[c,d]] — columns are where i and j land
+	const a = 1.15;
+	const b = 0.55;
+	const c = 0.25;
+	const d = 1.0;
+	const Ai = P(a, c); // image of i = first column
+	const Aj = P(b, d); // image of j = second column
+	const Aij = P(a + b, c + d);
+	sq(P(0, 0), Ai, Aij, Aj, ACCENT, 2.2); // transformed unit square (the determinant = its area)
+	arrow(buf, ox, oy, Ai[0], Ai[1], GREEN, 2.6);
+	label(buf, "A I", Ai[0] + 6, Ai[1] + 6, GREEN, 3);
+	arrow(buf, ox, oy, Aj[0], Aj[1], HOT, 2.6);
+	label(buf, "A J", Aj[0] - 22, Aj[1], HOT, 3);
+	label(buf, "DET AREA", (ox + Aij[0]) / 2 - 20, (oy + Aij[1]) / 2, [120, 180, 255], 3);
+	label(buf, "MATRIX A  A LINEAR MAP OF SPACE", w * 0.04, h * 0.06, INK, 3);
+	label(buf, "COLUMNS OF A ARE WHERE I AND J LAND", w * 0.04, h * 0.92, DIM, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
 /** Diagram id → drawing function. The `ascii` block's `diagramId` selects one. */
 export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> = {
 	streamlines,
@@ -1396,6 +1492,8 @@ export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> =
 	actuatorDisc,
 	cadPipeline,
 	approxLadder,
+	calculus,
+	matrices,
 };
 
 export type DiagramId = keyof typeof DIAGRAMS;
