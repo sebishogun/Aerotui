@@ -44,6 +44,13 @@ $$
 
 The subtlety that wrecks naïve lift arguments: the constant H can be DIFFERENT on different streamlines. To compare the pressure on a streamline over the top with one underneath — i.e. to use Bernoulli ACROSS streamlines — you need H to be the same everywhere. That is true only when the flow is irrotational, ∇×u = 0.
 
+![Bernoulli is always valid along a streamline; across streamlines only if irrotational.](diagrams/bernoulli.png)
+
+_Bernoulli is always valid along a streamline; across streamlines only if irrotational._
+
+<details>
+<summary>ASCII version</summary>
+
 ```text
   along a streamline            across streamlines
   ───────────────▶  H₁          ───────────────▶  H₁
@@ -51,8 +58,7 @@ The subtlety that wrecks naïve lift arguments: the constant H can be DIFFERENT 
       always)                  ───────────────▶  H₃
                                H₁ = H₂ = H₃ ONLY if ∇×u = 0
 ```
-
-_Bernoulli is always valid along a streamline; across streamlines only if irrotational._
+</details>
 
 > [!IMPORTANT]
 > This is exactly why circulation theory is allowed to invoke Bernoulli. The OUTER flow that a panel method solves is modelled as irrotational (∇×u = 0), so one Bernoulli constant covers the whole field and surface speed ⇄ surface pressure everywhere. The catch is real but lives elsewhere — see below.

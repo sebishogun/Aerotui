@@ -14,6 +14,13 @@ _What CAD adds on top of analysis, and the file formats that carry the geometry.
 
 AeroTUI gets you an optimised 2-D section and — through OpenVSP — a 3-D wing or blade surface. CAD (Computer-Aided Design) is the next step: turn that surface into a SOLID with real thickness, then add the things a part needs to exist — spar caps, a root fitting, bolt holes, a mounting boss, fillets — and produce drawings or toolpaths. Analysis tells you the shape should work; CAD makes a shape you can actually build.
 
+![The AeroTUI → CAD → manufacture pipeline. AeroTUI owns the left half; CAD owns the right.](diagrams/cadPipeline.png)
+
+_The AeroTUI → CAD → manufacture pipeline. AeroTUI owns the left half; CAD owns the right._
+
+<details>
+<summary>ASCII version</summary>
+
 ```text
   AeroTUI                         CAD                  Make
   ───────                         ───                  ────
@@ -24,8 +31,7 @@ AeroTUI gets you an optimised 2-D section and — through OpenVSP — a 3-D wing
   build 3-D in OpenVSP  ─STEP/IGES─┘                  ─STL─▶ 3-D print / CNC
         └────────────────────────────STL──────────────────▶ CFD / FEA mesh
 ```
-
-_The AeroTUI → CAD → manufacture pipeline. AeroTUI owns the left half; CAD owns the right._
+</details>
 
 #### The file-format landscape
 

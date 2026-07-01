@@ -100,6 +100,13 @@ $$
 
 _Cross product: area, torque, and the 'spin' that becomes vorticity (∇×u)._
 
+![The dot product projects one vector onto another; the cross product's magnitude is the area they span.](diagrams/vectors.png)
+
+_The dot product projects one vector onto another; the cross product's magnitude is the area they span._
+
+<details>
+<summary>ASCII version</summary>
+
 ```text
    dot:  a · b = |a| |b| cos θ           cross: |a × b| = |b| · h
         b                                      ^ a×b (out of page)
@@ -110,8 +117,7 @@ _Cross product: area, torque, and the 'spin' that becomes vorticity (∇×u)._
         +----------> projection of a on b      +----> a
    = 0 when a ⟂ b (perpendicular)        area of the parallelogram
 ```
-
-_The dot product projects one vector onto another; the cross product's magnitude is the area they span._
+</details>
 
 > [!NOTE]
 > Used later: the dot product builds the del operator's divergence ∇·u (Governing Equations); the cross product builds curl ∇×u = vorticity (the heart of the Circulation chapter). Work = force · displacement; torque = r × force (rotor power).

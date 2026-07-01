@@ -123,6 +123,7 @@ export const MATH_FOUNDATIONS: Module = {
 				},
 				{
 					kind: "ascii",
+					diagramId: "vectors",
 					caption: "The dot product projects one vector onto another; the cross product's magnitude is the area they span.",
 					art: [
 						"   dot:  a · b = |a| |b| cos θ           cross: |a × b| = |b| · h",

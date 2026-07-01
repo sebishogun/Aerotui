@@ -1152,6 +1152,217 @@ function circulation(w: number, h: number): DiagramBuffer {
 	return { data: buf.data, width: w, height: h };
 }
 
+/** Dot product (projection) vs cross product (area ⟂ to both). */
+function vectors(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const half = w / 2;
+	const ox = half * 0.28;
+	const oy = h * 0.72;
+	const ax = ox + half * 0.42;
+	const ay = oy - h * 0.42;
+	const bx = ox + half * 0.5;
+	const by = oy - h * 0.08;
+	arrow(buf, ox, oy, ax, ay, GREEN, 2.6);
+	label(buf, "A", ax + 4, ay - 6, GREEN, 3);
+	arrow(buf, ox, oy, bx, by, COOL, 2.6);
+	label(buf, "B", bx + 6, by, COOL, 3);
+	const bdx = bx - ox;
+	const bdy = by - oy;
+	const t = ((ax - ox) * bdx + (ay - oy) * bdy) / (bdx * bdx + bdy * bdy);
+	const fx = ox + t * bdx;
+	const fy = oy + t * bdy;
+	drawLineAA(buf, ax, ay, fx, fy, 110, 120, 140, 1.2);
+	drawLineAA(buf, ox, oy, fx, fy, HOT[0], HOT[1], HOT[2], 3);
+	label(buf, "A DOT B", ox + 6, oy + 10, HOT, 3);
+	label(buf, "PROJECTION", ox - 6, oy + 24, DIM, 3);
+	label(buf, "DOT  A B COS THETA", half * 0.04, h * 0.08, INK, 3);
+	drawLineAA(buf, half, h * 0.12, half, h * 0.88, 40, 46, 64, 1);
+	const rx = half + half * 0.3;
+	const ry = h * 0.72;
+	const rax = rx + half * 0.32;
+	const ray = ry - h * 0.12;
+	const rbx = rx + half * 0.12;
+	const rby = ry - h * 0.46;
+	const cxp = rax + (rbx - rx);
+	const cyp = ray + (rby - ry);
+	for (const [p, q] of [
+		[[rx, ry], [rax, ray]],
+		[[rax, ray], [cxp, cyp]],
+		[[cxp, cyp], [rbx, rby]],
+		[[rbx, rby], [rx, ry]],
+	] as [number[], number[]][]) {
+		drawLineAA(buf, p[0], p[1], q[0], q[1], 70, 110, 80, 1.6);
+	}
+	arrow(buf, rx, ry, rax, ray, GREEN, 2.6);
+	label(buf, "A", rax + 4, ray + 6, GREEN, 3);
+	arrow(buf, rx, ry, rbx, rby, COOL, 2.6);
+	label(buf, "B", rbx - 16, rby, COOL, 3);
+	const sxp = (rx + cxp) / 2;
+	const syp = (ry + cyp) / 2 - h * 0.04;
+	for (let i = 0; i < 24; i++) {
+		const a0 = (i / 24) * Math.PI * 2;
+		buf.blendPixel(Math.round(sxp + 9 * Math.cos(a0)), Math.round(syp + 9 * Math.sin(a0)), HOT[0], HOT[1], HOT[2], 255);
+	}
+	dot(buf, sxp, syp, 2, HOT);
+	label(buf, "A CROSS B OUT", sxp + 12, syp - 4, HOT, 3);
+	label(buf, "AREA", (rx + cxp) / 2 - 14, (ry + cyp) / 2 + 6, [120, 200, 140], 3);
+	label(buf, "CROSS  A B SIN THETA  AREA", half + half * 0.04, h * 0.08, INK, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
+/** The lift curve: CL rises ~linearly with α (slope 2π/rad), then stalls at CLmax. */
+function liftCurve(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const ox = w * 0.14;
+	const oy = h * 0.84;
+	const sx = w * 0.74;
+	const sy = h * 0.64;
+	arrow(buf, ox, oy, ox + sx + w * 0.06, oy, DIM, 1.5);
+	label(buf, "ALPHA", ox + sx + w * 0.02, oy + 8, INK, 3);
+	arrow(buf, ox, oy, ox, oy - sy - h * 0.06, DIM, 1.5);
+	label(buf, "CL", ox + 6, oy - sy - h * 0.04, INK, 3);
+	const aL0 = -3;
+	const a0 = 0.1;
+	const aStall = 12;
+	const clOf = (al: number): number => (al <= aStall ? a0 * (al - aL0) : a0 * (aStall - aL0) - 0.06 * (al - aStall));
+	const xOf = (al: number): number => ox + ((al + 5) / 23) * sx;
+	const yOf = (cl: number): number => oy - (cl / 1.6) * sy;
+	let prev: [number, number] | null = null;
+	for (let al = -5; al <= 18; al += 0.25) {
+		const p: [number, number] = [xOf(al), yOf(clOf(al))];
+		if (prev) drawLineAA(buf, prev[0], prev[1], p[0], p[1], ACCENT[0], ACCENT[1], ACCENT[2], 2.4);
+		prev = p;
+	}
+	dot(buf, xOf(aStall), yOf(clOf(aStall)), 4, GREEN);
+	label(buf, "CLMAX STALL", xOf(aStall) - 30, yOf(clOf(aStall)) - 16, GREEN, 3);
+	dot(buf, xOf(aL0), oy, 4, HOT);
+	label(buf, "ALPHA L0", xOf(aL0) - 20, oy - 16, HOT, 3);
+	label(buf, "SLOPE 2 PI PER RAD", xOf(2), yOf(clOf(2)) + 14, DIM, 3);
+	label(buf, "LIFT CURVE", w * 0.04, h * 0.06, INK, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
+/** Bernoulli: H is constant ALONG a streamline always; ACROSS only if irrotational. */
+function bernoulli(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const half = w / 2;
+	const y0 = h * 0.5;
+	const pts: Array<[number, number]> = [];
+	for (let x = half * 0.08; x <= half * 0.9; x += 4) pts.push([x, y0 + Math.sin((x / half) * 4) * h * 0.05]);
+	for (let j = 1; j < pts.length; j++) drawLineAA(buf, pts[j - 1][0], pts[j - 1][1], pts[j][0], pts[j][1], GREEN[0], GREEN[1], GREEN[2], 2);
+	if (pts.length >= 3) arrow(buf, pts[pts.length - 3][0], pts[pts.length - 3][1], pts[pts.length - 1][0], pts[pts.length - 1][1], GREEN, 2);
+	label(buf, "H1", half * 0.1, y0 - 18, GREEN, 3);
+	label(buf, "H1", half * 0.78, y0 - 18, GREEN, 3);
+	label(buf, "ALONG  H CONSTANT", half * 0.1, h * 0.78, GREEN, 3);
+	label(buf, "BERNOULLI ALWAYS OK", half * 0.1, h * 0.86, DIM, 3);
+	label(buf, "ALONG A STREAMLINE", half * 0.04, h * 0.08, INK, 3);
+	drawLineAA(buf, half, h * 0.12, half, h * 0.88, 40, 46, 64, 1);
+	const rx0 = half + half * 0.08;
+	const rx1 = half + half * 0.9;
+	for (let k = 0; k < 4; k++) {
+		const yb = h * 0.3 + k * h * 0.13;
+		drawLineAA(buf, rx0, yb, rx1, yb, COOL[0], COOL[1], COOL[2], k === 1 ? 2.4 : 1.4);
+		arrow(buf, rx1 - 30, yb, rx1, yb, COOL, 1.6);
+		label(buf, `H${k + 1}`, rx1 + 6, yb - 6, COOL, 3);
+	}
+	label(buf, "ACROSS  H DIFFERS", rx0, h * 0.86, COOL, 3);
+	label(buf, "ACROSS STREAMLINES  ONLY IF IRROTATIONAL", half + half * 0.04, h * 0.08, INK, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
+/** Actuator disc: the streamtube widens as the rotor slows the flow (U∞→U(1−a)→U(1−2a)). */
+function actuatorDisc(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const cy = h * 0.5;
+	const tube = (x: number): number => h * 0.16 + h * 0.16 * Math.max(0, (x - w * 0.1) / (w * 0.8));
+	let pu: [number, number] | null = null;
+	let pl: [number, number] | null = null;
+	for (let x = w * 0.06; x <= w * 0.94; x += 4) {
+		const r = tube(x);
+		const up: [number, number] = [x, cy - r];
+		const lo: [number, number] = [x, cy + r];
+		if (pu) drawLineAA(buf, pu[0], pu[1], up[0], up[1], DIM[0], DIM[1], DIM[2], 1.6);
+		if (pl) drawLineAA(buf, pl[0], pl[1], lo[0], lo[1], DIM[0], DIM[1], DIM[2], 1.6);
+		pu = up;
+		pl = lo;
+	}
+	const cx = w * 0.5;
+	drawLineAA(buf, cx, cy - tube(cx), cx, cy + tube(cx), ACCENT[0], ACCENT[1], ACCENT[2], 3);
+	label(buf, "ROTOR DISC", cx - 30, cy - tube(cx) - 14, ACCENT, 3);
+	for (let i = 0; i < 5; i++) {
+		const x = w * (0.12 + i * 0.17);
+		arrow(buf, x, cy, x + w * 0.08 * (1 - i * 0.12), cy, COOL, 2);
+	}
+	label(buf, "U INF", w * 0.07, cy - h * 0.04, COOL, 3);
+	label(buf, "U 1 MINUS A", cx - 36, cy + tube(cx) + 8, GREEN, 3);
+	label(buf, "U 1 MINUS 2A WAKE", w * 0.7, cy + h * 0.04, HOT, 3);
+	label(buf, "ACTUATOR DISC  STREAMTUBE EXPANDS AS FLOW SLOWS", w * 0.04, h * 0.06, INK, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
+/** CAD pipeline: section → 3-D solid → CAD detailing → manufacture (.dat/STEP/STL). */
+function cadPipeline(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const bw = w * 0.19;
+	const bh = h * 0.3;
+	const by = h * 0.38;
+	const boxes: Array<{ x: number; label: string; c: RGB }> = [
+		{ x: 0.03, label: "SECTION", c: GREEN },
+		{ x: 0.27, label: "3D SOLID", c: ACCENT },
+		{ x: 0.51, label: "CAD DETAIL", c: INK },
+		{ x: 0.78, label: "MANUFACTURE", c: COOL },
+	];
+	for (const b of boxes) {
+		const x = b.x * w;
+		drawLineAA(buf, x, by, x + bw, by, b.c[0], b.c[1], b.c[2], 2);
+		drawLineAA(buf, x, by + bh, x + bw, by + bh, b.c[0], b.c[1], b.c[2], 2);
+		drawLineAA(buf, x, by, x, by + bh, b.c[0], b.c[1], b.c[2], 2);
+		drawLineAA(buf, x + bw, by, x + bw, by + bh, b.c[0], b.c[1], b.c[2], 2);
+		label(buf, b.label, x + 8, by + bh / 2 - 6, b.c, 3);
+	}
+	const fmts = ["DAT", "STEP", "STL"];
+	for (let i = 0; i < 3; i++) {
+		const r = boxes[i].x * w + bw;
+		const l = boxes[i + 1].x * w;
+		arrow(buf, r + 2, by + bh / 2, l - 2, by + bh / 2, INK, 2);
+		label(buf, fmts[i], (r + l) / 2 - 12, by + bh / 2 - 16, INK, 3);
+	}
+	label(buf, "OPTIMISE  LOFT  DETAIL  MAKE", w * 0.04, h * 0.06, INK, 3);
+	label(buf, "STEP FOR CAD  STL FOR PRINT AND MESH", w * 0.04, h * 0.9, DIM, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
+/** The approximation ladder: exact+expensive at the top, cheap+approximate at the bottom. */
+function approxLadder(w: number, h: number): DiagramBuffer {
+	const buf = newBuf(w, h);
+	const rungs: Array<{ label: string; tool: string; c: RGB }> = [
+		{ label: "DNS  EVERY EDDY", tool: "YEARS", c: HOT },
+		{ label: "RANS CFD", tool: "MINUTES  CFD TAB", c: ACCENT },
+		{ label: "BOUNDARY LAYER", tool: "100 MS  XFOIL", c: GREEN },
+		{ label: "PANEL POTENTIAL", tool: "MS  XFOIL CORE", c: COOL },
+		{ label: "ML SURROGATE", tool: "1 MS  NEURALFOIL", c: INK },
+	];
+	const n = rungs.length;
+	const x0 = w * 0.08;
+	const x1 = w * 0.68;
+	for (let i = 0; i < n; i++) {
+		const y = h * 0.2 + (i / (n - 1)) * h * 0.6;
+		const x = x0 + (i / (n - 1)) * (x1 - x0);
+		drawLineAA(buf, x, y, x + w * 0.2, y, rungs[i].c[0], rungs[i].c[1], rungs[i].c[2], 3);
+		if (i < n - 1) {
+			const ny = h * 0.2 + ((i + 1) / (n - 1)) * h * 0.6;
+			const nx = x0 + ((i + 1) / (n - 1)) * (x1 - x0);
+			drawLineAA(buf, x + w * 0.2, y, nx, ny, 60, 70, 90, 1.4);
+		}
+		label(buf, rungs[i].label, x, y - 16, rungs[i].c, 3);
+		label(buf, rungs[i].tool, x + w * 0.04, y + 6, DIM, 3);
+	}
+	label(buf, "EXACT  EXPENSIVE", w * 0.5, h * 0.12, HOT, 3);
+	label(buf, "APPROXIMATE  CHEAP", w * 0.5, h * 0.92, INK, 3);
+	label(buf, "THE APPROXIMATION LADDER", w * 0.04, h * 0.05, INK, 3);
+	return { data: buf.data, width: w, height: h };
+}
+
 /** Diagram id → drawing function. The `ascii` block's `diagramId` selects one. */
 export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> = {
 	streamlines,
@@ -1179,6 +1390,12 @@ export const DIAGRAMS: Record<string, (w: number, h: number) => DiagramBuffer> =
 	blThickness,
 	stagnation,
 	circulation,
+	vectors,
+	liftCurve,
+	bernoulli,
+	actuatorDisc,
+	cadPipeline,
+	approxLadder,
 };
 
 export type DiagramId = keyof typeof DIAGRAMS;

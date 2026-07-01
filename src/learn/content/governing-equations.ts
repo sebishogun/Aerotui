@@ -311,6 +311,7 @@ export const GOVERNING_EQUATIONS: Module = {
 						"  ML surrogate           a fit to 1000s of     the physics      ~1 ms         NeuralFoil",
 						"                          solved cases          (learned)",
 					].join("\n"),
+					diagramId: "approxLadder",
 					caption: "The approximation ladder. AeroTUI lets you stand on any rung and feel the speed/fidelity trade directly.",
 				},
 				{

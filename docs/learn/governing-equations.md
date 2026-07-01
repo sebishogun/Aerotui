@@ -256,6 +256,13 @@ _DNS cost scaling. At an airliner's Re ≈ 10⁷ this is ~10²¹ operations per 
 
 Each rung throws away physics we can't afford in exchange for speed — and each rung is an engine in this app. From most-fundamental/slowest to most-approximate/fastest:
 
+![The approximation ladder. AeroTUI lets you stand on any rung and feel the speed/fidelity trade directly.](diagrams/approxLadder.png)
+
+_The approximation ladder. AeroTUI lets you stand on any rung and feel the speed/fidelity trade directly._
+
+<details>
+<summary>ASCII version</summary>
+
 ```text
   model                 keeps                drops            cost        AeroTUI
   ─────────────────────────────────────────────────────────────────────────────
@@ -270,8 +277,7 @@ Each rung throws away physics we can't afford in exchange for speed — and each
   ML surrogate           a fit to 1000s of     the physics      ~1 ms         NeuralFoil
                           solved cases          (learned)
 ```
-
-_The approximation ladder. AeroTUI lets you stand on any rung and feel the speed/fidelity trade directly._
+</details>
 
 > [!NOTE]
 > Prandtl's 1904 boundary-layer idea — split the flow into a thin viscous skin and an inviscid outside — is arguably the single most important act of physical approximation in the subject. It made viscous aerodynamics computable decades before computers.
