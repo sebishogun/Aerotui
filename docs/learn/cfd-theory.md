@@ -1,20 +1,85 @@
 # CFD & Turbulence
 
-> Solving the equations on a mesh — and modelling what you can't resolve
+> What turbulence is, how we discretise & model it — and how a solver runs it
 
-_advanced · 12 min read_
+_advanced · 30 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
-## From equations to a grid — discretisation
+## What turbulence actually is — the energy cascade
 
-_Chop the flow into millions of little cells and enforce conservation in each._
+_Chaotic, multi-scale, dissipative motion: big eddies break into smaller ones until viscosity eats them._
 
-We can't solve Navier–Stokes as continuous functions, so CFD replaces the continuum with a finite mesh — millions of small cells — and enforces the conservation laws (mass, momentum, energy) in each cell as algebraic balances. The dominant approach in aerodynamics is the Finite Volume Method: for every cell, what flows in across the faces must equal what accumulates inside plus what flows out. Solve the resulting giant system, iterate until the residuals fall.
+Before any computation, understand the phenomenon. Turbulence is the natural state of almost every flow of engineering interest — the wake of a wing, the boundary layer on a fuselage, the air in this room. It is characterised by CHAOS (tiny changes in initial conditions grow, so the instantaneous flow is unpredictable in detail), a huge range of SCALES (swirls within swirls), strong MIXING (it transports momentum and heat far faster than molecular diffusion), and DISSIPATION (it continuously converts kinetic energy into heat). It is not noise added onto a smooth flow — it IS the flow.
 
-![A body-fitted CFD mesh: cells are packed tightly at the surface (to resolve the thin boundary layer) and coarsen toward the far field.](diagrams/mesh.png)
+The organising idea is Richardson's ENERGY CASCADE, later made quantitative by Kolmogorov (1941). Energy is fed into the flow at LARGE scales (eddies the size of the body — the chord, the wake width). Large eddies are unstable and break into smaller ones, passing their energy down; those break into smaller still, and so on. The cascade continues until the eddies are small enough that viscosity can act on them and dissipate their energy as heat. Big eddies carry the energy; small eddies destroy it.
 
-_A body-fitted CFD mesh: cells are packed tightly at the surface (to resolve the thin boundary layer) and coarsen toward the far field._
+> Big whorls have little whorls that feed on their velocity, and little whorls have lesser whorls and so on to viscosity.
+>
+> — Lewis Fry Richardson, 1922 (after Jonathan Swift)  
+> <https://en.wikipedia.org/wiki/Energy_cascade>
+
+Kolmogorov's insight lets us size the smallest eddies. The ratio of the largest scale L to the smallest (dissipative) scale η grows with the Reynolds number as L/η ~ Re^(3/4). To capture ALL scales in 3-D you need that many cells in each direction over a time proportional to the scale ratio — so the total cost of resolving everything scales roughly as Re³. That single exponent is why direct simulation is hopeless for aircraft.
+
+$$
+\frac{L}{\eta} \sim Re^{3/4} \quad\Rightarrow\quad N_\text{cells} \sim Re^{9/4},\quad \text{cost} \sim Re^{3}
+$$
+
+> L/η ~ Re^(3/4)   →   cells ~ Re^(9/4),  total cost ~ Re³   (Kolmogorov scaling)
+
+_L = energy-containing scale, η = Kolmogorov (dissipation) scale. A wing at Re ≈ 10⁷ would need ~10¹⁶ cells to resolve directly — physically impossible today._
+
+![The modelling ladder is a direct consequence of the cascade: resolve everything (DNS, Re³) only at low Re; otherwise model the small scales (LES) or all the turbulence (RANS). AeroTUI's engines sit at the cheap, heavily-modelled end.](diagrams/approxLadder.png)
+
+_The modelling ladder is a direct consequence of the cascade: resolve everything (DNS, Re³) only at low Re; otherwise model the small scales (LES) or all the turbulence (RANS). AeroTUI's engines sit at the cheap, heavily-modelled end._
+
+<details>
+<summary>ASCII version</summary>
+
+```text
+  cost ▲   DNS  (resolve every eddy)      ~Re^3
+       │   LES  (resolve big, model small)
+       │   RANS (model all turbulence)     ← OpenFOAM CFD tab
+       │   Panel+BL (XFOIL)                ← ms
+       │   Thin-airfoil / NeuralFoil
+       └────────────────────────────────▶ fidelity
+```
+</details>
+
+> [!IMPORTANT]
+> Why an engineer must know this: it explains, in one picture, why we have a whole hierarchy of tools instead of one. You cannot simulate a full aircraft eddy-by-eddy, so you MODEL — and every model (RANS, LES, even XFOIL's transition model) is a different bargain with the cascade. Choosing the right tool for a job IS choosing which scales to model versus resolve.
+
+**See also:**
+
+- [Governing Equations — the Reynolds number that sets the scale range](governing-equations.md#reynolds)
+- [The Boundary Layer — where wall turbulence lives](boundary-layer.md#laminar-turbulent)
+
+Turbulence, the Richardson/Kolmogorov energy cascade and its scaling.
+
+- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007
+- Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
+
+## From equations to a grid — the finite-volume method
+
+_Chop the domain into cells and enforce conservation as an algebraic balance in each._
+
+The Navier–Stokes equations are continuous — defined at every one of infinitely many points. A computer holds finitely many numbers, so the first job of CFD is DISCRETISATION: replace the continuous field with values at a finite set of locations, and replace the differential equations with algebraic ones relating those values. There are three classical families — finite difference (approximate derivatives on a grid), finite element (project onto basis functions, dominant in structures/FEA), and FINITE VOLUME, which dominates aerodynamics because it is conservative by construction.
+
+The finite-volume idea is beautifully physical. Write each conservation law in INTEGRAL form over a small control volume (a mesh cell): the rate of change of the stuff inside equals the net FLUX through its faces plus sources. By the divergence theorem the volume integral of a divergence becomes a surface integral over the faces — so you only ever track what crosses cell faces. Whatever leaves one cell enters its neighbour exactly, so mass, momentum and energy are conserved to machine precision no matter how coarse the mesh.
+
+$$
+\frac{\partial}{\partial t}\int_V \phi\,dV + \oint_{\partial V} \phi\,\mathbf{u}\cdot\mathbf{n}\,dA = \oint_{\partial V} \Gamma\,\nabla\phi\cdot\mathbf{n}\,dA + \int_V S\,dV
+$$
+
+> d/dt ∫ φ dV + ∮ φ(u·n) dA = ∮ Γ∇φ·n dA + ∫ S dV     (accumulation + convection = diffusion + source)
+
+_The generic transport equation for any quantity φ over a cell. CFD assembles one such balance per cell, per variable — millions of coupled algebraic equations._
+
+The art is in the FLUX RECONSTRUCTION — estimating φ and ∇φ on a face from the cell-centre values. Convection needs care: a naive central average is accurate but oscillates on sharp gradients, while first-order UPWIND (take the value from the upstream cell) is rock-stable but smears everything with numerical diffusion. Real solvers use bounded higher-order schemes (linear-upwind, TVD limiters) to get accuracy without wiggles. These choices live in OpenFOAM's fvSchemes file.
+
+![A body-fitted CFD mesh: cells packed tightly at the surface (to resolve the thin boundary layer) and coarsening toward the far field. The mesh IS the model's resolution.](diagrams/mesh.png)
+
+_A body-fitted CFD mesh: cells packed tightly at the surface (to resolve the thin boundary layer) and coarsening toward the far field. The mesh IS the model's resolution._
 
 <details>
 <summary>ASCII version</summary>
@@ -31,43 +96,179 @@ _A body-fitted CFD mesh: cells are packed tightly at the surface (to resolve the
 ```
 </details>
 
-The mesh IS the model's resolution. Too coarse near the wall and you miss the boundary layer; too fine everywhere and you can't afford it. Mesh generation is a craft of its own — and the reason a CFD run is minutes, not milliseconds.
+MESH QUALITY is not cosmetic — it directly controls accuracy and convergence. Cells that are highly skewed, high aspect-ratio in the wrong place, or that jump in size too fast introduce discretisation error and can stall the solver. Near the wall you need many thin layers to capture the boundary-layer gradient (the next-but-one section's y+ requirement); far away you coarsen to save cost. This is why meshing is a craft, and why a CFD run costs minutes, not milliseconds.
 
-Finite-volume discretisation and meshing.
+> [!NOTE]
+> How AeroTUI uses it: the CFD tab builds an OpenFOAM case (a body-fitted mesh around the airfoil via the meshing tools), then solves the finite-volume equations on it. The 'thin trailing edge crashes the mesher' guardrails elsewhere in the app are exactly mesh-quality failures — degenerate cells the finite-volume balance cannot cope with.
+
+Finite-volume discretisation, flux schemes and meshing (Versteeg & Malalasekera).
 
 - Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Navier-Stokes Equations*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/nseqs.html>
 
-## Turbulence & RANS — modelling what you can't resolve
+## Reynolds averaging & the closure problem
 
-_Average out the eddies, then model their effect with a turbulence model (k-ω SST)._
+_Split the flow into mean + fluctuation, average, and inherit an unknown stress you must model._
 
-Resolving every turbulent eddy directly (DNS) is impossible at flight Reynolds numbers (recall the approximation ladder — cost ~Re³). So engineering CFD does something clever and slightly dishonest: it solves for the MEAN flow only, by time-averaging the Navier–Stokes equations. The averaging produces extra unknown stress terms (the Reynolds stresses) that represent the eddies' net effect:
+Since resolving the cascade is impossible, engineering CFD makes a bargain: give up on the instantaneous flow and solve only for the MEAN. Reynolds' procedure decomposes every quantity into a mean plus a fluctuation, u = ū + u′, substitutes into Navier–Stokes, and time-averages. The linear terms survive as their means — but the nonlinear convection term is quadratic, and averaging a product of fluctuations does NOT vanish. That leftover is the price of averaging:
 
 $$
 \rho\,\overline{u_j}\frac{\partial \overline{u_i}}{\partial x_j} = -\frac{\partial \overline{p}}{\partial x_i} + \frac{\partial}{\partial x_j}\Big(\mu\frac{\partial \overline{u_i}}{\partial x_j} - \rho\,\overline{u_i' u_j'}\Big)
 $$
 
-> RANS:  mean-flow momentum + an extra term  −ρ·⟨u′ᵢu′ⱼ⟩  (the Reynolds stresses)
+> RANS momentum:  ρ ūⱼ ∂ūᵢ/∂xⱼ = −∂p̄/∂xᵢ + ∂/∂xⱼ ( μ ∂ūᵢ/∂xⱼ − ρ⟨u′ᵢu′ⱼ⟩ )
 
-_Reynolds-Averaged Navier–Stokes. The overbar is a time average; the new −ρ⟨u′u′⟩ term is unknown and must be modelled._
+_The Reynolds-Averaged Navier–Stokes equations. The new term −ρ⟨u′ᵢu′ⱼ⟩ is the REYNOLDS STRESS TENSOR: the mean momentum flux carried by the turbulent fluctuations._
 
-Those Reynolds stresses are unknown — the famous CLOSURE PROBLEM. A turbulence model invents equations for them. The workhorse for airfoils/wings is k-ω SST (Menter), which blends two models to behave well both near the wall and in the free stream. It's a model, not truth — but a well-calibrated, enormously useful one. This is what AeroTUI's CFD tab runs (steady RANS, k-ω SST, via OpenFOAM).
+Here is the catch, and it is fundamental: those Reynolds stresses are new unknowns. Averaging the equations produced MORE unknowns than equations — six independent stress components with no equations of their own. This is the famous CLOSURE PROBLEM of turbulence. You cannot derive the Reynolds stresses from the mean flow alone; you must MODEL them. Every 'turbulence model' is a proposal for how to close this gap.
+
+The most common closure is Boussinesq's EDDY-VISCOSITY hypothesis: assume turbulence acts like a greatly enhanced viscosity, so the Reynolds stress is proportional to the mean strain rate, with a turbulent (eddy) viscosity μ_t in place of the molecular μ. It reduces six unknown stresses to one unknown scalar field μ_t — which the turbulence model then supplies.
+
+$$
+-\rho\,\overline{u_i' u_j'} = \mu_t\left(\frac{\partial \overline{u_i}}{\partial x_j}+\frac{\partial \overline{u_j}}{\partial x_i}\right) - \tfrac23\rho k\,\delta_{ij}
+$$
+
+> −ρ⟨u′ᵢu′ⱼ⟩ = μ_t ( ∂ūᵢ/∂xⱼ + ∂ūⱼ/∂xᵢ ) − ⅔ρk δᵢⱼ     (Boussinesq eddy-viscosity closure)
+
+_k = ½⟨u′ᵢu′ᵢ⟩ is the turbulent kinetic energy. The whole modelling problem is now: find μ_t (and k)._
 
 > [!WARNING]
-> Honesty about CFD: the answer is only as good as the mesh and the turbulence model. 'A CFD result' is not a measurement — it's a model with knobs. Treat it as informative, validate against data when you can.
+> Be honest about what RANS is: a model of the MEAN flow, with the turbulence's entire effect compressed into one invented viscosity field. It is not a measurement and not a first-principles solution — it is a calibrated approximation. It shines for attached flows and struggles with massive separation, strong curvature and unsteady wakes, where the eddy-viscosity assumption is weakest.
+
+**See also:**
+
+- [Math Foundations — the index notation & tensors RANS is written in](math-foundations.md#einstein-notation)
+- [Governing Equations — the Navier–Stokes being averaged](governing-equations.md#conservation)
+
+Reynolds averaging, the closure problem and the Boussinesq eddy-viscosity hypothesis.
+
+- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007
+- Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Navier-Stokes Equations*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/nseqs.html>
+
+## The turbulence-model zoo — from mixing length to k-ω SST
+
+_How the eddy viscosity is actually computed: zero-, one- and two-equation models, and why SST wins for airfoils._
+
+A turbulence model supplies the eddy viscosity μ_t. They are classified by how many extra transport equations they solve for turbulence quantities — more equations, more generality, more cost. Knowing the family tree tells you what a given model can and cannot be trusted to do.
+
+1. ZERO-EQUATION (algebraic) — Prandtl's MIXING LENGTH: μ_t = ρ ℓ² |∂u/∂y|, with ℓ a prescribed length. No transport equation; cheap and instructive but only good for simple shear layers. It is the historical seed of the whole field.
+2. ONE-EQUATION — SPALART–ALLMARAS solves a single transport equation for a viscosity-like variable ν̃. Cheap, robust, and tuned specifically for aerofoil/wing external aerodynamics — a favourite in aircraft design.
+3. TWO-EQUATION — solve transport equations for two turbulence scalars, giving both a velocity scale and a length/time scale for μ_t. k-ε (kinetic energy k + dissipation ε) is excellent in the free stream but poor near walls; k-ω (k + specific dissipation ω) is superb near walls but over-sensitive to the free-stream ω.
+4. k-ω SST (Menter) — the workhorse for airfoils and wings: a BLEND that uses k-ω near the wall and switches to k-ε away from it, plus a limiter on μ_t that greatly improves separation prediction under adverse pressure gradients. Best of both, which is why it is the default here.
+
+$$
+\mu_t = \rho\,\ell^2\left|\frac{\partial \overline{u}}{\partial y}\right| \;\;(\text{mixing length}), \qquad \mu_t = \rho\,\frac{k}{\omega}\;\;(k\text{-}\omega)
+$$
+
+> μ_t = ρ ℓ² |∂ū/∂y|   (mixing length)        μ_t = ρ k/ω   (k-ω family)
+
+_From an algebraic length scale to a transported k and ω — increasing sophistication in how the eddy viscosity is built._
+
+Why so many models rather than one right answer? Because the closure problem has no exact solution — each model is calibrated against a class of flows (jets, boundary layers, wakes) and extrapolated with judgement. For attached and mildly-separated airfoil flow, k-ω SST is the well-validated default; for a bluff-body wake or deep stall, no RANS model is truly reliable and you climb the ladder to LES.
+
+> [!IMPORTANT]
+> This connects the whole course: mixing length is Prandtl's boundary-layer thinking (the BL module); k and ε/ω are transport equations solved with the SAME finite-volume machinery as the mean flow; and choosing a model is choosing which validated bargain with the cascade you trust for THIS geometry. AeroTUI's CFD tab runs k-ω SST because its cases are attached-to-mildly-separated airfoils.
+
+**See also:**
+
+- [The Boundary Layer — Prandtl's mixing length in its native habitat](boundary-layer.md#laminar-turbulent)
+- [Compressibility — when even good RANS meets shocks it can't fully trust](compressibility.md#transonic)
+
+Mixing-length, Spalart–Allmaras, k-ε, k-ω and Menter's k-ω SST models.
+
+- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007
+- Schlichting, H. & Gersten, K., *Boundary-Layer Theory*, Springer, 2017 (9th ed.)
+
+## The near-wall problem — the law of the wall and y+
+
+_Turbulent boundary layers have a universal wall structure; y+ tells you how to mesh and model it._
+
+The hardest region in any external-aerodynamics CFD is the millimetres nearest the wall, because that is where the velocity swings from zero (no-slip) to the free-stream value and where skin friction — and thus much of the drag — is set. Fortunately turbulent boundary layers have a near-UNIVERSAL structure when written in 'wall units', non-dimensionalised by the friction velocity u_τ = √(τ_w/ρ) and the viscous length ν/u_τ.
+
+$$
+u^+ = \frac{\overline{u}}{u_\tau}, \quad y^+ = \frac{y\,u_\tau}{\nu}; \qquad u^+ = y^+\ (y^+\lesssim 5), \quad u^+ = \tfrac{1}{\kappa}\ln y^+ + B\ (y^+\gtrsim 30)
+$$
+
+> u⁺ = ū/u_τ,  y⁺ = y·u_τ/ν ;   viscous sublayer: u⁺ = y⁺ (y⁺≲5) ;   log law: u⁺ = (1/κ)ln y⁺ + B (y⁺≳30)
+
+_The law of the wall. κ ≈ 0.41 (von Kármán constant), B ≈ 5.0. A linear viscous sublayer, a buffer layer, then a logarithmic region — the same for (almost) every turbulent wall flow._
+
+y+ is the dimensionless height of the FIRST cell off the wall, and it dictates your whole near-wall strategy. WALL-RESOLVED meshing puts the first cell inside the viscous sublayer (y+ ≈ 1) and integrates the model all the way to the wall — accurate but expensive (many thin layers). WALL FUNCTIONS instead place the first cell in the log region (y+ ≈ 30–300) and use the log law analytically to bridge the gap — far cheaper, but only valid where the log law holds (attached flow, no strong separation). Landing in the buffer layer (5 < y+ < 30) is the worst of both and should be avoided.
+
+> [!TIP]
+> Practical rule: check y+ AFTER the run and re-mesh if it is in the wrong band for your approach. A k-ω SST wall-resolved airfoil wants y+ ≈ 1; a wall-function run wants y+ ≈ 30–100. Getting y+ wrong is one of the commonest causes of a CFD drag number that looks plausible but is quietly wrong.
+
+**See also:**
+
+- [The Boundary Layer — the physical layer y+ discretises](boundary-layer.md#laminar-turbulent)
+- [The Boundary Layer — skin friction the near-wall mesh must capture](boundary-layer.md#blasius)
+
+The law of the wall, wall units, y+ and wall-function vs wall-resolved meshing.
+
+- Schlichting, H. & Gersten, K., *Boundary-Layer Theory*, Springer, 2017 (9th ed.)
+- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007
+
+## Running a steady RANS solve in practice (OpenFOAM)
+
+_Pressure–velocity coupling (SIMPLE), residuals, relaxation — and the case files AeroTUI drives._
+
+Now the theory becomes a running solver. For steady incompressible RANS the difficulty is that there is no explicit equation for pressure — pressure appears only as a gradient in momentum, and its job is to enforce continuity (mass conservation). The classic fix is the SIMPLE algorithm (Semi-Implicit Method for Pressure-Linked Equations, Patankar & Spalding): guess a pressure, solve momentum for a velocity, derive a pressure CORRECTION that makes the velocity satisfy continuity, correct both, add the turbulence equations, and iterate. Each sweep is one 'iteration' toward the steady state.
+
+1. Solve the discretised momentum equations for a provisional velocity using the current pressure.
+2. Form a pressure-correction equation from the continuity defect (the mass imbalance the provisional velocity leaves).
+3. Correct pressure and velocity so mass is (better) conserved.
+4. Solve the turbulence transport equations (k and ω) → update the eddy viscosity μ_t.
+5. Under-relax everything, check the residuals, and repeat until they fall several orders of magnitude.
+
+CONVERGENCE is judged by RESIDUALS — how badly the current fields fail to satisfy each discretised equation. They should drop steadily (typically 3–6 orders of magnitude) and the forces (Cl, Cd) should flatten to steady values. If residuals stall or oscillate, the usual cures are the numerical-methods ones: lower the under-relaxation factors, improve the mesh, or use a more stable flux scheme. Steady RANS trades the fixed-point iteration count against robustness exactly as the fixed-point section described.
+
+```cpp
+simulationType  RAS;
+RAS
+{
+    RASModel        kOmegaSST;   // Menter's shear-stress-transport model
+    turbulence      on;
+    printCoeffs     on;
+}
+```
+
+_OpenFOAM turbulenceProperties — selecting steady RANS with Menter's k-ω SST._
+
+```cpp
+SIMPLE
+{
+    nNonOrthogonalCorrectors 1;
+    residualControl { p 1e-4; U 1e-4; "(k|omega)" 1e-4; }
+}
+relaxationFactors
+{
+    fields { p 0.3; }              // pressure: strongly under-relaxed
+    equations { U 0.7; "(k|omega)" 0.7; }
+}
+```
+
+_fvSolution — the SIMPLE loop and under-relaxation factors (the stability knobs)._
+
+This is exactly what AeroTUI's CFD tab orchestrates: it writes an OpenFOAM case (mesh + fvSchemes + fvSolution + turbulenceProperties), runs the steady solver (simpleFoam) with k-ω SST, streams the residual/force history, and reads back Cl, Cd, Cm plus the field data it renders in the terminal. The Re comes from your Analysis settings. Everything you tuned by hand above — schemes, relaxation, turbulence model — is the theory of this module made operational.
+
+> [!IMPORTANT]
+> Where it fits the ladder: this steady-RANS solve is minutes-per-point and resolves separation and stall that XFOIL/NeuralFoil cannot — but it is still a MODEL (mean flow + eddy viscosity + wall treatment). Use it when compressibility, strong separation or geometry push you past the fast tools (Compressibility told you when Mcrit does that), and validate against data when the stakes are high.
 
 **Learn more:**
 
 - [Wikipedia — Computational fluid dynamics](https://en.wikipedia.org/wiki/Computational_fluid_dynamics)
 - [Wikipedia — RANS equations](https://en.wikipedia.org/wiki/Reynolds-averaged_Navier%E2%80%93Stokes_equations)
 - [Wikipedia — Turbulence modeling (k-ω SST)](https://en.wikipedia.org/wiki/Turbulence_modeling)
+- [Wikipedia — SIMPLE algorithm](https://en.wikipedia.org/wiki/SIMPLE_algorithm)
+- [OpenFOAM User Guide (free/open-source CFD)](https://www.openfoam.com/documentation/user-guide)
 
 **See also:**
 
-- [Governing Equations — the approximation ladder RANS sits on](governing-equations.md#why-hard)
-- [The Boundary Layer — what RANS models near the wall](boundary-layer.md#laminar-turbulent)
-- [Math Foundations — the index notation RANS is written in](math-foundations.md#einstein-notation)
+- [Numerical Methods — the fixed-point relaxation SIMPLE relies on](numerical-methods.md#fixed-point)
+- [Compressibility — the Mcrit that tells you when to reach for CFD](compressibility.md#critical-mach)
 
-RANS averaging, the closure problem, and turbulence models.
+Pressure–velocity coupling (SIMPLE), residual convergence and OpenFOAM case setup.
 
 - Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Navier-Stokes Equations*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/nseqs.html>

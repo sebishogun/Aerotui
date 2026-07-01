@@ -27,6 +27,13 @@ export const STEADY_FLIGHT: Module = {
 					text: "In plain terms: an aeroplane in steady, level flight is in a tug-of-war that nobody is winning. Four forces act on it — LIFT (up), WEIGHT (down), THRUST (forward), DRAG (back) — and 'steady' means they exactly cancel in pairs. Nothing accelerates, so by Newton's first law the forces must balance.",
 				},
 				{
+					kind: "image",
+					asset: "four-forces-nasa-pd.png",
+					alt: "NASA diagram 'Four Forces on an Airplane': an airliner with lift up, weight down, thrust forward along the flight path, and drag backward along it.",
+					caption: "The four forces, as NASA draws them: lift ⟂ to the flight path, weight toward the earth’s centre, thrust and drag along the path. In steady flight lift = weight and thrust = drag. Press d for full-screen.",
+					credit: "NASA Glenn Research Center — public domain (US federal government work).",
+				},
+				{
 					kind: "ascii",
 					diagramId: "flightForces",
 					caption: "Steady level flight: lift = weight, thrust = drag. Unbalance any pair and the aircraft accelerates that way (climb/descend, speed up/slow down).",
@@ -49,11 +56,88 @@ export const STEADY_FLIGHT: Module = {
 					unicode: "L = W   (vertical balance)        T = D   (horizontal balance)",
 				},
 				{
+					kind: "prose",
+					text: "But 'L = W, T = D' is the LEVEL-flight special case. In general the balance is taken along and perpendicular to the FLIGHT PATH, tilted by the climb (or descent) angle γ. Resolving weight into those two directions gives the steady-climb equations — the real force balance every performance calculation starts from:",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "L = W\\cos\\gamma, \\qquad T = D + W\\sin\\gamma",
+					unicode: "L = W cos γ ,   T = D + W sin γ    (steady climb/descent at flight-path angle γ)",
+					caption: "γ > 0 climbing, γ < 0 gliding. In level flight γ = 0 and these collapse to L = W, T = D.",
+				},
+				{
+					kind: "prose",
+					text: "Read the physics off the equations. In a climb the thrust does double duty — it overcomes drag AND hauls part of the weight uphill (the W sin γ term), which is why climbing demands EXCESS thrust beyond what cruise needs. And because cos γ < 1, the lift required is slightly LESS than the weight in a climb: the wing is partly relieved because thrust now shares the vertical load. Cut the thrust (γ < 0) and W sin γ reverses into the 'engine' — gravity drives you down the glide slope, the subject of the gliding section below.",
+				},
+				{
+					kind: "callout",
+					tone: "warning",
+					text: "A stubborn misconception: 'lift always equals weight.' It does NOT. Lift equals weight only in steady LEVEL flight. In a climb L = W cos γ; in a banked turn lift must EXCEED weight (next section); while accelerating, the along-path forces are deliberately unbalanced. 'Lift = weight' is a special case, not a law.",
+				},
+				{
 					kind: "callout",
 					tone: "insight",
 					text: "Why it matters: this is the whole reason we compute lift and drag. The wing must make L = W to stay up, and the engine must make T = D to hold speed. Everything else in this course — airfoils, polars, the boundary layer — exists to make lift cheaply (low drag) so these two equations can be satisfied efficiently.",
 				},
 				{ kind: "citation", sources: ["anderson_fundamentals", "nasa_lift"] },
+			],
+		},
+		{
+			id: "maneuvering",
+			title: "Load factor & the flight envelope",
+			summary: "Turning or pulling up needs MORE lift than weight; the ratio is the load factor n, and it defines the V–n envelope.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "Level, unaccelerated flight is the easy case. The moment the aircraft MANOEUVRES — turns, pulls up, rides a gust — it accelerates, and Newton's second law says the forces no longer balance: there must be a NET force to bend the flight path. That net force is supplied by extra lift. The ratio of the lift the wing is making to the aircraft's weight is the LOAD FACTOR n, measured in g's:",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "n = \\frac{L}{W} \\quad(\\text{load factor, in }g); \\qquad \\text{level flight: } n = 1",
+					unicode: "n = L / W   (load factor, in g)     level flight → n = 1",
+				},
+				{
+					kind: "prose",
+					text: "Take the classic case: a steady LEVEL turn at bank angle φ. The lift vector tilts by φ, so its VERTICAL component must still carry the weight (L cos φ = W) while its HORIZONTAL component (L sin φ) supplies the centripetal force that curves the path. Dividing, the load factor in a level turn depends only on bank angle:",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "L\\cos\\phi = W \\;\\Rightarrow\\; n = \\frac{1}{\\cos\\phi}, \\qquad V_{stall}(n) = V_{stall,1g}\\sqrt{n}",
+					unicode: "level turn:  n = 1 / cos φ      and      V_stall(n) = V_stall(1g) · √n",
+					caption: "A 60° bank → n = 1/cos60° = 2 (pulling 2 g), and the stall speed rises by √2 ≈ 1.41. Steeper turns bite fast.",
+				},
+				{
+					kind: "prose",
+					text: "Two consequences fall straight out. First, because CLmax is fixed, needing more lift (higher n) means a higher STALL SPEED — the wing stalls at √n times its 1-g stall speed, the 'accelerated stall' that makes over-banked, low-slow turns lethal. Second, the wing and spar feel n times the weight, so there is a MAXIMUM load factor the airframe survives. Plot the allowable region on axes of load factor n versus speed V and you get the V–n DIAGRAM (the flight envelope): the curved left edge is the aerodynamic stall limit (n = ½ρV²S·CLmax / W, rising as V²), the flat top is the structural limit n_max, and the right edge is the never-exceed speed V_NE. The aircraft must stay inside this box.",
+				},
+				{
+					kind: "callout",
+					tone: "insight",
+					text: "This closes the loop to structures. The wing is not sized for cruise lift W — it is sized for the MANOEUVRE lift n·W at the corner of the envelope (a light aircraft is typically stressed for n = +3.8/−1.5, an airliner +2.5, a fighter +9). AeroTUI's aero-structural wizard (VSP → Structures) sizes the spar for exactly this: a 2.5-g limit-load case, n·W spread over the span. Aerodynamics sets the lift; the load factor sets how much structure must carry it.",
+				},
+				{
+					kind: "problem",
+					prompt: "An aircraft has a 1-g stall speed of 25 m/s. (a) What load factor does a steady 60° level bank pull? (b) What is its stall speed in that turn? (c) Why does this make steep, slow turns dangerous?",
+					given: ["1-g stall speed V_s = 25 m/s", "Bank angle φ = 60°"],
+					hint: "n = 1/cos φ; V_stall(n) = V_s·√n.",
+					working: ["n = 1/cos60° = 1/0.5 = 2.0 (2 g)", "V_stall(2g) = 25 × √2 = 25 × 1.414 = 35.4 m/s"],
+					answer: "(a) n = 2.0. (b) The stall speed jumps from 25 to ~35 m/s in the turn. (c) Enter a 60° bank at, say, 30 m/s — comfortably above the 25 m/s level stall — and you are now BELOW the 35 m/s turning stall speed, so the wing stalls mid-turn with a wing already dropping. This accelerated stall is a classic base-to-final accident.",
+				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "Steady Flight — the CLmax that sets the stall limit", moduleId: "steady-flight", sectionId: "lift-curve" },
+						{ label: "FEA / Structures — sizing the spar for the n·W manoeuvre load", moduleId: "fea-manual", sectionId: "why-structures" },
+					],
+				},
+				{
+					kind: "citation",
+					sources: ["anderson_fundamentals", "drela_flight"],
+					note: "Load factor, the level-turn relation and the V–n manoeuvre envelope.",
+				},
 			],
 		},
 		{
