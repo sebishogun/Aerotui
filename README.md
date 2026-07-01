@@ -44,14 +44,20 @@ the maths up to the physics and the tools, as one connected story:
   complex numbers & the Joukowsky map, Einstein notation, curvature, saddle points)
   and the force balance of steady flight (where the lift & drag equations come from).
 - **Theory** — the governing equations, *three correct explanations of how a wing
-  lifts*, the boundary layer, numerical methods, compressibility and CFD.
+  lifts*, circulation & vorticity (Kutta–Joukowski), the boundary layer
+  (Prandtl/Blasius/momentum-integral), numerical methods, compressibility and CFD.
 - **Applied** — wind-turbine aerodynamics, genetic optimization, and CAD/manufacture.
 - **Tool manuals** — XFOIL, NeuralFoil, OpenVSP, OpenFOAM (CFD), CalculiX (FEA) and Git.
 
 Every claim is **cited** to open references (NASA, MIT OpenCourseWare, Wikipedia,
-3Blue1Brown, and the standard texts), real **kitty/sixel diagrams** illustrate each
-idea (with ASCII fallbacks), commands are **copy-to-clipboard**, problems reveal
-their worked solutions, and you can pin your own **notes** to any section.
+3Blue1Brown, and the standard texts), ~30 real **kitty/sixel diagrams** illustrate
+each idea (with ASCII fallbacks), commands are **copy-to-clipboard**, problems
+reveal their worked solutions, sections **cross-link** to each other (press a
+number to jump), and you can pin your own **notes** to any section.
+
+Prefer to read on GitHub? The whole course is also generated to Markdown under
+**[`docs/learn/`](docs/learn/)** (one page per module, diagrams embedded) — run
+`bun run docs:learn` to regenerate it from the in-app content.
 
 ### Contributing to the curriculum
 
