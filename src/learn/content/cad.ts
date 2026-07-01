@@ -30,6 +30,7 @@ export const CAD: Module = {
 				},
 				{
 					kind: "ascii",
+					diagramId: "cadPipeline",
 					caption: "The AeroTUI → CAD → manufacture pipeline. AeroTUI owns the left half; CAD owns the right.",
 					art: [
 						"  AeroTUI                         CAD                  Make",

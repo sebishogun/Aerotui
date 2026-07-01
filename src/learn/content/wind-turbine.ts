@@ -64,6 +64,7 @@ export const WIND_TURBINE: Module = {
 				},
 				{
 					kind: "ascii",
+					diagramId: "actuatorDisc",
 					caption: "Actuator-disc streamtube: the air slows and the tube expands across the rotor.",
 					art: [
 						"      streamtube expands as the flow slows",

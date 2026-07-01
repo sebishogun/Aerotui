@@ -123,6 +123,13 @@ $$
 
 _α_L=0 is the zero-lift angle (negative for a cambered airfoil — it lifts at α = 0)._
 
+![The lift curve: linear with α (slope 2π/rad), then it rolls over at CLmax and stalls.](diagrams/liftCurve.png)
+
+_The lift curve: linear with α (slope 2π/rad), then it rolls over at CLmax and stalls._
+
+<details>
+<summary>ASCII version</summary>
+
 ```text
   C_L
    |                    CLmax
@@ -135,8 +142,7 @@ _α_L=0 is the zero-lift angle (negative for a cambered airfoil — it lifts at 
    +-'-------+-------------------- alpha (angle of attack)
    α_L=0 (zero-lift angle; < 0 if cambered)
 ```
-
-_The lift curve: linear with α (slope 2π/rad), then it rolls over at CLmax and stalls._
+</details>
 
 > [!NOTE]
 > Where it shows up: this is the CL–α plot the Analysis tab draws from a polar. The slope, zero-lift angle and CLmax come straight out of `aerotui polar`. Why the curve bends over is the whole Boundary-Layer + stall story.

@@ -79,6 +79,7 @@ export const HOW_WINGS_LIFT: Module = {
 						"      always)                  ───────────────▶  H₃",
 						"                               H₁ = H₂ = H₃ ONLY if ∇×u = 0",
 					].join("\n"),
+					diagramId: "bernoulli",
 					caption: "Bernoulli is always valid along a streamline; across streamlines only if irrotational.",
 				},
 				{

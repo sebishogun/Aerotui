@@ -41,6 +41,13 @@ _Treat the rotor as a disc; the most it can extract is 16/27 ≈ 59.3% of the wi
 
 Forget the blades for a moment and model the rotor as a thin permeable disc of area A that simply slows the air passing through it. By conservation of mass the slowed air must spread out, so the streamtube widens through the disc. Define the axial induction factor a as the fractional slow-down at the disc:
 
+![Actuator-disc streamtube: the air slows and the tube expands across the rotor.](diagrams/actuatorDisc.png)
+
+_Actuator-disc streamtube: the air slows and the tube expands across the rotor._
+
+<details>
+<summary>ASCII version</summary>
+
 ```text
       streamtube expands as the flow slows
                ┌───────────────┐
@@ -50,8 +57,7 @@ Forget the blades for a moment and model the rotor as a thin permeable disc of a
                └───────────────┘
         far upstream     disc        far downstream
 ```
-
-_Actuator-disc streamtube: the air slows and the tube expands across the rotor._
+</details>
 
 $$
 U_\text{disc}=U_\infty(1-a),\qquad U_\text{wake}=U_\infty(1-2a)

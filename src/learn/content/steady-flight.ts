@@ -147,6 +147,7 @@ export const STEADY_FLIGHT: Module = {
 				},
 				{
 					kind: "ascii",
+					diagramId: "liftCurve",
 					caption: "The lift curve: linear with α (slope 2π/rad), then it rolls over at CLmax and stalls.",
 					art: [
 						"  C_L",
