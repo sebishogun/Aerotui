@@ -395,7 +395,9 @@ export function LearnOverlay() {
 	});
 	// Where a new note anchors: the cursor's block when reading (content focus),
 	// else the section as a whole.
-	const noteAnchor = createMemo<number | undefined>(() => (contentFocus() ? blockCursor() : undefined));
+	const noteAnchor = createMemo<number | undefined>(() =>
+		diagramOpen() ? activeViewable()?.blockIndex : contentFocus() ? blockCursor() : undefined,
+	);
 	const saveNote = (): void => {
 		const e = entry();
 		const next = setNote(notes(), e.module.id, e.section.id, noteDraft(), Date.now(), noteAnchor());
@@ -432,16 +434,16 @@ export function LearnOverlay() {
 	// Figures viewable in the fullscreen `d` viewer: procedural diagrams (ascii
 	// blocks with a diagramId) and bundled images (image blocks).
 	type Viewable =
-		| { kind: "diagram"; diagramId: string; caption?: string; fallback: string }
-		| { kind: "image"; asset: string; caption?: string; fallback: string; credit?: string };
+		| { kind: "diagram"; diagramId: string; caption?: string; fallback: string; blockIndex: number }
+		| { kind: "image"; asset: string; caption?: string; fallback: string; credit?: string; blockIndex: number };
 	const viewables = createMemo<Viewable[]>(() => {
 		const out: Viewable[] = [];
-		for (const b of entry().section.blocks) {
+		entry().section.blocks.forEach((b, i) => {
 			if (b.kind === "ascii" && b.diagramId && b.diagramId in DIAGRAMS)
-				out.push({ kind: "diagram", diagramId: b.diagramId, caption: b.caption, fallback: b.art });
+				out.push({ kind: "diagram", diagramId: b.diagramId, caption: b.caption, fallback: b.art, blockIndex: i });
 			else if (b.kind === "image")
-				out.push({ kind: "image", asset: b.asset, caption: b.caption, fallback: b.alt, credit: b.credit });
-		}
+				out.push({ kind: "image", asset: b.asset, caption: b.caption, fallback: b.alt, credit: b.credit, blockIndex: i });
+		});
 		return out;
 	});
 	const graphicsOK = (): boolean =>
@@ -574,6 +576,19 @@ export function LearnOverlay() {
 				return setDiagramSel((i) => (n ? (i + 1) % n : 0));
 			if (key.name === "left" || key.name === "h" || key.name === "up" || key.name === "k")
 				return setDiagramSel((i) => (n ? (i - 1 + n) % n : 0));
+			// n: annotate THIS diagram — drop back to the reader with the note editor
+			// open on its block, so the note pins to the figure.
+			if (key.name === "n") {
+				const v = activeViewable();
+				if (v) {
+					setDiagramOpen(false);
+					setContentFocus(true);
+					setBlockCursor(v.blockIndex);
+					setNoteDraft(getNote(notes(), entry().module.id, entry().section.id, v.blockIndex)?.text ?? "");
+					setEditingNote(true);
+				}
+				return;
+			}
 			return;
 		}
 
@@ -916,9 +931,17 @@ export function LearnOverlay() {
 						</text>
 						<box flexGrow={1} />
 						<text fg="#666666">
-							{diagramSel() + 1}/{viewables().length} · ←/→ cycle · Esc/d close
+							{diagramSel() + 1}/{viewables().length} · ←/→ cycle · n: note · Esc/d close
 						</text>
 					</box>
+					{/* Your note pinned to THIS figure (if any) — added with `n` here. */}
+					<Show when={getNote(notes(), entry().module.id, entry().section.id, activeViewable()?.blockIndex)}>
+						<box flexShrink={0} border={["left"]} borderColor="#e0b000" paddingLeft={1}>
+							<text fg="#f0c850">
+								📝 {getNote(notes(), entry().module.id, entry().section.id, activeViewable()?.blockIndex)?.text}
+							</text>
+						</box>
+					</Show>
 					<Show
 						when={graphicsOK()}
 						fallback={
