@@ -113,29 +113,50 @@ function streamlines(w: number, h: number): DiagramBuffer {
 /** Gradient ∇φ: a scalar field (graded background) + a field of uphill arrows. */
 function gradient(w: number, h: number): DiagramBuffer {
 	const buf = newBuf(w, h);
-	// Scalar field φ: brighter toward the top ("high"). Draw graded bands.
-	const bands = 40;
-	for (let i = 0; i < bands; i++) {
-		const y0 = (h * i) / bands;
-		const v = 18 + (1 - i / bands) * 70; // brighter up top
-		for (let y = Math.floor(y0); y < (h * (i + 1)) / bands; y++) {
-			for (let x = 0; x < w; x++) buf.blendPixel(x, y, v, v, v + 14, 255);
+	// Scalar field φ = a smooth hill (Gaussian peak). Brightness ∝ φ.
+	const cx = w * 0.5;
+	const cy = h * 0.54;
+	const R = Math.min(w, h) * 0.44;
+	const s2 = 0.5 * R * R;
+	const phi = (x: number, y: number): number => Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / s2);
+	for (let y = 0; y < h; y++) {
+		for (let x = 0; x < w; x++) {
+			const c = 14 + phi(x, y) * 66;
+			buf.blendPixel(x, y, Math.round(c * 0.7), Math.round(c * 0.82), Math.round(c + 12), 255);
 		}
 	}
-	// Gradient vector field: every arrow points UP the slope (toward high φ).
-	const nx = 7;
-	const ny = 4;
+	// Contour lines (level sets) — the gradient is perpendicular to these.
+	for (const lv of [0.15, 0.35, 0.55, 0.78]) {
+		const r = Math.sqrt(-s2 * Math.log(lv));
+		const segs = 56;
+		for (let i = 0; i < segs; i++) {
+			const a0 = (i / segs) * Math.PI * 2;
+			const a1 = ((i + 1) / segs) * Math.PI * 2;
+			drawLineAA(buf, cx + r * Math.cos(a0), cy + r * Math.sin(a0), cx + r * Math.cos(a1), cy + r * Math.sin(a1), DIM[0], DIM[1], DIM[2], 1.2);
+		}
+	}
+	// Gradient arrows: each points UPHILL (toward the peak, ⟂ to the contours) and
+	// its LENGTH is the steepness |∇φ| — longest on the mid-slope, ~0 at the flat
+	// summit and the flat far field.
+	const nx = 10;
+	const ny = 7;
 	for (let i = 0; i < nx; i++) {
 		for (let j = 0; j < ny; j++) {
 			const x = (w * (i + 0.5)) / nx;
-			const y = (h * (j + 0.7)) / ny;
-			const len = h * 0.13;
-			arrow(buf, x, y, x, y - len, ACCENT, 2);
+			const y = (h * (j + 0.5)) / ny;
+			const dx = cx - x;
+			const dy = cy - y;
+			const dist = Math.hypot(dx, dy);
+			if (dist < 4) continue;
+			const len = Math.min(R * 0.24, 1.8 * dist * phi(x, y)); // ∝ |∇φ|
+			if (len < 8) continue;
+			arrow(buf, x, y, x + (dx / dist) * len, y + (dy / dist) * len, ACCENT, 2);
 		}
 	}
-	label(buf, "HIGH PHI", 8, 6, INK, 3);
-	label(buf, "LOW PHI", 8, h - 22, DIM, 3);
-	label(buf, "GRAD PHI", w - 96, 6, ACCENT, 3);
+	dot(buf, cx, cy, 4, HOT);
+	label(buf, "PEAK  HIGH PHI", cx - 26, cy - 16, HOT, 3);
+	label(buf, "GRAD PHI POINTS UPHILL   ARROW LENGTH IS STEEPNESS", w * 0.04, h * 0.05, INK, 3);
+	label(buf, "CONTOURS ARE LEVEL SETS   GRAD IS PERPENDICULAR TO THEM", w * 0.04, h * 0.93, DIM, 3);
 	return { data: buf.data, width: w, height: h };
 }
 
@@ -320,44 +341,84 @@ function rk4(w: number, h: number): DiagramBuffer {
 /** Transonic flow: a supersonic pocket over the airfoil terminated by a shock. */
 function transonic(w: number, h: number): DiagramBuffer {
 	const buf = newBuf(w, h);
-	const cx = w * 0.5;
+	const cx = w * 0.52;
 	const cy = h * 0.6;
-	const chord = w * 0.5;
-
+	const chord = Math.min(w * 0.6, h * 1.25);
 	const coords = generateNACA4("0012").coordinates!;
 	const tx = (x: number, y: number): [number, number] => [cx + (x - 0.5) * chord, cy - y * chord];
-	for (let i = 0; i < coords.x.length - 1; i++) {
-		const [ax, ay] = tx(coords.x[i], coords.y[i]);
-		const [bx, by] = tx(coords.x[i + 1], coords.y[i + 1]);
-		drawLineAA(buf, ax, ay, bx, by, ...INK, 2.4);
+	const foil: Array<[number, number]> = [];
+	for (let i = 0; i < coords.x.length; i++) foil.push(tx(coords.x[i], coords.y[i]));
+	// NACA 0012 upper-surface half-thickness → the point on the top surface at x/c
+	const yt = (x: number): number =>
+		0.6 * (0.2969 * Math.sqrt(Math.max(0, x)) - 0.126 * x - 0.3516 * x * x + 0.2843 * x ** 3 - 0.1015 * x ** 4);
+	const upper = (x: number): [number, number] => tx(x, yt(x));
+	// Supersonic pocket over the forward-upper surface: bounded below by the surface,
+	// above by the sonic line (M=1), closed at the rear by a near-normal shock.
+	const xLE = 0.05;
+	const xSh = 0.52;
+	const lift = (x: number): number => h * 0.12 * Math.sin((Math.PI * (x - xLE)) / (xSh - xLE));
+	const poly: Array<[number, number]> = [];
+	for (let x = xLE; x <= xSh + 1e-9; x += 0.02) poly.push(upper(x));
+	for (let x = xSh; x >= xLE - 1e-9; x -= 0.02) {
+		const [sx, sy] = upper(x);
+		poly.push([sx, sy - lift(x)]);
 	}
-	// free-stream arrows (high subsonic)
-	for (let i = 0; i < 3; i++) {
-		const y = cy - h * 0.34 + i * h * 0.12;
-		arrow(buf, w * 0.04, y, w * 0.13, y, COOL, 2);
+	fillPoly(buf, poly, [120, 110, 40], 90); // translucent M>1 pocket
+	let sp: [number, number] | null = null;
+	for (let x = xLE; x <= xSh; x += 0.02) {
+		const [sx, sy] = upper(x);
+		const p: [number, number] = [sx, sy - lift(x)];
+		if (sp) drawLineAA(buf, sp[0], sp[1], p[0], p[1], 215, 215, 120, 1.8);
+		sp = p;
 	}
-	label(buf, "M LT 1", w * 0.04, cy - h * 0.42, COOL, 3);
-
-	// supersonic pocket boundary over the forward upper surface (sonic line)
-	const pocket: Array<[number, number]> = [];
-	for (let t = 0.04; t <= 0.6; t += 0.02) {
-		const [sxp] = tx(t, 0);
-		const surfY = tx(t, coords.y[Math.round(t * (coords.x.length / 2))] ?? 0.04)[1];
-		const lift = h * 0.16 * Math.sin((t / 0.6) * Math.PI);
-		pocket.push([sxp, surfY - 6 - lift]);
+	// airfoil (over the fill)
+	for (let i = 0; i < foil.length - 1; i++)
+		drawLineAA(buf, foil[i][0], foil[i][1], foil[i + 1][0], foil[i + 1][1], INK[0], INK[1], INK[2], 2.4);
+	// surface y-band for routing streamlines AROUND the airfoil (never through it)
+	let fxMin = Number.POSITIVE_INFINITY;
+	let fxMax = Number.NEGATIVE_INFINITY;
+	for (const [px] of foil) {
+		if (px < fxMin) fxMin = px;
+		if (px > fxMax) fxMax = px;
 	}
-	for (let i = 1; i < pocket.length; i++)
-		drawLineAA(buf, pocket[i - 1][0], pocket[i - 1][1], pocket[i][0], pocket[i][1], 200, 200, 110, 1.6);
-	label(buf, "M GT 1", cx - chord * 0.18, cy - h * 0.2, [220, 220, 110], 3);
-	label(buf, "SONIC LINE", cx - chord * 0.4, cy - h * 0.3, DIM, 3);
-
-	// the terminating shock (bold near-vertical line at the back of the pocket)
-	const shockX = pocket[pocket.length - 1][0];
-	const shockTopY = pocket[pocket.length - 1][1];
-	const [, surfAtShock] = tx(0.6, 0.04);
-	drawLineAA(buf, shockX, shockTopY, shockX + 6, surfAtShock - 2, HOT[0], HOT[1], HOT[2], 3);
-	label(buf, "SHOCK", shockX + 8, shockTopY, HOT, 3);
-	label(buf, "TRANSONIC FLOW", w * 0.04, h * 0.04, INK, 3);
+	const surf = (x: number): [number, number] | null => {
+		if (x < fxMin || x > fxMax) return null;
+		let top = Number.POSITIVE_INFINITY;
+		let bot = Number.NEGATIVE_INFINITY;
+		let found = false;
+		for (const [px, py] of foil) {
+			if (Math.abs(px - x) < chord * 0.04) {
+				found = true;
+				if (py < top) top = py;
+				if (py > bot) bot = py;
+			}
+		}
+		return found ? [top, bot] : null;
+	};
+	const margin = h * 0.02;
+	for (let k = -3; k <= 3; k++) {
+		if (k === 0) continue; // leave the centreline (stagnation streamline) clear
+		const yb = cy + k * h * 0.11;
+		const above = yb < cy;
+		const pts: Array<[number, number]> = [];
+		for (let x = w * 0.04; x <= w * 0.98; x += 5) {
+			let y = yb;
+			const s = surf(x);
+			if (s) y = above ? Math.min(y, s[0] - margin) : Math.max(y, s[1] + margin);
+			pts.push([x, y]);
+		}
+		for (let i = 1; i < pts.length; i++) drawLineAA(buf, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], COOL[0], COOL[1], COOL[2], 1.3);
+		if (pts.length > 6) arrow(buf, pts[2][0], pts[2][1], pts[5][0], pts[5][1], COOL, 1.4);
+	}
+	// the terminating shock (bold near-vertical line closing the pocket)
+	const [shx, shTop] = upper(xSh);
+	drawLineAA(buf, shx, shTop - lift(xSh), shx, shTop, HOT[0], HOT[1], HOT[2], 3);
+	label(buf, "SHOCK", shx + 8, shTop - lift(xSh) * 0.5, HOT, 3);
+	label(buf, "M GT 1  SUPERSONIC POCKET", cx - chord * 0.24, cy - h * 0.16, [220, 220, 120], 3);
+	label(buf, "SONIC LINE  M EQUALS 1", cx - chord * 0.36, cy - h * 0.32, DIM, 3);
+	label(buf, "M LT 1", w * 0.05, cy - h * 0.42, COOL, 3);
+	label(buf, "M LT 1 AGAIN", w * 0.8, cy - h * 0.42, COOL, 3);
+	label(buf, "TRANSONIC FLOW  SHOCK MAKES WAVE DRAG", w * 0.04, h * 0.05, INK, 3);
 	return { data: buf.data, width: w, height: h };
 }
 
@@ -1035,23 +1096,50 @@ function downwash(w: number, h: number): DiagramBuffer {
 		const yr = -y * chord;
 		return [cx + xr * Math.cos(aoa) - yr * Math.sin(aoa), cy + xr * Math.sin(aoa) + yr * Math.cos(aoa)];
 	};
-	for (let i = 0; i < coords.x.length - 1; i++) {
-		const [ax, ay] = tx(coords.x[i], coords.y[i]);
-		const [bx, by] = tx(coords.x[i + 1], coords.y[i + 1]);
-		drawLineAA(buf, ax, ay, bx, by, INK[0], INK[1], INK[2], 2.4);
+	const foil: Array<[number, number]> = [];
+	for (let i = 0; i < coords.x.length; i++) foil.push(tx(coords.x[i], coords.y[i]));
+	for (let i = 0; i < foil.length - 1; i++)
+		drawLineAA(buf, foil[i][0], foil[i][1], foil[i + 1][0], foil[i + 1][1], INK[0], INK[1], INK[2], 2.4);
+	let fxMin = Number.POSITIVE_INFINITY;
+	let fxMax = Number.NEGATIVE_INFINITY;
+	for (const [px] of foil) {
+		if (px < fxMin) fxMin = px;
+		if (px > fxMax) fxMax = px;
 	}
-	// incoming streamlines horizontal, leaving angled DOWN (downwash)
-	for (let k = -2; k <= 2; k++) {
-		const yb = cy + k * h * 0.12;
+	// top/bottom surface y at a screen x (or null outside the chord)
+	const surf = (x: number): [number, number] | null => {
+		if (x < fxMin || x > fxMax) return null;
+		let top = Number.POSITIVE_INFINITY;
+		let bot = Number.NEGATIVE_INFINITY;
+		let found = false;
+		for (const [px, py] of foil) {
+			if (Math.abs(px - x) < chord * 0.04) {
+				found = true;
+				if (py < top) top = py;
+				if (py > bot) bot = py;
+			}
+		}
+		return found ? [top, bot] : null;
+	};
+	// incoming streamlines horizontal; they part AROUND the airfoil (never through
+	// it) and leave deflected DOWN — the downwash.
+	const margin = h * 0.02;
+	for (let k = -3; k <= 3; k++) {
+		const yb = cy + k * h * 0.1;
+		const above = yb <= cy;
 		const x0 = w * 0.04;
-		const x1 = w * 0.96;
+		const x1 = w * 0.97;
 		const pts: Array<[number, number]> = [];
 		for (let x = x0; x <= x1; x += 4) {
 			const t = (x - cx) / chord;
-			const turn = t > -0.5 ? Math.min(1, (t + 0.5) / 1.5) * h * 0.12 : 0;
-			pts.push([x, yb + turn]);
+			const turn = t > -0.5 ? Math.min(1, (t + 0.5) / 1.5) * h * 0.11 : 0;
+			let y = yb + turn;
+			const s = surf(x);
+			if (s) y = above ? Math.min(y, s[0] - margin) : Math.max(y, s[1] + margin);
+			pts.push([x, y]);
 		}
-		for (let i = 1; i < pts.length; i++) drawLineAA(buf, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], COOL[0], COOL[1], COOL[2], 1.4);
+		for (let i = 1; i < pts.length; i++)
+			drawLineAA(buf, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], COOL[0], COOL[1], COOL[2], 1.4);
 		if (pts.length >= 3)
 			arrow(buf, pts[pts.length - 3][0], pts[pts.length - 3][1], pts[pts.length - 1][0], pts[pts.length - 1][1], COOL, 1.6);
 	}
@@ -1331,22 +1419,34 @@ function liftCurve(w: number, h: number): DiagramBuffer {
 	label(buf, "CL", ox + 6, oy - sy - h * 0.04, INK, 3);
 	const aL0 = -3;
 	const a0 = 0.1;
-	const aStall = 12;
-	const clOf = (al: number): number => (al <= aStall ? a0 * (al - aL0) : a0 * (aStall - aL0) - 0.06 * (al - aStall));
-	const xOf = (al: number): number => ox + ((al + 5) / 23) * sx;
+	// Smooth stall: linear (slope a0) up to the onset, then a quadratic "stall
+	// deficit" rounds the curve over to CLmax and lets it droop gently past it —
+	// no sharp corner. Peak sits at α = onset + a0/(2·c1) = 12°.
+	const onset = 8;
+	const c1 = 0.0125;
+	const aStall = onset + a0 / (2 * c1); // = 12
+	const clOf = (al: number): number => a0 * (al - aL0) - (al < onset ? 0 : c1 * (al - onset) * (al - onset));
+	const xOf = (al: number): number => ox + ((al + 5) / 25) * sx;
 	const yOf = (cl: number): number => oy - (cl / 1.6) * sy;
 	let prev: [number, number] | null = null;
-	for (let al = -5; al <= 18; al += 0.25) {
+	for (let al = -5; al <= 20; al += 0.2) {
 		const p: [number, number] = [xOf(al), yOf(clOf(al))];
 		if (prev) drawLineAA(buf, prev[0], prev[1], p[0], p[1], ACCENT[0], ACCENT[1], ACCENT[2], 2.4);
 		prev = p;
 	}
+	// dashed continuation of the linear (inviscid) slope — the lift you'd keep
+	// WITHOUT stall, to show how much separation costs.
+	for (let al = onset; al <= 19; al += 0.6) {
+		const p: [number, number] = [xOf(al), yOf(a0 * (al - aL0))];
+		buf.blendPixel(Math.round(p[0]), Math.round(p[1]), DIM[0], DIM[1], DIM[2], 200);
+	}
 	dot(buf, xOf(aStall), yOf(clOf(aStall)), 4, GREEN);
-	label(buf, "CLMAX STALL", xOf(aStall) - 30, yOf(clOf(aStall)) - 16, GREEN, 3);
+	label(buf, "CLMAX", xOf(aStall) - 14, yOf(clOf(aStall)) - 16, GREEN, 3);
+	label(buf, "STALL  SEPARATION", xOf(13), yOf(clOf(15)) + 10, HOT, 3);
 	dot(buf, xOf(aL0), oy, 4, HOT);
 	label(buf, "ALPHA L0", xOf(aL0) - 20, oy - 16, HOT, 3);
-	label(buf, "SLOPE 2 PI PER RAD", xOf(2), yOf(clOf(2)) + 14, DIM, 3);
-	label(buf, "LIFT CURVE", w * 0.04, h * 0.06, INK, 3);
+	label(buf, "SLOPE 2 PI PER RAD", xOf(1), yOf(clOf(1)) + 12, DIM, 3);
+	label(buf, "LIFT CURVE  CL VS ALPHA", w * 0.04, h * 0.06, INK, 3);
 	return { data: buf.data, width: w, height: h };
 }
 
@@ -1577,39 +1677,45 @@ function calculus(w: number, h: number): DiagramBuffer {
 /** A matrix is a linear map: it sends the unit square (basis i, j) to a parallelogram. */
 function matrices(w: number, h: number): DiagramBuffer {
 	const buf = newBuf(w, h);
-	const ox = w * 0.32;
-	const oy = h * 0.72;
-	const u = Math.min(w, h) * 0.34; // one unit in pixels
+	// The matrix A = [[a,b],[c,d]] — its COLUMNS are where î and ĵ land. det ≈ 1.1
+	// (a mild stretch + shear), so the parallelogram is a touch bigger than the
+	// unit square: that area IS the determinant.
+	const a = 1.2;
+	const b = 0.5;
+	const c = 0.3;
+	const d = 1.05;
+	// Size + centre the whole figure (unit square ∪ parallelogram) in the frame.
+	const maxX = Math.max(1, a, b, a + b);
+	const maxY = Math.max(1, c, d, c + d);
+	const u = Math.min((w * 0.82) / maxX, (h * 0.72) / maxY); // one unit in pixels
+	const ox = (w - maxX * u) / 2;
+	const oy = (h + maxY * u) / 2;
 	const P = (x: number, y: number): [number, number] => [ox + x * u, oy - y * u];
-	// faint reference grid (unit square + axes)
 	for (let g = 0; g <= 2; g++) {
 		drawLineAA(buf, ox + g * u, oy, ox + g * u, oy - 2 * u, 42, 48, 66, 1);
 		drawLineAA(buf, ox, oy - g * u, ox + 2 * u, oy - g * u, 42, 48, 66, 1);
 	}
-	// original basis i (right), j (up) + unit square
-	const sq = (a: [number, number], b: [number, number], c: [number, number], d: [number, number], col: RGB, th: number): void => {
-		drawLineAA(buf, a[0], a[1], b[0], b[1], col[0], col[1], col[2], th);
-		drawLineAA(buf, b[0], b[1], c[0], c[1], col[0], col[1], col[2], th);
-		drawLineAA(buf, c[0], c[1], d[0], d[1], col[0], col[1], col[2], th);
-		drawLineAA(buf, d[0], d[1], a[0], a[1], col[0], col[1], col[2], th);
+	const sq = (p: [number, number], q: [number, number], r: [number, number], s: [number, number], col: RGB, th: number): void => {
+		drawLineAA(buf, p[0], p[1], q[0], q[1], col[0], col[1], col[2], th);
+		drawLineAA(buf, q[0], q[1], r[0], r[1], col[0], col[1], col[2], th);
+		drawLineAA(buf, r[0], r[1], s[0], s[1], col[0], col[1], col[2], th);
+		drawLineAA(buf, s[0], s[1], p[0], p[1], col[0], col[1], col[2], th);
 	};
-	sq(P(0, 0), P(1, 0), P(1, 1), P(0, 1), DIM, 1.4);
-	// the matrix A = [[a,b],[c,d]] — columns are where i and j land
-	const a = 1.15;
-	const b = 0.55;
-	const c = 0.25;
-	const d = 1.0;
-	const Ai = P(a, c); // image of i = first column
-	const Aj = P(b, d); // image of j = second column
+	const O = P(0, 0);
+	const Ai = P(a, c); // image of î = first column
+	const Aj = P(b, d); // image of ĵ = second column
 	const Aij = P(a + b, c + d);
-	sq(P(0, 0), Ai, Aij, Aj, ACCENT, 2.2); // transformed unit square (the determinant = its area)
-	arrow(buf, ox, oy, Ai[0], Ai[1], GREEN, 2.6);
+	fillPoly(buf, [O, Ai, Aij, Aj], [28, 54, 82]); // shaded = the determinant (area)
+	sq(P(0, 0), P(1, 0), P(1, 1), P(0, 1), DIM, 1.4); // the original unit square
+	sq(O, Ai, Aij, Aj, ACCENT, 2.2); // transformed → parallelogram
+	arrow(buf, O[0], O[1], Ai[0], Ai[1], GREEN, 2.6);
 	label(buf, "A I", Ai[0] + 6, Ai[1] + 6, GREEN, 3);
-	arrow(buf, ox, oy, Aj[0], Aj[1], HOT, 2.6);
-	label(buf, "A J", Aj[0] - 22, Aj[1], HOT, 3);
-	label(buf, "DET AREA", (ox + Aij[0]) / 2 - 20, (oy + Aij[1]) / 2, [120, 180, 255], 3);
+	arrow(buf, O[0], O[1], Aj[0], Aj[1], HOT, 2.6);
+	label(buf, "A J", Aj[0] - 22, Aj[1] - 4, HOT, 3);
+	const cen = P((a + b) / 2, (c + d) / 2);
+	label(buf, "DET IS THE AREA", cen[0] - 34, cen[1], [130, 190, 255], 3);
 	label(buf, "MATRIX A  A LINEAR MAP OF SPACE", w * 0.04, h * 0.06, INK, 3);
-	label(buf, "COLUMNS OF A ARE WHERE I AND J LAND", w * 0.04, h * 0.92, DIM, 3);
+	label(buf, "COLUMNS OF A ARE WHERE I AND J LAND", w * 0.04, h * 0.93, DIM, 3);
 	return { data: buf.data, width: w, height: h };
 }
 

@@ -155,20 +155,33 @@ function BlockView(props: {
 				</box>
 			);
 		case "math":
+			// Every equation gets its own centred, boxed "card": bold + bright, padded,
+			// with a blank line above and below so consecutive equations are clearly
+			// separated and easy to read (terminal cells are one size, so this is the
+			// prominence lever we have — not a literally larger font).
 			return (
-				<box
-					flexDirection="column"
-					marginTop={1}
-					marginLeft={b.display ? 2 : 0}
-					border={b.display ? ["left"] : undefined}
-					borderColor="#2a3550"
-					paddingLeft={b.display ? 2 : 0}
-				>
-					<text fg="#8ad0ff" attributes={TextAttributes.BOLD}>
-						{b.unicode}
-					</text>
+				<box flexDirection="column" marginTop={1} marginBottom={1}>
+					<box
+						flexDirection="column"
+						alignItems="center"
+						border
+						borderColor="#3a5578"
+						backgroundColor="#0c1526"
+						paddingLeft={2}
+						paddingRight={2}
+					>
+						<text> </text>
+						<text fg="#a8e4ff" attributes={TextAttributes.BOLD}>
+							{b.unicode}
+						</text>
+						<text> </text>
+					</box>
 					<Show when={b.caption}>
-						<text fg="#7a8290">{b.caption}</text>
+						<box paddingLeft={2} marginTop={1}>
+							<text fg="#8a94a4" attributes={TextAttributes.ITALIC}>
+								{b.caption}
+							</text>
+						</box>
 					</Show>
 				</box>
 			);
