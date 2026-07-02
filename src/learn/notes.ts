@@ -21,14 +21,30 @@ export interface LearnNote {
 /** All notes, keyed by `${moduleId}/${sectionId}`. */
 export type NoteMap = Record<string, LearnNote>;
 
-/** Stable key for a section's note. */
-export function noteKey(moduleId: string, sectionId: string): string {
-	return `${moduleId}/${sectionId}`;
+/**
+ * Stable key for a note. Section-level notes key on `module/section`; a note
+ * anchored to a specific block (where the reader's cursor is) appends `#index`,
+ * so both coexist and old section notes keep their key.
+ */
+export function noteKey(moduleId: string, sectionId: string, blockIndex?: number): string {
+	const base = `${moduleId}/${sectionId}`;
+	return typeof blockIndex === "number" ? `${base}#${blockIndex}` : base;
 }
 
-/** The note pinned to a section, if any. */
-export function getNote(map: NoteMap, moduleId: string, sectionId: string): LearnNote | undefined {
-	return map[noteKey(moduleId, sectionId)];
+/** The note pinned to a section (or a specific block), if any. */
+export function getNote(
+	map: NoteMap,
+	moduleId: string,
+	sectionId: string,
+	blockIndex?: number,
+): LearnNote | undefined {
+	return map[noteKey(moduleId, sectionId, blockIndex)];
+}
+
+/** True if the section has ANY note — section-level or on any of its blocks. */
+export function sectionHasNote(map: NoteMap, moduleId: string, sectionId: string): boolean {
+	const base = `${moduleId}/${sectionId}`;
+	return base in map || Object.keys(map).some((k) => k.startsWith(`${base}#`));
 }
 
 /**
@@ -42,8 +58,9 @@ export function setNote(
 	sectionId: string,
 	text: string,
 	now: number,
+	blockIndex?: number,
 ): NoteMap {
-	const key = noteKey(moduleId, sectionId);
+	const key = noteKey(moduleId, sectionId, blockIndex);
 	const next: NoteMap = { ...map };
 	if (text.trim().length === 0) {
 		delete next[key];

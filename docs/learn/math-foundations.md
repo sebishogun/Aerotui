@@ -33,7 +33,17 @@ Full, free treatments — MIT OCW calculus and 3Blue1Brown's visual series.
 
 _sin, cos and tan are just the coordinates of a point going round a circle._
 
-Forget 'SOH-CAH-TOA' for a moment. Put a point P on a circle of radius 1, at angle θ measured anticlockwise from the positive x-axis. Then cos θ and sin θ are simply the x- and y-coordinates of P. Everything else follows.
+Start with a right-angled triangle and one of its non-right angles, θ. Name its sides relative to θ: the HYPOTENUSE is the long side opposite the right angle; the OPPOSITE side faces θ; the ADJACENT side is the remaining one, next to θ. The three trigonometric functions are defined directly as ratios of these sides:
+
+$$
+\underbrace{\sin\theta=\tfrac{\text{opp}}{\text{hyp}}}_{\text{SOH}},\quad \underbrace{\cos\theta=\tfrac{\text{adj}}{\text{hyp}}}_{\text{CAH}},\quad \underbrace{\tan\theta=\tfrac{\text{opp}}{\text{adj}}}_{\text{TOA}}=\tfrac{\sin\theta}{\cos\theta}
+$$
+
+> sin θ = opp/hyp     cos θ = adj/hyp     tan θ = opp/adj = sin θ / cos θ
+
+_These three ratios are the definitions. (A common shorthand for remembering the pairings is the initials SOH-CAH-TOA.) They only make sense for 0°–90° in a triangle, so next we generalise them to any angle with the unit circle._
+
+Put a point P on a circle of radius 1, at angle θ measured anticlockwise from the positive x-axis. Then cos θ and sin θ are simply the x- and y-coordinates of P. Because the radius (the hypotenuse) is exactly 1, the ratios above lose their denominators: sin and cos ARE the vertical and horizontal sides directly. This picture also defines them for any angle — past 90°, negative, or going round and round — which the triangle cannot. Everything else follows.
 
 ![On the unit circle, cos θ is the horizontal coordinate of the point and sin θ the vertical one; tan θ = sin θ / cos θ is the slope of the radius.](diagrams/unitCircle.png)
 

@@ -31,8 +31,12 @@ const DIM: RGB = [120, 130, 150];
 function arrow(buf: PixelBuffer, x0: number, y0: number, x1: number, y1: number, [r, g, b]: RGB, th = 2): void {
 	drawLineAA(buf, x0, y0, x1, y1, r, g, b, th);
 	const ang = Math.atan2(y1 - y0, x1 - x0);
-	const head = Math.max(5, th * 3.2);
-	for (const s of [2.7, -2.7]) {
+	const head = Math.max(6, th * 3.6);
+	// Barbs point BACK toward the tail, ~29° off the shaft (small spread). Using a
+	// wide spread (e.g. 2.7 rad) puts them on the FORWARD side of the tip, which
+	// draws the arrowhead reversed — the long-standing "arrows point the wrong way"
+	// bug across every learn diagram.
+	for (const s of [0.5, -0.5]) {
 		drawLineAA(buf, x1, y1, x1 - head * Math.cos(ang + s), y1 - head * Math.sin(ang + s), r, g, b, th);
 	}
 }
@@ -1136,36 +1140,60 @@ function blThickness(w: number, h: number): DiagramBuffer {
 /** Stagnation point: the flow stops, kinetic energy → pressure (p0 = p∞ + ½ρV²). */
 function stagnation(w: number, h: number): DiagramBuffer {
 	const buf = newBuf(w, h);
-	const cx = w * 0.62;
-	const cy = h * 0.52;
-	const r = Math.min(w, h) * 0.26;
-	// the blunt body (a half-circle nose facing the flow)
-	const segs = 40;
-	for (let i = 0; i <= segs; i++) {
-		const a = -Math.PI / 2 + (i / segs) * Math.PI; // right half
-		drawLineAA(buf, cx + r * Math.cos(a), cy + r * Math.sin(a) - (i > 0 ? 0 : 0), cx + r * Math.cos(a + Math.PI / segs), cy + r * Math.sin(a + Math.PI / segs), INK[0], INK[1], INK[2], 2.4);
+	const cy = h * 0.54;
+	const bodyR = Math.min(w * 0.5, h * 0.34); // half-height of the blunt body
+	const nx = w * 0.56; // nose tip x (the stagnation point) — flow comes from the left
+	const cxc = nx + bodyR; // centre of the round nose cap
+	// The blunt body: a filled rounded nose facing the oncoming flow, extending
+	// off the right edge. Its leftmost tip is exactly the stagnation point.
+	const body: Array<[number, number]> = [];
+	const capSegs = 30;
+	for (let i = 0; i <= capSegs; i++) {
+		const a = Math.PI / 2 + (i / capSegs) * Math.PI; // bottom → left tip → top
+		body.push([cxc + bodyR * Math.cos(a), cy + bodyR * Math.sin(a)]);
 	}
-	// streamlines approaching and splitting around the nose
+	body.push([w * 1.02, cy - bodyR]);
+	body.push([w * 1.02, cy + bodyR]);
+	fillPoly(buf, body, [40, 52, 74]);
+	for (let i = 0; i < body.length - 1; i++)
+		drawLineAA(buf, body[i][0], body[i][1], body[i + 1][0], body[i + 1][1], INK[0], INK[1], INK[2], 2);
+	// Streamlines from the left. The centreline (green) runs straight into the nose
+	// and STOPS at the stagnation point; the others (blue) curve up over / down
+	// under the nose and continue past it.
+	const x0 = w * 0.05;
 	for (let k = -2; k <= 2; k++) {
-		const yb = cy + k * h * 0.13;
-		const x0 = w * 0.04;
-		const pts: Array<[number, number]> = [];
-		for (let x = x0; x <= cx - r; x += 4) {
-			const d = (x - x0) / (cx - r - x0);
-			const spread = k === 0 ? 0 : Math.sign(k) * d * d * h * 0.13;
-			pts.push([x, yb + spread]);
-		}
+		const yb = cy + k * h * 0.16;
 		const col: RGB = k === 0 ? GREEN : COOL;
-		for (let i = 1; i < pts.length; i++) drawLineAA(buf, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], col[0], col[1], col[2], k === 0 ? 2 : 1.4);
-		if (k !== 0 && pts.length > 5) arrow(buf, pts[3][0], pts[3][1], pts[5][0], pts[5][1], col, 1.4);
+		if (k === 0) {
+			drawLineAA(buf, x0, cy, nx, cy, col[0], col[1], col[2], 2.4);
+			arrow(buf, x0 + (nx - x0) * 0.3, cy, x0 + (nx - x0) * 0.55, cy, col, 2.2);
+			continue;
+		}
+		// divert around the nose: hold yb until near the body, then bend away to
+		// clear the top/bottom, and continue to the right edge.
+		const clear = Math.sign(k) * (bodyR + h * 0.03);
+		const pts: Array<[number, number]> = [];
+		for (let x = x0; x <= w * 0.98; x += 5) {
+			const t = (x - x0) / (nx - x0);
+			let y = yb;
+			if (t > 0.35) {
+				const s = Math.min(1, (t - 0.35) / 0.85);
+				y = yb + (clear - (yb - cy)) * (s * s * (3 - 2 * s)); // smoothstep toward clearance
+			}
+			pts.push([x, y]);
+		}
+		for (let i = 1; i < pts.length; i++)
+			drawLineAA(buf, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], col[0], col[1], col[2], 1.4);
+		if (pts.length > 6) arrow(buf, pts[3][0], pts[3][1], pts[6][0], pts[6][1], col, 1.4);
 	}
-	dot(buf, cx - r, cy, 5, HOT);
-	label(buf, "STAGNATION POINT", cx - r - 20, cy - h * 0.3, HOT, 3);
-	label(buf, "U 0  P MAX", cx - r - 10, cy + h * 0.06, HOT, 3);
-	arrow(buf, w * 0.04, cy - h * 0.3, w * 0.14, cy - h * 0.3, ACCENT, 2);
-	label(buf, "U INFINITY", w * 0.04, cy - h * 0.3 + 10, ACCENT, 3);
-	label(buf, "P0 P INF PLUS HALF RHO U2  DYNAMIC PRESSURE", w * 0.04, h * 0.05, INK, 3);
-	label(buf, "KINETIC ENERGY BECOMES PRESSURE", w * 0.04, h * 0.92, DIM, 3);
+	// The stagnation point sits ON the nose tip.
+	dot(buf, nx, cy, 6, HOT);
+	label(buf, "STAGNATION POINT", nx - w * 0.02, cy - bodyR - h * 0.07, HOT, 3);
+	label(buf, "FLOW AT REST   PRESSURE PEAKS", nx - w * 0.02, cy - bodyR - h * 0.02, DIM, 3);
+	arrow(buf, x0, cy - h * 0.36, x0 + w * 0.1, cy - h * 0.36, ACCENT, 2.2);
+	label(buf, "U INFINITY", x0, cy - h * 0.36 + 12, ACCENT, 3);
+	label(buf, "STAGNATION PRESSURE  P0  P INF PLUS HALF RHO U2", w * 0.04, h * 0.05, INK, 3);
+	label(buf, "KINETIC ENERGY BECOMES PRESSURE AT THE NOSE", w * 0.04, h * 0.93, DIM, 3);
 	return { data: buf.data, width: w, height: h };
 }
 
