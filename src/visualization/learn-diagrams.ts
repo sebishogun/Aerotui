@@ -968,24 +968,55 @@ function reynolds(w: number, h: number): DiagramBuffer {
 	label(buf, "LOW RE", lcx - 26, h * 0.12, GREEN, 3);
 	label(buf, "VISCOUS WINS", lcx - 44, h * 0.86, DIM, 3);
 	label(buf, "SMOOTH ATTACHED", lcx - 56, h * 0.92, DIM, 3);
-	// RIGHT: high Re — separation + a turbulent vortex wake
-	const rcx = half + half * 0.42;
+	// RIGHT: high Re — the flow separates and sheds a von Kármán vortex street
+	const rcx = half + half * 0.34;
 	drawCyl(rcx, cy, r, INK);
-	for (let k = -2; k <= 2; k++) {
-		const yb = cy + k * r * 0.9;
-		if (Math.abs(k) === 2) {
-			const pts: Array<[number, number]> = [];
-			for (let x = half + half * 0.04; x <= rcx; x += 4) pts.push([x, yb]);
-			for (let i = 1; i < pts.length; i++) drawLineAA(buf, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], COOL[0], COOL[1], COOL[2], 1.4);
+	// streamlines: outer ones sweep past (the wake widens); inner ones separate
+	for (let k = -3; k <= 3; k++) {
+		if (k === 0) continue;
+		const yb = cy + k * r * 0.7;
+		const outer = Math.abs(k) >= 2;
+		const xEnd = outer ? half + half * 0.95 : rcx + r * 1.1; // inner ones stop at separation
+		const pts: Array<[number, number]> = [];
+		for (let x = half * 0.54; x <= xEnd; x += 4) {
+			const d = x - rcx;
+			let y = yb;
+			if (d < 0) y = yb + Math.exp(-(d * d) / (r * r * 5)) * Math.sign(k) * r; // bow around the front
+			else if (outer) y = yb + Math.sign(k) * r * 0.45 * Math.exp(-(d * d) / (r * r * 55)); // wake widening
+			pts.push([x, y]);
 		}
+		for (let i = 1; i < pts.length; i++) drawLineAA(buf, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], COOL[0], COOL[1], COOL[2], 1.4);
+		if (outer && pts.length > 4) arrow(buf, pts[2][0], pts[2][1], pts[4][0], pts[4][1], COOL, 1.4);
 	}
-	// vortices in the wake (alternating) — von Kármán street
-	for (let i = 0; i < 4; i++) {
-		const vx = rcx + r * 1.4 + i * r * 1.1;
-		const vy = cy + (i % 2 === 0 ? -1 : 1) * r * 0.5;
-		drawCyl(vx, vy, r * 0.35, HOT);
+	// separation points on the aft shoulders
+	dot(buf, rcx + r * 0.15, cy - r * 0.96, 3, HOT);
+	dot(buf, rcx + r * 0.15, cy + r * 0.96, 3, HOT);
+	// von Kármán street: alternating spinning vortices, decaying downstream
+	for (let i = 0; i < 9; i++) {
+		const vx = rcx + r * 1.25 + i * r * 0.82;
+		if (vx > w - r * 0.4) break;
+		const top = i % 2 === 0;
+		const vy = cy + (top ? -1 : 1) * r * 0.5;
+		const vr = r * 0.27 * (1 - i * 0.045);
+		drawCyl(vx, vy, vr, HOT);
+		// a ~270° rotation arc (sense alternates top/bottom) with an arrowhead
+		const dir = top ? 1 : -1;
+		const a0 = top ? -0.4 : 0.4;
+		let pv: [number, number] | null = null;
+		const rr = vr * 1.4;
+		for (let s = 0; s <= 16; s++) {
+			const a = a0 + dir * (s / 16) * Math.PI * 1.5;
+			const p: [number, number] = [vx + rr * Math.cos(a), vy + rr * Math.sin(a)];
+			if (pv) drawLineAA(buf, pv[0], pv[1], p[0], p[1], 255, 150, 90, 1.2);
+			pv = p;
+		}
+		const aE = a0 + dir * Math.PI * 1.5;
+		const ex = vx + rr * Math.cos(aE);
+		const ey = vy + rr * Math.sin(aE);
+		const tan = aE + dir * Math.PI * 0.5;
+		arrow(buf, ex - 7 * Math.cos(tan), ey - 7 * Math.sin(tan), ex, ey, [255, 150, 90], 1.2);
 	}
-	arrow(buf, half + half * 0.04, cy, half + half * 0.16, cy, COOL, 2);
+	arrow(buf, half + half * 0.03, cy, half + half * 0.14, cy, COOL, 2);
 	label(buf, "HIGH RE", rcx - 30, h * 0.12, HOT, 3);
 	label(buf, "INERTIA WINS", rcx - 44, h * 0.86, DIM, 3);
 	label(buf, "SEPARATED WAKE", rcx - 52, h * 0.92, DIM, 3);
@@ -1589,31 +1620,44 @@ function cadPipeline(w: number, h: number): DiagramBuffer {
 /** The approximation ladder: exact+expensive at the top, cheap+approximate at the bottom. */
 function approxLadder(w: number, h: number): DiagramBuffer {
 	const buf = newBuf(w, h);
+	const fs = Math.max(2, Math.round(Math.min(w, h) / 120));
 	const rungs: Array<{ label: string; tool: string; c: RGB }> = [
-		{ label: "DNS  EVERY EDDY", tool: "YEARS", c: HOT },
-		{ label: "RANS CFD", tool: "MINUTES  CFD TAB", c: ACCENT },
-		{ label: "BOUNDARY LAYER", tool: "100 MS  XFOIL", c: GREEN },
-		{ label: "PANEL POTENTIAL", tool: "MS  XFOIL CORE", c: COOL },
-		{ label: "ML SURROGATE", tool: "1 MS  NEURALFOIL", c: INK },
+		{ label: "DNS  RESOLVE EVERY EDDY", tool: "YEARS", c: HOT },
+		{ label: "RANS CFD", tool: "MINUTES   CFD TAB", c: ACCENT },
+		{ label: "BOUNDARY LAYER", tool: "100 MS   XFOIL", c: GREEN },
+		{ label: "PANEL POTENTIAL", tool: "MS   XFOIL CORE", c: COOL },
+		{ label: "ML SURROGATE", tool: "1 MS   NEURALFOIL", c: INK },
 	];
 	const n = rungs.length;
-	const x0 = w * 0.08;
-	const x1 = w * 0.68;
+	const x0 = w * 0.16;
+	const xEnd = w * 0.92;
+	const yTop = h * 0.2;
+	const yBot = h * 0.82;
+	const stepW = (xEnd - x0) / n;
+	const stepDH = (yBot - yTop) / n;
+	const line = (a: number, b: number, c: number, d: number, col: RGB, t: number): void => drawLineAA(buf, a, b, c, d, col[0], col[1], col[2], t);
+	// axes: cost rises UP the ladder, speed grows to the RIGHT
+	arrow(buf, x0 - w * 0.06, yBot, x0 - w * 0.06, yTop - h * 0.03, HOT, 2);
+	label(buf, "COST  EXACT", x0 - w * 0.06 - 6, yTop - h * 0.08, HOT, fs);
+	arrow(buf, x0 - w * 0.03, yBot + h * 0.07, xEnd, yBot + h * 0.07, GREEN, 2);
+	label(buf, "FASTER   CHEAPER   APPROXIMATE", xEnd - w * 0.34, yBot + h * 0.09, GREEN, fs);
+	// the staircase: each method is a tread; risers connect them, descending right
 	for (let i = 0; i < n; i++) {
-		const y = h * 0.2 + (i / (n - 1)) * h * 0.6;
-		const x = x0 + (i / (n - 1)) * (x1 - x0);
-		drawLineAA(buf, x, y, x + w * 0.2, y, rungs[i].c[0], rungs[i].c[1], rungs[i].c[2], 3);
-		if (i < n - 1) {
-			const ny = h * 0.2 + ((i + 1) / (n - 1)) * h * 0.6;
-			const nx = x0 + ((i + 1) / (n - 1)) * (x1 - x0);
-			drawLineAA(buf, x + w * 0.2, y, nx, ny, 60, 70, 90, 1.4);
-		}
-		label(buf, rungs[i].label, x, y - 16, rungs[i].c, 3);
-		label(buf, rungs[i].tool, x + w * 0.04, y + 6, DIM, 3);
+		const x = x0 + i * stepW;
+		const y = yTop + i * stepDH;
+		const tw = stepW * 1.7;
+		const th = stepDH * 0.72;
+		const c = rungs[i].c;
+		fillPoly(buf, [[x, y], [x + tw, y], [x + tw, y + th], [x, y + th]], [Math.round(c[0] * 0.28), Math.round(c[1] * 0.3), Math.round(c[2] * 0.36)]);
+		line(x, y, x + tw, y, c, 2);
+		line(x, y + th, x + tw, y + th, c, 2);
+		line(x, y, x, y + th, c, 2);
+		line(x + tw, y, x + tw, y + th, c, 2);
+		label(buf, rungs[i].label, x + tw * 0.05, y + th * 0.14, c, fs);
+		label(buf, rungs[i].tool, x + tw * 0.05, y + th * 0.56, DIM, fs);
+		if (i < n - 1) line(x + stepW, y + th, x + stepW, y + stepDH, c, 2); // riser to next tread
 	}
-	label(buf, "EXACT  EXPENSIVE", w * 0.5, h * 0.12, HOT, 3);
-	label(buf, "APPROXIMATE  CHEAP", w * 0.5, h * 0.92, INK, 3);
-	label(buf, "THE APPROXIMATION LADDER", w * 0.04, h * 0.05, INK, 3);
+	label(buf, "THE APPROXIMATION LADDER  STAND ON ANY RUNG", w * 0.04, h * 0.05, INK, fs);
 	return { data: buf.data, width: w, height: h };
 }
 
