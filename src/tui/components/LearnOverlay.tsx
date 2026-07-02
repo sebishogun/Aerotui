@@ -15,7 +15,7 @@ import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import { COURSE } from "../../learn/content";
 import { searchCourse, type SearchHit } from "../../learn/search";
 import { copyToClipboard } from "../../learn/clipboard";
-import { type NoteMap, getNote, loadNotes, persistNotes, setNote } from "../../learn/notes";
+import { type NoteMap, getNote, loadNotes, persistNotes, sectionHasNote, setNote } from "../../learn/notes";
 import type { Block, Module, Section, Source, Tone } from "../../learn/types";
 import { DIAGRAMS } from "../../visualization/learn-diagrams";
 import { decodeAsset, scaleImage } from "../../learn/image-asset";
@@ -63,6 +63,49 @@ function writeTerminalRaw(renderer: ReturnType<typeof useRenderer>, data: string
 	process.stdout.write(data);
 }
 
+/**
+ * Render a diagram/image centred at a sane, capped size inside the (possibly
+ * huge, ultra-wide) fullscreen box, on a matching dark background. Without this,
+ * diagrams get stretched across the whole viewport and their fixed-size fonts and
+ * 2 px strokes look tiny and sparse — the "why is this so empty" problem. `ar` is
+ * the desired width/height; `draw` paints at the chosen inner size.
+ */
+const DIAG_BG: readonly [number, number, number] = [10, 10, 26];
+function fitCentered(
+	w: number,
+	h: number,
+	ar: number,
+	draw: (dw: number, dh: number) => { data: Uint8ClampedArray; width: number; height: number },
+): { data: Uint8ClampedArray; width: number; height: number } {
+	const MAXW = 1200;
+	const MAXH = 720;
+	let dw = Math.min(Math.floor(w * 0.96), MAXW);
+	let dh = Math.floor(dw / ar);
+	const hcap = Math.min(Math.floor(h * 0.96), MAXH);
+	if (dh > hcap) {
+		dh = hcap;
+		dw = Math.min(Math.floor(dh * ar), Math.floor(w * 0.96), MAXW);
+	}
+	dw = Math.max(8, dw);
+	dh = Math.max(8, dh);
+	const inner = draw(dw, dh);
+	const out = new Uint8ClampedArray(w * h * 4);
+	for (let i = 0; i < w * h; i++) {
+		out[i * 4] = DIAG_BG[0];
+		out[i * 4 + 1] = DIAG_BG[1];
+		out[i * 4 + 2] = DIAG_BG[2];
+		out[i * 4 + 3] = 255;
+	}
+	const ox = Math.floor((w - dw) / 2);
+	const oy = Math.floor((h - dh) / 2);
+	for (let y = 0; y < dh; y++) {
+		const drow = ((y + oy) * w + ox) * 4;
+		const srow = y * dw * 4;
+		for (let x = 0; x < dw * 4; x++) out[drow + x] = inner.data[srow + x];
+	}
+	return { data: out, width: w, height: h };
+}
+
 function formatSource(s: Source): string {
 	const bits = [s.authors, `“${s.title}”`, s.publisher];
 	if (s.year) bits.push(String(s.year));
@@ -73,7 +116,14 @@ function formatSource(s: Source): string {
 
 /** Render one content block. `focused` highlights the active code block;
  * `reveal` un-hides problem answers. */
-function BlockView(props: { block: Block; focused: boolean; reveal?: boolean; flash?: boolean }) {
+function BlockView(props: {
+	block: Block;
+	focused: boolean;
+	reveal?: boolean;
+	flash?: boolean;
+	onCopy?: () => void;
+	codeId?: string;
+}) {
 	const b = props.block;
 	switch (b.kind) {
 		case "heading":
@@ -125,6 +175,7 @@ function BlockView(props: { block: Block; focused: boolean; reveal?: boolean; fl
 		case "code":
 			return (
 				<box
+					id={props.codeId}
 					flexDirection="column"
 					marginTop={1}
 					border
@@ -136,9 +187,17 @@ function BlockView(props: { block: Block; focused: boolean; reveal?: boolean; fl
 					<box flexDirection="row">
 						<text fg="#ffaa00">{b.lang}</text>
 						<box flexGrow={1} />
-						<text fg={props.flash ? "#22dd77" : props.focused ? "#00d0ff" : "#556"}>
-							{props.flash ? "✓ copied" : props.focused ? "▶ y: copy" : "Tab to focus"}
-						</text>
+						{/* Clickable copy button — click to copy this block (or Tab-focus it + y). */}
+						<box
+							onMouseDown={() => props.onCopy?.()}
+							backgroundColor={props.flash ? "#15803d" : props.focused ? "#0b3a54" : "#243349"}
+							paddingLeft={1}
+							paddingRight={1}
+						>
+							<text fg={props.flash ? "#d6ffe4" : "#cfe8ff"} attributes={TextAttributes.BOLD}>
+								{props.flash ? "✓ copied" : "⧉ copy"}
+							</text>
+						</box>
 					</box>
 					<text fg="#d4d4d4">{b.code}</text>
 					<Show when={b.caption}>
@@ -268,6 +327,11 @@ export function LearnOverlay() {
 	const renderer = useRenderer();
 	const [cursor, setCursor] = createSignal(0);
 	const [codeIdx, setCodeIdx] = createSignal(0);
+	// Three-state focus (like the app's panels): "nav" = j/k move between sections;
+	// "content" = keyboard is locked into the reading pane, j/k move a block cursor
+	// and scroll the material, and `n` pins a note where that cursor sits.
+	const [contentFocus, setContentFocus] = createSignal(false);
+	const [blockCursor, setBlockCursor] = createSignal(0);
 	const [searching, setSearching] = createSignal(false);
 	const [query, setQuery] = createSignal("");
 	const [hitSel, setHitSel] = createSignal(0);
@@ -316,9 +380,12 @@ export function LearnOverlay() {
 			void loadNotes().then(setNotes);
 		}
 	});
+	// Where a new note anchors: the cursor's block when reading (content focus),
+	// else the section as a whole.
+	const noteAnchor = createMemo<number | undefined>(() => (contentFocus() ? blockCursor() : undefined));
 	const saveNote = (): void => {
 		const e = entry();
-		const next = setNote(notes(), e.module.id, e.section.id, noteDraft(), Date.now());
+		const next = setNote(notes(), e.module.id, e.section.id, noteDraft(), Date.now(), noteAnchor());
 		setNotes(next);
 		setEditingNote(false);
 		void persistNotes(next);
@@ -406,6 +473,51 @@ export function LearnOverlay() {
 	const move = (delta: number): void => {
 		setCursor((c) => Math.max(0, Math.min(FLAT.length - 1, c + delta)));
 		setCodeIdx(0);
+		setBlockCursor(0);
+		setContentFocus(false); // changing section drops back to nav focus
+	};
+
+	const blockCount = (): number => entry().section.blocks.length;
+
+	// Adjust the content scrollbox's scrollTop directly (px ~ rows). Used for the
+	// Tab-focused code block and the block cursor scroll-into-view, and page keys.
+	const contentScrollBox = (): { y: number; height: number; scrollTop: number } | null =>
+		renderer.root.findDescendantById("learn-content-scroll") as unknown as {
+			y: number;
+			height: number;
+			scrollTop: number;
+		} | null;
+
+	const scrollIdIntoView = (id: string): void => {
+		setTimeout(() => {
+			const sb = contentScrollBox();
+			const row = renderer.root.findDescendantById(id) as unknown as { y: number; height: number } | null;
+			if (!sb || !row) return;
+			const contentY = row.y - sb.y + sb.scrollTop;
+			const rowH = row.height || 3;
+			if (contentY < sb.scrollTop || contentY + rowH > sb.scrollTop + sb.height)
+				sb.scrollTop = Math.max(0, Math.round(contentY - sb.height / 2)); // setter clamps to content
+		}, 0);
+	};
+
+	// Move the reading cursor over blocks (content focus); keep it visible and, if
+	// it lands on a code block, sync the copy target so `y` copies that block.
+	const moveBlock = (delta: number): void => {
+		setBlockCursor((c) => Math.max(0, Math.min(blockCount() - 1, c + delta)));
+		const b = entry().section.blocks[blockCursor()];
+		if (b?.kind === "code") {
+			const i = codeBlocks().indexOf(b);
+			if (i >= 0) setCodeIdx(i);
+		}
+		scrollIdIntoView("learn-block-focused");
+	};
+
+	const scrollContentPage = (dir: 1 | -1): void => {
+		setTimeout(() => {
+			const sb = contentScrollBox();
+			if (!sb) return;
+			sb.scrollTop = Math.max(0, sb.scrollTop + dir * Math.max(1, sb.height - 2));
+		}, 0);
 	};
 
 	const jumpModule = (dir: 1 | -1): void => {
@@ -417,20 +529,25 @@ export function LearnOverlay() {
 		}
 	};
 
-	const copyFocusedCode = async (): Promise<void> => {
+	// Copy a code/command block: the Tab-focused one by default, or an explicit
+	// block (e.g. clicked via its copy button — which also becomes the focus).
+	const copyCode = async (block?: Block): Promise<void> => {
 		const blocks = codeBlocks();
 		if (blocks.length === 0) {
 			setStatusMessage("No code/command block in this section to copy");
 			return;
 		}
-		const block = blocks[Math.min(codeIdx(), blocks.length - 1)];
-		if (block.kind !== "code") return;
-		const how = await copyToClipboard(block.code, (d) => writeTerminalRaw(renderer, d));
-		setStatusMessage(`Copied to clipboard (${how}): ${block.code.split("\n")[0].slice(0, 60)}`);
+		const target = block && block.kind === "code" ? block : blocks[Math.min(codeIdx(), blocks.length - 1)];
+		if (target.kind !== "code") return;
+		const idx = blocks.indexOf(target);
+		if (idx >= 0) setCodeIdx(idx);
+		const how = await copyToClipboard(target.code, (d) => writeTerminalRaw(renderer, d));
+		setStatusMessage(`Copied to clipboard (${how}): ${target.code.split("\n")[0].slice(0, 60)}`);
 		// neovim-style yank flash: briefly highlight the block that was copied.
 		setFlashCopy(true);
 		if (flashTimer) clearTimeout(flashTimer);
 		flashTimer = setTimeout(() => setFlashCopy(false), 450);
+		scrollIdIntoView("learn-code-focused");
 	};
 
 	useKeyboard((key) => {
@@ -480,22 +597,44 @@ export function LearnOverlay() {
 			return;
 		}
 
+		// Enter / Esc drive the nav ↔ content focus lock (three-state, like the app's
+		// panels): Enter locks the keyboard into the reading pane; Esc backs out.
+		if (key.name === "return") {
+			if (contentFocus()) return setContentFocus(false);
+			setContentFocus(true);
+			setBlockCursor(0);
+			scrollIdIntoView("learn-block-focused");
+			return;
+		}
+		if (key.name === "escape") {
+			if (contentFocus()) return setContentFocus(false);
+			return closeLearn();
+		}
+		if (key.name === "q") return closeLearn();
+
+		// j/k (+ arrows): sections in nav focus; the block cursor + material scroll
+		// in content focus.
+		if (key.name === "j" || key.name === "down") return void (contentFocus() ? moveBlock(1) : move(1));
+		if (key.name === "k" || key.name === "up") return void (contentFocus() ? moveBlock(-1) : move(-1));
+		if (key.name === "g") {
+			if (contentFocus()) {
+				setBlockCursor(key.shift ? Math.max(0, blockCount() - 1) : 0);
+				scrollIdIntoView("learn-block-focused");
+				return;
+			}
+			return void (key.shift ? setCursor(FLAT.length - 1) : setCursor(0));
+		}
+		// Page through the material while reading.
+		if (contentFocus() && (key.name === "space" || key.name === "pagedown")) return scrollContentPage(1);
+		if (contentFocus() && (key.name === "pageup" || key.name === "b")) return scrollContentPage(-1);
+
 		switch (key.name) {
-			case "escape":
-			case "q":
-				return closeLearn();
-			case "j":
-			case "down":
-				return move(1);
-			case "k":
-			case "up":
-				return move(-1);
-			case "g":
-				return key.shift ? setCursor(FLAT.length - 1) : setCursor(0);
 			case "tab":
-				return setCodeIdx((i) => (codeBlocks().length ? (i + 1) % codeBlocks().length : 0));
+				setCodeIdx((i) => (codeBlocks().length ? (i + 1) % codeBlocks().length : 0));
+				scrollIdIntoView("learn-code-focused");
+				return;
 			case "y":
-				void copyFocusedCode();
+				void copyCode();
 				return;
 			case "d":
 				if (viewables().length) {
@@ -510,7 +649,7 @@ export function LearnOverlay() {
 				else setStatusMessage("No problems in this section");
 				return;
 			case "n":
-				setNoteDraft(currentNote()?.text ?? "");
+				setNoteDraft(getNote(notes(), entry().module.id, entry().section.id, noteAnchor())?.text ?? "");
 				setEditingNote(true);
 				return;
 		}
@@ -611,7 +750,7 @@ export function LearnOverlay() {
 												bg={i() === cursor() ? "#00d0ff" : undefined}
 											>
 												{i() === cursor() ? "› " : "  "}
-												{getNote(notes(), e.module.id, e.section.id) ? "📝 " : ""}
+												{sectionHasNote(notes(), e.module.id, e.section.id) ? "📝 " : ""}
 												{e.section.title}
 											</text>
 										</box>
@@ -637,38 +776,61 @@ export function LearnOverlay() {
 							<text fg="#f0c850">📝 {currentNote()?.text}</text>
 						</box>
 					</Show>
-					<scrollbox flexGrow={1}>
+					<scrollbox id="learn-content-scroll" flexGrow={1}>
 						<box flexDirection="column" paddingBottom={1}>
 							<For each={entry().section.blocks}>
-								{(block) => {
-									if (block.kind === "xref") {
+									{(block, i) => {
+										const idx = i();
+										// Kept as functions so the JSX stays reactive to codeIdx / blockCursor /
+										// notes changing WITHOUT the section changing (the old code computed this
+										// once, so Tab never moved the visible focus — the reported bug).
+										const isFocusedCode = (): boolean =>
+											block.kind === "code" &&
+											codeBlocks()[Math.min(codeIdx(), Math.max(0, codeBlocks().length - 1))] === block;
+										const isBlockCursor = (): boolean => contentFocus() && idx === blockCursor();
+										const blockNote = () => getNote(notes(), entry().module.id, entry().section.id, idx);
 										return (
-											<box flexDirection="column" marginTop={1} border={["left"]} borderColor="#5aa0ff" paddingLeft={1}>
-												<text fg="#8ab4ff" attributes={TextAttributes.BOLD}>↪ SEE ALSO (press the number to jump)</text>
-												<For each={block.items}>
-													{(it) => (
-														<text fg="#8ab4ff">
-															{" "}
-															{xrefTargets().indexOf(it) + 1}. {it.label}
-														</text>
-													)}
-												</For>
+											<box
+												flexDirection="column"
+												id={isBlockCursor() ? "learn-block-focused" : undefined}
+												border={isBlockCursor() ? ["left"] : undefined}
+												borderColor="#00d0ff"
+												paddingLeft={isBlockCursor() ? 1 : 0}
+											>
+												<Show
+													when={block.kind === "xref"}
+													fallback={
+														<BlockView
+															block={block}
+															focused={isFocusedCode()}
+															reveal={revealAnswers()}
+															flash={isFocusedCode() && flashCopy()}
+															onCopy={block.kind === "code" ? () => void copyCode(block) : undefined}
+															codeId={isFocusedCode() ? "learn-code-focused" : undefined}
+														/>
+													}
+												>
+													<box flexDirection="column" marginTop={1} border={["left"]} borderColor="#5aa0ff" paddingLeft={1}>
+														<text fg="#8ab4ff" attributes={TextAttributes.BOLD}>↪ SEE ALSO (press the number to jump)</text>
+														<For each={block.kind === "xref" ? block.items : []}>
+															{(it) => (
+																<text fg="#8ab4ff">
+																	{" "}
+																	{xrefTargets().indexOf(it) + 1}. {it.label}
+																</text>
+															)}
+														</For>
+													</box>
+												</Show>
+												<Show when={blockNote()}>
+													<box marginTop={1} border={["left"]} borderColor="#e0b000" paddingLeft={1}>
+														<text fg="#f0c850">📝 {blockNote()?.text}</text>
+													</box>
+												</Show>
 											</box>
 										);
-									}
-									const isFocusedCode =
-										block.kind === "code" &&
-										codeBlocks()[Math.min(codeIdx(), Math.max(0, codeBlocks().length - 1))] === block;
-									return (
-										<BlockView
-											block={block}
-											focused={isFocusedCode}
-											reveal={revealAnswers()}
-											flash={isFocusedCode && flashCopy()}
-										/>
-									);
-								}}
-							</For>
+									}}
+								</For>
 						</box>
 					</scrollbox>
 					{/* Note editor — a managed <input> (proper cursor + horizontal scroll;
@@ -776,13 +938,17 @@ export function LearnOverlay() {
 					if (!v) return blank;
 					if (v.kind === "diagram") {
 						try {
-							return DIAGRAMS[v.diagramId](w, h);
+							// Letterbox: render dense + centred at a capped size instead of
+							// stretched across the whole (ultra-wide) viewport.
+							return fitCentered(w, h, 1.7, (dw, dh) => DIAGRAMS[v.diagramId](dw, dh));
 						} catch {
 							return blank; // never let a bad diagram crash the reader
 						}
 					}
 					const img = decodedImg();
-					return img ? scaleImage(img, w, h) : blank;
+					if (!img) return blank;
+					// Preserve the image's own aspect ratio, centred (never stretch it).
+					return fitCentered(w, h, Math.max(0.2, img.width / img.height), (dw, dh) => scaleImage(img, dw, dh));
 				}}
 				boxId="learn-diagram-box"
 				imageId={4380}
