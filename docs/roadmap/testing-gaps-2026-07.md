@@ -91,6 +91,19 @@ building and can be golden-tested in the normal suite today, without binaries.
    reads clean but hides intent. Convention going forward: durable gaps land in
    this file; transient ones as `// TODO(name):` with an issue reference.
 
+## Progress (2026-07-03, PRs #231–#235)
+
+Closed: appStore actions + overlay-stack predicates (#231) · AnalysisService
+engine selection pinned + default engine documented in CLI help/CLAUDE.md/Learn
+(#232) · CLI argv dispatch (#233) · terminal-detection matrix, kitty/sixel
+positioned-encoder contracts, OSC-52, scaleImage (#234) · SQLite repository
+against a temp-dir store (new AEROTUI_DB_DIR override) + XFOIL command-builder
+scripts incl. the outward anchor sweep (#235). Suite: 955 → 1014.
+
+Still open: the Tier-2 integration-strategy decision, gpu-renderer helper
+extraction, diagram pixel hashes, migration tests, coverage ratchet, headless
+TUI harness, remaining keyboard-scope migrations, the Setup clone URL.
+
 ## Suggested order of attack
 
 1. appStore actions + overlay-stack predicates (protects everything interactive).
