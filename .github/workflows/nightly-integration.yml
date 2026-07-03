@@ -37,7 +37,10 @@ jobs:
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends git ca-certificates xfoil
           git config --global --add safe.directory '*'
-          xfoil <<< "QUIT" | head -3
+          command -v xfoil
+          # sanity-run without a pipe: actions bash runs with pipefail and
+          # `xfoil | head` dies of SIGPIPE (exit 141)
+          xfoil <<< "QUIT" > /dev/null
 
       - uses: actions/checkout@v4
 
