@@ -81,7 +81,7 @@ export const FEA_MANUAL: Module = {
 				{
 					kind: "callout",
 					tone: "tip",
-					text: "The mesh matters. Too coarse and the peak stress is under-resolved (FEA under-predicts at stress concentrations); refine until the peak von Mises stops changing — that's mesh convergence. The view reports node and element counts so you can see how fine you are.",
+					text: "The mesh matters. Too coarse and the peak stress is under-resolved (FEA under-predicts at stress concentrations); refine until the peak von Mises stops changing — that's mesh convergence, the FEA face of the verify step in the professional loop (XFOIL manual → Professional habits). The view reports node and element counts so you can see how fine you are.",
 				},
 				{
 					kind: "callout",

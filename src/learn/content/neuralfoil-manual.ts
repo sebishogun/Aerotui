@@ -69,6 +69,11 @@ export const NEURALFOIL_MANUAL: Module = {
 					text: "Feel the speed/fidelity trade: analyze the same airfoil with n (NeuralFoil, ~1 ms) and x (XFOIL, ~100 ms) and compare. They should nearly agree — where they don't is exactly the viscous detail the net smooths over.",
 				},
 				{
+					kind: "callout",
+					tone: "warning",
+					text: "When to distrust the surrogate. NeuralFoil is a fit to XFOIL, so it inherits XFOIL's envelope (2-D, attached-ish, low Mach) and adds one of its own: shapes or conditions far from its training distribution are extrapolation. It knows this about itself — the model reports an analysis_confidence measure alongside the coefficients, and a low value flags a sensitive or out-of-distribution query. Treat low-confidence results as prompts to cross-check with XFOIL (x), and apply the full verify/validate/record loop from the XFOIL manual → Professional habits.",
+				},
+				{
 					kind: "links",
 					items: [
 						{ label: "NeuralFoil (GitHub, Peter Sharpe)", url: "https://github.com/peterdsharpe/NeuralFoil", note: "docs, accuracy, the paper" },

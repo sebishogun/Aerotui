@@ -14,7 +14,7 @@ export const XFOIL_MANUAL: Module = {
 	title: "Manual — XFOIL",
 	subtitle: "The workhorse: panel method + viscous boundary layer, in milliseconds",
 	level: "intro",
-	minutes: 6,
+	minutes: 9,
 	sections: [
 		{
 			id: "what",
@@ -85,6 +85,18 @@ export const XFOIL_MANUAL: Module = {
 						"VPAR           # viscous params: N (Ncrit), XTR (forced transition)…",
 					].join("\n"),
 					caption: "Single-point solve, Cp export, and the viscous-parameter sub-menu.",
+				},
+				{
+					kind: "code",
+					lang: "xfoil",
+					code: [
+						"Cl 0.5         # solve for a prescribed lift coefficient (instead of ALFA)",
+						"INIT           # re-initialize a stuck boundary layer, then retry the point",
+						"SAVE new.dat   # write the current airfoil to a labeled coordinate file",
+						"PPAR           # paneling menu — panel count & spacing (the accuracy knob)",
+						"GDES           # geometry-design menu — flaps, thickness, camber edits",
+					].join("\n"),
+					caption: "Five more commands that earn their keep (all verified against Drela's manual): spec-CL solves, BL re-initialization when a point refuses to converge, saving edited geometry, and the two menus AeroTUI's :ppar and Design tab wrap.",
 				},
 				{
 					kind: "callout",
@@ -193,6 +205,42 @@ export const XFOIL_MANUAL: Module = {
 					text: "You don't actually need XFOIL's X11 windows: AeroTUI renders the same Cp / polar / boundary-layer plots in the terminal (kitty/sixel) from real XFOIL runs — press p for a polar, c for Cp, Shift+B for the boundary layer, and g for a fullscreen preview.",
 				},
 				{ kind: "citation", sources: ["drela_xfoil"], note: "External XFOIL galleries and sessions (linked, not redistributed)." },
+			],
+		},
+		{
+			id: "professional-habits",
+			title: "Professional habits: verify, validate, record",
+			summary: "The loop that separates an engineer from a tool operator — for XFOIL and every other engine here.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "A number a tool prints is not a result until you have done three things to it. This section is written under the XFOIL manual because XFOIL is the tool you will use most, but the loop applies verbatim to NeuralFoil, VSPAERO, OpenFOAM and CalculiX — each of the other manuals points back here.",
+				},
+				{
+					kind: "list",
+					ordered: true,
+					items: [
+						"VERIFY the setup — show the answer does not depend on your numerical choices. For XFOIL that means panel-count convergence: rerun the same point at :set preset quick, default and high_fidelity and watch c_l/c_d settle; if they are still moving, the paneling — not the physics — is setting your answer. The CFD twin is mesh convergence; the FEA manual teaches the same test for stress peaks.",
+						"VALIDATE against a second source — another engine (NeuralFoil vs XFOIL, n vs x, should agree to a few counts in the attached regime), a published polar for a well-documented section, or a hand estimate (thin-airfoil slope, Blasius C_f). Where two sources disagree is not an annoyance; it is the interesting physics, usually transition or separation.",
+						"KNOW the envelope you were in — XFOIL: a single 2-D section, attached-to-mildly-separated flow, low Mach (Karman–Tsien correction only); VSPAERO: 3-D but inviscid; RANS: attached to mildly separated, model-dependent past that. State which regime a number came from when you report it, because outside the envelope the tool still prints numbers — they just stop meaning anything.",
+						"RECORD the conditions — a polar without its Re, Mach, Ncrit and panel count is unreproducible. AeroTUI's Vault stores exactly these with every saved polar (:vsave); use it, and your results survive their author's memory.",
+						"Never report a single unchecked number. One analysis is an anecdote; an analysis plus a convergence check plus an independent cross-check is engineering.",
+					],
+				},
+				{
+					kind: "callout",
+					tone: "insight",
+					text: "The fastest way to build this habit: every time you compute something you care about, ask 'what would make this number wrong?' — then run the one extra analysis that tests it. Ten extra seconds per result, and it will catch real errors monthly for the rest of your career.",
+				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "Manual: OpenFOAM — the CFD face of the same loop", moduleId: "cfd-manual", sectionId: "use" },
+						{ label: "Manual: FEA — mesh convergence for stress peaks", moduleId: "fea-manual", sectionId: "how-aerotui-fea" },
+						{ label: "The Boundary Layer — the physics living at the envelope's edge", moduleId: "boundary-layer", sectionId: "separation" },
+					],
+				},
+				{ kind: "citation", sources: ["drela_xfoil", "versteeg_cfd"], note: "Verification & validation practice; solver envelopes." },
 			],
 		},
 	],

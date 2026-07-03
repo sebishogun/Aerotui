@@ -2,7 +2,7 @@
 
 > Prandtl's thin skin — where drag and stall are born
 
-_core · 20 min read_
+_core · 22 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
@@ -337,6 +337,28 @@ Turbulent layers resist separation far better than laminar ones (the fuller prof
 
 > [!IMPORTANT]
 > Lift and its destroyer share an address. The suction that makes lift (Module: How a Wing Makes Lift) creates the adverse gradient that, pushed too far by angle of attack, separates the boundary layer and ends it. Stall is lift eating itself.
+
+#### The laminar separation bubble — small-scale flight's special problem
+
+At model-scale Reynolds numbers (Reₓ ≲ 5 × 10⁵ — drones, model aircraft, small wind turbines) a subtler event dominates. The fragile laminar layer separates almost as soon as the pressure gradient turns adverse; but the separated shear layer, now away from the damping wall, goes turbulent very quickly, and the energized turbulent layer curves back down and REATTACHES. The result is a closed LAMINAR SEPARATION BUBBLE sitting on the surface: laminar separation at its front, transition over its crest, turbulent reattachment at its back.
+
+```text
+            laminar    transition     turbulent
+   ----.____  sep         |          reattach   ____----
+            \___   ______v______        ___//
+                 (   recirculating  )___/
+   ______________(___bubble________)____________ wall
+      laminar    |-- the bubble --|   turbulent
+```
+
+_A laminar separation bubble: the laminar layer lifts off, transitions in the free shear layer, and reattaches turbulent. Short bubbles cost drag; a bubble that bursts (fails to reattach) stalls the airfoil abruptly._
+
+Bubbles matter twice. They add drag — the recirculating region distorts the pressure distribution and thickens the layer that leaves the bubble. And they are treacherous: a small change in angle or Reynolds number can make a short bubble burst into a long one or into full separation, producing the sudden, hysteretic stalls low-Re airfoils are notorious for. This physics is exactly why the wind-turbine case study insisted on evaluating candidate sections at the true station Reynolds number, and it is a regime XFOIL's e^N-plus-integral method — built to track transition inside the separated shear layer — handles unusually well.
+
+**See also:**
+
+- [Wind-Turbine — the Re ≈ 4.5×10⁵ case study where bubbles lurk](wind-turbine.md#case-study)
+- [Manual: XFOIL — the tool built for exactly this regime](xfoil-manual.md#what)
 
 **Learn more:**
 

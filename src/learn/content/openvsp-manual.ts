@@ -67,9 +67,25 @@ export const OPENVSP_MANUAL: Module = {
 					caption: "OpenVSP/VSPAERO + the FEA workshop, from AeroTUI.",
 				},
 				{
+					kind: "list",
+					ordered: true,
+					items: [
+						"Your first wing, five keys: press 4 for the VSP tab, then c (Create) to build the session wing from your airfoil.",
+						"a (Analyze) runs VSPAERO on it — whole-wing C_L, induced drag, the 3-D polars.",
+						"w (Wireframe) shows the geometry in-terminal; drag or arrow keys rotate it.",
+						"e (Export) writes STEP/IGES/STL for CAD or meshing (see the CAD module).",
+						"f (Structures) opens the FEA workshop on the same wing; r reloads, o launches the full OpenVSP GUI.",
+					],
+				},
+				{
 					kind: "callout",
 					tone: "warning",
 					text: "Windows: install the native OpenVSP build from openvsp.org (the GUI is Windows-friendly). On Linux/WSL it needs libcminpack and an X server for the GUI; AeroTUI's in-terminal wireframe works without the GUI either way.",
+				},
+				{
+					kind: "callout",
+					tone: "note",
+					text: "Envelope, stated plainly: VSPAERO is an INVISCID vortex-lattice/panel method. It is excellent for lift distributions, induced drag and stability derivatives, and blind to skin friction, transition and stall — pair it with the viscous 2-D tools rather than expecting either to do the other's job. Before trusting a result, run the verify/validate/record loop (XFOIL manual → Professional habits).",
 				},
 				{
 					kind: "callout",
