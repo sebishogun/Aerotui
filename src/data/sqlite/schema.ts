@@ -155,7 +155,9 @@ CREATE INDEX IF NOT EXISTS idx_tags_tag ON airfoil_tags(tag);
 /**
  * Create all tables and indexes
  */
-function createSchema(): void {
+// Exported for the repository tests: schema-only init into a temp
+// AEROTUI_DB_DIR, without the embedded/UIUC seeding initializeDatabase does.
+export function createSchema(): void {
 	const db = getDatabase();
 
 	// Create tables
