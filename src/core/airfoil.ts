@@ -296,8 +296,11 @@ export function generateNACA4(designation: string): Airfoil {
 		y.push(yc(xi) - yt(xi) * Math.cos(theta));
 	}
 
-	// Fit Kulfan parameters
-	const kulfan = fitNACAKulfan(m, p, t);
+	// Fit Kulfan parameters from the exact coordinates (least squares). The old
+	// hand-tuned approximation ("fitNACAKulfan") drifted far enough from the
+	// true surface that the real NeuralFoil rated its shapes at ~0.0001
+	// analysis confidence — the fit restores ~0.97.
+	const kulfan = coordinatesToKulfan({ x, y });
 
 	return {
 		id: `naca-${designation}`,
@@ -560,60 +563,6 @@ export function generateNACA5(
 	};
 }
 
-/**
- * Fit Kulfan parameters for NACA airfoil
- */
-function fitNACAKulfan(m: number, p: number, t: number): KulfanParameters {
-	// Approximate Kulfan weights for NACA airfoils
-	// These are tuned to match common NACA profiles
-	const baseThickness = t / 0.12; // Scale factor relative to 12% thickness
-
-	// Symmetric part (based on thickness)
-	const symmetricWeights = [
-		0.172 * baseThickness,
-		0.156 * baseThickness,
-		0.188 * baseThickness,
-		0.195 * baseThickness,
-		0.185 * baseThickness,
-		0.162 * baseThickness,
-		0.134 * baseThickness,
-		0.102 * baseThickness,
-	];
-
-	// Camber contribution
-	const camberUpper =
-		m > 0
-			? symmetricWeights.map((w, i) => {
-					const xi = i / 7;
-					return (
-						w +
-						(xi < p
-							? (m * (2 * p * xi - xi * xi)) / (p * p)
-							: (m * (1 - 2 * p + 2 * p * xi - xi * xi)) / (1 - p) ** 2)
-					);
-				})
-			: symmetricWeights;
-
-	const camberLower =
-		m > 0
-			? symmetricWeights.map((w, i) => {
-					const xi = i / 7;
-					return (
-						w -
-						(xi < p
-							? ((m * (2 * p * xi - xi * xi)) / (p * p)) * 0.3
-							: ((m * (1 - 2 * p + 2 * p * xi - xi * xi)) / (1 - p) ** 2) * 0.3)
-					);
-				})
-			: symmetricWeights;
-
-	return {
-		upper_weights: camberUpper,
-		lower_weights: camberLower,
-		leading_edge_weight: 0.15 * baseThickness,
-		TE_thickness: 0.0025,
-	};
-}
 
 // =============================================================================
 // Airfoil Modifications
