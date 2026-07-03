@@ -24,11 +24,23 @@ export function parseInviscidOutput(
 	const alphaMatch = output.match(/alpha\s*=\s*([-\d.]+)/i);
 	const clMatch = output.match(/CL\s*=\s*([-\d.]+)/i);
 	const cmMatch = output.match(/CM\s*=\s*([-\d.]+)/i);
+	if (clMatch) {
+		return {
+			alpha: alphaMatch ? Number.parseFloat(alphaMatch[1]) : requestedAlpha,
+			CL: Number.parseFloat(clMatch[1]),
+			CM: cmMatch ? Number.parseFloat(cmMatch[1]) : Number.NaN,
+		};
+	}
 
+	// Real xfoil (6.99, piped stdin) never prints the inviscid result line —
+	// the wrapper accumulates the point with PACC and prints it via PLIS, so
+	// fall back to the polar table.
+	const table = parsePolarOutput(output, 0, {});
+	const pt = table.points[0];
 	return {
-		alpha: alphaMatch ? Number.parseFloat(alphaMatch[1]) : requestedAlpha,
-		CL: clMatch ? Number.parseFloat(clMatch[1]) : Number.NaN,
-		CM: cmMatch ? Number.parseFloat(cmMatch[1]) : Number.NaN,
+		alpha: pt?.alpha ?? requestedAlpha,
+		CL: pt?.CL ?? Number.NaN,
+		CM: pt?.CM ?? Number.NaN,
 	};
 }
 

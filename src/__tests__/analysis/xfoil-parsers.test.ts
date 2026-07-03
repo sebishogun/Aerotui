@@ -75,6 +75,18 @@ describe("parseInviscidOutput", () => {
 		expect(r).toEqual({ alpha: 5, CL: 0.6543, CM: -0.089 });
 	});
 
+	test("falls back to the PLIS table (real xfoil never prints the inviscid result line)", () => {
+		const out = [
+			"   alpha    CL        CD       CDp       CM     Top_Xtr  Bot_Xtr  Top_Itr  Bot_Itr",
+			"  ------ -------- --------- --------- -------- -------- -------- -------- --------",
+			"   5.000   0.6033   0.00000  -0.00110  -0.0070   0.0000   0.0000   0.0000   0.0000",
+			"",
+		].join("\n");
+		const r = parseInviscidOutput(out, 5);
+		expect(r.CL).toBeCloseTo(0.6033, 4);
+		expect(r.CM).toBeCloseTo(-0.007, 4);
+	});
+
 	test("falls back to the requested alpha when nothing matches", () => {
 		const r = parseInviscidOutput("no results here", 3);
 		expect(r.alpha).toBe(3);
