@@ -405,7 +405,7 @@ export const BOUNDARY_LAYER: Module = {
 					kind: "xref",
 					items: [
 						{ label: "How a Wing Makes Lift — the suction that also kills lift", moduleId: "how-wings-lift", sectionId: "reconcile" },
-						{ label: "Steady Flight — the lift curve & CLmax", moduleId: "steady-flight", sectionId: "lift-curve" },
+						{ label: "Steady Flight — the lift curve & c_l,max", moduleId: "steady-flight", sectionId: "lift-curve" },
 						{ label: "Next module: Numerical Methods — how these equations get solved", moduleId: "numerical-methods", sectionId: "why-integrate" },
 					],
 				},

@@ -347,7 +347,7 @@ Turbulent layers resist separation far better than laminar ones (the fuller prof
 **See also:**
 
 - [How a Wing Makes Lift — the suction that also kills lift](how-wings-lift.md#reconcile)
-- [Steady Flight — the lift curve & CLmax](steady-flight.md#lift-curve)
+- [Steady Flight — the lift curve & c_l,max](steady-flight.md#lift-curve)
 - [Next module: Numerical Methods — how these equations get solved](numerical-methods.md#why-integrate)
 
 Separation, adverse pressure gradients, and stall.

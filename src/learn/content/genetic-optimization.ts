@@ -132,13 +132,13 @@ export const GENETIC_OPTIMIZATION: Module = {
 					display: true,
 					latex: "\\text{fitness}=\\underbrace{f_\\text{obj}(\\text{design})}_{\\text{L/D, }1/C_d,\\;C_{l,\\max},\\;\\overline{L/D}}-\\underbrace{\\textstyle\\sum_i w_i\\,\\max(0,\\,g_i)}_{\\text{constraint penalties}}",
 					unicode: "fitness = f_objective(design)  −  Σ wᵢ · max(0, constraint_violationᵢ)",
-					caption: "Objectives: maximize L/D at a target CL · minimize Cd · maximize CLmax · maximize mean L/D over an α range.",
+					caption: "Objectives: maximize L/D at a target c_l · minimize c_d · maximize c_l,max · maximize mean L/D over an α range.",
 				},
 				{
 					kind: "list",
 					items: [
-						"Constraints (penalised, not forbidden): min/max thickness t/c, a minimum cruise CL, a maximum (most-negative) pitching moment CM.",
-						"A failed analysis (no convergence, Cd ≤ 0) returns a large negative fitness, so non-physical designs die out immediately.",
+						"Constraints (penalised, not forbidden): min/max thickness t/c, a minimum cruise c_l, a maximum (most-negative) pitching moment c_m.",
+						"A failed analysis (no convergence, c_d ≤ 0) returns a large negative fitness, so non-physical designs die out immediately.",
 						"Built-in presets bundle a sensible objective+constraints+active-genes set: Cruise Efficiency, Low-Speed Climb, Minimum Drag, Glider Optimization.",
 					],
 				},

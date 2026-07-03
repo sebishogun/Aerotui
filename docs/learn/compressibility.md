@@ -216,9 +216,9 @@ $$
 _One nonlinear equation in one unknown — solved numerically (a root-find, exactly the numerical-methods module's territory)._
 
 > [!IMPORTANT]
-> This is precisely what :crit / the CPmin view does: it reads the suction peak from the Cp distribution, then intersects the correction curve with Cp*(M) to report Mcrit. A deeper suction peak (thicker airfoil, or higher angle of attack) → more-negative Cp,0 → the curves cross sooner → lower Mcrit. That is why fast aircraft use thin airfoils and cruise at low CL: both keep the suction peak shallow and push Mcrit up.
+> This is precisely what :crit / the CPmin view does: it reads the suction peak from the Cp distribution, then intersects the correction curve with Cp*(M) to report Mcrit. A deeper suction peak (thicker airfoil, or higher angle of attack) → more-negative Cp,0 → the curves cross sooner → lower Mcrit. That is why fast aircraft use thin airfoils and cruise at low C_L: both keep the suction peak shallow and push Mcrit up.
 
-> **✎ Problem.** Two airfoils at their cruise CL have peak incompressible pressure coefficients Cp,0 = −0.43 (thin) and Cp,0 = −0.95 (thick). Qualitatively, which has the higher critical Mach, and why does that matter for a jet?
+> **✎ Problem.** Two airfoils at their cruise c_l have peak incompressible pressure coefficients Cp,0 = −0.43 (thin) and Cp,0 = −0.95 (thick). Qualitatively, which has the higher critical Mach, and why does that matter for a jet?
 >
 > **Given:** Thin: Cp,0 = −0.43; Thick: Cp,0 = −0.95
 >

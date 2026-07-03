@@ -13,8 +13,8 @@
  * trailing edge plus a whisper of viscosity SELECT the circulation (the Kutta
  * condition, the starting vortex, Kelvin's theorem), and connects the angle of
  * attack, camber and stagnation points to the numbers you actually read off in
- * AeroTUI (the Cp curve, CL). Worked problems compute Γ from a target lift,
- * estimate the downwash from momentum, and get CL from thin-airfoil theory.
+ * AeroTUI (the Cp curve, c_l). Worked problems compute Γ from a target lift,
+ * estimate the downwash from momentum, and get c_l from thin-airfoil theory.
  */
 
 import type { Module } from "../types";
@@ -83,7 +83,7 @@ export const HOW_WINGS_LIFT: Module = {
 					kind: "xref",
 					items: [
 						{ label: "Circulation & Vorticity — the honest, quantitative 'why the top is faster'", moduleId: "circulation", sectionId: "what-is-circulation" },
-						{ label: "Steady Flight — the lift curve CL(α): lift comes from tilt, not path length", moduleId: "steady-flight", sectionId: "lift-curve" },
+						{ label: "Steady Flight — the lift curve c_l(α): lift comes from tilt, not path length", moduleId: "steady-flight", sectionId: "lift-curve" },
 					],
 				},
 				{ kind: "citation", sources: ["babinsky", "nasa_lift", "nasa_wrong1"], note: "Both Cambridge (Babinsky) and NASA explicitly debunk equal-transit-time; NASA's Incorrect Lift Theory page is the canonical takedown." },
@@ -264,19 +264,19 @@ export const HOW_WINGS_LIFT: Module = {
 				},
 				{
 					kind: "problem",
-					prompt: "A wing section flies at U∞ = 50 m/s through air of density ρ = 1.2 kg/m³. Its chord is c = 1.5 m and it is operating at a section lift coefficient Cl = 0.5. Find (a) the lift per unit span L' and (b) the circulation Γ the section must be carrying.",
+					prompt: "A wing section flies at U∞ = 50 m/s through air of density ρ = 1.2 kg/m³. Its chord is c = 1.5 m and it is operating at a section lift coefficient c_l = 0.5. Find (a) the lift per unit span L' and (b) the circulation Γ the section must be carrying.",
 					given: [
 						"ρ = 1.2 kg/m³,  U∞ = 50 m/s",
-						"chord c = 1.5 m,  Cl = 0.5",
-						"coefficient definition: L' = ½ρU∞² · c · Cl",
+						"chord c = 1.5 m,  c_l = 0.5",
+						"coefficient definition: L' = ½ρU∞² · c · c_l",
 						"Kutta–Joukowski: L' = ρ U∞ Γ",
 					],
-					hint: "Get L' from the coefficient definition first, then invert Kutta–Joukowski for Γ. The ρU∞ cancels, collapsing the answer to Γ = ½ U∞ c Cl.",
+					hint: "Get L' from the coefficient definition first, then invert Kutta–Joukowski for Γ. The ρU∞ cancels, collapsing the answer to Γ = ½ U∞ c c_l.",
 					working: [
 						"Dynamic pressure q = ½ρU∞² = ½·1.2·50² = 1500 Pa.",
-						"(a) L' = q·c·Cl = 1500·1.5·0.5 = 1125 N/m  (about 115 kgf per metre of span).",
+						"(a) L' = q·c·c_l = 1500·1.5·0.5 = 1125 N/m  (about 115 kgf per metre of span).",
 						"(b) Γ = L' / (ρU∞) = 1125 / (1.2·50) = 1125 / 60 = 18.75 m²/s.",
-						"Cross-check via the collapsed form: Γ = ½ U∞ c Cl = ½·50·1.5·0.5 = 18.75 m²/s. ✓",
+						"Cross-check via the collapsed form: Γ = ½ U∞ c c_l = ½·50·1.5·0.5 = 18.75 m²/s. ✓",
 					],
 					answer: "L' ≈ 1125 N/m and Γ ≈ 18.75 m²/s. Lift and circulation are locked together by L' = ρU∞Γ; fixing either fixes the other.",
 				},
@@ -287,7 +287,7 @@ export const HOW_WINGS_LIFT: Module = {
 				{
 					kind: "callout",
 					tone: "insight",
-					text: "In AeroTUI: XFOIL is a panel method — it lays a sheet of little vortices along the surface, and solving the flow is solving for the distribution of circulation that satisfies the wall and the trailing-edge condition. Sum that vortex strength and you have Γ; multiply by ρU∞ and you have the CL it reports. The Cp curve (c) and the CL are two faces of one computed circulation.",
+					text: "In AeroTUI: XFOIL is a panel method — it lays a sheet of little vortices along the surface, and solving the flow is solving for the distribution of circulation that satisfies the wall and the trailing-edge condition. Sum that vortex strength and you have Γ; multiply by ρU∞ and you have the lift — and the c_l — it reports. The Cp curve (c) and the CL are two faces of one computed circulation.",
 				},
 				{
 					kind: "xref",
@@ -355,7 +355,7 @@ export const HOW_WINGS_LIFT: Module = {
 				{
 					kind: "callout",
 					tone: "tip",
-					text: "In AeroTUI: every CL that XFOIL reports is the result of enforcing this trailing-edge condition numerically — the solver tunes the surface vorticity until the flow leaves the TE cleanly. Change the angle of attack and you change which single Γ satisfies the condition, which is precisely why a CL–α polar exists to be swept.",
+					text: "In AeroTUI: every c_l that XFOIL reports (its output labels it CL) is the result of enforcing this trailing-edge condition numerically — the solver tunes the surface vorticity until the flow leaves the TE cleanly. Change the angle of attack and you change which single Γ satisfies the condition, which is precisely why a c_l–α polar exists to be swept.",
 				},
 				{
 					kind: "xref",
@@ -477,13 +477,13 @@ export const HOW_WINGS_LIFT: Module = {
 				{
 					kind: "math",
 					display: true,
-					latex: "C_l = 2\\pi\\,(\\alpha - \\alpha_{L=0}), \\qquad \\frac{dC_l}{d\\alpha} \\approx 2\\pi\\ \\text{per rad} \\approx 0.11\\ \\text{per degree}",
-					unicode: "C_l = 2π (α − α_L=0)      dC_l/dα ≈ 2π per rad ≈ 0.11 per degree   (thin-airfoil)",
+					latex: "c_l = 2\\pi\\,(\\alpha - \\alpha_{L=0}), \\qquad \\frac{dc_l}{d\\alpha} \\approx 2\\pi\\ \\text{per rad} \\approx 0.11\\ \\text{per degree}",
+					unicode: "c_l = 2π (α − α_L=0)      dc_l/dα ≈ 2π per rad ≈ 0.11 per degree   (thin-airfoil)",
 					caption: "Thin-airfoil theory: lift is linear in angle of attack; the slope is 2π per radian, and camber only sets where the line crosses zero (α_L0).",
 				},
 				{
 					kind: "problem",
-					prompt: "A thin cambered airfoil has a zero-lift angle α_L0 = −4°. Using thin-airfoil theory (slope 2π per radian), estimate its section lift coefficient Cl at an angle of attack α = 5°. What would a SYMMETRIC airfoil (α_L0 = 0) give at the same 5°?",
+					prompt: "A thin cambered airfoil has a zero-lift angle α_L0 = −4°. Using thin-airfoil theory (slope 2π per radian), estimate its section lift coefficient c_l at an angle of attack α = 5°. What would a SYMMETRIC airfoil (α_L0 = 0) give at the same 5°?",
 					given: [
 						"thin-airfoil slope a0 = 2π per radian",
 						"cambered: α_L0 = −4°;  operating angle α = 5°",
@@ -492,25 +492,25 @@ export const HOW_WINGS_LIFT: Module = {
 					hint: "Convert the effective angle (α − α_L0) to radians, then multiply by 2π.",
 					working: [
 						"Cambered: effective angle α − α_L0 = 5 − (−4) = 9° = 9 · 0.017453 = 0.1571 rad.",
-						"Cl = 2π · 0.1571 = 6.283 · 0.1571 ≈ 0.99.",
-						"Symmetric: effective angle = 5° = 0.08727 rad;  Cl = 2π · 0.08727 ≈ 0.55.",
+						"c_l = 2π · 0.1571 = 6.283 · 0.1571 ≈ 0.99.",
+						"Symmetric: effective angle = 5° = 0.08727 rad;  c_l = 2π · 0.08727 ≈ 0.55.",
 					],
-					answer: "Cambered: Cl ≈ 0.99. Symmetric: Cl ≈ 0.55. Same tilt, but camber's negative α_L0 adds a fixed lift increment — here the 4° of extra effective angle is worth ≈ 0.44 in Cl.",
+					answer: "Cambered: c_l ≈ 0.99. Symmetric: c_l ≈ 0.55. Same tilt, but camber's negative α_L0 adds a fixed lift increment — here the 4° of extra effective angle is worth ≈ 0.44 in c_l.",
 				},
 				{
 					kind: "callout",
 					tone: "tip",
-					text: "Try it in AeroTUI: sweep the angle in the Analysis tab (or `aerotui polar`) and watch Cl climb almost linearly, slope near 2π — until the boundary layer separates and it stalls. In the Design tab the camber control (`:cfac`) shifts the whole curve: more camber → more negative α_L0 → more lift at every angle, at the cost of a more nose-down pitching moment.",
+					text: "Try it in AeroTUI: sweep the angle in the Analysis tab (or `aerotui polar`) and watch c_l climb almost linearly, slope near 2π — until the boundary layer separates and it stalls. In the Design tab the camber control (`:cfac`) shifts the whole curve: more camber → more negative α_L0 → more lift at every angle, at the cost of a more nose-down pitching moment.",
 				},
 				{
 					kind: "callout",
 					tone: "warning",
-					text: "Reality check: 2π per radian and Cl = 2π(α − α_L0) are the thin-airfoil IDEAL. Real, thick, viscous airfoils run a few percent below 2π, and the clean straight line eventually bends over and collapses at stall — exactly the CLmax the boundary-layer chapter is about. Thin-airfoil theory nails the SLOPE and the zero-lift angle; it says nothing about the stall.",
+					text: "Reality check: 2π per radian and c_l = 2π(α − α_L0) are the thin-airfoil IDEAL. Real, thick, viscous airfoils run a few percent below 2π, and the clean straight line eventually bends over and collapses at stall — exactly the c_l,max the boundary-layer chapter is about. Thin-airfoil theory nails the SLOPE and the zero-lift angle; it says nothing about the stall.",
 				},
 				{
 					kind: "xref",
 					items: [
-						{ label: "Steady Flight — the full lift curve CL(α) and CLmax", moduleId: "steady-flight", sectionId: "lift-curve" },
+						{ label: "Steady Flight — the full lift curve, the finite wing, and stall", moduleId: "steady-flight", sectionId: "lift-curve" },
 						{ label: "The Boundary Layer — why the lift curve bends over (separation/stall)", moduleId: "boundary-layer", sectionId: "separation" },
 						{ label: "Math Foundations — the angles and radians used here", moduleId: "math-foundations", sectionId: "trigonometry" },
 					],
