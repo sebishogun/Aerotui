@@ -34,7 +34,9 @@ let _dbPath: string | null = null;
  * Get the database directory path
  */
 export function getDatabaseDir(): string {
-	return join(homedir(), DB_DIR_NAME);
+	// Env override so tests (and power users) can point the store elsewhere;
+	// default behavior unchanged.
+	return process.env.AEROTUI_DB_DIR ?? join(homedir(), DB_DIR_NAME);
 }
 
 /**
