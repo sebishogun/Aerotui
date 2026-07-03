@@ -35,7 +35,18 @@ That is the single biggest structural gap.
 `integrations/openvsp/service.ts` (5%), `installer.ts` (5%), `fea.ts` (18%),
 `openfoam/service.ts` (44%), `ai-cli/context.ts` (11%).
 
-Two candidate strategies (pick one, document the choice here):
+**Decision (2026-07-03): strategy 1 implemented** — `.github/workflows/
+nightly-integration.yml` runs the live suite (`src/__tests__/integration/`)
+nightly + on demand in the same self-hosted docker container pattern as ci.yml,
+with xfoil installed via apt and REQUIRE_XFOIL=1 so a missing binary fails
+loudly instead of skipping. The suite self-skips in the ordinary PR gate.
+Writing it immediately paid off: the live run exposed (and we fixed) the
+`aerotui inviscid` CL = NaN bug — xfoil 6.99 under piped stdin never prints the
+inviscid result block, so the point is now accumulated via PACC and read from
+the PLIS table. Extension path (NeuralFoil pip, CalculiX, OpenVSP wheel) is
+documented in the workflow header.
+
+The original options, for the record:
 
 1. **Nightly integration workflow** on the self-hosted runner with `xfoil`,
    `python-openvsp`, OpenFOAM and `ccx` baked into the docker image; runs a

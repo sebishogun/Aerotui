@@ -503,9 +503,17 @@ export class XfoilWrapper {
 		cmds.push("PANE");
 		cmds.push("OPER");
 
-		// Do NOT call VISC - this is inviscid mode
-		// Just run at alpha directly
+		// Do NOT call VISC - this is inviscid mode. The point is accumulated via
+		// PACC and printed with PLIS because xfoil (6.99, piped stdin) never
+		// writes the inviscid "a = … CL = …" block to stdout — the coefficients
+		// only reach the interactive plot, so parsing ALFA output alone yields
+		// NaN (the `aerotui inviscid` CL = NaN bug).
+		cmds.push("PACC");
+		cmds.push(""); // no save file
+		cmds.push(""); // no dump file
 		cmds.push(`ALFA ${alpha}`);
+		cmds.push("PACC"); // close accumulation
+		cmds.push("PLIS"); // print the table to stdout
 
 		cmds.push("");
 		cmds.push("QUIT");
