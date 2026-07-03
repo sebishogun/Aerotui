@@ -1342,11 +1342,15 @@ function circulation(w: number, h: number): DiagramBuffer {
 		const a1 = ((i + 1) / segs) * Math.PI * 2;
 		drawLineAA(buf, cx + R * 1.05 * Math.cos(a0), cy + R * 0.62 * Math.sin(a0), cx + R * 1.05 * Math.cos(a1), cy + R * 0.62 * Math.sin(a1), GREEN[0], GREEN[1], GREEN[2], 1.8);
 	}
+	// Sense matters: with flow left→right and lift up, the bound vortex adds
+	// velocity WITH the flow over the top — clockwise in screen coords (y down),
+	// i.e. increasing parameter here. (This was drawn reversed once; the top
+	// arrow must point downstream.)
 	for (const at of [0.1, Math.PI * 0.7, Math.PI * 1.4]) {
 		const ax = cx + R * 1.05 * Math.cos(at);
 		const ay = cy + R * 0.62 * Math.sin(at);
-		const bx = cx + R * 1.05 * Math.cos(at - 0.2);
-		const by = cy + R * 0.62 * Math.sin(at - 0.2);
+		const bx = cx + R * 1.05 * Math.cos(at + 0.2);
+		const by = cy + R * 0.62 * Math.sin(at + 0.2);
 		arrow(buf, ax, ay, bx, by, GREEN, 1.8);
 	}
 	label(buf, "BOUND VORTEX", cx - 44, cy - R * 0.72 - 16, GREEN, 3);
@@ -1361,11 +1365,13 @@ function circulation(w: number, h: number): DiagramBuffer {
 			drawLineAA(buf, sx + rr * Math.cos(a0), sy + rr * Math.sin(a0), sx + rr * Math.cos(a1), sy + rr * Math.sin(a1), HOT[0], HOT[1], HOT[2], 1.6);
 		}
 	}
+	// Kelvin: the shed starting vortex carries −Γ — the OPPOSITE sense
+	// (counterclockwise on screen), so the two spins must visibly disagree.
 	for (const at of [0.3, Math.PI, Math.PI * 1.6]) {
 		const ax = sx + chord * 0.18 * Math.cos(at);
 		const ay = sy + chord * 0.18 * Math.sin(at);
-		const bx = sx + chord * 0.18 * Math.cos(at + 0.2);
-		const by = sy + chord * 0.18 * Math.sin(at + 0.2);
+		const bx = sx + chord * 0.18 * Math.cos(at - 0.2);
+		const by = sy + chord * 0.18 * Math.sin(at - 0.2);
 		arrow(buf, ax, ay, bx, by, HOT, 1.6);
 	}
 	label(buf, "STARTING VORTEX", sx - 50, sy + chord * 0.3, HOT, 3);
