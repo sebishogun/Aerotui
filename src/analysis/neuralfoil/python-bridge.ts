@@ -32,6 +32,18 @@ const SERVER_SCRIPT = resolve(
 	"../../../scripts/neuralfoil_server.py",
 );
 
+/**
+ * Translate AeroTUI's internal Kulfan convention to NeuralFoil's standard CST.
+ * The app stores LOWER-surface weights as positive magnitudes (its renderer
+ * negates when drawing, src/core/airfoil.ts kulfanToCoordinates); NeuralFoil
+ * expects the lower surface negative. Sending the app convention raw made the
+ * real model see a shape with both surfaces above the chord — CL ~1.07 at
+ * 0.0001 analysis confidence for a NACA 2412. Pure + unit-tested.
+ */
+export function toCstConvention<K extends { lower_weights: number[] }>(kulfan: K): K {
+	return { ...kulfan, lower_weights: kulfan.lower_weights.map((w) => -w) };
+}
+
 export interface NeuralFoilInput {
 	kulfan_parameters: {
 		upper_weights: number[];
@@ -106,6 +118,10 @@ export class NeuralFoilSocketClient {
 			stdout: "pipe",
 			stderr: "ignore",
 		});
+		// Don't let the bridge child hold the event loop open: without unref a
+		// finished CLI command hangs forever after printing (the on-exit cleanup
+		// can never fire while the child itself keeps the loop alive).
+		this.pythonProcess.unref();
 
 		// Wait for READY signal
 		const stdout = this.pythonProcess.stdout;
@@ -186,7 +202,10 @@ export class NeuralFoilSocketClient {
 			this.pendingResolve = resolve;
 			this.pendingReject = reject;
 
-			const request = JSON.stringify(input) + "\n";
+			const request = `${JSON.stringify({
+				...input,
+				kulfan_parameters: toCstConvention(input.kulfan_parameters),
+			})}\n`;
 			(this.socket as any).write(request);
 		});
 	}
@@ -233,6 +252,8 @@ export class NeuralFoilSubprocess {
 			stdout: "pipe",
 			stderr: "ignore",
 		});
+		// See socket client: unref so a finished CLI can exit naturally.
+		this.process.unref();
 
 		// Read responses
 		this.readResponses();
@@ -302,7 +323,11 @@ export class NeuralFoilSubprocess {
 		if (!this.ready) await this.start();
 
 		const id = this.requestId++;
-		const request = JSON.stringify({ id, ...input }) + "\n";
+		const request = `${JSON.stringify({
+			id,
+			...input,
+			kulfan_parameters: toCstConvention(input.kulfan_parameters),
+		})}\n`;
 
 		return new Promise((resolve, reject) => {
 			// Bound each request so a wedged child can't freeze analysis forever;
