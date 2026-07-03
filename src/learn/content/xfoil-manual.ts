@@ -38,6 +38,11 @@ export const XFOIL_MANUAL: Module = {
 					tone: "history",
 					text: "Language matters for speed: XFOIL is Fortran (compiled, numeric-tight), which is why it's so fast; AeroTUI is TypeScript and SHELLS OUT to the real xfoil binary rather than reimplementing it. You get the genuine Drela solver, driven by a modern UI.",
 				},
+				{
+					kind: "callout",
+					tone: "note",
+					text: "A notation heads-up: XFOIL predates the strict convention and labels its section outputs CL, CD, CM on screen and in polar files. Read them as the section coefficients c_l, c_d, c_m — this course reserves uppercase C_L/C_D for the 3-D wing (Setup → How to use this course, notation box).",
+				},
 				{ kind: "citation", sources: ["drela_xfoil", "mit_16100"], note: "XFOIL's method and origins." },
 			],
 		},

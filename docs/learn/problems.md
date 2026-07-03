@@ -42,38 +42,38 @@ L′ = ρ U Γ = (1.225)(30)(12)
 **Answer:** L′ ≈ 441 N per meter of span
 </details>
 
-> **✎ Problem.** For that same section (L′ = 441 N/m, chord c = 1.0 m), what is the lift coefficient CL?
+> **✎ Problem.** For that same section (L′ = 441 N/m, chord c = 1.0 m), what is the section lift coefficient c_l?
 >
 > **Given:** L′ = 441 N/m; ρ = 1.225, U = 30 m/s; c = 1.0 m
 >
-> **Hint:** CL = L′ / (½ ρ U² c)
+> **Hint:** c_l = L′ / (½ ρ U² c)
 
 <details>
 <summary>Show solution</summary>
 
 ½ ρ U² c = 0.5 × 1.225 × 30² × 1.0 = 551.25
-CL = 441 / 551.25
+c_l = 441 / 551.25
 
-**Answer:** CL ≈ 0.80
+**Answer:** c_l ≈ 0.80
 </details>
 
 ## Induced drag & compressibility
 
 _Finite-wing drag and a Prandtl–Glauert correction._
 
-> **✎ Problem.** A wing flies at CL = 0.80 with aspect ratio AR = 8 and span efficiency e = 0.90. Estimate the induced drag coefficient.
+> **✎ Problem.** A wing flies at C_L = 0.80 with aspect ratio AR = 8 and span efficiency e = 0.90. Estimate the induced drag coefficient.
 >
-> **Given:** CL = 0.80; AR = 8; e = 0.90
+> **Given:** C_L = 0.80; AR = 8; e = 0.90
 >
-> **Hint:** CDi = CL² / (π e AR)  — a 3-D effect (see the OpenVSP manual)
+> **Hint:** C_Di = C_L² / (π e AR)  — a 3-D effect (see the OpenVSP manual)
 
 <details>
 <summary>Show solution</summary>
 
-CDi = 0.80² / (π × 0.90 × 8)
+C_Di = 0.80² / (π × 0.90 × 8)
     = 0.64 / 22.62
 
-**Answer:** CDi ≈ 0.028
+**Answer:** C_Di ≈ 0.028
 </details>
 
 > **✎ Problem.** An airfoil has an incompressible suction-peak Cp,0 = −0.60. Using the Prandtl–Glauert rule, what is the peak Cp at M∞ = 0.50?

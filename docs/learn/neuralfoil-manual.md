@@ -10,7 +10,7 @@ _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:l
 
 _A physics-informed neural net trained on millions of XFOIL solutions._
 
-NeuralFoil (Peter Sharpe, MIT) is a small neural network trained on tens of millions of XFOIL runs. Give it an airfoil shape and flow conditions and it predicts CL, CD, CM (and more) in about a millisecond — typically within a count or two of XFOIL itself. It's written in Python and runs on the same maths libraries as modern ML (NumPy/JAX), so it's both fast and differentiable.
+NeuralFoil (Peter Sharpe, MIT) is a small neural network trained on tens of millions of XFOIL runs. Give it an airfoil shape and flow conditions and it predicts the section coefficients c_l, c_d, c_m (labelled CL/CD/CM in its output, like XFOIL) in about a millisecond — typically within a count or two of XFOIL itself. It's written in Python and runs on the same maths libraries as modern ML (NumPy/JAX), so it's both fast and differentiable.
 
 - Where it shines: instant feedback, sweeping thousands of shapes, and optimization — because it's smooth and differentiable, gradient-based and evolutionary optimizers love it.
 - Where XFOIL is better: the exact viscous detail (separation bubbles, off-design transition) and conditions far outside the training set.

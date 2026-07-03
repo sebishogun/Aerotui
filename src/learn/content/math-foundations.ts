@@ -17,7 +17,7 @@ export const MATH_FOUNDATIONS: Module = {
 	title: "Mathematical Foundations",
 	subtitle: "Trig, vectors, calculus, complex numbers & the tools the rest of the course uses",
 	level: "intro",
-	minutes: 17,
+	minutes: 27,
 	sections: [
 		{
 			id: "why-math-first",
@@ -46,6 +46,50 @@ export const MATH_FOUNDATIONS: Module = {
 					text: "You don't need to master all of this before moving on — skim it, then come back when a later chapter cites a section. Every block links forward to where the idea is used.",
 				},
 				{ kind: "citation", sources: ["mit_1801", "mit_1802", "threeblue1brown"], note: "Full, free treatments — MIT OCW calculus and 3Blue1Brown's visual series." },
+			],
+		},
+		{
+			id: "units-dimensions",
+			title: "Units & dimensional analysis",
+			summary: "SI units, dimensional homogeneity as an error-catcher, and why Re and M summarize a flow.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "Before any formula: units. Everything in this course is SI — meters, seconds, kilograms — and every derived quantity you will meet decomposes into them. An equation is only meaningful if both sides carry the same dimensions (DIMENSIONAL HOMOGENEITY), which makes units the cheapest error-detector in engineering: check them at every step and most mistakes announce themselves before any physics is involved.",
+				},
+				{
+					kind: "list",
+					items: [
+						"Force: newton, N = kg·m/s² (F = ma read as units).",
+						"Pressure and stress: pascal, Pa = N/m² — dynamic pressure q = ½ρV² is kg/m³ · m²/s² = Pa. It checks.",
+						"Power: watt, W = N·m/s = kg·m²/s³.",
+						"Dynamic viscosity μ: Pa·s; kinematic viscosity ν = μ/ρ: m²/s — the units of a diffusivity.",
+						"Circulation Γ: m²/s (a velocity times a length around the loop).",
+					],
+				},
+				{
+					kind: "prose",
+					text: "Dimensional analysis goes further than checking: grouping a problem's variables into dimensionless combinations (Buckingham's π theorem is the formal recipe) reveals how few numbers actually govern it. For a wing in air the groups that fall out are the Reynolds number Re = ρUL/μ and the Mach number M = V/a — which is why two flows with matched Re and M behave identically regardless of size, and why wind tunnels work at all. Later modules derive both properly; here it is enough to see they are forced on us by dimensions alone.",
+				},
+				{
+					kind: "problem",
+					prompt: "The Kutta–Joukowski theorem says lift per unit span is L′ = ρ U Γ. Show by pure unit bookkeeping that ρ·U·Γ really is a force per unit length (N/m).",
+					given: ["ρ in kg/m³", "U in m/s", "Γ in m²/s", "N = kg·m/s²"],
+					hint: "Multiply the three units and simplify; compare with N/m = kg/s².",
+					working: [
+						"ρ U Γ  →  (kg/m³)·(m/s)·(m²/s) = kg·m³/(m³·s²) = kg/s²",
+						"N/m = (kg·m/s²)/m = kg/s²",
+					],
+					answer: "Both reduce to kg/s² — so ρUΓ is a force per unit length, as the theorem claims. A ten-second units check like this validates (or kills) a formula before you compute anything with it.",
+				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "Governing Equations — Re, derived from the equations themselves", moduleId: "governing-equations", sectionId: "reynolds" },
+						{ label: "Compressibility — M, the other governing group", moduleId: "compressibility", sectionId: "mach" },
+					],
+				},
+				{ kind: "citation", sources: ["mit_1802", "anderson_fundamentals"], note: "Dimensional homogeneity and non-dimensional groups (Buckingham π)." },
 			],
 		},
 		{
@@ -117,6 +161,17 @@ export const MATH_FOUNDATIONS: Module = {
 					tone: "note",
 					text: "Used later: resolving a section's lift (⟂ to the wind) and drag (∥ to the wind) into rotor thrust/torque (Wind-Turbine module) is pure trigonometry — Cn = Cl cos φ + Cd sin φ. The small-angle rules underpin thin-airfoil theory's 2π lift slope.",
 				},
+				{
+					kind: "problem",
+					prompt: "How good is the small-angle rule at a typical angle of attack? For θ = 10°, compare sin θ and tan θ against θ in radians, as percentages.",
+					given: ["θ = 10° = 0.17453 rad", "sin 10° = 0.17365", "tan 10° = 0.17633"],
+					hint: "Error = (approx − exact)/exact. The 'approx' here is θ itself.",
+					working: [
+						"sin: (0.17453 − 0.17365)/0.17365 ≈ +0.5% (θ overshoots sin θ slightly)",
+						"tan: (0.17453 − 0.17633)/0.17633 ≈ −1.0% (θ undershoots tan θ)",
+					],
+					answer: "At 10° the small-angle rule is good to ~0.5% for sine and ~1% for tangent — comfortably inside aerodynamic accuracy. That is why thin-airfoil theory, valid for small α, treats sin α and tan α as α without losing anything that matters.",
+				},
 				{ kind: "citation", sources: ["wiki_trig", "mit_1801"] },
 			],
 		},
@@ -172,6 +227,17 @@ export const MATH_FOUNDATIONS: Module = {
 					kind: "callout",
 					tone: "note",
 					text: "Used later: the dot product builds the del operator's divergence ∇·u (Governing Equations); the cross product builds curl ∇×u = vorticity (the heart of the Circulation chapter). Work = force · displacement; torque = r × force (rotor power).",
+				},
+				{
+					kind: "problem",
+					prompt: "A blade section moves with velocity u = (45, 5, 0) m/s while the air pushes on it with force F = (120, 900, 0) N. (a) What power is the air delivering to the blade (P = F · u)? (b) If the section sits at r = (2, 0, 0) m from the hub, what torque does F produce about the hub (τ = r × F)?",
+					given: ["u = (45, 5, 0) m/s", "F = (120, 900, 0) N", "r = (2, 0, 0) m"],
+					hint: "Dot: multiply matching components and add. Cross in the plane: τ_z = r_x F_y − r_y F_x.",
+					working: [
+						"(a) P = F·u = 120×45 + 900×5 + 0 = 5400 + 4500 = 9900 W",
+						"(b) τ_z = r_x F_y − r_y F_x = 2×900 − 0×120 = 1800 N·m (out of the plane)",
+					],
+					answer: "P ≈ 9.9 kW delivered, and τ = 1800 N·m of torque about the hub — the dot product prices the energy exchange, the cross product prices the turning effort. This exact pair of operations is the heart of the wind-turbine module's power calculation.",
 				},
 				{ kind: "citation", sources: ["wiki_dot_cross", "mit_1802", "threeblue1brown"] },
 			],
@@ -247,6 +313,18 @@ export const MATH_FOUNDATIONS: Module = {
 					text: "Where this shows up — everywhere a solver runs: FEA assembles a stiffness matrix and solves K u = F for the deflections (Structures/CalculiX tab); panel & vortex-lattice methods solve an influence matrix for the vortex strengths (XFOIL/VSPAERO); the Hessian's eigenvalues classify saddle points (optimization); rotation matrices resolve forces between frames. Learn Ax = b and you understand what every one of those tools is doing under the hood.",
 				},
 				{
+					kind: "problem",
+					prompt: "A section produces (drag, lift) = (30, 300) N in wind axes. Rotate this force pair through α = 5° with the rotation matrix R(α) to express it in body axes, and verify the rotation preserved the force's magnitude.",
+					given: ["(D, L) = (30, 300) N", "α = 5°: cos α = 0.99619, sin α = 0.08716", "R(α) = [[cos α, −sin α],[sin α, cos α]]"],
+					hint: "x′ = x cos α − y sin α, y′ = x sin α + y cos α. Magnitude: √(x² + y²) before and after.",
+					working: [
+						"x′ = 30(0.99619) − 300(0.08716) = 29.89 − 26.15 = 3.74 N",
+						"y′ = 30(0.08716) + 300(0.99619) = 2.61 + 298.86 = 301.47 N",
+						"|before| = √(30² + 300²) = √(90 900) = 301.5 N;  |after| = √(3.74² + 301.47²) ≈ 301.5 N ✓",
+					],
+					answer: "(3.7, 301.5) N in body axes, magnitude unchanged (rotations never stretch). Notice the physics: tilting the frame a mere 5° converts most of the axial component — this is exactly how lift 'leans back' to create induced drag, and how every solver moves forces between wind, body and rotor frames.",
+				},
+				{
 					kind: "links",
 					items: [
 						{ label: "MIT OCW 18.06 — Gilbert Strang's Linear Algebra (the classic)", url: "https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/" },
@@ -287,7 +365,7 @@ export const MATH_FOUNDATIONS: Module = {
 				},
 				{
 					kind: "prose",
-					text: "In practice you rarely take limits by hand — you use a few rules. The POWER rule differentiates polynomials (d/dx of xⁿ is n·xⁿ⁻¹); the CHAIN rule differentiates a function of a function (peel the layers, multiply the rates). Those two cover most of what the boundary-layer and numerical chapters need.",
+					text: "In practice you rarely take limits by hand — you use a few rules. The power rule differentiates polynomials (d/dx of xⁿ is n·xⁿ⁻¹); the product rule handles products, (fg)′ = f′g + fg′; and the chain rule differentiates a function of a function (peel the layers, multiply the rates). Those three cover most of what the boundary-layer and numerical chapters need.",
 				},
 				{
 					kind: "math",
@@ -295,6 +373,13 @@ export const MATH_FOUNDATIONS: Module = {
 					latex: "\\frac{d}{dx}x^n=n\\,x^{n-1},\\qquad \\frac{d}{dx}f(g(x))=f'(g(x))\\,g'(x)\\;\\;(\\text{chain rule})",
 					unicode: "d/dx xⁿ = n·xⁿ⁻¹        d/dx f(g(x)) = f′(g(x))·g′(x)   (chain rule)",
 					caption: "The SECOND derivative d²f/dx² is the rate of change of the slope — the concavity, which links straight to curvature.",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "f(x+h) = f(x) + h\\,f'(x) + \\tfrac{h^2}{2}f''(x) + \\dots\\qquad(\\text{Taylor series})",
+					unicode: "f(x+h) = f(x) + h·f′(x) + (h²/2)·f″(x) + …      (the Taylor series)",
+					caption: "The Taylor series rebuilds a smooth function near a point from its derivatives. Every 'small-angle' shortcut in this course — sin θ ≈ θ, cos θ ≈ 1 − θ²/2, the compressibility corrections — is a Taylor series cut off after a term or two.",
 				},
 				{
 					kind: "prose",
@@ -433,6 +518,17 @@ export const MATH_FOUNDATIONS: Module = {
 					text: "This is not abstract: the Cambridge explanation of lift (How a Wing Makes Lift) is all curvature. Curved streamlines need a pressure gradient pointing toward their center of curvature — ρV²/R per unit volume. Bend the air over the top of a wing and you must have low pressure above: that's the lift. Curvature is the bridge from this chapter to that one.",
 				},
 				{
+					kind: "problem",
+					prompt: "Confirm the two claims the formula makes: (a) a circle of radius R has the same curvature everywhere — find it; (b) the parabola y = x² at the origin has κ = 2. For a plane curve y(x), κ = |y″| / (1 + y′²)^(3/2).",
+					given: ["circle: parametrize r(t) = (R cos t, R sin t)", "parabola: y′ = 2x, y″ = 2, evaluate at x = 0"],
+					hint: "For the circle use κ = |r′ × r″|/|r′|³; for the parabola plug into the y(x) formula.",
+					working: [
+						"circle: |r′| = R, |r′ × r″| = R², so κ = R²/R³ = 1/R  (independent of t)",
+						"parabola at 0: κ = |2| / (1 + 0)^(3/2) = 2, so the osculating circle has R = 1/κ = 0.5",
+					],
+					answer: "κ_circle = 1/R everywhere — the circle is the constant-curvature curve, which is why it defines κ. The parabola's nose has κ = 2 (osculating radius 0.5). On a wing, the streamline hugging the leading edge has a small R like this — and ∂p/∂n = ρV²/R says that is exactly where the suction is strongest.",
+				},
+				{
 					kind: "xref",
 					items: [
 						{ label: "How a Wing Makes Lift — streamline curvature creates lift", moduleId: "how-wings-lift", sectionId: "cambridge" },
@@ -475,6 +571,17 @@ export const MATH_FOUNDATIONS: Module = {
 					kind: "callout",
 					tone: "note",
 					text: "Used later, twice: in optimization (Genetic Optimization), saddles and local minima are exactly what a gradient method gets stuck on and a population method escapes. In flow fields, a STAGNATION point (where the flow splits at a leading edge) is a saddle point of the streamfunction — the dot in the streamlines diagram.",
+				},
+				{
+					kind: "problem",
+					prompt: "Classify the critical point of f(x, y) = x² + xy + y² at the origin using the Hessian — and notice you have already met this matrix.",
+					given: ["∇f = (2x + y, x + 2y) — zero at the origin", "Hessian H = [[2, 1], [1, 2]]"],
+					hint: "The eigenvalues of [[2,1],[1,2]] were computed in the matrices section.",
+					working: [
+						"H = [[2,1],[1,2]] has eigenvalues 3 (along (1,1)) and 1 (along (1,−1)) — both positive",
+						"All-positive eigenvalues ⇒ the surface curves up in every direction",
+					],
+					answer: "A minimum — a bowl, steeper along (1,1) (eigenvalue 3) than along (1,−1) (eigenvalue 1). Change the +xy to −3xy and the eigenvalues split in sign, turning the same test into a saddle: the Hessian's eigenvalues are the whole story.",
 				},
 				{
 					kind: "links",

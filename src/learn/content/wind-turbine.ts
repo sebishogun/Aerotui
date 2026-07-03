@@ -15,7 +15,7 @@ export const WIND_TURBINE: Module = {
 	title: "Wind-Turbine Aerodynamics",
 	subtitle: "Rotors are rotating wings — momentum, Betz, blade-element & BEM",
 	level: "advanced",
-	minutes: 20,
+	minutes: 19,
 	sections: [
 		{
 			id: "rotor-is-a-wing",
@@ -169,25 +169,25 @@ export const WIND_TURBINE: Module = {
 				},
 				{
 					kind: "prose",
-					text: "Now apply the airfoil polar (Cl, Cd at this α and Re) to that relative wind. The section's lift is ⟂ W and drag is ∥ W, but the rotor cares about the components along the axis (thrust, which it must survive) and AROUND the axis (torque, which makes power). Rotating L and D into the disc frame, per blade element of span dr, for B blades:",
+					text: "Now apply the airfoil polar (c_l, c_d at this α and Re) to that relative wind. The section's lift is ⟂ W and drag is ∥ W, but the rotor cares about the components along the axis (thrust, which it must survive) and AROUND the axis (torque, which makes power). Rotating L and D into the disc frame, per blade element of span dr, for B blades:",
 				},
 				{
 					kind: "math",
 					display: true,
-					latex: "C_n=C_l\\cos\\phi+C_d\\sin\\phi,\\qquad C_t=C_l\\sin\\phi-C_d\\cos\\phi",
-					unicode: "Cn = Cl cos φ + Cd sin φ   (axial)        Ct = Cl sin φ − Cd cos φ   (tangential)",
+					latex: "c_n=c_l\\cos\\phi+c_d\\sin\\phi,\\qquad c_t=c_l\\sin\\phi-c_d\\cos\\phi",
+					unicode: "c_n = c_l cos φ + c_d sin φ  (axial)     c_t = c_l sin φ − c_d cos φ  (tangential)",
 				},
 				{
 					kind: "math",
 					display: true,
-					latex: "dT=\\tfrac12\\rho W^2\\,B\\,c\\,C_n\\,dr,\\qquad dQ=\\tfrac12\\rho W^2\\,B\\,c\\,C_t\\,r\\,dr",
-					unicode: "dT = ½ ρ W² B c Cn dr        dQ = ½ ρ W² B c Ct r dr",
+					latex: "dT=\\tfrac12\\rho W^2\\,B\\,c\\,c_n\\,dr,\\qquad dQ=\\tfrac12\\rho W^2\\,B\\,c\\,c_t\\,r\\,dr",
+					unicode: "dT = ½ ρ W² B c c_n dr        dQ = ½ ρ W² B c c_t r dr",
 					caption: "dT = thrust on the element; dQ = torque (× r). Power = Ω × ∫dQ.",
 				},
 				{
 					kind: "callout",
 					tone: "tip",
-					text: "Notice the sign of drag in Ct: drag SUBTRACTS from torque. Every bit of Cd is power you don't capture — which is exactly why turbine sections are chosen for the highest L/D you can get at the design Reynolds number.",
+					text: "Notice the sign of drag in c_t: drag SUBTRACTS from torque. Every bit of c_d is power you don't capture — which is exactly why turbine sections are chosen for the highest L/D you can get at the design Reynolds number.",
 				},
 				{
 					kind: "math",
@@ -206,18 +206,18 @@ export const WIND_TURBINE: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "There is a chicken-and-egg here: the induction factors a, a′ set the relative wind, which sets Cl/Cd, which (via momentum balance on the annular ring) sets a, a′. Blade-Element Momentum theory closes it by equating the blade-element loads to the annular momentum change, giving update formulas, then iterating to a fixed point — the same fixed-point idea as the numerical-methods module.",
+					text: "There is a chicken-and-egg here: the induction factors a, a′ set the relative wind, which sets c_l/c_d, which (via momentum balance on the annular ring) sets a, a′. Blade-Element Momentum theory closes it by equating the blade-element loads to the annular momentum change, giving update formulas, then iterating to a fixed point — the same fixed-point idea as the numerical-methods module.",
 				},
 				{
 					kind: "math",
 					display: true,
-					latex: "a=\\dfrac{1}{\\dfrac{4\\sin^2\\phi}{\\sigma' C_n}+1},\\qquad a'=\\dfrac{1}{\\dfrac{4\\sin\\phi\\cos\\phi}{\\sigma' C_t}-1}",
-					unicode: "a = 1 / ( 4 sin²φ /(σ′ Cn) + 1 )        a′ = 1 / ( 4 sinφ cosφ /(σ′ Ct) − 1 )",
+					latex: "a=\\dfrac{1}{\\dfrac{4\\sin^2\\phi}{\\sigma' c_n}+1},\\qquad a'=\\dfrac{1}{\\dfrac{4\\sin\\phi\\cos\\phi}{\\sigma' c_t}-1}",
+					unicode: "a = 1 / ( 4 sin²φ /(σ′ c_n) + 1 )        a′ = 1 / ( 4 sinφ cosφ /(σ′ c_t) − 1 )",
 				},
 				{
 					kind: "code",
 					lang: "python",
-					caption: "The BEM inner loop for one blade element — Cl/Cd come straight from an AeroTUI polar.",
+					caption: "The BEM inner loop for one blade element — c_l/c_d come straight from an AeroTUI polar (the code's Cl/Cd variables).",
 					code: [
 						"def bem_element(r, c, theta, B, R, U, Omega, rho, Re, polar):",
 						"    a, ap = 0.0, 0.0                 # axial, tangential induction",
@@ -260,7 +260,7 @@ export const WIND_TURBINE: Module = {
 				{ kind: "heading", text: "What a turbine section has to do", level: 2 },
 				{
 					kind: "prose",
-					text: "Because drag directly eats torque (the −Cd cosφ term), turbine sections live or die on lift-to-drag ratio at their operating Reynolds number. But the blade is not one airfoil — requirements change along the span:",
+					text: "Because drag directly eats torque (the −c_d cos φ term), turbine sections live or die on lift-to-drag ratio at their operating Reynolds number. But the blade is not one airfoil — requirements change along the span:",
 				},
 				{
 					kind: "ascii",
@@ -320,7 +320,7 @@ export const WIND_TURBINE: Module = {
 				{
 					kind: "callout",
 					tone: "tip",
-					text: "In the TUI: load (or drag in) the section, press `p` for the polar, and watch CL/CD. The α at peak CL/CD is your design angle; subtract it from the local inflow angle φ to get the twist θ at that station. The Vault tab stores each section's polar so you can build the whole blade's twist schedule.",
+					text: "In the TUI: load (or drag in) the section, press `p` for the polar, and watch the L/D trace. The α at peak L/D is your design angle; subtract it from the local inflow angle φ to get the twist θ at that station. The Vault tab stores each section's polar so you can build the whole blade's twist schedule.",
 				},
 				{
 					kind: "problem",
@@ -364,7 +364,7 @@ export const WIND_TURBINE: Module = {
 				},
 				{
 					kind: "prose",
-					text: "A wind turbine is the purest example of 'airfoil study pays the bills'. Recall the tangential (torque-producing) force coefficient from the blade-element section, Ct = Cl sinφ − Cd cosφ: DRAG enters with a minus sign, so every drag count is torque — and therefore annual energy — thrown away. Because the inflow angle φ is small on the fast-moving outboard blade, sinφ is small and cosφ ≈ 1, which means drag is subtracted almost at full strength while lift only contributes its small sinφ projection. The consequence is stark: outboard sections live or die on their LIFT-TO-DRAG RATIO at the operating Reynolds number. Picking the right airfoil is not a detail; it sets the power curve.",
+					text: "A wind turbine is the purest example of 'airfoil study pays the bills'. Recall the tangential (torque-producing) force coefficient from the blade-element section, c_t = c_l sin φ − c_d cos φ: DRAG enters with a minus sign, so every drag count is torque — and therefore annual energy — thrown away. Because the inflow angle φ is small on the fast-moving outboard blade, sinφ is small and cosφ ≈ 1, which means drag is subtracted almost at full strength while lift only contributes its small sinφ projection. The consequence is stark: outboard sections live or die on their LIFT-TO-DRAG RATIO at the operating Reynolds number. Picking the right airfoil is not a detail; it sets the power curve.",
 				},
 				{
 					kind: "prose",

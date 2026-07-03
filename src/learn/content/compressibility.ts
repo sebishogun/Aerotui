@@ -255,12 +255,12 @@ export const COMPRESSIBILITY: Module = {
 				{
 					kind: "callout",
 					tone: "insight",
-					text: "This is precisely what :crit / the CPmin view does: it reads the suction peak from the Cp distribution, then intersects the correction curve with Cp*(M) to report Mcrit. A deeper suction peak (thicker airfoil, or higher angle of attack) → more-negative Cp,0 → the curves cross sooner → lower Mcrit. That is why fast aircraft use thin airfoils and cruise at low CL: both keep the suction peak shallow and push Mcrit up.",
+					text: "This is precisely what :crit / the CPmin view does: it reads the suction peak from the Cp distribution, then intersects the correction curve with Cp*(M) to report Mcrit. A deeper suction peak (thicker airfoil, or higher angle of attack) → more-negative Cp,0 → the curves cross sooner → lower Mcrit. That is why fast aircraft use thin airfoils and cruise at low C_L: both keep the suction peak shallow and push Mcrit up.",
 				},
 				{
 					kind: "problem",
 					prompt:
-						"Two airfoils at their cruise CL have peak incompressible pressure coefficients Cp,0 = −0.43 (thin) and Cp,0 = −0.95 (thick). Qualitatively, which has the higher critical Mach, and why does that matter for a jet?",
+						"Two airfoils at their cruise c_l have peak incompressible pressure coefficients Cp,0 = −0.43 (thin) and Cp,0 = −0.95 (thick). Qualitatively, which has the higher critical Mach, and why does that matter for a jet?",
 					given: ["Thin: Cp,0 = −0.43", "Thick: Cp,0 = −0.95"],
 					hint: "A shallower (less negative) suction peak needs a higher M∞ before the deepened peak reaches Cp*.",
 					working: [

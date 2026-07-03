@@ -2,7 +2,7 @@
 
 > Rotors are rotating wings — momentum, Betz, blade-element & BEM
 
-_advanced · 20 min read_
+_advanced · 19 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
@@ -148,24 +148,24 @@ $$
 
 _φ = inflow angle, θ = local pitch+twist, α = angle of attack feeding the airfoil polar._
 
-Now apply the airfoil polar (Cl, Cd at this α and Re) to that relative wind. The section's lift is ⟂ W and drag is ∥ W, but the rotor cares about the components along the axis (thrust, which it must survive) and AROUND the axis (torque, which makes power). Rotating L and D into the disc frame, per blade element of span dr, for B blades:
+Now apply the airfoil polar (c_l, c_d at this α and Re) to that relative wind. The section's lift is ⟂ W and drag is ∥ W, but the rotor cares about the components along the axis (thrust, which it must survive) and AROUND the axis (torque, which makes power). Rotating L and D into the disc frame, per blade element of span dr, for B blades:
 
 $$
-C_n=C_l\cos\phi+C_d\sin\phi,\qquad C_t=C_l\sin\phi-C_d\cos\phi
+c_n=c_l\cos\phi+c_d\sin\phi,\qquad c_t=c_l\sin\phi-c_d\cos\phi
 $$
 
-> Cn = Cl cos φ + Cd sin φ   (axial)        Ct = Cl sin φ − Cd cos φ   (tangential)
+> c_n = c_l cos φ + c_d sin φ  (axial)     c_t = c_l sin φ − c_d cos φ  (tangential)
 
 $$
-dT=\tfrac12\rho W^2\,B\,c\,C_n\,dr,\qquad dQ=\tfrac12\rho W^2\,B\,c\,C_t\,r\,dr
+dT=\tfrac12\rho W^2\,B\,c\,c_n\,dr,\qquad dQ=\tfrac12\rho W^2\,B\,c\,c_t\,r\,dr
 $$
 
-> dT = ½ ρ W² B c Cn dr        dQ = ½ ρ W² B c Ct r dr
+> dT = ½ ρ W² B c c_n dr        dQ = ½ ρ W² B c c_t r dr
 
 _dT = thrust on the element; dQ = torque (× r). Power = Ω × ∫dQ._
 
 > [!TIP]
-> Notice the sign of drag in Ct: drag SUBTRACTS from torque. Every bit of Cd is power you don't capture — which is exactly why turbine sections are chosen for the highest L/D you can get at the design Reynolds number.
+> Notice the sign of drag in c_t: drag SUBTRACTS from torque. Every bit of c_d is power you don't capture — which is exactly why turbine sections are chosen for the highest L/D you can get at the design Reynolds number.
 
 $$
 \lambda=\dfrac{\Omega R}{U_\infty}\quad(\text{tip-speed ratio}),\qquad \sigma'=\dfrac{B\,c}{2\pi r}\quad(\text{local solidity})
@@ -183,13 +183,13 @@ _Modern 3-blade turbines run λ ≈ 6–8: the tips move many times faster than 
 
 _Momentum and blade-element give two formulas for the same a, a′ — iterate until they agree._
 
-There is a chicken-and-egg here: the induction factors a, a′ set the relative wind, which sets Cl/Cd, which (via momentum balance on the annular ring) sets a, a′. Blade-Element Momentum theory closes it by equating the blade-element loads to the annular momentum change, giving update formulas, then iterating to a fixed point — the same fixed-point idea as the numerical-methods module.
+There is a chicken-and-egg here: the induction factors a, a′ set the relative wind, which sets c_l/c_d, which (via momentum balance on the annular ring) sets a, a′. Blade-Element Momentum theory closes it by equating the blade-element loads to the annular momentum change, giving update formulas, then iterating to a fixed point — the same fixed-point idea as the numerical-methods module.
 
 $$
-a=\dfrac{1}{\dfrac{4\sin^2\phi}{\sigma' C_n}+1},\qquad a'=\dfrac{1}{\dfrac{4\sin\phi\cos\phi}{\sigma' C_t}-1}
+a=\dfrac{1}{\dfrac{4\sin^2\phi}{\sigma' c_n}+1},\qquad a'=\dfrac{1}{\dfrac{4\sin\phi\cos\phi}{\sigma' c_t}-1}
 $$
 
-> a = 1 / ( 4 sin²φ /(σ′ Cn) + 1 )        a′ = 1 / ( 4 sinφ cosφ /(σ′ Ct) − 1 )
+> a = 1 / ( 4 sin²φ /(σ′ c_n) + 1 )        a′ = 1 / ( 4 sinφ cosφ /(σ′ c_t) − 1 )
 
 ```python
 def bem_element(r, c, theta, B, R, U, Omega, rho, Re, polar):
@@ -213,7 +213,7 @@ def bem_element(r, c, theta, B, R, U, Omega, rho, Re, polar):
     return dT, dQ, alpha, phi
 ```
 
-_The BEM inner loop for one blade element — Cl/Cd come straight from an AeroTUI polar._
+_The BEM inner loop for one blade element — c_l/c_d come straight from an AeroTUI polar (the code's Cl/Cd variables)._
 
 > [!WARNING]
 > Real solvers add two corrections: Prandtl's tip/root loss factor F (finite blades leak flow round the tips) and Glauert's high-a empirical fix (the simple momentum balance breaks down for a ≳ 0.4, the turbulent-wake state). Leave those out and a bare BEM over-predicts power near the tips.
@@ -231,7 +231,7 @@ _High L/D, soft stall, roughness-tolerant outboard; thick & structural inboard._
 
 ### What a turbine section has to do
 
-Because drag directly eats torque (the −Cd cosφ term), turbine sections live or die on lift-to-drag ratio at their operating Reynolds number. But the blade is not one airfoil — requirements change along the span:
+Because drag directly eats torque (the −c_d cos φ term), turbine sections live or die on lift-to-drag ratio at their operating Reynolds number. But the blade is not one airfoil — requirements change along the span:
 
 ![Each section makes lift ⟂ to its relative wind and drag ∥ to it; the rotor harvests the in-plane projection of lift, fights the in-plane projection of drag.](diagrams/forces.png)
 
@@ -285,7 +285,7 @@ aerotui compare "NACA 4415" "NACA 63-415" -r 1e6
 _Characterise a candidate section at its design Reynolds number._
 
 > [!TIP]
-> In the TUI: load (or drag in) the section, press `p` for the polar, and watch CL/CD. The α at peak CL/CD is your design angle; subtract it from the local inflow angle φ to get the twist θ at that station. The Vault tab stores each section's polar so you can build the whole blade's twist schedule.
+> In the TUI: load (or drag in) the section, press `p` for the polar, and watch the L/D trace. The α at peak L/D is your design angle; subtract it from the local inflow angle φ to get the twist θ at that station. The Vault tab stores each section's polar so you can build the whole blade's twist schedule.
 
 > **✎ Problem.** A 3-blade turbine has radius R = 40 m and spins at Ω = 1.27 rad/s in a steady wind U∞ = 10 m/s. (a) What is the tip-speed ratio λ? (b) Ignoring induction (a = a′ = 0), what in-plane speed Ωr and inflow angle φ does the section at r = 30 m see?
 >
@@ -323,7 +323,7 @@ _Pick a machine, find the section Reynolds number, sweep candidate airfoils in A
 
 ### Why the airfoil choice is the whole game
 
-A wind turbine is the purest example of 'airfoil study pays the bills'. Recall the tangential (torque-producing) force coefficient from the blade-element section, Ct = Cl sinφ − Cd cosφ: DRAG enters with a minus sign, so every drag count is torque — and therefore annual energy — thrown away. Because the inflow angle φ is small on the fast-moving outboard blade, sinφ is small and cosφ ≈ 1, which means drag is subtracted almost at full strength while lift only contributes its small sinφ projection. The consequence is stark: outboard sections live or die on their LIFT-TO-DRAG RATIO at the operating Reynolds number. Picking the right airfoil is not a detail; it sets the power curve.
+A wind turbine is the purest example of 'airfoil study pays the bills'. Recall the tangential (torque-producing) force coefficient from the blade-element section, c_t = c_l sin φ − c_d cos φ: DRAG enters with a minus sign, so every drag count is torque — and therefore annual energy — thrown away. Because the inflow angle φ is small on the fast-moving outboard blade, sinφ is small and cosφ ≈ 1, which means drag is subtracted almost at full strength while lift only contributes its small sinφ projection. The consequence is stark: outboard sections live or die on their LIFT-TO-DRAG RATIO at the operating Reynolds number. Picking the right airfoil is not a detail; it sets the power curve.
 
 Let us actually design one. Take a small horizontal-axis machine: rotor radius R = 4 m, three blades, rated near a wind of U ≈ 8 m/s, run at a tip-speed ratio λ = 7 (typical for a modern 3-blade rotor). We will design the OUTBOARD section at 80% span (r = 3.2 m), where most of the torque is made (torque ∝ r) and where L/D matters most.
 

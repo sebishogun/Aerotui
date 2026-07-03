@@ -15,7 +15,7 @@ export const STEADY_FLIGHT: Module = {
 	title: "Steady Flight & the Force Balance",
 	subtitle: "The four forces, the lift & drag equations, and the glide — derived from scratch",
 	level: "intro",
-	minutes: 15,
+	minutes: 19,
 	sections: [
 		{
 			id: "four-forces",
@@ -111,7 +111,7 @@ export const STEADY_FLIGHT: Module = {
 				},
 				{
 					kind: "prose",
-					text: "Two consequences fall straight out. First, because CLmax is fixed, needing more lift (higher n) means a higher STALL SPEED — the wing stalls at √n times its 1-g stall speed, the 'accelerated stall' that makes over-banked, low-slow turns lethal. Second, the wing and spar feel n times the weight, so there is a MAXIMUM load factor the airframe survives. Plot the allowable region on axes of load factor n versus speed V and you get the V–n DIAGRAM (the flight envelope): the curved left edge is the aerodynamic stall limit (n = ½ρV²S·CLmax / W, rising as V²), the flat top is the structural limit n_max, and the right edge is the never-exceed speed V_NE. The aircraft must stay inside this box.",
+					text: "Two consequences fall straight out. First, because C_L,max is fixed, needing more lift (higher n) means a higher STALL SPEED — the wing stalls at √n times its 1-g stall speed, the 'accelerated stall' that makes over-banked, low-slow turns lethal. Second, the wing and spar feel n times the weight, so there is a MAXIMUM load factor the airframe survives. Plot the allowable region on axes of load factor n versus speed V and you get the V–n DIAGRAM (the flight envelope): the curved left edge is the aerodynamic stall limit (n = ½ρV²S·C_L,max / W, rising as V²), the flat top is the structural limit n_max, and the right edge is the never-exceed speed V_NE. The aircraft must stay inside this box.",
 				},
 				{
 					kind: "callout",
@@ -129,7 +129,7 @@ export const STEADY_FLIGHT: Module = {
 				{
 					kind: "xref",
 					items: [
-						{ label: "Steady Flight — the CLmax that sets the stall limit", moduleId: "steady-flight", sectionId: "lift-curve" },
+						{ label: "Steady Flight — the c_l,max/C_L,max that set the stall limit", moduleId: "steady-flight", sectionId: "lift-curve" },
 						{ label: "FEA / Structures — sizing the spar for the n·W manoeuvre load", moduleId: "fea-manual", sectionId: "why-structures" },
 					],
 				},
@@ -180,6 +180,60 @@ export const STEADY_FLIGHT: Module = {
 			],
 		},
 		{
+			id: "standard-atmosphere",
+			title: "The standard atmosphere (ISA)",
+			summary: "Where ρ, T and p at altitude come from — the reference atmosphere every performance number assumes.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "Every aerodynamic quantity so far leans on the state of the air: density ρ sets the dynamic pressure, temperature T sets the speed of sound (and so the Mach number), and together with viscosity they set the Reynolds number. But the atmosphere changes with altitude, day and weather — so engineering needs an agreed reference. That is the INTERNATIONAL STANDARD ATMOSPHERE (ISA): a defined average atmosphere that every performance chart, airspeed instrument and analysis tool assumes unless told otherwise.",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "T_0 = 288.15\\ \\mathrm{K},\\quad p_0 = 101\\,325\\ \\mathrm{Pa},\\quad \\rho_0 = 1.225\\ \\mathrm{kg/m^3}\\qquad(\\text{sea level})",
+					unicode: "sea level:  T₀ = 288.15 K (15 °C)   p₀ = 101 325 Pa   ρ₀ = 1.225 kg/m³",
+					caption: "The ISA sea-level state — the ρ = 1.225 kg/m³ used throughout this course is exactly this.",
+				},
+				{
+					kind: "prose",
+					text: "In the troposphere (up to 11 km, where airliners cruise) the standard temperature falls linearly at the LAPSE RATE of 6.5 K per kilometre, reaching 216.65 K (−56.5 °C) at the tropopause and holding constant above it. Pressure and density follow from hydrostatic balance (each layer of air must carry the weight of everything above it) combined with the ideal-gas law — stated here, derived in any performance text:",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "T(h) = T_0 - 6.5\\,\\tfrac{\\mathrm{K}}{\\mathrm{km}}\\cdot h,\\qquad \\frac{dp}{dh} = -\\rho g,\\qquad p = \\rho R T",
+					unicode: "T(h) = T₀ − 6.5 K/km · h   (h ≤ 11 km)      dp/dh = −ρg  +  p = ρRT  →  p(h), ρ(h)",
+					caption: "Linear temperature + hydrostatics + ideal gas give the whole profile. At 11 km: T = 216.65 K, p ≈ 22.6 kPa, ρ ≈ 0.364 kg/m³ — the air holds barely 30% of sea-level density.",
+				},
+				{
+					kind: "callout",
+					tone: "insight",
+					text: "Why it matters everywhere: at cruise altitude the low ρ slashes dynamic pressure (so wings fly at higher C_L or higher speed), the low T lowers the speed of sound (so the same true airspeed is a higher Mach number), and Reynolds number drops with ρ. When a problem in this course hands you ρ, T at altitude — like the compressibility module's airliner at 223 K — those numbers are the ISA talking.",
+				},
+				{
+					kind: "problem",
+					prompt: "Using the ISA, find the standard temperature at h = 10 km, the local speed of sound there, and the Mach number of an airliner doing a true airspeed of 250 m/s. (γ = 1.4, R = 287 J/kg·K.)",
+					given: ["T₀ = 288.15 K", "lapse rate 6.5 K/km (h ≤ 11 km)", "V = 250 m/s", "a = √(γRT)"],
+					hint: "T(10 km) = 288.15 − 6.5×10. Then a = √(γRT) and M = V/a.",
+					working: [
+						"T(10 km) = 288.15 − 65 = 223.15 K   (≈ −50 °C)",
+						"a = √(1.4 × 287 × 223.15) = √(89 665) ≈ 299 m/s",
+						"M = 250 / 299 ≈ 0.84",
+					],
+					answer: "T ≈ 223 K, a ≈ 299 m/s, M ≈ 0.84 — precisely the numbers the Compressibility module's cruise problem used. The ISA is where they came from.",
+				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "Compressibility — the Mach number this T feeds", moduleId: "compressibility", sectionId: "mach" },
+						{ label: "Governing Equations — the Reynolds number ρ and ν feed", moduleId: "governing-equations", sectionId: "reynolds" },
+					],
+				},
+				{ kind: "citation", sources: ["isa", "anderson_fundamentals"], note: "ISO 2533 standard atmosphere; tropospheric lapse rate and sea-level state." },
+			],
+		},
+		{
 			id: "lift-drag-equations",
 			title: "The lift & drag equations",
 			summary: "L = ½ρV²S·CL and D = ½ρV²S·CD — and what the coefficients mean.",
@@ -203,36 +257,36 @@ export const STEADY_FLIGHT: Module = {
 				},
 				{
 					kind: "prose",
-					text: "This is why a wind-tunnel test of a small model at low speed predicts a full-size wing at high speed: matched coefficients (at the same angle of attack, Reynolds and Mach number) mean matched aerodynamics. It is the entire reason airfoil databases and tools like XFOIL/NeuralFoil report CL, CD and not raw forces.",
+					text: "This is why a wind-tunnel test of a small model at low speed predicts a full-size wing at high speed: matched coefficients (at the same angle of attack, Reynolds and Mach number) mean matched aerodynamics. It is the entire reason airfoil databases and analysis tools report coefficients, not raw forces. (Mind the case: XFOIL and NeuralFoil analyze a 2-D section, so what they report are the section's c_l and c_d — the wing-level C_L and C_D follow from them with the finite-wing corrections two sections below.)",
 				},
 				{
 					kind: "callout",
 					tone: "insight",
-					text: "Where it shows up in AeroTUI: `aerotui analyze` and every polar return CL and CD for exactly this reason. To get an actual force, you supply ½ρV²S yourself. The 2-D section coefficients here become the 3-D wing's via finite-wing corrections (OpenVSP manual).",
+					text: "Where it shows up in AeroTUI: `aerotui analyze` and every polar return the section c_l and c_d for exactly this reason. To get an actual force, you supply ½ρV²S yourself. The 2-D section coefficients here become the 3-D wing's via finite-wing corrections (OpenVSP manual).",
 				},
 				{ kind: "citation", sources: ["nasa_lift_eq", "nasa_drag", "anderson_fundamentals"] },
 			],
 		},
 		{
 			id: "lift-curve",
-			title: "The lift curve: CL vs angle of attack",
-			summary: "Lift rises ~linearly with α — slope ≈ 2π per radian — until the wing stalls.",
+			title: "The lift curve: c_l vs angle of attack — and the finite wing",
+			summary: "Section lift rises ~linearly with α (slope 2π/rad); a real 3-D wing's curve is flatter and peaks lower.",
 			blocks: [
 				{
 					kind: "prose",
-					text: "Tilt the wing up (increase the angle of attack α) and CL rises, very nearly in a straight line. Thin-airfoil theory derives the slope exactly: 2π per radian (about 0.11 per degree). It keeps rising until the boundary layer can't stay attached — the flow separates, CL peaks at CLmax, and the wing STALLS.",
+					text: "Tilt an airfoil up (increase the angle of attack α) and its section lift coefficient c_l rises, very nearly in a straight line. Thin-airfoil theory derives the slope exactly: 2π per radian (about 0.11 per degree). It keeps rising until the boundary layer can no longer stay attached — the flow separates, c_l peaks at c_l,max, and the section STALLS.",
 				},
 				{
 					kind: "math",
 					display: true,
-					latex: "C_L\\approx a_0\\,(\\alpha-\\alpha_{L=0}),\\qquad a_0=2\\pi\\,/\\text{rad (thin airfoil)}",
-					unicode: "C_L ≈ a₀ (α − α_L=0),     a₀ = 2π per rad ≈ 0.11 per degree (thin-airfoil slope)",
+					latex: "c_l\\approx a_0\\,(\\alpha-\\alpha_{L=0}),\\qquad a_0=2\\pi\\,/\\text{rad (thin airfoil)}",
+					unicode: "c_l ≈ a₀ (α − α_L=0),     a₀ = 2π per rad ≈ 0.11 per degree (thin-airfoil section slope)",
 					caption: "α_L=0 is the zero-lift angle (negative for a cambered airfoil — it lifts at α = 0).",
 				},
 				{
 					kind: "ascii",
 					diagramId: "liftCurve",
-					caption: "The lift curve: linear with α (slope 2π/rad), then it rolls over at CLmax and stalls.",
+					caption: "The section lift curve: linear with α (slope 2π/rad), then it rolls over at c_l,max and stalls.",
 					art: [
 						"  C_L",
 						"   |                    CLmax",
@@ -246,10 +300,33 @@ export const STEADY_FLIGHT: Module = {
 						"   α_L=0 (zero-lift angle; < 0 if cambered)",
 					].join("\n"),
 				},
+				{ kind: "heading", text: "From the section to the wing: the finite-wing correction", level: 3 },
+				{
+					kind: "prose",
+					text: "Everything above describes a 2-D SECTION — an airfoil of infinite span. A real wing is finite, and its tip vortices induce a downwash that tilts the oncoming flow slightly downward along the whole span. The wing therefore meets the air at a reduced effective angle of attack, and its lift-curve slope drops below the section's 2π. Lifting-line theory gives the standard correction in terms of the aspect ratio AR = b²/S and the span-efficiency factor e:",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "a=\\frac{a_0}{1+\\dfrac{a_0}{\\pi e\\,AR}},\\qquad C_L=a\\,(\\alpha-\\alpha_{L=0})",
+					unicode: "a = a₀ / (1 + a₀/(π·e·AR))        C_L = a (α − α_L=0)   (the 3-D wing)",
+					caption: "For AR = 8, e = 0.95: a = 6.283/(1 + 0.263) ≈ 4.97 per rad ≈ 0.087 per degree — about 21% below the section's 0.110. Lower AR flattens the curve further.",
+				},
+				{
+					kind: "prose",
+					text: "The maximum drops too: C_L,max of a wing is always below the section's c_l,max, because the downwash unloads the tips and the whole span never reaches its local stall angle at once. This is the working reason the course keeps two notations — lowercase c for the airfoil you analyze in XFOIL, uppercase C for the wing you actually fly — and converting between them is exactly what a 3-D method like VSPAERO is for.",
+				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "How a Wing Makes Lift — the downwash doing the tilting", moduleId: "how-wings-lift", sectionId: "nasa" },
+						{ label: "Manual: OpenVSP & VSPAERO — computing the 3-D wing", moduleId: "openvsp-manual", sectionId: "what" },
+					],
+				},
 				{
 					kind: "callout",
 					tone: "note",
-					text: "Where it shows up: this is the CL–α plot the Analysis tab draws from a polar. The slope, zero-lift angle and CLmax come straight out of `aerotui polar`. Why the curve bends over is the whole Boundary-Layer + stall story.",
+					text: "Where it shows up: the Analysis tab's lift-curve plot is the section's c_l–α from `aerotui polar`; slope, zero-lift angle and c_l,max come straight off it. Apply the correction above (or run VSPAERO) for the wing-level C_L. Why the curve bends over at all is the Boundary-Layer module's story.",
 				},
 				{ kind: "citation", sources: ["anderson_fundamentals", "mit_16100", "drela_flight"] },
 			],
@@ -272,12 +349,12 @@ export const STEADY_FLIGHT: Module = {
 				},
 				{
 					kind: "prose",
-					text: "Plot CL against CD and you get the DRAG POLAR — the single most useful performance curve for a wing. The point on it furthest from the origin (the tangent line from 0) is max L/D: minimum drag per unit lift, the best cruise and best glide.",
+					text: "Plot C_L against C_D and you get the DRAG POLAR — the single most useful performance curve for a wing. The point on it furthest from the origin (the tangent line from 0) is max L/D: minimum drag per unit lift, the best cruise and best glide.",
 				},
 				{
 					kind: "ascii",
 					diagramId: "dragPolar",
-					caption: "The drag polar: CL vs CD. Drawing a line from the origin, the point it's tangent to is max L/D — the best lift per unit drag. The intercept at CL=0 is the parasite drag CD0.",
+					caption: "The drag polar: C_L vs C_D. Draw a line from the origin; the point it touches tangentially is max L/D — the most lift per unit drag. The C_L = 0 intercept is the parasite drag C_D0.",
 					art: [
 						"  CL",
 						"   |                _____------ (more lift, more drag)",
@@ -345,16 +422,16 @@ export const STEADY_FLIGHT: Module = {
 				{
 					kind: "problem",
 					prompt:
-						"A 1200 kg light aircraft has a wing area S = 16 m² and cruises at V = 55 m/s at sea level (ρ = 1.225 kg/m³). (a) What lift coefficient CL must it hold for level flight? (b) If its airfoils run best near CL ≈ 0.5, is it cruising efficiently?",
+						"A 1200 kg light aircraft has a wing area S = 16 m² and cruises at V = 55 m/s at sea level (ρ = 1.225 kg/m³). (a) What lift coefficient C_L must it hold for level flight? (b) If its airfoils run best near c_l ≈ 0.5, is it cruising efficiently?",
 					given: ["m = 1200 kg → W = mg ≈ 11 770 N", "S = 16 m²", "V = 55 m/s", "ρ = 1.225 kg/m³"],
-					hint: "Level flight: L = W. Then CL = L / (½ρV²S).",
+					hint: "Level flight: L = W. Then C_L = L / (½ρV²S).",
 					working: [
 						"W = m g = 1200 × 9.81 = 11 772 N   (and L = W in level flight)",
 						"½ρV²S = 0.5 × 1.225 × 55² × 16 = 0.5 × 1.225 × 3025 × 16 = 29 645 N",
-						"CL = 11 772 / 29 645 = 0.397",
+						"C_L = 11 772 / 29 645 = 0.397",
 					],
 					answer:
-						"CL ≈ 0.40 — close to the airfoil's best-L/D CL ≈ 0.5, so yes, it's cruising in a sensible, efficient part of the polar. (Run `aerotui analyze` at the matching α/Re to read the actual L/D.)",
+						"C_L ≈ 0.40 — close to the airfoil's best-L/D c_l ≈ 0.5, so yes, it's cruising in a sensible, efficient part of the polar. (Run `aerotui analyze` at the matching α/Re to read the actual L/D.)",
 				},
 				{
 					kind: "xref",

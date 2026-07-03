@@ -105,10 +105,10 @@ $$
 
 > fitness = f_objective(design)  −  Σ wᵢ · max(0, constraint_violationᵢ)
 
-_Objectives: maximize L/D at a target CL · minimize Cd · maximize CLmax · maximize mean L/D over an α range._
+_Objectives: maximize L/D at a target c_l · minimize c_d · maximize c_l,max · maximize mean L/D over an α range._
 
-- Constraints (penalised, not forbidden): min/max thickness t/c, a minimum cruise CL, a maximum (most-negative) pitching moment CM.
-- A failed analysis (no convergence, Cd ≤ 0) returns a large negative fitness, so non-physical designs die out immediately.
+- Constraints (penalised, not forbidden): min/max thickness t/c, a minimum cruise c_l, a maximum (most-negative) pitching moment c_m.
+- A failed analysis (no convergence, c_d ≤ 0) returns a large negative fitness, so non-physical designs die out immediately.
 - Built-in presets bundle a sensible objective+constraints+active-genes set: Cruise Efficiency, Low-Speed Climb, Minimum Drag, Glider Optimization.
 
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
