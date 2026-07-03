@@ -37,8 +37,9 @@ _The route. Modules build on earlier ones in this order; cross-references (numbe
 - Figures: d opens the full-screen diagram/image viewer; arrows cycle between a section's figures.
 - Code: Tab cycles the copyable blocks, y (or clicking the copy button) copies one to your clipboard.
 - Problems: a reveals a worked solution — genuinely try the problem first; that is where the learning happens.
-- Notes: n pins a personal note to the section, the block your cursor is on, or the figure in the viewer.
+- Notes: n pins a personal note to the section, the block your cursor is on, or the figure in the viewer — and `aerotui learn notes -o notes.md` exports them all as a Markdown study sheet.
 - Cross-references: press the number shown next to a 'see also' entry to jump straight to it.
+- Progress: visited sections get a ✓ in the nav and each module shows how much you have read; reopen the reader and it resumes exactly where you left off.
 
 > [!NOTE]
 > NOTATION, used consistently from here on. Lowercase c_l, c_d, c_m are 2-D SECTION coefficients — properties of an airfoil shape, per unit span; they are what thin-airfoil theory derives and what XFOIL computes. Uppercase C_L, C_D, C_M are 3-D WING or whole-aircraft coefficients — what the drag polar, the V–n envelope and VSPAERO report. The distinction is real physics, not pedantry: a wing's C_L slope and maximum are always below its section's c_l values because of tip effects. Other recurring symbols: α angle of attack, Γ circulation, q = ½ρV² dynamic pressure, Re Reynolds number, M Mach number, ν = μ/ρ kinematic viscosity.

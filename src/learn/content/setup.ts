@@ -55,8 +55,9 @@ export const SETUP: Module = {
 						"Figures: d opens the full-screen diagram/image viewer; arrows cycle between a section's figures.",
 						"Code: Tab cycles the copyable blocks, y (or clicking the copy button) copies one to your clipboard.",
 						"Problems: a reveals a worked solution — genuinely try the problem first; that is where the learning happens.",
-						"Notes: n pins a personal note to the section, the block your cursor is on, or the figure in the viewer.",
+						"Notes: n pins a personal note to the section, the block your cursor is on, or the figure in the viewer — and `aerotui learn notes -o notes.md` exports them all as a Markdown study sheet.",
 						"Cross-references: press the number shown next to a 'see also' entry to jump straight to it.",
+						"Progress: visited sections get a ✓ in the nav and each module shows how much you have read; reopen the reader and it resumes exactly where you left off.",
 					],
 				},
 				{
