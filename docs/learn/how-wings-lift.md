@@ -207,7 +207,7 @@ Read the Kutta–Joukowski result L' = ρ∞ U∞ Γ as an exact exchange rate b
 <summary>Show solution</summary>
 
 Dynamic pressure q = ½ρU∞² = ½·1.2·50² = 1500 Pa.
-(a) L' = q·c·c_l = 1500·1.5·0.5 = 1125 N/m  (about 115 kgf per metre of span).
+(a) L' = q·c·c_l = 1500·1.5·0.5 = 1125 N/m  (about 115 kgf per meter of span).
 (b) Γ = L' / (ρU∞) = 1125 / (1.2·50) = 1125 / 60 = 18.75 m²/s.
 Cross-check via the collapsed form: Γ = ½ U∞ c c_l = ½·50·1.5·0.5 = 18.75 m²/s. ✓
 

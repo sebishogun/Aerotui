@@ -245,7 +245,7 @@ export const GENETIC_OPTIMIZATION: Module = {
 		},
 		{
 			id: "turbine-application",
-			title: "Application: optimising a wind-turbine blade",
+			title: "Application: optimizing a wind-turbine blade",
 			summary: "Evolve each section for L/D, or wrap BEM as the fitness to evolve the whole blade.",
 			blocks: [
 				{
