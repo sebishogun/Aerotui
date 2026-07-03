@@ -16,6 +16,15 @@ import { COURSE } from "../../learn/content";
 import { searchCourse, type SearchHit } from "../../learn/search";
 import { copyToClipboard } from "../../learn/clipboard";
 import { type NoteMap, getNote, loadNotes, persistNotes, sectionHasNote, setNote } from "../../learn/notes";
+import {
+	type LearnProgress,
+	EMPTY_PROGRESS,
+	isRead,
+	loadProgress,
+	markRead,
+	moduleReadCount,
+	persistProgress,
+} from "../../learn/progress";
 import type { Block, Module, Section, Source, Tone } from "../../learn/types";
 import { DIAGRAMS } from "../../visualization/learn-diagrams";
 import { decodeAsset, scaleImage } from "../../learn/image-asset";
@@ -354,6 +363,10 @@ export function LearnOverlay() {
 	const [revealAnswers, setRevealAnswers] = createSignal(false);
 	// Personal notes pinned to sections (persisted to ~/.aerotui/learn-notes.json).
 	const [notes, setNotes] = createSignal<NoteMap>({});
+	// Reading progress: visited sections + resume point (~/.aerotui/learn-progress.json).
+	const [progress, setProgress] = createSignal<LearnProgress>(EMPTY_PROGRESS);
+	const [progressLoaded, setProgressLoaded] = createSignal(false);
+	let progressPersistTimer: ReturnType<typeof setTimeout> | undefined;
 	const [notesLoaded, setNotesLoaded] = createSignal(false);
 	const [editingNote, setEditingNote] = createSignal(false);
 	// Focus the note <input> one tick AFTER it opens, so the `n` keypress that
@@ -388,6 +401,19 @@ export function LearnOverlay() {
 	const currentNote = createMemo(() => getNote(notes(), entry().module.id, entry().section.id));
 	// Load saved notes once, the first time the reader opens.
 	createEffect(() => {
+		if (state.learnOpen && !progressLoaded()) {
+			setProgressLoaded(true);
+			void loadProgress().then((p) => {
+				setProgress(p);
+				// Resume where the reader last was (cross-session).
+				if (p.lastModuleId && p.lastSectionId) {
+					const idx = FLAT.findIndex(
+						(e) => e.module.id === p.lastModuleId && e.section.id === p.lastSectionId,
+					);
+					if (idx >= 0) setCursor(idx);
+				}
+			});
+		}
 		if (state.learnOpen && !notesLoaded()) {
 			setNotesLoaded(true);
 			void loadNotes().then(setNotes);
@@ -412,6 +438,15 @@ export function LearnOverlay() {
 	createEffect(() => {
 		void cursor();
 		setRevealAnswers(false);
+	});
+	// Every visited section counts as read; persist (debounced) so the resume
+	// point and read-marks survive across sessions.
+	createEffect(() => {
+		const e = entry();
+		if (!state.learnOpen || !progressLoaded()) return;
+		setProgress((p) => markRead(p, e.module.id, e.section.id, Date.now()));
+		if (progressPersistTimer) clearTimeout(progressPersistTimer);
+		progressPersistTimer = setTimeout(() => void persistProgress(progress()), 400);
 	});
 	// Keep the selected section centered in the nav (the list follows the cursor).
 	createEffect(() => {
@@ -769,7 +804,7 @@ export function LearnOverlay() {
 												</box>
 												<Show when={e.module.minutes}>
 													<text fg="#556">
-														{e.module.level} · {e.module.minutes} min
+														{e.module.level} · {e.module.minutes} min · {moduleReadCount(progress(), e.module.id, e.module.sections.map((x) => x.id))}/{e.module.sections.length} read
 													</text>
 												</Show>
 											</Show>
@@ -778,6 +813,7 @@ export function LearnOverlay() {
 												bg={i() === cursor() ? "#00d0ff" : undefined}
 											>
 												{i() === cursor() ? "› " : "  "}
+												{isRead(progress(), e.module.id, e.section.id) && i() !== cursor() ? "✓ " : ""}
 												{sectionHasNote(notes(), e.module.id, e.section.id) ? "📝 " : ""}
 												{e.section.title}
 											</text>

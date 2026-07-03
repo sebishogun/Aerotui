@@ -219,6 +219,9 @@ Commands:
   doctor               Check dependencies (XFOIL, NeuralFoil, OpenVSP, ...) and print a status report
     aerotui doctor [--json]
 
+  learn notes          Export your Learn-reader notes as Markdown
+    aerotui learn notes [-o notes.md]
+
   analyze <airfoil>    Single-point analysis
     aerotui analyze "NACA 2412" -a 5 -r 1e6
 
@@ -1358,6 +1361,25 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 	// Generate shell completion scripts
 	const { handleCompletion } = await import("./completions/index");
 	await handleCompletion(positionals[1], values.shell);
+} else if (command === "learn") {
+	// `aerotui learn notes [-o notes.md]` — export the reader's personal notes
+	// (~/.aerotui/learn-notes.json) as a Markdown study sheet.
+	const sub = positionals[1];
+	if (sub === "notes") {
+		const { COURSE } = await import("../learn/content");
+		const { loadNotes } = await import("../learn/notes");
+		const { notesToMarkdown } = await import("../learn/notes-export");
+		const md = notesToMarkdown(COURSE, await loadNotes());
+		if (values.output) {
+			await Bun.write(values.output, md);
+			console.log(`Notes written to ${values.output}`);
+		} else {
+			console.log(md);
+		}
+	} else {
+		console.error("Usage: aerotui learn notes [-o notes.md]");
+		process.exit(1);
+	}
 } else if (command === "doctor") {
 	const { runDoctor } = await import("./doctor");
 	await runDoctor(values.json ?? false);
