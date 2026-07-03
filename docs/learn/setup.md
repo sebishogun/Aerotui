@@ -15,7 +15,8 @@ This course is written for a student or early-career engineer who wants to under
 ```text
   FOUNDATIONS   Setup -> Mathematical Foundations
        |
-  CORE THEORY  Steady Flight -> Governing Equations
+  CORE THEORY  Steady Flight -> Stability & Control
+       |        -> Governing Equations
        |        -> How Wings Lift -> Circulation
        |        -> The Boundary Layer
        |

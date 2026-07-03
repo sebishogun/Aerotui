@@ -397,7 +397,7 @@ C_L = 11 772 / 29 645 = 0.397
 
 **See also:**
 
-- [Next module: The Governing Equations — where these forces come from](governing-equations.md#continuum)
+- [Next module: Stability & Control — balancing the moments too](stability-control.md#trim-and-stability)
 
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 - Drela, M., *Flight Vehicle Aerodynamics*, MIT Press, 2014

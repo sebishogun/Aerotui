@@ -73,6 +73,21 @@ export const SOURCES: Record<string, Source> = {
 		publisher: "3rd Intl. Math. Congress, Heidelberg",
 		year: 1904,
 	},
+	kulfan_cst: {
+		id: "kulfan_cst",
+		authors: "Kulfan, B. M.",
+		title: "Universal Parametric Geometry Representation Method",
+		publisher: "Journal of Aircraft 45(1)",
+		year: 2008,
+	},
+	nelson_stability: {
+		id: "nelson_stability",
+		authors: "Nelson, R. C.",
+		title: "Flight Stability and Automatic Control",
+		publisher: "McGraw-Hill",
+		year: 1998,
+		locator: "2nd ed.",
+	},
 	hairer_ode: {
 		id: "hairer_ode",
 		authors: "Hairer, E., Nørsett, S. P. & Wanner, G.",

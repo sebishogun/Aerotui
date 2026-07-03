@@ -31,7 +31,8 @@ export const SETUP: Module = {
 					art: [
 						"  FOUNDATIONS   Setup -> Mathematical Foundations",
 						"       |",
-						"  CORE THEORY  Steady Flight -> Governing Equations",
+						"  CORE THEORY  Steady Flight -> Stability & Control",
+						"       |        -> Governing Equations",
 						"       |        -> How Wings Lift -> Circulation",
 						"       |        -> The Boundary Layer",
 						"       |",

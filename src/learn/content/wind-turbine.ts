@@ -15,7 +15,7 @@ export const WIND_TURBINE: Module = {
 	title: "Wind-Turbine Aerodynamics",
 	subtitle: "Rotors are rotating wings — momentum, Betz, blade-element & BEM",
 	level: "advanced",
-	minutes: 19,
+	minutes: 23,
 	sections: [
 		{
 			id: "rotor-is-a-wing",
@@ -450,6 +450,53 @@ export const WIND_TURBINE: Module = {
 					sources: ["nrel_5mw", "hansen_wt", "manwell_wind", "drela_xfoil"],
 					note: "Turbine airfoil families, per-station Reynolds design and the selection workflow.",
 				},
+			],
+		},
+		{
+			id: "propellers",
+			title: "Propellers: the same theory, run backward",
+			summary: "Flip the energy flow and every equation in this module becomes propeller theory.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "Everything this module built transfers to propellers with one sign change: a turbine REMOVES energy from the stream (the wake is slower than the wind), a propeller ADDS it (the slipstream is faster than flight speed). The actuator disc, the blade element, the velocity triangle and the BEM iteration all carry over — the induced velocity just points the other way, and the useful output is thrust instead of shaft power.",
+				},
+				{
+					kind: "prose",
+					text: "Momentum theory, rerun for a propeller: the disc accelerates the flow from the flight speed V to V + 2w far downstream, taking half the increment (w) at the disc itself — the mirror image of the turbine's U(1−a) and U(1−2a). Thrust is the momentum added, and because the disc pushes the air it works at the disc speed (V + w) while the aircraft only moves at V, the ratio is an efficiency ceiling exactly analogous to the Betz limit:",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "T = 2\\rho A (V+w)\\,w,\\qquad \\eta_{ideal} = \\frac{TV}{T(V+w)} = \\frac{1}{1+w/V} = \\frac{2}{1+\\sqrt{1+C_T}}",
+					unicode: "T = 2ρA(V+w)·w        η_ideal = V/(V+w) = 2 / (1 + √(1+C_T)),   C_T = T/(½ρV²A)",
+					caption: "Froude's ideal propeller efficiency. Big, lightly-loaded discs (small w for the same T) are efficient; small, heavily-loaded ones are not — the same disc-loading logic that gives helicopters huge rotors.",
+				},
+				{
+					kind: "prose",
+					text: "At the blade element the velocity triangle flips too: the section still sees the rotational speed Ωr crossed with an axial flow, but now the axial component is the flight speed plus induced flow, and the lift is tilted to give a FORWARD (thrust) component while drag again subtracts. The operating point is set by the advance ratio J = V/(nD) — the propeller's tip-speed-ratio equivalent — and a fixed-pitch propeller is only 'twisted right' at one J, which is why cruise props and climb props are different props.",
+				},
+				{
+					kind: "problem",
+					prompt: "A propeller of diameter D = 1.8 m produces T = 2000 N of thrust at V = 50 m/s (ρ = 1.225 kg/m³). What is its ideal (Froude) efficiency — the ceiling no blade design can beat?",
+					given: ["D = 1.8 m → A = π(0.9)² = 2.545 m²", "T = 2000 N", "V = 50 m/s", "η = 2/(1+√(1+C_T)), C_T = T/(½ρV²A)"],
+					hint: "Compute the thrust loading C_T first.",
+					working: [
+						"½ρV²A = 0.5 × 1.225 × 2500 × 2.545 = 3898 N",
+						"C_T = 2000 / 3898 = 0.513",
+						"η = 2 / (1 + √1.513) = 2 / (1 + 1.230) = 0.897",
+					],
+					answer: "η_ideal ≈ 0.90 — the momentum-theory ceiling. A real propeller at this loading might deliver 0.80–0.85 after blade drag and swirl; if someone quotes you more than 0.90, momentum theory says they are mistaken. This is the turbine module's Betz argument, mirrored.",
+				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "This module — the actuator disc the propeller mirrors", moduleId: "wind-turbine", sectionId: "momentum-betz" },
+						{ label: "This module — the blade element & velocity triangle", moduleId: "wind-turbine", sectionId: "blade-element" },
+						{ label: "Stability & Control — where the thrust line meets the moment balance", moduleId: "stability-control", sectionId: "trim-and-stability" },
+					],
+				},
+				{ kind: "citation", sources: ["anderson_fundamentals", "hansen_wt", "wiki_bem"], note: "Actuator-disc (Froude) propeller theory and blade-element duality." },
 			],
 		},
 	],

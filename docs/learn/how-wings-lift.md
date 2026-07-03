@@ -2,19 +2,76 @@
 
 > Three correct stories, one myth, and why they all agree
 
-_intro · 33 min read_
+_intro · 38 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
+
+## Airfoil geometry: reading the name
+
+_Chord, camber, thickness — and how to decode 'NACA 2412' at a glance._
+
+Before any theory of lift, learn to read an airfoil the way an engineer does. An airfoil section is described by a handful of geometric quantities, and for the classic NACA families those quantities are encoded directly in the name — so 'NACA 2412' is not a serial number, it is a complete specification you can decode at a glance.
+
+![Labelled airfoil: chord line, mean camber line, leading and trailing edge, upper and lower surface, max thickness and camber, and the angle of attack between the chord and the relative wind.](../../src/learn/assets/airfoil-nomenclature-cleynen-cc0.png)
+
+_The vocabulary used throughout the course — chord (the straight line nose to tail), mean camber line (the midline between the surfaces), thickness (measured perpendicular to the chord), leading/trailing edge, and the angle of attack α between the chord and the relative wind. Press d to view full-screen._
+
+<sub>Olivier Cleynen — CC0 / public domain (Wikimedia Commons).</sub>
+
+#### The NACA 4-digit code
+
+$$
+\text{NACA } \underbrace{2}_{m}\,\underbrace{4}_{p}\,\underbrace{12}_{tt}:\quad m=2\%\ \text{camber},\;\; p=40\%\ \text{chord},\;\; t/c=12\%
+$$
+
+> NACA 2 4 12  →  max camber m = 2% of chord, located at p = 40% chord, thickness t/c = 12%
+
+_First digit: maximum camber in percent of chord. Second: its chordwise position in tenths of chord. Last two: maximum thickness in percent. This is exactly how AeroTUI's generator parses the name._
+
+- NACA 0012 — zero camber (the leading '00'): a symmetric section, 12% thick. No lift at α = 0 by symmetry; the standard test-case airfoil.
+- NACA 2412 — 2% camber at 40% chord, 12% thick: the gentle general-aviation classic used throughout this course.
+- NACA 4415 — 4% camber at 40%, 15% thick: more camber and depth, a high-lift workhorse for slow aircraft and small wind turbines.
+
+What the two knobs do, ahead of the theory that explains why. CAMBER (curving the midline) makes the section lift at zero angle of attack — it shifts the whole lift curve left, setting a negative zero-lift angle α_L0, at the price of a stronger nose-down pitching moment. THICKNESS mostly serves the structure (spar depth grows with t/c) and softens the stall by rounding the leading edge; the price appears at speed, where a thicker section has a deeper suction peak and therefore a lower critical Mach number. Neither digit is aesthetic — each one moves the polar in a direction you can now predict and then verify with one analysis run.
+
+#### Beyond four digits
+
+The NACA 5-digit series (e.g. 23012) packs in a design lift coefficient: the first digit times 0.15 gives the design c_l (2 → 0.3), the next two are twice the camber position in percent (30 → 15% chord), and the last two are thickness again (12%). The later 6-series (e.g. 63-412) was shaped for laminar flow — you met its 63(4)-xxx members among the wind-turbine sections. Modern practice often skips named families entirely and parameterizes the shape directly: the Kulfan/CST scheme writes the surface as a class function √x·(1−x) times a small set of Bernstein-polynomial weights, so a dozen numbers describe any realistic airfoil smoothly. AeroTUI implements CST natively — it can fit Kulfan weights to any loaded airfoil and regenerate coordinates from them, and the genetic optimizer's research-grade upgrade path is exactly 'more CST weights as genes'.
+
+> [!TIP]
+> In AeroTUI: type any 4-digit name and the section is generated on the fly (`aerotui analyze "NACA 2412" …`, or the browser's search); the library also carries the UIUC coordinate database, and any .dat file loads directly. Decode the name first and you already know roughly what polar to expect before the solver runs.
+
+> **✎ Problem.** Decode NACA 4415 and NACA 0012: camber, camber position, thickness. Which one lifts at α = 0, in which direction is its α_L0 shifted, and which of the two would you expect to stall more gently?
+>
+> **Given:** 4-digit code: m (%) · p (tenths of chord) · tt (%)
+>
+> **Hint:** Symmetry means no lift at zero angle. Thickness rounds the leading edge.
+
+<details>
+<summary>Show solution</summary>
+
+4415: m = 4% camber, at p = 40% chord, t/c = 15%
+0012: m = 0 (symmetric), t/c = 12%
+Camber → lift at α = 0 → α_L0 < 0 for the 4415; the 0012 has α_L0 = 0 by symmetry
+
+**Answer:** The 4415 lifts at zero angle (α_L0 is a few degrees negative) and, being both thicker and blunter-nosed, stalls more gently; the 0012 is symmetric — no lift until you tilt it. Verify with `aerotui compare "NACA 0012" "NACA 4415" -a 0`: the 0012 returns c_l ≈ 0, the 4415 does not.
+</details>
+
+**See also:**
+
+- [Steady Flight — camber's α_L0 on the lift curve](steady-flight.md#lift-curve)
+- [Compressibility — why thickness lowers the critical Mach](compressibility.md#critical-mach)
+- [Genetic Optimization — CST weights as a research-grade genome](genetic-optimization.md#encoding-fitness)
+
+NACA nomenclature (Anderson ch. 4); Kulfan's CST parameterization.
+
+- Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
+- Kulfan, B. M., *Universal Parametric Geometry Representation Method*, Journal of Aircraft 45(1), 2008
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/what-is-lift/>
 
 ## The myth to unlearn: equal transit time
 
 _Why 'the top is longer so the air goes faster' is wrong._
-
-![Labelled airfoil: chord line, mean camber line, leading and trailing edge, upper and lower surface, max thickness and camber, and the angle of attack between the chord and the relative wind.](../../src/learn/assets/airfoil-nomenclature-cleynen-cc0.png)
-
-_The vocabulary used throughout this module — chord, camber line, leading/trailing edge, and the angle of attack α between the chord and the relative wind. Press d to view full-screen._
-
-<sub>Olivier Cleynen — CC0 / public domain (Wikimedia Commons).</sub>
 
 The popular story says: the upper surface is longer, so air over the top must travel faster to 'meet up' with the air underneath at the trailing edge; faster air → lower pressure (Bernoulli) → lift. That story fails on three counts.
 
