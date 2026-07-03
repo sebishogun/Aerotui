@@ -2,7 +2,7 @@
 
 > Airfoil aerodynamics by trained neural net — ~1 ms per point
 
-_intro · 4 min read_
+_intro · 6 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
@@ -79,3 +79,23 @@ Surrogate architecture, outputs and differentiability.
 
 - Sharpe, P. & Hansman, R. J., *NeuralFoil: An Airfoil Aerodynamics Analysis Tool Using Physics-Informed Machine Learning*, MIT / GitHub (peterdsharpe/NeuralFoil), 2023 — <https://github.com/peterdsharpe/NeuralFoil>
 - Kulfan, B. M., *Universal Parametric Geometry Representation Method*, Journal of Aircraft 45(1), 2008
+
+## Which engine answers by default
+
+_auto = NeuralFoil; the ML bridge when installed, the analytical estimate otherwise — and how to tell which one you got._
+
+Unless you ask for a specific engine, AeroTUI's engine setting is AUTO, and auto means NeuralFoil: every analysis and polar routes to this engine by default. What answers inside that engine depends on your install. With the Python bridge running (`bun run neuralfoil:start`, or the managed venv installed), you get the real trained network — the millisecond ML fidelity this manual describes. Without it, AeroTUI degrades transparently to a pure-TypeScript ANALYTICAL estimate (thin-airfoil theory with empirical corrections) so analysis always returns a number instead of an error. XFOIL is never chosen silently — it runs only when you request it (the x key, `-e xfoil`) or when the task requires it (inverse design is XFOIL-only).
+
+- Every result carries an honest source tag: "neuralfoil" (the real ML), "analytical" (the fallback estimate), "xfoil" or "openfoam". The Results panel and `--json` output show it — read it before trusting a number.
+- Switching engines: n selects NeuralFoil, x selects XFOIL (Analysis tab); the CLI takes `-e auto|neuralfoil|xfoil|analytical`.
+- The bridge is probed once per session; if it fails to start, the session stays on the analytical path until restarted.
+- Rule of thumb: sweep with the default, certify with XFOIL — and if the source says "analytical", treat the numbers as first-order estimates, not ML fidelity.
+
+**See also:**
+
+- [This manual — how the surrogate works](neuralfoil-manual.md#how-it-works)
+- [Manual: XFOIL — when the panel method should answer instead](xfoil-manual.md#what)
+
+Engine routing verified against src/core/polar.ts selectEngine.
+
+- Sharpe, P. & Hansman, R. J., *NeuralFoil: An Airfoil Aerodynamics Analysis Tool Using Physics-Informed Machine Learning*, MIT / GitHub (peterdsharpe/NeuralFoil), 2023 — <https://github.com/peterdsharpe/NeuralFoil>

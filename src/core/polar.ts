@@ -37,9 +37,14 @@ async function getXfoil(): Promise<XfoilWrapper> {
 }
 
 /**
- * Select the best analysis engine based on request
+ * Select the analysis engine for a request. THE default-engine policy:
+ * an explicit non-auto engine always wins; inverse design requires XFOIL;
+ * otherwise (the "auto" default) NeuralFoil answers — the real ML bridge when
+ * the managed venv is installed, transparently degrading to the pure-TS
+ * analytical estimate when it isn't (results carry an honest `source` tag
+ * either way). Exported for the engine-selection unit tests.
  */
-function selectEngine(
+export function selectEngine(
 	config: AnalysisConfig,
 	batchSize: number,
 	needsInverse = false,

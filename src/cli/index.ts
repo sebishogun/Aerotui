@@ -211,6 +211,10 @@ Flow Conditions:
 
 Engine Configuration:
   -e, --engine <type>  Analysis engine: auto, neuralfoil, xfoil, analytical
+                       Default: auto = NeuralFoil (real ML when the Python
+                       bridge is installed, else the analytical estimate —
+                       check the result's "source" field); XFOIL only when
+                       requested or required (inverse design)
   --fallback           Enable NeuralFoil fallback on XFOIL failure
   --validate           Enable result validation
   -p, --panels <num>   XFOIL panel count (default: 160)
