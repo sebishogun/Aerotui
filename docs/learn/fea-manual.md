@@ -54,7 +54,7 @@ The Structures (FEA) view drives a real pipeline end to end, entirely from the t
 5. Read back: the .frd is parsed for the displacement and stress fields, von Mises is computed per node, and the wing is drawn as a viridis-colored GPU mesh (von Mises or displacement, optionally on the deformed shape).
 
 > [!TIP]
-> The mesh matters. Too coarse and the peak stress is under-resolved (FEA under-predicts at stress concentrations); refine until the peak von Mises stops changing — that's mesh convergence. The view reports node and element counts so you can see how fine you are.
+> The mesh matters. Too coarse and the peak stress is under-resolved (FEA under-predicts at stress concentrations); refine until the peak von Mises stops changing — that's mesh convergence, the FEA face of the verify step in the professional loop (XFOIL manual → Professional habits). The view reports node and element counts so you can see how fine you are.
 
 > [!NOTE]
 > The solve runs in an isolated subprocess. CalculiX can hard-crash on a pathological structure (see robustness below); isolating it means a failed solve reports an error instead of taking the whole TUI down with it. The parsers, the deck builder and the von Mises calculation are pure and unit-tested; the live mesh+solve is covered by scripts/e2e/fea-verify.sh.

@@ -2,7 +2,7 @@
 
 > The workhorse: panel method + viscous boundary layer, in milliseconds
 
-_intro · 6 min read_
+_intro · 9 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
@@ -57,6 +57,16 @@ VPAR           # viscous params: N (Ncrit), XTR (forced transition)…
 ```
 
 _Single-point solve, Cp export, and the viscous-parameter sub-menu._
+
+```xfoil
+Cl 0.5         # solve for a prescribed lift coefficient (instead of ALFA)
+INIT           # re-initialize a stuck boundary layer, then retry the point
+SAVE new.dat   # write the current airfoil to a labeled coordinate file
+PPAR           # paneling menu — panel count & spacing (the accuracy knob)
+GDES           # geometry-design menu — flaps, thickness, camber edits
+```
+
+_Five more commands that earn their keep (all verified against Drela's manual): spec-CL solves, BL re-initialization when a point refuses to converge, saving edited geometry, and the two menus AeroTUI's :ppar and Design tab wrap._
 
 > [!TIP]
 > Convergence tip: if a polar stalls at a hard alpha, don't start the sweep there. Begin near α=0 and sweep OUTWARD (0→12, then INIT, 0→−5). AeroTUI's polar generator does exactly this for you.
@@ -144,3 +154,29 @@ XFOIL's own plots are X11 windows — geometry, the Cp distribution (solid = vis
 External XFOIL galleries and sessions (linked, not redistributed).
 
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
+
+## Professional habits: verify, validate, record
+
+_The loop that separates an engineer from a tool operator — for XFOIL and every other engine here._
+
+A number a tool prints is not a result until you have done three things to it. This section is written under the XFOIL manual because XFOIL is the tool you will use most, but the loop applies verbatim to NeuralFoil, VSPAERO, OpenFOAM and CalculiX — each of the other manuals points back here.
+
+1. VERIFY the setup — show the answer does not depend on your numerical choices. For XFOIL that means panel-count convergence: rerun the same point at :set preset quick, default and high_fidelity and watch c_l/c_d settle; if they are still moving, the paneling — not the physics — is setting your answer. The CFD twin is mesh convergence; the FEA manual teaches the same test for stress peaks.
+2. VALIDATE against a second source — another engine (NeuralFoil vs XFOIL, n vs x, should agree to a few counts in the attached regime), a published polar for a well-documented section, or a hand estimate (thin-airfoil slope, Blasius C_f). Where two sources disagree is not an annoyance; it is the interesting physics, usually transition or separation.
+3. KNOW the envelope you were in — XFOIL: a single 2-D section, attached-to-mildly-separated flow, low Mach (Karman–Tsien correction only); VSPAERO: 3-D but inviscid; RANS: attached to mildly separated, model-dependent past that. State which regime a number came from when you report it, because outside the envelope the tool still prints numbers — they just stop meaning anything.
+4. RECORD the conditions — a polar without its Re, Mach, Ncrit and panel count is unreproducible. AeroTUI's Vault stores exactly these with every saved polar (:vsave); use it, and your results survive their author's memory.
+5. Never report a single unchecked number. One analysis is an anecdote; an analysis plus a convergence check plus an independent cross-check is engineering.
+
+> [!IMPORTANT]
+> The fastest way to build this habit: every time you compute something you care about, ask 'what would make this number wrong?' — then run the one extra analysis that tests it. Ten extra seconds per result, and it will catch real errors monthly for the rest of your career.
+
+**See also:**
+
+- [Manual: OpenFOAM — the CFD face of the same loop](cfd-manual.md#use)
+- [Manual: FEA — mesh convergence for stress peaks](fea-manual.md#how-aerotui-fea)
+- [The Boundary Layer — the physics living at the envelope's edge](boundary-layer.md#separation)
+
+Verification & validation practice; solver envelopes.
+
+- Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
+- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007 (2nd ed.)

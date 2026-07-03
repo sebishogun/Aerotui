@@ -12,7 +12,7 @@ Read it interactively in the app (`bun run dev` → **Shift+L**), where the diag
 | [The Governing Equations](governing-equations.md) | Why flight is hard — and why every tool in this app exists | core · 38 min |
 | [How a Wing Makes Lift](how-wings-lift.md) | Three correct stories, one myth, and why they all agree | intro · 33 min |
 | [Circulation & Vorticity](circulation.md) | What Γ really is, Kutta–Joukowski, the starting vortex & Kelvin's theorem | core · 8 min |
-| [The Boundary Layer](boundary-layer.md) | Prandtl's thin skin — where drag and stall are born | core · 20 min |
+| [The Boundary Layer](boundary-layer.md) | Prandtl's thin skin — where drag and stall are born | core · 22 min |
 | [Numerical Methods](numerical-methods.md) | How a computer actually solves the equations — with the code | core · 15 min |
 | [Compressibility & Critical Mach](compressibility.md) | When air stops behaving like an incompressible fluid | advanced · 23 min |
 | [CFD & Turbulence](cfd-theory.md) | What turbulence is, how we discretise & model it — and how a solver runs it | advanced · 18 min |
@@ -20,7 +20,7 @@ Read it interactively in the app (`bun run dev` → **Shift+L**), where the diag
 | [Wind-Turbine Aerodynamics](wind-turbine.md) | Rotors are rotating wings — momentum, Betz, blade-element & BEM | advanced · 19 min |
 | [Genetic Optimization](genetic-optimization.md) | Evolve better airfoils — the GA behind AeroTUI's optimizer | advanced · 11 min |
 | [CAD & Manufacturing](cad.md) | From an optimized section to a real part — FreeCAD on any OS | intro · 10 min |
-| [Manual — XFOIL](xfoil-manual.md) | The workhorse: panel method + viscous boundary layer, in milliseconds | intro · 6 min |
+| [Manual — XFOIL](xfoil-manual.md) | The workhorse: panel method + viscous boundary layer, in milliseconds | intro · 9 min |
 | [Manual — NeuralFoil](neuralfoil-manual.md) | Airfoil aerodynamics by trained neural net — ~1 ms per point | intro · 3 min |
 | [Manual — OpenVSP & VSPAERO](openvsp-manual.md) | Whole-aircraft geometry + a vortex-lattice aero solver | intro · 3 min |
 | [Manual — OpenFOAM (CFD)](cfd-manual.md) | High-fidelity RANS in the terminal — minutes per point, resolves separation | advanced · 3 min |

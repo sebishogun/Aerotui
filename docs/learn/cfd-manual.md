@@ -42,8 +42,13 @@ _CFD-tab controls. The in-terminal field viewer is ParaView-parity for the commo
 > [!WARNING]
 > Windows: OpenFOAM is happiest in WSL2 (sudo apt install openfoam, or the openfoam.com Ubuntu packages) or Docker. Run AeroTUI inside the same WSL2 environment so it can find the solver. Native-Windows OpenFOAM builds exist but WSL2 is the smoother path.
 
+1. Before you believe a CFD number, check: residuals fell 3+ orders of magnitude and flattened (not stalled, not oscillating).
+2. The force history (Cl, Cd) is flat over the last iterations — a drifting force means an unconverged (or genuinely unsteady) flow.
+3. y⁺ of the first cell is in-band for the wall treatment (≈1 wall-resolved, ≈30–100 wall functions) — see CFD & Turbulence → the near-wall problem, and the worked y⁺ problem there.
+4. A mesh-refinement check on the case you care most about: if Cd moves when the mesh refines, the mesh was your answer.
+
 > [!TIP]
-> Sanity workflow: get the design right and fast in XFOIL/NeuralFoil, then spend the CFD minutes only on the few cases that matter (near stall, off-design) where the cheap methods are least trustworthy.
+> Sanity workflow: get the design right and fast in XFOIL/NeuralFoil, then spend the CFD minutes only on the few cases that matter (near stall, off-design) where the cheap methods are least trustworthy. Then apply the full verify/validate/record loop (XFOIL manual → Professional habits) — CFD's authority makes unverified CFD numbers extra dangerous.
 
 **Learn more:**
 

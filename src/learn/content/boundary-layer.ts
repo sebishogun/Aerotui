@@ -15,7 +15,7 @@ export const BOUNDARY_LAYER: Module = {
 	title: "The Boundary Layer",
 	subtitle: "Prandtl's thin skin — where drag and stall are born",
 	level: "core",
-	minutes: 20,
+	minutes: 22,
 	sections: [
 		{
 			id: "prandtls-split",
@@ -392,6 +392,34 @@ export const BOUNDARY_LAYER: Module = {
 					kind: "callout",
 					tone: "insight",
 					text: "Lift and its destroyer share an address. The suction that makes lift (Module: How a Wing Makes Lift) creates the adverse gradient that, pushed too far by angle of attack, separates the boundary layer and ends it. Stall is lift eating itself.",
+				},
+				{ kind: "heading", text: "The laminar separation bubble — small-scale flight's special problem", level: 3 },
+				{
+					kind: "prose",
+					text: "At model-scale Reynolds numbers (Reₓ ≲ 5 × 10⁵ — drones, model aircraft, small wind turbines) a subtler event dominates. The fragile laminar layer separates almost as soon as the pressure gradient turns adverse; but the separated shear layer, now away from the damping wall, goes turbulent very quickly, and the energized turbulent layer curves back down and REATTACHES. The result is a closed LAMINAR SEPARATION BUBBLE sitting on the surface: laminar separation at its front, transition over its crest, turbulent reattachment at its back.",
+				},
+				{
+					kind: "ascii",
+					art: [
+						"            laminar    transition     turbulent",
+						"   ----.____  sep         |          reattach   ____----",
+						"            \\___   ______v______        ___//",
+						"                 (   recirculating  )___/",
+						"   ______________(___bubble________)____________ wall",
+						"      laminar    |-- the bubble --|   turbulent",
+					].join("\n"),
+					caption: "A laminar separation bubble: the laminar layer lifts off, transitions in the free shear layer, and reattaches turbulent. Short bubbles cost drag; a bubble that bursts (fails to reattach) stalls the airfoil abruptly.",
+				},
+				{
+					kind: "prose",
+					text: "Bubbles matter twice. They add drag — the recirculating region distorts the pressure distribution and thickens the layer that leaves the bubble. And they are treacherous: a small change in angle or Reynolds number can make a short bubble burst into a long one or into full separation, producing the sudden, hysteretic stalls low-Re airfoils are notorious for. This physics is exactly why the wind-turbine case study insisted on evaluating candidate sections at the true station Reynolds number, and it is a regime XFOIL's e^N-plus-integral method — built to track transition inside the separated shear layer — handles unusually well.",
+				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "Wind-Turbine — the Re ≈ 4.5×10⁵ case study where bubbles lurk", moduleId: "wind-turbine", sectionId: "case-study" },
+						{ label: "Manual: XFOIL — the tool built for exactly this regime", moduleId: "xfoil-manual", sectionId: "what" },
+					],
 				},
 				{
 					kind: "links",

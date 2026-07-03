@@ -48,8 +48,17 @@ aerotui vsp fea --span 8 --root 1.2 --tip 0.8 --ribs 3 --spar 0.35 \
 
 _OpenVSP/VSPAERO + the FEA workshop, from AeroTUI._
 
+1. Your first wing, five keys: press 4 for the VSP tab, then c (Create) to build the session wing from your airfoil.
+2. a (Analyze) runs VSPAERO on it — whole-wing C_L, induced drag, the 3-D polars.
+3. w (Wireframe) shows the geometry in-terminal; drag or arrow keys rotate it.
+4. e (Export) writes STEP/IGES/STL for CAD or meshing (see the CAD module).
+5. f (Structures) opens the FEA workshop on the same wing; r reloads, o launches the full OpenVSP GUI.
+
 > [!WARNING]
 > Windows: install the native OpenVSP build from openvsp.org (the GUI is Windows-friendly). On Linux/WSL it needs libcminpack and an X server for the GUI; AeroTUI's in-terminal wireframe works without the GUI either way.
+
+> [!NOTE]
+> Envelope, stated plainly: VSPAERO is an INVISCID vortex-lattice/panel method. It is excellent for lift distributions, induced drag and stability derivatives, and blind to skin friction, transition and stall — pair it with the viscous 2-D tools rather than expecting either to do the other's job. Before trusting a result, run the verify/validate/record loop (XFOIL manual → Professional habits).
 
 > [!TIP]
 > Workflow: design the section in XFOIL/NeuralFoil (2-D), then take it to OpenVSP/VSPAERO to see how the whole wing/aircraft behaves in 3-D. Extract a section back out with the VSP airfoil tools to refine in 2-D again.
