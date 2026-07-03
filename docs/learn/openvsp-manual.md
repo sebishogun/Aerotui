@@ -2,7 +2,7 @@
 
 > Whole-aircraft geometry + a vortex-lattice aero solver
 
-_intro · 3 min read_
+_intro · 5 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
@@ -66,3 +66,29 @@ _OpenVSP/VSPAERO + the FEA workshop, from AeroTUI._
 AeroTUI's OpenVSP integration.
 
 - NASA, *OpenVSP — Open Vehicle Sketch Pad*, NASA — <https://openvsp.org/>
+
+## What the vortex-lattice solve actually gives you
+
+_Lift distribution, induced drag, stability derivatives — and how to read each._
+
+VSPAERO tiles every lifting surface with a lattice of horseshoe vortices, enforces flow tangency at each panel, and solves the resulting influence matrix — the 3-D sibling of XFOIL's panel method, and the same A·x = b linear algebra from Numerical Methods. What comes out is exactly what conceptual design needs:
+
+- The SPANWISE LIFT DISTRIBUTION — how hard each station of the wing works. Compare it to the ideal elliptical shape: the closer, the better the span efficiency e; a distribution peaking near the tips also warns of tip-stall tendencies.
+- INDUCED DRAG, honestly computed from the trailing-vortex system rather than the C_L²/(πeAR) shortcut — this is where your wing's e actually comes from.
+- STABILITY DERIVATIVES (C_L_α, C_M_α, the yaw/roll set) and the neutral point — the numbers the Stability & Control module is built on, computed for your geometry.
+- Whole-vehicle interactions: the wing's downwash washing over the tail, winglet effects, multiple surfaces — everything a 2-D method cannot see.
+
+> [!TIP]
+> The productive split: let XFOIL/NeuralFoil own the section (viscous drag, transition, c_l,max) and VSPAERO own the planform (distribution, induced drag, stability). A common professional workflow runs both and combines them — section profile drag from 2-D strips plus induced drag from the 3-D solve — which is precisely why this course taught you the c_l vs C_L distinction.
+
+**See also:**
+
+- [Stability & Control — the derivatives in use](stability-control.md#vspaero-derivatives)
+- [Circulation — the horseshoe-vortex model underneath](circulation.md#trailing-vortices)
+- [Numerical Methods — the influence-matrix solve](numerical-methods.md#linear-systems)
+
+Vortex-lattice outputs: lift distribution, induced drag, stability derivatives.
+
+- Wikipedia contributors, *Vortex lattice method*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Vortex_lattice_method>
+- NASA, *OpenVSP — Open Vehicle Sketch Pad*, NASA — <https://openvsp.org/>
+- Drela, M., *Flight Vehicle Aerodynamics*, MIT Press, 2014

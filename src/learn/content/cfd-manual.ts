@@ -13,7 +13,7 @@ export const CFD_MANUAL: Module = {
 	title: "Manual — OpenFOAM (CFD)",
 	subtitle: "High-fidelity RANS in the terminal — minutes per point, resolves separation",
 	level: "advanced",
-	minutes: 3,
+	minutes: 5,
 	sections: [
 		{
 			id: "what",
@@ -88,6 +88,40 @@ export const CFD_MANUAL: Module = {
 					],
 				},
 				{ kind: "citation", sources: ["versteeg_cfd"], note: "AeroTUI's OpenFOAM CFD integration." },
+			],
+		},
+		{
+			id: "reading-the-fields",
+			title: "Reading the in-terminal field views",
+			summary: "Surface vs volume, which scalar to color by, and what a healthy airfoil flow field looks like.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "The CFD tab renders the solved fields directly in the terminal (GPU → kitty/sixel), and reading them is a skill worth naming. Pressing f cycles three modes: NONE (text results only), SURFACE (the scalar painted on the airfoil skin itself), and VOLUME (a constant-span slice through the flow around the airfoil — the classic contour view). Shift+F cycles which scalar is colored: pressure p, velocity magnitude U, Mach Ma, and whatever other fields the case carries. A viridis colorbar shows the live value range — always read it first, because the same picture with a different range means a different flow.",
+				},
+				{
+					kind: "list",
+					items: [
+						"Pressure (p), volume view — the signature airfoil picture: a bright stagnation blob at the leading edge, a dark suction pocket over the forward upper surface, and pressure recovering toward the trailing edge. A suction pocket that ends abruptly mid-chord is your separation warning.",
+						"Velocity (U), volume view — the mirror image (fast where p is low), plus the WAKE: a slow streak trailing the airfoil. A thin wake means low drag; a thick or wavering one means separation or an unconverged solve.",
+						"Surface view — the same scalars painted on the skin: the stagnation point's exact location (it moves down and under the nose as α rises, as the lift theory predicted) and the suction footprint.",
+						"g overlays velocity GLYPHS (arrows, length ∝ speed) and s seeds STREAMLINES from an inlet rake — both compose over the colored field; arrows/drag rotate the view.",
+						"v hands the same case to ParaView when you need the full external toolset; :foam <dir> loads any external OpenFOAM case into these same views.",
+					],
+				},
+				{
+					kind: "callout",
+					tone: "tip",
+					text: "A five-second sanity read before trusting any number: stagnation point where it should be, suction pocket smooth, wake thin and straight, and the colorbar range physically plausible (Cp-like pressures, not thousands of pascals of nonsense). If the picture fails this glance, the coefficients it produced are not worth reading.",
+				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "CFD & Turbulence — running a solve (residuals, y⁺)", moduleId: "cfd-theory", sectionId: "running-a-solve" },
+						{ label: "How a Wing Makes Lift — the stagnation point & suction the views show", moduleId: "how-wings-lift", sectionId: "cambridge" },
+					],
+				},
+				{ kind: "citation", sources: ["versteeg_cfd"], note: "Field-view interpretation for airfoil RANS results." },
 			],
 		},
 	],

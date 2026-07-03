@@ -13,7 +13,7 @@ export const OPENVSP_MANUAL: Module = {
 	title: "Manual — OpenVSP & VSPAERO",
 	subtitle: "Whole-aircraft geometry + a vortex-lattice aero solver",
 	level: "intro",
-	minutes: 3,
+	minutes: 5,
 	sections: [
 		{
 			id: "what",
@@ -93,6 +93,40 @@ export const OPENVSP_MANUAL: Module = {
 					text: "Workflow: design the section in XFOIL/NeuralFoil (2-D), then take it to OpenVSP/VSPAERO to see how the whole wing/aircraft behaves in 3-D. Extract a section back out with the VSP airfoil tools to refine in 2-D again.",
 				},
 				{ kind: "citation", sources: ["openvsp"], note: "AeroTUI's OpenVSP integration." },
+			],
+		},
+		{
+			id: "what-vlm-gives",
+			title: "What the vortex-lattice solve actually gives you",
+			summary: "Lift distribution, induced drag, stability derivatives — and how to read each.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "VSPAERO tiles every lifting surface with a lattice of horseshoe vortices, enforces flow tangency at each panel, and solves the resulting influence matrix — the 3-D sibling of XFOIL's panel method, and the same A·x = b linear algebra from Numerical Methods. What comes out is exactly what conceptual design needs:",
+				},
+				{
+					kind: "list",
+					items: [
+						"The SPANWISE LIFT DISTRIBUTION — how hard each station of the wing works. Compare it to the ideal elliptical shape: the closer, the better the span efficiency e; a distribution peaking near the tips also warns of tip-stall tendencies.",
+						"INDUCED DRAG, honestly computed from the trailing-vortex system rather than the C_L²/(πeAR) shortcut — this is where your wing's e actually comes from.",
+						"STABILITY DERIVATIVES (C_L_α, C_M_α, the yaw/roll set) and the neutral point — the numbers the Stability & Control module is built on, computed for your geometry.",
+						"Whole-vehicle interactions: the wing's downwash washing over the tail, winglet effects, multiple surfaces — everything a 2-D method cannot see.",
+					],
+				},
+				{
+					kind: "callout",
+					tone: "tip",
+					text: "The productive split: let XFOIL/NeuralFoil own the section (viscous drag, transition, c_l,max) and VSPAERO own the planform (distribution, induced drag, stability). A common professional workflow runs both and combines them — section profile drag from 2-D strips plus induced drag from the 3-D solve — which is precisely why this course taught you the c_l vs C_L distinction.",
+				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "Stability & Control — the derivatives in use", moduleId: "stability-control", sectionId: "vspaero-derivatives" },
+						{ label: "Circulation — the horseshoe-vortex model underneath", moduleId: "circulation", sectionId: "trailing-vortices" },
+						{ label: "Numerical Methods — the influence-matrix solve", moduleId: "numerical-methods", sectionId: "linear-systems" },
+					],
+				},
+				{ kind: "citation", sources: ["wiki_vlm", "openvsp", "drela_flight"], note: "Vortex-lattice outputs: lift distribution, induced drag, stability derivatives." },
 			],
 		},
 	],
