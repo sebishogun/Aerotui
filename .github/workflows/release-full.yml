@@ -12,11 +12,6 @@ on:
           - patch
           - minor
           - major
-      include_macos:
-        description: "Also build macOS binaries"
-        required: false
-        default: true
-        type: boolean
       tag_override:
         description: "Optional explicit tag (e.g. vX.Y.Z). If set, bump is ignored."
         required: false
@@ -145,13 +140,11 @@ jobs:
         uses: actions/github-script@v7
         env:
           RELEASE_TAG: ${{ needs.create-tag.outputs.tag }}
-          INCLUDE_MACOS: ${{ inputs.include_macos }}
           RELEASE_NAME: ${{ inputs.release_name }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
         with:
           script: |
             const tag = process.env.RELEASE_TAG;
-            const includeMac = process.env.INCLUDE_MACOS === "true" ? "true" : "false";
             const nameTemplate = process.env.RELEASE_NAME || "";
             const notesTemplate = process.env.RELEASE_NOTES || "";
 
@@ -159,7 +152,6 @@ jobs:
             const releaseNotes = notesTemplate.replaceAll("{tag}", tag);
 
             const dispatchInputs = {
-              include_macos: includeMac,
             };
 
             if (releaseName.trim()) {
