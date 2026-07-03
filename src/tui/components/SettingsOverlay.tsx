@@ -4,6 +4,7 @@
  */
 
 import { TextAttributes } from "@opentui/core";
+import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { useKeyboard } from "@opentui/solid";
 import { For, Show, createSignal } from "solid-js";
 import type { EngineType, SweepVar } from "../../core/types";
@@ -244,9 +245,7 @@ export function SettingsOverlay() {
 	}
 
 	// Keyboard handling - returns true to consume the event when settings is open
-	useKeyboard((key) => {
-		// Only handle keys when settings overlay is open
-		if (!state.settingsOpen) return false;
+	useGuardedKeyboard("settings", (key) => {
 
 		// Handle text input mode
 		if (isEditing()) {

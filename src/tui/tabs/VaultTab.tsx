@@ -9,7 +9,7 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard, useTerminalDimensions } from "@opentui/solid";
+import { useTerminalDimensions } from "@opentui/solid";
 import {
 	Index,
 	Show,
@@ -36,6 +36,7 @@ import {
 	togglePolarPin,
 } from "../stores/appStore";
 import { isTutorialActive } from "../../tutorials/store";
+import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 
 // =============================================================================
 // Types
@@ -89,19 +90,7 @@ function PolarBrowserPanel(props: {
 		if (newOffset !== offset) setScrollOffset(newOffset);
 	});
 
-	useKeyboard((key) => {
-		// Block when overlays are open
-		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		)
-			return;
+	useGuardedKeyboard("base", (key) => {
 
 		// Navigate the list when the browser is FOCUSED (free-nav) — same as the
 		// Airfoils browser. Requiring Enter-to-engage here was the inconsistency
@@ -357,19 +346,7 @@ function VaultActionsPanel(props: {
 	onCompare: () => void;
 	onTogglePin: () => void;
 }) {
-	useKeyboard((key) => {
-		// Block when overlays are open
-		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		)
-			return;
+	useGuardedKeyboard("base", (key) => {
 
 		if (!isPanelEngaged("results") || state.activeTab !== "vault") return;
 

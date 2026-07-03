@@ -14,8 +14,9 @@
  */
 
 import { TextAttributes } from "@opentui/core";
+import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { logError } from "../logger";
-import { useKeyboard, useRenderer } from "@opentui/solid";
+import { useRenderer } from "@opentui/solid";
 import {
 	For,
 	Show,
@@ -1250,19 +1251,7 @@ function DesignToolsPanel(props: {
 }) {
 	const airfoil = () => state.selectedAirfoil;
 
-	useKeyboard((key) => {
-		// Block when overlays are open
-		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		)
-			return;
+	useGuardedKeyboard("base", (key) => {
 
 		if (state.activeTab !== "design") return;
 
@@ -2430,19 +2419,7 @@ function DesignActionsPanel(props: {
 	compareResultB: { CL: number; CD: number; CM: number; LD: number } | null;
 	compareAnalyzing: boolean;
 }) {
-	useKeyboard((key) => {
-		// Block when overlays are open
-		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		)
-			return;
+	useGuardedKeyboard("base", (key) => {
 
 		if (!isPanelEngaged("results") || state.activeTab !== "design")
 			return;

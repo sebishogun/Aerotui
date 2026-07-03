@@ -3,6 +3,7 @@
  */
 
 import { TextAttributes } from "@opentui/core";
+import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { useKeyboard } from "@opentui/solid";
 import { For, Show, createSignal } from "solid-js";
 import { closeHelp, state } from "../stores/appStore";
@@ -233,8 +234,7 @@ export function HelpOverlay() {
 	const [activeSection, setActiveSection] = createSignal(0);
 
 	// Keyboard handling
-	useKeyboard((key) => {
-		if (!state.helpOpen) return;
+	useGuardedKeyboard("help", (key) => {
 
 		// Handle '?' to close (shifted character - check sequence)
 		if (key.name === "escape" || key.sequence === "?") {

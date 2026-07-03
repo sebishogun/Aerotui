@@ -13,6 +13,7 @@
  */
 
 import { TextAttributes } from "@opentui/core";
+import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { useKeyboard, useRenderer } from "@opentui/solid";
 import {
 	For,
@@ -211,17 +212,7 @@ function InstallView(props: {
 		return options;
 	});
 
-	useKeyboard((key) => {
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		)
-			return;
+	useGuardedKeyboard("base", (key) => {
 
 		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
 
@@ -394,17 +385,7 @@ function DepsView(props: {
 		return opts;
 	});
 
-	useKeyboard((key) => {
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		)
-			return;
+	useGuardedKeyboard("base", (key) => {
 
 		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
 
@@ -569,18 +550,7 @@ function BrowserPanel(props: {
 		return base;
 	});
 
-	useKeyboard((key) => {
-		// Block when overlays are open
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		)
-			return;
+	useGuardedKeyboard("base", (key) => {
 
 		if (state.activeTab !== "vsp") return;
 
@@ -843,17 +813,7 @@ function ModelView(props: {
 	selectedGeom: number;
 	onSelectGeom: (idx: number) => void;
 }) {
-	useKeyboard((key) => {
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		)
-			return;
+	useGuardedKeyboard("base", (key) => {
 
 		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
 
@@ -967,17 +927,7 @@ function CreateView(props: {
 	// Can create if either Python API or vspscript is available
 	const canCreate = () => hasPythonAPI() || hasVspscript();
 
-	useKeyboard((key) => {
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		)
-			return;
+	useGuardedKeyboard("base", (key) => {
 
 		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
 		if (props.creating) return;
@@ -1185,17 +1135,7 @@ function AnalyzeView(props: {
 	const activeSpec = (): PlotSpec | null =>
 		specs()[Math.min(plotIdx(), Math.max(0, specs().length - 1))] ?? null;
 
-	useKeyboard((key) => {
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		)
-			return;
+	useGuardedKeyboard("base", (key) => {
 
 		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
 
@@ -1328,17 +1268,7 @@ function ExportView(props: {
 
 	const canExport = () => (props.status?.pythonApiAvailable || scriptBridge.isAvailable()) && props.model;
 
-	useKeyboard((key) => {
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		)
-			return;
+	useGuardedKeyboard("base", (key) => {
 
 		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
 

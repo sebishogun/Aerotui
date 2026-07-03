@@ -11,11 +11,12 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard, useRenderer } from "@opentui/solid";
+import { useRenderer } from "@opentui/solid";
 import { For, Show, createSignal, onMount } from "solid-js";
 import { type DiffLine, colorizeDiff, getGitDiff } from "../../core/git-diff";
 import { setError, setStatusMessage, state } from "../stores/appStore";
 import { isTutorialActive } from "../../tutorials/store";
+import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 
 // =============================================================================
 // Types
@@ -228,19 +229,7 @@ function GitStatusPanel(props: {
 	status: GitStatus;
 	onRefresh: () => void;
 }) {
-	useKeyboard((key) => {
-		// Block when overlays are open
-		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		)
-			return;
+	useGuardedKeyboard("base", (key) => {
 
 		// Focused (free-nav), not engaged — consistent with the Airfoils/Vault browsers.
 		if (state.focusedPanel !== "browser" || state.activeTab !== "git") return;
@@ -552,19 +541,7 @@ export function GitTab() {
 	});
 
 	// Global keyboard handler for Git tab
-	useKeyboard((key) => {
-		// Block when overlays are open
-		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		)
-			return;
+	useGuardedKeyboard("base", (key) => {
 
 		if (state.activeTab !== "git") return;
 

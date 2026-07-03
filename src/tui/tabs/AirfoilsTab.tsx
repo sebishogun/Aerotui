@@ -3,7 +3,7 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard, useRenderer } from "@opentui/solid";
+import { useRenderer } from "@opentui/solid";
 import {
 	For,
 	Show,
@@ -39,6 +39,7 @@ import {
 import { AirfoilBrowser } from "../components/AirfoilBrowser";
 import { BLAnalysisPanel } from "../components/BLAnalysisPanel";
 import { computePreviewPlacement } from "../utils/preview-placement";
+import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import {
 	analysisSourceLabel,
 	displayState,
@@ -478,19 +479,7 @@ function AirfoilPreview() {
 	};
 
 	// Handle keyboard for Cp fetch and display mode
-	useKeyboard((key) => {
-		// Block when overlays are open
-		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		)
-			return;
+	useGuardedKeyboard("base", (key) => {
 
 		// Must be on airfoils tab
 		if (state.activeTab !== "airfoils") return;
