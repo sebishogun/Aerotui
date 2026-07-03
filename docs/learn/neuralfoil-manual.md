@@ -2,7 +2,7 @@
 
 > Airfoil aerodynamics by trained neural net — ~1 ms per point
 
-_intro · 3 min read_
+_intro · 4 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
@@ -55,3 +55,27 @@ _Install + bridge + use. Without the bridge, AeroTUI falls back to a pure-TS ana
 NeuralFoil usage and the AeroSandbox toolbox.
 
 - Sharpe, P. & Hansman, R. J., *NeuralFoil: An Airfoil Aerodynamics Analysis Tool Using Physics-Informed Machine Learning*, MIT / GitHub (peterdsharpe/NeuralFoil), 2023 — <https://github.com/peterdsharpe/NeuralFoil>
+
+## How the surrogate works — and why optimizers love it
+
+_Shape + conditions in, coefficients + transition + confidence out; smooth and differentiable by construction._
+
+Under the hood NeuralFoil is a modest feed-forward network: the airfoil shape is reduced to a compact parametric description (the same CST/Kulfan idea from the airfoil-geometry section), concatenated with the flow conditions (α, Re, and the transition criterion Ncrit), and mapped to the outputs in one pass — no iteration, no convergence, which is where the thousand-fold speedup over XFOIL's coupled solve comes from.
+
+- Outputs beyond c_l/c_d/c_m: the transition locations on each surface (Top_Xtr, Bot_Xtr) and the analysis_confidence uncertainty measure from the trust callout above.
+- Smoothness: a neural net is a smooth function, so tiny shape changes produce tiny coefficient changes — no XFOIL-style convergence cliffs near stall. This is why the genetic optimizer evaluates with it.
+- Differentiability: gradients of the outputs with respect to every input are available (the net is just composed arithmetic), which is what gradient-based optimizers in AeroSandbox exploit — a capability XFOIL fundamentally cannot offer.
+
+> [!IMPORTANT]
+> Read the trade honestly: NeuralFoil is not a faster physics solver, it is a very good interpolator of a million solved physics problems. Inside the cloud of its training data it is accurate and beautifully behaved; the professional pattern is sweep-with-the-surrogate, confirm-with-the-solver — thousands of NeuralFoil evaluations to find the interesting designs, a handful of XFOIL runs to certify them.
+
+**See also:**
+
+- [How a Wing Makes Lift — the CST parameterization it consumes](how-wings-lift.md#airfoil-geometry)
+- [Genetic Optimization — the optimizer that lives on this speed](genetic-optimization.md#why-search)
+- [Manual: XFOIL — the professional verification loop](xfoil-manual.md#professional-habits)
+
+Surrogate architecture, outputs and differentiability.
+
+- Sharpe, P. & Hansman, R. J., *NeuralFoil: An Airfoil Aerodynamics Analysis Tool Using Physics-Informed Machine Learning*, MIT / GitHub (peterdsharpe/NeuralFoil), 2023 — <https://github.com/peterdsharpe/NeuralFoil>
+- Kulfan, B. M., *Universal Parametric Geometry Representation Method*, Journal of Aircraft 45(1), 2008

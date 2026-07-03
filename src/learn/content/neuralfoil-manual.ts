@@ -14,7 +14,7 @@ export const NEURALFOIL_MANUAL: Module = {
 	title: "Manual — NeuralFoil",
 	subtitle: "Airfoil aerodynamics by trained neural net — ~1 ms per point",
 	level: "intro",
-	minutes: 3,
+	minutes: 4,
 	sections: [
 		{
 			id: "what",
@@ -81,6 +81,39 @@ export const NEURALFOIL_MANUAL: Module = {
 					],
 				},
 				{ kind: "citation", sources: ["neuralfoil"], note: "NeuralFoil usage and the AeroSandbox toolbox." },
+			],
+		},
+		{
+			id: "how-it-works",
+			title: "How the surrogate works — and why optimizers love it",
+			summary: "Shape + conditions in, coefficients + transition + confidence out; smooth and differentiable by construction.",
+			blocks: [
+				{
+					kind: "prose",
+					text: "Under the hood NeuralFoil is a modest feed-forward network: the airfoil shape is reduced to a compact parametric description (the same CST/Kulfan idea from the airfoil-geometry section), concatenated with the flow conditions (α, Re, and the transition criterion Ncrit), and mapped to the outputs in one pass — no iteration, no convergence, which is where the thousand-fold speedup over XFOIL's coupled solve comes from.",
+				},
+				{
+					kind: "list",
+					items: [
+						"Outputs beyond c_l/c_d/c_m: the transition locations on each surface (Top_Xtr, Bot_Xtr) and the analysis_confidence uncertainty measure from the trust callout above.",
+						"Smoothness: a neural net is a smooth function, so tiny shape changes produce tiny coefficient changes — no XFOIL-style convergence cliffs near stall. This is why the genetic optimizer evaluates with it.",
+						"Differentiability: gradients of the outputs with respect to every input are available (the net is just composed arithmetic), which is what gradient-based optimizers in AeroSandbox exploit — a capability XFOIL fundamentally cannot offer.",
+					],
+				},
+				{
+					kind: "callout",
+					tone: "insight",
+					text: "Read the trade honestly: NeuralFoil is not a faster physics solver, it is a very good interpolator of a million solved physics problems. Inside the cloud of its training data it is accurate and beautifully behaved; the professional pattern is sweep-with-the-surrogate, confirm-with-the-solver — thousands of NeuralFoil evaluations to find the interesting designs, a handful of XFOIL runs to certify them.",
+				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "How a Wing Makes Lift — the CST parameterization it consumes", moduleId: "how-wings-lift", sectionId: "airfoil-geometry" },
+						{ label: "Genetic Optimization — the optimizer that lives on this speed", moduleId: "genetic-optimization", sectionId: "why-search" },
+						{ label: "Manual: XFOIL — the professional verification loop", moduleId: "xfoil-manual", sectionId: "professional-habits" },
+					],
+				},
+				{ kind: "citation", sources: ["neuralfoil", "kulfan_cst"], note: "Surrogate architecture, outputs and differentiability." },
 			],
 		},
 	],
