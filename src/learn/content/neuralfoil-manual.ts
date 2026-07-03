@@ -23,7 +23,7 @@ export const NEURALFOIL_MANUAL: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "NeuralFoil (Peter Sharpe, MIT) is a small neural network trained on tens of millions of XFOIL runs. Give it an airfoil shape and flow conditions and it predicts the section coefficients c_l, c_d, c_m (labelled CL/CD/CM in its output, like XFOIL) in about a millisecond — typically within a count or two of XFOIL itself. It's written in Python and runs on the same maths libraries as modern ML (NumPy/JAX), so it's both fast and differentiable.",
+					text: "NeuralFoil (Peter Sharpe, MIT) is a small neural network trained on tens of millions of XFOIL runs. Give it an airfoil shape and flow conditions and it predicts the section coefficients c_l, c_d, c_m (labelled CL/CD/CM in its output, like XFOIL) in about a millisecond — typically within a count or two of XFOIL itself. It's written in Python and runs on the same mathematics libraries as modern ML (NumPy/JAX), so it's both fast and differentiable.",
 				},
 				{
 					kind: "list",

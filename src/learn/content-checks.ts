@@ -81,7 +81,7 @@ export function checkAsciiWidth(course: Course, maxCols = 64): ContentIssue[] {
  * exempt — they must stay as their authors wrote them.
  */
 const UK_SPELLINGS =
-	/\b(colour(?:s|ed)?|centre(?:d|line)?|optimis(?:e|es|ed|ing|ation|ations|er|ers)|analys(?:e|es(?!\b\s+(?:of|show))|ed|ing)|behaviours?|modell(?:ed|ing)|aerofoils?|normalis(?:e|ed|ing)|minimis(?:e|ed|ing)|maximis(?:e|ed|ing)|summaris(?:e|es|ed|ing)|organis(?:e|ed|ing|es)|licence[sd]?|greys?|metres?|travelled|anticlockwise|parametris(?:e|ed|ation))\b/;
+	/\b(colour(?:s|ed)?|centre(?:d|line)?|optimis(?:e|es|ed|ing|ation|ations|er|ers)|analys(?:e|es(?!\b\s+(?:of|show))|ed|ing)|behaviours?|modell(?:ed|ing)|aerofoils?|normalis(?:e|ed|ing)|minimis(?:e|ed|ing)|maximis(?:e|ed|ing)|summaris(?:e|es|ed|ing)|organis(?:e|ed|ing|es)|licence[sd]?|greys?|metres?|kilometres?|travelled|anticlockwise|maths|parametris(?:e|ed|ation))\b/;
 
 export function checkSpelling(course: Course): ContentIssue[] {
 	const issues: ContentIssue[] = [];

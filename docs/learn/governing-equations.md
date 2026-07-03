@@ -25,9 +25,9 @@ $$
 
 #### What a fluid element actually is
 
-The trick that makes the continuum legal is the fluid element (or parcel): an imaginary blob small enough that, to our instruments, it sits at a single point — yet large enough to contain millions of molecules. A cube one micron on a side at sea level still holds ≈ 2.5 × 10⁷ molecules. Average over that blob and the wild molecular chaos smooths into steady, well-defined numbers. Shrink the averaging window too far and the numbers start to jitter with individual molecules; keep it in the sweet spot and ρ, u, p, T become smooth functions of position and time.
+The trick that makes the continuum legal is the FLUID PARCEL (also called a fluid element): an imaginary blob of fluid small enough that, to our instruments, it sits at a single point — yet large enough to contain millions of molecules — a cube one micron on a side at sea level still holds ≈ 2.5 × 10⁷ molecules. Average over that parcel and the wild molecular chaos smooths into steady, well-defined numbers. Shrink the averaging window too far and the numbers start to jitter with individual molecules; keep it in the sweet spot and ρ, u, p, T become smooth functions of position and time.
 
-So the field variables are all LOCAL AVERAGES, never properties of one molecule: density ρ is mass per unit volume of the blob; velocity u is the mass-averaged molecular velocity (the net drift, on top of which each molecule still zig-zags at ~500 m/s); pressure p is the average normal momentum the molecules dump on a surface per unit area; temperature T measures their mean random kinetic energy. This averaging is exactly what lets us reach for calculus in the first place.
+So the field variables are all LOCAL AVERAGES, never properties of one molecule: density ρ is mass per unit volume of the parcel; velocity u is the mass-averaged molecular velocity (the net drift, on top of which each molecule still zig-zags at ~500 m/s); pressure p is the average normal momentum the molecules dump on a surface per unit area; temperature T measures their mean random kinetic energy. This averaging is exactly what lets us reach for calculus in the first place.
 
 Those averages are not independent — thermodynamics ties them together through an equation of state. For the air over a wing the ideal-gas law is accurate to a fraction of a percent:
 
@@ -467,7 +467,7 @@ $$
 
 > u = u_wall = 0   on a stationary surface   (no-slip)
 
-No-slip is the most consequential boundary condition in all of aerodynamics. The free stream races past at U while the wall demands zero, so a thin region of intense shear must bridge them — the boundary layer. Every bit of skin-friction drag, every viscous separation and stall, every transition-to-turbulence event descends from these three letters. Take away no-slip and there would be no drag and no boundary layer at all.
+No-slip is the most consequential boundary condition in all of aerodynamics. The freestream races past at U while the wall demands zero, so a thin region of intense shear must bridge them — the boundary layer. Every bit of skin-friction drag, every viscous separation and stall, every transition-to-turbulence event descends from these three letters. Take away no-slip and there would be no drag and no boundary layer at all.
 
 ```text
    free stream  U  →→→→→→→→→→→→→→→→→→→→
@@ -478,7 +478,7 @@ No-slip is the most consequential boundary condition in all of aerodynamics. The
    ═══════════════════════════════  wall,  u = 0  (no-slip)
 ```
 
-_No-slip forces the velocity from the free-stream value down to zero at the wall — the boundary-layer profile._
+_No-slip forces the velocity from the freestream value down to zero at the wall — the boundary-layer profile._
 
 #### No-penetration: the inviscid wall
 
@@ -492,7 +492,7 @@ $$
 
 #### Far-field and initial conditions
 
-Far from the body the flow must return to the undisturbed free stream: u → U∞ and p → p∞ at infinity (for a lifting body the disturbance decays like a vortex, so the far-field must be applied with care or placed far away). And every UNSTEADY problem also needs an initial condition — the entire field specified at t = 0. Steady solvers sidestep this by seeking only the final state.
+Far from the body the flow must return to the undisturbed freestream: u → U∞ and p → p∞ at infinity (for a lifting body the disturbance decays like a vortex, so the far-field must be applied with care or placed far away). And every UNSTEADY problem also needs an initial condition — the entire field specified at t = 0. Steady solvers sidestep this by seeking only the final state.
 
 #### The Kutta condition: a boundary condition nature adds
 

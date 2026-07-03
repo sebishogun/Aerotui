@@ -11,8 +11,8 @@ Read it interactively in the app (`bun run dev` → **Shift+L**), where the diag
 | [Steady Flight & the Force Balance](steady-flight.md) | The four forces, the lift & drag equations, and the glide — derived from scratch | intro · 19 min |
 | [Stability & Control](stability-control.md) | Trim, the neutral point, static margin & tail sizing — why airplanes fly straight | core · 10 min |
 | [The Governing Equations](governing-equations.md) | Why flight is hard — and why every tool in this app exists | core · 38 min |
-| [How a Wing Makes Lift](how-wings-lift.md) | Three correct stories, one myth, and why they all agree | intro · 38 min |
-| [Circulation & Vorticity](circulation.md) | What Γ really is, Kutta–Joukowski, the starting vortex & Kelvin's theorem | core · 8 min |
+| [How a Wing Makes Lift](how-wings-lift.md) | Three correct stories, one myth, and why they all agree | intro · 40 min |
+| [Circulation & Vorticity](circulation.md) | What Γ really is, Kutta–Joukowski, the starting vortex & Kelvin's theorem | core · 9 min |
 | [The Boundary Layer](boundary-layer.md) | Prandtl's thin skin — where drag and stall are born | core · 22 min |
 | [Numerical Methods](numerical-methods.md) | How a computer actually solves the equations — with the code | core · 15 min |
 | [Compressibility & Critical Mach](compressibility.md) | When air stops behaving like an incompressible fluid | advanced · 23 min |

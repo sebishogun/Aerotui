@@ -6,7 +6,7 @@ _intro · 27 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
-## Why start with the maths
+## Why start with the mathematics
 
 _The handful of tools every later chapter quietly assumes — gathered first._
 
@@ -129,7 +129,7 @@ $$
 
 > sin(A±B) = sinA cosB ± cosA sinB ;   d/dθ sinθ = cosθ,   d/dθ cosθ = −sinθ
 
-_Angle addition (the maths of rotating a reference frame) and the derivatives of sin/cos._
+_Angle addition (the mathematics of rotating a reference frame) and the derivatives of sin/cos._
 
 > [!NOTE]
 > Used later: resolving a section's lift (⟂ to the wind) and drag (∥ to the wind) into rotor thrust/torque (Wind-Turbine module) is pure trigonometry — Cn = Cl cos φ + Cd sin φ. The small-angle rules underpin thin-airfoil theory's 2π lift slope.

@@ -2,7 +2,7 @@
 
 > Three correct stories, one myth, and why they all agree
 
-_intro · 38 min read_
+_intro · 40 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
@@ -113,7 +113,17 @@ Both Cambridge (Babinsky) and NASA explicitly debunk equal-transit-time; NASA's 
 
 _Bernoulli holds along a streamline; comparing across streamlines is only legal in irrotational flow._
 
-The myth misuses Bernoulli, so before we rebuild the explanation we have to be precise about what Bernoulli actually licenses. For steady, inviscid, incompressible flow, Bernoulli's equation says a particular sum is constant — but only as you move along a single streamline:
+The myth misuses Bernoulli, so before we rebuild the explanation we have to be precise about what Bernoulli actually licenses — and where it comes from, because it is not an axiom but a two-line consequence of Newton's law. Take the steady, inviscid momentum equation (Euler's equation) and follow a fluid parcel along its streamline, with s the arc length: the parcel's acceleration is u·du/ds, and the forces per volume along the path are the pressure gradient and gravity's component:
+
+$$
+\rho u\frac{du}{ds} = -\frac{dp}{ds} - \rho g\frac{dz}{ds}\;\;\Longrightarrow\;\;\frac{d}{ds}\Big(p + \tfrac12\rho u^2 + \rho g z\Big) = 0
+$$
+
+> ρu·du/ds = −dp/ds − ρg·dz/ds     ⇒     d/ds ( p + ½ρu² + ρgz ) = 0
+
+_Euler's equation along a streamline, integrated once (ρ constant). The bracketed sum cannot change as you move downstream — that sum is Bernoulli's constant H._
+
+So for steady, inviscid, incompressible flow, Bernoulli's equation is that first integral — a particular sum is constant, but only as you move along a single streamline:
 
 A vocabulary check, because every statement here hinges on it. A STREAMLINE is a curve that is everywhere tangent to the velocity — the path you would trace by drifting with the flow, or the line a thin streak of smoke draws in steady conditions. 'Along a streamline' means moving downstream with the fluid; 'across streamlines' means stepping sideways to the neighbouring streak. Bernoulli's constant H is bolted to a single streamline; whether you may carry it sideways is the whole question.
 
@@ -295,7 +305,7 @@ We have hit a genuine gap in the ideal-flow story. For one airfoil at one angle 
 The missing rule announces itself at the sharp TRAILING EDGE. In almost every member of the allowed inviscid family, the flow is forced to swing from the lower surface up and around the trailing edge onto the upper surface (or the reverse). But turning a sharp corner means an infinitely tight radius, R → 0, and the curvature relation ∂p/∂n = ρV²/R then demands an infinite velocity and infinitely low pressure right at that edge. That is physically impossible — the slightest viscosity forbids it.
 
 > [!NOTE]
-> The KUTTA CONDITION is the rule that removes the impossibility: the flow must leave the sharp trailing edge smoothly, upper and lower streams merging and departing together, with no fluid whipping around the corner. Of the entire inviscid family, exactly one member satisfies it — and that member fixes Γ, and therefore the lift. Viscosity is what enforces the condition physically; but once it is enforced you may go back to the clean inviscid maths to compute the number.
+> The KUTTA CONDITION is the rule that removes the impossibility: the flow must leave the sharp trailing edge smoothly, upper and lower streams merging and departing together, with no fluid whipping around the corner. Of the entire inviscid family, exactly one member satisfies it — and that member fixes Γ, and therefore the lift. Viscosity is what enforces the condition physically; but once it is enforced you may go back to the clean inviscid mathematics to compute the number.
 
 ```text
    Zoom in on the sharp TRAILING EDGE:
@@ -440,6 +450,26 @@ $$
 > c_l = 2π (α − α_L=0)      dc_l/dα ≈ 2π per rad ≈ 0.11 per degree   (thin-airfoil)
 
 _Thin-airfoil theory: lift is linear in angle of attack; the slope is 2π per radian, and camber only sets where the line crosses zero (α_L0)._
+
+#### Where the 2π actually comes from
+
+That slope is derived, not fitted, and the derivation is worth seeing once. Model a thin airfoil at small α as a VORTEX SHEET of strength γ(x) laid along the chord — the mathematical version of the bound circulation. Two conditions determine γ: the flow must be tangent to the (nearly flat) surface everywhere, which for a flat plate reads an integral equation; and the Kutta condition requires γ(TE) = 0. With Glauert's substitution x = (c/2)(1 − cos θ), the flat-plate solution comes out in closed form:
+
+$$
+\gamma(\theta) = 2\alpha U_\infty\,\frac{1+\cos\theta}{\sin\theta}\;\Longrightarrow\;\Gamma=\int_0^c \gamma\,dx = \pi\,\alpha\,c\,U_\infty
+$$
+
+> γ(θ) = 2αU∞ (1+cos θ)/sin θ      ⇒      Γ = ∫₀ᶜ γ dx = π α c U∞
+
+_The flat-plate vortex-sheet solution (Glauert's variable x = ½c(1−cos θ) makes the integral elementary). Note γ → 0 at the trailing edge (θ = π): the Kutta condition, built in._
+
+$$
+c_l = \frac{L'}{\tfrac12\rho U_\infty^2 c} = \frac{\rho U_\infty \Gamma}{\tfrac12\rho U_\infty^2 c} = \frac{2\Gamma}{U_\infty c} = 2\pi\alpha
+$$
+
+> c_l = L′/(½ρU∞²c) = ρU∞Γ/(½ρU∞²c) = 2Γ/(U∞c) = 2πα
+
+_Kutta–Joukowski converts the integrated sheet strength into lift, and the 2π falls out. Adding camber adds a known extra term to γ that shifts the zero crossing (α_L0) without touching the slope — exactly the behavior the lift curve shows._
 
 > **✎ Problem.** A thin cambered airfoil has a zero-lift angle α_L0 = −4°. Using thin-airfoil theory (slope 2π per radian), estimate its section lift coefficient c_l at an angle of attack α = 5°. What would a SYMMETRIC airfoil (α_L0 = 0) give at the same 5°?
 >

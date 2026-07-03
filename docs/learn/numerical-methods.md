@@ -143,7 +143,7 @@ Runge–Kutta methods and RK4's fourth-order accuracy.
 
 _Newton and the secant method — how AeroTUI finds Mcrit and hits a target CL._
 
-A huge fraction of engineering computation is really 'find the x that makes this quantity zero'. What free-stream Mach makes the suction peak exactly sonic? (Mcrit — the equation you set up in the Compressibility module.) What angle of attack gives exactly CL = 0.5? What induction factor closes the momentum balance? Each is a root of some f(x) = 0, and there is a small, powerful toolkit for them.
+A huge fraction of engineering computation is really 'find the x that makes this quantity zero'. What freestream Mach makes the suction peak exactly sonic? (Mcrit — the equation you set up in the Compressibility module.) What angle of attack gives exactly CL = 0.5? What induction factor closes the momentum balance? Each is a root of some f(x) = 0, and there is a small, powerful toolkit for them.
 
 NEWTON'S METHOD is the fastest when you can differentiate f: stand at a guess, follow the tangent line down to where it crosses zero, and use that as the next guess. It DOUBLES the number of correct digits each step (quadratic convergence) when it works.
 
@@ -236,7 +236,7 @@ Fixed-point iteration, convergence condition and under-relaxation.
 
 _A·x = b for the vortex strengths: XFOIL and VLM both come down to solving a matrix._
 
-Panel methods (XFOIL in 2-D, VSPAERO's vortex-lattice in 3-D) reduce the whole flow to a set of unknown singularity strengths — one per panel — chosen so the surface is a streamline (no flow through it) and the Kutta condition holds. Writing that 'no through-flow' condition at every panel gives one linear equation per unknown: a dense system A·x = b, where A is the influence matrix (how strongly panel j's vortex is felt at panel i), x the unknown strengths, b the free-stream boundary condition.
+Panel methods (XFOIL in 2-D, VSPAERO's vortex-lattice in 3-D) reduce the whole flow to a set of unknown singularity strengths — one per panel — chosen so the surface is a streamline (no flow through it) and the Kutta condition holds. Writing that 'no through-flow' condition at every panel gives one linear equation per unknown: a dense system A·x = b, where A is the influence matrix (how strongly panel j's vortex is felt at panel i), x the unknown strengths, b the freestream boundary condition.
 
 $$
 A\,\mathbf{x} = \mathbf{b}, \qquad A \in \mathbb{R}^{N\times N}\ (\text{influence coefficients})

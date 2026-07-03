@@ -230,7 +230,7 @@ M = 100 / 340 = 0.294
 **Answer:** a ≈ 340 m/s and M ≈ 0.29 — right at the edge of the incompressible regime: faster than this and the corrections start to matter.
 </details>
 
-> **✎ Problem.** [Engineer] Flow at M = 0.6 stagnates on a probe. By what factors do temperature and pressure rise above the free stream (isentropic, γ = 1.4)?
+> **✎ Problem.** [Engineer] Flow at M = 0.6 stagnates on a probe. By what factors do temperature and pressure rise above the freestream (isentropic, γ = 1.4)?
 >
 > **Given:** M = 0.6; T₀/T = 1 + 0.2M²; p₀/p = (T₀/T)^3.5
 >

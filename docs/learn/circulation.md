@@ -2,7 +2,7 @@
 
 > What Γ really is, Kutta–Joukowski, the starting vortex & Kelvin's theorem
 
-_core · 8 min read_
+_core · 9 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
@@ -49,6 +49,16 @@ $$
 
 _Lift is exactly density × speed × circulation. No circulation, no lift._
 
+Why exactly ρUΓ, and not some shape-dependent mess? A control-volume argument shows it in three lines. Far from the airfoil the velocity field is the freestream U plus the vortex field of the bound circulation, whose swirl decays like Γ/(2πr). Draw a large circle of radius r around the airfoil and add up the vertical momentum flux crossing it plus the pressure acting on it (Bernoulli gives the pressure from the velocity). Every term involving the vortex field alone dies off too fast to matter — but the CROSS-TERM between U and the swirl survives, integrates around the circle to a finite value, and is independent of r:
+
+$$
+L' = \rho\,U_\infty\oint \big(\text{swirl} \times \text{freestream cross-term}\big) \;=\; \rho\,U_\infty\,\Gamma\quad\text{for any enclosing contour}
+$$
+
+> L′ = ρ U∞ × (the U–swirl cross-term, integrated round any enclosing circle) = ρ U∞ Γ
+
+_The far field forgets the airfoil's shape and remembers only its total circulation — which is why the theorem holds for a flat plate, a cambered section and a fat strut alike. The full computation is three careful pages in Anderson ch. 3; the structure is exactly this._
+
 > [!IMPORTANT]
 > This is the quantitative heart of the 'How a Wing Makes Lift' chapter. The streamline-curvature and flow-turning stories explain why the top goes faster; circulation is the number that captures it, and Kutta–Joukowski converts it straight into lift.
 
@@ -82,7 +92,7 @@ Circulation and the Kutta–Joukowski theorem (Anderson ch. 3).
 
 _Inviscid theory allows any Γ; the sharp trailing edge picks the one that makes the flow leave smoothly._
 
-Here's the puzzle: pure inviscid theory says an airfoil could have any circulation — the maths doesn't pin it down. Real wings pick exactly one. The tie-breaker is the sharp TRAILING EDGE: a real (slightly viscous) flow cannot whip around that sharp corner at infinite speed, so it must leave the trailing edge smoothly. That single physical requirement — the KUTTA CONDITION — selects the unique circulation, and hence the unique lift.
+Here's the puzzle: pure inviscid theory says an airfoil could have any circulation — the mathematics doesn't pin it down. Real wings pick exactly one. The tie-breaker is the sharp TRAILING EDGE: a real (slightly viscous) flow cannot whip around that sharp corner at infinite speed, so it must leave the trailing edge smoothly. That single physical requirement — the KUTTA CONDITION — selects the unique circulation, and hence the unique lift.
 
 > [!NOTE]
 > This is precisely what a panel method like XFOIL enforces numerically: it adjusts the vortex strengths until the velocities at the trailing edge match (the flow leaves smoothly), which fixes Γ and therefore CL. The Kutta condition is the rule that makes inviscid lift computable.

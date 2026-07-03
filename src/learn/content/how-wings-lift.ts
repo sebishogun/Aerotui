@@ -24,7 +24,7 @@ export const HOW_WINGS_LIFT: Module = {
 	title: "How a Wing Makes Lift",
 	subtitle: "Three correct stories, one myth, and why they all agree",
 	level: "intro",
-	minutes: 38,
+	minutes: 40,
 	sections: [
 		{
 			id: "airfoil-geometry",
@@ -159,7 +159,18 @@ export const HOW_WINGS_LIFT: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "The myth misuses Bernoulli, so before we rebuild the explanation we have to be precise about what Bernoulli actually licenses. For steady, inviscid, incompressible flow, Bernoulli's equation says a particular sum is constant — but only as you move along a single streamline:",
+					text: "The myth misuses Bernoulli, so before we rebuild the explanation we have to be precise about what Bernoulli actually licenses — and where it comes from, because it is not an axiom but a two-line consequence of Newton's law. Take the steady, inviscid momentum equation (Euler's equation) and follow a fluid parcel along its streamline, with s the arc length: the parcel's acceleration is u·du/ds, and the forces per volume along the path are the pressure gradient and gravity's component:",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "\\rho u\\frac{du}{ds} = -\\frac{dp}{ds} - \\rho g\\frac{dz}{ds}\\;\\;\\Longrightarrow\\;\\;\\frac{d}{ds}\\Big(p + \\tfrac12\\rho u^2 + \\rho g z\\Big) = 0",
+					unicode: "ρu·du/ds = −dp/ds − ρg·dz/ds     ⇒     d/ds ( p + ½ρu² + ρgz ) = 0",
+					caption: "Euler's equation along a streamline, integrated once (ρ constant). The bracketed sum cannot change as you move downstream — that sum is Bernoulli's constant H.",
+				},
+				{
+					kind: "prose",
+					text: "So for steady, inviscid, incompressible flow, Bernoulli's equation is that first integral — a particular sum is constant, but only as you move along a single streamline:",
 				},
 				{
 					kind: "prose",
@@ -378,7 +389,7 @@ export const HOW_WINGS_LIFT: Module = {
 				{
 					kind: "callout",
 					tone: "note",
-					text: "The KUTTA CONDITION is the rule that removes the impossibility: the flow must leave the sharp trailing edge smoothly, upper and lower streams merging and departing together, with no fluid whipping around the corner. Of the entire inviscid family, exactly one member satisfies it — and that member fixes Γ, and therefore the lift. Viscosity is what enforces the condition physically; but once it is enforced you may go back to the clean inviscid maths to compute the number.",
+					text: "The KUTTA CONDITION is the rule that removes the impossibility: the flow must leave the sharp trailing edge smoothly, upper and lower streams merging and departing together, with no fluid whipping around the corner. Of the entire inviscid family, exactly one member satisfies it — and that member fixes Γ, and therefore the lift. Viscosity is what enforces the condition physically; but once it is enforced you may go back to the clean inviscid mathematics to compute the number.",
 				},
 				{
 					kind: "ascii",
@@ -542,6 +553,25 @@ export const HOW_WINGS_LIFT: Module = {
 					latex: "c_l = 2\\pi\\,(\\alpha - \\alpha_{L=0}), \\qquad \\frac{dc_l}{d\\alpha} \\approx 2\\pi\\ \\text{per rad} \\approx 0.11\\ \\text{per degree}",
 					unicode: "c_l = 2π (α − α_L=0)      dc_l/dα ≈ 2π per rad ≈ 0.11 per degree   (thin-airfoil)",
 					caption: "Thin-airfoil theory: lift is linear in angle of attack; the slope is 2π per radian, and camber only sets where the line crosses zero (α_L0).",
+				},
+				{ kind: "heading", text: "Where the 2π actually comes from", level: 3 },
+				{
+					kind: "prose",
+					text: "That slope is derived, not fitted, and the derivation is worth seeing once. Model a thin airfoil at small α as a VORTEX SHEET of strength γ(x) laid along the chord — the mathematical version of the bound circulation. Two conditions determine γ: the flow must be tangent to the (nearly flat) surface everywhere, which for a flat plate reads an integral equation; and the Kutta condition requires γ(TE) = 0. With Glauert's substitution x = (c/2)(1 − cos θ), the flat-plate solution comes out in closed form:",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "\\gamma(\\theta) = 2\\alpha U_\\infty\\,\\frac{1+\\cos\\theta}{\\sin\\theta}\\;\\Longrightarrow\\;\\Gamma=\\int_0^c \\gamma\\,dx = \\pi\\,\\alpha\\,c\\,U_\\infty",
+					unicode: "γ(θ) = 2αU∞ (1+cos θ)/sin θ      ⇒      Γ = ∫₀ᶜ γ dx = π α c U∞",
+					caption: "The flat-plate vortex-sheet solution (Glauert's variable x = ½c(1−cos θ) makes the integral elementary). Note γ → 0 at the trailing edge (θ = π): the Kutta condition, built in.",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "c_l = \\frac{L'}{\\tfrac12\\rho U_\\infty^2 c} = \\frac{\\rho U_\\infty \\Gamma}{\\tfrac12\\rho U_\\infty^2 c} = \\frac{2\\Gamma}{U_\\infty c} = 2\\pi\\alpha",
+					unicode: "c_l = L′/(½ρU∞²c) = ρU∞Γ/(½ρU∞²c) = 2Γ/(U∞c) = 2πα",
+					caption: "Kutta–Joukowski converts the integrated sheet strength into lift, and the 2π falls out. Adding camber adds a known extra term to γ that shifts the zero crossing (α_L0) without touching the slope — exactly the behavior the lift curve shows.",
 				},
 				{
 					kind: "problem",

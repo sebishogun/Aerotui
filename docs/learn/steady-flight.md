@@ -167,7 +167,7 @@ $$
 
 _The ISA sea-level state — the ρ = 1.225 kg/m³ used throughout this course is exactly this._
 
-In the troposphere (up to 11 km, where airliners cruise) the standard temperature falls linearly at the LAPSE RATE of 6.5 K per kilometre, reaching 216.65 K (−56.5 °C) at the tropopause and holding constant above it. Pressure and density follow from hydrostatic balance (each layer of air must carry the weight of everything above it) combined with the ideal-gas law — stated here, derived in any performance text:
+In the troposphere (up to 11 km, where airliners cruise) the standard temperature falls linearly at the LAPSE RATE of 6.5 K per kilometer, reaching 216.65 K (−56.5 °C) at the tropopause and holding constant above it. Pressure and density follow from hydrostatic balance (each layer of air must carry the weight of everything above it) combined with the ideal-gas law — stated here, derived in any performance text:
 
 $$
 T(h) = T_0 - 6.5\,\tfrac{\mathrm{K}}{\mathrm{km}}\cdot h,\qquad \frac{dp}{dh} = -\rho g,\qquad p = \rho R T
