@@ -2,7 +2,7 @@
 
 > What Γ really is, Kutta–Joukowski, the starting vortex & Kelvin's theorem
 
-_core · 7 min read_
+_core · 8 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
@@ -51,6 +51,21 @@ _Lift is exactly density × speed × circulation. No circulation, no lift._
 
 > [!IMPORTANT]
 > This is the quantitative heart of the 'How a Wing Makes Lift' chapter. The streamline-curvature and flow-turning stories explain why the top goes faster; circulation is the number that captures it, and Kutta–Joukowski converts it straight into lift.
+
+> **✎ Problem.** A 350 kg sailplane with a 15 m span cruises at U = 25 m/s (ρ = 1.225 kg/m³). Treating the lift as uniform across the span, how much circulation is each meter of wing carrying?
+>
+> **Given:** m = 350 kg → W = 3434 N; span b = 15 m; U = 25 m/s; ρ = 1.225 kg/m³; L′ = ρUΓ
+>
+> **Hint:** Level flight: total lift = W. Lift per unit span L′ = W/b; invert Kutta–Joukowski for Γ.
+
+<details>
+<summary>Show solution</summary>
+
+L′ = W/b = 3434 / 15 = 228.9 N/m
+Γ = L′/(ρU) = 228.9 / (1.225 × 25) = 228.9 / 30.63
+
+**Answer:** Γ ≈ 7.5 m²/s per section. Every meter of that wing carries a bound swirl of seven-and-a-half square meters per second — invisible, but as real as the 3.4 kN it holds up.
+</details>
 
 **See also:**
 
