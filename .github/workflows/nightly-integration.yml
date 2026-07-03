@@ -24,6 +24,11 @@ jobs:
       image: oven/bun:1.3.5
       volumes:
         - aerotui-ci-bun-cache:/ci-bun-cache
+        # The HOST's xfoil (the runner machine must have xfoil installed).
+        # Debian's packaged xfoil is built with FP trapping and SIGFPEs on
+        # normal operations (verified: viscous polar + inviscid both crash),
+        # so the nightly runs the host's clean build inside the container.
+        - /usr/bin/xfoil:/usr/local/bin/xfoil:ro
     defaults:
       run:
         shell: bash
@@ -31,11 +36,11 @@ jobs:
       BUN_INSTALL_CACHE_DIR: /ci-bun-cache
       REQUIRE_XFOIL: "1"
     steps:
-      - name: System deps (git + xfoil)
+      - name: System deps (git + xfoil runtime libs)
         run: |
           set -e
           apt-get update -qq
-          apt-get install -y -qq --no-install-recommends git ca-certificates xfoil
+          apt-get install -y -qq --no-install-recommends git ca-certificates libgfortran5 libx11-6
           git config --global --add safe.directory '*'
           command -v xfoil
           # sanity-run without a pipe: actions bash runs with pipefail and

@@ -1598,6 +1598,13 @@ export class XfoilWrapper {
 	 * Execute XFOIL with given commands
 	 */
 	private async execute(commands: string[]): Promise<string> {
+		// Disable xfoil's plotting for every batch session (PLOP → G toggles the
+		// graphics-enable flag). Analysis sessions never need plots, and without
+		// this a display-less host (CI container, ssh session) ABORTS the moment
+		// a command tries to draw ("Cannot open display") — polars via PACC and
+		// inviscid ALFA both plot. Interactive plot windows (xfoil-graphics.ts)
+		// run their own xfoil instances and are unaffected.
+		const cmds = ["PLOP", "G", "", ...commands];
 		return new Promise((resolve, reject) => {
 			const proc = spawn({
 				cmd: [this.config.binary],
@@ -1661,7 +1668,7 @@ export class XfoilWrapper {
 			// Send commands - Bun's stdin is a FileSink
 			const stdin = proc.stdin;
 			if (stdin) {
-				stdin.write(new TextEncoder().encode(commands.join("\n")));
+				stdin.write(new TextEncoder().encode(cmds.join("\n")));
 				stdin.end();
 			}
 		});
