@@ -261,7 +261,7 @@ _Each section makes lift ⟂ to its relative wind and drag ∥ to it; the rotor 
 
 The NREL 5-MW reference blade uses DU + NACA 64-series sections, root to tip.
 
-- Jonkman, J., Butterfield, S., Musial, W. & Scott, G., *Definition of a 5-MW Reference Wind Turbine for Offshore System Development*, NREL/TP-500-38060 (public domain), 2009 — <https://www.nrel.gov/docs/fy09osti/38060.pdf>
+- Jonkman, J., Butterfield, S., Musial, W. & Scott, G., *Definition of a 5-MW Reference Wind Turbine for Offshore System Development*, NREL/TP-500-38060 (public domain), 2009 — <https://www.osti.gov/biblio/947422>
 - Hansen, M. O. L., *Aerodynamics of Wind Turbines*, Routledge, 2015 (3rd ed.)
 - Manwell, J. F., McGowan, J. G. & Rogers, A. L., *Wind Energy Explained: Theory, Design and Application*, Wiley, 2009 (2nd ed.)
 
@@ -311,8 +311,7 @@ _Characterise a candidate section at its design Reynolds number._
 
 - [Betz's law — derivation & history (Wikipedia)](https://en.wikipedia.org/wiki/Betz%27s_law)
 - [Blade element momentum theory (Wikipedia)](https://en.wikipedia.org/wiki/Blade_element_momentum_theory)
-- [NREL 5-MW reference turbine (public-domain report)](https://www.nrel.gov/docs/fy09osti/38060.pdf)
-- [NREL airfoil families (S-series) — overview](https://www.nrel.gov/wind/airfoils.html)
+- [NREL 5-MW reference turbine (public-domain report, OSTI archive)](https://www.osti.gov/biblio/947422)
 
 - Hansen, M. O. L., *Aerodynamics of Wind Turbines*, Routledge, 2015 (3rd ed.)
 - Manwell, J. F., McGowan, J. G. & Rogers, A. L., *Wind Energy Explained: Theory, Design and Application*, Wiley, 2009 (2nd ed.)
@@ -401,7 +400,7 @@ Pick the airfoil with the best robust L/D at the station Re and an acceptable st
 
 Turbine airfoil families, per-station Reynolds design and the selection workflow.
 
-- Jonkman, J., Butterfield, S., Musial, W. & Scott, G., *Definition of a 5-MW Reference Wind Turbine for Offshore System Development*, NREL/TP-500-38060 (public domain), 2009 — <https://www.nrel.gov/docs/fy09osti/38060.pdf>
+- Jonkman, J., Butterfield, S., Musial, W. & Scott, G., *Definition of a 5-MW Reference Wind Turbine for Offshore System Development*, NREL/TP-500-38060 (public domain), 2009 — <https://www.osti.gov/biblio/947422>
 - Hansen, M. O. L., *Aerodynamics of Wind Turbines*, Routledge, 2015 (3rd ed.)
 - Manwell, J. F., McGowan, J. G. & Rogers, A. L., *Wind Energy Explained: Theory, Design and Application*, Wiley, 2009 (2nd ed.)
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989

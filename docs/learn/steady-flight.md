@@ -63,7 +63,7 @@ Read the physics off the equations. In a climb the thrust does double duty — i
 > Why it matters: this is the whole reason we compute lift and drag. The wing must make L = W to stay up, and the engine must make T = D to hold speed. Everything else in this course — airfoils, polars, the boundary layer — exists to make lift cheaply (low drag) so these two equations can be satisfied efficiently.
 
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
-- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/lift1.html>
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/what-is-lift/>
 
 ## Load factor & the flight envelope
 
@@ -151,7 +151,7 @@ Because the force is the pressure difference acting over the wing area S, every 
 > Note the V² (quadratic): double the speed → four times the dynamic pressure → four times the lift at the same attitude. It's also why drag (and the power to overcome it, ∝ V³) punishes high speed so hard — the theme of the Compressibility chapter.
 
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
-- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift Equation*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/lifteq.html>
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift Equation*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/lift-equation/>
 
 ## The lift & drag equations
 
@@ -178,8 +178,8 @@ This is why a wind-tunnel test of a small model at low speed predicts a full-siz
 > [!IMPORTANT]
 > Where it shows up in AeroTUI: `aerotui analyze` and every polar return CL and CD for exactly this reason. To get an actual force, you supply ½ρV²S yourself. The 2-D section coefficients here become the 3-D wing's via finite-wing corrections (OpenVSP manual).
 
-- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift Equation*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/lifteq.html>
-- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Drag Equation*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/drageq.html>
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift Equation*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/lift-equation/>
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Drag Equation*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/drag-equation/>
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 
 ## The lift curve: CL vs angle of attack
@@ -325,4 +325,4 @@ CL = 11 772 / 29 645 = 0.397
 
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 - Drela, M., *Flight Vehicle Aerodynamics*, MIT Press, 2014
-- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Drag Equation*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/drageq.html>
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Drag Equation*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/drag-equation/>

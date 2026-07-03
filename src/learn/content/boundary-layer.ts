@@ -186,7 +186,7 @@ export const BOUNDARY_LAYER: Module = {
 				{
 					kind: "callout",
 					tone: "note",
-					text: "These are the laminar baseline every real case is measured against. A turbulent layer grows faster (≈ x^0.8) and has much higher Cf (≈ 0.027/Reₓ^{1/5}) — more drag, but it resists separation (the laminar→turbulent trade-off from the transition section).",
+					text: "These are the laminar baseline every real case is measured against. A turbulent layer grows faster (≈ x^0.8) and has much higher friction (local C_f ≈ 0.0592/Reₓ^{1/5}, Schlichting's power-law correlation) — more drag, but it resists separation (the laminar→turbulent trade-off from the transition section).",
 				},
 				{
 					kind: "prose",

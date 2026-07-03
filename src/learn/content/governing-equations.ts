@@ -721,7 +721,7 @@ export const GOVERNING_EQUATIONS: Module = {
 					kind: "quote",
 					text: "In practice, these equations are too difficult to solve analytically.",
 					attribution: "NASA Glenn Research Center, Beginner's Guide to Aeronautics — Navier-Stokes Equations",
-					url: "https://www.grc.nasa.gov/www/k-12/airplane/nseqs.html",
+					url: "https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/navier-strokes-equation/",
 				},
 				{
 					kind: "quote",
@@ -792,7 +792,7 @@ export const GOVERNING_EQUATIONS: Module = {
 				{
 					kind: "links",
 					items: [
-						{ label: "NASA — Navier-Stokes Equations", url: "https://www.grc.nasa.gov/www/k-12/airplane/nseqs.html", note: "the equations, plainly" },
+						{ label: "NASA — Navier-Stokes Equations", url: "https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/navier-strokes-equation/", note: "the equations, plainly" },
 						{ label: "Clay Institute — Navier–Stokes existence & smoothness", url: "https://en.wikipedia.org/wiki/Navier%E2%80%93Stokes_existence_and_smoothness", note: "the $1M open problem" },
 						{ label: "Wikipedia — Direct numerical simulation", url: "https://en.wikipedia.org/wiki/Direct_numerical_simulation", note: "why DNS is infeasible" },
 						{ label: "MIT OCW 16.100 Aerodynamics", url: "https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/", note: "full free course (panel methods, BL, lifting line)" },

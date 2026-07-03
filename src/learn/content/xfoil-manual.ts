@@ -179,7 +179,6 @@ export const XFOIL_MANUAL: Module = {
 						{ label: "XFoil community docs — Analysis", url: "https://v0xnihili.github.io/xfoil-docs/analysis/", note: "OPER walkthrough with figures" },
 						{ label: "Drela — XFOIL User Primer (MIT)", url: "https://web.mit.edu/aeroutil_v1.0/xfoil_doc.txt", note: "the canonical manual, every command" },
 						{ label: "Drela — example XFOIL sessions", url: "https://web.mit.edu/drela/Public/web/xfoil/sessions.txt", note: "copy-along transcripts" },
-						{ label: "AirfoilDesign — XFOIL video tutorials", url: "https://airfoildesign.com/helpful-youtube-videos-to-master-xfoil/", note: "watch the plots being driven live" },
 						{ label: "XFOIL Tutorial 5 — Polar plots (YouTube)", url: "https://www.youtube.com/watch?v=NP8ZEcE7TDs", note: "CL–α, CL–CD, CM–α explained" },
 					],
 				},

@@ -14,9 +14,9 @@ Before any computation, understand the phenomenon. Turbulence is the natural sta
 
 The organising idea is Richardson's ENERGY CASCADE, later made quantitative by Kolmogorov (1941). Energy is fed into the flow at LARGE scales (eddies the size of the body — the chord, the wake width). Large eddies are unstable and break into smaller ones, passing their energy down; those break into smaller still, and so on. The cascade continues until the eddies are small enough that viscosity can act on them and dissipate their energy as heat. Big eddies carry the energy; small eddies destroy it.
 
-> Big whorls have little whorls that feed on their velocity, and little whorls have lesser whorls and so on to viscosity.
+> Big whirls have little whirls that feed on their velocity, and little whirls have lesser whirls and so on to viscosity — in the molecular sense.
 >
-> — Lewis Fry Richardson, 1922 (after Jonathan Swift)  
+> — Lewis Fry Richardson, Weather Prediction by Numerical Process (1922), p. 66 (after Jonathan Swift)  
 > <https://en.wikipedia.org/wiki/Energy_cascade>
 
 Kolmogorov's insight lets us size the smallest eddies. The ratio of the largest scale L to the smallest (dissipative) scale η grows with the Reynolds number as L/η ~ Re^(3/4). To capture ALL scales in 3-D you need that many cells in each direction over a time proportional to the scale ratio — so the total cost of resolving everything scales roughly as Re³. That single exponent is why direct simulation is hopeless for aircraft.
@@ -56,7 +56,7 @@ _The modelling ladder is a direct consequence of the cascade: resolve everything
 
 Turbulence, the Richardson/Kolmogorov energy cascade and its scaling.
 
-- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007
+- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007 (2nd ed.)
 - Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
 
 ## From equations to a grid — the finite-volume method
@@ -103,8 +103,8 @@ MESH QUALITY is not cosmetic — it directly controls accuracy and convergence. 
 
 Finite-volume discretisation, flux schemes and meshing (Versteeg & Malalasekera).
 
-- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007
-- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Navier-Stokes Equations*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/nseqs.html>
+- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007 (2nd ed.)
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Navier-Stokes Equations*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/navier-strokes-equation/>
 
 ## Reynolds averaging & the closure problem
 
@@ -142,9 +142,9 @@ _k = ½⟨u′ᵢu′ᵢ⟩ is the turbulent kinetic energy. The whole modelling
 
 Reynolds averaging, the closure problem and the Boussinesq eddy-viscosity hypothesis.
 
-- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007
+- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007 (2nd ed.)
 - Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
-- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Navier-Stokes Equations*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/nseqs.html>
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Navier-Stokes Equations*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/navier-strokes-equation/>
 
 ## The turbulence-model zoo — from mixing length to k-ω SST
 
@@ -177,7 +177,7 @@ Why so many models rather than one right answer? Because the closure problem has
 
 Mixing-length, Spalart–Allmaras, k-ε, k-ω and Menter's k-ω SST models.
 
-- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007
+- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007 (2nd ed.)
 - Schlichting, H. & Gersten, K., *Boundary-Layer Theory*, Springer, 2017 (9th ed.)
 
 ## The near-wall problem — the law of the wall and y+
@@ -207,7 +207,7 @@ y+ is the dimensionless height of the FIRST cell off the wall, and it dictates y
 The law of the wall, wall units, y+ and wall-function vs wall-resolved meshing.
 
 - Schlichting, H. & Gersten, K., *Boundary-Layer Theory*, Springer, 2017 (9th ed.)
-- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007
+- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007 (2nd ed.)
 
 ## Running a steady RANS solve in practice (OpenFOAM)
 
@@ -270,5 +270,5 @@ This is exactly what AeroTUI's CFD tab orchestrates: it writes an OpenFOAM case 
 
 Pressure–velocity coupling (SIMPLE), residual convergence and OpenFOAM case setup.
 
-- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007
-- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Navier-Stokes Equations*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/nseqs.html>
+- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007 (2nd ed.)
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Navier-Stokes Equations*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/navier-strokes-equation/>

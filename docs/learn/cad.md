@@ -88,12 +88,12 @@ You don't have to leave AeroTUI to get to 3-D. OpenVSP (NASA's conceptual-design
 
 ```bash
 # Solid/surface interchange for CAD editing (exact geometry)
-aerotui vsp export wing.vsp3 step -o wing.step
-aerotui vsp export wing.vsp3 iges -o wing.iges
+aerotui vsp export step wing.step
+aerotui vsp export iges wing.iges
 
-# Mesh for 3-D printing, CFD or FEA
-aerotui vsp export wing.vsp3 stl  -o wing.stl
-aerotui vsp export wing.vsp3 obj  -o wing.obj
+# Mesh for 3-D printing, CFD or FEA (exports the session model)
+aerotui vsp export stl wing.stl
+aerotui vsp export obj wing.obj
 
 # Push the working airfoil out as a .dat (seed for a CAD loft)
 #   command mode inside the TUI:  :vspexport
@@ -102,7 +102,7 @@ aerotui vsp export wing.vsp3 obj  -o wing.obj
 _Export a VSP model to CAD (STEP/IGES) or mesh (STL/OBJ) — headless CLI._
 
 > [!NOTE]
-> Supported VSP export formats: stl, obj, step, iges, tri, gmsh. Use STEP/IGES when the next stop is FreeCAD/SolidWorks; STL/OBJ when it's a printer or a mesher. The FEA tab separately writes an STL plus a CalculiX .inp deck when you mesh a structure.
+> Supported VSP export formats: stl, obj, step, iges, dxf, svg. Use STEP/IGES when the next stop is FreeCAD/SolidWorks; STL/OBJ when it's a printer or a mesher; DXF/SVG for 2-D rib templates and drawings. The FEA tab separately writes an STL plus a CalculiX .inp deck when you mesh a structure.
 
 > [!WARNING]
 > Per the Setup module, the OpenVSP GUI is a native desktop app (Windows installer at openvsp.org); on Linux/WSL2 the Python API + exports work, but the GUI needs an X server (and the Wayland workaround in the project notes). For pure geometry export, the headless CLI above is enough.
@@ -126,7 +126,7 @@ Most students are on Windows, and that is fortunate for CAD specifically — it 
 
 > **✎ Problem.** You optimised a blade section in AeroTUI, lofted the blade in OpenVSP, and now need to (1) hand the geometry to a friend running SolidWorks, (2) 3-D print a scale model, and (3) mesh it for a CFD check. Which export format for each, and why?
 >
-> **Given:** VSP export formats: stl, obj, step, iges, tri, gmsh
+> **Given:** VSP export formats: stl, obj, step, iges, dxf, svg
 >
 > **Hint:** Exact solid geometry vs a triangle mesh — which task needs which?
 
@@ -135,7 +135,7 @@ Most students are on Windows, and that is fortunate for CAD specifically — it 
 
 (1) SolidWorks editing → STEP (or IGES): exact NURBS solid, edits cleanly across CAD packages.
 (2) 3-D printer → STL: slicers want a watertight triangle mesh.
-(3) CFD mesher → STL (or gmsh): a surface mesh is exactly what the mesher consumes.
+(3) CFD mesher → STL (or OBJ): a surface mesh is exactly what the mesher consumes.
 
 **Answer:** STEP for the CAD hand-off (precision geometry survives), STL for both the printer and the CFD mesh (a triangle mesh is what each of those tools wants). Never send STL to the SolidWorks user — they'd get un-editable facets instead of a real solid.
 </details>

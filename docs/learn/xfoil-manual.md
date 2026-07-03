@@ -133,7 +133,6 @@ XFOIL's own plots are X11 windows — geometry, the Cp distribution (solid = vis
 - [XFoil community docs — Analysis](https://v0xnihili.github.io/xfoil-docs/analysis/) — OPER walkthrough with figures
 - [Drela — XFOIL User Primer (MIT)](https://web.mit.edu/aeroutil_v1.0/xfoil_doc.txt) — the canonical manual, every command
 - [Drela — example XFOIL sessions](https://web.mit.edu/drela/Public/web/xfoil/sessions.txt) — copy-along transcripts
-- [AirfoilDesign — XFOIL video tutorials](https://airfoildesign.com/helpful-youtube-videos-to-master-xfoil/) — watch the plots being driven live
 - [XFOIL Tutorial 5 — Polar plots (YouTube)](https://www.youtube.com/watch?v=NP8ZEcE7TDs) — CL–α, CL–CD, CM–α explained
 
 > [!TIP]

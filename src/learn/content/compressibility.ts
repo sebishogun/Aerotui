@@ -359,7 +359,7 @@ export const COMPRESSIBILITY: Module = {
 				{
 					kind: "links",
 					items: [
-						{ label: "NASA — Mach number & compressible flow", url: "https://www.grc.nasa.gov/www/k-12/airplane/mach.html" },
+						{ label: "NASA — the role of the Mach number", url: "https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/role-of-the-mach-number/" },
 						{ label: "Wikipedia — Critical Mach number", url: "https://en.wikipedia.org/wiki/Critical_Mach_number" },
 						{ label: "Wikipedia — Prandtl–Glauert transformation", url: "https://en.wikipedia.org/wiki/Prandtl%E2%80%93Glauert_transformation" },
 						{ label: "Wikipedia — Supercritical airfoil", url: "https://en.wikipedia.org/wiki/Supercritical_airfoil" },
