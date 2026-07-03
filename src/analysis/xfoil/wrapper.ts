@@ -31,6 +31,9 @@ import {
 	PANEL_PRESETS,
 	type RetryStrategy,
 } from "../../core/types";
+import { parseAnalysisOutput, parseHingeMomentOutput, parseInviscidOutput, parsePolarOutput } from "./parsers";
+export { parseHingeMomentOutput } from "./parsers";
+
 
 // =============================================================================
 // Types
@@ -165,29 +168,6 @@ export function buildVparCommands(opts: {
 	return c;
 }
 
-/**
- * Parse the FMOM hinge-moment block from XFOIL stdout. Pure + unit-tested.
- * XFOIL prints negatives without a leading zero ("-.0065"), so the number
- * pattern allows a leading dot.
- */
-export function parseHingeMomentOutput(
-	output: string,
-	alpha: number,
-	hingeX: number,
-): XfoilHingeMomentResult {
-	const num = "([-+]?\\.?\\d[\\d.eE+-]*)";
-	const ch = output.match(new RegExp(`Hinge moment/span\\s*=\\s*${num}`));
-	const fx = output.match(new RegExp(`x-Force\\s*/span\\s*=\\s*${num}`));
-	const fy = output.match(new RegExp(`y-Force\\s*/span\\s*=\\s*${num}`));
-	return {
-		Ch: ch ? Number.parseFloat(ch[1]) : Number.NaN,
-		xForce: fx ? Number.parseFloat(fx[1]) : Number.NaN,
-		yForce: fy ? Number.parseFloat(fy[1]) : Number.NaN,
-		hingeX,
-		alpha,
-		converged: ch != null,
-	};
-}
 
 // =============================================================================
 // XFOIL Wrapper Class
@@ -242,7 +222,7 @@ export class XfoilWrapper {
 	): Promise<XfoilResult> {
 		const commands = this.buildAnalysisCommands(airfoil, conditions);
 		const output = await this.execute(commands);
-		return this.parseAnalysisOutput(output, conditions);
+		return parseAnalysisOutput(output, conditions);
 	}
 
 	/**
@@ -294,7 +274,7 @@ export class XfoilWrapper {
 					attemptConditions.blinIAlpha,
 				);
 				const output = await this.execute(commands);
-				const result = this.parseAnalysisOutput(output, attemptConditions);
+				const result = parseAnalysisOutput(output, attemptConditions);
 
 				lastResult = result;
 
@@ -404,7 +384,7 @@ export class XfoilWrapper {
 	): Promise<XfoilPolarResult> {
 		const commands = this.buildPolarCommands(airfoil, alphaRange, Re, options);
 		const output = await this.execute(commands);
-		return this.parsePolarOutput(output, Re, options, alphaRange);
+		return parsePolarOutput(output, Re, options, alphaRange);
 	}
 
 	/**
@@ -419,7 +399,7 @@ export class XfoilWrapper {
 	): Promise<XfoilPolarResult> {
 		const commands = this.buildCseqCommands(airfoil, clRange, Re, options);
 		const output = await this.execute(commands);
-		return this.parsePolarOutput(output, Re, options);
+		return parsePolarOutput(output, Re, options);
 	}
 
 	/**
@@ -432,7 +412,7 @@ export class XfoilWrapper {
 	): Promise<{ alpha: number; CL: number; CM: number }> {
 		const commands = this.buildInviscidCommands(airfoil, alpha);
 		const output = await this.execute(commands);
-		return this.parseInviscidOutput(output, alpha);
+		return parseInviscidOutput(output, alpha);
 	}
 
 	/**
@@ -533,25 +513,6 @@ export class XfoilWrapper {
 		return cmds;
 	}
 
-	/**
-	 * Parse inviscid output (CL and CM only, no drag)
-	 */
-	private parseInviscidOutput(
-		output: string,
-		requestedAlpha: number,
-	): { alpha: number; CL: number; CM: number } {
-		// In inviscid mode, output shows:
-		// alpha =  5.000    CL =  0.6543    CM = -0.0890
-		const alphaMatch = output.match(/alpha\s*=\s*([-\d.]+)/i);
-		const clMatch = output.match(/CL\s*=\s*([-\d.]+)/i);
-		const cmMatch = output.match(/CM\s*=\s*([-\d.]+)/i);
-
-		return {
-			alpha: alphaMatch ? Number.parseFloat(alphaMatch[1]) : requestedAlpha,
-			CL: clMatch ? Number.parseFloat(clMatch[1]) : Number.NaN,
-			CM: cmMatch ? Number.parseFloat(cmMatch[1]) : Number.NaN,
-		};
-	}
 
 	/**
 	 * Get pressure coefficient distribution at a given alpha
@@ -1698,131 +1659,7 @@ export class XfoilWrapper {
 		});
 	}
 
-	/**
-	 * Parse single-point analysis output
-	 */
-	private parseAnalysisOutput(
-		output: string,
-		conditions: XfoilFlowConditions,
-	): XfoilResult {
-		// Look for result line like:
-		// alpha =   5.000    CL =  0.8234
-		// CD =  0.01234    CDp =  0.00234    CM = -0.0567
 
-		const alphaMatch = output.match(/alpha\s*=\s*([-\d.]+)/i);
-		const clMatch = output.match(/CL\s*=\s*([-\d.]+)/i);
-		const cdMatch = output.match(/CD\s*=\s*([-\d.]+)/i);
-		const cdpMatch = output.match(/CDp\s*=\s*([-\d.]+)/i);
-		const cmMatch = output.match(/CM\s*=\s*([-\d.]+)/i);
-		const xtrMatches = output.match(/Xtr\s*=\s*([\d.]+)/gi);
-
-		const converged = !output.includes("VISCAL:  Convergence failed");
-
-		return {
-			alpha: alphaMatch
-				? Number.parseFloat(alphaMatch[1])
-				: (conditions.alpha ?? Number.NaN),
-			CL: clMatch ? Number.parseFloat(clMatch[1]) : Number.NaN,
-			CD: cdMatch ? Number.parseFloat(cdMatch[1]) : Number.NaN,
-			CDp: cdpMatch ? Number.parseFloat(cdpMatch[1]) : Number.NaN,
-			CM: cmMatch ? Number.parseFloat(cmMatch[1]) : Number.NaN,
-			Top_Xtr: xtrMatches?.[0]
-				? Number.parseFloat(xtrMatches[0].split("=")[1])
-				: Number.NaN,
-			Bot_Xtr: xtrMatches?.[1]
-				? Number.parseFloat(xtrMatches[1].split("=")[1])
-				: Number.NaN,
-			converged,
-		};
-	}
-
-	/**
-	 * Parse polar output from PLIS command
-	 */
-	private parsePolarOutput(
-		output: string,
-		Re: number,
-		options: Partial<XfoilFlowConditions>,
-		alphaRange?: { start: number; end: number; step: number },
-	): XfoilPolarResult {
-		const lines = output.split("\n");
-		const points: XfoilResult[] = [];
-
-		// Track convergence failures from XFOIL output
-		const failedAlphas: number[] = [];
-		const convergenceFailPattern =
-			/VISCAL.*Convergence failed.*alpha\s*=\s*([-\d.]+)/gi;
-		let match: RegExpExecArray | null;
-		while ((match = convergenceFailPattern.exec(output)) !== null) {
-			failedAlphas.push(Number.parseFloat(match[1]));
-		}
-
-		// Also check for "Point not converged" messages
-		const pointNotConvergedPattern =
-			/Point not converged.*at.*alpha\s*=\s*([-\d.]+)/gi;
-		while ((match = pointNotConvergedPattern.exec(output)) !== null) {
-			const alpha = Number.parseFloat(match[1]);
-			if (!failedAlphas.includes(alpha)) {
-				failedAlphas.push(alpha);
-			}
-		}
-
-		let inTable = false;
-		for (const line of lines) {
-			// Detect table header
-			if (
-				line.includes("alpha") &&
-				line.includes("CL") &&
-				line.includes("CD")
-			) {
-				inTable = true;
-				continue;
-			}
-			if (line.includes("----")) continue;
-			if (!inTable) continue;
-			if (line.trim() === "") {
-				inTable = false;
-				continue;
-			}
-
-			const values = line.trim().split(/\s+/).map(Number.parseFloat);
-			if (values.length >= 7 && !Number.isNaN(values[0])) {
-				points.push({
-					alpha: values[0],
-					CL: values[1],
-					CD: values[2],
-					CDp: values[3],
-					CM: values[4],
-					Top_Xtr: values[5],
-					Bot_Xtr: values[6],
-					converged: true,
-				});
-			}
-		}
-
-		// Calculate expected points from alpha range if provided
-		let totalPoints = points.length + failedAlphas.length;
-		if (alphaRange) {
-			const expectedCount =
-				Math.floor((alphaRange.end - alphaRange.start) / alphaRange.step) + 1;
-			totalPoints = Math.max(totalPoints, expectedCount);
-		}
-
-		return {
-			points,
-			airfoil: "analyzed",
-			Re,
-			Mach: options.Mach ?? 0,
-			Ncrit: options.Ncrit ?? 9,
-			converged: failedAlphas.length === 0 && points.length > 0,
-			convergenceStats: {
-				totalPoints,
-				convergedPoints: points.length,
-				convergedCount: points.length,
-				failedAlphas,
-			},
-		};
-	}
 }
 
 // =============================================================================

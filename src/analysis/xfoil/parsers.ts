@@ -1,0 +1,187 @@
+/**
+ * Pure XFOIL output parsers — extracted from the wrapper so the parsing logic
+ * (the part that silently breaks when XFOIL's text format shifts) is unit-
+ * tested against golden fixtures captured from the real binary. The subprocess
+ * shell in wrapper.ts stays thin and calls these.
+ */
+
+import type {
+	XfoilFlowConditions,
+	XfoilHingeMomentResult,
+	XfoilPolarResult,
+	XfoilResult,
+} from "./wrapper";
+
+/**
+ * Parse inviscid output (CL and CM only, no drag)
+ */
+export function parseInviscidOutput(
+	output: string,
+	requestedAlpha: number,
+): { alpha: number; CL: number; CM: number } {
+	// In inviscid mode, output shows:
+	// alpha =  5.000    CL =  0.6543    CM = -0.0890
+	const alphaMatch = output.match(/alpha\s*=\s*([-\d.]+)/i);
+	const clMatch = output.match(/CL\s*=\s*([-\d.]+)/i);
+	const cmMatch = output.match(/CM\s*=\s*([-\d.]+)/i);
+
+	return {
+		alpha: alphaMatch ? Number.parseFloat(alphaMatch[1]) : requestedAlpha,
+		CL: clMatch ? Number.parseFloat(clMatch[1]) : Number.NaN,
+		CM: cmMatch ? Number.parseFloat(cmMatch[1]) : Number.NaN,
+	};
+}
+
+/**
+ * Parse single-point analysis output
+ */
+export function parseAnalysisOutput(
+	output: string,
+	conditions: XfoilFlowConditions,
+): XfoilResult {
+	// XFOIL prints a result block for EVERY Newton iteration; only the LAST
+	// block holds the converged coefficients. Taking the first match here used
+	// to report first-iteration values (caught by the golden-fixture test:
+	// CL 0.8446 instead of the converged 0.8094) — always take the last.
+	const last = (re: RegExp): RegExpMatchArray | undefined => {
+		const all = [...output.matchAll(re)];
+		return all.length ? all[all.length - 1] : undefined;
+	};
+	const alphaMatch = last(/alpha\s*=\s*([-\d.]+)/gi);
+	const clMatch = last(/CL\s*=\s*([-\d.]+)/gi);
+	const cdMatch = last(/CD\s*=\s*([-\d.]+)/gi);
+	const cdpMatch = last(/CDp\s*=\s*([-\d.]+)/gi);
+	const cmMatch = last(/CM\s*=\s*([-\d.]+)/gi);
+	const xtrMatches = output.match(/Xtr\s*=\s*([\d.]+)/gi);
+
+	const converged = !output.includes("VISCAL:  Convergence failed");
+
+	return {
+		alpha: alphaMatch
+			? Number.parseFloat(alphaMatch[1])
+			: (conditions.alpha ?? Number.NaN),
+		CL: clMatch ? Number.parseFloat(clMatch[1]) : Number.NaN,
+		CD: cdMatch ? Number.parseFloat(cdMatch[1]) : Number.NaN,
+		CDp: cdpMatch ? Number.parseFloat(cdpMatch[1]) : Number.NaN,
+		CM: cmMatch ? Number.parseFloat(cmMatch[1]) : Number.NaN,
+		Top_Xtr: xtrMatches?.[0]
+			? Number.parseFloat(xtrMatches[0].split("=")[1])
+			: Number.NaN,
+		Bot_Xtr: xtrMatches?.[1]
+			? Number.parseFloat(xtrMatches[1].split("=")[1])
+			: Number.NaN,
+		converged,
+	};
+}
+
+/**
+ * Parse polar output from PLIS command
+ */
+export function parsePolarOutput(
+	output: string,
+	Re: number,
+	options: Partial<XfoilFlowConditions>,
+	alphaRange?: { start: number; end: number; step: number },
+): XfoilPolarResult {
+	const lines = output.split("\n");
+	const points: XfoilResult[] = [];
+
+	// Track convergence failures from XFOIL output
+	const failedAlphas: number[] = [];
+	const convergenceFailPattern =
+		/VISCAL.*Convergence failed.*alpha\s*=\s*([-\d.]+)/gi;
+	let match: RegExpExecArray | null;
+	while ((match = convergenceFailPattern.exec(output)) !== null) {
+		failedAlphas.push(Number.parseFloat(match[1]));
+	}
+
+	// Also check for "Point not converged" messages
+	const pointNotConvergedPattern =
+		/Point not converged.*at.*alpha\s*=\s*([-\d.]+)/gi;
+	while ((match = pointNotConvergedPattern.exec(output)) !== null) {
+		const alpha = Number.parseFloat(match[1]);
+		if (!failedAlphas.includes(alpha)) {
+			failedAlphas.push(alpha);
+		}
+	}
+
+	let inTable = false;
+	for (const line of lines) {
+		// Detect table header
+		if (
+			line.includes("alpha") &&
+			line.includes("CL") &&
+			line.includes("CD")
+		) {
+			inTable = true;
+			continue;
+		}
+		if (line.includes("----")) continue;
+		if (!inTable) continue;
+		if (line.trim() === "") {
+			inTable = false;
+			continue;
+		}
+
+		const values = line.trim().split(/\s+/).map(Number.parseFloat);
+		if (values.length >= 7 && !Number.isNaN(values[0])) {
+			points.push({
+				alpha: values[0],
+				CL: values[1],
+				CD: values[2],
+				CDp: values[3],
+				CM: values[4],
+				Top_Xtr: values[5],
+				Bot_Xtr: values[6],
+				converged: true,
+			});
+		}
+	}
+
+	// Calculate expected points from alpha range if provided
+	let totalPoints = points.length + failedAlphas.length;
+	if (alphaRange) {
+		const expectedCount =
+			Math.floor((alphaRange.end - alphaRange.start) / alphaRange.step) + 1;
+		totalPoints = Math.max(totalPoints, expectedCount);
+	}
+
+	return {
+		points,
+		airfoil: "analyzed",
+		Re,
+		Mach: options.Mach ?? 0,
+		Ncrit: options.Ncrit ?? 9,
+		converged: failedAlphas.length === 0 && points.length > 0,
+		convergenceStats: {
+			totalPoints,
+			convergedPoints: points.length,
+			convergedCount: points.length,
+			failedAlphas,
+		},
+	};
+}
+
+/**
+ * Parse the FMOM hinge-moment block from XFOIL stdout. Pure + unit-tested.
+ * XFOIL prints negatives without a leading zero ("-.0065"), so the number
+ * pattern allows a leading dot.
+ */
+export function parseHingeMomentOutput(
+	output: string,
+	alpha: number,
+	hingeX: number,
+): XfoilHingeMomentResult {
+	const num = "([-+]?\\.?\\d[\\d.eE+-]*)";
+	const ch = output.match(new RegExp(`Hinge moment/span\\s*=\\s*${num}`));
+	const fx = output.match(new RegExp(`x-Force\\s*/span\\s*=\\s*${num}`));
+	const fy = output.match(new RegExp(`y-Force\\s*/span\\s*=\\s*${num}`));
+	return {
+		Ch: ch ? Number.parseFloat(ch[1]) : Number.NaN,
+		xForce: fx ? Number.parseFloat(fx[1]) : Number.NaN,
+		yForce: fy ? Number.parseFloat(fy[1]) : Number.NaN,
+		hingeX,
+		alpha,
+		converged: ch != null,
+	};
+}

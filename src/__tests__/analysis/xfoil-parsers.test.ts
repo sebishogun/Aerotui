@@ -1,0 +1,83 @@
+/**
+ * Golden-file tests for the pure XFOIL output parsers.
+ *
+ * The fixtures under __tests__/fixtures/xfoil/ are verbatim stdout captures
+ * from a real `xfoil` 6.99 run (NACA 2412, Re = 10⁶) — so these tests pin the
+ * parsers to the binary's actual text format, the part that silently breaks
+ * when regexes drift. Notable real-world quirk these tests document: XFOIL's
+ * single-point result block prints "a =  5.000", NOT "alpha = …", so the
+ * alpha regex never matches and the parser falls back to the requested alpha.
+ */
+
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import {
+	parseAnalysisOutput,
+	parseInviscidOutput,
+	parsePolarOutput,
+} from "../../analysis/xfoil/parsers";
+
+const FIX = "src/__tests__/fixtures/xfoil";
+const singlePoint = readFileSync(`${FIX}/single-point.txt`, "utf8");
+const polarSweep = readFileSync(`${FIX}/polar-sweep.txt`, "utf8");
+
+describe("parseAnalysisOutput (golden: real XFOIL 6.99 stdout)", () => {
+	test("extracts the converged single-point coefficients", () => {
+		const r = parseAnalysisOutput(singlePoint, { alpha: 5, Re: 1e6 });
+		// From the fixture's result block:
+		//    a =  5.000      CL =  0.8094
+		//   Cm = -0.0540     CD =  0.00775  =>  CDf = 0.00497  CDp = 0.00278
+		expect(r.CL).toBeCloseTo(0.8094, 4);
+		expect(r.CD).toBeCloseTo(0.00775, 5);
+		expect(r.CDp).toBeCloseTo(0.00278, 5);
+		expect(r.CM).toBeCloseTo(-0.054, 4);
+		expect(r.converged).toBe(true);
+		// Documented quirk: XFOIL prints "a =", so alpha falls back to the request.
+		expect(r.alpha).toBe(5);
+	});
+
+	test("flags a convergence failure", () => {
+		const r = parseAnalysisOutput("VISCAL:  Convergence failed\n", { alpha: 9, Re: 1e6 });
+		expect(r.converged).toBe(false);
+		expect(r.alpha).toBe(9);
+		expect(Number.isNaN(r.CL)).toBe(true);
+	});
+});
+
+describe("parsePolarOutput (golden: real PACC/PLIS sweep)", () => {
+	test("parses every table row with exact values", () => {
+		const p = parsePolarOutput(polarSweep, 1e6, {}, { start: 2, end: 4, step: 1 });
+		expect(p.points).toHaveLength(3);
+		expect(p.points[0]).toMatchObject({ alpha: 2.0, CL: 0.4496, CD: 0.00578, CM: -0.0481 });
+		expect(p.points[0].Top_Xtr).toBeCloseTo(0.5256, 4);
+		expect(p.points[2]).toMatchObject({ alpha: 4.0, CL: 0.7146, CD: 0.00693 });
+		expect(p.converged).toBe(true);
+		expect(p.convergenceStats).toMatchObject({
+			totalPoints: 3,
+			convergedPoints: 3,
+			failedAlphas: [],
+		});
+		expect(p.Re).toBe(1e6);
+		expect(p.Ncrit).toBe(9); // default when unspecified
+	});
+
+	test("collects failed alphas and reports non-convergence", () => {
+		const out = `${polarSweep}\nVISCAL:  Convergence failed for alpha =  15.000\n`;
+		const p = parsePolarOutput(out, 1e6, {});
+		expect(p.convergenceStats.failedAlphas).toEqual([15]);
+		expect(p.converged).toBe(false);
+	});
+});
+
+describe("parseInviscidOutput", () => {
+	test("parses the documented 'alpha = … CL = … CM = …' line", () => {
+		const r = parseInviscidOutput("alpha =  5.000    CL =  0.6543    CM = -0.0890", 5);
+		expect(r).toEqual({ alpha: 5, CL: 0.6543, CM: -0.089 });
+	});
+
+	test("falls back to the requested alpha when nothing matches", () => {
+		const r = parseInviscidOutput("no results here", 3);
+		expect(r.alpha).toBe(3);
+		expect(Number.isNaN(r.CL)).toBe(true);
+	});
+});

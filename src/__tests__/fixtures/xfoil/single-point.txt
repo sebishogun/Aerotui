@@ -1,0 +1,146 @@
+
+ ===================================================
+  XFOIL Version 6.99
+  Copyright (C) 2000   Mark Drela, Harold Youngren
+
+  This software comes with ABSOLUTELY NO WARRANTY,
+    subject to the GNU General Public License.
+
+  Caveat computor
+ ===================================================
+
+ File  xfoil.def  not found
+
+   QUIT    Exit program
+
+  .OPER    Direct operating point(s)
+  .MDES    Complex mapping design routine
+  .QDES    Surface speed design routine
+  .GDES    Geometry design routine
+
+   SAVE f  Write airfoil to labeled coordinate file
+   PSAV f  Write airfoil to plain coordinate file
+   ISAV f  Write airfoil to ISES coordinate file
+   MSAV f  Write airfoil to MSES coordinate file
+   REVE    Reverse written-airfoil node ordering
+   DELI i  Change written-airfoil file delimiters
+
+   LOAD f  Read buffer airfoil from coordinate file
+   NACA i  Set NACA 4,5-digit airfoil and buffer airfoil
+   INTE    Set buffer airfoil by interpolating two airfoils
+   NORM    Buffer airfoil normalization toggle
+   HALF    Halve the number of points in buffer airfoil
+   XYCM rr Change CM reference location, currently  0.25000 0.00000
+
+   BEND    Display structural properties of current airfoil
+
+   PCOP    Set current-airfoil panel nodes directly from buffer airfoil points
+   PANE    Set current-airfoil panel nodes ( 160 ) based on curvature
+  .PPAR    Show/change paneling
+
+  .PLOP    Plotting options
+
+   WDEF f  Write  current-settings file
+   RDEF f  Reread current-settings file
+   NAME s  Specify new airfoil name
+   NINC    Increment name version number
+
+   Z       Zoom    | (available in all menus)
+   U       Unzoom  | 
+
+ XFOIL   c>   Max thickness =     0.120032  at x =   0.297
+ Max camber    =     0.019999  at x =   0.403
+
+ Buffer airfoil set using 245 points
+
+ Blunt trailing edge.  Gap =  0.00252
+
+ Paneling parameters used...
+   Number of panel nodes       160
+   Panel bunching parameter    1.000
+   TE/LE panel density ratio   0.150
+   Refined-area/LE panel density ratio    0.200
+   Top    side refined area x/c limits  1.000 1.000
+   Bottom side refined area x/c limits  1.000 1.000
+
+ XFOIL   c>  
+.OPERi   c>  
+ M  =    0.0000
+ Re =  0.1000E+07
+
+.OPERv   c>  
+.OPERv   c>   Calculating unit vorticity distributions ...
+ Calculating wake trajectory ...
+ Calculating source influence matrix ...
+
+ Solving BL system ...
+
+ Initializing BL ...
+    side            1  ...
+ MRCHUE: Inverse mode at  89     Hk =   2.500
+    side            2  ...
+ MRCHUE: Inverse mode at  68     Hk =   3.884
+ MRCHUE: Inverse mode at  69     Hk =   4.549
+ MRCHUE: Inverse mode at  70     Hk =   5.163
+ MRCHUE: Inverse mode at  71     Hk =   5.708
+ MRCHUE: Inverse mode at  72     Hk =   6.174
+ MRCHUE: Inverse mode at  73     Hk =   6.514
+
+ Side 1  free  transition at x/c =  0.2752   44
+ Side 2 forced transition at x/c =  1.0000   73
+
+   1   rms: 0.1948E+00   max: 0.1112E+01   D at   76  2   RLX: 0.879
+       a =  5.000      CL =  0.8446
+      Cm = -0.0616     CD =  0.00713   =>   CDf =  0.00518    CDp =  0.00194
+
+ Side 1  free  transition at x/c =  0.3028   45
+ Side 2 forced transition at x/c =  1.0000   73
+
+   2   rms: 0.3390E-01   max: -.2052E+00   C at   45  1
+       a =  5.000      CL =  0.8108
+      Cm = -0.0544     CD =  0.00783   =>   CDf =  0.00509    CDp =  0.00274
+
+ Side 1  free  transition at x/c =  0.3166   46
+ Side 2 forced transition at x/c =  1.0000   73
+
+   3   rms: 0.9264E-02   max: -.1761E+00   C at   46  1
+       a =  5.000      CL =  0.8095
+      Cm = -0.0540     CD =  0.00774   =>   CDf =  0.00497    CDp =  0.00276
+
+ Side 1  free  transition at x/c =  0.3155   46
+ Side 2 forced transition at x/c =  1.0000   73
+
+   4   rms: 0.1999E-03   max: 0.2429E-02   D at   47  1
+       a =  5.000      CL =  0.8094
+      Cm = -0.0540     CD =  0.00775   =>   CDf =  0.00497    CDp =  0.00278
+
+ Side 1  free  transition at x/c =  0.3155   46
+ Side 2 forced transition at x/c =  1.0000   73
+
+   5   rms: 0.2905E-06   max: -.3030E-05   D at   47  1
+       a =  5.000      CL =  0.8094
+      Cm = -0.0540     CD =  0.00775   =>   CDf =  0.00497    CDp =  0.00278
+At line 135 of file ../src/userio.f (unit = 5, file = 'stdin')
+Fortran runtime error: End of file
+
+Error termination. Backtrace:
+#0  0x7f7bbd424a66 in ???
+#1  0x7f7bbd425802 in ???
+#2  0x7f7bbd71231b in ???
+#3  0x7f7bbd712997 in ???
+#4  0x7f7bbd70e1e4 in ???
+#5  0x7f7bbd7140c4 in ???
+#6  0x7f7bbd7155a1 in ???
+#7  0x56332ea3e723 in ???
+#8  0x56332e9c2629 in ???
+#9  0x56332e9b100b in ???
+#10  0x56332e9a842e in ???
+#11  0x7f7bbd027740 in ???
+#12  0x7f7bbd027878 in __libc_start_main
+#13  0x56332e9a8454 in ???
+#14  0xffffffffffffffff in ???
+      9.000    3.1236   0.007748   0.000000   0.000000   0.000000    0.3155     #
+
+.OPERv   c>   QUIT command not recognized.  Type a "?" for list
+
+.OPERv   c>  
