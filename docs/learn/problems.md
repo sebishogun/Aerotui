@@ -2,7 +2,7 @@
 
 > Try them, then press a to reveal the solution
 
-_core · 15 min read_
+_core · 9 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 

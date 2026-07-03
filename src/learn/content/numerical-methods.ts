@@ -17,7 +17,7 @@ export const NUMERICAL_METHODS: Module = {
 	title: "Numerical Methods",
 	subtitle: "How a computer actually solves the equations — with the code",
 	level: "core",
-	minutes: 26,
+	minutes: 15,
 	sections: [
 		{
 			id: "why-integrate",
@@ -26,7 +26,7 @@ export const NUMERICAL_METHODS: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "There is a recurring shape behind almost every model in this app: you know the RATE of change of some quantity and you want the quantity itself. Written out, dy/dx = f(x, y) with a known starting value — an initial-value problem. The boundary layer marches downstream this way (momentum thickness grows at a known rate); a time-accurate flow solver steps forward in time the same way; XFOIL integrates the amplification factor ñ along the surface to predict transition; the wind-turbine BEM sums torque element by element. Learn to march an ODE well and you have the backbone of all of them.",
+					text: "The theory modules so far ended in equations; from here on the course cares about solving them. This module is the bridge — the numerical toolkit that every later chapter (compressibility's root-find, CFD's iterations, the BEM loop) quietly runs on. There is a recurring shape behind almost every model in this app: you know the RATE of change of some quantity and you want the quantity itself. Written out, dy/dx = f(x, y) with a known starting value — an initial-value problem. The boundary layer marches downstream this way (momentum thickness grows at a known rate); a time-accurate flow solver steps forward in time the same way; XFOIL integrates the amplification factor ñ along the surface to predict transition; the wind-turbine BEM sums torque element by element. Learn to march an ODE well and you have the backbone of all of them.",
 				},
 				{
 					kind: "math",
@@ -365,6 +365,7 @@ export const NUMERICAL_METHODS: Module = {
 					items: [
 						{ label: "Wind-Turbine — the polar(α,Re) lookup the BEM loop interpolates", moduleId: "wind-turbine", sectionId: "bem-loop" },
 						{ label: "Steady Flight — the CL/CD these integrals produce", moduleId: "steady-flight", sectionId: "lift-drag-equations" },
+						{ label: "Next module: Compressibility — a root-find becomes the critical Mach", moduleId: "compressibility", sectionId: "mach" },
 					],
 				},
 				{ kind: "citation", sources: ["hairer_ode", "anderson_fundamentals"], note: "Interpolation, splines and Newton–Cotes quadrature." },

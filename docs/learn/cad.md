@@ -2,7 +2,7 @@
 
 > From an optimized section to a real part — FreeCAD on any OS
 
-_intro · 16 min read_
+_intro · 10 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 

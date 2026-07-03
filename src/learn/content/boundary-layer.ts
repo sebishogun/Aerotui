@@ -15,7 +15,7 @@ export const BOUNDARY_LAYER: Module = {
 	title: "The Boundary Layer",
 	subtitle: "Prandtl's thin skin — where drag and stall are born",
 	level: "core",
-	minutes: 13,
+	minutes: 20,
 	sections: [
 		{
 			id: "prandtls-split",
@@ -28,7 +28,7 @@ export const BOUNDARY_LAYER: Module = {
 				},
 				{
 					kind: "prose",
-					text: "Start with the wall itself. The no-slip condition says the fluid touching a solid surface has exactly zero velocity relative to it — the air sticks. That is not obvious (a truly frictionless fluid would slide freely past), yet it is among the most thoroughly confirmed facts in fluid mechanics. At the molecular scale, gas molecules strike the wall and leave again in random directions, carrying away on average no net tangential momentum, so the fluid sheet in contact with the surface is brought to rest. Above it the flow is dragged back up to the free-stream speed over a very short distance, which makes a steep wall-normal velocity gradient ∂u/∂y. Viscosity acting on that gradient is exactly what produces skin-friction drag — no gradient, no drag.",
+					text: "Start at the wall. The no-slip condition — the experimental fact that fluid in contact with a surface moves with the surface, derived in Governing Equations → Boundary conditions — pins the air to zero velocity at the skin while the free stream races past at U. Bridging those two speeds over a very short distance creates a steep wall-normal velocity gradient ∂u/∂y, and viscosity acting on that gradient is precisely what produces skin-friction drag: no gradient, no drag.",
 				},
 				{
 					kind: "quote",
@@ -406,6 +406,7 @@ export const BOUNDARY_LAYER: Module = {
 					items: [
 						{ label: "How a Wing Makes Lift — the suction that also kills lift", moduleId: "how-wings-lift", sectionId: "reconcile" },
 						{ label: "Steady Flight — the lift curve & CLmax", moduleId: "steady-flight", sectionId: "lift-curve" },
+						{ label: "Next module: Numerical Methods — how these equations get solved", moduleId: "numerical-methods", sectionId: "why-integrate" },
 					],
 				},
 				{ kind: "citation", sources: ["schlichting", "nasa_lift", "drela_flight"], note: "Separation, adverse pressure gradients, and stall." },

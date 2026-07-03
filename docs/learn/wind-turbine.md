@@ -2,7 +2,7 @@
 
 > Rotors are rotating wings — momentum, Betz, blade-element & BEM
 
-_advanced · 22 min read_
+_advanced · 20 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 

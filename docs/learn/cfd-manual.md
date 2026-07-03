@@ -2,7 +2,7 @@
 
 > High-fidelity RANS in the terminal — minutes per point, resolves separation
 
-_advanced · 9 min read_
+_advanced · 3 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 

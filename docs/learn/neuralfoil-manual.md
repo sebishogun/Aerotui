@@ -2,7 +2,7 @@
 
 > Airfoil aerodynamics by trained neural net — ~1 ms per point
 
-_intro · 8 min read_
+_intro · 3 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 

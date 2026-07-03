@@ -15,7 +15,7 @@ export const STEADY_FLIGHT: Module = {
 	title: "Steady Flight & the Force Balance",
 	subtitle: "The four forces, the lift & drag equations, and the glide — derived from scratch",
 	level: "intro",
-	minutes: 18,
+	minutes: 15,
 	sections: [
 		{
 			id: "four-forces",
@@ -355,6 +355,12 @@ export const STEADY_FLIGHT: Module = {
 					],
 					answer:
 						"CL ≈ 0.40 — close to the airfoil's best-L/D CL ≈ 0.5, so yes, it's cruising in a sensible, efficient part of the polar. (Run `aerotui analyze` at the matching α/Re to read the actual L/D.)",
+				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "Next module: The Governing Equations — where these forces come from", moduleId: "governing-equations", sectionId: "continuum" },
+					],
 				},
 				{ kind: "citation", sources: ["anderson_fundamentals", "drela_flight", "nasa_drag"] },
 			],

@@ -2,7 +2,7 @@
 
 > Prandtl's thin skin — where drag and stall are born
 
-_core · 13 min read_
+_core · 20 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
@@ -12,7 +12,7 @@ _Viscosity matters only in a thin skin — solve that, treat the rest as invisci
 
 Air is barely viscous, yet you cannot ignore viscosity — it is the entire source of drag and the reason wings stall. The paradox stood until 1904, when Ludwig Prandtl resolved it with one idea: at high Reynolds number, viscous effects are confined to a very thin layer hugging the surface — the boundary layer. Inside it, velocity climbs from zero at the wall (the no-slip condition) to the free-stream value; outside it, the flow behaves as if inviscid.
 
-Start with the wall itself. The no-slip condition says the fluid touching a solid surface has exactly zero velocity relative to it — the air sticks. That is not obvious (a truly frictionless fluid would slide freely past), yet it is among the most thoroughly confirmed facts in fluid mechanics. At the molecular scale, gas molecules strike the wall and leave again in random directions, carrying away on average no net tangential momentum, so the fluid sheet in contact with the surface is brought to rest. Above it the flow is dragged back up to the free-stream speed over a very short distance, which makes a steep wall-normal velocity gradient ∂u/∂y. Viscosity acting on that gradient is exactly what produces skin-friction drag — no gradient, no drag.
+Start at the wall. The no-slip condition — the experimental fact that fluid in contact with a surface moves with the surface, derived in Governing Equations → Boundary conditions — pins the air to zero velocity at the skin while the free stream races past at U. Bridging those two speeds over a very short distance creates a steep wall-normal velocity gradient ∂u/∂y, and viscosity acting on that gradient is precisely what produces skin-friction drag: no gradient, no drag.
 
 > This creates a thin layer of fluid near the surface in which the velocity changes from zero at the surface to the free stream value away from the surface.
 >
@@ -348,6 +348,7 @@ Turbulent layers resist separation far better than laminar ones (the fuller prof
 
 - [How a Wing Makes Lift — the suction that also kills lift](how-wings-lift.md#reconcile)
 - [Steady Flight — the lift curve & CLmax](steady-flight.md#lift-curve)
+- [Next module: Numerical Methods — how these equations get solved](numerical-methods.md#why-integrate)
 
 Separation, adverse pressure gradients, and stall.
 

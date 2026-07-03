@@ -2,7 +2,7 @@
 
 > Trig, vectors, calculus, complex numbers & the tools the rest of the course uses
 
-_intro · 24 min read_
+_intro · 17 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
@@ -448,6 +448,7 @@ $$
 
 - [Genetic Optimization — escaping local optima & saddles](genetic-optimization.md#how-ga-works)
 - [How a Wing Makes Lift — the stagnation (saddle) point](how-wings-lift.md#cambridge)
+- [Next module: Steady Flight — the force balance this math serves](steady-flight.md#four-forces)
 
 - Wikipedia contributors, *Saddle point*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Saddle_point>
 - Auroux, D. (MIT), *18.02 Multivariable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-02-multivariable-calculus-fall-2007/>

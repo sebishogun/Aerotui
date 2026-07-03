@@ -2,7 +2,7 @@
 
 > Will the wing survive the lift? Mesh it, solve it, read the safety factor
 
-_advanced · 12 min read_
+_advanced · 10 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 

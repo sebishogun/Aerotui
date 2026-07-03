@@ -13,7 +13,7 @@ export const OPENVSP_MANUAL: Module = {
 	title: "Manual — OpenVSP & VSPAERO",
 	subtitle: "Whole-aircraft geometry + a vortex-lattice aero solver",
 	level: "intro",
-	minutes: 9,
+	minutes: 3,
 	sections: [
 		{
 			id: "what",

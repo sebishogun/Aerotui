@@ -13,7 +13,7 @@ export const CFD_MANUAL: Module = {
 	title: "Manual — OpenFOAM (CFD)",
 	subtitle: "High-fidelity RANS in the terminal — minutes per point, resolves separation",
 	level: "advanced",
-	minutes: 9,
+	minutes: 3,
 	sections: [
 		{
 			id: "what",

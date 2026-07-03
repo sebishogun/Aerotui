@@ -2,7 +2,7 @@
 
 > What Γ really is, Kutta–Joukowski, the starting vortex & Kelvin's theorem
 
-_core · 16 min read_
+_core · 7 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
@@ -10,7 +10,7 @@ _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:l
 
 _The net 'swirl' of the flow around the wing — and lift is proportional to it._
 
-Plain idea: walk a closed loop around the airfoil and add up how much the wind pushes you along the loop. If the flow over the top is faster than underneath, that sum isn't zero — there's a net circulation, a 'bound swirl' the wing carries with it. Formally, circulation Γ is the line integral of velocity around a closed curve:
+You arrive here from How a Wing Makes Lift with one loose thread: the lift theorem L′ = ρUΓ names a quantity Γ that was only sketched. This module makes circulation rigorous — what Γ is, why a unique value develops, where the vorticity lives — and by the end the panel method you will use daily is just this theory, discretized. Walk a closed loop around the airfoil and add up how much the wind pushes you along the loop. If the flow over the top is faster than underneath, that sum isn't zero — there's a net circulation, a 'bound swirl' the wing carries with it. Formally, circulation Γ is the line integral of velocity around a closed curve:
 
 $$
 \Gamma=\oint_C \mathbf{u}\cdot d\mathbf{l}
@@ -129,6 +129,10 @@ On an infinite (2-D) wing the bound vortex just runs along the span. A real, fin
 - [Kelvin's circulation theorem (Wikipedia)](https://en.wikipedia.org/wiki/Kelvin%27s_circulation_theorem)
 - [Starting vortex (Wikipedia)](https://en.wikipedia.org/wiki/Starting_vortex)
 - [MIT OCW 16.100 — Aerodynamics (potential flow, lifting line)](https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/)
+
+**See also:**
+
+- [Next module: The Boundary Layer — where the vorticity is made](boundary-layer.md#prandtls-split)
 
 Finite-wing theory, horseshoe vortices and induced drag.
 

@@ -2,7 +2,7 @@
 
 > When air stops behaving like an incompressible fluid
 
-_advanced · 24 min read_
+_advanced · 23 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
@@ -10,7 +10,7 @@ _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:l
 
 _Below ~M 0.3 air is effectively incompressible; above it, density variation bites._
 
-Everything in the earlier modules quietly assumed the density ρ is constant. That is an excellent approximation at low speed — but air is a gas, and gases are springy: squeeze them and they get denser. As an airfoil moves faster, the pressure changes it creates around itself grow (remember dynamic pressure scales as V²), and once those pressure changes are a noticeable fraction of the ambient pressure, they squeeze the air enough to change its density too. When that happens the flow is COMPRESSIBLE, and several things you took for granted stop being true.
+One idealization is still standing from everything before this point: constant density. This module removes it. Everything in the earlier modules quietly assumed the density ρ is constant. That is an excellent approximation at low speed — but air is a gas, and gases are springy: squeeze them and they get denser. As an airfoil moves faster, the pressure changes it creates around itself grow (remember dynamic pressure scales as V²), and once those pressure changes are a noticeable fraction of the ambient pressure, they squeeze the air enough to change its density too. When that happens the flow is COMPRESSIBLE, and several things you took for granted stop being true.
 
 The single number that decides whether compressibility matters is the Mach number: the flow speed divided by the local speed of sound. The speed of sound is not an arbitrary constant — it is the speed at which a small pressure disturbance (a sound wave) propagates through the gas, and for an ideal gas it depends only on temperature:
 

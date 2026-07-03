@@ -24,7 +24,7 @@ export const HOW_WINGS_LIFT: Module = {
 	title: "How a Wing Makes Lift",
 	subtitle: "Three correct stories, one myth, and why they all agree",
 	level: "intro",
-	minutes: 30,
+	minutes: 33,
 	sections: [
 		{
 			id: "the-myth",
@@ -40,7 +40,7 @@ export const HOW_WINGS_LIFT: Module = {
 				},
 				{
 					kind: "prose",
-					text: "The popular story says: the upper surface is longer, so air over the top must travel faster to 'meet up' with the air underneath at the trailing edge; faster air → lower pressure (Bernoulli) → lift. Two of those clauses are simply false.",
+					text: "The popular story says: the upper surface is longer, so air over the top must travel faster to 'meet up' with the air underneath at the trailing edge; faster air → lower pressure (Bernoulli) → lift. That story fails on three counts.",
 				},
 				{
 					kind: "list",
@@ -100,6 +100,10 @@ export const HOW_WINGS_LIFT: Module = {
 					text: "The myth misuses Bernoulli, so before we rebuild the explanation we have to be precise about what Bernoulli actually licenses. For steady, inviscid, incompressible flow, Bernoulli's equation says a particular sum is constant — but only as you move along a single streamline:",
 				},
 				{
+					kind: "prose",
+					text: "A vocabulary check, because every statement here hinges on it. A STREAMLINE is a curve that is everywhere tangent to the velocity — the path you would trace by drifting with the flow, or the line a thin streak of smoke draws in steady conditions. 'Along a streamline' means moving downstream with the fluid; 'across streamlines' means stepping sideways to the neighbouring streak. Bernoulli's constant H is bolted to a single streamline; whether you may carry it sideways is the whole question.",
+				},
+				{
 					kind: "math",
 					display: true,
 					latex: "p + \\tfrac{1}{2}\\rho V^2 + \\rho g z = H \\quad\\text{(constant along one streamline)}",
@@ -108,6 +112,10 @@ export const HOW_WINGS_LIFT: Module = {
 				{
 					kind: "prose",
 					text: "The subtlety that wrecks naïve lift arguments: the constant H can be different on different streamlines. To compare the pressure on a streamline over the top with one underneath — i.e. to use Bernoulli across streamlines — you need H to be the same everywhere. That is true only when the flow is irrotational, ∇×u = 0.",
+				},
+				{
+					kind: "prose",
+					text: "'Irrotational' (∇×u = 0) has a hands-on meaning too: drop an imaginary tiny paddle-wheel into the flow and it is carried along and stretched, but it does not spin about its own center. A flow can be curved, fast and accelerating and still be irrotational — curvature is not spin. Vorticity ω = ∇×u is that local spin, and in aerodynamics it is manufactured almost entirely at solid walls by viscosity and then trapped in the thin boundary layer and the wake. Everywhere else the flow is, to excellent approximation, irrotational — which is exactly the license Bernoulli needs to tie surface speed to surface pressure across the whole outer field at once.",
 				},
 				{
 					kind: "ascii",
@@ -140,14 +148,6 @@ export const HOW_WINGS_LIFT: Module = {
 					kind: "callout",
 					tone: "warning",
 					text: "So the honest statement is: Bernoulli is fine for the inviscid outer field (irrotational ⇒ one constant ⇒ surface pressures follow surface speeds), and you treat the thin rotational boundary layer separately — which is precisely Prandtl's split and what XFOIL's viscous coupling does.",
-				},
-				{
-					kind: "prose",
-					text: "A vocabulary check, because every statement here hinges on it. A STREAMLINE is a curve that is everywhere tangent to the velocity — the path you would trace by drifting with the flow, or the line a thin streak of smoke draws in steady conditions. 'Along a streamline' means moving downstream with the fluid; 'across streamlines' means stepping sideways to the neighbouring streak. Bernoulli's constant H is bolted to a single streamline; whether you may carry it sideways is the whole question.",
-				},
-				{
-					kind: "prose",
-					text: "'Irrotational' (∇×u = 0) has a hands-on meaning too: drop an imaginary tiny paddle-wheel into the flow and it is carried along and stretched, but it does not spin about its own center. A flow can be curved, fast and accelerating and still be irrotational — curvature is not spin. Vorticity ω = ∇×u is that local spin, and in aerodynamics it is manufactured almost entirely at solid walls by viscosity and then trapped in the thin boundary layer and the wake. Everywhere else the flow is, to excellent approximation, irrotational — which is exactly the license Bernoulli needs to tie surface speed to surface pressure across the whole outer field at once.",
 				},
 				{
 					kind: "prose",
@@ -535,6 +535,15 @@ export const HOW_WINGS_LIFT: Module = {
 				},
 				{
 					kind: "heading",
+					text: "Near-field pressures, far-field momentum — one force",
+					level: 3,
+				},
+				{
+					kind: "prose",
+					text: "It is worth seeing why the two ledgers must agree, because it is just accounting. Wrap a control volume around the wing. By Newton, the force the air exerts on the wing equals minus the force the wing exerts on the air, which — by the momentum theorem, exact for any volume — equals the net momentum flowing out of the volume plus the pressure acting on its faces. Now shrink the volume down onto the skin: the momentum-flux term vanishes (no air crosses the solid surface), leaving only ∮ p n̂ dS, the pressure ledger. Blow the volume up to the far field instead: the surface-pressure term fades while the wake's downward momentum flux grows — the momentum ledger. Same force, read on two different surfaces. Neither is 'more fundamental'; they are one equation evaluated at two radii.",
+				},
+				{
+					kind: "heading",
 					text: "The Coandă effect — what it actually is",
 					level: 3,
 				},
@@ -545,20 +554,11 @@ export const HOW_WINGS_LIFT: Module = {
 				{
 					kind: "callout",
 					tone: "warning",
-					text: "Coandă is often over-claimed as the explanation of lift. For an ordinary wing in free air it's the wrong tool: there is no wall-bounded jet — the air follows the surface because of the boundary layer and the pressure field, not Coandă. Coandă genuinely matters for blown flaps and circulation-control wings, where a real jet is blown over a curved surface.",
+					text: "Coandă is often over-claimed as the explanation of lift. For an ordinary wing in free air it's the wrong tool: there is no wall-bounded jet — the air follows the surface because of the boundary layer and the pressure field, not Coandă. Coandă genuinely earns its name on blown flaps and circulation-control wings: a real high-speed jet is ducted over a rounded trailing edge, clings to the curve, leaves tangentially, and multiplies the circulation — some short-takeoff and rotorcraft designs exploit exactly this. Same word, different device: a free wing is not a blown jet.",
 				},
 				{
 					kind: "prose",
 					text: "So: a wing makes the air follow its curved upper surface (boundary layer staying attached), which curves the streamlines, which sets up suction, which both lowers the pressure (Bernoulli, correctly) and turns the flow downward (momentum). When the boundary layer can no longer stay attached against the adverse pressure gradient, the flow separates — that is stall, and AeroTUI's BL panel and e^N transition model are about predicting exactly that limit.",
-				},
-				{
-					kind: "heading",
-					text: "Near-field pressures, far-field momentum — one force",
-					level: 3,
-				},
-				{
-					kind: "prose",
-					text: "It is worth seeing why the two ledgers must agree, because it is just accounting. Wrap a control volume around the wing. By Newton, the force the air exerts on the wing equals minus the force the wing exerts on the air, which — by the momentum theorem, exact for any volume — equals the net momentum flowing out of the volume plus the pressure acting on its faces. Now shrink the volume down onto the skin: the momentum-flux term vanishes (no air crosses the solid surface), leaving only ∮ p n̂ dS, the pressure ledger. Blow the volume up to the far field instead: the surface-pressure term fades while the wake's downward momentum flux grows — the momentum ledger. Same force, read on two different surfaces. Neither is 'more fundamental'; they are one equation evaluated at two radii.",
 				},
 				{
 					kind: "prose",
@@ -569,10 +569,6 @@ export const HOW_WINGS_LIFT: Module = {
 					text: "It seems to me that the theory (potential flow), developed in all possible rigor, gives, at least in several cases, a strictly vanishing resistance, a singular paradox which I leave to future Geometers to elucidate.",
 					attribution: "Jean le Rond d'Alembert, 1752 (d'Alembert's paradox)",
 					url: "https://en.wikipedia.org/wiki/D%27Alembert%27s_paradox",
-				},
-				{
-					kind: "prose",
-					text: "On the Coandă point once more: the reason a wing's flow hugs the curved upper surface is the no-slip boundary layer together with the pressure field, not a wall-jet effect. Where Coandă genuinely earns its name is a blown flap or a circulation-control wing: a real high-speed jet is ducted out over a rounded trailing edge, clings to the curve, and leaves tangentially, and that deflection multiplies the circulation — some short-takeoff and rotorcraft designs exploit exactly this. Same word, different device: a free wing is not a blown jet.",
 				},
 				{
 					kind: "xref",

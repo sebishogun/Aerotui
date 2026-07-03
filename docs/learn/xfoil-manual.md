@@ -2,7 +2,7 @@
 
 > The workhorse: panel method + viscous boundary layer, in milliseconds
 
-_intro · 12 min read_
+_intro · 6 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 

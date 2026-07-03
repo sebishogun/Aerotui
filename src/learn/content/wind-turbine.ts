@@ -15,7 +15,7 @@ export const WIND_TURBINE: Module = {
 	title: "Wind-Turbine Aerodynamics",
 	subtitle: "Rotors are rotating wings — momentum, Betz, blade-element & BEM",
 	level: "advanced",
-	minutes: 22,
+	minutes: 20,
 	sections: [
 		{
 			id: "rotor-is-a-wing",

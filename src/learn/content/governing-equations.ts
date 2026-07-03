@@ -14,7 +14,7 @@ export const GOVERNING_EQUATIONS: Module = {
 	title: "The Governing Equations",
 	subtitle: "Why flight is hard — and why every tool in this app exists",
 	level: "core",
-	minutes: 30,
+	minutes: 38,
 	sections: [
 		{
 			id: "continuum",
@@ -267,16 +267,6 @@ export const GOVERNING_EQUATIONS: Module = {
 					kind: "callout",
 					tone: "warning",
 					text: "The villain is the term (u·∇)u — momentum advected by the velocity itself. It is NONLINEAR (velocity multiplying its own gradient). That single nonlinearity is the source of turbulence, of why no general closed-form solution exists, and of the Clay Institute's $1,000,000 Navier–Stokes prize.",
-				},
-				{
-					kind: "prose",
-					text: "The material derivative that produced the inertia term is worth naming, because it appears everywhere downstream (boundary-layer marching, CFD):",
-				},
-				{
-					kind: "math",
-					display: false,
-					latex: "\\frac{D}{Dt} \\equiv \\frac{\\partial}{\\partial t} + \\mathbf{u}\\cdot\\nabla",
-					unicode: "D/Dt ≡ ∂/∂t + u·∇   (local change + change from being carried along)",
 				},
 				{ kind: "heading", text: "Continuity, unpacked: what ∇·u = 0 really says", level: 3 },
 				{

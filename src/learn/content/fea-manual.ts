@@ -16,7 +16,7 @@ export const FEA_MANUAL: Module = {
 	title: "Manual — FEA / Structures (CalculiX)",
 	subtitle: "Will the wing survive the lift? Mesh it, solve it, read the safety factor",
 	level: "advanced",
-	minutes: 12,
+	minutes: 10,
 	sections: [
 		{
 			id: "why-structures",

@@ -16,7 +16,7 @@ export const GENETIC_OPTIMIZATION: Module = {
 	title: "Genetic Optimization",
 	subtitle: "Evolve better airfoils — the GA behind AeroTUI's optimizer",
 	level: "advanced",
-	minutes: 20,
+	minutes: 11,
 	sections: [
 		{
 			id: "why-search",

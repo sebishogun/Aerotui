@@ -2,7 +2,7 @@
 
 > Whole-aircraft geometry + a vortex-lattice aero solver
 
-_intro · 9 min read_
+_intro · 3 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
