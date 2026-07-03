@@ -22,6 +22,7 @@ Sources cited across the AeroTUI Learn curriculum and manuals.
 - International Organization for Standardization, *ISO 2533:1975 — Standard Atmosphere*, ISO, 1975 — <https://en.wikipedia.org/wiki/International_Standard_Atmosphere>
 - Jerison, D. (MIT), *18.01 Single Variable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-01-single-variable-calculus-fall-2006/>
 - Jonkman, J., Butterfield, S., Musial, W. & Scott, G., *Definition of a 5-MW Reference Wind Turbine for Offshore System Development*, NREL/TP-500-38060 (public domain), 2009 — <https://www.osti.gov/biblio/947422>
+- Kulfan, B. M., *Universal Parametric Geometry Representation Method*, Journal of Aircraft 45(1), 2008
 - Manwell, J. F., McGowan, J. G. & Rogers, A. L., *Wind Energy Explained: Theory, Design and Application*, Wiley, 2009 (2nd ed.)
 - Microsoft, *Windows Subsystem for Linux (WSL) documentation*, Microsoft Learn — <https://learn.microsoft.com/windows/wsl/>
 - NASA, *OpenVSP — Open Vehicle Sketch Pad*, NASA — <https://openvsp.org/>
@@ -30,6 +31,7 @@ Sources cited across the AeroTUI Learn curriculum and manuals.
 - NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Drag Equation*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/drag-equation/>
 - NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift Equation*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/lift-equation/>
 - NASA Glenn Research Center, *Incorrect Lift Theory (equal transit time)*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/VirtualAero/BottleRocket/airplane/wrong1.html>
+- Nelson, R. C., *Flight Stability and Automatic Control*, McGraw-Hill, 1998 (2nd ed.)
 - Prandtl, L., *Über Flüssigkeitsbewegung bei sehr kleiner Reibung*, 3rd Intl. Math. Congress, Heidelberg, 1904
 - Sanderson, G. (3Blue1Brown), *Essence of Calculus & Essence of Linear Algebra (video series)*, 3blue1brown.com / YouTube — <https://www.3blue1brown.com/topics/calculus>
 - Schlichting, H. & Gersten, K., *Boundary-Layer Theory*, Springer, 2017 (9th ed.)

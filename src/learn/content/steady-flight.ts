@@ -436,7 +436,7 @@ export const STEADY_FLIGHT: Module = {
 				{
 					kind: "xref",
 					items: [
-						{ label: "Next module: The Governing Equations — where these forces come from", moduleId: "governing-equations", sectionId: "continuum" },
+						{ label: "Next module: Stability & Control — balancing the moments too", moduleId: "stability-control", sectionId: "trim-and-stability" },
 					],
 				},
 				{ kind: "citation", sources: ["anderson_fundamentals", "drela_flight", "nasa_drag"] },

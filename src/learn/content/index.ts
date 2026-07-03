@@ -11,6 +11,7 @@ import { SOURCES } from "./sources";
 import { SETUP } from "./setup";
 import { MATH_FOUNDATIONS } from "./math-foundations";
 import { STEADY_FLIGHT } from "./steady-flight";
+import { STABILITY_CONTROL } from "./stability-control";
 import { GOVERNING_EQUATIONS } from "./governing-equations";
 import { HOW_WINGS_LIFT } from "./how-wings-lift";
 import { CIRCULATION } from "./circulation";
@@ -39,6 +40,7 @@ export const COURSE: Course = {
 		MATH_FOUNDATIONS,
 		// The force balance — why we compute lift & drag at all.
 		STEADY_FLIGHT,
+		STABILITY_CONTROL,
 		// Theory track (story order: motivate, then explain lift, then deepen).
 		GOVERNING_EQUATIONS,
 		HOW_WINGS_LIFT,

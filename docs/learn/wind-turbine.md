@@ -2,7 +2,7 @@
 
 > Rotors are rotating wings — momentum, Betz, blade-element & BEM
 
-_advanced · 19 min read_
+_advanced · 23 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
@@ -404,3 +404,49 @@ Turbine airfoil families, per-station Reynolds design and the selection workflow
 - Hansen, M. O. L., *Aerodynamics of Wind Turbines*, Routledge, 2015 (3rd ed.)
 - Manwell, J. F., McGowan, J. G. & Rogers, A. L., *Wind Energy Explained: Theory, Design and Application*, Wiley, 2009 (2nd ed.)
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
+
+## Propellers: the same theory, run backward
+
+_Flip the energy flow and every equation in this module becomes propeller theory._
+
+Everything this module built transfers to propellers with one sign change: a turbine REMOVES energy from the stream (the wake is slower than the wind), a propeller ADDS it (the slipstream is faster than flight speed). The actuator disc, the blade element, the velocity triangle and the BEM iteration all carry over — the induced velocity just points the other way, and the useful output is thrust instead of shaft power.
+
+Momentum theory, rerun for a propeller: the disc accelerates the flow from the flight speed V to V + 2w far downstream, taking half the increment (w) at the disc itself — the mirror image of the turbine's U(1−a) and U(1−2a). Thrust is the momentum added, and because the disc pushes the air it works at the disc speed (V + w) while the aircraft only moves at V, the ratio is an efficiency ceiling exactly analogous to the Betz limit:
+
+$$
+T = 2\rho A (V+w)\,w,\qquad \eta_{ideal} = \frac{TV}{T(V+w)} = \frac{1}{1+w/V} = \frac{2}{1+\sqrt{1+C_T}}
+$$
+
+> T = 2ρA(V+w)·w        η_ideal = V/(V+w) = 2 / (1 + √(1+C_T)),   C_T = T/(½ρV²A)
+
+_Froude's ideal propeller efficiency. Big, lightly-loaded discs (small w for the same T) are efficient; small, heavily-loaded ones are not — the same disc-loading logic that gives helicopters huge rotors._
+
+At the blade element the velocity triangle flips too: the section still sees the rotational speed Ωr crossed with an axial flow, but now the axial component is the flight speed plus induced flow, and the lift is tilted to give a FORWARD (thrust) component while drag again subtracts. The operating point is set by the advance ratio J = V/(nD) — the propeller's tip-speed-ratio equivalent — and a fixed-pitch propeller is only 'twisted right' at one J, which is why cruise props and climb props are different props.
+
+> **✎ Problem.** A propeller of diameter D = 1.8 m produces T = 2000 N of thrust at V = 50 m/s (ρ = 1.225 kg/m³). What is its ideal (Froude) efficiency — the ceiling no blade design can beat?
+>
+> **Given:** D = 1.8 m → A = π(0.9)² = 2.545 m²; T = 2000 N; V = 50 m/s; η = 2/(1+√(1+C_T)), C_T = T/(½ρV²A)
+>
+> **Hint:** Compute the thrust loading C_T first.
+
+<details>
+<summary>Show solution</summary>
+
+½ρV²A = 0.5 × 1.225 × 2500 × 2.545 = 3898 N
+C_T = 2000 / 3898 = 0.513
+η = 2 / (1 + √1.513) = 2 / (1 + 1.230) = 0.897
+
+**Answer:** η_ideal ≈ 0.90 — the momentum-theory ceiling. A real propeller at this loading might deliver 0.80–0.85 after blade drag and swirl; if someone quotes you more than 0.90, momentum theory says they are mistaken. This is the turbine module's Betz argument, mirrored.
+</details>
+
+**See also:**
+
+- [This module — the actuator disc the propeller mirrors](wind-turbine.md#momentum-betz)
+- [This module — the blade element & velocity triangle](wind-turbine.md#blade-element)
+- [Stability & Control — where the thrust line meets the moment balance](stability-control.md#trim-and-stability)
+
+Actuator-disc (Froude) propeller theory and blade-element duality.
+
+- Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
+- Hansen, M. O. L., *Aerodynamics of Wind Turbines*, Routledge, 2015 (3rd ed.)
+- Wikipedia contributors, *Blade element momentum theory*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Blade_element_momentum_theory>
