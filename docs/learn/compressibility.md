@@ -84,7 +84,7 @@ M = V/a = 250 / 299 = 0.836
 Mach number, the speed of sound, and the incompressibility threshold.
 
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
-- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Navier-Stokes Equations*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/nseqs.html>
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Navier-Stokes Equations*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/navier-strokes-equation/>
 
 ## Isentropic relations — the bookkeeping of compressible flow
 
@@ -310,7 +310,7 @@ cos Λ = 0.72 / 0.80 = 0.90
 
 **Learn more:**
 
-- [NASA — Mach number & compressible flow](https://www.grc.nasa.gov/www/k-12/airplane/mach.html)
+- [NASA — the role of the Mach number](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/role-of-the-mach-number/)
 - [Wikipedia — Critical Mach number](https://en.wikipedia.org/wiki/Critical_Mach_number)
 - [Wikipedia — Prandtl–Glauert transformation](https://en.wikipedia.org/wiki/Prandtl%E2%80%93Glauert_transformation)
 - [Wikipedia — Supercritical airfoil](https://en.wikipedia.org/wiki/Supercritical_airfoil)
@@ -325,4 +325,4 @@ cos Λ = 0.72 / 0.80 = 0.90
 Critical Mach, transonic shocks, drag divergence, sweep, supercritical airfoils and the area rule.
 
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
-- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Drag Equation*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/drageq.html>
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Drag Equation*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/drag-equation/>

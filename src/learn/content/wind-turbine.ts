@@ -346,8 +346,7 @@ export const WIND_TURBINE: Module = {
 					items: [
 						{ label: "Betz's law — derivation & history (Wikipedia)", url: "https://en.wikipedia.org/wiki/Betz%27s_law" },
 						{ label: "Blade element momentum theory (Wikipedia)", url: "https://en.wikipedia.org/wiki/Blade_element_momentum_theory" },
-						{ label: "NREL 5-MW reference turbine (public-domain report)", url: "https://www.nrel.gov/docs/fy09osti/38060.pdf" },
-						{ label: "NREL airfoil families (S-series) — overview", url: "https://www.nrel.gov/wind/airfoils.html" },
+						{ label: "NREL 5-MW reference turbine (public-domain report, OSTI archive)", url: "https://www.osti.gov/biblio/947422" },
 					],
 				},
 				{ kind: "citation", sources: ["hansen_wt", "manwell_wind", "drela_xfoil"] },

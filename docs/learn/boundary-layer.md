@@ -137,7 +137,7 @@ $$
 _The layer grows like √x (so it's thin and grows slowly), and local friction falls like 1/√Reₓ._
 
 > [!NOTE]
-> These are the laminar baseline every real case is measured against. A turbulent layer grows faster (≈ x^0.8) and has much higher Cf (≈ 0.027/Reₓ^{1/5}) — more drag, but it resists separation (the laminar→turbulent trade-off from the transition section).
+> These are the laminar baseline every real case is measured against. A turbulent layer grows faster (≈ x^0.8) and has much higher friction (local C_f ≈ 0.0592/Reₓ^{1/5}, Schlichting's power-law correlation) — more drag, but it resists separation (the laminar→turbulent trade-off from the transition section).
 
 Now the mechanics behind that similarity ODE, because it is the archetype for every boundary-layer solver since. Introduce the stream function ψ (which satisfies continuity automatically: u = ∂ψ/∂y, v = −∂ψ/∂x) and assume the self-similar form ψ = √(νUx)·f(η) with η = y·√(U/νx); then u/U = f′(η) by construction. Substitute into the flat-plate momentum equation and every explicit x and y cancels: the partial differential equation collapses to a single ODE for f(η), subject to three boundary conditions.
 
@@ -353,5 +353,5 @@ Turbulent layers resist separation far better than laminar ones (the fuller prof
 Separation, adverse pressure gradients, and stall.
 
 - Schlichting, H. & Gersten, K., *Boundary-Layer Theory*, Springer, 2017 (9th ed.)
-- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/lift1.html>
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/what-is-lift/>
 - Drela, M., *Flight Vehicle Aerodynamics*, MIT Press, 2014

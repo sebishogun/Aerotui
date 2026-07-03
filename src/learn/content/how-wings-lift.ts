@@ -86,7 +86,7 @@ export const HOW_WINGS_LIFT: Module = {
 						{ label: "Steady Flight — the lift curve CL(α): lift comes from tilt, not path length", moduleId: "steady-flight", sectionId: "lift-curve" },
 					],
 				},
-				{ kind: "citation", sources: ["babinsky", "nasa_lift"], note: "Both Cambridge (Babinsky) and NASA explicitly debunk equal-transit-time." },
+				{ kind: "citation", sources: ["babinsky", "nasa_lift", "nasa_wrong1"], note: "Both Cambridge (Babinsky) and NASA explicitly debunk equal-transit-time; NASA's Incorrect Lift Theory page is the canonical takedown." },
 			],
 		},
 		{
@@ -589,7 +589,8 @@ export const HOW_WINGS_LIFT: Module = {
 					kind: "links",
 					items: [
 						{ label: "Babinsky — 'How do wings work?' (Cambridge, the classic paper)", url: "https://doi.org/10.1088/0031-9120/38/6/001" },
-						{ label: "NASA Glenn — Beginner's Guide to Aeronautics (Lift)", url: "https://www.grc.nasa.gov/www/k-12/airplane/lift1.html" },
+						{ label: "NASA Glenn — Beginner's Guide to Aeronautics: What is Lift?", url: "https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/what-is-lift/" },
+						{ label: "NASA Glenn — Incorrect Lift Theory (the equal-transit myth, debunked)", url: "https://www.grc.nasa.gov/www/k-12/VirtualAero/BottleRocket/airplane/wrong1.html" },
 						{ label: "MIT OCW 16.100 — Aerodynamics", url: "https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/" },
 					],
 				},

@@ -139,7 +139,7 @@ export const GENETIC_OPTIMIZATION: Module = {
 					items: [
 						"Constraints (penalised, not forbidden): min/max thickness t/c, a minimum cruise CL, a maximum (most-negative) pitching moment CM.",
 						"A failed analysis (no convergence, Cd ≤ 0) returns a large negative fitness, so non-physical designs die out immediately.",
-						"Built-in presets bundle a sensible objective+constraints+active-genes set: Cruise Efficiency, Low-Speed Climb, Minimum Drag, Glider.",
+						"Built-in presets bundle a sensible objective+constraints+active-genes set: Cruise Efficiency, Low-Speed Climb, Minimum Drag, Glider Optimization.",
 					],
 				},
 				{ kind: "citation", sources: ["drela_xfoil", "goldberg_ga"] },
@@ -204,7 +204,7 @@ export const GENETIC_OPTIMIZATION: Module = {
 					items: [
 						"Go to the Design tab (key 3) and select a base airfoil to evolve.",
 						"Press o to open the Optimization panel.",
-						"j / k — choose a preset (Cruise Efficiency · Low-Speed Climb · Minimum Drag · Glider).",
+						"j / k — choose a preset (Cruise Efficiency · Low-Speed Climb · Minimum Drag · Glider Optimization).",
 						"a — toggle Advanced, then h / l to adjust Generations and Population.",
 						"Enter — run. The panel shows the generation counter and the best L/D so far; the best-fitness history is the convergence curve.",
 					],
@@ -250,7 +250,7 @@ export const GENETIC_OPTIMIZATION: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "Genetic optimization and the wind-turbine module meet here — the user's project in miniature. Two levels of ambition:",
+					text: "Genetic optimization and the wind-turbine module meet here — a complete design project in miniature. Two levels of ambition:",
 				},
 				{
 					kind: "list",

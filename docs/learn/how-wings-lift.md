@@ -46,10 +46,11 @@ So keep the observation — top faster, lower pressure — and throw out the inv
 - [Circulation & Vorticity — the honest, quantitative 'why the top is faster'](circulation.md#what-is-circulation)
 - [Steady Flight — the lift curve CL(α): lift comes from tilt, not path length](steady-flight.md#lift-curve)
 
-Both Cambridge (Babinsky) and NASA explicitly debunk equal-transit-time.
+Both Cambridge (Babinsky) and NASA explicitly debunk equal-transit-time; NASA's Incorrect Lift Theory page is the canonical takedown.
 
-- Babinsky, H., *How do wings work?*, Physics Education 38(6), Cambridge, 2003 — <https://doi.org/10.1088/0031-9120/38/6/001>
-- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/lift1.html>
+- Babinsky, H., *How do wings work?*, Physics Education 38(6), IOP Publishing, 2003 (pp. 497–503) — <https://doi.org/10.1088/0031-9120/38/6/001>
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/what-is-lift/>
+- NASA Glenn Research Center, *Incorrect Lift Theory (equal transit time)*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/VirtualAero/BottleRocket/airplane/wrong1.html>
 
 ## When you may use Bernoulli — and when you may not
 
@@ -123,7 +124,7 @@ Bernoulli's domain of validity; rotational vs irrotational flow; Crocco's theore
 
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 - Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
-- Babinsky, H., *How do wings work?*, Physics Education 38(6), Cambridge, 2003 — <https://doi.org/10.1088/0031-9120/38/6/001>
+- Babinsky, H., *How do wings work?*, Physics Education 38(6), IOP Publishing, 2003 (pp. 497–503) — <https://doi.org/10.1088/0031-9120/38/6/001>
 
 ## The Cambridge way: streamline curvature + circulation
 
@@ -226,7 +227,7 @@ Notice what the theory pointedly does NOT tell us: frictionless mathematics perm
 
 Streamline curvature; circulation and the Kutta–Joukowski theorem.
 
-- Babinsky, H., *How do wings work?*, Physics Education 38(6), Cambridge, 2003 — <https://doi.org/10.1088/0031-9120/38/6/001>
+- Babinsky, H., *How do wings work?*, Physics Education 38(6), IOP Publishing, 2003 (pp. 497–503) — <https://doi.org/10.1088/0031-9120/38/6/001>
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 
 ## Which circulation? Viscosity and the Kutta condition pick it
@@ -349,7 +350,7 @@ That tilt is small: w/U∞ ≈ 1.56/55 ≈ 0.028, i.e. the flow leaves angled do
 
 Flow-turning / momentum view of lift and downwash.
 
-- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/lift1.html>
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/what-is-lift/>
 - Drela, M., *Flight Vehicle Aerodynamics*, MIT Press, 2014
 
 ## Angle of attack, camber & stagnation points
@@ -415,7 +416,7 @@ Symmetric: effective angle = 5° = 0.08727 rad;  Cl = 2π · 0.08727 ≈ 0.55.
 Angle of attack, camber, the zero-lift angle, and the thin-airfoil lift slope 2π.
 
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
-- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift Equation*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/lifteq.html>
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift Equation*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/lift-equation/>
 - Drela, M. & Darmofal, D., *16.100 Aerodynamics (lecture notes)*, MIT OpenCourseWare (CC BY-NC-SA 4.0), 2005 — <https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/>
 
 ## They're the same physics (and where Coandă fits)
@@ -463,12 +464,13 @@ On the Coandă point once more: the reason a wing's flow hugs the curved upper s
 **Learn more:**
 
 - [Babinsky — 'How do wings work?' (Cambridge, the classic paper)](https://doi.org/10.1088/0031-9120/38/6/001)
-- [NASA Glenn — Beginner's Guide to Aeronautics (Lift)](https://www.grc.nasa.gov/www/k-12/airplane/lift1.html)
+- [NASA Glenn — Beginner's Guide to Aeronautics: What is Lift?](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/what-is-lift/)
+- [NASA Glenn — Incorrect Lift Theory (the equal-transit myth, debunked)](https://www.grc.nasa.gov/www/k-12/VirtualAero/BottleRocket/airplane/wrong1.html)
 - [MIT OCW 16.100 — Aerodynamics](https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/)
 
 Equivalence of the pressure and momentum accounts; d'Alembert's paradox and the essential role of viscosity; correct scope of the Coandă effect.
 
-- Babinsky, H., *How do wings work?*, Physics Education 38(6), Cambridge, 2003 — <https://doi.org/10.1088/0031-9120/38/6/001>
-- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/lift1.html>
+- Babinsky, H., *How do wings work?*, Physics Education 38(6), IOP Publishing, 2003 (pp. 497–503) — <https://doi.org/10.1088/0031-9120/38/6/001>
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/what-is-lift/>
 - Schlichting, H. & Gersten, K., *Boundary-Layer Theory*, Springer, 2017 (9th ed.)
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)

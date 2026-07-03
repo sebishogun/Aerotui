@@ -451,7 +451,7 @@ _The thermodynamic closure. Without it the fluid equations have more unknowns th
 Conservation of energy for a fluid, Fourier conduction, dissipation, and thermodynamic closure.
 
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
-- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007
+- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007 (2nd ed.)
 - Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
 
 **See also:**
@@ -621,7 +621,7 @@ We have the exact equations. We almost never solve them exactly — and it is wo
 > In practice, these equations are too difficult to solve analytically.
 >
 > — NASA Glenn Research Center, Beginner's Guide to Aeronautics — Navier-Stokes Equations  
-> <https://www.grc.nasa.gov/www/k-12/airplane/nseqs.html>
+> <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/navier-strokes-equation/>
 
 > Understanding the Navier–Stokes equations is considered to be the first step to understanding the elusive phenomenon of turbulence.
 >
@@ -684,7 +684,7 @@ _The approximation ladder. AeroTUI lets you stand on any rung and feel the speed
 
 **Learn more:**
 
-- [NASA — Navier-Stokes Equations](https://www.grc.nasa.gov/www/k-12/airplane/nseqs.html) — the equations, plainly
+- [NASA — Navier-Stokes Equations](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/navier-strokes-equation/) — the equations, plainly
 - [Clay Institute — Navier–Stokes existence & smoothness](https://en.wikipedia.org/wiki/Navier%E2%80%93Stokes_existence_and_smoothness) — the $1M open problem
 - [Wikipedia — Direct numerical simulation](https://en.wikipedia.org/wiki/Direct_numerical_simulation) — why DNS is infeasible
 - [MIT OCW 16.100 Aerodynamics](https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/) — full free course (panel methods, BL, lifting line)
@@ -697,7 +697,7 @@ _The approximation ladder. AeroTUI lets you stand on any rung and feel the speed
 
 The approximation hierarchy from molecular dynamics down to ML surrogates.
 
-- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Navier-Stokes Equations*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/airplane/nseqs.html>
+- NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Navier-Stokes Equations*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/navier-strokes-equation/>
 - Wikipedia contributors, *Navier–Stokes existence and smoothness*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Navier%E2%80%93Stokes_existence_and_smoothness>
 - Wikipedia contributors, *Direct numerical simulation*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Direct_numerical_simulation>
 - Prandtl, L., *Über Flüssigkeitsbewegung bei sehr kleiner Reibung*, 3rd Intl. Math. Congress, Heidelberg, 1904

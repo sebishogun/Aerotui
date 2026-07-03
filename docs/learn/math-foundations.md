@@ -402,7 +402,7 @@ $$
 - [Circulation & Vorticity — the quantitative version](circulation.md#what-is-circulation)
 
 - Wikipedia contributors, *Curvature*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Curvature>
-- Babinsky, H., *How do wings work?*, Physics Education 38(6), Cambridge, 2003 — <https://doi.org/10.1088/0031-9120/38/6/001>
+- Babinsky, H., *How do wings work?*, Physics Education 38(6), IOP Publishing, 2003 (pp. 497–503) — <https://doi.org/10.1088/0031-9120/38/6/001>
 - Auroux, D. (MIT), *18.02 Multivariable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-02-multivariable-calculus-fall-2007/>
 
 ## Critical points & saddle points

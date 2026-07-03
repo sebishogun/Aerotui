@@ -109,7 +109,7 @@ _Objectives: maximise L/D at a target CL · minimise Cd · maximise CLmax · max
 
 - Constraints (penalised, not forbidden): min/max thickness t/c, a minimum cruise CL, a maximum (most-negative) pitching moment CM.
 - A failed analysis (no convergence, Cd ≤ 0) returns a large negative fitness, so non-physical designs die out immediately.
-- Built-in presets bundle a sensible objective+constraints+active-genes set: Cruise Efficiency, Low-Speed Climb, Minimum Drag, Glider.
+- Built-in presets bundle a sensible objective+constraints+active-genes set: Cruise Efficiency, Low-Speed Climb, Minimum Drag, Glider Optimization.
 
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
 - Goldberg, D. E., *Genetic Algorithms in Search, Optimization, and Machine Learning*, Addison-Wesley, 1989
@@ -155,7 +155,7 @@ The optimizer lives in the Design tab. Pick a base airfoil, open the optimizatio
 
 1. Go to the Design tab (key 3) and select a base airfoil to evolve.
 2. Press o to open the Optimization panel.
-3. j / k — choose a preset (Cruise Efficiency · Low-Speed Climb · Minimum Drag · Glider).
+3. j / k — choose a preset (Cruise Efficiency · Low-Speed Climb · Minimum Drag · Glider Optimization).
 4. a — toggle Advanced, then h / l to adjust Generations and Population.
 5. Enter — run. The panel shows the generation counter and the best L/D so far; the best-fitness history is the convergence curve.
 
@@ -195,7 +195,7 @@ _Optimization panel keys._
 
 _Evolve each section for L/D, or wrap BEM as the fitness to evolve the whole blade._
 
-Genetic optimization and the wind-turbine module meet here — the user's project in miniature. Two levels of ambition:
+Genetic optimization and the wind-turbine module meet here — a complete design project in miniature. Two levels of ambition:
 
 1. Section-level (do it today in AeroTUI): for each blade station, evolve the airfoil for maximum L/D at THAT station's Reynolds number using the Cruise/Glider preset. Better sections → less drag stealing torque → higher rotor Cp.
 2. Blade-level (research frontier): make the fitness function a full BEM rotor solve (the loop from the Wind-Turbine module) wrapped around the section polars, with the genome being the chord and twist distributions plus the section choices. Maximise annual energy capture (or Cp at the design tip-speed ratio).

@@ -34,8 +34,8 @@ export const CFD_THEORY: Module = {
 				},
 				{
 					kind: "quote",
-					text: "Big whorls have little whorls that feed on their velocity, and little whorls have lesser whorls and so on to viscosity.",
-					attribution: "Lewis Fry Richardson, 1922 (after Jonathan Swift)",
+					text: "Big whirls have little whirls that feed on their velocity, and little whirls have lesser whirls and so on to viscosity — in the molecular sense.",
+					attribution: "Lewis Fry Richardson, Weather Prediction by Numerical Process (1922), p. 66 (after Jonathan Swift)",
 					url: "https://en.wikipedia.org/wiki/Energy_cascade",
 				},
 				{
