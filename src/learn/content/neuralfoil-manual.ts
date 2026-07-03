@@ -28,7 +28,7 @@ export const NEURALFOIL_MANUAL: Module = {
 				{
 					kind: "list",
 					items: [
-						"Where it shines: instant feedback, sweeping thousands of shapes, and OPTIMISATION — because it's smooth and differentiable, gradient-based and evolutionary optimisers love it.",
+						"Where it shines: instant feedback, sweeping thousands of shapes, and optimization — because it's smooth and differentiable, gradient-based and evolutionary optimizers love it.",
 						"Where XFOIL is better: the exact viscous detail (separation bubbles, off-design transition) and conditions far outside the training set.",
 						"Honesty: it's an APPROXIMATION of XFOIL, which is itself an approximation. See the approximation ladder in 'The Governing Equations'.",
 					],
@@ -66,7 +66,7 @@ export const NEURALFOIL_MANUAL: Module = {
 				{
 					kind: "callout",
 					tone: "tip",
-					text: "Feel the speed/fidelity trade: analyse the same airfoil with n (NeuralFoil, ~1 ms) and x (XFOIL, ~100 ms) and compare. They should nearly agree — where they don't is exactly the viscous detail the net smooths over.",
+					text: "Feel the speed/fidelity trade: analyze the same airfoil with n (NeuralFoil, ~1 ms) and x (XFOIL, ~100 ms) and compare. They should nearly agree — where they don't is exactly the viscous detail the net smooths over.",
 				},
 				{
 					kind: "links",

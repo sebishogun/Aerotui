@@ -25,7 +25,7 @@ export const COMPRESSIBILITY: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "Everything in the earlier modules quietly assumed the density ρ is constant. That is an excellent approximation at low speed — but air IS a gas, and gases are springy: squeeze them and they get denser. As an airfoil moves faster, the pressure changes it creates around itself grow (remember dynamic pressure scales as V²), and once those pressure changes are a noticeable fraction of the ambient pressure, they squeeze the air enough to change its density too. When that happens the flow is COMPRESSIBLE, and several things you took for granted stop being true.",
+					text: "Everything in the earlier modules quietly assumed the density ρ is constant. That is an excellent approximation at low speed — but air is a gas, and gases are springy: squeeze them and they get denser. As an airfoil moves faster, the pressure changes it creates around itself grow (remember dynamic pressure scales as V²), and once those pressure changes are a noticeable fraction of the ambient pressure, they squeeze the air enough to change its density too. When that happens the flow is COMPRESSIBLE, and several things you took for granted stop being true.",
 				},
 				{
 					kind: "prose",
@@ -40,7 +40,7 @@ export const COMPRESSIBILITY: Module = {
 				},
 				{
 					kind: "prose",
-					text: "Why the speed of sound depends on temperature: sound is passed molecule-to-molecule by collisions, and temperature IS molecular speed. Hotter air → faster molecules → disturbances relayed faster. This is why a is lower high up where it is cold (≈295 m/s at cruise altitude vs ≈340 m/s at sea level), so the SAME true airspeed is a higher Mach number up high — one reason airliners are Mach-limited in the cruise, not speed-limited.",
+					text: "Why the speed of sound depends on temperature: sound is passed molecule-to-molecule by collisions, and temperature is molecular speed. Hotter air → faster molecules → disturbances relayed faster. This is why a is lower high up where it is cold (≈295 m/s at cruise altitude vs ≈340 m/s at sea level), so the same true airspeed is a higher Mach number up high — one reason airliners are Mach-limited in the cruise, not speed-limited.",
 				},
 				{
 					kind: "prose",
@@ -228,7 +228,7 @@ export const COMPRESSIBILITY: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "The critical Mach number Mcrit is the free-stream Mach at which the flow FIRST goes sonic somewhere on the airfoil — always at the suction peak, where the flow is fastest. It is the frontier between honest subsonic flow and the transonic trouble that follows, and it is a property of the airfoil shape AND its angle of attack. Here is the exact construction AeroTUI carries out.",
+					text: "The critical Mach number Mcrit is the free-stream Mach at which the flow first goes sonic somewhere on the airfoil — always at the suction peak, where the flow is fastest. It is the frontier between honest subsonic flow and the transonic trouble that follows, and it is a property of the airfoil shape and its angle of attack. Here is the exact construction AeroTUI carries out.",
 				},
 				{
 					kind: "prose",
@@ -255,7 +255,7 @@ export const COMPRESSIBILITY: Module = {
 				{
 					kind: "callout",
 					tone: "insight",
-					text: "This is precisely what :crit / the CPmin view does: it reads the suction peak from the Cp distribution, then intersects the correction curve with Cp*(M) to report Mcrit. A deeper suction peak (thicker airfoil, or higher angle of attack) → more-negative Cp,0 → the curves cross sooner → LOWER Mcrit. That is why fast aircraft use thin airfoils and cruise at low CL: both keep the suction peak shallow and push Mcrit up.",
+					text: "This is precisely what :crit / the CPmin view does: it reads the suction peak from the Cp distribution, then intersects the correction curve with Cp*(M) to report Mcrit. A deeper suction peak (thicker airfoil, or higher angle of attack) → more-negative Cp,0 → the curves cross sooner → lower Mcrit. That is why fast aircraft use thin airfoils and cruise at low CL: both keep the suction peak shallow and push Mcrit up.",
 				},
 				{
 					kind: "problem",
@@ -307,7 +307,7 @@ export const COMPRESSIBILITY: Module = {
 						"   ____-‾‾                                   ‾‾‾----___",
 						"  ( airfoil )                                          ",
 						"   ‾‾‾----_______________________________________----‾‾‾",
-						"  free stream subsonic, but a supersonic pocket forms over the top",
+						"  free stream subsonic; a supersonic pocket forms on top",
 					].join("\n"),
 					caption: "Schematic: above Mcrit a supersonic (M>1) pocket sits over the airfoil, bounded by the sonic line and closed by a shock — the onset of wave drag.",
 				},
@@ -330,7 +330,7 @@ export const COMPRESSIBILITY: Module = {
 					items: [
 						"SWEEP the wing. Only the velocity component NORMAL to the leading edge drives the airfoil physics, and that component is V·cos Λ. Sweeping the wing back by Λ means the wing 'feels' a lower effective Mach (M·cos Λ), so shocks and drag divergence are delayed to a higher flight Mach. (Cost: less lift per unit area, structural/aeroelastic complications, spanwise flow.)",
 						"SUPERCRITICAL airfoils (Whitcomb). Flatten the upper surface so the supersonic pocket is weak and spread out, ending in a gentle shock far aft; recover the lost lift with aft camber underneath. Same thickness, much higher Mdd — the reason modern jets can be both thick (roomy, light spars) and fast. The image above contrasts this shape (2) with a conventional one (1).",
-						"The AREA RULE (Whitcomb again). Transonic wave drag depends on how the WHOLE aircraft's cross-sectional area varies along its length; a smooth distribution minimises it. Pinching the fuselage where the wing adds area (the 'coke-bottle' or 'wasp waist') can cut transonic drag dramatically — the fix that made early supersonic fighters actually go supersonic.",
+						"The AREA rule (Whitcomb again). Transonic wave drag depends on how the whole aircraft's cross-sectional area varies along its length; a smooth distribution minimises it. Pinching the fuselage where the wing adds area (the 'coke-bottle' or 'wasp waist') can cut transonic drag dramatically — the fix that made early supersonic fighters actually go supersonic.",
 					],
 				},
 				{
@@ -346,7 +346,7 @@ export const COMPRESSIBILITY: Module = {
 				{
 					kind: "problem",
 					prompt:
-						"A wing has a drag-divergence Mach number Mdd = 0.72 when unswept. Roughly what sweep angle Λ would let it cruise at M∞ = 0.80 with the same normal-Mach (i.e. the same shock behaviour it had at 0.72)?",
+						"A wing has a drag-divergence Mach number Mdd = 0.72 when unswept. Roughly what sweep angle Λ would let it cruise at M∞ = 0.80 with the same normal-Mach (i.e. the same shock behavior it had at 0.72)?",
 					given: ["Unswept Mdd = 0.72", "Desired cruise M∞ = 0.80", "Simple-sweep rule: effective Mach = M∞ cos Λ"],
 					hint: "Set M∞ cos Λ = 0.72 and solve for Λ.",
 					working: [

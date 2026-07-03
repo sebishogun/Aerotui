@@ -19,7 +19,7 @@ _The vocabulary used throughout this module — chord, camber line, leading/trai
 The popular story says: the upper surface is longer, so air over the top must travel faster to 'meet up' with the air underneath at the trailing edge; faster air → lower pressure (Bernoulli) → lift. Two of those clauses are simply false.
 
 1. There is no rule that the two halves must meet. Particles that split at the leading edge never have to rejoin — and they don't.
-2. Measured and computed flows show the top air arrives at the trailing edge MUCH sooner than the bottom air, not at the same time. The speed-up is real and large; the reason given is invented.
+2. Measured and computed flows show the top air arrives at the trailing edge much sooner than the bottom air, not at the same time. The speed-up is real and large; the reason given is invented.
 3. Flat plates and symmetric airfoils — equal path lengths — make plenty of lift at angle of attack. Length has nothing to do with it.
 
 > [!WARNING]
@@ -27,19 +27,19 @@ The popular story says: the upper surface is longer, so air over the top must tr
 
 Why does this story survive? It is short, it name-drops a real principle (Bernoulli), and it lands on the right answer — the top of the airfoil really is lower pressure. Being right about the destination hides the fact that the route is nonsense. Textbooks copy it from one another, and it feels satisfying because it seems to hand you a MECHANISM for the speed-up. But a made-up mechanism that happens to point the right way is still a misconception, and it makes wrong predictions the moment you lean on it.
 
-You can even show the myth predicts the wrong NUMBER, not merely the wrong reason. A typical airfoil's upper surface is only a few percent longer than its lower surface. If the two flows really had to cover those unequal paths in equal time, the top would be only a few percent faster — and Bernoulli would then give a suction far too small to hold an aircraft up, short by a large factor. The measured and computed speed-up over the top is far larger than the length ratio, precisely because nothing forces equal transit: the upper-surface air reaches the trailing edge well AHEAD of the lower-surface air.
+You can even show the myth predicts the wrong number, not merely the wrong reason. A typical airfoil's upper surface is only a few percent longer than its lower surface. If the two flows really had to cover those unequal paths in equal time, the top would be only a few percent faster — and Bernoulli would then give a suction far too small to hold an aircraft up, short by a large factor. The measured and computed speed-up over the top is far larger than the length ratio, precisely because nothing forces equal transit: the upper-surface air reaches the trailing edge well ahead of the lower-surface air.
 
 > [!NOTE]
-> Even Einstein got lift wrong. In 1916 he proposed a humped 'cat's-back' aerofoil reasoned from a naive thickness-and-Bernoulli argument; built and flight-tested, it was a poor wing, and he later called the episode a folly. Getting lift right needed circulation theory (Lanchester, Kutta, Joukowski) and the boundary layer (Prandtl) — not a path-length story.
+> Even Einstein got lift wrong. In 1916 he proposed a humped 'cat's-back' airfoil reasoned from a naive thickness-and-Bernoulli argument; built and flight-tested, it was a poor wing, and he later called the episode a folly. Getting lift right needed circulation theory (Lanchester, Kutta, Joukowski) and the boundary layer (Prandtl) — not a path-length story.
 
-Einstein's 1916 aerofoil episode and the pre-circulation confusion over lift (Anderson, A History of Aerodynamics).
+Einstein's 1916 airfoil episode and the pre-circulation confusion over lift (Anderson, A History of Aerodynamics).
 
 - Anderson, J. D., *A History of Aerodynamics*, Cambridge University Press, 1997
 
 > [!IMPORTANT]
 > See it in AeroTUI: a flat plate and a symmetric NACA 0012 have IDENTICAL upper and lower path lengths, yet `aerotui analyze 'NACA 0012' -a 6` returns a healthy positive CL. Equal path length, plenty of lift — the length argument is dead on arrival. What made the lift was the tilt (angle of attack), not any difference in distance.
 
-So keep the observation — top faster, lower pressure — and throw out the invented reason for it. The rest of this module supplies the REAL reasons, three of them, all mutually consistent: pressure gradients across curved streamlines, a net circulation the wing carries, and the downward turning of the air. First, though, we pin down exactly when Bernoulli is even allowed to be used.
+So keep the observation — top faster, lower pressure — and throw out the invented reason for it. The rest of this module supplies the real reasons, three of them, all mutually consistent: pressure gradients across curved streamlines, a net circulation the wing carries, and the downward turning of the air. First, though, we pin down exactly when Bernoulli is even allowed to be used.
 
 **See also:**
 
@@ -54,9 +54,9 @@ Both Cambridge (Babinsky) and NASA explicitly debunk equal-transit-time; NASA's 
 
 ## When you may use Bernoulli — and when you may not
 
-_Bernoulli holds ALONG a streamline; comparing ACROSS streamlines is only legal in irrotational flow._
+_Bernoulli holds along a streamline; comparing across streamlines is only legal in irrotational flow._
 
-The myth misuses Bernoulli, so before we rebuild the explanation we have to be precise about what Bernoulli actually licenses. For steady, inviscid, incompressible flow, Bernoulli's equation says a particular sum is constant — but only as you move ALONG a single streamline:
+The myth misuses Bernoulli, so before we rebuild the explanation we have to be precise about what Bernoulli actually licenses. For steady, inviscid, incompressible flow, Bernoulli's equation says a particular sum is constant — but only as you move along a single streamline:
 
 $$
 p + \tfrac{1}{2}\rho V^2 + \rho g z = H \quad\text{(constant along one streamline)}
@@ -64,7 +64,7 @@ $$
 
 > p + ½ρV² + ρgz = H   (constant ALONG a streamline)
 
-The subtlety that wrecks naïve lift arguments: the constant H can be DIFFERENT on different streamlines. To compare the pressure on a streamline over the top with one underneath — i.e. to use Bernoulli ACROSS streamlines — you need H to be the same everywhere. That is true only when the flow is irrotational, ∇×u = 0.
+The subtlety that wrecks naïve lift arguments: the constant H can be different on different streamlines. To compare the pressure on a streamline over the top with one underneath — i.e. to use Bernoulli across streamlines — you need H to be the same everywhere. That is true only when the flow is irrotational, ∇×u = 0.
 
 ![Bernoulli is always valid along a streamline; across streamlines only if irrotational.](diagrams/bernoulli.png)
 
@@ -83,9 +83,9 @@ _Bernoulli is always valid along a streamline; across streamlines only if irrota
 </details>
 
 > [!IMPORTANT]
-> This is exactly why circulation theory is allowed to invoke Bernoulli. The OUTER flow that a panel method solves is modelled as irrotational (∇×u = 0), so one Bernoulli constant covers the whole field and surface speed ⇄ surface pressure everywhere. The catch is real but lives elsewhere — see below.
+> This is exactly why circulation theory is allowed to invoke Bernoulli. The outer flow that a panel method solves is modeled as irrotational (∇×u = 0), so one Bernoulli constant covers the whole field and surface speed ⇄ surface pressure everywhere. The catch is real but lives elsewhere — see below.
 
-Where does it break? Inside the boundary layer the flow is strongly rotational (viscosity generates vorticity), so you may NOT carry one Bernoulli constant across it. Crocco's theorem makes the link explicit — gradients of total enthalpy and entropy are tied to vorticity:
+Where does it break? Inside the boundary layer the flow is strongly rotational (viscosity generates vorticity), so you may not carry one Bernoulli constant across it. Crocco's theorem makes the link explicit — gradients of total enthalpy and entropy are tied to vorticity:
 
 $$
 \nabla H_0 = T\,\nabla s + \mathbf{u}\times\boldsymbol{\omega}
@@ -98,7 +98,7 @@ $$
 
 A vocabulary check, because every statement here hinges on it. A STREAMLINE is a curve that is everywhere tangent to the velocity — the path you would trace by drifting with the flow, or the line a thin streak of smoke draws in steady conditions. 'Along a streamline' means moving downstream with the fluid; 'across streamlines' means stepping sideways to the neighbouring streak. Bernoulli's constant H is bolted to a single streamline; whether you may carry it sideways is the whole question.
 
-'Irrotational' (∇×u = 0) has a hands-on meaning too: drop an imaginary tiny paddle-wheel into the flow and it is carried along and stretched, but it does NOT spin about its own centre. A flow can be curved, fast and accelerating and still be irrotational — curvature is not spin. Vorticity ω = ∇×u is that local spin, and in aerodynamics it is manufactured almost entirely at solid walls by viscosity and then trapped in the thin boundary layer and the wake. Everywhere else the flow is, to excellent approximation, irrotational — which is exactly the licence Bernoulli needs to tie surface speed to surface pressure across the whole outer field at once.
+'Irrotational' (∇×u = 0) has a hands-on meaning too: drop an imaginary tiny paddle-wheel into the flow and it is carried along and stretched, but it does not spin about its own center. A flow can be curved, fast and accelerating and still be irrotational — curvature is not spin. Vorticity ω = ∇×u is that local spin, and in aerodynamics it is manufactured almost entirely at solid walls by viscosity and then trapped in the thin boundary layer and the wake. Everywhere else the flow is, to excellent approximation, irrotational — which is exactly the license Bernoulli needs to tie surface speed to surface pressure across the whole outer field at once.
 
 In that irrotational outer flow, Bernoulli is most useful written as the pressure COEFFICIENT. Applying p + ½ρV² = p∞ + ½ρU∞² along a streamline that arrives from far upstream, and rearranging, gives a clean, dimensionless link between local speed and local pressure:
 
@@ -130,9 +130,9 @@ Bernoulli's domain of validity; rotational vs irrotational flow; Crocco's theore
 
 _Curved streamlines demand pressure gradients; circulation sets the strength._
 
-Babinsky's framing (Cambridge) starts from a fact you can derive from Newton's law for a fluid: if a streamline is curved, there MUST be a pressure gradient across it, with pressure rising as you move away from the centre of curvature. The fluid needs a net force to turn, and pressure supplies it.
+Babinsky's framing (Cambridge) starts from a fact you can derive from Newton's law for a fluid: if a streamline is curved, there must be a pressure gradient across it, with pressure rising as you move away from the center of curvature. The fluid needs a net force to turn, and pressure supplies it.
 
-Where does that relation come from? Newton's second law, applied to a fluid parcel riding a curved streamline. A parcel moving at speed V on a path of radius of curvature R has a centripetal acceleration V²/R directed toward the centre of the curve; something must supply the inward force that bends its path. In an inviscid flow the only candidate is a pressure difference across the parcel. Balance the net pressure force on a thin parcel (thickness dn measured across the streamlines, face area dA) against its mass times that acceleration:
+Where does that relation come from? Newton's second law, applied to a fluid parcel riding a curved streamline. A parcel moving at speed V on a path of radius of curvature R has a centripetal acceleration V²/R directed toward the center of the curve; something must supply the inward force that bends its path. In an inviscid flow the only candidate is a pressure difference across the parcel. Balance the net pressure force on a thin parcel (thickness dn measured across the streamlines, face area dA) against its mass times that acceleration:
 
 $$
 \frac{\partial p}{\partial n}\,(dn\,dA) \;=\; (\rho\,dn\,dA)\,\frac{V^2}{R}
@@ -140,9 +140,9 @@ $$
 
 > (∂p/∂n)·(dn dA)  =  (ρ dn dA)·V²/R      (net pressure force = mass × centripetal accel)
 
-_Force balance across a fluid parcel on a curved streamline; n points away from the centre of curvature._
+_Force balance across a fluid parcel on a curved streamline; n points away from the center of curvature._
 
-The common volume dn·dA cancels, the parcel's own size drops out, and what is left is purely local — the streamline-curvature relation below. Read it as cause and effect: a tight turn (small R) DEMANDS a strong cross-stream pressure gradient; and conversely, wherever you SEE curved streamlines you know a pressure gradient is present, pointing away from the centre of the turn.
+The common volume dn·dA cancels, the parcel's own size drops out, and what is left is purely local — the streamline-curvature relation below. Read it as cause and effect: a tight turn (small R) demands a strong cross-stream pressure gradient; and conversely, wherever you see curved streamlines you know a pressure gradient is present, pointing away from the center of the turn.
 
 $$
 \frac{\partial p}{\partial n} = \rho \frac{V^2}{R}
@@ -150,9 +150,9 @@ $$
 
 > ∂p/∂n = ρ V² / R    (pressure rises moving outward across a streamline of radius R)
 
-_Streamline-curvature relation. n points away from the centre of curvature._
+_Streamline-curvature relation. n points away from the center of curvature._
 
-Over the top of a wing the streamlines bow upward (convex), curving around the surface. Move from the surface outward toward the far field, where pressure is atmospheric — pressure INCREASES outward, so at the surface it must be BELOW atmospheric: suction. Under the wing the curvature and gradient run the other way: higher pressure. Integrate the pressure difference over the area and you have lift. No path-length argument anywhere.
+Over the top of a wing the streamlines bow upward (convex), curving around the surface. Move from the surface outward toward the far field, where pressure is atmospheric — pressure INCREASES outward, so at the surface it must be below atmospheric: suction. Under the wing the curvature and gradient run the other way: higher pressure. Integrate the pressure difference over the area and you have lift. No path-length argument anywhere.
 
 ![Curved streamlines ⇒ pressure gradients ⇒ suction on top, higher pressure below ⇒ lift. Tighter spacing over the top = faster flow = lower pressure (Bernoulli, used correctly because the outer flow is irrotational).](diagrams/streamlines.png)
 
@@ -162,18 +162,17 @@ _Curved streamlines ⇒ pressure gradients ⇒ suction on top, higher pressure b
 <summary>ASCII version</summary>
 
 ```text
-   TOP: streamlines bunch up  ->  flow SPEEDS UP  ->  pressure DROPS (suction)
-   ----------------------------------------------------------------->
-   -----------____                                  ____------------>
-   U_inf  __--    --__         _______         __--    --__      ^
-   ---->  /           --______/       \______--           \     | LIFT
-   .....o(           <    a i r f o i l    >           )....     |
-   ---->  \           __------\_______/------__           /     v
-   -----------____--                       --____------------>
-   ----------------------------------------------------------------->
-   BOTTOM: streamlines spread out  ->  flow SLOWS  ->  pressure RISES
+  TOP: streamlines bunch -> flow speeds up -> pressure drops
+  --------------------------------------------------------->
+  --------____                             ____------------>
+  U_inf  /    --____    _________    ____--    \        ^
+  ....o(      <   a i r f o i l  >              )....   |LIFT
+  ---->  \     --____ \_________/ ____--        /       v
+  --------____                             ____------------>
+  --------------------------------------------------------->
+  BOTTOM: streamlines spread -> flow slows -> pressure rises
 
-   o = stagnation point (flow splits)    net push (high below - low above) = LIFT ^
+  o = stagnation point    net push (high below - low above)
 ```
 </details>
 
@@ -194,9 +193,9 @@ $$
 The sharp trailing edge fixes how much circulation develops (the Kutta condition: the flow leaves the trailing edge smoothly, not whipping around it). That is precisely what a panel method like XFOIL imposes to compute lift.
 
 > [!TIP]
-> See it in AeroTUI: fetch the Cp distribution (press c) and look at the upper-surface suction peak — that negative Cp IS the streamline-curvature suction. CPmin and the critical Mach (:crit) come straight from it.
+> See it in AeroTUI: fetch the Cp distribution (press c) and look at the upper-surface suction peak — that negative Cp is the streamline-curvature suction. CPmin and the critical Mach (:crit) come straight from it.
 
-Read the Kutta–Joukowski result L' = ρ∞ U∞ Γ as an exact exchange rate between swirl and lift: every unit of circulation the wing carries is worth ρ∞U∞ newtons of lift per metre of span. Γ is a signed quantity — a clockwise bound circulation (faster over the top, slower underneath) gives upward lift — with units of m²/s (a velocity times a length: speed around the loop times the loop's size). And it is remarkably indifferent to detail: L' depends only on the TOTAL Γ, not on how the airfoil produced it, which is why a thin cambered plate and a fat modern section carrying the same Γ make the same lift.
+Read the Kutta–Joukowski result L' = ρ∞ U∞ Γ as an exact exchange rate between swirl and lift: every unit of circulation the wing carries is worth ρ∞U∞ newtons of lift per meter of span. Γ is a signed quantity — a clockwise bound circulation (faster over the top, slower underneath) gives upward lift — with units of m²/s (a velocity times a length: speed around the loop times the loop's size). And it is remarkably indifferent to detail: L' depends only on the TOTAL Γ, not on how the airfoil produced it, which is why a thin cambered plate and a fat modern section carrying the same Γ make the same lift.
 
 > **✎ Problem.** A wing section flies at U∞ = 50 m/s through air of density ρ = 1.2 kg/m³. Its chord is c = 1.5 m and it is operating at a section lift coefficient Cl = 0.5. Find (a) the lift per unit span L' and (b) the circulation Γ the section must be carrying.
 >
@@ -215,10 +214,10 @@ Cross-check via the collapsed form: Γ = ½ U∞ c Cl = ½·50·1.5·0.5 = 18.75
 **Answer:** L' ≈ 1125 N/m and Γ ≈ 18.75 m²/s. Lift and circulation are locked together by L' = ρU∞Γ; fixing either fixes the other.
 </details>
 
-Notice what the theory pointedly does NOT tell us: frictionless mathematics permits ANY value of Γ for the same airfoil at the same angle of attack — including Γ = 0, i.e. no lift at all. Something in the real world must select one particular value. That tie-breaker — the sharp trailing edge and a whisper of viscosity — is the subject of the next section.
+Notice what the theory pointedly does not tell us: frictionless mathematics permits any value of Γ for the same airfoil at the same angle of attack — including Γ = 0, i.e. no lift at all. Something in the real world must select one particular value. That tie-breaker — the sharp trailing edge and a whisper of viscosity — is the subject of the next section.
 
 > [!IMPORTANT]
-> In AeroTUI: XFOIL is a panel method — it lays a sheet of little vortices along the surface, and solving the flow IS solving for the distribution of circulation that satisfies the wall and the trailing-edge condition. Sum that vortex strength and you have Γ; multiply by ρU∞ and you have the CL it reports. The Cp curve (c) and the CL are two faces of one computed circulation.
+> In AeroTUI: XFOIL is a panel method — it lays a sheet of little vortices along the surface, and solving the flow is solving for the distribution of circulation that satisfies the wall and the trailing-edge condition. Sum that vortex strength and you have Γ; multiply by ρU∞ and you have the CL it reports. The Cp curve (c) and the CL are two faces of one computed circulation.
 
 **See also:**
 
@@ -234,12 +233,12 @@ Streamline curvature; circulation and the Kutta–Joukowski theorem.
 
 _Inviscid theory allows any Γ; the sharp trailing edge plus a whisper of viscosity select the one that makes the flow leave smoothly._
 
-We have hit a genuine gap in the ideal-flow story. For one airfoil at one angle of attack, frictionless theory does not return a single answer — it returns a whole family, each member with a different circulation Γ and therefore a different lift, ranging from strong lift, through zero lift, to negative lift. The equations are equally content with all of them. Real wings are not: place a given airfoil at a given angle in a wind tunnel and you measure ONE repeatable lift. So the rule that selects Γ is simply missing from the inviscid equations, and we must supply it.
+We have hit a genuine gap in the ideal-flow story. For one airfoil at one angle of attack, frictionless theory does not return a single answer — it returns a whole family, each member with a different circulation Γ and therefore a different lift, ranging from strong lift, through zero lift, to negative lift. The equations are equally content with all of them. Real wings are not: place a given airfoil at a given angle in a wind tunnel and you measure one repeatable lift. So the rule that selects Γ is simply missing from the inviscid equations, and we must supply it.
 
 The missing rule announces itself at the sharp TRAILING EDGE. In almost every member of the allowed inviscid family, the flow is forced to swing from the lower surface up and around the trailing edge onto the upper surface (or the reverse). But turning a sharp corner means an infinitely tight radius, R → 0, and the curvature relation ∂p/∂n = ρV²/R then demands an infinite velocity and infinitely low pressure right at that edge. That is physically impossible — the slightest viscosity forbids it.
 
 > [!NOTE]
-> The KUTTA CONDITION is the rule that removes the impossibility: the flow must leave the sharp trailing edge SMOOTHLY, upper and lower streams merging and departing together, with no fluid whipping around the corner. Of the entire inviscid family, exactly ONE member satisfies it — and that member fixes Γ, and therefore the lift. Viscosity is what enforces the condition physically; but once it is enforced you may go back to the clean inviscid maths to compute the number.
+> The KUTTA CONDITION is the rule that removes the impossibility: the flow must leave the sharp trailing edge smoothly, upper and lower streams merging and departing together, with no fluid whipping around the corner. Of the entire inviscid family, exactly one member satisfies it — and that member fixes Γ, and therefore the lift. Viscosity is what enforces the condition physically; but once it is enforced you may go back to the clean inviscid maths to compute the number.
 
 ```text
    Zoom in on the sharp TRAILING EDGE:
@@ -253,12 +252,12 @@ The missing rule announces itself at the sharp TRAILING EDGE. In almost every me
 
      V -> infinity at the corner     upper + lower merge;
      (physically impossible)         finite V, and the rear
-                                      stagnation point sits AT the TE
+                          rear stagnation point sits at the TE
 ```
 
 _The Kutta condition: only one circulation puts the rear stagnation point exactly at the sharp trailing edge, letting the flow leave smoothly. That single condition selects Γ, and hence the lift._
 
-That still leaves a physical question: when a wing accelerates from rest, how does it ACQUIRE its circulation? For an instant the flow really does attempt the impossible whip-around — and it immediately sheds that tendency as a STARTING VORTEX, a swirl of the opposite sign that rolls off the trailing edge and is left behind in the fluid. Because the total circulation of an initially still fluid must stay zero (Kelvin's circulation theorem), the vortex abandoned in the wake is matched by an equal and opposite BOUND circulation locked onto the wing. The bound vortex IS the lift; the starting vortex is its receipt, drifting away downstream.
+That still leaves a physical question: when a wing accelerates from rest, how does it ACQUIRE its circulation? For an instant the flow really does attempt the impossible whip-around — and it immediately sheds that tendency as a STARTING VORTEX, a swirl of the opposite sign that rolls off the trailing edge and is left behind in the fluid. Because the total circulation of an initially still fluid must stay zero (Kelvin's circulation theorem), the vortex abandoned in the wake is matched by an equal and opposite BOUND circulation locked onto the wing. The bound vortex is the lift; the starting vortex is its receipt, drifting away downstream.
 
 $$
 \frac{D\Gamma}{Dt}=0 \;\;\Rightarrow\;\; \Gamma_{\text{bound}}+\Gamma_{\text{starting}}=0
@@ -305,8 +304,8 @@ _Flow turning: the wing deflects the oncoming air downward (downwash). By Newton
    ----->  /     ----<##airfoil##>___
    ----->                            ----____
    ----->                                    ----->  (air leaves
-                                                      angled DOWN)
-   push the air DOWN  ->  the air pushes the wing UP   (Newton's 3rd law)
+                                        angled down)
+   push air down -> air pushes wing up  (Newton's 3rd law)
 ```
 </details>
 
@@ -318,7 +317,7 @@ $$
 
 This view is exact and is the natural one for finite wings, propellers and rotors (it leads straight into momentum / actuator-disk theory). It also makes induced drag obvious: the energy you put into the downwash is a cost you pay for lift.
 
-The momentum view has one honest subtlety — the mirror image of Bernoulli's. You must be careful about WHICH air, and how much. Lift is not the wing flinging a thin ribbon of air straight down at high speed; it is a large mass of air deflected gently. Draw a big control volume (a box) around the wing: air enters roughly horizontally across the front face and leaves with a small downward tilt across the back. The lift equals the net rate at which downward momentum flows out of that box PLUS the net pressure force on its faces. Shrink or grow the box and the split between 'momentum flux' and 'pressure on the faces' shifts, but their sum — the lift — does not.
+The momentum view has one honest subtlety — the mirror image of Bernoulli's. You must be careful about which air, and how much. Lift is not the wing flinging a thin ribbon of air straight down at high speed; it is a large mass of air deflected gently. Draw a big control volume (a box) around the wing: air enters roughly horizontally across the front face and leaves with a small downward tilt across the back. The lift equals the net rate at which downward momentum flows out of that box plus the net pressure force on its faces. Shrink or grow the box and the split between 'momentum flux' and 'pressure on the faces' shifts, but their sum — the lift — does not.
 
 How much air, then? For a 3-D wing a good rule of thumb is that it noticeably deflects a tube of air roughly as wide as its span. That is a LOT of mass, so only a gentle downward velocity — a few percent of the flight speed — is needed to carry the aircraft's weight. This is exactly why efficient aircraft have long, high-aspect-ratio wings: more air, moved more gently, for the same lift and less wasted energy.
 
@@ -340,7 +339,7 @@ That tilt is small: w/U∞ ≈ 1.56/55 ≈ 0.028, i.e. the flow leaves angled do
 </details>
 
 > [!IMPORTANT]
-> The momentum ledger also prices the bill. Leaving that air moving downward means leaving kinetic energy in the wake, ~½ṁw² per second, and that energy is paid for by the engine as INDUCED DRAG. It is the unavoidable cost of making lift with a finite wing; it FALLS as you fly faster (bigger ṁ, smaller w); and it is the very same downwash a wind turbine's actuator-disc theory bookkeeps to extract power. AeroTUI's CFD tab (OpenFOAM) resolves this deflected wake directly, and VSPAERO estimates the induced drag from the trailing vortices.
+> The momentum ledger also prices the bill. Leaving that air moving downward means leaving kinetic energy in the wake, ~½ṁw² per second, and that energy is paid for by the engine as INDUCED DRAG. It is the unavoidable cost of making lift with a finite wing; it falls as you fly faster (bigger ṁ, smaller w); and it is the very same downwash a wind turbine's actuator-disc theory bookkeeps to extract power. AeroTUI's CFD tab (OpenFOAM) resolves this deflected wake directly, and VSPAERO estimates the induced drag from the trailing vortices.
 
 **See also:**
 
@@ -357,20 +356,20 @@ Flow-turning / momentum view of lift and downwash.
 
 _The two knobs that set the circulation — tilt and curvature — and how the stagnation points move._
 
-All three stories agree that a wing must turn the flow / carry circulation / set up a pressure difference. So how does a designer actually DIAL IN the amount? There are two geometric knobs, and both work by changing how much the wing turns the oncoming air: the ANGLE OF ATTACK (how much the whole airfoil is tilted into the wind) and the CAMBER (how much the airfoil's mean line is curved). Everything on the lift curve comes from these two.
+All three stories agree that a wing must turn the flow / carry circulation / set up a pressure difference. So how does a designer actually dial in the amount? There are two geometric knobs, and both work by changing how much the wing turns the oncoming air: the ANGLE of ATTACK (how much the whole airfoil is tilted into the wind) and the CAMBER (how much the airfoil's mean line is curved). Everything on the lift curve comes from these two.
 
-Angle of attack α is the angle between the chord line and the relative wind (see the labelled figure at the top of the module). As you tilt the nose up, two special points move. The FRONT stagnation point is where the oncoming flow splits — the one streamline that runs straight into the surface and halts (V = 0, so Cp = +1). At zero lift it sits essentially at the leading edge; as α increases it migrates DOWN and slightly aft onto the lower surface, forcing more air to accelerate up and over the sharp leading edge. That fast turn over the nose is the suction peak. The REAR stagnation point, meanwhile, stays pinned at the sharp trailing edge by the Kutta condition. So tilting the airfoil lengthens and strengthens the upper-surface acceleration — more circulation, more lift.
+Angle of attack α is the angle between the chord line and the relative wind (see the labelled figure at the top of the module). As you tilt the nose up, two special points move. The front stagnation point is where the oncoming flow splits — the one streamline that runs straight into the surface and halts (V = 0, so Cp = +1). At zero lift it sits essentially at the leading edge; as α increases it migrates down and slightly aft onto the lower surface, forcing more air to accelerate up and over the sharp leading edge. That fast turn over the nose is the suction peak. The rear stagnation point, meanwhile, stays pinned at the sharp trailing edge by the Kutta condition. So tilting the airfoil lengthens and strengthens the upper-surface acceleration — more circulation, more lift.
 
 ```text
    alpha = 0 (symmetric):            alpha > 0 (nose up):
-   front stag point at the nose      front stag point slides UNDER the LE
+   front stag at the nose      front stag slides under the LE
 
         ________________                    ________________
    ==> O<   airfoil    >====>        ==>  __--<  airfoil  >====>
         ‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾            ==> O--   (tilted up)   ‾‾>
 
    O = front stagnation point (V = 0, Cp = +1)
-   the rear stagnation point is pinned at the trailing edge (Kutta condition)
+   rear stagnation point pinned at the TE (Kutta condition)
 ```
 
 _Raise the angle of attack and the front stagnation point slides under the leading edge; the flow must whip harder over the nose (bigger suction peak, more circulation, more lift). The rear stagnation point stays at the trailing edge._
@@ -436,13 +435,13 @@ $$
 The Coandă effect is the tendency of a jet to stay attached to and follow a nearby curved surface (a fluid jet bending around the back of a spoon). It is real and viscous in origin: the jet entrains surrounding fluid, a low-pressure region forms between jet and surface, and the jet is held to the wall as it curves.
 
 > [!WARNING]
-> Coandă is often over-claimed as THE explanation of lift. For an ordinary wing in free air it's the wrong tool: there is no wall-bounded jet — the air follows the surface because of the boundary layer and the pressure field, not Coandă. Coandă genuinely matters for blown flaps and circulation-control wings, where a real jet is blown over a curved surface.
+> Coandă is often over-claimed as the explanation of lift. For an ordinary wing in free air it's the wrong tool: there is no wall-bounded jet — the air follows the surface because of the boundary layer and the pressure field, not Coandă. Coandă genuinely matters for blown flaps and circulation-control wings, where a real jet is blown over a curved surface.
 
 So: a wing makes the air follow its curved upper surface (boundary layer staying attached), which curves the streamlines, which sets up suction, which both lowers the pressure (Bernoulli, correctly) and turns the flow downward (momentum). When the boundary layer can no longer stay attached against the adverse pressure gradient, the flow separates — that is stall, and AeroTUI's BL panel and e^N transition model are about predicting exactly that limit.
 
 #### Near-field pressures, far-field momentum — one force
 
-It is worth seeing WHY the two ledgers must agree, because it is just accounting. Wrap a control volume around the wing. By Newton, the force the air exerts on the wing equals minus the force the wing exerts on the air, which — by the momentum theorem, exact for any volume — equals the net momentum flowing out of the volume plus the pressure acting on its faces. Now shrink the volume down onto the skin: the momentum-flux term vanishes (no air crosses the solid surface), leaving only ∮ p n̂ dS, the pressure ledger. Blow the volume up to the far field instead: the surface-pressure term fades while the wake's downward momentum flux grows — the momentum ledger. Same force, read on two different surfaces. Neither is 'more fundamental'; they are one equation evaluated at two radii.
+It is worth seeing why the two ledgers must agree, because it is just accounting. Wrap a control volume around the wing. By Newton, the force the air exerts on the wing equals minus the force the wing exerts on the air, which — by the momentum theorem, exact for any volume — equals the net momentum flowing out of the volume plus the pressure acting on its faces. Now shrink the volume down onto the skin: the momentum-flux term vanishes (no air crosses the solid surface), leaving only ∮ p n̂ dS, the pressure ledger. Blow the volume up to the far field instead: the surface-pressure term fades while the wake's downward momentum flux grows — the momentum ledger. Same force, read on two different surfaces. Neither is 'more fundamental'; they are one equation evaluated at two radii.
 
 There is one last loose end. Pure inviscid theory, taken literally, predicts a wing with the RIGHT lift but ZERO drag — and, without the Kutta condition bolted on, it would even allow zero lift. The zero-drag absurdity is d'Alembert's paradox, and its resolution is the very same tiny agent that selected the circulation: viscosity. A thin boundary layer makes the flow leave the trailing edge smoothly (fixing the lift) and, by existing at all, produces skin friction and the possibility of separation (producing the drag). Ideal flow gets lift almost for free; the real world charges viscosity's fee.
 

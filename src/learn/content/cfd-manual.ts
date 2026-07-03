@@ -38,11 +38,11 @@ export const CFD_MANUAL: Module = {
 		{
 			id: "use",
 			title: "Run it from AeroTUI's CFD tab",
-			summary: "Solve a point, sweep a polar, and view the field IN the terminal (GPU → kitty/sixel).",
+			summary: "Solve a point, sweep a polar, and view the field in the terminal (GPU → kitty/sixel).",
 			blocks: [
 				{
 					kind: "prose",
-					text: "Press 5 for the CFD tab. With OpenFOAM installed it drives a tutorial-based airfoil case; the results render in-terminal via WebGPU → kitty/sixel — the equivalent of ParaView's coloured-field view, without leaving AeroTUI.",
+					text: "Press 5 for the CFD tab. With OpenFOAM installed it drives a tutorial-based airfoil case; the results render in-terminal via WebGPU → kitty/sixel — the equivalent of ParaView's colored-field view, without leaving AeroTUI.",
 				},
 				{
 					kind: "code",

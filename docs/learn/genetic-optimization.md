@@ -19,7 +19,7 @@ Hand-tuning an airfoil — nudge the camber, re-run XFOIL, look at L/D, repeat �
 - Population-based, gradient-free search — genetic algorithms, particle swarm, differential evolution, CMA-ES — needs only a fitness NUMBER per design, tolerates noise and discontinuities, and explores many basins at once.
 
 > [!IMPORTANT]
-> What makes a GA practical for airfoils is a FAST evaluator. A genetic run is hundreds of fitness calls; at XFOIL's 50–500 ms each that is minutes, but at NeuralFoil's ~1 ms it is near-instant. AeroTUI's optimizer evaluates with NeuralFoil for exactly this reason — the ML surrogate is what makes evolutionary design interactive.
+> What makes a GA practical for airfoils is a fast evaluator. A genetic run is hundreds of fitness calls; at XFOIL's 50–500 ms each that is minutes, but at NeuralFoil's ~1 ms it is near-instant. AeroTUI's optimizer evaluates with NeuralFoil for exactly this reason — the ML surrogate is what makes evolutionary design interactive.
 
 - Goldberg, D. E., *Genetic Algorithms in Search, Optimization, and Machine Learning*, Addison-Wesley, 1989
 - Wikipedia contributors, *Genetic algorithm*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Genetic_algorithm>
@@ -29,7 +29,7 @@ Hand-tuning an airfoil — nudge the camber, re-run XFOIL, look at L/D, repeat �
 
 _Borrow evolution: a population, fitness-biased selection, crossover, mutation, elitism._
 
-A genetic algorithm copies the mechanism of natural selection. Keep a POPULATION of candidate designs. Score each with a FITNESS function. Breed the next generation by SELECTING fitter parents, COMBINING them (crossover), and randomly perturbing the children (mutation). Carry the very best forward unchanged (elitism) so progress is never lost. Repeat for many generations and the population drifts uphill toward high fitness.
+A genetic algorithm copies the mechanism of natural selection. Keep a POPULATION of candidate designs. Score each with a FITNESS function. Breed the next generation by selecting fitter parents, combining them (crossover), and randomly perturbing the children (mutation). Carry the very best forward unchanged (elitism) so progress is never lost. Repeat for many generations and the population drifts uphill toward high fitness.
 
 ![The fitness landscape over one design variable: a deceptive local optimum and the true global peak. Generation 0 is scattered; selection + mutation climb the population to the global best while elitism keeps the leader.](diagrams/ga.png)
 
@@ -93,11 +93,11 @@ A design is encoded as a vector of real-valued GENES — here, geometric modifie
 - teThickness (0.0–0.01) — trailing-edge closure
 
 > [!NOTE]
-> This is a compact, well-behaved parametrisation. Research optimizers go finer-grained — CST/Kulfan weights or B-spline control points give dozens of genes and access to shapes no NACA modifier can reach — at the cost of a much bigger, bumpier search space. Same GA, more dimensions.
+> This is a compact, well-behaved parameterization. Research optimizers go finer-grained — CST/Kulfan weights or B-spline control points give dozens of genes and access to shapes no NACA modifier can reach — at the cost of a much bigger, bumpier search space. Same GA, more dimensions.
 
 #### The fitness function
 
-Fitness turns a design into one number to maximise. AeroTUI offers four objectives, each evaluated at a target Reynolds (and Mach), minus a penalty for breaking constraints — the standard 'soft constraint' trick that lets infeasible designs exist but score badly, so the GA is steered back into the feasible region rather than hard-blocked at its edge.
+Fitness turns a design into one number to maximize. AeroTUI offers four objectives, each evaluated at a target Reynolds (and Mach), minus a penalty for breaking constraints — the standard 'soft constraint' trick that lets infeasible designs exist but score badly, so the GA is steered back into the feasible region rather than hard-blocked at its edge.
 
 $$
 \text{fitness}=\underbrace{f_\text{obj}(\text{design})}_{\text{L/D, }1/C_d,\;C_{l,\max},\;\overline{L/D}}-\underbrace{\textstyle\sum_i w_i\,\max(0,\,g_i)}_{\text{constraint penalties}}
@@ -105,7 +105,7 @@ $$
 
 > fitness = f_objective(design)  −  Σ wᵢ · max(0, constraint_violationᵢ)
 
-_Objectives: maximise L/D at a target CL · minimise Cd · maximise CLmax · maximise mean L/D over an α range._
+_Objectives: maximize L/D at a target CL · minimize Cd · maximize CLmax · maximize mean L/D over an α range._
 
 - Constraints (penalised, not forbidden): min/max thickness t/c, a minimum cruise CL, a maximum (most-negative) pitching moment CM.
 - A failed analysis (no convergence, Cd ≤ 0) returns a large negative fitness, so non-physical designs die out immediately.
@@ -141,7 +141,7 @@ _AeroTUI's exact operators; premature convergence; GA vs PSO / DE / CMA-ES / gra
 > — No-Free-Lunch theorem (Wolpert & Macready, 1997)  
 > <https://en.wikipedia.org/wiki/No_free_lunch_in_search_and_optimization>
 
-The No-Free-Lunch theorem is the honest caveat: no optimizer is best on everything. A GA is chosen for airfoils because it matches THIS problem — gradient-free (the solver is a black box), tolerant of noisy/discontinuous fitness, naturally parallel over the population, and global-ish enough to jump basins. That fit, not universal superiority, is the justification.
+The No-Free-Lunch theorem is the honest caveat: no optimizer is best on everything. A GA is chosen for airfoils because it matches this problem — gradient-free (the solver is a black box), tolerant of noisy/discontinuous fitness, naturally parallel over the population, and global-ish enough to jump basins. That fit, not universal superiority, is the justification.
 
 - Wikipedia contributors, *No free lunch in search and optimization*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/No_free_lunch_in_search_and_optimization>
 - Wikipedia contributors, *Genetic algorithm*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Genetic_algorithm>
@@ -197,11 +197,11 @@ _Evolve each section for L/D, or wrap BEM as the fitness to evolve the whole bla
 
 Genetic optimization and the wind-turbine module meet here — a complete design project in miniature. Two levels of ambition:
 
-1. Section-level (do it today in AeroTUI): for each blade station, evolve the airfoil for maximum L/D at THAT station's Reynolds number using the Cruise/Glider preset. Better sections → less drag stealing torque → higher rotor Cp.
+1. Section-level (do it today in AeroTUI): for each blade station, evolve the airfoil for maximum L/D at that station's Reynolds number using the Cruise/Glider preset. Better sections → less drag stealing torque → higher rotor Cp.
 2. Blade-level (research frontier): make the fitness function a full BEM rotor solve (the loop from the Wind-Turbine module) wrapped around the section polars, with the genome being the chord and twist distributions plus the section choices. Maximise annual energy capture (or Cp at the design tip-speed ratio).
 
 > [!IMPORTANT]
-> Real turbine-blade optimization is multi-objective: maximise power AND minimise blade mass AND keep peak stress under the limit AND bound the root bending moment. The aerodynamic GA here feeds the structural side — size the evolved blade in the FEA tab (VSP → Structures), then carry the shape to CAD. Genetic search, BEM aerodynamics, and CalculiX structures are three tools pointed at one rotor.
+> Real turbine-blade optimization is multi-objective: maximize power and minimize blade mass and keep peak stress under the limit and bound the root bending moment. The aerodynamic GA here feeds the structural side — size the evolved blade in the FEA tab (VSP → Structures), then carry the shape to CAD. Genetic search, BEM aerodynamics, and CalculiX structures are three tools pointed at one rotor.
 
 **Learn more:**
 

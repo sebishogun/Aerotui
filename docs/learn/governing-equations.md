@@ -10,7 +10,7 @@ _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:l
 
 _Why we model air as smooth fields instead of ~10²⁵ colliding molecules._
 
-A cubic metre of sea-level air holds about 2.5 × 10²⁵ molecules, each darting around at ~500 m/s and colliding every ~10⁻⁷ m. We cannot — and do not want to — track them. Instead we make the continuum hypothesis: as long as the smallest length scale we care about (a boundary layer, a panel) is enormous compared with the mean free path between collisions, the air behaves as a smooth continuum with well-defined density, velocity and pressure at every point.
+A cubic meter of sea-level air holds about 2.5 × 10²⁵ molecules, each darting around at ~500 m/s and colliding every ~10⁻⁷ m. We cannot — and do not want to — track them. Instead we make the continuum hypothesis: as long as the smallest length scale we care about (a boundary layer, a panel) is enormous compared with the mean free path between collisions, the air behaves as a smooth continuum with well-defined density, velocity and pressure at every point.
 
 This is what lets us write fields ρ(x,t), u(x,t), p(x,t) and reach for calculus. The ratio that decides whether the hypothesis holds is the Knudsen number Kn = λ/L (mean free path over body length). For airfoils Kn ≈ 10⁻⁸, so the continuum view is rock-solid; it only breaks down in rarefied flows (re-entry, MEMS).
 
@@ -39,7 +39,7 @@ $$
 
 _Ideal-gas equation of state. It is the extra relation that will CLOSE the compressible equations later — one equation linking pressure, density and temperature._
 
-One more property distinguishes a fluid from a solid: at rest it cannot sustain a shear stress — push it sideways and it simply keeps deforming. So a fluid at rest carries only pressure, and that pressure is isotropic (the same in every direction, a single scalar). The instant the fluid MOVES with velocity gradients, tangential (viscous) stresses appear; unpacking those is what turns pressure alone into the full stress tensor a few sections from now.
+One more property distinguishes a fluid from a solid: at rest it cannot sustain a shear stress — push it sideways and it simply keeps deforming. So a fluid at rest carries only pressure, and that pressure is isotropic (the same in every direction, a single scalar). The instant the fluid moves with velocity gradients, tangential (viscous) stresses appear; unpacking those is what turns pressure alone into the full stress tensor a few sections from now.
 
 > [!NOTE]
 > Count the unknowns hiding in a flow field: ρ, the three components of u, p, and T — six numbers at every point. Six unknowns will need six equations. That bookkeeping (continuity + three momentum + energy + equation of state) is the whole skeleton of this module.
@@ -235,9 +235,9 @@ $$
 
 #### Continuity, unpacked: what ∇·u = 0 really says
 
-The compressible continuity equation keeps the ∂ρ/∂t term because density genuinely can pile up — that is literally what a sound wave or a shock IS, air compressing and rarefying. But for low-speed flow density barely budges, ∂ρ/∂t → 0 and ρ factors out, leaving ∇·u = 0. Read that physically: the velocity field is divergence-free, so a fluid parcel keeps its volume as it moves. Whatever volume enters one face of a tiny box leaves the others — no squeezing, no expansion. The overwhelming majority of aerodynamics lives in this regime.
+The compressible continuity equation keeps the ∂ρ/∂t term because density genuinely can pile up — that is literally what a sound wave or a shock is, air compressing and rarefying. But for low-speed flow density barely budges, ∂ρ/∂t → 0 and ρ factors out, leaving ∇·u = 0. Read that physically: the velocity field is divergence-free, so a fluid parcel keeps its volume as it moves. Whatever volume enters one face of a tiny box leaves the others — no squeezing, no expansion. The overwhelming majority of aerodynamics lives in this regime.
 
-#### The material derivative D/Dt — acceleration you FEEL vs. acceleration at a POINT
+#### The material derivative D/Dt — acceleration you feel vs. acceleration at a POINT
 
 Newton's F = ma is a statement about a PARCEL of matter, but we write our fields at fixed points in space (the Eulerian view — a probe bolted into the tunnel). The material derivative reconciles the two. Picture drifting down a river in a canoe holding a thermometer. Even if the river is perfectly STEADY (the temperature at every fixed point never changes, ∂T/∂t = 0), you still warm up as you drift from a shaded reach into a sunlit one. The change you feel is real, and it comes entirely from MOVING through a spatial gradient — the term u·∇T.
 
@@ -288,7 +288,7 @@ ratio ≈ (ρU²/L) ÷ (μU/L²)
       = ρUL/μ = UL/ν
       = (50 × 1) / (1.5 × 10⁻⁵)
 
-**Answer:** ratio ≈ 3.3 × 10⁶ — inertia beats viscosity by millions to one. That ratio IS the Reynolds number. Because viscosity is so outgunned, it can only matter in a paper-thin layer at the surface: the boundary layer.
+**Answer:** ratio ≈ 3.3 × 10⁶ — inertia beats viscosity by millions to one. That ratio is the Reynolds number. Because viscosity is so outgunned, it can only matter in a paper-thin layer at the surface: the boundary layer.
 </details>
 
 **See also:**
@@ -310,7 +310,7 @@ The momentum equation handed us a viscous term μ∇²u almost by sleight of han
 
 #### Surface forces = the stress tensor σ
 
-On any face of the parcel the neighbouring fluid exerts a force per unit area (a traction). It has a component perpendicular to the face (a normal stress — push or pull) and components along it (shear stresses — friction). Three faces, three force directions each, gives nine numbers: the Cauchy stress tensor σᵢⱼ, the force per area in direction i on the face whose normal points in direction j. The NET surface force on the parcel per unit volume turns out to be its divergence, ∇·σ.
+On any face of the parcel the neighbouring fluid exerts a force per unit area (a traction). It has a component perpendicular to the face (a normal stress — push or pull) and components along it (shear stresses — friction). Three faces, three force directions each, gives nine numbers: the Cauchy stress tensor σᵢⱼ, the force per area in direction i on the face whose normal points in direction j. The net surface force on the parcel per unit volume turns out to be its divergence, ∇·σ.
 
 $$
 \rho\frac{D\mathbf{u}}{Dt} = \nabla\cdot\boldsymbol{\sigma} + \rho\mathbf{g}
@@ -340,20 +340,20 @@ $$
 
 _The Newtonian viscous stress. Incompressible flow has ∇·u = 0, so the last term vanishes and τᵢⱼ = μ(∂uᵢ/∂xⱼ + ∂uⱼ/∂xᵢ)._
 
-Substitute σ = −pI + τ with this Newtonian τ (constant μ, incompressible) back into ρ Du/Dt = ∇·σ + ρg, and the divergence of the stress becomes exactly −∇p + μ∇²u. THAT is the origin of the viscous Laplacian: it is the divergence of a strain-rate-proportional stress. Momentum diffuses through the fluid in precisely the same mathematical way heat diffuses through a bar.
+Substitute σ = −pI + τ with this Newtonian τ (constant μ, incompressible) back into ρ Du/Dt = ∇·σ + ρg, and the divergence of the stress becomes exactly −∇p + μ∇²u. That is the origin of the viscous Laplacian: it is the divergence of a strain-rate-proportional stress. Momentum diffuses through the fluid in precisely the same mathematical way heat diffuses through a bar.
 
 ```text
    simple shear:  faster fluid above drags slower fluid below
    u(y) →→→→→→→→→→→→→→→→   fast
         →→→→→→→→→→→→
-        →→→→→→→→          τ = μ du/dy   (shear stress ∝ velocity gradient)
+        →→→→→→→→        τ = μ du/dy  (stress ∝ gradient)
         →→→→
    ─────────────────────  wall  (u = 0, no-slip)
 ```
 
 _The one-dimensional case: viscous shear stress is μ times the velocity gradient. Steeper gradient ⇒ more friction._
 
-#### Viscosity IS momentum diffusivity
+#### Viscosity is momentum diffusivity
 
 Why does faster fluid drag slower fluid at all? Molecules wander across the shear layer, carrying their momentum with them: fast-side molecules stray down and speed up the slow side, slow-side molecules stray up and retard the fast side. The net effect is a diffusion of momentum down the velocity gradient — and μ (more precisely ν = μ/ρ, the kinematic viscosity) is literally its diffusion coefficient, with units of m²/s, the same units as thermal diffusivity.
 
@@ -385,16 +385,16 @@ Cf = 0.54 / 540
 **Answer:** τ_w ≈ 0.5 Pa and Cf ≈ 1 × 10⁻³. The shear stress is a thousand times smaller than the dynamic pressure — friction is a subtle effect — yet integrated over a whole wing it is a large share of the drag. That 10⁻³ is exactly the order XFOIL reports for Cf.
 </details>
 
+**See also:**
+
+- [The Boundary Layer — the thin region this stress law dominates](boundary-layer.md#prandtls-equations)
+- [Math Foundations — index notation for σᵢⱼ, τᵢⱼ](math-foundations.md#einstein-notation)
+
 Cauchy stress, the Newtonian constitutive relation, and viscosity as momentum diffusion.
 
 - Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
 - Schlichting, H. & Gersten, K., *Boundary-Layer Theory*, Springer, 2017 (9th ed.)
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
-
-**See also:**
-
-- [The Boundary Layer — the thin region this stress law dominates](boundary-layer.md#prandtls-equations)
-- [Math Foundations — index notation for σᵢⱼ, τᵢⱼ](math-foundations.md#einstein-notation)
 
 ## Conservation of energy — the third ledger
 
@@ -422,7 +422,7 @@ _Total-energy conservation (body-force work dropped for air). Every term is a ra
 
 #### Fourier's law and viscous dissipation
 
-Two pieces of physics fill in the energy equation. Fourier's law says heat flows down temperature gradients, q = −k∇T. And viscous dissipation Φ = τ:∇u is the rate at which friction irreversibly turns organised motion into heat; the second law of thermodynamics guarantees Φ ≥ 0. It is negligible at low speed but grows with the square of velocity, which is why high-speed boundary layers heat up and re-entry vehicles glow.
+Two pieces of physics fill in the energy equation. Fourier's law says heat flows down temperature gradients, q = −k∇T. And viscous dissipation Φ = τ:∇u is the rate at which friction irreversibly turns organized motion into heat; the second law of thermodynamics guarantees Φ ≥ 0. It is negligible at low speed but grows with the square of velocity, which is why high-speed boundary layers heat up and re-entry vehicles glow.
 
 $$
 \mathbf{q} = -k\nabla T \qquad \Phi = \boldsymbol{\tau}:\nabla\mathbf{u} \ge 0
@@ -432,7 +432,7 @@ $$
 
 #### Closing the system: six equations for six unknowns
 
-Now the bookkeeping balances. The unknown fields are ρ, the three velocity components (u, v, w), pressure p, and temperature T — six numbers at each point (internal energy e is not independent; thermodynamics ties it to T). The equations are continuity (1) + momentum (3) + energy (1) = five. The sixth is the EQUATION OF STATE plus a caloric relation — for a perfect gas, p = ρRT and e = cᵥT. Six equations, six unknowns: the system is CLOSED. This complete set is the compressible Navier–Stokes–Fourier system, the true governing equations of a gas.
+Now the bookkeeping balances. The unknown fields are ρ, the three velocity components (u, v, w), pressure p, and temperature T — six numbers at each point (internal energy e is not independent; thermodynamics ties it to T). The equations are continuity (1) + momentum (3) + energy (1) = five. The sixth is the EQUATION of STATE plus a caloric relation — for a perfect gas, p = ρRT and e = cᵥT. Six equations, six unknowns: the system is CLOSED. This complete set is the compressible Navier–Stokes–Fourier system, the true governing equations of a gas.
 
 $$
 p = \rho R T,\qquad e = c_v T \qquad\Rightarrow\qquad \text{6 eqns} = \text{6 unknowns}\;(\rho,u,v,w,p,T)
@@ -448,22 +448,22 @@ _The thermodynamic closure. Without it the fluid equations have more unknowns th
 > [!TIP]
 > AeroTUI connection: this decoupling is the whole reason XFOIL and NeuralFoil are fast — they never solve the energy equation. Turn on Mach (the compressibility inputs, or :set sweep mach) and density and temperature re-couple through the equation of state; that is the physics the Compressibility module picks up.
 
+**See also:**
+
+- [Compressibility & Mach — when energy re-couples to the flow](compressibility.md#mach)
+- [CFD & Turbulence — solving the full coupled set numerically](cfd-theory.md#rans)
+
 Conservation of energy for a fluid, Fourier conduction, dissipation, and thermodynamic closure.
 
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 - Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007 (2nd ed.)
 - Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
 
-**See also:**
-
-- [Compressibility & Mach — when energy re-couples to the flow](compressibility.md#mach)
-- [CFD & Turbulence — solving the full coupled set numerically](cfd-theory.md#rans)
-
 ## Boundary conditions — no PDE means anything without them
 
-_No-slip at the wall, no-penetration, the far field, and the Kutta condition: the constraints that pick the ONE real flow._
+_No-slip at the wall, no-penetration, the far field, and the Kutta condition: the constraints that pick the one real flow._
 
-A partial differential equation on its own has infinitely many solutions; the boundary conditions are what select the single flow that actually happens. Feed a perfect solver the wrong boundary conditions and it will compute a flawless, beautiful, WRONG answer. For flow over an airfoil, four conditions do the work.
+A partial differential equation on its own has infinitely many solutions; the boundary conditions are what select the single flow that actually happens. Feed a perfect solver the wrong boundary conditions and it will compute a flawless, beautiful, wrong answer. For flow over an airfoil, four conditions do the work.
 
 #### No-slip: the wall grabs the air
 
@@ -504,7 +504,7 @@ Far from the body the flow must return to the undisturbed free stream: u → U�
 
 #### The Kutta condition: a boundary condition nature adds
 
-Here is a subtlety that decides whether your wing lifts at all. Purely inviscid theory does NOT fix the circulation around an airfoil — infinitely many inviscid flows satisfy tangency, each with a different circulation and hence a different lift. Real viscosity refuses to let the flow whip around the sharp trailing edge (that would demand infinite velocity), forcing it to leave the two surfaces smoothly and meet at the edge. That physical requirement — the Kutta condition — picks out the ONE circulation, and therefore the lift. XFOIL and every panel method impose it explicitly.
+Here is a subtlety that decides whether your wing lifts at all. Purely inviscid theory does not fix the circulation around an airfoil — infinitely many inviscid flows satisfy tangency, each with a different circulation and hence a different lift. Real viscosity refuses to let the flow whip around the sharp trailing edge (that would demand infinite velocity), forcing it to leave the two surfaces smoothly and meet at the edge. That physical requirement — the Kutta condition — picks out the one circulation, and therefore the lift. XFOIL and every panel method impose it explicitly.
 
 > [!IMPORTANT]
 > The Kutta condition is viscosity's fingerprint smuggled into an inviscid model. Inviscid math cannot choose the lift by itself; we hand it one viscous fact — the flow leaves the trailing edge smoothly — and out drops the circulation. Lift is a viscous phenomenon wearing an inviscid costume.
@@ -512,17 +512,17 @@ Here is a subtlety that decides whether your wing lifts at all. Purely inviscid 
 > [!TIP]
 > AeroTUI connection: no-slip is why XFOIL couples an inviscid panel solution to a boundary-layer solution rather than solving one field; the Kutta condition is baked into its panel-influence matrix. Open the Cp view and look at the trailing edge — the upper and lower pressures meeting smoothly there is the Kutta condition on screen.
 
-No-slip, no-penetration, far-field and the Kutta condition.
-
-- Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
-- Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
-- Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
-
 **See also:**
 
 - [The Boundary Layer — the direct child of no-slip](boundary-layer.md#prandtls-split)
 - [How a Wing Makes Lift — the Kutta condition in the lift story](how-wings-lift.md#reconcile)
 - [Circulation & Vorticity — how Kutta fixes Γ](circulation.md#kutta-condition)
+
+No-slip, no-penetration, far-field and the Kutta condition.
+
+- Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
+- Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
+- Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
 
 ## The Reynolds number: the one number that rules them all
 
@@ -554,9 +554,9 @@ _Same cylinder, two Reynolds numbers. Low Re: viscosity dominates, the flow stay
 ```text
    LOW Re  (viscous wins)            HIGH Re  (inertia wins)
    ----________----                  --------___
-   ------(  O  )------   smooth      --------( O ) ° o ° o   vortex wake
+   ---(  O  )---  smooth     -----( O ) ° o ° o  vortex wake
    ----________----      attached     --------___
-   flow wraps the body cleanly        flow separates -> turbulent wake
+   wraps the body cleanly      separates -> turbulent wake
 
    Re = ρ U L / μ = inertia / viscosity
 ```
@@ -632,7 +632,7 @@ Whether smooth 3-D solutions even always exist is an open problem — one of the
 
 #### Why not just simulate the molecules? (or the atoms, or the quarks)
 
-A fair question: if the continuum model is an approximation, why not drop to something more fundamental — track every molecule (molecular dynamics), or go fully first-principles with quantum mechanics? Because the numbers are absurd. That cubic metre of air holds ~2.5 × 10²⁵ molecules; following each through ~10⁹ collisions per second is beyond any computer that will ever exist, and quantum-mechanical electronic-structure cost grows so steeply with particle count that even a microgram of air is hopeless. We don't avoid fundamental physics out of ignorance — we avoid it because the runtime would exceed the age of the universe.
+A fair question: if the continuum model is an approximation, why not drop to something more fundamental — track every molecule (molecular dynamics), or go fully first-principles with quantum mechanics? Because the numbers are absurd. That cubic meter of air holds ~2.5 × 10²⁵ molecules; following each through ~10⁹ collisions per second is beyond any computer that will ever exist, and quantum-mechanical electronic-structure cost grows so steeply with particle count that even a microgram of air is hopeless. We don't avoid fundamental physics out of ignorance — we avoid it because the runtime would exceed the age of the universe.
 
 Even staying in the continuum and resolving every turbulent eddy directly (Direct Numerical Simulation, DNS) is infeasible for real aircraft. The grid must resolve from the wing chord down to the tiny Kolmogorov eddies, and that requirement scales viciously with Reynolds number:
 
@@ -649,9 +649,16 @@ _DNS cost scaling. At an airliner's Re ≈ 10⁷ this is ~10²¹ operations per 
 > — Wikipedia, “Direct numerical simulation” (CC BY-SA 4.0)  
 > <https://en.wikipedia.org/wiki/Direct_numerical_simulation>
 
-#### So we climb DOWN a ladder of approximations
+#### So we climb down a ladder of approximations
 
 Each rung throws away physics we can't afford in exchange for speed — and each rung is an engine in this app. From most-fundamental/slowest to most-approximate/fastest:
+
+- Molecular dynamics — keeps every molecule, drops nothing; computationally impossible for air.
+- DNS — keeps every eddy, drops the molecules; cost ~Re³ (years per flow). Not in any design tool.
+- RANS CFD — keeps the mean flow plus a turbulence model, drops the eddies; minutes per point (the CFD tab, OpenFOAM).
+- Boundary layer + inviscid coupling — keeps a thin viscous skin on an inviscid outer flow; ~100 ms (XFOIL viscous, e^N transition).
+- Potential flow / panel methods — keeps only the irrotational outer field, drops all viscosity; ~ms (XFOIL's inviscid core).
+- ML surrogate — the physics is learned from thousands of solved cases; ~1 ms (NeuralFoil).
 
 ![The approximation ladder. AeroTUI lets you stand on any rung and feel the speed/fidelity trade directly.](diagrams/approxLadder.png)
 
@@ -661,18 +668,14 @@ _The approximation ladder. AeroTUI lets you stand on any rung and feel the speed
 <summary>ASCII version</summary>
 
 ```text
-  model                 keeps                drops            cost        AeroTUI
-  ─────────────────────────────────────────────────────────────────────────────
-  Molecular dynamics    every molecule       (nothing)        impossible    —
-  DNS                    every eddy            molecules        ~Re³ (years)  —
-  RANS CFD               mean flow + a         turbulent        minutes/pt    CFD tab
-                          turbulence model     eddies                          (OpenFOAM)
-  Boundary-layer +       thin viscous skin     resolved BL      ~100 ms       XFOIL (visc)
-   inviscid coupling      on inviscid outer                                   e^N transition
-  Potential flow /       irrotational outer    ALL viscosity    ~ms           XFOIL (inviscid
-   panel methods          field only                                          core)
-  ML surrogate           a fit to 1000s of     the physics      ~1 ms         NeuralFoil
-                          solved cases          (learned)
+  cost
+   ^  DNS          resolve every eddy      years
+   |  RANS CFD     model the turbulence    minutes  CFD tab
+   |  BL + panel   thin viscous skin       ~100 ms  XFOIL
+   |  potential    all viscosity dropped   ~ms      XFOIL inv.
+   |  ML surrogate physics learned from    ~1 ms    NeuralFoil
+   |               solved XFOIL cases
+   +---------------------------------> faster, more approximate
 ```
 </details>
 
@@ -680,7 +683,7 @@ _The approximation ladder. AeroTUI lets you stand on any rung and feel the speed
 > Prandtl's 1904 boundary-layer idea — split the flow into a thin viscous skin and an inviscid outside — is arguably the single most important act of physical approximation in the subject. It made viscous aerodynamics computable decades before computers.
 
 > [!TIP]
-> Feel the ladder yourself: analyse the same airfoil with NeuralFoil (n), XFOIL (x), and the CFD tab — same wing, three rungs, milliseconds vs minutes. The differences ARE the approximations.
+> Feel the ladder yourself: analyze the same airfoil with NeuralFoil (n), XFOIL (x), and the CFD tab — same wing, three rungs, milliseconds vs minutes. The differences are the approximations.
 
 **Learn more:**
 

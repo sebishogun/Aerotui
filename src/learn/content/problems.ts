@@ -42,7 +42,7 @@ export const PROBLEMS: Module = {
 					given: ["Γ = 12 m²/s", "U = 30 m/s", "ρ = 1.225 kg/m³"],
 					hint: "Kutta–Joukowski: L′ = ρ U Γ",
 					working: ["L′ = ρ U Γ = (1.225)(30)(12)"],
-					answer: "L′ ≈ 441 N per metre of span",
+					answer: "L′ ≈ 441 N per meter of span",
 				},
 				{
 					kind: "problem",
@@ -84,7 +84,7 @@ export const PROBLEMS: Module = {
 			blocks: [
 				{
 					kind: "problem",
-					prompt: "Integrate dy/dx = y with y(0) = 1 using ONE forward-Euler step of size h = 0.1. What is the estimate at x = 0.1, and how does it compare to the exact value?",
+					prompt: "Integrate dy/dx = y with y(0) = 1 using one forward-Euler step of size h = 0.1. What is the estimate at x = 0.1, and how does it compare to the exact value?",
 					given: ["dy/dx = y", "y(0) = 1", "h = 0.1"],
 					hint: "Euler: y₁ = y₀ + h·f(x₀,y₀);  exact is eˣ",
 					working: ["y₁ = y₀ + h·y₀ = 1 + 0.1×1 = 1.10", "exact: e^0.1 = 1.105…"],

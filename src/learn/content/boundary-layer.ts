@@ -38,7 +38,7 @@ export const BOUNDARY_LAYER: Module = {
 				},
 				{
 					kind: "prose",
-					text: "How thin is “thin”? That is set by the Reynolds number — the ratio of inertial forces (which sweep momentum downstream) to viscous forces (which diffuse it sideways toward the wall). With U a flow speed, L a body length such as the chord, and ν = μ/ρ the kinematic viscosity, Re = UL/ν. At the scales wings fly this is enormous: one metre of chord at 30 m/s in air (ν ≈ 1.5×10⁻⁵ m²/s) gives Re ≈ 2×10⁶, so viscosity is negligible everywhere except in the sliver by the wall where the gradient is steep enough for it to bite. Balancing inertia against friction inside that sliver fixes its thickness:",
+					text: "How thin is “thin”? That is set by the Reynolds number — the ratio of inertial forces (which sweep momentum downstream) to viscous forces (which diffuse it sideways toward the wall). With U a flow speed, L a body length such as the chord, and ν = μ/ρ the kinematic viscosity, Re = UL/ν. At the scales wings fly this is enormous: one meter of chord at 30 m/s in air (ν ≈ 1.5×10⁻⁵ m²/s) gives Re ≈ 2×10⁶, so viscosity is negligible everywhere except in the sliver by the wall where the gradient is steep enough for it to bite. Balancing inertia against friction inside that sliver fixes its thickness:",
 				},
 				{
 					kind: "math",
@@ -93,7 +93,7 @@ export const BOUNDARY_LAYER: Module = {
 				{
 					kind: "list",
 					items: [
-						"The y-momentum equation collapses to ∂p/∂y ≈ 0 — pressure does NOT vary across the thin layer. So the OUTER (inviscid) pressure is simply imposed on the wall. This is the key simplification.",
+						"The y-momentum equation collapses to ∂p/∂y ≈ 0 — pressure does not vary across the thin layer. So the outer (inviscid) pressure is simply imposed on the wall. This is the key simplification.",
 						"In x-momentum, viscous diffusion along the flow (∂²u/∂x²) is negligible next to diffusion across it (∂²u/∂y²).",
 						"What's left is one parabolic equation you can march downstream, instead of the full elliptic problem.",
 					],
@@ -108,7 +108,7 @@ export const BOUNDARY_LAYER: Module = {
 				{
 					kind: "callout",
 					tone: "insight",
-					text: "This 1904 scaling argument is one of the most important ideas in all of fluid mechanics: it turned an unsolvable problem into a solvable one and created modern aerodynamics. It's why the e^N + integral BL inside XFOIL is fast — it solves THIS, not the full Navier–Stokes.",
+					text: "This 1904 scaling argument is one of the most important ideas in all of fluid mechanics: it turned an unsolvable problem into a solvable one and created modern aerodynamics. It's why the e^N + integral BL inside XFOIL is fast — it solves this, not the full Navier–Stokes.",
 				},
 				{
 					kind: "prose",
@@ -135,7 +135,7 @@ export const BOUNDARY_LAYER: Module = {
 				},
 				{
 					kind: "prose",
-					text: "That last line is the crown jewel. ∂p/∂y ≈ 0 means the pressure does not change across the thin layer, so the pressure at the wall equals the pressure the OUTER inviscid flow imposes at the layer's edge. The boundary layer does not choose its own pressure — the outer solution hands it p(x), and with it dp/dx. That single fact decouples the hard part (finding the pressure field) from the easy part (marching the layer), and it is the seam along which XFOIL stitches its inviscid panel solution to its viscous layer.",
+					text: "That last line is the crown jewel. ∂p/∂y ≈ 0 means the pressure does not change across the thin layer, so the pressure at the wall equals the pressure the outer inviscid flow imposes at the layer's edge. The boundary layer does not choose its own pressure — the outer solution hands it p(x), and with it dp/dx. That single fact decouples the hard part (finding the pressure field) from the easy part (marching the layer), and it is the seam along which XFOIL stitches its inviscid panel solution to its viscous layer.",
 				},
 				{
 					kind: "callout",
@@ -164,7 +164,7 @@ export const BOUNDARY_LAYER: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "For the simplest case — a flat plate with no pressure gradient — Blasius (1908) found an exact solution with a beautiful trick. The velocity profiles at every downstream station are the SAME shape, just stretched: they're 'self-similar'. Introduce the similarity variable η that measures y in units of the local layer thickness, and the partial differential equation collapses into a single ordinary differential equation:",
+					text: "For the simplest case — a flat plate with no pressure gradient — Blasius (1908) found an exact solution with a beautiful trick. The velocity profiles at every downstream station are the same shape, just stretched: they're 'self-similar'. Introduce the similarity variable η that measures y in units of the local layer thickness, and the partial differential equation collapses into a single ordinary differential equation:",
 				},
 				{
 					kind: "math",
@@ -253,7 +253,7 @@ export const BOUNDARY_LAYER: Module = {
 		{
 			id: "thicknesses",
 			title: "Measuring the layer: δ, δ*, θ and the shape factor H",
-			summary: "Displacement and momentum thickness summarise the layer in two numbers.",
+			summary: "Displacement and momentum thickness summarize the layer in two numbers.",
 			blocks: [
 				{
 					kind: "prose",
@@ -282,7 +282,7 @@ export const BOUNDARY_LAYER: Module = {
 				},
 				{
 					kind: "prose",
-					text: "Their ratio is the shape factor H = δ*/θ — a single number that tells you the health of the layer. Low H (~1.4) is a full, turbulent, attached profile; rising H means the profile is becoming distended and is about to separate. AeroTUI's BL panel colour-codes exactly this H.",
+					text: "Their ratio is the shape factor H = δ*/θ — a single number that tells you the health of the layer. Low H (~1.4) is a full, turbulent, attached profile; rising H means the profile is becoming distended and is about to separate. AeroTUI's BL panel color-codes exactly this H.",
 				},
 				{
 					kind: "citation", sources: ["schlichting", "drela_flight"], note: "Displacement/momentum thickness and the shape factor." },
@@ -295,7 +295,7 @@ export const BOUNDARY_LAYER: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "Solving the full Blasius ODE is only possible for the flat plate. For a real airfoil with a pressure gradient, engineers use a shortcut von Kármán found in 1921: don't resolve the profile — integrate the boundary-layer momentum equation ACROSS the layer. The detailed profile washes out and you're left with one ordinary differential equation for the momentum thickness θ(x):",
+					text: "Solving the full Blasius ODE is only possible for the flat plate. For a real airfoil with a pressure gradient, engineers use a shortcut von Kármán found in 1921: don't resolve the profile — integrate the boundary-layer momentum equation across the layer. The detailed profile washes out and you're left with one ordinary differential equation for the momentum thickness θ(x):",
 				},
 				{
 					kind: "math",
@@ -330,18 +330,17 @@ export const BOUNDARY_LAYER: Module = {
 					diagramId: "boundaryLayer",
 					art: [
 						"  U  ->->->->->->->->->->->->->->->->->->->->->->->->->->->->->",
-						"                                  : transition",
-						"   free stream (no friction)      :       turbulent: thick, FULL",
-						"                            .     :       profile, mixes -> resists",
-						"   thin               .--'     .--+--._    separation",
-						"   laminar        .--'     .--'   :    '--.____",
-						"   (fragile)  .--'     .--'       :              '-----.____",
-						"  ####|####|####|####|####|####|##|##|#####|######|########|## wall",
-						"      |    |    |    |    |        :   profile fills out after transition",
-						"   velocity 0 at the wall -> U at the edge of the layer;  delta ~ sqrt(x)",
-						"   LAMINAR (thin, low drag)  ->  TRANSITION  ->  TURBULENT (thick, more drag)",
+						"                             : transition",
+						"  free stream (no friction)  :    turbulent: thick, full",
+						"                        .    :    profile, resists",
+						"  thin            .--'    .--+--._   separation",
+						"  laminar     .--'    .--'   :    '--.____",
+						"  (fragile).--'   .--'       :            '----.____",
+						"  ###|###|###|###|###|###|###|###|####|#####|#######|# wall",
+						"     u = 0 at the wall -> U at the edge;   delta ~ sqrt(x)",
+						"  LAMINAR (low drag) -> TRANSITION -> TURBULENT (more drag)",
 					].join("\n"),
-					caption: "Boundary-layer profiles thickening along a wall: laminar (concave, low friction) → transition → turbulent (fuller, thicker).",
+					caption: "Watch the profile shapes: thin and rounded while laminar; past transition the profile fills out near the wall and the layer thickens faster.",
 				},
 				{
 					kind: "image",
@@ -352,7 +351,7 @@ export const BOUNDARY_LAYER: Module = {
 				},
 				{
 					kind: "prose",
-					text: "Predicting WHERE it trips is the e^N method: track how much the most-unstable disturbance has amplified; when the amplification factor ñ reaches a critical value Ncrit (≈9 for a clean wind tunnel), call it transition. AeroTUI reconstructs this ñ envelope from the BL data — it's the Amplification (e^N) readout in the BL panel and the `:xfoil n` plot.",
+					text: "Predicting where it trips is the e^N method: track how much the most-unstable disturbance has amplified; when the amplification factor ñ reaches a critical value Ncrit (≈9 for a clean wind tunnel), call it transition. AeroTUI reconstructs this ñ envelope from the BL data — it's the Amplification (e^N) readout in the BL panel and the `:xfoil n` plot.",
 				},
 				{
 					kind: "callout",

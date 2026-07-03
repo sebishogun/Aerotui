@@ -37,7 +37,7 @@ export const MATH_FOUNDATIONS: Module = {
 						"Complex numbers → the complex potential and the Joukowsky map (a circle → an airfoil).",
 						"Einstein notation → writing Navier–Stokes without drowning in subscripts.",
 						"Curvature → the Cambridge streamline-curvature explanation of lift.",
-						"Critical & saddle points → optimisation (escaping local optima) and stagnation points in a flow.",
+						"Critical & saddle points → optimization (escaping local optima) and stagnation points in a flow.",
 					],
 				},
 				{
@@ -66,7 +66,7 @@ export const MATH_FOUNDATIONS: Module = {
 				},
 				{
 					kind: "prose",
-					text: "Put a point P on a circle of radius 1, at angle θ measured anticlockwise from the positive x-axis. Then cos θ and sin θ are simply the x- and y-coordinates of P. Because the radius (the hypotenuse) is exactly 1, the ratios above lose their denominators: sin and cos ARE the vertical and horizontal sides directly. This picture also defines them for any angle — past 90°, negative, or going round and round — which the triangle cannot. Everything else follows.",
+					text: "Put a point P on a circle of radius 1, at angle θ measured counterclockwise from the positive x-axis. Then cos θ and sin θ are simply the x- and y-coordinates of P. Because the radius (the hypotenuse) is exactly 1, the ratios above lose their denominators: sin and cos are the vertical and horizontal sides directly. This picture also defines them for any angle — past 90°, negative, or going round and round — which the triangle cannot. Everything else follows.",
 				},
 				{
 					kind: "ascii",
@@ -158,14 +158,14 @@ export const MATH_FOUNDATIONS: Module = {
 					diagramId: "vectors",
 					caption: "The dot product projects one vector onto another; the cross product's magnitude is the area they span.",
 					art: [
-						"   dot:  a · b = |a| |b| cos θ           cross: |a × b| = |b| · h",
-						"        b                                      ^ a×b (out of page)",
+						"   dot: a · b = |a||b| cos θ      cross: |a × b| = |b|·h",
+						"        b                             ^ a×b (out of page)",
 						"        ^                                      |",
 						"        |   a                            b ___ |",
 						"        |  /                                \\  |   h = |a| sin θ",
 						"        | / θ                                \\ | /",
 						"        +----------> projection of a on b      +----> a",
-						"   = 0 when a ⟂ b (perpendicular)        area of the parallelogram",
+						"   = 0 when a ⟂ b            area of the parallelogram",
 					].join("\n"),
 				},
 				{
@@ -183,12 +183,12 @@ export const MATH_FOUNDATIONS: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "Plain idea first: a matrix is a MACHINE THAT TRANSFORMS SPACE in a straight-line (linear) way — it stretches, rotates, shears and flips the whole plane at once, keeping the origin fixed and grid lines straight and evenly spaced. The clearest way to read a 2×2 matrix: its two COLUMNS tell you exactly where the basis arrows î = (1,0) and ĵ = (0,1) land. Once you know where î and ĵ go, you know where EVERY vector goes, because a linear map sends x·î + y·ĵ to x·(Aî) + y·(Aĵ).",
+					text: "Plain idea first: a matrix is a MACHINE that TRANSFORMS SPACE in a straight-line (linear) way — it stretches, rotates, shears and flips the whole plane at once, keeping the origin fixed and grid lines straight and evenly spaced. The clearest way to read a 2×2 matrix: its two columns tell you exactly where the basis arrows î = (1,0) and ĵ = (0,1) land. Once you know where î and ĵ go, you know where every vector goes, because a linear map sends x·î + y·ĵ to x·(Aî) + y·(Aĵ).",
 				},
 				{
 					kind: "ascii",
 					diagramId: "matrices",
-					caption: "A matrix maps the unit square (basis î, ĵ) to a parallelogram — its two COLUMNS are where î and ĵ land, and the area of that parallelogram is the determinant.",
+					caption: "A matrix maps the unit square (basis î, ĵ) to a parallelogram — its two columns are where î and ĵ land, and the area of that parallelogram is the determinant.",
 					art: [
 						"   ĵ                         Aĵ",
 						"   ^                          \\_",
@@ -244,7 +244,7 @@ export const MATH_FOUNDATIONS: Module = {
 				{
 					kind: "callout",
 					tone: "insight",
-					text: "Where this shows up — everywhere a solver runs: FEA assembles a stiffness matrix and solves K u = F for the deflections (Structures/CalculiX tab); panel & vortex-lattice methods solve an influence matrix for the vortex strengths (XFOIL/VSPAERO); the Hessian's eigenvalues classify saddle points (optimisation); rotation matrices resolve forces between frames. Learn Ax = b and you understand what every one of those tools is doing under the hood.",
+					text: "Where this shows up — everywhere a solver runs: FEA assembles a stiffness matrix and solves K u = F for the deflections (Structures/CalculiX tab); panel & vortex-lattice methods solve an influence matrix for the vortex strengths (XFOIL/VSPAERO); the Hessian's eigenvalues classify saddle points (optimization); rotation matrices resolve forces between frames. Learn Ax = b and you understand what every one of those tools is doing under the hood.",
 				},
 				{
 					kind: "links",
@@ -287,7 +287,7 @@ export const MATH_FOUNDATIONS: Module = {
 				},
 				{
 					kind: "prose",
-					text: "In practice you rarely take limits by hand — you use a few rules. The POWER RULE differentiates polynomials (d/dx of xⁿ is n·xⁿ⁻¹); the CHAIN RULE differentiates a function of a function (peel the layers, multiply the rates). Those two cover most of what the boundary-layer and numerical chapters need.",
+					text: "In practice you rarely take limits by hand — you use a few rules. The POWER rule differentiates polynomials (d/dx of xⁿ is n·xⁿ⁻¹); the CHAIN rule differentiates a function of a function (peel the layers, multiply the rates). Those two cover most of what the boundary-layer and numerical chapters need.",
 				},
 				{
 					kind: "math",
@@ -309,7 +309,7 @@ export const MATH_FOUNDATIONS: Module = {
 				{
 					kind: "callout",
 					tone: "tip",
-					text: "Used everywhere next: the Navier–Stokes equations ARE statements about derivatives (rates) of the velocity field; lift is the INTEGRAL of pressure over the surface. See Governing Equations for grad/div/curl in full.",
+					text: "Used everywhere next: the Navier–Stokes equations are statements about derivatives (rates) of the velocity field; lift is the INTEGRAL of pressure over the surface. See Governing Equations for grad/div/curl in full.",
 				},
 				{ kind: "citation", sources: ["mit_1801", "mit_1802", "threeblue1brown"] },
 			],
@@ -333,7 +333,7 @@ export const MATH_FOUNDATIONS: Module = {
 				{
 					kind: "ascii",
 					diagramId: "unitCircle",
-					caption: "Euler's formula IS the unit circle: e^{iθ} traces a point at angle θ, with real part cos θ and imaginary part sin θ. Multiplying a complex number by e^{iθ} just rotates it by θ.",
+					caption: "Euler's formula is the unit circle: e^{iθ} traces a point at angle θ, with real part cos θ and imaginary part sin θ. Multiplying a complex number by e^{iθ} just rotates it by θ.",
 					art: [
 						"          imaginary",
 						"            |       e^{iθ} = (cos θ, sin θ)",
@@ -399,7 +399,7 @@ export const MATH_FOUNDATIONS: Module = {
 		{
 			id: "curvature",
 			title: "Curvature — how sharply a curve bends",
-			summary: "κ = 1/R of the osculating circle. This IS the streamline-curvature lift story.",
+			summary: "κ = 1/R of the osculating circle. This is the streamline-curvature lift story.",
 			blocks: [
 				{
 					kind: "prose",
@@ -430,7 +430,7 @@ export const MATH_FOUNDATIONS: Module = {
 				{
 					kind: "callout",
 					tone: "insight",
-					text: "This is not abstract: the Cambridge explanation of lift (How a Wing Makes Lift) is ALL curvature. Curved streamlines need a pressure gradient pointing toward their centre of curvature — ρV²/R per unit volume. Bend the air over the top of a wing and you MUST have low pressure above: that's the lift. Curvature is the bridge from this chapter to that one.",
+					text: "This is not abstract: the Cambridge explanation of lift (How a Wing Makes Lift) is all curvature. Curved streamlines need a pressure gradient pointing toward their center of curvature — ρV²/R per unit volume. Bend the air over the top of a wing and you must have low pressure above: that's the lift. Curvature is the bridge from this chapter to that one.",
 				},
 				{
 					kind: "xref",
@@ -454,11 +454,11 @@ export const MATH_FOUNDATIONS: Module = {
 				{
 					kind: "ascii",
 					diagramId: "saddle",
-					caption: "The saddle z = x² − y²: a minimum along x (the valley rises away) and a maximum along y (the ridge falls away). The gradient is zero at the centre, yet it's neither a peak nor a pit.",
+					caption: "The saddle z = x² − y²: a minimum along x (the valley rises away) and a maximum along y (the ridge falls away). The gradient is zero at the center, yet it's neither a peak nor a pit.",
 					art: [
 						"   z = x² − y²   (contours)        a saddle / mountain pass",
 						"        |  max along y (ridge)",
-						"     \\  |  /                         min ← • → min   (valley, along x)",
+						"     \\  |  /                 min ← • → min  (valley, x)",
 						"   ----+----  min along x (valley)        |",
 						"     /  |  \\                              v",
 						"        |                            max (ridge, along y)",
@@ -474,7 +474,7 @@ export const MATH_FOUNDATIONS: Module = {
 				{
 					kind: "callout",
 					tone: "note",
-					text: "Used later, twice: in optimisation (Genetic Optimization), saddles and local minima are exactly what a gradient method gets stuck on and a population method escapes. In flow fields, a STAGNATION point (where the flow splits at a leading edge) is a saddle point of the streamfunction — the dot in the streamlines diagram.",
+					text: "Used later, twice: in optimization (Genetic Optimization), saddles and local minima are exactly what a gradient method gets stuck on and a population method escapes. In flow fields, a STAGNATION point (where the flow splits at a leading edge) is a saddle point of the streamfunction — the dot in the streamlines diagram.",
 				},
 				{
 					kind: "links",

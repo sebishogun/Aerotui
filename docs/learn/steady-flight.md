@@ -14,13 +14,13 @@ In plain terms: an aeroplane in steady, level flight is in a tug-of-war that nob
 
 ![NASA diagram 'Four Forces on an Airplane': an airliner with lift up, weight down, thrust forward along the flight path, and drag backward along it.](../../src/learn/assets/four-forces-nasa-pd.png)
 
-_The four forces, as NASA draws them: lift ⟂ to the flight path, weight toward the earth’s centre, thrust and drag along the path. In steady flight lift = weight and thrust = drag. Press d for full-screen._
+_The four forces, as NASA draws them: lift ⟂ to the flight path, weight toward the earth’s center, thrust and drag along the path. In steady flight lift = weight and thrust = drag. Press d for full-screen._
 
 <sub>NASA Glenn Research Center — public domain (US federal government work).</sub>
 
-![Steady level flight: lift = weight, thrust = drag. Unbalance any pair and the aircraft accelerates that way (climb/descend, speed up/slow down).](diagrams/flightForces.png)
+![Unbalance either pair and the aircraft accelerates that way: climb or descend, speed up or slow down.](diagrams/flightForces.png)
 
-_Steady level flight: lift = weight, thrust = drag. Unbalance any pair and the aircraft accelerates that way (climb/descend, speed up/slow down)._
+_Unbalance either pair and the aircraft accelerates that way: climb or descend, speed up or slow down._
 
 <details>
 <summary>ASCII version</summary>
@@ -44,7 +44,7 @@ $$
 
 > L = W   (vertical balance)        T = D   (horizontal balance)
 
-But 'L = W, T = D' is the LEVEL-flight special case. In general the balance is taken along and perpendicular to the FLIGHT PATH, tilted by the climb (or descent) angle γ. Resolving weight into those two directions gives the steady-climb equations — the real force balance every performance calculation starts from:
+But 'L = W, T = D' is the level-flight special case. In general the balance is taken along and perpendicular to the FLIGHT path, tilted by the climb (or descent) angle γ. Resolving weight into those two directions gives the steady-climb equations — the real force balance every performance calculation starts from:
 
 $$
 L = W\cos\gamma, \qquad T = D + W\sin\gamma
@@ -54,10 +54,10 @@ $$
 
 _γ > 0 climbing, γ < 0 gliding. In level flight γ = 0 and these collapse to L = W, T = D._
 
-Read the physics off the equations. In a climb the thrust does double duty — it overcomes drag AND hauls part of the weight uphill (the W sin γ term), which is why climbing demands EXCESS thrust beyond what cruise needs. And because cos γ < 1, the lift required is slightly LESS than the weight in a climb: the wing is partly relieved because thrust now shares the vertical load. Cut the thrust (γ < 0) and W sin γ reverses into the 'engine' — gravity drives you down the glide slope, the subject of the gliding section below.
+Read the physics off the equations. In a climb the thrust does double duty — it overcomes drag and hauls part of the weight uphill (the W sin γ term), which is why climbing demands EXCESS thrust beyond what cruise needs. And because cos γ < 1, the lift required is slightly LESS than the weight in a climb: the wing is partly relieved because thrust now shares the vertical load. Cut the thrust (γ < 0) and W sin γ reverses into the 'engine' — gravity drives you down the glide slope, the subject of the gliding section below.
 
 > [!WARNING]
-> A stubborn misconception: 'lift always equals weight.' It does NOT. Lift equals weight only in steady LEVEL flight. In a climb L = W cos γ; in a banked turn lift must EXCEED weight (next section); while accelerating, the along-path forces are deliberately unbalanced. 'Lift = weight' is a special case, not a law.
+> A stubborn misconception: 'lift always equals weight.' It does not. Lift equals weight only in steady level flight. In a climb L = W cos γ; in a banked turn lift must EXCEED weight (next section); while accelerating, the along-path forces are deliberately unbalanced. 'Lift = weight' is a special case, not a law.
 
 > [!IMPORTANT]
 > Why it matters: this is the whole reason we compute lift and drag. The wing must make L = W to stay up, and the engine must make T = D to hold speed. Everything else in this course — airfoils, polars, the boundary layer — exists to make lift cheaply (low drag) so these two equations can be satisfied efficiently.
@@ -67,9 +67,9 @@ Read the physics off the equations. In a climb the thrust does double duty — i
 
 ## Load factor & the flight envelope
 
-_Turning or pulling up needs MORE lift than weight; the ratio is the load factor n, and it defines the V–n envelope._
+_Turning or pulling up needs more lift than weight; the ratio is the load factor n, and it defines the V–n envelope._
 
-Level, unaccelerated flight is the easy case. The moment the aircraft MANOEUVRES — turns, pulls up, rides a gust — it accelerates, and Newton's second law says the forces no longer balance: there must be a NET force to bend the flight path. That net force is supplied by extra lift. The ratio of the lift the wing is making to the aircraft's weight is the LOAD FACTOR n, measured in g's:
+Level, unaccelerated flight is the easy case. The moment the aircraft MANOEUVRES — turns, pulls up, rides a gust — it accelerates, and Newton's second law says the forces no longer balance: there must be a net force to bend the flight path. That net force is supplied by extra lift. The ratio of the lift the wing is making to the aircraft's weight is the LOAD FACTOR n, measured in g's:
 
 $$
 n = \frac{L}{W} \quad(\text{load factor, in }g); \qquad \text{level flight: } n = 1
@@ -77,7 +77,7 @@ $$
 
 > n = L / W   (load factor, in g)     level flight → n = 1
 
-Take the classic case: a steady LEVEL turn at bank angle φ. The lift vector tilts by φ, so its VERTICAL component must still carry the weight (L cos φ = W) while its HORIZONTAL component (L sin φ) supplies the centripetal force that curves the path. Dividing, the load factor in a level turn depends only on bank angle:
+Take the classic case: a steady level turn at bank angle φ. The lift vector tilts by φ, so its VERTICAL component must still carry the weight (L cos φ = W) while its HORIZONTAL component (L sin φ) supplies the centripetal force that curves the path. Dividing, the load factor in a level turn depends only on bank angle:
 
 $$
 L\cos\phi = W \;\Rightarrow\; n = \frac{1}{\cos\phi}, \qquad V_{stall}(n) = V_{stall,1g}\sqrt{n}
@@ -104,7 +104,7 @@ Two consequences fall straight out. First, because CLmax is fixed, needing more 
 n = 1/cos60° = 1/0.5 = 2.0 (2 g)
 V_stall(2g) = 25 × √2 = 25 × 1.414 = 35.4 m/s
 
-**Answer:** (a) n = 2.0. (b) The stall speed jumps from 25 to ~35 m/s in the turn. (c) Enter a 60° bank at, say, 30 m/s — comfortably above the 25 m/s level stall — and you are now BELOW the 35 m/s turning stall speed, so the wing stalls mid-turn with a wing already dropping. This accelerated stall is a classic base-to-final accident.
+**Answer:** (a) n = 2.0. (b) The stall speed jumps from 25 to ~35 m/s in the turn. (c) Enter a 60° bank at, say, 30 m/s — comfortably above the 25 m/s level stall — and you are now below the 35 m/s turning stall speed, so the wing stalls mid-turn with a wing already dropping. This accelerated stall is a classic base-to-final accident.
 </details>
 
 **See also:**
@@ -121,7 +121,7 @@ Load factor, the level-turn relation and the V–n manoeuvre envelope.
 
 _The kinetic energy per unit volume of the oncoming air sets the scale of every aero force._
 
-Plain idea: a force from moving air should grow with how DENSE the air is and how FAST it hits — and faster matters a lot. Stopping a parcel of air converts its kinetic energy ½mV² into pressure; per unit volume (m → ρ) that's the DYNAMIC PRESSURE q. It is the natural 'unit' of aerodynamic pressure, and Bernoulli says it's exactly the pressure rise at a stagnation point.
+Plain idea: a force from moving air should grow with how DENSE the air is and how fast it hits — and faster matters a lot. Stopping a parcel of air converts its kinetic energy ½mV² into pressure; per unit volume (m → ρ) that's the DYNAMIC PRESSURE q. It is the natural 'unit' of aerodynamic pressure, and Bernoulli says it's exactly the pressure rise at a stagnation point.
 
 $$
 q=\tfrac12\rho V^2\quad[\text{Pa}],\qquad p_0=p_\infty+\tfrac12\rho V^2\;(\text{Bernoulli})
@@ -228,7 +228,7 @@ _The lift curve: linear with α (slope 2π/rad), then it rolls over at CLmax and
 
 _Drag = parasite + induced; the best lift-to-drag ratio is the efficiency sweet spot._
 
-Drag comes in two families. PARASITE drag (skin friction + pressure/form drag) is there even at zero lift and grows with q. INDUCED drag is the price of making lift on a finite wing (the tip vortices) and FALLS as speed rises. Their sum has a minimum — and the ratio L/D, which you want as large as possible, peaks near there.
+Drag comes in two families. PARASITE drag (skin friction + pressure/form drag) is there even at zero lift and grows with q. INDUCED drag is the price of making lift on a finite wing (the tip vortices) and falls as speed rises. Their sum has a minimum — and the ratio L/D, which you want as large as possible, peaks near there.
 
 $$
 C_D=C_{D,0}+\frac{C_L^2}{\pi e\,AR},\qquad \left(\frac{L}{D}\right)_{\max}\ \text{at}\ C_L=\sqrt{\pi e\,AR\,C_{D,0}}
@@ -273,7 +273,7 @@ _The drag polar: CL vs CD. Drawing a line from the origin, the point it's tangen
 
 ## Gliding flight & the glide ratio
 
-_Engine off, the glide ratio IS L/D: how far you go per metre of height lost._
+_Engine off, the glide ratio is L/D: how far you go per meter of height lost._
 
 Cut the thrust and the aircraft trades height for distance. In a steady glide, lift is (almost) perpendicular to the flight path, weight is straight down, and the geometry gives a beautifully simple result: the glide ratio — horizontal distance per unit height lost — equals L/D exactly.
 
@@ -305,7 +305,7 @@ $$
 > range / height = L / D = 1 / tan γ      (γ = glide angle)
 
 > [!TIP]
-> This makes L/D tangible: it's literally how many metres forward you travel per metre of descent. It's why sailplanes obsess over L/D, and why every airfoil/blade design in AeroTUI is judged on it.
+> This makes L/D tangible: it's literally how many meters forward you travel per meter of descent. It's why sailplanes obsess over L/D, and why every airfoil/blade design in AeroTUI is judged on it.
 
 > **✎ Problem.** A 1200 kg light aircraft has a wing area S = 16 m² and cruises at V = 55 m/s at sea level (ρ = 1.225 kg/m³). (a) What lift coefficient CL must it hold for level flight? (b) If its airfoils run best near CL ≈ 0.5, is it cruising efficiently?
 >

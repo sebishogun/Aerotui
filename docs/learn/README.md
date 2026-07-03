@@ -19,7 +19,7 @@ Read it interactively in the app (`bun run dev` → **Shift+L**), where the diag
 | [Worked Problems](problems.md) | Try them, then press a to reveal the solution | core · 15 min |
 | [Wind-Turbine Aerodynamics](wind-turbine.md) | Rotors are rotating wings — momentum, Betz, blade-element & BEM | advanced · 22 min |
 | [Genetic Optimization](genetic-optimization.md) | Evolve better airfoils — the GA behind AeroTUI's optimizer | advanced · 20 min |
-| [CAD & Manufacturing](cad.md) | From an optimised section to a real part — FreeCAD on any OS | intro · 16 min |
+| [CAD & Manufacturing](cad.md) | From an optimized section to a real part — FreeCAD on any OS | intro · 16 min |
 | [Manual — XFOIL](xfoil-manual.md) | The workhorse: panel method + viscous boundary layer, in milliseconds | intro · 12 min |
 | [Manual — NeuralFoil](neuralfoil-manual.md) | Airfoil aerodynamics by trained neural net — ~1 ms per point | intro · 8 min |
 | [Manual — OpenVSP & VSPAERO](openvsp-manual.md) | Whole-aircraft geometry + a vortex-lattice aero solver | intro · 9 min |

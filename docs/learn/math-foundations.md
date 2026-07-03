@@ -18,7 +18,7 @@ Aerodynamics is written in mathematics, and the later chapters move fast because
 - Complex numbers → the complex potential and the Joukowsky map (a circle → an airfoil).
 - Einstein notation → writing Navier–Stokes without drowning in subscripts.
 - Curvature → the Cambridge streamline-curvature explanation of lift.
-- Critical & saddle points → optimisation (escaping local optima) and stagnation points in a flow.
+- Critical & saddle points → optimization (escaping local optima) and stagnation points in a flow.
 
 > [!TIP]
 > You don't need to master all of this before moving on — skim it, then come back when a later chapter cites a section. Every block links forward to where the idea is used.
@@ -43,7 +43,7 @@ $$
 
 _These three ratios are the definitions. (A common shorthand for remembering the pairings is the initials SOH-CAH-TOA.) They only make sense for 0°–90° in a triangle, so next we generalise them to any angle with the unit circle._
 
-Put a point P on a circle of radius 1, at angle θ measured anticlockwise from the positive x-axis. Then cos θ and sin θ are simply the x- and y-coordinates of P. Because the radius (the hypotenuse) is exactly 1, the ratios above lose their denominators: sin and cos ARE the vertical and horizontal sides directly. This picture also defines them for any angle — past 90°, negative, or going round and round — which the triangle cannot. Everything else follows.
+Put a point P on a circle of radius 1, at angle θ measured counterclockwise from the positive x-axis. Then cos θ and sin θ are simply the x- and y-coordinates of P. Because the radius (the hypotenuse) is exactly 1, the ratios above lose their denominators: sin and cos are the vertical and horizontal sides directly. This picture also defines them for any angle — past 90°, negative, or going round and round — which the triangle cannot. Everything else follows.
 
 ![On the unit circle, cos θ is the horizontal coordinate of the point and sin θ the vertical one; tan θ = sin θ / cos θ is the slope of the radius.](diagrams/unitCircle.png)
 
@@ -136,14 +136,14 @@ _The dot product projects one vector onto another; the cross product's magnitude
 <summary>ASCII version</summary>
 
 ```text
-   dot:  a · b = |a| |b| cos θ           cross: |a × b| = |b| · h
-        b                                      ^ a×b (out of page)
+   dot: a · b = |a||b| cos θ      cross: |a × b| = |b|·h
+        b                             ^ a×b (out of page)
         ^                                      |
         |   a                            b ___ |
         |  /                                \  |   h = |a| sin θ
         | / θ                                \ | /
         +----------> projection of a on b      +----> a
-   = 0 when a ⟂ b (perpendicular)        area of the parallelogram
+   = 0 when a ⟂ b            area of the parallelogram
 ```
 </details>
 
@@ -158,11 +158,11 @@ _The dot product projects one vector onto another; the cross product's magnitude
 
 _A matrix is a linear map; Ax = b is the workhorse of every numerical method here._
 
-Plain idea first: a matrix is a MACHINE THAT TRANSFORMS SPACE in a straight-line (linear) way — it stretches, rotates, shears and flips the whole plane at once, keeping the origin fixed and grid lines straight and evenly spaced. The clearest way to read a 2×2 matrix: its two COLUMNS tell you exactly where the basis arrows î = (1,0) and ĵ = (0,1) land. Once you know where î and ĵ go, you know where EVERY vector goes, because a linear map sends x·î + y·ĵ to x·(Aî) + y·(Aĵ).
+Plain idea first: a matrix is a MACHINE that TRANSFORMS SPACE in a straight-line (linear) way — it stretches, rotates, shears and flips the whole plane at once, keeping the origin fixed and grid lines straight and evenly spaced. The clearest way to read a 2×2 matrix: its two columns tell you exactly where the basis arrows î = (1,0) and ĵ = (0,1) land. Once you know where î and ĵ go, you know where every vector goes, because a linear map sends x·î + y·ĵ to x·(Aî) + y·(Aĵ).
 
-![A matrix maps the unit square (basis î, ĵ) to a parallelogram — its two COLUMNS are where î and ĵ land, and the area of that parallelogram is the determinant.](diagrams/matrices.png)
+![A matrix maps the unit square (basis î, ĵ) to a parallelogram — its two columns are where î and ĵ land, and the area of that parallelogram is the determinant.](diagrams/matrices.png)
 
-_A matrix maps the unit square (basis î, ĵ) to a parallelogram — its two COLUMNS are where î and ĵ land, and the area of that parallelogram is the determinant._
+_A matrix maps the unit square (basis î, ĵ) to a parallelogram — its two columns are where î and ĵ land, and the area of that parallelogram is the determinant._
 
 <details>
 <summary>ASCII version</summary>
@@ -216,7 +216,7 @@ $$
 _A worked example: (1,1) comes back tripled (eigenvalue 3); the determinant 3 is the area-scale factor._
 
 > [!IMPORTANT]
-> Where this shows up — everywhere a solver runs: FEA assembles a stiffness matrix and solves K u = F for the deflections (Structures/CalculiX tab); panel & vortex-lattice methods solve an influence matrix for the vortex strengths (XFOIL/VSPAERO); the Hessian's eigenvalues classify saddle points (optimisation); rotation matrices resolve forces between frames. Learn Ax = b and you understand what every one of those tools is doing under the hood.
+> Where this shows up — everywhere a solver runs: FEA assembles a stiffness matrix and solves K u = F for the deflections (Structures/CalculiX tab); panel & vortex-lattice methods solve an influence matrix for the vortex strengths (XFOIL/VSPAERO); the Hessian's eigenvalues classify saddle points (optimization); rotation matrices resolve forces between frames. Learn Ax = b and you understand what every one of those tools is doing under the hood.
 
 **Learn more:**
 
@@ -259,7 +259,7 @@ _Derivative = the slope of the tangent line at a point (rise/run in the limit). 
 ```
 </details>
 
-In practice you rarely take limits by hand — you use a few rules. The POWER RULE differentiates polynomials (d/dx of xⁿ is n·xⁿ⁻¹); the CHAIN RULE differentiates a function of a function (peel the layers, multiply the rates). Those two cover most of what the boundary-layer and numerical chapters need.
+In practice you rarely take limits by hand — you use a few rules. The POWER rule differentiates polynomials (d/dx of xⁿ is n·xⁿ⁻¹); the CHAIN rule differentiates a function of a function (peel the layers, multiply the rates). Those two cover most of what the boundary-layer and numerical chapters need.
 
 $$
 \frac{d}{dx}x^n=n\,x^{n-1},\qquad \frac{d}{dx}f(g(x))=f'(g(x))\,g'(x)\;\;(\text{chain rule})
@@ -278,7 +278,7 @@ $$
 > ∇f = (∂f/∂x, ∂f/∂y, ∂f/∂z)   — the gradient (steepest ascent)
 
 > [!TIP]
-> Used everywhere next: the Navier–Stokes equations ARE statements about derivatives (rates) of the velocity field; lift is the INTEGRAL of pressure over the surface. See Governing Equations for grad/div/curl in full.
+> Used everywhere next: the Navier–Stokes equations are statements about derivatives (rates) of the velocity field; lift is the INTEGRAL of pressure over the surface. See Governing Equations for grad/div/curl in full.
 
 - Jerison, D. (MIT), *18.01 Single Variable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-01-single-variable-calculus-fall-2006/>
 - Auroux, D. (MIT), *18.02 Multivariable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-02-multivariable-calculus-fall-2007/>
@@ -298,9 +298,9 @@ $$
 
 _A point on the unit circle at angle θ. The same cos/sin from the trig section — now one exponential._
 
-![Euler's formula IS the unit circle: e^{iθ} traces a point at angle θ, with real part cos θ and imaginary part sin θ. Multiplying a complex number by e^{iθ} just rotates it by θ.](diagrams/unitCircle.png)
+![Euler's formula is the unit circle: e^{iθ} traces a point at angle θ, with real part cos θ and imaginary part sin θ. Multiplying a complex number by e^{iθ} just rotates it by θ.](diagrams/unitCircle.png)
 
-_Euler's formula IS the unit circle: e^{iθ} traces a point at angle θ, with real part cos θ and imaginary part sin θ. Multiplying a complex number by e^{iθ} just rotates it by θ._
+_Euler's formula is the unit circle: e^{iθ} traces a point at angle θ, with real part cos θ and imaginary part sin θ. Multiplying a complex number by e^{iθ} just rotates it by θ._
 
 <details>
 <summary>ASCII version</summary>
@@ -363,7 +363,7 @@ $$
 
 ## Curvature — how sharply a curve bends
 
-_κ = 1/R of the osculating circle. This IS the streamline-curvature lift story._
+_κ = 1/R of the osculating circle. This is the streamline-curvature lift story._
 
 Curvature κ measures how fast a curve changes direction. At any point, fit the circle that best hugs the curve there — the OSCULATING circle, radius R. Then κ = 1/R: a gentle bend has a big radius and small curvature; a tight bend has a small radius and large curvature. For a path r(t):
 
@@ -394,7 +394,7 @@ $$
 > κ = |r′ × r″| / |r′|³ = 1/R   (R = radius of the osculating circle)
 
 > [!IMPORTANT]
-> This is not abstract: the Cambridge explanation of lift (How a Wing Makes Lift) is ALL curvature. Curved streamlines need a pressure gradient pointing toward their centre of curvature — ρV²/R per unit volume. Bend the air over the top of a wing and you MUST have low pressure above: that's the lift. Curvature is the bridge from this chapter to that one.
+> This is not abstract: the Cambridge explanation of lift (How a Wing Makes Lift) is all curvature. Curved streamlines need a pressure gradient pointing toward their center of curvature — ρV²/R per unit volume. Bend the air over the top of a wing and you must have low pressure above: that's the lift. Curvature is the bridge from this chapter to that one.
 
 **See also:**
 
@@ -411,9 +411,9 @@ _Where the gradient vanishes — minima, maxima, and the saddle in between._
 
 A CRITICAL point of a function is where the gradient is zero (∇f = 0) — the surface is locally flat. There are three flavours, told apart by the second derivatives (the Hessian / second-derivative test): a minimum (a bowl, curving up every way), a maximum (a dome, curving down every way), and a SADDLE — up in one direction, down in another, like a mountain pass or a Pringle.
 
-![The saddle z = x² − y²: a minimum along x (the valley rises away) and a maximum along y (the ridge falls away). The gradient is zero at the centre, yet it's neither a peak nor a pit.](diagrams/saddle.png)
+![The saddle z = x² − y²: a minimum along x (the valley rises away) and a maximum along y (the ridge falls away). The gradient is zero at the center, yet it's neither a peak nor a pit.](diagrams/saddle.png)
 
-_The saddle z = x² − y²: a minimum along x (the valley rises away) and a maximum along y (the ridge falls away). The gradient is zero at the centre, yet it's neither a peak nor a pit._
+_The saddle z = x² − y²: a minimum along x (the valley rises away) and a maximum along y (the ridge falls away). The gradient is zero at the center, yet it's neither a peak nor a pit._
 
 <details>
 <summary>ASCII version</summary>
@@ -421,7 +421,7 @@ _The saddle z = x² − y²: a minimum along x (the valley rises away) and a max
 ```text
    z = x² − y²   (contours)        a saddle / mountain pass
         |  max along y (ridge)
-     \  |  /                         min ← • → min   (valley, along x)
+     \  |  /                 min ← • → min  (valley, x)
    ----+----  min along x (valley)        |
      /  |  \                              v
         |                            max (ridge, along y)
@@ -436,7 +436,7 @@ $$
 > ∇f = 0 ;   Hessian eigenvalues: all + → min,  all − → max,  mixed → saddle
 
 > [!NOTE]
-> Used later, twice: in optimisation (Genetic Optimization), saddles and local minima are exactly what a gradient method gets stuck on and a population method escapes. In flow fields, a STAGNATION point (where the flow splits at a leading edge) is a saddle point of the streamfunction — the dot in the streamlines diagram.
+> Used later, twice: in optimization (Genetic Optimization), saddles and local minima are exactly what a gradient method gets stuck on and a population method escapes. In flow fields, a STAGNATION point (where the flow splits at a leading edge) is a saddle point of the streamfunction — the dot in the streamlines diagram.
 
 **Learn more:**
 

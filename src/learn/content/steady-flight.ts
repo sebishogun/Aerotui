@@ -30,13 +30,13 @@ export const STEADY_FLIGHT: Module = {
 					kind: "image",
 					asset: "four-forces-nasa-pd.png",
 					alt: "NASA diagram 'Four Forces on an Airplane': an airliner with lift up, weight down, thrust forward along the flight path, and drag backward along it.",
-					caption: "The four forces, as NASA draws them: lift ⟂ to the flight path, weight toward the earth’s centre, thrust and drag along the path. In steady flight lift = weight and thrust = drag. Press d for full-screen.",
+					caption: "The four forces, as NASA draws them: lift ⟂ to the flight path, weight toward the earth’s center, thrust and drag along the path. In steady flight lift = weight and thrust = drag. Press d for full-screen.",
 					credit: "NASA Glenn Research Center — public domain (US federal government work).",
 				},
 				{
 					kind: "ascii",
 					diagramId: "flightForces",
-					caption: "Steady level flight: lift = weight, thrust = drag. Unbalance any pair and the aircraft accelerates that way (climb/descend, speed up/slow down).",
+					caption: "Unbalance either pair and the aircraft accelerates that way: climb or descend, speed up or slow down.",
 					art: [
 						"                  LIFT",
 						"                   ^",
@@ -57,7 +57,7 @@ export const STEADY_FLIGHT: Module = {
 				},
 				{
 					kind: "prose",
-					text: "But 'L = W, T = D' is the LEVEL-flight special case. In general the balance is taken along and perpendicular to the FLIGHT PATH, tilted by the climb (or descent) angle γ. Resolving weight into those two directions gives the steady-climb equations — the real force balance every performance calculation starts from:",
+					text: "But 'L = W, T = D' is the level-flight special case. In general the balance is taken along and perpendicular to the FLIGHT path, tilted by the climb (or descent) angle γ. Resolving weight into those two directions gives the steady-climb equations — the real force balance every performance calculation starts from:",
 				},
 				{
 					kind: "math",
@@ -68,12 +68,12 @@ export const STEADY_FLIGHT: Module = {
 				},
 				{
 					kind: "prose",
-					text: "Read the physics off the equations. In a climb the thrust does double duty — it overcomes drag AND hauls part of the weight uphill (the W sin γ term), which is why climbing demands EXCESS thrust beyond what cruise needs. And because cos γ < 1, the lift required is slightly LESS than the weight in a climb: the wing is partly relieved because thrust now shares the vertical load. Cut the thrust (γ < 0) and W sin γ reverses into the 'engine' — gravity drives you down the glide slope, the subject of the gliding section below.",
+					text: "Read the physics off the equations. In a climb the thrust does double duty — it overcomes drag and hauls part of the weight uphill (the W sin γ term), which is why climbing demands EXCESS thrust beyond what cruise needs. And because cos γ < 1, the lift required is slightly LESS than the weight in a climb: the wing is partly relieved because thrust now shares the vertical load. Cut the thrust (γ < 0) and W sin γ reverses into the 'engine' — gravity drives you down the glide slope, the subject of the gliding section below.",
 				},
 				{
 					kind: "callout",
 					tone: "warning",
-					text: "A stubborn misconception: 'lift always equals weight.' It does NOT. Lift equals weight only in steady LEVEL flight. In a climb L = W cos γ; in a banked turn lift must EXCEED weight (next section); while accelerating, the along-path forces are deliberately unbalanced. 'Lift = weight' is a special case, not a law.",
+					text: "A stubborn misconception: 'lift always equals weight.' It does not. Lift equals weight only in steady level flight. In a climb L = W cos γ; in a banked turn lift must EXCEED weight (next section); while accelerating, the along-path forces are deliberately unbalanced. 'Lift = weight' is a special case, not a law.",
 				},
 				{
 					kind: "callout",
@@ -86,11 +86,11 @@ export const STEADY_FLIGHT: Module = {
 		{
 			id: "maneuvering",
 			title: "Load factor & the flight envelope",
-			summary: "Turning or pulling up needs MORE lift than weight; the ratio is the load factor n, and it defines the V–n envelope.",
+			summary: "Turning or pulling up needs more lift than weight; the ratio is the load factor n, and it defines the V–n envelope.",
 			blocks: [
 				{
 					kind: "prose",
-					text: "Level, unaccelerated flight is the easy case. The moment the aircraft MANOEUVRES — turns, pulls up, rides a gust — it accelerates, and Newton's second law says the forces no longer balance: there must be a NET force to bend the flight path. That net force is supplied by extra lift. The ratio of the lift the wing is making to the aircraft's weight is the LOAD FACTOR n, measured in g's:",
+					text: "Level, unaccelerated flight is the easy case. The moment the aircraft MANOEUVRES — turns, pulls up, rides a gust — it accelerates, and Newton's second law says the forces no longer balance: there must be a net force to bend the flight path. That net force is supplied by extra lift. The ratio of the lift the wing is making to the aircraft's weight is the LOAD FACTOR n, measured in g's:",
 				},
 				{
 					kind: "math",
@@ -100,7 +100,7 @@ export const STEADY_FLIGHT: Module = {
 				},
 				{
 					kind: "prose",
-					text: "Take the classic case: a steady LEVEL turn at bank angle φ. The lift vector tilts by φ, so its VERTICAL component must still carry the weight (L cos φ = W) while its HORIZONTAL component (L sin φ) supplies the centripetal force that curves the path. Dividing, the load factor in a level turn depends only on bank angle:",
+					text: "Take the classic case: a steady level turn at bank angle φ. The lift vector tilts by φ, so its VERTICAL component must still carry the weight (L cos φ = W) while its HORIZONTAL component (L sin φ) supplies the centripetal force that curves the path. Dividing, the load factor in a level turn depends only on bank angle:",
 				},
 				{
 					kind: "math",
@@ -124,7 +124,7 @@ export const STEADY_FLIGHT: Module = {
 					given: ["1-g stall speed V_s = 25 m/s", "Bank angle φ = 60°"],
 					hint: "n = 1/cos φ; V_stall(n) = V_s·√n.",
 					working: ["n = 1/cos60° = 1/0.5 = 2.0 (2 g)", "V_stall(2g) = 25 × √2 = 25 × 1.414 = 35.4 m/s"],
-					answer: "(a) n = 2.0. (b) The stall speed jumps from 25 to ~35 m/s in the turn. (c) Enter a 60° bank at, say, 30 m/s — comfortably above the 25 m/s level stall — and you are now BELOW the 35 m/s turning stall speed, so the wing stalls mid-turn with a wing already dropping. This accelerated stall is a classic base-to-final accident.",
+					answer: "(a) n = 2.0. (b) The stall speed jumps from 25 to ~35 m/s in the turn. (c) Enter a 60° bank at, say, 30 m/s — comfortably above the 25 m/s level stall — and you are now below the 35 m/s turning stall speed, so the wing stalls mid-turn with a wing already dropping. This accelerated stall is a classic base-to-final accident.",
 				},
 				{
 					kind: "xref",
@@ -147,7 +147,7 @@ export const STEADY_FLIGHT: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "Plain idea: a force from moving air should grow with how DENSE the air is and how FAST it hits — and faster matters a lot. Stopping a parcel of air converts its kinetic energy ½mV² into pressure; per unit volume (m → ρ) that's the DYNAMIC PRESSURE q. It is the natural 'unit' of aerodynamic pressure, and Bernoulli says it's exactly the pressure rise at a stagnation point.",
+					text: "Plain idea: a force from moving air should grow with how DENSE the air is and how fast it hits — and faster matters a lot. Stopping a parcel of air converts its kinetic energy ½mV² into pressure; per unit volume (m → ρ) that's the DYNAMIC PRESSURE q. It is the natural 'unit' of aerodynamic pressure, and Bernoulli says it's exactly the pressure rise at a stagnation point.",
 				},
 				{
 					kind: "math",
@@ -261,7 +261,7 @@ export const STEADY_FLIGHT: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "Drag comes in two families. PARASITE drag (skin friction + pressure/form drag) is there even at zero lift and grows with q. INDUCED drag is the price of making lift on a finite wing (the tip vortices) and FALLS as speed rises. Their sum has a minimum — and the ratio L/D, which you want as large as possible, peaks near there.",
+					text: "Drag comes in two families. PARASITE drag (skin friction + pressure/form drag) is there even at zero lift and grows with q. INDUCED drag is the price of making lift on a finite wing (the tip vortices) and falls as speed rises. Their sum has a minimum — and the ratio L/D, which you want as large as possible, peaks near there.",
 				},
 				{
 					kind: "math",
@@ -308,7 +308,7 @@ export const STEADY_FLIGHT: Module = {
 		{
 			id: "gliding",
 			title: "Gliding flight & the glide ratio",
-			summary: "Engine off, the glide ratio IS L/D: how far you go per metre of height lost.",
+			summary: "Engine off, the glide ratio is L/D: how far you go per meter of height lost.",
 			blocks: [
 				{
 					kind: "prose",
@@ -340,7 +340,7 @@ export const STEADY_FLIGHT: Module = {
 				{
 					kind: "callout",
 					tone: "tip",
-					text: "This makes L/D tangible: it's literally how many metres forward you travel per metre of descent. It's why sailplanes obsess over L/D, and why every airfoil/blade design in AeroTUI is judged on it.",
+					text: "This makes L/D tangible: it's literally how many meters forward you travel per meter of descent. It's why sailplanes obsess over L/D, and why every airfoil/blade design in AeroTUI is judged on it.",
 				},
 				{
 					kind: "problem",

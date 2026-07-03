@@ -40,7 +40,7 @@ $$
 
 > y_{n+1} = yₙ + h · f(xₙ, yₙ)   (Euler: use the slope at the START of the step)
 
-It works, but the slope changes ACROSS the step and Euler ignores that, so every step lands a little off and the errors accumulate. Its global error is first-order, O(h): halve the step, only halve the error — to gain a decimal digit you pay 10× the cost. Worse, Euler can be UNSTABLE: on a decaying problem y′ = −λy, the step blows up unless h < 2/λ. For 'stiff' problems (very fast and very slow scales together — common in chemistry and turbulence) that stability limit forces absurdly tiny steps.
+It works, but the slope changes across the step and Euler ignores that, so every step lands a little off and the errors accumulate. Its global error is first-order, O(h): halve the step, only halve the error — to gain a decimal digit you pay 10× the cost. Worse, Euler can be UNSTABLE: on a decaying problem y′ = −λy, the step blows up unless h < 2/λ. For 'stiff' problems (very fast and very slow scales together — common in chemistry and turbulence) that stability limit forces absurdly tiny steps.
 
 - Accuracy — how fast the error falls as h shrinks (the ORDER: Euler O(h), RK4 O(h⁴)).
 - Stability — whether errors decay or grow as you march; sets the biggest h you may use.
@@ -219,11 +219,11 @@ def fixed_point(g, x0, omega=0.5, tol=1e-6, itmax=500):
 _The relaxed fixed-point pattern — the skeleton of the BEM inner loop and any coupled solve._
 
 > [!IMPORTANT]
-> This is why solvers expose a 'relaxation' or 'acceleration' knob (AeroTUI's :set vacc for XFOIL's VPAR Newton acceleration is the same idea): if a run oscillates or diverges, LOWER it — trade iterations for robustness. Too high and it blows up; too low and it crawls. Convergence is a tuning problem, not just a physics one.
+> This is why solvers expose a 'relaxation' or 'acceleration' knob (AeroTUI's :set vacc for XFOIL's VPAR Newton acceleration is the same idea): if a run oscillates or diverges, lower it — trade iterations for robustness. Too high and it blows up; too low and it crawls. Convergence is a tuning problem, not just a physics one.
 
 **See also:**
 
-- [Wind-Turbine — the BEM loop that IS a relaxed fixed point](wind-turbine.md#bem-loop)
+- [Wind-Turbine — the BEM loop that is a relaxed fixed point](wind-turbine.md#bem-loop)
 - [The Boundary Layer — XFOIL's viscous–inviscid coupling](boundary-layer.md#momentum-integral)
 
 Fixed-point iteration, convergence condition and under-relaxation.
@@ -266,7 +266,7 @@ Panel-method linear systems, LU factorisation and conditioning.
 
 _Spline lookup between polar points, and integrating Cp around the surface into lift & drag._
 
-Two more everyday tools finish the kit. INTERPOLATION reconstructs a smooth function from samples: the BEM loop calls polar(α, Re) for Cl and Cd at angles that fall BETWEEN the computed polar points, so it interpolates the table (linear between neighbours, or a cubic SPLINE for smoothness and continuous slopes). The same splines redistribute airfoil coordinates when you repanel a shape.
+Two more everyday tools finish the kit. INTERPOLATION reconstructs a smooth function from samples: the BEM loop calls polar(α, Re) for Cl and Cd at angles that fall between the computed polar points, so it interpolates the table (linear between neighbours, or a cubic SPLINE for smoothness and continuous slopes). The same splines redistribute airfoil coordinates when you repanel a shape.
 
 QUADRATURE is numerical integration of data you already have. To turn a computed pressure distribution into a force you integrate Cp around the surface (and skin friction along it); to get circulation you integrate velocity around a loop. With discrete points the workhorses are the trapezoidal rule (join points by straight lines) and Simpson's rule (fit parabolas through triples — one order more accurate for smooth data).
 
@@ -290,7 +290,7 @@ def integrate_cp(x, cp):            # x/c and Cp around the surface, ordered
 _Trapezoidal integration of a Cp distribution into a normal-force coefficient._
 
 > [!IMPORTANT]
-> So the CL your analysis reports is a quadrature of the Cp you can plot with c, and the L/D the wind-turbine and optimisation modules chase is built from these integrals. Every headline number in AeroTUI is a numerical method away from the raw field — which is why understanding the methods lets you judge (and trust) the results.
+> So the CL your analysis reports is a quadrature of the Cp you can plot with c, and the L/D the wind-turbine and optimization modules chase is built from these integrals. Every headline number in AeroTUI is a numerical method away from the raw field — which is why understanding the methods lets you judge (and trust) the results.
 
 **See also:**
 

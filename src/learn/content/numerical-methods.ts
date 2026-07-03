@@ -63,7 +63,7 @@ export const NUMERICAL_METHODS: Module = {
 				},
 				{
 					kind: "prose",
-					text: "It works, but the slope changes ACROSS the step and Euler ignores that, so every step lands a little off and the errors accumulate. Its global error is first-order, O(h): halve the step, only halve the error — to gain a decimal digit you pay 10× the cost. Worse, Euler can be UNSTABLE: on a decaying problem y′ = −λy, the step blows up unless h < 2/λ. For 'stiff' problems (very fast and very slow scales together — common in chemistry and turbulence) that stability limit forces absurdly tiny steps.",
+					text: "It works, but the slope changes across the step and Euler ignores that, so every step lands a little off and the errors accumulate. Its global error is first-order, O(h): halve the step, only halve the error — to gain a decimal digit you pay 10× the cost. Worse, Euler can be UNSTABLE: on a decaying problem y′ = −λy, the step blows up unless h < 2/λ. For 'stiff' problems (very fast and very slow scales together — common in chemistry and turbulence) that stability limit forces absurdly tiny steps.",
 				},
 				{
 					kind: "list",
@@ -272,12 +272,12 @@ export const NUMERICAL_METHODS: Module = {
 				{
 					kind: "callout",
 					tone: "insight",
-					text: "This is why solvers expose a 'relaxation' or 'acceleration' knob (AeroTUI's :set vacc for XFOIL's VPAR Newton acceleration is the same idea): if a run oscillates or diverges, LOWER it — trade iterations for robustness. Too high and it blows up; too low and it crawls. Convergence is a tuning problem, not just a physics one.",
+					text: "This is why solvers expose a 'relaxation' or 'acceleration' knob (AeroTUI's :set vacc for XFOIL's VPAR Newton acceleration is the same idea): if a run oscillates or diverges, lower it — trade iterations for robustness. Too high and it blows up; too low and it crawls. Convergence is a tuning problem, not just a physics one.",
 				},
 				{
 					kind: "xref",
 					items: [
-						{ label: "Wind-Turbine — the BEM loop that IS a relaxed fixed point", moduleId: "wind-turbine", sectionId: "bem-loop" },
+						{ label: "Wind-Turbine — the BEM loop that is a relaxed fixed point", moduleId: "wind-turbine", sectionId: "bem-loop" },
 						{ label: "The Boundary Layer — XFOIL's viscous–inviscid coupling", moduleId: "boundary-layer", sectionId: "momentum-integral" },
 					],
 				},
@@ -329,7 +329,7 @@ export const NUMERICAL_METHODS: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "Two more everyday tools finish the kit. INTERPOLATION reconstructs a smooth function from samples: the BEM loop calls polar(α, Re) for Cl and Cd at angles that fall BETWEEN the computed polar points, so it interpolates the table (linear between neighbours, or a cubic SPLINE for smoothness and continuous slopes). The same splines redistribute airfoil coordinates when you repanel a shape.",
+					text: "Two more everyday tools finish the kit. INTERPOLATION reconstructs a smooth function from samples: the BEM loop calls polar(α, Re) for Cl and Cd at angles that fall between the computed polar points, so it interpolates the table (linear between neighbours, or a cubic SPLINE for smoothness and continuous slopes). The same splines redistribute airfoil coordinates when you repanel a shape.",
 				},
 				{
 					kind: "prose",
@@ -358,7 +358,7 @@ export const NUMERICAL_METHODS: Module = {
 				{
 					kind: "callout",
 					tone: "insight",
-					text: "So the CL your analysis reports is a quadrature of the Cp you can plot with c, and the L/D the wind-turbine and optimisation modules chase is built from these integrals. Every headline number in AeroTUI is a numerical method away from the raw field — which is why understanding the methods lets you judge (and trust) the results.",
+					text: "So the CL your analysis reports is a quadrature of the Cp you can plot with c, and the L/D the wind-turbine and optimization modules chase is built from these integrals. Every headline number in AeroTUI is a numerical method away from the raw field — which is why understanding the methods lets you judge (and trust) the results.",
 				},
 				{
 					kind: "xref",

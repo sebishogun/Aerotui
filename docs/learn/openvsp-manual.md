@@ -12,7 +12,7 @@ _NASA's parametric aircraft geometry + a fast 3-D aero solver._
 
 OpenVSP (Open Vehicle Sketch Pad, NASA, written in C++) lets you build a parametric 3-D aircraft from components — wings, fuselages, tails — defined by a handful of intuitive parameters. VSPAERO is its companion aerodynamics solver: a vortex-lattice / panel method that computes whole-vehicle lift, induced drag and stability in seconds. It's the conceptual-design tool — broad and fast, not deep.
 
-How does it differ from XFOIL? XFOIL solves ONE 2-D airfoil section in viscous detail. VSPAERO solves the WHOLE 3-D aircraft but inviscidly — it captures 3-D effects (finite-wing downwash, induced drag, the influence of the tail) that a 2-D method simply can't, at the cost of the fine viscous physics. They answer different questions; you use both.
+How does it differ from XFOIL? XFOIL solves one 2-D airfoil section in viscous detail. VSPAERO solves the whole 3-D aircraft but inviscidly — it captures 3-D effects (finite-wing downwash, induced drag, the influence of the tail) that a 2-D method simply can't, at the cost of the fine viscous physics. They answer different questions; you use both.
 
 $$
 C_{D_i} = \frac{C_L^2}{\pi\,e\,AR}
@@ -35,7 +35,7 @@ OpenVSP geometry + VSPAERO vortex-lattice aerodynamics.
 
 ## Using it from AeroTUI (VSP tab)
 
-_Build, analyse and even mesh/solve structures without leaving the terminal._
+_Build, analyze and even mesh/solve structures without leaving the terminal._
 
 AeroTUI drives OpenVSP through its Python API. The VSP tab (press 4) lets you create a model, set wing airfoils, run VSPAERO, and even open the FEA Structures workshop (ribs/spars → mesh → CalculiX solve). There's a wireframe view in-terminal, and the full OpenVSP GUI is one key away.
 

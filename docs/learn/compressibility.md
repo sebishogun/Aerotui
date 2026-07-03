@@ -10,7 +10,7 @@ _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:l
 
 _Below ~M 0.3 air is effectively incompressible; above it, density variation bites._
 
-Everything in the earlier modules quietly assumed the density ρ is constant. That is an excellent approximation at low speed — but air IS a gas, and gases are springy: squeeze them and they get denser. As an airfoil moves faster, the pressure changes it creates around itself grow (remember dynamic pressure scales as V²), and once those pressure changes are a noticeable fraction of the ambient pressure, they squeeze the air enough to change its density too. When that happens the flow is COMPRESSIBLE, and several things you took for granted stop being true.
+Everything in the earlier modules quietly assumed the density ρ is constant. That is an excellent approximation at low speed — but air is a gas, and gases are springy: squeeze them and they get denser. As an airfoil moves faster, the pressure changes it creates around itself grow (remember dynamic pressure scales as V²), and once those pressure changes are a noticeable fraction of the ambient pressure, they squeeze the air enough to change its density too. When that happens the flow is COMPRESSIBLE, and several things you took for granted stop being true.
 
 The single number that decides whether compressibility matters is the Mach number: the flow speed divided by the local speed of sound. The speed of sound is not an arbitrary constant — it is the speed at which a small pressure disturbance (a sound wave) propagates through the gas, and for an ideal gas it depends only on temperature:
 
@@ -22,7 +22,7 @@ $$
 
 _γ is the ratio of specific heats (1.4 for diatomic air); R is the specific gas constant; T is the ABSOLUTE temperature in kelvin._
 
-Why the speed of sound depends on temperature: sound is passed molecule-to-molecule by collisions, and temperature IS molecular speed. Hotter air → faster molecules → disturbances relayed faster. This is why a is lower high up where it is cold (≈295 m/s at cruise altitude vs ≈340 m/s at sea level), so the SAME true airspeed is a higher Mach number up high — one reason airliners are Mach-limited in the cruise, not speed-limited.
+Why the speed of sound depends on temperature: sound is passed molecule-to-molecule by collisions, and temperature is molecular speed. Hotter air → faster molecules → disturbances relayed faster. This is why a is lower high up where it is cold (≈295 m/s at cruise altitude vs ≈340 m/s at sea level), so the same true airspeed is a higher Mach number up high — one reason airliners are Mach-limited in the cruise, not speed-limited.
 
 Mach number is really a ratio of two energies: the ordered kinetic energy of the flow (½ρV²) to the random thermal energy of the molecules (∝ ρa²). When M is small the flow's motion is a tiny perturbation on the thermal jostling and the gas has no trouble rearranging its density to almost-constant; when M approaches 1 the flow's kinetic energy rivals the thermal energy and density must change a lot.
 
@@ -193,7 +193,7 @@ Prandtl–Glauert / Karman–Tsien / Laitone compressibility corrections.
 
 _Mcrit is where the deepening suction peak first hits the local speed of sound. AeroTUI computes it for you._
 
-The critical Mach number Mcrit is the free-stream Mach at which the flow FIRST goes sonic somewhere on the airfoil — always at the suction peak, where the flow is fastest. It is the frontier between honest subsonic flow and the transonic trouble that follows, and it is a property of the airfoil shape AND its angle of attack. Here is the exact construction AeroTUI carries out.
+The critical Mach number Mcrit is the free-stream Mach at which the flow first goes sonic somewhere on the airfoil — always at the suction peak, where the flow is fastest. It is the frontier between honest subsonic flow and the transonic trouble that follows, and it is a property of the airfoil shape and its angle of attack. Here is the exact construction AeroTUI carries out.
 
 Step 1 — the sonic pressure coefficient Cp*. Ask: at a point where the LOCAL Mach is exactly 1, what is the pressure coefficient (measured against the free stream at M∞)? Both the local and free-stream states share the same total pressure (isentropic flow), so the isentropic relations give a closed formula depending only on M∞:
 
@@ -216,7 +216,7 @@ $$
 _One nonlinear equation in one unknown — solved numerically (a root-find, exactly the numerical-methods module's territory)._
 
 > [!IMPORTANT]
-> This is precisely what :crit / the CPmin view does: it reads the suction peak from the Cp distribution, then intersects the correction curve with Cp*(M) to report Mcrit. A deeper suction peak (thicker airfoil, or higher angle of attack) → more-negative Cp,0 → the curves cross sooner → LOWER Mcrit. That is why fast aircraft use thin airfoils and cruise at low CL: both keep the suction peak shallow and push Mcrit up.
+> This is precisely what :crit / the CPmin view does: it reads the suction peak from the Cp distribution, then intersects the correction curve with Cp*(M) to report Mcrit. A deeper suction peak (thicker airfoil, or higher angle of attack) → more-negative Cp,0 → the curves cross sooner → lower Mcrit. That is why fast aircraft use thin airfoils and cruise at low CL: both keep the suction peak shallow and push Mcrit up.
 
 > **✎ Problem.** Two airfoils at their cruise CL have peak incompressible pressure coefficients Cp,0 = −0.43 (thin) and Cp,0 = −0.95 (thick). Qualitatively, which has the higher critical Mach, and why does that matter for a jet?
 >
@@ -269,7 +269,7 @@ _Schematic: above Mcrit a supersonic (M>1) pocket sits over the airfoil, bounded
    ____-‾‾                                   ‾‾‾----___
   ( airfoil )                                          
    ‾‾‾----_______________________________________----‾‾‾
-  free stream subsonic, but a supersonic pocket forms over the top
+  free stream subsonic; a supersonic pocket forms on top
 ```
 </details>
 
@@ -285,7 +285,7 @@ $$
 
 1. SWEEP the wing. Only the velocity component NORMAL to the leading edge drives the airfoil physics, and that component is V·cos Λ. Sweeping the wing back by Λ means the wing 'feels' a lower effective Mach (M·cos Λ), so shocks and drag divergence are delayed to a higher flight Mach. (Cost: less lift per unit area, structural/aeroelastic complications, spanwise flow.)
 2. SUPERCRITICAL airfoils (Whitcomb). Flatten the upper surface so the supersonic pocket is weak and spread out, ending in a gentle shock far aft; recover the lost lift with aft camber underneath. Same thickness, much higher Mdd — the reason modern jets can be both thick (roomy, light spars) and fast. The image above contrasts this shape (2) with a conventional one (1).
-3. The AREA RULE (Whitcomb again). Transonic wave drag depends on how the WHOLE aircraft's cross-sectional area varies along its length; a smooth distribution minimises it. Pinching the fuselage where the wing adds area (the 'coke-bottle' or 'wasp waist') can cut transonic drag dramatically — the fix that made early supersonic fighters actually go supersonic.
+3. The AREA rule (Whitcomb again). Transonic wave drag depends on how the whole aircraft's cross-sectional area varies along its length; a smooth distribution minimises it. Pinching the fuselage where the wing adds area (the 'coke-bottle' or 'wasp waist') can cut transonic drag dramatically — the fix that made early supersonic fighters actually go supersonic.
 
 > [!NOTE]
 > Richard Whitcomb at NASA Langley gave transonic flight two of its biggest gifts — the area rule (1952) and the supercritical airfoil (1960s) — both discovered largely in the wind tunnel. Nearly every jet airliner flying today wears a supercritical wing on an area-ruled body.
@@ -293,7 +293,7 @@ $$
 > [!IMPORTANT]
 > Where AeroTUI's tools end: XFOIL and NeuralFoil model WEAK compressibility through the correction, so they are trustworthy up to about Mcrit. Strong shocks and shock-induced separation break their assumptions — that regime needs a compressible CFD solver (the CFD/turbulence module). Knowing Mcrit from :crit tells you exactly when you have flown off the edge of the fast tools and must reach for CFD.
 
-> **✎ Problem.** A wing has a drag-divergence Mach number Mdd = 0.72 when unswept. Roughly what sweep angle Λ would let it cruise at M∞ = 0.80 with the same normal-Mach (i.e. the same shock behaviour it had at 0.72)?
+> **✎ Problem.** A wing has a drag-divergence Mach number Mdd = 0.72 when unswept. Roughly what sweep angle Λ would let it cruise at M∞ = 0.80 with the same normal-Mach (i.e. the same shock behavior it had at 0.72)?
 >
 > **Given:** Unswept Mdd = 0.72; Desired cruise M∞ = 0.80; Simple-sweep rule: effective Mach = M∞ cos Λ
 >

@@ -24,7 +24,7 @@ _Real machines: an offshore wind farm. Each of those slender blades is a spanwis
 
 <sub>Hans Hillewaert — CC BY-SA 4.0 (Wikimedia Commons).</sub>
 
-A wind-turbine blade is a wing that goes in a circle. Each radial slice is an airfoil section: it sees an oncoming wind, makes lift and drag, and the lift — tilted forward by the blade's rotation — is what spins the rotor and extracts power. So the whole theory track applies directly: Reynolds number, the boundary layer, stall, L/D. What is new is (1) where the oncoming wind comes from (free-stream PLUS the blade's own motion), and (2) a hard thermodynamic ceiling on how much power any rotor can take from the wind — the Betz limit.
+A wind-turbine blade is a wing that goes in a circle. Each radial slice is an airfoil section: it sees an oncoming wind, makes lift and drag, and the lift — tilted forward by the blade's rotation — is what spins the rotor and extracts power. So the whole theory track applies directly: Reynolds number, the boundary layer, stall, L/D. What is new is (1) where the oncoming wind comes from (free-stream plus the blade's own motion), and (2) a hard thermodynamic ceiling on how much power any rotor can take from the wind — the Betz limit.
 
 > [!NOTE]
 > This is the applied capstone for AeroTUI's analysis tools: a turbine blade is exactly the low-Reynolds, high-L/D airfoil problem that XFOIL and NeuralFoil are built for. Design a blade here, size its structure in the FEA tab, and you have an end-to-end rotor.
@@ -58,7 +58,7 @@ _Actuator-disc streamtube: the air slows and the tube expands across the rotor._
       streamtube expands as the flow slows
                ┌───────────────┐
    U∞  →       │ · · · ▷ · · ·  │   U∞(1−a)   at the disc
-  ─────────────┤    ║ rotor ║   ├───────────────  U∞(1−2a)  far wake
+  ──────────┤   ║ rotor ║  ├──────────  U∞(1−2a) far wake
    U∞  →       │ · · · ▷ · · ·  │
                └───────────────┘
         far upstream     disc        far downstream
@@ -81,7 +81,7 @@ $$
 
 > T = 2ρA U∞² a(1−a)        P = 2ρA U∞³ a(1−a)²
 
-Normalise the power by the kinetic energy flux through the disc area, ½ρA U∞³, to get the power coefficient — the efficiency of extraction:
+Normalize the power by the kinetic energy flux through the disc area, ½ρA U∞³, to get the power coefficient — the efficiency of extraction:
 
 $$
 C_P=\dfrac{P}{\tfrac12\rho A U_\infty^3}=4a(1-a)^2
@@ -105,7 +105,7 @@ $$
 > <https://en.wikipedia.org/wiki/Betz%27s_law>
 
 > [!IMPORTANT]
-> Why a ceiling at all? You cannot extract ALL the energy — that would mean stopping the air dead (a = ½, U_wake = 0), and then no new air could get through the disc. The sweet spot trades 'slow it more' against 'keep it flowing'. Real utility rotors reach Cp ≈ 0.45–0.50, most of the 0.593 ideal.
+> Why a ceiling at all? You cannot extract all the energy — that would mean stopping the air dead (a = ½, U_wake = 0), and then no new air could get through the disc. The sweet spot trades 'slow it more' against 'keep it flowing'. Real utility rotors reach Cp ≈ 0.45–0.50, most of the 0.593 ideal.
 
 Betz 1920 original; the Wikipedia derivation mirrors the one above.
 
@@ -148,7 +148,7 @@ $$
 
 _φ = inflow angle, θ = local pitch+twist, α = angle of attack feeding the airfoil polar._
 
-Now apply the airfoil polar (Cl, Cd at this α and Re) to that relative wind. The section's lift is ⟂ W and drag is ∥ W, but the rotor cares about the components ALONG the axis (thrust, which it must survive) and AROUND the axis (torque, which makes power). Rotating L and D into the disc frame, per blade element of span dr, for B blades:
+Now apply the airfoil polar (Cl, Cd at this α and Re) to that relative wind. The section's lift is ⟂ W and drag is ∥ W, but the rotor cares about the components along the axis (thrust, which it must survive) and AROUND the axis (torque, which makes power). Rotating L and D into the disc frame, per blade element of span dr, for B blades:
 
 $$
 C_n=C_l\cos\phi+C_d\sin\phi,\qquad C_t=C_l\sin\phi-C_d\cos\phi
@@ -254,7 +254,7 @@ _Each section makes lift ⟂ to its relative wind and drag ∥ to it; the rotor 
 - Mid-span: a blend — still high L/D but thicker (≈21–25%) for stiffness.
 - Inboard (root, ~0–40%): structure dominates aerodynamics. Wants thick (25–40%, even a cylinder at the very hub) to carry the root bending moment, accepting a poor L/D where the torque arm r is short anyway. Families: DU 00-W-401, DU 97-W-300, cylinder.
 - Soft, gentle stall everywhere: a sharp stall makes the rotor's power and loads spike and chatter in gusts.
-- Reynolds-insensitive: small turbines run Re ≈ 0.3–1 M, utility blades Re ≈ 3–9 M — test at YOUR Re, not a textbook 3 M.
+- Reynolds-insensitive: small turbines run Re ≈ 0.3–1 M, utility blades Re ≈ 3–9 M — test at your Re, not a textbook 3 M.
 
 > [!TIP]
 > The NACA 4415 (a 15%-thick, 4%-camber 4-digit) is a real, well-documented small-turbine section and parses directly in AeroTUI — a perfect first blade airfoil to characterise before reaching for the dedicated S-/DU-series .dat files.
@@ -352,22 +352,22 @@ W = √(8² + 44.8²) = √(64 + 2007) ≈ 45.5 m/s
 φ = atan(8 / 44.8) = 10.1°
 Re = 45.5 × 0.15 / 1.5e-5 ≈ 4.5×10⁵
 
-**Answer:** Ω ≈ 14 rad/s, W ≈ 45.5 m/s, φ ≈ 10.1°, Re ≈ 4.5×10⁵. So this section must be characterised at Re ≈ 0.45 M — NOT a textbook 3 M — and the blade must be twisted so its α sits near φ ≈ 10° minus the best-L/D angle. Everything downstream is decided at THIS Reynolds number.
+**Answer:** Ω ≈ 14 rad/s, W ≈ 45.5 m/s, φ ≈ 10.1°, Re ≈ 4.5×10⁵. So this section must be characterised at Re ≈ 0.45 M — not a textbook 3 M — and the blade must be twisted so its α sits near φ ≈ 10° minus the best-L/D angle. Everything downstream is decided at this Reynolds number.
 </details>
 
-#### Step 2 — the airfoil brief for THIS machine
+#### Step 2 — the airfoil brief for this machine
 
 At Re ≈ 0.45 M the boundary layer is easily tripped and laminar separation bubbles are a real risk, so the brief is: high max-L/D at low Re, a gentle (not abrupt) stall, and tolerance to leading-edge roughness (bugs, rain, erosion degrade a peaky airfoil fast). Different turbine CLASSES shift this brief — worth knowing before you shortlist:
 
 - Small turbines (<100 kW, Re 0.3–1 M): thin (12–16% t/c), high-L/D, roughness-tolerant. Families: SG604x, SD70xx, NREL S822/S823, and the well-documented NACA 4415 as a first cut.
 - Utility turbines (MW, Re 3–9 M): dedicated families — NREL S-series (S816/S817/S818), Delft DU (DU 91-W2-250, DU 93-W-210, DU 97-W-300), FFA-W3, Risø. Thick (25–40%) structural sections inboard, thin high-L/D outboard.
-- Stall-regulated rotors (fixed pitch): you WANT a well-defined, gentle stall at the rated wind, because the airfoil ITSELF caps the power — the classic NREL S809 was designed for exactly this.
-- Pitch-regulated rotors: you want the highest clean L/D you can get; the blade pitches to shed excess power, so stall behaviour matters less than peak efficiency.
+- Stall-regulated rotors (fixed pitch): you WANT a well-defined, gentle stall at the rated wind, because the airfoil itself caps the power — the classic NREL S809 was designed for exactly this.
+- Pitch-regulated rotors: you want the highest clean L/D you can get; the blade pitches to shed excess power, so stall behavior matters less than peak efficiency.
 - High-λ / low-solidity rotors: thin outboard sections for high L/D at the high local Reynolds number the fast tip sees.
 
 #### Step 3 — measure the candidates in AeroTUI / XFOIL
 
-Now stop guessing and MEASURE. Sweep each shortlisted airfoil's polar at the station Reynolds number, read the maximum L/D and the angle of attack where it occurs, and compare candidates head-to-head at the SAME Re. This is the initial-metrics loop the whole app is built for:
+Now stop guessing and MEASURE. Sweep each shortlisted airfoil's polar at the station Reynolds number, read the maximum L/D and the angle of attack where it occurs, and compare candidates head-to-head at the same Re. This is the initial-metrics loop the whole app is built for:
 
 ```bash
 # Full polar (CL, CD, CL/CD vs alpha) at THIS station's Reynolds number
@@ -380,10 +380,10 @@ aerotui compare "NACA 4415" "sg6043" "s822" -r 4.5e5
 aerotui analyze "sg6043" -a 6 -r 4.5e5
 ```
 
-_Get the initial metrics: sweep + compare candidate sections at the design Re ≈ 4.5e5._
+_Get the initial metrics: sweep + compare candidate sections at the design Re ≈ 4.5×10⁵._
 
 > [!TIP]
-> What to read off the polars: (1) the PEAK L/D value — bigger is more energy; (2) the α at that peak — it sets the blade TWIST at this station (θ = φ − α_bestLD); (3) CLmax and how ABRUPT the stall is — a soft stall is safer for gust loads and essential for a stall-regulated rotor; (4) how much L/D drops with roughness or a Re change — a robust airfoil beats a peaky one that only shines in the tunnel. Always compare candidates at the SAME Re, because L/D at 0.45 M and at 3 M can rank airfoils differently.
+> What to read off the polars: (1) the PEAK L/D value — bigger is more energy; (2) the α at that peak — it sets the blade TWIST at this station (θ = φ − α_bestLD); (3) CLmax and how ABRUPT the stall is — a soft stall is safer for gust loads and essential for a stall-regulated rotor; (4) how much L/D drops with roughness or a Re change — a robust airfoil beats a peaky one that only shines in the tunnel. Always compare candidates at the same Re, because L/D at 0.45 M and at 3 M can rank airfoils differently.
 
 #### Step 4 — decide and set the twist
 
@@ -395,7 +395,7 @@ Pick the airfoil with the best robust L/D at the station Re and an acceptable st
 **See also:**
 
 - [Steady Flight — the drag polar & max-L/D you are reading off](steady-flight.md#drag-polar)
-- [The Boundary Layer — the stall behaviour you are judging](boundary-layer.md#separation)
+- [The Boundary Layer — the stall behavior you are judging](boundary-layer.md#separation)
 - [Genetic Optimization — automate the section/twist search](genetic-optimization.md#why-search)
 
 Turbine airfoil families, per-station Reynolds design and the selection workflow.

@@ -29,7 +29,7 @@ Git: distributed version control.
 
 _Working directory → staging area → repository. Everything else makes sense once this does._
 
-Git confuses beginners for ONE reason: a change lives in one of three places, and the commands just move it between them. Get this picture and Git stops being magic.
+Git confuses beginners for one reason: a change lives in one of three places, and the commands just move it between them. Get this picture and Git stops being magic.
 
 ![The three local areas + the remote. `add` stages a change, `commit` records it into history, `push` shares it; `restore`/`checkout` and `pull` go the other way.](diagrams/gitFlow.png)
 
@@ -39,18 +39,18 @@ _The three local areas + the remote. `add` stages a change, `commit` records it 
 <summary>ASCII version</summary>
 
 ```text
-  WORKING DIR        STAGING (index)      REPOSITORY (.git)     REMOTE (GitHub)
-  your live files  --git add-->  picked  --git commit-->  saved  --git push-->  shared
-      ^                                history (HEAD)                |
-      |________________ git restore / checkout ____________________| 
-                                          <----- git pull / fetch -----
+  WORKING DIR --add--> STAGING --commit--> REPO --push--> REMOTE
+   your files          picked            history (HEAD)    |
+      ^                                       |            |
+      +--------- git restore / checkout ------+            |
+      +------------------ git pull / fetch ----------------+
 
   edit  ->  stage  ->  commit  ->  share
 ```
 </details>
 
 - Working directory — the actual files you edit. Changes here are 'unstaged'.
-- Staging area (the 'index') — a holding pen for the changes you've PICKED to go in the next commit (git add). This lets you commit some changes but not others.
+- Staging area (the 'index') — a holding pen for the changes you've picked to go in the next commit (git add). This lets you commit some changes but not others.
 - Repository (.git) — the permanent history of commits. `git commit` moves the staged changes into it as a new snapshot.
 - Remote — a shared copy (e.g. GitHub). `git push` sends your commits up; `git pull` brings others' down.
 
@@ -85,7 +85,7 @@ _The everyday Git loop — what each command actually does._
 > Run `git status` constantly — before and after every add/commit. It tells you exactly which area each change is in and even suggests the command you probably want next. It's impossible to get lost if you keep checking status.
 
 > [!WARNING]
-> Commit messages: write what and WHY, in the imperative ('fix stall detection at high alpha'), not 'stuff' or 'asdf'. Future-you reading the log will be grateful. Commit small and often — each commit should be one coherent change.
+> Commit messages: write what and why, in the imperative ('fix stall detection at high alpha'), not 'stuff' or 'asdf'. Future-you reading the log will be grateful. Commit small and often — each commit should be one coherent change.
 
 Everyday Git workflow.
 
@@ -95,7 +95,7 @@ Everyday Git workflow.
 
 _A branch is a parallel universe for your repo; merge brings it back._
 
-A branch lets you work on something — a new feature, a risky refactor — WITHOUT touching the main line. You switch to a new branch, make commits there, and the main branch stays exactly as it was. If the idea works, you MERGE it back; if not, you delete the branch and nothing was harmed. This is how teams (and this project) work: one branch per change, reviewed, then merged.
+A branch lets you work on something — a new feature, a risky refactor — without touching the main line. You switch to a new branch, make commits there, and the main branch stays exactly as it was. If the idea works, you merge it back; if not, you delete the branch and nothing was harmed. This is how teams (and this project) work: one branch per change, reviewed, then merged.
 
 ```bash
 git switch -c my-idea    # create + switch to a new branch 'my-idea'
@@ -116,13 +116,14 @@ _Branch → work → merge → delete. The whole collaborative loop._
 
 _A diff shows the lines that changed; a hunk is one localized block of changes._
 
-A DIFF compares two versions and shows only what's different — the PREVIOUS lines (removed, marked −) and the NEW lines (added, marked +), with a few unchanged 'context' lines around them so you can see where you are. `git diff` shows your unstaged changes; `git diff --staged` shows what you've staged.
+A DIFF compares two versions and shows only what's different — the previous lines (removed, marked −) and the new lines (added, marked +), with a few unchanged 'context' lines around them so you can see where you are. `git diff` shows your unstaged changes; `git diff --staged` shows what you've staged.
 
 ```text
   diff --git a/wing.py b/wing.py        <- which file
   --- a/wing.py   (the OLD version)
   +++ b/wing.py   (the NEW version)
-  @@ -10,6 +10,7 @@ def lift(...)        <- HUNK header: old lines 10..15, new 10..16
+  @@ -10,6 +10,7 @@ def lift(...)   <- HUNK header
+      (old: 6 lines from line 10; new: 7 lines from 10)
        q = 0.5 * rho * V**2              (context: unchanged)
    -   CL = 0.1 * alpha                  (OLD line, removed)
    +   CL = 0.11 * alpha                 (NEW line, added)
@@ -132,10 +133,10 @@ A DIFF compares two versions and shows only what's different — the PREVIOUS li
 
 _A unified diff. The @@ line is a hunk header (where in the file); −/+ are old/new lines; plain lines are unchanged context._
 
-A HUNK is one contiguous block of changes within a file — the lines around a single edit, bundled with their context. A file with edits in three different places has three hunks. Hunks matter because you can stage, review or revert them INDIVIDUALLY (`git add -p` walks you through each one), so a single commit can be exactly the change you mean.
+A HUNK is one contiguous block of changes within a file — the lines around a single edit, bundled with their context. A file with edits in three different places has three hunks. Hunks matter because you can stage, review or revert them individually (`git add -p` walks you through each one), so a single commit can be exactly the change you mean.
 
 > [!TIP]
-> The @@ -10,6 +10,7 @@ reads as: in the OLD file, 6 lines starting at line 10; in the NEW file, 7 lines starting at line 10 (one line was added). You rarely need to decode it by hand — but now you can.
+> The @@ -10,6 +10,7 @@ reads as: in the OLD file, 6 lines starting at line 10; in the new file, 7 lines starting at line 10 (one line was added). You rarely need to decode it by hand — but now you can.
 
 Unified diff format & hunks.
 
@@ -145,7 +146,7 @@ Unified diff format & hunks.
 
 _A native in-terminal diff + hunk viewer — read changes without leaving the app._
 
-Press 8 for the Git tab. It shows your working-tree diff rendered NATIVELY in the terminal (no handing the screen to an external pager), colourised the way this manual describes: file headers, hunk @@ markers, removed lines in red, added lines in green, context in grey. It lists staged, unstaged AND untracked (brand-new) files — and for new files it shows their full content as added lines, so nothing is invisible.
+Press 8 for the Git tab. It shows your working-tree diff rendered natively in the terminal (no handing the screen to an external pager), colorized the way this manual describes: file headers, hunk @@ markers, removed lines in red, added lines in green, context in gray. It lists staged, unstaged and untracked (brand-new) files — and for new files it shows their full content as added lines, so nothing is invisible.
 
 - j / k · ↑/↓ · space/PgDn · g/G — scroll the diff.
 - Staged, unstaged and untracked sections are labelled; new files show their content as + lines.

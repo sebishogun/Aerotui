@@ -28,7 +28,7 @@ XFOIL's method and origins.
 
 _Copy-paste these. One NACA section, a viscous sweep, a saved polar._
 
-XFOIL is a nest of menus, but you only need a handful to do real work. Here is a complete interactive session: generate a NACA 2412, set viscous Re = 1e6, accumulate a polar to a file, sweep α from 0° to 12°, and quit. Lines you type are shown; menu prompts are in the comments.
+XFOIL is a nest of menus, but you only need a handful to do real work. Here is a complete interactive session: generate a NACA 2412, set viscous Re = 10⁶, accumulate a polar to a file, sweep α from 0° to 12°, and quit. Lines you type are shown; menu prompts are in the comments.
 
 ```xfoil
 NACA 2412          # generate the airfoil (or: LOAD myfoil.dat)
@@ -136,7 +136,7 @@ XFOIL's own plots are X11 windows — geometry, the Cp distribution (solid = vis
 - [XFOIL Tutorial 5 — Polar plots (YouTube)](https://www.youtube.com/watch?v=NP8ZEcE7TDs) — CL–α, CL–CD, CM–α explained
 
 > [!TIP]
-> You don't actually need XFOIL's X11 windows: AeroTUI renders the same Cp / polar / boundary-layer plots IN the terminal (kitty/sixel) from real XFOIL runs — press p for a polar, c for Cp, Shift+B for the boundary layer, and g for a fullscreen preview.
+> You don't actually need XFOIL's X11 windows: AeroTUI renders the same Cp / polar / boundary-layer plots in the terminal (kitty/sixel) from real XFOIL runs — press p for a polar, c for Cp, Shift+B for the boundary layer, and g for a fullscreen preview.
 
 External XFOIL galleries and sessions (linked, not redistributed).
 
