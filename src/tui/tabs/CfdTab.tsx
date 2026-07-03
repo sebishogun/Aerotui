@@ -8,8 +8,8 @@
  * are next.
  */
 import { TextAttributes } from "@opentui/core";
+import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import {
-	useKeyboard,
 	useRenderer,
 	useTerminalDimensions,
 } from "@opentui/solid";
@@ -465,17 +465,7 @@ export function CfdTab() {
 		);
 	};
 
-	useKeyboard((key) => {
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		)
-			return;
+	useGuardedKeyboard("base", (key) => {
 		if (state.activeTab !== "cfd") return;
 
 		// `r` runs one point, `p` runs the alpha-sweep polar — tab-level shortcuts.

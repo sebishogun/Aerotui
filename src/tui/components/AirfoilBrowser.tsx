@@ -7,7 +7,7 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard, useTerminalDimensions } from "@opentui/solid";
+import { useTerminalDimensions } from "@opentui/solid";
 import {
 	Index,
 	Show,
@@ -27,6 +27,7 @@ import {
 } from "../../data/airfoil-database";
 import { handleTutorialEvent } from "../../tutorials/store";
 import { useSearch } from "../hooks/useSearch";
+import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import {
 	batchState,
 	clearBatchSelection,
@@ -271,19 +272,7 @@ export function AirfoilBrowser() {
 	};
 
 	// Keyboard handling
-	useKeyboard((key) => {
-		// Block when overlays are open (including command mode and global search)
-		// NOTE: isTutorialActive() intentionally NOT included - tutorial observes actions, doesn't block them
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		)
-			return;
+	useGuardedKeyboard("base", (key) => {
 
 		if (!isFocused()) return;
 

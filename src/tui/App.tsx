@@ -145,6 +145,7 @@ import { cleanupTerminalBackground } from "./terminalBackground";
 import { getTheme, setTheme, getPalette } from "../config/theme";
 import { TutorialOverlay, TutorialList } from "./components/TutorialOverlay";
 import { tutorialState, startTutorial, exitTutorial, isTutorialActive, handleTutorialEvent } from "../tutorials/store";
+import { useGuardedKeyboard } from "./hooks/useGuardedKeyboard";
 
 // =============================================================================
 // Analysis Settings Panel
@@ -306,19 +307,7 @@ function AnalysisSettingsPanel() {
 	};
 
 	// Keyboard navigation for settings
-	useKeyboard((key) => {
-		// CRITICAL: Block when ANY overlay is open - they handle their own keys
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		) {
-			return;
-		}
+	useGuardedKeyboard("base", (key) => {
 
 		// Only handle keys when in analysis tab's browser panel
 		if (!isPanelEngaged("browser") || state.activeTab !== "analysis") {
@@ -784,19 +773,7 @@ function AnalysisTab() {
 		`${p.alpha.toFixed(1).padStart(6)}  ${p.CL.toFixed(4).padStart(8)}  ${p.CD.toFixed(5).padStart(8)}  ${p.CM.toFixed(4).padStart(8)}  ${(p.CL / p.CD).toFixed(1).padStart(7)}`;
 
 	// Handle keyboard in main panel
-	useKeyboard((key) => {
-		// Block when any overlay is open
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		) {
-			return;
-		}
+	useGuardedKeyboard("base", (key) => {
 		if (state.activeTab !== "analysis") return;
 
 		// 'c' toggles the comparison view from anywhere on the analysis tab, so the

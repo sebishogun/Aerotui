@@ -10,7 +10,8 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard, useRenderer } from "@opentui/solid";
+import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
+import { useRenderer } from "@opentui/solid";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import { COURSE } from "../../learn/content";
 import { searchCourse, type SearchHit } from "../../learn/search";
@@ -600,8 +601,7 @@ export function LearnOverlay() {
 		scrollIdIntoView("learn-code-focused");
 	};
 
-	useKeyboard((key) => {
-		if (!state.learnOpen) return;
+	useGuardedKeyboard("learn", (key) => {
 
 		// Fullscreen diagram viewer captures keys while open.
 		if (diagramOpen()) {

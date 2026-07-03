@@ -86,6 +86,36 @@ const [displayState, setDisplayState] = createStore<DisplayState>({
 // image stays at its old position when the window is resized or maximised.
 const [layoutEpoch, setLayoutEpochInternal] = createSignal(0);
 export { layoutEpoch };
+/**
+ * Central overlay bookkeeping — THE place that knows which overlays block the
+ * keyboard. Both predicates derive from the existing state booleans (no second
+ * source of truth). Adding a new overlay = add its boolean to BLOCKING_OVERLAYS
+ * here; every guarded handler picks it up automatically (see
+ * hooks/useGuardedKeyboard.ts). This replaces the old copy-pasted 8-boolean
+ * guard blob that had to be hand-edited in every component.
+ */
+const BLOCKING_OVERLAYS: ReadonlyArray<{ scope: string; isOpen: () => boolean }> = [
+	{ scope: "command-mode", isOpen: () => state.commandModeOpen },
+	{ scope: "point-editor", isOpen: () => state.pointEditorOpen },
+	{ scope: "ppar", isOpen: () => state.pparOpen },
+	{ scope: "settings", isOpen: () => state.settingsOpen },
+	{ scope: "help", isOpen: () => state.helpOpen },
+	{ scope: "guide", isOpen: () => state.guideOpen },
+	{ scope: "learn", isOpen: () => state.learnOpen },
+	{ scope: "export", isOpen: () => state.exportOpen },
+];
+
+/** True when any keyboard-blocking overlay is open (the old guard blob). */
+export function anyBlockingOverlayOpen(): boolean {
+	return BLOCKING_OVERLAYS.some((o) => o.isOpen());
+}
+
+/** The highest-priority open overlay's scope, or null when none is open. */
+export function topOverlayScope(): string | null {
+	for (const o of BLOCKING_OVERLAYS) if (o.isOpen()) return o.scope;
+	return null;
+}
+
 export function bumpLayoutEpoch(): void {
 	setLayoutEpochInternal((n) => n + 1);
 }

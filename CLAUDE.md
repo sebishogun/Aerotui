@@ -367,44 +367,34 @@ aerotui vsp fea --span 8 --root 1.2 --tip 0.8 --ribs 3 --spar 0.35 \
 
 ## State Management Pattern
 
-### CRITICAL: Overlay Keyboard Guard Pattern
+### Overlay Keyboard Scoping (useGuardedKeyboard)
 
-**Every component with `useKeyboard` MUST check for ALL overlay states at the start of the handler to prevent keyboard events from leaking through to underlying views.**
+Every `useKeyboard` hook receives every key event, so handlers must be scoped
+or keys leak between views. This is centralized now — do NOT hand-write
+overlay-boolean guards.
 
 ```typescript
-useKeyboard((key) => {
-  // REQUIRED: Block when ANY overlay/modal is open
-  if (
-    state.commandModeOpen ||      // Command mode (:)
-    state.commandPaletteOpen ||   // Command palette (Ctrl+P)
-    state.settingsOpen ||         // Settings overlay (Ctrl+S)
-    state.helpOpen ||             // Help overlay (?)
-    state.exportOpen              // Export dialog (e)
-  ) return;
+import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 
-  // Rest of keyboard handling...
-});
+// Tabs / global handlers: run only when NO blocking overlay is open
+useGuardedKeyboard("base", (key) => { /* ... */ });
+
+// An overlay's own handler: runs only while it is the top open overlay
+useGuardedKeyboard("learn", (key) => { /* ... */ });
 ```
 
-**Why this matters:**
-- Multiple components can have `useKeyboard` hooks
-- ALL hooks receive ALL key events
-- Without this guard, pressing `j` in command mode would ALSO move the airfoil browser
-- This is a persistent architectural issue - ALWAYS add this guard
+**Adding a new overlay:**
+1. Add its boolean to `AppState` (src/core/types.ts) as before.
+2. Add ONE entry to `BLOCKING_OVERLAYS` in `src/tui/stores/appStore.ts`
+   (`{ scope: "my-overlay", isOpen: () => state.myOverlayOpen }`).
+3. Use `useGuardedKeyboard("my-overlay", …)` inside the overlay component.
 
-**When adding new overlays:**
-1. Add a new boolean to `AppState` in `src/core/types.ts`
-2. Add the state check to ALL `useKeyboard` handlers across the codebase
-3. Update the guard in `App.tsx` global handler too
-
-**Files that need the guard updated when adding overlays:**
-- `src/tui/App.tsx` (global keyboard handler)
-- `src/tui/components/LearnOverlay.tsx`
-- `src/tui/components/AirfoilBrowser.tsx`
-- `src/tui/tabs/AirfoilsTab.tsx`
-- `src/tui/tabs/DesignTab.tsx` (2 handlers)
-- `src/tui/tabs/VaultTab.tsx` (2 handlers)
-- `src/tui/tabs/GitTab.tsx` (2 handlers)
+That's it — every `"base"` handler in the app is blocked automatically.
+The old copy-pasted 8-boolean guard blob is gone from App.tsx, the tabs,
+AirfoilBrowser, BLAnalysisPanel, CfdTab, VSPTab and the Learn/Help/Settings
+overlays; a few components with genuinely custom key routing (CommandMode,
+TutorialOverlay, VimInput, chat/MCP views) still gate themselves manually —
+migrate them opportunistically when touched.
 
 ---
 

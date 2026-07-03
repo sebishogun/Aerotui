@@ -11,6 +11,7 @@
  */
 
 import { TextAttributes } from "@opentui/core";
+import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { useKeyboard } from "@opentui/solid";
 import { For, Show, createMemo } from "solid-js";
 import type { BoundaryLayerData, BoundaryLayerPoint } from "../../core/types";
@@ -512,18 +513,7 @@ export function BLAnalysisPanel() {
 	const loading = () => state.loading;
 
 	// Handle keyboard
-	useKeyboard((key) => {
-		// Block when overlays are open
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		)
-			return;
+	useGuardedKeyboard("base", (key) => {
 
 		// Only respond on airfoils tab
 		if (state.activeTab !== "airfoils") return;
