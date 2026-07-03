@@ -36,6 +36,7 @@ import { KittyPlotImage } from "./KittyPlotImage";
 import { BlockView, formatSource } from "./learn/BlockView";
 import { fitCentered } from "../../visualization/fit-centered";
 import { type FlatEntry, flattenCourse } from "../../learn/flatten";
+import { EQ_IMAGES } from "../../learn/eq-manifest";
 
 const FLAT: FlatEntry[] = flattenCourse(COURSE);
 
@@ -188,6 +189,8 @@ export function LearnOverlay() {
 				out.push({ kind: "diagram", diagramId: b.diagramId, caption: b.caption, fallback: b.art, blockIndex: i });
 			else if (b.kind === "image")
 				out.push({ kind: "image", asset: b.asset, caption: b.caption, fallback: b.alt, credit: b.credit, blockIndex: i });
+			else if (b.kind === "math" && EQ_IMAGES[b.latex])
+				out.push({ kind: "image", asset: EQ_IMAGES[b.latex], caption: b.caption ?? b.unicode, fallback: b.unicode, blockIndex: i });
 		});
 		return out;
 	});
