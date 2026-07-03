@@ -191,7 +191,7 @@ _Optimization panel keys._
 - Wikipedia contributors, *Genetic algorithm*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Genetic_algorithm>
 - Sharpe, P. & Hansman, R. J., *NeuralFoil: An Airfoil Aerodynamics Analysis Tool Using Physics-Informed Machine Learning*, MIT / GitHub (peterdsharpe/NeuralFoil), 2023 — <https://github.com/peterdsharpe/NeuralFoil>
 
-## Application: optimising a wind-turbine blade
+## Application: optimizing a wind-turbine blade
 
 _Evolve each section for L/D, or wrap BEM as the fitness to evolve the whole blade._
 
