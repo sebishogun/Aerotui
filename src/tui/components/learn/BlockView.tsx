@@ -9,6 +9,7 @@ import { TextAttributes } from "@opentui/core";
 import { For, Show } from "solid-js";
 import { COURSE } from "../../../learn/content";
 import type { Block, Source, Tone } from "../../../learn/types";
+import { EQ_IMAGES } from "../../../learn/eq-manifest";
 
 const TONE_STYLE: Record<Tone, { color: string; icon: string }> = {
 	note: { color: "#4a90d9", icon: "ℹ" },
@@ -87,6 +88,9 @@ export function BlockView(props: {
 							{b.unicode}
 						</text>
 						<text> </text>
+						<Show when={EQ_IMAGES[b.latex]}>
+							<text fg="#4a6a8a">press d for the typeset equation</text>
+						</Show>
 					</box>
 					<Show when={b.caption}>
 						<box paddingLeft={2} marginTop={1}>

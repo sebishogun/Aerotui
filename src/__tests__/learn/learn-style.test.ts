@@ -51,6 +51,12 @@ describe("learn editorial guards", () => {
 		expect(issues, fmt(issues)).toEqual([]);
 	});
 
+	test("every pre-rendered equation asset exists (rebuild with `bun run docs:eq`)", async () => {
+		const { EQ_IMAGES } = await import("../../learn/eq-manifest");
+		const missing = Object.entries(EQ_IMAGES).filter(([, a]) => !existsSync(`src/learn/assets/${a}`));
+		expect(missing.map(([l]) => l.slice(0, 50)), "missing equation PNGs").toEqual([]);
+	});
+
 	test("course prose is US English (quotes exempt)", () => {
 		const issues = checkSpelling(COURSE);
 		expect(issues, fmt(issues)).toEqual([]);

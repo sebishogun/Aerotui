@@ -32,7 +32,8 @@
     "typecheck": "bunx tsc --noEmit",
     "release:auto": "bun run scripts/release-auto.ts",
     "release:auto:minor": "bun run scripts/release-auto.ts --minor",
-    "release:auto:major": "bun run scripts/release-auto.ts --major"
+    "release:auto:major": "bun run scripts/release-auto.ts --major",
+    "docs:eq": "bun run scripts/docs/render-equations.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.71.2",
@@ -47,8 +48,10 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
+    "@resvg/resvg-js": "^2.6.2",
     "@types/bun": "^1.3.9",
     "@types/three": "^0.182.0",
+    "mathjax-full": "^3.2.2",
     "typescript": "^5.9.3"
   },
   "peerDependencies": {
