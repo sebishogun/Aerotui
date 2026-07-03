@@ -365,6 +365,24 @@ aerotui vsp fea --span 8 --root 1.2 --tip 0.8 --ribs 3 --spar 0.35 \
 
 ---
 
+## Session Persistence ("remember, don't reset")
+
+The TUI restores its last session from `~/.aerotui/session.json` (pattern
+shared with learn-progress): last tab, last selected airfoil (by name, re-
+created via `createAirfoil`), and the analysis settings. First run preselects
+NACA 2412 so `a`/`p` work immediately. On airfoil selection a cheap single
+point auto-runs so the Results panel is never empty. The status bar shows an
+engine chip: configured engine → the honest `source` of the last result
+(green = neuralfoil/xfoil, amber = analytical fallback). Pure logic in
+`src/tui/session.ts` (tested); wiring in App.tsx.
+
+Engine routing lives in `src/analysis/router.ts` (moved out of core/polar.ts —
+core/ is pure domain again). The CLI command list is generated from
+`src/cli/registry.ts`; a sync test keeps it two-way honest with the dispatch
+chain, so add new CLI commands to BOTH the chain and the registry.
+
+---
+
 ## State Management Pattern
 
 ### Overlay Keyboard Scoping (useGuardedKeyboard)

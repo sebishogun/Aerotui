@@ -1,0 +1,262 @@
+/**
+ * CLI command registry — THE single source of truth for the command list.
+ *
+ * The --help "Commands:" section is GENERATED from this table (buildCommandsHelp)
+ * and a test asserts the dispatch chain in index.ts handles every entry and
+ * dispatches nothing undocumented — so help can no longer drift from reality
+ * (creating this table immediately surfaced five shipped-but-undocumented
+ * commands: stall, foam, foampolar, neuralfoil, wireframe). Full per-command
+ * handler files can migrate onto this table incrementally.
+ */
+
+export interface CliCommand {
+	/** Name as dispatched (first argv positional). */
+	name: string;
+	/** Display form for help (may include <args>). */
+	display: string;
+	summary: string;
+	/** Usage example lines (shown indented under the entry). */
+	usage: string[];
+}
+
+export const CLI_COMMANDS: CliCommand[] = [
+	{
+		name: "doctor",
+		display: "doctor",
+		summary: "Check dependencies (XFOIL, NeuralFoil, OpenVSP, ...) and print a status report",
+		usage: ["aerotui doctor [--json]"],
+	},
+	{
+		name: "learn",
+		display: "learn notes",
+		summary: "Export your Learn-reader notes as Markdown",
+		usage: ["aerotui learn notes [-o notes.md]"],
+	},
+	{
+		name: "analyze",
+		display: "analyze <airfoil>",
+		summary: "Single-point analysis",
+		usage: ["aerotui analyze \"NACA 2412\" -a 5 -r 1e6"],
+	},
+	{
+		name: "polar",
+		display: "polar <airfoil>",
+		summary: "Alpha-sweep polar generation",
+		usage: ["--alpha-start      Starting alpha (default: -5)", "--alpha-end        Ending alpha (default: 15)", "--alpha-step       Alpha increment (default: 1)", "aerotui polar \"NACA 0012\" -r 1e6 --alpha-start -2 --alpha-end 12"],
+	},
+	{
+		name: "clpolar",
+		display: "clpolar <airfoil>",
+		summary: "CL-sweep polar generation (CSEQ mode)",
+		usage: ["--cl-start         Starting CL (default: 0)", "--cl-end           Ending CL (default: 1.5)", "--cl-step          CL increment (default: 0.1)", "aerotui clpolar \"NACA 2412\" -r 1e6 --cl-start 0 --cl-end 1.2"],
+	},
+	{
+		name: "plr",
+		display: "plr <file.plr>",
+		summary: "Read an XFOIL-native .plr polar file (interop)",
+		usage: ["aerotui polar \"NACA 2412\" -e xfoil -o p.plr   # write .plr", "aerotui plr p.plr                             # read it back"],
+	},
+	{
+		name: "resweep",
+		display: "resweep <airfoil>",
+		summary: "Reynolds sweep (log-spaced) at fixed alpha",
+		usage: ["--re-min --re-max --re-points", "aerotui resweep \"NACA 2412\" -a 5 --re-min 2e5 --re-max 3e6 --re-points 6"],
+	},
+	{
+		name: "machsweep",
+		display: "machsweep <airfoil>",
+		summary: "Mach sweep (linear) at fixed alpha & Re",
+		usage: ["--mach-min --mach-max --mach-step", "aerotui machsweep \"NACA 0012\" -a 2 -r 3e6 --mach-min 0 --mach-max 0.6"],
+	},
+	{
+		name: "cp",
+		display: "cp <airfoil>",
+		summary: "Cp distribution extraction",
+		usage: ["aerotui cp \"NACA 2412\" -a 5 -r 1e6"],
+	},
+	{
+		name: "bl",
+		display: "bl <airfoil>",
+		summary: "Boundary layer data extraction",
+		usage: ["aerotui bl \"NACA 0012\" -a 5 -r 1e6"],
+	},
+	{
+		name: "hmom",
+		display: "hmom <airfoil> [hinge]",
+		summary: "Flap hinge moment (real viscous XFOIL FMOM)",
+		usage: ["aerotui hmom \"NACA 0012\" 0.75 -a 5 -r 1e6"],
+	},
+	{
+		name: "design",
+		display: "design <airfoil>",
+		summary: "Inverse design (MDES/QDES)",
+		usage: ["--mode <type>      Design mode: mdes (full) or qdes (mixed)", "aerotui design \"NACA 2412\" --mode mdes"],
+	},
+	{
+		name: "inviscid",
+		display: "inviscid <airfoil>",
+		summary: "Inviscid analysis (no BL)",
+		usage: ["aerotui inviscid \"NACA 0012\" -a 5"],
+	},
+	{
+		name: "compare",
+		display: "compare <a1> <a2>",
+		summary: "Compare airfoils",
+		usage: ["aerotui compare \"NACA 0012\" \"NACA 2412\" -a 5 -r 1e6"],
+	},
+	{
+		name: "render",
+		display: "render <airfoil>",
+		summary: "Render airfoil as Kitty/Sixel graphics",
+		usage: ["--width <px>       Image width in pixels (default: 600)", "--height <px>      Image height in pixels (default: 200)", "--protocol <type>  Graphics protocol: auto, kitty, sixel (default: auto)", "--show-chord       Show chord line (default: true)", "--show-camber      Show camber line (default: false)", "aerotui render \"NACA 0012\"", "aerotui render \"NACA 2412\" --width 800 --height 300", "aerotui render clark-y --protocol kitty"],
+	},
+	{
+		name: "completion",
+		display: "completion",
+		summary: "Generate shell completion scripts",
+		usage: ["--shell <type>     Shell type: bash, zsh, fish, powershell (auto-detected)", "install            Install completions to shell config", "aerotui completion                        # Output for detected shell", "aerotui completion --shell bash           # Output bash completion", "aerotui completion install                # Install to shell config"],
+	},
+	{
+		name: "vault",
+		display: "vault",
+		summary: "Polar storage management",
+		usage: ["init [name]        Initialize vault in current directory", "list               List stored polars", "show <id>          Show polar details", "delete <id>        Delete a polar", "export <id>        Export polar as CSV", "aerotui vault init \"My Project\"", "aerotui vault list", "aerotui vault export abc123 -o polar.csv"],
+	},
+	{
+		name: "tfac",
+		display: "tfac <airfoil> <factor>",
+		summary: "Scale thickness",
+		usage: ["aerotui tfac \"NACA 0012\" 1.2 -o thicker.dat"],
+	},
+	{
+		name: "smooth",
+		display: "smooth <airfoil> [strength] [iters]",
+		summary: "Smooth surface (GDES SMOO; de-noise)",
+		usage: ["aerotui smooth \"e423\" 0.5 3 -o e423-smooth.dat"],
+	},
+	{
+		name: "tset",
+		display: "tset <airfoil> <percent>",
+		summary: "Set thickness percentage",
+		usage: ["aerotui tset \"NACA 0012\" 15 -o naca0015.dat"],
+	},
+	{
+		name: "camber",
+		display: "camber <airfoil> <factor>",
+		summary: "Scale camber",
+		usage: ["aerotui camber \"NACA 2412\" 1.5 -o more_camber.dat"],
+	},
+	{
+		name: "flap",
+		display: "flap <airfoil> <deg> [hinge]",
+		summary: "Add flap deflection",
+		usage: ["aerotui flap \"NACA 0012\" 10 0.75 -o flapped.dat"],
+	},
+	{
+		name: "blend",
+		display: "blend <a1> <a2> [--weight=0.5]",
+		summary: "Blend two airfoils together",
+		usage: ["aerotui blend \"NACA 0012\" \"NACA 4412\" --weight=0.3 -o blended.dat"],
+	},
+	{
+		name: "batch",
+		display: "batch analyze <a1> <a2> ...",
+		summary: "Analyze multiple airfoils",
+		usage: ["aerotui batch analyze \"NACA 0012\" \"NACA 2412\" -r 1e6 -a 5"],
+	},
+	{
+		name: "batch",
+		display: "batch polar <a1> <a2> ...",
+		summary: "Generate polars for multiple airfoils",
+		usage: ["aerotui batch polar \"NACA 0012\" \"e423\" -r 1e6 --json"],
+	},
+	{
+		name: "vsp",
+		display: "vsp load <file.vsp3>",
+		summary: "Load OpenVSP model",
+		usage: [],
+	},
+	{
+		name: "vsp",
+		display: "vsp export <format> <output>",
+		summary: "Export model (stl, obj, step, iges, dxf, svg)",
+		usage: [],
+	},
+	{
+		name: "vsp",
+		display: "vsp analyze",
+		summary: "Run VSPAERO analysis",
+		usage: [],
+	},
+	{
+		name: "vsp",
+		display: "vsp mass",
+		summary: "Compute mass properties",
+		usage: [],
+	},
+	{
+		name: "vsp",
+		display: "vsp geom list",
+		summary: "List geometries",
+		usage: [],
+	},
+	{
+		name: "vsp",
+		display: "vsp geom add wing <name>",
+		summary: "Add wing (--span, --chord)",
+		usage: [],
+	},
+	{
+		name: "vsp",
+		display: "vsp geom add fuselage <name>",
+		summary: "Add fuselage (--length, --diameter)",
+		usage: [],
+	},
+	{
+		name: "vsp",
+		display: "vsp status",
+		summary: "Check OpenVSP availability",
+		usage: [],
+	},
+	{
+		name: "stall",
+		display: "stall <airfoil>",
+		summary: "Stall analysis (CLmax, stall angle, severity) from a generated polar",
+		usage: ["aerotui stall \"NACA 2412\" -r 1e6"],
+	},
+	{
+		name: "foam",
+		display: "foam <case-dir>",
+		summary: "Inspect an OpenFOAM case (fields, times) as the CFD viewer would",
+		usage: ["aerotui foam ./motorBikeCase"],
+	},
+	{
+		name: "foampolar",
+		display: "foampolar <airfoil>",
+		summary: "OpenFOAM RANS alpha-sweep polar (minutes per point; overlays on plots)",
+		usage: ["aerotui foampolar \"NACA 0012\" -r 1e6 --alpha-start 0 --alpha-end 10"],
+	},
+	{
+		name: "neuralfoil",
+		display: "neuralfoil <install|status>",
+		summary: "Install or check the real NeuralFoil ML engine (managed venv)",
+		usage: ["aerotui neuralfoil install"],
+	},
+	{
+		name: "wireframe",
+		display: "wireframe <file.stl>",
+		summary: "Render an STL mesh (e.g. an OpenVSP export) as a terminal wireframe",
+		usage: ["aerotui wireframe wing.stl"],
+	},
+];
+
+/** Render the Commands: help section from the registry. */
+export function buildCommandsHelp(): string {
+	const out: string[] = [];
+	for (const c of CLI_COMMANDS) {
+		out.push(`  ${c.display.padEnd(20)} ${c.summary}`);
+		for (const u of c.usage) out.push(`    ${u}`);
+		out.push("");
+	}
+	return out.join("\n").trimEnd();
+}

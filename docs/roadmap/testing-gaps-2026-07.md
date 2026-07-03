@@ -115,6 +115,32 @@ Still open: the Tier-2 integration-strategy decision, gpu-renderer helper
 extraction, diagram pixel hashes, migration tests, coverage ratchet, headless
 TUI harness, remaining keyboard-scope migrations, the Setup clone URL.
 
+## Architecture round (2026-07-03, single revertable PR)
+
+Closed: core/polar layering inversion (engine routing → `analysis/router.ts`,
+core is pure again; chat-history → `data/`) · CLI registry
+(`src/cli/registry.ts` generates --help's Commands section; two-way sync test
+vs the dispatch chain — creating it immediately surfaced FIVE shipped-but-
+undocumented commands: stall, foam, foampolar, neuralfoil, wireframe) ·
+session persistence (`~/.aerotui/session.json`: last tab + airfoil + analysis
+settings restored; first run preselects NACA 2412; auto single-point on
+selection so results are never empty) · status-bar engine chip (configured
+engine → honest source of the last result) · VSP lands on the wireframe when a
+session model exists · persistent XFOIL session got the same headless PLOP G
+guard as the batch wrapper · DesignTab split step 1 (1,100 pure lines →
+design-helpers.ts; 3,392 → 2,306).
+
+Assessed-and-already-fine (review items that turned out stale): CFD defaults
+to surface+p after a run and volume on `:foam` load; Vault lists newest-first;
+Design draws the dim original overlay by default with the cursor on TFAC;
+Chat shows full provider-setup instructions when unconfigured.
+
+New follow-ups: PersistentXfoilSession.loadAirfoil throws "Airfoil has no
+coordinate data" for generated airfoils (pre-existing — reproduced on
+unmodified main; exportAirfoilDat works directly, so the session corrupts the
+object en route) · VSPTab/ChatTab splits (recipe proven twice now) · full
+per-command CLI handler migration onto the registry.
+
 ## Suggested order of attack
 
 1. appStore actions + overlay-stack predicates (protects everything interactive).

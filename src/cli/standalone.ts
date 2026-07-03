@@ -358,7 +358,7 @@ if (values.mcp) {
 	}
 
 	const { createAirfoil } = await import("../core/airfoil");
-	const { analyze } = await import("../core/polar");
+	const { analyze } = await import("../analysis/router");
 	const { validateAeroResult } = await import("../analysis/validation");
 
 	try {
@@ -415,7 +415,8 @@ Source: ${result.source}${result.analysis_confidence !== undefined ? `\nConfiden
 	}
 
 	const { createAirfoil } = await import("../core/airfoil");
-	const { generatePolar, analyzePolar } = await import("../core/polar");
+	const { analyzePolar } = await import("../core/polar");
+	const { generatePolar } = await import("../analysis/router");
 
 	try {
 		const airfoilObj = createAirfoil(airfoilName);
@@ -996,8 +997,9 @@ Alternatives:
 	}
 
 	const { searchAirfoilsAsync, ensureDatabaseInitialized, toAirfoil } = await import("../data/airfoil-database");
-	const { analyze } = await import("../core/polar");
-	const { generatePolar, analyzePolar } = await import("../core/polar");
+	const { analyze } = await import("../analysis/router");
+	const { analyzePolar } = await import("../core/polar");
+	const { generatePolar } = await import("../analysis/router");
 
 	await ensureDatabaseInitialized();
 

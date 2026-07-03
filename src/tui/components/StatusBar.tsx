@@ -182,6 +182,18 @@ export function StatusBar(props: StatusBarProps) {
 				<text fg="#00ff88">{airfoilText()}</text>
 			</box>
 
+			{/* Engine chip: configured engine → the SOURCE that actually answered.
+			    The source tag is the honesty signal (auto can be real NeuralFoil,
+			    the analytical estimate, or XFOIL) — keep it visible at all times. */}
+			<box paddingLeft={1}>
+				<text fg="#556">⚙ {state.analysisSettings.engine}</text>
+				<Show when={state.currentResult?.source}>
+					<text fg={state.currentResult?.source === "analytical" ? "#ffaa00" : "#22dd77"}>
+						{" "}→ {state.currentResult?.source}
+					</text>
+				</Show>
+			</box>
+
 			{/* Spacer */}
 			<box flexGrow={1} />
 

@@ -13,6 +13,7 @@
  */
 
 import { parseArgs } from "util";
+import { buildCommandsHelp } from "./registry";
 import { DEFAULT_PANEL_PARAMETERS } from "../core/types";
 import { AEROTUI_VERSION_LABEL } from "../version";
 
@@ -220,120 +221,7 @@ Engine Configuration:
   -p, --panels <num>   XFOIL panel count (default: 160)
 
 Commands:
-  doctor               Check dependencies (XFOIL, NeuralFoil, OpenVSP, ...) and print a status report
-    aerotui doctor [--json]
-
-  learn notes          Export your Learn-reader notes as Markdown
-    aerotui learn notes [-o notes.md]
-
-  analyze <airfoil>    Single-point analysis
-    aerotui analyze "NACA 2412" -a 5 -r 1e6
-
-  polar <airfoil>      Alpha-sweep polar generation
-    --alpha-start      Starting alpha (default: -5)
-    --alpha-end        Ending alpha (default: 15)
-    --alpha-step       Alpha increment (default: 1)
-    aerotui polar "NACA 0012" -r 1e6 --alpha-start -2 --alpha-end 12
-
-  clpolar <airfoil>    CL-sweep polar generation (CSEQ mode)
-    --cl-start         Starting CL (default: 0)
-    --cl-end           Ending CL (default: 1.5)
-    --cl-step          CL increment (default: 0.1)
-    aerotui clpolar "NACA 2412" -r 1e6 --cl-start 0 --cl-end 1.2
-
-  plr <file.plr>       Read an XFOIL-native .plr polar file (interop)
-    aerotui polar "NACA 2412" -e xfoil -o p.plr   # write .plr
-    aerotui plr p.plr                             # read it back
-
-  resweep <airfoil>    Reynolds sweep (log-spaced) at fixed alpha
-    --re-min --re-max --re-points
-    aerotui resweep "NACA 2412" -a 5 --re-min 2e5 --re-max 3e6 --re-points 6
-
-  machsweep <airfoil>  Mach sweep (linear) at fixed alpha & Re
-    --mach-min --mach-max --mach-step
-    aerotui machsweep "NACA 0012" -a 2 -r 3e6 --mach-min 0 --mach-max 0.6
-
-  cp <airfoil>         Cp distribution extraction
-    aerotui cp "NACA 2412" -a 5 -r 1e6
-
-  bl <airfoil>         Boundary layer data extraction
-    aerotui bl "NACA 0012" -a 5 -r 1e6
-
-  hmom <airfoil> [hinge]  Flap hinge moment (real viscous XFOIL FMOM)
-    aerotui hmom "NACA 0012" 0.75 -a 5 -r 1e6
-
-  design <airfoil>     Inverse design (MDES/QDES)
-    --mode <type>      Design mode: mdes (full) or qdes (mixed)
-    aerotui design "NACA 2412" --mode mdes
-
-  inviscid <airfoil>   Inviscid analysis (no BL)
-    aerotui inviscid "NACA 0012" -a 5
-
-  compare <a1> <a2>    Compare airfoils
-    aerotui compare "NACA 0012" "NACA 2412" -a 5 -r 1e6
-
-  render <airfoil>     Render airfoil as Kitty/Sixel graphics
-    --width <px>       Image width in pixels (default: 600)
-    --height <px>      Image height in pixels (default: 200)
-    --protocol <type>  Graphics protocol: auto, kitty, sixel (default: auto)
-    --show-chord       Show chord line (default: true)
-    --show-camber      Show camber line (default: false)
-    aerotui render "NACA 0012"
-    aerotui render "NACA 2412" --width 800 --height 300
-    aerotui render clark-y --protocol kitty
-
-  completion           Generate shell completion scripts
-    --shell <type>     Shell type: bash, zsh, fish, powershell (auto-detected)
-    install            Install completions to shell config
-    aerotui completion                        # Output for detected shell
-    aerotui completion --shell bash           # Output bash completion
-    aerotui completion install                # Install to shell config
-
-  vault                Polar storage management
-    init [name]        Initialize vault in current directory
-    list               List stored polars
-    show <id>          Show polar details
-    delete <id>        Delete a polar
-    export <id>        Export polar as CSV
-    aerotui vault init "My Project"
-    aerotui vault list
-    aerotui vault export abc123 -o polar.csv
-
-Geometry Modification:
-  tfac <airfoil> <factor>         Scale thickness
-    aerotui tfac "NACA 0012" 1.2 -o thicker.dat
-
-  smooth <airfoil> [strength] [iters]  Smooth surface (GDES SMOO; de-noise)
-    aerotui smooth "e423" 0.5 3 -o e423-smooth.dat
-
-  tset <airfoil> <percent>        Set thickness percentage
-    aerotui tset "NACA 0012" 15 -o naca0015.dat
-
-  camber <airfoil> <factor>       Scale camber
-    aerotui camber "NACA 2412" 1.5 -o more_camber.dat
-
-  flap <airfoil> <deg> [hinge]    Add flap deflection
-    aerotui flap "NACA 0012" 10 0.75 -o flapped.dat
-
-  blend <a1> <a2> [--weight=0.5]  Blend two airfoils together
-    aerotui blend "NACA 0012" "NACA 4412" --weight=0.3 -o blended.dat
-
-Batch Processing:
-  batch analyze <a1> <a2> ...     Analyze multiple airfoils
-    aerotui batch analyze "NACA 0012" "NACA 2412" -r 1e6 -a 5
-  batch polar <a1> <a2> ...       Generate polars for multiple airfoils
-    aerotui batch polar "NACA 0012" "e423" -r 1e6 --json
-
-OpenVSP Integration:
-  vsp load <file.vsp3>            Load OpenVSP model
-  vsp export <format> <output>    Export model (stl, obj, step, iges, dxf, svg)
-  vsp analyze                     Run VSPAERO analysis
-  vsp mass                        Compute mass properties
-  vsp geom list                   List geometries
-  vsp geom add wing <name>        Add wing (--span, --chord)
-  vsp geom add fuselage <name>    Add fuselage (--length, --diameter)
-  vsp status                      Check OpenVSP availability
-
+${buildCommandsHelp()}
 Environment Variables:
   AEROTUI_ENGINE       Default analysis engine
   AEROTUI_DEBUG        Enable debug output
@@ -437,7 +325,7 @@ if (values.mcp) {
 	}
 
 	const { createAirfoil } = await import("../core/airfoil");
-	const { analyze } = await import("../core/polar");
+	const { analyze } = await import("../analysis/router");
 	const { validateAeroResult } = await import("../analysis/validation");
 
 	try {
@@ -496,7 +384,8 @@ Source: ${result.source}${result.analysis_confidence !== undefined ? `\nConfiden
 	}
 
 	const { createAirfoil } = await import("../core/airfoil");
-	const { generatePolar, analyzePolar } = await import("../core/polar");
+	const { generatePolar } = await import("../analysis/router");
+	const { analyzePolar } = await import("../core/polar");
 
 	try {
 		const airfoilObj = createAirfoil(airfoilName);
@@ -1167,7 +1056,7 @@ Note: No CD in inviscid mode (friction/pressure drag requires BL).
 	}
 
 	const { createAirfoil } = await import("../core/airfoil");
-	const { analyze } = await import("../core/polar");
+	const { analyze } = await import("../analysis/router");
 
 	try {
 		const conditions = getFlowConditions();
@@ -1227,7 +1116,7 @@ Best L/D: ${results[0].name} with L/D = ${results[0].LD.toFixed(1)}
 	}
 
 	const { createAirfoil } = await import("../core/airfoil");
-	const { generatePolar } = await import("../core/polar");
+	const { generatePolar } = await import("../analysis/router");
 	const { getStallAnalysisSummary, detectPreStallWarnings, detectStall } =
 		await import("../analysis/stall-detection");
 
@@ -1776,7 +1665,7 @@ Environment:
 	}
 
 	const { createAirfoil } = await import("../core/airfoil");
-	const { analyze, generatePolar } = await import("../core/polar");
+	const { analyze, generatePolar } = await import("../analysis/router");
 
 	const conditions = getFlowConditions();
 	const config = getAnalysisConfig();

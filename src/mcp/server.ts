@@ -40,7 +40,8 @@ import {
 	exportAirfoilDat,
 	generateNACA4,
 } from "../core/airfoil";
-import { analyze, analyzePolar, generatePolar } from "../core/polar";
+import { analyzePolar } from "../core/polar";
+import { analyze, generatePolar } from "../analysis/router";
 import type { Airfoil, EngineType, KulfanParameters, Polar } from "../core/types";
 import { VaultManager, initVault, getVaultManager } from "../core/vault";
 import { VSPService, checkVSPAvailability } from "../integrations/openvsp/service";

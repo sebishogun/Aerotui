@@ -4,12 +4,8 @@
  */
 
 import { describe, it, expect } from "bun:test";
-import {
-	analyzePolar,
-	findAlphaForCL,
-	interpolatePolar,
-	analyze,
-} from "../../core/polar";
+import { analyzePolar, findAlphaForCL, interpolatePolar } from "../../core/polar";
+import { analyze } from "../../analysis/router";
 import type { Polar, AeroResult, Airfoil } from "../../core/types";
 
 // =============================================================================
