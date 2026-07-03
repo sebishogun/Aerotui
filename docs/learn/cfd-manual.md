@@ -22,9 +22,9 @@ OpenFOAM finite-volume CFD.
 
 ## Run it from AeroTUI's CFD tab
 
-_Solve a point, sweep a polar, and view the field IN the terminal (GPU → kitty/sixel)._
+_Solve a point, sweep a polar, and view the field in the terminal (GPU → kitty/sixel)._
 
-Press 5 for the CFD tab. With OpenFOAM installed it drives a tutorial-based airfoil case; the results render in-terminal via WebGPU → kitty/sixel — the equivalent of ParaView's coloured-field view, without leaving AeroTUI.
+Press 5 for the CFD tab. With OpenFOAM installed it drives a tutorial-based airfoil case; the results render in-terminal via WebGPU → kitty/sixel — the equivalent of ParaView's colored-field view, without leaving AeroTUI.
 
 ```text
 5            # go to the CFD tab

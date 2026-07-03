@@ -48,7 +48,7 @@ export const XFOIL_MANUAL: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "XFOIL is a nest of menus, but you only need a handful to do real work. Here is a complete interactive session: generate a NACA 2412, set viscous Re = 1e6, accumulate a polar to a file, sweep α from 0° to 12°, and quit. Lines you type are shown; menu prompts are in the comments.",
+					text: "XFOIL is a nest of menus, but you only need a handful to do real work. Here is a complete interactive session: generate a NACA 2412, set viscous Re = 10⁶, accumulate a polar to a file, sweep α from 0° to 12°, and quit. Lines you type are shown; menu prompts are in the comments.",
 				},
 				{
 					kind: "code",
@@ -185,7 +185,7 @@ export const XFOIL_MANUAL: Module = {
 				{
 					kind: "callout",
 					tone: "tip",
-					text: "You don't actually need XFOIL's X11 windows: AeroTUI renders the same Cp / polar / boundary-layer plots IN the terminal (kitty/sixel) from real XFOIL runs — press p for a polar, c for Cp, Shift+B for the boundary layer, and g for a fullscreen preview.",
+					text: "You don't actually need XFOIL's X11 windows: AeroTUI renders the same Cp / polar / boundary-layer plots in the terminal (kitty/sixel) from real XFOIL runs — press p for a polar, c for Cp, Shift+B for the boundary layer, and g for a fullscreen preview.",
 				},
 				{ kind: "citation", sources: ["drela_xfoil"], note: "External XFOIL galleries and sessions (linked, not redistributed)." },
 			],

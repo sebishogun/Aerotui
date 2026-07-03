@@ -14,7 +14,7 @@ import type { Module } from "../types";
 export const CAD: Module = {
 	id: "cad",
 	title: "CAD & Manufacturing",
-	subtitle: "From an optimised section to a real part — FreeCAD on any OS",
+	subtitle: "From an optimized section to a real part — FreeCAD on any OS",
 	level: "intro",
 	minutes: 16,
 	sections: [
@@ -26,7 +26,7 @@ export const CAD: Module = {
 				{ kind: "heading", text: "Where CAD fits", level: 2 },
 				{
 					kind: "prose",
-					text: "AeroTUI gets you an optimised 2-D section and — through OpenVSP — a 3-D wing or blade surface. CAD (Computer-Aided Design) is the next step: turn that surface into a SOLID with real thickness, then add the things a part needs to exist — spar caps, a root fitting, bolt holes, a mounting boss, fillets — and produce drawings or toolpaths. Analysis tells you the shape should work; CAD makes a shape you can actually build.",
+					text: "AeroTUI gets you an optimized 2-D section and — through OpenVSP — a 3-D wing or blade surface. CAD (Computer-Aided Design) is the next step: turn that surface into a SOLID with real thickness, then add the things a part needs to exist — spar caps, a root fitting, bolt holes, a mounting boss, fillets — and produce drawings or toolpaths. Analysis tells you the shape should work; CAD makes a shape you can actually build.",
 				},
 				{
 					kind: "ascii",
@@ -35,12 +35,11 @@ export const CAD: Module = {
 					art: [
 						"  AeroTUI                         CAD                  Make",
 						"  ───────                         ───                  ────",
-						"  optimise section  ─.dat──▶  loft / thicken  ─STEP─▶  CAD detailing",
-						"        │                     into a solid            (fillets, holes,",
-						"        │                          │                   fittings, drawings)",
-						"        ▼                          ▼                        │",
-						"  build 3-D in OpenVSP  ─STEP/IGES─┘                  ─STL─▶ 3-D print / CNC",
-						"        └────────────────────────────STL──────────────────▶ CFD / FEA mesh",
+						"  optimize section -.dat-> loft/thicken -STEP-> CAD detail",
+						"        |                  into a solid        (fillets,",
+						"        v                       |               holes, dwgs)",
+						"  build 3-D in OpenVSP -STEP----+          -STL-> print/CNC",
+						"        +---------------STL---------------------> CFD/FEA mesh",
 					].join("\n"),
 				},
 				{ kind: "heading", text: "The file-format landscape", level: 3 },
@@ -49,14 +48,14 @@ export const CAD: Module = {
 					items: [
 						".dat (Selig/Lednicer) — a list of airfoil x,y points. AeroTUI's native airfoil interchange; the SEED for any 3-D model.",
 						"STEP (ISO 10303) & IGES — exact SOLID/surface interchange. This is the format you hand between CAD packages: it preserves true curved geometry (NURBS), not a faceted approximation. Prefer STEP.",
-						"STL & OBJ — a MESH of triangles approximating the surface. Right for 3-D printing, CFD/FEA meshing, and visualisation; wrong for precision CAD editing (it has lost the underlying curves).",
+						"STL & OBJ — a mesh of triangles approximating the surface. Right for 3-D printing, CFD/FEA meshing, and visualisation; wrong for precision CAD editing (it has lost the underlying curves).",
 						"DXF / SVG — 2-D profiles and drawings (laser cutting, rib templates, documentation).",
 					],
 				},
 				{
 					kind: "callout",
 					tone: "tip",
-					text: "Rule of thumb: STEP to move a part BETWEEN CAD programs (geometry stays exact); STL to MANUFACTURE or MESH it (geometry becomes triangles). Sending STL to a machinist or importing it for editing is the classic beginner mistake — you can't cleanly fillet a triangle soup.",
+					text: "Rule of thumb: STEP to move a part between CAD programs (geometry stays exact); STL to MANUFACTURE or mesh it (geometry becomes triangles). Sending STL to a machinist or importing it for editing is the classic beginner mistake — you can't cleanly fillet a triangle soup.",
 				},
 				{ kind: "citation", sources: ["wiki_cad", "wiki_step"] },
 			],
@@ -69,7 +68,7 @@ export const CAD: Module = {
 				{ kind: "heading", text: "Why FreeCAD", level: 2 },
 				{
 					kind: "prose",
-					text: "FreeCAD is a free, open-source (LGPL), fully PARAMETRIC 3-D modeller — and crucially it runs natively on Windows, macOS AND Linux (and inside WSL2 with WSLg). That cross-platform reach is exactly why it is the CAD tool to learn first: whatever machine a student is on, FreeCAD is available and costs nothing. It is parametric (edit a dimension, the model updates), Python-scriptable (automate repetitive blade-section work), and reads the STEP/IGES that OpenVSP exports.",
+					text: "FreeCAD is a free, open-source (LGPL), fully PARAMETRIC 3-D modeller — and crucially it runs natively on Windows, macOS and Linux (and inside WSL2 with WSLg). That cross-platform reach is exactly why it is the CAD tool to learn first: whatever machine a student is on, FreeCAD is available and costs nothing. It is parametric (edit a dimension, the model updates), Python-scriptable (automate repetitive blade-section work), and reads the STEP/IGES that OpenVSP exports.",
 				},
 				{
 					kind: "callout",
@@ -153,7 +152,7 @@ export const CAD: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "Most students are on Windows, and that is fortunate for CAD specifically — it is where almost all professional CAD runs. But the command-line analysis half of this toolchain (AeroTUI, XFOIL, NeuralFoil, OpenFOAM, CalculiX) is happiest on Linux. The clean answer is to use BOTH, the way the Setup module lays out.",
+					text: "Most students are on Windows, and that is fortunate for CAD specifically — it is where almost all professional CAD runs. But the command-line analysis half of this toolchain (AeroTUI, XFOIL, NeuralFoil, OpenFOAM, CalculiX) is happiest on Linux. The clean answer is to use both, the way the Setup module lays out.",
 				},
 				{
 					kind: "list",
@@ -167,12 +166,12 @@ export const CAD: Module = {
 				{
 					kind: "callout",
 					tone: "tip",
-					text: "WSL2 is the single biggest upgrade to a Windows development environment — a genuine Linux kernel, one PowerShell command to install. But it is a DEV environment, not a CAD environment: GPU-accelerated CAD and the polished commercial packages stay on the Windows side. Learn WSL2 for the analysis, keep FreeCAD for the modelling, and you are covered on any machine. (See Setup → 'WSL2 — a real Linux'.)",
+					text: "WSL2 is the single biggest upgrade to a Windows development environment — a genuine Linux kernel, one PowerShell command to install. But it is a DEV environment, not a CAD environment: GPU-accelerated CAD and the polished commercial packages stay on the Windows side. Learn WSL2 for the analysis, keep FreeCAD for the modeling, and you are covered on any machine. (See Setup → 'WSL2 — a real Linux'.)",
 				},
 				{
 					kind: "problem",
 					prompt:
-						"You optimised a blade section in AeroTUI, lofted the blade in OpenVSP, and now need to (1) hand the geometry to a friend running SolidWorks, (2) 3-D print a scale model, and (3) mesh it for a CFD check. Which export format for each, and why?",
+						"You optimized a blade section in AeroTUI, lofted the blade in OpenVSP, and now need to (1) hand the geometry to a friend running SolidWorks, (2) 3-D print a scale model, and (3) mesh it for a CFD check. Which export format for each, and why?",
 					given: ["VSP export formats: stl, obj, step, iges, dxf, svg"],
 					hint: "Exact solid geometry vs a triangle mesh — which task needs which?",
 					working: [
@@ -199,7 +198,7 @@ export const CAD: Module = {
 					kind: "list",
 					ordered: true,
 					items: [
-						"Design & optimise the 2-D section (Design tab → o, the Genetic-Optimization module) at the section's design Reynolds number.",
+						"Design & optimize the 2-D section (Design tab → o, the Genetic-Optimization module) at the section's design Reynolds number.",
 						"Export it: :vspexport (or the CLI) writes the .dat.",
 						"Build the 3-D wing/blade in OpenVSP from your sections (chord + twist schedule from the Wind-Turbine module).",
 						"Export STEP for CAD, and STL for meshing/printing (aerotui vsp export …).",
@@ -211,7 +210,7 @@ export const CAD: Module = {
 				{
 					kind: "callout",
 					tone: "insight",
-					text: "This is the arc of the whole course: the governing equations explain WHY the section works, XFOIL/NeuralFoil + the GA find a GOOD section, BEM turns sections into a rotor, FEA proves it's STRONG enough, and CAD makes it REAL. Analysis without manufacture is a simulation; CAD is where it becomes a part.",
+					text: "This is the arc of the whole course: the governing equations explain why the section works, XFOIL/NeuralFoil + the GA find a GOOD section, BEM turns sections into a rotor, FEA proves it's STRONG enough, and CAD makes it real. Analysis without manufacture is a simulation; CAD is where it becomes a part.",
 				},
 				{
 					kind: "links",

@@ -65,7 +65,7 @@ _Fast millisecond-scale tools you'll use constantly._
 
 #### XFOIL
 
-On Windows, grab the prebuilt XFOIL from Drela's MIT page and put xfoil.exe on your PATH (or drop it in the AeroTUI folder). In WSL2/Linux it's a package; on macOS use Homebrew.
+On Windows, grab the prebuilt XFOIL from Drela's MIT page and put xfoil.exe on your path (or drop it in the AeroTUI folder). In WSL2/Linux it's a package; on macOS use Homebrew.
 
 ```bash
 # WSL2 / Ubuntu / Debian

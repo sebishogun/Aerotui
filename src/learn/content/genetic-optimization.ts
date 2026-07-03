@@ -39,7 +39,7 @@ export const GENETIC_OPTIMIZATION: Module = {
 				{
 					kind: "callout",
 					tone: "insight",
-					text: "What makes a GA practical for airfoils is a FAST evaluator. A genetic run is hundreds of fitness calls; at XFOIL's 50–500 ms each that is minutes, but at NeuralFoil's ~1 ms it is near-instant. AeroTUI's optimizer evaluates with NeuralFoil for exactly this reason — the ML surrogate is what makes evolutionary design interactive.",
+					text: "What makes a GA practical for airfoils is a fast evaluator. A genetic run is hundreds of fitness calls; at XFOIL's 50–500 ms each that is minutes, but at NeuralFoil's ~1 ms it is near-instant. AeroTUI's optimizer evaluates with NeuralFoil for exactly this reason — the ML surrogate is what makes evolutionary design interactive.",
 				},
 				{ kind: "citation", sources: ["goldberg_ga", "wiki_ga", "neuralfoil"] },
 			],
@@ -51,7 +51,7 @@ export const GENETIC_OPTIMIZATION: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "A genetic algorithm copies the mechanism of natural selection. Keep a POPULATION of candidate designs. Score each with a FITNESS function. Breed the next generation by SELECTING fitter parents, COMBINING them (crossover), and randomly perturbing the children (mutation). Carry the very best forward unchanged (elitism) so progress is never lost. Repeat for many generations and the population drifts uphill toward high fitness.",
+					text: "A genetic algorithm copies the mechanism of natural selection. Keep a POPULATION of candidate designs. Score each with a FITNESS function. Breed the next generation by selecting fitter parents, combining them (crossover), and randomly perturbing the children (mutation). Carry the very best forward unchanged (elitism) so progress is never lost. Repeat for many generations and the population drifts uphill toward high fitness.",
 				},
 				{
 					kind: "ascii",
@@ -120,19 +120,19 @@ export const GENETIC_OPTIMIZATION: Module = {
 				{
 					kind: "callout",
 					tone: "note",
-					text: "This is a compact, well-behaved parametrisation. Research optimizers go finer-grained — CST/Kulfan weights or B-spline control points give dozens of genes and access to shapes no NACA modifier can reach — at the cost of a much bigger, bumpier search space. Same GA, more dimensions.",
+					text: "This is a compact, well-behaved parameterization. Research optimizers go finer-grained — CST/Kulfan weights or B-spline control points give dozens of genes and access to shapes no NACA modifier can reach — at the cost of a much bigger, bumpier search space. Same GA, more dimensions.",
 				},
 				{ kind: "heading", text: "The fitness function", level: 3 },
 				{
 					kind: "prose",
-					text: "Fitness turns a design into one number to maximise. AeroTUI offers four objectives, each evaluated at a target Reynolds (and Mach), minus a penalty for breaking constraints — the standard 'soft constraint' trick that lets infeasible designs exist but score badly, so the GA is steered back into the feasible region rather than hard-blocked at its edge.",
+					text: "Fitness turns a design into one number to maximize. AeroTUI offers four objectives, each evaluated at a target Reynolds (and Mach), minus a penalty for breaking constraints — the standard 'soft constraint' trick that lets infeasible designs exist but score badly, so the GA is steered back into the feasible region rather than hard-blocked at its edge.",
 				},
 				{
 					kind: "math",
 					display: true,
 					latex: "\\text{fitness}=\\underbrace{f_\\text{obj}(\\text{design})}_{\\text{L/D, }1/C_d,\\;C_{l,\\max},\\;\\overline{L/D}}-\\underbrace{\\textstyle\\sum_i w_i\\,\\max(0,\\,g_i)}_{\\text{constraint penalties}}",
 					unicode: "fitness = f_objective(design)  −  Σ wᵢ · max(0, constraint_violationᵢ)",
-					caption: "Objectives: maximise L/D at a target CL · minimise Cd · maximise CLmax · maximise mean L/D over an α range.",
+					caption: "Objectives: maximize L/D at a target CL · minimize Cd · maximize CLmax · maximize mean L/D over an α range.",
 				},
 				{
 					kind: "list",
@@ -184,7 +184,7 @@ export const GENETIC_OPTIMIZATION: Module = {
 				},
 				{
 					kind: "prose",
-					text: "The No-Free-Lunch theorem is the honest caveat: no optimizer is best on everything. A GA is chosen for airfoils because it matches THIS problem — gradient-free (the solver is a black box), tolerant of noisy/discontinuous fitness, naturally parallel over the population, and global-ish enough to jump basins. That fit, not universal superiority, is the justification.",
+					text: "The No-Free-Lunch theorem is the honest caveat: no optimizer is best on everything. A GA is chosen for airfoils because it matches this problem — gradient-free (the solver is a black box), tolerant of noisy/discontinuous fitness, naturally parallel over the population, and global-ish enough to jump basins. That fit, not universal superiority, is the justification.",
 				},
 				{ kind: "citation", sources: ["wiki_nfl", "wiki_ga", "goldberg_ga"] },
 			],
@@ -256,14 +256,14 @@ export const GENETIC_OPTIMIZATION: Module = {
 					kind: "list",
 					ordered: true,
 					items: [
-						"Section-level (do it today in AeroTUI): for each blade station, evolve the airfoil for maximum L/D at THAT station's Reynolds number using the Cruise/Glider preset. Better sections → less drag stealing torque → higher rotor Cp.",
+						"Section-level (do it today in AeroTUI): for each blade station, evolve the airfoil for maximum L/D at that station's Reynolds number using the Cruise/Glider preset. Better sections → less drag stealing torque → higher rotor Cp.",
 						"Blade-level (research frontier): make the fitness function a full BEM rotor solve (the loop from the Wind-Turbine module) wrapped around the section polars, with the genome being the chord and twist distributions plus the section choices. Maximise annual energy capture (or Cp at the design tip-speed ratio).",
 					],
 				},
 				{
 					kind: "callout",
 					tone: "insight",
-					text: "Real turbine-blade optimization is multi-objective: maximise power AND minimise blade mass AND keep peak stress under the limit AND bound the root bending moment. The aerodynamic GA here feeds the structural side — size the evolved blade in the FEA tab (VSP → Structures), then carry the shape to CAD. Genetic search, BEM aerodynamics, and CalculiX structures are three tools pointed at one rotor.",
+					text: "Real turbine-blade optimization is multi-objective: maximize power and minimize blade mass and keep peak stress under the limit and bound the root bending moment. The aerodynamic GA here feeds the structural side — size the evolved blade in the FEA tab (VSP → Structures), then carry the shape to CAD. Genetic search, BEM aerodynamics, and CalculiX structures are three tools pointed at one rotor.",
 				},
 				{
 					kind: "links",

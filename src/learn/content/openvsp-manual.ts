@@ -26,7 +26,7 @@ export const OPENVSP_MANUAL: Module = {
 				},
 				{
 					kind: "prose",
-					text: "How does it differ from XFOIL? XFOIL solves ONE 2-D airfoil section in viscous detail. VSPAERO solves the WHOLE 3-D aircraft but inviscidly — it captures 3-D effects (finite-wing downwash, induced drag, the influence of the tail) that a 2-D method simply can't, at the cost of the fine viscous physics. They answer different questions; you use both.",
+					text: "How does it differ from XFOIL? XFOIL solves one 2-D airfoil section in viscous detail. VSPAERO solves the whole 3-D aircraft but inviscidly — it captures 3-D effects (finite-wing downwash, induced drag, the influence of the tail) that a 2-D method simply can't, at the cost of the fine viscous physics. They answer different questions; you use both.",
 				},
 				{
 					kind: "math",
@@ -49,7 +49,7 @@ export const OPENVSP_MANUAL: Module = {
 		{
 			id: "use",
 			title: "Using it from AeroTUI (VSP tab)",
-			summary: "Build, analyse and even mesh/solve structures without leaving the terminal.",
+			summary: "Build, analyze and even mesh/solve structures without leaving the terminal.",
 			blocks: [
 				{
 					kind: "prose",

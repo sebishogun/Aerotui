@@ -1,6 +1,6 @@
 # CAD & Manufacturing
 
-> From an optimised section to a real part — FreeCAD on any OS
+> From an optimized section to a real part — FreeCAD on any OS
 
 _intro · 16 min read_
 
@@ -12,7 +12,7 @@ _What CAD adds on top of analysis, and the file formats that carry the geometry.
 
 ### Where CAD fits
 
-AeroTUI gets you an optimised 2-D section and — through OpenVSP — a 3-D wing or blade surface. CAD (Computer-Aided Design) is the next step: turn that surface into a SOLID with real thickness, then add the things a part needs to exist — spar caps, a root fitting, bolt holes, a mounting boss, fillets — and produce drawings or toolpaths. Analysis tells you the shape should work; CAD makes a shape you can actually build.
+AeroTUI gets you an optimized 2-D section and — through OpenVSP — a 3-D wing or blade surface. CAD (Computer-Aided Design) is the next step: turn that surface into a SOLID with real thickness, then add the things a part needs to exist — spar caps, a root fitting, bolt holes, a mounting boss, fillets — and produce drawings or toolpaths. Analysis tells you the shape should work; CAD makes a shape you can actually build.
 
 ![The AeroTUI → CAD → manufacture pipeline. AeroTUI owns the left half; CAD owns the right.](diagrams/cadPipeline.png)
 
@@ -24,12 +24,11 @@ _The AeroTUI → CAD → manufacture pipeline. AeroTUI owns the left half; CAD o
 ```text
   AeroTUI                         CAD                  Make
   ───────                         ───                  ────
-  optimise section  ─.dat──▶  loft / thicken  ─STEP─▶  CAD detailing
-        │                     into a solid            (fillets, holes,
-        │                          │                   fittings, drawings)
-        ▼                          ▼                        │
-  build 3-D in OpenVSP  ─STEP/IGES─┘                  ─STL─▶ 3-D print / CNC
-        └────────────────────────────STL──────────────────▶ CFD / FEA mesh
+  optimize section -.dat-> loft/thicken -STEP-> CAD detail
+        |                  into a solid        (fillets,
+        v                       |               holes, dwgs)
+  build 3-D in OpenVSP -STEP----+          -STL-> print/CNC
+        +---------------STL---------------------> CFD/FEA mesh
 ```
 </details>
 
@@ -37,11 +36,11 @@ _The AeroTUI → CAD → manufacture pipeline. AeroTUI owns the left half; CAD o
 
 - .dat (Selig/Lednicer) — a list of airfoil x,y points. AeroTUI's native airfoil interchange; the SEED for any 3-D model.
 - STEP (ISO 10303) & IGES — exact SOLID/surface interchange. This is the format you hand between CAD packages: it preserves true curved geometry (NURBS), not a faceted approximation. Prefer STEP.
-- STL & OBJ — a MESH of triangles approximating the surface. Right for 3-D printing, CFD/FEA meshing, and visualisation; wrong for precision CAD editing (it has lost the underlying curves).
+- STL & OBJ — a mesh of triangles approximating the surface. Right for 3-D printing, CFD/FEA meshing, and visualisation; wrong for precision CAD editing (it has lost the underlying curves).
 - DXF / SVG — 2-D profiles and drawings (laser cutting, rib templates, documentation).
 
 > [!TIP]
-> Rule of thumb: STEP to move a part BETWEEN CAD programs (geometry stays exact); STL to MANUFACTURE or MESH it (geometry becomes triangles). Sending STL to a machinist or importing it for editing is the classic beginner mistake — you can't cleanly fillet a triangle soup.
+> Rule of thumb: STEP to move a part between CAD programs (geometry stays exact); STL to MANUFACTURE or mesh it (geometry becomes triangles). Sending STL to a machinist or importing it for editing is the classic beginner mistake — you can't cleanly fillet a triangle soup.
 
 - Wikipedia contributors, *Computer-aided design*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Computer-aided_design>
 - Wikipedia contributors, *ISO 10303 (STEP) — Standard for the Exchange of Product model data*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/ISO_10303>
@@ -52,7 +51,7 @@ _The any-OS CAD: Windows, macOS, Linux, even WSL2. Opens STEP from OpenVSP._
 
 ### Why FreeCAD
 
-FreeCAD is a free, open-source (LGPL), fully PARAMETRIC 3-D modeller — and crucially it runs natively on Windows, macOS AND Linux (and inside WSL2 with WSLg). That cross-platform reach is exactly why it is the CAD tool to learn first: whatever machine a student is on, FreeCAD is available and costs nothing. It is parametric (edit a dimension, the model updates), Python-scriptable (automate repetitive blade-section work), and reads the STEP/IGES that OpenVSP exports.
+FreeCAD is a free, open-source (LGPL), fully PARAMETRIC 3-D modeller — and crucially it runs natively on Windows, macOS and Linux (and inside WSL2 with WSLg). That cross-platform reach is exactly why it is the CAD tool to learn first: whatever machine a student is on, FreeCAD is available and costs nothing. It is parametric (edit a dimension, the model updates), Python-scriptable (automate repetitive blade-section work), and reads the STEP/IGES that OpenVSP exports.
 
 > [!NOTE]
 > The hard truth about professional CAD: SolidWorks, Autodesk Inventor, Fusion 360, CATIA and Solid Edge are Windows-only (Fusion adds macOS; none run natively on Linux). University labs standardise on them, but they are paid and OS-locked. FreeCAD is the escape hatch that works everywhere — and it interoperates with all of them through STEP.
@@ -114,7 +113,7 @@ _Export a VSP model to CAD (STEP/IGES) or mesh (STL/OBJ) — headless CLI._
 
 _Run analysis in WSL2, run CAD on Windows, share files at /mnt/c — and FreeCAD bridges both._
 
-Most students are on Windows, and that is fortunate for CAD specifically — it is where almost all professional CAD runs. But the command-line analysis half of this toolchain (AeroTUI, XFOIL, NeuralFoil, OpenFOAM, CalculiX) is happiest on Linux. The clean answer is to use BOTH, the way the Setup module lays out.
+Most students are on Windows, and that is fortunate for CAD specifically — it is where almost all professional CAD runs. But the command-line analysis half of this toolchain (AeroTUI, XFOIL, NeuralFoil, OpenFOAM, CalculiX) is happiest on Linux. The clean answer is to use both, the way the Setup module lays out.
 
 - Heavy command-line / solvers → WSL2 (a real Linux on Windows): apt-install the solvers, run AeroTUI there, enjoy the Unix tooling the manuals assume.
 - CAD & 3-D GUI work → native Windows: FreeCAD (or SolidWorks/Fusion/Inventor if your lab provides them), and the OpenVSP GUI.
@@ -122,9 +121,9 @@ Most students are on Windows, and that is fortunate for CAD specifically — it 
 - On macOS/Linux, skip the split: FreeCAD and the solvers all run natively; only the Windows-only commercial CAD is off the table (FreeCAD covers it).
 
 > [!TIP]
-> WSL2 is the single biggest upgrade to a Windows development environment — a genuine Linux kernel, one PowerShell command to install. But it is a DEV environment, not a CAD environment: GPU-accelerated CAD and the polished commercial packages stay on the Windows side. Learn WSL2 for the analysis, keep FreeCAD for the modelling, and you are covered on any machine. (See Setup → 'WSL2 — a real Linux'.)
+> WSL2 is the single biggest upgrade to a Windows development environment — a genuine Linux kernel, one PowerShell command to install. But it is a DEV environment, not a CAD environment: GPU-accelerated CAD and the polished commercial packages stay on the Windows side. Learn WSL2 for the analysis, keep FreeCAD for the modeling, and you are covered on any machine. (See Setup → 'WSL2 — a real Linux'.)
 
-> **✎ Problem.** You optimised a blade section in AeroTUI, lofted the blade in OpenVSP, and now need to (1) hand the geometry to a friend running SolidWorks, (2) 3-D print a scale model, and (3) mesh it for a CFD check. Which export format for each, and why?
+> **✎ Problem.** You optimized a blade section in AeroTUI, lofted the blade in OpenVSP, and now need to (1) hand the geometry to a friend running SolidWorks, (2) 3-D print a scale model, and (3) mesh it for a CFD check. Which export format for each, and why?
 >
 > **Given:** VSP export formats: stl, obj, step, iges, dxf, svg
 >
@@ -150,7 +149,7 @@ _The full checklist tying AeroTUI's analysis, FEA and CAD together._
 
 Putting the whole toolchain in order — every step is something you've now seen in a module:
 
-1. Design & optimise the 2-D section (Design tab → o, the Genetic-Optimization module) at the section's design Reynolds number.
+1. Design & optimize the 2-D section (Design tab → o, the Genetic-Optimization module) at the section's design Reynolds number.
 2. Export it: :vspexport (or the CLI) writes the .dat.
 3. Build the 3-D wing/blade in OpenVSP from your sections (chord + twist schedule from the Wind-Turbine module).
 4. Export STEP for CAD, and STL for meshing/printing (aerotui vsp export …).
@@ -159,7 +158,7 @@ Putting the whole toolchain in order — every step is something you've now seen
 7. Manufacture: STL → 3-D print or CNC; DXF rib templates → laser cutter.
 
 > [!IMPORTANT]
-> This is the arc of the whole course: the governing equations explain WHY the section works, XFOIL/NeuralFoil + the GA find a GOOD section, BEM turns sections into a rotor, FEA proves it's STRONG enough, and CAD makes it REAL. Analysis without manufacture is a simulation; CAD is where it becomes a part.
+> This is the arc of the whole course: the governing equations explain why the section works, XFOIL/NeuralFoil + the GA find a GOOD section, BEM turns sections into a rotor, FEA proves it's STRONG enough, and CAD makes it real. Analysis without manufacture is a simulation; CAD is where it becomes a part.
 
 **Learn more:**
 

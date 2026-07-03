@@ -19,7 +19,7 @@ Start with the wall itself. The no-slip condition says the fluid touching a soli
 > — NASA Glenn Research Center — Beginner's Guide to Aeronautics, “Boundary Layer”  
 > <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/boundary-layer/>
 
-How thin is “thin”? That is set by the Reynolds number — the ratio of inertial forces (which sweep momentum downstream) to viscous forces (which diffuse it sideways toward the wall). With U a flow speed, L a body length such as the chord, and ν = μ/ρ the kinematic viscosity, Re = UL/ν. At the scales wings fly this is enormous: one metre of chord at 30 m/s in air (ν ≈ 1.5×10⁻⁵ m²/s) gives Re ≈ 2×10⁶, so viscosity is negligible everywhere except in the sliver by the wall where the gradient is steep enough for it to bite. Balancing inertia against friction inside that sliver fixes its thickness:
+How thin is “thin”? That is set by the Reynolds number — the ratio of inertial forces (which sweep momentum downstream) to viscous forces (which diffuse it sideways toward the wall). With U a flow speed, L a body length such as the chord, and ν = μ/ρ the kinematic viscosity, Re = UL/ν. At the scales wings fly this is enormous: one meter of chord at 30 m/s in air (ν ≈ 1.5×10⁻⁵ m²/s) gives Re ≈ 2×10⁶, so viscosity is negligible everywhere except in the sliver by the wall where the gradient is steep enough for it to bite. Balancing inertia against friction inside that sliver fixes its thickness:
 
 $$
 \frac{\delta}{L}\sim\frac{1}{\sqrt{\mathrm{Re}_L}},\qquad \mathrm{Re}_L=\frac{UL}{\nu}=\frac{\text{inertial force}}{\text{viscous force}}
@@ -62,7 +62,7 @@ _Scale the Navier–Stokes equations by the thin-layer geometry and most terms v
 
 Where do the 'cheap 1-D equations' actually come from? From scaling. Inside the layer, changes across it (over the tiny thickness δ) are huge compared with changes along it (over the chord L), because δ ≪ L. Put that one fact — ∂/∂y ≫ ∂/∂x — into the full Navier–Stokes equations and term after term drops out.
 
-- The y-momentum equation collapses to ∂p/∂y ≈ 0 — pressure does NOT vary across the thin layer. So the OUTER (inviscid) pressure is simply imposed on the wall. This is the key simplification.
+- The y-momentum equation collapses to ∂p/∂y ≈ 0 — pressure does not vary across the thin layer. So the outer (inviscid) pressure is simply imposed on the wall. This is the key simplification.
 - In x-momentum, viscous diffusion along the flow (∂²u/∂x²) is negligible next to diffusion across it (∂²u/∂y²).
 - What's left is one parabolic equation you can march downstream, instead of the full elliptic problem.
 
@@ -75,7 +75,7 @@ $$
 _Prandtl's boundary-layer equations: the full N–S momentum, stripped to the thin-layer essentials. dp/dx comes from the outer flow._
 
 > [!IMPORTANT]
-> This 1904 scaling argument is one of the most important ideas in all of fluid mechanics: it turned an unsolvable problem into a solvable one and created modern aerodynamics. It's why the e^N + integral BL inside XFOIL is fast — it solves THIS, not the full Navier–Stokes.
+> This 1904 scaling argument is one of the most important ideas in all of fluid mechanics: it turned an unsolvable problem into a solvable one and created modern aerodynamics. It's why the e^N + integral BL inside XFOIL is fast — it solves this, not the full Navier–Stokes.
 
 Let us actually do the scaling, because the whole method hides in the bookkeeping. Lay x along the surface and y normal to it. For steady, incompressible, two-dimensional flow the full Navier–Stokes system is continuity plus two momentum equations:
 
@@ -95,7 +95,7 @@ Now measure everything against the layer's own geometry. Streamwise, quantities 
 - The other viscous term, ν·u_xx ~ νU/L², is smaller than ν·u_yy by (δ/L)² = 1/Re — utterly negligible, so streamwise diffusion drops out of x-momentum.
 - y-momentum: every term is a factor δ/L smaller than its x-momentum counterpart, so to leading order the whole equation collapses to ∂p/∂y ≈ 0.
 
-That last line is the crown jewel. ∂p/∂y ≈ 0 means the pressure does not change across the thin layer, so the pressure at the wall equals the pressure the OUTER inviscid flow imposes at the layer's edge. The boundary layer does not choose its own pressure — the outer solution hands it p(x), and with it dp/dx. That single fact decouples the hard part (finding the pressure field) from the easy part (marching the layer), and it is the seam along which XFOIL stitches its inviscid panel solution to its viscous layer.
+That last line is the crown jewel. ∂p/∂y ≈ 0 means the pressure does not change across the thin layer, so the pressure at the wall equals the pressure the outer inviscid flow imposes at the layer's edge. The boundary layer does not choose its own pressure — the outer solution hands it p(x), and with it dp/dx. That single fact decouples the hard part (finding the pressure field) from the easy part (marching the layer), and it is the seam along which XFOIL stitches its inviscid panel solution to its viscous layer.
 
 > [!IMPORTANT]
 > The character of the problem changes, too. The full Navier–Stokes equations are elliptic — every point depends on every other, so the whole field must be solved at once. Prandtl's equations are parabolic in x: information travels only downstream, so you march from the leading edge station by station, like an initial-value problem. The boundary conditions are u = v = 0 at the wall (no-slip, no through-flow) and u → U(x) at the edge. Elliptic-and-coupled became parabolic-and-marchable — that is why it is fast.
@@ -118,7 +118,7 @@ Boundary-layer equations by order-of-magnitude scaling (Schlichting ch. 2).
 
 _A similarity trick collapses the PDE to one ODE: δ ∝ √(νx/U), Cf = 0.664/√Reₓ._
 
-For the simplest case — a flat plate with no pressure gradient — Blasius (1908) found an exact solution with a beautiful trick. The velocity profiles at every downstream station are the SAME shape, just stretched: they're 'self-similar'. Introduce the similarity variable η that measures y in units of the local layer thickness, and the partial differential equation collapses into a single ordinary differential equation:
+For the simplest case — a flat plate with no pressure gradient — Blasius (1908) found an exact solution with a beautiful trick. The velocity profiles at every downstream station are the same shape, just stretched: they're 'self-similar'. Introduce the similarity variable η that measures y in units of the local layer thickness, and the partial differential equation collapses into a single ordinary differential equation:
 
 $$
 \eta=y\sqrt{\frac{U}{\nu x}},\qquad f'''+\tfrac12 f f''=0
@@ -204,7 +204,7 @@ Blasius similarity solution for the flat-plate boundary layer.
 
 ## Measuring the layer: δ, δ*, θ and the shape factor H
 
-_Displacement and momentum thickness summarise the layer in two numbers._
+_Displacement and momentum thickness summarize the layer in two numbers._
 
 The boundary-layer thickness δ (where u reaches ~99% of the edge speed) is fuzzy, so engineers use two integral measures that are sharp. The displacement thickness δ* is how far the wall would have to move out, in a hypothetical inviscid flow, to push away the same mass the viscous layer blocks. The momentum thickness θ does the same for momentum — and θ is what skin-friction drag is proportional to.
 
@@ -233,7 +233,7 @@ _The velocity profile u(y) rises from 0 at the wall to U at the edge (δ ≈ 99%
 ```
 </details>
 
-Their ratio is the shape factor H = δ*/θ — a single number that tells you the health of the layer. Low H (~1.4) is a full, turbulent, attached profile; rising H means the profile is becoming distended and is about to separate. AeroTUI's BL panel colour-codes exactly this H.
+Their ratio is the shape factor H = δ*/θ — a single number that tells you the health of the layer. Low H (~1.4) is a full, turbulent, attached profile; rising H means the profile is becoming distended and is about to separate. AeroTUI's BL panel color-codes exactly this H.
 
 Displacement/momentum thickness and the shape factor.
 
@@ -244,7 +244,7 @@ Displacement/momentum thickness and the shape factor.
 
 _Integrate across the layer and you get one ODE in θ(x) — the practical engineering method._
 
-Solving the full Blasius ODE is only possible for the flat plate. For a real airfoil with a pressure gradient, engineers use a shortcut von Kármán found in 1921: don't resolve the profile — integrate the boundary-layer momentum equation ACROSS the layer. The detailed profile washes out and you're left with one ordinary differential equation for the momentum thickness θ(x):
+Solving the full Blasius ODE is only possible for the flat plate. For a real airfoil with a pressure gradient, engineers use a shortcut von Kármán found in 1921: don't resolve the profile — integrate the boundary-layer momentum equation across the layer. The detailed profile washes out and you're left with one ordinary differential equation for the momentum thickness θ(x):
 
 $$
 \frac{d\theta}{dx}+\frac{\theta}{U}\,(2+H)\,\frac{dU}{dx}=\frac{C_f}{2}
@@ -271,25 +271,24 @@ _Two flow states, a thickening layer, and how AeroTUI predicts the switch._
 
 The layer starts laminar — smooth, layered, low friction, but fragile. As it runs downstream it thickens (δ grows like √x), small disturbances amplify, and at some point it trips to turbulent — chaotic, thicker, higher friction, but far more resistant to separation because turbulent mixing keeps the near-wall flow energetic.
 
-![Boundary-layer profiles thickening along a wall: laminar (concave, low friction) → transition → turbulent (fuller, thicker).](diagrams/boundaryLayer.png)
+![Watch the profile shapes: thin and rounded while laminar; past transition the profile fills out near the wall and the layer thickens faster.](diagrams/boundaryLayer.png)
 
-_Boundary-layer profiles thickening along a wall: laminar (concave, low friction) → transition → turbulent (fuller, thicker)._
+_Watch the profile shapes: thin and rounded while laminar; past transition the profile fills out near the wall and the layer thickens faster._
 
 <details>
 <summary>ASCII version</summary>
 
 ```text
   U  ->->->->->->->->->->->->->->->->->->->->->->->->->->->->->
-                                  : transition
-   free stream (no friction)      :       turbulent: thick, FULL
-                            .     :       profile, mixes -> resists
-   thin               .--'     .--+--._    separation
-   laminar        .--'     .--'   :    '--.____
-   (fragile)  .--'     .--'       :              '-----.____
-  ####|####|####|####|####|####|##|##|#####|######|########|## wall
-      |    |    |    |    |        :   profile fills out after transition
-   velocity 0 at the wall -> U at the edge of the layer;  delta ~ sqrt(x)
-   LAMINAR (thin, low drag)  ->  TRANSITION  ->  TURBULENT (thick, more drag)
+                             : transition
+  free stream (no friction)  :    turbulent: thick, full
+                        .    :    profile, resists
+  thin            .--'    .--+--._   separation
+  laminar     .--'    .--'   :    '--.____
+  (fragile).--'   .--'       :            '----.____
+  ###|###|###|###|###|###|###|###|####|#####|#######|# wall
+     u = 0 at the wall -> U at the edge;   delta ~ sqrt(x)
+  LAMINAR (low drag) -> TRANSITION -> TURBULENT (more drag)
 ```
 </details>
 
@@ -299,7 +298,7 @@ _Real transition, made visible: the schlieren plume above a candle rises laminar
 
 <sub>Gary Settles — CC BY-SA 3.0 (Wikimedia Commons).</sub>
 
-Predicting WHERE it trips is the e^N method: track how much the most-unstable disturbance has amplified; when the amplification factor ñ reaches a critical value Ncrit (≈9 for a clean wind tunnel), call it transition. AeroTUI reconstructs this ñ envelope from the BL data — it's the Amplification (e^N) readout in the BL panel and the `:xfoil n` plot.
+Predicting where it trips is the e^N method: track how much the most-unstable disturbance has amplified; when the amplification factor ñ reaches a critical value Ncrit (≈9 for a clean wind tunnel), call it transition. AeroTUI reconstructs this ñ envelope from the BL data — it's the Amplification (e^N) readout in the BL panel and the `:xfoil n` plot.
 
 > [!TIP]
 > See it: press Shift+B on an airfoil to fetch the boundary layer, and watch ñ climb toward Ncrit and the transition point it predicts. Raise the Reynolds number (:set re) and transition marches forward.

@@ -39,7 +39,7 @@ Re = U·c / ν
 
 L′ = ρ U Γ = (1.225)(30)(12)
 
-**Answer:** L′ ≈ 441 N per metre of span
+**Answer:** L′ ≈ 441 N per meter of span
 </details>
 
 > **✎ Problem.** For that same section (L′ = 441 N/m, chord c = 1.0 m), what is the lift coefficient CL?
@@ -95,7 +95,7 @@ Cp = −0.60 / 0.866
 
 _One Euler step, and the most power a wind turbine can extract._
 
-> **✎ Problem.** Integrate dy/dx = y with y(0) = 1 using ONE forward-Euler step of size h = 0.1. What is the estimate at x = 0.1, and how does it compare to the exact value?
+> **✎ Problem.** Integrate dy/dx = y with y(0) = 1 using one forward-Euler step of size h = 0.1. What is the estimate at x = 0.1, and how does it compare to the exact value?
 >
 > **Given:** dy/dx = y; y(0) = 1; h = 0.1
 >

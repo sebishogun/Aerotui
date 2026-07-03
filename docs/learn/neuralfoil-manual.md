@@ -12,7 +12,7 @@ _A physics-informed neural net trained on millions of XFOIL solutions._
 
 NeuralFoil (Peter Sharpe, MIT) is a small neural network trained on tens of millions of XFOIL runs. Give it an airfoil shape and flow conditions and it predicts CL, CD, CM (and more) in about a millisecond — typically within a count or two of XFOIL itself. It's written in Python and runs on the same maths libraries as modern ML (NumPy/JAX), so it's both fast and differentiable.
 
-- Where it shines: instant feedback, sweeping thousands of shapes, and OPTIMISATION — because it's smooth and differentiable, gradient-based and evolutionary optimisers love it.
+- Where it shines: instant feedback, sweeping thousands of shapes, and optimization — because it's smooth and differentiable, gradient-based and evolutionary optimizers love it.
 - Where XFOIL is better: the exact viscous detail (separation bubbles, off-design transition) and conditions far outside the training set.
 - Honesty: it's an APPROXIMATION of XFOIL, which is itself an approximation. See the approximation ladder in 'The Governing Equations'.
 
@@ -42,7 +42,7 @@ _Install + bridge + use. Without the bridge, AeroTUI falls back to a pure-TS ana
 > Windows: install Python first (winget install Python.Python.3.12), then pip install neuralfoil. If the bridge can't find Python, AeroTUI degrades gracefully to the analytical engine and says so — it never silently pretends to be the ML model.
 
 > [!TIP]
-> Feel the speed/fidelity trade: analyse the same airfoil with n (NeuralFoil, ~1 ms) and x (XFOIL, ~100 ms) and compare. They should nearly agree — where they don't is exactly the viscous detail the net smooths over.
+> Feel the speed/fidelity trade: analyze the same airfoil with n (NeuralFoil, ~1 ms) and x (XFOIL, ~100 ms) and compare. They should nearly agree — where they don't is exactly the viscous detail the net smooths over.
 
 **Learn more:**
 

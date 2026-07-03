@@ -30,7 +30,7 @@ export const FEA_MANUAL: Module = {
 				},
 				{
 					kind: "prose",
-					text: "FEA works by DISCRETISING the part into many small elements (a mesh), writing the stiffness of each, and assembling them into one big linear system relating the forces to the displacements:",
+					text: "FEA works by discretizing the part into many small elements (a mesh), writing the stiffness of each, and assembling them into one big linear system relating the forces to the displacements:",
 				},
 				{
 					kind: "math",
@@ -41,7 +41,7 @@ export const FEA_MANUAL: Module = {
 				},
 				{
 					kind: "prose",
-					text: "The stress at a point is a tensor (six numbers). To judge 'is this too much?' for a ductile metal you collapse it into one equivalent number — the VON MISES stress — and compare it to the material's yield strength. The ratio is the FACTOR OF SAFETY:",
+					text: "The stress at a point is a tensor (six numbers). To judge 'is this too much?' for a ductile metal you collapse it into one equivalent number — the VON MISES stress — and compare it to the material's yield strength. The ratio is the FACTOR of SAFETY:",
 				},
 				{
 					kind: "math",
@@ -53,7 +53,7 @@ export const FEA_MANUAL: Module = {
 				{
 					kind: "callout",
 					tone: "insight",
-					text: "This closes the design loop the CAD and wind-turbine modules point to: optimise the section aerodynamically, build the 3-D shape, then come HERE to prove it's strong enough before you cut metal. AeroTUI computes σ_vonMises,max for you and divides by the material yield to report the safety factor directly.",
+					text: "This closes the design loop the CAD and wind-turbine modules point to: optimize the section aerodynamically, build the 3-D shape, then come here to prove it's strong enough before you cut metal. AeroTUI computes σ_vonMises,max for you and divides by the material yield to report the safety factor directly.",
 				},
 				{ kind: "citation", sources: ["wiki_fem", "wiki_vonmises", "wiki_factor_safety"] },
 			],
@@ -65,7 +65,7 @@ export const FEA_MANUAL: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "The Structures (FEA) view drives a real pipeline end to end, entirely from the terminal. You add internal structure to a wing, mesh it, and solve — the result comes back as a colour-mapped stress field rendered in-terminal.",
+					text: "The Structures (FEA) view drives a real pipeline end to end, entirely from the terminal. You add internal structure to a wing, mesh it, and solve — the result comes back as a color-mapped stress field rendered in-terminal.",
 				},
 				{
 					kind: "list",
@@ -73,20 +73,20 @@ export const FEA_MANUAL: Module = {
 					items: [
 						"Geometry: an OpenVSP wing carries the FEA structure — AddFeaStruct on the wing, then AddFeaPart for each rib, spar and the skin.",
 						"Mesh: ComputeFeaMesh turns the parts into a finite-element surface mesh (an STL) plus a CalculiX .inp input deck.",
-						"Load case: AeroTUI appends a STATIC step — clamp the wing's centreline (the root boundary condition) and apply the lift up at the tips — so the deck is a solvable cantilever-bending problem.",
+						"Load case: AeroTUI appends a static step — clamp the wing's centerline (the root boundary condition) and apply the lift up at the tips — so the deck is a solvable cantilever-bending problem.",
 						"Solve: CalculiX (ccx) solves K u = F and writes a .frd results file.",
-						"Read back: the .frd is parsed for the displacement and stress fields, von Mises is computed per node, and the wing is drawn as a viridis-coloured GPU mesh (von Mises or displacement, optionally on the deformed shape).",
+						"Read back: the .frd is parsed for the displacement and stress fields, von Mises is computed per node, and the wing is drawn as a viridis-colored GPU mesh (von Mises or displacement, optionally on the deformed shape).",
 					],
 				},
 				{
 					kind: "callout",
 					tone: "tip",
-					text: "The MESH matters. Too coarse and the peak stress is under-resolved (FEA under-predicts at stress concentrations); refine until the peak von Mises stops changing — that's mesh convergence. The view reports node and element counts so you can see how fine you are.",
+					text: "The mesh matters. Too coarse and the peak stress is under-resolved (FEA under-predicts at stress concentrations); refine until the peak von Mises stops changing — that's mesh convergence. The view reports node and element counts so you can see how fine you are.",
 				},
 				{
 					kind: "callout",
 					tone: "note",
-					text: "The solve runs in an ISOLATED subprocess. CalculiX can hard-crash on a pathological structure (see robustness below); isolating it means a failed solve reports an error instead of taking the whole TUI down with it. The parsers, the deck builder and the von Mises calculation are pure and unit-tested; the live mesh+solve is covered by scripts/e2e/fea-verify.sh.",
+					text: "The solve runs in an isolated subprocess. CalculiX can hard-crash on a pathological structure (see robustness below); isolating it means a failed solve reports an error instead of taking the whole TUI down with it. The parsers, the deck builder and the von Mises calculation are pure and unit-tested; the live mesh+solve is covered by scripts/e2e/fea-verify.sh.",
 				},
 				{ kind: "citation", sources: ["calculix", "openvsp", "wiki_fem"] },
 			],
@@ -103,7 +103,7 @@ export const FEA_MANUAL: Module = {
 				{
 					kind: "code",
 					lang: "text",
-					caption: "Structures view controls (centre panel).",
+					caption: "Structures view controls (center panel).",
 					code: [
 						"n          add a structure (on the session wing)",
 						"b / p      add a rib / spar  (spars auto-clamped ≲0.45 chord)",
@@ -143,7 +143,7 @@ export const FEA_MANUAL: Module = {
 				{
 					kind: "callout",
 					tone: "note",
-					text: "The wizard sizes from the INTEGRATED lift n·W (the standard limit-load method: in a steady n-g pull-up the wing must carry n times the weight) rather than from a VSPAERO run. VSPAERO's result extraction is flaky here (it returns empty), so the robust, physical choice is the integrated load — n × weight — applied to the structure.",
+					text: "The wizard sizes from the integrated lift n·W (the standard limit-load method: in a steady n-g pull-up the wing must carry n times the weight) rather than from a VSPAERO run. VSPAERO's result extraction is flaky here (it returns empty), so the robust, physical choice is the integrated load — n × weight — applied to the structure.",
 				},
 				{ kind: "heading", text: "When the solve fails", level: 3 },
 				{
@@ -204,7 +204,7 @@ export const FEA_MANUAL: Module = {
 						"(c) FoS = 276 / 180 = 1.53",
 					],
 					answer:
-						"Limit load ≈ 2.45 kN, ultimate ≈ 3.68 kN, and FoS = 276/180 ≈ 1.53 — just above the 1.5 target, so it PASSES (barely). AeroTUI computes exactly this safety factor (σ_yield / σ_vonMises,max) and reports PASS/FAIL for you.",
+						"Limit load ≈ 2.45 kN, ultimate ≈ 3.68 kN, and FoS = 276/180 ≈ 1.53 — just above the 1.5 target, so it passes (barely). AeroTUI computes exactly this safety factor (σ_yield / σ_vonMises,max) and reports PASS/FAIL for you.",
 				},
 				{
 					kind: "links",

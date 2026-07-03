@@ -24,7 +24,7 @@ export const CIRCULATION: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "Plain idea: walk a closed loop around the airfoil and add up how much the wind pushes you ALONG the loop. If the flow over the top is faster than underneath, that sum isn't zero — there's a net circulation, a 'bound swirl' the wing carries with it. Formally, circulation Γ is the line integral of velocity around a closed curve:",
+					text: "Plain idea: walk a closed loop around the airfoil and add up how much the wind pushes you along the loop. If the flow over the top is faster than underneath, that sum isn't zero — there's a net circulation, a 'bound swirl' the wing carries with it. Formally, circulation Γ is the line integral of velocity around a closed curve:",
 				},
 				{
 					kind: "math",
@@ -36,7 +36,7 @@ export const CIRCULATION: Module = {
 					kind: "image",
 					asset: "circulation-kutta-mclean-ccbysa3.png",
 					alt: "Two flow patterns around the same airfoil. Top: zero-lift flow, the rear stagnation point on the upper surface, flow wrapping around the sharp trailing edge. Bottom: lifting flow with circulation so both streams leave the trailing edge smoothly (the Kutta condition).",
-					caption: "Real airfoils select ONE circulation: the value that makes the flow leave the sharp trailing edge smoothly (bottom) instead of wrapping around it (top, zero-lift). That selected Γ is exactly the L′ = ρUΓ lift. Press d for full-screen.",
+					caption: "Real airfoils select one circulation: the value that makes the flow leave the sharp trailing edge smoothly (bottom) instead of wrapping around it (top, zero-lift). That selected Γ is exactly the L′ = ρUΓ lift. Press d for full-screen.",
 					credit: "J. Doug McLean — CC BY-SA 3.0 (Wikimedia Commons).",
 				},
 				{
@@ -57,12 +57,12 @@ export const CIRCULATION: Module = {
 					display: true,
 					latex: "L'=\\rho_\\infty U_\\infty \\Gamma",
 					unicode: "L′ = ρ∞ U∞ Γ     (Kutta–Joukowski theorem: lift per unit span)",
-					caption: "Lift is EXACTLY density × speed × circulation. No circulation, no lift.",
+					caption: "Lift is exactly density × speed × circulation. No circulation, no lift.",
 				},
 				{
 					kind: "callout",
 					tone: "insight",
-					text: "This is the quantitative heart of the 'How a Wing Makes Lift' chapter. The streamline-curvature and flow-turning stories explain WHY the top goes faster; circulation is the number that captures it, and Kutta–Joukowski converts it straight into lift.",
+					text: "This is the quantitative heart of the 'How a Wing Makes Lift' chapter. The streamline-curvature and flow-turning stories explain why the top goes faster; circulation is the number that captures it, and Kutta–Joukowski converts it straight into lift.",
 				},
 				{
 					kind: "xref",
@@ -81,7 +81,7 @@ export const CIRCULATION: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "Here's the puzzle: pure inviscid theory says an airfoil could have ANY circulation — the maths doesn't pin it down. Real wings pick exactly one. The tie-breaker is the sharp TRAILING EDGE: a real (slightly viscous) flow cannot whip around that sharp corner at infinite speed, so it must leave the trailing edge SMOOTHLY. That single physical requirement — the KUTTA CONDITION — selects the unique circulation, and hence the unique lift.",
+					text: "Here's the puzzle: pure inviscid theory says an airfoil could have any circulation — the maths doesn't pin it down. Real wings pick exactly one. The tie-breaker is the sharp TRAILING EDGE: a real (slightly viscous) flow cannot whip around that sharp corner at infinite speed, so it must leave the trailing edge smoothly. That single physical requirement — the KUTTA CONDITION — selects the unique circulation, and hence the unique lift.",
 				},
 				{
 					kind: "callout",
@@ -90,7 +90,7 @@ export const CIRCULATION: Module = {
 				},
 				{
 					kind: "prose",
-					text: "But where does the circulation physically COME FROM? When a wing starts moving, for an instant the flow tries to whip around the trailing edge. That can't last — it sheds a STARTING VORTEX off the trailing edge, spinning the opposite way, and the reaction is to leave an equal-and-opposite bound circulation on the wing. The bound vortex (lift) is born together with the starting vortex (left behind).",
+					text: "But where does the circulation physically come from? When a wing starts moving, for an instant the flow tries to whip around the trailing edge. That can't last — it sheds a STARTING VORTEX off the trailing edge, spinning the opposite way, and the reaction is to leave an equal-and-opposite bound circulation on the wing. The bound vortex (lift) is born together with the starting vortex (left behind).",
 				},
 				{
 					kind: "math",
@@ -102,7 +102,7 @@ export const CIRCULATION: Module = {
 				{
 					kind: "callout",
 					tone: "history",
-					text: "You can SEE the starting vortex: start an airfoil (or a spoon) moving in still water with a little dye at the trailing edge and a vortex rolls off and stays behind, marking the circulation the wing took on. Prandtl filmed exactly this a century ago.",
+					text: "You can see the starting vortex: start an airfoil (or a spoon) moving in still water with a little dye at the trailing edge and a vortex rolls off and stays behind, marking the circulation the wing took on. Prandtl filmed exactly this a century ago.",
 				},
 				{ kind: "citation", sources: ["wiki_kelvin", "wiki_starting_vortex", "anderson_fundamentals", "batchelor"] },
 			],
@@ -124,7 +124,7 @@ export const CIRCULATION: Module = {
 				},
 				{
 					kind: "prose",
-					text: "The clean trick of airfoil theory: the OUTER flow is irrotational (ω = 0), so all the vorticity is squeezed into the thin boundary layer and a bound vortex SHEET on the surface. Model the wing as that sheet of vorticity, enforce the Kutta condition, integrate — and you've computed the lift. That is exactly what vortex-panel and vortex-lattice methods do.",
+					text: "The clean trick of airfoil theory: the outer flow is irrotational (ω = 0), so all the vorticity is squeezed into the thin boundary layer and a bound vortex SHEET on the surface. Model the wing as that sheet of vorticity, enforce the Kutta condition, integrate — and you've computed the lift. That is exactly what vortex-panel and vortex-lattice methods do.",
 				},
 				{
 					kind: "callout",
@@ -141,7 +141,7 @@ export const CIRCULATION: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "On an infinite (2-D) wing the bound vortex just runs along the span. A REAL, finite wing can't do that — by Helmholtz's vortex laws a vortex line can't simply end, so the bound vortex turns the corners at the tips and trails downstream as two TIP VORTICES (the 'horseshoe' vortex). Those trailing vortices induce a downwash that tilts the lift back: that backward tilt is INDUCED DRAG, the CL²/(πeAR) term from the Steady-Flight chapter.",
+					text: "On an infinite (2-D) wing the bound vortex just runs along the span. A real, finite wing can't do that — by Helmholtz's vortex laws a vortex line can't simply end, so the bound vortex turns the corners at the tips and trails downstream as two TIP VORTICES (the 'horseshoe' vortex). Those trailing vortices induce a downwash that tilts the lift back: that backward tilt is INDUCED DRAG, the CL²/(πeAR) term from the Steady-Flight chapter.",
 				},
 				{
 					kind: "callout",
