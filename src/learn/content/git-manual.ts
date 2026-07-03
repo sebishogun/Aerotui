@@ -15,7 +15,7 @@ export const GIT_MANUAL: Module = {
 	title: "Manual — Git",
 	subtitle: "Version control from zero: a safety net and a time machine for your work",
 	level: "intro",
-	minutes: 14,
+	minutes: 8,
 	sections: [
 		{
 			id: "what",

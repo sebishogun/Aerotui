@@ -2,7 +2,7 @@
 
 > Evolve better airfoils — the GA behind AeroTUI's optimizer
 
-_advanced · 20 min read_
+_advanced · 11 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 

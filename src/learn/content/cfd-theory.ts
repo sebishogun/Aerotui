@@ -17,7 +17,7 @@ export const CFD_THEORY: Module = {
 	title: "CFD & Turbulence",
 	subtitle: "What turbulence is, how we discretise & model it — and how a solver runs it",
 	level: "advanced",
-	minutes: 30,
+	minutes: 16,
 	sections: [
 		{
 			id: "what-is-turbulence",
@@ -26,7 +26,7 @@ export const CFD_THEORY: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "Before any computation, understand the phenomenon. Turbulence is the natural state of almost every flow of engineering interest — the wake of a wing, the boundary layer on a fuselage, the air in this room. It is characterised by CHAOS (tiny changes in initial conditions grow, so the instantaneous flow is unpredictable in detail), a huge range of SCALES (swirls within swirls), strong MIXING (it transports momentum and heat far faster than molecular diffusion), and DISSIPATION (it continuously converts kinetic energy into heat). It is not noise added onto a smooth flow — it is the flow.",
+					text: "This is the last theory module — the top of the modeling ladder the course has been climbing. Before any computation, understand the phenomenon. Turbulence is the natural state of almost every flow of engineering interest — the wake of a wing, the boundary layer on a fuselage, the air in this room. It is characterised by CHAOS (tiny changes in initial conditions grow, so the instantaneous flow is unpredictable in detail), a huge range of SCALES (swirls within swirls), strong MIXING (it transports momentum and heat far faster than molecular diffusion), and DISSIPATION (it continuously converts kinetic energy into heat). It is not noise added onto a smooth flow — it is the flow.",
 				},
 				{
 					kind: "prose",
@@ -333,6 +333,7 @@ export const CFD_THEORY: Module = {
 					items: [
 						{ label: "Numerical Methods — the fixed-point relaxation SIMPLE relies on", moduleId: "numerical-methods", sectionId: "fixed-point" },
 						{ label: "Compressibility — the Mcrit that tells you when to reach for CFD", moduleId: "compressibility", sectionId: "critical-mach" },
+						{ label: "Next: Worked Problems — put the whole theory track to work", moduleId: "problems", sectionId: "similarity-lift" },
 					],
 				},
 				{ kind: "citation", sources: ["versteeg_cfd", "nasa_ns"], note: "Pressure–velocity coupling (SIMPLE), residual convergence and OpenFOAM case setup." },

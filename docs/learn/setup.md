@@ -2,9 +2,51 @@
 
 > Install AeroTUI and the tools — Windows-first, macOS/Linux noted
 
-_intro · 12 min read_
+_intro · 8 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
+
+## How to use this course
+
+_Who it's for, the route it takes, the reader keys, and the conventions everything else relies on._
+
+This course is written for a student or early-career engineer who wants to understand aerodynamics well enough to use professional tools with judgment — not just drive them. It assumes high-school mathematics and nothing else; every further tool (vectors, calculus, the governing equations) is built inside the course before it is used. The destination is concrete: by the end you can take an airfoil from theory to a computed polar, a 3-D wing, a structural check, and a manufacturable part — and explain every number along the way.
+
+```text
+  FOUNDATIONS   Setup -> Mathematical Foundations
+       |
+  CORE THEORY  Steady Flight -> Governing Equations
+       |        -> How Wings Lift -> Circulation
+       |        -> The Boundary Layer
+       |
+  METHODS      Numerical Methods -> Compressibility
+       |        -> CFD & Turbulence
+       |
+  PRACTICE     Worked Problems
+       |
+  APPLIED      Wind Turbine -> Optimization -> CAD
+       |
+  MANUALS      XFOIL - NeuralFoil - OpenVSP - CFD - FEA - Git
+```
+
+_The route. Modules build on earlier ones in this order; cross-references (numbered 'see also' links) let you jump when a later chapter cites an earlier idea._
+
+- Navigate: j/k move between sections, [ and ] jump whole modules, / searches everything, g/G go to the ends.
+- Read: Enter locks the keyboard into the reading pane (j/k then scroll the material, space pages); Esc backs out.
+- Figures: d opens the full-screen diagram/image viewer; arrows cycle between a section's figures.
+- Code: Tab cycles the copyable blocks, y (or clicking the copy button) copies one to your clipboard.
+- Problems: a reveals a worked solution — genuinely try the problem first; that is where the learning happens.
+- Notes: n pins a personal note to the section, the block your cursor is on, or the figure in the viewer.
+- Cross-references: press the number shown next to a 'see also' entry to jump straight to it.
+
+> [!NOTE]
+> NOTATION, used consistently from here on. Lowercase c_l, c_d, c_m are 2-D SECTION coefficients — properties of an airfoil shape, per unit span; they are what thin-airfoil theory derives and what XFOIL computes. Uppercase C_L, C_D, C_M are 3-D WING or whole-aircraft coefficients — what the drag polar, the V–n envelope and VSPAERO report. The distinction is real physics, not pedantry: a wing's C_L slope and maximum are always below its section's c_l values because of tip effects. Other recurring symbols: α angle of attack, Γ circulation, q = ½ρV² dynamic pressure, Re Reynolds number, M Mach number, ν = μ/ρ kinematic viscosity.
+
+> [!WARNING]
+> Units discipline — the cheapest error-catcher in engineering. Work in SI everywhere (m, s, kg, N, Pa, W), write the units at every step of a calculation, and sanity-check magnitudes against anchors you know: sea-level air ρ ≈ 1.225 kg/m³, ν ≈ 1.5×10⁻⁵ m²/s, dynamic pressure at 50 m/s ≈ 1.5 kPa, wing loading of a light aircraft ≈ 500–1000 N/m². If an answer's units do not come out right, the answer is wrong — no exceptions.
+
+> [!TIP]
+> How to study this: (1) attempt every problem on paper before pressing a; (2) re-derive one equation per module by hand — deriving once beats reading twice; (3) whenever a tool gives you a number, verify it against a second source (another engine, a published polar, a hand estimate) before you trust it. That last habit is the professional core of the whole course.
 
 ## Install AeroTUI (Bun runtime)
 
@@ -34,7 +76,7 @@ bun install && bun run dev
 _macOS / Linux install._
 
 > [!TIP]
-> Use a modern terminal: on Windows install Windows Terminal (from the Microsoft Store) — recent versions support the kitty/sixel graphics AeroTUI uses for its in-terminal plots and diagrams. The classic conhost console does not.
+> Use a modern terminal. On Windows install Windows Terminal (Microsoft Store) version 1.22 or newer — that release added sixel graphics, which AeroTUI's in-terminal plots and diagrams fall back to automatically. The kitty terminal (Linux/macOS) gives the fastest kitty graphics protocol. The classic conhost console shows text only.
 
 ## WSL2 — a real Linux on your Windows machine
 
@@ -118,3 +160,22 @@ OpenVSP (conceptual aircraft geometry + VSPAERO) has a Windows installer at open
 
 > [!WARNING]
 > Rule of thumb on Windows: command-line solvers → WSL2; GUI 3-D tools → native Windows. If a step in a manual fails on native Windows, try it inside WSL2 first.
+
+## Verify your setup
+
+_One doctor command and one smoke test — confirm everything works before the course leans on it._
+
+Before moving on, confirm the tools actually respond. AeroTUI ships a doctor command that checks every dependency and prints a status table, and a single analysis makes a good end-to-end smoke test:
+
+```bash
+aerotui doctor              # dependency report: ✓ installed / ✗ missing
+aerotui doctor --json       # same, machine-readable
+
+# End-to-end smoke test — should print CL/CD/CM for a NACA 2412:
+aerotui analyze "NACA 2412" -a 5 -r 1e6
+```
+
+_If the analyze line prints coefficients, the whole chain (airfoil generation → engine → results) works._
+
+> [!NOTE]
+> Missing entries in the doctor report are not fatal: XFOIL missing means the analysis falls back to NeuralFoil or the analytical engine; OpenFOAM/CalculiX missing only disable the CFD and FEA tabs. Install what a chapter needs when you reach it — the Setup sections above tell you how.

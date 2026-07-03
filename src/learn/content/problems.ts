@@ -13,7 +13,7 @@ export const PROBLEMS: Module = {
 	title: "Worked Problems",
 	subtitle: "Try them, then press a to reveal the solution",
 	level: "core",
-	minutes: 15,
+	minutes: 9,
 	sections: [
 		{
 			id: "similarity-lift",

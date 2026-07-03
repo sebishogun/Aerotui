@@ -17,7 +17,7 @@ export const MATH_FOUNDATIONS: Module = {
 	title: "Mathematical Foundations",
 	subtitle: "Trig, vectors, calculus, complex numbers & the tools the rest of the course uses",
 	level: "intro",
-	minutes: 24,
+	minutes: 17,
 	sections: [
 		{
 			id: "why-math-first",
@@ -489,6 +489,7 @@ export const MATH_FOUNDATIONS: Module = {
 					items: [
 						{ label: "Genetic Optimization — escaping local optima & saddles", moduleId: "genetic-optimization", sectionId: "how-ga-works" },
 						{ label: "How a Wing Makes Lift — the stagnation (saddle) point", moduleId: "how-wings-lift", sectionId: "cambridge" },
+						{ label: "Next module: Steady Flight — the force balance this math serves", moduleId: "steady-flight", sectionId: "four-forces" },
 					],
 				},
 				{ kind: "citation", sources: ["wiki_saddle", "mit_1802"] },

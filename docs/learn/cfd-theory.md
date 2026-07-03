@@ -2,7 +2,7 @@
 
 > What turbulence is, how we discretise & model it — and how a solver runs it
 
-_advanced · 30 min read_
+_advanced · 16 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
@@ -10,7 +10,7 @@ _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:l
 
 _Chaotic, multi-scale, dissipative motion: big eddies break into smaller ones until viscosity eats them._
 
-Before any computation, understand the phenomenon. Turbulence is the natural state of almost every flow of engineering interest — the wake of a wing, the boundary layer on a fuselage, the air in this room. It is characterised by CHAOS (tiny changes in initial conditions grow, so the instantaneous flow is unpredictable in detail), a huge range of SCALES (swirls within swirls), strong MIXING (it transports momentum and heat far faster than molecular diffusion), and DISSIPATION (it continuously converts kinetic energy into heat). It is not noise added onto a smooth flow — it is the flow.
+This is the last theory module — the top of the modeling ladder the course has been climbing. Before any computation, understand the phenomenon. Turbulence is the natural state of almost every flow of engineering interest — the wake of a wing, the boundary layer on a fuselage, the air in this room. It is characterised by CHAOS (tiny changes in initial conditions grow, so the instantaneous flow is unpredictable in detail), a huge range of SCALES (swirls within swirls), strong MIXING (it transports momentum and heat far faster than molecular diffusion), and DISSIPATION (it continuously converts kinetic energy into heat). It is not noise added onto a smooth flow — it is the flow.
 
 The organizing idea is Richardson's ENERGY CASCADE, later made quantitative by Kolmogorov (1941). Energy is fed into the flow at LARGE scales (eddies the size of the body — the chord, the wake width). Large eddies are unstable and break into smaller ones, passing their energy down; those break into smaller still, and so on. The cascade continues until the eddies are small enough that viscosity can act on them and dissipate their energy as heat. Big eddies carry the energy; small eddies destroy it.
 
@@ -267,6 +267,7 @@ This is exactly what AeroTUI's CFD tab orchestrates: it writes an OpenFOAM case 
 
 - [Numerical Methods — the fixed-point relaxation SIMPLE relies on](numerical-methods.md#fixed-point)
 - [Compressibility — the Mcrit that tells you when to reach for CFD](compressibility.md#critical-mach)
+- [Next: Worked Problems — put the whole theory track to work](problems.md#similarity-lift)
 
 Pressure–velocity coupling (SIMPLE), residual convergence and OpenFOAM case setup.
 

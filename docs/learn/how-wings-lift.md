@@ -2,7 +2,7 @@
 
 > Three correct stories, one myth, and why they all agree
 
-_intro · 30 min read_
+_intro · 33 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
@@ -16,7 +16,7 @@ _The vocabulary used throughout this module — chord, camber line, leading/trai
 
 <sub>Olivier Cleynen — CC0 / public domain (Wikimedia Commons).</sub>
 
-The popular story says: the upper surface is longer, so air over the top must travel faster to 'meet up' with the air underneath at the trailing edge; faster air → lower pressure (Bernoulli) → lift. Two of those clauses are simply false.
+The popular story says: the upper surface is longer, so air over the top must travel faster to 'meet up' with the air underneath at the trailing edge; faster air → lower pressure (Bernoulli) → lift. That story fails on three counts.
 
 1. There is no rule that the two halves must meet. Particles that split at the leading edge never have to rejoin — and they don't.
 2. Measured and computed flows show the top air arrives at the trailing edge much sooner than the bottom air, not at the same time. The speed-up is real and large; the reason given is invented.
@@ -58,6 +58,8 @@ _Bernoulli holds along a streamline; comparing across streamlines is only legal 
 
 The myth misuses Bernoulli, so before we rebuild the explanation we have to be precise about what Bernoulli actually licenses. For steady, inviscid, incompressible flow, Bernoulli's equation says a particular sum is constant — but only as you move along a single streamline:
 
+A vocabulary check, because every statement here hinges on it. A STREAMLINE is a curve that is everywhere tangent to the velocity — the path you would trace by drifting with the flow, or the line a thin streak of smoke draws in steady conditions. 'Along a streamline' means moving downstream with the fluid; 'across streamlines' means stepping sideways to the neighbouring streak. Bernoulli's constant H is bolted to a single streamline; whether you may carry it sideways is the whole question.
+
 $$
 p + \tfrac{1}{2}\rho V^2 + \rho g z = H \quad\text{(constant along one streamline)}
 $$
@@ -65,6 +67,8 @@ $$
 > p + ½ρV² + ρgz = H   (constant ALONG a streamline)
 
 The subtlety that wrecks naïve lift arguments: the constant H can be different on different streamlines. To compare the pressure on a streamline over the top with one underneath — i.e. to use Bernoulli across streamlines — you need H to be the same everywhere. That is true only when the flow is irrotational, ∇×u = 0.
+
+'Irrotational' (∇×u = 0) has a hands-on meaning too: drop an imaginary tiny paddle-wheel into the flow and it is carried along and stretched, but it does not spin about its own center. A flow can be curved, fast and accelerating and still be irrotational — curvature is not spin. Vorticity ω = ∇×u is that local spin, and in aerodynamics it is manufactured almost entirely at solid walls by viscosity and then trapped in the thin boundary layer and the wake. Everywhere else the flow is, to excellent approximation, irrotational — which is exactly the license Bernoulli needs to tie surface speed to surface pressure across the whole outer field at once.
 
 ![Bernoulli is always valid along a streamline; across streamlines only if irrotational.](diagrams/bernoulli.png)
 
@@ -95,10 +99,6 @@ $$
 
 > [!WARNING]
 > So the honest statement is: Bernoulli is fine for the inviscid outer field (irrotational ⇒ one constant ⇒ surface pressures follow surface speeds), and you treat the thin rotational boundary layer separately — which is precisely Prandtl's split and what XFOIL's viscous coupling does.
-
-A vocabulary check, because every statement here hinges on it. A STREAMLINE is a curve that is everywhere tangent to the velocity — the path you would trace by drifting with the flow, or the line a thin streak of smoke draws in steady conditions. 'Along a streamline' means moving downstream with the fluid; 'across streamlines' means stepping sideways to the neighbouring streak. Bernoulli's constant H is bolted to a single streamline; whether you may carry it sideways is the whole question.
-
-'Irrotational' (∇×u = 0) has a hands-on meaning too: drop an imaginary tiny paddle-wheel into the flow and it is carried along and stretched, but it does not spin about its own center. A flow can be curved, fast and accelerating and still be irrotational — curvature is not spin. Vorticity ω = ∇×u is that local spin, and in aerodynamics it is manufactured almost entirely at solid walls by viscosity and then trapped in the thin boundary layer and the wake. Everywhere else the flow is, to excellent approximation, irrotational — which is exactly the license Bernoulli needs to tie surface speed to surface pressure across the whole outer field at once.
 
 In that irrotational outer flow, Bernoulli is most useful written as the pressure COEFFICIENT. Applying p + ½ρV² = p∞ + ½ρU∞² along a streamline that arrives from far upstream, and rearranging, gives a clean, dimensionless link between local speed and local pressure:
 
@@ -430,18 +430,18 @@ $$
 
 > ∮ p n̂ dS   =   L   =   ṁ Δv_down      (same L, two ledgers)
 
+#### Near-field pressures, far-field momentum — one force
+
+It is worth seeing why the two ledgers must agree, because it is just accounting. Wrap a control volume around the wing. By Newton, the force the air exerts on the wing equals minus the force the wing exerts on the air, which — by the momentum theorem, exact for any volume — equals the net momentum flowing out of the volume plus the pressure acting on its faces. Now shrink the volume down onto the skin: the momentum-flux term vanishes (no air crosses the solid surface), leaving only ∮ p n̂ dS, the pressure ledger. Blow the volume up to the far field instead: the surface-pressure term fades while the wake's downward momentum flux grows — the momentum ledger. Same force, read on two different surfaces. Neither is 'more fundamental'; they are one equation evaluated at two radii.
+
 #### The Coandă effect — what it actually is
 
 The Coandă effect is the tendency of a jet to stay attached to and follow a nearby curved surface (a fluid jet bending around the back of a spoon). It is real and viscous in origin: the jet entrains surrounding fluid, a low-pressure region forms between jet and surface, and the jet is held to the wall as it curves.
 
 > [!WARNING]
-> Coandă is often over-claimed as the explanation of lift. For an ordinary wing in free air it's the wrong tool: there is no wall-bounded jet — the air follows the surface because of the boundary layer and the pressure field, not Coandă. Coandă genuinely matters for blown flaps and circulation-control wings, where a real jet is blown over a curved surface.
+> Coandă is often over-claimed as the explanation of lift. For an ordinary wing in free air it's the wrong tool: there is no wall-bounded jet — the air follows the surface because of the boundary layer and the pressure field, not Coandă. Coandă genuinely earns its name on blown flaps and circulation-control wings: a real high-speed jet is ducted over a rounded trailing edge, clings to the curve, leaves tangentially, and multiplies the circulation — some short-takeoff and rotorcraft designs exploit exactly this. Same word, different device: a free wing is not a blown jet.
 
 So: a wing makes the air follow its curved upper surface (boundary layer staying attached), which curves the streamlines, which sets up suction, which both lowers the pressure (Bernoulli, correctly) and turns the flow downward (momentum). When the boundary layer can no longer stay attached against the adverse pressure gradient, the flow separates — that is stall, and AeroTUI's BL panel and e^N transition model are about predicting exactly that limit.
-
-#### Near-field pressures, far-field momentum — one force
-
-It is worth seeing why the two ledgers must agree, because it is just accounting. Wrap a control volume around the wing. By Newton, the force the air exerts on the wing equals minus the force the wing exerts on the air, which — by the momentum theorem, exact for any volume — equals the net momentum flowing out of the volume plus the pressure acting on its faces. Now shrink the volume down onto the skin: the momentum-flux term vanishes (no air crosses the solid surface), leaving only ∮ p n̂ dS, the pressure ledger. Blow the volume up to the far field instead: the surface-pressure term fades while the wake's downward momentum flux grows — the momentum ledger. Same force, read on two different surfaces. Neither is 'more fundamental'; they are one equation evaluated at two radii.
 
 There is one last loose end. Pure inviscid theory, taken literally, predicts a wing with the RIGHT lift but ZERO drag — and, without the Kutta condition bolted on, it would even allow zero lift. The zero-drag absurdity is d'Alembert's paradox, and its resolution is the very same tiny agent that selected the circulation: viscosity. A thin boundary layer makes the flow leave the trailing edge smoothly (fixing the lift) and, by existing at all, produces skin friction and the possibility of separation (producing the drag). Ideal flow gets lift almost for free; the real world charges viscosity's fee.
 
@@ -449,8 +449,6 @@ There is one last loose end. Pure inviscid theory, taken literally, predicts a w
 >
 > — Jean le Rond d'Alembert, 1752 (d'Alembert's paradox)  
 > <https://en.wikipedia.org/wiki/D%27Alembert%27s_paradox>
-
-On the Coandă point once more: the reason a wing's flow hugs the curved upper surface is the no-slip boundary layer together with the pressure field, not a wall-jet effect. Where Coandă genuinely earns its name is a blown flap or a circulation-control wing: a real high-speed jet is ducted out over a rounded trailing edge, clings to the curve, and leaves tangentially, and that deflection multiplies the circulation — some short-takeoff and rotorcraft designs exploit exactly this. Same word, different device: a free wing is not a blown jet.
 
 **See also:**
 

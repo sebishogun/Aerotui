@@ -14,7 +14,7 @@ export const NEURALFOIL_MANUAL: Module = {
 	title: "Manual — NeuralFoil",
 	subtitle: "Airfoil aerodynamics by trained neural net — ~1 ms per point",
 	level: "intro",
-	minutes: 8,
+	minutes: 3,
 	sections: [
 		{
 			id: "what",

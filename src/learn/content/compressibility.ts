@@ -16,7 +16,7 @@ export const COMPRESSIBILITY: Module = {
 	title: "Compressibility & Critical Mach",
 	subtitle: "When air stops behaving like an incompressible fluid",
 	level: "advanced",
-	minutes: 24,
+	minutes: 23,
 	sections: [
 		{
 			id: "mach",
@@ -25,7 +25,7 @@ export const COMPRESSIBILITY: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "Everything in the earlier modules quietly assumed the density ρ is constant. That is an excellent approximation at low speed — but air is a gas, and gases are springy: squeeze them and they get denser. As an airfoil moves faster, the pressure changes it creates around itself grow (remember dynamic pressure scales as V²), and once those pressure changes are a noticeable fraction of the ambient pressure, they squeeze the air enough to change its density too. When that happens the flow is COMPRESSIBLE, and several things you took for granted stop being true.",
+					text: "One idealization is still standing from everything before this point: constant density. This module removes it. Everything in the earlier modules quietly assumed the density ρ is constant. That is an excellent approximation at low speed — but air is a gas, and gases are springy: squeeze them and they get denser. As an airfoil moves faster, the pressure changes it creates around itself grow (remember dynamic pressure scales as V²), and once those pressure changes are a noticeable fraction of the ambient pressure, they squeeze the air enough to change its density too. When that happens the flow is COMPRESSIBLE, and several things you took for granted stop being true.",
 				},
 				{
 					kind: "prose",

@@ -15,7 +15,7 @@ export const CIRCULATION: Module = {
 	title: "Circulation & Vorticity",
 	subtitle: "What Γ really is, Kutta–Joukowski, the starting vortex & Kelvin's theorem",
 	level: "core",
-	minutes: 16,
+	minutes: 7,
 	sections: [
 		{
 			id: "what-is-circulation",
@@ -24,7 +24,7 @@ export const CIRCULATION: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "Plain idea: walk a closed loop around the airfoil and add up how much the wind pushes you along the loop. If the flow over the top is faster than underneath, that sum isn't zero — there's a net circulation, a 'bound swirl' the wing carries with it. Formally, circulation Γ is the line integral of velocity around a closed curve:",
+					text: "You arrive here from How a Wing Makes Lift with one loose thread: the lift theorem L′ = ρUΓ names a quantity Γ that was only sketched. This module makes circulation rigorous — what Γ is, why a unique value develops, where the vorticity lives — and by the end the panel method you will use daily is just this theory, discretized. Walk a closed loop around the airfoil and add up how much the wind pushes you along the loop. If the flow over the top is faster than underneath, that sum isn't zero — there's a net circulation, a 'bound swirl' the wing carries with it. Formally, circulation Γ is the line integral of velocity around a closed curve:",
 				},
 				{
 					kind: "math",
@@ -160,6 +160,12 @@ export const CIRCULATION: Module = {
 						{ label: "Kelvin's circulation theorem (Wikipedia)", url: "https://en.wikipedia.org/wiki/Kelvin%27s_circulation_theorem" },
 						{ label: "Starting vortex (Wikipedia)", url: "https://en.wikipedia.org/wiki/Starting_vortex" },
 						{ label: "MIT OCW 16.100 — Aerodynamics (potential flow, lifting line)", url: "https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/" },
+					],
+				},
+				{
+					kind: "xref",
+					items: [
+						{ label: "Next module: The Boundary Layer — where the vorticity is made", moduleId: "boundary-layer", sectionId: "prandtls-split" },
 					],
 				},
 				{ kind: "citation", sources: ["anderson_fundamentals", "wiki_vlm", "mit_16100"], note: "Finite-wing theory, horseshoe vortices and induced drag." },

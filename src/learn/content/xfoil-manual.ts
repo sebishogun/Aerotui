@@ -14,7 +14,7 @@ export const XFOIL_MANUAL: Module = {
 	title: "Manual — XFOIL",
 	subtitle: "The workhorse: panel method + viscous boundary layer, in milliseconds",
 	level: "intro",
-	minutes: 12,
+	minutes: 6,
 	sections: [
 		{
 			id: "what",

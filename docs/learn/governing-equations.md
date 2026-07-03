@@ -2,7 +2,7 @@
 
 > Why flight is hard — and why every tool in this app exists
 
-_core · 30 min read_
+_core · 38 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
@@ -224,14 +224,6 @@ _Incompressible Navier–Stokes. Left: inertia. Right: pressure force, viscous d
 
 > [!WARNING]
 > The villain is the term (u·∇)u — momentum advected by the velocity itself. It is NONLINEAR (velocity multiplying its own gradient). That single nonlinearity is the source of turbulence, of why no general closed-form solution exists, and of the Clay Institute's $1,000,000 Navier–Stokes prize.
-
-The material derivative that produced the inertia term is worth naming, because it appears everywhere downstream (boundary-layer marching, CFD):
-
-$$
-\frac{D}{Dt} \equiv \frac{\partial}{\partial t} + \mathbf{u}\cdot\nabla
-$$
-
-> D/Dt ≡ ∂/∂t + u·∇   (local change + change from being carried along)
 
 #### Continuity, unpacked: what ∇·u = 0 really says
 

@@ -2,7 +2,7 @@
 
 > Version control from zero: a safety net and a time machine for your work
 
-_intro · 14 min read_
+_intro · 8 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 

@@ -16,7 +16,7 @@ export const CAD: Module = {
 	title: "CAD & Manufacturing",
 	subtitle: "From an optimized section to a real part — FreeCAD on any OS",
 	level: "intro",
-	minutes: 16,
+	minutes: 10,
 	sections: [
 		{
 			id: "from-analysis-to-part",

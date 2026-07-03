@@ -2,7 +2,7 @@
 
 > The four forces, the lift & drag equations, and the glide — derived from scratch
 
-_intro · 18 min read_
+_intro · 15 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
@@ -322,6 +322,10 @@ CL = 11 772 / 29 645 = 0.397
 
 **Answer:** CL ≈ 0.40 — close to the airfoil's best-L/D CL ≈ 0.5, so yes, it's cruising in a sensible, efficient part of the polar. (Run `aerotui analyze` at the matching α/Re to read the actual L/D.)
 </details>
+
+**See also:**
+
+- [Next module: The Governing Equations — where these forces come from](governing-equations.md#continuum)
 
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 - Drela, M., *Flight Vehicle Aerodynamics*, MIT Press, 2014
