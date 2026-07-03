@@ -76,11 +76,11 @@ export interface NeuralFoilInstallResult {
 export function installNeuralFoil(
 	onLog?: (line: string) => void,
 ): NeuralFoilInstallResult {
-	const base = findCompatiblePython();
+	const base = findCompatiblePython(13);
 	if (!base) {
 		return {
 			ok: false,
-			error: "No compatible Python (3.8–3.12) found — install Python first, then retry.",
+			error: "No compatible Python (3.8–3.13) found — install Python first, then retry.",
 		};
 	}
 

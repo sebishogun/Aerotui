@@ -153,8 +153,12 @@ interface CompatiblePython {
  * Find a compatible Python version for OpenVSP (3.8-3.12)
  * Checks mise, pyenv, and system Python in order of preference
  */
-export function findCompatiblePython(): CompatiblePython | null {
-	const compatibleVersions = ["3.12", "3.11", "3.10", "3.9", "3.8"];
+export function findCompatiblePython(maxMinor = 12): CompatiblePython | null {
+	// Default cap 3.12 = OpenVSP's wheel support. NeuralFoil passes 13 — its
+	// stack imports and infers cleanly on 3.13 (verified in a container:
+	// naca2412 α=5 Re=1e6 → CL 0.8128, confidence 0.973).
+	const compatibleVersions = [];
+	for (let m = maxMinor; m >= 8; m--) compatibleVersions.push(`3.${m}`);
 
 	// Check mise first
 	const miseDir = join(homedir(), ".local", "share", "mise", "installs", "python");
@@ -207,7 +211,7 @@ export function findCompatiblePython(): CompatiblePython | null {
 		if (versionCheck.status === 0) {
 			const version = versionCheck.stdout.trim();
 			const [major, minor] = version.split(".").map(Number);
-			if (major === 3 && minor >= 8 && minor <= 12) {
+			if (major === 3 && minor >= 8 && minor <= maxMinor) {
 				return { path: pythonPath, version, source: "system" };
 			}
 		}
