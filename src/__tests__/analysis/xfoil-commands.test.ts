@@ -26,7 +26,9 @@ interface BuilderAccess {
 	buildInviscidCommands(airfoil: string, alpha: number): string[];
 }
 
-const w = new XfoilWrapper() as unknown as BuilderAccess;
+// Explicit binary path skips the constructor's find-xfoil probe — these tests
+// only build command strings and never spawn, so CI needs no xfoil install.
+const w = new XfoilWrapper({ binary: "/bin/true" }) as unknown as BuilderAccess;
 
 describe("buildAnalysisCommands", () => {
 	test("NACA name loads directly (uppercased), viscous setup in order, ALFA, QUIT", () => {
