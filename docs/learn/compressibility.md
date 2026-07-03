@@ -90,7 +90,15 @@ Mach number, the speed of sound, and the incompressibility threshold.
 
 _Total (stagnation) temperature, pressure and density as functions of Mach — the toolkit for everything that follows._
 
-Before correcting airfoils we need the exact bookkeeping for how a gas's properties change as it speeds up or slows down. For flow that is smooth (no shocks) and effectively frictionless and adiabatic away from the thin boundary layer — ISENTROPIC flow, meaning constant entropy — energy conservation ties temperature, pressure and density directly to the Mach number. Imagine bringing the flow to rest at a point (the stagnation point). Its ordered kinetic energy converts to internal energy, raising the temperature to the TOTAL (or stagnation) temperature T₀:
+Before correcting airfoils we need the exact bookkeeping for how a gas's properties change as it speeds up or slows down. For flow that is smooth (no shocks) and effectively frictionless and adiabatic away from the thin boundary layer — ISENTROPIC flow, meaning constant entropy — the relations are two short derivations, not decrees. First, energy: steady adiabatic flow conserves the TOTAL ENTHALPY h + V²/2 along a streamline (the compressible sibling of Bernoulli). For a perfect gas h = c_p T with c_p = γR/(γ−1), and a = √(γRT); substitute and divide by c_p T:
+
+$$
+c_p T + \tfrac12 V^2 = c_p T_0\;\Longrightarrow\;\frac{T_0}{T} = 1 + \frac{V^2}{2c_pT} = 1 + \frac{\gamma-1}{2}\,\frac{V^2}{a^2}
+$$
+
+> c_p T + ½V² = c_p T₀     ⇒     T₀/T = 1 + V²/(2 c_p T) = 1 + ((γ−1)/2)·(V/a)²
+
+_Energy conservation alone gives the temperature ratio — the (γ−1)/2 appears because c_p = γR/(γ−1) and a² = γRT. Bringing the flow to rest at a stagnation point realizes T₀ physically:_
 
 $$
 \frac{T_0}{T} = 1 + \frac{\gamma-1}{2}\,M^2
@@ -113,7 +121,7 @@ Two payoffs. First, these say precisely how much the density changes: expand p�
 > [!NOTE]
 > Total temperature is not academic: at M 0.85 the stagnation temperature is ~14% above ambient in kelvin — tens of degrees of aerodynamic heating on the leading edge and Pitot probes. At M 3 it is several hundred degrees; at hypersonic speeds it is what melts things. The same 1 + ½(γ−1)M² factor governs it all.
 
-> **✎ Problem.** Flow at M = 0.8 approaches an airfoil's leading edge and stagnates. Using the isentropic relations (γ = 1.4), by what factor does (a) the temperature and (b) the pressure rise from free-stream to the stagnation point?
+> **✎ Problem.** Flow at M = 0.8 approaches an airfoil's leading edge and stagnates. Using the isentropic relations (γ = 1.4), by what factor does (a) the temperature and (b) the pressure rise from freestream to the stagnation point?
 >
 > **Given:** M∞ = 0.8; γ = 1.4
 >
@@ -161,7 +169,7 @@ $$
 
 _The extra Cp,0 term in the denominator makes the correction non-linear — deep suction gets corrected more, which is what governs the critical Mach._
 
-The physical message is the same in all three: as free-stream Mach rises, the suction peak gets DEEPER (more negative Cp). Push M∞ high enough and the local flow over the suction peak reaches the speed of sound — the whole point of the next section. XFOIL, and AeroTUI's CPmin/critical-Mach maths, use a Karman–Tsien-type correction rather than bare Prandtl–Glauert precisely because the accuracy near the peak sets Mcrit.
+The physical message is the same in all three: as freestream Mach rises, the suction peak gets DEEPER (more negative Cp). Push M∞ high enough and the local flow over the suction peak reaches the speed of sound — the whole point of the next section. XFOIL, and AeroTUI's CPmin/critical-Mach mathematics, use a Karman–Tsien-type correction rather than bare Prandtl–Glauert precisely because the accuracy near the peak sets Mcrit.
 
 > [!WARNING]
 > Every one of these corrections DIVIDES by √(1−M²), which → 0 as M → 1: the correction blows up (the 'Prandtl–Glauert singularity'). That is not a real infinity — it is the linear theory screaming that it has left its domain. Trust the correction to ~M 0.7, treat 0.7–0.8 as rough, and past that you need transonic methods, not a scaling.
@@ -193,9 +201,9 @@ Prandtl–Glauert / Karman–Tsien / Laitone compressibility corrections.
 
 _Mcrit is where the deepening suction peak first hits the local speed of sound. AeroTUI computes it for you._
 
-The critical Mach number Mcrit is the free-stream Mach at which the flow first goes sonic somewhere on the airfoil — always at the suction peak, where the flow is fastest. It is the frontier between honest subsonic flow and the transonic trouble that follows, and it is a property of the airfoil shape and its angle of attack. Here is the exact construction AeroTUI carries out.
+The critical Mach number Mcrit is the freestream Mach at which the flow first goes sonic somewhere on the airfoil — always at the suction peak, where the flow is fastest. It is the frontier between honest subsonic flow and the transonic trouble that follows, and it is a property of the airfoil shape and its angle of attack. Here is the exact construction AeroTUI carries out.
 
-Step 1 — the sonic pressure coefficient Cp*. Ask: at a point where the LOCAL Mach is exactly 1, what is the pressure coefficient (measured against the free stream at M∞)? Both the local and free-stream states share the same total pressure (isentropic flow), so the isentropic relations give a closed formula depending only on M∞:
+Step 1 — the sonic pressure coefficient Cp*. Ask: at a point where the LOCAL Mach is exactly 1, what is the pressure coefficient (measured against the freestream at M∞)? Both the local and freestream states share the same total pressure (isentropic flow), so the isentropic relations give a closed formula depending only on M∞:
 
 $$
 C_p^{*} = \frac{2}{\gamma M_\infty^2}\left[\left(\frac{1 + \frac{\gamma-1}{2}M_\infty^2}{1 + \frac{\gamma-1}{2}}\right)^{\frac{\gamma}{\gamma-1}} - 1\right]
@@ -205,7 +213,7 @@ $$
 
 _Cp* is the pressure coefficient a point must reach for the flow there to be sonic. It rises (gets less negative) as M∞ increases._
 
-Step 2 — the airfoil's own suction peak vs Mach. From a single incompressible analysis you know the peak Cp,0 (the most negative pressure coefficient). The compressibility correction tells you how that peak deepens with M∞: Cp,peak(M∞) = Cp,0 / √(1−M∞²) (or the Karman–Tsien form). Step 3 — find where they meet. Cp* is a rising curve; Cp,peak(M∞) is a falling (deepening) curve. The M∞ where they cross is Mcrit: the free-stream Mach at which the peak first equals the sonic value.
+Step 2 — the airfoil's own suction peak vs Mach. From a single incompressible analysis you know the peak Cp,0 (the most negative pressure coefficient). The compressibility correction tells you how that peak deepens with M∞: Cp,peak(M∞) = Cp,0 / √(1−M∞²) (or the Karman–Tsien form). Step 3 — find where they meet. Cp* is a rising curve; Cp,peak(M∞) is a falling (deepening) curve. The M∞ where they cross is Mcrit: the freestream Mach at which the peak first equals the sonic value.
 
 $$
 \text{Mcrit}:\quad \frac{C_{p,0}}{\sqrt{1-M_\infty^2}} \;=\; C_p^{*}(M_\infty)

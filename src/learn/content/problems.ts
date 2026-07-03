@@ -216,7 +216,7 @@ export const PROBLEMS: Module = {
 				},
 				{
 					kind: "problem",
-					prompt: "[Engineer] Flow at M = 0.6 stagnates on a probe. By what factors do temperature and pressure rise above the free stream (isentropic, γ = 1.4)?",
+					prompt: "[Engineer] Flow at M = 0.6 stagnates on a probe. By what factors do temperature and pressure rise above the freestream (isentropic, γ = 1.4)?",
 					given: ["M = 0.6", "T₀/T = 1 + 0.2M²", "p₀/p = (T₀/T)^3.5"],
 					hint: "0.2 × 0.36 = 0.072.",
 					working: ["T₀/T = 1 + 0.2(0.36) = 1.072", "p₀/p = 1.072^3.5 ≈ 1.276"],

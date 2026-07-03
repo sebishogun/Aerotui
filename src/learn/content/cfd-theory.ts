@@ -88,7 +88,7 @@ export const CFD_THEORY: Module = {
 				},
 				{
 					kind: "prose",
-					text: "The finite-volume idea is beautifully physical. Write each conservation law in INTEGRAL form over a small control volume (a mesh cell): the rate of change of the stuff inside equals the net FLUX through its faces plus sources. By the divergence theorem the volume integral of a divergence becomes a surface integral over the faces — so you only ever track what crosses cell faces. Whatever leaves one cell enters its neighbour exactly, so mass, momentum and energy are conserved to machine precision no matter how coarse the mesh.",
+					text: "The finite-volume idea is beautifully physical. Write each conservation law in INTEGRAL form over a small control volume (a mesh cell): the rate of change of the conserved quantity inside equals the net FLUX through its faces plus sources. By the divergence theorem the volume integral of a divergence becomes a surface integral over the faces — so you only ever track what crosses cell faces. Whatever leaves one cell enters its neighbour exactly, so mass, momentum and energy are conserved to machine precision no matter how coarse the mesh.",
 				},
 				{
 					kind: "math",
@@ -189,7 +189,7 @@ export const CFD_THEORY: Module = {
 					items: [
 						"ZERO-EQUATION (algebraic) — Prandtl's MIXING LENGTH: μ_t = ρ ℓ² |∂u/∂y|, with ℓ a prescribed length. No transport equation; cheap and instructive but only good for simple shear layers. It is the historical seed of the whole field.",
 						"One-EQUATION — SPALART–ALLMARAS solves a single transport equation for a viscosity-like variable ν̃. Cheap, robust, and tuned specifically for airfoil/wing external aerodynamics — a favourite in aircraft design.",
-						"TWO-EQUATION — solve transport equations for two turbulence scalars, giving both a velocity scale and a length/time scale for μ_t. k-ε (kinetic energy k + dissipation ε) is excellent in the free stream but poor near walls; k-ω (k + specific dissipation ω) is superb near walls but over-sensitive to the free-stream ω.",
+						"TWO-EQUATION — solve transport equations for two turbulence scalars, giving both a velocity scale and a length/time scale for μ_t. k-ε (kinetic energy k + dissipation ε) is excellent in the freestream but poor near walls; k-ω (k + specific dissipation ω) is superb near walls but over-sensitive to the freestream ω.",
 						"k-ω SST (Menter) — the workhorse for airfoils and wings: a BLEND that uses k-ω near the wall and switches to k-ε away from it, plus a limiter on μ_t that greatly improves separation prediction under adverse pressure gradients. Best of both, which is why it is the default here.",
 					],
 				},
@@ -226,7 +226,7 @@ export const CFD_THEORY: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "The hardest region in any external-aerodynamics CFD is the millimetres nearest the wall, because that is where the velocity swings from zero (no-slip) to the free-stream value and where skin friction — and thus much of the drag — is set. Fortunately turbulent boundary layers have a near-UNIVERSAL structure when written in 'wall units', non-dimensionalised by the friction velocity u_τ = √(τ_w/ρ) and the viscous length ν/u_τ.",
+					text: "The hardest region in any external-aerodynamics CFD is the millimetres nearest the wall, because that is where the velocity swings from zero (no-slip) to the freestream value and where skin friction — and thus much of the drag — is set. Fortunately turbulent boundary layers have a near-UNIVERSAL structure when written in 'wall units', non-dimensionalised by the friction velocity u_τ = √(τ_w/ρ) and the viscous length ν/u_τ.",
 				},
 				{
 					kind: "math",

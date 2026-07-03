@@ -113,7 +113,14 @@ export const COMPRESSIBILITY: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "Before correcting airfoils we need the exact bookkeeping for how a gas's properties change as it speeds up or slows down. For flow that is smooth (no shocks) and effectively frictionless and adiabatic away from the thin boundary layer — ISENTROPIC flow, meaning constant entropy — energy conservation ties temperature, pressure and density directly to the Mach number. Imagine bringing the flow to rest at a point (the stagnation point). Its ordered kinetic energy converts to internal energy, raising the temperature to the TOTAL (or stagnation) temperature T₀:",
+					text: "Before correcting airfoils we need the exact bookkeeping for how a gas's properties change as it speeds up or slows down. For flow that is smooth (no shocks) and effectively frictionless and adiabatic away from the thin boundary layer — ISENTROPIC flow, meaning constant entropy — the relations are two short derivations, not decrees. First, energy: steady adiabatic flow conserves the TOTAL ENTHALPY h + V²/2 along a streamline (the compressible sibling of Bernoulli). For a perfect gas h = c_p T with c_p = γR/(γ−1), and a = √(γRT); substitute and divide by c_p T:",
+				},
+				{
+					kind: "math",
+					display: true,
+					latex: "c_p T + \\tfrac12 V^2 = c_p T_0\\;\\Longrightarrow\\;\\frac{T_0}{T} = 1 + \\frac{V^2}{2c_pT} = 1 + \\frac{\\gamma-1}{2}\\,\\frac{V^2}{a^2}",
+					unicode: "c_p T + ½V² = c_p T₀     ⇒     T₀/T = 1 + V²/(2 c_p T) = 1 + ((γ−1)/2)·(V/a)²",
+					caption: "Energy conservation alone gives the temperature ratio — the (γ−1)/2 appears because c_p = γR/(γ−1) and a² = γRT. Bringing the flow to rest at a stagnation point realizes T₀ physically:",
 				},
 				{
 					kind: "math",
@@ -144,7 +151,7 @@ export const COMPRESSIBILITY: Module = {
 				{
 					kind: "problem",
 					prompt:
-						"Flow at M = 0.8 approaches an airfoil's leading edge and stagnates. Using the isentropic relations (γ = 1.4), by what factor does (a) the temperature and (b) the pressure rise from free-stream to the stagnation point?",
+						"Flow at M = 0.8 approaches an airfoil's leading edge and stagnates. Using the isentropic relations (γ = 1.4), by what factor does (a) the temperature and (b) the pressure rise from freestream to the stagnation point?",
 					given: ["M∞ = 0.8", "γ = 1.4"],
 					hint: "Use T₀/T = 1 + 0.2 M² and p₀/p = (T₀/T)^3.5.",
 					working: [
@@ -193,7 +200,7 @@ export const COMPRESSIBILITY: Module = {
 				},
 				{
 					kind: "prose",
-					text: "The physical message is the same in all three: as free-stream Mach rises, the suction peak gets DEEPER (more negative Cp). Push M∞ high enough and the local flow over the suction peak reaches the speed of sound — the whole point of the next section. XFOIL, and AeroTUI's CPmin/critical-Mach maths, use a Karman–Tsien-type correction rather than bare Prandtl–Glauert precisely because the accuracy near the peak sets Mcrit.",
+					text: "The physical message is the same in all three: as freestream Mach rises, the suction peak gets DEEPER (more negative Cp). Push M∞ high enough and the local flow over the suction peak reaches the speed of sound — the whole point of the next section. XFOIL, and AeroTUI's CPmin/critical-Mach mathematics, use a Karman–Tsien-type correction rather than bare Prandtl–Glauert precisely because the accuracy near the peak sets Mcrit.",
 				},
 				{
 					kind: "callout",
@@ -228,11 +235,11 @@ export const COMPRESSIBILITY: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "The critical Mach number Mcrit is the free-stream Mach at which the flow first goes sonic somewhere on the airfoil — always at the suction peak, where the flow is fastest. It is the frontier between honest subsonic flow and the transonic trouble that follows, and it is a property of the airfoil shape and its angle of attack. Here is the exact construction AeroTUI carries out.",
+					text: "The critical Mach number Mcrit is the freestream Mach at which the flow first goes sonic somewhere on the airfoil — always at the suction peak, where the flow is fastest. It is the frontier between honest subsonic flow and the transonic trouble that follows, and it is a property of the airfoil shape and its angle of attack. Here is the exact construction AeroTUI carries out.",
 				},
 				{
 					kind: "prose",
-					text: "Step 1 — the sonic pressure coefficient Cp*. Ask: at a point where the LOCAL Mach is exactly 1, what is the pressure coefficient (measured against the free stream at M∞)? Both the local and free-stream states share the same total pressure (isentropic flow), so the isentropic relations give a closed formula depending only on M∞:",
+					text: "Step 1 — the sonic pressure coefficient Cp*. Ask: at a point where the LOCAL Mach is exactly 1, what is the pressure coefficient (measured against the freestream at M∞)? Both the local and freestream states share the same total pressure (isentropic flow), so the isentropic relations give a closed formula depending only on M∞:",
 				},
 				{
 					kind: "math",
@@ -243,7 +250,7 @@ export const COMPRESSIBILITY: Module = {
 				},
 				{
 					kind: "prose",
-					text: "Step 2 — the airfoil's own suction peak vs Mach. From a single incompressible analysis you know the peak Cp,0 (the most negative pressure coefficient). The compressibility correction tells you how that peak deepens with M∞: Cp,peak(M∞) = Cp,0 / √(1−M∞²) (or the Karman–Tsien form). Step 3 — find where they meet. Cp* is a rising curve; Cp,peak(M∞) is a falling (deepening) curve. The M∞ where they cross is Mcrit: the free-stream Mach at which the peak first equals the sonic value.",
+					text: "Step 2 — the airfoil's own suction peak vs Mach. From a single incompressible analysis you know the peak Cp,0 (the most negative pressure coefficient). The compressibility correction tells you how that peak deepens with M∞: Cp,peak(M∞) = Cp,0 / √(1−M∞²) (or the Karman–Tsien form). Step 3 — find where they meet. Cp* is a rising curve; Cp,peak(M∞) is a falling (deepening) curve. The M∞ where they cross is Mcrit: the freestream Mach at which the peak first equals the sonic value.",
 				},
 				{
 					kind: "math",

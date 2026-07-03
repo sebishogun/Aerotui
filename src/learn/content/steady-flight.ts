@@ -197,7 +197,7 @@ export const STEADY_FLIGHT: Module = {
 				},
 				{
 					kind: "prose",
-					text: "In the troposphere (up to 11 km, where airliners cruise) the standard temperature falls linearly at the LAPSE RATE of 6.5 K per kilometre, reaching 216.65 K (−56.5 °C) at the tropopause and holding constant above it. Pressure and density follow from hydrostatic balance (each layer of air must carry the weight of everything above it) combined with the ideal-gas law — stated here, derived in any performance text:",
+					text: "In the troposphere (up to 11 km, where airliners cruise) the standard temperature falls linearly at the LAPSE RATE of 6.5 K per kilometer, reaching 216.65 K (−56.5 °C) at the tropopause and holding constant above it. Pressure and density follow from hydrostatic balance (each layer of air must carry the weight of everything above it) combined with the ideal-gas law — stated here, derived in any performance text:",
 				},
 				{
 					kind: "math",

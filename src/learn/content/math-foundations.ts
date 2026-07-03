@@ -21,7 +21,7 @@ export const MATH_FOUNDATIONS: Module = {
 	sections: [
 		{
 			id: "why-math-first",
-			title: "Why start with the maths",
+			title: "Why start with the mathematics",
 			summary: "The handful of tools every later chapter quietly assumes — gathered first.",
 			blocks: [
 				{
@@ -154,7 +154,7 @@ export const MATH_FOUNDATIONS: Module = {
 					display: true,
 					latex: "\\sin(A\\pm B)=\\sin A\\cos B\\pm\\cos A\\sin B,\\quad \\frac{d}{d\\theta}\\sin\\theta=\\cos\\theta,\\;\\frac{d}{d\\theta}\\cos\\theta=-\\sin\\theta",
 					unicode: "sin(A±B) = sinA cosB ± cosA sinB ;   d/dθ sinθ = cosθ,   d/dθ cosθ = −sinθ",
-					caption: "Angle addition (the maths of rotating a reference frame) and the derivatives of sin/cos.",
+					caption: "Angle addition (the mathematics of rotating a reference frame) and the derivatives of sin/cos.",
 				},
 				{
 					kind: "callout",

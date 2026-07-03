@@ -65,7 +65,7 @@ _Chop the domain into cells and enforce conservation as an algebraic balance in 
 
 The Navier–Stokes equations are continuous — defined at every one of infinitely many points. A computer holds finitely many numbers, so the first job of CFD is DISCRETISATION: replace the continuous field with values at a finite set of locations, and replace the differential equations with algebraic ones relating those values. There are three classical families — finite difference (approximate derivatives on a grid), finite element (project onto basis functions, dominant in structures/FEA), and FINITE VOLUME, which dominates aerodynamics because it is conservative by construction.
 
-The finite-volume idea is beautifully physical. Write each conservation law in INTEGRAL form over a small control volume (a mesh cell): the rate of change of the stuff inside equals the net FLUX through its faces plus sources. By the divergence theorem the volume integral of a divergence becomes a surface integral over the faces — so you only ever track what crosses cell faces. Whatever leaves one cell enters its neighbour exactly, so mass, momentum and energy are conserved to machine precision no matter how coarse the mesh.
+The finite-volume idea is beautifully physical. Write each conservation law in INTEGRAL form over a small control volume (a mesh cell): the rate of change of the conserved quantity inside equals the net FLUX through its faces plus sources. By the divergence theorem the volume integral of a divergence becomes a surface integral over the faces — so you only ever track what crosses cell faces. Whatever leaves one cell enters its neighbour exactly, so mass, momentum and energy are conserved to machine precision no matter how coarse the mesh.
 
 $$
 \frac{\partial}{\partial t}\int_V \phi\,dV + \oint_{\partial V} \phi\,\mathbf{u}\cdot\mathbf{n}\,dA = \oint_{\partial V} \Gamma\,\nabla\phi\cdot\mathbf{n}\,dA + \int_V S\,dV
@@ -154,7 +154,7 @@ A turbulence model supplies the eddy viscosity μ_t. They are classified by how 
 
 1. ZERO-EQUATION (algebraic) — Prandtl's MIXING LENGTH: μ_t = ρ ℓ² |∂u/∂y|, with ℓ a prescribed length. No transport equation; cheap and instructive but only good for simple shear layers. It is the historical seed of the whole field.
 2. One-EQUATION — SPALART–ALLMARAS solves a single transport equation for a viscosity-like variable ν̃. Cheap, robust, and tuned specifically for airfoil/wing external aerodynamics — a favourite in aircraft design.
-3. TWO-EQUATION — solve transport equations for two turbulence scalars, giving both a velocity scale and a length/time scale for μ_t. k-ε (kinetic energy k + dissipation ε) is excellent in the free stream but poor near walls; k-ω (k + specific dissipation ω) is superb near walls but over-sensitive to the free-stream ω.
+3. TWO-EQUATION — solve transport equations for two turbulence scalars, giving both a velocity scale and a length/time scale for μ_t. k-ε (kinetic energy k + dissipation ε) is excellent in the freestream but poor near walls; k-ω (k + specific dissipation ω) is superb near walls but over-sensitive to the freestream ω.
 4. k-ω SST (Menter) — the workhorse for airfoils and wings: a BLEND that uses k-ω near the wall and switches to k-ε away from it, plus a limiter on μ_t that greatly improves separation prediction under adverse pressure gradients. Best of both, which is why it is the default here.
 
 $$
@@ -184,7 +184,7 @@ Mixing-length, Spalart–Allmaras, k-ε, k-ω and Menter's k-ω SST models.
 
 _Turbulent boundary layers have a universal wall structure; y+ tells you how to mesh and model it._
 
-The hardest region in any external-aerodynamics CFD is the millimetres nearest the wall, because that is where the velocity swings from zero (no-slip) to the free-stream value and where skin friction — and thus much of the drag — is set. Fortunately turbulent boundary layers have a near-UNIVERSAL structure when written in 'wall units', non-dimensionalised by the friction velocity u_τ = √(τ_w/ρ) and the viscous length ν/u_τ.
+The hardest region in any external-aerodynamics CFD is the millimetres nearest the wall, because that is where the velocity swings from zero (no-slip) to the freestream value and where skin friction — and thus much of the drag — is set. Fortunately turbulent boundary layers have a near-UNIVERSAL structure when written in 'wall units', non-dimensionalised by the friction velocity u_τ = √(τ_w/ρ) and the viscous length ν/u_τ.
 
 $$
 u^+ = \frac{\overline{u}}{u_\tau}, \quad y^+ = \frac{y\,u_\tau}{\nu}; \qquad u^+ = y^+\ (y^+\lesssim 5), \quad u^+ = \tfrac{1}{\kappa}\ln y^+ + B\ (y^+\gtrsim 30)

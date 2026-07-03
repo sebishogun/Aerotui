@@ -24,7 +24,7 @@ _Real machines: an offshore wind farm. Each of those slender blades is a spanwis
 
 <sub>Hans Hillewaert — CC BY-SA 4.0 (Wikimedia Commons).</sub>
 
-A wind-turbine blade is a wing that goes in a circle. Each radial slice is an airfoil section: it sees an oncoming wind, makes lift and drag, and the lift — tilted forward by the blade's rotation — is what spins the rotor and extracts power. So the whole theory track applies directly: Reynolds number, the boundary layer, stall, L/D. What is new is (1) where the oncoming wind comes from (free-stream plus the blade's own motion), and (2) a hard thermodynamic ceiling on how much power any rotor can take from the wind — the Betz limit.
+A wind-turbine blade is a wing that goes in a circle. Each radial slice is an airfoil section: it sees an oncoming wind, makes lift and drag, and the lift — tilted forward by the blade's rotation — is what spins the rotor and extracts power. So the whole theory track applies directly: Reynolds number, the boundary layer, stall, L/D. What is new is (1) where the oncoming wind comes from (freestream plus the blade's own motion), and (2) a hard thermodynamic ceiling on how much power any rotor can take from the wind — the Betz limit.
 
 > [!NOTE]
 > This is the applied capstone for AeroTUI's analysis tools: a turbine blade is exactly the low-Reynolds, high-L/D airfoil problem that XFOIL and NeuralFoil are built for. Design a blade here, size its structure in the FEA tab, and you have an end-to-end rotor.
@@ -115,11 +115,11 @@ Betz 1920 original; the Wikipedia derivation mirrors the one above.
 
 ## Blade-element theory & the velocity triangle
 
-_What wind a spinning section actually feels — free-stream plus its own motion._
+_What wind a spinning section actually feels — freestream plus its own motion._
 
 ### The wind a section feels
 
-Momentum theory says how much the disc slows the air but nothing about blade shape. For that, zoom into a section at radius r and add up the wind it sees. Two pieces combine: the axial free-stream (already slowed to U∞(1−a)) and the in-plane wind from the blade's own rotation, Ωr — boosted slightly by swirl in the wake, (1+a′). Their vector sum is the relative wind W that the airfoil actually meets.
+Momentum theory says how much the disc slows the air but nothing about blade shape. For that, zoom into a section at radius r and add up the wind it sees. Two pieces combine: the axial freestream (already slowed to U∞(1−a)) and the in-plane wind from the blade's own rotation, Ωr — boosted slightly by swirl in the wake, (1+a′). Their vector sum is the relative wind W that the airfoil actually meets.
 
 ![Blade-element velocity triangle: axial U(1−a) and tangential Ωr(1+a′) combine into the relative wind W. The chord sits at pitch θ; α = φ − θ. Lift ⟂ W, drag ∥ W.](diagrams/bem.png)
 

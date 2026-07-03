@@ -24,11 +24,11 @@ export const BOUNDARY_LAYER: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "Air is barely viscous, yet you cannot ignore viscosity — it is the entire source of drag and the reason wings stall. The paradox stood until 1904, when Ludwig Prandtl resolved it with one idea: at high Reynolds number, viscous effects are confined to a very thin layer hugging the surface — the boundary layer. Inside it, velocity climbs from zero at the wall (the no-slip condition) to the free-stream value; outside it, the flow behaves as if inviscid.",
+					text: "Air is barely viscous, yet you cannot ignore viscosity — it is the entire source of drag and the reason wings stall. The paradox stood until 1904, when Ludwig Prandtl resolved it with one idea: at high Reynolds number, viscous effects are confined to a very thin layer hugging the surface — the boundary layer. Inside it, velocity climbs from zero at the wall (the no-slip condition) to the freestream value; outside it, the flow behaves as if inviscid.",
 				},
 				{
 					kind: "prose",
-					text: "Start at the wall. The no-slip condition — the experimental fact that fluid in contact with a surface moves with the surface, derived in Governing Equations → Boundary conditions — pins the air to zero velocity at the skin while the free stream races past at U. Bridging those two speeds over a very short distance creates a steep wall-normal velocity gradient ∂u/∂y, and viscosity acting on that gradient is precisely what produces skin-friction drag: no gradient, no drag.",
+					text: "Start at the wall. The no-slip condition — the experimental fact that fluid in contact with a surface moves with the surface, derived in Governing Equations → Boundary conditions — pins the air to zero velocity at the skin while the freestream races past at U. Bridging those two speeds over a very short distance creates a steep wall-normal velocity gradient ∂u/∂y, and viscosity acting on that gradient is precisely what produces skin-friction drag: no gradient, no drag.",
 				},
 				{
 					kind: "quote",
@@ -303,6 +303,16 @@ export const BOUNDARY_LAYER: Module = {
 					latex: "\\frac{d\\theta}{dx}+\\frac{\\theta}{U}\\,(2+H)\\,\\frac{dU}{dx}=\\frac{C_f}{2}",
 					unicode: "dθ/dx + (θ/U)(2 + H)·dU/dx = C_f / 2     (von Kármán momentum-integral equation)",
 					caption: "One ODE marching θ downstream. The dU/dx term is the pressure gradient (from the outer flow); H = δ*/θ is the shape factor.",
+				},
+				{
+					kind: "list",
+					ordered: true,
+					items: [
+						"How the derivation goes (four moves, worth doing once on paper): integrate the boundary-layer x-momentum equation term by term from the wall (y = 0) to the edge (y = δ).",
+						"Eliminate the cross-stream velocity v using continuity, v(y) = −∫₀ʸ (∂u/∂x) dy′ — the same trick that made v small in the scaling argument.",
+						"Use Leibniz's rule to pull the d/dx outside the integrals; the pressure term becomes −δ*·(dp/dx)/ρ via the outer-flow Bernoulli relation dp/dx = −ρU dU/dx.",
+						"Recognize the surviving integrals as the definitions of δ* and θ from the previous section, and the wall term as τ_w/ρ = ½U²C_f — collect, divide by U², and the von Kármán equation above appears.",
+					],
 				},
 				{
 					kind: "prose",
