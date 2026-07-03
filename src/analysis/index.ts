@@ -6,6 +6,7 @@ export * from "./neuralfoil/engine";
 export * from "./validation";
 export * from "./stall-detection";
 export * from "./cache";
+export { analyze, generatePolar, generatePolarSweep, selectEngine } from "./router";
 
 // XFOIL exports
 export {
@@ -93,7 +94,7 @@ export class AnalysisService {
 		// uses the REAL NeuralFoil (Python bridge / managed venv) when installed,
 		// and only degrades to the pure-TS analytical estimate when it isn't — the
 		// service used to hard-wire the analytical engine regardless.
-		const { analyze: routeAnalyze } = await import("../core/polar");
+		const { analyze: routeAnalyze } = await import("./router");
 		const result = await routeAnalyze(af, { alpha, Re, Mach }, config);
 
 		// Cache the result
@@ -125,7 +126,7 @@ export class AnalysisService {
 			);
 		}
 
-		const { generatePolar: routePolar } = await import("../core/polar");
+		const { generatePolar: routePolar } = await import("./router");
 		return routePolar(airfoil, alphaRange, Re, {
 			...config,
 			Mach,

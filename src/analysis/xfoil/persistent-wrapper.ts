@@ -88,6 +88,13 @@ export class PersistentXfoilSession {
 		// Wait for XFOIL to be ready
 		await this.waitForPrompt();
 
+		// Same headless guard as the batch wrapper's execute(): disable plotting
+		// so a display-less host doesn't abort ("Cannot open display") the first
+		// time a command draws.
+		await this.sendCommand("PLOP");
+		await this.sendCommand("G");
+		await this.sendCommand("");
+
 		// Reset idle timer
 		this.resetIdleTimer();
 	}

@@ -82,7 +82,7 @@ import {
 import { savePolarToVault, deletePolarFromVault } from "../stores/appStore";
 import { scaleThickness, scaleCamber, setThickness, deflectFlap } from "../../core/geometry";
 import type { Airfoil, SweepVar } from "../../core/types";
-import { getChatHistoryDB } from "../../core/chat-history-db";
+import { getChatHistoryDB } from "../../data/chat-history-db";
 
 // =============================================================================
 // Types

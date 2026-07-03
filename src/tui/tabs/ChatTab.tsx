@@ -62,7 +62,7 @@ import {
 	createAICliProvider,
 	buildContextFromState,
 } from "../../integrations/ai-cli";
-import { getChatHistoryDB, type ChatSession } from "../../core/chat-history-db";
+import { getChatHistoryDB, type ChatSession } from "../../data/chat-history-db";
 import { generateChatName } from "../../core/chat-auto-namer";
 import { spawn as nodeSpawn, spawnSync as nodeSpawnSync } from "node:child_process";
 

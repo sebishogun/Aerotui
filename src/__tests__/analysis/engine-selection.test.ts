@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { selectEngine } from "../../core/polar";
+import { selectEngine } from "../../analysis/router";
 import { AnalysisService } from "../../analysis";
 import { generateNACA4 } from "../../core/airfoil";
 

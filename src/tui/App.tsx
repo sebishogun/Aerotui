@@ -42,6 +42,8 @@ import { HelpOverlay } from "./components/HelpOverlay";
 import { GuideOverlay } from "./components/GuideOverlay";
 import { LearnOverlay } from "./components/LearnOverlay";
 import { KittyPlotImage } from "./components/KittyPlotImage";
+import { loadSession, persistSession, mergeAnalysisSettings, type TuiSession } from "./session";
+import { createAirfoil } from "../core/airfoil";
 import { Layout } from "./components/Layout";
 import { SettingsOverlay } from "./components/SettingsOverlay";
 import { StatusBar } from "./components/StatusBar";
@@ -78,8 +80,10 @@ import {
 	removePolarFromComparison,
 	runPolarAnalysis,
 	runQuickAnalysis,
+	selectAirfoil,
 	setActiveTab,
 	setAlphaRange,
+	setAnalysisSetting,
 	setEngine,
 	setInputMode,
 	setMach,
@@ -1244,9 +1248,52 @@ function getTabContent(tabId: TabId) {
 export function App() {
 	const renderer = useRenderer();
 
+	const [sessionLoaded, setSessionLoaded] = createSignal(false);
+	let sessionPersistTimer: ReturnType<typeof setTimeout> | undefined;
+	// Persist the session (debounced) whenever tab / airfoil / settings change.
+	createEffect(() => {
+		const snapshot: TuiSession = {
+			activeTab: state.activeTab,
+			airfoilName: state.selectedAirfoil?.name,
+			analysisSettings: { ...state.analysisSettings },
+		};
+		if (!sessionLoaded()) return;
+		if (sessionPersistTimer) clearTimeout(sessionPersistTimer);
+		sessionPersistTimer = setTimeout(() => void persistSession(snapshot), 500);
+	});
+
+	// Results panel never empty: on airfoil selection run one cheap point
+	// (analytical/NeuralFoil answer in ~ms; the honest source tag shows which).
+	let lastAutoAnalyzed: string | undefined;
+	createEffect(() => {
+		const af = state.selectedAirfoil;
+		if (!sessionLoaded() || !af || af.name === lastAutoAnalyzed) return;
+		lastAutoAnalyzed = af.name;
+		if (!state.currentResult) void runQuickAnalysis(5);
+	});
+
 	onMount(() => {
 		// Set up renderer options
 		renderer.setBackgroundColor("#0a0a1a");
+
+		// --- Session restore ("remember, don't reset") -------------------------
+		// Reopen on the last tab with the last airfoil + analysis settings;
+		// first run preselects NACA 2412 so a/p work immediately instead of the
+		// analysis keys being dead until something is browsed.
+		void loadSession().then((sess) => {
+			const merged = mergeAnalysisSettings(sess.analysisSettings);
+			for (const [k, v] of Object.entries(merged))
+				setAnalysisSetting(k as keyof typeof merged, v as never);
+			if (sess.activeTab) setActiveTab(sess.activeTab);
+			if (sess.airfoilName && !state.selectedAirfoil) {
+				try {
+					selectAirfoil(createAirfoil(sess.airfoilName));
+				} catch {
+					/* library-only name and no database yet — skip the restore */
+				}
+			}
+			setSessionLoaded(true);
+		});
 
 		// Re-paint in-terminal images after a window resize/maximise SETTLES. The box
 		// layout lags the resize event, so debounce: bump the layout epoch ~150 ms

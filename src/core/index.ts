@@ -54,13 +54,9 @@ export {
 	getAirfoilSummary,
 } from "./airfoil";
 
-// Polar generation and analysis
+// Polar analysis (pure math — engine-aware analyze/generatePolar live in
+// src/analysis/router.ts)
 export {
-	// Analysis
-	analyze,
-	generatePolar,
-	generatePolarSweep,
-	// Polar analysis
 	analyzePolar,
 	findAlphaForCL,
 	interpolatePolar,

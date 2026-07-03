@@ -2043,6 +2043,20 @@ export function VSPTab() {
 				setStatusMessage("OpenVSP ready");
 				// Apply recommended display settings
 				applyRecommendedVSPSettings();
+				// A session model on disk means the user was mid-design — land on
+				// the wireframe instead of an empty browser ("remember, don't reset").
+				if (existsSync(VSP_TEMP_MODEL_PATH)) {
+					try {
+						const m = await vspService.loadModel(VSP_TEMP_MODEL_PATH);
+						if (m) {
+							setModel(m);
+							setView("wireframe");
+							setStatusMessage("Session model restored — wireframe view");
+						}
+					} catch {
+						/* stale/corrupt session model — stay on the browser */
+					}
+				}
 			} else {
 				setStatusMessage("OpenVSP not found - press 'i' to install");
 				setView("status"); // Show status view with install instructions
