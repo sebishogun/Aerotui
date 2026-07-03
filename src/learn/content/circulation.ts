@@ -15,7 +15,7 @@ export const CIRCULATION: Module = {
 	title: "Circulation & Vorticity",
 	subtitle: "What Γ really is, Kutta–Joukowski, the starting vortex & Kelvin's theorem",
 	level: "core",
-	minutes: 7,
+	minutes: 8,
 	sections: [
 		{
 			id: "what-is-circulation",
@@ -63,6 +63,17 @@ export const CIRCULATION: Module = {
 					kind: "callout",
 					tone: "insight",
 					text: "This is the quantitative heart of the 'How a Wing Makes Lift' chapter. The streamline-curvature and flow-turning stories explain why the top goes faster; circulation is the number that captures it, and Kutta–Joukowski converts it straight into lift.",
+				},
+				{
+					kind: "problem",
+					prompt: "A 350 kg sailplane with a 15 m span cruises at U = 25 m/s (ρ = 1.225 kg/m³). Treating the lift as uniform across the span, how much circulation is each meter of wing carrying?",
+					given: ["m = 350 kg → W = 3434 N", "span b = 15 m", "U = 25 m/s", "ρ = 1.225 kg/m³", "L′ = ρUΓ"],
+					hint: "Level flight: total lift = W. Lift per unit span L′ = W/b; invert Kutta–Joukowski for Γ.",
+					working: [
+						"L′ = W/b = 3434 / 15 = 228.9 N/m",
+						"Γ = L′/(ρU) = 228.9 / (1.225 × 25) = 228.9 / 30.63",
+					],
+					answer: "Γ ≈ 7.5 m²/s per section. Every meter of that wing carries a bound swirl of seven-and-a-half square meters per second — invisible, but as real as the 3.4 kN it holds up.",
 				},
 				{
 					kind: "xref",

@@ -2,7 +2,7 @@
 
 > What turbulence is, how we discretise & model it — and how a solver runs it
 
-_advanced · 16 min read_
+_advanced · 18 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
@@ -198,6 +198,24 @@ y+ is the dimensionless height of the first cell off the wall, and it dictates y
 
 > [!TIP]
 > Practical rule: check y+ AFTER the run and re-mesh if it is in the wrong band for your approach. A k-ω SST wall-resolved airfoil wants y+ ≈ 1; a wall-function run wants y+ ≈ 30–100. Getting y+ wrong is one of the commonest causes of a CFD drag number that looks plausible but is quietly wrong.
+
+> **✎ Problem.** Size the first mesh cell for a wall-resolved (y⁺ = 1) RANS run: airfoil chord 1 m at U = 50 m/s in sea-level air. Estimate the wall shear at mid-chord with the turbulent correlation C_f ≈ 0.0576·Reₓ^(−1/5), then the friction velocity and the first-cell height. What would a wall-function mesh (y⁺ ≈ 30) need instead?
+>
+> **Given:** U = 50 m/s, ρ = 1.225 kg/m³, ν = 1.5 × 10⁻⁵ m²/s; x = 0.5 m (mid-chord); u_τ = √(τ_w/ρ); y = y⁺·ν/u_τ
+>
+> **Hint:** Reₓ → C_f → τ_w = ½ρU²C_f → u_τ → y.
+
+<details>
+<summary>Show solution</summary>
+
+Reₓ = 50 × 0.5 / 1.5×10⁻⁵ = 1.67 × 10⁶  →  Reₓ^(1/5) ≈ 17.6
+C_f ≈ 0.0576 / 17.6 = 3.3 × 10⁻³
+τ_w = ½ × 1.225 × 50² × 3.3×10⁻³ ≈ 5.0 Pa
+u_τ = √(5.0 / 1.225) = 2.0 m/s
+y(y⁺=1) = 1 × 1.5×10⁻⁵ / 2.0 = 7.5 × 10⁻⁶ m
+
+**Answer:** The first cell must be ≈ 7 MICROMETERS tall — a thousandth of a millimeter — which is why wall-resolved meshes need dozens of prism layers and get expensive. A wall-function mesh needs only y⁺ ≈ 30 → ≈ 0.2 mm, thirty times coarser: the entire wall-treatment trade-off in one arithmetic line.
+</details>
 
 **See also:**
 
