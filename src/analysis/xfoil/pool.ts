@@ -23,7 +23,14 @@ export interface PoolOptions {
 
 export interface PoolJob<T = unknown> {
 	id: string;
-	execute: () => Promise<T>;
+	/**
+	 * Runs with the worker processQueue reserved for this job. Queued jobs must
+	 * NOT acquire/release themselves — the old self-acquire pattern double-
+	 * booked workers: processQueue's acquire could take the last free worker,
+	 * the job's inner acquire then threw "No worker available", and when both
+	 * succeeded the double release duplicated workers in the free list.
+	 */
+	execute: (worker: XfoilWrapper) => Promise<T>;
 	resolve: (value: T) => void;
 	reject: (error: Error) => void;
 }
@@ -136,9 +143,9 @@ export class XfoilProcessPool {
 
 			this.stats.queuedJobs--;
 
-			// Execute job
+			// Execute job with the worker reserved above
 			job
-				.execute()
+				.execute(worker)
 				.then((result) => {
 					this.stats.completedJobs++;
 					job.resolve(result);
@@ -156,7 +163,7 @@ export class XfoilProcessPool {
 	/**
 	 * Submit a job to the pool
 	 */
-	private submit<T>(execute: () => Promise<T>): Promise<T> {
+	private submit<T>(execute: (worker: XfoilWrapper) => Promise<T>): Promise<T> {
 		return new Promise((resolve, reject) => {
 			if (this.jobQueue.length >= this.options.maxQueueSize) {
 				reject(new Error("Pool queue full"));
@@ -192,25 +199,19 @@ export class XfoilProcessPool {
 		const worker = await this.acquireWorker();
 		if (!worker) {
 			// Queue the job
-			return this.submit(async () => {
-				const w = await this.acquireWorker();
-				if (!w) throw new Error("No worker available");
-				try {
-					const result = await w.analyze(airfoil, options);
-					return {
-						alpha: result.alpha,
-						CL: result.CL,
-						CD: result.CD,
-						CM: result.CM,
-						CDp: result.CDp,
-						Top_Xtr: result.Top_Xtr,
-						Bot_Xtr: result.Bot_Xtr,
-						source: "xfoil" as const,
-						converged: result.converged,
-					};
-				} finally {
-					this.releaseWorker(w);
-				}
+			return this.submit(async (w) => {
+				const result = await w.analyze(airfoil, options);
+				return {
+					alpha: result.alpha,
+					CL: result.CL,
+					CD: result.CD,
+					CM: result.CM,
+					CDp: result.CDp,
+					Top_Xtr: result.Top_Xtr,
+					Bot_Xtr: result.Bot_Xtr,
+					source: "xfoil" as const,
+					converged: result.converged,
+				};
 			});
 		}
 
@@ -256,11 +257,8 @@ export class XfoilProcessPool {
 		await this.initialize();
 
 		const promises = reNumbers.map((Re) =>
-			this.submit(async () => {
-				const worker = await this.acquireWorker();
-				if (!worker) throw new Error("No worker available");
-
-				try {
+			this.submit(async (worker) => {
+				{
 					const result = await worker.generatePolar(airfoil, alphaRange, Re, {
 						Mach: options.Mach,
 						Ncrit: options.Ncrit,
@@ -288,8 +286,6 @@ export class XfoilProcessPool {
 					};
 
 					return polar;
-				} finally {
-					this.releaseWorker(worker);
 				}
 			}),
 		);
