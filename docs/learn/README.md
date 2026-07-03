@@ -22,7 +22,7 @@ Read it interactively in the app (`bun run dev` → **Shift+L**), where the diag
 | [Genetic Optimization](genetic-optimization.md) | Evolve better airfoils — the GA behind AeroTUI's optimizer | advanced · 11 min |
 | [CAD & Manufacturing](cad.md) | From an optimized section to a real part — FreeCAD on any OS | intro · 10 min |
 | [Manual — XFOIL](xfoil-manual.md) | The workhorse: panel method + viscous boundary layer, in milliseconds | intro · 9 min |
-| [Manual — NeuralFoil](neuralfoil-manual.md) | Airfoil aerodynamics by trained neural net — ~1 ms per point | intro · 4 min |
+| [Manual — NeuralFoil](neuralfoil-manual.md) | Airfoil aerodynamics by trained neural net — ~1 ms per point | intro · 6 min |
 | [Manual — OpenVSP & VSPAERO](openvsp-manual.md) | Whole-aircraft geometry + a vortex-lattice aero solver | intro · 5 min |
 | [Manual — OpenFOAM (CFD)](cfd-manual.md) | High-fidelity RANS in the terminal — minutes per point, resolves separation | advanced · 5 min |
 | [Manual — FEA / Structures (CalculiX)](fea-manual.md) | Will the wing survive the lift? Mesh it, solve it, read the safety factor | advanced · 10 min |
