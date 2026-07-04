@@ -170,7 +170,7 @@ Vim-style command mode for advanced operations.
 | `:flap <deg> [hinge]` | `:deflect` | Deflect flap |
 | `:smooth [strength] [iters]` | `:smoo` | Smooth airfoil surface (GDES SMOO; de-noise) → new library airfoil |
 | `:hmom [hinge] [α]` | `:hinge` | Flap hinge moment Ch (real viscous XFOIL FMOM) |
-| `:export` | `:w`, `:exp` | Open export dialog |
+| `:export [fmt] [dir]` | `:w`, `:exp` | Export dialog; or direct: `:export xlsx`, `:export py ~/plots`, `:export all` (csv/json/xlsx/py/plr/dat/png/svg/all) |
 | `:settings` | `:config` | Open settings panel |
 | `:help` | `:h`, `:?` | Show help overlay |
 | `:learn` | `:theory`, `:manual`, `:docs` | Open the Learn reader (aerospace theory + tool manuals); also `Shift+L` |
@@ -208,7 +208,7 @@ Vim-style command mode for advanced operations.
 | Reynolds | 1M | 50k - 9M |
 | Alpha Min | -5° | -20° to +20° |
 | Alpha Max | 15° | -20° to +25° |
-| Alpha Step | 1° | 0.25° to 5° |
+| Alpha Step | 0.5° | 0.25° to 5° |
 | CL Min | 0.0 | -2 to +2 |
 | CL Max | 1.5 | 0 to +3 |
 | CL Step | 0.1 | 0.05 to 0.5 |

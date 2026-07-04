@@ -302,7 +302,7 @@ export const DEFAULT_ANALYSIS_SETTINGS: AnalysisSettings = {
 	maxIterations: 100,
 	alphaMin: -5,
 	alphaMax: 15,
-	alphaStep: 1,
+	alphaStep: 0.5,
 	clMin: 0,
 	clMax: 1.5,
 	clStep: 0.1,

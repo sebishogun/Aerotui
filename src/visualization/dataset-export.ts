@@ -64,7 +64,8 @@ CD = ${fmt(cd)}
 CM = ${fmt(cm)}
 LD = [c / d if d else 0.0 for c, d in zip(CL, CD)]
 
-fig, axs = plt.subplots(2, 2, figsize=(11, 8))
+plt.rcParams.update({"lines.linewidth": 1.8, "lines.markersize": 3.5, "axes.titleweight": "bold"})
+fig, axs = plt.subplots(2, 2, figsize=(11, 8), constrained_layout=True)
 fig.suptitle("${name} — Re ${polar.Re.toExponential(1)} (${polar.source})")
 
 axs[0, 0].plot(alpha, CL, "o-")
@@ -80,10 +81,11 @@ axs[1, 1].plot(alpha, LD, "o-")
 axs[1, 1].set(xlabel="alpha [deg]", ylabel="L/D", title="Efficiency")
 
 for ax in axs.flat:
-    ax.grid(True, alpha=0.3)
+    ax.grid(True, which="major", alpha=0.35)
+    ax.grid(True, which="minor", alpha=0.12)
+    ax.minorticks_on()
     ax.axhline(0, color="k", lw=0.5)
 
-fig.tight_layout()
 fig.savefig("polar_figures.png", dpi=200)
 plt.show()
 `;
