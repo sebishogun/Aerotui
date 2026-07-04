@@ -29,6 +29,8 @@ export interface LayoutProps {
 // =============================================================================
 
 interface PanelProps {
+	/** Floor in terminal cells so percent widths never clip content on narrow windows. */
+	minCols?: number;
 	title: string;
 	/** cursor is on this panel (free-nav) */
 	focused: boolean;
@@ -63,6 +65,13 @@ function Panel(props: PanelProps) {
 					? (`${props.widthPercent}%` as `${number}%`)
 					: undefined
 			}
+			maxWidth={
+				props.widthPercent
+					? (`${props.widthPercent}%` as `${number}%`)
+					: undefined
+			}
+			minWidth={props.minCols}
+			flexShrink={props.widthPercent ? 0 : 1}
 			flexDirection="column"
 			overflow="hidden"
 		>
@@ -74,6 +83,26 @@ function Panel(props: PanelProps) {
 // =============================================================================
 // Layout Component
 // =============================================================================
+
+/** Per-tab browser width (%) — center panel absorbs the rest via flexGrow.
+ * The paired minimum (cells) keeps slider/condition lists readable on narrow
+ * windows, where a bare percent would clip. */
+const BROWSER_WIDTH: Partial<Record<import("../../core/types").TabId, number>> = {
+	analysis: 16,
+	design: 18,
+	cfd: 20,
+	vsp: 22,
+	vault: 22,
+	chat: 22,
+};
+const BROWSER_MIN_COLS: Partial<Record<import("../../core/types").TabId, number>> = {
+	analysis: 26,
+	design: 34,
+	cfd: 30,
+	vsp: 28,
+	vault: 26,
+	chat: 26,
+};
 
 export function Layout(props: LayoutProps) {
 	const isBrowserFocused = () => state.focusedPanel === "browser";
@@ -92,14 +121,16 @@ export function Layout(props: LayoutProps) {
 
 			{/* Main Content Area */}
 			<box flexDirection="row" flexGrow={1} backgroundColor="#0a0a1a">
-				{/* Left Panel (Browser). The Analysis tab is plot-centric: shrink the
-				    browser so the center plot gets the width (user feedback — at
-				    fullscreen 25% left was wasted space). */}
+				{/* Left Panel (Browser). Width is per-tab: content-centric tabs give
+				    the center the space — at fullscreen a 25% browser is mostly empty
+				    for slider/condition lists (user feedback, twice). The airfoils and
+				    git tabs keep 25% (their browser IS the primary list). */}
 				<Panel
 					title="Browser"
 					focused={isBrowserFocused()}
 					selected={isBrowserSelected()}
-					widthPercent={state.activeTab === "analysis" ? 16 : 25}
+					widthPercent={BROWSER_WIDTH[state.activeTab] ?? 25}
+					minCols={BROWSER_MIN_COLS[state.activeTab] ?? 24}
 				>
 					{props.leftPanel}
 				</Panel>
