@@ -101,6 +101,14 @@ export function CfdTab() {
 	const round1 = (n: number) => Math.round(n * 10) / 10;
 	const TURB_MODELS: TurbulenceModel[] = TURBULENCE_MODELS;
 	// Each condition: label, current value, and how h/l adjusts it.
+	// Numerics knobs (kept at the tutorial's values unless changed here).
+	const [schemeOrder, setSchemeOrder] = createSignal<"first" | "second">("first");
+	const [relaxU, setRelaxU] = createSignal(0.7);
+	const [relaxP, setRelaxP] = createSignal(0.3);
+	// residual target for early stop; 0 = keep the case's tight defaults
+	const [residual, setResidual] = createSignal(0);
+	const RESIDUAL_STEPS = [0, 1e-3, 1e-4, 1e-5, 1e-6];
+
 	const controls = [
 		{
 			label: "alpha",
@@ -135,6 +143,38 @@ export function CfdTab() {
 			value: () => `${iterations()}`,
 			dec: () => setIterations((n) => Math.max(200, n - 500)),
 			inc: () => setIterations((n) => Math.min(10000, n + 500)),
+		},
+		{
+			label: "turb scheme",
+			value: () => (schemeOrder() === "second" ? "2nd (linearUpwind)" : "1st (upwind)"),
+			dec: () => setSchemeOrder((o) => (o === "second" ? "first" : "second")),
+			inc: () => setSchemeOrder((o) => (o === "second" ? "first" : "second")),
+		},
+		{
+			label: "relax U/turb",
+			value: () => relaxU().toFixed(2),
+			dec: () => setRelaxU((v) => Math.max(0.1, Math.round((v - 0.05) * 100) / 100)),
+			inc: () => setRelaxU((v) => Math.min(0.95, Math.round((v + 0.05) * 100) / 100)),
+		},
+		{
+			label: "relax p",
+			value: () => relaxP().toFixed(2),
+			dec: () => setRelaxP((v) => Math.max(0.05, Math.round((v - 0.05) * 100) / 100)),
+			inc: () => setRelaxP((v) => Math.min(0.9, Math.round((v + 0.05) * 100) / 100)),
+		},
+		{
+			label: "stop residual",
+			value: () => (residual() === 0 ? "case default" : residual().toExponential(0)),
+			dec: () =>
+				setResidual((v) => {
+					const i = RESIDUAL_STEPS.indexOf(v);
+					return RESIDUAL_STEPS[Math.max(0, i - 1)];
+				}),
+			inc: () =>
+				setResidual((v) => {
+					const i = RESIDUAL_STEPS.indexOf(v);
+					return RESIDUAL_STEPS[Math.min(RESIDUAL_STEPS.length - 1, i + 1)];
+				}),
 		},
 	];
 
@@ -335,6 +375,10 @@ export function CfdTab() {
 			freestreamSpeed: speed(),
 			turbulenceModel: turbModel(),
 			turbulenceIntensity: turbIntensity(),
+			turbSchemeOrder: schemeOrder(),
+			relaxU: relaxU(),
+			relaxP: relaxP(),
+			residualTarget: residual() || undefined,
 			airfoil:
 				isNaca0012 || !af?.coordinates
 					? undefined
@@ -407,6 +451,10 @@ export function CfdTab() {
 			freestreamSpeed: speed(),
 			turbulenceModel: turbModel(),
 			turbulenceIntensity: turbIntensity(),
+			turbSchemeOrder: schemeOrder(),
+			relaxU: relaxU(),
+			relaxP: relaxP(),
+			residualTarget: residual() || undefined,
 			airfoil,
 			onPoint: (done, total, alpha, r) =>
 				process.stdout.write(
@@ -761,6 +809,18 @@ export function CfdTab() {
 							{(r: () => FoamResult) => (
 								<box flexDirection="column">
 									<text fg="#00ff88">CL = {r().Cl.toFixed(4)}</text>
+								<Show when={r().yPlus}>
+									<text
+										fg={
+											(r().yPlus?.average ?? 0) > 300 || (r().yPlus?.average ?? 1) < 0.2
+												? "#ffaa00"
+												: "#888888"
+										}
+									>
+										y+ avg {r().yPlus?.average.toFixed(1)} (min {r().yPlus?.min.toFixed(2)}, max{" "}
+										{r().yPlus?.max.toFixed(1)})
+									</text>
+								</Show>
 									<text>CD = {r().Cd.toFixed(4)}</text>
 									<text>CM = {r().Cm.toFixed(4)}</text>
 									<text>L/D = {(r().Cl / r().Cd).toFixed(1)}</text>
