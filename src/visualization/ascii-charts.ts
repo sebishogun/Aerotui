@@ -332,8 +332,12 @@ export function renderCpChart(
 	const pad = " ".repeat(AXIS_W);
 	for (let y = 0; y < height; y++) {
 		let gutter = `${pad} │`;
-		if (y === 0) gutter = `${fmtAxisLabel(-yLow)} ┤`;
-		else if (y === height - 1) gutter = `${fmtAxisLabel(-yHigh)} ┤`;
+		// Row 0 is the TOP of the plot. toDot maps the plotted value v = −Cp with
+		// v = yHigh at dy = 0, so the top label is yHigh and the bottom is yLow —
+		// the old labels printed −yLow/−yHigh, i.e. swapped AND negated, so the
+		// suction peak read "1.30" when the curve actually peaked at 2.30.
+		if (y === 0) gutter = `${fmtAxisLabel(yHigh)} ┤`;
+		else if (y === height - 1) gutter = `${fmtAxisLabel(yLow)} ┤`;
 		else if (y === zeroCharY) gutter = `${fmtAxisLabel(0)} ┼`;
 		lines.push(`${gutter}${brailleLines[y]}│`);
 	}
