@@ -25,6 +25,7 @@ import {
 	sanitizeFilename,
 	writePolarFigures,
 } from "../../visualization/figure-export";
+import { polarToMatplotlibScript, polarToXlsx } from "../../visualization/dataset-export";
 import {
 	closeExport,
 	exportAirfoil,
@@ -41,7 +42,7 @@ import {
 
 /** What gets written. "both" = polar data + figures; "airfoil" = .dat coords. */
 type Content = "both" | "data" | "figures" | "airfoil";
-type DataFormat = "csv" | "json";
+type DataFormat = "csv" | "json" | "xlsx" | "py";
 type FigFormat = "png" | "svg";
 type Field = "content" | "dataFormat" | "figFormat" | "name" | "folder" | "vault";
 
@@ -142,7 +143,9 @@ export function ExportOverlay() {
 			const i = opts.indexOf(content());
 			setContent(opts[(i + dir + opts.length) % opts.length]);
 		} else if (f === "dataFormat") {
-			setDataFormat((p) => (p === "csv" ? "json" : "csv"));
+			setDataFormat((p) =>
+				p === "csv" ? "json" : p === "json" ? "xlsx" : p === "xlsx" ? "py" : "csv",
+			);
 		} else if (f === "figFormat") {
 			setFigFormat((p) => (p === "png" ? "svg" : "png"));
 		} else if (f === "vault" && hasPolar()) {
@@ -154,7 +157,9 @@ export function ExportOverlay() {
 	const plannedFiles = (): string[] => {
 		const base = sanitizeFilename(name());
 		const out: string[] = [];
-		if (includesData() && hasPolar()) out.push(`${base}_polar.${dataFormat()}`);
+		if (includesData() && hasPolar()) out.push(
+				dataFormat() === "py" ? `${base}_figures.py` : `${base}_polar.${dataFormat()}`,
+			);
 		if (includesFigures() && hasPolar()) {
 			for (const id of POLAR_FIGURE_IDS) out.push(`${base}_${id}.${figFormat()}`);
 		}
@@ -173,11 +178,22 @@ export function ExportOverlay() {
 			const p = polar();
 
 			if (includesData() && p) {
-				const data = exportPolar(dataFormat());
-				if (data) {
-					const path = join(dir, `${base}_polar.${dataFormat()}`);
-					await Bun.write(path, data);
+				const fmtName = dataFormat();
+				if (fmtName === "xlsx") {
+					const path = join(dir, `${base}_polar.xlsx`);
+					await Bun.write(path, polarToXlsx(p));
 					written.push(path);
+				} else if (fmtName === "py") {
+					const path = join(dir, `${base}_figures.py`);
+					await Bun.write(path, polarToMatplotlibScript(p));
+					written.push(path);
+				} else {
+					const data = exportPolar(fmtName);
+					if (data) {
+						const path = join(dir, `${base}_polar.${fmtName}`);
+						await Bun.write(path, data);
+						written.push(path);
+					}
 				}
 			}
 			if (includesFigures() && p) {
@@ -342,7 +358,7 @@ export function ExportOverlay() {
 			<box flexDirection="row">
 				<text fg={labelFg("dataFormat")}>{marker("dataFormat")}Data fmt </text>
 				<text fg={valueFg("dataFormat")}>[ {dataFormat().toUpperCase()} ]</text>
-				<text fg="#777777"> .csv / .json (reuses the polar serializer)</text>
+				<text fg="#777777"> .csv / .json / .xlsx (Excel) / .py (matplotlib script)</text>
 			</box>
 
 			{/* Figure format */}

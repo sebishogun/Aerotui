@@ -44,6 +44,7 @@
     "fuse.js": "^7.1.0",
     "sixel": "^0.16.0",
     "solid-js": "^1.9.11",
+    "xlsx": "^0.18.5",
     "zod": "^3.25.76"
   },
   "devDependencies": {

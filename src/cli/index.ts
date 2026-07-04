@@ -406,11 +406,22 @@ Source: ${result.source}${result.analysis_confidence !== undefined ? `\nConfiden
 		);
 		const chars = analyzePolar(polar);
 
-		// Write XFOIL-native .plr when the output path asks for it.
-		if (values.output?.toLowerCase().endsWith(".plr")) {
+		// Extension-routed dataset exports: .plr (XFOIL-native), .xlsx (Excel
+		// workbook), .py (self-contained matplotlib script reproducing the app's
+		// four headline figures).
+		const outLower = values.output?.toLowerCase() ?? "";
+		if (outLower.endsWith(".plr")) {
 			const { formatPolarFile } = await import("../core/polar-file");
-			await Bun.write(values.output, formatPolarFile(polar));
+			await Bun.write(values.output!, formatPolarFile(polar));
 			console.log(`Wrote XFOIL polar → ${values.output}`);
+		} else if (outLower.endsWith(".xlsx")) {
+			const { polarToXlsx } = await import("../visualization/dataset-export");
+			await Bun.write(values.output!, polarToXlsx(polar));
+			console.log(`Wrote Excel workbook → ${values.output}`);
+		} else if (outLower.endsWith(".py")) {
+			const { polarToMatplotlibScript } = await import("../visualization/dataset-export");
+			await Bun.write(values.output!, polarToMatplotlibScript(polar));
+			console.log(`Wrote matplotlib figure script → ${values.output}`);
 		} else if (values.json) {
 			await outputResult(
 				{ airfoil: airfoilName, conditions, polar, characteristics: chars },
