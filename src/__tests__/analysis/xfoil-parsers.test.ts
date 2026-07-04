@@ -61,6 +61,19 @@ describe("parsePolarOutput (golden: real PACC/PLIS sweep)", () => {
 		expect(p.Ncrit).toBe(9); // default when unspecified
 	});
 
+	test("anchored-sweep run order comes back sorted and deduped (the plot-loop bug)", () => {
+		// real PLIS order from the outward anchor: 0..2, then the re-anchored 0, then negatives
+		const rows = [0, 1, 2, 0, -1, -2]
+			.map(
+				(a) =>
+					`   ${a.toFixed(3).padStart(6)}   0.${(50 + a).toFixed(0).padStart(2, "0")}00   0.00600   0.00090  -0.0500   0.5000   0.9000  30.0000 150.0000`,
+			)
+			.join("\n");
+		const out = `   alpha    CL        CD       CDp       CM     Top_Xtr  Bot_Xtr  Top_Itr  Bot_Itr\n  ------ -------- --------- --------- -------- -------- -------- -------- --------\n${rows}\n`;
+		const p = parsePolarOutput(out, 1e6, {});
+		expect(p.points.map((q) => q.alpha)).toEqual([-2, -1, 0, 1, 2]); // sorted, one α=0
+	});
+
 	test("collects failed alphas and reports non-convergence", () => {
 		const out = `${polarSweep}\nVISCAL:  Convergence failed for alpha =  15.000\n`;
 		const p = parsePolarOutput(out, 1e6, {});
