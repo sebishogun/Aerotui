@@ -127,6 +127,22 @@ describe("xfoil live integration", () => {
 	);
 
 	t(
+		"TUI engine selection is honored: engine=xfoil + quick analyze → source xfoil",
+		async () => {
+			// THE user-reported bug: change the engine, press `a`, still NeuralFoil.
+			const store = await import("../../tui/stores/appStore");
+			const { generateNACA4 } = await import("../../core/airfoil");
+			store.setEngine("xfoil");
+			store.selectAirfoil(generateNACA4("2412"));
+			await store.runQuickAnalysis(5);
+			expect(store.state.currentResult?.source).toBe("xfoil");
+			expect(store.state.currentResult?.converged).toBe(true);
+			store.setEngine("auto"); // restore
+		},
+		60000,
+	);
+
+	t(
 		"temp hygiene: wrapper leaves no xfoil_* files behind in tmpdir",
 		async () => {
 			await w.analyze("NACA 0012", { alpha: 2, Re: 5e5 });

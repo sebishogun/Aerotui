@@ -95,7 +95,7 @@ export class AnalysisService {
 		// and only degrades to the pure-TS analytical estimate when it isn't — the
 		// service used to hard-wire the analytical engine regardless.
 		const { analyze: routeAnalyze } = await import("./router");
-		const result = await routeAnalyze(af, { alpha, Re, Mach }, config);
+		const result = await routeAnalyze(af, { alpha, Re, Mach, Ncrit: config.Ncrit }, config);
 
 		// Cache the result
 		this.cache.set(cacheKey, result);

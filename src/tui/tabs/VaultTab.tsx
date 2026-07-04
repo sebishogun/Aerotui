@@ -171,7 +171,11 @@ function PolarBrowserPanel(props: {
 						</box>
 					</Show>
 
-					<scrollbox flexGrow={1} scrollbarOptions={{ visible: true }}>
+					<scrollbox
+					flexGrow={1}
+					scrollbarOptions={{ visible: true }}
+					horizontalScrollbarOptions={{ visible: false }}
+				>
 						<box flexDirection="column">
 							<Index each={visibleSlots()}>
 								{(_slot, slotIndex) => {
@@ -180,10 +184,11 @@ function PolarBrowserPanel(props: {
 									const isSelected = () => globalIdx() === props.selectedIdx;
 									return (
 										<Show when={polar()}>
-											<box flexDirection="column">
+											<box flexDirection="column" maxWidth="100%">
 												<text
 													fg={isSelected() ? "#ffffff" : "#888888"}
 													attributes={isSelected() ? TextAttributes.BOLD : 0}
+													truncate
 												>
 													{isSelected() ? ">" : " "} {polar()!.polar.airfoil.name}
 												</text>

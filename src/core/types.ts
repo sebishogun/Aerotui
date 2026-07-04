@@ -327,6 +327,8 @@ export interface AnalysisConfig {
 	modelSize?: NeuralFoilModelSize;
 	/** Mach number */
 	Mach?: number;
+	/** Transition N-factor (reaches NeuralFoil's n_crit and XFOIL's VPAR N) */
+	Ncrit?: number;
 	/** Maximum iterations (XFOIL) */
 	maxIterations?: number;
 	/** Timeout in milliseconds */

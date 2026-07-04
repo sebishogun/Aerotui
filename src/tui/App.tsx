@@ -43,6 +43,7 @@ import { GuideOverlay } from "./components/GuideOverlay";
 import { LearnOverlay } from "./components/LearnOverlay";
 import { KittyPlotImage } from "./components/KittyPlotImage";
 import { loadSession, persistSession, mergeAnalysisSettings, type TuiSession } from "./session";
+import { loadConfig } from "../config/loader";
 import { createAirfoil } from "../core/airfoil";
 import { Layout } from "./components/Layout";
 import { SettingsOverlay } from "./components/SettingsOverlay";
@@ -1281,7 +1282,15 @@ export function App() {
 		// first run preselects NACA 2412 so a/p work immediately instead of the
 		// analysis keys being dead until something is browsed.
 		void loadSession().then((sess) => {
-			const merged = mergeAnalysisSettings(sess.analysisSettings);
+			// Precedence: built-in defaults < ~/.config/aerotui/config.toml
+			// [analysis] (the user's chosen defaults, incl. default engine) <
+			// session.json (last-used state). Delete session.json to fall back
+			// to your configured defaults.
+			const fileDefaults = loadConfig().analysis ?? {};
+			const merged = mergeAnalysisSettings({
+				...fileDefaults,
+				...(sess.analysisSettings ?? {}),
+			});
 			for (const [k, v] of Object.entries(merged))
 				setAnalysisSetting(k as keyof typeof merged, v as never);
 			if (sess.activeTab) setActiveTab(sess.activeTab);
