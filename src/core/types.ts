@@ -533,6 +533,10 @@ export interface AppState {
 	searchQuery: string;
 	/** Help overlay open */
 	helpOpen: boolean;
+	/** Design snapshot gallery overlay. */
+	designSnapshotsOpen: boolean;
+	/** One-shot channel: gallery hands a restored airfoil to the Design tab. */
+	designRestoreRequest: Airfoil | null;
 	/** Guide (per-panel educational overview) overlay open */
 	guideOpen: boolean;
 	/** Learn (theory + tool manuals reader) overlay open */

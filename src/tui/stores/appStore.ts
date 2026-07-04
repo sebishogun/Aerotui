@@ -103,6 +103,7 @@ const BLOCKING_OVERLAYS: ReadonlyArray<{ scope: string; isOpen: () => boolean }>
 	{ scope: "guide", isOpen: () => state.guideOpen },
 	{ scope: "learn", isOpen: () => state.learnOpen },
 	{ scope: "export", isOpen: () => state.exportOpen },
+	{ scope: "design-snapshots", isOpen: () => state.designSnapshotsOpen },
 ];
 
 /** True when any keyboard-blocking overlay is open (the old guard blob). */
@@ -197,6 +198,8 @@ const initialState: AppState = {
 	searchQuery: "",
 
 	helpOpen: false,
+	designSnapshotsOpen: false,
+	designRestoreRequest: null,
 	guideOpen: false,
 	learnOpen: false,
 	settingsOpen: false,
@@ -565,6 +568,23 @@ export function setVSPModel(model: VSPModel | null): void {
 
 export function setSearchQuery(query: string): void {
 	setState("searchQuery", query);
+}
+
+export function openDesignSnapshots(): void {
+	setState("designSnapshotsOpen", true);
+}
+export function closeDesignSnapshots(): void {
+	setState("designSnapshotsOpen", false);
+}
+/** Gallery → Design tab: restore this airfoil as the modified geometry. */
+export function requestDesignRestore(airfoil: Airfoil): void {
+	setState("designRestoreRequest", structuredClone(unwrap(airfoil)));
+	setState("designSnapshotsOpen", false);
+}
+export function consumeDesignRestore(): Airfoil | null {
+	const a = state.designRestoreRequest;
+	if (a) setState("designRestoreRequest", null);
+	return a;
 }
 
 export function toggleHelp(): void {

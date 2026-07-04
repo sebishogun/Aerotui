@@ -44,6 +44,7 @@ import { LearnOverlay } from "./components/LearnOverlay";
 import { KittyPlotImage } from "./components/KittyPlotImage";
 import { loadSession, persistSession, mergeAnalysisSettings, type TuiSession } from "./session";
 import { loadConfig } from "../config/loader";
+import { SnapshotGallery } from "./components/design/SnapshotGallery";
 import { createAirfoil } from "../core/airfoil";
 import { Layout } from "./components/Layout";
 import { SettingsOverlay } from "./components/SettingsOverlay";
@@ -1709,6 +1710,9 @@ export function App() {
 	const overlay = createMemo(() => {
 		if (state.helpOpen) {
 			return <HelpOverlay />;
+		}
+		if (state.designSnapshotsOpen) {
+			return <SnapshotGallery />;
 		}
 		if (state.guideOpen) {
 			return <GuideOverlay />;
