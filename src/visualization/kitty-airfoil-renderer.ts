@@ -351,7 +351,7 @@ const FONT3x5: Record<string, number[]> = {
 	P: [0b111, 0b101, 0b111, 0b100, 0b100],
 	X: [0b101, 0b101, 0b010, 0b101, 0b101],
 	U: [0b101, 0b101, 0b101, 0b101, 0b111],
-	L: [0b100, 0b100, 0b100, 0b100, 0b111],
+	L: [0b100, 0b100, 0b100, 0b100, 0b111], // distinct from '1' (no top serif)
 	O: [0b111, 0b101, 0b101, 0b101, 0b111],
 	D: [0b110, 0b101, 0b101, 0b101, 0b110],
 	M: [0b101, 0b111, 0b111, 0b101, 0b101],
@@ -375,7 +375,7 @@ const FONT3x5: Record<string, number[]> = {
 	Y: [0b101, 0b101, 0b010, 0b010, 0b010],
 	Z: [0b111, 0b001, 0b010, 0b100, 0b111],
 	p: [0b110, 0b101, 0b110, 0b100, 0b100],
-	l: [0b110, 0b010, 0b010, 0b010, 0b111],
+	l: [0b100, 0b100, 0b100, 0b100, 0b111], // was a '1'-shaped glyph — 'alpha' rendered as 'A1PHA'
 };
 
 /** Draw a short string with the 3x5 font; each font-pixel is `scale` px square. */
@@ -676,7 +676,9 @@ export function renderPlotToBuffer(
 	const hasAirfoil = !!opts.airfoil && opts.airfoil.x.length > 2;
 	const box: PlotBox = {
 		left: Math.round((opts.yTitle ? 20 : 18) * fs),
-		top: Math.round(opts.yTitle ? gh + 6 : height * 0.05),
+		// Two glyph-rows of headroom when a y-title exists — one row collided
+		// with the top tick label ("C_M" printed over "-0.015").
+		top: Math.round(opts.yTitle ? 2 * gh + 8 : height * 0.05),
 		right: Math.round(width - width * 0.03),
 		// With an airfoil, shrink the graph to the top ~62% and leave the bottom
 		// for a full-width airfoil section (graph on top, section underneath).

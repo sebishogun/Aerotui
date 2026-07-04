@@ -92,12 +92,14 @@ export function Layout(props: LayoutProps) {
 
 			{/* Main Content Area */}
 			<box flexDirection="row" flexGrow={1} backgroundColor="#0a0a1a">
-				{/* Left Panel (Browser) - 25% width */}
+				{/* Left Panel (Browser). The Analysis tab is plot-centric: shrink the
+				    browser so the center plot gets the width (user feedback — at
+				    fullscreen 25% left was wasted space). */}
 				<Panel
 					title="Browser"
 					focused={isBrowserFocused()}
 					selected={isBrowserSelected()}
-					widthPercent={25}
+					widthPercent={state.activeTab === "analysis" ? 16 : 25}
 				>
 					{props.leftPanel}
 				</Panel>

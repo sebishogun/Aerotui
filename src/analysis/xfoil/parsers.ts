@@ -150,6 +150,16 @@ export function parsePolarOutput(
 		}
 	}
 
+	// The outward-anchored sweep (0→end, INIT, 0→start) accumulates points in
+	// RUN order and revisits the anchor — so PLIS lists e.g. 0…11, 0, −2…−5.
+	// Plotted as-is that draws a loop stroke back across every chart (verified
+	// against the real binary). Sort by alpha and drop duplicate alphas (first
+	// occurrence wins) so every consumer gets a clean monotonic polar.
+	points.sort((a, b) => a.alpha - b.alpha);
+	for (let i = points.length - 1; i > 0; i--) {
+		if (points[i].alpha === points[i - 1].alpha) points.splice(i, 1);
+	}
+
 	// Calculate expected points from alpha range if provided
 	let totalPoints = points.length + failedAlphas.length;
 	if (alphaRange) {
