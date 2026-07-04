@@ -428,7 +428,7 @@ const COMMANDS: CommandDef[] = [
 				case "e": {
 					const eng = value.toLowerCase();
 					if (!["neuralfoil", "xfoil", "auto", "nf", "xf"].includes(eng)) {
-						setStatusMessage("Engine: neuralfoil|xfoil|auto");
+						setStatusMessage("Engine: auto|neuralfoil|xfoil|analytical");
 						return;
 					}
 					const engineMap: Record<string, EngineType> = {
@@ -437,6 +437,8 @@ const COMMANDS: CommandDef[] = [
 						xfoil: "xfoil",
 						xf: "xfoil",
 						auto: "auto",
+						analytical: "analytical",
+						an: "analytical",
 					};
 					setEngine(engineMap[eng]);
 					setStatusMessage(`Engine = ${engineMap[eng]}`);
