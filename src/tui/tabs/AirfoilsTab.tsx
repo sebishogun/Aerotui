@@ -50,6 +50,7 @@ import {
 	setStatusMessage,
 	isPanelEngaged,
 	state,
+	openFigureStudio,
 } from "../stores/appStore";
 
 // Fixed id for the airfoil preview image: re-transmitting the same id replaces
@@ -542,10 +543,12 @@ function AirfoilPreview() {
 		if (!isPanelEngaged("main")) return;
 
 		switch (key.name) {
-			case "f": {
-				// Shift+F — fullscreen 2×2 figure board of the current polar
-				if (!key.shift) break;
-				setTimeout(() => void showFigureBoard(), 0);
+			case "f":
+			case "F": {
+				// Shift+F — Figure Studio: live-styled 2×2 board + keyboard menu
+				// (key.name is lowercase+shift on most terminals, literal "F" on some)
+				if (key.name === "f" && !key.shift) break;
+				openFigureStudio();
 				break;
 			}
 			case "g": {

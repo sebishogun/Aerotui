@@ -535,6 +535,8 @@ export interface AppState {
 	helpOpen: boolean;
 	/** Design snapshot gallery overlay. */
 	designSnapshotsOpen: boolean;
+	/** Figure Studio overlay (live-styled polar figures). */
+	figureStudioOpen: boolean;
 	/** One-shot channel: gallery hands a restored airfoil to the Design tab. */
 	designRestoreRequest: Airfoil | null;
 	/** Guide (per-panel educational overview) overlay open */
@@ -557,6 +559,8 @@ export interface AppState {
 	statusMessage: string | null;
 	/** Analysis settings */
 	analysisSettings: AnalysisSettings;
+	/** Figure styling (dpi/size/color/labels/limits) for exports + studio. */
+	figureSettings: import("../visualization/figure-settings").FigureSettings;
 	/** Polar display settings */
 	polarDisplaySettings: PolarDisplaySettings;
 	/** Export settings */

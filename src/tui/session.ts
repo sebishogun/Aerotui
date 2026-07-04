@@ -26,6 +26,8 @@ export interface TuiSession {
 	airfoilName?: string;
 	/** Analysis settings as last configured. */
 	analysisSettings?: Partial<AnalysisSettings>;
+	/** Figure styling as last configured (studio edits persist). */
+	figureSettings?: Partial<import("../visualization/figure-settings").FigureSettings>;
 }
 
 const TABS: TabId[] = ["airfoils", "analysis", "design", "vault", "vsp", "git", "chat", "cfd"];
@@ -46,6 +48,10 @@ export function parseSession(json: string): TuiSession {
 			out.activeTab = p.activeTab as TabId;
 		if (typeof p.airfoilName === "string" && p.airfoilName.length > 0 && p.airfoilName.length < 120)
 			out.airfoilName = p.airfoilName;
+		if (p.figureSettings && typeof p.figureSettings === "object")
+			out.figureSettings = p.figureSettings as Partial<
+				import("../visualization/figure-settings").FigureSettings
+			>;
 		if (p.analysisSettings && typeof p.analysisSettings === "object") {
 			const src = p.analysisSettings as Record<string, unknown>;
 			const merged: Record<string, unknown> = {};

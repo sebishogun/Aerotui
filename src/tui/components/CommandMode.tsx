@@ -18,6 +18,7 @@ import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { type EngineType, PANEL_PRESETS, type PanelPreset } from "../../core/types";
 import {
+	openFigureStudio,
 	addPolarToComparison,
 	clearComparisonPolars,
 	cycleDisplayMode,
@@ -891,7 +892,7 @@ const COMMANDS: CommandDef[] = [
 		category: "analysis",
 		action: (_, close) => {
 			close();
-			setStatusMessage("Figure board: focus the Analysis main panel and press Shift+F");
+			openFigureStudio();
 		},
 	},
 	// File

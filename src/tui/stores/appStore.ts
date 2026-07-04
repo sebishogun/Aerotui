@@ -28,6 +28,11 @@ import type {
 	VSPModel,
 } from "../../core/types";
 import { type AnalysisConfig, DEFAULT_ANALYSIS_SETTINGS, PANEL_PRESETS } from "../../core/types";
+import {
+	type FigureSettings,
+	DEFAULT_FIGURE_SETTINGS,
+	mergeFigureSettings,
+} from "../../visualization/figure-settings";
 import { getVaultManager, initVault } from "../../core/vault";
 import type { StoredPolar } from "../../core/workspace";
 import type { RenderMode } from "../../visualization/airfoil-renderer";
@@ -104,6 +109,7 @@ const BLOCKING_OVERLAYS: ReadonlyArray<{ scope: string; isOpen: () => boolean }>
 	{ scope: "learn", isOpen: () => state.learnOpen },
 	{ scope: "export", isOpen: () => state.exportOpen },
 	{ scope: "design-snapshots", isOpen: () => state.designSnapshotsOpen },
+	{ scope: "figure-studio", isOpen: () => state.figureStudioOpen },
 ];
 
 /** True when any keyboard-blocking overlay is open (the old guard blob). */
@@ -199,6 +205,7 @@ const initialState: AppState = {
 
 	helpOpen: false,
 	designSnapshotsOpen: false,
+	figureStudioOpen: false,
 	designRestoreRequest: null,
 	guideOpen: false,
 	learnOpen: false,
@@ -212,6 +219,7 @@ const initialState: AppState = {
 	inputMode: false,
 	numericInputActive: false,
 	analysisSettings: { ...DEFAULT_ANALYSIS_SETTINGS },
+	figureSettings: mergeFigureSettings(DEFAULT_FIGURE_SETTINGS),
 	polarDisplaySettings: {
 		maxPoints: 0, // 0 = show all
 		showConfidence: true,
@@ -568,6 +576,22 @@ export function setVSPModel(model: VSPModel | null): void {
 
 export function setSearchQuery(query: string): void {
 	setState("searchQuery", query);
+}
+
+export function openFigureStudio(): void {
+	setState("figureStudioOpen", true);
+}
+export function closeFigureStudio(): void {
+	setState("figureStudioOpen", false);
+}
+export function setFigureSettings(patch: Partial<FigureSettings>): void {
+	setState("figureSettings", mergeFigureSettings(state.figureSettings, patch));
+}
+export function setPanelStyle(id: string, patch: Record<string, unknown>): void {
+	setState(
+		"figureSettings",
+		mergeFigureSettings(state.figureSettings, { panels: { [id]: patch } }),
+	);
 }
 
 export function openDesignSnapshots(): void {
