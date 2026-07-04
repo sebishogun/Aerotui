@@ -389,7 +389,7 @@ export async function generatePolar(
 		airfoil,
 		Re,
 		Mach: 0,
-		Ncrit: config.modelSize ? 9 : 9,
+		Ncrit: config.Ncrit ?? 9,
 		points,
 		// Reflect the engine that ACTUALLY ran (the points are tagged honestly),
 		// so a NeuralFoil/auto run that degraded to the analytical fallback isn't

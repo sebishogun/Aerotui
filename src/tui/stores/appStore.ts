@@ -27,7 +27,7 @@ import type {
 	TabId,
 	VSPModel,
 } from "../../core/types";
-import { DEFAULT_ANALYSIS_SETTINGS, PANEL_PRESETS } from "../../core/types";
+import { type AnalysisConfig, DEFAULT_ANALYSIS_SETTINGS, PANEL_PRESETS } from "../../core/types";
 import { getVaultManager, initVault } from "../../core/vault";
 import type { StoredPolar } from "../../core/workspace";
 import type { RenderMode } from "../../visualization/airfoil-renderer";
@@ -1133,6 +1133,25 @@ export function reset(): void {
 /**
  * Run quick analysis on selected airfoil using current settings
  */
+/**
+ * The analysis config the TUI's settings ACTUALLY imply — passed to every
+ * service call so the selected engine, Mach, Ncrit and model size are honored.
+ * (The old quick/polar paths passed NO config for anything but explicit XFOIL,
+ * so "analytical"/"neuralfoil" selections silently became auto → NeuralFoil —
+ * the "I changed the engine and a still uses neuralfoil" bug.)
+ */
+export function buildAnalysisConfig(
+	settings: AppState["analysisSettings"],
+): AnalysisConfig {
+	return {
+		engine: settings.engine,
+		Mach: settings.Mach,
+		Ncrit: settings.Ncrit,
+		modelSize: settings.modelSize,
+		viscous: settings.viscous,
+	};
+}
+
 export async function runQuickAnalysis(alpha = 5): Promise<void> {
 	// Guard against concurrent analyses using module-level atomic flag
 	// This prevents race conditions from multiple keyboard handlers
@@ -1260,16 +1279,24 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 				CDp: xResult.CDp,
 			};
 		} else if (!settings.viscous) {
-			// Inviscid mode (thin airfoil theory)
+			// Inviscid mode → the thin-airfoil analytical engine, honestly tagged
+			// by the router (no manual source overwrite).
 			const service = getAnalysisService();
 			result = await service.analyze(airfoil, alpha, settings.Re, {
+				...buildAnalysisConfig(settings),
+				engine: "analytical",
 				viscous: false,
 			});
-			result.source = "analytical";
 		} else {
-			// NeuralFoil (default) - requires Kulfan params (already ensured above)
+			// Selected engine (auto/neuralfoil/analytical) — pass the REAL config
+			// so the choice is honored and Mach/Ncrit/modelSize reach the engine.
 			const service = getAnalysisService();
-			result = await service.analyze(airfoil, alpha, settings.Re);
+			result = await service.analyze(
+				airfoil,
+				alpha,
+				settings.Re,
+				buildAnalysisConfig(settings),
+			);
 		}
 
 		setCurrentResult(result);
@@ -1652,6 +1679,7 @@ export async function runPolarAnalysis(): Promise<void> {
 				},
 				settings.Re,
 				settings.Mach,
+				buildAnalysisConfig(settings),
 			);
 		}
 

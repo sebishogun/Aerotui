@@ -170,6 +170,23 @@ describe("comparison polars", () => {
 	});
 });
 
+describe("buildAnalysisConfig — the engine-honoring bug", () => {
+	test("passes the SELECTED engine plus Mach/Ncrit/modelSize to the service", async () => {
+		const { buildAnalysisConfig } = await import("../../tui/stores/appStore");
+		const cfg = buildAnalysisConfig({
+			...state.analysisSettings,
+			engine: "analytical",
+			Mach: 0.3,
+			Ncrit: 7,
+		});
+		// the old quick/polar paths sent NO config here, so any non-xfoil
+		// selection silently became auto → NeuralFoil
+		expect(cfg.engine).toBe("analytical");
+		expect(cfg.Mach).toBe(0.3);
+		expect(cfg.Ncrit).toBe(7);
+	});
+});
+
 describe("batch selection", () => {
 	test("toggle mode, select and count", () => {
 		toggleBatchMode();

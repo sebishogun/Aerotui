@@ -518,7 +518,11 @@ export function AirfoilBrowser() {
 				</Show>
 
 				{/* Airfoil list */}
-				<scrollbox flexGrow={1} scrollbarOptions={{ visible: true }}>
+				<scrollbox
+					flexGrow={1}
+					scrollbarOptions={{ visible: true }}
+					horizontalScrollbarOptions={{ visible: false }}
+				>
 					<box flexDirection="column">
 						<Index each={visibleSlots()}>
 							{(_, slotIndex) => (
