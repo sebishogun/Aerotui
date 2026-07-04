@@ -2168,6 +2168,15 @@ export function DesignTab() {
 				mod ? service.analyze(mod, alpha, state.analysisSettings.Re, cfg) : undefined,
 			]);
 			setDesignAnalysis({ alpha, base: baseR, mod: modR, running: false });
+			// Auto-version: every analysis of a modified geometry becomes a git
+			// snapshot (the carousel then flips through the design's history).
+			if (mod && modR) {
+				try {
+					saveSnapshot(mod, { result: modR, note: "auto @ analyze" });
+				} catch {
+					/* snapshot store unavailable — analysis result still shown */
+				}
+			}
 			const r = modR ?? baseR;
 			if (r)
 				setStatusMessage(

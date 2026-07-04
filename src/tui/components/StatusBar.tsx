@@ -183,15 +183,17 @@ export function StatusBar(props: StatusBarProps) {
 			</box>
 
 			{/* Engine chip: configured engine → the SOURCE that actually answered.
-			    The source tag is the honesty signal (auto can be real NeuralFoil,
-			    the analytical estimate, or XFOIL) — keep it visible at all times. */}
-			<box paddingLeft={1}>
-				<text fg="#556">⚙ {state.analysisSettings.engine}</text>
-				<Show when={state.currentResult?.source}>
-					<text fg={state.currentResult?.source === "analytical" ? "#ffaa00" : "#22dd77"}>
-						{" "}→ {state.currentResult?.source}
-					</text>
-				</Show>
+			    ONE text node with truncate + flexShrink=0 — two adjacent <text>
+			    siblings overlapped when the row ran out of width, rendering as
+			    "⚙→xxfoil" garble (the classic flexbox-overlap artifact). */}
+			<box paddingLeft={1} flexShrink={0}>
+				<text
+					fg={state.currentResult?.source === "analytical" ? "#ffaa00" : "#22dd77"}
+					truncate
+				>
+					⚙ {state.analysisSettings.engine}
+					{state.currentResult?.source ? `→${state.currentResult.source}` : ""}
+				</text>
 			</box>
 
 			{/* Spacer */}

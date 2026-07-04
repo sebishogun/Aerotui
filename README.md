@@ -22,17 +22,47 @@ AeroTUI is a lazygit-style terminal application for airfoil analysis and design,
 
 ### Key Capabilities
 
-- **7 tabs**: Airfoils, Analysis, Design, Vault, VSP, Git, Chat
+- **8 tabs**: Airfoils, Analysis, Design, VSP, CFD, Vault, Chat, Git
 - **1,500+ airfoils** from the UIUC database, searchable with fuzzy matching
-- **GDES-like design tools**: thickness/camber scaling, flap deflection, TE gap, leading edge radius, blending
-- **Kitty and Sixel graphics**: real-time airfoil preview rendered via terminal graphics protocols
-- **Polar vault**: save, compare, and export analysis results (JSON, CSV, XFOIL format)
-- **31 MCP tools**: full AI agent integration via Model Context Protocol
+- **It remembers**: reopen the app and you're back on your last tab, airfoil,
+  engine and settings; first run preselects NACA 2412 so `a`/`p` work
+  immediately. The status bar always shows *which engine actually answered*
+  (`⚙ auto→neuralfoil`, amber when the analytical fallback stepped in).
+- **Everything exports in one keystroke**: `:export xlsx` (Excel workbook),
+  `:export py` (a matplotlib script that reproduces the plots as drawn),
+  `:export all` (dat + csv + xlsx + py + png figures). CLI too:
+  `aerotui polar "NACA 2412" -e xfoil -o polar.xlsx`.
+- **Figure Studio** (`Shift+F`): style the four headline plots with the
+  keyboard — colors, labels, axis limits, dpi — watch the board update live
+  in the terminal, then export exactly what you see.
+- **Design with history**: GDES-like tools (thickness/camber scaling, flap,
+  TE gap, LE radius, blending); `a` analyzes baseline-vs-modified in place
+  (L/D before → after), and every analysis auto-commits a git-versioned
+  snapshot — flip through your design history in a carousel (`V`), restore
+  any state with Enter.
+- **Real CFD in the terminal**: steady RANS via a detected OpenFOAM install —
+  turbulence model, scheme order, relaxation, residual-based early stop, all
+  from the keyboard; wall-y⁺ report after every solve; flow fields render IN
+  the terminal (surface + volume views, glyphs, streamlines).
+- **FEA**: build ribs/spars/skin on the session wing, mesh and solve with
+  CalculiX, von Mises + tip deflection + safety factor — without leaving the
+  terminal.
+- **Kitty and Sixel graphics**: plots, flow fields, 3D wireframes and figure
+  previews rendered natively in the terminal, responsive to resize.
+- **Polar vault**: save, compare, and export analysis results (JSON, CSV,
+  XFOIL `.plr` interop with XFLR5/pyXFOIL).
+- **39 MCP tools**: full AI agent integration via Model Context Protocol
 - **AI chat tab**: direct LLM conversation with Claude/OpenCode integration
-- **Vim-style UX**: `j/k` navigation, `/` search, `Ctrl+F` global finder, `:` command palette, `?` help, `Tab` to switch panels
-- **CLI mode**: headless analysis without TUI (`aerotui analyze naca2412 --alpha 5 --Re 1e6`)
+- **Vim-style UX**: `j/k` navigation, `/` search, `:` command mode with live
+  preview, `?` help, three-state panel focus (Enter locks a panel, Esc frees)
+- **CLI mode**: headless analysis without the TUI
+  (`aerotui analyze "NACA 2412" -a 5 -r 1e6 --json`)
 - **Standalone binary**: single-file compiled binary via `bun build --compile`
-- **Built-in Learn course** (`Shift+L`): a free, in-app aerodynamics curriculum + tool manuals — searchable, with rendered equations, kitty/sixel diagrams, worked problems and personal notes (see below)
+- **Built-in Learn course** (`Shift+L` or `:learn`): want to go deep into how
+  the tools actually work? A free in-app aerodynamics curriculum — 21 modules
+  from the math foundations through boundary layers, compressibility and CFD
+  theory to the tool manuals — with typeset equations, kitty/sixel diagrams,
+  worked problems, reading progress and exportable personal notes (see below)
 
 ## Learn — a free aerodynamics course, built into the app
 

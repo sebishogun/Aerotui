@@ -109,8 +109,8 @@ export function SnapshotGallery() {
 					</text>
 					<box flexGrow={1} />
 					<text fg="#556">
-						{snaps().length === 0 ? "" : `${sel() + 1}/${snaps().length} · `}h/l browse · Enter
-						restore · d delete · Esc close
+						{snaps().length === 0 ? "" : `${sel() + 1}/${snaps().length} · `}h/l flip history
+						(auto-commit on analyze) · Enter restore · d delete · Esc
 					</text>
 				</box>
 				<box height={1} />

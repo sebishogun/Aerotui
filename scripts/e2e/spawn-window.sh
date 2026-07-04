@@ -5,7 +5,7 @@
 # viewer (closed on exit). Run only when away.
 set -uo pipefail
 PROJ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-WS=4; CLASS="aerotui-spawnwin"; SOCK="unix:/tmp/${CLASS}.sock"
+WS=9; CLASS="aerotui-spawnwin"; SOCK="unix:/tmp/${CLASS}.sock"
 RC=(kitten @ --to "$SOCK"); OUT="$PROJ/scripts/e2e/out/spawn-window"; mkdir -p "$OUT"
 PLOTS="${AEROTUI_HOME:-$HOME/.aerotui}/plots"
 ORIG_WS="$(hyprctl activeworkspace -j | jq -r '.id')"

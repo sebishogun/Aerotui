@@ -6,7 +6,7 @@
 # Hijacks Hyprland ws4 (self-cleaning).
 set -uo pipefail
 PROJ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-WS=4; CLASS="aerotui-mouse"; SOCK="unix:/tmp/${CLASS}.sock"
+WS=9; CLASS="aerotui-mouse"; SOCK="unix:/tmp/${CLASS}.sock"
 RC=(kitten @ --to "$SOCK"); OUT="$PROJ/scripts/e2e/out/mouse"; mkdir -p "$OUT"
 CASE="$HOME/.local/share/aerotui/openfoam/run"
 ORIG_WS="$(hyprctl activeworkspace -j | jq -r '.id')"
