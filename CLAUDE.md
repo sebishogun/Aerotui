@@ -117,6 +117,20 @@ src/
 | `c` | Fetch Cp distribution |
 | `g` | Fullscreen graphics preview (Kitty/Sixel) |
 
+### Figure Studio (Shift+F / :figures)
+
+Style the four headline polar figures with the keyboard and watch the 2×2
+board update LIVE in the terminal (kitty/sixel), then export exactly what you
+see. `j/k` picks a field, `h/l` adjusts (line color, markers, grid, export
+dpi, figure size, per-panel axis limits with 5%-of-span steps), `Enter` opens
+an inline editor for text fields (suptitle template with `{name} {re} {source}
+{points}` placeholders, per-panel title/x/y labels), `e` exports png + a
+matplotlib script with the current styling, `r` resets, `Esc` closes.
+Styling persists in the session; permanent defaults go in
+`~/.config/aerotui/config.toml` under `[figures]` (see the sample template),
+resolved defaults < config < session. The same settings drive `:export
+png/svg/py`, so the exported figures always match the studio preview.
+
 ### BL Analysis Panel
 When BL data is available (via `Shift+B`), the Results panel shows:
 - **H meter**: Shape factor visualization (color-coded: green=laminar, yellow=transitional, red=separated)
@@ -171,6 +185,7 @@ Vim-style command mode for advanced operations.
 | `:smooth [strength] [iters]` | `:smoo` | Smooth airfoil surface (GDES SMOO; de-noise) → new library airfoil |
 | `:hmom [hinge] [α]` | `:hinge` | Flap hinge moment Ch (real viscous XFOIL FMOM) |
 | `:export [fmt] [dir]` | `:w`, `:exp` | Export dialog; or direct: `:export xlsx`, `:export py ~/plots`, `:export all` (csv/json/xlsx/py/plr/dat/png/svg/all) |
+| `:figures` | `:fig`, `:plots` | Open the Figure Studio (also `Shift+F` on the Airfoils/Analysis tabs) |
 | `:settings` | `:config` | Open settings panel |
 | `:help` | `:h`, `:?` | Show help overlay |
 | `:learn` | `:theory`, `:manual`, `:docs` | Open the Learn reader (aerospace theory + tool manuals); also `Shift+L` |

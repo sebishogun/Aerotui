@@ -45,6 +45,7 @@ import { KittyPlotImage } from "./components/KittyPlotImage";
 import { loadSession, persistSession, mergeAnalysisSettings, type TuiSession } from "./session";
 import { loadConfig } from "../config/loader";
 import { SnapshotGallery } from "./components/design/SnapshotGallery";
+import { FigureStudio } from "./components/FigureStudio";
 import { createAirfoil } from "../core/airfoil";
 import { Layout } from "./components/Layout";
 import { SettingsOverlay } from "./components/SettingsOverlay";
@@ -83,6 +84,7 @@ import {
 	runPolarAnalysis,
 	runQuickAnalysis,
 	selectAirfoil,
+	setFigureSettings,
 	setActiveTab,
 	setAlphaRange,
 	setAnalysisSetting,
@@ -100,6 +102,7 @@ import {
 	toggleGuide,
 	openLearn,
 	toggleShowAllPoints,
+	openFigureStudio,
 } from "./stores/appStore";
 import { AirfoilsTab } from "./tabs/AirfoilsTab";
 
@@ -795,6 +798,12 @@ function AnalysisTab() {
 			if (n > 1) setPlotIdx((plotIdx() + (key.sequence === "." ? 1 : -1) + n) % n);
 			return;
 		}
+
+		// Shift+F — Figure Studio: live-styled 2×2 figure board + keyboard menu.
+		if ((key.name === "f" && key.shift) || key.name === "F") {
+			openFigureStudio();
+			return;
+		}
 		// Pop the active plot to its own window.
 		if (key.name === "w") {
 			const spec = activePlot();
@@ -1258,6 +1267,7 @@ export function App() {
 			activeTab: state.activeTab,
 			airfoilName: state.selectedAirfoil?.name,
 			analysisSettings: { ...state.analysisSettings },
+			figureSettings: JSON.parse(JSON.stringify(state.figureSettings)),
 		};
 		if (!sessionLoaded()) return;
 		if (sessionPersistTimer) clearTimeout(sessionPersistTimer);
@@ -1287,13 +1297,16 @@ export function App() {
 			// [analysis] (the user's chosen defaults, incl. default engine) <
 			// session.json (last-used state). Delete session.json to fall back
 			// to your configured defaults.
-			const fileDefaults = loadConfig().analysis ?? {};
+			const cfg = loadConfig();
+			const fileDefaults = cfg.analysis ?? {};
+			if (cfg.figures) setFigureSettings(cfg.figures);
 			const merged = mergeAnalysisSettings({
 				...fileDefaults,
 				...(sess.analysisSettings ?? {}),
 			});
 			for (const [k, v] of Object.entries(merged))
 				setAnalysisSetting(k as keyof typeof merged, v as never);
+			if (sess.figureSettings) setFigureSettings(sess.figureSettings);
 			if (sess.activeTab) setActiveTab(sess.activeTab);
 			if (sess.airfoilName && !state.selectedAirfoil) {
 				try {
@@ -1713,6 +1726,9 @@ export function App() {
 		}
 		if (state.designSnapshotsOpen) {
 			return <SnapshotGallery />;
+		}
+		if (state.figureStudioOpen) {
+			return <FigureStudio />;
 		}
 		if (state.guideOpen) {
 			return <GuideOverlay />;

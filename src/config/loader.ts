@@ -62,6 +62,8 @@ export interface AIConfig {
 }
 
 export interface AeroTUIConfig {
+	/** Figure styling defaults ([figures] — dpi, size, color, per-panel labels). */
+	figures?: Partial<import("../visualization/figure-settings").FigureSettings>;
 	theme?: ThemeConfig;
 	keybindings?: Partial<KeyBindingsConfig>;
 	analysis?: Partial<AnalysisDefaults>;
@@ -159,6 +161,21 @@ alphaStep = 0.5
 # Default engine: "auto", "neuralfoil", "xfoil"
 engine = "auto"
 
+[figures]
+# Figure styling defaults (all optional; live-editable in the Figure Studio,
+# Shift+F on the Analysis tab). Session edits override these.
+# dpi = 200
+# width = 11
+# height = 8
+# color = "#1f77b4"
+# markers = true
+# grid = true
+# suptitle = "{name} — Re {re} ({source})"
+# [figures.panels.cl-alpha]
+# title = "Lift curve"
+# ylabel = "C_L"
+# ylim = [0.0, 1.8]
+
 # [keybindings]
 # Customize keybindings (advanced)
 # Format: action = [{ key = "q" }, { key = "c", ctrl = true }]
@@ -206,6 +223,7 @@ export function loadConfig(): AeroTUIConfig {
 			},
 			keybindings: { ...DEFAULT_KEYBINDINGS, ...parsed.keybindings },
 			analysis: { ...DEFAULT_ANALYSIS, ...parsed.analysis },
+			figures: parsed.figures,
 		};
 
 		_configLoaded = true;

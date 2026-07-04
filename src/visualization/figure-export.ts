@@ -13,6 +13,11 @@ import {
 } from "./kitty-airfoil-renderer";
 import { encodePng } from "./png-encoder";
 import { type PlotSpec, polarSpecs, reLabel } from "./plot-adapters";
+import {
+	type FigureSettings,
+	DEFAULT_FIGURE_SETTINGS,
+	applyPanelStyle,
+} from "./figure-settings";
 
 /** Figure file format the overlay can write. */
 export type FigureFormat = "png" | "svg";
@@ -321,9 +326,14 @@ export async function writePolarFigures(
 	baseName: string,
 	dir: string,
 	format: FigureFormat,
+	settings: FigureSettings = DEFAULT_FIGURE_SETTINGS,
 ): Promise<string[]> {
 	const paths: string[] = [];
-	for (const spec of polarFigureSpecs(polar)) {
+	for (const raw of polarFigureSpecs(polar)) {
+		const spec = {
+			...applyPanelStyle(raw, settings),
+			series: raw.series.map((se) => ({ ...se, color: settings.color })),
+		};
 		const fig = renderFigure(spec, format);
 		const path = join(dir, `${baseName}_${spec.id}.${fig.ext}`);
 		await Bun.write(path, fig.data);

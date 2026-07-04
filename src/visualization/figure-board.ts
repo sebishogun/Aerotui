@@ -10,6 +10,11 @@
 
 import type { Polar } from "../core/types";
 import { polarFigureSpecs } from "./figure-export";
+import {
+	type FigureSettings,
+	DEFAULT_FIGURE_SETTINGS,
+	applyPanelStyle,
+} from "./figure-settings";
 import { PixelBuffer, drawText, renderPlotToBuffer } from "./kitty-airfoil-renderer";
 
 export interface FigureBoard {
@@ -19,8 +24,19 @@ export interface FigureBoard {
 }
 
 /** Compose the four headline plots into a 2×2 board with per-cell titles. */
-export function renderFigureBoard(polar: Polar, width = 1500, height = 1050): FigureBoard {
-	const specs = polarFigureSpecs(polar).slice(0, 4);
+export function renderFigureBoard(
+	polar: Polar,
+	width = 1500,
+	height = 1050,
+	settings: FigureSettings = DEFAULT_FIGURE_SETTINGS,
+): FigureBoard {
+	const specs = polarFigureSpecs(polar)
+		.slice(0, 4)
+		.map((sp) => applyPanelStyle(sp, settings))
+		.map((sp) => ({
+			...sp,
+			series: sp.series.map((se) => ({ ...se, color: settings.color })),
+		}));
 	const gap = 8;
 	const titleH = 22;
 	const cellW = Math.floor((width - gap) / 2);
