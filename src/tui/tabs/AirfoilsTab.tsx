@@ -336,6 +336,45 @@ function AirfoilPreview() {
 	// This is the only reliable way since graphics are cleared by design
 	// when entering alternate screen mode (which all TUI frameworks use).
 
+	// Fullscreen FIGURE BOARD — the four headline polar plots as one 2×2 image
+	// (the on-screen twin of the exported figures). Same suspend/print/resume
+	// pattern as showFullscreenGraphics.
+	const showFigureBoard = async () => {
+		const polar = state.currentPolar;
+		const protocol = getProtocol();
+		if (!polar || polar.points.length === 0) {
+			setStatusMessage("No polar yet — press p first, then F for the figures");
+			return;
+		}
+		if (protocol !== "kitty" && protocol !== "sixel") {
+			setStatusMessage("Figure board needs kitty or sixel graphics");
+			return;
+		}
+		const { renderFigureBoard } = await import("../../visualization/figure-board");
+		const cols = process.stdout.columns ?? 120;
+		const rows = process.stdout.rows ?? 35;
+		// ~8×16 px per cell; leave margin rows for the header/footer text
+		const board = renderFigureBoard(polar, Math.min(1800, cols * 8), Math.min(1400, (rows - 5) * 16));
+		const img = rgbaToPositionedGraphics(board, protocol, 3, 1, { imageId: 77 });
+
+		renderer.suspend();
+		process.stdout.write("\x1b[2J\x1b[H");
+		process.stdout.write(
+			`\x1b[1;36m${polar.airfoil.name} — Re ${polar.Re.toExponential(1)} · ${polar.points.length} pts · ${polar.source}\x1b[0m\n`,
+		);
+		process.stdout.write(img);
+		process.stdout.write(`\x1b[${rows};1H\x1b[90mPress any key to return to AeroTUI…\x1b[0m`);
+		await new Promise<void>((resolve) => {
+			process.stdin.setRawMode?.(true);
+			process.stdin.once("data", () => {
+				process.stdin.setRawMode?.(false);
+				resolve();
+			});
+		});
+		if (protocol === "kitty") process.stdout.write(deleteKittyImage(77));
+		renderer.resume();
+	};
+
 	const showFullscreenGraphics = async () => {
 		const a = airfoil();
 		const protocol = getProtocol();
@@ -503,6 +542,12 @@ function AirfoilPreview() {
 		if (!isPanelEngaged("main")) return;
 
 		switch (key.name) {
+			case "f": {
+				// Shift+F — fullscreen 2×2 figure board of the current polar
+				if (!key.shift) break;
+				setTimeout(() => void showFigureBoard(), 0);
+				break;
+			}
 			case "g": {
 				// Fullscreen graphics preview (Kitty or Sixel)
 				// IMPORTANT: Use setTimeout to defer async call outside the keyboard handler

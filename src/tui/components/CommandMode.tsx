@@ -883,6 +883,17 @@ const COMMANDS: CommandDef[] = [
 		},
 	},
 
+	{
+		name: "figures",
+		aliases: ["fig", "plots"],
+		description: "Fullscreen 2×2 figure board of the current polar (also Shift+F)",
+		usage: ":figures",
+		category: "analysis",
+		action: (_, close) => {
+			close();
+			setStatusMessage("Figure board: focus the Analysis main panel and press Shift+F");
+		},
+	},
 	// File
 	{
 		name: "export",
