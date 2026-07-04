@@ -15,6 +15,9 @@
 
 import { TextAttributes } from "@opentui/core";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
+import { saveSnapshot } from "../design-snapshots";
+import { buildAnalysisConfig, consumeDesignRestore, openDesignSnapshots } from "../stores/appStore";
+import { getAnalysisService } from "../../analysis";
 import { logError } from "../logger";
 import { useRenderer } from "@opentui/solid";
 import {
@@ -43,7 +46,7 @@ import {
 	computeGeometryProperties,
 	extractThicknessCamber,
 } from "../../core/geometry";
-import type {
+import type { AeroResult,
 	Airfoil,
 	AirfoilCoordinates,
 	InverseDesignResult,
@@ -115,6 +118,9 @@ import {
 
 function DesignToolsPanel(props: {
 	mode: DesignMode;
+	onAnalyzeInPlace: () => Promise<void> | void;
+	onOpenInAnalysis: () => void;
+	onSaveSnapshot: () => void;
 	selectedSlider: number;
 	setSelectedSlider: (idx: number) => void;
 	values: Map<string, number>;
@@ -186,6 +192,25 @@ function DesignToolsPanel(props: {
 		// focus (not only the GDES/browser panel) — same shortcuts as the slider
 		// list, only from the base "modify" mode and when not mid-edit.
 		if (!props.editing && props.mode === "modify") {
+			// Analysis + snapshots work from anywhere in the tab (the old `a`
+			// only responded with the results panel Enter-locked — the "a does
+			// nothing" bug).
+			if (key.name === "a" && !key.shift) {
+				void props.onAnalyzeInPlace();
+				return;
+			}
+			if (key.name === "a" && key.shift) {
+				props.onOpenInAnalysis();
+				return;
+			}
+			if (key.name === "s" && key.shift) {
+				props.onSaveSnapshot();
+				return;
+			}
+			if (key.name === "v" && key.shift) {
+				openDesignSnapshots();
+				return;
+			}
 			switch (key.name) {
 				case "n":
 					props.onModeChange("naca");
@@ -1316,6 +1341,12 @@ function DesignPreviewPanel(props: {
 // =============================================================================
 
 function DesignActionsPanel(props: {
+	designAnalysis: {
+		alpha: number;
+		base?: AeroResult;
+		mod?: AeroResult;
+		running: boolean;
+	} | null;
 	originalAirfoil: Airfoil | null;
 	modifiedAirfoil: Airfoil | null;
 	pendingChanges: boolean;
@@ -1359,6 +1390,47 @@ function DesignActionsPanel(props: {
 				{props.mode === "compare" ? "Compare Info" : "Actions"}
 			</text>
 			<box height={1} />
+
+			{/* In-place analysis: baseline vs modified — the visible answer to
+			    "did my modification help?" (press a anywhere in the tab). */}
+			<Show when={props.mode !== "compare" && props.designAnalysis}>
+				<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
+					Analysis @ α={props.designAnalysis?.alpha}°
+				</text>
+				<Show
+					when={!props.designAnalysis?.running}
+					fallback={<text fg="#ffaa00">⏳ running…</text>}
+				>
+					<Show when={props.designAnalysis?.base}>
+						<text fg="#8a94a4">
+							base CL {props.designAnalysis?.base?.CL.toFixed(3)} · CD{" "}
+							{props.designAnalysis?.base?.CD.toFixed(4)}
+						</text>
+					</Show>
+					<Show when={props.designAnalysis?.mod}>
+						<text fg="#00ff88">
+							mod  CL {props.designAnalysis?.mod?.CL.toFixed(3)} · CD{" "}
+							{props.designAnalysis?.mod?.CD.toFixed(4)}
+						</text>
+					</Show>
+					<Show when={props.designAnalysis?.base && props.designAnalysis?.mod}>
+						<text
+							fg={
+								(props.designAnalysis?.mod?.CL ?? 0) / (props.designAnalysis?.mod?.CD ?? 1) >=
+								(props.designAnalysis?.base?.CL ?? 0) / (props.designAnalysis?.base?.CD ?? 1)
+									? "#00ff88"
+									: "#ff8866"
+							}
+						>
+							L/D {((props.designAnalysis?.base?.CL ?? 0) / (props.designAnalysis?.base?.CD ?? 1)).toFixed(1)}
+							{" → "}
+							{((props.designAnalysis?.mod?.CL ?? 0) / (props.designAnalysis?.mod?.CD ?? 1)).toFixed(1)}
+						</text>
+					</Show>
+					<text fg="#556">{props.designAnalysis?.mod?.source ?? ""}</text>
+				</Show>
+				<box height={1} />
+			</Show>
 
 			{/* Compare mode - show detailed airfoil info */}
 			<Show when={props.mode === "compare"}>
@@ -2069,6 +2141,67 @@ export function DesignTab() {
 		}
 	};
 
+	// In-place analysis of the CURRENT modified geometry vs the baseline —
+	// the visible answer to "did my modification help?" without leaving the
+	// Design tab. Uses the configured engine (buildAnalysisConfig) at α = 5°.
+	const [designAnalysis, setDesignAnalysis] = createSignal<{
+		alpha: number;
+		base?: AeroResult;
+		mod?: AeroResult;
+		running: boolean;
+	} | null>(null);
+
+	const handleAnalyzeInPlace = async () => {
+		const mod = modifiedAirfoil() || nacaPreview();
+		const base = originalAirfoil();
+		if (!mod && !base) {
+			setStatusMessage("Nothing to analyze — select an airfoil first");
+			return;
+		}
+		const alpha = 5;
+		setDesignAnalysis({ alpha, running: true });
+		try {
+			const service = getAnalysisService();
+			const cfg = buildAnalysisConfig(state.analysisSettings);
+			const [baseR, modR] = await Promise.all([
+				base ? service.analyze(base, alpha, state.analysisSettings.Re, cfg) : undefined,
+				mod ? service.analyze(mod, alpha, state.analysisSettings.Re, cfg) : undefined,
+			]);
+			setDesignAnalysis({ alpha, base: baseR, mod: modR, running: false });
+			const r = modR ?? baseR;
+			if (r)
+				setStatusMessage(
+					`Design analysis (${r.source}): CL=${r.CL.toFixed(3)} CD=${r.CD.toFixed(4)} @ α=${alpha}°`,
+				);
+		} catch (e) {
+			setDesignAnalysis(null);
+			setStatusMessage(`Design analysis failed: ${e instanceof Error ? e.message : e}`);
+		}
+	};
+
+	const handleSaveSnapshot = () => {
+		const mod = modifiedAirfoil() || nacaPreview() || originalAirfoil();
+		if (!mod) {
+			setStatusMessage("Nothing to snapshot — select an airfoil first");
+			return;
+		}
+		const snap = saveSnapshot(mod, {
+			result: designAnalysis()?.mod,
+			note: pendingChanges() ? "modified geometry" : "unmodified",
+		});
+		setStatusMessage(`Snapshot saved: ${snap.name} (V to browse — git-versioned)`);
+	};
+
+	// Gallery → Design: consume a restore request (one-shot channel).
+	createEffect(() => {
+		void state.designRestoreRequest;
+		const restored = consumeDesignRestore();
+		if (restored) {
+			setModifiedAirfoil(restored);
+			setDesignAnalysis(null);
+		}
+	});
+
 	const handleAnalyze = () => {
 		const mod = modifiedAirfoil() || nacaPreview() || originalAirfoil();
 		if (mod) {
@@ -2219,6 +2352,9 @@ export function DesignTab() {
 			) : (
 				<DesignToolsPanel
 					mode={mode()}
+					onAnalyzeInPlace={handleAnalyzeInPlace}
+					onOpenInAnalysis={handleAnalyze}
+					onSaveSnapshot={handleSaveSnapshot}
 					selectedSlider={selectedSlider()}
 					setSelectedSlider={setSelectedSlider}
 					values={sliderValues()}
@@ -2291,6 +2427,7 @@ export function DesignTab() {
 				editing={editing()}
 				onSave={handleSave}
 				onAnalyze={handleAnalyze}
+				designAnalysis={designAnalysis()}
 				onDiscard={handleDiscard}
 				// Compare mode props
 				compareAirfoilA={compareAirfoilFullA() || compareAirfoil1()}

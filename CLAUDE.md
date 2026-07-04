@@ -244,6 +244,14 @@ to Re/Mach automatically via `polar.sweepVar`). Points capped at 12 (`MAX_SWEEP_
 | LERA | leading_edge_radius | 0% - 1% |
 | Rotation | rotation | -20° to +20° |
 
+### Analyze & snapshots (modify mode)
+| Key | Action |
+|-----|--------|
+| `a` | Analyze IN PLACE: baseline vs modified at α=5° with the configured engine — results show in the Actions panel (L/D before → after) |
+| `A` | Open the modified airfoil in the Analysis tab |
+| `S` | Save a snapshot (geometry + analysis) — git-versioned in ~/.aerotui/design-snapshots (AEROTUI_SNAPSHOT_DIR overrides) |
+| `V` | Snapshot gallery overlay: horizontally scrollable cards, h/l browse, Enter restores the geometry, d deletes (git history keeps it recoverable) |
+
 ### Inverse Design (MDES/QDES)
 XFOIL-style inverse design to modify airfoil geometry based on target Cp distribution.
 
