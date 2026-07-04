@@ -94,7 +94,7 @@ const DEFAULT_ANALYSIS: AnalysisDefaults = {
 	Ncrit: 9,
 	alphaMin: -5,
 	alphaMax: 15,
-	alphaStep: 1,
+	alphaStep: 0.5,
 	engine: "auto",
 };
 
@@ -154,7 +154,7 @@ Ncrit = 9
 # Default alpha range for polars
 alphaMin = -5
 alphaMax = 15
-alphaStep = 1
+alphaStep = 0.5
 
 # Default engine: "auto", "neuralfoil", "xfoil"
 engine = "auto"

@@ -887,13 +887,32 @@ const COMMANDS: CommandDef[] = [
 	{
 		name: "export",
 		aliases: ["exp"],
-		description: "Open export dialog",
-		usage: ":export",
+		description: "Export dialog, or direct: :export <csv|json|xlsx|py|plr|dat|png|svg|all> [path]",
+		usage: ":export [format] [path]",
 		category: "file",
-		action: (_, close) => {
+		action: (args, close) => {
 			if (!state.selectedAirfoil) {
 				setStatusMessage("No airfoil selected");
 				close();
+				return;
+			}
+			// Direct one-shot export: `:export xlsx`, `:export py ~/plots`, `:export all`
+			const fmt = args[0]?.toLowerCase();
+			if (fmt) {
+				close();
+				void (async () => {
+					try {
+						const { exportDirect } = await import("../export-direct");
+						const written = await exportDirect(fmt, args[1]);
+						setStatusMessage(
+							written.length
+								? `Exported: ${written.join(", ")}`
+								: "Nothing to export for that format (need a polar? run :polar first)",
+						);
+					} catch (e) {
+						setStatusMessage(`Export failed: ${e instanceof Error ? e.message : e}`);
+					}
+				})();
 				return;
 			}
 			close();

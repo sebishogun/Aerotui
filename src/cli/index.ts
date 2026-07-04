@@ -395,7 +395,7 @@ Source: ${result.source}${result.analysis_confidence !== undefined ? `\nConfiden
 		const alphaRange = {
 			start: parseNumber(values["alpha-start"], -5),
 			end: parseNumber(values["alpha-end"], 15),
-			step: parseNumber(values["alpha-step"], 1),
+			step: parseNumber(values["alpha-step"], 0.5),
 		};
 
 		const polar = await generatePolar(
@@ -1704,7 +1704,7 @@ Environment:
 		const alphaRange = {
 			start: parseNumber(values["alpha-start"], -5),
 			end: parseNumber(values["alpha-end"], 15),
-			step: parseNumber(values["alpha-step"], 1),
+			step: parseNumber(values["alpha-step"], 0.5),
 		};
 
 		for (const name of airfoilArgs) {
