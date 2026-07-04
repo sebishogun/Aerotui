@@ -2,6 +2,7 @@
  * CFD control helpers — the inlet-turbulence model behind the turbulence-intensity
  * knob (k = 1.5(I·U)², ω = √k/(Cμ^¼·L)).
  */
+import { parseYPlusLine } from "../../integrations/openfoam/service";
 import { describe, expect, it } from "bun:test";
 import { inletTurbulence } from "../../integrations/openfoam/service";
 
@@ -25,5 +26,19 @@ describe("inletTurbulence", () => {
 		const { k, omega } = inletTurbulence(1, 0.1);
 		expect(k).toBeGreaterThan(0);
 		expect(omega).toBeGreaterThan(0);
+	});
+});
+
+describe("parseYPlusLine (CFD numerics round)", () => {
+	it("parses foamPostProcess's report line", () => {
+		expect(parseYPlusLine("    y+ : min = 0.31, max = 4.72, average = 1.85")).toEqual({
+			min: 0.31,
+			max: 4.72,
+			average: 1.85,
+		});
+	});
+	it("ignores unrelated lines", () => {
+		expect(parseYPlusLine("Time = 200")).toBeNull();
+		expect(parseYPlusLine("y+ something else")).toBeNull();
 	});
 });

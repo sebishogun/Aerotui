@@ -57,6 +57,24 @@ export interface FoamRunOptions {
 	turbulenceModel?: TurbulenceModel;
 	/** freestream turbulence intensity, % (sets inlet k + omega; default 5). */
 	turbulenceIntensity?: number;
+	/**
+	 * Convective scheme for the turbulence equations (k/omega/nuTilda):
+	 * "first" = bounded Gauss upwind (robust, the tutorial default),
+	 * "second" = bounded Gauss linearUpwind limited (matches div(phi,U);
+	 * sharper transition/separation at some robustness cost).
+	 */
+	turbSchemeOrder?: "first" | "second";
+	/** Momentum/turbulence equation relaxation (default 0.7). Lower = more robust. */
+	relaxU?: number;
+	/** Pressure field relaxation (default 0.3). Lower = more robust. */
+	relaxP?: number;
+	/**
+	 * Residual-based early stop: sets residualControl for p (and 10× for U/k).
+	 * Default keeps the case's 1e-6/1e-5; raise (e.g. 1e-4) for quick looks.
+	 */
+	residualTarget?: number;
+	/** Run the yPlus post-process after the solve and report it (default true). */
+	reportYPlus?: boolean;
 	/** streamed solver output, line by line */
 	onLog?: (line: string) => void;
 	/** abort the run */
@@ -80,7 +98,15 @@ export const TURBULENCE_MODELS: TurbulenceModel[] = [
 	"laminar",
 ];
 
+export interface YPlusReport {
+	min: number;
+	max: number;
+	average: number;
+}
+
 export interface FoamResult {
+	/** Wall y+ over the airfoil patch (from foamPostProcess -func yPlus). */
+	yPlus?: YPlusReport;
 	Cl: number;
 	Cd: number;
 	Cm: number;
@@ -122,6 +148,18 @@ const CHORD = 1; // lRef
  * `intensityPct` is the intensity in percent. (Spalart-Allmaras' ν̃ is set from the
  * molecular viscosity instead — see runAirfoilCFD.)
  */
+/**
+ * Parse foamPostProcess's yPlus report line, e.g.
+ * "    y+ : min = 0.31, max = 4.72, average = 1.85". Pure + unit-tested.
+ */
+export function parseYPlusLine(line: string): YPlusReport | null {
+	const m = line.match(
+		/y\+\s*:\s*min\s*=\s*([\d.eE+-]+)[,\s]+max\s*=\s*([\d.eE+-]+)[,\s]+average\s*=\s*([\d.eE+-]+)/,
+	);
+	if (!m) return null;
+	return { min: Number(m[1]), max: Number(m[2]), average: Number(m[3]) };
+}
+
 export function inletTurbulence(
 	speed: number,
 	intensityPct: number,
@@ -323,6 +361,12 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 	}
 
 	const iterations = Math.max(100, Math.round(opts.iterations ?? 2000));
+	const relaxU = opts.relaxU !== undefined ? Math.min(0.95, Math.max(0.1, opts.relaxU)) : undefined;
+	const relaxP = opts.relaxP !== undefined ? Math.min(0.9, Math.max(0.05, opts.relaxP)) : undefined;
+	const residualTarget =
+		opts.residualTarget !== undefined
+			? Math.min(1e-2, Math.max(1e-8, opts.residualTarget))
+			: undefined;
 	const speed = opts.freestreamSpeed ?? SPEED;
 	const mu = (RHO_INF * speed * CHORD) / opts.reynolds; // Re = rho*U*c/mu
 	const turbModel: TurbulenceModel = opts.turbulenceModel ?? "kOmegaSST";
@@ -394,6 +438,21 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 		turbModel === "laminar"
 			? "true"
 			: `foamDictionary -entry kInlet -set '${k0.toExponential(5)}' 0/k >/dev/null; foamDictionary -entry omegaInlet -set '${omega0.toExponential(5)}' 0/omega >/dev/null`,
+		// Numerics knobs — schemes, relaxation, residual-based early stop. All are
+		// foamDictionary edits on the tutorial's fvSchemes/fvSolution, so the
+		// defaults stay exactly the tutorial's when unset.
+		opts.turbSchemeOrder === "second"
+			? `foamDictionary -entry 'divSchemes/turbulence' -set 'bounded Gauss linearUpwind limited' system/fvSchemes >/dev/null`
+			: "true",
+		relaxU !== undefined
+			? `foamDictionary -entry 'relaxationFactors/equations/U' -set '${relaxU}' system/fvSolution >/dev/null; foamDictionary -entry 'relaxationFactors/equations/"(k|omega)"' -set '${relaxU}' system/fvSolution >/dev/null`
+			: "true",
+		relaxP !== undefined
+			? `foamDictionary -entry 'relaxationFactors/fields/p' -set '${relaxP}' system/fvSolution >/dev/null`
+			: "true",
+		residualTarget !== undefined
+			? `foamDictionary -entry 'PIMPLE/residualControl/p' -set '${residualTarget.toExponential(1)}' system/fvSolution >/dev/null; foamDictionary -entry 'PIMPLE/residualControl/U' -set '${(residualTarget * 10).toExponential(1)}' system/fvSolution >/dev/null`
+			: "true",
 		// SpalartAllmaras needs 0/nuTilda (the inlet var drives internalField + the
 		// BCs, like the case's 0/k) plus a matching div scheme + linear solver (the
 		// case ships only k+omega).
@@ -409,6 +468,11 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 		`extrudeMesh >/dev/null 2>&1`,
 		`echo '[solve] foamRun — ${iterations} iters · ${turbModel} · U=${speed} m/s · TI=${intensityPct.toFixed(1)}%'`,
 		`foamRun`,
+		// Wall y+ report: tells the user whether the wall treatment was valid
+		// (laminar has no turbulence wall functions — skip).
+		opts.reportYPlus !== false && turbModel !== "laminar"
+			? `echo '[post] yPlus'; foamPostProcess -solver fluid -func yPlus -latestTime 2>/dev/null | grep -E 'y\+' || true`
+			: "true",
 	].join("\n");
 
 	return new Promise((resolve, reject) => {
@@ -418,11 +482,15 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 		});
 
 		let buf = "";
+		let yPlus: YPlusReport | undefined;
 		const emit = (chunk: Buffer) => {
 			buf += chunk.toString();
 			let nl = buf.indexOf("\n");
 			while (nl >= 0) {
-				opts.onLog?.(buf.slice(0, nl));
+				const line = buf.slice(0, nl);
+				const yp = parseYPlusLine(line);
+				if (yp) yPlus = yp;
+				opts.onLog?.(line);
 				buf = buf.slice(nl + 1);
 				nl = buf.indexOf("\n");
 			}
@@ -435,7 +503,7 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 			if (buf) opts.onLog?.(buf);
 			try {
 				const result = parseForceCoeffs(caseDir);
-				resolve({ ...result, completed: code === 0, caseDir });
+				resolve({ ...result, completed: code === 0, caseDir, yPlus });
 			} catch (e) {
 				reject(
 					code === 0
@@ -459,6 +527,11 @@ export interface FoamPolarOptions {
 	freestreamSpeed?: number;
 	/** turbulence model (default kOmegaSST) */
 	turbulenceModel?: TurbulenceModel;
+	/** numerics knobs — forwarded per point (see FoamRunOptions) */
+	turbSchemeOrder?: "first" | "second";
+	relaxU?: number;
+	relaxP?: number;
+	residualTarget?: number;
 	/** turbulence intensity, % (default 5) */
 	turbulenceIntensity?: number;
 	/** called after each point completes */
@@ -486,6 +559,10 @@ export async function runAirfoilPolarCFD(opts: FoamPolarOptions): Promise<Polar>
 				freestreamSpeed: opts.freestreamSpeed,
 				turbulenceModel: opts.turbulenceModel,
 				turbulenceIntensity: opts.turbulenceIntensity,
+			turbSchemeOrder: opts.turbSchemeOrder,
+			relaxU: opts.relaxU,
+			relaxP: opts.relaxP,
+			residualTarget: opts.residualTarget,
 				airfoil:
 					useGenerated && opts.airfoil.coordinates
 						? { name: opts.airfoil.name, coordinates: opts.airfoil.coordinates }

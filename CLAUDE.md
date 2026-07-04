@@ -278,14 +278,24 @@ milliseconds, but resolves separation/stall. Re comes from the Analysis settings
 
 | Key | Action |
 |-----|--------|
-| `r` | Run one point — suspends the TUI, streams the solver log live, resumes with Cl/Cd/Cm + a CL-convergence sparkline |
+| `r` | Run one point — suspends the TUI, streams the solver log live, resumes with Cl/Cd/Cm + a CL-convergence sparkline + a wall-y⁺ report (amber when the wall treatment is suspect) |
 | `p` | Alpha-sweep polar (capped ~9 pts) → overlays on the Analysis-tab plots (`source: "openfoam"`) |
 | `f` | Cycle the in-terminal field view: none → **surface** (field ON the airfoil) → **volume** (the flow-plane contour AROUND it) → none |
 | `Shift+F` | Cycle the coloured scalar through the case's fields (p, U, Ma, T, k, …) |
 | `g` | Toggle **vector glyphs** over the flow view (ParaView's Glyph filter) |
 | `s` | Toggle **streamlines** over the flow view (ParaView's StreamTracer) |
 | `v` | Open the case in **ParaView** (OpenFOAM's built-in viewer, X11 Qt) |
-| `Enter` | Engage a panel; on the browser, `j/k` alpha + `h/l` iterations; on main (with a field shown) arrows rotate |
+| `Enter` | Engage a panel; on the browser, `j/k` picks a condition and `h/l` adjusts it; on main (with a field shown) arrows rotate |
+
+Browser conditions (j/k · h/l): **alpha**, **freestream speed** (sets Mach),
+**turbulence model** (kOmegaSST/kOmega/SpalartAllmaras/laminar), **turbulence
+intensity**, **iterations**, **turb scheme** (1st upwind ↔ 2nd linearUpwind),
+**relax U/turb** and **relax p** (under-relaxation; lower = more robust),
+**stop residual** (residual-based early stop; "case default" keeps the
+tutorial's 1e-6). All are foamDictionary edits on the bundled case, so unset
+knobs keep the tutorial's exact defaults. Re still comes from the Analysis
+settings. After each solve, `foamPostProcess -solver fluid -func yPlus` runs
+and the results panel shows min/avg/max wall y⁺.
 
 Load an **external** result with `:foam <case-dir-or-.foam>` (command mode) — it
 inspects the case, lists its point fields, and jumps to the flow view; the viewer
