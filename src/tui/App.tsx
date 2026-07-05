@@ -103,6 +103,7 @@ import {
 	openLearn,
 	toggleShowAllPoints,
 	openFigureStudio,
+	setSessionRestored,
 } from "./stores/appStore";
 import { AirfoilsTab } from "./tabs/AirfoilsTab";
 
@@ -1276,12 +1277,13 @@ export function App() {
 
 	// Results panel never empty: on airfoil selection run one cheap point
 	// (analytical/NeuralFoil answer in ~ms; the honest source tag shows which).
-	let lastAutoAnalyzed: string | undefined;
+	// Keyed on "no result yet", NOT the airfoil name: selectAirfoil always
+	// clears currentResult, so a name-dedup left the panel blank forever when
+	// the user re-selected the airfoil they were already on.
 	createEffect(() => {
 		const af = state.selectedAirfoil;
-		if (!sessionLoaded() || !af || af.name === lastAutoAnalyzed) return;
-		lastAutoAnalyzed = af.name;
-		if (!state.currentResult) void runQuickAnalysis(5);
+		if (!sessionLoaded() || !af) return;
+		if (!state.currentResult && !state.loading) void runQuickAnalysis(5);
 	});
 
 	onMount(() => {
@@ -1316,6 +1318,7 @@ export function App() {
 				}
 			}
 			setSessionLoaded(true);
+			setSessionRestored();
 		});
 
 		// Re-paint in-terminal images after a window resize/maximise SETTLES. The box
@@ -1412,32 +1415,12 @@ export function App() {
 			if (state.numericInputActive) {
 				return;
 			}
-			// Allow tab switching (number keys + Tab) and command mode during input mode
+			// Allow Tab-key tab switching and command mode during input mode.
+			// Digits deliberately DO NOT switch tabs here: they belong to the
+			// focused input — airfoil names are full of them ("naca 2412",
+			// "ag18") and this hijack was the second half of the "typed ag18,
+			// analyzed ag19" bug (the browser had its own copy, also removed).
 			switch (key.name) {
-				case "1":
-					setActiveTab("airfoils");
-					return;
-				case "2":
-					setActiveTab("analysis");
-					return;
-				case "3":
-					setActiveTab("design");
-					return;
-				case "4":
-					setActiveTab("vsp");
-					return;
-				case "5":
-					setActiveTab("cfd");
-					return;
-				case "6":
-					setActiveTab("vault");
-					return;
-				case "7":
-					setActiveTab("chat");
-					return;
-				case "8":
-					setActiveTab("git");
-					return;
 				case "tab":
 					if (key.shift) {
 						prevTab();
@@ -1446,7 +1429,9 @@ export function App() {
 					}
 					return;
 			}
-			if (key.sequence === ":") {
+			if (key.sequence === ":" || (key.ctrl && key.name === "p")) {
+				// Ctrl+p is the documented "command palette" chord — the ':'
+				// CommandMode absorbed the old palette, so both open it.
 				openCommandMode();
 			}
 			return;
@@ -1538,10 +1523,12 @@ export function App() {
 				if (!state.selectedPanel && !state.inputMode) selectFocusedPanel();
 				break;
 
-			// Command mode (vim-style :)
+			// Command mode (vim-style :). Ctrl+p is the documented "command
+			// palette" chord — the ':' CommandMode absorbed the old palette.
 			case ":":
 				openCommandMode();
 				break;
+
 
 			// Settings
 			case "s":
@@ -1587,6 +1574,12 @@ export function App() {
 				break;
 
 			case "p":
+				// Ctrl+p = the documented "command palette" chord; the ':'
+				// CommandMode absorbed the old palette.
+				if (key.ctrl) {
+					openCommandMode();
+					return;
+				}
 				if (
 					(state.activeTab === "airfoils" || state.activeTab === "analysis") &&
 					state.selectedAirfoil

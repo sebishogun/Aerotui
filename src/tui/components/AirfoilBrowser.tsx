@@ -168,9 +168,13 @@ export function AirfoilBrowser() {
 		});
 	};
 
-	// Auto-select first airfoil when loaded
+	// Auto-select first airfoil when loaded — but only AFTER the async session
+	// restore has resolved: this effect used to race it and lock list[0]
+	// ("2032c", alphabetically first) before the restored/first-run airfoil
+	// (e.g. NACA 2412) could win, so the restore silently no-opped.
 	createEffect(() => {
 		const list = allAirfoils();
+		if (!state.sessionRestored) return;
 		if (list.length === 0 || lockedAirfoilId()) return;
 
 		const stateSelectedId = state.selectedAirfoil?.id;
@@ -279,23 +283,12 @@ export function AirfoilBrowser() {
 		// Search mode handling
 		if (searchMode()) {
 			// Allow tab switching keys to pass through even in search mode
-			// Exit search mode and switch tabs directly
-			if (["1", "2", "3", "4", "5", "6", "7", "8"].includes(key.name)) {
-				exitSearchMode();
-				// Must match the canonical tab order (TabBar.TABS / App.tsx).
-				const tabMap: Record<string, Parameters<typeof setActiveTab>[0]> = {
-					"1": "airfoils",
-					"2": "analysis",
-					"3": "design",
-					"4": "vsp",
-					"5": "cfd",
-					"6": "vault",
-					"7": "chat",
-					"8": "git",
-				};
-				setActiveTab(tabMap[key.name]);
-				return;
-			}
+			// Digits TYPE into the query — airfoil names are full of them
+			// ("naca 2412", "ag18", "2032c"). This block used to hijack digits
+			// as tab switches, so typing "ag18" fired a tab-change at the "1",
+			// froze the filter at "ag" and Enter then selected whatever row was
+			// highlighted — the user's "I picked ag18 but it analyzed ag19".
+			// Tab-switching from search still works via the Tab key below.
 			if (key.name === "tab") {
 				exitSearchMode();
 				if (key.shift) {

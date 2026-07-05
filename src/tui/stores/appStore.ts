@@ -191,6 +191,7 @@ let _isAnalyzing = false;
 // =============================================================================
 
 const initialState: AppState = {
+	sessionRestored: false,
 	activeTab: "airfoils",
 	focusedPanel: "browser",
 	selectedPanel: null,
@@ -2511,3 +2512,8 @@ export function getSessionAnalyses(): SessionAnalysis[] {
 
 export { state, vaultState, displayState, batchState, DISPLAY_MODES };
 export default state;
+
+/** Mark the async session restore as resolved (browser auto-select waits on it). */
+export function setSessionRestored(): void {
+	setState("sessionRestored", true);
+}

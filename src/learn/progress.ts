@@ -8,7 +8,7 @@
  * (mirroring notes.ts); only the file read/write touches disk.
  */
 
-import { homedir } from "node:os";
+import { getDataDir } from "../core/paths";
 import { join } from "node:path";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 
@@ -82,7 +82,7 @@ export function parseProgress(json: string): LearnProgress {
 
 /** Path to the progress file (~/.aerotui/learn-progress.json). */
 export function progressPath(): string {
-	return join(homedir(), ".aerotui", "learn-progress.json");
+	return join(getDataDir(), "learn-progress.json"); // honors AEROTUI_HOME
 }
 
 /** Load progress from disk; a missing/corrupt file yields empty progress. */
@@ -96,6 +96,6 @@ export async function loadProgress(): Promise<LearnProgress> {
 
 /** Persist progress to disk, creating ~/.aerotui if needed. */
 export async function persistProgress(p: LearnProgress): Promise<void> {
-	await mkdir(join(homedir(), ".aerotui"), { recursive: true });
+	await mkdir(getDataDir(), { recursive: true });
 	await writeFile(progressPath(), serializeProgress(p), "utf8");
 }
