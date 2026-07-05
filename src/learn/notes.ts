@@ -7,7 +7,7 @@
  * logic is pure and unit-tested; only the file read/write touches disk.
  */
 
-import { homedir } from "node:os";
+import { getDataDir } from "../core/paths";
 import { join } from "node:path";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 
@@ -101,7 +101,7 @@ export function parseNotes(json: string): NoteMap {
 
 /** Path to the notes file (~/.aerotui/learn-notes.json). */
 export function notesPath(): string {
-	return join(homedir(), ".aerotui", "learn-notes.json");
+	return join(getDataDir(), "learn-notes.json"); // honors AEROTUI_HOME
 }
 
 /** Load notes from disk; a missing/corrupt file yields an empty map. */
@@ -116,6 +116,6 @@ export async function loadNotes(): Promise<NoteMap> {
 /** Persist notes to disk, creating ~/.aerotui if needed. */
 export async function persistNotes(map: NoteMap): Promise<void> {
 	const path = notesPath();
-	await mkdir(join(homedir(), ".aerotui"), { recursive: true });
+	await mkdir(getDataDir(), { recursive: true });
 	await writeFile(path, serializeNotes(map), "utf8");
 }

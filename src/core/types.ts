@@ -507,6 +507,8 @@ export interface ExportSettings {
  * Application state
  */
 export interface AppState {
+	/** Async session restore resolved (gates the browser's auto-select). */
+	sessionRestored: boolean;
 	/** Currently active tab */
 	activeTab: TabId;
 	/** Panel the cursor is on (free-nav: h/l moves it between panels) */

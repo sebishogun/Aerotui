@@ -8,10 +8,12 @@
  */
 
 import { appendFileSync, mkdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { getDataDir } from "../core/paths";
 
-const LOG_DIR = join(homedir(), ".aerotui");
+// getDataDir honors AEROTUI_HOME — hardcoding homedir() here sent isolated
+// e2e runs' (and unit tests') errors into the user's real log.
+const LOG_DIR = getDataDir();
 const LOG_FILE = join(LOG_DIR, "aerotui.log");
 
 /** Append a timestamped error line. Best-effort — never throws from the log path. */

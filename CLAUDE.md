@@ -85,7 +85,7 @@ src/
 | `?` | Help overlay |
 | `Shift+L` | Learn reader (aerospace theory + tool manuals) |
 | `Ctrl+s` | Settings overlay |
-| `Ctrl+p` | Command palette |
+| `Ctrl+p` | Command mode (same as `:` — the palette) |
 | `q` / `Ctrl+c` | Quit |
 
 ### Navigation (vim-style)
@@ -102,10 +102,10 @@ src/
 | Key | Action |
 |-----|--------|
 | `a` | Quick analyze |
-| `p` | Generate polar + XFOIL graphics |
-| `v` | Toggle viscous mode |
-| `n` | NeuralFoil engine |
-| `x` | XFOIL engine |
+| `p` | Generate polar (in-TUI plots) |
+| `v` | Airfoils tab: cycle preview display mode. Analysis tab (browser engaged): toggle viscous |
+| `n` | Analysis tab, browser engaged: NeuralFoil engine |
+| `x` | Analysis tab, browser engaged: XFOIL engine |
 
 ### XFOIL Graphics & Analysis
 | Key | Action |

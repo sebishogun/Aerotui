@@ -13,7 +13,7 @@
  * resolves them, else the restore is skipped (never a crash).
  */
 
-import { homedir } from "node:os";
+import { getDataDir } from "../core/paths";
 import { join } from "node:path";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import type { AnalysisSettings, TabId } from "../core/types";
@@ -73,7 +73,9 @@ export function mergeAnalysisSettings(saved?: Partial<AnalysisSettings>): Analys
 }
 
 export function sessionPath(): string {
-	return join(homedir(), ".aerotui", "session.json");
+	// getDataDir honors AEROTUI_HOME — hardcoding homedir() here made
+	// "isolated" e2e runs read AND MUTATE the user's real session.
+	return join(getDataDir(), "session.json");
 }
 
 /** Load the session; missing/corrupt file yields the first-run session. */
@@ -86,6 +88,6 @@ export async function loadSession(): Promise<TuiSession> {
 }
 
 export async function persistSession(s: TuiSession): Promise<void> {
-	await mkdir(join(homedir(), ".aerotui"), { recursive: true });
+	await mkdir(getDataDir(), { recursive: true });
 	await writeFile(sessionPath(), serializeSession(s), "utf8");
 }
