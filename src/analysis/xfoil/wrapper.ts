@@ -1720,6 +1720,17 @@ export class XfoilWrapper {
 			// the runtime line-buffer, so output streams live. Fall back to a
 			// plain pipe where script(1) is unavailable.
 			const scriptBin = Bun.which("script");
+			// Batch analyses must NEVER touch the user's screen: under the PTY,
+			// xfoil connects to X11 eagerly at startup (before PLOP G arrives on
+			// stdin) and pops its plot window. Strip DISPLAY so the batch path is
+			// hard-headless; the interactive windows (xfoil-graphics.ts) spawn
+			// separately with DISPLAY intact.
+			const env: Record<string, string | undefined> = {
+				...process.env,
+				GFORTRAN_UNBUFFERED_ALL: "1",
+			};
+			env.DISPLAY = undefined;
+			env.WAYLAND_DISPLAY = undefined;
 			const proc = spawn({
 				cmd: scriptBin
 					? [scriptBin, "-qefc", this.config.binary, "/dev/null"]
@@ -1727,7 +1738,7 @@ export class XfoilWrapper {
 				stdin: "pipe",
 				stdout: "pipe",
 				stderr: "pipe",
-				env: { ...process.env, GFORTRAN_UNBUFFERED_ALL: "1" },
+				env,
 			});
 
 			let stdout = "";
