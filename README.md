@@ -35,11 +35,13 @@ AeroTUI is a lazygit-style terminal application for airfoil analysis and design,
 - **Figure Studio** (`Shift+F`): style the four headline plots with the
   keyboard — colors, labels, axis limits, dpi — watch the board update live
   in the terminal, then export exactly what you see.
-- **Design with history**: GDES-like tools (thickness/camber scaling, flap,
-  TE gap, LE radius, blending); `a` analyzes baseline-vs-modified in place
-  (L/D before → after), and every analysis auto-commits a git-versioned
-  snapshot — flip through your design history in a carousel (`V`), restore
-  any state with Enter.
+- **Design with history + compare**: GDES-like tools (thickness/camber
+  scaling, flap, TE gap, LE radius, blending); `a` analyzes
+  baseline-vs-modified in place, every analysis auto-commits a git-versioned
+  snapshot, `V` flips through the history carousel — and `Shift+C` opens
+  **Design Compare**: any two states side by side, outlines overlaid in one
+  terminal render, geometry parameters and analysis numbers diffed with the
+  deltas colored by whether the change helped.
 - **Real CFD in the terminal**: steady RANS via a detected OpenFOAM install —
   turbulence model, scheme order, relaxation, residual-based early stop, all
   from the keyboard; wall-y⁺ report after every solve; flow fields render IN

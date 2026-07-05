@@ -15,7 +15,7 @@ SNAPDIR="$PROJ/scripts/e2e/out/tab-sweep"; mkdir -p "$SNAPDIR"
 cleanup(){ kitten @ --to "$SOCK" close-window >/dev/null 2>&1; hyprctl dispatch closewindow "class:^(${CLASS})$" >/dev/null 2>&1; rm -rf "$EHOME"; }
 trap cleanup EXIT
 
-hyprctl dispatch exec "[workspace 9 silent; float; size 1900 1010] kitty --class $CLASS -o allow_remote_control=yes -o confirm_os_window_close=0 -o font_size=12 --listen-on $SOCK -e bash -lc 'cd $PROJ && AEROTUI_HOME=$EHOME exec bun run dev 2>/tmp/tabsweep-stderr.log'" >/dev/null 2>&1
+hyprctl dispatch exec "[workspace 5 silent; float; size 1900 1010] kitty --class $CLASS -o allow_remote_control=yes -o confirm_os_window_close=0 -o font_size=12 --listen-on $SOCK -e bash -lc 'cd $PROJ && AEROTUI_HOME=$EHOME exec bun run dev 2>/tmp/tabsweep-stderr.log'" >/dev/null 2>&1
 for _ in $(seq 1 40); do hyprctl clients -j | jq -e --arg c "$CLASS" '.[]|select(.class==$c)' >/dev/null 2>&1 && break; sleep 0.5; done
 echo "booting (isolated home: $EHOME)..."; sleep 12
 # Wait for the async airfoil library to mount — keys sent before it are

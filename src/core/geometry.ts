@@ -10,6 +10,7 @@
  * - Repaneling
  */
 
+import { coordinatesToKulfan } from "./airfoil";
 import type { Airfoil, AirfoilCoordinates, CpDistribution } from "./types";
 import type { AirfoilModification, ModificationType } from "./workspace";
 import { generateId } from "./workspace";
@@ -682,10 +683,22 @@ export function applyModification(
 		reversible: true,
 	};
 
+	// The kulfan params describe the OLD shape — carrying them over silently
+	// makes the NeuralFoil engine analyze the baseline instead of the modified
+	// geometry (identical numbers for different shapes). Refit from the new
+	// coordinates so every consumer sees the geometry that's actually there.
+	let newKulfan: Airfoil["kulfan"];
+	try {
+		newKulfan = coordinatesToKulfan(newCoords);
+	} catch {
+		newKulfan = undefined; // fit failed — honest absence beats a stale lie
+	}
+
 	const newAirfoil: Airfoil = {
 		...airfoil,
 		id: generateId(),
 		coordinates: newCoords,
+		kulfan: newKulfan,
 		metadata: {
 			...airfoil.metadata,
 			maxThickness: newProps.maxThickness,

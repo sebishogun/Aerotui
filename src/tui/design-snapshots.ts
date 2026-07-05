@@ -14,7 +14,7 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { getDataDir } from "../core/paths";
 import { join } from "node:path";
 import type { AeroResult, Airfoil } from "../core/types";
 import { exportAirfoilDat, parseAirfoilDat } from "../core/airfoil";
@@ -38,7 +38,8 @@ export interface DesignSnapshot {
 }
 
 export function snapshotDir(): string {
-	return process.env.AEROTUI_SNAPSHOT_DIR ?? join(homedir(), ".aerotui", "design-snapshots");
+	// getDataDir honors AEROTUI_HOME (same isolation family as session/log fixes).
+	return process.env.AEROTUI_SNAPSHOT_DIR ?? join(getDataDir(), "design-snapshots");
 }
 
 /** Filesystem-safe, unique, time-sortable id. Pure. */

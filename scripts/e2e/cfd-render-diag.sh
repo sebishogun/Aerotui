@@ -3,7 +3,7 @@
 # load the existing case (:foam — fast, no solve), show the volume field, shoot.
 set -uo pipefail
 PROJ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-WS=9; CLASS="aerotui-cfddiag"; SOCK="unix:/tmp/${CLASS}.sock"
+WS=5; CLASS="aerotui-cfddiag"; SOCK="unix:/tmp/${CLASS}.sock"
 RC=(kitten @ --to "$SOCK"); OUT="$PROJ/scripts/e2e/out/smoke"; mkdir -p "$OUT"
 ORIG_WS="$(hyprctl activeworkspace -j | jq -r '.id')"
 CASE="$HOME/.local/share/aerotui/openfoam/run"

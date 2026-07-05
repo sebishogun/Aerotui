@@ -1,0 +1,280 @@
+/**
+ * Design Compare — side-by-side diff of two states from the design history.
+ *
+ * Pick A and B on the snapshot timeline, see both outlines OVERLAID in one
+ * kitty/sixel render (A cyan, B green — braille fallback lists both), a
+ * geometry-parameter diff measured from the stored coordinates, and the
+ * analysis deltas colored by whether B improves on A. Enter restores B.
+ *
+ * Keys: h/l move the active marker along the timeline · tab flips which
+ * marker (A/B) is active · s swaps A↔B · Enter restore B · Esc close.
+ */
+
+import { For, Show, createMemo, createSignal } from "solid-js";
+import { TextAttributes } from "@opentui/core";
+import type { AirfoilCoordinates } from "../../../core/types";
+import {
+	type PlotSeries,
+	renderPlotToBuffer,
+} from "../../../visualization/kitty-airfoil-renderer";
+import {
+	type DesignSnapshot,
+	listSnapshots,
+	restoreSnapshot,
+} from "../../design-snapshots";
+import { compareRows, geometrySummary } from "../../design-compare-core";
+import { useGuardedKeyboard } from "../../hooks/useGuardedKeyboard";
+import {
+	closeDesignCompare,
+	selectAirfoil,
+	setActiveTab,
+	setStatusMessage,
+	state,
+} from "../../stores/appStore";
+import { KittyPlotImage } from "../KittyPlotImage";
+
+const A_COLOR = "#00d0ff";
+const B_COLOR = "#22dd77";
+
+export function DesignCompare() {
+	const snaps = createMemo<DesignSnapshot[]>(() =>
+		state.designCompareOpen ? listSnapshots() : [],
+	);
+	// Timeline is newest-first; default: B = newest, A = the one before it.
+	const [aIdx, setAIdx] = createSignal(1);
+	const [bIdx, setBIdx] = createSignal(0);
+	const [active, setActive] = createSignal<"a" | "b">("b");
+	const [layoutTick, setLayoutTick] = createSignal(0);
+
+	const clamp = (i: number) => Math.max(0, Math.min(i, snaps().length - 1));
+
+	const coordsFor = (idx: number): AirfoilCoordinates | null => {
+		const snap = snaps()[idx];
+		if (!snap) return null;
+		try {
+			return restoreSnapshot(snap.id)?.coordinates ?? null;
+		} catch {
+			return null;
+		}
+	};
+	const aCoords = createMemo(() => coordsFor(aIdx()));
+	const bCoords = createMemo(() => coordsFor(bIdx()));
+
+	const rows = createMemo(() => {
+		const a = aCoords();
+		const b = bCoords();
+		if (!a || !b) return [];
+		return compareRows(
+			geometrySummary(a),
+			geometrySummary(b),
+			snaps()[aIdx()]?.result,
+			snaps()[bIdx()]?.result,
+		);
+	});
+
+	useGuardedKeyboard("design-compare", (key) => {
+		const move = (d: number) => {
+			if (active() === "a") setAIdx((i) => clamp(i + d));
+			else setBIdx((i) => clamp(i + d));
+		};
+		switch (key.name) {
+			case "escape":
+				closeDesignCompare();
+				return;
+			case "h":
+			case "right": // newest-first list: h = older = higher index
+				move(key.name === "h" ? 1 : 1);
+				return;
+			case "l":
+			case "left":
+				move(-1);
+				return;
+			case "tab":
+				setActive((m) => (m === "a" ? "b" : "a"));
+				return;
+			case "s": {
+				const a = aIdx();
+				setAIdx(bIdx());
+				setBIdx(a);
+				return;
+			}
+			case "return": {
+				const snap = snaps()[bIdx()];
+				if (!snap) return;
+				const af = restoreSnapshot(snap.id);
+				if (af) {
+					selectAirfoil(af);
+					closeDesignCompare();
+					setActiveTab("design");
+					setStatusMessage(`Restored ${snap.name} (${snap.id})`);
+				}
+				return;
+			}
+		}
+	});
+
+	const stamp = (ms: number) =>
+		new Date(ms).toLocaleString(undefined, {
+			month: "short",
+			day: "numeric",
+			hour: "2-digit",
+			minute: "2-digit",
+		});
+
+	const toneColor = (t: "good" | "bad" | "neutral") =>
+		t === "good" ? "#00ff88" : t === "bad" ? "#ff8866" : "#8a94a4";
+
+	const renderOverlay = (w: number, h: number) => {
+		const a = aCoords();
+		const b = bCoords();
+		const series: PlotSeries[] = [];
+		if (a) series.push({ x: a.x, y: a.y, color: A_COLOR, label: `A ${snaps()[aIdx()]?.name ?? ""}` });
+		if (b) series.push({ x: b.x, y: b.y, color: B_COLOR, label: `B ${snaps()[bIdx()]?.name ?? ""}` });
+		return renderPlotToBuffer(series, {
+			width: w,
+			height: h,
+			yRange: [-0.25, 0.25],
+			xRange: [-0.02, 1.02],
+		});
+	};
+
+	return (
+		<Show when={state.designCompareOpen}>
+			<box
+				position="absolute"
+				left={2}
+				top={1}
+				right={2}
+				bottom={1}
+				zIndex={90}
+				border
+				borderColor="#00d0ff"
+				backgroundColor="#0a0a1a"
+				flexDirection="column"
+				padding={1}
+				title="Design Compare"
+				titleAlignment="center"
+			>
+				<Show
+					when={snaps().length >= 2}
+					fallback={
+						<text fg="#8a94a4">
+							Need at least two snapshots to compare — press S (save) or a
+							(analyze, auto-commits) in the Design tab first. Esc closes.
+						</text>
+					}
+				>
+					{/* Timeline: newest → oldest, A/B markers */}
+					<box flexDirection="row" flexShrink={0}>
+						<text fg="#556">history </text>
+						<For each={snaps()}>
+							{(snap, i) => (
+								<text
+									fg={
+										i() === aIdx() && i() === bIdx()
+											? "#ffff00"
+											: i() === aIdx()
+												? A_COLOR
+												: i() === bIdx()
+													? B_COLOR
+													: "#3a4454"
+									}
+									attributes={
+										i() === (active() === "a" ? aIdx() : bIdx())
+											? TextAttributes.BOLD
+											: undefined
+									}
+								>
+									{i() === aIdx() && i() === bIdx()
+										? " AB"
+										: i() === aIdx()
+											? " A"
+											: i() === bIdx()
+												? " B"
+												: " ●"}
+								</text>
+							)}
+						</For>
+						<box flexGrow={1} />
+						<text fg="#556">newest ← → oldest</text>
+					</box>
+
+					{/* Header cards */}
+					<box flexDirection="row" gap={2} flexShrink={0} marginTop={1}>
+						<box flexGrow={1} flexBasis={0}>
+							<text fg={A_COLOR} attributes={TextAttributes.BOLD} truncate>
+								A · {snaps()[aIdx()]?.name} · {stamp(snaps()[aIdx()]?.savedAt ?? 0)}
+								{snaps()[aIdx()]?.note ? ` · ${snaps()[aIdx()]?.note}` : ""}
+							</text>
+						</box>
+						<box flexGrow={1} flexBasis={0}>
+							<text fg={B_COLOR} attributes={TextAttributes.BOLD} truncate>
+								B · {snaps()[bIdx()]?.name} · {stamp(snaps()[bIdx()]?.savedAt ?? 0)}
+								{snaps()[bIdx()]?.note ? ` · ${snaps()[bIdx()]?.note}` : ""}
+							</text>
+						</box>
+					</box>
+
+					{/* Overlaid geometry (kitty/sixel), sized from the host box */}
+					<box
+						id="design-compare-plot"
+						flexGrow={1}
+						minHeight={8}
+						marginTop={1}
+						onSizeChange={() => setLayoutTick((v) => v + 1)}
+					>
+						<text fg="#556">
+							A: {snaps()[aIdx()]?.name} ({A_COLOR ? "cyan" : ""}) overlaid with
+							B: {snaps()[bIdx()]?.name} (green)
+						</text>
+						<KittyPlotImage
+							spec={() => null}
+							boxId="design-compare-plot"
+							imageId={81}
+							active={() => state.designCompareOpen}
+							layoutTick={layoutTick}
+							paintOverOverlay
+							renderBuffer={(w, h) => renderOverlay(w, h)}
+						/>
+					</box>
+
+					{/* Diff table */}
+					<box flexDirection="column" flexShrink={0} marginTop={1}>
+						<box flexDirection="row">
+							<text fg="#556">{"parameter".padEnd(26)}</text>
+							<text fg={A_COLOR}>{"A".padEnd(16)}</text>
+							<text fg={B_COLOR}>{"B".padEnd(16)}</text>
+							<text fg="#556">Δ (B − A)</text>
+						</box>
+						<For each={rows()}>
+							{(row) => (
+								<Show
+									when={!row.heading}
+									fallback={
+										<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+											{row.label}
+										</text>
+									}
+								>
+									<box flexDirection="row">
+										<text fg="#c8d0dc">{row.label.padEnd(26)}</text>
+										<text fg="#c8d0dc">{row.a.padEnd(16)}</text>
+										<text fg="#c8d0dc">{row.b.padEnd(16)}</text>
+										<text fg={toneColor(row.tone)}>{row.delta}</text>
+									</box>
+								</Show>
+							)}
+						</For>
+					</box>
+
+					<box flexShrink={0} marginTop={1}>
+						<text fg="#556">
+							h/l move {active() === "a" ? "A" : "B"} · Tab switch marker · s
+							swap · Enter restore B · Esc close
+						</text>
+					</box>
+				</Show>
+			</box>
+		</Show>
+	);
+}

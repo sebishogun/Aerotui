@@ -16,7 +16,12 @@
 import { TextAttributes } from "@opentui/core";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { saveSnapshot } from "../design-snapshots";
-import { buildAnalysisConfig, consumeDesignRestore, openDesignSnapshots } from "../stores/appStore";
+import {
+	buildAnalysisConfig,
+	consumeDesignRestore,
+	openDesignCompare,
+	openDesignSnapshots,
+} from "../stores/appStore";
 import { getAnalysisService } from "../../analysis";
 import { logError } from "../logger";
 import { useRenderer } from "@opentui/solid";
@@ -209,6 +214,11 @@ function DesignToolsPanel(props: {
 			}
 			if (key.name === "v" && key.shift) {
 				openDesignSnapshots();
+				return;
+			}
+			if (key.name === "c" && key.shift) {
+				// Side-by-side A/B compare of two history states.
+				openDesignCompare();
 				return;
 			}
 			switch (key.name) {

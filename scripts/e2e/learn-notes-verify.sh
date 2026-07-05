@@ -3,7 +3,7 @@
 # typed string (reliable); Enter via carriage return to save.
 set -uo pipefail
 PROJ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-WS=9; CLASS="aerotui-learn"; SOCK="unix:/tmp/${CLASS}.sock"
+WS=5; CLASS="aerotui-learn"; SOCK="unix:/tmp/${CLASS}.sock"
 RC=(kitten @ --to "$SOCK"); OUT="$PROJ/scripts/e2e/out/learn-notes"; mkdir -p "$OUT"
 rm -f "$HOME/.aerotui/learn-notes.json"   # start clean so the marker reflects the new note
 ORIG_WS="$(hyprctl activeworkspace -j | jq -r '.id')"

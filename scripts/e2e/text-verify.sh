@@ -8,7 +8,7 @@ CLASS="aerotui-textverify"; SOCK="unix:/tmp/${CLASS}.sock"
 RC=(kitten @ --to "$SOCK")
 cleanup(){ "${RC[@]}" close-window >/dev/null 2>&1; hyprctl dispatch closewindow "class:^(${CLASS})$" >/dev/null 2>&1; }
 trap cleanup EXIT
-hyprctl dispatch exec "[workspace 9 silent; float; size 1900 1010] kitty --class $CLASS -o allow_remote_control=yes -o confirm_os_window_close=0 -o font_size=12 --listen-on $SOCK -e bash -lc 'cd $PROJ && exec bun run dev 2>/tmp/textverify-stderr.log'" >/dev/null 2>&1
+hyprctl dispatch exec "[workspace 5 silent; float; size 1900 1010] kitty --class $CLASS -o allow_remote_control=yes -o confirm_os_window_close=0 -o font_size=12 --listen-on $SOCK -e bash -lc 'cd $PROJ && exec bun run dev 2>/tmp/textverify-stderr.log'" >/dev/null 2>&1
 for _ in $(seq 1 40); do hyprctl clients -j | jq -e --arg c "$CLASS" '.[]|select(.class==$c)' >/dev/null 2>&1 && break; sleep 0.5; done
 echo "booting 14s (silent on ws9)..."; sleep 14
 send(){ "${RC[@]}" send-text -- "$1" >/dev/null 2>&1; }

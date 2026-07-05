@@ -45,6 +45,7 @@ import { KittyPlotImage } from "./components/KittyPlotImage";
 import { loadSession, persistSession, mergeAnalysisSettings, type TuiSession } from "./session";
 import { loadConfig } from "../config/loader";
 import { SnapshotGallery } from "./components/design/SnapshotGallery";
+import { DesignCompare } from "./components/design/DesignCompare";
 import { FigureStudio } from "./components/FigureStudio";
 import { createAirfoil } from "../core/airfoil";
 import { Layout } from "./components/Layout";
@@ -1719,6 +1720,9 @@ export function App() {
 		}
 		if (state.designSnapshotsOpen) {
 			return <SnapshotGallery />;
+		}
+		if (state.designCompareOpen) {
+			return <DesignCompare />;
 		}
 		if (state.figureStudioOpen) {
 			return <FigureStudio />;
