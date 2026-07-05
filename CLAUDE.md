@@ -419,11 +419,26 @@ chain, so add new CLI commands to BOTH the chain and the registry.
 
 ## State Management Pattern
 
-### Overlay Keyboard Scoping (useGuardedKeyboard)
+### CRITICAL: Overlays have ONE registry — never hand-write "is a popup open?" lists
 
-Every `useKeyboard` hook receives every key event, so handlers must be scoped
-or keys leak between views. This is centralized now — do NOT hand-write
-overlay-boolean guards.
+**The rule (violating it has shipped user-visible bugs three separate times):**
+`BLOCKING_OVERLAYS` in `src/tui/stores/appStore.ts` is the ONLY list of
+overlays in the codebase. Every piece of code that needs to know "is a popup
+open right now?" must derive from it — via `useGuardedKeyboard(scope)`,
+`anyBlockingOverlayOpen()` or `isAnyOverlayOpen()`. NEVER write a new
+`state.fooOpen || state.barOpen || …` expression anywhere.
+
+**Why this is written in stone.** The answer to "is a popup open?" used to be
+hand-maintained in three separate places. Each one was missed when the
+design-history/compare/figure-studio overlays were added, and each miss was a
+real bug a user hit:
+1. keyboard guards — keys kept working *underneath* the open popup;
+2. the graphics painters (`isAnyOverlayOpen`) — the airfoil image painted
+   *on top of* the snapshot carousel;
+3. App.tsx's main key handler gate — inside the history popup, `t` ALSO
+   opened the tutorial list and `q` would have quit the whole app.
+All three now read the registry; a store test pins it. If you find yourself
+typing a list of overlay booleans, stop — you are re-creating this bug.
 
 ```typescript
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
@@ -435,18 +450,27 @@ useGuardedKeyboard("base", (key) => { /* ... */ });
 useGuardedKeyboard("learn", (key) => { /* ... */ });
 ```
 
-**Adding a new overlay:**
-1. Add its boolean to `AppState` (src/core/types.ts) as before.
-2. Add ONE entry to `BLOCKING_OVERLAYS` in `src/tui/stores/appStore.ts`
+**Adding a new overlay (the complete checklist):**
+1. Add its boolean to `AppState` (src/core/types.ts).
+2. Add ONE entry to `BLOCKING_OVERLAYS`
    (`{ scope: "my-overlay", isOpen: () => state.myOverlayOpen }`).
-3. Use `useGuardedKeyboard("my-overlay", …)` inside the overlay component.
+   This single entry enrolls it in keyboard blocking, painter clearing and
+   the main key gate simultaneously.
+3. Use `useGuardedKeyboard("my-overlay", …)` inside the overlay component
+   (handle your own Esc there).
+4. Add the overlay to the `isAnyOverlayOpen` store test
+   (src/__tests__/tui/app-store.test.ts) so a regression fails CI.
+5. If the overlay claims a key that a GLOBAL chord also uses (e.g. Shift+C
+   was both "Design Compare" and "XFOIL Cp window"), gate the global chord
+   to the tabs it belongs to — both handlers receive every key; neither
+   "wins" automatically.
 
-That's it — every `"base"` handler in the app is blocked automatically.
-The old copy-pasted 8-boolean guard blob is gone from App.tsx, the tabs,
-AirfoilBrowser, BLAnalysisPanel, CfdTab, VSPTab and the Learn/Help/Settings
-overlays; a few components with genuinely custom key routing (CommandMode,
+A few components with genuinely custom key routing (CommandMode,
 TutorialOverlay, VimInput, chat/MCP views) still gate themselves manually —
-migrate them opportunistically when touched.
+migrate them opportunistically when touched. The self-gating overlays that
+are NOT in the registry (globalSearch, modelPalette, tutorialList) are
+covered inside `isAnyOverlayOpen()` — if you add another one, add it there
+and to the test.
 
 ---
 
