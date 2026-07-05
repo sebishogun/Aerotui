@@ -1635,6 +1635,10 @@ export function App() {
 					// Let AnalysisTab handle adding to comparison
 					break;
 				}
+				// XFOIL graphics windows belong to the airfoils/analysis tabs —
+				// on Design, Shift+C is the Design Compare overlay (it used to
+				// ALSO pop the Cp X11 window from here: two handlers, one key).
+				if (state.activeTab !== "airfoils" && state.activeTab !== "analysis") break;
 				if (state.selectedAirfoil) {
 					const alpha = state.currentResult?.alpha ?? 5;
 					const Re = state.analysisSettings.Re;
