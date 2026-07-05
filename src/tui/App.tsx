@@ -105,6 +105,7 @@ import {
 	toggleShowAllPoints,
 	openFigureStudio,
 	setSessionRestored,
+	isAnyOverlayOpen,
 } from "./stores/appStore";
 import { AirfoilsTab } from "./tabs/AirfoilsTab";
 
@@ -1372,27 +1373,22 @@ export function App() {
 				return;
 			}
 			// Esc leaves a locked panel (back to free panel navigation). Skipped
-			// during input/edit mode so an active edit cancels itself first.
-			if (state.selectedPanel && !state.inputMode) {
+			// during input/edit mode so an active edit cancels itself first, and
+			// under any blocking overlay — the overlay owns Esc (its guarded
+			// handler closes it); deselecting the panel underneath double-acts.
+			if (state.selectedPanel && !state.inputMode && !isAnyOverlayOpen()) {
 				deselectPanel();
 				return;
 			}
 		}
 
-		// Don't process other keys when overlays are open (excluding tutorial)
-		// This prevents key events from leaking to underlying views
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.settingsOpen ||
-			state.exportOpen ||
-			state.globalSearchOpen ||
-			state.modelPaletteOpen ||
-			state.tutorialListOpen
-		) {
+		// Don't process other keys when overlays are open — this prevents keys
+		// leaking to underlying views ('t' opening the tutorial list, digits
+		// switching tabs, 'q' QUITTING, all while an overlay is up). Derived
+		// from the same single source of truth as the painters/keyboard guards;
+		// the old hand-maintained list here was missing every overlay added
+		// since (gallery, compare, figure studio) — the third copy of this bug.
+		if (isAnyOverlayOpen()) {
 			return;
 		}
 

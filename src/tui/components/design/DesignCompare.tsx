@@ -10,7 +10,7 @@
  * marker (A/B) is active · s swaps A↔B · Enter restore B · Esc close.
  */
 
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import { TextAttributes } from "@opentui/core";
 import type { AirfoilCoordinates } from "../../../core/types";
 import {
@@ -31,6 +31,7 @@ import {
 	setStatusMessage,
 	state,
 	setDesignLineageHead,
+	consumeDesignCompareSeed,
 } from "../../stores/appStore";
 import { KittyPlotImage } from "../KittyPlotImage";
 
@@ -42,10 +43,24 @@ export function DesignCompare() {
 		state.designCompareOpen ? listSnapshots() : [],
 	);
 	// Timeline is newest-first; default: B = newest, A = the one before it.
+	// A gallery/detail "c" seeds B on the selected snapshot (A = its parent).
 	const [aIdx, setAIdx] = createSignal(1);
 	const [bIdx, setBIdx] = createSignal(0);
 	const [active, setActive] = createSignal<"a" | "b">("b");
 	const [layoutTick, setLayoutTick] = createSignal(0);
+
+	createEffect(() => {
+		if (!state.designCompareOpen) return;
+		const seed = consumeDesignCompareSeed();
+		const list = snaps();
+		if (!seed || list.length < 2) return;
+		const bi = list.findIndex((s) => s.id === seed);
+		if (bi < 0) return;
+		const parentId = list[bi].parentId;
+		const ai = parentId ? list.findIndex((s) => s.id === parentId) : -1;
+		setBIdx(bi);
+		setAIdx(ai >= 0 ? ai : Math.min(bi + 1, list.length - 1));
+	});
 
 	const clamp = (i: number) => Math.max(0, Math.min(i, snaps().length - 1));
 
