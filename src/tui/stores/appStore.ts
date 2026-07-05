@@ -2519,8 +2519,17 @@ export function setSessionRestored(): void {
 	setState("sessionRestored", true);
 }
 
-export function openDesignCompare(): void {
+let _designCompareSeed: string | null = null;
+/** Open the compare overlay, optionally seeded on a snapshot id (B = that
+ * snapshot, A = its parent when known). */
+export function openDesignCompare(seedId?: string): void {
+	_designCompareSeed = seedId ?? null;
 	setState("designCompareOpen", true);
+}
+export function consumeDesignCompareSeed(): string | null {
+	const s = _designCompareSeed;
+	_designCompareSeed = null;
+	return s;
 }
 export function closeDesignCompare(): void {
 	setState("designCompareOpen", false);

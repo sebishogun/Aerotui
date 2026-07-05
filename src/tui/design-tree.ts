@@ -102,3 +102,39 @@ export function layoutForest(roots: TreeNode[]): TreeLine[] {
 export function designTreeLines(snaps: DesignSnapshot[]): TreeLine[] {
 	return layoutForest(buildDesignForest(snaps));
 }
+
+/**
+ * Filter snapshots to the FAMILY of a given airfoil name: every snapshot in a
+ * connected component (via explicit parentId links) that contains at least
+ * one node with that name, plus name-matching legacy snapshots (no parentId —
+ * their save-order chaining would otherwise weld unrelated families together).
+ */
+export function filterFamily(
+	snaps: DesignSnapshot[],
+	name: string | undefined,
+): DesignSnapshot[] {
+	if (!name) return snaps;
+	const byId = new Map(snaps.map((s) => [s.id, s]));
+	// union-find over explicit links only
+	const parent = new Map<string, string>();
+	const find = (x: string): string => {
+		let r = x;
+		while (parent.get(r) && parent.get(r) !== r) r = parent.get(r) as string;
+		return r;
+	};
+	const union = (a: string, b: string) => {
+		const ra = find(a);
+		const rb = find(b);
+		if (ra !== rb) parent.set(ra, rb);
+	};
+	for (const s of snaps) {
+		if (!parent.has(s.id)) parent.set(s.id, s.id);
+		if (s.parentId && byId.has(s.parentId)) {
+			if (!parent.has(s.parentId)) parent.set(s.parentId, s.parentId);
+			union(s.id, s.parentId);
+		}
+	}
+	const familyRoots = new Set<string>();
+	for (const s of snaps) if (s.name === name) familyRoots.add(find(s.id));
+	return snaps.filter((s) => s.name === name || familyRoots.has(find(s.id)));
+}

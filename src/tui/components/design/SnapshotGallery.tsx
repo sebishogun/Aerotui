@@ -32,7 +32,10 @@ import {
 	listSnapshots,
 	restoreSnapshot,
 } from "../../design-snapshots";
-import { designTreeLines } from "../../design-tree";
+import { designTreeLines, filterFamily } from "../../design-tree";
+import { getProtocol } from "../../../visualization/graphics-airfoil-renderer";
+import { renderAirfoilToBuffer } from "../../../visualization/kitty-airfoil-renderer";
+import { KittyPlotImage } from "../../components/KittyPlotImage";
 import { geometrySummary } from "../../design-compare-core";
 import { renderAirfoilBraille } from "../../tabs/design-helpers";
 import type { AirfoilCoordinates } from "../../../core/types";
@@ -42,7 +45,14 @@ const CARD_W = 28;
 type ViewMode = "carousel" | "tree" | "detail";
 
 export function SnapshotGallery() {
-	const [snaps, setSnaps] = createSignal<DesignSnapshot[]>([]);
+	const [allSnaps, setAllSnaps] = createSignal<DesignSnapshot[]>([]);
+	/** Default: only the CURRENT airfoil's family; f shows everything. */
+	const [familyOnly, setFamilyOnly] = createSignal(true);
+	const snaps = createMemo(() =>
+		familyOnly()
+			? filterFamily(allSnaps(), state.selectedAirfoil?.name)
+			: allSnaps(),
+	);
 	const [sel, setSel] = createSignal(0);
 	const [offset, setOffset] = createSignal(0);
 	const [confirmDelete, setConfirmDelete] = createSignal(false);
@@ -83,11 +93,12 @@ export function SnapshotGallery() {
 	// Reload every time the overlay opens.
 	createEffect(() => {
 		if (state.designSnapshotsOpen) {
-			setSnaps(listSnapshots());
+			setAllSnaps(listSnapshots());
 			setSel(0);
 			setOffset(0);
 			setConfirmDelete(false);
 			setMode("carousel");
+			setFamilyOnly(true);
 			coordCache.clear();
 			brailleCache.clear();
 			geomCache.clear();
@@ -167,8 +178,9 @@ export function SnapshotGallery() {
 				return;
 			}
 			if (key.name === "c") {
+				const snap = selectedSnap();
 				closeDesignSnapshots();
-				openDesignCompare();
+				openDesignCompare(snap?.id);
 				return;
 			}
 			return;
@@ -187,9 +199,26 @@ export function SnapshotGallery() {
 			setMode("detail");
 			return;
 		}
+		if (key.name === "f") {
+			setFamilyOnly((v) => !v);
+			setSel(0);
+			setOffset(0);
+			setStatusMessage(
+				familyOnly()
+					? `History: ${state.selectedAirfoil?.name ?? "current"} family only`
+					: "History: all airfoil families",
+			);
+			return;
+		}
+		if (key.name === "r") {
+			const snap = selectedSnap();
+			if (snap) restoreAndWork(snap);
+			return;
+		}
 		if (key.name === "c") {
+			const snap = selectedSnap();
 			closeDesignSnapshots();
-			openDesignCompare();
+			openDesignCompare(snap?.id);
 			return;
 		}
 		if (key.name === "d") {
@@ -201,12 +230,59 @@ export function SnapshotGallery() {
 				return;
 			}
 			deleteSnapshot(snap.id);
-			setSnaps(listSnapshots());
+			setAllSnaps(listSnapshots());
 			setSel((i) => Math.max(0, Math.min(i, listLen() - 1)));
 			setConfirmDelete(false);
 			setStatusMessage("Snapshot deleted (recoverable from git history)");
 		}
 	});
+
+	const graphicsOk = () => {
+		const p = getProtocol();
+		return p === "kitty" || p === "sixel";
+	};
+	const [layoutTick, setLayoutTick] = createSignal(0);
+	/** Selected node's geometry as a kitty/sixel render — the default preview
+	 * everywhere; braille only as the no-graphics fallback. One host box id
+	 * ("design-history-preview") exists in exactly one view at a time. */
+	const SelectedPreview = (props: { braille: [number, number] }) => (
+		<box
+			id="design-history-preview"
+			flexGrow={1}
+			minHeight={6}
+			flexDirection="column"
+			onSizeChange={() => setLayoutTick((v) => v + 1)}
+		>
+			<Show when={!graphicsOk()}>
+				<For each={preview(selectedSnap()?.id ?? "", props.braille[0], props.braille[1])}>
+					{(line) => <text fg="#3a7">{line}</text>}
+				</For>
+			</Show>
+			<KittyPlotImage
+				spec={() => null}
+				boxId="design-history-preview"
+				imageId={83}
+				active={() => state.designSnapshotsOpen && graphicsOk()}
+				layoutTick={layoutTick}
+				paintOverOverlay
+				renderBuffer={(w, h) => {
+					const coords = coordsOf(selectedSnap()?.id ?? "");
+					if (!coords)
+						return { data: new Uint8ClampedArray(4), width: 1, height: 1 };
+					return renderAirfoilToBuffer(coords, {
+						width: w,
+						height: h,
+						backgroundColor: "#0a0a1a",
+						showChord: true,
+						lineColor: "#00ff88",
+						chordColor: "#444444",
+						lineWidth: 3,
+						interpolationPoints: 1200,
+					});
+				}}
+			/>
+		</box>
+	);
 
 	const stamp = (ms: number) =>
 		new Date(ms).toLocaleString(undefined, {
@@ -220,8 +296,8 @@ export function SnapshotGallery() {
 		mode() === "detail"
 			? "Enter work from this state · c compare · Esc back"
 			: mode() === "tree"
-				? "j/k walk tree · t carousel · Enter details · c compare · d delete · Esc"
-				: "h/l flip (auto-commit on analyze) · t tree · Enter details · c compare · d delete · Esc";
+				? "j/k walk · t carousel · Enter details · r restore · c compare · f family/all · d delete · Esc"
+				: "h/l flip · t tree · Enter details · r restore · c compare · f family/all · d delete · Esc";
 
 	/** Shared stats block for tree side panel + detail view. */
 	const StatsBlock = (props: { snap: DesignSnapshot; wide?: boolean }) => {
@@ -353,6 +429,8 @@ export function SnapshotGallery() {
 								<text fg="#556">›</text>
 							</Show>
 						</box>
+						<box height={1} />
+						<SelectedPreview braille={[64, 8]} />
 					</Show>
 
 					{/* ---- TREE ---- */}
@@ -387,9 +465,7 @@ export function SnapshotGallery() {
 											<text fg="#ffffff" attributes={TextAttributes.BOLD} truncate>
 												{snap().name}
 											</text>
-											<For each={preview(snap().id, 40, 6)}>
-												{(line) => <text fg="#3a7">{line}</text>}
-											</For>
+											<SelectedPreview braille={[40, 6]} />
 											<StatsBlock snap={snap()} />
 										</>
 									)}
@@ -408,9 +484,7 @@ export function SnapshotGallery() {
 										{snap().note ? ` · ${snap().note}` : ""}
 									</text>
 									<box height={1} />
-									<For each={preview(snap().id, 64, 10)}>
-										{(line) => <text fg="#3a7">{line}</text>}
-									</For>
+									<SelectedPreview braille={[64, 10]} />
 									<box height={1} />
 									<StatsBlock snap={snap()} wide />
 									<box height={1} />

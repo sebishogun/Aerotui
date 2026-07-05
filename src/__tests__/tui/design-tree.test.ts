@@ -8,6 +8,7 @@ import type { DesignSnapshot } from "../../tui/design-snapshots";
 import {
 	buildDesignForest,
 	designTreeLines,
+	filterFamily,
 	layoutForest,
 } from "../../tui/design-tree";
 
@@ -82,5 +83,34 @@ describe("layoutForest", () => {
 		// old1 has old2 (legacy chain) AND kid (explicit) as children
 		expect(lines).toHaveLength(3);
 		expect(lines[0].fork).toBe(true);
+	});
+});
+
+describe("filterFamily (per-airfoil history)", () => {
+	const named = (id: string, name: string, savedAt: number, parentId?: string): DesignSnapshot =>
+		({ id, name, savedAt, parentId });
+
+	test("keeps the whole linked component, drops other families", () => {
+		const out = filterFamily(
+			[
+				named("a", "NACA 2412", 1),
+				named("a2", "NACA 2412 mod", 2, "a"),
+				named("z", "ag19", 3),
+			],
+			"NACA 2412",
+		);
+		expect(out.map((s) => s.id).sort()).toEqual(["a", "a2"]);
+	});
+
+	test("legacy parent-less snapshots group by exact name only", () => {
+		const out = filterFamily(
+			[named("a", "NACA 2412", 1), named("z", "2032c", 2), named("b", "NACA 2412", 3)],
+			"NACA 2412",
+		);
+		expect(out.map((s) => s.id).sort()).toEqual(["a", "b"]);
+	});
+
+	test("no selected name → everything", () => {
+		expect(filterFamily([named("a", "x", 1)], undefined)).toHaveLength(1);
 	});
 });
