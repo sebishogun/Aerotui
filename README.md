@@ -38,7 +38,10 @@ AeroTUI is a lazygit-style terminal application for airfoil analysis and design,
 - **Design with history + compare**: GDES-like tools (thickness/camber
   scaling, flap, TE gap, LE radius, blending); `a` analyzes
   baseline-vs-modified in place, every analysis auto-commits a git-versioned
-  snapshot, `V` flips through the history carousel — and `Shift+C` opens
+  snapshot, `V` opens the design history (carousel of preview cards, a
+  genealogy TREE view where going back and re-modifying forks the lineage,
+  and a per-state detail view that restores any state to work from) — and
+  `Shift+C` opens
   **Design Compare**: any two states side by side, outlines overlaid in one
   terminal render, geometry parameters and analysis numbers diffed with the
   deltas colored by whether the change helped.

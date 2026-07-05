@@ -30,6 +30,7 @@ import {
 	setActiveTab,
 	setStatusMessage,
 	state,
+	setDesignLineageHead,
 } from "../../stores/appStore";
 import { KittyPlotImage } from "../KittyPlotImage";
 
@@ -103,6 +104,7 @@ export function DesignCompare() {
 				if (!snap) return;
 				const af = restoreSnapshot(snap.id);
 				if (af) {
+					setDesignLineageHead(snap.id);
 					selectAirfoil(af);
 					closeDesignCompare();
 					setActiveTab("design");

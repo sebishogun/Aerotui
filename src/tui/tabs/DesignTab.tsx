@@ -15,12 +15,14 @@
 
 import { TextAttributes } from "@opentui/core";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
-import { saveSnapshot } from "../design-snapshots";
+import { listSnapshots, saveSnapshot } from "../design-snapshots";
 import {
 	buildAnalysisConfig,
 	consumeDesignRestore,
 	openDesignCompare,
 	openDesignSnapshots,
+	designLineageHead,
+	setDesignLineageHead,
 } from "../stores/appStore";
 import { getAnalysisService } from "../../analysis";
 import { logError } from "../logger";
@@ -2182,7 +2184,13 @@ export function DesignTab() {
 			// snapshot (the carousel then flips through the design's history).
 			if (mod && modR) {
 				try {
-					saveSnapshot(mod, { result: modR, note: "auto @ analyze" });
+					const parentId = designLineageHead() ?? listSnapshots()[0]?.id;
+					const snap = saveSnapshot(mod, {
+						result: modR,
+						note: "auto @ analyze",
+						parentId,
+					});
+					setDesignLineageHead(snap.id);
 				} catch {
 					/* snapshot store unavailable — analysis result still shown */
 				}
@@ -2207,7 +2215,9 @@ export function DesignTab() {
 		const snap = saveSnapshot(mod, {
 			result: designAnalysis()?.mod,
 			note: pendingChanges() ? "modified geometry" : "unmodified",
+			parentId: designLineageHead() ?? listSnapshots()[0]?.id,
 		});
+		setDesignLineageHead(snap.id);
 		setStatusMessage(`Snapshot saved: ${snap.name} (V to browse — git-versioned)`);
 	};
 

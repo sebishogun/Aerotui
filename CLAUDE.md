@@ -265,7 +265,7 @@ to Re/Mach automatically via `polar.sweepVar`). Points capped at 12 (`MAX_SWEEP_
 | `a` | Analyze IN PLACE: baseline vs modified at α=5° with the configured engine — results show in the Actions panel (L/D before → after) |
 | `A` | Open the modified airfoil in the Analysis tab |
 | `S` | Save a snapshot (geometry + analysis) — git-versioned in ~/.aerotui/design-snapshots (AEROTUI_SNAPSHOT_DIR overrides) |
-| `V` | Snapshot gallery overlay: horizontally scrollable cards, h/l browse, Enter restores the geometry, d deletes (git history keeps it recoverable), c jumps to Design Compare |
+| `V` | **Design History** overlay — three views: **carousel** (cards with braille geometry preview, measured params, analysis, fork badge; h/l), **tree** (`t` toggles; the design genealogy with git-log connectors — restoring an old state and saving again forks under it via `parentId`; j/k walks, right panel live-previews the node), **detail** (Enter: big preview + geometry summary + analysis + lineage; Enter again restores it as the working state so the next save/analyze commits as its child). g/G jump ends, c jumps to Design Compare, d deletes (two-press, git-recoverable). Pre-fork snapshots have no parent recorded and render as one linear chain; the tree spans the whole store, so different airfoil families appear as separate roots. |
 | `Shift+C` | **Design Compare**: pick A/B on the snapshot timeline — both outlines OVERLAID in one kitty/sixel render (A cyan, B green), geometry-parameter diff measured from the stored coordinates (t/c, camber, TE gap + locations), and analysis deltas (CL/CD/L/D/CM with % and good/bad coloring). h/l move the active marker, Tab flips A/B, s swaps, Enter restores B |
 
 ### Inverse Design (MDES/QDES)
