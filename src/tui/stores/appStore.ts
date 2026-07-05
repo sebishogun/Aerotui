@@ -1001,14 +1001,13 @@ export function toggleCommandMode(): void {
  * compositing pipeline.
  */
 export function isAnyOverlayOpen(): boolean {
+	// Derived from BLOCKING_OVERLAYS (single source of truth) so new overlays
+	// can never be forgotten here again — this list drifting is exactly how
+	// the Design preview kept painting OVER the snapshot carousel (the
+	// gallery/compare/studio booleans were missing from the old manual blob).
+	// The extra three self-gate their keys but still cover the screen.
 	return (
-		state.commandModeOpen ||
-		state.helpOpen ||
-		state.guideOpen || state.learnOpen ||
-		state.settingsOpen ||
-		state.exportOpen ||
-		state.pparOpen ||
-		state.pointEditorOpen ||
+		anyBlockingOverlayOpen() ||
 		state.globalSearchOpen ||
 		state.modelPaletteOpen ||
 		state.tutorialListOpen

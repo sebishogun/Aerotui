@@ -207,3 +207,20 @@ describe("batch selection", () => {
 		expect(getBatchSelectionCount()).toBe(0);
 	});
 });
+
+describe("overlay-clear contract (the painter-over-carousel bug)", () => {
+	test("isAnyOverlayOpen sees the design gallery, compare and figure studio", async () => {
+		const store = await import("../../tui/stores/appStore");
+		expect(store.isAnyOverlayOpen()).toBe(false);
+		store.openDesignSnapshots();
+		expect(store.isAnyOverlayOpen()).toBe(true);
+		store.closeDesignSnapshots();
+		store.openDesignCompare();
+		expect(store.isAnyOverlayOpen()).toBe(true);
+		store.closeDesignCompare();
+		store.openFigureStudio();
+		expect(store.isAnyOverlayOpen()).toBe(true);
+		store.closeFigureStudio();
+		expect(store.isAnyOverlayOpen()).toBe(false);
+	});
+});
