@@ -13,7 +13,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { XfoilWrapper, type XfoilFlowConditions } from "../../analysis/xfoil/wrapper";
+import { XfoilWrapper, type XfoilFlowConditions, polarSweepTimeout } from "../../analysis/xfoil/wrapper";
 
 interface BuilderAccess {
 	buildAnalysisCommands(airfoil: string, conditions: XfoilFlowConditions): string[];
@@ -92,5 +92,20 @@ describe("buildInviscidCommands", () => {
 		expect(cmds).toContain("ALFA 5");
 		expect(cmds.find((c) => c.startsWith("VISC"))).toBeUndefined();
 		expect(cmds[cmds.length - 1]).toBe("QUIT");
+	});
+});
+
+describe("polar sweep timeout scales with points (the 30s mid-sweep kill)", () => {
+	test("41-point sweep gets far more than the flat 30s default", () => {
+		expect(polarSweepTimeout(41)).toBeGreaterThan(120_000);
+	});
+	test("small sweep never drops below the configured single-shot timeout", () => {
+		expect(polarSweepTimeout(3, 60_000)).toBeGreaterThanOrEqual(60_000);
+	});
+	test("floor at one point stays above the single-shot default", () => {
+		expect(polarSweepTimeout(1)).toBeGreaterThanOrEqual(30_000);
+	});
+	test("21-point sweep cap exceeds a measured slow run (390s+ observed live)", () => {
+		expect(polarSweepTimeout(21)).toBeGreaterThan(400_000);
 	});
 });

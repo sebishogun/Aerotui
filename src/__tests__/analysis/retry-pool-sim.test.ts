@@ -135,6 +135,35 @@ describe("XfoilProcessPool — deterministic fake binary", () => {
 		await pool.shutdown();
 	}, 30000);
 
+	test("per-point polar fallback: poison alphas skipped, rest survive sorted", async () => {
+		const { XfoilWrapper } = await import("../../analysis/xfoil/wrapper");
+		const w = new XfoilWrapper({ binary: FAKE, timeout: 10_000 });
+		const r = await (w as any).generatePolarPerPoint(
+			af,
+			{ start: 1, end: 3, step: 1 },
+			1e6,
+			{},
+			3,
+			undefined,
+		);
+		expect(r.points.map((p: { alpha: number }) => p.alpha)).toEqual([1, 2, 3]);
+		expect(r.converged).toBe(true);
+		expect(r.convergenceStats.failedAlphas).toEqual([]);
+
+		// 88 = fake VISCAL failure mid-range → recorded failed, neighbours survive
+		const r2 = await (w as any).generatePolarPerPoint(
+			af,
+			{ start: 87, end: 89, step: 1 },
+			1e6,
+			{},
+			3,
+			undefined,
+		);
+		expect(r2.points.map((p: { alpha: number }) => p.alpha)).toEqual([87, 89]);
+		expect(r2.converged).toBe(false);
+		expect(r2.convergenceStats.failedAlphas).toEqual([88]);
+	}, 30000);
+
 	test("a burst larger than the worker count drains without deadlock", async () => {
 		const pool = new XfoilProcessPool({ workers: 2, xfoilPath: FAKE });
 		const results = await pool.analyzeMultiple(

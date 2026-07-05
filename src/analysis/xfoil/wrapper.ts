@@ -173,6 +173,14 @@ export function buildVparCommands(opts: {
 // XFOIL Wrapper Class
 // =============================================================================
 
+/** Sweep timeout: base + per-point budget, never below the configured single-
+ * shot timeout. A 41-point viscous polar takes well over the flat 30 s default —
+ * the old behaviour killed XFOIL mid-run and the TUI then reported a bogus
+ * "XFOIL not available". Pure, unit-tested. */
+export function polarSweepTimeout(nPoints: number, configured?: number): number {
+	return Math.max(configured ?? 30000, 30000 + 40000 * Math.max(1, nPoints));
+}
+
 export class XfoilWrapper {
 	private config: Required<XfoilConfig>;
 
@@ -381,10 +389,90 @@ export class XfoilWrapper {
 		alphaRange: { start: number; end: number; step: number },
 		Re: number,
 		options: Partial<XfoilFlowConditions> = {},
+		onProgress?: (done: number, total: number) => void,
 	): Promise<XfoilPolarResult> {
 		const commands = this.buildPolarCommands(airfoil, alphaRange, Re, options);
-		const output = await this.execute(commands);
-		return parsePolarOutput(output, Re, options, alphaRange);
+		const nPoints =
+			Math.ceil(Math.abs(alphaRange.end - alphaRange.start) / Math.abs(alphaRange.step)) + 1;
+		let reported = 0;
+		try {
+			// Phase 1: the whole sweep in one warm-started ASEQ run (fast path —
+			// BL continuity between points gives the best convergence). Capped:
+			// one poison post-stall point can grind the BL march indefinitely
+			// (measured: ag19 α≈9°, vacc 0.01 — 860 s and still computing).
+			const output = await this.execute(commands, {
+				timeoutMs: Math.min(this.polarTimeout(nPoints), 60_000 + 8_000 * nPoints),
+				onChunk: (acc) => {
+					// PACC prints this line once per stored (converged) point.
+					const done = (acc.match(/Point added to stored polar/g) ?? []).length;
+					if (done > reported) {
+						reported = done;
+						onProgress?.(done, nPoints);
+					}
+				},
+			});
+			return parsePolarOutput(output, Re, options, alphaRange);
+		} catch (err) {
+			if (!(err instanceof Error && /timed out/i.test(err.message))) throw err;
+			// Phase 2: the sweep hit a poison point. Re-run per point so one
+			// impossible alpha can't sink the polar — each point is independent
+			// and individually capped; the grinders get marked failed and the
+			// rest of the polar survives.
+			return this.generatePolarPerPoint(airfoil, alphaRange, Re, options, nPoints, onProgress);
+		}
+	}
+
+	/** Timeout-resilient fallback: one XFOIL run per alpha, poison points
+	 * bounded by the single-shot timeout instead of sinking the whole sweep. */
+	private async generatePolarPerPoint(
+		airfoil: Airfoil | string,
+		alphaRange: { start: number; end: number; step: number },
+		Re: number,
+		options: Partial<XfoilFlowConditions>,
+		nPoints: number,
+		onProgress?: (done: number, total: number) => void,
+	): Promise<XfoilPolarResult> {
+		const alphas: number[] = [];
+		for (let i = 0; i < nPoints; i++) {
+			const a = alphaRange.start + i * Math.abs(alphaRange.step) * Math.sign(alphaRange.end - alphaRange.start);
+			alphas.push(Number(a.toFixed(6)));
+		}
+		const points: XfoilResult[] = [];
+		const failedAlphas: number[] = [];
+		for (const alpha of alphas) {
+			try {
+				const r = await this.analyze(airfoil, {
+					...options,
+					alpha,
+					Re,
+					viscous: true,
+				} as XfoilFlowConditions);
+				if (r.converged && r.CL !== null && Number.isFinite(r.CL)) {
+					points.push(r);
+					onProgress?.(points.length, nPoints);
+				} else {
+					failedAlphas.push(alpha);
+				}
+			} catch {
+				failedAlphas.push(alpha);
+			}
+		}
+		points.sort((a, b) => a.alpha - b.alpha);
+		const name = typeof airfoil === "string" ? airfoil : airfoil.name;
+		return {
+			points,
+			airfoil: name,
+			Re,
+			Mach: options.Mach ?? 0,
+			Ncrit: options.Ncrit ?? 9,
+			converged: failedAlphas.length === 0,
+			convergenceStats: {
+				totalPoints: nPoints,
+				convergedPoints: points.length,
+				convergedCount: points.length,
+				failedAlphas,
+			},
+		};
 	}
 
 	/**
@@ -398,7 +486,11 @@ export class XfoilWrapper {
 		options: Partial<XfoilFlowConditions> = {},
 	): Promise<XfoilPolarResult> {
 		const commands = this.buildCseqCommands(airfoil, clRange, Re, options);
-		const output = await this.execute(commands);
+		const nPoints =
+			Math.ceil(Math.abs(clRange.end - clRange.start) / Math.abs(clRange.step)) + 1;
+		const output = await this.execute(commands, {
+			timeoutMs: this.polarTimeout(nPoints),
+		});
 		return parsePolarOutput(output, Re, options);
 	}
 
@@ -1597,7 +1689,22 @@ export class XfoilWrapper {
 	/**
 	 * Execute XFOIL with given commands
 	 */
-	private async execute(commands: string[]): Promise<string> {
+	private polarTimeout(nPoints: number): number {
+		return polarSweepTimeout(nPoints, this.config.timeout);
+	}
+
+	private async execute(
+		commands: string[],
+		opts?: {
+			timeoutMs?: number;
+			inactivityMs?: number;
+			/** Called with the full accumulated stdout after every chunk — lets
+			 * sweeps report per-point progress while XFOIL runs. */
+			onChunk?: (accumulated: string) => void;
+		},
+	): Promise<string> {
+		const timeoutMs = opts?.timeoutMs;
+		const inactivityMs = opts?.inactivityMs;
 		// Disable xfoil's plotting for every batch session (PLOP → G toggles the
 		// graphics-enable flag). Analysis sessions never need plots, and without
 		// this a display-less host (CI container, ssh session) ABORTS the moment
@@ -1606,25 +1713,58 @@ export class XfoilWrapper {
 		// run their own xfoil instances and are unaffected.
 		const cmds = ["PLOP", "G", "", ...commands];
 		return new Promise((resolve, reject) => {
+			// gfortran block-buffers stdout when piped — output then arrives in
+			// multi-KB bursts minutes apart (GFORTRAN_UNBUFFERED_ALL is ignored by
+			// the packaged binary), which starves progress reporting and makes the
+			// inactivity watchdog fire on healthy runs. A PTY (script -qefc) makes
+			// the runtime line-buffer, so output streams live. Fall back to a
+			// plain pipe where script(1) is unavailable.
+			const scriptBin = Bun.which("script");
 			const proc = spawn({
-				cmd: [this.config.binary],
+				cmd: scriptBin
+					? [scriptBin, "-qefc", this.config.binary, "/dev/null"]
+					: [this.config.binary],
 				stdin: "pipe",
 				stdout: "pipe",
 				stderr: "pipe",
+				env: { ...process.env, GFORTRAN_UNBUFFERED_ALL: "1" },
 			});
 
 			let stdout = "";
 			let stderr = "";
 			let resolved = false;
+			let lastActivity = Date.now();
 
-			// Timeout handler
+			// Absolute cap — for sweeps this is set generously; the real hang
+			// detector is the inactivity watchdog below.
 			const timer = setTimeout(() => {
 				if (!resolved) {
 					resolved = true;
 					proc.kill();
-					reject(new Error(`XFOIL timed out after ${this.config.timeout}ms`));
+					clearInterval(watchdog);
+					reject(new Error(`XFOIL timed out after ${timeoutMs ?? this.config.timeout}ms`));
 				}
-			}, this.config.timeout);
+			}, timeoutMs ?? this.config.timeout);
+
+			// Inactivity watchdog: a healthy sweep prints iteration output
+			// continuously — however slow. Only a genuinely stuck process (e.g.
+			// waiting on input) goes silent; kill THAT fast instead of capping
+			// total duration (a 21-point vacc-0.01 sweep legitimately runs 6+ min).
+			const watchdog = inactivityMs
+				? setInterval(() => {
+						if (!resolved && Date.now() - lastActivity > inactivityMs) {
+							resolved = true;
+							proc.kill();
+							clearTimeout(timer);
+							clearInterval(watchdog);
+							reject(
+								new Error(
+									`XFOIL stalled (no output for ${Math.round(inactivityMs / 1000)}s)`,
+								),
+							);
+						}
+					}, Math.max(1000, Math.floor(inactivityMs / 4)))
+				: undefined;
 
 			// Read stdout
 			const readStdout = async () => {
@@ -1633,7 +1773,9 @@ export class XfoilWrapper {
 				while (true) {
 					const { done, value } = await reader.read();
 					if (done) break;
+					lastActivity = Date.now();
 					stdout += decoder.decode(value, { stream: true });
+					opts?.onChunk?.(stdout);
 				}
 			};
 
@@ -1644,31 +1786,45 @@ export class XfoilWrapper {
 				while (true) {
 					const { done, value } = await reader.read();
 					if (done) break;
+					lastActivity = Date.now();
 					stderr += decoder.decode(value, { stream: true });
 				}
 			};
 
+			// Start reading (keep the promises: the exit handler must drain them —
+			// under the PTY the result block lands AFTER the exit event fires, and
+			// resolving early truncates the tail of the output).
+			const stdoutDone = readStdout();
+			const stderrDone = readStderr();
+
 			// Handle exit
-			proc.exited.then((code) => {
+			proc.exited.then(async (code) => {
 				clearTimeout(timer);
+				clearInterval(watchdog);
+				await Promise.allSettled([stdoutDone, stderrDone]);
 				if (!resolved) {
 					resolved = true;
-					if (code === 0 || stdout.includes("QUIT")) {
-						resolve(stdout);
+					// code alone decides: script -e propagates the child's exit code,
+					// and the PTY echoes our own commands into stdout, so the old
+					// `stdout.includes("QUIT")` heuristic would mask a dead process
+					// as success (pinned by the pool death test).
+					if (code === 0) {
+						// CR → LF (not deletion): xfoil emits CR-only progress lines
+						// under the PTY; deleting CRs would glue lines together.
+						resolve(stdout.replace(/\r\n?/g, "\n"));
 					} else {
 						reject(new Error(`XFOIL exited with code ${code}: ${stderr}`));
 					}
 				}
 			});
 
-			// Start reading
-			readStdout();
-			readStderr();
-
 			// Send commands - Bun's stdin is a FileSink
 			const stdin = proc.stdin;
 			if (stdin) {
-				stdin.write(new TextEncoder().encode(cmds.join("\n")));
+				// Trailing newline is REQUIRED under the PTY: closing a pipe flushes an
+				// unterminated final line to the reader, closing a PTY master does not —
+				// xfoil would sit at the prompt waiting for the QUIT line forever.
+				stdin.write(new TextEncoder().encode(`${cmds.join("\n")}\n`));
 				stdin.end();
 			}
 		});

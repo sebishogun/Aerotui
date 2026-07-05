@@ -1674,6 +1674,7 @@ export async function runPolarAnalysis(): Promise<void> {
 				};
 			} else {
 				// Alpha sweep mode (ASEQ)
+				const polarT0 = Date.now();
 				const xResult = await xfoil.generatePolar(
 					airfoil,
 					{
@@ -1688,6 +1689,12 @@ export async function runPolarAnalysis(): Promise<void> {
 						panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
 						vacc: settings.vacc,
 						wakeLength: settings.wakeLength,
+					},
+					(done, total) => {
+						const el = Math.round((Date.now() - polarT0) / 1000);
+						setStatusMessage(
+							`Polar ${airfoil.name}: ${done}/${total} pts converged · ${el}s (xfoil — slow points are normal near stall)`,
+						);
 					},
 				);
 
@@ -1743,10 +1750,13 @@ export async function runPolarAnalysis(): Promise<void> {
 
 		// Calculate convergence stats for status message
 		const convergedPoints = polar.points.filter((p) => p.converged !== false).length;
+		const missing = Math.max(0, numPoints - polar.points.length);
 		const convergeInfo =
 			convergedPoints < polar.points.length
 				? ` (${convergedPoints}/${polar.points.length} converged)`
-				: "";
+				: missing > 0
+					? ` (${missing} α non-converged, skipped)`
+					: "";
 
 		setStatusMessage(
 			`Polar complete: ${polar.points.length} points${convergeInfo} (${settings.engine})`,
@@ -1772,14 +1782,15 @@ export async function runPolarAnalysis(): Promise<void> {
 		const engineName = settings.engine;
 		const errMsg = err instanceof Error ? err.message : "Unknown error";
 
-		// Provide more specific error context
+		// Provide more specific error context. Only claim "not available" when
+		// the binary genuinely isn't there — the old catch-all rewrote ANY
+		// message containing "XFOIL" (including "XFOIL timed out after 30000ms")
+		// into "install XFOIL", which is a lie on a machine where it runs fine.
 		let message = `Polar generation failed for ${airfoilName} (${engineName}): ${errMsg}`;
-		if (
-			errMsg.includes("XFOIL") ||
-			errMsg.includes("xfoil") ||
-			errMsg.includes("binary")
-		) {
+		if (/ENOENT|not found|not installed|No such file/i.test(errMsg)) {
 			message = `XFOIL not available for ${airfoilName}. Install XFOIL or use NeuralFoil.`;
+		} else if (/timed out|stalled/i.test(errMsg)) {
+			message = `${airfoilName}: ${errMsg} — try a narrower alpha range, a coarser step, or :set preset quick.`;
 		} else if (
 			errMsg.includes("convergence") ||
 			errMsg.includes("Convergence")
