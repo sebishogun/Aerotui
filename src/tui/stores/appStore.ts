@@ -100,6 +100,7 @@ export { layoutEpoch };
  * guard blob that had to be hand-edited in every component.
  */
 const BLOCKING_OVERLAYS: ReadonlyArray<{ scope: string; isOpen: () => boolean }> = [
+	{ scope: "design-compare", isOpen: () => state.designCompareOpen },
 	{ scope: "command-mode", isOpen: () => state.commandModeOpen },
 	{ scope: "point-editor", isOpen: () => state.pointEditorOpen },
 	{ scope: "ppar", isOpen: () => state.pparOpen },
@@ -192,6 +193,7 @@ let _isAnalyzing = false;
 
 const initialState: AppState = {
 	sessionRestored: false,
+	designCompareOpen: false,
 	activeTab: "airfoils",
 	focusedPanel: "browser",
 	selectedPanel: null,
@@ -2516,4 +2518,11 @@ export default state;
 /** Mark the async session restore as resolved (browser auto-select waits on it). */
 export function setSessionRestored(): void {
 	setState("sessionRestored", true);
+}
+
+export function openDesignCompare(): void {
+	setState("designCompareOpen", true);
+}
+export function closeDesignCompare(): void {
+	setState("designCompareOpen", false);
 }

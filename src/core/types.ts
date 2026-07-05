@@ -509,6 +509,8 @@ export interface ExportSettings {
 export interface AppState {
 	/** Async session restore resolved (gates the browser's auto-select). */
 	sessionRestored: boolean;
+	/** Design Compare overlay (side-by-side snapshot diff). */
+	designCompareOpen: boolean;
 	/** Currently active tab */
 	activeTab: TabId;
 	/** Panel the cursor is on (free-nav: h/l moves it between panels) */

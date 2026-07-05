@@ -14,6 +14,7 @@ import {
 	requestDesignRestore,
 	setStatusMessage,
 	state,
+	openDesignCompare,
 } from "../../stores/appStore";
 import {
 	type DesignSnapshot,
@@ -70,6 +71,12 @@ export function SnapshotGallery() {
 			} else {
 				setStatusMessage("Snapshot geometry missing — cannot restore");
 			}
+			return;
+		}
+		if (key.name === "c") {
+			// Jump to the side-by-side compare view (A/B diff of two states).
+			closeDesignSnapshots();
+			openDesignCompare();
 			return;
 		}
 		if (key.name === "d") {

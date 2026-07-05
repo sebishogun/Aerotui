@@ -2,7 +2,7 @@
 # Display-verify the Figure Studio: real kitty, fullscreen, live board painting.
 set -uo pipefail
 PROJ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-WS=9; CLASS="aerotui-figstudio"; SOCK="unix:/tmp/${CLASS}.sock"
+WS=5; CLASS="aerotui-figstudio"; SOCK="unix:/tmp/${CLASS}.sock"
 RC=(kitten @ --to "$SOCK"); OUT="$PROJ/scripts/e2e/out/figstudio"; mkdir -p "$OUT"
 ORIG_WS="$(hyprctl activeworkspace -j | jq -r '.id')"
 cleanup(){ "${RC[@]}" close-window >/dev/null 2>&1; hyprctl dispatch closewindow "class:^(${CLASS})$" >/dev/null 2>&1; [ -n "${ORIG_WS:-}" ] && hyprctl dispatch workspace "$ORIG_WS" >/dev/null 2>&1; }
