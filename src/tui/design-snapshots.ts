@@ -35,6 +35,10 @@ export interface DesignSnapshot {
 	};
 	/** One-line description of the modifications applied. */
 	note?: string;
+	/** The snapshot this state was derived from (restore + modify = fork).
+	 * Absent on pre-fork snapshots — the tree renders those as a linear
+	 * chain in save order, which is how they were actually made. */
+	parentId?: string;
 }
 
 export function snapshotDir(): string {
@@ -60,12 +64,14 @@ export function snapshotMeta(
 	now: number,
 	result?: AeroResult,
 	note?: string,
+	parentId?: string,
 ): DesignSnapshot {
 	return {
 		id,
 		name,
 		savedAt: now,
 		note,
+		parentId,
 		result: result
 			? {
 					alpha: result.alpha,
@@ -98,12 +104,12 @@ export function ensureSnapshotRepo(): string {
 /** Save geometry + metadata, committed to the repo. Returns the snapshot. */
 export function saveSnapshot(
 	airfoil: Airfoil,
-	opts: { result?: AeroResult; note?: string; now?: number } = {},
+	opts: { result?: AeroResult; note?: string; now?: number; parentId?: string } = {},
 ): DesignSnapshot {
 	const dir = ensureSnapshotRepo();
 	const now = opts.now ?? Date.now();
 	const id = snapshotId(airfoil.name, now);
-	const meta = snapshotMeta(id, airfoil.name, now, opts.result, opts.note);
+	const meta = snapshotMeta(id, airfoil.name, now, opts.result, opts.note, opts.parentId);
 	writeFileSync(join(dir, `${id}.dat`), exportAirfoilDat(airfoil), "utf8");
 	writeFileSync(join(dir, `${id}.json`), JSON.stringify(meta, null, 2), "utf8");
 	const msg = `snapshot: ${airfoil.name}${meta.result ? ` (CL ${meta.result.CL.toFixed(3)} @ α=${meta.result.alpha}°)` : ""}`;

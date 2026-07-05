@@ -2525,3 +2525,17 @@ export function openDesignCompare(): void {
 export function closeDesignCompare(): void {
 	setState("designCompareOpen", false);
 }
+
+// =============================================================================
+// Design lineage head — which snapshot the CURRENT working geometry descends
+// from. Set on restore; every save/auto-commit records it as parentId, so
+// "restore an old state and keep working" forks the history tree instead of
+// silently appending to the newest state.
+// =============================================================================
+let _designLineageHead: string | null = null;
+export function setDesignLineageHead(id: string | null): void {
+	_designLineageHead = id;
+}
+export function designLineageHead(): string | null {
+	return _designLineageHead;
+}
