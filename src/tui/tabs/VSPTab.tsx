@@ -27,7 +27,7 @@ import {
 import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { homedir } from "node:os";
+import { getDataDir } from "../../core/paths";
 import { VSPService, VSP_TEMP_MODEL_PATH } from "../../integrations/openvsp/service";
 import { VSPInstaller, detectPlatform, getManualInstallInstructions } from "../../integrations/openvsp/installer";
 import type { InstallProgress, PlatformInfo } from "../../integrations/openvsp/installer";
@@ -1892,7 +1892,7 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 					return m ? [{ mesh: m, color: FEA_MESH_COLOR, shade: true }] : [];
 				}}
 				boxId="vsp-fea-mesh-box"
-				imageId={4600}
+				imageId={4601}
 				active={() => active() && (gpuMesh() !== null || resultMesh() !== null)}
 				yaw={yaw}
 				pitch={pitch}
@@ -2372,7 +2372,7 @@ export function VSPTab() {
 					setGeoms(m.geometries);
 				}
 			} else if (scriptBridge.isAvailable()) {
-				const outputPath = join(homedir(), ".aerotui", "models", `wing_${Date.now()}.vsp3`);
+				const outputPath = join(getDataDir(), "models", `wing_${Date.now()}.vsp3`);
 				const result = await scriptBridge.createWing(params, outputPath);
 				if (result.success) {
 					publishSessionModel(outputPath);
@@ -2407,7 +2407,7 @@ export function VSPTab() {
 					setGeoms(m.geometries);
 				}
 			} else if (scriptBridge.isAvailable()) {
-				const outputPath = join(homedir(), ".aerotui", "models", `fuselage_${Date.now()}.vsp3`);
+				const outputPath = join(getDataDir(), "models", `fuselage_${Date.now()}.vsp3`);
 				const result = await scriptBridge.createFuselage(params, outputPath);
 				if (!result.success) {
 					setStatusMessage(`Error: ${result.error}`);
@@ -2431,7 +2431,7 @@ export function VSPTab() {
 		try {
 			if (scriptBridge.isAvailable()) {
 				// Use vspscript to create the model
-				const outputPath = join(homedir(), ".aerotui", "models", `${demo.type}_${Date.now()}.vsp3`);
+				const outputPath = join(getDataDir(), "models", `${demo.type}_${Date.now()}.vsp3`);
 				const result = await scriptBridge.createDemoModel(demo.type as "glider" | "cessna" | "uav", outputPath);
 
 				if (result.success) {

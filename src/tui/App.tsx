@@ -1605,9 +1605,12 @@ export function App() {
 				// The AirfoilBrowser component handles this
 				break;
 
-			// XFOIL Graphics: [Shift+O] for geometry, [Shift+C] for Cp
+			// XFOIL Graphics: [Shift+O] for geometry, [Shift+C] for Cp.
+			// Gated to airfoils/analysis like Shift+C — the same key on other
+			// tabs belongs to that tab (the Shift+C/Design-Compare collision).
 			case "O":
 			case "o":
+				if (state.activeTab !== "airfoils" && state.activeTab !== "analysis") break;
 				if (key.shift && state.selectedAirfoil) {
 					setStatusMessage("Opening XFOIL geometry window...");
 					showGeometry(state.selectedAirfoil)
@@ -1654,7 +1657,10 @@ export function App() {
 			case "P":
 				// Shift+P: Context-dependent
 				// - In Airfoils tab browser with batch mode: run batch analysis (handled by AirfoilBrowser)
-				// - Elsewhere with selected airfoil: polar plot in XFOIL graphics window
+				// - On airfoils/analysis with selected airfoil: polar plot in XFOIL graphics window
+				// Gated to those tabs like Shift+C/O — the same key elsewhere
+				// belongs to that tab (e.g. VSP structures uses p for spars).
+				if (state.activeTab !== "airfoils" && state.activeTab !== "analysis") break;
 				if (state.activeTab === "airfoils" && isPanelEngaged("browser")) {
 					// Let AirfoilBrowser handle batch analysis
 					break;

@@ -8,14 +8,15 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { getDataDir } from "../../core/paths";
 import { findCompatiblePython } from "../openvsp/installer";
 
 const isWin = process.platform === "win32";
 
-/** Managed venv that holds the NeuralFoil install (next to the other app data). */
-export const NEURALFOIL_VENV_DIR = join(homedir(), ".aerotui", "neuralfoil-venv");
+/** Managed venv that holds the NeuralFoil install (next to the other app data).
+ * getDataDir honors AEROTUI_HOME (isolation family). */
+export const NEURALFOIL_VENV_DIR = join(getDataDir(), "neuralfoil-venv");
 
 /** The venv's python interpreter (platform-correct layout). */
 export function neuralFoilVenvPython(): string {

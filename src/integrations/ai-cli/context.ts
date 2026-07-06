@@ -9,6 +9,7 @@ import { state } from "../../tui/stores/appStore";
 import path from "node:path";
 import fs from "node:fs";
 import os from "node:os";
+import { getDataDir } from "../../core/paths";
 
 // =============================================================================
 // Context Building
@@ -226,11 +227,11 @@ export function serializeContextAsJSON(context: AeroContext): string {
 // =============================================================================
 
 /**
- * Get the AeroTUI config directory
+ * Get the AeroTUI config directory (honors AEROTUI_HOME via getDataDir —
+ * hardcoding homedir() here bypassed isolation, same family as the session bug).
  */
 export function getConfigDir(): string {
-	const home = os.homedir();
-	return path.join(home, ".aerotui");
+	return getDataDir();
 }
 
 /**
@@ -350,7 +351,7 @@ export async function setupSystemWideMCP(): Promise<{ locations: string[]; error
 	// OpenCode is NOT here — it uses a different file/format (opencode.json), so
 	// it's handled by setupOpenCodeMCP() below.
 	const locations = [
-		path.join(os.homedir(), ".aerotui", ".mcp.json"),         // AeroTUI native
+		path.join(getDataDir(), ".mcp.json"),                     // AeroTUI native (honors AEROTUI_HOME)
 		path.join(os.homedir(), ".claude", "mcp.json"),           // Claude Code
 		path.join(os.homedir(), ".config", "mcp", "servers.json"), // Generic MCP
 		path.join(os.homedir(), ".mcp.json"),                     // Root fallback
