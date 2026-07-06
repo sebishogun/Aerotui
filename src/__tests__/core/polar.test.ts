@@ -107,6 +107,34 @@ function createCamberedPolar(): Polar {
 // =============================================================================
 
 describe("analyzePolar", () => {
+	it("CL_alpha stays finite when linear-region alphas collapse (audit #194)", () => {
+		// A CL-sweep near stall can return the same alpha for several targets;
+		// the least-squares slope denominator then goes to zero.
+		const pt = (CL: number, CD: number, alpha: number) => ({
+			alpha,
+			CL,
+			CD,
+			CM: -0.05,
+			Top_Xtr: 0.5,
+			Bot_Xtr: 1,
+			source: "xfoil" as const,
+		});
+		const polar = {
+			airfoil: { name: "x" } as never,
+			Re: 1e6,
+			Mach: 0,
+			Ncrit: 9,
+			source: "xfoil" as const,
+			timestamp: new Date(0),
+			// all linear-region points at alpha=5 → denominator 0
+			points: [pt(0.5, 0.008, 5), pt(0.52, 0.0081, 5), pt(0.9, 0.02, 5)],
+		};
+		const chars = analyzePolar(polar);
+		expect(Number.isFinite(chars.CL_alpha)).toBe(true);
+		expect(chars.CL_alpha).toBe(0);
+	});
+
+
 	describe("CL_max detection", () => {
 		it("should find CL_max for symmetric airfoil", () => {
 			const polar = createNaca0012Polar();

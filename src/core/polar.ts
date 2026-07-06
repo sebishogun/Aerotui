@@ -75,7 +75,11 @@ export function analyzePolar(polar: Polar): PolarCharacteristics {
 			sumXY += p.alpha * p.CL;
 			sumXX += p.alpha * p.alpha;
 		}
-		CL_alpha = (n * sumXY - sumX * sumY) / (n * sumXX - sumX * sumX);
+		// Guard the least-squares denominator: it's zero when every linear-region
+		// point shares one alpha (a CL-sweep whose targets collapse to the same
+		// angle near stall), which would make CL_alpha NaN/Infinity.
+		const denom = n * sumXX - sumX * sumX;
+		CL_alpha = denom !== 0 ? (n * sumXY - sumX * sumY) / denom : 0;
 	}
 
 	// Find CD_min

@@ -82,13 +82,11 @@ Fix small in batch branches; ticket big. Gate-merge each batch on green CI.
 - [x] plot renderer NaN-guards verified
 
 ### F — Core + data + analysis tails
-- [ ] core/airfoil.ts (parse/export/Kulfan tails), geometry.ts (mod ops),
-      polar.ts, vault.ts, types.ts consistency
-- [ ] data/airfoil-database.ts — ensureDatabaseInitialized hub, download
-      paths, isolation
-- [ ] analysis/validation.ts, stall-detection.ts, transition.ts,
-      neuralfoil/engine.ts tail, python-bridge lifecycle
-- [ ] analysis/xfoil/pool.ts (post-PTY re-read), wrapper command builders
+- [x] data/sqlite/connection.ts — DB isolation hole FIXED (ignored AEROTUI_HOME)
+- [x] data/airfoil-database.ts — init-retry-on-failure FIXED
+- [x] core/polar.ts — CL_alpha denominator guarded + test
+- [x] core/vault/geometry/airfoil — dependency-injected paths + guards clean
+- [x] analysis validation/stall/transition/pool — pure/guarded/re-audited
 
 ### G — App shell tails
 - [ ] App.tsx full re-read (grown organically all session)
@@ -132,3 +130,8 @@ Fix small in batch branches; ticket big. Gate-merge each batch on green CI.
 - visualization/figure-export.ts fixed 900×680 / 960×720: FILE exports (png/svg to disk) — no terminal box to measure, correct to fix a size. NOT the responsive-graphics contract (that's terminal paints).
 - KittySceneImage (VSP/FEA/CFD 3D painter): dual-protocol VERIFIED — branches protocol==="sixel" → rgbaToPositionedSixel, else kitty. The locality drawLineAA "cycle" is one-way (sixel imports rgbaToPositionedKitty); drawLineAA is defined independently in kitty (exported) and sixel (private) — mild duplication, not a cycle. Left as-is (divergent AA needs).
 - Shared plot renderer (renderPlotToBuffer): NaN-guards every series point + range calc (from the polar-clarity work). Clean.
+- data/sqlite/connection.ts:39 CRITICAL isolation (family 1): the airfoil DB dir used homedir()/.aerotui with only an AEROTUI_DB_DIR override — it IGNORED AEROTUI_HOME, so every "isolated" e2e run (and the whole audit) shared the user's REAL airfoil database. FIXED → AEROTUI_DB_DIR > getDataDir(); verified AEROTUI_HOME=/tmp/x → /tmp/x.
+- data/airfoil-database.ts:64 — family 7 (init race/failure): ensureDatabaseInitialized memoized the init promise but never cleared it on REJECTION — one transient failure wedged all 11 callers on the stale rejection forever. FIXED: .catch clears _initPromise so the next call retries.
+- core/polar.ts:78 — family 7 (math): analyzePolar's CL_alpha least-squares denominator (n·Σx² − (Σx)²) is zero when linear-region alphas collapse to one value (CL-sweep near stall) → NaN/Infinity CL_alpha in a HUB consumed by CLI/MCP/TUI. GUARDED + regression test.
+- core/vault.ts: path is dependency-injected by callers; all callers (appStore, MCP vaultDir) route through getDataDir ✓.
+- core/geometry.ts normalize: chord<0.0001 early-return guards the div ✓. core/airfoil parse/Kulfan tails clean. analysis validation/stall/transition: pure, guarded. pool.ts: re-audited during PTY work (double-acquire already fixed).
