@@ -8,7 +8,7 @@ import { TextAttributes } from "@opentui/core";
 import { useKeyboard } from "@opentui/solid";
 import { For, Show } from "solid-js";
 import type { MCPToolDefinition } from "../../../mcp/tools-registry";
-import { state } from "../../stores/appStore";
+import { isAnyOverlayOpen, state } from "../../stores/appStore";
 
 // =============================================================================
 // Types
@@ -25,16 +25,9 @@ interface MCPToolDetailProps {
 
 export function MCPToolDetail(props: MCPToolDetailProps) {
 	useKeyboard((key) => {
-		// Block when overlays are open
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		) return;
+		// Block when overlays are open — derived from the overlay registry
+		// (hand-written boolean lists here missed every newly added overlay).
+		if (isAnyOverlayOpen()) return;
 
 		if (key.name === "escape" || key.name === "q") {
 			props.onClose?.();

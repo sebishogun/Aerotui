@@ -11,7 +11,7 @@
 import { TextAttributes } from "@opentui/core";
 import { createSignal, createEffect, Show } from "solid-js";
 import { useKeyboard } from "@opentui/solid";
-import { state } from "../stores/appStore";
+import { isAnyOverlayOpen, state } from "../stores/appStore";
 
 type VimMode = "normal" | "insert" | "visual" | "visual-line";
 
@@ -211,16 +211,9 @@ export function VimInput(props: VimInputProps) {
 		// Skip if not enabled or focused
 		if (!props.enabled || !props.focused) return;
 
-		// Block when overlays are open
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		) return;
+		// Block when overlays are open — derived from the overlay registry
+		// (hand-written boolean lists here missed every newly added overlay).
+		if (isAnyOverlayOpen()) return;
 
 		// Check if we're processing a multi-key command
 		if (commandBuffer() && processCommandBuffer(key)) {

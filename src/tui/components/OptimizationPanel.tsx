@@ -14,7 +14,7 @@ import {
 	createDefaultDesignSpace,
 	runOptimization,
 } from "../../optimization";
-import { setStatusMessage, state } from "../stores/appStore";
+import { isAnyOverlayOpen, setStatusMessage, state } from "../stores/appStore";
 
 // =============================================================================
 // Types
@@ -138,16 +138,9 @@ export function OptimizationPanel(props: OptimizationPanelProps) {
 	useKeyboard((key) => {
 		if (!props.isActive) return;
 
-		// Block when overlays are open
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		) {
+		// Block when overlays are open — derived from the overlay registry
+		// (hand-written boolean lists here missed every newly added overlay).
+		if (isAnyOverlayOpen()) {
 			return;
 		}
 
