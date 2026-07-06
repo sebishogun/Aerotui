@@ -64,3 +64,19 @@ describe("AnalysisService end-to-end routing (test env: bridge disabled)", () =>
 		expect(polar.points.map((p) => p.alpha)).toEqual([0, 1, 2, 3, 4]);
 	});
 });
+
+describe("generatePolar threads Mach/Ncrit into per-point conditions (audit #194)", () => {
+	test("polar carries config Mach + Ncrit honestly", async () => {
+		const { generatePolar } = await import("../../analysis/router");
+		const { generateNACA4 } = await import("../../core/airfoil");
+		const polar = await generatePolar(
+			generateNACA4("2412"),
+			{ start: 0, end: 2, step: 1 },
+			1e6,
+			{ engine: "analytical", Mach: 0.3, Ncrit: 7 },
+		);
+		expect(polar.Mach).toBe(0.3); // was hardcoded 0
+		expect(polar.Ncrit).toBe(7);
+		expect(polar.points.length).toBe(3);
+	});
+});
