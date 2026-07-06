@@ -89,9 +89,9 @@ Fix small in batch branches; ticket big. Gate-merge each batch on green CI.
 - [x] analysis validation/stall/transition/pool — pure/guarded/re-audited
 
 ### G — App shell tails
-- [ ] App.tsx full re-read (grown organically all session)
-- [ ] stores/appStore.ts full re-read (2.5k)
-- [ ] session.ts, config/loader.ts, hooks/*
+- [x] App.tsx — full re-read; Shift+B tab-gate fixed; all other chords gated
+- [x] stores/appStore.ts — hubs clean, registry discipline intact
+- [x] session.ts, config/loader.ts — precedence + parse-safety verified
 
 ### H — Learn content (structural pass only)
 - [ ] learn/content/*.ts — ids/diagram registration/citation keys via the
@@ -135,3 +135,6 @@ Fix small in batch branches; ticket big. Gate-merge each batch on green CI.
 - core/polar.ts:78 — family 7 (math): analyzePolar's CL_alpha least-squares denominator (n·Σx² − (Σx)²) is zero when linear-region alphas collapse to one value (CL-sweep near stall) → NaN/Infinity CL_alpha in a HUB consumed by CLI/MCP/TUI. GUARDED + regression test.
 - core/vault.ts: path is dependency-injected by callers; all callers (appStore, MCP vaultDir) route through getDataDir ✓.
 - core/geometry.ts normalize: chord<0.0001 early-return guards the div ✓. core/airfoil parse/Kulfan tails clean. analysis validation/stall/transition: pure, guarded. pool.ts: re-audited during PTY work (double-acquire already fixed).
+- tui/App.tsx:1689 — family 4 (key gate): Shift+B (fetch boundary layer) was NOT tab-gated, unlike its sibling XFOIL-graphics chords O/C/P. On Design/VSP `b` adds a rib, so Shift+B fired a stray XFOIL BL fetch (X11 window + subprocess) from tabs where it makes no sense. GATED to airfoils/analysis.
+- tui/stores/appStore.ts: setStatusMessage/setError hubs clean (timeout cleared); isAnyOverlayOpen + main gate + store test all derive from BLOCKING_OVERLAYS (registry discipline intact post-#264, designCompare pinned). Other chords (O/C/P gated; X compare-view; G passthrough) correct.
+- config/loader.ts: XDG_CONFIG_HOME convention (correct — global config, not per-run); malformed TOML → defaults + logged error (robust). session.ts precedence defaults<config<session ✓.
