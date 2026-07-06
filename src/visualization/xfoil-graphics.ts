@@ -20,7 +20,7 @@ import {
 	unlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { exportAirfoilDat } from "../core/airfoil";
 import { findExecutable } from "../core/paths";
@@ -236,10 +236,12 @@ export class XfoilGraphics {
 				this.sendCommand(`LOAD ${airfoil}`);
 			}
 		} else {
-			// Write to temp file
-			const tempFile = `/tmp/${this.instanceId}_airfoil.dat`;
+			// Write to temp file (tmpdir, not hardcoded /tmp — Windows has none).
+			// One path per instance: repeated LOADs overwrite instead of leaking a
+			// new file each time (only the first registers it for cleanup).
+			const tempFile = join(tmpdir(), `${this.instanceId}_airfoil.dat`);
 			writeFileSync(tempFile, exportAirfoilDat(airfoil));
-			this.tempFiles.push(tempFile);
+			if (!this.tempFiles.includes(tempFile)) this.tempFiles.push(tempFile);
 			this.sendCommand(`LOAD ${tempFile}`);
 		}
 
