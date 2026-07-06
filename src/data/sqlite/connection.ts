@@ -5,14 +5,13 @@
 
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { getDataDir } from "../../core/paths";
 
 // =============================================================================
 // Configuration
 // =============================================================================
 
-const DB_DIR_NAME = ".aerotui";
 const DB_FILE_NAME = "airfoils.db";
 
 // Schema version for migrations
@@ -34,9 +33,11 @@ let _dbPath: string | null = null;
  * Get the database directory path
  */
 export function getDatabaseDir(): string {
-	// Env override so tests (and power users) can point the store elsewhere;
-	// default behavior unchanged.
-	return process.env.AEROTUI_DB_DIR ?? join(homedir(), DB_DIR_NAME);
+	// Precedence: AEROTUI_DB_DIR (explicit db override) > getDataDir()
+	// (AEROTUI_HOME-aware). The old homedir() default ignored AEROTUI_HOME, so
+	// "isolated" e2e runs shared the user's REAL airfoil database — the same
+	// isolation-bypass family as the session/log/snapshot fixes.
+	return process.env.AEROTUI_DB_DIR ?? getDataDir();
 }
 
 /**

@@ -65,8 +65,14 @@ export async function ensureDatabaseInitialized(): Promise<void> {
 		_initPromise = initializeDatabase().then(() => {
 			_initialized = true;
 		});
+		// If init REJECTS, clear the cached promise so the next call retries —
+		// otherwise one transient failure (locked db, file missing mid-setup)
+		// wedges every one of the 11 callers on the same stale rejection forever.
+		_initPromise.catch(() => {
+			_initPromise = null;
+		});
 	}
-	
+
 	await _initPromise;
 }
 
