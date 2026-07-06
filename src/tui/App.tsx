@@ -1689,6 +1689,10 @@ export function App() {
 			case "B":
 			case "b":
 				// Shift+B: Boundary layer analysis (arrives as name "b" + shift).
+				// Gated to the airfoils/analysis tabs like the other XFOIL-graphics
+				// chords (O/C/P) — on Design/VSP `b` adds a rib, so an un-gated
+				// Shift+B fired a stray XFOIL BL fetch from those tabs.
+				if (state.activeTab !== "airfoils" && state.activeTab !== "analysis") break;
 				if (key.shift && state.selectedAirfoil) {
 					const alpha = state.currentResult?.alpha ?? 5;
 					fetchBoundaryLayerData(alpha);
