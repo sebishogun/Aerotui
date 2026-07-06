@@ -169,6 +169,10 @@ Vim-style command mode for advanced operations.
 | `:set machrange <min> <max> [step]` | `:set machsweep` | Mach-sweep range (linear) |
 | `:set sweepalpha <deg>` | `:set swa` | Fixed α for Re/Mach sweeps |
 | `:set preset <name>` | `:set panels` | Panel preset (quick/default/high_fidelity) |
+| `:xfoil` | `:xf`, `:x` | **Set analysis engine to XFOIL** (bare form; = `:set engine xfoil`) |
+| `:neuralfoil` | `:nf` | Set analysis engine to NeuralFoil (ML) |
+| `:auto` | - | Set analysis engine to auto (NeuralFoil → analytical) |
+| `:analytical` | - | Set analysis engine to the analytical estimate |
 | `:xfoil geom` | `:xf g` | Show geometry window |
 | `:xfoil cp [α]` | `:xf cp` | Show Cp distribution |
 | `:xfoil polar` | `:xf p` | Show polar plots |
