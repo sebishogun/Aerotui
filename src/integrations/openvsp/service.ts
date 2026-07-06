@@ -9,6 +9,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync, readFileSync, unlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir, homedir } from "node:os";
+import { getDataDir } from "../../core/paths";
 import { findCompatiblePython } from "./installer";
 
 // LD_LIBRARY_PATH with ~/.local/lib for libcminpack
@@ -81,7 +82,8 @@ const DEFAULT_TIMEOUT = 60000; // 60 seconds
 // world-writable /tmp: a predictable name in /tmp let another local user pre-plant
 // a symlink there and have our writes follow it onto an arbitrary file
 // (CWE-59/CWE-377). The home dir isn't writable by others, so no such planting.
-const VSP_SESSION_DIR = join(homedir(), ".aerotui");
+// getDataDir honors AEROTUI_HOME (isolation family).
+const VSP_SESSION_DIR = getDataDir();
 try {
 	mkdirSync(VSP_SESSION_DIR, { recursive: true, mode: 0o700 });
 } catch {

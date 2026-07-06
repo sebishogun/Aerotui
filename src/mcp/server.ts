@@ -63,6 +63,10 @@ import {
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { existsSync, mkdirSync } from "node:fs";
+// getDataDir honors AEROTUI_HOME — hardcoded homedir() joins made MCP-server
+// data (vault, temp) bypass isolation, the same family as the session bug.
+// homedir() remains for genuinely home-relative lookups (binary paths etc.).
+import { getDataDir } from "../core/paths";
 import { ensureDatabaseInitialized, getAirfoilDatabaseAsync, searchAirfoilsAsync, type AirfoilEntry } from "../data/airfoil-database";
 
 // =============================================================================
@@ -1392,7 +1396,7 @@ Interpretation:
 // =============================================================================
 
 // Initialize vault manager for polar storage
-const vaultDir = join(homedir(), ".aerotui", "vault");
+const vaultDir = join(getDataDir(), "vault");
 if (!existsSync(vaultDir)) {
 	mkdirSync(vaultDir, { recursive: true });
 }
@@ -1900,7 +1904,7 @@ server.tool(
 			const airfoilObj = createAirfoil(airfoil);
 			const datContent = exportAirfoilDat(airfoilObj);
 
-			const tempDir = join(homedir(), ".aerotui", "temp");
+			const tempDir = join(getDataDir(), "temp");
 			if (!existsSync(tempDir)) {
 				mkdirSync(tempDir, { recursive: true });
 			}
@@ -2968,7 +2972,7 @@ if (LAZY_ROUTER_MODE) {
 	// =========================================================================
 
 	// Lazy init vault for lazy mode
-	const lazyVaultDir = join(homedir(), ".aerotui", "vault");
+	const lazyVaultDir = join(getDataDir(), "vault");
 	if (!existsSync(lazyVaultDir)) {
 		mkdirSync(lazyVaultDir, { recursive: true });
 	}
@@ -3133,7 +3137,7 @@ if (LAZY_ROUTER_MODE) {
 		try {
 			const airfoilObj = createAirfoil(airfoil as string);
 			const datContent = exportAirfoilDat(airfoilObj);
-			const tempDir = join(homedir(), ".aerotui", "temp");
+			const tempDir = join(getDataDir(), "temp");
 			if (!existsSync(tempDir)) mkdirSync(tempDir, { recursive: true });
 			const datPath = join(tempDir, `${airfoilObj.name.replace(/\s+/g, "_")}.dat`);
 			const fs = await import("node:fs/promises");

@@ -9,6 +9,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
+import { getDataDir } from "../../core/paths";
 
 // =============================================================================
 // Types
@@ -52,12 +53,13 @@ export interface ContainerResult {
 // AeroTUI container image with all deps pre-installed
 export const AEROTUI_IMAGE = "ghcr.io/aerotui/aerotui-deps:latest";
 
-// Alternative: build from Dockerfile
-export const DOCKERFILE_PATH = join(homedir(), ".aerotui", "docker");
+// Alternative: build from Dockerfile (getDataDir honors AEROTUI_HOME)
+export const DOCKERFILE_PATH = join(getDataDir(), "docker");
 
-// Default mounts for data persistence
+// Default mounts for data persistence — host side follows AEROTUI_HOME so an
+// isolated run mounts ITS data dir, not the real user's.
 export const DEFAULT_MOUNTS = [
-	{ host: join(homedir(), ".aerotui"), container: "/home/user/.aerotui" },
+	{ host: getDataDir(), container: "/home/user/.aerotui" },
 	{ host: "/tmp", container: "/tmp" },
 ];
 

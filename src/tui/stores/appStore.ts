@@ -846,11 +846,12 @@ export async function exportSelectedAirfoilForXfoil(): Promise<string | null> {
 		return null;
 	}
 	try {
-		const { homedir } = await import("node:os");
 		const { join } = await import("node:path");
+		const { getExportDir } = await import("../../core/paths");
 		const { exportAirfoilDat } = await import("../../core/airfoil");
 		const safe = airfoil.name.replace(/[^a-z0-9]+/gi, "_").toLowerCase() || "airfoil";
-		const path = join(homedir(), ".aerotui", "exports", `${safe}.dat`);
+		// getExportDir honors AEROTUI_OUTPUT_DIR/AEROTUI_HOME (isolation family)
+		const path = join(getExportDir(), `${safe}.dat`);
 		await Bun.write(path, exportAirfoilDat(airfoil)); // Bun.write creates parent dirs
 		setStatusMessage(`Exported '${airfoil.name}' → ${path}  ·  in XFOIL:  LOAD ${path}`);
 		return path;
