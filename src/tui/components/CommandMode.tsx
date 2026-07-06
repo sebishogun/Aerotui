@@ -739,6 +739,46 @@ const COMMANDS: CommandDef[] = [
 		action: (_, close) => { clearComparisonPolars(); close(); },
 	},
 
+	// Engine shortcuts — bare `:xfoil`/`:neuralfoil`/`:auto`/`:analytical` set
+	// the analysis engine directly (what users type when they mean "use X").
+	// `:set engine <x>` still works; these are the discoverable one-word forms.
+	{
+		name: "neuralfoil",
+		aliases: ["nf"],
+		description: "Set analysis engine to NeuralFoil (ML)",
+		usage: ":neuralfoil",
+		category: "analysis",
+		action: async (_args, close) => {
+			setEngine("neuralfoil");
+			setStatusMessage("Engine = neuralfoil (ML — needs the Python bridge)");
+			close();
+		},
+	},
+	{
+		name: "auto",
+		aliases: [],
+		description: "Set analysis engine to auto (NeuralFoil, else analytical)",
+		usage: ":auto",
+		category: "analysis",
+		action: async (_args, close) => {
+			setEngine("auto");
+			setStatusMessage("Engine = auto");
+			close();
+		},
+	},
+	{
+		name: "analytical",
+		aliases: [],
+		description: "Set analysis engine to the analytical thin-airfoil estimate",
+		usage: ":analytical",
+		category: "analysis",
+		action: async (_args, close) => {
+			setEngine("analytical");
+			setStatusMessage("Engine = analytical (thin-airfoil estimate)");
+			close();
+		},
+	},
+
 	// XFOIL Graphics
 	{
 		name: "xfoil",
@@ -750,10 +790,19 @@ const COMMANDS: CommandDef[] = [
 		argHint: "geom|cp|polar|bl|h|ue|cf|n|close",
 		action: async (args, close) => {
 			if (!args[0]) {
-				setStatusMessage("Usage: :xfoil <geom|cp|polar|bl|h|ue|cf|n|close> [alpha]");
+				// Bare `:xfoil` is what users type to mean "analyze with XFOIL" —
+				// so it now SETS THE ANALYSIS ENGINE (it used to only print a
+				// graphics-usage hint, leaving the engine on auto→NeuralFoil, so
+				// the next `a` ran NeuralFoil despite the user "selecting" XFOIL).
+				// The graphics views are still `:xfoil geom|cp|polar|bl|...`.
+				setEngine("xfoil");
+				setStatusMessage(
+					"Engine = xfoil (analysis). Graphics: :xfoil geom|cp|polar|bl|close",
+				);
+				close();
 				return;
 			}
-			
+
 			const subCmd = args[0].toLowerCase();
 			const airfoil = state.selectedAirfoil;
 
