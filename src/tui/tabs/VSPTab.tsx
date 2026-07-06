@@ -1122,6 +1122,8 @@ function AnalyzeView(props: {
 	running: boolean;
 	onRun: (alpha: number, mach: number) => void;
 }) {
+	// Box-reflow half of the graphics responsiveness contract.
+	const [plotLayoutTick, setPlotLayoutTick] = createSignal(0);
 	const [alpha, setAlpha] = createSignal(5);
 	const [mach, setMach] = createSignal(0.3);
 	const [selectedParam, setSelectedParam] = createSignal(0);
@@ -1243,11 +1245,12 @@ function AnalyzeView(props: {
 								</For>
 							</box>
 							<text fg="#555555">. / , cycle · {props.results.length} points</text>
-							<box id="vsp-analyze-plot" flexGrow={1} />
+							<box id="vsp-analyze-plot" flexGrow={1} onSizeChange={() => setPlotLayoutTick((v) => v + 1)} />
 							<KittyPlotImage
 								spec={activeSpec}
 								boxId="vsp-analyze-plot"
 								imageId={4600}
+								layoutTick={plotLayoutTick}
 								active={() => state.activeTab === "vsp" && specs().length > 0}
 							/>
 						</Show>
@@ -1433,6 +1436,8 @@ function trianglesToPositions(tris: Triangle[]): Float32Array {
 // Structures (FEA) View — build + mesh internal wing structure, in the terminal
 // =============================================================================
 function StructuresView(props: { status: VSPServiceStatus | null }) {
+	// Box-reflow half of the graphics responsiveness contract.
+	const [feaLayoutTick, setFeaLayoutTick] = createSignal(0);
 	const [structs, setStructs] = createSignal<FeaStructure[]>([]);
 	const [geomIds, setGeomIds] = createSignal<{ id: string; name: string }[]>([]);
 	const [selStruct, setSelStruct] = createSignal(0);
@@ -1876,6 +1881,7 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 				flexGrow={1}
 				flexDirection="column"
 				marginTop={1}
+				onSizeChange={() => setFeaLayoutTick((v) => v + 1)}
 				onMouseDown={drag.onMouseDown}
 				onMouseDrag={drag.onMouseDrag}
 				onMouseDragEnd={drag.onMouseDragEnd}
@@ -1893,6 +1899,7 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 				}}
 				boxId="vsp-fea-mesh-box"
 				imageId={4601}
+				layoutTick={feaLayoutTick}
 				active={() => active() && (gpuMesh() !== null || resultMesh() !== null)}
 				yaw={yaw}
 				pitch={pitch}
@@ -1905,6 +1912,9 @@ function WireframeView(props: { triangles: Triangle[] }) {
 	const [yaw, setYaw] = createSignal(0.7);
 	const [pitch, setPitch] = createSignal(0.45);
 	const [solid, setSolid] = createSignal(false);
+	// Box-reflow half of the graphics responsiveness contract (the painter's
+	// layoutEpoch only covers window resizes).
+	const [wireLayoutTick, setWireLayoutTick] = createSignal(0);
 	// Click-drag to spin the model (mirrors the arrow keys; any mouse-reporting
 	// terminal). The painted image floats above the box but doesn't intercept.
 	const drag = createDragRotate(setYaw, setPitch);
@@ -1955,6 +1965,7 @@ function WireframeView(props: { triangles: Triangle[] }) {
 				id="vsp-wireframe-box"
 				flexGrow={1}
 				flexDirection="column"
+				onSizeChange={() => setWireLayoutTick((v) => v + 1)}
 				onMouseDown={drag.onMouseDown}
 				onMouseDrag={drag.onMouseDrag}
 				onMouseDragEnd={drag.onMouseDragEnd}
@@ -1975,6 +1986,7 @@ function WireframeView(props: { triangles: Triangle[] }) {
 				triangles={tris}
 				boxId="vsp-wireframe-box"
 				imageId={4500}
+				layoutTick={wireLayoutTick}
 				active={() => active() && !solid()}
 				yaw={yaw}
 				pitch={pitch}
@@ -1986,6 +1998,7 @@ function WireframeView(props: { triangles: Triangle[] }) {
 				}}
 				boxId="vsp-wireframe-box"
 				imageId={4501}
+				layoutTick={wireLayoutTick}
 				active={() => active() && solid()}
 				yaw={yaw}
 				pitch={pitch}

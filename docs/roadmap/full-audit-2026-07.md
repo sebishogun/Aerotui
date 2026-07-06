@@ -61,12 +61,12 @@ Fix small in batch branches; ticket big. Gate-merge each batch on green CI.
 - [x] src/cli/registry.ts + completions/ + doctor.ts — clean
 
 ### C — TUI components not yet deep-read
-- [ ] CommandMode.tsx (2.6k) — self-gating overlay, key routing, suggestions
-- [ ] ChatTab.tsx + chat DB — isolation (db path), key handling
-- [ ] VSPTab.tsx (2.6k) — graphics contract, key gates, FEA view
-- [ ] TutorialOverlay / tutorial system — self-gating, key leaks
-- [ ] VimInput, GlobalSearch, ModelPalette, remaining small components
-- [ ] LearnOverlay + learn notes/progress views
+- [x] CommandMode.tsx — read; /tmp export fixed; self-gating by design (mounted only while open)
+- [x] ChatTab.tsx + chat DB — registry-derived gating ✓, DB isolated ✓
+- [x] VSPTab.tsx — graphics-contract gaps fixed (3 painters wired for box reflow)
+- [x] TutorialOverlay — registry-derived ✓
+- [x] Guide/Export overlays migrated to useGuardedKeyboard; StatusBar keycast legit
+- [x] Learn views: deep-read in prior sessions; family sweeps clean
 
 ### D — Integrations
 - [ ] integrations/openvsp/service.ts — runVSPPythonScript hub,
@@ -122,3 +122,7 @@ Fix small in batch branches; ticket big. Gate-merge each batch on green CI.
 - cli/index.ts: Xtr "NaN%" on analytical/NF-TS results (analyze + polar tables); batch CSV wrote literal "undefined". FIXED (— dash / empty cell).
 - cli/index.ts clpolar: dropped --vacc/--wake; design baseline dropped -M/-n. FIXED.
 - cli/doctor.ts, registry.ts, completions/*: clean (registry↔dispatch sync test green; completions homedir use is legit shell-config pathing).
+- tui/components/CommandMode.tsx:1296 — family 1: `:xfoil dat` exported to hardcoded `/tmp` (breaks Windows, vanishes on reboot). FIXED → getExportDir().
+- tui/components/GuideOverlay.tsx + ExportOverlay.tsx — family 4: registry members using RAW useKeyboard (self-gate on their own flag only) — keys leak when another overlay stacks above. MIGRATED to useGuardedKeyboard(scope).
+- tui/tabs/VSPTab.tsx — family 5: ZERO onSizeChange; all three painters (analyze plot 4600, wireframe 4500/4501, FEA mesh 4601) missed the box-reflow half of the responsiveness contract. WIRED layoutTick on all three hosts.
+- tui/tabs/ChatTab.tsx + TutorialOverlay: registry-derived gating ✓ (post-#264); bare catches are commented best-effort. Chat DB routes through getDataDir ✓. StatusBar raw useKeyboard = passive keycast widget, legit.

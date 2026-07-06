@@ -1293,7 +1293,14 @@ const COMMANDS: CommandDef[] = [
 			try {
 				const { exportAirfoilDat } = await import("../../core/airfoil");
 				const { writeFileSync } = await import("fs");
-				const tmpPath = `/tmp/${airfoil.name.replace(/\s+/g, "_")}.dat`;
+				const { join } = await import("node:path");
+				// Export dir (not /tmp): survives reboots, works on Windows, and
+				// matches where every other export lands.
+				const { getExportDir, ensureDir } = await import("../../core/paths");
+				const tmpPath = join(
+					ensureDir(getExportDir()),
+					`${airfoil.name.replace(/\s+/g, "_")}.dat`,
+				);
 				const datContent = exportAirfoilDat(airfoil);
 				writeFileSync(tmpPath, datContent);
 				setStatusMessage(`Exported ${airfoil.name} to ${tmpPath}`);
