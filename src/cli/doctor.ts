@@ -1,8 +1,8 @@
 /**
  * `aerotui doctor` — dependency / environment status report.
  *
- * Shared by both CLI entry points (src/cli/index.ts for `bun run` and
- * src/cli/standalone.ts for the compiled binary) so the output never drifts.
+ * Invoked from the single CLI entry point (src/cli/index.ts — also the
+ * compiled-binary entry since the standalone duplicate was retired).
  */
 import { detectAiBackends } from "../ai/providers/detect";
 import { getDependencyReport } from "../integrations/deps/checker";

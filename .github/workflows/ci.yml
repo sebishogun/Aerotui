@@ -52,8 +52,8 @@ jobs:
       - name: Test
         run: bun test
 
-      - name: Build standalone binary
-        run: bun build src/cli/standalone.ts --compile --minify --outfile aerotui
+      - name: Build CLI binary (single-source: src/cli/index.ts)
+        run: bun build src/cli/index.ts --compile --minify --outfile aerotui
 
       - name: Verify binary
         run: test -f aerotui && echo "Build successful"

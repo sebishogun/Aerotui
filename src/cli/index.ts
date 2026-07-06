@@ -273,11 +273,26 @@ function getFlowConditions() {
 	};
 }
 
+const ENGINE_VALUES = ["auto", "neuralfoil", "xfoil", "analytical"] as const;
+type CliEngine = (typeof ENGINE_VALUES)[number];
+
+function resolveEngine(): CliEngine {
+	// Precedence: -e flag > AEROTUI_ENGINE (documented in --help) > auto.
+	const raw = values.engine || process.env.AEROTUI_ENGINE || "auto";
+	if ((ENGINE_VALUES as readonly string[]).includes(raw)) return raw as CliEngine;
+	console.error(`Error: Unknown engine "${raw}" (valid: ${ENGINE_VALUES.join(", ")})`);
+	process.exit(1);
+}
+
 function getAnalysisConfig() {
 	return {
-		engine:
-			(values.engine as "auto" | "neuralfoil" | "xfoil" | "analytical") ||
-			"auto",
+		engine: resolveEngine(),
+		// Mach/Ncrit must ride in config for the polar/sweep paths (the router
+		// threads them into per-point conditions) — without them here, `aerotui
+		// polar -M 0.3 -n 7` printed the requested values in the header while
+		// actually running at Mach 0 / Ncrit 9.
+		Mach: values.mach ? parseNumber(values.mach, 0) : undefined,
+		Ncrit: values.ncrit ? parseNumber(values.ncrit, 9) : undefined,
 		fallbackToNeuralFoil: values.fallback,
 		panelParams: values.panels
 			? {
@@ -286,6 +301,14 @@ function getAnalysisConfig() {
 				}
 			: undefined,
 	};
+}
+
+/** Xtr cell: analytical/NF-TS points carry no transition data — print a dash
+ * instead of "NaN%". */
+function fmtXtr(v: number | undefined | null): string {
+	return v == null || !Number.isFinite(v)
+		? "    —"
+		: `${(v * 100).toFixed(1).padStart(5)}%`;
 }
 
 async function outputResult(result: unknown, name: string) {
@@ -365,8 +388,8 @@ Results:
   L/D = ${(result.CL / result.CD).toFixed(1)}
 
 Transition:
-  Top: ${(result.Top_Xtr * 100).toFixed(1)}% chord
-  Bot: ${(result.Bot_Xtr * 100).toFixed(1)}% chord
+  Top: ${fmtXtr(result.Top_Xtr)} chord
+  Bot: ${fmtXtr(result.Bot_Xtr)} chord
 
 Source: ${result.source}${result.analysis_confidence !== undefined ? `\nConfidence: ${(result.analysis_confidence * 100).toFixed(0)}%` : ""}
 `);
@@ -435,7 +458,7 @@ Source: ${result.source}${result.analysis_confidence !== undefined ? `\nConfiden
 
 			for (const p of polar.points) {
 				const ld = p.CL / p.CD;
-				table += `${p.alpha.toFixed(1).padStart(6)}  ${p.CL.toFixed(4).padStart(7)}  ${p.CD.toFixed(5).padStart(8)}  ${ld.toFixed(1).padStart(7)}  ${p.CM.toFixed(4).padStart(7)}  ${(p.Top_Xtr * 100).toFixed(1).padStart(6)}%  ${(p.Bot_Xtr * 100).toFixed(1).padStart(6)}%\n`;
+				table += `${p.alpha.toFixed(1).padStart(6)}  ${p.CL.toFixed(4).padStart(7)}  ${p.CD.toFixed(5).padStart(8)}  ${ld.toFixed(1).padStart(7)}  ${p.CM.toFixed(4).padStart(7)}  ${fmtXtr(p.Top_Xtr).padStart(7)}  ${fmtXtr(p.Bot_Xtr).padStart(7)}\n`;
 			}
 
 			console.log(`
@@ -489,6 +512,8 @@ Key Characteristics:
 			{
 				Mach: conditions.Mach,
 				Ncrit: conditions.Ncrit,
+				vacc: conditions.vacc,
+				wakeLength: conditions.wakeLength,
 			},
 		);
 
@@ -976,6 +1001,8 @@ ${table}`);
 		const baseline = await xfoil.analyze(airfoilObj, {
 			alpha: conditions.alpha,
 			Re: conditions.Re,
+			Mach: conditions.Mach,
+			Ncrit: conditions.Ncrit,
 		});
 
 		if (!baseline.cpDistribution) {
@@ -1435,7 +1462,7 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 		csv += `# Re = ${polar.polar.Re.toExponential(2)}, Mach = ${polar.polar.Mach}\n`;
 		csv += "alpha,CL,CD,CM,Top_Xtr,Bot_Xtr\n";
 		for (const p of polar.polar.points) {
-			csv += `${p.alpha},${p.CL},${p.CD},${p.CM},${p.Top_Xtr},${p.Bot_Xtr}\n`;
+			csv += `${p.alpha},${p.CL},${p.CD},${p.CM},${p.Top_Xtr ?? ""},${p.Bot_Xtr ?? ""}\n`;
 		}
 
 		if (values.output) {
@@ -1936,8 +1963,19 @@ Install from: https://openvsp.org or run ./scripts/install.sh
 `);
 	}
 } else if (!command) {
-	// Launch TUI directly (requires bun runtime for JSX)
-	await import("../index");
+	// Launch TUI directly (requires the bun runtime for the SolidJS JSX
+	// pipeline). In a compiled binary the preload/JSX machinery isn't
+	// available — fail with guidance instead of a raw stack.
+	try {
+		await import("../index");
+	} catch (err) {
+		console.error(
+			"The TUI needs the bun runtime (bun run dev / bunx aerotui). " +
+				"This compiled binary provides the headless CLI — run `aerotui --help` for commands.",
+		);
+		if (process.env.AEROTUI_DEBUG) console.error(err);
+		process.exit(1);
+	}
 } else {
 	console.error(`Error: Unknown command "${command}"`);
 	console.log('Run "aerotui --help" for usage information.');
