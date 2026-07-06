@@ -17,6 +17,7 @@ import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { AeroResult, Airfoil, Polar } from "../../core/types";
+import { getDataDir } from "../../core/paths";
 import {
 	type GlyphOptions,
 	type StreamlineOptions,
@@ -335,13 +336,19 @@ export function openInParaView(caseDir: string): { ok: boolean; error?: string }
 		return { ok: false, error: "no case to view yet — run a solve first" };
 	}
 	try {
+		// caseDir comes from user input (`:foam <path>`) — NEVER splice it into
+		// a shell string (a quote in the path escaped the old `cd '${caseDir}'`).
+		// Pass it via cwd and hand bashrc over as a positional arg instead.
+		writeFileSync(join(caseDir, "case.foam"), "");
 		const proc = spawn(
 			"bash",
-			[
-				"-c",
-				`source '${status.bashrc}' >/dev/null 2>&1 || true; cd '${caseDir}' && touch case.foam && exec paraview case.foam`,
-			],
-			{ detached: true, stdio: "ignore", env: { ...process.env, QT_QPA_PLATFORM: "xcb" } },
+			["-c", 'source "$1" >/dev/null 2>&1 || true; exec paraview case.foam', "paraview-launch", status.bashrc],
+			{
+				cwd: caseDir,
+				detached: true,
+				stdio: "ignore",
+				env: { ...process.env, QT_QPA_PLATFORM: "xcb" },
+			},
 		);
 		proc.unref();
 		return { ok: true };
@@ -376,8 +383,9 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 	// intensity quantity — the intensity formula over-energises it wildly.
 	const nut0 = 3 * (mu / RHO_INF);
 	const needsNuTilda = turbModel === "SpalartAllmaras";
-	const caseDir =
-		opts.caseDir ?? join(homedir(), ".local", "share", "aerotui", "openfoam", "run");
+	// getDataDir honors AEROTUI_HOME — the old homedir() join let isolated e2e
+	// CFD runs write into the user's real data dir (the session-bug family).
+	const caseDir = opts.caseDir ?? join(getDataDir(), "openfoam", "run");
 	const tutorial = join(status.tutorialsDir, "fluid", "aerofoilNACA0012Steady");
 	const geometry = join(status.tutorialsDir, "resources", "geometry", "NACA0012.obj.gz");
 

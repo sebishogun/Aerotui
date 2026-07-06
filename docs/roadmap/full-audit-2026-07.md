@@ -69,13 +69,11 @@ Fix small in batch branches; ticket big. Gate-merge each batch on green CI.
 - [x] Learn views: deep-read in prior sessions; family sweeps clean
 
 ### D — Integrations
-- [ ] integrations/openvsp/service.ts — runVSPPythonScript hub,
-      escapePythonString (injection-shaped!), session model path
-- [ ] integrations/openvsp/fea.ts + fea-solve.ts — parser honesty, spawn env
-- [ ] integrations/openfoam/* — spawn env, path isolation, parser guards
-- [ ] integrations/ai-cli/* — provider cycle, install commands, context paths
-- [ ] integrations/deps/checker.ts
-- [ ] integrations/paraview, calculix remnants
+- [x] openvsp service + fea: injection surface VERIFIED clean (all Python
+      interpolations pre-escaped)
+- [x] openfoam service: paraview shell injection FIXED; run-dir isolation FIXED
+- [x] ai-cli: paths isolated (#265); cycle = benign barrel pattern
+- [x] deps checker/docker: X11 mounts + binary lookups legit
 
 ### E — Visualization tail
 - [ ] graphics-airfoil-renderer / sixel-airfoil-renderer — the drawLineAA
@@ -126,3 +124,7 @@ Fix small in batch branches; ticket big. Gate-merge each batch on green CI.
 - tui/components/GuideOverlay.tsx + ExportOverlay.tsx — family 4: registry members using RAW useKeyboard (self-gate on their own flag only) — keys leak when another overlay stacks above. MIGRATED to useGuardedKeyboard(scope).
 - tui/tabs/VSPTab.tsx — family 5: ZERO onSizeChange; all three painters (analyze plot 4600, wireframe 4500/4501, FEA mesh 4601) missed the box-reflow half of the responsiveness contract. WIRED layoutTick on all three hosts.
 - tui/tabs/ChatTab.tsx + TutorialOverlay: registry-derived gating ✓ (post-#264); bare catches are commented best-effort. Chat DB routes through getDataDir ✓. StatusBar raw useKeyboard = passive keycast widget, legit.
+- integrations/openfoam/service.ts:342 SECURITY (family 7): openInParaView spliced the USER-SUPPLIED case path (`:foam <path>`) into a bash -c string — a quote in the path escaped the quoting (shell injection). FIXED: cwd + positional-arg passing, no path interpolation.
+- integrations/openfoam/service.ts:386 — family 1: default CFD run dir hardcoded homedir()/.local/share → isolated e2e CFD runs wrote into the real user dir. FIXED → getDataDir()/openfoam/run.
+- integrations/openvsp/service.ts + fea.ts: escapePythonString covers \\ ' " newlines + control chars; ALL string interpolations into generated Python verified pre-escaped (p/gid). Injection surface clean.
+- integrations/ai-cli: context paths via getDataDir ✓ (#265); locality "cycle" = barrel re-export pattern, no runtime cycle. deps/docker.ts X11 socket mounts legit.
