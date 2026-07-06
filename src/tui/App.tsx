@@ -501,8 +501,8 @@ function AnalysisSettingsPanel() {
 	const isSelected = (f: SettingField) => selectedField() === f;
 
 	return (
-		<box padding={1} flexDirection="column">
-			<box flexDirection="row" justifyContent="space-between">
+		<box padding={1} flexDirection="column" flexShrink={0}>
+			<box flexDirection="row" justifyContent="space-between" flexShrink={0}>
 				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
 					Analysis Settings
 				</text>
@@ -512,15 +512,23 @@ function AnalysisSettingsPanel() {
 					</text>
 				)}
 			</box>
-			<box height={1} />
+			<box height={1} flexShrink={0} />
 
-			{/* Engine selection */}
-			<text fg="#888888">Engine:</text>
-			<text fg={settings().engine === "neuralfoil" ? "#00ff88" : "#666666"}>
+			{/* Engine selection. flexShrink={0} on every row: without it, a narrow
+			    panel compressed these text rows onto each other — "NeuralFoil" and
+			    "[x] XFOIL" collided into unreadable "Ne[x]lXFOIL". */}
+			<text fg="#888888" flexShrink={0}>Engine:</text>
+			<text fg={settings().engine === "auto" ? "#00ff88" : "#666666"} flexShrink={0}>
+				{settings().engine === "auto" ? ">" : " "} [:auto] Auto
+			</text>
+			<text fg={settings().engine === "neuralfoil" ? "#00ff88" : "#666666"} flexShrink={0}>
 				{settings().engine === "neuralfoil" ? ">" : " "} [n] NeuralFoil
 			</text>
-			<text fg={settings().engine === "xfoil" ? "#00ff88" : "#666666"}>
+			<text fg={settings().engine === "xfoil" ? "#00ff88" : "#666666"} flexShrink={0}>
 				{settings().engine === "xfoil" ? ">" : " "} [x] XFOIL
+			</text>
+			<text fg={settings().engine === "analytical" ? "#00ff88" : "#666666"} flexShrink={0}>
+				{settings().engine === "analytical" ? ">" : " "} [:an] Analytical
 			</text>
 			<box height={1} />
 

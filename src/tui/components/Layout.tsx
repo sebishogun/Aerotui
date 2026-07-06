@@ -2,6 +2,7 @@
  * Main 3-panel layout component (lazygit-style)
  */
 
+import { useTerminalDimensions } from "@opentui/solid";
 import { type JSX, Show } from "solid-js";
 import { state } from "../stores/appStore";
 
@@ -42,6 +43,16 @@ interface PanelProps {
 }
 
 function Panel(props: PanelProps) {
+	const term = useTerminalDimensions();
+	// Resolve the width to a COLUMN COUNT: max(percent-of-terminal, minCols).
+	// Doing the clamp in cells (not mixing a % maxWidth with a cols minWidth,
+	// which let maxWidth cap BELOW the floor and re-introduce the wrap/overlap)
+	// makes minCols a true, reliable floor.
+	const widthCols = () => {
+		if (!props.widthPercent) return undefined;
+		const pctCols = Math.round((term().width * props.widthPercent) / 100);
+		return Math.max(props.minCols ?? 0, pctCols);
+	};
 	// Three states: selected (green, locked) > focused (blue) > free (grey).
 	const borderColor = () =>
 		props.selected ? "#00ff88" : props.focused ? "#00aaff" : "#444444";
@@ -60,16 +71,8 @@ function Panel(props: PanelProps) {
 			backgroundColor="#0a0a1a"
 			titleAlignment="center"
 			flexGrow={props.flexGrow ?? 1}
-			width={
-				props.widthPercent
-					? (`${props.widthPercent}%` as `${number}%`)
-					: undefined
-			}
-			maxWidth={
-				props.widthPercent
-					? (`${props.widthPercent}%` as `${number}%`)
-					: undefined
-			}
+			width={widthCols()}
+			maxWidth={widthCols()}
 			minWidth={props.minCols}
 			flexShrink={props.widthPercent ? 0 : 1}
 			flexDirection="column"
@@ -88,7 +91,11 @@ function Panel(props: PanelProps) {
  * The paired minimum (cells) keeps slider/condition lists readable on narrow
  * windows, where a bare percent would clip. */
 const BROWSER_WIDTH: Partial<Record<import("../../core/types").TabId, number>> = {
-	analysis: 16,
+	// analysis was 16% — too narrow for the settings FORM (engine list,
+	// Reynolds, alpha range, Mach…): the rows wrapped and overlapped into
+	// unreadable garble ("Ne[x]lXFOIL"). 22% fits the form; the plot still
+	// gets ~78%.
+	analysis: 22,
 	design: 18,
 	cfd: 20,
 	vsp: 22,
@@ -96,7 +103,9 @@ const BROWSER_WIDTH: Partial<Record<import("../../core/types").TabId, number>> =
 	chat: 22,
 };
 const BROWSER_MIN_COLS: Partial<Record<import("../../core/types").TabId, number>> = {
-	analysis: 26,
+	// Floors sized to the widest UNBREAKABLE row in each tab's browser so the
+	// content never wraps/overlaps on a narrow window.
+	analysis: 32,
 	design: 34,
 	cfd: 30,
 	vsp: 28,
