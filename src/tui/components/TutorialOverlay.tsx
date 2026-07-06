@@ -16,7 +16,11 @@ import {
 	prevStep,
 	tutorialState,
 } from "../../tutorials/store";
-import { state } from "../stores/appStore";
+import {
+	anyBlockingOverlayOpen,
+	isAnyOverlayOpen,
+	state,
+} from "../stores/appStore";
 
 // =============================================================================
 // Tutorial Overlay
@@ -30,16 +34,9 @@ export function TutorialOverlay() {
 		// Only handle keys when tutorial is active
 		if (!tutorialState.activeTutorial || !tutorialState.overlayVisible) return false;
 
-		// Block when other overlays are open
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		) return false;
+		// Block when other overlays are open — derived from the overlay registry
+		// (hand-written boolean lists here missed every newly added overlay).
+		if (isAnyOverlayOpen()) return false;
 
 		switch (key.name) {
 			case "escape":
@@ -153,16 +150,11 @@ export function TutorialList(props: {
 	const availableTutorials = createMemo(() => getAvailableTutorials());
 
 	useKeyboard((key) => {
-		// Block when other overlays are open
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		) return;
+		// Block when any OTHER overlay is open. Registry-derived, but NOT
+		// isAnyOverlayOpen(): that includes tutorialListOpen itself and would
+		// self-deadlock this handler while the list is showing.
+		if (anyBlockingOverlayOpen() || state.globalSearchOpen || state.modelPaletteOpen)
+			return;
 
 		const tutorials = availableTutorials();
 		switch (key.name) {

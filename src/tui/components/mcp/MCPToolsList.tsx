@@ -15,7 +15,7 @@ import {
 	getCategoriesWithCounts,
 	getShortDescription,
 } from "../../../mcp/tools-registry";
-import { isPanelEngaged, state } from "../../stores/appStore";
+import { isAnyOverlayOpen, isPanelEngaged, state } from "../../stores/appStore";
 
 // =============================================================================
 // Types
@@ -55,16 +55,9 @@ export function MCPToolsList(props: MCPToolsListProps) {
 	};
 
 	useKeyboard((key) => {
-		// Block when overlays are open
-		if (
-			state.commandModeOpen ||
-			state.pointEditorOpen ||
-			state.pparOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen
-		) return;
+		// Block when overlays are open — derived from the overlay registry
+		// (hand-written boolean lists here missed every newly added overlay).
+		if (isAnyOverlayOpen()) return;
 		if (state.activeTab !== "chat") return;
 		if (!isPanelEngaged("results")) return;
 

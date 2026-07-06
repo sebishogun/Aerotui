@@ -28,6 +28,7 @@ import {
 	designWithQdes,
 } from "../../analysis";
 import { state } from "../stores/appStore";
+import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 
 // =============================================================================
 // Types
@@ -392,8 +393,7 @@ export function InverseDesignMode(props: InverseDesignModeProps) {
 		}
 	};
 
-	useKeyboard((key) => {
-		if (state.commandModeOpen || state.pointEditorOpen || state.pparOpen || state.settingsOpen || state.helpOpen || state.guideOpen || state.learnOpen || state.exportOpen) return;
+	useGuardedKeyboard("base", (key) => {
 		if (state.activeTab !== "design") return;
 
 		switch (key.name) {

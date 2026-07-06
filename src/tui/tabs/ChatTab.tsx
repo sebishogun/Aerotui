@@ -46,6 +46,7 @@ import {
 	setChatStreamingResponse,
 	appendChatStreamingResponse,
 	setChatVimMode,
+	isAnyOverlayOpen,
 } from "../stores/appStore";
 import { VimInput } from "../components/VimInput";
 import { isTutorialActive } from "../../tutorials/store";
@@ -178,16 +179,9 @@ function ProviderPanel(props: {
 	});
 
 	useKeyboard((key) => {
-		// Block when overlays are open
-		if (
-			state.commandModeOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen ||
-			state.modelPaletteOpen
-		)
-			return;
+		// Block when overlays are open — derived from the overlay registry
+		// (hand-written boolean lists here missed every newly added overlay).
+		if (isAnyOverlayOpen()) return;
 		if (state.activeTab !== "chat") return;
 		// Act whenever the panel is engaged — one step (focus + Enter), no inner lock.
 		if (!isPanelEngaged("browser")) return;
@@ -489,15 +483,9 @@ function MainChatPanel(props: {
 	const DOUBLE_ESC_MS = 500;
 
 	useKeyboard((key) => {
-		// Block when overlays are open (tutorial observes, doesn't block).
-		if (
-			state.commandModeOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen ||
-			state.modelPaletteOpen
-		)
+		// Block when overlays are open (tutorial observes, doesn't block) —
+		// derived from the overlay registry.
+		if (isAnyOverlayOpen())
 			return;
 		if (state.activeTab !== "chat") return;
 		if (!engaged()) return;
@@ -732,16 +720,8 @@ function ResultsPanel(props: {
 	const [selectedSessionIdx, setSelectedSessionIdx] = createSignal(0);
 
 	useKeyboard((key) => {
-		// Block when overlays are open
-		if (
-			state.commandModeOpen ||
-			state.settingsOpen ||
-			state.helpOpen ||
-			state.guideOpen || state.learnOpen ||
-			state.exportOpen ||
-			state.modelPaletteOpen
-		)
-			return;
+		// Block when overlays are open — derived from the overlay registry.
+		if (isAnyOverlayOpen()) return;
 		if (state.activeTab !== "chat") return;
 		// Act whenever the panel is engaged — one step, no inner lock.
 		if (!isPanelEngaged("results")) return;
