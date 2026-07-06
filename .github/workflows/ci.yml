@@ -52,7 +52,7 @@ jobs:
       - name: Test
         run: bun test
 
-      - name: Build CLI binary (single-source: src/cli/index.ts)
+      - name: Build CLI binary (single source src/cli/index.ts)
         run: bun build src/cli/index.ts --compile --minify --outfile aerotui
 
       - name: Verify binary
