@@ -54,9 +54,11 @@ Fix small in batch branches; ticket big. Gate-merge each batch on green CI.
       polar honors engine/Mach/Ncrit)
 
 ### B — CLI (≈2.5k LOC)
-- [ ] src/cli/index.ts — engine threading, output paths, isolation
-- [ ] src/cli/registry.ts + completions/ — sync with dispatch (test exists)
-- [ ] src/cli/doctor.ts (if present)
+- [x] src/cli/index.ts — read fully; Mach/Ncrit config threading, AEROTUI_ENGINE,
+      Xtr NaN, CSV undefined, clpolar/design condition drops — all fixed
+- [x] src/cli/standalone.ts — 1570-line shipped-binary fork DELETED (16 missing
+      commands); single entry point now
+- [x] src/cli/registry.ts + completions/ + doctor.ts — clean
 
 ### C — TUI components not yet deep-read
 - [ ] CommandMode.tsx (2.6k) — self-gating overlay, key routing, suggestions
@@ -114,3 +116,9 @@ Fix small in batch branches; ticket big. Gate-merge each batch on green CI.
 - mcp/server.ts get_bl_data: δ*/θ labelled "[mm]" but values are ×10⁻³ chord (only mm for a 1 m chord). Cosmetic-honesty; FIXED label.
 - mcp/server.ts compare_airfoils: results[0] crash on empty array (no .min(1)); L/D sort divides by CD unguarded. FIXED (min(1)).
 - mcp/server.ts stale "31 tools" comments → 39. FIXED.
+- cli/standalone.ts CRITICAL duplicate-drift: the SHIPPED release binary was a 1570-line fork of index.ts missing 16 documented commands (bl, clpolar, compare, cp, design, foam, foampolar, hmom, inviscid, learn, machsweep, plr, resweep, smooth, stall, wireframe) and ALL dataset-export routing (.plr/.xlsx/.py). DELETED — package.json/CI/release now compile src/cli/index.ts (verified: compiles, runs analyze/hmom/exports; TUI default branch fails gracefully in the binary).
+- cli/index.ts getAnalysisConfig — family 2: dropped Mach/Ncrit from config → `aerotui polar -M 0.3 -n 7` LIED (printed requested values in the header, ran M0/N9). FIXED; verified end-to-end (polar.Mach=0.3, Ncrit=7 in JSON output).
+- cli/index.ts: AEROTUI_ENGINE documented in --help but never read. IMPLEMENTED (flag > env > auto, validated values).
+- cli/index.ts: Xtr "NaN%" on analytical/NF-TS results (analyze + polar tables); batch CSV wrote literal "undefined". FIXED (— dash / empty cell).
+- cli/index.ts clpolar: dropped --vacc/--wake; design baseline dropped -M/-n. FIXED.
+- cli/doctor.ts, registry.ts, completions/*: clean (registry↔dispatch sync test green; completions homedir use is legit shell-config pathing).

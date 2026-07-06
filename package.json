@@ -23,7 +23,7 @@
     "dev": "bun run src/index.tsx",
     "mcp": "bun run src/mcp/server.ts",
     "cli": "bun run src/cli/index.ts",
-    "build": "bun build src/cli/standalone.ts --compile --minify --outfile aerotui-bin && echo '#!/bin/sh\nSCRIPT_DIR=\"$(cd \"$(dirname \"$0\")\" && pwd)\"\ncd /tmp && exec \"$SCRIPT_DIR/aerotui-bin\" \"$@\"' > aerotui && chmod +x aerotui",
+    "build": "bun build src/cli/index.ts --compile --minify --outfile aerotui-bin && echo '#!/bin/sh\nSCRIPT_DIR=\"$(cd \"$(dirname \"$0\")\" && pwd)\"\ncd /tmp && exec \"$SCRIPT_DIR/aerotui-bin\" \"$@\"' > aerotui && chmod +x aerotui",
     "build:mcp": "bun build src/cli/mcp-server.ts --compile --outfile aerotui-mcp",
     "test": "bun test",
     "lint": "bunx biome check .",
