@@ -93,9 +93,10 @@ Fix small in batch branches; ticket big. Gate-merge each batch on green CI.
 - [x] stores/appStore.ts — hubs clean, registry discipline intact
 - [x] session.ts, config/loader.ts — precedence + parse-safety verified
 
-### H — Learn content (structural pass only)
-- [ ] learn/content/*.ts — ids/diagram registration/citation keys via the
-      content validator; NOT re-fact-checking (separate editorial plan)
+### H — Learn content + untouched dirs (structural)
+- [x] learn/content — validator comprehensive (53 tests), zero drift
+- [x] tutorials/store.ts — progress path isolation FIXED
+- [x] optimization, ai, hooks — swept clean
 
 ## Findings ledger
 
@@ -138,3 +139,13 @@ Fix small in batch branches; ticket big. Gate-merge each batch on green CI.
 - tui/App.tsx:1689 — family 4 (key gate): Shift+B (fetch boundary layer) was NOT tab-gated, unlike its sibling XFOIL-graphics chords O/C/P. On Design/VSP `b` adds a rib, so Shift+B fired a stray XFOIL BL fetch (X11 window + subprocess) from tabs where it makes no sense. GATED to airfoils/analysis.
 - tui/stores/appStore.ts: setStatusMessage/setError hubs clean (timeout cleared); isAnyOverlayOpen + main gate + store test all derive from BLOCKING_OVERLAYS (registry discipline intact post-#264, designCompare pinned). Other chords (O/C/P gated; X compare-view; G passthrough) correct.
 - config/loader.ts: XDG_CONFIG_HOME convention (correct — global config, not per-run); malformed TOML → defaults + logged error (robust). session.ts precedence defaults<config<session ✓.
+- learn/content/*.ts: content validator (learn-core.test.ts) already comprehensive — 53 tests pin citation-key resolution, xref resolution, asset decode, unique ids; all 33 diagramIds verified registered. Zero structural drift. (Editorial quality is the separate sunny-napping-starlight plan, not this audit.)
+- tutorials/store.ts:17 — family 1: tutorial-progress.json under homedir()/.config split it from its sibling learn-progress.json (~/.aerotui) AND ignored AEROTUI_HOME. FIXED → getDataDir() (isolation + co-location).
+- optimization/optimizer.ts: /0.11 is a constant thin-airfoil slope divisor (safe); Math.random is swappable for a seeded PRNG (ga-determinism test). Clean.
+- FINAL codebase-wide sweep: zero hardcoded /tmp (excluding legit X11 socket mounts) and zero un-isolated `.aerotui` joins outside core/paths.ts (the single source of truth). The isolation family is fully closed.
+
+## Audit complete — summary
+8 batches (A–H), all 219 production files read against 8 bug families.
+21 fixes across 8 PRs (#266–#272), 1 shell-injection vuln, ~2200 lines of
+dead duplicate code removed, the AEROTUI_HOME isolation family fully closed
+(DB, tutorial progress were the last two holes). 1097 tests green throughout.

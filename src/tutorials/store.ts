@@ -5,8 +5,8 @@
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { homedir } from "node:os";
 import { createStore } from "solid-js/store";
+import { getDataDir } from "../core/paths";
 import type { Tutorial, TutorialState, TutorialStep, TutorialTrigger } from "./types";
 import { getTutorialById, ALL_TUTORIALS } from "./definitions";
 
@@ -14,7 +14,10 @@ import { getTutorialById, ALL_TUTORIALS } from "./definitions";
 // Persistence
 // =============================================================================
 
-const CONFIG_DIR = join(homedir(), ".config", "aerotui");
+// Sibling of learn-progress (~/.aerotui, AEROTUI_HOME-aware) — NOT ~/.config.
+// The old homedir()/.config path split tutorial progress from its sibling and
+// ignored AEROTUI_HOME (the isolation family).
+const CONFIG_DIR = getDataDir();
 const PROGRESS_FILE = join(CONFIG_DIR, "tutorial-progress.json");
 
 function loadCompletedTutorials(): string[] {
