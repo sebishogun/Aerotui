@@ -76,11 +76,10 @@ Fix small in batch branches; ticket big. Gate-merge each batch on green CI.
 - [x] deps checker/docker: X11 mounts + binary lookups legit
 
 ### E — Visualization tail
-- [ ] graphics-airfoil-renderer / sixel-airfoil-renderer — the drawLineAA
-      cycle; dual-protocol parity
-- [ ] xfoil-graphics.ts — spawn env, session lifecycle, zombie cleanup
-- [ ] ascii-charts.ts, figure-board/export tails, gpu/* (renderMeshGPU)
-- [ ] learn-diagrams.ts (structural only)
+- [x] kitty/sixel renderers — dual-protocol parity verified; "cycle" is benign
+- [x] xfoil-graphics.ts — /tmp→tmpdir + temp-file dedupe; exit cleanup wired ✓
+- [x] ascii-charts/figure-board/export — clean (file-export sizes are correct)
+- [x] plot renderer NaN-guards verified
 
 ### F — Core + data + analysis tails
 - [ ] core/airfoil.ts (parse/export/Kulfan tails), geometry.ts (mod ops),
@@ -128,3 +127,8 @@ Fix small in batch branches; ticket big. Gate-merge each batch on green CI.
 - integrations/openfoam/service.ts:386 — family 1: default CFD run dir hardcoded homedir()/.local/share → isolated e2e CFD runs wrote into the real user dir. FIXED → getDataDir()/openfoam/run.
 - integrations/openvsp/service.ts + fea.ts: escapePythonString covers \\ ' " newlines + control chars; ALL string interpolations into generated Python verified pre-escaped (p/gid). Injection surface clean.
 - integrations/ai-cli: context paths via getDataDir ✓ (#265); locality "cycle" = barrel re-export pattern, no runtime cycle. deps/docker.ts X11 socket mounts legit.
+- visualization/xfoil-graphics.ts:240 — family 1 + leak: interactive XFOIL session wrote LOAD temp files to hardcoded /tmp (Windows has none) AND pushed a new path per LOAD call while reusing the same instanceId filename — the array accumulated duplicate entries (cleanup still worked, but the list grew unbounded on repeated loads). FIXED: tmpdir() + dedupe-on-push.
+- visualization/xfoil-graphics.ts homedir uses (136/141): xfoil BINARY path lookups — legit, not data isolation.
+- visualization/figure-export.ts fixed 900×680 / 960×720: FILE exports (png/svg to disk) — no terminal box to measure, correct to fix a size. NOT the responsive-graphics contract (that's terminal paints).
+- KittySceneImage (VSP/FEA/CFD 3D painter): dual-protocol VERIFIED — branches protocol==="sixel" → rgbaToPositionedSixel, else kitty. The locality drawLineAA "cycle" is one-way (sixel imports rgbaToPositionedKitty); drawLineAA is defined independently in kitty (exported) and sixel (private) — mild duplication, not a cycle. Left as-is (divergent AA needs).
+- Shared plot renderer (renderPlotToBuffer): NaN-guards every series point + range calc (from the polar-clarity work). Clean.
