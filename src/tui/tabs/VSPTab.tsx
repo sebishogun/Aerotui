@@ -32,6 +32,10 @@ import { VSPService, VSP_TEMP_MODEL_PATH } from "../../integrations/openvsp/serv
 import { VSPInstaller, detectPlatform, getManualInstallInstructions } from "../../integrations/openvsp/installer";
 import type { InstallProgress, PlatformInfo } from "../../integrations/openvsp/installer";
 import { VSPScriptBridge } from "../../integrations/openvsp/script-bridge";
+import {
+	presetToTriangles,
+	wingToTriangles,
+} from "../../integrations/openvsp/param-geometry";
 import { launchVSPWithFixes, detectDisplay, applyRecommendedVSPSettings, installLaunchScript } from "../../integrations/openvsp/display-fix";
 import type {
 	VSPServiceStatus,
@@ -39,6 +43,8 @@ import type {
 	VSPGeomInfo,
 	VSPAeroResult,
 	ExportFormat,
+	WingGeomParams,
+	FuselageGeomParams,
 } from "../../integrations/openvsp/types";
 import {
 	getDependencyReport,
@@ -140,6 +146,26 @@ const DEMO_MODELS: DemoModel[] = [
 	{ name: "GA Aircraft", description: "Cessna-style single engine", type: "cessna" },
 	{ name: "UAV", description: "Small unmanned aerial vehicle", type: "uav" },
 ];
+
+// Python-API build recipes for the demo models (used when vspscript is absent —
+// the demos are just wing(+fuselage) presets).
+const DEMO_WING_PRESETS: Record<
+	string,
+	{ wing: WingGeomParams; fuselage?: FuselageGeomParams }
+> = {
+	glider: {
+		wing: { name: "Wing", span: 15, rootChord: 1.0, tipChord: 0.5, sweep: 2, dihedral: 3 },
+		fuselage: { name: "Fuselage", length: 4, diameter: 0.4 },
+	},
+	cessna: {
+		wing: { name: "Wing", span: 11, rootChord: 1.6, tipChord: 1.1, sweep: 1, dihedral: 1.7 },
+		fuselage: { name: "Fuselage", length: 8, diameter: 1.2 },
+	},
+	uav: {
+		wing: { name: "Wing", span: 3, rootChord: 0.4, tipChord: 0.25, sweep: 5, dihedral: 2 },
+		fuselage: { name: "Fuselage", length: 1.5, diameter: 0.25 },
+	},
+};
 
 // =============================================================================
 // Service Instances
@@ -1908,7 +1934,11 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 	);
 }
 
-function WireframeView(props: { triangles: Triangle[] }) {
+function WireframeView(props: {
+	triangles: Triangle[];
+	isReal?: boolean;
+	loading?: boolean;
+}) {
 	const [yaw, setYaw] = createSignal(0.7);
 	const [pitch, setPitch] = createSignal(0.45);
 	const [solid, setSolid] = createSignal(false);
@@ -1955,6 +1985,13 @@ function WireframeView(props: { triangles: Triangle[] }) {
 		<box padding={1} flexDirection="column" flexGrow={1}>
 			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
 				3D {solid() ? "Solid" : "Wireframe"}
+			</text>
+			<text fg={props.isReal ? "#00ff88" : "#ffaa00"} flexShrink={0}>
+				{props.loading
+					? "exporting model geometry…"
+					: props.isReal
+						? `model geometry · ${props.triangles.length} triangles`
+						: "no model loaded — showing a demo wing (Create or Load a model first)"}
 			</text>
 			<text fg="#666666">
 				focus centre (l) · arrows rotate · s: {solid() ? "wireframe" : "solid"} ·{" "}
@@ -2015,6 +2052,12 @@ export function VSPTab() {
 	const [geoms, setGeoms] = createSignal<VSPGeomInfo[]>([]);
 	const [results, setResults] = createSignal<VSPAeroResult[]>([]);
 	const [view, setView] = createSignal<VSPView>("status");
+	// Triangles for the 3D wireframe, built PARAMETRICALLY from the geometry the
+	// user created (OpenVSP's STL/mesh export segfaults on this build, so it
+	// can't feed the wireframe). Empty until a model is created — the view then
+	// falls back to the demo wing. Set by the create handlers below.
+	const [modelTris, setModelTris] = createSignal<Triangle[]>([]);
+	const [wireLoading] = createSignal(false);
 	// Picking a view from the browser drops the user straight into the centre
 	// panel, engaged — so a command like "create" needs no Esc → arrow → Enter.
 	// "status" is just the info/landing screen, so it stays in browser free-nav.
@@ -2370,20 +2413,22 @@ export function VSPTab() {
 		setStatusMessage("Creating wing...");
 		try {
 			if (status()?.pythonApiAvailable) {
-				await vspService.createModel("AeroTUI_Model");
-				await vspService.addWing({
+				const wingGeom = {
 					name: params.name,
 					span: params.span,
 					rootChord: params.rootChord,
 					tipChord: params.tipChord,
 					sweep: params.sweep,
 					dihedral: params.dihedral,
-				});
+				};
+				await vspService.createModel("AeroTUI_Model");
+				await vspService.addWing(wingGeom);
 				const m = vspService.getCurrentModel();
 				if (m) {
 					setModel(m);
 					setGeoms(m.geometries);
 				}
+				setModelTris(wingToTriangles(wingGeom));
 			} else if (scriptBridge.isAvailable()) {
 				const outputPath = join(getDataDir(), "models", `wing_${Date.now()}.vsp3`);
 				const result = await scriptBridge.createWing(params, outputPath);
@@ -2442,7 +2487,24 @@ export function VSPTab() {
 		setStatusMessage(`Creating ${demo.name}...`);
 
 		try {
-			if (scriptBridge.isAvailable()) {
+			// Prefer the Python API (it's what's usually installed; vspscript is
+			// a separate binary that's often missing — "vspscript: Not Found").
+			// The demos are just wing(+fuselage) presets, so build them via the API.
+			if (status()?.pythonApiAvailable) {
+				const preset = DEMO_WING_PRESETS[demo.type] ?? DEMO_WING_PRESETS.glider;
+				await vspService.createModel(demo.name);
+				await vspService.addWing(preset.wing);
+				if (preset.fuselage) await vspService.addFuselage(preset.fuselage);
+				const m = vspService.getCurrentModel();
+				if (m) {
+					setModel(m);
+					setGeoms(m.geometries);
+				}
+				// Wireframe geometry built from the preset params (not VSP's mesher).
+				setModelTris(presetToTriangles(preset));
+				setStatusMessage(`${demo.name} created. Press 'w' for the 3D wireframe.`);
+				setView("wireframe");
+			} else if (scriptBridge.isAvailable()) {
 				// Use vspscript to create the model
 				const outputPath = join(getDataDir(), "models", `${demo.type}_${Date.now()}.vsp3`);
 				const result = await scriptBridge.createDemoModel(demo.type as "glider" | "cessna" | "uav", outputPath);
@@ -2595,7 +2657,13 @@ export function VSPTab() {
 				<ExportView model={model()} status={status()} onExport={handleExport} />
 			</Show>
 			<Show when={view() === "wireframe"}>
-				<WireframeView triangles={DEMO_WING} />
+				{/* Real model geometry when one is loaded (STL export → parseStl);
+				    the demo wing is only a placeholder when nothing is loaded. */}
+				<WireframeView
+					triangles={modelTris().length ? modelTris() : DEMO_WING}
+					isReal={modelTris().length > 0}
+					loading={wireLoading()}
+				/>
 			</Show>
 		</box>
 	);
