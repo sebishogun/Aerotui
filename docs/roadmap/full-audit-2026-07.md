@@ -1,0 +1,116 @@
+# Full codebase audit — 2026-07-06 (task #194)
+
+Line-by-line pass over all production source (219 files, ~87k LOC prod +
+tests), ordered by the locality phase-a graph (danger zones, fan-in hubs,
+cycles) and by how little each file has been read in past work. This ledger
+is the source of truth for progress — update the checkbox + findings as each
+file/batch completes.
+
+## Method
+
+Per file: read fully; check against every bug family this project has
+actually shipped:
+
+1. **Isolation** — hardcoded `homedir()`/`~/.aerotui`/`/tmp` paths that must
+   route through `getDataDir()`/env overrides.
+2. **Engine-config threading** — analysis calls that drop
+   `buildAnalysisConfig` (engine/Mach/Ncrit silently defaulting).
+3. **Overlay registry** — any hand-written "is a popup open?" boolean list
+   (must derive from `BLOCKING_OVERLAYS`).
+4. **Key handling** — chords colliding across handlers; handlers missing
+   tab/panel gates; digits/letters leaking to globals.
+5. **Graphics contract** — fixed-size buffers, missing layoutTick/layoutEpoch,
+   missing `paintOverOverlay`, kitty-only (no sixel) paths, text fallback
+   bleed in graphics mode.
+6. **Silent failures** — empty catches that swallow real errors; error
+   rewrites that lie (the "XFOIL not available" class); fallbacks that mask
+   dead subsystems (honest `source` tags).
+7. **Order/race assumptions** — unsorted data plotted as polylines; async
+   effects racing store updates (the 2032c class); spawn env leaks (DISPLAY).
+8. **Doc drift** — keys/commands documented ≠ code.
+
+Fix small in batch branches; ticket big. Gate-merge each batch on green CI.
+
+## Graph headlines (locality phase-a, syntactic tier)
+
+- **Critical fan-in hubs** (blast radius — extra scrutiny + tests):
+  `setStatusMessage` (23), `setError` (17), `ensureDatabaseInitialized` (11),
+  `runVSPPythonScript` (11), `escapePythonString` (11), `getXfoil` (10),
+  `drawLineAA` (10).
+- **Cycles**: ai-cli providers ↔ registry (`getInstallCommand` ×3);
+  graphics-airfoil-renderer ↔ kitty/sixel renderers (`drawLineAA`,
+  `renderGraphics`).
+- **Conventions**: only 10% of functions handle errors explicitly; 26%
+  documented. Silent-failure family is the prime suspect codebase-wide.
+
+## Batches
+
+### A — MCP server + live tool tests (3.3k LOC, never audited)
+- [x] src/mcp/server.ts — read; 3 structural bugs (lazy-gate, raw
+      registrations, 575-line duplicate block) + router threading + tool
+      params fixed; see findings ledger
+- [x] Live-test tools: both modes driven over stdio JSON-RPC (lazy: 3
+      meta-tools, previously-dead tools now execute; standard: 39 tools,
+      polar honors engine/Mach/Ncrit)
+
+### B — CLI (≈2.5k LOC)
+- [ ] src/cli/index.ts — engine threading, output paths, isolation
+- [ ] src/cli/registry.ts + completions/ — sync with dispatch (test exists)
+- [ ] src/cli/doctor.ts (if present)
+
+### C — TUI components not yet deep-read
+- [ ] CommandMode.tsx (2.6k) — self-gating overlay, key routing, suggestions
+- [ ] ChatTab.tsx + chat DB — isolation (db path), key handling
+- [ ] VSPTab.tsx (2.6k) — graphics contract, key gates, FEA view
+- [ ] TutorialOverlay / tutorial system — self-gating, key leaks
+- [ ] VimInput, GlobalSearch, ModelPalette, remaining small components
+- [ ] LearnOverlay + learn notes/progress views
+
+### D — Integrations
+- [ ] integrations/openvsp/service.ts — runVSPPythonScript hub,
+      escapePythonString (injection-shaped!), session model path
+- [ ] integrations/openvsp/fea.ts + fea-solve.ts — parser honesty, spawn env
+- [ ] integrations/openfoam/* — spawn env, path isolation, parser guards
+- [ ] integrations/ai-cli/* — provider cycle, install commands, context paths
+- [ ] integrations/deps/checker.ts
+- [ ] integrations/paraview, calculix remnants
+
+### E — Visualization tail
+- [ ] graphics-airfoil-renderer / sixel-airfoil-renderer — the drawLineAA
+      cycle; dual-protocol parity
+- [ ] xfoil-graphics.ts — spawn env, session lifecycle, zombie cleanup
+- [ ] ascii-charts.ts, figure-board/export tails, gpu/* (renderMeshGPU)
+- [ ] learn-diagrams.ts (structural only)
+
+### F — Core + data + analysis tails
+- [ ] core/airfoil.ts (parse/export/Kulfan tails), geometry.ts (mod ops),
+      polar.ts, vault.ts, types.ts consistency
+- [ ] data/airfoil-database.ts — ensureDatabaseInitialized hub, download
+      paths, isolation
+- [ ] analysis/validation.ts, stall-detection.ts, transition.ts,
+      neuralfoil/engine.ts tail, python-bridge lifecycle
+- [ ] analysis/xfoil/pool.ts (post-PTY re-read), wrapper command builders
+
+### G — App shell tails
+- [ ] App.tsx full re-read (grown organically all session)
+- [ ] stores/appStore.ts full re-read (2.5k)
+- [ ] session.ts, config/loader.ts, hooks/*
+
+### H — Learn content (structural pass only)
+- [ ] learn/content/*.ts — ids/diagram registration/citation keys via the
+      content validator; NOT re-fact-checking (separate editorial plan)
+
+## Findings ledger
+
+(appended as the audit runs — file · line · family · severity · fix/ticket)
+- mcp/server.ts:468 `generate_polar` — family 2 (config threading): no engine/Mach/Ncrit params; router always auto @ M0/N9. Agents cannot request xfoil polars. FIX in batch A.
+- mcp/server.ts:449 L/D = CL/CD without CD≠0 guard → Infinity/NaN → JSON null. Minor. FIX.
+- mcp/server.ts:626 CRITICAL family-3-adjacent: 26 tools wrapped in `if (!LAZY_ROUTER_MODE)` → invisible to the lazy router (browse advertised them; execute_tool "Tool not found"). Un-gated; registerTool gates internally. FIXED + live-verified both modes.
+- mcp/server.ts (was 609–2278): 29 raw `server.tool()` registrations bypassed the dual-mode helper. Converted to a generic `registerTool` (zod types preserved). FIXED.
+- mcp/server.ts (was 2710–3284): 575-line lazy-mode DUPLICATE handler block — hand-written skinny copies, drifted (hardcoded α-step 0.5, missing engine/output params), clobbered the real handlers in lazy mode. DELETED; one tool = one handler. Live-verified.
+- analysis/router.ts:generatePolar — family 2: per-point conditions dropped config.Mach/Ncrit (every polar point ran M0/N9 regardless of config); NF-bridge branch dropped n_crit; returned Polar hardcoded Mach: 0. FIXED + regression test.
+- mcp/server.ts generate_polar tool: no engine/Mach/Ncrit params. ADDED + threaded + registry text updated.
+- mcp/server.ts analyze_stall (≈1125): generatePolar without config → auto-only, α-step hardcoded 0.5. Note: acceptable default; ENHANCEMENT ticket (engine param), not fixed here.
+- mcp/server.ts get_bl_data: δ*/θ labelled "[mm]" but values are ×10⁻³ chord (only mm for a 1 m chord). Cosmetic-honesty; FIXED label.
+- mcp/server.ts compare_airfoils: results[0] crash on empty array (no .min(1)); L/D sort divides by CD unguarded. FIXED (min(1)).
+- mcp/server.ts stale "31 tools" comments → 39. FIXED.

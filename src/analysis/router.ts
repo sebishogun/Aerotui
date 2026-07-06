@@ -338,6 +338,7 @@ export async function generatePolar(
 					alpha: alphas,
 					Re,
 					model_size: config.modelSize || "large",
+					n_crit: config.Ncrit,
 				});
 
 				for (let i = 0; i < alphas.length; i++) {
@@ -373,9 +374,12 @@ export async function generatePolar(
 		// Sequential analysis with XFOIL or analytical
 		for (const alpha of alphas) {
 			try {
+				// Mach/Ncrit ride in CONDITIONS (analyze reads them there, not from
+				// config) — dropping them ran every polar point at Mach 0 / Ncrit 9
+				// regardless of what the caller configured.
 				const result = await analyze(
 					airfoil,
-					{ alpha, Re },
+					{ alpha, Re, Mach: config.Mach, Ncrit: config.Ncrit },
 					{ ...config, engine },
 				);
 				points.push(result);
@@ -388,7 +392,7 @@ export async function generatePolar(
 	return {
 		airfoil,
 		Re,
-		Mach: 0,
+		Mach: config.Mach ?? 0,
 		Ncrit: config.Ncrit ?? 9,
 		points,
 		// Reflect the engine that ACTUALLY ran (the points are tagged honestly),
