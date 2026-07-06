@@ -14,8 +14,8 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard } from "@opentui/solid";
 import { basename, join } from "node:path";
+import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { homedir } from "node:os";
 import { For, Show, createSignal } from "solid-js";
 import { ensureDir, getExportDir } from "../../core/paths";
@@ -239,8 +239,10 @@ export function ExportOverlay() {
 		}
 	};
 
-	useKeyboard((key) => {
-		if (!state.exportOpen || busy()) return;
+	// Guarded: runs only while this is the TOP open overlay (raw handlers keep
+	// eating keys when another overlay stacks above).
+	useGuardedKeyboard("export", (key) => {
+		if (busy()) return;
 
 		const f = field();
 

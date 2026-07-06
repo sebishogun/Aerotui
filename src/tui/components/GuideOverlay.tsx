@@ -4,9 +4,9 @@
  * each entry points at the full write-up in docs/guides/. Mirrors HelpOverlay.
  */
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard } from "@opentui/solid";
 import { For, Show } from "solid-js";
 import type { TabId } from "../../core/types";
+import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { closeGuide, state } from "../stores/appStore";
 
 interface PanelGuide {
@@ -118,8 +118,9 @@ const GUIDES: Record<TabId, PanelGuide> = {
 };
 
 export function GuideOverlay() {
-	useKeyboard((key) => {
-		if (!state.guideOpen) return;
+	// Guarded: runs only while this is the TOP open overlay — a raw handler
+	// kept eating keys when another overlay stacked above the guide.
+	useGuardedKeyboard("guide", (key) => {
 		if (key.name === "escape" || key.name === "i" || key.name === "q" || key.sequence === "i") {
 			closeGuide();
 		}
