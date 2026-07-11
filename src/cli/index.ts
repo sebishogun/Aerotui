@@ -14,7 +14,8 @@
 
 import { parseArgs } from "util";
 import { buildCommandsHelp } from "./registry";
-import { DEFAULT_PANEL_PARAMETERS } from "../core/types";
+import { DEFAULT_PANEL_PARAMETERS, type EngineType } from "../core/types";
+import { ENGINES } from "../core/engines";
 import { AEROTUI_VERSION_LABEL } from "../version";
 
 const { values, positionals } = parseArgs({
@@ -273,8 +274,9 @@ function getFlowConditions() {
 	};
 }
 
-const ENGINE_VALUES = ["auto", "neuralfoil", "xfoil", "analytical"] as const;
-type CliEngine = (typeof ENGINE_VALUES)[number];
+// Derived from the shared engine registry so the CLI never drifts from the TUI.
+const ENGINE_VALUES = ENGINES.map((e) => e.value) as EngineType[];
+type CliEngine = EngineType;
 
 function resolveEngine(): CliEngine {
 	// Precedence: -e flag > AEROTUI_ENGINE (documented in --help) > auto.

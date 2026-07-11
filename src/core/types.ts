@@ -205,7 +205,12 @@ export interface PolarCharacteristics {
 // Analysis Engine Types
 // =============================================================================
 
-export type EngineType = "neuralfoil" | "xfoil" | "analytical" | "auto";
+export type EngineType =
+	| "neuralfoil"
+	| "xfoil"
+	| "analytical"
+	| "openfoam"
+	| "auto";
 
 export type NeuralFoilModelSize =
 	| "xxsmall"
@@ -253,6 +258,8 @@ export interface AnalysisSettings {
 	wakeLength: number;
 	/** Analysis engine */
 	engine: EngineType;
+	/** What "auto" resolves to (configurable; never "auto"). Default neuralfoil. */
+	autoEngine: Exclude<EngineType, "auto">;
 	/** NeuralFoil model size */
 	modelSize: NeuralFoilModelSize;
 	/** Viscous mode (true) or inviscid (false) */
@@ -297,6 +304,7 @@ export const DEFAULT_ANALYSIS_SETTINGS: AnalysisSettings = {
 	vacc: 0.01,
 	wakeLength: 1.0,
 	engine: "auto",
+	autoEngine: "neuralfoil",
 	modelSize: "medium",
 	viscous: true,
 	maxIterations: 100,
@@ -343,6 +351,11 @@ export interface AnalysisConfig {
 	panelParams?: PanelParameters;
 	/** Retry strategy for XFOIL convergence */
 	retryStrategy?: RetryStrategy;
+	/** What "auto" resolves to (configurable). Never "auto" itself. Default
+	 *  "neuralfoil". Set via `:set autoengine <x>` or config.toml [analysis]. */
+	autoEngine?: Exclude<EngineType, "auto">;
+	/** Reynolds number — reaches the OpenFOAM engine (which needs it explicitly). */
+	Re?: number;
 }
 
 // =============================================================================

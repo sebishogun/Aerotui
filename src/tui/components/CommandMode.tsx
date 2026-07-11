@@ -17,6 +17,7 @@ import { TextAttributes } from "@opentui/core";
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/solid";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { type EngineType, PANEL_PRESETS, type PanelPreset } from "../../core/types";
+import { ENGINES, engineByCommand, type EngineDef } from "../../core/engines";
 import {
 	openFigureStudio,
 	addPolarToComparison,
@@ -39,6 +40,7 @@ import {
 	setClRange,
 	setDisplayMode,
 	setEngine,
+	setAutoEngine,
 	setForcedTransition,
 	setHingeX,
 	setMach,
@@ -104,6 +106,22 @@ interface CommandDef {
 // Command Registry
 // =============================================================================
 
+/** A `:` command that sets the analysis engine, built from a registry entry. */
+function engineCommand(e: EngineDef): CommandDef {
+	return {
+		name: e.command,
+		aliases: [...e.aliases],
+		description: `Set analysis engine to ${e.label} — ${e.blurb}`,
+		usage: `:${e.command}`,
+		category: "analysis",
+		action: async (_args, close) => {
+			setEngine(e.value);
+			setStatusMessage(`Engine = ${e.value} (${e.blurb})`);
+			close();
+		},
+	};
+}
+
 const COMMANDS: CommandDef[] = [
 	// Navigation
 	{
@@ -116,7 +134,7 @@ const COMMANDS: CommandDef[] = [
 	},
 	{
 		name: "analysis",
-		aliases: ["2", "an"],
+		aliases: ["2"],
 		description: "Go to Analysis tab",
 		usage: ":analysis",
 		category: "nav",
@@ -427,22 +445,31 @@ const COMMANDS: CommandDef[] = [
 				}
 				case "engine":
 				case "e": {
-					const eng = value.toLowerCase();
-					if (!["neuralfoil", "xfoil", "auto", "nf", "xf"].includes(eng)) {
-						setStatusMessage("Engine: auto|neuralfoil|xfoil|analytical");
+					// Resolve against the shared registry (command name or alias).
+					const def = engineByCommand(value);
+					if (!def) {
+						setStatusMessage(
+							`Engine: ${ENGINES.map((x) => x.command).join("|")}`,
+						);
 						return;
 					}
-					const engineMap: Record<string, EngineType> = {
-						neuralfoil: "neuralfoil",
-						nf: "neuralfoil",
-						xfoil: "xfoil",
-						xf: "xfoil",
-						auto: "auto",
-						analytical: "analytical",
-						an: "analytical",
-					};
-					setEngine(engineMap[eng]);
-					setStatusMessage(`Engine = ${engineMap[eng]}`);
+					setEngine(def.value);
+					setStatusMessage(`Engine = ${def.value} (${def.blurb})`);
+					close();
+					break;
+				}
+				case "autoengine":
+				case "auto": {
+					// What ":auto"/auto-mode resolves to (never "auto" itself).
+					const def = engineByCommand(value);
+					if (!def || def.value === "auto") {
+						setStatusMessage(
+							`Auto resolves to: ${ENGINES.filter((x) => x.value !== "auto").map((x) => x.command).join("|")}`,
+						);
+						return;
+					}
+					setAutoEngine(def.value as Exclude<EngineType, "auto">);
+					setStatusMessage(`Auto → ${def.value} (${def.blurb})`);
 					close();
 					break;
 				}
@@ -739,51 +766,17 @@ const COMMANDS: CommandDef[] = [
 		action: (_, close) => { clearComparisonPolars(); close(); },
 	},
 
-	// Engine shortcuts — bare `:xfoil`/`:neuralfoil`/`:auto`/`:analytical` set
-	// the analysis engine directly (what users type when they mean "use X").
-	// `:set engine <x>` still works; these are the discoverable one-word forms.
-	{
-		name: "neuralfoil",
-		aliases: ["nf"],
-		description: "Set analysis engine to NeuralFoil (ML)",
-		usage: ":neuralfoil",
-		category: "analysis",
-		action: async (_args, close) => {
-			setEngine("neuralfoil");
-			setStatusMessage("Engine = neuralfoil (ML — needs the Python bridge)");
-			close();
-		},
-	},
-	{
-		name: "auto",
-		aliases: [],
-		description: "Set analysis engine to auto (NeuralFoil, else analytical)",
-		usage: ":auto",
-		category: "analysis",
-		action: async (_args, close) => {
-			setEngine("auto");
-			setStatusMessage("Engine = auto");
-			close();
-		},
-	},
-	{
-		name: "analytical",
-		aliases: [],
-		description: "Set analysis engine to the analytical thin-airfoil estimate",
-		usage: ":analytical",
-		category: "analysis",
-		action: async (_args, close) => {
-			setEngine("analytical");
-			setStatusMessage("Engine = analytical (thin-airfoil estimate)");
-			close();
-		},
-	},
+	// Engine shortcuts — one `:` command per engine, GENERATED from the shared
+	// registry so the palette always matches the settings overlay / analysis
+	// panel. `:xfoil` is defined separately (it doubles as the graphics command)
+	// but sets the same engine, so every engine has a discoverable `:` form.
+	...ENGINES.filter((e) => e.command !== "xfoil").map(engineCommand),
 
 	// XFOIL Graphics
 	{
 		name: "xfoil",
 		aliases: ["xf", "x"],
-		description: "XFOIL graphics commands",
+		description: "Set analysis engine to XFOIL (bare) · graphics: geom/cp/polar/bl",
 		usage: ":xfoil <geom|cp|cpv|polar|bl|h|ue|cf|cd|n|dt|db|close> [alpha]",
 		category: "xfoil",
 		hasArgs: true,

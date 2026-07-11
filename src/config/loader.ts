@@ -45,7 +45,9 @@ export interface AnalysisDefaults {
 	alphaMin: number;
 	alphaMax: number;
 	alphaStep: number;
-	engine: "auto" | "neuralfoil" | "xfoil";
+	engine: "auto" | "neuralfoil" | "xfoil" | "analytical" | "openfoam";
+	/** What "auto" resolves to (never "auto"). Default "neuralfoil". */
+	autoEngine: "neuralfoil" | "xfoil" | "analytical" | "openfoam";
 }
 
 export interface AIConfig {
@@ -98,6 +100,7 @@ const DEFAULT_ANALYSIS: AnalysisDefaults = {
 	alphaMax: 15,
 	alphaStep: 0.5,
 	engine: "auto",
+	autoEngine: "neuralfoil",
 };
 
 const DEFAULT_CONFIG: AeroTUIConfig = {
@@ -158,8 +161,10 @@ alphaMin = -5
 alphaMax = 15
 alphaStep = 0.5
 
-# Default engine: "auto", "neuralfoil", "xfoil"
+# Default engine: "auto", "neuralfoil", "xfoil", "analytical", "openfoam"
 engine = "auto"
+# What "auto" resolves to (never "auto"): neuralfoil | xfoil | analytical | openfoam
+autoEngine = "neuralfoil"
 
 [figures]
 # Figure styling defaults (all optional; live-editable in the Figure Studio,

@@ -65,13 +65,15 @@ export function selectEngine(
 		return "xfoil";
 	}
 
-	// Large batches → NeuralFoil (speed)
-	if (batchSize > 10) {
+	// "auto" resolves to the configured target (default NeuralFoil). This is
+	// what makes auto configurable — the user can point it at XFOIL, analytical,
+	// etc. A CFD auto-target still falls back to NeuralFoil for big batches
+	// (CFD is minutes/point — never the right call for a sweep).
+	const autoTarget = config.autoEngine ?? "neuralfoil";
+	if (batchSize > 10 && autoTarget === "openfoam") {
 		return "neuralfoil";
 	}
-
-	// Default: NeuralFoil (faster, always converges)
-	return "neuralfoil";
+	return autoTarget;
 }
 
 // =============================================================================
@@ -93,9 +95,51 @@ export async function analyze(
 		return analyzeWithNeuralFoilEngine(af, conditions, config);
 	} else if (engine === "xfoil") {
 		return analyzeWithXfoilEngine(af, conditions, config);
+	} else if (engine === "openfoam") {
+		return analyzeWithOpenFoamEngine(af, conditions, config);
 	} else {
 		return analyzeWithAnalytical(af, conditions);
 	}
+}
+
+/**
+ * Single-point steady-RANS via OpenFOAM (minutes/point). Only reachable when
+ * the user explicitly selects the CFD engine; throws a clear error if OpenFOAM
+ * isn't detected (rather than silently degrading — CFD numbers are the point).
+ */
+async function analyzeWithOpenFoamEngine(
+	airfoil: Airfoil,
+	conditions: FlowConditions,
+	config: AnalysisConfig,
+): Promise<AeroResult> {
+	const { detectOpenFOAM, runAirfoilCFD } = await import(
+		"../integrations/openfoam/service"
+	);
+	if (!detectOpenFOAM().available) {
+		throw new Error(
+			"CFD engine selected but OpenFOAM was not found. Install OpenFOAM (openfoam.org) or pick another engine.",
+		);
+	}
+	const alpha = Array.isArray(conditions.alpha) ? conditions.alpha[0] : conditions.alpha;
+	const Re = Array.isArray(conditions.Re) ? conditions.Re[0] : conditions.Re;
+	const r = await runAirfoilCFD({
+		alpha,
+		reynolds: Re,
+		iterations: config.maxIterations ?? 2000,
+		airfoil:
+			airfoil.coordinates && airfoil.name
+				? { name: airfoil.name, coordinates: airfoil.coordinates }
+				: undefined,
+	});
+	return {
+		alpha,
+		CL: r.Cl,
+		CD: r.Cd,
+		CM: r.Cm,
+		Top_Xtr: 0,
+		Bot_Xtr: 0,
+		source: "openfoam",
+	};
 }
 
 // Pure-TS NeuralFoil estimation engine — the always-available fallback for when
@@ -319,6 +363,24 @@ export async function generatePolar(
 
 	const engine = selectEngine(config, alphas.length);
 	const points: AeroResult[] = [];
+
+	if (engine === "openfoam") {
+		// Steady-RANS sweep via OpenFOAM (minutes/point). Explicit-only.
+		const { detectOpenFOAM, runAirfoilPolarCFD } = await import(
+			"../integrations/openfoam/service"
+		);
+		if (!detectOpenFOAM().available) {
+			throw new Error(
+				"CFD engine selected but OpenFOAM was not found. Install OpenFOAM or pick another engine.",
+			);
+		}
+		return runAirfoilPolarCFD({
+			alphas,
+			reynolds: Re,
+			iterations: config.maxIterations ?? 1500,
+			airfoil,
+		});
+	}
 
 	if (engine === "neuralfoil") {
 		if (!airfoil.kulfan) {

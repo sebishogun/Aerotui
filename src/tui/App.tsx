@@ -16,6 +16,7 @@ import {
 } from "solid-js";
 import type { TabId } from "../core/types";
 import { RE_PRESETS } from "../core/types";
+import { SELECTABLE_ENGINES } from "../core/engines";
 import { renderSparkline } from "../visualization/ascii-charts";
 import { renderPlotToBuffer } from "../visualization/kitty-airfoil-renderer";
 import { type PlotSpec, polarSpecs } from "../visualization/plot-adapters";
@@ -514,22 +515,21 @@ function AnalysisSettingsPanel() {
 			</box>
 			<box height={1} flexShrink={0} />
 
-			{/* Engine selection. flexShrink={0} on every row: without it, a narrow
-			    panel compressed these text rows onto each other — "NeuralFoil" and
-			    "[x] XFOIL" collided into unreadable "Ne[x]lXFOIL". */}
+			{/* Engine selection — derived from the shared engine registry so this
+			    list can never drift from the settings overlay / command palette.
+			    flexShrink={0} on every row: without it, a narrow panel compressed
+			    the rows onto each other ("Ne[x]lXFOIL"). */}
 			<text fg="#888888" flexShrink={0}>Engine:</text>
-			<text fg={settings().engine === "auto" ? "#00ff88" : "#666666"} flexShrink={0}>
-				{settings().engine === "auto" ? ">" : " "} [:auto] Auto
-			</text>
-			<text fg={settings().engine === "neuralfoil" ? "#00ff88" : "#666666"} flexShrink={0}>
-				{settings().engine === "neuralfoil" ? ">" : " "} [n] NeuralFoil
-			</text>
-			<text fg={settings().engine === "xfoil" ? "#00ff88" : "#666666"} flexShrink={0}>
-				{settings().engine === "xfoil" ? ">" : " "} [x] XFOIL
-			</text>
-			<text fg={settings().engine === "analytical" ? "#00ff88" : "#666666"} flexShrink={0}>
-				{settings().engine === "analytical" ? ">" : " "} [:an] Analytical
-			</text>
+			<For each={SELECTABLE_ENGINES}>
+				{(e) => (
+					<text
+						fg={settings().engine === e.value ? "#00ff88" : "#666666"}
+						flexShrink={0}
+					>
+						{settings().engine === e.value ? ">" : " "} [{e.keyHint}] {e.label}
+					</text>
+				)}
+			</For>
 			<box height={1} />
 
 			{/* Viscous toggle */}
