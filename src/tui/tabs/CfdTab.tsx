@@ -349,14 +349,22 @@ export function CfdTab() {
 	// The airfoil to mesh: the selected one (its coords), or NACA 0012 (bundled mesh).
 	const airfoilName = () => state.selectedAirfoil?.name ?? "NACA 0012";
 
-	const run = () => {
-		const s = status();
+	const run = async () => {
+		if (running()) return;
+		// Detection is async (~2.5s cold). Pressing `r` before it resolves used to
+		// silently re-check and never actually run — reading as "r does nothing".
+		// Await a pending probe here so the FIRST `r` runs once OpenFOAM is known.
+		let s = status();
+		if (s == null) {
+			setStatusMessage("Checking for OpenFOAM…");
+			s = await detectOpenFOAMAsync();
+			setStatus(s);
+		}
 		if (!s?.available) {
-			// Not installed yet — `r` re-checks (the panel shows the install steps).
+			// Genuinely not installed — re-check (the panel shows the install steps).
 			recheck();
 			return;
 		}
-		if (running()) return;
 		const af = state.selectedAirfoil;
 		const isNaca0012 = !af || af.id === "naca-0012";
 		setRunning(true);
@@ -415,13 +423,18 @@ export function CfdTab() {
 
 	// Alpha-sweep → a Polar that overlays on the XFOIL/NeuralFoil plots. Uses the
 	// Analysis-settings alpha range + Re, so it lines up with the other engines.
-	const runSweep = () => {
-		const s = status();
+	const runSweep = async () => {
+		if (running()) return;
+		let s = status();
+		if (s == null) {
+			setStatusMessage("Checking for OpenFOAM…");
+			s = await detectOpenFOAMAsync();
+			setStatus(s);
+		}
 		if (!s?.available) {
 			setStatusMessage("OpenFOAM not detected — install it (see openfoam.org)");
 			return;
 		}
-		if (running()) return;
 		const cfg = state.analysisSettings;
 		// CFD is minutes per point, so cap the sweep (coarsen the step) at ~9 points
 		// even if the XFOIL alpha range is finer.
