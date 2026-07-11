@@ -67,3 +67,7 @@ scripts/e2e/out/
 
 # Misc dev artifacts
 /create_clark_y_wing.ts
+
+# VSPAERO stray outputs (written to CWD by the mesher)
+*.vspaero
+Unnamed.*
