@@ -28,37 +28,19 @@ function makeImage(w: number, h: number) {
 	return { data, width: w, height: h };
 }
 
-describe("kitty o=z encoding", () => {
-	it("emits a zlib-compressed RGBA image that inflates back to the exact pixels", () => {
+describe("kitty RGBA encoding", () => {
+	// NOTE: images are sent as RAW RGBA (f=32), NOT zlib (o=z). o=z was tried for
+	// smaller writes but this kitty build did not render the compressed payload
+	// (blanked every graphic), so it was reverted. Keep this raw.
+	it("emits raw RGBA (f=32, no o=z) that decodes back to the exact pixels", () => {
 		const img = makeImage(40, 24);
 		const esc = rgbaToPositionedKitty(img, 1, 1, { cols: 10, rows: 6, imageId: 1234 });
 
 		expect(esc).toContain("f=32");
-		expect(esc).toContain("o=z");
+		expect(esc).not.toContain("o=z");
 
-		// Concatenate every kitty chunk payload and inflate → must equal the RGBA.
-		const b64 = kittyPayloads(esc);
-		expect(b64.length).toBeGreaterThan(0);
-		const compressed = Buffer.from(b64, "base64");
-		const inflated = new Uint8Array(Bun.inflateSync(compressed));
-		expect(inflated.length).toBe(img.data.length);
-		expect(Array.from(inflated)).toEqual(Array.from(img.data));
-	});
-
-	it("compresses a mostly-flat buffer far below the raw size", () => {
-		// Flat dark background like the airfoil scene → should compress hard.
-		const w = 300;
-		const h = 300;
-		const data = new Uint8ClampedArray(w * h * 4).fill(0);
-		for (let i = 0; i < data.length; i += 4) {
-			data[i] = 10;
-			data[i + 1] = 10;
-			data[i + 2] = 26;
-			data[i + 3] = 255;
-		}
-		const esc = rgbaToPositionedKitty({ data, width: w, height: h }, 1, 1, {});
-		const compressedBytes = Buffer.from(kittyPayloads(esc), "base64").length;
-		// raw is 300*300*4 = 360000 bytes; flat fill must shrink at least 20×.
-		expect(compressedBytes).toBeLessThan((w * h * 4) / 20);
+		const bytes = new Uint8Array(Buffer.from(kittyPayloads(esc), "base64"));
+		expect(bytes.length).toBe(img.data.length);
+		expect(Array.from(bytes)).toEqual(Array.from(img.data));
 	});
 });
