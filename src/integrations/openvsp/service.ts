@@ -606,20 +606,36 @@ export async function runVSPAero(config: VSPAeroConfig): Promise<PythonScriptRes
 			? `vsp.SetDoubleAnalysisInput(sweep_name, "ReCref", [${safeNum(config.reynoldsNumber, "reynoldsNumber")}], 0)\n`
 			: "";
 
+	// Reference area/span/chord for coefficient normalisation. In OpenVSP 3.46
+	// these are SWEEP ANALYSIS INPUTS (not the settings-container parms the old
+	// code set, which had no effect — VSPAERO fell back to its placeholder
+	// Sref=100 and every CL came out ~10× too small). When the caller gives
+	// explicit refs → manual (RefFlag=0); otherwise reference off the model's
+	// first wing (RefFlag=1 + WingID) so Sref/bref/cref are the real planform.
+	const manualRefs =
+		config.refArea != null || config.refSpan != null || config.refChord != null;
 	let refLines = "";
-	if (config.refArea != null) {
-		refLines += `vsp.SetParmVal(vsp.FindParm(vsp.FindContainer("VSPAEROSettings", 0), "Sref", "VSPAERO"), ${safeNum(config.refArea, "refArea")})\n`;
-	}
-	if (config.refSpan != null) {
-		refLines += `vsp.SetParmVal(vsp.FindParm(vsp.FindContainer("VSPAEROSettings", 0), "bref", "VSPAERO"), ${safeNum(config.refSpan, "refSpan")})\n`;
-	}
-	if (config.refChord != null) {
-		refLines += `vsp.SetParmVal(vsp.FindParm(vsp.FindContainer("VSPAEROSettings", 0), "cref", "VSPAERO"), ${safeNum(config.refChord, "refChord")})\n`;
+	if (manualRefs) {
+		refLines += `vsp.SetIntAnalysisInput(sweep_name, "RefFlag", [0], 0)\n`;
+		if (config.refArea != null)
+			refLines += `vsp.SetDoubleAnalysisInput(sweep_name, "Sref", [${safeNum(config.refArea, "refArea")}], 0)\n`;
+		if (config.refSpan != null)
+			refLines += `vsp.SetDoubleAnalysisInput(sweep_name, "bref", [${safeNum(config.refSpan, "refSpan")}], 0)\n`;
+		if (config.refChord != null)
+			refLines += `vsp.SetDoubleAnalysisInput(sweep_name, "cref", [${safeNum(config.refChord, "refChord")}], 0)\n`;
+	} else {
+		refLines +=
+			`# Auto-reference off the first wing so Sref/bref/cref are the real planform.\n` +
+			`_wings = [g for g in vsp.FindGeoms() if vsp.GetGeomTypeName(g) == "Wing"]\n` +
+			`if _wings:\n` +
+			`    vsp.SetIntAnalysisInput(sweep_name, "RefFlag", [1], 0)\n` +
+			`    vsp.SetStringAnalysisInput(sweep_name, "WingID", [_wings[0]], 0)\n`;
 	}
 
-	// AnalysisMethod is an int input (0 = vortex lattice, 1 = panel); the named
-	// vsp.VORTEX_LATTICE / vsp.PANEL constants were removed in newer OpenVSP.
-	const analysisMethod = config.analysisType === "vortex_lattice" ? "0" : "1";
+	// config.analysisType (vortex_lattice/panel) is accepted for API
+	// compatibility but no longer maps to a VSPAERO input — OpenVSP 3.46 removed
+	// the "AnalysisMethod" input; the method follows the geometry set.
+	void config.analysisType;
 
 	let cpuLine = "";
 	if (config.numCpuThreads != null) {
@@ -640,21 +656,31 @@ start_time = time.time()
 if os.path.exists("${safeTempPath}"):
     vsp.ReadVSPFile("${safeTempPath}")
 
-# Set up analysis
-analysis_name = "VSPAEROComputeGeometry"
+# VSPAERO derives its output filenames (.vspgeom/.polar/.history) from the
+# model's NAME and writes them to the CWD — a model loaded from a temp path is
+# treated as "Unnamed", so the solve wrote Unnamed.polar to nowhere and every
+# result came back empty. Write the model under a real name in a dedicated run
+# dir and cd there so the geometry + solver files land where VSPAERO reads them.
+run_dir = os.path.join(os.path.dirname("${safeTempPath}"), "vspaero_run")
+os.makedirs(run_dir, exist_ok=True)
+os.chdir(run_dir)
+model_path = os.path.join(run_dir, "aerotui_vspaero.vsp3")
+vsp.WriteVSPFile(model_path, vsp.SET_ALL)
+vsp.Update()
 
-# Compute geometry for VSPAERO
-vsp.SetAnalysisInputDefaults(analysis_name)
-
-# Set reference values
-${refLines}
-
-# Generate DegenGeom
-vsp.ComputeDegenGeom(vsp.SET_ALL, vsp.DEGEN_GEOM_CSV_TYPE)
+# Compute geometry — MUST be ExecAnalysis'd: this is what writes the .vspgeom
+# file the solver loads. (The old code did a manual ComputeDegenGeom that never
+# produced the file, so the sweep had no geometry.)
+geom_name = "VSPAEROComputeGeometry"
+vsp.SetAnalysisInputDefaults(geom_name)
+vsp.ExecAnalysis(geom_name)
 
 # Set up sweep analysis
 sweep_name = "VSPAEROSweep"
 vsp.SetAnalysisInputDefaults(sweep_name)
+
+# Reference values (Sref/bref/cref) — these are SWEEP inputs in 3.46.
+${refLines}
 
 # Set alphas
 alphas = ${alphaList}
@@ -674,9 +700,9 @@ vsp.SetIntAnalysisInput(sweep_name, "BetaNpts", [1], 0)
 
 # Reference Reynolds number (only when provided)
 ${reLine}
-# Analysis type
-analysis_method = ${analysisMethod}
-vsp.SetIntAnalysisInput(sweep_name, "AnalysisMethod", [analysis_method], 0)
+# NOTE: the "AnalysisMethod" input was REMOVED in OpenVSP 3.46 (setting it
+# errors). The VLM (thin) vs panel (thick) choice is now made by which geometry
+# set feeds the solver; the defaults handle our single-wing/​full-model cases.
 
 # Number of threads
 ${cpuLine}
@@ -689,13 +715,22 @@ rid = vsp.ExecAnalysis(sweep_name)
 results = []
 diagnostics = {}
 
+# Coerce NaN/inf → 0. VSPAERO emits NaN for span efficiency (E) at alpha=0
+# where CDi≈0, and Python's json.dumps writes a bare "NaN" that is NOT valid
+# JSON — so a single NaN made the whole result unparseable (empty results).
+def _fin(v):
+    try:
+        return v if (v == v and abs(v) != float("inf")) else 0.0
+    except:
+        return 0.0
+
 # Read a numeric column, tolerating field-name drift across OpenVSP versions
 # (e.g. Alpha vs AoA, CDtot vs CD). Returns [] when none of the candidates exist.
 def _col(res_id, *names):
     for nm in names:
         try:
             if vsp.GetNumData(res_id, nm) > 0:
-                return list(vsp.GetDoubleResults(res_id, nm, 0))
+                return [_fin(x) for x in vsp.GetDoubleResults(res_id, nm, 0)]
         except:
             pass
     return []
@@ -703,14 +738,17 @@ def _col(res_id, *names):
 # Preferred path: the summary polar holds parallel arrays over every sweep point.
 polar_id = vsp.FindLatestResultsID("VSPAERO_Polar")
 if polar_id:
+    # Field names in OpenVSP 3.46's VSPAERO_Polar: CLtot/CDtot/CMytot/Alpha/L_D
+    # (the older CL/CMy names don't exist — that's the other half of the
+    # empty-results bug). Candidates keep the old names for back-compat.
     alpha_data = _col(polar_id, "Alpha", "AoA")
-    cl_data = _col(polar_id, "CL")
+    cl_data = _col(polar_id, "CLtot", "CL")
     cdi_data = _col(polar_id, "CDi")
     cdtot_data = _col(polar_id, "CDtot", "CD")
-    cy_data = _col(polar_id, "CS", "CY")
-    cmx_data = _col(polar_id, "CMx")
-    cmy_data = _col(polar_id, "CMy")
-    cmz_data = _col(polar_id, "CMz")
+    cy_data = _col(polar_id, "CStot", "CS", "CY")
+    cmx_data = _col(polar_id, "CMxtot", "CMx")
+    cmy_data = _col(polar_id, "CMytot", "CMy")
+    cmz_data = _col(polar_id, "CMztot", "CMz")
     e_data = _col(polar_id, "E")
     npts = max(len(cl_data), len(alpha_data))
     for j in range(npts):
@@ -740,16 +778,16 @@ if not results:
         hid = vsp.FindResultsID("VSPAERO_History", i)
         if not hid:
             continue
-        cl = _col(hid, "CL")
+        cl = _col(hid, "CLtot", "CL")
         if not cl:
             continue
         a = _col(hid, "Alpha", "AoA")
         cdt = _col(hid, "CDtot", "CD")
         cdi = _col(hid, "CDi")
-        cy = _col(hid, "CS", "CY")
-        cmx = _col(hid, "CMx")
-        cmy = _col(hid, "CMy")
-        cmz = _col(hid, "CMz")
+        cy = _col(hid, "CStot", "CS", "CY")
+        cmx = _col(hid, "CMxtot", "CMx")
+        cmy = _col(hid, "CMytot", "CMy")
+        cmz = _col(hid, "CMztot", "CMz")
         e = _col(hid, "E")
         last = lambda arr, d=0: (arr[-1] if arr else d)
         results.append({
