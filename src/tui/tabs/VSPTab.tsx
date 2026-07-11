@@ -1146,7 +1146,7 @@ function AnalyzeView(props: {
 	status: VSPServiceStatus | null;
 	results: VSPAeroResult[];
 	running: boolean;
-	onRun: (alpha: number, mach: number) => void;
+	onRun: (alphas: number[], mach: number) => void;
 }) {
 	// Box-reflow half of the graphics responsiveness contract.
 	const [plotLayoutTick, setPlotLayoutTick] = createSignal(0);
@@ -1194,8 +1194,18 @@ function AnalyzeView(props: {
 				else setMach((m) => Math.min(0.9, Math.round((m + 0.01) * 100) / 100));
 				break;
 			case "return":
+				// Single point at the current alpha.
 				if (canAnalyze() && props.model && !props.running) {
-					props.onRun(alpha(), mach());
+					props.onRun([alpha()], mach());
+				}
+				break;
+			case "p":
+				// Alpha-sweep polar (fills the CL-α / drag / CM-α / L/D plots) —
+				// VSPAERO takes an alpha array natively; mirrors the airfoils tab's `p`.
+				if (canAnalyze() && props.model && !props.running) {
+					const sweep: number[] = [];
+					for (let a = -4; a <= 12 + 1e-9; a += 2) sweep.push(a);
+					props.onRun(sweep, mach());
 				}
 				break;
 		}
@@ -1246,7 +1256,7 @@ function AnalyzeView(props: {
 						</box>
 						<box height={1} />
 						<text fg="#666666">j/k: select param, h/l: adjust</text>
-						<text fg="#666666">Enter: run analysis</text>
+						<text fg="#666666">Enter: single point · p: alpha sweep (polar)</text>
 
 						<Show when={props.running}>
 							<box height={1} />
@@ -1255,7 +1265,7 @@ function AnalyzeView(props: {
 
 						<Show when={!props.running && props.results.length === 0}>
 							<box height={1} />
-							<text fg="#888888">Press Enter to run analysis</text>
+							<text fg="#888888">Enter: single point · p: alpha-sweep polar (. / , cycle plots)</text>
 						</Show>
 
 						<Show when={props.results.length > 0}>
@@ -1392,7 +1402,14 @@ function ResultsPanel(props: {
 							<text>CL = {r.CL.toFixed(4)}</text>
 							<text>CDi = {r.CDi.toFixed(5)}</text>
 							<text>CM = {r.CMy.toFixed(4)}</text>
-							<text fg="#00ff88">L/D = {r.E.toFixed(1)}</text>
+							{/* L/D from the actual coefficients (VLM = induced drag,
+							    so this is the inviscid upper bound); E is separately
+							    the span-efficiency factor — the old code showed E
+							    labelled as "L/D", which read ~1.1 instead of ~110. */}
+							<text fg="#00ff88">
+								L/D = {(r.CDi > 1e-9 ? r.CL / r.CDi : 0).toFixed(1)} (induced)
+							</text>
+							<text fg="#888888">e (span eff.) = {r.E.toFixed(3)}</text>
 							<text fg={r.converged ? "#00ff88" : "#ff4444"}>
 								{r.converged ? "Converged" : "Not Converged"}
 							</text>
@@ -2541,22 +2558,28 @@ export function VSPTab() {
 		}
 	};
 
-	const handleRunAnalysis = async (alpha: number, mach: number) => {
+	const handleRunAnalysis = async (alphas: number[], mach: number) => {
 		if (!model()) {
 			setStatusMessage("No model loaded");
 			return;
 		}
 
 		setAnalyzing(true);
-		setStatusMessage("Running VSPAERO...");
+		setStatusMessage(
+			alphas.length > 1
+				? `Running VSPAERO sweep (${alphas.length} points)...`
+				: "Running VSPAERO...",
+		);
 		try {
 			const polar = await vspService.runVSPAero({
 				analysisType: "vortex_lattice",
-				alpha,
+				alpha: alphas,
 				mach,
 			});
 			setResults(polar.results);
-			setStatusMessage(`Analysis complete in ${polar.analysisTime.toFixed(1)}s`);
+			setStatusMessage(
+				`Analysis complete in ${polar.analysisTime.toFixed(1)}s (${polar.results.length} pts)`,
+			);
 		} catch (err) {
 			setStatusMessage(`Error: ${err}`);
 		} finally {
