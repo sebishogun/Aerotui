@@ -2567,6 +2567,12 @@ export function setAlphaSegments(
 ): void {
 	setState("analysisSettings", "alphaSegments", segs);
 }
+/** Replace the chordwise (x/c) panel point distribution. */
+export function setChordSegments(
+	segs: import("../../core/alpha-distribution").AlphaSegment[],
+): void {
+	setState("analysisSettings", "chordSegments", segs);
+}
 
 // =============================================================================
 // Design lineage head — which snapshot the CURRENT working geometry descends

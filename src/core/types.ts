@@ -300,6 +300,14 @@ export interface AnalysisSettings {
 	panelPreset: PanelPreset;
 	/** Custom XFOIL panel parameters (PPAR screen). Overrides the preset when set. */
 	panelParams?: PanelParameters;
+	/**
+	 * Chordwise (x/c) point distribution — the same per-interval shape as
+	 * alphaSegments, but along the airfoil chord (0..1). Each segment places
+	 * `count` panel stations equally spaced within its x/c band, so panels
+	 * concentrate where you place them (LE, a bubble). Empty ⇒ the
+	 * panelPreset/panelParams paneling is used.
+	 */
+	chordSegments: AlphaSegment[];
 }
 
 /**
@@ -316,6 +324,7 @@ export const DEFAULT_ANALYSIS_SETTINGS: AnalysisSettings = {
 	engine: "auto",
 	autoEngine: "neuralfoil",
 	alphaSegments: [],
+	chordSegments: [],
 	modelSize: "medium",
 	viscous: true,
 	maxIterations: 100,
