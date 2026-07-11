@@ -1088,6 +1088,11 @@ export function setEngine(engine: EngineType): void {
 	setState("analysisSettings", "engine", engine);
 }
 
+/** Configure what "auto" resolves to (never "auto" itself). */
+export function setAutoEngine(engine: Exclude<EngineType, "auto">): void {
+	setState("analysisSettings", "autoEngine", engine);
+}
+
 export function setViscousMode(viscous: boolean): void {
 	setState("analysisSettings", "viscous", viscous);
 }
@@ -1192,8 +1197,10 @@ export function buildAnalysisConfig(
 ): AnalysisConfig {
 	return {
 		engine: settings.engine,
+		autoEngine: settings.autoEngine,
 		Mach: settings.Mach,
 		Ncrit: settings.Ncrit,
+		Re: settings.Re,
 		modelSize: settings.modelSize,
 		viscous: settings.viscous,
 	};

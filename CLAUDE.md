@@ -171,8 +171,10 @@ Vim-style command mode for advanced operations.
 | `:set preset <name>` | `:set panels` | Panel preset (quick/default/high_fidelity) |
 | `:xfoil` | `:xf`, `:x` | **Set analysis engine to XFOIL** (bare form; = `:set engine xfoil`) |
 | `:neuralfoil` | `:nf` | Set analysis engine to NeuralFoil (ML) |
-| `:auto` | - | Set analysis engine to auto (NeuralFoil → analytical) |
-| `:analytical` | - | Set analysis engine to the analytical estimate |
+| `:auto` | - | Set analysis engine to auto (resolves to `autoEngine`) |
+| `:analytical` | `:an` | Set analysis engine to the analytical estimate |
+| `:openfoam` | - | Set analysis engine to CFD/OpenFOAM (steady RANS; needs OpenFOAM) |
+| `:set autoengine <e>` | `:set auto` | Configure what `auto` resolves to (neuralfoil/xfoil/analytical/openfoam) |
 | `:xfoil geom` | `:xf g` | Show geometry window |
 | `:xfoil cp [α]` | `:xf cp` | Show Cp distribution |
 | `:xfoil polar` | `:xf p` | Show polar plots |
@@ -211,7 +213,15 @@ Vim-style command mode for advanced operations.
 | **NeuralFoil (ML)** | ~1ms | High | The real trained net — **needs the Python bridge** (`bun run neuralfoil:start`) |
 | **Analytical** | <1ms | Approximate | Pure-TS thin-airfoil estimate; always-available fallback when the NeuralFoil bridge is down (tagged `source: "analytical"`) |
 | **XFOIL** | 50-500ms | High | Panel method + viscous BL |
-| **Auto** (default) | - | - | = NeuralFoil: real ML when the bridge is installed, else the analytical fallback (honest `source` tag either way). XFOIL only when requested or required (inverse design). Policy lives in `selectEngine` (src/core/polar.ts). |
+| **CFD (OpenFOAM)** | min/pt | Highest | Steady RANS via a detected OpenFOAM install; explicit-only (`:openfoam` / settings). Errors clearly if OpenFOAM is absent. |
+| **Auto** (default) | - | - | Resolves to a **configurable** target (`autoEngine`, default NeuralFoil) — set with `:set autoengine <e>`, the Ctrl+s Auto sub-selector, or config.toml `[analysis] autoEngine`. Big batches never pick CFD. Policy in `selectEngine` (src/analysis/router.ts). |
+
+**One engine registry.** All engine surfaces — the Analysis-tab panel, the
+Ctrl+s Settings overlay, the `:` command palette (one `:command` per engine),
+and the CLI `-e` validation — derive from the single list in
+`src/core/engines.ts` (`ENGINES`). Add or rename an engine there and every
+surface updates; a test pins uniqueness + coverage. This replaced three
+hand-maintained lists that had drifted (XFOIL was missing / garbled).
 
 > The pure-TS engine is an **analytical (thin-airfoil) approximation**, not the
 > ML model — it's labelled `Analytical` everywhere it's surfaced. The headline

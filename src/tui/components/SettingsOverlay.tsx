@@ -8,6 +8,7 @@ import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { useKeyboard } from "@opentui/solid";
 import { For, Show, createSignal } from "solid-js";
 import type { EngineType, SweepVar } from "../../core/types";
+import { SELECTABLE_ENGINES } from "../../core/engines";
 import {
 	closeSettings,
 	setAlphaRange,
@@ -16,6 +17,7 @@ import {
 	setMachSweepRange,
 	setSweepAlpha,
 	setEngine,
+	setAutoEngine,
 	setMach,
 	setNcrit,
 	setPolarDisplaySetting,
@@ -40,12 +42,10 @@ const RE_PRESETS = [
 	{ label: "9M (Jet)", value: 9000000 },
 ];
 
-const ENGINE_OPTIONS: { label: string; value: EngineType }[] = [
-	{ label: "Auto (fastest for task)", value: "auto" },
-	{ label: "NeuralFoil (ML — needs Python bridge)", value: "neuralfoil" },
-	{ label: "Analytical (thin-airfoil, instant)", value: "analytical" },
-	{ label: "XFOIL (high-fidelity)", value: "xfoil" },
-];
+// Derived from the shared engine registry so this never drifts from the
+// analysis panel / command palette.
+const ENGINE_OPTIONS: { label: string; value: EngineType }[] =
+	SELECTABLE_ENGINES.map((e) => ({ label: `${e.label} — ${e.blurb}`, value: e.value }));
 
 type SettingSection =
 	| "reynolds"
@@ -82,6 +82,13 @@ export function SettingsOverlay() {
 	);
 	const [engineIdx, setEngineIdx] = createSignal(
 		ENGINE_OPTIONS.findIndex((e) => e.value === settings().engine) ?? 0,
+	);
+	// The engines "auto" can resolve to (everything except auto itself).
+	const AUTO_TARGETS = ENGINE_OPTIONS.filter((e) => e.value !== "auto").map(
+		(e) => e.value,
+	) as Exclude<EngineType, "auto">[];
+	const [autoEngineIdx, setAutoEngineIdx] = createSignal(
+		Math.max(0, AUTO_TARGETS.indexOf(settings().autoEngine)),
 	);
 
 	// Local alpha values for editing
@@ -447,6 +454,11 @@ export function SettingsOverlay() {
 			case "ncrit":
 				setNcritLocal((prev) => Math.max(1, prev - 1));
 				break;
+			case "engine":
+				// h/l cycles the auto-target while Auto is the selected engine.
+				if (ENGINE_OPTIONS[engineIdx()]?.value === "auto")
+					setAutoEngineIdx((p) => (p - 1 + AUTO_TARGETS.length) % AUTO_TARGETS.length);
+				break;
 		}
 	}
 
@@ -464,6 +476,10 @@ export function SettingsOverlay() {
 			case "ncrit":
 				setNcritLocal((prev) => Math.min(14, prev + 1));
 				break;
+			case "engine":
+				if (ENGINE_OPTIONS[engineIdx()]?.value === "auto")
+					setAutoEngineIdx((p) => (p + 1) % AUTO_TARGETS.length);
+				break;
 		}
 	}
 
@@ -472,6 +488,7 @@ export function SettingsOverlay() {
 		const reValue = customRe() !== null ? customRe()! : RE_PRESETS[reIdx()]?.value ?? 1000000;
 		setReynolds(reValue);
 		setEngine(ENGINE_OPTIONS[engineIdx()].value);
+		setAutoEngine(AUTO_TARGETS[autoEngineIdx()]);
 		setAlphaRange(alphaMin(), alphaMax(), alphaStep());
 		setClRange(clMin(), clMax(), clStep());
 		setReSweepRange(reMin(), reMax(), rePoints());
@@ -683,6 +700,15 @@ export function SettingsOverlay() {
 									</box>
 								)}
 							</For>
+							{/* When Auto is selected, let the user configure what it
+							    resolves to (h/l cycles). */}
+							<Show when={ENGINE_OPTIONS[engineIdx()]?.value === "auto"}>
+								<box marginTop={1}>
+									<text fg="#00d0ff">
+										Auto resolves to (h/l): {AUTO_TARGETS[autoEngineIdx()]}
+									</text>
+								</box>
+							</Show>
 						</box>
 					)}
 

@@ -80,3 +80,21 @@ describe("generatePolar threads Mach/Ncrit into per-point conditions (audit #194
 		expect(polar.points.length).toBe(3);
 	});
 });
+
+describe("configurable auto + CFD engine (registry overhaul)", () => {
+	test("auto resolves to the configured autoEngine, not hardcoded neuralfoil", async () => {
+		const { selectEngine } = await import("../../analysis/router");
+		expect(selectEngine({ engine: "auto", autoEngine: "xfoil" }, 1)).toBe("xfoil");
+		expect(selectEngine({ engine: "auto", autoEngine: "analytical" }, 1)).toBe("analytical");
+		expect(selectEngine({ engine: "auto" }, 1)).toBe("neuralfoil"); // default
+	});
+	test("auto=openfoam degrades to neuralfoil for big batches (CFD is minutes/pt)", async () => {
+		const { selectEngine } = await import("../../analysis/router");
+		expect(selectEngine({ engine: "auto", autoEngine: "openfoam" }, 40)).toBe("neuralfoil");
+		expect(selectEngine({ engine: "auto", autoEngine: "openfoam" }, 1)).toBe("openfoam");
+	});
+	test("explicit engine still wins over autoEngine", async () => {
+		const { selectEngine } = await import("../../analysis/router");
+		expect(selectEngine({ engine: "xfoil", autoEngine: "analytical" }, 1)).toBe("xfoil");
+	});
+});
