@@ -225,16 +225,22 @@ export function AlphaDistEditor() {
 		<Show when={state.alphaDistOpen}>
 			<box
 				position="absolute"
-				top={2}
-				left="8%"
-				width="84%"
-				height="92%"
+				top={0}
+				left={0}
+				width="100%"
+				height="100%"
 				zIndex={92}
+				flexDirection="column"
+				alignItems="center"
+				justifyContent="center"
+			>
+			<box
 				border
 				borderColor="#00d0ff"
 				backgroundColor="#0a0a1a"
 				flexDirection="column"
 				padding={1}
+				width="72%"
 				title="Alpha Point Distribution"
 				titleAlignment="center"
 			>
@@ -287,7 +293,7 @@ export function AlphaDistEditor() {
 					{numberLine().line}
 				</text>
 
-				<box flexGrow={1} />
+				<box height={1} flexShrink={0} />
 
 				{/* Mode-specific footer */}
 				<Show when={mode() === "load"}>
@@ -321,6 +327,7 @@ export function AlphaDistEditor() {
 						uniform · S save · L load · Enter apply · Esc cancel
 					</text>
 				</Show>
+			</box>
 			</box>
 		</Show>
 	);
