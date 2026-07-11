@@ -7,6 +7,7 @@
  * Protocol spec: https://sw.kovidgoyal.net/kitty/graphics-protocol/
  */
 
+import { deflateSync } from "node:zlib";
 import type { AirfoilCoordinates, CpDistribution } from "../core/types";
 import { interpolateArcLength } from "./airfoil-interpolation";
 import { type Triangle, projectEdges } from "./stl-wireframe";
@@ -1040,7 +1041,16 @@ function bufferToPositionedKitty(
 	cols?: number,
 	rows?: number,
 ): string {
-	const base64 = Buffer.from(buf.data).toString("base64");
+	// zlib-compress the RGBA (kitty o=z) — a mostly-flat render (dark background +
+	// thin lines) shrinks ~20-50×, so the per-paint terminal write drops from
+	// megabytes to a few KB → smooth live editing. MUST be node:zlib (real zlib
+	// header, 0x78…); Bun.deflateSync emits RAW deflate which kitty rejects with
+	// Z_DATA_ERROR and paints nothing. level:1 keeps the compress itself cheap.
+	const compressed = deflateSync(
+		Buffer.from(buf.data.buffer as ArrayBuffer, buf.data.byteOffset, buf.data.byteLength),
+		{ level: 1 },
+	);
+	const base64 = compressed.toString("base64");
 	const saveCursor = "\x1b[s";
 	const moveCursor = `\x1b[${row};${col}H`;
 	const restoreCursor = "\x1b[u";
@@ -1050,9 +1060,9 @@ function bufferToPositionedKitty(
 		const chunk = base64.slice(i, i + CHUNK_SIZE);
 		const isLast = i + CHUNK_SIZE >= base64.length;
 		if (i === 0) {
-			// a=T transmit+display, f=32 RGBA, t=d direct, z z-index (above text),
-			// c=/r= size in cells so kitty scales the image to the box.
-			let ctrl = `a=T,f=32,t=d,s=${buf.width},v=${buf.height},i=${imageId},z=${zIndex}`;
+			// a=T transmit+display, f=32 RGBA, o=z zlib-compressed, t=d direct, z
+			// z-index (above text), c=/r= size in cells so kitty scales to the box.
+			let ctrl = `a=T,f=32,o=z,t=d,s=${buf.width},v=${buf.height},i=${imageId},z=${zIndex}`;
 			if (cols && rows) ctrl += `,c=${cols},r=${rows}`;
 			if (!isLast) ctrl += ",m=1";
 			chunks.push(`\x1b_G${ctrl};${chunk}\x1b\\`);

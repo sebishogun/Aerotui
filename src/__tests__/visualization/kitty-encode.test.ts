@@ -1,3 +1,4 @@
+import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "bun:test";
 import { rgbaToPositionedKitty } from "../../visualization/kitty-airfoil-renderer";
 
@@ -15,8 +16,6 @@ function kittyPayloads(esc: string): string {
 		.join("");
 }
 
-// Build a small RGBA image with a non-trivial pattern (so a bug that dropped or
-// reordered bytes would show up in the roundtrip).
 function makeImage(w: number, h: number) {
 	const data = new Uint8ClampedArray(w * h * 4);
 	for (let i = 0; i < w * h; i++) {
@@ -28,19 +27,36 @@ function makeImage(w: number, h: number) {
 	return { data, width: w, height: h };
 }
 
-describe("kitty RGBA encoding", () => {
-	// NOTE: images are sent as RAW RGBA (f=32), NOT zlib (o=z). o=z was tried for
-	// smaller writes but this kitty build did not render the compressed payload
-	// (blanked every graphic), so it was reverted. Keep this raw.
-	it("emits raw RGBA (f=32, no o=z) that decodes back to the exact pixels", () => {
+describe("kitty o=z encoding", () => {
+	it("emits a REAL-zlib (0x78 header) o=z image kitty can inflate to the exact pixels", () => {
 		const img = makeImage(40, 24);
 		const esc = rgbaToPositionedKitty(img, 1, 1, { cols: 10, rows: 6, imageId: 1234 });
 
 		expect(esc).toContain("f=32");
-		expect(esc).not.toContain("o=z");
+		expect(esc).toContain("o=z");
 
-		const bytes = new Uint8Array(Buffer.from(kittyPayloads(esc), "base64"));
-		expect(bytes.length).toBe(img.data.length);
-		expect(Array.from(bytes)).toEqual(Array.from(img.data));
+		const compressed = Buffer.from(kittyPayloads(esc), "base64");
+		// Kitty's o=z is strict zlib (RFC1950): the stream MUST start 0x78. Raw
+		// deflate (Bun.deflateSync) starts otherwise and kitty rejects it (Z_DATA_ERROR).
+		expect(compressed[0]).toBe(0x78);
+		// And it must inflate (with a real zlib inflater) back to the exact RGBA.
+		const inflated = new Uint8Array(inflateSync(compressed));
+		expect(inflated.length).toBe(img.data.length);
+		expect(Array.from(inflated)).toEqual(Array.from(img.data));
+	});
+
+	it("compresses a mostly-flat buffer far below the raw size", () => {
+		const w = 300;
+		const h = 300;
+		const data = new Uint8ClampedArray(w * h * 4);
+		for (let i = 0; i < data.length; i += 4) {
+			data[i] = 10;
+			data[i + 1] = 10;
+			data[i + 2] = 26;
+			data[i + 3] = 255;
+		}
+		const esc = rgbaToPositionedKitty({ data, width: w, height: h }, 1, 1, {});
+		const compressedBytes = Buffer.from(kittyPayloads(esc), "base64").length;
+		expect(compressedBytes).toBeLessThan((w * h * 4) / 20);
 	});
 });
