@@ -448,6 +448,7 @@ export function AlphaDistEditor() {
 				active={() => state.alphaDistOpen}
 				paintOverOverlay
 				layoutTick={layoutTick}
+				supersample={() => 1}
 			/>
 		</Show>
 	);

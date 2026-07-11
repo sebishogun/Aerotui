@@ -69,6 +69,12 @@ interface KittyPlotImageProps {
 	 * overlay (otherwise the painter clears whenever any overlay is open).
 	 */
 	paintOverOverlay?: boolean;
+	/**
+	 * Pixel supersample factor (default 1.5, for crisp AA'd axis labels). A view
+	 * with no fine text (e.g. the interactive airfoil) can pass 1.0 for a much
+	 * smaller buffer → faster render + encode → smoother live editing.
+	 */
+	supersample?: () => number;
 }
 
 export function KittyPlotImage(props: KittyPlotImageProps): null {
@@ -120,9 +126,11 @@ export function KittyPlotImage(props: KittyPlotImageProps): null {
 		}
 		retries = 0;
 
-		// 1.5x supersample so the axis labels anti-alias when the protocol scales down.
-		const width = Math.max(120, Math.round(placement.cols * 10 * 1.5));
-		const height = Math.max(72, Math.round(placement.rows * 20 * 1.5));
+		// Supersample so axis labels anti-alias when the protocol scales down; an
+		// interactive text-free view can lower it (props.supersample) for speed.
+		const ss = props.supersample?.() ?? 1.5;
+		const width = Math.max(120, Math.round(placement.cols * 10 * ss));
+		const height = Math.max(72, Math.round(placement.rows * 20 * ss));
 		const buf = props.renderBuffer
 			? props.renderBuffer(width, height)
 			: renderPlotToBuffer((spec as PlotSpec).series, {
