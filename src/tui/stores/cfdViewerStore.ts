@@ -36,8 +36,9 @@ export const [cfdTurbModel, setCfdTurbModel] = createSignal<TurbulenceModel>("kO
 /** Inlet turbulence intensity, %. */
 export const [cfdTurbIntensity, setCfdTurbIntensity] = createSignal(5);
 /**
- * Max points in an alpha-sweep polar. CFD is minutes PER POINT, so this is the
- * time↔coverage knob: 3 = a quick shape, up to 30 = a smooth curve that can
- * take the better part of an hour. Default 9 (a reasonable curve in ~5-15 min).
+ * Points in an alpha-sweep polar. CFD is minutes PER POINT, so this is the
+ * time↔coverage knob: 3 = a quick shape, ~9 = a smooth curve in ~5-15 min, and
+ * 120+ to resolve a weirdly-shaped region (stall bucket, laminar bubble) at the
+ * cost of proportional wall-clock. Default 9; floor 2, ceiling 999.
  */
 export const [cfdPolarPoints, setCfdPolarPoints] = createSignal(9);
