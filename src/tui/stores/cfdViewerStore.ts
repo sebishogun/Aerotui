@@ -40,5 +40,9 @@ export const [cfdTurbIntensity, setCfdTurbIntensity] = createSignal(5);
  * time↔coverage knob: 3 = a quick shape, ~9 = a smooth curve in ~5-15 min, and
  * 120+ to resolve a weirdly-shaped region (stall bucket, laminar bubble) at the
  * cost of proportional wall-clock. Default 9; floor 2, ceiling 999.
+ *
+ * This is the count for the SIMPLE uniform sweep. For non-uniform density
+ * (concentrate points near stall, coarse elsewhere) use cfdAlphaSegments via
+ * the point-distribution editor — when that has >1 segment it takes over.
  */
 export const [cfdPolarPoints, setCfdPolarPoints] = createSignal(9);

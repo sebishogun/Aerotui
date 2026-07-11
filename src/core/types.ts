@@ -2,6 +2,9 @@
  * Core type definitions for AeroTUI
  */
 
+import type { AlphaSegment } from "./alpha-distribution";
+export type { AlphaSegment };
+
 // =============================================================================
 // Airfoil Types
 // =============================================================================
@@ -270,6 +273,13 @@ export interface AnalysisSettings {
 	alphaMin: number;
 	alphaMax: number;
 	alphaStep: number;
+	/**
+	 * Optional piecewise alpha point distribution (shared by every polar engine).
+	 * When non-empty it OVERRIDES the uniform alphaMin/Max/Step — each segment
+	 * places `count` points equally spaced within it, so density is per-region
+	 * (fine near stall, coarse in the linear range). Empty ⇒ uniform sweep.
+	 */
+	alphaSegments: AlphaSegment[];
 	/** CL range for CL-sweep polars */
 	clMin: number;
 	clMax: number;
@@ -305,6 +315,7 @@ export const DEFAULT_ANALYSIS_SETTINGS: AnalysisSettings = {
 	wakeLength: 1.0,
 	engine: "auto",
 	autoEngine: "neuralfoil",
+	alphaSegments: [],
 	modelSize: "medium",
 	viscous: true,
 	maxIterations: 100,
@@ -356,6 +367,12 @@ export interface AnalysisConfig {
 	autoEngine?: Exclude<EngineType, "auto">;
 	/** Reynolds number — reaches the OpenFOAM engine (which needs it explicitly). */
 	Re?: number;
+	/**
+	 * Explicit alpha list for a polar (from the piecewise point distribution).
+	 * When set it OVERRIDES the uniform alphaRange — every engine solves exactly
+	 * these angles. Lets density be concentrated per-region across all engines.
+	 */
+	alphas?: number[];
 }
 
 // =============================================================================
@@ -524,6 +541,8 @@ export interface AppState {
 	sessionRestored: boolean;
 	/** Design Compare overlay (side-by-side snapshot diff). */
 	designCompareOpen: boolean;
+	/** Alpha point-distribution editor overlay (shared by all polar engines). */
+	alphaDistOpen: boolean;
 	/** Currently active tab */
 	activeTab: TabId;
 	/** Panel the cursor is on (free-nav: h/l moves it between panels) */

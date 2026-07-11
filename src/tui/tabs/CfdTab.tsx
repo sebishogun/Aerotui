@@ -33,6 +33,7 @@ import {
 import { detectOpenFoamInstallGuide } from "../../integrations/openfoam/install-guide";
 import type { VizMesh } from "../../integrations/openfoam/field-viz";
 import { createAirfoil } from "../../core/airfoil";
+import { distributeAlphas } from "../../core/alpha-distribution";
 import { renderSparkline } from "../../visualization/ascii-charts";
 import { computeBounds } from "../../visualization/gpu-renderer";
 import { type SceneLayer, KittySceneImage } from "../components/KittySceneImage";
@@ -59,6 +60,7 @@ import {
 	addPolarToComparison,
 	isAnyOverlayOpen,
 	isPanelEngaged,
+	openAlphaDist,
 	saveOpenfoamPolarToVault,
 	setStatusMessage,
 	state,
@@ -454,16 +456,21 @@ export function CfdTab() {
 			return;
 		}
 		const cfg = state.analysisSettings;
-		// CFD is minutes per point, so cap the sweep at the user-set point budget
-		// (coarsen the step) even if the XFOIL alpha range is finer. Configurable
-		// via the "polar points" browser condition — the time↔coverage knob.
-		const MAX_POINTS = Math.max(2, polarPoints());
-		const span = cfg.alphaMax - cfg.alphaMin;
-		let step = cfg.alphaStep;
-		if (span > 0 && span / step + 1 > MAX_POINTS) step = span / (MAX_POINTS - 1);
-		const alphas: number[] = [];
-		for (let a = cfg.alphaMin; a <= cfg.alphaMax + 1e-9; a += step) {
-			alphas.push(Math.round(a * 100) / 100);
+		let alphas: number[];
+		if (cfg.alphaSegments.length > 0) {
+			// Piecewise point distribution (Shift+D editor) — density per region.
+			alphas = distributeAlphas(cfg.alphaSegments);
+		} else {
+			// Uniform sweep, capped at the "polar points" budget (each point is a
+			// full RANS solve — the time↔coverage knob).
+			const MAX_POINTS = Math.max(2, polarPoints());
+			const span = cfg.alphaMax - cfg.alphaMin;
+			let step = cfg.alphaStep;
+			if (span > 0 && span / step + 1 > MAX_POINTS) step = span / (MAX_POINTS - 1);
+			alphas = [];
+			for (let a = cfg.alphaMin; a <= cfg.alphaMax + 1e-9; a += step) {
+				alphas.push(Math.round(a * 100) / 100);
+			}
 		}
 		const af = state.selectedAirfoil;
 		const airfoil = af ?? createAirfoil("NACA 0012");
@@ -555,6 +562,12 @@ export function CfdTab() {
 		}
 		if (key.name === "p" && !key.ctrl) {
 			runSweep();
+			return;
+		}
+		// Shift+D — the shared alpha point-distribution editor (place polar points
+		// per region: fine near stall, coarse elsewhere).
+		if ((key.name === "d" && key.shift) || key.name === "D") {
+			openAlphaDist();
 			return;
 		}
 		// `v` opens the viewed case in ParaView — OpenFOAM's built-in viewer.

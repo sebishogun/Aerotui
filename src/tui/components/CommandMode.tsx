@@ -20,6 +20,7 @@ import { type EngineType, PANEL_PRESETS, type PanelPreset } from "../../core/typ
 import { ENGINES, engineByCommand, type EngineDef } from "../../core/engines";
 import {
 	openFigureStudio,
+	openAlphaDist,
 	addPolarToComparison,
 	clearComparisonPolars,
 	cycleDisplayMode,
@@ -935,6 +936,17 @@ const COMMANDS: CommandDef[] = [
 		action: (_, close) => {
 			close();
 			openFigureStudio();
+		},
+	},
+	{
+		name: "points",
+		aliases: ["dist", "distribution"],
+		description: "Alpha point-distribution editor — place polar points per region (also Shift+D)",
+		usage: ":points",
+		category: "analysis",
+		action: (_, close) => {
+			close();
+			openAlphaDist();
 		},
 	},
 	// File
