@@ -52,6 +52,8 @@ import {
 	setCfdTurbModel as setTurbModel,
 	cfdTurbIntensity as turbIntensity,
 	setCfdTurbIntensity as setTurbIntensity,
+	cfdPolarPoints as polarPoints,
+	setCfdPolarPoints as setPolarPoints,
 } from "../stores/cfdViewerStore";
 import {
 	addPolarToComparison,
@@ -143,6 +145,15 @@ export function CfdTab() {
 			value: () => `${iterations()}`,
 			dec: () => setIterations((n) => Math.max(200, n - 500)),
 			inc: () => setIterations((n) => Math.min(10000, n + 500)),
+		},
+		{
+			// The time↔coverage knob for the `p` alpha-sweep polar. Each point is
+			// a full RANS solve (minutes), so more points = a smoother curve for
+			// proportionally more wall-clock.
+			label: "polar points",
+			value: () => `${polarPoints()} (~${polarPoints()}× solve time)`,
+			dec: () => setPolarPoints((n) => Math.max(2, n - 1)),
+			inc: () => setPolarPoints((n) => Math.min(30, n + 1)),
 		},
 		{
 			label: "turb scheme",
@@ -436,9 +447,10 @@ export function CfdTab() {
 			return;
 		}
 		const cfg = state.analysisSettings;
-		// CFD is minutes per point, so cap the sweep (coarsen the step) at ~9 points
-		// even if the XFOIL alpha range is finer.
-		const MAX_POINTS = 9;
+		// CFD is minutes per point, so cap the sweep at the user-set point budget
+		// (coarsen the step) even if the XFOIL alpha range is finer. Configurable
+		// via the "polar points" browser condition — the time↔coverage knob.
+		const MAX_POINTS = Math.max(2, polarPoints());
 		const span = cfg.alphaMax - cfg.alphaMin;
 		let step = cfg.alphaStep;
 		if (span > 0 && span / step + 1 > MAX_POINTS) step = span / (MAX_POINTS - 1);

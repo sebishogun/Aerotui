@@ -1400,14 +1400,18 @@ function ResultsPanel(props: {
 						<box flexDirection="column" marginBottom={1}>
 							<text fg="#ffffff">α = {r.alpha.toFixed(1)}°</text>
 							<text>CL = {r.CL.toFixed(4)}</text>
-							<text>CDi = {r.CDi.toFixed(5)}</text>
+							<text>
+								CD = {(r.CDtot ?? r.CDi).toFixed(5)}{" "}
+								<text fg="#666666">(CDi {r.CDi.toFixed(5)})</text>
+							</text>
 							<text>CM = {r.CMy.toFixed(4)}</text>
 							{/* L/D from the actual coefficients (VLM = induced drag,
 							    so this is the inviscid upper bound); E is separately
 							    the span-efficiency factor — the old code showed E
 							    labelled as "L/D", which read ~1.1 instead of ~110. */}
 							<text fg="#00ff88">
-								L/D = {(r.CDi > 1e-9 ? r.CL / r.CDi : 0).toFixed(1)} (induced)
+								L/D = {((r.CDtot ?? r.CDi) > 1e-9 ? r.CL / (r.CDtot ?? r.CDi) : 0).toFixed(1)}
+								{r.CDtot != null && r.CDtot > r.CDi ? " (visc)" : " (induced)"}
 							</text>
 							<text fg="#888888">e (span eff.) = {r.E.toFixed(3)}</text>
 							<text fg={r.converged ? "#00ff88" : "#ff4444"}>
@@ -2571,10 +2575,14 @@ export function VSPTab() {
 				: "Running VSPAERO...",
 		);
 		try {
+			// Pass Reynolds so VSPAERO adds a skin-friction/parasite estimate to
+			// CDtot — otherwise CDtot ≈ CDi (induced only) and L/D is the inviscid
+			// upper bound. Re comes from the shared Analysis settings.
 			const polar = await vspService.runVSPAero({
 				analysisType: "vortex_lattice",
 				alpha: alphas,
 				mach,
+				reynoldsNumber: state.analysisSettings.Re,
 			});
 			setResults(polar.results);
 			setStatusMessage(

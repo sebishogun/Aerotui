@@ -35,3 +35,9 @@ export const [cfdSpeed, setCfdSpeed] = createSignal(50);
 export const [cfdTurbModel, setCfdTurbModel] = createSignal<TurbulenceModel>("kOmegaSST");
 /** Inlet turbulence intensity, %. */
 export const [cfdTurbIntensity, setCfdTurbIntensity] = createSignal(5);
+/**
+ * Max points in an alpha-sweep polar. CFD is minutes PER POINT, so this is the
+ * time↔coverage knob: 3 = a quick shape, up to 30 = a smooth curve that can
+ * take the better part of an hour. Default 9 (a reasonable curve in ~5-15 min).
+ */
+export const [cfdPolarPoints, setCfdPolarPoints] = createSignal(9);
