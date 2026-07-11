@@ -1040,15 +1040,7 @@ function bufferToPositionedKitty(
 	cols?: number,
 	rows?: number,
 ): string {
-	// zlib-compress the RGBA (kitty o=z) — a mostly-flat render (dark background +
-	// thin lines) shrinks ~20-50×, so the per-paint terminal write drops from
-	// megabytes to a few KB. That's what makes live editing smooth. level:1 keeps
-	// the compress itself cheap (favor latency over ratio; the ratio is already huge).
-	const compressed = Bun.deflateSync(
-		new Uint8Array(buf.data.buffer as ArrayBuffer, buf.data.byteOffset, buf.data.byteLength),
-		{ level: 1 },
-	);
-	const base64 = Buffer.from(compressed).toString("base64");
+	const base64 = Buffer.from(buf.data).toString("base64");
 	const saveCursor = "\x1b[s";
 	const moveCursor = `\x1b[${row};${col}H`;
 	const restoreCursor = "\x1b[u";
@@ -1058,9 +1050,9 @@ function bufferToPositionedKitty(
 		const chunk = base64.slice(i, i + CHUNK_SIZE);
 		const isLast = i + CHUNK_SIZE >= base64.length;
 		if (i === 0) {
-			// a=T transmit+display, f=32 RGBA, o=z zlib-compressed, t=d direct, z
-			// z-index (above text), c=/r= size in cells so kitty scales to the box.
-			let ctrl = `a=T,f=32,o=z,t=d,s=${buf.width},v=${buf.height},i=${imageId},z=${zIndex}`;
+			// a=T transmit+display, f=32 RGBA, t=d direct, z z-index (above text),
+			// c=/r= size in cells so kitty scales the image to the box.
+			let ctrl = `a=T,f=32,t=d,s=${buf.width},v=${buf.height},i=${imageId},z=${zIndex}`;
 			if (cols && rows) ctrl += `,c=${cols},r=${rows}`;
 			if (!isLast) ctrl += ",m=1";
 			chunks.push(`\x1b_G${ctrl};${chunk}\x1b\\`);
