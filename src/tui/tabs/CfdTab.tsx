@@ -101,6 +101,9 @@ export function CfdTab() {
 	// condition in the browser panel, h/l adjusts it.
 	const [selectedControl, setSelectedControl] = createSignal(0);
 	const round1 = (n: number) => Math.round(n * 10) / 10;
+	// Adaptive step for the polar-point count: fine (±1) at the low end where it
+	// matters (3→4→5), then coarser so 120+ is a few keypresses, not a hundred.
+	const polarPointStep = (n: number) => (n < 20 ? 1 : n < 100 ? 10 : 25);
 	const TURB_MODELS: TurbulenceModel[] = TURBULENCE_MODELS;
 	// Each condition: label, current value, and how h/l adjusts it.
 	// Numerics knobs (kept at the tutorial's values unless changed here).
@@ -149,11 +152,15 @@ export function CfdTab() {
 		{
 			// The time↔coverage knob for the `p` alpha-sweep polar. Each point is
 			// a full RANS solve (minutes), so more points = a smoother curve for
-			// proportionally more wall-clock.
+			// proportionally more wall-clock. No small cap — you can go to 120+ to
+			// resolve a weirdly-shaped region (a stall bucket, a laminar bubble);
+			// the step accelerates so getting there isn't 100 keypresses, while
+			// keeping ±1 fine control at the low end. Floor 2, ceiling 999 (a
+			// 999-point RANS sweep is ~days — the label warns; the choice is yours).
 			label: "polar points",
 			value: () => `${polarPoints()} (~${polarPoints()}× solve time)`,
-			dec: () => setPolarPoints((n) => Math.max(2, n - 1)),
-			inc: () => setPolarPoints((n) => Math.min(30, n + 1)),
+			dec: () => setPolarPoints((n) => Math.max(2, n - polarPointStep(n))),
+			inc: () => setPolarPoints((n) => Math.min(999, n + polarPointStep(n))),
 		},
 		{
 			label: "turb scheme",
