@@ -22,13 +22,17 @@ export interface AlphaSegment {
 const round2 = (x: number): number => Math.round(x * 100) / 100;
 
 /** Points for ONE segment: `count` values equally spaced from start to end. */
-export function segmentAlphas(seg: AlphaSegment): number[] {
+export function segmentAlphas(seg: AlphaSegment, decimals = 2): number[] {
 	const n = Math.max(1, Math.round(seg.count));
 	const lo = Math.min(seg.start, seg.end);
 	const hi = Math.max(seg.start, seg.end);
-	if (n === 1) return [round2(lo)];
+	// Degrees are happy at 2 decimals; chord x/c needs more so a dense band's
+	// stations don't collapse onto the 0.01 grid (40 asked → only ~20 distinct).
+	const f = 10 ** decimals;
+	const r = (v: number): number => Math.round(v * f) / f;
+	if (n === 1) return [r(lo)];
 	const out: number[] = [];
-	for (let i = 0; i < n; i++) out.push(round2(lo + ((hi - lo) * i) / (n - 1)));
+	for (let i = 0; i < n; i++) out.push(r(lo + ((hi - lo) * i) / (n - 1)));
 	return out;
 }
 

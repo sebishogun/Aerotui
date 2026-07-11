@@ -30,7 +30,7 @@ export function buildPointDistScene(
 		// selected segment's stations are brighter/bigger and its x/c band lit.
 		polylines.push({ x: [...coords.x], y: [...coords.y], r: 120, g: 128, b: 150, thickness: 1 });
 		segs.forEach((sg, i) => {
-			const xcs = segmentAlphas(sg).map((v) => Math.max(0, Math.min(1, v)));
+			const xcs = segmentAlphas(sg, 4).map((v) => Math.max(0, Math.min(1, v)));
 			const { upper, lower } = surfacePointsAtXc(coords, xcs);
 			const isSel = i === selIdx;
 			const r = isSel ? 40 : 70;
