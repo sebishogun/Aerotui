@@ -192,6 +192,7 @@ Vim-style command mode for advanced operations.
 | `:hmom [hinge] [α]` | `:hinge` | Flap hinge moment Ch (real viscous XFOIL FMOM) |
 | `:export [fmt] [dir]` | `:w`, `:exp` | Export dialog; or direct: `:export xlsx`, `:export py ~/plots`, `:export all` (csv/json/xlsx/py/plr/dat/png/svg/all) |
 | `:figures` | `:fig`, `:plots` | Open the Figure Studio (also `Shift+F` on the Airfoils/Analysis tabs) |
+| `:points` | `:dist` | Alpha point-distribution editor — place polar points per region, all engines (also `Shift+D`) |
 | `:settings` | `:config` | Open settings panel |
 | `:help` | `:h`, `:?` | Show help overlay |
 | `:learn` | `:theory`, `:manual`, `:docs` | Open the Learn reader (aerospace theory + tool manuals); also `Shift+L` |

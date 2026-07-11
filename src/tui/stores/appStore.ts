@@ -101,6 +101,7 @@ export { layoutEpoch };
  */
 const BLOCKING_OVERLAYS: ReadonlyArray<{ scope: string; isOpen: () => boolean }> = [
 	{ scope: "design-compare", isOpen: () => state.designCompareOpen },
+	{ scope: "alpha-dist", isOpen: () => state.alphaDistOpen },
 	{ scope: "command-mode", isOpen: () => state.commandModeOpen },
 	{ scope: "point-editor", isOpen: () => state.pointEditorOpen },
 	{ scope: "ppar", isOpen: () => state.pparOpen },
@@ -194,6 +195,7 @@ let _isAnalyzing = false;
 const initialState: AppState = {
 	sessionRestored: false,
 	designCompareOpen: false,
+	alphaDistOpen: false,
 	activeTab: "airfoils",
 	focusedPanel: "browser",
 	selectedPanel: null,
@@ -1581,6 +1583,12 @@ export async function runPolarAnalysis(): Promise<void> {
 	const isReSweep = settings.sweepMode === "re";
 	const isMachSweep = settings.sweepMode === "mach";
 
+	// Piecewise alpha distribution (shared by all engines). When segments are
+	// defined it overrides the uniform alphaMin/Max/Step for the ALPHA sweep.
+	const { distributeAlphas } = await import("../../core/alpha-distribution");
+	const distAlphas =
+		settings.alphaSegments.length > 0 ? distributeAlphas(settings.alphaSegments) : null;
+
 	// Calculate expected number of points for progress tracking
 	const numPoints = isClSweep
 		? Math.ceil((settings.clMax - settings.clMin) / settings.clStep) + 1
@@ -1588,7 +1596,8 @@ export async function runPolarAnalysis(): Promise<void> {
 			? settings.rePoints
 			: isMachSweep
 				? Math.ceil((settings.machSweepMax - settings.machSweepMin) / settings.machSweepStep) + 1
-				: Math.ceil((settings.alphaMax - settings.alphaMin) / settings.alphaStep) + 1;
+				: (distAlphas?.length ??
+						Math.ceil((settings.alphaMax - settings.alphaMin) / settings.alphaStep) + 1);
 
 	const sweepDesc = isClSweep
 		? `CL ${settings.clMin.toFixed(1)}→${settings.clMax.toFixed(1)}`
@@ -1706,6 +1715,8 @@ export async function runPolarAnalysis(): Promise<void> {
 							`Polar ${airfoil.name}: ${done}/${total} pts converged · ${el}s (xfoil — slow points are normal near stall)`,
 						);
 					},
+					// The point distribution (when set) overrides the uniform range.
+					distAlphas ?? undefined,
 				);
 
 				polar = {
@@ -1740,7 +1751,8 @@ export async function runPolarAnalysis(): Promise<void> {
 				},
 				settings.Re,
 				settings.Mach,
-				buildAnalysisConfig(settings),
+				// alphas (the point distribution) overrides the uniform range.
+				{ ...buildAnalysisConfig(settings), alphas: distAlphas ?? undefined },
 			);
 		}
 
@@ -2541,6 +2553,19 @@ export function consumeDesignCompareSeed(): string | null {
 }
 export function closeDesignCompare(): void {
 	setState("designCompareOpen", false);
+}
+
+export function openAlphaDist(): void {
+	setState("alphaDistOpen", true);
+}
+export function closeAlphaDist(): void {
+	setState("alphaDistOpen", false);
+}
+/** Replace the whole alpha point distribution (shared across engines). */
+export function setAlphaSegments(
+	segs: import("../../core/alpha-distribution").AlphaSegment[],
+): void {
+	setState("analysisSettings", "alphaSegments", segs);
 }
 
 // =============================================================================

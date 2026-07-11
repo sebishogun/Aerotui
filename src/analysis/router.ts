@@ -356,9 +356,16 @@ export async function generatePolar(
 	config: AnalysisConfig = {},
 ): Promise<Polar> {
 	airfoil = ensureKulfan(airfoil);
-	const alphas: number[] = [];
-	for (let a = alphaRange.start; a <= alphaRange.end; a += alphaRange.step) {
-		alphas.push(a);
+	// An explicit alpha list (the piecewise point distribution) overrides the
+	// uniform range — every engine then solves exactly these angles.
+	let alphas: number[];
+	if (config.alphas && config.alphas.length > 0) {
+		alphas = config.alphas;
+	} else {
+		alphas = [];
+		for (let a = alphaRange.start; a <= alphaRange.end; a += alphaRange.step) {
+			alphas.push(a);
+		}
 	}
 
 	const engine = selectEngine(config, alphas.length);

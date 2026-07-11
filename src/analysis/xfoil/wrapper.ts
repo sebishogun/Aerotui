@@ -390,7 +390,13 @@ export class XfoilWrapper {
 		Re: number,
 		options: Partial<XfoilFlowConditions> = {},
 		onProgress?: (done: number, total: number) => void,
+		/** Explicit non-uniform alpha list (the point distribution). ASEQ can
+		 *  only do uniform sweeps, so a custom list runs per point. */
+		alphas?: number[],
 	): Promise<XfoilPolarResult> {
+		if (alphas && alphas.length > 0) {
+			return this.generatePolarPerPoint(airfoil, alphas, Re, options, onProgress);
+		}
 		const commands = this.buildPolarCommands(airfoil, alphaRange, Re, options);
 		const nPoints =
 			Math.ceil(Math.abs(alphaRange.end - alphaRange.start) / Math.abs(alphaRange.step)) + 1;
@@ -418,7 +424,18 @@ export class XfoilWrapper {
 			// impossible alpha can't sink the polar — each point is independent
 			// and individually capped; the grinders get marked failed and the
 			// rest of the polar survives.
-			return this.generatePolarPerPoint(airfoil, alphaRange, Re, options, nPoints, onProgress);
+			const rangeAlphas: number[] = [];
+			for (let i = 0; i < nPoints; i++) {
+				rangeAlphas.push(
+					Number(
+						(
+							alphaRange.start +
+							i * Math.abs(alphaRange.step) * Math.sign(alphaRange.end - alphaRange.start)
+						).toFixed(6),
+					),
+				);
+			}
+			return this.generatePolarPerPoint(airfoil, rangeAlphas, Re, options, onProgress);
 		}
 	}
 
@@ -426,17 +443,12 @@ export class XfoilWrapper {
 	 * bounded by the single-shot timeout instead of sinking the whole sweep. */
 	private async generatePolarPerPoint(
 		airfoil: Airfoil | string,
-		alphaRange: { start: number; end: number; step: number },
+		alphas: number[],
 		Re: number,
 		options: Partial<XfoilFlowConditions>,
-		nPoints: number,
 		onProgress?: (done: number, total: number) => void,
 	): Promise<XfoilPolarResult> {
-		const alphas: number[] = [];
-		for (let i = 0; i < nPoints; i++) {
-			const a = alphaRange.start + i * Math.abs(alphaRange.step) * Math.sign(alphaRange.end - alphaRange.start);
-			alphas.push(Number(a.toFixed(6)));
-		}
+		const nPoints = alphas.length;
 		const points: XfoilResult[] = [];
 		const failedAlphas: number[] = [];
 		for (const alpha of alphas) {

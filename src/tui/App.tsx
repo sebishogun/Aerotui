@@ -47,6 +47,7 @@ import { loadSession, persistSession, mergeAnalysisSettings, type TuiSession } f
 import { loadConfig } from "../config/loader";
 import { SnapshotGallery } from "./components/design/SnapshotGallery";
 import { DesignCompare } from "./components/design/DesignCompare";
+import { AlphaDistEditor } from "./components/AlphaDistEditor";
 import { FigureStudio } from "./components/FigureStudio";
 import { createAirfoil } from "../core/airfoil";
 import { Layout } from "./components/Layout";
@@ -105,6 +106,7 @@ import {
 	openLearn,
 	toggleShowAllPoints,
 	openFigureStudio,
+	openAlphaDist,
 	setSessionRestored,
 	isAnyOverlayOpen,
 } from "./stores/appStore";
@@ -813,6 +815,11 @@ function AnalysisTab() {
 		// Shift+F — Figure Studio: live-styled 2×2 figure board + keyboard menu.
 		if ((key.name === "f" && key.shift) || key.name === "F") {
 			openFigureStudio();
+			return;
+		}
+		// Shift+D — Alpha point-distribution editor (place polar points per region).
+		if ((key.name === "d" && key.shift) || key.name === "D") {
+			openAlphaDist();
 			return;
 		}
 		// Pop the active plot to its own window.
@@ -1741,6 +1748,9 @@ export function App() {
 		}
 		if (state.designCompareOpen) {
 			return <DesignCompare />;
+		}
+		if (state.alphaDistOpen) {
+			return <AlphaDistEditor />;
 		}
 		if (state.figureStudioOpen) {
 			return <FigureStudio />;
