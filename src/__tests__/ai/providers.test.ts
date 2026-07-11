@@ -205,11 +205,36 @@ describe("detectAiBackends", () => {
 		expect(backends.find((b) => b.type === "ollama")?.url).toContain("11434");
 	});
 
-	test("flags a backend available when its probe responds", async () => {
-		routeFetch((url) => (url.includes("11434/api/tags") ? new Response("[]") : null));
+	test("flags a backend available only with a NON-EMPTY model list", async () => {
+		// Ollama shape: {models:[{name}]}. A real model → available, model id read.
+		routeFetch((url) =>
+			url.includes("11434/api/tags")
+				? new Response(JSON.stringify({ models: [{ name: "gemma3:4b" }] }))
+				: null,
+		);
 		const backends = await detectAiBackends(50);
 		const ollama = backends.find((b) => b.type === "ollama");
 		expect(ollama?.available).toBe(true);
+		expect(ollama?.model).toBe("gemma3:4b");
+	});
+
+	test("an EMPTY model list is NOT available (server up, no model loaded)", async () => {
+		// vLLM up but no model: {data:[]}. Must NOT report available (the bug:
+		// a bare 200 / empty list used to count).
+		routeFetch((url) =>
+			url.includes("8000/v1/models") ? new Response(JSON.stringify({ data: [] })) : null,
+		);
+		const backends = await detectAiBackends(50);
+		expect(backends.find((b) => b.type === "vllm")?.available).toBe(false);
+	});
+
+	test("a bare /health 200 from an unrelated service is NOT available", async () => {
+		// The false positive: a non-LLM service answering /health on 8081.
+		routeFetch((url) =>
+			url.includes("8081/health") ? new Response("{}") : null,
+		);
+		const backends = await detectAiBackends(50);
+		expect(backends.find((b) => b.type === "llamacpp")?.available).toBe(false);
 	});
 });
 
