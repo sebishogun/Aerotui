@@ -1271,6 +1271,7 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 					Mach: settings.Mach,
 					Ncrit: settings.Ncrit,
 					panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
+					chordSegments: settings.chordSegments,
 					vacc: settings.vacc,
 					wakeLength: settings.wakeLength,
 				});
@@ -1320,6 +1321,7 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 				xtrTop: settings.xtrTop,
 				xtrBot: settings.xtrBot,
 				panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
+					chordSegments: settings.chordSegments,
 				vacc: settings.vacc,
 				wakeLength: settings.wakeLength,
 			});
@@ -1633,6 +1635,7 @@ export async function runPolarAnalysis(): Promise<void> {
 				maxIterations: settings.maxIterations,
 				viscous: settings.viscous,
 				panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
+					chordSegments: settings.chordSegments,
 			};
 			polar = isReSweep
 				? await service.generateReSweep(
@@ -1667,6 +1670,7 @@ export async function runPolarAnalysis(): Promise<void> {
 						Mach: settings.Mach,
 						Ncrit: settings.Ncrit,
 						panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
+					chordSegments: settings.chordSegments,
 						vacc: settings.vacc,
 						wakeLength: settings.wakeLength,
 					},
@@ -1706,6 +1710,7 @@ export async function runPolarAnalysis(): Promise<void> {
 						Mach: settings.Mach,
 						Ncrit: settings.Ncrit,
 						panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
+					chordSegments: settings.chordSegments,
 						vacc: settings.vacc,
 						wakeLength: settings.wakeLength,
 					},
@@ -1885,6 +1890,7 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 						Mach: settings.Mach,
 						Ncrit: settings.Ncrit,
 						panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
+					chordSegments: settings.chordSegments,
 						vacc: settings.vacc,
 						wakeLength: settings.wakeLength,
 					},

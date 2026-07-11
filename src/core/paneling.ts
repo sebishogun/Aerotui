@@ -8,6 +8,7 @@
  * tracks the same knobs — enough to SHOW where the panels land on the airfoil.
  */
 
+import { type AlphaSegment, segmentAlphas } from "./alpha-distribution";
 import type { AirfoilCoordinates, PanelParameters } from "./types";
 
 /** Chordwise x/c node positions for one surface (LE=0 → TE=1). */
@@ -77,15 +78,14 @@ function interpY(surf: { x: number[]; y: number[] }, x: number): number {
 }
 
 /**
- * Resample an airfoil onto the panel x-distribution → the actual panel NODES, as a
- * coordinate set (TE→LE upper, LE→TE lower). Render it in "points" mode to see
- * where panels sit on the surface.
+ * Resample an airfoil onto an explicit chordwise x-distribution → a coordinate
+ * set (TE→LE over the top, LE→TE under the bottom) — the XFOIL contour order.
+ * The x-distribution is one surface's stations; both surfaces are sampled at it.
  */
-export function panelNodes(
+export function resampleAirfoil(
 	coords: AirfoilCoordinates,
-	p: PanelParameters,
+	xs: number[],
 ): AirfoilCoordinates {
-	const xs = panelXDistribution(p);
 	const { upper, lower } = splitSurfaces(coords);
 	const x: number[] = [];
 	const y: number[] = [];
@@ -98,6 +98,74 @@ export function panelNodes(
 		y.push(interpY(lower, xs[i]));
 	}
 	return { x, y };
+}
+
+/**
+ * Resample an airfoil onto the panel x-distribution → the actual panel NODES, as a
+ * coordinate set (TE→LE upper, LE→TE lower). Render it in "points" mode to see
+ * where panels sit on the surface.
+ */
+export function panelNodes(
+	coords: AirfoilCoordinates,
+	p: PanelParameters,
+): AirfoilCoordinates {
+	return resampleAirfoil(coords, panelXDistribution(p));
+}
+
+/** XFOIL's default node ceiling (IBX) is ~600; keep both surfaces well under it. */
+const MAX_STATIONS_PER_SURFACE = 230;
+/** Nodes closer than this (in x/c) would make near-zero-length panels — drop them. */
+const MIN_STATION_GAP = 0.0015;
+
+/**
+ * Chordwise station x-distribution honoring user panel bands: a cosine BASELINE
+ * (from `base`, so the paneling is always well-conditioned end to end) UNIONed
+ * with the exact stations each band asks for (fine where you place them). Sorted,
+ * de-duplicated (no zero-length panels), endpoints pinned to 0 and 1, and capped
+ * so XFOIL never overruns its node limit. Pure — the heart of the faithful
+ * multi-band paneling.
+ */
+export function chordSegmentsToXDistribution(
+	base: PanelParameters,
+	segments: AlphaSegment[],
+): number[] {
+	const clamp = (v: number): number => Math.max(0, Math.min(1, v));
+	const all: number[] = [0, 1, ...panelXDistribution(base).map(clamp)];
+	// 4 decimals: x/c stations must not collapse onto the 0.01 grid.
+	for (const s of segments) for (const v of segmentAlphas(s, 4)) all.push(clamp(v));
+	all.sort((a, b) => a - b);
+
+	const out: number[] = [];
+	for (const x of all) {
+		if (out.length === 0 || x - out[out.length - 1] >= MIN_STATION_GAP) out.push(x);
+	}
+	out[0] = 0;
+	out[out.length - 1] = 1;
+
+	if (out.length > MAX_STATIONS_PER_SURFACE) {
+		// Subsample uniformly, keeping the endpoints — density stays proportional.
+		const thinned: number[] = [];
+		const step = out.length / MAX_STATIONS_PER_SURFACE;
+		for (let i = 0; i < MAX_STATIONS_PER_SURFACE; i++) {
+			thinned.push(out[Math.min(out.length - 1, Math.round(i * step))]);
+		}
+		thinned[0] = 0;
+		thinned[thinned.length - 1] = 1;
+		return thinned;
+	}
+	return out;
+}
+
+/**
+ * Repanel an airfoil to honor the chord-band distribution — the exact node set
+ * XFOIL should use (fed as loaded geometry, with PANE skipped so it survives).
+ */
+export function chordDistPanelNodes(
+	coords: AirfoilCoordinates,
+	base: PanelParameters,
+	segments: AlphaSegment[],
+): AirfoilCoordinates {
+	return resampleAirfoil(coords, chordSegmentsToXDistribution(base, segments));
 }
 
 /** Total panel-node count for the current params (both surfaces). */

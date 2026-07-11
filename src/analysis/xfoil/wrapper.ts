@@ -12,6 +12,8 @@ import { compressibilityInfo } from "../../core/compressibility";
 import { computeSurfaceAmplification } from "../transition";
 import { exportAirfoilDat } from "../../core/airfoil";
 import { parseAirfoilDat } from "../../core/airfoil";
+import type { AlphaSegment } from "../../core/alpha-distribution";
+import { chordDistPanelNodes } from "../../core/paneling";
 import type {
 	Airfoil,
 	BoundaryLayerData,
@@ -60,6 +62,12 @@ export interface XfoilFlowConditions {
 	xtrBot?: number;
 	/** Panel parameters override */
 	panelParams?: PanelParameters;
+	/**
+	 * Chordwise (x/c) point-distribution bands. When set, the airfoil is repaneled
+	 * to those EXACT stations and loaded as-is (PANE skipped) so the panels land
+	 * where you placed them. Overrides panelParams' paneling.
+	 */
+	chordSegments?: AlphaSegment[];
 	/** Retry strategy for failed convergence */
 	retryStrategy?: RetryStrategy;
 	/** Enable BL initialization from easier alpha */
@@ -327,24 +335,9 @@ export class XfoilWrapper {
 	): string[] {
 		const cmds: string[] = [];
 
-		// Load airfoil
-		if (typeof airfoil === "string") {
-			if (airfoil.match(/^naca\s*\d{4,5}$/i)) {
-				cmds.push(airfoil.toUpperCase());
-			} else {
-				cmds.push(`LOAD ${airfoil}`);
-			}
-		} else {
-			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}.dat`);
-			Bun.write(tempFile, exportAirfoilDat(airfoil));
-			cmds.push(`LOAD ${tempFile}`);
-		}
-
-		// Panel parameters
+		// Load airfoil + paneling (repanels to exact nodes when chordSegments set).
 		const panelParams = conditions.panelParams || this.config.panelParams;
-		cmds.push(...this.buildPanelParameterCommands(panelParams));
-
-		cmds.push("PANE");
+		this.pushLoadAndPaneling(cmds, airfoil, panelParams, conditions.chordSegments);
 		cmds.push("OPER");
 		cmds.push(`VISC ${conditions.Re}`);
 		if (conditions.Mach != null) cmds.push(`MACH ${conditions.Mach}`);
@@ -530,24 +523,9 @@ export class XfoilWrapper {
 	): string[] {
 		const cmds: string[] = [];
 
-		// Load airfoil
-		if (typeof airfoil === "string") {
-			if (airfoil.match(/^naca\s*\d{4,5}$/i)) {
-				cmds.push(airfoil.toUpperCase());
-			} else {
-				cmds.push(`LOAD ${airfoil}`);
-			}
-		} else {
-			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}.dat`);
-			Bun.write(tempFile, exportAirfoilDat(airfoil));
-			cmds.push(`LOAD ${tempFile}`);
-		}
-
-		// Panel parameters
+		// Load airfoil + paneling (repanels to exact nodes when chordSegments set).
 		const panelParams = options.panelParams || this.config.panelParams;
-		cmds.push(...this.buildPanelParameterCommands(panelParams));
-
-		cmds.push("PANE");
+		this.pushLoadAndPaneling(cmds, airfoil, panelParams, options.chordSegments);
 		cmds.push("OPER");
 		cmds.push(`VISC ${Re}`);
 		if (options.Mach != null) cmds.push(`MACH ${options.Mach}`);
@@ -729,18 +707,8 @@ export class XfoilWrapper {
 	): string[] {
 		const cmds: string[] = [];
 
-		if (typeof airfoil === "string") {
-			if (airfoil.match(/^naca\s*\d{4,5}$/i)) cmds.push(airfoil.toUpperCase());
-			else cmds.push(`LOAD ${airfoil}`);
-		} else {
-			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}.dat`);
-			Bun.write(tempFile, exportAirfoilDat(airfoil));
-			cmds.push(`LOAD ${tempFile}`);
-		}
-
 		const panelParams = options.panelParams || this.config.panelParams;
-		cmds.push(...this.buildPanelParameterCommands(panelParams));
-		cmds.push("PANE");
+		this.pushLoadAndPaneling(cmds, airfoil, panelParams, options.chordSegments);
 		cmds.push("OPER");
 		cmds.push(`VISC ${Re}`);
 		if (options.Mach != null) cmds.push(`MACH ${options.Mach}`);
@@ -776,24 +744,9 @@ export class XfoilWrapper {
 	): string[] {
 		const cmds: string[] = [];
 
-		// Load airfoil
-		if (typeof airfoil === "string") {
-			if (airfoil.match(/^naca\s*\d{4,5}$/i)) {
-				cmds.push(airfoil.toUpperCase());
-			} else {
-				cmds.push(`LOAD ${airfoil}`);
-			}
-		} else {
-			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}.dat`);
-			Bun.write(tempFile, exportAirfoilDat(airfoil));
-			cmds.push(`LOAD ${tempFile}`);
-		}
-
-		// Panel parameters
+		// Load airfoil + paneling (repanels to exact nodes when chordSegments set).
 		const panelParams = options.panelParams || this.config.panelParams;
-		cmds.push(...this.buildPanelParameterCommands(panelParams));
-
-		cmds.push("PANE");
+		this.pushLoadAndPaneling(cmds, airfoil, panelParams, options.chordSegments);
 		cmds.push("OPER");
 		cmds.push(`VISC ${Re}`);
 		if (options.Mach != null) cmds.push(`MACH ${options.Mach}`);
@@ -1060,6 +1013,50 @@ export class XfoilWrapper {
 		}
 
 		return cmds;
+	}
+
+	/**
+	 * Load the airfoil AND establish its paneling in one place.
+	 *
+	 * With chordSegments (the x/c point-distribution editor): repanel the geometry
+	 * to those EXACT stations (a cosine baseline unioned with the requested bands,
+	 * de-duplicated + capped), load THOSE points, and SKIP PANE — PANE would
+	 * cosine-redistribute the nodes and erase the bands. Without: load the airfoil
+	 * and PANE with the panel params, exactly as before.
+	 */
+	private pushLoadAndPaneling(
+		cmds: string[],
+		airfoil: Airfoil | string,
+		panelParams: PanelParameters,
+		chordSegments?: AlphaSegment[],
+	): void {
+		const custom =
+			!!chordSegments &&
+			chordSegments.length > 0 &&
+			typeof airfoil !== "string" &&
+			!!airfoil.coordinates &&
+			airfoil.coordinates.x.length > 4;
+
+		if (typeof airfoil === "string") {
+			if (airfoil.match(/^naca\s*\d{4,5}$/i)) cmds.push(airfoil.toUpperCase());
+			else cmds.push(`LOAD ${airfoil}`);
+		} else {
+			const geom =
+				custom && airfoil.coordinates
+					? {
+							...airfoil,
+							coordinates: chordDistPanelNodes(airfoil.coordinates, panelParams, chordSegments!),
+						}
+					: airfoil;
+			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}_${cmds.length}.dat`);
+			Bun.write(tempFile, exportAirfoilDat(geom));
+			cmds.push(`LOAD ${tempFile}`);
+		}
+
+		// Custom nodes are already the exact paneling — do NOT PANE (it erases them).
+		if (custom) return;
+		cmds.push(...this.buildPanelParameterCommands(panelParams));
+		cmds.push("PANE");
 	}
 
 	/**
@@ -1416,26 +1413,9 @@ export class XfoilWrapper {
 	): string[] {
 		const cmds: string[] = [];
 
-		// Load airfoil
-		if (typeof airfoil === "string") {
-			if (airfoil.match(/^naca\s*\d{4,5}$/i)) {
-				cmds.push(airfoil.toUpperCase());
-			} else {
-				cmds.push(`LOAD ${airfoil}`);
-			}
-		} else {
-			// Write airfoil to temp file
-			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}.dat`);
-			Bun.write(tempFile, exportAirfoilDat(airfoil));
-			cmds.push(`LOAD ${tempFile}`);
-		}
-
-		// Panel parameters (before PANE)
+		// Load airfoil + paneling (repanels to exact nodes when chordSegments set).
 		const panelParams = conditions.panelParams || this.config.panelParams;
-		cmds.push(...this.buildPanelParameterCommands(panelParams));
-
-		// Panel settings
-		cmds.push("PANE");
+		this.pushLoadAndPaneling(cmds, airfoil, panelParams, conditions.chordSegments);
 
 		// Enter OPER mode
 		cmds.push("OPER");
@@ -1481,24 +1461,9 @@ export class XfoilWrapper {
 	): string[] {
 		const cmds: string[] = [];
 
-		// Load airfoil
-		if (typeof airfoil === "string") {
-			if (airfoil.match(/^naca\s*\d{4,5}$/i)) {
-				cmds.push(airfoil.toUpperCase());
-			} else {
-				cmds.push(`LOAD ${airfoil}`);
-			}
-		} else {
-			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}.dat`);
-			Bun.write(tempFile, exportAirfoilDat(airfoil));
-			cmds.push(`LOAD ${tempFile}`);
-		}
-
-		// Panel parameters (before PANE)
+		// Load airfoil + paneling (repanels to exact nodes when chordSegments set).
 		const panelParams = options.panelParams || this.config.panelParams;
-		cmds.push(...this.buildPanelParameterCommands(panelParams));
-
-		cmds.push("PANE");
+		this.pushLoadAndPaneling(cmds, airfoil, panelParams, options.chordSegments);
 		cmds.push("OPER");
 		cmds.push(`VISC ${Re}`);
 		if (options.Mach != null) cmds.push(`MACH ${options.Mach}`);
@@ -1562,24 +1527,9 @@ export class XfoilWrapper {
 	): string[] {
 		const cmds: string[] = [];
 
-		// Load airfoil
-		if (typeof airfoil === "string") {
-			if (airfoil.match(/^naca\s*\d{4,5}$/i)) {
-				cmds.push(airfoil.toUpperCase());
-			} else {
-				cmds.push(`LOAD ${airfoil}`);
-			}
-		} else {
-			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}.dat`);
-			Bun.write(tempFile, exportAirfoilDat(airfoil));
-			cmds.push(`LOAD ${tempFile}`);
-		}
-
-		// Panel parameters (before PANE)
+		// Load airfoil + paneling (repanels to exact nodes when chordSegments set).
 		const panelParams = options.panelParams || this.config.panelParams;
-		cmds.push(...this.buildPanelParameterCommands(panelParams));
-
-		cmds.push("PANE");
+		this.pushLoadAndPaneling(cmds, airfoil, panelParams, options.chordSegments);
 		cmds.push("OPER");
 		cmds.push(`VISC ${Re}`);
 		if (options.Mach != null) cmds.push(`MACH ${options.Mach}`);
