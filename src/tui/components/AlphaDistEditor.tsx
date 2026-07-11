@@ -225,10 +225,10 @@ export function AlphaDistEditor() {
 		<Show when={state.alphaDistOpen}>
 			<box
 				position="absolute"
-				left={3}
 				top={2}
-				right={3}
-				bottom={2}
+				left="8%"
+				width="84%"
+				height="92%"
 				zIndex={92}
 				border
 				borderColor="#00d0ff"
