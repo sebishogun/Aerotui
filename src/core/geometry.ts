@@ -398,6 +398,23 @@ export function rotate(
 }
 
 /**
+ * Airfoil at an angle of attack — rotated about the quarter-chord (0.25, 0), the
+ * conventional pitch axis, so the outline pivots the way a wing does. Positive
+ * alpha is nose-up (leading edge rises above the trailing edge). Used by the
+ * point-distribution editor's alpha view to show the attitude being swept.
+ */
+export function airfoilAtAlpha(
+	coords: AirfoilCoordinates,
+	alphaDeg: number,
+): AirfoilCoordinates {
+	const shifted = translate(coords, -0.25, 0);
+	// Screen/airfoil space is y-up; nose-up (LE rises) at positive alpha is a
+	// clockwise turn there → negate the angle for the standard CCW-positive rotate.
+	const rotated = rotate(shifted, -alphaDeg);
+	return translate(rotated, 0.25, 0);
+}
+
+/**
  * Translate airfoil
  */
 export function translate(

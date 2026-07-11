@@ -1590,3 +1590,127 @@ export function renderPanelView(
 	}
 	return buf;
 }
+
+// ── Point-distribution scene ──────────────────────────────────────────────
+// A generic painter for the point-distribution editor: draw airfoil outlines,
+// surface dots, and translucent vertical highlight bands, all in airfoil
+// coordinate space (x ≈ chord, y ≈ thickness). The editor builds the geometry
+// (rotated outlines for the α view, surface nodes for the chord view) and hands
+// ready-to-draw primitives here, so this stays pure and reusable.
+
+export interface ScenePolyline {
+	x: number[];
+	y: number[];
+	r: number;
+	g: number;
+	b: number;
+	thickness?: number;
+}
+export interface SceneDot {
+	x: number;
+	y: number;
+	r: number;
+	g: number;
+	b: number;
+	/** larger marker (e.g. the selected interval's points) */
+	big?: boolean;
+}
+/** Translucent vertical band spanning a chord range [x0,x1] — the selected interval. */
+export interface SceneBand {
+	x0: number;
+	x1: number;
+	r: number;
+	g: number;
+	b: number;
+	a: number;
+}
+export interface AirfoilScene {
+	polylines: ScenePolyline[];
+	dots: SceneDot[];
+	bands: SceneBand[];
+}
+
+export function renderAirfoilScene(
+	scene: AirfoilScene,
+	width: number,
+	height: number,
+): { data: Uint8ClampedArray; width: number; height: number } {
+	const buf = new PixelBuffer(width, height);
+	buf.fill(10, 10, 26, 255);
+	if (width < 4 || height < 4) return buf;
+
+	// Shared bounding box over ALL geometry so rotated outlines (α view) fit.
+	let xMin = Number.POSITIVE_INFINITY;
+	let xMax = Number.NEGATIVE_INFINITY;
+	let yMin = Number.POSITIVE_INFINITY;
+	let yMax = Number.NEGATIVE_INFINITY;
+	const acc = (x: number, y: number): void => {
+		if (x < xMin) xMin = x;
+		if (x > xMax) xMax = x;
+		if (y < yMin) yMin = y;
+		if (y > yMax) yMax = y;
+	};
+	for (const pl of scene.polylines)
+		for (let i = 0; i < pl.x.length; i++) acc(pl.x[i], pl.y[i]);
+	for (const d of scene.dots) acc(d.x, d.y);
+	if (!Number.isFinite(xMin)) {
+		xMin = 0;
+		xMax = 1;
+		yMin = -0.1;
+		yMax = 0.1;
+	}
+	// A little vertical breathing room so a near-flat foil isn't a single line.
+	const yPad = Math.max(0.04, (yMax - yMin) * 0.15);
+	yMin -= yPad;
+	yMax += yPad;
+
+	const padX = 0.06 * width;
+	const padY = 0.1 * height;
+	const spanX = xMax - xMin || 1;
+	const spanY = yMax - yMin || 1;
+	// Equal aspect (uniform scale), centered — so a rotation reads as a true tilt,
+	// not a stretched one, and the airfoil keeps its real proportions.
+	const s = Math.min((width - 2 * padX) / spanX, (height - 2 * padY) / spanY);
+	const offX = (width - spanX * s) / 2;
+	const offY = (height - spanY * s) / 2;
+	const xToPx = (x: number): number => offX + (x - xMin) * s;
+	const yToPy = (y: number): number => height - (offY + (y - yMin) * s);
+
+	// Highlight bands first (under everything else).
+	for (const bnd of scene.bands) {
+		const px0 = Math.max(0, Math.round(xToPx(Math.min(bnd.x0, bnd.x1))));
+		const px1 = Math.min(width - 1, Math.round(xToPx(Math.max(bnd.x0, bnd.x1))));
+		for (let px = px0; px <= px1; px++)
+			for (let py = 0; py < height; py++) buf.blendPixel(px, py, bnd.r, bnd.g, bnd.b, bnd.a);
+	}
+
+	// Outlines.
+	for (const pl of scene.polylines) {
+		for (let i = 1; i < pl.x.length; i++) {
+			drawLineAA(
+				buf,
+				xToPx(pl.x[i - 1]),
+				yToPy(pl.y[i - 1]),
+				xToPx(pl.x[i]),
+				yToPy(pl.y[i]),
+				pl.r,
+				pl.g,
+				pl.b,
+				pl.thickness ?? 1,
+			);
+		}
+	}
+
+	// Surface dots on top.
+	for (const d of scene.dots) {
+		const cx = xToPx(d.x);
+		const cy = yToPy(d.y);
+		const rad = d.big ? 2.8 : 1.9;
+		const r2 = rad * rad;
+		for (let dy = -3; dy <= 3; dy += 1)
+			for (let dx = -3; dx <= 3; dx += 1)
+				if (dx * dx + dy * dy <= r2) buf.blendPixel(cx + dx, cy + dy, d.r, d.g, d.b, 255);
+	}
+
+	return buf;
+}

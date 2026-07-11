@@ -104,3 +104,27 @@ export function panelNodes(
 export function panelNodeCount(p: PanelParameters): number {
 	return panelXDistribution(p).length * 2;
 }
+
+/**
+ * Surface points at explicit chordwise x/c stations — the upper and lower (x,y)
+ * on the airfoil at each x/c. Unlike panelNodes (which derives its x-distribution
+ * from PanelParameters), this places nodes exactly where asked, so the chord
+ * point-distribution editor can draw its interval points on the surface. Each
+ * station yields one upper and one lower node. x/c is clamped to [0,1].
+ */
+export function surfacePointsAtXc(
+	coords: AirfoilCoordinates,
+	xcs: number[],
+): { upper: AirfoilCoordinates; lower: AirfoilCoordinates } {
+	const { upper, lower } = splitSurfaces(coords);
+	const up = { x: [] as number[], y: [] as number[] };
+	const lo = { x: [] as number[], y: [] as number[] };
+	for (const raw of xcs) {
+		const x = Math.max(0, Math.min(1, raw));
+		up.x.push(x);
+		up.y.push(interpY(upper, x));
+		lo.x.push(x);
+		lo.y.push(interpY(lower, x));
+	}
+	return { upper: up, lower: lo };
+}

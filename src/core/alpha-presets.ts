@@ -15,6 +15,8 @@ import type { AlphaSegment } from "./alpha-distribution";
 export interface AlphaPreset {
 	name: string;
 	segments: AlphaSegment[];
+	/** Which axis the segments live on: angle-of-attack (default) or chord x/c. */
+	axis: "alpha" | "chord";
 	/** Epoch ms of the last save (for display / sorting). */
 	savedAt: number;
 }
@@ -42,7 +44,12 @@ export function parsePresets(text: string): AlphaPreset[] {
 							typeof (s as AlphaSegment).count === "number",
 					),
 			)
-			.map((p) => ({ name: p.name, segments: p.segments, savedAt: p.savedAt ?? 0 }));
+			.map((p) => ({
+				name: p.name,
+				segments: p.segments,
+				axis: p.axis === "chord" ? "chord" : "alpha",
+				savedAt: p.savedAt ?? 0,
+			}));
 	} catch {
 		return [];
 	}
@@ -60,18 +67,22 @@ export function saveAlphaPreset(
 	name: string,
 	segments: AlphaSegment[],
 	now: number,
+	axis: "alpha" | "chord" = "alpha",
 ): void {
 	const dir = getDataDir();
 	mkdirSync(dir, { recursive: true });
-	const others = listAlphaPresets().filter((p) => p.name !== name);
-	const next: AlphaPreset[] = [{ name, segments, savedAt: now }, ...others];
+	// A name is unique within its axis (an α preset and an x/c preset can share a name).
+	const others = listAlphaPresets().filter((p) => !(p.name === name && p.axis === axis));
+	const next: AlphaPreset[] = [{ name, segments, axis, savedAt: now }, ...others];
 	writeFileSync(presetsPath(), JSON.stringify(next, null, 2), "utf8");
 }
 
-/** Remove a preset by name (no-op if absent). */
-export function deleteAlphaPreset(name: string): void {
+/** Remove a preset by name (no-op if absent). Axis-scoped when given. */
+export function deleteAlphaPreset(name: string, axis?: "alpha" | "chord"): void {
 	const path = presetsPath();
 	if (!existsSync(path)) return;
-	const next = listAlphaPresets().filter((p) => p.name !== name);
+	const next = listAlphaPresets().filter(
+		(p) => !(p.name === name && (axis === undefined || p.axis === axis)),
+	);
 	writeFileSync(path, JSON.stringify(next, null, 2), "utf8");
 }
