@@ -1,5 +1,28 @@
 import { describe, expect, it } from "bun:test";
-import { VSP_VIEW_KEYS, resolveVspViewKey } from "../../tui/tabs/vsp-nav";
+import { VSP_VIEW_KEYS, resolveVspViewKey, sweepFromRange } from "../../tui/tabs/vsp-nav";
+
+describe("sweepFromRange", () => {
+	it("builds an inclusive ascending range", () => {
+		expect(sweepFromRange(-4, 12, 2)).toEqual([-4, -2, 0, 2, 4, 6, 8, 10, 12]);
+		expect(sweepFromRange(0, 10, 2.5)).toEqual([0, 2.5, 5, 7.5, 10]);
+	});
+
+	it("normalizes swapped bounds", () => {
+		expect(sweepFromRange(12, -4, 2)).toEqual([-4, -2, 0, 2, 4, 6, 8, 10, 12]);
+	});
+
+	it("floors the step at 0.5° (no runaway tiny steps)", () => {
+		expect(sweepFromRange(0, 2, 0.1)).toEqual([0, 0.5, 1, 1.5, 2]);
+	});
+
+	it("caps the point count so VSPAERO can't queue hundreds of solves", () => {
+		expect(sweepFromRange(0, 1000, 1).length).toBeLessThanOrEqual(60);
+	});
+
+	it("degenerate range → a single point", () => {
+		expect(sweepFromRange(5, 5, 2)).toEqual([5]);
+	});
+});
 
 describe("resolveVspViewKey", () => {
 	it("switches views from ANY panel focus (the core fix)", () => {

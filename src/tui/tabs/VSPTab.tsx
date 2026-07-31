@@ -108,7 +108,8 @@ import type { GpuMesh } from "../../visualization/gpu-renderer";
 // Types
 // =============================================================================
 
-import { type VSPView, resolveVspViewKey } from "./vsp-nav";
+import { distributeAlphas } from "../../core/alpha-distribution";
+import { type VSPView, resolveVspViewKey, sweepFromRange } from "./vsp-nav";
 type CreateMode = "wing" | "fuselage" | "demo";
 type InstallTarget = "vsp" | "python" | "all";
 
@@ -1139,8 +1140,41 @@ function AnalyzeView(props: {
 	const [plotLayoutTick, setPlotLayoutTick] = createSignal(0);
 	const [alpha, setAlpha] = createSignal(5);
 	const [mach, setMach] = createSignal(0.3);
+	const [sweepMin, setSweepMin] = createSignal(-4);
+	const [sweepMax, setSweepMax] = createSignal(12);
+	const [sweepStep, setSweepStep] = createSignal(2);
 	const [selectedParam, setSelectedParam] = createSignal(0);
 	const [plotIdx, setPlotIdx] = createSignal(0);
+
+	// Fields you j/k through and h/l nudge.
+	const PARAMS = ["alpha", "mach", "smin", "smax", "sstep"] as const;
+	// The α-sweep honors a custom point distribution (Shift+D on Analysis/CFD →
+	// analysisSettings.alphaSegments) so ONE distribution drives XFOIL/NeuralFoil/
+	// CFD/VSPAERO alike; otherwise the local min/max/step range.
+	const usingDist = () => state.analysisSettings.alphaSegments.length > 0;
+	const sweepAlphas = (): number[] =>
+		usingDist()
+			? distributeAlphas(state.analysisSettings.alphaSegments)
+			: sweepFromRange(sweepMin(), sweepMax(), sweepStep());
+	const adjust = (dir: number): void => {
+		switch (PARAMS[selectedParam()]) {
+			case "alpha":
+				setAlpha((a) => a + dir);
+				break;
+			case "mach":
+				setMach((m) => Math.max(0, Math.min(0.9, Math.round((m + dir * 0.01) * 100) / 100)));
+				break;
+			case "smin":
+				setSweepMin((v) => v + dir);
+				break;
+			case "smax":
+				setSweepMax((v) => v + dir);
+				break;
+			case "sstep":
+				setSweepStep((v) => Math.max(0.5, Math.round((v + dir * 0.5) * 100) / 100));
+				break;
+		}
+	};
 
 	const canAnalyze = () => props.status?.vspaeroAvailable && props.status?.pythonApiAvailable;
 	// VSPAERO sweep results → the same CL-α / drag / CM-α / L/D polars as airfoils.
@@ -1164,7 +1198,7 @@ function AnalyzeView(props: {
 		switch (key.name) {
 			case "j":
 			case "down":
-				setSelectedParam((p) => Math.min(p + 1, 1));
+				setSelectedParam((p) => Math.min(p + 1, PARAMS.length - 1));
 				break;
 			case "k":
 			case "up":
@@ -1172,13 +1206,11 @@ function AnalyzeView(props: {
 				break;
 			case "h":
 			case "left":
-				if (selectedParam() === 0) setAlpha((a) => a - 1);
-				else setMach((m) => Math.max(0, Math.round((m - 0.01) * 100) / 100));
+				adjust(-1);
 				break;
 			case "l":
 			case "right":
-				if (selectedParam() === 0) setAlpha((a) => a + 1);
-				else setMach((m) => Math.min(0.9, Math.round((m + 0.01) * 100) / 100));
+				adjust(1);
 				break;
 			case "return":
 				// Single point at the current alpha.
@@ -1188,11 +1220,9 @@ function AnalyzeView(props: {
 				break;
 			case "p":
 				// Alpha-sweep polar (fills the CL-α / drag / CM-α / L/D plots) —
-				// VSPAERO takes an alpha array natively; mirrors the airfoils tab's `p`.
+				// the editable min/max/step range, or a custom distribution (Shift+D).
 				if (canAnalyze() && props.model && !props.running) {
-					const sweep: number[] = [];
-					for (let a = -4; a <= 12 + 1e-9; a += 2) sweep.push(a);
-					props.onRun(sweep, mach());
+					props.onRun(sweepAlphas(), mach());
 				}
 				break;
 		}
@@ -1247,8 +1277,34 @@ function AnalyzeView(props: {
 							</text>
 							<text fg="#888888">{"  "}Re {reFmt(state.analysisSettings.Re)} (settings)</text>
 							<box height={1} />
-							<text fg="#666666">j/k param · h/l adjust</text>
-							<text fg="#666666">Enter: point · p: α-sweep</text>
+							<text fg="#888888">α-sweep (p):</text>
+							<text
+								fg={selectedParam() === 2 ? "#00ff88" : "#c8d0dc"}
+								attributes={selectedParam() === 2 ? TextAttributes.BOLD : 0}
+							>
+								{selectedParam() === 2 ? "> " : "  "}min {sweepMin()}°
+							</text>
+							<text
+								fg={selectedParam() === 3 ? "#00ff88" : "#c8d0dc"}
+								attributes={selectedParam() === 3 ? TextAttributes.BOLD : 0}
+							>
+								{selectedParam() === 3 ? "> " : "  "}max {sweepMax()}°
+							</text>
+							<text
+								fg={selectedParam() === 4 ? "#00ff88" : "#c8d0dc"}
+								attributes={selectedParam() === 4 ? TextAttributes.BOLD : 0}
+							>
+								{selectedParam() === 4 ? "> " : "  "}step {sweepStep()}°
+							</text>
+							<text fg="#22dd77">
+								{usingDist()
+									? `  custom dist: ${sweepAlphas().length} pts`
+									: `  = ${sweepAlphas().length} pts`}
+							</text>
+							<box height={1} />
+							<text fg="#666666">j/k field · h/l adjust</text>
+							<text fg="#666666">Enter: point · p: sweep</text>
+							<text fg="#555555">ref: auto (first wing)</text>
 
 							<Show when={props.running}>
 								<box height={1} />
