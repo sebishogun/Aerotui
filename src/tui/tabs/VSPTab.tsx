@@ -61,6 +61,7 @@ import {
 	displayState,
 	focusAndEngagePanel,
 	isAnyOverlayOpen,
+	setFocusedPanel,
 	setStatusMessage,
 	setTabKeyLocal,
 	state,
@@ -107,16 +108,7 @@ import type { GpuMesh } from "../../visualization/gpu-renderer";
 // Types
 // =============================================================================
 
-type VSPView =
-	| "status"
-	| "install"
-	| "deps"
-	| "model"
-	| "create"
-	| "analyze"
-	| "export"
-	| "structures"
-	| "wireframe";
+import { type VSPView, resolveVspViewKey } from "./vsp-nav";
 type CreateMode = "wing" | "fuselage" | "demo";
 type InstallTarget = "vsp" | "python" | "all";
 
@@ -589,13 +581,38 @@ function BrowserPanel(props: {
 			return;
 		}
 
-		// Navigate/act when the browser is FOCUSED (free-nav) — consistent with the
-		// Airfoils/Vault/Git browsers. Requiring Enter-to-engage here meant o/c/w
-		// did nothing until you locked the panel, which read as "it's broken".
+		// Esc from any VSP view returns focus to the browser — a predictable
+		// browser⇄view flow (composes with the global panel-deselect). Lets you
+		// leave the Structures sub-mode and switch views with one letter after.
+		if (key.name === "escape" && state.focusedPanel === "main") {
+			setFocusedPanel("browser");
+			return;
+		}
+
+		// View-switch letters work from ANY panel focus — like 1-8 switch tabs — so
+		// every view is one keypress away, not just when the browser is focused (the
+		// old rule made the letters silently no-op after you engaged Main, which read
+		// as "broken"). The rule is pure + unit-tested in ./vsp-nav.
+		const target = resolveVspViewKey(key.name, props.view, state.focusedPanel);
+		if (target) {
+			props.onViewChange(target);
+			return;
+		}
+		// `i` (install view) is availability-gated, so it's separate from the map —
+		// but still respects the Structures-owns-Main exception.
+		const canSwitch = state.focusedPanel === "browser" || props.view !== "structures";
+		if (
+			canSwitch &&
+			key.name === "i" &&
+			(!props.status?.executablePath || !props.status?.pythonApiAvailable)
+		) {
+			props.onViewChange("install");
+			return;
+		}
+
+		// Browser-only: cursor navigation, engage, refresh, launch.
 		if (state.focusedPanel !== "browser") return;
-
 		const viewList = views();
-
 		switch (key.name) {
 			case "j":
 			case "down":
@@ -607,36 +624,6 @@ function BrowserPanel(props: {
 				break;
 			case "return":
 				props.onViewChange(viewList[props.selectedIdx].key);
-				break;
-			case "s":
-				props.onViewChange("status");
-				break;
-			case "i":
-				// Allow install when VSP not available OR Python API not available
-				if (!props.status?.executablePath || !props.status?.pythonApiAvailable) {
-					props.onViewChange("install");
-				}
-				break;
-			case "d":
-				props.onViewChange("deps");
-				break;
-			case "m":
-				props.onViewChange("model");
-				break;
-			case "c":
-				props.onViewChange("create");
-				break;
-			case "a":
-				props.onViewChange("analyze");
-				break;
-			case "f":
-				props.onViewChange("structures");
-				break;
-			case "e":
-				props.onViewChange("export");
-				break;
-			case "w":
-				props.onViewChange("wireframe");
 				break;
 			case "r":
 				props.onRefresh();
@@ -670,10 +657,10 @@ function BrowserPanel(props: {
 			</For>
 
 			<box height={1} />
-			<text fg="#666666">j/k: navigate</text>
-			<text fg="#666666">Enter: select view</text>
-			<text fg="#666666">r: refresh status</text>
-			<text fg="#666666">o: open VSP GUI</text>
+			<text fg="#888888">Jump anywhere:</text>
+			<text fg="#666666">[s]tatus [c]reate [a]nalyze</text>
+			<text fg="#666666">[m]odel [w]ireframe [f]ea</text>
+			<text fg="#555555">j/k+Enter · Esc→here · r · o GUI</text>
 
 			{/* Status Summary */}
 			<box height={1} />
@@ -1429,12 +1416,11 @@ function ResultsPanel(props: {
 			{/* Keybindings */}
 			<box flexGrow={1} />
 			<text fg="#666666">──────────────</text>
-			<text fg="#888888">Keybindings:</text>
-			<text fg="#666666">h/l: switch panels</text>
-			<text fg="#666666">j/k: navigate</text>
-			<text fg="#666666">o: open VSP GUI</text>
-			<text fg="#666666">r: refresh status</text>
-			<text fg="#666666">i: install VSP</text>
+			<text fg="#888888">Navigate:</text>
+			<text fg="#666666">s/c/a/m/w/f jump to a view</text>
+			<text fg="#666666">(from any panel; f=FEA)</text>
+			<text fg="#666666">Esc → browser · h/l panels</text>
+			<text fg="#666666">o: VSP GUI · r: refresh</text>
 		</box>
 	);
 }
@@ -2081,10 +2067,12 @@ export function VSPTab() {
 	const [wireLoading] = createSignal(false);
 	// Picking a view from the browser drops the user straight into the centre
 	// panel, engaged — so a command like "create" needs no Esc → arrow → Enter.
-	// "status" is just the info/landing screen, so it stays in browser free-nav.
+	// "status" is just the info/landing screen, so it lands in browser free-nav;
+	// every other view engages Main so you can act immediately.
 	const changeView = (v: VSPView): void => {
 		setView(v);
-		if (v !== "status") focusAndEngagePanel("main");
+		if (v === "status") setFocusedPanel("browser");
+		else focusAndEngagePanel("main");
 	};
 	const [createMode, setCreateMode] = createSignal<CreateMode>("demo");
 	const [analyzing, setAnalyzing] = createSignal(false);
