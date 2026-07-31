@@ -10,12 +10,23 @@ import {
 	buildResultMesh,
 	buildSolveDeck,
 	designLoadN,
+	distributeSpanLoad,
 	FEA_MATERIALS,
+	type InpModel,
 	parseFrd,
 	parseFrdMesh,
 	parseInp,
 	safetyFactor,
 } from "../../../integrations/openvsp/fea-solve";
+
+/** A model with nodes spread evenly along the span (Y: 0..10, mid=5). */
+function spanModel(n = 41): InpModel {
+	const nodes = new Map<number, [number, number, number]>();
+	for (let i = 0; i < n; i++) nodes.set(i + 1, [0, (i / (n - 1)) * 10, 0]);
+	return { nodes, quads: [], bounds: { minY: 0, maxY: 10 } };
+}
+const bandTotal = (b: { nodeIds: number[]; forcePerNode: number }) =>
+	b.nodeIds.length * b.forcePerNode;
 
 // --- helpers to build column-exact CalculiX FRD records ----------------------
 const pad10 = (n: number): string => String(n).padStart(10);
@@ -142,6 +153,57 @@ describe("buildSolveDeck", () => {
 		const rootBlock = deck.split("*NSET,NSET=AT_ROOT")[1].split("*NSET")[0];
 		expect(rootBlock).toMatch(/\b6\b/);
 		expect(rootBlock).toMatch(/\b8\b/);
+	});
+});
+
+describe("distributeSpanLoad", () => {
+	const model = spanModel();
+	const sum = (bands: { nodeIds: number[]; forcePerNode: number }[]) =>
+		bands.reduce((a, b) => a + bandTotal(b), 0);
+
+	test("every distribution's forces sum to the total load", () => {
+		for (const d of ["elliptical", "uniform", "tip"] as const) {
+			expect(sum(distributeSpanLoad(model, 1000, d))).toBeCloseTo(1000, 3);
+		}
+	});
+
+	test("elliptical peaks at mid-span and vanishes toward the tip", () => {
+		const bands = distributeSpanLoad(model, 1000, "elliptical", { bands: 10 });
+		// bands are ordered root→tip; the innermost carries more than the outermost.
+		const inner = bandTotal(bands[Math.floor(bands.length / 2)]);
+		const outer = bandTotal(bands[bands.length - 1]);
+		expect(inner).toBeGreaterThan(outer);
+	});
+
+	test("uniform gives each span band a share ∝ its node count", () => {
+		const bands = distributeSpanLoad(model, 1000, "uniform", { bands: 8 });
+		// equal node counts per band ⇒ near-equal band totals.
+		const totals = bands.map(bandTotal);
+		const spread = Math.max(...totals) - Math.min(...totals);
+		expect(spread).toBeLessThan(1000 * 0.25);
+	});
+
+	test('"tip" loads only the wingtip nodes', () => {
+		const bands = distributeSpanLoad(model, 1000, "tip", { tipFraction: 0.1 });
+		expect(bands.length).toBe(1);
+		for (const id of bands[0].nodeIds) {
+			const y = model.nodes.get(id)![1];
+			expect(Math.abs(y - 5)).toBeGreaterThanOrEqual(5 - 0.1 * 10 - 1e-9);
+		}
+	});
+
+	test("zero load ⇒ no bands", () => {
+		expect(distributeSpanLoad(model, 0, "elliptical")).toEqual([]);
+	});
+});
+
+describe("buildSolveDeck — distributed load", () => {
+	const m = spanModel();
+	test("emits spanwise LIFT bands + a CLOAD (not a single AT_TIP)", () => {
+		const deck = buildSolveDeck("*NODE\n", m, { load: 1000, loadDistribution: "elliptical" });
+		expect(deck).toContain("*NSET,NSET=LIFT0");
+		expect(deck).toMatch(/\*CLOAD\nLIFT0,3,/);
+		expect(deck).not.toContain("AT_TIP");
 	});
 });
 
