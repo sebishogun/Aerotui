@@ -1198,12 +1198,16 @@ function AnalyzeView(props: {
 		}
 	});
 
+	const reFmt = (re: number): string =>
+		re >= 1e6 ? `${(re / 1e6).toFixed(1)}M` : re >= 1e3 ? `${Math.round(re / 1e3)}k` : `${re}`;
+	const last = () => props.results[props.results.length - 1];
+
 	return (
-		<box padding={1} flexDirection="column">
+		<box padding={1} flexDirection="column" flexGrow={1}>
 			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
 				VSPAERO Analysis
 			</text>
-			<box height={1} />
+			<box height={1} flexShrink={0} />
 
 			<Show when={!canAnalyze()}>
 				<text fg="#ff4444">VSPAERO Analysis Unavailable</text>
@@ -1220,63 +1224,88 @@ function AnalyzeView(props: {
 			<Show when={canAnalyze()}>
 				<Show
 					when={props.model}
-					fallback={<text fg="#888888">Load a model first (press 'm')</text>}
+					fallback={
+						<box flexGrow={1} justifyContent="center" alignItems="center">
+							<text fg="#888888">No model — press 'c' to create one (or 'm' to load)</text>
+						</box>
+					}
 				>
-					<box flexDirection="column">
-						{/* Alpha parameter */}
-						<box>
+					<box flexDirection="row" flexGrow={1}>
+						{/* Left: flow conditions + controls */}
+						<box flexDirection="column" width={32} flexShrink={0}>
 							<text
-								fg={selectedParam() === 0 ? "#00ff88" : "#888888"}
+								fg={selectedParam() === 0 ? "#00ff88" : "#c8d0dc"}
 								attributes={selectedParam() === 0 ? TextAttributes.BOLD : 0}
 							>
-								{selectedParam() === 0 ? ">" : " "} Alpha: {alpha()}°
+								{selectedParam() === 0 ? "> " : "  "}Alpha {alpha()}°
 							</text>
-						</box>
-						{/* Mach parameter */}
-						<box>
 							<text
-								fg={selectedParam() === 1 ? "#00ff88" : "#888888"}
+								fg={selectedParam() === 1 ? "#00ff88" : "#c8d0dc"}
 								attributes={selectedParam() === 1 ? TextAttributes.BOLD : 0}
 							>
-								{selectedParam() === 1 ? ">" : " "} Mach: {mach().toFixed(2)}
+								{selectedParam() === 1 ? "> " : "  "}Mach {mach().toFixed(2)}
 							</text>
-						</box>
-						<box height={1} />
-						<text fg="#666666">j/k: select param, h/l: adjust</text>
-						<text fg="#666666">Enter: single point · p: alpha sweep (polar)</text>
-
-						<Show when={props.running}>
+							<text fg="#888888">{"  "}Re {reFmt(state.analysisSettings.Re)} (settings)</text>
 							<box height={1} />
-							<text fg="#ffaa00">Running VSPAERO analysis...</text>
-						</Show>
+							<text fg="#666666">j/k param · h/l adjust</text>
+							<text fg="#666666">Enter: point · p: α-sweep</text>
 
-						<Show when={!props.running && props.results.length === 0}>
-							<box height={1} />
-							<text fg="#888888">Enter: single point · p: alpha-sweep polar (. / , cycle plots)</text>
-						</Show>
+							<Show when={props.running}>
+								<box height={1} />
+								<text fg="#ffaa00">Running VSPAERO…</text>
+							</Show>
 
-						<Show when={props.results.length > 0}>
-							<box height={1} />
-							<box flexDirection="row">
+							<Show when={props.results.length > 0 && !props.running}>
+								<box height={1} />
+								<text fg="#888888">Plots ({props.results.length} pts):</text>
 								<For each={specs()}>
 									{(s, i) => (
 										<text fg={i() === plotIdx() ? "#00d0ff" : "#666666"}>
-											{s.title}
-											{"  "}
+											{(i() === plotIdx() ? "> " : "  ") + s.title}
 										</text>
 									)}
 								</For>
-							</box>
-							<text fg="#555555">. / , cycle · {props.results.length} points</text>
-							<box id="vsp-analyze-plot" flexGrow={1} onSizeChange={() => setPlotLayoutTick((v) => v + 1)} />
-							<KittyPlotImage
-								spec={activeSpec}
-								boxId="vsp-analyze-plot"
-								imageId={4600}
-								layoutTick={plotLayoutTick}
-								active={() => state.activeTab === "vsp" && specs().length > 0}
-							/>
-						</Show>
+								<text fg="#555555">. / , cycle</text>
+								<box height={1} />
+								<Show when={last()}>
+									<text fg="#888888">latest (α {last()!.alpha.toFixed(1)}°):</text>
+									<text fg="#c8d0dc">CL {last()!.CL.toFixed(3)}</text>
+									<text fg="#c8d0dc">
+										L/D{" "}
+										{((last()!.CDtot ?? last()!.CDi) > 1e-9
+											? last()!.CL / (last()!.CDtot ?? last()!.CDi)
+											: 0
+										).toFixed(1)}
+									</text>
+								</Show>
+							</Show>
+						</box>
+
+						{/* Right: the plot fills the panel — a placeholder before a run,
+						    so the view never looks empty. */}
+						<box
+							id="vsp-analyze-plot"
+							flexGrow={1}
+							marginLeft={2}
+							onSizeChange={() => setPlotLayoutTick((v) => v + 1)}
+						>
+							<Show when={specs().length === 0 || displayState.mode !== "graphics"}>
+								<box flexGrow={1} justifyContent="center" alignItems="center">
+									<text fg="#556">
+										{specs().length === 0
+											? "press p → α-sweep polar (CL-α · drag · CM-α · L/D)"
+											: "kitty/sixel graphics needed to draw the plot"}
+									</text>
+								</box>
+							</Show>
+						</box>
+						<KittyPlotImage
+							spec={activeSpec}
+							boxId="vsp-analyze-plot"
+							imageId={4600}
+							layoutTick={plotLayoutTick}
+							active={() => state.activeTab === "vsp" && specs().length > 0}
+						/>
 					</box>
 				</Show>
 			</Show>
@@ -1387,10 +1416,8 @@ function ResultsPanel(props: {
 						<box flexDirection="column" marginBottom={1}>
 							<text fg="#ffffff">α = {r.alpha.toFixed(1)}°</text>
 							<text>CL = {r.CL.toFixed(4)}</text>
-							<text>
-								CD = {(r.CDtot ?? r.CDi).toFixed(5)}{" "}
-								<text fg="#666666">(CDi {r.CDi.toFixed(5)})</text>
-							</text>
+							<text>CD = {(r.CDtot ?? r.CDi).toFixed(5)}</text>
+							<text fg="#666666">{`     CDi ${r.CDi.toFixed(5)}`}</text>
 							<text>CM = {r.CMy.toFixed(4)}</text>
 							{/* L/D from the actual coefficients (VLM = induced drag,
 							    so this is the inviscid upper bound); E is separately
@@ -1409,8 +1436,37 @@ function ResultsPanel(props: {
 				</For>
 			</Show>
 
+			{/* Before a run, keep the panel useful: the loaded model + a next step,
+			    instead of a lone "No analysis results yet". */}
 			<Show when={props.results.length === 0 && !props.installProgress}>
-				<text fg="#888888">No analysis results yet</text>
+				<Show
+					when={props.model}
+					fallback={
+						<box flexDirection="column">
+							<text fg="#888888">No model yet.</text>
+							<box height={1} />
+							<text fg="#666666">Press 'c' to create a demo or wing,</text>
+							<text fg="#666666">then 'a' → p for a VSPAERO polar.</text>
+						</box>
+					}
+				>
+					<text fg="#888888">Model</text>
+					<text fg="#ffffff">{props.model!.name}</text>
+					<box height={1} />
+					<text fg="#888888">Geometry ({props.model!.geometries.length}):</text>
+					<For each={props.model!.geometries}>
+						{(g) => (
+							<box flexDirection="row">
+								<text fg="#c8d0dc">• {g.name}</text>
+								<text fg="#666666"> ({g.type.toLowerCase()})</text>
+							</box>
+						)}
+					</For>
+					<box height={1} />
+					<Show when={props.status?.vspaeroAvailable && props.status?.pythonApiAvailable}>
+						<text fg="#00ff88">Ready — press 'a', then p for a polar</text>
+					</Show>
+				</Show>
 			</Show>
 
 			{/* Keybindings */}
