@@ -74,7 +74,7 @@ import {
 	renderWireframe,
 } from "../../visualization/stl-wireframe";
 import { KittyWireframeImage } from "../components/KittyWireframeImage";
-import { KittySceneImage } from "../components/KittySceneImage";
+import { KittySceneImage, type SceneLayer } from "../components/KittySceneImage";
 import { KittyPlotImage } from "../components/KittyPlotImage";
 import { type PlotSpec, vspPolarSpecs } from "../../visualization/plot-adapters";
 import {
@@ -101,6 +101,10 @@ import {
 	type SolveResult,
 } from "../../integrations/openvsp/fea-solve";
 import { FEA_MESH_COLOR, loadFeaMesh } from "../../visualization/fea-mesh";
+import {
+	buildStructurePreview,
+	orientSpanHorizontal,
+} from "../../visualization/fea-preview";
 import { computeBounds } from "../../visualization/gpu-renderer";
 import type { GpuMesh } from "../../visualization/gpu-renderer";
 
@@ -1580,7 +1584,7 @@ function trianglesToPositions(tris: Triangle[]): Float32Array {
 // =============================================================================
 // Structures (FEA) View — build + mesh internal wing structure, in the terminal
 // =============================================================================
-function StructuresView(props: { status: VSPServiceStatus | null }) {
+function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Triangle[] }) {
 	// Box-reflow half of the graphics responsiveness contract.
 	const [feaLayoutTick, setFeaLayoutTick] = createSignal(0);
 	const [structs, setStructs] = createSignal<FeaStructure[]>([]);
@@ -1596,8 +1600,10 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 	const material = () => FEA_MATERIALS[matIdx()];
 	const [busy, setBusy] = createSignal(false);
 	const [msg, setMsg] = createSignal("");
-	const [yaw, setYaw] = createSignal(0.6);
-	const [pitch, setPitch] = createSignal(-0.45);
+	// Default camera: a 3/4 view of the (span-horizontal) wing so the planform,
+	// ribs/spars and thickness all read — not the old edge-on vertical blade.
+	const [yaw, setYaw] = createSignal(0.45);
+	const [pitch, setPitch] = createSignal(0.6);
 	const drag = createDragRotate(setYaw, setPitch);
 
 	// The solved result coloured by the chosen field, optionally on the deformed
@@ -1620,6 +1626,26 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 	const current = () => structs()[selStruct()];
 	const parts = () => current()?.parts ?? [];
 	const active = () => state.activeTab === "vsp" && !isAnyOverlayOpen();
+
+	// Span-horizontal versions for the renderer (see fea-preview). Memoised so the
+	// coordinate permutation runs once per mesh, not on every paint.
+	const displayMesh = createMemo((): GpuMesh | null => {
+		const m = gpuMesh();
+		return m ? { positions: orientSpanHorizontal(m.positions), scalars: m.scalars } : null;
+	});
+	const displayResult = createMemo((): GpuMesh | null => {
+		const r = resultMesh();
+		return r
+			? { positions: orientSpanHorizontal(r.mesh.positions), scalars: r.mesh.scalars }
+			: null;
+	});
+	// Live structure preview (wing + ribs/spars) shown BEFORE meshing, so a rib
+	// shows the instant you add it instead of an empty panel + a stale list.
+	const preview = createMemo(() => {
+		const tris = props.triangles;
+		if (!tris || tris.length === 0) return null;
+		return buildStructurePreview(tris, parts());
+	});
 	const apiOk = () => props.status?.pythonApiAvailable ?? false;
 
 	const refresh = async (): Promise<void> => {
@@ -2036,16 +2062,27 @@ function StructuresView(props: { status: VSPServiceStatus | null }) {
 				</Show>
 			</box>
 			<KittySceneImage
-				layers={() => {
-					const rm = resultMesh();
-					if (rm) return [{ mesh: rm.mesh }]; // scalar → viridis
-					const m = gpuMesh();
-					return m ? [{ mesh: m, color: FEA_MESH_COLOR, shade: true }] : [];
+				layers={(): SceneLayer[] => {
+					const dr = displayResult();
+					if (dr) return [{ mesh: dr }]; // solved scalar → viridis
+					const dm = displayMesh();
+					if (dm) return [{ mesh: dm, color: FEA_MESH_COLOR, shade: true }];
+					// Pre-mesh: the wing (grey, shaded) with ribs (green) + spars (amber).
+					const pv = preview();
+					if (pv) {
+						const layers: SceneLayer[] = [
+							{ mesh: { positions: pv.wing }, color: [0.5, 0.55, 0.62], shade: true },
+						];
+						if (pv.ribs.length) layers.push({ mesh: { positions: pv.ribs }, color: [0.25, 0.85, 0.5] });
+						if (pv.spars.length) layers.push({ mesh: { positions: pv.spars }, color: [1, 0.72, 0.25] });
+						return layers;
+					}
+					return [];
 				}}
 				boxId="vsp-fea-mesh-box"
 				imageId={4601}
 				layoutTick={feaLayoutTick}
-				active={() => active() && (gpuMesh() !== null || resultMesh() !== null)}
+				active={() => active() && (displayMesh() != null || displayResult() != null || preview() != null)}
 				yaw={yaw}
 				pitch={pitch}
 			/>
@@ -2782,7 +2819,7 @@ export function VSPTab() {
 				/>
 			</Show>
 			<Show when={view() === "structures"}>
-				<StructuresView status={status()} />
+				<StructuresView status={status()} triangles={modelTris().length ? modelTris() : DEMO_WING} />
 			</Show>
 			<Show when={view() === "export"}>
 				<ExportView model={model()} status={status()} onExport={handleExport} />
