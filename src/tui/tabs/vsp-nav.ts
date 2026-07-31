@@ -46,18 +46,17 @@ export const VSP_VIEW_KEYS: Record<string, VSPView> = {
 
 /**
  * The view a switch-letter should jump to, or `null` if it must not switch right
- * now. View-switch letters fire from ANY panel focus (like 1-8 switch tabs) —
- * EXCEPT while the Structures sub-mode is active on Main, which claims
- * c/s/w/m/b/p/d as its own actions; there you switch away only from the browser.
+ * now. The rule: letters switch only while you are NOT locked into a view. Once
+ * Main is ENGAGED (`selectedPanel === "main"`) you're *using* that view — its keys
+ * are its own (rotate the wireframe, act in Structures, etc.), so a stray letter
+ * must not yank you out. Esc unlocks (→ browser), then letters jump again. From
+ * the browser (or any non-locked panel) a single letter jumps to the view.
  */
 export function resolveVspViewKey(
 	keyName: string | undefined,
-	currentView: VSPView,
-	focusedPanel: string | null,
+	mainEngaged: boolean,
 ): VSPView | null {
 	if (!keyName) return null;
-	const target = VSP_VIEW_KEYS[keyName];
-	if (!target) return null;
-	const canSwitch = focusedPanel === "browser" || currentView !== "structures";
-	return canSwitch ? target : null;
+	if (mainEngaged) return null; // locked into a view → letters belong to it, not to switching
+	return VSP_VIEW_KEYS[keyName] ?? null;
 }

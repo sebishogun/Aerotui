@@ -590,20 +590,20 @@ function BrowserPanel(props: {
 			return;
 		}
 
-		// View-switch letters work from ANY panel focus — like 1-8 switch tabs — so
-		// every view is one keypress away, not just when the browser is focused (the
-		// old rule made the letters silently no-op after you engaged Main, which read
-		// as "broken"). The rule is pure + unit-tested in ./vsp-nav.
-		const target = resolveVspViewKey(key.name, props.view, state.focusedPanel);
+		// View-switch letters jump to a view — but ONLY while you're not LOCKED into
+		// one. Once Main is engaged you're using that view (rotating the wireframe,
+		// acting in Structures…), so its keys are its own and a stray letter must not
+		// yank you out; Esc unlocks (→ browser), then letters jump. Pure + unit-tested.
+		const mainEngaged = state.selectedPanel === "main";
+		const target = resolveVspViewKey(key.name, mainEngaged);
 		if (target) {
 			props.onViewChange(target);
 			return;
 		}
 		// `i` (install view) is availability-gated, so it's separate from the map —
-		// but still respects the Structures-owns-Main exception.
-		const canSwitch = state.focusedPanel === "browser" || props.view !== "structures";
+		// same not-locked rule.
 		if (
-			canSwitch &&
+			!mainEngaged &&
 			key.name === "i" &&
 			(!props.status?.executablePath || !props.status?.pythonApiAvailable)
 		) {
@@ -658,10 +658,10 @@ function BrowserPanel(props: {
 			</For>
 
 			<box height={1} />
-			<text fg="#888888">Jump anywhere:</text>
+			<text fg="#888888">Views (from here):</text>
 			<text fg="#666666">[s]tatus [c]reate [a]nalyze</text>
 			<text fg="#666666">[m]odel [w]ireframe [f]ea</text>
-			<text fg="#555555">j/k+Enter · Esc→here · r · o GUI</text>
+			<text fg="#555555">Enter open · Esc unlock · r · o</text>
 
 			{/* Status Summary */}
 			<box height={1} />
@@ -1530,8 +1530,8 @@ function ResultsPanel(props: {
 			<text fg="#666666">──────────────</text>
 			<text fg="#888888">Navigate:</text>
 			<text fg="#666666">s/c/a/m/w/f jump to a view</text>
-			<text fg="#666666">(from any panel; f=FEA)</text>
-			<text fg="#666666">Esc → browser · h/l panels</text>
+			<text fg="#666666">(when not locked in one)</text>
+			<text fg="#666666">Esc unlocks · h/l panels</text>
 			<text fg="#666666">o: VSP GUI · r: refresh</text>
 		</box>
 	);
