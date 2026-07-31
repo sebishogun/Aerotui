@@ -124,15 +124,82 @@ export function applyMaterial(inp: string, mat: FeaMaterial): string {
 // Solve deck
 // =============================================================================
 
+/**
+ * Spanwise lift distribution:
+ *  - "elliptical" — the real minimum-induced-drag lift shape (peak at the root,
+ *    zero at the tip); gives the correct root bending moment. DEFAULT.
+ *  - "uniform"    — constant lift/span (a simple, slightly conservative shape).
+ *  - "tip"        — the whole load at the wingtips (the worst-case bending, ~2.4×
+ *    the elliptical root moment — kept for a conservative check).
+ */
+export type LoadDistribution = "elliptical" | "uniform" | "tip";
+
 export interface SolveOptions {
-	/** total lift applied across the tip nodes, Newtons (default 1000) */
+	/** total lift, Newtons (default 1000) */
 	load?: number;
+	/** how the lift is spread over the span (default "elliptical") */
+	loadDistribution?: LoadDistribution;
 	/** override the .inp material (SI); omit to keep OpenVSP's */
 	material?: FeaMaterial;
-	/** fraction of span (from each tip) loaded (default 0.1) */
+	/** fraction of span (from each tip) loaded when distribution="tip" (default 0.1) */
 	tipFraction?: number;
 	/** fraction of span (around the centreline) clamped (default 0.03) */
 	rootFraction?: number;
+	/** number of spanwise load bands for distributed loads (default 24) */
+	bands?: number;
+}
+
+/** One spanwise load group: a node set + the Z-force applied to EACH of its nodes. */
+export interface LoadBand {
+	nodeIds: number[];
+	forcePerNode: number;
+}
+
+/**
+ * Distribute a total spanwise lift over the mesh as CalculiX node-force groups that
+ * sum to `total`. Weights each span station by the local lift w(y) (elliptical or
+ * uniform) and buckets nodes into bands so the deck stays small; the per-node force
+ * in a band is the band's share divided by its node count. "tip" loads only the
+ * wingtip nodes (conservative worst case). The bending moment this produces matches
+ * a real wing's — the whole point of getting the distribution right.
+ */
+export function distributeSpanLoad(
+	model: InpModel,
+	total: number,
+	distribution: LoadDistribution = "elliptical",
+	opts: { tipFraction?: number; bands?: number } = {},
+): LoadBand[] {
+	const { minY, maxY } = model.bounds;
+	const span = maxY - minY || 1;
+	const midY = (minY + maxY) / 2;
+	const half = span / 2;
+	const entries = [...model.nodes.entries()];
+	if (entries.length === 0 || total === 0) return [];
+
+	if (distribution === "tip") {
+		const tipTol = span * (opts.tipFraction ?? 0.1);
+		const tip = entries.filter(([, [, y]]) => Math.abs(y - midY) >= half - tipTol).map(([id]) => id);
+		return tip.length ? [{ nodeIds: tip, forcePerNode: total / tip.length }] : [];
+	}
+
+	const N = Math.max(1, opts.bands ?? 24);
+	const bandNodes: number[][] = Array.from({ length: N }, () => []);
+	const bandWeight = new Array<number>(N).fill(0);
+	for (const [id, [, y]] of entries) {
+		const b = Math.min(N - 1, Math.max(0, Math.floor(((y - minY) / span) * N)));
+		bandNodes[b].push(id);
+		const t = Math.min(1, Math.abs(y - midY) / half);
+		bandWeight[b] += distribution === "elliptical" ? Math.sqrt(Math.max(0, 1 - t * t)) : 1;
+	}
+	const wsum = bandWeight.reduce((a, b) => a + b, 0);
+	if (wsum <= 0) return [];
+	const out: LoadBand[] = [];
+	for (let b = 0; b < N; b++) {
+		if (bandNodes[b].length === 0 || bandWeight[b] <= 0) continue;
+		const bandLoad = total * (bandWeight[b] / wsum);
+		out.push({ nodeIds: bandNodes[b], forcePerNode: bandLoad / bandNodes[b].length });
+	}
+	return out;
 }
 
 function chunkIds(ids: number[]): string {
@@ -156,27 +223,30 @@ export function buildSolveDeck(
 	const span = maxY - minY || 1;
 	const midY = (minY + maxY) / 2;
 	const rootTol = span * (opts.rootFraction ?? 0.03);
-	const tipTol = span * (opts.tipFraction ?? 0.1);
 	const root: number[] = [];
-	const tip: number[] = [];
 	for (const [id, [, y]] of model.nodes) {
 		if (Math.abs(y - midY) <= rootTol) root.push(id);
-		else if (Math.abs(y - midY) >= span / 2 - tipTol) tip.push(id);
 	}
-	const load = opts.load ?? 1000;
-	const perTip = tip.length ? load / tip.length : 0;
 	// Fall back to a single fixed node so the deck is always valid (ccx needs ≥1
 	// constraint); a real meshed wing always has centreline nodes.
 	const rootSet = root.length ? root : [...model.nodes.keys()].slice(0, 1);
+
+	// Distribute the lift over the span (elliptical by default → correct root moment),
+	// one NSET + CLOAD per band so the +Z lift lands where a real wing carries it.
+	const bands = distributeSpanLoad(model, opts.load ?? 1000, opts.loadDistribution ?? "elliptical", opts);
+	const nsets = [`*NSET,NSET=AT_ROOT\n${chunkIds(rootSet)}`];
+	const cloads: string[] = [];
+	bands.forEach((band, i) => {
+		nsets.push(`*NSET,NSET=LIFT${i}\n${chunkIds(band.nodeIds)}`);
+		cloads.push(`LIFT${i},3,${band.forcePerNode.toFixed(6)}`);
+	});
 	return `${base.trimEnd()}
-*NSET,NSET=AT_ROOT
-${chunkIds(rootSet)}
-${tip.length ? `*NSET,NSET=AT_TIP\n${chunkIds(tip)}` : ""}
+${nsets.join("\n")}
 *STEP
 *STATIC
 *BOUNDARY
 AT_ROOT,1,6
-${tip.length ? `*CLOAD\nAT_TIP,3,${perTip.toFixed(6)}` : ""}
+${cloads.length ? `*CLOAD\n${cloads.join("\n")}` : ""}
 *NODE FILE
 U
 *EL FILE
@@ -504,6 +574,8 @@ export interface AeroStructuralInput {
 	material?: FeaMaterial;
 	/** required safety factor for a PASS (default 1.5) */
 	targetSF?: number;
+	/** spanwise lift shape (default "elliptical" — the correct root moment) */
+	loadDistribution?: LoadDistribution;
 }
 
 /** Result of the aero-structural sizing: the solve plus the design verdict. */
@@ -536,7 +608,11 @@ export async function aeroStructuralSolve(
 	const n = input.loadFactor ?? 2.5;
 	const designLoad = designLoadN(input);
 	const targetSF = input.targetSF ?? 1.5;
-	const r = await solveCalculix(inpPath, { load: designLoad, material: input.material });
+	const r = await solveCalculix(inpPath, {
+		load: designLoad,
+		material: input.material,
+		loadDistribution: input.loadDistribution ?? "elliptical",
+	});
 	if (!r.success) return { ...r, designLoad, loadFactor: n, targetSF };
 	const sf = safetyFactor(r);
 	return {
