@@ -257,7 +257,9 @@ describe("vspPolarSpecs", () => {
 		expect(specs[0].series[0].y).toEqual([0.1, 0.6]); // CL
 		expect(specs[1].series[0].x).toEqual([0.012, 0.03]); // CDtot drives the drag polar
 		expect(specs[2].series[0].y).toEqual([-0.02, -0.05]); // CMy pitching moment
-		expect(specs[3].series[0].y).toEqual([8, 20]); // E (L/D)
+		// L/D = CL/CDtot (NOT the span-efficiency E): 0.1/0.012 ≈ 8.33, 0.6/0.03 = 20
+		expect(specs[3].series[0].y[0]).toBeCloseTo(0.1 / 0.012, 4);
+		expect(specs[3].series[0].y[1]).toBeCloseTo(0.6 / 0.03, 4);
 	});
 
 	test("empty results → no specs", () => {
