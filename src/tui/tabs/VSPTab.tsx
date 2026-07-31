@@ -95,6 +95,7 @@ import {
 	aeroStructuralSolve as feaAeroStructural,
 	buildResultMesh as feaBuildResultMesh,
 	FEA_MATERIALS,
+	type LoadDistribution,
 	type ResultField,
 	safetyFactor as feaSafetyFactor,
 	solveCalculix as feaSolve,
@@ -1598,6 +1599,15 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 	const [deform, setDeform] = createSignal(true);
 	const [matIdx, setMatIdx] = createSignal(0);
 	const material = () => FEA_MATERIALS[matIdx()];
+	// Design load — editable so you size for YOUR aircraft, not a hardcoded 100 kg.
+	// The solve + wizard both use these; the design lift is n·W (weightKg·g·n).
+	const [weightKg, setWeightKg] = createSignal(100);
+	const [loadFactor, setLoadFactor] = createSignal(2.5);
+	const [targetSF, setTargetSF] = createSignal(1.5);
+	const DISTRIBUTIONS: LoadDistribution[] = ["elliptical", "uniform", "tip"];
+	const [distIdx, setDistIdx] = createSignal(0);
+	const distribution = (): LoadDistribution => DISTRIBUTIONS[distIdx()];
+	const designLoad = (): number => weightKg() * 9.81 * loadFactor();
 	const [busy, setBusy] = createSignal(false);
 	const [msg, setMsg] = createSignal("");
 	// Default camera: a 3/4 view of the (span-horizontal) wing so the planform,
@@ -1722,13 +1732,22 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 				return;
 			}
 			const r = await feaAddStructure(gid, { name: `Struct ${structs().length + 1}` });
-			if (!r.success) {
+			if (!r.success || !r.data) {
 				setMsg(r.error ?? "add failed");
 				return;
 			}
+			// Auto-brace: a bare skin is under-constrained and CalculiX's SPOOLES
+			// solver can't factor it ("singular"), which is why the wizard/solve used
+			// to fail out of the box. Add 3 ribs + a forward spar so the new structure
+			// meshes AND solves immediately; the user can still add/move/delete.
+			setMsg("Adding structure + bracing…");
+			for (const loc of [0.25, 0.5, 0.75]) {
+				await feaAddPart(r.data.geomId, r.data.index, "rib", { location: loc });
+			}
+			await feaAddPart(r.data.geomId, r.data.index, "spar", { location: 0.3 });
 			await refresh();
 			setSelStruct(structs().length - 1);
-			setMsg(`Added ${r.data?.name}`);
+			setMsg(`Added ${r.data.name} + 3 ribs + spar — ready to mesh (m) / wizard (w)`);
 		});
 
 	const addRib = (): Promise<void> =>
@@ -1845,7 +1864,11 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 				setGpuMesh(loadFeaMesh(mr.data.stlPath)?.mesh ?? null);
 				m = mr.data;
 			}
-			const r = await feaSolve(m.calculixPath, { load: 2000, material: material() });
+			const r = await feaSolve(m.calculixPath, {
+				load: designLoad(),
+				material: material(),
+				loadDistribution: distribution(),
+			});
 			if (!r.success) {
 				setSolve(null);
 				setMsg(r.error ?? "solve failed");
@@ -1872,10 +1895,10 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 		else setMsg(`Material: ${material().name}`);
 	};
 
-	// Aero-structural sizing wizard: size for a 100 kg airframe at 2.5 g and report
-	// the margin. (The MCP/CLI take an explicit weight; here we use a sensible demo.)
+	// Aero-structural sizing wizard: size for the editable flight load (weight × n)
+	// with the chosen lift distribution + material, and report the margin vs target.
 	const wizardIt = (): Promise<void> =>
-		run("Aero-structural sizing (100 kg · 2.5 g)…", async () => {
+		run(`Aero-structural sizing (${weightKg()} kg · ${loadFactor()} g)…`, async () => {
 			const cur = current();
 			if (!cur) {
 				setMsg("Add a structure first (press n — needs a wing from Create · c).");
@@ -1902,9 +1925,11 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 				m = mr.data;
 			}
 			const r = await feaAeroStructural(m.calculixPath, {
-				weightKg: 100,
-				loadFactor: 2.5,
+				weightKg: weightKg(),
+				loadFactor: loadFactor(),
 				material: material(),
+				targetSF: targetSF(),
+				loadDistribution: distribution(),
 			});
 			if (!r.success) {
 				setMsg(r.error ?? "wizard failed");
@@ -1921,7 +1946,16 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 	useKeyboard((key) => {
 		if (state.activeTab !== "vsp" || isAnyOverlayOpen()) return;
 		if (state.focusedPanel !== "main") return;
+		// Design-load inputs (symbol keys, so they don't collide with the letter
+		// actions or the global 'g' graphics preview).
+		if (key.sequence === "[") return void setWeightKg((w) => Math.max(1, w - 10));
+		if (key.sequence === "]") return void setWeightKg((w) => w + 10);
+		if (key.sequence === "-") return void setLoadFactor((n) => Math.max(1, Math.round((n - 0.5) * 10) / 10));
+		if (key.sequence === "=") return void setLoadFactor((n) => Math.min(9, Math.round((n + 0.5) * 10) / 10));
 		switch (key.name) {
+			case "v":
+				setDistIdx((i) => (i + 1) % DISTRIBUTIONS.length);
+				break;
 			case "j":
 			case "down":
 				if (key.name === "down" && (gpuMesh() || resultMesh())) setPitch((p) => p + 0.12);
@@ -1995,7 +2029,10 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 				<text fg="#ffaa00"> · in development</text>
 			</box>
 			<text fg="#666666">
-				n:struct b:rib p:spar h/l:move x:del m:mesh s:solve w:wizard c:material · arrows/drag
+				n:struct b:rib p:spar · h/l:move x:del · m:mesh s:solve w:wizard · arrows/drag
+			</text>
+			<text fg="#666666">
+				c:material v:dist [/]:weight ±10 -/=:load ±0.5 · t:field d:deform
 			</text>
 			<box height={1} />
 			<Show
@@ -2021,6 +2058,17 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 							)}
 						</For>
 					</box>
+					{/* Editable design load — drives the solve + wizard. */}
+					<box height={1} />
+					<box flexDirection="row">
+						<text fg="#88aaff">Design </text>
+						<text fg="#cccccc">
+							{weightKg()} kg · {loadFactor()} g · {distribution()} · {material().name}
+						</text>
+					</box>
+					<text fg="#888888">
+						→ {(designLoad() / 1000).toFixed(1)} kN lift · target SF {targetSF().toFixed(1)}
+					</text>
 				</Show>
 			</Show>
 			<box height={1} />
