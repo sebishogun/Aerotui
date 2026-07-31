@@ -25,37 +25,32 @@ describe("sweepFromRange", () => {
 });
 
 describe("resolveVspViewKey", () => {
-	it("switches views from ANY panel focus (the core fix)", () => {
-		// The old bug: letters only worked from the browser. Now from Main too.
-		expect(resolveVspViewKey("a", "create", "main")).toBe("analyze");
-		expect(resolveVspViewKey("m", "analyze", "main")).toBe("model");
-		expect(resolveVspViewKey("w", "model", "results")).toBe("wireframe");
-		expect(resolveVspViewKey("c", "wireframe", "browser")).toBe("create");
+	it("jumps to a view when NOT locked into one", () => {
+		expect(resolveVspViewKey("a", false)).toBe("analyze");
+		expect(resolveVspViewKey("m", false)).toBe("model");
+		expect(resolveVspViewKey("w", false)).toBe("wireframe");
 	});
 
-	it("maps every switch letter to its view", () => {
+	it("maps every switch letter to its view (when not locked)", () => {
 		for (const [key, view] of Object.entries(VSP_VIEW_KEYS)) {
-			expect(resolveVspViewKey(key, "status", "browser")).toBe(view);
+			expect(resolveVspViewKey(key, false)).toBe(view);
 		}
 	});
 
-	it("does NOT switch while Structures owns Main (its keys are actions there)", () => {
-		expect(resolveVspViewKey("a", "structures", "main")).toBeNull();
-		expect(resolveVspViewKey("c", "structures", "main")).toBeNull();
-		expect(resolveVspViewKey("s", "structures", "main")).toBeNull();
-		expect(resolveVspViewKey("w", "structures", "results")).toBeNull();
-	});
-
-	it("CAN switch away from Structures once the browser is focused (Esc/h → letter)", () => {
-		expect(resolveVspViewKey("a", "structures", "browser")).toBe("analyze");
-		expect(resolveVspViewKey("m", "structures", "browser")).toBe("model");
+	it("does NOT switch while LOCKED into a view — its keys are its own", () => {
+		// The lock protects the current view: rotating the wireframe, acting in
+		// Structures, etc. A stray letter must not yank you out; Esc unlocks first.
+		expect(resolveVspViewKey("s", true)).toBeNull();
+		expect(resolveVspViewKey("a", true)).toBeNull();
+		expect(resolveVspViewKey("w", true)).toBeNull();
+		expect(resolveVspViewKey("f", true)).toBeNull();
 	});
 
 	it("returns null for non-switch keys / no key", () => {
-		expect(resolveVspViewKey("z", "create", "main")).toBeNull();
-		expect(resolveVspViewKey("j", "create", "main")).toBeNull();
-		expect(resolveVspViewKey(undefined, "create", "main")).toBeNull();
+		expect(resolveVspViewKey("z", false)).toBeNull();
+		expect(resolveVspViewKey("j", false)).toBeNull();
+		expect(resolveVspViewKey(undefined, false)).toBeNull();
 		// `i` (install) is handled outside the map.
-		expect(resolveVspViewKey("i", "status", "browser")).toBeNull();
+		expect(resolveVspViewKey("i", false)).toBeNull();
 	});
 });
