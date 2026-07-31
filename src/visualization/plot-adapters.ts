@@ -391,7 +391,14 @@ export function vspPolarSpecs(results: VSPAeroResult[]): PlotSpec[] {
 			"vsp-ld",
 			"L/D-alpha",
 			a,
-			results.map((r) => r.E ?? (r.CDi ? r.CL / r.CDi : 0)),
+			// L/D from the actual coefficients: CL / CDtot (falls back to CDi when
+			// total drag is absent). NOT r.E — that's the span-efficiency factor
+			// (≈1), which the old code mislabelled as L/D so the plot read ~1
+			// instead of ~26. Matches ResultsPanel's per-point L/D.
+			results.map((r) => {
+				const cd = r.CDtot ?? r.CDi;
+				return cd > 1e-9 ? r.CL / cd : 0;
+			}),
 			"#22dd77",
 			"L/D",
 			{ xTitle: "alpha", yTitle: "L/D", zeroLineX: true, zeroLineY: true },
