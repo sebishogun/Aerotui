@@ -11,6 +11,9 @@ import {
 	presetSurfaces,
 } from "../../integrations/openvsp/demo-presets";
 import { presetToTriangles } from "../../integrations/openvsp/param-geometry";
+import { computeBounds } from "../../visualization/gpu-renderer";
+import { orientSpanHorizontal, trianglesToPositions } from "../../visualization/fea-preview";
+import { buildFeaGrid } from "../../visualization/scene-grid";
 
 const bounds = (type: DemoType) => {
 	const tris = presetToTriangles(getDemoModel(type)!.preset).flat();
@@ -61,6 +64,21 @@ describe("demo presets", () => {
 			const tris = presetToTriangles(d.preset);
 			expect(tris.length).toBeGreaterThan(10);
 			expect(tris.flat().every((v) => v.every(Number.isFinite))).toBe(true);
+		}
+	});
+
+	test("every demo renders as a valid shaded 3D scene (the Model-view path)", () => {
+		// Mirrors WireframeView: triangles → span-horizontal positions → bounds → grid.
+		for (const d of DEMO_MODELS) {
+			const positions = orientSpanHorizontal(trianglesToPositions(presetToTriangles(d.preset)));
+			expect(positions.length).toBeGreaterThan(0);
+			expect(positions.every(Number.isFinite)).toBe(true);
+			const b = computeBounds(positions);
+			expect(b.radius).toBeGreaterThan(0);
+			expect([b.cx, b.cy, b.cz, b.radius].every(Number.isFinite)).toBe(true);
+			const g = buildFeaGrid(b);
+			expect(g.grid.length).toBeGreaterThan(0);
+			expect(g.cellSize).toBeGreaterThan(0);
 		}
 	});
 });
