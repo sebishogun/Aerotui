@@ -25,7 +25,7 @@ import {
 	onCleanup,
 } from "solid-js";
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { getDataDir } from "../../core/paths";
 import { VSPService, VSP_TEMP_MODEL_PATH } from "../../integrations/openvsp/service";
@@ -109,8 +109,10 @@ import {
 import type { Bounds } from "../../visualization/gpu-renderer";
 import { computeBounds } from "../../visualization/gpu-renderer";
 import type { GpuMesh } from "../../visualization/gpu-renderer";
-import type { LineLayer } from "../../visualization/mesh-raster";
+import { type LineLayer, rasterizeScene } from "../../visualization/mesh-raster";
+import { encodePng } from "../../visualization/png-encoder";
 import { buildFeaGrid } from "../../visualization/scene-grid";
+import { feaResultsCsv, feaSummary } from "../../integrations/openvsp/fea-export";
 
 // =============================================================================
 // Types
@@ -1679,6 +1681,24 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 		const b = sceneBounds();
 		return b ? buildFeaGrid(b) : null;
 	});
+	// The scene layers currently shown (solved result → raw mesh → pre-mesh preview).
+	// Shared by the live view and the PNG export so they match.
+	const feaLayers = (): SceneLayer[] => {
+		const dr = displayResult();
+		if (dr) return [{ mesh: dr }];
+		const dm = displayMesh();
+		if (dm) return [{ mesh: dm, color: FEA_MESH_COLOR, shade: true }];
+		const pv = preview();
+		if (pv) {
+			const ls: SceneLayer[] = [
+				{ mesh: { positions: pv.wing }, color: [0.5, 0.55, 0.62], shade: true },
+			];
+			if (pv.ribs.length) ls.push({ mesh: { positions: pv.ribs }, color: [0.25, 0.85, 0.5] });
+			if (pv.spars.length) ls.push({ mesh: { positions: pv.spars }, color: [1, 0.72, 0.25] });
+			return ls;
+		}
+		return [];
+	};
 	const gridLines = createMemo((): LineLayer[] => {
 		if (!showGrid()) return [];
 		const g = gridInfo();
@@ -1929,6 +1949,66 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 		else setMsg(`Material: ${material().name}`);
 	};
 
+	// Export the current render (PNG, exactly what's on screen incl. grid) + the
+	// solved per-node results (CSV) + a run summary (JSON) to <data>/fea-exports.
+	const exportIt = (): Promise<void> =>
+		run("Exporting…", async () => {
+			const layers = feaLayers();
+			if (!layers.length) {
+				setMsg("Nothing to export yet — add/preview a structure or mesh first.");
+				return;
+			}
+			const W = 1600;
+			const H = 900;
+			const raster = layers.map((l, i) => ({
+				positions: l.mesh.positions,
+				scalars: l.mesh.scalars,
+				color: l.color,
+				shade: l.shade,
+				overlay: i > 0,
+			}));
+			const rgba = rasterizeScene(raster, {
+				width: W,
+				height: H,
+				yaw: yaw(),
+				pitch: pitch(),
+				zoom: zoom(),
+				lines: gridLines(),
+				fitBounds: sceneBounds() ?? undefined,
+				supersample: 2,
+			});
+			const dir = join(getDataDir(), "fea-exports");
+			mkdirSync(dir, { recursive: true });
+			const base = join(dir, `fea-${Date.now()}`);
+			await Bun.write(`${base}.png`, encodePng(rgba, W, H));
+			let extra = "";
+			const sv = solve();
+			if (sv?.success && sv.model && sv.results) {
+				await Bun.write(`${base}.csv`, feaResultsCsv(sv.model, sv.results));
+				await Bun.write(
+					`${base}.json`,
+					JSON.stringify(
+						feaSummary(sv, {
+							material: material().name,
+							weightKg: weightKg(),
+							loadFactor: loadFactor(),
+							loadDistribution: distribution(),
+							designLoadN: designLoad(),
+							parts: parts().map((p) => ({
+								type: p.type,
+								relLocation: p.relLocation,
+								isSkin: p.isSkin,
+							})),
+						}),
+						null,
+						2,
+					),
+				);
+				extra = " + csv + json";
+			}
+			setMsg(`Exported: ${base}.png${extra}`);
+		});
+
 	// Aero-structural sizing wizard: size for the editable flight load (weight × n)
 	// with the chosen lift distribution + material, and report the margin vs target.
 	const wizardIt = (): Promise<void> =>
@@ -2055,6 +2135,9 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 			case "r":
 				void refresh();
 				break;
+			case "e":
+				void exportIt();
+				break;
 		}
 	});
 
@@ -2067,7 +2150,7 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 				<text fg="#ffaa00"> · in development</text>
 			</box>
 			<text fg="#666666">
-				build: n:struct b:rib p:spar h/l:move x:del · run: m:mesh s:solve w:wizard
+				build: n:struct b:rib p:spar h/l:move x:del · run: m:mesh s:solve w:wizard e:export
 			</text>
 			<text fg="#666666">
 				load: c:material v:dist [/]:weight ,/.:factor · view: drag/arrows:rotate -/=:zoom 0:reset G:grid t:field d:deform
@@ -2154,23 +2237,7 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 				</Show>
 			</box>
 			<KittySceneImage
-				layers={(): SceneLayer[] => {
-					const dr = displayResult();
-					if (dr) return [{ mesh: dr }]; // solved scalar → viridis
-					const dm = displayMesh();
-					if (dm) return [{ mesh: dm, color: FEA_MESH_COLOR, shade: true }];
-					// Pre-mesh: the wing (grey, shaded) with ribs (green) + spars (amber).
-					const pv = preview();
-					if (pv) {
-						const layers: SceneLayer[] = [
-							{ mesh: { positions: pv.wing }, color: [0.5, 0.55, 0.62], shade: true },
-						];
-						if (pv.ribs.length) layers.push({ mesh: { positions: pv.ribs }, color: [0.25, 0.85, 0.5] });
-						if (pv.spars.length) layers.push({ mesh: { positions: pv.spars }, color: [1, 0.72, 0.25] });
-						return layers;
-					}
-					return [];
-				}}
+				layers={feaLayers}
 				boxId="vsp-fea-mesh-box"
 				imageId={4601}
 				layoutTick={feaLayoutTick}
