@@ -214,6 +214,12 @@ export const CLI_COMMANDS: CliCommand[] = [
 	},
 	{
 		name: "vsp",
+		display: "vsp demo <type>",
+		summary: "Create a demo aircraft (glider/cessna/uav/airliner/flyingwing)",
+		usage: ["aerotui vsp demo cessna", "aerotui vsp demo uav -o uav.vsp3"],
+	},
+	{
+		name: "vsp",
 		display: "vsp status",
 		summary: "Check OpenVSP availability",
 		usage: [],

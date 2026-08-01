@@ -14,7 +14,11 @@
 import type { Triangle, Vec3 } from "../../visualization/stl-wireframe";
 import type { FuselageGeomParams, WingGeomParams } from "./types";
 
-/** A thin, tapered, swept, dihedral wing as a closed box mesh (both half-spans). */
+/**
+ * A thin, tapered, swept, dihedral wing as a closed box mesh (both half-spans).
+ * With `vertical` it builds a SINGLE fin (span up +Z) for a vertical stabiliser;
+ * `xLoc`/`zLoc` translate the surface origin so tails sit aft of the main wing.
+ */
 export function wingToTriangles(p: WingGeomParams): Triangle[] {
 	const halfSpan = Math.max(0.01, p.span / 2);
 	const root = Math.max(0.01, p.rootChord);
@@ -23,22 +27,31 @@ export function wingToTriangles(p: WingGeomParams): Triangle[] {
 	const dihedralRad = ((p.dihedral ?? 0) * Math.PI) / 180;
 	const thickRoot = root * 0.1; // ~10% t/c for a visible box
 	const thickTip = tip * 0.1;
+	const xLoc = p.xLoc ?? 0;
+	const zLoc = p.zLoc ?? 0;
+	const vertical = !!p.vertical;
 
-	// Build one half-span, then mirror.
+	// Place a local wing vertex (x chordwise, y span, z thickness/dihedral) into
+	// world coords: a vertical fin rotates the span axis +Y→+Z; then translate by
+	// (xLoc, ·, zLoc) so the surface can sit aft/high on the fuselage.
+	const place = (v: Vec3): Vec3 =>
+		vertical ? [v[0] + xLoc, v[2], v[1] + zLoc] : [v[0] + xLoc, v[1], v[2] + zLoc];
+
+	// Build one half-span (mirror for a wing; a fin uses just the +side).
 	const half = (side: 1 | -1): Triangle[] => {
 		const yTip = side * halfSpan;
 		const xTipLE = Math.tan(sweepRad) * halfSpan; // LE swept aft
 		const zTip = Math.tan(dihedralRad) * halfSpan;
 		// Root section (4 corners: LE-lo, TE-lo, TE-hi, LE-hi)
-		const rLElo: Vec3 = [0, 0, -thickRoot / 2];
-		const rTElo: Vec3 = [root, 0, -thickRoot / 2];
-		const rTEhi: Vec3 = [root, 0, thickRoot / 2];
-		const rLEhi: Vec3 = [0, 0, thickRoot / 2];
+		const rLElo = place([0, 0, -thickRoot / 2]);
+		const rTElo = place([root, 0, -thickRoot / 2]);
+		const rTEhi = place([root, 0, thickRoot / 2]);
+		const rLEhi = place([0, 0, thickRoot / 2]);
 		// Tip section
-		const tLElo: Vec3 = [xTipLE, yTip, zTip - thickTip / 2];
-		const tTElo: Vec3 = [xTipLE + tip, yTip, zTip - thickTip / 2];
-		const tTEhi: Vec3 = [xTipLE + tip, yTip, zTip + thickTip / 2];
-		const tLEhi: Vec3 = [xTipLE, yTip, zTip + thickTip / 2];
+		const tLElo = place([xTipLE, yTip, zTip - thickTip / 2]);
+		const tTElo = place([xTipLE + tip, yTip, zTip - thickTip / 2]);
+		const tTEhi = place([xTipLE + tip, yTip, zTip + thickTip / 2]);
+		const tLEhi = place([xTipLE, yTip, zTip + thickTip / 2]);
 		const quad = (a: Vec3, b: Vec3, c: Vec3, d: Vec3): Triangle[] => [
 			[a, b, c],
 			[a, c, d],
@@ -52,7 +65,7 @@ export function wingToTriangles(p: WingGeomParams): Triangle[] {
 			...quad(tLElo, tLEhi, tTEhi, tTElo), // tip cap
 		];
 	};
-	return [...half(1), ...half(-1)];
+	return vertical ? half(1) : [...half(1), ...half(-1)];
 }
 
 /** A tapered fuselage tube as an octagonal prism along x. */
@@ -87,12 +100,21 @@ export function fuselageToTriangles(p: FuselageGeomParams): Triangle[] {
 	return tris;
 }
 
-/** Combined mesh for a wing (+ optional fuselage) preset. */
-export function presetToTriangles(preset: {
+/** A full aircraft preset: main wing, optional tails (positioned aft) + fuselage. */
+export interface AircraftPreset {
 	wing: WingGeomParams;
+	/** Horizontal stabiliser — a small mirrored wing placed aft via `xLoc`. */
+	hTail?: WingGeomParams;
+	/** Vertical stabiliser — a single fin (`vertical: true`) placed aft. */
+	vTail?: WingGeomParams;
 	fuselage?: FuselageGeomParams;
-}): Triangle[] {
+}
+
+/** Combined mesh for an aircraft preset: wing + tails + fuselage. */
+export function presetToTriangles(preset: AircraftPreset): Triangle[] {
 	const tris = wingToTriangles(preset.wing);
+	if (preset.hTail) tris.push(...wingToTriangles(preset.hTail));
+	if (preset.vTail) tris.push(...wingToTriangles(preset.vTail));
 	if (preset.fuselage) tris.push(...fuselageToTriangles(preset.fuselage));
 	return tris;
 }

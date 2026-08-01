@@ -160,6 +160,7 @@ const TOOL_REGISTRY: Record<string, ToolMeta[]> = {
 	],
 	vsp: [
 		{ name: "vsp_create_model", summary: "Create OpenVSP model", description: "Create a new empty OpenVSP model.", parameters: "name? (string)" },
+		{ name: "vsp_create_demo", summary: "Create a demo aircraft", description: "Build a ready-made demo aircraft (wing + tails + fuselage) from the shared preset library.", parameters: "type (glider|cessna|uav|airliner|flyingwing)" },
 		{ name: "vsp_add_wing", summary: "Add wing to model", description: "Add a wing with specified geometry.", parameters: "span (number), rootChord (number), tipChord? (number), sweep? (number), dihedral? (number), twist? (number), airfoilFile? (string)" },
 		{ name: "vsp_add_fuselage", summary: "Add fuselage to model", description: "Add a fuselage with length and diameter.", parameters: "length (number), diameter (number), name? (string)" },
 		{ name: "vsp_save_model", summary: "Save model to .vsp3 file", description: "Save current model to disk.", parameters: "filepath (string)" },
@@ -1773,6 +1774,40 @@ registerTool(
 		} catch (error) {
 			return {
 				content: [{ type: "text", text: `Error creating model: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Create a ready-made demo aircraft (same shared presets as the TUI/CLI)
+registerTool(
+	"vsp_create_demo",
+	{
+		type: z
+			.enum(["glider", "cessna", "uav", "airliner", "flyingwing"])
+			.describe("Demo aircraft type"),
+	},
+	async ({ type }) => {
+		try {
+			const def = await vspService.createDemo(type);
+			const model = vspService.getCurrentModel();
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						success: true,
+						type: def.type,
+						name: def.name,
+						description: def.description,
+						geometries: (model?.geometries ?? []).map((g) => ({ name: g.name, type: g.type })),
+						message: `Created ${def.name} (${def.type}) — ${model?.geometries.length ?? 0} geometries`,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error creating demo: ${error}` }],
 				isError: true,
 			};
 		}

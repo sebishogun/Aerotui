@@ -11,6 +11,12 @@ import { join, dirname } from "node:path";
 import { tmpdir, homedir } from "node:os";
 import { getDataDir } from "../../core/paths";
 import { findCompatiblePython } from "./installer";
+import {
+	DEMO_MODELS,
+	type DemoModelDef,
+	getDemoModel,
+	presetSurfaces,
+} from "./demo-presets";
 
 // LD_LIBRARY_PATH with ~/.local/lib for libcminpack
 const getLibraryPath = () => {
@@ -488,6 +494,17 @@ export async function addWing(params: WingGeomParams): Promise<PythonScriptResul
 	}
 	if (params.twist != null) {
 		optionalLines += `vsp.SetParmVal(wing_id, "Twist", "XSec_1", ${safeNum(params.twist, "twist")})\n`;
+	}
+	// Surface placement (aft/high tails) + a vertical fin (roll 90° about x) — so a
+	// demo aircraft's stabilisers sit in the real .vsp3, matching the wireframe.
+	if (params.xLoc != null) {
+		optionalLines += `vsp.SetParmVal(wing_id, "X_Rel_Location", "XForm", ${safeNum(params.xLoc, "xLoc")})\n`;
+	}
+	if (params.zLoc != null) {
+		optionalLines += `vsp.SetParmVal(wing_id, "Z_Rel_Location", "XForm", ${safeNum(params.zLoc, "zLoc")})\n`;
+	}
+	if (params.vertical) {
+		optionalLines += `vsp.SetParmVal(wing_id, "X_Rel_Rotation", "XForm", 90)\n`;
 	}
 
 	let airfoilLines = "";
@@ -1163,6 +1180,26 @@ export class VSPService {
 			this.currentModel.modified = true;
 		}
 		return result.data.id;
+	}
+
+	/**
+	 * Build a ready-made demo aircraft (a distinct, realistic airframe — wing +
+	 * horizontal/vertical tails + fuselage) from the shared preset library. One
+	 * path for the TUI, CLI and MCP so they all produce the SAME .vsp3 geometry.
+	 */
+	async createDemo(type: string): Promise<DemoModelDef> {
+		const def = getDemoModel(type);
+		if (!def) {
+			throw new Error(
+				`unknown demo type "${type}" — try: ${DEMO_MODELS.map((d) => d.type).join(", ")}`,
+			);
+		}
+		await this.createModel(def.name);
+		for (const surface of presetSurfaces(def.preset)) {
+			await this.addWing(surface);
+		}
+		if (def.preset.fuselage) await this.addFuselage(def.preset.fuselage);
+		return def;
 	}
 
 	/**

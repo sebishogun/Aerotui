@@ -39,6 +39,15 @@ export interface WingGeomParams {
 	twist?: number;
 	airfoilFile?: string;
 	numSections?: number;
+	/** X location of the surface origin (m, aft +) — used to place tail surfaces. */
+	xLoc?: number;
+	/** Z location of the surface origin (m, up +) — e.g. a high/low tail. */
+	zLoc?: number;
+	/**
+	 * Build the surface VERTICAL (a single fin, span along +Z) instead of a
+	 * mirrored horizontal wing — for a vertical stabiliser.
+	 */
+	vertical?: boolean;
 }
 
 export interface FuselageGeomParams {
