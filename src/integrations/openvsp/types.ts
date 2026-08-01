@@ -128,6 +128,8 @@ export interface ExportOptions {
 	outputPath: string;
 	meshDensity?: number;
 	includeComputed?: boolean;
+	/** Read this .vsp3 before exporting (defaults to the shared session model). */
+	sourcePath?: string;
 }
 
 // =============================================================================

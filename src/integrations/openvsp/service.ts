@@ -6,7 +6,7 @@
  */
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync, readFileSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync, readFileSync, unlinkSync, copyFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir, homedir } from "node:os";
 import { getDataDir } from "../../core/paths";
@@ -261,6 +261,13 @@ export function interpretVSPCrash(code: number | null, stdout: string, stderr: s
 	return `OpenVSP process exited with code ${code}.${tail ? ` ${tail}` : ""}`;
 }
 
+// Monotonic per-process counter for temp-file names. `Date.now()` alone collides
+// when two VSP scripts run in the same millisecond (the TUI fires the model load
+// alongside its preview/status effects) — one call's cleanup then deletes another's
+// result file, so a genuine load reads nothing and reports 0 geometries. pid + seq
+// guarantees uniqueness within and across processes.
+let vspScriptSeq = 0;
+
 /**
  * Execute a Python script that uses the OpenVSP API
  */
@@ -284,9 +291,12 @@ export async function runVSPPythonScript<T>(
 		mkdirSync(tempDir, { recursive: true });
 	}
 
-	const scriptPath = join(tempDir, `vsp_script_${Date.now()}.py`);
-	const argsPath = join(tempDir, `vsp_args_${Date.now()}.json`);
-	const resultPath = join(tempDir, `vsp_result_${Date.now()}.json`);
+	// Unique per call (pid + monotonic seq) so concurrent VSP scripts never share
+	// a script/args/result path — a shared name races the cleanup unlink below.
+	const token = `${process.pid}_${Date.now()}_${vspScriptSeq++}`;
+	const scriptPath = join(tempDir, `vsp_script_${token}.py`);
+	const argsPath = join(tempDir, `vsp_args_${token}.json`);
+	const resultPath = join(tempDir, `vsp_result_${token}.json`);
 
 	// Write args to JSON file
 	writeFileSync(argsPath, JSON.stringify(args));
@@ -957,9 +967,17 @@ export async function exportModel(options: ExportOptions): Promise<PythonScriptR
 
 	const exportType = formatMap[options.format] || "vsp.EXPORT_STL";
 	const safeOutputPath = escapePythonString(options.outputPath);
+	// Export the CURRENT working model. Each script runs in a fresh interpreter, so
+	// we must ReadVSPFile the session model first — otherwise ExportFile writes an
+	// empty geometry set. An explicit sourcePath overrides the session model.
+	const safeSourcePath = escapePythonString(options.sourcePath ?? VSP_TEMP_MODEL_PATH);
 
 	const script = `
+import os
 output_path = "${safeOutputPath}"
+
+if os.path.exists("${safeSourcePath}"):
+    vsp.ReadVSPFile("${safeSourcePath}")
 
 # Export
 vsp.ExportFile(output_path, vsp.SET_ALL, ${exportType})
@@ -968,6 +986,17 @@ result["data"] = output_path
 `;
 
 	return runVSPPythonScript<string>(script);
+}
+
+/**
+ * Publish a .vsp3 as the shared session model (VSP_TEMP_MODEL_PATH) so every
+ * downstream op — export, section extract, VSPAERO, FEA, the wireframe preview —
+ * operates on it. This is what "import a model" means: it becomes THE working model.
+ */
+export function publishModelToSession(srcPath: string): void {
+	if (srcPath === VSP_TEMP_MODEL_PATH) return;
+	mkdirSync(dirname(VSP_TEMP_MODEL_PATH), { recursive: true });
+	copyFileSync(srcPath, VSP_TEMP_MODEL_PATH);
 }
 
 // =============================================================================
