@@ -42,6 +42,19 @@ export interface RasterOptions {
 	background?: [number, number, number];
 	/** supersampling factor for anti-aliasing (render N× then box-downsample; default 1) */
 	supersample?: number;
+	/** zoom factor: >1 fills more of the frame (closer), <1 backs off. Default 1. */
+	zoom?: number;
+	/** line overlays (a ground grid, axes) drawn behind the mesh in the same camera */
+	lines?: LineLayer[];
+}
+
+/** A set of 3D line segments to draw in the scene camera (grid, axes). */
+export interface LineLayer {
+	/** flat segment endpoints: [x0,y0,z0, x1,y1,z1, …] — 6 floats per segment. */
+	positions: Float32Array;
+	color: [number, number, number];
+	/** 0..1 opacity (default 1). */
+	alpha?: number;
 }
 
 /** Box-downsample an RGBA buffer by an integer factor (averaging supersamples). */
@@ -154,6 +167,34 @@ function viridis(t: number, out: [number, number, number]): void {
 	}
 }
 
+/** DDA line into an RGBA buffer with alpha blend — for the grid/axes overlay. */
+function drawLine(
+	rgba: Uint8Array,
+	W: number,
+	H: number,
+	x0: number,
+	y0: number,
+	x1: number,
+	y1: number,
+	r: number,
+	g: number,
+	b: number,
+	a: number,
+): void {
+	const dx = x1 - x0;
+	const dy = y1 - y0;
+	const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy))));
+	for (let i = 0; i <= steps; i++) {
+		const x = Math.round(x0 + (dx * i) / steps);
+		const y = Math.round(y0 + (dy * i) / steps);
+		if (x < 0 || x >= W || y < 0 || y >= H) continue;
+		const o = (y * W + x) * 4;
+		rgba[o] = Math.round(rgba[o] * (1 - a) + r * a);
+		rgba[o + 1] = Math.round(rgba[o + 1] * (1 - a) + g * a);
+		rgba[o + 2] = Math.round(rgba[o + 2] * (1 - a) + b * a);
+	}
+}
+
 /**
  * Rasterise the scene to a tight RGBA buffer (opaque). The first layer is the base;
  * later layers paint on top (each with its own depth pass) so overlays sit over the
@@ -182,6 +223,33 @@ export function rasterizeScene(layers: RasterLayer[], opts: RasterOptions): Uint
 	const view = translate(0, 0, -3.0);
 	const proj = perspective(Math.PI / 4, aspect, 0.1, 100);
 	const mvp = multiply(proj, multiply(view, model));
+	// Zoom shrinks the normalisation radius so the model fills more of the frame.
+	const r = radius / Math.max(0.05, opts.zoom ?? 1);
+
+	// Grid/axes overlays: project + draw FIRST so the mesh occludes them naturally.
+	if (opts.lines?.length) {
+		const projLine = (px: number, py: number, pz: number): [number, number, number] => {
+			const x = (px - cx) / r;
+			const y = (py - cy) / r;
+			const z = (pz - cz) / r;
+			const cxx = mvp[0] * x + mvp[4] * y + mvp[8] * z + mvp[12];
+			const cyy = mvp[1] * x + mvp[5] * y + mvp[9] * z + mvp[13];
+			const cww = mvp[3] * x + mvp[7] * y + mvp[11] * z + mvp[15];
+			if (cww <= 0) return [0, 0, -1];
+			return [((cxx / cww) * 0.5 + 0.5) * (W - 1), (1 - ((cyy / cww) * 0.5 + 0.5)) * (H - 1), 1];
+		};
+		for (const layer of opts.lines) {
+			const a = layer.alpha ?? 1;
+			const [cr, cg, cb] = [layer.color[0] * 255, layer.color[1] * 255, layer.color[2] * 255];
+			const p = layer.positions;
+			for (let s = 0; s + 5 < p.length; s += 6) {
+				const p0 = projLine(p[s], p[s + 1], p[s + 2]);
+				const p1 = projLine(p[s + 3], p[s + 4], p[s + 5]);
+				if (p0[2] < 0 || p1[2] < 0) continue;
+				drawLine(rgba, W, H, p0[0], p0[1], p1[0], p1[1], cr, cg, cb, a);
+			}
+		}
+	}
 
 	const zbuf = new Float32Array(W * H);
 	// Project a normalised vertex (centred + scaled) to screen x,y + ndc depth.
@@ -215,9 +283,9 @@ export function rasterizeScene(layers: RasterLayer[], opts: RasterOptions): Uint
 		for (let t = 0; t + 8 < pos.length; t += 9) {
 			let visible = true;
 			for (let k = 0; k < 3; k++) {
-				const x = (pos[t + k * 3] - cx) / radius;
-				const y = (pos[t + k * 3 + 1] - cy) / radius;
-				const z = (pos[t + k * 3 + 2] - cz) / radius;
+				const x = (pos[t + k * 3] - cx) / r;
+				const y = (pos[t + k * 3 + 1] - cy) / r;
+				const z = (pos[t + k * 3 + 2] - cz) / r;
 				mx[k] = x;
 				my[k] = y;
 				mz[k] = z;

@@ -106,8 +106,11 @@ import {
 	buildStructurePreview,
 	orientSpanHorizontal,
 } from "../../visualization/fea-preview";
+import type { Bounds } from "../../visualization/gpu-renderer";
 import { computeBounds } from "../../visualization/gpu-renderer";
 import type { GpuMesh } from "../../visualization/gpu-renderer";
+import type { LineLayer } from "../../visualization/mesh-raster";
+import { buildFeaGrid } from "../../visualization/scene-grid";
 
 // =============================================================================
 // Types
@@ -1615,6 +1618,13 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 	const [yaw, setYaw] = createSignal(0.45);
 	const [pitch, setPitch] = createSignal(0.6);
 	const drag = createDragRotate(setYaw, setPitch);
+	const [zoom, setZoom] = createSignal(1);
+	const [showGrid, setShowGrid] = createSignal(true);
+	const resetView = (): void => {
+		setYaw(0.45);
+		setPitch(0.6);
+		setZoom(1);
+	};
 
 	// The solved result coloured by the chosen field, optionally on the deformed
 	// shape (auto-scaled so the bending is visible). Falls back to the raw mesh.
@@ -1655,6 +1665,30 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 		const tris = props.triangles;
 		if (!tris || tris.length === 0) return null;
 		return buildStructurePreview(tris, parts());
+	});
+	// Bounds of whatever's on screen (result → mesh → preview), for the grid + zoom.
+	const sceneBounds = createMemo((): Bounds | null => {
+		const dr = displayResult();
+		if (dr) return computeBounds(dr.positions);
+		const dm = displayMesh();
+		if (dm) return computeBounds(dm.positions);
+		const pv = preview();
+		return pv ? computeBounds(pv.wing) : null;
+	});
+	const gridInfo = createMemo(() => {
+		const b = sceneBounds();
+		return b ? buildFeaGrid(b) : null;
+	});
+	const gridLines = createMemo((): LineLayer[] => {
+		if (!showGrid()) return [];
+		const g = gridInfo();
+		if (!g) return [];
+		return [
+			{ positions: g.grid, color: [0.3, 0.34, 0.42], alpha: 0.55 },
+			{ positions: g.axisX, color: [0.9, 0.35, 0.35] }, // span (X) red
+			{ positions: g.axisY, color: [0.35, 0.9, 0.45] }, // up (Y) green
+			{ positions: g.axisZ, color: [0.4, 0.55, 1.0] }, // chord (Z) blue
+		];
 	});
 	const apiOk = () => props.status?.pythonApiAvailable ?? false;
 
@@ -1946,12 +1980,16 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 	useKeyboard((key) => {
 		if (state.activeTab !== "vsp" || isAnyOverlayOpen()) return;
 		if (state.focusedPanel !== "main") return;
-		// Design-load inputs (symbol keys, so they don't collide with the letter
-		// actions or the global 'g' graphics preview).
+		// Symbol keys (don't collide with the letter actions or the global 'g'
+		// graphics preview): [ ] weight · , . load factor · - = zoom · 0 reset.
 		if (key.sequence === "[") return void setWeightKg((w) => Math.max(1, w - 10));
 		if (key.sequence === "]") return void setWeightKg((w) => w + 10);
-		if (key.sequence === "-") return void setLoadFactor((n) => Math.max(1, Math.round((n - 0.5) * 10) / 10));
-		if (key.sequence === "=") return void setLoadFactor((n) => Math.min(9, Math.round((n + 0.5) * 10) / 10));
+		if (key.sequence === ",") return void setLoadFactor((n) => Math.max(1, Math.round((n - 0.5) * 10) / 10));
+		if (key.sequence === ".") return void setLoadFactor((n) => Math.min(9, Math.round((n + 0.5) * 10) / 10));
+		if (key.sequence === "-") return void setZoom((z) => Math.max(0.3, Math.round((z / 1.25) * 100) / 100));
+		if (key.sequence === "=") return void setZoom((z) => Math.min(6, Math.round(z * 1.25 * 100) / 100));
+		if (key.sequence === "0") return void resetView();
+		if (key.sequence === "G") return void setShowGrid((v) => !v);
 		switch (key.name) {
 			case "v":
 				setDistIdx((i) => (i + 1) % DISTRIBUTIONS.length);
@@ -2029,10 +2067,10 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 				<text fg="#ffaa00"> · in development</text>
 			</box>
 			<text fg="#666666">
-				n:struct b:rib p:spar · h/l:move x:del · m:mesh s:solve w:wizard · arrows/drag
+				build: n:struct b:rib p:spar h/l:move x:del · run: m:mesh s:solve w:wizard
 			</text>
 			<text fg="#666666">
-				c:material v:dist [/]:weight ±10 -/=:load ±0.5 · t:field d:deform
+				load: c:material v:dist [/]:weight ,/.:factor · view: drag/arrows:rotate -/=:zoom 0:reset G:grid t:field d:deform
 			</text>
 			<box height={1} />
 			<Show
@@ -2095,6 +2133,12 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 				</box>
 			</Show>
 			{/* FEM mesh 3D view — solved result (viridis) if present, else the raw mesh. */}
+			<text fg="#667777">
+				View: {Math.round(zoom() * 100)}% ·{" "}
+				{showGrid() ? `grid ${gridInfo()?.cellSize.toFixed(2) ?? "?"} m/cell` : "grid off"} ·{" "}
+				{field() === "vonMises" ? "von Mises" : "displacement"}
+				{deform() ? " (deformed)" : ""}
+			</text>
 			<box
 				id="vsp-fea-mesh-box"
 				flexGrow={1}
@@ -2133,6 +2177,9 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 				active={() => active() && (displayMesh() != null || displayResult() != null || preview() != null)}
 				yaw={yaw}
 				pitch={pitch}
+				zoom={zoom}
+				lines={gridLines}
+				fitBounds={sceneBounds}
 			/>
 		</box>
 	);
