@@ -230,6 +230,9 @@ describe("overlay-clear contract (the painter-over-carousel bug)", () => {
 		store.openFeaSettings();
 		expect(store.isAnyOverlayOpen()).toBe(true);
 		store.closeFeaSettings();
+		store.openWingDesigner();
+		expect(store.isAnyOverlayOpen()).toBe(true);
+		store.closeWingDesigner();
 		store.openFigureStudio();
 		expect(store.isAnyOverlayOpen()).toBe(true);
 		store.closeFigureStudio();

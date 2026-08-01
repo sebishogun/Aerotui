@@ -115,6 +115,7 @@ const BLOCKING_OVERLAYS: ReadonlyArray<{ scope: string; isOpen: () => boolean }>
 	{ scope: "fea-history", isOpen: () => state.feaHistoryOpen },
 	{ scope: "fea-explain", isOpen: () => state.feaExplainOpen },
 	{ scope: "fea-settings", isOpen: () => state.feaSettingsOpen },
+	{ scope: "wing-designer", isOpen: () => state.wingDesignerOpen },
 	{ scope: "figure-studio", isOpen: () => state.figureStudioOpen },
 ];
 
@@ -220,6 +221,7 @@ const initialState: AppState = {
 	feaHistoryOpen: false,
 	feaExplainOpen: false,
 	feaSettingsOpen: false,
+	wingDesignerOpen: false,
 	feaRecreateRequest: null,
 	figureStudioOpen: false,
 	designRestoreRequest: null,
@@ -634,6 +636,12 @@ export function openFeaSettings(): void {
 }
 export function closeFeaSettings(): void {
 	setState("feaSettingsOpen", false);
+}
+export function openWingDesigner(): void {
+	setState("wingDesignerOpen", true);
+}
+export function closeWingDesigner(): void {
+	setState("wingDesignerOpen", false);
 }
 /** History overlay → VSP tab: recreate this run's structure (rebuild its parts). */
 export function requestFeaRecreate(run: FeaRun): void {
