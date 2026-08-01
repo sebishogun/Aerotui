@@ -1134,6 +1134,7 @@ function AnalyzeView(props: {
 	status: VSPServiceStatus | null;
 	results: VSPAeroResult[];
 	running: boolean;
+	startedAt: () => number;
 	onRun: (alphas: number[], mach: number) => void;
 }) {
 	// Box-reflow half of the graphics responsiveness contract.
@@ -1308,7 +1309,12 @@ function AnalyzeView(props: {
 
 							<Show when={props.running}>
 								<box height={1} />
-								<text fg="#ffaa00">Running VSPAERO…</text>
+								<OperationTimer
+									active={() => props.running}
+									label={() => "Running VSPAERO"}
+									startedAt={props.startedAt}
+									estimateMs={() => Math.max(1, sweepAlphas().length) * 8000}
+								/>
 							</Show>
 
 							<Show when={props.results.length > 0 && !props.running}>
@@ -2706,6 +2712,7 @@ export function VSPTab() {
 	};
 	const [createMode, setCreateMode] = createSignal<CreateMode>("demo");
 	const [analyzing, setAnalyzing] = createSignal(false);
+	const [analyzeStartedAt, setAnalyzeStartedAt] = createSignal(0);
 	const [creating, setCreating] = createSignal(false);
 
 	// Navigation indices
@@ -3185,6 +3192,7 @@ export function VSPTab() {
 			return;
 		}
 
+		setAnalyzeStartedAt(Date.now());
 		setAnalyzing(true);
 		setStatusMessage(
 			alphas.length > 1
@@ -3295,6 +3303,7 @@ export function VSPTab() {
 					status={status()}
 					results={results()}
 					running={analyzing()}
+					startedAt={analyzeStartedAt}
 					onRun={handleRunAnalysis}
 				/>
 			</Show>
