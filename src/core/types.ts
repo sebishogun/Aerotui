@@ -589,6 +589,8 @@ export interface AppState {
 	feaSettingsOpen: boolean;
 	/** Wing-designer popup (compose a multi-section wing from library airfoils). */
 	wingDesignerOpen: boolean;
+	/** VSP text prompt overlay (import a model by path / rename the model). */
+	vspPromptOpen: boolean;
 	/** One-shot channel: history overlay asks the VSP tab to recreate a run's structure. */
 	feaRecreateRequest: FeaRun | null;
 	/** Figure Studio overlay (live-styled polar figures). */

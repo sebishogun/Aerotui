@@ -76,11 +76,13 @@ import {
 	displayState,
 	focusAndEngagePanel,
 	closeFeaSettings,
+	closeVspPrompt,
 	closeWingDesigner,
 	isAnyOverlayOpen,
 	openFeaExplain,
 	openFeaHistory,
 	openFeaSettings,
+	openVspPrompt,
 	openWingDesigner,
 	setFocusedPanel,
 	setStatusMessage,
@@ -842,11 +844,15 @@ function ModelView(props: {
 	geoms: VSPGeomInfo[];
 	selectedGeom: number;
 	onSelectGeom: (idx: number) => void;
+	onImport: () => void;
+	onRename: () => void;
 }) {
 	useGuardedKeyboard("base", (key) => {
 
 		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
 
+		if (key.name === "i") return void props.onImport();
+		if (key.sequence === "R") return void props.onRename();
 		switch (key.name) {
 			case "j":
 			case "down":
@@ -875,13 +881,16 @@ function ModelView(props: {
 						<text fg="#888888">No model loaded.</text>
 						<box height={1} />
 						<text fg="#666666">Options:</text>
-						<text fg="#666666">• Press 'c' to create new geometry</text>
+						<text fg="#00ff88">• Press 'i' to import a .vsp3 file</text>
+						<text fg="#666666">• Press 'c' to create geometry (or a demo/wing)</text>
 						<text fg="#666666">• Press 'o' to open OpenVSP GUI</text>
-						<text fg="#666666">• CLI: aerotui vsp load file.vsp3</text>
 					</box>
 				}
 			>
-				<text>Name: {props.model!.name}</text>
+				<box flexDirection="row">
+					<text>Name: {props.model!.name}</text>
+					<text fg="#556677">  (R: rename · i: import another)</text>
+				</box>
 				<text fg="#666666">File: {props.model!.filePath || "(unsaved)"}</text>
 				<box height={1} />
 
@@ -3273,6 +3282,48 @@ export function VSPTab() {
 		}
 	};
 
+	// Import / rename prompt (a small text dialog on the VSP screen).
+	const [promptMode, setPromptMode] = createSignal<"import" | "rename">("import");
+	const [promptValue, setPromptValue] = createSignal("");
+	const openImport = (): void => {
+		setPromptMode("import");
+		setPromptValue("");
+		openVspPrompt();
+	};
+	const openRename = (): void => {
+		setPromptMode("rename");
+		setPromptValue(model()?.name ?? "");
+		openVspPrompt();
+	};
+	const submitPrompt = async (): Promise<void> => {
+		const v = promptValue().trim();
+		closeVspPrompt();
+		if (!v) return;
+		if (promptMode() === "import") {
+			const path = v.startsWith("~") ? `${process.env.HOME ?? ""}${v.slice(1)}` : v;
+			try {
+				const m = await vspService.loadModel(path);
+				setModel(m);
+				setGeoms(m.geometries);
+				setModelTris([]);
+				setView("wireframe");
+				setStatusMessage(`Imported ${m.name} · ${m.geometries.length} geometr${m.geometries.length === 1 ? "y" : "ies"}`);
+			} catch (e) {
+				setStatusMessage(`Import failed: ${e instanceof Error ? e.message : String(e)}`);
+			}
+		} else {
+			const m = model();
+			if (m) {
+				setModel({ ...m, name: v });
+				setStatusMessage(`Renamed model to "${v}"`);
+			}
+		}
+	};
+	useGuardedKeyboard("vsp-prompt", (key) => {
+		if (key.name === "escape") return closeVspPrompt();
+		if (key.name === "return") return void submitPrompt();
+	});
+
 	const handleExport = async (format: ExportFormat) => {
 		if (!model()) {
 			setStatusMessage("No model loaded");
@@ -3333,6 +3384,8 @@ export function VSPTab() {
 					geoms={geoms()}
 					selectedGeom={selectedGeom()}
 					onSelectGeom={setSelectedGeom}
+					onImport={openImport}
+					onRename={openRename}
 				/>
 			</Show>
 			<Show when={view() === "create"}>
@@ -3378,6 +3431,39 @@ export function VSPTab() {
 			{/* Wing Designer popup — compose a wing from library airfoils, live loft
 			    preview, then build the real model (W in the VSP tab). */}
 			<WingDesigner onBuild={handleBuildWing} />
+			{/* Import / rename text prompt. */}
+			<Show when={state.vspPromptOpen}>
+				<box
+					position="absolute"
+					top={4}
+					left={6}
+					right={6}
+					height={7}
+					zIndex={210}
+					border
+					borderColor="#00aaff"
+					backgroundColor="#0a0a1a"
+					flexDirection="column"
+					padding={1}
+				>
+					<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
+						{promptMode() === "import" ? "Import model — path to a .vsp3 file" : "Rename model"}
+					</text>
+					<box height={1} />
+					<box border borderColor="#333355" paddingLeft={1} paddingRight={1}>
+						<input
+							focused={state.vspPromptOpen}
+							value={promptValue()}
+							onInput={setPromptValue}
+							placeholder={promptMode() === "import" ? "~/models/wing.vsp3" : "new name"}
+						/>
+					</box>
+					<box height={1} />
+					<text fg="#556677">
+						Enter to {promptMode() === "import" ? "load" : "rename"} · Esc to cancel
+					</text>
+				</box>
+			</Show>
 		</box>
 	);
 
