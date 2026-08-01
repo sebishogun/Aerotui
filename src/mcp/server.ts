@@ -161,6 +161,7 @@ const TOOL_REGISTRY: Record<string, ToolMeta[]> = {
 	vsp: [
 		{ name: "vsp_create_model", summary: "Create OpenVSP model", description: "Create a new empty OpenVSP model.", parameters: "name? (string)" },
 		{ name: "vsp_create_demo", summary: "Create a demo aircraft", description: "Build a ready-made demo aircraft (wing + tails + fuselage) from the shared preset library.", parameters: "type (glider|cessna|uav|airliner|flyingwing)" },
+		{ name: "vsp_build_wing", summary: "Loft a wing from airfoils", description: "Build a multi-section wing lofted from library airfoils — per-station airfoil + chord, per-segment span/sweep/dihedral/twist.", parameters: "name (string), stations (array of {airfoil,chord,twist?}), segments (array of {span,sweep?,dihedral?})" },
 		{ name: "vsp_add_wing", summary: "Add wing to model", description: "Add a wing with specified geometry.", parameters: "span (number), rootChord (number), tipChord? (number), sweep? (number), dihedral? (number), twist? (number), airfoilFile? (string)" },
 		{ name: "vsp_add_fuselage", summary: "Add fuselage to model", description: "Add a fuselage with length and diameter.", parameters: "length (number), diameter (number), name? (string)" },
 		{ name: "vsp_save_model", summary: "Save model to .vsp3 file", description: "Save current model to disk.", parameters: "filepath (string)" },
@@ -1808,6 +1809,55 @@ registerTool(
 		} catch (error) {
 			return {
 				content: [{ type: "text", text: `Error creating demo: ${error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Build a multi-section wing lofted from library airfoils (the wing builder)
+registerTool(
+	"vsp_build_wing",
+	{
+		name: z.string().optional().describe("Wing name (default: 'Wing')"),
+		stations: z
+			.array(
+				z.object({
+					airfoil: z.string().describe("Library airfoil name (e.g. 'NACA 2412', 'clark-y')"),
+					chord: z.number().describe("Chord at this station (m)"),
+					twist: z.number().optional().describe("Twist/incidence at this station (deg)"),
+				}),
+			)
+			.min(2)
+			.describe("Cross-section stations, root→tip (≥2)"),
+		segments: z
+			.array(
+				z.object({
+					span: z.number().describe("Segment span (m, half-wing)"),
+					sweep: z.number().optional().describe("LE sweep (deg)"),
+					dihedral: z.number().optional().describe("Dihedral (deg)"),
+				}),
+			)
+			.describe("Segments joining the stations (exactly stations−1)"),
+	},
+	async ({ name = "Wing", stations, segments }) => {
+		try {
+			const geom = await vspService.buildWing({ name, stations, segments });
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						success: true,
+						wing: geom.name,
+						id: geom.id,
+						stations: stations.length,
+						message: `Built "${geom.name}" — ${stations.length} stations lofted from ${new Set(stations.map((s) => s.airfoil)).size} airfoil(s)`,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error building wing: ${error instanceof Error ? error.message : error}` }],
 				isError: true,
 			};
 		}

@@ -220,6 +220,12 @@ export const CLI_COMMANDS: CliCommand[] = [
 	},
 	{
 		name: "vsp",
+		display: "vsp wing <def.json>",
+		summary: "Loft a multi-section wing from library airfoils (JSON WingDefinition)",
+		usage: ['aerotui vsp wing wing.json', 'aerotui vsp wing \'{"name":"W","stations":[...],"segments":[...]}\''],
+	},
+	{
+		name: "vsp",
 		display: "vsp status",
 		summary: "Check OpenVSP availability",
 		usage: [],

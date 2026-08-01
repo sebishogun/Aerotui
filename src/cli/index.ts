@@ -2017,6 +2017,46 @@ VSP Geometry Commands:
 			console.error("Error creating demo:", error instanceof Error ? error.message : error);
 			process.exit(1);
 		}
+	} else if (subCommand === "wing") {
+		// Build a multi-section wing lofted from library airfoils. Takes a JSON
+		// WingDefinition — a file path, or inline JSON (starts with '{').
+		const arg = positionals[2];
+		if (!arg) {
+			console.error("Error: Usage: aerotui vsp wing <def.json | inline-json>");
+			console.log(
+				'Example: aerotui vsp wing \'{"name":"W","stations":[{"airfoil":"NACA 2412","chord":1.6},{"airfoil":"NACA 0010","chord":0.6}],"segments":[{"span":4,"sweep":5,"dihedral":3}]}\'',
+			);
+			console.log("Each station = airfoil + chord (root→tip); each segment = span/sweep/dihedral/twist.");
+			process.exit(1);
+		}
+		let def: import("../integrations/openvsp/wing-builder").WingDefinition;
+		try {
+			const raw = arg.trim().startsWith("{") ? arg : await Bun.file(arg).text();
+			def = JSON.parse(raw);
+		} catch (e) {
+			console.error(`Error: invalid wing definition (${e instanceof Error ? e.message : e})`);
+			process.exit(1);
+		}
+		try {
+			const geom = await vsp.buildWing(def);
+			const { getDataDir } = await import("../core/paths");
+			const { join } = await import("node:path");
+			const out = values.output || join(getDataDir(), "models", `${def.name || "wing"}.vsp3`);
+			await vsp.saveModel(out);
+			if (values.json) {
+				await outputResult({ wing: geom.name, id: geom.id, stations: def.stations.length, path: out }, "wing");
+			} else {
+				console.log(`\nBuilt wing "${geom.name}" — ${def.stations.length} stations`);
+				console.log("━".repeat(40));
+				for (let i = 0; i < def.stations.length; i++) {
+					console.log(`  station ${i + 1}: ${def.stations[i].airfoil} · chord ${def.stations[i].chord} m`);
+				}
+				console.log(`Saved: ${out}  ·  analyze with: aerotui vsp analyze`);
+			}
+		} catch (error) {
+			console.error("Error building wing:", error instanceof Error ? error.message : error);
+			process.exit(1);
+		}
 	} else if (subCommand === "status") {
 		// Show OpenVSP status
 		console.log(`\nOpenVSP Status`);
@@ -2043,6 +2083,7 @@ OpenVSP Commands:
   aerotui vsp geom add wing <name>   Add wing geometry
   aerotui vsp geom add fuselage <n>  Add fuselage geometry
   aerotui vsp demo <type>            Create a demo aircraft (glider, cessna, uav, airliner, flyingwing)
+  aerotui vsp wing <def.json>        Loft a multi-section wing from library airfoils (JSON def)
   aerotui vsp status                 Show OpenVSP availability
 
 Note: OpenVSP Python API must be installed for most commands.
