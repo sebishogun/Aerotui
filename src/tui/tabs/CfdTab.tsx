@@ -62,10 +62,17 @@ import {
 	isPanelEngaged,
 	openAlphaDist,
 	saveOpenfoamPolarToVault,
+	selectAirfoil,
+	setReynolds,
 	setStatusMessage,
 	state,
 } from "../stores/appStore";
 import type { AeroResult, Polar } from "../../core/types";
+import {
+	CFD_PRESETS,
+	type CfdPreset,
+	verifyAgainstPreset,
+} from "../../integrations/openfoam/cfd-presets";
 import { createDragRotate } from "../utils/drag-rotate";
 
 /** viridis-ish colormap matching the GPU shader's 3-stop ramp, for the legend bar. */
@@ -116,7 +123,38 @@ export function CfdTab() {
 	const [residual, setResidual] = createSignal(0);
 	const RESIDUAL_STEPS = [0, 1e-3, 1e-4, 1e-5, 1e-6];
 
+	// Validation presets — canonical cases students can load and verify against
+	// published reference data. Cycling applies it (airfoil + Re + α); after a run
+	// the results panel shows expected-vs-actual + PASS/FAIL.
+	const [presetIdx, setPresetIdx] = createSignal(0);
+	const [appliedPreset, setAppliedPreset] = createSignal<CfdPreset | null>(null);
+	const applyPreset = (p: CfdPreset): void => {
+		selectAirfoil(createAirfoil(p.airfoil));
+		setReynolds(p.re);
+		setAlpha(p.alpha);
+		setAppliedPreset(p);
+		setStatusMessage(`Loaded "${p.name}" — press r to run and verify vs ${p.source}`);
+	};
+	const cyclePreset = (d: number): void => {
+		// The first h/l LOADS the currently-shown preset (so the conditions below
+		// match it); subsequent presses cycle through the catalogue and load each.
+		if (appliedPreset() === null) {
+			applyPreset(CFD_PRESETS[presetIdx()]);
+			return;
+		}
+		const n = CFD_PRESETS.length;
+		const next = (presetIdx() + d + n) % n;
+		setPresetIdx(next);
+		applyPreset(CFD_PRESETS[next]);
+	};
+
 	const controls = [
+		{
+			label: "preset",
+			value: () => `${presetIdx() + 1}/${CFD_PRESETS.length}: ${CFD_PRESETS[presetIdx()].name}`,
+			dec: () => cyclePreset(-1),
+			inc: () => cyclePreset(1),
+		},
 		{
 			label: "alpha",
 			value: () => `${alpha()}°`,
@@ -869,6 +907,32 @@ export function CfdTab() {
 									<text>CD = {r().Cd.toFixed(4)}</text>
 									<text>CM = {r().Cm.toFixed(4)}</text>
 									<text>L/D = {(r().Cl / r().Cd).toFixed(1)}</text>
+									<Show when={appliedPreset()}>
+										{(p: () => CfdPreset) => {
+											const v = () =>
+												verifyAgainstPreset(p(), { cl: r().Cl, cd: r().Cd, cm: r().Cm });
+											return (
+												<box flexDirection="column">
+													<box height={1} />
+													<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
+														Verify vs reference
+													</text>
+													<text fg={v().cl.ok ? "#00ff88" : "#ff6666"}>
+														CL {v().cl.ok ? "✓" : "✗"} in [{p().expect.cl[0]}, {p().expect.cl[1]}]
+													</text>
+													<text fg={v().cd.ok ? "#00ff88" : "#ff6666"}>
+														CD {v().cd.ok ? "✓" : "✗"} in [{p().expect.cd[0]}, {p().expect.cd[1]}]
+													</text>
+													<text fg={v().pass ? "#00ff88" : "#ffaa00"} attributes={TextAttributes.BOLD}>
+														{v().pass ? "✓ matches reference data" : "✗ outside reference range"}
+													</text>
+													<text fg="#666666" truncate>
+														{p().source}
+													</text>
+												</box>
+											);
+										}}
+									</Show>
 									<box height={1} />
 									<text fg="#666666">
 										{r().iterations} iterations
