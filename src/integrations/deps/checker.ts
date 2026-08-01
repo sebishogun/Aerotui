@@ -9,6 +9,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { findExecutable } from "../../core/paths";
+import { findCompatiblePython } from "../openvsp/installer";
 import { detectPlatform, commandExists, getMissingPackages, DEPENDENCY_GROUPS, type PlatformInfo } from "./package-manager";
 
 // PATH-lookup command for the current platform (`where` on Windows, `which`
@@ -156,32 +157,60 @@ function checkOpenVSP(): DependencyStatus {
 	return status;
 }
 
-function checkOpenVSPPythonApi(): DependencyStatus {
-	const pythonCheck = spawnSync(
-		pythonCmd(),
-		["-c", "import openvsp; print(openvsp.GetVSPVersion())"],
-		{
-			encoding: "utf-8",
-			timeout: 10000,
-		},
+// LD_LIBRARY_PATH with ~/.local/lib so `import openvsp` finds libcminpack — the
+// SAME environment VSPService uses. Without it the import fails and the API reads
+// as "missing" even when it works everywhere else in the app (the bug this fixes).
+function vspLibraryPath(): string {
+	const localLib = join(homedir(), ".local", "lib");
+	const current = process.env.LD_LIBRARY_PATH || "";
+	return current ? `${localLib}:${current}` : localLib;
+}
+
+interface OpenVSPProbe {
+	apiInstalled: boolean;
+	version?: string;
+	/** vspaero bundled inside the openvsp wheel (no standalone binary), if present. */
+	vspaeroPath?: string;
+}
+let _openvspProbe: OpenVSPProbe | undefined;
+/**
+ * Probe the OpenVSP Python API the way the rest of the app does: a compatible
+ * interpreter + the libcminpack library path, and report the wheel-bundled vspaero
+ * in the same call. Memoised per process (a deps report is a point-in-time snapshot).
+ * This replaced a bare `python3 -c "import openvsp"` with no env, which produced
+ * false "missing" for BOTH the API and VSPAERO while the app used them fine.
+ */
+function probeOpenVSPPython(): OpenVSPProbe {
+	if (_openvspProbe) return _openvspProbe;
+	const py = findCompatiblePython()?.path ?? pythonCmd();
+	const res = spawnSync(
+		py,
+		[
+			"-c",
+			"import openvsp, os; print(openvsp.GetVSPVersion()); d=os.path.dirname(openvsp.__file__); v=os.path.join(d,'vspaero'); print(v if os.path.exists(v) else '')",
+		],
+		{ encoding: "utf-8", timeout: 15000, env: { ...process.env, LD_LIBRARY_PATH: vspLibraryPath() } },
 	);
-
-	if (pythonCheck.status === 0) {
-		return {
-			name: "openvspPythonApi",
-			displayName: "OpenVSP Python API",
-			installed: true,
-			version: pythonCheck.stdout.trim(),
-			required: false,
-			category: "runtime",
-			description: "Python bindings for OpenVSP",
+	if (res.status === 0) {
+		const lines = res.stdout.trim().split("\n");
+		_openvspProbe = {
+			apiInstalled: true,
+			version: lines[0]?.trim() || undefined,
+			vspaeroPath: lines[1]?.trim() || undefined,
 		};
+	} else {
+		_openvspProbe = { apiInstalled: false };
 	}
+	return _openvspProbe;
+}
 
+function checkOpenVSPPythonApi(): DependencyStatus {
+	const p = probeOpenVSPPython();
 	return {
 		name: "openvspPythonApi",
 		displayName: "OpenVSP Python API",
-		installed: false,
+		installed: p.apiInstalled,
+		version: p.version,
 		required: false,
 		category: "runtime",
 		description: "Python bindings for OpenVSP",
@@ -189,18 +218,23 @@ function checkOpenVSPPythonApi(): DependencyStatus {
 }
 
 function checkVspaero(): DependencyStatus {
-	const found = findExecutable("vspaero", {
-		posix: [
-			"/usr/bin/vspaero",
-			"/usr/local/bin/vspaero",
-			"/opt/OpenVSP/vspaero",
-			join(homedir(), ".local", "bin", "vspaero"),
-		],
-		win32: [
-			"C:\\Program Files\\OpenVSP\\vspaero.exe",
-			join(homedir(), "OpenVSP", "vspaero.exe"),
-		],
-	});
+	// VSPAERO ships INSIDE the openvsp wheel (next to the module) — there's usually
+	// no standalone binary. Prefer that, then fall back to a system install.
+	const bundled = probeOpenVSPPython().vspaeroPath;
+	const found =
+		bundled ??
+		findExecutable("vspaero", {
+			posix: [
+				"/usr/bin/vspaero",
+				"/usr/local/bin/vspaero",
+				"/opt/OpenVSP/vspaero",
+				join(homedir(), ".local", "bin", "vspaero"),
+			],
+			win32: [
+				"C:\\Program Files\\OpenVSP\\vspaero.exe",
+				join(homedir(), "OpenVSP", "vspaero.exe"),
+			],
+		});
 	const status: DependencyStatus = {
 		name: "vspaero",
 		displayName: "VSPAERO",

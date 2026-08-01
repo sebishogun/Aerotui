@@ -444,17 +444,19 @@ function DepsView(props: {
 		}
 	});
 
+	// installed → green ✓; missing+required → red ✗; missing+optional → amber ○.
+	// An optional dep that isn't installed is NOT an error — don't paint it red.
 	const DepItem = (dep: DependencyStatus) => (
 		<box flexDirection="row">
-			<text fg={dep.installed ? "#00ff88" : "#ff4444"}>
-				{dep.installed ? "✓" : "✗"}
+			<text fg={dep.installed ? "#00ff88" : dep.required ? "#ff4444" : "#ffaa00"}>
+				{dep.installed ? "✓" : dep.required ? "✗" : "○"}
 			</text>
 			<text fg="#ffffff"> {dep.displayName}</text>
 			<Show when={dep.version}>
 				<text fg="#666666"> ({dep.version})</text>
 			</Show>
 			<Show when={!dep.installed}>
-				<text fg="#888888"> - {dep.description}</text>
+				<text fg="#888888"> - {dep.required ? dep.description : `optional · ${dep.description}`}</text>
 			</Show>
 		</box>
 	);
