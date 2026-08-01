@@ -1933,6 +1933,39 @@ VSP Geometry Commands:
     --diameter=<meters>                      Fuselage diameter (default: 2)
 `);
 		}
+	} else if (subCommand === "demo") {
+		// Create a ready-made demo aircraft — CLI/agent parity with the TUI's one-key
+		// create. Same shared presets, so the geometry is identical everywhere.
+		const type = positionals[2];
+		const { DEMO_MODELS } = await import("../integrations/openvsp/demo-presets");
+		if (!type) {
+			console.error("Error: Usage: aerotui vsp demo <type> [-o out.vsp3]");
+			console.log(`Types: ${DEMO_MODELS.map((d) => `${d.type} (${d.name})`).join(", ")}`);
+			process.exit(1);
+		}
+		try {
+			const def = await vsp.createDemo(type);
+			const { getDataDir } = await import("../core/paths");
+			const { join } = await import("node:path");
+			const out = values.output || join(getDataDir(), "models", `${def.type}_demo.vsp3`);
+			await vsp.saveModel(out);
+			const model = vsp.getCurrentModel();
+			if (values.json) {
+				await outputResult(
+					{ type: def.type, name: def.name, path: out, geometries: model?.geometries ?? [] },
+					def.type,
+				);
+			} else {
+				console.log(`\nCreated ${def.name} (${def.type})`);
+				console.log("━".repeat(40));
+				console.log(`Geometries: ${model?.geometries.length ?? 0}`);
+				for (const g of model?.geometries ?? []) console.log(`  - ${g.name} (${g.type})`);
+				console.log(`Saved: ${out}`);
+			}
+		} catch (error) {
+			console.error("Error creating demo:", error instanceof Error ? error.message : error);
+			process.exit(1);
+		}
 	} else if (subCommand === "status") {
 		// Show OpenVSP status
 		console.log(`\nOpenVSP Status`);
@@ -1958,6 +1991,7 @@ OpenVSP Commands:
   aerotui vsp geom list              List geometries
   aerotui vsp geom add wing <name>   Add wing geometry
   aerotui vsp geom add fuselage <n>  Add fuselage geometry
+  aerotui vsp demo <type>            Create a demo aircraft (glider, cessna, uav, airliner, flyingwing)
   aerotui vsp status                 Show OpenVSP availability
 
 Note: OpenVSP Python API must be installed for most commands.

@@ -37,6 +37,7 @@ import {
 	presetToTriangles,
 	wingToTriangles,
 } from "../../integrations/openvsp/param-geometry";
+import { DEMO_MODELS, type DemoModelDef } from "../../integrations/openvsp/demo-presets";
 import { launchVSPWithFixes, detectDisplay, applyRecommendedVSPSettings, installLaunchScript } from "../../integrations/openvsp/display-fix";
 import type {
 	VSPServiceStatus,
@@ -143,37 +144,9 @@ interface FuselageParams {
 	diameter: number;
 }
 
-interface DemoModel {
-	name: string;
-	description: string;
-	type: "glider" | "cessna" | "uav" | "custom";
-}
-
-const DEMO_MODELS: DemoModel[] = [
-	{ name: "Simple Glider", description: "Basic glider with high AR wing", type: "glider" },
-	{ name: "GA Aircraft", description: "Cessna-style single engine", type: "cessna" },
-	{ name: "UAV", description: "Small unmanned aerial vehicle", type: "uav" },
-];
-
-// Python-API build recipes for the demo models (used when vspscript is absent —
-// the demos are just wing(+fuselage) presets).
-const DEMO_WING_PRESETS: Record<
-	string,
-	{ wing: WingGeomParams; fuselage?: FuselageGeomParams }
-> = {
-	glider: {
-		wing: { name: "Wing", span: 15, rootChord: 1.0, tipChord: 0.5, sweep: 2, dihedral: 3 },
-		fuselage: { name: "Fuselage", length: 4, diameter: 0.4 },
-	},
-	cessna: {
-		wing: { name: "Wing", span: 11, rootChord: 1.6, tipChord: 1.1, sweep: 1, dihedral: 1.7 },
-		fuselage: { name: "Fuselage", length: 8, diameter: 1.2 },
-	},
-	uav: {
-		wing: { name: "Wing", span: 3, rootChord: 0.4, tipChord: 0.25, sweep: 5, dihedral: 2 },
-		fuselage: { name: "Fuselage", length: 1.5, diameter: 0.25 },
-	},
-};
+// Demo aircraft (distinct, realistic airframes with tails) live in one shared
+// module so the TUI, CLI and MCP all build the SAME geometry. See demo-presets.ts.
+type DemoModel = DemoModelDef;
 
 // =============================================================================
 // Service Instances
@@ -2919,17 +2892,16 @@ export function VSPTab() {
 			// a separate binary that's often missing — "vspscript: Not Found").
 			// The demos are just wing(+fuselage) presets, so build them via the API.
 			if (status()?.pythonApiAvailable) {
-				const preset = DEMO_WING_PRESETS[demo.type] ?? DEMO_WING_PRESETS.glider;
-				await vspService.createModel(demo.name);
-				await vspService.addWing(preset.wing);
-				if (preset.fuselage) await vspService.addFuselage(preset.fuselage);
+				// Build the full aircraft (wing + tails + fuselage) via the shared path
+				// so the real .vsp3 matches the wireframe. Same call the CLI/MCP use.
+				await vspService.createDemo(demo.type);
 				const m = vspService.getCurrentModel();
 				if (m) {
 					setModel(m);
 					setGeoms(m.geometries);
 				}
 				// Wireframe geometry built from the preset params (not VSP's mesher).
-				setModelTris(presetToTriangles(preset));
+				setModelTris(presetToTriangles(demo.preset));
 				setStatusMessage(`${demo.name} created. Press 'w' for the 3D wireframe.`);
 				setView("wireframe");
 			} else if (scriptBridge.isAvailable()) {
