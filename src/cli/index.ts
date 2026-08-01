@@ -176,6 +176,13 @@ const { values, positionals } = parseArgs({
 		weight: {
 			type: "string",
 		},
+		// FEA aero-structural options (vsp fea)
+		root: { type: "string" },
+		tip: { type: "string" },
+		ribs: { type: "string" },
+		spar: { type: "string" },
+		material: { type: "string" },
+		loadfactor: { type: "string" },
 	},
 	allowPositionals: true,
 });
@@ -2057,6 +2064,77 @@ VSP Geometry Commands:
 			console.error("Error building wing:", error instanceof Error ? error.message : error);
 			process.exit(1);
 		}
+	} else if (subCommand === "fea") {
+		// One-shot aero-structural sizing (headless): build a wing, brace it, mesh
+		// and solve, report stress/deflection/SF + PASS/FAIL. Restored CLI path.
+		const span = parseNumber(values.span, 8);
+		const root = parseNumber(values.root, 1.2);
+		const tip = parseNumber(values.tip, 0.8);
+		const ribCount = Math.max(0, Math.floor(parseNumber(values.ribs, 3)));
+		const sparLoc = parseNumber(values.spar, 0.3);
+		const weight = parseNumber(values.weight, 100);
+		const loadFactor = parseNumber(values.loadfactor, 2.5);
+		const matArg = (values.material || "aluminum").toLowerCase();
+		const { FEA_MATERIALS, aeroStructuralSolve, safetyFactor } = await import(
+			"../integrations/openvsp/fea-solve"
+		);
+		const { addStructure, addPart, computeMesh, listGeoms } = await import(
+			"../integrations/openvsp/fea"
+		);
+		const material = FEA_MATERIALS.find((m) => m.name.toLowerCase().includes(matArg)) ?? FEA_MATERIALS[0];
+		try {
+			await vsp.createModel("fea-cli");
+			await vsp.addWing({ name: "Wing", span, rootChord: root, tipChord: tip });
+			const geoms = await listGeoms();
+			const list = geoms.success ? (geoms.data ?? []) : [];
+			const wing = list.find((g) => /wing/i.test(g.name)) ?? list[0];
+			if (!wing) throw new Error("no wing geometry to attach a structure to");
+			const sr = await addStructure(wing.id, { name: "Struct 1" });
+			if (!sr.success || !sr.data) throw new Error(sr.error ?? "add structure failed");
+			for (let i = 0; i < ribCount; i++) {
+				await addPart(wing.id, sr.data.index, "rib", { location: (i + 1) / (ribCount + 1) });
+			}
+			await addPart(wing.id, sr.data.index, "spar", { location: sparLoc });
+			const mesh = await computeMesh(wing.id, sr.data.index);
+			if (!mesh.success || !mesh.data) throw new Error(mesh.error ?? "mesh failed");
+			const r = await aeroStructuralSolve(mesh.data.calculixPath, {
+				weightKg: weight,
+				loadFactor,
+				material,
+				targetSF: 1.5,
+			});
+			if (!r.success) throw new Error(r.error ?? "solve failed");
+			const sf = safetyFactor(r);
+			if (values.json) {
+				await outputResult(
+					{
+						material: material.name,
+						mesh: { nodes: r.nodes, elements: r.elements },
+						maxVonMises_MPa: r.maxVonMises != null ? r.maxVonMises / 1e6 : null,
+						maxDeflection_mm: r.maxDisp != null ? r.maxDisp * 1000 : null,
+						safetyFactor: sf,
+						designLoad_N: r.designLoad,
+						loadFactor: r.loadFactor,
+						targetSF: r.targetSF,
+						pass: r.pass,
+					},
+					"fea",
+				);
+			} else {
+				console.log(`\nAero-structural sizing — ${material.name}`);
+				console.log("━".repeat(50));
+				console.log(`Wing: span ${span} m · root ${root} m · tip ${tip} m`);
+				console.log(`Structure: ${ribCount} ribs + 1 spar @ ${sparLoc}c`);
+				console.log(`Load: ${weight} kg × ${loadFactor} g = ${((r.designLoad ?? 0) / 1000).toFixed(1)} kN`);
+				console.log(`Mesh: ${r.nodes} nodes · ${r.elements} elements`);
+				console.log(`σ_vm max: ${(r.maxVonMises! / 1e6).toFixed(1)} MPa · δ max: ${(r.maxDisp! * 1000).toFixed(1)} mm`);
+				console.log(`Safety factor: ${sf?.toFixed(1)} vs target ${r.targetSF}  →  ${r.pass ? "PASS" : "FAIL"}`);
+			}
+			if (!r.pass) process.exit(1);
+		} catch (error) {
+			console.error("Error in FEA sizing:", error instanceof Error ? error.message : error);
+			process.exit(1);
+		}
 	} else if (subCommand === "status") {
 		// Show OpenVSP status
 		console.log(`\nOpenVSP Status`);
@@ -2084,6 +2162,10 @@ OpenVSP Commands:
   aerotui vsp geom add fuselage <n>  Add fuselage geometry
   aerotui vsp demo <type>            Create a demo aircraft (glider, cessna, uav, airliner, flyingwing)
   aerotui vsp wing <def.json>        Loft a multi-section wing from library airfoils (JSON def)
+  aerotui vsp fea [opts]             Aero-structural sizing: build+brace a wing, mesh, solve, PASS/FAIL
+    --span --root --tip              Wing geometry (m)
+    --ribs --spar                    Bracing (rib count, spar chord fraction)
+    --material --weight --loadfactor Aluminum/Steel/Titanium/CFRP, kg, limit n
   aerotui vsp status                 Show OpenVSP availability
 
 Note: OpenVSP Python API must be installed for most commands.
