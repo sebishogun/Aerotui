@@ -55,7 +55,7 @@ function TabItem(props: TabItemProps) {
 
 	// Arrow prefix for active tab
 	const prefix = props.active ? "> " : "  ";
-	const label = `${prefix}[${props.tab.shortcut}] ${props.tab.label}`;
+	const labelFg = () => (props.active ? palette.primary : palette.muted);
 
 	return (
 		<box
@@ -64,11 +64,16 @@ function TabItem(props: TabItemProps) {
 			height={1}
 			flexDirection="row"
 		>
-			<text
-				fg={props.active ? palette.primary : palette.muted}
-				attributes={props.active ? TextAttributes.BOLD : TextAttributes.NONE}
-			>
-				{label}
+			<text fg={labelFg()} attributes={props.active ? TextAttributes.BOLD : TextAttributes.NONE}>
+				{prefix}
+			</text>
+			{/* The number key always ACCENTED so every shortcut stands out. */}
+			<text fg="#ffcc00" attributes={TextAttributes.BOLD}>
+				[{props.tab.shortcut}]
+			</text>
+			<text fg={labelFg()} attributes={props.active ? TextAttributes.BOLD : TextAttributes.NONE}>
+				{" "}
+				{props.tab.label}
 			</text>
 			{/* Mark in-development features so users know they aren't release-ready.
 			    Plain ASCII badge — renders identically on kitty/sixel/Windows. */}

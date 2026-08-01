@@ -663,16 +663,27 @@ function BrowserPanel(props: {
 
 			{/* View Navigation */}
 			<For each={views()}>
-				{(item, idx) => (
-					<box>
-						<text
-							fg={props.view === item.key ? "#00ff88" : idx() === props.selectedIdx ? "#ffaa00" : "#888888"}
-							attributes={props.view === item.key || idx() === props.selectedIdx ? TextAttributes.BOLD : 0}
-						>
-							{idx() === props.selectedIdx ? ">" : " "} [{item.shortcut}] {item.label}
-						</text>
-					</box>
-				)}
+				{(item, idx) => {
+					const rowFg = () =>
+						props.view === item.key ? "#00ff88" : idx() === props.selectedIdx ? "#ffaa00" : "#888888";
+					const bold = () =>
+						props.view === item.key || idx() === props.selectedIdx ? TextAttributes.BOLD : 0;
+					return (
+						<box flexDirection="row">
+							<text fg={rowFg()} attributes={bold()}>
+								{idx() === props.selectedIdx ? "> " : "  "}
+							</text>
+							{/* shortcut key always accented so it stands out */}
+							<text fg="#ffcc00" attributes={TextAttributes.BOLD}>
+								[{item.shortcut}]
+							</text>
+							<text fg={rowFg()} attributes={bold()}>
+								{" "}
+								{item.label}
+							</text>
+						</box>
+					);
+				}}
 			</For>
 
 			<box height={1} />
