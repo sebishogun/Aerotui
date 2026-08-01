@@ -81,6 +81,7 @@ import {
 	renderWireframe,
 } from "../../visualization/stl-wireframe";
 import { KittyWireframeImage } from "../components/KittyWireframeImage";
+import { OperationTimer } from "../components/OperationTimer";
 import { KittySceneImage, type SceneLayer } from "../components/KittySceneImage";
 import { KittyPlotImage } from "../components/KittyPlotImage";
 import { type PlotSpec, vspPolarSpecs } from "../../visualization/plot-adapters";
@@ -1603,6 +1604,7 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 	const distribution = (): LoadDistribution => DISTRIBUTIONS[distIdx()];
 	const designLoad = (): number => weightKg() * 9.81 * loadFactor();
 	const [busy, setBusy] = createSignal(false);
+	const [startedAt, setStartedAt] = createSignal(0);
 	const [msg, setMsg] = createSignal("");
 	// Default camera: a 3/4 view of the (span-horizontal) wing so the planform,
 	// ribs/spars and thickness all read — not the old edge-on vertical blade.
@@ -1751,6 +1753,7 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 
 	const run = async (label: string, fn: () => Promise<void>): Promise<void> => {
 		if (busy() || !apiOk()) return;
+		setStartedAt(Date.now());
 		setBusy(true);
 		setMsg(label);
 		try {
@@ -2409,8 +2412,16 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 				</Show>
 			</Show>
 			<box height={1} />
-			<Show when={msg()}>
-				<text fg={busy() ? "#ffcc00" : "#888888"}>{busy() ? "⏳ " : ""}{msg()}</text>
+			{/* Running op → a live spinner + elapsed timer + estimate; idle → the last message. */}
+			<Show
+				when={busy()}
+				fallback={
+					<Show when={msg()}>
+						<text fg="#888888">{msg()}</text>
+					</Show>
+				}
+			>
+				<OperationTimer active={busy} label={msg} startedAt={startedAt} />
 			</Show>
 			{/* Result legend: which field is shown + its viridis range (low→high). */}
 			<Show when={resultMesh()}>

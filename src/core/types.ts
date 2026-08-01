@@ -607,6 +607,8 @@ export interface AppState {
 	pointEditorOpen: boolean;
 	/** Loading state */
 	loading: boolean;
+	/** Epoch ms when the current loading op began (for the elapsed timer). */
+	loadingStartedAt: number;
 	/** Error message */
 	error: string | null;
 	/** Status message */

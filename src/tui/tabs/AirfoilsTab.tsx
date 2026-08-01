@@ -38,6 +38,7 @@ import {
 } from "../../visualization/sixel-airfoil-renderer";
 import { AirfoilBrowser } from "../components/AirfoilBrowser";
 import { BLAnalysisPanel } from "../components/BLAnalysisPanel";
+import { OperationTimer } from "../components/OperationTimer";
 import { computePreviewPlacement } from "../utils/preview-placement";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import {
@@ -794,11 +795,13 @@ function QuickInfo() {
 				</text>
 				<box height={1} />
 
-				{/* Loading indicator - animated feel */}
+				{/* Loading indicator — live spinner + elapsed timer + estimate. */}
 				<Show when={loading()}>
-					<text fg="#ffff00" attributes={TextAttributes.BOLD}>
-						⟳ Analyzing...
-					</text>
+					<OperationTimer
+						active={loading}
+						label={() => "Analyzing"}
+						startedAt={() => state.loadingStartedAt}
+					/>
 					<box height={1} />
 				</Show>
 
