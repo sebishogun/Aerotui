@@ -33,6 +33,7 @@ import {
 	DEFAULT_FIGURE_SETTINGS,
 	mergeFigureSettings,
 } from "../../visualization/figure-settings";
+import type { FeaRun } from "../../core/fea-history";
 import { getVaultManager, initVault } from "../../core/vault";
 import type { StoredPolar } from "../../core/workspace";
 import type { RenderMode } from "../../visualization/airfoil-renderer";
@@ -111,6 +112,7 @@ const BLOCKING_OVERLAYS: ReadonlyArray<{ scope: string; isOpen: () => boolean }>
 	{ scope: "learn", isOpen: () => state.learnOpen },
 	{ scope: "export", isOpen: () => state.exportOpen },
 	{ scope: "design-snapshots", isOpen: () => state.designSnapshotsOpen },
+	{ scope: "fea-history", isOpen: () => state.feaHistoryOpen },
 	{ scope: "figure-studio", isOpen: () => state.figureStudioOpen },
 ];
 
@@ -210,6 +212,8 @@ const initialState: AppState = {
 
 	helpOpen: false,
 	designSnapshotsOpen: false,
+	feaHistoryOpen: false,
+	feaRecreateRequest: null,
 	figureStudioOpen: false,
 	designRestoreRequest: null,
 	guideOpen: false,
@@ -604,6 +608,22 @@ export function openDesignSnapshots(): void {
 }
 export function closeDesignSnapshots(): void {
 	setState("designSnapshotsOpen", false);
+}
+export function openFeaHistory(): void {
+	setState("feaHistoryOpen", true);
+}
+export function closeFeaHistory(): void {
+	setState("feaHistoryOpen", false);
+}
+/** History overlay → VSP tab: recreate this run's structure (rebuild its parts). */
+export function requestFeaRecreate(run: FeaRun): void {
+	setState("feaRecreateRequest", structuredClone(unwrap(run)));
+	setState("feaHistoryOpen", false);
+}
+export function consumeFeaRecreate(): FeaRun | null {
+	const r = state.feaRecreateRequest;
+	if (r) setState("feaRecreateRequest", null);
+	return r ? (structuredClone(unwrap(r)) as FeaRun) : null;
 }
 /** Gallery → Design tab: restore this airfoil as the modified geometry. */
 export function requestDesignRestore(airfoil: Airfoil): void {

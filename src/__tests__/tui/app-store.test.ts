@@ -221,6 +221,9 @@ describe("overlay-clear contract (the painter-over-carousel bug)", () => {
 		store.openAlphaDist();
 		expect(store.isAnyOverlayOpen()).toBe(true);
 		store.closeAlphaDist();
+		store.openFeaHistory();
+		expect(store.isAnyOverlayOpen()).toBe(true);
+		store.closeFeaHistory();
 		store.openFigureStudio();
 		expect(store.isAnyOverlayOpen()).toBe(true);
 		store.closeFigureStudio();
