@@ -1063,10 +1063,13 @@ result["data"] = True
 export async function extractAirfoilFromWing(
 	componentId: string,
 	station: number,
+	modelPath: string = VSP_TEMP_MODEL_PATH,
 ): Promise<PythonScriptResult<{ x: number[]; y: number[]; name: string }>> {
 	const safeComponentId = escapePythonString(componentId);
 	const safeStation = safeNum(station, "station");
-	const safeTempPath = escapePythonString(VSP_TEMP_MODEL_PATH);
+	// Read from the given model file (defaults to the shared session model) so the
+	// CLI can extract straight from an arbitrary .vsp3 without publishing to session.
+	const safeTempPath = escapePythonString(modelPath);
 
 	const script = `
 import os
@@ -1098,68 +1101,52 @@ else:
         # Get the XSec
         xsec = vsp.GetXSec(xsec_surf, section_idx)
         
-        # Get the airfoil coordinates from the XSec shape
-        # Use GetAirfoilCoordinates which returns upper and lower surface points
-        upper_x = []
-        upper_y = []
-        lower_x = []
-        lower_y = []
-        
-        # Try to get coordinates via the XSec curve
+        # Extract the airfoil contour. vec3d components MUST come out via .x()/.y()
+        # (raw vec3d objects are not JSON-serialisable — that was the extract bug).
+        af_name = vsp.GetGeomName(wing_id) + "_station_" + str(round(station, 2))
         try:
-            # GetXSecPnts returns a vector of vec3d
-            pnts = vsp.GetAirfoilCoordinates(wing_id, station)
-            
-            x_coords = []
-            y_coords = []
-            
-            if len(pnts) > 0:
-                # pnts is typically a flat array of alternating x,y pairs
-                # or vec3d objects depending on OpenVSP version
-                for i in range(0, len(pnts), 3):
-                    if i + 1 < len(pnts):
-                        x_coords.append(pnts[i])
-                        y_coords.append(pnts[i + 1])
-            
-            if len(x_coords) > 2:
-                result["data"] = {
-                    "x": x_coords,
-                    "y": y_coords,
-                    "name": vsp.GetGeomName(wing_id) + "_station_" + str(round(station, 2))
-                }
-            else:
-                raise Exception("GetAirfoilCoordinates returned insufficient points")
-                
+            # Primary: the XSec's own upper/lower point lists (high-res, normalized
+            # 0..1 chord). Assemble in Selig order: TE -> upper -> LE -> lower -> TE.
+            upper = vsp.GetAirfoilUpperPnts(xsec)  # LE -> TE, vector<vec3d>
+            lower = vsp.GetAirfoilLowerPnts(xsec)  # LE -> TE, vector<vec3d>
+            if len(upper) < 3 or len(lower) < 3:
+                raise Exception("XSec returned too few surface points")
+            contour = list(reversed(upper)) + list(lower)[1:]  # drop duplicate LE
+            x_coords = [p.x() for p in contour]
+            y_coords = [p.y() for p in contour]
+            if len(x_coords) < 10:
+                raise Exception("assembled contour too short")
+            result["data"] = {"x": x_coords, "y": y_coords, "name": af_name}
         except Exception as e1:
-            # Fallback: Use CompPntCoord approach - tessellate the XSec shape
             try:
-                # Get XSec shape points
-                num_pts = 101  # number of points around the airfoil
-                coords_x = []
-                coords_y = []
-                
-                for i in range(num_pts):
-                    u = float(i) / float(num_pts - 1)
-                    pnt = vsp.CompPnt01(wing_id, 0, u, station)
-                    coords_x.append(pnt.x())
-                    coords_y.append(pnt.z())  # z is typically the thickness direction
-                
-                # Normalize to chord
-                if len(coords_x) > 0:
-                    min_x = min(coords_x)
-                    max_x = max(coords_x)
-                    chord = max_x - min_x
-                    if chord > 1e-10:
-                        coords_x = [(x - min_x) / chord for x in coords_x]
-                        coords_y = [y / chord for y in coords_y]
-                
-                result["data"] = {
-                    "x": coords_x,
-                    "y": coords_y,
-                    "name": vsp.GetGeomName(wing_id) + "_station_" + str(round(station, 2))
-                }
+                # Fallback 1: GetAirfoilCoordinates returns a closed contour of vec3d.
+                pnts = vsp.GetAirfoilCoordinates(wing_id, station)
+                x_coords = [p.x() for p in pnts]
+                y_coords = [p.y() for p in pnts]
+                if len(x_coords) < 10:
+                    raise Exception("GetAirfoilCoordinates returned insufficient points")
+                result["data"] = {"x": x_coords, "y": y_coords, "name": af_name}
             except Exception as e2:
-                result["error"] = f"Failed to extract airfoil coordinates: primary method: {str(e1)}, fallback method: {str(e2)}"
+                try:
+                    # Fallback 2: tessellate the surface directly (x chord, z thickness).
+                    num_pts = 101
+                    coords_x = []
+                    coords_y = []
+                    for i in range(num_pts):
+                        u = float(i) / float(num_pts - 1)
+                        pnt = vsp.CompPnt01(wing_id, 0, u, station)
+                        coords_x.append(pnt.x())
+                        coords_y.append(pnt.z())
+                    if len(coords_x) > 0:
+                        min_x = min(coords_x)
+                        max_x = max(coords_x)
+                        chord = max_x - min_x
+                        if chord > 1e-10:
+                            coords_x = [(x - min_x) / chord for x in coords_x]
+                            coords_y = [y / chord for y in coords_y]
+                    result["data"] = {"x": coords_x, "y": coords_y, "name": af_name}
+                except Exception as e3:
+                    result["error"] = f"Failed to extract airfoil coordinates: {str(e1)} | {str(e2)} | {str(e3)}"
 `;
 
 	return runVSPPythonScript<{ x: number[]; y: number[]; name: string }>(script);

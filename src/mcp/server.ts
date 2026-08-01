@@ -134,8 +134,9 @@ const TOOL_REGISTRY: Record<string, ToolMeta[]> = {
 	analysis: [
 		{ name: "cfd_list_presets", summary: "List CFD validation cases", description: "Canonical airfoil CFD cases with published reference coefficient ranges to run + verify against.", parameters: "(none)" },
 		{ name: "cfd_verify", summary: "Verify a CFD result vs reference", description: "Check a CFD result's CL/CD/CM against a validation preset's reference ranges → pass/fail.", parameters: "preset (string id), cl (number), cd (number), cm? (number)" },
-		{ name: "analyze_airfoil", summary: "Single-point analysis at alpha/Re", description: "Analyze airfoil at a single operating point. Returns CL, CD, CM, L/D.", parameters: "airfoil (string), alpha (number), Re (number), Mach? (number), engine? (auto|neuralfoil|xfoil)" },
-		{ name: "generate_polar", summary: "Alpha sweep polar generation", description: "Generate polar (CL vs CD curve) over alpha range.", parameters: "airfoil (string), Re (number), alpha_start? (-5), alpha_end? (15), alpha_step? (1), Mach? (0), Ncrit? (9), engine? (auto|neuralfoil|xfoil|analytical)" },
+		{ name: "cfd_run", summary: "Run a real CFD (OpenFOAM) solve", description: "Run steady-RANS CFD on an airfoil (by name) OR a wing section (componentId + station). Minutes/point; needs OpenFOAM installed. Returns CL, CD, CM, L/D from the solve. This is the first-class 'run CFD' verb — same solver as analyze_airfoil engine='openfoam'.", parameters: "airfoil? (string), componentId? (string), station? (0-1), alpha (number), Re (number), Mach? (number)" },
+		{ name: "analyze_airfoil", summary: "Single-point analysis at alpha/Re", description: "Analyze airfoil at a single operating point. Returns CL, CD, CM, L/D. engine='openfoam' runs real CFD.", parameters: "airfoil (string), alpha (number), Re (number), Mach? (number), engine? (auto|neuralfoil|xfoil|analytical|openfoam)" },
+		{ name: "generate_polar", summary: "Alpha sweep polar generation", description: "Generate polar (CL vs CD curve) over alpha range. engine='openfoam' runs a CFD sweep (slow).", parameters: "airfoil (string), Re (number), alpha_start? (-5), alpha_end? (15), alpha_step? (1), Mach? (0), Ncrit? (9), engine? (auto|neuralfoil|xfoil|analytical|openfoam)" },
 		{ name: "compare_airfoils", summary: "Compare multiple airfoils", description: "Compare performance of multiple airfoils at same conditions.", parameters: "airfoils (string[]), alpha (number), Re (number)" },
 		{ name: "analyze_stall", summary: "Stall characteristics analysis", description: "Analyze stall behavior and characteristics.", parameters: "airfoil (string), Re (number), alpha_start? (-2), alpha_end? (20)" },
 		{ name: "generate_cl_polar", summary: "CL-sweep polar (CSEQ mode)", description: "Generate polar by sweeping target CL values.", parameters: "airfoil (string), Re (number), cl_start? (0), cl_end? (1.5), cl_step? (0.1)" },
@@ -437,7 +438,7 @@ registerTool(
 		Ncrit: z.number().optional().describe("Transition N-factor (default: 9)"),
 		xtr_top: z.number().optional().describe("Force upper transition location (0-1)"),
 		xtr_bot: z.number().optional().describe("Force lower transition location (0-1)"),
-		engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical"]).optional().describe("Analysis engine"),
+		engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical", "openfoam"]).optional().describe('Analysis engine. "openfoam" runs a real steady-RANS CFD solve (minutes/point, needs OpenFOAM installed).'),
 		fallback: z.boolean().optional().describe("Enable NeuralFoil fallback on XFOIL failure"),
 		validate: z.boolean().optional().describe("Validate results for physical plausibility"),
 		output_format: z.enum(["text", "json", "both"]).optional().describe("Output format"),
@@ -489,7 +490,7 @@ registerTool(
 		Re: z.number().describe("Reynolds number"),
 		Mach: z.number().optional().describe("Mach number (default: 0)"),
 		Ncrit: z.number().optional().describe("Transition N-factor (default: 9)"),
-		engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical"]).optional().describe("Analysis engine (default: auto)"),
+		engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical", "openfoam"]).optional().describe('Analysis engine (default: auto). "openfoam" runs steady-RANS CFD at each alpha (slow; needs OpenFOAM).'),
 		output_format: z
 			.enum(["text", "json", "both"])
 			.optional()
@@ -1914,6 +1915,69 @@ registerTool(
 				text: JSON.stringify({ preset: p.id, source: p.source, ...v }, null, 2),
 			}],
 		};
+	},
+);
+
+// Run a real steady-RANS CFD (OpenFOAM) solve — the first-class "run CFD" verb.
+// Same solver path as analyze_airfoil engine="openfoam"; additionally can take a
+// wing section straight from a VSP model (componentId + station) so an agent can
+// go build-wing → cfd_run without a manual extract step.
+registerTool(
+	"cfd_run",
+	{
+		airfoil: z.string().optional().describe('Airfoil name/NACA designation (e.g. "NACA 0012"). Omit if using componentId.'),
+		componentId: z.string().optional().describe("Wing component ID to extract a section from (needs a loaded VSP model). Alternative to airfoil."),
+		station: z.number().min(0).max(1).optional().describe("Spanwise station 0-1 for componentId extraction (default: 0 = root)."),
+		alpha: z.number().describe("Angle of attack in degrees"),
+		Re: z.number().describe("Reynolds number"),
+		Mach: z.number().optional().describe("Mach number (default: 0)"),
+	},
+	async ({ airfoil, componentId, station = 0, alpha, Re, Mach = 0 }) => {
+		try {
+			const { createAirfoil, coordinatesToAirfoil } = await import("../core/airfoil");
+			let af: Airfoil;
+			if (componentId) {
+				const { extractAirfoilFromWing } = await import("../integrations/openvsp/service");
+				const ex = await extractAirfoilFromWing(componentId, station);
+				if (!ex.success || !ex.data) {
+					return {
+						content: [{ type: "text", text: `Could not extract section from ${componentId}: ${ex.error || "unknown error"}. Load a VSP model with a wing first (vsp_load_model / vsp_build_wing).` }],
+						isError: true,
+					};
+				}
+				af = coordinatesToAirfoil(ex.data.x, ex.data.y, ex.data.name || `${componentId}_${station.toFixed(2)}`);
+			} else if (airfoil) {
+				af = createAirfoil(airfoil);
+			} else {
+				return {
+					content: [{ type: "text", text: "cfd_run needs either 'airfoil' (a name) or 'componentId' (a wing to extract a section from)." }],
+					isError: true,
+				};
+			}
+
+			const result = await analyze(af, { alpha, Re, Mach }, { engine: "openfoam" as EngineType });
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						airfoil: af.name,
+						source: result.source, // "openfoam" when the CFD solve ran
+						conditions: { alpha, Re, Mach },
+						CL: result.CL,
+						CD: result.CD,
+						CM: result.CM,
+						LD: result.CD !== 0 ? result.CL / result.CD : null,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			// The router throws a clear "OpenFOAM was not found" message when the
+			// solver is absent — surface it verbatim so the agent knows what to install.
+			return {
+				content: [{ type: "text", text: `CFD run failed: ${error instanceof Error ? error.message : error}` }],
+				isError: true,
+			};
+		}
 	},
 );
 

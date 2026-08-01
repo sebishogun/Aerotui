@@ -41,7 +41,8 @@ import {
 	vspResults,
 	vspView,
 } from "../stores/vspStore";
-import { VSPService, VSP_TEMP_MODEL_PATH } from "../../integrations/openvsp/service";
+import { VSPService, VSP_TEMP_MODEL_PATH, extractAirfoilFromWing } from "../../integrations/openvsp/service";
+import { coordinatesToAirfoil } from "../../core/airfoil";
 import { VSPInstaller, detectPlatform, getManualInstallInstructions } from "../../integrations/openvsp/installer";
 import type { InstallProgress, PlatformInfo } from "../../integrations/openvsp/installer";
 import { VSPScriptBridge } from "../../integrations/openvsp/script-bridge";
@@ -84,6 +85,8 @@ import {
 	openFeaSettings,
 	openVspPrompt,
 	openWingDesigner,
+	selectAirfoil,
+	setActiveTab,
 	setFocusedPanel,
 	setStatusMessage,
 	setTabKeyLocal,
@@ -857,13 +860,19 @@ function ModelView(props: {
 	onSelectGeom: (idx: number) => void;
 	onImport: () => void;
 	onRename: () => void;
+	onSendToCfd: () => void;
 }) {
+	// Is there a wing to extract a CFD section from? (gates the C shortcut/hint)
+	const hasWing = () =>
+		props.geoms.some((g) => g.type === "WING" || /wing/i.test(g.name));
+
 	useGuardedKeyboard("base", (key) => {
 
 		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
 
 		if (key.name === "i") return void props.onImport();
 		if (key.sequence === "R") return void props.onRename();
+		if (key.sequence === "C" && hasWing()) return void props.onSendToCfd();
 		switch (key.name) {
 			case "j":
 			case "down":
@@ -922,6 +931,13 @@ function ModelView(props: {
 					</For>
 					<box height={1} />
 					<text fg="#666666">j/k: select geometry</text>
+					<Show when={hasWing()}>
+						<box height={1} />
+						<text fg="#00ff88" attributes={TextAttributes.BOLD}>
+							C: send root section → CFD
+						</text>
+						<text fg="#556677">extracts the wing root airfoil → CFD tab (mesh + solve there)</text>
+					</Show>
 				</Show>
 			</Show>
 		</box>
@@ -3306,6 +3322,30 @@ export function VSPTab() {
 		setPromptValue(model()?.name ?? "");
 		openVspPrompt();
 	};
+	// VSP → CFD bridge: pull the wing root section out as an airfoil, make it the
+	// selected airfoil (which the CFD tab meshes + solves), and jump to CFD. The
+	// same section flows to XFOIL/NeuralFoil too, but "ready for CFD" is the ask.
+	const handleSendToCfd = async (): Promise<void> => {
+		const wing = geoms().find((g) => g.type === "WING" || /wing/i.test(g.name));
+		if (!wing) {
+			setStatusMessage("No wing in the model to extract a section from.");
+			return;
+		}
+		setStatusMessage(`Extracting ${wing.name} root section…`);
+		try {
+			const ex = await extractAirfoilFromWing(wing.id, 0, VSP_TEMP_MODEL_PATH);
+			if (!ex.success || !ex.data) {
+				setStatusMessage(`Section extract failed: ${ex.error ?? "unknown error"}`);
+				return;
+			}
+			const af = coordinatesToAirfoil(ex.data.x, ex.data.y, ex.data.name || `${wing.name}_root`);
+			selectAirfoil(af);
+			setActiveTab("cfd");
+			setStatusMessage(`${af.name} → CFD-ready. Press r to run a steady-RANS solve.`);
+		} catch (e) {
+			setStatusMessage(`Section extract failed: ${e instanceof Error ? e.message : String(e)}`);
+		}
+	};
 	const submitPrompt = async (): Promise<void> => {
 		const v = promptValue().trim();
 		closeVspPrompt();
@@ -3397,6 +3437,7 @@ export function VSPTab() {
 					onSelectGeom={setSelectedGeom}
 					onImport={openImport}
 					onRename={openRename}
+					onSendToCfd={handleSendToCfd}
 				/>
 			</Show>
 			<Show when={view() === "create"}>
