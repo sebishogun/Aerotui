@@ -226,6 +226,14 @@ export const CLI_COMMANDS: CliCommand[] = [
 	},
 	{
 		name: "vsp",
+		display: "vsp fea [opts]",
+		summary: "Aero-structural sizing (build+brace wing, mesh, solve, PASS/FAIL)",
+		usage: [
+			"aerotui vsp fea --span 8 --root 1.2 --tip 0.8 --ribs 3 --spar 0.35 --material steel --weight 120 --loadfactor 2.5 --json",
+		],
+	},
+	{
+		name: "vsp",
 		display: "vsp status",
 		summary: "Check OpenVSP availability",
 		usage: [],
