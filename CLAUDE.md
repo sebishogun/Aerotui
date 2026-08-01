@@ -388,6 +388,7 @@ and unit-tested; the live bridge + solve are covered by `scripts/e2e/fea-verify.
 | `-` `=` · `0` · `G` | Zoom out/in · reset view · toggle reference grid + axes |
 | `t` / `d` | Cycle field (von Mises ↔ displacement) / toggle deformed shape |
 | `e` / `H` | Export the render (PNG) + solved results (CSV/JSON) / open the run-history overlay |
+| `o` | Wizard Settings overlay — a consolidated popup editor for the load + material inputs (j/k field · h/l adjust · Enter/w run · Esc); registered in `BLOCKING_OVERLAYS` |
 | `i` | Toggleable plain-language explainer (defines every part/metric/key; for students) |
 | `j`/`k` · `tab` · arrows/drag · `r` | Select parts · next structure · rotate · reload |
 
