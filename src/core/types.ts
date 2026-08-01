@@ -585,6 +585,8 @@ export interface AppState {
 	feaHistoryOpen: boolean;
 	/** FEA explain overlay (plain-language guide to the Structures workbench). */
 	feaExplainOpen: boolean;
+	/** FEA wizard/solve settings overlay (consolidated load + material editor). */
+	feaSettingsOpen: boolean;
 	/** One-shot channel: history overlay asks the VSP tab to recreate a run's structure. */
 	feaRecreateRequest: FeaRun | null;
 	/** Figure Studio overlay (live-styled polar figures). */

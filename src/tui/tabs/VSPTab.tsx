@@ -63,9 +63,11 @@ import {
 	consumeFeaRecreate,
 	displayState,
 	focusAndEngagePanel,
+	closeFeaSettings,
 	isAnyOverlayOpen,
 	openFeaExplain,
 	openFeaHistory,
+	openFeaSettings,
 	setFocusedPanel,
 	setStatusMessage,
 	setTabKeyLocal,
@@ -2234,6 +2236,9 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 			case "i":
 				openFeaExplain();
 				break;
+			case "o":
+				openFeaSettings();
+				break;
 		}
 	});
 
@@ -2264,6 +2269,59 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 	const MAT_COLORS = ["#8fbcd4", "#5fa8d3", "#c0d860", "#d0a0e0", "#60d0b0", "#a0c0e0", "#d0b070"];
 	const matColor = (): string => MAT_COLORS[matIdx() % MAT_COLORS.length];
 
+	// Consolidated wizard/solve inputs for the settings overlay (o) — one editable
+	// field per line, the same knobs the inline keys drive.
+	const r1 = (n: number): number => Math.round(n * 10) / 10;
+	const feaFields = [
+		{
+			label: "Weight",
+			value: () => `${weightKg()} kg`,
+			dec: () => setWeightKg((w) => Math.max(1, w - 10)),
+			inc: () => setWeightKg((w) => w + 10),
+		},
+		{
+			label: "Load factor (n)",
+			value: () => `${loadFactor()} g`,
+			dec: () => setLoadFactor((n) => Math.max(1, r1(n - 0.5))),
+			inc: () => setLoadFactor((n) => Math.min(9, r1(n + 0.5))),
+		},
+		{
+			label: "Lift distribution",
+			value: () => distribution(),
+			dec: () => setDistIdx((i) => (i - 1 + DISTRIBUTIONS.length) % DISTRIBUTIONS.length),
+			inc: () => setDistIdx((i) => (i + 1) % DISTRIBUTIONS.length),
+		},
+		{
+			label: "Material",
+			value: () => material().name,
+			dec: () => setMatIdx((i) => (i - 1 + FEA_MATERIALS.length) % FEA_MATERIALS.length),
+			inc: () => setMatIdx((i) => (i + 1) % FEA_MATERIALS.length),
+		},
+		{
+			label: "Target safety factor",
+			value: () => targetSF().toFixed(1),
+			dec: () => setTargetSF((v) => Math.max(1, r1(v - 0.1))),
+			inc: () => setTargetSF((v) => Math.min(5, r1(v + 0.1))),
+		},
+	];
+	const [feaSetSel, setFeaSetSel] = createSignal(0);
+	useGuardedKeyboard("fea-settings", (key) => {
+		// Close on Esc/q only — NOT `o`: the opening `o` keypress is still in flight
+		// when this guarded handler first runs, so an `o`-to-close would slam it shut
+		// the instant it opened.
+		if (key.name === "escape" || key.name === "q") return closeFeaSettings();
+		if (key.name === "j" || key.name === "down")
+			return void setFeaSetSel((i) => Math.min(feaFields.length - 1, i + 1));
+		if (key.name === "k" || key.name === "up")
+			return void setFeaSetSel((i) => Math.max(0, i - 1));
+		if (key.name === "h" || key.name === "left") return void feaFields[feaSetSel()].dec();
+		if (key.name === "l" || key.name === "right") return void feaFields[feaSetSel()].inc();
+		if (key.name === "return" || key.name === "w") {
+			closeFeaSettings();
+			void wizardIt();
+		}
+	});
+
 	return (
 		<box padding={1} flexDirection="column" flexGrow={1}>
 			<box flexDirection="row">
@@ -2276,7 +2334,7 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 				build: n:struct b:rib p:spar h/l:move x:del · run: m:mesh s:solve w:wizard e:export · i:help
 			</text>
 			<text fg="#666666">
-				load: c:material v:dist [/]:weight ,/.:factor · view: drag/arrows:rotate -/=:zoom 0:reset G:grid t:field d:deform · H:history
+				load: c:material v:dist [/]:weight ,/.:factor o:settings · view: drag/arrows:rotate -/=:zoom 0:reset G:grid t:field d:deform · H:history
 			</text>
 			<box height={1} />
 			<Show
@@ -2406,6 +2464,66 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 				lines={gridLines}
 				fitBounds={sceneBounds}
 			/>
+			{/* Wizard settings overlay (o) — a consolidated editor for the options-
+			    heavy aero-structural flow, like the analysis Settings popup. */}
+			<Show when={state.feaSettingsOpen}>
+				<box
+					position="absolute"
+					top={1}
+					left={3}
+					right={3}
+					bottom={1}
+					zIndex={200}
+					border
+					borderColor="#00aaff"
+					backgroundColor="#0a0a1a"
+					flexDirection="column"
+					padding={1}
+				>
+					<box flexDirection="row" flexShrink={0}>
+						<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
+							Wizard Settings
+						</text>
+						<box flexGrow={1} />
+						<text fg="#556677">j/k field · h/l adjust · Enter/w run · Esc</text>
+					</box>
+					<box height={1} />
+					<For each={feaFields}>
+						{(f, i) => {
+							const isSel = () => i() === feaSetSel();
+							return (
+								<box flexDirection="row">
+									<text
+										fg={isSel() ? "#00d0ff" : "#8a94a4"}
+										attributes={isSel() ? TextAttributes.BOLD : undefined}
+									>
+										{isSel() ? "▸ " : "  "}
+										{f.label.padEnd(24)}
+									</text>
+									<text
+										fg={isSel() ? "#ffffff" : "#cccccc"}
+										attributes={isSel() ? TextAttributes.BOLD : undefined}
+									>
+										{isSel() ? "‹ " : "  "}
+										{f.value()}
+										{isSel() ? " ›" : ""}
+									</text>
+								</box>
+							);
+						}}
+					</For>
+					<box height={1} />
+					<text fg="#88aaff">
+						Design load = weight × g × n = {(designLoad() / 1000).toFixed(1)} kN
+					</text>
+					<text fg="#888888">
+						Material yield {(material().yield / 1e6).toFixed(0)} MPa · E{" "}
+						{(material().E / 1e9).toFixed(0)} GPa
+					</text>
+					<box height={1} />
+					<text fg="#00d0ff">Enter / w — run the aero-structural wizard with these settings</text>
+				</box>
+			</Show>
 		</box>
 	);
 }
