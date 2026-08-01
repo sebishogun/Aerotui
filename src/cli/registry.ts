@@ -226,6 +226,15 @@ export const CLI_COMMANDS: CliCommand[] = [
 	},
 	{
 		name: "vsp",
+		display: "vsp extract [--station n]",
+		summary: "Extract a wing section airfoil (→ .dat, or --cfd runs a CFD solve on it)",
+		usage: [
+			"aerotui vsp extract --station 0 -o root.dat",
+			"aerotui vsp extract --station 0.5 --cfd -a 5 -r 1e6",
+		],
+	},
+	{
+		name: "vsp",
 		display: "vsp fea [opts]",
 		summary: "Aero-structural sizing (build+brace wing, mesh, solve, PASS/FAIL)",
 		usage: [
@@ -255,6 +264,12 @@ export const CLI_COMMANDS: CliCommand[] = [
 		display: "foampolar <airfoil>",
 		summary: "OpenFOAM RANS alpha-sweep polar (minutes per point; overlays on plots)",
 		usage: ["aerotui foampolar \"NACA 0012\" -r 1e6 --alpha-start 0 --alpha-end 10"],
+	},
+	{
+		name: "cfd",
+		display: "cfd run <airfoil>",
+		summary: "Run a real steady-RANS CFD (OpenFOAM) solve at one point (needs OpenFOAM)",
+		usage: ['aerotui cfd run "NACA 0012" -a 5 -r 1e6'],
 	},
 	{
 		name: "cfd",

@@ -12,6 +12,7 @@ import {
 	coordinatesToKulfan,
 	parseAirfoilDat,
 	exportAirfoilDat,
+	coordinatesToAirfoil,
 	createAirfoil,
 	deflectFlap,
 	setTrailingEdgeGap,
@@ -523,6 +524,26 @@ describe("DAT File I/O", () => {
 
 		expect(airfoil).toBeDefined();
 		expect(airfoil.coordinates!.x.length).toBe(15);
+	});
+
+	test("coordinatesToAirfoil builds a valid airfoil from raw coords (VSP→CFD bridge)", () => {
+		const src = generateNACA4("0012");
+		const af = coordinatesToAirfoil(src.coordinates!.x, src.coordinates!.y, "Extracted Section");
+
+		expect(af.name).toBe("Extracted Section");
+		expect(af.coordinates!.x.length).toBe(src.coordinates!.x.length);
+		// Copies the arrays (mutating the input must not affect the result).
+		expect(af.coordinates!.x).not.toBe(src.coordinates!.x);
+		// Flows straight back out as a .dat, exactly like a loaded file.
+		expect(exportAirfoilDat(af).split("\n")[0]).toBe("Extracted Section");
+	});
+
+	test("coordinatesToAirfoil rejects degenerate / non-finite contours", () => {
+		expect(() => coordinatesToAirfoil([0, 1], [0, 0], "TooFew")).toThrow();
+		expect(() => coordinatesToAirfoil([0, 1, 2], [0, 1], "Mismatch")).toThrow();
+		const x = Array.from({ length: 12 }, (_, i) => i / 11);
+		const y = x.map((_, i) => (i === 3 ? Number.NaN : 0.05));
+		expect(() => coordinatesToAirfoil(x, y, "NaN")).toThrow();
 	});
 });
 

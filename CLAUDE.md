@@ -340,6 +340,31 @@ Load an **external** result with `:foam <case-dir-or-.foam>` (command mode) — 
 inspects the case, lists its point fields, and jumps to the flow view; the viewer
 then works on any case, not just AeroTUI's own runs.
 
+### VSP → CFD bridge (a built/loaded wing is "ready for CFD")
+
+A 3D VSP model feeds the (2D-airfoil) CFD tab through its **root section**. In the
+VSP tab's **Model** view, `C` extracts the wing root airfoil, makes it the selected
+airfoil, and jumps to the CFD tab — then `r` runs a steady-RANS solve on it. The
+same section flows to XFOIL/NeuralFoil (Analysis tab) too. Headless equivalents:
+
+```bash
+aerotui vsp wing wing.json -o wing.vsp3            # build a lofted wing
+aerotui vsp extract wing.vsp3 --station 0 -o root.dat   # pull the root section → .dat
+aerotui vsp extract wing.vsp3 --station 0 --cfd -a 5 -r 1e6   # …or run CFD on it directly
+```
+
+CFD itself is a first-class analysis engine (`engine=openfoam`), so it runs from the
+CLI/MCP without the TUI: `aerotui cfd run "NACA 0012" -a 5 -r 1e6` (single point) or
+`aerotui analyze … -e openfoam` / `aerotui foampolar …` (sweep). All need OpenFOAM
+installed; the router errors clearly if it's absent.
+
+**For AI agents (MCP):** `cfd_run` is the "run CFD" verb — pass either `airfoil`
+(a name) or `componentId`+`station` (extract straight from a loaded VSP wing), plus
+`alpha`/`Re`. `analyze_airfoil` and `generate_polar` also accept `engine:"openfoam"`.
+So a full agent flow is `vsp_build_wing` → `vsp_extract_airfoil` (inspect) →
+`cfd_run {componentId, station, alpha, Re}`. `cfd_list_presets`/`cfd_verify` give
+canonical cases to check a solve against.
+
 ### In-terminal GPU field viewer (ParaView parity)
 
 The CFD results render **in the terminal** via WebGPU (Vulkan) → kitty **or sixel**

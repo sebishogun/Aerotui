@@ -57,6 +57,22 @@ export const MCP_TOOLS: MCPToolDefinition[] = [
 		returns: "Per-coefficient in-range checks + overall pass/fail",
 	},
 	{
+		name: "cfd_run",
+		displayName: "Run CFD (OpenFOAM)",
+		description:
+			"Run a real steady-RANS CFD solve on an airfoil (by name) OR a wing section (componentId + station). Minutes/point; needs OpenFOAM installed. Same solver as analyze_airfoil engine='openfoam'. Lets an agent go build-wing → cfd_run directly.",
+		category: "analysis",
+		parameters: [
+			{ name: "airfoil", type: "string", description: "Airfoil name/NACA designation (omit if using componentId)", required: false },
+			{ name: "componentId", type: "string", description: "Wing component ID to extract a section from (needs a loaded VSP model)", required: false },
+			{ name: "station", type: "number", description: "Spanwise station 0-1 for componentId extraction", required: false, default: 0 },
+			{ name: "alpha", type: "number", description: "Angle of attack in degrees", required: true },
+			{ name: "Re", type: "number", description: "Reynolds number", required: true },
+			{ name: "Mach", type: "number", description: "Mach number", required: false, default: 0 },
+		],
+		returns: "CL, CD, CM, L/D from the CFD solve (source='openfoam')",
+	},
+	{
 		name: "analyze_airfoil",
 		displayName: "Analyze Airfoil",
 		description: "Single-point aerodynamic analysis of an airfoil at specified conditions",
@@ -67,7 +83,7 @@ export const MCP_TOOLS: MCPToolDefinition[] = [
 			{ name: "Re", type: "number", description: "Reynolds number", required: true },
 			{ name: "Mach", type: "number", description: "Mach number", required: false, default: 0 },
 			{ name: "Ncrit", type: "number", description: "Transition N-factor", required: false, default: 9 },
-			{ name: "engine", type: "string", description: "Analysis engine", required: false, default: "auto", enum: ["auto", "neuralfoil", "xfoil", "analytical"] },
+			{ name: "engine", type: "string", description: "Analysis engine (openfoam = real CFD, slow, needs OpenFOAM)", required: false, default: "auto", enum: ["auto", "neuralfoil", "xfoil", "analytical", "openfoam"] },
 			{ name: "output_format", type: "string", description: "Output format", required: false, default: "both", enum: ["text", "json", "both"] },
 		],
 		returns: "CL, CD, CM, L/D ratio, transition locations",

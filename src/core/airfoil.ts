@@ -709,6 +709,34 @@ export function parseAirfoilDat(content: string, name?: string): Airfoil {
 }
 
 /**
+ * Build an Airfoil from raw coordinate arrays (e.g. a section extracted from an
+ * OpenVSP wing). Same shape parseAirfoilDat produces, so it flows into analysis
+ * (including the OpenFOAM/CFD engine) and the CFD tab exactly like a loaded .dat.
+ * Throws on a degenerate contour so we never hand the solver garbage.
+ */
+export function coordinatesToAirfoil(
+	x: number[],
+	y: number[],
+	name = "Section",
+): Airfoil {
+	if (x.length !== y.length) {
+		throw new Error("coordinatesToAirfoil: x and y length mismatch");
+	}
+	if (x.length < 10) {
+		throw new Error("coordinatesToAirfoil: not enough points for a valid airfoil");
+	}
+	if (x.some((v) => !Number.isFinite(v)) || y.some((v) => !Number.isFinite(v))) {
+		throw new Error("coordinatesToAirfoil: non-finite coordinate");
+	}
+	return {
+		id: `section-${Date.now()}`,
+		name,
+		source: "file",
+		coordinates: { x: [...x], y: [...y] },
+	};
+}
+
+/**
  * Export airfoil to .dat format
  */
 export function exportAirfoilDat(airfoil: Airfoil): string {

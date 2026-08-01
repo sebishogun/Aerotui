@@ -183,6 +183,9 @@ const { values, positionals } = parseArgs({
 		spar: { type: "string" },
 		material: { type: "string" },
 		loadfactor: { type: "string" },
+		// VSP section extraction (vsp extract)
+		station: { type: "string" },
+		cfd: { type: "boolean" },
 	},
 	allowPositionals: true,
 });
@@ -862,7 +865,42 @@ ${table}`);
 	const { CFD_PRESETS, getCfdPreset, verifyAgainstPreset } = await import(
 		"../integrations/openfoam/cfd-presets"
 	);
-	if (sub === "verify") {
+	if (sub === "run") {
+		// Run a real steady-RANS CFD (OpenFOAM) solve — first-class "run CFD" verb.
+		// Same solver path as `analyze -e openfoam`; forces the openfoam engine so
+		// agents don't have to know the flag. Router errors clearly if OpenFOAM is absent.
+		const airfoilName = positionals[2];
+		if (!airfoilName) {
+			console.error('Error: Usage: aerotui cfd run "<airfoil>" [-a <deg>] [-r <Re>] [-M <mach>] [--json]');
+			console.error("  Runs steady-RANS CFD (OpenFOAM). Minutes/point; needs OpenFOAM installed.");
+			process.exit(1);
+		}
+		const { createAirfoil } = await import("../core/airfoil");
+		const { analyze } = await import("../analysis/router");
+		try {
+			const airfoilObj = createAirfoil(airfoilName);
+			const conditions = getFlowConditions();
+			const result = await analyze(airfoilObj, conditions, {
+				...getAnalysisConfig(),
+				engine: "openfoam",
+			});
+			if (values.json) {
+				await outputResult({ airfoil: airfoilObj.name, conditions, engine: "openfoam", result }, "cfd-run");
+			} else {
+				console.log(`\nCFD (OpenFOAM) — ${airfoilObj.name}`);
+				console.log(
+					`  α = ${conditions.alpha}° · Re = ${conditions.Re.toExponential(2)} · Mach = ${conditions.Mach}`,
+				);
+				console.log(
+					`  CL = ${result.CL.toFixed(4)}  CD = ${result.CD.toFixed(5)}  CM = ${result.CM.toFixed(4)}  L/D = ${(result.CL / result.CD).toFixed(1)}`,
+				);
+				console.log(`  Source: ${result.source}`);
+			}
+		} catch (error) {
+			console.error("Error:", error instanceof Error ? error.message : error);
+			process.exit(1);
+		}
+	} else if (sub === "verify") {
 		const preset = positionals[2] ? getCfdPreset(positionals[2]) : undefined;
 		if (!preset) {
 			console.error(`Error: unknown preset "${positionals[2] ?? ""}". Run: aerotui cfd presets`);
@@ -898,12 +936,13 @@ ${table}`);
 					`    CL ∈ [${p.expect.cl[0]}, ${p.expect.cl[1]}] · CD ∈ [${p.expect.cd[0]}, ${p.expect.cd[1]}] · ${p.source}`,
 				);
 			}
-			console.log("\nRun one in the TUI (CFD tab → 'preset' condition → r), or check a result:");
-			console.log("  aerotui cfd verify <id> <cl> <cd> [cm]");
+			console.log("\nRun a real CFD solve, in the TUI (CFD tab → r) or headless:");
+			console.log('  aerotui cfd run "NACA 0012" -a 5 -r 1e6      Real steady-RANS solve (needs OpenFOAM)');
+			console.log("  aerotui cfd verify <id> <cl> <cd> [cm]       Check a result against a preset");
 		}
 	} else {
 		console.log(
-			"\nCFD commands:\n  aerotui cfd presets                  List validation presets\n  aerotui cfd verify <id> <cl> <cd>    Verify a result against a preset\n",
+			'\nCFD commands:\n  aerotui cfd run "<airfoil>" -a <deg> -r <Re>   Real steady-RANS CFD solve (needs OpenFOAM)\n  aerotui cfd presets                            List validation presets\n  aerotui cfd verify <id> <cl> <cd>              Verify a result against a preset\n',
 		);
 	}
 } else if (command === "foam") {
@@ -2064,6 +2103,93 @@ VSP Geometry Commands:
 			console.error("Error building wing:", error instanceof Error ? error.message : error);
 			process.exit(1);
 		}
+	} else if (subCommand === "extract") {
+		// Extract a wing section airfoil from a model → .dat, or run a CFD solve on it.
+		// Model source: a positional .vsp3, else the shared session model (from a prior
+		// TUI build/load or `vsp wing`/`vsp demo`). This is the headless VSP→CFD bridge.
+		const { VSP_TEMP_MODEL_PATH, extractAirfoilFromWing } = await import(
+			"../integrations/openvsp/service"
+		);
+		const { existsSync } = await import("node:fs");
+		const modelArg = positionals[2];
+		const modelPath = modelArg ?? VSP_TEMP_MODEL_PATH;
+		const station = parseNumber(values.station, 0);
+		if (!existsSync(modelPath)) {
+			console.error(
+				`Error: no model at ${modelPath}. Pass a .vsp3 (aerotui vsp extract model.vsp3) or build one first (aerotui vsp wing … / aerotui vsp demo …).`,
+			);
+			process.exit(1);
+		}
+		try {
+			const model = await vsp.loadModel(modelPath);
+			const wing =
+				model.geometries.find((g) => g.type === "WING" || /wing/i.test(g.name)) ??
+				model.geometries[0];
+			if (!wing) {
+				console.error("Error: model has no geometry to extract a section from.");
+				process.exit(1);
+			}
+			const ex = await extractAirfoilFromWing(wing.id, station, modelPath);
+			if (!ex.success || !ex.data) {
+				console.error(`Error extracting section: ${ex.error ?? "unknown error"}`);
+				process.exit(1);
+			}
+			const { coordinatesToAirfoil, exportAirfoilDat } = await import("../core/airfoil");
+			const af = coordinatesToAirfoil(
+				ex.data.x,
+				ex.data.y,
+				ex.data.name || `${wing.name}_${station.toFixed(2)}`,
+			);
+
+			if (values.cfd) {
+				// Run a real OpenFOAM solve on the extracted section (the "ready for CFD" path).
+				const { analyze } = await import("../analysis/router");
+				const conditions = getFlowConditions();
+				const result = await analyze(af, conditions, {
+					...getAnalysisConfig(),
+					engine: "openfoam",
+				});
+				if (values.json) {
+					await outputResult(
+						{ section: af.name, station, conditions, engine: "openfoam", result },
+						"extract-cfd",
+					);
+				} else {
+					console.log(`\nCFD (OpenFOAM) — ${af.name} (station ${station} of ${wing.name})`);
+					console.log(
+						`  α = ${conditions.alpha}° · Re = ${conditions.Re.toExponential(2)} · Mach = ${conditions.Mach}`,
+					);
+					console.log(
+						`  CL = ${result.CL.toFixed(4)}  CD = ${result.CD.toFixed(5)}  L/D = ${(result.CL / result.CD).toFixed(1)}  (${result.source})`,
+					);
+				}
+			} else {
+				if (values.output) await Bun.write(values.output, exportAirfoilDat(af));
+				if (values.json) {
+					await outputResult(
+						{
+							section: af.name,
+							station,
+							numPoints: ex.data.x.length,
+							coordinates: { x: ex.data.x, y: ex.data.y },
+							dat: values.output ?? null,
+						},
+						"extract",
+					);
+				} else {
+					console.log(`\nExtracted section "${af.name}" — station ${station} of ${wing.name}`);
+					console.log(`  ${ex.data.x.length} points`);
+					if (values.output) console.log(`  Saved: ${values.output}`);
+					console.log("\nRun a CFD solve on this section:");
+					console.log(
+						`  aerotui vsp extract ${modelArg ? `${modelArg} ` : ""}--station ${station} --cfd -a 5 -r 1e6`,
+					);
+				}
+			}
+		} catch (error) {
+			console.error("Error:", error instanceof Error ? error.message : error);
+			process.exit(1);
+		}
 	} else if (subCommand === "fea") {
 		// One-shot aero-structural sizing (headless): build a wing, brace it, mesh
 		// and solve, report stress/deflection/SF + PASS/FAIL. Restored CLI path.
@@ -2162,6 +2288,10 @@ OpenVSP Commands:
   aerotui vsp geom add fuselage <n>  Add fuselage geometry
   aerotui vsp demo <type>            Create a demo aircraft (glider, cessna, uav, airliner, flyingwing)
   aerotui vsp wing <def.json>        Loft a multi-section wing from library airfoils (JSON def)
+  aerotui vsp extract [model.vsp3]   Extract a wing section airfoil → .dat (the VSP→CFD bridge)
+    --station <0..1>                 Spanwise station (0 = root, default)
+    -o <file.dat>                    Write the section to a .dat file
+    --cfd  -a <deg>  -r <Re>         Run a real CFD (OpenFOAM) solve on the section instead
   aerotui vsp fea [opts]             Aero-structural sizing: build+brace a wing, mesh, solve, PASS/FAIL
     --span --root --tip              Wing geometry (m)
     --ribs --spar                    Bracing (rib count, spar chord fraction)
