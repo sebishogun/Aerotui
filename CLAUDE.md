@@ -382,13 +382,31 @@ and unit-tested; the live bridge + solve are covered by `scripts/e2e/fea-verify.
 | `x` | Delete the selected part |
 | `m` | Mesh → render the FEM mesh in-terminal (node/element counts) |
 | `s` | Solve (CalculiX) → von Mises + tip deflection + safety factor |
-| `w` | Aero-structural wizard — size for a 100 kg · 2.5 g flight load, PASS/FAIL |
-| `c` | Cycle material (Aluminium / Steel / Titanium / CFRP) |
+| `w` | Aero-structural wizard — size for the editable flight load (weight × n), PASS/FAIL |
+| `c` / `v` | Cycle material (Aluminium / Steel / Titanium / CFRP) / lift distribution (elliptical / uniform / tip) |
+| `[` `]` · `,` `.` | Weight ∓10 kg · load factor ∓0.5 g (the wizard/solve design load = weight·g·n) |
+| `-` `=` · `0` · `G` | Zoom out/in · reset view · toggle reference grid + axes |
 | `t` / `d` | Cycle field (von Mises ↔ displacement) / toggle deformed shape |
+| `e` / `H` | Export the render (PNG) + solved results (CSV/JSON) / open the run-history overlay |
+| `i` | Toggleable plain-language explainer (defines every part/metric/key; for students) |
 | `j`/`k` · `tab` · arrows/drag · `r` | Select parts · next structure · rotate · reload |
 
 The view reloads on entry and when the **OpenVSP GUI window closes** (`vspReloadEpoch`),
 so structures built in the GUI panels appear in the TUI.
+
+### Workbench: view / export / history / explain
+- **3D view** is inspectable: `rasterizeScene` draws a scaled reference grid + X/Y/Z axes
+  behind the mesh (`src/visualization/scene-grid.ts`), zoom divides the fit radius, and
+  the model is oriented span-horizontal (`orientSpanHorizontal`). `feaLayers()` (the shared
+  scene) + `renderScenePng()` drive both the live paint and the exports so they match.
+- **Export** (`e`): the current render → PNG, plus the per-node field → CSV and a run summary
+  → JSON, into `<data>/fea-exports` (`src/integrations/openvsp/fea-export.ts`, pure + tested).
+- **Run history** (`H`): every mesh/solve/wizard is logged (summary + thumbnail PNG) to
+  `<data>/fea-history` (`src/core/fea-history.ts`, alpha-presets pattern, capped at 60).
+  The overlay (`FeaHistoryOverlay.tsx`) browses/re-views/recreates (rebuilds the parts via a
+  `feaRecreateRequest` one-shot to the VSP tab)/exports/deletes. In `BLOCKING_OVERLAYS`.
+- **Explainer** (`i`): plain-language guide to the whole workbench (`FeaExplainOverlay.tsx`,
+  in `BLOCKING_OVERLAYS`). `i` is gated to the engaged state so it doesn't fire the VSP install.
 
 ### Notes
 - **Materials**: OpenVSP's exported material is oddly scaled (~1.4 GPa "aluminium");
