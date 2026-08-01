@@ -46,6 +46,7 @@ import { KittyPlotImage } from "./components/KittyPlotImage";
 import { loadSession, persistSession, mergeAnalysisSettings, type TuiSession } from "./session";
 import { loadConfig } from "../config/loader";
 import { SnapshotGallery } from "./components/design/SnapshotGallery";
+import { FeaHistoryOverlay } from "./components/FeaHistoryOverlay";
 import { DesignCompare } from "./components/design/DesignCompare";
 import { AlphaDistEditor } from "./components/AlphaDistEditor";
 import { FigureStudio } from "./components/FigureStudio";
@@ -1745,6 +1746,9 @@ export function App() {
 		}
 		if (state.designSnapshotsOpen) {
 			return <SnapshotGallery />;
+		}
+		if (state.feaHistoryOpen) {
+			return <FeaHistoryOverlay />;
 		}
 		if (state.designCompareOpen) {
 			return <DesignCompare />;

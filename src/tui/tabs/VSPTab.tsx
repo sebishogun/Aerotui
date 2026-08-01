@@ -25,9 +25,10 @@ import {
 	onCleanup,
 } from "solid-js";
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getDataDir } from "../../core/paths";
+import { type FeaRun, feaThumbsDir, saveFeaRun } from "../../core/fea-history";
 import { VSPService, VSP_TEMP_MODEL_PATH } from "../../integrations/openvsp/service";
 import { VSPInstaller, detectPlatform, getManualInstallInstructions } from "../../integrations/openvsp/installer";
 import type { InstallProgress, PlatformInfo } from "../../integrations/openvsp/installer";
@@ -58,9 +59,11 @@ import {
 } from "../../integrations/deps";
 import {
 	bumpVspReloadEpoch,
+	consumeFeaRecreate,
 	displayState,
 	focusAndEngagePanel,
 	isAnyOverlayOpen,
+	openFeaHistory,
 	setFocusedPanel,
 	setStatusMessage,
 	setTabKeyLocal,
@@ -88,6 +91,7 @@ import {
 	safePartLocation as feaSafePartLocation,
 	setPartLocation as feaSetPartLocation,
 	type FeaMeshResult,
+	type FeaPartType,
 	type FeaStructure,
 } from "../../integrations/openvsp/fea";
 import type { PythonScriptResult } from "../../integrations/openvsp/service";
@@ -1881,6 +1885,7 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 			setMesh(r.data);
 			setGpuMesh(loadFeaMesh(r.data.stlPath)?.mesh ?? null);
 			setMsg(`Meshed: ${r.data.nodes.toLocaleString()} nodes · ${r.data.elements.toLocaleString()} elements`);
+			recordRun("mesh");
 		});
 
 	// A structure with only its skin (no ribs/spars) is under-constrained, and
@@ -1936,6 +1941,7 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 					(sf != null ? ` · SF ${sf.toFixed(1)}` : "") +
 					` · t/d/c field/deform/material`,
 			);
+			recordRun("solve");
 		});
 
 	const cycleField = (): void => {
@@ -1949,38 +1955,125 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 		else setMsg(`Material: ${material().name}`);
 	};
 
+	// Render the current scene (mesh/preview + grid) to a PNG at W×H — the shared
+	// render path for the `e` export and the history thumbnail. Null = nothing drawn.
+	const renderScenePng = (W: number, H: number): Uint8Array | null => {
+		const layers = feaLayers();
+		if (!layers.length) return null;
+		const raster = layers.map((l, i) => ({
+			positions: l.mesh.positions,
+			scalars: l.mesh.scalars,
+			color: l.color,
+			shade: l.shade,
+			overlay: i > 0,
+		}));
+		const rgba = rasterizeScene(raster, {
+			width: W,
+			height: H,
+			yaw: yaw(),
+			pitch: pitch(),
+			zoom: zoom(),
+			lines: gridLines(),
+			fitBounds: sceneBounds() ?? undefined,
+			supersample: 2,
+		});
+		return encodePng(rgba, W, H);
+	};
+
+	// Log a run (mesh/solve/wizard) to the history store — a summary + a thumbnail
+	// render so it can be revisited, recreated and exported later. Best-effort: a
+	// history write must never break the actual solve, so it swallows its errors.
+	const recordRun = (kind: FeaRun["kind"], pass?: boolean): void => {
+		try {
+			const id = String(Date.now());
+			const cur = current();
+			const sv = solve();
+			const m = mesh();
+			let thumb: string | undefined;
+			const png = renderScenePng(1280, 720);
+			if (png) {
+				mkdirSync(feaThumbsDir(), { recursive: true });
+				thumb = `${id}.png`;
+				writeFileSync(join(feaThumbsDir(), thumb), png);
+			}
+			saveFeaRun({
+				id,
+				savedAt: Number(id),
+				kind,
+				geomName: cur?.geomName,
+				structName: cur?.name,
+				parts: parts().map((p) => ({
+					type: p.type,
+					isSkin: p.isSkin,
+					relLocation: p.relLocation ?? null,
+				})),
+				material: material().name,
+				weightKg: weightKg(),
+				loadFactor: loadFactor(),
+				distribution: distribution(),
+				designLoadN: designLoad(),
+				nodes: sv?.nodes ?? m?.nodes,
+				elements: sv?.elements ?? m?.elements,
+				maxVonMisesMPa: sv?.maxVonMises != null ? sv.maxVonMises / 1e6 : undefined,
+				maxDispMm: sv?.maxDisp != null ? sv.maxDisp * 1000 : undefined,
+				safetyFactor: kind === "mesh" || !sv ? undefined : (feaSafetyFactor(sv) ?? null),
+				pass: kind === "wizard" ? pass : undefined,
+				thumb,
+			});
+		} catch {
+			/* history is best-effort */
+		}
+	};
+
+	// Recreate a run's structure — rebuild its parts onto a fresh structure so you
+	// can re-mesh / re-solve. Driven by the history overlay via feaRecreateRequest.
+	const recreateFrom = (r: FeaRun): Promise<void> =>
+		run(`Recreating ${r.structName ?? "structure"}…`, async () => {
+			const gid = geomIds()[0]?.id;
+			if (!gid) {
+				setMsg("No wing to attach to — create one in Create · c first.");
+				return;
+			}
+			const sr = await feaAddStructure(gid, { name: `${r.structName ?? "Struct"} (recreated)` });
+			if (!sr.success || !sr.data) {
+				setMsg(sr.error ?? "recreate failed");
+				return;
+			}
+			let added = 0;
+			for (const p of r.parts) {
+				if (p.isSkin) continue; // the skin exists by default on a new structure
+				const res = await feaAddPart(sr.data.geomId, sr.data.index, p.type as FeaPartType, {
+					location: p.relLocation ?? undefined,
+				});
+				if (res.success) added++;
+			}
+			await refresh();
+			setSelStruct(structs().length - 1);
+			setSelPart(0);
+			setMsg(`Recreated ${r.structName ?? "structure"} · ${added} part${added === 1 ? "" : "s"} — m to mesh, s to solve`);
+		});
+
+	// One-shot channel from the history overlay: rebuild the requested run's structure.
+	createEffect(() => {
+		if (state.feaRecreateRequest) {
+			const req = consumeFeaRecreate();
+			if (req) void recreateFrom(req);
+		}
+	});
+
 	// Export the current render (PNG, exactly what's on screen incl. grid) + the
 	// solved per-node results (CSV) + a run summary (JSON) to <data>/fea-exports.
 	const exportIt = (): Promise<void> =>
 		run("Exporting…", async () => {
-			const layers = feaLayers();
-			if (!layers.length) {
+			const png = renderScenePng(1600, 900);
+			if (!png) {
 				setMsg("Nothing to export yet — add/preview a structure or mesh first.");
 				return;
 			}
-			const W = 1600;
-			const H = 900;
-			const raster = layers.map((l, i) => ({
-				positions: l.mesh.positions,
-				scalars: l.mesh.scalars,
-				color: l.color,
-				shade: l.shade,
-				overlay: i > 0,
-			}));
-			const rgba = rasterizeScene(raster, {
-				width: W,
-				height: H,
-				yaw: yaw(),
-				pitch: pitch(),
-				zoom: zoom(),
-				lines: gridLines(),
-				fitBounds: sceneBounds() ?? undefined,
-				supersample: 2,
-			});
 			const dir = join(getDataDir(), "fea-exports");
 			mkdirSync(dir, { recursive: true });
 			const base = join(dir, `fea-${Date.now()}`);
-			await Bun.write(`${base}.png`, encodePng(rgba, W, H));
+			await Bun.write(`${base}.png`, png);
 			let extra = "";
 			const sv = solve();
 			if (sv?.success && sv.model && sv.results) {
@@ -2055,6 +2148,7 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 				`${r.pass ? "PASS" : "FAIL"} · ${material().name} · load ${(r.designLoad! / 1000).toFixed(1)} kN (n=${r.loadFactor}) · ` +
 					`σ ${(r.maxVonMises! / 1e6).toFixed(1)} MPa · SF ${sf?.toFixed(1)} vs ${r.targetSF}`,
 			);
+			recordRun("wizard", r.pass);
 		});
 
 	useKeyboard((key) => {
@@ -2070,6 +2164,7 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 		if (key.sequence === "=") return void setZoom((z) => Math.min(6, Math.round(z * 1.25 * 100) / 100));
 		if (key.sequence === "0") return void resetView();
 		if (key.sequence === "G") return void setShowGrid((v) => !v);
+		if (key.sequence === "H") return void openFeaHistory();
 		switch (key.name) {
 			case "v":
 				setDistIdx((i) => (i + 1) % DISTRIBUTIONS.length);
@@ -2153,7 +2248,7 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 				build: n:struct b:rib p:spar h/l:move x:del · run: m:mesh s:solve w:wizard e:export
 			</text>
 			<text fg="#666666">
-				load: c:material v:dist [/]:weight ,/.:factor · view: drag/arrows:rotate -/=:zoom 0:reset G:grid t:field d:deform
+				load: c:material v:dist [/]:weight ,/.:factor · view: drag/arrows:rotate -/=:zoom 0:reset G:grid t:field d:deform · H:history
 			</text>
 			<box height={1} />
 			<Show

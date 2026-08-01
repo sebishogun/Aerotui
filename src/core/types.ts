@@ -4,6 +4,7 @@
 
 import type { AlphaSegment } from "./alpha-distribution";
 export type { AlphaSegment };
+import type { FeaRun } from "./fea-history";
 
 // =============================================================================
 // Airfoil Types
@@ -580,6 +581,10 @@ export interface AppState {
 	helpOpen: boolean;
 	/** Design snapshot gallery overlay. */
 	designSnapshotsOpen: boolean;
+	/** FEA run-history overlay (Structures workbench). */
+	feaHistoryOpen: boolean;
+	/** One-shot channel: history overlay asks the VSP tab to recreate a run's structure. */
+	feaRecreateRequest: FeaRun | null;
 	/** Figure Studio overlay (live-styled polar figures). */
 	figureStudioOpen: boolean;
 	/** One-shot channel: gallery hands a restored airfoil to the Design tab. */
