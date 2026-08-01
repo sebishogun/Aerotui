@@ -2,7 +2,7 @@
  * MCP tool registry — pure structural + helper unit tests (no server needed).
  *
  * The registry is the contract every AI agent sees, so these lock in that the
- * 31 tools stay well-formed (unique names, valid categories, sane enums/defaults)
+ * tools stay well-formed (unique names, valid categories, sane enums/defaults)
  * and that the lookup/search/format helpers behave.
  */
 
