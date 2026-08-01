@@ -243,6 +243,18 @@ export const CLI_COMMANDS: CliCommand[] = [
 		usage: ["aerotui foampolar \"NACA 0012\" -r 1e6 --alpha-start 0 --alpha-end 10"],
 	},
 	{
+		name: "cfd",
+		display: "cfd presets",
+		summary: "List CFD validation presets (canonical cases + reference data)",
+		usage: ["aerotui cfd presets"],
+	},
+	{
+		name: "cfd",
+		display: "cfd verify <id> <cl> <cd>",
+		summary: "Verify a CFD result against a preset's reference ranges",
+		usage: ["aerotui cfd verify naca0012-a10-re6e6 1.05 0.015"],
+	},
+	{
 		name: "neuralfoil",
 		display: "neuralfoil <install|status>",
 		summary: "Install or check the real NeuralFoil ML engine (managed venv)",

@@ -848,6 +848,57 @@ ${table}`);
 		console.error("Error:", error);
 		process.exit(1);
 	}
+} else if (command === "cfd") {
+	// CFD validation presets — the catalogue students run + verify against. Pure
+	// (no OpenFOAM needed to list or to check a result), so it's fully agent-usable.
+	const sub = positionals[1];
+	const { CFD_PRESETS, getCfdPreset, verifyAgainstPreset } = await import(
+		"../integrations/openfoam/cfd-presets"
+	);
+	if (sub === "verify") {
+		const preset = positionals[2] ? getCfdPreset(positionals[2]) : undefined;
+		if (!preset) {
+			console.error(`Error: unknown preset "${positionals[2] ?? ""}". Run: aerotui cfd presets`);
+			process.exit(1);
+		}
+		const cl = Number(positionals[3]);
+		const cd = Number(positionals[4]);
+		const cm = positionals[5] != null ? Number(positionals[5]) : undefined;
+		if (!Number.isFinite(cl) || !Number.isFinite(cd)) {
+			console.error("Error: Usage: aerotui cfd verify <id> <cl> <cd> [cm]");
+			process.exit(1);
+		}
+		const v = verifyAgainstPreset(preset, { cl, cd, cm });
+		if (values.json) {
+			await outputResult({ preset: preset.id, ...v }, "cfd-verify");
+		} else {
+			console.log(`\nVerify ${preset.name} vs ${preset.source}`);
+			console.log(`  CL ${cl}  ${v.cl.ok ? "✓" : "✗"}  expected [${v.cl.range[0]}, ${v.cl.range[1]}]`);
+			console.log(`  CD ${cd}  ${v.cd.ok ? "✓" : "✗"}  expected [${v.cd.range[0]}, ${v.cd.range[1]}]`);
+			console.log(v.pass ? "  ✓ PASS — matches reference" : "  ✗ FAIL — outside reference range");
+		}
+		if (!v.pass) process.exit(1);
+	} else if (sub === "presets" || sub === "list" || !sub) {
+		if (values.json) {
+			await outputResult(CFD_PRESETS, "cfd-presets");
+		} else {
+			console.log("\nCFD validation presets (canonical airfoil cases + reference data):");
+			console.log("━".repeat(60));
+			for (const p of CFD_PRESETS) {
+				console.log(`  ${p.id}`);
+				console.log(`    ${p.name} — ${p.description}`);
+				console.log(
+					`    CL ∈ [${p.expect.cl[0]}, ${p.expect.cl[1]}] · CD ∈ [${p.expect.cd[0]}, ${p.expect.cd[1]}] · ${p.source}`,
+				);
+			}
+			console.log("\nRun one in the TUI (CFD tab → 'preset' condition → r), or check a result:");
+			console.log("  aerotui cfd verify <id> <cl> <cd> [cm]");
+		}
+	} else {
+		console.log(
+			"\nCFD commands:\n  aerotui cfd presets                  List validation presets\n  aerotui cfd verify <id> <cl> <cd>    Verify a result against a preset\n",
+		);
+	}
 } else if (command === "foam") {
 	// High-fidelity steady RANS (OpenFOAM). Phase 1: NACA 0012.
 	const { detectOpenFOAM, runAirfoilCFD } = await import(
