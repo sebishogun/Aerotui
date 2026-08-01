@@ -10,7 +10,9 @@ import { existsSync, mkdirSync, writeFileSync, readFileSync, unlinkSync } from "
 import { join, dirname } from "node:path";
 import { tmpdir, homedir } from "node:os";
 import { getDataDir } from "../../core/paths";
+import { createAirfoil, exportAirfoilDat } from "../../core/airfoil";
 import { findCompatiblePython } from "./installer";
+import { type WingDefinition, validateWing } from "./wing-builder";
 import {
 	DEMO_MODELS,
 	type DemoModelDef,
@@ -568,6 +570,77 @@ result["data"] = {
 }
 `;
 
+	return runVSPPythonScript<VSPGeomInfo>(script);
+}
+
+/**
+ * Build a MULTI-SECTION wing lofted from library airfoils — the wing builder.
+ * Each station carries its own airfoil (exported to a .dat and loaded per XSec
+ * via ReadFileAirfoil) + chord; each segment sets Span/Sweep/Dihedral/Twist on
+ * its XSec_i group. The result is a real .vsp3 the Analyze + CFD tabs can use.
+ */
+export async function buildLoftedWing(def: WingDefinition): Promise<PythonScriptResult<VSPGeomInfo>> {
+	const invalid = validateWing(def);
+	if (invalid) return { success: false, error: invalid };
+
+	// Export each station's airfoil to a .dat ReadFileAirfoil can load.
+	const datDir = join(tmpdir(), "aerotui-vsp", "airfoils");
+	mkdirSync(datDir, { recursive: true });
+	const datPaths: string[] = [];
+	for (let i = 0; i < def.stations.length; i++) {
+		try {
+			const dat = exportAirfoilDat(createAirfoil(def.stations[i].airfoil));
+			const p = join(datDir, `station_${i}.dat`);
+			writeFileSync(p, dat, "utf8");
+			datPaths.push(p);
+		} catch {
+			return { success: false, error: `station ${i + 1}: unknown airfoil "${def.stations[i].airfoil}"` };
+		}
+	}
+
+	const safeTempPath = escapePythonString(VSP_TEMP_MODEL_PATH);
+	const safeName = escapePythonString(def.name || "Wing");
+	const N = def.segments.length; // section count (N+1 stations)
+	const insertLines = Array.from(
+		{ length: Math.max(0, N - 1) },
+		() => "vsp.InsertXSec(wing_id, vsp.GetNumXSec(vsp.GetXSecSurf(wing_id, 0)) - 1, vsp.XS_FILE_AIRFOIL)",
+	).join("\n");
+
+	// Root chord (station 0) lives on XSec_1; section i (1..N) sets its geometry.
+	let sectionLines = `vsp.SetParmVal(wing_id, "Root_Chord", "XSec_1", ${safeNum(def.stations[0].chord, "chord0")})\n`;
+	for (let i = 1; i <= N; i++) {
+		const seg = def.segments[i - 1];
+		const st = def.stations[i];
+		const g = `"XSec_${i}"`;
+		sectionLines += `vsp.SetParmVal(wing_id, "Span", ${g}, ${safeNum(seg.span, "span")})\n`;
+		sectionLines += `vsp.SetParmVal(wing_id, "Tip_Chord", ${g}, ${safeNum(st.chord, "chord")})\n`;
+		sectionLines += `vsp.SetParmVal(wing_id, "Sweep", ${g}, ${safeNum(seg.sweep ?? 0, "sweep")})\n`;
+		sectionLines += `vsp.SetParmVal(wing_id, "Dihedral", ${g}, ${safeNum(seg.dihedral ?? 0, "dihedral")})\n`;
+		if (st.twist != null)
+			sectionLines += `vsp.SetParmVal(wing_id, "Twist", ${g}, ${safeNum(st.twist, "twist")})\n`;
+	}
+
+	// Per-station airfoils (XSec 0..N).
+	let airfoilLines = "xsurf = vsp.GetXSecSurf(wing_id, 0)\n";
+	for (let j = 0; j < datPaths.length; j++) {
+		airfoilLines += `vsp.ChangeXSecShape(xsurf, ${j}, vsp.XS_FILE_AIRFOIL)\n`;
+		airfoilLines += `vsp.ReadFileAirfoil(vsp.GetXSec(xsurf, ${j}), "${escapePythonString(datPaths[j])}")\n`;
+	}
+
+	const script = `
+import os
+if os.path.exists("${safeTempPath}"):
+    vsp.ReadVSPFile("${safeTempPath}")
+wing_id = vsp.AddGeom("WING", "")
+vsp.SetGeomName(wing_id, "${safeName}")
+${insertLines}
+vsp.Update()
+${sectionLines}
+${airfoilLines}
+vsp.Update()
+vsp.WriteVSPFile("${safeTempPath}", vsp.SET_ALL)
+result["data"] = {"id": wing_id, "name": "${safeName}", "type": "WING", "children": [], "stations": ${def.stations.length}}
+`;
 	return runVSPPythonScript<VSPGeomInfo>(script);
 }
 
@@ -1180,6 +1253,19 @@ export class VSPService {
 			this.currentModel.modified = true;
 		}
 		return result.data.id;
+	}
+
+	/** Build a multi-section wing lofted from library airfoils (the wing builder). */
+	async buildWing(def: WingDefinition): Promise<VSPGeomInfo> {
+		const result = await buildLoftedWing(def);
+		if (!result.success || !result.data) {
+			throw new Error(result.error || "Failed to build wing");
+		}
+		if (this.currentModel) {
+			this.currentModel.geometries.push(result.data);
+			this.currentModel.modified = true;
+		}
+		return result.data;
 	}
 
 	/**
