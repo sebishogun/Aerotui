@@ -69,4 +69,20 @@ describe("param-geometry", () => {
 		const maxZ = (t: ReturnType<typeof presetToTriangles>) => Math.max(...t.flat().map((v) => v[2]));
 		expect(maxZ(withTails)).toBeGreaterThan(maxZ(wingOnly) + 0.3);
 	});
+
+	test("full aircraft (Aircraft Designer shape) composes all four parts", () => {
+		// The Aircraft Designer / buildAircraft default: wing + fuselage + H/V tails.
+		const wing = { name: "Wing", span: 9, rootChord: 1.4, tipChord: 0.7, sweep: 3, dihedral: 4 };
+		const wingT = presetToTriangles({ wing }).length;
+		const fusT = fuselageToTriangles({ name: "F", length: 7, diameter: 1 }).length;
+		const full = presetToTriangles({
+			wing,
+			fuselage: { name: "Fuselage", length: 7, diameter: 1 },
+			hTail: { name: "HTail", span: 3, rootChord: 0.7, tipChord: 0.42, xLoc: 5.7 },
+			vTail: { name: "VTail", span: 1.2, rootChord: 0.7, tipChord: 0.42, xLoc: 5.7, vertical: true },
+		});
+		// Nothing dropped: the composite carries the wing, the fuselage, AND both tails.
+		expect(full.length).toBeGreaterThan(wingT + fusT);
+		expect(full.every((tri) => tri.every((v) => v.every((n) => Number.isFinite(n))))).toBe(true);
+	});
 });

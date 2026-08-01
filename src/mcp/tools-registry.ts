@@ -360,6 +360,21 @@ export const MCP_TOOLS: MCPToolDefinition[] = [
 		returns: "The built wing's name, id and station count",
 	},
 	{
+		name: "vsp_build_aircraft",
+		displayName: "Build Full Aircraft",
+		description:
+			"Assemble a full airframe (main wing + optional fuselage + H/V tails) into ONE model — ready for VSPAERO or a section→CFD run",
+		category: "vsp",
+		parameters: [
+			{ name: "name", type: "string", description: "Model name", required: false, default: "aircraft" },
+			{ name: "wing", type: "object", description: "Main wing {span, rootChord, tipChord?, sweep?, dihedral?, airfoilFile?}", required: true },
+			{ name: "fuselage", type: "object", description: "Optional fuselage {length, diameter}", required: false },
+			{ name: "hTail", type: "object", description: "Optional horizontal stabiliser {span, rootChord, xLoc}", required: false },
+			{ name: "vTail", type: "object", description: "Optional vertical stabiliser {span, rootChord, xLoc}", required: false },
+		],
+		returns: "The assembled model name, parts and geometry list",
+	},
+	{
 		name: "vsp_add_wing",
 		displayName: "Add Wing",
 		description: "Add a wing geometry to the OpenVSP model",

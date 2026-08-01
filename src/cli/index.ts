@@ -186,6 +186,8 @@ const { values, positionals } = parseArgs({
 		// VSP section extraction (vsp extract)
 		station: { type: "string" },
 		cfd: { type: "boolean" },
+		// VSP aircraft assembly (vsp aircraft)
+		name: { type: "string" },
 	},
 	allowPositionals: true,
 });
@@ -2103,6 +2105,52 @@ VSP Geometry Commands:
 			console.error("Error building wing:", error instanceof Error ? error.message : error);
 			process.exit(1);
 		}
+	} else if (subCommand === "aircraft") {
+		// Assemble a full aircraft (wing + optional fuselage + H/V tails) into one
+		// model from an AircraftPreset JSON — the CLI/agent twin of the Aircraft
+		// Designer. Same buildAircraft path, so the geometry matches everywhere.
+		const arg = positionals[2];
+		if (!arg) {
+			console.error("Error: Usage: aerotui vsp aircraft <preset.json | inline-json> [-o out.vsp3]");
+			console.log(
+				'Example: aerotui vsp aircraft \'{"wing":{"name":"Wing","span":9,"rootChord":1.4,"tipChord":0.7,"sweep":3,"dihedral":4},"fuselage":{"name":"Fuselage","length":7,"diameter":1},"hTail":{"name":"HTail","span":3,"rootChord":0.7,"xLoc":5.7},"vTail":{"name":"VTail","span":1.2,"rootChord":0.7,"xLoc":5.7,"vertical":true}}\'',
+			);
+			console.log("Preset = { wing, fuselage?, hTail?, vTail? }. Tails need xLoc (aft position, m).");
+			process.exit(1);
+		}
+		let preset: import("../integrations/openvsp/param-geometry").AircraftPreset;
+		try {
+			const raw = arg.trim().startsWith("{") ? arg : await Bun.file(arg).text();
+			preset = JSON.parse(raw);
+		} catch (e) {
+			console.error(`Error: invalid aircraft preset (${e instanceof Error ? e.message : e})`);
+			process.exit(1);
+		}
+		const acName = (values.name as string) || "aircraft";
+		try {
+			await vsp.buildAircraft(acName, preset);
+			const { getDataDir } = await import("../core/paths");
+			const { join } = await import("node:path");
+			const out = values.output || join(getDataDir(), "models", `${acName}.vsp3`);
+			await vsp.saveModel(out);
+			const model = vsp.getCurrentModel();
+			const parts = ["wing", preset.fuselage && "fuselage", preset.hTail && "H-tail", preset.vTail && "V-tail"]
+				.filter(Boolean)
+				.join(" + ");
+			if (values.json) {
+				await outputResult(
+					{ name: acName, parts, path: out, geometries: model?.geometries ?? [] },
+					"aircraft",
+				);
+			} else {
+				console.log(`\nBuilt aircraft "${acName}" — ${parts}`);
+				console.log(`  ${model?.geometries.length ?? 0} geometries`);
+				console.log(`Saved: ${out}  ·  analyze with: aerotui vsp analyze`);
+			}
+		} catch (error) {
+			console.error("Error building aircraft:", error instanceof Error ? error.message : error);
+			process.exit(1);
+		}
 	} else if (subCommand === "extract") {
 		// Extract a wing section airfoil from a model → .dat, or run a CFD solve on it.
 		// Model source: a positional .vsp3, else the shared session model (from a prior
@@ -2288,6 +2336,8 @@ OpenVSP Commands:
   aerotui vsp geom add fuselage <n>  Add fuselage geometry
   aerotui vsp demo <type>            Create a demo aircraft (glider, cessna, uav, airliner, flyingwing)
   aerotui vsp wing <def.json>        Loft a multi-section wing from library airfoils (JSON def)
+  aerotui vsp aircraft <preset.json> Assemble a full aircraft (wing + fuselage + tails) into one model
+    --name <name>                    Model name (default: aircraft)
   aerotui vsp extract [model.vsp3]   Extract a wing section airfoil → .dat (the VSP→CFD bridge)
     --station <0..1>                 Spanwise station (0 = root, default)
     -o <file.dat>                    Write the section to a .dat file

@@ -340,6 +340,34 @@ Load an **external** result with `:foam <case-dir-or-.foam>` (command mode) — 
 inspects the case, lists its point fields, and jumps to the flow view; the viewer
 then works on any case, not just AeroTUI's own runs.
 
+### Building models: Wing Designer, Aircraft Designer, demos
+
+Three ways to get a real OpenVSP model, all persisted to the shared session `.vsp3`
+(so the wireframe, VSPAERO, FEA and the C→CFD bridge all see them):
+
+- **Demos** — Create view, `demo` mode: ready-made airframes (glider/cessna/uav/
+  airliner/flyingwing), each wing + tails + fuselage.
+- **Wing Designer** (`w` in the Create view) — compose a multi-section wing from
+  library airfoils with a live loft preview → one wing.
+- **Aircraft Designer** (`Shift+A` in the Create view) — compose a **whole airframe**:
+  a wing (with a picked airfoil) + optional fuselage + H/V tails, with a live 3D
+  preview of the assembled aircraft. `j/k` picks a row (Wing / Fuselage / H-Tail /
+  V-Tail), `Tab` the field, `h/l` adjusts (toggles the tails/fuselage on/off), `Enter`
+  builds it into one model — ready for `a`→`p` (VSPAERO) or `C` on Model → CFD.
+
+Headless twins (same `buildAircraft` path, identical geometry everywhere):
+
+```bash
+aerotui vsp demo cessna -o cessna.vsp3                    # a ready-made airframe
+aerotui vsp aircraft plane.json --name MyPlane -o my.vsp3 # assemble wing+fuselage+tails
+# plane.json = { wing:{span,rootChord,tipChord?,sweep?,dihedral?}, fuselage?:{length,diameter},
+#                hTail?:{span,rootChord,xLoc}, vTail?:{span,rootChord,xLoc} }
+```
+
+**For AI agents (MCP):** `vsp_create_demo`, `vsp_build_wing`, and `vsp_build_aircraft`
+(`{name?, wing, fuselage?, hTail?, vTail?}`) assemble a model; then `vsp_run_vspaero`,
+or `vsp_extract_airfoil` → `cfd_run` for a 2D CFD section.
+
 ### VSP → CFD bridge (a built/loaded wing is "ready for CFD")
 
 A 3D VSP model feeds the (2D-airfoil) CFD tab through its **root section**. In the
