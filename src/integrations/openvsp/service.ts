@@ -430,6 +430,7 @@ result["data"] = {
 export async function loadModel(filePath: string): Promise<PythonScriptResult<VSPModel>> {
 	const safeFilePath = escapePythonString(filePath);
 	const script = `
+import os
 vsp.ClearVSPModel()
 vsp.ReadVSPFile("${safeFilePath}")
 
@@ -448,7 +449,7 @@ for gid in geom_ids:
 
 result["data"] = {
     "filePath": "${safeFilePath}",
-    "name": vsp.GetVSP3FileName(),
+    "name": os.path.splitext(os.path.basename("${safeFilePath}"))[0],
     "geometries": geometries,
     "modified": False,
     "version": vsp.GetVSPVersion()
