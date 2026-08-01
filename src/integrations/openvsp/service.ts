@@ -97,6 +97,21 @@ try {
 }
 export const VSP_TEMP_MODEL_PATH = join(VSP_SESSION_DIR, "aerotui-vsp-session.vsp3");
 
+/**
+ * Delete the working session model on a clean quit. In-memory VSP state clears
+ * with the process; this temp .vsp3 is the only thing that survives a restart, so
+ * removing it means UNSAVED work resets on quit (as the user expects) — a model
+ * you want to keep must be saved/exported to a named file. (A crash leaves it in
+ * place as a recovery breadcrumb; only the clean exit path clears it.)
+ */
+export function clearVspSessionModel(): void {
+	try {
+		if (existsSync(VSP_TEMP_MODEL_PATH)) unlinkSync(VSP_TEMP_MODEL_PATH);
+	} catch {
+		/* best-effort */
+	}
+}
+
 // =============================================================================
 // Service Status
 // =============================================================================

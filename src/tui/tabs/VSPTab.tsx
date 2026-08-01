@@ -29,6 +29,18 @@ import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { getDataDir } from "../../core/paths";
 import { type FeaRun, feaThumbsDir, saveFeaRun } from "../../core/fea-history";
+import {
+	setVspGeoms,
+	setVspModel,
+	setVspModelTris,
+	setVspResults,
+	setVspView,
+	vspGeoms,
+	vspModel,
+	vspModelTris,
+	vspResults,
+	vspView,
+} from "../stores/vspStore";
 import { VSPService, VSP_TEMP_MODEL_PATH } from "../../integrations/openvsp/service";
 import { VSPInstaller, detectPlatform, getManualInstallInstructions } from "../../integrations/openvsp/installer";
 import type { InstallProgress, PlatformInfo } from "../../integrations/openvsp/installer";
@@ -2691,15 +2703,22 @@ export function VSPTab() {
 	const renderer = useRenderer();
 	const [status, setStatus] = createSignal<VSPServiceStatus | null>(null);
 	const [loading, setLoading] = createSignal(true);
-	const [model, setModel] = createSignal<VSPModel | null>(null);
-	const [geoms, setGeoms] = createSignal<VSPGeomInfo[]>([]);
-	const [results, setResults] = createSignal<VSPAeroResult[]>([]);
-	const [view, setView] = createSignal<VSPView>("status");
+	// Persisted at module level (vspStore) so leaving the tab and coming back keeps
+	// the created model, its results, the view and the wireframe geometry.
+	const model = vspModel;
+	const setModel = setVspModel;
+	const geoms = vspGeoms;
+	const setGeoms = setVspGeoms;
+	const results = vspResults;
+	const setResults = setVspResults;
+	const view = vspView;
+	const setView = setVspView;
 	// Triangles for the 3D wireframe, built PARAMETRICALLY from the geometry the
 	// user created (OpenVSP's STL/mesh export segfaults on this build, so it
 	// can't feed the wireframe). Empty until a model is created — the view then
 	// falls back to the demo wing. Set by the create handlers below.
-	const [modelTris, setModelTris] = createSignal<Triangle[]>([]);
+	const modelTris = vspModelTris;
+	const setModelTris = setVspModelTris;
 	const [wireLoading] = createSignal(false);
 	// Picking a view from the browser drops the user straight into the centre
 	// panel, engaged — so a command like "create" needs no Esc → arrow → Enter.
@@ -2745,13 +2764,17 @@ export function VSPTab() {
 				setStatusMessage("OpenVSP ready");
 				// Apply recommended display settings
 				applyRecommendedVSPSettings();
-				// A session model on disk means the user was mid-design — land on
-				// the wireframe instead of an empty browser ("remember, don't reset").
-				if (existsSync(VSP_TEMP_MODEL_PATH)) {
+				// Returning to the tab: the persisted store still holds the model,
+				// view and results — keep them (don't reload/reset). Only on a FRESH
+				// start (no model yet) restore a session model from disk, if any.
+				if (model()) {
+					setStatusMessage("OpenVSP ready");
+				} else if (existsSync(VSP_TEMP_MODEL_PATH)) {
 					try {
 						const m = await vspService.loadModel(VSP_TEMP_MODEL_PATH);
 						if (m) {
 							setModel(m);
+							setGeoms(m.geometries);
 							setView("wireframe");
 							setStatusMessage("Session model restored — wireframe view");
 						}
@@ -2761,7 +2784,7 @@ export function VSPTab() {
 				}
 			} else {
 				setStatusMessage("OpenVSP not found - press 'i' to install");
-				setView("status"); // Show status view with install instructions
+				if (!model()) setView("status"); // don't yank a returning user off their view
 			}
 		} catch (err) {
 			setStatus({

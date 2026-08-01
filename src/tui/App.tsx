@@ -26,6 +26,7 @@ import {
 } from "../visualization/plot-window";
 import { closePersistentSession } from "../analysis/xfoil/persistent-wrapper";
 import { shutdownXfoilPool } from "../analysis/xfoil/pool";
+import { clearVspSessionModel } from "../integrations/openvsp/service";
 import {
 	closeXfoilGraphics,
 	showCpPlot,
@@ -126,6 +127,9 @@ import { AirfoilsTab } from "./tabs/AirfoilsTab";
 function cleanupAndExit(renderer: ReturnType<typeof useRenderer>, code: number): void {
 	// Kill all XFOIL child processes before exiting
 	closeXfoilGraphics();
+	// Reset unsaved work on a clean quit — drop the working VSP session model so a
+	// restart starts clean (a model you want to keep must be saved/exported).
+	clearVspSessionModel();
 	// These are fire-and-forget — we can't await in a sync exit path,
 	// but the underlying .stop()/.shutdown() calls kill() synchronously
 	closePersistentSession().catch(() => {});
