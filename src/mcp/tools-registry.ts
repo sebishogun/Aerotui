@@ -36,6 +36,27 @@ export interface MCPToolDefinition {
 export const MCP_TOOLS: MCPToolDefinition[] = [
 	// Analysis Tools
 	{
+		name: "cfd_list_presets",
+		displayName: "List CFD Presets",
+		description: "List the CFD validation cases (canonical airfoils + published reference coefficient ranges)",
+		category: "analysis",
+		parameters: [],
+		returns: "Array of presets: id, name, airfoil, Re, alpha, expected CL/CD ranges, source",
+	},
+	{
+		name: "cfd_verify",
+		displayName: "Verify CFD Result",
+		description: "Check a CFD result's CL/CD/CM against a validation preset's reference ranges (pass/fail)",
+		category: "analysis",
+		parameters: [
+			{ name: "preset", type: "string", description: "Preset id (see cfd_list_presets)", required: true },
+			{ name: "cl", type: "number", description: "Result lift coefficient", required: true },
+			{ name: "cd", type: "number", description: "Result drag coefficient", required: true },
+			{ name: "cm", type: "number", description: "Result pitching-moment coefficient", required: false },
+		],
+		returns: "Per-coefficient in-range checks + overall pass/fail",
+	},
+	{
 		name: "analyze_airfoil",
 		displayName: "Analyze Airfoil",
 		description: "Single-point aerodynamic analysis of an airfoil at specified conditions",

@@ -132,6 +132,8 @@ interface ToolMeta {
 
 const TOOL_REGISTRY: Record<string, ToolMeta[]> = {
 	analysis: [
+		{ name: "cfd_list_presets", summary: "List CFD validation cases", description: "Canonical airfoil CFD cases with published reference coefficient ranges to run + verify against.", parameters: "(none)" },
+		{ name: "cfd_verify", summary: "Verify a CFD result vs reference", description: "Check a CFD result's CL/CD/CM against a validation preset's reference ranges → pass/fail.", parameters: "preset (string id), cl (number), cd (number), cm? (number)" },
 		{ name: "analyze_airfoil", summary: "Single-point analysis at alpha/Re", description: "Analyze airfoil at a single operating point. Returns CL, CD, CM, L/D.", parameters: "airfoil (string), alpha (number), Re (number), Mach? (number), engine? (auto|neuralfoil|xfoil)" },
 		{ name: "generate_polar", summary: "Alpha sweep polar generation", description: "Generate polar (CL vs CD curve) over alpha range.", parameters: "airfoil (string), Re (number), alpha_start? (-5), alpha_end? (15), alpha_step? (1), Mach? (0), Ncrit? (9), engine? (auto|neuralfoil|xfoil|analytical)" },
 		{ name: "compare_airfoils", summary: "Compare multiple airfoils", description: "Compare performance of multiple airfoils at same conditions.", parameters: "airfoils (string[]), alpha (number), Re (number)" },
@@ -1861,6 +1863,57 @@ registerTool(
 				isError: true,
 			};
 		}
+	},
+);
+
+// CFD validation presets — list + verify (pure; no OpenFOAM needed to browse or
+// to check a result an agent already has).
+registerTool("cfd_list_presets", {}, async () => {
+	const { CFD_PRESETS } = await import("../integrations/openfoam/cfd-presets");
+	return {
+		content: [{
+			type: "text",
+			text: JSON.stringify(
+				CFD_PRESETS.map((p) => ({
+					id: p.id,
+					name: p.name,
+					airfoil: p.airfoil,
+					re: p.re,
+					alpha: p.alpha,
+					expect: p.expect,
+					source: p.source,
+				})),
+				null,
+				2,
+			),
+		}],
+	};
+});
+
+registerTool(
+	"cfd_verify",
+	{
+		preset: z.string().describe("Preset id (see cfd_list_presets)"),
+		cl: z.number().describe("Result lift coefficient"),
+		cd: z.number().describe("Result drag coefficient"),
+		cm: z.number().optional().describe("Result pitching-moment coefficient"),
+	},
+	async ({ preset, cl, cd, cm }) => {
+		const { getCfdPreset, verifyAgainstPreset } = await import("../integrations/openfoam/cfd-presets");
+		const p = getCfdPreset(preset);
+		if (!p) {
+			return {
+				content: [{ type: "text", text: `Unknown preset "${preset}". Use cfd_list_presets.` }],
+				isError: true,
+			};
+		}
+		const v = verifyAgainstPreset(p, { cl, cd, cm });
+		return {
+			content: [{
+				type: "text",
+				text: JSON.stringify({ preset: p.id, source: p.source, ...v }, null, 2),
+			}],
+		};
 	},
 );
 
