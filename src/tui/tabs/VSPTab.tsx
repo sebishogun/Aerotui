@@ -2338,9 +2338,13 @@ function WireframeView(props: {
 	isReal?: boolean;
 	loading?: boolean;
 }) {
-	const [yaw, setYaw] = createSignal(0.7);
-	const [pitch, setPitch] = createSignal(0.45);
-	const [solid, setSolid] = createSignal(false);
+	const [yaw, setYaw] = createSignal(0.5);
+	const [pitch, setPitch] = createSignal(0.55);
+	const [zoom, setZoom] = createSignal(1);
+	const [showGrid, setShowGrid] = createSignal(true);
+	// Default to the SHADED solid on the reference grid (the inspectable look shared
+	// with the Structures view); `s` toggles to the braille/wireframe.
+	const [wire, setWire] = createSignal(false);
 	// Box-reflow half of the graphics responsiveness contract (the painter's
 	// layoutEpoch only covers window resizes).
 	const [wireLayoutTick, setWireLayoutTick] = createSignal(0);
@@ -2348,19 +2352,42 @@ function WireframeView(props: {
 	// terminal). The painted image floats above the box but doesn't intercept.
 	const drag = createDragRotate(setYaw, setPitch);
 	const tris = () => props.triangles;
+	// Span-horizontal so a wing reads across the frame, matching the Structures 3D.
+	const positions = createMemo(() => orientSpanHorizontal(trianglesToPositions(tris())));
+	const sceneBounds = createMemo((): Bounds | null =>
+		tris().length ? computeBounds(positions()) : null,
+	);
+	const gridLines = createMemo((): LineLayer[] => {
+		if (!showGrid()) return [];
+		const b = sceneBounds();
+		if (!b) return [];
+		const g = buildFeaGrid(b);
+		return [
+			{ positions: g.grid, color: [0.3, 0.34, 0.42], alpha: 0.5 },
+			{ positions: g.axisX, color: [0.9, 0.35, 0.35] },
+			{ positions: g.axisY, color: [0.35, 0.9, 0.45] },
+			{ positions: g.axisZ, color: [0.4, 0.55, 1.0] },
+		];
+	});
 	const braille = createMemo(() =>
 		renderWireframe(tris(), { cols: 48, rows: 18, yaw: yaw(), pitch: pitch() }),
 	);
-	const gpuMesh = createMemo(() =>
-		solid() ? { positions: trianglesToPositions(tris()) } : null,
-	);
 	const active = () => state.activeTab === "vsp" && !isAnyOverlayOpen();
+	const resetView = (): void => {
+		setYaw(0.5);
+		setPitch(0.55);
+		setZoom(1);
+	};
 
 	useKeyboard((key) => {
 		if (state.activeTab !== "vsp" || isAnyOverlayOpen()) return;
-		// Rotate/solid-toggle when the centre panel is FOCUSED (free-nav) — plus
-		// mouse-drag works regardless. (Was: engaged-only, so arrows did nothing.)
+		// Rotate/toggle when the centre panel is FOCUSED (free-nav) — plus mouse-drag
+		// works regardless. (Was: engaged-only, so arrows did nothing.)
 		if (state.focusedPanel !== "main") return;
+		if (key.sequence === "-") return void setZoom((z) => Math.max(0.3, Math.round((z / 1.25) * 100) / 100));
+		if (key.sequence === "=") return void setZoom((z) => Math.min(6, Math.round(z * 1.25 * 100) / 100));
+		if (key.sequence === "0") return void resetView();
+		if (key.sequence === "G") return void setShowGrid((v) => !v);
 		switch (key.name) {
 			case "left":
 				setYaw((y) => y - 0.15);
@@ -2375,7 +2402,7 @@ function WireframeView(props: {
 				setPitch((p) => p + 0.12);
 				break;
 			case "s":
-				setSolid((s) => !s);
+				setWire((w) => !w);
 				break;
 		}
 	});
@@ -2383,7 +2410,7 @@ function WireframeView(props: {
 	return (
 		<box padding={1} flexDirection="column" flexGrow={1}>
 			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
-				3D {solid() ? "Solid" : "Wireframe"}
+				3D {wire() ? "Wireframe" : "Model"}
 			</text>
 			<text fg={props.isReal ? "#00ff88" : "#ffaa00"} flexShrink={0}>
 				{props.loading
@@ -2393,8 +2420,8 @@ function WireframeView(props: {
 						: "no model loaded — showing a demo wing (Create or Load a model first)"}
 			</text>
 			<text fg="#666666">
-				focus centre (l) · arrows rotate · s: {solid() ? "wireframe" : "solid"} ·{" "}
-				{tris().length} triangles
+				focus centre (l) · drag/arrows rotate · -/=:zoom 0:reset G:grid · s:{" "}
+				{wire() ? "solid" : "wireframe"} · {tris().length} triangles
 			</text>
 			<box height={1} />
 			<box
@@ -2417,27 +2444,32 @@ function WireframeView(props: {
 					</For>
 				</Show>
 			</box>
-			{/* CPU wireframe and GPU solid share the host box; one is active at a time. */}
+			{/* Shaded solid on the grid is the default (image-quality parity with the
+			    Structures 3D); the CPU wireframe shares the box for the `s` toggle. */}
 			<KittyWireframeImage
 				triangles={tris}
 				boxId="vsp-wireframe-box"
 				imageId={4500}
 				layoutTick={wireLayoutTick}
-				active={() => active() && !solid()}
+				active={() => active() && wire()}
 				yaw={yaw}
 				pitch={pitch}
 			/>
 			<KittySceneImage
-				layers={() => {
-					const m = gpuMesh();
-					return solid() && m ? [{ mesh: m, color: [0.0, 0.82, 1.0] }] : [];
-				}}
+				layers={() =>
+					!wire() && tris().length
+						? [{ mesh: { positions: positions() }, color: [0.62, 0.66, 0.72], shade: true }]
+						: []
+				}
 				boxId="vsp-wireframe-box"
 				imageId={4501}
 				layoutTick={wireLayoutTick}
-				active={() => active() && solid()}
+				active={() => active() && !wire()}
 				yaw={yaw}
 				pitch={pitch}
+				zoom={zoom}
+				lines={gridLines}
+				fitBounds={sceneBounds}
 			/>
 		</box>
 	);
