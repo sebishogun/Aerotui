@@ -294,6 +294,22 @@ export const MCP_TOOLS: MCPToolDefinition[] = [
 		returns: "Model info with name and version",
 	},
 	{
+		name: "vsp_create_demo",
+		displayName: "Create Demo Aircraft",
+		description:
+			"Build a ready-made demo aircraft (wing + horizontal/vertical tails + fuselage) from the shared preset library",
+		category: "vsp",
+		parameters: [
+			{
+				name: "type",
+				type: "string",
+				description: "Demo type: glider, cessna, uav, airliner, or flyingwing",
+				required: true,
+			},
+		],
+		returns: "The created model's name + its geometries",
+	},
+	{
 		name: "vsp_add_wing",
 		displayName: "Add Wing",
 		description: "Add a wing geometry to the OpenVSP model",
