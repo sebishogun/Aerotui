@@ -63,6 +63,7 @@ import {
 	displayState,
 	focusAndEngagePanel,
 	isAnyOverlayOpen,
+	openFeaExplain,
 	openFeaHistory,
 	setFocusedPanel,
 	setStatusMessage,
@@ -591,7 +592,14 @@ function BrowserPanel(props: {
 		// WITHOUT engaging the panel. The status panel says "press i to install",
 		// and the install action otherwise lived in a sibling (main) panel, so a
 		// single keypress could never reach it. This is the primary install path.
-		if (key.name === "i" && !props.status?.executablePath) {
+		// Gated to the NOT-engaged state: once you've engaged a view (e.g. the
+		// Structures workbench), `i` belongs to that view (there it opens the
+		// explainer), so a locked-in keypress must not trigger an install.
+		if (
+			key.name === "i" &&
+			!props.status?.executablePath &&
+			state.selectedPanel !== "main"
+		) {
 			props.onInstall("vsp");
 			return;
 		}
@@ -2233,6 +2241,9 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 			case "e":
 				void exportIt();
 				break;
+			case "i":
+				openFeaExplain();
+				break;
 		}
 	});
 
@@ -2245,7 +2256,7 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 				<text fg="#ffaa00"> · in development</text>
 			</box>
 			<text fg="#666666">
-				build: n:struct b:rib p:spar h/l:move x:del · run: m:mesh s:solve w:wizard e:export
+				build: n:struct b:rib p:spar h/l:move x:del · run: m:mesh s:solve w:wizard e:export · i:help
 			</text>
 			<text fg="#666666">
 				load: c:material v:dist [/]:weight ,/.:factor · view: drag/arrows:rotate -/=:zoom 0:reset G:grid t:field d:deform · H:history
@@ -2255,7 +2266,7 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 				when={apiOk()}
 				fallback={<text fg="#ff8800">OpenVSP Python API not available — see Status panel.</text>}
 			>
-				<Show when={structs().length} fallback={<text fg="#888888">No structures. Press n (needs a wing — Create · c).</text>}>
+				<Show when={structs().length} fallback={<text fg="#888888">No structures. Press n (needs a wing — Create · c). New to this? Press i for a plain-language guide.</text>}>
 					<text fg="#aaaaaa">
 						Structure {selStruct() + 1}/{structs().length}: {current()?.name} on {current()?.geomName}
 					</text>
