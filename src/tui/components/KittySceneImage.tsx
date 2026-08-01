@@ -23,7 +23,11 @@ import {
 	deleteKittyImage,
 	rgbaToPositionedKitty,
 } from "../../visualization/kitty-airfoil-renderer";
-import { type RasterLayer, rasterizeScene } from "../../visualization/mesh-raster";
+import {
+	type LineLayer,
+	type RasterLayer,
+	rasterizeScene,
+} from "../../visualization/mesh-raster";
 import { rgbaToPositionedSixel } from "../../visualization/sixel-airfoil-renderer";
 import {
 	displayState,
@@ -66,6 +70,10 @@ interface KittySceneImageProps {
 	active: () => boolean;
 	yaw: () => number;
 	pitch: () => number;
+	/** zoom factor (>1 = closer/bigger); default 1. */
+	zoom?: () => number;
+	/** line overlays (grid, axes) drawn behind the mesh. */
+	lines?: () => LineLayer[];
 	/** shared camera framing (defaults to the base layer's bounds) */
 	fitBounds?: () => Bounds | null | undefined;
 	layoutTick?: () => number;
@@ -138,6 +146,8 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 			height: H,
 			yaw: props.yaw(),
 			pitch: props.pitch(),
+			zoom: props.zoom?.(),
+			lines: props.lines?.(),
 			fitBounds: props.fitBounds?.() ?? undefined,
 			background: [0.039, 0.039, 0.102],
 			supersample: ss,
@@ -175,6 +185,8 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 		props.layers();
 		props.yaw();
 		props.pitch();
+		props.zoom?.();
+		props.lines?.();
 		props.active();
 		void displayState.mode;
 		retries = 0;
