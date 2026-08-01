@@ -587,6 +587,8 @@ export interface AppState {
 	feaExplainOpen: boolean;
 	/** FEA wizard/solve settings overlay (consolidated load + material editor). */
 	feaSettingsOpen: boolean;
+	/** Wing-designer popup (compose a multi-section wing from library airfoils). */
+	wingDesignerOpen: boolean;
 	/** One-shot channel: history overlay asks the VSP tab to recreate a run's structure. */
 	feaRecreateRequest: FeaRun | null;
 	/** Figure Studio overlay (live-styled polar figures). */

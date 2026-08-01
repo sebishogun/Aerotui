@@ -1,0 +1,283 @@
+/**
+ * Wing Designer — the composite "design pop window" for building a wing from
+ * library airfoils. Add sections, pick each station's airfoil + chord, set each
+ * segment's span/sweep/dihedral, watch a live shaded loft preview, then build the
+ * real OpenVSP model (`onBuild`). Opens with W in the VSP tab; registered in
+ * BLOCKING_OVERLAYS.
+ *
+ * Editing model: row 0 is the ROOT station (airfoil, chord); rows 1..N are
+ * SECTIONS, each = the segment to the next station (span, sweep, dihedral) + that
+ * station's airfoil + chord. j/k pick a row, Tab cycles the field, h/l adjusts it,
+ * a/x add/remove a section, Enter/b builds, Esc closes.
+ */
+import { TextAttributes } from "@opentui/core";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import { computeBounds } from "../../visualization/gpu-renderer";
+import { orientSpanHorizontal, trianglesToPositions } from "../../visualization/fea-preview";
+import { buildFeaGrid } from "../../visualization/scene-grid";
+import {
+	type WingDefinition,
+	loftedWingToTriangles,
+	validateWing,
+	wingPlanform,
+} from "../../integrations/openvsp/wing-builder";
+import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
+import { closeWingDesigner, state } from "../stores/appStore";
+import { KittySceneImage, type SceneLayer } from "./KittySceneImage";
+import type { LineLayer } from "../../visualization/mesh-raster";
+
+/** Common airfoils to cycle in the picker (all resolve via the NACA generator). */
+const AIRFOILS = [
+	"NACA 0012", "NACA 2412", "NACA 4412", "NACA 6412", "NACA 0009",
+	"NACA 0015", "NACA 23012", "NACA 2415", "NACA 4415", "NACA 0006",
+];
+
+interface Section {
+	span: number;
+	sweep: number;
+	dihedral: number;
+	airfoil: string;
+	chord: number;
+}
+
+const r1 = (n: number): number => Math.round(n * 10) / 10;
+const nextAirfoil = (a: string, d: number): string => {
+	const i = AIRFOILS.indexOf(a);
+	const j = i < 0 ? 0 : (i + d + AIRFOILS.length) % AIRFOILS.length;
+	return AIRFOILS[j];
+};
+
+export function WingDesigner(props: {
+	onBuild: (def: WingDefinition) => Promise<{ ok: boolean; error?: string }>;
+}) {
+	const [name, setName] = createSignal("DesignWing");
+	const [rootAirfoil, setRootAirfoil] = createSignal("NACA 2412");
+	const [rootChord, setRootChord] = createSignal(1.5);
+	const [sections, setSections] = createSignal<Section[]>([
+		{ span: 4, sweep: 3, dihedral: 3, airfoil: "NACA 0012", chord: 0.8 },
+	]);
+	const [sel, setSel] = createSignal(0); // 0 = root, 1..N = sections
+	const [field, setField] = createSignal(0);
+	const [building, setBuilding] = createSignal(false);
+	const [msg, setMsg] = createSignal("");
+	const [yaw] = createSignal(0.6);
+	const [pitch] = createSignal(0.5);
+	const [layoutTick, setLayoutTick] = createSignal(0);
+
+	const rowCount = () => sections().length + 1;
+	// Field lists per row kind.
+	const fieldsFor = (row: number): string[] =>
+		row === 0 ? ["airfoil", "chord"] : ["span", "sweep", "dihedral", "airfoil", "chord"];
+
+	const def = createMemo<WingDefinition>(() => ({
+		name: name(),
+		stations: [
+			{ airfoil: rootAirfoil(), chord: rootChord() },
+			...sections().map((s) => ({ airfoil: s.airfoil, chord: s.chord })),
+		],
+		segments: sections().map((s) => ({ span: s.span, sweep: s.sweep, dihedral: s.dihedral })),
+	}));
+	const plan = createMemo(() => wingPlanform(def()));
+
+	// --- live shaded loft preview ---
+	const positions = createMemo(() => orientSpanHorizontal(trianglesToPositions(loftedWingToTriangles(def()))));
+	const bounds = createMemo(() => (positions().length ? computeBounds(positions()) : null));
+	const layers = (): SceneLayer[] =>
+		positions().length ? [{ mesh: { positions: positions() }, color: [0.62, 0.66, 0.72], shade: true }] : [];
+	const gridLines = createMemo((): LineLayer[] => {
+		const b = bounds();
+		if (!b) return [];
+		const g = buildFeaGrid(b);
+		return [
+			{ positions: g.grid, color: [0.3, 0.34, 0.42], alpha: 0.5 },
+			{ positions: g.axisX, color: [0.9, 0.35, 0.35] },
+			{ positions: g.axisY, color: [0.35, 0.9, 0.45] },
+			{ positions: g.axisZ, color: [0.4, 0.55, 1.0] },
+		];
+	});
+
+	// --- editing ---
+	const adjust = (dir: number): void => {
+		const f = fieldsFor(sel())[field()];
+		if (sel() === 0) {
+			if (f === "airfoil") setRootAirfoil((a) => nextAirfoil(a, dir));
+			else setRootChord((c) => Math.max(0.05, r1(c + dir * 0.1)));
+			return;
+		}
+		const i = sel() - 1;
+		setSections((arr) =>
+			arr.map((s, k) => {
+				if (k !== i) return s;
+				const n = { ...s };
+				if (f === "span") n.span = Math.max(0.1, r1(s.span + dir * 0.5));
+				else if (f === "sweep") n.sweep = Math.max(-45, Math.min(60, r1(s.sweep + dir * 1)));
+				else if (f === "dihedral") n.dihedral = Math.max(-15, Math.min(30, r1(s.dihedral + dir * 1)));
+				else if (f === "airfoil") n.airfoil = nextAirfoil(s.airfoil, dir);
+				else n.chord = Math.max(0.05, r1(s.chord + dir * 0.1));
+				return n;
+			}),
+		);
+	};
+	const addSection = (): void => {
+		setSections((arr) => {
+			const last = arr[arr.length - 1] ?? { span: 3, sweep: 5, dihedral: 2, airfoil: "NACA 0010", chord: 0.6 };
+			return [...arr, { ...last, chord: Math.max(0.2, r1(last.chord * 0.7)) }];
+		});
+		setSel(rowCount()); // select the new last row (rowCount before update = old count = new index)
+		setField(0);
+	};
+	const removeSection = (): void => {
+		if (sections().length <= 1) return; // keep at least one segment
+		const i = sel() - 1;
+		if (i < 0) return;
+		setSections((arr) => arr.filter((_, k) => k !== i));
+		setSel((s) => Math.min(s, sections().length)); // clamp
+	};
+
+	const build = async (): Promise<void> => {
+		const err = validateWing(def());
+		if (err) {
+			setMsg(err);
+			return;
+		}
+		setBuilding(true);
+		setMsg("Building…");
+		const res = await props.onBuild(def());
+		setBuilding(false);
+		if (res.ok) closeWingDesigner();
+		else setMsg(res.error ?? "build failed");
+	};
+
+	useGuardedKeyboard("wing-designer", (key) => {
+		if (building()) return;
+		if (key.name === "escape" || key.name === "q") return closeWingDesigner();
+		if (key.name === "j" || key.name === "down") {
+			setSel((s) => Math.min(rowCount() - 1, s + 1));
+			setField(0);
+			return;
+		}
+		if (key.name === "k" || key.name === "up") {
+			setSel((s) => Math.max(0, s - 1));
+			setField(0);
+			return;
+		}
+		if (key.name === "tab" || key.sequence === " ")
+			return void setField((f) => (f + 1) % fieldsFor(sel()).length);
+		if (key.name === "h" || key.name === "left") return adjust(-1);
+		if (key.name === "l" || key.name === "right") return adjust(1);
+		if (key.name === "a") return addSection();
+		if (key.name === "x") return removeSection();
+		if (key.name === "return" || key.name === "b") return void build();
+	});
+
+	const cell = (row: number, f: string, text: string) => {
+		const on = () => sel() === row && fieldsFor(row)[field()] === f;
+		return (
+			<text fg={on() ? "#ffffff" : "#cccccc"} attributes={on() ? TextAttributes.BOLD : undefined}>
+				{on() ? "‹" : " "}
+				{text}
+				{on() ? "›" : " "}
+			</text>
+		);
+	};
+
+	return (
+		<Show when={state.wingDesignerOpen}>
+			<box
+				position="absolute"
+				top={2}
+				left={2}
+				right={2}
+				bottom={2}
+				zIndex={200}
+				border
+				borderColor="#00aaff"
+				backgroundColor="#0a0a1a"
+				flexDirection="column"
+				padding={1}
+			>
+				<box flexDirection="row" flexShrink={0}>
+					<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
+						Wing Designer
+					</text>
+					<box flexGrow={1} />
+					<text fg="#556677">
+						j/k row · Tab field · h/l adjust · a/x add/del section · Enter build · Esc
+					</text>
+				</box>
+				<box height={1} />
+				<box flexDirection="row" flexGrow={1}>
+					{/* ---- section list ---- */}
+					<box flexDirection="column" width={54} flexShrink={0}>
+						{/* root */}
+						<box flexDirection="row">
+							<text fg={sel() === 0 ? "#00d0ff" : "#8a94a4"} attributes={sel() === 0 ? TextAttributes.BOLD : undefined}>
+								{sel() === 0 ? "▸ " : "  "}
+								Root
+							</text>
+							{cell(0, "airfoil", rootAirfoil())}
+							<text fg="#667">  ·  </text>
+							{cell(0, "chord", `${rootChord()} m`)}
+						</box>
+						<For each={sections()}>
+							{(s, i) => {
+								const row = () => i() + 1;
+								const isSel = () => sel() === row();
+								return (
+									<box flexDirection="column">
+										<box flexDirection="row">
+											<text fg={isSel() ? "#00d0ff" : "#8a94a4"} attributes={isSel() ? TextAttributes.BOLD : undefined}>
+												{isSel() ? "▸ " : "  "}
+												Sec {row()}
+											</text>
+											{cell(row(), "span", `span ${s.span}`)}
+											{cell(row(), "sweep", `Λ ${s.sweep}°`)}
+											{cell(row(), "dihedral", `Γ ${s.dihedral}°`)}
+										</box>
+										<box flexDirection="row">
+											<text fg="#667">        → </text>
+											{cell(row(), "airfoil", s.airfoil)}
+											<text fg="#667">  ·  </text>
+											{cell(row(), "chord", `${s.chord} m`)}
+										</box>
+									</box>
+								);
+							}}
+						</For>
+						<box height={1} />
+						<text fg="#88aaff">
+							span {plan().span.toFixed(1)} m · area {plan().area.toFixed(1)} m² · MAC {plan().meanChord.toFixed(2)} m
+						</text>
+						<text fg="#00d0ff">Enter / b — build this wing in OpenVSP</text>
+						<Show when={msg()}>
+							<text fg={building() ? "#ffcc00" : "#ff6666"}>{building() ? "⏳ " : ""}{msg()}</text>
+						</Show>
+					</box>
+					{/* ---- live loft preview ---- */}
+					<box
+						id="wing-designer-preview"
+						flexGrow={1}
+						marginLeft={2}
+						onSizeChange={() => setLayoutTick((v) => v + 1)}
+					>
+						<Show when={!positions().length}>
+							<text fg="#556">(preview)</text>
+						</Show>
+					</box>
+					<KittySceneImage
+						layers={layers}
+						boxId="wing-designer-preview"
+						imageId={4720}
+						active={() => state.wingDesignerOpen}
+						yaw={yaw}
+						pitch={pitch}
+						lines={gridLines}
+						fitBounds={bounds}
+						layoutTick={layoutTick}
+						paintOverOverlay
+					/>
+				</box>
+			</box>
+		</Show>
+	);
+}

@@ -76,10 +76,12 @@ import {
 	displayState,
 	focusAndEngagePanel,
 	closeFeaSettings,
+	closeWingDesigner,
 	isAnyOverlayOpen,
 	openFeaExplain,
 	openFeaHistory,
 	openFeaSettings,
+	openWingDesigner,
 	setFocusedPanel,
 	setStatusMessage,
 	setTabKeyLocal,
@@ -94,6 +96,8 @@ import {
 } from "../../visualization/stl-wireframe";
 import { KittyWireframeImage } from "../components/KittyWireframeImage";
 import { OperationTimer } from "../components/OperationTimer";
+import { WingDesigner } from "../components/WingDesigner";
+import { type WingDefinition, loftedWingToTriangles } from "../../integrations/openvsp/wing-builder";
 import { KittySceneImage, type SceneLayer } from "../components/KittySceneImage";
 import { KittyPlotImage } from "../components/KittyPlotImage";
 import { type PlotSpec, vspPolarSpecs } from "../../visualization/plot-adapters";
@@ -994,14 +998,21 @@ function CreateView(props: {
 					props.onCreateFuselage(fuselageParams());
 				}
 				break;
+			case "w":
+				// Open the multi-section Wing Designer (compose from library airfoils).
+				if (canCreate()) openWingDesigner();
+				break;
 		}
 	});
 
 	return (
 		<box padding={1} flexDirection="column">
-			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
-				Create Geometry
-			</text>
+			<box flexDirection="row">
+				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+					Create Geometry
+				</text>
+				<text fg="#556677"> · w: Wing Designer (multi-section from airfoils)</text>
+			</box>
 			<box height={1} />
 
 			{/* Mode Tabs */}
@@ -3243,6 +3254,25 @@ export function VSPTab() {
 		}
 	};
 
+	// Wing Designer → build the composed multi-section wing into the real model,
+	// show it in the 3D view, and persist it (survives tab switches via vspStore).
+	const handleBuildWing = async (def: WingDefinition): Promise<{ ok: boolean; error?: string }> => {
+		try {
+			const geom = await vspService.buildWing(def);
+			const m = vspService.getCurrentModel();
+			if (m) {
+				setModel(m);
+				setGeoms(m.geometries);
+			}
+			setModelTris(loftedWingToTriangles(def));
+			setView("wireframe");
+			setStatusMessage(`Built "${geom.name}" — ${def.stations.length} stations · press a→p to analyze`);
+			return { ok: true };
+		} catch (err) {
+			return { ok: false, error: err instanceof Error ? err.message : String(err) };
+		}
+	};
+
 	const handleExport = async (format: ExportFormat) => {
 		if (!model()) {
 			setStatusMessage("No model loaded");
@@ -3345,6 +3375,9 @@ export function VSPTab() {
 					loading={wireLoading()}
 				/>
 			</Show>
+			{/* Wing Designer popup — compose a wing from library airfoils, live loft
+			    preview, then build the real model (W in the VSP tab). */}
+			<WingDesigner onBuild={handleBuildWing} />
 		</box>
 	);
 

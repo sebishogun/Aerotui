@@ -77,6 +77,8 @@ interface KittySceneImageProps {
 	/** shared camera framing (defaults to the base layer's bounds) */
 	fitBounds?: () => Bounds | null | undefined;
 	layoutTick?: () => number;
+	/** paint even while an overlay is open — for a scene that lives INSIDE one. */
+	paintOverOverlay?: boolean;
 }
 
 export function KittySceneImage(props: KittySceneImageProps): null {
@@ -114,7 +116,7 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 			(protocol === "kitty" || protocol === "sixel") &&
 			layers.length > 0 &&
 			layers[0].mesh.positions.length > 0 &&
-			!isAnyOverlayOpen();
+			(props.paintOverOverlay || !isAnyOverlayOpen());
 		if (!drawable) {
 			clear();
 			return "cleared";
