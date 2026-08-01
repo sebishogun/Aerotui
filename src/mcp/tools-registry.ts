@@ -310,6 +310,19 @@ export const MCP_TOOLS: MCPToolDefinition[] = [
 		returns: "The created model's name + its geometries",
 	},
 	{
+		name: "vsp_build_wing",
+		displayName: "Build Wing from Airfoils",
+		description:
+			"Loft a multi-section wing from library airfoils — per-station airfoil + chord, per-segment span/sweep/dihedral/twist",
+		category: "vsp",
+		parameters: [
+			{ name: "name", type: "string", description: "Wing name", required: false, default: "Wing" },
+			{ name: "stations", type: "array", description: "Cross-sections root→tip: {airfoil, chord, twist?} (≥2)", required: true },
+			{ name: "segments", type: "array", description: "Segments joining stations: {span, sweep?, dihedral?} (stations−1)", required: true },
+		],
+		returns: "The built wing's name, id and station count",
+	},
+	{
 		name: "vsp_add_wing",
 		displayName: "Add Wing",
 		description: "Add a wing geometry to the OpenVSP model",
