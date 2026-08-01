@@ -19,6 +19,7 @@ import {
 	getDemoModel,
 	presetSurfaces,
 } from "./demo-presets";
+import type { AircraftPreset } from "./param-geometry";
 
 // LD_LIBRARY_PATH with ~/.local/lib for libcminpack
 const getLibraryPath = () => {
@@ -1312,12 +1313,22 @@ export class VSPService {
 				`unknown demo type "${type}" — try: ${DEMO_MODELS.map((d) => d.type).join(", ")}`,
 			);
 		}
-		await this.createModel(def.name);
-		for (const surface of presetSurfaces(def.preset)) {
+		await this.buildAircraft(def.name, def.preset);
+		return def;
+	}
+
+	/**
+	 * Assemble a full aircraft (main wing + optional H/V tails + fuselage) from an
+	 * AircraftPreset into ONE model, persisted to the session .vsp3. Generalises the
+	 * demo build so a user-designed airframe (Aircraft Designer / CLI / MCP) produces
+	 * the same real geometry the demos do — ready for the wireframe, VSPAERO and CFD.
+	 */
+	async buildAircraft(name: string, preset: AircraftPreset): Promise<void> {
+		await this.createModel(name);
+		for (const surface of presetSurfaces(preset)) {
 			await this.addWing(surface);
 		}
-		if (def.preset.fuselage) await this.addFuselage(def.preset.fuselage);
-		return def;
+		if (preset.fuselage) await this.addFuselage(preset.fuselage);
 	}
 
 	/**

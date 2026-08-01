@@ -165,6 +165,7 @@ const TOOL_REGISTRY: Record<string, ToolMeta[]> = {
 		{ name: "vsp_create_model", summary: "Create OpenVSP model", description: "Create a new empty OpenVSP model.", parameters: "name? (string)" },
 		{ name: "vsp_create_demo", summary: "Create a demo aircraft", description: "Build a ready-made demo aircraft (wing + tails + fuselage) from the shared preset library.", parameters: "type (glider|cessna|uav|airliner|flyingwing)" },
 		{ name: "vsp_build_wing", summary: "Loft a wing from airfoils", description: "Build a multi-section wing lofted from library airfoils — per-station airfoil + chord, per-segment span/sweep/dihedral/twist.", parameters: "name (string), stations (array of {airfoil,chord,twist?}), segments (array of {span,sweep?,dihedral?})" },
+		{ name: "vsp_build_aircraft", summary: "Assemble a full aircraft", description: "Assemble a full airframe (main wing + optional fuselage + H/V tails) into ONE model — ready for vsp_run_vspaero or a section→cfd_run.", parameters: "name? (string), wing ({span,rootChord,tipChord?,sweep?,dihedral?,airfoilFile?}), fuselage? ({length,diameter}), hTail? ({span,rootChord,xLoc}), vTail? ({span,rootChord,xLoc})" },
 		{ name: "vsp_add_wing", summary: "Add wing to model", description: "Add a wing with specified geometry.", parameters: "span (number), rootChord (number), tipChord? (number), sweep? (number), dihedral? (number), twist? (number), airfoilFile? (string)" },
 		{ name: "vsp_add_fuselage", summary: "Add fuselage to model", description: "Add a fuselage with length and diameter.", parameters: "length (number), diameter (number), name? (string)" },
 		{ name: "vsp_save_model", summary: "Save model to .vsp3 file", description: "Save current model to disk.", parameters: "filepath (string)" },
@@ -1861,6 +1862,66 @@ registerTool(
 		} catch (error) {
 			return {
 				content: [{ type: "text", text: `Error building wing: ${error instanceof Error ? error.message : error}` }],
+				isError: true,
+			};
+		}
+	},
+);
+
+// Assemble a full aircraft (wing + optional fuselage + H/V tails) into one model.
+registerTool(
+	"vsp_build_aircraft",
+	{
+		name: z.string().optional().describe("Model name (default: 'aircraft')"),
+		wing: z.object({
+			span: z.number().describe("Total wingspan (m)"),
+			rootChord: z.number().describe("Root chord (m)"),
+			tipChord: z.number().optional().describe("Tip chord (m)"),
+			sweep: z.number().optional().describe("LE sweep (deg)"),
+			dihedral: z.number().optional().describe("Dihedral (deg)"),
+			airfoilFile: z.string().optional().describe("Path to a .dat airfoil for the wing section"),
+		}).describe("Main wing"),
+		fuselage: z.object({
+			length: z.number().describe("Fuselage length (m)"),
+			diameter: z.number().describe("Max diameter (m)"),
+		}).optional().describe("Optional fuselage"),
+		hTail: z.object({
+			span: z.number(),
+			rootChord: z.number(),
+			xLoc: z.number().describe("Aft position of the tail (m)"),
+		}).optional().describe("Optional horizontal stabiliser"),
+		vTail: z.object({
+			span: z.number(),
+			rootChord: z.number(),
+			xLoc: z.number().describe("Aft position of the fin (m)"),
+		}).optional().describe("Optional vertical stabiliser"),
+	},
+	async ({ name = "aircraft", wing, fuselage, hTail, vTail }) => {
+		try {
+			const preset = {
+				wing: { name: "Wing", ...wing },
+				fuselage: fuselage ? { name: "Fuselage", ...fuselage } : undefined,
+				hTail: hTail ? { name: "HTail", ...hTail, tipChord: hTail.rootChord * 0.6 } : undefined,
+				vTail: vTail ? { name: "VTail", ...vTail, tipChord: vTail.rootChord * 0.6, vertical: true } : undefined,
+			};
+			await vspService.buildAircraft(name, preset);
+			const model = vspService.getCurrentModel();
+			const parts = ["wing", fuselage && "fuselage", hTail && "H-tail", vTail && "V-tail"].filter(Boolean).join(" + ");
+			return {
+				content: [{
+					type: "text",
+					text: JSON.stringify({
+						success: true,
+						name,
+						parts,
+						geometries: model?.geometries.map((g) => ({ name: g.name, type: g.type })) ?? [],
+						message: `Built aircraft "${name}" — ${parts}. Ready for vsp_run_vspaero, or extract a section (vsp_extract_airfoil) → cfd_run.`,
+					}, null, 2),
+				}],
+			};
+		} catch (error) {
+			return {
+				content: [{ type: "text", text: `Error building aircraft: ${error instanceof Error ? error.message : error}` }],
 				isError: true,
 			};
 		}

@@ -42,11 +42,12 @@ import {
 	vspView,
 } from "../stores/vspStore";
 import { VSPService, VSP_TEMP_MODEL_PATH, extractAirfoilFromWing, publishModelToSession } from "../../integrations/openvsp/service";
-import { coordinatesToAirfoil } from "../../core/airfoil";
+import { coordinatesToAirfoil, createAirfoil, exportAirfoilDat } from "../../core/airfoil";
 import { VSPInstaller, detectPlatform, getManualInstallInstructions } from "../../integrations/openvsp/installer";
 import type { InstallProgress, PlatformInfo } from "../../integrations/openvsp/installer";
 import { VSPScriptBridge } from "../../integrations/openvsp/script-bridge";
 import {
+	type AircraftPreset,
 	presetToTriangles,
 	wingToTriangles,
 } from "../../integrations/openvsp/param-geometry";
@@ -85,6 +86,7 @@ import {
 	openFeaSettings,
 	openVspPrompt,
 	openWingDesigner,
+	openAircraftDesigner,
 	selectAirfoil,
 	setActiveTab,
 	setFocusedPanel,
@@ -103,6 +105,7 @@ import {
 import { KittyWireframeImage } from "../components/KittyWireframeImage";
 import { OperationTimer } from "../components/OperationTimer";
 import { WingDesigner } from "../components/WingDesigner";
+import { AircraftDesigner } from "../components/AircraftDesigner";
 import { type WingDefinition, loftedWingToTriangles } from "../../integrations/openvsp/wing-builder";
 import { KittySceneImage, type SceneLayer } from "../components/KittySceneImage";
 import { KittyPlotImage } from "../components/KittyPlotImage";
@@ -999,6 +1002,13 @@ function CreateView(props: {
 		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
 		if (props.creating) return;
 
+		// Shift+A → the Aircraft Designer (full airframe). Capital letters arrive as a
+		// sequence, not key.name, so check it before the lowercase switch below.
+		if (key.sequence === "A") {
+			if (canCreate()) openAircraftDesigner();
+			return;
+		}
+
 		switch (key.name) {
 			case "tab":
 				// Cycle through modes
@@ -1048,7 +1058,11 @@ function CreateView(props: {
 				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
 					Create Geometry
 				</text>
-				<text fg="#556677"> · w: Wing Designer (multi-section from airfoils)</text>
+				<text fg="#556677"> · </text>
+				<text fg="#ffcc00" attributes={TextAttributes.BOLD}>w</text>
+				<text fg="#556677">: Wing Designer · </text>
+				<text fg="#ffcc00" attributes={TextAttributes.BOLD}>A</text>
+				<text fg="#556677">: Aircraft Designer (wing+fuselage+tails)</text>
 			</box>
 			<box height={1} />
 
@@ -3311,6 +3325,47 @@ export function VSPTab() {
 		}
 	};
 
+	// Assemble a full aircraft (wing + fuselage + tails) into ONE session model,
+	// give the wing its chosen airfoil (as a .dat OpenVSP reads), render it, and
+	// leave it ready for VSPAERO / the C→CFD bridge. Shared build path as demos.
+	const handleBuildAircraft = async (
+		acName: string,
+		preset: AircraftPreset,
+		wingAirfoil: string,
+	): Promise<{ ok: boolean; error?: string }> => {
+		try {
+			// Give the wing its airfoil: write the picked NACA section to a .dat that
+			// OpenVSP's ReadFileAirfoil loads (addWing takes airfoilFile as a path).
+			const built: AircraftPreset = { ...preset, wing: { ...preset.wing } };
+			try {
+				const { tmpdir } = await import("node:os");
+				const { join } = await import("node:path");
+				const { writeFileSync } = await import("node:fs");
+				const datPath = join(tmpdir(), `aerotui-wing-${process.pid}-${Date.now()}.dat`);
+				writeFileSync(datPath, exportAirfoilDat(createAirfoil(wingAirfoil)));
+				built.wing.airfoilFile = datPath;
+			} catch {
+				/* airfoil .dat failed — build with OpenVSP's default section */
+			}
+			await vspService.buildAircraft(acName, built);
+			const m = vspService.getCurrentModel();
+			if (m) {
+				setModel(m);
+				setGeoms(m.geometries);
+			}
+			// Instant preview from the preset params; the session holds the real model.
+			setModelTris(presetToTriangles(built));
+			setView("wireframe");
+			const parts = ["wing", built.fuselage && "fuselage", built.hTail && "H-tail", built.vTail && "V-tail"]
+				.filter(Boolean)
+				.join(" + ");
+			setStatusMessage(`Built ${acName} (${parts}) · press a→p to analyze, or C on Model → CFD`);
+			return { ok: true };
+		} catch (err) {
+			return { ok: false, error: err instanceof Error ? err.message : String(err) };
+		}
+	};
+
 	// Import / rename prompt (a small text dialog on the VSP screen).
 	const [promptMode, setPromptMode] = createSignal<"import" | "rename">("import");
 	const [promptValue, setPromptValue] = createSignal("");
@@ -3520,6 +3575,7 @@ export function VSPTab() {
 			{/* Wing Designer popup — compose a wing from library airfoils, live loft
 			    preview, then build the real model (W in the VSP tab). */}
 			<WingDesigner onBuild={handleBuildWing} />
+			<AircraftDesigner onBuild={handleBuildAircraft} />
 			{/* Import / rename text prompt. */}
 			<Show when={state.vspPromptOpen}>
 				<box

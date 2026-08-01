@@ -226,6 +226,14 @@ export const CLI_COMMANDS: CliCommand[] = [
 	},
 	{
 		name: "vsp",
+		display: "vsp aircraft <preset.json>",
+		summary: "Assemble a full aircraft (wing + fuselage + tails) into one model",
+		usage: [
+			'aerotui vsp aircraft plane.json --name Cessna -o cessna.vsp3',
+		],
+	},
+	{
+		name: "vsp",
 		display: "vsp extract [--station n]",
 		summary: "Extract a wing section airfoil (→ .dat, or --cfd runs a CFD solve on it)",
 		usage: [
