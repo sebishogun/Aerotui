@@ -177,12 +177,15 @@ interface BatchState {
 	selectedAirfoils: Set<string>; // Set of airfoil IDs
 	batchMode: boolean;
 	batchProgress: { current: number; total: number } | null;
+	/** epoch ms when the current batch run began (for the elapsed timer). */
+	batchStartedAt: number;
 }
 
 const [batchState, setBatchState] = createStore<BatchState>({
 	selectedAirfoils: new Set(),
 	batchMode: false,
 	batchProgress: null,
+	batchStartedAt: 0,
 });
 
 // =============================================================================
@@ -227,6 +230,7 @@ const initialState: AppState = {
 	pparOpen: false,
 	pointEditorOpen: false,
 	loading: false,
+	loadingStartedAt: 0,
 	error: null,
 	statusMessage: null,
 	inputMode: false,
@@ -681,6 +685,7 @@ export function closeLearn(): void {
 }
 
 export function setLoading(loading: boolean): void {
+	if (loading) setState("loadingStartedAt", Date.now());
 	setState("loading", loading);
 }
 
@@ -1893,6 +1898,7 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 	const results: Polar[] = [];
 
 	setLoading(true);
+	setBatchState("batchStartedAt", Date.now());
 	setBatchState("batchProgress", { current: 0, total });
 	setStatusMessage(`Batch analysis: 0/${total} airfoils...`);
 

@@ -6,6 +6,7 @@ import { TextAttributes } from "@opentui/core";
 import { useKeyboard } from "@opentui/solid";
 import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 import { batchState, state } from "../stores/appStore";
+import { OperationTimer } from "./OperationTimer";
 
 /** A short, screencast-style label for a key event (the keycast widget). */
 function keyLabel(key: {
@@ -199,19 +200,29 @@ export function StatusBar(props: StatusBarProps) {
 			{/* Spacer */}
 			<box flexGrow={1} />
 
-			{/* Batch progress indicator */}
+			{/* Batch progress — live bar + done/total + elapsed. */}
 			<Show when={batchState.batchProgress}>
 				<box paddingRight={1}>
-					<text fg="#ff8800" attributes={TextAttributes.BOLD}>
-						[BATCH {batchState.batchProgress?.current}/{batchState.batchProgress?.total}]
-					</text>
+					<OperationTimer
+						active={() => !!batchState.batchProgress}
+						label={() => "Batch"}
+						startedAt={() => batchState.batchStartedAt}
+						done={() => batchState.batchProgress?.current}
+						total={() => batchState.batchProgress?.total}
+						color="#ff8800"
+					/>
 				</box>
 			</Show>
 
-			{/* Loading indicator */}
+			{/* Loading — spinner + elapsed timer. */}
 			<Show when={state.loading && !batchState.batchProgress}>
 				<box paddingRight={1}>
-					<text fg="#ffff00">[...] </text>
+					<OperationTimer
+						active={() => state.loading && !batchState.batchProgress}
+						label={() => "Working"}
+						startedAt={() => state.loadingStartedAt}
+						color="#ffff00"
+					/>
 				</box>
 			</Show>
 
