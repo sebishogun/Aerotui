@@ -628,9 +628,9 @@ export async function buildLoftedWing(def: WingDefinition): Promise<PythonScript
 	}
 
 	const script = `
-import os
-if os.path.exists("${safeTempPath}"):
-    vsp.ReadVSPFile("${safeTempPath}")
+# Build a FRESH single-wing model — don't append to whatever was in the session
+# (repeated builds would stack wings and wreck the VSPAERO reference).
+vsp.ClearVSPModel()
 wing_id = vsp.AddGeom("WING", "")
 vsp.SetGeomName(wing_id, "${safeName}")
 ${insertLines}
