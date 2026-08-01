@@ -82,28 +82,29 @@ interface KittySceneImageProps {
 export function KittySceneImage(props: KittySceneImageProps): null {
 	const renderer = useRenderer();
 	let activeImageId: number | null = null;
-	let writeTimer: ReturnType<typeof setTimeout> | undefined;
 	let retryTimer: ReturnType<typeof setTimeout> | undefined;
 	let settleTimer: ReturnType<typeof setTimeout> | undefined;
+	let throttleTimer: ReturnType<typeof setTimeout> | undefined;
+	let lastPaintAt = 0;
 	let retries = 0;
 
 	const clear = (): void => {
-		if (writeTimer) clearTimeout(writeTimer);
 		if (retryTimer) clearTimeout(retryTimer);
 		if (settleTimer) clearTimeout(settleTimer);
-		writeTimer = undefined;
+		if (throttleTimer) clearTimeout(throttleTimer);
 		retryTimer = undefined;
 		settleTimer = undefined;
+		throttleTimer = undefined;
 		if (activeImageId !== null) {
 			writeTerminalRaw(renderer, deleteKittyImage(activeImageId));
 			activeImageId = null;
 		}
 	};
 
-	// Measure → rasterise at `ss`× supersampling → paint. Re-reads the accessors so
-	// a retry/settle uses current state. Rotation paints at ss=1 (fast, low latency)
-	// then re-paints at ss=2 once it settles (crisp when static).
-	const tryPaint = (ss: number): void => {
+	// Measure → rasterise at `ss`× supersampling → write to the terminal NOW.
+	// Re-reads the accessors so each paint uses the CURRENT yaw/pitch/zoom. Returns
+	// "not-laid-out" so the caller can retry until the host box has real dimensions.
+	const paintNow = (ss: number): "painted" | "cleared" | "not-laid-out" => {
 		const layers = props.layers();
 		const mode = displayState.mode;
 		const protocol = mode === "graphics" ? getProtocol() : "none";
@@ -116,19 +117,12 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 			!isAnyOverlayOpen();
 		if (!drawable) {
 			clear();
-			return;
+			return "cleared";
 		}
 
 		const box = renderer.root.findDescendantById(props.boxId);
 		const placement = box ? computePreviewPlacement(box) : null;
-		if (!placement || placement.rows < 4 || placement.cols < 4) {
-			// Box not laid out yet — retry briefly until it has real dimensions.
-			if (retries++ < 12) {
-				if (retryTimer) clearTimeout(retryTimer);
-				retryTimer = setTimeout(() => tryPaint(ss), 50);
-			}
-			return;
-		}
+		if (!placement || placement.rows < 4 || placement.cols < 4) return "not-laid-out";
 		retries = 0;
 
 		// Output ≈ the box's pixel size (kitty rescales via c/r; sixel paints 1:1).
@@ -153,29 +147,59 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 			supersample: ss,
 		});
 		const img = { data, width: W, height: H };
+		if (protocol === "sixel") {
+			writeTerminalRaw(renderer, rgbaToPositionedSixel(img, placement.row, placement.col));
+			activeImageId = null; // sixel isn't id-addressable
+		} else {
+			const overlay = rgbaToPositionedKitty(img, placement.row, placement.col, {
+				cols: placement.cols,
+				rows: placement.rows,
+				zIndex: 10,
+				imageId: props.imageId,
+			});
+			writeTerminalRaw(renderer, deleteKittyImage(props.imageId) + overlay);
+			activeImageId = props.imageId;
+		}
+		lastPaintAt = Date.now();
+		return "painted";
+	};
 
-		// After a fast (ss=1) paint, schedule a crisp (ss=2) re-paint once it settles;
-		// any new change cancels it, so active rotation stays at ss=1.
-		if (settleTimer) clearTimeout(settleTimer);
-		if (ss < 2) settleTimer = setTimeout(() => tryPaint(2), 160);
-
-		if (writeTimer) clearTimeout(writeTimer);
-		writeTimer = setTimeout(() => {
-			if (!props.active() || isAnyOverlayOpen()) return;
-			if (protocol === "sixel") {
-				writeTerminalRaw(renderer, rgbaToPositionedSixel(img, placement.row, placement.col));
-				activeImageId = null; // sixel isn't id-addressable
-			} else {
-				const overlay = rgbaToPositionedKitty(img, placement.row, placement.col, {
-					cols: placement.cols,
-					rows: placement.rows,
-					zIndex: 10,
-					imageId: props.imageId,
-				});
-				writeTerminalRaw(renderer, deleteKittyImage(props.imageId) + overlay);
-				activeImageId = props.imageId;
+	// One ss=1 (fast) paint + schedule the ss=2 (crisp) re-paint once rotation
+	// settles. Retries briefly while the box has no real size yet.
+	const paintFastThenSettle = (): void => {
+		const r = paintNow(1);
+		if (r === "not-laid-out") {
+			if (retries++ < 12) {
+				if (retryTimer) clearTimeout(retryTimer);
+				retryTimer = setTimeout(paintFastThenSettle, 50);
 			}
-		}, 16);
+			return;
+		}
+		if (r === "cleared") return;
+		if (settleTimer) clearTimeout(settleTimer);
+		settleTimer = setTimeout(() => paintNow(2), 160);
+	};
+
+	// THROTTLE, not debounce. The old code reset a 16 ms write timer on every
+	// change, so during continuous rotation (held arrow / mouse-drag) NOTHING drew
+	// until input stopped — "rotates on release". Throttling paints intermediate
+	// frames at ~25 fps while the input keeps coming, with a trailing paint so the
+	// final orientation is never dropped.
+	const PAINT_MIN_INTERVAL = 40;
+	const requestPaint = (): void => {
+		const since = Date.now() - lastPaintAt;
+		if (since >= PAINT_MIN_INTERVAL) {
+			if (throttleTimer) {
+				clearTimeout(throttleTimer);
+				throttleTimer = undefined;
+			}
+			paintFastThenSettle();
+		} else if (!throttleTimer) {
+			throttleTimer = setTimeout(() => {
+				throttleTimer = undefined;
+				paintFastThenSettle();
+			}, PAINT_MIN_INTERVAL - since);
+		}
 	};
 
 	createEffect(() => {
@@ -189,10 +213,18 @@ export function KittySceneImage(props: KittySceneImageProps): null {
 		props.lines?.();
 		props.active();
 		void displayState.mode;
+		// A new change cancels a pending crisp/retry paint; the throttle keeps the
+		// live repaint rate bounded while showing intermediate frames.
+		if (settleTimer) {
+			clearTimeout(settleTimer);
+			settleTimer = undefined;
+		}
+		if (retryTimer) {
+			clearTimeout(retryTimer);
+			retryTimer = undefined;
+		}
 		retries = 0;
-		if (retryTimer) clearTimeout(retryTimer);
-		if (settleTimer) clearTimeout(settleTimer);
-		tryPaint(1); // fast first; tryPaint schedules the crisp ss=2 settle
+		requestPaint();
 	});
 
 	onCleanup(clear);
