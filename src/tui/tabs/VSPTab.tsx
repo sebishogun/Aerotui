@@ -1760,6 +1760,15 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 		}
 	};
 
+	// Clear the mesh/solve render state — call when switching to a DIFFERENT
+	// structure (add / recreate / tab) so the 3D shows the new structure's part
+	// preview instead of the previous structure's stale FEM mesh/result.
+	const clearMeshState = (): void => {
+		setMesh(null);
+		setGpuMesh(null);
+		setSolve(null);
+	};
+
 	const addStructure = (): Promise<void> =>
 		run("Adding structure…", async () => {
 			// Attach to the WING, not geomIds()[0] (often the fuselage) — ribs/spars
@@ -1787,6 +1796,7 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 			}
 			await feaAddPart(r.data.geomId, r.data.index, "spar", { location: 0.3 });
 			await refresh();
+			clearMeshState(); // fresh structure → show its preview, not a stale mesh
 			setSelStruct(structs().length - 1);
 			setMsg(`Added ${r.data.name} + 3 ribs + spar — ready to mesh (m) / wizard (w)`);
 		});
@@ -1934,8 +1944,11 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 	// Cycle material; re-solve if a result is already up so the change is visible.
 	const cycleMaterial = (): void => {
 		setMatIdx((i) => (i + 1) % FEA_MATERIALS.length);
-		if (solve()) void solveIt();
-		else setMsg(`Material: ${material().name}`);
+		if (solve()) void solveIt(); // re-solve so the SF/verdict updates for the new material
+		else
+			setMsg(
+				`Material → ${material().name} · yield ${(material().yield / 1e6).toFixed(0)} MPa · E ${(material().E / 1e9).toFixed(0)} GPa (solve to see the effect)`,
+			);
 	};
 
 	// Render the current scene (mesh/preview + grid) to a PNG at W×H — the shared
@@ -2031,6 +2044,7 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 				if (res.success) added++;
 			}
 			await refresh();
+			clearMeshState(); // show the recreated structure's preview, not the old mesh
 			setSelStruct(structs().length - 1);
 			setSelPart(0);
 			setMsg(`Recreated ${r.structName ?? "structure"} · ${added} part${added === 1 ? "" : "s"} — m to mesh, s to solve`);
@@ -2172,6 +2186,7 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 				if (structs().length) {
 					setSelStruct((i) => (i + 1) % structs().length);
 					setSelPart(0);
+					clearMeshState(); // different structure → drop the prior mesh/result
 				}
 				break;
 			case "n":
@@ -2222,6 +2237,33 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 		}
 	});
 
+	// Result readouts — derived from the solve so the panel shows a clear, colour-
+	// coded verdict (σ vs yield, SF vs target, PASS/FAIL) instead of a transient line.
+	const sf = (): number | null => {
+		const s = solve();
+		return s ? feaSafetyFactor(s) : null;
+	};
+	const sfColor = (): string => {
+		const s = sf();
+		if (s == null) return "#888888";
+		if (s >= targetSF()) return "#00ff88";
+		return s >= 1 ? "#ffaa00" : "#ff6666";
+	};
+	const stressColor = (): string => {
+		const s = solve();
+		if (!s?.maxVonMises) return "#888888";
+		const ratio = s.maxVonMises / material().yield;
+		if (ratio < 0.66) return "#00ff88";
+		return ratio < 1 ? "#ffaa00" : "#ff6666";
+	};
+	const passes = (): boolean | null => {
+		const s = sf();
+		return s == null ? null : s >= targetSF();
+	};
+	// A distinct colour per material so cycling (c) is instantly visible.
+	const MAT_COLORS = ["#8fbcd4", "#5fa8d3", "#c0d860", "#d0a0e0", "#60d0b0", "#a0c0e0", "#d0b070"];
+	const matColor = (): string => MAT_COLORS[matIdx() % MAT_COLORS.length];
+
 	return (
 		<box padding={1} flexDirection="column" flexGrow={1}>
 			<box flexDirection="row">
@@ -2260,17 +2302,52 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 							)}
 						</For>
 					</box>
-					{/* Editable design load — drives the solve + wizard. */}
+					{/* Inputs — load + material, clearly labelled and always visible. */}
 					<box height={1} />
 					<box flexDirection="row">
-						<text fg="#88aaff">Design </text>
+						<text fg="#88aaff">Load  </text>
 						<text fg="#cccccc">
-							{weightKg()} kg · {loadFactor()} g · {distribution()} · {material().name}
+							{weightKg()} kg × {loadFactor()} g = {(designLoad() / 1000).toFixed(1)} kN · {distribution()}{" "}
+							· target SF {targetSF().toFixed(1)}
 						</text>
 					</box>
-					<text fg="#888888">
-						→ {(designLoad() / 1000).toFixed(1)} kN lift · target SF {targetSF().toFixed(1)}
-					</text>
+					<box flexDirection="row">
+						<text fg="#88aaff">Mat.  </text>
+						<text fg={matColor()} attributes={TextAttributes.BOLD}>
+							{material().name}
+						</text>
+						<text fg="#888888">
+							{" "}
+							· yield {(material().yield / 1e6).toFixed(0)} MPa · E {(material().E / 1e9).toFixed(0)} GPa{" "}
+						</text>
+						<text fg="#556677">(c cycles)</text>
+					</box>
+					{/* Result — a clear, colour-coded verdict once solved. */}
+					<Show when={solve()?.maxVonMises != null}>
+						<box height={1} />
+						<box flexDirection="row">
+							<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
+								Result{"  "}
+							</text>
+							<text fg={stressColor()} attributes={TextAttributes.BOLD}>
+								σ {(solve()!.maxVonMises! / 1e6).toFixed(1)} MPa
+							</text>
+							<text fg="#888888"> / yield {(material().yield / 1e6).toFixed(0)} · </text>
+							<text fg="#cccccc">δ {(solve()!.maxDisp! * 1000).toFixed(1)} mm</text>
+						</box>
+						<box flexDirection="row">
+							<text fg="#cccccc">{"       "}safety factor </text>
+							<text fg={sfColor()} attributes={TextAttributes.BOLD}>
+								{sf()?.toFixed(1) ?? "—"}
+							</text>
+							<text fg="#888888"> vs target {targetSF().toFixed(1)}{"  "}</text>
+							<Show when={passes() != null}>
+								<text fg={passes() ? "#00ff88" : "#ff6666"} attributes={TextAttributes.BOLD}>
+									{passes() ? "✓ PASS" : "✗ FAIL"}
+								</text>
+							</Show>
+						</box>
+					</Show>
 				</Show>
 			</Show>
 			<box height={1} />
