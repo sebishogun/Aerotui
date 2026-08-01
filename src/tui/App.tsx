@@ -47,6 +47,7 @@ import { loadSession, persistSession, mergeAnalysisSettings, type TuiSession } f
 import { loadConfig } from "../config/loader";
 import { SnapshotGallery } from "./components/design/SnapshotGallery";
 import { FeaHistoryOverlay } from "./components/FeaHistoryOverlay";
+import { FeaExplainOverlay } from "./components/FeaExplainOverlay";
 import { DesignCompare } from "./components/design/DesignCompare";
 import { AlphaDistEditor } from "./components/AlphaDistEditor";
 import { FigureStudio } from "./components/FigureStudio";
@@ -1749,6 +1750,9 @@ export function App() {
 		}
 		if (state.feaHistoryOpen) {
 			return <FeaHistoryOverlay />;
+		}
+		if (state.feaExplainOpen) {
+			return <FeaExplainOverlay />;
 		}
 		if (state.designCompareOpen) {
 			return <DesignCompare />;
