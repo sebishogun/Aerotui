@@ -41,7 +41,7 @@ import {
 	vspResults,
 	vspView,
 } from "../stores/vspStore";
-import { VSPService, VSP_TEMP_MODEL_PATH, extractAirfoilFromWing } from "../../integrations/openvsp/service";
+import { VSPService, VSP_TEMP_MODEL_PATH, extractAirfoilFromWing, publishModelToSession } from "../../integrations/openvsp/service";
 import { coordinatesToAirfoil } from "../../core/airfoil";
 import { VSPInstaller, detectPlatform, getManualInstallInstructions } from "../../integrations/openvsp/installer";
 import type { InstallProgress, PlatformInfo } from "../../integrations/openvsp/installer";
@@ -97,6 +97,7 @@ import { createDragRotate } from "../utils/drag-rotate";
 import { isTutorialActive } from "../../tutorials/store";
 import {
 	type Triangle,
+	parseStl,
 	renderWireframe,
 } from "../../visualization/stl-wireframe";
 import { KittyWireframeImage } from "../components/KittyWireframeImage";
@@ -2824,6 +2825,7 @@ export function VSPTab() {
 							setGeoms(m.geometries);
 							setView("wireframe");
 							setStatusMessage("Session model restored — wireframe view");
+							if (m.geometries.length > 0) await loadModelTris();
 						}
 					} catch {
 						/* stale/corrupt session model — stay on the browser */
@@ -3346,19 +3348,54 @@ export function VSPTab() {
 			setStatusMessage(`Section extract failed: ${e instanceof Error ? e.message : String(e)}`);
 		}
 	};
+	// Build the 3D preview triangles for the CURRENT session model: export it to a
+	// temp STL and parse it. Real imported/loaded geometry then renders instead of
+	// the placeholder demo wing. Best-effort — on any failure we leave tris as-is.
+	const loadModelTris = async (): Promise<void> => {
+		try {
+			const { tmpdir } = await import("node:os");
+			const { join } = await import("node:path");
+			const { readFileSync, existsSync, unlinkSync } = await import("node:fs");
+			const out = join(tmpdir(), `aerotui-vsp-preview-${process.pid}-${Date.now()}.stl`);
+			await vspService.exportModel({ format: "stl", outputPath: out });
+			if (existsSync(out)) {
+				const tris = parseStl(new Uint8Array(readFileSync(out)));
+				if (tris.length > 0) setModelTris(tris);
+				try { unlinkSync(out); } catch { /* ignore */ }
+			}
+		} catch {
+			/* export/parse failed — the demo-wing placeholder shows */
+		}
+	};
 	const submitPrompt = async (): Promise<void> => {
 		const v = promptValue().trim();
 		closeVspPrompt();
 		if (!v) return;
 		if (promptMode() === "import") {
 			const path = v.startsWith("~") ? `${process.env.HOME ?? ""}${v.slice(1)}` : v;
+			const { existsSync } = await import("node:fs");
+			const { resolve } = await import("node:path");
+			const abs = resolve(path);
+			if (!existsSync(abs)) {
+				setStatusMessage(`Import failed: file not found — ${abs}`);
+				return;
+			}
 			try {
-				const m = await vspService.loadModel(path);
+				const m = await vspService.loadModel(abs);
+				// Make the imported model THE working model so extract/analyze/FEA/export
+				// all operate on it, then render its real geometry.
+				publishModelToSession(abs);
 				setModel(m);
 				setGeoms(m.geometries);
 				setModelTris([]);
 				setView("wireframe");
-				setStatusMessage(`Imported ${m.name} · ${m.geometries.length} geometr${m.geometries.length === 1 ? "y" : "ies"}`);
+				if (m.geometries.length === 0) {
+					setStatusMessage(`Imported ${m.name}, but it has 0 geometries — is it a valid .vsp3?`);
+				} else {
+					setStatusMessage(`Imported ${m.name} · ${m.geometries.length} geometr${m.geometries.length === 1 ? "y" : "ies"} · rendering…`);
+					await loadModelTris();
+					setStatusMessage(`Imported ${m.name} · ${m.geometries.length} geometries`);
+				}
 			} catch (e) {
 				setStatusMessage(`Import failed: ${e instanceof Error ? e.message : String(e)}`);
 			}
