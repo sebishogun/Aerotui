@@ -17,7 +17,7 @@ import { orientSpanHorizontal, trianglesToPositions } from "../../visualization/
 import { buildFeaGrid } from "../../visualization/scene-grid";
 import { type AircraftPreset, presetToTriangles } from "../../integrations/openvsp/param-geometry";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
-import { closeAircraftDesigner, state } from "../stores/appStore";
+import { closeAircraftDesigner, requestAirfoilPick, state } from "../stores/appStore";
 import { KittySceneImage, type SceneLayer } from "./KittySceneImage";
 import type { LineLayer } from "../../visualization/mesh-raster";
 
@@ -135,6 +135,10 @@ export function AircraftDesigner(props: {
 		}
 	};
 
+	const onAirfoilField = () => sel() === 0 && FIELDS[0][field()] === "airfoil";
+	const openPicker = (): void =>
+		requestAirfoilPick(wing().airfoil, (nm) => setWing((w) => ({ ...w, airfoil: nm })));
+
 	const build = async (): Promise<void> => {
 		setBuilding(true);
 		setMsg("Building…");
@@ -152,8 +156,20 @@ export function AircraftDesigner(props: {
 		if (key.name === "tab" || key.sequence === " ") return void setField((f) => (f + 1) % FIELDS[sel()].length);
 		if (key.name === "h" || key.name === "left") return adjust(-1);
 		if (key.name === "l" || key.name === "right") return adjust(1);
-		if (key.name === "return" || key.name === "b") return void build();
+		// On the airfoil field, Enter opens the FULL airfoil picker (search all 1,681);
+		// everywhere else Enter builds. `b` always builds regardless of field.
+		if (key.name === "return") return onAirfoilField() ? openPicker() : void build();
+		if (key.name === "b") return void build();
 	});
+
+	// What h/l does for the currently-selected field — shown live so the controls
+	// are never a mystery.
+	const fieldHint = (): string => {
+		const f = FIELDS[sel()][field()];
+		if (f === "airfoil") return "h/l cycle · Enter: search all 1,681 airfoils";
+		if (f === "enabled") return "h/l: turn this part off / on";
+		return "h/l: decrease / increase";
+	};
 
 	const cell = (row: number, f: string, text: string) => {
 		const on = () => sel() === row && FIELDS[row][field()] === f;
@@ -190,7 +206,7 @@ export function AircraftDesigner(props: {
 				<box flexDirection="row" flexShrink={0}>
 					<text fg="#00d0ff" attributes={TextAttributes.BOLD}>Aircraft Designer</text>
 					<box flexGrow={1} />
-					<text fg="#556677">j/k row · Tab field · h/l adjust · Enter build · Esc</text>
+					<text fg="#556677">j/k pick row · Tab pick field · Esc close</text>
 				</box>
 				<box height={1} />
 				<box flexDirection="row" flexGrow={1}>
@@ -236,7 +252,15 @@ export function AircraftDesigner(props: {
 						<text fg="#88aaff">
 							wing area {wingArea()} m² · length {overallLen()} m
 						</text>
-						<text fg="#00d0ff">Enter — build this aircraft in OpenVSP</text>
+						<box height={1} />
+						{/* Contextual control legend — what the current field does, so the
+						    controls are never a mystery. */}
+						<text fg="#ffcc00">▸ this field: {fieldHint()}</text>
+						<text fg="#00d0ff" attributes={TextAttributes.BOLD}>b or Enter — build this aircraft</text>
+						<text fg="#667">
+							build → becomes the working model (survives tab switches; resets on quit).
+						</text>
+						<text fg="#667">save to a .vsp3 from the Model view · analyze with a→p · C on Model → CFD</text>
 						<Show when={msg()}>
 							<text fg={building() ? "#ffcc00" : "#ff6666"}>{building() ? "⏳ " : ""}{msg()}</text>
 						</Show>
@@ -256,7 +280,7 @@ export function AircraftDesigner(props: {
 						layers={layers}
 						boxId="aircraft-designer-preview"
 						imageId={4726}
-						active={() => state.aircraftDesignerOpen}
+						active={() => state.aircraftDesignerOpen && !state.airfoilPickerOpen}
 						yaw={yaw}
 						pitch={pitch}
 						lines={gridLines}

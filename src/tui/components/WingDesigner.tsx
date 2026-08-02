@@ -22,7 +22,7 @@ import {
 	wingPlanform,
 } from "../../integrations/openvsp/wing-builder";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
-import { closeWingDesigner, state } from "../stores/appStore";
+import { closeWingDesigner, requestAirfoilPick, state } from "../stores/appStore";
 import { KittySceneImage, type SceneLayer } from "./KittySceneImage";
 import type { LineLayer } from "../../visualization/mesh-raster";
 
@@ -134,6 +134,18 @@ export function WingDesigner(props: {
 		setSel((s) => Math.min(s, sections().length)); // clamp
 	};
 
+	const onAirfoilField = () => fieldsFor(sel())[field()] === "airfoil";
+	const openPicker = (): void => {
+		if (sel() === 0) {
+			requestAirfoilPick(rootAirfoil(), (nm) => setRootAirfoil(nm));
+		} else {
+			const i = sel() - 1;
+			requestAirfoilPick(sections()[i]?.airfoil ?? "", (nm) =>
+				setSections((arr) => arr.map((s, k) => (k === i ? { ...s, airfoil: nm } : s))),
+			);
+		}
+	};
+
 	const build = async (): Promise<void> => {
 		const err = validateWing(def());
 		if (err) {
@@ -167,8 +179,17 @@ export function WingDesigner(props: {
 		if (key.name === "l" || key.name === "right") return adjust(1);
 		if (key.name === "a") return addSection();
 		if (key.name === "x") return removeSection();
-		if (key.name === "return" || key.name === "b") return void build();
+		// Enter on an airfoil field opens the FULL picker (search all 1,681); else it
+		// builds. `b` always builds.
+		if (key.name === "return") return onAirfoilField() ? openPicker() : void build();
+		if (key.name === "b") return void build();
 	});
+
+	const fieldHint = (): string => {
+		const f = fieldsFor(sel())[field()];
+		if (f === "airfoil") return "h/l cycle · Enter: search all 1,681 airfoils";
+		return "h/l: decrease / increase";
+	};
 
 	const cell = (row: number, f: string, text: string) => {
 		const on = () => sel() === row && fieldsFor(row)[field()] === f;
@@ -202,7 +223,7 @@ export function WingDesigner(props: {
 					</text>
 					<box flexGrow={1} />
 					<text fg="#556677">
-						j/k row · Tab field · h/l adjust · a/x add/del section · Enter build · Esc
+						j/k row · Tab field · a/x add/del section · Esc close
 					</text>
 				</box>
 				<box height={1} />
@@ -248,7 +269,10 @@ export function WingDesigner(props: {
 						<text fg="#88aaff">
 							span {plan().span.toFixed(1)} m · area {plan().area.toFixed(1)} m² · MAC {plan().meanChord.toFixed(2)} m
 						</text>
-						<text fg="#00d0ff">Enter / b — build this wing in OpenVSP</text>
+						<box height={1} />
+						<text fg="#ffcc00">▸ this field: {fieldHint()}</text>
+						<text fg="#00d0ff" attributes={TextAttributes.BOLD}>b or Enter — build this wing</text>
+						<text fg="#667">build → becomes the working model (survives tab switches; resets on quit).</text>
 						<Show when={msg()}>
 							<text fg={building() ? "#ffcc00" : "#ff6666"}>{building() ? "⏳ " : ""}{msg()}</text>
 						</Show>
@@ -268,7 +292,7 @@ export function WingDesigner(props: {
 						layers={layers}
 						boxId="wing-designer-preview"
 						imageId={4720}
-						active={() => state.wingDesignerOpen}
+						active={() => state.wingDesignerOpen && !state.airfoilPickerOpen}
 						yaw={yaw}
 						pitch={pitch}
 						lines={gridLines}

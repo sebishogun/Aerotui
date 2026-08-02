@@ -236,6 +236,9 @@ describe("overlay-clear contract (the painter-over-carousel bug)", () => {
 		store.openAircraftDesigner();
 		expect(store.isAnyOverlayOpen()).toBe(true);
 		store.closeAircraftDesigner();
+		store.requestAirfoilPick("NACA 2412", () => {});
+		expect(store.isAnyOverlayOpen()).toBe(true);
+		store.closeAirfoilPicker();
 		store.openVspPrompt();
 		expect(store.isAnyOverlayOpen()).toBe(true);
 		store.closeVspPrompt();

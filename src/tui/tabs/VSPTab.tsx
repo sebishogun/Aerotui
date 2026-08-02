@@ -48,6 +48,7 @@ import type { InstallProgress, PlatformInfo } from "../../integrations/openvsp/i
 import { VSPScriptBridge } from "../../integrations/openvsp/script-bridge";
 import {
 	type AircraftPreset,
+	fuselageToTriangles,
 	presetToTriangles,
 	wingToTriangles,
 } from "../../integrations/openvsp/param-geometry";
@@ -106,6 +107,7 @@ import { KittyWireframeImage } from "../components/KittyWireframeImage";
 import { OperationTimer } from "../components/OperationTimer";
 import { WingDesigner } from "../components/WingDesigner";
 import { AircraftDesigner } from "../components/AircraftDesigner";
+import { AirfoilPickerOverlay } from "../components/AirfoilPickerOverlay";
 import { type WingDefinition, loftedWingToTriangles } from "../../integrations/openvsp/wing-builder";
 import { KittySceneImage, type SceneLayer } from "../components/KittySceneImage";
 import { KittyPlotImage } from "../components/KittyPlotImage";
@@ -1052,6 +1054,48 @@ function CreateView(props: {
 		}
 	});
 
+	// --- live preview of whatever's currently selected (demo / wing / fuselage) ---
+	// so you SEE what you're about to create before pressing Enter.
+	const [previewTick, setPreviewTick] = createSignal(0);
+	const previewTris = createMemo<Triangle[]>(() => {
+		try {
+			if (props.mode === "demo") {
+				return presetToTriangles((DEMO_MODELS[props.demoIdx] ?? DEMO_MODELS[0]).preset);
+			}
+			if (props.mode === "wing") {
+				const w = wingParams();
+				return wingToTriangles({
+					name: w.name, span: w.span, rootChord: w.rootChord,
+					tipChord: w.tipChord, sweep: w.sweep, dihedral: w.dihedral,
+				});
+			}
+			const f = fuselageParams();
+			return fuselageToTriangles({ name: f.name, length: f.length, diameter: f.diameter });
+		} catch {
+			return [];
+		}
+	});
+	const previewPositions = createMemo(() => {
+		const t = previewTris();
+		return t.length ? orientSpanHorizontal(trianglesToPositions(t)) : new Float32Array(0);
+	});
+	const previewBounds = createMemo(() => (previewPositions().length ? computeBounds(previewPositions()) : null));
+	const previewLayers = (): SceneLayer[] =>
+		previewPositions().length ? [{ mesh: { positions: previewPositions() }, color: [0.64, 0.68, 0.74], shade: true }] : [];
+	const previewGrid = createMemo<LineLayer[]>(() => {
+		const b = previewBounds();
+		if (!b) return [];
+		const g = buildFeaGrid(b);
+		return [
+			{ positions: g.grid, color: [0.3, 0.34, 0.42], alpha: 0.5 },
+			{ positions: g.axisX, color: [0.9, 0.35, 0.35] },
+			{ positions: g.axisY, color: [0.35, 0.9, 0.45] },
+			{ positions: g.axisZ, color: [0.4, 0.55, 1.0] },
+		];
+	});
+	const [previewYaw] = createSignal(0.6);
+	const [previewPitch] = createSignal(0.5);
+
 	return (
 		<box padding={1} flexDirection="column">
 			<box flexDirection="row">
@@ -1066,6 +1110,9 @@ function CreateView(props: {
 			</box>
 			<box height={1} />
 
+			<box flexDirection="row" flexGrow={1}>
+			{/* ---- left column: mode + controls ---- */}
+			<box flexDirection="column" width={46} flexShrink={0}>
 			{/* Mode Tabs */}
 			<box flexDirection="row">
 				<text
@@ -1198,7 +1245,35 @@ function CreateView(props: {
 			</Show>
 
 			<box height={1} />
-			<text fg="#666666">j/k: navigate, Enter: create</text>
+			<text fg="#666666">j/k navigate · Enter create · </text>
+			<text fg="#667">
+				build → the working model (survives tab switches; resets on quit). Save from
+				Model view · analyze with a→p.
+			</text>
+			</box>
+			{/* ---- right column: live preview of the selection ---- */}
+			<box
+				id="vsp-create-preview"
+				flexGrow={1}
+				marginLeft={2}
+				onSizeChange={() => setPreviewTick((v) => v + 1)}
+			>
+				<Show when={!previewPositions().length}>
+					<text fg="#556">(preview)</text>
+				</Show>
+			</box>
+			</box>
+			<KittySceneImage
+				layers={previewLayers}
+				boxId="vsp-create-preview"
+				imageId={4730}
+				active={() => state.activeTab === "vsp"}
+				yaw={previewYaw}
+				pitch={previewPitch}
+				lines={previewGrid}
+				fitBounds={previewBounds}
+				layoutTick={previewTick}
+			/>
 		</box>
 	);
 }
@@ -3576,6 +3651,7 @@ export function VSPTab() {
 			    preview, then build the real model (W in the VSP tab). */}
 			<WingDesigner onBuild={handleBuildWing} />
 			<AircraftDesigner onBuild={handleBuildAircraft} />
+			<AirfoilPickerOverlay />
 			{/* Import / rename text prompt. */}
 			<Show when={state.vspPromptOpen}>
 				<box

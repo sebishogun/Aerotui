@@ -115,6 +115,10 @@ const BLOCKING_OVERLAYS: ReadonlyArray<{ scope: string; isOpen: () => boolean }>
 	{ scope: "fea-history", isOpen: () => state.feaHistoryOpen },
 	{ scope: "fea-explain", isOpen: () => state.feaExplainOpen },
 	{ scope: "fea-settings", isOpen: () => state.feaSettingsOpen },
+	// The airfoil picker opens ON TOP of a designer — list it BEFORE them so
+	// topOverlayScope() (first-open-wins) returns it; the designer underneath is
+	// suppressed while the picker is up.
+	{ scope: "airfoil-picker", isOpen: () => state.airfoilPickerOpen },
 	{ scope: "wing-designer", isOpen: () => state.wingDesignerOpen },
 	{ scope: "aircraft-designer", isOpen: () => state.aircraftDesignerOpen },
 	{ scope: "vsp-prompt", isOpen: () => state.vspPromptOpen },
@@ -225,6 +229,7 @@ const initialState: AppState = {
 	feaSettingsOpen: false,
 	wingDesignerOpen: false,
 	aircraftDesignerOpen: false,
+	airfoilPickerOpen: false,
 	vspPromptOpen: false,
 	feaRecreateRequest: null,
 	figureStudioOpen: false,
@@ -652,6 +657,40 @@ export function openAircraftDesigner(): void {
 }
 export function closeAircraftDesigner(): void {
 	setState("aircraftDesignerOpen", false);
+}
+// The airfoil picker carries a callback (set via requestAirfoilPick) — the picker
+// overlay invokes it with the chosen name. Kept in a module signal, not the store,
+// because it holds a function.
+let airfoilPickCurrent = "";
+let airfoilPickCallback: ((name: string) => void) | null = null;
+// The key that OPENS the picker (Enter, on a designer's airfoil field) is the same
+// key the picker uses to PICK — so the opening keypress would instantly select item
+// 0 and close (the "same-key self-close" trap). Arm on a microtask: false while the
+// opening event is still dispatching, true before the next keypress.
+let airfoilPickerArmed = false;
+export function isAirfoilPickerArmed(): boolean {
+	return airfoilPickerArmed;
+}
+export function requestAirfoilPick(current: string, onPick: (name: string) => void): void {
+	airfoilPickCurrent = current;
+	airfoilPickCallback = onPick;
+	airfoilPickerArmed = false;
+	setState("airfoilPickerOpen", true);
+	queueMicrotask(() => {
+		airfoilPickerArmed = true;
+	});
+}
+export function getAirfoilPickCurrent(): string {
+	return airfoilPickCurrent;
+}
+export function resolveAirfoilPick(name: string): void {
+	airfoilPickCallback?.(name);
+	airfoilPickCallback = null;
+	setState("airfoilPickerOpen", false);
+}
+export function closeAirfoilPicker(): void {
+	airfoilPickCallback = null;
+	setState("airfoilPickerOpen", false);
 }
 export function openVspPrompt(): void {
 	setState("vspPromptOpen", true);
