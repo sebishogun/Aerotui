@@ -1008,9 +1008,17 @@ export function publishModelToSession(srcPath: string): void {
  * Compute mass properties for the model
  */
 export async function computeMassProperties(): Promise<PythonScriptResult<VSPMassProperties>> {
+	const safeTempPath = escapePythonString(VSP_TEMP_MODEL_PATH);
 	const script = `
-# Compute mass properties
-vsp.ComputeMassProps(vsp.SET_ALL, 1)  # 1 slice per section
+import os
+# Each script runs in a fresh interpreter — load the working model first, or
+# ComputeMassProps runs on an empty model and returns zeros.
+if os.path.exists("${safeTempPath}"):
+    vsp.ReadVSPFile("${safeTempPath}")
+
+# Compute mass properties. OpenVSP 3.x wants (geom_set, num_slices, slice_dir);
+# 20 slices along X (0) is a sane default for an aircraft.
+vsp.ComputeMassProps(vsp.SET_ALL, 20, 0)
 
 # Get results
 mass_rid = vsp.FindLatestResultsID("Mass_Properties")
