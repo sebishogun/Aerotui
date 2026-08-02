@@ -2982,14 +2982,24 @@ server.resource(
 // Server Startup
 // =============================================================================
 
-async function main() {
+export async function startMcpServer() {
 	const transport = new StdioServerTransport();
 	await server.connect(transport);
 
 	console.error("AeroTUI MCP Server started");
 }
 
-main().catch((error) => {
-	console.error("Failed to start MCP server:", error);
-	process.exit(1);
-});
+// The lazy-router tool catalogue is also the canonical tool list — export it so a
+// test can pin the agent-facing MCP_TOOLS registry against it (they must match, or
+// agents browse a stale catalogue). See mcp/tools-registry.parity.test.ts.
+export { TOOL_REGISTRY };
+
+// Auto-start ONLY when executed directly (`bun run src/mcp/server.ts`), not on
+// import — so `aerotui --mcp` calls startMcpServer() explicitly and tests can read
+// the exports without connecting a stdio transport.
+if (import.meta.main) {
+	startMcpServer().catch((error) => {
+		console.error("Failed to start MCP server:", error);
+		process.exit(1);
+	});
+}

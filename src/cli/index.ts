@@ -351,8 +351,10 @@ const command = positionals[0];
 
 // MCP Server mode
 if (values.mcp) {
-	await import("../mcp/server");
-	// Server will handle its own lifecycle
+	// server.ts only auto-starts when run directly; start it explicitly here.
+	const { startMcpServer } = await import("../mcp/server");
+	await startMcpServer();
+	// Server handles its own lifecycle from here.
 } else if (command === "analyze") {
 	// Single-point analysis
 	const airfoilName = positionals[1];
