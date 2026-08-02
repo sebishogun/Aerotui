@@ -591,6 +591,8 @@ export interface AppState {
 	wingDesignerOpen: boolean;
 	/** Aircraft-designer popup (compose a full airframe: wing + fuselage + tails). */
 	aircraftDesignerOpen: boolean;
+	/** Full-catalogue airfoil picker (opens on top of a designer to choose any airfoil). */
+	airfoilPickerOpen: boolean;
 	/** VSP text prompt overlay (import a model by path / rename the model). */
 	vspPromptOpen: boolean;
 	/** One-shot channel: history overlay asks the VSP tab to recreate a run's structure. */
