@@ -1888,6 +1888,12 @@ Environment:
 
 		try {
 			const model = await vsp.loadModel(filePath);
+			// Publish as the session model so the NEXT CLI command (vsp analyze / mass /
+			// extract) operates on it — each command is a separate process that reads
+			// the shared session .vsp3, so a load that didn't persist was a no-op.
+			const { publishModelToSession } = await import("../integrations/openvsp/service");
+			const { resolve } = await import("node:path");
+			publishModelToSession(resolve(filePath));
 			if (values.json) {
 				await outputResult(model, "model");
 			} else {
@@ -1897,6 +1903,7 @@ Environment:
 				for (const geom of model.geometries) {
 					console.log(`  - ${geom.name} (${geom.type})`);
 				}
+				console.log(`\nNow the working model — analyze with: aerotui vsp analyze`);
 			}
 		} catch (error) {
 			console.error("Error loading model:", error);
@@ -1972,9 +1979,19 @@ Environment:
 		const geomCommand = positionals[2];
 
 		if (geomCommand === "list") {
-			const model = vsp.getCurrentModel();
+			// Each CLI invocation is a fresh process, so getCurrentModel() is empty
+			// unless we built in THIS process. Fall back to the shared session model
+			// (what `vsp load`/`vsp aircraft`/… persisted) so `geom list` is honest.
+			let model = vsp.getCurrentModel();
 			if (!model) {
-				console.log("No model loaded. Use 'aerotui vsp load <file.vsp3>' first.");
+				const { existsSync } = await import("node:fs");
+				const { VSP_TEMP_MODEL_PATH } = await import("../integrations/openvsp/service");
+				if (existsSync(VSP_TEMP_MODEL_PATH)) {
+					model = await vsp.loadModel(VSP_TEMP_MODEL_PATH);
+				}
+			}
+			if (!model || model.geometries.length === 0) {
+				console.log("No model loaded. Use 'aerotui vsp load <file.vsp3>' or build one first.");
 			} else {
 				console.log(`\nGeometries in ${model.name}:`);
 				for (const geom of model.geometries) {
