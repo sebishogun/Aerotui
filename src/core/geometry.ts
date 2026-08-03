@@ -784,16 +784,20 @@ function estimateLERadius(dist: ThicknessCamberDistribution): number {
 	// Use first few points to estimate
 	if (dist.x.length < 3) return 0;
 
-	const x1 = dist.x[1];
-	const t1 = dist.thickness[1] * 2; // full thickness (dist.thickness is half)
-
-	// A parabolic nose has full thickness t(x) = 2√(2rx) ⇒ t² = 8rx ⇒ r = t²/(8x).
-	// The old /(4x) gave ~2× the true radius (NACA 0012: 0.029 vs the 0.0159 theory value).
-	if (x1 > 0.0001) {
-		return (t1 * t1) / (8 * x1);
+	// A parabolic nose has full thickness t(x) = 2√(2rx) ⇒ r = t²/(8x), CONSTANT near the
+	// LE. Averaging that ratio over the near-LE points makes the estimate paneling-robust —
+	// the old single-second-point read swung ±40% between a 50-panel and a 201-point mesh
+	// (dist.x[1] lands at a different x/c for each). thickness is half, so t = 2·thickness.
+	let sum = 0;
+	let count = 0;
+	for (let i = 1; i < dist.x.length && dist.x[i] < 0.05; i++) {
+		if (dist.x[i] > 1e-4) {
+			const t = dist.thickness[i] * 2;
+			sum += (t * t) / (8 * dist.x[i]);
+			count++;
+		}
 	}
-
-	return 0;
+	return count > 0 ? sum / count : 0;
 }
 
 // =============================================================================

@@ -136,6 +136,16 @@ export function AircraftDesigner(props: {
 	};
 
 	const onAirfoilField = () => sel() === 0 && FIELDS[0][field()] === "airfoil";
+
+	// Fields actually SHOWN for a row: a disabled part renders only its "enabled"
+	// cell (the rest are under <Show when={enabled}>), so Tab must cycle within these
+	// — otherwise it lands focus on hidden length/span/… fields and h/l edits a value
+	// you can't see.
+	const visibleFields = (row: number): string[] => {
+		if (row === 0) return FIELDS[0];
+		const on = row === 1 ? fuse().enabled : row === 2 ? hTail().enabled : vTail().enabled;
+		return on ? FIELDS[row] : ["enabled"];
+	};
 	const openPicker = (): void =>
 		requestAirfoilPick(wing().airfoil, (nm) => setWing((w) => ({ ...w, airfoil: nm })));
 
@@ -153,7 +163,12 @@ export function AircraftDesigner(props: {
 		if (key.name === "escape" || key.name === "q") return closeAircraftDesigner();
 		if (key.name === "j" || key.name === "down") { setSel((s) => Math.min(ROWS.length - 1, s + 1)); setField(0); return; }
 		if (key.name === "k" || key.name === "up") { setSel((s) => Math.max(0, s - 1)); setField(0); return; }
-		if (key.name === "tab" || key.sequence === " ") return void setField((f) => (f + 1) % FIELDS[sel()].length);
+		if (key.name === "tab" || key.sequence === " ") {
+			const vis = visibleFields(sel());
+			const curName = FIELDS[sel()][field()];
+			const nextName = vis[(Math.max(0, vis.indexOf(curName)) + 1) % vis.length];
+			return void setField(FIELDS[sel()].indexOf(nextName));
+		}
 		if (key.name === "h" || key.name === "left") return adjust(-1);
 		if (key.name === "l" || key.name === "right") return adjust(1);
 		// On the airfoil field, Enter opens the FULL airfoil picker (search all 1,681);

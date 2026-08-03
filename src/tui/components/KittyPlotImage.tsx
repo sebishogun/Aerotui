@@ -80,15 +80,15 @@ interface KittyPlotImageProps {
 export function KittyPlotImage(props: KittyPlotImageProps): null {
 	const renderer = useRenderer();
 	let activeImageId: number | null = null;
-	let writeTimer: ReturnType<typeof setTimeout> | undefined;
-
+	let throttleTimer: ReturnType<typeof setTimeout> | undefined;
 	let retryTimer: ReturnType<typeof setTimeout> | undefined;
+	let lastPaintAt = 0;
 	let retries = 0;
 
 	const clear = (): void => {
-		if (writeTimer) clearTimeout(writeTimer);
+		if (throttleTimer) clearTimeout(throttleTimer);
 		if (retryTimer) clearTimeout(retryTimer);
-		writeTimer = undefined;
+		throttleTimer = undefined;
 		retryTimer = undefined;
 		if (activeImageId !== null) {
 			writeTerminalRaw(renderer, deleteKittyImage(activeImageId));
@@ -96,10 +96,11 @@ export function KittyPlotImage(props: KittyPlotImageProps): null {
 		}
 	};
 
-	// Measure host box → render plot to one buffer → paint via kitty OR sixel, so
+	// Measure host box → render plot to one buffer → paint via kitty OR sixel NOW, so
 	// the plot shows identically on Windows/sixel terminals and kitty. The host box
-	// can be 1×1 on the first tick (mounted by a <Show>), so retry until it's laid out.
-	const tryPaint = (): void => {
+	// can be 1×1 on the first tick (mounted by a <Show>), so the caller retries until
+	// it's laid out.
+	const paintNow = (): "painted" | "cleared" | "not-laid-out" => {
 		const spec = props.spec();
 		const mode = displayState.mode;
 		const protocol = mode === "graphics" ? getProtocol() : "none";
@@ -112,18 +113,12 @@ export function KittyPlotImage(props: KittyPlotImageProps): null {
 			!overlayBlocks;
 		if (!draw) {
 			clear();
-			return;
+			return "cleared";
 		}
 
 		const box = renderer.root.findDescendantById(props.boxId);
 		const placement = box ? computePreviewPlacement(box) : null;
-		if (!placement || placement.rows < 4 || placement.cols < 4) {
-			if (retries++ < 12) {
-				if (retryTimer) clearTimeout(retryTimer);
-				retryTimer = setTimeout(tryPaint, 50);
-			}
-			return;
-		}
+		if (!placement || placement.rows < 4 || placement.cols < 4) return "not-laid-out";
 		retries = 0;
 
 		// Supersample so axis labels anti-alias when the protocol scales down; an
@@ -153,12 +148,39 @@ export function KittyPlotImage(props: KittyPlotImageProps): null {
 		);
 		const preDelete = proto === "kitty" ? deleteKittyImage(props.imageId) : "";
 
-		if (writeTimer) clearTimeout(writeTimer);
-		writeTimer = setTimeout(() => {
-			if ((!props.paintOverOverlay && isAnyOverlayOpen()) || !props.active()) return;
-			writeTerminalRaw(renderer, preDelete + overlay);
-		}, 16);
+		if ((!props.paintOverOverlay && isAnyOverlayOpen()) || !props.active()) return "cleared";
+		writeTerminalRaw(renderer, preDelete + overlay);
 		activeImageId = proto === "kitty" ? props.imageId : null;
+		lastPaintAt = Date.now();
+		return "painted";
+	};
+
+	// THROTTLE, not debounce. A 16 ms write timer reset on every change meant that
+	// during a continuous drag (held arrow / mouse-drag) NOTHING drew until input
+	// stopped — "rotates on release". Throttle to ~25 fps with a trailing paint so
+	// the final frame is never dropped (mirrors KittySceneImage).
+	const PAINT_MIN_INTERVAL = 40;
+	const run = (): void => {
+		const r = paintNow();
+		if (r === "not-laid-out" && retries++ < 12) {
+			if (retryTimer) clearTimeout(retryTimer);
+			retryTimer = setTimeout(run, 50);
+		}
+	};
+	const requestPaint = (): void => {
+		const since = Date.now() - lastPaintAt;
+		if (since >= PAINT_MIN_INTERVAL) {
+			if (throttleTimer) {
+				clearTimeout(throttleTimer);
+				throttleTimer = undefined;
+			}
+			run();
+		} else if (!throttleTimer) {
+			throttleTimer = setTimeout(() => {
+				throttleTimer = undefined;
+				run();
+			}, PAINT_MIN_INTERVAL - since);
+		}
 	};
 
 	createEffect(() => {
@@ -172,7 +194,7 @@ export function KittyPlotImage(props: KittyPlotImageProps): null {
 		void displayState.mode;
 		retries = 0;
 		if (retryTimer) clearTimeout(retryTimer);
-		tryPaint();
+		requestPaint();
 	});
 
 	onCleanup(clear);

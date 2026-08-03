@@ -113,6 +113,13 @@ export function OptimizationPanel(props: OptimizationPanelProps) {
 					},
 					onComplete: (best) => {
 						setStatusMessage(`Optimization complete! Best fitness: ${best.fitness.toFixed(1)}`);
+						// Clear `running` so isRunning() unblocks the keyboard — the completion
+						// path never pushed a final running:false through onProgress, so a
+						// SUCCESSFUL run left the panel frozen (couldn't start another run or
+						// change presets). onError already resets; onComplete must too.
+						setOptimizationState((prev) =>
+							prev ? { ...prev, running: false, progress: 1 } : null,
+						);
 						props.onOptimized(best);
 					},
 					onError: (error) => {

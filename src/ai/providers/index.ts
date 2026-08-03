@@ -179,6 +179,21 @@ export async function getProviderStatuses(): Promise<ProviderStatus[]> {
 				} catch {
 						/* Ollama model list fetch failed — provider is available but model list unknown */
 					}
+				} else {
+					// llama.cpp / LM Studio / vLLM are OpenAI-compatible — fetch /v1/models so
+					// the chat sends a REAL model id. Without this, models stayed undefined and
+					// the ChatTab fell back to "default", the exact string these servers reject.
+					try {
+						const response = await fetch(`${discoveredUrl}/v1/models`, {
+							signal: AbortSignal.timeout(2000),
+						});
+						if (response.ok) {
+							const data = await response.json() as { data?: Array<{ id: string }> };
+							models = data.data?.map((m) => m.id) || [];
+						}
+					} catch {
+						/* model list fetch failed — provider available but model list unknown */
+					}
 				}
 			}
 		} catch (e) {

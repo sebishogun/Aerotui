@@ -6,7 +6,7 @@
 
 import { spawn } from "node:child_process";
 import type { AICliTool, AICliStatus } from "./types";
-import { checkOpenCode, checkClaudeCode, getToolDisplayName, getInstallCommand } from "./checker";
+import { checkTool, getToolDisplayName, getInstallCommand } from "./checker";
 
 // =============================================================================
 // Types
@@ -81,8 +81,10 @@ export async function installAICliTool(
 		if (result.success) {
 			onProgress?.(`${displayName} installation complete!`);
 
-			// Verify installation
-			const status = tool === "opencode" ? await checkOpenCode() : await checkClaudeCode();
+			// Verify installation — check the ACTUAL tool's binary (registry-driven), not
+			// always Claude Code. A crush/pi install used to be "verified" against the
+			// claude binary, so it reported failure even when it installed fine.
+			const status = await checkTool(tool);
 
 			if (status.installed) {
 				onProgress?.(`Verified: ${displayName} v${status.version || "unknown"}`);

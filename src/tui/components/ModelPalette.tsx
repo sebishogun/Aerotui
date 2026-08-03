@@ -54,7 +54,11 @@ export function ModelPalette(props: {
 	const rows = createMemo<Row[]>(() => {
 		const q = query().trim().toLowerCase();
 		const out: Row[] = [];
-		if (!q || "default".includes(q)) {
+		// Show the Default row only when the query is empty or is a PREFIX of "default"
+		// (d, de, def, …). `.includes` matched any letter that appears in "default"
+		// (e, a, u, l, t), so filtering e.g. "e" ranked Default first and Enter cleared
+		// the override unintentionally.
+		if (!q || "default".startsWith(q)) {
 			out.push({ id: undefined, label: "Default — use the tool's own model", provider: "" });
 		}
 		const scored: { m: ModelInfo; score: number }[] = [];

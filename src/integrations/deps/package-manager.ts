@@ -47,11 +47,14 @@ export const PACKAGE_MAPPINGS: Record<string, Partial<Record<PackageManagerName,
 		brew: "xfoil",
 	},
 
-	// X11 Fonts for XFOIL graphics
+	// X11 Fonts for XFOIL graphics. On macOS the X11 stack + its fonts come from
+	// XQuartz (a cask); without a brew entry the installer left xfonts unmapped and
+	// reported it unhandled. `brew install xquartz` resolves the cask on modern brew.
 	xfonts: {
 		pacman: "xorg-fonts-misc xorg-fonts-75dpi xorg-fonts-100dpi",
 		apt: "xfonts-base xfonts-75dpi xfonts-100dpi",
 		dnf: "xorg-x11-fonts-misc xorg-x11-fonts-75dpi xorg-x11-fonts-100dpi",
+		brew: "xquartz",
 	},
 
 	// OpenVSP build dependencies

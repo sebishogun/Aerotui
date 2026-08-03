@@ -113,9 +113,10 @@ export function installNeuralFoil(
 	// Pre-warm: the first `import neuralfoil` compiles the heavy aerosandbox/casadi
 	// bytecode (tens of seconds). Pay it HERE, where the user expects to wait, so
 	// the first real analysis isn't slow (and the bridge's startup timeout isn't
-	// tripped). Best-effort — a failure here doesn't fail the install.
+	// tripped). This ALSO gates success — pip can exit 0 yet leave a broken import
+	// (ABI mismatch, partial wheel), so existsSync(python) is not proof the engine works.
 	onLog?.("Warming up the engine (one-time compile)…");
-	spawnSync(neuralFoilVenvPython(), ["-c", "import neuralfoil, numpy"], {
+	const warm = spawnSync(neuralFoilVenvPython(), ["-c", "import neuralfoil, numpy"], {
 		encoding: "utf-8",
 		timeout: 300000,
 	});
@@ -123,7 +124,14 @@ export function installNeuralFoil(
 	clearNeuralFoilCache();
 	const py = neuralFoilPython();
 	if (!py) {
-		return { ok: false, error: "Installed, but `import neuralfoil` still fails." };
+		return { ok: false, error: "Installed, but the venv python is missing." };
+	}
+	if (warm.status !== 0) {
+		return {
+			ok: false,
+			python: py,
+			error: `Installed, but \`import neuralfoil\` failed: ${(warm.stderr || warm.error || "unknown").toString().slice(-300)}`,
+		};
 	}
 	onLog?.("NeuralFoil ML engine installed ✓");
 	return { ok: true, python: py };

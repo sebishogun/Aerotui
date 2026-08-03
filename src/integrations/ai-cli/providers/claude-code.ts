@@ -57,7 +57,7 @@ export class ClaudeCodeProvider implements AICliProvider {
 			};
 		}
 
-		const { args } = this.buildArgs(options);
+		const { args } = this.buildArgs(options, { streaming: false });
 
 		try {
 			const proc = Bun.spawn(["claude", ...args], {
@@ -72,8 +72,9 @@ export class ClaudeCodeProvider implements AICliProvider {
 			});
 
 			const timeout = options.timeout || 120000;
+			let timeoutId: ReturnType<typeof setTimeout> | undefined;
 			const timeoutPromise = new Promise<never>((_, reject) => {
-				setTimeout(() => {
+				timeoutId = setTimeout(() => {
 					proc.kill();
 					reject(new Error("Command timed out"));
 				}, timeout);
@@ -93,7 +94,13 @@ export class ClaudeCodeProvider implements AICliProvider {
 				return this.parseResponse(stdout);
 			});
 
-			return await Promise.race([exitPromise, timeoutPromise]);
+			try {
+				return await Promise.race([exitPromise, timeoutPromise]);
+			} finally {
+				// Clear the timer so a fast reply doesn't leave a 120s timeout alive
+				// (event-loop leak + proc.kill() on an already-exited process).
+				clearTimeout(timeoutId);
+			}
 		} catch (err) {
 			return {
 				success: false,
@@ -126,7 +133,7 @@ export class ClaudeCodeProvider implements AICliProvider {
 			// Non-fatal - continue without MCP integration
 		}
 
-		const { args } = this.buildArgs(options);
+		const { args } = this.buildArgs(options, { streaming: true });
 
 		try {
 			const proc = spawn("claude", args, {
@@ -220,7 +227,10 @@ export class ClaudeCodeProvider implements AICliProvider {
 	/**
 	 * Build command arguments
 	 */
-	private buildArgs(options: AICliExecuteOptions): { args: string[] } {
+	private buildArgs(
+		options: AICliExecuteOptions,
+		opts: { streaming?: boolean } = {},
+	): { args: string[] } {
 		const args: string[] = [];
 
 		// Use print mode for non-interactive execution
@@ -248,8 +258,13 @@ export class ClaudeCodeProvider implements AICliProvider {
 		userPrompt += options.prompt;
 		args.push(userPrompt);
 
-		// Request JSON output for parsing
-		args.push("--output-format", "json");
+		// Output format:
+		// - streaming chat wants the assistant's TEXT, token by token. `--output-format
+		//   json` emits one envelope object ({"type":"result","result":"…"}) at the END,
+		//   so streaming it char-by-char showed the user raw JSON and stored the envelope
+		//   as the message. Default (text) mode streams the real text — use it when streaming.
+		// - non-streaming execute() parses the structured envelope, so it keeps json.
+		if (!opts.streaming) args.push("--output-format", "json");
 
 		return { args };
 	}
@@ -262,8 +277,13 @@ export class ClaudeCodeProvider implements AICliProvider {
 			// Try to parse as JSON
 			const parsed = JSON.parse(output);
 
-			// Claude Code JSON format has different structure
-			const content = parsed.result?.content ||
+			// Claude Code's `--output-format json` envelope puts the assistant text in a
+			// STRING `result` field ({"type":"result","result":"…"}). Handle that first —
+			// otherwise `parsed.result?.content` is undefined and we fell through to the
+			// raw JSON envelope as the message.
+			const content =
+				(typeof parsed.result === "string" ? parsed.result : undefined) ||
+				parsed.result?.content ||
 				parsed.result?.message ||
 				parsed.content ||
 				parsed.message ||

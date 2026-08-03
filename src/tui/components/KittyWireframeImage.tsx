@@ -54,14 +54,15 @@ interface KittyWireframeImageProps {
 export function KittyWireframeImage(props: KittyWireframeImageProps): null {
 	const renderer = useRenderer();
 	let activeImageId: number | null = null;
-	let writeTimer: ReturnType<typeof setTimeout> | undefined;
+	let throttleTimer: ReturnType<typeof setTimeout> | undefined;
 	let retryTimer: ReturnType<typeof setTimeout> | undefined;
+	let lastPaintAt = 0;
 	let retries = 0;
 
 	const clear = (): void => {
-		if (writeTimer) clearTimeout(writeTimer);
+		if (throttleTimer) clearTimeout(throttleTimer);
 		if (retryTimer) clearTimeout(retryTimer);
-		writeTimer = undefined;
+		throttleTimer = undefined;
 		retryTimer = undefined;
 		if (activeImageId !== null) {
 			writeTerminalRaw(renderer, deleteKittyImage(activeImageId));
@@ -69,11 +70,11 @@ export function KittyWireframeImage(props: KittyWireframeImageProps): null {
 		}
 	};
 
-	// Measure the host box → render the wireframe → paint via kitty (or sixel).
+	// Measure the host box → render the wireframe → paint via kitty (or sixel) NOW.
 	// The box is mounted by a <Show> on the same tick, so it can still be 1×1 the
-	// first time this runs; retry briefly until it has real dimensions (same fix as
-	// KittySceneImage — without it the wireframe silently never paints).
-	const tryPaint = (): void => {
+	// first time this runs; the caller retries until it has real dimensions (same
+	// fix as KittySceneImage — without it the wireframe silently never paints).
+	const paintNow = (): "painted" | "cleared" | "not-laid-out" => {
 		const tris = props.triangles();
 		const mode = displayState.mode;
 		const protocol = mode === "graphics" ? getProtocol() : "none";
@@ -85,18 +86,12 @@ export function KittyWireframeImage(props: KittyWireframeImageProps): null {
 			!isAnyOverlayOpen();
 		if (!draw) {
 			clear();
-			return;
+			return "cleared";
 		}
 
 		const box = renderer.root.findDescendantById(props.boxId);
 		const placement = box ? computePreviewPlacement(box) : null;
-		if (!placement || placement.rows < 4 || placement.cols < 4) {
-			if (retries++ < 12) {
-				if (retryTimer) clearTimeout(retryTimer);
-				retryTimer = setTimeout(tryPaint, 50);
-			}
-			return;
-		}
+		if (!placement || placement.rows < 4 || placement.cols < 4) return "not-laid-out";
 		retries = 0;
 
 		const width = Math.max(160, Math.round(placement.cols * 10 * 1.5));
@@ -110,30 +105,56 @@ export function KittyWireframeImage(props: KittyWireframeImageProps): null {
 			pitch: props.pitch(),
 		};
 
-		if (writeTimer) clearTimeout(writeTimer);
-		writeTimer = setTimeout(() => {
-			if (isAnyOverlayOpen() || !props.active()) return;
-			if (protocol === "sixel") {
-				const buf = renderWireframeToBuffer(tris, wf);
-				writeTerminalRaw(
-					renderer,
-					rgbaToPositionedSixel(buf, placement.row, placement.col),
-				);
-				activeImageId = null; // sixel isn't id-addressable
-			} else {
-				const overlay = renderWireframeKittyPositioned(tris, {
-					...wf,
-					row: placement.row,
-					col: placement.col,
-					cols: placement.cols,
-					rows: placement.rows,
-					imageId: props.imageId,
-					zIndex: 10,
-				});
-				writeTerminalRaw(renderer, deleteKittyImage(props.imageId) + overlay);
-				activeImageId = props.imageId;
+		if (protocol === "sixel") {
+			const buf = renderWireframeToBuffer(tris, wf);
+			writeTerminalRaw(
+				renderer,
+				rgbaToPositionedSixel(buf, placement.row, placement.col),
+			);
+			activeImageId = null; // sixel isn't id-addressable
+		} else {
+			const overlay = renderWireframeKittyPositioned(tris, {
+				...wf,
+				row: placement.row,
+				col: placement.col,
+				cols: placement.cols,
+				rows: placement.rows,
+				imageId: props.imageId,
+				zIndex: 10,
+			});
+			writeTerminalRaw(renderer, deleteKittyImage(props.imageId) + overlay);
+			activeImageId = props.imageId;
+		}
+		lastPaintAt = Date.now();
+		return "painted";
+	};
+
+	// THROTTLE, not debounce. A 16 ms write timer reset on every change meant that
+	// during a continuous drag (held arrow / mouse-drag) NOTHING drew until input
+	// stopped — "rotates on release". Throttle to ~25 fps with a trailing paint so
+	// the final orientation is never dropped (mirrors KittySceneImage).
+	const PAINT_MIN_INTERVAL = 40;
+	const run = (): void => {
+		const r = paintNow();
+		if (r === "not-laid-out" && retries++ < 12) {
+			if (retryTimer) clearTimeout(retryTimer);
+			retryTimer = setTimeout(run, 50);
+		}
+	};
+	const requestPaint = (): void => {
+		const since = Date.now() - lastPaintAt;
+		if (since >= PAINT_MIN_INTERVAL) {
+			if (throttleTimer) {
+				clearTimeout(throttleTimer);
+				throttleTimer = undefined;
 			}
-		}, 16);
+			run();
+		} else if (!throttleTimer) {
+			throttleTimer = setTimeout(() => {
+				throttleTimer = undefined;
+				run();
+			}, PAINT_MIN_INTERVAL - since);
+		}
 	};
 
 	createEffect(() => {
@@ -147,7 +168,7 @@ export function KittyWireframeImage(props: KittyWireframeImageProps): null {
 		void displayState.mode;
 		retries = 0;
 		if (retryTimer) clearTimeout(retryTimer);
-		tryPaint();
+		requestPaint();
 	});
 
 	onCleanup(clear);

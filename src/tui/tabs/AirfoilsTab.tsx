@@ -509,12 +509,21 @@ function AirfoilPreview() {
 						interpolationPoints: 1200,
 						cp: state.currentCp ?? undefined,
 					})
-				: renderPlotToBuffer(specs[viewIdx - 1].series, {
-						width: 960,
-						height: 720,
-						backgroundColor: "#0a0a1a",
-						...specs[viewIdx - 1].opts,
-					});
+				: // cp-vectors has an EMPTY series (it's drawn from the Cp field, not a
+					// plotted curve) — mirror the on-screen special case or the export is a
+					// blank plot.
+					specs[viewIdx - 1].id === "cp-vectors" && state.currentCp
+					? renderCpVectorsToBuffer(coords, state.currentCp, {
+							width: 960,
+							height: 720,
+							backgroundColor: "#0a0a1a",
+						})
+					: renderPlotToBuffer(specs[viewIdx - 1].series, {
+							width: 960,
+							height: 720,
+							backgroundColor: "#0a0a1a",
+							...specs[viewIdx - 1].opts,
+						});
 		const label = viewIdx === 0 ? (a?.name ?? "airfoil") : specs[viewIdx - 1].id;
 		return { buf, label, name: `${a?.name ?? "airfoil"}-${label}` };
 	};
@@ -524,6 +533,11 @@ function AirfoilPreview() {
 
 		// Must be on airfoils tab
 		if (state.activeTab !== "airfoils") return;
+
+		// While a text input is focused (the browser search filter), keys are text —
+		// don't let "." / "," ALSO cycle the preview plot. App.tsx guards this exact
+		// case with state.inputMode; the tab must too.
+		if (state.inputMode) return;
 
 		// NOTE: Display mode cycling ('v') is handled globally in App.tsx
 		// Do NOT duplicate here or it will be called twice, skipping modes

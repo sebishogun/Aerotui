@@ -999,7 +999,7 @@ ${formatSurface(blData.lower, "Lower")}
 Separation:
   Upper: ${blData.separation.upperSeparation ? `x/c = ${blData.separation.upperSeparation.toFixed(3)}` : "None"}
   Lower: ${blData.separation.lowerSeparation ? `x/c = ${blData.separation.lowerSeparation.toFixed(3)}` : "None"}
-  Stagnation: x/c = ${blData.separation.stagnationPoint?.toFixed(4) || "N/A"}
+  Stagnation: x/c = ${blData.stagnationPoint?.toFixed(4) || "N/A"}
 `.trim();
 
 			return {
@@ -1480,6 +1480,20 @@ if (!existsSync(vaultDir)) {
 }
 const vault = initVault(vaultDir);
 
+// Serialize vault tool handlers. MCP requests can be dispatched concurrently, so a
+// vault_list_polars can run DURING a vault_save_polar's awaits (before storePolar
+// sets the in-memory map) and return a stale/empty list — the observed save→list
+// race. Chaining every vault op guarantees each finishes before the next starts.
+let _vaultOpChain: Promise<unknown> = Promise.resolve();
+function withVaultLock<T>(fn: () => Promise<T>): Promise<T> {
+	const run = _vaultOpChain.then(fn, fn);
+	_vaultOpChain = run.then(
+		() => undefined,
+		() => undefined,
+	);
+	return run;
+}
+
 // Initialize workspace if needed
 (async () => {
 	try {
@@ -1507,7 +1521,7 @@ registerTool(
 		notes: z.string().optional().describe("Optional notes"),
 		tags: z.array(z.string()).optional().describe("Optional tags"),
 	},
-	async ({ airfoil, Re, polar, notes, tags }) => {
+	async ({ airfoil, Re, polar, notes, tags }) => withVaultLock(async () => {
 		try {
 			// Ensure workspace is loaded
 			let ws = vault.getWorkspace();
@@ -1571,7 +1585,7 @@ registerTool(
 				isError: true,
 			};
 		}
-	},
+	}),
 );
 
 // List polars from vault
@@ -1581,7 +1595,7 @@ registerTool(
 		airfoil: z.string().optional().describe("Filter by airfoil name"),
 		limit: z.number().optional().describe("Max results (default: 20)"),
 	},
-	async ({ airfoil, limit = 20 }) => {
+	async ({ airfoil, limit = 20 }) => withVaultLock(async () => {
 		try {
 			let ws = vault.getWorkspace();
 			if (!ws) {
@@ -1629,7 +1643,7 @@ registerTool(
 				isError: true,
 			};
 		}
-	},
+	}),
 );
 
 // Get a specific polar
@@ -1638,7 +1652,7 @@ registerTool(
 	{
 		id: z.string().describe("Polar ID"),
 	},
-	async ({ id }) => {
+	async ({ id }) => withVaultLock(async () => {
 		try {
 			let ws = vault.getWorkspace();
 			if (!ws) {
@@ -1683,7 +1697,7 @@ registerTool(
 				isError: true,
 			};
 		}
-	},
+	}),
 );
 
 // Delete a polar
@@ -1692,7 +1706,7 @@ registerTool(
 	{
 		id: z.string().describe("Polar ID to delete"),
 	},
-	async ({ id }) => {
+	async ({ id }) => withVaultLock(async () => {
 		try {
 			let ws = vault.getWorkspace();
 			if (!ws) {
@@ -1713,7 +1727,7 @@ registerTool(
 				isError: true,
 			};
 		}
-	},
+	}),
 );
 
 // Export a polar
@@ -1723,7 +1737,7 @@ registerTool(
 		id: z.string().describe("Polar ID to export"),
 		format: z.enum(["csv", "json", "xfoil"]).describe("Export format"),
 	},
-	async ({ id, format }) => {
+	async ({ id, format }) => withVaultLock(async () => {
 		try {
 			let ws = vault.getWorkspace();
 			if (!ws) {
@@ -1795,7 +1809,7 @@ registerTool(
 				isError: true,
 			};
 		}
-	},
+	}),
 );
 
 // =============================================================================
@@ -2936,10 +2950,12 @@ if (!LAZY_ROUTER_MODE) {
 // Resource Providers
 // =============================================================================
 
-// List of available NACA airfoils
+// List of available NACA airfoils.
+// SDK signature is resource(NAME, URI, handler) — this used to pass (uri, description),
+// so the uri landed in the name slot and every resource read 404'd.
 server.resource(
+	"naca-airfoils",
 	"airfoil://naca",
-	"List of common NACA airfoil designations",
 	async () => {
 		const nacaAirfoils = [
 			"NACA 0006", "NACA 0009", "NACA 0012", "NACA 0015", "NACA 0018",
@@ -2961,8 +2977,8 @@ server.resource(
 
 // Default analysis settings
 server.resource(
+	"analysis-defaults",
 	"settings://defaults",
-	"Default analysis settings for AeroTUI",
 	async () => {
 		const defaults = {
 			Re: 1000000,
@@ -2984,8 +3000,8 @@ server.resource(
 
 // Analysis documentation
 server.resource(
+	"analysis-docs",
 	"docs://analysis",
-	"Documentation for aerodynamic analysis concepts",
 	async () => {
 		const docs = `
 # Aerodynamic Analysis Guide
