@@ -366,15 +366,16 @@ export class PersistentXfoilSession {
 		let converged = false;
 
 		for (const line of lines) {
-			// Parse "a = X.XX  CL = X.XXXX  CD = X.XXXXX" format
-			const match = line.match(
-				/a\s*=\s*([\d.-]+)\s+CL\s*=\s*([\d.-]+).*CD\s*=\s*([\d.-]+)/i,
-			);
-			if (match) {
-				CL = Number.parseFloat(match[2]);
-				CD = Number.parseFloat(match[3]);
+			// XFOIL 6.99 splits the result over TWO lines ("a = … CL = …" then
+			// "Cm = … CD = …"), so the old single-line "CL … CD" regex never matched.
+			// Parse each field independently across lines.
+			const clMatch = line.match(/CL\s*=\s*([\d.eE+-]+)/i);
+			if (clMatch) {
+				CL = Number.parseFloat(clMatch[1]);
 				converged = true;
 			}
+			const cdMatch = line.match(/CD\s*=\s*([\d.eE+-]+)/i);
+			if (cdMatch) CD = Number.parseFloat(cdMatch[1]);
 
 			// Parse CM
 			const cmMatch = line.match(/Cm\s*=\s*([\d.-]+)/i);

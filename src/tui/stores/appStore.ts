@@ -1738,7 +1738,11 @@ export async function runPolarAnalysis(): Promise<void> {
 	setLoading(true);
 
 	// Determine sweep mode and check compatibility
-	const isClSweep = settings.sweepMode === "cl";
+	// CL sweep is XFOIL-only (CSEQ). If it's requested with any other engine it silently
+	// degrades to an alpha sweep, so treat it as NOT a CL sweep here — otherwise numPoints
+	// stayed CL-based over an alpha run and the completion reported bogus "α non-converged".
+	const clRequested = settings.sweepMode === "cl";
+	const isClSweep = clRequested && settings.engine === "xfoil";
 	const isReSweep = settings.sweepMode === "re";
 	const isMachSweep = settings.sweepMode === "mach";
 
@@ -1781,13 +1785,15 @@ export async function runPolarAnalysis(): Promise<void> {
 		? ` [${settings.panelPreset}]`
 		: "";
 
-	// CL sweep only works with XFOIL
-	if (isClSweep && settings.engine !== "xfoil") {
-		setStatusMessage("CL sweep requires XFOIL engine. Falling back to alpha sweep...");
-	}
+	// CL sweep only works with XFOIL — surface the degrade IN the generating message so it
+	// isn't immediately overwritten (it was, so the user never saw the fallback notice).
+	const clFallbackNote =
+		clRequested && settings.engine !== "xfoil"
+			? " · CL sweep needs XFOIL — running an alpha sweep instead"
+			: "";
 
 	setStatusMessage(
-		`Generating ${numPoints}-point polar for ${airfoil.name} (${sweepDesc}${presetInfo})...`,
+		`Generating ${numPoints}-point polar for ${airfoil.name} (${sweepDesc}${presetInfo})...${clFallbackNote}`,
 	);
 	clearError();
 
@@ -1799,16 +1805,23 @@ export async function runPolarAnalysis(): Promise<void> {
 			const service = getAnalysisService();
 			const cfg = {
 				engine: settings.engine,
+				// "auto" resolves to autoEngine downstream — dropping it meant a sweep
+				// ignored the configured auto target.
+				autoEngine: settings.autoEngine,
 				modelSize: settings.modelSize,
 				// Ncrit + forced transition were dropped → every sweep point solved at
 				// Ncrit=9 / free transition regardless of the settings panel.
 				Ncrit: settings.Ncrit,
 				xtrTop: settings.xtrTop,
 				xtrBot: settings.xtrBot,
+				// VPAR Newton accel + wake length were dropped too — sweep points solved
+				// at XFOIL's defaults, not the settings-panel values.
+				vacc: settings.vacc,
+				wakeLength: settings.wakeLength,
 				maxIterations: settings.maxIterations,
 				viscous: settings.viscous,
 				panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
-					chordSegments: settings.chordSegments,
+				chordSegments: settings.chordSegments,
 			};
 			polar = isReSweep
 				? await service.generateReSweep(

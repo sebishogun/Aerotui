@@ -37,6 +37,7 @@ import {
 	runQuickAnalysis,
 	selectAirfoil,
 	setActiveTab,
+	setChatSessionId,
 	setAlphaRange,
 	setClRange,
 	setDisplayMode,
@@ -1495,10 +1496,23 @@ const COMMANDS: CommandDef[] = [
 		category: "chat",
 		hasArgs: true,
 		argHint: "session name (optional)",
-		action: async (args, close) => {
+		action: (args, close) => {
 			close();
-			setActiveTab("chat");
-			setStatusMessage("Use [s] in Chat History tab to save session");
+			// Sessions auto-persist; "save" here NAMES the current one. With no name it
+			// just opens the Chat tab (was a dead command that only switched tabs).
+			const name = args.join(" ").trim();
+			try {
+				const chatDB = getChatHistoryDB();
+				if (name) {
+					chatDB.updateSessionName(chatDB.getCurrentSessionId(), name);
+					setStatusMessage(`Renamed current chat session to "${name}"`);
+				} else {
+					setActiveTab("chat");
+					setStatusMessage("Use `:savechat <name>` to name the current session");
+				}
+			} catch (err) {
+				setStatusMessage(`Save error: ${err instanceof Error ? err.message : "Unknown"}`);
+			}
 		},
 	},
 	{
@@ -1524,8 +1538,12 @@ const COMMANDS: CommandDef[] = [
 				const chatDB = getChatHistoryDB();
 				const session = chatDB.getSession(sessionId);
 				if (session) {
-					setStatusMessage(`Session found: ${session.name} - go to Chat tab to load`);
+					// Actually LOAD it — make it the active session (DB + store) so the Chat
+					// tab shows it. Was: just switched tabs without loading anything.
+					chatDB.setCurrentSessionId(sessionId);
+					setChatSessionId(sessionId);
 					setActiveTab("chat");
+					setStatusMessage(`Loaded session: ${session.name}`);
 				} else {
 					setStatusMessage(`Session not found: ${sessionId}`);
 				}
@@ -1555,9 +1573,16 @@ const COMMANDS: CommandDef[] = [
 			close();
 			try {
 				const chatDB = getChatHistoryDB();
+				const wasCurrent = chatDB.getCurrentSessionId() === sessionId;
 				const success = chatDB.deleteSession(sessionId);
 				if (success) {
-					setStatusMessage(`Deleted session: ${sessionId}`);
+					// Deleting the ACTIVE session left currentSessionId dangling — the next
+					// message threw an FK error and wedged the chat on "Waiting…". Start a
+					// fresh session so sending stays possible.
+					if (wasCurrent) chatDB.startNewSession();
+					setStatusMessage(
+						`Deleted session: ${sessionId}${wasCurrent ? " (started a new one)" : ""}`,
+					);
 				} else {
 					setStatusMessage(`Session not found: ${sessionId}`);
 				}
@@ -1577,6 +1602,9 @@ const COMMANDS: CommandDef[] = [
 			try {
 				const chatDB = getChatHistoryDB();
 				const count = chatDB.deleteAllSessions();
+				// All sessions gone → currentSessionId dangles; start a fresh one so the
+				// next message doesn't FK-error and wedge the chat.
+				chatDB.startNewSession();
 				setStatusMessage(`Deleted ${count} chat sessions`);
 			} catch (err) {
 				setStatusMessage(`Clear error: ${err instanceof Error ? err.message : "Unknown"}`);

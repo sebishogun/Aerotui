@@ -334,6 +334,10 @@ export function VimInput(props: VimInputProps) {
 
 		// INSERT MODE
 		else if (mode() === "insert") {
+			// A focused native <input> is rendered in insert mode and already handles ALL
+			// text entry (typing, backspace, cursor). Doing it here TOO doubled every
+			// character (and landed some at the end mid-line). Only mode-exit + submit are
+			// ours; everything else is the native input's job.
 			if (keyName === "escape") {
 				setMode("normal");
 				setCursor(c => Math.max(0, c - 1)); // Vim moves cursor back on Esc
@@ -346,32 +350,7 @@ export function VimInput(props: VimInputProps) {
 				}
 				return;
 			}
-
-			if (keyName === "backspace") {
-				backspace();
-				return;
-			}
-
-			if (keyName === "left") {
-				setCursor(c => Math.max(0, c - 1));
-				return;
-			}
-
-			if (keyName === "right") {
-				setCursor(c => Math.min(props.value.length, c + 1));
-				return;
-			}
-
-			// Regular character input
-			if (keySequence && keySequence.length === 1 && !key.ctrl && !key.meta) {
-				insertChar(keySequence);
-				return;
-			}
-
-			if (keyName === "space") {
-				insertChar(" ");
-				return;
-			}
+			return;
 		}
 
 		// VISUAL MODE

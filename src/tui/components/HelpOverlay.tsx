@@ -101,7 +101,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 		title: "Analysis (Analysis tab)",
 		bindings: [
 			{ key: "a", description: "Quick single-point analysis" },
-			{ key: "p", description: "Generate full polar (also opens XFOIL plots)" },
+			{ key: "p", description: "Generate full polar (in-TUI plots)" },
 			{ key: "c", description: "Toggle the comparison view" },
 			{ key: "+ / =", description: "Add current polar to comparison" },
 			{ key: "- / Backspace", description: "Remove selected comparison polar" },

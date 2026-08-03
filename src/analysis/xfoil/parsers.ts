@@ -163,6 +163,10 @@ export function parsePolarOutput(
 	// Calculate expected points from alpha range if provided. Guard step > 0 —
 	// a zero/negative step (reachable from the CLI/MCP with --alpha-step 0)
 	// divides to Infinity/NaN and poisons totalPoints.
+	// NOTE: we intentionally rely on the alpha-anchored failure regexes above, NOT a bare
+	// "Convergence failed"/"Sequence halted" marker scan — the outward-anchored ASEQ prints
+	// those lines WHILE RECOVERING on a converging sweep, so a marker scan false-flagged
+	// real polars (verified against the live binary + golden fixtures).
 	let totalPoints = points.length + failedAlphas.length;
 	if (alphaRange && alphaRange.step > 0) {
 		const expectedCount =

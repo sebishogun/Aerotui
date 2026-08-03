@@ -120,11 +120,17 @@ export function StatusBar(props: StatusBarProps) {
 		}
 		// Free-nav: explain how to enter a panel (controls are locked until you do).
 		if (!state.selectedPanel) {
+			// `i` only opens the guide where it isn't already a tab action (git=init,
+			// vsp=install, design=inverse) — match App.tsx's gate so the hint doesn't lie.
+			const iIsGuide =
+				state.activeTab !== "git" &&
+				state.activeTab !== "vsp" &&
+				state.activeTab !== "design";
 			return [
 				["Enter", "panel"],
 				["h/l", "panels"],
 				["1-8", "tabs"],
-				["i", "guide"],
+				...(iIsGuide ? [["i", "guide"] as [string, string]] : []),
 				[":", "command"],
 				["?", "help"],
 			];
