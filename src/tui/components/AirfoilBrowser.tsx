@@ -134,7 +134,7 @@ export function AirfoilBrowser() {
 	});
 
 	// Search functionality (searches within category-filtered list)
-	const { query, setQuery, filtered, isSearching, clear } = useSearch(
+	const { query, setQuery, filtered, isSearching, clear, flush } = useSearch(
 		categoryFiltered,
 		{
 			keys: ["name", "source"],
@@ -309,6 +309,10 @@ export function AirfoilBrowser() {
 			}
 			if (key.name === "return") {
 				exitSearchMode();
+				// Apply the pending query synchronously first — pressing Enter within the
+				// 150ms debounce otherwise locked the STALE list's first item (typed "ag19",
+				// got "ag18").
+				flush();
 				// Also select the current airfoil
 				const airfoil = selectedAirfoil();
 				if (airfoil) {

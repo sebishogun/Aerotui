@@ -76,20 +76,38 @@ function drawChartLine(
 	const h = grid.length;
 	const w = grid[0]?.length ?? 0;
 
-	const dx = Math.abs(x1 - x0);
-	const dy = Math.abs(y1 - y0);
-	const sx = x0 < x1 ? 1 : -1;
-	const sy = y0 < y1 ? 1 : -1;
+	// A NaN/±Inf endpoint (e.g. a non-converged CL or an Infinity Cp) makes the
+	// `x === x1 && y === y1` termination test never true and this while(true) spins
+	// forever — the same last-line-of-defence guard the other Bresenham drawers got.
+	if (
+		!Number.isFinite(x0) ||
+		!Number.isFinite(y0) ||
+		!Number.isFinite(x1) ||
+		!Number.isFinite(y1)
+	) {
+		return;
+	}
+	// Bresenham needs integer lattice points; a fractional endpoint would also step
+	// past the target and never satisfy the equality test.
+	const rx0 = Math.round(x0);
+	const ry0 = Math.round(y0);
+	const rx1 = Math.round(x1);
+	const ry1 = Math.round(y1);
+
+	const dx = Math.abs(rx1 - rx0);
+	const dy = Math.abs(ry1 - ry0);
+	const sx = rx0 < rx1 ? 1 : -1;
+	const sy = ry0 < ry1 ? 1 : -1;
 	let err = dx - dy;
 
-	let x = x0;
-	let y = y0;
+	let x = rx0;
+	let y = ry0;
 
 	while (true) {
 		if (x >= 0 && x < w && y >= 0 && y < h) {
 			grid[y][x] = true;
 		}
-		if (x === x1 && y === y1) break;
+		if (x === rx1 && y === ry1) break;
 		const e2 = 2 * err;
 		if (e2 > -dy) {
 			err -= dy;
@@ -324,7 +342,9 @@ export function renderCpChart(
 	const brailleLines = chartDotsTobraille(combinedDots, width, height);
 
 	// Calculate where zero line is in character coordinates
-	const zeroCharY = Math.round((zeroY / dotsH) * height);
+	// The zero dot lands in braille char row floor(zeroY/4) — the label must match that,
+	// not round(), which sat a row below the line whenever zeroY % 4 was 2 or 3.
+	const zeroCharY = Math.floor((zeroY / dotsH) * height);
 
 	// Build output
 	const lines: string[] = [];

@@ -97,9 +97,12 @@ export function DesignCompare() {
 			case "escape":
 				closeDesignCompare();
 				return;
+			// The list is newest-first, so h/right step toward OLDER (higher index) and
+			// l/left toward NEWER — deliberate (see header), even though it reads inverted
+			// next to a forward-is-right convention.
 			case "h":
-			case "right": // newest-first list: h = older = higher index
-				move(key.name === "h" ? 1 : 1);
+			case "right":
+				move(1);
 				return;
 			case "l":
 			case "left":

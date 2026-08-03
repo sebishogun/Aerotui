@@ -219,16 +219,33 @@ function parseMultiElementSelig(
 		mainSegment = segments.reduce((a, b) => (a.x.length >= b.x.length ? a : b), segments[0]);
 	}
 
-	// Normalize coordinates: shift so x ranges from 0 to 1
-	const xMin = Math.min(...mainSegment.x);
-	const xMax = Math.max(...mainSegment.x);
+	// Level the chord line (LE→TE) to horizontal BEFORE normalizing. Multi-element
+	// .dat files (e.g. 30P-30N) store the main element tilted at its deployment angle;
+	// leaving it tilted bakes a false camber (~5% for 30P-30N, a ~2% section) into the
+	// extracted geometry. Rotate about the LE so LE and TE share a y — real camber then
+	// reads relative to the chord.
+	const rawX = mainSegment.x;
+	const rawY = mainSegment.y;
+	let iLE = 0;
+	let iTE = 0;
+	for (let i = 1; i < rawX.length; i++) {
+		if (rawX[i] < rawX[iLE]) iLE = i;
+		if (rawX[i] > rawX[iTE]) iTE = i;
+	}
+	const xLE = rawX[iLE];
+	const yLE = rawY[iLE];
+	const theta = Math.atan2(rawY[iTE] - yLE, rawX[iTE] - xLE);
+	const cosT = Math.cos(theta);
+	const sinT = Math.sin(theta);
+	const rotX = rawX.map((x, i) => xLE + (x - xLE) * cosT + (rawY[i] - yLE) * sinT);
+	const rotY = rawY.map((y, i) => -(rawX[i] - xLE) * sinT + (y - yLE) * cosT);
+
+	// Normalize coordinates: shift so x ranges from 0 to 1 (y scales by the same factor)
+	const xMin = Math.min(...rotX);
+	const xMax = Math.max(...rotX);
 	const xRange = xMax - xMin;
-	const normalizedX = xRange > 0
-		? mainSegment.x.map(xi => (xi - xMin) / xRange)
-		: mainSegment.x;
-	const normalizedY = xRange > 0
-		? mainSegment.y.map(yi => yi / xRange)
-		: mainSegment.y;
+	const normalizedX = xRange > 0 ? rotX.map(xi => (xi - xMin) / xRange) : rotX;
+	const normalizedY = xRange > 0 ? rotY.map(yi => yi / xRange) : rotY;
 
 	// Update name to indicate main element was extracted
 	const elementNames = segments.map(s => s.label).join(" + ");
@@ -335,6 +352,15 @@ function parseLednicerFormat(lines: string[], fileName: string): ParsedDatFile {
 			}
 		}
 		lineIdx++;
+	}
+
+	// A truncated / malformed Lednicer file yields fewer points than its header declared,
+	// which used to pass silently as a half-airfoil. Fail loudly instead.
+	if (upperX.length < upperCount || lowerX.length < lowerCount) {
+		throw new Error(
+			`Lednicer file '${fileName}': header declared ${upperCount} upper + ${lowerCount} lower ` +
+				`points but only ${upperX.length} + ${lowerX.length} were found (truncated or malformed).`,
+		);
 	}
 
 	// Convert to Selig format (TE-upper to LE to TE-lower)

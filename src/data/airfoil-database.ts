@@ -286,4 +286,5 @@ export const CATEGORY_NAMES: Record<AirfoilCategory, string> = {
 	transonic: "Transonic",
 	supercritical: "Supercritical",
 	historic: "Historic",
+	custom: "Custom / User",
 };

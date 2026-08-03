@@ -128,7 +128,10 @@ export function KittyPlotImage(props: KittyPlotImageProps): null {
 
 		// Supersample so axis labels anti-alias when the protocol scales down; an
 		// interactive text-free view can lower it (props.supersample) for speed.
-		const ss = props.supersample?.() ?? 1.5;
+		// Sixel prints the buffer 1:1 (no c=/r= rescale like kitty), so supersampling
+		// there just blows the image up past its host box — size it to the cell grid
+		// directly. Kitty keeps the supersample since it scales the buffer down to fit.
+		const ss = protocol === "sixel" ? 1 : (props.supersample?.() ?? 1.5);
 		const width = Math.max(120, Math.round(placement.cols * 10 * ss));
 		const height = Math.max(72, Math.round(placement.rows * 20 * ss));
 		const buf = props.renderBuffer

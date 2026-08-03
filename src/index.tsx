@@ -53,9 +53,10 @@ async function main() {
 
 	// Initialize theme with auto-detection (before any TTY operations)
 	// This detects if terminal has light/dark background
-	// Map "custom" to "auto" since custom themes use auto-detect for base mode
+	// Map "custom" to "auto" since custom themes use auto-detect for base mode, then
+	// overlay the config's [theme.palette] (previously parsed but never applied).
 	const themeMode = config.theme?.name === "custom" ? "auto" : (config.theme?.name ?? "auto");
-	const theme = await initializeTheme(themeMode);
+	const theme = await initializeTheme(themeMode, config.theme?.palette);
 
 	if (debugMode) {
 		console.log(`Theme mode: ${theme.mode}`);

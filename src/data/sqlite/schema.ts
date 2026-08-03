@@ -9,7 +9,6 @@ import {
 	CURRENT_SCHEMA_VERSION,
 	getDatabase,
 	getSchemaVersion,
-	isDatabaseInitialized,
 	setSchemaVersion,
 	withTransaction,
 } from "./connection";
@@ -215,16 +214,19 @@ export function dropSchema(): void {
 export async function initializeDatabase(): Promise<void> {
 	const version = getSchemaVersion();
 
-	if (version === 0 && !isDatabaseInitialized()) {
-		// Fresh install - create schema
+	if (version === 0) {
+		// Fresh install — or a previous run whose seeding failed. createSchema uses
+		// CREATE TABLE IF NOT EXISTS and the seeders INSERT OR REPLACE, so re-entry is safe.
 		createSchema();
-		setSchemaVersion(CURRENT_SCHEMA_VERSION);
 
-		// Seed with embedded airfoils (NACA + classics)
+		// Seed BEFORE committing the schema version. If seeding throws (e.g. SQLITE_BUSY
+		// on the large UIUC batch), leaving the version at 0 lets the next run retry;
+		// committing the version first permanently locked in an EMPTY catalogue (the
+		// version gate then skipped seeding forever).
 		await seedEmbeddedAirfoils();
-
-		// Auto-import UIUC airfoil database if available
 		await seedUIUCAirfoils();
+
+		setSchemaVersion(CURRENT_SCHEMA_VERSION);
 	} else if (version < CURRENT_SCHEMA_VERSION) {
 		// Run migrations
 		await runMigrations(version);

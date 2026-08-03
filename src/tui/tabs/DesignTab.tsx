@@ -242,7 +242,15 @@ function DesignToolsPanel(props: {
 			}
 		}
 
-		if (!isPanelEngaged("browser")) return;
+		// naca/blend/inverse/compare are MODAL — entering them sets inputMode=true, which
+		// blocks the global Enter that would engage the browser, so gating their keys on
+		// browser-engagement deadlocked them (only Esc worked). They drive themselves.
+		const modalMode =
+			props.mode === "naca" ||
+			props.mode === "blend" ||
+			props.mode === "inverse" ||
+			props.mode === "compare";
+		if (!isPanelEngaged("browser") && !modalMode) return;
 
 		// Display toggle
 		if (key.name === "v") {
@@ -1383,6 +1391,10 @@ function DesignActionsPanel(props: {
 		if (!isPanelEngaged("results") || state.activeTab !== "design")
 			return;
 		if (props.editing) return;
+		// In compare mode the compare handler owns a (run analysis on the locked pair)
+		// and p (polar). These modify-mode actions would otherwise fire too — `a` yanked
+		// the user to the Analysis tab and `p` did nothing.
+		if (props.mode === "compare") return;
 
 		switch (key.name) {
 			case "s":
@@ -2031,6 +2043,12 @@ export function DesignTab() {
 				newMode === "compare",
 		);
 		if (newMode === "modify") handleEditingChange(false);
+		// Re-entering NACA mode starts fresh — a stale input/preview from a previous
+		// visit otherwise lingered under the cursor.
+		if (newMode === "naca") {
+			setNacaInput("");
+			setNacaPreview(null);
+		}
 		// Reset inverse result when entering inverse mode
 		if (newMode === "inverse") {
 			setInverseResult(null);
@@ -2083,6 +2101,11 @@ export function DesignTab() {
 		if (preview) {
 			selectAirfoil(preview);
 			setStatusMessage(`Generated ${preview.name}`);
+			// Drop any modifications from the PREVIOUS airfoil — otherwise the old
+			// modified overlay, slider values and pendingChanges carried onto the freshly
+			// generated foil (analyze/save then acted on the wrong geometry).
+			setSliderValues(new Map());
+			setModifiedAirfoil(null);
 			setNacaInput("");
 			setNacaPreview(null);
 			handleModeChange("modify");
@@ -2276,14 +2299,13 @@ export function DesignTab() {
 		}
 	};
 
-	// Debounced blend calculation to avoid excessive computation
-	let blendTimeout: ReturnType<typeof setTimeout> | null = null;
+	// Compute the blend synchronously — blendAirfoils is a cheap coordinate
+	// interpolation, so the old 50ms debounce bought nothing and created two bugs:
+	// pressing Enter within 50ms applied the PREVIOUS weight, and the pending timer
+	// fired after the user left blend mode, clobbering unrelated geometry.
 	const debouncedBlend = (a1: Airfoil, a2: Airfoil, w: number) => {
-		if (blendTimeout) clearTimeout(blendTimeout);
-		blendTimeout = setTimeout(() => {
-			const blended = blendAirfoils(a1, a2, w);
-			if (blended) setModifiedAirfoil(blended);
-		}, 50); // 50ms debounce
+		const blended = blendAirfoils(a1, a2, w);
+		if (blended) setModifiedAirfoil(blended);
 	};
 
 	const handleBlendWeightChange = (w: number) => {
@@ -2321,21 +2343,24 @@ export function DesignTab() {
 		);
 
 		try {
-			// Get baseline Cp
+			// Get baseline Cp. analyze()'s result never carried a Cp distribution, so the
+			// old `baseline.cpDistribution` was always undefined and inverse design bailed
+			// out here every time — fetch the distribution explicitly instead.
 			const xfoil = new XfoilWrapper();
-			const baseline = await xfoil.analyze(airfoil, {
-				alpha: inverseAlpha(),
-				Re: inverseRe(),
-			});
+			const baselineCp = await xfoil.getCpDistribution(
+				airfoil,
+				inverseAlpha(),
+				inverseRe(),
+			);
 
-			if (!baseline.cpDistribution) {
+			if (!baselineCp.x.length) {
 				setStatusMessage("Error: Could not get baseline Cp");
 				setInverseRunning(false);
 				return;
 			}
 
 			// Scale Cp if needed
-			const baseCp = cpToTargetCp(baseline.cpDistribution);
+			const baseCp = cpToTargetCp(baselineCp);
 			const targetCp =
 				inverseCpScale() !== 1.0
 					? scaleCpDistribution(baseCp, inverseCpScale())
@@ -2346,6 +2371,15 @@ export function DesignTab() {
 				inverseMode() === "mdes"
 					? await designWithMdes(airfoil, targetCp, inverseRe())
 					: await designWithQdes(airfoil, targetCp, inverseRe());
+
+			// A slow inverse run can finish AFTER the user left the mode or switched
+			// airfoil — don't clobber whatever they're working on now.
+			if (mode() !== "inverse" || originalAirfoil() !== airfoil) {
+				setStatusMessage(
+					"Inverse design finished, but the design context changed — result discarded",
+				);
+				return;
+			}
 
 			setInverseResult(result);
 			setModifiedAirfoil(result.airfoil);

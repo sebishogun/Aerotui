@@ -176,9 +176,15 @@ export function projectEdges(
 	);
 	const sx = maxX - minX || 1;
 	const sy = maxY - minY || 1;
+	// Normalise BOTH axes by a single (common) scale so the projection keeps its aspect
+	// ratio — dividing x by sx and y by sy independently squashed a 3:1 span into a
+	// near-square. Centre the shorter axis in the unit box.
+	const s = Math.max(sx, sy);
+	const ox = (1 - sx / s) / 2;
+	const oy = (1 - sy / s) / 2;
 	const nrm = (p: [number, number]): [number, number] => [
-		(p[0] - minX) / sx,
-		(p[1] - minY) / sy,
+		ox + (p[0] - minX) / s,
+		oy + (p[1] - minY) / s,
 	];
 	const edges: ProjectedEdge[] = [];
 	for (const t of tri2) {

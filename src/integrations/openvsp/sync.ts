@@ -123,6 +123,9 @@ export class VSPSyncService extends EventEmitter {
 	private watchHandles: Map<string, ReturnType<typeof watch>> = new Map();
 	private pollTimer?: ReturnType<typeof setInterval>;
 	private options: Required<SyncOptions>;
+	// mtime of the app's own last save, so the watcher doesn't report it as an EXTERNAL
+	// change (saving from the TUI bumps the file mtime just like an outside edit would).
+	private ownWriteMtimeMs = 0;
 
 	constructor(options: SyncOptions = {}) {
 		super();
@@ -202,6 +205,8 @@ export class VSPSyncService extends EventEmitter {
 					const newStat = statSync(filePath);
 					if (newStat.mtimeMs !== lastMtime) {
 						lastMtime = newStat.mtimeMs;
+						// Skip the app's OWN save — only outside edits are "external".
+						if (newStat.mtimeMs === this.ownWriteMtimeMs) return;
 						this.handleExternalChange(filePath);
 					}
 			} catch {
@@ -249,6 +254,8 @@ export class VSPSyncService extends EventEmitter {
 			try {
 				const stat = statSync(this.state.currentModelPath);
 				this.state.lastModified = stat.mtime;
+				// Record this mtime as our own so the file-watcher doesn't re-report it.
+				this.ownWriteMtimeMs = stat.mtimeMs;
 		} catch {
 				/* file may not exist yet after markSaved — lastModified stays unchanged */
 			}

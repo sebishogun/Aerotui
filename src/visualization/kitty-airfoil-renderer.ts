@@ -1453,9 +1453,12 @@ function generatePlaceholderCells(rows: number, cols: number): string[][] {
  * The Kitty protocol uses the foreground color to encode which image to display.
  */
 function imageIdToColor(imageId: number): string {
-	const r = imageId & 0xFF;
+	// Kitty decodes the fg colour as the 24-bit image id = R<<16 | G<<8 | B, so the
+	// high byte must go in RED and the low byte in BLUE. These were swapped, which
+	// scrambled (or lost) every id ≥ 256.
+	const r = (imageId >> 16) & 0xFF;
 	const g = (imageId >> 8) & 0xFF;
-	const b = (imageId >> 16) & 0xFF;
+	const b = imageId & 0xFF;
 	return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
 }
 
