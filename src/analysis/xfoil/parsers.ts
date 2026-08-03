@@ -94,6 +94,12 @@ export function parsePolarOutput(
 	Re: number,
 	options: Partial<XfoilFlowConditions>,
 	alphaRange?: { start: number; end: number; step: number },
+	// CL sweeps (CSEQ) have no alphaRange, and a CL target that fails to converge
+	// is dropped by XFOIL WITHOUT an "alpha = …" failure line — so failedAlphas
+	// stays empty and the tool used to report "5/5 converged" while silently
+	// missing a requested CL. Pass the requested point count so totalPoints
+	// reflects the request and the "converged/total" gap becomes visible.
+	expectedPoints?: number,
 ): XfoilPolarResult {
 	const lines = output.split("\n");
 	const points: XfoilResult[] = [];
@@ -175,6 +181,15 @@ export function parsePolarOutput(
 			totalPoints = Math.max(totalPoints, expectedCount);
 		}
 	}
+	if (expectedPoints && Number.isFinite(expectedPoints)) {
+		totalPoints = Math.max(totalPoints, expectedPoints);
+	}
+
+	// A CL sweep with fewer points than requested has silently-dropped targets
+	// (XFOIL non-convergence with no alpha-failure line) — report NOT converged so
+	// the gap isn't masked. Scoped to expectedPoints (CL sweep) to leave the
+	// alpha-sweep semantics + its golden fixtures unchanged.
+	const meetsRequest = expectedPoints ? points.length >= expectedPoints : true;
 
 	return {
 		points,
@@ -182,7 +197,7 @@ export function parsePolarOutput(
 		Re,
 		Mach: options.Mach ?? 0,
 		Ncrit: options.Ncrit ?? 9,
-		converged: failedAlphas.length === 0 && points.length > 0,
+		converged: failedAlphas.length === 0 && points.length > 0 && meetsRequest,
 		convergenceStats: {
 			totalPoints,
 			convergedPoints: points.length,

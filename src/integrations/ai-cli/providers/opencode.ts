@@ -73,8 +73,9 @@ export class OpenCodeProvider implements AICliProvider {
 			});
 
 			const timeout = options.timeout || 120000;
+			let timeoutId: ReturnType<typeof setTimeout> | undefined;
 			const timeoutPromise = new Promise<never>((_, reject) => {
-				setTimeout(() => {
+				timeoutId = setTimeout(() => {
 					proc.kill();
 					reject(new Error("Command timed out"));
 				}, timeout);
@@ -94,7 +95,13 @@ export class OpenCodeProvider implements AICliProvider {
 				return this.parseResponse(stdout);
 			});
 
-			return await Promise.race([exitPromise, timeoutPromise]);
+			try {
+				return await Promise.race([exitPromise, timeoutPromise]);
+			} finally {
+				// Clear the timer so a fast reply doesn't leave a 120s timeout alive
+				// (event-loop leak + proc.kill() on an already-exited process).
+				clearTimeout(timeoutId);
+			}
 		} catch (err) {
 			return {
 				success: false,
@@ -213,8 +220,9 @@ export class OpenCodeProvider implements AICliProvider {
 
 			// Set up timeout
 			const timeout = options.timeout || 120000;
+			let timeoutId: ReturnType<typeof setTimeout> | undefined;
 			const timeoutPromise = new Promise<never>((_, reject) => {
-				setTimeout(() => {
+				timeoutId = setTimeout(() => {
 					proc.kill();
 					reject(new Error("Command timed out"));
 				}, timeout);
@@ -241,6 +249,10 @@ export class OpenCodeProvider implements AICliProvider {
 				}
 			} catch (err) {
 				callbacks.onError?.(err instanceof Error ? err : new Error(String(err)));
+			} finally {
+				// Clear the timer so a completed stream doesn't leave a 120s timeout
+				// alive (event-loop leak + proc.kill() on a dead process).
+				clearTimeout(timeoutId);
 			}
 		} catch (err) {
 			callbacks.onError?.(err instanceof Error ? err : new Error(String(err)));

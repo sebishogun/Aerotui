@@ -842,7 +842,10 @@ function AnalysisTab() {
 							backgroundColor: "#0a0a1a",
 							...spec.opts,
 						});
-						void spawnImageWindow(buf, spec.id);
+						// Include the airfoil name (like the Shift+S save below) — a
+						// spec-id-only name ("cl-alpha") drops which airfoil it's for and
+						// collides/accumulates across airfoils in the window's temp dir.
+						void spawnImageWindow(buf, `${airfoil()?.name ?? "airfoil"}-${spec.id}`);
 					} catch {
 						/* best-effort */
 					}
@@ -1646,9 +1649,14 @@ export function App() {
 				if (key.shift && state.selectedAirfoil) {
 					setStatusMessage("Opening XFOIL geometry window...");
 					showGeometry(state.selectedAirfoil)
-						.then(() => {
+						.then((gfx) => {
+							// A bad-DISPLAY spawn leaves the process dead — report the
+							// failure instead of a false "window open" (isRunning is the
+							// liveness signal the callers used to ignore).
 							setStatusMessage(
-								"XFOIL geometry window open (close with 'q' in XFOIL)",
+								gfx.isRunning()
+									? "XFOIL geometry window open (close with 'q' in XFOIL)"
+									: "XFOIL window failed to open (no display? check $DISPLAY)",
 							);
 						})
 						.catch((err) => {
@@ -1678,8 +1686,12 @@ export function App() {
 						Mach: state.analysisSettings.Mach,
 						Ncrit: state.analysisSettings.Ncrit,
 					})
-						.then(() => {
-							setStatusMessage("XFOIL Cp plot open");
+						.then((gfx) => {
+							setStatusMessage(
+								gfx.isRunning()
+									? "XFOIL Cp plot open"
+									: "XFOIL Cp plot failed to open (no display? check $DISPLAY)",
+							);
 						})
 						.catch((err) => {
 							setStatusMessage(`XFOIL error: ${err.message}`);
@@ -1717,8 +1729,12 @@ export function App() {
 						settings.Re,
 						{ Mach: settings.Mach, Ncrit: settings.Ncrit },
 					)
-						.then(() => {
-							setStatusMessage("XFOIL polar open — :xfoil cp/bl/h/cf/n to switch view");
+						.then((gfx) => {
+							setStatusMessage(
+								gfx.isRunning()
+									? "XFOIL polar open — :xfoil cp/bl/h/cf/n to switch view"
+									: "XFOIL polar failed to open (no display? check $DISPLAY)",
+							);
 						})
 						.catch((err) => {
 							setStatusMessage(`XFOIL error: ${err.message}`);

@@ -520,7 +520,10 @@ export class XfoilWrapper {
 			// otherwise burn the full polarTimeout (~28 min for a long sweep).
 			timeoutMs: Math.min(this.polarTimeout(nPoints), 60_000 + 8_000 * nPoints),
 		});
-		return parsePolarOutput(output, Re, options);
+		// Pass the requested CL count: XFOIL drops a non-converging CL target with no
+		// "alpha = …" failure line, so the parser can't otherwise tell a point was
+		// requested-but-missing. This makes convergedCount/totalPoints show the gap.
+		return parsePolarOutput(output, Re, options, undefined, nPoints);
 	}
 
 	/**
@@ -921,17 +924,22 @@ export class XfoilWrapper {
 		let bubbleStart: number | undefined;
 		let bubbleEnd: number | undefined;
 
-		// Check upper surface for separation (Cf <= 0)
+		// Only a SUSTAINED negative Cf is real separation. XFOIL's DUMP carries noise-scale
+		// negatives near the TE (−2e-6…−7e-5) on the attached pressure side at α≥~4; a bare
+		// `<= 0` reported those as separation (false lower-surface separation at x≈0.9).
+		const SEP_CF = -1e-4;
+
+		// Check upper surface for separation (Cf below the noise floor)
 		let inBubble = false;
 		for (const pt of upper) {
-			if (pt.Cf <= 0 && !upperSeparated) {
+			if (pt.Cf < SEP_CF && !upperSeparated) {
 				upperSeparated = true;
 				upperSeparationX = pt.x;
 
 				// Check if it might be a laminar bubble (reattaches later)
 				inBubble = true;
 				bubbleStart = pt.x;
-			} else if (pt.Cf > 0 && inBubble) {
+			} else if (pt.Cf >= SEP_CF && inBubble) {
 				// Flow reattached - it was a bubble
 				laminarBubble = true;
 				bubbleEnd = pt.x;
@@ -948,7 +956,7 @@ export class XfoilWrapper {
 
 		// Check lower surface
 		for (const pt of lower) {
-			if (pt.Cf <= 0 && !lowerSeparated) {
+			if (pt.Cf < SEP_CF && !lowerSeparated) {
 				lowerSeparated = true;
 				lowerSeparationX = pt.x;
 				break;
@@ -958,7 +966,7 @@ export class XfoilWrapper {
 		// Check for TE separation on upper surface
 		if (upper.length > 0) {
 			const lastUpper = upper[upper.length - 1];
-			if (lastUpper.x > 0.95 && lastUpper.Cf <= 0) {
+			if (lastUpper.x > 0.95 && lastUpper.Cf < SEP_CF) {
 				trailingEdgeSeparation = true;
 			}
 		}

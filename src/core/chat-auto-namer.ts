@@ -15,7 +15,11 @@ const MAX_NAME_LENGTH = 40;
 export async function generateChatName(firstUserMessage: string): Promise<string> {
 	const provider = getDefaultProvider();
 
-	if (!provider) {
+	// Only ask a provider that can actually answer. A non-functional provider
+	// (e.g. the aerotui-cloud dev stub, or an unreachable local server) returns a
+	// canned "service unavailable" string from .chat(), which would otherwise be
+	// sanitized into the session name ("AeroTUI Cloud Is In Development …").
+	if (!provider || !(await provider.isAvailable().catch(() => false))) {
 		return generateFallbackName(firstUserMessage);
 	}
 

@@ -83,11 +83,39 @@ export async function initAirfoilDatabase(): Promise<void> {
 	return ensureDatabaseInitialized();
 }
 
+/**
+ * Forget the "already initialized" state. Call after closeDatabase()/dropSchema()
+ * (test teardown) — otherwise `_initialized` stays true against a closed/empty DB,
+ * so a re-open silently skips seeding and every query hits a dead handle.
+ */
+export function resetDatabaseInitState(): void {
+	_initialized = false;
+	_initPromise = null;
+}
+
 // =============================================================================
 // Sync API (Backward Compatible)
 // These functions assume the database is already initialized.
 // For new code, prefer the async versions.
 // =============================================================================
+
+/**
+ * Drop entries whose display name repeats. The seed merges a curated NACA set with
+ * the bulk UIUC .dat dump, and ~26 names (NACA 2412, NACA 2415, …) exist in both —
+ * so list_airfoils/search returned "NACA 2412" two (and "NACA 2415" three) times.
+ * Keep the first occurrence (curated source is seeded first). Case-insensitive.
+ */
+function dedupeByName(entries: AirfoilEntry[]): AirfoilEntry[] {
+	const seen = new Set<string>();
+	const out: AirfoilEntry[] = [];
+	for (const e of entries) {
+		const key = e.name.trim().toLowerCase();
+		if (seen.has(key)) continue;
+		seen.add(key);
+		out.push(e);
+	}
+	return out;
+}
 
 /**
  * Convert AirfoilRow to AirfoilEntry
@@ -116,7 +144,7 @@ function rowToEntry(row: AirfoilRow): AirfoilEntry {
  */
 export function getAirfoilDatabase(): AirfoilEntry[] {
 	const repo = getRepository();
-	return repo.getAll().map(rowToEntry);
+	return dedupeByName(repo.getAll().map(rowToEntry));
 }
 
 /**
@@ -124,7 +152,7 @@ export function getAirfoilDatabase(): AirfoilEntry[] {
  */
 export function searchAirfoils(query: string): AirfoilEntry[] {
 	const repo = getRepository();
-	return repo.search({ query, limit: 100 }).map(rowToEntry);
+	return dedupeByName(repo.search({ query, limit: 100 }).map(rowToEntry));
 }
 
 /**
@@ -196,11 +224,11 @@ export async function searchAirfoilsAsync(
 ): Promise<AirfoilEntry[]> {
 	await ensureDatabaseInitialized();
 	const repo = getRepository();
-	return repo.search({ 
-		query, 
+	return dedupeByName(repo.search({
+		query,
 		limit: options?.limit ?? 100,
-		filters: options?.filters 
-	}).map(rowToEntry);
+		filters: options?.filters
+	}).map(rowToEntry));
 }
 
 /**

@@ -889,8 +889,12 @@ const COMMANDS: CommandDef[] = [
 					close();
 					setStatusMessage("Opening XFOIL geometry...");
 					try {
-						await showGeometry(airfoil);
-						setStatusMessage("XFOIL geometry window open");
+						const gfx = await showGeometry(airfoil);
+						setStatusMessage(
+							gfx.isRunning()
+								? "XFOIL geometry window open"
+								: "XFOIL window failed to open (no display? check $DISPLAY)",
+						);
 					} catch (err) {
 						setStatusMessage(`XFOIL error: ${err instanceof Error ? err.message : "Unknown"}`);
 					}
@@ -907,11 +911,15 @@ const COMMANDS: CommandDef[] = [
 					close();
 					setStatusMessage(`Opening XFOIL Cp plot (alpha=${cpAlpha})...`);
 					try {
-						await showCpPlot(airfoil, cpAlpha, state.analysisSettings.Re, {
+						const gfx = await showCpPlot(airfoil, cpAlpha, state.analysisSettings.Re, {
 							Mach: state.analysisSettings.Mach,
 							Ncrit: state.analysisSettings.Ncrit,
 						});
-						setStatusMessage("XFOIL Cp plot open — :xfoil polar/bl/h/cf/n to switch");
+						setStatusMessage(
+							gfx.isRunning()
+								? "XFOIL Cp plot open — :xfoil polar/bl/h/cf/n to switch"
+								: "XFOIL Cp plot failed to open (no display? check $DISPLAY)",
+						);
 					} catch (err) {
 						setStatusMessage(`XFOIL error: ${err instanceof Error ? err.message : "Unknown"}`);
 					}
@@ -930,8 +938,12 @@ const COMMANDS: CommandDef[] = [
 					close();
 					setStatusMessage("Opening XFOIL polar...");
 					try {
-						await showPolarPlot(airfoil, { start: s.alphaMin, end: s.alphaMax, step: s.alphaStep }, s.Re, { Mach: s.Mach, Ncrit: s.Ncrit });
-						setStatusMessage("XFOIL polar open — :xfoil cp/bl/h/cf/n to switch view");
+						const gfx = await showPolarPlot(airfoil, { start: s.alphaMin, end: s.alphaMax, step: s.alphaStep }, s.Re, { Mach: s.Mach, Ncrit: s.Ncrit });
+						setStatusMessage(
+							gfx.isRunning()
+								? "XFOIL polar open — :xfoil cp/bl/h/cf/n to switch view"
+								: "XFOIL polar failed to open (no display? check $DISPLAY)",
+						);
 					} catch (err) {
 						setStatusMessage(`XFOIL error: ${err instanceof Error ? err.message : "Unknown"}`);
 					}

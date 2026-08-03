@@ -36,18 +36,26 @@ export async function listAgentModels(
 			env: { ...process.env, CI: "true" },
 		});
 		const timeout = opts.timeout ?? 20000;
-		const timer = new Promise<never>((_, reject) =>
-			setTimeout(() => {
+		let timeoutId: ReturnType<typeof setTimeout> | undefined;
+		const timer = new Promise<never>((_, reject) => {
+			timeoutId = setTimeout(() => {
 				proc.kill();
 				reject(new Error("model list timed out"));
-			}, timeout),
-		);
+			}, timeout);
+		});
 		const read = (async () => {
 			const out = await new Response(proc.stdout).text();
 			await proc.exited;
 			return out;
 		})();
-		const out = await Promise.race([read, timer]);
+		let out: string;
+		try {
+			out = await Promise.race([read, timer]);
+		} finally {
+			// Clear the timer so a fast `list-models` doesn't leave a 20s timeout
+			// alive (event-loop leak + proc.kill() on a dead process).
+			clearTimeout(timeoutId);
+		}
 		const models = agent.parseModels(out);
 		if (models.length > 0) cache.set(tool, models);
 		return models;

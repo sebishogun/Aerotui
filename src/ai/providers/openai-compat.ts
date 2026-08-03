@@ -30,6 +30,25 @@ const PROVIDER_NAMES: Record<string, string> = {
 	vllm: "vLLM",
 };
 
+/**
+ * Build an error message from a failed response INCLUDING its body. The status line
+ * alone ("400 Bad Request") hides the actual cause — llama.cpp/vLLM put the real
+ * reason ("model 'default' not found") in the body. Truncate so a huge HTML error
+ * page doesn't flood the chat.
+ */
+async function apiErrorMessage(response: Response): Promise<string> {
+	let detail = "";
+	try {
+		detail = (await response.text()).trim();
+	} catch {
+		/* body unreadable — fall back to status line only */
+	}
+	const base = `API error: ${response.status} ${response.statusText}`;
+	if (!detail) return base;
+	const clipped = detail.length > 500 ? `${detail.slice(0, 500)}…` : detail;
+	return `${base} — ${clipped}`;
+}
+
 export class OpenAICompatibleProvider implements AIProvider {
 	readonly name: string;
 	readonly type: ProviderType;
@@ -89,6 +108,15 @@ export class OpenAICompatibleProvider implements AIProvider {
 				signal: AbortSignal.timeout(2000),
 			});
 			if (response.ok) {
+				// A 200 with an EMPTY model list (llama.cpp / vLLM with nothing loaded) is
+				// NOT usable — every chat POST then 404s. Require at least one model. Accept a
+				// non-JSON 200 (some minimal servers) rather than reject a working endpoint.
+				try {
+					const data = (await response.json()) as { data?: unknown[] };
+					if (Array.isArray(data.data)) return data.data.length > 0;
+				} catch {
+					/* non-JSON 200 — fall through and accept */
+				}
 				return true;
 			}
 	} catch {
@@ -153,7 +181,7 @@ export class OpenAICompatibleProvider implements AIProvider {
 			});
 
 			if (!response.ok) {
-				throw new Error(`API error: ${response.status} ${response.statusText}`);
+				throw new Error(await apiErrorMessage(response));
 			}
 
 			if (!response.body) {
@@ -238,7 +266,7 @@ export class OpenAICompatibleProvider implements AIProvider {
 		});
 
 		if (!response.ok) {
-			throw new Error(`API error: ${response.status} ${response.statusText}`);
+			throw new Error(await apiErrorMessage(response));
 		}
 
 		const data = await response.json() as {

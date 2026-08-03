@@ -35,7 +35,10 @@ import { bumpLayoutEpoch } from "../stores/appStore";
 // swept variable) — the studio must edit whichever set the export will read, or its
 // styling silently no-ops on sweep figures.
 const ALPHA_PANEL_IDS = ["cl-alpha", "drag-polar", "cm-alpha", "ld-alpha"] as const;
-const SWEEP_PANEL_IDS = ["sweep-cl", "sweep-cd", "sweep-cm", "sweep-ld"] as const;
+// Order MUST match the 2×2 board (sweepSpecs in plot-adapters: cl, cd, L/D, CM) —
+// the cycle labels the panel you're styling, and cm/ld were swapped here, so
+// selecting the 3rd panel said "CM" while the board's 3rd cell is L/D.
+const SWEEP_PANEL_IDS = ["sweep-cl", "sweep-cd", "sweep-ld", "sweep-cm"] as const;
 const PANEL_LABELS: Record<string, string> = {
 	"cl-alpha": "Lift curve",
 	"drag-polar": "Drag polar",

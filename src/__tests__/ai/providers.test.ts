@@ -91,12 +91,21 @@ describe("OpenAICompatibleProvider construction", () => {
 });
 
 describe("OpenAICompatibleProvider.isAvailable", () => {
-	test("true when /v1/models responds", async () => {
+	test("true when /v1/models lists a model", async () => {
 		// A bare /health is no longer trusted (any service answers it, then chat 404s);
-		// availability now requires the OpenAI-compatible /v1/models.
-		routeFetch((url) => (url.includes("/v1/models") ? new Response(JSON.stringify({ data: [] })) : null));
+		// availability requires the OpenAI-compatible /v1/models AND at least one model
+		// (an empty list = server up with nothing loaded, so every chat still 404s).
+		routeFetch((url) =>
+			url.includes("/v1/models") ? new Response(JSON.stringify({ data: [{ id: "m" }] })) : null,
+		);
 		const p = new OpenAICompatibleProvider({ type: "llamacpp", model: "m" });
 		expect(await p.isAvailable()).toBe(true);
+	});
+
+	test("false when /v1/models is a 200 with an empty model list", async () => {
+		routeFetch((url) => (url.includes("/v1/models") ? new Response(JSON.stringify({ data: [] })) : null));
+		const p = new OpenAICompatibleProvider({ type: "llamacpp", model: "m" });
+		expect(await p.isAvailable()).toBe(false);
 	});
 
 	test("false when nothing responds", async () => {
@@ -106,9 +115,11 @@ describe("OpenAICompatibleProvider.isAvailable", () => {
 	});
 
 	test("discovers an alternative port and updates the base URL", async () => {
-		// Primary 8080 is down; llama.cpp alt port 8081 answers /v1/models.
+		// Primary 8080 is down; llama.cpp alt port 8081 answers /v1/models with a model.
 		routeFetch((url) =>
-			url.includes("localhost:8081/v1/models") ? new Response(JSON.stringify({ data: [] })) : null,
+			url.includes("localhost:8081/v1/models")
+				? new Response(JSON.stringify({ data: [{ id: "m" }] }))
+				: null,
 		);
 		const p = new OpenAICompatibleProvider({ type: "llamacpp", model: "m" });
 		expect(await p.isAvailable()).toBe(true);

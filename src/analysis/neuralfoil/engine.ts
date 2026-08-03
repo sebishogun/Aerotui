@@ -181,8 +181,12 @@ function estimateCL(
 	CL *= ReCorrection;
 
 	// Stall modeling (simple sigmoid rolloff)
-	const CLmax = 1.2 + camber * 10 + thickness * 2;
-	const stallAlpha = 12 + camber * 100 + thickness * 50;
+	// Recalibrated to XFOIL: the old camber*10 inflated CLmax ~25-29% (6412: 2.04 vs ~1.7),
+	// and stallAlpha's +camber*100 DELAYED stall (6412 → 24°) when camber should ADVANCE it
+	// (real ~13-15°). Camber is signed, so a reflexed foil raises the stall angle + lowers
+	// CLmax, as it should.
+	const CLmax = 1.2 + camber * 5 + thickness * 2;
+	const stallAlpha = 14 - camber * 50 + thickness * 20;
 	const stallSharpness = 0.3;
 
 	if (alpha > stallAlpha - 5) {
@@ -216,8 +220,9 @@ function estimateCD(
 	const CfLaminar = 1.328 / Math.sqrt(Re);
 	const CfTurbulent = 0.074 / Re ** 0.2;
 
-	// Assume transition at ~30% chord for typical conditions
-	const transitionLoc = 0.3;
+	// Natural transition sits near mid-chord for a smooth airfoil at these Re — the old
+	// 30% (mostly turbulent) roughly DOUBLED CD₀ vs XFOIL (0012@0°: 0.0092 vs 0.0054).
+	const transitionLoc = 0.6;
 	const Cf = CfLaminar * transitionLoc + CfTurbulent * (1 - transitionLoc);
 
 	// Form factor (Hoerner)
@@ -370,8 +375,11 @@ export class AnalyticalEngine {
 		const thickness = thicknessDist.length
 			? 2 * Math.max(...thicknessDist)
 			: 0.12;
+		// Peak camber KEEPING ITS SIGN — a bare Math.abs stripped it, so reflexed /
+		// negative-camber airfoils (UIUC fits, camber-flip mods) got a wrong-sign α_L0 and
+		// a positive CL@0 where it should be negative.
 		const camber = camberDist.length
-			? Math.max(...camberDist.map((c) => Math.abs(c)))
+			? camberDist.reduce((peak, c) => (Math.abs(c) > Math.abs(peak) ? c : peak), 0)
 			: 0;
 
 		// Calculate aerodynamic coefficients

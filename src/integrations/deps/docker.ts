@@ -14,6 +14,11 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import { getDataDir } from "../../core/paths";
 
+// Command that resolves an executable on PATH: `where` on Windows, `which` on
+// POSIX. Bare "which" doesn't exist on Windows, so docker/podman detection there
+// always failed (reported no runtime even with Docker Desktop installed).
+const WHICH_CMD = process.platform === "win32" ? "where" : "which";
+
 // =============================================================================
 // Types
 // =============================================================================
@@ -75,7 +80,7 @@ export const DEFAULT_MOUNTS = [
  */
 export function checkDocker(): DockerConfig {
 	// Try Docker first
-	const docker = spawnSync("which", ["docker"], { encoding: "utf-8" });
+	const docker = spawnSync(WHICH_CMD, ["docker"], { encoding: "utf-8" });
 	if (docker.status === 0) {
 		const version = spawnSync("docker", ["--version"], { encoding: "utf-8" });
 		const verMatch = version.stdout.match(/Docker version ([\d.]+)/);
@@ -98,7 +103,7 @@ export function checkDocker(): DockerConfig {
 	}
 
 	// Try Podman
-	const podman = spawnSync("which", ["podman"], { encoding: "utf-8" });
+	const podman = spawnSync(WHICH_CMD, ["podman"], { encoding: "utf-8" });
 	if (podman.status === 0) {
 		const version = spawnSync("podman", ["--version"], { encoding: "utf-8" });
 		const verMatch = version.stdout.match(/podman version ([\d.]+)/);

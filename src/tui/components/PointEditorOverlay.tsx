@@ -78,16 +78,28 @@ export function PointEditorOverlay() {
 	};
 
 	const addPoint = (): void => {
-		setPoints((ps) => {
-			const i = row();
-			const a = ps[i];
-			const b = ps[Math.min(i + 1, ps.length - 1)];
-			// Insert the midpoint between the selected row and the next — a relevant
-			// in-between point that densifies without moving the existing geometry.
-			const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-			return [...ps.slice(0, i + 1), mid, ...ps.slice(i + 1)];
-		});
-		setRow((r) => r + 1);
+		const ps = points();
+		if (ps.length < 2) return;
+		const i = row();
+		if (i >= ps.length - 1) {
+			// Last row has no "next" to interpolate toward — densify the LAST segment
+			// (previous↔last) and insert the midpoint between them. `Math.min(i+1,…)`
+			// clamped b to the selected point itself, so the midpoint equalled it and
+			// added a zero-length duplicate.
+			const prev = ps[ps.length - 2];
+			const last = ps[ps.length - 1];
+			const mid = { x: (prev.x + last.x) / 2, y: (prev.y + last.y) / 2 };
+			setPoints([...ps.slice(0, ps.length - 1), mid, last]);
+			setRow(ps.length - 1); // select the inserted midpoint
+			return;
+		}
+		const a = ps[i];
+		const b = ps[i + 1];
+		// Insert the midpoint between the selected row and the next — a relevant
+		// in-between point that densifies without moving the existing geometry.
+		const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+		setPoints([...ps.slice(0, i + 1), mid, ...ps.slice(i + 1)]);
+		setRow(i + 1);
 	};
 
 	const deletePoint = (): void => {

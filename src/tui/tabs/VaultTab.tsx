@@ -473,10 +473,11 @@ export function VaultTab() {
 		if (polar) {
 			const deleted = await deletePolarFromVault(polar.id);
 			if (deleted) {
-				// Adjust selection if needed
-				if (selectedIdx() > 0) {
-					setSelectedIdx(selectedIdx() - 1);
-				}
+				// Keep the highlight on the item that slid into the slot (the next
+				// entry) — only step back when the LAST item was deleted. Blindly
+				// decrementing moved a middle-item selection to the PREVIOUS entry.
+				const len = polars().length;
+				setSelectedIdx(Math.min(selectedIdx(), Math.max(0, len - 1)));
 			}
 		}
 	};

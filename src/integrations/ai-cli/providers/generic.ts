@@ -67,12 +67,13 @@ export class GenericCliAgentProvider implements AICliProvider {
 				env: { ...process.env, CI: "true" },
 			});
 			const timeout = options.timeout || 120000;
-			const timer = new Promise<never>((_, reject) =>
-				setTimeout(() => {
+			let timeoutId: ReturnType<typeof setTimeout> | undefined;
+			const timer = new Promise<never>((_, reject) => {
+				timeoutId = setTimeout(() => {
 					proc.kill();
 					reject(new Error("Command timed out"));
-				}, timeout),
-			);
+				}, timeout);
+			});
 			const run = proc.exited.then(async (code) => {
 				const stdout = await new Response(proc.stdout).text();
 				const stderr = await new Response(proc.stderr).text();
@@ -80,7 +81,14 @@ export class GenericCliAgentProvider implements AICliProvider {
 					? ({ success: true, content: stdout.trim() } as AICliResponse)
 					: ({ success: false, error: stderr || `${this.displayName} exited with code ${code}` } as AICliResponse);
 			});
-			return await Promise.race([run, timer]);
+			try {
+				return await Promise.race([run, timer]);
+			} finally {
+				// Clear the timer so a fast-finishing process doesn't leave a 120s
+				// timeout holding the event loop open (and firing proc.kill() on a
+				// process that already exited).
+				clearTimeout(timeoutId);
+			}
 		} catch (err) {
 			return { success: false, error: err instanceof Error ? err.message : String(err) };
 		}
@@ -139,18 +147,26 @@ export class GenericCliAgentProvider implements AICliProvider {
 			};
 
 			const timeout = options.timeout || 120000;
-			const timer = new Promise<never>((_, reject) =>
-				setTimeout(() => {
+			let timeoutId: ReturnType<typeof setTimeout> | undefined;
+			const timer = new Promise<never>((_, reject) => {
+				timeoutId = setTimeout(() => {
 					proc.kill();
 					reject(new Error("Command timed out"));
-				}, timeout),
-			);
+				}, timeout);
+			});
 			const run = (async () => {
 				await Promise.all([pump(proc.stdout, false), pump(proc.stderr, true)]);
 				return proc.exited;
 			})();
 
-			const code = await Promise.race([run, timer]);
+			let code: number;
+			try {
+				code = await Promise.race([run, timer]);
+			} finally {
+				// Clear the timer so a completed stream doesn't leave a 120s timeout
+				// alive (event-loop leak + proc.kill() on a dead process).
+				clearTimeout(timeoutId);
+			}
 			if (code === 0) {
 				callbacks.onStageChange?.("idle");
 				callbacks.onComplete?.({ success: true, content: full });
