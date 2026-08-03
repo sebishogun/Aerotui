@@ -66,9 +66,11 @@ function detectFromEnvironment(): DetectionResult | null {
 		return { protocol: "sixel", terminal: "windows-terminal", method: "env" };
 	}
 
-	// iTerm2 - supports Sixel and its own protocol
+	// iTerm2 does NOT support sixel — it has its own inline-images protocol plus kitty
+	// graphics (3.5+). We speak kitty, so use that; older iTerm2 renders nothing rather
+	// than the garbage sixel escapes produced before.
 	if (iterm || termProgramLower === "iterm.app") {
-		return { protocol: "sixel", terminal: "iterm2", method: "env" };
+		return { protocol: "kitty", terminal: "iterm2", method: "env" };
 	}
 
 	// Konsole - Sixel support
@@ -76,9 +78,11 @@ function detectFromEnvironment(): DetectionResult | null {
 		return { protocol: "sixel", terminal: "konsole", method: "env" };
 	}
 
-	// VS Code integrated terminal - Sixel support
+	// VS Code's integrated terminal (xterm.js) supports NEITHER kitty nor sixel by
+	// default — sixel escapes rendered as garbage text. Fall back to the braille/ASCII
+	// text renderer.
 	if (vscode) {
-		return { protocol: "sixel", terminal: "vscode", method: "env" };
+		return { protocol: "none", terminal: "vscode", method: "env" };
 	}
 
 	// mlterm - Sixel support

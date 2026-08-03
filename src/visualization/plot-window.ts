@@ -25,17 +25,21 @@ export function getPlotsDir(): string {
 }
 
 /**
- * Write `buf` to `<data>/plots/<label>.png` and open it in the default image
- * viewer. Returns the file path (so the caller can report it). A fixed filename
- * per label means re-spawning the same view overwrites rather than piling up.
+ * Write `buf` to `<data>/plots/<label>-<seq>.png` and open it in the default image
+ * viewer. Returns the file path (so the caller can report it). The unique suffix keeps
+ * two windows that share a label (e.g. two airfoils' geometry views) from clobbering
+ * each other's file.
  */
+let imageWindowSeq = 0;
 export async function spawnImageWindow(
 	buf: RenderedBuffer,
 	label: string,
 ): Promise<string> {
 	const png = encodePng(buf.data, buf.width, buf.height);
 	const safe = label.replace(/[^a-z0-9]+/gi, "-").toLowerCase() || "plot";
-	const path = join(getPlotsDir(), `${safe}.png`);
+	// Unique suffix — two windows with the same label (e.g. two airfoils' geometry views)
+	// otherwise wrote the SAME file, so the second silently replaced the first.
+	const path = join(getPlotsDir(), `${safe}-${Date.now()}-${imageWindowSeq++}.png`);
 	await Bun.write(path, png);
 	openPath(path);
 	return path;

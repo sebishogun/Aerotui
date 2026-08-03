@@ -45,6 +45,12 @@ def convert_result(result: dict) -> dict:
 def handle_request(request: dict) -> dict:
     """Process a NeuralFoil analysis request"""
     try:
+        # alpha/Re arrive as JSON scalars or lists; aerosandbox needs numpy or its trig
+        # breaks ("can't multiply sequence by float"). Mirrors the subprocess bridge.
+        if 'alpha' in request:
+            request['alpha'] = np.array(request['alpha'], dtype=float)
+        if isinstance(request.get('Re'), list):
+            request['Re'] = np.array(request['Re'], dtype=float)
         result = nf.get_aero_from_kulfan_parameters(**request)
         return {'success': True, 'result': convert_result(result)}
     except Exception as e:

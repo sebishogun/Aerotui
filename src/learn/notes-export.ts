@@ -15,17 +15,19 @@ export function notesToMarkdown(course: Course, notes: NoteMap): string {
 		const moduleLines: string[] = [];
 		for (const sec of mod.sections) {
 			const base = `${mod.id}/${sec.id}`;
-			// section-level note first, then block-anchored notes in block order
-			const entries: { label: string; text: string; at: number }[] = [];
+			// section-level note first, then block-anchored notes in BLOCK order (was
+			// Object.entries insertion order, so the export listed blocks out of order).
+			const entries: { label: string; text: string; at: number; idx: number }[] = [];
 			const secNote = notes[base];
-			if (secNote) entries.push({ label: "", text: secNote.text, at: secNote.updatedAt });
+			if (secNote) entries.push({ label: "", text: secNote.text, at: secNote.updatedAt, idx: -1 });
 			for (const [key, note] of Object.entries(notes)) {
 				if (!key.startsWith(`${base}#`)) continue;
 				const idx = Number(key.slice(base.length + 1));
 				const block = sec.blocks[idx];
 				const kind = block ? block.kind : "block";
-				entries.push({ label: ` (on ${kind} ${idx + 1})`, text: note.text, at: note.updatedAt });
+				entries.push({ label: ` (on ${kind} ${idx + 1})`, text: note.text, at: note.updatedAt, idx });
 			}
+			entries.sort((a, b) => a.idx - b.idx);
 			if (entries.length === 0) continue;
 			moduleLines.push(`### ${sec.title}`, "");
 			for (const e of entries) {

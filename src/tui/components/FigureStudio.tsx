@@ -31,12 +31,20 @@ import { renderFigureBoard } from "../../visualization/figure-board";
 import { KittyPlotImage } from "./KittyPlotImage";
 import { bumpLayoutEpoch } from "../stores/appStore";
 
-const PANEL_IDS = ["cl-alpha", "drag-polar", "cm-alpha", "ld-alpha"] as const;
+// Alpha polars and Re/Mach sweeps use DIFFERENT panel ids (the sweep board plots vs the
+// swept variable) — the studio must edit whichever set the export will read, or its
+// styling silently no-ops on sweep figures.
+const ALPHA_PANEL_IDS = ["cl-alpha", "drag-polar", "cm-alpha", "ld-alpha"] as const;
+const SWEEP_PANEL_IDS = ["sweep-cl", "sweep-cd", "sweep-cm", "sweep-ld"] as const;
 const PANEL_LABELS: Record<string, string> = {
 	"cl-alpha": "Lift curve",
 	"drag-polar": "Drag polar",
 	"cm-alpha": "Pitching moment",
 	"ld-alpha": "L/D",
+	"sweep-cl": "CL vs sweep",
+	"sweep-cd": "CD vs sweep",
+	"sweep-cm": "CM vs sweep",
+	"sweep-ld": "L/D vs sweep",
 };
 
 type FieldKind = "cycle" | "toggle" | "text" | "range" | "action";
@@ -58,19 +66,35 @@ export function FigureStudio() {
 	const [layoutTick, setLayoutTick] = createSignal(0);
 
 	const fs = () => state.figureSettings;
-	const panelId = () => PANEL_IDS[panelIdx()];
+	const isSweep = () => {
+		const sv = state.currentPolar?.sweepVar;
+		return sv === "re" || sv === "mach";
+	};
+	const panelIds = () => (isSweep() ? SWEEP_PANEL_IDS : ALPHA_PANEL_IDS);
+	const panelId = () => panelIds()[panelIdx()] ?? panelIds()[0];
 	const panel = () => fs().panels[panelId()] ?? {};
 
 	// Data extents for sensible xlim/ylim stepping when a limit starts as auto.
 	const extents = createMemo(() => {
 		const p = state.currentPolar;
 		if (!p || p.points.length === 0) return null;
-		const a = p.points.map((q) => q.alpha);
 		const cl = p.points.map((q) => q.CL);
 		const cd = p.points.map((q) => q.CD);
 		const cm = p.points.map((q) => q.CM);
 		const ld = p.points.map((q) => (q.CD !== 0 ? q.CL / q.CD : 0));
 		const mm = (xs: number[]): [number, number] => [Math.min(...xs), Math.max(...xs)];
+		if (isSweep()) {
+			const xv = p.points.map((q) =>
+				p.sweepVar === "re" ? (q.Re ?? p.Re) / 1e6 : (q.Mach ?? p.Mach),
+			);
+			return {
+				"sweep-cl": { x: mm(xv), y: mm(cl) },
+				"sweep-cd": { x: mm(xv), y: mm(cd) },
+				"sweep-cm": { x: mm(xv), y: mm(cm) },
+				"sweep-ld": { x: mm(xv), y: mm(ld) },
+			} as Record<string, { x: [number, number]; y: [number, number] }>;
+		}
+		const a = p.points.map((q) => q.alpha);
 		return {
 			"cl-alpha": { x: mm(a), y: mm(cl) },
 			"drag-polar": { x: mm(cd), y: mm(cl) },
@@ -155,7 +179,7 @@ export function FigureStudio() {
 			label: "─ style panel",
 			kind: "cycle",
 			value: () => PANEL_LABELS[panelId()],
-			adjust: (d) => setPanelIdx((i) => (i + d + PANEL_IDS.length) % PANEL_IDS.length),
+			adjust: (d) => setPanelIdx((i) => (i + d + panelIds().length) % panelIds().length),
 		},
 		{
 			id: "title",

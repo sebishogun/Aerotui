@@ -121,8 +121,8 @@ echo -e "NACA 0012\nOPER\nALFA 5\n\nQUIT" | xfoil
 | `SAVE file` | Save current airfoil | `SAVE modified.dat` |
 | `OPER` | Enter operating point menu | `OPER` |
 | `GDES` | Enter geometry design menu | `GDES` |
-| `MDES` | Enter mixed inverse design | `MDES` |
-| `QDES` | Enter full inverse design | `QDES` |
+| `MDES` | Enter full-inverse design | `MDES` |
+| `QDES` | Enter mixed-inverse design | `QDES` |
 | `QUIT` | Exit XFOIL | `QUIT` |
 
 ### OPER Menu Commands

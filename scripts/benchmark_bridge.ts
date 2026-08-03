@@ -8,7 +8,10 @@ import { NeuralFoilSubprocess, NeuralFoilSocketClient, type NeuralFoilInput } fr
 const NACA_2412: NeuralFoilInput = {
   kulfan_parameters: {
     upper_weights: [0.172, 0.156, 0.172, 0.156, 0.148, 0.144, 0.156, 0.148],
-    lower_weights: [-0.172, -0.068, -0.044, -0.024, -0.012, -0.008, -0.024, 0.004],
+    // POSITIVE magnitudes — the app's convention, which the bridge's toCstConvention
+    // negates once to NeuralFoil's sign. These were already NeuralFoil-negative, so the
+    // bridge flipped them to a positive (inside-out) lower surface → meaningless numbers.
+    lower_weights: [0.172, 0.068, 0.044, 0.024, 0.012, 0.008, 0.024, -0.004],
     leading_edge_weight: 0.0,
     TE_thickness: 0.0025,
   },

@@ -785,11 +785,12 @@ function estimateLERadius(dist: ThicknessCamberDistribution): number {
 	if (dist.x.length < 3) return 0;
 
 	const x1 = dist.x[1];
-	const t1 = dist.thickness[1] * 2;
+	const t1 = dist.thickness[1] * 2; // full thickness (dist.thickness is half)
 
-	// Approximate: r ≈ t²/(4x) for small x
+	// A parabolic nose has full thickness t(x) = 2√(2rx) ⇒ t² = 8rx ⇒ r = t²/(8x).
+	// The old /(4x) gave ~2× the true radius (NACA 0012: 0.029 vs the 0.0159 theory value).
 	if (x1 > 0.0001) {
-		return (t1 * t1) / (4 * x1);
+		return (t1 * t1) / (8 * x1);
 	}
 
 	return 0;

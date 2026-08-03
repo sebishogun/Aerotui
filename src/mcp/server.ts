@@ -4,7 +4,7 @@
  * Model Context Protocol server for AI agent integration.
  * Exposes aerodynamic analysis tools to AI assistants via Lazy Router pattern.
  *
- * Instead of exposing all 39 tools at once (which overwhelms local LLMs),
+ * Instead of exposing all 45 tools at once (which overwhelms local LLMs),
  * we expose 3 meta-tools that allow progressive tool discovery:
  *   - browse_tools: Explore available tool categories
  *   - get_tool_schema: Get full schema for a specific tool
@@ -109,7 +109,7 @@ const server = new McpServer({
 // Lazy Router Mode
 // =============================================================================
 // When true, only expose 3 meta-tools for progressive discovery (for local LLMs)
-// When false, expose all 31 tools directly (default, for Claude/large models)
+// When false, expose all 45 tools directly (default, for Claude/large models)
 // Set AEROTUI_MCP_LAZY=true to enable lazy mode for local models
 const LAZY_ROUTER_MODE = process.env.AEROTUI_MCP_LAZY === "true";
 
@@ -121,7 +121,7 @@ function safeLD(CL: number, CD: number): number {
 if (LAZY_ROUTER_MODE) {
 	console.error("AeroTUI MCP Server: Lazy Router mode (3 meta-tools for local LLMs)");
 } else {
-	console.error("AeroTUI MCP Server: Standard mode (all 39 tools)");
+	console.error("AeroTUI MCP Server: Standard mode (all 45 tools)");
 }
 
 // =============================================================================
@@ -903,6 +903,9 @@ registerTool(
 				Mach,
 				Ncrit,
 			});
+			// Also run the point analysis for CL/CD/CM — agents relied on these in the
+			// output, so keep reporting them alongside the CPmin/Mcrit.
+			const coeffs = await xfoil.analyze(airfoilObj, { alpha, Re, Mach, Ncrit });
 
 			if (!cp.x.length) {
 				return {
@@ -936,6 +939,10 @@ Upper Surface (${cp.x.length} points):
 ${upperTable}
 Lower Surface (${cp.x.length} points):
 ${lowerTable}
+Aerodynamic Results:
+  CL = ${coeffs.CL.toFixed(4)}
+  CD = ${coeffs.CD.toFixed(5)}
+  CM = ${coeffs.CM.toFixed(4)}
 Suction peak (CPmin) = ${cp.CPmin?.toFixed(4) ?? "n/a"}${cp.Mcrit != null ? `  ·  critical Mach = ${cp.Mcrit.toFixed(3)}` : ""}
 `.trim();
 
@@ -1251,7 +1258,7 @@ registerTool(
 		}).describe("Alpha range for sweep"),
 		Re_list: z.array(z.number()).describe("List of Reynolds numbers to analyze"),
 		Mach: z.number().optional().describe("Mach number (default: 0)"),
-		engine: z.enum(["auto", "neuralfoil", "xfoil"]).optional().describe("Analysis engine"),
+		engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical", "openfoam"]).optional().describe("Analysis engine (same set as analyze_airfoil/generate_polar)"),
 	},
 	async ({ airfoil, alpha_range, Re_list, Mach = 0, engine = "auto" }) => {
 		try {
@@ -2961,7 +2968,7 @@ server.resource(
 			Re: 1000000,
 			Mach: 0,
 			Ncrit: 9,
-			alpha_range: { start: -5, end: 15, step: 1 },
+			alpha_range: { start: -5, end: 15, step: 0.5 },
 			engine: "auto",
 		};
 

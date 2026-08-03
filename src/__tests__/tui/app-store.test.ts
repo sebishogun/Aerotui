@@ -109,7 +109,7 @@ describe("overlay predicates (useGuardedKeyboard's source of truth)", () => {
 
 describe("tab cycling", () => {
 	test("nextTab wraps around the canonical order", () => {
-		setActiveTab("cfd"); // last in the cycle
+		setActiveTab("git"); // last in the cycle (matches the 1-8 / TabBar order)
 		nextTab();
 		expect(state.activeTab).toBe("airfoils");
 	});
@@ -117,7 +117,7 @@ describe("tab cycling", () => {
 	test("prevTab wraps backwards", () => {
 		setActiveTab("airfoils");
 		prevTab();
-		expect(state.activeTab).toBe("cfd");
+		expect(state.activeTab).toBe("git");
 	});
 
 	test("changing tabs releases any locked panel", () => {
