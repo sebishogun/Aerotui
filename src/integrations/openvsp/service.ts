@@ -1343,10 +1343,21 @@ export class VSPService {
 		if (!result.success || !result.data) {
 			throw new Error(result.error || "Failed to build wing");
 		}
-		if (this.currentModel) {
-			this.currentModel.geometries.push(result.data);
-			this.currentModel.modified = true;
+		// buildLoftedWing already wrote the wing to the session .vsp3. Register it in the
+		// in-memory model so vsp_extract_airfoil / vsp_list_components see it — without
+		// this, buildWing (unlike vsp_add_wing, which createModel's first) left
+		// currentModel null and every follow-up reported "No model loaded". Construct the
+		// model in place rather than createModel(), which would overwrite the session file.
+		if (!this.currentModel) {
+			this.currentModel = {
+				name: def.name ?? "wing",
+				geometries: [],
+				modified: true,
+				filePath: VSP_TEMP_MODEL_PATH,
+			};
 		}
+		this.currentModel.geometries.push(result.data);
+		this.currentModel.modified = true;
 		return result.data;
 	}
 

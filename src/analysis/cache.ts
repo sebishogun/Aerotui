@@ -3,7 +3,7 @@
  * Reduces redundant computations for frequently analyzed conditions
  */
 
-import type { AeroResult, EngineType } from "../core/types";
+import type { AeroResult, EngineType, PanelParameters } from "../core/types";
 
 // =============================================================================
 // Cache Key Types
@@ -27,6 +27,12 @@ export interface AnalysisCacheKey {
 	 * too (else a free-transition run and a tripped run at the same α/Re collide). */
 	xtrTop?: number;
 	xtrBot?: number;
+	/** When engine is "auto", the configured target it resolves to (autoEngine) also
+	 * determines the result — without it, switching autoEngine returned a stale hit. */
+	autoEngine?: EngineType;
+	/** XFOIL paneling (PPAR) — changing panels/bunching/refinement changes the result,
+	 * so it must key the cache (else a re-paneled run collides with the default one). */
+	panelParams?: PanelParameters;
 }
 
 interface CacheEntry {
@@ -69,8 +75,15 @@ export class AnalysisCache {
 		// Forced transition defaults to 1 (free) — keeps old free-transition keys stable.
 		const xt = key.xtrTop ?? 1;
 		const xb = key.xtrBot ?? 1;
+		// When engine is "auto", the resolved target (autoEngine) determines the result.
+		const ae = key.engine === "auto" && key.autoEngine ? `>${key.autoEngine}` : "";
+		// Paneling changes XFOIL output — fold a compact signature into the key.
+		const p = key.panelParams;
+		const pp = p
+			? `:P${p.numPanels ?? ""}_${p.bunching ?? ""}_${p.teLeDensityRatio ?? ""}_${p.refineRatio ?? ""}_${p.refineStart ?? ""}_${p.refineEnd ?? ""}`
+			: "";
 
-		return `${key.airfoilId}:${alphaRounded}:${ReRounded}:${MachRounded}:${key.engine}:n${Ncrit}:xt${xt}:xb${xb}`;
+		return `${key.airfoilId}:${alphaRounded}:${ReRounded}:${MachRounded}:${key.engine}${ae}:n${Ncrit}:xt${xt}:xb${xb}${pp}`;
 	}
 
 	/**
