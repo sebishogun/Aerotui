@@ -76,12 +76,13 @@ function getGitStatus(workspacePath: string): GitStatus {
 
 		for (const line of statusLines) {
 			if (line.startsWith("##")) {
-				// Parse branch info for ahead/behind
-				const match = line.match(/\[ahead (\d+)(?:, behind (\d+))?\]/);
-				if (match) {
-					ahead = Number.parseInt(match[1]) || 0;
-					behind = Number.parseInt(match[2]) || 0;
-				}
+				// Parse branch info for ahead/behind. Match each independently — a
+				// behind-only branch prints "[behind 2]" with no "ahead", which the old
+				// combined regex (ahead required first) read as 0 behind.
+				const aheadMatch = line.match(/ahead (\d+)/);
+				const behindMatch = line.match(/behind (\d+)/);
+				ahead = aheadMatch ? Number.parseInt(aheadMatch[1]) || 0 : 0;
+				behind = behindMatch ? Number.parseInt(behindMatch[1]) || 0 : 0;
 				continue;
 			}
 

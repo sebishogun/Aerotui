@@ -221,6 +221,12 @@ export function buildSolveDeck(
 	const base = opts.material ? applyMaterial(inp, opts.material) : inp;
 	const { minY, maxY } = model.bounds;
 	const span = maxY - minY || 1;
+	// Clamp the spanwise midpoint — the root/centreline plane of a full-span wing (its
+	// two tips at ±b/2, structure symmetric about the middle). NOTE: a genuinely
+	// half-span / mirror-off model has its root at an END, not the midpoint, and would be
+	// left unconstrained here — but {minY,maxY} alone can't tell full-span from half-span
+	// (both look like [a,b]), and assuming an end breaks the common full-span case, so we
+	// keep the midpoint. A proper half-span fix needs geometry-aware root detection.
 	const midY = (minY + maxY) / 2;
 	const rootTol = span * (opts.rootFraction ?? 0.03);
 	const root: number[] = [];
@@ -361,6 +367,10 @@ export function parseFrd(frd: string): Map<number, NodeResult> {
 			r.disp = d;
 			r.dispMag = Math.hypot(d[0], d[1], d[2]);
 		} else {
+			// CalculiX .frd STRESS order: SXX SYY SZZ SXY SYZ SZX. The two off-diagonal
+			// shear labels (syz/szx) only feed the symmetric term 3·(sxy²+syz²+szx²)
+			// below and are never surfaced individually, so von Mises is invariant to
+			// their ordering — a mislabel here has no observable effect.
 			const sxx = fixedFloat(line, 0);
 			const syy = fixedFloat(line, 1);
 			const szz = fixedFloat(line, 2);

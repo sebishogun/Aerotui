@@ -303,7 +303,11 @@ export class ChatHistoryDB {
 					sessionId,
 					msg.role,
 					msg.content,
-					msg.timestamp.toISOString()
+					// Match SQLite's datetime('now') format ("YYYY-MM-DD HH:MM:SS") that the
+					// DEFAULT (and addMessage) use, NOT toISOString()'s "…THH:MM:SS.sssZ".
+					// The space sorts before 'T', so mixing formats in one ORDER BY timestamp
+					// column put every default-stamped row ahead of every ISO row.
+					msg.timestamp.toISOString().replace("T", " ").replace(/\.\d{3}Z$/, ""),
 				);
 			}
 		});

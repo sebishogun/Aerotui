@@ -172,6 +172,17 @@ const { values, positionals } = parseArgs({
 			type: "boolean",
 			default: true,
 		},
+		// parseArgs booleans can't take `=false`, so a `--no-show-chord` negation is
+		// the only way to actually turn the chord line off.
+		"no-show-chord": {
+			type: "boolean",
+			default: false,
+		},
+		// Confirmation gate for irreversible commands (e.g. `vault delete`).
+		yes: {
+			type: "boolean",
+			default: false,
+		},
 		// Completion command options
 		shell: {
 			type: "string",
@@ -352,9 +363,12 @@ function fmtXtr(v: number | undefined | null): string {
 }
 
 async function outputResult(result: unknown, name: string) {
-	const output = values.json
-		? JSON.stringify(result, null, 2)
-		: formatResult(result, name);
+	// A file is machine-readable, so `-o` writes JSON even without `--json`
+	// (previously `-o` alone was silently ignored on the analysis commands).
+	const output =
+		values.json || values.output
+			? JSON.stringify(result, null, 2)
+			: formatResult(result, name);
 
 	if (values.output) {
 		await Bun.write(values.output, output);
@@ -374,6 +388,30 @@ function formatResult(result: unknown, name: string): string {
 // =============================================================================
 
 const command = positionals[0];
+
+// `-o <file>` on an analysis command means "write the structured result there" —
+// these commands emit only via outputResult(), so without this `-o` alone was
+// silently dropped (the human branch printed to the console, no file). Scoped to
+// analysis commands so it never clobbers an artifact path (vsp `.vsp3`, `polar`
+// `.plr/.xlsx/.py`, the `.dat` geometry writers, `batch`, `vault`).
+const ANALYSIS_OUTPUT_COMMANDS = new Set([
+	"analyze",
+	"clpolar",
+	"cp",
+	"bl",
+	"hmom",
+	"design",
+	"inviscid",
+	"compare",
+	"stall",
+	"foampolar",
+	"cfd",
+	"resweep",
+	"machsweep",
+]);
+if (values.output && !values.json && ANALYSIS_OUTPUT_COMMANDS.has(command ?? "")) {
+	values.json = true;
+}
 
 // MCP Server mode
 if (values.mcp) {
@@ -546,7 +584,7 @@ Key Characteristics:
 			step: parseNumber(values["cl-step"], 0.1),
 		};
 
-		console.log(`Generating CL-sweep polar for ${airfoilObj.name}...`);
+		if (!values.json) console.log(`Generating CL-sweep polar for ${airfoilObj.name}...`);
 		const result = await generateCLPolarWithXfoil(
 			airfoilObj,
 			clRange,
@@ -875,7 +913,7 @@ Flap Hinge Moment: ${airfoilObj.name}
 			let table = "  α[°]     CL       CD        CDp       CM      Top_Xtr  Bot_Xtr\n";
 			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
 			for (const pt of p.points) {
-				table += `${pt.alpha.toFixed(2).padStart(6)}  ${pt.CL.toFixed(4).padStart(7)}  ${pt.CD.toFixed(5).padStart(8)}  ${(pt.CDp ?? 0).toFixed(5).padStart(8)}  ${pt.CM.toFixed(4).padStart(7)}  ${(pt.Top_Xtr * 100).toFixed(1).padStart(6)}%  ${(pt.Bot_Xtr * 100).toFixed(1).padStart(6)}%\n`;
+				table += `${pt.alpha.toFixed(2).padStart(6)}  ${pt.CL.toFixed(4).padStart(7)}  ${pt.CD.toFixed(5).padStart(8)}  ${(pt.CDp ?? 0).toFixed(5).padStart(8)}  ${pt.CM.toFixed(4).padStart(7)}  ${fmtXtr(pt.Top_Xtr).padStart(7)}  ${fmtXtr(pt.Bot_Xtr).padStart(7)}\n`;
 			}
 			console.log(`
 XFOIL Polar: ${p.airfoilName}
@@ -1012,6 +1050,12 @@ ${table}`);
 	const a0 = parseNumber(values["alpha-start"], -2);
 	const a1 = parseNumber(values["alpha-end"], 10);
 	const step = parseNumber(values["alpha-step"], 2);
+	if (!(step > 0)) {
+		console.error(
+			`Error: --alpha-step must be > 0 (got ${step}); a zero/negative step never terminates.`,
+		);
+		process.exit(1);
+	}
 	const reynolds = parseNumber(values.re, 1e6);
 	const iterations = parseNumber(values.iterations, 1500);
 	const alphas: number[] = [];
@@ -1078,17 +1122,19 @@ ${table}`);
 		const airfoilObj = createAirfoil(airfoilName);
 		const conditions = getFlowConditions();
 
-		// First, get the current Cp distribution
-		console.log(`Getting baseline Cp for ${airfoilObj.name}...`);
+		// First, get the current Cp distribution. analyze()'s result never carried Cp,
+		// so the old `baseline.cpDistribution` was always undefined and this bailed out
+		// every time — fetch the distribution explicitly.
+		if (!values.json) console.log(`Getting baseline Cp for ${airfoilObj.name}...`);
 		const xfoil = new XfoilWrapper();
-		const baseline = await xfoil.analyze(airfoilObj, {
-			alpha: conditions.alpha,
-			Re: conditions.Re,
-			Mach: conditions.Mach,
-			Ncrit: conditions.Ncrit,
-		});
+		const baselineCp = await xfoil.getCpDistribution(
+			airfoilObj,
+			conditions.alpha,
+			conditions.Re,
+			{ Mach: conditions.Mach, Ncrit: conditions.Ncrit },
+		);
 
-		if (!baseline.cpDistribution) {
+		if (!baselineCp.x.length) {
 			console.error("Error: Could not get baseline Cp distribution");
 			process.exit(1);
 		}
@@ -1097,12 +1143,9 @@ ${table}`);
 		const { scaleCpDistribution, cpToTargetCp } = await import(
 			"../analysis/xfoil/wrapper"
 		);
-		const targetCp = scaleCpDistribution(
-			cpToTargetCp(baseline.cpDistribution),
-			0.95,
-		);
+		const targetCp = scaleCpDistribution(cpToTargetCp(baselineCp), 0.95);
 
-		console.log(`Running ${mode.toUpperCase()} inverse design...`);
+		if (!values.json) console.log(`Running ${mode.toUpperCase()} inverse design...`);
 		const result =
 			mode === "mdes"
 				? await designWithMdes(airfoilObj, targetCp, conditions.Re)
@@ -1258,10 +1301,15 @@ Best L/D: ${results[0].name} with L/D = ${results[0].LD.toFixed(1)}
 		const conditions = getFlowConditions();
 		const config = getAnalysisConfig();
 
-		console.log(`Generating polar for stall analysis...`);
+		if (!values.json) console.log(`Generating polar for stall analysis...`);
+		const stallStep = parseNumber(values["alpha-step"], 0.5);
 		const polar = await generatePolar(
 			airfoilObj,
-			{ start: -2, end: 20, step: 0.5 },
+			{
+				start: parseNumber(values["alpha-start"], -2),
+				end: parseNumber(values["alpha-end"], 20),
+				step: stallStep > 0 ? stallStep : 0.5,
+			},
 			conditions.Re,
 			config,
 		);
@@ -1316,7 +1364,8 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 
 		const width = parseNumber(values.width, 600);
 		const height = parseNumber(values.height, 200);
-		const showChord = values["show-chord"] !== false;
+		const showChord =
+			values["show-chord"] !== false && values["no-show-chord"] !== true;
 
 		// Render based on protocol
 		if (protocol === "kitty") {
@@ -1433,7 +1482,8 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 		}
 	} else if (sub === "status") {
 		const py = neuralFoilPython();
-		if (py && verifyNeuralFoilImport()) {
+		const installed = Boolean(py && verifyNeuralFoilImport());
+		if (installed) {
 			console.log(`✓ NeuralFoil ML engine installed (${py})`);
 		} else if (py) {
 			console.log("✗ venv present but `import neuralfoil` fails — reinstall:");
@@ -1446,6 +1496,9 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 			);
 			console.log(`  (managed venv: ${NEURALFOIL_VENV_DIR})`);
 		}
+		// Exit non-zero when not usable, matching `doctor` / `cfd verify` so scripts can
+		// gate on it (`aerotui neuralfoil status && …`).
+		if (!installed) process.exit(1);
 	} else {
 		console.error(`Unknown subcommand 'neuralfoil ${sub}'. Use: install | status`);
 		process.exit(1);
@@ -1498,7 +1551,10 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 			process.exit(1);
 		}
 
-		await vault.loadWorkspace();
+		if (!(await vault.loadWorkspace())) {
+			console.error("No vault found. Run 'aerotui vault init' first.");
+			process.exit(1);
+		}
 		const polar = vault.getPolar(polarId);
 		if (!polar) {
 			console.error(`Polar ${polarId} not found`);
@@ -1530,7 +1586,18 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 			process.exit(1);
 		}
 
-		await vault.loadWorkspace();
+		if (!(await vault.loadWorkspace())) {
+			console.error("No vault found. Run 'aerotui vault init' first.");
+			process.exit(1);
+		}
+		// Deletion is irreversible — require an explicit --yes so a mistyped command
+		// (or a shell glob) can't silently destroy a stored polar.
+		if (!values.yes) {
+			console.error(
+				`Refusing to delete polar ${polarId} without --yes (this cannot be undone).`,
+			);
+			process.exit(1);
+		}
 		const deleted = await vault.deletePolar(polarId);
 		if (deleted) {
 			console.log(`Deleted polar ${polarId}`);
@@ -1546,7 +1613,10 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 			process.exit(1);
 		}
 
-		await vault.loadWorkspace();
+		if (!(await vault.loadWorkspace())) {
+			console.error("No vault found. Run 'aerotui vault init' first.");
+			process.exit(1);
+		}
 		const polar = vault.getPolar(polarId);
 		if (!polar) {
 			console.error(`Polar ${polarId} not found`);
@@ -1804,7 +1874,11 @@ Environment:
 	const conditions = getFlowConditions();
 	const config = getAnalysisConfig();
 
-	console.log(`Processing ${airfoilArgs.length} airfoils...`);
+	// Under --json, stdout must be ONLY the JSON document, so progress/status goes to
+	// stderr (piping `batch … --json | jq` otherwise choked on the progress preamble).
+	const note = (m: string) => (values.json ? console.error(m) : console.log(m));
+
+	note(`Processing ${airfoilArgs.length} airfoils...`);
 
 	const results: Array<{ name: string; result: unknown; error?: string }> = [];
 
@@ -1815,11 +1889,11 @@ Environment:
 				const airfoil = createAirfoil(name);
 				const result = await analyze(airfoil, conditions, config);
 				results.push({ name, result });
-				console.log(`✓ ${name}: CL=${result.CL?.toFixed(4) ?? "N/A"} CD=${result.CD?.toFixed(5) ?? "N/A"}`);
+				note(`✓ ${name}: CL=${result.CL?.toFixed(4) ?? "N/A"} CD=${result.CD?.toFixed(5) ?? "N/A"}`);
 			} catch (error) {
 				const errMsg = error instanceof Error ? error.message : String(error);
 				results.push({ name, result: null, error: errMsg });
-				console.log(`✗ ${name}: ${errMsg}`);
+				note(`✗ ${name}: ${errMsg}`);
 			}
 		}
 	} else if (subCommand === "polar") {
@@ -1836,11 +1910,11 @@ Environment:
 				const polar = await generatePolar(airfoil, alphaRange, conditions.Re, config);
 				results.push({ name, result: polar });
 				const maxPoint = polar.points.reduce((max, p) => p.CL > max.CL ? p : max, polar.points[0]);
-				console.log(`✓ ${name}: CL_max=${maxPoint?.CL?.toFixed(3) ?? "N/A"} @ α=${maxPoint?.alpha?.toFixed(1) ?? "N/A"}°`);
+				note(`✓ ${name}: CL_max=${maxPoint?.CL?.toFixed(3) ?? "N/A"} @ α=${maxPoint?.alpha?.toFixed(1) ?? "N/A"}°`);
 			} catch (error) {
 				const errMsg = error instanceof Error ? error.message : String(error);
 				results.push({ name, result: null, error: errMsg });
-				console.log(`✗ ${name}: ${errMsg}`);
+				note(`✗ ${name}: ${errMsg}`);
 			}
 		}
 	} else {
@@ -1858,7 +1932,7 @@ Environment:
 	}
 
 	const nOk = results.filter((r) => !r.error).length;
-	console.log(`\nCompleted: ${nOk}/${airfoilArgs.length} successful`);
+	note(`\nCompleted: ${nOk}/${airfoilArgs.length} successful`);
 	// Exit non-zero when nothing succeeded — consistent with compare / cfd verify, so
 	// `aerotui batch … && <next>` doesn't proceed on a wholly-failed batch.
 	if (airfoilArgs.length > 0 && nOk === 0) process.exit(1);

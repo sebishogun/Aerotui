@@ -30,7 +30,7 @@ const CATEGORY_RULES: CategoryRule[] = [
 	{
 		patterns: [
 			/^S8\d{2}/i, // NREL S8XX series
-			/^DU\d{2}/i, // Delft University
+			/^DU[\s_-]*\d{2}/i, // Delft University (e.g. "DU 86-084-18")
 			/^RISO/i,
 			/^FFA-W/i,
 			/wind\s*turbine/i,

@@ -461,6 +461,23 @@ export class AirfoilRepository {
 				params.$camberMin = options.filters.camberRange[0];
 				params.$camberMax = options.filters.camberRange[1];
 			}
+
+			// These three were applied by the plain filter() path but silently dropped
+			// here, so a text search + "has Kulfan"/"has coordinates"/Re-range filter
+			// returned unfiltered results.
+			if (options.filters.designReRange) {
+				sql += " AND a.design_re >= $reMin AND a.design_re <= $reMax";
+				params.$reMin = options.filters.designReRange[0];
+				params.$reMax = options.filters.designReRange[1];
+			}
+
+			if (options.filters.hasKulfan !== undefined) {
+				sql += ` AND a.has_kulfan = ${options.filters.hasKulfan ? 1 : 0}`;
+			}
+
+			if (options.filters.hasCoordinates !== undefined) {
+				sql += ` AND a.has_coordinates = ${options.filters.hasCoordinates ? 1 : 0}`;
+			}
 		}
 
 		sql += " ORDER BY bm25(airfoils_fts)"; // Relevance ranking

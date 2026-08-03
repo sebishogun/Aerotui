@@ -138,7 +138,16 @@ async function installCompletion(shell: Shell): Promise<void> {
 				}
 				appendFileSync(path, "\n" + completion);
 			} else {
-				// Bash fallback - append to .bash_completion
+				// Bash fallback - append to .bash_completion, but skip if already present
+				// (re-running install otherwise stacked duplicate blocks on macOS).
+				if (existsSync(path)) {
+					const content = await Bun.file(path).text();
+					if (content.includes("# Bash completion for aerotui")) {
+						console.log(`Completion already installed in ${path}`);
+						console.log("Restart your shell (or source it) to refresh completions.");
+						return;
+					}
+				}
 				appendFileSync(path, "\n" + completion);
 			}
 		} else {

@@ -998,7 +998,14 @@ export async function exportModel(options: ExportOptions): Promise<PythonScriptR
 		x3d: "vsp.EXPORT_X3D",
 	};
 
-	const exportType = formatMap[options.format] || "vsp.EXPORT_STL";
+	const exportType = formatMap[options.format];
+	if (!exportType) {
+		// Don't silently fall back to STL — a typo'd format used to write an STL with
+		// the wrong extension. Fail loudly with the supported set instead.
+		throw new Error(
+			`Unknown export format '${options.format}'. Supported: ${Object.keys(formatMap).join(", ")}`,
+		);
+	}
 	const safeOutputPath = escapePythonString(options.outputPath);
 	// Export the CURRENT working model. Each script runs in a fresh interpreter, so
 	// we must ReadVSPFile the session model first — otherwise ExportFile writes an

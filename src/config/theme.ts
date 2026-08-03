@@ -200,16 +200,23 @@ export function getTheme(): Theme {
  * Initialize theme with auto-detection
  * Should be called once at app startup
  */
-export async function initializeTheme(mode: ThemeMode = "auto"): Promise<Theme> {
+export async function initializeTheme(
+	mode: ThemeMode = "auto",
+	customPalette?: Partial<ThemePalette>,
+): Promise<Theme> {
 	if (mode === "auto") {
 		_detectedMode = await detectTerminalBackground();
 	} else {
 		_detectedMode = mode;
 	}
 
+	// Overlay the config's [theme.palette] onto the resolved base palette — it was
+	// parsed from config.toml but previously never applied (name "custom" just fell
+	// back to auto-detection with the stock dark/light palette).
+	const base = _detectedMode === "light" ? lightPalette : darkPalette;
 	_currentTheme = {
 		mode: _detectedMode,
-		palette: _detectedMode === "light" ? lightPalette : darkPalette,
+		palette: customPalette ? { ...base, ...customPalette } : base,
 	};
 
 	return _currentTheme;

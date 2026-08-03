@@ -141,6 +141,14 @@ export function useSearch<T extends object>(
 		debouncedSetQuery.cancel();
 	};
 
+	// Immediately apply the pending query, skipping the debounce. Call this on Enter so a
+	// fast type-then-Enter selects from the CURRENT query's results rather than the stale
+	// (pre-debounce) list.
+	const flush = () => {
+		debouncedSetQuery.cancel();
+		setDebouncedQuery(query());
+	};
+
 	// Check if currently searching (uses immediate query for responsive UI)
 	const isSearching = () => query().length > 0;
 
@@ -150,6 +158,7 @@ export function useSearch<T extends object>(
 		results,
 		filtered,
 		clear,
+		flush,
 		isSearching,
 	};
 }

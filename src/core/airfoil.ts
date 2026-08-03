@@ -147,6 +147,18 @@ export function coordinatesToKulfan(
 		}
 	}
 
+	// TE thickness (the TE upper/lower gap), computed BEFORE the fit. Reconstruction is
+	// y = C(x)·S(x) + x·(TE/2), so each surface's raw magnitude already carries x·(TE/2).
+	// The fit must remove that before recovering S — otherwise cstY() re-adds it and the
+	// TE term is double-counted (~0.06% chord at mid-chord). Clamp here so the value used
+	// in the fit matches the one stored/reconstructed.
+	let teThickness = 0.0025;
+	if (x.length > 2) {
+		teThickness = Math.abs(y[0] - y[y.length - 1]);
+	}
+	teThickness = Math.max(0, Math.min(0.01, teThickness));
+	const teHalf = teThickness / 2;
+
 	// Fit weights using simple approach: sample at Bernstein polynomial locations
 	// and solve for weights that best match y/classFunction
 	const fitWeights = (
@@ -178,10 +190,11 @@ export function coordinatesToKulfan(
 			const xi = xArr[closestIdx];
 			const yi = yArr[closestIdx];
 
-			// y = C(x) * S(x), so S(x) ≈ y / C(x)
+			// Reconstruction is y = C(x)·S(x) + x·(TE/2); recover S from the surface with
+			// the linear TE term removed FIRST, else it's double-counted on rebuild.
 			const classVal = classFunction(xi);
 			if (classVal > 0.01) {
-				const shapeVal = (isUpper ? yi : yi) / classVal;
+				const shapeVal = (yi - xi * teHalf) / classVal;
 				// Bernstein weights are roughly S(x) values at sample points
 				weights.push(Math.max(0, Math.min(0.5, shapeVal)));
 			} else {
@@ -195,14 +208,6 @@ export function coordinatesToKulfan(
 	const upperWeights = fitWeights(upperX, upperY, true);
 	const lowerWeights = fitWeights(lowerX, lowerY, false);
 
-	// Estimate TE thickness
-	let teThickness = 0.0025;
-	if (x.length > 2) {
-		const teUpperY = y[0];
-		const teLowerY = y[y.length - 1];
-		teThickness = Math.abs(teUpperY - teLowerY);
-	}
-
 	// Leading edge weight (related to LE radius)
 	const leWeight = (upperWeights[0] + lowerWeights[0]) / 2;
 
@@ -210,7 +215,7 @@ export function coordinatesToKulfan(
 		upper_weights: upperWeights,
 		lower_weights: lowerWeights,
 		leading_edge_weight: leWeight,
-		TE_thickness: Math.max(0, Math.min(0.01, teThickness)),
+		TE_thickness: teThickness,
 	};
 }
 

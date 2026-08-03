@@ -23,7 +23,10 @@ export type AirfoilCategory =
 	| "propeller"
 	| "transonic"
 	| "supercritical"
-	| "historic";
+	| "historic"
+	// User-saved airfoils (Design tab / library) are stored under this category; it must
+	// be part of the union so the browser can list and filter them.
+	| "custom";
 
 export interface SeedAirfoil {
 	id: string;

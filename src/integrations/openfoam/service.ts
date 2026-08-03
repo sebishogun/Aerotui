@@ -13,7 +13,14 @@
  * airfoils (coords → OBJ → mesh) are Phase 2.
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { AeroResult, Airfoil, Polar } from "../../core/types";
@@ -386,6 +393,24 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 	// getDataDir honors AEROTUI_HOME — the old homedir() join let isolated e2e
 	// CFD runs write into the user's real data dir (the session-bug family).
 	const caseDir = opts.caseDir ?? join(getDataDir(), "openfoam", "run");
+	// The run wipes caseDir with `rm -rf` before copying the tutorial in. That's fine for
+	// the app-managed default, but a CALLER-supplied caseDir must not clobber arbitrary
+	// data — only proceed if it's empty or already an OpenFOAM case (has a `system` dir).
+	if (opts.caseDir && existsSync(opts.caseDir)) {
+		const entries = readdirSync(opts.caseDir);
+		const isCaseOrEmpty =
+			entries.length === 0 ||
+			entries.includes("system") ||
+			entries.some((e) => e.endsWith(".foam"));
+		if (!isCaseOrEmpty) {
+			return Promise.reject(
+				new Error(
+					`Refusing to overwrite '${opts.caseDir}' — it is not empty and not an OpenFOAM case; ` +
+						`rm -rf would destroy it. Point --case-dir at an empty directory (or omit it).`,
+				),
+			);
+		}
+	}
 	const tutorial = join(status.tutorialsDir, "fluid", "aerofoilNACA0012Steady");
 	const geometry = join(status.tutorialsDir, "resources", "geometry", "NACA0012.obj.gz");
 
