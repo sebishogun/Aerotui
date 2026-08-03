@@ -1167,7 +1167,7 @@ RMS Error: ${result.rmsError.toFixed(6)}
 
 New Airfoil: ${result.airfoil.name}
   Points: ${result.airfoil.coordinates?.x.length || 0}
-
+${result.note ? `\n⚠ ${result.note}\n` : ""}
 Use --json for full coordinate output.
 `);
 		}

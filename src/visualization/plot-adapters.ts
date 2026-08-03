@@ -159,9 +159,13 @@ export function sweepSpecs(polars: Polar[], variable: "re" | "mach"): PlotSpec[]
 /** All polar views available for a set of polars. */
 export function polarSpecs(polars: Polar[]): PlotSpec[] {
 	if (!polars.length) return [];
-	// Re/Mach sweeps plot against the swept variable, not alpha.
+	// Re/Mach sweeps plot against the swept variable, not alpha — but ONLY when every
+	// polar is the same sweep type. A mixed sweep+alpha comparison forced onto one swept
+	// axis rendered degenerate (a vertical line / single point), so fall back to alpha.
 	const sv = polars[0].sweepVar;
-	if (sv === "re" || sv === "mach") return sweepSpecs(polars, sv);
+	if ((sv === "re" || sv === "mach") && polars.every((p) => p.sweepVar === sv)) {
+		return sweepSpecs(polars, sv);
+	}
 	const specs = [
 		clAlphaSpec(polars),
 		dragPolarSpec(polars),

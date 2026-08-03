@@ -36,6 +36,21 @@ import {
 import { parseAnalysisOutput, parseHingeMomentOutput, parseInviscidOutput, parsePolarOutput } from "./parsers";
 export { parseHingeMomentOutput } from "./parsers";
 
+// Monotonic suffix so temp files don't collide when several wrappers spawn in the SAME
+// millisecond — the worker pool starts all workers in one tick, so `Date.now()` alone
+// produced identical names (one worker read/wrote another's file).
+let xfoilTmpSeq = 0;
+const uniqueTmp = (prefix: string, ext: string): string =>
+	join(tmpdir(), `${prefix}_${process.pid}_${Date.now()}_${xfoilTmpSeq++}.${ext}`);
+
+// Stock XFOIL's MDES/QDES specify the target Qspec through the GUI cursor (MODI/MARK),
+// which can't be driven from a headless stdin stream — so the target Cp never reaches the
+// solver and it only smooths the airfoil toward its own baseline distribution. Surfaced on
+// every inverse-design result so the output isn't misread as a true target match.
+const HEADLESS_INVERSE_NOTE =
+	"Headless XFOIL can't set an arbitrary target Qspec (that's a GUI-cursor operation), " +
+	"so this is a Qspec-smoothing refinement of the baseline, NOT a match to the target Cp.";
+
 
 // =============================================================================
 // Types
@@ -301,7 +316,10 @@ export class XfoilWrapper {
 
 				// Not converged, continue to next retry
 			} catch (error) {
-				// Execution error, continue to next retry
+				// Execution error, continue to next retry. (Spawn errors are deliberately
+				// retried too — a transient failure often recovers on the next attempt; a
+				// permanently-dead binary falls through to the non-converged result, which
+				// the router turns into a NeuralFoil/analytical fallback.)
 			}
 		}
 
@@ -401,6 +419,10 @@ export class XfoilWrapper {
 			// (measured: ag19 α≈9°, vacc 0.01 — 860 s and still computing).
 			const output = await this.execute(commands, {
 				timeoutMs: Math.min(this.polarTimeout(nPoints), 60_000 + 8_000 * nPoints),
+				// Arm the inactivity watchdog — no caller passed inactivityMs, so it never
+				// fired. A healthy sweep prints iteration output continuously; 90s of
+				// silence means a poison point stalled the BL march (bail early).
+				inactivityMs: 90_000,
 				onChunk: (acc) => {
 					// PACC prints this line once per stored (converged) point.
 					const done = (acc.match(/Point added to stored polar/g) ?? []).length;
@@ -494,7 +516,9 @@ export class XfoilWrapper {
 		const nPoints =
 			Math.ceil(Math.abs(clRange.end - clRange.start) / Math.abs(clRange.step)) + 1;
 		const output = await this.execute(commands, {
-			timeoutMs: this.polarTimeout(nPoints),
+			// Cap the budget like the alpha sweep — a single poison CL point could
+			// otherwise burn the full polarTimeout (~28 min for a long sweep).
+			timeoutMs: Math.min(this.polarTimeout(nPoints), 60_000 + 8_000 * nPoints),
 		});
 		return parsePolarOutput(output, Re, options);
 	}
@@ -577,7 +601,7 @@ export class XfoilWrapper {
 				cmds.push(`LOAD ${airfoil}`);
 			}
 		} else {
-			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}.dat`);
+			const tempFile = uniqueTmp("xfoil_airfoil", "dat");
 			Bun.write(tempFile, exportAirfoilDat(airfoil));
 			cmds.push(`LOAD ${tempFile}`);
 		}
@@ -613,7 +637,7 @@ export class XfoilWrapper {
 		Re: number,
 		options: Partial<XfoilFlowConditions> = {},
 	): Promise<CpDistribution> {
-		const cpFile = join(tmpdir(), `xfoil_cp_${Date.now()}.txt`);
+		const cpFile = uniqueTmp("xfoil_cp", "txt");
 		const commands = this.buildCpCommands(airfoil, alpha, Re, options, cpFile);
 		await this.execute(commands);
 		const cp = await this.parseCpFile(cpFile, alpha, Re);
@@ -635,7 +659,7 @@ export class XfoilWrapper {
 		Re: number,
 		options: Partial<XfoilFlowConditions> = {},
 	): Promise<BoundaryLayerData> {
-		const dumpFile = join(tmpdir(), `xfoil_bl_${Date.now()}.txt`);
+		const dumpFile = uniqueTmp("xfoil_bl", "txt");
 		const commands = this.buildDumpCommands(
 			airfoil,
 			alpha,
@@ -1055,7 +1079,7 @@ export class XfoilWrapper {
 							coordinates: chordDistPanelNodes(airfoil.coordinates, panelParams, chordSegments!),
 						}
 					: airfoil;
-			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}_${cmds.length}.dat`);
+			const tempFile = uniqueTmp("xfoil_airfoil", "dat");
 			Bun.write(tempFile, exportAirfoilDat(geom));
 			cmds.push(`LOAD ${tempFile}`);
 		}
@@ -1092,7 +1116,7 @@ export class XfoilWrapper {
 		Re: number,
 		options: MdesOptions = {},
 	): Promise<InverseDesignResult> {
-		const outputFile = join(tmpdir(), `xfoil_mdes_${Date.now()}.dat`);
+		const outputFile = uniqueTmp("xfoil_mdes", "dat");
 		const commands = this.buildMdesCommands(
 			airfoil,
 			targetCp,
@@ -1131,6 +1155,7 @@ export class XfoilWrapper {
 			iterations: options.filterPasses ?? 3,
 			rmsError,
 			mode: "mdes",
+			note: HEADLESS_INVERSE_NOTE,
 		};
 	}
 
@@ -1155,7 +1180,7 @@ export class XfoilWrapper {
 			throw new Error("QDES requires at least one segment to modify");
 		}
 
-		const outputFile = join(tmpdir(), `xfoil_qdes_${Date.now()}.dat`);
+		const outputFile = uniqueTmp("xfoil_qdes", "dat");
 		const commands = this.buildQdesCommands(
 			airfoil,
 			targetCp,
@@ -1194,6 +1219,7 @@ export class XfoilWrapper {
 			iterations: options.iterations ?? 2,
 			rmsError,
 			mode: "qdes",
+			note: HEADLESS_INVERSE_NOTE,
 		};
 	}
 
@@ -1217,7 +1243,7 @@ export class XfoilWrapper {
 				cmds.push(`LOAD ${airfoil}`);
 			}
 		} else {
-			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}.dat`);
+			const tempFile = uniqueTmp("xfoil_airfoil", "dat");
 			Bun.write(tempFile, exportAirfoilDat(airfoil));
 			cmds.push(`LOAD ${tempFile}`);
 		}
@@ -1278,7 +1304,7 @@ export class XfoilWrapper {
 				cmds.push(`LOAD ${airfoil}`);
 			}
 		} else {
-			const tempFile = join(tmpdir(), `xfoil_airfoil_${Date.now()}.dat`);
+			const tempFile = uniqueTmp("xfoil_airfoil", "dat");
 			Bun.write(tempFile, exportAirfoilDat(airfoil));
 			cmds.push(`LOAD ${tempFile}`);
 		}

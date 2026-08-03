@@ -351,8 +351,9 @@ export const MCP_TOOLS: MCPToolDefinition[] = [
 			{
 				name: "type",
 				type: "string",
-				description: "Demo type: glider, cessna, uav, airliner, or flyingwing",
+				description: "Demo type",
 				required: true,
+				enum: ["glider", "cessna", "uav", "airliner", "flyingwing"],
 			},
 		],
 		returns: "The created model's name + its geometries",

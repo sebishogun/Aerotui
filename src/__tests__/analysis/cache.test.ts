@@ -7,6 +7,7 @@
 import { describe, test, expect, beforeEach } from "bun:test";
 import { getAnalysisCache, AnalysisCache, clearAnalysisCache, type AnalysisCacheKey } from "../../analysis/cache";
 import { generateMockAeroResult } from "../utils/test-helpers";
+import { DEFAULT_PANEL_PARAMETERS } from "../../core/types";
 
 // =============================================================================
 // Cache Operations Tests
@@ -445,5 +446,68 @@ describe("Cache Pruning", () => {
 		const prunedCount = cache.prune();
 
 		expect(prunedCount).toBe(1);
+	});
+});
+
+// =============================================================================
+// Key differentiation (P6-5): "auto" must key on the resolved autoEngine, and
+// paneling (PPAR) must key the cache — else a config switch returns a stale hit.
+// =============================================================================
+
+describe("Cache key differentiation", () => {
+	let cache: AnalysisCache;
+	beforeEach(() => {
+		cache = new AnalysisCache(100, 60000);
+	});
+
+	const base: AnalysisCacheKey = {
+		airfoilId: "naca2412",
+		alpha: 5,
+		Re: 1_000_000,
+		Mach: 0,
+		engine: "auto",
+	};
+
+	test("auto→neuralfoil and auto→xfoil do NOT collide", () => {
+		cache.set({ ...base, autoEngine: "neuralfoil" }, generateMockAeroResult(1));
+		cache.set({ ...base, autoEngine: "xfoil" }, generateMockAeroResult(2));
+		expect(cache.get({ ...base, autoEngine: "neuralfoil" })?.CL).toBe(
+			generateMockAeroResult(1).CL,
+		);
+		// The xfoil entry must be its own, not the neuralfoil one.
+		expect(cache.get({ ...base, autoEngine: "xfoil" })?.CL).toBe(
+			generateMockAeroResult(2).CL,
+		);
+		expect(cache.get({ ...base, autoEngine: "xfoil" })?.CL).not.toBe(
+			cache.get({ ...base, autoEngine: "neuralfoil" })?.CL,
+		);
+	});
+
+	test("different panelParams do NOT collide", () => {
+		const k: AnalysisCacheKey = { ...base, engine: "xfoil" };
+		const pp = (numPanels: number) => ({ ...DEFAULT_PANEL_PARAMETERS, numPanels });
+		cache.set({ ...k, panelParams: pp(160) }, generateMockAeroResult(1));
+		cache.set({ ...k, panelParams: pp(280) }, generateMockAeroResult(2));
+		expect(cache.get({ ...k, panelParams: pp(160) })?.CL).not.toBe(
+			cache.get({ ...k, panelParams: pp(280) })?.CL,
+		);
+	});
+
+	test("LRU: get() refreshes recency so the touched entry survives eviction", () => {
+		const small = new AnalysisCache(2, 60000);
+		const k = (id: string): AnalysisCacheKey => ({
+			airfoilId: id,
+			alpha: 0,
+			Re: 1e6,
+			Mach: 0,
+			engine: "xfoil",
+		});
+		small.set(k("a"), generateMockAeroResult(1));
+		small.set(k("b"), generateMockAeroResult(2));
+		// Touch "a" so it becomes most-recently-used, then insert "c" (evicts LRU = "b").
+		expect(small.get(k("a"))).toBeDefined();
+		small.set(k("c"), generateMockAeroResult(3));
+		expect(small.get(k("a"))).toBeDefined(); // survived (was refreshed)
+		expect(small.get(k("b"))).toBeUndefined(); // evicted as least-recently-used
 	});
 });

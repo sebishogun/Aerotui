@@ -701,6 +701,9 @@ function DesignToolsPanel(props: {
 					<text fg="#888888">
 						RMS: {props.inverseResult?.rmsError.toFixed(5)}
 					</text>
+					<Show when={props.inverseResult?.note}>
+						<text fg="#ffaa00">⚠ {props.inverseResult?.note}</text>
+					</Show>
 				</Show>
 
 				<box height={1} />

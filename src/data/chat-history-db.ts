@@ -131,6 +131,10 @@ export class ChatHistoryDB {
 		this.db.run("PRAGMA journal_mode = WAL");
 
 		this.initSchema();
+		// Each launch used to leave an empty session behind, growing the DB unbounded.
+		// Clean up message-less sessions from prior launches on startup (currentSessionId
+		// isn't set yet here, so this only touches old empties, not the live one).
+		this.pruneEmptySessions();
 	}
 
 	private initSchema(): void {
@@ -249,6 +253,22 @@ export class ChatHistoryDB {
 	deleteSession(sessionId: number): boolean {
 		const result = this.db.prepare("DELETE FROM chat_sessions WHERE id = ?").run(sessionId);
 		return result.changes > 0;
+	}
+
+	/**
+	 * Delete sessions that have no messages (except the current one). Called on startup
+	 * to clean up the empty session each prior launch left behind.
+	 */
+	pruneEmptySessions(): number {
+		const keep = this.currentSessionId ?? -1;
+		const result = this.db
+			.prepare(
+				`DELETE FROM chat_sessions
+				 WHERE id != ?
+				   AND id NOT IN (SELECT DISTINCT session_id FROM chat_messages)`,
+			)
+			.run(keep);
+		return result.changes;
 	}
 
 	/**

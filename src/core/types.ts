@@ -992,6 +992,9 @@ export interface InverseDesignResult {
 	rmsError: number;
 	/** Design mode used */
 	mode: "mdes" | "qdes";
+	/** Human-readable caveat about what the run actually did (e.g. the headless-XFOIL
+	 * smoothing limitation) — surfaced in the TUI/CLI/MCP so results aren't misread. */
+	note?: string;
 }
 
 // =============================================================================
