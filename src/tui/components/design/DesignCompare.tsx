@@ -26,7 +26,7 @@ import { compareRows, geometrySummary } from "../../design-compare-core";
 import { useGuardedKeyboard } from "../../hooks/useGuardedKeyboard";
 import {
 	closeDesignCompare,
-	selectAirfoil,
+	requestDesignRestore,
 	setActiveTab,
 	setStatusMessage,
 	state,
@@ -123,7 +123,11 @@ export function DesignCompare() {
 				const af = restoreSnapshot(snap.id);
 				if (af) {
 					setDesignLineageHead(snap.id);
-					selectAirfoil(af);
+					// Route through the SAME channel the SnapshotGallery uses so the Design
+					// tab makes the restored geometry the working (modified) airfoil and
+					// clears its analysis. `selectAirfoil` only swapped the base, leaving a
+					// STALE modifiedAirfoil/sliders that a later `s`/analyze then used.
+					requestDesignRestore(af);
 					closeDesignCompare();
 					setActiveTab("design");
 					setStatusMessage(`Restored ${snap.name} (${snap.id})`);

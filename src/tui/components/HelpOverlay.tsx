@@ -30,7 +30,6 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "l / right", description: "Focus right panel" },
 			{ key: "g", description: "Go to top" },
 			{ key: "G", description: "Go to bottom" },
-			{ key: "Shift+j/k", description: "Fast scroll" },
 			{ key: "i", description: "Panel guide — what this tab is + how to use it" },
 			{ key: "?", description: "This help (keybindings)" },
 		],
@@ -157,7 +156,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 	{
 		title: "Design Tab (geometry + inverse)",
 		bindings: [
-			{ key: "m", description: "Cycle GDES modification mode (TFAC/TSET/flap…)" },
+			{ key: "m", description: "Toggle MDES / QDES (in inverse-design mode)" },
 			{ key: "i", description: "Inverse design mode (MDES / QDES)" },
 			{ key: "h/l", description: "Adjust slider / Cp scale" },
 			{ key: "j/k", description: "Select slider / adjust design alpha" },

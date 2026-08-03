@@ -104,6 +104,7 @@ import {
 	setViscousMode,
 	isPanelEngaged,
 	state,
+	batchState,
 	toggleHelp,
 	toggleGuide,
 	openLearn,
@@ -1692,8 +1693,15 @@ export function App() {
 				// Gated to those tabs like Shift+C/O — the same key elsewhere
 				// belongs to that tab (e.g. VSP structures uses p for spars).
 				if (state.activeTab !== "airfoils" && state.activeTab !== "analysis") break;
-				if (state.activeTab === "airfoils" && isPanelEngaged("browser")) {
-					// Let AirfoilBrowser handle batch analysis
+				// Only defer to AirfoilBrowser when it will ACTUALLY act — its Shift+P is a
+				// batch-run, live only in batch mode. Deferring whenever the browser was
+				// merely engaged made Shift+P a dead key (nothing opened) in the common
+				// non-batch case, e.g. the tutorial's own state.
+				if (
+					state.activeTab === "airfoils" &&
+					isPanelEngaged("browser") &&
+					batchState.batchMode
+				) {
 					break;
 				}
 				if (key.shift && state.selectedAirfoil) {
