@@ -10,6 +10,9 @@
  * (right +), z = up.
  */
 
+import { createAirfoil, kulfanToCoordinates } from "../../core/airfoil";
+import { extractThicknessCamber } from "../../core/geometry";
+import type { AirfoilCoordinates } from "../../core/types";
 import type { Triangle, Vec3 } from "../../visualization/stl-wireframe";
 
 /** A wing cross-section station (root → tip order). */
@@ -132,4 +135,94 @@ export function loftedWingToTriangles(w: WingDefinition): Triangle[] {
 		return tris;
 	};
 	return [...half(1), ...half(-1)];
+}
+
+// =============================================================================
+// Real-airfoil lofting — the preview shows the ACTUAL sections + their blend
+// =============================================================================
+
+// Contours are keyed by airfoil name and never change, so resolve + resample once.
+// The WingDesigner re-lofts on every keystroke; without this the DB lookup + the
+// 101-point interpolation would run per station per frame.
+const contourCache = new Map<string, ReadonlyArray<readonly [number, number]>>();
+
+/**
+ * A station's airfoil as a closed contour of (x/c, y/c) points — upper surface
+ * TE→LE, then lower LE→TE, cosine-spaced (dense at the leading edge). ALWAYS the
+ * same point count and order regardless of which airfoil it is, so two consecutive
+ * stations — even with DIFFERENT airfoils — loft point-to-corresponding-point.
+ * An unknown / mid-typing name falls back to NACA 0012 so the preview never breaks.
+ */
+export function stationAirfoilContour(
+	name: string,
+	m = 26,
+): ReadonlyArray<readonly [number, number]> {
+	const key = `${name}|${m}`;
+	const cached = contourCache.get(key);
+	if (cached) return cached;
+
+	let coords: AirfoilCoordinates | null = null;
+	try {
+		const af = createAirfoil(name);
+		coords = af.coordinates ?? (af.kulfan ? kulfanToCoordinates(af.kulfan) : null);
+	} catch {
+		coords = null;
+	}
+	// NACA 0012 always resolves (pure generator), so the contour is never empty.
+	if (!coords || coords.x.length < 4) coords = createAirfoil("NACA 0012").coordinates ?? null;
+
+	const contour: Array<readonly [number, number]> = [];
+	if (coords && coords.x.length >= 4) {
+		const tc = extractThicknessCamber(coords);
+		const n = tc.x.length;
+		const sample = (xc: number, surf: number[]): readonly [number, number] => {
+			const idx = Math.max(0, Math.min(n - 1, Math.round(xc * (n - 1))));
+			return [tc.x[idx], surf[idx]];
+		};
+		// cosine spacing packs points toward x/c = 0 and 1 (LE + TE curvature).
+		const cos = (k: number): number => 0.5 * (1 - Math.cos((Math.PI * k) / (m - 1)));
+		for (let k = 0; k < m; k++) contour.push(sample(1 - cos(k), tc.upper)); // upper TE→LE
+		for (let k = 1; k < m; k++) contour.push(sample(cos(k), tc.lower)); // lower LE→TE
+	}
+	contourCache.set(key, contour);
+	return contour;
+}
+
+/**
+ * Loft the REAL airfoil sections between the stations (root→tip), both half-spans,
+ * so the 3D preview shows the actual profiles and how they blend between stations —
+ * not the coarse thickness box {@link loftedWingToTriangles} draws. The airfoil sits
+ * in the chordwise-x / thickness-z plane; span runs along y. Falls back to the box
+ * if a contour can't be built.
+ */
+export function loftedWingSectionsToTriangles(w: WingDefinition, m = 26): Triangle[] {
+	const frames = stationFrames(w);
+	if (frames.length < 2) return loftedWingToTriangles(w);
+	const contours = w.stations.map((s) => stationAirfoilContour(s.airfoil, m));
+	const P = contours[0]?.length ?? 0;
+	// Every contour is the same length by construction; bail to the box otherwise.
+	if (P < 3 || contours.some((c) => c.length !== P)) return loftedWingToTriangles(w);
+
+	const pt = (i: number, p: number, side: 1 | -1): Vec3 => {
+		const f = frames[i];
+		const [xc, yc] = contours[i][p];
+		return [f.xLE + xc * f.chord, side * f.y, f.z + yc * f.chord];
+	};
+	const tris: Triangle[] = [];
+	const half = (side: 1 | -1): void => {
+		for (let i = 0; i < frames.length - 1; i++) {
+			for (let p = 0; p < P - 1; p++) {
+				const a0 = pt(i, p, side);
+				const a1 = pt(i, p + 1, side);
+				const b0 = pt(i + 1, p, side);
+				const b1 = pt(i + 1, p + 1, side);
+				// Winding flips with the half so both skins' normals face outward (shading).
+				if (side === 1) tris.push([a0, a1, b1], [a0, b1, b0]);
+				else tris.push([a0, b1, a1], [a0, b0, b1]);
+			}
+		}
+	};
+	half(1);
+	half(-1);
+	return tris;
 }

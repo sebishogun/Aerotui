@@ -11,13 +11,17 @@
  * a/x add/remove a section, Enter/b builds, Esc closes.
  */
 import { TextAttributes } from "@opentui/core";
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createMemo, createResource, createSignal } from "solid-js";
+import { createAirfoil } from "../../core/airfoil";
+import { ensureDatabaseInitialized, getAirfoilDatabase } from "../../data/airfoil-database";
 import { computeBounds } from "../../visualization/gpu-renderer";
 import { orientSpanHorizontal, trianglesToPositions } from "../../visualization/fea-preview";
 import { buildFeaGrid } from "../../visualization/scene-grid";
 import {
 	type WingDefinition,
-	loftedWingToTriangles,
+	loftedWingSectionsToTriangles,
+	stationAirfoilContour,
+	stationFrames,
 	validateWing,
 	wingPlanform,
 } from "../../integrations/openvsp/wing-builder";
@@ -64,6 +68,29 @@ export function WingDesigner(props: {
 	const [pitch] = createSignal(0.5);
 	const [layoutTick, setLayoutTick] = createSignal(0);
 
+	// --- inline airfoil type-in (an alternative to h/l cycling or the full picker) ---
+	const [typing, setTyping] = createSignal(false);
+	const [typeBuf, setTypeBuf] = createSignal("");
+	const [allNames] = createResource(async () => {
+		await ensureDatabaseInitialized();
+		return getAirfoilDatabase().map((e) => e.name);
+	});
+	// Top matches for the current buffer — exact/prefix first, then substring.
+	const suggestions = createMemo<string[]>(() => {
+		const q = typeBuf().trim().toLowerCase();
+		if (!q) return [];
+		const names = allNames() ?? [];
+		return names
+			.map((n) => {
+				const l = n.toLowerCase();
+				return { n, s: l === q ? 0 : l.startsWith(q) ? 1 : l.includes(q) ? 2 : 3 };
+			})
+			.filter((x) => x.s < 3)
+			.sort((a, b) => a.s - b.s)
+			.slice(0, 5)
+			.map((x) => x.n);
+	});
+
 	const rowCount = () => sections().length + 1;
 	// Field lists per row kind.
 	const fieldsFor = (row: number): string[] =>
@@ -80,10 +107,38 @@ export function WingDesigner(props: {
 	const plan = createMemo(() => wingPlanform(def()));
 
 	// --- live shaded loft preview ---
-	const positions = createMemo(() => orientSpanHorizontal(trianglesToPositions(loftedWingToTriangles(def()))));
+	const positions = createMemo(() => orientSpanHorizontal(trianglesToPositions(loftedWingSectionsToTriangles(def()))));
 	const bounds = createMemo(() => (positions().length ? computeBounds(positions()) : null));
 	const layers = (): SceneLayer[] =>
 		positions().length ? [{ mesh: { positions: positions() }, color: [0.62, 0.66, 0.72], shade: true }] : [];
+	// Outline the SELECTED station's airfoil on the model (bright amber, both
+	// half-spans) so you see WHICH section you're editing and where along the span
+	// the profile sits — "where it changes" made visible on the 3D model.
+	const selectedOutline = createMemo((): LineLayer[] => {
+		const d = def();
+		const frames = stationFrames(d);
+		const i = Math.min(sel(), frames.length - 1);
+		const f = frames[i];
+		const contour = stationAirfoilContour(d.stations[i]?.airfoil ?? "NACA 0012");
+		if (!f || contour.length < 3) return [];
+		const P = contour.length;
+		// A HALO: the section outline with thickness scaled out so the ring floats
+		// just outside the opaque skin (pokes above + below) — otherwise it's buried
+		// in the surface and invisible. Reads from the top-down default view AND edge-on.
+		const HALO = 1.6;
+		const seg: number[] = [];
+		for (const side of [1, -1] as const) {
+			for (let p = 0; p < P; p++) {
+				const [xa, ya] = contour[p];
+				const [xb, yb] = contour[(p + 1) % P];
+				seg.push(
+					f.xLE + xa * f.chord, side * f.y, f.z + ya * f.chord * HALO,
+					f.xLE + xb * f.chord, side * f.y, f.z + yb * f.chord * HALO,
+				);
+			}
+		}
+		return [{ positions: orientSpanHorizontal(new Float32Array(seg)), color: [1.0, 0.82, 0.1] }];
+	});
 	const gridLines = createMemo((): LineLayer[] => {
 		const b = bounds();
 		if (!b) return [];
@@ -93,6 +148,7 @@ export function WingDesigner(props: {
 			{ positions: g.axisX, color: [0.9, 0.35, 0.35] },
 			{ positions: g.axisY, color: [0.35, 0.9, 0.45] },
 			{ positions: g.axisZ, color: [0.4, 0.55, 1.0] },
+			...selectedOutline(),
 		];
 	});
 
@@ -135,14 +191,41 @@ export function WingDesigner(props: {
 	};
 
 	const onAirfoilField = () => fieldsFor(sel())[field()] === "airfoil";
+	const currentAirfoilName = (): string =>
+		sel() === 0 ? rootAirfoil() : (sections()[sel() - 1]?.airfoil ?? "");
+	const setAirfoilForSelected = (nm: string): void => {
+		if (sel() === 0) return void setRootAirfoil(nm);
+		const i = sel() - 1;
+		setSections((arr) => arr.map((s, k) => (k === i ? { ...s, airfoil: nm } : s)));
+	};
 	const openPicker = (): void => {
-		if (sel() === 0) {
-			requestAirfoilPick(rootAirfoil(), (nm) => setRootAirfoil(nm));
+		requestAirfoilPick(currentAirfoilName(), (nm) => setAirfoilForSelected(nm));
+	};
+
+	// Inline type-in: start empty, commit the exact name if it resolves (NACA / a
+	// classic / a catalogue id), else the top search suggestion; Esc cancels.
+	const startTyping = (): void => {
+		setTypeBuf("");
+		setMsg("");
+		setTyping(true);
+	};
+	const commitTyping = (): void => {
+		const raw = typeBuf().trim();
+		let resolved: string | null = null;
+		if (raw) {
+			try {
+				createAirfoil(raw);
+				resolved = raw;
+			} catch {
+				resolved = suggestions()[0] ?? null;
+			}
+		}
+		if (resolved) {
+			setAirfoilForSelected(resolved);
+			setTyping(false);
+			setMsg("");
 		} else {
-			const i = sel() - 1;
-			requestAirfoilPick(sections()[i]?.airfoil ?? "", (nm) =>
-				setSections((arr) => arr.map((s, k) => (k === i ? { ...s, airfoil: nm } : s))),
-			);
+			setMsg(`No airfoil matches "${raw}"`);
 		}
 	};
 
@@ -162,7 +245,20 @@ export function WingDesigner(props: {
 
 	useGuardedKeyboard("wing-designer", (key) => {
 		if (building()) return;
+		// While typing an airfoil name, keystrokes build the buffer — nav is off until
+		// Enter (commit the exact name or the top suggestion) or Esc (cancel).
+		if (typing()) {
+			if (key.name === "escape") return void setTyping(false);
+			if (key.name === "return") return void commitTyping();
+			if (key.name === "backspace") return void setTypeBuf((b) => b.slice(0, -1));
+			const ch = key.sequence;
+			if (ch && ch.length === 1 && !key.ctrl && !key.meta && ch >= " ")
+				return void setTypeBuf((b) => b + ch);
+			return;
+		}
 		if (key.name === "escape" || key.name === "q") return closeWingDesigner();
+		// `i` on an airfoil field starts inline type-in.
+		if (key.name === "i" && onAirfoilField()) return startTyping();
 		if (key.name === "j" || key.name === "down") {
 			setSel((s) => Math.min(rowCount() - 1, s + 1));
 			setField(0);
@@ -187,7 +283,7 @@ export function WingDesigner(props: {
 
 	const fieldHint = (): string => {
 		const f = fieldsFor(sel())[field()];
-		if (f === "airfoil") return "h/l cycle · Enter: search all 1,681 airfoils";
+		if (f === "airfoil") return "h/l cycle · i type a name · Enter: search all 1,681";
 		return "h/l: decrease / increase";
 	};
 
@@ -270,7 +366,18 @@ export function WingDesigner(props: {
 							span {plan().span.toFixed(1)} m · area {plan().area.toFixed(1)} m² · MAC {plan().meanChord.toFixed(2)} m
 						</text>
 						<box height={1} />
-						<text fg="#ffcc00">▸ this field: {fieldHint()}</text>
+						<Show
+							when={typing()}
+							fallback={<text fg="#ffcc00">▸ this field: {fieldHint()}</text>}
+						>
+							<box flexDirection="column">
+								<text fg="#00ffaa" attributes={TextAttributes.BOLD}>⌨ type airfoil: {typeBuf() || "_"}▏</text>
+								<text fg="#88ccff">
+									{suggestions().length ? `→ ${suggestions().join("  ·  ")}` : "(keep typing — NACA 2412, e423, clark-y…)"}
+								</text>
+								<text fg="#667">Enter: use {suggestions()[0] ?? (typeBuf().trim() || "typed name")} · Esc cancel</text>
+							</box>
+						</Show>
 						<text fg="#00d0ff" attributes={TextAttributes.BOLD}>b or Enter — build this wing</text>
 						<text fg="#667">build → becomes the working model (survives tab switches; resets on quit).</text>
 						<Show when={msg()}>
