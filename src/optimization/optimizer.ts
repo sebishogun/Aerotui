@@ -5,6 +5,7 @@
 
 import type { Airfoil, AeroResult, Polar } from "../core/types";
 import { analyzeAirfoil, generateAirfoilPolar } from "../analysis";
+import { computeGeometryProperties, setLERadius, setTEGap } from "../core/geometry";
 import {
 	type DesignSpace,
 	type DesignVariable,
@@ -103,6 +104,24 @@ function applyDesignVariables(
 		}
 	}
 
+	// Leading-edge radius (a SCALE of the current radius) and trailing-edge gap —
+	// both were SAMPLED by the GA but never applied. They have real geometry ops,
+	// so apply them here (camber/thickness LOCATION are not applied — they have no
+	// transform, and are removed from the presets' active variables).
+	if (modified.coordinates) {
+		let coords = modified.coordinates;
+		const leScale = variables.leRadius;
+		if (leScale !== undefined && Number.isFinite(leScale) && leScale > 0 && leScale !== 1.0) {
+			const currentR = computeGeometryProperties(coords).leRadius;
+			if (currentR > 0) coords = setLERadius(coords, currentR * leScale);
+		}
+		const teGap = variables.teThickness;
+		if (teGap !== undefined && Number.isFinite(teGap) && teGap > 0) {
+			coords = setTEGap(coords, teGap);
+		}
+		modified.coordinates = coords;
+	}
+
 	return modified;
 }
 
@@ -128,7 +147,10 @@ async function evaluateFitness(
 				const result = await analyzeAirfoil(airfoil, alpha, target.Re);
 				candidate.result = result;
 
-				if (!result || result.CD <= 0) return -1000;
+				// A NaN CD/CL passes `<= 0` (NaN comparisons are false) and then poisons
+				// the whole GA — NaN sorts arbitrarily and blocks every best-update.
+				if (!result || !Number.isFinite(result.CD) || result.CD <= 0 || !Number.isFinite(result.CL))
+					return -1000;
 
 				// Check constraints
 				const penalty = calculateConstraintPenalty(airfoil, result, constraints);
@@ -141,7 +163,8 @@ async function evaluateFitness(
 				const result = await analyzeAirfoil(airfoil, alpha, target.Re);
 				candidate.result = result;
 
-				if (!result || result.CD <= 0) return -1000;
+				if (!result || !Number.isFinite(result.CD) || result.CD <= 0 || !Number.isFinite(result.CL))
+					return -1000;
 
 				const penalty = calculateConstraintPenalty(airfoil, result, constraints);
 
@@ -161,7 +184,10 @@ async function evaluateFitness(
 
 				if (!polar || polar.points.length === 0) return -1000;
 
-				const CLmax = Math.max(...polar.points.map((p) => p.CL));
+				// Only finite CLs — a NaN point makes Math.max NaN and find() miss.
+				const finiteCL = polar.points.filter((p) => Number.isFinite(p.CL));
+				if (finiteCL.length === 0) return -1000;
+				const CLmax = Math.max(...finiteCL.map((p) => p.CL));
 				candidate.result = polar.points.find((p) => p.CL === CLmax) ?? null;
 
 				const penalty = calculateConstraintPenalty(
@@ -236,13 +262,13 @@ function calculateConstraintPenalty(
 		penalty += (thickness - constraints.maxThickness) * 100;
 	}
 
-	// CL constraint
-	if (constraints.minCL && result && result.CL < constraints.minCL) {
+	// CL constraint (`!= null` — a minCL/maxCM of exactly 0 is a valid bound, not "unset").
+	if (constraints.minCL != null && result && result.CL < constraints.minCL) {
 		penalty += (constraints.minCL - result.CL) * 50;
 	}
 
 	// CM constraint
-	if (constraints.maxCM && result && result.CM > constraints.maxCM) {
+	if (constraints.maxCM != null && result && result.CM > constraints.maxCM) {
 		penalty += (result.CM - constraints.maxCM) * 50;
 	}
 

@@ -87,6 +87,20 @@ describe("Cache Operations", () => {
 		expect(smallCache.stats().size).toBeLessThanOrEqual(3);
 	});
 
+	test("maxSize=0 does not infinite-loop on set() (was a hang)", () => {
+		const zeroCache = new AnalysisCache(0, 60000);
+		const key: AnalysisCacheKey = {
+			airfoilId: "x",
+			alpha: 5,
+			Re: 1e6,
+			Mach: 0,
+			engine: "neuralfoil",
+		};
+		// Would spin forever before the fix; must return.
+		zeroCache.set(key, generateMockAeroResult(5));
+		expect(zeroCache.stats().size).toBeLessThanOrEqual(1);
+	});
+
 	test("clear removes all entries", () => {
 		for (let i = 0; i < 5; i++) {
 			const key: AnalysisCacheKey = {

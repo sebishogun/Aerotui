@@ -243,6 +243,24 @@ export const RE_PRESETS = [
 ] as const;
 
 /**
+ * Index of the RE_PRESET nearest a given Reynolds — always in-range (0..N-1), so a
+ * custom/session-restored Re (e.g. 640000) never yields findIndex's -1, which then
+ * indexed RE_PRESETS[-1].value → TypeError in the settings UI.
+ */
+export function closestReIdx(re: number): number {
+	let best = 0;
+	let bestDiff = Number.POSITIVE_INFINITY;
+	for (let i = 0; i < RE_PRESETS.length; i++) {
+		const d = Math.abs(RE_PRESETS[i].value - re);
+		if (d < bestDiff) {
+			bestDiff = d;
+			best = i;
+		}
+	}
+	return best;
+}
+
+/**
  * Analysis settings (user configurable)
  */
 export interface AnalysisSettings {
@@ -358,6 +376,10 @@ export interface AnalysisConfig {
 	Mach?: number;
 	/** Transition N-factor (reaches NeuralFoil's n_crit and XFOIL's VPAR N) */
 	Ncrit?: number;
+	/** Forced upper-surface transition location x/c (0-1; 1 = free) */
+	xtrTop?: number;
+	/** Forced lower-surface transition location x/c (0-1; 1 = free) */
+	xtrBot?: number;
 	/** Maximum iterations (XFOIL) */
 	maxIterations?: number;
 	/** Timeout in milliseconds */

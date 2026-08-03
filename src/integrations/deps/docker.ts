@@ -6,6 +6,9 @@
  */
 
 import { spawn, spawnSync } from "node:child_process";
+
+// Monotonic suffix for unique per-run container names (so a timeout can target one).
+let dockerRunSeq = 0;
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
@@ -192,8 +195,11 @@ export async function runInContainer(
 
 	const { mounts = DEFAULT_MOUNTS, env = {}, workdir, x11 = false, remove = true, timeout = 60000, onOutput } = options;
 
-	// Build docker run command
-	const args: string[] = ["run"];
+	// Build docker run command. Give the container a name so a timeout can force-kill
+	// IT — `proc.kill` alone only signals the `docker run` client (which detaches
+	// without -i), leaving the container solving unmonitored.
+	const containerName = `aerotui-dep-${process.pid}-${dockerRunSeq++}`;
+	const args: string[] = ["run", "--name", containerName];
 
 	if (remove) args.push("--rm");
 
@@ -250,6 +256,12 @@ export async function runInContainer(
 
 		const timeoutId = setTimeout(() => {
 			proc.kill("SIGTERM");
+			// Force-remove the container itself — killing the client isn't enough.
+			try {
+				spawnSync(config.runtime!, ["rm", "-f", containerName], { timeout: 10000 });
+			} catch {
+				/* best-effort container cleanup */
+			}
 			resolve({ success: false, output: stdout, error: "Command timed out" });
 		}, timeout);
 

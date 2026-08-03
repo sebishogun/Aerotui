@@ -267,7 +267,11 @@ export class NeuralFoilSubprocess {
 				clearInterval(checkReady);
 				this.process?.kill();
 				reject(new Error("Python NeuralFoil startup timeout"));
-			}, 3000);
+				// 20s (not 3s): a COLD `import neuralfoil` + its deps routinely takes
+				// >3s, and router.ts latches pythonNeuralFoilAvailable=false for the
+				// whole process on the first failure — so a 3s trip silently degraded
+				// every later analysis to the analytical estimate.
+			}, 20000);
 			checkReady = setInterval(() => {
 				if (this.ready) {
 					clearInterval(checkReady);

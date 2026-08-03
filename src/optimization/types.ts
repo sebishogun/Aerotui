@@ -142,7 +142,7 @@ export const OPTIMIZATION_PRESETS: OptimizationPreset[] = [
 			minThickness: 0.08,
 			maxThickness: 0.15,
 		},
-		activeVariables: ["thicknessScale", "camberScale", "camberLocation"],
+		activeVariables: ["thicknessScale", "camberScale"],
 	},
 	{
 		id: "low-speed-climb",
@@ -157,7 +157,7 @@ export const OPTIMIZATION_PRESETS: OptimizationPreset[] = [
 			minThickness: 0.10,
 			maxCM: -0.05,
 		},
-		activeVariables: ["camberScale", "camberLocation", "leRadius"],
+		activeVariables: ["camberScale", "leRadius"],
 	},
 	{
 		id: "min-drag",
@@ -173,7 +173,7 @@ export const OPTIMIZATION_PRESETS: OptimizationPreset[] = [
 			minThickness: 0.09,
 			maxThickness: 0.12,
 		},
-		activeVariables: ["thicknessScale", "thicknessLocation", "leRadius", "teThickness"],
+		activeVariables: ["thicknessScale", "leRadius", "teThickness"],
 	},
 	{
 		id: "glider",
@@ -189,7 +189,7 @@ export const OPTIMIZATION_PRESETS: OptimizationPreset[] = [
 			minThickness: 0.10,
 			minCL: 0.6,
 		},
-		activeVariables: ["thicknessScale", "camberScale", "camberLocation", "thicknessLocation"],
+		activeVariables: ["thicknessScale", "camberScale"],
 	},
 ];
 

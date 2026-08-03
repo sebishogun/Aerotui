@@ -33,11 +33,14 @@ export function analyzePolar(polar: Polar): PolarCharacteristics {
 		}
 	}
 
-	// Find L/D max
+	// Find L/D max. Skip numerically-degenerate points (CD ≤ 0): an inviscid or
+	// near-zero-lift point can have CD≈0, and an unguarded CL/CD there is +Infinity,
+	// which would always "win" and report the max L/D as Infinity.
 	let LD_max = Number.NEGATIVE_INFINITY;
 	let CL_LDmax = 0;
 	let alpha_LDmax = 0;
 	for (const p of points) {
+		if (!(p.CD > 1e-9)) continue;
 		const LD = p.CL / p.CD;
 		if (LD > LD_max) {
 			LD_max = LD;
@@ -45,6 +48,8 @@ export function analyzePolar(polar: Polar): PolarCharacteristics {
 			alpha_LDmax = p.alpha;
 		}
 	}
+	// No valid (CD>0) point → report 0, not -Infinity.
+	if (!Number.isFinite(LD_max)) LD_max = 0;
 
 	// Find zero-lift angle (linear interpolation)
 	let alpha_0 = 0;
@@ -108,12 +113,15 @@ export function findAlphaForCL(polar: Polar, targetCL: number): number | null {
 	const points = polar.points.filter((p) => !isNaN(p.CL));
 
 	for (let i = 1; i < points.length; i++) {
-		if (
-			(points[i - 1].CL < targetCL && points[i].CL >= targetCL) ||
-			(points[i - 1].CL >= targetCL && points[i].CL < targetCL)
-		) {
-			const t =
-				(targetCL - points[i - 1].CL) / (points[i].CL - points[i - 1].CL);
+		const a = points[i - 1].CL;
+		const b = points[i].CL;
+		// Inclusive bracket in either direction. The old test used a strict `<` on
+		// the left, so a target exactly equal to the FIRST point's CL never matched
+		// (it returned null) while the last point's exact CL did — an off-by-one that
+		// broke CL-targeting at the polar's lower boundary.
+		if (targetCL >= Math.min(a, b) && targetCL <= Math.max(a, b)) {
+			const denom = b - a;
+			const t = denom !== 0 ? (targetCL - a) / denom : 0;
 			return points[i - 1].alpha + t * (points[i].alpha - points[i - 1].alpha);
 		}
 	}

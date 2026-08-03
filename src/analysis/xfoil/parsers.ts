@@ -160,12 +160,16 @@ export function parsePolarOutput(
 		if (points[i].alpha === points[i - 1].alpha) points.splice(i, 1);
 	}
 
-	// Calculate expected points from alpha range if provided
+	// Calculate expected points from alpha range if provided. Guard step > 0 —
+	// a zero/negative step (reachable from the CLI/MCP with --alpha-step 0)
+	// divides to Infinity/NaN and poisons totalPoints.
 	let totalPoints = points.length + failedAlphas.length;
-	if (alphaRange) {
+	if (alphaRange && alphaRange.step > 0) {
 		const expectedCount =
 			Math.floor((alphaRange.end - alphaRange.start) / alphaRange.step) + 1;
-		totalPoints = Math.max(totalPoints, expectedCount);
+		if (Number.isFinite(expectedCount)) {
+			totalPoints = Math.max(totalPoints, expectedCount);
+		}
 	}
 
 	return {

@@ -42,8 +42,17 @@ describe("polarFigureSpecs", () => {
 		expect(specs.map((s) => s.id)).not.toContain("xtr-alpha");
 	});
 
-	test("POLAR_FIGURE_IDS drives the selection", () => {
-		expect(POLAR_FIGURE_IDS).toEqual(["cl-alpha", "drag-polar", "cm-alpha", "ld-alpha"]);
+	test("POLAR_FIGURE_IDS drives the selection (alpha + sweep figures)", () => {
+		expect(POLAR_FIGURE_IDS).toEqual([
+			"cl-alpha",
+			"drag-polar",
+			"cm-alpha",
+			"ld-alpha",
+			"sweep-cl",
+			"sweep-cd",
+			"sweep-ld",
+			"sweep-cm",
+		]);
 	});
 });
 

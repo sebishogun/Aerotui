@@ -221,10 +221,14 @@ export function buildGlyphs(
 	const vel = raw.vectors[field];
 	if (!vel) return null;
 	const density = opts.density ?? 26;
-	const sampler = new VelocitySampler(raw, vel, near, opts.samplerRes ?? 96);
 
 	const w = near.xmax - near.xmin;
 	const h = near.zmax - near.zmin;
+	// A degenerate flow-plane (zero width/height) has no meaningful glyph grid, and
+	// h/w would be Infinity → nz=Infinity → Float32Array(Infinity) RangeError.
+	if (!(w > 1e-9) || !(h > 1e-9)) return null;
+
+	const sampler = new VelocitySampler(raw, vel, near, opts.samplerRes ?? 96);
 	const nx = density;
 	const nz = Math.max(2, Math.round(density * (h / w)));
 	const spacing = w / nx;

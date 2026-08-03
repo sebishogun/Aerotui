@@ -371,10 +371,12 @@ export function computePolarCharacteristics(
 	const CLmax = Math.max(...pts.map((p) => p.CL));
 	const CLmaxPt = pts.find((p) => p.CL === CLmax);
 
-	// L/D max
-	const LDs = pts.map((p) => ({ ld: p.CL / p.CD, p }));
-	const LDmax = Math.max(...LDs.map((d) => d.ld));
-	const LDmaxEntry = LDs.find((d) => d.ld === LDmax);
+	// L/D max. Guard CD≤0 (inviscid / zero-lift): an unguarded CL/CD is +Infinity
+	// there and would report an infinite best L/D.
+	const LDs = pts.map((p) => ({ ld: p.CD > 1e-9 ? p.CL / p.CD : Number.NEGATIVE_INFINITY, p }));
+	const rawLDmax = Math.max(...LDs.map((d) => d.ld));
+	const LDmaxEntry = LDs.find((d) => d.ld === rawLDmax);
+	const LDmax = Number.isFinite(rawLDmax) ? rawLDmax : 0;
 
 	// CD min
 	const CDmin = Math.min(...pts.map((p) => p.CD));
@@ -397,7 +399,10 @@ export function computePolarCharacteristics(
 	if (linearPts.length >= 2) {
 		const first = linearPts[0];
 		const last = linearPts[linearPts.length - 1];
-		CL_alpha = (last.CL - first.CL) / (last.alpha - first.alpha);
+		// dAlpha is 0 for a fixed-alpha (Re/Mach) sweep — guard so CL_alpha isn't
+		// Infinity/NaN persisted into the stored polar's characteristics.
+		const dAlpha = last.alpha - first.alpha;
+		CL_alpha = dAlpha !== 0 ? (last.CL - first.CL) / dAlpha : 0;
 	}
 
 	// CM at zero-lift alpha

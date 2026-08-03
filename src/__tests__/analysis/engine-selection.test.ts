@@ -79,6 +79,25 @@ describe("generatePolar threads Mach/Ncrit into per-point conditions (audit #194
 		expect(polar.Ncrit).toBe(7);
 		expect(polar.points.length).toBe(3);
 	});
+
+	test("step=0 does not hang (was an infinite loop) — returns a single point", async () => {
+		const { generatePolar } = await import("../../analysis/router");
+		const { generateNACA4 } = await import("../../core/airfoil");
+		const polar = await generatePolar(generateNACA4("0012"), { start: 0, end: 10, step: 0 }, 1e6, {
+			engine: "analytical",
+		});
+		expect(polar.points.length).toBe(1);
+	});
+
+	test("a tiny step is capped (no OOM)", async () => {
+		const { generatePolar } = await import("../../analysis/router");
+		const { generateNACA4 } = await import("../../core/airfoil");
+		const polar = await generatePolar(generateNACA4("0012"), { start: 0, end: 10, step: 1e-4 }, 1e6, {
+			engine: "analytical",
+		});
+		expect(polar.points.length).toBeLessThanOrEqual(1000);
+		expect(polar.points.length).toBeGreaterThan(1);
+	});
 });
 
 describe("configurable auto + CFD engine (registry overhaul)", () => {

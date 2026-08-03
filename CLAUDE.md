@@ -294,7 +294,7 @@ XFOIL-style inverse design to modify airfoil geometry based on target Cp distrib
 **Keyboard controls in Inverse Design mode:**
 | Key | Action |
 |-----|--------|
-| `m` / `Tab` | Toggle MDES/QDES mode |
+| `m` | Toggle MDES/QDES mode (Tab stays the global tab-cycle) |
 | `j` / `k` | Adjust design alpha |
 | `h` / `l` | Adjust Cp scale |
 | `Shift+h` / `Shift+l` | Adjust Cp shift |

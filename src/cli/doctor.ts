@@ -7,13 +7,15 @@
 import { detectAiBackends } from "../ai/providers/detect";
 import { getDependencyReport } from "../integrations/deps/checker";
 
-export async function runDoctor(json = false): Promise<void> {
+// Returns true iff all REQUIRED dependencies are present — the caller exits
+// non-zero otherwise, so `aerotui doctor && <deploy>` gates on a healthy machine.
+export async function runDoctor(json = false): Promise<boolean> {
 	const report = getDependencyReport();
 	const aiBackends = await detectAiBackends();
 
 	if (json) {
 		console.log(JSON.stringify({ ...report, aiBackends }, null, 2));
-		return;
+		return report.allRequiredInstalled;
 	}
 
 	const G = "\x1b[32m";
@@ -103,4 +105,5 @@ export async function runDoctor(json = false): Promise<void> {
 		console.log(`  ${Y}–${X} not installed — analysis uses the analytical thin-airfoil estimate`);
 		console.log("    Install for high-fidelity results: `aerotui neuralfoil install`");
 	}
+	return report.allRequiredInstalled;
 }

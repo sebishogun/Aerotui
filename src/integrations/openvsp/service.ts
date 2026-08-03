@@ -242,11 +242,21 @@ export interface PythonScriptResult<T> {
  * "Can't find point in LookupPnt" to stderr just before dying. Subprocess
  * isolation keeps the TUI alive; this surfaces *why* it failed.
  */
-export function interpretVSPCrash(code: number | null, stdout: string, stderr: string): string {
+export function interpretVSPCrash(
+	code: number | null,
+	stdout: string,
+	stderr: string,
+	signal: NodeJS.Signals | null = null,
+): string {
 	// OpenVSP's C++ mesher prints diagnostics to stdout, Python tracebacks to
 	// stderr — scan both.
 	const combined = `${stdout}\n${stderr}`;
 	const tail = combined.trim().split("\n").slice(-4).join(" ").slice(-400);
+	// A timeout-kill sends SIGTERM (code null) — that's NOT a segfault. Say so, or a
+	// slow-but-fine VSPAERO/mesh sweep sends the user hunting a nonexistent crash.
+	if (signal === "SIGTERM" || signal === "SIGKILL") {
+		return `OpenVSP operation timed out (killed after the time limit) — try fewer alpha points, a coarser mesh, or a longer timeout.${tail ? ` ${tail}` : ""}`;
+	}
 	if (/LookupPnt|Can't find point/i.test(combined)) {
 		return (
 			"OpenVSP FEA mesher could not resolve a part intersection " +
@@ -357,17 +367,21 @@ with open('${safeResultPath}', 'w') as f:
 			stderr += data.toString();
 		});
 
-		proc.on("close", (code) => {
+		// Remove all three temp files. Runs on EVERY resolve path (success, crash,
+		// parse-fail, spawn-error) — otherwise a failed/timed-out call leaks its
+		// vsp_script_*.py + vsp_args_*.json into /tmp/aerotui-vsp forever.
+		const cleanupTemp = () => {
+			for (const p of [scriptPath, argsPath, resultPath]) {
+				try { if (existsSync(p)) unlinkSync(p); } catch { /* ignore cleanup errors */ }
+			}
+		};
+
+		proc.on("close", (code, signal) => {
 			// Read result
 			try {
 				if (existsSync(resultPath)) {
 					const resultData = JSON.parse(readFileSync(resultPath, "utf-8"));
-					// Cleanup
-					try {
-						unlinkSync(scriptPath);
-						unlinkSync(argsPath);
-						unlinkSync(resultPath);
-					} catch { /* ignore cleanup errors */ }
+					cleanupTemp();
 
 					resolve({
 						success: resultData.success,
@@ -377,14 +391,17 @@ with open('${safeResultPath}', 'w') as f:
 						stderr,
 					});
 				} else {
+					cleanupTemp();
 					resolve({
 						success: false,
-						error: interpretVSPCrash(code, stdout, stderr),
+						// Pass signal so a timeout-kill (SIGTERM) isn't reported as a segfault.
+						error: interpretVSPCrash(code, stdout, stderr, signal),
 						stdout,
 						stderr,
 					});
 				}
 			} catch (e) {
+				cleanupTemp();
 				resolve({
 					success: false,
 					error: `Failed to parse result: ${e}`,
@@ -395,6 +412,7 @@ with open('${safeResultPath}', 'w') as f:
 		});
 
 		proc.on("error", (err) => {
+			cleanupTemp();
 			resolve({
 				success: false,
 				error: `Process error: ${err.message}`,
@@ -713,6 +731,20 @@ export async function runVSPAero(config: VSPAeroConfig): Promise<PythonScriptRes
 	const alphas = Array.isArray(config.alpha) ? config.alpha : [config.alpha];
 	// Validate all alpha values are finite numbers
 	const safeAlphas = alphas.map((a, i) => safeNum(a, `alpha[${i}]`));
+	// VSPAERO runs a UNIFORM sweep (AlphaStart→AlphaEnd in AlphaNpts steps), so a
+	// non-uniform array like [0,3,10] would be SILENTLY solved at [0,5,10]. Reject
+	// it up front — the caller should pass a uniform range or solve alphas separately.
+	if (alphas.length >= 3) {
+		const first = alphas[0];
+		const step = (alphas[alphas.length - 1] - first) / (alphas.length - 1);
+		const uniform = alphas.every((a, i) => Math.abs(a - (first + i * step)) < 1e-6);
+		if (!uniform) {
+			return {
+				success: false,
+				error: `VSPAERO only runs a UNIFORM alpha sweep; [${alphas.join(", ")}] is non-uniform and would be solved at evenly-spaced alphas instead. Pass a uniform range (e.g. start/end + N points) or run each alpha separately.`,
+			};
+		}
+	}
 	const alphaList = `[${safeAlphas.join(", ")}]`;
 
 	const safeTempPath = escapePythonString(VSP_TEMP_MODEL_PATH);
@@ -1066,11 +1098,25 @@ export async function importAirfoilToWing(
 	const safeWingId = escapePythonString(wingId);
 	const safeAirfoilPath = escapePythonString(airfoilDatPath);
 	const safeSectionIndex = safeNum(sectionIndex, "sectionIndex");
+	const safeTempPath = escapePythonString(VSP_TEMP_MODEL_PATH);
 
 	const script = `
+import os
+
+# Load the working model first — this ran on an empty fresh interpreter before, so
+# GetXSecSurf() got an invalid id, every call no-op'd, no exception was raised, and
+# the wrapper reported success while nothing happened (a silent failure). And with
+# no WriteVSPFile the change never persisted. Read + write the session to fix both.
+if not os.path.exists("${safeTempPath}"):
+    raise Exception("No working model — build or load one first")
+vsp.ReadVSPFile("${safeTempPath}")
+
 wing_id = "${safeWingId}"
 airfoil_path = "${safeAirfoilPath}"
 section_idx = ${safeSectionIndex}
+
+if vsp.GetGeomTypeName(wing_id) != "Wing":
+    raise Exception(f"Not a wing (or not in the model): {wing_id}")
 
 # Get the XSec surface
 xsec_surf = vsp.GetXSecSurf(wing_id, 0)
@@ -1083,6 +1129,9 @@ xsec = vsp.GetXSec(xsec_surf, section_idx)
 vsp.ReadFileAirfoil(xsec, airfoil_path)
 
 vsp.Update()
+
+# Persist so the change survives into the next op.
+vsp.WriteVSPFile("${safeTempPath}", vsp.SET_ALL)
 
 result["data"] = True
 `;

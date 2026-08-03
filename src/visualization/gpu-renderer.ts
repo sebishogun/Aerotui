@@ -225,9 +225,16 @@ export async function renderMeshGPU(mesh: GpuMesh, opts: GpuRenderOptions): Prom
 	} else if (mesh.scalars && mesh.scalars.length) {
 		sMin = Infinity;
 		sMax = -Infinity;
+		// Skip non-finite scalars (a diverged CFD field can carry NaN/Inf) — one NaN
+		// otherwise poisons Math.min/max → a NaN colour range → broken colouring.
 		for (const s of mesh.scalars) {
+			if (!Number.isFinite(s)) continue;
 			sMin = Math.min(sMin, s);
 			sMax = Math.max(sMax, s);
+		}
+		if (!Number.isFinite(sMin) || !Number.isFinite(sMax)) {
+			sMin = 0;
+			sMax = 1;
 		}
 	}
 	if (sMax - sMin < 1e-9) sMax = sMin + 1;

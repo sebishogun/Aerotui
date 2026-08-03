@@ -148,11 +148,13 @@ function determineStallType(
 	const midAlpha = (stall.alpha + preStall.alpha) / 2;
 	const isMidAlphaLow = midAlpha < 8; // Thin airfoils stall earlier
 
-	// Look at transition behavior
+	// Look at transition behavior — divide by the ACTUAL window length, not a hard
+	// 4 (the slice has <4 points when clMaxIdx < 3, which skewed thin-airfoil polars).
+	const xtrWindow = points.slice(Math.max(0, clMaxIdx - 3), clMaxIdx + 1);
 	const avgTopXtr =
-		points
-			.slice(Math.max(0, clMaxIdx - 3), clMaxIdx + 1)
-			.reduce((s, p) => s + p.Top_Xtr, 0) / 4;
+		xtrWindow.length > 0
+			? xtrWindow.reduce((s, p) => s + p.Top_Xtr, 0) / xtrWindow.length
+			: 1;
 	const isEarlyTransition = avgTopXtr < 0.2;
 
 	if (isEarlyTransition && isMidAlphaLow && hasTransitionJump) {

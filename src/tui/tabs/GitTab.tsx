@@ -167,28 +167,53 @@ function launchHunk(
 	});
 
 	let restored = false;
-	const restoreTUI = () => {
+	const restoreTUI = (code: number | null, signal: NodeJS.Signals | null) => {
 		if (restored) return;
 		restored = true;
 		isHunkRunning = false;
-		
+
+		// hunk is itself a full-screen TUI. On an abnormal death — the hunkdiff
+		// prebuilt has crashed with SIGILL/SIGSEGV inside its own diff renderer on
+		// some machines — it dies WITHOUT restoring the terminal, leaving mouse
+		// tracking, bracketed paste and a hidden cursor set on the primary buffer.
+		// Reset those defensively before we re-enter our own alt screen, else the
+		// resumed TUI takes garbled input and looks like "the app crashed".
+		process.stdout.write(
+			"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l" + // mouse tracking off
+				"\x1b[?2004l" + // bracketed paste off
+				"\x1b[?25h" + // cursor visible
+				"\x1b[0m", // reset SGR attributes
+		);
+
 		// Resume re-enters alternate screen and restarts rendering
 		renderer.resume();
-		
+
 		// Emit resize to force full re-render of all components
 		setTimeout(() => {
 			renderer.emit("resize", renderer.width, renderer.height);
+			// Tell the user WHAT happened instead of silently dropping them back —
+			// a signal death (or non-zero exit) means hunk crashed, not that they
+			// quit it. Point them at the always-available native diff (d).
+			if (signal) {
+				setError(
+					`hunk crashed (${signal}) — the hunkdiff prebuilt binary is faulty ` +
+						`on this machine. Use the native diff (press d); to retry hunk, reinstall: npm i -g hunkdiff`,
+				);
+			} else if (code != null && code !== 0) {
+				setError(`hunk exited with code ${code}. Use the native diff (press d).`);
+			}
 			if (onReturn) {
 				onReturn();
 			}
 		}, 50);
 	};
 
-	hunk.on("exit", restoreTUI);
-	hunk.on("close", restoreTUI);
+	hunk.on("exit", (code, signal) => restoreTUI(code, signal));
+	hunk.on("close", (code, signal) => restoreTUI(code, signal));
 	hunk.on("error", (err) => {
 		restored = true;
 		isHunkRunning = false;
+		process.stdout.write("\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?25h\x1b[0m");
 		renderer.resume();
 		setTimeout(() => {
 			renderer.emit("resize", renderer.width, renderer.height);

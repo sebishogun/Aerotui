@@ -1493,8 +1493,13 @@ export class XfoilWrapper {
 		// from its already-converged neighbour. (NACA foils converged either way.)
 		const { start, end, step } = alphaRange;
 		const aStep = Math.abs(step) || 1;
-		const anchor =
-			start <= 0 && end >= 0 ? 0 : Math.abs(start) <= Math.abs(end) ? start : end;
+		// Anchor on the point OF THE REQUESTED GRID (start + k·step) nearest 0, then
+		// sweep outward. A bare-0 anchor still converged from near zero but SHIFTED the
+		// grid phase (a -5..15 step-2 request came back as even alphas) and overshot the
+		// lower bound (-6 instead of -5). Snapping the anchor to the grid keeps the
+		// convergence trick AND returns exactly the alphas the caller asked for.
+		const gridNearZero = start + Math.round((0 - start) / aStep) * aStep;
+		const anchor = Math.max(start, Math.min(end, gridNearZero));
 		if (end > anchor) {
 			// Up-sweep: anchor → end (anchor converges first, then each step up).
 			cmds.push(`ASEQ ${anchor} ${end} ${aStep}`);
@@ -1629,10 +1634,28 @@ export class XfoilWrapper {
 			xUpper.reverse();
 			cpUpper.reverse();
 
+			// CpDistribution carries ONE x shared by both surfaces, but cpLower was
+			// sampled at xLower (the lower panels), not xUpper. Resample it onto xUpper
+			// (linear; both monotonic LE→TE) so consumers pairing cpLower[i] with x[i] —
+			// the hinge-moment integral, the inverse-design RMS — stay correct even when
+			// the two surfaces' paneling doesn't line up. Near-identity when it does.
+			const lerpAt = (xs: number[], ys: number[], x: number): number => {
+				if (xs.length === 0) return Number.NaN;
+				if (x <= xs[0]) return ys[0];
+				if (x >= xs[xs.length - 1]) return ys[ys.length - 1];
+				for (let i = 1; i < xs.length; i++) {
+					if (x <= xs[i]) {
+						const dx = xs[i] - xs[i - 1];
+						const t = dx !== 0 ? (x - xs[i - 1]) / dx : 0;
+						return ys[i - 1] + t * (ys[i] - ys[i - 1]);
+					}
+				}
+				return ys[ys.length - 1];
+			};
 			return {
-				x: xUpper, // Use upper surface x positions as reference
+				x: xUpper, // shared reference x (upper surface, LE→TE)
 				cpUpper,
-				cpLower,
+				cpLower: xUpper.map((xu) => lerpAt(xLower, cpLower, xu)),
 				alpha,
 				Re,
 			};

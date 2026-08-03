@@ -306,8 +306,10 @@ function DesignToolsPanel(props: {
 
 		// Inverse design mode
 		if (props.mode === "inverse") {
-			if (key.name === "m" || key.name === "tab") {
-				// Toggle between MDES and QDES
+			// `m` toggles MDES/QDES. NOT Tab — Tab is the global tab-cycle, and this
+			// base-scope handler can't suppress it, so binding Tab here fired BOTH
+			// (the app tab changed while the mode silently toggled underneath).
+			if (key.name === "m") {
 				props.onInverseModeChange(
 					props.inverseMode === "mdes" ? "qdes" : "mdes",
 				);
@@ -2184,7 +2186,9 @@ export function DesignTab() {
 			// snapshot (the carousel then flips through the design's history).
 			if (mod && modR) {
 				try {
-					const parentId = designLineageHead() ?? listSnapshots()[0]?.id;
+					// Parent under the newest snapshot OF THE SAME airfoil — NOT the global
+				// newest (listSnapshots()[0]), which welded airfoil B under A's family.
+				const parentId = designLineageHead() ?? listSnapshots().find((s) => s.name === mod.name)?.id;
 					const snap = saveSnapshot(mod, {
 						result: modR,
 						note: "auto @ analyze",

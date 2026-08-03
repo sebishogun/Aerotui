@@ -20,6 +20,13 @@ export interface AnalysisCacheKey {
 	Mach: number;
 	/** Analysis engine */
 	engine: EngineType;
+	/** Transition N-factor — materially changes XFOIL results, so it MUST key the
+	 * cache or two runs at the same alpha/Re/Mach but different Ncrit collide. */
+	Ncrit?: number;
+	/** Forced transition locations — also change the result, so they key the cache
+	 * too (else a free-transition run and a tripped run at the same α/Re collide). */
+	xtrTop?: number;
+	xtrBot?: number;
 }
 
 interface CacheEntry {
@@ -57,8 +64,13 @@ export class AnalysisCache {
 		const ReRounded = Math.round(key.Re);
 		// Round Mach to 3 decimal places
 		const MachRounded = Math.round(key.Mach * 1000) / 1000;
+		// Ncrit defaults to 9 (XFOIL's default) when unset, so old callers key the same.
+		const Ncrit = key.Ncrit ?? 9;
+		// Forced transition defaults to 1 (free) — keeps old free-transition keys stable.
+		const xt = key.xtrTop ?? 1;
+		const xb = key.xtrBot ?? 1;
 
-		return `${key.airfoilId}:${alphaRounded}:${ReRounded}:${MachRounded}:${key.engine}`;
+		return `${key.airfoilId}:${alphaRounded}:${ReRounded}:${MachRounded}:${key.engine}:n${Ncrit}:xt${xt}:xb${xb}`;
 	}
 
 	/**
@@ -98,13 +110,14 @@ export class AnalysisCache {
 			this.cache.delete(keyStr);
 		}
 
-		// Evict oldest entries if at capacity
-		while (this.cache.size >= this.maxSize) {
+		// Evict oldest entries if at capacity. The `size > 0` guard is essential:
+		// with maxSize ≤ 0 an empty cache still satisfies `size >= maxSize`, and
+		// with nothing left to delete the loop would spin forever.
+		while (this.cache.size >= this.maxSize && this.cache.size > 0) {
 			// Map iterator gives oldest first
 			const oldestKey = this.cache.keys().next().value;
-			if (oldestKey) {
-				this.cache.delete(oldestKey);
-			}
+			if (oldestKey === undefined) break;
+			this.cache.delete(oldestKey);
 		}
 
 		// Add new entry

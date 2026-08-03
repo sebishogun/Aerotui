@@ -337,7 +337,7 @@ export function openInParaView(caseDir: string): { ok: boolean; error?: string }
 	}
 	try {
 		// caseDir comes from user input (`:foam <path>`) — NEVER splice it into
-		// a shell string (a quote in the path escaped the old `cd '${caseDir}'`).
+		// a shell string (a quote in the path escaped the old `cd ${shq(caseDir)}`).
 		// Pass it via cwd and hand bashrc over as a positional arg instead.
 		writeFileSync(join(caseDir, "case.foam"), "");
 		const proc = spawn(
@@ -425,13 +425,13 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 	// One sourced shell does setup + the run; foamRun's residual log streams out.
 	const script = [
 		// Source first — OpenFOAM's bashrc returns non-zero, which would trip `set -e`.
-		`source '${status.bashrc}' >/dev/null 2>&1 || true`,
+		`source ${shq(status.bashrc)} >/dev/null 2>&1 || true`,
 		"set -e",
-		`rm -rf '${caseDir}'`,
-		`mkdir -p '${caseDir}'`,
+		`rm -rf ${shq(caseDir)}`,
+		`mkdir -p ${shq(caseDir)}`,
 		`cp -r '${tutorial}/.' '${caseDir}/'`,
 		`mkdir -p '${caseDir}/constant/geometry'`,
-		`cd '${caseDir}'`,
+		`cd ${shq(caseDir)}`,
 		...geomSteps,
 		`foamDictionary -entry angleOfAttack -set '${opts.alpha}' 0/U >/dev/null`,
 		`foamDictionary -entry speed -set '${speed}' 0/U >/dev/null`,
@@ -737,17 +737,27 @@ export const DEFAULT_NEAR: NearField = { xmin: -0.6, xmax: 1.4, zmin: -0.7, zmax
  * VTK/*.vtk already exists). foamToVTK writes the internal mesh to VTK/<case>_<t>.vtk
  * and each boundary patch to VTK/<patch>/<patch>_<t>.vtk.
  */
+/**
+ * POSIX single-quote a string for safe interpolation into a `bash -lc` command.
+ * A `'` in a case path (legal on macOS) otherwise closes the quote early and can
+ * break the command or execute arbitrary shell. (openInParaView avoids shell
+ * strings entirely; these ls/foamToVTK sites still build one, so they must escape.)
+ */
+function shq(s: string): string {
+	return `'${s.replace(/'/g, "'\\''")}'`;
+}
+
 async function ensureVtk(caseDir: string, signal?: AbortSignal): Promise<boolean> {
 	const status = detectOpenFOAM();
 	if (!status.bashrc || !existsSync(caseDir)) return false;
 	const existing = spawnSync(
 		"bash",
-		["-lc", `ls '${caseDir}'/VTK/*.vtk 2>/dev/null | head -1`],
+		["-lc", `ls ${shq(caseDir)}/VTK/*.vtk 2>/dev/null | head -1`],
 		{ encoding: "utf-8" },
 	).stdout.trim();
 	if (existing) return true;
 	await runBashQuiet(
-		`source '${status.bashrc}' >/dev/null 2>&1 || true; cd '${caseDir}' && foamToVTK -ascii -latestTime >/dev/null 2>&1`,
+		`source ${shq(status.bashrc)} >/dev/null 2>&1 || true; cd ${shq(caseDir)} && foamToVTK -ascii -latestTime >/dev/null 2>&1`,
 		signal,
 	);
 	return true;
@@ -767,7 +777,7 @@ export async function extractSurfaceField(
 	if (!(await ensureVtk(caseDir, signal))) return null;
 	const vtkPath = spawnSync(
 		"bash",
-		["-lc", `ls -t '${caseDir}'/VTK/aerofoil/aerofoil_*.vtk 2>/dev/null | head -1`],
+		["-lc", `ls -t ${shq(caseDir)}/VTK/aerofoil/aerofoil_*.vtk 2>/dev/null | head -1`],
 		{ encoding: "utf-8" },
 	).stdout.trim();
 	if (!vtkPath || !existsSync(vtkPath)) return null;
@@ -795,7 +805,7 @@ export async function extractVolumeField(
 function internalVtkPath(caseDir: string): string | null {
 	const p = spawnSync(
 		"bash",
-		["-lc", `ls -t '${caseDir}'/VTK/*.vtk 2>/dev/null | head -1`],
+		["-lc", `ls -t ${shq(caseDir)}/VTK/*.vtk 2>/dev/null | head -1`],
 		{ encoding: "utf-8" },
 	).stdout.trim();
 	return p && existsSync(p) ? p : null;

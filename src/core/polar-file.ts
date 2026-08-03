@@ -125,7 +125,11 @@ export function parsePolarFile(text: string): ParsedPolarFile {
 	// missing transition columns, which parse to NaN (kept as-is).
 	const points: AeroResult[] = [];
 	for (const line of lines) {
-		if (/[A-Za-z]/.test(line)) continue; // header/text lines
+		// Skip header/text lines — but NOT on 'e'/'E' alone: those are valid in
+		// exponential coefficients (e.g. XFLR5/pyXFOIL write CD as "1.5e-3"). The
+		// numeric validation below is the real filter; this just cheaply drops
+		// obvious prose ("alpha", "Calculated polar for:", the dashed rule).
+		if (/[a-df-zA-DF-Z]/.test(line)) continue;
 		const toks = line.trim().split(/\s+/);
 		if (toks.length < 5) continue;
 		const nums = toks.map((t) => (/^-+$/.test(t) ? Number.NaN : Number(t)));

@@ -43,9 +43,19 @@ export function segmentAlphas(seg: AlphaSegment, decimals = 2): number[] {
  */
 export function distributeAlphas(
 	segments: AlphaSegment[],
-	dedupeTol = 0.01,
+	// 4 decimals = XFOIL's alpha resolution. The old default was 2, which collapsed a
+	// user's finely-placed points in a narrow band (40 asked → ~11) below what XFOIL
+	// actually solves, so the count under-reported AND the solve dropped points.
+	decimals = 4,
+	// dedupeTol matches: only genuine duplicates (a shared segment boundary / overlap)
+	// collapse, not intentionally-close stations.
+	dedupeTol = 10 ** -decimals,
 ): number[] {
-	const all = segments.flatMap(segmentAlphas).sort((a, b) => a - b);
+	// NB: call segmentAlphas explicitly — a bare `flatMap(segmentAlphas)` would leak the
+	// array INDEX as its `decimals` arg (segment 0 → decimals 0 → integer rounding).
+	const all = segments
+		.flatMap((s) => segmentAlphas(s, decimals))
+		.sort((a, b) => a - b);
 	const out: number[] = [];
 	for (const p of all) {
 		if (out.length === 0 || p - out[out.length - 1] > dedupeTol) out.push(p);

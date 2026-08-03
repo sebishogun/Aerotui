@@ -3,19 +3,13 @@
  * Works on: Linux, macOS, Git Bash (Windows)
  */
 
-const COMMANDS = [
-	"analyze",
-	"polar",
-	"clpolar",
-	"cp",
-	"bl",
-	"design",
-	"inviscid",
-	"compare",
-	"stall",
-	"render",
-	"completion",
-];
+import { CLI_COMMANDS } from "../registry";
+
+// Derive from the single command registry so completions never go stale (the old
+// hardcoded list had 11 of ~30 commands — no polar variants, vsp, cfd, foam, …).
+// Dedupe: CLI_COMMANDS has repeated names for subcommand variants (vsp/cfd/batch),
+// which would produce duplicate PowerShell hashtable keys (a hard error) and noise here.
+const COMMANDS = [...new Set(CLI_COMMANDS.map((c) => c.name))];
 
 const GLOBAL_OPTIONS = [
 	"-h",
@@ -77,14 +71,13 @@ const COMMAND_OPTIONS: Record<string, string[]> = {
 		"--height",
 		"--protocol",
 		"--show-chord",
-		"--show-camber",
 	],
 	completion: ["--shell", "install"],
 };
 
 const OPTION_VALUES: Record<string, string[]> = {
-	"--engine": ["auto", "neuralfoil", "xfoil", "analytical"],
-	"-e": ["auto", "neuralfoil", "xfoil", "analytical"],
+	"--engine": ["auto", "neuralfoil", "xfoil", "analytical", "openfoam"],
+	"-e": ["auto", "neuralfoil", "xfoil", "analytical", "openfoam"],
 	"--protocol": ["auto", "kitty", "sixel"],
 	"--mode": ["mdes", "qdes"],
 	"--shell": ["bash", "zsh", "fish", "powershell"],

@@ -466,6 +466,49 @@ describe("DAT File I/O", () => {
 		expect(airfoil.name).toBe("Custom Name");
 	});
 
+	test("parseAirfoilDat parses Lednicer format (count-header not read as a coord)", () => {
+		// Lednicer: name, then "<nUpper> <nLower>", then upper (LE→TE) & lower groups.
+		// The naive parser read the "11. 11." count line as a bogus (11,11) point.
+		const lednicer = `NACA 2412 LEDNICER
+       11.       11.
+
+  0.000000  0.000000
+  0.100000  0.050000
+  0.200000  0.065000
+  0.300000  0.070000
+  0.400000  0.068000
+  0.500000  0.060000
+  0.600000  0.050000
+  0.700000  0.038000
+  0.800000  0.025000
+  0.900000  0.012000
+  1.000000  0.000000
+
+  0.000000  0.000000
+  0.100000 -0.030000
+  0.200000 -0.038000
+  0.300000 -0.040000
+  0.400000 -0.038000
+  0.500000 -0.033000
+  0.600000 -0.027000
+  0.700000 -0.020000
+  0.800000 -0.013000
+  0.900000 -0.006000
+  1.000000  0.000000`;
+		const airfoil = parseAirfoilDat(lednicer);
+		const xs = airfoil.coordinates!.x;
+		const ys = airfoil.coordinates!.y;
+		// No coordinate carries the count-header value 11 (the old bug).
+		expect(xs.includes(11)).toBe(false);
+		expect(ys.includes(11)).toBe(false);
+		// Every x is a valid chord fraction in [0,1].
+		expect(Math.max(...xs)).toBeLessThanOrEqual(1.001);
+		expect(Math.min(...xs)).toBeGreaterThanOrEqual(-0.001);
+		// Both surfaces present (upper +y and lower -y).
+		expect(Math.max(...ys)).toBeGreaterThan(0);
+		expect(Math.min(...ys)).toBeLessThan(0);
+	});
+
 	test("exportAirfoilDat produces valid output", () => {
 		const original = generateNACA4("2412");
 		const datContent = exportAirfoilDat(original);

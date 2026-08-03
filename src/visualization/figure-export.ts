@@ -32,6 +32,12 @@ export const POLAR_FIGURE_IDS = [
 	"drag-polar",
 	"cm-alpha",
 	"ld-alpha",
+	// Re/Mach-sweep polars use these ids (plotted vs the swept variable). Without
+	// them the Figure board + `:export` produced NOTHING for a sweep (empty specs).
+	"sweep-cl",
+	"sweep-cd",
+	"sweep-ld",
+	"sweep-cm",
 ] as const;
 
 /** Pick the four headline polar plot specs for a polar, in a stable order. */

@@ -15,7 +15,7 @@ import {
 	untrack,
 } from "solid-js";
 import type { TabId } from "../core/types";
-import { RE_PRESETS } from "../core/types";
+import { RE_PRESETS, closestReIdx } from "../core/types";
 import { SELECTABLE_ENGINES } from "../core/engines";
 import { renderSparkline } from "../visualization/ascii-charts";
 import { renderPlotToBuffer } from "../visualization/kitty-airfoil-renderer";
@@ -194,9 +194,7 @@ function formatReynolds(re: number): string {
 function AnalysisSettingsPanel() {
 	const settings = () => state.analysisSettings;
 	const [selectedField, setSelectedField] = createSignal<SettingField>("re");
-	const [selectedReIdx, setSelectedReIdx] = createSignal(
-		RE_PRESETS.findIndex((p) => p.value === settings().Re) ?? 4,
-	);
+	const [selectedReIdx, setSelectedReIdx] = createSignal(closestReIdx(settings().Re));
 	// Editing mode: when true, h/l adjust values instead of switching panels
 	const [editing, setEditing] = createSignal(false);
 	// Typing mode: when true, user is typing a numeric value directly
@@ -798,11 +796,14 @@ function AnalysisTab() {
 	}) =>
 		// Right-align every column with padStart so the leading "-" can't shift the
 		// digits (a separate sign space + padStart used to over-pad positives by 1).
-		`${p.alpha.toFixed(1).padStart(6)}  ${p.CL.toFixed(4).padStart(8)}  ${p.CD.toFixed(5).padStart(8)}  ${p.CM.toFixed(4).padStart(8)}  ${(p.CL / p.CD).toFixed(1).padStart(7)}`;
+		`${p.alpha.toFixed(1).padStart(6)}  ${p.CL.toFixed(4).padStart(8)}  ${p.CD.toFixed(5).padStart(8)}  ${p.CM.toFixed(4).padStart(8)}  ${(p.CD > 0 ? p.CL / p.CD : 0).toFixed(1).padStart(7)}`;
 
 	// Handle keyboard in main panel
 	useGuardedKeyboard("base", (key) => {
 		if (state.activeTab !== "analysis") return;
+		// Don't fire action keys (c/w/./Shift+S/…) while a value is being typed into
+		// the settings panel — they'd hijack the numeric input.
+		if (state.inputMode) return;
 
 		// 'c' toggles the comparison view from anywhere on the analysis tab, so the
 		// comparison is reachable without first moving focus to the center panel.
@@ -1303,10 +1304,18 @@ export function App() {
 	// Keyed on "no result yet", NOT the airfoil name: selectAirfoil always
 	// clears currentResult, so a name-dedup left the panel blank forever when
 	// the user re-selected the airfoil they were already on.
+	// Auto-analyze a freshly-selected airfoil ONCE. Without the per-airfoil guard the
+	// effect re-fired on every loading flip while currentResult stayed null, so a
+	// persistent failure (xfoil with no binary, a Kulfan-fit failure, an airfoil with
+	// no coordinates) span in a hot retry loop spamming errors.
+	let lastAutoAnalyzedId: string | null = null;
 	createEffect(() => {
 		const af = state.selectedAirfoil;
 		if (!sessionLoaded() || !af) return;
-		if (!state.currentResult && !state.loading) void runQuickAnalysis(5);
+		if (!state.currentResult && !state.loading && af.id !== lastAutoAnalyzedId) {
+			lastAutoAnalyzedId = af.id;
+			void runQuickAnalysis(5);
+		}
 	});
 
 	onMount(() => {
@@ -1447,11 +1456,10 @@ export function App() {
 					}
 					return;
 			}
-			if (key.sequence === ":" || (key.ctrl && key.name === "p")) {
-				// Ctrl+p is the documented "command palette" chord — the ':'
-				// CommandMode absorbed the old palette, so both open it.
-				openCommandMode();
-			}
+			// Do NOT open the command palette from inside a focused text input: ':'
+			// is a printable character (it was being inserted into the chat/search box
+			// AND popping the palette over it), and Ctrl+P belongs to the input. Esc
+			// out first — the base handler below opens the palette when not in input.
 			return;
 		}
 
@@ -1572,9 +1580,11 @@ export function App() {
 			// Global display mode toggle [v]
 			// Note: In analysis tab browser panel, 'v' toggles viscous mode instead
 			// Note: In design tab, 'v' is handled locally with its own modes
+			// Note: On the CFD tab, 'v' opens ParaView (CfdTab) — don't ALSO cycle here
 			case "v":
 				if (
 					state.activeTab !== "design" &&
+					state.activeTab !== "cfd" &&
 					!(state.activeTab === "analysis" && isPanelEngaged("browser"))
 				) {
 					cycleDisplayMode();

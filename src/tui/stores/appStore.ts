@@ -58,6 +58,14 @@ const [vaultState, setVaultState] = createStore<VaultState>({
 	autoSavePolars: true,
 });
 
+// Insert-or-update the in-memory vault list by id. storePolar DEDUPES and returns
+// the same id on a re-run, so a blind append showed N identical rows until reload.
+function upsertStoredPolar(stored: VaultState["storedPolars"][number]): void {
+	const i = vaultState.storedPolars.findIndex((p) => p.id === stored.id);
+	if (i >= 0) setVaultState("storedPolars", (arr) => arr.map((p, k) => (k === i ? stored : p)));
+	else setVaultState("storedPolars", (arr) => [...arr, stored]);
+}
+
 // =============================================================================
 // Display Mode State (global for all tabs)
 // =============================================================================
@@ -427,8 +435,11 @@ export function selectAirfoil(airfoil: Airfoil | null): void {
 	// can't be structuredClone'd ("object can not be cloned"); unwrap is a no-op
 	// for plain objects.
 	setState("selectedAirfoil", airfoil ? structuredClone(unwrap(airfoil)) : null);
-	// Clear previous results when selecting new airfoil
+	// Clear ALL previous per-airfoil results — otherwise the prior airfoil's Cp,
+	// boundary-layer, and hinge-moment (derived from Cp) render on the new one.
 	setState("currentResult", null);
+	setState("currentCp", null);
+	setState("currentBLData", null);
 }
 
 export function setCurrentPolar(polar: Polar | null): void {
@@ -1221,8 +1232,12 @@ export function setSweepMode(mode: SweepVar): void {
 
 /** Reynolds-sweep range (log-spaced); points capped to MAX_SWEEP_POINTS. */
 export function setReSweepRange(min: number, max: number, points?: number): void {
-	setState("analysisSettings", "reMin", Math.max(1000, Math.min(min, max)));
-	setState("analysisSettings", "reMax", Math.max(min, max));
+	// Floor Re at 1000, THEN keep reMin ≤ reMax — otherwise a sub-1000 range like
+	// 500..900 stored reMin=1000 > reMax=900 (inverted sweep, wrong label).
+	const lo = Math.max(1000, Math.min(min, max));
+	const hi = Math.max(lo, Math.max(min, max));
+	setState("analysisSettings", "reMin", lo);
+	setState("analysisSettings", "reMax", hi);
 	if (points != null && Number.isFinite(points)) {
 		setState("analysisSettings", "rePoints", Math.max(2, Math.min(12, Math.round(points))));
 	}
@@ -1309,6 +1324,10 @@ export function buildAnalysisConfig(
 		Re: settings.Re,
 		modelSize: settings.modelSize,
 		viscous: settings.viscous,
+		// Forward the forced-transition setting — otherwise `:set xtr` was silently
+		// ignored on the auto/neuralfoil analysis paths.
+		xtrTop: settings.xtrTop,
+		xtrBot: settings.xtrBot,
 	};
 }
 
@@ -1374,6 +1393,10 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 					Re: settings.Re,
 					Mach: settings.Mach,
 					Ncrit: settings.Ncrit,
+					// Forced transition was dropped on the fallback path (present on the
+					// explicit-xfoil branch) — thread it through.
+					xtrTop: settings.xtrTop,
+					xtrBot: settings.xtrBot,
 					panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
 					chordSegments: settings.chordSegments,
 					vacc: settings.vacc,
@@ -1513,6 +1536,13 @@ export async function fetchCpDistribution(alpha = 5): Promise<void> {
 		setError("No airfoil selected");
 		return;
 	}
+	// Respect the shared analysis guard — otherwise this fetch's finally{setLoading(false)}
+	// clears the loading flag a running polar set, letting a second workload race it.
+	if (_isAnalyzing || state.loading) {
+		setStatusMessage("Analysis already in progress");
+		return;
+	}
+	_isAnalyzing = true;
 
 	const settings = state.analysisSettings;
 	setLoading(true);
@@ -1524,6 +1554,9 @@ export async function fetchCpDistribution(alpha = 5): Promise<void> {
 		const cp = await xfoil.getCpDistribution(airfoil, alpha, settings.Re, {
 			Mach: settings.Mach,
 			Ncrit: settings.Ncrit,
+			xtrTop: settings.xtrTop,
+			xtrBot: settings.xtrBot,
+			panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
 			vacc: settings.vacc,
 			wakeLength: settings.wakeLength,
 		});
@@ -1551,6 +1584,7 @@ export async function fetchCpDistribution(alpha = 5): Promise<void> {
 		setStatusMessage(null);
 	} finally {
 		setLoading(false);
+		_isAnalyzing = false;
 	}
 }
 
@@ -1563,6 +1597,11 @@ export async function fetchBoundaryLayerData(alpha = 5): Promise<void> {
 		setError("No airfoil selected");
 		return;
 	}
+	if (_isAnalyzing || state.loading) {
+		setStatusMessage("Analysis already in progress");
+		return;
+	}
+	_isAnalyzing = true;
 
 	const settings = state.analysisSettings;
 	setLoading(true);
@@ -1574,6 +1613,9 @@ export async function fetchBoundaryLayerData(alpha = 5): Promise<void> {
 		const blData = await xfoil.getBoundaryLayerData(airfoil, alpha, settings.Re, {
 			Mach: settings.Mach,
 			Ncrit: settings.Ncrit,
+			xtrTop: settings.xtrTop,
+			xtrBot: settings.xtrBot,
+			panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
 			vacc: settings.vacc,
 			wakeLength: settings.wakeLength,
 		});
@@ -1589,6 +1631,7 @@ export async function fetchBoundaryLayerData(alpha = 5): Promise<void> {
 		setStatusMessage(null);
 	} finally {
 		setLoading(false);
+		_isAnalyzing = false;
 	}
 }
 
@@ -1603,6 +1646,11 @@ export async function fetchHingeMoment(alpha: number, hingeX: number): Promise<v
 		setError("No airfoil selected");
 		return;
 	}
+	if (_isAnalyzing || state.loading) {
+		setStatusMessage("Analysis already in progress");
+		return;
+	}
+	_isAnalyzing = true;
 	const settings = state.analysisSettings;
 	setLoading(true);
 	setStatusMessage(`Computing hinge moment at α=${alpha}° (XFOIL FMOM)...`);
@@ -1642,6 +1690,7 @@ export async function fetchHingeMoment(alpha: number, hingeX: number): Promise<v
 		}
 	} finally {
 		setLoading(false);
+		_isAnalyzing = false;
 	}
 }
 
@@ -1736,6 +1785,11 @@ export async function runPolarAnalysis(): Promise<void> {
 			const cfg = {
 				engine: settings.engine,
 				modelSize: settings.modelSize,
+				// Ncrit + forced transition were dropped → every sweep point solved at
+				// Ncrit=9 / free transition regardless of the settings panel.
+				Ncrit: settings.Ncrit,
+				xtrTop: settings.xtrTop,
+				xtrBot: settings.xtrBot,
 				maxIterations: settings.maxIterations,
 				viscous: settings.viscous,
 				panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
@@ -1902,7 +1956,7 @@ export async function runPolarAnalysis(): Promise<void> {
 				}
 				const vault = getVaultManager();
 				const stored = await vault.storePolar(unwrap(polar), polar.airfoil.id, "");
-				setVaultState("storedPolars", [...vaultState.storedPolars, stored]);
+				upsertStoredPolar(stored);
 			} catch (err) {
 				/* auto-save to vault is best-effort — don't interrupt polar generation flow */
 				logError("Vault auto-save", err);
@@ -2031,6 +2085,9 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 					},
 					settings.Re,
 					settings.Mach,
+					// Pass the full analysis config — without it the batch dropped the
+					// engine/Ncrit/panelParams and always ran NeuralFoil.
+					buildAnalysisConfig(settings),
 				);
 			}
 
@@ -2042,7 +2099,7 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 				try {
 					const vault = getVaultManager();
 					const stored = await vault.storePolar(unwrap(polar), polar.airfoil.id, "batch");
-					setVaultState("storedPolars", [...vaultState.storedPolars, stored]);
+					upsertStoredPolar(stored);
 				} catch (err) {
 					/* batch auto-save to vault is best-effort — don't interrupt batch analysis */
 					logError("Vault batch auto-save", err);
@@ -2353,7 +2410,7 @@ export async function savePolarToVault(
 		const stored = await vault.storePolar(unwrap(polar), polar.airfoil.id, notes);
 
 		// Update local state
-		setVaultState("storedPolars", [...vaultState.storedPolars, stored]);
+		upsertStoredPolar(stored);
 		setStatusMessage(`Polar saved to vault: ${polar.airfoil.name}`);
 
 		return stored;
@@ -2383,7 +2440,7 @@ export async function saveOpenfoamPolarToVault(
 	try {
 		const vault = getVaultManager();
 		const stored = await vault.storePolar(unwrap(polar), polar.airfoil.id, notes);
-		setVaultState("storedPolars", [...vaultState.storedPolars, stored]);
+		upsertStoredPolar(stored);
 		setStatusMessage(`CFD result saved to vault: ${polar.airfoil.name}`);
 		return stored;
 	} catch (err) {

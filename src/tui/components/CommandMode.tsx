@@ -492,6 +492,12 @@ const COMMANDS: CommandDef[] = [
 						setStatusMessage("Usage: :set alpha <min> <max> [step]");
 						return;
 					}
+					// Guard step: a NaN (e.g. ":set alpha -5 15 abc") or ≤0 step
+					// would persist into settings and poison every polar sweep count.
+					if (!(alphaStep > 0)) {
+						setStatusMessage("Invalid alpha step (must be a positive number)");
+						return;
+					}
 					setAlphaRange(alphaMin, alphaMax, alphaStep);
 					setStatusMessage(`Alpha: ${alphaMin} to ${alphaMax} (step ${alphaStep})`);
 					close();
@@ -503,6 +509,10 @@ const COMMANDS: CommandDef[] = [
 					const clStep = Number.parseFloat(args[3] || "0.1");
 					if (Number.isNaN(clMin) || Number.isNaN(clMax)) {
 						setStatusMessage("Usage: :set cl <min> <max> [step]");
+						return;
+					}
+					if (!(clStep > 0)) {
+						setStatusMessage("Invalid CL step (must be a positive number)");
 						return;
 					}
 					setClRange(clMin, clMax, clStep);
@@ -540,7 +550,10 @@ const COMMANDS: CommandDef[] = [
 					const min = Number.parseFloat(value);
 					const max = Number.parseFloat(args[2] ?? "");
 					const pts = args[3] ? Number.parseFloat(args[3]) : undefined;
-					if (Number.isNaN(min) || Number.isNaN(max) || min <= 0 || max <= 0) {
+					if (
+						Number.isNaN(min) || Number.isNaN(max) || min <= 0 || max <= 0 ||
+						(pts !== undefined && (!Number.isFinite(pts) || pts < 2))
+					) {
 						setStatusMessage("Usage: :set rerange <min> <max> [points]  (e.g. 2e5 3e6 6)");
 						return;
 					}
@@ -557,7 +570,10 @@ const COMMANDS: CommandDef[] = [
 					const min = Number.parseFloat(value);
 					const max = Number.parseFloat(args[2] ?? "");
 					const step = args[3] ? Number.parseFloat(args[3]) : undefined;
-					if (Number.isNaN(min) || Number.isNaN(max) || min < 0 || max > 0.95) {
+					if (
+						Number.isNaN(min) || Number.isNaN(max) || min < 0 || max > 0.95 ||
+						(step !== undefined && !(step > 0))
+					) {
 						setStatusMessage("Usage: :set machrange <min> <max> [step]  (0-0.95)");
 						return;
 					}

@@ -268,7 +268,9 @@ export function renderCpChart(
 	// For -Cp plot, invert
 	const yMin = -cpMax;
 	const yMax = -cpMin;
-	const yPadding = (yMax - yMin) * 0.1;
+	// `|| 0.1`: a constant Cp (e.g. all zero) makes the span 0 → NaN coordinates →
+	// the Bresenham loop never advances and the TUI freezes. Matches renderLineChart.
+	const yPadding = (yMax - yMin) * 0.1 || 0.1;
 	const yLow = yMin - yPadding;
 	const yHigh = yMax + yPadding;
 

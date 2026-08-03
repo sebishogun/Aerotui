@@ -11,6 +11,7 @@ import {
 	toAirfoil,
 } from "../data/airfoil-database";
 import { getClassicAirfoils, type SeedAirfoil } from "../data/sqlite/seed";
+import { parseDatFile } from "../data/uiuc/parser";
 import { repanel as repanelCoordinates } from "./geometry";
 import type { Airfoil, AirfoilCoordinates, KulfanParameters } from "./types";
 
@@ -669,42 +670,27 @@ export function repanel(airfoil: Airfoil, nPoints: number): Airfoil {
  * Parse airfoil from .dat file format (Selig or Lednicer)
  */
 export function parseAirfoilDat(content: string, name?: string): Airfoil {
-	const lines = content.trim().split("\n");
-	const x: number[] = [];
-	const y: number[] = [];
-
-	let airfoilName = name || "Unknown";
-	let startLine = 0;
-
-	// Check if first line is name
-	const firstLine = lines[0].trim();
-	if (isNaN(Number.parseFloat(firstLine.split(/\s+/)[0]))) {
-		airfoilName = firstLine;
-		startLine = 1;
+	// Delegate to the UIUC parser: it DETECTS and correctly handles both Selig
+	// AND Lednicer formats. The previous single-loop parser here claimed Lednicer
+	// support but had none — it read a Lednicer count-header line ("61. 61.") as a
+	// bogus (61,61) coordinate and left the two surface groups in the wrong order.
+	// Naming semantics are preserved: an embedded header wins, else the passed
+	// name (the fileName arg, minus .dat), else "Unknown".
+	let parsed: { name: string; coordinates: AirfoilCoordinates };
+	try {
+		parsed = parseDatFile(content, `${name ?? "Unknown"}.dat`);
+	} catch (e) {
+		throw new Error(`Invalid airfoil file: ${e instanceof Error ? e.message : String(e)}`);
 	}
-
-	// Parse coordinates
-	for (let i = startLine; i < lines.length; i++) {
-		const parts = lines[i].trim().split(/\s+/);
-		if (parts.length >= 2) {
-			const xi = Number.parseFloat(parts[0]);
-			const yi = Number.parseFloat(parts[1]);
-			if (!isNaN(xi) && !isNaN(yi)) {
-				x.push(xi);
-				y.push(yi);
-			}
-		}
-	}
-
-	if (x.length < 10) {
+	if (parsed.coordinates.x.length < 10) {
 		throw new Error("Invalid airfoil file: not enough points");
 	}
 
 	return {
 		id: `file-${Date.now()}`,
-		name: airfoilName,
+		name: parsed.name || name || "Unknown",
 		source: "file",
-		coordinates: { x, y },
+		coordinates: parsed.coordinates,
 	};
 }
 
