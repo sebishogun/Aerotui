@@ -58,6 +58,14 @@ const [vaultState, setVaultState] = createStore<VaultState>({
 	autoSavePolars: true,
 });
 
+// Insert-or-update the in-memory vault list by id. storePolar DEDUPES and returns
+// the same id on a re-run, so a blind append showed N identical rows until reload.
+function upsertStoredPolar(stored: VaultState["storedPolars"][number]): void {
+	const i = vaultState.storedPolars.findIndex((p) => p.id === stored.id);
+	if (i >= 0) setVaultState("storedPolars", (arr) => arr.map((p, k) => (k === i ? stored : p)));
+	else setVaultState("storedPolars", (arr) => [...arr, stored]);
+}
+
 // =============================================================================
 // Display Mode State (global for all tabs)
 // =============================================================================
@@ -1385,6 +1393,10 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 					Re: settings.Re,
 					Mach: settings.Mach,
 					Ncrit: settings.Ncrit,
+					// Forced transition was dropped on the fallback path (present on the
+					// explicit-xfoil branch) — thread it through.
+					xtrTop: settings.xtrTop,
+					xtrBot: settings.xtrBot,
 					panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
 					chordSegments: settings.chordSegments,
 					vacc: settings.vacc,
@@ -1542,6 +1554,9 @@ export async function fetchCpDistribution(alpha = 5): Promise<void> {
 		const cp = await xfoil.getCpDistribution(airfoil, alpha, settings.Re, {
 			Mach: settings.Mach,
 			Ncrit: settings.Ncrit,
+			xtrTop: settings.xtrTop,
+			xtrBot: settings.xtrBot,
+			panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
 			vacc: settings.vacc,
 			wakeLength: settings.wakeLength,
 		});
@@ -1598,6 +1613,9 @@ export async function fetchBoundaryLayerData(alpha = 5): Promise<void> {
 		const blData = await xfoil.getBoundaryLayerData(airfoil, alpha, settings.Re, {
 			Mach: settings.Mach,
 			Ncrit: settings.Ncrit,
+			xtrTop: settings.xtrTop,
+			xtrBot: settings.xtrBot,
+			panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
 			vacc: settings.vacc,
 			wakeLength: settings.wakeLength,
 		});
@@ -1767,6 +1785,11 @@ export async function runPolarAnalysis(): Promise<void> {
 			const cfg = {
 				engine: settings.engine,
 				modelSize: settings.modelSize,
+				// Ncrit + forced transition were dropped → every sweep point solved at
+				// Ncrit=9 / free transition regardless of the settings panel.
+				Ncrit: settings.Ncrit,
+				xtrTop: settings.xtrTop,
+				xtrBot: settings.xtrBot,
 				maxIterations: settings.maxIterations,
 				viscous: settings.viscous,
 				panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
@@ -1933,7 +1956,7 @@ export async function runPolarAnalysis(): Promise<void> {
 				}
 				const vault = getVaultManager();
 				const stored = await vault.storePolar(unwrap(polar), polar.airfoil.id, "");
-				setVaultState("storedPolars", [...vaultState.storedPolars, stored]);
+				upsertStoredPolar(stored);
 			} catch (err) {
 				/* auto-save to vault is best-effort — don't interrupt polar generation flow */
 				logError("Vault auto-save", err);
@@ -2062,6 +2085,9 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 					},
 					settings.Re,
 					settings.Mach,
+					// Pass the full analysis config — without it the batch dropped the
+					// engine/Ncrit/panelParams and always ran NeuralFoil.
+					buildAnalysisConfig(settings),
 				);
 			}
 
@@ -2073,7 +2099,7 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 				try {
 					const vault = getVaultManager();
 					const stored = await vault.storePolar(unwrap(polar), polar.airfoil.id, "batch");
-					setVaultState("storedPolars", [...vaultState.storedPolars, stored]);
+					upsertStoredPolar(stored);
 				} catch (err) {
 					/* batch auto-save to vault is best-effort — don't interrupt batch analysis */
 					logError("Vault batch auto-save", err);
@@ -2384,7 +2410,7 @@ export async function savePolarToVault(
 		const stored = await vault.storePolar(unwrap(polar), polar.airfoil.id, notes);
 
 		// Update local state
-		setVaultState("storedPolars", [...vaultState.storedPolars, stored]);
+		upsertStoredPolar(stored);
 		setStatusMessage(`Polar saved to vault: ${polar.airfoil.name}`);
 
 		return stored;
@@ -2414,7 +2440,7 @@ export async function saveOpenfoamPolarToVault(
 	try {
 		const vault = getVaultManager();
 		const stored = await vault.storePolar(unwrap(polar), polar.airfoil.id, notes);
-		setVaultState("storedPolars", [...vaultState.storedPolars, stored]);
+		upsertStoredPolar(stored);
 		setStatusMessage(`CFD result saved to vault: ${polar.airfoil.name}`);
 		return stored;
 	} catch (err) {

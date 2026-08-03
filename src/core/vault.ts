@@ -402,17 +402,29 @@ export class VaultManager {
 
 		// Also save as CSV for easy viewing
 		const csvPath = join(this.workspacePath, POLARS_DIR, `${stored.id}.csv`);
+		// A Re/Mach sweep varies the swept variable per point (alpha fixed); emit it
+		// as its own column so the CSV isn't just a column of identical alphas.
+		const sv = stored.polar.sweepVar;
+		const sweptHead = sv === "re" ? "Re" : sv === "mach" ? "Mach" : null;
+		const sweptOf = (p: (typeof stored.polar.points)[number]): string | null =>
+			sv === "re"
+				? (p.Re ?? stored.polar.Re).toExponential(4)
+				: sv === "mach"
+					? (p.Mach ?? stored.polar.Mach).toFixed(4)
+					: null;
 		const csvLines = [
 			`# Polar for ${stored.polar.airfoil.name}`,
 			`# Re = ${stored.polar.Re.toExponential(2)}, Mach = ${stored.polar.Mach}, Ncrit = ${stored.polar.Ncrit}`,
 			`# Source: ${stored.polar.source}, Created: ${stored.createdAt.toISOString()}`,
-			"alpha,CL,CD,CM,Top_Xtr,Bot_Xtr,L/D",
+			`alpha,${sweptHead ? `${sweptHead},` : ""}CL,CD,CM,Top_Xtr,Bot_Xtr,L/D`,
 		];
 
 		for (const p of stored.polar.points) {
+			const swept = sweptOf(p);
 			csvLines.push(
 				[
 					p.alpha.toFixed(2),
+					...(swept !== null ? [swept] : []),
 					p.CL.toFixed(6),
 					p.CD.toFixed(6),
 					p.CM.toFixed(6),

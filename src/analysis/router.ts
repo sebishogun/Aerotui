@@ -246,6 +246,9 @@ async function analyzeWithXfoilEngine(
 			Ncrit: conditions.Ncrit,
 			xtrTop: conditions.xtrTop,
 			xtrBot: conditions.xtrBot,
+			// PPAR paneling was dropped on the routed path (auto→xfoil, service.analyze,
+			// generated polars) → inconsistent results vs a direct p/Enter call.
+			panelParams: config.panelParams,
 		});
 
 		// Check if converged

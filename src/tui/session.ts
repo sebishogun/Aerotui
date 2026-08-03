@@ -59,6 +59,11 @@ export function parseSession(json: string): TuiSession {
 			for (const [k, dv] of Object.entries(DEFAULT_ANALYSIS_SETTINGS)) {
 				if (k in src && typeof src[k] === typeof dv) merged[k] = src[k];
 			}
+			// panelParams (object) + chordSegments (array) are OPTIONAL and absent from
+			// DEFAULT_ANALYSIS_SETTINGS, so the type-matched loop above skips them — a
+			// custom PPAR paneling silently vanished across restarts. Restore explicitly.
+			if (src.panelParams && typeof src.panelParams === "object") merged.panelParams = src.panelParams;
+			if (Array.isArray(src.chordSegments)) merged.chordSegments = src.chordSegments;
 			out.analysisSettings = merged as Partial<AnalysisSettings>;
 		}
 		return out;

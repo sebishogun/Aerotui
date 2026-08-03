@@ -127,6 +127,9 @@ export function CfdTab() {
 	// published reference data. Cycling applies it (airfoil + Re + α); after a run
 	// the results panel shows expected-vs-actual + PASS/FAIL.
 	const [presetIdx, setPresetIdx] = createSignal(0);
+	// Bumped when the field box reflows so KittySceneImage re-measures + repaints
+	// (the responsive-graphics rule — this view was the only one missing it).
+	const [layoutTick, setLayoutTick] = createSignal(0);
 	const [appliedPreset, setAppliedPreset] = createSignal<CfdPreset | null>(null);
 	const applyPreset = (p: CfdPreset): void => {
 		selectAirfoil(createAirfoil(p.airfoil));
@@ -409,6 +412,10 @@ export function CfdTab() {
 
 	const run = async () => {
 		if (running()) return;
+		// Claim the guard BEFORE the async detect — otherwise a second `r` during the
+		// ~2.5s cold probe also passed this check, and both spawned a solve on the same
+		// caseDir (the second setup's rm -rf then deleted the first solve mid-run).
+		setRunning(true);
 		// Detection is async (~2.5s cold). Pressing `r` before it resolves used to
 		// silently re-check and never actually run — reading as "r does nothing".
 		// Await a pending probe here so the FIRST `r` runs once OpenFOAM is known.
@@ -421,11 +428,11 @@ export function CfdTab() {
 		if (!s?.available) {
 			// Genuinely not installed — re-check (the panel shows the install steps).
 			recheck();
+			setRunning(false); // didn't actually run — release the guard
 			return;
 		}
 		const af = state.selectedAirfoil;
 		const isNaca0012 = !af || af.id === "naca-0012";
-		setRunning(true);
 		setStatusMessage("Running OpenFOAM RANS — watch the terminal…");
 		renderer.suspend();
 		process.stdout.write("\x1b[2J\x1b[H");
@@ -990,6 +997,7 @@ export function CfdTab() {
 							id="cfd-field-box"
 							flexGrow={1}
 							flexDirection="column"
+							onSizeChange={() => setLayoutTick((v) => v + 1)}
 							onMouseDown={fieldDrag.onMouseDown}
 							onMouseDrag={fieldDrag.onMouseDrag}
 							onMouseDragEnd={fieldDrag.onMouseDragEnd}
@@ -1003,6 +1011,7 @@ export function CfdTab() {
 					layers={sceneLayers}
 					boxId="cfd-field-box"
 					imageId={4700}
+					layoutTick={layoutTick}
 					active={() =>
 						state.activeTab === "cfd" &&
 						fieldMode() !== "none" &&

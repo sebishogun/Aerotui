@@ -32,7 +32,7 @@ export const welcomeTour: Tutorial = {
 		{
 			id: "welcome-tabs",
 			title: "Tab Navigation",
-			instruction: "Use number keys 1-8 to switch tabs: Airfoils, Analysis, Design, Vault, VSP, Git, Chat, CFD. Or use Tab/Shift+Tab.",
+			instruction: "Use number keys 1-8 to switch tabs: Airfoils, Analysis, Design, VSP, CFD, Vault, Chat, Git. Or use Tab/Shift+Tab.",
 			hints: ["Try pressing '2' to go to Analysis tab"],
 			targetTab: "analysis",
 			trigger: { type: "navigation", tab: "analysis" },
@@ -269,26 +269,28 @@ export const xfoilGraphics: Tutorial = {
 				"Press Shift+C to open an XFOIL Cp (pressure coefficient) plot. " +
 				"A new window will appear showing Cp vs x/c at the default alpha.",
 			hints: ["Shift+C spawns a new XFOIL session in OPER mode"],
-			trigger: { type: "key", key: "C", shift: true },
+			// OpenTUI lowercases keys — the dispatched event is key:"c", shift:true.
+			trigger: { type: "key", key: "c", shift: true },
 		},
 		{
 			id: "xgfx-switch-polar",
-			title: "Switch to Polar View",
+			title: "Open the Polar Plots",
 			instruction:
-				"Type ':xfoil polar' in command mode to switch the same window to a multi-panel polar plot " +
-				"(CL-alpha, CL-CD, CM-alpha, and transition). No new session is created — it reuses the existing one.",
-			hints: ["Press ':' to enter command mode, then type 'xfoil polar'"],
-			trigger: { type: "action", action: "xfoil-plot" },
+				"Press Shift+P to open the multi-panel XFOIL polar plot " +
+				"(CL-alpha, CL-CD, CM-alpha, and transition). Tip: in command mode ':xfoil polar' " +
+				"switches an existing window instead of opening a new one.",
+			hints: ["Shift+P opens the polar plot window"],
+			trigger: { type: "key", key: "p", shift: true },
 		},
 		{
 			id: "xgfx-switch-bl",
-			title: "Switch to Boundary Layer",
+			title: "Fetch the Boundary Layer",
 			instruction:
-				"Type ':xfoil h' to view the shape parameter (H) vs x. " +
-				"H indicates whether the boundary layer is laminar (~2.5) or turbulent (~1.4). " +
-				"Other BL variables: ':xfoil cf' (skin friction), ':xfoil n' (amplification), ':xfoil ue' (edge velocity).",
-			hints: ["All :xfoil commands reuse the active XFOIL session"],
-			trigger: { type: "action", action: "xfoil-plot" },
+				"Press Shift+B to fetch and display the boundary-layer data (H, Cf, transition). " +
+				"H indicates whether the BL is laminar (~2.5) or turbulent (~1.4). Tip: in command mode " +
+				"':xfoil h/cf/n/ue' switch the plotted BL variable.",
+			hints: ["Shift+B fetches & displays the boundary layer"],
+			trigger: { type: "key", key: "b", shift: true },
 		},
 		{
 			id: "xgfx-change-alpha",
@@ -340,7 +342,7 @@ export const cfdViewer: Tutorial = {
 		{
 			id: "cfd-tab",
 			title: "The CFD Tab",
-			instruction: "Press '8' to open the CFD tab. It needs an OpenFOAM install detected on your system (it says so at the top); if it's missing, see openfoam.org.",
+			instruction: "Press '5' to open the CFD tab. It needs an OpenFOAM install detected on your system (it says so at the top); if it's missing, see openfoam.org.",
 			targetTab: "cfd",
 			trigger: { type: "navigation", tab: "cfd" },
 		},
@@ -415,7 +417,7 @@ export const vspBasics: Tutorial = {
 		{
 			id: "vsp-tab",
 			title: "The VSP Tab",
-			instruction: "Press '5' to open the VSP tab. The status panel shows whether OpenVSP is available; the GUI binary is often missing (the Python wheel ships the API + solvers, not the GUI) — which is exactly why the in-terminal 3D view exists.",
+			instruction: "Press '4' to open the VSP tab. The status panel shows whether OpenVSP is available; the GUI binary is often missing (the Python wheel ships the API + solvers, not the GUI) — which is exactly why the in-terminal 3D view exists.",
 			targetTab: "vsp",
 			trigger: { type: "navigation", tab: "vsp" },
 		},

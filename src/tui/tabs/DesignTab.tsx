@@ -2186,7 +2186,9 @@ export function DesignTab() {
 			// snapshot (the carousel then flips through the design's history).
 			if (mod && modR) {
 				try {
-					const parentId = designLineageHead() ?? listSnapshots()[0]?.id;
+					// Parent under the newest snapshot OF THE SAME airfoil — NOT the global
+				// newest (listSnapshots()[0]), which welded airfoil B under A's family.
+				const parentId = designLineageHead() ?? listSnapshots().find((s) => s.name === mod.name)?.id;
 					const snap = saveSnapshot(mod, {
 						result: modR,
 						note: "auto @ analyze",

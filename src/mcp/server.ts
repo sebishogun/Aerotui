@@ -327,48 +327,42 @@ if (LAZY_ROUTER_MODE) {
 			// 4. {"name":{"ClarkY Test Wing":"ClarkY Test Wing"}} - value as both key and value
 			// 5. {"span":{"8":"8"}} - number as string, key=value pair
 			// We need to unwrap these to just {"name":"value"} or {"span":8}
+			// Recursively unwrap the malformed wrappers local models emit. RECURSION is
+			// the fix: the old pass only touched top-level scalars, so arrays-of-objects
+			// (vsp_build_wing stations/segments, batch Re_list) and double-nested values
+			// ({"alpha":{"alpha":{"value":5}}}) reached the real handlers malformed.
+			const normalizeValue = (key: string, val: unknown): unknown => {
+				if (Array.isArray(val)) return val.map((v, i) => normalizeValue(String(i), v));
+				if (!val || typeof val !== "object") return val;
+				const obj = val as Record<string, unknown>;
+				const objKeys = Object.keys(obj);
+				// {value:X} / {type,value:X}
+				if ("value" in obj) return normalizeValue(key, obj.value);
+				// {name:{name:X}}
+				if (key in obj && objKeys.length === 1) return normalizeValue(key, obj[key]);
+				if ("default" in obj && objKeys.length === 1) return normalizeValue(key, obj.default);
+				if (objKeys.length === 1) {
+					const innerKey = objKeys[0];
+					const innerVal = obj[innerKey];
+					if (innerVal === true || innerVal === false) {
+						const numVal = Number(innerKey);
+						return !Number.isNaN(numVal) ? numVal : innerKey;
+					}
+					if (innerKey === innerVal || innerKey === String(innerVal)) {
+						const numVal = Number(innerKey);
+						return !Number.isNaN(numVal) ? numVal : innerKey;
+					}
+					const numVal = Number(innerVal);
+					return typeof innerVal === "string" && !Number.isNaN(numVal) ? numVal : normalizeValue(key, innerVal);
+				}
+				// A genuine object (e.g. a wing spec) — normalize each field.
+				const out: Record<string, unknown> = {};
+				for (const [k, v] of Object.entries(obj)) out[k] = normalizeValue(k, v);
+				return out;
+			};
 			const normalizedArgs: Record<string, unknown> = {};
 			for (const [key, val] of Object.entries(args || {})) {
-				if (val && typeof val === "object" && !Array.isArray(val)) {
-					const obj = val as Record<string, unknown>;
-					const objKeys = Object.keys(obj);
-
-					// Check for common malformed patterns from local models
-					if ("value" in obj) {
-						// Pattern 2 & 3: {"value": X} or {"type": "string", "value": X}
-						normalizedArgs[key] = obj.value;
-					} else if (key in obj) {
-						// Pattern 1: {"name": {"name": X}}
-						normalizedArgs[key] = obj[key];
-					} else if ("default" in obj) {
-						normalizedArgs[key] = obj.default;
-					} else if (objKeys.length === 1) {
-						// Pattern 4, 5, 6: Single key-value pair patterns
-						// e.g., {"ClarkY Test Wing": "ClarkY Test Wing"} or {"8": "8"} or {"TestWing": true}
-						const innerKey = objKeys[0];
-						const innerVal = obj[innerKey];
-
-						// Pattern 6: {"TestWing": true} - value as key, true as value
-						if (innerVal === true || innerVal === false) {
-							// The key IS the value - try to parse as number
-							const numVal = Number(innerKey);
-							normalizedArgs[key] = !isNaN(numVal) ? numVal : innerKey;
-						} else if (innerKey === innerVal || innerKey === String(innerVal)) {
-							// Pattern 4 & 5: key and value are the same
-							const numVal = Number(innerKey);
-							normalizedArgs[key] = !isNaN(numVal) ? numVal : innerKey;
-						} else {
-							// Otherwise use the inner value
-							const numVal = Number(innerVal);
-							normalizedArgs[key] = typeof innerVal === "string" && !isNaN(numVal) ? numVal : innerVal;
-						}
-					} else {
-						// Keep as-is if no recognized pattern
-						normalizedArgs[key] = val;
-					}
-				} else {
-					normalizedArgs[key] = val;
-				}
+				normalizedArgs[key] = normalizeValue(key, val);
 			}
 
 			// Log normalization for debugging
@@ -2094,9 +2088,9 @@ registerTool(
 	"vsp_add_wing",
 	{
 		name: z.string().optional().describe("Wing name (default: 'Main Wing')"),
-		span: z.number().describe("Total wingspan in meters"),
-		rootChord: z.number().describe("Root chord length in meters"),
-		tipChord: z.number().optional().describe("Tip chord length in meters (default: same as root)"),
+		span: z.number().positive().describe("Total wingspan in meters"),
+		rootChord: z.number().positive().describe("Root chord length in meters"),
+		tipChord: z.number().positive().optional().describe("Tip chord length in meters (default: same as root)"),
 		sweep: z.number().optional().describe("Sweep angle in degrees (default: 0)"),
 		dihedral: z.number().optional().describe("Dihedral angle in degrees (default: 0)"),
 		twist: z.number().optional().describe("Tip twist angle in degrees (default: 0)"),
@@ -2130,7 +2124,7 @@ registerTool(
 						name,
 						span,
 						rootChord,
-						tipChord: tipChord || rootChord,
+						tipChord: tipChord ?? rootChord,
 						sweep: sweep || 0,
 						dihedral: dihedral || 0,
 						twist: twist || 0,
@@ -2153,8 +2147,8 @@ registerTool(
 	"vsp_add_fuselage",
 	{
 		name: z.string().optional().describe("Fuselage name (default: 'Fuselage')"),
-		length: z.number().describe("Fuselage length in meters"),
-		diameter: z.number().describe("Maximum fuselage diameter in meters"),
+		length: z.number().positive().describe("Fuselage length in meters"),
+		diameter: z.number().positive().describe("Maximum fuselage diameter in meters"),
 	},
 	async ({ name = "Fuselage", length, diameter }) => {
 		try {
@@ -2703,7 +2697,11 @@ const feaError = (msg: string) => ({
 async function resolveFeaGeom(geomId?: string): Promise<string | null> {
 	if (geomId) return geomId;
 	const g = await feaListGeoms();
-	return g.success && g.data && g.data.length > 0 ? g.data[0].id : null;
+	if (!g.success || !g.data || g.data.length === 0) return null;
+	// Prefer a WING — a fuselage as geom0 segfaults the FEA mesher (the TUI's
+	// addStructure searches /wing/i for the same reason; the MCP path didn't).
+	const wing = g.data.find((x) => /wing/i.test(x.name));
+	return (wing ?? g.data[0]).id;
 }
 
 registerTool("vsp_fea_list_structures", {}, async () => {

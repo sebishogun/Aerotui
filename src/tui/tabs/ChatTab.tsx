@@ -1182,6 +1182,14 @@ export function ChatTab() {
 							setStreamingResponse((prev) => prev + token);
 						},
 						onComplete: (response) => {
+							// Session changed mid-stream (clearChat) — discard, don't splice
+							// the old reply into the new chat. Same guard as the LLM path.
+							if (currentSessionId() !== sessionId) {
+								setIsStreaming(false);
+								setStreamingResponse("");
+								setCurrentStage("idle");
+								return;
+							}
 							const content = response.content || "";
 							const assistantMessage: ChatMessage = {
 								role: "assistant",

@@ -3031,6 +3031,10 @@ export function VSPTab() {
 						if (m) {
 							setModel(m);
 							setGeoms(m.geometries);
+							// Clear the OLD triangles so the rebuild effect (which skips a
+							// non-empty set) regenerates from the reshaped geometry —
+							// otherwise Model/Wireframe/FEA previews stayed stale.
+							setModelTris([]);
 						}
 					} catch {
 						/* GUI may have saved elsewhere; the reload epoch still re-lists */

@@ -116,8 +116,14 @@ export function PparOverlay() {
 
 	const apply = (): void => {
 		const p = params();
-		// Drop the override entirely when it's just the bare defaults with no refine.
-		setPanelParams({ ...p });
+		// Drop the override entirely when it's just the bare defaults with no refine —
+		// pressing Enter on untouched defaults otherwise stored a permanent "CUSTOM".
+		const isBareDefault =
+			!refineActive() &&
+			p.numPanels === DEFAULT_PANEL_PARAMETERS.numPanels &&
+			p.bunching === DEFAULT_PANEL_PARAMETERS.bunching &&
+			p.teLeDensityRatio === DEFAULT_PANEL_PARAMETERS.teLeDensityRatio;
+		setPanelParams(isBareDefault ? null : { ...p });
 		setStatusMessage(
 			`Paneling applied: N=${p.numPanels} P=${p.bunching} T=${p.teLeDensityRatio}` +
 				(refineActive() ? ` · refine ×${p.refineRatio} over x/c ${p.refineStart}–${p.refineEnd}` : "") +

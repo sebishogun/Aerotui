@@ -179,7 +179,10 @@ export function WingDesigner(props: {
 			const last = arr[arr.length - 1] ?? { span: 3, sweep: 5, dihedral: 2, airfoil: "NACA 0010", chord: 0.6 };
 			return [...arr, { ...last, chord: Math.max(0.2, r1(last.chord * 0.7)) }];
 		});
-		setSel(rowCount()); // select the new last row (rowCount before update = old count = new index)
+		// Select the new last section. setSections is synchronous, so sections().length
+		// is ALREADY the new count (N+1) = the new section's row (root=0, sections=1..N+1).
+		// rowCount() here would be N+2 — one past the end, leaving nothing selected.
+		setSel(sections().length);
 		setField(0);
 	};
 	const removeSection = (): void => {

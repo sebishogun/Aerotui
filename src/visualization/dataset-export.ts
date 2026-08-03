@@ -21,6 +21,10 @@ import {
 export function polarToXlsx(polar: Polar): Uint8Array {
 	const rows = polar.points.map((p) => ({
 		alpha_deg: p.alpha,
+		// Per-point Re/Mach so a Re/Mach sweep keeps its swept variable (the
+		// point-level value varies; it falls back to the polar's for alpha sweeps).
+		Re: p.Re ?? polar.Re,
+		Mach: p.Mach ?? polar.Mach,
 		CL: p.CL,
 		CD: p.CD,
 		CM: p.CM,
@@ -64,7 +68,17 @@ export function polarToMatplotlibScript(
 	polar: Polar,
 	settings: FigureSettings = DEFAULT_FIGURE_SETTINGS,
 ): string {
-	const a = polar.points.map((p) => p.alpha);
+	const sv = polar.sweepVar;
+	const isParam = sv === "re" || sv === "mach";
+	const svLabel = sv === "re" ? "Re" : "Mach";
+	// x-axis: the swept variable (Re in millions / Mach) for a parametric sweep with
+	// alpha held fixed, else alpha. Plotting a sweep against alpha gave vertical lines.
+	const xv = isParam
+		? polar.points.map((p) =>
+				sv === "re" ? (p.Re ?? polar.Re) / 1e6 : (p.Mach ?? polar.Mach),
+			)
+		: polar.points.map((p) => p.alpha);
+	const xlabel = isParam ? (sv === "re" ? "Re [millions]" : "Mach") : "alpha [deg]";
 	const cl = polar.points.map((p) => p.CL);
 	const cd = polar.points.map((p) => p.CD);
 	const cm = polar.points.map((p) => p.CM);
@@ -80,16 +94,46 @@ export function polarToMatplotlibScript(
 		panelScriptLines(ax, id, settings)
 			.map((l) => `${l}\n`)
 			.join("");
+	// For a parametric sweep, mirror the in-app board: CL / CD / CM / L-D all vs the
+	// swept variable. For an alpha sweep, keep the classic CL–α / drag-polar / CM–α / L-D–α.
+	const plotBlock = isParam
+		? `axs[0, 0].plot(x, CL, ${style})
+axs[0, 0].set(xlabel="${xlabel}", ylabel="$C_L$", title="$C_L$ vs ${svLabel}")
+
+axs[0, 1].plot(x, CD, ${style})
+axs[0, 1].set(xlabel="${xlabel}", ylabel="$C_D$", title="$C_D$ vs ${svLabel}")
+
+axs[1, 0].plot(x, CM, ${style})
+axs[1, 0].set(xlabel="${xlabel}", ylabel="$C_M$", title="$C_M$ vs ${svLabel}")
+
+axs[1, 1].plot(x, LD, ${style})
+axs[1, 1].set(xlabel="${xlabel}", ylabel="L/D", title="L/D vs ${svLabel}")
+
+${extra("sweep-cl", "axs[0, 0]")}${extra("sweep-cd", "axs[0, 1]")}${extra("sweep-cm", "axs[1, 0]")}${extra("sweep-ld", "axs[1, 1]")}`
+		: `axs[0, 0].plot(x, CL, ${style})
+axs[0, 0].set(xlabel="${xlabel}", ylabel="$C_L$", title="Lift curve")
+
+axs[0, 1].plot(CD, CL, ${style})
+axs[0, 1].set(xlabel="$C_D$", ylabel="$C_L$", title="Drag polar")
+
+axs[1, 0].plot(x, CM, ${style})
+axs[1, 0].set(xlabel="${xlabel}", ylabel="$C_M$", title="Pitching moment")
+
+axs[1, 1].plot(x, LD, ${style})
+axs[1, 1].set(xlabel="${xlabel}", ylabel="L/D", title="Efficiency")
+
+${extra("cl-alpha", "axs[0, 0]")}${extra("drag-polar", "axs[0, 1]")}${extra("cm-alpha", "axs[1, 0]")}${extra("ld-alpha", "axs[1, 1]")}`;
 	return `#!/usr/bin/env python3
 """AeroTUI polar figures — generated; edit freely.
 
 Reproduces the app's four headline plots for ${name}
 (Re = ${polar.Re.toExponential(2)}, Mach = ${polar.Mach}, Ncrit = ${polar.Ncrit},
-engine: ${polar.source}). Run:  python3 this_file.py  →  saves a PNG + shows.
+engine: ${polar.source}${isParam ? `, ${svLabel} sweep at alpha = ${polar.points[0]?.alpha ?? 0}°` : ""}).
+Run:  python3 this_file.py  →  saves a PNG + shows.
 """
 import matplotlib.pyplot as plt
 
-alpha = ${fmt(a)}
+x = ${fmt(xv)}  # ${xlabel}
 CL = ${fmt(cl)}
 CD = ${fmt(cd)}
 CM = ${fmt(cm)}
@@ -99,19 +143,7 @@ plt.rcParams.update({"lines.linewidth": 1.8, "lines.markersize": 3.5, "axes.titl
 fig, axs = plt.subplots(2, 2, figsize=(${settings.width}, ${settings.height}), constrained_layout=True)
 fig.suptitle("${sup}")
 
-axs[0, 0].plot(alpha, CL, ${style})
-axs[0, 0].set(xlabel="alpha [deg]", ylabel="$C_L$", title="Lift curve")
-
-axs[0, 1].plot(CD, CL, ${style})
-axs[0, 1].set(xlabel="$C_D$", ylabel="$C_L$", title="Drag polar")
-
-axs[1, 0].plot(alpha, CM, ${style})
-axs[1, 0].set(xlabel="alpha [deg]", ylabel="$C_M$", title="Pitching moment")
-
-axs[1, 1].plot(alpha, LD, ${style})
-axs[1, 1].set(xlabel="alpha [deg]", ylabel="L/D", title="Efficiency")
-
-${extra("cl-alpha", "axs[0, 0]")}${extra("drag-polar", "axs[0, 1]")}${extra("cm-alpha", "axs[1, 0]")}${extra("ld-alpha", "axs[1, 1]")}
+${plotBlock}
 for ax in axs.flat:
     ax.grid(${settings.grid ? "True" : "False"}, which="major", alpha=0.35)
     ax.grid(${settings.grid ? "True" : "False"}, which="minor", alpha=0.12)

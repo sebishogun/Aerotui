@@ -49,12 +49,36 @@ describe("polarToXlsx", () => {
 describe("polarToMatplotlibScript", () => {
 	test("embeds the data and the four figures, runnable shape", () => {
 		const py = polarToMatplotlibScript(polar());
-		expect(py).toContain("alpha = [0, 2, 4]");
+		// alpha sweep: x IS alpha (labelled), classic drag-polar layout.
+		expect(py).toContain("x = [0, 2, 4]  # alpha [deg]");
 		expect(py).toContain("CL = [0.25, 0.47, 0.69]");
 		expect(py).toContain("Drag polar");
 		expect(py).toContain("Pitching moment");
 		expect(py).toContain("plt.subplots(2, 2");
 		expect(py).toContain('savefig("polar_figures.png"');
+	});
+
+	test("a Re sweep plots against Re (millions), not alpha", () => {
+		const reSweep: Polar = {
+			...polar(),
+			sweepVar: "re",
+			points: [2e5, 1e6, 3e6].map((Re, i) => ({
+				alpha: 5,
+				CL: 0.6 + i * 0.02,
+				CD: 0.012,
+				CM: -0.05,
+				Top_Xtr: 0.4,
+				Bot_Xtr: 0.6,
+				source: "xfoil",
+				Re,
+				Mach: 0,
+			})),
+		};
+		const py = polarToMatplotlibScript(reSweep);
+		expect(py).toContain("x = [0.2, 1, 3]  # Re [millions]");
+		expect(py).toContain('title="$C_L$ vs Re"');
+		expect(py).not.toContain("Drag polar"); // CD-vs-Re replaces the drag polar
+		expect(py).not.toContain("alpha [deg]");
 	});
 });
 

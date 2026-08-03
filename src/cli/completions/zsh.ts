@@ -6,10 +6,11 @@
 import { CLI_COMMANDS } from "../registry";
 
 export function generateZshCompletion(): string {
-	// Derived from the command registry so it never goes stale.
-	const commandLines = CLI_COMMANDS.map(
-		(c) => `        '${c.name}:${c.summary.replace(/'/g, "")}'`,
-	).join("\n");
+	// Derived from the command registry so it never goes stale (deduped by name —
+	// subcommand variants repeat the same name).
+	const commandLines = CLI_COMMANDS.filter((c, i, a) => a.findIndex((x) => x.name === c.name) === i)
+		.map((c) => `        '${c.name}:${c.summary.replace(/'/g, "")}'`)
+		.join("\n");
 	return `#compdef aerotui
 
 # Zsh completion for aerotui

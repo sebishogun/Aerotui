@@ -7,7 +7,9 @@ import { CLI_COMMANDS } from "../registry";
 
 // Derive from the single command registry so completions never go stale (the old
 // hardcoded list had 11 of ~30 commands — no polar variants, vsp, cfd, foam, …).
-const COMMANDS = CLI_COMMANDS.map((c) => c.name);
+// Dedupe: CLI_COMMANDS has repeated names for subcommand variants (vsp/cfd/batch),
+// which would produce duplicate PowerShell hashtable keys (a hard error) and noise here.
+const COMMANDS = [...new Set(CLI_COMMANDS.map((c) => c.name))];
 
 const GLOBAL_OPTIONS = [
 	"-h",

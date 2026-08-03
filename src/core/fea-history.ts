@@ -70,6 +70,11 @@ function isPart(p: unknown): p is FeaRunPart {
 }
 
 /** Parse a history file's text into a clean list. Pure (for tests). */
+/** Coerce a persisted value to a finite number (a corrupt runs.json must not crash). */
+function num(v: unknown, d = 0): number {
+	return typeof v === "number" && Number.isFinite(v) ? v : d;
+}
+
 export function parseFeaRuns(text: string): FeaRun[] {
 	try {
 		const raw = JSON.parse(text);
@@ -91,15 +96,17 @@ export function parseFeaRuns(text: string): FeaRun[] {
 					relLocation: typeof p.relLocation === "number" ? p.relLocation : null,
 				})),
 				material: r.material,
-				weightKg: r.weightKg,
-				loadFactor: r.loadFactor,
+				// Coerce numerics — a corrupt runs.json (string/null here) otherwise
+				// crashed the history overlay at .toFixed(1).
+				weightKg: num(r.weightKg),
+				loadFactor: num(r.loadFactor),
 				distribution: r.distribution,
-				designLoadN: r.designLoadN,
-				nodes: r.nodes,
-				elements: r.elements,
-				maxVonMisesMPa: r.maxVonMisesMPa,
-				maxDispMm: r.maxDispMm,
-				safetyFactor: r.safetyFactor ?? null,
+				designLoadN: num(r.designLoadN),
+				nodes: num(r.nodes),
+				elements: num(r.elements),
+				maxVonMisesMPa: num(r.maxVonMisesMPa),
+				maxDispMm: num(r.maxDispMm),
+				safetyFactor: Number.isFinite(r.safetyFactor as number) ? (r.safetyFactor as number) : null,
 				pass: r.pass,
 				thumb: typeof r.thumb === "string" ? r.thumb : undefined,
 			}));
