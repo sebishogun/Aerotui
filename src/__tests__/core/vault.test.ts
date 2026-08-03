@@ -197,6 +197,24 @@ describe("Polar Storage", () => {
 		expect(list.length).toBe(2);
 	});
 
+	test("re-storing the SAME polar dedups (update in place, no bloat)", async () => {
+		const af = generateMockAirfoil();
+		const polar = generateMockPolar(af, 1e6);
+
+		const s1 = await vault.storePolar(polar, af.id, "first");
+		await vault.storePolar(polar, af.id, "second"); // identical → dedup
+		await vault.storePolar(polar, af.id, "third"); // identical → dedup
+
+		expect(vault.listPolars().length).toBe(1); // was 3 before the fix
+		// The entry keeps its original id + notes; a genuinely different polar is separate.
+		const kept = vault.listPolars()[0];
+		expect(kept.id).toBe(s1.id);
+		expect(kept.notes).toBe("first");
+
+		await vault.storePolar(generateMockPolar(af, 2e6), af.id); // different Re
+		expect(vault.listPolars().length).toBe(2);
+	});
+
 	test("listPolars returns sorted by date (newest first)", async () => {
 		const polar1 = generateMockPolar();
 		const polar2 = generateMockPolar();

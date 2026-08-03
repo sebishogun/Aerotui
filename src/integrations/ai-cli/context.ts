@@ -345,7 +345,6 @@ export function getMCPConfigPath(): string {
  */
 export async function setupSystemWideMCP(): Promise<{ locations: string[]; errors: string[] }> {
 	const config = getMCPConfigObject();
-	const configContent = JSON.stringify(config, null, 2);
 
 	// Standard `mcpServers`-format locations (Claude Code + generic MCP readers).
 	// OpenCode is NOT here — it uses a different file/format (opencode.json), so
@@ -366,7 +365,27 @@ export async function setupSystemWideMCP(): Promise<{ locations: string[]; error
 			if (!fs.existsSync(dir)) {
 				fs.mkdirSync(dir, { recursive: true });
 			}
-			fs.writeFileSync(loc, configContent);
+			// MERGE into any existing config — these files are shared with the user's
+			// OTHER MCP servers, so a blind overwrite would silently delete them. Keep
+			// their servers + top-level keys; only add/replace our own under mcpServers.
+			let out: Record<string, unknown> = config as Record<string, unknown>;
+			if (fs.existsSync(loc)) {
+				try {
+					const existing = JSON.parse(fs.readFileSync(loc, "utf-8")) as Record<string, unknown>;
+					const ours = config as { mcpServers?: Record<string, unknown> };
+					out = {
+						...existing,
+						...config,
+						mcpServers: {
+							...((existing.mcpServers as Record<string, unknown>) ?? {}),
+							...(ours.mcpServers ?? {}),
+						},
+					};
+				} catch {
+					/* existing file is unparseable — fall back to writing ours fresh */
+				}
+			}
+			fs.writeFileSync(loc, JSON.stringify(out, null, 2));
 			written.push(loc);
 		} catch (err) {
 			errors.push(`${loc}: ${err instanceof Error ? err.message : String(err)}`);
@@ -454,8 +473,7 @@ export async function setupOpenCodeMCP(): Promise<string> {
  * Copies config to ~/.claude/mcp.json
  */
 export async function setupClaudeCodeMCP(): Promise<void> {
-	const config = getMCPConfigObject();
-	const configContent = JSON.stringify(config, null, 2);
+	const config = getMCPConfigObject() as { mcpServers?: Record<string, unknown> };
 
 	// Claude Code reads from ~/.claude/mcp.json
 	const claudeDir = path.join(os.homedir(), ".claude");
@@ -466,7 +484,24 @@ export async function setupClaudeCodeMCP(): Promise<void> {
 		fs.mkdirSync(claudeDir, { recursive: true });
 	}
 
-	fs.writeFileSync(claudeMcpPath, configContent);
+	// MERGE — do not clobber the user's other Claude Code MCP servers.
+	let out: Record<string, unknown> = config as Record<string, unknown>;
+	if (fs.existsSync(claudeMcpPath)) {
+		try {
+			const existing = JSON.parse(fs.readFileSync(claudeMcpPath, "utf-8")) as Record<string, unknown>;
+			out = {
+				...existing,
+				...config,
+				mcpServers: {
+					...((existing.mcpServers as Record<string, unknown>) ?? {}),
+					...(config.mcpServers ?? {}),
+				},
+			};
+		} catch {
+			/* unparseable — write ours fresh */
+		}
+	}
+	fs.writeFileSync(claudeMcpPath, JSON.stringify(out, null, 2));
 }
 
 /**

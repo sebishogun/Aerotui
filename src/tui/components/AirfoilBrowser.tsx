@@ -181,7 +181,10 @@ export function AirfoilBrowser() {
 		const matched = stateSelectedId
 			? list.find((airfoil) => airfoil.id === stateSelectedId)
 			: null;
-		const initial = matched ?? list[0];
+		// Only fall back to list[0] when there was NO restored selection — a restored
+		// airfoil that isn't in the catalogue list (e.g. a 5-digit NACA 23012) must be
+		// KEPT, not silently replaced by the catalogue's first entry.
+		const initial = matched ?? (stateSelectedId ? null : list[0]);
 
 		if (initial) {
 			lockAirfoilSelection(initial);
@@ -400,9 +403,10 @@ export function AirfoilBrowser() {
 			// Run batch analysis with Shift+P or Enter (when in batch mode with selections)
 			case "P":
 				if (batchState.batchMode && getBatchSelectionCount() > 0) {
-					// Get all selected airfoils
+					// ALL selected airfoils — filter the FULL catalogue, not the current
+					// view, so selections made under another category/search still run.
 					const selectedIds = batchState.selectedAirfoils;
-					const airfoilsToAnalyze = list.filter((a) => selectedIds.has(a.id));
+					const airfoilsToAnalyze = allAirfoils().filter((a) => selectedIds.has(a.id));
 					runBatchPolarAnalysis(airfoilsToAnalyze);
 				}
 				break;

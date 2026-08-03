@@ -229,6 +229,7 @@ export function loadConfig(): AeroTUIConfig {
 			keybindings: { ...DEFAULT_KEYBINDINGS, ...parsed.keybindings },
 			analysis: { ...DEFAULT_ANALYSIS, ...parsed.analysis },
 			figures: parsed.figures,
+			ai: parsed.ai,
 		};
 
 		_configLoaded = true;

@@ -58,7 +58,9 @@ export async function savePlotToProject(
 ): Promise<string> {
 	const png = encodePng(buf.data, buf.width, buf.height);
 	const safe = label.replace(/[^a-z0-9]+/gi, "-").toLowerCase() || "plot";
-	const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+	// slice(0,23) keeps milliseconds — slice(0,19) dropped them, so two saves in the
+	// same second overwrote each other.
+	const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 23);
 	const path = join(getSavedPlotsDir(), `${safe}-${stamp}.png`);
 	await Bun.write(path, png);
 	return path;

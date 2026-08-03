@@ -312,8 +312,11 @@ export class VSPInstaller {
 				return "aur";
 			}
 		}
-		// Note: No Homebrew formula exists for OpenVSP, so use download method for macOS
-		if (this.platform.os === "linux" || this.platform.os === "macos") {
+		// Download is LINUX-ONLY: installViaDownload only unzips a .zip and looks for
+		// OpenVSP-<ver>-Linux. macOS ships a .dmg (never mounted) and has no Homebrew
+		// formula, so recommend the manual instructions there rather than a method
+		// that always fails silently.
+		if (this.platform.os === "linux") {
 			return "download";
 		}
 		return "manual";
@@ -673,10 +676,12 @@ export class VSPInstaller {
 		onOutput?.("Installing Python packages in dependency order...\n");
 
 		const pseudoDir = join(buildDir, "OpenVSP-prefix", "src", "OpenVSP-build", "python_pseudo");
-		const pipPath = pythonPath.replace(/python3?$/, "pip3");
-		const pipExists = existsSync(pipPath);
-		const pipCmd = pipExists ? pipPath : pythonPath;
-		const pipPrefix = pipExists ? [] : ["-m", "pip"];
+		// Always invoke pip AS `<python> -m pip`. The old derive-a-pip3-path trick broke
+		// on a version-suffixed interpreter: `/usr/bin/python3.12` failed the /python3?$/
+		// match, so pipPath stayed = the interpreter, existsSync said "found", and it ran
+		// `python3.12 install <dir>` (no `-m pip`) → every package install silently failed.
+		const pipCmd = pythonPath;
+		const pipPrefix = ["-m", "pip"];
 
 		// Install packages in order: utilities, openvsp_config, degen_geom, openvsp
 		const packages = ["utilities", "openvsp_config", "degen_geom", "openvsp"];

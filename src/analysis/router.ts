@@ -363,8 +363,21 @@ export async function generatePolar(
 		alphas = config.alphas;
 	} else {
 		alphas = [];
-		for (let a = alphaRange.start; a <= alphaRange.end; a += alphaRange.step) {
-			alphas.push(a);
+		const step = alphaRange.step;
+		// A non-positive step (0 or NaN) would loop forever; a tiny step could
+		// exhaust memory. Guard both: step≤0 → a single point at start; cap the
+		// count so a pathological (start,end,step) can't hang the app.
+		if (!(step > 0)) {
+			alphas.push(alphaRange.start);
+		} else {
+			const MAX_ALPHA_POINTS = 1000;
+			for (
+				let a = alphaRange.start;
+				a <= alphaRange.end && alphas.length < MAX_ALPHA_POINTS;
+				a += step
+			) {
+				alphas.push(a);
+			}
 		}
 	}
 

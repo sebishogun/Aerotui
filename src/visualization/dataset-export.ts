@@ -43,7 +43,18 @@ export function polarToXlsx(polar: Polar): Uint8Array {
 	return new Uint8Array(XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer);
 }
 
-const fmt = (xs: number[]): string => `[${xs.map((v) => +v.toPrecision(6)).join(", ")}]`;
+// Emit a Python list literal. Bare NaN/Infinity are NameErrors in Python, so map
+// non-finite values (e.g. a non-converged polar point) to valid float() calls —
+// matplotlib renders NaN as a gap, which is the right behaviour.
+const fmt = (xs: number[]): string =>
+	`[${xs
+		.map((v) => {
+			if (Number.isNaN(v)) return "float('nan')";
+			if (v === Number.POSITIVE_INFINITY) return "float('inf')";
+			if (v === Number.NEGATIVE_INFINITY) return "float('-inf')";
+			return String(+v.toPrecision(6));
+		})
+		.join(", ")}]`;
 
 /**
  * A self-contained matplotlib script reproducing the app's four headline

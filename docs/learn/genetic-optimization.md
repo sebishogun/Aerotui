@@ -83,14 +83,13 @@ _AeroTUI's genome (shape knobs) and its objectives + penalty constraints._
 
 ### The genome
 
-A design is encoded as a vector of real-valued GENES — here, geometric modifiers applied to a base airfoil. AeroTUI's design space exposes six, each with bounds the GA samples within:
+A design is encoded as a vector of real-valued GENES — here, geometric modifiers applied to a base airfoil. AeroTUI's presets optimize four genes, each with bounds the GA samples within:
 
 - thicknessScale (0.7–1.5) — scale the t/c distribution
 - camberScale (0.5–2.0) — scale the camber line
-- camberLocation (0.2–0.6 x/c) — move the point of max camber
-- thicknessLocation (0.2–0.5 x/c) — move the point of max thickness
 - leRadius (0.5–2.0) — leading-edge bluntness
 - teThickness (0.0–0.01) — trailing-edge closure
+- (camberLocation / thicknessLocation — reserved: no geometry transform wired yet, so the presets leave them out)
 
 > [!NOTE]
 > This is a compact, well-behaved parameterization. Research optimizers go finer-grained — CST/Kulfan weights or B-spline control points give dozens of genes and access to shapes no NACA modifier can reach — at the cost of a much bigger, bumpier search space. Same GA, more dimensions.

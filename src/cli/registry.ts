@@ -42,7 +42,7 @@ export const CLI_COMMANDS: CliCommand[] = [
 		name: "polar",
 		display: "polar <airfoil>",
 		summary: "Alpha-sweep polar generation",
-		usage: ["--alpha-start      Starting alpha (default: -5)", "--alpha-end        Ending alpha (default: 15)", "--alpha-step       Alpha increment (default: 1)", "aerotui polar \"NACA 0012\" -r 1e6 --alpha-start -2 --alpha-end 12"],
+		usage: ["--alpha-start      Starting alpha (default: -5)", "--alpha-end        Ending alpha (default: 15)", "--alpha-step       Alpha increment (default: 0.5)", "aerotui polar \"NACA 0012\" -r 1e6 --alpha-start -2 --alpha-end 12"],
 	},
 	{
 		name: "clpolar",
@@ -108,7 +108,7 @@ export const CLI_COMMANDS: CliCommand[] = [
 		name: "render",
 		display: "render <airfoil>",
 		summary: "Render airfoil as Kitty/Sixel graphics",
-		usage: ["--width <px>       Image width in pixels (default: 600)", "--height <px>      Image height in pixels (default: 200)", "--protocol <type>  Graphics protocol: auto, kitty, sixel (default: auto)", "--show-chord       Show chord line (default: true)", "--show-camber      Show camber line (default: false)", "aerotui render \"NACA 0012\"", "aerotui render \"NACA 2412\" --width 800 --height 300", "aerotui render clark-y --protocol kitty"],
+		usage: ["--width <px>       Image width in pixels (default: 600)", "--height <px>      Image height in pixels (default: 200)", "--protocol <type>  Graphics protocol: auto, kitty, sixel (default: auto)", "--show-chord       Show chord line (default: true)", "aerotui render \"NACA 0012\"", "aerotui render \"NACA 2412\" --width 800 --height 300", "aerotui render clark-y --protocol kitty"],
 	},
 	{
 		name: "completion",

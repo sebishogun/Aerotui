@@ -22,6 +22,15 @@ import { getConfigDir } from "../integrations/ai-cli/context";
 const DB_FILENAME = "chat.db";
 const SCHEMA_VERSION = 1;
 
+// SQLite's datetime('now') stores a bare UTC string ("2026-08-03 12:34:56", no
+// zone); `new Date()` would parse that as LOCAL time, offsetting every displayed
+// timestamp by the machine's TZ. Normalize to UTC (works for old + new rows).
+function parseSqliteUtc(s: string | null | undefined): Date {
+	if (!s) return new Date(Number.NaN);
+	if (/[zZ]$|[+-]\d\d:?\d\d$/.test(s)) return new Date(s); // already zoned
+	return new Date(`${s.replace(" ", "T")}Z`);
+}
+
 // =============================================================================
 // Types
 // =============================================================================
@@ -204,8 +213,8 @@ export class ChatHistoryDB {
 			name: row.name,
 			provider: row.provider,
 			model: row.model,
-			createdAt: new Date(row.created_at),
-			updatedAt: new Date(row.updated_at),
+			createdAt: parseSqliteUtc(row.created_at),
+			updatedAt: parseSqliteUtc(row.updated_at),
 			messageCount: row.message_count,
 		};
 	}
@@ -228,8 +237,8 @@ export class ChatHistoryDB {
 			name: row.name,
 			provider: row.provider,
 			model: row.model,
-			createdAt: new Date(row.created_at),
-			updatedAt: new Date(row.updated_at),
+			createdAt: parseSqliteUtc(row.created_at),
+			updatedAt: parseSqliteUtc(row.updated_at),
 			messageCount: row.message_count,
 		}));
 	}
@@ -320,7 +329,7 @@ export class ChatHistoryDB {
 		return rows.map(row => ({
 			role: row.role as "user" | "assistant",
 			content: row.content,
-			timestamp: new Date(row.timestamp),
+			timestamp: parseSqliteUtc(row.timestamp),
 		}));
 	}
 
@@ -417,8 +426,8 @@ export class ChatHistoryDB {
 			name: row.name,
 			provider: row.provider,
 			model: row.model,
-			createdAt: new Date(row.created_at),
-			updatedAt: new Date(row.updated_at),
+			createdAt: parseSqliteUtc(row.created_at),
+			updatedAt: parseSqliteUtc(row.updated_at),
 			messageCount: row.message_count,
 		}));
 	}

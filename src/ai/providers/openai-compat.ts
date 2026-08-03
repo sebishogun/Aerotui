@@ -77,18 +77,10 @@ export class OpenAICompatibleProvider implements AIProvider {
 	 * Check if a URL is responding
 	 */
 	private async checkUrl(url: string): Promise<boolean> {
-		// Try /health endpoint first (llama.cpp uses this)
-		try {
-			const healthResponse = await fetch(`${url}/health`, {
-				method: "GET",
-				signal: AbortSignal.timeout(2000),
-			});
-			if (healthResponse.ok) {
-				return true;
-			}
-	} catch {
-			/* /health endpoint not available — try other endpoints */
-		}
+		// NOTE: a bare `/health` 200 is NOT proof of an OpenAI-compatible endpoint —
+		// any web service can answer it, and then our chat POST to /v1/chat/completions
+		// 404s. Probe /v1/models (the OpenAI-compat capability) instead; llama.cpp
+		// exposes it too, so this still detects the servers /health was meant to catch.
 
 		// Try /v1/models (OpenAI-compatible)
 		try {
@@ -172,31 +164,41 @@ export class OpenAICompatibleProvider implements AIProvider {
 			const reader = response.body.getReader();
 			const decoder = new TextDecoder();
 
+			// Extract the token from one complete SSE line.
+			const handleLine = (raw: string): void => {
+				const line = raw.trim();
+				if (!line.startsWith("data: ")) return;
+				const data = line.slice(6);
+				if (data === "[DONE]") return;
+				try {
+					const parsed = JSON.parse(data);
+					const content = parsed.choices?.[0]?.delta?.content;
+					if (content) {
+						fullResponse += content;
+						callbacks.onToken?.(content);
+					}
+				} catch {
+					/* incomplete/non-JSON SSE line — skip */
+				}
+			};
+
+			// Persist a line buffer ACROSS reads: an SSE `data:` line can split over two
+			// reader.read() results, and the old per-chunk split dropped both halves
+			// (the partial JSON failed to parse; the continuation wasn't `data:`-prefixed).
+			let buffer = "";
 			while (true) {
 				const { done, value } = await reader.read();
 				if (done) break;
-
-				const chunk = decoder.decode(value, { stream: true });
-				const lines = chunk.split("\n").filter((line) => line.trim() !== "");
-
-				for (const line of lines) {
-					if (line.startsWith("data: ")) {
-						const data = line.slice(6);
-						if (data === "[DONE]") continue;
-
-						try {
-							const parsed = JSON.parse(data);
-							const content = parsed.choices?.[0]?.delta?.content;
-							if (content) {
-								fullResponse += content;
-								callbacks.onToken?.(content);
-							}
-					} catch {
-							/* SSE data chunk contained incomplete JSON — skip this chunk */
-						}
-					}
+				buffer += decoder.decode(value, { stream: true });
+				let nl: number;
+				while ((nl = buffer.indexOf("\n")) !== -1) {
+					handleLine(buffer.slice(0, nl));
+					buffer = buffer.slice(nl + 1);
 				}
 			}
+			// Flush the decoder's multi-byte tail + any final line with no trailing newline.
+			buffer += decoder.decode();
+			if (buffer.trim()) handleLine(buffer);
 
 			callbacks.onComplete?.(fullResponse);
 		} catch (error) {

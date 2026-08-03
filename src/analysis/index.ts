@@ -75,6 +75,9 @@ export class AnalysisService {
 			Re,
 			Mach,
 			engine,
+			Ncrit: config.Ncrit,
+			xtrTop: config.xtrTop,
+			xtrBot: config.xtrBot,
 		};
 
 		const cached = this.cache.get(cacheKey);
@@ -95,7 +98,11 @@ export class AnalysisService {
 		// and only degrades to the pure-TS analytical estimate when it isn't — the
 		// service used to hard-wire the analytical engine regardless.
 		const { analyze: routeAnalyze } = await import("./router");
-		const result = await routeAnalyze(af, { alpha, Re, Mach, Ncrit: config.Ncrit }, config);
+		const result = await routeAnalyze(
+			af,
+			{ alpha, Re, Mach, Ncrit: config.Ncrit, xtrTop: config.xtrTop, xtrBot: config.xtrBot },
+			config,
+		);
 
 		// Cache the result
 		this.cache.set(cacheKey, result);
@@ -226,7 +233,9 @@ export class AnalysisService {
 
 		for (let i = 0; i < points.length; i++) {
 			const p = points[i];
-			const LD = p.CL / p.CD;
+			// Guard CD≤0 (inviscid / zero-lift): unguarded CL/CD is +Infinity there and
+			// would always win LDmax, reporting an infinite best L/D.
+			const LD = p.CD > 1e-9 ? p.CL / p.CD : Number.NEGATIVE_INFINITY;
 
 			if (p.CL > CLmax) {
 				CLmax = p.CL;
@@ -254,6 +263,8 @@ export class AnalysisService {
 				}
 			}
 		}
+		// No valid (CD>0) point → report 0, not -Infinity.
+		if (!Number.isFinite(LDmax)) LDmax = 0;
 
 		// Estimate lift curve slope from linear region
 		const linearPoints = points.filter((p) => p.alpha >= -5 && p.alpha <= 8);

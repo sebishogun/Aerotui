@@ -91,8 +91,10 @@ describe("OpenAICompatibleProvider construction", () => {
 });
 
 describe("OpenAICompatibleProvider.isAvailable", () => {
-	test("true when /health responds", async () => {
-		routeFetch((url) => (url.includes("/health") ? new Response("ok") : null));
+	test("true when /v1/models responds", async () => {
+		// A bare /health is no longer trusted (any service answers it, then chat 404s);
+		// availability now requires the OpenAI-compatible /v1/models.
+		routeFetch((url) => (url.includes("/v1/models") ? new Response(JSON.stringify({ data: [] })) : null));
 		const p = new OpenAICompatibleProvider({ type: "llamacpp", model: "m" });
 		expect(await p.isAvailable()).toBe(true);
 	});
@@ -104,9 +106,9 @@ describe("OpenAICompatibleProvider.isAvailable", () => {
 	});
 
 	test("discovers an alternative port and updates the base URL", async () => {
-		// Primary 8080 is down; llama.cpp alt port 8081 answers /health.
+		// Primary 8080 is down; llama.cpp alt port 8081 answers /v1/models.
 		routeFetch((url) =>
-			url.includes("localhost:8081/health") ? new Response("ok") : null,
+			url.includes("localhost:8081/v1/models") ? new Response(JSON.stringify({ data: [] })) : null,
 		);
 		const p = new OpenAICompatibleProvider({ type: "llamacpp", model: "m" });
 		expect(await p.isAvailable()).toBe(true);

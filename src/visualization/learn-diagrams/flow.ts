@@ -186,10 +186,13 @@ function transonic(w: number, h: number): DiagramBuffer {
 		for (let i = 1; i < pts.length; i++) drawLineAA(buf, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], COOL[0], COOL[1], COOL[2], 1.3);
 		if (pts.length > 6) arrow(buf, pts[2][0], pts[2][1], pts[5][0], pts[5][1], COOL, 1.4);
 	}
-	// the terminating shock (bold near-vertical line closing the pocket)
+	// the terminating shock (bold near-vertical line closing the pocket). lift(xSh)
+	// is 0 by construction (sin(π)=0 at the pocket's downstream end), so use the
+	// pocket's peak amplitude for a visible shock standing off the surface.
 	const [shx, shTop] = upper(xSh);
-	drawLineAA(buf, shx, shTop - lift(xSh), shx, shTop, HOT[0], HOT[1], HOT[2], 3);
-	label(buf, "SHOCK", shx + 8, shTop - lift(xSh) * 0.5, HOT, 3);
+	const shockHeight = h * 0.12;
+	drawLineAA(buf, shx, shTop - shockHeight, shx, shTop, HOT[0], HOT[1], HOT[2], 3);
+	label(buf, "SHOCK", shx + 8, shTop - shockHeight * 0.5, HOT, 3);
 	label(buf, "M GT 1  SUPERSONIC POCKET", cx - chord * 0.24, cy - h * 0.16, [220, 220, 120], 3);
 	label(buf, "SONIC LINE  M EQUALS 1", cx - chord * 0.36, cy - h * 0.32, DIM, 3);
 	label(buf, "M LT 1", w * 0.05, cy - h * 0.42, COOL, 3);

@@ -63,6 +63,16 @@ const [tutorialState, setTutorialState] = createStore<TutorialState>({
 	enabled: true,
 });
 
+// A delayed-step timer that outlives the tutorial (exit/complete/restart before it
+// fires) would advance a stale or new tutorial. Track it and cancel on any of those.
+let pendingStepTimer: ReturnType<typeof setTimeout> | null = null;
+function clearPendingStep(): void {
+	if (pendingStepTimer !== null) {
+		clearTimeout(pendingStepTimer);
+		pendingStepTimer = null;
+	}
+}
+
 // =============================================================================
 // Actions
 // =============================================================================
@@ -74,6 +84,7 @@ export function startTutorial(tutorialId: string): boolean {
 	const tutorial = getTutorialById(tutorialId);
 	if (!tutorial) return false;
 
+	clearPendingStep(); // don't let a prior tutorial's delayed step fire into this one
 	setTutorialState({
 		activeTutorial: tutorial,
 		currentStepIndex: 0,
@@ -100,11 +111,14 @@ export function nextStep(): void {
 		const delay = nextStepData?.delay ?? 0;
 
 		if (delay > 0) {
-			// Apply delay before showing next step
-			setTimeout(() => {
+			// Apply delay before showing next step — cancel any prior pending one.
+			clearPendingStep();
+			pendingStepTimer = setTimeout(() => {
+				pendingStepTimer = null;
 				setTutorialState("currentStepIndex", nextIndex);
 			}, delay);
 		} else {
+			clearPendingStep();
 			setTutorialState("currentStepIndex", nextIndex);
 		}
 	}
@@ -127,7 +141,8 @@ export function completeTutorial(): void {
 	if (!tutorialState.activeTutorial) return;
 
 	const tutorialId = tutorialState.activeTutorial.id;
-	const newCompletedList = [...tutorialState.completedTutorials, tutorialId];
+	// Dedupe — re-completing a tutorial otherwise grows the persisted list unbounded.
+	const newCompletedList = [...new Set([...tutorialState.completedTutorials, tutorialId])];
 
 	setTutorialState({
 		completedTutorials: newCompletedList,
@@ -144,6 +159,7 @@ export function completeTutorial(): void {
  * Skip/exit the current tutorial
  */
 export function exitTutorial(): void {
+	clearPendingStep();
 	setTutorialState({
 		activeTutorial: null,
 		currentStepIndex: 0,

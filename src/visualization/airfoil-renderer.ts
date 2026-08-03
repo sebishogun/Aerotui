@@ -710,9 +710,10 @@ export function renderPoints(
 		),
 	});
 
-	// Chord line
+	// Chord line — center on (height-1)/2 (the row the airfoil's y=0 maps to). The
+	// old height/2 rounded UP for odd heights, drawing the chord one row too low.
 	if (showChord) {
-		const chordY = Math.round(height / 2);
+		const chordY = Math.round((height - 1) / 2);
 		for (let x = 1; x < width - 1; x += 2) {
 			if (grid[chordY][x] === " ") grid[chordY][x] = LINE_DRAW.DOT;
 		}

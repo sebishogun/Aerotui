@@ -306,8 +306,10 @@ function DesignToolsPanel(props: {
 
 		// Inverse design mode
 		if (props.mode === "inverse") {
-			if (key.name === "m" || key.name === "tab") {
-				// Toggle between MDES and QDES
+			// `m` toggles MDES/QDES. NOT Tab — Tab is the global tab-cycle, and this
+			// base-scope handler can't suppress it, so binding Tab here fired BOTH
+			// (the app tab changed while the mode silently toggled underneath).
+			if (key.name === "m") {
 				props.onInverseModeChange(
 					props.inverseMode === "mdes" ? "qdes" : "mdes",
 				);

@@ -18,8 +18,29 @@ import { DEFAULT_PANEL_PARAMETERS, type EngineType } from "../core/types";
 import { ENGINES } from "../core/engines";
 import { AEROTUI_VERSION_LABEL } from "../version";
 
+// node:util parseArgs rejects `--alpha-start -2` ("argument is ambiguous") because
+// it reads a negative-number VALUE as an option. Re-attach such a value to its
+// preceding value-flag as `--flag=-2` / `-a-2` (the documented workaround) so the
+// user doesn't have to type the `=` themselves.
+function fixNegativeArgs(argv: string[]): string[] {
+	const NEG = /^-\d*\.?\d+(?:e[+-]?\d+)?$/i;
+	const out: string[] = [];
+	for (let i = 0; i < argv.length; i++) {
+		const a = argv[i];
+		const next = argv[i + 1];
+		if (a.length > 1 && a[0] === "-" && !NEG.test(a) && next && NEG.test(next)) {
+			// long flag → `--flag=-2`; short flag → `-a-2` (parseArgs' inline form)
+			out.push(a.startsWith("--") ? `${a}=${next}` : `${a}${next}`);
+			i++; // consume the value
+		} else {
+			out.push(a);
+		}
+	}
+	return out;
+}
+
 const { values, positionals } = parseArgs({
-	args: Bun.argv.slice(2),
+	args: fixNegativeArgs(Bun.argv.slice(2)),
 	options: {
 		// Mode flags
 		mcp: {
@@ -151,10 +172,6 @@ const { values, positionals } = parseArgs({
 			type: "boolean",
 			default: true,
 		},
-		"show-camber": {
-			type: "boolean",
-			default: false,
-		},
 		// Completion command options
 		shell: {
 			type: "string",
@@ -263,6 +280,11 @@ Powered by: NeuralFoil (~0.9ms) | XFOIL | OpenVSP
 // Helper Functions
 // =============================================================================
 
+/** L/D that never prints "Infinity"/"NaN": 0 when CD is non-positive or non-finite. */
+function safeLD(CL: number, CD: number): number {
+	return Number.isFinite(CD) && CD > 0 && Number.isFinite(CL) ? CL / CD : 0;
+}
+
 function parseNumber(val: string | undefined, defaultVal: number): number {
 	if (!val) return defaultVal;
 	const parsed = Number.parseFloat(val);
@@ -311,7 +333,11 @@ function getAnalysisConfig() {
 		panelParams: values.panels
 			? {
 					...DEFAULT_PANEL_PARAMETERS,
-					numPanels: Number.parseInt(values.panels),
+					// Route through parseNumber (errors+exits on a non-numeric --panels
+					// instead of passing NaN into XFOIL's PPAR N command), then round.
+					numPanels: Math.round(
+						parseNumber(values.panels, DEFAULT_PANEL_PARAMETERS.numPanels),
+					),
 				}
 			: undefined,
 	};
@@ -401,7 +427,7 @@ Results:
   CL = ${result.CL.toFixed(4)}
   CD = ${result.CD.toFixed(5)}
   CM = ${result.CM.toFixed(4)}
-  L/D = ${(result.CL / result.CD).toFixed(1)}
+  L/D = ${(safeLD(result.CL, result.CD)).toFixed(1)}
 
 Transition:
   Top: ${fmtXtr(result.Top_Xtr)} chord
@@ -473,7 +499,7 @@ Source: ${result.source}${result.analysis_confidence !== undefined ? `\nConfiden
 				"━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
 
 			for (const p of polar.points) {
-				const ld = p.CL / p.CD;
+				const ld = safeLD(p.CL, p.CD);
 				table += `${p.alpha.toFixed(1).padStart(6)}  ${p.CL.toFixed(4).padStart(7)}  ${p.CD.toFixed(5).padStart(8)}  ${ld.toFixed(1).padStart(7)}  ${p.CM.toFixed(4).padStart(7)}  ${fmtXtr(p.Top_Xtr).padStart(7)}  ${fmtXtr(p.Bot_Xtr).padStart(7)}\n`;
 			}
 
@@ -543,7 +569,7 @@ Key Characteristics:
 			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
 
 			for (const p of result.points) {
-				const ld = p.CL / p.CD;
+				const ld = safeLD(p.CL, p.CD);
 				table += `${p.CL.toFixed(4).padStart(7)}  ${p.alpha.toFixed(2).padStart(7)}  ${p.CD.toFixed(5).padStart(8)}  ${ld.toFixed(1).padStart(7)}  ${p.CM.toFixed(4).padStart(7)}\n`;
 			}
 
@@ -609,7 +635,7 @@ Converged: ${result.converged ? "Yes" : "No"} (${result.convergenceStats?.conver
 			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
 			for (const p of polar.points) {
 				const xv = isRe ? ((p.Re ?? 0) / 1e6).toFixed(2) : (p.Mach ?? 0).toFixed(2);
-				const ld = p.CD !== 0 ? p.CL / p.CD : 0;
+				const ld = p.CD !== 0 ? safeLD(p.CL, p.CD) : 0;
 				table += `  ${xv.padStart(7)}  ${p.CL.toFixed(4).padStart(7)}  ${p.CD.toFixed(5).padStart(8)}  ${ld.toFixed(1).padStart(7)}  ${p.CM.toFixed(4).padStart(7)}\n`;
 			}
 			console.log(`
@@ -896,7 +922,7 @@ ${table}`);
 					`  α = ${conditions.alpha}° · Re = ${conditions.Re.toExponential(2)} · Mach = ${conditions.Mach}`,
 				);
 				console.log(
-					`  CL = ${result.CL.toFixed(4)}  CD = ${result.CD.toFixed(5)}  CM = ${result.CM.toFixed(4)}  L/D = ${(result.CL / result.CD).toFixed(1)}`,
+					`  CL = ${result.CL.toFixed(4)}  CD = ${result.CD.toFixed(5)}  CM = ${result.CM.toFixed(4)}  L/D = ${(safeLD(result.CL, result.CD)).toFixed(1)}`,
 				);
 				console.log(`  Source: ${result.source}`);
 			}
@@ -950,71 +976,25 @@ ${table}`);
 		);
 	}
 } else if (command === "foam") {
-	// High-fidelity steady RANS (OpenFOAM). Phase 1: NACA 0012.
-	const { detectOpenFOAM, runAirfoilCFD } = await import(
-		"../integrations/openfoam/service"
-	);
-	const status = detectOpenFOAM();
-	if (!status.available) {
-		console.error(
-			"OpenFOAM not found. AeroTUI detects an existing install via its etc/bashrc (see openfoam.org).",
-		);
+	// INSPECT an existing OpenFOAM case (its point fields) — the CLI twin of the
+	// TUI's `:foam <path>`, and what the help text promises. This used to run a CFD
+	// SOLVE (treating the arg as an airfoil), so `aerotui foam ./case` crashed in
+	// createAirfoil. Solving lives in `cfd run` / `foampolar`.
+	const casePath = positionals[1];
+	if (!casePath) {
+		console.error("Usage: aerotui foam <case-dir-or-.foam>   (inspect an OpenFOAM case's fields)");
 		process.exit(1);
 	}
-	const airfoilName = positionals[1] || "NACA 0012";
-	const { createAirfoil } = await import("../core/airfoil");
-	const airfoilObj = createAirfoil(airfoilName);
-	// NACA 0012 uses the bundled (finer) mesh; any other airfoil is meshed from its
-	// coordinates.
-	const isNaca0012 = airfoilObj.id === "naca-0012" || /NACA\s*0012$/i.test(airfoilObj.name);
-	const conditions = getFlowConditions();
-	const iterations = parseNumber(values.iterations, 2000);
-	if (!values.json) {
-		console.log(
-			`OpenFOAM ${status.version} — ${airfoilObj.name} steady RANS (kOmegaSST)\n` +
-				`alpha = ${conditions.alpha}deg, Re = ${conditions.Re.toExponential(2)}, ${iterations} iterations\n`,
-		);
-	}
-	try {
-		const result = await runAirfoilCFD({
-			alpha: conditions.alpha,
-			reynolds: conditions.Re,
-			iterations,
-			airfoil:
-				isNaca0012 || !airfoilObj.coordinates
-					? undefined
-					: { name: airfoilObj.name, coordinates: airfoilObj.coordinates },
-			onLog: values.json
-				? undefined
-				: (line) => {
-						// stream the mesh/solve milestones + the iteration counter
-						if (/^\[|Time = \d/.test(line)) console.log(line);
-					},
-		});
-		if (values.json) {
-			await outputResult(
-				{
-					airfoil: airfoilObj.name,
-					conditions: { alpha: conditions.alpha, Re: conditions.Re },
-					engine: "openfoam",
-					version: status.version,
-					result,
-				},
-				airfoilObj.name,
-			);
-		} else {
-			console.log(
-				`\n${airfoilObj.name} @ alpha=${conditions.alpha}deg, Re=${conditions.Re.toExponential(2)}:\n` +
-					`  CL = ${result.Cl.toFixed(4)}\n` +
-					`  CD = ${result.Cd.toFixed(4)}\n` +
-					`  CM = ${result.Cm.toFixed(4)}\n` +
-					`  L/D = ${(result.Cl / result.Cd).toFixed(1)}\n` +
-					`  iterations: ${result.iterations}${result.completed ? "" : " (incomplete)"}\n` +
-					`  case: ${result.caseDir}`,
-			);
-		}
-	} catch (error) {
-		console.error("Error:", error instanceof Error ? error.message : error);
+	const { inspectCase } = await import("../integrations/openfoam/service");
+	const info = await inspectCase(casePath);
+	if (values.json) {
+		await outputResult(info, "foam-inspect");
+	} else if (info.ok) {
+		console.log(`\nOpenFOAM case: ${info.dir}`);
+		console.log(`  point fields (${info.fields.length}): ${info.fields.join(", ")}`);
+		console.log(`\n  Visualise it in the CFD tab: launch aerotui → 5 → :foam ${casePath}`);
+	} else {
+		console.error(`Cannot inspect case: ${info.error}`);
 		process.exit(1);
 	}
 } else if (command === "foampolar") {
@@ -1065,7 +1045,7 @@ ${table}`);
 			console.log("  alpha     CL        CD        CM       L/D");
 			for (const p of polar.points) {
 				console.log(
-					`  ${p.alpha.toFixed(1).padStart(5)}  ${p.CL.toFixed(4).padStart(8)}  ${p.CD.toFixed(4).padStart(8)}  ${p.CM.toFixed(4).padStart(7)}  ${(p.CL / p.CD).toFixed(1).padStart(6)}`,
+					`  ${p.alpha.toFixed(1).padStart(5)}  ${p.CL.toFixed(4).padStart(8)}  ${p.CD.toFixed(4).padStart(8)}  ${p.CM.toFixed(4).padStart(7)}  ${(safeLD(p.CL, p.CD)).toFixed(1).padStart(6)}`,
 				);
 			}
 		}
@@ -1211,15 +1191,27 @@ Note: No CD in inviscid mode (friction/pressure drag requires BL).
 		}> = [];
 
 		for (const name of airfoils) {
-			const airfoilObj = createAirfoil(name);
-			const result = await analyze(airfoilObj, conditions, config);
-			results.push({
-				name: airfoilObj.name,
-				CL: result.CL,
-				CD: result.CD,
-				CM: result.CM,
-				LD: result.CL / result.CD,
-			});
+			// One bad airfoil must not crash the whole comparison — skip + warn and
+			// compare the rest (matches `batch analyze`). createAirfoil throws on an
+			// unknown name; analyze can fail too.
+			try {
+				const airfoilObj = createAirfoil(name);
+				const result = await analyze(airfoilObj, conditions, config);
+				results.push({
+					name: airfoilObj.name,
+					CL: result.CL,
+					CD: result.CD,
+					CM: result.CM,
+					LD: result.CD !== 0 ? safeLD(result.CL, result.CD) : 0,
+				});
+			} catch (e) {
+				console.warn(`✗ ${name}: ${e instanceof Error ? e.message : e}`);
+			}
+		}
+
+		if (results.length === 0) {
+			console.error("No airfoils could be analyzed.");
+			process.exit(1);
 		}
 
 		// Sort by L/D
@@ -1416,7 +1408,8 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 	}
 } else if (command === "doctor") {
 	const { runDoctor } = await import("./doctor");
-	await runDoctor(values.json ?? false);
+	const healthy = await runDoctor(values.json ?? false);
+	if (!healthy) process.exit(1);
 } else if (command === "neuralfoil") {
 	// One-command install / status of the real NeuralFoil ML engine.
 	const sub = positionals[1] ?? "status";
@@ -1864,16 +1857,21 @@ Environment:
 		console.log(`\nResults saved to ${values.output}`);
 	}
 
-	console.log(`\nCompleted: ${results.filter((r) => !r.error).length}/${airfoilArgs.length} successful`);
+	const nOk = results.filter((r) => !r.error).length;
+	console.log(`\nCompleted: ${nOk}/${airfoilArgs.length} successful`);
+	// Exit non-zero when nothing succeeded — consistent with compare / cfd verify, so
+	// `aerotui batch … && <next>` doesn't proceed on a wholly-failed batch.
+	if (airfoilArgs.length > 0 && nOk === 0) process.exit(1);
 } else if (command === "vsp") {
 	// OpenVSP operations
 	const subCommand = positionals[1];
 	const { VSPService, checkVSPAvailability } = await import("../integrations/openvsp/service");
 	const vsp = new VSPService();
 
-	// Check availability first
+	// Check availability first — but let `vsp status` through even when OpenVSP is
+	// missing (it's the command that DIAGNOSES a missing/broken install).
 	const status = await checkVSPAvailability();
-	if (!status.available && !status.pythonApiAvailable) {
+	if (subCommand !== "status" && !status.available && !status.pythonApiAvailable) {
 		console.error("Error: OpenVSP is not installed or not available.");
 		console.log("Install OpenVSP from: https://openvsp.org");
 		console.log("Or run: ./scripts/install.sh");
@@ -2227,7 +2225,7 @@ VSP Geometry Commands:
 						`  α = ${conditions.alpha}° · Re = ${conditions.Re.toExponential(2)} · Mach = ${conditions.Mach}`,
 					);
 					console.log(
-						`  CL = ${result.CL.toFixed(4)}  CD = ${result.CD.toFixed(5)}  L/D = ${(result.CL / result.CD).toFixed(1)}  (${result.source})`,
+						`  CL = ${result.CL.toFixed(4)}  CD = ${result.CD.toFixed(5)}  L/D = ${(safeLD(result.CL, result.CD)).toFixed(1)}  (${result.source})`,
 					);
 				}
 			} else {

@@ -40,6 +40,33 @@ const POLARS_DIR = "polars";
 const HISTORY_DIR = "history";
 const EXPORTS_DIR = "exports";
 
+/**
+ * Identity key for de-duplicating stored polars: same geometry (airfoil version),
+ * same flow conditions + engine + sweep type, and the same swept data (count +
+ * first/last alpha & CL). Including CL distinguishes Re/Mach sweeps (which share a
+ * fixed alpha but vary in CL) and means a re-run with identical results collapses
+ * onto one entry while a genuinely different sweep stays separate.
+ */
+function polarDedupeKey(polar: Polar, airfoilVersionId: string): string {
+	const pts = polar.points;
+	// Signature of EVERY point's (alpha, CL) — not just count + endpoints. Two
+	// distributions with the same length and edges but different interior points
+	// (e.g. [0,3.5,7] vs [0,5,7]) must NOT collapse into one vault entry, else the
+	// second silently overwrites the first's data.
+	const shape = pts.map((p) => `${p.alpha.toFixed(2)},${p.CL.toFixed(3)}`).join(";");
+	return [
+		airfoilVersionId,
+		polar.airfoil?.name ?? "",
+		polar.Re,
+		polar.Mach,
+		polar.Ncrit,
+		polar.source,
+		(polar as { sweepVar?: string }).sweepVar ?? "alpha",
+		pts.length,
+		shape,
+	].join("|");
+}
+
 // =============================================================================
 // Vault Manager
 // =============================================================================
@@ -339,6 +366,24 @@ export class VaultManager {
 			throw new Error("No workspace loaded");
 		}
 
+		// Dedup: re-running the SAME analysis (same airfoil version + Re/Mach/Ncrit +
+		// engine + sweep extent) updates the existing entry in place instead of piling
+		// up identical copies — autoSavePolars would otherwise bloat the vault (this is
+		// how it grew to hundreds of duplicate "NACA 2412 Re=1e6" polars). The entry's
+		// id / notes / tags / pinned are preserved; its data + timestamp refresh.
+		const key = polarDedupeKey(polar, airfoilVersionId);
+		for (const existing of this.workspace.polars.values()) {
+			if (polarDedupeKey(existing.polar, existing.airfoilVersionId) === key) {
+				const refreshed = createStoredPolar(polar, airfoilVersionId, existing.notes);
+				refreshed.id = existing.id;
+				refreshed.tags = existing.tags;
+				refreshed.pinned = existing.pinned;
+				this.workspace.polars.set(existing.id, refreshed);
+				await this.savePolar(refreshed);
+				return refreshed;
+			}
+		}
+
 		const stored = createStoredPolar(polar, airfoilVersionId, notes);
 		this.workspace.polars.set(stored.id, stored);
 
@@ -373,7 +418,7 @@ export class VaultManager {
 					p.CM.toFixed(6),
 					p.Top_Xtr.toFixed(4),
 					p.Bot_Xtr.toFixed(4),
-					(p.CL / p.CD).toFixed(2),
+					(p.CD > 1e-9 ? p.CL / p.CD : 0).toFixed(2),
 				].join(","),
 			);
 		}

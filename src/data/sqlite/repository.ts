@@ -24,6 +24,18 @@ import {
 	kulfanToBuffers,
 } from "./types";
 
+/**
+ * Coerce a LIMIT/OFFSET value to a safe non-negative integer, or null if it isn't
+ * one. LIMIT/OFFSET can't be bound as parameters in these query builders, so they
+ * were interpolated directly — a non-numeric value (a string that slipped through
+ * from JSON/MCP, or NaN) would break the query or be an injection vector. Passing
+ * it through this yields an integer literal or drops the clause entirely.
+ */
+function safeSqlInt(v: unknown): number | null {
+	const n = Math.floor(Number(v));
+	return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 // =============================================================================
 // Repository Class
 // =============================================================================
@@ -378,11 +390,11 @@ export class AirfoilRepository {
 		}
 		sql += " ORDER BY name";
 
-		if (options.limit !== undefined) {
-			sql += ` LIMIT ${options.limit}`;
-			if (options.offset !== undefined) {
-				sql += ` OFFSET ${options.offset}`;
-			}
+		const lim = safeSqlInt(options.limit);
+		if (lim !== null) {
+			sql += ` LIMIT ${lim}`;
+			const off = safeSqlInt(options.offset);
+			if (off !== null) sql += ` OFFSET ${off}`;
 		}
 
 		return db.query<AirfoilRow, any>(sql).all(params);
@@ -453,9 +465,8 @@ export class AirfoilRepository {
 
 		sql += " ORDER BY bm25(airfoils_fts)"; // Relevance ranking
 
-		if (options.limit !== undefined) {
-			sql += ` LIMIT ${options.limit}`;
-		}
+		const lim = safeSqlInt(options.limit);
+		if (lim !== null) sql += ` LIMIT ${lim}`;
 
 		return db.query<AirfoilRow, any>(sql).all(params);
 	}

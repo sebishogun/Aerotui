@@ -44,7 +44,7 @@ import { analyzePolar } from "../core/polar";
 import { analyze, generatePolar } from "../analysis/router";
 import type { Airfoil, EngineType, KulfanParameters, Polar } from "../core/types";
 import { VaultManager, initVault, getVaultManager } from "../core/vault";
-import { VSPService, checkVSPAvailability } from "../integrations/openvsp/service";
+import { VSPService, VSP_TEMP_MODEL_PATH, checkVSPAvailability } from "../integrations/openvsp/service";
 import {
 	addPart as feaAddPart,
 	addStructure as feaAddStructure,
@@ -113,6 +113,11 @@ const server = new McpServer({
 // Set AEROTUI_MCP_LAZY=true to enable lazy mode for local models
 const LAZY_ROUTER_MODE = process.env.AEROTUI_MCP_LAZY === "true";
 
+/** L/D that never prints "Infinity"/"NaN": 0 when CD is non-positive or non-finite. */
+function safeLD(CL: number, CD: number): number {
+	return Number.isFinite(CD) && CD > 0 && Number.isFinite(CL) ? CL / CD : 0;
+}
+
 if (LAZY_ROUTER_MODE) {
 	console.error("AeroTUI MCP Server: Lazy Router mode (3 meta-tools for local LLMs)");
 } else {
@@ -136,7 +141,7 @@ const TOOL_REGISTRY: Record<string, ToolMeta[]> = {
 		{ name: "cfd_verify", summary: "Verify a CFD result vs reference", description: "Check a CFD result's CL/CD/CM against a validation preset's reference ranges → pass/fail.", parameters: "preset (string id), cl (number), cd (number), cm? (number)" },
 		{ name: "cfd_run", summary: "Run a real CFD (OpenFOAM) solve", description: "Run steady-RANS CFD on an airfoil (by name) OR a wing section (componentId + station). Minutes/point; needs OpenFOAM installed. Returns CL, CD, CM, L/D from the solve. This is the first-class 'run CFD' verb — same solver as analyze_airfoil engine='openfoam'.", parameters: "airfoil? (string), componentId? (string), station? (0-1), alpha (number), Re (number), Mach? (number)" },
 		{ name: "analyze_airfoil", summary: "Single-point analysis at alpha/Re", description: "Analyze airfoil at a single operating point. Returns CL, CD, CM, L/D. engine='openfoam' runs real CFD.", parameters: "airfoil (string), alpha (number), Re (number), Mach? (number), engine? (auto|neuralfoil|xfoil|analytical|openfoam)" },
-		{ name: "generate_polar", summary: "Alpha sweep polar generation", description: "Generate polar (CL vs CD curve) over alpha range. engine='openfoam' runs a CFD sweep (slow).", parameters: "airfoil (string), Re (number), alpha_start? (-5), alpha_end? (15), alpha_step? (1), Mach? (0), Ncrit? (9), engine? (auto|neuralfoil|xfoil|analytical|openfoam)" },
+		{ name: "generate_polar", summary: "Alpha sweep polar generation", description: "Generate polar (CL vs CD curve) over alpha range. engine='openfoam' runs a CFD sweep (slow).", parameters: "airfoil (string), Re (number), alpha_start? (-5), alpha_end? (15), alpha_step? (0.5), Mach? (0), Ncrit? (9), engine? (auto|neuralfoil|xfoil|analytical|openfoam)" },
 		{ name: "compare_airfoils", summary: "Compare multiple airfoils", description: "Compare performance of multiple airfoils at same conditions.", parameters: "airfoils (string[]), alpha (number), Re (number)" },
 		{ name: "analyze_stall", summary: "Stall characteristics analysis", description: "Analyze stall behavior and characteristics.", parameters: "airfoil (string), Re (number), alpha_start? (-2), alpha_end? (20)" },
 		{ name: "generate_cl_polar", summary: "CL-sweep polar (CSEQ mode)", description: "Generate polar by sweeping target CL values.", parameters: "airfoil (string), Re (number), cl_start? (0), cl_end? (1.5), cl_step? (0.1)" },
@@ -463,13 +468,13 @@ registerTool(
 			const structuredResult = {
 				airfoil: airfoilObj.name,
 				conditions: { alpha, Re, Mach, Ncrit, engine: result.source },
-				results: { CL: result.CL, CD: result.CD, CM: result.CM, LD: result.CD ? result.CL / result.CD : null },
+				results: { CL: result.CL, CD: result.CD, CM: result.CM, LD: result.CD ? safeLD(result.CL, result.CD) : null },
 				transition: { top_xtr: result.Top_Xtr, bot_xtr: result.Bot_Xtr },
 				confidence: result.analysis_confidence,
 				validation: validationWarnings.length > 0 ? validationWarnings : undefined,
 			};
 
-			const text = `Analysis: ${airfoil} | α=${alpha}° Re=${(Re as number).toExponential(2)} | CL=${result.CL.toFixed(4)} CD=${result.CD.toFixed(5)} L/D=${(result.CL / result.CD).toFixed(1)}`;
+			const text = `Analysis: ${airfoil} | α=${alpha}° Re=${(Re as number).toExponential(2)} | CL=${result.CL.toFixed(4)} CD=${result.CD.toFixed(5)} L/D=${(safeLD(result.CL, result.CD)).toFixed(1)}`;
 
 			if (output_format === "json") return { content: [{ type: "text", text: JSON.stringify(structuredResult, null, 2) }] };
 			if (output_format === "text") return { content: [{ type: "text", text }] };
@@ -487,7 +492,7 @@ registerTool(
 		airfoil: z.string().describe("NACA designation or airfoil name"),
 		alpha_start: z.number().default(-5).describe("Starting angle of attack"),
 		alpha_end: z.number().default(15).describe("Ending angle of attack"),
-		alpha_step: z.number().default(1).describe("Angle of attack step"),
+		alpha_step: z.number().default(0.5).describe("Angle of attack step"),
 		Re: z.number().describe("Reynolds number"),
 		Mach: z.number().optional().describe("Mach number (default: 0)"),
 		Ncrit: z.number().optional().describe("Transition N-factor (default: 9)"),
@@ -502,7 +507,7 @@ registerTool(
 			airfoil,
 			alpha_start = -5,
 			alpha_end = 15,
-			alpha_step = 1,
+			alpha_step = 0.5,
 			Re,
 			Mach = 0,
 			Ncrit = 9,
@@ -557,7 +562,7 @@ registerTool(
 					CL: p.CL,
 					CD: p.CD,
 					CM: p.CM,
-					LD: p.CL / p.CD,
+					LD: safeLD(p.CL, p.CD),
 				})),
 				characteristics: {
 					CL_max: chars.CL_max,
@@ -577,7 +582,7 @@ registerTool(
 			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
 
 			for (const point of polar.points) {
-				const ld = point.CL / point.CD;
+				const ld = safeLD(point.CL, point.CD);
 				table += `${point.alpha.toFixed(1).padStart(5)}  ${point.CL.toFixed(4).padStart(7)}  ${point.CD.toFixed(5).padStart(8)}  ${ld.toFixed(1).padStart(7)}  ${point.CM.toFixed(4).padStart(7)}\n`;
 			}
 
@@ -651,15 +656,31 @@ registerTool(
 	async ({ airfoils, alpha, Re, output_format = "both" }) => {
 		try {
 			const results = [];
+			const failed: string[] = [];
 
 			for (const name of airfoils) {
-				const airfoil = createAirfoil(name);
-				const result = await analyze(airfoil, { alpha, Re });
-				results.push({ name, ...result });
+				// One bad airfoil must not fail the whole comparison — skip + record it.
+				try {
+					const airfoil = createAirfoil(name);
+					const result = await analyze(airfoil, { alpha, Re });
+					results.push({ name, ...result });
+				} catch {
+					failed.push(name);
+				}
 			}
+			if (results.length === 0) {
+				return {
+					content: [{ type: "text", text: `No airfoils could be analyzed: ${failed.join(", ")}` }],
+					isError: true,
+				};
+			}
+			// L/D, guarding CD=0 (inviscid / degenerate) so it never becomes Infinity.
+			// Number.isFinite + >0, NOT `!== 0` — a NaN CD passes `!== 0` and poisons the sort.
+			const ld = (r: { CL: number; CD: number }): number =>
+				Number.isFinite(r.CD) && r.CD > 0 && Number.isFinite(r.CL) ? r.CL / r.CD : 0;
 
 			// Sort by L/D
-			results.sort((a, b) => b.CL / b.CD - a.CL / a.CD);
+			results.sort((a, b) => ld(b) - ld(a));
 
 			// Structured output
 			const structuredResult = {
@@ -669,10 +690,10 @@ registerTool(
 					CL: r.CL,
 					CD: r.CD,
 					CM: r.CM,
-					LD: r.CL / r.CD,
+					LD: ld(r),
 				})),
 				ranking: {
-					best_LD: { airfoil: results[0].name, LD: results[0].CL / results[0].CD },
+					best_LD: { airfoil: results[0].name, LD: ld(results[0]) },
 					best_CL: results.reduce((a, b) => (a.CL > b.CL ? a : b)).name,
 					lowest_CD: results.reduce((a, b) => (a.CD < b.CD ? a : b)).name,
 				},
@@ -682,8 +703,8 @@ registerTool(
 			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
 
 			for (const r of results) {
-				const ld = r.CL / r.CD;
-				table += `${r.name.padEnd(14)} ${r.CL.toFixed(4).padStart(7)}  ${r.CD.toFixed(5).padStart(8)}  ${ld.toFixed(1).padStart(7)}  ${r.CM.toFixed(4).padStart(7)}\n`;
+				const ldv = ld(r);
+				table += `${r.name.padEnd(14)} ${r.CL.toFixed(4).padStart(7)}  ${r.CD.toFixed(5).padStart(8)}  ${ldv.toFixed(1).padStart(7)}  ${r.CM.toFixed(4).padStart(7)}\n`;
 			}
 
 			const text = `
@@ -692,7 +713,7 @@ ${"═".repeat(55)}
 
 ${table}
 
-Best L/D: ${results[0].name} with L/D = ${(results[0].CL / results[0].CD).toFixed(1)}
+Best L/D: ${results[0].name} with L/D = ${ld(results[0]).toFixed(1)}
 `.trim();
 
 			// Return based on output format
@@ -1198,7 +1219,7 @@ registerTool(
 			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
 
 			for (const p of result.points) {
-				const ld = p.CL / p.CD;
+				const ld = safeLD(p.CL, p.CD);
 				table += `${p.CL.toFixed(4).padStart(7)}  ${p.alpha.toFixed(2).padStart(7)}  ${p.CD.toFixed(5).padStart(8)}  ${ld.toFixed(1).padStart(7)}  ${p.CM.toFixed(4).padStart(7)}\n`;
 			}
 
@@ -1262,10 +1283,17 @@ registerTool(
 					{ Mach, engine: engine as EngineType },
 				);
 
-				// Extract key metrics
+				// A polar can come back empty (e.g. XFOIL failed to converge any point).
+				// Math.max(...[]) is -Infinity and reduce() with no seed throws, so bail
+				// with zeros for this Re rather than crashing the whole tool.
+				if (polar.points.length === 0) {
+					results.push({ Re, points: 0, CLmax: 0, LDmax: 0, alphaLDmax: 0 });
+					continue;
+				}
+				// Extract key metrics (guard CD=0 so L/D never becomes Infinity).
 				const CLmax = Math.max(...polar.points.map((p) => p.CL));
-				const LDs = polar.points.map((p) => ({ ld: p.CL / p.CD, alpha: p.alpha }));
-				const maxLD = LDs.reduce((a, b) => (a.ld > b.ld ? a : b));
+				const LDs = polar.points.map((p) => ({ ld: p.CD > 0 ? safeLD(p.CL, p.CD) : 0, alpha: p.alpha }));
+				const maxLD = LDs.reduce((a, b) => (a.ld > b.ld ? a : b), LDs[0]);
 
 				results.push({
 					Re,
@@ -1331,8 +1359,11 @@ registerTool(
 		variables: z.array(z.enum(["thickness", "camber", "camber_pos"])).describe("Variables to analyze sensitivity for"),
 		delta: z.number().optional().describe("Perturbation size (default: 0.01 = 1%)"),
 	},
-	async ({ baseline_airfoil, alpha, Re, variables, delta = 0.01 }) => {
+	async ({ baseline_airfoil, alpha, Re, variables, delta: deltaIn = 0.01 }) => {
 		try {
+			// A zero/negative/NaN perturbation divides by zero (Infinity/NaN
+			// sensitivities) and perturbs nothing — clamp to the default.
+			const delta = deltaIn > 0 && Number.isFinite(deltaIn) ? deltaIn : 0.01;
 			// Parse baseline airfoil
 			const baseAirfoil = createAirfoil(baseline_airfoil);
 
@@ -1362,28 +1393,44 @@ registerTool(
 
 			for (const variable of variables) {
 				let perturbedDesignation: string;
+				// The finite-difference denominator is the delta ACTUALLY applied. The
+				// NACA digit fields quantize the perturbation (camber_pos is a SINGLE
+				// digit = 0.1 resolution), so a small requested delta can round to the
+				// same designation → a bogus zero sensitivity divided by the requested
+				// delta. Force a digit change and divide by the real applied step.
+				let actualDelta = delta;
 
 				if (variable === "thickness") {
-					const newT = Math.round((thickness + delta) * 100);
+					const newT = Math.min(40, Math.max(1, Math.round((thickness + delta) * 100)));
+					actualDelta = newT / 100 - thickness;
 					perturbedDesignation = `NACA ${m}${p}${String(newT).padStart(2, "0")}`;
 				} else if (variable === "camber") {
 					const newM = Math.min(9, Math.max(0, Math.round((maxCamber + delta) * 100)));
+					actualDelta = newM / 100 - maxCamber;
 					perturbedDesignation = `NACA ${newM}${p}${t}`;
 				} else if (variable === "camber_pos") {
-					const newP = Math.min(9, Math.max(1, Math.round((camberPos + delta) * 10)));
+					let newP = Math.round((camberPos + delta) * 10);
+					if (newP === Math.round(camberPos * 10)) newP += delta >= 0 ? 1 : -1; // ensure the digit moves
+					newP = Math.min(9, Math.max(1, newP));
+					actualDelta = newP / 10 - camberPos;
 					perturbedDesignation = `NACA ${m}${newP}${t}`;
 				} else {
+					continue;
+				}
+
+				if (actualDelta === 0) {
+					sensitivities.push({ variable, dCL: 0, dCD: 0, dLD: 0 });
 					continue;
 				}
 
 				const perturbedAirfoil = createAirfoil(perturbedDesignation);
 				const perturbedResult = await analyze(perturbedAirfoil, { alpha, Re });
 
-				const dCL = (perturbedResult.CL - baseResult.CL) / delta;
-				const dCD = (perturbedResult.CD - baseResult.CD) / delta;
-				const baseLD = baseResult.CL / baseResult.CD;
-				const perturbedLD = perturbedResult.CL / perturbedResult.CD;
-				const dLD = (perturbedLD - baseLD) / delta;
+				const dCL = (perturbedResult.CL - baseResult.CL) / actualDelta;
+				const dCD = (perturbedResult.CD - baseResult.CD) / actualDelta;
+				const baseLD = Number.isFinite(baseResult.CD) && baseResult.CD > 0 ? safeLD(baseResult.CL, baseResult.CD) : 0;
+				const perturbedLD = Number.isFinite(perturbedResult.CD) && perturbedResult.CD > 0 ? perturbedResult.CL / perturbedResult.CD : 0;
+				const dLD = (perturbedLD - baseLD) / actualDelta;
 
 				sensitivities.push({ variable, dCL, dCD, dLD });
 			}
@@ -1401,7 +1448,7 @@ Sensitivity Analysis: ${baseline_airfoil}
 α = ${alpha}°, Re = ${Re.toExponential(2)}
 Perturbation: ${(delta * 100).toFixed(1)}%
 
-Baseline: CL = ${baseResult.CL.toFixed(4)}, CD = ${baseResult.CD.toFixed(5)}, L/D = ${(baseResult.CL / baseResult.CD).toFixed(1)}
+Baseline: CL = ${baseResult.CL.toFixed(4)}, CD = ${baseResult.CD.toFixed(5)}, L/D = ${(safeLD(baseResult.CL, baseResult.CD)).toFixed(1)}
 
 ${table}
 
@@ -1624,7 +1671,7 @@ registerTool(
 							CL: p.CL,
 							CD: p.CD,
 							CM: p.CM,
-							LD: p.CL / p.CD,
+							LD: safeLD(p.CL, p.CD),
 						})),
 						characteristics: polar.characteristics,
 					}, null, 2),
@@ -1731,7 +1778,7 @@ registerTool(
 					"alpha,CL,CD,CM,L/D",
 				];
 				for (const p of polar.points) {
-					lines.push(`${p.alpha.toFixed(2)},${p.CL.toFixed(6)},${p.CD.toFixed(6)},${p.CM.toFixed(6)},${(p.CL / p.CD).toFixed(2)}`);
+					lines.push(`${p.alpha.toFixed(2)},${p.CL.toFixed(6)},${p.CD.toFixed(6)},${p.CM.toFixed(6)},${(safeLD(p.CL, p.CD)).toFixed(2)}`);
 				}
 				content = lines.join("\n");
 			}
@@ -2027,7 +2074,7 @@ registerTool(
 						CL: result.CL,
 						CD: result.CD,
 						CM: result.CM,
-						LD: result.CD !== 0 ? result.CL / result.CD : null,
+						LD: result.CD !== 0 ? safeLD(result.CL, result.CD) : null,
 					}, null, 2),
 				}],
 			};
@@ -2149,7 +2196,7 @@ registerTool(
 	async ({ filepath }) => {
 		try {
 			// Check for temp session model (used by sequential MCP calls)
-			const tempSessionPath = join(require("os").tmpdir(), "aerotui-vsp-session.vsp3");
+			const tempSessionPath = VSP_TEMP_MODEL_PATH;
 			if (!existsSync(tempSessionPath)) {
 				return {
 					content: [{ type: "text", text: "No model to save. Create a model first with vsp_create_model." }],
@@ -2286,7 +2333,7 @@ registerTool(
 			let modelPath = filepath;
 			if (!modelPath) {
 				// Check for temp session model file first (used by sequential MCP calls)
-				const tempSessionPath = join(require("os").tmpdir(), "aerotui-vsp-session.vsp3");
+				const tempSessionPath = VSP_TEMP_MODEL_PATH;
 				if (existsSync(tempSessionPath)) {
 					modelPath = tempSessionPath;
 				} else {
@@ -2411,6 +2458,12 @@ registerTool(
 	async ({ filepath }) => {
 		try {
 			const model = await vspService.loadModel(filepath);
+			// Make it the session model so the NEXT tool (vsp_run_vspaero / vsp_fea_* /
+			// vsp_export_model — each a fresh Python subprocess reading the session .vsp3)
+			// operates on it, not on whatever was there before.
+			const { publishModelToSession } = await import("../integrations/openvsp/service");
+			const { resolve } = await import("node:path");
+			publishModelToSession(resolve(filepath));
 
 			return {
 				content: [{
@@ -2784,8 +2837,10 @@ registerTool(
 		};
 		const gid = await resolveFeaGeom(geomId);
 		if (!gid) return feaError("no geometry in the model");
+		// An unknown material name must NOT silently solve on OpenVSP's stock .inp
+		// material — fall back to FEA_MATERIALS[0] like the CLI twin.
 		const mat = material
-			? FEA_MATERIALS.find((m) => m.name.toLowerCase().includes(material.toLowerCase()))
+			? (FEA_MATERIALS.find((m) => m.name.toLowerCase().includes(material.toLowerCase())) ?? FEA_MATERIALS[0])
 			: FEA_MATERIALS[0];
 		// Mesh first so we have an .inp to solve.
 		const mesh = await feaComputeMesh(gid, structIndex, {});
@@ -2842,8 +2897,10 @@ registerTool(
 		};
 		const gid = await resolveFeaGeom(geomId);
 		if (!gid) return feaError("no geometry in the model — add a wing first");
+		// An unknown material name must NOT silently solve on OpenVSP's stock .inp
+		// material — fall back to FEA_MATERIALS[0] like the CLI twin.
 		const mat = material
-			? FEA_MATERIALS.find((m) => m.name.toLowerCase().includes(material.toLowerCase()))
+			? (FEA_MATERIALS.find((m) => m.name.toLowerCase().includes(material.toLowerCase())) ?? FEA_MATERIALS[0])
 			: FEA_MATERIALS[0];
 		const mesh = await feaComputeMesh(gid, structIndex, {});
 		if (!mesh.success || !mesh.data) return feaError(mesh.error ?? "mesh failed");

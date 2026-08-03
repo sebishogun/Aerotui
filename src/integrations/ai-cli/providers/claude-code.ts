@@ -233,6 +233,10 @@ export class ClaudeCodeProvider implements AICliProvider {
 		// Reasoning effort for the session.
 		if (options.effort) args.push("--effort", options.effort);
 
+		// Forward the picked model (opus/sonnet/haiku) — without this the ModelPalette
+		// selection was a no-op (and the per-model session key silently forked sessions).
+		if (options.model) args.push("--model", options.model);
+
 		// Claude Code brings its own system prompt and reads the AeroTUI MCP tools
 		// from its config. On the first turn, prime it with the current context;
 		// continued turns just send the user's message (the session keeps the rest).

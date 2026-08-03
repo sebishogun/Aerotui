@@ -378,7 +378,7 @@ export function renderAirfoilBraille(
 
 	const minY = Math.min(...coords.y);
 	const maxY = Math.max(...coords.y);
-	const yRange = Math.max(Math.abs(minY), Math.abs(maxY)) * 2.2;
+	const yRange = Math.max(Math.abs(minY), Math.abs(maxY)) * 2.2 || 0.1; // ||0.1: flat contour → 0 → NaN → hang
 	const yCenter = (maxY + minY) / 2;
 
 	const toDot = (ax: number, ay: number) => {
@@ -501,6 +501,11 @@ export function drawLineDots(
 	const height = dots.length;
 	const width = dots[0]?.length ?? 0;
 
+	// A non-finite endpoint (e.g. a NaN dot row from a degenerate yRange upstream)
+	// makes every comparison below false → the for(;;) never breaks → the TUI hangs.
+	// Bail instead. This is the last line of defence for the whole NaN-coord family.
+	if (!Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(x1) || !Number.isFinite(y1)) return;
+
 	const dx = Math.abs(x1 - x0);
 	const dy = Math.abs(y1 - y0);
 	const sx = x0 < x1 ? 1 : -1;
@@ -545,7 +550,7 @@ export function renderAirfoilHalfBlock(
 
 	const minY = Math.min(...coords.y);
 	const maxY = Math.max(...coords.y);
-	const yRange = Math.max(Math.abs(minY), Math.abs(maxY)) * 2.2;
+	const yRange = Math.max(Math.abs(minY), Math.abs(maxY)) * 2.2 || 0.1; // ||0.1: flat contour → 0 → NaN → hang
 	const yCenter = (maxY + minY) / 2;
 
 	const toPixel = (ax: number, ay: number) => {
@@ -630,6 +635,9 @@ export function drawLinePixels(
 ): void {
 	const height = grid.length;
 	const width = grid[0]?.length ?? 0;
+
+	// Non-finite endpoint → the for(;;) below never breaks → TUI hang. Bail.
+	if (!Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(x1) || !Number.isFinite(y1)) return;
 
 	const dx = Math.abs(x1 - x0);
 	const dy = Math.abs(y1 - y0);
@@ -950,6 +958,11 @@ export function drawLineDotsBool(
 	const height = dots.length;
 	const width = dots[0]?.length ?? 0;
 
+	// A non-finite endpoint (e.g. a NaN dot row from a degenerate yRange upstream)
+	// makes every comparison below false → the for(;;) never breaks → the TUI hangs.
+	// Bail instead. This is the last line of defence for the whole NaN-coord family.
+	if (!Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(x1) || !Number.isFinite(y1)) return;
+
 	const dx = Math.abs(x1 - x0);
 	const dy = Math.abs(y1 - y0);
 	const sx = x0 < x1 ? 1 : -1;
@@ -1074,7 +1087,7 @@ export function renderComparisonHalfBlock(
 	const allY = [...original.y, ...modified.y];
 	const minY = Math.min(...allY);
 	const maxY = Math.max(...allY);
-	const yRange = Math.max(Math.abs(minY), Math.abs(maxY)) * 2.2;
+	const yRange = Math.max(Math.abs(minY), Math.abs(maxY)) * 2.2 || 0.1; // ||0.1: flat contour → 0 → NaN → hang
 	const yCenter = (maxY + minY) / 2;
 
 	const toPixel = (ax: number, ay: number) => {
@@ -1155,6 +1168,9 @@ export function drawLineBresenham(
 ): void {
 	const height = grid.length;
 	const width = grid[0]?.length ?? 0;
+
+	// Non-finite endpoint → the for(;;) below never breaks → TUI hang. Bail.
+	if (!Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(x1) || !Number.isFinite(y1)) return;
 
 	const dx = Math.abs(x1 - x0);
 	const dy = Math.abs(y1 - y0);

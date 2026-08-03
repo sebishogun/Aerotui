@@ -90,8 +90,20 @@ export async function installDependencies(deps: string[], options: InstallOption
 		});
 
 		if (result.success) {
-			onProgress?.("Installation complete!");
-			return { success: true, installed: deps, failed: [] };
+			// A 0 exit does NOT mean every requested dep is present: getInstallCommand
+			// silently omits deps with no package mapping (e.g. docker/podman), so they
+			// were never in the command. Re-check and split honestly instead of claiming
+			// everything installed.
+			const stillMissing = new Set(getDependencyReport().missing.map((d) => d.name));
+			const installed = deps.filter((d) => !stillMissing.has(d));
+			const failed = deps.filter((d) => stillMissing.has(d));
+			onProgress?.(failed.length ? "Installation finished with some deps unhandled." : "Installation complete!");
+			return {
+				success: failed.length === 0,
+				installed,
+				failed,
+				error: failed.length ? `No package mapping / not installed: ${failed.join(", ")}` : undefined,
+			};
 		} else {
 			onError?.(result.error || "Installation failed");
 			return { success: false, installed: [], failed: deps, error: result.error };

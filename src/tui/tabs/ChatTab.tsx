@@ -1092,7 +1092,12 @@ export function ChatTab() {
 		try {
 			setDefaultProvider({
 				type,
-				model: type === "anthropic" ? "claude-sonnet-4-20250514" : "default",
+				// Local providers (Ollama/vLLM/LM Studio) REJECT the literal "default" —
+				// use the first model they actually reported.
+				model:
+					type === "anthropic"
+						? "claude-sonnet-4-20250514"
+						: (provider.models?.[0] ?? "default"),
 				baseUrl: provider.baseUrl, // Pass the discovered URL (e.g., port 9999 for llama.cpp)
 			});
 			setStatusMessage(`Switched to ${provider.displayName}${provider.baseUrl ? ` (${provider.baseUrl})` : ""}`);
@@ -1236,12 +1241,21 @@ export function ChatTab() {
 			analysisSettings: state.analysisSettings,
 		};
 
-		// Stream response using the active provider
-		await provider.streamChat([...messages(), userMessage], context, {
+		// Stream response using the active provider. messages() ALREADY includes
+		// userMessage (setMessages above is synchronous) — don't append it again or
+		// the prompt is sent twice (2x provider cost).
+		await provider.streamChat(messages(), context, {
 			onToken: (token) => {
 				setStreamingResponse((prev) => prev + token);
 			},
 			onComplete: (fullResponse) => {
+				// If the session changed while streaming (clearChat started a new one),
+				// discard this completion — don't splice the old reply into the new chat.
+				if (currentSessionId() !== sessionId) {
+					setIsStreaming(false);
+					setStreamingResponse("");
+					return;
+				}
 				const assistantMessage: ChatMessage = {
 					role: "assistant",
 					content: fullResponse,
@@ -1271,7 +1285,8 @@ export function ChatTab() {
 	const clearChat = () => {
 		setMessages([]);
 		setStreamingResponse("");
-		startNewSession(); // Start fresh session
+		setIsStreaming(false); // reset the flag — a mid-stream clear otherwise stayed "streaming"
+		startNewSession(); // Start fresh session (the in-flight onComplete now sees the id changed and bails)
 		setStatusMessage("Chat cleared");
 	};
 

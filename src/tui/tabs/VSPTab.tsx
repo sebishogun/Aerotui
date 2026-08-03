@@ -108,7 +108,7 @@ import { OperationTimer } from "../components/OperationTimer";
 import { WingDesigner } from "../components/WingDesigner";
 import { AircraftDesigner } from "../components/AircraftDesigner";
 import { AirfoilPickerOverlay } from "../components/AirfoilPickerOverlay";
-import { type WingDefinition, loftedWingToTriangles } from "../../integrations/openvsp/wing-builder";
+import { type WingDefinition, loftedWingSectionsToTriangles } from "../../integrations/openvsp/wing-builder";
 import { KittySceneImage, type SceneLayer } from "../components/KittySceneImage";
 import { KittyPlotImage } from "../components/KittyPlotImage";
 import { type PlotSpec, vspPolarSpecs } from "../../visualization/plot-adapters";
@@ -867,10 +867,35 @@ function ModelView(props: {
 	onImport: () => void;
 	onRename: () => void;
 	onSendToCfd: () => void;
+	triangles: () => Triangle[];
 }) {
 	// Is there a wing to extract a CFD section from? (gates the C shortcut/hint)
 	const hasWing = () =>
 		props.geoms.some((g) => g.type === "WING" || /wing/i.test(g.name));
+
+	// Live 3D preview of the loaded model, so the Model view isn't a wall of text
+	// with a huge empty area — same geometry the Wireframe view shows.
+	const [mTick, setMTick] = createSignal(0);
+	const mPositions = createMemo(() => {
+		const t = props.triangles();
+		return t.length ? orientSpanHorizontal(trianglesToPositions(t)) : new Float32Array(0);
+	});
+	const mBounds = createMemo(() => (mPositions().length ? computeBounds(mPositions()) : null));
+	const mLayers = (): SceneLayer[] =>
+		mPositions().length ? [{ mesh: { positions: mPositions() }, color: [0.64, 0.68, 0.74], shade: true }] : [];
+	const mGrid = createMemo<LineLayer[]>(() => {
+		const b = mBounds();
+		if (!b) return [];
+		const g = buildFeaGrid(b);
+		return [
+			{ positions: g.grid, color: [0.3, 0.34, 0.42], alpha: 0.5 },
+			{ positions: g.axisX, color: [0.9, 0.35, 0.35] },
+			{ positions: g.axisY, color: [0.35, 0.9, 0.45] },
+			{ positions: g.axisZ, color: [0.4, 0.55, 1.0] },
+		];
+	});
+	const [mYaw] = createSignal(0.6);
+	const [mPitch] = createSignal(0.5);
 
 	useGuardedKeyboard("base", (key) => {
 
@@ -894,7 +919,7 @@ function ModelView(props: {
 	});
 
 	return (
-		<box padding={1} flexDirection="column">
+		<box padding={1} flexDirection="column" flexGrow={1}>
 			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
 				Model Geometry
 			</text>
@@ -913,6 +938,7 @@ function ModelView(props: {
 					</box>
 				}
 			>
+				<box flexDirection="column" flexShrink={0}>
 				<box flexDirection="row">
 					<text>Name: {props.model!.name}</text>
 					<text fg="#556677">  (R: rename · i: import another)</text>
@@ -945,6 +971,29 @@ function ModelView(props: {
 						<text fg="#556677">extracts the wing root airfoil → CFD tab (mesh + solve there)</text>
 					</Show>
 				</Show>
+				</box>
+				<box height={1} />
+				{/* live 3D preview of the model fills the space below the info */}
+				<box
+					id="vsp-model-preview"
+					flexGrow={1}
+					onSizeChange={() => setMTick((v) => v + 1)}
+				>
+					<Show when={!mPositions().length}>
+						<text fg="#556">(press w for the full 3D wireframe)</text>
+					</Show>
+				</box>
+				<KittySceneImage
+					layers={mLayers}
+					boxId="vsp-model-preview"
+					imageId={4732}
+					active={() => state.activeTab === "vsp" && !!props.model}
+					yaw={mYaw}
+					pitch={mPitch}
+					lines={mGrid}
+					fitBounds={mBounds}
+					layoutTick={mTick}
+				/>
 			</Show>
 		</box>
 	);
@@ -1097,7 +1146,7 @@ function CreateView(props: {
 	const [previewPitch] = createSignal(0.5);
 
 	return (
-		<box padding={1} flexDirection="column">
+		<box padding={1} flexDirection="column" flexGrow={1}>
 			<box flexDirection="row">
 				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
 					Create Geometry
@@ -1110,9 +1159,8 @@ function CreateView(props: {
 			</box>
 			<box height={1} />
 
-			<box flexDirection="row" flexGrow={1}>
-			{/* ---- left column: mode + controls ---- */}
-			<box flexDirection="column" width={46} flexShrink={0}>
+			{/* ---- controls: mode + params (compact, hug the top) ---- */}
+			<box flexDirection="column" flexShrink={0}>
 			{/* Mode Tabs */}
 			<box flexDirection="row">
 				<text
@@ -1251,17 +1299,16 @@ function CreateView(props: {
 				Model view · analyze with a→p.
 			</text>
 			</box>
-			{/* ---- right column: live preview of the selection ---- */}
+			<box height={1} />
+			{/* ---- live preview fills the whole area below the controls ---- */}
 			<box
 				id="vsp-create-preview"
 				flexGrow={1}
-				marginLeft={2}
 				onSizeChange={() => setPreviewTick((v) => v + 1)}
 			>
 				<Show when={!previewPositions().length}>
 					<text fg="#556">(preview)</text>
 				</Show>
-			</box>
 			</box>
 			<KittySceneImage
 				layers={previewLayers}
@@ -3219,6 +3266,7 @@ export function VSPTab() {
 		setCreating(true);
 		setStatusMessage("Creating wing...");
 		try {
+			let created = false;
 			if (status()?.pythonApiAvailable) {
 				const wingGeom = {
 					name: params.name,
@@ -3236,18 +3284,25 @@ export function VSPTab() {
 					setGeoms(m.geometries);
 				}
 				setModelTris(wingToTriangles(wingGeom));
+				created = true;
 			} else if (scriptBridge.isAvailable()) {
 				const outputPath = join(getDataDir(), "models", `wing_${Date.now()}.vsp3`);
 				const result = await scriptBridge.createWing(params, outputPath);
 				if (result.success) {
 					publishSessionModel(outputPath);
-					setStatusMessage(`Wing created: ${params.name}`);
+					created = true;
 				} else {
 					setStatusMessage(`Error: ${result.error}`);
 				}
+			} else {
+				setStatusMessage("No OpenVSP backend available to create the wing.");
 			}
-			setStatusMessage(`Created wing: ${params.name}`);
-			setView("model");
+			// Only claim success + jump to the model view when the wing actually built —
+			// otherwise a failed create silently overwrote its own error and jumped anyway.
+			if (created) {
+				setStatusMessage(`Created wing: ${params.name}`);
+				setView("model");
+			}
 		} catch (err) {
 			setStatusMessage(`Error: ${err}`);
 		} finally {
@@ -3391,7 +3446,7 @@ export function VSPTab() {
 				setModel(m);
 				setGeoms(m.geometries);
 			}
-			setModelTris(loftedWingToTriangles(def));
+			setModelTris(loftedWingSectionsToTriangles(def));
 			setView("wireframe");
 			setStatusMessage(`Built "${geom.name}" — ${def.stations.length} stations · press a→p to analyze`);
 			return { ok: true };
@@ -3497,6 +3552,22 @@ export function VSPTab() {
 			/* export/parse failed — the demo-wing placeholder shows */
 		}
 	};
+
+	// A model can arrive without preview triangles (created outside the TUI's build
+	// paths). When the Model/Wireframe view is showing such a model, build the tris
+	// once from the session STL so the real geometry appears instead of nothing.
+	let triedTrisKey = "";
+	createEffect(() => {
+		const m = model();
+		const v = view();
+		if (!m || modelTris().length > 0) return;
+		if (v !== "model" && v !== "wireframe") return;
+		const key = `${m.name}:${m.filePath ?? ""}`;
+		if (triedTrisKey === key) return;
+		triedTrisKey = key;
+		void loadModelTris();
+	});
+
 	const submitPrompt = async (): Promise<void> => {
 		const v = promptValue().trim();
 		closeVspPrompt();
@@ -3605,6 +3676,7 @@ export function VSPTab() {
 					onImport={openImport}
 					onRename={openRename}
 					onSendToCfd={handleSendToCfd}
+					triangles={modelTris}
 				/>
 			</Show>
 			<Show when={view() === "create"}>

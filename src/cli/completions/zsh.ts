@@ -3,7 +3,13 @@
  * Works on: macOS (default shell), Linux
  */
 
+import { CLI_COMMANDS } from "../registry";
+
 export function generateZshCompletion(): string {
+	// Derived from the command registry so it never goes stale.
+	const commandLines = CLI_COMMANDS.map(
+		(c) => `        '${c.name}:${c.summary.replace(/'/g, "")}'`,
+	).join("\n");
 	return `#compdef aerotui
 
 # Zsh completion for aerotui
@@ -14,17 +20,7 @@ _aerotui() {
     local -a global_opts
 
     commands=(
-        'analyze:Single-point aerodynamic analysis'
-        'polar:Generate alpha-sweep polar'
-        'clpolar:Generate CL-sweep polar (CSEQ mode)'
-        'cp:Extract Cp distribution'
-        'bl:Extract boundary layer data'
-        'design:Inverse design (MDES/QDES)'
-        'inviscid:Inviscid analysis (no boundary layer)'
-        'compare:Compare multiple airfoils'
-        'stall:Stall analysis and detection'
-        'render:Render airfoil as Kitty/Sixel graphics'
-        'completion:Generate shell completion scripts'
+${commandLines}
     )
 
     global_opts=(
@@ -47,7 +43,7 @@ _aerotui() {
 
     local -a engine_opts
     engine_opts=(
-        '(-e --engine)'{-e,--engine}'[Analysis engine]:engine:(auto neuralfoil xfoil analytical)'
+        '(-e --engine)'{-e,--engine}'[Analysis engine]:engine:(auto neuralfoil xfoil analytical openfoam)'
         '--fallback[Enable NeuralFoil fallback]'
         '--validate[Enable result validation]'
         '(-p --panels)'{-p,--panels}'[XFOIL panel count]:panels'
@@ -130,7 +126,6 @@ _aerotui() {
                         '--height[Image height in pixels]:height' \\
                         '--protocol[Graphics protocol]:protocol:(auto kitty sixel)' \\
                         '--show-chord[Show chord line]' \\
-                        '--show-camber[Show camber line]' \\
                         ':airfoil:_files'
                     ;;
                 completion)

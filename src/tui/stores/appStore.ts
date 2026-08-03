@@ -427,8 +427,11 @@ export function selectAirfoil(airfoil: Airfoil | null): void {
 	// can't be structuredClone'd ("object can not be cloned"); unwrap is a no-op
 	// for plain objects.
 	setState("selectedAirfoil", airfoil ? structuredClone(unwrap(airfoil)) : null);
-	// Clear previous results when selecting new airfoil
+	// Clear ALL previous per-airfoil results — otherwise the prior airfoil's Cp,
+	// boundary-layer, and hinge-moment (derived from Cp) render on the new one.
 	setState("currentResult", null);
+	setState("currentCp", null);
+	setState("currentBLData", null);
 }
 
 export function setCurrentPolar(polar: Polar | null): void {
@@ -1221,8 +1224,12 @@ export function setSweepMode(mode: SweepVar): void {
 
 /** Reynolds-sweep range (log-spaced); points capped to MAX_SWEEP_POINTS. */
 export function setReSweepRange(min: number, max: number, points?: number): void {
-	setState("analysisSettings", "reMin", Math.max(1000, Math.min(min, max)));
-	setState("analysisSettings", "reMax", Math.max(min, max));
+	// Floor Re at 1000, THEN keep reMin ≤ reMax — otherwise a sub-1000 range like
+	// 500..900 stored reMin=1000 > reMax=900 (inverted sweep, wrong label).
+	const lo = Math.max(1000, Math.min(min, max));
+	const hi = Math.max(lo, Math.max(min, max));
+	setState("analysisSettings", "reMin", lo);
+	setState("analysisSettings", "reMax", hi);
 	if (points != null && Number.isFinite(points)) {
 		setState("analysisSettings", "rePoints", Math.max(2, Math.min(12, Math.round(points))));
 	}
@@ -1309,6 +1316,10 @@ export function buildAnalysisConfig(
 		Re: settings.Re,
 		modelSize: settings.modelSize,
 		viscous: settings.viscous,
+		// Forward the forced-transition setting — otherwise `:set xtr` was silently
+		// ignored on the auto/neuralfoil analysis paths.
+		xtrTop: settings.xtrTop,
+		xtrBot: settings.xtrBot,
 	};
 }
 
@@ -1513,6 +1524,13 @@ export async function fetchCpDistribution(alpha = 5): Promise<void> {
 		setError("No airfoil selected");
 		return;
 	}
+	// Respect the shared analysis guard — otherwise this fetch's finally{setLoading(false)}
+	// clears the loading flag a running polar set, letting a second workload race it.
+	if (_isAnalyzing || state.loading) {
+		setStatusMessage("Analysis already in progress");
+		return;
+	}
+	_isAnalyzing = true;
 
 	const settings = state.analysisSettings;
 	setLoading(true);
@@ -1551,6 +1569,7 @@ export async function fetchCpDistribution(alpha = 5): Promise<void> {
 		setStatusMessage(null);
 	} finally {
 		setLoading(false);
+		_isAnalyzing = false;
 	}
 }
 
@@ -1563,6 +1582,11 @@ export async function fetchBoundaryLayerData(alpha = 5): Promise<void> {
 		setError("No airfoil selected");
 		return;
 	}
+	if (_isAnalyzing || state.loading) {
+		setStatusMessage("Analysis already in progress");
+		return;
+	}
+	_isAnalyzing = true;
 
 	const settings = state.analysisSettings;
 	setLoading(true);
@@ -1589,6 +1613,7 @@ export async function fetchBoundaryLayerData(alpha = 5): Promise<void> {
 		setStatusMessage(null);
 	} finally {
 		setLoading(false);
+		_isAnalyzing = false;
 	}
 }
 
@@ -1603,6 +1628,11 @@ export async function fetchHingeMoment(alpha: number, hingeX: number): Promise<v
 		setError("No airfoil selected");
 		return;
 	}
+	if (_isAnalyzing || state.loading) {
+		setStatusMessage("Analysis already in progress");
+		return;
+	}
+	_isAnalyzing = true;
 	const settings = state.analysisSettings;
 	setLoading(true);
 	setStatusMessage(`Computing hinge moment at α=${alpha}° (XFOIL FMOM)...`);
@@ -1642,6 +1672,7 @@ export async function fetchHingeMoment(alpha: number, hingeX: number): Promise<v
 		}
 	} finally {
 		setLoading(false);
+		_isAnalyzing = false;
 	}
 }
 

@@ -134,6 +134,36 @@ describe("analyzePolar", () => {
 		expect(chars.CL_alpha).toBe(0);
 	});
 
+	it("LD_max stays finite when a point has CD=0 (inviscid / zero-lift)", () => {
+		const pt = (CL: number, CD: number, alpha: number) => ({
+			alpha, CL, CD, CM: -0.05, Top_Xtr: 0.5, Bot_Xtr: 1, source: "xfoil" as const,
+		});
+		const polar = {
+			airfoil: { name: "x" } as never,
+			Re: 1e6, Mach: 0, Ncrit: 9, source: "xfoil" as const, timestamp: new Date(0),
+			// α=0 point has CD=0 with positive CL → unguarded CL/CD would be +Infinity
+			// and would "win" LD_max, reporting an infinite best L/D.
+			points: [pt(0.2, 0, 0), pt(0.6, 0.008, 4), pt(0.9, 0.02, 8)],
+		};
+		const chars = analyzePolar(polar);
+		expect(Number.isFinite(chars.LD_max)).toBe(true);
+		// The real max is the α=4 point (0.6/0.008 = 75), not the Infinity at α=0.
+		expect(chars.LD_max).toBeCloseTo(75, 0);
+		expect(chars.alpha_LDmax).toBe(4);
+	});
+
+	it("LD_max is 0 (not -Infinity) when every point has CD=0", () => {
+		const pt = (CL: number, alpha: number) => ({
+			alpha, CL, CD: 0, CM: 0, Top_Xtr: 0.5, Bot_Xtr: 1, source: "xfoil" as const,
+		});
+		const polar = {
+			airfoil: { name: "x" } as never,
+			Re: 1e6, Mach: 0, Ncrit: 9, source: "xfoil" as const, timestamp: new Date(0),
+			points: [pt(0.1, 0), pt(0.5, 4), pt(0.9, 8)],
+		};
+		expect(analyzePolar(polar).LD_max).toBe(0);
+	});
+
 
 	describe("CL_max detection", () => {
 		it("should find CL_max for symmetric airfoil", () => {
@@ -314,6 +344,18 @@ describe("findAlphaForCL", () => {
 
 		expect(alpha).not.toBeNull();
 		expect(alpha!).toBeCloseTo(5, 1);
+	});
+
+	it("finds the exact CL of the FIRST point (was an off-by-one → null)", () => {
+		const polar = createMockPolar([
+			{ alpha: 0, CL: 0.2 },
+			{ alpha: 4, CL: 0.6 },
+			{ alpha: 8, CL: 1.0 },
+		]);
+		// Exactly the first point's CL: used to return null; must return its alpha.
+		expect(findAlphaForCL(polar, 0.2)).toBeCloseTo(0, 9);
+		// And still the last point's exact CL.
+		expect(findAlphaForCL(polar, 1.0)).toBeCloseTo(8, 9);
 	});
 
 	it("should return null if CL is out of range", () => {

@@ -392,6 +392,12 @@ export class PersistentXfoilSession {
 			}
 		}
 
+		// Honour ONLY the outer viscous-solver failure "VISCAL: Convergence failed"
+		// (as the batch parser does), NOT a bare "Convergence failed" — XFOIL prints
+		// "MRCHDU/MRCHUE: Convergence failed" for transient BL-march retries that then
+		// succeed, so matching those would false-flag a genuinely converged point.
+		if (converged && /VISCAL:\s+Convergence failed/i.test(lines.join("\n"))) converged = false;
+
 		return {
 			alpha,
 			CL,

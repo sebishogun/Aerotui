@@ -77,8 +77,23 @@ export function SettingsOverlay() {
 	// Current section and item selection
 	const [activeSection, setActiveSection] =
 		createSignal<SettingSection>("reynolds");
+	// findIndex returns -1 (not nullish) for a custom Re, so `?? 4` never rescued it →
+	// RE_PRESETS[-1].value crashed the Re field. Fall back to the nearest preset.
 	const [reIdx, setReIdx] = createSignal(
-		RE_PRESETS.findIndex((p) => p.value === settings().Re) ?? 4,
+		(() => {
+			const exact = RE_PRESETS.findIndex((p) => p.value === settings().Re);
+			if (exact >= 0) return exact;
+			let best = 0;
+			let bestDiff = Number.POSITIVE_INFINITY;
+			RE_PRESETS.forEach((p, i) => {
+				const d = Math.abs(p.value - settings().Re);
+				if (d < bestDiff) {
+					bestDiff = d;
+					best = i;
+				}
+			});
+			return best;
+		})(),
 	);
 	const [engineIdx, setEngineIdx] = createSignal(
 		ENGINE_OPTIONS.findIndex((e) => e.value === settings().engine) ?? 0,

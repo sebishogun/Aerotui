@@ -1041,15 +1041,24 @@ function bufferToPositionedKitty(
 	cols?: number,
 	rows?: number,
 ): string {
+	// kitty reads exactly s×v×4 bytes (f=32 RGBA per the header below). If the
+	// buffer's byte count disagrees — a malformed/partial frame from a painter —
+	// pad with zeros / truncate to the exact size so kitty renders a FULL frame
+	// instead of a torn/truncated one. Mirrors the sixel path (rgbaToPositionedSixel);
+	// keeps both protocols identical on a bad buffer. Fast path (equal) allocates nothing.
+	const need = buf.width * buf.height * 4;
+	let bytes = Buffer.from(buf.data.buffer as ArrayBuffer, buf.data.byteOffset, buf.data.byteLength);
+	if (bytes.length !== need) {
+		const fixed = Buffer.alloc(need);
+		bytes.copy(fixed, 0, 0, Math.min(bytes.length, need));
+		bytes = fixed;
+	}
 	// zlib-compress the RGBA (kitty o=z) — a mostly-flat render (dark background +
 	// thin lines) shrinks ~20-50×, so the per-paint terminal write drops from
 	// megabytes to a few KB → smooth live editing. MUST be node:zlib (real zlib
 	// header, 0x78…); Bun.deflateSync emits RAW deflate which kitty rejects with
 	// Z_DATA_ERROR and paints nothing. level:1 keeps the compress itself cheap.
-	const compressed = deflateSync(
-		Buffer.from(buf.data.buffer as ArrayBuffer, buf.data.byteOffset, buf.data.byteLength),
-		{ level: 1 },
-	);
+	const compressed = deflateSync(bytes, { level: 1 });
 	const base64 = compressed.toString("base64");
 	const saveCursor = "\x1b[s";
 	const moveCursor = `\x1b[${row};${col}H`;

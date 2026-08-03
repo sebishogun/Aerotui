@@ -383,7 +383,18 @@ export function rgbaToPositionedSixel(
 	col: number,
 	opts: { maxColors?: number } = {},
 ): string {
-	const data = image.data instanceof Uint8Array ? image.data : new Uint8Array(image.data);
+	const raw = image.data instanceof Uint8Array ? image.data : new Uint8Array(image.data);
+	// image2sixel views the buffer as packed RGBA (Uint32) and throws
+	// ("ArrayBuffer length … not a multiple of the element size") when the byte
+	// count isn't exactly width*height*4. Normalise a short/long frame (pad with
+	// zeros / truncate) so a malformed buffer degrades gracefully instead of
+	// crashing the sixel path — the kitty encoder pads/truncates identically.
+	const need = image.width * image.height * 4;
+	let data = raw;
+	if (raw.length !== need) {
+		data = new Uint8Array(need);
+		data.set(raw.subarray(0, Math.min(raw.length, need)));
+	}
 	const sixel = image2sixel(data, image.width, image.height, opts.maxColors ?? 255, 0);
 	return `\x1b[s\x1b[${row};${col}H${sixel}\x1b[u`;
 }

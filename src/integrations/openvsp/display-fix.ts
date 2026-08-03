@@ -99,7 +99,10 @@ export function detectDisplay(): DisplayInfo {
 
 	// Detect compositor
 	try {
-		const pgrep = spawnSync("pgrep", ["-x", "picom|compton|compiz|kwin|mutter"], { encoding: "utf-8", shell: true });
+		// NO shell:true — with it, args join to `sh -c 'pgrep -x picom|compton|…'`, a
+		// PIPELINE that actually LAUNCHES compton/compiz/kwin/mutter and returns the last
+		// command's status. pgrep takes the alternation as one ERE arg (with -x = exact).
+		const pgrep = spawnSync("pgrep", ["-x", "picom|compton|compiz|kwin|mutter"], { encoding: "utf-8" });
 		if (pgrep.status === 0) {
 			const compositors = pgrep.stdout.trim().split("\n").filter(Boolean);
 			if (compositors.length > 0) {

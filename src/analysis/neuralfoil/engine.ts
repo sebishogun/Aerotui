@@ -347,7 +347,13 @@ export class AnalyticalEngine {
 	 * Analyze airfoil at given conditions using analytical methods.
 	 */
 	analyze(input: NeuralFoilInput): NeuralFoilOutput {
-		const { kulfan, alpha, Re, Mach = 0 } = input;
+		const { kulfan, alpha, Re: ReInput, Mach: MachInput = 0 } = input;
+		// The analytical model is only valid for Re > 0 and subsonic Mach. Clamp so
+		// out-of-range inputs (Re ≤ 0 → NaN in estimateCL/CD; Mach ≥ 1 → sqrt of a
+		// negative in the Prandtl-Glauert β below) degrade to a FINITE estimate
+		// instead of returning NaN from this always-available fallback engine.
+		const Re = Number.isFinite(ReInput) && ReInput > 0 ? ReInput : 1e6;
+		const Mach = Number.isFinite(MachInput) ? Math.max(0, Math.min(0.95, MachInput)) : 0;
 
 		// Extract geometry characteristics from Kulfan parameters
 		const thickness = this.estimateThickness(kulfan);
@@ -501,8 +507,18 @@ export function generatePolar(
 	}
 
 	const alphas: number[] = [];
-	for (let a = alphaRange.start; a <= alphaRange.end; a += alphaRange.step) {
-		alphas.push(a);
+	// step≤0 (or NaN) would loop forever; a tiny step could exhaust memory. Guard both.
+	if (!(alphaRange.step > 0)) {
+		alphas.push(alphaRange.start);
+	} else {
+		const MAX_ALPHA_POINTS = 1000;
+		for (
+			let a = alphaRange.start;
+			a <= alphaRange.end && alphas.length < MAX_ALPHA_POINTS;
+			a += alphaRange.step
+		) {
+			alphas.push(a);
+		}
 	}
 
 	return getEngine().analyzeBatch(airfoil.kulfan, alphas, Re, Mach);
