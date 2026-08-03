@@ -66,7 +66,7 @@ import { existsSync, mkdirSync } from "node:fs";
 // getDataDir honors AEROTUI_HOME — hardcoded homedir() joins made MCP-server
 // data (vault, temp) bypass isolation, the same family as the session bug.
 // homedir() remains for genuinely home-relative lookups (binary paths etc.).
-import { getDataDir } from "../core/paths";
+import { getDataDir, getDefaultVaultDir } from "../core/paths";
 import { ensureDatabaseInitialized, getAirfoilDatabaseAsync, searchAirfoilsAsync, type AirfoilEntry } from "../data/airfoil-database";
 
 // =============================================================================
@@ -897,14 +897,14 @@ registerTool(
 			const airfoilObj = createAirfoil(airfoil);
 			const xfoil = new XfoilWrapper();
 
-			const result = await xfoil.analyze(airfoilObj, {
-				alpha,
-				Re,
+			// analyze()'s result never carries a Cp distribution — fetch it explicitly
+			// (this handler was the sibling missed when the CLI + TUI were fixed).
+			const cp = await xfoil.getCpDistribution(airfoilObj, alpha, Re, {
 				Mach,
 				Ncrit,
 			});
 
-			if (!result.cpDistribution) {
+			if (!cp.x.length) {
 				return {
 					content: [
 						{ type: "text", text: "Error: Cp distribution not available" },
@@ -912,8 +912,6 @@ registerTool(
 					isError: true,
 				};
 			}
-
-			const cp = result.cpDistribution;
 
 			// Format upper surface
 			let upperTable = "x/c       Cp\n";
@@ -938,10 +936,7 @@ Upper Surface (${cp.x.length} points):
 ${upperTable}
 Lower Surface (${cp.x.length} points):
 ${lowerTable}
-Aerodynamic Results:
-  CL = ${result.CL.toFixed(4)}
-  CD = ${result.CD.toFixed(5)}
-  CM = ${result.CM.toFixed(4)}
+Suction peak (CPmin) = ${cp.CPmin?.toFixed(4) ?? "n/a"}${cp.Mcrit != null ? `  ·  critical Mach = ${cp.Mcrit.toFixed(3)}` : ""}
 `.trim();
 
 			return {
@@ -1039,9 +1034,10 @@ registerTool(
 
 			// Get baseline Cp
 			const xfoil = new XfoilWrapper();
-			const baseline = await xfoil.analyze(airfoilObj, { alpha, Re });
+			// analyze() never carried Cp — fetch the baseline distribution explicitly.
+			const baselineCp = await xfoil.getCpDistribution(airfoilObj, alpha, Re);
 
-			if (!baseline.cpDistribution) {
+			if (!baselineCp.x.length) {
 				return {
 					content: [{ type: "text", text: "Error: Could not get baseline Cp" }],
 					isError: true,
@@ -1049,7 +1045,7 @@ registerTool(
 			}
 
 			// Create target Cp (optionally scaled)
-			const baseCp = cpToTargetCp(baseline.cpDistribution);
+			const baseCp = cpToTargetCp(baselineCp);
 			const targetCp =
 				cp_scale !== 1.0 ? scaleCpDistribution(baseCp, cp_scale) : baseCp;
 
@@ -1467,8 +1463,10 @@ Interpretation:
 // Vault Tools
 // =============================================================================
 
-// Initialize vault manager for polar storage
-const vaultDir = join(getDataDir(), "vault");
+// Initialize vault manager for polar storage. Use the SAME default vault dir as the
+// TUI/CLI (getDefaultVaultDir → <data>/workspace, honoring AEROTUI_VAULT) — a separate
+// join(getDataDir(),"vault") made agent-saved polars invisible in the TUI and vice versa.
+const vaultDir = getDefaultVaultDir();
 if (!existsSync(vaultDir)) {
 	mkdirSync(vaultDir, { recursive: true });
 }

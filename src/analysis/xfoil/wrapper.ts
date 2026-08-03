@@ -814,6 +814,13 @@ export class XfoilWrapper {
 
 				if (Number.isNaN(s)) continue;
 
+				// XFOIL's DUMP appends WAKE rows after the lower surface (x runs past the
+				// TE toward ~2.0 with Cf = 0). Those aren't airfoil surface — keeping them
+				// tripped detectSeparation's `Cf <= 0` test and reported false lower-surface
+				// separation at x ≈ 1.0001 on every attached case. Keep only x ≤ 1 (the
+				// chord); the wake starts just past the TE.
+				if (x > 1.0 + 1e-6) continue;
+
 				// XFOIL's DUMP columns past H are the kinetic-energy shape factor H*
 				// then the defect integrals P, m, K — NOT Re_θ / ñ / Ctau (XFOIL never
 				// dumps those). Only H* is meaningful here; Re_θ and the amplification

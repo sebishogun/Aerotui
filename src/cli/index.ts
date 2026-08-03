@@ -784,7 +784,7 @@ Aerodynamic Results:
 		const airfoilObj = createAirfoil(airfoilName);
 		const conditions = getFlowConditions();
 
-		console.log(`Extracting boundary layer data for ${airfoilObj.name}...`);
+		if (!values.json) console.log(`Extracting boundary layer data for ${airfoilObj.name}...`);
 		const blData = await getBoundaryLayerData(
 			airfoilObj,
 			conditions.alpha,

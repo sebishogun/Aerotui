@@ -436,8 +436,10 @@ export function AirfoilBrowser() {
 				}
 				break;
 
-			// Cycle category filter with 'c'
+			// Cycle category filter with plain 'c'. Shift+C is a global chord (Design
+			// Compare / XFOIL Cp) — without this guard it ALSO cycled the category.
 			case "c":
+				if (key.shift) break;
 				if (!batchState.batchMode) {
 					setCategoryIndex((prev) => (prev + 1) % ALL_CATEGORIES.length);
 					setIndexClamped(0);

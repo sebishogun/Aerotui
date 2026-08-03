@@ -365,8 +365,11 @@ const COMMANDS: CommandDef[] = [
 			switch (param) {
 				case "re":
 				case "reynolds": {
-					const re = Number.parseFloat(value);
-					if (Number.isNaN(re) || re <= 0) {
+					// Number() (not parseFloat) rejects partial "1e6xyz"; isFinite rejects
+					// "Infinity" — parseFloat accepted both, and Re=Infinity broke every
+					// later polar run.
+					const re = Number(value.trim());
+					if (!Number.isFinite(re) || re <= 0) {
 						setStatusMessage("Invalid Re (must be positive number)");
 						return;
 					}
@@ -477,7 +480,16 @@ const COMMANDS: CommandDef[] = [
 				case "viscous":
 				case "visc":
 				case "v": {
-					const visc = ["true", "1", "on", "yes"].includes(value.toLowerCase());
+					const v = value.toLowerCase();
+					const on = ["true", "1", "on", "yes"];
+					const off = ["false", "0", "off", "no"];
+					if (![...on, ...off].includes(v)) {
+						// Was: anything unrecognized silently turned viscous OFF.
+						setStatusMessage(`Invalid viscous value '${value}' (use on/off)`);
+						close();
+						break;
+					}
+					const visc = on.includes(v);
 					setViscousMode(visc);
 					setStatusMessage(`Viscous = ${visc ? "ON" : "OFF"}`);
 					close();
@@ -709,7 +721,9 @@ const COMMANDS: CommandDef[] = [
 	},
 	{
 		name: "edit",
-		aliases: ["points", "coords"],
+		// NOT "points" — that alias shadowed the real `:points` (AlphaDist editor), since
+		// findCommand is first-match-wins and `:edit` is defined earlier.
+		aliases: ["coords"],
 		description: "Open the airfoil point editor (coordinate table) to edit/add points",
 		usage: ":edit",
 		category: "design",
@@ -1500,9 +1514,9 @@ const COMMANDS: CommandDef[] = [
 				setStatusMessage("Usage: :loadchat <session-id>");
 				return;
 			}
-			const sessionId = Number.parseInt(args[0], 10);
-			if (Number.isNaN(sessionId)) {
-				setStatusMessage("Session ID must be a number");
+			const sessionId = Number(args[0].trim());
+			if (!Number.isInteger(sessionId) || sessionId <= 0) {
+				setStatusMessage("Session ID must be a positive integer");
 				return;
 			}
 			close();
@@ -1533,9 +1547,9 @@ const COMMANDS: CommandDef[] = [
 				setStatusMessage("Usage: :deletechat <session-id>");
 				return;
 			}
-			const sessionId = Number.parseInt(args[0], 10);
-			if (Number.isNaN(sessionId)) {
-				setStatusMessage("Session ID must be a number");
+			const sessionId = Number(args[0].trim());
+			if (!Number.isInteger(sessionId) || sessionId <= 0) {
+				setStatusMessage("Session ID must be a positive integer");
 				return;
 			}
 			close();

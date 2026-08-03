@@ -483,12 +483,16 @@ export function addPolarToComparison(polar?: Polar): boolean {
 	const p = polar ?? state.currentPolar;
 	if (!p) return false;
 
-	// Check if already in comparison (by airfoil name + Re + source)
+	// Check if already in comparison. Include sweepVar + point count: a Re/Mach sweep
+	// stores Re = reMin, so keying on name+Re+source alone made a sweep collide with a
+	// single-point polar (or a different-length sweep) at the same reMin.
 	const exists = state.comparisonPolars.some(
 		(cp) =>
 			cp.airfoil.name === p.airfoil.name &&
 			cp.Re === p.Re &&
-			cp.source === p.source
+			cp.source === p.source &&
+			cp.sweepVar === p.sweepVar &&
+			cp.points.length === p.points.length
 	);
 	if (exists) {
 		setStatusMessage(`${p.airfoil.name} at Re=${p.Re} already in comparison`);
@@ -1744,15 +1748,26 @@ export async function runPolarAnalysis(): Promise<void> {
 	const distAlphas =
 		settings.alphaSegments.length > 0 ? distributeAlphas(settings.alphaSegments) : null;
 
-	// Calculate expected number of points for progress tracking
+	// Calculate expected number of points for progress tracking. Cap to the SAME limits
+	// the solver enforces (Re/Mach sweeps → MAX_SWEEP_POINTS = 12, alpha → 1000 in the
+	// router) — otherwise numPoints claimed e.g. 41 Mach / 2001 alpha points and the
+	// later `missing = numPoints - solved` produced a bogus "N non-converged, skipped".
+	const MAX_SWEEP_POINTS = 12;
+	const MAX_ALPHA_POINTS = 1000;
 	const numPoints = isClSweep
 		? Math.ceil((settings.clMax - settings.clMin) / settings.clStep) + 1
 		: isReSweep
-			? settings.rePoints
+			? Math.min(settings.rePoints, MAX_SWEEP_POINTS)
 			: isMachSweep
-				? Math.ceil((settings.machSweepMax - settings.machSweepMin) / settings.machSweepStep) + 1
-				: (distAlphas?.length ??
-						Math.ceil((settings.alphaMax - settings.alphaMin) / settings.alphaStep) + 1);
+				? Math.min(
+						Math.ceil((settings.machSweepMax - settings.machSweepMin) / settings.machSweepStep) + 1,
+						MAX_SWEEP_POINTS,
+					)
+				: Math.min(
+						distAlphas?.length ??
+							Math.ceil((settings.alphaMax - settings.alphaMin) / settings.alphaStep) + 1,
+						MAX_ALPHA_POINTS,
+					);
 
 	const sweepDesc = isClSweep
 		? `CL ${settings.clMin.toFixed(1)}→${settings.clMax.toFixed(1)}`
@@ -2113,6 +2128,7 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 	}
 
 	// Set first result as current polar
+	let addedToComparison = 0;
 	if (results.length > 0) {
 		setCurrentPolar(results[0]);
 
@@ -2121,6 +2137,7 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 		clearComparisonPolars();
 		const comparisonPolars = results.slice(1, MAX_COMPARISON_POLARS);
 		setState("comparisonPolars", comparisonPolars);
+		addedToComparison = comparisonPolars.length;
 	}
 
 	// Clear batch mode
@@ -2134,7 +2151,13 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 	if (failed > 0) {
 		setStatusMessage(`Batch complete: ${completed}/${total} succeeded, ${failed} failed`);
 	} else {
-		setStatusMessage(`Batch complete: ${completed} polars generated and added to comparison`);
+		const capNote =
+			addedToComparison < completed - 1
+				? ` (comparison capped at ${MAX_COMPARISON_POLARS})`
+				: "";
+		setStatusMessage(
+			`Batch complete: ${completed} polars generated, ${addedToComparison} added to comparison${capNote}`,
+		);
 	}
 }
 

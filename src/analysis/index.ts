@@ -78,6 +78,10 @@ export class AnalysisService {
 			Ncrit: config.Ncrit,
 			xtrTop: config.xtrTop,
 			xtrBot: config.xtrBot,
+			// "auto" resolves to autoEngine downstream, and PPAR changes the result — both
+			// must key the cache or a config switch returns a stale hit at the same α/Re.
+			autoEngine: config.autoEngine,
+			panelParams: config.panelParams,
 		};
 
 		const cached = this.cache.get(cacheKey);
@@ -160,7 +164,7 @@ export class AnalysisService {
 			const r = await this.analyze(airfoil, alpha, Re, { ...config, Mach });
 			points.push({ ...r, alpha, Re, Mach });
 		}
-		return this.assembleSweep(airfoil, points, "re", values[0] ?? 0, Mach);
+		return this.assembleSweep(airfoil, points, "re", values[0] ?? 0, Mach, config.Ncrit);
 	}
 
 	/**
@@ -181,7 +185,7 @@ export class AnalysisService {
 			const r = await this.analyze(airfoil, alpha, Re, { ...config, Mach });
 			points.push({ ...r, alpha, Re, Mach });
 		}
-		return this.assembleSweep(airfoil, points, "mach", Re, values[0] ?? 0);
+		return this.assembleSweep(airfoil, points, "mach", Re, values[0] ?? 0, config.Ncrit);
 	}
 
 	/** Wrap swept points into a Polar tagged with the swept variable. */
@@ -191,13 +195,16 @@ export class AnalysisService {
 		sweepVar: "re" | "mach",
 		Re: number,
 		Mach: number,
+		Ncrit?: number,
 	): Polar {
 		const source = points.find((p) => p.source)?.source ?? "analytical";
 		return {
 			airfoil,
 			Re,
 			Mach,
-			Ncrit: 9,
+			// Use the sweep's real Ncrit (was hardcoded 9 — a sweep solved at Ncrit=12 was
+			// then mislabelled 9 in the header + vault CSV).
+			Ncrit: Ncrit ?? 9,
 			points,
 			source,
 			timestamp: new Date(),
