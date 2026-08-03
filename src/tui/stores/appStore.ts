@@ -307,15 +307,17 @@ export function setActiveTab(tab: TabId): void {
 }
 
 export function nextTab(): void {
+	// Match the number-key (1-8) + TabBar display order — Tab used to skip VSP/CFD and
+	// jump straight to Vault, disagreeing with every other way of switching tabs.
 	const tabs: TabId[] = [
 		"airfoils",
 		"analysis",
 		"design",
-		"vault",
 		"vsp",
-		"git",
-		"chat",
 		"cfd",
+		"vault",
+		"chat",
+		"git",
 	];
 	const currentIndex = tabs.indexOf(state.activeTab);
 	const nextIndex = (currentIndex + 1) % tabs.length;
@@ -326,15 +328,17 @@ export function nextTab(): void {
 }
 
 export function prevTab(): void {
+	// Match the number-key (1-8) + TabBar display order — Tab used to skip VSP/CFD and
+	// jump straight to Vault, disagreeing with every other way of switching tabs.
 	const tabs: TabId[] = [
 		"airfoils",
 		"analysis",
 		"design",
-		"vault",
 		"vsp",
-		"git",
-		"chat",
 		"cfd",
+		"vault",
+		"chat",
+		"git",
 	];
 	const currentIndex = tabs.indexOf(state.activeTab);
 	const prevIndex = (currentIndex - 1 + tabs.length) % tabs.length;

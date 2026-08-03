@@ -18,6 +18,8 @@
  */
 
 import type { AeroResult, Airfoil, KulfanParameters } from "../../core/types";
+import { kulfanToCoordinates } from "../../core/airfoil";
+import { extractThicknessCamber } from "../../core/geometry";
 
 // =============================================================================
 // Types
@@ -163,9 +165,10 @@ function estimateCL(
 	// Convert alpha to radians
 	const alphaRad = (alpha * Math.PI) / 180;
 
-	// Thin airfoil theory: CL = 2π(α + α_L0)
-	// Zero-lift angle approximately -2° per 1% camber
-	const alphaL0 = -camber * 100 * 2 * (Math.PI / 180);
+	// Thin airfoil theory: CL = 2π(α − α_L0)
+	// Zero-lift angle ≈ −1.146° per 1% camber (thin-airfoil result for a NACA-type mean
+	// line — the old −2°/1% put α_L0 nearly 2× too negative, inflating CL@0).
+	const alphaL0 = -camber * 100 * 1.146 * (Math.PI / 180);
 
 	// Lift curve slope (2π for thin airfoil, reduced for thickness)
 	const CLalpha = 2 * Math.PI * (1 - 0.3 * thickness);
@@ -355,9 +358,21 @@ export class AnalyticalEngine {
 		const Re = Number.isFinite(ReInput) && ReInput > 0 ? ReInput : 1e6;
 		const Mach = Number.isFinite(MachInput) ? Math.max(0, Math.min(0.95, MachInput)) : 0;
 
-		// Extract geometry characteristics from Kulfan parameters
-		const thickness = this.estimateThickness(kulfan);
-		const camber = this.estimateCamber(kulfan);
+		// Compute EXACT max thickness + camber from the reconstructed geometry. The old
+		// Kulfan-weight estimates were 3×/2.6× too large — they were written for the
+		// NeuralFoil negative-lower-weight convention, but the app stores positive
+		// magnitudes — which poisoned every downstream coefficient (CL@0 was ~4× high).
+		const coords = kulfanToCoordinates(kulfan);
+		const { thickness: thicknessDist, camber: camberDist } =
+			extractThicknessCamber(coords);
+		// extractThicknessCamber returns HALF-thickness ((yu−yl)/2); the model wants the
+		// full t/c, so double it. camber is already the full mean-line height.
+		const thickness = thicknessDist.length
+			? 2 * Math.max(...thicknessDist)
+			: 0.12;
+		const camber = camberDist.length
+			? Math.max(...camberDist.map((c) => Math.abs(c)))
+			: 0;
 
 		// Calculate aerodynamic coefficients
 		const CL = estimateCL(alpha, camber, thickness, Re);
@@ -430,36 +445,6 @@ export class AnalyticalEngine {
 		});
 	}
 
-	/**
-	 * Estimate thickness from Kulfan parameters
-	 */
-	private estimateThickness(kulfan: KulfanParameters): number {
-		// Average of upper and lower weights gives approximate half-thickness
-		const upperAvg =
-			kulfan.upper_weights.reduce((a, b) => a + b, 0) /
-			kulfan.upper_weights.length;
-		const lowerAvg =
-			kulfan.lower_weights.reduce((a, b) => a + b, 0) /
-			kulfan.lower_weights.length;
-
-		// Thickness is roughly 2x the average weight magnitude
-		return (upperAvg + lowerAvg) * 1.2;
-	}
-
-	/**
-	 * Estimate camber from Kulfan parameters
-	 */
-	private estimateCamber(kulfan: KulfanParameters): number {
-		// Camber is roughly proportional to difference between upper and lower weights
-		const upperAvg =
-			kulfan.upper_weights.reduce((a, b) => a + b, 0) /
-			kulfan.upper_weights.length;
-		const lowerAvg =
-			kulfan.lower_weights.reduce((a, b) => a + b, 0) /
-			kulfan.lower_weights.length;
-
-		return Math.max(0, (upperAvg - lowerAvg) * 0.5);
-	}
 }
 
 // =============================================================================

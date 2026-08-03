@@ -167,7 +167,9 @@ export class XfoilGraphics {
 			let startupOutput = "";
 
 			this.process.stdout?.on("data", (data: Buffer) => {
-				startupOutput += data.toString();
+				// Cap the buffer — this handler stays attached for the process's life, so
+				// appending unbounded grew the string forever. The prompt is in the first chunk.
+				if (startupOutput.length < 8192) startupOutput += data.toString();
 				// XFOIL is ready when we see the prompt
 				if (startupOutput.includes("XFOIL") || startupOutput.includes("c>")) {
 					this.isReady = true;
@@ -203,8 +205,16 @@ export class XfoilGraphics {
 			// Timeout
 			setTimeout(() => {
 				if (!this.isReady) {
-					this.isReady = true; // Assume ready anyway
-					resolve(true);
+					// Only assume ready if the child is STILL ALIVE. A process that already
+					// exited (e.g. XFOIL couldn't open the X display) was previously reported
+					// as ready, so commands silently dropped and the UI claimed "plot open"
+					// with no window.
+					const alive =
+						this.process != null &&
+						this.process.exitCode === null &&
+						!this.process.killed;
+					this.isReady = alive;
+					resolve(alive);
 				}
 			}, 2000);
 		});
@@ -575,17 +585,19 @@ export class XfoilGraphics {
 	}
 
 	/**
-	 * Zoom in on plot region
+	 * Zoom in on the plot region.
+	 *
+	 * NOTE: XFOIL's zoom is a GUI/cursor operation inside its X11 plot window — there is
+	 * NO stdin text command for it ("Z"/"U" are not XFOIL commands; the top-level menu
+	 * just ignores them). These are kept as documented no-ops; nothing calls them.
 	 */
 	zoom(): void {
-		this.sendCommand("Z");
+		// no-op: XFOIL zoom is cursor-driven, not scriptable over stdin.
 	}
 
-	/**
-	 * Unzoom (reset view)
-	 */
+	/** Unzoom (reset view). See zoom() — a no-op for the same reason. */
 	unzoom(): void {
-		this.sendCommand("U");
+		// no-op: XFOIL zoom is cursor-driven, not scriptable over stdin.
 	}
 
 	/**

@@ -217,6 +217,17 @@ export function LearnOverlay() {
 		return [...ids].map((id) => COURSE.sources[id]).filter(Boolean) as Source[];
 	});
 	const hits = createMemo<SearchHit[]>(() => (query().trim() ? searchCourse(COURSE, query()) : []));
+	// A scrolling window so hits past the viewport (~15 rows) stay reachable and the
+	// selected hit is always visible — the flat list rendered everything with no scroll.
+	const HITS_VISIBLE = 15;
+	const hitWindowStart = createMemo(() => {
+		const n = hits().length;
+		if (n <= HITS_VISIBLE) return 0;
+		return Math.max(
+			0,
+			Math.min(n - HITS_VISIBLE, hitSel() - Math.floor(HITS_VISIBLE / 2)),
+		);
+	});
 	// "See also" cross-references in this section, flattened + numbered for the
 	// digit-key jump (the course links to itself).
 	const xrefTargets = createMemo<{ label: string; moduleId: string; sectionId: string }[]>(() => {
@@ -230,6 +241,11 @@ export function LearnOverlay() {
 		if (idx >= 0) {
 			setCursor(idx);
 			setCodeIdx(0);
+			// Reset like move() — jumping to a shorter section while in content focus left
+			// blockCursor pointing past the end, so `n` saved a note keyed to a nonexistent
+			// block (phantom 📝 marker, "(on block N)" in the export).
+			setBlockCursor(0);
+			setContentFocus(false);
 		}
 	};
 
@@ -289,6 +305,10 @@ export function LearnOverlay() {
 		if (target >= 0) {
 			setCursor(target);
 			setCodeIdx(0);
+			// Same reset as move()/goTo — otherwise a stale blockCursor/contentFocus carries
+			// into the new (possibly shorter) section.
+			setBlockCursor(0);
+			setContentFocus(false);
 		}
 	};
 
@@ -359,7 +379,9 @@ export function LearnOverlay() {
 				return;
 			}
 			if (key.name === "up") return setHitSel((i) => Math.max(0, i - 1));
-			if (key.name === "down") return setHitSel((i) => Math.min(hits().length - 1, i + 1));
+			// Clamp ≥ 0 — with no hits, hits().length−1 = −1 drove hitSel negative.
+			if (key.name === "down")
+				return setHitSel((i) => Math.max(0, Math.min(hits().length - 1, i + 1)));
 			if (key.name === "backspace") {
 				setQuery((q) => q.slice(0, -1));
 				setHitSel(0);
@@ -485,20 +507,27 @@ export function LearnOverlay() {
 						fallback={
 							<box flexDirection="column">
 								<text fg="#00d0ff" attributes={TextAttributes.BOLD}>/{query()}▌</text>
-								<text fg="#555">{hits().length} hits · ↑↓ Enter</text>
+								<text fg="#555">
+									{hits().length} hits · ↑↓ Enter
+									{hitWindowStart() > 0 ? "  ▲ more" : ""}
+									{hitWindowStart() + HITS_VISIBLE < hits().length ? "  ▼ more" : ""}
+								</text>
 								<box height={1} />
-								<For each={hits()}>
-									{(h, i) => (
-										<box flexDirection="column" marginTop={i() === 0 ? 0 : 1}>
-											<text
-												fg={i() === hitSel() ? "#0a0a1a" : "#cccccc"}
-												bg={i() === hitSel() ? "#00d0ff" : undefined}
-											>
-												{h.sectionTitle}
-											</text>
-											<text fg="#667">{h.moduleTitle}</text>
-										</box>
-									)}
+								<For each={hits().slice(hitWindowStart(), hitWindowStart() + HITS_VISIBLE)}>
+									{(h, i) => {
+										const idx = () => i() + hitWindowStart();
+										return (
+											<box flexDirection="column" marginTop={i() === 0 ? 0 : 1}>
+												<text
+													fg={idx() === hitSel() ? "#0a0a1a" : "#cccccc"}
+													bg={idx() === hitSel() ? "#00d0ff" : undefined}
+												>
+													{h.sectionTitle}
+												</text>
+												<text fg="#667">{h.moduleTitle}</text>
+											</box>
+										);
+									}}
 								</For>
 							</box>
 						}

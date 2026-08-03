@@ -48,9 +48,9 @@ describe("terminal detection matrix (env)", () => {
 		[{ TERM_PROGRAM: "ghostty" }, "kitty"],
 		[{ TERM_PROGRAM: "WezTerm" }, "sixel"],
 		[{ WT_SESSION: "guid" }, "sixel"], // Windows Terminal ≥1.22
-		[{ ITERM_SESSION_ID: "w0t0p0" }, "sixel"],
+		[{ ITERM_SESSION_ID: "w0t0p0" }, "kitty"], // iTerm2: kitty graphics, NOT sixel
 		[{ KONSOLE_VERSION: "230800" }, "sixel"],
-		[{ TERM_PROGRAM: "vscode" }, "sixel"],
+		[{ TERM_PROGRAM: "vscode" }, "none"], // VS Code xterm.js: no graphics protocol
 		[{ TERM: "mlterm" }, "sixel"],
 	];
 	for (const [env, expected] of CASES) {

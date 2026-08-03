@@ -252,7 +252,7 @@ Flow Conditions:
   --xtr-bot <x/c>      Force lower transition (0-1)
 
 Engine Configuration:
-  -e, --engine <type>  Analysis engine: auto, neuralfoil, xfoil, analytical
+  -e, --engine <type>  Analysis engine: auto, neuralfoil, xfoil, analytical, openfoam
                        Default: auto = NeuralFoil (real ML when the Python
                        bridge is installed, else the analytical estimate —
                        check the result's "source" field); XFOIL only when
@@ -907,7 +907,10 @@ Flap Hinge Moment: ${airfoilObj.name}
 		const { parsePolarFile } = await import("../core/polar-file");
 		const text = await Bun.file(file).text();
 		const p = parsePolarFile(text);
-		if (values.json) {
+		if (values.output) {
+			await Bun.write(values.output, JSON.stringify(p, null, 2));
+			console.log(`Wrote polar JSON → ${values.output}`);
+		} else if (values.json) {
 			console.log(JSON.stringify(p, null, 2));
 		} else {
 			let table = "  α[°]     CL       CD        CDp       CM      Top_Xtr  Bot_Xtr\n";
@@ -1025,7 +1028,7 @@ ${table}`);
 	}
 	const { inspectCase } = await import("../integrations/openfoam/service");
 	const info = await inspectCase(casePath);
-	if (values.json) {
+	if (values.json || values.output) {
 		await outputResult(info, "foam-inspect");
 	} else if (info.ok) {
 		console.log(`\nOpenFOAM case: ${info.dir}`);

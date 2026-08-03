@@ -52,7 +52,7 @@ export interface AnalysisDefaults {
 
 export interface AIConfig {
 	/** Provider type: anthropic, ollama, llamacpp, lmstudio */
-	provider: "anthropic" | "ollama" | "llamacpp" | "lmstudio";
+	provider: "anthropic" | "ollama" | "llamacpp" | "lmstudio" | "aerotui-cloud";
 	/** Model name/ID */
 	model?: string;
 	/** Base URL for local providers */

@@ -61,8 +61,10 @@ fetch "$ICU_URL" "$TMP/icu.pkg.tar.zst" "$ICU_SHA"
 bsdtar -xf "$TMP/icu.pkg.tar.zst" -C "$TMP/lib" --strip-components=2 usr/lib
 
 # GLEW: shim to the system copy (GLEW is ABI-stable across 2.x). Else ask for it.
-sysglew="$(ls -1 /usr/lib/libGLEW.so.2.* 2>/dev/null | sort -V | tail -1 || true)"
-[ -n "$sysglew" ] || die "libGLEW missing — install it first (e.g. 'sudo pacman -S glew' / 'sudo apt install libglew2.2')"
+# Probe Arch (/usr/lib), Debian/Ubuntu multiarch (/usr/lib/<triplet>), and Fedora/RHEL
+# (/usr/lib64) — the old /usr/lib-only glob failed on Debian+Fedora AFTER the 140 MB fetch.
+sysglew="$(ls -1 /usr/lib/libGLEW.so.2.* /usr/lib/*/libGLEW.so.2.* /usr/lib64/libGLEW.so.2.* 2>/dev/null | sort -V | tail -1 || true)"
+[ -n "$sysglew" ] || die "libGLEW missing — install it first (e.g. 'sudo pacman -S glew' / 'sudo apt install libglew2.2' / 'sudo dnf install glew')"
 ln -sf "$sysglew" "$TMP/lib/libGLEW.so.2.2"
 
 # 3. Place the runtime tree + the launcher wrapper (sets LD_LIBRARY_PATH).

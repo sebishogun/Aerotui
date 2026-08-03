@@ -171,7 +171,7 @@ server.tool(
     airfoil: z.string().describe('NACA code, UIUC name, or file path'),
     alpha: z.number().describe('Angle of attack [deg]'),
     Re: z.number().describe('Reynolds number'),
-    engine: z.enum(['auto', 'neuralfoil', 'xfoil']).optional(),
+    engine: z.enum(['auto', 'neuralfoil', 'xfoil', 'analytical', 'openfoam']).optional(),
   },
   async ({ airfoil, alpha, Re, engine = 'auto' }) => {
     const result = await analyzeAirfoil(airfoil, { alpha, Re }, engine);
