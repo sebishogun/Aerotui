@@ -3415,19 +3415,36 @@ registerTool(
 registerTool(
 	"learn_get_section",
 	{
-		section: z.string().describe("Section id (see learn_list_modules)"),
+		section: z.string().describe('Section id, ideally "moduleId/sectionId" (bare ids are NOT unique across modules — e.g. "use" appears in 3)'),
 	},
 	async (args) => {
 		const { section } = args as Record<string, unknown>;
 		try {
 			const { COURSE } = await import("../learn/content");
+			const raw = String(section);
+			// "moduleId/sectionId" disambiguates — bare ids collide across modules
+			// (use/why/what appear 3-4× each), so first-match-wins returned the
+			// WRONG section for a bare ambiguous id.
+			const [modId, secId] = raw.includes("/")
+				? [raw.slice(0, raw.indexOf("/")), raw.slice(raw.indexOf("/") + 1)]
+				: [undefined, raw];
 			for (const m of COURSE.modules) {
-				const s = m.sections.find((x) => x.id === String(section));
+				if (modId && m.id !== modId) continue;
+				const s = m.sections.find((x) => x.id === secId);
 				if (s) {
-					return { content: [{ type: "text", text: `${m.title} › ${s.title}` }, { type: "text", text: JSON.stringify({ module: m.title, section: s.title, summary: s.summary, blocks: s.blocks }, null, 2) }] };
+					return { content: [{ type: "text", text: `${m.id}/${s.id} — ${m.title} › ${s.title}` }, { type: "text", text: JSON.stringify({ module: m.id, moduleTitle: m.title, section: s.id, sectionTitle: s.title, summary: s.summary, blocks: s.blocks }, null, 2) }] };
 				}
 			}
-			return { content: [{ type: "text", text: `Error: no section "${section}" (see learn_list_modules)` }], isError: true };
+			const known = COURSE.modules
+				.flatMap((m) => m.sections.filter((s) => s.id.includes(raw)).map((s) => `${m.id}/${s.id}`))
+				.slice(0, 8);
+			return {
+				content: [{
+					type: "text",
+					text: `Error: no section "${raw}"${known.length ? ` — did you mean: ${known.join(", ")}?` : " (see learn_list_modules)"}`,
+				}],
+				isError: true,
+			};
 		} catch (error) {
 			return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : error}` }], isError: true };
 		}

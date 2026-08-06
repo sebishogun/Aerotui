@@ -110,20 +110,25 @@ export function LearnOverlay() {
 
 	const entry = createMemo(() => FLAT[Math.max(0, Math.min(FLAT.length - 1, cursor()))]);
 	const currentNote = createMemo(() => getNote(notes(), entry().module.id, entry().section.id));
-	// Load saved notes once, the first time the reader opens.
+	// Load saved notes once, the first time the reader opens. The `:learn <module>`
+	// jump is handled on EVERY open (not just the first — progressLoaded stays true
+	// after the first visit, so a second `:learn x` would otherwise be ignored and
+	// the stale jump would fire on some later first-open).
 	createEffect(() => {
-		if (state.learnOpen && !progressLoaded()) {
+		if (!state.learnOpen) return;
+		const hadJump = state.learnInitialModule != null;
+		if (hadJump) {
+			const idx = FLAT.findIndex((e) => e.module.id === state.learnInitialModule);
+			if (idx >= 0) setCursor(idx);
+			consumeLearnJump(); // consume the one-shot jump
+		}
+		if (!progressLoaded()) {
 			setProgressLoaded(true);
 			void loadProgress().then((p) => {
 				setProgress(p);
-				// `:learn <module>` jumps to that module; otherwise resume where the
-				// reader last was (cross-session).
-				const jump = state.learnInitialModule;
-				if (jump) {
-					const idx = FLAT.findIndex((e) => e.module.id === jump);
-					if (idx >= 0) setCursor(idx);
-					consumeLearnJump(); // consume the one-shot jump
-				} else if (p.lastModuleId && p.lastSectionId) {
+				// Resume where the reader last was (cross-session) — but never over
+				// the jump this open requested (hadJump is captured per open).
+				if (!hadJump && p.lastModuleId && p.lastSectionId) {
 					const idx = FLAT.findIndex(
 						(e) => e.module.id === p.lastModuleId && e.section.id === p.lastSectionId,
 					);
@@ -131,7 +136,7 @@ export function LearnOverlay() {
 				}
 			});
 		}
-		if (state.learnOpen && !notesLoaded()) {
+		if (!notesLoaded()) {
 			setNotesLoaded(true);
 			void loadNotes().then(setNotes);
 		}
