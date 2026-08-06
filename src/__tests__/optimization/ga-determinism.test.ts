@@ -90,6 +90,22 @@ describe("GA determinism (seeded simulation)", () => {
 		}
 	}, 60000);
 
+	test("fitness varies with the genome (guards the GA-is-a-no-op cache collapse)", async () => {
+		// The headline bug (pass-9 #1): applyDesignVariables kept the baseline's id +
+		// Kulfan, so the analysis cache (keyed on id) returned the baseline result for
+		// EVERY candidate and the engines analyzed the baseline Kulfan — one distinct
+		// fitness, 1.0000× "improvement". A genome that mutates the geometry MUST move
+		// the fitness, so the final population cannot be a single fitness value.
+		const { states } = await run(99);
+		const final = states[states.length - 1];
+		const fits = final.population
+			.map((c) => c.fitness)
+			.filter((f): f is number => f != null && Number.isFinite(f));
+		expect(fits.length).toBeGreaterThan(2);
+		const distinct = new Set(fits.map((f) => f.toFixed(4)));
+		expect(distinct.size).toBeGreaterThan(1);
+	}, 60000);
+
 	test("different seeds explore different populations", async () => {
 		const a = await run(1);
 		const b = await run(2);

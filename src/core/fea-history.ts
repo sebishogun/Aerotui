@@ -11,7 +11,8 @@
  * its parts so you can re-mesh/re-solve.
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { atomicWriteFileSync } from "./atomic-write";
 import { join } from "node:path";
 import { getDataDir } from "./paths";
 
@@ -132,7 +133,7 @@ export function saveFeaRun(run: FeaRun): void {
 	const all = [run, ...listFeaRuns().filter((r) => r.id !== run.id)];
 	const kept = all.slice(0, FEA_HISTORY_MAX);
 	for (const evicted of all.slice(FEA_HISTORY_MAX)) removeThumb(evicted);
-	writeFileSync(historyPath(), JSON.stringify(kept, null, 2), "utf8");
+	atomicWriteFileSync(historyPath(), JSON.stringify(kept, null, 2));
 }
 
 function removeThumb(run: FeaRun): void {
@@ -153,5 +154,5 @@ export function deleteFeaRun(id: string): void {
 	const all = listFeaRuns();
 	const gone = all.find((r) => r.id === id);
 	if (gone) removeThumb(gone);
-	writeFileSync(path, JSON.stringify(all.filter((r) => r.id !== id), null, 2), "utf8");
+	atomicWriteFileSync(path, JSON.stringify(all.filter((r) => r.id !== id), null, 2));
 }

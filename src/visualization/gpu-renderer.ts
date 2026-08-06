@@ -107,6 +107,15 @@ export function computeBounds(positions: Float32Array): Bounds {
 		minZ = Math.min(minZ, positions[i + 2]);
 		maxZ = Math.max(maxZ, positions[i + 2]);
 	}
+	// Empty input, or a NaN on ANY axis → a unit box, not {cx:NaN,…}. A NaN centre
+	// would poison every transformed vertex of any other layer (grid/lines) drawn
+	// over the mesh. Guard every extent, not just minX — a vertex with a single NaN
+	// component leaves the other axes finite (pass-10 #5).
+	const finite =
+		Number.isFinite(minX) && Number.isFinite(maxX) &&
+		Number.isFinite(minY) && Number.isFinite(maxY) &&
+		Number.isFinite(minZ) && Number.isFinite(maxZ);
+	if (!finite) return { cx: 0, cy: 0, cz: 0, radius: 1 };
 	return {
 		cx: (minX + maxX) / 2,
 		cy: (minY + maxY) / 2,

@@ -4,8 +4,8 @@
 
 import { TextAttributes } from "@opentui/core";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
-import { useKeyboard } from "@opentui/solid";
-import { For, Show, createSignal } from "solid-js";
+import { For, createSignal } from "solid-js";
+import type { TabId } from "../../core/types";
 import { closeHelp, state } from "../stores/appStore";
 
 // =============================================================================
@@ -14,6 +14,10 @@ import { closeHelp, state } from "../stores/appStore";
 
 interface KeybindingGroup {
 	title: string;
+	/** Tabs this group documents. Untagged groups are global (Navigation, Tabs,
+	 *  Commands, Command Mode). Pressing `?` lands on the first group whose `tabs`
+	 *  includes the active tab (see helpSectionForTab). */
+	tabs?: TabId[];
 	bindings: Array<{
 		key: string;
 		description: string;
@@ -77,6 +81,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 	},
 	{
 		title: "Airfoil Browser",
+		tabs: ["airfoils"],
 		bindings: [
 			{ key: "Enter", description: "Select airfoil" },
 			{ key: "/", description: "Search airfoils" },
@@ -87,6 +92,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 	},
 	{
 		title: "Batch Mode (press 'b')",
+		tabs: ["airfoils"],
 		bindings: [
 			{ key: "b", description: "Toggle batch mode" },
 			{ key: "Space", description: "Toggle selection" },
@@ -98,6 +104,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 	},
 	{
 		title: "Analysis (Analysis tab)",
+		tabs: ["analysis"],
 		bindings: [
 			{ key: "a", description: "Quick single-point analysis" },
 			{ key: "p", description: "Generate full polar (in-TUI plots)" },
@@ -110,6 +117,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 	},
 	{
 		title: "Preview & Plot Views (Airfoils + Analysis)",
+		tabs: ["airfoils", "analysis"],
 		bindings: [
 			{ key: ". / ,", description: "Cycle the centre view forward / back (any panel)" },
 			{ key: "w", description: "Open the current view in its own OS window" },
@@ -135,6 +143,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 	},
 	{
 		title: "XFOIL Graphics",
+		tabs: ["analysis"],
 		bindings: [
 			{ key: "Shift+O", description: "Open geometry window (new session)" },
 			{ key: "Shift+C", description: "Open Cp plot (new session)" },
@@ -155,6 +164,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 	},
 	{
 		title: "Design Tab (geometry + inverse)",
+		tabs: ["design"],
 		bindings: [
 			{ key: "m", description: "Toggle MDES / QDES (in inverse-design mode)" },
 			{ key: "i", description: "Inverse design mode (MDES / QDES)" },
@@ -167,6 +177,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 	},
 	{
 		title: "Vault Tab",
+		tabs: ["vault"],
 		bindings: [
 			{ key: "p / f / m", description: "View polars / airfoils / comparisons" },
 			{ key: "j / k", description: "Navigate the list" },
@@ -179,6 +190,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 	},
 	{
 		title: "Git Tab",
+		tabs: ["git"],
 		bindings: [
 			{ key: "d", description: "View the working-tree diff in-terminal (Esc to close)" },
 			{ key: "g", description: "Launch hunk diff reviewer (if installed)" },
@@ -189,6 +201,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 	},
 	{
 		title: "VSP Tab (OpenVSP)",
+		tabs: ["vsp"],
 		bindings: [
 			{ key: "j / k", description: "Navigate components / actions" },
 			{ key: "Enter", description: "Select / run" },
@@ -196,6 +209,21 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "o", description: "Open the OpenVSP GUI (full interactive 3D)" },
 			{ key: "r", description: "Refresh" },
 			{ key: ":vsp …", description: "OpenVSP commands (status / load / export)" },
+		],
+	},
+	{
+		title: "CFD Tab (OpenFOAM)",
+		tabs: ["cfd"],
+		bindings: [
+			{ key: "r", description: "Run one steady-RANS point (streams solver log → Cl/Cd/Cm + y⁺)" },
+			{ key: "p", description: "Alpha-sweep polar (overlays on the Analysis plots)" },
+			{ key: "f", description: "Cycle the field view: none → surface → volume → none" },
+			{ key: "Shift+F", description: "Cycle the coloured scalar (p, U, Ma, T, k, …)" },
+			{ key: "g", description: "Toggle vector glyphs over the flow view" },
+			{ key: "s", description: "Toggle streamlines over the flow view" },
+			{ key: "v", description: "Open the case in ParaView" },
+			{ key: "Enter", description: "Engage a panel (browser: j/k picks a condition, h/l adjusts)" },
+			{ key: ":foam <path>", description: "Load an external OpenFOAM case into the viewer" },
 		],
 	},
 	{
@@ -225,12 +253,30 @@ const KEYBINDINGS: KeybindingGroup[] = [
 	},
 ];
 
+/**
+ * The KEYBINDINGS index to open Help at for a given tab — the first group tagged
+ * with that tab, or 0 (Navigation) for untagged tabs (e.g. chat). Pure, so it's
+ * unit-tested against the real KEYBINDINGS.
+ */
+export function helpSectionForTab(tab: TabId, groups: KeybindingGroup[]): number {
+	const idx = groups.findIndex((g) => g.tabs?.includes(tab));
+	return idx >= 0 ? idx : 0;
+}
+
+// Exported so the store test can assert every tab lands somewhere sensible.
+export const HELP_KEYBINDINGS = KEYBINDINGS;
+
 // =============================================================================
 // Help Overlay Component
 // =============================================================================
 
 export function HelpOverlay() {
-	const [activeSection, setActiveSection] = createSignal(0);
+	// Land on the section for the tab that was active when `?` was pressed. The
+	// overlay is mounted fresh on each open (App.tsx renders it conditionally), so
+	// this initializer runs per-open.
+	const [activeSection, setActiveSection] = createSignal(
+		helpSectionForTab(state.activeTab, KEYBINDINGS),
+	);
 
 	// Keyboard handling
 	useGuardedKeyboard("help", (key) => {

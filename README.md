@@ -18,7 +18,7 @@ AeroTUI is a lazygit-style terminal application for airfoil analysis and design,
 |--------|--------|-------|----------|
 | **NeuralFoil** | ML inference (Python bridge) | ~0.9ms per point | Rapid sweeps, optimization, batch analysis |
 | **XFOIL** | Panel method (binary wrapper) | ~50-100ms per point | High-fidelity validation, boundary layer data |
-| **OpenVSP** | 3D vortex lattice (FFI + Python) | seconds | Full vehicle geometry and VSPAERO analysis |
+| **OpenVSP** | 3D VSPAERO (Python bridge) | seconds | Full vehicle geometry and VSPAERO analysis |
 
 ### Key Capabilities
 
@@ -56,7 +56,7 @@ AeroTUI is a lazygit-style terminal application for airfoil analysis and design,
   previews rendered natively in the terminal, responsive to resize.
 - **Polar vault**: save, compare, and export analysis results (JSON, CSV,
   XFOIL `.plr` interop with XFLR5/pyXFOIL).
-- **39 MCP tools**: full AI agent integration via Model Context Protocol
+- **59 MCP tools**: full AI agent integration via Model Context Protocol
 - **AI chat tab**: direct LLM conversation with Claude/OpenCode integration
 - **Vim-style UX**: `j/k` navigation, `/` search, `:` command mode with live
   preview, `?` help, three-state panel focus (Enter locks a panel, Esc frees)
@@ -240,17 +240,18 @@ bun run dev          # Development
 
 ```bash
 # Single-point analysis
-bun run cli -- analyze naca2412 --alpha 5 --Re 1e6
+bun run cli -- analyze "NACA 2412" -a 5 -r 1e6
 
 # Polar sweep
-bun run cli -- polar naca2412 --alpha -5:15:0.5 --Re 1e6
+bun run cli -- polar "NACA 2412" -r 1e6 --alpha-start -5 --alpha-end 15
 
 # Batch analysis
-bun run cli -- batch analyze "naca*" --alpha 5 --Re 1e6 --engine neuralfoil
+bun run cli -- batch analyze "NACA 0012" "NACA 2412" -a 5 -r 1e6 -e neuralfoil
 
-# OpenVSP
-bun run cli -- vsp load model.vsp3
-bun run cli -- vsp analyze --type vspaero
+# OpenVSP: build a demo airframe (publishes it as the session model),
+# then run VSPAERO on that session model
+bun run cli -- vsp demo cessna -o cessna.vsp3
+bun run cli -- vsp analyze
 ```
 
 ### MCP Server (for AI agents)
@@ -280,16 +281,16 @@ Configure in your AI tool:
 ├───────────────────┬───────────────────┬─────────────────────────────────┤
 │   TUI Layer       │  Analysis Core    │     Agentic Layer               │
 │   (OpenTUI +      │                   │                                 │
-│    SolidJS)       │  NeuralFoil       │  MCP Server (31 tools)          │
-│                   │  (Python bridge   │  ├─ Analysis (7)                │
-│  7 tabs           │   ~0.9ms/point)   │  ├─ Geometry (5)               │
-│  Vim navigation   │                   │  ├─ Batch (2)                  │
-│  Command palette  │  XFOIL            │  ├─ Vault (5)                  │
-│  Kitty/Sixel gfx  │  (binary wrapper  │  └─ VSP (12)                   │
-│  Fuzzy search     │   + process pool) │                                 │
+│    SolidJS)       │  NeuralFoil       │  MCP Server (59 tools)          │
+│                   │  (Python bridge   │  ├─ Analysis (11)              │
+│  8 tabs           │   ~0.9ms/point)   │  ├─ Geometry (6) · Batch (3)   │
+│  Vim navigation   │                   │  ├─ Vault (5)                  │
+│  Command palette  │  XFOIL            │  ├─ VSP + FEA (23)             │
+│  Kitty/Sixel gfx  │  (binary wrapper  │  └─ Advanced (11): optimize,   │
+│  Fuzzy search     │   + process pool) │     figures, snapshots, doctor │
 │                   │                   │  AI Chat                        │
 │                   │  OpenVSP          │  (Claude, OpenCode)             │
-│                   │  (FFI + Python)   │                                 │
+│                   │  (Python bridge)  │                                 │
 ├───────────────────┴───────────────────┴─────────────────────────────────┤
 │  Core: Airfoil DB (SQLite, 1500+ UIUC) | Kulfan/CST | Polar | Vault   │
 ├─────────────────────────────────────────────────────────────────────────┤
@@ -305,7 +306,7 @@ Configure in your AI tool:
 | TUI Framework | [OpenTUI](https://github.com/sst/opentui) + [SolidJS](https://www.solidjs.com) |
 | 2D Aero (fast) | [NeuralFoil](https://github.com/peterdsharpe/NeuralFoil) via Python Unix socket bridge |
 | 2D Aero (reference) | [XFOIL](https://web.mit.edu/drela/Public/web/xfoil/) via binary subprocess |
-| 3D Aero | [OpenVSP](https://openvsp.org) via Bun FFI + Python bridge |
+| 3D Aero | [OpenVSP](https://openvsp.org) via Python bridge (subprocess) |
 | AI Protocol | [MCP](https://modelcontextprotocol.io) (Model Context Protocol) |
 | Database | SQLite (via bun:sqlite) |
 | Linting | [Biome](https://biomejs.dev) |
@@ -320,20 +321,20 @@ aerotui/
 │   ├── analysis/          # NeuralFoil, XFOIL, validation, caching
 │   ├── data/              # UIUC database, SQLite layer
 │   ├── integrations/
-│   │   ├── openvsp/       # OpenVSP FFI + Python bridge
+│   │   ├── openvsp/       # OpenVSP Python bridge (subprocess)
 │   │   ├── ai-cli/        # Claude Code / OpenCode integration
 │   │   └── deps/          # Dependency installer
 │   ├── tui/
-│   │   ├── tabs/          # 7 tab views
-│   │   ├── components/    # 16 UI components
+│   │   ├── tabs/          # tab views (Analysis shares the Airfoils view)
+│   │   ├── components/    # 30 UI components
 │   │   ├── hooks/         # Navigation, search, keyboard hooks
 │   │   └── stores/        # SolidJS reactive state
-│   ├── mcp/               # MCP server (31 tools, lazy router)
-│   ├── visualization/     # ASCII, Kitty, Sixel renderers
+│   ├── mcp/               # MCP server (59 tools, lazy router)
+│   ├── visualization/     # ASCII/braille, Kitty, Sixel, WebGPU renderers
 │   └── cli/               # CLI entry points + shell completions
 ├── docs/                  # Documentation (see below)
 ├── scripts/               # Python bridge server, benchmarks, importers
-└── tests/                 # 11 test suites, 5000+ lines
+└── src/__tests__/         # 107 test files (1,200+ tests)
 ```
 
 ## Documentation
@@ -364,14 +365,14 @@ bun run mcp          # Start MCP server
 
 | Area | State |
 |------|-------|
-| Core TUI — 7 tabs, vim navigation, command palette, help, tutorials | ✅ Stable |
+| Core TUI — 8 tabs, vim navigation, command palette, help, tutorials | ✅ Stable |
 | Airfoil database — 1,500+ UIUC, fuzzy search | ✅ Stable |
 | NeuralFoil analysis | ✅ Stable — pure-TS estimator out of the box; `pip install neuralfoil` for the ML model |
 | XFOIL analysis — process pool, persistent sessions, Cp/BL | ✅ Stable — needs the `xfoil` binary |
 | Design tools (GDES-like) + inverse design (MDES/QDES) | ✅ Stable |
 | Vault — save / compare / export polars | ✅ Stable |
 | Graphics — Kitty/Sixel previews, polar plots, boundary-layer panel | ✅ Stable |
-| MCP server (31 tools) + AI chat | ✅ Stable — bring your own API key |
+| MCP server (59 tools) + AI chat | ✅ Stable — bring your own API key |
 | CLI — analyze, polar, cp, bl, vault, design, batch, `doctor` | ✅ Stable |
 | OpenVSP — 3D geometry + VSPAERO | 🟡 Works; needs OpenVSP installed (Wayland needs the X11 fallback) |
 | WebGPU 3D rendering | 🧪 Experimental — auto-skips when unavailable |

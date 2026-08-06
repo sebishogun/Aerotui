@@ -1,474 +1,212 @@
 # AeroTUI Architecture
 
-> Comprehensive system architecture documentation for the AeroTUI aerodynamic analysis platform.
+> How AeroTUI is put together: a layered, terminal-native aerodynamics platform.
+> Three surfaces (TUI, CLI, MCP) sit on one analysis core; every external engine is
+> reached by **subprocess or a Python bridge** — there is no native FFI, and no
+> browser/desktop renderer.
 
-## Table of Contents
+## Table of contents
 
-1. [System Overview](#system-overview)
-2. [Layer Architecture](#layer-architecture)
-3. [Component Details](#component-details)
-4. [Data Flow](#data-flow)
-5. [Integration Patterns](#integration-patterns)
-6. [Technology Decisions](#technology-decisions)
-
----
-
-## System Overview
-
-AeroTUI is designed as a **modular, layered system** with clear separation of concerns:
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                           USER INTERFACES                                   │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐    │
-│  │     TUI      │  │   Library    │  │  MCP Server  │  │    CLI       │    │
-│  │  (OpenTUI)   │  │    (npm)     │  │  (Agentic)   │  │  (Commands)  │    │
-│  └──────────────┘  └──────────────┘  └──────────────┘  └──────────────┘    │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                           CORE SERVICES                                     │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐    │
-│  │   Airfoil    │  │    Polar     │  │  Geometry    │  │  Results     │    │
-│  │   Manager    │  │   Generator  │  │   Service    │  │   Cache      │    │
-│  └──────────────┘  └──────────────┘  └──────────────┘  └──────────────┘    │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                         ANALYSIS ENGINES                                    │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐    │
-│  │  NeuralFoil  │  │    XFOIL     │  │   OpenVSP    │  │  Analytical  │    │
-│  │ (Py Bridge)  │  │  (Binary)    │  │   (C++ FFI)  │  │   Models     │    │
-│  └──────────────┘  └──────────────┘  └──────────────┘  └──────────────┘    │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                         VISUALIZATION                                       │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐    │
-│  │    ASCII     │  │   Terminal   │  │   Browser    │  │   Native     │    │
-│  │   Renderer   │  │   Graphics   │  │   (WebGL)    │  │   (OpenGL)   │    │
-│  └──────────────┘  └──────────────┘  └──────────────┘  └──────────────┘    │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
+1. [System overview](#system-overview)
+2. [Layers](#layers)
+3. [Analysis engines](#analysis-engines)
+4. [Engine routing](#engine-routing)
+5. [Integration patterns](#integration-patterns)
+6. [Technology decisions](#technology-decisions)
+7. [File structure](#file-structure)
 
 ---
 
-## Layer Architecture
+## System overview
 
-### Layer 1: User Interfaces
-
-#### TUI (Terminal User Interface)
-- **Framework**: OpenTUI with SolidJS reconciler
-- **Style**: Lazygit/Lazydocker inspired
-- **Features**: 
-  - Vim-style navigation (j/k/h/l)
-  - Fuzzy search (/)
-  - Command palette (g)
-  - Contextual help (?)
-  - Tab-based panels (1-5)
-
-#### Library API
-- **Package**: `aerotui` on npm
-- **Usage**: Programmatic access to all analysis functions
-- **Exports**: ESM and CommonJS
-
-#### MCP Server
-- **Protocol**: Model Context Protocol
-- **Purpose**: AI agent integration
-- **Features**: Tools, Resources, Prompts
-
-#### CLI
-- **Commands**: Direct command-line access
-- **Integration**: Shell scripts, CI/CD pipelines
-
-### Layer 2: Core Services
-
-#### Airfoil Manager
-```typescript
-interface AirfoilManager {
-  // Load airfoils from various sources
-  loadFromDAT(path: string): Promise<Airfoil>;
-  loadFromNACA(designation: string): Airfoil;
-  loadFromUIUC(name: string): Promise<Airfoil>;
-  loadFromCoordinates(coords: number[][]): Airfoil;
-  
-  // CST parameterization
-  toKulfan(airfoil: Airfoil): KulfanParameters;
-  fromKulfan(params: KulfanParameters): Airfoil;
-  
-  // Modification
-  deflectFlap(airfoil: Airfoil, hingeLoc: number, angle: number): Airfoil;
-  setTEGap(airfoil: Airfoil, gap: number): Airfoil;
-  repanel(airfoil: Airfoil, nPoints: number): Airfoil;
-}
+```
+┌───────────────────────────────────────────────────────────────────────┐
+│                              SURFACES                                 │
+│   ┌──────────────┐      ┌──────────────┐      ┌──────────────┐        │
+│   │     TUI      │      │     CLI      │      │  MCP Server  │        │
+│   │ OpenTUI +    │      │  `aerotui`   │      │  59 tools    │        │
+│   │  SolidJS     │      │  (headless)  │      │  (agentic)   │        │
+│   └──────────────┘      └──────────────┘      └──────────────┘        │
+├───────────────────────────────────────────────────────────────────────┤
+│                          ANALYSIS CORE                               │
+│   AnalysisService (analysis/index.ts) → router.ts (selectEngine)     │
+├───────────────────────────────────────────────────────────────────────┤
+│                        PURE DOMAIN (core/)                           │
+│   airfoil · geometry · polar · vault · engines(registry) · types     │
+├───────────────────────────────────────────────────────────────────────┤
+│                            ENGINES                                    │
+│  NeuralFoil     XFOIL        OpenVSP/VSPAERO   OpenFOAM    Analytical │
+│  (Py bridge)    (subprocess) (Py bridge)       (subprocess)(pure TS)  │
+├───────────────────────────────────────────────────────────────────────┤
+│                         VISUALIZATION                                │
+│   ASCII/braille · Kitty · Sixel · CPU raster · WebGPU (experimental) │
+└───────────────────────────────────────────────────────────────────────┘
 ```
 
-#### Polar Generator
-```typescript
-interface PolarGenerator {
-  // Single-point analysis
-  analyze(airfoil: Airfoil, conditions: FlowConditions): Promise<AeroResult>;
-  
-  // Multi-point sweeps
-  alphaSweep(airfoil: Airfoil, alphaRange: Range, Re: number): Promise<Polar>;
-  ReSweep(airfoil: Airfoil, alpha: number, ReRange: Range): Promise<Polar[]>;
-  
-  // Batch analysis (vectorized)
-  analyzeBatch(cases: AnalysisCase[]): Promise<AeroResult[]>;
-}
-```
-
-#### Geometry Service (OpenVSP)
-```typescript
-interface GeometryService {
-  // Model operations
-  loadModel(path: string): Promise<VSPModel>;
-  saveModel(model: VSPModel, path: string): Promise<void>;
-  
-  // Component creation
-  createWing(params: WingParams): Component;
-  createFuselage(params: FuselageParams): Component;
-  createPod(params: PodParams): Component;
-  
-  // Analysis
-  computeMassProps(model: VSPModel): MassProperties;
-  runVSPAero(model: VSPModel, conditions: FlightConditions): AeroResults;
-  generateMesh(model: VSPModel, settings: MeshSettings): Mesh;
-}
-```
-
-#### Results Cache
-```typescript
-interface ResultsCache {
-  // Caching for expensive operations
-  get(key: string): CachedResult | null;
-  set(key: string, result: AeroResult, ttl?: number): void;
-  invalidate(pattern: string): void;
-  
-  // Persistence
-  saveToDisk(): Promise<void>;
-  loadFromDisk(): Promise<void>;
-}
-```
-
-### Layer 3: Analysis Engines
-
-#### NeuralFoil Engine (Primary)
-- **Type**: Python bridge via Unix Domain Socket
-- **Speed**: ~0.9ms per analysis (P50 latency)
-- **Models**: xxsmall → xxxlarge (accuracy vs speed tradeoff)
-- **Architecture**:
-  ```
-  ┌─────────────────┐   Unix Socket    ┌─────────────────┐
-  │   AeroTUI       │◄────────────────►│  Python Server  │
-  │   (Bun/TS)      │  /tmp/*.sock     │  NeuralFoil     │
-  │                 │                  │                 │
-  │  ~0.4ms IPC     │                  │  ~0.5ms compute │
-  └─────────────────┘                  └─────────────────┘
-  ```
-- **Features**:
-  - Vectorized batch analysis
-  - Confidence estimation
-  - Boundary layer data
-  - Guaranteed convergence
-  - Python stays "warm" - no startup penalty after first call
-
-#### XFOIL Engine (Validation)
-- **Type**: Binary wrapper (subprocess)
-- **Speed**: ~73ms per analysis
-- **Features**:
-  - High-fidelity results
-  - Inverse design
-  - Full BL control
-  - Used for validation
-
-#### OpenVSP Engine (3D)
-- **Type**: C++ FFI via Bun native bindings
-- **Features**:
-  - Parametric geometry
-  - VSPAero panel/VLM
-  - Mass properties
-  - Mesh generation
-
-#### Analytical Models
-- **Thin Airfoil Theory**: Linear CL(α) for BEM/LLT
-- **Post-Stall Model**: 360° α coverage
-- **Compressibility**: Prandtl-Glauert corrections
-
-### Layer 4: Visualization
-
-#### ASCII Renderer
-- Pure terminal output
-- Unicode block characters
-- Airfoil shapes, plots, tables
-
-#### Terminal Graphics
-- Kitty graphics protocol
-- Sixel protocol
-- iTerm2 inline images
-- Auto-detection of terminal capabilities
-
-#### Browser Rendering
-- WebGL via Three.js
-- Spawned browser window
-- Real-time 3D model viewing
-- Interactive rotation/zoom
-
-#### Native OpenGL
-- Optional native window via glfw-raub
-- Direct OpenGL rendering
-- Used for high-performance visualization
+The `core/` layer is pure domain logic (no I/O, no engines) so it stays testable;
+`analysis/` orchestrates the engines; the three surfaces are thin.
 
 ---
 
-## Data Flow
+## Layers
 
-### Analysis Request Flow
+### Surfaces
 
-```
-┌──────────┐    ┌──────────┐    ┌──────────┐    ┌──────────┐
-│  Input   │───▶│  Parse   │───▶│  Route   │───▶│  Engine  │
-│          │    │          │    │          │    │          │
-│ • TUI    │    │ • Airfoil│    │ NeuralFoil    │ • Analyze│
-│ • CLI    │    │ • Params │    │ XFOIL    │    │ • Cache  │
-│ • API    │    │ • Options│    │ OpenVSP  │    │ • Return │
-│ • MCP    │    │          │    │          │    │          │
-└──────────┘    └──────────┘    └──────────┘    └──────────┘
-                                     │
-                                     ▼
-                              ┌──────────┐
-                              │  Output  │
-                              │          │
-                              │ • Results│
-                              │ • Plots  │
-                              │ • Export │
-                              └──────────┘
-```
+- **TUI** — OpenTUI + SolidJS reconciler, lazygit-style 3-panel layout, vim
+  navigation (`j/k/h/l`), fuzzy search (`/`), command palette (`:` / `Ctrl+p`),
+  help (`?`), 8 tabs (`1`–`8`). State in `tui/stores/appStore.ts`.
+- **CLI** — `aerotui …` for headless analysis, batch, geometry, VSP, CFD, FEA. Entry
+  `cli/index.ts`; command list generated from `cli/registry.ts` (a sync test keeps the
+  registry honest with the dispatch chain).
+- **MCP server** — 59 tools for AI agents (`mcp/server.ts` lazy router +
+  `mcp/tools-registry.ts`). Not an npm library — run from source or a compiled binary.
 
-### Engine Selection Logic
+### Analysis core
 
-```typescript
-function selectEngine(request: AnalysisRequest): Engine {
-  // 1. User explicit preference
-  if (request.engine) return request.engine;
-  
-  // 2. 3D analysis → OpenVSP
-  if (request.is3D) return Engine.OpenVSP;
-  
-  // 3. Inverse design → XFOIL
-  if (request.type === 'inverse') return Engine.XFOIL;
-  
-  // 4. High accuracy requested → XFOIL
-  if (request.accuracy === 'high') return Engine.XFOIL;
-  
-  // 5. Batch/optimization → NeuralFoil (speed)
-  if (request.cases > 10) return Engine.NeuralFoil;
-  
-  // 6. Default: NeuralFoil with XFOIL validation
-  return Engine.NeuralFoil;
-}
-```
+`analysis/index.ts` exposes the unified `AnalysisService`; `analysis/router.ts` picks
+the engine (`selectEngine`) and normalizes results to a single `AeroResult` shape.
+`analysis/cache.ts` memoizes; `validation.ts` and `stall-detection.ts` post-process;
+`transition.ts` reconstructs amplification/Re_θ for the BL panel.
+
+### Pure domain (`core/`)
+
+Airfoil generation & I/O (`airfoil.ts`), Kulfan/CST, geometry analysis &
+modification (`geometry.ts`), polar analysis/interpolation (`polar.ts`), the vault
+(`vault.ts`), the single **engine registry** (`engines.ts`, from which every
+engine-picker surface derives), compressibility, paneling, sweep math, and all type
+definitions (`types.ts`). Pure and unit-tested.
+
+### Visualization
+
+Text (ASCII/braille) and pixels (Kitty/Sixel), with 3D via a CPU rasterizer (default)
+or WebGPU (experimental). See **[rendering.md](rendering.md)** for the full stack.
 
 ---
 
-## Integration Patterns
+## Analysis engines
 
-### FFI Pattern (OpenVSP)
+| Engine | Transport | Speed | Role |
+|--------|-----------|-------|------|
+| **NeuralFoil** | Python bridge (Unix socket, stays warm) | ~1 ms/pt | Fast ML sweeps, batch, optimization. Needs `bun run neuralfoil:start`. |
+| **Analytical** | pure TypeScript (`neuralfoil/engine.ts`) | <1 ms/pt | Always-available fallback; thin-airfoil estimate least-squares-fit to XFOIL. Tagged `source: "analytical"`. |
+| **XFOIL** | binary subprocess (`xfoil/wrapper.ts` + `pool.ts`) | 50–500 ms/pt | Panel method + viscous BL; Cp, BL, inverse design, hinge moment. |
+| **OpenVSP / VSPAERO** | Python bridge (`integrations/openvsp`) | seconds | 3D geometry + vortex-lattice; feeds the CFD tab via its root section. |
+| **OpenFOAM (CFD)** | subprocess (`integrations/openfoam`) | min/pt | Steady RANS; resolves separation/stall. Explicit-only. |
+
+The headline "NeuralFoil" fidelity requires the Python bridge; without it, analysis
+degrades to the **analytical** estimate and says so (the status bar shows the real
+`source` of the last result).
+
+---
+
+## Engine routing
+
+`selectEngine` (`analysis/router.ts`) resolves `engine: "auto"` to a **configurable**
+target (`autoEngine`, default NeuralFoil — set via `:set autoengine`, the Ctrl+s Auto
+sub-selector, or `config.toml`). Large batches never resolve to CFD. Explicit engines
+(`neuralfoil`/`xfoil`/`analytical`/`openfoam`) bypass the policy. Routing lives in
+`analysis/`, not `core/`, so the domain layer stays pure.
+
+---
+
+## Integration patterns
+
+### Binary subprocess (XFOIL, OpenFOAM, CalculiX)
+
+Engines with a CLI are driven as subprocesses with a timeout and parsed stdout:
 
 ```typescript
-// Bun FFI for OpenVSP C++ API
-import { dlopen, FFIType, suffix } from 'bun:ffi';
+const xfoil = spawn("xfoil", [], { stdio: ["pipe", "pipe", "pipe"], timeout: 30000 });
+xfoil.stdin.write(commands.join("\n"));
+xfoil.stdin.end();
+// … collect stdout, parse on close
+```
 
-const libPath = `/usr/local/lib/libvsp_api.${suffix}`;
+XFOIL additionally runs behind a **process pool** (`xfoil/pool.ts`) for parallel
+sweeps, and keeps persistent sessions for the graphics windows.
 
-const vsp = dlopen(libPath, {
-  // Vehicle operations
-  VSPRenew: { args: [], returns: FFIType.void },
-  ReadVSPFile: { args: [FFIType.cstring], returns: FFIType.void },
-  WriteVSPFile: { args: [FFIType.cstring, FFIType.int], returns: FFIType.void },
-  
-  // Geometry queries
-  GetGeomTypes: { args: [], returns: FFIType.ptr },
-  FindGeoms: { args: [], returns: FFIType.ptr },
-  
-  // Analysis
-  ComputeMassProps: { args: [FFIType.int, FFIType.int], returns: FFIType.cstring },
-  ExecAnalysis: { args: [FFIType.cstring], returns: FFIType.cstring },
+### Python bridge (NeuralFoil, OpenVSP)
+
+NeuralFoil runs as a warm Python server over a Unix socket (`~0.4 ms` IPC + `~0.5 ms`
+compute), avoiding per-call interpreter startup. OpenVSP operations spawn stateless
+Python (`runVSPPythonScript`) that reads/writes the shared session `.vsp3` — each
+mutating op re-reads and re-writes the session file, since the subprocess holds no
+state between calls.
+
+### MCP server
+
+```typescript
+server.registerTool("analyze_airfoil", { description, inputSchema }, async (p) => {
+  const result = await analyzeAirfoil(p);
+  return { content: [{ type: "text", text: JSON.stringify(result) }] };
 });
 ```
 
-### Binary Wrapper Pattern (XFOIL)
-
-```typescript
-import { spawn } from 'child_process';
-
-async function runXfoil(commands: string[]): Promise<XfoilResult> {
-  return new Promise((resolve, reject) => {
-    const xfoil = spawn('xfoil', [], {
-      stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: 30000,
-    });
-    
-    let stdout = '';
-    xfoil.stdout.on('data', (data) => stdout += data);
-    
-    xfoil.on('close', (code) => {
-      if (code === 0) {
-        resolve(parseXfoilOutput(stdout));
-      } else {
-        reject(new Error(`XFOIL exited with code ${code}`));
-      }
-    });
-    
-    // Send commands
-    xfoil.stdin.write(commands.join('\n'));
-    xfoil.stdin.end();
-  });
-}
-```
-
-### MCP Server Pattern
-
-```typescript
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-
-const server = new McpServer({
-  name: 'aerotui',
-  version: '1.0.0',
-});
-
-// Register tools
-server.registerTool('analyze_airfoil', {
-  description: 'Analyze airfoil aerodynamics',
-  inputSchema: { /* ... */ },
-}, async (params) => {
-  const result = await analyzeAirfoil(params);
-  return { content: [{ type: 'text', text: JSON.stringify(result) }] };
-});
-
-// Start server
-const transport = new StdioServerTransport();
-await server.connect(transport);
-```
+Tools are registered at top level so both the legacy and lazy-router modes resolve
+them; a parity test pins `tools-registry.ts` against the router.
 
 ---
 
-## Technology Decisions
+## Technology decisions
 
-### Why Bun?
-1. **Native FFI**: Required for OpenVSP C++ integration
-2. **Fast Startup**: Critical for CLI experience
-3. **TypeScript Native**: No build step needed
-4. **JSX Support**: Works with OpenTUI/SolidJS
+**Why Bun** — fast startup (matters for the CLI), TypeScript + JSX with no build step,
+a good subprocess/IPC story, and single-file `--compile` binaries.
 
-### Why OpenTUI?
-1. **Modern Architecture**: Yoga layout engine (Flexbox)
-2. **SolidJS Integration**: Reactive UI with fine-grained updates
-3. **Feature Rich**: Select, Input, Scroll, Tabs built-in
-4. **Same Team**: Used in OpenCode, proven at scale
+**Why OpenTUI** — Yoga (Flexbox) layout, a SolidJS reconciler for fine-grained
+reactive updates, batteries-included renderables (Select/Input/Scroll/Tabs), and it's
+proven at scale (opencode, terminal.shop).
 
-### Why NeuralFoil Python Bridge (not TS port)?
-1. **Speed**: ~0.9ms latency via Unix socket (71x faster than XFOIL)
-2. **Reliability**: Always converges, Python stays warm
-3. **Simplicity**: No need to reimplement 850+ lines of neural network code
-4. **Accuracy**: Uses original NeuralFoil - guaranteed identical results
-5. **Maintenance**: Auto-benefits from upstream NeuralFoil updates
+**Why a NeuralFoil Python bridge (not a TS port)** — uses the *original* trained
+network (identical results), always converges, stays warm over a socket (~1 ms), and
+auto-benefits from upstream updates instead of reimplementing the model.
 
-### Why Keep XFOIL?
-1. **Accuracy**: Ground truth for validation
-2. **Inverse Design**: Not available in NeuralFoil
-3. **Legacy Support**: Users expect XFOIL compatibility
-4. **Edge Cases**: Unusual flow conditions
+**Why keep XFOIL** — ground-truth accuracy for validation, inverse design (MDES/QDES),
+full BL control, and the Cp/BL data the panels need.
 
-### Why OpenVSP FFI (not Python)?
-1. **Performance**: Native speed for mesh operations
-2. **Memory**: Direct data access, no serialization
-3. **Integration**: Tighter control over lifecycle
-4. **Distribution**: Easier to package as single binary
+**Why an OpenVSP Python bridge (not FFI)** — the OpenVSP Python API (with VSPAERO and
+the viewer) is the supported surface; a subprocess bridge keeps it isolated (a crash
+can't take down the TUI) and portable. There is no native `libvsp` FFI in the codebase.
 
 ---
 
-## File Structure
+## File structure
 
 ```
-aerotui/
-├── src/
-│   ├── core/
-│   │   ├── airfoil.ts         # Airfoil data structures
-│   │   ├── kulfan.ts          # CST parameterization
-│   │   ├── polar.ts           # Polar generation
-│   │   └── cache.ts           # Results caching
-│   │
-│   ├── analysis/
-│   │   ├── neuralfoil/
-│   │   │   └── python-bridge.ts  # Unix socket client for Python NeuralFoil
-│   │   ├── xfoil/
-│   │   │   ├── wrapper.ts     # Binary wrapper
-│   │   │   └── parser.ts      # Output parsing
-│   │   ├── openvsp/
-│   │   │   ├── service.ts     # Python-bridge operations (runVSPPythonScript)
-│   │   │   ├── fea.ts         # FEA structures / mesh / solve
-│   │   │   └── installer.ts   # Managed OpenVSP install
-│   │   └── analytical/
-│   │       ├── thin-airfoil.ts
-│   │       └── post-stall.ts
-│   │
-│   ├── tui/
-│   │   ├── app.tsx            # Main TUI application
-│   │   ├── components/
-│   │   │   ├── AirfoilBrowser.tsx
-│   │   │   ├── AnalysisPanel.tsx
-│   │   │   ├── ResultsView.tsx
-│   │   │   ├── CommandBar.tsx
-│   │   │   └── HelpOverlay.tsx
-│   │   ├── hooks/
-│   │   │   ├── useNavigation.ts
-│   │   │   └── useSearch.ts
-│   │   └── stores/
-│   │       └── appStore.ts
-│   │
-│   ├── mcp/
-│   │   ├── server.ts          # MCP server setup
-│   │   ├── tools.ts           # Tool definitions
-│   │   ├── resources.ts       # Resource providers
-│   │   └── prompts.ts         # Prompt templates
-│   │
-│   ├── visualization/
-│   │   ├── ascii.ts           # ASCII rendering
-│   │   ├── terminal.ts        # Terminal graphics
-│   │   ├── browser.ts         # Browser/WebGL
-│   │   └── native.ts          # Native OpenGL
-│   │
-│   └── cli/
-│       ├── index.ts           # CLI entry point
-│       └── commands/
-│
-├── scripts/
-│   ├── neuralfoil_server.py   # Python Unix socket server for NeuralFoil
-│   ├── benchmark_bridge.ts    # TypeScript bridge benchmark
-│   └── benchmark_neuralfoil.py # Pure Python benchmark
-│
-├── docs/
-│   ├── api/
-│   ├── architecture/
-│   ├── guides/
-│   └── reference/
-│
-└── packages/
-    ├── aerotui/               # Main library package
-    └── aerotui-mcp/           # MCP server package
+src/
+├── core/                 # Pure domain: airfoil, geometry, polar, vault,
+│                         #   engines(registry), compressibility, paneling, types
+├── analysis/
+│   ├── index.ts          # AnalysisService (unified entry)
+│   ├── router.ts         # selectEngine — engine routing
+│   ├── cache.ts, validation.ts, stall-detection.ts, transition.ts
+│   ├── neuralfoil/        # engine.ts (analytical, pure TS) + python-bridge.ts
+│   └── xfoil/             # wrapper.ts (subprocess) + pool.ts (parallel)
+├── integrations/
+│   ├── openvsp/           # Python bridge: service.ts, fea.ts (Structures/CalculiX)
+│   ├── openfoam/          # CFD subprocess driver
+│   ├── neuralfoil/        # bridge management
+│   ├── ai-cli/            # Claude Code / OpenCode integration
+│   └── deps/              # dependency installer
+├── optimization/          # genetic optimizer
+├── visualization/         # ASCII/braille, Kitty, Sixel, CPU raster, WebGPU (see rendering.md)
+├── tui/                   # App.tsx, tabs/, components/, hooks/, stores/appStore.ts
+├── mcp/                   # server.ts (lazy router) + tools-registry.ts (59 tools)
+├── cli/                   # index.ts + registry.ts (+ shell completions)
+├── data/                  # UIUC database + SQLite layer
+├── learn/, tutorials/     # in-app Learn course content
+└── __tests__/             # 107 test files
 ```
+
+There is no `packages/` directory and no published npm package; the app runs from
+source (`bun run dev`) or as a compiled binary.
 
 ---
 
-## Security Considerations
+## Security & robustness
 
-### FFI Safety
-- Validate all inputs before passing to C++ code
-- Use TypeScript types to prevent buffer overflows
-- Sandbox file operations to project directory
-
-### XFOIL Process Isolation
-- Run with timeout (30s default)
-- Limit memory usage
-- Sanitize file paths
-
-### MCP Security
-- No auto-execution of user code
-- Require explicit tool approval
-- Rate limiting on analysis calls
+- **Subprocess isolation** — XFOIL, OpenFOAM, CalculiX and the Python bridges run as
+  child processes with timeouts, so an engine crash or non-convergence fails loudly
+  without taking down the TUI.
+- **Path handling** — file operations use platform-aware paths; exports are atomic
+  (temp file + `renameSync`).
+- **MCP** — no auto-execution of arbitrary user code; tools validate their inputs.

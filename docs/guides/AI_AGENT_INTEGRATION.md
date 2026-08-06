@@ -53,7 +53,7 @@ AeroTUI exposes 31 aerodynamic analysis and OpenVSP modeling tools via MCP. AI a
 ### Standalone (for testing)
 
 ```bash
-# Standard mode (31 tools exposed)
+# Standard mode (59 tools exposed)
 bun run src/mcp/server.ts
 
 # Lazy router mode (3 meta-tools, recommended for local models)
@@ -466,7 +466,7 @@ opencode run -m opencode/grok-code "Call aerotui_execute_tool with tool_name='vs
 
 ## Version History
 
-- **v0.1.0** - Initial MCP server with 31 tools
+- **v0.1.0** - MCP server with 59 tools (analysis, geometry, vault, CFD, VSP, FEA, optimize, snapshots, diagnostics, learn)
 - **v0.2.0** - Added lazy router mode (3 meta-tools)
 - **v0.2.1** - Added argument normalization for local models
 - **v0.2.2** - Fixed `~` expansion in `vsp_open_gui` and `vsp_load_model`

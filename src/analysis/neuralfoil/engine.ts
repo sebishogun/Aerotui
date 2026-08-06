@@ -180,24 +180,36 @@ function estimateCL(
 	const ReCorrection = 1 + 0.02 * Math.log10(Re / 1e6);
 	CL *= ReCorrection;
 
-	// Stall modeling (simple sigmoid rolloff)
-	// Recalibrated to XFOIL: the old camber*10 inflated CLmax ~25-29% (6412: 2.04 vs ~1.7),
-	// and stallAlpha's +camber*100 DELAYED stall (6412 → 24°) when camber should ADVANCE it
-	// (real ~13-15°). Camber is signed, so a reflexed foil raises the stall angle + lowers
-	// CLmax, as it should.
-	const CLmax = 1.2 + camber * 5 + thickness * 2;
-	const stallAlpha = 14 - camber * 50 + thickness * 20;
+	// Stall modeling (sigmoid rolloff). CLmax + stall angle are least-squares fits to
+	// a live XFOIL dataset (NACA 0009/12/15, 24/44/64-12, 24/44-15 × Re 1e6/3e6; mean
+	// |CLmax err| 0.021). The key correction vs the old `1.2 + camber*5 + thickness*2`
+	// is the Re term — CLmax rises ~0.4 per decade of Re (0012: 1.44→1.63, 1e6→3e6),
+	// which the old constant-in-Re form couldn't express (it fixed cambered CLmax by
+	// spending symmetric accuracy — 0012 read 1.37). See scripts/dev/fit-analytical.
+	const CLmax = Math.max(
+		0.6,
+		Math.min(2.2, 1.397 + 0.324 * thickness + 4.49 * camber + 0.411 * Math.log10(Re / 1e6)),
+	);
+	// Stall angle: mild camber dependence (data shows α_CLmax ~15–18° across camber,
+	// NOT the strong advance the old −camber*50 imposed, which also started the
+	// post-stall region ~11° too early on cambered foils).
+	const stallAlpha = 16 - camber * 20 + thickness * 8;
 	const stallSharpness = 0.3;
 
 	if (alpha > stallAlpha - 5) {
 		const stallFactor = 1 - sigmoid((alpha - stallAlpha) * stallSharpness);
+		// Monotonic post-stall decay toward a flat-plate plateau (~0.55·CLmax). The old
+		// cosine went NEGATIVE past stallAlpha+15° — a spurious sign-flip oscillation on
+		// deep-stall polars. exp decay is monotone and never changes sign.
 		const postStallCL =
-			CLmax * 0.7 * Math.cos(((alpha - stallAlpha) * Math.PI) / 30);
+			CLmax * (0.55 + 0.45 * Math.exp(-Math.max(0, alpha - stallAlpha) / 15));
 		CL = CL * stallFactor + postStallCL * (1 - stallFactor);
 	}
 
-	// Clamp to reasonable values
-	return Math.max(-1.5, Math.min(CLmax * 1.1, CL));
+	// Clamp the peak to the fitted CLmax (which IS the XFOIL value). The old CLmax*1.1
+	// let the linear pre-stall CL plateau ~10% above CLmax before the stall blend, so the
+	// observed peak read ~0.14 high vs XFOIL.
+	return Math.max(-1.5, Math.min(CLmax, CL));
 }
 
 /**
@@ -214,33 +226,31 @@ function estimateCD(
 	thickness: number,
 	Re: number,
 ): number {
-	// Zero-lift drag (skin friction + pressure)
-	// Blasius: Cf ≈ 1.328 / sqrt(Re) for laminar
-	// Turbulent: Cf ≈ 0.074 / Re^0.2
-	const CfLaminar = 1.328 / Math.sqrt(Re);
-	const CfTurbulent = 0.074 / Re ** 0.2;
+	// Minimum profile drag (skin friction + form). Least-squares fit to the same live
+	// XFOIL dataset. The old physics form (2·Cf·Hoerner-form-factor) overpredicted
+	// ~15–20% — its form factor grows too fast with thickness. Calibrated for Re 5e5–1e7;
+	// the clamp below bounds any extrapolation.
+	const CDmin = Math.max(
+		0.003,
+		0.00258 + 0.02653 * thickness - 0.00121 * Math.log10(Re / 1e6),
+	);
 
-	// Natural transition sits near mid-chord for a smooth airfoil at these Re — the old
-	// 30% (mostly turbulent) roughly DOUBLED CD₀ vs XFOIL (0012@0°: 0.0092 vs 0.0054).
-	const transitionLoc = 0.6;
-	const Cf = CfLaminar * transitionLoc + CfTurbulent * (1 - transitionLoc);
-
-	// Form factor (Hoerner)
-	const formFactor = 1 + 2 * thickness + 60 * thickness ** 4;
-
-	// Profile drag
-	const CD0 = 2 * Cf * formFactor;
-
-	// Induced drag factor (for 2D, represents pressure drag increase with lift)
-	const k = 0.01 + 0.05 * thickness;
-	const CDi = k * CL ** 2;
+	// Drag rises as a parabola about the MIN-DRAG lift, not about CL = 0. A cambered
+	// airfoil's drag bucket sits at a positive design CL (≈ 16·camber, fit to XFOIL
+	// CDmin locations), so at α=0 — where it is already lifting — the old `k·CL²` charged
+	// a large off-design penalty it does not have (6412 CD@0 came out ~2× XFOIL). Centre
+	// the bucket on the design CL; symmetric foils (camber 0) are unchanged (pass-10 #7/#8).
+	const clMinDrag = 16 * camber;
+	const k = 0.009;
+	const dCL = CL - clMinDrag;
+	const CDbucket = k * dCL * dCL;
 
 	// Separation drag at high alpha
 	const alphaAbs = Math.abs(alpha);
 	const separationDrag = alphaAbs > 10 ? 0.001 * (alphaAbs - 10) ** 2 : 0;
 
 	// Total drag
-	const CD = CD0 + CDi + separationDrag;
+	const CD = CDmin + CDbucket + separationDrag;
 
 	// Clamp to reasonable values
 	return Math.max(0.003, Math.min(0.5, CD));

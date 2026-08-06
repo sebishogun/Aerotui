@@ -3,7 +3,8 @@
  * Manages tutorial state and progress
  */
 
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync } from "node:fs";
+import { atomicWriteFileSync } from "../core/atomic-write";
 import { join } from "node:path";
 import { createStore } from "solid-js/store";
 import { getDataDir } from "../core/paths";
@@ -40,11 +41,7 @@ function saveCompletedTutorials(completedTutorials: string[]): void {
 		if (!existsSync(CONFIG_DIR)) {
 			mkdirSync(CONFIG_DIR, { recursive: true });
 		}
-		writeFileSync(
-			PROGRESS_FILE,
-			JSON.stringify({ completedTutorials }, null, 2),
-			"utf-8"
-		);
+		atomicWriteFileSync(PROGRESS_FILE, JSON.stringify({ completedTutorials }, null, 2));
 	} catch (err) {
 		/* tutorial progress save is best-effort — user won't lose critical data */
 		console.error("Failed to save tutorial progress:", err);

@@ -12,6 +12,7 @@
  *   aerotui design    - Inverse design
  */
 
+import "./upng-shim"; // MUST be first — predefines the UPNG global the bundled `sixel` package needs (pass-9 #3)
 import { parseArgs } from "util";
 import { buildCommandsHelp } from "./registry";
 import { DEFAULT_PANEL_PARAMETERS, type EngineType } from "../core/types";
@@ -216,6 +217,21 @@ const { values, positionals } = parseArgs({
 		cfd: { type: "boolean" },
 		// VSP aircraft assembly (vsp aircraft)
 		name: { type: "string" },
+		// Optimizer (optimize)
+		preset: { type: "string" },
+		objective: { type: "string" },
+		"target-cl": { type: "string" },
+		generations: { type: "string" },
+		population: { type: "string" },
+		// Custom alpha point-distribution (analyze/polar) + panel/PPAR knobs
+		alphas: { type: "string" },
+		bunch: { type: "string" },
+		"te-ratio": { type: "string" },
+		"refine-ratio": { type: "string" },
+		"refine-start": { type: "string" },
+		"refine-end": { type: "string" },
+		// Airfoil catalogue search (search/list)
+		limit: { type: "string" },
 	},
 	allowPositionals: true,
 });
@@ -331,6 +347,53 @@ function resolveEngine(): CliEngine {
 	process.exit(1);
 }
 
+/** Build panelParams from --panels/--bunch/--te-ratio/--refine-* (any subset). */
+function getPanelParams() {
+	const anyPanelFlag =
+		values.panels ||
+		values.bunch ||
+		values["te-ratio"] ||
+		values["refine-ratio"] ||
+		values["refine-start"] ||
+		values["refine-end"];
+	if (!anyPanelFlag) return undefined;
+	return {
+		...DEFAULT_PANEL_PARAMETERS,
+		// Route through parseNumber (errors+exits on a non-numeric flag instead of
+		// passing NaN into XFOIL's PPAR command), then round the panel count.
+		numPanels: values.panels
+			? Math.round(parseNumber(values.panels, DEFAULT_PANEL_PARAMETERS.numPanels))
+			: DEFAULT_PANEL_PARAMETERS.numPanels,
+		bunching: values.bunch
+			? parseNumber(values.bunch, DEFAULT_PANEL_PARAMETERS.bunching)
+			: DEFAULT_PANEL_PARAMETERS.bunching,
+		teLeDensityRatio: values["te-ratio"]
+			? parseNumber(values["te-ratio"], DEFAULT_PANEL_PARAMETERS.teLeDensityRatio)
+			: DEFAULT_PANEL_PARAMETERS.teLeDensityRatio,
+		refineRatio: values["refine-ratio"]
+			? parseNumber(values["refine-ratio"], 1)
+			: undefined,
+		refineStart: values["refine-start"]
+			? parseNumber(values["refine-start"], 0)
+			: undefined,
+		refineEnd: values["refine-end"] ? parseNumber(values["refine-end"], 1) : undefined,
+	};
+}
+
+/** Parse an explicit --alphas "0,2,4,8,10,11,12" custom point-distribution. */
+function getCustomAlphas(): number[] | undefined {
+	if (!values.alphas) return undefined;
+	const list = String(values.alphas)
+		.split(",")
+		.map((s) => Number.parseFloat(s.trim()))
+		.filter((n) => Number.isFinite(n));
+	if (list.length === 0) {
+		console.error(`Error: --alphas got no valid numbers: "${values.alphas}"`);
+		process.exit(1);
+	}
+	return list;
+}
+
 function getAnalysisConfig() {
 	return {
 		engine: resolveEngine(),
@@ -341,16 +404,10 @@ function getAnalysisConfig() {
 		Mach: values.mach ? parseNumber(values.mach, 0) : undefined,
 		Ncrit: values.ncrit ? parseNumber(values.ncrit, 9) : undefined,
 		fallbackToNeuralFoil: values.fallback,
-		panelParams: values.panels
-			? {
-					...DEFAULT_PANEL_PARAMETERS,
-					// Route through parseNumber (errors+exits on a non-numeric --panels
-					// instead of passing NaN into XFOIL's PPAR N command), then round.
-					numPanels: Math.round(
-						parseNumber(values.panels, DEFAULT_PANEL_PARAMETERS.numPanels),
-					),
-				}
-			: undefined,
+		panelParams: getPanelParams(),
+		// Custom non-uniform alpha list (TUI point-distribution editor parity). The
+		// router prefers config.alphas over the alpha range when present.
+		alphas: getCustomAlphas(),
 	};
 }
 
@@ -2445,6 +2502,324 @@ OpenVSP Commands:
 Note: OpenVSP Python API must be installed for most commands.
 Install from: https://openvsp.org or run ./scripts/install.sh
 `);
+	}
+} else if (command === "snapshots") {
+	// Design snapshots (Design-tab S/V/Compare parity) — git-backed store.
+	const sub = positionals[1] ?? "list";
+	const { listSnapshots, saveSnapshot, restoreSnapshot, deleteSnapshot } = await import("../tui/design-snapshots");
+	const { createAirfoil, exportAirfoilDat } = await import("../core/airfoil");
+	try {
+		if (sub === "list") {
+			const snaps = listSnapshots();
+			if (values.json) {
+				console.log(JSON.stringify(snaps, null, 2));
+			} else if (snaps.length === 0) {
+				console.log('No snapshots (save one with: aerotui snapshots save "NACA 2412")');
+			} else {
+				console.log(`${snaps.length} snapshot${snaps.length === 1 ? "" : "s"}:`);
+				for (const s of snaps) {
+					const r = s.result ? ` CL=${s.result.CL.toFixed(3)} L/D=${safeLD(s.result.CL, s.result.CD).toFixed(1)}` : "";
+					console.log(`  ${s.id}  ${s.name.padEnd(22)}${r}${s.note ? `  — ${s.note}` : ""}`);
+				}
+			}
+		} else if (sub === "save") {
+			const airfoilName = positionals[2];
+			if (!airfoilName) {
+				console.error('Error: Usage: aerotui snapshots save "NACA 2412" [note] [-a 5 -r 1e6]');
+				process.exit(1);
+			}
+			const note = positionals.slice(3).join(" ") || undefined;
+			const airfoilObj = createAirfoil(airfoilName);
+			let result: Awaited<ReturnType<typeof import("../analysis/router").analyze>> | undefined;
+			try {
+				const { analyze } = await import("../analysis/router");
+				result = await analyze(airfoilObj, getFlowConditions(), getAnalysisConfig());
+			} catch {
+				// geometry-only snapshot when analysis fails
+			}
+			const snap = saveSnapshot(airfoilObj, { result, note });
+			if (values.json) console.log(JSON.stringify(snap, null, 2));
+			else console.log(`Saved snapshot ${snap.id} (${snap.name})`);
+		} else if (sub === "restore") {
+			const id = positionals[2];
+			if (!id) {
+				console.error("Error: Usage: aerotui snapshots restore <id> [-o out.dat]");
+				process.exit(1);
+			}
+			const a = restoreSnapshot(id);
+			if (!a) {
+				console.error(`Error: no snapshot "${id}" (see: aerotui snapshots list)`);
+				process.exit(1);
+			}
+			if (values.output) {
+				await Bun.write(values.output, exportAirfoilDat(a));
+				console.log(`Restored ${id} → ${values.output}`);
+			} else if (values.json) {
+				console.log(JSON.stringify(a, null, 2));
+			} else {
+				console.log(exportAirfoilDat(a));
+			}
+		} else if (sub === "delete") {
+			const id = positionals[2];
+			if (!id) {
+				console.error("Error: Usage: aerotui snapshots delete <id> --yes");
+				process.exit(1);
+			}
+			if (!values.yes) {
+				console.error(`Refusing to delete without --yes (removes snapshot ${id}; git-recoverable).`);
+				process.exit(1);
+			}
+			const ok = deleteSnapshot(id);
+			console.log(ok ? `Deleted ${id}` : `No snapshot "${id}"`);
+			if (!ok) process.exit(1);
+		} else if (sub === "compare") {
+			const idA = positionals[2];
+			const idB = positionals[3];
+			if (!idA || !idB) {
+				console.error("Error: Usage: aerotui snapshots compare <idA> <idB>");
+				process.exit(1);
+			}
+			const a = restoreSnapshot(idA);
+			const b = restoreSnapshot(idB);
+			if (!a || !b) {
+				console.error(`Error: could not restore ${!a ? idA : idB}`);
+				process.exit(1);
+			}
+			const { computeGeometryProperties } = await import("../core/geometry");
+			const ga = a.coordinates ? computeGeometryProperties(a.coordinates) : null;
+			const gb = b.coordinates ? computeGeometryProperties(b.coordinates) : null;
+			const snaps = listSnapshots();
+			const sa = snaps.find((s) => s.id === idA);
+			const sb = snaps.find((s) => s.id === idB);
+			const cmp = {
+				a: { id: idA, name: a.name, geometry: ga, result: sa?.result },
+				b: { id: idB, name: b.name, geometry: gb, result: sb?.result },
+				geometryDelta: ga && gb ? { maxThickness: gb.maxThickness - ga.maxThickness, maxCamber: gb.maxCamber - ga.maxCamber, teThickness: gb.teThickness - ga.teThickness } : null,
+				resultDelta: sa?.result && sb?.result ? { CL: sb.result.CL - sa.result.CL, CD: sb.result.CD - sa.result.CD, LD: safeLD(sb.result.CL, sb.result.CD) - safeLD(sa.result.CL, sa.result.CD) } : null,
+			};
+			if (values.json) {
+				console.log(JSON.stringify(cmp, null, 2));
+			} else {
+				console.log(`
+Compare ${idA} → ${idB}
+━━━━━━━━━━━━━━━━━━━━━━━━━
+                   A (${a.name})        B (${b.name})`);
+				if (ga && gb) {
+					console.log(`  t/c            ${(ga.maxThickness * 100).toFixed(2)}%            ${(gb.maxThickness * 100).toFixed(2)}%   (Δ ${((gb.maxThickness - ga.maxThickness) * 100).toFixed(2)}%)`);
+					console.log(`  camber         ${(ga.maxCamber * 100).toFixed(2)}%            ${(gb.maxCamber * 100).toFixed(2)}%   (Δ ${((gb.maxCamber - ga.maxCamber) * 100).toFixed(2)}%)`);
+				}
+				if (sa?.result && sb?.result) {
+					console.log(`  CL             ${sa.result.CL.toFixed(4)}            ${sb.result.CL.toFixed(4)}   (Δ ${(sb.result.CL - sa.result.CL).toFixed(4)})`);
+					console.log(`  L/D            ${safeLD(sa.result.CL, sa.result.CD).toFixed(1)}             ${safeLD(sb.result.CL, sb.result.CD).toFixed(1)}   (Δ ${(safeLD(sb.result.CL, sb.result.CD) - safeLD(sa.result.CL, sa.result.CD)).toFixed(1)})`);
+				}
+				console.log("");
+			}
+		} else {
+			console.error(`Error: unknown subcommand "${sub}". Use: list, save, restore, delete, compare`);
+			process.exit(1);
+		}
+	} catch (error) {
+		console.error("Error:", error instanceof Error ? error.message : error);
+		process.exit(1);
+	}
+} else if (command === "figures") {
+	// Export the four headline polar figures as PNG/SVG (Figure Studio parity).
+	const airfoilName = positionals[1];
+	if (!airfoilName) {
+		console.error('Error: Usage: aerotui figures "NACA 2412" [png|svg] [-o dir] -r 1e6');
+		process.exit(1);
+	}
+	const fmt = (positionals[2] ?? "png").toLowerCase();
+	if (fmt !== "png" && fmt !== "svg") {
+		console.error(`Error: format must be png or svg (got "${fmt}")`);
+		process.exit(1);
+	}
+	const { createAirfoil } = await import("../core/airfoil");
+	const { generatePolar } = await import("../analysis/router");
+	const { writePolarFigures, defaultExportBaseName } = await import("../visualization/figure-export");
+	try {
+		const airfoilObj = createAirfoil(airfoilName);
+		const conditions = getFlowConditions();
+		const config = getAnalysisConfig();
+		const alphaRange = {
+			start: parseNumber(values["alpha-start"], -5),
+			end: parseNumber(values["alpha-end"], 15),
+			step: parseNumber(values["alpha-step"], 0.5),
+		};
+		const polar = await generatePolar(airfoilObj, alphaRange, conditions.Re, config);
+		const dir = values.output || ".";
+		const base = defaultExportBaseName(airfoilObj.name, conditions.Re);
+		const paths = await writePolarFigures(polar, base, dir, fmt as "png" | "svg");
+		if (values.json) {
+			console.log(JSON.stringify({ figures: paths }, null, 2));
+		} else {
+			console.log(`Wrote ${paths.length} ${fmt.toUpperCase()} figure${paths.length === 1 ? "" : "s"}:`);
+			for (const p of paths) console.log(`  ${p}`);
+		}
+	} catch (error) {
+		console.error("Error:", error instanceof Error ? error.message : error);
+		process.exit(1);
+	}
+} else if (command === "search" || command === "list") {
+	// Search / list the airfoil catalogue (MCP list_airfoils parity).
+	const { searchAirfoils, getAirfoilDatabase } = await import("../data/airfoil-database");
+	const query = positionals.slice(1).join(" ").trim();
+	const limit = values.limit
+		? Math.max(1, Math.round(parseNumber(values.limit, 30)))
+		: query
+			? 100
+			: 30;
+	try {
+		const entries = (query ? searchAirfoils(query) : getAirfoilDatabase()).slice(0, limit);
+		if (values.json) {
+			console.log(
+				JSON.stringify(
+					entries.map((e) => ({
+						name: e.name,
+						category: e.category,
+						source: e.source,
+						description: e.description,
+					})),
+					null,
+					2,
+				),
+			);
+		} else if (entries.length === 0) {
+			console.log(query ? `No airfoils match "${query}"` : "No airfoils in the catalogue");
+		} else {
+			console.log(
+				`${entries.length} airfoil${entries.length === 1 ? "" : "s"}${query ? ` matching "${query}"` : ""}${values.limit || !query ? "" : " (showing first 100 — use --limit)"}`,
+			);
+			for (const e of entries) {
+				console.log(`  ${e.name.padEnd(26)} ${e.category.padEnd(20)} ${e.source}`);
+			}
+		}
+	} catch (error) {
+		console.error("Error:", error instanceof Error ? error.message : error);
+		process.exit(1);
+	}
+} else if (command === "coords") {
+	// Standalone coordinate export (MCP export_coordinates parity).
+	const airfoilName = positionals[1];
+	if (!airfoilName) {
+		console.error('Error: Usage: aerotui coords "NACA 2412" [--json] [-o out.dat]');
+		process.exit(1);
+	}
+	const { createAirfoil, exportAirfoilDat } = await import("../core/airfoil");
+	try {
+		const a = createAirfoil(airfoilName);
+		const wantJson = values.json || values.output?.toLowerCase().endsWith(".json");
+		const out = wantJson
+			? JSON.stringify({ name: a.name, coordinates: a.coordinates }, null, 2)
+			: exportAirfoilDat(a);
+		if (values.output) {
+			await Bun.write(values.output, out);
+			console.log(`Wrote ${values.output}`);
+		} else {
+			console.log(out);
+		}
+	} catch (error) {
+		console.error("Error:", error instanceof Error ? error.message : error);
+		process.exit(1);
+	}
+} else if (command === "sensitivity") {
+	// Geometry sensitivity derivatives (MCP sensitivity_analysis parity).
+	const airfoilName = positionals[1];
+	if (!airfoilName) {
+		console.error('Error: Usage: aerotui sensitivity "NACA 2412" -a 5 -r 1e6');
+		process.exit(1);
+	}
+	const { computeSensitivity } = await import("../analysis/sensitivity");
+	const conditions = getFlowConditions();
+	try {
+		const res = await computeSensitivity(
+			airfoilName,
+			conditions.alpha,
+			conditions.Re,
+			["thickness", "camber", "camber_pos"],
+			0.01,
+		);
+		if (values.json) {
+			console.log(JSON.stringify(res, null, 2));
+		} else {
+			let table = "  Variable       dCL/d(var)    dCD/d(var)    d(L/D)/d(var)\n";
+			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+			for (const s of res.sensitivities) {
+				table += `  ${s.variable.padEnd(12)}   ${s.dCL.toFixed(4).padStart(10)}   ${s.dCD.toFixed(6).padStart(12)}   ${s.dLD.toFixed(2).padStart(13)}\n`;
+			}
+			console.log(`
+Sensitivity: ${airfoilName}
+━━━━━━━━━━━━━━━━━━━━━━━━━
+α = ${conditions.alpha}°, Re = ${conditions.Re.toExponential(2)}, perturbation ${(res.delta * 100).toFixed(1)}%
+Baseline: CL = ${res.baseline.CL.toFixed(4)}, CD = ${res.baseline.CD.toFixed(5)}, L/D = ${res.baseline.LD.toFixed(1)}
+
+${table}`);
+		}
+	} catch (error) {
+		console.error("Error:", error instanceof Error ? error.message : error);
+		process.exit(1);
+	}
+} else if (command === "optimize") {
+	// Genetic optimizer (Design-tab OptimizationPanel parity, headless).
+	const airfoilName = positionals[1];
+	if (!airfoilName) {
+		console.error('Error: Usage: aerotui optimize "NACA 2412" [--preset cruise-efficiency] [--generations 15]');
+		console.log("  Presets: cruise-efficiency, low-speed-climb, min-drag, glider");
+		console.log("  Or: --objective maximize_ld|minimize_drag|maximize_cl|maximize_ld_range --target-cl 0.4 -r 1e6");
+		process.exit(1);
+	}
+	const { createAirfoil, exportAirfoilDat } = await import("../core/airfoil");
+	const { runOptimizationHeadless } = await import("../optimization/headless");
+	const OBJECTIVES = ["maximize_ld", "minimize_drag", "maximize_cl", "maximize_ld_range"];
+	if (values.objective && !OBJECTIVES.includes(values.objective)) {
+		console.error(`Error: Unknown --objective "${values.objective}" (valid: ${OBJECTIVES.join(", ")})`);
+		process.exit(1);
+	}
+	try {
+		const base = createAirfoil(airfoilName);
+		const res = await runOptimizationHeadless(base, {
+			preset: values.preset,
+			objective: values.objective as
+				| "maximize_ld"
+				| "minimize_drag"
+				| "maximize_cl"
+				| "maximize_ld_range"
+				| undefined,
+			targetCL: values["target-cl"] ? parseNumber(values["target-cl"], 0.4) : undefined,
+			Re: values.re ? parseNumber(values.re, 1e6) : undefined,
+			Mach: values.mach ? parseNumber(values.mach, 0) : undefined,
+			maxGenerations: values.generations
+				? Math.round(parseNumber(values.generations, 15))
+				: undefined,
+			populationSize: values.population
+				? Math.round(parseNumber(values.population, 20))
+				: undefined,
+		});
+		if (values.output) {
+			await Bun.write(values.output, exportAirfoilDat(res.bestAirfoil));
+			console.log(`Wrote optimized airfoil → ${values.output}`);
+		} else if (values.json) {
+			console.log(JSON.stringify(res, null, 2));
+		} else {
+			const v = Object.entries(res.best.variables)
+				.map(([k, val]) => `${k}=${val.toFixed(3)}`)
+				.join("  ");
+			console.log(`
+Optimization: ${base.name}
+━━━━━━━━━━━━━━━━━━━━━━━━━
+Objective: ${res.target.objective}${res.target.targetCL != null ? ` @ CL=${res.target.targetCL}` : ""}
+Re = ${res.target.Re.toExponential(2)}, Mach = ${res.target.Mach}
+Variables optimized: ${res.activeVariables.join(", ")}
+
+Best (fitness ${res.best.fitness.toFixed(2)}, ${res.improvementRatio.toFixed(3)}× gen-0):
+  ${v}
+  CL = ${res.best.CL?.toFixed(4) ?? "—"}   CD = ${res.best.CD?.toFixed(5) ?? "—"}   L/D = ${res.best.LD?.toFixed(1) ?? "—"}   CM = ${res.best.CM?.toFixed(4) ?? "—"}
+
+Use -o <file>.dat to save the optimized geometry.`);
+		}
+	} catch (error) {
+		console.error("Error:", error instanceof Error ? error.message : error);
+		process.exit(1);
 	}
 } else if (!command) {
 	// Launch TUI directly (requires the bun runtime for the SolidJS JSX

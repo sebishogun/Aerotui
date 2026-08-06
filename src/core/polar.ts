@@ -140,8 +140,11 @@ export function interpolatePolar(
 
 	for (let i = 1; i < points.length; i++) {
 		if (points[i - 1].alpha <= alpha && points[i].alpha >= alpha) {
-			const t =
-				(alpha - points[i - 1].alpha) / (points[i].alpha - points[i - 1].alpha);
+			// Guard duplicate alphas (a CL-sweep near stall can collapse two targets
+			// to the same angle): the denominator is 0 there and t would be NaN,
+			// poisoning every interpolated coefficient. Same guard as findAlphaForCL.
+			const denom = points[i].alpha - points[i - 1].alpha;
+			const t = denom !== 0 ? (alpha - points[i - 1].alpha) / denom : 0;
 
 			return {
 				alpha,

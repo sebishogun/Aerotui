@@ -206,10 +206,15 @@ describe("Polar Storage", () => {
 		await vault.storePolar(polar, af.id, "third"); // identical → dedup
 
 		expect(vault.listPolars().length).toBe(1); // was 3 before the fix
-		// The entry keeps its original id + notes; a genuinely different polar is separate.
+		// The entry keeps its original id; a re-store with a non-empty note UPDATES the
+		// note (pass-9 #6 — the old behavior silently dropped a note typed in a later
+		// save). A genuinely different polar stays separate.
 		const kept = vault.listPolars()[0];
 		expect(kept.id).toBe(s1.id);
-		expect(kept.notes).toBe("first");
+		expect(kept.notes).toBe("third");
+		// An empty re-store (auto-save) must NOT wipe the note.
+		await vault.storePolar(polar, af.id, "");
+		expect(vault.listPolars()[0].notes).toBe("third");
 
 		await vault.storePolar(generateMockPolar(af, 2e6), af.id); // different Re
 		expect(vault.listPolars().length).toBe(2);

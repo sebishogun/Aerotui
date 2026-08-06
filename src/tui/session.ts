@@ -15,7 +15,8 @@
 
 import { getDataDir } from "../core/paths";
 import { join } from "node:path";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
+import { atomicWrite } from "../core/atomic-write";
 import type { AnalysisSettings, TabId } from "../core/types";
 import { DEFAULT_ANALYSIS_SETTINGS } from "../core/types";
 
@@ -94,5 +95,5 @@ export async function loadSession(): Promise<TuiSession> {
 
 export async function persistSession(s: TuiSession): Promise<void> {
 	await mkdir(getDataDir(), { recursive: true });
-	await writeFile(sessionPath(), serializeSession(s), "utf8");
+	await atomicWrite(sessionPath(), serializeSession(s));
 }

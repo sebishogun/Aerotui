@@ -150,6 +150,14 @@ Development follows the order: **A → B → C**
 **Duration**: 3-4 weeks
 **Priority**: High
 
+> **Delivered differently than planned below.** OpenVSP was integrated via a **Python
+> bridge** (subprocess running `import openvsp`), *not* native FFI — there is no
+> `libvsp_api.so`/`ffi.ts`. 3D visualization ships **in the terminal** (kitty/sixel +
+> WebGPU/CPU raster), *not* a Three.js browser viewer or a native OpenGL window. The
+> week-by-week tasks below are the original estimate; see
+> [../api/openvsp-api.md](../api/openvsp-api.md) and
+> [../architecture/rendering.md](../architecture/rendering.md) for what actually shipped.
+
 ### Week 10: FFI Foundation
 
 | Task | Description | Effort | Deliverable |
@@ -187,7 +195,7 @@ Development follows the order: **A → B → C**
 | Terminal preview | ASCII wireframe | 1 day | Terminal fallback |
 
 ### Milestone 4 Checklist
-- [x] OpenVSP FFI stable (no crashes)
+- [x] OpenVSP Python bridge stable (no crashes)
 - [x] Can load/save .vsp3 files
 - [x] Wing/fuselage creation works
 - [x] VSPAero analysis completes
@@ -229,7 +237,7 @@ Development follows the order: **A → B → C**
 
 ### Milestone 5 Checklist
 - [x] MCP server passes protocol tests
-- [x] All tools callable from LLM (31 tools)
+- [x] All tools callable from LLM (59 tools)
 - [x] Resources return correct data
 - [x] Chat interface works (ChatTab with Claude/OpenCode)
 - [x] OpenCode can use AeroTUI

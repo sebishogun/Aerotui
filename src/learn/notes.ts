@@ -9,7 +9,8 @@
 
 import { getDataDir } from "../core/paths";
 import { join } from "node:path";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
+import { atomicWrite } from "../core/atomic-write";
 
 export interface LearnNote {
 	/** The note body. */
@@ -117,5 +118,5 @@ export async function loadNotes(): Promise<NoteMap> {
 export async function persistNotes(map: NoteMap): Promise<void> {
 	const path = notesPath();
 	await mkdir(getDataDir(), { recursive: true });
-	await writeFile(path, serializeNotes(map), "utf8");
+	await atomicWrite(path, serializeNotes(map));
 }

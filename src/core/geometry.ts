@@ -741,7 +741,11 @@ function interpolate(xData: number[], yData: number[], x: number): number {
 
 	for (let i = 1; i < xData.length; i++) {
 		if (x <= xData[i]) {
-			const t = (x - xData[i - 1]) / (xData[i] - xData[i - 1]);
+			// Duplicate consecutive x-stations (a vertical LE/TE segment or a repeated
+			// point) make the denominator 0 → t = NaN, which would poison the thickness
+			// / camber distribution and every geometry property derived from it.
+			const dx = xData[i] - xData[i - 1];
+			const t = dx !== 0 ? (x - xData[i - 1]) / dx : 0;
 			return yData[i - 1] + t * (yData[i] - yData[i - 1]);
 		}
 	}

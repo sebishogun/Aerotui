@@ -485,6 +485,21 @@ describe("interpolatePolar", () => {
 		expect(result).not.toBeNull();
 		expect(result!.CL).toBeCloseTo(0.05, 4);
 	});
+
+	it("stays finite when the first bracket is a duplicate alpha (CL-sweep collapse)", () => {
+		// A CL-sweep near stall can return two points at the same angle; querying that
+		// angle gave t = 0/0 = NaN and poisoned every coefficient.
+		const polar = createMockPolar([
+			{ alpha: 12, CL: 1.2, CD: 0.02 },
+			{ alpha: 12, CL: 1.25, CD: 0.03 },
+			{ alpha: 14, CL: 1.1, CD: 0.05 },
+		]);
+		const r = interpolatePolar(polar, 12);
+		expect(r).not.toBeNull();
+		expect(Number.isFinite(r!.CL)).toBe(true);
+		expect(Number.isFinite(r!.CD)).toBe(true);
+		expect(r!.CL).toBeCloseTo(1.2, 5);
+	});
 });
 
 // =============================================================================

@@ -7,7 +7,8 @@
  * for one airfoil applies to any other.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { atomicWriteFileSync } from "./atomic-write";
 import { join } from "node:path";
 import { getDataDir } from "./paths";
 import type { AlphaSegment } from "./alpha-distribution";
@@ -74,7 +75,7 @@ export function saveAlphaPreset(
 	// A name is unique within its axis (an α preset and an x/c preset can share a name).
 	const others = listAlphaPresets().filter((p) => !(p.name === name && p.axis === axis));
 	const next: AlphaPreset[] = [{ name, segments, axis, savedAt: now }, ...others];
-	writeFileSync(presetsPath(), JSON.stringify(next, null, 2), "utf8");
+	atomicWriteFileSync(presetsPath(), JSON.stringify(next, null, 2));
 }
 
 /** Remove a preset by name (no-op if absent). Axis-scoped when given. */
@@ -84,5 +85,5 @@ export function deleteAlphaPreset(name: string, axis?: "alpha" | "chord"): void 
 	const next = listAlphaPresets().filter(
 		(p) => !(p.name === name && (axis === undefined || p.axis === axis)),
 	);
-	writeFileSync(path, JSON.stringify(next, null, 2), "utf8");
+	atomicWriteFileSync(path, JSON.stringify(next, null, 2));
 }

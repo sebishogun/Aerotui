@@ -10,7 +10,8 @@
 
 import { getDataDir } from "../core/paths";
 import { join } from "node:path";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
+import { atomicWrite } from "../core/atomic-write";
 
 export interface LearnProgress {
 	/** Where the reader last was, to resume on reopen. */
@@ -97,5 +98,5 @@ export async function loadProgress(): Promise<LearnProgress> {
 /** Persist progress to disk, creating ~/.aerotui if needed. */
 export async function persistProgress(p: LearnProgress): Promise<void> {
 	await mkdir(getDataDir(), { recursive: true });
-	await writeFile(progressPath(), serializeProgress(p), "utf8");
+	await atomicWrite(progressPath(), serializeProgress(p));
 }

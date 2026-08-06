@@ -89,7 +89,7 @@ aerotui flap "NACA 0012" 10 0.75 -o flapped.dat
 
 ### Start Server
 ```bash
-# Standard mode (31 tools)
+# Standard mode (59 tools)
 bun run src/mcp/server.ts
 
 # Lazy mode (3 meta-tools, for local models)

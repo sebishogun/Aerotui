@@ -303,7 +303,11 @@ async function analyzeWithXfoilEngine(
 }
 
 /**
- * Analyze using thin airfoil theory (fast fallback)
+ * Analyze using the analytical estimate. Delegates to the SAME calibrated pure-TS
+ * engine as the NeuralFoil fallback (a real stall model + XFOIL-fit CLmax and a
+ * drag polar centred on the design CL). The old inline thin-airfoil line here had no
+ * stall (CL climbed to ~2 at 18°) and a spurious AR=5 induced-drag term — so
+ * engine:"analytical" was far worse than the identically-tagged NeuralFoil fallback.
  */
 function analyzeWithAnalytical(
 	airfoil: Airfoil,
@@ -312,37 +316,12 @@ function analyzeWithAnalytical(
 	const alpha = Array.isArray(conditions.alpha)
 		? conditions.alpha[0]
 		: conditions.alpha;
-	const alphaRad = (alpha * Math.PI) / 180;
-
-	// Thin airfoil theory
-	const CL_alpha = 2 * Math.PI; // per radian
-	const alpha_0 = airfoil.metadata?.maxCamber
-		? -airfoil.metadata.maxCamber * 4 // approximate
-		: 0;
-
-	const CL = CL_alpha * (alphaRad - (alpha_0 * Math.PI) / 180);
-
-	// Approximate drag (flat plate + induced)
 	const Re = Array.isArray(conditions.Re) ? conditions.Re[0] : conditions.Re;
-	const Cf = 0.074 / Math.pow(Re, 0.2); // Turbulent flat plate
-	const CDf = 2 * Cf;
-	const CDi = (CL * CL) / (Math.PI * 0.8 * 5); // Assume AR=5, e=0.8
-	const CD = CDf + CDi;
-
-	// Approximate moment
-	const CM = airfoil.metadata?.maxCamber
-		? (-airfoil.metadata.maxCamber * Math.PI) / 4
-		: 0;
-
-	return {
-		alpha,
-		CL,
-		CD,
-		CM,
-		Top_Xtr: Number.NaN, // analytical model does not predict transition
-		Bot_Xtr: Number.NaN,
-		source: "analytical",
-	};
+	const out = getTsNeuralFoil().analyzeAirfoil(airfoil, alpha, Re, conditions.Mach ?? 0);
+	// The analytical model doesn't resolve a boundary layer, so it can't predict
+	// transition — report honest NaN rather than a fabricated Xtr (kept from the
+	// previous inline implementation's contract).
+	return { ...out, alpha, source: "analytical", Top_Xtr: Number.NaN, Bot_Xtr: Number.NaN };
 }
 
 // =============================================================================

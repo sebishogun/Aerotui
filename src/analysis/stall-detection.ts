@@ -126,8 +126,9 @@ function determineStallType(
 	const transitionJump = Math.abs(stall.Top_Xtr - preStall.Top_Xtr);
 	const hasTransitionJump = transitionJump > STALL_THRESHOLDS.TRANSITION_JUMP;
 
-	// Check CD spike (indicator of LE stall)
-	const cdRatio = stall.CD / preStall.CD;
+	// Check CD spike (indicator of LE stall). Guard a ~zero pre-stall CD (inviscid
+	// point): the raw ratio would be Infinity → a false spike. 1 = "no increase".
+	const cdRatio = preStall.CD > 1e-9 ? stall.CD / preStall.CD : 1;
 	const hasCdSpike = cdRatio > STALL_THRESHOLDS.CD_INCREASE_FACTOR;
 
 	// Check CL drop rate

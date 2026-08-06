@@ -1399,11 +1399,25 @@ export class VSPService {
 	 * the same real geometry the demos do — ready for the wireframe, VSPAERO and CFD.
 	 */
 	async buildAircraft(name: string, preset: AircraftPreset): Promise<void> {
+		if (!preset?.wing) {
+			throw new Error("aircraft preset needs a 'wing' ({span, rootChord, …})");
+		}
+		// Default every geom name. The documented CLI/agent JSON omits them, and an
+		// undefined name reached escapePythonString(params.name) → "s.replace" of
+		// undefined, crashing the whole build (pass-9 #2).
+		const normalized: AircraftPreset = {
+			wing: { ...preset.wing, name: preset.wing.name || "Wing" },
+			hTail: preset.hTail ? { ...preset.hTail, name: preset.hTail.name || "HTail" } : undefined,
+			vTail: preset.vTail ? { ...preset.vTail, name: preset.vTail.name || "VTail" } : undefined,
+			fuselage: preset.fuselage
+				? { ...preset.fuselage, name: preset.fuselage.name || "Fuselage" }
+				: undefined,
+		};
 		await this.createModel(name);
-		for (const surface of presetSurfaces(preset)) {
+		for (const surface of presetSurfaces(normalized)) {
 			await this.addWing(surface);
 		}
-		if (preset.fuselage) await this.addFuselage(preset.fuselage);
+		if (normalized.fuselage) await this.addFuselage(normalized.fuselage);
 	}
 
 	/**

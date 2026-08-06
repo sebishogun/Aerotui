@@ -34,7 +34,8 @@ import {
 	mergeFigureSettings,
 } from "../../visualization/figure-settings";
 import type { FeaRun } from "../../core/fea-history";
-import { getVaultManager, initVault } from "../../core/vault";
+import { getVaultManager, initVault, migrateLegacyCwdVault } from "../../core/vault";
+import { getDefaultVaultDir } from "../../core/paths";
 import type { StoredPolar } from "../../core/workspace";
 import type { RenderMode } from "../../visualization/airfoil-renderer";
 import { detectFromEnvSync } from "../../visualization/terminal-graphics-detect";
@@ -53,7 +54,11 @@ interface VaultState {
 
 const [vaultState, setVaultState] = createStore<VaultState>({
 	initialized: false,
-	workspacePath: process.cwd(),
+	// The SAME default vault dir the MCP server uses (getDefaultVaultDir →
+	// AEROTUI_VAULT || <data>/workspace). Was process.cwd(), which siloed the TUI
+	// vault from MCP/CLI-saved polars unless the TUI happened to be launched from
+	// that directory (pass-9 #4).
+	workspacePath: getDefaultVaultDir(),
 	storedPolars: [],
 	autoSavePolars: true,
 });
@@ -2377,6 +2382,9 @@ export async function initializeVault(
 	const path = workspacePath || vaultState.workspacePath;
 
 	try {
+		// One-time, non-destructive seed from a legacy cwd vault (the TUI's old default)
+		// so switching to the shared default dir doesn't orphan existing polars.
+		migrateLegacyCwdVault(path);
 		const vault = initVault(path);
 		const workspace = await vault.loadWorkspace();
 

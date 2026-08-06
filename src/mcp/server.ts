@@ -4,7 +4,7 @@
  * Model Context Protocol server for AI agent integration.
  * Exposes aerodynamic analysis tools to AI assistants via Lazy Router pattern.
  *
- * Instead of exposing all 45 tools at once (which overwhelms local LLMs),
+ * Instead of exposing all 59 tools at once (which overwhelms local LLMs),
  * we expose 3 meta-tools that allow progressive tool discovery:
  *   - browse_tools: Explore available tool categories
  *   - get_tool_schema: Get full schema for a specific tool
@@ -43,6 +43,7 @@ import {
 import { analyzePolar } from "../core/polar";
 import { analyze, generatePolar } from "../analysis/router";
 import type { Airfoil, EngineType, KulfanParameters, Polar } from "../core/types";
+import { DEFAULT_PANEL_PARAMETERS, type PanelParameters } from "../core/types";
 import { VaultManager, initVault, getVaultManager } from "../core/vault";
 import { VSPService, VSP_TEMP_MODEL_PATH, checkVSPAvailability } from "../integrations/openvsp/service";
 import {
@@ -109,7 +110,8 @@ const server = new McpServer({
 // Lazy Router Mode
 // =============================================================================
 // When true, only expose 3 meta-tools for progressive discovery (for local LLMs)
-// When false, expose all 45 tools directly (default, for Claude/large models)
+// When false, expose all 59 tools directly (default, for Claude/large models)
+// (count is pinned by the MCP catalogue parity test — keep in sync with MCP_TOOLS)
 // Set AEROTUI_MCP_LAZY=true to enable lazy mode for local models
 const LAZY_ROUTER_MODE = process.env.AEROTUI_MCP_LAZY === "true";
 
@@ -118,10 +120,30 @@ function safeLD(CL: number, CD: number): number {
 	return Number.isFinite(CD) && CD > 0 && Number.isFinite(CL) ? CL / CD : 0;
 }
 
+/**
+ * Build XFOIL panel parameters from the optional MCP fields (TUI PparOverlay
+ * parity). Returns undefined when no panel field is set (so XFOIL uses its
+ * default paneling), matching analyze_airfoil/generate_polar without these knobs.
+ */
+function buildPanelParams(a: {
+	panels?: number;
+	bunching?: number;
+	te_le_ratio?: number;
+}): PanelParameters | undefined {
+	if (a.panels == null && a.bunching == null && a.te_le_ratio == null) return undefined;
+	return {
+		...DEFAULT_PANEL_PARAMETERS,
+		numPanels: a.panels != null ? Math.round(a.panels) : DEFAULT_PANEL_PARAMETERS.numPanels,
+		bunching: a.bunching != null ? a.bunching : DEFAULT_PANEL_PARAMETERS.bunching,
+		teLeDensityRatio:
+			a.te_le_ratio != null ? a.te_le_ratio : DEFAULT_PANEL_PARAMETERS.teLeDensityRatio,
+	};
+}
+
 if (LAZY_ROUTER_MODE) {
 	console.error("AeroTUI MCP Server: Lazy Router mode (3 meta-tools for local LLMs)");
 } else {
-	console.error("AeroTUI MCP Server: Standard mode (all 45 tools)");
+	console.error("AeroTUI MCP Server: Standard mode (all 59 tools)");
 }
 
 // =============================================================================
@@ -140,13 +162,14 @@ const TOOL_REGISTRY: Record<string, ToolMeta[]> = {
 		{ name: "cfd_list_presets", summary: "List CFD validation cases", description: "Canonical airfoil CFD cases with published reference coefficient ranges to run + verify against.", parameters: "(none)" },
 		{ name: "cfd_verify", summary: "Verify a CFD result vs reference", description: "Check a CFD result's CL/CD/CM against a validation preset's reference ranges → pass/fail.", parameters: "preset (string id), cl (number), cd (number), cm? (number)" },
 		{ name: "cfd_run", summary: "Run a real CFD (OpenFOAM) solve", description: "Run steady-RANS CFD on an airfoil (by name) OR a wing section (componentId + station). Minutes/point; needs OpenFOAM installed. Returns CL, CD, CM, L/D from the solve. This is the first-class 'run CFD' verb — same solver as analyze_airfoil engine='openfoam'.", parameters: "airfoil? (string), componentId? (string), station? (0-1), alpha (number), Re (number), Mach? (number)" },
-		{ name: "analyze_airfoil", summary: "Single-point analysis at alpha/Re", description: "Analyze airfoil at a single operating point. Returns CL, CD, CM, L/D. engine='openfoam' runs real CFD.", parameters: "airfoil (string), alpha (number), Re (number), Mach? (number), engine? (auto|neuralfoil|xfoil|analytical|openfoam)" },
-		{ name: "generate_polar", summary: "Alpha sweep polar generation", description: "Generate polar (CL vs CD curve) over alpha range. engine='openfoam' runs a CFD sweep (slow).", parameters: "airfoil (string), Re (number), alpha_start? (-5), alpha_end? (15), alpha_step? (0.5), Mach? (0), Ncrit? (9), engine? (auto|neuralfoil|xfoil|analytical|openfoam)" },
+		{ name: "analyze_airfoil", summary: "Single-point analysis at alpha/Re", description: "Analyze airfoil at a single operating point. Returns CL, CD, CM, L/D. engine='openfoam' runs real CFD. panels/bunching/te_le_ratio set XFOIL paneling.", parameters: "airfoil (string), alpha (number), Re (number), Mach? (number), engine? (auto|neuralfoil|xfoil|analytical|openfoam), panels? (160), bunching? (number), te_le_ratio? (number)" },
+		{ name: "generate_polar", summary: "Alpha sweep polar generation", description: "Generate polar (CL vs CD curve) over alpha range. engine='openfoam' runs a CFD sweep (slow). alphas[] gives a custom non-uniform distribution; panels/bunching/te_le_ratio set XFOIL paneling.", parameters: "airfoil (string), Re (number), alpha_start? (-5), alpha_end? (15), alpha_step? (0.5), alphas? (number[]), Mach? (0), Ncrit? (9), engine? (auto|neuralfoil|xfoil|analytical|openfoam), panels? (160), bunching? (number), te_le_ratio? (number)" },
 		{ name: "compare_airfoils", summary: "Compare multiple airfoils", description: "Compare performance of multiple airfoils at same conditions.", parameters: "airfoils (string[]), alpha (number), Re (number)" },
 		{ name: "analyze_stall", summary: "Stall characteristics analysis", description: "Analyze stall behavior and characteristics.", parameters: "airfoil (string), Re (number), alpha_start? (-2), alpha_end? (20)" },
 		{ name: "generate_cl_polar", summary: "CL-sweep polar (CSEQ mode)", description: "Generate polar by sweeping target CL values.", parameters: "airfoil (string), Re (number), cl_start? (0), cl_end? (1.5), cl_step? (0.1)" },
 		{ name: "get_cp_distribution", summary: "Pressure coefficient distribution", description: "Get Cp distribution over airfoil surface.", parameters: "airfoil (string), alpha (number), Re (number)" },
 		{ name: "get_bl_data", summary: "Boundary layer data", description: "Get boundary layer properties (delta*, theta, Cf, H).", parameters: "airfoil (string), alpha (number), Re (number)" },
+		{ name: "hinge_moment", summary: "Flap hinge moment (XFOIL FMOM)", description: "Real viscous flap hinge moment Ch about a hinge x/c (CLI `hmom` parity). Needs XFOIL.", parameters: "airfoil (string), alpha (number), Re (number), hinge? (0.75), deflection? (0), Mach? (0), Ncrit? (9)" },
 	],
 	geometry: [
 		{ name: "generate_naca", summary: "Generate NACA airfoil coordinates", description: "Generate NACA 4-digit airfoil geometry.", parameters: "designation (string, e.g., '2412')" },
@@ -154,10 +177,12 @@ const TOOL_REGISTRY: Record<string, ToolMeta[]> = {
 		{ name: "list_airfoils", summary: "List available airfoils", description: "List all available NACA airfoils.", parameters: "(none)" },
 		{ name: "analyze_inviscid", summary: "Inviscid panel analysis", description: "Run inviscid (no boundary layer) analysis.", parameters: "airfoil (string), alpha (number)" },
 		{ name: "inverse_design", summary: "Inverse design (MDES/QDES)", description: "Design airfoil to match target Cp distribution.", parameters: "airfoil (string), mode (mdes|qdes), alpha? (5), Re? (1e6)" },
+		{ name: "modify_airfoil", summary: "Modify airfoil geometry", description: "Scale thickness/camber, set thickness %, deflect a flap, smooth, or blend two airfoils (CLI tfac/tset/camber/flap/smooth/blend parity). Returns the modified .dat.", parameters: "operation (thickness_scale|thickness_set|camber_scale|flap|smooth|blend), airfoil (string), amount? (number), hinge? (0.75), iterations? (2), airfoil2? (string), weight? (0.5)" },
 	],
 	batch: [
 		{ name: "batch_analyze", summary: "Batch analysis at multiple Re", description: "Run polar sweeps at multiple Reynolds numbers.", parameters: "airfoil (string), alpha_range ({start, end, step}), Re_list (number[])" },
 		{ name: "sensitivity_analysis", summary: "Sensitivity to geometry changes", description: "Analyze sensitivity of aero coefficients to geometry parameters.", parameters: "baseline_airfoil (string), alpha (number), Re (number), variables (thickness|camber|camber_pos)[]" },
+		{ name: "mach_sweep", summary: "Mach sweep at fixed alpha/Re", description: "Hold alpha + Re, vary Mach — compressibility trend (CLI `machsweep` parity).", parameters: "airfoil (string), alpha (number), Re (number), mach_min? (0), mach_max? (0.6), mach_step? (0.1), engine? (auto|neuralfoil|xfoil|analytical)" },
 	],
 	vault: [
 		{ name: "vault_save_polar", summary: "Save polar to vault", description: "Store polar data for later retrieval.", parameters: "airfoil (string), Re (number), polar (array of {alpha, CL, CD, CM?}), notes? (string)" },
@@ -190,6 +215,19 @@ const TOOL_REGISTRY: Record<string, ToolMeta[]> = {
 		{ name: "vsp_fea_solve", summary: "Solve with CalculiX", description: "Cantilever static solve (clamp centreline, lift tips). Returns max von Mises, tip deflection, safety factor.", parameters: "structIndex? (0), geomId? (string), load? (N, default 2000), material? (name)" },
 		{ name: "vsp_fea_list_materials", summary: "List FEA materials", description: "List the structural material library (E, ν, ρ, yield).", parameters: "(none)" },
 		{ name: "vsp_fea_aerostructural", summary: "Aero-structural sizing wizard", description: "Size the wing structure for a flight load (n·W): mesh, solve, report stress/deflection/safety-factor + PASS/FAIL vs target.", parameters: "weightKg (number) | weightN (number), loadFactor? (2.5), material? (name), targetSF? (1.5), structIndex? (0), geomId? (string)" },
+	],
+	advanced: [
+		{ name: "optimize_airfoil", summary: "GA optimize airfoil geometry", description: "Evolve an airfoil for an objective (max L/D, min drag, max CL, max L/D range). Design-tab optimizer parity. Returns best variables, fitness, improvement ratio + optimized .dat.", parameters: "airfoil (string), preset? (cruise-efficiency|low-speed-climb|min-drag|glider), objective? (maximize_ld|minimize_drag|maximize_cl|maximize_ld_range), targetCL? (number), Re? (number), Mach? (number), generations? (number), population? (number)" },
+		{ name: "export_figures", summary: "Export the 4 headline polar figures", description: "Generate a polar and write the four headline figures (CL-α, drag polar, L/D-α, CM-α) as PNG or SVG. Figure Studio parity.", parameters: "airfoil (string), Re (number), format? (png|svg), alpha_start? (-5), alpha_end? (15), alpha_step? (0.5), engine? (auto|neuralfoil|xfoil|analytical), dir? (string)" },
+		{ name: "design_list_snapshots", summary: "List design snapshots", description: "List the git-backed design snapshots (Design-tab history parity): id, name, savedAt, stored result, note, parentId.", parameters: "(none)" },
+		{ name: "design_save_snapshot", summary: "Save a design snapshot", description: "Snapshot an airfoil's geometry + analysis to the git-backed store.", parameters: "airfoil (string), alpha? (5), Re? (1e6), note? (string), engine? (auto|neuralfoil|xfoil|analytical)" },
+		{ name: "design_restore_snapshot", summary: "Restore a design snapshot", description: "Restore a snapshot's geometry; returns name, point count, and .dat.", parameters: "id (string)" },
+		{ name: "design_compare_snapshots", summary: "Compare two design snapshots", description: "Geometry (t/c, camber, TE) + stored-result deltas between two snapshots (Design Compare parity).", parameters: "idA (string), idB (string)" },
+		{ name: "env_doctor", summary: "Dependency / environment check", description: "Report which analysis backends are installed (XFOIL, NeuralFoil, OpenVSP, OpenFOAM, …) — CLI `doctor` parity. Check before choosing an engine.", parameters: "(none)" },
+		{ name: "neuralfoil_status", summary: "Is the NeuralFoil ML engine available?", description: "Whether the real NeuralFoil ML bridge is installed (vs the analytical fallback).", parameters: "(none)" },
+		{ name: "get_config", summary: "Resolved AeroTUI config", description: "The resolved configuration (built-in defaults < config.toml): engine, analysis defaults, autoEngine, figure defaults.", parameters: "(none)" },
+		{ name: "learn_list_modules", summary: "List Learn curriculum modules", description: "Outline of the in-app aerospace course (modules + sections, theory + tool manuals).", parameters: "(none)" },
+		{ name: "learn_get_section", summary: "Get a Learn section's content", description: "A single Learn section's structured content blocks by id.", parameters: "section (string id)" },
 	],
 };
 
@@ -441,16 +479,27 @@ registerTool(
 		engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical", "openfoam"]).optional().describe('Analysis engine. "openfoam" runs a real steady-RANS CFD solve (minutes/point, needs OpenFOAM installed).'),
 		fallback: z.boolean().optional().describe("Enable NeuralFoil fallback on XFOIL failure"),
 		validate: z.boolean().optional().describe("Validate results for physical plausibility"),
+		panels: z.number().optional().describe("XFOIL panel count (PPAR N, default 160)"),
+		bunching: z.number().optional().describe("XFOIL panel bunching (PPAR P; 1=uniform, >1=denser at LE/TE)"),
+		te_le_ratio: z.number().optional().describe("XFOIL TE/LE panel density ratio (PPAR T)"),
 		output_format: z.enum(["text", "json", "both"]).optional().describe("Output format"),
 	},
 	async (args) => {
-		const { airfoil, alpha, Re, Mach = 0, Ncrit = 9, xtr_top, xtr_bot, engine = "auto", fallback = false, validate = false, output_format = "both" } = args as Record<string, unknown>;
+		const { airfoil, alpha, Re, Mach = 0, Ncrit = 9, xtr_top, xtr_bot, engine = "auto", fallback = false, validate = false, panels, bunching, te_le_ratio, output_format = "both" } = args as Record<string, unknown>;
 		try {
 			const airfoilObj = createAirfoil(airfoil as string);
 			const result = await analyze(
 				airfoilObj,
 				{ alpha: alpha as number, Re: Re as number, Mach: Mach as number, Ncrit: Ncrit as number, xtrTop: xtr_top as number | undefined, xtrBot: xtr_bot as number | undefined },
-				{ engine: engine as EngineType, fallbackToNeuralFoil: fallback as boolean },
+				{
+					engine: engine as EngineType,
+					fallbackToNeuralFoil: fallback as boolean,
+					panelParams: buildPanelParams({
+						panels: panels as number | undefined,
+						bunching: bunching as number | undefined,
+						te_le_ratio: te_le_ratio as number | undefined,
+					}),
+				},
 			);
 
 			let validationWarnings: string[] = [];
@@ -491,6 +540,10 @@ registerTool(
 		Mach: z.number().optional().describe("Mach number (default: 0)"),
 		Ncrit: z.number().optional().describe("Transition N-factor (default: 9)"),
 		engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical", "openfoam"]).optional().describe('Analysis engine (default: auto). "openfoam" runs steady-RANS CFD at each alpha (slow; needs OpenFOAM).'),
+		alphas: z.array(z.number()).optional().describe("Explicit non-uniform alpha list (overrides alpha_start/end/step — concentrate points near stall). TUI point-distribution parity."),
+		panels: z.number().optional().describe("XFOIL panel count (PPAR N, default 160)"),
+		bunching: z.number().optional().describe("XFOIL panel bunching (PPAR P; 1=uniform, >1=denser at LE/TE)"),
+		te_le_ratio: z.number().optional().describe("XFOIL TE/LE panel density ratio (PPAR T)"),
 		output_format: z
 			.enum(["text", "json", "both"])
 			.optional()
@@ -506,6 +559,10 @@ registerTool(
 			Mach = 0,
 			Ncrit = 9,
 			engine = "auto",
+			alphas,
+			panels,
+			bunching,
+			te_le_ratio,
 			output_format = "both",
 		} = args as Record<string, unknown>;
 
@@ -531,12 +588,26 @@ registerTool(
 			const airfoilObj = createAirfoil(airfoilName);
 
 			// Thread the full config — this tool used to drop engine/Mach/Ncrit,
-			// so MCP agents could never request an XFOIL (or Mach≠0) polar.
+			// so MCP agents could never request an XFOIL (or Mach≠0) polar. Now also
+			// carries a custom alpha list + panel params (TUI point-dist/PPAR parity).
+			const customAlphas = Array.isArray(alphas)
+				? (alphas as unknown[]).map(Number).filter((n) => Number.isFinite(n))
+				: undefined;
 			const polar = await generatePolar(
 				airfoilObj,
 				{ start: alphaStartNum, end: alphaEndNum, step: alphaStepNum },
 				reNum,
-				{ engine: engine as EngineType, Mach: Number(Mach), Ncrit: Number(Ncrit) },
+				{
+					engine: engine as EngineType,
+					Mach: Number(Mach),
+					Ncrit: Number(Ncrit),
+					alphas: customAlphas && customAlphas.length > 0 ? customAlphas : undefined,
+					panelParams: buildPanelParams({
+						panels: panels as number | undefined,
+						bunching: bunching as number | undefined,
+						te_le_ratio: te_le_ratio as number | undefined,
+					}),
+				},
 			);
 
 			// Analyze polar
@@ -831,12 +902,16 @@ registerTool(
 		limit: z.number().optional().describe("Max results (default: 50)"),
 	},
 	async ({ query, category, limit = 50 }) => {
+		// A negative/zero/NaN limit reached `slice(0, limit)` (negative → drop-from-end)
+		// and searchAirfoils's limit (negative → unlimited). Clamp to a sane positive
+		// count (pass-9 #7).
+		const lim = Number.isFinite(limit) && limit > 0 ? Math.min(Math.floor(limit), 5000) : 50;
 		try {
 			await ensureDatabaseInitialized();
 
 			let entries: AirfoilEntry[];
 			if (query) {
-				entries = await searchAirfoilsAsync(query, { limit });
+				entries = await searchAirfoilsAsync(query, { limit: lim });
 			} else {
 				const { getAirfoilDatabaseAsync: getAll } = await import("../data/airfoil-database");
 				entries = await getAll();
@@ -849,7 +924,7 @@ registerTool(
 			}
 
 			// Apply limit
-			entries = entries.slice(0, limit);
+			entries = entries.slice(0, lim);
 
 			const results = entries.map(e => ({
 				name: e.name,
@@ -1143,6 +1218,12 @@ registerTool(
 			.describe("Ending alpha for polar (default: 20)"),
 	},
 	async ({ airfoil, Re, alpha_start = -2, alpha_end = 20 }) => {
+		if (alpha_end <= alpha_start) {
+			return {
+				content: [{ type: "text", text: `Error: alpha_end (${alpha_end}) must be greater than alpha_start (${alpha_start}).` }],
+				isError: true,
+			};
+		}
 		try {
 			const airfoilObj = createAirfoil(airfoil);
 
@@ -1203,6 +1284,12 @@ registerTool(
 		cl_step = 0.1,
 		Mach = 0,
 	}) => {
+		if (!(Math.abs(cl_step) > 0)) {
+			return { content: [{ type: "text", text: "Error: cl_step must be non-zero." }], isError: true };
+		}
+		if (cl_end === cl_start) {
+			return { content: [{ type: "text", text: "Error: cl_end must differ from cl_start." }], isError: true };
+		}
 		try {
 			const airfoilObj = createAirfoil(airfoil);
 
@@ -1261,6 +1348,15 @@ registerTool(
 		engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical", "openfoam"]).optional().describe("Analysis engine (same set as analyze_airfoil/generate_polar)"),
 	},
 	async ({ airfoil, alpha_range, Re_list, Mach = 0, engine = "auto" }) => {
+		if (!(Math.abs(alpha_range.step) > 0)) {
+			return { content: [{ type: "text", text: "Error: alpha_range.step must be non-zero." }], isError: true };
+		}
+		if (alpha_range.end <= alpha_range.start) {
+			return { content: [{ type: "text", text: `Error: alpha_range.end (${alpha_range.end}) must be greater than start (${alpha_range.start}).` }], isError: true };
+		}
+		if (!Re_list.length) {
+			return { content: [{ type: "text", text: "Error: Re_list must contain at least one Reynolds number." }], isError: true };
+		}
 		try {
 			const airfoilObj = createAirfoil(airfoil);
 
@@ -1359,79 +1455,12 @@ registerTool(
 	},
 	async ({ baseline_airfoil, alpha, Re, variables, delta: deltaIn = 0.01 }) => {
 		try {
-			// A zero/negative/NaN perturbation divides by zero (Infinity/NaN
-			// sensitivities) and perturbs nothing — clamp to the default.
-			const delta = deltaIn > 0 && Number.isFinite(deltaIn) ? deltaIn : 0.01;
-			// Parse baseline airfoil
-			const baseAirfoil = createAirfoil(baseline_airfoil);
-
-			// Analyze baseline
-			const baseResult = await analyze(baseAirfoil, { alpha, Re });
-
-			const sensitivities: Array<{
-				variable: string;
-				dCL: number;
-				dCD: number;
-				dLD: number;
-			}> = [];
-
-			// For NACA 4-digit, perturb each parameter
-			const nacaMatch = baseline_airfoil.match(/NACA\s*(\d)(\d)(\d{2})/i);
-			if (!nacaMatch) {
-				return {
-					content: [{ type: "text", text: "Sensitivity analysis requires NACA 4-digit airfoil format" }],
-					isError: true,
-				};
-			}
-
-			const [, m, p, t] = nacaMatch;
-			const maxCamber = Number.parseInt(m) / 100;
-			const camberPos = Number.parseInt(p) / 10;
-			const thickness = Number.parseInt(t) / 100;
-
-			for (const variable of variables) {
-				let perturbedDesignation: string;
-				// The finite-difference denominator is the delta ACTUALLY applied. The
-				// NACA digit fields quantize the perturbation (camber_pos is a SINGLE
-				// digit = 0.1 resolution), so a small requested delta can round to the
-				// same designation → a bogus zero sensitivity divided by the requested
-				// delta. Force a digit change and divide by the real applied step.
-				let actualDelta = delta;
-
-				if (variable === "thickness") {
-					const newT = Math.min(40, Math.max(1, Math.round((thickness + delta) * 100)));
-					actualDelta = newT / 100 - thickness;
-					perturbedDesignation = `NACA ${m}${p}${String(newT).padStart(2, "0")}`;
-				} else if (variable === "camber") {
-					const newM = Math.min(9, Math.max(0, Math.round((maxCamber + delta) * 100)));
-					actualDelta = newM / 100 - maxCamber;
-					perturbedDesignation = `NACA ${newM}${p}${t}`;
-				} else if (variable === "camber_pos") {
-					let newP = Math.round((camberPos + delta) * 10);
-					if (newP === Math.round(camberPos * 10)) newP += delta >= 0 ? 1 : -1; // ensure the digit moves
-					newP = Math.min(9, Math.max(1, newP));
-					actualDelta = newP / 10 - camberPos;
-					perturbedDesignation = `NACA ${m}${newP}${t}`;
-				} else {
-					continue;
-				}
-
-				if (actualDelta === 0) {
-					sensitivities.push({ variable, dCL: 0, dCD: 0, dLD: 0 });
-					continue;
-				}
-
-				const perturbedAirfoil = createAirfoil(perturbedDesignation);
-				const perturbedResult = await analyze(perturbedAirfoil, { alpha, Re });
-
-				const dCL = (perturbedResult.CL - baseResult.CL) / actualDelta;
-				const dCD = (perturbedResult.CD - baseResult.CD) / actualDelta;
-				const baseLD = Number.isFinite(baseResult.CD) && baseResult.CD > 0 ? safeLD(baseResult.CL, baseResult.CD) : 0;
-				const perturbedLD = Number.isFinite(perturbedResult.CD) && perturbedResult.CD > 0 ? perturbedResult.CL / perturbedResult.CD : 0;
-				const dLD = (perturbedLD - baseLD) / actualDelta;
-
-				sensitivities.push({ variable, dCL, dCD, dLD });
-			}
+			// Shared finite-difference logic (also the CLI `sensitivity` command).
+			const { computeSensitivity } = await import("../analysis/sensitivity");
+			const sens = await computeSensitivity(baseline_airfoil, alpha, Re, variables, deltaIn);
+			const delta = sens.delta;
+			const baseResult = { CL: sens.baseline.CL, CD: sens.baseline.CD };
+			const sensitivities = sens.sensitivities;
 
 			let table = "Variable       dCL/d(var)    dCD/d(var)    d(L/D)/d(var)\n";
 			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
@@ -2942,6 +2971,466 @@ registerTool(
 			pass: r.pass,
 			verdict: r.pass ? "PASS — structure meets the target margin" : "FAIL — increase structure or reduce load",
 		});
+	},
+);
+
+// =============================================================================
+// Design / Optimization Tools (Design-tab parity)
+// =============================================================================
+
+// Genetic optimizer — evolve airfoil geometry for an objective. Mirrors the
+// Design-tab OptimizationPanel (same runOptimization), reachable by an agent.
+registerTool(
+	"optimize_airfoil",
+	{
+		airfoil: z.string().describe('Base airfoil, e.g. "NACA 2412"'),
+		preset: z
+			.enum(["cruise-efficiency", "low-speed-climb", "min-drag", "glider"])
+			.optional()
+			.describe("Named preset (sets objective + constraints + active variables)"),
+		objective: z
+			.enum(["maximize_ld", "minimize_drag", "maximize_cl", "maximize_ld_range"])
+			.optional()
+			.describe("Optimization objective (overrides the preset's)"),
+		targetCL: z.number().optional().describe("Target CL for L/D and min-drag objectives"),
+		Re: z.number().optional().describe("Reynolds number (default 1e6 / the preset's)"),
+		Mach: z.number().optional().describe("Mach number (default 0 / the preset's)"),
+		generations: z.number().optional().describe("Max GA generations (default 15)"),
+		population: z.number().optional().describe("Population size (default 20)"),
+	},
+	async (args) => {
+		const { airfoil, preset, objective, targetCL, Re, Mach, generations, population } =
+			args as Record<string, unknown>;
+		try {
+			const { runOptimizationHeadless } = await import("../optimization/headless");
+			const { exportAirfoilDat } = await import("../core/airfoil");
+			const base = createAirfoil(String(airfoil));
+			const res = await runOptimizationHeadless(base, {
+				preset: preset as string | undefined,
+				objective: objective as
+					| "maximize_ld"
+					| "minimize_drag"
+					| "maximize_cl"
+					| "maximize_ld_range"
+					| undefined,
+				targetCL: targetCL as number | undefined,
+				Re: Re as number | undefined,
+				Mach: Mach as number | undefined,
+				maxGenerations: generations as number | undefined,
+				populationSize: population as number | undefined,
+			});
+			const structured = {
+				baseAirfoil: base.name,
+				target: res.target,
+				activeVariables: res.activeVariables,
+				best: res.best,
+				improvementRatio: res.improvementRatio,
+				generations: res.history.length,
+				fitnessHistory: res.history,
+				optimizedDat: exportAirfoilDat(res.bestAirfoil),
+			};
+			const text = `Optimized ${base.name} (${res.target.objective}): fitness ${res.best.fitness.toFixed(2)} (${res.improvementRatio.toFixed(3)}× gen-0), CL=${res.best.CL?.toFixed(3) ?? "—"} CD=${res.best.CD?.toFixed(5) ?? "—"} L/D=${res.best.LD?.toFixed(1) ?? "—"}`;
+			return { content: [{ type: "text", text }, { type: "text", text: JSON.stringify(structured, null, 2) }] };
+		} catch (error) {
+			return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : error}` }], isError: true };
+		}
+	},
+);
+
+// Mach sweep — hold alpha + Re, vary Mach (CLI `machsweep` parity).
+registerTool(
+	"mach_sweep",
+	{
+		airfoil: z.string().describe("NACA designation or airfoil name"),
+		alpha: z.number().describe("Fixed angle of attack in degrees"),
+		Re: z.number().describe("Fixed Reynolds number"),
+		mach_min: z.number().optional().describe("Sweep start Mach (default 0)"),
+		mach_max: z.number().optional().describe("Sweep end Mach (default 0.6)"),
+		mach_step: z.number().optional().describe("Mach increment (default 0.1)"),
+		engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical"]).optional().describe("Analysis engine (xfoil/neuralfoil show the Mach effect; analytical does not)"),
+	},
+	async (args) => {
+		const { airfoil, alpha, Re, mach_min = 0, mach_max = 0.6, mach_step = 0.1, engine = "auto" } =
+			args as Record<string, unknown>;
+		try {
+			const { getAnalysisService } = await import("../analysis/index");
+			const airfoilObj = createAirfoil(String(airfoil));
+			const polar = await getAnalysisService().generateMachSweep(
+				airfoilObj,
+				Number(alpha),
+				Number(Re),
+				{ min: Number(mach_min), max: Number(mach_max), step: Number(mach_step) },
+				{ engine: engine as EngineType },
+			);
+			const points = polar.points.map((p) => ({
+				Mach: p.Mach,
+				CL: p.CL,
+				CD: p.CD,
+				CM: p.CM,
+				LD: safeLD(p.CL, p.CD),
+			}));
+			const text = `Mach sweep ${airfoilObj.name} (α=${alpha}°, Re=${Number(Re).toExponential(2)}): ${points.length} points, Mach ${mach_min}→${mach_max}`;
+			return { content: [{ type: "text", text }, { type: "text", text: JSON.stringify({ airfoil: airfoilObj.name, alpha, Re, source: polar.source, points }, null, 2) }] };
+		} catch (error) {
+			return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : error}` }], isError: true };
+		}
+	},
+);
+
+// Flap hinge moment (real viscous XFOIL FMOM) — CLI `hmom` parity.
+registerTool(
+	"hinge_moment",
+	{
+		airfoil: z.string().describe("NACA designation or airfoil name"),
+		alpha: z.number().describe("Angle of attack in degrees"),
+		Re: z.number().describe("Reynolds number"),
+		hinge: z.number().optional().describe("Flap hinge x/c location (default 0.75)"),
+		deflection: z.number().optional().describe("Flap deflection in degrees (default 0)"),
+		Mach: z.number().optional().describe("Mach number (default 0)"),
+		Ncrit: z.number().optional().describe("Transition N-factor (default 9)"),
+	},
+	async (args) => {
+		const { airfoil, alpha, Re, hinge = 0.75, deflection = 0, Mach = 0, Ncrit = 9 } =
+			args as Record<string, unknown>;
+		try {
+			const { XfoilWrapper } = await import("../analysis/xfoil/wrapper");
+			const airfoilObj = createAirfoil(String(airfoil));
+			const hm = await new XfoilWrapper().getHingeMoment(
+				airfoilObj,
+				Number(alpha),
+				Number(Re),
+				Number(hinge),
+				Number(deflection),
+				{ Mach: Number(Mach), Ncrit: Number(Ncrit) },
+			);
+			if (!hm.converged) {
+				return { content: [{ type: "text", text: "Error: XFOIL did not converge — no hinge moment" }], isError: true };
+			}
+			const structured = { airfoil: airfoilObj.name, alpha, Re, hinge, deflection, Ch: hm.Ch, xForce: hm.xForce, yForce: hm.yForce };
+			const text = `Hinge moment ${airfoilObj.name} (α=${alpha}°, hinge x/c=${Number(hinge).toFixed(2)}): Ch=${hm.Ch.toFixed(5)} (real viscous XFOIL FMOM)`;
+			return { content: [{ type: "text", text }, { type: "text", text: JSON.stringify(structured, null, 2) }] };
+		} catch (error) {
+			return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : error}` }], isError: true };
+		}
+	},
+);
+
+// Geometry modification (CLI tfac/tset/camber/flap/smooth/blend parity).
+registerTool(
+	"modify_airfoil",
+	{
+		operation: z
+			.enum(["thickness_scale", "thickness_set", "camber_scale", "flap", "smooth", "blend"])
+			.describe("Modification: thickness_scale(×), thickness_set(%), camber_scale(×), flap(deg), smooth, blend"),
+		airfoil: z.string().describe("Base airfoil (NACA or name)"),
+		amount: z.number().optional().describe("thickness_scale/camber_scale: factor · thickness_set: % · flap: degrees · smooth: strength 0-1"),
+		hinge: z.number().optional().describe("flap hinge x/c (default 0.75)"),
+		iterations: z.number().optional().describe("smooth iterations (default 2)"),
+		airfoil2: z.string().optional().describe("blend: the second airfoil"),
+		weight: z.number().optional().describe("blend weight 0-1 (0=first, 1=second, default 0.5)"),
+	},
+	async (args) => {
+		const { operation, airfoil, amount, hinge = 0.75, iterations = 2, airfoil2, weight = 0.5 } =
+			args as Record<string, unknown>;
+		try {
+			const { exportAirfoilDat } = await import("../core/airfoil");
+			const { applyModification, smoothSurface, blendAirfoils } = await import("../core/geometry");
+			const base = createAirfoil(String(airfoil));
+			let out: Airfoil;
+			switch (operation) {
+				case "thickness_scale":
+					out = applyModification(base, "thickness_scale", { thicknessFactor: Number(amount ?? 1) }).airfoil;
+					break;
+				case "thickness_set":
+					out = applyModification(base, "thickness_set", { targetThickness: Number(amount ?? 12) / 100 }).airfoil;
+					break;
+				case "camber_scale":
+					out = applyModification(base, "camber_scale", { camberFactor: Number(amount ?? 1) }).airfoil;
+					break;
+				case "flap":
+					out = applyModification(base, "flap_deflection", { flapDeflection: Number(amount ?? 10), flapHingeX: Number(hinge) }).airfoil;
+					break;
+				case "smooth": {
+					if (!base.coordinates || base.coordinates.x.length < 5) {
+						return { content: [{ type: "text", text: "Error: airfoil has no coordinates to smooth" }], isError: true };
+					}
+					out = { ...base, name: `${base.name} (smoothed)`, coordinates: smoothSurface(base.coordinates, Number(amount ?? 0.5), Math.round(Number(iterations))) };
+					break;
+				}
+				case "blend": {
+					if (!airfoil2) return { content: [{ type: "text", text: "Error: blend needs airfoil2" }], isError: true };
+					const blended = blendAirfoils(base, createAirfoil(String(airfoil2)), Number(weight));
+					if (!blended) return { content: [{ type: "text", text: "Error: could not blend (missing/mismatched coordinates)" }], isError: true };
+					out = blended;
+					break;
+				}
+				default:
+					return { content: [{ type: "text", text: `Error: unknown operation "${operation}"` }], isError: true };
+			}
+			const structured = {
+				operation,
+				name: out.name,
+				points: out.coordinates?.x.length ?? 0,
+				dat: exportAirfoilDat(out),
+			};
+			return { content: [{ type: "text", text: `Modified ${base.name} → ${out.name} (${structured.points} pts)` }, { type: "text", text: JSON.stringify(structured, null, 2) }] };
+		} catch (error) {
+			return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : error}` }], isError: true };
+		}
+	},
+);
+
+// Export the four headline polar figures as PNG/SVG (Figure Studio parity).
+registerTool(
+	"export_figures",
+	{
+		airfoil: z.string().describe("NACA designation or airfoil name"),
+		Re: z.number().describe("Reynolds number"),
+		format: z.enum(["png", "svg"]).optional().describe("Figure format (default png)"),
+		alpha_start: z.number().optional().describe("Sweep start alpha (default -5)"),
+		alpha_end: z.number().optional().describe("Sweep end alpha (default 15)"),
+		alpha_step: z.number().optional().describe("Alpha step (default 0.5)"),
+		engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical"]).optional().describe("Analysis engine"),
+		dir: z.string().optional().describe("Output directory (default: a temp dir)"),
+	},
+	async (args) => {
+		const {
+			airfoil,
+			Re,
+			format = "png",
+			alpha_start = -5,
+			alpha_end = 15,
+			alpha_step = 0.5,
+			engine = "auto",
+			dir,
+		} = args as Record<string, unknown>;
+		try {
+			const { writePolarFigures, defaultExportBaseName } = await import("../visualization/figure-export");
+			const { tmpdir } = await import("os");
+			const { join } = await import("path");
+			const airfoilObj = createAirfoil(String(airfoil));
+			const polar = await generatePolar(
+				airfoilObj,
+				{ start: Number(alpha_start), end: Number(alpha_end), step: Number(alpha_step) },
+				Number(Re),
+				{ engine: engine as EngineType },
+			);
+			const outDir = dir ? String(dir) : join(tmpdir(), "aerotui-figures");
+			const paths = await writePolarFigures(
+				polar,
+				defaultExportBaseName(airfoilObj.name, Number(Re)),
+				outDir,
+				format as "png" | "svg",
+			);
+			return {
+				content: [
+					{ type: "text", text: `Wrote ${paths.length} ${String(format).toUpperCase()} figures to ${outDir}` },
+					{ type: "text", text: JSON.stringify({ format, dir: outDir, figures: paths }, null, 2) },
+				],
+			};
+		} catch (error) {
+			return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : error}` }], isError: true };
+		}
+	},
+);
+
+// Design snapshots (Design-tab history/compare parity) — git-backed store.
+registerTool(
+	"design_list_snapshots",
+	{},
+	async () => {
+		try {
+			const { listSnapshots } = await import("../tui/design-snapshots");
+			const snaps = listSnapshots();
+			return { content: [{ type: "text", text: `${snaps.length} snapshot(s)` }, { type: "text", text: JSON.stringify(snaps, null, 2) }] };
+		} catch (error) {
+			return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : error}` }], isError: true };
+		}
+	},
+);
+
+registerTool(
+	"design_save_snapshot",
+	{
+		airfoil: z.string().describe("Airfoil to snapshot (NACA or name)"),
+		alpha: z.number().optional().describe("Analysis alpha for the stored result (default 5)"),
+		Re: z.number().optional().describe("Reynolds number (default 1e6)"),
+		note: z.string().optional().describe("One-line note"),
+		engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical"]).optional().describe("Analysis engine"),
+	},
+	async (args) => {
+		const { airfoil, alpha = 5, Re = 1e6, note, engine = "auto" } = args as Record<string, unknown>;
+		try {
+			const { saveSnapshot } = await import("../tui/design-snapshots");
+			const airfoilObj = createAirfoil(String(airfoil));
+			let result: Awaited<ReturnType<typeof analyze>> | undefined;
+			try {
+				result = await analyze(airfoilObj, { alpha: Number(alpha), Re: Number(Re) }, { engine: engine as EngineType });
+			} catch {
+				// geometry-only snapshot
+			}
+			const snap = saveSnapshot(airfoilObj, { result, note: note as string | undefined });
+			return { content: [{ type: "text", text: `Saved snapshot ${snap.id} (${snap.name})` }, { type: "text", text: JSON.stringify(snap, null, 2) }] };
+		} catch (error) {
+			return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : error}` }], isError: true };
+		}
+	},
+);
+
+registerTool(
+	"design_restore_snapshot",
+	{
+		id: z.string().describe("Snapshot id (see design_list_snapshots)"),
+	},
+	async (args) => {
+		const { id } = args as Record<string, unknown>;
+		try {
+			const { restoreSnapshot } = await import("../tui/design-snapshots");
+			const { exportAirfoilDat } = await import("../core/airfoil");
+			const a = restoreSnapshot(String(id));
+			if (!a) return { content: [{ type: "text", text: `Error: no snapshot "${id}"` }], isError: true };
+			return { content: [{ type: "text", text: `Restored ${id} (${a.name})` }, { type: "text", text: JSON.stringify({ name: a.name, points: a.coordinates?.x.length ?? 0, dat: exportAirfoilDat(a) }, null, 2) }] };
+		} catch (error) {
+			return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : error}` }], isError: true };
+		}
+	},
+);
+
+registerTool(
+	"design_compare_snapshots",
+	{
+		idA: z.string().describe("First snapshot id"),
+		idB: z.string().describe("Second snapshot id"),
+	},
+	async (args) => {
+		const { idA, idB } = args as Record<string, unknown>;
+		try {
+			const { listSnapshots, restoreSnapshot } = await import("../tui/design-snapshots");
+			const { computeGeometryProperties } = await import("../core/geometry");
+			const a = restoreSnapshot(String(idA));
+			const b = restoreSnapshot(String(idB));
+			if (!a || !b) return { content: [{ type: "text", text: `Error: could not restore ${!a ? idA : idB}` }], isError: true };
+			const ga = a.coordinates ? computeGeometryProperties(a.coordinates) : null;
+			const gb = b.coordinates ? computeGeometryProperties(b.coordinates) : null;
+			const snaps = listSnapshots();
+			const sa = snaps.find((s) => s.id === String(idA))?.result;
+			const sb = snaps.find((s) => s.id === String(idB))?.result;
+			const cmp = {
+				a: { id: idA, name: a.name, geometry: ga, result: sa },
+				b: { id: idB, name: b.name, geometry: gb, result: sb },
+				geometryDelta: ga && gb ? { maxThickness: gb.maxThickness - ga.maxThickness, maxCamber: gb.maxCamber - ga.maxCamber, teThickness: gb.teThickness - ga.teThickness } : null,
+				resultDelta: sa && sb ? { CL: sb.CL - sa.CL, CD: sb.CD - sa.CD, LD: safeLD(sb.CL, sb.CD) - safeLD(sa.CL, sa.CD) } : null,
+			};
+			return { content: [{ type: "text", text: `Compared ${idA} → ${idB}` }, { type: "text", text: JSON.stringify(cmp, null, 2) }] };
+		} catch (error) {
+			return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : error}` }], isError: true };
+		}
+	},
+);
+
+// =============================================================================
+// Diagnostics / Config / Learn (agent-facing meta tools)
+// =============================================================================
+
+// Dependency / environment status (CLI `doctor` parity) — lets an agent check
+// what analysis backends are actually installed before choosing an engine.
+registerTool(
+	"env_doctor",
+	{},
+	async () => {
+		try {
+			const { getDependencyReport } = await import("../integrations/deps/checker");
+			const report = getDependencyReport();
+			const missingNames = Object.entries(report.dependencies)
+				.filter(([, d]) => !d.installed)
+				.map(([k]) => k);
+			const text = report.allRequiredInstalled
+				? `All required dependencies installed${missingNames.length ? ` (optional missing: ${missingNames.join(", ")})` : ""}.`
+				: `Missing required dependencies — check the report.`;
+			return { content: [{ type: "text", text }, { type: "text", text: JSON.stringify(report, null, 2) }] };
+		} catch (error) {
+			return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : error}` }], isError: true };
+		}
+	},
+);
+
+// Is the real NeuralFoil ML engine available (vs the analytical fallback)?
+registerTool(
+	"neuralfoil_status",
+	{},
+	async () => {
+		try {
+			const { verifyNeuralFoilImport, neuralFoilPython } = await import("../integrations/neuralfoil/installer");
+			const python = neuralFoilPython();
+			const available = python ? verifyNeuralFoilImport() : false;
+			const text = available
+				? `NeuralFoil ML available (${python})`
+				: "NeuralFoil ML not installed — analysis falls back to the analytical estimate. Install with: aerotui neuralfoil install";
+			return { content: [{ type: "text", text }, { type: "text", text: JSON.stringify({ available, python }, null, 2) }] };
+		} catch (error) {
+			return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : error}` }], isError: true };
+		}
+	},
+);
+
+// The resolved configuration (defaults < config.toml) — engine, analysis defaults,
+// autoEngine, figure defaults. Read side of the settings surface.
+registerTool(
+	"get_config",
+	{},
+	async () => {
+		try {
+			const { loadConfig } = await import("../config/loader");
+			const cfg = loadConfig();
+			return { content: [{ type: "text", text: "Resolved AeroTUI config (built-in defaults < ~/.config/aerotui/config.toml)" }, { type: "text", text: JSON.stringify(cfg, null, 2) }] };
+		} catch (error) {
+			return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : error}` }], isError: true };
+		}
+	},
+);
+
+// Learn curriculum outline (the in-app theory + tool manuals).
+registerTool(
+	"learn_list_modules",
+	{},
+	async () => {
+		try {
+			const { COURSE } = await import("../learn/content");
+			const outline = COURSE.modules.map((m) => ({
+				id: m.id,
+				title: m.title,
+				subtitle: m.subtitle,
+				level: m.level,
+				minutes: m.minutes,
+				sections: m.sections.map((s) => ({ id: s.id, title: s.title, summary: s.summary })),
+			}));
+			return { content: [{ type: "text", text: `${COURSE.title}: ${outline.length} modules` }, { type: "text", text: JSON.stringify(outline, null, 2) }] };
+		} catch (error) {
+			return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : error}` }], isError: true };
+		}
+	},
+);
+
+// A single Learn section's content (structured blocks) by id.
+registerTool(
+	"learn_get_section",
+	{
+		section: z.string().describe("Section id (see learn_list_modules)"),
+	},
+	async (args) => {
+		const { section } = args as Record<string, unknown>;
+		try {
+			const { COURSE } = await import("../learn/content");
+			for (const m of COURSE.modules) {
+				const s = m.sections.find((x) => x.id === String(section));
+				if (s) {
+					return { content: [{ type: "text", text: `${m.title} › ${s.title}` }, { type: "text", text: JSON.stringify({ module: m.title, section: s.title, summary: s.summary, blocks: s.blocks }, null, 2) }] };
+				}
+			}
+			return { content: [{ type: "text", text: `Error: no section "${section}" (see learn_list_modules)` }], isError: true };
+		} catch (error) {
+			return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : error}` }], isError: true };
+		}
 	},
 );
 

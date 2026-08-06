@@ -8,8 +8,9 @@
  * - Analysis history
  */
 
-import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { basename, join } from "node:path";
+import { atomicWrite } from "./atomic-write";
 import { exportAirfoilDat, parseAirfoilDat } from "./airfoil";
 import type { Airfoil, AnalysisSettings, Polar } from "./types";
 import { DEFAULT_ANALYSIS_SETTINGS } from "./types";
@@ -39,6 +40,30 @@ const AIRFOILS_DIR = "airfoils";
 const POLARS_DIR = "polars";
 const HISTORY_DIR = "history";
 const EXPORTS_DIR = "exports";
+
+/**
+ * One-time, non-destructive migration for the TUI vault-dir change (pass-9 #4 /
+ * pass-10 #6). The TUI used to default the vault to process.cwd(); it now defaults
+ * to the shared <data>/workspace (matching MCP/CLI). If the new default has no vault
+ * yet but the current directory holds a legacy one, seed the new default by COPYING
+ * it (cwd is left untouched), so a returning user's polars aren't orphaned into an
+ * apparently-empty vault. No-op once the default vault exists.
+ */
+export function migrateLegacyCwdVault(targetDir: string): void {
+	if (existsSync(join(targetDir, WORKSPACE_CONFIG_FILE))) return; // target already a vault
+	const cwd = process.cwd();
+	if (cwd === targetDir) return;
+	if (!existsSync(join(cwd, WORKSPACE_CONFIG_FILE))) return; // no legacy vault here
+	try {
+		mkdirSync(targetDir, { recursive: true });
+		for (const sub of [WORKSPACE_CONFIG_FILE, AIRFOILS_DIR, POLARS_DIR, HISTORY_DIR, EXPORTS_DIR]) {
+			const src = join(cwd, sub);
+			if (existsSync(src)) cpSync(src, join(targetDir, sub), { recursive: true });
+		}
+	} catch {
+		/* best-effort — a fresh vault is created if the copy fails */
+	}
+}
 
 /**
  * Identity key for de-duplicating stored polars: same geometry (airfoil version),
@@ -171,7 +196,7 @@ export class VaultManager {
 		};
 
 		const configPath = join(this.workspacePath, WORKSPACE_CONFIG_FILE);
-		await Bun.write(configPath, JSON.stringify(config, null, 2));
+		await atomicWrite(configPath, JSON.stringify(config, null, 2));
 	}
 
 	// ===========================================================================
@@ -226,12 +251,12 @@ export class VaultManager {
 			branches: Object.fromEntries(history.branches),
 			versionIds: Array.from(history.versions.keys()),
 		};
-		await Bun.write(metaPath, JSON.stringify(meta, null, 2));
+		await atomicWrite(metaPath, JSON.stringify(meta, null, 2));
 
 		// Save each version
 		for (const [versionId, version] of history.versions) {
 			const versionPath = join(historyDir, `${versionId}.json`);
-			await Bun.write(versionPath, JSON.stringify(version, null, 2));
+			await atomicWrite(versionPath, JSON.stringify(version, null, 2));
 		}
 
 		// Save working airfoil as .dat
@@ -241,7 +266,7 @@ export class VaultManager {
 				AIRFOILS_DIR,
 				`${history.rootId}.dat`,
 			);
-			await Bun.write(datPath, exportAirfoilDat(history.workingAirfoil));
+			await atomicWrite(datPath, exportAirfoilDat(history.workingAirfoil));
 		}
 	}
 
@@ -374,7 +399,11 @@ export class VaultManager {
 		const key = polarDedupeKey(polar, airfoilVersionId);
 		for (const existing of this.workspace.polars.values()) {
 			if (polarDedupeKey(existing.polar, existing.airfoilVersionId) === key) {
-				const refreshed = createStoredPolar(polar, airfoilVersionId, existing.notes);
+				// Keep the user's note. A non-empty incoming note wins (the auto-save
+				// that landed first has notes=""); an empty incoming note preserves an
+				// existing note (a later auto-save must not wipe it). Pass-9 #6.
+				const mergedNotes = notes.trim() ? notes : existing.notes;
+				const refreshed = createStoredPolar(polar, airfoilVersionId, mergedNotes);
 				refreshed.id = existing.id;
 				refreshed.tags = existing.tags;
 				refreshed.pinned = existing.pinned;
@@ -398,7 +427,7 @@ export class VaultManager {
 	 */
 	private async savePolar(stored: StoredPolar): Promise<void> {
 		const polarPath = join(this.workspacePath, POLARS_DIR, `${stored.id}.json`);
-		await Bun.write(polarPath, JSON.stringify(stored, null, 2));
+		await atomicWrite(polarPath, JSON.stringify(stored, null, 2));
 
 		// Also save as CSV for easy viewing
 		const csvPath = join(this.workspacePath, POLARS_DIR, `${stored.id}.csv`);
@@ -435,7 +464,7 @@ export class VaultManager {
 			);
 		}
 
-		await Bun.write(csvPath, csvLines.join("\n"));
+		await atomicWrite(csvPath, csvLines.join("\n"));
 	}
 
 	/**
@@ -574,7 +603,7 @@ export class VaultManager {
 			POLARS_DIR,
 			`comparison_${id}.json`,
 		);
-		await Bun.write(compPath, JSON.stringify(comparison, null, 2));
+		await atomicWrite(compPath, JSON.stringify(comparison, null, 2));
 
 		return comparison;
 	}
@@ -631,7 +660,7 @@ export class VaultManager {
 				content = exportAirfoilDat(airfoil);
 		}
 
-		await Bun.write(filePath, content);
+		await atomicWrite(filePath, content);
 		return filePath;
 	}
 
@@ -684,7 +713,7 @@ export class VaultManager {
 			}
 		}
 
-		await Bun.write(filePath, content);
+		await atomicWrite(filePath, content);
 		return filePath;
 	}
 }

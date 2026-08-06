@@ -204,6 +204,112 @@ export function polarSweepTimeout(nPoints: number, configured?: number): number 
 	return Math.max(configured ?? 30000, 30000 + 40000 * Math.max(1, nPoints));
 }
 
+/**
+ * Detect flow separation from the boundary-layer SHAPE FACTOR H — XFOIL's own
+ * separation indicator (kinematic Hk ≳ 4) — not Cf magnitude.
+ *
+ * Why not Cf: in XFOIL's BL model a SEPARATED region carries only mildly-negative Cf
+ * (deep stall on NACA 0012 α=18° shows Cf ≈ −4e-6…−1.4e-2 with H = 6–10), while an
+ * ATTACHED pressure-side TE recovery ALSO dips Cf slightly negative (α=4° shows
+ * Cf ≈ −6e-5 at H ≈ 4.0–4.4). Cf sign/magnitude therefore can't tell them apart — a
+ * pure-Cf detector both false-positived clean attached flow and false-negatived deep
+ * stall. The shape factor can: attached TE recovery tops out near H ≈ 4.4, genuine
+ * separation runs H ≳ 6.
+ *
+ * Criterion: measure the separated EXTENT as contiguous stations with H > SEP_H, but
+ * only COUNT a run as real separation when its peak H clears STRONG_H (well above the
+ * attached-TE ceiling). Reason in x-space (the `upper` array runs TE→LE, `lower`
+ * LE→TE): a run reaching the TE (max x) is trailing-edge separation; one that
+ * reattaches upstream of the TE is a (laminar) bubble. Verified against real DUMP
+ * fixtures — see separation-detection.test.ts (pass-11 fix of the pass-10 #2 rewrite).
+ */
+const SEP_H = 4.0; // shape factor above which the BL is separating (extent boundary)
+const STRONG_H = 5.5; // a run must PEAK above this to be genuine separation
+const SEP_MIN_RUN = 3; // consecutive stations → spatial coherence (reject lone spikes)
+
+interface SeparatedRun {
+	minX: number;
+	maxX: number;
+	peakH: number;
+}
+
+/**
+ * Contiguous runs of H > SEP_H spanning ≥ SEP_MIN_RUN stations whose peak H exceeds
+ * STRONG_H (so the near-TE attached recovery, H ≲ 4.4, never qualifies). Each run is
+ * returned as an x-range so classification is independent of the array's TE→LE vs
+ * LE→TE ordering.
+ */
+function separatedRuns(pts: BoundaryLayerPoint[]): SeparatedRun[] {
+	const runs: SeparatedRun[] = [];
+	let start = -1;
+	const flush = (endExcl: number) => {
+		if (start < 0) return;
+		const seg = pts.slice(start, endExcl);
+		start = -1;
+		if (seg.length < SEP_MIN_RUN) return;
+		const peakH = Math.max(...seg.map((p) => p.H));
+		if (peakH <= STRONG_H) return; // attached-TE recovery — not genuine separation
+		const xs = seg.map((p) => p.x);
+		runs.push({ minX: Math.min(...xs), maxX: Math.max(...xs), peakH });
+	};
+	for (let i = 0; i < pts.length; i++) {
+		if (Number.isFinite(pts[i].H) && pts[i].H > SEP_H) {
+			if (start < 0) start = i;
+		} else {
+			flush(i);
+		}
+	}
+	flush(pts.length);
+	return runs;
+}
+
+/** Per-surface summary: onset x of the terminal separation + any reattaching bubble. */
+function surfaceSeparation(pts: BoundaryLayerPoint[]): {
+	separated: boolean;
+	separationX: number | null;
+	teSeparation: boolean;
+	bubble: { startX: number; endX: number } | null;
+} {
+	const runs = separatedRuns(pts);
+	if (runs.length === 0) {
+		return { separated: false, separationX: null, teSeparation: false, bubble: null };
+	}
+	const teX = pts.length > 0 ? Math.max(...pts.map((p) => p.x)) : 1; // ≈1.0
+	const teRun = runs.find((r) => r.maxX >= teX - 0.02) ?? null; // reaches the TE
+	const bubbleRun = runs.find((r) => r.maxX < teX - 0.02) ?? null; // reattaches upstream
+	return {
+		separated: true,
+		// The separation POINT is where flow detaches and stays detached to the TE; if it
+		// never reaches the TE (bubble only), it's the first run's onset.
+		separationX: teRun ? teRun.minX : runs[0].minX,
+		teSeparation: teRun !== null,
+		bubble: bubbleRun ? { startX: bubbleRun.minX, endX: bubbleRun.maxX } : null,
+	};
+}
+
+/** Pure separation detection (see above). Unit-tested against real DUMP fixtures. */
+export function computeSeparation(
+	upper: BoundaryLayerPoint[],
+	lower: BoundaryLayerPoint[],
+): SeparationInfo {
+	const up = surfaceSeparation(upper);
+	const lo = surfaceSeparation(lower);
+	return {
+		upperSeparated: up.separated,
+		upperSeparationX: up.separationX,
+		upperSeparation: up.separationX,
+		lowerSeparated: lo.separated,
+		lowerSeparationX: lo.separationX,
+		lowerSeparation: lo.separationX,
+		stagnationPoint: null,
+		// A stalled airfoil is TE-separated on either surface.
+		trailingEdgeSeparation: up.teSeparation || lo.teSeparation,
+		laminarBubble: up.bubble !== null || lo.bubble !== null,
+		bubbleStart: up.bubble?.startX ?? lo.bubble?.startX,
+		bubbleEnd: up.bubble?.endX ?? lo.bubble?.endX,
+	};
+}
+
 export class XfoilWrapper {
 	private config: Required<XfoilConfig>;
 
@@ -409,8 +515,13 @@ export class XfoilWrapper {
 			return this.generatePolarPerPoint(airfoil, alphas, Re, options, onProgress);
 		}
 		const commands = this.buildPolarCommands(airfoil, alphaRange, Re, options);
+		// Guard a zero/near-zero step: |step|→0 divides to Infinity → nPoints Infinity →
+		// setTimeout(Infinity) throws a TimeoutOverflowWarning and the sweep hangs.
+		const aStep = Math.abs(alphaRange.step);
 		const nPoints =
-			Math.ceil(Math.abs(alphaRange.end - alphaRange.start) / Math.abs(alphaRange.step)) + 1;
+			aStep > 1e-12
+				? Math.ceil(Math.abs(alphaRange.end - alphaRange.start) / aStep) + 1
+				: 1;
 		let reported = 0;
 		try {
 			// Phase 1: the whole sweep in one warm-started ASEQ run (fast path —
@@ -513,8 +624,16 @@ export class XfoilWrapper {
 		options: Partial<XfoilFlowConditions> = {},
 	): Promise<XfoilPolarResult> {
 		const commands = this.buildCseqCommands(airfoil, clRange, Re, options);
+		// Grid points from start to end inclusive, stepping by |step|: floor(range/step)+1,
+		// matching XFOIL's CSEQ (it stops at the last on-grid point, NOT the requested end).
+		// `ceil+1` overcounted by one when cl_end is off-grid (e.g. 0→1.05 step 0.1 → 11
+		// points, not 12), which then falsely flagged a fully-converged sweep as "not
+		// converged" (pass-10 #3). The +1e-9 absorbs float error on exact multiples.
+		const cStep = Math.abs(clRange.step);
 		const nPoints =
-			Math.ceil(Math.abs(clRange.end - clRange.start) / Math.abs(clRange.step)) + 1;
+			cStep > 1e-12
+				? Math.floor(Math.abs(clRange.end - clRange.start) / cStep + 1e-9) + 1
+				: 1;
 		const output = await this.execute(commands, {
 			// Cap the budget like the alpha sweep — a single poison CL point could
 			// otherwise burn the full polarTimeout (~28 min for a long sweep).
@@ -915,75 +1034,7 @@ export class XfoilWrapper {
 		upper: BoundaryLayerPoint[],
 		lower: BoundaryLayerPoint[],
 	): SeparationInfo {
-		let upperSeparated = false;
-		let upperSeparationX: number | null = null;
-		let lowerSeparated = false;
-		let lowerSeparationX: number | null = null;
-		let trailingEdgeSeparation = false;
-		let laminarBubble = false;
-		let bubbleStart: number | undefined;
-		let bubbleEnd: number | undefined;
-
-		// Only a SUSTAINED negative Cf is real separation. XFOIL's DUMP carries noise-scale
-		// negatives near the TE (−2e-6…−7e-5) on the attached pressure side at α≥~4; a bare
-		// `<= 0` reported those as separation (false lower-surface separation at x≈0.9).
-		const SEP_CF = -1e-4;
-
-		// Check upper surface for separation (Cf below the noise floor)
-		let inBubble = false;
-		for (const pt of upper) {
-			if (pt.Cf < SEP_CF && !upperSeparated) {
-				upperSeparated = true;
-				upperSeparationX = pt.x;
-
-				// Check if it might be a laminar bubble (reattaches later)
-				inBubble = true;
-				bubbleStart = pt.x;
-			} else if (pt.Cf >= SEP_CF && inBubble) {
-				// Flow reattached - it was a bubble
-				laminarBubble = true;
-				bubbleEnd = pt.x;
-				inBubble = false;
-			}
-		}
-
-		// If still in bubble at TE, it's TE separation not a bubble
-		if (inBubble) {
-			laminarBubble = false;
-			bubbleStart = undefined;
-			trailingEdgeSeparation = true;
-		}
-
-		// Check lower surface
-		for (const pt of lower) {
-			if (pt.Cf < SEP_CF && !lowerSeparated) {
-				lowerSeparated = true;
-				lowerSeparationX = pt.x;
-				break;
-			}
-		}
-
-		// Check for TE separation on upper surface
-		if (upper.length > 0) {
-			const lastUpper = upper[upper.length - 1];
-			if (lastUpper.x > 0.95 && lastUpper.Cf < SEP_CF) {
-				trailingEdgeSeparation = true;
-			}
-		}
-
-		return {
-			upperSeparated,
-			upperSeparationX,
-			upperSeparation: upperSeparationX,
-			lowerSeparated,
-			lowerSeparationX,
-			lowerSeparation: lowerSeparationX,
-			stagnationPoint: null, // Will be set by caller if needed
-			trailingEdgeSeparation,
-			laminarBubble,
-			bubbleStart,
-			bubbleEnd,
-		};
+		return computeSeparation(upper, lower);
 	}
 
 	/**

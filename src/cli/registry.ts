@@ -93,6 +93,30 @@ export const CLI_COMMANDS: CliCommand[] = [
 		usage: ["--mode <type>      Design mode: mdes (full) or qdes (mixed)", "aerotui design \"NACA 2412\" --mode mdes"],
 	},
 	{
+		name: "optimize",
+		display: "optimize <airfoil>",
+		summary: "Genetic optimizer (GA) — evolve geometry for an objective (Design-tab parity)",
+		usage: [
+			"--preset <id>      cruise-efficiency | low-speed-climb | min-drag | glider",
+			"--objective <o>    maximize_ld | minimize_drag | maximize_cl | maximize_ld_range",
+			"--target-cl <n>    Target CL   --generations <n>   --population <n>",
+			"aerotui optimize \"NACA 2412\" --preset cruise-efficiency -o opt.dat",
+			"aerotui optimize \"NACA 0012\" --objective minimize_drag --target-cl 0.3 -r 2e6 --json",
+		],
+	},
+	{
+		name: "snapshots",
+		display: "snapshots <sub>",
+		summary: "Design snapshots (git-backed): list · save · restore · delete · compare",
+		usage: [
+			"aerotui snapshots list",
+			"aerotui snapshots save \"NACA 2412\" \"baseline\" -a 5 -r 1e6",
+			"aerotui snapshots restore <id> -o restored.dat",
+			"aerotui snapshots compare <idA> <idB>",
+			"aerotui snapshots delete <id> --yes",
+		],
+	},
+	{
 		name: "inviscid",
 		display: "inviscid <airfoil>",
 		summary: "Inviscid analysis (no BL)",
@@ -105,10 +129,43 @@ export const CLI_COMMANDS: CliCommand[] = [
 		usage: ["aerotui compare \"NACA 0012\" \"NACA 2412\" -a 5 -r 1e6"],
 	},
 	{
+		name: "search",
+		display: "search <query>",
+		summary: "Search the airfoil catalogue by name/keyword",
+		usage: ["aerotui search clark", "aerotui search \"laminar\" --limit 20 --json"],
+	},
+	{
+		name: "list",
+		display: "list",
+		summary: "List catalogue airfoils (use --limit; --json for machine output)",
+		usage: ["aerotui list --limit 40"],
+	},
+	{
+		name: "coords",
+		display: "coords <airfoil>",
+		summary: "Export airfoil coordinates (.dat, or --json)",
+		usage: ["aerotui coords \"NACA 2412\" -o naca2412.dat", "aerotui coords clark-y --json"],
+	},
+	{
+		name: "sensitivity",
+		display: "sensitivity <airfoil>",
+		summary: "Geometry sensitivity — d(CL,CD,L/D)/d(thickness,camber,camber_pos)",
+		usage: ["aerotui sensitivity \"NACA 2412\" -a 5 -r 1e6"],
+	},
+	{
 		name: "render",
 		display: "render <airfoil>",
 		summary: "Render airfoil as Kitty/Sixel graphics",
 		usage: ["--width <px>       Image width in pixels (default: 600)", "--height <px>      Image height in pixels (default: 200)", "--protocol <type>  Graphics protocol: auto, kitty, sixel (default: auto)", "--show-chord       Show chord line (default: true)", "aerotui render \"NACA 0012\"", "aerotui render \"NACA 2412\" --width 800 --height 300", "aerotui render clark-y --protocol kitty"],
+	},
+	{
+		name: "figures",
+		display: "figures <airfoil> [png|svg]",
+		summary: "Export the four headline polar figures (Figure Studio parity)",
+		usage: [
+			"aerotui figures \"NACA 2412\" png -o ./plots -r 1e6",
+			"aerotui figures \"NACA 0012\" svg --alpha-start -2 --alpha-end 14",
+		],
 	},
 	{
 		name: "completion",

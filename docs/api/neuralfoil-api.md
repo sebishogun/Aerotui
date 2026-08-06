@@ -147,6 +147,11 @@ const results = await Promise.all(inputs.map(inp => client.analyze(inp)));
 
 ## TypeScript API
 
+> These are **internal source modules** — AeroTUI is not published to npm, so import
+> them from source (e.g. `src/analysis/neuralfoil/python-bridge`), not from a package.
+> The exports below (`NeuralFoilSocketClient`, `NeuralFoilSubprocess`,
+> `analyzeAirfoil`, `getNeuralFoil`) live in `src/analysis/neuralfoil/python-bridge.ts`.
+
 ### Classes
 
 #### `NeuralFoilSocketClient`
@@ -154,7 +159,7 @@ const results = await Promise.all(inputs.map(inp => client.analyze(inp)));
 Primary client using Unix Domain Sockets (lowest latency).
 
 ```typescript
-import { NeuralFoilSocketClient } from '@aerotui/analysis/neuralfoil';
+import { NeuralFoilSocketClient } from '../analysis/neuralfoil/python-bridge';
 
 const client = new NeuralFoilSocketClient();
 await client.start();  // Spawns Python server
@@ -181,7 +186,7 @@ client.stop();  // Cleanup
 Fallback client using stdin/stdout pipes (simpler, slightly slower).
 
 ```typescript
-import { NeuralFoilSubprocess } from '@aerotui/analysis/neuralfoil';
+import { NeuralFoilSubprocess } from '../analysis/neuralfoil/python-bridge';
 
 const client = new NeuralFoilSubprocess();
 await client.start();
@@ -195,7 +200,7 @@ client.stop();
 ### Convenience Functions
 
 ```typescript
-import { analyzeAirfoil, getNeuralFoil } from '@aerotui/analysis/neuralfoil';
+import { analyzeAirfoil, getNeuralFoil } from '../analysis/neuralfoil/python-bridge';
 
 // Single analysis (auto-starts server)
 const result = await analyzeAirfoil({
@@ -277,7 +282,7 @@ for line in sys.stdin:
 ### Basic Analysis
 
 ```typescript
-import { analyzeAirfoil } from '@aerotui/analysis/neuralfoil';
+import { analyzeAirfoil } from '../analysis/neuralfoil/python-bridge';
 
 // NACA 2412-like airfoil
 const result = await analyzeAirfoil({
@@ -349,21 +354,17 @@ const precise = await client.analyze({ ...input, model_size: 'xxxlarge' });
 
 ## Configuration
 
-### Environment Variables
+The bridge listens on a Unix socket named **`aerotui-neuralfoil.sock`** (in the
+system temp dir). Start it with:
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `NEURALFOIL_SOCKET` | `/tmp/aerotui-neuralfoil.sock` | Unix socket path |
-| `NEURALFOIL_MODEL` | `large` | Default model size |
-| `NEURALFOIL_TIMEOUT` | `5000` | Request timeout (ms) |
-
-### Socket Path
-
-```typescript
-const client = new NeuralFoilSocketClient({
-  socketPath: '/custom/path/neuralfoil.sock',
-});
+```bash
+bun run neuralfoil:start        # starts the warm Python server
 ```
+
+Per-analysis `model_size` selects the accuracy/speed tradeoff (`"xxsmall"` …
+`"xxxlarge"`). Options are passed on the request, not via environment variables.
+When the bridge isn't running, AeroTUI falls back to the pure-TS **analytical**
+engine and labels results `source: "analytical"`.
 
 ---
 

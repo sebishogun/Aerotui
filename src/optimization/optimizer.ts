@@ -6,6 +6,7 @@
 import type { Airfoil, AeroResult, Polar } from "../core/types";
 import { analyzeAirfoil, generateAirfoilPolar } from "../analysis";
 import { computeGeometryProperties, setLERadius, setTEGap } from "../core/geometry";
+import { coordinatesToKulfan } from "../core/airfoil";
 import {
 	type DesignSpace,
 	type DesignVariable,
@@ -120,6 +121,39 @@ function applyDesignVariables(
 			coords = setTEGap(coords, teGap);
 		}
 		modified.coordinates = coords;
+	}
+
+	// CRITICAL for the GA to actually explore. Without this every candidate keeps the
+	// baseline's id + Kulfan + metadata, so (a) the analysis cache — keyed on airfoil
+	// id — returns the baseline result for EVERY candidate (the no-op), and (b) the
+	// analytical/NeuralFoil engines analyze airfoil.kulfan, NOT the coordinates we just
+	// mutated. Give each genome a unique deterministic id, refit the Kulfan to the
+	// mutated coordinates, and recompute the thickness/camber metadata.
+	if (modified.coordinates) {
+		const varKey = Object.keys(variables)
+			.sort()
+			.map((k) => `${k}=${(variables[k] ?? 0).toFixed(5)}`)
+			.join(",");
+		modified.id = `${baseAirfoil.id ?? baseAirfoil.name ?? "af"}#opt#${varKey}`;
+		const gp = computeGeometryProperties(modified.coordinates);
+		// Reject a genuinely degenerate candidate. coordinatesToKulfan never throws
+		// (it returns default 0.15 weights for a bad/short contour), so the old
+		// try/catch was dead code and a broken candidate would get a plausible
+		// default-weight Kulfan + a finite fitness. Gate on the geometry instead: a
+		// non-finite or ~zero max thickness → drop the Kulfan so the engine errors and
+		// evaluateFitness scores it -1000 (pass-10 #4). Normal GA bounds never hit this.
+		if (Number.isFinite(gp.maxThickness) && gp.maxThickness > 1e-4) {
+			modified.kulfan = coordinatesToKulfan(modified.coordinates);
+		} else {
+			modified.kulfan = undefined;
+		}
+		modified.metadata = {
+			...baseAirfoil.metadata,
+			maxThickness: gp.maxThickness,
+			maxThicknessLocation: gp.maxThicknessLocation,
+			maxCamber: gp.maxCamber,
+			maxCamberLocation: gp.maxCamberLocation,
+		};
 	}
 
 	return modified;

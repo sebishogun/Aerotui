@@ -1,285 +1,193 @@
 # AeroTUI Keybindings Reference
 
-> Complete reference for all keyboard shortcuts in AeroTUI.
+> Every keyboard shortcut in AeroTUI. The **live** source of truth is always the
+> in-app help overlay (`?`) and the command palette (`:` / `Ctrl+p`) — this page
+> mirrors them. Keybindings are **fixed** (vim-style); there is no key-remapping
+> config file. Persistent *settings* (not keys) live in
+> `~/.config/aerotui/config.toml`; the last session is restored from
+> `~/.aerotui/session.json`.
 
-## Overview
-
-AeroTUI uses **vim-style** navigation combined with **lazygit/lazydocker** conventions. All keybindings are customizable via config file.
-
----
-
-## Global Keybindings
-
-These work everywhere in the application:
-
-| Key | Action | Description |
-|-----|--------|-------------|
-| `1` | tab-airfoils | Switch to Airfoils tab |
-| `2` | tab-analysis | Switch to Analysis tab |
-| `3` | tab-design | Switch to Design tab |
-| `4` | tab-vsp | Switch to 3D/VSP tab |
-| `5` | tab-chat | Switch to AI Chat tab |
-| `?` | show-help | Show contextual help overlay |
-| `/` | search | Open search/filter |
-| `:` | command | Open command bar |
-| `g` | command-palette | Open command palette (fuzzy search) |
-| `Escape` | cancel | Close overlay/cancel action |
-| `q` | quit | Quit application (with confirm) |
-| `Ctrl+c` | force-quit | Force quit immediately |
-| `\` | toggle-sidebar | Toggle right sidebar |
+AeroTUI uses **vim-style** navigation with **lazygit**-style three-panel focus.
+Every 3-panel view has three focus states: **free** (nothing engaged) → **focused**
+(a panel is highlighted) → **selected** (`Enter` locks navigation into it; `Esc`
+frees it).
 
 ---
 
-## Navigation
+## Global
 
-### Panel Navigation
-
-| Key | Action | Description |
-|-----|--------|-------------|
-| `h` | focus-left | Move focus to left panel |
-| `l` | focus-right | Move focus to right panel |
-| `Tab` | focus-next | Cycle focus to next panel |
-| `Shift+Tab` | focus-prev | Cycle focus to previous panel |
-
-### List Navigation (Vim-style)
-
-| Key | Action | Description |
-|-----|--------|-------------|
-| `j` or `↓` | move-down | Move selection down |
-| `k` or `↑` | move-up | Move selection up |
-| `g` `g` | go-top | Jump to first item |
-| `G` | go-bottom | Jump to last item |
-| `Ctrl+d` | page-down | Move down half page |
-| `Ctrl+u` | page-up | Move up half page |
-| `Ctrl+f` | page-down-full | Move down full page |
-| `Ctrl+b` | page-up-full | Move up full page |
-| `H` | go-high | Jump to top of visible area |
-| `M` | go-middle | Jump to middle of visible area |
-| `L` | go-low | Jump to bottom of visible area |
-
-### Selection
-
-| Key | Action | Description |
-|-----|--------|-------------|
-| `Enter` | select | Select/confirm current item |
-| `Space` | toggle | Toggle selection (multi-select) |
-| `a` | select-all | Select all items |
-| `Escape` | clear-selection | Clear all selections |
+| Key | Action |
+|-----|--------|
+| `1`–`8` | Switch tabs: Airfoils · Analysis · Design · VSP · CFD · Vault · Chat · Git |
+| `Tab` / `Shift+Tab` | Cycle tabs forward / back |
+| `h` / `l` | Focus the left / right panel |
+| `Enter` / `Esc` | Engage (select) a panel / disengage |
+| `?` | Help overlay |
+| `Shift+L` | Learn reader (aerospace theory + tool manuals) |
+| `Ctrl+s` | Settings overlay |
+| `:` or `Ctrl+p` | Command mode (the palette) |
+| `Ctrl+F` | Global fuzzy finder (airfoils + tabs) |
+| `q` / `Ctrl+c` | Quit |
 
 ---
 
-## Tab-Specific Keybindings
+## Navigation (vim-style)
 
-### Airfoils Tab (1)
-
-| Key | Action | Description |
-|-----|--------|-------------|
-| `Enter` | select-airfoil | Select highlighted airfoil |
-| `a` | analyze | Quick analyze at default conditions |
-| `p` | polar | Generate polar for selected |
-| `c` | compare | Compare selected airfoils |
-| `v` | view | Open in 3D viewer |
-| `e` | export | Export airfoil coordinates |
-| `d` | delete | Delete from library |
-| `n` | new-naca | Generate new NACA airfoil |
-| `i` | import | Import airfoil file |
-| `/` | filter | Filter airfoil list |
-
-### Analysis Tab (2)
-
-| Key | Action | Description |
-|-----|--------|-------------|
-| `Enter` | view-details | View detailed results |
-| `r` | rerun | Re-run analysis |
-| `p` | plot | Generate plot |
-| `e` | export | Export results |
-| `d` | delete | Delete result |
-| `c` | compare | Compare results |
-| `x` | validate | Cross-validate with XFOIL |
-
-### Design Tab (3)
-
-| Key | Action | Description |
-|-----|--------|-------------|
-| `f` | flap | Deflect flap |
-| `t` | te-gap | Modify TE gap |
-| `s` | scale | Scale airfoil |
-| `r` | repanel | Repanel with new distribution |
-| `u` | undo | Undo last modification |
-| `Ctrl+z` | undo | Undo last modification |
-| `Ctrl+Shift+z` | redo | Redo modification |
-| `o` | optimize | Open optimization dialog |
-
-### 3D/VSP Tab (4)
-
-| Key | Action | Description |
-|-----|--------|-------------|
-| `Enter` | select-geom | Select geometry |
-| `n` | new-geom | Add new geometry |
-| `d` | delete-geom | Delete selected geometry |
-| `e` | edit-params | Edit parameters |
-| `a` | analyze | Run VSPAero |
-| `m` | mass-props | Compute mass properties |
-| `v` | view-3d | Open 3D viewer |
-| `x` | export | Export geometry |
-
-### AI Chat Tab (5)
-
-| Key | Action | Description |
-|-----|--------|-------------|
-| `Enter` | send | Send message |
-| `Shift+Enter` | newline | Insert newline |
-| `↑` | history-prev | Previous message in history |
-| `↓` | history-next | Next message in history |
-| `Ctrl+l` | clear | Clear chat history |
-| `Ctrl+c` | cancel | Cancel current request |
+| Key | Action |
+|-----|--------|
+| `j` / `↓` | Move down |
+| `k` / `↑` | Move up |
+| `g` | Jump to top |
+| `G` | Jump to bottom |
+| `/` | Search / filter the focused list |
+| `Enter` | Select the highlighted item |
 
 ---
 
-## Input Mode Keybindings
+## Analysis
 
-When in text input fields:
+| Key | Action |
+|-----|--------|
+| `a` | Quick analyze |
+| `p` | Generate polar (in-TUI plots) |
+| `v` | Airfoils tab: cycle the preview display mode. Analysis tab (browser engaged): toggle viscous |
+| `n` | Analysis tab, browser engaged: select the **NeuralFoil** engine |
+| `x` | Analysis tab, browser engaged: select the **XFOIL** engine |
 
-| Key | Action | Description |
-|-----|--------|-------------|
-| `Enter` | submit | Submit input |
-| `Escape` | cancel | Cancel input |
-| `Ctrl+a` | select-all | Select all text |
-| `Ctrl+c` | copy | Copy selected |
-| `Ctrl+v` | paste | Paste from clipboard |
-| `Ctrl+x` | cut | Cut selected |
-| `Ctrl+z` | undo | Undo |
-| `Ctrl+w` | delete-word | Delete word before cursor |
-| `Ctrl+u` | delete-line | Delete entire line |
-| `Ctrl+k` | delete-to-end | Delete to end of line |
-| `Home` or `Ctrl+a` | go-start | Go to start of line |
-| `End` or `Ctrl+e` | go-end | Go to end of line |
-| `←` | move-left | Move cursor left |
-| `→` | move-right | Move cursor right |
-| `Ctrl+←` | word-left | Move cursor word left |
-| `Ctrl+→` | word-right | Move cursor word right |
+## XFOIL graphics & data
 
----
+| Key | Action |
+|-----|--------|
+| `Shift+O` | Geometry window |
+| `Shift+C` | Cp distribution window |
+| `Shift+P` | Polar-plots window |
+| `Shift+B` | Fetch & display boundary-layer data (drives the BL panel) |
+| `c` | Fetch Cp distribution |
+| `g` | Fullscreen graphics preview (Kitty/Sixel) |
 
-## Search Mode
+## Figure Studio (`Shift+F` on Airfoils/Analysis, or `:figures`)
 
-When search is active (`/`):
+Style the four headline polar figures and watch the 2×2 board update live.
+`j/k` pick a field, `h/l` adjust, `Enter` opens an inline editor for text fields,
+`e` exports PNG + a matplotlib script, `r` resets, `Esc` closes.
 
-| Key | Action | Description |
-|-----|--------|-------------|
-| `Enter` | confirm-search | Confirm and jump to result |
-| `Escape` | cancel-search | Cancel search |
-| `Ctrl+n` or `↓` | next-result | Jump to next result |
-| `Ctrl+p` or `↑` | prev-result | Jump to previous result |
-| `Tab` | autocomplete | Autocomplete search term |
+## Point-distribution editor (`Shift+D` or `:points`)
+
+Place points per region with the airfoil drawn. `m` toggles the axis (α sweep ⇄
+x/c chord), `S`/`L` save/load a per-axis preset, `j/k` pick an interval, `h/l`
+adjust its point count.
 
 ---
 
-## Command Bar
+## Design tab (GDES-like)
 
-When command bar is active (`:`):
+Sliders adjust geometry; in modify mode:
 
-| Key | Action | Description |
-|-----|--------|-------------|
-| `Enter` | execute | Execute command |
-| `Escape` | cancel | Close command bar |
-| `Tab` | autocomplete | Autocomplete command/argument |
-| `↑` | history-prev | Previous command in history |
-| `↓` | history-next | Next command in history |
-| `Ctrl+w` | delete-word | Delete word |
-| `Ctrl+u` | clear-line | Clear entire line |
+| Key | Action |
+|-----|--------|
+| `a` | Analyze in place — baseline vs modified at α=5° (L/D before → after) |
+| `A` | Open the modified airfoil in the Analysis tab |
+| `S` | Save a snapshot (geometry + analysis), git-versioned |
+| `V` | **Design History** overlay (carousel / tree / detail) |
+| `Shift+C` | **Design Compare** — pick A/B on the timeline, outlines overlaid |
+
+### Design History overlay (`V`)
+
+| Key | Action |
+|-----|--------|
+| `h` / `l` | Move through cards (carousel) |
+| `t` | Toggle the genealogy **tree** view |
+| `j` / `k` | Walk the tree / list |
+| `Enter` | Detail view; again → restore that state as the working state |
+| `f` | Toggle showing all families vs the current airfoil's family |
+| `r` | Quick-restore the selected state |
+| `c` | Open Design Compare seeded on the selection |
+| `g` / `G` | Jump to ends |
+| `d` | Delete (two-press, git-recoverable) |
+
+### Design Compare (`Shift+C`)
+
+| Key | Action |
+|-----|--------|
+| `h` / `l` | Move the active timeline marker |
+| `Tab` | Flip which of A/B the marker controls |
+| `s` | Swap A ↔ B |
+| `Enter` | Restore B as the working state |
+
+### Inverse design (MDES / QDES)
+
+| Key | Action |
+|-----|--------|
+| `m` | Toggle MDES (full-inverse) / QDES (mixed-inverse) |
+| `j` / `k` | Adjust design alpha |
+| `h` / `l` | Adjust Cp scale |
+| `Shift+h` / `Shift+l` | Adjust Cp shift |
+| `f` | Fetch baseline Cp |
+| `Enter` | Run inverse design |
 
 ---
 
-## Help Overlay
+## CFD tab (OpenFOAM)
 
-When help is shown (`?`):
+| Key | Action |
+|-----|--------|
+| `r` | Run one point (streams the solver log, returns Cl/Cd/Cm + y⁺) |
+| `p` | Alpha-sweep polar (overlays on the Analysis-tab plots) |
+| `f` | Cycle the field view: none → surface → volume → none |
+| `Shift+F` | Cycle the coloured scalar (p, U, Ma, T, k, …) |
+| `g` | Toggle vector glyphs over the flow view |
+| `s` | Toggle streamlines over the flow view |
+| `v` | Open the case in ParaView |
+| `Enter` | Engage a panel; on the browser `j/k` picks a condition, `h/l` adjusts it |
 
-| Key | Action | Description |
-|-----|--------|-------------|
-| `j` or `↓` | scroll-down | Scroll down |
-| `k` or `↑` | scroll-up | Scroll up |
-| `/` | search-help | Search help topics |
-| `Tab` | next-topic | Jump to next topic |
-| `Shift+Tab` | prev-topic | Jump to previous topic |
-| `q` or `Escape` | close-help | Close help |
+## VSP tab — Structures (FEA) view (browser shortcut `f`)
+
+| Key | Action |
+|-----|--------|
+| `n` | Add a structure on the session wing |
+| `b` / `p` | Add a rib / spar |
+| `h` / `l` | Move the selected part along span / chord |
+| `x` | Delete the selected part |
+| `m` | Mesh → render the FEM mesh |
+| `s` | Solve (CalculiX) → von Mises + tip deflection + safety factor |
+| `w` | Aero-structural wizard (size for weight × n; PASS/FAIL) |
+| `c` / `v` | Cycle material / lift distribution |
+| `[` `]` · `,` `.` | Weight ∓10 kg · load factor ∓0.5 g |
+| `-` `=` · `0` · `G` | Zoom out/in · reset view · toggle grid + axes |
+| `t` / `d` | Cycle field (von Mises ↔ displacement) / toggle deformed shape |
+| `e` / `H` | Export render + results / run-history overlay |
+| `o` | Wizard Settings overlay |
+| `i` | Plain-language explainer |
 
 ---
 
-## Customization
+## Settings overlay (`Ctrl+s`)
 
-### Config File Location
+| Key | Action |
+|-----|--------|
+| `Tab` | Switch sections |
+| `j` / `k` | Adjust the selected value |
+| `h` / `l` | Switch fields (e.g. alpha min ↔ max) |
+| `Enter` | Apply |
+
+## Command mode (`:` / `Ctrl+p`)
+
+Vim-style command mode. `Enter` executes, `Esc` closes, `Tab` autocompletes,
+`↑`/`↓` walk command history. See **[commands.md](commands.md)** for the full
+command list.
+
+---
+
+## Quick reference
 
 ```
-~/.config/aerotui/keybindings.json
-```
-
-### Config Format
-
-```json
-{
-  "keybindings": {
-    "global": {
-      "quit": "q",
-      "help": "?",
-      "search": "/"
-    },
-    "list": {
-      "move-down": ["j", "down"],
-      "move-up": ["k", "up"],
-      "select": "return"
-    },
-    "custom": {
-      "my-action": {
-        "key": "Ctrl+Shift+a",
-        "command": ":analyze --Re 1e6"
-      }
-    }
-  }
-}
-```
-
-### Key Notation
-
-| Notation | Meaning |
-|----------|---------|
-| `a` | Letter a |
-| `A` or `Shift+a` | Shift + a |
-| `Ctrl+a` | Control + a |
-| `Alt+a` | Alt + a |
-| `Ctrl+Shift+a` | Control + Shift + a |
-| `return` | Enter key |
-| `escape` | Escape key |
-| `space` | Space bar |
-| `tab` | Tab key |
-| `backspace` | Backspace |
-| `delete` | Delete |
-| `up`, `down`, `left`, `right` | Arrow keys |
-| `home`, `end` | Home/End keys |
-| `pageup`, `pagedown` | Page Up/Down |
-| `f1` - `f12` | Function keys |
-
----
-
-## Quick Reference Card
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                    AeroTUI Quick Reference                      │
-├─────────────────────────────────────────────────────────────────┤
-│  Navigation                  │  Actions                        │
-│  ───────────                 │  ───────                        │
-│  j/k    Up/Down             │  a       Analyze                │
-│  h/l    Left/Right panel    │  p       Generate polar         │
-│  g g    Go to top           │  c       Compare                │
-│  G      Go to bottom        │  e       Export                 │
-│  /      Search              │  v       View/Visualize         │
-│  :      Command bar         │  d       Delete                 │
-│                              │                                  │
-│  Tabs                        │  System                         │
-│  ────                        │  ──────                         │
-│  1-5    Switch tabs         │  ?       Help                   │
-│  Tab    Cycle panels        │  \       Toggle sidebar         │
-│  Esc    Cancel/Close        │  q       Quit                   │
-└─────────────────────────────────────────────────────────────────┘
+ Navigation          Analysis            Tabs / system
+ ──────────          ────────            ─────────────
+ j/k  up/down        a   quick analyze   1-8  switch tabs
+ h/l  focus panel    p   polar           Tab  cycle tabs
+ g/G  top/bottom     n/x neuralfoil/     ?    help
+ /    search             xfoil           :    command mode
+ Enter select        v   preview mode    Ctrl+s settings
+ Esc  disengage      Shift+B  BL data    Ctrl+F global find
+                     Shift+F  figures    q    quit
 ```
