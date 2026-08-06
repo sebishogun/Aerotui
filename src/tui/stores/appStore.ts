@@ -249,6 +249,8 @@ const initialState: AppState = {
 	designRestoreRequest: null,
 	guideOpen: false,
 	learnOpen: false,
+	/** Module to jump to when the Learn reader opens (`:learn <module>`). */
+	learnInitialModule: null as string | null,
 	settingsOpen: false,
 	exportOpen: false,
 	pparOpen: false,
@@ -763,15 +765,21 @@ export function closeGuide(): void {
 	setState("guideOpen", false);
 }
 
-export function openLearn(): void {
+export function openLearn(moduleId?: string): void {
+	// `:learn <module>` jumps the reader straight to that module (Shift+L opens
+	// the last-read position instead).
+	if (moduleId) setState("learnInitialModule", moduleId);
 	setState("learnOpen", true);
+}
+
+/** The Learn reader consumes the one-shot `:learn <module>` jump after landing. */
+export function consumeLearnJump(): void {
+	setState("learnInitialModule", null);
 }
 
 export function closeLearn(): void {
 	setState("learnOpen", false);
-}
-
-export function setLoading(loading: boolean): void {
+}export function setLoading(loading: boolean): void {
 	if (loading) setState("loadingStartedAt", Date.now());
 	setState("loading", loading);
 }

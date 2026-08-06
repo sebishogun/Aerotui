@@ -1569,7 +1569,15 @@ export function App() {
 
 			// Tutorial selector
 			case "t":
-				if (!key.ctrl && !key.shift) {
+				// On the Analysis tab with the main panel engaged, `t` is the polar
+				// points toggle (toggleShowAllPoints) — don't ALSO open the tutorial
+				// list (both handlers used to fire on the same key). Esc/back out of
+				// the panel, or use `:help` on other tabs, to reach the tutorials.
+				if (
+					!key.ctrl &&
+					!key.shift &&
+					!(state.activeTab === "analysis" && isPanelEngaged("main"))
+				) {
 					openTutorialList();
 				}
 				break;

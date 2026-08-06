@@ -92,6 +92,7 @@ export const firstAnalysis: Tutorial = {
 			title: "Run Analysis",
 			instruction: "Press 'a' to run a quick single-point analysis at the default conditions (Re=1M, alpha=5deg).",
 			hints: ["Results will appear in the Results panel"],
+			learn: "steady-flight",
 			trigger: { type: "key", key: "a" },
 		},
 		{
@@ -100,6 +101,7 @@ export const firstAnalysis: Tutorial = {
 			instruction: "The results show CL (lift), CD (drag), CM (moment), and L/D (efficiency). Higher L/D means better aerodynamic efficiency.",
 			hints: ["CL ~0.8-1.0 is typical for this airfoil at 5deg"],
 			targetPanel: "results",
+			learn: "how-wings-lift",
 			trigger: { type: "manual" },
 		},
 		{
@@ -148,6 +150,7 @@ export const understandingPolars: Tutorial = {
 			instruction: "The polar table shows alpha, CL, CD, L/D, and CM for each angle. Look for CL_max (maximum lift) and L/D_max (best efficiency).",
 			hints: ["CL_max occurs just before stall"],
 			targetPanel: "main",
+			learn: "boundary-layer",
 			trigger: { type: "manual" },
 		},
 		{
@@ -155,6 +158,7 @@ export const understandingPolars: Tutorial = {
 			title: "Key Characteristics",
 			instruction: "Below the table you'll see: CL_max (stall limit), (L/D)_max (cruise efficiency), alpha_0 (zero-lift angle), and CD_min.",
 			hints: ["Higher L/D_max = more efficient airfoil"],
+			learn: "steady-flight",
 			trigger: { type: "manual" },
 		},
 		{
@@ -204,6 +208,7 @@ export const designBasics: Tutorial = {
 			title: "Adjusting Camber",
 			instruction: "Select 'TFAC camber'. More camber = more lift at low angles, but also more drag.",
 			hints: ["Gliders often use high-camber airfoils"],
+			learn: "how-wings-lift",
 			trigger: { type: "manual" },
 		},
 		{

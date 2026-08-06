@@ -304,6 +304,32 @@ export function getAvailableTutorials(): Tutorial[] {
 }
 
 /**
+ * Course-map view: EVERY tutorial with its lock state, so the selector can show
+ * the recommended path (locked entries greyed with their missing prerequisite
+ * named) instead of hiding them. Also exposes the completion state.
+ */
+export function getTutorialsWithAvailability(): Array<{
+	tutorial: Tutorial;
+	completed: boolean;
+	/** Names of prerequisites not yet completed (empty = unlocked). */
+	missingPrereqs: string[];
+}> {
+	return ALL_TUTORIALS.map((tutorial) => {
+		const missing =
+			tutorial.prerequisites?.filter(
+				(prereq) => !tutorialState.completedTutorials.includes(prereq),
+			) ?? [];
+		return {
+			tutorial,
+			completed: tutorialState.completedTutorials.includes(tutorial.id),
+			missingPrereqs: missing.map(
+				(id) => ALL_TUTORIALS.find((t) => t.id === id)?.name ?? id,
+			),
+		};
+	});
+}
+
+/**
  * Check if a tutorial is completed
  */
 export function isTutorialCompleted(tutorialId: string): boolean {

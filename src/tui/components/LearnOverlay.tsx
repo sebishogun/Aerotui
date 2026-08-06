@@ -31,7 +31,7 @@ import { DIAGRAMS } from "../../visualization/learn-diagrams";
 import { decodeAsset, scaleImage } from "../../learn/image-asset";
 import type { DecodedImage } from "../../visualization/png-decoder";
 import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
-import { closeLearn, displayState, setStatusMessage, state } from "../stores/appStore";
+import { closeLearn, consumeLearnJump, displayState, setStatusMessage, state } from "../stores/appStore";
 import { KittyPlotImage } from "./KittyPlotImage";
 import { BlockView, formatSource } from "./learn/BlockView";
 import { fitCentered } from "../../visualization/fit-centered";
@@ -116,8 +116,14 @@ export function LearnOverlay() {
 			setProgressLoaded(true);
 			void loadProgress().then((p) => {
 				setProgress(p);
-				// Resume where the reader last was (cross-session).
-				if (p.lastModuleId && p.lastSectionId) {
+				// `:learn <module>` jumps to that module; otherwise resume where the
+				// reader last was (cross-session).
+				const jump = state.learnInitialModule;
+				if (jump) {
+					const idx = FLAT.findIndex((e) => e.module.id === jump);
+					if (idx >= 0) setCursor(idx);
+					consumeLearnJump(); // consume the one-shot jump
+				} else if (p.lastModuleId && p.lastSectionId) {
 					const idx = FLAT.findIndex(
 						(e) => e.module.id === p.lastModuleId && e.section.id === p.lastSectionId,
 					);

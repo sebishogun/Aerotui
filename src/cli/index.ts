@@ -147,6 +147,8 @@ const { values, positionals } = parseArgs({
 			type: "boolean",
 			default: false,
 		},
+		// Learn command option (section slice for `learn read`)
+		section: { type: "string" },
 		// Render command options
 		width: {
 			type: "string",
@@ -1497,11 +1499,102 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 	const { handleCompletion } = await import("./completions/index");
 	await handleCompletion(positionals[1], values.shell);
 } else if (command === "learn") {
-	// `aerotui learn notes [-o notes.md]` — export the reader's personal notes
-	// (~/.aerotui/learn-notes.json) as a Markdown study sheet.
+	// The Learn course — theory + tool manuals. The reader lives in the TUI
+	// (Shift+L / `:learn`); the CLI exposes the same curriculum headlessly:
+	//   learn list                     — the course index (module table)
+	//   learn read <module> [--section <id>]  — one module as Markdown
+	//   learn search <query>           — full-text search of the course
+	//   learn notes [-o notes.md]      — export the reader's personal notes
 	const sub = positionals[1];
-	if (sub === "notes") {
-		const { COURSE } = await import("../learn/content");
+	const { COURSE } = await import("../learn/content");
+	if (sub === "list") {
+		const { courseIndexToMarkdown } = await import("../learn/to-markdown");
+		const md = courseIndexToMarkdown(COURSE);
+		if (values.output) {
+			await Bun.write(values.output, md);
+			console.log(`Course index written to ${values.output}`);
+		} else {
+			console.log(md);
+		}
+	} else if (sub === "read") {
+		const moduleId = positionals[2];
+		const module = COURSE.modules.find((m) => m.id === moduleId);
+		if (!moduleId || !module) {
+			console.error(
+				`Unknown module "${moduleId ?? ""}". Modules: ${COURSE.modules.map((m) => m.id).join(", ")}`,
+			);
+			process.exit(1);
+		}
+		const { moduleToMarkdown } = await import("../learn/to-markdown");
+		// Plain-text links: asset/diagram hrefs are resolved to their repo paths
+		// (the generated docs use relative hrefs; headless readers get the source path).
+		const links = {
+			assetHref: (asset: string) => `src/learn/assets/${asset}`,
+			diagramHref: (diagramId: string) =>
+				`src/learn/assets/diagrams/${diagramId}.png`,
+		};
+		const md = moduleToMarkdown(module, COURSE, links);
+		if (values["section"]) {
+			// Resolve the section by its ID, then slice the rendered markdown
+			// between "## <title>" headers.
+			const targetId = values["section"];
+			const section = module.sections.find((s) => s.id === targetId);
+			if (!section) {
+				console.error(
+					`Section "${targetId}" not found in ${module.id}. Sections: ${module.sections.map((s) => s.id).join(", ")}`,
+				);
+				process.exit(1);
+			}
+			const lines = md.split("\n");
+			let start = -1;
+			for (let i = 0; i < lines.length; i++) {
+				if (lines[i].startsWith("## ") && lines[i].slice(3).trim() === section.title) {
+					start = i;
+					break;
+				}
+			}
+			if (start < 0) {
+				console.error(`Section "${targetId}" rendered without a heading — content bug`);
+				process.exit(1);
+			}
+			let end = lines.length;
+			for (let i = start + 1; i < lines.length; i++) {
+				if (lines[i].startsWith("## ")) {
+					end = i;
+					break;
+				}
+			}
+			if (values.output) {
+				await Bun.write(values.output, lines.slice(start, end).join("\n"));
+				console.log(`Section written to ${values.output}`);
+			} else {
+				console.log(lines.slice(start, end).join("\n"));
+			}
+		} else if (values.output) {
+			await Bun.write(values.output, md);
+			console.log(`Module written to ${values.output}`);
+		} else {
+			console.log(md);
+		}
+	} else if (sub === "search") {
+		const query = positionals[2];
+		if (!query) {
+			console.error("Usage: aerotui learn search <query> [--limit N]");
+			process.exit(1);
+		}
+		const { searchCourse } = await import("../learn/search");
+		const limit = Math.min(50, Math.max(1, parseNumber(values.limit, 15)));
+		const hits = searchCourse(COURSE, query, limit);
+		if (hits.length === 0) {
+			console.log(`No matches for "${query}" in the course.`);
+		} else {
+			console.log(`${hits.length} match${hits.length === 1 ? "" : "es"} for "${query}":\n`);
+			for (const h of hits) {
+				console.log(`  ${h.moduleId}/${h.sectionId}: ${h.sectionTitle}`);
+				console.log(`    ${h.snippet}`);
+			}
+		}
+	} else if (sub === "notes") {
 		const { loadNotes } = await import("../learn/notes");
 		const { notesToMarkdown } = await import("../learn/notes-export");
 		const md = notesToMarkdown(COURSE, await loadNotes());
@@ -1512,7 +1605,9 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 			console.log(md);
 		}
 	} else {
-		console.error("Usage: aerotui learn notes [-o notes.md]");
+		console.error(
+			"Usage: aerotui learn <list | read <module> | search <query> | notes> [-o file.md] [--section <id>]",
+		);
 		process.exit(1);
 	}
 } else if (command === "doctor") {

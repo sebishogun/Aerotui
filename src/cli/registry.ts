@@ -28,9 +28,15 @@ export const CLI_COMMANDS: CliCommand[] = [
 	},
 	{
 		name: "learn",
-		display: "learn notes",
-		summary: "Export your Learn-reader notes as Markdown",
-		usage: ["aerotui learn notes [-o notes.md]"],
+		display: "learn <list|read|search|notes>",
+		summary: "The Learn course headlessly: list · read a module · search · export notes",
+		usage: [
+			"aerotui learn list",
+			"aerotui learn read how-wings-lift --section lift-curve",
+			"aerotui learn read boundary-layer -o bl.md",
+			"aerotui learn search reynolds",
+			"aerotui learn notes [-o notes.md]",
+		],
 	},
 	{
 		name: "analyze",

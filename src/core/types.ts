@@ -627,6 +627,8 @@ export interface AppState {
 	guideOpen: boolean;
 	/** Learn (theory + tool manuals reader) overlay open */
 	learnOpen: boolean;
+	/** Module to jump to when the Learn reader opens (`:learn <module>`). */
+	learnInitialModule: string | null;
 	/** Settings panel open */
 	settingsOpen: boolean;
 	/** Export dialog open */

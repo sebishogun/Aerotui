@@ -28,6 +28,9 @@ export interface TutorialStep {
 	targetPanel?: PanelId;
 	/** Target tab (auto-switch if needed) */
 	targetTab?: TabId;
+	/** Learn-course module for the theory behind this step (shown as a
+	 *  "theory: :learn <module>" hint — the reader opens at its first section). */
+	learn?: string;
 	/** How to trigger completion */
 	trigger: TutorialTrigger;
 	/** Optional delay before showing (ms) */

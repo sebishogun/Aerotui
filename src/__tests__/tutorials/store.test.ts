@@ -26,6 +26,7 @@ import {
 	getProgress,
 	isTutorialActive,
 	getAvailableTutorials,
+	getTutorialsWithAvailability,
 	isTutorialCompleted,
 } from "../../tutorials/store";
 import type { TutorialTrigger } from "../../tutorials/types";
@@ -158,6 +159,27 @@ describe("tutorial state machine", () => {
 	test("getAvailableTutorials always includes the no-prerequisite welcome tour", () => {
 		const ids = getAvailableTutorials().map((t) => t.id);
 		expect(ids).toContain("welcome");
+	});
+
+	test("getTutorialsWithAvailability shows the full course map with lock state", () => {
+		exitTutorial();
+		const all = getTutorialsWithAvailability();
+		// Every tutorial appears (locked or not) — the course map is not filtered.
+		expect(all.length).toBeGreaterThanOrEqual(7);
+		// Welcome never has prerequisites; first-analysis is locked exactly when
+		// welcome is not yet completed (order-independent — a sibling test may
+		// already have completed it).
+		const welcome = all.find((e) => e.tutorial.id === "welcome")!;
+		const first = all.find((e) => e.tutorial.id === "first-analysis")!;
+		expect(welcome.missingPrereqs).toEqual([]);
+		expect(first.missingPrereqs.length === 0).toBe(welcome.completed);
+
+		// Completing the prerequisite always unlocks the dependent in the map too.
+		startTutorial("welcome");
+		completeTutorial();
+		const after = getTutorialsWithAvailability();
+		expect(after.find((e) => e.tutorial.id === "welcome")!.completed).toBe(true);
+		expect(after.find((e) => e.tutorial.id === "first-analysis")!.missingPrereqs).toEqual([]);
 	});
 });
 

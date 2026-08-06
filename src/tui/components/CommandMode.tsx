@@ -1081,12 +1081,28 @@ const COMMANDS: CommandDef[] = [
 		name: "learn",
 		aliases: ["theory", "manual", "docs", "curriculum"],
 		description: "Open the Learn reader — aerospace theory + tool manuals (also Shift+L)",
-		usage: ":learn",
+		usage: ":learn [module-id]  (e.g. :learn how-wings-lift, :learn boundary-layer)",
+		category: "app",
+		hasArgs: true,
+		argHint: "module id (optional — see :learnmodules)",
+		action: async (args, close) => {
+			close();
+			const { openLearn } = await import("../stores/appStore");
+			openLearn(args[0]?.trim() || undefined);
+		},
+	},
+	{
+		name: "learnmodules",
+		aliases: ["lmodules", "curriculum"],
+		description: "List the Learn course modules (ids for :learn <id>)",
+		usage: ":learnmodules",
 		category: "app",
 		action: async (_, close) => {
 			close();
-			const { openLearn } = await import("../stores/appStore");
-			openLearn();
+			const { COURSE } = await import("../../learn/content");
+			setStatusMessage(
+				`Learn modules: ${COURSE.modules.map((m) => m.id).join(", ")}`,
+			);
 		},
 	},
 

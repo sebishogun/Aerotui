@@ -8,9 +8,9 @@ import { useKeyboard } from "@opentui/solid";
 import { For, Show, createMemo, createSignal } from "solid-js";
 import {
 	exitTutorial,
-	getAvailableTutorials,
 	getCurrentStep,
 	getProgress,
+	getTutorialsWithAvailability,
 	getTutorialState,
 	nextStep,
 	prevStep,
@@ -81,7 +81,7 @@ export function TutorialOverlay() {
 				bottom={2}
 				left={2}
 				right={2}
-				height={14}
+				height={16}
 				border
 				borderColor="#00aaff"
 				backgroundColor={BG}
@@ -109,7 +109,9 @@ export function TutorialOverlay() {
 								{stepTitle()}
 							</text>
 						</box>
-						<box height={2} width="100%" backgroundColor={BG}>
+						{/* Instruction: three rows so longer steps (CFD field view, VSP intro)
+						    wrap instead of clipping at the old fixed 2 rows. */}
+						<box height={3} width="100%" backgroundColor={BG}>
 							<text fg="#cccccc" bg={BG}>{stepInstruction()}</text>
 						</box>
 
@@ -123,6 +125,15 @@ export function TutorialOverlay() {
 										</box>
 									)}
 								</For>
+							</box>
+						</Show>
+
+						{/* Theory link — the Learn course module behind this step (opens via :learn) */}
+						<Show when={currentStep()?.learn}>
+							<box height={1} width="100%" backgroundColor={BG} marginTop={1}>
+								<text fg="#00d0ff" bg={BG}>
+									{`theory → :learn ${currentStep()!.learn}  (Shift+L)`}
+								</text>
 							</box>
 						</Show>
 					</box>
@@ -147,7 +158,13 @@ export function TutorialList(props: {
 	onClose: () => void;
 }) {
 	const [selectedIndex, setSelectedIndex] = createSignal(0);
-	const availableTutorials = createMemo(() => getAvailableTutorials());
+	// Course map: ALL tutorials with lock state — locked ones render greyed with
+	// their missing prerequisite, so the path (Welcome → First Analysis → …) is
+	// visible instead of hidden.
+	const entries = createMemo(() => getTutorialsWithAvailability());
+	const selectableCount = createMemo(
+		() => entries().filter((e) => e.missingPrereqs.length === 0).length,
+	);
 
 	useKeyboard((key) => {
 		// Block when any OTHER overlay is open. Registry-derived, but NOT
@@ -156,21 +173,30 @@ export function TutorialList(props: {
 		if (anyBlockingOverlayOpen() || state.globalSearchOpen || state.modelPaletteOpen)
 			return;
 
-		const tutorials = availableTutorials();
+		const list = entries();
 		switch (key.name) {
 			case "j":
-			case "down":
-				setSelectedIndex((i) => Math.min(i + 1, tutorials.length - 1));
+			case "down": {
+				// Step over locked entries so the highlight never rests on one.
+				let next = Math.min(selectedIndex() + 1, list.length - 1);
+				while (next < list.length - 1 && list[next].missingPrereqs.length > 0) next++;
+				setSelectedIndex(next);
 				break;
+			}
 			case "k":
-			case "up":
-				setSelectedIndex((i) => Math.max(i - 1, 0));
+			case "up": {
+				let prev = Math.max(selectedIndex() - 1, 0);
+				while (prev > 0 && list[prev].missingPrereqs.length > 0) prev--;
+				setSelectedIndex(prev);
 				break;
-			case "return":
-				if (tutorials.length > 0) {
-					props.onSelect(tutorials[selectedIndex()].id);
+			}
+			case "return": {
+				const entry = list[selectedIndex()];
+				if (entry && entry.missingPrereqs.length === 0) {
+					props.onSelect(entry.tutorial.id);
 				}
 				break;
+			}
 			case "escape":
 			case "q":
 				props.onClose();
@@ -184,10 +210,10 @@ export function TutorialList(props: {
 	return (
 		<box
 			position="absolute"
-			top={5}
+			top={4}
 			left={10}
 			right={10}
-			bottom={5}
+			bottom={4}
 			border
 			borderColor="#00aaff"
 			backgroundColor={BG}
@@ -201,14 +227,15 @@ export function TutorialList(props: {
 				</text>
 			</box>
 			<box height={1} width="100%" backgroundColor={BG}>
-				<text fg="#888888" bg={BG}>Select a tutorial to begin</text>
+				<text fg="#888888" bg={BG}>Select a tutorial to begin — follow the path, greyed ones unlock</text>
 			</box>
 			<box height={1} backgroundColor={BG} />
 
-			<For each={getAvailableTutorials()}>
-				{(tutorial, index) => {
+			<For each={entries()}>
+				{(entry, index) => {
 					const isSelected = () => index() === selectedIndex();
-					const bgColor = () => isSelected() ? BG_SELECTED : BG;
+					const locked = entry.missingPrereqs.length > 0;
+					const bgColor = () => (isSelected() ? BG_SELECTED : BG);
 					return (
 						<box
 							backgroundColor={bgColor()}
@@ -217,12 +244,27 @@ export function TutorialList(props: {
 							width="100%"
 						>
 							<box height={1} width="100%" backgroundColor={bgColor()}>
-								<text fg={isSelected() ? "#00ff88" : "#ffffff"} bg={bgColor()}>
-									{`${tutorial.name} (${tutorial.duration})`}
+								<text
+									fg={
+										locked
+											? "#555555"
+											: entry.completed
+												? "#00ff88"
+												: isSelected()
+													? "#00ff88"
+													: "#ffffff"
+									}
+									bg={bgColor()}
+								>
+									{`${locked ? "🔒 " : entry.completed ? "✓ " : "  "}${entry.tutorial.name} (${entry.tutorial.duration})`}
 								</text>
 							</box>
 							<box height={1} width="100%" backgroundColor={bgColor()}>
-								<text fg="#666666" bg={bgColor()}>{tutorial.description}</text>
+								<text fg={locked ? "#444444" : "#666666"} bg={bgColor()}>
+									{locked
+										? `requires: ${entry.missingPrereqs.join(", ")}`
+										: entry.tutorial.description}
+								</text>
 							</box>
 						</box>
 					);
@@ -231,7 +273,9 @@ export function TutorialList(props: {
 
 			<box flexGrow={1} backgroundColor={BG} />
 			<box height={1} width="100%" backgroundColor={BG}>
-				<text fg="#555555" bg={BG}>[Enter] Start | [Esc] Close</text>
+				<text fg="#555555" bg={BG}>
+					{`[Enter] Start | [Esc] Close  ·  ${selectableCount()}/${entries().length} unlocked`}
+				</text>
 			</box>
 		</box>
 	);
