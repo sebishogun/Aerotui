@@ -1379,6 +1379,12 @@ export function App() {
 
 	// Global keyboard handler
 	useKeyboard((key) => {
+		// The git tab's native diff view is modal: q must CLOSE the diff (the tab
+		// handles it), and t/v/e must not open overlays / cycle the display over
+		// it. Without this, `q` while viewing a diff QUIT the whole app.
+		if (state.gitDiffOpen && (key.name === "q" || key.name === "t" || key.name === "v" || key.name === "e")) {
+			return;
+		}
 		// Handle escape to close overlays
 		if (key.name === "escape") {
 			if (state.tutorialListOpen) {

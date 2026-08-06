@@ -148,6 +148,8 @@ export class ClaudeCodeProvider implements AICliProvider {
 			let fullResponse = "";
 			let buffer = "";
 			let currentStage: AICliStage = "thinking";
+			// Tool calls reported so far this run — dedupes the per-chunk re-extract.
+			const reportedToolCalls = new Set<string>();
 
 			// Stage detection patterns
 			const stagePatterns = {
@@ -180,19 +182,28 @@ export class ClaudeCodeProvider implements AICliProvider {
 				// Emit tokens as they come
 				callbacks.onToken?.(text);
 
-				// Check for tool calls in the output
+				// Check for tool calls in the output — fire each call ONCE. The old
+				// code re-extracted the ENTIRE accumulated buffer on every chunk, so
+				// the same tool call re-surfaced N times as the stream progressed,
+				// repeatedly overwriting the status bar.
 				const toolCalls = this.extractToolCalls(buffer);
 				for (const toolCall of toolCalls) {
-					callbacks.onToolCall?.(toolCall);
+					const key = toolCall.id ?? `${toolCall.name}:${JSON.stringify(toolCall.parameters ?? {})}`;
+					if (!reportedToolCalls.has(key)) {
+						reportedToolCalls.add(key);
+						callbacks.onToolCall?.(toolCall);
+					}
 				}
 			});
 
 			proc.stderr?.on("data", (data: Buffer) => {
 				const text = data.toString();
-				// Only emit content-like output
-				if (!text.startsWith("⠋") && !text.startsWith("⠙") && !text.includes("Thinking")) {
-					callbacks.onToken?.(text);
-				}
+				// stderr is PROGRESS noise (spinner frames, update notices) — never
+				// stream it into the visible chat bubble. The old code passed through
+				// any line that didn't start with two specific spinner glyphs, so
+				// other frames ("›", "·", notices) polluted the bubble AND disagreed
+				// with the stored message (tokens here were never added to
+				// fullResponse).
 			});
 
 			const timeout = options.timeout || 120000;

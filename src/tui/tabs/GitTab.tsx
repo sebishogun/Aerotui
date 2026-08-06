@@ -14,7 +14,7 @@ import { TextAttributes } from "@opentui/core";
 import { useRenderer } from "@opentui/solid";
 import { For, Show, createSignal, onMount } from "solid-js";
 import { type DiffLine, colorizeDiff, getGitDiff } from "../../core/git-diff";
-import { setError, setStatusMessage, state } from "../stores/appStore";
+import { setError, setGitDiffOpen, setStatusMessage, state } from "../stores/appStore";
 import { isTutorialActive } from "../../tutorials/store";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 
@@ -30,6 +30,8 @@ interface GitStatus {
 	staged: string[];
 	modified: string[];
 	untracked: string[];
+	/** Files with unmerged (conflicted) index entries — `UU`, `AA`, `AU`, … */
+	conflicts: string[];
 	hasChanges: boolean;
 }
 
@@ -46,11 +48,22 @@ function getGitStatus(workspacePath: string): GitStatus {
 		staged: [],
 		modified: [],
 		untracked: [],
+		conflicts: [],
 		hasChanges: false,
 	};
 
-	// Check if .git exists
-	if (!existsSync(join(workspacePath, ".git"))) {
+	// A repo is a repo whether we're in a subdirectory or a linked worktree —
+	// `existsSync(cwd/.git)` was false for both, misdiagnosing them as "not a
+	// repo" (and `i` then created a NESTED repo). Ask git instead.
+	try {
+		const inside = spawnSync("git", ["rev-parse", "--is-inside-work-tree"], {
+			cwd: workspacePath,
+		});
+		if (inside.status !== 0 || inside.stdout?.toString().trim() !== "true") {
+			return defaultStatus;
+		}
+	} catch {
+		/* git not installed — ENOENT — distinguishable from "not a repo" below */
 		return defaultStatus;
 	}
 
@@ -71,6 +84,7 @@ function getGitStatus(workspacePath: string): GitStatus {
 		const staged: string[] = [];
 		const modified: string[] = [];
 		const untracked: string[] = [];
+		const conflicts: string[] = [];
 		let ahead = 0;
 		let behind = 0;
 
@@ -110,6 +124,13 @@ function getGitStatus(workspacePath: string): GitStatus {
 			if (status[0] === "?") {
 				untracked.push(file);
 			}
+			// Merge conflicts: `UU` (both modified), `AA`, `AU`, `UA`, `DU`, `UD` —
+			// U is in NONE of the buckets above, so a conflicted file used to fall
+			// through ALL of them and the tab reported "Working tree clean"
+			// mid-conflict (while `d` showed the <<<<<<< markers).
+			if (status[0] === "U" || status[1] === "U") {
+				conflicts.push(file);
+			}
 		}
 
 		return {
@@ -120,8 +141,12 @@ function getGitStatus(workspacePath: string): GitStatus {
 			staged,
 			modified,
 			untracked,
+			conflicts,
 			hasChanges:
-				staged.length > 0 || modified.length > 0 || untracked.length > 0,
+				staged.length > 0 ||
+				modified.length > 0 ||
+				untracked.length > 0 ||
+				conflicts.length > 0,
 		};
 	} catch {
 		/* git commands failed (not a repo, git not installed, etc.) — return default empty status */
@@ -255,16 +280,9 @@ function GitStatusPanel(props: {
 	status: GitStatus;
 	onRefresh: () => void;
 }) {
-	useGuardedKeyboard("base", (key) => {
-
-		// Focused (free-nav), not engaged — consistent with the Airfoils/Vault browsers.
-		if (state.focusedPanel !== "browser" || state.activeTab !== "git") return;
-
-		if (key.name === "r") {
-			props.onRefresh();
-		}
-	});
-
+	// `r` is handled by the tab's main handler (refreshes unconditionally) — a
+	// second handler here fired alongside it whenever the browser was focused,
+	// running the status spawn twice per keypress.
 	return (
 		<box padding={1} flexDirection="column">
 			<text fg="#ff8800" attributes={TextAttributes.BOLD}>
@@ -287,10 +305,16 @@ function GitStatusPanel(props: {
 				<text fg="#00ff88">Branch: {props.status.branch}</text>
 
 				<Show when={props.status.ahead > 0 || props.status.behind > 0}>
-					<text fg="#888888">
-						{props.status.ahead > 0 ? `+${props.status.ahead}` : ""}
-						{props.status.behind > 0 ? `-${props.status.behind}` : ""}
-					</text>
+					{/* separate spans — the old single-string "+3-2" read as one
+					    (negative) number to a novice */}
+					<box flexDirection="row">
+						<Show when={props.status.ahead > 0}>
+							<text fg="#00ff88">{` +${props.status.ahead} ahead`}</text>
+						</Show>
+						<Show when={props.status.behind > 0}>
+							<text fg="#ff8800">{` -${props.status.behind} behind`}</text>
+						</Show>
+					</box>
 				</Show>
 
 				<box height={1} />
@@ -306,10 +330,18 @@ function GitStatusPanel(props: {
 				<text fg={props.status.untracked.length > 0 ? "#ff8800" : "#555555"}>
 					{"  "}Untracked: {props.status.untracked.length}
 				</text>
+				<Show when={props.status.conflicts.length > 0}>
+					<text fg="#ff4444" attributes={TextAttributes.BOLD}>
+						{"  "}CONFLICTS: {props.status.conflicts.length}
+					</text>
+				</Show>
 			</Show>
 
 			<box flexGrow={1} />
-			<text fg="#555555">[r] Refresh</text>
+			{/* Beginner legend — nothing on the tab explained the buckets before. */}
+			<text fg="#666666">Staged = ready to commit · Modified = changed, not staged</text>
+			<text fg="#666666">Untracked = new files · Conflicted = merge conflict (fix + git add)</text>
+			<text fg="#555555">[r] Refresh · [?] keys · [:guide] git guide · [:learn git-manual]</text>
 		</box>
 	);
 }
@@ -399,6 +431,27 @@ function GitMainPanel(props: {
 						<Show when={props.status.untracked.length > 5}>
 							<text fg="#ff8800">
 								{"  "}... and {props.status.untracked.length - 5} more
+							</text>
+						</Show>
+					</Show>
+
+					{/* Merge conflicts — the one state a beginner most needs surfaced;
+					    before the conflicts bucket, `UU` fell through every list and
+					    the tab said "Working tree clean" mid-conflict. */}
+					<Show when={props.status.conflicts.length > 0}>
+						<text fg="#ff4444" attributes={TextAttributes.BOLD}>
+							CONFLICTED — fix, then git add:
+						</text>
+						<For each={props.status.conflicts.slice(0, 5)}>
+							{(file) => (
+								<text fg="#ff4444">
+									{"  "}!! {file}
+								</text>
+							)}
+						</For>
+						<Show when={props.status.conflicts.length > 5}>
+							<text fg="#ff4444">
+								{"  "}... and {props.status.conflicts.length - 5} more
 							</text>
 						</Show>
 					</Show>
@@ -529,6 +582,7 @@ export function GitTab() {
 		staged: [],
 		modified: [],
 		untracked: [],
+		conflicts: [],
 		hasChanges: false,
 	});
 	const [hunkInstalled, setHunkInstalled] = createSignal(false);
@@ -579,7 +633,9 @@ export function GitTab() {
 			switch (key.name) {
 				case "escape":
 				case "d":
+				case "q": // q must CLOSE the diff — not quit the whole app
 					setDiff(null);
+					setGitDiffOpen(false);
 					setStatusMessage("Closed diff");
 					return;
 				case "j":
@@ -649,6 +705,7 @@ export function GitTab() {
 				if (status().isRepo) {
 					const out = getGitDiff(workspacePath);
 					setDiff(colorizeDiff(out || "# Working tree clean — nothing to diff"));
+					setGitDiffOpen(true);
 					setStatusMessage(out ? "Diff — Esc to close" : "Working tree clean");
 				} else {
 					setError("Initialize git repository first");

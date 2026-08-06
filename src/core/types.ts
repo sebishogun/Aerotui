@@ -685,6 +685,15 @@ export interface AppState {
 	chatInput: string;
 	/** Current chat mode */
 	chatMode: "llm" | "opencode" | "claude-code" | "crush" | "pi";
+	/** Explicitly chosen LLM provider (survives tab switches — the old local
+	 *  signal reset per visit, silently re-selecting the first available LLM and
+	 *  hijacking an agent conversation). null = no explicit choice. */
+	chatProvider: string | null;
+	/** Headless-agent session key (survives tab switches — the old local signal
+	 *  reset per visit, so every return started a fresh agent session). */
+	chatHeadlessSessionKey: string | null;
+	/** Git tab's native diff view is open — gates the global q/t/v/e keys. */
+	gitDiffOpen: boolean;
 	/** Whether chat input is streaming */
 	chatStreaming: boolean;
 	/** Current streaming response */

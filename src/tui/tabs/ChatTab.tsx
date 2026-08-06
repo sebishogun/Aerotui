@@ -47,6 +47,11 @@ import {
 	appendChatStreamingResponse,
 	setChatVimMode,
 	isAnyOverlayOpen,
+	// Backend choice + agent session key live in the STORE so they survive tab
+	// switches (the tab unmounts per visit; local signals reset and silently
+	// re-selected the first LLM / restarted agent sessions).
+	setChatProvider,
+	setChatHeadlessSessionKey,
 } from "../stores/appStore";
 import { VimInput } from "../components/VimInput";
 import { isTutorialActive } from "../../tutorials/store";
@@ -569,7 +574,10 @@ function MainChatPanel(props: {
 				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
 					AI Assistant
 				</text>
-				<Show when={props.apiConfigured}>
+				{/* Backend label — shown whenever a backend is active, even with no
+				    LLM configured (agent mode works LLM-free; the old apiConfigured
+				    gate hid the label exactly when it mattered most). */}
+				<Show when={props.chatMode !== "llm" || props.providerName}>
 					<text fg={getModeColor()}> ({getModeDisplay()})</text>
 				</Show>
 				<Show when={props.chatMode !== "llm"}>
@@ -583,7 +591,7 @@ function MainChatPanel(props: {
 			<box height={1} />
 
 			<Show
-				when={props.apiConfigured}
+				when={props.apiConfigured || props.chatMode !== "llm"}
 				fallback={
 					<box flexDirection="column" padding={2}>
 						<text fg="#ff8800" attributes={TextAttributes.BOLD}>
@@ -604,8 +612,18 @@ function MainChatPanel(props: {
 						<text fg="#555555">  • Google: export GEMINI_API_KEY="..."</text>
 						<text fg="#555555">  • OpenAI: export OPENAI_API_KEY="sk-..."</text>
 						<box height={1} />
-						<text fg="#666666">Tip: the AI agents (OpenCode ★) bring their own models —</text>
-						<text fg="#666666">pick one with [m]. Press 'r' to refresh providers.</text>
+						{/* Real path, real keys: the browser panel owns the agent/provider
+						    pickers — the old hints ([m]/[r]) were bound only there but
+						    the panel said "press them" from the main panel, where they
+						    did nothing. */}
+						<text fg="#00ff88" attributes={TextAttributes.BOLD}>
+							AI agents work with NO LLM at all:
+						</text>
+						<text fg="#dddddd">
+							Focus the left panel (Enter → j/k to choose OpenCode/Claude Code/…) →
+							press h to chat headlessly, or i to install one first.
+						</text>
+						<text fg="#666666">In the left panel: [m] model palette · [r] refresh · [Tab] LLM/agents sections</text>
 					</box>
 				}
 			>
@@ -956,7 +974,12 @@ export function ChatTab() {
 
 	// Provider state
 	const [providers, setProviders] = createSignal<ProviderStatus[]>([]);
-	const [activeProvider, setActiveProvider] = createSignal<ProviderType | null>(null);
+	// The chosen LLM provider lives in the STORE (survives tab switches). The old
+	// local signal reset per visit, and the auto-select then silently re-picked the
+	// first available LLM — hijacking agent conversations and discarding explicit
+	// choices on every return to the tab.
+	const activeProvider = () => state.chatProvider as ProviderType | null;
+	const setActiveProvider = (type: ProviderType | null) => setChatProvider(type);
 	const [providerIdx, setProviderIdx] = createSignal(0);
 	const [detecting, setDetecting] = createSignal(true);
 
@@ -990,7 +1013,11 @@ export function ChatTab() {
 	// keep their session across a model change (verified: `opencode run --continue -m
 	// other` still remembers), so switching models mid-chat preserves awareness. The
 	// session resets only when the agent changes or a new/cleared/loaded chat starts.
-	const [headlessSessionKey, setHeadlessSessionKey] = createSignal<string | null>(null);
+	// Headless-agent session key lives in the STORE — the old local signal reset on
+	// every tab visit, so turn 2 after a tab switch always started a FRESH agent
+	// session (the agent forgot the conversation).
+	const headlessSessionKey = () => state.chatHeadlessSessionKey;
+	const setHeadlessSessionKey = (key: string | null) => setChatHeadlessSessionKey(key);
 	const sessionKeyFor = (mode: ChatMode): string => (mode === "llm" ? "" : mode);
 
 	// Stage tracking for headless mode
@@ -1062,8 +1089,10 @@ export function ChatTab() {
 			setProviders(statuses);
 			setAiCliTools(cliStatuses);
 
-			// Auto-select first available provider if none selected
-			if (!activeProvider()) {
+			// Auto-select the first available LLM ONLY when the user has neither
+			// picked a provider nor chosen an agent backend — never hijack an
+			// agent conversation or override an explicit choice on a tab revisit.
+			if (!activeProvider() && state.chatMode === "llm") {
 				const firstAvailable = statuses.find(p => p.available);
 				if (firstAvailable) {
 					selectProvider(firstAvailable.type);
@@ -1085,7 +1114,7 @@ export function ChatTab() {
 			return;
 		}
 
-		setActiveProvider(type);
+		setActiveProvider(type); // explicit choice (store) — auto-select won't override it
 		setChatMode("llm"); // Switch to LLM mode when selecting a provider
 
 		// Configure the provider with discovered baseUrl for local providers
@@ -1252,7 +1281,11 @@ export function ChatTab() {
 		// Stream response using the active provider. messages() ALREADY includes
 		// userMessage (setMessages above is synchronous) — don't append it again or
 		// the prompt is sent twice (2x provider cost).
-		await provider.streamChat(messages(), context, {
+		// Guard the whole call: streamChat can reject (a context-format error, a
+		// fetch failure outside the provider's internal try) — an unguarded rejection
+		// left isStreaming=true forever ("Waiting…" with Enter silently swallowed).
+		try {
+			await provider.streamChat(messages(), context, {
 			onToken: (token) => {
 				setStreamingResponse((prev) => prev + token);
 			},
@@ -1288,6 +1321,12 @@ export function ChatTab() {
 				setStreamingResponse("");
 			},
 		});
+		} catch (err) {
+			// streamChat rejected outside its onError path — never leave the chat stuck.
+			setStatusMessage(`AI Error: ${err instanceof Error ? err.message : String(err)}`);
+			setIsStreaming(false);
+			setStreamingResponse("");
+		}
 	};
 
 	const clearChat = () => {
@@ -1298,7 +1337,10 @@ export function ChatTab() {
 		setStatusMessage("Chat cleared");
 	};
 
-	// Save current chat (it's already saved, just update the name if needed)
+	// Save current chat (it's already saved, just update the name if needed).
+	// Messages persist on every send, so "save" only NAMES the session — and no
+	// caller ever passes a name, so the old "Session saved" message was a lie.
+	// Point at the real rename surface (:savechat <name> in command mode).
 	const saveSession = async (name?: string) => {
 		const sid = currentSessionId();
 		if (!sid || messages().length === 0) {
@@ -1312,7 +1354,11 @@ export function ChatTab() {
 			}
 			loadStoredSessions();
 			const session = chatDB.getSession(sid);
-			setStatusMessage(`Session saved: ${session?.name || "Chat"}`);
+			setStatusMessage(
+				name
+					? `Session renamed: ${session?.name || "Chat"}`
+					: "Session already saved automatically — rename it with `:savechat <name>`",
+			);
 		} catch (err) {
 			setStatusMessage(`Failed to save session: ${err}`);
 		}

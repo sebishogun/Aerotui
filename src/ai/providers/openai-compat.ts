@@ -7,6 +7,13 @@ import type { AIProvider, ProviderConfig, ProviderType } from "./types";
 import type { ChatMessage, ChatContext, StreamCallbacks } from "../client";
 import { formatContext, SYSTEM_PROMPT } from "../client";
 
+// Chat request timeouts: a stalled server must not hang the chat forever.
+// Detection probes are 2s-bounded but the generation POST had none — a server
+// that answered /v1/models then hung left "Waiting…" permanently (Enter
+// silently swallowed, no error surfaced). Hard cap + idle watchdog.
+const CHAT_HARD_TIMEOUT_MS = 120_000; // first byte (or a non-streaming stall)
+const CHAT_IDLE_MS = 60_000; // silence mid-stream aborts
+
 // Default URLs for different providers (primary)
 const DEFAULT_URLS: Record<string, string> = {
 	ollama: "http://localhost:11434",
@@ -165,12 +172,32 @@ export class OpenAICompatibleProvider implements AIProvider {
 			})),
 		];
 
+		// Timeout handles live across try/catch (consts inside try aren't visible
+		// in the catch block).
+		let hardTimeout: ReturnType<typeof setTimeout> | undefined;
+		let idleTimer: ReturnType<typeof setTimeout> | undefined;
+
 		try {
+			// A stalled server must not hang the chat forever: the detection probes
+			// are 2s-bounded, but the generation POST had NO timeout, so a server
+			// that answered /v1/models and then hung left "Waiting…" permanently
+			// (Enter silently swallowed, no error). Cover both phases: a hard
+			// request timeout and an idle-read watchdog (abort after CHAT_IDLE_MS
+			// of silence mid-stream — a healthy stream emits tokens continuously).
+			const abort = new AbortController();
+			hardTimeout = setTimeout(() => abort.abort(), CHAT_HARD_TIMEOUT_MS);
+			const armIdle = (): void => {
+				if (idleTimer) clearTimeout(idleTimer);
+				idleTimer = setTimeout(() => abort.abort(), CHAT_IDLE_MS);
+			};
+			armIdle();
+
 			const response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
 				},
+				signal: abort.signal,
 				body: JSON.stringify({
 					model: this.model,
 					messages: apiMessages,
@@ -181,10 +208,14 @@ export class OpenAICompatibleProvider implements AIProvider {
 			});
 
 			if (!response.ok) {
+				clearTimeout(hardTimeout);
+				if (idleTimer) clearTimeout(idleTimer);
 				throw new Error(await apiErrorMessage(response));
 			}
 
 			if (!response.body) {
+				clearTimeout(hardTimeout);
+				if (idleTimer) clearTimeout(idleTimer);
 				throw new Error("No response body");
 			}
 
@@ -217,6 +248,8 @@ export class OpenAICompatibleProvider implements AIProvider {
 			while (true) {
 				const { done, value } = await reader.read();
 				if (done) break;
+				// Any chunk is progress — re-arm the idle watchdog.
+				armIdle();
 				buffer += decoder.decode(value, { stream: true });
 				let nl: number;
 				while ((nl = buffer.indexOf("\n")) !== -1) {
@@ -228,8 +261,12 @@ export class OpenAICompatibleProvider implements AIProvider {
 			buffer += decoder.decode();
 			if (buffer.trim()) handleLine(buffer);
 
+			clearTimeout(hardTimeout);
+			if (idleTimer) clearTimeout(idleTimer);
 			callbacks.onComplete?.(fullResponse);
 		} catch (error) {
+			clearTimeout(hardTimeout);
+			if (idleTimer) clearTimeout(idleTimer);
 			callbacks.onError?.(error instanceof Error ? error : new Error(String(error)));
 		}
 	}

@@ -23,10 +23,15 @@ const DIFF_COLORS = {
 
 /** Colour for a single unified-diff line, by its prefix. */
 function diffLineColor(line: string): string {
+	// File headers are exactly "--- a/<path>", "+++ b/<path>" and the /dev/null
+	// special case (new/deleted files) — the old loose "--- "/"+++ " match also
+	// swallowed CONTENT lines whose text began "-- " or "++ " ("--- -- foo"
+	// rendered as a yellow header instead of a red deletion).
 	if (
 		line.startsWith("diff --git") ||
-		line.startsWith("+++ ") ||
-		line.startsWith("--- ") ||
+		line.startsWith("--- a/") ||
+		line.startsWith("--- /dev/null") ||
+		line.startsWith("+++ b/") ||
 		line.startsWith("# ")
 	)
 		return DIFF_COLORS.file;
@@ -79,9 +84,14 @@ export function getGitDiff(cwd: string): string {
 		const untrackedFiles = untracked.stdout?.trim()
 			? untracked.stdout.trim().split("\n")
 			: [];
+		// Cap the per-file diff pass — a workspace with hundreds of new files
+		// spawned one `git diff --no-index` per file synchronously, freezing the
+		// TUI for seconds. Beyond the cap, list names only.
+		const MAX_UNTRACKED_DIFFS = 100;
+		const shown = untrackedFiles.slice(0, MAX_UNTRACKED_DIFFS);
 		if (untrackedFiles.length) {
 			parts.push("# ─── untracked (new files — not yet staged) ───");
-			for (const f of untrackedFiles) {
+			for (const f of shown) {
 				// --no-index exits 1 when the files differ (always, vs /dev/null),
 				// so read stdout regardless of exit status; fall back to the name.
 				const d = spawnSync(
@@ -91,6 +101,9 @@ export function getGitDiff(cwd: string): string {
 				);
 				if (d.stdout?.trim()) parts.push(d.stdout.trimEnd(), "");
 				else parts.push(`+ ${f}`);
+			}
+			if (untrackedFiles.length > shown.length) {
+				parts.push(`+ … and ${untrackedFiles.length - shown.length} more untracked files (list only)`);
 			}
 		}
 		return parts.join("\n").trimEnd();

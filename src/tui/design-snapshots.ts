@@ -108,7 +108,14 @@ export function saveSnapshot(
 ): DesignSnapshot {
 	const dir = ensureSnapshotRepo();
 	const now = opts.now ?? Date.now();
-	const id = snapshotId(airfoil.name, now);
+	// Two saves in the same millisecond with the same name collide on the id
+	// (snap-<epoch>-<slug>) and silently overwrite each other's files. Nudge the
+	// id until it's free.
+	let id = snapshotId(airfoil.name, now);
+	let nudge = 1;
+	while (existsSync(join(dir, `${id}.dat`)) || existsSync(join(dir, `${id}.json`))) {
+		id = `${snapshotId(airfoil.name, now)}-${nudge++}`;
+	}
 	const meta = snapshotMeta(id, airfoil.name, now, opts.result, opts.note, opts.parentId);
 	writeFileSync(join(dir, `${id}.dat`), exportAirfoilDat(airfoil), "utf8");
 	writeFileSync(join(dir, `${id}.json`), JSON.stringify(meta, null, 2), "utf8");
@@ -151,7 +158,11 @@ export function deleteSnapshot(id: string): boolean {
 	const dir = snapshotDir();
 	const existed = existsSync(join(dir, `${id}.json`));
 	if (!existed) return false;
-	git(["rm", "-q", "--ignore-unmatch", `${id}.dat`, `${id}.json`], dir);
+	// Report HONESTLY: if the rm fails (git broken/missing, snapshot dir gone),
+	// the files still exist and the gallery would re-list the "deleted" snapshot.
+	// The commit is best-effort on top of a successful rm.
+	const rm = git(["rm", "-q", "--ignore-unmatch", `${id}.dat`, `${id}.json`], dir);
+	if (!rm.ok && existsSync(join(dir, `${id}.json`))) return false;
 	git(["commit", "-q", "-m", `delete snapshot ${id}`], dir);
 	return true;
 }

@@ -285,6 +285,9 @@ const initialState: AppState = {
 	// Chat tab state (persisted across tab switches)
 	chatMessages: [],
 	chatSessionId: null,
+	chatProvider: null,
+	chatHeadlessSessionKey: null,
+	gitDiffOpen: false,
 	chatInput: "",
 	chatMode: "llm",
 	chatStreaming: false,
@@ -309,8 +312,28 @@ const [state, setState] = createStore<AppState>(initialState);
 export function setActiveTab(tab: TabId): void {
 	setState("activeTab", tab);
 	setState("selectedPanel", null); // leave any locked panel when changing tabs
+	// Leaving a tab exits its input modes. Without this, leaving the CHAT tab
+	// while its input was engaged left inputMode=true forever (the chat effect
+	// that owned it is disposed on unmount) — every other tab then ignored all
+	// keys except Tab: an app-wide freeze.
+	setState("inputMode", false);
+	// Leaving the git tab closes its native diff view (modal).
+	setState("gitDiffOpen", false);
 	// Fire tutorial event for tab navigation
 	handleTutorialEvent({ type: "navigation", tab });
+}
+
+// Chat backend choice + agent session key survive tab switches (the tab unmounts
+// on every visit; local signals there reset per visit and silently re-selected
+// the first available LLM / restarted agent sessions).
+export function setChatProvider(provider: string | null): void {
+	setState("chatProvider", provider);
+}
+export function setChatHeadlessSessionKey(key: string | null): void {
+	setState("chatHeadlessSessionKey", key);
+}
+export function setGitDiffOpen(open: boolean): void {
+	setState("gitDiffOpen", open);
 }
 
 export function nextTab(): void {

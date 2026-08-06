@@ -34,22 +34,33 @@ async function whichCommand(command: string): Promise<string | null> {
 }
 
 /**
- * Get version of a CLI tool
+ * Get version of a CLI tool. Bounded — an installed tool whose `--version`
+ * hangs (first-run telemetry, broken install) must not stall the chat tab's
+ * provider/agent detection forever (it did: the spawn had no timeout, and a
+ * hanging tool left the tab on "Detecting…" permanently).
  */
+const VERSION_TIMEOUT_MS = 5_000;
+
 async function getVersion(command: string, args: string[]): Promise<string | null> {
 	try {
 		const proc = Bun.spawn([command, ...args], {
 			stdout: "pipe",
 			stderr: "pipe",
 		});
-		const exitCode = await proc.exited;
-		if (exitCode === 0) {
-			const output = await new Response(proc.stdout).text();
-			// Extract version number (e.g., "opencode v1.2.3" -> "1.2.3")
-			const match = output.match(/v?(\d+\.\d+\.\d+)/);
-			return match?.[1] || output.trim();
-		}
-		return null;
+		const exit = await Promise.race([
+			proc.exited,
+			new Promise<null>((resolve) =>
+				setTimeout(() => {
+					proc.kill();
+					resolve(null);
+				}, VERSION_TIMEOUT_MS),
+			),
+		]);
+		if (exit !== 0 || exit === null) return null;
+		const output = await new Response(proc.stdout).text();
+		// Extract version number (e.g., "opencode v1.2.3" -> "1.2.3")
+		const match = output.match(/v?(\d+\.\d+\.\d+)/);
+		return match?.[1] || output.trim();
 	} catch {
 		/* version command failed or timed out — version unknown */
 		return null;
