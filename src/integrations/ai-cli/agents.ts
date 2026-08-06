@@ -76,6 +76,12 @@ export interface AgentMeta {
 	description: string;
 	/** how it works inside AeroTUI */
 	howItWorks: string;
+	/**
+	 * The tool's in-chat slash commands (a curated core subset, for teaching —
+	 * they work BOTH interactively and inside headless one-shot prompts). Shown
+	 * in the Chat tab so students know what they can type.
+	 */
+	slashCommands: string[];
 	/** project homepage */
 	homepage: string;
 	/** copy-pasteable install command */
@@ -124,6 +130,10 @@ export const AGENTS: Record<AICliTool, AgentMeta> = {
 			"OpenCode is an open-source AI coding agent (by SST) that works with any model — a local LLM or a cloud provider like Google or OpenAI. It's the AeroTUI default.",
 		howItWorks:
 			"Launches with your project as context and AeroTUI's MCP tools wired in, so it can run airfoil analysis, CFD, and FEA on your behalf. `o` opens it interactively, `h` runs one-shot. By default it uses the model you've set in OpenCode; press `m` to pick another from its full list.",
+		slashCommands: [
+			"/init", "/help", "/agents", "/tabs", "/context", "/model",
+			"/clear", "/compact", "/skills", "/undo", "/redo", "/diff", "/doctor",
+		],
 		homepage: "https://opencode.ai",
 		installCommand: "bun install -g opencode",
 		listModelsArgs: ["models"],
@@ -151,6 +161,7 @@ export const AGENTS: Record<AICliTool, AgentMeta> = {
 			"Crush is Charm's AI coding agent — a polished terminal UI with multi-model support (Google, OpenAI, local, …) and MCP integration.",
 		howItWorks:
 			"`o` opens Crush interactively in your project; `h` pipes a one-shot prompt through `crush run`. It uses the model from your Crush config by default; press `m` to pick from its provider/model list. It picks up AeroTUI's MCP server to call the analysis tools.",
+		slashCommands: ["/help", "/model", "/clear", "/context", "/session", "/share", "/doctor"],
 		homepage: "https://github.com/charmbracelet/crush",
 		installCommand: "npm install -g @charmland/crush",
 		listModelsArgs: ["models"],
@@ -175,6 +186,7 @@ export const AGENTS: Record<AICliTool, AgentMeta> = {
 			"pi (by earendil-works) is a fast AI coding assistant with read/bash/edit/write tools and an installable extension system; it works across providers (Google by default, OpenAI, local, …).",
 		howItWorks:
 			"`o` opens pi interactively; `h` runs a one-shot prompt with `pi -p`. It defaults to your configured pi provider/model; press `m` to pick another. Point it at AeroTUI's MCP tools to let it drive the analysis.",
+		slashCommands: ["/help", "/model", "/clear", "/context", "/config", "/exit"],
 		homepage: "https://www.npmjs.com/package/@earendil-works/pi-coding-agent",
 		installCommand: "npm install -g @earendil-works/pi-coding-agent",
 		listModelsArgs: ["--list-models"],
@@ -202,6 +214,10 @@ export const AGENTS: Record<AICliTool, AgentMeta> = {
 			"Claude Code is Anthropic's agentic coding tool. It's capable but locked to Anthropic and needs their subscription/API key — prefer OpenCode/Crush/pi with Google or OpenAI if you'd rather not depend on Anthropic.",
 		howItWorks:
 			"`o` opens Claude Code interactively in your project; `h` runs a one-shot prompt with `claude -p`. Press `m` to pick a Claude model. It reads AeroTUI's MCP tools to run the analysis.",
+		slashCommands: [
+			"/help", "/clear", "/compact", "/config", "/doctor", "/init", "/memorize",
+			"/model", "/permissions", "/review", "/status", "/usage", "/vim", "/mcp",
+		],
 		homepage: "https://claude.com/claude-code",
 		installCommand: "npm install -g @anthropic-ai/claude-code",
 		listModelsArgs: null,

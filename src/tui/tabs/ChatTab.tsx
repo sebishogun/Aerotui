@@ -16,6 +16,14 @@ import { useKeyboard } from "@opentui/solid";
 import { For, Show, createEffect, createSignal, onMount } from "solid-js";
 import type { ChatContext } from "../../ai/client";
 import type { ChatMessage } from "../../core/types";
+
+// Detection cache — module-level, so it survives the tab's remounts (the tab
+// unmounts on every switch). Backends are probed ONCE per app session, on the
+// first Chat-tab visit; `r` (refresh) and a post-install force a re-run.
+let detectionCache: {
+	providers: ProviderStatus[];
+	cliTools: AICliStatus[];
+} | null = null;
 import {
 	type ProviderType,
 	type ProviderStatus,
@@ -403,6 +411,11 @@ function ProviderPanel(props: {
 								<text fg="#666666" attributes={TextAttributes.BOLD}>How it works</text>
 								<text fg="#777777">{meta().howItWorks}</text>
 								<box height={1} />
+								<text fg="#666666" attributes={TextAttributes.BOLD}>
+									In-chat commands (type them in your message)
+								</text>
+								<text fg="#777777">{meta().slashCommands.join("  ")}</text>
+								<box height={1} />
 								<box flexDirection="row" flexShrink={0}>
 									<text fg="#666666">model: </text>
 									<text fg="#00ff88">{agentModels()[tool().tool] ?? "default (tool's own)"}</text>
@@ -677,6 +690,17 @@ function MainChatPanel(props: {
 						</Show>
 					</Show>
 				</box>
+
+				{/* Headless explainer — what headless means, and that it runs right
+				    HERE (no separate window). The agent's own /commands work in the
+				    input too, so students know they can use the tool directly. */}
+				<Show when={props.chatMode !== "llm"}>
+					<text fg="#555555">
+						Headless: {AGENTS[props.chatMode as AICliTool]?.displayName ?? props.chatMode} runs HERE in this panel — type a
+						message and Enter sends it straight to the agent (no separate window). Its
+						/commands work too ({AGENTS[props.chatMode as AICliTool]?.slashCommands.slice(0, 3).join(" ")} …).
+					</text>
+				</Show>
 
 				{/* Input */}
 				<box border height={3} borderColor={engaged() ? (props.vimMode ? "#7aa2f7" : "#00aaff") : "#555555"}>
@@ -1077,7 +1101,18 @@ export function ChatTab() {
 		}
 	};
 
-	const detectProviders = async () => {
+	const detectProviders = async (force = false) => {
+		// Detection runs ONCE per app session (first Chat-tab visit), not on every
+		// visit — the tab remounts on each switch and used to re-probe every LLM
+		// server + agent binary every time. The backends aren't going to change
+		// mid-session; `r` (refresh) and a post-install force a re-run.
+		if (!force && detectionCache) {
+			setProviders(detectionCache.providers);
+			setAiCliTools(detectionCache.cliTools);
+			setApiConfigured(detectionCache.providers.some((p) => p.available));
+			setDetecting(false);
+			return;
+		}
 		setDetecting(true);
 		try {
 			// Detect both LLM providers and AI CLI tools in parallel
@@ -1085,6 +1120,7 @@ export function ChatTab() {
 				getProviderStatuses(),
 				checkAllTools(),
 			]);
+			detectionCache = { providers: statuses, cliTools: cliStatuses };
 
 			setProviders(statuses);
 			setAiCliTools(cliStatuses);
@@ -1152,7 +1188,7 @@ export function ChatTab() {
 	};
 
 	onMount(async () => {
-		detectProviders();
+		detectProviders(); // cached — probes only on the first visit
 		loadStoredSessions();
 
 		// Only start a new session if there isn't one active (preserves state across tab switches)
@@ -1408,8 +1444,8 @@ export function ChatTab() {
 
 			if (result.success) {
 				setStatusMessage(`${getToolDisplayName(tool)} installed successfully!`);
-				// Refresh to update status
-				await detectProviders();
+				// Refresh to update status — a real install invalidates the cache.
+				await detectProviders(true);
 			} else {
 				setStatusMessage(`Failed to install: ${result.error}`);
 			}
@@ -1525,7 +1561,7 @@ export function ChatTab() {
 				onLaunchTool={handleLaunchTool}
 				onLaunchInteractive={handleLaunchInteractive}
 				onCycleEffort={cycleEffort}
-				onRefresh={detectProviders}
+				onRefresh={() => detectProviders(true)}
 				onClear={clearChat}
 			/>
 		),
