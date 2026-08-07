@@ -89,6 +89,7 @@ describe("chat workspace golden frames", () => {
 				olderCount={0}
 				inflatingOlder={false}
 				onLoadOlder={() => {}}
+				showThinking={false}
 				onJumpToMessage={() => {}}
 			/>
 		), {
@@ -128,6 +129,7 @@ describe("chat workspace golden frames", () => {
 				olderCount={0}
 				inflatingOlder={false}
 				onLoadOlder={() => {}}
+				showThinking={false}
 				onJumpToMessage={() => {}}
 			/>
 		), {
@@ -208,6 +210,7 @@ describe("chat workspace golden frames", () => {
 				olderCount={0}
 				inflatingOlder={false}
 				onLoadOlder={() => {}}
+				showThinking={false}
 				onJumpToMessage={() => {}}
 			/>
 		)		, {

@@ -134,6 +134,7 @@ Sliders adjust geometry; in modify mode:
 | `/` | Search the **full** chat history (compressed scrollback included); `j/k` walk matches, `Enter` jumps |
 | `:chatsearch <q>` | Same search, from anywhere — prefills the overlay |
 | `:set timestamps on\|off` | Toggle HH:MM times on message meta rows + artifact labels (default off) |
+| `:set thinking on\|off` | Toggle the agent's thinking/status lines above the reply while it works (default off) |
 | `[Enter]` | Engage the conversation / Workspace panel |
 | `:chat` | Go to the Chat tab |
 

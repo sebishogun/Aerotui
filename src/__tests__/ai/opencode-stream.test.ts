@@ -34,6 +34,8 @@ case "$*" in
     exit 0
     ;;
   *)
+    echo ">> reasoning about the airfoil..." >&2
+    sleep 0.01
     echo "Part one of the answer."
     sleep 0.01
     echo "Part two of the answer."
@@ -78,6 +80,7 @@ function stream(
 	options: Partial<AICliExecuteOptions> = {},
 ): Promise<{
 	tokens: string[];
+	thinking: string[];
 	result: {
 		success: boolean;
 		content?: string;
@@ -85,12 +88,15 @@ function stream(
 	};
 }> {
 	const tokens: string[] = [];
+	const thinking: string[] = [];
 	return new Promise((resolve) => {
 		const callbacks: AICliStreamCallbacks = {
 			onToken: (t) => tokens.push(t),
+			onThinking: (t) => thinking.push(t),
 			onComplete: (result) =>
-				resolve({ tokens, result: { success: result.success, content: result.content } }),
-			onError: (error) => resolve({ tokens, result: { success: false, error: error.message } }),
+				resolve({ tokens, thinking, result: { success: result.success, content: result.content } }),
+			onError: (error) =>
+				resolve({ tokens, thinking, result: { success: false, error: error.message } }),
 		};
 		void createAICliProvider("opencode")
 			.streamExecute(
@@ -103,7 +109,9 @@ function stream(
 				} as AICliExecuteOptions,
 				callbacks,
 			)
-			.catch((err) => resolve({ tokens, result: { success: false, error: String(err) } }));
+			.catch((err) =>
+				resolve({ tokens, thinking, result: { success: false, error: String(err) } }),
+			);
 	});
 }
 
@@ -133,5 +141,14 @@ describe("opencode provider streaming (fake CLI)", () => {
 		expect(result.success).toBe(true);
 		expect(result.content).toBe("");
 		expect(tokens.join("")).toBe("");
+	});
+
+	test("stderr status lines surface via onThinking (the thinking toggle's source)", async () => {
+		installFakeOpenCode();
+		const { thinking, result } = await stream("Tell me the answer");
+		expect(result.success).toBe(true);
+		// The agent's reasoning/status text must reach the thinking callback so
+		// the chat's :set thinking toggle has something to render.
+		expect(thinking.join("")).toContain("reasoning about the airfoil");
 	});
 });

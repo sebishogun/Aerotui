@@ -899,6 +899,26 @@ export function SettingsOverlay() {
 								Show the HH:MM time on each chat message. Also settable via
 								:set timestamps on|off
 							</text>
+							<box height={2}>
+								<text
+									fg={
+										chatOption() === "timestamps"
+											? "#ffffff"
+											: state.chatShowThinking
+												? "#00ff00"
+												: "#888888"
+									}
+								>
+									{chatOption() === "timestamps" ? "> " : "  "}[
+									{state.chatShowThinking ? "x" : " "}] Show Model
+									Thinking
+								</text>
+							</box>
+							<box height={1} />
+							<text fg="#666666" height={3}>
+								While an agent works, show its reasoning/status lines dimmed
+								above the reply (headless agents only). :set thinking on|off
+							</text>
 						</box>
 					)}
 				</scrollbox>

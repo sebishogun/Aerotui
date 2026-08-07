@@ -7,7 +7,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { findCommand } from "../../tui/components/CommandMode";
-import { setChatShowTimestamps, state } from "../../tui/stores/appStore";
+import { setChatShowThinking, setChatShowTimestamps, state } from "../../tui/stores/appStore";
 
 const noop = (): void => {};
 
@@ -42,5 +42,21 @@ describe(":set timestamps", () => {
 		setChatShowTimestamps(false);
 		runSet("timestamps", "banana");
 		expect(state.chatShowTimestamps).toBe(false);
+	});
+});
+
+describe(":set thinking", () => {
+	test("'on'/'off' flip the chat thinking toggle (default off)", () => {
+		setChatShowThinking(false);
+		runSet("thinking", "on");
+		expect(state.chatShowThinking).toBe(true);
+		runSet("thinking", "off");
+		expect(state.chatShowThinking).toBe(false);
+	});
+
+	test("garbage value is rejected and leaves the flag unchanged", () => {
+		setChatShowThinking(false);
+		runSet("thinking", "banana");
+		expect(state.chatShowThinking).toBe(false);
 	});
 });

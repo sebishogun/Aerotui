@@ -140,6 +140,8 @@ export interface AICliStreamCallbacks {
 	onComplete?: (response: AICliResponse) => void;
 	onError?: (error: Error) => void;
 	onStageChange?: (stage: AICliStage) => void;
+	/** Raw agent status/progress text (stderr) — the model's "thinking" lines. */
+	onThinking?: (text: string) => void;
 }
 
 // =============================================================================

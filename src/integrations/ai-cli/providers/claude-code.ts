@@ -204,6 +204,7 @@ export class ClaudeCodeProvider implements AICliProvider {
 				// other frames ("›", "·", notices) polluted the bubble AND disagreed
 				// with the stored message (tokens here were never added to
 				// fullResponse).
+				if (text.trim()) callbacks.onThinking?.(text);
 			});
 
 			const timeout = options.timeout || 120000;

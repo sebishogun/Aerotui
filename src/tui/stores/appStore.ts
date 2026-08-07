@@ -312,6 +312,9 @@ const initialState: AppState = {
 	chatStreamingResponse: "",
 	chatVimMode: false,
 	chatShowTimestamps: false,
+	chatShowThinking: false,
+	chatThinking: "",
+	chatWorkingFrame: 0,
 	chatLastModelTriangles: [],
 	chatLastParametric: null,
 	vspDesignerPreload: null,
@@ -365,6 +368,36 @@ export function setChatHeadlessSessionKey(key: string | null): void {
 export function setChatShowTimestamps(show: boolean): void {
 	setState("chatShowTimestamps", show);
 }
+
+// =============================================================================
+// Chat: thinking stream + working spinner
+// =============================================================================
+
+const WORKING_SPINNER_FRAMES = 8;
+
+/** Whether the chat renders the agent's thinking (stderr status) stream. */
+export function setChatShowThinking(show: boolean): void {
+	setState("chatShowThinking", show);
+}
+
+/** Accumulate the agent's thinking text (capped — it can be huge). */
+export function appendChatThinking(text: string): void {
+	setState("chatThinking", (prev) => (prev + text).slice(-6000));
+}
+
+/** Reset the thinking buffer (new turn / completion / clear). */
+export function resetChatThinking(): void {
+	setState("chatThinking", "");
+	setState("chatWorkingFrame", 0);
+}
+
+/** Advance the working spinner one frame (driven by the chat tab's interval). */
+export function advanceWorkingFrame(): void {
+	setState("chatWorkingFrame", (prev) => (prev + 1) % WORKING_SPINNER_FRAMES);
+}
+
+/** Spinner glyphs — indexed by chatWorkingFrame (0..WORKING_SPINNER_FRAMES-1). */
+export const WORKING_SPINNER_GLYPHS = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧"] as const;
 export function setGitDiffOpen(open: boolean): void {
 	setState("gitDiffOpen", open);
 }

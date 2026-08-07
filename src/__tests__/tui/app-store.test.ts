@@ -34,7 +34,12 @@ import {
 	setChatLastParametric,
 	setChatMessages,
 	setChatShowTimestamps,
+	setChatShowThinking,
 	setChatStreaming,
+	appendChatThinking,
+	resetChatThinking,
+	advanceWorkingFrame,
+	WORKING_SPINNER_GLYPHS,
 	state,
 	toggleBatchMode,
 	toggleBatchSelect,
@@ -209,6 +214,34 @@ describe("chat timestamps toggle", () => {
 		expect(state.chatShowTimestamps).toBe(false);
 		setChatShowTimestamps(true);
 		expect(state.chatShowTimestamps).toBe(true);
+	});
+});
+
+describe("chat thinking stream + working spinner", () => {
+	test("setChatShowThinking flips the store flag (default off)", () => {
+		expect(state.chatShowThinking).toBe(false);
+		setChatShowThinking(true);
+		expect(state.chatShowThinking).toBe(true);
+	});
+
+	test("appendChatThinking accumulates and caps; reset clears", () => {
+		appendChatThinking("first ");
+		appendChatThinking("second");
+		expect(state.chatThinking).toBe("first second");
+		appendChatThinking("x".repeat(7000));
+		expect(state.chatThinking.length).toBeLessThanOrEqual(6000);
+		expect(state.chatThinking.endsWith("x".repeat(6000))).toBe(true);
+		resetChatThinking();
+		expect(state.chatThinking).toBe("");
+	});
+
+	test("advanceWorkingFrame cycles 0..N-1; reset returns to 0", () => {
+		resetChatThinking();
+		expect(state.chatWorkingFrame).toBe(0);
+		for (let i = 0; i < WORKING_SPINNER_GLYPHS.length - 1; i++) advanceWorkingFrame();
+		expect(state.chatWorkingFrame).toBe(WORKING_SPINNER_GLYPHS.length - 1);
+		advanceWorkingFrame();
+		expect(state.chatWorkingFrame).toBe(0);
 	});
 });
 

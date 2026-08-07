@@ -39,6 +39,7 @@ import {
 	setActiveTab,
 	setChatSessionId,
 	setChatShowTimestamps,
+	setChatShowThinking,
 	setAlphaRange,
 	setClRange,
 	setDisplayMode,
@@ -355,7 +356,7 @@ const COMMANDS: CommandDef[] = [
 		usage: ":set <param> <value>",
 		category: "settings",
 		hasArgs: true,
-		argHint: "re|mach|ncrit|xtr|vacc|wake|engine|alpha|cl|sweep|rerange|machrange|sweepalpha|preset|timestamps",
+		argHint: "re|mach|ncrit|xtr|vacc|wake|engine|alpha|cl|sweep|rerange|machrange|sweepalpha|preset|timestamps|thinking",
 		action: (args, close) => {
 			if (args.length < 2) {
 				setStatusMessage("Usage: :set <param> <value>");
@@ -510,6 +511,21 @@ const COMMANDS: CommandDef[] = [
 					const show = on.includes(t);
 					setChatShowTimestamps(show);
 					setStatusMessage(`Chat timestamps = ${show ? "ON" : "OFF"}`);
+					close();
+					break;
+				}
+				case "thinking": {
+					const t = value.toLowerCase();
+					const on = ["true", "1", "on", "yes"];
+					const off = ["false", "0", "off", "no"];
+					if (![...on, ...off].includes(t)) {
+						setStatusMessage(`Invalid thinking value '${value}' (use on/off)`);
+						close();
+						break;
+					}
+					const show = on.includes(t);
+					setChatShowThinking(show);
+					setStatusMessage(`Chat thinking = ${show ? "ON" : "OFF"}`);
 					close();
 					break;
 				}

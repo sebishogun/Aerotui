@@ -202,7 +202,9 @@ export class OpenCodeProvider implements AICliProvider {
 			// stdout; stderr carries status/progress lines ("> build · gpt-5.5",
 			// "→ Read …", spinners) that are NOT the answer — emitting them as content
 			// polluted the chat message. A genuine failure surfaces via the non-zero
-			// exit code below, so dropping stderr content is safe.
+			// exit code below, so dropping stderr content is safe. The same lines are
+			// ALSO the model's visible "thinking", forwarded to onThinking (the chat's
+			// thinking toggle renders them dimmed; nothing is sent to stdout).
 			const readStderr = async () => {
 				const reader = proc.stderr.getReader();
 				const decoder = new TextDecoder();
@@ -211,7 +213,9 @@ export class OpenCodeProvider implements AICliProvider {
 					while (true) {
 						const { done, value } = await reader.read();
 						if (done) break;
-						detectStage(stripAnsi(decoder.decode(value, { stream: true })));
+						const text = stripAnsi(decoder.decode(value, { stream: true }));
+						detectStage(text);
+						if (text.trim()) callbacks.onThinking?.(text);
 					}
 				} catch (err) {
 					// Stream closed

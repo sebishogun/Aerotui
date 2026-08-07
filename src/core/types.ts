@@ -713,6 +713,12 @@ export interface AppState {
 	chatVimMode: boolean;
 	/** Show timestamps on chat message meta rows (default off — clean opencode look) */
 	chatShowTimestamps: boolean;
+	/** Render the agent's thinking (stderr status stream) while streaming (default off) */
+	chatShowThinking: boolean;
+	/** Accumulated thinking text of the current turn (capped, cleared per turn) */
+	chatThinking: string;
+	/** Working-spinner frame 0..N-1, advanced by the chat tab while streaming */
+	chatWorkingFrame: number;
 	/** Mirror of the VSP model triangles, published by the VSP tab — lets the chat
 	 *  render/compare the model without the VSP tab mounted. unknown[] so the
 	 *  store never imports the visualization layer. */

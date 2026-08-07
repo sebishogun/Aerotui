@@ -20,6 +20,7 @@ import {
 	createEffect,
 	createMemo,
 	createSignal,
+	onCleanup,
 	onMount,
 } from "solid-js";
 import type { ChatContext } from "../../ai/client";
@@ -93,6 +94,10 @@ import {
 	setChatStreaming,
 	setChatStreamingResponse,
 	appendChatStreamingResponse,
+	WORKING_SPINNER_GLYPHS,
+	appendChatThinking,
+	resetChatThinking,
+	advanceWorkingFrame,
 	setChatVimMode,
 	isAnyOverlayOpen,
 	// Backend choice + agent session key live in the STORE so they survive tab
@@ -642,6 +647,8 @@ export function MainChatPanel(props: {
 	onLoadOlder: () => void;
 	/** Jump the message list to a search match (inflates scrollback as needed). */
 	onJumpToMessage: (id: string) => void;
+	/** Render the agent's thinking stream (stderr status) while streaming. */
+	showThinking: boolean;
 }) {
 	// The chat input is "engaged" when its panel is selected (focus the centre
 	// panel with `l`, press Enter to engage). While engaged, the textbox is focused
@@ -882,12 +889,33 @@ export function MainChatPanel(props: {
 											<text fg={getModeColor()} attributes={TextAttributes.BOLD}>
 												{getModeDisplay()}
 											</text>
+											{/* Working indicator: spinner + stage/state while the model
+											    is still outputting. Frame comes from the store (advanced
+											    by the chat tab's interval) so headless frames are
+											    deterministic. */}
+											<text fg="#9ece6a" attributes={TextAttributes.BOLD}>
+												{" "}{WORKING_SPINNER_GLYPHS[state.chatWorkingFrame % WORKING_SPINNER_GLYPHS.length]}
+											</text>
+											<Show when={props.chatMode === "llm"}>
+												<text fg="#9ece6a" attributes={TextAttributes.BOLD}>
+													{" "}Working…
+												</text>
+											</Show>
 											<Show when={props.chatMode !== "llm"}>
 												<text fg={getStageColor(props.currentStage)} attributes={TextAttributes.BOLD}>
 													{" "}[{getStageLabel(props.currentStage)}]
 												</text>
 											</Show>
 										</box>
+										{/* Thinking stream (headless agents): the stderr status lines,
+										    dimmed, only when the :set thinking toggle is on. */}
+										<Show when={props.showThinking && state.chatThinking.trim()}>
+											<box border borderColor="#333333" paddingLeft={1} paddingRight={1} marginTop={1} marginBottom={1}>
+												<text fg="#666666">
+													{state.chatThinking.slice(-6000)}
+												</text>
+											</box>
+										</Show>
 										{/* Same block styling as finished assistant bubbles. */}
 										<AssistantBlock>
 											{/* Render the live stream as markdown too, so it doesn't show
@@ -896,7 +924,7 @@ export function MainChatPanel(props: {
 												when={props.streamingResponse}
 												fallback={
 													<text fg="#888888">
-														{props.chatMode === "llm" ? "Thinking…" : ""}
+														{props.chatMode === "llm" ? "" : ""}
 													</text>
 												}
 											>
@@ -1731,6 +1759,16 @@ export function ChatTab() {
 		setSelectedMsgIdx(msgCount - 1);
 	});
 
+	// Working spinner: advance the store frame while streaming; reset on stop.
+	createEffect(() => {
+		if (!isStreaming()) {
+			resetChatThinking();
+			return;
+		}
+		const id = setInterval(advanceWorkingFrame, 150);
+		onCleanup(() => clearInterval(id));
+	});
+
 	// Load stored sessions from SQLite
 	const loadStoredSessions = () => {
 		try {
@@ -1920,6 +1958,7 @@ export function ChatTab() {
 		setInput("");
 		setIsStreaming(true);
 		setStreamingResponse("");
+		resetChatThinking();
 		setCurrentStage("thinking"); // Reset stage for headless mode
 
 		// Save user message to DB
@@ -2014,6 +2053,9 @@ export function ChatTab() {
 						onStageChange: (stage) => {
 							setCurrentStage(stage);
 						},
+						onThinking: (text) => {
+							appendChatThinking(text);
+						},
 					} as AICliStreamCallbacks,
 				);
 			} catch (err) {
@@ -2107,6 +2149,7 @@ export function ChatTab() {
 	const clearChat = () => {
 		setMessages([]);
 		setStreamingResponse("");
+		resetChatThinking();
 		setIsStreaming(false); // reset the flag — a mid-stream clear otherwise stayed "streaming"
 		startNewSession(); // Start fresh session (the in-flight onComplete now sees the id changed and bails)
 		setStatusMessage("Chat cleared");
@@ -2330,6 +2373,7 @@ export function ChatTab() {
 				inflatingOlder={inflatingOlder()}
 				onLoadOlder={loadOlder}
 				onJumpToMessage={jumpToMessageId}
+				showThinking={state.chatShowThinking}
 			/>
 		),
 		results: (
