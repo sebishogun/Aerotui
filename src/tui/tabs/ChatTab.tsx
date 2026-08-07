@@ -1315,7 +1315,9 @@ function ResultsPanel(props: {
 							};
 
 							return (
-								<box>
+								<box
+									onMouseDown={() => props.onSelectMsgIdx(idx())}
+								>
 									<text
 										fg={isSelected() ? (isUser() ? "#00aaff" : "#00ff88") : "#555555"}
 										attributes={isSelected() ? TextAttributes.BOLD : 0}
@@ -1351,7 +1353,12 @@ function ResultsPanel(props: {
 
 							return (
 								<box flexDirection="column">
-									<box>
+									<box
+										onMouseDown={() => {
+											setSelectedSessionIdx(idx());
+											props.onLoadSession(session.id);
+										}}
+									>
 										<text
 											fg={isSelected() ? "#00ff88" : "#666666"}
 											attributes={isSelected() ? TextAttributes.BOLD : 0}

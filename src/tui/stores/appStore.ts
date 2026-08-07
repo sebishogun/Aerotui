@@ -460,6 +460,17 @@ export function focusAndEngagePanel(panel: PanelId): void {
 	setState("selectedPanel", panel);
 }
 
+/**
+ * Engage a panel from a MOUSE CLICK (Layout panel onMouseDown). Unlike
+ * focusAndEngagePanel this deliberately bypasses the inputMode guard: clicking
+ * a different panel while the chat input is engaged means "move my lock here"
+ * — the chat's engagement effect flips inputMode off automatically.
+ */
+export function engagePanelFromMouse(panel: PanelId): void {
+	setState("focusedPanel", panel);
+	setState("selectedPanel", panel);
+}
+
 /** Leave the locked panel, returning to free panel navigation. */
 export function deselectPanel(): void {
 	setState("selectedPanel", null);

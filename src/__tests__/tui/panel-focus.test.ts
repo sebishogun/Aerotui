@@ -8,6 +8,7 @@ import {
 	cycleFocusLeft,
 	cycleFocusRight,
 	deselectPanel,
+	engagePanelFromMouse,
 	isPanelEngaged,
 	selectFocusedPanel,
 	setActiveTab,
@@ -85,5 +86,21 @@ describe("panel three-state focus model", () => {
 		selectFocusedPanel();
 		expect(state.selectedPanel).toBeNull();
 		setInputMode(false);
+	});
+
+	test("mouse click engages a panel even while typing (input mode)", () => {
+		// The Layout panels call engagePanelFromMouse on mousedown: clicking a
+		// different panel while the chat input is engaged moves the lock there
+		// (the chat's engagement effect then flips inputMode off).
+		setFocusedPanel("main");
+		setInputMode(true);
+		engagePanelFromMouse("results");
+		expect(state.selectedPanel).toBe("results");
+		expect(state.focusedPanel).toBe("results");
+		expect(isPanelEngaged("results")).toBe(true);
+		expect(isPanelEngaged("main")).toBe(false);
+		// and the next keyboard Enter goes to the panel, not the input
+		selectFocusedPanel();
+		expect(state.selectedPanel).toBe("results");
 	});
 });

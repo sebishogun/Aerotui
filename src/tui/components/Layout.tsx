@@ -4,7 +4,7 @@
 
 import { useTerminalDimensions } from "@opentui/solid";
 import { type JSX, Show } from "solid-js";
-import { state } from "../stores/appStore";
+import { state, engagePanelFromMouse } from "../stores/appStore";
 
 // =============================================================================
 // Types
@@ -40,6 +40,8 @@ interface PanelProps {
 	children: JSX.Element;
 	widthPercent?: number;
 	flexGrow?: number;
+	/** Click-to-engage: focus + lock this panel when the user clicks it. */
+	onMouseDown?: () => void;
 }
 
 function Panel(props: PanelProps) {
@@ -77,6 +79,7 @@ function Panel(props: PanelProps) {
 			flexShrink={props.widthPercent ? 0 : 1}
 			flexDirection="column"
 			overflow="hidden"
+			onMouseDown={props.onMouseDown}
 		>
 			{props.children}
 		</box>
@@ -140,6 +143,7 @@ export function Layout(props: LayoutProps) {
 					selected={isBrowserSelected()}
 					widthPercent={BROWSER_WIDTH[state.activeTab] ?? 25}
 					minCols={BROWSER_MIN_COLS[state.activeTab] ?? 24}
+					onMouseDown={() => engagePanelFromMouse("browser")}
 				>
 					{props.leftPanel}
 				</Panel>
@@ -150,6 +154,7 @@ export function Layout(props: LayoutProps) {
 					focused={isMainFocused()}
 					selected={isMainSelected()}
 					flexGrow={2}
+					onMouseDown={() => engagePanelFromMouse("main")}
 				>
 					{props.centerPanel}
 				</Panel>
@@ -160,6 +165,7 @@ export function Layout(props: LayoutProps) {
 					focused={isResultsFocused()}
 					selected={isResultsSelected()}
 					widthPercent={25}
+					onMouseDown={() => engagePanelFromMouse("results")}
 				>
 					{props.rightPanel}
 				</Panel>
