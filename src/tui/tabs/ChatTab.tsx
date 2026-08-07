@@ -27,8 +27,11 @@ import type { ChatMessage } from "../../core/types";
 import {
 	type ChatArtifact,
 	type ChatArtifactDiff,
+	type ChatArtifactModelState,
 	attachArtifactsToMessage,
 	collectTurnArtifacts,
+	decompressText,
+	listArtifactStates,
 	snapshotWorkspace,
 	type WorkspaceSnapshot,
 } from "../../chat/artifacts";
@@ -41,6 +44,10 @@ import {
 } from "../../chat/artifact-render";
 import { ArtifactDiffBlock } from "../components/ArtifactDiffBlock";
 import { ArtifactImage } from "../components/ArtifactImage";
+import { KittySceneImage, type SceneLayer } from "../components/KittySceneImage";
+import { findCommand, parseInput } from "../components/CommandMode";
+import { computeBounds } from "../../visualization/gpu-renderer";
+import { orientSpanHorizontal, trianglesToPositions } from "../../visualization/fea-preview";
 import type { Triangle } from "../../visualization/stl-wireframe";
 
 // Detection cache — module-level, so it survives the tab's remounts (the tab
@@ -63,6 +70,7 @@ import {
 	openModelPalette,
 	agentModels,
 	agentEfforts,
+	setActiveTab,
 	setAgentEffort,
 	setInputMode,
 	setStatusMessage,
@@ -866,10 +874,176 @@ function MainChatPanel(props: {
 }
 
 // =============================================================================
-// Results Panel (Context + Chat History)
+// Results Panel (Context + Workspace + Chat History)
 // =============================================================================
 
-type ResultsSection = "context" | "history";
+/** Host-box id/image for the live model preview (fixed ids = deterministic). */
+const WORKSPACE_LIVE_BOX_ID = "chat-workspace-live";
+const WORKSPACE_LIVE_IMAGE_ID = 4800;
+const WORKSPACE_LIVE_COLS = 28;
+const WORKSPACE_LIVE_ROWS = 6;
+/** Filmstrip thumb size (cells) — compact so the narrow Results column fits a
+ *  paging window of thumbs. Fixed sizes keep the layout deterministic. */
+const WORKSPACE_THUMB_COLS = 10;
+const WORKSPACE_THUMB_ROWS = 3;
+const WORKSPACE_THUMBS_VISIBLE = 2;
+
+/**
+ * Right-column Workspace: live 3D model of the current VSP state (mirrored
+ * triangles), the evolution filmstrip (every captured model state, click or
+ * Enter to restore), and shortcut buttons that run the same actions as their
+ * `:` commands. Fixed sizes throughout — nothing depends on timing/layout.
+ */
+function WorkspacePanel(props: {
+	messages: ChatMessage[];
+	selectedThumb: number;
+	onSelectThumb: (idx: number) => void;
+	onRunCommand: (line: string) => void;
+	onRefresh: () => void;
+	onOpenGui: () => void;
+	onRestore: (state: ChatArtifactModelState) => void;
+}) {
+	const states = createMemo(() =>
+		listArtifactStates(props.messages.flatMap((m) => m.artifacts ?? [])),
+	);
+	// Clamp the selection whenever the strip shrinks (cleared chat, dedup).
+	createEffect(() => {
+		if (props.selectedThumb > states().length - 1) {
+			props.onSelectThumb(Math.max(0, states().length - 1));
+		}
+	});
+	const boxActive = () => state.activeTab === "chat";
+
+	// Live model preview — the VSP tab's Model view render path (same
+	// orientation/colour), fed by the mirrored triangles so it needs no VSP tab.
+	const tris = () => state.chatLastModelTriangles as Triangle[];
+	const positions = createMemo(() => {
+		const t = tris();
+		return t.length ? orientSpanHorizontal(trianglesToPositions(t)) : new Float32Array(0);
+	});
+	const bounds = createMemo(() => (positions().length ? computeBounds(positions()) : null));
+	const layers = (): SceneLayer[] =>
+		positions().length
+			? [{ mesh: { positions: positions() }, color: [0.64, 0.68, 0.74], shade: true }]
+			: [];
+	const triCount = () => tris().length;
+
+	// Deterministic per-thumb kitty ids (same hash scheme as the bubble images).
+	const thumbImageId = (at: number, idx: number): number => {
+		const key = `ws-thumb-${at}-${idx}`;
+		let h = 0;
+		for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+		return h;
+	};
+
+	// Paging window: up to WORKSPACE_THUMBS_VISIBLE thumbs, following the
+	// selection so h/l scrolls the strip instead of clipping the focus.
+	const windowStart = createMemo(() => {
+		const n = states().length;
+		if (n <= WORKSPACE_THUMBS_VISIBLE) return 0;
+		return Math.min(Math.max(0, props.selectedThumb - 1), n - WORKSPACE_THUMBS_VISIBLE);
+	});
+	const visibleStates = createMemo(() =>
+		states().slice(windowStart(), windowStart() + WORKSPACE_THUMBS_VISIBLE),
+	);
+	const restoreGlyph = (s: ChatArtifactModelState): string =>
+		s.vsp3 ? "▣" : s.parametric ? "◇" : "·";
+
+	const button = (label: string, run: () => void): JSX.Element => (
+		<box
+			onMouseDown={run}
+			border
+			borderColor="#444444"
+			paddingLeft={1}
+			paddingRight={1}
+			flexShrink={0}
+		>
+			<text fg="#00aaff" attributes={TextAttributes.BOLD}>{label}</text>
+		</box>
+	);
+
+	return (
+		<box flexDirection="column" flexShrink={0}>
+			<text fg="#888888">Live model</text>
+			<box
+				id={WORKSPACE_LIVE_BOX_ID}
+				width={WORKSPACE_LIVE_COLS}
+				height={WORKSPACE_LIVE_ROWS}
+				flexShrink={0}
+				flexDirection="column"
+			>
+				<Show when={triCount() > 0} fallback={<text fg="#555555">no model yet</text>}>
+					<text fg="#555555">live model</text>
+				</Show>
+			</box>
+			<KittySceneImage
+				layers={layers}
+				boxId={WORKSPACE_LIVE_BOX_ID}
+				imageId={WORKSPACE_LIVE_IMAGE_ID}
+				active={boxActive}
+				yaw={() => 0.6}
+				pitch={() => 0.5}
+				fitBounds={bounds}
+			/>
+			<text fg="#777777">
+				{triCount() > 0 ? `${triCount()} triangles` : "build one in the VSP tab"}
+			</text>
+
+			<box height={1} />
+			{/* Shortcut buttons — the actions of the matching `:` commands. */}
+			<box flexDirection="row" gap={1} flexShrink={0}>
+				{button("analyze", () => props.onRunCommand(":analyze"))}
+				{button("polar", () => props.onRunCommand(":polar"))}
+				{button("vsp status", () => props.onRunCommand(":vspstatus"))}
+			</box>
+			<box flexDirection="row" gap={1} flexShrink={0} marginTop={1}>
+				{button("refresh", () => props.onRefresh())}
+				{button("open in VSP GUI", () => props.onOpenGui())}
+			</box>
+
+			<box height={1} />
+			<text fg="#888888">Evolution ({states().length} states)</text>
+			<Show
+				when={states().length > 0}
+				fallback={<text fg="#555555">no model states captured yet</text>}
+			>
+				<box flexDirection="row" gap={1} flexShrink={0}>
+					<For each={visibleStates()}>
+						{(st, idx) => {
+							const absIdx = () => windowStart() + idx();
+							const isSelected = () => absIdx() === props.selectedThumb;
+							const at = st.at;
+							return (
+								<box
+									onMouseDown={() => props.onRestore(st)}
+									border
+									borderColor={isSelected() ? "#00ff88" : "#333333"}
+									flexShrink={0}
+									flexDirection="column"
+								>
+									<ArtifactImage
+										artifact={st}
+										boxId={`ws-thumb-${at}-${absIdx()}`}
+										imageId={thumbImageId(at, absIdx())}
+										active={boxActive}
+										cols={WORKSPACE_THUMB_COLS}
+										rows={WORKSPACE_THUMB_ROWS}
+									/>
+									<text fg={isSelected() ? "#00ff88" : "#777777"}>
+										{isSelected() ? "▸" : " "}{chatTimeLabel(at)} {restoreGlyph(st)}
+									</text>
+								</box>
+							);
+						}}
+					</For>
+				</box>
+				<text fg="#555555">click or [Enter] restores the state</text>
+			</Show>
+		</box>
+	);
+}
+
+type ResultsSection = "context" | "workspace" | "history";
 
 function ResultsPanel(props: {
 	messages: ChatMessage[];
@@ -879,9 +1053,20 @@ function ResultsPanel(props: {
 	onLoadSession: (id: number) => void;
 	onDeleteSession: (id: number) => void;
 	onSaveSession: () => void;
+	selectedThumb: number;
+	onSelectThumb: (idx: number) => void;
+	onRunCommand: (line: string) => void;
+	onRefreshWorkspace: () => void;
+	onOpenVspGui: () => void;
+	onRestoreState: (s: ChatArtifactModelState) => void;
 }) {
 	const [section, setSection] = createSignal<ResultsSection>("context");
 	const [selectedSessionIdx, setSelectedSessionIdx] = createSignal(0);
+
+	// The workspace filmstrip states (deduped + capture-ordered).
+	const modelStates = createMemo(() =>
+		listArtifactStates(props.messages.flatMap((m) => m.artifacts ?? [])),
+	);
 
 	useKeyboard((key) => {
 		// Block when overlays are open — derived from the overlay registry.
@@ -892,13 +1077,23 @@ function ResultsPanel(props: {
 
 		switch (key.name) {
 			case "tab":
-				setSection(section() === "context" ? "history" : "context");
+				setSection(
+					section() === "context"
+						? "workspace"
+						: section() === "workspace"
+							? "history"
+							: "context",
+				);
 				break;
 			case "return":
-				// History: load the highlighted session.
+				// History: load the highlighted session. Workspace: restore the
+				// selected filmstrip state.
 				if (section() === "history" && props.storedSessions.length > 0) {
 					const session = props.storedSessions[selectedSessionIdx()];
 					if (session) props.onLoadSession(session.id);
+				} else if (section() === "workspace" && modelStates().length > 0) {
+					const st = modelStates()[props.selectedThumb] ?? modelStates()[modelStates().length - 1];
+					if (st) props.onRestoreState(st);
 				}
 				break;
 			case "j":
@@ -915,6 +1110,22 @@ function ResultsPanel(props: {
 					props.onSelectMsgIdx(Math.max(props.selectedMsgIdx - 1, 0));
 				} else if (section() === "history" && props.storedSessions.length > 0) {
 					setSelectedSessionIdx(Math.max(selectedSessionIdx() - 1, 0));
+				}
+				break;
+			case "h":
+			case "left":
+				// Filmstrip: move the selection backwards along the strip.
+				if (section() === "workspace") {
+					props.onSelectThumb(Math.max(0, props.selectedThumb - 1));
+				}
+				break;
+			case "l":
+			case "right":
+				// Filmstrip: move the selection forwards along the strip.
+				if (section() === "workspace") {
+					props.onSelectThumb(
+						Math.min(props.selectedThumb + 1, Math.max(0, modelStates().length - 1)),
+					);
 				}
 				break;
 			case "g":
@@ -962,6 +1173,13 @@ function ResultsPanel(props: {
 				</text>
 				<text fg="#555555"> </text>
 				<text
+					fg={section() === "workspace" ? "#ffaa00" : "#555555"}
+					attributes={section() === "workspace" ? TextAttributes.BOLD : 0}
+				>
+					[Workspace]
+				</text>
+				<text fg="#555555"> </text>
+				<text
 					fg={section() === "history" ? "#00ff88" : "#555555"}
 					attributes={section() === "history" ? TextAttributes.BOLD : 0}
 				>
@@ -969,6 +1187,19 @@ function ResultsPanel(props: {
 				</text>
 			</box>
 			<box height={1} />
+
+			{/* Workspace Section — live model + evolution filmstrip + shortcuts. */}
+			<Show when={section() === "workspace"}>
+				<WorkspacePanel
+					messages={props.messages}
+					selectedThumb={props.selectedThumb}
+					onSelectThumb={props.onSelectThumb}
+					onRunCommand={props.onRunCommand}
+					onRefresh={props.onRefreshWorkspace}
+					onOpenGui={props.onOpenVspGui}
+					onRestore={props.onRestoreState}
+				/>
+			</Show>
 
 			{/* Context Section */}
 			<Show when={section() === "context"}>
@@ -1073,6 +1304,9 @@ function ResultsPanel(props: {
 				<Show when={section() === "history"}>
 					<text fg="#555555">[s] save · [Enter] load · [d] delete</text>
 				</Show>
+				<Show when={section() === "workspace"}>
+					<text fg="#555555">[h/l] state · [Enter] restore</text>
+				</Show>
 				<text fg="#555555">[Esc] back</text>
 			</Show>
 		</box>
@@ -1171,6 +1405,104 @@ export function ChatTab() {
 
 	// Message selection for history panel
 	const [selectedMsgIdx, setSelectedMsgIdx] = createSignal(0);
+
+	// Filmstrip selection for the Workspace panel (persists across tab switches
+	// like the other chat state — the tab unmounts on every visit).
+	const [selectedThumb, setSelectedThumb] = createSignal(0);
+
+	// =========================================================================
+	// Workspace panel actions
+	// =========================================================================
+
+	// Run a `:` command through the shared command registry — the exact actions
+	// the command palette executes (close/quit are no-ops: no palette is open).
+	const runCommand = (line: string): void => {
+		try {
+			const { command, args } = parseInput(line);
+			const cmd = findCommand(command);
+			if (cmd) {
+				cmd.action(args, () => undefined, () => undefined);
+			} else {
+				setStatusMessage(`Unknown command: ${command}`);
+			}
+		} catch (err) {
+			setStatusMessage(`Command failed: ${err instanceof Error ? err.message : String(err)}`);
+		}
+	};
+
+	// `refresh`: re-check OpenVSP availability (the VSP tab's `r` action). The
+	// live model + filmstrip re-read reactively from the store/messages.
+	const refreshWorkspace = (): void => {
+		setStatusMessage("Checking OpenVSP...");
+		void (async () => {
+			try {
+				const { VSPService, clearStatusCache } = await import("../../integrations/openvsp/service");
+				clearStatusCache();
+				const s = await new VSPService().checkAvailability();
+				setStatusMessage(s.available ? "OpenVSP ready" : "OpenVSP not found");
+			} catch (err) {
+				setStatusMessage(`Error: ${err}`);
+			}
+		})();
+	};
+
+	// `open in VSP GUI`: launch the desktop OpenVSP GUI with the session model —
+	// the same launch path the VSP tab's `o` uses.
+	const openVspGui = (): void => {
+		void (async () => {
+			try {
+				const { VSPService, VSP_TEMP_MODEL_PATH } = await import("../../integrations/openvsp/service");
+				const s = await new VSPService().checkAvailability();
+				if (!s.available || !s.executablePath) {
+					setStatusMessage("OpenVSP GUI not installed — VSP tab: press i to install");
+					setActiveTab("vsp");
+					return;
+				}
+				const { launchVSPWithFixes } = await import("../../integrations/openvsp/display-fix");
+				const { existsSync } = await import("node:fs");
+				const openArgs = existsSync(VSP_TEMP_MODEL_PATH) ? [VSP_TEMP_MODEL_PATH] : [];
+				launchVSPWithFixes(s.executablePath, openArgs);
+				setStatusMessage("OpenVSP GUI launched");
+			} catch (err) {
+				setStatusMessage(`OpenVSP GUI launch failed: ${err instanceof Error ? err.message : String(err)}`);
+			}
+		})();
+	};
+
+	// Filmstrip restore. File-only states work today: the captured .vsp3 copy is
+	// decompressed to a temp file, published back as the session model, and the
+	// VSP tab opened (its Model view shows the restored geometry). Parametric
+	// restore (designer preloaded from a definition) is deferred to Task 11 —
+	// the designers have no load-from-definition entry point yet, so a parametric
+	// state opens the VSP tab with a note instead.
+	const restoreState = (modelState: ChatArtifactModelState): void => {
+		const vsp3 = modelState.vsp3;
+		if (vsp3) {
+			void (async () => {
+				try {
+					const { writeFileSync, mkdtempSync } = await import("node:fs");
+					const { join } = await import("node:path");
+					const { tmpdir } = await import("node:os");
+					const { publishModelToSession } = await import("../../integrations/openvsp/service");
+					const dir = mkdtempSync(join(tmpdir(), "aerotui-restore-"));
+					const copyPath = join(dir, "restore.vsp3");
+					writeFileSync(copyPath, decompressText(vsp3));
+					publishModelToSession(copyPath);
+					setActiveTab("vsp");
+					setStatusMessage("Restored model state — VSP tab");
+				} catch (err) {
+					setStatusMessage(`Restore failed: ${err instanceof Error ? err.message : String(err)}`);
+				}
+			})();
+			return;
+		}
+		if (modelState.parametric) {
+			setActiveTab("vsp");
+			setStatusMessage("Parametric restore is deferred (designer preload lands in Task 11) — opening VSP tab");
+			return;
+		}
+		setStatusMessage("This state has no restore payload (parametric or .vsp3)");
+	};
 
 	// Chat history state (SQLite-backed)
 	const [storedSessions, setStoredSessions] = createSignal<ChatSession[]>([]);
@@ -1776,6 +2108,12 @@ export function ChatTab() {
 				onLoadSession={loadSession}
 				onDeleteSession={deleteSession}
 				onSaveSession={() => saveSession()}
+				selectedThumb={selectedThumb()}
+				onSelectThumb={setSelectedThumb}
+				onRunCommand={runCommand}
+				onRefreshWorkspace={refreshWorkspace}
+				onOpenVspGui={openVspGui}
+				onRestoreState={restoreState}
 			/>
 		),
 	};

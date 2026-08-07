@@ -132,6 +132,28 @@ export async function renderModelPreview(
 	return Buffer.from(encodePng(rgba, width, height)).toString("base64");
 }
 
+/**
+ * Collect the model states for the Workspace evolution filmstrip: every captured
+ * model state, ordered by capture time, deduped by PNG fingerprint (identical
+ * render = the same state — keep the EARLIEST capture, so the strip reads as a
+ * timeline of first appearances). Non-model artifacts (diffs) and unrenderable
+ * states (no png) are skipped.
+ *
+ * Scans the session's message artifacts — the capture pipeline's actual storage
+ * (PNG/vsp3 ride inline on messages; the sidecar `~/.aerotui/chat-artifacts/`
+ * directory is deferred). Restore payloads (vsp3/parametric) survive on the
+ * returned state untouched.
+ */
+export function listArtifactStates(artifacts: readonly ChatArtifact[]): ChatArtifactModelState[] {
+	const byFingerprint = new Map<string, ChatArtifactModelState>();
+	for (const a of artifacts) {
+		if (a.kind !== "model" || a.png === "") continue;
+		const existing = byFingerprint.get(a.png);
+		if (!existing || a.at < existing.at) byFingerprint.set(a.png, a);
+	}
+	return [...byFingerprint.values()].sort((a, b) => a.at - b.at);
+}
+
 export interface TurnResult {
 	changedFiles: string[];
 	/** colorizeDiff-styled lines for the diff artifact (may be empty). */

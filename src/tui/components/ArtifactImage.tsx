@@ -32,6 +32,10 @@ interface ArtifactImageProps {
 	/** Only paint while true (e.g. the chat tab is active). */
 	active: () => boolean;
 	layoutTick?: () => number;
+	/** Host-box size in cells; defaults to the bubble pair size. The filmstrip
+	 *  passes a compact size so several thumbs fit the narrow Results panel. */
+	cols?: number;
+	rows?: number;
 }
 
 export function ArtifactImage(props: ArtifactImageProps): JSX.Element {
@@ -47,8 +51,8 @@ export function ArtifactImage(props: ArtifactImageProps): JSX.Element {
 	return (
 		<box
 			id={props.boxId}
-			width={ARTIFACT_IMAGE_COLS}
-			height={ARTIFACT_IMAGE_ROWS}
+			width={props.cols ?? ARTIFACT_IMAGE_COLS}
+			height={props.rows ?? ARTIFACT_IMAGE_ROWS}
 			flexShrink={0}
 			flexDirection="column"
 		>
