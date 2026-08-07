@@ -293,6 +293,8 @@ const initialState: AppState = {
 	chatStreaming: false,
 	chatStreamingResponse: "",
 	chatVimMode: false,
+	chatShowTimestamps: false,
+	chatLastModelTriangles: [],
 
 	// Session tracking
 	sessionPolars: [],
@@ -2726,6 +2728,25 @@ export function appendChatStreamingResponse(text: string): void {
  */
 export function setChatVimMode(enabled: boolean): void {
 	setState("chatVimMode", enabled);
+}
+
+/**
+ * Mirror the VSP model triangles into the store so the chat can render/compare
+ * the model without the VSP tab mounted. Called by the VSP tab next to every
+ * setModelTris — the mirror is ALWAYS the current wireframe state. unknown[]
+ * keeps the store free of the visualization layer.
+ */
+export function publishModelTriangles(tris: unknown[]): void {
+	setState("chatLastModelTriangles", tris);
+}
+
+/**
+ * Replace the mirror wholesale (e.g. after a turn the mirror already holds the
+ * post-turn triangles from the VSP tab's publish calls — this call asserts that
+ * state is committed).
+ */
+export function setChatLastModelTriangles(tris: unknown[]): void {
+	setState("chatLastModelTriangles", tris);
 }
 
 // =============================================================================

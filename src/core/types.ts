@@ -700,6 +700,12 @@ export interface AppState {
 	chatStreamingResponse: string;
 	/** Vim mode enabled for chat input */
 	chatVimMode: boolean;
+	/** Show timestamps on chat message meta rows (default off — clean opencode look) */
+	chatShowTimestamps: boolean;
+	/** Mirror of the VSP model triangles, published by the VSP tab — lets the chat
+	 *  render/compare the model without the VSP tab mounted. unknown[] so the
+	 *  store never imports the visualization layer. */
+	chatLastModelTriangles: unknown[];
 
 	// =========================================================================
 	// Session Context Tracking (for AI context)
@@ -745,6 +751,10 @@ export interface ChatMessage {
 	timestamp: Date;
 	/** display name of who produced an assistant message (the agent/provider) */
 	author?: string;
+	/** Workspace artifacts (diff block / model before-after pair) attached to an
+	 *  assistant message after its turn. Inline import type keeps core/types free
+	 *  of a runtime dependency on the chat pipeline. */
+	artifacts?: import("../chat/artifacts").ChatArtifact[];
 }
 
 // =============================================================================

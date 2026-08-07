@@ -42,6 +42,22 @@ export function decompressText(payload: string): string {
 	return inflateSync(Buffer.from(payload, "base64")).toString("utf8");
 }
 
+/**
+ * Return a NEW message with `artifacts` appended (the original message is left
+ * untouched — Solid stores must never get mutated objects). When the message has
+ * no artifacts yet this is equivalent to a shallow copy plus the list.
+ */
+export function attachArtifactsToMessage(
+	message: import("../core/types").ChatMessage,
+	artifacts: ChatArtifact[],
+): import("../core/types").ChatMessage {
+	if (artifacts.length === 0) return message;
+	return {
+		...message,
+		artifacts: [...(message.artifacts ?? []), ...artifacts],
+	};
+}
+
 export interface WorkspaceSnapshot {
 	gitChanged: boolean;
 	/** Paths changed since HEAD (from git status --porcelain). */

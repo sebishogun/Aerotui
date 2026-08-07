@@ -88,6 +88,7 @@ import {
 	openVspPrompt,
 	openWingDesigner,
 	openAircraftDesigner,
+	publishModelTriangles,
 	selectAirfoil,
 	setActiveTab,
 	setFocusedPanel,
@@ -2902,7 +2903,14 @@ export function VSPTab() {
 	// can't feed the wireframe). Empty until a model is created — the view then
 	// falls back to the demo wing. Set by the create handlers below.
 	const modelTris = vspModelTris;
-	const setModelTris = setVspModelTris;
+	// Every setModelTris call site also mirrors the triangles into the store so
+	// the CHAT tab can render the model without the VSP tab mounted (artifact
+	// capture + the Workspace panel). Binding through one local setter keeps the
+	// mirror structurally in sync — a future call site can't forget to publish.
+	const setModelTris = (tris: Triangle[]): void => {
+		setVspModelTris(tris);
+		publishModelTriangles(tris);
+	};
 	const [wireLoading] = createSignal(false);
 	// Picking a view from the browser drops the user straight into the centre
 	// panel, engaged — so a command like "create" needs no Esc → arrow → Enter.
