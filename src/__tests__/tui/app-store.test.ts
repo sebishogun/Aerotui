@@ -27,9 +27,11 @@ import {
 	openLearn,
 	openSettings,
 	prevTab,
+	publishModelTriangles,
 	removePolarFromComparison,
 	resetChatScrollback,
 	setActiveTab,
+	setChatLastParametric,
 	setChatMessages,
 	setChatShowTimestamps,
 	setChatStreaming,
@@ -367,5 +369,18 @@ describe("chat scrollback windowing", () => {
 		expect(state.chatMessages.length).toBe(100);
 		expect(Object.keys(state.chatCompressedOld).length).toBe(51);
 		expect(state.chatMessages[0]?.content).toBe(chatMsg(51).content);
+	});
+
+	test("parametric provenance: publish alone keeps it, explicit clear drops it", () => {
+		// the VSPTab binding pairs these — a non-designer site (demo/import/GUI
+		// reload) publishes triangles without a definition, which must NOT leave
+		// stale provenance behind; the binding clears it via setChatLastParametric(null)
+		const def = { name: "W", stations: [{ airfoil: "NACA 2412", chord: 1 }], segments: [{ span: 2 }] };
+		setChatLastParametric(def);
+		publishModelTriangles([1, 2, 3]);
+		expect(state.chatLastModelTriangles).toEqual([1, 2, 3]);
+		expect(state.chatLastParametric).toEqual(def);
+		setChatLastParametric(null);
+		expect(state.chatLastParametric).toBeNull();
 	});
 });
