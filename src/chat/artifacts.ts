@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { DiffLine } from "../core/git-diff";
 import { getDataDir } from "../core/paths";
@@ -50,10 +50,15 @@ export interface WorkspaceSnapshot {
 	vspFingerprint: string | null;
 	/** Epoch ms the snapshot was taken (before/after pair timestamps). */
 	capturedAt: number;
+	/** Zlib-compressed (compressText) session .vsp3 copy (base64), or undefined when no session file exists. */
+	vsp3?: string;
 }
 
-/** Pre-turn snapshot of the workspace state (git changes + VSP session model fingerprint). */
-export function snapshotWorkspace(workspacePath = process.cwd()): WorkspaceSnapshot {
+/** Pre-turn snapshot of the workspace state (git changes + VSP session model fingerprint + .vsp3 copy). */
+export function snapshotWorkspace(
+	workspacePath = process.cwd(),
+	sessionPath = join(getDataDir(), "aerotui-vsp-session.vsp3"),
+): WorkspaceSnapshot {
 	let changedFiles: string[] = [];
 	try {
 		const r = spawnSync("git", ["status", "--porcelain", "-z"], { cwd: workspacePath, encoding: "utf8" });
@@ -71,15 +76,23 @@ export function snapshotWorkspace(workspacePath = process.cwd()): WorkspaceSnaps
 	}
 	let vspFingerprint: string | null = null;
 	try {
-		const p = join(getDataDir(), "aerotui-vsp-session.vsp3");
-		if (existsSync(p)) {
-			const st = statSync(p);
+		if (existsSync(sessionPath)) {
+			const st = statSync(sessionPath);
 			vspFingerprint = `${st.mtimeMs}:${st.size}`;
 		}
 	} catch {
 		/* no session model yet */
 	}
-	return { gitChanged: changedFiles.length > 0, changedFiles, vspFingerprint, capturedAt: Date.now() };
+	return { gitChanged: changedFiles.length > 0, changedFiles, vspFingerprint, capturedAt: Date.now(), vsp3: loadSessionVsp3(sessionPath) };
+}
+
+/** Zlib-compress the session .vsp3 file (base64) or undefined when it can't be read. */
+function loadSessionVsp3(sessionPath: string): string | undefined {
+	try {
+		return compressText(readFileSync(sessionPath, "utf8"));
+	} catch {
+		return undefined;
+	}
 }
 
 /**
@@ -125,11 +138,21 @@ export interface ArtifactCapture {
 /**
  * After an agent turn: compare against the pre-turn snapshot and produce the
  * artifacts to attach (diff block + before/after model pair).
+ *
+ * Caller contract:
+ * - `turn.vspChanged` must be computed by the CALLER (e.g.
+ *   `before.vspFingerprint !== fingerprintAfter`) — this function does not compare.
+ * - `turn.changedFiles`/`diffLines` are the POST-TURN working tree (cumulative
+ *   across turns in an agentic session, not a per-turn delta — deliberate
+ *   opencode-style choice).
+ * - A deleted session model renders no after artifact (empty `modelTrisAfter`
+ *   skips the pair).
  */
 export async function captureArtifacts(
 	before: WorkspaceSnapshot,
 	turn: TurnResult,
 	modelTrisBefore: Triangle[] = [],
+	sessionPath = join(getDataDir(), "aerotui-vsp-session.vsp3"),
 ): Promise<ArtifactCapture> {
 	const now = Date.now();
 	const diff: ChatArtifactDiff | null =
@@ -137,7 +160,10 @@ export async function captureArtifacts(
 			? {
 					kind: "diff",
 					title: `${turn.changedFiles.length} file${turn.changedFiles.length === 1 ? "" : "s"} changed`,
-					lines: turn.diffLines,
+					lines:
+						turn.diffLines.length > 0
+							? turn.diffLines
+							: turn.changedFiles.map((f) => ({ text: f, fg: "#bbbbbb" })),
 					at: now,
 				}
 			: null;
@@ -153,12 +179,20 @@ export async function captureArtifacts(
 					png: pngBefore,
 					stage: "before",
 					at: before.capturedAt,
+					...(before.vsp3 ? { vsp3: before.vsp3 } : {}),
 				};
 			}
 		}
 		const pngAfter = await renderModelPreview(turn.modelTrisAfter);
 		if (pngAfter) {
-			modelAfter = { kind: "model", png: pngAfter, stage: "after", at: now };
+			const vsp3After = loadSessionVsp3(sessionPath); // post-turn file read at capture time
+			modelAfter = {
+				kind: "model",
+				png: pngAfter,
+				stage: "after",
+				at: now,
+				...(vsp3After ? { vsp3: vsp3After } : {}),
+			};
 		}
 	}
 

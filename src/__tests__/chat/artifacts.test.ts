@@ -93,12 +93,16 @@ describe("workspace snapshot parsing", () => {
 
 describe("artifact capture around a turn", () => {
 	let dir = "";
+	const SESSION = '<?xml version="1.0"?><Vsp_Geometry><Name>test</Name></Vsp_Geometry>';
 	beforeAll(() => {
 		dir = mkdtempSync(join(tmpdir(), "aerotui-artsnap-"));
+		writeFileSync(join(dir, "session.vsp3"), SESSION);
 	});
 	afterAll(() => {
 		if (dir) rmSync(dir, { recursive: true, force: true });
 	});
+
+	const sessionPath = () => join(dir, "session.vsp3");
 
 	const tri = (): Triangle => [
 		[0, 0, 0],
@@ -122,7 +126,7 @@ describe("artifact capture around a turn", () => {
 	});
 
 	test("before/after model pair when a model existed before the turn", async () => {
-		const before = snapshotWorkspace(dir);
+		const before = snapshotWorkspace(dir, sessionPath());
 		const trisBefore = [tri()];
 		const trisAfter: Triangle[] = [
 			tri(),
@@ -137,12 +141,46 @@ describe("artifact capture around a turn", () => {
 			diffLines: [],
 			modelTrisAfter: trisAfter,
 			vspChanged: true,
-		}, trisBefore);
+		}, trisBefore, sessionPath());
 		expect(result.diff).toBeNull();
 		expect(result.modelBefore).not.toBeNull();
 		expect(result.modelBefore?.stage).toBe("before");
 		expect(result.modelAfter).not.toBeNull();
 		expect(result.modelAfter?.stage).toBe("after");
 		expect(result.modelAfter?.png).not.toBe(result.modelBefore?.png); // renders differ
+		// session .vsp3 copies ride the model artifacts (restore path)
+		expect(before.vsp3).toBeTruthy();
+		expect(result.modelBefore?.vsp3).toBe(before.vsp3);
+		expect(result.modelAfter?.vsp3).toBeTruthy();
+		expect(decompressText(result.modelAfter?.vsp3 ?? "")).toBe(SESSION);
+		// ordering: before at snapshot time, after at or after that
+		expect(result.modelBefore?.at).toBe(before.capturedAt);
+		expect(result.modelAfter?.at ?? 0).toBeGreaterThanOrEqual(result.modelBefore?.at ?? 0);
+	});
+
+	test("snapshot vsp3 round-trips and is undefined without a session file", () => {
+		const s = snapshotWorkspace(dir, sessionPath());
+		expect(s.vsp3).toBeTruthy();
+		expect(decompressText(s.vsp3 ?? "")).toBe(SESSION);
+		const missing = snapshotWorkspace(dir, join(dir, "nope.vsp3"));
+		expect(missing.vsp3).toBeUndefined();
+	});
+
+	test("diff artifact falls back to file names when diffLines is empty", async () => {
+		const before = snapshotWorkspace(dir, sessionPath());
+		const result = await captureArtifacts(before, {
+			changedFiles: ["a.txt", "b.txt"],
+			diffLines: [],
+			modelTrisAfter: [],
+			vspChanged: false,
+		});
+		expect(result.diff).not.toBeNull();
+		expect(result.diff?.title).toContain("2 files");
+		expect(result.diff?.lines).toEqual([
+			{ text: "a.txt", fg: "#bbbbbb" },
+			{ text: "b.txt", fg: "#bbbbbb" },
+		]);
+		expect(result.modelAfter).toBeNull();
+		expect(result.modelBefore).toBeNull();
 	});
 });
