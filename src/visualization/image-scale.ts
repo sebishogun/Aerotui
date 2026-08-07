@@ -15,12 +15,12 @@ export function scaleRGBA(
 	if (srcW === dstW && srcH === dstH) return src;
 	const dst = new Uint8ClampedArray(dstW * dstH * 4);
 	for (let y = 0; y < dstH; y++) {
-		const sy = ((y + 0.5) * srcH) / dstH - 0.5;
+		const sy = Math.min(Math.max(((y + 0.5) * srcH) / dstH - 0.5, 0), srcH - 1);
 		const y0 = Math.max(0, Math.floor(sy));
 		const y1 = Math.min(srcH - 1, y0 + 1);
 		const fy = sy - y0;
 		for (let x = 0; x < dstW; x++) {
-			const sx = ((x + 0.5) * srcW) / dstW - 0.5;
+			const sx = Math.min(Math.max(((x + 0.5) * srcW) / dstW - 0.5, 0), srcW - 1);
 			const x0 = Math.max(0, Math.floor(sx));
 			const x1 = Math.min(srcW - 1, x0 + 1);
 			const fx = sx - x0;

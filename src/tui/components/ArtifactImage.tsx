@@ -19,7 +19,7 @@ import { KittyPlotImage } from "./KittyPlotImage";
  * column (~300×120 px at 10×20 px per cell) so a before/after pair fits
  * side-by-side. Fixed size = deterministic layout.
  */
-export const ARTIFACT_IMAGE_COLS = 30;
+export const ARTIFACT_IMAGE_COLS = 22;
 export const ARTIFACT_IMAGE_ROWS = 6;
 
 interface ArtifactImageProps {

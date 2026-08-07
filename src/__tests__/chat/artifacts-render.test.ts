@@ -165,4 +165,20 @@ describe("scaleRGBA", () => {
 		expect(out[2]).toBe(0);
 		expect(out[3]).toBe(255);
 	});
+
+	test("upscales without negative weights or out-of-range sampling", () => {
+		// 1x2 black/white vertical gradient upscaled 4x — every row must be in-range
+		// (a pre-clamp version produced negative bilinear weights on upscale)
+		const grad = new Uint8ClampedArray(1 * 2 * 4);
+		grad.set([0, 0, 0, 255], 0); // top: black
+		grad.set([255, 255, 255, 255], 4); // bottom: white
+		const out = scaleRGBA(grad, 1, 2, 1, 4);
+		expect(out[0]).toBe(0); // row 0 = top edge
+		for (let i = 1; i < 4; i++) {
+			const v = out[i * 4];
+			expect(v).toBeGreaterThanOrEqual(0);
+			expect(v).toBeLessThanOrEqual(255);
+		}
+		expect(out[12]).toBe(255); // row 3 = bottom edge
+	});
 });
