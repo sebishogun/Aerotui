@@ -1590,7 +1590,10 @@ export function App() {
 
 			// Quit
 			case "q":
-				if (!key.ctrl && !key.shift) {
+				// The Git tab's native diff claims q (and d) to CLOSE the diff —
+				// both handlers fire for the same key (all global listeners run),
+				// so without this guard pressing q in the diff QUITS the app too.
+				if (!key.ctrl && !key.shift && !(state.activeTab === "git" && state.gitDiffOpen)) {
 					cleanupAndExit(renderer, 0);
 				}
 				break;

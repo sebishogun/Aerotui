@@ -559,7 +559,7 @@ function GitDiffView(props: { lines: DiffLine[] }) {
 					Working-tree diff
 				</text>
 				<text fg="#555555">
-					j/k · ↑/↓ · space/PgDn · g/G scroll · Esc close · {props.lines.length} lines
+					j/k · ↑/↓ · space/PgDn · g/G scroll · Esc/q/d close · {props.lines.length} lines
 				</text>
 				<box height={1} />
 			</box>

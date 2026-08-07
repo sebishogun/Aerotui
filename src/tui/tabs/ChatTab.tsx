@@ -1068,10 +1068,19 @@ export function WorkspacePanel(props: {
 			</text>
 
 			<box height={1} />
-			{/* Shortcut buttons — the actions of the matching `:` commands. */}
+			{/* Shortcut buttons — the actions of the matching `:` commands. The
+			    analyze/polar buttons switch to the Analysis tab so the run, the
+			    spinner and the result are VISIBLE — running them from the chat
+			    panel alone produced no visible feedback ("not working"). */}
 			<box flexDirection="row" gap={1} flexShrink={0}>
-				{button("analyze", () => props.onRunCommand(":analyze"))}
-				{button("polar", () => props.onRunCommand(":polar"))}
+				{button("analyze", () => {
+					props.onRunCommand(":analyze");
+					setActiveTab("analysis");
+				})}
+				{button("polar", () => {
+					props.onRunCommand(":polar");
+					setActiveTab("analysis");
+				})}
 				{button("vsp status", () => props.onRunCommand(":vspstatus"))}
 			</box>
 			<box flexDirection="row" gap={1} flexShrink={0} marginTop={1}>
