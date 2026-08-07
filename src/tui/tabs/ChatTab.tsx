@@ -12,7 +12,7 @@
 
 import { SyntaxStyle, TextAttributes } from "@opentui/core";
 import { logError } from "../logger";
-import { useKeyboard } from "@opentui/solid";
+import { useKeyboard, useRenderer } from "@opentui/solid";
 import {
 	type JSX,
 	For,
@@ -35,6 +35,7 @@ import {
 	type WorkspaceSnapshot,
 } from "../../chat/artifacts";
 import { CHAT_INFLATE_BATCH } from "../../chat/scrollback";
+import { planJump } from "../../chat/search";
 import { ChatSearchOverlay } from "../components/ChatSearchOverlay";
 import {
 	type ModelArtifactRender,
@@ -207,8 +208,13 @@ function MessageBubble(props: { message: ChatMessage }) {
 		return bits.join(" · ");
 	};
 
+	// Deterministic id per message — search jumps find the bubble in the
+	// message scrollbox via scrollChildIntoView. Id-less messages (mid-stream
+	// bypass) don't get one: they can't be jump targets.
+	const bubbleId = () => (props.message.id ? `chat-msg-${props.message.id}` : undefined);
+
 	return (
-		<box flexDirection="column" marginBottom={1} width="100%">
+		<box id={bubbleId()} flexDirection="column" marginBottom={1} width="100%">
 			{/* Meta row: author · time (time only when the timestamp toggle is on). */}
 			<box flexDirection="row" flexShrink={0}>
 				<text
@@ -843,40 +849,53 @@ function MainChatPanel(props: {
 								</Show>
 							</box>
 						</Show>
-						<For each={props.messages}>
-							{(msg) => <MessageBubble message={msg} />}
-						</For>
+						{/* The message list scrolls (scrollbox — hidden scrollbars) so a
+						    search jump can bring any message into view; the list starts
+						    at the top exactly like the pre-scrollbox clipped layout. */}
+						<scrollbox
+							id={CHAT_MESSAGES_SCROLLBOX_ID}
+							flexGrow={1}
+							scrollbarOptions={{ visible: false }}
+							horizontalScrollbarOptions={{ visible: false }}
+							verticalScrollbarOptions={{ visible: false }}
+						>
+							<box flexDirection="column">
+								<For each={props.messages}>
+									{(msg) => <MessageBubble message={msg} />}
+								</For>
 
-						{/* Streaming response */}
-						<Show when={props.isStreaming}>
-							<box flexDirection="column" marginBottom={1}>
-								<box flexDirection="row" flexShrink={0}>
-									<text fg={getModeColor()} attributes={TextAttributes.BOLD}>
-										{getModeDisplay()}
-									</text>
-									<Show when={props.chatMode !== "llm"}>
-										<text fg={getStageColor(props.currentStage)} attributes={TextAttributes.BOLD}>
-											{" "}[{getStageLabel(props.currentStage)}]
-										</text>
-									</Show>
-								</box>
-								{/* Same block styling as finished assistant bubbles. */}
-								<AssistantBlock>
-									{/* Render the live stream as markdown too, so it doesn't show
-									    raw bold/heading/table syntax and then snap when done. */}
-									<Show
-										when={props.streamingResponse}
-										fallback={
-											<text fg="#888888">
-												{props.chatMode === "llm" ? "Thinking…" : ""}
+								{/* Streaming response */}
+								<Show when={props.isStreaming}>
+									<box flexDirection="column" marginBottom={1}>
+										<box flexDirection="row" flexShrink={0}>
+											<text fg={getModeColor()} attributes={TextAttributes.BOLD}>
+												{getModeDisplay()}
 											</text>
-										}
-									>
-										<MarkdownText content={props.streamingResponse} streaming />
-									</Show>
-								</AssistantBlock>
+											<Show when={props.chatMode !== "llm"}>
+												<text fg={getStageColor(props.currentStage)} attributes={TextAttributes.BOLD}>
+													{" "}[{getStageLabel(props.currentStage)}]
+												</text>
+											</Show>
+										</box>
+										{/* Same block styling as finished assistant bubbles. */}
+										<AssistantBlock>
+											{/* Render the live stream as markdown too, so it doesn't show
+											    raw bold/heading/table syntax and then snap when done. */}
+											<Show
+												when={props.streamingResponse}
+												fallback={
+													<text fg="#888888">
+														{props.chatMode === "llm" ? "Thinking…" : ""}
+													</text>
+												}
+											>
+												<MarkdownText content={props.streamingResponse} streaming />
+											</Show>
+										</AssistantBlock>
+									</box>
+								</Show>
 							</box>
-						</Show>
+						</scrollbox>
 					</Show>
 				</box>
 
@@ -926,6 +945,8 @@ const WORKSPACE_LIVE_BOX_ID = "chat-workspace-live";
 const WORKSPACE_LIVE_IMAGE_ID = 4800;
 const WORKSPACE_LIVE_COLS = 28;
 const WORKSPACE_LIVE_ROWS = 6;
+/** Id of the center message list scrollbox — search jumps scroll it into view. */
+const CHAT_MESSAGES_SCROLLBOX_ID = "chat-messages-scroll";
 /** Filmstrip thumb size (cells) — compact so the narrow Results column fits a
  *  paging window of thumbs. Fixed sizes keep the layout deterministic. */
 const WORKSPACE_THUMB_COLS = 10;
@@ -1470,8 +1491,21 @@ export function ChatTab() {
 	// Full-history search: `/` opens the overlay. Jumping to a match inflates
 	// scrollback batches until the match's message is in the visible window
 	// (a jump target can sit arbitrarily deep in the compressed history), then
-	// selects it — the Results panel's Context list highlights the jump.
+	// selects + scrolls to it. `userJumpedTo` pins the auto-select effect to
+	// the jumped message — without it, the "select newest on change" effect
+	// re-runs after the inflation and snaps the highlight back to the latest
+	// message, so the jump visibly never happened. The pin clears when the
+	// user sends a message, navigates manually, or the jumped message leaves
+	// the window (re-compressed by a later push) — selection falls back to
+	// newest, so a jump is never silently undone by a window change.
 	// =========================================================================
+	const [userJumpedTo, setUserJumpedTo] = createSignal<string | null>(null);
+
+	// Jump cap: batches × CHAT_INFLATE_BATCH (25) — 10k messages, a ~700ms
+	// worst-case synchronous inflate on an explicit user jump. Bounded so a
+	// pathological history can't freeze the UI forever.
+	const JUMP_MAX_BATCHES = 400;
+
 	useKeyboard((key) => {
 		if (isAnyOverlayOpen()) return;
 		if (state.activeTab !== "chat") return;
@@ -1481,23 +1515,55 @@ export function ChatTab() {
 		if (key.name === "/") openChatSearch();
 	});
 
+	const renderer = useRenderer();
+
 	const jumpToMessageId = (id: string): void => {
-		let guard = 0;
-		while (
-			!state.chatMessages.some((m) => m.id === id) &&
-			Object.keys(state.chatCompressedOld).length > 0 &&
-			guard < 100
-		) {
-			inflateOlderChatBatch(CHAT_INFLATE_BATCH);
-			guard++;
+		const plan = planJump(
+			id,
+			state.chatMessages,
+			state.chatCompressedOld,
+			CHAT_INFLATE_BATCH,
+			JUMP_MAX_BATCHES,
+		);
+		if (plan.status === "cap-hit") {
+			setStatusMessage(
+				`Match is deeper than the load cap (${JUMP_MAX_BATCHES * CHAT_INFLATE_BATCH} messages) — scroll up with PgUp to reach it`,
+			);
+			return;
+		}
+		if (plan.status === "not-found") {
+			setUserJumpedTo(null);
+			setStatusMessage("Search match is no longer in the history");
+			return;
+		}
+		if (plan.status === "jump") {
+			for (let i = 0; i < plan.batches; i++) inflateOlderChatBatch(CHAT_INFLATE_BATCH);
 		}
 		const idx = state.chatMessages.findIndex((m) => m.id === id);
-		if (idx >= 0) {
-			setSelectedMsgIdx(idx);
-			setStatusMessage(`Jumped to message ${idx + 1} of ${state.chatMessages.length}`);
-		} else {
+		if (idx < 0) {
+			setUserJumpedTo(null);
 			setStatusMessage("Search match is no longer in the history");
+			return;
 		}
+		setUserJumpedTo(id);
+		setSelectedMsgIdx(idx);
+		setStatusMessage(`Jumped to message ${idx + 1} of ${state.chatMessages.length}`);
+		// Bring the match into view: the message list is an OpenTUI scrollbox;
+		// scrollChildIntoView is deferred a tick so the windowed list has
+		// re-rendered (same deferred-scroll pattern as the Learn reader).
+		setTimeout(() => {
+			const sb = renderer.root.findDescendantById(CHAT_MESSAGES_SCROLLBOX_ID) as unknown as
+				| { scrollChildIntoView: (childId: string) => void }
+				| null;
+			sb?.scrollChildIntoView(`chat-msg-${id}`);
+		}, 0);
+	};
+
+	// Manual selection (Results Context j/k) ends any jump pin — the user took
+	// over navigation; the next append goes back to auto-select newest.
+	const selectMessageIdx = (idx: number): void => {
+		setUserJumpedTo(null);
+		setSelectedMsgIdx(idx);
 	};
 
 	// Filmstrip selection for the Workspace panel (persists across tab switches
@@ -1604,12 +1670,26 @@ export function ChatTab() {
 	const [storedSessions, setStoredSessions] = createSignal<ChatSession[]>([]);
 	const chatDB = getChatHistoryDB();
 
-	// Auto-select latest message when messages change
+	// Auto-select: keep the selection on the newest message whenever the window
+	// changes — EXCEPT while a search jump is pinned: the jumped message stays
+	// selected through window changes (re-inflation, re-windowing) and the pin
+	// is only released when the message leaves the window (a later push
+	// re-compressed it) or the user takes over (send / manual navigation).
 	createEffect(() => {
 		const msgCount = messages().length;
-		if (msgCount > 0) {
-			setSelectedMsgIdx(msgCount - 1);
+		if (msgCount === 0) return;
+		const jumped = userJumpedTo();
+		if (jumped) {
+			const idx = state.chatMessages.findIndex((m) => m.id === jumped);
+			if (idx >= 0) {
+				setSelectedMsgIdx(idx);
+				return;
+			}
+			// The jumped message re-compressed out of the window — the jump is
+			// over; fall through to newest instead of leaving a dangling index.
+			setUserJumpedTo(null);
 		}
+		setSelectedMsgIdx(msgCount - 1);
 	});
 
 	// Load stored sessions from SQLite
@@ -1780,6 +1860,9 @@ export function ChatTab() {
 	const handleSend = async () => {
 		const text = input().trim();
 		if (!text || isStreaming()) return;
+		// A new message ends any search-jump pin — auto-select resumes tracking
+		// the newest message through this turn's stream.
+		setUserJumpedTo(null);
 
 		// Ensure we have a session
 		let sessionId = currentSessionId();
@@ -2207,7 +2290,7 @@ export function ChatTab() {
 			<ResultsPanel
 				messages={messages()}
 				selectedMsgIdx={selectedMsgIdx()}
-				onSelectMsgIdx={setSelectedMsgIdx}
+				onSelectMsgIdx={selectMessageIdx}
 				storedSessions={storedSessions()}
 				onLoadSession={loadSession}
 				onDeleteSession={deleteSession}

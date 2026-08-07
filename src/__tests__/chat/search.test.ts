@@ -1,8 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, beforeEach } from "bun:test";
 import { compressWindow, popOlderBatch } from "../../chat/scrollback";
 import {
 	buildIndex,
 	cachedIndexFor,
+	clearSearchIndexCache,
+	planJump,
 	searchIndex,
 	type SearchableMessage,
 } from "../../chat/search";
@@ -72,6 +74,9 @@ describe("chat search index", () => {
 });
 
 describe("per-session search index cache", () => {
+	// The LRU tests need a known cache state; the pure tests above tolerate it.
+	beforeEach(clearSearchIndexCache);
+
 	test("returns the same index while the history is unchanged", () => {
 		const { visible, compressed } = longHistory();
 		const a = cachedIndexFor("s1", visible, compressed);
@@ -116,5 +121,59 @@ describe("per-session search index cache", () => {
 		const after = cachedIndexFor("s1", v2, remaining);
 		expect(after).toBe(before);
 		expect(searchIndex(after, "needle")).toEqual(["m42", "m120"]);
+	});
+
+	test("evicts the least-recently-used session beyond the cache cap", () => {
+		// Cap is 4: inserting a1..a5 evicts a1 (oldest); the survivors keep
+		// their index identity, the evicted session rebuilds on its next read.
+		const sessions = ["a1", "a2", "a3", "a4", "a5"];
+		const { visible, compressed } = longHistory();
+		const built = new Map(sessions.map((s) => [s, cachedIndexFor(s, visible, compressed)]));
+		expect(cachedIndexFor("a2", visible, compressed)).toBe(built.get("a2")!);
+		expect(cachedIndexFor("a3", visible, compressed)).toBe(built.get("a3")!);
+		expect(cachedIndexFor("a4", visible, compressed)).toBe(built.get("a4")!);
+		expect(cachedIndexFor("a5", visible, compressed)).toBe(built.get("a5")!);
+		expect(cachedIndexFor("a1", visible, compressed)).not.toBe(built.get("a1")!);
+	});
+
+	test("re-accessing a session refreshes its LRU position", () => {
+		const { visible, compressed } = longHistory();
+		// Insert b1..b4, touch b1 (moves it to MRU) — b2 is now the oldest.
+		const b1 = cachedIndexFor("b1", visible, compressed);
+		const b2 = cachedIndexFor("b2", visible, compressed);
+		const b3 = cachedIndexFor("b3", visible, compressed);
+		const b4 = cachedIndexFor("b4", visible, compressed);
+		expect(cachedIndexFor("b1", visible, compressed)).toBe(b1);
+		// Inserting b5 evicts b2 (the oldest), NOT the just-touched b1.
+		cachedIndexFor("b5", visible, compressed);
+		expect(cachedIndexFor("b1", visible, compressed)).toBe(b1);
+		expect(cachedIndexFor("b3", visible, compressed)).toBe(b3);
+		expect(cachedIndexFor("b4", visible, compressed)).toBe(b4);
+		expect(cachedIndexFor("b2", visible, compressed)).not.toBe(b2);
+	});
+});
+
+describe("jump planning (search → window inflation)", () => {
+	const all = fakeMsgs(150);
+	const { visible, compressed } = compressWindow(all, 100);
+
+	test("already-visible match needs no inflation", () => {
+		expect(planJump("m120", visible, compressed, 25, 100)).toEqual({ status: "visible", batches: 0 });
+	});
+
+	test("compressed match plans the exact batch count (newest-first pops)", () => {
+		// m42 sits in the compressed head (m0..m49); popping the newest batch
+		// (m25..m49) brings it into the window — one batch.
+		expect(planJump("m42", visible, compressed, 25, 100)).toEqual({ status: "jump", batches: 1 });
+		// m0 is the oldest compressed message — two batches must be popped.
+		expect(planJump("m0", visible, compressed, 25, 100)).toEqual({ status: "jump", batches: 2 });
+	});
+
+	test("cap-hit when the match needs more batches than the cap", () => {
+		expect(planJump("m0", visible, compressed, 25, 1)).toEqual({ status: "cap-hit", batches: 2 });
+	});
+
+	test("unknown id reports not-found", () => {
+		expect(planJump("m999", visible, compressed, 25, 100)).toEqual({ status: "not-found", batches: 0 });
 	});
 });

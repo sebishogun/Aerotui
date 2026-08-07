@@ -17,7 +17,7 @@
 
 import { TextAttributes } from "@opentui/core";
 import { Show, createEffect, createMemo, createSignal } from "solid-js";
-import { cachedIndexFor, searchIndex } from "../../chat/search";
+import { cachedIndexFor, searchIndex, type SearchableMessage } from "../../chat/search";
 import type { ChatMessage } from "../../core/types";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { closeChatSearch, state } from "../stores/appStore";
@@ -38,10 +38,27 @@ export function ChatSearchOverlay(props: { onJumpToId: (id: string) => void }) {
 		);
 	const compressed = () => state.chatCompressedOld;
 
+	// While a stream is in flight the store bypasses windowing: chatMessages is
+	// replaced with raw (id-less) messages the index skips anyway, and every
+	// stream push would re-inflate the whole history for nothing (~80ms at
+	// 10k). Feed the index the last STABLE snapshot instead — the index is
+	// rebuilt once when the stream ends and the next stable state lands.
+	const [stableState, setStableState] = createSignal<{
+		visible: SearchableMessage[];
+		compressed: Record<string, string>;
+	}>({ visible: visible(), compressed: compressed() });
+	createEffect(() => {
+		if (state.chatStreaming) return;
+		setStableState({ visible: visible(), compressed: compressed() });
+	});
+
 	// The per-session index over the full history. Built once on the first
 	// query (the expensive step — inflating the compressed head); every later
 	// keystroke is a cache hit while the history is unchanged.
-	const index = createMemo(() => cachedIndexFor(sessionKey(), visible(), compressed()));
+	const index = createMemo(() => {
+		const s = stableState();
+		return cachedIndexFor(sessionKey(), s.visible, s.compressed);
+	});
 
 	const matches = createMemo(() => {
 		const q = query().trim().toLowerCase();
