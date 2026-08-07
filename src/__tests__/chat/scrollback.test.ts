@@ -51,6 +51,31 @@ describe("scrollback windowing (compressed history)", () => {
 		expect(compressed[msgs[0]!.id]!.length).toBeLessThan(raw.length);
 	});
 
+	test("round-trips a real model artifact (PNG + vsp3 + parametric) through compress/inflate", () => {
+		const png = Buffer.alloc(512, 7).toString("base64");
+		const vsp3 = Buffer.alloc(2048, 3).toString("base64");
+		const msgs = fakeMsgs(130).map((m, i) => ({
+			...m,
+			artifacts: [
+				{
+					kind: "model" as const,
+					png,
+					stage: "after" as const,
+					at: 1000 + i,
+					vsp3,
+					parametric: { name: `W-${i}`, weights: [0.1, 0.2, 0.3] },
+					label: `model ${i}`,
+				},
+			],
+		}));
+		const { visible, compressed } = compressWindow(msgs, 100);
+		const full = windowForView(visible, compressed, 0, msgs.length);
+		for (let i = 0; i < 130; i++) {
+			const art = (full[i]!.artifacts ?? [])[0];
+			expect(art).toEqual(msgs[i]!.artifacts![0]);
+		}
+	});
+
 	test("view across the window boundary mixes compressed and visible", () => {
 		const msgs = fakeMsgs(150);
 		const { visible, compressed } = compressWindow(msgs, 100);
