@@ -195,6 +195,22 @@ returns the result. It's not magic — it's the same `analyze()` you'd call your
 with a language model choosing the arguments. See
 [AI_AGENT_INTEGRATION.md](AI_AGENT_INTEGRATION.md).
 
+**The conversation is more than text.** Every turn that touches the workspace
+attaches **artifacts** to the assistant's message: a `◀ before / after ▶` pair of
+VSP-model renders when the 3D model changed, and a bordered `+/-` diff block when
+files changed. The right column is a **Workspace** panel (`Context · Workspace ·
+History`): the live model, an evolution **filmstrip** of every captured state
+(click a thumb to restore it — parametric states reopen the Designer preloaded),
+and shortcut buttons for `analyze` · `polar` · `vsp status` · `refresh` · `open in
+OpenVSP GUI`.
+
+**Long sessions stay cheap.** Only the last ~100 messages stay decompressed;
+older ones are zlib-compressed in memory and inflated on demand as you scroll
+(a `…` marker shows the load). `/` (or `:chatsearch <q>` from anywhere) searches
+the *whole* history, including the compressed tail. `:set timestamps on` adds
+HH:MM to every message and artifact label (default off). See
+[chat-api.md](../api/chat-api.md) for the pipeline.
+
 ---
 
 ## 8 · CFD — high-fidelity simulation (OpenFOAM)

@@ -1,7 +1,7 @@
 # Chat & Workspace Overhaul — Design
 
 **Date:** 2026-08-07
-**Status:** Approved for planning
+**Status:** Implemented — Tasks 1-12 shipped on `feat/chat-workspace` (see the [implementation plan](2026-08-07-chat-workspace-overhaul-plan.md)); Tasks 13 (golden tests) and 14 (toolchain audit) pending.
 **Scope:** The Chat tab (center conversation, right Workspace panel) + an artifact pipeline shared with the VSP tab. Inspired by opencode's composer/conversation UI, adapted to AeroTUI's aero domain.
 
 ## Goals
@@ -20,7 +20,7 @@
 
 ## Architecture
 
-### 1. Artifact capture pipeline (`src/chat/artifacts.ts`, new)
+### 1. Artifact capture pipeline (`src/chat/artifacts.ts`, new) — ✅ shipped
 
 Shared by the stream, the filmstrip, and restore.
 
@@ -41,34 +41,34 @@ captureArtifacts(snapshot) → ChatArtifact[]
   - `parametric?: WingDefinition | AircraftPreset` (when the state was built through a designer),
   - `vsp3?: gzipped copy of the session .vsp3` (uniform restore path; XML gzips ~10×).
 
-### 2. Conversation stream (opencode-style)
+### 2. Conversation stream (opencode-style) — ✅ shipped
 
-- Message bubbles: assistant = bordered block with soft background + meta row (author · model · time); user = plain, aligned differently.
-- **Model artifacts**: when a turn changed the VSP model, the assistant message embeds `◀ before / after ▶` side by side (labels + time), rendered inline via a small `ArtifactImage` component (reuses KittyPlotImage buffer path). First render = single "initial" image.
-- **Diff artifacts**: bordered `+/-` block (colorizeDiff palette) with an "N files changed" header.
+- Message bubbles: assistant = bordered block with soft background + meta row (author · model · time); user = plain, aligned differently. (Meta row shows time only when `chatShowTimestamps` is on — default off.)
+- **Model artifacts**: when a turn changed the VSP model, the assistant message embeds `◀ before / after ▶` side by side (labels + time), rendered inline via `src/chat/ArtifactImage.tsx` (reuses KittyPlotImage buffer path). First render = single "initial" image.
+- **Diff artifacts**: bordered `+/-` block (`src/chat/ArtifactDiffBlock.tsx`, colorizeDiff palette) with an "N files changed" header.
 - Streaming: subtle "working" state on the active turn; tool-call names stay as status text.
 
-### 3. Right-panel Workspace view
+### 3. Right-panel Workspace view — ✅ shipped
 
 Results panel tabs become `Context · Workspace · History`.
 
-- **Live model image**: the current VSP model, re-rendered on tab/panel visits (mirrors `setModelTris` into the store so the chat can render it without the VSP tab mounted).
-- **Evolution filmstrip**: horizontal, scrollable strip of every captured model state (thumbs in order). Click:
-  - parametric state → VSP tab + Wing/Aircraft Designer preloaded with that definition (edit menu),
-  - file-only state → VSP tab Model view with the `.vsp3` restored as the session model.
+- **Live model image**: the current VSP model, re-rendered on tab/panel visits (VSP tab mirrors `setModelTris` into the store via `publishModelTriangles` so the chat can render it without the VSP tab mounted).
+- **Evolution filmstrip**: horizontal strip of every captured model state (thumbs in capture order, deduped via `listArtifactStates`/`mergeArtifactStates`). Click:
+  - parametric state → VSP tab + Wing/Aircraft Designer preloaded with that definition (`restoreParametric`),
+  - file-only state → VSP tab Model view with the session `.vsp3` restored (`restoreVsp3`).
 - **Shortcut buttons** (clickable, send the matching `:command`): `analyze` · `polar` · `vsp status` · `refresh` · `open in OpenVSP GUI` (launches the GUI with the current/selected state's `.vsp3` — reuses the existing `o`/GUI-launch path).
 
-### 4. Compressed scrollback & search
+### 4. Compressed scrollback & search — ✅ shipped
 
-- **At rest**: the in-memory session keeps a visible window (~last 100 messages) decompressed; older messages are zlib-compressed per message (`deflateSync`, same zlib the kitty encoder uses).
+- **At rest**: the in-memory session keeps a visible window (~last 100 messages) decompressed; older messages are zlib-compressed per message (`deflateSync`).
 - **On scroll**: the previous batch decompresses on demand (async, brief `…` marker), keeping the window around the viewport.
-- **Search**: debounced per keystroke, cached per session; on first query the full history is decompressed (deliberate full cost) to build the index; results jump/scroll to matches with the surrounding window.
+- **Search** (`src/chat/search.ts`): debounced per keystroke, cached per session; on first query the full history is decompressed (deliberate full cost) to build the index; results jump/scroll to matches (`planJump`) with the surrounding window. Entry: `/` in the chat tab or `:chatsearch <q>` from anywhere.
 - chat.db remains plain text (SQLite rows are cheap; memory pressure is the in-session history, which is what we compress).
 
-### 5. Timestamps toggle
+### 5. Timestamps toggle — ✅ shipped
 
-- `showTimestamps` store setting: `:set timestamps on|off` + SettingsOverlay checkbox + a key in the chat header.
-- Applies to every message meta row and the artifact labels. Default off (clean opencode look).
+- `chatShowTimestamps` store setting: `:set timestamps on|off` + SettingsOverlay checkbox. Default off (clean opencode look).
+- Applies to every message meta row and the artifact labels.
 
 ### 6. Cost & storage
 
@@ -82,21 +82,22 @@ Results panel tabs become `Context · Workspace · History`.
 
 Artifacts survive restarts (sidecar dir); chat.db stays the source of truth for text.
 
-## Integration points (existing code to reuse)
+## Integration points (existing code to reuse) — all used
 
-- `getGitDiff` / `colorizeDiff` (`src/core/git-diff.ts`) — diff capture + coloring.
+- `getGitDiff` / `colorizeDiff` (`src/core/git-diff.ts`) — diff capture + coloring (gated: only when files changed — see `collectTurnArtifacts`).
 - KittySceneImage/KittyPlotImage + the mesh/kitty renderers — model rendering + inline images.
-- `setModelTris` / VSP session (`VSP_TEMP_MODEL_PATH`) — model state; mirror triangles into the store for the Workspace panel.
+- `setModelTris` / VSP session (`VSP_TEMP_MODEL_PATH` → `aerotui-vsp-session.vsp3`) — model state; mirrored into the store for the Workspace panel.
 - Wing/Aircraft Designer + `vspService` GUI launch — restore + "open in GUI".
-- `deflateSync`/`inflateSync` (node:zlib) — compression (same lib as the kitty encoder).
+- `deflateSync`/`inflateSync` (node:zlib) — compression.
 - `:set` command infrastructure + SettingsOverlay — timestamps toggle.
 
-## Testing
+## Testing — ✅ shipped (Tasks 1-11 wrote tests with every task)
 
-- Unit: artifact capture (git snapshot/diff delta, model fingerprint), compression round-trip, filmstrip ordering/restore mapping, timestamps toggle state, search index over compressed history.
-- Manual: headless agent turn that builds/alters a wing → before/after pair + diff appear in the stream; filmstrip shows the sequence; clicking a state reopens the designer/GUI; long session scroll stays smooth; `:chatsearch` finds old messages.
+- Unit: artifact capture (git snapshot/diff delta, model fingerprint), compression round-trip, filmstrip ordering/restore mapping, timestamps toggle state, search index over compressed history. All green in the full suite (1395 tests).
+- Manual smoke (Task 12): headless TUI boot verified — Chat tab renders the new bubble styling + Workspace panel; filmstrip/timestamps/`:chatsearch` manual pass pending a real terminal drive.
+- Golden-frame regression net: Task 13 (pending).
 
-## Open questions (resolved during implementation if needed)
+## Open questions (resolved during implementation) — ✅ resolved
 
-- Filmstrip horizontal vs vertical — horizontal per approval; revisit if the panel is narrow.
+- Filmstrip horizontal vs vertical — horizontal per approval; narrow-panel fallback implemented (artifact pair shrinks to fit).
 - The Workspace live image refresh cadence (on-visit vs live during agent turns) — on-visit + on artifact capture.

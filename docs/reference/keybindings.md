@@ -127,6 +127,26 @@ Sliders adjust geometry; in modify mode:
 
 ---
 
+## Chat tab — the AI assistant
+
+| Key | Action |
+|-----|--------|
+| `/` | Search the **full** chat history (compressed scrollback included); `j/k` walk matches, `Enter` jumps |
+| `:chatsearch <q>` | Same search, from anywhere — prefills the overlay |
+| `:set timestamps on\|off` | Toggle HH:MM times on message meta rows + artifact labels (default off) |
+| `[Enter]` | Engage the conversation / Workspace panel |
+| `:chat` | Go to the Chat tab |
+
+Workspace panel (right column, tabs `Context · Workspace · History`): live VSP
+model render, **filmstrip** of every captured model state (click a thumb to
+restore — parametric states reopen the Wing/Aircraft Designer preloaded, file-only
+states restore the session `.vsp3`), and shortcut buttons that send `analyze` ·
+`polar` · `vsp status` · `refresh` · `open in OpenVSP GUI`. See
+**[commands.md](commands.md)**, and `docs/api/chat-api.md` for the artifact
+pipeline.
+
+---
+
 ## CFD tab (OpenFOAM)
 
 | Key | Action |
