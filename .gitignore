@@ -71,3 +71,6 @@ scripts/e2e/out/
 # VSPAERO stray outputs (written to CWD by the mesher)
 *.vspaero
 Unnamed.*
+
+# git worktrees
+.worktrees/
