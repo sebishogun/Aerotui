@@ -115,3 +115,37 @@ describe("ci( then type — replacement lands inside the parens", () => {
 		expect(text).toBe("f(42)");
 	});
 });
+
+// =============================================================================
+// Wrapping — the input grows with the message (wrapText is pure; the view
+// scroll logic is derived from it).
+// =============================================================================
+import { wrapText } from "../../tui/components/VimInput";
+
+describe("wrapText — exact slices (flat cursor ↔ row/col mapping stays exact)", () => {
+	test("short text stays on one line", () => {
+		expect(wrapText("hello", 10)).toEqual(["hello"]);
+	});
+	test("wraps at word boundaries", () => {
+		const lines = wrapText("the quick brown fox jumps", 10);
+		// "the quick " (10) → break at last space in the first 10 chars ("the quick ")
+		expect(lines.join("")).toBe("the quick brown fox jumps");
+		expect(lines.length).toBeGreaterThan(1);
+		// Each display line ≤ width, and the first break lands on a space.
+		expect(lines[0].length).toBeLessThanOrEqual(10);
+		expect(lines[0].endsWith(" ") || lines[0].length === 10).toBe(true);
+	});
+	test("overlong words hard-break", () => {
+		const lines = wrapText("supercalifragilisticexpialidocious", 8);
+		expect(lines.every((l) => l.length <= 8)).toBe(true);
+		expect(lines.join("")).toBe("supercalifragilisticexpialidocious"); // lossless
+	});
+	test("empty text yields one empty line (no crash)", () => {
+		expect(wrapText("", 10)).toEqual([""]);
+	});
+	test("mapping is exact — reconstructing the original", () => {
+		const text = "alpha beta gamma delta epsilon zeta";
+		const lines = wrapText(text, 12);
+		expect(lines.join("")).toBe(text);
+	});
+});

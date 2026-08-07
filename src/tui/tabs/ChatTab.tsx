@@ -480,6 +480,7 @@ function MainChatPanel(props: {
 	chatMode: ChatMode;
 	vimMode: boolean;
 	currentStage: AICliStage;
+	onToggleVim: () => void;
 }) {
 	// The chat input is "engaged" when its panel is selected (focus the centre
 	// panel with `l`, press Enter to engage). While engaged, the textbox is focused
@@ -534,11 +535,8 @@ function MainChatPanel(props: {
 			return;
 		}
 
-		// Enter sends (non-vim; vim mode submits through VimInput's own handler).
-		if (key.name === "return" && !props.vimMode) {
-			if (!props.isStreaming && props.input.trim()) props.onSend();
-			return;
-		}
+		// Enter sends — handled inside VimInput for BOTH modes (it owns the input
+		// now); a second handler here would double-send in insert mode.
 	});
 
 	const getModeDisplay = () => {
@@ -597,6 +595,21 @@ function MainChatPanel(props: {
 					<text fg="#555555"> [headless]</text>
 				</Show>
 				<text fg="#ffaa00" attributes={TextAttributes.BOLD}> · WIP</text>
+				<box flexGrow={1} />
+				{/* Clickable vim toggle — Ctrl+V also works; the mouse path makes it
+				    discoverable. Turns VimInput's full vim editing on/off. */}
+				<box
+					onMouseDown={() => props.onToggleVim()}
+					border
+					borderColor={props.vimMode ? "#7aa2f7" : "#444444"}
+					paddingLeft={1}
+					paddingRight={1}
+					backgroundColor={props.vimMode ? "#1a1a3a" : "transparent"}
+				>
+					<text fg={props.vimMode ? "#7aa2f7" : "#777777"} attributes={TextAttributes.BOLD}>
+						{props.vimMode ? "VIM" : "INS"}
+					</text>
+				</box>
 			</box>
 			<text fg="#666666">
 				Experimental — the AI agent integration is a work in progress.
@@ -702,41 +715,20 @@ function MainChatPanel(props: {
 					</text>
 				</Show>
 
-				{/* Input */}
-				<box border height={3} borderColor={engaged() ? (props.vimMode ? "#7aa2f7" : "#00aaff") : "#555555"}>
-					<Show
-						when={props.vimMode}
-						fallback={
-							<input
-								focused={engaged()}
-								placeholder={
-									props.isStreaming
-										? "Waiting..."
-										: engaged()
-											? "Type your message — Enter to send · Esc to exit"
-											: "Press Enter to type"
-								}
-								value={props.input}
-								onInput={(v) => {
-									// Accept input only while engaged (prevents stray keys bleeding in).
-									if (engaged()) props.onInputChange(v);
-								}}
-							/>
-						}
-					>
-						<VimInput
-							value={props.input}
-							onInput={props.onInputChange}
-							onSubmit={props.onSend}
-							enabled={engaged()}
-							focused={engaged()}
-							placeholder={engaged() ? "i insert · Esc normal · Esc Esc leave" : "Press Enter to type"}
-							isStreaming={props.isStreaming}
-						/>
-					</Show>
-				</box>
+				{/* Input — VimInput owns the border, the wrapped rows, the scrollbar
+				    and BOTH editing modes (vimMode=false = plain insert-only). */}
+				<VimInput
+					value={props.input}
+					onInput={props.onInputChange}
+					onSubmit={props.onSend}
+					enabled={engaged()}
+					focused={engaged()}
+					placeholder={engaged() ? "Type a message — Enter to send · Esc to exit" : "Press Enter to type"}
+					isStreaming={props.isStreaming}
+					vimMode={props.vimMode}
+				/>
 				<Show when={!engaged()}>
-					<text fg="#555555">l → focus · Enter → type · Ctrl+V vim ({props.vimMode ? "ON" : "OFF"})</text>
+					<text fg="#555555">l → focus · Enter → type · Ctrl+V or click [VIM] to toggle vim</text>
 				</Show>
 			</Show>
 		</box>
@@ -1579,6 +1571,10 @@ export function ChatTab() {
 				chatMode={chatMode()}
 				vimMode={state.chatVimMode}
 				currentStage={currentStage()}
+				onToggleVim={() => {
+					setChatVimMode(!state.chatVimMode);
+					setStatusMessage(state.chatVimMode ? "Vim mode OFF" : "Vim mode ON");
+				}}
 			/>
 		),
 		results: (

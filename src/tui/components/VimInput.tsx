@@ -1,5 +1,5 @@
 /**
- * VimInput - Full vim emulation for text input
+ * VimInput - Full vim emulation for text input, with visual line wrapping.
  *
  * Features:
  * - Normal mode: h/l/w/b/e navigation, x/d deletion, y/p yank/paste
@@ -8,12 +8,17 @@
  *   <input> whose cursor was pinned to the END, so `cw` deleted the word and
  *   then typed at the end of the line)
  * - Visual mode: selection with v/V + text objects (vi(, va", viw)
+ * - Wrapping: the text wraps at the panel width and the box grows up to
+ *   MAX_ROWS; beyond that the viewport pins to the edit line and a scrollbar
+ *   appears on the right. Up/down arrows move across wrapped lines.
  * - Paste support (OS paste via the usePaste hook, inserted at the cursor)
+ * - vimMode=false: plain insert-only editing (no normal/visual commands) —
+ *   the Chat tab's VIM/INS mouse toggle switches between the two.
  */
 
 import { TextAttributes } from "@opentui/core";
-import { createSignal, createEffect, Show } from "solid-js";
-import { useKeyboard, usePaste } from "@opentui/solid";
+import { createSignal, createEffect, Show, For } from "solid-js";
+import { useKeyboard, usePaste, useRenderer } from "@opentui/solid";
 import { isAnyOverlayOpen } from "../stores/appStore";
 
 type VimMode = "normal" | "insert" | "visual" | "visual-line";
@@ -26,6 +31,8 @@ interface VimInputProps {
 	focused: boolean;
 	placeholder?: string;
 	isStreaming?: boolean;
+	/** false = plain insert-only editing (the chat's VIM/INS mouse toggle). */
+	vimMode?: boolean;
 }
 
 // Word boundary helpers
@@ -187,20 +194,96 @@ function resolveObject(
 
 const OBJECT_KEYS = new Set(["w", "(", ")", "b", "[", "]", "{", "}", "B", '"', "'"]);
 
+// =============================================================================
+// Wrapping — the input grows with the message, then scrolls internally.
+// =============================================================================
+
+const MAX_ROWS = 4;
+
+/**
+ * Greedy word-wrap of the flat value into display lines. Breaks at the last
+ * space inside each width-wide chunk (hard-breaks overlong words). Lines are
+ * EXACT slices of the original, so a flat cursor index maps 1:1 to (row, col).
+ */
+function wrapText(text: string, width: number): string[] {
+	if (!text) return [""];
+	if (text.length <= width) return [text];
+	const lines: string[] = [];
+	let start = 0;
+	while (start < text.length) {
+		const chunk = text.slice(start, start + width);
+		if (chunk.length < width) {
+			lines.push(chunk);
+			break;
+		}
+		const sp = chunk.lastIndexOf(" ");
+		if (sp > 0) {
+			// Break AFTER the space — the wrapped line keeps its trailing space
+			// (a leading-space next line is ugly and breaks the 1:1 mapping).
+			lines.push(chunk.slice(0, sp + 1));
+			start += sp + 1;
+		} else {
+			lines.push(chunk);
+			start += width;
+		}
+	}
+	return lines.length ? lines : [""];
+}
+
+/** Line start offsets for a wrapped set (flat position → line lookup). */
+function lineOffsets(lines: string[]): number[] {
+	const offs: number[] = [];
+	let acc = 0;
+	for (const l of lines) {
+		offs.push(acc);
+		acc += l.length;
+	}
+	return offs;
+}
+
 // Exported for unit tests (the text-object + motion geometry is pure).
-export { resolveObject, findNextWord, findWordStart, findWordEnd };
+export { resolveObject, findNextWord, findWordStart, findWordEnd, wrapText };
 
 // =============================================================================
 // Component
 // =============================================================================
 
 export function VimInput(props: VimInputProps) {
+	const renderer = useRenderer();
+	const vimOn = () => props.vimMode !== false;
 	const [mode, setMode] = createSignal<VimMode>("insert");
 	const [cursor, setCursor] = createSignal(0);
 	const [visualStart, setVisualStart] = createSignal(0);
 	const [register, setRegister] = createSignal("");
 	const [commandBuffer, setCommandBuffer] = createSignal("");
-	const [lastEscTime, setLastEscTime] = createSignal(0);
+
+	// Wrap width: the chat panel is the centre of a 3-panel layout. Terminal
+	// widths vary 80-200+, so derive from the renderer and clamp.
+	const wrapWidth = () => Math.max(24, Math.min(72, renderer.width - 64));
+
+	// Wrapped display lines + flat↔(row,col) mapping (recomputed per render).
+	const lines = () => wrapText(props.value || "", wrapWidth());
+	const offsets = () => lineOffsets(lines());
+
+	const flatToLineCol = (pos: number): { line: number; col: number } => {
+		const offs = offsets();
+		const ls = lines();
+		if (offs.length === 0) return { line: 0, col: 0 };
+		let line = 0;
+		for (let i = 0; i < offs.length; i++) {
+			if (pos < offs[i]) break;
+			line = i;
+		}
+		const col = Math.max(0, Math.min(pos - offs[line], ls[line].length));
+		return { line, col };
+	};
+
+	const lineColToFlat = (line: number, col: number): number => {
+		const offs = offsets();
+		const ls = lines();
+		const li = Math.max(0, Math.min(line, ls.length - 1));
+		return offs[li] + Math.max(0, Math.min(col, ls[li].length));
+	};
 
 	// Sync cursor when value changes externally
 	createEffect(() => {
@@ -388,16 +471,16 @@ export function VimInput(props: VimInputProps) {
 		// (hand-written boolean lists here missed every newly added overlay).
 		if (isAnyOverlayOpen()) return;
 
-		// Check if we're processing a multi-key command
-		if (commandBuffer() && processCommandBuffer(key)) {
+		// Multi-key commands (vim mode only)
+		if (vimOn() && commandBuffer() && processCommandBuffer(key)) {
 			return;
 		}
 
 		const keyName = key.name || "";
 		const keySequence = key.sequence || "";
 
-		// NORMAL MODE
-		if (mode() === "normal") {
+		// NORMAL MODE (vim only)
+		if (vimOn() && mode() === "normal") {
 			switch (keyName) {
 				// Mode switches
 				case "i":
@@ -511,6 +594,9 @@ export function VimInput(props: VimInputProps) {
 		// replacement text landed at the end of the line.
 		else if (mode() === "insert") {
 			if (keyName === "escape") {
+				if (!vimOn()) {
+					return; // plain mode: let the Chat tab's Esc (leave) handle it
+				}
 				setMode("normal");
 				setCursor((c) => Math.max(0, c - 1)); // Vim moves cursor back on Esc
 				return;
@@ -528,12 +614,23 @@ export function VimInput(props: VimInputProps) {
 				return;
 			}
 
+			// Wrapped-line navigation: up/down move between display lines.
 			if (keyName === "left") {
 				setCursor((c) => Math.max(0, c - 1));
 				return;
 			}
 			if (keyName === "right") {
 				setCursor((c) => Math.min(props.value.length, c + 1));
+				return;
+			}
+			if (keyName === "up") {
+				const { line, col } = flatToLineCol(cursor());
+				if (line > 0) setCursor(lineColToFlat(line - 1, col));
+				return;
+			}
+			if (keyName === "down") {
+				const { line, col } = flatToLineCol(cursor());
+				if (line < lines().length - 1) setCursor(lineColToFlat(line + 1, col));
 				return;
 			}
 
@@ -546,15 +643,15 @@ export function VimInput(props: VimInputProps) {
 			return;
 		}
 
-		// VISUAL MODE
-		else if (mode() === "visual" || mode() === "visual-line") {
+		// VISUAL MODE (vim only)
+		else if (vimOn() && (mode() === "visual" || mode() === "visual-line")) {
 			if (keyName === "escape") {
 				setMode("normal");
 				return;
 			}
 
 			// Text objects inside visual: vi(, va", viw — select the object.
-			if ((keyName === "i" || keyName === "a") ) {
+			if (keyName === "i" || keyName === "a") {
 				setCommandBuffer("v" + keyName);
 				return;
 			}
@@ -635,33 +732,19 @@ export function VimInput(props: VimInputProps) {
 		}
 	};
 
-	// Build the display with a cursor block. Insert mode gets a bar/block at the
-	// VIM cursor position (so `cw` visibly leaves you where the word was), the
-	// other modes a highlighted char under the cursor.
-	const getDisplayParts = () => {
-		const text = props.value || "";
-		if (text.length === 0) return null;
-
-		if (mode() === "insert") {
-			const c = Math.min(cursor(), text.length);
-			return {
-				before: text.slice(0, c),
-				at: text[c] ?? "",
-				after: text.slice(c + 1),
-				atEnd: c >= text.length,
-			};
-		}
-
-		const c = Math.min(cursor(), text.length - 1);
-		return {
-			before: text.slice(0, c),
-			at: text[c] || " ",
-			after: text.slice(c + 1),
-			atEnd: false,
-		};
+	// Viewport: insert mode pins to the BOTTOM (the line being edited); normal
+	// and visual modes keep the cursor line in view. When the wrapped text
+	// exceeds MAX_ROWS the scrollbar thumb shows where the window sits.
+	const view = () => {
+		const ls = lines();
+		const total = ls.length;
+		const visible = Math.min(total, MAX_ROWS);
+		const target = mode() === "insert" ? total - 1 : flatToLineCol(cursor()).line;
+		const scrollTop = Math.max(0, Math.min(target, Math.max(0, total - visible)));
+		return { ls, total, visible, scrollTop };
 	};
 
-	const getVisualRange = () => {
+	const visualRange = () => {
 		if (mode() !== "visual" && mode() !== "visual-line") return null;
 		const start = Math.min(visualStart(), cursor());
 		const end = Math.max(visualStart(), cursor());
@@ -669,74 +752,133 @@ export function VimInput(props: VimInputProps) {
 	};
 
 	return (
-		<box flexDirection="row" width="100%">
-			{/* Mode indicator */}
-			<box width={3} marginRight={1}>
-				<text fg={getModeColor()} attributes={TextAttributes.BOLD}>
-					[{getModeLabel()}]
-				</text>
-			</box>
+		<box flexDirection="column" width="100%">
+			<box flexDirection="row" width="100%">
+				{/* Mode indicator */}
+				<box width={3} marginRight={1}>
+					<text fg={getModeColor()} attributes={TextAttributes.BOLD}>
+						[{getModeLabel()}]
+					</text>
+				</box>
 
-			{/* Input area — fully rendered by us (cursor overlay), no native input */}
-			<box flexGrow={1} flexDirection="row">
-				{(() => {
-					const text = props.value || "";
-					if (text.length === 0) {
-						return (
+				{/* Wrapped text area — our own cursor overlay, no native input */}
+				<box
+					flexGrow={1}
+					border
+					borderColor={props.focused ? (props.vimMode ? "#7aa2f7" : "#00aaff") : "#555555"}
+					flexDirection="column"
+					paddingLeft={1}
+					paddingRight={1}
+					height={view().visible + 2}
+				>
+					<Show
+						when={props.value !== ""}
+						fallback={
 							<text fg="#888888">
 								{props.isStreaming ? "Waiting..." : props.placeholder}
 							</text>
-						);
-					}
-					const visual = getVisualRange();
-					const parts = getDisplayParts();
-					if (!parts) return null;
+						}
+					>
+						{(() => {
+							const { ls, scrollTop } = view();
+							const offs = offsets();
+							const c = flatToLineCol(cursor());
+							const vis = visualRange();
+							const showCursor =
+								mode() === "insert" || mode() === "normal";
+							const showSelection = vis !== null && mode() !== "insert";
 
-					if (visual && mode() !== "insert") {
-						const before = text.slice(0, visual.start);
-						const selected = text.slice(visual.start, visual.end + 1);
-						const after = text.slice(visual.end + 1);
-						return (
-							<>
-								<text>{before}</text>
-								<text bg="#bb9af7" fg="#000000">{selected}</text>
-								<text>{after}</text>
-							</>
-						);
-					}
+							return (
+								<For each={ls.slice(scrollTop, scrollTop + MAX_ROWS)}>
+									{(lineText, index) => {
+										const row = index() + scrollTop;
+										const rowStart = offs[row] ?? 0;
+										const rowEnd = rowStart + lineText.length;
 
-					// Insert mode: a block at the vim cursor (a bar at end-of-line).
-					if (mode() === "insert") {
-						return (
-							<>
-								<text>{parts.before}</text>
-								{parts.atEnd ? (
-									<text bg="#9ece6a" fg="#000000"> </text>
-								) : (
-									<text bg="#9ece6a" fg="#000000">{parts.at}</text>
-								)}
-								<text>{parts.after}</text>
-							</>
-						);
-					}
+										// Cursor block on this row?
+										let before = "", at = "", after = "", atEnd = false;
+										if (showCursor && row === c.line) {
+											before = lineText.slice(0, c.col);
+											at = lineText[c.col] ?? "";
+											after = lineText.slice(c.col + 1);
+											atEnd = c.col >= lineText.length;
+										}
 
-					// Normal mode: highlighted char under the cursor.
-					return (
-						<>
-							<text>{parts.before}</text>
-							<text bg="#ffffff" fg="#000000">{parts.at}</text>
-							<text>{parts.after}</text>
-						</>
-					);
-				})()}
-			</box>
+										// Visual selection intersection with this row.
+										let selBefore = "", selText = "", selAfter = "";
+										if (showSelection) {
+											const s = Math.max(vis.start, rowStart);
+											const e = Math.min(vis.end + 1, rowEnd);
+											if (s < e) {
+												selBefore = lineText.slice(0, s - rowStart);
+												selText = lineText.slice(s - rowStart, e - rowStart);
+												selAfter = lineText.slice(e - rowStart);
+											}
+										}
 
-			{/* Command buffer indicator */}
-			<Show when={commandBuffer()}>
-				<box marginLeft={1}>
-					<text fg="#ffaa00">{commandBuffer()}</text>
+										return (
+											<box height={1} flexDirection="row">
+												{showSelection && selText ? (
+													<>
+														<text>{selBefore}</text>
+														<text bg="#bb9af7" fg="#000000">{selText}</text>
+														<text>{selAfter}</text>
+													</>
+												) : mode() === "insert" && showCursor && row === c.line ? (
+													<>
+														<text>{before}</text>
+														{atEnd ? (
+															<text bg="#9ece6a" fg="#000000"> </text>
+														) : (
+															<text bg="#9ece6a" fg="#000000">{at}</text>
+														)}
+														<text>{after}</text>
+													</>
+												) : mode() === "normal" && showCursor && row === c.line ? (
+													<>
+														<text>{before}</text>
+														<text bg="#ffffff" fg="#000000">{at || " "}</text>
+														<text>{after}</text>
+													</>
+												) : (
+													<text>{lineText}</text>
+												)}
+											</box>
+										);
+									}}
+								</For>
+							);
+						})()}
+					</Show>
 				</box>
-			</Show>
+
+				{/* Scrollbar — appears when the wrapped text exceeds the box */}
+				<Show when={view().total > MAX_ROWS}>
+					<box width={1} marginLeft={1} flexDirection="column">
+						{(() => {
+							const { total, visible, scrollTop } = view();
+							const range = total - visible;
+							const thumbRow = range > 0 ? Math.round((scrollTop * (visible - 1)) / range) : 0;
+							return (
+								<For each={Array.from({ length: visible })}>
+									{(_, i) => (
+										<text fg={i() === thumbRow ? "#00aaff" : "#333333"}>
+											{i() === thumbRow ? "█" : "│"}
+										</text>
+									)}
+								</For>
+							);
+						})()}
+					</box>
+				</Show>
+
+				{/* Command buffer indicator */}
+				<Show when={vimOn() && commandBuffer()}>
+					<box marginLeft={1}>
+						<text fg="#ffaa00">{commandBuffer()}</text>
+					</box>
+				</Show>
+			</box>
 		</box>
 	);
 }
