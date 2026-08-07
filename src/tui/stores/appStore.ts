@@ -151,6 +151,7 @@ const BLOCKING_OVERLAYS: ReadonlyArray<{ scope: string; isOpen: () => boolean }>
 	// Full-history chat search (`/` in the chat tab, `:chatsearch <q>`) — a
 	// compact overlay anchored over the chat main panel.
 	{ scope: "chat-search", isOpen: () => state.chatSearchOpen },
+	{ scope: "chat-help", isOpen: () => state.chatHelpOpen },
 ];
 
 /** True when any keyboard-blocking overlay is open (the old guard blob). */
@@ -320,8 +321,15 @@ const initialState: AppState = {
 	vspDesignerPreload: null,
 	chatSearchOpen: false,
 	/** One-shot query prefilled into the chat search overlay (`:chatsearch <q>`);
-	 *  consumed by the overlay on open, cleared on close. */
+	 *  cleared on close AND on tab switch so a stale query never re-opens. */
 	chatSearchInitialQuery: "",
+	/** Cached agent `--help` text per tool, prefetched async at startup / on
+	 *  version change (see src/integrations/ai-cli/commands.ts). "" = not
+	 *  fetched / not installed. The chat's `/help` overlay renders this. */
+	agentCommandHelp: {},
+	chatHelpOpen: false,
+	/** The tool whose help the overlay shows (the current chat mode). */
+	chatHelpTool: null,
 
 	// Session tracking
 	sessionPolars: [],
@@ -974,6 +982,24 @@ export function openChatSearch(query = ""): void {
 export function closeChatSearch(): void {
 	setState("chatSearchOpen", false);
 	setState("chatSearchInitialQuery", "");
+}
+
+// =============================================================================
+// Chat: agent command help (prefetched — see src/integrations/ai-cli/commands.ts)
+// =============================================================================
+
+export function setAgentCommandHelp(tool: string, text: string): void {
+	setState("agentCommandHelp", tool, text);
+}
+
+export function openChatHelp(tool: string): void {
+	setState("chatHelpTool", tool);
+	setState("chatHelpOpen", true);
+}
+
+export function closeChatHelp(): void {
+	setState("chatHelpOpen", false);
+	setState("chatHelpTool", null);
 }
 
 /**

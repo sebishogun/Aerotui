@@ -737,6 +737,13 @@ export interface AppState {
 	/** One-shot query prefilled into the chat search overlay (`:chatsearch <q>`);
 	 *  consumed by the overlay on open, cleared on close. */
 	chatSearchInitialQuery: string;
+	/** Cached agent `--help` text per tool (async prefetch — never blocking).
+	 *  "" = not fetched yet / not installed. */
+	agentCommandHelp: Record<string, string>;
+	/** Chat `/help` overlay is open (a blocking overlay). */
+	chatHelpOpen: boolean;
+	/** The tool whose cached help the overlay shows. */
+	chatHelpTool: string | null;
 
 	// =========================================================================
 	// Session Context Tracking (for AI context)

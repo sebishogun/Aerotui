@@ -37,6 +37,7 @@ import { CommandMode } from "./components/CommandMode";
 import { GlobalSearchOverlay } from "./components/GlobalSearchOverlay";
 import { ModelPalette } from "./components/ModelPalette";
 import type { AICliTool } from "../integrations/ai-cli";
+import { prefetchAgentCommandHelp } from "../integrations/ai-cli/commands";
 import { ExportOverlay } from "./components/ExportOverlay";
 import { PparOverlay } from "./components/PparOverlay";
 import { PointEditorOverlay } from "./components/PointEditorOverlay";
@@ -1355,6 +1356,14 @@ export function App() {
 			}
 			setSessionLoaded(true);
 			setSessionRestored();
+		});
+
+		// Prefetch each installed agent's `--help` text in the background — the
+		// chat's `/help` then shows it INSTANTLY (no round-trip to the agent).
+		// Fire-and-forget: never awaited, so startup is not delayed. Refetched
+		// when the agent set/version changes (ChatTab's detectProviders).
+		void prefetchAgentCommandHelp().catch(() => {
+			/* best-effort — the /help overlay falls back to "fetching…" */
 		});
 
 		// Re-paint in-terminal images after a window resize/maximise SETTLES. The box

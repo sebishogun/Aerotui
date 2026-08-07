@@ -33,7 +33,9 @@ import {
 	resetChatStore,
 } from "../../../tests/golden/renderFrame";
 import {
+	openChatHelp,
 	openChatSearch,
+	setAgentCommandHelp,
 	publishModelTriangles,
 	setActiveTab,
 	setChatMessages,
@@ -210,8 +212,8 @@ describe("chat workspace golden frames", () => {
 				olderCount={0}
 				inflatingOlder={false}
 				onLoadOlder={() => {}}
-				showThinking={false}
 				onJumpToMessage={() => {}}
+				showThinking={false}
 			/>
 		)		, {
 			setup: () => {
@@ -220,6 +222,38 @@ describe("chat workspace golden frames", () => {
 				// The overlay reads the store directly (window + compressed map).
 				setChatMessages(fixtureSearchMessages());
 				openChatSearch("sweep");
+			},
+		});
+	});
+
+	test("chat help overlay: agent's cached --help text (prefetch net)", async () => {
+		await expectGolden("chat-help-overlay", () => (
+			<MainChatPanel
+				messages={fixtureSearchMessages()}
+				isStreaming={false}
+				streamingResponse={""}
+				input={""}
+				onInputChange={() => {}}
+				onSend={() => {}}
+				apiConfigured={true}
+				activeProvider="anthropic"
+				providerName="Ollama"
+				chatMode="llm"
+				vimMode={false}
+				currentStage="idle"
+				onToggleVim={() => {}}
+				olderCount={0}
+				inflatingOlder={false}
+				onLoadOlder={() => {}}
+				onJumpToMessage={() => {}}
+				showThinking={false}
+			/>
+		), {
+			setup: () => {
+				resetChatStore();
+				setActiveTab("chat");
+				setAgentCommandHelp("opencode", "COMMANDS:\n  run       Run an agent\n  auth      Manage authentication");
+				openChatHelp("opencode");
 			},
 		});
 	});

@@ -39,6 +39,7 @@ import {
 import { CHAT_INFLATE_BATCH } from "../../chat/scrollback";
 import { planJump } from "../../chat/search";
 import { ChatSearchOverlay } from "../components/ChatSearchOverlay";
+import { ChatHelpOverlay } from "../components/ChatHelpOverlay";
 import {
 	type ModelArtifactRender,
 	artifactPairLabels,
@@ -107,6 +108,7 @@ import {
 	setChatHeadlessSessionKey,
 	openWingDesigner,
 	setVspDesignerPreload,
+	openChatHelp,
 } from "../stores/appStore";
 import { VimInput } from "../components/VimInput";
 import { isTutorialActive } from "../../tutorials/store";
@@ -123,6 +125,7 @@ import {
 	createAICliProvider,
 	buildContextFromState,
 } from "../../integrations/ai-cli";
+import { prefetchAgentCommandHelp } from "../../integrations/ai-cli/commands";
 import { getChatHistoryDB, type ChatSession } from "../../data/chat-history-db";
 import { generateChatName } from "../../core/chat-auto-namer";
 import { spawn as nodeSpawn, spawnSync as nodeSpawnSync } from "node:child_process";
@@ -970,6 +973,11 @@ export function MainChatPanel(props: {
 			    the bottom of the chat panel; a blocking overlay while open. */}
 			<Show when={state.chatSearchOpen}>
 				<ChatSearchOverlay onJumpToId={props.onJumpToMessage} />
+			</Show>
+
+			{/* Agent command help (`/help` in the input — cached, see ChatHelpOverlay). */}
+			<Show when={state.chatHelpOpen}>
+				<ChatHelpOverlay />
 			</Show>
 		</box>
 	);
@@ -1843,6 +1851,9 @@ export function ChatTab() {
 			}
 
 			setApiConfigured(statuses.some(p => p.available));
+			// The agents' installed set may have changed — re-fetch their cached
+			// --help text in the background (fire-and-forget, non-blocking).
+			void prefetchAgentCommandHelp();
 		} catch (err) {
 			setStatusMessage(`Provider detection failed: ${err}`);
 		} finally {
@@ -1965,6 +1976,15 @@ export function ChatTab() {
 		chatDB.addMessage(sessionId, "user", text);
 
 		const mode = chatMode();
+
+		// `/help` in headless mode shows the AGENT'S OWN cached help instead of
+		// sending the line to the agent (the async prefetch fetched it once —
+		// see src/integrations/ai-cli/commands.ts). Instant, no round-trip.
+		if (mode !== "llm" && text === "/help") {
+			openChatHelp(mode);
+			setStatusMessage("Agent help — cached from startup");
+			return;
+		}
 
 		// Workspace artifacts: snapshot BEFORE the turn so the post-turn capture
 		// can diff what the turn changed. The mirror holds the pre-turn VSP
