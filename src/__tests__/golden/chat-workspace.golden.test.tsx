@@ -99,6 +99,45 @@ describe("chat workspace golden frames", () => {
 		});
 	});
 
+	test("chat scroll-follow: a long history shows the NEWEST messages (sticky bottom)", async () => {
+		// Bug A regression: the message list is a sticky-bottom scrollbox — when
+		// content overflows the viewport, the newest messages (not the head) must
+		// be visible. Without stickyStart="bottom" this frame shows "msg 01" and
+		// the model's reply is invisible below the fold.
+		const long = Array.from({ length: 20 }, (_, i) => ({
+			role: (i % 2 === 0 ? "user" : "assistant") as "user" | "assistant",
+			content: `msg ${String(i + 1).padStart(2, "0")} — reply number ${i + 1} with enough text to wrap`,
+			timestamp: new Date(Date.UTC(2026, 7, 7, 9, 0, i)),
+			author: i % 2 === 0 ? "You" : "OpenCode",
+		}));
+		await expectGolden("chat-scroll-follow", () => (
+			<MainChatPanel
+				messages={long}
+				isStreaming={false}
+				streamingResponse={""}
+				input={""}
+				onInputChange={() => {}}
+				onSend={() => {}}
+				apiConfigured={true}
+				activeProvider="anthropic"
+				providerName="Ollama"
+				chatMode="llm"
+				vimMode={false}
+				currentStage="idle"
+				onToggleVim={() => {}}
+				olderCount={0}
+				inflatingOlder={false}
+				onLoadOlder={() => {}}
+				onJumpToMessage={() => {}}
+			/>
+		), {
+			setup: () => {
+				resetChatStore();
+				setActiveTab("chat");
+			},
+		});
+	});
+
 	test("workspace panel: empty-model placeholder (no triangles, no filmstrip)", async () => {
 		await expectGolden("workspace-empty", () => (
 			<WorkspacePanel

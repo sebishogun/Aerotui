@@ -855,11 +855,17 @@ export function MainChatPanel(props: {
 							</box>
 						</Show>
 						{/* The message list scrolls (scrollbox — hidden scrollbars) so a
-						    search jump can bring any message into view; the list starts
-						    at the top exactly like the pre-scrollbox clipped layout. */}
+						    search jump can bring any message into view. stickyScroll +
+						    stickyStart="bottom" makes the list FOLLOW the newest content
+						    (streamed tokens, newly pushed messages) while the user is at
+						    the bottom — a manual scroll-up disables the follow until the
+						    user scrolls back down (OpenTUI's _hasManualScroll logic).
+						    Without this, replies below the fold were invisible. */}
 						<scrollbox
 							id={CHAT_MESSAGES_SCROLLBOX_ID}
 							flexGrow={1}
+							stickyScroll
+							stickyStart="bottom"
 							scrollbarOptions={{ visible: false }}
 							horizontalScrollbarOptions={{ visible: false }}
 							verticalScrollbarOptions={{ visible: false }}
