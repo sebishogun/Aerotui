@@ -1,0 +1,84 @@
+# aerotui golden frame — results-tabs-narrow
+# size 120x40 · text mode · TZ UTC
+# T|row|text (spaces preserved) · F|row|col:fghex:bghex:attr:width runs
+
+T|0|                                                                                                                        
+T|1| [Ctx] [WS] [Hist]                                                                                                      
+T|2|                                                                                                                        
+T|3| No airfoil                                                                                                             
+T|4| Re: 1.0e+6                                                                                                             
+T|5|                                                                                                                        
+T|6| Messages (2):                                                                                                          
+T|7|  U: message 0                                                                                                          
+T|8| >A: message 1                                                                                                          
+T|9| ───────────                                                                                                            
+T|10| [Enter] engage panel                                                                                                   
+T|11|                                                                                                                        
+T|12|                                                                                                                        
+T|13|                                                                                                                        
+T|14|                                                                                                                        
+T|15|                                                                                                                        
+T|16|                                                                                                                        
+T|17|                                                                                                                        
+T|18|                                                                                                                        
+T|19|                                                                                                                        
+T|20|                                                                                                                        
+T|21|                                                                                                                        
+T|22|                                                                                                                        
+T|23|                                                                                                                        
+T|24|                                                                                                                        
+T|25|                                                                                                                        
+T|26|                                                                                                                        
+T|27|                                                                                                                        
+T|28|                                                                                                                        
+T|29|                                                                                                                        
+T|30|                                                                                                                        
+T|31|                                                                                                                        
+T|32|                                                                                                                        
+T|33|                                                                                                                        
+T|34|                                                                                                                        
+T|35|                                                                                                                        
+T|36|                                                                                                                        
+T|37|                                                                                                                        
+T|38|                                                                                                                        
+T|39|                                                                                                                        
+F|0|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|1|0:ffffff:0a0a1a:0:1 1:00aaff:0a0a1a:1:5 6:555555:0a0a1a:0:12 18:ffffff:0a0a1a:0:10 28:ffffff:000000:0:92
+F|2|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|3|0:ffffff:0a0a1a:0:1 1:555555:0a0a1a:0:10 11:ffffff:0a0a1a:0:17 28:ffffff:000000:0:92
+F|4|0:ffffff:0a0a1a:0:1 1:555555:0a0a1a:0:10 11:ffffff:0a0a1a:0:17 28:ffffff:000000:0:92
+F|5|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|6|0:ffffff:0a0a1a:0:1 1:888888:0a0a1a:0:13 14:ffffff:0a0a1a:0:14 28:ffffff:000000:0:92
+F|7|0:ffffff:0a0a1a:0:1 1:555555:0a0a1a:0:13 14:ffffff:0a0a1a:0:14 28:ffffff:000000:0:92
+F|8|0:ffffff:0a0a1a:0:1 1:00ff88:0a0a1a:1:13 14:ffffff:0a0a1a:0:14 28:ffffff:000000:0:92
+F|9|0:ffffff:0a0a1a:0:1 1:555555:0a0a1a:0:11 12:ffffff:0a0a1a:0:16 28:ffffff:000000:0:92
+F|10|0:ffffff:0a0a1a:0:1 1:ffaa00:0a0a1a:0:20 21:ffffff:0a0a1a:0:7 28:ffffff:000000:0:92
+F|11|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|12|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|13|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|14|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|15|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|16|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|17|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|18|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|19|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|20|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|21|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|22|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|23|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|24|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|25|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|26|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|27|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|28|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|29|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|30|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|31|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|32|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|33|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|34|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|35|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|36|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|37|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|38|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92
+F|39|0:ffffff:0a0a1a:0:28 28:ffffff:000000:0:92

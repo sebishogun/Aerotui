@@ -165,6 +165,7 @@ export function Layout(props: LayoutProps) {
 					focused={isResultsFocused()}
 					selected={isResultsSelected()}
 					widthPercent={25}
+					minCols={20}
 					onMouseDown={() => engagePanelFromMouse("results")}
 				>
 					{props.rightPanel}

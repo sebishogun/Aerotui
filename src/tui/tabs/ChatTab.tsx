@@ -489,8 +489,14 @@ function ProviderPanel(props: {
 			<box height={1} />
 
 			{/* Scroll the (variable-height) provider/agent content so a long agent
-			    description scrolls instead of compressing or overlapping the rows. */}
-			<scrollbox flexGrow={1} flexDirection="column">
+			    description scrolls instead of compressing or overlapping the rows.
+			    Scrollbar hidden: the lists are usually short, and a track that
+			    outlives the content reads as a stray bar "lower than the list". */}
+			<scrollbox
+				flexGrow={1}
+				flexDirection="column"
+				scrollbarOptions={{ visible: false }}
+			>
 			<Show when={props.detecting}>
 				<text fg="#ffaa00">Detecting...</text>
 			</Show>
@@ -990,6 +996,9 @@ export function MainChatPanel(props: {
 /** Host-box id/image for the live model preview (fixed ids = deterministic). */
 const WORKSPACE_LIVE_BOX_ID = "chat-workspace-live";
 const WORKSPACE_LIVE_IMAGE_ID = 4800;
+/** Live-model box width at a 120-col terminal (the golden-harness size). The
+ *  RENDERED width shrinks with the terminal via liveModelCols() — the constant
+ *  stays for determinism at the golden size. */
 const WORKSPACE_LIVE_COLS = 28;
 const WORKSPACE_LIVE_ROWS = 6;
 /** Id of the center message list scrollbox — search jumps scroll it into view. */
@@ -1063,6 +1072,15 @@ export function WorkspacePanel(props: {
 	const restoreGlyph = (s: ChatArtifactModelState): string =>
 		s.vsp3 ? "▣" : s.parametric ? "◇" : "·";
 
+	// The results panel is ~25% of the terminal (minus borders/padding), so a
+	// fixed 28-col live box clipped on every narrower window ("weird when
+	// minimized"). Shrink with the renderer width, clamped 16..28; at the
+	// golden-harness size (120 cols) this resolves to 28 exactly, so the
+	// workspace-model golden is unchanged.
+	const renderer = useRenderer();
+	const liveModelCols = () =>
+		Math.max(16, Math.min(WORKSPACE_LIVE_COLS, renderer.width - 92));
+
 	const button = (label: string, run: () => void): JSX.Element => (
 		<box
 			onMouseDown={run}
@@ -1081,7 +1099,7 @@ export function WorkspacePanel(props: {
 			<text fg="#888888">Live model</text>
 			<box
 				id={WORKSPACE_LIVE_BOX_ID}
-				width={WORKSPACE_LIVE_COLS}
+				width={liveModelCols()}
 				height={WORKSPACE_LIVE_ROWS}
 				flexShrink={0}
 				flexDirection="column"
@@ -1168,7 +1186,7 @@ export function WorkspacePanel(props: {
 
 type ResultsSection = "context" | "workspace" | "history";
 
-function ResultsPanel(props: {
+export function ResultsPanel(props: {
 	messages: ChatMessage[];
 	selectedMsgIdx: number;
 	onSelectMsgIdx: (idx: number) => void;
@@ -1285,27 +1303,29 @@ function ResultsPanel(props: {
 
 	return (
 		<box padding={1} flexDirection="column">
-			{/* Section Tabs */}
+			{/* Section Tabs — compact labels so the row fits the ~24-col results
+			    panel (the old "[Context] [Workspace] [History]" = 31 chars WRAPPED,
+			    pushing [Workspace] onto a second line: "workspace is lower"). */}
 			<box flexDirection="row" flexShrink={0}>
 				<text
 					fg={section() === "context" ? "#00aaff" : "#555555"}
 					attributes={section() === "context" ? TextAttributes.BOLD : 0}
 				>
-					[Context]
+					[Ctx]
 				</text>
 				<text fg="#555555"> </text>
 				<text
 					fg={section() === "workspace" ? "#ffaa00" : "#555555"}
 					attributes={section() === "workspace" ? TextAttributes.BOLD : 0}
 				>
-					[Workspace]
+					[WS]
 				</text>
 				<text fg="#555555"> </text>
 				<text
 					fg={section() === "history" ? "#00ff88" : "#555555"}
 					attributes={section() === "history" ? TextAttributes.BOLD : 0}
 				>
-					[History]
+					[Hist]
 				</text>
 			</box>
 			<box height={1} />
