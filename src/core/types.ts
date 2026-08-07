@@ -679,6 +679,16 @@ export interface AppState {
 
 	/** Chat messages for current session */
 	chatMessages: ChatMessage[];
+	/** Older messages compressed out of the visible window: id → zlib payload
+	 *  (see chat/scrollback). Empty until the history passes the window size. */
+	chatCompressedOld: Record<string, string>;
+	/** Full-history index of the first message in the visible window (== the
+	 *  number of compressed messages). */
+	chatOldestVisible: number;
+	/** All-time model-state index for the Workspace filmstrip — append-only,
+	 *  deduped by fingerprint via mergeArtifactStates, immune to windowing
+	 *  (artifacts are immutable once attached). */
+	chatAllArtifactStates: import("../chat/artifacts").ChatArtifactModelState[];
 	/** Current chat session ID */
 	chatSessionId: number | null;
 	/** Current chat input text */
@@ -751,6 +761,10 @@ export interface ChatMessage {
 	timestamp: Date;
 	/** display name of who produced an assistant message (the agent/provider) */
 	author?: string;
+	/** Scrollback identity stamped by the store's windowing (`messageKey` in
+	 *  chat/scrollback) — absent on fresh/DB-loaded messages until first window.
+	 *  Compressed messages carry it as their `chatCompressedOld` key. */
+	id?: string;
 	/** Workspace artifacts (diff block / model before-after pair) attached to an
 	 *  assistant message after its turn. Inline import type keeps core/types free
 	 *  of a runtime dependency on the chat pipeline. */

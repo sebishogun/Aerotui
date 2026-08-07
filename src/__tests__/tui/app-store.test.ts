@@ -13,12 +13,14 @@ import {
 	anyBlockingOverlayOpen,
 	clearBatchSelection,
 	getBatchState,
+	clearChatMessages,
 	clearComparisonPolars,
 	closeHelp,
 	closeLearn,
 	closeSettings,
 	getBatchSelectionCount,
 	getComparisonPolars,
+	inflateOlderChatBatch,
 	isBatchSelected,
 	nextTab,
 	openHelp,
@@ -26,16 +28,27 @@ import {
 	openSettings,
 	prevTab,
 	removePolarFromComparison,
+	resetChatScrollback,
 	setActiveTab,
+	setChatMessages,
 	setChatShowTimestamps,
+	setChatStreaming,
 	state,
 	toggleBatchMode,
 	toggleBatchSelect,
 	toggleHelp,
 	topOverlayScope,
 } from "../../tui/stores/appStore";
+import type { ChatArtifactModelState } from "../../chat/artifacts";
 import { generateNACA4 } from "../../core/airfoil";
 import type { Polar } from "../../core/types";
+
+const artifactState = (png: string, at: number): ChatArtifactModelState => ({
+	kind: "model",
+	png,
+	stage: "after",
+	at,
+});
 
 function polar(name: string, Re = 1e6): Polar {
 	return {
@@ -256,5 +269,103 @@ describe("overlay-clear contract (the painter-over-carousel bug)", () => {
 		expect(store.isAnyOverlayOpen()).toBe(true);
 		store.closeFigureStudio();
 		expect(store.isAnyOverlayOpen()).toBe(false);
+	});
+});
+
+describe("chat scrollback windowing", () => {
+	beforeEach(() => {
+		resetChatScrollback();
+		setChatStreaming(false);
+	});
+
+	const chatMsg = (i: number, artifacts?: ChatArtifactModelState[]) => ({
+		role: i % 2 === 0 ? ("user" as const) : ("assistant" as const),
+		content: `message ${i} `.repeat(5),
+		timestamp: new Date(1000 + i * 1000),
+		...(artifacts ? { artifacts } : {}),
+	});
+	const many = (n: number, artifacts?: (i: number) => ChatArtifactModelState[] | undefined) =>
+		Array.from({ length: n }, (_, i) => chatMsg(i, artifacts?.(i)));
+
+	test("keeps the newest window uncompressed and compresses the rest", () => {
+		setChatMessages(many(150));
+		expect(state.chatMessages.length).toBe(100);
+		expect(Object.keys(state.chatCompressedOld).length).toBe(50);
+		expect(state.chatOldestVisible).toBe(50);
+		// newest message is in the window, oldest is compressed
+		expect(state.chatMessages[99]?.content).toBe(chatMsg(149).content);
+		expect(state.chatMessages.find((m) => m.content === chatMsg(0).content)).toBeUndefined();
+	});
+
+	test("scroll-up inflates the previous batch into the window", () => {
+		setChatMessages(many(150));
+		expect(inflateOlderChatBatch(25)).toBe(25);
+		expect(state.chatMessages.length).toBe(125);
+		expect(Object.keys(state.chatCompressedOld).length).toBe(25);
+		expect(state.chatOldestVisible).toBe(25);
+		expect(state.chatMessages[0]?.content).toBe(chatMsg(25).content);
+		// remaining inflation drains the compressed map
+		expect(inflateOlderChatBatch(100)).toBe(25);
+		expect(state.chatMessages.length).toBe(150);
+		expect(Object.keys(state.chatCompressedOld).length).toBe(0);
+		expect(state.chatOldestVisible).toBe(0);
+	});
+
+	test("inflating with nothing compressed is a no-op", () => {
+		setChatMessages([chatMsg(0)]);
+		expect(inflateOlderChatBatch()).toBe(0);
+		expect(state.chatMessages.length).toBe(1);
+	});
+
+	test("session switch resets the scrollback state", () => {
+		setChatMessages(many(150, (i) => (i === 0 ? [artifactState("PNG-FIRST", 1000)] : undefined)));
+		expect(state.chatAllArtifactStates.length).toBe(1);
+		clearChatMessages();
+		expect(state.chatMessages.length).toBe(0);
+		expect(Object.keys(state.chatCompressedOld).length).toBe(0);
+		expect(state.chatOldestVisible).toBe(0);
+		expect(state.chatAllArtifactStates.length).toBe(0);
+		// a fresh load re-windows from scratch
+		setChatMessages(many(120));
+		expect(state.chatMessages.length).toBe(100);
+		expect(Object.keys(state.chatCompressedOld).length).toBe(20);
+	});
+
+	test("does not compress while a stream is in progress", () => {
+		setChatMessages(many(150));
+		expect(Object.keys(state.chatCompressedOld).length).toBe(50);
+		// the final assistant push lands while streaming is still true — no new
+		// compression runs, the existing compressed map stays untouched
+		setChatStreaming(true);
+		setChatMessages([...state.chatMessages, chatMsg(150)]);
+		expect(state.chatMessages.length).toBe(101);
+		expect(Object.keys(state.chatCompressedOld).length).toBe(50);
+		// the next push after the stream re-windows everything
+		setChatStreaming(false);
+		setChatMessages([...state.chatMessages, chatMsg(151)]);
+		expect(state.chatMessages.length).toBe(100);
+		expect(Object.keys(state.chatCompressedOld).length).toBe(52);
+	});
+
+	test("filmstrip index survives compression of its source message", () => {
+		setChatMessages(many(150, (i) => (i === 0 ? [artifactState("PNG-FIRST", 1000)] : undefined)));
+		expect(state.chatAllArtifactStates.map((s) => s.png)).toEqual(["PNG-FIRST"]);
+		expect(state.chatMessages.find((m) => m.content === chatMsg(0).content)).toBeUndefined();
+		// a later duplicate of the same fingerprint does not double-enter the index
+		setChatMessages([...state.chatMessages, chatMsg(150, [artifactState("PNG-FIRST", 1000)])]);
+		expect(state.chatAllArtifactStates).toHaveLength(1);
+	});
+
+	test("pushing after a scroll-up re-windows incrementally without loss", () => {
+		setChatMessages(many(150));
+		inflateOlderChatBatch(25);
+		expect(state.chatMessages.length).toBe(125);
+		expect(Object.keys(state.chatCompressedOld).length).toBe(25);
+		// a new push re-windows: overflow moves into compression, the old
+		// compressed messages stay compressed — nothing is dropped
+		setChatMessages([...state.chatMessages, chatMsg(150)]);
+		expect(state.chatMessages.length).toBe(100);
+		expect(Object.keys(state.chatCompressedOld).length).toBe(51);
+		expect(state.chatMessages[0]?.content).toBe(chatMsg(51).content);
 	});
 });

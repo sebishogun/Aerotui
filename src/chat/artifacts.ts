@@ -145,21 +145,38 @@ export async function renderModelPreview(
  * returned state untouched.
  */
 export function listArtifactStates(artifacts: readonly ChatArtifact[]): ChatArtifactModelState[] {
+	return mergeArtifactStates([], artifacts);
+}
+
+/**
+ * Merge a batch of artifact states into an existing all-time model-state index
+ * (the Workspace filmstrip's source): deduped by PNG fingerprint (identical
+ * render = the same state — keep the EARLIEST capture, so the strip reads as a
+ * timeline of first appearances), capture-ordered. Non-model artifacts (diffs)
+ * and unrenderable states (no png) are skipped. The store feeds every message
+ * push through this, so windowing/compressing messages out of view never makes
+ * a captured state vanish from the filmstrip.
+ */
+export function mergeArtifactStates(
+	existing: readonly ChatArtifactModelState[],
+	incoming: readonly ChatArtifact[],
+): ChatArtifactModelState[] {
 	const byFingerprint = new Map<string, ChatArtifactModelState>();
-	for (const a of artifacts) {
+	for (const s of existing) byFingerprint.set(s.png, s);
+	for (const a of incoming) {
 		if (a.kind !== "model" || a.png === "") continue;
-		const existing = byFingerprint.get(a.png);
-		if (!existing || a.at < existing.at) {
+		const existingState = byFingerprint.get(a.png);
+		if (!existingState || a.at < existingState.at) {
 			byFingerprint.set(a.png, a);
-		} else if (existing.at === a.at) {
+		} else if (existingState.at === a.at) {
 			// Same capture time: prefer the state with the richer restore
 			// payload (vsp3 beats parametric beats neither), so a tie never
 			// leaves the filmstrip with an unrestorable duplicate.
 			const richer =
 				(a.vsp3 !== undefined ? 2 : 0) + (a.parametric !== undefined ? 1 : 0);
 			const existingScore =
-				(existing.vsp3 !== undefined ? 2 : 0) +
-				(existing.parametric !== undefined ? 1 : 0);
+				(existingState.vsp3 !== undefined ? 2 : 0) +
+				(existingState.parametric !== undefined ? 1 : 0);
 			if (richer > existingScore) byFingerprint.set(a.png, a);
 		}
 	}

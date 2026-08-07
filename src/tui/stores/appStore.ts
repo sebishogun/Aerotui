@@ -15,6 +15,7 @@ import type {
 	AnalysisSettings,
 	AppState,
 	BoundaryLayerData,
+	ChatMessage,
 	CpDistribution,
 	EngineType,
 	ExportFormat,
@@ -28,6 +29,16 @@ import type {
 	VSPModel,
 } from "../../core/types";
 import { type AnalysisConfig, DEFAULT_ANALYSIS_SETTINGS, PANEL_PRESETS } from "../../core/types";
+import { mergeArtifactStates } from "../../chat/artifacts";
+import {
+	CHAT_INFLATE_BATCH,
+	CHAT_WINDOW_SIZE,
+	compressWindow,
+	inflateMessage,
+	messageKey,
+	messagePayload,
+	popOlderBatch,
+} from "../../chat/scrollback";
 import {
 	type FigureSettings,
 	DEFAULT_FIGURE_SETTINGS,
@@ -284,6 +295,9 @@ const initialState: AppState = {
 
 	// Chat tab state (persisted across tab switches)
 	chatMessages: [],
+	chatCompressedOld: {},
+	chatOldestVisible: 0,
+	chatAllArtifactStates: [],
 	chatSessionId: null,
 	chatProvider: null,
 	chatHeadlessSessionKey: null,
@@ -2664,24 +2678,112 @@ export function getDisplayState() {
  * Add a message to the chat
  */
 export function addChatMessage(message: { role: "user" | "assistant" | "system"; content: string }): void {
-	setState("chatMessages", (prev) => [
-		...prev,
-		{ ...message, timestamp: new Date() },
-	]);
+	setChatMessages([...state.chatMessages, { ...message, timestamp: new Date() }]);
 }
 
 /**
- * Set chat messages (e.g., when loading from DB)
+ * Set chat messages (e.g., when loading from DB) — the single funnel that
+ * windows the scrollback (newest CHAT_WINDOW_SIZE uncompressed, older
+ * zlib-compressed into chatCompressedOld) and keeps the all-time artifact
+ * index for the Workspace filmstrip. Compression is skipped while a stream is
+ * in progress (the final assistant push lands with chatStreaming still true —
+ * the next push after the stream re-windows everything).
+ *
+ * When something is already compressed, the incoming list is treated as
+ * window-relative (the ChatTab updater sees only the window; a streaming
+ * bypass may have grown it past CHAT_WINDOW_SIZE): the overflow is pushed
+ * incrementally onto the existing map so no previously compressed message is
+ * ever dropped. A reset (resetChatScrollback) precedes every full-list load,
+ * so an empty map means the incoming list IS the full history.
  */
-export function setChatMessages(messages: Array<{ role: "user" | "assistant" | "system"; content: string; timestamp: Date }>): void {
-	setState("chatMessages", messages);
+export function setChatMessages(messages: ChatMessage[]): void {
+	if (messages.length === 0) {
+		resetChatScrollback();
+		return;
+	}
+	// Filmstrip: artifacts are immutable once attached, so the all-time index
+	// survives windowing — compressing a message out of view never makes its
+	// captured model state vanish from the Workspace filmstrip.
+	setState("chatAllArtifactStates", (prev) =>
+		mergeArtifactStates(prev, messages.flatMap((m) => m.artifacts ?? [])),
+	);
+	if (state.chatStreaming) {
+		setState("chatMessages", () => messages);
+		return;
+	}
+	const stamped = messages.map(
+		(m): ChatMessage & { id: string } => ({ ...m, id: m.id ?? messageKey(m) }),
+	);
+	const hasOlder = Object.keys(state.chatCompressedOld).length > 0;
+	const overflow = stamped.length - CHAT_WINDOW_SIZE;
+	if (hasOlder && overflow > 0) {
+		const nextCompressed: Record<string, string> = { ...state.chatCompressedOld };
+		for (let i = 0; i < overflow; i++) {
+			nextCompressed[stamped[i]!.id] = messagePayload(stamped[i]!);
+		}
+		setState("chatMessages", () => stamped.slice(overflow));
+		replaceCompressedMap(nextCompressed);
+		setState("chatOldestVisible", () => Object.keys(nextCompressed).length);
+		return;
+	}
+	const { visible, compressed } = compressWindow(stamped, CHAT_WINDOW_SIZE);
+	setState("chatMessages", () => visible);
+	replaceCompressedMap(compressed);
+	setState("chatOldestVisible", () => Object.keys(compressed).length);
+}
+
+/**
+ * Inflate the batch of compressed messages immediately before the visible
+ * window (a scroll-up page) and prepend it. Returns the number of messages
+ * loaded (0 when nothing is compressed).
+ */
+export function inflateOlderChatBatch(batchSize: number = CHAT_INFLATE_BATCH): number {
+	const compressed = state.chatCompressedOld;
+	if (Object.keys(compressed).length === 0) return 0;
+	const { loaded, remaining } = popOlderBatch<ChatMessage & { id: string }>(
+		compressed,
+		batchSize,
+		inflateMessage,
+	);
+	setState("chatMessages", (prev) => [...loaded, ...prev]);
+	replaceCompressedMap(remaining);
+	setState("chatOldestVisible", () => Object.keys(remaining).length);
+	return loaded.length;
+}
+
+/**
+ * Replace the compressed-scrollback map wholesale. Solid's setState MERGES
+ * object values (even from function updaters), so stale keys must be deleted
+ * explicitly (setting a key to undefined removes it) before the new map is
+ * patched in — otherwise compressed messages would never leave the map.
+ */
+function replaceCompressedMap(value: Record<string, string>): void {
+	const current = state.chatCompressedOld;
+	for (const id of Object.keys(current)) {
+		if (!(id in value)) {
+			setState("chatCompressedOld", { [id]: undefined });
+		}
+	}
+	setState("chatCompressedOld", () => value);
+}
+
+/**
+ * Reset the chat scrollback window and the all-time artifact index — the
+ * session boundary (loadSession/clearChat/startNewSession). The caller then
+ * pushes the session's messages fresh through setChatMessages.
+ */
+export function resetChatScrollback(): void {
+	setState("chatMessages", () => []);
+	replaceCompressedMap({});
+	setState("chatOldestVisible", () => 0);
+	setState("chatAllArtifactStates", () => []);
 }
 
 /**
  * Clear chat messages
  */
 export function clearChatMessages(): void {
-	setState("chatMessages", []);
+	resetChatScrollback();
 }
 
 /**

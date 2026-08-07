@@ -31,10 +31,10 @@ import {
 	attachArtifactsToMessage,
 	collectTurnArtifacts,
 	decompressText,
-	listArtifactStates,
 	snapshotWorkspace,
 	type WorkspaceSnapshot,
 } from "../../chat/artifacts";
+import { CHAT_INFLATE_BATCH } from "../../chat/scrollback";
 import {
 	type ModelArtifactRender,
 	artifactPairLabels,
@@ -81,6 +81,8 @@ import {
 	addChatMessage,
 	setChatMessages,
 	clearChatMessages,
+	inflateOlderChatBatch,
+	resetChatScrollback,
 	setChatSessionId,
 	setChatInput,
 	setChatMode as setGlobalChatMode,
@@ -618,6 +620,13 @@ function MainChatPanel(props: {
 	vimMode: boolean;
 	currentStage: AICliStage;
 	onToggleVim: () => void;
+	/** Messages compressed out of the visible window (scrollback) — >0 shows the
+	 *  "older messages" affordance above the list. */
+	olderCount: number;
+	/** True while a scroll-up batch is inflating — renders the … marker. */
+	inflatingOlder: boolean;
+	/** Load the previous batch of compressed messages into the window. */
+	onLoadOlder: () => void;
 }) {
 	// The chat input is "engaged" when its panel is selected (focus the centre
 	// panel with `l`, press Enter to engage). While engaged, the textbox is focused
@@ -645,6 +654,13 @@ function MainChatPanel(props: {
 			return;
 		if (state.activeTab !== "chat") return;
 		if (!engaged()) return;
+
+		// Scroll-up at the top of the history: inflate the previous batch of
+		// compressed messages into the window (no-op when nothing is compressed).
+		if (key.name === "pageup") {
+			props.onLoadOlder();
+			return;
+		}
 
 		// Ctrl+V toggles vim editing in the input.
 		if (key.ctrl && key.name === "v") {
@@ -805,6 +821,24 @@ function MainChatPanel(props: {
 							</box>
 						}
 					>
+						{/* Scrollback: when older messages are compressed out of the
+						    window, show the affordance above the list — click or PgUp
+						    inflates the previous batch; the … marker shows while the
+						    batch inflates (fixed text = deterministic for goldens). */}
+						<Show when={props.olderCount > 0 || props.inflatingOlder}>
+							<box onMouseDown={props.onLoadOlder} flexShrink={0}>
+								<Show
+									when={props.inflatingOlder}
+									fallback={
+										<text fg="#555555">
+											… {props.olderCount} older messages — PgUp / click to load
+										</text>
+									}
+								>
+									<text fg="#888888">… loading older messages</text>
+								</Show>
+							</box>
+						</Show>
 						<For each={props.messages}>
 							{(msg) => <MessageBubble message={msg} />}
 						</For>
@@ -893,9 +927,12 @@ const WORKSPACE_THUMBS_VISIBLE = 2;
  * triangles), the evolution filmstrip (every captured model state, click or
  * Enter to restore), and shortcut buttons that run the same actions as their
  * `:` commands. Fixed sizes throughout — nothing depends on timing/layout.
+ *
+ * The filmstrip reads the store's all-time artifact index (chatAllArtifactStates)
+ * rather than scanning the message window — compressed scrollback must never
+ * make a captured state vanish from the strip.
  */
 function WorkspacePanel(props: {
-	messages: ChatMessage[];
 	selectedThumb: number;
 	onSelectThumb: (idx: number) => void;
 	onRunCommand: (line: string) => void;
@@ -903,9 +940,7 @@ function WorkspacePanel(props: {
 	onOpenGui: () => void;
 	onRestore: (state: ChatArtifactModelState) => void;
 }) {
-	const states = createMemo(() =>
-		listArtifactStates(props.messages.flatMap((m) => m.artifacts ?? [])),
-	);
+	const states = createMemo(() => state.chatAllArtifactStates);
 	// Clamp the selection whenever the strip shrinks (cleared chat, dedup).
 	createEffect(() => {
 		if (props.selectedThumb > states().length - 1) {
@@ -1063,10 +1098,9 @@ function ResultsPanel(props: {
 	const [section, setSection] = createSignal<ResultsSection>("context");
 	const [selectedSessionIdx, setSelectedSessionIdx] = createSignal(0);
 
-	// The workspace filmstrip states (deduped + capture-ordered).
-	const modelStates = createMemo(() =>
-		listArtifactStates(props.messages.flatMap((m) => m.artifacts ?? [])),
-	);
+	// The workspace filmstrip states — the store's all-time artifact index
+	// (append-only + deduped), so compressed scrollback never drops a state.
+	const modelStates = createMemo(() => state.chatAllArtifactStates);
 
 	useKeyboard((key) => {
 		// Block when overlays are open — derived from the overlay registry.
@@ -1191,7 +1225,6 @@ function ResultsPanel(props: {
 			{/* Workspace Section — live model + evolution filmstrip + shortcuts. */}
 			<Show when={section() === "workspace"}>
 				<WorkspacePanel
-					messages={props.messages}
 					selectedThumb={props.selectedThumb}
 					onSelectThumb={props.onSelectThumb}
 					onRunCommand={props.onRunCommand}
@@ -1346,6 +1379,23 @@ export function ChatTab() {
 	const setChatMode = (mode: ChatMode) => setGlobalChatMode(mode);
 	const currentSessionId = () => state.chatSessionId;
 	const setCurrentSessionId = (id: number | null) => setChatSessionId(id);
+
+	// =========================================================================
+	// Compressed scrollback: older messages live zlib-compressed in the store;
+	// scrolling up (PgUp on the engaged panel, or clicking the affordance row)
+	// inflates the previous batch into the visible window. The … marker renders
+	// for one frame while the batch inflates (deferred via setTimeout(0)).
+	// =========================================================================
+	const compressedCount = () => Object.keys(state.chatCompressedOld).length;
+	const [inflatingOlder, setInflatingOlder] = createSignal(false);
+	const loadOlder = () => {
+		if (inflatingOlder() || compressedCount() === 0) return;
+		setInflatingOlder(true);
+		setTimeout(() => {
+			inflateOlderChatBatch(CHAT_INFLATE_BATCH);
+			setInflatingOlder(false);
+		}, 0);
+	};
 
 	// =========================================================================
 	// Local UI State (doesn't need to persist across tab switches)
@@ -1924,6 +1974,10 @@ export function ChatTab() {
 			if (session) {
 				setCurrentSessionId(sessionId);
 				chatDB.setCurrentSessionId(sessionId);
+				// Session switch: drop the old window, compressed scrollback and
+				// the filmstrip artifact index — the loaded messages re-window
+				// and re-index fresh below.
+				resetChatScrollback();
 				setMessages(msgs);
 				setHeadlessSessionKey(null); // loaded chat → next agent turn starts fresh
 				setStatusMessage(`Loaded: ${session.name}`);
@@ -2099,6 +2153,9 @@ export function ChatTab() {
 					setChatVimMode(!state.chatVimMode);
 					setStatusMessage(state.chatVimMode ? "Vim mode OFF" : "Vim mode ON");
 				}}
+				olderCount={compressedCount()}
+				inflatingOlder={inflatingOlder()}
+				onLoadOlder={loadOlder}
 			/>
 		),
 		results: (
