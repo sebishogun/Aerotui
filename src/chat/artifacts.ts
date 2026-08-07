@@ -48,6 +48,8 @@ export interface WorkspaceSnapshot {
 	changedFiles: string[];
 	/** VSP session model fingerprint (mtime+size) or null when no session file. */
 	vspFingerprint: string | null;
+	/** Epoch ms the snapshot was taken (before/after pair timestamps). */
+	capturedAt: number;
 }
 
 /** Pre-turn snapshot of the workspace state (git changes + VSP session model fingerprint). */
@@ -77,7 +79,7 @@ export function snapshotWorkspace(workspacePath = process.cwd()): WorkspaceSnaps
 	} catch {
 		/* no session model yet */
 	}
-	return { gitChanged: changedFiles.length > 0, changedFiles, vspFingerprint };
+	return { gitChanged: changedFiles.length > 0, changedFiles, vspFingerprint, capturedAt: Date.now() };
 }
 
 /**
@@ -99,4 +101,66 @@ export async function renderModelPreview(
 		{ width, height, yaw: 0.6, pitch: 0.5, fitBounds, background: [0.039, 0.039, 0.102] },
 	);
 	return Buffer.from(encodePng(rgba, width, height)).toString("base64");
+}
+
+export interface TurnResult {
+	changedFiles: string[];
+	/** colorizeDiff-styled lines for the diff artifact (may be empty). */
+	diffLines: DiffLine[];
+	/** Triangles of the VSP model AFTER the turn (may be empty). */
+	modelTrisAfter: Triangle[];
+	/** True when the VSP session model changed during the turn. */
+	vspChanged: boolean;
+}
+
+export interface ArtifactCapture {
+	/** Diff artifact when files changed, else null. */
+	diff: ChatArtifactDiff | null;
+	/** Model artifact for the post-turn state when vspChanged, else null. */
+	modelAfter: ChatArtifactModelState | null;
+	/** Model artifact for the pre-turn state when a model existed, else null. */
+	modelBefore: ChatArtifactModelState | null;
+}
+
+/**
+ * After an agent turn: compare against the pre-turn snapshot and produce the
+ * artifacts to attach (diff block + before/after model pair).
+ */
+export async function captureArtifacts(
+	before: WorkspaceSnapshot,
+	turn: TurnResult,
+	modelTrisBefore: Triangle[] = [],
+): Promise<ArtifactCapture> {
+	const now = Date.now();
+	const diff: ChatArtifactDiff | null =
+		turn.changedFiles.length > 0
+			? {
+					kind: "diff",
+					title: `${turn.changedFiles.length} file${turn.changedFiles.length === 1 ? "" : "s"} changed`,
+					lines: turn.diffLines,
+					at: now,
+				}
+			: null;
+
+	let modelBefore: ChatArtifactModelState | null = null;
+	let modelAfter: ChatArtifactModelState | null = null;
+	if (turn.vspChanged && turn.modelTrisAfter.length > 0) {
+		if (modelTrisBefore.length > 0) {
+			const pngBefore = await renderModelPreview(modelTrisBefore);
+			if (pngBefore) {
+				modelBefore = {
+					kind: "model",
+					png: pngBefore,
+					stage: "before",
+					at: before.capturedAt,
+				};
+			}
+		}
+		const pngAfter = await renderModelPreview(turn.modelTrisAfter);
+		if (pngAfter) {
+			modelAfter = { kind: "model", png: pngAfter, stage: "after", at: now };
+		}
+	}
+
+	return { diff, modelAfter, modelBefore };
 }

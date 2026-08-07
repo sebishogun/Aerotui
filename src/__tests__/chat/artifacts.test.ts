@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { compressText, decompressText, renderModelPreview, snapshotWorkspace } from "../../chat/artifacts";
+import { captureArtifacts, compressText, decompressText, renderModelPreview, snapshotWorkspace } from "../../chat/artifacts";
 import type { Triangle } from "../../visualization/stl-wireframe";
 
 describe("model preview render", () => {
@@ -57,7 +57,12 @@ describe("workspace snapshot", () => {
 		const a = await snapshotWorkspace(dir);
 		const b = await snapshotWorkspace(dir);
 		expect(a.gitChanged).toBe(false);
-		expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+		// compare fields individually — capturedAt is wall-clock and differs per call
+		expect(a.gitChanged).toBe(b.gitChanged);
+		expect(a.changedFiles).toEqual(b.changedFiles);
+		expect(a.vspFingerprint).toBe(b.vspFingerprint);
+		expect(typeof a.capturedAt).toBe("number");
+		expect(typeof b.capturedAt).toBe("number");
 	});
 });
 
@@ -83,5 +88,61 @@ describe("workspace snapshot parsing", () => {
 		expect(s.changedFiles).toContain("renamed.dat");
 		expect(s.changedFiles).toContain("file with space.txt");
 		expect(s.changedFiles.every((p) => !p.includes('"') && !p.includes(" -> "))).toBe(true);
+	});
+});
+
+describe("artifact capture around a turn", () => {
+	let dir = "";
+	beforeAll(() => {
+		dir = mkdtempSync(join(tmpdir(), "aerotui-artsnap-"));
+	});
+	afterAll(() => {
+		if (dir) rmSync(dir, { recursive: true, force: true });
+	});
+
+	const tri = (): Triangle => [
+		[0, 0, 0],
+		[1, 0, 0],
+		[0, 1, 0],
+	];
+
+	test("captureArtifacts marks the model state as before/after", async () => {
+		const before = snapshotWorkspace(dir);
+		const result = await captureArtifacts(before, {
+			changedFiles: ["a.txt"],
+			diffLines: [{ text: "+new line", fg: "#22dd77" }],
+			modelTrisAfter: [tri()],
+			vspChanged: true,
+		});
+		expect(result.diff).not.toBeNull();
+		expect(result.diff?.title).toContain("1 file");
+		expect(result.modelAfter).not.toBeNull();
+		expect(result.modelAfter?.stage).toBe("after");
+		expect(result.modelBefore).toBeNull(); // no model before the turn
+	});
+
+	test("before/after model pair when a model existed before the turn", async () => {
+		const before = snapshotWorkspace(dir);
+		const trisBefore = [tri()];
+		const trisAfter: Triangle[] = [
+			tri(),
+			[
+				[0, 0, 0],
+				[0, 1, 0],
+				[0, 0, 1],
+			],
+		];
+		const result = await captureArtifacts(before, {
+			changedFiles: [],
+			diffLines: [],
+			modelTrisAfter: trisAfter,
+			vspChanged: true,
+		}, trisBefore);
+		expect(result.diff).toBeNull();
+		expect(result.modelBefore).not.toBeNull();
+		expect(result.modelBefore?.stage).toBe("before");
+		expect(result.modelAfter).not.toBeNull();
+		expect(result.modelAfter?.stage).toBe("after");
+		expect(result.modelAfter?.png).not.toBe(result.modelBefore?.png); // renders differ
 	});
 });
