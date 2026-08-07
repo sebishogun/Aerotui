@@ -3,7 +3,26 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { compressText, decompressText, snapshotWorkspace } from "../../chat/artifacts";
+import { compressText, decompressText, renderModelPreview, snapshotWorkspace } from "../../chat/artifacts";
+import type { Triangle } from "../../visualization/stl-wireframe";
+
+describe("model preview render", () => {
+	test("renderModelPreview produces a small PNG (base64)", async () => {
+		// a tiny single triangle
+		const tris: Triangle[] = [
+			[
+				[0, 0, 0],
+				[1, 0, 0],
+				[0, 1, 0],
+			],
+		];
+		const png = await renderModelPreview(tris);
+		expect(typeof png).toBe("string");
+		const bytes = Buffer.from(png, "base64");
+		expect(bytes.subarray(1, 4).toString()).toBe("PNG");
+		expect(bytes.length).toBeGreaterThan(100);
+	});
+});
 
 describe("artifact text compression", () => {
 	test("round-trips", () => {

@@ -4,6 +4,11 @@ import { join } from "node:path";
 import type { DiffLine } from "../core/git-diff";
 import { getDataDir } from "../core/paths";
 import { deflateSync, inflateSync } from "node:zlib";
+import { computeBounds } from "../visualization/gpu-renderer";
+import { orientSpanHorizontal, trianglesToPositions } from "../visualization/fea-preview";
+import { rasterizeScene } from "../visualization/mesh-raster";
+import { encodePng } from "../visualization/png-encoder";
+import type { Triangle } from "../visualization/stl-wireframe";
 
 export interface ChatArtifactModelState {
 	kind: "model";
@@ -73,4 +78,24 @@ export function snapshotWorkspace(workspacePath = process.cwd()): WorkspaceSnaps
 		/* no session model yet */
 	}
 	return { gitChanged: changedFiles.length > 0, changedFiles, vspFingerprint };
+}
+
+/**
+ * Render model triangles to a small PNG (base64) for chat artifacts — the SAME
+ * raster path KittySceneImage uses (triangles → positions → orient → rasterize
+ * → PNG), just at artifact size. Cheap enough to run per agent turn.
+ */
+export async function renderModelPreview(
+	triangles: Triangle[],
+	width = 420,
+	height = 160,
+): Promise<string> {
+	if (!triangles.length) return "";
+	const positions = orientSpanHorizontal(trianglesToPositions(triangles));
+	const fitBounds = computeBounds(positions);
+	const rgba = rasterizeScene(
+		[{ positions, color: [0.62, 0.66, 0.72], shade: true }],
+		{ width, height, yaw: 0.6, pitch: 0.5, fitBounds, background: [0.039, 0.039, 0.102] },
+	);
+	return Buffer.from(encodePng(rgba, width, height)).toString("base64");
 }
