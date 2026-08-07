@@ -5,6 +5,7 @@
 import type { AlphaSegment } from "./alpha-distribution";
 export type { AlphaSegment };
 import type { FeaRun } from "./fea-history";
+import type { WingDefinition } from "../integrations/openvsp/wing-builder";
 
 // =============================================================================
 // Airfoil Types
@@ -716,6 +717,14 @@ export interface AppState {
 	 *  render/compare the model without the VSP tab mounted. unknown[] so the
 	 *  store never imports the visualization layer. */
 	chatLastModelTriangles: unknown[];
+	/** Parametric provenance of the CURRENT model: the WingDefinition that built
+	 *  it when it came from the Wing Designer, else null. Captured into
+	 *  after-state artifacts so parametric states can restore into the designer. */
+	chatLastParametric: unknown | null;
+	/** One-shot parametric preload for the Wing Designer: a filmstrip restore
+	 *  sets this and opens the designer, which consumes + clears it on open.
+	 *  Null = the designer's normal fresh start. */
+	vspDesignerPreload: WingDefinition | null;
 	/** Full-history chat search overlay is open (`/` in the chat tab,
 	 *  `:chatsearch <q>`). A blocking overlay — registered in BLOCKING_OVERLAYS. */
 	chatSearchOpen: boolean;

@@ -89,6 +89,7 @@ import {
 	openWingDesigner,
 	openAircraftDesigner,
 	publishModelTriangles,
+	setChatLastParametric,
 	selectAirfoil,
 	setActiveTab,
 	setFocusedPanel,
@@ -2907,9 +2908,14 @@ export function VSPTab() {
 	// the CHAT tab can render the model without the VSP tab mounted (artifact
 	// capture + the Workspace panel). Binding through one local setter keeps the
 	// mirror structurally in sync — a future call site can't forget to publish.
-	const setModelTris = (tris: Triangle[]): void => {
+	// The same binding carries parametric PROVENANCE: only the Wing Designer
+	// build passes its WingDefinition; every other site (demos, imports, GUI
+	// reload, clears) falls through and clears it — so the chat capture knows
+	// whether the current model is designer-restorable.
+	const setModelTris = (tris: Triangle[], parametric?: unknown): void => {
 		setVspModelTris(tris);
 		publishModelTriangles(tris);
+		setChatLastParametric(parametric ?? null);
 	};
 	const [wireLoading] = createSignal(false);
 	// Picking a view from the browser drops the user straight into the centre
@@ -3458,7 +3464,7 @@ export function VSPTab() {
 				setModel(m);
 				setGeoms(m.geometries);
 			}
-			setModelTris(loftedWingSectionsToTriangles(def));
+			setModelTris(loftedWingSectionsToTriangles(def), def);
 			setView("wireframe");
 			setStatusMessage(`Built "${geom.name}" — ${def.stations.length} stations · press a→p to analyze`);
 			return { ok: true };

@@ -47,6 +47,7 @@ import {
 import type { FeaRun } from "../../core/fea-history";
 import { getVaultManager, initVault, migrateLegacyCwdVault } from "../../core/vault";
 import { getDefaultVaultDir } from "../../core/paths";
+import type { WingDefinition } from "../../integrations/openvsp/wing-builder";
 import type { StoredPolar } from "../../core/workspace";
 import type { RenderMode } from "../../visualization/airfoil-renderer";
 import { detectFromEnvSync } from "../../visualization/terminal-graphics-detect";
@@ -312,6 +313,8 @@ const initialState: AppState = {
 	chatVimMode: false,
 	chatShowTimestamps: false,
 	chatLastModelTriangles: [],
+	chatLastParametric: null,
+	vspDesignerPreload: null,
 	chatSearchOpen: false,
 	/** One-shot query prefilled into the chat search overlay (`:chatsearch <q>`);
 	 *  consumed by the overlay on open, cleared on close. */
@@ -2870,6 +2873,24 @@ export function setChatVimMode(enabled: boolean): void {
  */
 export function publishModelTriangles(tris: unknown[]): void {
 	setState("chatLastModelTriangles", tris);
+}
+
+/**
+ * Parametric provenance of the current VSP model: the WingDefinition that built
+ * it when the Wing Designer built it, else null (demos/imports/GUI reloads are
+ * NOT parametric). The chat capture pipeline reads this after a turn and stores
+ * it on the after-state artifact so the filmstrip can restore into the designer.
+ */
+export function setChatLastParametric(def: unknown | null): void {
+	setState("chatLastParametric", def);
+}
+
+/**
+ * One-shot parametric preload for the Wing Designer (filmstrip restore): set +
+ * open the designer, which consumes + clears it on open. Null = fresh start.
+ */
+export function setVspDesignerPreload(def: WingDefinition | null): void {
+	setState("vspDesignerPreload", def);
 }
 
 // =============================================================================

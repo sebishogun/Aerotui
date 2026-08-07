@@ -30,7 +30,8 @@ import {
 	type ChatArtifactModelState,
 	attachArtifactsToMessage,
 	collectTurnArtifacts,
-	decompressText,
+	restoreParametric,
+	restoreVsp3,
 	snapshotWorkspace,
 	type WorkspaceSnapshot,
 } from "../../chat/artifacts";
@@ -99,6 +100,8 @@ import {
 	// re-selected the first LLM / restarted agent sessions).
 	setChatProvider,
 	setChatHeadlessSessionKey,
+	openWingDesigner,
+	setVspDesignerPreload,
 } from "../stores/appStore";
 import { VimInput } from "../components/VimInput";
 import { isTutorialActive } from "../../tutorials/store";
@@ -1629,12 +1632,13 @@ export function ChatTab() {
 		})();
 	};
 
-	// Filmstrip restore. File-only states work today: the captured .vsp3 copy is
-	// decompressed to a temp file, published back as the session model, and the
-	// VSP tab opened (its Model view shows the restored geometry). Parametric
-	// restore (designer preloaded from a definition) is deferred to Task 11 —
-	// the designers have no load-from-definition entry point yet, so a parametric
-	// state opens the VSP tab with a note instead.
+	// Filmstrip restore. File-only states restore exactly: the captured .vsp3
+	// copy is inflated back to bytes, written to a temp file, published as the
+	// session model, and the VSP tab opened (its Model view shows the restored
+	// geometry). Parametric states restore EDITABLY: the captured WingDefinition
+	// is validated and preloaded into the Wing Designer, which opens with the
+	// definition ready to rebuild (b/Enter) or edit — the designer consumes and
+	// clears the preload on open.
 	const restoreState = (modelState: ChatArtifactModelState): void => {
 		const vsp3 = modelState.vsp3;
 		if (vsp3) {
@@ -1646,7 +1650,7 @@ export function ChatTab() {
 				try {
 					const { publishModelToSession } = await import("../../integrations/openvsp/service");
 					const copyPath = join(dir, "restore.vsp3");
-					writeFileSync(copyPath, decompressText(vsp3));
+					writeFileSync(copyPath, restoreVsp3(vsp3));
 					publishModelToSession(copyPath);
 					setActiveTab("vsp");
 					setStatusMessage("Restored model state — VSP tab");
@@ -1659,8 +1663,18 @@ export function ChatTab() {
 			return;
 		}
 		if (modelState.parametric) {
-			setActiveTab("vsp");
-			setStatusMessage("Parametric restore is deferred (designer preload lands in Task 11) — opening VSP tab");
+			try {
+				const def = restoreParametric(modelState.parametric);
+				setVspDesignerPreload(def);
+				setActiveTab("vsp");
+				openWingDesigner();
+				setStatusMessage("Restored design in the Wing Designer — press b to rebuild");
+			} catch (err) {
+				setStatusMessage(
+					`Parametric restore failed (${err instanceof Error ? err.message : String(err)}) — opening VSP tab`,
+				);
+				setActiveTab("vsp");
+			}
 			return;
 		}
 		setStatusMessage("This state has no restore payload (parametric or .vsp3)");
@@ -1845,6 +1859,7 @@ export function ChatTab() {
 				after,
 				beforeTris,
 				state.chatLastModelTriangles as Triangle[],
+				state.chatLastParametric ?? undefined,
 			);
 			const artifacts = [captured.diff, captured.modelBefore, captured.modelAfter].filter(
 				(a): a is ChatArtifact => a !== null,

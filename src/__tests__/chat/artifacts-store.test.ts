@@ -10,6 +10,7 @@ import {
 	snapshotWorkspace,
 } from "../../chat/artifacts";
 import type { ChatMessage } from "../../core/types";
+import type { WingDefinition } from "../../integrations/openvsp/wing-builder";
 import type { Triangle } from "../../visualization/stl-wireframe";
 
 const git = (dir: string, args: string[]) =>
@@ -110,7 +111,7 @@ describe("turn artifact collection (store-free flow)", () => {
 		writeFileSync(sessionPath(), SESSION.replace("test", "changed"));
 		const after = snapshotWorkspace(repo, sessionPath());
 
-		const captured = await collectTurnArtifacts(before, after, [tri()], [tri2()], repo, sessionPath());
+		const captured = await collectTurnArtifacts(before, after, [tri()], [tri2()], undefined, repo, sessionPath());
 		expect(captured.diff).not.toBeNull();
 		expect(captured.diff?.title).toContain("1 file");
 		expect(captured.diff?.lines.length).toBeGreaterThan(0); // real git diff, not just names
@@ -128,7 +129,7 @@ describe("turn artifact collection (store-free flow)", () => {
 		const after = snapshotWorkspace(repo, sessionPath());
 		expect(after.changedFiles).toHaveLength(0);
 
-		const captured = await collectTurnArtifacts(before, after, [tri()], [tri2()], repo, sessionPath());
+		const captured = await collectTurnArtifacts(before, after, [tri()], [tri2()], undefined, repo, sessionPath());
 		expect(captured.diff).toBeNull();
 		expect(captured.modelBefore).not.toBeNull();
 		expect(captured.modelAfter).not.toBeNull();
@@ -141,7 +142,7 @@ describe("turn artifact collection (store-free flow)", () => {
 		expect(after.vspFingerprint).not.toBe(before.vspFingerprint);
 
 		// the exact handleSend flow: collect, filter non-null, attach, push
-		const captured = await collectTurnArtifacts(before, after, [tri()], [tri2()], repo, sessionPath());
+		const captured = await collectTurnArtifacts(before, after, [tri()], [tri2()], undefined, repo, sessionPath());
 		const artifacts = [captured.diff, captured.modelBefore, captured.modelAfter].filter(
 			(a): a is ChatArtifact => a !== null,
 		);
@@ -152,5 +153,23 @@ describe("turn artifact collection (store-free flow)", () => {
 		expect(final.content).toBe("built a wing");
 		// base message stays pristine
 		expect(baseAssistantMessage().artifacts).toBeUndefined();
+	});
+
+	test("parametric provenance flows through collectTurnArtifacts to the after-state", async () => {
+		const before = snapshotWorkspace(repo, sessionPath());
+		writeFileSync(sessionPath(), SESSION.replace("test", "param"));
+		const after = snapshotWorkspace(repo, sessionPath());
+		expect(after.vspFingerprint).not.toBe(before.vspFingerprint);
+		const def: WingDefinition = {
+			name: "PW",
+			stations: [
+				{ airfoil: "NACA 2412", chord: 1.5 },
+				{ airfoil: "NACA 0012", chord: 0.8 },
+			],
+			segments: [{ span: 4, sweep: 2, dihedral: 1 }],
+		};
+
+		const captured = await collectTurnArtifacts(before, after, [tri()], [tri2()], def, repo, sessionPath());
+		expect(captured.modelAfter?.parametric).toEqual(def);
 	});
 });

@@ -11,7 +11,7 @@
  * a/x add/remove a section, Enter/b builds, Esc closes.
  */
 import { TextAttributes } from "@opentui/core";
-import { For, Show, createMemo, createResource, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createResource, createSignal } from "solid-js";
 import { createAirfoil } from "../../core/airfoil";
 import { ensureDatabaseInitialized, getAirfoilDatabase } from "../../data/airfoil-database";
 import { computeBounds } from "../../visualization/gpu-renderer";
@@ -26,7 +26,7 @@ import {
 	wingPlanform,
 } from "../../integrations/openvsp/wing-builder";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
-import { closeWingDesigner, requestAirfoilPick, state } from "../stores/appStore";
+import { closeWingDesigner, requestAirfoilPick, setVspDesignerPreload, state } from "../stores/appStore";
 import { KittySceneImage, type SceneLayer } from "./KittySceneImage";
 import type { LineLayer } from "../../visualization/mesh-raster";
 
@@ -105,6 +105,38 @@ export function WingDesigner(props: {
 		segments: sections().map((s) => ({ span: s.span, sweep: s.sweep, dihedral: s.dihedral })),
 	}));
 	const plan = createMemo(() => wingPlanform(def()));
+
+	// One-shot parametric preload (filmstrip restore from the chat): when the
+	// designer opens WITH a stored definition, load it into the editing state so
+	// b/Enter rebuilds it as-is — the editable restore path. Consumed + cleared
+	// on the first open, so a plain `W` open always starts from the defaults.
+	createEffect(() => {
+		if (!state.wingDesignerOpen) return;
+		const preload = state.vspDesignerPreload;
+		if (!preload) return;
+		const root = preload.stations[0];
+		if (root) {
+			setName(preload.name);
+			setRootAirfoil(root.airfoil);
+			setRootChord(root.chord);
+		}
+		setSections(
+			preload.segments.map((seg, i) => {
+				const st = preload.stations[i + 1];
+				return {
+					span: seg.span,
+					sweep: seg.sweep ?? 0,
+					dihedral: seg.dihedral ?? 0,
+					airfoil: st?.airfoil ?? "NACA 0012",
+					chord: st?.chord ?? 0.8,
+				};
+			}),
+		);
+		setSel(0);
+		setField(0);
+		setMsg("");
+		setVspDesignerPreload(null);
+	});
 
 	// --- live shaded loft preview ---
 	const positions = createMemo(() => orientSpanHorizontal(trianglesToPositions(loftedWingSectionsToTriangles(def()))));

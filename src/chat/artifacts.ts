@@ -8,6 +8,7 @@ import { computeBounds } from "../visualization/gpu-renderer";
 import { orientSpanHorizontal, trianglesToPositions } from "../visualization/fea-preview";
 import { rasterizeScene } from "../visualization/mesh-raster";
 import { encodePng } from "../visualization/png-encoder";
+import { type WingDefinition, type WingSegment, type WingStation, validateWing } from "../integrations/openvsp/wing-builder";
 import type { Triangle } from "../visualization/stl-wireframe";
 
 export interface ChatArtifactModelState {
@@ -40,6 +41,57 @@ export function compressText(text: string): string {
 /** Inflate a compressText() payload. */
 export function decompressText(payload: string): string {
 	return inflateSync(Buffer.from(payload, "base64")).toString("utf8");
+}
+
+/**
+ * Restore a captured .vsp3 payload (compressText'd session copy) back to the
+ * original bytes — the uniform file-based restore path. The caller writes these
+ * to a temp file and publishes it as the session model.
+ */
+export function restoreVsp3(gzPayload: string): Uint8Array {
+	return Buffer.from(decompressText(gzPayload), "utf8");
+}
+
+/**
+ * Restore the parametric provenance of a captured model state: validate the
+ * stored WingDefinition (required fields, finite numbers) and return it typed,
+ * normalizing missing optional angles (sweep/dihedral) to 0. Throws with a
+ * human message when the payload isn't a sound definition — the caller
+ * surfaces the failure and falls back to the .vsp3 copy / a note.
+ */
+export function restoreParametric(def: unknown): WingDefinition {
+	if (typeof def !== "object" || def === null) throw new Error("parametric payload is not an object");
+	const w = def as Partial<WingDefinition>;
+	if (typeof w.name !== "string" || w.name.trim().length === 0)
+		throw new Error("parametric payload is missing a name");
+	if (!Array.isArray(w.stations) || w.stations.length < 2)
+		throw new Error("parametric payload needs at least 2 stations");
+	if (!Array.isArray(w.segments)) throw new Error("parametric payload is missing segments");
+	if (w.segments.length !== w.stations.length - 1)
+		throw new Error(`parametric payload segments (${w.segments.length}) must be exactly stations−1 (${w.stations.length - 1})`);
+	const stations: WingStation[] = w.stations.map((raw, i) => {
+		const s = raw as Partial<WingStation>;
+		if (typeof s.airfoil !== "string" || s.airfoil.trim().length === 0)
+			throw new Error(`parametric station ${i + 1} is missing an airfoil`);
+		if (typeof s.chord !== "number" || !Number.isFinite(s.chord) || s.chord <= 0)
+			throw new Error(`parametric station ${i + 1} chord must be a positive number (got ${s.chord})`);
+		const station: WingStation = { airfoil: s.airfoil, chord: s.chord };
+		if (typeof s.twist === "number" && Number.isFinite(s.twist)) station.twist = s.twist;
+		return station;
+	});
+	const segments: WingSegment[] = w.segments.map((raw, i) => {
+		const s = raw as Partial<WingSegment>;
+		if (typeof s.span !== "number" || !Number.isFinite(s.span) || s.span <= 0)
+			throw new Error(`parametric segment ${i + 1} span must be a positive number (got ${s.span})`);
+		const seg: WingSegment = { span: s.span };
+		seg.sweep = typeof s.sweep === "number" && Number.isFinite(s.sweep) ? s.sweep : 0;
+		seg.dihedral = typeof s.dihedral === "number" && Number.isFinite(s.dihedral) ? s.dihedral : 0;
+		return seg;
+	});
+	const normalized: WingDefinition = { name: w.name, stations, segments };
+	const err = validateWing(normalized);
+	if (err) throw new Error(`parametric restore: ${err}`);
+	return normalized;
 }
 
 /**
@@ -191,6 +243,10 @@ export interface TurnResult {
 	modelTrisAfter: Triangle[];
 	/** True when the VSP session model changed during the turn. */
 	vspChanged: boolean;
+	/** Parametric provenance of the post-turn model: the WingDefinition that
+	 *  built it when it came from the Wing Designer (else undefined). Restores
+	 *  into the designer preloaded — the editable path over raw .vsp3 bytes. */
+	parametricAfter?: unknown;
 }
 
 export interface ArtifactCapture {
@@ -258,6 +314,7 @@ export async function captureArtifacts(
 				png: pngAfter,
 				stage: "after",
 				at: now,
+				...(turn.parametricAfter !== undefined ? { parametric: turn.parametricAfter } : {}),
 				...(vsp3After ? { vsp3: vsp3After } : {}),
 			};
 		}
@@ -282,6 +339,7 @@ export async function collectTurnArtifacts(
 	after: WorkspaceSnapshot,
 	modelTrisBefore: Triangle[],
 	modelTrisAfter: Triangle[],
+	parametricAfter: unknown = undefined,
 	workspacePath = process.cwd(),
 	sessionPath = join(getDataDir(), "aerotui-vsp-session.vsp3"),
 ): Promise<ArtifactCapture> {
@@ -298,6 +356,7 @@ export async function collectTurnArtifacts(
 			diffLines,
 			modelTrisAfter,
 			vspChanged,
+			...(parametricAfter !== undefined ? { parametricAfter } : {}),
 		},
 		modelTrisBefore,
 		sessionPath,
