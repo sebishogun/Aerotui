@@ -1,4 +1,8 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, statSync } from "node:fs";
+import { join } from "node:path";
 import type { DiffLine } from "../core/git-diff";
+import { getDataDir } from "../core/paths";
 import { deflateSync, inflateSync } from "node:zlib";
 
 export interface ChatArtifactModelState {
@@ -31,4 +35,36 @@ export function compressText(text: string): string {
 /** Inflate a compressText() payload. */
 export function decompressText(payload: string): string {
 	return inflateSync(Buffer.from(payload, "base64")).toString("utf8");
+}
+
+export interface WorkspaceSnapshot {
+	gitChanged: boolean;
+	/** Paths changed since HEAD (from git status --porcelain). */
+	changedFiles: string[];
+	/** VSP session model fingerprint (mtime+size) or null when no session file. */
+	vspFingerprint: string | null;
+}
+
+/** Pre-turn snapshot of the workspace state (git changes + VSP session model fingerprint). */
+export function snapshotWorkspace(workspacePath = process.cwd()): WorkspaceSnapshot {
+	let changedFiles: string[] = [];
+	try {
+		const r = spawnSync("git", ["status", "--porcelain"], { cwd: workspacePath, encoding: "utf8" });
+		if (r.status === 0) {
+			changedFiles = r.stdout.split("\n").filter(Boolean).map((l) => l.slice(3));
+		}
+	} catch {
+		/* not a git repo — treat as no changes */
+	}
+	let vspFingerprint: string | null = null;
+	try {
+		const p = join(getDataDir(), "aerotui-vsp-session.vsp3");
+		if (existsSync(p)) {
+			const st = statSync(p);
+			vspFingerprint = `${st.mtimeMs}:${st.size}`;
+		}
+	} catch {
+		/* no session model yet */
+	}
+	return { gitChanged: changedFiles.length > 0, changedFiles, vspFingerprint };
 }
