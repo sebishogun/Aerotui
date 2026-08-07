@@ -1965,6 +1965,9 @@ export function ChatTab() {
 								return;
 							}
 							const content = response.content || "";
+							if (!content.trim()) {
+								setStatusMessage("Agent returned no text — only tool/status output");
+							}
 							const assistantMessage: ChatMessage = {
 								role: "assistant",
 								content,
@@ -2054,6 +2057,9 @@ export function ChatTab() {
 					setIsStreaming(false);
 					setStreamingResponse("");
 					return;
+				}
+				if (!fullResponse.trim()) {
+					setStatusMessage("Model returned no text");
 				}
 				const assistantMessage: ChatMessage = {
 					role: "assistant",

@@ -1,0 +1,137 @@
+/**
+ * Headless regression net for "the model did not display":
+ *
+ * The opencode CLI provider's streaming contract — tokens arrive via onToken,
+ * onComplete carries the FULL streamed content (so the pushed chat message
+ * matches what was shown while streaming), and failures surface via onError.
+ *
+ * A deterministic fake `opencode` binary (fixture style, like fake-xfoil.sh)
+ * replaces the real CLI via PATH; HOME/AEROTUI_HOME are redirected to temp
+ * dirs so the provider's system-wide MCP setup writes nowhere real.
+ */
+import { afterEach, describe, expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { createAICliProvider } from "../../integrations/ai-cli";
+import type {
+	AICliExecuteOptions,
+	AICliStreamCallbacks,
+} from "../../integrations/ai-cli/types";
+
+const FAKE_OPENDOCE_SCRIPT = `#!/usr/bin/env bash
+# Deterministic fake opencode for provider streaming tests (see fake-xfoil.sh).
+if [ "$1" = "--version" ]; then
+  echo "opencode v9.9.9"
+  exit 0
+fi
+case "$*" in
+  *FAIL_NOW*)
+    echo "build failing" >&2
+    exit 1
+    ;;
+  *EMPTY_REPLY*)
+    exit 0
+    ;;
+  *)
+    echo "Part one of the answer."
+    sleep 0.01
+    echo "Part two of the answer."
+    sleep 0.01
+    echo "The answer is 42."
+    exit 0
+    ;;
+esac
+`;
+
+let restoreEnv: (() => void) | null = null;
+
+function installFakeOpenCode(): void {
+	const binDir = mkdtempSync(join(tmpdir(), "fake-opencode-"));
+	const bin = join(binDir, "opencode");
+	writeFileSync(bin, FAKE_OPENDOCE_SCRIPT);
+	chmodSync(bin, 0o755);
+	const fakeHome = mkdtempSync(join(tmpdir(), "fake-opencode-home-"));
+	const oldPath = process.env.PATH;
+	const oldHome = process.env.HOME;
+	const oldAerotuiHome = process.env.AEROTUI_HOME;
+	process.env.PATH = `${binDir}:${oldPath ?? ""}`;
+	process.env.HOME = fakeHome;
+	process.env.AEROTUI_HOME = join(fakeHome, ".aerotui");
+	restoreEnv = () => {
+		process.env.PATH = oldPath;
+		process.env.HOME = oldHome;
+		if (oldAerotuiHome === undefined) delete process.env.AEROTUI_HOME;
+		else process.env.AEROTUI_HOME = oldAerotuiHome;
+		rmSync(binDir, { recursive: true, force: true });
+		rmSync(fakeHome, { recursive: true, force: true });
+	};
+}
+
+afterEach(() => {
+	restoreEnv?.();
+	restoreEnv = null;
+});
+
+function stream(
+	prompt: string,
+	options: Partial<AICliExecuteOptions> = {},
+): Promise<{
+	tokens: string[];
+	result: {
+		success: boolean;
+		content?: string;
+		error?: string;
+	};
+}> {
+	const tokens: string[] = [];
+	return new Promise((resolve) => {
+		const callbacks: AICliStreamCallbacks = {
+			onToken: (t) => tokens.push(t),
+			onComplete: (result) =>
+				resolve({ tokens, result: { success: result.success, content: result.content } }),
+			onError: (error) => resolve({ tokens, result: { success: false, error: error.message } }),
+		};
+		void createAICliProvider("opencode")
+			.streamExecute(
+				{
+					prompt,
+					context: undefined,
+					continueSession: false,
+					timeout: 15000,
+					...options,
+				} as AICliExecuteOptions,
+				callbacks,
+			)
+			.catch((err) => resolve({ tokens, result: { success: false, error: String(err) } }));
+	});
+}
+
+describe("opencode provider streaming (fake CLI)", () => {
+	test("onComplete content is exactly the streamed tokens — nothing lost", async () => {
+		installFakeOpenCode();
+		const { tokens, result } = await stream("Tell me the answer");
+		expect(result.success).toBe(true);
+		const streamed = tokens.join("");
+		expect(streamed).toContain("Part one of the answer.");
+		expect(streamed).toContain("The answer is 42.");
+		// The pushed chat message uses result.content — it must equal what the
+		// streaming bubble showed, or the reply "disappears" on completion.
+		expect(result.content).toBe(streamed);
+	});
+
+	test("non-zero exit surfaces onError with the exit code", async () => {
+		installFakeOpenCode();
+		const { result } = await stream("FAIL_NOW please");
+		expect(result.success).toBe(false);
+		expect(result.error).toContain("1");
+	});
+
+	test("empty reply completes successfully with empty content (no phantom error)", async () => {
+		installFakeOpenCode();
+		const { tokens, result } = await stream("EMPTY_REPLY");
+		expect(result.success).toBe(true);
+		expect(result.content).toBe("");
+		expect(tokens.join("")).toBe("");
+	});
+});
