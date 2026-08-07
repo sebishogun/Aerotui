@@ -383,3 +383,18 @@ test("search index finds a match deep in compressed history", () => {
 3. `bunx biome check .` — expect clean.
 4. Manual smoke: launch `bun run src/index.tsx`, chat tab — new bubble styling, filmstrip renders after a VSP build, timestamps toggle works, `:chatsearch` finds an old message.
 5. Commit: `git commit -m "feat(chat): workspace overhaul — artifacts, filmstrip, compressed scrollback, search"`
+
+---
+
+### Task 13: Toolchain version audit — Bun + OpenTUI upgrade evaluation
+
+**Context:** Installed: Bun 1.3.5 (latest 1.3.14), @opentui/core+solid 0.4.1 (latest 0.4.x = 0.4.5; newest release 0.5.1). The 0.5.1 release contains PNG fixes (trailing-whitespace tolerance, ICC profiles) that are directly relevant to the kitty/PNG artifact rendering in this overhaul.
+
+**Steps:**
+1. **Bun 1.3.5 → 1.3.14:** check `bun upgrade`, run the full suite + `bun run typecheck`; expect zero code changes (patch releases). If green, commit the lockfile/version.
+2. **OpenTUI 0.4.5 → 0.5.1 (evaluation, in this worktree):** read the 0.5.0 changelog for BREAKING changes; bump both packages, run `bun install`, full suite, and a pty smoke drive of the TUI (tab cycling, chat input + vim mode + the new wrapping input, kitty image rendering in the VSP/airfoil views, mouse drag on 3D views). Specifically verify:
+   - the proxied-store behavior (the Task 5 identity-replace lesson — any store semantics change),
+   - `useKeyboard`/`usePaste`/`KeyEvent` semantics (vim input, paste),
+   - PNG/kitty rendering (the 0.5.1 PNG fixes),
+   - mouse props (`onMouseDown` on the VIM toggle).
+3. **Decision gate:** if the suite + smoke pass, commit the bump (`chore(deps): bump @opentui to 0.5.1 + bun 1.3.14`). If 0.5.1 breaks something, revert to 0.4.5 and document the blocker (with the failing item) in the commit message / plan — do NOT hold the overhaul on the upgrade.
