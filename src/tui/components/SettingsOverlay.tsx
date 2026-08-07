@@ -12,6 +12,7 @@ import { SELECTABLE_ENGINES } from "../../core/engines";
 import {
 	closeSettings,
 	setAlphaRange,
+	setChatShowTimestamps,
 	setClRange,
 	setReSweepRange,
 	setMachSweepRange,
@@ -54,7 +55,8 @@ type SettingSection =
 	| "viscous"
 	| "mach"
 	| "ncrit"
-	| "display";
+	| "display"
+	| "chat";
 
 const SECTIONS: SettingSection[] = [
 	"reynolds",
@@ -64,6 +66,7 @@ const SECTIONS: SettingSection[] = [
 	"mach",
 	"ncrit",
 	"display",
+	"chat",
 ];
 
 // =============================================================================
@@ -204,6 +207,9 @@ export function SettingsOverlay() {
 	const [displayOption, setDisplayOption] = createSignal<
 		"confidence" | "transition" | "cdp"
 	>("confidence");
+
+	// Chat options selection
+	const [chatOption, setChatOption] = createSignal<"timestamps">("timestamps");
 
 	// Text input mode state
 	const [isEditing, setIsEditing] = createSignal(false);
@@ -346,6 +352,8 @@ export function SettingsOverlay() {
 					toggleViscous();
 				} else if (section === "display") {
 					toggleDisplayOption();
+				} else if (section === "chat") {
+					toggleChatOption();
 				}
 				return true;
 
@@ -381,6 +389,10 @@ export function SettingsOverlay() {
 				setPolarDisplaySetting("showCDp", !displaySettings().showCDp);
 				break;
 		}
+	}
+
+	function toggleChatOption() {
+		setChatShowTimestamps(!state.chatShowTimestamps);
 	}
 
 	function handleDown(section: SettingSection) {
@@ -854,6 +866,38 @@ export function SettingsOverlay() {
 							<text fg="#666666" height={3}>
 								These settings control what additional data is shown on polar
 								plots and analysis results.
+							</text>
+						</box>
+					)}
+
+					{/* Chat Settings */}
+					{activeSection() === "chat" && (
+						<box flexDirection="column">
+							<text fg="#aaaaaa" attributes={TextAttributes.BOLD}>
+								Chat Settings
+							</text>
+							<text fg="#666666" height={2}>
+								Press Space to toggle
+							</text>
+							<box height={2}>
+								<text
+									fg={
+										chatOption() === "timestamps"
+											? "#ffffff"
+											: state.chatShowTimestamps
+												? "#00ff00"
+												: "#888888"
+									}
+								>
+									{chatOption() === "timestamps" ? "> " : "  "}[
+									{state.chatShowTimestamps ? "x" : " "}] Show Message
+									Timestamps
+								</text>
+							</box>
+							<box height={1} />
+							<text fg="#666666" height={3}>
+								Show the HH:MM time on each chat message. Also settable via
+								:set timestamps on|off
 							</text>
 						</box>
 					)}

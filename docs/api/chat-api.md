@@ -1,0 +1,108 @@
+# Chat & Workspace API
+
+> The Chat tab is an opencode-style conversation: an LLM agent wired to AeroTUI's
+> tools via MCP. Every agent turn captures the *workspace state* it touched
+> (VSP model + working-tree changes) and attaches it to the assistant message as
+> **artifacts** — rendered inline in the stream and collected into an evolution
+> **filmstrip** in the right-hand **Workspace** panel. Long sessions stay cheap:
+> old messages are zlib-compressed and searched from a lazily-built full-history
+> index.
+
+## Key files
+
+| File | Purpose |
+|------|---------|
+| `src/chat/artifacts.ts` | Artifact types, capture pipeline, compression, restore helpers |
+| `src/chat/artifact-render.ts` | Pure helpers: pair labels, diff-block headers, stage grouping |
+| `src/chat/search.ts` | Full-history search index (per-session, cached, debounced) |
+| `src/chat/ArtifactImage.tsx` | Inline model-image bubble (before/after pair) |
+| `src/chat/ArtifactDiffBlock.tsx` | Bordered `+/-` diff bubble |
+| `src/chat/ChatSearchOverlay.tsx` | `/`-prefixed search box with jump-to-match |
+| `src/tui/stores/appStore.ts` | Chat state: `chatMessages`, `chatCompressedOld`, `chatShowTimestamps`, `chatLastModelTriangles`, `chatArtifactsDir` |
+
+## Artifact pipeline (`src/chat/artifacts.ts`)
+
+Types:
+
+```ts
+interface ChatArtifactModelState {
+	kind: "model";
+	png: string;              // base64 small PNG (~420×160) of the model AT THIS STATE
+	stage: "initial" | "before" | "after";
+	at: number;               // epoch ms of the capture
+	parametric?: unknown;     // WingDefinition when built through a designer (restore path)
+	vsp3?: string;            // gzipped session .vsp3 copy (base64) — uniform restore
+	label?: string;
+}
+interface ChatArtifactDiff {
+	kind: "diff";
+	title: string;            // e.g. "3 files changed"
+	lines: Array<{ text: string; fg: string }>;  // colorizeDiff palette
+	at: number;
+}
+type ChatArtifact = ChatArtifactModelState | ChatArtifactDiff;
+```
+
+`ChatMessage.artifacts?: ChatArtifact[]` — attached to the assistant message
+*before* it is pushed to the store (the store proxy is identity-replacing, so
+mutating a message after push is a no-op).
+
+### Capture flow
+
+```ts
+snapshotWorkspace(workspacePath?) → WorkspaceSnapshot
+  // { gitChanged, changedFiles, vspFingerprint (mtime:size of the session .vsp3),
+  //   vsp3 (gzipped session copy), capturedAt }
+
+collectTurnArtifacts(before, after, modelTrisBefore, modelTrisAfter, parametricAfter?) → ArtifactCapture
+  // { diff, modelAfter, modelBefore } — pure-ish, store-free, unit-testable
+captureArtifacts(before, turn: TurnResult, modelTrisBefore, sessionPath) → ArtifactCapture
+  // lower level: turn.vspChanged must be computed by the caller
+renderModelPreview(triangles, width=420, height=160) → Promise<string>  // base64 PNG
+```
+
+Caller contract (documented on `captureArtifacts`):
+
+- `turn.vspChanged` is the **caller's** comparison (`before.vspFingerprint !== after.vspFingerprint`) — `captureArtifacts` never compares.
+- `changedFiles`/`diffLines` are the **post-turn working tree** — cumulative across turns in an agentic session, not a per-turn delta (deliberate opencode-style choice).
+- A model deleted during the turn renders no after artifact (empty `modelTrisAfter` skips the pair).
+- `collectTurnArtifacts` only runs `getGitDiff` when files changed — `git diff --no-index` spawns up to 100 processes for untracked files, and running it unconditionally froze the UI after every turn.
+
+Render helpers (`src/chat/artifact-render.ts`): `artifactPairLabels(pair) → ["◀ before", "after ▶"]`, `diffBlockHeader(title, lines) → "N files changed"`, `groupModelArtifacts(artifacts) → ModelArtifactRender[]` (side-by-side pairs), `chatTimeLabel(ms)` (HH:MM).
+
+## Workspace panel & restore
+
+- The VSP tab mirrors `setModelTris` into the store (`publishModelTriangles`) so the chat renders the live model without the VSP tab mounted.
+- `listArtifactStates(artifacts)` / `mergeArtifactStates(...)` — filmstrip ordering (capture time, deduped).
+- Restore, per artifact type:
+
+```ts
+restoreParametric(def: unknown): WingDefinition   // designer preload (editable path)
+restoreVsp3(gzPayload: string): Uint8Array        // inflate session .vsp3 copy (file-only path)
+```
+
+Clicking a filmstrip thumb: parametric state → VSP tab + Wing/Aircraft Designer preloaded; file-only state → session `.vsp3` restored, VSP tab Model view. The right-panel tabs are `Context · Workspace · History`, with shortcut buttons that send the matching `:command` (`analyze` · `polar` · `vsp status` · `refresh` · `open in OpenVSP GUI`).
+
+## Compressed scrollback & search
+
+- The session keeps a visible window (last ~100 messages) decompressed; older messages are stored per-message in `chatCompressedOld: Record<string, string>` (id → zlib payload).
+- Scrolling to the top inflates the previous batch on demand (async, brief `…` marker); `compressText`/`decompressText` are the zlib↔base64 primitives.
+- Search (`src/chat/search.ts`): `buildIndex(searchable)` → per-session index cached in memory; `searchIndex(idx, query)` returns matching message ids; `planJump(...)` resolves the match to `visible | jump | cap-hit | not-found` (auto-scrolls and inflates history as needed). The first query deliberately inflates the full history once, then the index is reused.
+- Entry points: `/` in the Chat tab, or `:chatsearch <q>` from anywhere (prefills the overlay).
+
+## Timestamps
+
+- `:set timestamps on|off` (store: `chatShowTimestamps`) + a checkbox in the Settings overlay. Default **off** (clean opencode look).
+- Applies to every message meta row (`author · model · time`) and the artifact pair labels.
+
+## Storage
+
+| Item | At rest | Cap |
+|------|---------|-----|
+| Old message text | zlib in memory | session window + compressed tail |
+| Thumb PNGs | already compressed | `~/.aerotui/chat-artifacts/<session>/` |
+| `.vsp3` state copies | gzipped in the artifacts dir | bounded per session |
+| Parametric definitions | plain JSON on the artifact | on the artifact |
+| chat.db | plain text | unchanged |
+
+Artifacts survive restarts (sidecar dir); chat.db stays the source of truth for text.

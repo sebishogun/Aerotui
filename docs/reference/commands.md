@@ -56,6 +56,7 @@ Arguments in `[brackets]` are optional; `<angle>` are required.
 | `:set sweepalpha <deg>` | `:set swa` | Fixed α for Re/Mach sweeps |
 | `:set preset <name>` | `:set panels` | Panel preset (quick/default/high_fidelity) |
 | `:set autoengine <e>` | `:set auto` | What `auto` resolves to (neuralfoil/xfoil/analytical/openfoam) |
+| `:set timestamps on\|off` | — | Show HH:MM time on chat message meta rows + artifact labels (default off) |
 
 ## XFOIL windows & export
 
@@ -103,6 +104,14 @@ Arguments in `[brackets]` are optional; `<angle>` are required.
 | `:vspload <file>` | `:vspl` | Load a VSP model |
 | `:vspexport` | `:vspe` | Export the airfoil to a `.dat` file |
 | `:foam <path>` | `:foamopen`, `:foamload` | Load an OpenFOAM case into the CFD viewer |
+
+## Chat
+
+| Command | Aliases | Description |
+|---------|---------|-------------|
+| `:chat` | — | Go to the Chat tab |
+| `:chatsearch <q>` | — | Search the full chat history (compressed scrollback included); also `/` in the Chat tab |
+| `:savechat` | `:sc`, `:chatsave` | Save the current chat session |
 
 ## App
 

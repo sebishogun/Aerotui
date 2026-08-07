@@ -97,7 +97,7 @@ const GUIDES: Record<TabId, PanelGuide> = {
 		title: "Chat — the AI assistant",
 		what: "An LLM wired to the app's tools via MCP. Ask in natural language; it calls the same functions the rest of the app uses.",
 		tool: "Model Context Protocol (MCP) server exposing analyze/generate/etc.",
-		howTo: ["type a request · it runs analyses, compares, generates sections"],
+		howTo: ["type a request · it runs analyses, compares, generates sections", "/ search the full history · :chatsearch <q> prefills it"],
 		science:
 			"MCP exposes AeroTUI's capabilities as tools a model can call. The model picks which tool + arguments; the app executes it. Not magic — the same analyze() you'd call, with an LLM choosing the args.",
 		doc: "docs/guides/PANELS_GUIDE.md",

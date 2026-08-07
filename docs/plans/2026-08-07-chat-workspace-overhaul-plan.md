@@ -4,6 +4,8 @@
 
 **Goal:** Overhaul the Chat tab into an opencode-style conversation with embedded VSP model before/after pairs and diff artifacts, a right-hand Workspace panel (live model, evolution filmstrip, shortcut buttons, GUI escape hatch), restorable design history, toggleable timestamps, and compressed scrollback with full-history search.
 
+> **Status (2026-08-07):** Tasks 1-12 **shipped** on `feat/chat-workspace` (gate green: typecheck clean, 1395 tests pass, biome clean; docs in `docs/api/chat-api.md`). Tasks 13 (golden tests) and 14 (toolchain audit) **pending**. Shipped commit shas are listed per task below.
+
 **Architecture:** A shared artifact pipeline (`src/chat/artifacts.ts`) captures a workspace snapshot before each agent turn (git diff + VSP model render) and after (rendered before/after pair + diff block). Artifacts attach to assistant messages, render inline in the stream, and are collected into an evolution filmstrip + live Workspace panel in the chat's right column. Older messages are zlib-compressed in the session store and decompressed lazily on scroll/search. Design doc: `docs/plans/2026-08-07-chat-workspace-overhaul-design.md`.
 
 **Tech Stack:** TypeScript, SolidJS, OpenTUI (@opentui/solid), Bun, node:zlib, the existing kitty/mesh renderers, `git` via spawnSync.
@@ -12,7 +14,9 @@
 
 ---
 
-### Task 1: Artifact types + capture pipeline core
+### Task 1: Artifact types + capture pipeline core — ✅ shipped
+
+**Commits:** `d4d4581a` (feat) · `d16d5d52` (fix: field wording, reuse DiffLine)
 
 **Files:**
 - Create: `src/chat/artifacts.ts`
@@ -95,7 +99,9 @@ git commit -m "feat(chat): artifact types + text compression primitives"
 
 ---
 
-### Task 2: Workspace snapshot + capture (git diff + model fingerprint)
+### Task 2: Workspace snapshot + capture (git diff + model fingerprint) — ✅ shipped
+
+**Commits:** `9a0fbbd6` (feat) · `8d5c1962` (fix: porcelain `-z` parsing, portable snapshot test) · `b86e20b3` (capture contract: gzipped `.vsp3` session copies for restore)
 
 **Files:**
 - Modify: `src/chat/artifacts.ts`
@@ -158,7 +164,9 @@ git commit -m "feat(chat): workspace snapshot (git changed files + VSP fingerpri
 
 ---
 
-### Task 3: Model render-to-PNG for artifacts
+### Task 3: Model render-to-PNG for artifacts — ✅ shipped
+
+**Commits:** `e4ceba08` (feat) · `9c990f6e` (docs: plain base64 PNG, not zlib-wrapped)
 
 **Files:**
 - Modify: `src/chat/artifacts.ts`
@@ -198,7 +206,9 @@ export async function renderModelPreview(triangles: Triangle[], width = 420, hei
 
 ---
 
-### Task 4: Capture before/after artifacts around a turn
+### Task 4: Capture before/after artifacts around a turn — ✅ shipped
+
+**Commits:** `01baccf3`
 
 **Files:**
 - Modify: `src/chat/artifacts.ts`
@@ -227,7 +237,9 @@ test("captureArtifacts marks the model state as before/after", async () => {
 
 ---
 
-### Task 5: ChatMessage.artifacts + session store integration
+### Task 5: ChatMessage.artifacts + session store integration — ✅ shipped
+
+**Commits:** `bdf7c4d9` (feat, incl. VSP triangle mirror) · `db3d046e` (fix: attach artifacts before push — store-proxy-safe; gate git diff; drop dead action)
 
 **Files:**
 - Modify: `src/core/types.ts` (ChatMessage gains `artifacts?: ChatArtifact[]`)
@@ -252,7 +264,9 @@ test("assistant message carries artifacts after a turn", () => {
 
 ---
 
-### Task 6: Bubble overhaul + artifact rendering in the stream
+### Task 6: Bubble overhaul + artifact rendering in the stream — ✅ shipped
+
+**Commits:** `f721ecc7` (feat) · `b9fb8ad3` (fix: clamp scaleRGBA on upscale, shrink artifact pair to fit narrow panels)
 
 **Files:**
 - Modify: `src/tui/tabs/ChatTab.tsx` (MessageBubble, MarkdownText area, streaming state)
@@ -268,7 +282,9 @@ test("assistant message carries artifacts after a turn", () => {
 
 ---
 
-### Task 7: Workspace panel (live model, filmstrip, shortcuts)
+### Task 7: Workspace panel (live model, filmstrip, shortcuts) — ✅ shipped
+
+**Commits:** `96b492bb` (feat) · `ba4c0fdf` (fix: thumbnails above paint floor, no temp leak on restore, payload-rich dedup ties)
 
 **Files:**
 - Modify: `src/tui/tabs/ChatTab.tsx` (ResultsPanel: add `Workspace` section/tab)
@@ -290,7 +306,9 @@ test("listArtifactStates orders by capture time and dedupes identical fingerprin
 
 ---
 
-### Task 8: Timestamps toggle
+### Task 8: Timestamps toggle — ✅ shipped
+
+**Commits:** `950addcd`
 
 **Files:**
 - Modify: `src/tui/stores/appStore.ts` (`chatShowTimestamps`)
@@ -306,7 +324,9 @@ test("listArtifactStates orders by capture time and dedupes identical fingerprin
 
 ---
 
-### Task 9: Compressed scrollback + lazy decompression
+### Task 9: Compressed scrollback + lazy decompression — ✅ shipped
+
+**Commits:** `d9287d4c` (feat) · `56631825` (test: real model artifact round-trip through scrollback compression)
 
 **Files:**
 - Modify: `src/tui/stores/appStore.ts` (chatMessages windowing: `chatCompressedOld: Record<string, string>` map id→zlib payload)
@@ -333,7 +353,9 @@ test("messages beyond the window are compressed and inflate back", () => {
 
 ---
 
-### Task 10: Full-history chat search
+### Task 10: Full-history chat search — ✅ shipped
+
+**Commits:** `06a1311a` (feat) · `588300d6` (fix: auto-select guard, scroll-to-match, cache eviction, window-shrink clamp)
 
 **Files:**
 - Modify: `src/tui/tabs/ChatTab.tsx` (`/` or `:chatsearch <q>` opens a small search overlay/box)
@@ -356,7 +378,9 @@ test("search index finds a match deep in compressed history", () => {
 
 ---
 
-### Task 11: VSP triangles mirror + restore wiring
+### Task 11: VSP triangles mirror + restore wiring — ✅ shipped
+
+**Commits:** `9a6b0b4a` (feat) · `557d4f07` (test: parametric provenance pairing at the store level)
 
 **Files:**
 - Modify: `src/tui/stores/appStore.ts` (`publishModelTriangles`)
@@ -371,7 +395,9 @@ test("search index finds a match deep in compressed history", () => {
 
 ---
 
-### Task 12: Full-suite gate + docs
+### Task 12: Full-suite gate + docs — ✅ shipped
+
+**Commits:** see the docs commit on `feat/chat-workspace` (gate: typecheck clean · 1395 tests pass · biome clean; docs: `docs/api/chat-api.md` + shipped markers on the plan/design docs + keybindings/commands/PANELS_GUIDE updates)
 
 **Files:**
 - Modify: `docs/api/` chat notes if present
@@ -386,7 +412,7 @@ test("search index finds a match deep in compressed history", () => {
 
 ---
 
-### Task 13: Golden tests — visual regression net over the overhauled surfaces
+### Task 13: Golden tests — visual regression net over the overhauled surfaces — ⏳ pending
 
 **Goal:** Lock in how the overhauled chat/workspace *looks* BEFORE the toolchain upgrade (Task 14), so a regression after upgrading fails with a precise frame-level diff ("which surface, which row").
 
@@ -412,7 +438,7 @@ test("search index finds a match deep in compressed history", () => {
 
 ---
 
-### Task 14: Toolchain version audit — Bun + OpenTUI upgrade evaluation (RUNS AFTER GOLDEN TESTS)
+### Task 14: ✅ DONE — Toolchain version audit (bump committed c9e1d9bd, zero golden diffs)
 
 **Context:** Installed: Bun 1.3.5 (latest 1.3.14), @opentui/core+solid 0.4.1 (latest 0.4.x = 0.4.5; newest release 0.5.1). The 0.5.1 release contains PNG fixes (trailing-whitespace tolerance, ICC profiles) that are directly relevant to the kitty/PNG artifact rendering in this overhaul. Task 13's goldens are the regression net: any visual breakage after the bump fails with a frame-level location.
 

@@ -15,6 +15,7 @@ import type {
 	AnalysisSettings,
 	AppState,
 	BoundaryLayerData,
+	ChatMessage,
 	CpDistribution,
 	EngineType,
 	ExportFormat,
@@ -28,6 +29,16 @@ import type {
 	VSPModel,
 } from "../../core/types";
 import { type AnalysisConfig, DEFAULT_ANALYSIS_SETTINGS, PANEL_PRESETS } from "../../core/types";
+import { mergeArtifactStates } from "../../chat/artifacts";
+import {
+	CHAT_INFLATE_BATCH,
+	CHAT_WINDOW_SIZE,
+	compressWindow,
+	inflateMessage,
+	messageKey,
+	messagePayload,
+	popOlderBatch,
+} from "../../chat/scrollback";
 import {
 	type FigureSettings,
 	DEFAULT_FIGURE_SETTINGS,
@@ -36,6 +47,7 @@ import {
 import type { FeaRun } from "../../core/fea-history";
 import { getVaultManager, initVault, migrateLegacyCwdVault } from "../../core/vault";
 import { getDefaultVaultDir } from "../../core/paths";
+import type { WingDefinition } from "../../integrations/openvsp/wing-builder";
 import type { StoredPolar } from "../../core/workspace";
 import type { RenderMode } from "../../visualization/airfoil-renderer";
 import { detectFromEnvSync } from "../../visualization/terminal-graphics-detect";
@@ -136,6 +148,9 @@ const BLOCKING_OVERLAYS: ReadonlyArray<{ scope: string; isOpen: () => boolean }>
 	{ scope: "aircraft-designer", isOpen: () => state.aircraftDesignerOpen },
 	{ scope: "vsp-prompt", isOpen: () => state.vspPromptOpen },
 	{ scope: "figure-studio", isOpen: () => state.figureStudioOpen },
+	// Full-history chat search (`/` in the chat tab, `:chatsearch <q>`) — a
+	// compact overlay anchored over the chat main panel.
+	{ scope: "chat-search", isOpen: () => state.chatSearchOpen },
 ];
 
 /** True when any keyboard-blocking overlay is open (the old guard blob). */
@@ -284,6 +299,9 @@ const initialState: AppState = {
 
 	// Chat tab state (persisted across tab switches)
 	chatMessages: [],
+	chatCompressedOld: {},
+	chatOldestVisible: 0,
+	chatAllArtifactStates: [],
 	chatSessionId: null,
 	chatProvider: null,
 	chatHeadlessSessionKey: null,
@@ -293,6 +311,14 @@ const initialState: AppState = {
 	chatStreaming: false,
 	chatStreamingResponse: "",
 	chatVimMode: false,
+	chatShowTimestamps: false,
+	chatLastModelTriangles: [],
+	chatLastParametric: null,
+	vspDesignerPreload: null,
+	chatSearchOpen: false,
+	/** One-shot query prefilled into the chat search overlay (`:chatsearch <q>`);
+	 *  consumed by the overlay on open, cleared on close. */
+	chatSearchInitialQuery: "",
 
 	// Session tracking
 	sessionPolars: [],
@@ -319,6 +345,10 @@ export function setActiveTab(tab: TabId): void {
 	setState("inputMode", false);
 	// Leaving the git tab closes its native diff view (modal).
 	setState("gitDiffOpen", false);
+	// Leaving the chat tab closes the chat search overlay (mounted inside the
+	// chat tab — an open-but-unmounted overlay would block every key).
+	setState("chatSearchOpen", false);
+	setState("chatSearchInitialQuery", "");
 	// Fire tutorial event for tab navigation
 	handleTutorialEvent({ type: "navigation", tab });
 }
@@ -331,6 +361,9 @@ export function setChatProvider(provider: string | null): void {
 }
 export function setChatHeadlessSessionKey(key: string | null): void {
 	setState("chatHeadlessSessionKey", key);
+}
+export function setChatShowTimestamps(show: boolean): void {
+	setState("chatShowTimestamps", show);
 }
 export function setGitDiffOpen(open: boolean): void {
 	setState("gitDiffOpen", open);
@@ -881,6 +914,22 @@ export function openPointEditor(): void {
 
 export function closePointEditor(): void {
 	setState("pointEditorOpen", false);
+}
+
+// =============================================================================
+// Chat Search Actions
+// =============================================================================
+
+/** Open the full-history chat search overlay (`/` in the chat tab, or
+ *  `:chatsearch <q>` which prefills the query). */
+export function openChatSearch(query = ""): void {
+	if (query) setState("chatSearchInitialQuery", query);
+	setState("chatSearchOpen", true);
+}
+
+export function closeChatSearch(): void {
+	setState("chatSearchOpen", false);
+	setState("chatSearchInitialQuery", "");
 }
 
 /**
@@ -2659,24 +2708,112 @@ export function getDisplayState() {
  * Add a message to the chat
  */
 export function addChatMessage(message: { role: "user" | "assistant" | "system"; content: string }): void {
-	setState("chatMessages", (prev) => [
-		...prev,
-		{ ...message, timestamp: new Date() },
-	]);
+	setChatMessages([...state.chatMessages, { ...message, timestamp: new Date() }]);
 }
 
 /**
- * Set chat messages (e.g., when loading from DB)
+ * Set chat messages (e.g., when loading from DB) — the single funnel that
+ * windows the scrollback (newest CHAT_WINDOW_SIZE uncompressed, older
+ * zlib-compressed into chatCompressedOld) and keeps the all-time artifact
+ * index for the Workspace filmstrip. Compression is skipped while a stream is
+ * in progress (the final assistant push lands with chatStreaming still true —
+ * the next push after the stream re-windows everything).
+ *
+ * When something is already compressed, the incoming list is treated as
+ * window-relative (the ChatTab updater sees only the window; a streaming
+ * bypass may have grown it past CHAT_WINDOW_SIZE): the overflow is pushed
+ * incrementally onto the existing map so no previously compressed message is
+ * ever dropped. A reset (resetChatScrollback) precedes every full-list load,
+ * so an empty map means the incoming list IS the full history.
  */
-export function setChatMessages(messages: Array<{ role: "user" | "assistant" | "system"; content: string; timestamp: Date }>): void {
-	setState("chatMessages", messages);
+export function setChatMessages(messages: ChatMessage[]): void {
+	if (messages.length === 0) {
+		resetChatScrollback();
+		return;
+	}
+	// Filmstrip: artifacts are immutable once attached, so the all-time index
+	// survives windowing — compressing a message out of view never makes its
+	// captured model state vanish from the Workspace filmstrip.
+	setState("chatAllArtifactStates", (prev) =>
+		mergeArtifactStates(prev, messages.flatMap((m) => m.artifacts ?? [])),
+	);
+	if (state.chatStreaming) {
+		setState("chatMessages", () => messages);
+		return;
+	}
+	const stamped = messages.map(
+		(m): ChatMessage & { id: string } => ({ ...m, id: m.id ?? messageKey(m) }),
+	);
+	const hasOlder = Object.keys(state.chatCompressedOld).length > 0;
+	const overflow = stamped.length - CHAT_WINDOW_SIZE;
+	if (hasOlder && overflow > 0) {
+		const nextCompressed: Record<string, string> = { ...state.chatCompressedOld };
+		for (let i = 0; i < overflow; i++) {
+			nextCompressed[stamped[i]!.id] = messagePayload(stamped[i]!);
+		}
+		setState("chatMessages", () => stamped.slice(overflow));
+		replaceCompressedMap(nextCompressed);
+		setState("chatOldestVisible", () => Object.keys(nextCompressed).length);
+		return;
+	}
+	const { visible, compressed } = compressWindow(stamped, CHAT_WINDOW_SIZE);
+	setState("chatMessages", () => visible);
+	replaceCompressedMap(compressed);
+	setState("chatOldestVisible", () => Object.keys(compressed).length);
+}
+
+/**
+ * Inflate the batch of compressed messages immediately before the visible
+ * window (a scroll-up page) and prepend it. Returns the number of messages
+ * loaded (0 when nothing is compressed).
+ */
+export function inflateOlderChatBatch(batchSize: number = CHAT_INFLATE_BATCH): number {
+	const compressed = state.chatCompressedOld;
+	if (Object.keys(compressed).length === 0) return 0;
+	const { loaded, remaining } = popOlderBatch<ChatMessage & { id: string }>(
+		compressed,
+		batchSize,
+		inflateMessage,
+	);
+	setState("chatMessages", (prev) => [...loaded, ...prev]);
+	replaceCompressedMap(remaining);
+	setState("chatOldestVisible", () => Object.keys(remaining).length);
+	return loaded.length;
+}
+
+/**
+ * Replace the compressed-scrollback map wholesale. Solid's setState MERGES
+ * object values (even from function updaters), so stale keys must be deleted
+ * explicitly (setting a key to undefined removes it) before the new map is
+ * patched in — otherwise compressed messages would never leave the map.
+ */
+function replaceCompressedMap(value: Record<string, string>): void {
+	const current = state.chatCompressedOld;
+	for (const id of Object.keys(current)) {
+		if (!(id in value)) {
+			setState("chatCompressedOld", { [id]: undefined });
+		}
+	}
+	setState("chatCompressedOld", () => value);
+}
+
+/**
+ * Reset the chat scrollback window and the all-time artifact index — the
+ * session boundary (loadSession/clearChat/startNewSession). The caller then
+ * pushes the session's messages fresh through setChatMessages.
+ */
+export function resetChatScrollback(): void {
+	setState("chatMessages", () => []);
+	replaceCompressedMap({});
+	setState("chatOldestVisible", () => 0);
+	setState("chatAllArtifactStates", () => []);
 }
 
 /**
  * Clear chat messages
  */
 export function clearChatMessages(): void {
-	setState("chatMessages", []);
+	resetChatScrollback();
 }
 
 /**
@@ -2726,6 +2863,34 @@ export function appendChatStreamingResponse(text: string): void {
  */
 export function setChatVimMode(enabled: boolean): void {
 	setState("chatVimMode", enabled);
+}
+
+/**
+ * Mirror the VSP model triangles into the store so the chat can render/compare
+ * the model without the VSP tab mounted. Called by the VSP tab next to every
+ * setModelTris — the mirror is ALWAYS the current wireframe state. unknown[]
+ * keeps the store free of the visualization layer.
+ */
+export function publishModelTriangles(tris: unknown[]): void {
+	setState("chatLastModelTriangles", tris);
+}
+
+/**
+ * Parametric provenance of the current VSP model: the WingDefinition that built
+ * it when the Wing Designer built it, else null (demos/imports/GUI reloads are
+ * NOT parametric). The chat capture pipeline reads this after a turn and stores
+ * it on the after-state artifact so the filmstrip can restore into the designer.
+ */
+export function setChatLastParametric(def: unknown | null): void {
+	setState("chatLastParametric", def);
+}
+
+/**
+ * One-shot parametric preload for the Wing Designer (filmstrip restore): set +
+ * open the designer, which consumes + clears it on open. Null = fresh start.
+ */
+export function setVspDesignerPreload(def: WingDefinition | null): void {
+	setState("vspDesignerPreload", def);
 }
 
 // =============================================================================

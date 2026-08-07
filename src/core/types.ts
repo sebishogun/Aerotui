@@ -5,6 +5,7 @@
 import type { AlphaSegment } from "./alpha-distribution";
 export type { AlphaSegment };
 import type { FeaRun } from "./fea-history";
+import type { WingDefinition } from "../integrations/openvsp/wing-builder";
 
 // =============================================================================
 // Airfoil Types
@@ -679,6 +680,16 @@ export interface AppState {
 
 	/** Chat messages for current session */
 	chatMessages: ChatMessage[];
+	/** Older messages compressed out of the visible window: id → zlib payload
+	 *  (see chat/scrollback). Empty until the history passes the window size. */
+	chatCompressedOld: Record<string, string>;
+	/** Full-history index of the first message in the visible window (== the
+	 *  number of compressed messages). */
+	chatOldestVisible: number;
+	/** All-time model-state index for the Workspace filmstrip — append-only,
+	 *  deduped by fingerprint via mergeArtifactStates, immune to windowing
+	 *  (artifacts are immutable once attached). */
+	chatAllArtifactStates: import("../chat/artifacts").ChatArtifactModelState[];
 	/** Current chat session ID */
 	chatSessionId: number | null;
 	/** Current chat input text */
@@ -700,6 +711,26 @@ export interface AppState {
 	chatStreamingResponse: string;
 	/** Vim mode enabled for chat input */
 	chatVimMode: boolean;
+	/** Show timestamps on chat message meta rows (default off — clean opencode look) */
+	chatShowTimestamps: boolean;
+	/** Mirror of the VSP model triangles, published by the VSP tab — lets the chat
+	 *  render/compare the model without the VSP tab mounted. unknown[] so the
+	 *  store never imports the visualization layer. */
+	chatLastModelTriangles: unknown[];
+	/** Parametric provenance of the CURRENT model: the WingDefinition that built
+	 *  it when it came from the Wing Designer, else null. Captured into
+	 *  after-state artifacts so parametric states can restore into the designer. */
+	chatLastParametric: unknown | null;
+	/** One-shot parametric preload for the Wing Designer: a filmstrip restore
+	 *  sets this and opens the designer, which consumes + clears it on open.
+	 *  Null = the designer's normal fresh start. */
+	vspDesignerPreload: WingDefinition | null;
+	/** Full-history chat search overlay is open (`/` in the chat tab,
+	 *  `:chatsearch <q>`). A blocking overlay — registered in BLOCKING_OVERLAYS. */
+	chatSearchOpen: boolean;
+	/** One-shot query prefilled into the chat search overlay (`:chatsearch <q>`);
+	 *  consumed by the overlay on open, cleared on close. */
+	chatSearchInitialQuery: string;
 
 	// =========================================================================
 	// Session Context Tracking (for AI context)
@@ -745,6 +776,14 @@ export interface ChatMessage {
 	timestamp: Date;
 	/** display name of who produced an assistant message (the agent/provider) */
 	author?: string;
+	/** Scrollback identity stamped by the store's windowing (`messageKey` in
+	 *  chat/scrollback) — absent on fresh/DB-loaded messages until first window.
+	 *  Compressed messages carry it as their `chatCompressedOld` key. */
+	id?: string;
+	/** Workspace artifacts (diff block / model before-after pair) attached to an
+	 *  assistant message after its turn. Inline import type keeps core/types free
+	 *  of a runtime dependency on the chat pipeline. */
+	artifacts?: import("../chat/artifacts").ChatArtifact[];
 }
 
 // =============================================================================

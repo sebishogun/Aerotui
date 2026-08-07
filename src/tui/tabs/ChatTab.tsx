@@ -12,10 +12,46 @@
 
 import { SyntaxStyle, TextAttributes } from "@opentui/core";
 import { logError } from "../logger";
-import { useKeyboard } from "@opentui/solid";
-import { For, Show, createEffect, createSignal, onMount } from "solid-js";
+import { useKeyboard, useRenderer } from "@opentui/solid";
+import {
+	type JSX,
+	For,
+	Show,
+	createEffect,
+	createMemo,
+	createSignal,
+	onMount,
+} from "solid-js";
 import type { ChatContext } from "../../ai/client";
 import type { ChatMessage } from "../../core/types";
+import {
+	type ChatArtifact,
+	type ChatArtifactDiff,
+	type ChatArtifactModelState,
+	attachArtifactsToMessage,
+	collectTurnArtifacts,
+	restoreParametric,
+	restoreVsp3,
+	snapshotWorkspace,
+	type WorkspaceSnapshot,
+} from "../../chat/artifacts";
+import { CHAT_INFLATE_BATCH } from "../../chat/scrollback";
+import { planJump } from "../../chat/search";
+import { ChatSearchOverlay } from "../components/ChatSearchOverlay";
+import {
+	type ModelArtifactRender,
+	artifactPairLabels,
+	artifactStageLabel,
+	chatTimeLabel,
+	groupModelArtifacts,
+} from "../../chat/artifact-render";
+import { ArtifactDiffBlock } from "../components/ArtifactDiffBlock";
+import { ArtifactImage } from "../components/ArtifactImage";
+import { KittySceneImage, type SceneLayer } from "../components/KittySceneImage";
+import { findCommand, parseInput } from "../components/CommandMode";
+import { computeBounds } from "../../visualization/gpu-renderer";
+import { orientSpanHorizontal, trianglesToPositions } from "../../visualization/fea-preview";
+import type { Triangle } from "../../visualization/stl-wireframe";
 
 // Detection cache — module-level, so it survives the tab's remounts (the tab
 // unmounts on every switch). Backends are probed ONCE per app session, on the
@@ -37,6 +73,7 @@ import {
 	openModelPalette,
 	agentModels,
 	agentEfforts,
+	setActiveTab,
 	setAgentEffort,
 	setInputMode,
 	setStatusMessage,
@@ -47,8 +84,11 @@ import {
 	addChatMessage,
 	setChatMessages,
 	clearChatMessages,
+	inflateOlderChatBatch,
+	resetChatScrollback,
 	setChatSessionId,
 	setChatInput,
+	openChatSearch,
 	setChatMode as setGlobalChatMode,
 	setChatStreaming,
 	setChatStreamingResponse,
@@ -60,6 +100,8 @@ import {
 	// re-selected the first LLM / restarted agent sessions).
 	setChatProvider,
 	setChatHeadlessSessionKey,
+	openWingDesigner,
+	setVspDesignerPreload,
 } from "../stores/appStore";
 import { VimInput } from "../components/VimInput";
 import { isTutorialActive } from "../../tutorials/store";
@@ -123,27 +165,136 @@ function MarkdownText(props: { content: string; streaming?: boolean }) {
 	);
 }
 
-function MessageBubble(props: { message: ChatMessage }) {
+/** Shared assistant bubble shell: soft background + border (opencode-style). */
+function AssistantBlock(props: { children: JSX.Element }): JSX.Element {
+	return (
+		<box
+			border
+			borderColor="#333333"
+			backgroundColor="#0d0d22"
+			paddingLeft={1}
+			paddingRight={1}
+			flexDirection="column"
+			width="100%"
+		>
+			{props.children}
+		</box>
+	);
+}
+
+/** Exported for the golden-frame harness (Task 13) — the chat bubble surface. */
+export function MessageBubble(props: { message: ChatMessage }) {
 	const isUser = () => props.message.role === "user";
+	const author = () => (isUser() ? "You" : (props.message.author ?? "Assistant"));
+	const artifacts = () => props.message.artifacts ?? [];
+	const modelImages = createMemo(() => groupModelArtifacts(artifacts()));
+	const diffArtifacts = () =>
+		artifacts().filter((a): a is ChatArtifactDiff => a.kind === "diff");
+	const showTimestamps = () => state.chatShowTimestamps;
+	const boxActive = () => state.activeTab === "chat";
+	const timestampLabel = (ms: number): string | null =>
+		showTimestamps() ? chatTimeLabel(ms) : null;
+
+	// Deterministic per-image ids: `at` + list index + side. Unique per image
+	// instance, stable across renders (golden-test friendly).
+	const baseId = (render: ModelArtifactRender, idx: number): string =>
+		`chat-art-${render.kind === "pair" ? render.pair.after.at : render.state.at}-${idx}`;
+	const kittyImageId = (boxId: string): number => {
+		let h = 0;
+		for (let i = 0; i < boxId.length; i++) h = (h * 31 + boxId.charCodeAt(i)) >>> 0;
+		return h;
+	};
+	const captionFor = (stageLabel: string, label: string | undefined, at: number): string => {
+		const bits = [stageLabel];
+		if (label) bits.push(label);
+		const t = timestampLabel(at);
+		if (t) bits.push(t);
+		return bits.join(" · ");
+	};
+
+	// Deterministic id per message — search jumps find the bubble in the
+	// message scrollbox via scrollChildIntoView. Id-less messages (mid-stream
+	// bypass) don't get one: they can't be jump targets.
+	const bubbleId = () => (props.message.id ? `chat-msg-${props.message.id}` : undefined);
 
 	return (
-		<box flexDirection="column" marginBottom={1} width="100%">
-			<text
-				fg={isUser() ? "#00aaff" : "#00ff88"}
-				attributes={TextAttributes.BOLD}
-			>
-				{isUser() ? "You" : (props.message.author ?? "Assistant")}
-			</text>
-			<box paddingLeft={2} width="100%">
-				{/* Render assistant replies as markdown (bold, headings, tables, code);
-				    keep the user's own text literal so their `*`/`#` aren't reformatted. */}
-				<Show
-					when={!isUser()}
-					fallback={<text>{props.message.content}</text>}
+		<box id={bubbleId()} flexDirection="column" marginBottom={1} width="100%">
+			{/* Meta row: author · time (time only when the timestamp toggle is on). */}
+			<box flexDirection="row" flexShrink={0}>
+				<text
+					fg={isUser() ? "#00aaff" : "#00ff88"}
+					attributes={TextAttributes.BOLD}
 				>
-					<MarkdownText content={props.message.content} />
+					{author()}
+				</text>
+				<Show when={timestampLabel(props.message.timestamp.getTime())}>
+					{(t: () => string) => <text fg="#555555"> · {t()}</text>}
 				</Show>
 			</box>
+			{/* Assistant: bordered block with embedded artifacts; user: plain text. */}
+			<Show when={!isUser()} fallback={<text>{props.message.content}</text>}>
+				<AssistantBlock>
+					{/* Model before/after pairs + singles, then diff blocks. */}
+					<For each={modelImages()}>
+						{(render, idx) => {
+							if (render.kind === "pair") {
+								const [labelBefore, labelAfter] = artifactPairLabels(render.pair);
+								const base = baseId(render, idx());
+								return (
+									<box flexDirection="row" gap={2} flexShrink={0}>
+										<box flexDirection="column" flexShrink={0}>
+											<ArtifactImage
+												artifact={render.pair.before}
+												boxId={`${base}-b`}
+												imageId={kittyImageId(`${base}-b`)}
+												active={boxActive}
+											/>
+											<text fg="#888888">
+												{captionFor(labelBefore, render.pair.label, render.pair.before.at)}
+											</text>
+										</box>
+										<box flexDirection="column" flexShrink={0}>
+											<ArtifactImage
+												artifact={render.pair.after}
+												boxId={`${base}-a`}
+												imageId={kittyImageId(`${base}-a`)}
+												active={boxActive}
+											/>
+											<text fg="#888888">
+												{captionFor(labelAfter, render.pair.label, render.pair.after.at)}
+											</text>
+										</box>
+									</box>
+								);
+							}
+							const base = baseId(render, idx());
+							return (
+								<box flexDirection="column" flexShrink={0}>
+									<ArtifactImage
+										artifact={render.state}
+										boxId={base}
+										imageId={kittyImageId(base)}
+										active={boxActive}
+									/>
+									<text fg="#888888">
+										{captionFor(
+											artifactStageLabel(render.state.stage),
+											render.state.label,
+											render.state.at,
+										)}
+									</text>
+								</box>
+							);
+						}}
+					</For>
+					<For each={diffArtifacts()}>
+						{(diff) => <ArtifactDiffBlock artifact={diff} />}
+					</For>
+					{/* Render assistant replies as markdown (bold, headings, tables, code);
+					    keep the user's own text literal so their `*`/`#` aren't reformatted. */}
+					<MarkdownText content={props.message.content} />
+				</AssistantBlock>
+			</Show>
 		</box>
 	);
 }
@@ -467,7 +618,8 @@ function ProviderPanel(props: {
 // Main Chat Panel
 // =============================================================================
 
-function MainChatPanel(props: {
+/** Exported for the golden-frame harness (Task 13) — the chat main surface. */
+export function MainChatPanel(props: {
 	messages: ChatMessage[];
 	isStreaming: boolean;
 	streamingResponse: string;
@@ -481,6 +633,15 @@ function MainChatPanel(props: {
 	vimMode: boolean;
 	currentStage: AICliStage;
 	onToggleVim: () => void;
+	/** Messages compressed out of the visible window (scrollback) — >0 shows the
+	 *  "older messages" affordance above the list. */
+	olderCount: number;
+	/** True while a scroll-up batch is inflating — renders the … marker. */
+	inflatingOlder: boolean;
+	/** Load the previous batch of compressed messages into the window. */
+	onLoadOlder: () => void;
+	/** Jump the message list to a search match (inflates scrollback as needed). */
+	onJumpToMessage: (id: string) => void;
 }) {
 	// The chat input is "engaged" when its panel is selected (focus the centre
 	// panel with `l`, press Enter to engage). While engaged, the textbox is focused
@@ -508,6 +669,13 @@ function MainChatPanel(props: {
 			return;
 		if (state.activeTab !== "chat") return;
 		if (!engaged()) return;
+
+		// Scroll-up at the top of the history: inflate the previous batch of
+		// compressed messages into the window (no-op when nothing is compressed).
+		if (key.name === "pageup") {
+			props.onLoadOlder();
+			return;
+		}
 
 		// Ctrl+V toggles vim editing in the input.
 		if (key.ctrl && key.name === "v") {
@@ -668,39 +836,71 @@ function MainChatPanel(props: {
 							</box>
 						}
 					>
-						<For each={props.messages}>
-							{(msg) => <MessageBubble message={msg} />}
-						</For>
-
-						{/* Streaming response */}
-						<Show when={props.isStreaming}>
-							<box flexDirection="column" marginBottom={1}>
-								<box flexDirection="row" flexShrink={0}>
-									<text fg={getModeColor()} attributes={TextAttributes.BOLD}>
-										{getModeDisplay()}
-									</text>
-									<Show when={props.chatMode !== "llm"}>
-										<text fg={getStageColor(props.currentStage)} attributes={TextAttributes.BOLD}>
-											{" "}[{getStageLabel(props.currentStage)}]
+						{/* Scrollback: when older messages are compressed out of the
+						    window, show the affordance above the list — click or PgUp
+						    inflates the previous batch; the … marker shows while the
+						    batch inflates (fixed text = deterministic for goldens). */}
+						<Show when={props.olderCount > 0 || props.inflatingOlder}>
+							<box onMouseDown={props.onLoadOlder} flexShrink={0}>
+								<Show
+									when={props.inflatingOlder}
+									fallback={
+										<text fg="#555555">
+											… {props.olderCount} older messages — PgUp / click to load
 										</text>
-									</Show>
-								</box>
-								<box paddingLeft={2} width="100%">
-									{/* Render the live stream as markdown too, so it doesn't show
-									    raw bold/heading/table syntax and then snap when done. */}
-									<Show
-										when={props.streamingResponse}
-										fallback={
-											<text fg="#888888">
-												{props.chatMode === "llm" ? "Thinking..." : ""}
-											</text>
-										}
-									>
-										<MarkdownText content={props.streamingResponse} streaming />
-									</Show>
-								</box>
+									}
+								>
+									<text fg="#888888">… loading older messages</text>
+								</Show>
 							</box>
 						</Show>
+						{/* The message list scrolls (scrollbox — hidden scrollbars) so a
+						    search jump can bring any message into view; the list starts
+						    at the top exactly like the pre-scrollbox clipped layout. */}
+						<scrollbox
+							id={CHAT_MESSAGES_SCROLLBOX_ID}
+							flexGrow={1}
+							scrollbarOptions={{ visible: false }}
+							horizontalScrollbarOptions={{ visible: false }}
+							verticalScrollbarOptions={{ visible: false }}
+						>
+							<box flexDirection="column">
+								<For each={props.messages}>
+									{(msg) => <MessageBubble message={msg} />}
+								</For>
+
+								{/* Streaming response */}
+								<Show when={props.isStreaming}>
+									<box flexDirection="column" marginBottom={1}>
+										<box flexDirection="row" flexShrink={0}>
+											<text fg={getModeColor()} attributes={TextAttributes.BOLD}>
+												{getModeDisplay()}
+											</text>
+											<Show when={props.chatMode !== "llm"}>
+												<text fg={getStageColor(props.currentStage)} attributes={TextAttributes.BOLD}>
+													{" "}[{getStageLabel(props.currentStage)}]
+												</text>
+											</Show>
+										</box>
+										{/* Same block styling as finished assistant bubbles. */}
+										<AssistantBlock>
+											{/* Render the live stream as markdown too, so it doesn't show
+											    raw bold/heading/table syntax and then snap when done. */}
+											<Show
+												when={props.streamingResponse}
+												fallback={
+													<text fg="#888888">
+														{props.chatMode === "llm" ? "Thinking…" : ""}
+													</text>
+												}
+											>
+												<MarkdownText content={props.streamingResponse} streaming />
+											</Show>
+										</AssistantBlock>
+									</box>
+								</Show>
+							</box>
+						</scrollbox>
 					</Show>
 				</box>
 
@@ -728,18 +928,194 @@ function MainChatPanel(props: {
 					vimMode={props.vimMode}
 				/>
 				<Show when={!engaged()}>
-					<text fg="#555555">l → focus · Enter → type · Ctrl+V or click [VIM] to toggle vim</text>
+					<text fg="#555555">l → focus · Enter → type · Ctrl+V or click [VIM] to toggle vim · / → search</text>
 				</Show>
+			</Show>
+
+			{/* Full-history search overlay (`/`, `:chatsearch <q>`) — anchored to
+			    the bottom of the chat panel; a blocking overlay while open. */}
+			<Show when={state.chatSearchOpen}>
+				<ChatSearchOverlay onJumpToId={props.onJumpToMessage} />
 			</Show>
 		</box>
 	);
 }
 
 // =============================================================================
-// Results Panel (Context + Chat History)
+// Results Panel (Context + Workspace + Chat History)
 // =============================================================================
 
-type ResultsSection = "context" | "history";
+/** Host-box id/image for the live model preview (fixed ids = deterministic). */
+const WORKSPACE_LIVE_BOX_ID = "chat-workspace-live";
+const WORKSPACE_LIVE_IMAGE_ID = 4800;
+const WORKSPACE_LIVE_COLS = 28;
+const WORKSPACE_LIVE_ROWS = 6;
+/** Id of the center message list scrollbox — search jumps scroll it into view. */
+const CHAT_MESSAGES_SCROLLBOX_ID = "chat-messages-scroll";
+/** Filmstrip thumb size (cells) — compact so the narrow Results column fits a
+ *  paging window of thumbs. Fixed sizes keep the layout deterministic. */
+const WORKSPACE_THUMB_COLS = 10;
+const WORKSPACE_THUMB_ROWS = 6;
+const WORKSPACE_THUMBS_VISIBLE = 2;
+
+/**
+ * Right-column Workspace: live 3D model of the current VSP state (mirrored
+ * triangles), the evolution filmstrip (every captured model state, click or
+ * Enter to restore), and shortcut buttons that run the same actions as their
+ * `:` commands. Fixed sizes throughout — nothing depends on timing/layout.
+ *
+ * The filmstrip reads the store's all-time artifact index (chatAllArtifactStates)
+ * rather than scanning the message window — compressed scrollback must never
+ * make a captured state vanish from the strip.
+ */
+/** Exported for the golden-frame harness (Task 13) — the workspace surface. */
+export function WorkspacePanel(props: {
+	selectedThumb: number;
+	onSelectThumb: (idx: number) => void;
+	onRunCommand: (line: string) => void;
+	onRefresh: () => void;
+	onOpenGui: () => void;
+	onRestore: (state: ChatArtifactModelState) => void;
+}) {
+	const states = createMemo(() => state.chatAllArtifactStates);
+	// Clamp the selection whenever the strip shrinks (cleared chat, dedup).
+	createEffect(() => {
+		if (props.selectedThumb > states().length - 1) {
+			props.onSelectThumb(Math.max(0, states().length - 1));
+		}
+	});
+	const boxActive = () => state.activeTab === "chat";
+
+	// Live model preview — the VSP tab's Model view render path (same
+	// orientation/colour), fed by the mirrored triangles so it needs no VSP tab.
+	const tris = () => state.chatLastModelTriangles as Triangle[];
+	const positions = createMemo(() => {
+		const t = tris();
+		return t.length ? orientSpanHorizontal(trianglesToPositions(t)) : new Float32Array(0);
+	});
+	const bounds = createMemo(() => (positions().length ? computeBounds(positions()) : null));
+	const layers = (): SceneLayer[] =>
+		positions().length
+			? [{ mesh: { positions: positions() }, color: [0.64, 0.68, 0.74], shade: true }]
+			: [];
+	const triCount = () => tris().length;
+
+	// Deterministic per-thumb kitty ids (same hash scheme as the bubble images).
+	const thumbImageId = (at: number, idx: number): number => {
+		const key = `ws-thumb-${at}-${idx}`;
+		let h = 0;
+		for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+		return h;
+	};
+
+	// Paging window: up to WORKSPACE_THUMBS_VISIBLE thumbs, following the
+	// selection so h/l scrolls the strip instead of clipping the focus.
+	const windowStart = createMemo(() => {
+		const n = states().length;
+		if (n <= WORKSPACE_THUMBS_VISIBLE) return 0;
+		return Math.min(Math.max(0, props.selectedThumb - 1), n - WORKSPACE_THUMBS_VISIBLE);
+	});
+	const visibleStates = createMemo(() =>
+		states().slice(windowStart(), windowStart() + WORKSPACE_THUMBS_VISIBLE),
+	);
+	const restoreGlyph = (s: ChatArtifactModelState): string =>
+		s.vsp3 ? "▣" : s.parametric ? "◇" : "·";
+
+	const button = (label: string, run: () => void): JSX.Element => (
+		<box
+			onMouseDown={run}
+			border
+			borderColor="#444444"
+			paddingLeft={1}
+			paddingRight={1}
+			flexShrink={0}
+		>
+			<text fg="#00aaff" attributes={TextAttributes.BOLD}>{label}</text>
+		</box>
+	);
+
+	return (
+		<box flexDirection="column" flexShrink={0}>
+			<text fg="#888888">Live model</text>
+			<box
+				id={WORKSPACE_LIVE_BOX_ID}
+				width={WORKSPACE_LIVE_COLS}
+				height={WORKSPACE_LIVE_ROWS}
+				flexShrink={0}
+				flexDirection="column"
+			>
+				<Show when={triCount() > 0} fallback={<text fg="#555555">no model yet</text>}>
+					<text fg="#555555">live model</text>
+				</Show>
+			</box>
+			<KittySceneImage
+				layers={layers}
+				boxId={WORKSPACE_LIVE_BOX_ID}
+				imageId={WORKSPACE_LIVE_IMAGE_ID}
+				active={boxActive}
+				yaw={() => 0.6}
+				pitch={() => 0.5}
+				fitBounds={bounds}
+			/>
+			<text fg="#777777">
+				{triCount() > 0 ? `${triCount()} triangles` : "build one in the VSP tab"}
+			</text>
+
+			<box height={1} />
+			{/* Shortcut buttons — the actions of the matching `:` commands. */}
+			<box flexDirection="row" gap={1} flexShrink={0}>
+				{button("analyze", () => props.onRunCommand(":analyze"))}
+				{button("polar", () => props.onRunCommand(":polar"))}
+				{button("vsp status", () => props.onRunCommand(":vspstatus"))}
+			</box>
+			<box flexDirection="row" gap={1} flexShrink={0} marginTop={1}>
+				{button("refresh", () => props.onRefresh())}
+				{button("open in VSP GUI", () => props.onOpenGui())}
+			</box>
+
+			<box height={1} />
+			<text fg="#888888">Evolution ({states().length} states)</text>
+			<Show
+				when={states().length > 0}
+				fallback={<text fg="#555555">no model states captured yet</text>}
+			>
+				<box flexDirection="row" gap={1} flexShrink={0}>
+					<For each={visibleStates()}>
+						{(st, idx) => {
+							const absIdx = () => windowStart() + idx();
+							const isSelected = () => absIdx() === props.selectedThumb;
+							const at = st.at;
+							return (
+								<box
+									onMouseDown={() => props.onRestore(st)}
+									border
+									borderColor={isSelected() ? "#00ff88" : "#333333"}
+									flexShrink={0}
+									flexDirection="column"
+								>
+									<ArtifactImage
+										artifact={st}
+										boxId={`ws-thumb-${at}-${absIdx()}`}
+										imageId={thumbImageId(at, absIdx())}
+										active={boxActive}
+										cols={WORKSPACE_THUMB_COLS}
+										rows={WORKSPACE_THUMB_ROWS}
+									/>
+									<text fg={isSelected() ? "#00ff88" : "#777777"}>
+										{isSelected() ? "▸" : " "}{chatTimeLabel(at)} {restoreGlyph(st)}
+									</text>
+								</box>
+							);
+						}}
+					</For>
+				</box>
+				<text fg="#555555">click or [Enter] restores the state</text>
+			</Show>
+		</box>
+	);
+}
+
+type ResultsSection = "context" | "workspace" | "history";
 
 function ResultsPanel(props: {
 	messages: ChatMessage[];
@@ -749,9 +1125,19 @@ function ResultsPanel(props: {
 	onLoadSession: (id: number) => void;
 	onDeleteSession: (id: number) => void;
 	onSaveSession: () => void;
+	selectedThumb: number;
+	onSelectThumb: (idx: number) => void;
+	onRunCommand: (line: string) => void;
+	onRefreshWorkspace: () => void;
+	onOpenVspGui: () => void;
+	onRestoreState: (s: ChatArtifactModelState) => void;
 }) {
 	const [section, setSection] = createSignal<ResultsSection>("context");
 	const [selectedSessionIdx, setSelectedSessionIdx] = createSignal(0);
+
+	// The workspace filmstrip states — the store's all-time artifact index
+	// (append-only + deduped), so compressed scrollback never drops a state.
+	const modelStates = createMemo(() => state.chatAllArtifactStates);
 
 	useKeyboard((key) => {
 		// Block when overlays are open — derived from the overlay registry.
@@ -762,13 +1148,23 @@ function ResultsPanel(props: {
 
 		switch (key.name) {
 			case "tab":
-				setSection(section() === "context" ? "history" : "context");
+				setSection(
+					section() === "context"
+						? "workspace"
+						: section() === "workspace"
+							? "history"
+							: "context",
+				);
 				break;
 			case "return":
-				// History: load the highlighted session.
+				// History: load the highlighted session. Workspace: restore the
+				// selected filmstrip state.
 				if (section() === "history" && props.storedSessions.length > 0) {
 					const session = props.storedSessions[selectedSessionIdx()];
 					if (session) props.onLoadSession(session.id);
+				} else if (section() === "workspace" && modelStates().length > 0) {
+					const st = modelStates()[props.selectedThumb] ?? modelStates()[modelStates().length - 1];
+					if (st) props.onRestoreState(st);
 				}
 				break;
 			case "j":
@@ -785,6 +1181,22 @@ function ResultsPanel(props: {
 					props.onSelectMsgIdx(Math.max(props.selectedMsgIdx - 1, 0));
 				} else if (section() === "history" && props.storedSessions.length > 0) {
 					setSelectedSessionIdx(Math.max(selectedSessionIdx() - 1, 0));
+				}
+				break;
+			case "h":
+			case "left":
+				// Filmstrip: move the selection backwards along the strip.
+				if (section() === "workspace") {
+					props.onSelectThumb(Math.max(0, props.selectedThumb - 1));
+				}
+				break;
+			case "l":
+			case "right":
+				// Filmstrip: move the selection forwards along the strip.
+				if (section() === "workspace") {
+					props.onSelectThumb(
+						Math.min(props.selectedThumb + 1, Math.max(0, modelStates().length - 1)),
+					);
 				}
 				break;
 			case "g":
@@ -832,6 +1244,13 @@ function ResultsPanel(props: {
 				</text>
 				<text fg="#555555"> </text>
 				<text
+					fg={section() === "workspace" ? "#ffaa00" : "#555555"}
+					attributes={section() === "workspace" ? TextAttributes.BOLD : 0}
+				>
+					[Workspace]
+				</text>
+				<text fg="#555555"> </text>
+				<text
 					fg={section() === "history" ? "#00ff88" : "#555555"}
 					attributes={section() === "history" ? TextAttributes.BOLD : 0}
 				>
@@ -839,6 +1258,18 @@ function ResultsPanel(props: {
 				</text>
 			</box>
 			<box height={1} />
+
+			{/* Workspace Section — live model + evolution filmstrip + shortcuts. */}
+			<Show when={section() === "workspace"}>
+				<WorkspacePanel
+					selectedThumb={props.selectedThumb}
+					onSelectThumb={props.onSelectThumb}
+					onRunCommand={props.onRunCommand}
+					onRefresh={props.onRefreshWorkspace}
+					onOpenGui={props.onOpenVspGui}
+					onRestore={props.onRestoreState}
+				/>
+			</Show>
 
 			{/* Context Section */}
 			<Show when={section() === "context"}>
@@ -943,6 +1374,9 @@ function ResultsPanel(props: {
 				<Show when={section() === "history"}>
 					<text fg="#555555">[s] save · [Enter] load · [d] delete</text>
 				</Show>
+				<Show when={section() === "workspace"}>
+					<text fg="#555555">[h/l] state · [Enter] restore</text>
+				</Show>
 				<text fg="#555555">[Esc] back</text>
 			</Show>
 		</box>
@@ -982,6 +1416,23 @@ export function ChatTab() {
 	const setChatMode = (mode: ChatMode) => setGlobalChatMode(mode);
 	const currentSessionId = () => state.chatSessionId;
 	const setCurrentSessionId = (id: number | null) => setChatSessionId(id);
+
+	// =========================================================================
+	// Compressed scrollback: older messages live zlib-compressed in the store;
+	// scrolling up (PgUp on the engaged panel, or clicking the affordance row)
+	// inflates the previous batch into the visible window. The … marker renders
+	// for one frame while the batch inflates (deferred via setTimeout(0)).
+	// =========================================================================
+	const compressedCount = () => Object.keys(state.chatCompressedOld).length;
+	const [inflatingOlder, setInflatingOlder] = createSignal(false);
+	const loadOlder = () => {
+		if (inflatingOlder() || compressedCount() === 0) return;
+		setInflatingOlder(true);
+		setTimeout(() => {
+			inflateOlderChatBatch(CHAT_INFLATE_BATCH);
+			setInflatingOlder(false);
+		}, 0);
+	};
 
 	// =========================================================================
 	// Local UI State (doesn't need to persist across tab switches)
@@ -1042,16 +1493,220 @@ export function ChatTab() {
 	// Message selection for history panel
 	const [selectedMsgIdx, setSelectedMsgIdx] = createSignal(0);
 
+	// =========================================================================
+	// Full-history search: `/` opens the overlay. Jumping to a match inflates
+	// scrollback batches until the match's message is in the visible window
+	// (a jump target can sit arbitrarily deep in the compressed history), then
+	// selects + scrolls to it. `userJumpedTo` pins the auto-select effect to
+	// the jumped message — without it, the "select newest on change" effect
+	// re-runs after the inflation and snaps the highlight back to the latest
+	// message, so the jump visibly never happened. The pin clears when the
+	// user sends a message, navigates manually, or the jumped message leaves
+	// the window (re-compressed by a later push) — selection falls back to
+	// newest, so a jump is never silently undone by a window change.
+	// =========================================================================
+	const [userJumpedTo, setUserJumpedTo] = createSignal<string | null>(null);
+
+	// Jump cap: batches × CHAT_INFLATE_BATCH (25) — 10k messages, a ~700ms
+	// worst-case synchronous inflate on an explicit user jump. Bounded so a
+	// pathological history can't freeze the UI forever.
+	const JUMP_MAX_BATCHES = 400;
+
+	useKeyboard((key) => {
+		if (isAnyOverlayOpen()) return;
+		if (state.activeTab !== "chat") return;
+		// While the input is engaged, "/" types into it (VimInput owns it) —
+		// search only opens from free navigation.
+		if (state.inputMode) return;
+		if (key.name === "/") openChatSearch();
+	});
+
+	const renderer = useRenderer();
+
+	const jumpToMessageId = (id: string): void => {
+		const plan = planJump(
+			id,
+			state.chatMessages,
+			state.chatCompressedOld,
+			CHAT_INFLATE_BATCH,
+			JUMP_MAX_BATCHES,
+		);
+		if (plan.status === "cap-hit") {
+			setStatusMessage(
+				`Match is deeper than the load cap (${JUMP_MAX_BATCHES * CHAT_INFLATE_BATCH} messages) — scroll up with PgUp to reach it`,
+			);
+			return;
+		}
+		if (plan.status === "not-found") {
+			setUserJumpedTo(null);
+			setStatusMessage("Search match is no longer in the history");
+			return;
+		}
+		if (plan.status === "jump") {
+			for (let i = 0; i < plan.batches; i++) inflateOlderChatBatch(CHAT_INFLATE_BATCH);
+		}
+		const idx = state.chatMessages.findIndex((m) => m.id === id);
+		if (idx < 0) {
+			setUserJumpedTo(null);
+			setStatusMessage("Search match is no longer in the history");
+			return;
+		}
+		setUserJumpedTo(id);
+		setSelectedMsgIdx(idx);
+		setStatusMessage(`Jumped to message ${idx + 1} of ${state.chatMessages.length}`);
+		// Bring the match into view: the message list is an OpenTUI scrollbox;
+		// scrollChildIntoView is deferred a tick so the windowed list has
+		// re-rendered (same deferred-scroll pattern as the Learn reader).
+		setTimeout(() => {
+			const sb = renderer.root.findDescendantById(CHAT_MESSAGES_SCROLLBOX_ID) as unknown as
+				| { scrollChildIntoView: (childId: string) => void }
+				| null;
+			sb?.scrollChildIntoView(`chat-msg-${id}`);
+		}, 0);
+	};
+
+	// Manual selection (Results Context j/k) ends any jump pin — the user took
+	// over navigation; the next append goes back to auto-select newest.
+	const selectMessageIdx = (idx: number): void => {
+		setUserJumpedTo(null);
+		setSelectedMsgIdx(idx);
+	};
+
+	// Filmstrip selection for the Workspace panel (persists across tab switches
+	// like the other chat state — the tab unmounts on every visit).
+	const [selectedThumb, setSelectedThumb] = createSignal(0);
+
+	// =========================================================================
+	// Workspace panel actions
+	// =========================================================================
+
+	// Run a `:` command through the shared command registry — the exact actions
+	// the command palette executes (close/quit are no-ops: no palette is open).
+	const runCommand = (line: string): void => {
+		try {
+			const { command, args } = parseInput(line);
+			const cmd = findCommand(command);
+			if (cmd) {
+				cmd.action(args, () => undefined, () => undefined);
+			} else {
+				setStatusMessage(`Unknown command: ${command}`);
+			}
+		} catch (err) {
+			setStatusMessage(`Command failed: ${err instanceof Error ? err.message : String(err)}`);
+		}
+	};
+
+	// `refresh`: re-check OpenVSP availability (the VSP tab's `r` action). The
+	// live model + filmstrip re-read reactively from the store/messages.
+	const refreshWorkspace = (): void => {
+		setStatusMessage("Checking OpenVSP...");
+		void (async () => {
+			try {
+				const { VSPService, clearStatusCache } = await import("../../integrations/openvsp/service");
+				clearStatusCache();
+				const s = await new VSPService().checkAvailability();
+				setStatusMessage(s.available ? "OpenVSP ready" : "OpenVSP not found");
+			} catch (err) {
+				setStatusMessage(`Error: ${err}`);
+			}
+		})();
+	};
+
+	// `open in VSP GUI`: launch the desktop OpenVSP GUI with the session model —
+	// the same launch path the VSP tab's `o` uses.
+	const openVspGui = (): void => {
+		void (async () => {
+			try {
+				const { VSPService, VSP_TEMP_MODEL_PATH } = await import("../../integrations/openvsp/service");
+				const s = await new VSPService().checkAvailability();
+				if (!s.available || !s.executablePath) {
+					setStatusMessage("OpenVSP GUI not installed — VSP tab: press i to install");
+					setActiveTab("vsp");
+					return;
+				}
+				const { launchVSPWithFixes } = await import("../../integrations/openvsp/display-fix");
+				const { existsSync } = await import("node:fs");
+				const openArgs = existsSync(VSP_TEMP_MODEL_PATH) ? [VSP_TEMP_MODEL_PATH] : [];
+				launchVSPWithFixes(s.executablePath, openArgs);
+				setStatusMessage("OpenVSP GUI launched");
+			} catch (err) {
+				setStatusMessage(`OpenVSP GUI launch failed: ${err instanceof Error ? err.message : String(err)}`);
+			}
+		})();
+	};
+
+	// Filmstrip restore. File-only states restore exactly: the captured .vsp3
+	// copy is inflated back to bytes, written to a temp file, published as the
+	// session model, and the VSP tab opened (its Model view shows the restored
+	// geometry). Parametric states restore EDITABLY: the captured WingDefinition
+	// is validated and preloaded into the Wing Designer, which opens with the
+	// definition ready to rebuild (b/Enter) or edit — the designer consumes and
+	// clears the preload on open.
+	const restoreState = (modelState: ChatArtifactModelState): void => {
+		const vsp3 = modelState.vsp3;
+		if (vsp3) {
+			void (async () => {
+				const { writeFileSync, mkdtempSync, rmSync } = await import("node:fs");
+				const { join } = await import("node:path");
+				const { tmpdir } = await import("node:os");
+				const dir = mkdtempSync(join(tmpdir(), "aerotui-restore-"));
+				try {
+					const { publishModelToSession } = await import("../../integrations/openvsp/service");
+					const copyPath = join(dir, "restore.vsp3");
+					writeFileSync(copyPath, restoreVsp3(vsp3));
+					publishModelToSession(copyPath);
+					setActiveTab("vsp");
+					setStatusMessage("Restored model state — VSP tab");
+				} catch (err) {
+					setStatusMessage(`Restore failed: ${err instanceof Error ? err.message : String(err)}`);
+				} finally {
+					rmSync(dir, { recursive: true, force: true });
+				}
+			})();
+			return;
+		}
+		if (modelState.parametric) {
+			try {
+				const def = restoreParametric(modelState.parametric);
+				setVspDesignerPreload(def);
+				setActiveTab("vsp");
+				openWingDesigner();
+				setStatusMessage("Restored design in the Wing Designer — press b to rebuild");
+			} catch (err) {
+				setStatusMessage(
+					`Parametric restore failed (${err instanceof Error ? err.message : String(err)}) — opening VSP tab`,
+				);
+				setActiveTab("vsp");
+			}
+			return;
+		}
+		setStatusMessage("This state has no restore payload (parametric or .vsp3)");
+	};
+
 	// Chat history state (SQLite-backed)
 	const [storedSessions, setStoredSessions] = createSignal<ChatSession[]>([]);
 	const chatDB = getChatHistoryDB();
 
-	// Auto-select latest message when messages change
+	// Auto-select: keep the selection on the newest message whenever the window
+	// changes — EXCEPT while a search jump is pinned: the jumped message stays
+	// selected through window changes (re-inflation, re-windowing) and the pin
+	// is only released when the message leaves the window (a later push
+	// re-compressed it) or the user takes over (send / manual navigation).
 	createEffect(() => {
 		const msgCount = messages().length;
-		if (msgCount > 0) {
-			setSelectedMsgIdx(msgCount - 1);
+		if (msgCount === 0) return;
+		const jumped = userJumpedTo();
+		if (jumped) {
+			const idx = state.chatMessages.findIndex((m) => m.id === jumped);
+			if (idx >= 0) {
+				setSelectedMsgIdx(idx);
+				return;
+			}
+			// The jumped message re-compressed out of the window — the jump is
+			// over; fall through to newest instead of leaving a dangling index.
+			setUserJumpedTo(null);
 		}
+		setSelectedMsgIdx(msgCount - 1);
 	});
 
 	// Load stored sessions from SQLite
@@ -1189,9 +1844,43 @@ export function ChatTab() {
 		}
 	});
 
+	// =========================================================================
+	// Workspace artifacts: snapshot the pre-turn state once per send, then build
+	// the assistant message WITH its artifacts BEFORE it is pushed to the store.
+	// (Attaching after the push is unreliable — the app's Solid store build
+	// proxies stored objects, so identity matching can never find the message.)
+	// =========================================================================
+	const attachTurnArtifacts = async (
+		before: WorkspaceSnapshot,
+		beforeTris: Triangle[],
+		baseMessage: ChatMessage,
+	): Promise<ChatMessage> => {
+		try {
+			const after = snapshotWorkspace();
+			const captured = await collectTurnArtifacts(
+				before,
+				after,
+				beforeTris,
+				state.chatLastModelTriangles as Triangle[],
+				state.chatLastParametric ?? undefined,
+			);
+			const artifacts = [captured.diff, captured.modelBefore, captured.modelAfter].filter(
+				(a): a is ChatArtifact => a !== null,
+			);
+			return attachArtifactsToMessage(baseMessage, artifacts);
+		} catch (err) {
+			// Artifacts are best-effort — a capture failure must never fail the turn.
+			logError("Capture chat artifacts", err);
+			return baseMessage;
+		}
+	};
+
 	const handleSend = async () => {
 		const text = input().trim();
 		if (!text || isStreaming()) return;
+		// A new message ends any search-jump pin — auto-select resumes tracking
+		// the newest message through this turn's stream.
+		setUserJumpedTo(null);
 
 		// Ensure we have a session
 		let sessionId = currentSessionId();
@@ -1216,6 +1905,12 @@ export function ChatTab() {
 
 		const mode = chatMode();
 
+		// Workspace artifacts: snapshot BEFORE the turn so the post-turn capture
+		// can diff what the turn changed. The mirror holds the pre-turn VSP
+		// triangles (published by the VSP tab's setModelTris sites).
+		const before = snapshotWorkspace();
+		const beforeTris = state.chatLastModelTriangles as Triangle[];
+
 		// Handle AI CLI agents (OpenCode, Crush, pi, Claude Code) in headless mode
 		if (mode !== "llm") {
 			try {
@@ -1238,7 +1933,7 @@ export function ChatTab() {
 						onToken: (token) => {
 							setStreamingResponse((prev) => prev + token);
 						},
-						onComplete: (response) => {
+						onComplete: async (response) => {
 							// Session changed mid-stream (clearChat) — discard, don't splice
 							// the old reply into the new chat. Same guard as the LLM path.
 							if (currentSessionId() !== sessionId) {
@@ -1254,7 +1949,20 @@ export function ChatTab() {
 								timestamp: new Date(),
 								author: assistantLabel(),
 							};
-							setMessages((prev) => [...prev, assistantMessage]);
+							// Capture workspace artifacts BEFORE the push (the app's store
+							// proxies objects, so post-push identity matching never finds
+							// the message). ~10-20ms; the stream text is a separate signal.
+							const final = await attachTurnArtifacts(before, beforeTris, assistantMessage);
+							// Session changed while capturing (clearChat / loadSession mid-
+							// capture) — same discard as the entry guard, don't splice the
+							// old reply into the new chat.
+							if (currentSessionId() !== sessionId) {
+								setIsStreaming(false);
+								setStreamingResponse("");
+								setCurrentStage("idle");
+								return;
+							}
+							setMessages((prev) => [...prev, final]);
 							// Agent now has a session for this agent+model — continue it next turn.
 							setHeadlessSessionKey(key);
 							setStreamingResponse("");
@@ -1317,7 +2025,7 @@ export function ChatTab() {
 			onToken: (token) => {
 				setStreamingResponse((prev) => prev + token);
 			},
-			onComplete: (fullResponse) => {
+			onComplete: async (fullResponse) => {
 				// If the session changed while streaming (clearChat started a new one),
 				// discard this completion — don't splice the old reply into the new chat.
 				if (currentSessionId() !== sessionId) {
@@ -1331,7 +2039,18 @@ export function ChatTab() {
 					timestamp: new Date(),
 					author: assistantLabel(),
 				};
-				setMessages((prev) => [...prev, assistantMessage]);
+				// Capture workspace artifacts BEFORE the push (the app's store proxies
+				// objects, so post-push identity matching never finds the message).
+				// ~10-20ms; the stream text is a separate signal.
+				const final = await attachTurnArtifacts(before, beforeTris, assistantMessage);
+				// Session changed while capturing (clearChat / loadSession mid-capture) —
+				// same discard as the entry guard, don't splice the old reply in.
+				if (currentSessionId() !== sessionId) {
+					setIsStreaming(false);
+					setStreamingResponse("");
+					return;
+				}
+				setMessages((prev) => [...prev, final]);
 				setStreamingResponse("");
 				setIsStreaming(false);
 
@@ -1400,6 +2119,10 @@ export function ChatTab() {
 			if (session) {
 				setCurrentSessionId(sessionId);
 				chatDB.setCurrentSessionId(sessionId);
+				// Session switch: drop the old window, compressed scrollback and
+				// the filmstrip artifact index — the loaded messages re-window
+				// and re-index fresh below.
+				resetChatScrollback();
 				setMessages(msgs);
 				setHeadlessSessionKey(null); // loaded chat → next agent turn starts fresh
 				setStatusMessage(`Loaded: ${session.name}`);
@@ -1575,17 +2298,27 @@ export function ChatTab() {
 					setChatVimMode(!state.chatVimMode);
 					setStatusMessage(state.chatVimMode ? "Vim mode OFF" : "Vim mode ON");
 				}}
+				olderCount={compressedCount()}
+				inflatingOlder={inflatingOlder()}
+				onLoadOlder={loadOlder}
+				onJumpToMessage={jumpToMessageId}
 			/>
 		),
 		results: (
 			<ResultsPanel
 				messages={messages()}
 				selectedMsgIdx={selectedMsgIdx()}
-				onSelectMsgIdx={setSelectedMsgIdx}
+				onSelectMsgIdx={selectMessageIdx}
 				storedSessions={storedSessions()}
 				onLoadSession={loadSession}
 				onDeleteSession={deleteSession}
 				onSaveSession={() => saveSession()}
+				selectedThumb={selectedThumb()}
+				onSelectThumb={setSelectedThumb}
+				onRunCommand={runCommand}
+				onRefreshWorkspace={refreshWorkspace}
+				onOpenVspGui={openVspGui}
+				onRestoreState={restoreState}
 			/>
 		),
 	};

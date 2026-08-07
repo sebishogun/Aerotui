@@ -656,3 +656,13 @@ export function getRepository(): AirfoilRepository {
 	}
 	return _repository;
 }
+
+/**
+ * Drop the cached singleton (test support). `bun test` reuses worker processes
+ * across files, so a previous file may have closed the shared SQLite connection
+ * while this singleton's statements were cached — the golden-frame tests call
+ * this (after closeDatabase) to rebuild everything on a fresh connection.
+ */
+export function resetRepositoryForTests(): void {
+	_repository = null;
+}
