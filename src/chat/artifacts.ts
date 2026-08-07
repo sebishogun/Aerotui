@@ -12,7 +12,7 @@ import type { Triangle } from "../visualization/stl-wireframe";
 
 export interface ChatArtifactModelState {
 	kind: "model";
-	/** Base64 zlib-compressed small PNG (~420×160) of the model AT THIS STATE. */
+	/** Base64 small PNG (~420×160) of the model AT THIS STATE. */
 	png: string;
 	/** Captured at: pre-turn (before) or post-turn (after). */
 	stage: "initial" | "before" | "after";
@@ -83,7 +83,8 @@ export function snapshotWorkspace(workspacePath = process.cwd()): WorkspaceSnaps
 /**
  * Render model triangles to a small PNG (base64) for chat artifacts — the SAME
  * raster path KittySceneImage uses (triangles → positions → orient → rasterize
- * → PNG), just at artifact size. Cheap enough to run per agent turn.
+ * → PNG), just at artifact size. Cheap enough to run per agent turn. The return is
+ * a PLAIN (uncompressed) base64 PNG — do not wrap it in compressText.
  */
 export async function renderModelPreview(
 	triangles: Triangle[],
