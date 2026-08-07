@@ -5,7 +5,40 @@
  * the motions (diw, ci(, ca", viB…) so a regression in the ranges is caught.
  */
 import { describe, expect, test } from "bun:test";
-import { resolveObject } from "../../tui/components/VimInput";
+import { moveAcrossLines, resolveObject } from "../../tui/components/VimInput";
+
+describe("moveAcrossLines — j/k and up/down across wrapped lines", () => {
+	const wrapped = ["the quick brown ", "fox jumps over ", "the lazy dog"];
+	const offsets = [0, 16, 31]; // line start offsets
+
+	test("k moves one wrapped line up, preserving the column", () => {
+		// cursor at flat 20 = line 1, col 4 ("fox" starts at 16)
+		expect(moveAcrossLines(20, -1, wrapped, offsets)).toBe(4); // line 0, col 4
+	});
+
+	test("j moves one wrapped line down, preserving the column", () => {
+		expect(moveAcrossLines(20, 1, wrapped, offsets)).toBe(35); // line 2, col 4
+	});
+
+	test("clamps to the first line when already on it", () => {
+		expect(moveAcrossLines(3, -1, wrapped, offsets)).toBe(3);
+	});
+
+	test("clamps to the last line when already on it", () => {
+		expect(moveAcrossLines(40, 1, wrapped, offsets)).toBe(40);
+	});
+
+	test("short lines clamp the column to their end (vim behavior)", () => {
+		// line 2 is "the lazy dog" (12 chars): moving down from col 14 clamps to col 12
+		expect(moveAcrossLines(30, 1, wrapped, offsets)).toBe(43);
+	});
+
+	test("single-line text is a no-op in both directions", () => {
+		const one = ["hello"];
+		expect(moveAcrossLines(2, -1, one, [0])).toBe(2);
+		expect(moveAcrossLines(2, 1, one, [0])).toBe(2);
+	});
+});
 
 describe("resolveObject — word objects", () => {
 	const text = "the quick brown fox";

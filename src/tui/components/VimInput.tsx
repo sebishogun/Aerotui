@@ -241,8 +241,36 @@ function lineOffsets(lines: string[]): number[] {
 	return offs;
 }
 
+/**
+ * Move the flat cursor one VISUAL line up (dir=-1) or down (dir=1) across the
+ * wrapped text, preserving the column and clamping to the target line's end
+ * (vim j/k semantics). No-op on the first/last line or single-line text.
+ */
+export function moveAcrossLines(
+	flat: number,
+	dir: -1 | 1,
+	lines: string[],
+	offsets: number[],
+): number {
+	if (lines.length <= 1) return flat;
+	let line = 0;
+	for (let i = 0; i < offsets.length; i++) {
+		if (flat < offsets[i]) break;
+		line = i;
+	}
+	const col = Math.max(0, Math.min(flat - offsets[line], lines[line].length));
+	const target = Math.max(0, Math.min(line + dir, lines.length - 1));
+	return offsets[target] + Math.max(0, Math.min(col, lines[target].length));
+}
+
 // Exported for unit tests (the text-object + motion geometry is pure).
-export { resolveObject, findNextWord, findWordStart, findWordEnd, wrapText };
+export {
+	resolveObject,
+	findNextWord,
+	findWordStart,
+	findWordEnd,
+	wrapText,
+};
 
 // =============================================================================
 // Component
@@ -517,6 +545,14 @@ export function VimInput(props: VimInputProps) {
 				case "right":
 					setCursor((c) => Math.min(props.value.length - 1, c + 1));
 					return;
+				case "j":
+				case "down":
+					setCursor((c) => moveAcrossLines(c, 1, lines(), offsets()));
+					return;
+				case "k":
+				case "up":
+					setCursor((c) => moveAcrossLines(c, -1, lines(), offsets()));
+					return;
 				case "0":
 					setCursor(0);
 					return;
@@ -624,13 +660,11 @@ export function VimInput(props: VimInputProps) {
 				return;
 			}
 			if (keyName === "up") {
-				const { line, col } = flatToLineCol(cursor());
-				if (line > 0) setCursor(lineColToFlat(line - 1, col));
+				setCursor((c) => moveAcrossLines(c, -1, lines(), offsets()));
 				return;
 			}
 			if (keyName === "down") {
-				const { line, col } = flatToLineCol(cursor());
-				if (line < lines().length - 1) setCursor(lineColToFlat(line + 1, col));
+				setCursor((c) => moveAcrossLines(c, 1, lines(), offsets()));
 				return;
 			}
 
