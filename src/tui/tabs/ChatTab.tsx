@@ -13,16 +13,34 @@
 import { SyntaxStyle, TextAttributes } from "@opentui/core";
 import { logError } from "../logger";
 import { useKeyboard } from "@opentui/solid";
-import { For, Show, createEffect, createSignal, onMount } from "solid-js";
+import {
+	type JSX,
+	For,
+	Show,
+	createEffect,
+	createMemo,
+	createSignal,
+	onMount,
+} from "solid-js";
 import type { ChatContext } from "../../ai/client";
 import type { ChatMessage } from "../../core/types";
 import {
 	type ChatArtifact,
+	type ChatArtifactDiff,
 	attachArtifactsToMessage,
 	collectTurnArtifacts,
 	snapshotWorkspace,
 	type WorkspaceSnapshot,
 } from "../../chat/artifacts";
+import {
+	type ModelArtifactRender,
+	artifactPairLabels,
+	artifactStageLabel,
+	chatTimeLabel,
+	groupModelArtifacts,
+} from "../../chat/artifact-render";
+import { ArtifactDiffBlock } from "../components/ArtifactDiffBlock";
+import { ArtifactImage } from "../components/ArtifactImage";
 import type { Triangle } from "../../visualization/stl-wireframe";
 
 // Detection cache — module-level, so it survives the tab's remounts (the tab
@@ -131,27 +149,130 @@ function MarkdownText(props: { content: string; streaming?: boolean }) {
 	);
 }
 
+/** Shared assistant bubble shell: soft background + border (opencode-style). */
+function AssistantBlock(props: { children: JSX.Element }): JSX.Element {
+	return (
+		<box
+			border
+			borderColor="#333333"
+			backgroundColor="#0d0d22"
+			paddingLeft={1}
+			paddingRight={1}
+			flexDirection="column"
+			width="100%"
+		>
+			{props.children}
+		</box>
+	);
+}
+
 function MessageBubble(props: { message: ChatMessage }) {
 	const isUser = () => props.message.role === "user";
+	const author = () => (isUser() ? "You" : (props.message.author ?? "Assistant"));
+	const artifacts = () => props.message.artifacts ?? [];
+	const modelImages = createMemo(() => groupModelArtifacts(artifacts()));
+	const diffArtifacts = () =>
+		artifacts().filter((a): a is ChatArtifactDiff => a.kind === "diff");
+	const showTimestamps = () => state.chatShowTimestamps;
+	const boxActive = () => state.activeTab === "chat";
+	const timestampLabel = (ms: number): string | null =>
+		showTimestamps() ? chatTimeLabel(ms) : null;
+
+	// Deterministic per-image ids: `at` + list index + side. Unique per image
+	// instance, stable across renders (golden-test friendly).
+	const baseId = (render: ModelArtifactRender, idx: number): string =>
+		`chat-art-${render.kind === "pair" ? render.pair.after.at : render.state.at}-${idx}`;
+	const kittyImageId = (boxId: string): number => {
+		let h = 0;
+		for (let i = 0; i < boxId.length; i++) h = (h * 31 + boxId.charCodeAt(i)) >>> 0;
+		return h;
+	};
+	const captionFor = (stageLabel: string, label: string | undefined, at: number): string => {
+		const bits = [stageLabel];
+		if (label) bits.push(label);
+		const t = timestampLabel(at);
+		if (t) bits.push(t);
+		return bits.join(" · ");
+	};
 
 	return (
 		<box flexDirection="column" marginBottom={1} width="100%">
-			<text
-				fg={isUser() ? "#00aaff" : "#00ff88"}
-				attributes={TextAttributes.BOLD}
-			>
-				{isUser() ? "You" : (props.message.author ?? "Assistant")}
-			</text>
-			<box paddingLeft={2} width="100%">
-				{/* Render assistant replies as markdown (bold, headings, tables, code);
-				    keep the user's own text literal so their `*`/`#` aren't reformatted. */}
-				<Show
-					when={!isUser()}
-					fallback={<text>{props.message.content}</text>}
+			{/* Meta row: author · time (time only when the timestamp toggle is on). */}
+			<box flexDirection="row" flexShrink={0}>
+				<text
+					fg={isUser() ? "#00aaff" : "#00ff88"}
+					attributes={TextAttributes.BOLD}
 				>
-					<MarkdownText content={props.message.content} />
+					{author()}
+				</text>
+				<Show when={timestampLabel(props.message.timestamp.getTime())}>
+					{(t: () => string) => <text fg="#555555"> · {t()}</text>}
 				</Show>
 			</box>
+			{/* Assistant: bordered block with embedded artifacts; user: plain text. */}
+			<Show when={!isUser()} fallback={<text>{props.message.content}</text>}>
+				<AssistantBlock>
+					{/* Model before/after pairs + singles, then diff blocks. */}
+					<For each={modelImages()}>
+						{(render, idx) => {
+							if (render.kind === "pair") {
+								const [labelBefore, labelAfter] = artifactPairLabels(render.pair);
+								const base = baseId(render, idx());
+								return (
+									<box flexDirection="row" gap={2} flexShrink={0}>
+										<box flexDirection="column" flexShrink={0}>
+											<ArtifactImage
+												artifact={render.pair.before}
+												boxId={`${base}-b`}
+												imageId={kittyImageId(`${base}-b`)}
+												active={boxActive}
+											/>
+											<text fg="#888888">
+												{captionFor(labelBefore, render.pair.label, render.pair.before.at)}
+											</text>
+										</box>
+										<box flexDirection="column" flexShrink={0}>
+											<ArtifactImage
+												artifact={render.pair.after}
+												boxId={`${base}-a`}
+												imageId={kittyImageId(`${base}-a`)}
+												active={boxActive}
+											/>
+											<text fg="#888888">
+												{captionFor(labelAfter, render.pair.label, render.pair.after.at)}
+											</text>
+										</box>
+									</box>
+								);
+							}
+							const base = baseId(render, idx());
+							return (
+								<box flexDirection="column" flexShrink={0}>
+									<ArtifactImage
+										artifact={render.state}
+										boxId={base}
+										imageId={kittyImageId(base)}
+										active={boxActive}
+									/>
+									<text fg="#888888">
+										{captionFor(
+											artifactStageLabel(render.state.stage),
+											render.state.label,
+											render.state.at,
+										)}
+									</text>
+								</box>
+							);
+						}}
+					</For>
+					<For each={diffArtifacts()}>
+						{(diff) => <ArtifactDiffBlock artifact={diff} />}
+					</For>
+					{/* Render assistant replies as markdown (bold, headings, tables, code);
+					    keep the user's own text literal so their `*`/`#` aren't reformatted. */}
+					<MarkdownText content={props.message.content} />
+				</AssistantBlock>
+			</Show>
 		</box>
 	);
 }
@@ -693,20 +814,21 @@ function MainChatPanel(props: {
 										</text>
 									</Show>
 								</box>
-								<box paddingLeft={2} width="100%">
+								{/* Same block styling as finished assistant bubbles. */}
+								<AssistantBlock>
 									{/* Render the live stream as markdown too, so it doesn't show
 									    raw bold/heading/table syntax and then snap when done. */}
 									<Show
 										when={props.streamingResponse}
 										fallback={
 											<text fg="#888888">
-												{props.chatMode === "llm" ? "Thinking..." : ""}
+												{props.chatMode === "llm" ? "Thinking…" : ""}
 											</text>
 										}
 									>
 										<MarkdownText content={props.streamingResponse} streaming />
 									</Show>
-								</box>
+								</AssistantBlock>
 							</box>
 						</Show>
 					</Show>
