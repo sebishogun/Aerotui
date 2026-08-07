@@ -716,6 +716,12 @@ export interface AppState {
 	 *  render/compare the model without the VSP tab mounted. unknown[] so the
 	 *  store never imports the visualization layer. */
 	chatLastModelTriangles: unknown[];
+	/** Full-history chat search overlay is open (`/` in the chat tab,
+	 *  `:chatsearch <q>`). A blocking overlay — registered in BLOCKING_OVERLAYS. */
+	chatSearchOpen: boolean;
+	/** One-shot query prefilled into the chat search overlay (`:chatsearch <q>`);
+	 *  consumed by the overlay on open, cleared on close. */
+	chatSearchInitialQuery: string;
 
 	// =========================================================================
 	// Session Context Tracking (for AI context)

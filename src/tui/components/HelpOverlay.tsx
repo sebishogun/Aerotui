@@ -238,6 +238,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: ":set xtr <top> [bot]", description: "Force transition x/c (1=free, 'free'=reset)" },
 			{ key: ":set preset <name>", description: "Panel preset (quick/default/high_fidelity)" },
 			{ key: ":set timestamps on|off", description: "Show HH:MM time on chat messages" },
+			{ key: ":chatsearch <q>", description: "Search the full chat history (also / in the chat tab)" },
 			{ key: ":xfoil <cmd> [alpha]", description: "XFOIL graphics (see XFOIL section)" },
 			{ key: ":compare add|clear", description: "Manage comparison" },
 			{ key: ":vsave [name]", description: "Save polar to vault" },

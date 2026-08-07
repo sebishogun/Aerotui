@@ -1678,6 +1678,21 @@ const COMMANDS: CommandDef[] = [
 			}
 		},
 	},
+	{
+		name: "chatsearch",
+		aliases: ["cs", "findchat"],
+		description: "Search the full chat history (also / in the chat tab)",
+		usage: ":chatsearch <query>",
+		category: "chat",
+		hasArgs: true,
+		argHint: "text to find in the history",
+		action: async (args, close) => {
+			close();
+			setActiveTab("chat");
+			const { openChatSearch } = await import("../stores/appStore");
+			openChatSearch(args.join(" ").trim());
+		},
+	},
 ];
 
 // Category labels for display

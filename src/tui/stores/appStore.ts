@@ -147,6 +147,9 @@ const BLOCKING_OVERLAYS: ReadonlyArray<{ scope: string; isOpen: () => boolean }>
 	{ scope: "aircraft-designer", isOpen: () => state.aircraftDesignerOpen },
 	{ scope: "vsp-prompt", isOpen: () => state.vspPromptOpen },
 	{ scope: "figure-studio", isOpen: () => state.figureStudioOpen },
+	// Full-history chat search (`/` in the chat tab, `:chatsearch <q>`) — a
+	// compact overlay anchored over the chat main panel.
+	{ scope: "chat-search", isOpen: () => state.chatSearchOpen },
 ];
 
 /** True when any keyboard-blocking overlay is open (the old guard blob). */
@@ -309,6 +312,10 @@ const initialState: AppState = {
 	chatVimMode: false,
 	chatShowTimestamps: false,
 	chatLastModelTriangles: [],
+	chatSearchOpen: false,
+	/** One-shot query prefilled into the chat search overlay (`:chatsearch <q>`);
+	 *  consumed by the overlay on open, cleared on close. */
+	chatSearchInitialQuery: "",
 
 	// Session tracking
 	sessionPolars: [],
@@ -335,6 +342,10 @@ export function setActiveTab(tab: TabId): void {
 	setState("inputMode", false);
 	// Leaving the git tab closes its native diff view (modal).
 	setState("gitDiffOpen", false);
+	// Leaving the chat tab closes the chat search overlay (mounted inside the
+	// chat tab — an open-but-unmounted overlay would block every key).
+	setState("chatSearchOpen", false);
+	setState("chatSearchInitialQuery", "");
 	// Fire tutorial event for tab navigation
 	handleTutorialEvent({ type: "navigation", tab });
 }
@@ -900,6 +911,22 @@ export function openPointEditor(): void {
 
 export function closePointEditor(): void {
 	setState("pointEditorOpen", false);
+}
+
+// =============================================================================
+// Chat Search Actions
+// =============================================================================
+
+/** Open the full-history chat search overlay (`/` in the chat tab, or
+ *  `:chatsearch <q>` which prefills the query). */
+export function openChatSearch(query = ""): void {
+	if (query) setState("chatSearchInitialQuery", query);
+	setState("chatSearchOpen", true);
+}
+
+export function closeChatSearch(): void {
+	setState("chatSearchOpen", false);
+	setState("chatSearchInitialQuery", "");
 }
 
 /**

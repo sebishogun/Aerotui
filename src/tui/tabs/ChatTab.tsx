@@ -35,6 +35,7 @@ import {
 	type WorkspaceSnapshot,
 } from "../../chat/artifacts";
 import { CHAT_INFLATE_BATCH } from "../../chat/scrollback";
+import { ChatSearchOverlay } from "../components/ChatSearchOverlay";
 import {
 	type ModelArtifactRender,
 	artifactPairLabels,
@@ -85,6 +86,7 @@ import {
 	resetChatScrollback,
 	setChatSessionId,
 	setChatInput,
+	openChatSearch,
 	setChatMode as setGlobalChatMode,
 	setChatStreaming,
 	setChatStreamingResponse,
@@ -627,6 +629,8 @@ function MainChatPanel(props: {
 	inflatingOlder: boolean;
 	/** Load the previous batch of compressed messages into the window. */
 	onLoadOlder: () => void;
+	/** Jump the message list to a search match (inflates scrollback as needed). */
+	onJumpToMessage: (id: string) => void;
 }) {
 	// The chat input is "engaged" when its panel is selected (focus the centre
 	// panel with `l`, press Enter to engage). While engaged, the textbox is focused
@@ -900,8 +904,14 @@ function MainChatPanel(props: {
 					vimMode={props.vimMode}
 				/>
 				<Show when={!engaged()}>
-					<text fg="#555555">l → focus · Enter → type · Ctrl+V or click [VIM] to toggle vim</text>
+					<text fg="#555555">l → focus · Enter → type · Ctrl+V or click [VIM] to toggle vim · / → search</text>
 				</Show>
+			</Show>
+
+			{/* Full-history search overlay (`/`, `:chatsearch <q>`) — anchored to
+			    the bottom of the chat panel; a blocking overlay while open. */}
+			<Show when={state.chatSearchOpen}>
+				<ChatSearchOverlay onJumpToId={props.onJumpToMessage} />
 			</Show>
 		</box>
 	);
@@ -1455,6 +1465,40 @@ export function ChatTab() {
 
 	// Message selection for history panel
 	const [selectedMsgIdx, setSelectedMsgIdx] = createSignal(0);
+
+	// =========================================================================
+	// Full-history search: `/` opens the overlay. Jumping to a match inflates
+	// scrollback batches until the match's message is in the visible window
+	// (a jump target can sit arbitrarily deep in the compressed history), then
+	// selects it — the Results panel's Context list highlights the jump.
+	// =========================================================================
+	useKeyboard((key) => {
+		if (isAnyOverlayOpen()) return;
+		if (state.activeTab !== "chat") return;
+		// While the input is engaged, "/" types into it (VimInput owns it) —
+		// search only opens from free navigation.
+		if (state.inputMode) return;
+		if (key.name === "/") openChatSearch();
+	});
+
+	const jumpToMessageId = (id: string): void => {
+		let guard = 0;
+		while (
+			!state.chatMessages.some((m) => m.id === id) &&
+			Object.keys(state.chatCompressedOld).length > 0 &&
+			guard < 100
+		) {
+			inflateOlderChatBatch(CHAT_INFLATE_BATCH);
+			guard++;
+		}
+		const idx = state.chatMessages.findIndex((m) => m.id === id);
+		if (idx >= 0) {
+			setSelectedMsgIdx(idx);
+			setStatusMessage(`Jumped to message ${idx + 1} of ${state.chatMessages.length}`);
+		} else {
+			setStatusMessage("Search match is no longer in the history");
+		}
+	};
 
 	// Filmstrip selection for the Workspace panel (persists across tab switches
 	// like the other chat state — the tab unmounts on every visit).
@@ -2156,6 +2200,7 @@ export function ChatTab() {
 				olderCount={compressedCount()}
 				inflatingOlder={inflatingOlder()}
 				onLoadOlder={loadOlder}
+				onJumpToMessage={jumpToMessageId}
 			/>
 		),
 		results: (
