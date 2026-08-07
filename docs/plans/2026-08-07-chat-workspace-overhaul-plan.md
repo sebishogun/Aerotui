@@ -1,0 +1,385 @@
+# Chat & Workspace Overhaul Implementation Plan
+
+> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
+
+**Goal:** Overhaul the Chat tab into an opencode-style conversation with embedded VSP model before/after pairs and diff artifacts, a right-hand Workspace panel (live model, evolution filmstrip, shortcut buttons, GUI escape hatch), restorable design history, toggleable timestamps, and compressed scrollback with full-history search.
+
+**Architecture:** A shared artifact pipeline (`src/chat/artifacts.ts`) captures a workspace snapshot before each agent turn (git diff + VSP model render) and after (rendered before/after pair + diff block). Artifacts attach to assistant messages, render inline in the stream, and are collected into an evolution filmstrip + live Workspace panel in the chat's right column. Older messages are zlib-compressed in the session store and decompressed lazily on scroll/search. Design doc: `docs/plans/2026-08-07-chat-workspace-overhaul-design.md`.
+
+**Tech Stack:** TypeScript, SolidJS, OpenTUI (@opentui/solid), Bun, node:zlib, the existing kitty/mesh renderers, `git` via spawnSync.
+
+**Conventions:** Follow existing patterns (stores via `createStore` in `src/tui/stores/appStore.ts`, panels as functions in `src/tui/tabs/*.tsx`, `useGuardedKeyboard`). Gate: `bun run typecheck`, `bun test`, `bunx biome check`. Commit after every task.
+
+---
+
+### Task 1: Artifact types + capture pipeline core
+
+**Files:**
+- Create: `src/chat/artifacts.ts`
+- Create: `src/__tests__/chat/artifacts.test.ts`
+
+**Step 1: Write the failing test**
+
+```ts
+// src/__tests__/chat/artifacts.test.ts
+import { describe, expect, test } from "bun:test";
+import { compressText, decompressText, type ChatArtifact } from "../../chat/artifacts";
+
+describe("artifact text compression", () => {
+	test("round-trips", () => {
+		const text = "alpha beta ".repeat(200);
+		const c = compressText(text);
+		expect(c.length).toBeLessThan(text.length); // actually compresses
+		expect(decompressText(c)).toBe(text);
+	});
+	test("handles empty", () => {
+		expect(decompressText(compressText(""))).toBe("");
+	});
+});
+```
+
+**Step 2: Run it to verify it fails**
+
+Run: `bun test src/__tests__/chat/artifacts.test.ts`
+Expected: FAIL — module not found.
+
+**Step 3: Implement**
+
+```ts
+// src/chat/artifacts.ts
+import { deflateSync, inflateSync } from "node:zlib";
+
+export interface ChatArtifactModelState {
+	kind: "model";
+	/** Base64 zlib-compressed small PNG (~420×160) of the model AT THIS STATE. */
+	png: string;
+	/** Captured at: pre-turn (before) or post-turn (after). */
+	stage: "initial" | "before" | "after";
+	/** Epoch ms of the capture. */
+	at: number;
+	/** Parametric definition when the state was built through a designer. */
+	parametric?: unknown;
+	/** Gzipped session .vsp3 copy (base64) — uniform restore path. */
+	vsp3?: string;
+	label?: string;
+}
+export interface ChatArtifactDiff {
+	kind: "diff";
+	title: string;
+	lines: Array<{ text: string; fg: string }>;
+	at: number;
+}
+export type ChatArtifact = ChatArtifactModelState | ChatArtifactDiff;
+
+/** zlib-compress a string to base64 (memory scrollback + .vsp3 copies). */
+export function compressText(text: string): string {
+	return deflateSync(Buffer.from(text, "utf8"), { level: 6 }).toString("base64");
+}
+/** Inflate a compressText() payload. */
+export function decompressText(payload: string): string {
+	return inflateSync(Buffer.from(payload, "base64")).toString("utf8");
+}
+```
+
+**Step 4: Run tests to verify they pass**
+
+Run: `bun test src/__tests__/chat/artifacts.test.ts`
+Expected: PASS.
+
+**Step 5: Commit**
+
+```bash
+git add src/chat/artifacts.ts src/__tests__/chat/artifacts.test.ts
+git commit -m "feat(chat): artifact types + text compression primitives"
+```
+
+---
+
+### Task 2: Workspace snapshot + capture (git diff + model fingerprint)
+
+**Files:**
+- Modify: `src/chat/artifacts.ts`
+- Modify: `src/__tests__/chat/artifacts.test.ts`
+
+**Step 1: Write the failing test**
+
+```ts
+test("workspace snapshot fingerprint is stable for identical state", async () => {
+	const a = await snapshotWorkspace("/tmp/opencode/gitsnap-test");
+	const b = await snapshotWorkspace("/tmp/opencode/gitsnap-test");
+	expect(a.gitChanged).toBe(false);
+	expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+});
+```
+
+(Setup: create a temp git repo in the test's beforeAll with one committed file; leave the tree clean.)
+
+**Step 2: Run to verify it fails** — `bun test src/__tests__/chat/artifacts.test.ts` → FAIL (no snapshotWorkspace).
+
+**Step 3: Implement** — append to `src/chat/artifacts.ts`:
+
+```ts
+import { spawnSync } from "node:child_process";
+
+export interface WorkspaceSnapshot {
+	gitChanged: boolean;
+	/** Paths changed since HEAD (from git status --porcelain). */
+	changedFiles: string[];
+	/** VSP session model fingerprint (mtime + size) or null. */
+	vspFingerprint: string | null;
+}
+
+export function snapshotWorkspace(workspacePath = process.cwd()): WorkspaceSnapshot {
+	let changedFiles: string[] = [];
+	try {
+		const r = spawnSync("git", ["status", "--porcelain"], { cwd: workspacePath, encoding: "utf8" });
+		if (r.status === 0) {
+			changedFiles = r.stdout.split("\n").filter(Boolean).map((l) => l.slice(3));
+		}
+	} catch { /* not a repo */ }
+	let vspFingerprint: string | null = null;
+	try {
+		const { existsSync, statSync } = await import("node:fs"); // no — sync below
+	} catch { /* ignore */ }
+	return { gitChanged: changedFiles.length > 0, changedFiles, vspFingerprint };
+}
+```
+
+(Use `existsSync`/`statSync` from `node:fs` imported at top of the file; fingerprint = `${mtimeMs}:${size}` of `~/.aerotui/aerotui-vsp-session.vsp3` via `getDataDir()`.)
+
+**Step 4: Run tests** — PASS.
+
+**Step 5: Commit**
+
+```bash
+git add src/chat/artifacts.ts src/__tests__/chat/artifacts.test.ts
+git commit -m "feat(chat): workspace snapshot (git changed files + VSP fingerprint)"
+```
+
+---
+
+### Task 3: Model render-to-PNG for artifacts
+
+**Files:**
+- Modify: `src/chat/artifacts.ts`
+- Modify: `src/__tests__/chat/artifacts.test.ts`
+
+**Step 1: failing test**
+
+```ts
+test("renderModelPreview produces a small non-empty PNG", () => {
+	const buf = renderModelPreview([{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }] as Triangle[]);
+	expect(buf.length).toBeGreaterThan(100);
+	expect(Buffer.from(buf, "base64").subarray(1, 4).toString()).toBe("PNG");
+});
+```
+
+**Step 2: fail** — no `renderModelPreview`.
+
+**Step 3: implement** — reuse the existing mesh raster path. Inspect `src/visualization/mesh-raster.ts` and `src/visualization/gpu-renderer.ts` for the function KittySceneImage uses to turn `Triangle[]` (or positions) into a pixel buffer; add:
+
+```ts
+import type { Triangle } from "../visualization/stl-wireframe";
+import { renderMeshGPU } from "../visualization/gpu-renderer";
+
+/** Render model triangles to a small PNG (base64) for chat artifacts. */
+export async function renderModelPreview(triangles: Triangle[], width = 420, height = 160): Promise<string> {
+	const { renderMeshGPU } = await import("../visualization/gpu-renderer");
+	// Follow the KittySceneImage path: positions → GpuMesh → renderMeshGPU → PNG buffer.
+	// Encode via png-encoder or the renderer's own buffer → base64.
+}
+```
+
+(Read `src/tui/components/KittySceneImage.tsx` to mirror exactly how it renders triangles to a buffer; the goal is the same pixels, smaller.)
+
+**Step 4: run — PASS.** If the renderer requires a WebGPU/kitty context, fall back to `src/visualization/mesh-raster.ts`'s pure rasterizer (`renderMeshToRGBA` if it exists) and PNG-encode with `src/visualization/png-encoder.ts`.
+
+**Step 5: commit.**
+
+---
+
+### Task 4: Capture before/after artifacts around a turn
+
+**Files:**
+- Modify: `src/chat/artifacts.ts`
+- Modify: `src/__tests__/chat/artifacts.test.ts`
+
+**Step 1: failing test**
+
+```ts
+test("captureArtifacts marks the model state as before/after", async () => {
+	const before = await snapshotWorkspace(testDir);
+	const arts = await captureArtifacts(before, {
+		changedFiles: ["a.txt"],
+		diffLines: [{ text: "+new", fg: "#22dd77" }],
+		modelAfter: [/* triangles */],
+		vspChanged: true,
+	});
+	expect(arts.some((a) => a.kind === "diff")).toBe(true);
+	expect(arts.some((a) => a.kind === "model" && a.stage === "after")).toBe(true);
+});
+```
+
+**Step 2: fail.**
+**Step 3: implement** — `captureArtifacts(before: WorkspaceSnapshot, turn: { changedFiles, diffLines, modelTrisAfter, vspChanged })` returns `ChatArtifact[]`: a `diff` artifact when files changed; a `model` artifact when vspChanged (stage "after"; if `before` had a model render, the caller attaches the before as a sibling with stage "before" — the pipeline API returns `{ after, before? }` for the model pair).
+**Step 4: run — PASS.**
+**Step 5: commit.**
+
+---
+
+### Task 5: ChatMessage.artifacts + session store integration
+
+**Files:**
+- Modify: `src/core/types.ts` (ChatMessage gains `artifacts?: ChatArtifact[]`)
+- Modify: `src/tui/stores/appStore.ts` (chat state: `chatArtifactsDir`, `chatShowTimestamps`, `chatLastModelTriangles`)
+- Modify: `src/tui/tabs/ChatTab.tsx` (handleSend: snapshot before, capture after, attach to the assistant message)
+
+**Step 1: failing test**
+
+```ts
+// src/__tests__/tui/chat-artifacts-store.test.ts
+test("assistant message carries artifacts after a turn", () => {
+	// drive the store helper attachArtifacts(message, artifacts)
+	const m = attachArtifacts(baseAssistantMessage(), [diffArtifact]);
+	expect(m.artifacts?.[0].kind).toBe("diff");
+});
+```
+
+**Step 2: fail.**
+**Step 3: implement**: `attachArtifacts` helper in artifacts.ts; `handleSend` wraps the agent/LLM call: `const before = snapshotWorkspace(); const beforeModel = state.chatLastModelTriangles;` … onComplete: capture after, `setChatLastModelTriangles(modelTris)`, attach. VSP triangles mirroring: `src/tui/tabs/VSPTab.tsx` `setModelTris` call sites also call a new `publishModelTriangles(tris)` store action so the chat can render without the VSP tab.
+**Step 4: run — PASS.**
+**Step 5: commit.**
+
+---
+
+### Task 6: Bubble overhaul + artifact rendering in the stream
+
+**Files:**
+- Modify: `src/tui/tabs/ChatTab.tsx` (MessageBubble, MarkdownText area, streaming state)
+- Create: `src/tui/components/ArtifactImage.tsx` (KittyPlotImage-backed inline image)
+- Create: `src/tui/components/ArtifactDiffBlock.tsx` (bordered +/- block)
+
+**Step 1: failing test** — component tests via `@opentui/solid`'s `testRender` if feasible; otherwise assert the pure helpers:
+`artifactPairLabels(pair)` → `["◀ before", "after ▶"]`; diff block header `N files changed`.
+**Step 2: fail.**
+**Step 3: implement**: MessageBubble renders: meta row (author · model · time when `showTimestamps`), assistant block styling, `For` over `message.artifacts` → ArtifactImage (side-by-side box for before+after with labels) / ArtifactDiffBlock. Streaming indicator: keep "Thinking…" but styled to the new block.
+**Step 4: run — PASS.**
+**Step 5: commit.**
+
+---
+
+### Task 7: Workspace panel (live model, filmstrip, shortcuts)
+
+**Files:**
+- Modify: `src/tui/tabs/ChatTab.tsx` (ResultsPanel: add `Workspace` section/tab)
+- Modify: `src/chat/artifacts.ts` (filmstrip query helpers: `listArtifactStates()`)
+
+**Step 1: failing test**
+
+```ts
+test("listArtifactStates orders by capture time and dedupes identical fingerprints", () => {
+	const states = listArtifactStates(fixtureDir);
+	expect(states.map((s) => s.at)).toEqual([...states.map((s) => s.at)].sort((a, b) => a - b));
+});
+```
+
+**Step 2: fail.**
+**Step 3: implement**: Workspace section = live KittySceneImage of `state.chatLastModelTriangles` + filmstrip row (clickable thumbs → restore per design section 3) + shortcut buttons (`analyze`/`polar`/`vsp status`/`refresh`/`open in VSP GUI` — the buttons run the equivalent store actions or `:command`s). Restore: parametric → open the designer preloaded; file-only → publish `.vsp3` copy back + `setActiveTab("vsp")` + Model view.
+**Step 4: run — PASS.**
+**Step 5: commit.**
+
+---
+
+### Task 8: Timestamps toggle
+
+**Files:**
+- Modify: `src/tui/stores/appStore.ts` (`chatShowTimestamps`)
+- Modify: `src/tui/tabs/ChatTab.tsx` (meta row shows time when enabled)
+- Modify: `src/tui/components/CommandMode.tsx` (`:set timestamps on|off`)
+- Modify: `src/tui/components/SettingsOverlay.tsx` (checkbox under chat)
+
+**Step 1: failing test** — store toggle + `:set timestamps` parse.
+**Step 2: fail.**
+**Step 3: implement.**
+**Step 4: run — PASS.**
+**Step 5: commit.**
+
+---
+
+### Task 9: Compressed scrollback + lazy decompression
+
+**Files:**
+- Modify: `src/tui/stores/appStore.ts` (chatMessages windowing: `chatCompressedOld: Record<string, string>` map id→zlib payload)
+- Modify: `src/tui/tabs/ChatTab.tsx` (message list renders the decompressed window; scrolling near the top loads+inflates the previous batch)
+- Modify: `src/chat/artifacts.ts` (export `compressText`/`decompressText` — already there)
+
+**Step 1: failing test**
+
+```ts
+test("messages beyond the window are compressed and inflate back", () => {
+	const { compressWindow, windowForView } = await import("../../chat/artifacts");
+	const msgs = Array.from({ length: 150 }, (_, i) => ({ id: String(i), content: `msg ${i} `.repeat(20) }));
+	const { visible, compressed } = compressWindow(msgs, 100);
+	expect(visible.length).toBe(100);
+	expect(Object.keys(compressed).length).toBe(50);
+	expect(windowForView(visible, compressed, 0, 50).length).toBe(50);
+});
+```
+
+**Step 2: fail.**
+**Step 3: implement**: store keeps `chatMessages` (window) + `chatCompressedOld` (id → payload) + `chatOldestVisible`. Scroll-up handler in the message list inflates the previous batch into the window. Render a `…` marker while inflating (async `setTimeout(0)`).
+**Step 4: run — PASS.**
+**Step 5: commit.**
+
+---
+
+### Task 10: Full-history chat search
+
+**Files:**
+- Modify: `src/tui/tabs/ChatTab.tsx` (`/` or `:chatsearch <q>` opens a small search overlay/box)
+- Create: `src/chat/search.ts` (index over the decompressed history; debounced per keystroke; cached per session)
+
+**Step 1: failing test**
+
+```ts
+test("search index finds a match deep in compressed history", () => {
+	const { buildIndex, searchIndex } = await import("../../chat/search");
+	const idx = buildIndex(longHistory());
+	expect(searchIndex(idx, "needle")).toContain(120); // message id
+});
+```
+
+**Step 2: fail.**
+**Step 3: implement**: on first query, inflate the full history once (cached), build a per-session index (message id → text), debounce per keystroke, jump/scroll to matches.
+**Step 4: run — PASS.**
+**Step 5: commit.**
+
+---
+
+### Task 11: VSP triangles mirror + restore wiring
+
+**Files:**
+- Modify: `src/tui/stores/appStore.ts` (`publishModelTriangles`)
+- Modify: `src/tui/tabs/VSPTab.tsx` (call `publishModelTriangles` from the `setModelTris` sites + GUI reload)
+- Modify: `src/chat/artifacts.ts` (restore helpers: `restoreParametric`, `restoreVsp3`)
+
+**Step 1: failing test** — `restoreParametric(def)` returns the correct `WingDefinition`; `restoreVsp3(gzPayload)` inflates to the original bytes.
+**Step 2: fail.**
+**Step 3: implement** (mirroring + restore glue; the designers' load-from-definition entry points already exist — reuse `handleBuildWing`/`handleBuildAircraft` shapes).
+**Step 4: run — PASS.**
+**Step 5: commit.**
+
+---
+
+### Task 12: Full-suite gate + docs
+
+**Files:**
+- Modify: `docs/api/` chat notes if present
+- Modify: `docs/plans/2026-08-07-chat-workspace-overhaul-design.md` (mark shipped sections)
+
+**Steps:**
+1. `bun run typecheck` — expect clean.
+2. `bun test` — expect all pass.
+3. `bunx biome check .` — expect clean.
+4. Manual smoke: launch `bun run src/index.tsx`, chat tab — new bubble styling, filmstrip renders after a VSP build, timestamps toggle works, `:chatsearch` finds an old message.
+5. Commit: `git commit -m "feat(chat): workspace overhaul — artifacts, filmstrip, compressed scrollback, search"`
