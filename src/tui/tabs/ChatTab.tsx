@@ -885,7 +885,7 @@ const WORKSPACE_LIVE_ROWS = 6;
 /** Filmstrip thumb size (cells) — compact so the narrow Results column fits a
  *  paging window of thumbs. Fixed sizes keep the layout deterministic. */
 const WORKSPACE_THUMB_COLS = 10;
-const WORKSPACE_THUMB_ROWS = 3;
+const WORKSPACE_THUMB_ROWS = 6;
 const WORKSPACE_THUMBS_VISIBLE = 2;
 
 /**
@@ -1479,12 +1479,12 @@ export function ChatTab() {
 		const vsp3 = modelState.vsp3;
 		if (vsp3) {
 			void (async () => {
+				const { writeFileSync, mkdtempSync, rmSync } = await import("node:fs");
+				const { join } = await import("node:path");
+				const { tmpdir } = await import("node:os");
+				const dir = mkdtempSync(join(tmpdir(), "aerotui-restore-"));
 				try {
-					const { writeFileSync, mkdtempSync } = await import("node:fs");
-					const { join } = await import("node:path");
-					const { tmpdir } = await import("node:os");
 					const { publishModelToSession } = await import("../../integrations/openvsp/service");
-					const dir = mkdtempSync(join(tmpdir(), "aerotui-restore-"));
 					const copyPath = join(dir, "restore.vsp3");
 					writeFileSync(copyPath, decompressText(vsp3));
 					publishModelToSession(copyPath);
@@ -1492,6 +1492,8 @@ export function ChatTab() {
 					setStatusMessage("Restored model state — VSP tab");
 				} catch (err) {
 					setStatusMessage(`Restore failed: ${err instanceof Error ? err.message : String(err)}`);
+				} finally {
+					rmSync(dir, { recursive: true, force: true });
 				}
 			})();
 			return;

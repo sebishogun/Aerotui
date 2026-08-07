@@ -57,4 +57,14 @@ describe("listArtifactStates (workspace filmstrip)", () => {
 		expect(states[0]?.parametric).toEqual({ name: "W" });
 		expect(states[0]?.label).toBe("after build");
 	});
+
+	test("fingerprint tie prefers the state with a restore payload", () => {
+		const bare = modelState("PNG-T", 4000);
+		const withVsp3 = modelState("PNG-T", 4000, { vsp3: "c2Vzc2lvbg==" });
+		const withParametric = modelState("PNG-T", 4000, { parametric: { name: "W" } });
+		expect(listArtifactStates([withParametric, bare])[0]?.parametric).toEqual({ name: "W" });
+		expect(listArtifactStates([bare, withVsp3])[0]?.vsp3).toBe("c2Vzc2lvbg==");
+		expect(listArtifactStates([withVsp3, withParametric])[0]?.vsp3).toBe("c2Vzc2lvbg==");
+		expect(listArtifactStates([bare, bare])[0]?.vsp3).toBeUndefined();
+	});
 });

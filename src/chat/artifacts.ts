@@ -149,7 +149,19 @@ export function listArtifactStates(artifacts: readonly ChatArtifact[]): ChatArti
 	for (const a of artifacts) {
 		if (a.kind !== "model" || a.png === "") continue;
 		const existing = byFingerprint.get(a.png);
-		if (!existing || a.at < existing.at) byFingerprint.set(a.png, a);
+		if (!existing || a.at < existing.at) {
+			byFingerprint.set(a.png, a);
+		} else if (existing.at === a.at) {
+			// Same capture time: prefer the state with the richer restore
+			// payload (vsp3 beats parametric beats neither), so a tie never
+			// leaves the filmstrip with an unrestorable duplicate.
+			const richer =
+				(a.vsp3 !== undefined ? 2 : 0) + (a.parametric !== undefined ? 1 : 0);
+			const existingScore =
+				(existing.vsp3 !== undefined ? 2 : 0) +
+				(existing.parametric !== undefined ? 1 : 0);
+			if (richer > existingScore) byFingerprint.set(a.png, a);
+		}
 	}
 	return [...byFingerprint.values()].sort((a, b) => a.at - b.at);
 }
