@@ -438,7 +438,7 @@ test("search index finds a match deep in compressed history", () => {
 
 ---
 
-### Task 14: ✅ DONE — Toolchain version audit (bump committed c9e1d9bd, zero golden diffs) — ⏳ pending
+### Task 14: ✅ DONE — Toolchain version audit (bump committed c9e1d9bd, zero golden diffs)
 
 **Context:** Installed: Bun 1.3.5 (latest 1.3.14), @opentui/core+solid 0.4.1 (latest 0.4.x = 0.4.5; newest release 0.5.1). The 0.5.1 release contains PNG fixes (trailing-whitespace tolerance, ICC profiles) that are directly relevant to the kitty/PNG artifact rendering in this overhaul. Task 13's goldens are the regression net: any visual breakage after the bump fails with a frame-level location.
 
