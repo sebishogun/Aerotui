@@ -49,9 +49,15 @@ export interface WorkspaceSnapshot {
 export function snapshotWorkspace(workspacePath = process.cwd()): WorkspaceSnapshot {
 	let changedFiles: string[] = [];
 	try {
-		const r = spawnSync("git", ["status", "--porcelain"], { cwd: workspacePath, encoding: "utf8" });
+		const r = spawnSync("git", ["status", "--porcelain", "-z"], { cwd: workspacePath, encoding: "utf8" });
 		if (r.status === 0) {
-			changedFiles = r.stdout.split("\n").filter(Boolean).map((l) => l.slice(3));
+			// -z: NUL-separated records; rename emits TWO records (new path first, bare
+			// source second — the bare one has no space after the 2 status chars and is
+			// skipped by the regex). No quoting, no trailing-slash collapse.
+			const records = r.stdout.split("\0").filter(Boolean);
+			changedFiles = records
+				.filter((rec) => /^.{2} /.test(rec))
+				.map((rec) => rec.slice(3));
 		}
 	} catch {
 		/* not a git repo — treat as no changes */

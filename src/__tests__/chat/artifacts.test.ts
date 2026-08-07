@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compressText, decompressText, snapshotWorkspace } from "../../chat/artifacts";
 
@@ -16,30 +17,52 @@ describe("artifact text compression", () => {
 	});
 });
 
-const FIXTURE = "/tmp/opencode/gitsnap-test";
+const git = (dir: string, args: string[]) =>
+	spawnSync("git", args, { cwd: dir, encoding: "utf8" });
 
 describe("workspace snapshot", () => {
+	let dir = "";
 	beforeAll(() => {
-		rmSync(FIXTURE, { recursive: true, force: true });
-		mkdirSync(FIXTURE, { recursive: true });
-		const init = spawnSync("git", ["init", "-q"], { cwd: FIXTURE, encoding: "utf8" });
-		expect(init.status).toBe(0);
-		writeFileSync(join(FIXTURE, "airfoil.dat"), "NACA 2412\n");
-		const add = spawnSync("git", ["add", "-A"], { cwd: FIXTURE, encoding: "utf8" });
-		expect(add.status).toBe(0);
-		const commit = spawnSync("git", ["commit", "-qm", "init"], {
-			cwd: FIXTURE,
-			encoding: "utf8",
-		});
-		expect(commit.status).toBe(0);
+		dir = mkdtempSync(join(tmpdir(), "aerotui-gitsnap-"));
+		expect(git(dir, ["init", "-q"]).status).toBe(0);
+		expect(git(dir, ["config", "user.email", "t@t.t"]).status).toBe(0);
+		expect(git(dir, ["config", "user.name", "t"]).status).toBe(0);
+		writeFileSync(join(dir, "airfoil.dat"), "NACA 2412\n");
+		expect(git(dir, ["add", "-A"]).status).toBe(0);
+		expect(git(dir, ["commit", "-qm", "init"]).status).toBe(0);
 	});
 	afterAll(() => {
-		rmSync(FIXTURE, { recursive: true, force: true });
+		if (dir) rmSync(dir, { recursive: true, force: true });
 	});
 	test("workspace snapshot fingerprint is stable for identical state", async () => {
-		const a = await snapshotWorkspace(FIXTURE);
-		const b = await snapshotWorkspace(FIXTURE);
+		const a = await snapshotWorkspace(dir);
+		const b = await snapshotWorkspace(dir);
 		expect(a.gitChanged).toBe(false);
 		expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+	});
+});
+
+describe("workspace snapshot parsing", () => {
+	let dir = "";
+	beforeAll(() => {
+		dir = mkdtempSync(join(tmpdir(), "aerotui-gitsnap-"));
+		expect(git(dir, ["init", "-q"]).status).toBe(0);
+		expect(git(dir, ["config", "user.email", "t@t.t"]).status).toBe(0);
+		expect(git(dir, ["config", "user.name", "t"]).status).toBe(0);
+		writeFileSync(join(dir, "airfoil.dat"), "NACA 2412\n");
+		expect(git(dir, ["add", "-A"]).status).toBe(0);
+		expect(git(dir, ["commit", "-qm", "init"]).status).toBe(0);
+		expect(git(dir, ["mv", "airfoil.dat", "renamed.dat"]).status).toBe(0);
+		writeFileSync(join(dir, "file with space.txt"), "untracked\n");
+	});
+	afterAll(() => {
+		if (dir) rmSync(dir, { recursive: true, force: true });
+	});
+	test("changedFiles parses real paths (incl. renames and spaces)", () => {
+		const s = snapshotWorkspace(dir);
+		expect(s.gitChanged).toBe(true);
+		expect(s.changedFiles).toContain("renamed.dat");
+		expect(s.changedFiles).toContain("file with space.txt");
+		expect(s.changedFiles.every((p) => !p.includes('"') && !p.includes(" -> "))).toBe(true);
 	});
 });
