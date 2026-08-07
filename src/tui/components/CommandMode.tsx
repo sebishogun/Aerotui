@@ -38,6 +38,7 @@ import {
 	selectAirfoil,
 	setActiveTab,
 	setChatSessionId,
+	setChatShowTimestamps,
 	setAlphaRange,
 	setClRange,
 	setDisplayMode,
@@ -354,7 +355,7 @@ const COMMANDS: CommandDef[] = [
 		usage: ":set <param> <value>",
 		category: "settings",
 		hasArgs: true,
-		argHint: "re|mach|ncrit|xtr|vacc|wake|engine|alpha|cl|sweep|rerange|machrange|sweepalpha|preset",
+		argHint: "re|mach|ncrit|xtr|vacc|wake|engine|alpha|cl|sweep|rerange|machrange|sweepalpha|preset|timestamps",
 		action: (args, close) => {
 			if (args.length < 2) {
 				setStatusMessage("Usage: :set <param> <value>");
@@ -493,6 +494,22 @@ const COMMANDS: CommandDef[] = [
 					const visc = on.includes(v);
 					setViscousMode(visc);
 					setStatusMessage(`Viscous = ${visc ? "ON" : "OFF"}`);
+					close();
+					break;
+				}
+				case "timestamps":
+				case "time": {
+					const t = value.toLowerCase();
+					const on = ["true", "1", "on", "yes"];
+					const off = ["false", "0", "off", "no"];
+					if (![...on, ...off].includes(t)) {
+						setStatusMessage(`Invalid timestamps value '${value}' (use on/off)`);
+						close();
+						break;
+					}
+					const show = on.includes(t);
+					setChatShowTimestamps(show);
+					setStatusMessage(`Chat timestamps = ${show ? "ON" : "OFF"}`);
 					close();
 					break;
 				}

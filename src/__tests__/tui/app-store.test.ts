@@ -27,6 +27,7 @@ import {
 	prevTab,
 	removePolarFromComparison,
 	setActiveTab,
+	setChatShowTimestamps,
 	state,
 	toggleBatchMode,
 	toggleBatchSelect,
@@ -184,6 +185,15 @@ describe("buildAnalysisConfig — the engine-honoring bug", () => {
 		expect(cfg.engine).toBe("analytical");
 		expect(cfg.Mach).toBe(0.3);
 		expect(cfg.Ncrit).toBe(7);
+	});
+});
+
+describe("chat timestamps toggle", () => {
+	test("setChatShowTimestamps flips the store flag", () => {
+		setChatShowTimestamps(false);
+		expect(state.chatShowTimestamps).toBe(false);
+		setChatShowTimestamps(true);
+		expect(state.chatShowTimestamps).toBe(true);
 	});
 });
 

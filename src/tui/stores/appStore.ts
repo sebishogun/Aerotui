@@ -334,6 +334,9 @@ export function setChatProvider(provider: string | null): void {
 export function setChatHeadlessSessionKey(key: string | null): void {
 	setState("chatHeadlessSessionKey", key);
 }
+export function setChatShowTimestamps(show: boolean): void {
+	setState("chatShowTimestamps", show);
+}
 export function setGitDiffOpen(open: boolean): void {
 	setState("gitDiffOpen", open);
 }
