@@ -16,11 +16,10 @@ import { useKeyboard } from "@opentui/solid";
 import { For, Show, createEffect, createSignal, onMount } from "solid-js";
 import type { ChatContext } from "../../ai/client";
 import type { ChatMessage } from "../../core/types";
-import { colorizeDiff, getGitDiff } from "../../core/git-diff";
 import {
 	type ChatArtifact,
 	attachArtifactsToMessage,
-	captureArtifacts,
+	collectTurnArtifacts,
 	snapshotWorkspace,
 	type WorkspaceSnapshot,
 } from "../../chat/artifacts";
@@ -64,7 +63,6 @@ import {
 	appendChatStreamingResponse,
 	setChatVimMode,
 	isAnyOverlayOpen,
-	setChatLastModelTriangles,
 	// Backend choice + agent session key live in the STORE so they survive tab
 	// switches (the tab unmounts per visit; local signals reset and silently
 	// re-selected the first LLM / restarted agent sessions).
@@ -1200,49 +1198,32 @@ export function ChatTab() {
 	});
 
 	// =========================================================================
-	// Workspace artifacts: capture the pre-turn state once per send, then attach
-	// the post-turn artifacts (git diff + VSP model before/after pair) to the
-	// assistant message when the capture resolves — never blocking the stream.
+	// Workspace artifacts: snapshot the pre-turn state once per send, then build
+	// the assistant message WITH its artifacts BEFORE it is pushed to the store.
+	// (Attaching after the push is unreliable — the app's Solid store build
+	// proxies stored objects, so identity matching can never find the message.)
 	// =========================================================================
 	const attachTurnArtifacts = async (
 		before: WorkspaceSnapshot,
-		beforeFingerprint: string | null,
 		beforeTris: Triangle[],
-		assistantMessage: ChatMessage,
-	): Promise<void> => {
+		baseMessage: ChatMessage,
+	): Promise<ChatMessage> => {
 		try {
 			const after = snapshotWorkspace();
-			// Changed when a model existed before and differs now, OR a model was
-			// created during the turn from nothing. A model DELETED during the turn
-			// (after null) renders no pair — captureArtifacts skips it anyway.
-			const vspChanged =
-				after.vspFingerprint !== null && after.vspFingerprint !== beforeFingerprint;
-			const diffLines = colorizeDiff(getGitDiff(process.cwd()));
-			const captured = await captureArtifacts(
+			const captured = await collectTurnArtifacts(
 				before,
-				{
-					changedFiles: after.changedFiles,
-					diffLines,
-					modelTrisAfter: state.chatLastModelTriangles as Triangle[],
-					vspChanged,
-				},
+				after,
 				beforeTris,
+				state.chatLastModelTriangles as Triangle[],
 			);
 			const artifacts = [captured.diff, captured.modelBefore, captured.modelAfter].filter(
 				(a): a is ChatArtifact => a !== null,
 			);
-			if (artifacts.length === 0) return;
-			// The message is already in the store (pushed on completion) — replace it
-			// by identity with the artifact-carrying copy.
-			setMessages((prev) =>
-				prev.map((m) => (m === assistantMessage ? attachArtifactsToMessage(m, artifacts) : m)),
-			);
-			// The post-turn mirror is already set by the VSPTab publish calls — this
-			// commits it as the turn's end state (Workspace panel reads it).
-			setChatLastModelTriangles(state.chatLastModelTriangles);
+			return attachArtifactsToMessage(baseMessage, artifacts);
 		} catch (err) {
 			// Artifacts are best-effort — a capture failure must never fail the turn.
 			logError("Capture chat artifacts", err);
+			return baseMessage;
 		}
 	};
 
@@ -1278,7 +1259,6 @@ export function ChatTab() {
 		// triangles (published by the VSP tab's setModelTris sites).
 		const before = snapshotWorkspace();
 		const beforeTris = state.chatLastModelTriangles as Triangle[];
-		const beforeFingerprint = before.vspFingerprint;
 
 		// Handle AI CLI agents (OpenCode, Crush, pi, Claude Code) in headless mode
 		if (mode !== "llm") {
@@ -1302,7 +1282,7 @@ export function ChatTab() {
 						onToken: (token) => {
 							setStreamingResponse((prev) => prev + token);
 						},
-						onComplete: (response) => {
+						onComplete: async (response) => {
 							// Session changed mid-stream (clearChat) — discard, don't splice
 							// the old reply into the new chat. Same guard as the LLM path.
 							if (currentSessionId() !== sessionId) {
@@ -1318,10 +1298,20 @@ export function ChatTab() {
 								timestamp: new Date(),
 								author: assistantLabel(),
 							};
-							// Attach workspace artifacts (diff + VSP pair) — async ~10ms
-							// PNG renders, kicked off without blocking the completion.
-							void attachTurnArtifacts(before, beforeFingerprint, beforeTris, assistantMessage);
-							setMessages((prev) => [...prev, assistantMessage]);
+							// Capture workspace artifacts BEFORE the push (the app's store
+							// proxies objects, so post-push identity matching never finds
+							// the message). ~10-20ms; the stream text is a separate signal.
+							const final = await attachTurnArtifacts(before, beforeTris, assistantMessage);
+							// Session changed while capturing (clearChat / loadSession mid-
+							// capture) — same discard as the entry guard, don't splice the
+							// old reply into the new chat.
+							if (currentSessionId() !== sessionId) {
+								setIsStreaming(false);
+								setStreamingResponse("");
+								setCurrentStage("idle");
+								return;
+							}
+							setMessages((prev) => [...prev, final]);
 							// Agent now has a session for this agent+model — continue it next turn.
 							setHeadlessSessionKey(key);
 							setStreamingResponse("");
@@ -1384,7 +1374,7 @@ export function ChatTab() {
 			onToken: (token) => {
 				setStreamingResponse((prev) => prev + token);
 			},
-			onComplete: (fullResponse) => {
+			onComplete: async (fullResponse) => {
 				// If the session changed while streaming (clearChat started a new one),
 				// discard this completion — don't splice the old reply into the new chat.
 				if (currentSessionId() !== sessionId) {
@@ -1398,10 +1388,18 @@ export function ChatTab() {
 					timestamp: new Date(),
 					author: assistantLabel(),
 				};
-				// Attach workspace artifacts (diff + VSP pair) — async ~10ms PNG
-				// renders, kicked off without blocking the completion.
-				void attachTurnArtifacts(before, beforeFingerprint, beforeTris, assistantMessage);
-				setMessages((prev) => [...prev, assistantMessage]);
+				// Capture workspace artifacts BEFORE the push (the app's store proxies
+				// objects, so post-push identity matching never finds the message).
+				// ~10-20ms; the stream text is a separate signal.
+				const final = await attachTurnArtifacts(before, beforeTris, assistantMessage);
+				// Session changed while capturing (clearChat / loadSession mid-capture) —
+				// same discard as the entry guard, don't splice the old reply in.
+				if (currentSessionId() !== sessionId) {
+					setIsStreaming(false);
+					setStreamingResponse("");
+					return;
+				}
+				setMessages((prev) => [...prev, final]);
 				setStreamingResponse("");
 				setIsStreaming(false);
 

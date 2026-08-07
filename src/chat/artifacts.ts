@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { DiffLine } from "../core/git-diff";
+import { colorizeDiff, getGitDiff, type DiffLine } from "../core/git-diff";
 import { getDataDir } from "../core/paths";
 import { deflateSync, inflateSync } from "node:zlib";
 import { computeBounds } from "../visualization/gpu-renderer";
@@ -213,4 +213,42 @@ export async function captureArtifacts(
 	}
 
 	return { diff, modelAfter, modelBefore };
+}
+
+/**
+ * Collect the artifacts for a completed turn from the BEFORE and AFTER workspace
+ * snapshots. Store-free (pure-ish), so the turn flow is testable without the TUI
+ * store — and structurally immune to store-proxy identity issues: the caller
+ * attaches the returned artifacts to the message BEFORE pushing it.
+ *
+ * The git diff only runs when the after-snapshot saw changed files: getGitDiff
+ * spawns up to 100 `git diff --no-index` processes for untracked files, and
+ * agentic sessions accumulate untracked files — running it unconditionally
+ * froze the UI after every turn.
+ */
+export async function collectTurnArtifacts(
+	before: WorkspaceSnapshot,
+	after: WorkspaceSnapshot,
+	modelTrisBefore: Triangle[],
+	modelTrisAfter: Triangle[],
+	workspacePath = process.cwd(),
+	sessionPath = join(getDataDir(), "aerotui-vsp-session.vsp3"),
+): Promise<ArtifactCapture> {
+	// Changed when a model existed before and differs now, OR a model was created
+	// during the turn from nothing. A model DELETED during the turn (after null)
+	// renders no pair — captureArtifacts skips it anyway.
+	const vspChanged =
+		after.vspFingerprint !== null && after.vspFingerprint !== before.vspFingerprint;
+	const diffLines = after.changedFiles.length > 0 ? colorizeDiff(getGitDiff(workspacePath)) : [];
+	return captureArtifacts(
+		before,
+		{
+			changedFiles: after.changedFiles,
+			diffLines,
+			modelTrisAfter,
+			vspChanged,
+		},
+		modelTrisBefore,
+		sessionPath,
+	);
 }

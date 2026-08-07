@@ -2740,15 +2740,6 @@ export function publishModelTriangles(tris: unknown[]): void {
 	setState("chatLastModelTriangles", tris);
 }
 
-/**
- * Replace the mirror wholesale (e.g. after a turn the mirror already holds the
- * post-turn triangles from the VSP tab's publish calls — this call asserts that
- * state is committed).
- */
-export function setChatLastModelTriangles(tris: unknown[]): void {
-	setState("chatLastModelTriangles", tris);
-}
-
 // =============================================================================
 // Session Tracking Actions
 // =============================================================================
