@@ -182,7 +182,8 @@ function AssistantBlock(props: { children: JSX.Element }): JSX.Element {
 	);
 }
 
-function MessageBubble(props: { message: ChatMessage }) {
+/** Exported for the golden-frame harness (Task 13) — the chat bubble surface. */
+export function MessageBubble(props: { message: ChatMessage }) {
 	const isUser = () => props.message.role === "user";
 	const author = () => (isUser() ? "You" : (props.message.author ?? "Assistant"));
 	const artifacts = () => props.message.artifacts ?? [];
@@ -617,7 +618,8 @@ function ProviderPanel(props: {
 // Main Chat Panel
 // =============================================================================
 
-function MainChatPanel(props: {
+/** Exported for the golden-frame harness (Task 13) — the chat main surface. */
+export function MainChatPanel(props: {
 	messages: ChatMessage[];
 	isStreaming: boolean;
 	streamingResponse: string;
@@ -966,7 +968,8 @@ const WORKSPACE_THUMBS_VISIBLE = 2;
  * rather than scanning the message window — compressed scrollback must never
  * make a captured state vanish from the strip.
  */
-function WorkspacePanel(props: {
+/** Exported for the golden-frame harness (Task 13) — the workspace surface. */
+export function WorkspacePanel(props: {
 	selectedThumb: number;
 	onSelectThumb: (idx: number) => void;
 	onRunCommand: (line: string) => void;
