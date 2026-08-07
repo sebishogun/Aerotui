@@ -3,15 +3,18 @@
  *
  * Features:
  * - Normal mode: h/l/w/b/e navigation, x/d deletion, y/p yank/paste
- * - Insert mode: Regular typing with i/a/A/I
- * - Visual mode: Selection with v/V
- * - Mode indicator display
+ * - Text objects: d/c/y/v with i/a + w ( ) [ ] { } " ' — diw, ci(, yiw, va", viB …
+ * - Insert mode: typing at the VIM cursor (the old code delegated to a native
+ *   <input> whose cursor was pinned to the END, so `cw` deleted the word and
+ *   then typed at the end of the line)
+ * - Visual mode: selection with v/V + text objects (vi(, va", viw)
+ * - Paste support (OS paste via the usePaste hook, inserted at the cursor)
  */
 
 import { TextAttributes } from "@opentui/core";
 import { createSignal, createEffect, Show } from "solid-js";
-import { useKeyboard } from "@opentui/solid";
-import { isAnyOverlayOpen, state } from "../stores/appStore";
+import { useKeyboard, usePaste } from "@opentui/solid";
+import { isAnyOverlayOpen } from "../stores/appStore";
 
 type VimMode = "normal" | "insert" | "visual" | "visual-line";
 
@@ -62,6 +65,135 @@ function findNextWord(text: string, pos: number): number {
 	return Math.min(i, text.length - 1);
 }
 
+// =============================================================================
+// Text objects — diw/daw, ci(/ca(, yi"/ya", vi{/va{ …
+// =============================================================================
+
+/** The word under (or after) the cursor. */
+function wordRange(text: string, pos: number): { start: number; end: number } | null {
+	// Cursor on whitespace → the NEXT word (the old code walked back over the
+	// preceding word instead, so diw from a space deleted the previous word).
+	if (!isWordChar(text[pos] ?? "")) {
+		const next = findNextWord(text, pos);
+		if (!isWordChar(text[next] ?? "")) return null;
+		pos = next;
+	}
+	let start = pos;
+	while (start > 0 && isWordChar(text[start - 1])) start--;
+	let end = pos;
+	while (end < text.length - 1 && isWordChar(text[end + 1])) end++;
+	return { start, end };
+}
+
+/** Nearest matching delimiter pair enclosing (at or before) pos. */
+function enclosingPair(
+	text: string,
+	pos: number,
+	open: string,
+	close: string,
+): { start: number; end: number } | null {
+	let openIdx = -1;
+	for (let i = pos; i >= 0; i--) {
+		if (text[i] === open) {
+			openIdx = i;
+			break;
+		}
+	}
+	if (openIdx < 0) return null;
+	let depth = 0;
+	for (let i = openIdx; i < text.length; i++) {
+		if (text[i] === open) depth++;
+		else if (text[i] === close) {
+			depth--;
+			if (depth === 0) return { start: openIdx, end: i };
+		}
+	}
+	return null;
+}
+
+/** Nearest enclosing quote pair (the quote at/before pos, then its mate). */
+function enclosingQuotes(
+	text: string,
+	pos: number,
+	q: string,
+): { start: number; end: number } | null {
+	let openIdx = -1;
+	for (let i = pos; i >= 0; i--) {
+		if (text[i] === q) {
+			openIdx = i;
+			break;
+		}
+	}
+	if (openIdx < 0) return null;
+	const closeIdx = text.indexOf(q, openIdx + 1);
+	if (closeIdx < 0) return null;
+	return { start: openIdx, end: closeIdx };
+}
+
+/**
+ * Resolve a text object at `pos` to an inclusive [start, end] range.
+ * `inner` = the i (inside) variant; `a` (around) includes the delimiters /
+ * trailing whitespace. Returns null when the object isn't present.
+ */
+function resolveObject(
+	text: string,
+	pos: number,
+	inner: boolean,
+	obj: string,
+): { start: number; end: number } | null {
+	switch (obj) {
+		case "w": {
+			const w = wordRange(text, pos);
+			if (!w) return null;
+			if (inner) return w;
+			// Around the word: include trailing whitespace (vim: one run), else
+			// the leading whitespace when the word ends the line.
+			let end = w.end;
+			while (end < text.length - 1 && !isWordChar(text[end + 1])) end++;
+			if (end > w.end) return { start: w.start, end };
+			let start = w.start;
+			while (start > 0 && !isWordChar(text[start - 1])) start--;
+			return { start, end: w.end };
+		}
+		case "(":
+		case ")":
+		case "b": {
+			const p = enclosingPair(text, pos, "(", ")");
+			if (!p) return null;
+			return inner ? { start: p.start + 1, end: Math.max(p.start, p.end - 1) } : p;
+		}
+		case "[":
+		case "]": {
+			const p = enclosingPair(text, pos, "[", "]");
+			if (!p) return null;
+			return inner ? { start: p.start + 1, end: Math.max(p.start, p.end - 1) } : p;
+		}
+		case "{":
+		case "}":
+		case "B": {
+			const p = enclosingPair(text, pos, "{", "}");
+			if (!p) return null;
+			return inner ? { start: p.start + 1, end: Math.max(p.start, p.end - 1) } : p;
+		}
+		case '"':
+		case "'": {
+			const q = enclosingQuotes(text, pos, obj);
+			if (!q) return null;
+			return inner ? { start: q.start + 1, end: Math.max(q.start, q.end - 1) } : q;
+		}
+	}
+	return null;
+}
+
+const OBJECT_KEYS = new Set(["w", "(", ")", "b", "[", "]", "{", "}", "B", '"', "'"]);
+
+// Exported for unit tests (the text-object + motion geometry is pure).
+export { resolveObject, findNextWord, findWordStart, findWordEnd };
+
+// =============================================================================
+// Component
+// =============================================================================
+
 export function VimInput(props: VimInputProps) {
 	const [mode, setMode] = createSignal<VimMode>("insert");
 	const [cursor, setCursor] = createSignal(0);
@@ -85,7 +217,9 @@ export function VimInput(props: VimInputProps) {
 		const newText = text.slice(0, start) + text.slice(end + 1);
 		props.onInput(newText);
 		setRegister(deleted);
-		setCursor(Math.min(start, newText.length - 1));
+		// Cursor sits at the deletion point, clamped into the text. The old
+		// Math.min(start, len - 1) went to -1 when the text became empty.
+		setCursor(Math.max(0, Math.min(start, Math.max(0, newText.length - 1))));
 	};
 
 	const yank = (start: number, end: number) => {
@@ -103,13 +237,14 @@ export function VimInput(props: VimInputProps) {
 		setCursor(pos + reg.length - 1);
 	};
 
-	const insertChar = (char: string) => {
-		const text = props.value;
-		const pos = cursor();
-		const newText = text.slice(0, pos) + char + text.slice(pos);
+	const insertAt = (pos: number, text: string) => {
+		const cur = props.value;
+		const newText = cur.slice(0, pos) + text + cur.slice(pos);
 		props.onInput(newText);
-		setCursor(pos + 1);
+		setCursor(pos + text.length);
 	};
+
+	const insertChar = (char: string) => insertAt(cursor(), char);
 
 	const backspace = () => {
 		const text = props.value;
@@ -121,10 +256,43 @@ export function VimInput(props: VimInputProps) {
 		}
 	};
 
-	// Process pending command buffer (for multi-key commands like dd, dw, yy)
-	const processCommandBuffer = (key: { name?: string; sequence?: string }) => {
+	/** Apply an object command (d/c/y/v + object range). */
+	const applyObject = (op: string, range: { start: number; end: number }) => {
+		switch (op) {
+			case "d":
+				deleteRange(range.start, range.end);
+				break;
+			case "c":
+				deleteRange(range.start, range.end);
+				setMode("insert"); // insert at the deletion point
+				break;
+			case "y":
+				yank(range.start, range.end);
+				break;
+			case "v":
+				setVisualStart(range.start);
+				setCursor(range.end);
+				setMode("visual");
+				break;
+		}
+	};
+
+	/** Process the pending command buffer (multi-key commands: dd, dw, di(, ca", …). */
+	const processCommandBuffer = (key: { name?: string; sequence?: string }): boolean => {
 		const cmd = commandBuffer();
 		const keyName = key.name || key.sequence || "";
+
+		// Text objects: d/c/y/v + i/a + object — diw, da(, ci", ya{…
+		if ((cmd === "d" || cmd === "c" || cmd === "y" || cmd === "v") && (keyName === "i" || keyName === "a")) {
+			setCommandBuffer(cmd + keyName);
+			return true;
+		}
+		if (cmd.length === 2 && (cmd[1] === "i" || cmd[1] === "a") && OBJECT_KEYS.has(keyName)) {
+			const range = resolveObject(props.value, cursor(), cmd[1] === "i", keyName);
+			if (range) applyObject(cmd[0], range);
+			setCommandBuffer("");
+			return true;
+		}
 
 		if (cmd === "d") {
 			switch (keyName) {
@@ -176,6 +344,11 @@ export function VimInput(props: VimInputProps) {
 					break;
 				case "$": // c$ - change to end of line
 					deleteRange(cursor(), props.value.length - 1);
+					setMode("insert");
+					break;
+				case "b": // cb - change backward word
+					const startB = findWordStart(props.value, cursor());
+					deleteRange(startB, cursor() - 1);
 					setMode("insert");
 					break;
 			}
@@ -231,7 +404,7 @@ export function VimInput(props: VimInputProps) {
 					setMode("insert");
 					return;
 				case "a":
-					setCursor(c => Math.min(c + 1, props.value.length));
+					setCursor((c) => Math.min(c + 1, props.value.length));
 					setMode("insert");
 					return;
 				case "A":
@@ -255,11 +428,11 @@ export function VimInput(props: VimInputProps) {
 				// Movement
 				case "h":
 				case "left":
-					setCursor(c => Math.max(0, c - 1));
+					setCursor((c) => Math.max(0, c - 1));
 					return;
 				case "l":
 				case "right":
-					setCursor(c => Math.min(props.value.length - 1, c + 1));
+					setCursor((c) => Math.min(props.value.length - 1, c + 1));
 					return;
 				case "0":
 					setCursor(0);
@@ -332,15 +505,14 @@ export function VimInput(props: VimInputProps) {
 			}
 		}
 
-		// INSERT MODE
+		// INSERT MODE — WE handle text entry, at the VIM cursor. The old code
+		// delegated to a focused native <input> whose cursor is pinned to the
+		// END of the value, so after `cw`/`ci(` at a mid-line position the
+		// replacement text landed at the end of the line.
 		else if (mode() === "insert") {
-			// A focused native <input> is rendered in insert mode and already handles ALL
-			// text entry (typing, backspace, cursor). Doing it here TOO doubled every
-			// character (and landed some at the end mid-line). Only mode-exit + submit are
-			// ours; everything else is the native input's job.
 			if (keyName === "escape") {
 				setMode("normal");
-				setCursor(c => Math.max(0, c - 1)); // Vim moves cursor back on Esc
+				setCursor((c) => Math.max(0, c - 1)); // Vim moves cursor back on Esc
 				return;
 			}
 
@@ -348,6 +520,27 @@ export function VimInput(props: VimInputProps) {
 				if (props.value.trim() && !props.isStreaming) {
 					props.onSubmit();
 				}
+				return;
+			}
+
+			if (keyName === "backspace") {
+				backspace();
+				return;
+			}
+
+			if (keyName === "left") {
+				setCursor((c) => Math.max(0, c - 1));
+				return;
+			}
+			if (keyName === "right") {
+				setCursor((c) => Math.min(props.value.length, c + 1));
+				return;
+			}
+
+			// Printable character — insert at the vim cursor.
+			const ch = keySequence.length === 1 ? keySequence : keyName.length === 1 ? keyName : "";
+			if (ch && ch >= " " && !key.ctrl && !key.meta && !(key as { alt?: boolean }).alt) {
+				insertChar(ch);
 				return;
 			}
 			return;
@@ -360,15 +553,21 @@ export function VimInput(props: VimInputProps) {
 				return;
 			}
 
+			// Text objects inside visual: vi(, va", viw — select the object.
+			if ((keyName === "i" || keyName === "a") ) {
+				setCommandBuffer("v" + keyName);
+				return;
+			}
+
 			// Movement extends selection
 			switch (keyName) {
 				case "h":
 				case "left":
-					setCursor(c => Math.max(0, c - 1));
+					setCursor((c) => Math.max(0, c - 1));
 					return;
 				case "l":
 				case "right":
-					setCursor(c => Math.min(props.value.length - 1, c + 1));
+					setCursor((c) => Math.min(props.value.length - 1, c + 1));
 					return;
 				case "w":
 					setCursor(findNextWord(props.value, cursor()));
@@ -408,6 +607,16 @@ export function VimInput(props: VimInputProps) {
 		}
 	});
 
+	// Paste (OS clipboard) inserts at the vim cursor in insert mode — the old
+	// native-input delegation was the only paste path, and it landed at the end.
+	usePaste((ev: { bytes: Uint8Array }) => {
+		if (!props.enabled || !props.focused) return;
+		if (isAnyOverlayOpen()) return;
+		if (mode() !== "insert") return;
+		const text = new TextDecoder().decode(ev.bytes);
+		if (text) insertAt(cursor(), text);
+	});
+
 	const getModeColor = () => {
 		switch (mode()) {
 			case "normal": return "#7aa2f7";   // Blue
@@ -426,27 +635,32 @@ export function VimInput(props: VimInputProps) {
 		}
 	};
 
-	// Build display string with cursor visualization
-	const getDisplayText = () => {
+	// Build the display with a cursor block. Insert mode gets a bar/block at the
+	// VIM cursor position (so `cw` visibly leaves you where the word was), the
+	// other modes a highlighted char under the cursor.
+	const getDisplayParts = () => {
 		const text = props.value || "";
-		if (text.length === 0) return props.placeholder || "";
+		if (text.length === 0) return null;
 
 		if (mode() === "insert") {
-			return text;
+			const c = Math.min(cursor(), text.length);
+			return {
+				before: text.slice(0, c),
+				at: text[c] ?? "",
+				after: text.slice(c + 1),
+				atEnd: c >= text.length,
+			};
 		}
 
-		// In normal/visual mode, show cursor position
 		const c = Math.min(cursor(), text.length - 1);
-		const before = text.slice(0, c);
-		const at = text[c] || " ";
-		const after = text.slice(c + 1);
-
-		// For visual mode, we'd need more complex highlighting
-		// For now, just show cursor position
-		return { before, at, after };
+		return {
+			before: text.slice(0, c),
+			at: text[c] || " ",
+			after: text.slice(c + 1),
+			atEnd: false,
+		};
 	};
 
-	// Visual mode selection range
 	const getVisualRange = () => {
 		if (mode() !== "visual" && mode() !== "visual-line") return null;
 		const start = Math.min(visualStart(), cursor());
@@ -454,7 +668,6 @@ export function VimInput(props: VimInputProps) {
 		return { start, end };
 	};
 
-	// Render the input with vim mode visualization
 	return (
 		<box flexDirection="row" width="100%">
 			{/* Mode indicator */}
@@ -464,58 +677,58 @@ export function VimInput(props: VimInputProps) {
 				</text>
 			</box>
 
-			{/* Input area */}
+			{/* Input area — fully rendered by us (cursor overlay), no native input */}
 			<box flexGrow={1} flexDirection="row">
-				<Show
-					when={mode() === "insert"}
-					fallback={
-						// Normal/Visual mode - show text with cursor overlay
-						<box flexDirection="row">
-							{(() => {
-								const display = getDisplayText();
-								if (typeof display === "string") {
-									return <text fg="#888888">{display}</text>;
-								}
-								const visual = getVisualRange();
-								const text = props.value;
-
-								if (visual) {
-									// Visual mode - highlight selection
-									const before = text.slice(0, visual.start);
-									const selected = text.slice(visual.start, visual.end + 1);
-									const after = text.slice(visual.end + 1);
-									return (
-										<>
-											<text>{before}</text>
-											<text bg="#bb9af7" fg="#000000">{selected}</text>
-											<text>{after}</text>
-										</>
-									);
-								}
-
-								// Normal mode - show cursor block
-								return (
-									<>
-										<text>{display.before}</text>
-										<text bg="#ffffff" fg="#000000">{display.at}</text>
-										<text>{display.after}</text>
-									</>
-								);
-							})()}
-						</box>
+				{(() => {
+					const text = props.value || "";
+					if (text.length === 0) {
+						return (
+							<text fg="#888888">
+								{props.isStreaming ? "Waiting..." : props.placeholder}
+							</text>
+						);
 					}
-				>
-					{/* Insert mode - use regular input */}
-					<input
-						focused={props.focused}
-						placeholder={props.isStreaming ? "Waiting..." : props.placeholder}
-						value={props.value}
-						onInput={(v) => {
-							props.onInput(v);
-							setCursor(v.length);
-						}}
-					/>
-				</Show>
+					const visual = getVisualRange();
+					const parts = getDisplayParts();
+					if (!parts) return null;
+
+					if (visual && mode() !== "insert") {
+						const before = text.slice(0, visual.start);
+						const selected = text.slice(visual.start, visual.end + 1);
+						const after = text.slice(visual.end + 1);
+						return (
+							<>
+								<text>{before}</text>
+								<text bg="#bb9af7" fg="#000000">{selected}</text>
+								<text>{after}</text>
+							</>
+						);
+					}
+
+					// Insert mode: a block at the vim cursor (a bar at end-of-line).
+					if (mode() === "insert") {
+						return (
+							<>
+								<text>{parts.before}</text>
+								{parts.atEnd ? (
+									<text bg="#9ece6a" fg="#000000"> </text>
+								) : (
+									<text bg="#9ece6a" fg="#000000">{parts.at}</text>
+								)}
+								<text>{parts.after}</text>
+							</>
+						);
+					}
+
+					// Normal mode: highlighted char under the cursor.
+					return (
+						<>
+							<text>{parts.before}</text>
+							<text bg="#ffffff" fg="#000000">{parts.at}</text>
+							<text>{parts.after}</text>
+						</>
+					);
+				})()}
 			</box>
 
 			{/* Command buffer indicator */}
