@@ -386,15 +386,41 @@ test("search index finds a match deep in compressed history", () => {
 
 ---
 
-### Task 13: Toolchain version audit — Bun + OpenTUI upgrade evaluation
+### Task 13: Golden tests — visual regression net over the overhauled surfaces
 
-**Context:** Installed: Bun 1.3.5 (latest 1.3.14), @opentui/core+solid 0.4.1 (latest 0.4.x = 0.4.5; newest release 0.5.1). The 0.5.1 release contains PNG fixes (trailing-whitespace tolerance, ICC profiles) that are directly relevant to the kitty/PNG artifact rendering in this overhaul.
+**Goal:** Lock in how the overhauled chat/workspace *looks* BEFORE the toolchain upgrade (Task 14), so a regression after upgrading fails with a precise frame-level diff ("which surface, which row").
+
+**Approach:** The OpenTUI core renderer can render frames headless (its test harness isolates from the host terminal — see the 0.4.3 changelog "renderer: isolate tests"). Golden tests drive the app's real store + components through `@opentui/solid` `testRender` (or the core renderer directly), capture the resulting frame (text + attributes) at fixed size (e.g. 120×40), and compare against stored golden files (`tests/golden/*.golden`, plain text with attribute markers). Pure/deterministic: force ASCII fallback for images (deterministic), fixed terminal size, fixed test content fixtures.
+
+**Files:**
+- Create: `tests/golden/` fixtures + `.golden` snapshots (committed)
+- Create: `tests/golden/renderFrame.ts` harness (size, content fixtures, capture, compare, `GOLDEN_UPDATE=1` to regenerate)
+- Create: `src/__tests__/golden/chat-workspace.golden.test.ts` (or `tests/golden/` per repo convention — follow existing test layout)
+
+**States to lock (minimum):**
+1. Chat tab: message list with a user + assistant message, assistant carrying a model before/after artifact pair + a diff artifact — full bubble styling, meta row WITHOUT timestamps.
+2. Same, WITH timestamps on (meta row shape).
+3. Streaming state ("Thinking…" block) if renderable headless; otherwise skip with a note.
+4. Workspace panel (Task 7): live model area + filmstrip + shortcut buttons, with an empty-model placeholder state.
+5. Search overlay open with a match highlighted (Task 10), if renderable headless.
+6. One non-chat tab (e.g. Airfoil tab baseline) — guards against harness-wide breakage being misread as chat regression.
+
+**Step 1:** failing golden tests (no golden files yet → FAIL with the captured frame in the output).
+**Step 2:** `GOLDEN_UPDATE=1` to bless the current frames as the baseline.
+**Step 3:** commit goldens. Thereafter any frame change fails with the diff location.
+**Step 4:** run the full suite — everything green.
+
+---
+
+### Task 14: Toolchain version audit — Bun + OpenTUI upgrade evaluation (RUNS AFTER GOLDEN TESTS)
+
+**Context:** Installed: Bun 1.3.5 (latest 1.3.14), @opentui/core+solid 0.4.1 (latest 0.4.x = 0.4.5; newest release 0.5.1). The 0.5.1 release contains PNG fixes (trailing-whitespace tolerance, ICC profiles) that are directly relevant to the kitty/PNG artifact rendering in this overhaul. Task 13's goldens are the regression net: any visual breakage after the bump fails with a frame-level location.
 
 **Steps:**
-1. **Bun 1.3.5 → 1.3.14:** check `bun upgrade`, run the full suite + `bun run typecheck`; expect zero code changes (patch releases). If green, commit the lockfile/version.
-2. **OpenTUI 0.4.5 → 0.5.1 (evaluation, in this worktree):** read the 0.5.0 changelog for BREAKING changes; bump both packages, run `bun install`, full suite, and a pty smoke drive of the TUI (tab cycling, chat input + vim mode + the new wrapping input, kitty image rendering in the VSP/airfoil views, mouse drag on 3D views). Specifically verify:
+1. **Bun 1.3.5 → 1.3.14:** check `bun upgrade`, run the full suite + golden tests + `bun run typecheck`; expect zero code changes (patch releases). If green, commit the lockfile/version.
+2. **OpenTUI 0.4.5 → 0.5.1 (evaluation, in this worktree):** read the 0.5.0 changelog for BREAKING changes; bump both packages, run `bun install`, full suite INCLUDING the Task 13 goldens, and a pty smoke drive of the TUI (tab cycling, chat input + vim mode + the new wrapping input, kitty image rendering in the VSP/airfoil views, mouse drag on 3D views). Specifically verify:
    - the proxied-store behavior (the Task 5 identity-replace lesson — any store semantics change),
    - `useKeyboard`/`usePaste`/`KeyEvent` semantics (vim input, paste),
    - PNG/kitty rendering (the 0.5.1 PNG fixes),
    - mouse props (`onMouseDown` on the VIM toggle).
-3. **Decision gate:** if the suite + smoke pass, commit the bump (`chore(deps): bump @opentui to 0.5.1 + bun 1.3.14`). If 0.5.1 breaks something, revert to 0.4.5 and document the blocker (with the failing item) in the commit message / plan — do NOT hold the overhaul on the upgrade.
+3. **Decision gate:** if the suite + goldens + smoke pass, commit the bump (`chore(deps): bump @opentui to 0.5.1 + bun 1.3.14`). If 0.5.1 breaks something, the golden diff shows exactly where; revert to 0.4.5 and document the blocker (with the failing golden) in the commit message / plan — do NOT hold the overhaul on the upgrade.
