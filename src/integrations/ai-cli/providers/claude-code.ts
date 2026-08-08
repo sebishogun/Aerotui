@@ -204,7 +204,13 @@ export class ClaudeCodeProvider implements AICliProvider {
 				// other frames ("›", "·", notices) polluted the bubble AND disagreed
 				// with the stored message (tokens here were never added to
 				// fullResponse).
-				if (text.trim()) callbacks.onThinking?.(text);
+				// Thinking lines: complete lines only, control chars stripped —
+				// \r-terminated spinner redraws would flood the thinking buffer and
+				// corrupt the chat render.
+				if (text.endsWith("\n")) {
+					const clean = text.replace(/[\u0000-\u0009\u000B\u000C\u000E-\u001F]/g, "");
+					if (clean.trim()) callbacks.onThinking?.(clean);
+				}
 			});
 
 			const timeout = options.timeout || 120000;

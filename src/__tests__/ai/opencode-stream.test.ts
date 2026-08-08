@@ -36,6 +36,10 @@ case "$*" in
   *)
     echo ">> reasoning about the airfoil..." >&2
     sleep 0.01
+    printf "⠋ working...\r" >&2
+    printf "⠙ working...\r" >&2
+    printf "done\r" >&2
+    sleep 0.01
     echo "Part one of the answer."
     sleep 0.01
     echo "Part two of the answer."
@@ -150,5 +154,17 @@ describe("opencode provider streaming (fake CLI)", () => {
 		// The agent's reasoning/status text must reach the thinking callback so
 		// the chat's :set thinking toggle has something to render.
 		expect(thinking.join("")).toContain("reasoning about the airfoil");
+	});
+
+	test("thinking excludes control chars and spinner redraws (\\r fragments)", async () => {
+		installFakeOpenCode();
+		const { thinking, result } = await stream("Tell me the answer");
+		expect(result.success).toBe(true);
+		const joined = thinking.join("");
+		// \r-terminated spinner redraws are dropped (no complete line)
+		expect(joined).not.toContain("working...");
+		expect(joined).not.toContain("\r");
+		// complete status lines survive
+		expect(joined).toContain("reasoning about the airfoil");
 	});
 });

@@ -215,7 +215,15 @@ export class OpenCodeProvider implements AICliProvider {
 						if (done) break;
 						const text = stripAnsi(decoder.decode(value, { stream: true }));
 						detectStage(text);
-						if (text.trim()) callbacks.onThinking?.(text);
+						// Thinking lines: forward only COMPLETE lines (chunks ending
+						// in \n), stripped of control characters. Spinner redraws
+						// arrive as \r-terminated fragments — dropping them keeps the
+						// thinking buffer a readable log instead of a wall of
+						// redrawn frames (\r would also corrupt the chat render).
+						if (text.endsWith("\n")) {
+							const clean = text.replace(/[\u0000-\u0009\u000B\u000C\u000E-\u001F]/g, "");
+							if (clean.trim()) callbacks.onThinking?.(clean);
+						}
 					}
 				} catch (err) {
 					// Stream closed
