@@ -34,25 +34,35 @@ export async function fetchAgentHelp(tool: AICliTool): Promise<string> {
 	}
 }
 
+/** Dedupe concurrent prefetches (App startup + first chat visit can overlap). */
+let prefetchInFlight: Promise<void> | null = null;
+
 /**
  * Probe the installed agents and cache each one's help text in the store.
- * Fire-and-forget: never awaited on the startup path.
+ * Fire-and-forget: never awaited on the startup path. Concurrent calls share
+ * one in-flight run.
  */
-export async function prefetchAgentCommandHelp(): Promise<void> {
-	try {
-		const statuses = await checkAllTools();
-		await Promise.all(
-			AGENT_ORDER.map(async (tool) => {
-				const status = statuses.find((s) => s.tool === tool);
-				if (!status?.installed) {
-					setAgentCommandHelp(tool, "");
-					return;
-				}
-				const help = await fetchAgentHelp(tool);
-				setAgentCommandHelp(tool, help);
-			}),
-		);
-	} catch {
-		// best-effort — the /help overlay shows "fetching…" / falls back
-	}
+export function prefetchAgentCommandHelp(): Promise<void> {
+	if (prefetchInFlight) return prefetchInFlight;
+	prefetchInFlight = (async () => {
+		try {
+			const statuses = await checkAllTools();
+			await Promise.all(
+				AGENT_ORDER.map(async (tool) => {
+					const status = statuses.find((s) => s.tool === tool);
+					if (!status?.installed) {
+						setAgentCommandHelp(tool, "");
+						return;
+					}
+					const help = await fetchAgentHelp(tool);
+					setAgentCommandHelp(tool, help);
+				}),
+			);
+		} catch {
+			// best-effort — the /help overlay shows "fetching…" / falls back
+		} finally {
+			prefetchInFlight = null;
+		}
+	})();
+	return prefetchInFlight;
 }

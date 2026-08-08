@@ -109,6 +109,7 @@ import {
 	openWingDesigner,
 	setVspDesignerPreload,
 	openChatHelp,
+	closeChatHelp,
 } from "../stores/appStore";
 import { VimInput } from "../components/VimInput";
 import { isTutorialActive } from "../../tutorials/store";
@@ -2188,6 +2189,7 @@ export function ChatTab() {
 		setMessages([]);
 		setStreamingResponse("");
 		resetChatThinking();
+		closeChatHelp(); // a stale /help overlay from the old session must not linger
 		setIsStreaming(false); // reset the flag — a mid-stream clear otherwise stayed "streaming"
 		startNewSession(); // Start fresh session (the in-flight onComplete now sees the id changed and bails)
 		setStatusMessage("Chat cleared");
