@@ -931,11 +931,7 @@ export function MainChatPanel(props: {
 											    raw bold/heading/table syntax and then snap when done. */}
 											<Show
 												when={props.streamingResponse}
-												fallback={
-													<text fg="#888888">
-														{props.chatMode === "llm" ? "" : ""}
-													</text>
-												}
+												fallback={<text fg="#888888"> </text>}
 											>
 												<MarkdownText content={props.streamingResponse} streaming />
 											</Show>
@@ -1973,6 +1969,19 @@ export function ChatTab() {
 		// the newest message through this turn's stream.
 		setUserJumpedTo(null);
 
+		const mode = chatMode();
+
+		// `/help` in headless mode shows the AGENT'S OWN cached help instead of
+		// sending the line to the agent (the async prefetch fetched it once —
+		// see src/integrations/ai-cli/commands.ts). Instant, no round-trip.
+		// MUST run before the user-message push below — pushing first would
+		// leave a phantom "/help" message + isStreaming stuck true.
+		if (mode !== "llm" && text === "/help") {
+			openChatHelp(mode);
+			setStatusMessage("Agent help — cached from startup");
+			return;
+		}
+
 		// Ensure we have a session
 		let sessionId = currentSessionId();
 		if (!sessionId) {
@@ -1994,17 +2003,6 @@ export function ChatTab() {
 
 		// Save user message to DB
 		chatDB.addMessage(sessionId, "user", text);
-
-		const mode = chatMode();
-
-		// `/help` in headless mode shows the AGENT'S OWN cached help instead of
-		// sending the line to the agent (the async prefetch fetched it once —
-		// see src/integrations/ai-cli/commands.ts). Instant, no round-trip.
-		if (mode !== "llm" && text === "/help") {
-			openChatHelp(mode);
-			setStatusMessage("Agent help — cached from startup");
-			return;
-		}
 
 		// Workspace artifacts: snapshot BEFORE the turn so the post-turn capture
 		// can diff what the turn changed. The mirror holds the pre-turn VSP
