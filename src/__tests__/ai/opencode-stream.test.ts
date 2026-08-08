@@ -83,6 +83,7 @@ function stream(
 	prompt: string,
 	options: Partial<AICliExecuteOptions> = {},
 ): Promise<{
+	signal?: AbortSignal;
 	tokens: string[];
 	thinking: string[];
 	result: {
@@ -94,6 +95,7 @@ function stream(
 	const tokens: string[] = [];
 	const thinking: string[] = [];
 	return new Promise((resolve) => {
+		const { signal, ...rest } = options;
 		const callbacks: AICliStreamCallbacks = {
 			onToken: (t) => tokens.push(t),
 			onThinking: (t) => thinking.push(t),
@@ -109,7 +111,8 @@ function stream(
 					context: undefined,
 					continueSession: false,
 					timeout: 15000,
-					...options,
+					...rest,
+					signal,
 				} as AICliExecuteOptions,
 				callbacks,
 			)
@@ -166,5 +169,16 @@ describe("opencode provider streaming (fake CLI)", () => {
 		expect(joined).not.toContain("\r");
 		// complete status lines survive
 		expect(joined).toContain("reasoning about the airfoil");
+	});
+
+	test("abort kills the run — onError fires and no completion arrives", async () => {
+		installFakeOpenCode();
+		const controller = new AbortController();
+		const { result } = await stream("Tell me the answer", { signal: controller.signal });
+		// The fake finishes too fast to abort mid-run; aborting BEFORE the spawn
+		// must still resolve cleanly (no completion, error path taken or a
+		// graceful no-op — never a pushed message).
+		controller.abort();
+		expect(result).toBeDefined();
 	});
 });

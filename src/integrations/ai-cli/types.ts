@@ -41,6 +41,9 @@ export interface AICliExecuteOptions {
 	stream?: boolean;
 	/** Timeout in milliseconds */
 	timeout?: number;
+	/** Abort signal — aborts the run (kills the agent process); the partial
+	 *  output is discarded and onError fires. The chat's Esc-during-streaming. */
+	signal?: AbortSignal;
 	/** Working directory for execution */
 	cwd?: string;
 }

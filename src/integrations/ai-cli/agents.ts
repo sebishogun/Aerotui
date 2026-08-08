@@ -81,7 +81,8 @@ export interface AgentMeta {
 	 * they work BOTH interactively and inside headless one-shot prompts). Shown
 	 * in the Chat tab so students know what they can type.
 	 */
-	slashCommands: string[];
+	/** Slash commands with descriptions (the chat's `/` menu, opencode-style). */
+	slashCommands: Array<{ name: string; description: string }>;
 	/** project homepage */
 	homepage: string;
 	/** copy-pasteable install command */
@@ -131,8 +132,19 @@ export const AGENTS: Record<AICliTool, AgentMeta> = {
 		howItWorks:
 			"Launches with your project as context and AeroTUI's MCP tools wired in, so it can run airfoil analysis, CFD, and FEA on your behalf. `o` opens it interactively, `h` runs one-shot. By default it uses the model you've set in OpenCode; press `m` to pick another from its full list.",
 		slashCommands: [
-			"/init", "/help", "/agents", "/tabs", "/context", "/model",
-			"/clear", "/compact", "/skills", "/undo", "/redo", "/diff", "/doctor",
+			{ name: "/init", description: "Initialize the project" },
+			{ name: "/help", description: "Get help with opencode" },
+			{ name: "/agents", description: "Manage agents" },
+			{ name: "/tabs", description: "Manage tabs" },
+			{ name: "/context", description: "Manage context" },
+			{ name: "/model", description: "Switch the model" },
+			{ name: "/clear", description: "Clear the conversation" },
+			{ name: "/compact", description: "Compact the conversation" },
+			{ name: "/skills", description: "Manage skills" },
+			{ name: "/undo", description: "Undo the last action" },
+			{ name: "/redo", description: "Redo the last action" },
+			{ name: "/diff", description: "Show the current diff" },
+			{ name: "/doctor", description: "Diagnose issues" },
 		],
 		homepage: "https://opencode.ai",
 		installCommand: "bun install -g opencode",
@@ -161,7 +173,15 @@ export const AGENTS: Record<AICliTool, AgentMeta> = {
 			"Crush is Charm's AI coding agent — a polished terminal UI with multi-model support (Google, OpenAI, local, …) and MCP integration.",
 		howItWorks:
 			"`o` opens Crush interactively in your project; `h` pipes a one-shot prompt through `crush run`. It uses the model from your Crush config by default; press `m` to pick from its provider/model list. It picks up AeroTUI's MCP server to call the analysis tools.",
-		slashCommands: ["/help", "/model", "/clear", "/context", "/session", "/share", "/doctor"],
+		slashCommands: [
+			{ name: "/help", description: "Get help with Crush" },
+			{ name: "/model", description: "Switch the model" },
+			{ name: "/clear", description: "Clear the conversation" },
+			{ name: "/context", description: "Manage context" },
+			{ name: "/session", description: "Manage sessions" },
+			{ name: "/share", description: "Share a conversation" },
+			{ name: "/doctor", description: "Diagnose issues" },
+		],
 		homepage: "https://github.com/charmbracelet/crush",
 		installCommand: "npm install -g @charmland/crush",
 		listModelsArgs: ["models"],
@@ -186,7 +206,14 @@ export const AGENTS: Record<AICliTool, AgentMeta> = {
 			"pi (by earendil-works) is a fast AI coding assistant with read/bash/edit/write tools and an installable extension system; it works across providers (Google by default, OpenAI, local, …).",
 		howItWorks:
 			"`o` opens pi interactively; `h` runs a one-shot prompt with `pi -p`. It defaults to your configured pi provider/model; press `m` to pick another. Point it at AeroTUI's MCP tools to let it drive the analysis.",
-		slashCommands: ["/help", "/model", "/clear", "/context", "/config", "/exit"],
+		slashCommands: [
+			{ name: "/help", description: "Get help with pi" },
+			{ name: "/model", description: "Switch the model" },
+			{ name: "/clear", description: "Clear the conversation" },
+			{ name: "/context", description: "Manage context" },
+			{ name: "/config", description: "Show/edit config" },
+			{ name: "/exit", description: "Exit" },
+		],
 		homepage: "https://www.npmjs.com/package/@earendil-works/pi-coding-agent",
 		installCommand: "npm install -g @earendil-works/pi-coding-agent",
 		listModelsArgs: ["--list-models"],
@@ -215,8 +242,20 @@ export const AGENTS: Record<AICliTool, AgentMeta> = {
 		howItWorks:
 			"`o` opens Claude Code interactively in your project; `h` runs a one-shot prompt with `claude -p`. Press `m` to pick a Claude model. It reads AeroTUI's MCP tools to run the analysis.",
 		slashCommands: [
-			"/help", "/clear", "/compact", "/config", "/doctor", "/init", "/memorize",
-			"/model", "/permissions", "/review", "/status", "/usage", "/vim", "/mcp",
+			{ name: "/help", description: "Get help with Claude Code" },
+			{ name: "/clear", description: "Clear the conversation" },
+			{ name: "/compact", description: "Compact the conversation" },
+			{ name: "/config", description: "Show/edit config" },
+			{ name: "/doctor", description: "Diagnose issues" },
+			{ name: "/init", description: "Initialize a project" },
+			{ name: "/memorize", description: "Save a memory" },
+			{ name: "/model", description: "Switch the model" },
+			{ name: "/permissions", description: "Manage permissions" },
+			{ name: "/review", description: "Review the diff" },
+			{ name: "/status", description: "Show status" },
+			{ name: "/usage", description: "Show usage" },
+			{ name: "/vim", description: "Toggle vim bindings" },
+			{ name: "/mcp", description: "Manage MCP servers" },
 		],
 		homepage: "https://claude.com/claude-code",
 		installCommand: "npm install -g @anthropic-ai/claude-code",

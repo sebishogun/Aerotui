@@ -582,7 +582,7 @@ function ProviderPanel(props: {
 								<text fg="#666666" attributes={TextAttributes.BOLD}>
 									In-chat commands (type them in your message)
 								</text>
-								<text fg="#777777">{meta().slashCommands.join("  ")}</text>
+								<text fg="#777777">{meta().slashCommands.map((c) => c.name).join("  ")}</text>
 								<box height={1} />
 								<box flexDirection="row" flexShrink={0}>
 									<text fg="#666666">model: </text>
@@ -661,6 +661,8 @@ export function MainChatPanel(props: {
 	onJumpToMessage: (id: string) => void;
 	/** Render the agent's thinking stream (stderr status) while streaming. */
 	showThinking: boolean;
+	/** Esc-during-streaming: abort the in-flight run (kill the agent, discard). */
+	onInterrupt: () => void;
 }) {
 	// The chat input is "engaged" when its panel is selected (focus the centre
 	// panel with `l`, press Enter to engage). While engaged, the textbox is focused
@@ -700,6 +702,15 @@ export function MainChatPanel(props: {
 		if (key.ctrl && key.name === "v") {
 			setChatVimMode(!props.vimMode);
 			setStatusMessage(props.vimMode ? "Vim mode OFF" : "Vim mode ON");
+			return;
+		}
+
+		// Esc while streaming INTERRUPTS the model (kills the agent, discards
+		// the partial output — the message is never received). Must win over the
+		// leave-input behavior below, or Esc would just exit the chat while the
+		// model keeps running.
+		if (key.name === "escape" && props.isStreaming) {
+			props.onInterrupt();
 			return;
 		}
 
@@ -918,6 +929,7 @@ export function MainChatPanel(props: {
 													{" "}[{getStageLabel(props.currentStage)}]
 												</text>
 											</Show>
+											<text fg="#555555">{" "}Esc to interrupt</text>
 										</box>
 										{/* Thinking stream (headless agents): the stderr status lines,
 										    dimmed, only when the :set thinking toggle is on. */}
@@ -953,7 +965,7 @@ export function MainChatPanel(props: {
 					<text fg="#555555">
 						Headless: {AGENTS[props.chatMode as AICliTool]?.displayName ?? props.chatMode} runs HERE in this panel — type a
 						message and Enter sends it straight to the agent (no separate window). Its
-						/commands work too ({AGENTS[props.chatMode as AICliTool]?.slashCommands.slice(0, 3).join(" ")} …).
+						/commands work too ({AGENTS[props.chatMode as AICliTool]?.slashCommands.slice(0, 3).map((c) => c.name).join(" ")} …).
 					</text>
 				</Show>
 
@@ -1577,6 +1589,20 @@ export function ChatTab() {
 	// Stage tracking for headless mode
 	const [currentStage, setCurrentStage] = createSignal<AICliStage>("idle");
 
+	// Interrupt: the in-flight run's abort controller. Esc during streaming
+	// aborts it — the provider kills the agent process, onError fires, and the
+	// partial output is discarded (no message is pushed).
+	const interruptController = () => interruptRef;
+	let interruptRef: AbortController | null = null;
+	const interruptStream = (): void => {
+		if (!interruptRef) return;
+		interruptRef.abort();
+		interruptRef = null;
+		setStreamingResponse("");
+		setCurrentStage("idle");
+		setStatusMessage("Interrupted — response discarded");
+	};
+
 	// Message selection for history panel
 	const [selectedMsgIdx, setSelectedMsgIdx] = createSignal(0);
 
@@ -1993,7 +2019,7 @@ export function ChatTab() {
 				text,
 			);
 			const cmd = cmds[state.chatSlashMenuIndex];
-			if (cmd) setInput(cmd + " ");
+			if (cmd) setInput(cmd.name + " ");
 			return;
 		}
 
@@ -2053,6 +2079,9 @@ export function ChatTab() {
 						model: modelFor(mode),
 						continueSession,
 						effort: effortFor(mode),
+						// Esc-during-streaming aborts this controller; the provider
+						// kills the agent and onError discards the partial reply.
+						signal: (interruptRef = new AbortController()).signal,
 					},
 					{
 						onToken: (token) => {
@@ -2443,6 +2472,7 @@ export function ChatTab() {
 				onLoadOlder={loadOlder}
 				onJumpToMessage={jumpToMessageId}
 				showThinking={state.chatShowThinking}
+				onInterrupt={interruptStream}
 			/>
 		),
 		results: (

@@ -93,6 +93,7 @@ describe("chat workspace golden frames", () => {
 				inflatingOlder={false}
 				onLoadOlder={() => {}}
 				showThinking={false}
+				onInterrupt={() => {}}
 				onJumpToMessage={() => {}}
 			/>
 		), {
@@ -133,6 +134,7 @@ describe("chat workspace golden frames", () => {
 				inflatingOlder={false}
 				onLoadOlder={() => {}}
 				showThinking={false}
+				onInterrupt={() => {}}
 				onJumpToMessage={() => {}}
 			/>
 		), {
@@ -215,6 +217,7 @@ describe("chat workspace golden frames", () => {
 				onLoadOlder={() => {}}
 				onJumpToMessage={() => {}}
 				showThinking={false}
+				onInterrupt={() => {}}
 			/>
 		)		, {
 			setup: () => {
@@ -248,6 +251,7 @@ describe("chat workspace golden frames", () => {
 				onLoadOlder={() => {}}
 				onJumpToMessage={() => {}}
 				showThinking={false}
+				onInterrupt={() => {}}
 			/>
 		), {
 			setup: () => {

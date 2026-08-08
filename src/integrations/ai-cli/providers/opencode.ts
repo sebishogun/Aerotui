@@ -72,6 +72,13 @@ export class OpenCodeProvider implements AICliProvider {
 				},
 			});
 
+			// Esc-during-streaming: the chat aborts the signal, we kill the agent
+			// process, the non-zero exit surfaces via onError and the partial
+			// output is never pushed as a message.
+			options.signal?.addEventListener("abort", () => {
+				proc.kill();
+			}, { once: true });
+
 			const timeout = options.timeout || 120000;
 			let timeoutId: ReturnType<typeof setTimeout> | undefined;
 			const timeoutPromise = new Promise<never>((_, reject) => {

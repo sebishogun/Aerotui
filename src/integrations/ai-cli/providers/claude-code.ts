@@ -71,6 +71,12 @@ export class ClaudeCodeProvider implements AICliProvider {
 				},
 			});
 
+			// Esc-during-streaming: kill the agent; the failure path discards the
+			// partial output (the message is never pushed).
+			options.signal?.addEventListener("abort", () => {
+				proc.kill("SIGTERM");
+			}, { once: true });
+
 			const timeout = options.timeout || 120000;
 			let timeoutId: ReturnType<typeof setTimeout> | undefined;
 			const timeoutPromise = new Promise<never>((_, reject) => {

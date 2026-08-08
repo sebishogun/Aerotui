@@ -3,14 +3,22 @@
  * Enter-guard (they must agree on the list), plus the store flags.
  */
 import { describe, expect, test } from "bun:test";
-import { filterSlashCommands } from "../../tui/components/SlashMenu";
+import { filterSlashCommands, type SlashCommand } from "../../tui/components/SlashMenu";
 import {
 	setChatSlashMenuIndex,
 	setChatSlashMenuOpen,
 	state,
 } from "../../tui/stores/appStore";
 
-const CMDS = ["/help", "/model", "/clear", "/context", "/session", "/share", "/doctor"] as const;
+const CMDS: SlashCommand[] = [
+	{ name: "/help", description: "Get help" },
+	{ name: "/model", description: "Switch the model" },
+	{ name: "/clear", description: "Clear the conversation" },
+	{ name: "/context", description: "Manage context" },
+	{ name: "/session", description: "Manage sessions" },
+	{ name: "/share", description: "Share a conversation" },
+	{ name: "/doctor", description: "Diagnose issues" },
+];
 
 describe("filterSlashCommands", () => {
 	test("empty query lists every command", () => {
@@ -18,8 +26,8 @@ describe("filterSlashCommands", () => {
 	});
 
 	test("prefix filters case-insensitively", () => {
-		expect(filterSlashCommands(CMDS, "/he")).toEqual(["/help"]);
-		expect(filterSlashCommands(CMDS, "/CL")).toEqual(["/clear"]);
+		expect(filterSlashCommands(CMDS, "/he").map((c) => c.name)).toEqual(["/help"]);
+		expect(filterSlashCommands(CMDS, "/CL").map((c) => c.name)).toEqual(["/clear"]);
 	});
 
 	test("no match yields an empty list", () => {
@@ -27,7 +35,15 @@ describe("filterSlashCommands", () => {
 	});
 
 	test("matches on the full command including the slash", () => {
-		expect(filterSlashCommands(["/help", "help"], "/")).toEqual(["/help", "help"]);
+		expect(
+			filterSlashCommands(
+				[
+					{ name: "/help", description: "h" },
+					{ name: "help", description: "h" },
+				],
+				"/",
+			).map((c) => c.name),
+		).toEqual(["/help", "help"]);
 	});
 });
 
