@@ -40,6 +40,7 @@ import { CHAT_INFLATE_BATCH } from "../../chat/scrollback";
 import { planJump } from "../../chat/search";
 import { ChatSearchOverlay } from "../components/ChatSearchOverlay";
 import { ChatHelpOverlay } from "../components/ChatHelpOverlay";
+import { SlashMenu, filterSlashCommands } from "../components/SlashMenu";
 import {
 	type ModelArtifactRender,
 	artifactPairLabels,
@@ -77,6 +78,7 @@ import {
 	agentEfforts,
 	setActiveTab,
 	setAgentEffort,
+	focusAndEngagePanel,
 	setInputMode,
 	setStatusMessage,
 	setTabKeyLocal,
@@ -981,6 +983,16 @@ export function MainChatPanel(props: {
 			{/* Agent command help (`/help` in the input — cached, see ChatHelpOverlay). */}
 			<Show when={state.chatHelpOpen}>
 				<ChatHelpOverlay />
+			</Show>
+
+			{/* Slash-command menu: input starts with `/` in agent mode → the agent's
+			    commands dropdown (opencode-style). The open flag lives in the store
+			    so handleSend's Enter-guard can apply the selection. */}
+			<Show when={props.chatMode !== "llm" && props.input.startsWith("/")}>
+				<SlashMenu
+					input={props.input}
+					commands={AGENTS[props.chatMode as AICliTool]?.slashCommands ?? []}
+				/>
 			</Show>
 		</box>
 	);
@@ -1972,6 +1984,19 @@ export function ChatTab() {
 
 		const mode = chatMode();
 
+		// Slash-command menu open (input starts with `/` in agent mode): Enter
+		// APPLIES the highlighted command to the input instead of sending the
+		// raw "/..." line (the menu itself never handles Enter, so no double).
+		if (state.chatSlashMenuOpen && mode !== "llm") {
+			const cmds = filterSlashCommands(
+				AGENTS[mode as AICliTool]?.slashCommands ?? [],
+				text,
+			);
+			const cmd = cmds[state.chatSlashMenuIndex];
+			if (cmd) setInput(cmd + " ");
+			return;
+		}
+
 		// `/help` in headless mode shows the AGENT'S OWN cached help instead of
 		// sending the line to the agent (the async prefetch fetched it once —
 		// see src/integrations/ai-cli/commands.ts). Instant, no round-trip.
@@ -2288,7 +2313,11 @@ export function ChatTab() {
 		if (toolStatus?.installed) {
 			setChatMode(tool as ChatMode);
 			setActiveProvider(null); // Clear LLM provider when using CLI tool
-			setStatusMessage(`Chat mode: ${getToolDisplayName(tool)} (headless)`);
+			// Land the user in the input so they can type immediately — the old
+			// flow left focus on the browser panel after `h`, requiring
+			// h/l → Enter before typing.
+			focusAndEngagePanel("main");
+			setStatusMessage(`Chat mode: ${getToolDisplayName(tool)} (headless) — type below`);
 		} else {
 			setStatusMessage(`${getToolDisplayName(tool)} is not installed. Press [i] to install.`);
 		}

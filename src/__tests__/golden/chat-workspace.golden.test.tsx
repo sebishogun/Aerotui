@@ -34,6 +34,7 @@ import {
 } from "../../../tests/golden/renderFrame";
 import {
 	openChatHelp,
+	setChatMode,
 	openChatSearch,
 	setAgentCommandHelp,
 	publishModelTriangles,

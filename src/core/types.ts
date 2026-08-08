@@ -731,6 +731,10 @@ export interface AppState {
 	 *  sets this and opens the designer, which consumes + clears it on open.
 	 *  Null = the designer's normal fresh start. */
 	vspDesignerPreload: WingDefinition | null;
+	/** Slash-command menu open (input starts with `/` in agent mode). */
+	chatSlashMenuOpen: boolean;
+	/** Selected command index in the filtered slash menu. */
+	chatSlashMenuIndex: number;
 	/** Full-history chat search overlay is open (`/` in the chat tab,
 	 *  `:chatsearch <q>`). A blocking overlay — registered in BLOCKING_OVERLAYS. */
 	chatSearchOpen: boolean;

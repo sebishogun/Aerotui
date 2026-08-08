@@ -320,6 +320,11 @@ const initialState: AppState = {
 	chatLastParametric: null,
 	vspDesignerPreload: null,
 	chatSearchOpen: false,
+	/** Slash-command menu state (the opencode-style `/` dropdown). Open = the
+	 *  input starts with `/` in agent mode; Enter applies the selected command
+	 *  via handleSend's guard instead of sending the line. */
+	chatSlashMenuOpen: false,
+	chatSlashMenuIndex: 0,
 	/** One-shot query prefilled into the chat search overlay (`:chatsearch <q>`);
 	 *  cleared on close AND on tab switch so a stale query never re-opens. */
 	chatSearchInitialQuery: "",
@@ -1000,6 +1005,19 @@ export function openChatHelp(tool: string): void {
 export function closeChatHelp(): void {
 	setState("chatHelpOpen", false);
 	setState("chatHelpTool", null);
+}
+
+// =============================================================================
+// Chat: slash-command menu (`/` dropdown — see SlashMenu.tsx)
+// =============================================================================
+
+export function setChatSlashMenuOpen(open: boolean): void {
+	setState("chatSlashMenuOpen", open);
+	if (!open) setState("chatSlashMenuIndex", 0);
+}
+
+export function setChatSlashMenuIndex(index: number): void {
+	setState("chatSlashMenuIndex", index);
 }
 
 /**
