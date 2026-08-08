@@ -672,6 +672,12 @@ export function MainChatPanel(props: {
 	// the input is simply focused while active.
 	const engaged = () => isPanelEngaged("main");
 
+	// The slash menu anchors to the input box (opencode's pattern) — the menu
+	// glues itself to this renderable's top edge, following it as the input
+	// grows/shrinks.
+	let inputAnchor: { x: number; y: number; width: number; parent?: { x: number; y: number } | null } | null =
+		null;
+
 	createEffect(() => {
 		// Tell the global handler to let keystrokes through to the focused input.
 		setInputMode(state.activeTab === "chat" && engaged());
@@ -702,6 +708,13 @@ export function MainChatPanel(props: {
 		if (key.ctrl && key.name === "v") {
 			setChatVimMode(!props.vimMode);
 			setStatusMessage(props.vimMode ? "Vim mode OFF" : "Vim mode ON");
+			return;
+		}
+
+		// Esc while the slash menu is open closes ONLY the menu — the menu's own
+		// handler owns that Esc; this handler must not ALSO leave the panel in
+		// the same press (the "Esc closes menu, next Escs leave" flow).
+		if (key.name === "escape" && state.chatSlashMenuOpen) {
 			return;
 		}
 
@@ -970,17 +983,21 @@ export function MainChatPanel(props: {
 				</Show>
 
 				{/* Input — VimInput owns the border, the wrapped rows, the scrollbar
-				    and BOTH editing modes (vimMode=false = plain insert-only). */}
-				<VimInput
-					value={props.input}
-					onInput={props.onInputChange}
-					onSubmit={props.onSend}
-					enabled={engaged()}
-					focused={engaged()}
-					placeholder={engaged() ? "Type a message — Enter to send · Esc to exit" : "Press Enter to type"}
-					isStreaming={props.isStreaming}
-					vimMode={props.vimMode}
-				/>
+				    and BOTH editing modes (vimMode=false = plain insert-only). The
+				    wrapper box is the slash menu's ANCHOR (opencode pattern): the
+				    menu renders glued to its top edge. */}
+				<box ref={(r) => (inputAnchor = r)}>
+					<VimInput
+						value={props.input}
+						onInput={props.onInputChange}
+						onSubmit={props.onSend}
+						enabled={engaged()}
+						focused={engaged()}
+						placeholder={engaged() ? "Type a message — Enter to send · Esc to exit" : "Press Enter to type"}
+						isStreaming={props.isStreaming}
+						vimMode={props.vimMode}
+					/>
+				</box>
 				<Show when={!engaged()}>
 					<text fg="#555555">l → focus · Enter → type · Ctrl+V or click [VIM] to toggle vim · / → search</text>
 				</Show>
@@ -998,12 +1015,12 @@ export function MainChatPanel(props: {
 			</Show>
 
 			{/* Slash-command menu: input starts with `/` in agent mode → the agent's
-			    commands dropdown (opencode-style). The open flag lives in the store
-			    so handleSend's Enter-guard can apply the selection. */}
+			    commands dropdown (opencode-style, anchored to the input's top). */}
 			<Show when={props.chatMode !== "llm" && props.input.startsWith("/")}>
 				<SlashMenu
 					input={props.input}
 					commands={AGENTS[props.chatMode as AICliTool]?.slashCommands ?? []}
+					anchor={() => inputAnchor}
 				/>
 			</Show>
 		</box>

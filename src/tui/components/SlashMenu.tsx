@@ -10,7 +10,7 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { For, onCleanup, onMount } from "solid-js";
+import { For, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { useKeyboard } from "@opentui/solid";
 import {
 	isPanelEngaged,
@@ -24,6 +24,14 @@ export interface SlashCommand {
 	description: string;
 }
 
+/** Minimal anchor shape — the input box the menu glues itself to. */
+export interface Anchor {
+	x: number;
+	y: number;
+	width: number;
+	parent?: { x: number; y: number } | null;
+}
+
 /** Pure filter shared with handleSend so the menu and the Enter-guard agree. */
 export function filterSlashCommands(commands: readonly SlashCommand[], input: string): SlashCommand[] {
 	const query = input.slice(1).toLowerCase();
@@ -31,10 +39,13 @@ export function filterSlashCommands(commands: readonly SlashCommand[], input: st
 	return commands.filter((c) => c.name.toLowerCase().startsWith("/" + query));
 }
 
-const MENU_COLS = 56;
 const MENU_MAX_ROWS = 12;
 
-export function SlashMenu(props: { input: string; commands: readonly SlashCommand[] }) {
+export function SlashMenu(props: {
+	input: string;
+	commands: readonly SlashCommand[];
+	anchor: () => Anchor | null;
+}) {
 	const items = () => filterSlashCommands(props.commands, props.input);
 	const open = () => state.chatSlashMenuOpen;
 
@@ -64,13 +75,44 @@ export function SlashMenu(props: { input: string; commands: readonly SlashComman
 		}
 	});
 
+	// opencode's positioning: poll the anchor (the input box) so the menu stays
+	// glued to it as the input grows/shrinks, then render at the input's
+	// top-left with the input's width — the menu always sits directly ABOVE the
+	// prompt, never "too low".
+	const [positionTick, setPositionTick] = createSignal(0);
+	createEffect(() => {
+		if (!open()) return;
+		let last = { x: -1, y: -1, width: -1 };
+		const interval = setInterval(() => {
+			const anchor = props.anchor();
+			if (anchor && (anchor.x !== last.x || anchor.y !== last.y || anchor.width !== last.width)) {
+				last = { x: anchor.x, y: anchor.y, width: anchor.width };
+				setPositionTick((t) => t + 1);
+			}
+		}, 50);
+		onCleanup(() => clearInterval(interval));
+	});
+
+	const position = createMemo(() => {
+		positionTick();
+		const anchor = props.anchor();
+		if (!anchor) return { x: 0, y: 0, width: 56 };
+		return {
+			x: anchor.x - (anchor.parent?.x ?? 0),
+			y: anchor.y - (anchor.parent?.y ?? 0),
+			width: anchor.width,
+		};
+	});
+
+	const height = () => Math.min(MENU_MAX_ROWS, items().length + 4);
+
 	return (
 		<box
-			width={MENU_COLS}
-			height={Math.min(MENU_MAX_ROWS, items().length + 4)}
+			width={position().width}
+			height={height()}
 			position="absolute"
-			bottom={3}
-			left={0}
+			top={position().y - height()}
+			left={position().x}
 			zIndex={200}
 			border
 			borderColor="#7aa2f7"
