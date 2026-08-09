@@ -47,7 +47,7 @@ jobs:
           # `xfoil | head` dies of SIGPIPE (exit 141)
           xfoil <<< "QUIT" > /dev/null
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -77,7 +77,7 @@ jobs:
           apt-get install -y -qq --no-install-recommends git ca-certificates python3 python3-venv shellcheck
           git config --global --add safe.directory '*'
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
