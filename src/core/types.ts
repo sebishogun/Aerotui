@@ -735,6 +735,8 @@ export interface AppState {
 	chatSlashMenuOpen: boolean;
 	/** Selected command index in the filtered slash menu. */
 	chatSlashMenuIndex: number;
+	/** Esc dismissed the menu — resets on the next input change. */
+	chatSlashMenuDismissed: boolean;
 	/** Full-history chat search overlay is open (`/` in the chat tab,
 	 *  `:chatsearch <q>`). A blocking overlay — registered in BLOCKING_OVERLAYS. */
 	chatSearchOpen: boolean;

@@ -1361,7 +1361,7 @@ export function App() {
 		// Prefetch each installed agent's `--help` text in the background — the
 		// chat's `/help` then shows it INSTANTLY (no round-trip to the agent).
 		// Fire-and-forget: never awaited, so startup is not delayed. Refetched
-		// when the agent set/version changes (ChatTab's detectProviders).
+		// after a forced agent refresh (ChatTab's detectProviders).
 		void prefetchAgentCommandHelp().catch(() => {
 			/* best-effort — the /help overlay falls back to "fetching…" */
 		});

@@ -325,12 +325,14 @@ const initialState: AppState = {
 	 *  via handleSend's guard instead of sending the line. */
 	chatSlashMenuOpen: false,
 	chatSlashMenuIndex: 0,
+	/** True after Esc dismissed the menu — resets on the next input change. */
+	chatSlashMenuDismissed: false,
 	/** One-shot query prefilled into the chat search overlay (`:chatsearch <q>`);
 	 *  cleared on close AND on tab switch so a stale query never re-opens. */
 	chatSearchInitialQuery: "",
-	/** Cached agent `--help` text per tool, prefetched async at startup / on
-	 *  version change (see src/integrations/ai-cli/commands.ts). "" = not
-	 *  fetched / not installed. The chat's `/help` overlay renders this. */
+	/** Cached agent `--help` text per tool, prefetched asynchronously (see
+	 *  src/integrations/ai-cli/commands.ts). "" = unavailable or not fetched.
+	 *  The chat's `/help` overlay renders this. */
 	agentCommandHelp: {},
 	chatHelpOpen: false,
 	/** The tool whose help the overlay shows (the current chat mode). */
@@ -1018,6 +1020,10 @@ export function setChatSlashMenuOpen(open: boolean): void {
 
 export function setChatSlashMenuIndex(index: number): void {
 	setState("chatSlashMenuIndex", index);
+}
+
+export function setChatSlashMenuDismissed(dismissed: boolean): void {
+	setState("chatSlashMenuDismissed", dismissed);
 }
 
 /**

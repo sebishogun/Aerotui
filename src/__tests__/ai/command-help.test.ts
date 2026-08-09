@@ -1,8 +1,7 @@
 /**
  * Agent command-help prefetch — `/help` shows the agent's OWN help text,
- * fetched once in the background (app start / version change), never on the
- * interactive path. A fake `opencode` binary on PATH answers both the
- * availability probe (`--version`) and the help fetch (`--help`).
+ * fetched once in the background, never on the interactive path. Tests use an
+ * isolated PATH containing only a fake `opencode` binary.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -13,17 +12,18 @@ import { state } from "../../tui/stores/appStore";
 
 let restoreEnv: (() => void) | null = null;
 
-function installFakeOpenCode(): void {
+function installFakeOpenCode(helpDelaySeconds = 0): void {
 	const binDir = mkdtempSync(join(tmpdir(), "fake-opencode-help-"));
 	const bin = join(binDir, "opencode");
 	writeFileSync(
 		bin,
-		`#!/usr/bin/env bash
+		`#!/bin/sh
 if [ "$1" = "--version" ]; then
   echo "opencode v9.9.9"
   exit 0
 fi
 if [ "$1" = "--help" ]; then
+  ${helpDelaySeconds > 0 ? `/bin/sleep ${helpDelaySeconds}` : ""}
   echo "opencode — terminal AI"
   echo ""
   echo "USAGE:"
@@ -40,7 +40,7 @@ exit 1
 	);
 	chmodSync(bin, 0o755);
 	const oldPath = process.env.PATH;
-	process.env.PATH = `${binDir}:${oldPath ?? ""}`;
+	process.env.PATH = binDir;
 	restoreEnv = () => {
 		process.env.PATH = oldPath;
 		rmSync(binDir, { recursive: true, force: true });
@@ -74,13 +74,18 @@ describe("agent command-help prefetch", () => {
 		}
 	});
 
+	test("fetchAgentHelp kills a slow help process and returns ''", async () => {
+		installFakeOpenCode(0.2);
+		const help = await fetchAgentHelp("opencode", 25);
+		expect(help).toBe("");
+	});
+
 	test("prefetchAgentCommandHelp caches the installed agent's help in the store", async () => {
 		installFakeOpenCode();
 		await prefetchAgentCommandHelp();
-		// opencode resolves to the FAKE binary (fake dir first on PATH) — its
-		// help is cached
+		// opencode resolves to the only binary on the isolated PATH.
 		expect(state.agentCommandHelp["opencode"]).toContain("COMMANDS:");
-		// every agent has a cached entry ('' or real help — machine-dependent)
+		// Missing agents are cached as empty strings.
 		for (const tool of ["opencode", "crush", "pi", "claude-code"] as const) {
 			expect(typeof state.agentCommandHelp[tool]).toBe("string");
 		}

@@ -14,6 +14,7 @@ import { For, createEffect, createMemo, createSignal, onCleanup, onMount } from 
 import { useKeyboard } from "@opentui/solid";
 import {
 	isPanelEngaged,
+	setChatSlashMenuDismissed,
 	setChatSlashMenuIndex,
 	setChatSlashMenuOpen,
 	state,
@@ -39,7 +40,7 @@ export function filterSlashCommands(commands: readonly SlashCommand[], input: st
 	return commands.filter((c) => c.name.toLowerCase().startsWith("/" + query));
 }
 
-const MENU_MAX_ROWS = 12;
+const MENU_MAX_ROWS = 10;
 
 export function SlashMenu(props: {
 	input: string;
@@ -53,6 +54,10 @@ export function SlashMenu(props: {
 	// handleSend's Enter-guard knows whether to apply the selection.
 	onMount(() => setChatSlashMenuOpen(true));
 	onCleanup(() => setChatSlashMenuOpen(false));
+	createEffect(() => {
+		void props.input;
+		setChatSlashMenuIndex(0);
+	});
 
 	// Keep the selection index in bounds when the filter shrinks the list.
 	const bounded = () => Math.min(state.chatSlashMenuIndex, Math.max(0, items().length - 1));
@@ -70,6 +75,11 @@ export function SlashMenu(props: {
 			return;
 		}
 		if (key.name === "escape") {
+			// Dismiss — the menu stays closed while this input line is unchanged
+			// (any further keystroke reopens it, like opencode). The flag lives
+			// in the store because the Show gate would otherwise re-mount the
+			// menu instantly (the input still starts with "/").
+			setChatSlashMenuDismissed(true);
 			setChatSlashMenuOpen(false);
 			setChatSlashMenuIndex(0);
 		}
@@ -104,7 +114,24 @@ export function SlashMenu(props: {
 		};
 	});
 
-	const height = () => Math.min(MENU_MAX_ROWS, items().length + 4);
+	const visibleRowCount = () => {
+		const availableAboveInput = Math.max(1, Math.floor(position().y) - 2);
+		return Math.min(MENU_MAX_ROWS, Math.max(1, items().length), availableAboveInput);
+	};
+	const visibleItems = createMemo(() => {
+		const all = items();
+		const count = visibleRowCount();
+		const start = Math.min(
+			Math.max(0, bounded() - count + 1),
+			Math.max(0, all.length - count),
+		);
+		return all.slice(start, start + count).map((command, offset) => ({
+			command,
+			index: start + offset,
+		}));
+	});
+	const commandWidth = () => Math.max(0, ...items().map((command) => command.name.length));
+	const height = () => visibleRowCount() + 2;
 
 	return (
 		<box
@@ -118,41 +145,45 @@ export function SlashMenu(props: {
 			borderColor="#7aa2f7"
 			backgroundColor="#0a0a1a"
 			flexDirection="column"
+			overflow="hidden"
 		>
-			{/* Header — like opencode's "Commands" header. */}
-			<box flexShrink={0} paddingLeft={1} paddingRight={1} backgroundColor="#1a1a3a">
-				<text fg="#7aa2f7" attributes={TextAttributes.BOLD}>
-					Commands
-				</text>
-				<text fg="#555555">{" "}({items().length})</text>
-			</box>
-			{/* Items: name + dimmed description, selection highlighted. */}
-			<box flexShrink={0} flexDirection="column" paddingTop={1} paddingBottom={1}>
-				<For each={items()}>
-					{(cmd, idx) => (
+			{/* A bounded option window, matching opencode's autocomplete: at most
+			    ten rows, shifted as the highlighted command moves. */}
+			<box flexDirection="column" height={visibleRowCount()} overflow="hidden">
+				<For
+					each={visibleItems()}
+					fallback={
+						<box height={1} paddingLeft={1} paddingRight={1}>
+							<text fg="#555555">No matching commands</text>
+						</box>
+					}
+				>
+					{(item) => (
 						<box
 							flexDirection="row"
 							flexShrink={0}
-							backgroundColor={idx() === bounded() ? "#1a2a4a" : "transparent"}
+							height={1}
+							overflow="hidden"
+							backgroundColor={item.index === bounded() ? "#1a2a4a" : "transparent"}
 							paddingLeft={1}
 							paddingRight={1}
 						>
 							<text
-								fg={idx() === bounded() ? "#00ff88" : "#00aaff"}
-								attributes={idx() === bounded() ? TextAttributes.BOLD : 0}
+								fg={item.index === bounded() ? "#00ff88" : "#00aaff"}
+								attributes={item.index === bounded() ? TextAttributes.BOLD : 0}
+								flexShrink={0}
 							>
-								{idx() === bounded() ? ">" : " "} {cmd.name}
+								{item.index === bounded() ? ">" : " "} {item.command.name.padEnd(commandWidth() + 2)}
 							</text>
-							<text fg={idx() === bounded() ? "#9ece6a" : "#555555"}>
-								{"  "}{cmd.description}
+							<text
+								fg={item.index === bounded() ? "#9ece6a" : "#555555"}
+								wrapMode="none"
+							>
+								{item.command.description}
 							</text>
 						</box>
 					)}
 				</For>
-			</box>
-			{/* Footer hint. */}
-			<box flexShrink={0} paddingLeft={1} paddingRight={1} border={["top"]} borderColor="#333333">
-				<text fg="#555555">↑/↓ navigate · Enter select · Esc close</text>
 			</box>
 		</box>
 	);

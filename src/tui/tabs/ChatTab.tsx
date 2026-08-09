@@ -83,6 +83,8 @@ import {
 	setStatusMessage,
 	setTabKeyLocal,
 	isPanelEngaged,
+	setChatSlashMenuDismissed,
+	setChatSlashMenuOpen,
 	state,
 	// Chat actions for persistent state
 	addChatMessage,
@@ -678,6 +680,13 @@ export function MainChatPanel(props: {
 	let inputAnchor: { x: number; y: number; width: number; parent?: { x: number; y: number } | null } | null =
 		null;
 
+	// Esc-dismissed slash menu reopens on the next input change (opencode's
+	// behavior: Esc closes, typing brings it back).
+	createEffect(() => {
+		void props.input;
+		setChatSlashMenuDismissed(false);
+	});
+
 	createEffect(() => {
 		// Tell the global handler to let keystrokes through to the focused input.
 		setInputMode(state.activeTab === "chat" && engaged());
@@ -1001,6 +1010,25 @@ export function MainChatPanel(props: {
 				<Show when={!engaged()}>
 					<text fg="#555555">l → focus · Enter → type · Ctrl+V or click [VIM] to toggle vim · / → search</text>
 				</Show>
+
+				{/* Slash-command menu: input starts with `/` in agent mode → the
+				    agent's commands dropdown. Rendered INSIDE the same parent as the
+				    input wrapper, so the anchor math (anchor.y − parent.y) is correct —
+				    it sits directly above the input and never paints through the prompt. */}
+				<Show
+					when={
+						props.chatMode !== "llm" &&
+						props.input.startsWith("/") &&
+						!props.input.match(/\s/) &&
+						!state.chatSlashMenuDismissed
+					}
+				>
+					<SlashMenu
+						input={props.input}
+						commands={AGENTS[props.chatMode as AICliTool]?.slashCommands ?? []}
+						anchor={() => inputAnchor}
+					/>
+				</Show>
 			</Show>
 
 			{/* Full-history search overlay (`/`, `:chatsearch <q>`) — anchored to
@@ -1014,15 +1042,6 @@ export function MainChatPanel(props: {
 				<ChatHelpOverlay />
 			</Show>
 
-			{/* Slash-command menu: input starts with `/` in agent mode → the agent's
-			    commands dropdown (opencode-style, anchored to the input's top). */}
-			<Show when={props.chatMode !== "llm" && props.input.startsWith("/")}>
-				<SlashMenu
-					input={props.input}
-					commands={AGENTS[props.chatMode as AICliTool]?.slashCommands ?? []}
-					anchor={() => inputAnchor}
-				/>
-			</Show>
 		</box>
 	);
 }
@@ -2036,8 +2055,12 @@ export function ChatTab() {
 				text,
 			);
 			const cmd = cmds[state.chatSlashMenuIndex];
-			if (cmd) setInput(cmd.name + " ");
-			return;
+			if (cmd) {
+				setInput(cmd.name + " ");
+				setChatSlashMenuDismissed(true);
+				setChatSlashMenuOpen(false);
+				return;
+			}
 		}
 
 		// `/help` in headless mode shows the AGENT'S OWN cached help instead of

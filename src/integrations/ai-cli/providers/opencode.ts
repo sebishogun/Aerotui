@@ -228,6 +228,7 @@ export class OpenCodeProvider implements AICliProvider {
 						// thinking buffer a readable log instead of a wall of
 						// redrawn frames (\r would also corrupt the chat render).
 						if (text.endsWith("\n")) {
+							// biome-ignore lint/suspicious/noControlCharactersInRegex: terminal control bytes are the intended match.
 							const clean = text.replace(/[\u0000-\u0009\u000B\u000C\u000E-\u001F]/g, "");
 							if (clean.trim()) callbacks.onThinking?.(clean);
 						}

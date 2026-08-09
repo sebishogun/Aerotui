@@ -72,6 +72,30 @@ function findNextWord(text: string, pos: number): number {
 	return Math.min(i, text.length - 1);
 }
 
+/** Previous word start for an insert cursor (whose range is 0..text.length). */
+function previousWordBoundary(text: string, pos: number): number {
+	let i = Math.max(0, Math.min(pos, text.length));
+	while (i > 0 && !isWordChar(text[i - 1])) i--;
+	while (i > 0 && isWordChar(text[i - 1])) i--;
+	return i;
+}
+
+/** Next word start, or text.length after the final word. */
+function nextWordBoundary(text: string, pos: number): number {
+	let i = Math.max(0, Math.min(pos, text.length));
+	while (i < text.length && isWordChar(text[i])) i++;
+	while (i < text.length && !isWordChar(text[i])) i++;
+	return i;
+}
+
+/** End of the word at/after an insert cursor, used by Alt/Ctrl+Delete. */
+function nextWordDeleteBoundary(text: string, pos: number): number {
+	let i = Math.max(0, Math.min(pos, text.length));
+	while (i < text.length && !isWordChar(text[i])) i++;
+	while (i < text.length && isWordChar(text[i])) i++;
+	return i;
+}
+
 // =============================================================================
 // Text objects — diw/daw, ci(/ca(, yi"/ya", vi{/va{ …
 // =============================================================================
@@ -269,6 +293,9 @@ export {
 	findNextWord,
 	findWordStart,
 	findWordEnd,
+	previousWordBoundary,
+	nextWordBoundary,
+	nextWordDeleteBoundary,
 	wrapText,
 };
 
@@ -280,10 +307,18 @@ export function VimInput(props: VimInputProps) {
 	const renderer = useRenderer();
 	const vimOn = () => props.vimMode !== false;
 	const [mode, setMode] = createSignal<VimMode>("insert");
-	const [cursor, setCursor] = createSignal(0);
+	const [cursor, setCursor] = createSignal(props.value.length);
 	const [visualStart, setVisualStart] = createSignal(0);
+	const [selectionAnchor, setSelectionAnchor] = createSignal<number | null>(null);
 	const [register, setRegister] = createSignal("");
 	const [commandBuffer, setCommandBuffer] = createSignal("");
+	let previousValue = props.value;
+	let pendingInputValue: string | null = null;
+
+	const emitInput = (value: string): void => {
+		pendingInputValue = value;
+		props.onInput(value);
+	};
 
 	// Wrap width: the chat panel is the centre of a 3-panel layout. Terminal
 	// widths vary 80-200+, so derive from the renderer and clamp.
@@ -315,18 +350,80 @@ export function VimInput(props: VimInputProps) {
 
 	// Sync cursor when value changes externally
 	createEffect(() => {
-		const len = props.value.length;
-		if (cursor() > len) {
-			setCursor(Math.max(0, len - 1));
+		const value = props.value;
+		const valueChanged = value !== previousValue;
+		if (valueChanged) {
+			const internalEdit = pendingInputValue === value;
+			previousValue = value;
+			pendingInputValue = null;
+			if (!internalEdit) {
+				setCursor(mode() === "insert" ? value.length : Math.max(0, value.length - 1));
+				setSelectionAnchor(null);
+				return;
+			}
 		}
+		const len = value.length;
+		const maxCursor = mode() === "insert" ? len : Math.max(0, len - 1);
+		if (cursor() > maxCursor) setCursor(maxCursor);
+		const anchor = selectionAnchor();
+		if (anchor !== null && anchor > len) setSelectionAnchor(len);
+	});
+
+	// Turning vim off must always restore the plain insert editor, even if the
+	// toggle happened while VimInput was in normal/visual mode.
+	createEffect(() => {
+		if (vimOn() || mode() === "insert") return;
+		setMode("insert");
+		setCommandBuffer("");
+		setSelectionAnchor(null);
 	});
 
 	// Core operations
+	const insertSelection = (): { start: number; end: number } | null => {
+		const anchor = selectionAnchor();
+		if (mode() !== "insert" || anchor === null || anchor === cursor()) return null;
+		return {
+			start: Math.min(anchor, cursor()),
+			end: Math.max(anchor, cursor()),
+		};
+	};
+
+	const deleteInsertRange = (start: number, end: number): boolean => {
+		const from = Math.max(0, Math.min(start, props.value.length));
+		const to = Math.max(from, Math.min(end, props.value.length));
+		if (from === to) return false;
+		emitInput(props.value.slice(0, from) + props.value.slice(to));
+		setCursor(from);
+		setSelectionAnchor(null);
+		return true;
+	};
+
+	const deleteInsertSelection = (): boolean => {
+		const range = insertSelection();
+		return range ? deleteInsertRange(range.start, range.end) : false;
+	};
+
+	const moveInsertCursor = (
+		target: number,
+		extend: boolean,
+		collapse?: "start" | "end",
+	) => {
+		let next = Math.max(0, Math.min(target, props.value.length));
+		const range = insertSelection();
+		if (!extend && range && collapse) next = range[collapse];
+		if (extend) {
+			if (selectionAnchor() === null) setSelectionAnchor(cursor());
+		} else {
+			setSelectionAnchor(null);
+		}
+		setCursor(next);
+	};
+
 	const deleteRange = (start: number, end: number) => {
 		const text = props.value;
 		const deleted = text.slice(start, end + 1);
 		const newText = text.slice(0, start) + text.slice(end + 1);
-		props.onInput(newText);
+		emitInput(newText);
 		setRegister(deleted);
 		// Cursor sits at the deletion point, clamped into the text. The old
 		// Math.min(start, len - 1) went to -1 when the text became empty.
@@ -344,27 +441,47 @@ export function VimInput(props: VimInputProps) {
 		if (!reg) return;
 		const pos = after ? cursor() + 1 : cursor();
 		const newText = text.slice(0, pos) + reg + text.slice(pos);
-		props.onInput(newText);
+		emitInput(newText);
 		setCursor(pos + reg.length - 1);
 	};
 
 	const insertAt = (pos: number, text: string) => {
 		const cur = props.value;
-		const newText = cur.slice(0, pos) + text + cur.slice(pos);
-		props.onInput(newText);
-		setCursor(pos + text.length);
+		const range = insertSelection();
+		const start = range?.start ?? pos;
+		const end = range?.end ?? pos;
+		const newText = cur.slice(0, start) + text + cur.slice(end);
+		emitInput(newText);
+		setCursor(start + text.length);
+		setSelectionAnchor(null);
 	};
 
 	const insertChar = (char: string) => insertAt(cursor(), char);
 
 	const backspace = () => {
+		if (deleteInsertSelection()) return;
 		const text = props.value;
 		const pos = cursor();
 		if (pos > 0) {
 			const newText = text.slice(0, pos - 1) + text.slice(pos);
-			props.onInput(newText);
+			emitInput(newText);
 			setCursor(pos - 1);
 		}
+	};
+
+	const deleteForward = () => {
+		if (deleteInsertSelection()) return;
+		deleteInsertRange(cursor(), cursor() + 1);
+	};
+
+	const deleteWordBackward = () => {
+		if (deleteInsertSelection()) return;
+		deleteInsertRange(previousWordBoundary(props.value, cursor()), cursor());
+	};
+
+	const deleteWordForward = () => {
+		if (deleteInsertSelection()) return;
+		deleteInsertRange(cursor(), nextWordDeleteBoundary(props.value, cursor()));
 	};
 
 	/** Apply an object command (d/c/y/v + object range). */
@@ -409,7 +526,7 @@ export function VimInput(props: VimInputProps) {
 			switch (keyName) {
 				case "d": // dd - delete line (entire content for single-line input)
 					setRegister(props.value);
-					props.onInput("");
+					emitInput("");
 					setCursor(0);
 					break;
 				case "w": // dw - delete word
@@ -439,7 +556,7 @@ export function VimInput(props: VimInputProps) {
 			switch (keyName) {
 				case "c": // cc - change entire line
 					setRegister(props.value);
-					props.onInput("");
+					emitInput("");
 					setCursor(0);
 					setMode("insert");
 					break;
@@ -506,6 +623,7 @@ export function VimInput(props: VimInputProps) {
 
 		const keyName = key.name || "";
 		const keySequence = key.sequence || "";
+		const alt = Boolean(key.meta || key.option || (key as { alt?: boolean }).alt);
 
 		// NORMAL MODE (vim only)
 		if (vimOn() && mode() === "normal") {
@@ -603,7 +721,7 @@ export function VimInput(props: VimInputProps) {
 					return;
 				case "S": // substitute line
 					setRegister(props.value);
-					props.onInput("");
+					emitInput("");
 					setCursor(0);
 					setMode("insert");
 					return;
@@ -630,6 +748,7 @@ export function VimInput(props: VimInputProps) {
 		// replacement text landed at the end of the line.
 		else if (mode() === "insert") {
 			if (keyName === "escape") {
+				setSelectionAnchor(null);
 				if (!vimOn()) {
 					return; // plain mode: let the Chat tab's Esc (leave) handle it
 				}
@@ -645,32 +764,113 @@ export function VimInput(props: VimInputProps) {
 				return;
 			}
 
+			const extend = key.shift;
+
+			// Readline/common terminal shortcuts. The custom editor replaced the
+			// native input, so these must be implemented here rather than delegated.
+			if (key.ctrl) {
+				switch (keyName) {
+					case "a":
+						moveInsertCursor(0, extend);
+						return;
+					case "e":
+						moveInsertCursor(props.value.length, extend);
+						return;
+					case "left":
+						moveInsertCursor(previousWordBoundary(props.value, cursor()), extend, "start");
+						return;
+					case "right":
+						moveInsertCursor(nextWordBoundary(props.value, cursor()), extend, "end");
+						return;
+					case "b":
+						moveInsertCursor(cursor() - 1, extend, "start");
+						return;
+					case "f":
+						moveInsertCursor(cursor() + 1, extend, "end");
+						return;
+					case "h":
+						backspace();
+						return;
+					case "d":
+						deleteForward();
+						return;
+					case "w":
+						deleteWordBackward();
+						return;
+					case "backspace":
+						deleteWordBackward();
+						return;
+					case "delete":
+						deleteWordForward();
+						return;
+					case "u":
+						if (!deleteInsertSelection()) deleteInsertRange(0, cursor());
+						return;
+					case "k":
+						if (!deleteInsertSelection()) deleteInsertRange(cursor(), props.value.length);
+						return;
+				}
+			}
+
+			if (alt) {
+				switch (keyName) {
+					case "left":
+					case "b":
+						moveInsertCursor(previousWordBoundary(props.value, cursor()), extend, "start");
+						return;
+					case "right":
+					case "f":
+						moveInsertCursor(nextWordBoundary(props.value, cursor()), extend, "end");
+						return;
+					case "backspace":
+						deleteWordBackward();
+						return;
+					case "delete":
+					case "d":
+						deleteWordForward();
+						return;
+				}
+			}
+
+			if (keyName === "home") {
+				moveInsertCursor(0, extend);
+				return;
+			}
+			if (keyName === "end") {
+				moveInsertCursor(props.value.length, extend);
+				return;
+			}
 			if (keyName === "backspace") {
 				backspace();
 				return;
 			}
+			if (keyName === "delete") {
+				deleteForward();
+				return;
+			}
 
-			// Wrapped-line navigation: up/down move between display lines.
+			// Wrapped-line navigation: arrows move between display lines; Shift
+			// extends a standard insert-mode selection.
 			if (keyName === "left") {
-				setCursor((c) => Math.max(0, c - 1));
+				moveInsertCursor(cursor() - 1, extend, "start");
 				return;
 			}
 			if (keyName === "right") {
-				setCursor((c) => Math.min(props.value.length, c + 1));
+				moveInsertCursor(cursor() + 1, extend, "end");
 				return;
 			}
 			if (keyName === "up") {
-				setCursor((c) => moveAcrossLines(c, -1, lines(), offsets()));
+				moveInsertCursor(moveAcrossLines(cursor(), -1, lines(), offsets()), extend);
 				return;
 			}
 			if (keyName === "down") {
-				setCursor((c) => moveAcrossLines(c, 1, lines(), offsets()));
+				moveInsertCursor(moveAcrossLines(cursor(), 1, lines(), offsets()), extend);
 				return;
 			}
 
 			// Printable character — insert at the vim cursor.
 			const ch = keySequence.length === 1 ? keySequence : keyName.length === 1 ? keyName : "";
-			if (ch && ch >= " " && !key.ctrl && !key.meta && !(key as { alt?: boolean }).alt) {
+			if (ch && ch >= " " && !key.ctrl && !alt) {
 				insertChar(ch);
 				return;
 			}
@@ -766,23 +966,27 @@ export function VimInput(props: VimInputProps) {
 		}
 	};
 
-	// Viewport: insert mode pins to the BOTTOM (the line being edited); normal
-	// and visual modes keep the cursor line in view. When the wrapped text
-	// exceeds MAX_ROWS the scrollbar thumb shows where the window sits.
+	// Keep the cursor line in view in every mode. Typing at the end still pins
+	// the viewport to the bottom, while arrow/word navigation can now reveal an
+	// earlier wrapped line instead of leaving the cursor off-screen.
 	const view = () => {
 		const ls = lines();
 		const total = ls.length;
 		const visible = Math.min(total, MAX_ROWS);
-		const target = mode() === "insert" ? total - 1 : flatToLineCol(cursor()).line;
+		const target = flatToLineCol(cursor()).line;
 		const scrollTop = Math.max(0, Math.min(target, Math.max(0, total - visible)));
 		return { ls, total, visible, scrollTop };
 	};
 
-	const visualRange = () => {
-		if (mode() !== "visual" && mode() !== "visual-line") return null;
-		const start = Math.min(visualStart(), cursor());
-		const end = Math.max(visualStart(), cursor());
-		return { start, end };
+	const selectionRange = () => {
+		if (mode() === "visual" || mode() === "visual-line") {
+			const start = Math.min(visualStart(), cursor());
+			const end = Math.max(visualStart(), cursor());
+			return { start, end, background: "#bb9af7" };
+		}
+		const range = insertSelection();
+		if (!range) return null;
+		return { start: range.start, end: range.end - 1, background: "#7aa2f7" };
 	};
 
 	return (
@@ -817,10 +1021,10 @@ export function VimInput(props: VimInputProps) {
 							const { ls, scrollTop } = view();
 							const offs = offsets();
 							const c = flatToLineCol(cursor());
-							const vis = visualRange();
+							const vis = selectionRange();
 							const showCursor =
 								mode() === "insert" || mode() === "normal";
-							const showSelection = vis !== null && mode() !== "insert";
+							const showSelection = vis !== null;
 
 							return (
 								<For each={ls.slice(scrollTop, scrollTop + MAX_ROWS)}>
@@ -852,11 +1056,11 @@ export function VimInput(props: VimInputProps) {
 
 										return (
 											<box height={1} flexDirection="row">
-												{showSelection && selText ? (
-													<>
-														<text>{selBefore}</text>
-														<text bg="#bb9af7" fg="#000000">{selText}</text>
-														<text>{selAfter}</text>
+											{showSelection && selText ? (
+												<>
+													<text>{selBefore}</text>
+													<text bg={vis.background} fg="#000000">{selText}</text>
+													<text>{selAfter}</text>
 													</>
 												) : mode() === "insert" && showCursor && row === c.line ? (
 													<>
