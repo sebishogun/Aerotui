@@ -20,6 +20,7 @@ async function whichCommand(command: string): Promise<string | null> {
 		const proc = Bun.spawn(["which", command], {
 			stdout: "pipe",
 			stderr: "pipe",
+			env: { ...process.env },
 		});
 		const exitCode = await proc.exited;
 		if (exitCode === 0) {
@@ -82,7 +83,7 @@ export async function checkTool(tool: AICliTool): Promise<AICliStatus> {
 		};
 	}
 
-	const version = await getVersion(agent.command, agent.versionArgs);
+	const version = await getVersion(path, agent.versionArgs);
 	return {
 		tool,
 		installed: true,

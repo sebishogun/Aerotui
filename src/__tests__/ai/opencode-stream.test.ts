@@ -14,6 +14,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createAICliProvider } from "../../integrations/ai-cli";
+import { checkOpenCode } from "../../integrations/ai-cli/checker";
 import type {
 	AICliExecuteOptions,
 	AICliStreamCallbacks,
@@ -52,7 +53,7 @@ esac
 
 let restoreEnv: (() => void) | null = null;
 
-function installFakeOpenCode(): void {
+function installFakeOpenCode(): string {
 	const binDir = mkdtempSync(join(tmpdir(), "fake-opencode-"));
 	const bin = join(binDir, "opencode");
 	writeFileSync(bin, FAKE_OPENDOCE_SCRIPT);
@@ -72,6 +73,7 @@ function installFakeOpenCode(): void {
 		rmSync(binDir, { recursive: true, force: true });
 		rmSync(fakeHome, { recursive: true, force: true });
 	};
+	return bin;
 }
 
 afterEach(() => {
@@ -123,6 +125,14 @@ function stream(
 }
 
 describe("opencode provider streaming (fake CLI)", () => {
+	test("detection uses the current PATH instead of Bun's startup environment", async () => {
+		const fakeOpenCode = installFakeOpenCode();
+		const status = await checkOpenCode();
+		expect(status.installed).toBe(true);
+		expect(status.path).toBe(fakeOpenCode);
+		expect(status.version).toBe("9.9.9");
+	});
+
 	test("onComplete content is exactly the streamed tokens — nothing lost", async () => {
 		installFakeOpenCode();
 		const { tokens, result } = await stream("Tell me the answer");
