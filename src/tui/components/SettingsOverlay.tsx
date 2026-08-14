@@ -13,7 +13,9 @@ import {
 	closeSettings,
 	setAlphaRange,
 	setChatShowTimestamps,
+	setChatShowThinking,
 	setClRange,
+	setEditorVimMode,
 	setReSweepRange,
 	setMachSweepRange,
 	setSweepAlpha,
@@ -27,6 +29,11 @@ import {
 	setViscousMode,
 	state,
 } from "../stores/appStore";
+import {
+	cycleSettingOption,
+	toggleSettingOption,
+	type SettingOption,
+} from "../settings-options";
 
 // =============================================================================
 // Constants
@@ -208,8 +215,8 @@ export function SettingsOverlay() {
 		"confidence" | "transition" | "cdp"
 	>("confidence");
 
-	// Chat options selection
-	const [chatOption, setChatOption] = createSignal<"timestamps">("timestamps");
+	// Chat/editor options selection (timestamps, thinking, global vim)
+	const [chatOption, setChatOption] = createSignal<SettingOption>("timestamps");
 
 	// Text input mode state
 	const [isEditing, setIsEditing] = createSignal(false);
@@ -392,7 +399,14 @@ export function SettingsOverlay() {
 	}
 
 	function toggleChatOption() {
-		setChatShowTimestamps(!state.chatShowTimestamps);
+		const next = toggleSettingOption(chatOption(), {
+			timestamps: state.chatShowTimestamps,
+			thinking: state.chatShowThinking,
+			vim: state.editorVimMode,
+		});
+		setChatShowTimestamps(next.timestamps);
+		setChatShowThinking(next.thinking);
+		setEditorVimMode(next.vim);
 	}
 
 	function handleDown(section: SettingSection) {
@@ -427,6 +441,9 @@ export function SettingsOverlay() {
 							? "cdp"
 							: "confidence",
 				);
+				break;
+			case "chat":
+				setChatOption((option) => cycleSettingOption(option, 1));
 				break;
 		}
 	}
@@ -463,6 +480,9 @@ export function SettingsOverlay() {
 							? "confidence"
 							: "cdp",  // Cycle back from confidence to cdp
 				);
+				break;
+			case "chat":
+				setChatOption((option) => cycleSettingOption(option, -1));
 				break;
 		}
 	}
@@ -877,7 +897,7 @@ export function SettingsOverlay() {
 								Chat Settings
 							</text>
 							<text fg="#666666" height={2}>
-								Press Space to toggle
+								Use j/k to select, Space to toggle
 							</text>
 							<box height={2}>
 								<text
@@ -902,14 +922,14 @@ export function SettingsOverlay() {
 							<box height={2}>
 								<text
 									fg={
-										chatOption() === "timestamps"
+										chatOption() === "thinking"
 											? "#ffffff"
 											: state.chatShowThinking
 												? "#00ff00"
 												: "#888888"
 									}
 								>
-									{chatOption() === "timestamps" ? "> " : "  "}[
+									{chatOption() === "thinking" ? "> " : "  "}[
 									{state.chatShowThinking ? "x" : " "}] Show Model
 									Thinking
 								</text>
@@ -918,6 +938,25 @@ export function SettingsOverlay() {
 							<text fg="#666666" height={3}>
 								While an agent works, show its reasoning/status lines dimmed
 								above the reply (headless agents only). :set thinking on|off
+							</text>
+							<box height={2}>
+								<text
+									fg={
+										chatOption() === "vim"
+											? "#ffffff"
+											: state.editorVimMode
+												? "#00ff00"
+												: "#888888"
+									}
+								>
+									{chatOption() === "vim" ? "> " : "  "}[
+									{state.editorVimMode ? "x" : " "}] Vim Editing (global)
+								</text>
+							</box>
+							<box height={1} />
+							<text fg="#666666" height={3}>
+								App-wide Vim editing for the chat composer and note editors —
+								Alt+V or :set vim on|off (NOT chat-only)
 							</text>
 						</box>
 					)}

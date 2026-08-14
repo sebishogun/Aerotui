@@ -144,9 +144,27 @@ export function courseIndexToMarkdown(course: Course): string {
 		"Read it interactively in the app (`bun run dev` → **Shift+L**), where the diagrams and photos render as kitty/sixel graphics, code blocks are copy-to-clipboard, problems reveal on `a`, and you can pin notes with `n`. These pages are generated from the same structured content.",
 		table,
 		"See [bibliography.md](bibliography.md) for the cited sources.",
+		NOTES_WHILE_READING,
 		"_Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._",
 	].join("\n\n").concat("\n");
 }
+
+/** The interactive note-editor workflow, appended to the README index. */
+export const NOTES_WHILE_READING = `## Notes while you read
+
+Press \`n\` anywhere in a lesson to open the shared note editor, anchored to the
+**current section** — and inside a section, to the block or figure under the
+cursor. It is the same editor the Chat composer and the Vault/Design note
+editors use:
+
+- **Multiline** — \`Enter\` inserts a newline; \`Esc\` returns to reading
+- \`Ctrl+S\` or \`:w\` saves and stays open · \`:q\` closes only when clean ·
+  \`:q!\` discards · \`:wq\` saves then closes (a failed save stays open)
+- \`Alt+V\` toggles Vim editing **app-wide** — one persisted preference for
+  Chat and every note editor (\`:set vim on|off\` and the Settings overlay use
+  the same state): motions, counts, text objects, \`u\`/\`Ctrl+R\`/\`.\`
+- \`Ctrl+V\` pastes the system clipboard in insert mode; bracketed terminal
+  paste works too`;
 
 /** Render the shared bibliography page. */
 export function bibliographyToMarkdown(course: Course): string {

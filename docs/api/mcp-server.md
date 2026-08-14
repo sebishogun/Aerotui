@@ -10,7 +10,7 @@
 4. [Tool Catalog](#tool-catalog)
 5. [Resource Providers](#resource-providers)
 6. [Prompt Templates](#prompt-templates)
-7. [OpenCode Integration](#opencode-integration)
+7. [Client Configuration](#client-configuration)
 8. [Async Analysis Patterns](#async-analysis-patterns)
 9. [Security Considerations](#security-considerations)
 
@@ -114,10 +114,11 @@ bun add @modelcontextprotocol/sdk zod
 // src/mcp/server.ts
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { VERSION } from '../version';
 
 const server = new McpServer({
   name: 'aerotui',
-  version: '1.0.0',
+  version: VERSION,
 });
 
 // Register all tools (see Tool Catalog below)
@@ -233,17 +234,43 @@ server.resource(
 
 ---
 
-## OpenCode Integration
+## Client Configuration
 
-### Configuration
+### Explicit setup
+
+AeroTUI does not modify AI client configuration during normal TUI startup or
+when a Chat agent launches. Open command mode in the TUI and run:
+
+```text
+:mcp-setup
+```
+
+The command merges an `aerotui` entry into the supported user-level locations:
+
+- `~/.config/opencode/opencode.json`
+- `~/.claude/mcp.json`
+- `~/.config/mcp/servers.json`
+- `~/.mcp.json`
+- `~/.aerotui/.mcp.json` by default, or the equivalent `AEROTUI_HOME` path
+
+Existing top-level settings and unrelated MCP servers are preserved. Before an
+existing file is replaced, its prior contents are written to a sibling
+`.aerotui.bak` file; the replacement itself uses an atomic rename. Invalid JSON
+is reported and left unchanged. Restart running AI clients after setup so they
+reload their configuration.
+
+### Manual OpenCode configuration
+
+OpenCode uses its own `mcp` schema in `~/.config/opencode/opencode.json`:
 
 ```json
-// ~/.config/opencode/config.json
 {
-  "mcpServers": {
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
     "aerotui": {
-      "command": "aerotui",
-      "args": ["--mcp"]
+      "type": "local",
+      "command": ["bun", "run", "/absolute/path/to/aerotui/src/mcp/server.ts"],
+      "enabled": true
     }
   }
 }
@@ -251,5 +278,7 @@ server.resource(
 
 ### Example Conversation
 
-```
+```text
 User: Analyze NACA 2412 at 5 degrees with Re=1 million
+Agent: [calls analyze_airfoil with airfoil="NACA 2412", alpha=5, Re=1000000]
+```

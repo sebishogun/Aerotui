@@ -50,7 +50,7 @@ const GUIDES: Record<TabId, PanelGuide> = {
 		title: "Design — change the geometry",
 		what: "GDES-style geometry edits (thickness, camber, flap, LE radius, TE gap) plus inverse design.",
 		tool: "XFOIL GDES + MDES/QDES inverse design.",
-		howTo: ["m cycle mod mode · sliders for direct edits", "i inverse mode · f fetch baseline Cp · Enter run"],
+		howTo: ["m cycle mod mode · sliders for direct edits · n NACA", "i inverse mode · f fetch baseline Cp · Enter run", "Shift+V history → Enter detail · n edits the snapshot note"],
 		science:
 			"Inverse design flips the problem: instead of shape → pressure, you draw the pressure you WANT and solve for the shape that makes it — root-finding in shape space with the same panel method run in reverse.",
 		doc: "docs/guides/PANELS_GUIDE.md",
@@ -59,7 +59,7 @@ const GUIDES: Record<TabId, PanelGuide> = {
 		title: "Vault — store & compare results",
 		what: "A local SQLite database of polars you've computed, with notes and history. Engineering is comparison; the vault remembers.",
 		tool: "SQLite-backed polar store.",
-		howTo: [":vsave [notes] save · :cmp + add to comparison", ":vdelete <id> · aerotui vault list (CLI)"],
+		howTo: [":vsave [notes] save · :cmp + add to comparison", ":vdelete <id> · aerotui vault list (CLI)", "n edits the selected polar's note (multiline, :w saves)"],
 		science:
 			"Polars are cheap to recompute but tedious to recompute CORRECTLY (same Re, alpha range, engine). The vault makes 'is the new section better than the old one?' answerable.",
 		doc: "docs/guides/PANELS_GUIDE.md",
@@ -97,7 +97,13 @@ const GUIDES: Record<TabId, PanelGuide> = {
 		title: "Chat — the AI assistant",
 		what: "An LLM wired to the app's tools via MCP. Ask in natural language; it calls the same functions the rest of the app uses.",
 		tool: "Model Context Protocol (MCP) server exposing analyze/generate/etc.",
-		howTo: ["type a request · it runs analyses, compares, generates sections", "/ search the full history · :chatsearch <q> prefills it"],
+		howTo: [
+			"type a request · Enter sends (single-line; pasted line breaks fold to spaces)",
+			"Esc / Ctrl+C / click Stop interrupts a run and keeps partial output",
+			"Ctrl+V pastes the system clipboard in insert mode",
+			"Alt+V toggles Vim app-wide (chat + note editors): motions · operators · u/Ctrl+R/.",
+			"/ search the full history · :chatsearch <q> prefills it",
+		],
 		science:
 			"MCP exposes AeroTUI's capabilities as tools a model can call. The model picks which tool + arguments; the app executes it. Not magic — the same analyze() you'd call, with an LLM choosing the args.",
 		doc: "docs/guides/PANELS_GUIDE.md",

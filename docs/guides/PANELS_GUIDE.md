@@ -123,6 +123,14 @@ a long run of favorable pressure gradient to keep the flow laminar and the drag 
 current pressure distribution as your starting target, drag it to what you want,
 `Enter` runs the inverse solve, watch the RMS error converge.
 
+**Snapshot notes.** `Shift+V` opens **Design History**; `Enter` into the detail
+view, then `n` edits that snapshot's note. `Shift+C` (Compare) edits the note of
+whichever state (A/B) the marker controls the same way. Notes are multiline
+(`Enter` inserts a newline) and share the app-wide editor — `Ctrl+S`/`:w` save
+and stay open, `:q` closes only when clean, `:q!` discards, `:wq` saves then
+closes, and an empty save deletes the note. Note edits rewrite only the
+snapshot's **metadata** and are git-versioned like every design change.
+
 **What's actually happening.** Inverse design is a root-finding problem in shape
 space. You have a target Cp, you have a current shape that produces some Cp, and
 you iterate the geometry to drive the difference to zero — using the same panel
@@ -140,6 +148,11 @@ same α range, same engine. The vault remembers.
 **How to use it.** `:vsave [notes]` to save the current polar, browse and `:cmp +`
 to add polars to the on-plot comparison, `:vdelete <id>` to remove one.
 `aerotui vault list` does the same from the command line.
+
+**Notes.** Select a polar and press `n` (or click `[n] Edit Notes`) — the shared
+multiline note editor opens with the current notes. `Ctrl+S`/`:w` save and stay
+open, `:q` closes only when clean, `:q!` discards, `:wq` saves then closes; an
+empty save clears the note.
 
 **Why it matters.** Engineering is comparison. "Is the new section better than the
 old one?" is the only question that matters, and you can't answer it from memory.
@@ -210,6 +223,15 @@ older ones are zlib-compressed in memory and inflated on demand as you scroll
 the *whole* history, including the compressed tail. `:set timestamps on` adds
 HH:MM to every message and artifact label (default off). See
 [chat-api.md](../api/chat-api.md) for the pipeline.
+
+**One editor everywhere.** The chat composer and every note editor (Learn,
+Vault, Design History detail, Compare) are the same editor. The composer is a
+**single prompt** — Enter sends and pasted line breaks/tabs fold to spaces —
+while note editors are multiline (Enter inserts a newline). `Alt+V` toggles
+Vim app-wide and persists across sessions (also `:set vim on|off` and the
+Settings overlay); `Ctrl+V` pastes the system clipboard in plain/Vim insert
+mode, and bracketed terminal paste works too. `Ctrl+S`/`:w` `:q` `:q!` `:wq`
+manage saving and closing wherever notes are edited.
 
 ---
 

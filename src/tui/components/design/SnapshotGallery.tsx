@@ -36,6 +36,7 @@ import { designTreeLines, filterFamily } from "../../design-tree";
 import { getProtocol } from "../../../visualization/graphics-airfoil-renderer";
 import { renderAirfoilToBuffer } from "../../../visualization/kitty-airfoil-renderer";
 import { KittyPlotImage } from "../../components/KittyPlotImage";
+import { SnapshotNoteEditor } from "./SnapshotNoteEditor";
 import { geometrySummary } from "../../design-compare-core";
 import { renderAirfoilBraille } from "../../tabs/design-helpers";
 import type { AirfoilCoordinates } from "../../../core/types";
@@ -43,6 +44,12 @@ import type { AirfoilCoordinates } from "../../../core/types";
 const CARD_W = 28;
 
 type ViewMode = "carousel" | "tree" | "detail";
+
+/** One-line whitespace-normalized note for single <text> rows — a multiline
+ * note must never be embedded raw (embedded newlines corrupt the layout). */
+function oneLine(note?: string): string {
+	return (note ?? "").replace(/\s+/g, " ").trim();
+}
 
 export function SnapshotGallery() {
 	const [allSnaps, setAllSnaps] = createSignal<DesignSnapshot[]>([]);
@@ -58,6 +65,16 @@ export function SnapshotGallery() {
 	const [confirmDelete, setConfirmDelete] = createSignal(false);
 	const [mode, setMode] = createSignal<ViewMode>("carousel");
 	const [detailFrom, setDetailFrom] = createSignal<Exclude<ViewMode, "detail">>("carousel");
+	// Snapshot note editor (shared with Design Compare) — open only from DETAIL.
+	const [editingNote, setEditingNote] = createSignal(false);
+
+	const openNoteEditor = (): void => {
+		if (editingNote() || !selectedSnap()) return;
+		setEditingNote(true);
+	};
+	const closeNoteEditor = (options?: { discard?: boolean }): void => {
+		setEditingNote(false);
+	};
 
 	// Per-open caches: coordinates, braille previews and measured geometry by id.
 	const coordCache = new Map<string, AirfoilCoordinates | null>();
@@ -118,7 +135,7 @@ export function SnapshotGallery() {
 	const childrenOf = (id: string) => snaps().filter((s) => s.parentId === id);
 
 	const visibleCount = () =>
-		Math.max(1, Math.floor((process.stdout.columns - 8) / (CARD_W + 2)));
+		Math.max(1, Math.floor(((process.stdout.columns ?? 80) - 8) / (CARD_W + 2)));
 	const visible = createMemo(() => snaps().slice(offset(), offset() + visibleCount()));
 
 	const listLen = () => (mode() === "tree" ? treeLines().length : snaps().length);
@@ -140,7 +157,7 @@ export function SnapshotGallery() {
 			setStatusMessage("Snapshot geometry missing — cannot restore");
 			return;
 		}
-		setDesignLineageHead(snap.id);
+		setDesignLineageHead(snap.name, snap.id);
 		requestDesignRestore(airfoil);
 		setStatusMessage(
 			`Working from ${snap.name} — the next save forks under this state`,
@@ -149,6 +166,12 @@ export function SnapshotGallery() {
 	};
 
 	useGuardedKeyboard("design-snapshots", (key) => {
+		// While the note editor is open the shared VimInput owns the keystrokes
+		// (typing, motions, Ctrl+S, the editor-local Ex line). Nothing else is
+		// handled here so no navigation/restore/overlay-close can leak. Escape
+		// ownership: with vim ON every Esc reaches VimInput; with vim OFF the
+		// editor itself discards on Esc.
+		if (editingNote()) return;
 		if (key.name === "escape" || key.name === "q") {
 			if (mode() === "detail") {
 				setMode(detailFrom());
@@ -181,6 +204,10 @@ export function SnapshotGallery() {
 				const snap = selectedSnap();
 				closeDesignSnapshots();
 				openDesignCompare(snap?.id);
+				return;
+			}
+			if (key.name === "n") {
+				openNoteEditor();
 				return;
 			}
 			return;
@@ -294,7 +321,7 @@ export function SnapshotGallery() {
 
 	const hint = () =>
 		mode() === "detail"
-			? "Enter work from this state · c compare · Esc back"
+			? "Enter work from this state · c compare · n edit note · Esc back"
 			: mode() === "tree"
 				? "j/k walk · t carousel · Enter details · r restore · c compare · f family/all · d delete · Esc"
 				: "h/l flip · t tree · Enter details · r restore · c compare · f family/all · d delete · Esc";
@@ -413,11 +440,11 @@ export function SnapshotGallery() {
 													CD {snap.result?.CD.toFixed(4)} · CM {snap.result?.CM.toFixed(3)}
 												</text>
 											</Show>
-											<Show when={snap.note}>
-												<text fg="#8a94a4" truncate>
-													{snap.note}
-												</text>
-											</Show>
+										<Show when={snap.note}>
+											<text fg="#8a94a4" truncate>
+												{oneLine(snap.note)}
+											</text>
+										</Show>
 											<Show when={isSel() && confirmDelete()}>
 												<text fg="#ff6666">d again to delete</text>
 											</Show>
@@ -451,7 +478,7 @@ export function SnapshotGallery() {
 												{line.fork ? "⑂ " : "● "}
 												{snap?.name} · {stamp(snap?.savedAt ?? 0)}
 												{snap?.result ? ` · CL ${snap.result.CL.toFixed(3)}` : ""}
-												{snap?.note ? ` · ${snap.note}` : ""}
+												{snap?.note ? ` · ${oneLine(snap.note)}` : ""}
 												{isSel() && confirmDelete() ? "  [d again deletes]" : ""}
 											</text>
 										);
@@ -481,7 +508,7 @@ export function SnapshotGallery() {
 								<box flexDirection="column" gap={0}>
 									<text fg="#ffffff" attributes={TextAttributes.BOLD}>
 										{snap().name} · {stamp(snap().savedAt)}
-										{snap().note ? ` · ${snap().note}` : ""}
+										{snap().note ? ` · ${oneLine(snap().note)}` : ""}
 									</text>
 									<box height={1} />
 									<SelectedPreview braille={[64, 10]} />
@@ -498,6 +525,27 @@ export function SnapshotGallery() {
 										{childrenOf(snap().id).length === 1 ? "" : "ren"}
 										{childrenOf(snap().id).length > 1 ? " ⑂ fork point" : ""}
 									</text>
+									{/* Note — one row per line so multiline notes stay readable
+									    (a single <text> with embedded newlines corrupts the layout). */}
+									<Show when={snap().note}>
+										<box height={1} />
+										<For each={snap().note!.split("\n")}>
+											{(line) => <text fg="#888888">{line}</text>}
+										</For>
+									</Show>
+									<box height={1} />
+									{/* Note affordance (mouse twin of `n`) — clickable. */}
+									<text
+										fg={editingNote() ? "#e0b000" : "#00aaff"}
+										attributes={editingNote() ? TextAttributes.BOLD : 0}
+										onMouseDown={openNoteEditor}
+									>
+										{editingNote()
+											? "▸ Editing note… (:w save · :q close · :q! discard)"
+											: snap().note
+												? `[n] Edit note — ${oneLine(snap().note)}`
+												: "[n] Add a note"}
+									</text>
 									<box height={1} />
 									<text fg="#00d0ff">
 										Enter — restore this geometry and work from it (your next
@@ -508,6 +556,18 @@ export function SnapshotGallery() {
 						</Show>
 					</Show>
 				</Show>
+				{/* Shared snapshot-note editor (VimInput note profile) — `n` in
+				    DETAIL (or the affordance click). Successful saves immutably
+				    replace the snapshot in allSnaps so detail/list update now. */}
+				<SnapshotNoteEditor
+					open={editingNote()}
+					snapshot={selectedSnap() ?? null}
+					overlayScope="design-snapshots"
+					onSaved={(updated) =>
+						setAllSnaps((list) => list.map((s) => (s.id === updated.id ? updated : s)))
+					}
+					onClose={closeNoteEditor}
+				/>
 			</box>
 		</Show>
 	);

@@ -118,6 +118,9 @@ export function StatusBar(props: StatusBarProps) {
 		if (state.guideOpen) {
 			return [["i", "close"], ["?", "keybindings"]];
 		}
+		if (state.chatStreaming) {
+			return [["Esc", "stop"], ["Ctrl+C", "stop"], ["click", "Stop"]];
+		}
 		// Free-nav: explain how to enter a panel (controls are locked until you do).
 		if (!state.selectedPanel) {
 			// `i` only opens the guide where it isn't already a tab action (git=init,

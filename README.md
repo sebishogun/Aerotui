@@ -184,8 +184,8 @@ platform-aware, so it behaves identically everywhere.
 
 | Platform | Command |
 |----------|---------|
-| Linux / macOS | `curl -fsSL https://bun.sh/install \| bash` |
-| Windows (PowerShell) | `powershell -c "irm bun.sh/install.ps1 \| iex"` |
+| Linux / macOS | Follow the official [Bun installation guide](https://bun.sh/docs/installation) |
+| Windows | Follow the official [Bun installation guide](https://bun.sh/docs/installation) |
 
 ### 2 · Get AeroTUI
 
@@ -196,9 +196,12 @@ bun install
 bun run dev            # or: bun run build && ./aerotui
 ```
 
-On Linux/macOS, `scripts/install.sh` automates the rest (optional engines, the
-**hunk** git viewer, and a final `aerotui doctor`). Windows users grab the
-optional engines below.
+On Linux/macOS, `scripts/install.sh` automates the rest after confirming Bun is
+already installed. System and AUR package managers remain interactive, remote
+bootstrap scripts are not executed, and unavailable XFOIL or Ollama packages
+fall back to official manual-install links rather than unverified archives. The
+OpenVSP helper uses a pinned official binary with checksum verification. Windows
+users install the optional engines below.
 
 ### 2.5 · Git viewer (hunk)
 

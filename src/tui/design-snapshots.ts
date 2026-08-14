@@ -14,6 +14,7 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { atomicWriteFileSync } from "../core/atomic-write";
 import { getDataDir } from "../core/paths";
 import { join } from "node:path";
 import type { AeroResult, Airfoil } from "../core/types";
@@ -165,4 +166,39 @@ export function deleteSnapshot(id: string): boolean {
 	if (!rm.ok && existsSync(join(dir, `${id}.json`))) return false;
 	git(["commit", "-q", "-m", `delete snapshot ${id}`], dir);
 	return true;
+}
+
+/**
+ * Replace a snapshot's note in place, git-versioned. Reads the EXACT sidecar,
+ * validates its identity, preserves every other property (object spread — an
+ * unknown sidecar property written by a future version survives), atomically
+ * rewrites ONLY the .json, then `git add -- <id>.json` and commits with the
+ * exact subject `snapshot note: <name>` — the .dat geometry is never touched
+ * and unrelated dirty/untracked files never enter the commit.
+ *
+ * Returns the updated snapshot, or null when the sidecar is missing/corrupt/
+ * identity-mismatched or the atomic rewrite fails — a filesystem/parse failure
+ * never falsely claims success. Normal git failures stay fail-soft (the file
+ * is already rewritten; the note is still the truth on disk) in line with
+ * saveSnapshot.
+ */
+export function updateSnapshotNote(id: string, note: string): DesignSnapshot | null {
+	const dir = snapshotDir();
+	const jsonPath = join(dir, `${id}.json`);
+	let meta: DesignSnapshot;
+	try {
+		meta = JSON.parse(readFileSync(jsonPath, "utf8")) as DesignSnapshot;
+	} catch {
+		return null;
+	}
+	if (meta.id !== id || !meta.name || typeof meta.savedAt !== "number") return null;
+	const updated: DesignSnapshot = { ...meta, note };
+	try {
+		atomicWriteFileSync(jsonPath, JSON.stringify(updated, null, 2));
+	} catch {
+		return null;
+	}
+	git(["add", "--", `${id}.json`], dir);
+	git(["commit", "-q", "-m", `snapshot note: ${meta.name}`], dir);
+	return updated;
 }

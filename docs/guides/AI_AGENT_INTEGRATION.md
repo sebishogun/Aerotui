@@ -22,7 +22,7 @@ This document covers how to use AeroTUI's MCP (Model Context Protocol) server wi
 
 ## Overview
 
-AeroTUI exposes 31 aerodynamic analysis and OpenVSP modeling tools via MCP. AI agents can:
+AeroTUI exposes 59 aerodynamic analysis and OpenVSP modeling tools via MCP. AI agents can:
 
 - Analyze airfoils (lift, drag, pressure distributions)
 - Generate polars across angle-of-attack ranges
@@ -70,6 +70,12 @@ aerotui --mcp
 aerotui mcp
 ```
 
+Starting AeroTUI or launching a Chat agent does not rewrite client
+configuration. To register the server, open command mode in the TUI and run
+`:mcp-setup`. Existing settings and unrelated servers are merged, prior files
+receive `.aerotui.bak` backups, and malformed JSON is left unchanged. Restart
+the AI client afterward. Manual setup remains available below.
+
 ### Environment Variables
 
 | Variable | Description | Default |
@@ -88,7 +94,7 @@ aerotui mcp
 
 #### Configuration
 
-Add to `~/.config/opencode/config.json`:
+Add to `~/.config/opencode/opencode.json`:
 
 ```json
 {
@@ -216,7 +222,7 @@ For local/smaller models that struggle with many tools, enable lazy router mode:
 AEROTUI_MCP_LAZY=true bun run src/mcp/server.ts
 ```
 
-This exposes only **3 meta-tools** instead of 31:
+This exposes only **3 meta-tools** instead of 59:
 
 ### Meta-Tools
 

@@ -20,7 +20,6 @@ import { checkOpenCode, getInstallCommand } from "../checker";
 import {
 	serializeContextForPrompt,
 	cleanupContextFile,
-	setupSystemWideMCP,
 	stripAnsi,
 } from "../context";
 
@@ -57,6 +56,7 @@ export class OpenCodeProvider implements AICliProvider {
 				error: `OpenCode is not installed. ${status.error}`,
 			};
 		}
+		if (options.signal?.aborted) return { success: false, error: "Command aborted" };
 
 		const args = this.buildArgs(options);
 
@@ -71,13 +71,11 @@ export class OpenCodeProvider implements AICliProvider {
 					CI: "true",
 				},
 			});
-
-			// Esc-during-streaming: the chat aborts the signal, we kill the agent
-			// process, the non-zero exit surfaces via onError and the partial
-			// output is never pushed as a message.
-			options.signal?.addEventListener("abort", () => {
+			const abortProcess = (): void => {
 				proc.kill();
-			}, { once: true });
+			};
+			if (options.signal?.aborted) abortProcess();
+			else options.signal?.addEventListener("abort", abortProcess, { once: true });
 
 			const timeout = options.timeout || 120000;
 			let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -91,6 +89,9 @@ export class OpenCodeProvider implements AICliProvider {
 			const exitPromise = proc.exited.then(async (exitCode) => {
 				const stdout = await new Response(proc.stdout).text();
 				const stderr = await new Response(proc.stderr).text();
+				if (options.signal?.aborted) {
+					return { success: false, error: "Command aborted" } as AICliResponse;
+				}
 
 				if (exitCode !== 0) {
 					return {
@@ -108,6 +109,7 @@ export class OpenCodeProvider implements AICliProvider {
 				// Clear the timer so a fast reply doesn't leave a 120s timeout alive
 				// (event-loop leak + proc.kill() on an already-exited process).
 				clearTimeout(timeoutId);
+				options.signal?.removeEventListener("abort", abortProcess);
 			}
 		} catch (err) {
 			return {
@@ -133,17 +135,6 @@ export class OpenCodeProvider implements AICliProvider {
 			return;
 		}
 
-		// Ensure MCP config is set up system-wide for OpenCode to access AeroTUI tools
-		try {
-			const result = await setupSystemWideMCP();
-			if (result.errors.length > 0) {
-				console.error("MCP setup warnings:", result.errors);
-			}
-		} catch (err) {
-			console.error("MCP setup failed:", err);
-			// Non-fatal - continue without MCP integration
-		}
-
 		const args = this.buildArgs(options);
 
 		try {
@@ -153,11 +144,16 @@ export class OpenCodeProvider implements AICliProvider {
 				stdin: "ignore",
 				stdout: "pipe",
 				stderr: "pipe",
-				env: {
-					...process.env,
-					CI: "true",
-				},
-			});
+					env: {
+						...process.env,
+						CI: "true",
+					},
+				});
+			const abortProcess = (): void => {
+				proc.kill();
+			};
+			if (options.signal?.aborted) abortProcess();
+			else options.signal?.addEventListener("abort", abortProcess, { once: true });
 
 			let fullResponse = "";
 			let currentStage: AICliStage = "thinking";
@@ -191,6 +187,7 @@ export class OpenCodeProvider implements AICliProvider {
 					while (true) {
 						const { done, value } = await reader.read();
 						if (done) break;
+						if (options.signal?.aborted) break;
 
 						const text = stripAnsi(decoder.decode(value, { stream: true }));
 						fullResponse += text;
@@ -220,6 +217,7 @@ export class OpenCodeProvider implements AICliProvider {
 					while (true) {
 						const { done, value } = await reader.read();
 						if (done) break;
+						if (options.signal?.aborted) break;
 						const text = stripAnsi(decoder.decode(value, { stream: true }));
 						detectStage(text);
 						// Thinking lines: forward only COMPLETE lines (chunks ending
@@ -258,7 +256,10 @@ export class OpenCodeProvider implements AICliProvider {
 			try {
 				const exitCode = await Promise.race([processPromise, timeoutPromise]);
 
-				if (exitCode === 0) {
+				if (options.signal?.aborted) {
+					const reason = options.signal.reason;
+					callbacks.onError?.(reason instanceof Error ? reason : new DOMException("Aborted", "AbortError"));
+				} else if (exitCode === 0) {
 					callbacks.onComplete?.({
 						success: true,
 						content: fullResponse,
@@ -273,6 +274,7 @@ export class OpenCodeProvider implements AICliProvider {
 				// Clear the timer so a completed stream doesn't leave a 120s timeout
 				// alive (event-loop leak + proc.kill() on a dead process).
 				clearTimeout(timeoutId);
+				options.signal?.removeEventListener("abort", abortProcess);
 			}
 		} catch (err) {
 			callbacks.onError?.(err instanceof Error ? err : new Error(String(err)));

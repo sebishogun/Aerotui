@@ -12,8 +12,9 @@
 3. [Analysis engines](#analysis-engines)
 4. [Engine routing](#engine-routing)
 5. [Integration patterns](#integration-patterns)
-6. [Technology decisions](#technology-decisions)
-7. [File structure](#file-structure)
+6. [State integrity and cancellation](#state-integrity-and-cancellation)
+7. [Technology decisions](#technology-decisions)
+8. [File structure](#file-structure)
 
 ---
 
@@ -144,6 +145,29 @@ server.registerTool("analyze_airfoil", { description, inputSchema }, async (p) =
 
 Tools are registered at top level so both the legacy and lazy-router modes resolve
 them; a parity test pins `tools-registry.ts` against the router.
+
+---
+
+## State integrity and cancellation
+
+Solver output is valid only for the inputs that produced it. The TUI enforces
+that ownership at the store boundary rather than asking each mounted view to
+clean up stale state:
+
+- Selecting or modifying an airfoil, or changing a solved 2D condition, clears
+  point, polar, Cp, and boundary-layer output. In-flight analyses publish only
+  while their captured airfoil ID and request generation remain current.
+- A CFD result is stored with an immutable snapshot of its airfoil, flow,
+  turbulence, and solver settings. Changing one of those settings clears the
+  result and cancels the active run; `Ctrl+c` cancels CFD before it can quit the
+  application.
+- Replacing a VSP model or geometry increments its revision and clears VSPAERO,
+  FEA mesh, and FEA solve output. Structure edits clear both mesh and solve;
+  material, load, load-distribution, and safety-factor changes retain the mesh
+  but clear the solve.
+- Chat owns one active request controller outside the mounted tab. Interrupting,
+  clearing or replacing a session, or leaving Chat aborts provider and headless
+  agent work; callbacks publish only while that controller is still current.
 
 ---
 

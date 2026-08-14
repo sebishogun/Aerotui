@@ -6,7 +6,6 @@ type BumpType = "patch" | "minor" | "major";
 
 interface Options {
 	bump: BumpType;
-	includeMacOS: boolean;
 	tagOverride?: string;
 	releaseName?: string;
 	releaseNotes?: string;
@@ -44,7 +43,6 @@ function runCommand(command: string[], allowFailure = false): string {
 
 function parseArgs(argv: string[]): Options {
 	let bump: BumpType = "patch";
-	let includeMacOS = true;
 	let tagOverride: string | undefined;
 	let releaseName: string | undefined;
 	let releaseNotes: string | undefined;
@@ -75,11 +73,6 @@ function parseArgs(argv: string[]): Options {
 
 		if (arg === "--patch") {
 			bump = "patch";
-			continue;
-		}
-
-		if (arg === "--no-macos") {
-			includeMacOS = false;
 			continue;
 		}
 
@@ -128,7 +121,6 @@ Options:
   --name "Release title"     Custom GitHub release title
   --notes "Text"             Custom GitHub release notes/description
   --notes-file path.md        Read release notes from file
-  --no-macos                 Do not include macOS builds in dispatched Release workflow
   --dry-run                  Compute and print actions without creating/pushing tag
   --help                     Show this help
 `);
@@ -142,7 +134,7 @@ Options:
 		throw new Error("Use either --notes or --notes-file, not both.");
 	}
 
-	return { bump, includeMacOS, tagOverride, releaseName, releaseNotes, releaseNotesFile, dryRun };
+	return { bump, tagOverride, releaseName, releaseNotes, releaseNotesFile, dryRun };
 }
 
 function normalizeTag(tag: string): string {
@@ -187,13 +179,22 @@ function applyTagTemplate(input: string | undefined, tag: string): string | unde
 	return input.split("{tag}").join(tag);
 }
 
+async function writePackageVersion(version: string): Promise<boolean> {
+	const packagePath = new URL("../package.json", import.meta.url);
+	const packageJson = await Bun.file(packagePath).json() as Record<string, unknown>;
+	if (packageJson.version === version) return false;
+	packageJson.version = version;
+	await Bun.write(packagePath, `${JSON.stringify(packageJson, null, 2)}\n`);
+	return true;
+}
+
 async function main(): Promise<void> {
 	const options = parseArgs(process.argv.slice(2));
 
 	const branch = runCommand(["git", "branch", "--show-current"]);
 	const dirty = runCommand(["git", "status", "--porcelain"]);
 
-	if (dirty) {
+	if (dirty && !options.dryRun) {
 		throw new Error("Working tree is not clean. Commit or stash changes before releasing.");
 	}
 
@@ -201,7 +202,7 @@ async function main(): Promise<void> {
 		console.warn(`[warn] Current branch is '${branch}', not 'main'.`);
 	}
 
-	runCommand(["git", "fetch", "--tags", "origin"]);
+	if (!options.dryRun) runCommand(["git", "fetch", "--tags", "origin"]);
 
 	const tag = options.tagOverride
 		? normalizeTag(options.tagOverride)
@@ -211,13 +212,14 @@ async function main(): Promise<void> {
 			return bumpSemver(latest, options.bump);
 		})();
 
-	const remoteTag = runCommand(["git", "ls-remote", "--tags", "origin", `refs/tags/${tag}`], true);
-	if (remoteTag) {
-		throw new Error(`Tag already exists on origin: ${tag}`);
+	if (!options.dryRun) {
+		const remoteTag = runCommand(["git", "ls-remote", "--tags", "origin", `refs/tags/${tag}`], true);
+		if (remoteTag) throw new Error(`Tag already exists on origin: ${tag}`);
 	}
 
+	const version = tag.slice(1);
 	console.log(`\n[release] next tag: ${tag}`);
-	console.log(`[release] include macOS builds: ${options.includeMacOS ? "yes" : "no"}`);
+	console.log(`[release] package version: ${version}`);
 
 	const releaseName = applyTagTemplate(options.releaseName, tag);
 	let releaseNotes = applyTagTemplate(options.releaseNotes, tag);
@@ -237,38 +239,39 @@ async function main(): Promise<void> {
 
 	if (options.dryRun) {
 		console.log("[dry-run] Would run:");
+		console.log(`  update package.json version to ${version}`);
+		console.log("  git add package.json");
+		console.log(`  git commit -m "chore(release): ${tag}"`);
+		console.log(`  git push origin ${branch}`);
 		console.log(`  git tag -a ${tag} -m \"AeroTUI ${tag}\"`);
 		console.log(`  git push origin ${tag}`);
-		console.log(`  gh workflow run Release --ref ${tag} -f include_macos=${options.includeMacOS ? "true" : "false"}`);
+		let dispatch = `  gh workflow run Release --ref ${tag}`;
 		if (releaseName) {
-			console.log(`  gh workflow run Release --ref ${tag} -f release_name=\"${releaseName}\"`);
+			dispatch += ` -f release_name=\"${releaseName}\"`;
 		}
 		if (releaseNotes) {
-			console.log("  gh workflow run Release --ref <tag> -f release_notes=\"<custom notes>\"");
+			dispatch += " -f release_notes=\"<custom notes>\"";
 		}
+		console.log(dispatch);
 		return;
 	}
 
+	if (await writePackageVersion(version)) {
+		runCommand(["git", "add", "package.json"]);
+		runCommand(["git", "commit", "-m", `chore(release): ${tag}`]);
+		runCommand(["git", "push", "origin", branch]);
+	}
 	runCommand(["git", "tag", "-a", tag, "-m", `AeroTUI ${tag}`]);
 	runCommand(["git", "push", "origin", tag]);
 
 	const ghVersion = runCommand(["gh", "--version"], true);
 	if (!ghVersion) {
 		console.log("\n[release] tag pushed, but GitHub CLI not found.");
-		console.log(`[release] Manually run: gh workflow run Release --ref ${tag} -f include_macos=${options.includeMacOS ? "true" : "false"}`);
+		console.log(`[release] Manually run: gh workflow run Release --ref ${tag}`);
 		return;
 	}
 
-	const workflowArgs = [
-		"gh",
-		"workflow",
-		"run",
-		"Release",
-		"--ref",
-		tag,
-		"-f",
-		`include_macos=${options.includeMacOS ? "true" : "false"}`,
-	];
+	const workflowArgs = ["gh", "workflow", "run", "Release", "--ref", tag];
 
 	if (releaseName) {
 		workflowArgs.push("-f", `release_name=${releaseName}`);

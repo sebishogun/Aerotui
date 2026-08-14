@@ -11,11 +11,13 @@
 import { TextAttributes } from "@opentui/core";
 import { useTerminalDimensions } from "@opentui/solid";
 import {
+	For,
 	Index,
 	Show,
 	createEffect,
 	createMemo,
 	createSignal,
+	onCleanup,
 	onMount,
 } from "solid-js";
 import type { StoredPolar } from "../../core/workspace";
@@ -30,13 +32,16 @@ import {
 	selectAirfoil,
 	setActiveTab,
 	setCurrentPolar,
+	setInputMode,
 	setStatusMessage,
 	isPanelEngaged,
 	state,
 	togglePolarPin,
+	updateVaultPolarNotes,
 } from "../stores/appStore";
 import { isTutorialActive } from "../../tutorials/store";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
+import { VimInput } from "../components/VimInput";
 
 // =============================================================================
 // Types
@@ -55,6 +60,7 @@ function PolarBrowserPanel(props: {
 	view: VaultView;
 	onViewChange: (view: VaultView) => void;
 	onRefresh: () => void;
+	editingNote: boolean;
 }) {
 	// Virtualized list — mirrors AirfoilBrowser.tsx:85-258 so scroll
 	// follows the cursor like in tab 1 / command palette.
@@ -91,6 +97,10 @@ function PolarBrowserPanel(props: {
 	});
 
 	useGuardedKeyboard("base", (key) => {
+
+		// The open note editor owns the keystrokes — never navigate the list
+		// (or switch views) while typing.
+		if (props.editingNote) return;
 
 		// Navigate the list when the browser is FOCUSED (free-nav) — same as the
 		// Airfoils browser. Requiring Enter-to-engage here was the inconsistency
@@ -249,7 +259,17 @@ function PolarBrowserPanel(props: {
 // Polar Detail Panel (Main)
 // =============================================================================
 
-function PolarDetailPanel(props: { polar: StoredPolar | null }) {
+function PolarDetailPanel(props: {
+	polar: StoredPolar | null;
+	editingNote: boolean;
+	noteDraft: string;
+	noteBaseline: string;
+	noteFocused: boolean;
+	onEditNotes: () => void;
+	onNoteDraft: (value: string) => void;
+	onSaveNote: () => unknown;
+	onCloseNoteEditor: (options?: { discard?: boolean }) => void;
+}) {
 	const characteristics = () => props.polar?.characteristics;
 
 	return (
@@ -322,11 +342,52 @@ function PolarDetailPanel(props: { polar: StoredPolar | null }) {
 					</text>
 				</Show>
 
-				{/* Notes */}
+				{/* Notes — one row per line so multiline notes stay readable
+				    (a single <text> with embedded newlines corrupts the layout). */}
 				<Show when={props.polar?.notes}>
 					<box height={1} />
 					<text fg="#666666">Notes:</text>
-					<text fg="#888888">{props.polar?.notes}</text>
+					<For each={props.polar!.notes.split("\n")}>
+						{(line) => <text fg="#888888">{line}</text>}
+					</For>
+				</Show>
+
+				{/* Edit Notes affordance (mouse) — `n` from the engaged actions
+				    panel is the keyboard twin. */}
+				<Show when={props.polar}>
+					<box height={1} />
+					<text
+						fg={props.editingNote ? "#e0b000" : "#00aaff"}
+						attributes={props.editingNote ? TextAttributes.BOLD : 0}
+						onMouseDown={props.onEditNotes}
+					>
+						{props.editingNote
+							? "▸ Editing note… (:w save · :q close · :q! discard)"
+							: "[n] Edit Notes"}
+					</text>
+				</Show>
+
+				{/* Note editor — the shared VimInput (note profile): full Vim
+				    editing (motions, text objects, Ctrl+V paste, local :w/:q/:q!/
+				    :wq), Enter inserts newlines, Ctrl+S/:w save while staying
+				    open, the global editorVimMode flag drives the mode, and
+				    clearing the text then saving clears the note. */}
+				<Show when={props.editingNote}>
+					<box height={1} />
+					<VimInput
+						value={props.noteDraft}
+						onInput={props.onNoteDraft}
+						onSubmit={() => {}}
+						enabled={props.editingNote}
+						focused={props.noteFocused}
+						vimMode={state.editorVimMode}
+						profile="note"
+						placeholder="Type notes for this polar…"
+						maxRows={5}
+						dirty={props.noteDraft !== props.noteBaseline}
+						onSave={props.onSaveNote}
+						onClose={props.onCloseNoteEditor}
+					/>
 				</Show>
 
 				{/* Tags */}
@@ -350,10 +411,16 @@ function VaultActionsPanel(props: {
 	onDelete: () => void;
 	onCompare: () => void;
 	onTogglePin: () => void;
+	onEditNotes: () => void;
+	editingNote: boolean;
 }) {
 	useGuardedKeyboard("base", (key) => {
 
 		if (!isPanelEngaged("results") || state.activeTab !== "vault") return;
+
+		// The open note editor owns the keystrokes — never fire vault actions
+		// while typing in it.
+		if (props.editingNote) return;
 
 		switch (key.name) {
 			case "return":
@@ -370,6 +437,9 @@ function VaultActionsPanel(props: {
 				break;
 			case "p":
 				if (props.polar) props.onTogglePin();
+				break;
+			case "n":
+				if (props.polar) props.onEditNotes();
 				break;
 		}
 	});
@@ -399,6 +469,7 @@ function VaultActionsPanel(props: {
 				<text fg="#666666">
 					[p] Toggle pin {props.polar?.pinned ? "(★)" : ""}
 				</text>
+				<text fg="#00aaff">[n] Edit notes</text>
 				<text fg="#ff6666">[d] Delete</text>
 
 				<box flexGrow={1} />
@@ -442,6 +513,81 @@ export function VaultTab() {
 		if (list.length === 0) return null;
 		return list[selectedIdx()] ?? null;
 	});
+
+	// --- Polar note editor (shared VimInput, note profile) ---
+	// `n` from the engaged actions panel and the details panel's Edit Notes
+	// affordance open it; the global editorVimMode flag drives the mode.
+	const [editingNote, setEditingNote] = createSignal(false);
+	const [noteDraft, setNoteDraft] = createSignal("");
+	// The last SAVED text (loaded at open, refreshed after each successful
+	// save). The editor is clean when the draft equals the baseline — a dirty
+	// note refuses :q, and :q! discards back to the baseline.
+	const [noteBaseline, setNoteBaseline] = createSignal("");
+	const [noteFocused, setNoteFocused] = createSignal(false);
+	let noteFocusTimer: ReturnType<typeof setTimeout> | undefined;
+	// The editor session's save target, captured ONCE at open — every save in
+	// the session writes to that polar even if the selection changes.
+	let noteTargetId: string | null = null;
+
+	// Focus the editor one tick AFTER it opens so the `n` keypress (or the
+	// click) that opened it isn't also delivered to the freshly-focused input.
+	createEffect(() => {
+		if (noteFocusTimer) clearTimeout(noteFocusTimer);
+		if (editingNote()) noteFocusTimer = setTimeout(() => setNoteFocused(true), 0);
+		else setNoteFocused(false);
+	});
+	onCleanup(() => {
+		if (noteFocusTimer) clearTimeout(noteFocusTimer);
+	});
+
+	// While the note editor is open, the shared VimInput owns the keystrokes:
+	// set the GLOBAL input mode so App tab/panel shortcuts (q quit, : command
+	// mode, digits, panel cycling) can't leak. Restored when the editor closes
+	// AND when the tab unmounts (onCleanup) — leaving the tab drops the draft
+	// with no implicit save.
+	createEffect(() => {
+		if (editingNote()) {
+			setInputMode(true);
+			onCleanup(() => setInputMode(false));
+		}
+	});
+
+	// With vim OFF (plain insert editing) Esc cancels the editor without
+	// saving, like Learn; with vim ON every Esc belongs to VimInput.
+	useGuardedKeyboard("base", (key) => {
+		if (state.activeTab !== "vault" || !editingNote()) return;
+		if (!state.editorVimMode && key.name === "escape") closeNoteEditor({ discard: true });
+	});
+
+	const openNoteEditor = (): void => {
+		if (editingNote()) return;
+		const polar = selectedPolar();
+		if (!polar) return;
+		noteTargetId = polar.id;
+		setNoteDraft(polar.notes ?? "");
+		setNoteBaseline(polar.notes ?? "");
+		setEditingNote(true);
+	};
+
+	// Close the editor. A discard (:q!) restores the draft to the baseline so
+	// nothing unsaved lingers; a clean close (:q, :wq) keeps the saved text.
+	const closeNoteEditor = (options?: { discard?: boolean }): void => {
+		if (options?.discard) setNoteDraft(noteBaseline());
+		setEditingNote(false);
+	};
+
+	// Persist the current draft WITHOUT closing (Ctrl+S, :w). The baseline is
+	// refreshed only after the save RESOLVES, from the text that was actually
+	// saved — typing during the async write must not clean the dirty flag for
+	// text that never reached the vault. Failures reject, so the shared save
+	// path publishes "Save failed: …" and :wq stays open.
+	const saveNote = async (): Promise<string> => {
+		if (!noteTargetId) throw new Error("No polar selected");
+		const saved = noteDraft();
+		const message = await updateVaultPolarNotes(noteTargetId, saved);
+		setNoteBaseline(saved);
+		return message;
+	};
 
 	const handleRefresh = () => {
 		refreshStoredPolars();
@@ -509,9 +655,22 @@ export function VaultTab() {
 				view={view()}
 				onViewChange={setView}
 				onRefresh={handleRefresh}
+				editingNote={editingNote()}
 			/>
 		),
-		main: <PolarDetailPanel polar={selectedPolar()} />,
+		main: (
+			<PolarDetailPanel
+				polar={selectedPolar()}
+				editingNote={editingNote()}
+				noteDraft={noteDraft()}
+				noteBaseline={noteBaseline()}
+				noteFocused={noteFocused()}
+				onEditNotes={openNoteEditor}
+				onNoteDraft={setNoteDraft}
+				onSaveNote={saveNote}
+				onCloseNoteEditor={closeNoteEditor}
+			/>
+		),
 		results: (
 			<VaultActionsPanel
 				polar={selectedPolar()}
@@ -520,6 +679,8 @@ export function VaultTab() {
 				onDelete={handleDelete}
 				onCompare={handleCompare}
 				onTogglePin={handleTogglePin}
+				onEditNotes={openNoteEditor}
+				editingNote={editingNote()}
 			/>
 		),
 	};

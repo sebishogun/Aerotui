@@ -14,6 +14,7 @@ import {
 	useTerminalDimensions,
 } from "@opentui/solid";
 import { For, Show, batch, createEffect, createMemo, createSignal, onMount } from "solid-js";
+import { unwrap } from "solid-js/store";
 import {
 	type FoamResult,
 	type OpenFOAMStatus,
@@ -39,10 +40,13 @@ import { computeBounds } from "../../visualization/gpu-renderer";
 import { type SceneLayer, KittySceneImage } from "../components/KittySceneImage";
 import {
 	type LoadedFoamCase,
+	beginCfdRun,
+	cfdRunning as running,
 	loadedFoamCase,
 	// Persisted across tab switches (the tab is recreated on switch).
 	cfdResult as result,
-	setCfdResult as setResult,
+	cfdResultProvenance as resultProvenance,
+	setCfdSolvedResult,
 	cfdAlpha as alpha,
 	setCfdAlpha as setAlpha,
 	cfdIterations as iterations,
@@ -55,6 +59,15 @@ import {
 	setCfdTurbIntensity as setTurbIntensity,
 	cfdPolarPoints as polarPoints,
 	setCfdPolarPoints as setPolarPoints,
+	cfdSchemeOrder as schemeOrder,
+	setCfdSchemeOrder as setSchemeOrder,
+	cfdRelaxU as relaxU,
+	setCfdRelaxU as setRelaxU,
+	cfdRelaxP as relaxP,
+	setCfdRelaxP as setRelaxP,
+	cfdResidualTarget as residual,
+	setCfdResidualTarget as setResidual,
+	finishCfdRun,
 } from "../stores/cfdViewerStore";
 import {
 	addPolarToComparison,
@@ -67,7 +80,7 @@ import {
 	setStatusMessage,
 	state,
 } from "../stores/appStore";
-import type { AeroResult, Polar } from "../../core/types";
+import type { AeroResult, Airfoil, Polar } from "../../core/types";
 import {
 	CFD_PRESETS,
 	type CfdPreset,
@@ -103,8 +116,6 @@ export function CfdTab() {
 	const [detecting, setDetecting] = createSignal(true);
 	// Platform-specific install steps, shown when no OpenFOAM is detected.
 	const installGuide = detectOpenFoamInstallGuide();
-	const [running, setRunning] = createSignal(false);
-
 	// CFD case setup the user can drive (the "what's happening" knobs): freestream
 	// speed (→ Mach), turbulence model, inlet turbulence intensity. j/k selects a
 	// condition in the browser panel, h/l adjusts it.
@@ -115,12 +126,6 @@ export function CfdTab() {
 	const polarPointStep = (n: number) => (n < 20 ? 1 : n < 100 ? 10 : 25);
 	const TURB_MODELS: TurbulenceModel[] = TURBULENCE_MODELS;
 	// Each condition: label, current value, and how h/l adjusts it.
-	// Numerics knobs (kept at the tutorial's values unless changed here).
-	const [schemeOrder, setSchemeOrder] = createSignal<"first" | "second">("first");
-	const [relaxU, setRelaxU] = createSignal(0.7);
-	const [relaxP, setRelaxP] = createSignal(0.3);
-	// residual target for early stop; 0 = keep the case's tight defaults
-	const [residual, setResidual] = createSignal(0);
 	const RESIDUAL_STEPS = [0, 1e-3, 1e-4, 1e-5, 1e-6];
 
 	// Validation presets — canonical cases students can load and verify against
@@ -273,6 +278,8 @@ export function CfdTab() {
 	onMount(runDetect);
 
 	const re = () => state.analysisSettings.Re;
+	const currentAirfoil = (): Airfoil => state.selectedAirfoil ?? createAirfoil("NACA 0012");
+	const snapshotCurrentAirfoil = (): Airfoil => structuredClone(unwrap(currentAirfoil()));
 
 	// The case being viewed: an externally-loaded one (`:foam <path>`) takes
 	// precedence over AeroTUI's own last run, so the viewer works on ANY result.
@@ -412,168 +419,214 @@ export function CfdTab() {
 
 	const run = async () => {
 		if (running()) return;
+		const controller = beginCfdRun();
+		let suspended = false;
 		// Claim the guard BEFORE the async detect — otherwise a second `r` during the
 		// ~2.5s cold probe also passed this check, and both spawned a solve on the same
 		// caseDir (the second setup's rm -rf then deleted the first solve mid-run).
-		setRunning(true);
-		// Detection is async (~2.5s cold). Pressing `r` before it resolves used to
-		// silently re-check and never actually run — reading as "r does nothing".
-		// Await a pending probe here so the FIRST `r` runs once OpenFOAM is known.
-		let s = status();
-		if (s == null) {
-			setStatusMessage("Checking for OpenFOAM…");
-			s = await detectOpenFOAMAsync();
-			setStatus(s);
-		}
-		if (!s?.available) {
-			// Genuinely not installed — re-check (the panel shows the install steps).
-			recheck();
-			setRunning(false); // didn't actually run — release the guard
-			return;
-		}
-		const af = state.selectedAirfoil;
-		const isNaca0012 = !af || af.id === "naca-0012";
-		setStatusMessage("Running OpenFOAM RANS — watch the terminal…");
-		renderer.suspend();
-		process.stdout.write("\x1b[2J\x1b[H");
-		process.stdout.write(
-			`OpenFOAM ${s.version} — ${airfoilName()} steady RANS (kOmegaSST)\n` +
-				`alpha = ${alpha()}deg, Re = ${re().toExponential(2)}, ${iterations()} iterations\n` +
-				`Watch it converge — Ctrl-C to cancel.\n\n`,
-		);
-		runAirfoilCFD({
-			alpha: alpha(),
-			reynolds: re(),
-			iterations: iterations(),
-			freestreamSpeed: speed(),
-			turbulenceModel: turbModel(),
-			turbulenceIntensity: turbIntensity(),
-			turbSchemeOrder: schemeOrder(),
-			relaxU: relaxU(),
-			relaxP: relaxP(),
-			residualTarget: residual() || undefined,
-			airfoil:
-				isNaca0012 || !af?.coordinates
-					? undefined
-					: { name: af.name, coordinates: af.coordinates },
-			onLog: (line) => {
-				if (/^\[|Time = \d|ExecutionTime/.test(line)) process.stdout.write(`${line}\n`);
-			},
-		})
-			.then((r) => {
-				// New case → auto-show the surface pressure at the profile angle. One
-				// batch so the re-extract effect fires once for the final state.
-				batch(() => {
-					setResult(r);
-					setFieldName("p");
-					setFieldMode("surface");
-					setFieldYaw(0.15);
-					setFieldPitch(-1.35);
-					setGlyphMesh(null); // new case → drop the cached overlays
-					setStreamMesh(null);
-				});
-				setStatusMessage(
-					`CFD done — CL=${r.Cl.toFixed(3)} CD=${r.Cd.toFixed(4)} L/D=${(r.Cl / r.Cd).toFixed(1)}`,
-				);
-			})
-			.catch((e) => {
-				setStatusMessage(`CFD failed: ${e instanceof Error ? e.message : e}`);
-			})
-			.finally(() => {
-				setRunning(false);
+		try {
+			// Detection is async (~2.5s cold). Await a pending probe so the first `r`
+			// runs once OpenFOAM is known instead of silently requiring a second press.
+			let s = status();
+			if (s == null) {
+				setStatusMessage("Checking for OpenFOAM…");
+				s = await detectOpenFOAMAsync();
+				setStatus(s);
+			}
+			if (controller.signal.aborted) return;
+			if (!s?.available) {
+				recheck();
+				return;
+			}
+
+			const provenance = {
+				airfoil: snapshotCurrentAirfoil(),
+				alpha: alpha(),
+				Re: re(),
+				speed: speed(),
+				iterations: iterations(),
+				turbulenceModel: turbModel(),
+				turbulenceIntensity: turbIntensity(),
+				turbSchemeOrder: schemeOrder(),
+				relaxU: relaxU(),
+				relaxP: relaxP(),
+				residualTarget: residual(),
+			};
+			const isNaca0012 = provenance.airfoil.id === "naca-0012";
+			setStatusMessage("Running OpenFOAM RANS — watch the terminal…");
+			renderer.suspend();
+			suspended = true;
+			process.stdout.write("\x1b[2J\x1b[H");
+			process.stdout.write(
+				`OpenFOAM ${s.version} — ${provenance.airfoil.name} steady RANS (${provenance.turbulenceModel})\n` +
+					`alpha = ${provenance.alpha}deg, Re = ${provenance.Re.toExponential(2)}, ${provenance.iterations} iterations\n` +
+					`Watch it converge — Ctrl-C to cancel.\n\n`,
+			);
+			const solved = await runAirfoilCFD({
+				alpha: provenance.alpha,
+				reynolds: provenance.Re,
+				iterations: provenance.iterations,
+				freestreamSpeed: provenance.speed,
+				turbulenceModel: provenance.turbulenceModel,
+				turbulenceIntensity: provenance.turbulenceIntensity,
+				turbSchemeOrder: provenance.turbSchemeOrder,
+				relaxU: provenance.relaxU,
+				relaxP: provenance.relaxP,
+				residualTarget: provenance.residualTarget || undefined,
+				airfoil:
+					isNaca0012 || !provenance.airfoil.coordinates
+						? undefined
+						: {
+								name: provenance.airfoil.name,
+								coordinates: provenance.airfoil.coordinates,
+							},
+				onLog: (line) => {
+					if (/^\[|Time = \d|ExecutionTime/.test(line)) process.stdout.write(`${line}\n`);
+				},
+				signal: controller.signal,
+			});
+			if (controller.signal.aborted) return;
+
+			// New case → auto-show the surface pressure at the profile angle. One
+			// batch so the re-extract effect fires once for the final state.
+			batch(() => {
+				setCfdSolvedResult(solved, provenance);
+				setFieldName("p");
+				setFieldMode("surface");
+				setFieldYaw(0.15);
+				setFieldPitch(-1.35);
+				setGlyphMesh(null);
+				setStreamMesh(null);
+			});
+			setStatusMessage(
+				`CFD done — CL=${solved.Cl.toFixed(3)} CD=${solved.Cd.toFixed(4)} L/D=${(solved.Cl / solved.Cd).toFixed(1)}`,
+			);
+		} catch (error) {
+			setStatusMessage(
+				controller.signal.aborted
+					? "CFD run cancelled"
+					: `CFD failed: ${error instanceof Error ? error.message : error}`,
+			);
+		} finally {
+			if (finishCfdRun(controller) && suspended) {
 				renderer.resume();
 				setTimeout(() => renderer.emit("resize", renderer.width, renderer.height), 50);
-			});
+			}
+		}
 	};
 
 	// Alpha-sweep → a Polar that overlays on the XFOIL/NeuralFoil plots. Uses the
 	// Analysis-settings alpha range + Re, so it lines up with the other engines.
 	const runSweep = async () => {
 		if (running()) return;
-		let s = status();
-		if (s == null) {
-			setStatusMessage("Checking for OpenFOAM…");
-			s = await detectOpenFOAMAsync();
-			setStatus(s);
-		}
-		if (!s?.available) {
-			setStatusMessage("OpenFOAM not detected — install it (see openfoam.org)");
-			return;
-		}
-		const cfg = state.analysisSettings;
-		let alphas: number[];
-		if (cfg.alphaSegments.length > 0) {
-			// Piecewise point distribution (Shift+D editor) — density per region.
-			alphas = distributeAlphas(cfg.alphaSegments);
-		} else {
-			// Uniform sweep, capped at the "polar points" budget (each point is a
-			// full RANS solve — the time↔coverage knob).
-			const MAX_POINTS = Math.max(2, polarPoints());
-			const span = cfg.alphaMax - cfg.alphaMin;
-			let step = cfg.alphaStep;
-			if (span > 0 && span / step + 1 > MAX_POINTS) step = span / (MAX_POINTS - 1);
-			alphas = [];
-			for (let a = cfg.alphaMin; a <= cfg.alphaMax + 1e-9; a += step) {
-				alphas.push(Math.round(a * 100) / 100);
+		const controller = beginCfdRun();
+		let suspended = false;
+		try {
+			let s = status();
+			if (s == null) {
+				setStatusMessage("Checking for OpenFOAM…");
+				s = await detectOpenFOAMAsync();
+				setStatus(s);
 			}
-		}
-		const af = state.selectedAirfoil;
-		const airfoil = af ?? createAirfoil("NACA 0012");
-		setRunning(true);
-		renderer.suspend();
-		process.stdout.write("\x1b[2J\x1b[H");
-		process.stdout.write(
-			`OpenFOAM ${s.version} — ${airfoil.name} polar sweep\n` +
-				`alpha ${cfg.alphaMin}..${cfg.alphaMax} step ${cfg.alphaStep} (${alphas.length} points), ` +
-				`Re ${cfg.Re.toExponential(2)}, ${iterations()} iters/pt\n` +
-				`Each point is a full RANS solve — Ctrl-C to cancel.\n\n`,
-		);
-		runAirfoilPolarCFD({
-			alphas,
-			reynolds: cfg.Re,
-			iterations: iterations(),
-			freestreamSpeed: speed(),
-			turbulenceModel: turbModel(),
-			turbulenceIntensity: turbIntensity(),
-			turbSchemeOrder: schemeOrder(),
-			relaxU: relaxU(),
-			relaxP: relaxP(),
-			residualTarget: residual() || undefined,
-			airfoil,
-			onPoint: (done, total, alpha, r) =>
-				process.stdout.write(
-					`[${done}/${total}] alpha=${alpha}deg  CL=${r.Cl.toFixed(3)}  CD=${r.Cd.toFixed(4)}\n`,
-				),
-		})
-			.then((polar) => {
-				if (polar.points.length > 0) {
-					addPolarToComparison(polar);
-					setStatusMessage(
-						`OpenFOAM polar (${polar.points.length} pts) added — see the Analysis tab plots`,
-					);
-				} else {
-					setStatusMessage("Sweep produced no points");
+			if (controller.signal.aborted) return;
+			if (!s?.available) {
+				setStatusMessage("OpenFOAM not detected — install it (see openfoam.org)");
+				return;
+			}
+
+			const cfg = state.analysisSettings;
+			let alphas: number[];
+			if (cfg.alphaSegments.length > 0) {
+				// Piecewise point distribution (Shift+D editor) — density per region.
+				alphas = distributeAlphas(cfg.alphaSegments);
+			} else {
+				// Uniform sweep, capped at the "polar points" budget (each point is a
+				// full RANS solve — the time↔coverage knob).
+				const maxPoints = Math.max(2, polarPoints());
+				const span = cfg.alphaMax - cfg.alphaMin;
+				let step = cfg.alphaStep;
+				if (span > 0 && span / step + 1 > maxPoints) step = span / (maxPoints - 1);
+				alphas = [];
+				for (let value = cfg.alphaMin; value <= cfg.alphaMax + 1e-9; value += step) {
+					alphas.push(Math.round(value * 100) / 100);
 				}
-			})
-			.catch((e) => setStatusMessage(`Sweep failed: ${e instanceof Error ? e.message : e}`))
-			.finally(() => {
-				setRunning(false);
+			}
+			const airfoil = snapshotCurrentAirfoil();
+			const sweep = {
+				Re: cfg.Re,
+				alphaMin: cfg.alphaMin,
+				alphaMax: cfg.alphaMax,
+				alphaStep: cfg.alphaStep,
+				iterations: iterations(),
+				speed: speed(),
+				turbulenceModel: turbModel(),
+				turbulenceIntensity: turbIntensity(),
+				turbSchemeOrder: schemeOrder(),
+				relaxU: relaxU(),
+				relaxP: relaxP(),
+				residualTarget: residual(),
+			};
+			renderer.suspend();
+			suspended = true;
+			process.stdout.write("\x1b[2J\x1b[H");
+			process.stdout.write(
+				`OpenFOAM ${s.version} — ${airfoil.name} polar sweep\n` +
+					`alpha ${sweep.alphaMin}..${sweep.alphaMax} step ${sweep.alphaStep} (${alphas.length} points), ` +
+					`Re ${sweep.Re.toExponential(2)}, ${sweep.iterations} iters/pt\n` +
+					`Each point is a full RANS solve — Ctrl-C to cancel.\n\n`,
+			);
+			const polar = await runAirfoilPolarCFD({
+				alphas,
+				reynolds: sweep.Re,
+				iterations: sweep.iterations,
+				freestreamSpeed: sweep.speed,
+				turbulenceModel: sweep.turbulenceModel,
+				turbulenceIntensity: sweep.turbulenceIntensity,
+				turbSchemeOrder: sweep.turbSchemeOrder,
+				relaxU: sweep.relaxU,
+				relaxP: sweep.relaxP,
+				residualTarget: sweep.residualTarget || undefined,
+				airfoil,
+				onPoint: (done, total, alpha, solved) =>
+					process.stdout.write(
+						`[${done}/${total}] alpha=${alpha}deg  CL=${solved.Cl.toFixed(3)}  CD=${solved.Cd.toFixed(4)}\n`,
+					),
+				signal: controller.signal,
+			});
+			if (controller.signal.aborted) return;
+			if (polar.points.length > 0) {
+				addPolarToComparison(polar);
+				setStatusMessage(
+					`OpenFOAM polar (${polar.points.length} pts) added — see the Analysis tab plots`,
+				);
+			} else {
+				setStatusMessage("Sweep produced no points");
+			}
+		} catch (error) {
+			setStatusMessage(
+				controller.signal.aborted
+					? "CFD sweep cancelled"
+					: `Sweep failed: ${error instanceof Error ? error.message : error}`,
+			);
+		} finally {
+			if (finishCfdRun(controller) && suspended) {
 				renderer.resume();
 				setTimeout(() => renderer.emit("resize", renderer.width, renderer.height), 50);
-			});
+			}
+		}
 	};
 
 	// Save the current CFD run to the vault as a one-point openfoam polar, so a
 	// minutes-long solve can be kept + compared alongside XFOIL/NeuralFoil polars.
 	const saveResult = () => {
 		const r = result();
-		if (!r) {
+		const provenance = resultProvenance();
+		if (!r || !provenance) {
 			setStatusMessage("No CFD result to save — run one first (r).");
 			return;
 		}
-		const af = state.selectedAirfoil ?? createAirfoil("NACA 0012");
 		const point: AeroResult = {
-			alpha: alpha(),
+			alpha: provenance.alpha,
 			CL: r.Cl,
 			CD: r.Cd,
 			CM: r.Cm,
@@ -583,9 +636,9 @@ export function CfdTab() {
 			converged: r.completed,
 		};
 		const polar: Polar = {
-			airfoil: af,
-			Re: re(),
-			Mach: speed() / 343,
+			airfoil: provenance.airfoil,
+			Re: provenance.Re,
+			Mach: provenance.speed / 343,
 			Ncrit: 9,
 			points: [point],
 			source: "openfoam",
@@ -593,7 +646,7 @@ export function CfdTab() {
 		};
 		void saveOpenfoamPolarToVault(
 			polar,
-			`CFD α=${alpha()}° Re=${re().toExponential(1)} CL=${r.Cl.toFixed(3)} CD=${r.Cd.toFixed(4)}`,
+			`CFD α=${provenance.alpha}° Re=${provenance.Re.toExponential(1)} CL=${r.Cl.toFixed(3)} CD=${r.Cd.toFixed(4)}`,
 		);
 	};
 

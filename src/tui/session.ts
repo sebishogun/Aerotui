@@ -29,6 +29,8 @@ export interface TuiSession {
 	analysisSettings?: Partial<AnalysisSettings>;
 	/** Figure styling as last configured (studio edits persist). */
 	figureSettings?: Partial<import("../visualization/figure-settings").FigureSettings>;
+	/** Global editor Vim mode (chat composer + note editors), last configured. */
+	editorVimMode?: boolean;
 }
 
 const TABS: TabId[] = ["airfoils", "analysis", "design", "vault", "vsp", "git", "chat", "cfd"];
@@ -49,6 +51,8 @@ export function parseSession(json: string): TuiSession {
 			out.activeTab = p.activeTab as TabId;
 		if (typeof p.airfoilName === "string" && p.airfoilName.length > 0 && p.airfoilName.length < 120)
 			out.airfoilName = p.airfoilName;
+		// Booleans only — a stringified "true" must not restore into the live flag.
+		if (typeof p.editorVimMode === "boolean") out.editorVimMode = p.editorVimMode;
 		if (p.figureSettings && typeof p.figureSettings === "object")
 			out.figureSettings = p.figureSettings as Partial<
 				import("../visualization/figure-settings").FigureSettings
@@ -96,4 +100,56 @@ export async function loadSession(): Promise<TuiSession> {
 export async function persistSession(s: TuiSession): Promise<void> {
 	await mkdir(getDataDir(), { recursive: true });
 	await atomicWrite(sessionPath(), serializeSession(s));
+}
+
+export interface SessionPersistenceScheduler {
+	schedule(session: TuiSession): void;
+	flush(): Promise<void>;
+}
+
+export function createSessionPersistenceScheduler(
+	persist: (session: TuiSession) => Promise<void> = persistSession,
+	delayMs = 500,
+): SessionPersistenceScheduler {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let latest: TuiSession | null = null;
+	let inFlight = Promise.resolve();
+	let persistError: unknown;
+
+	const enqueueLatest = (): void => {
+		if (!latest) return;
+		const snapshot = latest;
+		latest = null;
+		inFlight = inFlight
+			.then(() => persist(snapshot))
+			.catch((error) => {
+				persistError = error;
+			});
+	};
+
+	return {
+		schedule(session): void {
+			latest = session;
+			if (timer) clearTimeout(timer);
+			timer = setTimeout(() => {
+				timer = undefined;
+				enqueueLatest();
+			}, delayMs);
+		},
+		async flush(): Promise<void> {
+			if (timer) {
+				clearTimeout(timer);
+				timer = undefined;
+			}
+			do {
+				enqueueLatest();
+				await inFlight;
+			} while (latest);
+			if (persistError !== undefined) {
+				const error = persistError;
+				persistError = undefined;
+				throw error;
+			}
+		},
+	};
 }

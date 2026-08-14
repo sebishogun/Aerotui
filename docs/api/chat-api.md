@@ -95,6 +95,36 @@ Clicking a filmstrip thumb: parametric state → VSP tab + Wing/Aircraft Designe
 - `:set timestamps on|off` (store: `chatShowTimestamps`) + a checkbox in the Settings overlay. Default **off** (clean opencode look).
 - Applies to every message meta row (`author · model · time`) and the artifact pair labels.
 
+## Request cancellation
+
+Each turn gets one store-owned `AbortController`, shared by direct providers and
+headless agents. `Esc` in Chat, the first `Ctrl+C`, or the clickable `Stop`
+control interrupts that request. Non-empty partial output is persisted and
+rendered as an `Interrupted` assistant reply; an empty partial produces only a
+status update. Clearing Chat, loading or replacing a session, leaving Chat, and
+shutdown remain lifecycle cancellations that discard incomplete output.
+When no request or CFD run is active, `Ctrl+C` in the engaged Vim composer acts
+like `Esc` and returns insert or visual mode to normal mode instead of quitting.
+
+Provider fetches, SDK streams, placeholder loops, and spawned agent processes all
+receive the signal. Completion and error callbacks check that their controller
+is still active before changing messages, artifacts, or stream state, so a late
+callback cannot publish into a newer session.
+
+## Vim prompt editor
+
+`Alt+V` or the clickable `VIM` chip enables a supported Vim subset in the
+prompt composer. Motions, cursor rendering, selections, and operators share the
+same grapheme-safe terminal-cell layout. Visually wrapped rows are therefore the
+editor's lines for `0`, `$`, `I`, `A`, `V`, `j`/`k`, `dd`, `cc`, and `yy`.
+
+The subset includes word and WORD motions (`w W b B e E ge`), row-local
+character finds (`f F t T ; ,`), count prefixes, `d/c/y` operators and text
+objects, shifted edits (`A I V X P S C D`), put (`p/P`), replace/case (`r/~`),
+undo/redo (`u`/`Ctrl+R`), and dot-repeat. It uses one unnamed register and does
+not claim full Vim emulation. See `docs/reference/keybindings.md` for the command
+matrix.
+
 ## Storage
 
 | Item | At rest | Cap |

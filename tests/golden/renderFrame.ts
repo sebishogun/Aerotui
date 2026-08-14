@@ -288,6 +288,34 @@ async function waitForFrameCondition(
 	);
 }
 
+/**
+ * Chat goldens render assistant replies through OpenTUI's `<markdown>`
+ * renderable, whose content commits ASYNCHRONOUSLY — a post-mount Solid
+ * effect, a few ms to ~100 ms after the first paint. Capturing right after
+ * flush() races that commit: a quiet machine captures the pre-commit frame
+ * (empty bubble), a loaded one captures the painted text — the same golden
+ * flips between machines (and with the load any co-scheduled test file adds).
+ * Wait for the frame to settle (two consecutive identical captures, after a
+ * minimum dwell) so the committed frame is the deterministic post-paint one
+ * everywhere, then flush once more and capture.
+ */
+async function waitForStableFrame(
+	setup: TestRendererSetup,
+	minDwellMs: number,
+	timeoutMs = 5_000,
+): Promise<void> {
+	const deadline = Date.now() + timeoutMs;
+	const stableFrom = Date.now() + minDwellMs;
+	let last = setup.captureCharFrame();
+	while (true) {
+		await new Promise((resolve) => setTimeout(resolve, 25));
+		const current = setup.captureCharFrame();
+		if (current === last && Date.now() >= stableFrom) return;
+		last = current;
+		if (Date.now() >= deadline) return; // give up and capture what we have
+	}
+}
+
 async function captureFrom(
 	setup: TestRendererSetup,
 	cols: number,
@@ -299,6 +327,9 @@ async function captureFrom(
 		await waitForFrameCondition(setup, waitFor, waitForTimeoutMs);
 		await setup.flush();
 	}
+	// Deterministic end state: never capture mid-async-commit (see above).
+	await waitForStableFrame(setup, 150);
+	await setup.flush();
 	const charFrame = setup.captureCharFrame();
 	const spanFrame = setup.captureSpans();
 	const frameRows = charFrame.split("\n");

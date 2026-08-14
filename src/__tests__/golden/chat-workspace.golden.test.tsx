@@ -73,6 +73,27 @@ describe("chat workspace golden frames", () => {
 		});
 	});
 
+	test("interrupted assistant message: partial output marker", async () => {
+		await expectGolden("chat-message-interrupted", () => (
+			<box width="100%" height="100%" flexDirection="column" backgroundColor="#0a0a1a">
+				<MessageBubble
+					message={{
+						role: "assistant",
+						content: "This partial response was preserved.",
+						timestamp: new Date(Date.UTC(2026, 7, 7, 9, 32)),
+						author: "OpenCode",
+						interrupted: true,
+					}}
+				/>
+			</box>
+		), {
+			setup: () => {
+				resetChatStore();
+				setActiveTab("chat");
+			},
+		});
+	});
+
 	test("chat streaming: Thinking… block (llm mode, empty stream)", async () => {
 		await expectGolden("chat-streaming", () => (
 			<MainChatPanel

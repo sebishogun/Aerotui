@@ -37,9 +37,9 @@ import {
 	runQuickAnalysis,
 	selectAirfoil,
 	setActiveTab,
-	setChatSessionId,
 	setChatShowTimestamps,
 	setChatShowThinking,
+	setEditorVimMode,
 	setAlphaRange,
 	setClRange,
 	setDisplayMode,
@@ -88,8 +88,13 @@ import {
 } from "../../data/airfoil-database";
 import { savePolarToVault, deletePolarFromVault } from "../stores/appStore";
 import { scaleThickness, scaleCamber, setThickness, deflectFlap } from "../../core/geometry";
-import type { Airfoil, SweepVar } from "../../core/types";
+import type { Airfoil, AirfoilCoordinates, SweepVar } from "../../core/types";
 import { getChatHistoryDB } from "../../data/chat-history-db";
+import {
+	deleteAllChatSessions,
+	deleteChatSession,
+	loadChatSession,
+} from "../chat-session-actions";
 
 // =============================================================================
 // Types
@@ -104,6 +109,33 @@ interface CommandDef {
 	hasArgs?: boolean;
 	argHint?: string;
 	action: (args: string[], close: () => void, quit: () => void) => void | Promise<void>;
+}
+
+export function parseFiniteNumber(value: string | undefined): number | null {
+	if (value === undefined || value.trim() === "") return null;
+	const parsed = Number(value.trim());
+	return Number.isFinite(parsed) ? parsed : null;
+}
+
+let commandGeometryRevision = 0;
+
+function applyCommandGeometry(
+	airfoil: Airfoil,
+	coordinates: AirfoilCoordinates,
+	operation: string,
+): Airfoil {
+	commandGeometryRevision += 1;
+	const modified: Airfoil = {
+		...airfoil,
+		id: `${airfoil.id}-${operation}-${commandGeometryRevision}`,
+		name: `${airfoil.name} (${operation})`,
+		source: "custom",
+		coordinates,
+		kulfan: undefined,
+		metadata: undefined,
+	};
+	selectAirfoil(modified);
+	return modified;
 }
 
 // =============================================================================
@@ -287,8 +319,8 @@ const COMMANDS: CommandDef[] = [
 				close();
 				return;
 			}
-			const alpha = args[0] ? Number.parseFloat(args[0]) : 5;
-			if (Number.isNaN(alpha)) {
+			const alpha = args[0] === undefined ? 5 : parseFiniteNumber(args[0]);
+			if (alpha === null) {
 				setStatusMessage("Invalid alpha value");
 				close();
 				return;
@@ -356,7 +388,7 @@ const COMMANDS: CommandDef[] = [
 		usage: ":set <param> <value>",
 		category: "settings",
 		hasArgs: true,
-		argHint: "re|mach|ncrit|xtr|vacc|wake|engine|alpha|cl|sweep|rerange|machrange|sweepalpha|preset|timestamps|thinking",
+		argHint: "re|mach|ncrit|xtr|vacc|wake|engine|alpha|cl|sweep|rerange|machrange|sweepalpha|preset|timestamps|thinking|vim",
 		action: (args, close) => {
 			if (args.length < 2) {
 				setStatusMessage("Usage: :set <param> <value>");
@@ -368,11 +400,10 @@ const COMMANDS: CommandDef[] = [
 			switch (param) {
 				case "re":
 				case "reynolds": {
-					// Number() (not parseFloat) rejects partial "1e6xyz"; isFinite rejects
-					// "Infinity" — parseFloat accepted both, and Re=Infinity broke every
-					// later polar run.
-					const re = Number(value.trim());
-					if (!Number.isFinite(re) || re <= 0) {
+					// Require the entire token to be a finite number; partial values and
+					// Infinity would poison every later polar run.
+					const re = parseFiniteNumber(value);
+					if (re === null || re <= 0) {
 						setStatusMessage("Invalid Re (must be positive number)");
 						return;
 					}
@@ -383,8 +414,8 @@ const COMMANDS: CommandDef[] = [
 				}
 				case "mach":
 				case "m": {
-					const mach = Number.parseFloat(value);
-					if (Number.isNaN(mach) || mach < 0 || mach > 1) {
+					const mach = parseFiniteNumber(value);
+					if (mach === null || mach < 0 || mach > 1) {
 						setStatusMessage("Invalid Mach (0-1)");
 						return;
 					}
@@ -395,8 +426,8 @@ const COMMANDS: CommandDef[] = [
 				}
 				case "ncrit":
 				case "n": {
-					const ncrit = Number.parseFloat(value);
-					if (Number.isNaN(ncrit) || ncrit < 1 || ncrit > 14) {
+					const ncrit = parseFiniteNumber(value);
+					if (ncrit === null || ncrit < 1 || ncrit > 14) {
 						setStatusMessage("Invalid Ncrit (1-14)");
 						return;
 					}
@@ -413,11 +444,11 @@ const COMMANDS: CommandDef[] = [
 						close();
 						break;
 					}
-					const xtrTop = Number.parseFloat(value);
-					const xtrBot = Number.parseFloat(args[2] ?? "1");
+					const xtrTop = parseFiniteNumber(value);
+					const xtrBot = parseFiniteNumber(args[2] ?? "1");
 					if (
-						Number.isNaN(xtrTop) || xtrTop < 0 || xtrTop > 1 ||
-						Number.isNaN(xtrBot) || xtrBot < 0 || xtrBot > 1
+						xtrTop === null || xtrTop < 0 || xtrTop > 1 ||
+						xtrBot === null || xtrBot < 0 || xtrBot > 1
 					) {
 						setStatusMessage("Usage: :set xtr <top 0-1> [bot 0-1]  (1=free, or 'free')");
 						return;
@@ -428,8 +459,8 @@ const COMMANDS: CommandDef[] = [
 					break;
 				}
 				case "vacc": {
-					const v = Number.parseFloat(value);
-					if (Number.isNaN(v) || v <= 0 || v > 1) {
+					const v = parseFiniteNumber(value);
+					if (v === null || v <= 0 || v > 1) {
 						setStatusMessage("Usage: :set vacc <0.0001-1>  (XFOIL default 0.01)");
 						return;
 					}
@@ -440,8 +471,8 @@ const COMMANDS: CommandDef[] = [
 				}
 				case "wake":
 				case "wakelength": {
-					const w = Number.parseFloat(value);
-					if (Number.isNaN(w) || w < 0.5 || w > 20) {
+					const w = parseFiniteNumber(value);
+					if (w === null || w < 0.5 || w > 20) {
 						setStatusMessage("Usage: :set wake <0.5-20>  (wake length/chord, default 1.0)");
 						return;
 					}
@@ -529,18 +560,35 @@ const COMMANDS: CommandDef[] = [
 					close();
 					break;
 				}
+				case "vim": {
+					// The GLOBAL editor vim mode (chat composer + note editors) —
+					// same shared flag as Alt+V and the settings overlay.
+					const v = value.toLowerCase();
+					const on = ["true", "1", "on", "yes"];
+					const off = ["false", "0", "off", "no"];
+					if (![...on, ...off].includes(v)) {
+						setStatusMessage(`Invalid vim value '${value}' (use on/off)`);
+						close();
+						break;
+					}
+					const enabled = on.includes(v);
+					setEditorVimMode(enabled);
+					setStatusMessage(`Vim mode ${enabled ? "ON" : "OFF"}`);
+					close();
+					break;
+				}
 				case "alpha":
 				case "a": {
-					const alphaMin = Number.parseFloat(value);
-					const alphaMax = Number.parseFloat(args[2] || "15");
-					const alphaStep = Number.parseFloat(args[3] || "1");
-					if (Number.isNaN(alphaMin) || Number.isNaN(alphaMax)) {
+					const alphaMin = parseFiniteNumber(value);
+					const alphaMax = parseFiniteNumber(args[2] || "15");
+					const alphaStep = parseFiniteNumber(args[3] || "1");
+					if (alphaMin === null || alphaMax === null) {
 						setStatusMessage("Usage: :set alpha <min> <max> [step]");
 						return;
 					}
 					// Guard step: a NaN (e.g. ":set alpha -5 15 abc") or ≤0 step
 					// would persist into settings and poison every polar sweep count.
-					if (!(alphaStep > 0)) {
+					if (alphaStep === null || alphaStep <= 0) {
 						setStatusMessage("Invalid alpha step (must be a positive number)");
 						return;
 					}
@@ -550,14 +598,14 @@ const COMMANDS: CommandDef[] = [
 					break;
 				}
 				case "cl": {
-					const clMin = Number.parseFloat(value);
-					const clMax = Number.parseFloat(args[2] || "1.5");
-					const clStep = Number.parseFloat(args[3] || "0.1");
-					if (Number.isNaN(clMin) || Number.isNaN(clMax)) {
+					const clMin = parseFiniteNumber(value);
+					const clMax = parseFiniteNumber(args[2] || "1.5");
+					const clStep = parseFiniteNumber(args[3] || "0.1");
+					if (clMin === null || clMax === null) {
 						setStatusMessage("Usage: :set cl <min> <max> [step]");
 						return;
 					}
-					if (!(clStep > 0)) {
+					if (clStep === null || clStep <= 0) {
 						setStatusMessage("Invalid CL step (must be a positive number)");
 						return;
 					}
@@ -593,12 +641,12 @@ const COMMANDS: CommandDef[] = [
 				}
 				case "rerange":
 				case "resweep": {
-					const min = Number.parseFloat(value);
-					const max = Number.parseFloat(args[2] ?? "");
-					const pts = args[3] ? Number.parseFloat(args[3]) : undefined;
+					const min = parseFiniteNumber(value);
+					const max = parseFiniteNumber(args[2]);
+					const pts = args[3] === undefined ? undefined : parseFiniteNumber(args[3]);
 					if (
-						Number.isNaN(min) || Number.isNaN(max) || min <= 0 || max <= 0 ||
-						(pts !== undefined && (!Number.isFinite(pts) || pts < 2))
+						min === null || max === null || min <= 0 || max <= 0 ||
+						(pts !== undefined && (pts === null || pts < 2))
 					) {
 						setStatusMessage("Usage: :set rerange <min> <max> [points]  (e.g. 2e5 3e6 6)");
 						return;
@@ -613,12 +661,12 @@ const COMMANDS: CommandDef[] = [
 				}
 				case "machrange":
 				case "machsweep": {
-					const min = Number.parseFloat(value);
-					const max = Number.parseFloat(args[2] ?? "");
-					const step = args[3] ? Number.parseFloat(args[3]) : undefined;
+					const min = parseFiniteNumber(value);
+					const max = parseFiniteNumber(args[2]);
+					const step = args[3] === undefined ? undefined : parseFiniteNumber(args[3]);
 					if (
-						Number.isNaN(min) || Number.isNaN(max) || min < 0 || max > 0.95 ||
-						(step !== undefined && !(step > 0))
+						min === null || max === null || min < 0 || max > 0.95 ||
+						(step !== undefined && (step === null || step <= 0))
 					) {
 						setStatusMessage("Usage: :set machrange <min> <max> [step]  (0-0.95)");
 						return;
@@ -633,8 +681,8 @@ const COMMANDS: CommandDef[] = [
 				}
 				case "sweepalpha":
 				case "swa": {
-					const a = Number.parseFloat(value);
-					if (Number.isNaN(a) || a < -20 || a > 25) {
+					const a = parseFiniteNumber(value);
+					if (a === null || a < -20 || a > 25) {
 						setStatusMessage("Usage: :set sweepalpha <deg>  (-20 to 25)");
 						return;
 					}
@@ -885,7 +933,11 @@ const COMMANDS: CommandDef[] = [
 				close();
 
 				// Handle optional alpha parameter for cp/bl commands
-				const alphaArg = args[1] ? Number.parseFloat(args[1]) : null;
+				const alphaArg = args[1] === undefined ? null : parseFiniteNumber(args[1]);
+				if (args[1] !== undefined && alphaArg === null) {
+					setStatusMessage("Invalid alpha value");
+					return;
+				}
 				if (alphaArg !== null && (subCmd === "cp" || subCmd === "bl" || subCmd in plotTypeMap)) {
 					setStatusMessage(`Switching to alpha=${alphaArg}...`);
 					await activeGfx.changeAlpha(alphaArg);
@@ -940,7 +992,14 @@ const COMMANDS: CommandDef[] = [
 						close();
 						return;
 					}
-					const cpAlpha = args[1] ? Number.parseFloat(args[1]) : (state.currentResult?.alpha ?? 5);
+					const cpAlpha =
+						args[1] === undefined
+							? (state.currentResult?.alpha ?? 5)
+							: parseFiniteNumber(args[1]);
+					if (cpAlpha === null) {
+						setStatusMessage("Invalid alpha value");
+						return;
+					}
 					close();
 					setStatusMessage(`Opening XFOIL Cp plot (alpha=${cpAlpha})...`);
 					try {
@@ -1111,6 +1170,32 @@ const COMMANDS: CommandDef[] = [
 		},
 	},
 	{
+		name: "mcp-setup",
+		aliases: [],
+		description: "Explicitly register AeroTUI's MCP server with supported AI agents",
+		usage: ":mcp-setup",
+		category: "app",
+		action: async (_, close) => {
+			close();
+			setStatusMessage("Configuring AeroTUI MCP integrations...");
+			try {
+				const { setupSystemWideMCP } = await import("../../integrations/ai-cli/context");
+				const result = await setupSystemWideMCP();
+				if (result.errors.length > 0) {
+					setStatusMessage(
+						`MCP setup wrote ${result.locations.length} location(s); ${result.errors.length} failed: ${result.errors.join("; ")}`,
+					);
+				} else {
+					setStatusMessage(
+						`MCP setup complete in ${result.locations.length} location(s). Restart running AI agents to reload config.`,
+					);
+				}
+			} catch (error) {
+				setStatusMessage(`MCP setup failed: ${error instanceof Error ? error.message : String(error)}`);
+			}
+		},
+	},
+	{
 		name: "learn",
 		aliases: ["theory", "manual", "docs", "curriculum"],
 		description: "Open the Learn reader — aerospace theory + tool manuals (also Shift+L)",
@@ -1126,7 +1211,7 @@ const COMMANDS: CommandDef[] = [
 	},
 	{
 		name: "learnmodules",
-		aliases: ["lmodules", "curriculum"],
+		aliases: ["lmodules"],
 		description: "List the Learn course modules (ids for :learn <id>)",
 		usage: ":learnmodules",
 		category: "app",
@@ -1210,8 +1295,8 @@ const COMMANDS: CommandDef[] = [
 				setStatusMessage("Usage: :tfac <factor> (e.g., :tfac 1.2)");
 				return;
 			}
-			const factor = Number.parseFloat(args[0]);
-			if (Number.isNaN(factor) || factor <= 0 || factor > 3) {
+			const factor = parseFiniteNumber(args[0]);
+			if (factor === null || factor <= 0 || factor > 3) {
 				setStatusMessage("Factor must be 0.1-3.0");
 				return;
 			}
@@ -1223,7 +1308,8 @@ const COMMANDS: CommandDef[] = [
 			}
 			try {
 				const modified = scaleThickness(airfoil.coordinates, factor);
-				setStatusMessage(`Thickness scaled by ${factor}x (${modified.x.length} pts) - go to Design tab to apply`);
+				applyCommandGeometry(airfoil, modified, `tfac-${factor}`);
+				setStatusMessage(`Applied thickness scale ${factor}x (${modified.x.length} pts)`);
 				close();
 			} catch (err) {
 				setStatusMessage(`Error: ${err instanceof Error ? err.message : "Unknown"}`);
@@ -1244,8 +1330,8 @@ const COMMANDS: CommandDef[] = [
 				setStatusMessage("Usage: :cfac <factor> (e.g., :cfac 1.5)");
 				return;
 			}
-			const factor = Number.parseFloat(args[0]);
-			if (Number.isNaN(factor) || factor < 0 || factor > 3) {
+			const factor = parseFiniteNumber(args[0]);
+			if (factor === null || factor < 0 || factor > 3) {
 				setStatusMessage("Factor must be 0.0-3.0");
 				return;
 			}
@@ -1257,7 +1343,8 @@ const COMMANDS: CommandDef[] = [
 			}
 			try {
 				const modified = scaleCamber(airfoil.coordinates, factor);
-				setStatusMessage(`Camber scaled by ${factor}x (${modified.x.length} pts) - go to Design tab to apply`);
+				applyCommandGeometry(airfoil, modified, `cfac-${factor}`);
+				setStatusMessage(`Applied camber scale ${factor}x (${modified.x.length} pts)`);
 				close();
 			} catch (err) {
 				setStatusMessage(`Error: ${err instanceof Error ? err.message : "Unknown"}`);
@@ -1278,8 +1365,8 @@ const COMMANDS: CommandDef[] = [
 				setStatusMessage("Usage: :tset <percent> (e.g., :tset 12)");
 				return;
 			}
-			const percent = Number.parseFloat(args[0]);
-			if (Number.isNaN(percent) || percent < 1 || percent > 30) {
+			const percent = parseFiniteNumber(args[0]);
+			if (percent === null || percent < 1 || percent > 30) {
 				setStatusMessage("Thickness must be 1-30%");
 				return;
 			}
@@ -1291,7 +1378,8 @@ const COMMANDS: CommandDef[] = [
 			}
 			try {
 				const modified = setThickness(airfoil.coordinates, percent / 100);
-				setStatusMessage(`Thickness set to ${percent}% (${modified.x.length} pts) - go to Design tab to apply`);
+				applyCommandGeometry(airfoil, modified, `tset-${percent}`);
+				setStatusMessage(`Applied thickness ${percent}% (${modified.x.length} pts)`);
 				close();
 			} catch (err) {
 				setStatusMessage(`Error: ${err instanceof Error ? err.message : "Unknown"}`);
@@ -1312,13 +1400,13 @@ const COMMANDS: CommandDef[] = [
 				setStatusMessage("Usage: :flap <angle> [hinge] (e.g., :flap 10 0.75)");
 				return;
 			}
-			const angle = Number.parseFloat(args[0]);
-			const hingeX = args[1] ? Number.parseFloat(args[1]) : 0.75;
-			if (Number.isNaN(angle) || angle < -30 || angle > 30) {
+			const angle = parseFiniteNumber(args[0]);
+			const hingeX = args[1] === undefined ? 0.75 : parseFiniteNumber(args[1]);
+			if (angle === null || angle < -30 || angle > 30) {
 				setStatusMessage("Angle must be -30 to 30 degrees");
 				return;
 			}
-			if (Number.isNaN(hingeX) || hingeX < 0.5 || hingeX > 0.99) {
+			if (hingeX === null || hingeX < 0.5 || hingeX > 0.99) {
 				setStatusMessage("Hinge must be 0.5-0.99 chord");
 				return;
 			}
@@ -1331,7 +1419,8 @@ const COMMANDS: CommandDef[] = [
 			try {
 				// hingeY defaults to 0 (on chord line)
 				const modified = deflectFlap(airfoil.coordinates, hingeX, 0, angle);
-				setStatusMessage(`Flap ${angle}° at ${(hingeX * 100).toFixed(0)}% chord (${modified.x.length} pts) - go to Design tab to apply`);
+				applyCommandGeometry(airfoil, modified, `flap-${angle}`);
+				setStatusMessage(`Applied flap ${angle}° at ${(hingeX * 100).toFixed(0)}% chord (${modified.x.length} pts)`);
 				close();
 			} catch (err) {
 				setStatusMessage(`Error: ${err instanceof Error ? err.message : "Unknown"}`);
@@ -1348,14 +1437,19 @@ const COMMANDS: CommandDef[] = [
 		hasArgs: true,
 		argHint: "hinge x/c (0.5-0.99, default 0.75) [alpha]",
 		action: async (args, close) => {
-			const hinge = args[0] ? Number.parseFloat(args[0]) : 0.75;
-			if (Number.isNaN(hinge) || hinge < 0.5 || hinge > 0.99) {
+			const hinge = args[0] === undefined ? 0.75 : parseFiniteNumber(args[0]);
+			if (hinge === null || hinge < 0.5 || hinge > 0.99) {
 				setStatusMessage("Hinge must be 0.5-0.99 chord");
 				return;
 			}
-			const alpha = args[1]
-				? Number.parseFloat(args[1])
-				: (state.currentResult?.alpha ?? 5);
+			const alpha =
+				args[1] === undefined
+					? (state.currentResult?.alpha ?? 5)
+					: parseFiniteNumber(args[1]);
+			if (alpha === null) {
+				setStatusMessage("Invalid alpha value");
+				return;
+			}
 			setHingeX(hinge);
 			close();
 			// Real viscous Ch via XFOIL (FNEW/FMOM); falls back to the Cp estimate.
@@ -1412,9 +1506,9 @@ const COMMANDS: CommandDef[] = [
 			close();
 			setStatusMessage(`Loading VSP model: ${args[0]}...`);
 			try {
-				const { VSPService } = await import("../../integrations/openvsp/service");
-				const vsp = new VSPService();
-				await vsp.loadModel(args[0]);
+				const { loadVspModelIntoStore } = await import("../stores/vspStore");
+				await loadVspModelIntoStore(args[0]);
+				setActiveTab("vsp");
 				setStatusMessage(`Loaded VSP model: ${args[0]}`);
 			} catch (err) {
 				setStatusMessage(`Error loading VSP model: ${err instanceof Error ? err.message : "Unknown"}`);
@@ -1508,7 +1602,11 @@ const COMMANDS: CommandDef[] = [
 				close();
 				return;
 			}
-			const alpha = args[0] ? Number.parseFloat(args[0]) : 5;
+			const alpha = args[0] === undefined ? 5 : parseFiniteNumber(args[0]);
+			if (alpha === null) {
+				setStatusMessage("Invalid alpha value");
+				return;
+			}
 			close();
 			setStatusMessage(`Analyzing BL at α=${alpha}°...`);
 			try {
@@ -1535,7 +1633,11 @@ const COMMANDS: CommandDef[] = [
 				close();
 				return;
 			}
-			const alpha = args[0] ? Number.parseFloat(args[0]) : 5;
+			const alpha = args[0] === undefined ? 5 : parseFiniteNumber(args[0]);
+			if (alpha === null) {
+				setStatusMessage("Invalid alpha value");
+				return;
+			}
 			close();
 			setStatusMessage(`Computing CPmin / Mcrit at α=${alpha}°...`);
 			try {
@@ -1589,20 +1691,15 @@ const COMMANDS: CommandDef[] = [
 				setStatusMessage("Usage: :loadchat <session-id>");
 				return;
 			}
-			const sessionId = Number(args[0].trim());
-			if (!Number.isInteger(sessionId) || sessionId <= 0) {
+			const sessionId = parseFiniteNumber(args[0]);
+			if (sessionId === null || !Number.isInteger(sessionId) || sessionId <= 0) {
 				setStatusMessage("Session ID must be a positive integer");
 				return;
 			}
 			close();
 			try {
-				const chatDB = getChatHistoryDB();
-				const session = chatDB.getSession(sessionId);
+				const session = loadChatSession(sessionId);
 				if (session) {
-					// Actually LOAD it — make it the active session (DB + store) so the Chat
-					// tab shows it. Was: just switched tabs without loading anything.
-					chatDB.setCurrentSessionId(sessionId);
-					setChatSessionId(sessionId);
 					setActiveTab("chat");
 					setStatusMessage(`Loaded session: ${session.name}`);
 				} else {
@@ -1626,23 +1723,17 @@ const COMMANDS: CommandDef[] = [
 				setStatusMessage("Usage: :deletechat <session-id>");
 				return;
 			}
-			const sessionId = Number(args[0].trim());
-			if (!Number.isInteger(sessionId) || sessionId <= 0) {
+			const sessionId = parseFiniteNumber(args[0]);
+			if (sessionId === null || !Number.isInteger(sessionId) || sessionId <= 0) {
 				setStatusMessage("Session ID must be a positive integer");
 				return;
 			}
 			close();
 			try {
-				const chatDB = getChatHistoryDB();
-				const wasCurrent = chatDB.getCurrentSessionId() === sessionId;
-				const success = chatDB.deleteSession(sessionId);
-				if (success) {
-					// Deleting the ACTIVE session left currentSessionId dangling — the next
-					// message threw an FK error and wedged the chat on "Waiting…". Start a
-					// fresh session so sending stays possible.
-					if (wasCurrent) chatDB.startNewSession();
+				const result = deleteChatSession(sessionId);
+				if (result.deleted) {
 					setStatusMessage(
-						`Deleted session: ${sessionId}${wasCurrent ? " (started a new one)" : ""}`,
+						`Deleted session: ${sessionId}${result.newSessionId ? " (started a new one)" : ""}`,
 					);
 				} else {
 					setStatusMessage(`Session not found: ${sessionId}`);
@@ -1661,12 +1752,8 @@ const COMMANDS: CommandDef[] = [
 		action: (_, close) => {
 			close();
 			try {
-				const chatDB = getChatHistoryDB();
-				const count = chatDB.deleteAllSessions();
-				// All sessions gone → currentSessionId dangles; start a fresh one so the
-				// next message doesn't FK-error and wedge the chat.
-				chatDB.startNewSession();
-				setStatusMessage(`Deleted ${count} chat sessions`);
+				const result = deleteAllChatSessions();
+				setStatusMessage(`Deleted ${result.deleted} chat sessions`);
 			} catch (err) {
 				setStatusMessage(`Clear error: ${err instanceof Error ? err.message : "Unknown"}`);
 			}
@@ -1710,6 +1797,24 @@ const COMMANDS: CommandDef[] = [
 		},
 	},
 ];
+
+export function assertUniqueCommandKeys(
+	commands: ReadonlyArray<Pick<CommandDef, "name" | "aliases">> = COMMANDS,
+): void {
+	const owners = new Map<string, string>();
+	for (const command of commands) {
+		for (const key of [command.name, ...command.aliases]) {
+			const normalized = key.trim().toLowerCase();
+			const owner = owners.get(normalized);
+			if (owner) {
+				throw new Error(`Duplicate command key '${key}' on '${owner}' and '${command.name}'`);
+			}
+			owners.set(normalized, command.name);
+		}
+	}
+}
+
+assertUniqueCommandKeys();
 
 // Category labels for display
 const CATEGORY_LABELS: Record<string, string> = {
@@ -2401,12 +2506,8 @@ export function CommandMode(props: CommandModeProps) {
 	
 	// Keyboard handler - MUST consume all keys to prevent leaking to other views
 	useKeyboard((key) => {
-		// Command-mode-local shortcuts
-		if (key.ctrl && key.name === "v") {
-			cycleDisplayMode();
-			return;
-		}
-
+		// Command-mode-local shortcuts. NOTE: Ctrl+V is deliberately NOT bound
+		// here — Task 4 binds it to paste inside the shared editors.
 		if (key.ctrl && (key.name === "j" || key.name === "down")) {
 			const entries = getAirfoilEntriesSafe();
 			if (entries.length === 0) {
@@ -2573,7 +2674,7 @@ export function CommandMode(props: CommandModeProps) {
 				justifyContent="space-between"
 			>
 				<text fg="#ffffff" attributes={TextAttributes.BOLD}>Command Mode</text>
-				<text fg="#e0e0ff">↑/↓:navigate  Ctrl+J/K:airfoil  Ctrl+V:display  Tab:complete  Enter:run  Esc:close</text>
+				<text fg="#e0e0ff">↑/↓:navigate  Ctrl+J/K:airfoil  Tab:complete  Enter:run  Esc:close</text>
 			</box>
 			
 			{/* Input line */}

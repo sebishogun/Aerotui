@@ -3,7 +3,12 @@
  * Works with Ollama, llama.cpp, LM Studio, and other OpenAI-compatible APIs
  */
 
-import type { AIProvider, ProviderConfig, ProviderType } from "./types";
+import type {
+	AIProvider,
+	ProviderConfig,
+	ProviderRequestOptions,
+	ProviderType,
+} from "./types";
 import type { ChatMessage, ChatContext, StreamCallbacks } from "../client";
 import { formatContext, SYSTEM_PROMPT } from "../client";
 
@@ -158,6 +163,7 @@ export class OpenAICompatibleProvider implements AIProvider {
 		messages: ChatMessage[],
 		context: ChatContext,
 		callbacks: StreamCallbacks,
+		options: ProviderRequestOptions = {},
 	): Promise<void> {
 		const contextStr = formatContext(context);
 		const systemPrompt = contextStr
@@ -176,6 +182,10 @@ export class OpenAICompatibleProvider implements AIProvider {
 		// in the catch block).
 		let hardTimeout: ReturnType<typeof setTimeout> | undefined;
 		let idleTimer: ReturnType<typeof setTimeout> | undefined;
+		const abort = new AbortController();
+		const forwardExternalAbort = (): void => abort.abort(options.signal?.reason);
+		if (options.signal?.aborted) forwardExternalAbort();
+		else options.signal?.addEventListener("abort", forwardExternalAbort, { once: true });
 
 		try {
 			// A stalled server must not hang the chat forever: the detection probes
@@ -184,7 +194,6 @@ export class OpenAICompatibleProvider implements AIProvider {
 			// (Enter silently swallowed, no error). Cover both phases: a hard
 			// request timeout and an idle-read watchdog (abort after CHAT_IDLE_MS
 			// of silence mid-stream — a healthy stream emits tokens continuously).
-			const abort = new AbortController();
 			hardTimeout = setTimeout(() => abort.abort(), CHAT_HARD_TIMEOUT_MS);
 			const armIdle = (): void => {
 				if (idleTimer) clearTimeout(idleTimer);
@@ -246,6 +255,7 @@ export class OpenAICompatibleProvider implements AIProvider {
 			// (the partial JSON failed to parse; the continuation wasn't `data:`-prefixed).
 			let buffer = "";
 			while (true) {
+				abort.signal.throwIfAborted();
 				const { done, value } = await reader.read();
 				if (done) break;
 				// Any chunk is progress — re-arm the idle watchdog.
@@ -260,6 +270,7 @@ export class OpenAICompatibleProvider implements AIProvider {
 			// Flush the decoder's multi-byte tail + any final line with no trailing newline.
 			buffer += decoder.decode();
 			if (buffer.trim()) handleLine(buffer);
+			abort.signal.throwIfAborted();
 
 			clearTimeout(hardTimeout);
 			if (idleTimer) clearTimeout(idleTimer);
@@ -268,12 +279,15 @@ export class OpenAICompatibleProvider implements AIProvider {
 			clearTimeout(hardTimeout);
 			if (idleTimer) clearTimeout(idleTimer);
 			callbacks.onError?.(error instanceof Error ? error : new Error(String(error)));
+		} finally {
+			options.signal?.removeEventListener("abort", forwardExternalAbort);
 		}
 	}
 
 	async chat(
 		messages: ChatMessage[],
 		context: ChatContext,
+		options: ProviderRequestOptions = {},
 	): Promise<string> {
 		const contextStr = formatContext(context);
 		const systemPrompt = contextStr
@@ -293,6 +307,7 @@ export class OpenAICompatibleProvider implements AIProvider {
 			headers: {
 				"Content-Type": "application/json",
 			},
+			signal: options.signal,
 			body: JSON.stringify({
 				model: this.model,
 				messages: apiMessages,

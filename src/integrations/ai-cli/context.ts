@@ -10,6 +10,7 @@ import path from "node:path";
 import fs from "node:fs";
 import os from "node:os";
 import { getDataDir } from "../../core/paths";
+import { atomicWrite } from "../../core/atomic-write";
 
 // =============================================================================
 // Context Building
@@ -339,64 +340,106 @@ export function getMCPConfigPath(): string {
 	return path.join(getConfigDir(), ".mcp.json");
 }
 
-/**
- * Set up MCP configuration system-wide for ALL AI agents
- * Writes to all standard MCP config locations
- */
-export async function setupSystemWideMCP(): Promise<{ locations: string[]; errors: string[] }> {
-	const config = getMCPConfigObject();
+export interface MCPSetupOptions {
+	/** Standard mcpServers-format targets. Defaults to supported user locations. */
+	standardPaths?: string[];
+	/** OpenCode opencode.json target. Set to null to skip OpenCode. */
+	openCodePath?: string | null;
+}
 
-	// Standard `mcpServers`-format locations (Claude Code + generic MCP readers).
-	// OpenCode is NOT here — it uses a different file/format (opencode.json), so
-	// it's handled by setupOpenCodeMCP() below.
-	const locations = [
-		path.join(getDataDir(), ".mcp.json"),                     // AeroTUI native (honors AEROTUI_HOME)
-		path.join(os.homedir(), ".claude", "mcp.json"),           // Claude Code
-		path.join(os.homedir(), ".config", "mcp", "servers.json"), // Generic MCP
-		path.join(os.homedir(), ".mcp.json"),                     // Root fallback
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readExistingConfig(configPath: string): {
+	config: Record<string, unknown>;
+	raw: string | null;
+} {
+	if (!fs.existsSync(configPath)) return { config: {}, raw: null };
+	const raw = fs.readFileSync(configPath, "utf8");
+	if (!raw.trim()) return { config: {}, raw };
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(raw);
+	} catch (error) {
+		throw new Error(`Invalid JSON: ${error instanceof Error ? error.message : String(error)}`);
+	}
+	if (!isRecord(parsed)) throw new Error("Invalid JSON: expected a top-level object");
+	return { config: parsed, raw };
+}
+
+function existingSection(
+	config: Record<string, unknown>,
+	key: "mcpServers" | "mcp",
+): Record<string, unknown> {
+	const value = config[key];
+	if (value === undefined) return {};
+	if (!isRecord(value)) throw new Error(`Invalid ${key}: expected an object`);
+	return value;
+}
+
+async function writeMCPConfigTarget(
+	configPath: string,
+	format: "standard" | "opencode",
+): Promise<void> {
+	const { config, raw } = readExistingConfig(configPath);
+	let merged: Record<string, unknown>;
+	if (format === "standard") {
+		const ours = getMCPConfigObject() as { mcpServers: Record<string, unknown> };
+		merged = {
+			...config,
+			mcpServers: {
+				...existingSection(config, "mcpServers"),
+				...ours.mcpServers,
+			},
+		};
+	} else {
+		merged = {
+			...config,
+			$schema: config.$schema ?? "https://opencode.ai/config.json",
+			mcp: {
+				...existingSection(config, "mcp"),
+				aerotui: getOpenCodeMcpEntry(),
+			},
+		};
+	}
+
+	if (raw !== null) await atomicWrite(`${configPath}.aerotui.bak`, raw);
+	await atomicWrite(configPath, `${JSON.stringify(merged, null, 2)}\n`);
+}
+
+/** Explicitly register AeroTUI at the supported MCP config locations. */
+export async function setupSystemWideMCP(
+	options?: MCPSetupOptions,
+): Promise<{ locations: string[]; errors: string[] }> {
+	const standardPaths = options?.standardPaths ?? [
+		path.join(getDataDir(), ".mcp.json"),
+		path.join(os.homedir(), ".claude", "mcp.json"),
+		path.join(os.homedir(), ".config", "mcp", "servers.json"),
+		path.join(os.homedir(), ".mcp.json"),
 	];
-
+	const openCodePath = options?.openCodePath === undefined
+		? path.join(os.homedir(), ".config", "opencode", "opencode.json")
+		: options.openCodePath;
 	const written: string[] = [];
 	const errors: string[] = [];
 
-	for (const loc of locations) {
+	for (const configPath of new Set(standardPaths)) {
 		try {
-			const dir = path.dirname(loc);
-			if (!fs.existsSync(dir)) {
-				fs.mkdirSync(dir, { recursive: true });
-			}
-			// MERGE into any existing config — these files are shared with the user's
-			// OTHER MCP servers, so a blind overwrite would silently delete them. Keep
-			// their servers + top-level keys; only add/replace our own under mcpServers.
-			let out: Record<string, unknown> = config as Record<string, unknown>;
-			if (fs.existsSync(loc)) {
-				try {
-					const existing = JSON.parse(fs.readFileSync(loc, "utf-8")) as Record<string, unknown>;
-					const ours = config as { mcpServers?: Record<string, unknown> };
-					out = {
-						...existing,
-						...config,
-						mcpServers: {
-							...((existing.mcpServers as Record<string, unknown>) ?? {}),
-							...(ours.mcpServers ?? {}),
-						},
-					};
-				} catch {
-					/* existing file is unparseable — fall back to writing ours fresh */
-				}
-			}
-			fs.writeFileSync(loc, JSON.stringify(out, null, 2));
-			written.push(loc);
-		} catch (err) {
-			errors.push(`${loc}: ${err instanceof Error ? err.message : String(err)}`);
+			await writeMCPConfigTarget(configPath, "standard");
+			written.push(configPath);
+		} catch (error) {
+			errors.push(`${configPath}: ${error instanceof Error ? error.message : String(error)}`);
 		}
 	}
 
-	// OpenCode uses opencode.json + an `mcp` key with its own server shape.
-	try {
-		written.push(await setupOpenCodeMCP());
-	} catch (err) {
-		errors.push(`opencode: ${err instanceof Error ? err.message : String(err)}`);
+	if (openCodePath) {
+		try {
+			await writeMCPConfigTarget(openCodePath, "opencode");
+			written.push(openCodePath);
+		} catch (error) {
+			errors.push(`${openCodePath}: ${error instanceof Error ? error.message : String(error)}`);
+		}
 	}
 
 	return { locations: written, errors };
@@ -432,76 +475,19 @@ function getOpenCodeMcpEntry(): Record<string, unknown> {
  * that file, preserving the user's existing config (providers, theme, …) and
  * backing it up first.
  */
-export async function setupOpenCodeMCP(): Promise<string> {
-	const opencodeDir = path.join(os.homedir(), ".config", "opencode");
-	const configPath = path.join(opencodeDir, "opencode.json");
-	if (!fs.existsSync(opencodeDir)) {
-		fs.mkdirSync(opencodeDir, { recursive: true });
-	}
-
-	// Read + parse the existing config (tolerate empty / invalid).
-	let config: Record<string, unknown> = {};
-	if (fs.existsSync(configPath)) {
-		try {
-			const raw = fs.readFileSync(configPath, "utf-8").trim();
-			if (raw) config = JSON.parse(raw) as Record<string, unknown>;
-		} catch {
-			/* unparseable — start fresh, but we back up the original below */
-		}
-		try {
-			fs.copyFileSync(configPath, `${configPath}.aerotui.bak`);
-		} catch {
-			/* best-effort backup */
-		}
-	}
-
-	// Merge in our entry without clobbering other servers.
-	const mcp =
-		config.mcp && typeof config.mcp === "object"
-			? (config.mcp as Record<string, unknown>)
-			: {};
-	mcp.aerotui = getOpenCodeMcpEntry();
-	config.mcp = mcp;
-	if (!config.$schema) config.$schema = "https://opencode.ai/config.json";
-
-	fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
-	return configPath;
+export async function setupOpenCodeMCP(configPath?: string): Promise<string> {
+	const target = configPath ?? path.join(os.homedir(), ".config", "opencode", "opencode.json");
+	await writeMCPConfigTarget(target, "opencode");
+	return target;
 }
 
 /**
  * Set up MCP configuration for Claude Code
  * Copies config to ~/.claude/mcp.json
  */
-export async function setupClaudeCodeMCP(): Promise<void> {
-	const config = getMCPConfigObject() as { mcpServers?: Record<string, unknown> };
-
-	// Claude Code reads from ~/.claude/mcp.json
-	const claudeDir = path.join(os.homedir(), ".claude");
-	const claudeMcpPath = path.join(claudeDir, "mcp.json");
-
-	// Create directory if needed
-	if (!fs.existsSync(claudeDir)) {
-		fs.mkdirSync(claudeDir, { recursive: true });
-	}
-
-	// MERGE — do not clobber the user's other Claude Code MCP servers.
-	let out: Record<string, unknown> = config as Record<string, unknown>;
-	if (fs.existsSync(claudeMcpPath)) {
-		try {
-			const existing = JSON.parse(fs.readFileSync(claudeMcpPath, "utf-8")) as Record<string, unknown>;
-			out = {
-				...existing,
-				...config,
-				mcpServers: {
-					...((existing.mcpServers as Record<string, unknown>) ?? {}),
-					...(config.mcpServers ?? {}),
-				},
-			};
-		} catch {
-			/* unparseable — write ours fresh */
-		}
-	}
-	fs.writeFileSync(claudeMcpPath, JSON.stringify(out, null, 2));
+export async function setupClaudeCodeMCP(configPath?: string): Promise<void> {
+	const target = configPath ?? path.join(os.homedir(), ".claude", "mcp.json");
+	await writeMCPConfigTarget(target, "standard");
 }
 
 /**

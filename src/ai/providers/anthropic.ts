@@ -4,7 +4,7 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
-import type { AIProvider, ProviderConfig } from "./types";
+import type { AIProvider, ProviderConfig, ProviderRequestOptions } from "./types";
 import type { ChatMessage, ChatContext, StreamCallbacks } from "../client";
 import { formatContext, SYSTEM_PROMPT } from "../client";
 
@@ -34,6 +34,7 @@ export class AnthropicProvider implements AIProvider {
 		messages: ChatMessage[],
 		context: ChatContext,
 		callbacks: StreamCallbacks,
+		options: ProviderRequestOptions = {},
 	): Promise<void> {
 		if (!this.client) {
 			callbacks.onError?.(new Error("Anthropic API key not configured"));
@@ -51,16 +52,20 @@ export class AnthropicProvider implements AIProvider {
 		}));
 
 		try {
-			const stream = await this.client.messages.stream({
-				model: this.model,
-				max_tokens: this.maxTokens,
-				system: systemPrompt,
-				messages: apiMessages,
-			});
+			const stream = await this.client.messages.stream(
+				{
+					model: this.model,
+					max_tokens: this.maxTokens,
+					system: systemPrompt,
+					messages: apiMessages,
+				},
+				{ signal: options.signal },
+			);
 
 			let fullResponse = "";
 
 			for await (const event of stream) {
+				options.signal?.throwIfAborted();
 				if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
 					const token = event.delta.text;
 					fullResponse += token;
@@ -68,6 +73,7 @@ export class AnthropicProvider implements AIProvider {
 				}
 			}
 
+			options.signal?.throwIfAborted();
 			callbacks.onComplete?.(fullResponse);
 		} catch (error) {
 			callbacks.onError?.(error instanceof Error ? error : new Error(String(error)));
@@ -77,6 +83,7 @@ export class AnthropicProvider implements AIProvider {
 	async chat(
 		messages: ChatMessage[],
 		context: ChatContext,
+		options: ProviderRequestOptions = {},
 	): Promise<string> {
 		if (!this.client) {
 			throw new Error("Anthropic API key not configured");
@@ -92,12 +99,15 @@ export class AnthropicProvider implements AIProvider {
 			content: m.content,
 		}));
 
-		const response = await this.client.messages.create({
-			model: this.model,
-			max_tokens: this.maxTokens,
-			system: systemPrompt,
-			messages: apiMessages,
-		});
+		const response = await this.client.messages.create(
+			{
+				model: this.model,
+				max_tokens: this.maxTokens,
+				system: systemPrompt,
+				messages: apiMessages,
+			},
+			{ signal: options.signal },
+		);
 
 		const textBlock = response.content.find((block) => block.type === "text");
 		return textBlock?.type === "text" ? textBlock.text : "";

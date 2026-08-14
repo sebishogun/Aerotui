@@ -20,7 +20,7 @@ import { getConfigDir } from "../integrations/ai-cli/context";
 // =============================================================================
 
 const DB_FILENAME = "chat.db";
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 // SQLite's datetime('now') stores a bare UTC string ("2026-08-03 12:34:56", no
 // zone); `new Date()` would parse that as LOCAL time, offsetting every displayed
@@ -51,6 +51,7 @@ export interface ChatMessageRecord {
 	role: "user" | "assistant" | "system";
 	content: string;
 	timestamp: Date;
+	interrupted: boolean;
 }
 
 interface SessionRow {
@@ -68,6 +69,7 @@ interface MessageRow {
 	role: string;
 	content: string;
 	timestamp: string;
+	interrupted?: number;
 }
 
 interface CountRow {
@@ -96,6 +98,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
     content TEXT NOT NULL,
     timestamp TEXT NOT NULL DEFAULT (datetime('now')),
+    interrupted INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE
 );
 
@@ -143,6 +146,18 @@ export class ChatHistoryDB {
 			const row = this.db.query("SELECT version FROM schema_version LIMIT 1").get() as { version: number } | null;
 			if (row && row.version >= SCHEMA_VERSION) {
 				return; // Schema is up to date
+			}
+			if (row?.version === 1) {
+				const columns = this.db.query("PRAGMA table_info(chat_messages)").all() as Array<{ name: string }>;
+				this.db.transaction(() => {
+					if (!columns.some((column) => column.name === "interrupted")) {
+						this.db.run("ALTER TABLE chat_messages ADD COLUMN interrupted INTEGER NOT NULL DEFAULT 0");
+					}
+					this.db.run("CREATE INDEX IF NOT EXISTS idx_messages_session ON chat_messages(session_id)");
+					this.db.run("CREATE INDEX IF NOT EXISTS idx_sessions_updated ON chat_sessions(updated_at DESC)");
+					this.db.run("UPDATE schema_version SET version = 2");
+				})();
+				return;
 			}
 		} catch {
 			/* schema_version table doesn't exist yet — proceed to create full schema below */
@@ -294,12 +309,17 @@ export class ChatHistoryDB {
 	/**
 	 * Add a message to a session
 	 */
-	addMessage(sessionId: number, role: "user" | "assistant" | "system", content: string): number {
+	addMessage(
+		sessionId: number,
+		role: "user" | "assistant" | "system",
+		content: string,
+		options: { interrupted?: boolean } = {},
+	): number {
 		const stmt = this.db.prepare(
-			"INSERT INTO chat_messages (session_id, role, content) VALUES (?, ?, ?)"
+			"INSERT INTO chat_messages (session_id, role, content, interrupted) VALUES (?, ?, ?, ?)"
 		);
 
-		const result = stmt.run(sessionId, role, content);
+		const result = stmt.run(sessionId, role, content, options.interrupted ? 1 : 0);
 
 		// Update session's updated_at
 		this.db.prepare(
@@ -314,7 +334,7 @@ export class ChatHistoryDB {
 	 */
 	addMessages(sessionId: number, messages: ChatMessage[]): void {
 		const stmt = this.db.prepare(
-			"INSERT INTO chat_messages (session_id, role, content, timestamp) VALUES (?, ?, ?, ?)"
+			"INSERT INTO chat_messages (session_id, role, content, timestamp, interrupted) VALUES (?, ?, ?, ?, ?)"
 		);
 
 		const insertMany = this.db.transaction((msgs: ChatMessage[]) => {
@@ -328,6 +348,7 @@ export class ChatHistoryDB {
 					// The space sorts before 'T', so mixing formats in one ORDER BY timestamp
 					// column put every default-stamped row ahead of every ISO row.
 					msg.timestamp.toISOString().replace("T", " ").replace(/\.\d{3}Z$/, ""),
+					msg.interrupted ? 1 : 0,
 				);
 			}
 		});
@@ -354,6 +375,7 @@ export class ChatHistoryDB {
 			role: row.role as "user" | "assistant",
 			content: row.content,
 			timestamp: parseSqliteUtc(row.timestamp),
+			interrupted: row.interrupted === 1,
 		}));
 	}
 

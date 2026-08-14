@@ -1,0 +1,1340 @@
+import { CellLayout } from "./vim-input-layout";
+
+export type EditorMode = "normal" | "insert" | "visual" | "visual-line";
+
+export interface EditorKey {
+	readonly name?: string;
+	readonly sequence?: string;
+	readonly shift?: boolean;
+	readonly ctrl?: boolean;
+	readonly meta?: boolean;
+	readonly option?: boolean;
+	/**
+	 * Explicit paste marker (bracketed paste / Ctrl+V): `sequence` is pasted
+	 * TEXT even when it is a single "\n" or "\t" — it must never be
+	 * reinterpreted as a physical key (Enter would submit; a tab would be
+	 * dropped by the printable-text filter). Length heuristics cannot tell a
+	 * one-character clipboard from a one-character keypress.
+	 */
+	readonly paste?: boolean;
+}
+
+interface EditorSnapshot {
+	readonly value: string;
+	readonly cursor: number;
+	readonly mode: EditorMode;
+	readonly visualAnchor: number | null;
+	readonly register: string;
+}
+
+export interface FindMotion {
+	readonly kind: "f" | "F" | "t" | "T";
+	readonly target: string;
+	readonly count: number;
+}
+
+export interface EditorState {
+	readonly value: string;
+	readonly cursor: number;
+	readonly mode: EditorMode;
+	readonly visualAnchor: number | null;
+	readonly register: string;
+	readonly commandBuffer: string;
+	readonly countBuffer: string;
+	readonly operatorCount: number;
+	readonly pendingKeys: readonly EditorKey[];
+	readonly undoStack: readonly EditorSnapshot[];
+	readonly redoStack: readonly EditorSnapshot[];
+	readonly lastChange: readonly EditorKey[] | null;
+	readonly recording: readonly EditorKey[] | null;
+	readonly insertStart: EditorSnapshot | null;
+	readonly lastFind: FindMotion | null;
+	readonly emptyVisualSelection: boolean;
+	/** Note profile: multiline Enter, hard-newline rows, editor-local Ex input. */
+	readonly note: boolean;
+	/** Editor-local Ex command line open (note profile, normal-mode `:`). */
+	readonly exActive: boolean;
+	/** Current Ex command text (also carries the executed command once run). */
+	readonly exBuffer: string;
+}
+
+export interface EditorTransition {
+	readonly state: EditorState;
+	readonly effect?: "submit" | "ex-command" | "ex-error";
+}
+
+export interface CreateEditorStateOptions {
+	readonly mode?: EditorMode;
+	readonly cursor?: number;
+	readonly register?: string;
+	/** Note profile: multiline insert Enter + editor-local Ex commands. */
+	readonly note?: boolean;
+}
+
+interface Grapheme {
+	readonly text: string;
+	readonly start: number;
+	readonly end: number;
+}
+
+const SEGMENTER = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const SMALL_WORD = /^[\p{L}\p{N}_]/u;
+const HISTORY_LIMIT = 100;
+
+function pushHistory(
+	stack: readonly EditorSnapshot[],
+	entry: EditorSnapshot,
+): readonly EditorSnapshot[] {
+	return [...stack.slice(-(HISTORY_LIMIT - 1)), entry];
+}
+
+function graphemes(value: string): Grapheme[] {
+	const result: Grapheme[] = [];
+	for (const part of SEGMENTER.segment(value)) {
+		result.push({
+			text: part.segment,
+			start: part.index,
+			end: part.index + part.segment.length,
+		});
+	}
+	return result;
+}
+
+function snapshot(state: EditorState): EditorSnapshot {
+	return {
+		value: state.value,
+		cursor: state.cursor,
+		mode: state.mode,
+		visualAnchor: state.visualAnchor,
+		register: state.register,
+	};
+}
+
+function restore(
+	state: EditorState,
+	from: EditorSnapshot,
+	overrides: Partial<EditorState> = {},
+): EditorState {
+	return {
+		...state,
+		...from,
+		commandBuffer: "",
+		countBuffer: "",
+		operatorCount: 1,
+		pendingKeys: [],
+		recording: null,
+		insertStart: null,
+		emptyVisualSelection: false,
+		...overrides,
+	};
+}
+
+function normalCursor(value: string, offset: number): number {
+	const gs = graphemes(value);
+	if (gs.length === 0) return 0;
+	const clamped = Math.max(0, Math.min(offset, value.length));
+	let found = gs[0].start;
+	for (const g of gs) {
+		if (g.start > clamped) break;
+		found = g.start;
+	}
+	return found;
+}
+
+function insertCursor(value: string, offset: number): number {
+	if (offset <= 0) return 0;
+	if (offset >= value.length) return value.length;
+	const gs = graphemes(value);
+	for (const g of gs) {
+		if (offset <= g.start) return g.start;
+		if (offset < g.end) return g.start;
+	}
+	return value.length;
+}
+
+function nextGrapheme(value: string, offset: number): number {
+	for (const g of graphemes(value)) {
+		if (g.start > offset) return g.start;
+	}
+	return value.length;
+}
+
+function afterGrapheme(value: string, offset: number): number {
+	for (const g of graphemes(value)) {
+		if (offset < g.end) return g.end;
+	}
+	return value.length;
+}
+
+function previousGrapheme(value: string, offset: number): number {
+	let previous = 0;
+	for (const g of graphemes(value)) {
+		if (g.start >= offset) break;
+		previous = g.start;
+	}
+	return previous;
+}
+
+function lastGraphemeBefore(value: string, end: number): number {
+	if (!value || end <= 0) return 0;
+	return previousGrapheme(value, end);
+}
+
+function keyToken(key: EditorKey): string {
+	const rawName = key.name ?? "";
+	if (/^[a-z]$/i.test(rawName)) {
+		if (rawName === rawName.toUpperCase() || key.shift) return rawName.toUpperCase();
+		return rawName.toLowerCase();
+	}
+	// Kitty reports shifted punctuation by its base key name (for example,
+	// Shift+9 is name "9" with sequence "("). Commands need the printable form.
+	if (key.shift && key.sequence?.length === 1 && printableText(key)) return key.sequence;
+	if (rawName) return rawName;
+	if (key.sequence?.length === 1 && !key.ctrl && !key.meta && !key.option) {
+		return key.sequence;
+	}
+	return "";
+}
+
+function printableText(key: EditorKey): string {
+	if (key.ctrl || key.meta || key.option) return "";
+	const candidate = key.sequence?.length
+		? key.sequence
+		: key.name?.length === 1
+			? key.name
+			: "";
+	if (!candidate || candidate === "\r" || candidate === "\n" || candidate === "\t") return "";
+	if ([...candidate].some((char) => char < " " || char === "\x7f")) return "";
+	return candidate;
+}
+
+function cleanPending(state: EditorState): EditorState {
+	return {
+		...state,
+		commandBuffer: "",
+		countBuffer: "",
+		operatorCount: 1,
+		pendingKeys: [],
+		emptyVisualSelection: false,
+	};
+}
+
+function countOf(state: EditorState): number {
+	const count = Number.parseInt(state.countBuffer, 10);
+	return Number.isFinite(count) && count > 0 ? count : 1;
+}
+
+function normalCount(state: EditorState): number {
+	return Math.max(1, countOf(state));
+}
+
+function recipe(state: EditorState, key: EditorKey): EditorKey[] {
+	return [...state.pendingKeys, key];
+}
+
+function wordClass(text: string, big: boolean): "space" | "word" | "punct" {
+	if (/^\s$/u.test(text)) return "space";
+	if (big || SMALL_WORD.test(text)) return "word";
+	return "punct";
+}
+
+function graphemeIndexAt(value: string, offset: number): number {
+	const gs = graphemes(value);
+	if (gs.length === 0) return -1;
+	let index = 0;
+	for (let i = 0; i < gs.length; i++) {
+		if (gs[i].start > offset) break;
+		index = i;
+	}
+	return index;
+}
+
+function nextWordStartRaw(value: string, offset: number, big: boolean): number {
+	const gs = graphemes(value);
+	if (gs.length === 0) return 0;
+	let index = graphemeIndexAt(value, offset);
+	if (index < 0) return value.length;
+	const currentClass = wordClass(gs[index].text, big);
+	while (index < gs.length && wordClass(gs[index].text, big) === currentClass) index++;
+	while (index < gs.length && wordClass(gs[index].text, big) === "space") index++;
+	return index < gs.length ? gs[index].start : value.length;
+}
+
+function previousWordStartRaw(value: string, offset: number, big: boolean): number {
+	const gs = graphemes(value);
+	if (gs.length === 0 || offset <= 0) return 0;
+	let index = graphemeIndexAt(value, previousGrapheme(value, offset));
+	while (index > 0 && wordClass(gs[index].text, big) === "space") index--;
+	const targetClass = wordClass(gs[index].text, big);
+	while (index > 0 && wordClass(gs[index - 1].text, big) === targetClass) index--;
+	return gs[index].start;
+}
+
+function wordEndRaw(value: string, offset: number, big: boolean): number {
+	const gs = graphemes(value);
+	if (gs.length === 0) return 0;
+	let index = graphemeIndexAt(value, offset);
+	if (index < 0) return 0;
+	let currentClass = wordClass(gs[index].text, big);
+	if (currentClass === "space") {
+		while (index < gs.length && wordClass(gs[index].text, big) === "space") index++;
+		if (index >= gs.length) return gs[gs.length - 1].start;
+		currentClass = wordClass(gs[index].text, big);
+	} else {
+		let end = index;
+		while (end + 1 < gs.length && wordClass(gs[end + 1].text, big) === currentClass) end++;
+		if (index < end) return gs[end].start;
+		index = end + 1;
+		while (index < gs.length && wordClass(gs[index].text, big) === "space") index++;
+		if (index >= gs.length) return gs[gs.length - 1].start;
+		currentClass = wordClass(gs[index].text, big);
+	}
+	while (index + 1 < gs.length && wordClass(gs[index + 1].text, big) === currentClass) index++;
+	return gs[index].start;
+}
+
+function previousWordEndRaw(value: string, offset: number, big: boolean): number {
+	const gs = graphemes(value);
+	if (gs.length === 0 || offset <= 0) return 0;
+	let index = graphemeIndexAt(value, offset);
+	const currentClass = wordClass(gs[index].text, big);
+	if (currentClass !== "space") {
+		while (index > 0 && wordClass(gs[index - 1].text, big) === currentClass) index--;
+		index--;
+	}
+	while (index > 0 && wordClass(gs[index].text, big) === "space") index--;
+	return gs[Math.max(0, index)].start;
+}
+
+function repeatMotion(
+	value: string,
+	cursor: number,
+	count: number,
+	motion: (value: string, offset: number) => number,
+): number {
+	let target = cursor;
+	for (let i = 0; i < count; i++) target = motion(value, target);
+	return target;
+}
+
+function moveRows(state: EditorState, layout: CellLayout, direction: -1 | 1, count: number): number {
+	const position = layout.cellAt(state.cursor);
+	const targetRow = Math.max(0, Math.min(position.row + direction * count, layout.rowCount - 1));
+	const target = layout.offsetAt(targetRow, position.cell);
+	return normalCursor(state.value, target);
+}
+
+function rowRange(layout: CellLayout, cursor: number, count = 1): { start: number; end: number } {
+	const row = layout.rowIndexAt(cursor);
+	const last = Math.min(layout.rowCount - 1, row + Math.max(1, count) - 1);
+	return { start: layout.rows[row].start, end: layout.rows[last].end };
+}
+
+/**
+ * Linewise deletion range for hard-row operations (dd, counted dd, visual-line
+ * d/x): the selected rows' content PLUS exactly one hard-newline separator.
+ * Rows never contain the newline code unit (CellLayout invariant), so:
+ * - a range ending before a `\n` consumes that trailing newline;
+ * - a single-row range ending the document consumes its PRECEDING newline
+ *   instead (deleting the last line leaves no phantom empty row);
+ * - anything else is content-only — wrapped rows that do not reach a
+ *   hard-line end must not consume unrelated text, and a multi-row selection
+ *   reaching the document end has no separator of its own to remove.
+ */
+function hardRowDeleteRange(
+	layout: CellLayout,
+	firstRow: number,
+	lastRow: number,
+): { start: number; end: number } {
+	const source = layout.source;
+	const start = layout.rows[firstRow].start;
+	const end = layout.rows[lastRow].end;
+	if (end < source.length && source[end] === "\n") {
+		return { start, end: end + 1 };
+	}
+	if (end === source.length && start > 0 && source[start - 1] === "\n") {
+		return { start: start - 1, end };
+	}
+	return { start, end };
+}
+
+function commitValue(
+	state: EditorState,
+	value: string,
+	cursor: number,
+	register: string,
+	change: readonly EditorKey[],
+	mode: EditorMode = "normal",
+): EditorState {
+	return cleanPending({
+		...state,
+		value,
+		cursor: mode === "insert" ? insertCursor(value, cursor) : normalCursor(value, cursor),
+		mode,
+		visualAnchor: null,
+		register,
+		undoStack: pushHistory(state.undoStack, snapshot(state)),
+		redoStack: [],
+		lastChange: [...change],
+		recording: null,
+		insertStart: null,
+	});
+}
+
+function deleteForInsert(
+	state: EditorState,
+	start: number,
+	end: number,
+	keys: readonly EditorKey[],
+): EditorState {
+	const from = Math.max(0, Math.min(start, state.value.length));
+	const to = Math.max(from, Math.min(end, state.value.length));
+	const deleted = state.value.slice(from, to);
+	return cleanPending({
+		...state,
+		value: state.value.slice(0, from) + state.value.slice(to),
+		cursor: from,
+		mode: "insert",
+		visualAnchor: null,
+		register: deleted,
+		recording: [...keys],
+		insertStart: snapshot(state),
+	});
+}
+
+function deleteNormal(
+	state: EditorState,
+	start: number,
+	end: number,
+	keys: readonly EditorKey[],
+): EditorState {
+	const from = Math.max(0, Math.min(start, state.value.length));
+	const to = Math.max(from, Math.min(end, state.value.length));
+	if (from === to) return cleanPending(state);
+	const deleted = state.value.slice(from, to);
+	const value = state.value.slice(0, from) + state.value.slice(to);
+	return commitValue(state, value, from, deleted, keys);
+}
+
+function yankRange(state: EditorState, start: number, end: number): EditorState {
+	const from = Math.max(0, Math.min(start, state.value.length));
+	const to = Math.max(from, Math.min(end, state.value.length));
+	return cleanPending({
+		...state,
+		register: state.value.slice(from, to),
+		mode: "normal",
+		visualAnchor: null,
+	});
+}
+
+function enterInsert(state: EditorState, cursor: number, keys: readonly EditorKey[]): EditorState {
+	return cleanPending({
+		...state,
+		cursor: insertCursor(state.value, cursor),
+		mode: "insert",
+		visualAnchor: null,
+		recording: [...keys],
+		insertStart: snapshot(state),
+	});
+}
+
+interface BalancedPair {
+	readonly open: number;
+	readonly close: number;
+}
+
+const PAIR_OBJECTS: Record<string, readonly [string, string]> = {
+	"(": ["(", ")"],
+	")": ["(", ")"],
+	"[": ["[", "]"],
+	"]": ["[", "]"],
+	"{": ["{", "}"],
+	"}": ["{", "}"],
+	"<": ["<", ">"],
+	">": ["<", ">"],
+	b: ["(", ")"],
+	B: ["{", "}"],
+};
+
+const QUOTE_OBJECTS = new Set(['"', "'", "`"]);
+
+function balancedPairs(
+	value: string,
+	open: string,
+	close: string,
+): BalancedPair[] {
+	const pairs: BalancedPair[] = [];
+	const stack: number[] = [];
+	for (let i = 0; i < value.length; i++) {
+		const char = value[i];
+		if (char === open) {
+			stack.push(i);
+		} else if (char === close && stack.length > 0) {
+			pairs.push({ open: stack.pop() as number, close: i });
+		}
+	}
+	return pairs;
+}
+
+function unescapedQuotePositions(value: string, quote: string): number[] {
+	const positions: number[] = [];
+	for (let i = 0; i < value.length; i++) {
+		if (value[i] !== quote) continue;
+		let backslashes = 0;
+		for (let j = i - 1; j >= 0 && value[j] === "\\"; j--) backslashes++;
+		if (backslashes % 2 === 0) positions.push(i);
+	}
+	return positions;
+}
+
+function selectPair(
+	pairs: readonly BalancedPair[],
+	cursor: number,
+): BalancedPair | null {
+	let containing: BalancedPair | null = null;
+	for (const pair of pairs) {
+		if (pair.open <= cursor && cursor <= pair.close) {
+			if (
+				!containing ||
+				pair.close - pair.open < containing.close - containing.open
+			) {
+				containing = pair;
+			}
+		}
+	}
+	if (containing) return containing;
+	let nearest: BalancedPair | null = null;
+	let nearestDistance = Infinity;
+	for (const pair of pairs) {
+		const distance = pair.open > cursor
+			? pair.open - cursor
+			: cursor - pair.close - 1;
+		if (distance < nearestDistance) {
+			nearest = pair;
+			nearestDistance = distance;
+		}
+	}
+	return nearest;
+}
+
+function wordObjectRange(
+	value: string,
+	cursor: number,
+	inner: boolean,
+	big: boolean,
+): { start: number; end: number } | null {
+	const gs = graphemes(value);
+	if (gs.length === 0) return null;
+	let index = graphemeIndexAt(value, cursor);
+	while (index < gs.length && wordClass(gs[index].text, big) !== "word") index++;
+	if (index >= gs.length) return null;
+	let first = index;
+	let last = index;
+	while (first > 0 && wordClass(gs[first - 1].text, big) === "word") first--;
+	while (last + 1 < gs.length && wordClass(gs[last + 1].text, big) === "word") last++;
+	if (inner) return { start: gs[first].start, end: gs[last].end };
+	const wordEnd = gs[last].end;
+	let end = wordEnd;
+	while (last + 1 < gs.length && wordClass(gs[last + 1].text, big) === "space") {
+		last++;
+		end = gs[last].end;
+	}
+	if (end > wordEnd) return { start: gs[first].start, end };
+	while (first > 0 && wordClass(gs[first - 1].text, big) === "space") first--;
+	return { start: gs[first].start, end };
+}
+
+export function resolveTextObject(
+	value: string,
+	cursor: number,
+	inner: boolean,
+	object: string,
+): { start: number; end: number } | null {
+	if (object === "w" || object === "W") {
+		return wordObjectRange(value, cursor, inner, object === "W");
+	}
+	const pair = PAIR_OBJECTS[object];
+	if (pair) {
+		const found = selectPair(balancedPairs(value, pair[0], pair[1]), cursor);
+		if (!found) return null;
+		return inner
+			? { start: found.open + 1, end: found.close }
+			: { start: found.open, end: found.close + 1 };
+	}
+	if (QUOTE_OBJECTS.has(object)) {
+		const positions = unescapedQuotePositions(value, object);
+		const pairs: BalancedPair[] = [];
+		for (let i = 0; i + 1 < positions.length; i++) {
+			pairs.push({ open: positions[i], close: positions[i + 1] });
+		}
+		const found = selectPair(pairs, cursor);
+		if (!found) return null;
+		return inner
+			? { start: found.open + 1, end: found.close }
+			: { start: found.open, end: found.close + 1 };
+	}
+	return null;
+}
+
+function applyObject(
+	state: EditorState,
+	operation: string,
+	range: { start: number; end: number },
+	keys: readonly EditorKey[],
+): EditorState {
+	if (range.start === range.end) {
+		if (operation === "v") {
+			const point = normalCursor(state.value, range.start);
+			return {
+				...cleanPending(state),
+				mode: "visual",
+				visualAnchor: point,
+				cursor: point,
+				emptyVisualSelection: true,
+			};
+		}
+		return cleanPending(state);
+	}
+	if (operation === "d") return deleteNormal(state, range.start, range.end, keys);
+	if (operation === "c") return deleteForInsert(state, range.start, range.end, keys);
+	if (operation === "y") return yankRange(state, range.start, range.end);
+	return {
+		...cleanPending({
+			...state,
+			mode: "visual",
+			visualAnchor: range.start,
+			cursor: normalCursor(state.value, lastGraphemeBefore(state.value, range.end)),
+		}),
+		pendingKeys: [...keys],
+	};
+}
+
+function findTarget(
+	state: EditorState,
+	layout: CellLayout,
+	motion: FindMotion,
+	count: number,
+): number {
+	const row = layout.rowBoundsAt(state.cursor);
+	const gs = graphemes(state.value).filter((g) => g.start >= row.start && g.end <= row.end);
+	const current = gs.findIndex((g) => g.start === normalCursor(state.value, state.cursor));
+	const forward = motion.kind === "f" || motion.kind === "t";
+	let index = current;
+	let found = -1;
+	for (let occurrence = 0; occurrence < count; occurrence++) {
+		found = -1;
+		if (forward) {
+			for (let i = index + 1; i < gs.length; i++) {
+				if (gs[i].text === motion.target) {
+					found = i;
+					break;
+				}
+			}
+		} else {
+			for (let i = index - 1; i >= 0; i--) {
+				if (gs[i].text === motion.target) {
+					found = i;
+					break;
+				}
+			}
+		}
+		if (found < 0) return state.cursor;
+		index = found;
+	}
+	if (motion.kind === "t") return found > 0 ? gs[found - 1].start : state.cursor;
+	if (motion.kind === "T") return found + 1 < gs.length ? gs[found + 1].start : state.cursor;
+	return gs[found].start;
+}
+
+function inverseFind(motion: FindMotion): FindMotion {
+	const inverse = motion.kind === "f" ? "F" : motion.kind === "F" ? "f" : motion.kind === "t" ? "T" : "t";
+	return { ...motion, kind: inverse };
+}
+
+function applyOperatorMotion(
+	state: EditorState,
+	operation: string,
+	motion: string,
+	count: number,
+	layout: CellLayout,
+	keys: readonly EditorKey[],
+): EditorState {
+	let start = state.cursor;
+	let end = state.cursor;
+	if (motion === "w" || motion === "W") {
+		end = repeatMotion(state.value, state.cursor, count, (value, cursor) =>
+			nextWordStartRaw(value, cursor, motion === "W"));
+	} else if (motion === "e" || motion === "E") {
+		const target = repeatMotion(state.value, state.cursor, count, (value, cursor) =>
+			wordEndRaw(value, cursor, motion === "E"));
+		end = afterGrapheme(state.value, target);
+	} else if (motion === "b" || motion === "B") {
+		start = repeatMotion(state.value, state.cursor, count, (value, cursor) =>
+			previousWordStartRaw(value, cursor, motion === "B"));
+		end = state.cursor;
+	} else if (motion === "$" || motion === "D") {
+		end = layout.rowBoundsAt(state.cursor).end;
+	} else if (motion === "0") {
+		start = layout.rowBoundsAt(state.cursor).start;
+		end = state.cursor;
+	} else if (motion === "h") {
+		start = repeatMotion(state.value, state.cursor, count, previousGrapheme);
+		end = state.cursor;
+	} else if (motion === "l") {
+		let target = state.cursor;
+		for (let i = 0; i < count; i++) target = afterGrapheme(state.value, target);
+		end = target;
+	} else {
+		return cleanPending(state);
+	}
+	if (operation === "d") return deleteNormal(state, start, end, keys);
+	if (operation === "c") {
+		if ((motion === "w" || motion === "W") && wordClass(graphemes(state.value)[graphemeIndexAt(state.value, state.cursor)]?.text ?? "", motion === "W") !== "space") {
+			let target = state.cursor;
+			for (let i = 0; i < count; i++) {
+				const gs = graphemes(state.value);
+				const index = graphemeIndexAt(state.value, target);
+				const klass = wordClass(gs[index]?.text ?? "", motion === "W");
+				const atClassEnd = index < 0 || index + 1 >= gs.length ||
+					wordClass(gs[index + 1].text, motion === "W") !== klass;
+				target = atClassEnd
+					? target
+					: wordEndRaw(state.value, target, motion === "W");
+				if (i + 1 < count) {
+					const next = nextWordStartRaw(state.value, target, motion === "W");
+					target = wordEndRaw(state.value, next, motion === "W");
+				}
+			}
+			end = afterGrapheme(state.value, target);
+		}
+		return deleteForInsert(state, start, end, keys);
+	}
+	return yankRange(state, start, end);
+}
+
+function replayLastChange(state: EditorState, layout: CellLayout): EditorState {
+	const change = state.lastChange;
+	if (!change?.length) return cleanPending(state);
+	const before = snapshot(state);
+	let replayed = cleanPending({ ...state, recording: null, insertStart: null });
+	for (const key of change) {
+		const nextLayout = new CellLayout(replayed.value, layout.width);
+		replayed = transitionEditor(replayed, key, nextLayout, true).state;
+	}
+	if (replayed.value === state.value) return cleanPending(state);
+	return {
+		...replayed,
+		undoStack: pushHistory(state.undoStack, before),
+		redoStack: [],
+		lastChange: change,
+	};
+}
+
+export function createEditorState(
+	value = "",
+	options: CreateEditorStateOptions = {},
+): EditorState {
+	const mode = options.mode ?? "insert";
+	const requested = options.cursor ?? (mode === "insert" ? value.length : Math.max(0, value.length - 1));
+	const state: EditorState = {
+		value,
+		cursor: mode === "insert" ? insertCursor(value, requested) : normalCursor(value, requested),
+		mode,
+		visualAnchor: null,
+		register: options.register ?? "",
+		commandBuffer: "",
+		countBuffer: "",
+		operatorCount: 1,
+		pendingKeys: [],
+		undoStack: [],
+		redoStack: [],
+		lastChange: null,
+		recording: mode === "insert" ? [{ name: "i", sequence: "i" }] : null,
+		insertStart: null,
+		lastFind: null,
+		emptyVisualSelection: false,
+		note: options.note ?? false,
+		exActive: false,
+		exBuffer: "",
+	};
+	if (mode !== "insert") return state;
+	return {
+		...state,
+		insertStart: {
+			value,
+			cursor: normalCursor(value, Math.max(0, requested - 1)),
+			mode: "normal",
+			visualAnchor: null,
+			register: state.register,
+		},
+	};
+}
+
+function transitionInsert(state: EditorState, key: EditorKey, token: string): EditorTransition {
+	if (key.paste) {
+		// Paste marker: insert the sequence verbatim at the insert cursor. The
+		// content is already profile-normalized upstream; it records into the
+		// insert session like any typed text, so Esc commits it to history and
+		// "." can replay it. Never treated as Enter/submit.
+		const text = key.sequence ?? "";
+		if (!text) return { state };
+		const value = state.value.slice(0, state.cursor) + text + state.value.slice(state.cursor);
+		return {
+			state: {
+				...state,
+				value,
+				cursor: insertCursor(value, state.cursor + text.length),
+				recording: state.recording ? [...state.recording, key] : state.recording,
+			},
+		};
+	}
+	if (token === "escape") {
+		const cursor = state.value ? previousGrapheme(state.value, state.cursor) : 0;
+		const changed = state.insertStart !== null && state.value !== state.insertStart.value;
+		return {
+			state: cleanPending({
+				...state,
+				cursor,
+				mode: "normal",
+				visualAnchor: null,
+				undoStack: changed
+					? pushHistory(state.undoStack, state.insertStart as EditorSnapshot)
+					: state.undoStack,
+				redoStack: changed ? [] : state.redoStack,
+				lastChange: changed && state.recording ? [...state.recording, key] : state.lastChange,
+				recording: null,
+				insertStart: null,
+			}),
+		};
+	}
+	if (token === "return" || token === "enter") {
+		if (state.note) {
+			// Note profile: Enter inserts a newline at the insert cursor.
+			const value = state.value.slice(0, state.cursor) + "\n" + state.value.slice(state.cursor);
+			return {
+				state: {
+					...state,
+					value,
+					cursor: state.cursor + 1,
+					recording: state.recording ? [...state.recording, key] : state.recording,
+				},
+			};
+		}
+		return { state, effect: "submit" };
+	}
+
+	let value = state.value;
+	let cursor = state.cursor;
+	if (token === "backspace") {
+		const start = previousGrapheme(value, cursor);
+		if (start < cursor) {
+			value = value.slice(0, start) + value.slice(cursor);
+			cursor = start;
+		}
+	} else if (token === "delete") {
+		const end = afterGrapheme(value, cursor);
+		value = value.slice(0, cursor) + value.slice(end);
+	} else if (token === "left") {
+		cursor = previousGrapheme(value, cursor);
+	} else if (token === "right") {
+		cursor = nextGrapheme(value, cursor);
+		if (cursor < state.cursor) cursor = value.length;
+	} else if (token === "home") {
+		cursor = 0;
+	} else if (token === "end") {
+		cursor = value.length;
+	} else {
+		// Printable typing. OS paste is NOT routed here — it carries the
+		// explicit `paste` marker (see the paste branch above) so a single
+		// newline/tab clipboard is never filtered by printableText.
+		const text = printableText(key);
+		if (!text) return { state };
+		value = value.slice(0, cursor) + text + value.slice(cursor);
+		cursor += text.length;
+	}
+	return {
+		state: {
+			...state,
+			value,
+			cursor: insertCursor(value, cursor),
+			recording: state.recording ? [...state.recording, key] : state.recording,
+		},
+	};
+}
+
+function transitionVisual(
+	state: EditorState,
+	key: EditorKey,
+	token: string,
+	layout: CellLayout,
+): EditorTransition {
+	if (token === "escape") {
+		return { state: cleanPending({ ...state, mode: "normal", visualAnchor: null }) };
+	}
+	if ((token === "i" || token === "a") && state.commandBuffer === "") {
+		return {
+			state: { ...state, commandBuffer: `v${token}`, pendingKeys: [...state.pendingKeys, key] },
+		};
+	}
+	if (state.commandBuffer === "vi" || state.commandBuffer === "va") {
+		const range = resolveTextObject(state.value, state.cursor, state.commandBuffer === "vi", token);
+		return { state: range ? applyObject(state, "v", range, [...state.pendingKeys, key]) : cleanPending(state) };
+	}
+	if (/^[1-9]$/.test(token) || (token === "0" && state.countBuffer)) {
+		return {
+			state: {
+				...state,
+				countBuffer: state.countBuffer + token,
+				pendingKeys: [...state.pendingKeys, key],
+			},
+		};
+	}
+
+	const count = normalCount(state);
+	let cursor = state.cursor;
+	if (token === "h" || token === "left") {
+		cursor = repeatMotion(state.value, cursor, count, previousGrapheme);
+	} else if (token === "l" || token === "right") {
+		cursor = repeatMotion(state.value, cursor, count, (value, offset) =>
+			normalCursor(value, nextGrapheme(value, offset)));
+	} else if (token === "j" || token === "down") {
+		cursor = state.mode === "visual-line"
+			? lastGraphemeBefore(state.value, layout.rows[Math.min(layout.rowCount - 1, layout.rowIndexAt(state.cursor) + count)].end)
+			: moveRows(state, layout, 1, count);
+	} else if (token === "k" || token === "up") {
+		cursor = state.mode === "visual-line"
+			? lastGraphemeBefore(state.value, layout.rows[Math.max(0, layout.rowIndexAt(state.cursor) - count)].end)
+			: moveRows(state, layout, -1, count);
+	} else if (token === "w" || token === "W") {
+		cursor = normalCursor(state.value, repeatMotion(state.value, cursor, count, (value, offset) =>
+			nextWordStartRaw(value, offset, token === "W")));
+	} else if (token === "b" || token === "B") {
+		cursor = repeatMotion(state.value, cursor, count, (value, offset) =>
+			previousWordStartRaw(value, offset, token === "B"));
+	} else if (token === "e" || token === "E") {
+		cursor = repeatMotion(state.value, cursor, count, (value, offset) =>
+			wordEndRaw(value, offset, token === "E"));
+	} else if (token === "0") {
+		cursor = layout.rowBoundsAt(cursor).start;
+	} else if (token === "$") {
+		cursor = lastGraphemeBefore(state.value, layout.rowBoundsAt(cursor).end);
+	} else if (["d", "x", "y", "c"].includes(token)) {
+		const anchor = state.visualAnchor ?? state.cursor;
+		if (state.emptyVisualSelection) {
+			return { state: cleanPending({ ...state, mode: "normal", visualAnchor: null }) };
+		}
+		const linewise = state.mode === "visual-line";
+		const startRow = linewise
+			? Math.min(layout.rowIndexAt(anchor), layout.rowIndexAt(state.cursor))
+			: 0;
+		const endRow = linewise
+			? Math.max(layout.rowIndexAt(anchor), layout.rowIndexAt(state.cursor))
+			: 0;
+		const start = linewise
+			? layout.rows[startRow].start
+			: Math.min(anchor, state.cursor);
+		const end = linewise
+			? layout.rows[endRow].end
+			: afterGrapheme(state.value, Math.max(anchor, state.cursor));
+		const keys = [...state.pendingKeys, key];
+		if (token === "y") return { state: yankRange(state, start, end) };
+		if (token === "c") return { state: deleteForInsert(state, start, end, keys) };
+		const range = linewise ? hardRowDeleteRange(layout, startRow, endRow) : { start, end };
+		return { state: deleteNormal(state, range.start, range.end, keys) };
+	} else {
+		return { state: cleanPending(state) };
+	}
+	return {
+		state: {
+			...cleanPending({ ...state, cursor }),
+			pendingKeys: [...state.pendingKeys, key],
+		},
+	};
+}
+
+function handlePending(
+	state: EditorState,
+	key: EditorKey,
+	token: string,
+	layout: CellLayout,
+): EditorTransition | null {
+	const command = state.commandBuffer;
+	if (!command) return null;
+
+	if (["f", "F", "t", "T"].includes(command)) {
+		const target = printableText(key);
+		if (!target) return { state: cleanPending(state) };
+		const count = state.operatorCount * countOf(state);
+		const motion: FindMotion = { kind: command as FindMotion["kind"], target, count };
+		const cursor = findTarget(state, layout, motion, count);
+		return { state: cleanPending({ ...state, cursor, lastFind: motion }) };
+	}
+	if (command === "r") {
+		const replacement = printableText(key);
+		if (!replacement || !state.value) return { state: cleanPending(state) };
+		const count = state.operatorCount * countOf(state);
+		const gs = graphemes(state.value);
+		let index = graphemeIndexAt(state.value, state.cursor);
+		const start = gs[index]?.start ?? 0;
+		let end = start;
+		let inserted = "";
+		for (let i = 0; i < count && index < gs.length; i++, index++) {
+			end = gs[index].end;
+			inserted += replacement;
+		}
+		return {
+			state: commitValue(
+				state,
+				state.value.slice(0, start) + inserted + state.value.slice(end),
+				start,
+				state.register,
+				[...state.pendingKeys, key],
+			),
+		};
+	}
+	if (command === "g") {
+		if (token !== "e") return { state: cleanPending(state) };
+		const cursor = repeatMotion(state.value, state.cursor, state.operatorCount * countOf(state), (value, offset) =>
+			previousWordEndRaw(value, offset, false));
+		return { state: cleanPending({ ...state, cursor }) };
+	}
+
+	const operation = command[0];
+	if (!["d", "c", "y"].includes(operation)) return null;
+	if (command.length === 1 && (token === "i" || token === "a")) {
+		return {
+			state: {
+				...state,
+				commandBuffer: operation + token,
+				pendingKeys: [...state.pendingKeys, key],
+			},
+		};
+	}
+	if (command.length === 2 && (command[1] === "i" || command[1] === "a")) {
+		const range = resolveTextObject(state.value, state.cursor, command[1] === "i", token);
+		return {
+			state: range
+				? applyObject(state, operation, range, [...state.pendingKeys, key])
+				: cleanPending(state),
+		};
+	}
+	if (/^[1-9]$/.test(token) || (token === "0" && state.countBuffer)) return null;
+	if (token === operation) {
+		const count = state.operatorCount * countOf(state);
+		const keys = [...state.pendingKeys, key];
+		const row = layout.rowIndexAt(state.cursor);
+		const last = Math.min(layout.rowCount - 1, row + Math.max(1, count) - 1);
+		if (operation === "d") {
+			const range = hardRowDeleteRange(layout, row, last);
+			return { state: deleteNormal(state, range.start, range.end, keys) };
+		}
+		const range = rowRange(layout, state.cursor, count);
+		if (operation === "c") return { state: deleteForInsert(state, range.start, range.end, keys) };
+		return { state: yankRange(state, range.start, range.end) };
+	}
+	return {
+		state: applyOperatorMotion(
+			state,
+			operation,
+			token,
+			state.operatorCount * countOf(state),
+			layout,
+			[...state.pendingKeys, key],
+		),
+	};
+}
+
+/** Editor-local Ex commands the note profile understands. */
+const EX_COMMANDS = new Set(["w", "q", "q!", "wq"]);
+
+/**
+ * Editor-local Ex command line (note profile, opened by normal-mode `:`).
+ * Printable keys append, Backspace edits, Escape cancels, Enter executes.
+ * Known commands produce an "ex-command" effect (the component runs the
+ * save/close callback); anything else keeps the line open with an error.
+ */
+function transitionEx(state: EditorState, key: EditorKey, token: string): EditorTransition {
+	if (token === "escape") {
+		return { state: cleanPending({ ...state, exActive: false, exBuffer: "" }) };
+	}
+	if (token === "backspace") {
+		if (!state.exBuffer) return { state };
+		return { state: { ...state, exBuffer: state.exBuffer.slice(0, -1) } };
+	}
+	if (token === "return" || token === "enter") {
+		const buffer = state.exBuffer;
+		if (EX_COMMANDS.has(buffer)) {
+			return {
+				state: cleanPending({ ...state, exActive: false, exBuffer: buffer }),
+				effect: "ex-command",
+			};
+		}
+		return {
+			state: { ...state, exActive: true, exBuffer: buffer },
+			effect: "ex-error",
+		};
+	}
+	const text = printableText(key);
+	if (!text) return { state };
+	return { state: { ...state, exBuffer: state.exBuffer + text } };
+}
+
+function transitionNormal(
+	state: EditorState,
+	key: EditorKey,
+	token: string,
+	layout: CellLayout,
+): EditorTransition {
+	const pending = handlePending(state, key, token, layout);
+	if (pending) return pending;
+
+	// Note profile: normal-mode ':' opens the editor-local Ex command line.
+	// It stays local — it never touches the app's global CommandMode.
+	if (state.note && token === ":" && !state.exActive) {
+		return { state: cleanPending({ ...state, exActive: true, exBuffer: "" }) };
+	}
+
+	if (/^[1-9]$/.test(token) || (token === "0" && state.countBuffer)) {
+		return {
+			state: {
+				...state,
+				countBuffer: state.countBuffer + token,
+				pendingKeys: [...state.pendingKeys, key],
+			},
+		};
+	}
+
+	const count = normalCount(state);
+	const currentRecipe = recipe(state, key);
+	if (token === "return" || token === "enter") {
+		if (state.note) {
+			// Note profile: Enter behaves like j (one rendered row down) and
+			// must NEVER submit — the composer's submit stays composer-only.
+			return {
+				state: cleanPending({ ...state, cursor: moveRows(state, layout, 1, count) }),
+			};
+		}
+		return { state, effect: "submit" };
+	}
+	if (token === "escape") return { state: cleanPending(state) };
+	if (token === "i") return { state: enterInsert(state, state.cursor, currentRecipe) };
+	if (token === "a") return { state: enterInsert(state, afterGrapheme(state.value, state.cursor), currentRecipe) };
+	if (token === "A") return { state: enterInsert(state, layout.rowBoundsAt(state.cursor).end, currentRecipe) };
+	if (token === "I") return { state: enterInsert(state, layout.rowBoundsAt(state.cursor).start, currentRecipe) };
+	if (token === "v") {
+		return {
+			state: {
+				...cleanPending({ ...state, mode: "visual", visualAnchor: state.cursor }),
+				pendingKeys: currentRecipe,
+			},
+		};
+	}
+	if (token === "V") {
+		const row = layout.rowBoundsAt(state.cursor);
+		return {
+			state: {
+				...cleanPending({
+					...state,
+					mode: "visual-line",
+					visualAnchor: row.start,
+					cursor: lastGraphemeBefore(state.value, row.end),
+				}),
+				pendingKeys: currentRecipe,
+			},
+		};
+	}
+
+	let cursor = state.cursor;
+	if (token === "h" || token === "left") {
+		cursor = repeatMotion(state.value, cursor, count, previousGrapheme);
+	} else if (token === "l" || token === "right") {
+		cursor = repeatMotion(state.value, cursor, count, (value, offset) =>
+			normalCursor(value, nextGrapheme(value, offset)));
+	} else if (token === "j" || token === "down") {
+		cursor = moveRows(state, layout, 1, count);
+	} else if (token === "k" || token === "up") {
+		cursor = moveRows(state, layout, -1, count);
+	} else if (token === "0") {
+		cursor = layout.rowBoundsAt(cursor).start;
+	} else if (token === "$") {
+		cursor = lastGraphemeBefore(state.value, layout.rowBoundsAt(cursor).end);
+	} else if (token === "w" || token === "W") {
+		cursor = normalCursor(state.value, repeatMotion(state.value, cursor, count, (value, offset) =>
+			nextWordStartRaw(value, offset, token === "W")));
+	} else if (token === "b" || token === "B") {
+		cursor = repeatMotion(state.value, cursor, count, (value, offset) =>
+			previousWordStartRaw(value, offset, token === "B"));
+	} else if (token === "e" || token === "E") {
+		cursor = repeatMotion(state.value, cursor, count, (value, offset) =>
+			wordEndRaw(value, offset, token === "E"));
+	} else if (token === "g") {
+		return {
+			state: {
+				...state,
+				commandBuffer: "g",
+				operatorCount: count,
+				countBuffer: "",
+				pendingKeys: currentRecipe,
+			},
+		};
+	} else if (["f", "F", "t", "T", "r"].includes(token)) {
+		return {
+			state: {
+				...state,
+				commandBuffer: token,
+				operatorCount: count,
+				countBuffer: "",
+				pendingKeys: currentRecipe,
+			},
+		};
+	} else if (token === ";" || token === ",") {
+		if (!state.lastFind) return { state: cleanPending(state) };
+		const motion = token === ";" ? state.lastFind : inverseFind(state.lastFind);
+		cursor = findTarget(state, layout, motion, count);
+	} else if (["d", "c", "y"].includes(token)) {
+		return {
+			state: {
+				...state,
+				commandBuffer: token,
+				operatorCount: count,
+				countBuffer: "",
+				pendingKeys: currentRecipe,
+			},
+		};
+	} else if (token === "x") {
+		let end = state.cursor;
+		for (let i = 0; i < count; i++) end = afterGrapheme(state.value, end);
+		return { state: deleteNormal(state, state.cursor, end, currentRecipe) };
+	} else if (token === "X") {
+		let start = state.cursor;
+		for (let i = 0; i < count; i++) start = previousGrapheme(state.value, start);
+		return { state: deleteNormal(state, start, state.cursor, currentRecipe) };
+	} else if (token === "s") {
+		let end = state.cursor;
+		for (let i = 0; i < count; i++) end = afterGrapheme(state.value, end);
+		return { state: deleteForInsert(state, state.cursor, end, currentRecipe) };
+	} else if (token === "S") {
+		const range = rowRange(layout, state.cursor);
+		return { state: deleteForInsert(state, range.start, range.end, currentRecipe) };
+	} else if (token === "D" || token === "C") {
+		const end = layout.rowBoundsAt(state.cursor).end;
+		return {
+			state: token === "D"
+				? deleteNormal(state, state.cursor, end, currentRecipe)
+				: deleteForInsert(state, state.cursor, end, currentRecipe),
+		};
+	} else if (token === "p" || token === "P") {
+		if (!state.register) return { state: cleanPending(state) };
+		const at = token === "p" ? afterGrapheme(state.value, state.cursor) : state.cursor;
+		const inserted = state.register.repeat(count);
+		const value = state.value.slice(0, at) + inserted + state.value.slice(at);
+		return {
+			state: commitValue(
+				state,
+				value,
+				lastGraphemeBefore(value, at + inserted.length),
+				state.register,
+				currentRecipe,
+			),
+		};
+	} else if (token === "~") {
+		const gs = graphemes(state.value);
+		if (gs.length === 0) return { state: cleanPending(state) };
+		let index = graphemeIndexAt(state.value, state.cursor);
+		let value = state.value;
+		let shift = 0;
+		let finalCursor = state.cursor;
+		for (let i = 0; i < count && index + i < gs.length; i++) {
+			const g = gs[index + i];
+			const toggled = g.text === g.text.toLocaleUpperCase()
+				? g.text.toLocaleLowerCase()
+				: g.text.toLocaleUpperCase();
+			const start = g.start + shift;
+			const end = g.end + shift;
+			value = value.slice(0, start) + toggled + value.slice(end);
+			finalCursor = start;
+			shift += toggled.length - g.text.length;
+		}
+		return {
+			state: value === state.value
+				? cleanPending(state)
+				: commitValue(state, value, finalCursor, state.register, currentRecipe),
+		};
+	} else if (token === "u") {
+		const previous = state.undoStack[state.undoStack.length - 1];
+		if (!previous) return { state: cleanPending(state) };
+		return {
+			state: restore(state, previous, {
+				undoStack: state.undoStack.slice(0, -1),
+				redoStack: pushHistory(state.redoStack, snapshot(state)),
+				mode: "normal",
+				visualAnchor: null,
+				register: state.register,
+				lastChange: state.lastChange,
+				lastFind: state.lastFind,
+			}),
+		};
+	} else if (token === ".") {
+		return { state: replayLastChange(state, layout) };
+	} else {
+		return { state: cleanPending(state) };
+	}
+	return { state: cleanPending({ ...state, cursor }) };
+}
+
+export function transitionEditor(
+	state: EditorState,
+	key: EditorKey,
+	layout: CellLayout,
+	replaying = false,
+): EditorTransition {
+	if (
+		key.ctrl &&
+		!key.meta &&
+		!key.option &&
+		(key.name ?? "").toLowerCase() === "c"
+	) {
+		if (state.exActive) {
+			// Ctrl+C cancels the editor-local Ex line like Escape.
+			return { state: cleanPending({ ...state, exActive: false, exBuffer: "" }) };
+		}
+		if (state.mode === "insert") return transitionInsert(state, key, "escape");
+		if (state.mode === "visual" || state.mode === "visual-line") {
+			return transitionVisual(state, key, "escape", layout);
+		}
+		return transitionNormal(state, key, "escape", layout);
+	}
+	if (key.ctrl && state.mode === "normal" && (key.name ?? "").toLowerCase() === "r") {
+		const next = state.redoStack[state.redoStack.length - 1];
+		if (!next) return { state: cleanPending(state) };
+		return {
+			state: restore(state, next, {
+				undoStack: pushHistory(state.undoStack, snapshot(state)),
+				redoStack: state.redoStack.slice(0, -1),
+				mode: "normal",
+				visualAnchor: null,
+				register: state.register,
+				lastChange: state.lastChange,
+				lastFind: state.lastFind,
+			}),
+		};
+	}
+	// Paste is an insert-mode text insertion. In normal/visual modes it is a
+	// safe no-op that never toggles anything (the component also guards this).
+	if (key.paste) {
+		if (state.mode !== "insert") return { state: cleanPending(state) };
+		return transitionInsert(state, key, "");
+	}
+	if (state.mode !== "insert" && (key.ctrl || key.meta || key.option)) {
+		return { state: cleanPending(state) };
+	}
+	const token = keyToken(key);
+	if (state.exActive) return transitionEx(state, key, token);
+	if (state.mode === "insert") return transitionInsert(state, key, token);
+	if (state.mode === "visual" || state.mode === "visual-line") {
+		return transitionVisual(state, key, token, layout);
+	}
+	const result = transitionNormal(state, key, token, layout);
+	if (!replaying) return result;
+	return { ...result, state: { ...result.state, lastChange: state.lastChange } };
+}

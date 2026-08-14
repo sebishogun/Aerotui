@@ -24,6 +24,7 @@ import {
 } from "../../design-snapshots";
 import { compareRows, geometrySummary } from "../../design-compare-core";
 import { useGuardedKeyboard } from "../../hooks/useGuardedKeyboard";
+import { SnapshotNoteEditor } from "./SnapshotNoteEditor";
 import {
 	closeDesignCompare,
 	requestDesignRestore,
@@ -38,16 +39,29 @@ import { KittyPlotImage } from "../KittyPlotImage";
 const A_COLOR = "#00d0ff";
 const B_COLOR = "#22dd77";
 
+/** One-line whitespace-normalized note for single <text> rows — a multiline
+ * note must never be embedded raw (embedded newlines corrupt the layout). */
+function oneLine(note?: string): string {
+	return (note ?? "").replace(/\s+/g, " ").trim();
+}
+
 export function DesignCompare() {
-	const snaps = createMemo<DesignSnapshot[]>(() =>
-		state.designCompareOpen ? listSnapshots() : [],
-	);
+	const [reloadTick, setReloadTick] = createSignal(0);
+	const snaps = createMemo<DesignSnapshot[]>(() => {
+		// reloadTick: a successful note save re-lists immediately, in the same
+		// newest-first order (savedAt never changes), so A/B indices stay put.
+		void reloadTick();
+		return state.designCompareOpen ? listSnapshots() : [];
+	});
 	// Timeline is newest-first; default: B = newest, A = the one before it.
 	// A gallery/detail "c" seeds B on the selected snapshot (A = its parent).
 	const [aIdx, setAIdx] = createSignal(1);
 	const [bIdx, setBIdx] = createSignal(0);
 	const [active, setActive] = createSignal<"a" | "b">("b");
 	const [layoutTick, setLayoutTick] = createSignal(0);
+	// Snapshot note editor (shared with the Gallery) — `n` targets whichever
+	// marker (A or B) is active.
+	const [editingNote, setEditingNote] = createSignal(false);
 
 	createEffect(() => {
 		if (!state.designCompareOpen) return;
@@ -89,6 +103,11 @@ export function DesignCompare() {
 	});
 
 	useGuardedKeyboard("design-compare", (key) => {
+		// While the note editor is open the shared VimInput owns the keystrokes
+		// (typing, motions, Ctrl+S, the editor-local Ex line) — marker moves,
+		// swap, restore and overlay close are all blocked. With vim OFF the
+		// editor itself discards on Esc.
+		if (editingNote()) return;
 		const move = (d: number) => {
 			if (active() === "a") setAIdx((i) => clamp(i + d));
 			else setBIdx((i) => clamp(i + d));
@@ -111,6 +130,14 @@ export function DesignCompare() {
 			case "tab":
 				setActive((m) => (m === "a" ? "b" : "a"));
 				return;
+			case "n": {
+				// Edit the note of whichever marker is ACTIVE — the editor title
+				// names the target (A/B).
+				const snap = snaps()[active() === "a" ? aIdx() : bIdx()];
+				if (!snap) return;
+				setEditingNote(true);
+				return;
+			}
 			case "s": {
 				const a = aIdx();
 				setAIdx(bIdx());
@@ -122,7 +149,7 @@ export function DesignCompare() {
 				if (!snap) return;
 				const af = restoreSnapshot(snap.id);
 				if (af) {
-					setDesignLineageHead(snap.id);
+					setDesignLineageHead(snap.name, snap.id);
 					// Route through the SAME channel the SnapshotGallery uses so the Design
 					// tab makes the restored geometry the working (modified) airfoil and
 					// clears its analysis. `selectAirfoil` only swapped the base, leaving a
@@ -228,13 +255,13 @@ export function DesignCompare() {
 						<box flexGrow={1} flexBasis={0}>
 							<text fg={A_COLOR} attributes={TextAttributes.BOLD} truncate>
 								A · {snaps()[aIdx()]?.name} · {stamp(snaps()[aIdx()]?.savedAt ?? 0)}
-								{snaps()[aIdx()]?.note ? ` · ${snaps()[aIdx()]?.note}` : ""}
+								{snaps()[aIdx()]?.note ? ` · ${oneLine(snaps()[aIdx()]?.note)}` : ""}
 							</text>
 						</box>
 						<box flexGrow={1} flexBasis={0}>
 							<text fg={B_COLOR} attributes={TextAttributes.BOLD} truncate>
 								B · {snaps()[bIdx()]?.name} · {stamp(snaps()[bIdx()]?.savedAt ?? 0)}
-								{snaps()[bIdx()]?.note ? ` · ${snaps()[bIdx()]?.note}` : ""}
+								{snaps()[bIdx()]?.note ? ` · ${oneLine(snaps()[bIdx()]?.note)}` : ""}
 							</text>
 						</box>
 					</box>
@@ -294,9 +321,24 @@ export function DesignCompare() {
 					<box flexShrink={0} marginTop={1}>
 						<text fg="#556">
 							h/l move {active() === "a" ? "A" : "B"} · Tab switch marker · s
-							swap · Enter restore B · Esc close
+							swap · n edit {active() === "a" ? "A" : "B"} note · Enter restore B
+							· Esc close
 						</text>
 					</box>
+
+					{/* Shared snapshot-note editor (VimInput note profile) — `n` opens
+					    it for the ACTIVE marker; the title names the target. A save
+					    reloads the list immediately (same order, same indices). */}
+					<SnapshotNoteEditor
+						open={editingNote()}
+						snapshot={
+							active() === "a" ? (snaps()[aIdx()] ?? null) : (snaps()[bIdx()] ?? null)
+						}
+						overlayScope="design-compare"
+						targetLabel={active().toUpperCase()}
+						onSaved={() => setReloadTick((t) => t + 1)}
+						onClose={() => setEditingNote(false)}
+					/>
 				</Show>
 			</box>
 		</Show>

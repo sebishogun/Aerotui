@@ -123,6 +123,11 @@ cross-platform binary builds are handled as part of maintenance. Please don't
 bump the version or create tags in your PRs; just land your change on `main` and
 it will go out in the next release.
 
+The release helpers update and commit `package.json` before creating the
+annotated `vX.Y.Z` tag. The release workflow stops before uploading assets unless
+the package version, tag version, and compiled binary `--version` all match. The
+source version is read from `package.json`.
+
 ## Be decent
 
 Be kind, be patient, assume good faith. Everyone here is learning something —

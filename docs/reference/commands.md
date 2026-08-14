@@ -119,7 +119,8 @@ Arguments in `[brackets]` are optional; `<angle>` are required.
 |---------|---------|-------------|
 | `:settings` | `:config` | Open the settings panel |
 | `:help` | `:h`, `:?` | Show the help overlay |
-| `:learn` | `:theory`, `:manual`, `:docs` | Open the Learn reader (also `Shift+L`) |
+| `:mcp-setup` | — | Explicitly register AeroTUI MCP with supported AI agents |
+| `:learn` | `:theory`, `:manual`, `:docs`, `:curriculum` | Open the Learn reader (also `Shift+L`) |
 | `:quit` | `:q` | Quit AeroTUI |
 
 ---
@@ -132,6 +133,12 @@ Arguments in `[brackets]` are optional; `<angle>` are required.
   `:polar` read the current settings.
 - Sweeps other than alpha (`re`, `mach`, `cl`) are selected with `:set sweep <mode>`
   and configured with `:set rerange` / `:set machrange` / `:set cl`.
+- Numeric arguments must be complete, finite numbers. Values such as `1.2x`,
+  `Infinity`, and an empty required argument are rejected instead of being
+  partially parsed.
+- Geometry commands publish their returned coordinates as the selected airfoil;
+  `:vspload` publishes the loaded model to the shared VSP session. Both actions
+  clear results that belong to the previous geometry.
 
 For scripting the same operations headlessly, use the `aerotui` CLI — e.g.
 `aerotui polar "NACA 2412" -r 1e6 --alpha-start -5 --alpha-end 15 -e xfoil`.

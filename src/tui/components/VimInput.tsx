@@ -1,15 +1,15 @@
 /**
- * VimInput - Full vim emulation for text input, with visual line wrapping.
+ * VimInput - Vim-style text input with visual line wrapping.
  *
  * Features:
- * - Normal mode: h/l/w/b/e navigation, x/d deletion, y/p yank/paste
+ * - Normal mode: motions, counts, operators, text objects, undo/redo and repeat
  * - Text objects: d/c/y/v with i/a + w ( ) [ ] { } " ' — diw, ci(, yiw, va", viB …
  * - Insert mode: typing at the VIM cursor (the old code delegated to a native
  *   <input> whose cursor was pinned to the END, so `cw` deleted the word and
  *   then typed at the end of the line)
  * - Visual mode: selection with v/V + text objects (vi(, va", viw)
- * - Wrapping: the text wraps at the panel width and the box grows up to
- *   MAX_ROWS; beyond that the viewport pins to the edit line and a scrollbar
+ * - Wrapping: the text wraps at the measured input width and the box grows up
+ *   to the caller's responsive row cap; beyond that it scrolls internally
  *   appears on the right. Up/down arrows move across wrapped lines.
  * - Paste support (OS paste via the usePaste hook, inserted at the cursor)
  * - vimMode=false: plain insert-only editing (no normal/visual commands) —
@@ -17,11 +17,23 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { createSignal, createEffect, Show, For } from "solid-js";
+import { createSignal, createEffect, createMemo, onCleanup, Show, For } from "solid-js";
 import { useKeyboard, usePaste, useRenderer } from "@opentui/solid";
-import { isAnyOverlayOpen } from "../stores/appStore";
+import {
+	isAnyOverlayOpen,
+	registerSharedVimEditorFocus,
+	setStatusMessage,
+} from "../stores/appStore";
+import {
+	createEditorState,
+	transitionEditor,
+	type EditorState,
+} from "./vim-editor-core";
+import { CellLayout, splitAtGrapheme } from "./vim-input-layout";
+import { readSystemClipboard } from "../../learn/clipboard";
 
 type VimMode = "normal" | "insert" | "visual" | "visual-line";
+type VimInputProfile = "composer" | "note";
 
 interface VimInputProps {
 	value: string;
@@ -33,6 +45,37 @@ interface VimInputProps {
 	isStreaming?: boolean;
 	/** false = plain insert-only editing (the chat's VIM/INS mouse toggle). */
 	vimMode?: boolean;
+	/** Maximum visible wrapped rows before the prompt scrolls internally. */
+	maxRows?: number;
+	/**
+	 * "composer" (default) keeps the one-logical-line prompt: Enter submits and
+	 * pasted line breaks fold to spaces. "note" is a multiline editor: Enter
+	 * inserts \n, paste preserves newlines, rows break at hard newlines, and
+	 * normal-mode `:` opens an editor-local Ex command line (:w/:q/:q!/:wq).
+	 */
+	profile?: VimInputProfile;
+	/**
+	 * Note profile: persist the current note; leave open. May resolve with a
+	 * success message (e.g. "Note cleared") that is published INSTEAD of the
+	 * generic "Note saved"; a void resolution keeps the generic message.
+	 * Rejections publish "Save failed: <message>".
+	 */
+	onSave?: () => unknown;
+	/** Note profile: close the editor (optionally discarding changes). */
+	onClose?: (options?: { discard?: boolean }) => void;
+	/** Note profile: unsaved changes exist (refuses :q, publishes a status). */
+	dirty?: boolean;
+	/**
+	 * Note profile: bypass VimInput's isAnyOverlayOpen keyboard/paste guard so
+	 * a top-level note editor mounted inside an overlay can own input.
+	 */
+	allowInOverlay?: boolean;
+	/**
+	 * System-clipboard reader for Ctrl+V. Defaults to the dependency-free
+	 * platform helper chain in learn/clipboard; injectable for tests.
+	 * Resolves the clipboard text (possibly "") or null when unavailable.
+	 */
+	readClipboard?: () => Promise<string | null>;
 }
 
 // Word boundary helpers
@@ -222,37 +265,33 @@ const OBJECT_KEYS = new Set(["w", "(", ")", "b", "[", "]", "{", "}", "B", '"', "
 // Wrapping — the input grows with the message, then scrolls internally.
 // =============================================================================
 
-const MAX_ROWS = 4;
+const DEFAULT_MAX_ROWS = 4;
 
 /**
- * Greedy word-wrap of the flat value into display lines. Breaks at the last
- * space inside each width-wide chunk (hard-breaks overlong words). Lines are
- * EXACT slices of the original, so a flat cursor index maps 1:1 to (row, col).
+ * Normalize pasted text for a one-logical-line prompt: line breaks (CRLF, CR,
+ * LF) and tabs become spaces so multiline clipboard content can never corrupt
+ * the single-row rendering. Ordinary spaces and every other grapheme pass
+ * through untouched.
  */
-function wrapText(text: string, width: number): string[] {
-	if (!text) return [""];
-	if (text.length <= width) return [text];
-	const lines: string[] = [];
-	let start = 0;
-	while (start < text.length) {
-		const chunk = text.slice(start, start + width);
-		if (chunk.length < width) {
-			lines.push(chunk);
-			break;
-		}
-		const sp = chunk.lastIndexOf(" ");
-		if (sp > 0) {
-			// Break AFTER the space — the wrapped line keeps its trailing space
-			// (a leading-space next line is ugly and breaks the 1:1 mapping).
-			lines.push(chunk.slice(0, sp + 1));
-			start += sp + 1;
-		} else {
-			lines.push(chunk);
-			start += width;
-		}
-	}
-	return lines.length ? lines : [""];
+export function normalizePastedText(text: string): string {
+	return text.replace(/\r\n|[\r\n\t]/g, " ");
 }
+
+/**
+ * Normalize pasted text for the multiline note profile: CRLF/CR become LF and
+ * newlines are preserved (tabs still fold to spaces so no row can widen).
+ */
+export function normalizePastedTextNote(text: string): string {
+	return text.replace(/\r\n|\r/g, "\n").replace(/\t/g, " ");
+}
+
+// wrapText (re-exported from ./vim-input-layout) is the greedy cell-aware
+// word-wrap: rows are EXACT slices of the original, so a flat cursor index
+// maps 1:1 to (row, col). Wide CJK/emoji and combining sequences wrap by
+// terminal cells without splitting graphemes. ASCII output matches the old
+// code-unit slicing except for rows that begin with a space, where the whole
+// following word moves to the next row instead of hard-splitting a trailing
+// character.
 
 /** Line start offsets for a wrapped set (flat position → line lookup). */
 function lineOffsets(lines: string[]): number[] {
@@ -296,8 +335,8 @@ export {
 	previousWordBoundary,
 	nextWordBoundary,
 	nextWordDeleteBoundary,
-	wrapText,
 };
+export { wrapText } from "./vim-input-layout";
 
 // =============================================================================
 // Component
@@ -306,46 +345,158 @@ export {
 export function VimInput(props: VimInputProps) {
 	const renderer = useRenderer();
 	const vimOn = () => props.vimMode !== false;
+	const noteProfile = () => props.profile === "note";
 	const [mode, setMode] = createSignal<VimMode>("insert");
 	const [cursor, setCursor] = createSignal(props.value.length);
 	const [visualStart, setVisualStart] = createSignal(0);
 	const [selectionAnchor, setSelectionAnchor] = createSignal<number | null>(null);
 	const [register, setRegister] = createSignal("");
 	const [commandBuffer, setCommandBuffer] = createSignal("");
+	const [exActive, setExActive] = createSignal(false);
+	const [exBuffer, setExBuffer] = createSignal("");
+	const [editorState, setEditorState] = createSignal<EditorState>(
+		createEditorState(props.value, { note: noteProfile() }),
+	);
+	const [measuredTextBoxWidth, setMeasuredTextBoxWidth] = createSignal(0);
+	let textBox: { width: number } | null = null;
 	let previousValue = props.value;
 	let pendingInputValue: string | null = null;
+
+	// A Ctrl+V clipboard read resolves AFTER the await, so the editor may have
+	// unmounted/closed by then. Never touch the parent onInput or the status
+	// bar from a completion that lands after disposal.
+	let disposed = false;
+	onCleanup(() => {
+		disposed = true;
+	});
 
 	const emitInput = (value: string): void => {
 		pendingInputValue = value;
 		props.onInput(value);
 	};
 
-	// Wrap width: the chat panel is the centre of a 3-panel layout. Terminal
-	// widths vary 80-200+, so derive from the renderer and clamp.
-	const wrapWidth = () => Math.max(24, Math.min(72, renderer.width - 64));
+	// Wrap against the laid-out text box, not the terminal. The fallback is used
+	// only before OpenTUI's first layout pass; onSizeChange publishes the real
+	// width on initial layout and every panel/terminal resize.
+	const wrapWidth = () => Math.max(1, (measuredTextBoxWidth() || renderer.width) - 4);
+	const maxRows = () => Math.max(1, Math.floor(props.maxRows ?? DEFAULT_MAX_ROWS));
 
-	// Wrapped display lines + flat↔(row,col) mapping (recomputed per render).
-	const lines = () => wrapText(props.value || "", wrapWidth());
-	const offsets = () => lineOffsets(lines());
+	// The cell-aware layout is memoized on (value, width): the full
+	// Intl.Segmenter wrap only re-runs when the text or the width changes,
+	// not on every keystroke/render. lines/offsets are derived from it.
+	const layout = createMemo(() => new CellLayout(props.value || "", wrapWidth()));
+	const lines = createMemo(() =>
+		layout().rows.map((row) => layout().source.slice(row.start, row.end)),
+	);
+	const offsets = createMemo(() => lineOffsets(lines()));
 
-	const flatToLineCol = (pos: number): { line: number; col: number } => {
-		const offs = offsets();
-		const ls = lines();
-		if (offs.length === 0) return { line: 0, col: 0 };
-		let line = 0;
-		for (let i = 0; i < offs.length; i++) {
-			if (pos < offs[i]) break;
-			line = i;
+	const applyEditorTransition = (key: Parameters<typeof transitionEditor>[1]): void => {
+		const core = editorState();
+		const current: EditorState = {
+			...core,
+			value: props.value,
+			// Core-dispatched keys use the immutable core as their authoritative
+			// state. Solid/OpenTUI may batch the mirrored rendering signals until
+			// after the key callback; reading those here made an immediate `A` then
+			// character insert use the pre-A cursor.
+			cursor: core.cursor,
+			mode: core.mode,
+			visualAnchor: core.visualAnchor,
+			register: core.register,
+			commandBuffer: core.commandBuffer,
+		};
+		const result = transitionEditor(current, key, layout());
+		setEditorState(result.state);
+		if (result.state.value !== props.value) emitInput(result.state.value);
+		setCursor(result.state.cursor);
+		setMode(result.state.mode);
+		setVisualStart(result.state.visualAnchor ?? result.state.cursor);
+		setRegister(result.state.register);
+		setCommandBuffer(result.state.commandBuffer || result.state.countBuffer);
+		setExActive(result.state.exActive);
+		setExBuffer(result.state.exBuffer);
+		setSelectionAnchor(null);
+		if (result.effect === "submit" && props.value.trim() && !props.isStreaming) {
+			props.onSubmit();
 		}
-		const col = Math.max(0, Math.min(pos - offs[line], ls[line].length));
-		return { line, col };
+		if (result.effect === "ex-command") handleExCommand(result.state.exBuffer);
+		if (result.effect === "ex-error") {
+			setStatusMessage(`Unknown Ex command: :${result.state.exBuffer}`);
+		}
 	};
 
-	const lineColToFlat = (line: number, col: number): number => {
-		const offs = offsets();
-		const ls = lines();
-		const li = Math.max(0, Math.min(line, ls.length - 1));
-		return offs[li] + Math.max(0, Math.min(col, ls[li].length));
+	interface SaveOutcome {
+		ok: boolean;
+		message?: string;
+	}
+
+	/**
+	 * Shared save path for :w, :wq, and Ctrl+S. Resolves { ok: true } only when
+	 * an onSave handler is present AND completes; rejections (sync throws too)
+	 * are caught — never an unhandled rejection — and published as
+	 * "Save failed: <message>". Absence of a save handler never claims success.
+	 * An onSave that resolves with a string carries that as the success
+	 * message; a void resolution has no message (callers fall back to the
+	 * generic "Note saved" where the flow always publishes).
+	 */
+	const saveNote = async (): Promise<SaveOutcome> => {
+		if (!props.onSave) return { ok: false };
+		try {
+			const result = await props.onSave();
+			return { ok: true, message: typeof result === "string" ? result : undefined };
+		} catch (error) {
+			setStatusMessage(
+				`Save failed: ${error instanceof Error ? error.message : String(error)}`,
+			);
+			return { ok: false };
+		}
+	};
+
+	/**
+	 * Run a completed editor-local Ex command (:w/:q/:q!/:wq). Save/close
+	 * ordering matters: :wq awaits a SUCCESSFUL save before onClose, and :q
+	 * refuses while dirty, publishing a status instead of closing.
+	 */
+	const handleExCommand = (cmd: string): void => {
+		if (cmd === "w") {
+			void saveNote().then((result) => {
+				if (result.ok) setStatusMessage(result.message ?? "Note saved");
+			});
+			return;
+		}
+		if (cmd === "q") {
+			if (props.dirty) {
+				setStatusMessage("Unsaved changes — :w saves, :q! discards");
+				return;
+			}
+			props.onClose?.();
+			return;
+		}
+		if (cmd === "q!") {
+			props.onClose?.({ discard: true });
+			return;
+		}
+		if (cmd === "wq") {
+			void saveNote().then((result) => {
+				if (result.ok) props.onClose?.();
+			});
+			return;
+		}
+	};
+
+	const syncCoreFromView = (): void => {
+		setEditorState((current) => ({
+			...current,
+			value: props.value,
+			cursor: cursor(),
+			mode: mode(),
+			visualAnchor:
+				mode() === "visual" || mode() === "visual-line" ? visualStart() : null,
+			register: register(),
+			commandBuffer: commandBuffer(),
+			exActive: exActive(),
+			exBuffer: exBuffer(),
+		}));
 	};
 
 	// Sync cursor when value changes externally
@@ -357,8 +508,10 @@ export function VimInput(props: VimInputProps) {
 			previousValue = value;
 			pendingInputValue = null;
 			if (!internalEdit) {
-				setCursor(mode() === "insert" ? value.length : Math.max(0, value.length - 1));
+				const nextCursor = mode() === "insert" ? value.length : Math.max(0, value.length - 1);
+				setCursor(nextCursor);
 				setSelectionAnchor(null);
+				setEditorState(createEditorState(value, { mode: mode(), cursor: nextCursor, note: noteProfile() }));
 				return;
 			}
 		}
@@ -371,11 +524,47 @@ export function VimInput(props: VimInputProps) {
 
 	// Turning vim off must always restore the plain insert editor, even if the
 	// toggle happened while VimInput was in normal/visual mode.
+	let previousVimOn = vimOn();
 	createEffect(() => {
-		if (vimOn() || mode() === "insert") return;
-		setMode("insert");
-		setCommandBuffer("");
-		setSelectionAnchor(null);
+		const enabled = vimOn();
+		if (!enabled && mode() !== "insert") {
+			setMode("insert");
+			setCommandBuffer("");
+			setSelectionAnchor(null);
+			setExActive(false);
+			setExBuffer("");
+		}
+		if (enabled && !previousVimOn) {
+			setEditorState(createEditorState(props.value, { mode: "insert", cursor: cursor(), note: noteProfile() }));
+		}
+		previousVimOn = enabled;
+	});
+
+	// Shared-editor Ctrl+C registration: while this editor is enabled, focused
+	// and in vim mode it owns Ctrl+C ONLY when the chord means something to it —
+	// the App's global listener runs FIRST, so without this registration the
+	// chord would exit the app instead of reaching the editor. The editor needs
+	// the chord in insert/visual modes (first Ctrl+C returns to normal, exactly
+	// like Esc), while its editor-local Ex command line is open (Ctrl+C cancels
+	// it), and while a normal-mode operator/count is pending (Ctrl+C clears the
+	// pending input). Idle normal mode never registers, so the NEXT Ctrl+C
+	// reaches the App and exits. The effect registers on enter and unregisters
+	// on cleanup (mode change, focus loss, disable, unmount); the store's
+	// counter means one editor's cleanup can never clear another active
+	// editor's registration.
+	createEffect(() => {
+		const ownsChord =
+			props.enabled &&
+			props.focused &&
+			vimOn() &&
+			(mode() === "insert" ||
+				mode() === "visual" ||
+				mode() === "visual-line" ||
+				exActive() ||
+				commandBuffer() !== "");
+		if (ownsChord) {
+			onCleanup(registerSharedVimEditorFocus());
+		}
 	});
 
 	// Core operations
@@ -395,6 +584,7 @@ export function VimInput(props: VimInputProps) {
 		emitInput(props.value.slice(0, from) + props.value.slice(to));
 		setCursor(from);
 		setSelectionAnchor(null);
+		if (vimOn()) syncCoreFromView();
 		return true;
 	};
 
@@ -417,6 +607,7 @@ export function VimInput(props: VimInputProps) {
 			setSelectionAnchor(null);
 		}
 		setCursor(next);
+		if (vimOn()) syncCoreFromView();
 	};
 
 	const deleteRange = (start: number, end: number) => {
@@ -454,9 +645,27 @@ export function VimInput(props: VimInputProps) {
 		emitInput(newText);
 		setCursor(start + text.length);
 		setSelectionAnchor(null);
+		if (vimOn()) syncCoreFromView();
 	};
 
 	const insertChar = (char: string) => insertAt(cursor(), char);
+
+	/**
+	 * Shared paste landing path for bracketed paste AND Ctrl+V: normalize per
+	 * profile (composer folds CR/LF/tab to spaces; note preserves LF, folds
+	 * tabs), then insert at the CURRENT cursor — or replace an active
+	 * Shift-selection — re-reading the live mode/cursor at application time so
+	 * an async clipboard read that resolves after a mode change can never
+	 * insert into the wrong mode. The explicit `paste` core marker keeps a
+	 * single-char clipboard ("\n", "\t") from being reinterpreted as a key.
+	 */
+	const applyPastedText = (raw: string): void => {
+		if (mode() !== "insert") return;
+		const text = noteProfile() ? normalizePastedTextNote(raw) : normalizePastedText(raw);
+		if (!text) return;
+		if (vimOn() && !insertSelection()) applyEditorTransition({ sequence: text, paste: true });
+		else insertAt(cursor(), text);
+	};
 
 	const backspace = () => {
 		if (deleteInsertSelection()) return;
@@ -466,6 +675,7 @@ export function VimInput(props: VimInputProps) {
 			const newText = text.slice(0, pos - 1) + text.slice(pos);
 			emitInput(newText);
 			setCursor(pos - 1);
+			if (vimOn()) syncCoreFromView();
 		}
 	};
 
@@ -614,17 +824,75 @@ export function VimInput(props: VimInputProps) {
 
 		// Block when overlays are open — derived from the overlay registry
 		// (hand-written boolean lists here missed every newly added overlay).
-		if (isAnyOverlayOpen()) return;
-
-		// Multi-key commands (vim mode only)
-		if (vimOn() && commandBuffer() && processCommandBuffer(key)) {
-			return;
-		}
+		// allowInOverlay opts a top-level note editor into owning input even
+		// when it is mounted inside an overlay.
+		if (isAnyOverlayOpen() && !props.allowInOverlay) return;
 
 		const keyName = key.name || "";
 		const keySequence = key.sequence || "";
-		const alt = Boolean(key.meta || key.option || (key as { alt?: boolean }).alt);
 
+		// Ctrl+S saves from EVERY mode (insert, normal, visual, plain) without
+		// changing mode or value, and stops propagation so nothing downstream
+		// treats it as a global shortcut. A message returned by onSave is
+		// published here too; a void onSave publishes nothing.
+		if (key.ctrl && !key.meta && !key.option && keyName.toLowerCase() === "s") {
+			key.stopPropagation();
+			void saveNote().then((result) => {
+				if (result.ok && result.message) setStatusMessage(result.message);
+			});
+			return;
+		}
+
+		// Ctrl+V reads the SYSTEM clipboard (bracketed paste covers the
+		// terminal's own paste path; OpenTUI parses the Ctrl+V byte as a plain
+		// keypress, so the two never double-fire). In Vim insert mode and plain
+		// mode it pastes at the current editor cursor (replacing an active
+		// Shift-selection); in normal/visual Vim mode it is a safe no-op — it
+		// never toggles Vim. The read is async: failures publish a status and
+		// never touch the text, and every rejection is caught.
+		if (key.ctrl && !key.meta && !key.option && keyName.toLowerCase() === "v") {
+			key.stopPropagation();
+			if (vimOn() && mode() !== "insert") return;
+			const reader = props.readClipboard ?? readSystemClipboard;
+			void (async () => {
+				try {
+					const text = await reader();
+					if (disposed) return;
+					if (text === null) {
+						setStatusMessage("Clipboard unavailable");
+						return;
+					}
+					applyPastedText(text);
+				} catch {
+					if (!disposed) setStatusMessage("Clipboard unavailable");
+				}
+			})();
+			return;
+		}
+
+		const alt = Boolean(key.meta || key.option || (key as { alt?: boolean }).alt);
+		const vimCtrlC = key.ctrl && !alt && keyName.toLowerCase() === "c";
+		const selectionEdit = insertSelection() !== null && (
+			keyName === "backspace" ||
+			keyName === "delete" ||
+			(!key.ctrl && !alt && keySequence.length === 1 && keySequence >= " " && keySequence !== "\x7f")
+		);
+		if (vimOn() && mode() !== "insert") {
+			applyEditorTransition(key);
+			return;
+		}
+		if (
+			vimOn() &&
+			mode() === "insert" &&
+			!selectionEdit &&
+			(vimCtrlC || (!key.ctrl && !alt)) &&
+			!(key.shift && ["left", "right", "up", "down", "home", "end"].includes(keyName)) &&
+			keyName !== "up" &&
+			keyName !== "down"
+		) {
+			applyEditorTransition(key);
+			return;
+		}
 		// NORMAL MODE (vim only)
 		if (vimOn() && mode() === "normal") {
 			switch (keyName) {
@@ -758,6 +1026,11 @@ export function VimInput(props: VimInputProps) {
 			}
 
 			if (keyName === "return") {
+				if (noteProfile()) {
+					// Note profile: Enter starts a new line even in plain mode.
+					insertAt(cursor(), "\n");
+					return;
+				}
 				if (props.value.trim() && !props.isStreaming) {
 					props.onSubmit();
 				}
@@ -860,11 +1133,26 @@ export function VimInput(props: VimInputProps) {
 				return;
 			}
 			if (keyName === "up") {
-				moveInsertCursor(moveAcrossLines(cursor(), -1, lines(), offsets()), extend);
+				// Note profile: exact CellLayout rows (hard newlines are rows too).
+				// Composer keeps the legacy flat-lines navigation untouched.
+				if (noteProfile()) {
+					const pos = layout().cellAt(cursor());
+					moveInsertCursor(layout().offsetAt(Math.max(0, pos.row - 1), pos.cell), extend);
+				} else {
+					moveInsertCursor(moveAcrossLines(cursor(), -1, lines(), offsets()), extend);
+				}
 				return;
 			}
 			if (keyName === "down") {
-				moveInsertCursor(moveAcrossLines(cursor(), 1, lines(), offsets()), extend);
+				if (noteProfile()) {
+					const pos = layout().cellAt(cursor());
+					moveInsertCursor(
+						layout().offsetAt(Math.min(layout().rowCount - 1, pos.row + 1), pos.cell),
+						extend,
+					);
+				} else {
+					moveInsertCursor(moveAcrossLines(cursor(), 1, lines(), offsets()), extend);
+				}
 				return;
 			}
 
@@ -940,12 +1228,16 @@ export function VimInput(props: VimInputProps) {
 
 	// Paste (OS clipboard) inserts at the vim cursor in insert mode — the old
 	// native-input delegation was the only paste path, and it landed at the end.
+	// Line breaks and tabs are folded to spaces so a multiline clipboard can
+	// never break the one-logical-line prompt (Enter is the submit key).
+	// Ctrl+V shares this landing path (applyPastedText) so both paste sources
+	// normalize identically and replace Shift-selections the same way.
 	usePaste((ev: { bytes: Uint8Array }) => {
 		if (!props.enabled || !props.focused) return;
-		if (isAnyOverlayOpen()) return;
+		if (isAnyOverlayOpen() && !props.allowInOverlay) return;
 		if (mode() !== "insert") return;
-		const text = new TextDecoder().decode(ev.bytes);
-		if (text) insertAt(cursor(), text);
+		const raw = new TextDecoder().decode(ev.bytes);
+		applyPastedText(raw);
 	});
 
 	const getModeColor = () => {
@@ -972,8 +1264,8 @@ export function VimInput(props: VimInputProps) {
 	const view = () => {
 		const ls = lines();
 		const total = ls.length;
-		const visible = Math.min(total, MAX_ROWS);
-		const target = flatToLineCol(cursor()).line;
+		const visible = Math.min(total, maxRows());
+		const target = layout().rowIndexAt(cursor());
 		const scrollTop = Math.max(0, Math.min(target, Math.max(0, total - visible)));
 		return { ls, total, visible, scrollTop };
 	};
@@ -1001,6 +1293,12 @@ export function VimInput(props: VimInputProps) {
 
 				{/* Wrapped text area — our own cursor overlay, no native input */}
 				<box
+					ref={(renderable) => {
+						textBox = renderable;
+						setMeasuredTextBoxWidth(renderable.width);
+					}}
+					onSizeChange={() => setMeasuredTextBoxWidth(textBox?.width ?? 0)}
+					flexBasis={0}
 					flexGrow={1}
 					border
 					borderColor={props.focused ? (props.vimMode ? "#7aa2f7" : "#00aaff") : "#555555"}
@@ -1017,30 +1315,46 @@ export function VimInput(props: VimInputProps) {
 							</text>
 						}
 					>
-						{(() => {
-							const { ls, scrollTop } = view();
-							const offs = offsets();
-							const c = flatToLineCol(cursor());
-							const vis = selectionRange();
-							const showCursor =
-								mode() === "insert" || mode() === "normal";
-							const showSelection = vis !== null;
+					{(() => {
+						const { ls, scrollTop } = view();
+						const layoutRows = layout().rows;
+						// Exact layout row bounds: the cursor column and selection
+						// edges are SOURCE offsets, so hard-newline rows and wrapped
+						// rows both map 1:1 (cumulative line lengths would drift by
+						// the newline count).
+						const cursorRow = layout().rowIndexAt(cursor());
+						const cursorBounds = layoutRows[cursorRow];
+						const c = {
+							line: cursorRow,
+							col: Math.max(
+								0,
+								Math.min(cursor() - cursorBounds.start, cursorBounds.end - cursorBounds.start),
+							),
+						};
+						const vis = selectionRange();
+						const showCursor =
+							mode() === "insert" || mode() === "normal";
+						const showSelection = vis !== null;
 
-							return (
-								<For each={ls.slice(scrollTop, scrollTop + MAX_ROWS)}>
-									{(lineText, index) => {
-										const row = index() + scrollTop;
-										const rowStart = offs[row] ?? 0;
-										const rowEnd = rowStart + lineText.length;
+						return (
+							<For each={ls.slice(scrollTop, scrollTop + maxRows())}>
+								{(lineText, index) => {
+									const row = index() + scrollTop;
+									const rowStart = layoutRows[row].start;
+									const rowEnd = layoutRows[row].end;
 
-										// Cursor block on this row?
-										let before = "", at = "", after = "", atEnd = false;
-										if (showCursor && row === c.line) {
-											before = lineText.slice(0, c.col);
-											at = lineText[c.col] ?? "";
-											after = lineText.slice(c.col + 1);
-											atEnd = c.col >= lineText.length;
-										}
+									// Cursor block on this row? Split at GRAPHEME
+									// boundaries so an astral surrogate pair, ZWJ
+									// family or combining sequence under the cursor
+									// is highlighted whole — never a lone half.
+									let before = "", at = "", after = "", atEnd = false;
+									if (showCursor && row === c.line) {
+										const split = splitAtGrapheme(lineText, c.col);
+										before = split.before;
+										at = split.at;
+										after = split.after;
+										atEnd = at === "";
+									}
 
 										// Visual selection intersection with this row.
 										let selBefore = "", selText = "", selAfter = "";
@@ -1090,10 +1404,10 @@ export function VimInput(props: VimInputProps) {
 					</Show>
 				</box>
 
-				{/* Scrollbar — appears when the wrapped text exceeds the box */}
-				<Show when={view().total > MAX_ROWS}>
-					<box width={1} marginLeft={1} flexDirection="column">
-						{(() => {
+				{/* Reserve scrollbar width so showing it cannot trigger wrap oscillation. */}
+				<box width={1} marginLeft={1} flexDirection="column">
+					<Show when={view().total > maxRows()}>
+					{(() => {
 							const { total, visible, scrollTop } = view();
 							const range = total - visible;
 							const thumbRow = range > 0 ? Math.round((scrollTop * (visible - 1)) / range) : 0;
@@ -1106,17 +1420,25 @@ export function VimInput(props: VimInputProps) {
 									)}
 								</For>
 							);
-						})()}
-					</box>
-				</Show>
+					})()}
+					</Show>
+				</box>
 
-				{/* Command buffer indicator */}
-				<Show when={vimOn() && commandBuffer()}>
-					<box marginLeft={1}>
-						<text fg="#ffaa00">{commandBuffer()}</text>
-					</box>
-				</Show>
+				{/* Fixed reservation keeps command counts from changing wrap width. */}
+				<box width={4} marginLeft={1}>
+					<Show when={vimOn() && commandBuffer()}>
+						<text fg="#ffaa00">{commandBuffer().slice(-4)}</text>
+					</Show>
+				</box>
 			</box>
+
+			{/* Editor-local Ex command line (note profile, normal-mode `:`). Rendered
+			    visibly; stays local — it never reaches the app's CommandMode. */}
+			<Show when={exActive()}>
+				<box width="100%">
+					<text fg="#ffaa00" attributes={TextAttributes.BOLD}>:{exBuffer()}</text>
+				</box>
+			</Show>
 		</box>
 	);
 }

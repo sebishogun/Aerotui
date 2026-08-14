@@ -4,7 +4,8 @@
 
 import { TextAttributes } from "@opentui/core";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
-import { For, createSignal } from "solid-js";
+import { createEffect, createSignal, For, onCleanup } from "solid-js";
+import { useRenderer } from "@opentui/solid";
 import type { TabId } from "../../core/types";
 import { closeHelp, state } from "../stores/appStore";
 
@@ -14,9 +15,12 @@ import { closeHelp, state } from "../stores/appStore";
 
 interface KeybindingGroup {
 	title: string;
-	/** Tabs this group documents. Untagged groups are global (Navigation, Tabs,
-	 *  Commands, Command Mode). Pressing `?` lands on the first group whose `tabs`
-	 *  includes the active tab (see helpSectionForTab). */
+	/** Tabs this group documents. Tagged groups are the LANDING sections: pressing
+	 *  `?` opens the FIRST group whose `tabs` includes the active tab (see
+	 *  helpSectionForTab), so the primary section must come first per tab.
+	 *  Untagged groups (Mouse, Analysis Settings, Shared Note Editor, Command
+	 *  Mode, …) are reachable by scrolling the nav rail but never a tab's
+	 *  landing section. */
 	tabs?: TabId[];
 	bindings: Array<{
 		key: string;
@@ -76,7 +80,53 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "Ctrl+t", description: "Toggle theme (dark/light)" },
 			{ key: "Esc", description: "Close overlay/cancel" },
 			{ key: "q", description: "Quit application" },
-			{ key: "Ctrl+c", description: "Force quit" },
+			{ key: "Ctrl+c", description: "Interrupt Chat → cancel CFD → focused Vim editor insert/visual → normal → else quit (overlay blocks quit)" },
+		],
+	},
+	{
+		title: "Chat",
+		tabs: ["chat"],
+		bindings: [
+			{ key: "Enter", description: "Send the prompt (single-line composer)" },
+			{ key: "Esc/Ctrl+C/Stop", description: "Stop a running response and keep partial output" },
+			{ key: "Alt+V", description: "Toggle Vim editing — app-wide (chat + every note editor)" },
+			{ key: "Ctrl+V", description: "Paste the system clipboard (insert mode)" },
+			{ key: "/", description: "Search the full chat history from free navigation" },
+		],
+	},
+	{
+		title: "Chat Editor (Vim)",
+		tabs: ["chat"],
+		bindings: [
+			{ key: "Esc / Ctrl+C", description: "Return to normal mode when idle" },
+			{ key: "i a I A", description: "Insert at cursor / after / wrapped-row start / end" },
+			{ key: "v / V", description: "Visual select characters / wrapped rows" },
+			{ key: "h l j k", description: "Move by grapheme / wrapped row" },
+			{ key: "0 / $", description: "Start / end of the wrapped row" },
+			{ key: "w W b B e E ge", description: "Word and WORD motions" },
+			{ key: "f F t T ; ,", description: "Find in row; repeat / reverse the find" },
+			{ key: "d c y + move", description: "Delete / change / yank; dd cc yy act on rows" },
+			{ key: "diw ci( ya\"", description: "Text objects: i/a + w W ( ) [ ] { } < > \" ' ` · b=() B={} · nested pairs, escaped quotes" },
+			{ key: "Ctrl+V", description: "Paste system clipboard — insert mode only (safe no-op in normal/visual)" },
+			{ key: "x X s S D C", description: "Delete, substitute, or edit to row end" },
+			{ key: "p / P", description: "Put the unnamed register after / before" },
+			{ key: "r / ~", description: "Replace graphemes / toggle case" },
+			{ key: "u Ctrl+R .", description: "Undo / redo / repeat the last edit" },
+			{ key: "1-9", description: "Count prefix, e.g. 3w, d2w, 2x, 2;" },
+		],
+	},
+	{
+		title: "Shared Note Editor",
+		bindings: [
+			{ key: "n", description: "Open a note — Learn (anchored), Vault polar, Design History detail, Compare A/B" },
+			{ key: "Enter", description: "Insert a newline (multiline — chat's Enter sends instead)" },
+			{ key: "Alt+V", description: "Global Vim toggle — chat composer + every note editor" },
+			{ key: "Ctrl+V", description: "Paste the system clipboard in insert mode (bracketed paste too)" },
+			{ key: "Ctrl+S / :w", description: "Save and stay open" },
+			{ key: ":q", description: "Close — only when clean" },
+			{ key: ":q!", description: "Discard changes and close" },
+			{ key: ":wq", description: "Save, then close" },
+			{ key: "empty save", description: "Clears / deletes the note (per-store)" },
 		],
 	},
 	{
@@ -168,11 +218,35 @@ const KEYBINDINGS: KeybindingGroup[] = [
 		bindings: [
 			{ key: "m", description: "Toggle MDES / QDES (in inverse-design mode)" },
 			{ key: "i", description: "Inverse design mode (MDES / QDES)" },
+			{ key: "n", description: "NACA generator mode (modify)" },
 			{ key: "h/l", description: "Adjust slider / Cp scale" },
 			{ key: "j/k", description: "Select slider / adjust design alpha" },
 			{ key: "f", description: "Fetch baseline Cp (inverse mode)" },
 			{ key: "Enter", description: "Apply changes / run inverse design" },
 			{ key: "d", description: "Discard changes" },
+		],
+	},
+	{
+		title: "Design History (Shift+V)",
+		tabs: ["design"],
+		bindings: [
+			{ key: "h / l / j / k", description: "Move through snapshots / walk the tree" },
+			{ key: "t", description: "Toggle the genealogy tree view" },
+			{ key: "Enter", description: "Detail view; again restores that state" },
+			{ key: "n", description: "Edit the snapshot's note — detail view only" },
+			{ key: "c", description: "Open Design Compare on the selection" },
+			{ key: "d", description: "Delete (two-press, git-recoverable)" },
+		],
+	},
+	{
+		title: "Design Compare (Shift+C)",
+		tabs: ["design"],
+		bindings: [
+			{ key: "h / l", description: "Move the active timeline marker" },
+			{ key: "Tab", description: "Flip which state (A/B) the marker controls" },
+			{ key: "n", description: "Edit the note of the ACTIVE state (A or B)" },
+			{ key: "s", description: "Swap A ↔ B" },
+			{ key: "Enter", description: "Restore B as the working state" },
 		],
 	},
 	{
@@ -182,6 +256,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "p / f / m", description: "View polars / airfoils / comparisons" },
 			{ key: "j / k", description: "Navigate the list" },
 			{ key: "Enter", description: "Load the selected polar" },
+			{ key: "n", description: "Edit the selected polar's note (multiline)" },
 			{ key: "e", description: "Export data + figures (+ vault)" },
 			{ key: "d", description: "Delete from vault" },
 			{ key: "c", description: "Add to comparison" },
@@ -240,6 +315,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: ":set timestamps on|off", description: "Show HH:MM time on chat messages" },
 			{ key: ":set thinking on|off", description: "Show the agent's thinking/status lines while it works" },
 			{ key: ":chatsearch <q>", description: "Search the full chat history (also / in the chat tab)" },
+			{ key: ":mcp-setup", description: "Register AeroTUI MCP with supported AI agents" },
 			{ key: ":xfoil <cmd> [alpha]", description: "XFOIL graphics (see XFOIL section)" },
 			{ key: ":compare add|clear", description: "Manage comparison" },
 			{ key: ":vsave [name]", description: "Save polar to vault" },
@@ -274,12 +350,46 @@ export const HELP_KEYBINDINGS = KEYBINDINGS;
 // =============================================================================
 
 export function HelpOverlay() {
+	const renderer = useRenderer();
 	// Land on the section for the tab that was active when `?` was pressed. The
 	// overlay is mounted fresh on each open (App.tsx renders it conditionally), so
 	// this initializer runs per-open.
 	const [activeSection, setActiveSection] = createSignal(
 		helpSectionForTab(state.activeTab, KEYBINDINGS),
 	);
+
+	// The nav rail is a real scrollbox (23 two-row groups don't fit short
+	// viewports). Keep the ACTIVE item visible whenever the section changes —
+	// including the initial landing — by nudging scrollTop directly, deferred a
+	// frame so the item's laid-out y/height exist. The timer is tracked so a
+	// fast j/k or an overlay close never scrolls stale state; the rail never
+	// takes keyboard focus (Help's guarded j/k owns navigation).
+	let navScrollTimer: ReturnType<typeof setTimeout> | undefined;
+	onCleanup(() => {
+		if (navScrollTimer) clearTimeout(navScrollTimer);
+	});
+	createEffect(() => {
+		const section = activeSection();
+		if (navScrollTimer) clearTimeout(navScrollTimer);
+		navScrollTimer = setTimeout(() => {
+			const sb = renderer.root.findDescendantById("help-nav-scroll") as unknown as {
+				y: number;
+				height: number;
+				scrollTop: number;
+			} | null;
+			const item = renderer.root.findDescendantById(`help-nav-item-${section}`) as unknown as {
+				y: number;
+				height: number;
+			} | null;
+			if (!sb || !item) return;
+			const contentY = item.y - sb.y + sb.scrollTop;
+			const itemH = item.height || 2;
+			if (contentY < sb.scrollTop || contentY + itemH > sb.scrollTop + sb.height) {
+				// The scrollTop setter clamps to the content bounds.
+				sb.scrollTop = Math.max(0, Math.round(contentY - sb.height / 2));
+			}
+		}, 0);
+	});
 
 	// Keyboard handling
 	useGuardedKeyboard("help", (key) => {
@@ -342,18 +452,22 @@ export function HelpOverlay() {
 
 			{/* Content */}
 			<box flexDirection="row" flexGrow={1}>
-				{/* Section navigation */}
-				<box
-					width={20}
-					borderColor="#333333"
-					border={["right"]}
-					flexDirection="column"
-					paddingTop={1}
-				>
+			{/* Section navigation — a scrollbox rail (fixed 20-col outer box keeps
+			    the right border). Items are 2 rows and flexShrink={0} so the scroll
+			    viewport — never the items — absorbs overflow. */}
+			<box
+				width={20}
+				borderColor="#333333"
+				border={["right"]}
+				flexDirection="column"
+			>
+				<scrollbox id="help-nav-scroll" flexGrow={1} paddingTop={1}>
 					<For each={KEYBINDINGS}>
 						{(group, index) => (
 							<box
+								id={`help-nav-item-${index()}`}
 								height={2}
+								flexShrink={0}
 								paddingLeft={1}
 								backgroundColor={
 									index() === activeSection() ? "#003300" : "transparent"
@@ -373,7 +487,8 @@ export function HelpOverlay() {
 							</box>
 						)}
 					</For>
-				</box>
+				</scrollbox>
+			</box>
 
 				{/* Keybindings list */}
 				<scrollbox flexGrow={1} paddingLeft={2} paddingRight={2} paddingTop={1}>
@@ -383,16 +498,21 @@ export function HelpOverlay() {
 						</text>
 						<box height={1} />
 
-						<For each={KEYBINDINGS[activeSection()].bindings}>
-							{(binding) => (
-								<box height={1} flexDirection="row" paddingLeft={1}>
-									<box width={15}>
-										<text fg="#ffff00">{binding.key}</text>
-									</box>
-									<text fg="#aaaaaa">{binding.description}</text>
+					{/* Binding rows: NO fixed height — descriptions wrap naturally and
+					    the scrollbox clips the overflow. The key column is fixed-width
+					    (padEnd) and flexShrink={0}, so key text can never bleed over the
+					    description; rows themselves flexShrink={0} so the column never
+					    squeezes them. */}
+					<For each={KEYBINDINGS[activeSection()].bindings}>
+						{(binding) => (
+							<box flexDirection="row" flexShrink={0} paddingLeft={1}>
+								<box flexShrink={0}>
+									<text fg="#ffff00">{binding.key.padEnd(16)}</text>
 								</box>
-							)}
-						</For>
+								<text fg="#aaaaaa">{binding.description}</text>
+							</box>
+						)}
+					</For>
 
 						<box height={2} />
 

@@ -96,7 +96,7 @@ export async function isAIAvailable(): Promise<boolean> {
 // =============================================================================
 
 /** Provider display names */
-const PROVIDER_DISPLAY_NAMES: Record<ProviderType, string> = {
+export const PROVIDER_DISPLAY_NAMES: Record<ProviderType, string> = {
 	anthropic: "Anthropic Claude",
 	ollama: "Ollama",
 	llamacpp: "llama.cpp",

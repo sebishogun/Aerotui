@@ -5,7 +5,7 @@
  */
 
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { VaultManager } from "../../core/vault";
 import { generateMockAirfoil, generateMockPolar, isValidPolar } from "../utils/test-helpers";
@@ -274,6 +274,39 @@ describe("Polar Storage", () => {
 		expect(updated?.notes).toBe("Updated notes");
 	});
 
+	test("a failed metadata write leaves memory and disk unchanged", async () => {
+		const polar = generateMockPolar();
+		const stored = await vault.storePolar(polar, polar.airfoil.id, "Original notes");
+		const polarsDir = join(TEST_WORKSPACE_PATH, "polars");
+		const backupDir = join(TEST_WORKSPACE_PATH, "polars-backup");
+
+		// Make the metadata target unwritable without mocking the persistence path:
+		// replacing its parent directory with a file forces atomicWrite to reject.
+		renameSync(polarsDir, backupDir);
+		writeFileSync(polarsDir, "not a directory");
+		try {
+			await expect(
+				vault.updatePolarMeta(stored.id, {
+					notes: "Failed notes",
+					tags: ["failed"],
+					pinned: true,
+				}),
+			).rejects.toThrow();
+
+			const inMemory = vault.getPolar(stored.id);
+			expect(inMemory?.notes).toBe("Original notes");
+			expect(inMemory?.tags).toEqual([]);
+			expect(inMemory?.pinned).toBe(false);
+		} finally {
+			rmSync(polarsDir, { force: true });
+			renameSync(backupDir, polarsDir);
+		}
+
+		const reloaded = new VaultManager(TEST_WORKSPACE_PATH);
+		await reloaded.loadWorkspace();
+		expect(reloaded.getPolar(stored.id)?.notes).toBe("Original notes");
+	});
+
 	test("updatePolarMeta updates pinned status", async () => {
 		const polar = generateMockPolar();
 		const stored = await vault.storePolar(polar, polar.airfoil.id);
@@ -281,6 +314,31 @@ describe("Polar Storage", () => {
 		const updated = await vault.updatePolarMeta(stored.id, { pinned: true });
 
 		expect(updated?.pinned).toBe(true);
+	});
+
+	test("updated notes persist across vault instances", async () => {
+		const polar = generateMockPolar();
+		const stored = await vault.storePolar(polar, polar.airfoil.id, "Original notes");
+
+		await vault.updatePolarMeta(stored.id, { notes: "Updated notes" });
+
+		// Create new vault and load
+		const newVault = new VaultManager(TEST_WORKSPACE_PATH);
+		await newVault.loadWorkspace();
+
+		expect(newVault.getPolar(stored.id)?.notes).toBe("Updated notes");
+	});
+
+	test("a cleared note persists as an empty string across reload", async () => {
+		const polar = generateMockPolar();
+		const stored = await vault.storePolar(polar, polar.airfoil.id, "Notes to clear");
+
+		await vault.updatePolarMeta(stored.id, { notes: "" });
+
+		const newVault = new VaultManager(TEST_WORKSPACE_PATH);
+		await newVault.loadWorkspace();
+
+		expect(newVault.getPolar(stored.id)?.notes).toBe("");
 	});
 
 	test("updatePolarMeta updates tags", async () => {

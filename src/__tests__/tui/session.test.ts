@@ -5,6 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	FIRST_RUN_SESSION,
+	createSessionPersistenceScheduler,
 	mergeAnalysisSettings,
 	parseSession,
 	serializeSession,
@@ -17,12 +18,25 @@ describe("tui session", () => {
 			activeTab: "analysis" as const,
 			airfoilName: "NACA 2412",
 			analysisSettings: { Re: 5e5, alphaMax: 12 },
+			editorVimMode: true,
 		};
 		const back = parseSession(serializeSession(s));
 		expect(back.activeTab).toBe("analysis");
 		expect(back.airfoilName).toBe("NACA 2412");
 		expect(back.analysisSettings?.Re).toBe(5e5);
 		expect(back.analysisSettings?.alphaMax).toBe(12);
+		expect(back.editorVimMode).toBe(true);
+	});
+
+	test("editorVimMode round-trips false (an explicit off persists)", () => {
+		const back = parseSession(serializeSession({ editorVimMode: false }));
+		expect(back.editorVimMode).toBe(false);
+	});
+
+	test("parse rejects a non-boolean editorVimMode", () => {
+		const p = parseSession(JSON.stringify({ editorVimMode: "yes", activeTab: "chat" }));
+		expect(p.editorVimMode).toBeUndefined();
+		expect(p.activeTab).toBe("chat");
 	});
 
 	test("parse tolerates corruption and rejects junk values", () => {
@@ -51,5 +65,34 @@ describe("tui session", () => {
 
 	test("first-run session preselects NACA 2412", () => {
 		expect(FIRST_RUN_SESSION.airfoilName).toBe("NACA 2412");
+	});
+
+	test("flush persists the latest debounced snapshot exactly once", async () => {
+		const persisted: Array<{ activeTab?: string; airfoilName?: string }> = [];
+		const scheduler = createSessionPersistenceScheduler(async (session) => {
+			persisted.push(session);
+		}, 60_000);
+
+		scheduler.schedule({ activeTab: "airfoils", airfoilName: "NACA 0012" });
+		scheduler.schedule({ activeTab: "design", airfoilName: "NACA 2412" });
+		await scheduler.flush();
+		await scheduler.flush();
+
+		expect(persisted).toEqual([
+			{ activeTab: "design", airfoilName: "NACA 2412" },
+		]);
+	});
+
+	test("flush persists the latest editorVimMode with the snapshot", async () => {
+		const persisted: Array<{ editorVimMode?: boolean }> = [];
+		const scheduler = createSessionPersistenceScheduler(async (session) => {
+			persisted.push(session);
+		}, 60_000);
+
+		scheduler.schedule({ editorVimMode: true });
+		scheduler.schedule({ editorVimMode: false });
+		await scheduler.flush();
+
+		expect(persisted).toEqual([{ editorVimMode: false }]);
 	});
 });

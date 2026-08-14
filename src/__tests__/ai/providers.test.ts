@@ -20,6 +20,7 @@ import {
 } from "../../ai/providers";
 import { detectAiBackends } from "../../ai/providers/detect";
 import type { ChatMessage } from "../../ai/client";
+import type { AIProvider } from "../../ai/providers/types";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -206,6 +207,50 @@ describe("OpenAICompatibleProvider.streamChat", () => {
 		await p.streamChat([msg("hi")], {}, { onError: (e) => (err = e) });
 		expect(err).toBeInstanceOf(Error);
 	});
+
+	test("external abort cancels the fetch and prevents completion", async () => {
+		let fetchSignal: AbortSignal | null = null;
+		globalThis.fetch = ((_input: string | URL | Request, init?: RequestInit) =>
+			new Promise<Response>((resolve, reject) => {
+				fetchSignal = init?.signal ?? null;
+				const timer = setTimeout(() => {
+					resolve(new Response('data: {"choices":[{"delta":{"content":"late"}}]}\n'));
+				}, 30);
+				fetchSignal?.addEventListener(
+					"abort",
+					() => {
+						clearTimeout(timer);
+						reject(fetchSignal?.reason ?? new DOMException("Aborted", "AbortError"));
+					},
+					{ once: true },
+				);
+			})) as typeof fetch;
+
+		const provider: AIProvider = new OpenAICompatibleProvider({ type: "ollama", model: "m" });
+		const controller = new AbortController();
+		let completed = false;
+		let error: Error | null = null;
+		const running = provider.streamChat(
+			[msg("hi")],
+			{},
+			{
+				onComplete: () => {
+					completed = true;
+				},
+				onError: (cause) => {
+					error = cause;
+				},
+			},
+			{ signal: controller.signal },
+		);
+
+		controller.abort();
+		await running;
+
+		expect((fetchSignal as AbortSignal | null)?.aborted).toBe(true);
+		expect(completed).toBe(false);
+		expect((error as Error | null)?.name).toBe("AbortError");
+	});
 });
 
 describe("detectAiBackends", () => {
@@ -334,5 +379,35 @@ describe("AeroTUICloudProvider (in development)", () => {
 		const out = await p.chat([msg("hi")], {});
 		expect(out.toLowerCase()).toContain("development");
 		expect(out.toLowerCase()).toContain("local llm");
+	});
+
+	test("external abort stops the placeholder stream without completing", async () => {
+		const provider: AIProvider = new AeroTUICloudProvider({ type: "aerotui-cloud", model: "m" });
+		const controller = new AbortController();
+		let tokens = "";
+		let completed = false;
+		let error: Error | null = null;
+
+		await provider.streamChat(
+			[msg("hi")],
+			{},
+			{
+				onToken: (token) => {
+					tokens += token;
+					controller.abort();
+				},
+				onComplete: () => {
+					completed = true;
+				},
+				onError: (cause) => {
+					error = cause;
+				},
+			},
+			{ signal: controller.signal },
+		);
+
+		expect(tokens).toHaveLength(1);
+		expect(completed).toBe(false);
+		expect((error as Error | null)?.name).toBe("AbortError");
 	});
 });

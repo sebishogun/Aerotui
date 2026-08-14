@@ -70,19 +70,10 @@ install_bun() {
         return 0
     fi
 
-    print_step "Installing Bun runtime..."
-    curl -fsSL https://bun.sh/install | bash
-
-    # Add to current session
-    export BUN_INSTALL="$HOME/.bun"
-    export PATH="$BUN_INSTALL/bin:$PATH"
-
-    if command -v bun &> /dev/null; then
-        print_step "Bun installed: $(bun --version)"
-    else
-        print_error "Failed to install Bun"
-        exit 1
-    fi
+    print_error "Bun is required before AeroTUI can be installed."
+    print_warn "Install Bun from: https://bun.sh/docs/installation"
+    print_warn "Then rerun this installer."
+    return 1
 }
 
 # Install XFOIL
@@ -98,9 +89,15 @@ install_xfoil() {
         arch|manjaro|endeavouros|garuda)
             # Check AUR helpers
             if command -v yay &> /dev/null; then
-                yay -S --noconfirm xfoil 2>/dev/null || yay -S --noconfirm xfoil-bin 2>/dev/null
+                yay -S xfoil 2>/dev/null || yay -S xfoil-bin 2>/dev/null || {
+                    print_warn "XFOIL is unavailable from the configured AUR sources."
+                    print_warn "Install it manually from: https://web.mit.edu/drela/Public/web/xfoil/"
+                }
             elif command -v paru &> /dev/null; then
-                paru -S --noconfirm xfoil 2>/dev/null || paru -S --noconfirm xfoil-bin 2>/dev/null
+                paru -S xfoil 2>/dev/null || paru -S xfoil-bin 2>/dev/null || {
+                    print_warn "XFOIL is unavailable from the configured AUR sources."
+                    print_warn "Install it manually from: https://web.mit.edu/drela/Public/web/xfoil/"
+                }
             else
                 print_warn "No AUR helper found. Install yay or paru first."
                 print_warn "Or manually install XFOIL from: https://web.mit.edu/drela/Public/web/xfoil/"
@@ -108,15 +105,15 @@ install_xfoil() {
             ;;
         ubuntu|debian|linuxmint|pop)
             sudo apt-get update
-            sudo apt-get install -y xfoil || {
-                print_warn "XFOIL not in repos. Building from source..."
-                install_xfoil_from_source
+            sudo apt-get install xfoil || {
+                print_warn "XFOIL is unavailable from the configured repositories."
+                print_warn "Install it manually from: https://web.mit.edu/drela/Public/web/xfoil/"
             }
             ;;
         fedora|rhel|centos)
-            sudo dnf install -y xfoil 2>/dev/null || {
-                print_warn "XFOIL not in repos. Building from source..."
-                install_xfoil_from_source
+            sudo dnf install xfoil 2>/dev/null || {
+                print_warn "XFOIL is unavailable from the configured repositories."
+                print_warn "Install it manually from: https://web.mit.edu/drela/Public/web/xfoil/"
             }
             ;;
         *)
@@ -124,39 +121,6 @@ install_xfoil() {
             print_warn "Download from: https://web.mit.edu/drela/Public/web/xfoil/"
             ;;
     esac
-}
-
-install_xfoil_from_source() {
-    local XFOIL_DIR="/tmp/xfoil-build"
-    mkdir -p "$XFOIL_DIR"
-    cd "$XFOIL_DIR"
-
-    # Download XFOIL
-    wget -q "https://web.mit.edu/drela/Public/web/xfoil/xfoil6.99.tgz" -O xfoil.tgz
-    tar xzf xfoil.tgz
-    cd Xfoil
-
-    # Build (requires gfortran)
-    if ! command -v gfortran &> /dev/null; then
-        case $OS in
-            ubuntu|debian|linuxmint|pop)
-                sudo apt-get install -y gfortran
-                ;;
-            fedora|rhel|centos)
-                sudo dnf install -y gcc-gfortran
-                ;;
-        esac
-    fi
-
-    cd plotlib && make && cd ..
-    cd bin && make xfoil && cd ..
-
-    # Install
-    sudo cp bin/xfoil /usr/local/bin/
-    sudo chmod +x /usr/local/bin/xfoil
-
-    cd "$OLDPWD"
-    rm -rf "$XFOIL_DIR"
 }
 
 # Install OpenVSP
@@ -188,72 +152,6 @@ install_openvsp() {
     else
         print_warn "OpenVSP installation may have failed. Check manually."
     fi
-}
-
-install_yay() {
-    print_step "Installing yay AUR helper..."
-    local YAY_DIR="/tmp/yay-build"
-    mkdir -p "$YAY_DIR"
-    cd "$YAY_DIR"
-
-    sudo pacman -S --needed --noconfirm git base-devel go
-    git clone https://aur.archlinux.org/yay.git
-    cd yay
-    makepkg -si --noconfirm
-
-    cd "$OLDPWD"
-    rm -rf "$YAY_DIR"
-}
-
-install_openvsp_from_source() {
-    print_step "Building OpenVSP from source (this will take a while)..."
-
-    # Install build dependencies
-    case $OS in
-        ubuntu|debian|linuxmint|pop)
-            sudo apt-get install -y \
-                cmake build-essential \
-                libfreeglut3-dev libglew-dev \
-                libxml2-dev libcminpack-dev \
-                python3-dev swig \
-                doxygen graphviz
-            ;;
-        fedora|rhel|centos)
-            sudo dnf install -y \
-                cmake gcc-c++ \
-                freeglut-devel glew-devel \
-                libxml2-devel cminpack-devel \
-                python3-devel swig \
-                doxygen graphviz
-            ;;
-    esac
-
-    local VSP_VERSION="3.46.0"
-    local BUILD_DIR="/tmp/openvsp-build"
-    mkdir -p "$BUILD_DIR"
-    cd "$BUILD_DIR"
-
-    # Download source
-    wget -q "https://github.com/OpenVSP/OpenVSP/archive/refs/tags/OpenVSP_${VSP_VERSION}.tar.gz"
-    tar xzf "OpenVSP_${VSP_VERSION}.tar.gz"
-    cd "OpenVSP-OpenVSP_${VSP_VERSION}"
-
-    # Build Libraries project first
-    mkdir -p build_libs && cd build_libs
-    cmake ../Libraries -DCMAKE_BUILD_TYPE=Release
-    make -j$(nproc)
-    cd ..
-
-    # Build main OpenVSP
-    mkdir -p build && cd build
-    cmake ../src \
-        -DCMAKE_BUILD_TYPE=Release \
-        -DVSP_LIBRARY_PATH="$BUILD_DIR/OpenVSP-OpenVSP_${VSP_VERSION}/build_libs"
-    make -j$(nproc)
-    sudo make install
-
-    cd "$OLDPWD"
-    rm -rf "$BUILD_DIR"
 }
 
 # Install Python dependencies for OpenVSP
@@ -320,8 +218,8 @@ install_ollama() {
             print_warn "Install Ollama from https://ollama.com/download"
         fi
     else
-        # Official Linux installer
-        curl -fsSL https://ollama.com/install.sh | sh || print_warn "Ollama install failed — see https://ollama.com/download"
+        print_warn "Install Ollama manually from: https://ollama.com/download"
+        print_warn "Then rerun AeroTUI's environment check."
     fi
     if command -v ollama &> /dev/null; then
         print_step "Ollama installed. Pull a model with: ollama pull llama3.2"
@@ -368,9 +266,9 @@ main() {
     echo ""
 
     echo "This script will install:"
-    echo "  1. Bun (JavaScript runtime)"
+    echo "  1. Bun prerequisite check (install Bun first if missing)"
     echo "  2. XFOIL (aerodynamic analysis)"
-    echo "  3. OpenVSP + VSPAERO (3D geometry, optional — long compile)"
+    echo "  3. OpenVSP + VSPAERO (verified per-user binary, optional)"
     echo "  4. AeroTUI and dependencies"
     echo "  5. hunk (git diff viewer for the Git tab)"
     echo "  6. Ollama (optional local AI backend, asked separately)"

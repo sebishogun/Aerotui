@@ -47,6 +47,11 @@ export interface ProviderConfig {
 	maxTokens?: number;
 }
 
+export interface ProviderRequestOptions {
+	/** Abort the active request or stream. */
+	signal?: AbortSignal;
+}
+
 // =============================================================================
 // Provider Interface
 // =============================================================================
@@ -74,6 +79,7 @@ export interface AIProvider {
 		messages: ChatMessage[],
 		context: ChatContext,
 		callbacks: StreamCallbacks,
+		options?: ProviderRequestOptions,
 	): Promise<void>;
 
 	/**
@@ -82,6 +88,7 @@ export interface AIProvider {
 	chat(
 		messages: ChatMessage[],
 		context: ChatContext,
+		options?: ProviderRequestOptions,
 	): Promise<string>;
 }
 

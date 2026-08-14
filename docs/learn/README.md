@@ -30,4 +30,20 @@ Read it interactively in the app (`bun run dev` → **Shift+L**), where the diag
 
 See [bibliography.md](bibliography.md) for the cited sources.
 
+## Notes while you read
+
+Press `n` anywhere in a lesson to open the shared note editor, anchored to the
+**current section** — and inside a section, to the block or figure under the
+cursor. It is the same editor the Chat composer and the Vault/Design note
+editors use:
+
+- **Multiline** — `Enter` inserts a newline; `Esc` returns to reading
+- `Ctrl+S` or `:w` saves and stays open · `:q` closes only when clean ·
+  `:q!` discards · `:wq` saves then closes (a failed save stays open)
+- `Alt+V` toggles Vim editing **app-wide** — one persisted preference for
+  Chat and every note editor (`:set vim on|off` and the Settings overlay use
+  the same state): motions, counts, text objects, `u`/`Ctrl+R`/`.`
+- `Ctrl+V` pastes the system clipboard in insert mode; bracketed terminal
+  paste works too
+
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._

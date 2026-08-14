@@ -20,7 +20,6 @@ import { checkClaudeCode, getInstallCommand } from "../checker";
 import {
 	serializeContextForPrompt,
 	cleanupContextFile,
-	setupSystemWideMCP,
 } from "../context";
 
 // =============================================================================
@@ -56,6 +55,7 @@ export class ClaudeCodeProvider implements AICliProvider {
 				error: `Claude Code is not installed. ${status.error}`,
 			};
 		}
+		if (options.signal?.aborted) return { success: false, error: "Command aborted" };
 
 		const { args } = this.buildArgs(options, { streaming: false });
 
@@ -71,11 +71,11 @@ export class ClaudeCodeProvider implements AICliProvider {
 				},
 			});
 
-			// Esc-during-streaming: kill the agent; the failure path discards the
-			// partial output (the message is never pushed).
-			options.signal?.addEventListener("abort", () => {
+			const abortProcess = (): void => {
 				proc.kill("SIGTERM");
-			}, { once: true });
+			};
+			if (options.signal?.aborted) abortProcess();
+			else options.signal?.addEventListener("abort", abortProcess, { once: true });
 
 			const timeout = options.timeout || 120000;
 			let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -89,6 +89,9 @@ export class ClaudeCodeProvider implements AICliProvider {
 			const exitPromise = proc.exited.then(async (exitCode) => {
 				const stdout = await new Response(proc.stdout).text();
 				const stderr = await new Response(proc.stderr).text();
+				if (options.signal?.aborted) {
+					return { success: false, error: "Command aborted" } as AICliResponse;
+				}
 
 				if (exitCode !== 0) {
 					return {
@@ -106,6 +109,7 @@ export class ClaudeCodeProvider implements AICliProvider {
 				// Clear the timer so a fast reply doesn't leave a 120s timeout alive
 				// (event-loop leak + proc.kill() on an already-exited process).
 				clearTimeout(timeoutId);
+				options.signal?.removeEventListener("abort", abortProcess);
 			}
 		} catch (err) {
 			return {
@@ -127,16 +131,10 @@ export class ClaudeCodeProvider implements AICliProvider {
 			callbacks.onError?.(new Error(`Claude Code is not installed. ${status.error}`));
 			return;
 		}
-
-		// Ensure MCP config is set up system-wide for Claude Code to access AeroTUI tools
-		try {
-			const result = await setupSystemWideMCP();
-			if (result.errors.length > 0) {
-				console.error("MCP setup warnings:", result.errors);
-			}
-		} catch (err) {
-			console.error("MCP setup failed:", err);
-			// Non-fatal - continue without MCP integration
+		if (options.signal?.aborted) {
+			const reason = options.signal.reason;
+			callbacks.onError?.(reason instanceof Error ? reason : new DOMException("Aborted", "AbortError"));
+			return;
 		}
 
 		const { args } = this.buildArgs(options, { streaming: true });
@@ -150,6 +148,11 @@ export class ClaudeCodeProvider implements AICliProvider {
 					CI: "true",
 				},
 			});
+			const abortProcess = (): void => {
+				proc.kill("SIGTERM");
+			};
+			if (options.signal?.aborted) abortProcess();
+			else options.signal?.addEventListener("abort", abortProcess, { once: true });
 
 			let fullResponse = "";
 			let buffer = "";
@@ -178,6 +181,7 @@ export class ClaudeCodeProvider implements AICliProvider {
 			};
 
 			proc.stdout?.on("data", (data: Buffer) => {
+				if (options.signal?.aborted) return;
 				const text = data.toString();
 				buffer += text;
 				fullResponse += text;
@@ -203,6 +207,7 @@ export class ClaudeCodeProvider implements AICliProvider {
 			});
 
 			proc.stderr?.on("data", (data: Buffer) => {
+				if (options.signal?.aborted) return;
 				const text = data.toString();
 				// stderr is PROGRESS noise (spinner frames, update notices) — never
 				// stream it into the visible chat bubble. The old code passed through
@@ -228,8 +233,12 @@ export class ClaudeCodeProvider implements AICliProvider {
 
 			proc.on("close", (code) => {
 				clearTimeout(timeoutId);
+				options.signal?.removeEventListener("abort", abortProcess);
 
-				if (code === 0) {
+				if (options.signal?.aborted) {
+					const reason = options.signal.reason;
+					callbacks.onError?.(reason instanceof Error ? reason : new DOMException("Aborted", "AbortError"));
+				} else if (code === 0) {
 					callbacks.onComplete?.({
 						success: true,
 						content: fullResponse,
@@ -242,6 +251,7 @@ export class ClaudeCodeProvider implements AICliProvider {
 
 			proc.on("error", (err) => {
 				clearTimeout(timeoutId);
+				options.signal?.removeEventListener("abort", abortProcess);
 				callbacks.onError?.(err);
 			});
 		} catch (err) {

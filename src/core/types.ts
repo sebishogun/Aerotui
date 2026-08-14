@@ -709,8 +709,9 @@ export interface AppState {
 	chatStreaming: boolean;
 	/** Current streaming response */
 	chatStreamingResponse: string;
-	/** Vim mode enabled for chat input */
-	chatVimMode: boolean;
+	/** Global Vim editing mode for the shared editors (chat composer + note
+	 *  editors) — app-wide, persisted in the session. Toggled via Alt+V. */
+	editorVimMode: boolean;
 	/** Show timestamps on chat message meta rows (default off — clean opencode look) */
 	chatShowTimestamps: boolean;
 	/** Render the agent's thinking (stderr status stream) while streaming (default off) */
@@ -795,6 +796,8 @@ export interface ChatMessage {
 	timestamp: Date;
 	/** display name of who produced an assistant message (the agent/provider) */
 	author?: string;
+	/** True when the user stopped a stream and this preserves its partial output. */
+	interrupted?: boolean;
 	/** Scrollback identity stamped by the store's windowing (`messageKey` in
 	 *  chat/scrollback) — absent on fresh/DB-loaded messages until first window.
 	 *  Compressed messages carry it as their `chatCompressedOld` key. */

@@ -15,14 +15,12 @@
 
 import { TextAttributes } from "@opentui/core";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
-import { listSnapshots, saveSnapshot } from "../design-snapshots";
+import { analyzeDesignPair, saveDesignVersion } from "../design-actions";
 import {
 	buildAnalysisConfig,
 	consumeDesignRestore,
 	openDesignCompare,
 	openDesignSnapshots,
-	designLineageHead,
-	setDesignLineageHead,
 } from "../stores/appStore";
 import { getAnalysisService } from "../../analysis";
 import { logError } from "../logger";
@@ -79,8 +77,6 @@ import {
 	addPolarToComparison,
 	isAnyOverlayOpen,
 	layoutEpoch,
-	runPolarAnalysis,
-	runQuickAnalysis,
 	selectAirfoil,
 	setActiveTab,
 	setInputMode,
@@ -1897,114 +1893,50 @@ export function DesignTab() {
 		}
 
 		setCompareAnalyzing(true);
-		const settings = state.analysisSettings;
-
-		if (type === "quick") {
-			setStatusMessage(`Analyzing ${airfoilA.name} and ${airfoilB.name}...`);
-
-			try {
-				// Import analysis service
-				const { getAnalysisService } = await import("../../analysis");
-				const service = getAnalysisService();
-				const alpha = 5; // Default alpha for quick analysis
-
-				// Analyze A
-				let resultA: { CL: number; CD: number; CM: number } | null = null;
-				try {
-					if (airfoilA.kulfan) {
-						resultA = await service.analyze(airfoilA, alpha, settings.Re);
-					} else if (airfoilA.coordinates) {
-						// Use XFOIL as fallback
-						const xfoil = new XfoilWrapper();
-						const xResult = await xfoil.analyze(airfoilA, {
-							alpha,
-							Re: settings.Re,
-							Mach: settings.Mach,
-							Ncrit: settings.Ncrit,
-						});
-						resultA = { CL: xResult.CL, CD: xResult.CD, CM: xResult.CM };
-					}
-					if (resultA) {
-						setCompareResultA({
-							CL: resultA.CL,
-							CD: resultA.CD,
-							CM: resultA.CM,
-							LD: resultA.CL / resultA.CD,
-						});
-					}
-				} catch (errA) {
-					const msg = errA instanceof Error ? errA.message : String(errA);
-					setStatusMessage(`Error analyzing ${airfoilA.name}: ${msg}`);
-				}
-
-				// Analyze B
-				let resultB: { CL: number; CD: number; CM: number } | null = null;
-				try {
-					if (airfoilB.kulfan) {
-						resultB = await service.analyze(airfoilB, alpha, settings.Re);
-					} else if (airfoilB.coordinates) {
-						// Use XFOIL as fallback
-						const xfoil = new XfoilWrapper();
-						const xResult = await xfoil.analyze(airfoilB, {
-							alpha,
-							Re: settings.Re,
-							Mach: settings.Mach,
-							Ncrit: settings.Ncrit,
-						});
-						resultB = { CL: xResult.CL, CD: xResult.CD, CM: xResult.CM };
-					}
-					if (resultB) {
-						setCompareResultB({
-							CL: resultB.CL,
-							CD: resultB.CD,
-							CM: resultB.CM,
-							LD: resultB.CL / resultB.CD,
-						});
-					}
-				} catch (errB) {
-					const msg = errB instanceof Error ? errB.message : String(errB);
-					setStatusMessage(`Error analyzing ${airfoilB.name}: ${msg}`);
-				}
-
-				if (resultA && resultB) {
-					const ldA = resultA.CL / resultA.CD;
-					const ldB = resultB.CL / resultB.CD;
-					const diffLD = (ldB - ldA).toFixed(1);
-					setStatusMessage(
-						`Done! A: L/D=${ldA.toFixed(1)}, B: L/D=${ldB.toFixed(1)} (diff ${diffLD})`,
-					);
-				}
-			} catch (err) {
-				const msg = err instanceof Error ? err.message : String(err);
-				setStatusMessage(`Analysis failed: ${msg}`);
-			}
-		} else {
-			// Polar analysis - run on A first, add to comparison, then do B
-			setStatusMessage(`Generating polar for ${airfoilA.name}...`);
-
-			try {
-				// Select A and run polar
-				selectAirfoil(airfoilA);
-				await runPolarAnalysis();
-
-				// Add A's polar to comparison
-				addPolarToComparison();
-
-				// Now run polar for B
-				setStatusMessage(`Generating polar for ${airfoilB.name}...`);
-				selectAirfoil(airfoilB);
-				await runPolarAnalysis();
-
-				// Switch to Analysis tab to see comparison
+		setStatusMessage(
+			type === "quick"
+				? `Analyzing ${airfoilA.name} and ${airfoilB.name}...`
+				: `Generating polars for ${airfoilA.name} and ${airfoilB.name}...`,
+		);
+		try {
+			const pair = await analyzeDesignPair(
+				getAnalysisService(),
+				airfoilA,
+				airfoilB,
+				type,
+				state.analysisSettings,
+			);
+			if (pair.type === "quick") {
+				const { resultA, resultB } = pair;
+				const ldA = resultA.CL / resultA.CD;
+				const ldB = resultB.CL / resultB.CD;
+				setCompareResultA({
+					CL: resultA.CL,
+					CD: resultA.CD,
+					CM: resultA.CM,
+					LD: ldA,
+				});
+				setCompareResultB({
+					CL: resultB.CL,
+					CD: resultB.CD,
+					CM: resultB.CM,
+					LD: ldB,
+				});
+				setStatusMessage(
+					`Done! A: L/D=${ldA.toFixed(1)}, B: L/D=${ldB.toFixed(1)} (diff ${(ldB - ldA).toFixed(1)})`,
+				);
+			} else {
+				addPolarToComparison(pair.polarA);
+				addPolarToComparison(pair.polarB);
 				setActiveTab("analysis");
 				setStatusMessage("Polars ready! View comparison in Analysis tab.");
-			} catch (err) {
-				const msg = err instanceof Error ? err.message : String(err);
-				setStatusMessage(`Polar generation failed: ${msg}`);
 			}
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
+			setStatusMessage(`${type === "quick" ? "Analysis" : "Polar generation"} failed: ${msg}`);
+		} finally {
+			setCompareAnalyzing(false);
 		}
-
-		setCompareAnalyzing(false);
 	};
 
 	const originalAirfoil = () => state.selectedAirfoil;
@@ -2174,10 +2106,17 @@ export function DesignTab() {
 
 	const handleSave = () => {
 		const mod = modifiedAirfoil() || nacaPreview();
-		if (mod) {
+		if (!mod) return;
+		try {
+			const snapshot = saveDesignVersion(mod, {
+				result: designAnalysis()?.mod,
+				note: "modified geometry",
+			});
 			selectAirfoil(mod);
-			setStatusMessage("Saved as new version");
+			setStatusMessage(`Saved ${snapshot.name} as ${snapshot.id}`);
 			handleReset();
+		} catch (error) {
+			setStatusMessage(`Save failed: ${error instanceof Error ? error.message : error}`);
 		}
 	};
 
@@ -2212,15 +2151,11 @@ export function DesignTab() {
 			// snapshot (the carousel then flips through the design's history).
 			if (mod && modR) {
 				try {
-					// Parent under the newest snapshot OF THE SAME airfoil — NOT the global
-				// newest (listSnapshots()[0]), which welded airfoil B under A's family.
-				const parentId = designLineageHead() ?? listSnapshots().find((s) => s.name === mod.name)?.id;
-					const snap = saveSnapshot(mod, {
+					const snap = saveDesignVersion(mod, {
 						result: modR,
 						note: "auto @ analyze",
-						parentId,
 					});
-					setDesignLineageHead(snap.id);
+					void snap;
 				} catch {
 					/* snapshot store unavailable — analysis result still shown */
 				}
@@ -2242,12 +2177,10 @@ export function DesignTab() {
 			setStatusMessage("Nothing to snapshot — select an airfoil first");
 			return;
 		}
-		const snap = saveSnapshot(mod, {
+		const snap = saveDesignVersion(mod, {
 			result: designAnalysis()?.mod,
 			note: pendingChanges() ? "modified geometry" : "unmodified",
-			parentId: designLineageHead() ?? listSnapshots()[0]?.id,
 		});
-		setDesignLineageHead(snap.id);
 		setStatusMessage(`Snapshot saved: ${snap.name} (V to browse — git-versioned)`);
 	};
 

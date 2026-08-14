@@ -423,11 +423,18 @@ export class VaultManager {
 	}
 
 	/**
+	 * Save the JSON record without rewriting the derived CSV export.
+	 */
+	private async savePolarMetadata(stored: StoredPolar): Promise<void> {
+		const polarPath = join(this.workspacePath, POLARS_DIR, `${stored.id}.json`);
+		await atomicWrite(polarPath, JSON.stringify(stored, null, 2));
+	}
+
+	/**
 	 * Save polar to disk
 	 */
 	private async savePolar(stored: StoredPolar): Promise<void> {
-		const polarPath = join(this.workspacePath, POLARS_DIR, `${stored.id}.json`);
-		await atomicWrite(polarPath, JSON.stringify(stored, null, 2));
+		await this.savePolarMetadata(stored);
 
 		// Also save as CSV for easy viewing
 		const csvPath = join(this.workspacePath, POLARS_DIR, `${stored.id}.csv`);
@@ -563,12 +570,19 @@ export class VaultManager {
 		const polar = this.workspace?.polars.get(id);
 		if (!polar) return null;
 
-		if (updates.notes !== undefined) polar.notes = updates.notes;
-		if (updates.tags !== undefined) polar.tags = updates.tags;
-		if (updates.pinned !== undefined) polar.pinned = updates.pinned;
+		const updated: StoredPolar = {
+			...polar,
+			...(updates.notes !== undefined ? { notes: updates.notes } : {}),
+			...(updates.tags !== undefined ? { tags: [...updates.tags] } : {}),
+			...(updates.pinned !== undefined ? { pinned: updates.pinned } : {}),
+		};
 
-		await this.savePolar(polar);
-		return polar;
+		// Publish the new in-memory value only after the atomic metadata write
+		// succeeds. CSV contains analysis data only, so metadata edits need not
+		// rewrite it.
+		await this.savePolarMetadata(updated);
+		this.workspace!.polars.set(id, updated);
+		return updated;
 	}
 
 	// ===========================================================================

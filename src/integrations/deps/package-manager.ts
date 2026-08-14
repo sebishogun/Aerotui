@@ -214,7 +214,7 @@ function detectDistro(): string | undefined {
 	return undefined;
 }
 
-function detectPackageManager(os: string, distro?: string): PackageManager {
+export function detectPackageManager(os: string, distro?: string): PackageManager {
 	if (os === "macos") {
 		if (commandExists("brew")) {
 			return {
@@ -234,7 +234,7 @@ function detectPackageManager(os: string, distro?: string): PackageManager {
 			const aurHelper = detectAURHelper();
 			return {
 				name: "pacman",
-				installCmd: aurHelper !== "none" ? `${aurHelper} -S --noconfirm` : "pacman -S --noconfirm",
+				installCmd: aurHelper !== "none" ? `${aurHelper} -S` : "pacman -S",
 				updateCmd: aurHelper !== "none" ? `${aurHelper} -Sy` : "pacman -Sy",
 				checkCmd: "pacman -Q",
 				requiresSudo: aurHelper === "none", // AUR helpers don't need sudo for install
@@ -246,7 +246,7 @@ function detectPackageManager(os: string, distro?: string): PackageManager {
 		if (distro === "debian" || commandExists("apt")) {
 			return {
 				name: "apt",
-				installCmd: "apt install -y",
+				installCmd: "apt install",
 				updateCmd: "apt update",
 				checkCmd: "dpkg -s",
 				requiresSudo: true,
@@ -257,7 +257,7 @@ function detectPackageManager(os: string, distro?: string): PackageManager {
 		if (distro === "fedora" || commandExists("dnf")) {
 			return {
 				name: "dnf",
-				installCmd: "dnf install -y",
+				installCmd: "dnf install",
 				updateCmd: "dnf check-update",
 				checkCmd: "rpm -q",
 				requiresSudo: true,

@@ -27,7 +27,8 @@ frees it).
 | `Ctrl+s` | Settings overlay |
 | `:` or `Ctrl+p` | Command mode (the palette) |
 | `Ctrl+F` | Global fuzzy finder (airfoils + tabs) |
-| `q` / `Ctrl+c` | Quit |
+| `q` | Quit |
+| `Ctrl+c` | Interrupt active Chat · cancel active CFD · focused Vim editor leaves insert/visual for normal mode · otherwise quit — never while an overlay is open |
 
 ---
 
@@ -102,8 +103,12 @@ Sliders adjust geometry; in modify mode:
 | `f` | Toggle showing all families vs the current airfoil's family |
 | `r` | Quick-restore the selected state |
 | `c` | Open Design Compare seeded on the selection |
+| `n` | Edit the selected snapshot's note — **detail view only** (multiline; see the shared note editor) |
 | `g` / `G` | Jump to ends |
 | `d` | Delete (two-press, git-recoverable) |
+
+Note edits rewrite only the snapshot's **metadata** — they are git-versioned
+like every design change.
 
 ### Design Compare (`Shift+C`)
 
@@ -111,6 +116,7 @@ Sliders adjust geometry; in modify mode:
 |-----|--------|
 | `h` / `l` | Move the active timeline marker |
 | `Tab` | Flip which of A/B the marker controls |
+| `n` | Edit the note of whichever state (A or B) the marker controls |
 | `s` | Swap A ↔ B |
 | `Enter` | Restore B as the working state |
 
@@ -127,6 +133,25 @@ Sliders adjust geometry; in modify mode:
 
 ---
 
+## Vault tab — saved polars
+
+| Key | Action |
+|-----|--------|
+| `j` / `k` | Navigate the list |
+| `Enter` | Load the selected polar |
+| `n` | Edit the selected polar's notes (multiline — see the shared note editor below) |
+| `e` | Export data + figures (+ vault) |
+| `d` | Delete from vault |
+| `c` | Add to comparison |
+| `r` | Refresh |
+
+Select a polar and press `n` (or click `[n] Edit Notes`): the shared note
+editor opens with the current notes. `Ctrl+S` / `:w` save and stay open, `:q`
+closes only when clean, `:q!` discards, `:wq` saves then closes — and saving an
+empty note clears it.
+
+---
+
 ## Chat tab — the AI assistant
 
 | Key | Action |
@@ -136,6 +161,10 @@ Sliders adjust geometry; in modify mode:
 | `:set timestamps on\|off` | Toggle HH:MM times on message meta rows + artifact labels (default off) |
 | `:set thinking on\|off` | Toggle the agent's thinking/status lines above the reply while it works (default off) |
 | `[Enter]` | Engage the conversation / Workspace panel |
+| `Enter` (composer) | Send the prompt — the composer is a **single line**; pasted line breaks/tabs fold to spaces |
+| `Esc` / first `Ctrl+C` / click `Stop` while streaming | Interrupt the active model/agent request and save non-empty partial output as an interrupted reply |
+| `Ctrl+V` (composer) | Paste the **system clipboard** at the cursor in plain / Vim insert mode; bracketed terminal paste also works. Safe no-op in Vim normal/visual — it never toggles Vim |
+| `Alt+V` / click `VIM` | Toggle the **global** Vim editor preference — the chat composer and every note editor (Learn, Vault, Design History detail, Compare) share it; persisted in the session, also `:set vim on\|off` and the Settings overlay |
 | `:chat` | Go to the Chat tab |
 
 Workspace panel (right column, tabs `Context · Workspace · History`): live VSP
@@ -145,6 +174,63 @@ states restore the session `.vsp3`), and shortcut buttons that send `analyze` ·
 `polar` · `vsp status` · `refresh` · `open in OpenVSP GUI`. See
 **[commands.md](commands.md)**, and `docs/api/chat-api.md` for the artifact
 pipeline.
+
+### Shared Vim editor (global — `Alt+V`)
+
+**One editor everywhere.** The chat composer and every note editor (Learn,
+Vault, Design History detail, Compare) are the same editor. `Alt+V` (or
+`:set vim on|off`, or the Settings overlay) toggles it **app-wide** — one
+persisted preference, not per-surface. `Ctrl+V` pastes the system clipboard in
+plain / Vim insert mode (bracketed terminal paste also works) and is a safe
+no-op in Vim normal/visual mode — it never toggles Vim. The composer stays a
+single prompt (Enter sends, pasted line breaks fold to spaces); note editors
+are multiline (Enter inserts a newline).
+
+This is a supported Vim subset, not full emulation. Lines are the composer's
+visually wrapped rows, and the border shows normal, insert, or visual mode.
+
+| Key | Action |
+|-----|--------|
+| `i` / `a` / `I` / `A` | Insert at cursor / after / wrapped-row start / end |
+| `v` / `V` | Visual selection: characters / wrapped rows |
+| `Esc` / idle `Ctrl+C` | Return from insert or visual mode to normal mode; `Ctrl+C` does not quit while a shared Vim editor is focused |
+| `h l j k` or arrows | Move by grapheme / wrapped row; vertical motion keeps the display column |
+| `0` / `$` | Start / end of the wrapped row |
+| `w b e` / `W B E` / `ge` | Word and whitespace-delimited WORD motions; previous word end |
+| `f`/`F`/`t`/`T` `<char>` | Find in the current row; `;` repeats and `,` reverses the last find |
+| `dd` / `cc` / `yy` | Delete / change / yank wrapped rows |
+| `d`/`c`/`y` + `w W b B e E 0 $ h l` | Operator plus motion, such as `dw`, `c$`, or `y0` |
+| `diw` / `ci(` / `ya"` | Text objects (inner `i` / around `a`) for `d`/`c`/`y` and visual mode: `w` `W` `()` `[]` `{}` `<>` `"` `'` `` ` ``, with `b`=`()` and `B`=`{}` aliases. Paired objects resolve the innermost balanced pair (nesting handled); quoted objects skip escaped quotes. Examples: `diw` (delete inner word), `ca(` (change around parens), `viB` (visual inner braces), `ya"` (yank around quotes) |
+| `x` / `X` / `s` / `S` | Delete or substitute graphemes / a wrapped row |
+| `D` / `C` | Delete / change to the wrapped-row end |
+| `p` / `P` | Put the unnamed register after / before the cursor |
+| `r` / `~` | Replace graphemes / toggle case |
+| `u` / `Ctrl+R` / `.` | Undo / redo / repeat the last edit |
+| `1`-`9` | Count prefix, for example `3w`, `d2w`, `2x`, `2;`, or `3~` |
+| `Enter` (composer) | Send the prompt |
+| `Enter` (note editor) | Insert a newline |
+
+### Note editor commands
+
+`n` opens the note editor at each surface — Learn (anchored to the current
+section/block/figure), the selected Vault polar, the Design History **detail**
+view, and the active A/B state in Design Compare.
+
+| Key | Action |
+|-----|--------|
+| `Ctrl+S` / `:w` | Save and stay open |
+| `:q` | Close — only when clean (refuses while dirty) |
+| `:q!` | Discard changes and close |
+| `:wq` | Save, then close (a failed save stays open and dirty) |
+| empty save | Clears the note (Vault) / deletes the note (Learn) / deletes the snapshot note (Design History, Compare) |
+
+Failed saves leave the editor open with the draft still dirty and publish
+`Save failed: …`. Snapshot-note edits rewrite only the snapshot's metadata and
+are git-versioned.
+
+Leaving the Chat tab, clearing Chat, or replacing/loading its session also
+cancels the active request. Late callbacks from an interrupted request are
+ignored, so they cannot publish into the new tab or session state.
 
 ---
 
@@ -210,5 +296,7 @@ command list.
  /    search             xfoil           :    command mode
  Enter select        v   preview mode    Ctrl+s settings
  Esc  disengage      Shift+B  BL data    Ctrl+F global find
-                     Shift+F  figures    q    quit
+                      Shift+F  figures   Alt+V vim toggle
+                                          Ctrl+V paste
+                                          q    quit
 ```

@@ -8,6 +8,7 @@ import {
 	getNote,
 	setNote,
 	countNotes,
+	sectionHasNote,
 	serializeNotes,
 	parseNotes,
 	type NoteMap,
@@ -16,6 +17,11 @@ import {
 describe("noteKey", () => {
 	test("joins module and section ids", () => {
 		expect(noteKey("how-wings-lift", "the-myth")).toBe("how-wings-lift/the-myth");
+	});
+
+	test("a block-anchored note appends the block index", () => {
+		expect(noteKey("how-wings-lift", "the-myth", 3)).toBe("how-wings-lift/the-myth#3");
+		expect(noteKey("m", "s", 0)).toBe("m/s#0");
 	});
 });
 
@@ -46,6 +52,37 @@ describe("setNote / getNote", () => {
 		m = setNote(m, "m", "s", "   ", 2);
 		expect(countNotes(m)).toBe(0);
 		expect(getNote(m, "m", "s")).toBeUndefined();
+	});
+
+	test("block-anchored notes store under the #index key and read back", () => {
+		let m = setNote({}, "m", "s", "on the figure", 5, 2);
+		expect(countNotes(m)).toBe(1);
+		expect(getNote(m, "m", "s", 2)?.text).toBe("on the figure");
+		expect(getNote(m, "m", "s", 2)?.updatedAt).toBe(5);
+	});
+
+	test("a section note and a block-anchored note coexist under one section", () => {
+		let m = setNote({}, "m", "s", "section note", 1);
+		m = setNote(m, "m", "s", "block note", 2, 0);
+		expect(countNotes(m)).toBe(2);
+		expect(getNote(m, "m", "s")?.text).toBe("section note");
+		expect(getNote(m, "m", "s", 0)?.text).toBe("block note");
+	});
+
+	test("clearing a block anchor leaves the section note intact", () => {
+		let m = setNote({}, "m", "s", "section note", 1);
+		m = setNote(m, "m", "s", "block note", 2, 0);
+		m = setNote(m, "m", "s", "   ", 3, 0);
+		expect(countNotes(m)).toBe(1);
+		expect(getNote(m, "m", "s")).toEqual({ text: "section note", updatedAt: 1 });
+	});
+
+	test("sectionHasNote sees block-anchored notes", () => {
+		const m = setNote({}, "m", "s", "block note", 1, 4);
+		expect(sectionHasNote(m, "m", "s")).toBe(true);
+		const plain = setNote({}, "m", "s", "section note", 1);
+		expect(sectionHasNote(plain, "m", "s")).toBe(true);
+		expect(sectionHasNote({}, "m", "s")).toBe(false);
 	});
 
 	test("notes for different sections are independent", () => {

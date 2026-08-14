@@ -182,3 +182,35 @@ describe("wrapText — exact slices (flat cursor ↔ row/col mapping stays exact
 		expect(lines.join("")).toBe(text);
 	});
 });
+
+// =============================================================================
+// Paste normalization — the input is a one-logical-line prompt; multiline
+// clipboard content must be folded to spaces at the input boundary so it can
+// never corrupt the single-row rendering.
+// =============================================================================
+import { normalizePastedText } from "../../tui/components/VimInput";
+
+describe("normalizePastedText — single-line clipboard folding", () => {
+	test("CRLF, CR and LF become spaces", () => {
+		expect(normalizePastedText("one\ntwo")).toBe("one two");
+		expect(normalizePastedText("one\r\ntwo")).toBe("one two");
+		expect(normalizePastedText("one\rtwo")).toBe("one two");
+	});
+
+	test("tabs become spaces", () => {
+		expect(normalizePastedText("a\tb")).toBe("a b");
+	});
+
+	test("ordinary spaces are preserved", () => {
+		expect(normalizePastedText("a  b")).toBe("a  b");
+		expect(normalizePastedText(" a b ")).toBe(" a b ");
+	});
+
+	test("non-whitespace graphemes are preserved", () => {
+		expect(normalizePastedText("中\n😀\te\u0301")).toBe("中 😀 e\u0301");
+	});
+
+	test("empty text stays empty", () => {
+		expect(normalizePastedText("")).toBe("");
+	});
+});

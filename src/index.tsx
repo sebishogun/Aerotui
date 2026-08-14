@@ -13,8 +13,8 @@ import { closePersistentSession } from "./analysis/xfoil/persistent-wrapper";
 import { shutdownXfoilPool } from "./analysis/xfoil/pool";
 import { loadConfig } from "./config/loader";
 import { initializeTheme } from "./config/theme";
-import { setupSystemWideMCP } from "./integrations/ai-cli/context";
 import { App } from "./tui/App";
+import { TUI_RENDER_OPTIONS } from "./tui/renderer-options";
 import { cleanupTerminalBackground, initTerminalBackgroundSync } from "./tui/terminalBackground";
 import { closeXfoilGraphics } from "./visualization/xfoil-graphics";
 import { initGraphics } from "./visualization/graphics-airfoil-renderer";
@@ -70,21 +70,6 @@ async function main() {
 		console.log(`Graphics protocol: ${protocol}`);
 	}
 
-	// Set up MCP servers system-wide for AI agents
-	// This makes AeroTUI tools available to OpenCode, Claude Code, etc.
-	try {
-		const mcpResult = await setupSystemWideMCP();
-		if (debugMode) {
-			console.log(`MCP config written to ${mcpResult.locations.length} locations`);
-			if (mcpResult.errors.length > 0) {
-				console.log("MCP setup warnings:", mcpResult.errors);
-			}
-		}
-	} catch (err) {
-		// Log actual errors regardless of debug mode
-		console.error("MCP setup failed:", err);
-	}
-
 	// Set terminal background to AeroTUI's color
 	// This will be restored on exit
 	initTerminalBackgroundSync();
@@ -97,7 +82,7 @@ async function main() {
 	// in-terminal image painters are separately debounced, so this only makes the
 	// UI smoother — it does NOT busy-spin when idle: OpenTUI is event-driven and
 	// only renders continuously while something requests it (animation/streaming).
-	render(App, { useMouse: true, targetFps: 240 });
+	render(App, TUI_RENDER_OPTIONS);
 }
 
 /**

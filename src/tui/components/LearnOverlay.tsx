@@ -33,12 +33,20 @@ import type { DecodedImage } from "../../visualization/png-decoder";
 import { getProtocol } from "../../visualization/graphics-airfoil-renderer";
 import { closeLearn, consumeLearnJump, displayState, setStatusMessage, state } from "../stores/appStore";
 import { KittyPlotImage } from "./KittyPlotImage";
+import { VimInput } from "./VimInput";
 import { BlockView, formatSource } from "./learn/BlockView";
 import { fitCentered } from "../../visualization/fit-centered";
 import { type FlatEntry, flattenCourse } from "../../learn/flatten";
 import { EQ_IMAGES } from "../../learn/eq-manifest";
 
 const FLAT: FlatEntry[] = flattenCourse(COURSE);
+
+// Injectable persistence seam for the note editor — tests swap in a
+// deterministic fake so overlapping saves can be driven without real disk I/O.
+let persistNotesImpl: (map: NoteMap) => Promise<void> = persistNotes;
+export function setLearnNotesPersistence(persist: (map: NoteMap) => Promise<void>): void {
+	persistNotesImpl = persist;
+}
 
 
 
@@ -103,6 +111,13 @@ export function LearnOverlay() {
 		else setNoteFocused(false);
 	});
 	const [noteDraft, setNoteDraft] = createSignal("");
+	// The last PERSISTED text (loaded at open, refreshed after each save). The
+	// editor is clean when the draft equals the baseline — a dirty note refuses
+	// :q, and :q! discards back to the baseline.
+	const [noteBaseline, setNoteBaseline] = createSignal("");
+	// Responsive editor height: grows with the terminal, but at least 3 rows
+	// and capped at 8 so a long note never swallows the reading pane.
+	const noteMaxRows = (): number => Math.max(3, Math.min(8, Math.floor(renderer.height / 8)));
 	// neovim-style "yank flash": flashes the copied code block for a moment.
 	const [flashCopy, setFlashCopy] = createSignal(false);
 	let flashTimer: ReturnType<typeof setTimeout> | undefined;
@@ -146,13 +161,58 @@ export function LearnOverlay() {
 	const noteAnchor = createMemo<number | undefined>(() =>
 		diagramOpen() ? activeViewable()?.blockIndex : contentFocus() ? blockCursor() : undefined,
 	);
-	const saveNote = (): void => {
+	// The editor session's save target, captured ONCE at open time — every save
+	// in the session writes to that module/section/block even if the live
+	// navigation state changes, so a note can never drift to a new anchor.
+	let noteTarget: { moduleId: string; sectionId: string; blockIndex?: number } | null = null;
+	// Saves serialize through this chain: overlapping Ctrl+S / :w / :wq runs
+	// persist in call order, each completing before the next starts, so a slow
+	// earlier save can never overwrite a later save's disk state or baseline.
+	// Each call awaits ITS OWN completion; a failure rejects only that call and
+	// the chain swallows it so later saves still run.
+	let noteSaveChain: Promise<void> = Promise.resolve();
+	// Open the note editor loaded with the saved text for the anchor ("" when
+	// none) and prime the dirty baseline from that same saved text.
+	const openNoteEditor = (blockIndex?: number): void => {
 		const e = entry();
-		const next = setNote(notes(), e.module.id, e.section.id, noteDraft(), Date.now(), noteAnchor());
-		setNotes(next);
+		noteTarget = { moduleId: e.module.id, sectionId: e.section.id, blockIndex };
+		const existing = getNote(notes(), e.module.id, e.section.id, blockIndex)?.text ?? "";
+		setNoteDraft(existing);
+		setNoteBaseline(existing);
+		setEditingNote(true);
+	};
+	// Persist the current draft WITHOUT closing the editor (Ctrl+S, :w). The
+	// draft and the save target are captured at call time, the baseline is
+	// refreshed only after the disk write settles and from the text that was
+	// actually saved — typing during the async write must not clear the dirty
+	// flag for text that never reached the disk. Resolves with the success
+	// message ("Note saved" / "Note cleared") so the shared save path can
+	// publish the correct status.
+	const saveNote = async (): Promise<string> => {
+		const saved = noteDraft();
+		const target = noteTarget ?? {
+			moduleId: entry().module.id,
+			sectionId: entry().section.id,
+			blockIndex: undefined,
+		};
+		const run = noteSaveChain.then(async () => {
+			const next = setNote(notes(), target.moduleId, target.sectionId, saved, Date.now(), target.blockIndex);
+			setNotes(next);
+			await persistNotesImpl(next);
+			setNoteBaseline(saved);
+			return saved.trim() ? "Note saved" : "Note cleared";
+		});
+		noteSaveChain = run.then(
+			() => undefined,
+			() => undefined,
+		);
+		return run;
+	};
+	// Close the editor. A discard (:q!) restores the draft to the baseline so
+	// nothing unsaved lingers; a clean close (:q, :wq) keeps the saved text.
+	const closeNoteEditor = (options?: { discard?: boolean }): void => {
+		if (options?.discard) setNoteDraft(noteBaseline());
 		setEditingNote(false);
-		void persistNotes(next);
-		setStatusMessage(noteDraft().trim() ? "Note saved" : "Note cleared");
 	};
 	const codeBlocks = createMemo(() => entry().section.blocks.filter((b) => b.kind === "code"));
 	const hasProblems = createMemo(() => entry().section.blocks.some((b) => b.kind === "problem"));
@@ -362,20 +422,22 @@ export function LearnOverlay() {
 					setDiagramOpen(false);
 					setContentFocus(true);
 					setBlockCursor(v.blockIndex);
-					setNoteDraft(getNote(notes(), entry().module.id, entry().section.id, v.blockIndex)?.text ?? "");
-					setEditingNote(true);
+					openNoteEditor(v.blockIndex);
 				}
 				return;
 			}
 			return;
 		}
 
-		// While the note editor is open, a focused <input> owns the keystrokes
-		// (cursor, editing, horizontal scroll). We only intercept Esc to cancel;
-		// everything else is swallowed here so reader nav keys don't also fire.
-		// (Enter saves via the input's onSubmit.)
+		// While the note editor is open, the shared VimInput owns the keystrokes
+		// (typing, motions, Ctrl+S, the editor-local Ex line). Nothing else is
+		// handled here so reader nav keys can't also fire.
+		// Escape ownership: with vim ON every Esc must reach VimInput (insert/
+		// visual -> normal, cancel the Ex line) — closing is :q/:q!/:wq, so Esc
+		// must NOT close the editor. With vim OFF (plain insert editing) Esc
+		// cancels the editor without saving, like the old native input.
 		if (editingNote()) {
-			if (key.name === "escape") return setEditingNote(false);
+			if (!state.editorVimMode && key.name === "escape") return closeNoteEditor({ discard: true });
 			return;
 		}
 
@@ -457,8 +519,7 @@ export function LearnOverlay() {
 				else setStatusMessage("No problems in this section");
 				return;
 			case "n":
-				setNoteDraft(getNote(notes(), entry().module.id, entry().section.id, noteAnchor())?.text ?? "");
-				setEditingNote(true);
+				openNoteEditor(noteAnchor());
 				return;
 		}
 		// Digit keys 1–9 follow the Nth "see also" cross-reference in this section.
@@ -649,23 +710,32 @@ export function LearnOverlay() {
 								</For>
 						</box>
 					</scrollbox>
-					{/* Note editor — a managed <input> (proper cursor + horizontal scroll;
-					    no more typing-on-top-of-itself). Enter saves, Esc cancels,
-					    clearing the text then saving deletes the note. */}
+					{/* Note editor — the shared VimInput (note profile): full Vim
+					    editing (motions, text objects, Ctrl+V paste, local :w/:q/:q!/
+					    :wq), Enter inserts newlines, Ctrl+S/:w save while staying
+					    open, and the global editorVimMode flag drives the mode.
+					    Clearing the text then saving deletes the note. */}
 					<Show when={editingNote()}>
 						<box flexDirection="column" flexShrink={0} border borderColor="#e0b000" paddingLeft={1} paddingRight={1}>
 							<box flexDirection="row">
 								<text fg="#f0c850" attributes={TextAttributes.BOLD}>📝 note</text>
 								<box flexGrow={1} />
-								<text fg="#7a8290">Enter save · Esc cancel · clear to delete</text>
+								<text fg="#7a8290">Ctrl+S/:w save · :q close · :q! discard · Alt+V Vim</text>
 							</box>
-							<input
-								focused={noteFocused()}
+							<VimInput
 								value={noteDraft()}
-								placeholder="Type your note…"
 								onInput={setNoteDraft}
-								onSubmit={() => saveNote()}
-								cursorColor="#f0c850"
+								onSubmit={() => {}}
+								enabled={editingNote()}
+								focused={noteFocused()}
+								vimMode={state.editorVimMode}
+								profile="note"
+								placeholder="Type your note…"
+								maxRows={noteMaxRows()}
+								dirty={noteDraft() !== noteBaseline()}
+								onSave={() => saveNote()}
+								onClose={(options) => closeNoteEditor(options)}
+								allowInOverlay
 							/>
 						</box>
 					</Show>

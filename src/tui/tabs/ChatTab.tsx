@@ -25,6 +25,7 @@ import {
 } from "solid-js";
 import type { ChatContext } from "../../ai/client";
 import type { ChatMessage } from "../../core/types";
+import { interruptChatRequest } from "../chat-session-actions";
 import {
 	type ChatArtifact,
 	type ChatArtifactDiff,
@@ -91,8 +92,6 @@ import {
 	setChatMessages,
 	clearChatMessages,
 	inflateOlderChatBatch,
-	resetChatScrollback,
-	setChatSessionId,
 	setChatInput,
 	openChatSearch,
 	setChatMode as setGlobalChatMode,
@@ -103,13 +102,17 @@ import {
 	appendChatThinking,
 	resetChatThinking,
 	advanceWorkingFrame,
-	setChatVimMode,
+	setEditorVimMode,
 	isAnyOverlayOpen,
 	// Backend choice + agent session key live in the STORE so they survive tab
 	// switches (the tab unmounts per visit; local signals reset and silently
 	// re-selected the first LLM / restarted agent sessions).
 	setChatProvider,
 	setChatHeadlessSessionKey,
+	beginChatRequest,
+	cancelActiveChatRequest,
+	completeChatRequest,
+	isChatRequestActive,
 	openWingDesigner,
 	setVspDesignerPreload,
 	openChatHelp,
@@ -132,6 +135,11 @@ import {
 } from "../../integrations/ai-cli";
 import { prefetchAgentCommandHelp } from "../../integrations/ai-cli/commands";
 import { getChatHistoryDB, type ChatSession } from "../../data/chat-history-db";
+import {
+	deleteChatSession as deleteStoredChatSession,
+	loadChatSession as loadStoredChatSession,
+	startChatSession,
+} from "../chat-session-actions";
 import { generateChatName } from "../../core/chat-auto-namer";
 import { spawn as nodeSpawn, spawnSync as nodeSpawnSync } from "node:child_process";
 
@@ -242,6 +250,9 @@ export function MessageBubble(props: { message: ChatMessage }) {
 				</text>
 				<Show when={timestampLabel(props.message.timestamp.getTime())}>
 					{(t: () => string) => <text fg="#555555"> · {t()}</text>}
+				</Show>
+				<Show when={props.message.interrupted}>
+					<text fg="#ffaa00"> · Interrupted</text>
 				</Show>
 			</box>
 			{/* Assistant: bordered block with embedded artifacts; user: plain text. */}
@@ -663,7 +674,7 @@ export function MainChatPanel(props: {
 	onJumpToMessage: (id: string) => void;
 	/** Render the agent's thinking stream (stderr status) while streaming. */
 	showThinking: boolean;
-	/** Esc-during-streaming: abort the in-flight run (kill the agent, discard). */
+	/** User stop: abort the run and preserve any partial response. */
 	onInterrupt: () => void;
 }) {
 	// The chat input is "engaged" when its panel is selected (focus the centre
@@ -679,6 +690,9 @@ export function MainChatPanel(props: {
 	// grows/shrinks.
 	let inputAnchor: { x: number; y: number; width: number; parent?: { x: number; y: number } | null } | null =
 		null;
+	let mainPanel: { height: number } | null = null;
+	const [mainPanelHeight, setMainPanelHeight] = createSignal(0);
+	const inputMaxRows = () => Math.max(1, Math.floor((mainPanelHeight() - 8) / 2));
 
 	// Esc-dismissed slash menu reopens on the next input change (opencode's
 	// behavior: Esc closes, typing brings it back).
@@ -710,13 +724,6 @@ export function MainChatPanel(props: {
 		// compressed messages into the window (no-op when nothing is compressed).
 		if (key.name === "pageup") {
 			props.onLoadOlder();
-			return;
-		}
-
-		// Ctrl+V toggles vim editing in the input.
-		if (key.ctrl && key.name === "v") {
-			setChatVimMode(!props.vimMode);
-			setStatusMessage(props.vimMode ? "Vim mode OFF" : "Vim mode ON");
 			return;
 		}
 
@@ -800,7 +807,16 @@ export function MainChatPanel(props: {
 	};
 
 	return (
-		<box flexDirection="column" flexGrow={1} padding={1}>
+		<box
+			ref={(renderable) => {
+				mainPanel = renderable;
+				setMainPanelHeight(renderable.height);
+			}}
+			onSizeChange={() => setMainPanelHeight(mainPanel?.height ?? 0)}
+			flexDirection="column"
+			flexGrow={1}
+			padding={1}
+		>
 			<box flexDirection="row" flexShrink={0}>
 				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
 					AI Assistant
@@ -816,8 +832,8 @@ export function MainChatPanel(props: {
 				</Show>
 				<text fg="#ffaa00" attributes={TextAttributes.BOLD}> · WIP</text>
 				<box flexGrow={1} />
-				{/* Clickable vim toggle — Ctrl+V also works; the mouse path makes it
-				    discoverable. Turns VimInput's full vim editing on/off. */}
+				{/* Clickable Vim toggle; the mouse path keeps the supported editing
+				    subset discoverable. */}
 				<box
 					onMouseDown={() => props.onToggleVim()}
 					border
@@ -951,7 +967,17 @@ export function MainChatPanel(props: {
 													{" "}[{getStageLabel(props.currentStage)}]
 												</text>
 											</Show>
-											<text fg="#555555">{" "}Esc to interrupt</text>
+											<text fg="#555555">{" "}Esc / Ctrl+C</text>
+											<box
+												onMouseDown={props.onInterrupt}
+												border
+												borderColor="#ff5555"
+												paddingLeft={1}
+												paddingRight={1}
+												marginLeft={1}
+											>
+												<text fg="#ff7777">Stop</text>
+											</box>
 										</box>
 										{/* Thinking stream (headless agents): the stderr status lines,
 										    dimmed, only when the :set thinking toggle is on. */}
@@ -1005,10 +1031,11 @@ export function MainChatPanel(props: {
 						placeholder={engaged() ? "Type a message — Enter to send · Esc to exit" : "Press Enter to type"}
 						isStreaming={props.isStreaming}
 						vimMode={props.vimMode}
+						maxRows={inputMaxRows()}
 					/>
 				</box>
 				<Show when={!engaged()}>
-					<text fg="#555555">l → focus · Enter → type · Ctrl+V or click [VIM] to toggle vim · / → search</text>
+					<text fg="#555555">l → focus · Enter → type · Alt+V or click [VIM] to toggle vim · / → search</text>
 				</Show>
 
 				{/* Slash-command menu: input starts with `/` in agent mode → the
@@ -1550,7 +1577,6 @@ export function ChatTab() {
 	const chatMode = () => state.chatMode;
 	const setChatMode = (mode: ChatMode) => setGlobalChatMode(mode);
 	const currentSessionId = () => state.chatSessionId;
-	const setCurrentSessionId = (id: number | null) => setChatSessionId(id);
 
 	// =========================================================================
 	// Compressed scrollback: older messages live zlib-compressed in the store;
@@ -1625,18 +1651,20 @@ export function ChatTab() {
 	// Stage tracking for headless mode
 	const [currentStage, setCurrentStage] = createSignal<AICliStage>("idle");
 
-	// Interrupt: the in-flight run's abort controller. Esc during streaming
-	// aborts it — the provider kills the agent process, onError fires, and the
-	// partial output is discarded (no message is pushed).
-	const interruptController = () => interruptRef;
-	let interruptRef: AbortController | null = null;
+	// The controller lives in the store module so tab unmounts cannot orphan an
+	// in-flight provider or agent process.
 	const interruptStream = (): void => {
-		if (!interruptRef) return;
-		interruptRef.abort();
-		interruptRef = null;
-		setStreamingResponse("");
+		const result = interruptChatRequest({
+			sessionId: currentSessionId(),
+			messages: messages(),
+			partial: streamingResponse(),
+			author: assistantLabel(),
+			cancel: cancelActiveChatRequest,
+			publish: setChatMessages,
+		});
+		if (!result.interrupted) return;
 		setCurrentStage("idle");
-		setStatusMessage("Interrupted — response discarded");
+		setStatusMessage(result.preserved ? "Interrupted — partial response saved" : "Interrupted");
 	};
 
 	// Message selection for history panel
@@ -1882,13 +1910,9 @@ export function ChatTab() {
 	// Start a new chat session
 	const startNewSession = () => {
 		const provider = activeProvider();
-		const sessionId = chatDB.startNewSession({
+		return startChatSession({
 			provider: provider || undefined,
-		});
-		setCurrentSessionId(sessionId);
-		setMessages([]);
-		setHeadlessSessionKey(null); // fresh chat → don't continue a prior agent session
-		return sessionId;
+		}, chatDB);
 	};
 
 	// Auto-name session after first exchange
@@ -2079,6 +2103,7 @@ export function ChatTab() {
 		if (!sessionId) {
 			sessionId = startNewSession();
 		}
+		const requestController = beginChatRequest();
 
 		// Add user message
 		const userMessage: ChatMessage = {
@@ -2119,23 +2144,18 @@ export function ChatTab() {
 						model: modelFor(mode),
 						continueSession,
 						effort: effortFor(mode),
-						// Esc-during-streaming aborts this controller; the provider
-						// kills the agent and onError discards the partial reply.
-						signal: (interruptRef = new AbortController()).signal,
+						// Esc, session replacement, and tab changes abort this run.
+						signal: requestController.signal,
 					},
 					{
 						onToken: (token) => {
+							if (!isChatRequestActive(requestController)) return;
 							setStreamingResponse((prev) => prev + token);
 						},
 						onComplete: async (response) => {
 							// Session changed mid-stream (clearChat) — discard, don't splice
 							// the old reply into the new chat. Same guard as the LLM path.
-							if (currentSessionId() !== sessionId) {
-								setIsStreaming(false);
-								setStreamingResponse("");
-								setCurrentStage("idle");
-								return;
-							}
+							if (!isChatRequestActive(requestController) || currentSessionId() !== sessionId) return;
 							const content = response.content || "";
 							if (!content.trim()) {
 								setStatusMessage("Agent returned no text — only tool/status output");
@@ -2153,18 +2173,14 @@ export function ChatTab() {
 							// Session changed while capturing (clearChat / loadSession mid-
 							// capture) — same discard as the entry guard, don't splice the
 							// old reply into the new chat.
-							if (currentSessionId() !== sessionId) {
-								setIsStreaming(false);
-								setStreamingResponse("");
-								setCurrentStage("idle");
-								return;
-							}
+							if (!isChatRequestActive(requestController) || currentSessionId() !== sessionId) return;
 							setMessages((prev) => [...prev, final]);
 							// Agent now has a session for this agent+model — continue it next turn.
 							setHeadlessSessionKey(key);
 							setStreamingResponse("");
 							setIsStreaming(false);
 							setCurrentStage("idle");
+							completeChatRequest(requestController);
 
 							// Save to DB and try auto-naming
 							const sid = currentSessionId();
@@ -2175,23 +2191,30 @@ export function ChatTab() {
 							}
 						},
 						onError: (error) => {
+							if (!isChatRequestActive(requestController)) return;
+							completeChatRequest(requestController);
 							setStatusMessage(`${getToolDisplayName(mode as AICliTool)} Error: ${error.message}`);
 							setIsStreaming(false);
 							setStreamingResponse("");
 							setCurrentStage("idle");
 						},
 						onToolCall: (toolCall) => {
+							if (!isChatRequestActive(requestController)) return;
 							setStatusMessage(`Tool call: ${toolCall.name}`);
 						},
 						onStageChange: (stage) => {
+							if (!isChatRequestActive(requestController)) return;
 							setCurrentStage(stage);
 						},
 						onThinking: (text) => {
+							if (!isChatRequestActive(requestController)) return;
 							appendChatThinking(text);
 						},
 					} as AICliStreamCallbacks,
 				);
 			} catch (err) {
+				if (!isChatRequestActive(requestController)) return;
+				completeChatRequest(requestController);
 				setStatusMessage(`Error: ${err instanceof Error ? err.message : String(err)}`);
 				setIsStreaming(false);
 				setStreamingResponse("");
@@ -2202,6 +2225,7 @@ export function ChatTab() {
 		// Standard LLM provider mode
 		const provider = getDefaultProvider();
 		if (!provider) {
+			completeChatRequest(requestController);
 			setStatusMessage("No AI provider configured. Select a provider first.");
 			setIsStreaming(false);
 			return;
@@ -2223,16 +2247,13 @@ export function ChatTab() {
 		try {
 			await provider.streamChat(messages(), context, {
 			onToken: (token) => {
+				if (!isChatRequestActive(requestController)) return;
 				setStreamingResponse((prev) => prev + token);
 			},
 			onComplete: async (fullResponse) => {
 				// If the session changed while streaming (clearChat started a new one),
 				// discard this completion — don't splice the old reply into the new chat.
-				if (currentSessionId() !== sessionId) {
-					setIsStreaming(false);
-					setStreamingResponse("");
-					return;
-				}
+				if (!isChatRequestActive(requestController) || currentSessionId() !== sessionId) return;
 				if (!fullResponse.trim()) {
 					setStatusMessage("Model returned no text");
 				}
@@ -2248,14 +2269,11 @@ export function ChatTab() {
 				const final = await attachTurnArtifacts(before, beforeTris, assistantMessage);
 				// Session changed while capturing (clearChat / loadSession mid-capture) —
 				// same discard as the entry guard, don't splice the old reply in.
-				if (currentSessionId() !== sessionId) {
-					setIsStreaming(false);
-					setStreamingResponse("");
-					return;
-				}
+				if (!isChatRequestActive(requestController) || currentSessionId() !== sessionId) return;
 				setMessages((prev) => [...prev, final]);
 				setStreamingResponse("");
 				setIsStreaming(false);
+				completeChatRequest(requestController);
 
 				// Save to DB and try auto-naming
 				const sid = currentSessionId();
@@ -2266,13 +2284,17 @@ export function ChatTab() {
 				}
 			},
 			onError: (error) => {
+				if (!isChatRequestActive(requestController)) return;
+				completeChatRequest(requestController);
 				setStatusMessage(`AI Error: ${error.message}`);
 				setIsStreaming(false);
 				setStreamingResponse("");
 			},
-		});
+		}, { signal: requestController.signal });
 		} catch (err) {
 			// streamChat rejected outside its onError path — never leave the chat stuck.
+			if (!isChatRequestActive(requestController)) return;
+			completeChatRequest(requestController);
 			setStatusMessage(`AI Error: ${err instanceof Error ? err.message : String(err)}`);
 			setIsStreaming(false);
 			setStreamingResponse("");
@@ -2280,6 +2302,7 @@ export function ChatTab() {
 	};
 
 	const clearChat = () => {
+		cancelActiveChatRequest();
 		setMessages([]);
 		setStreamingResponse("");
 		resetChatThinking();
@@ -2319,17 +2342,8 @@ export function ChatTab() {
 	// Load a stored session
 	const loadSession = (sessionId: number) => {
 		try {
-			const msgs = chatDB.getMessages(sessionId);
-			const session = chatDB.getSession(sessionId);
+			const session = loadStoredChatSession(sessionId, chatDB);
 			if (session) {
-				setCurrentSessionId(sessionId);
-				chatDB.setCurrentSessionId(sessionId);
-				// Session switch: drop the old window, compressed scrollback and
-				// the filmstrip artifact index — the loaded messages re-window
-				// and re-index fresh below.
-				resetChatScrollback();
-				setMessages(msgs);
-				setHeadlessSessionKey(null); // loaded chat → next agent turn starts fresh
 				setStatusMessage(`Loaded: ${session.name}`);
 			}
 		} catch (err) {
@@ -2340,13 +2354,9 @@ export function ChatTab() {
 	// Delete a stored session
 	const deleteSession = (sessionId: number) => {
 		try {
-			// If deleting current session, start a new one
-			if (sessionId === currentSessionId()) {
-				startNewSession();
-			}
-			chatDB.deleteSession(sessionId);
+			const result = deleteStoredChatSession(sessionId, chatDB);
 			loadStoredSessions();
-			setStatusMessage("Session deleted");
+			setStatusMessage(result.deleted ? "Session deleted" : "Session not found");
 		} catch (err) {
 			setStatusMessage(`Failed to delete: ${err}`);
 		}
@@ -2501,11 +2511,12 @@ export function ChatTab() {
 				activeProvider={activeProvider()}
 				providerName={getActiveProviderName()}
 				chatMode={chatMode()}
-				vimMode={state.chatVimMode}
+				vimMode={state.editorVimMode}
 				currentStage={currentStage()}
 				onToggleVim={() => {
-					setChatVimMode(!state.chatVimMode);
-					setStatusMessage(state.chatVimMode ? "Vim mode OFF" : "Vim mode ON");
+					const next = !state.editorVimMode;
+					setEditorVimMode(next);
+					setStatusMessage(next ? "Vim mode ON" : "Vim mode OFF");
 				}}
 				olderCount={compressedCount()}
 				inflatingOlder={inflatingOlder()}

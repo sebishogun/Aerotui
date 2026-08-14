@@ -1,0 +1,1144 @@
+import { describe, expect, test } from "bun:test";
+import {
+	createEditorState,
+	resolveTextObject,
+	transitionEditor,
+	type EditorKey,
+	type EditorState,
+} from "../../tui/components/vim-editor-core";
+import { CellLayout } from "../../tui/components/vim-input-layout";
+
+function normal(value: string, cursor = Math.max(0, value.length - 1)): EditorState {
+	return createEditorState(value, { mode: "normal", cursor });
+}
+
+function press(
+	state: EditorState,
+	key: string | EditorKey,
+	width = 80,
+): EditorState {
+	const input = typeof key === "string"
+		? { name: key, sequence: key.length === 1 ? key : undefined }
+		: key;
+	return transitionEditor(state, input, new CellLayout(state.value, width)).state;
+}
+
+function keys(state: EditorState, input: string, width = 80): EditorState {
+	for (const key of input) state = press(state, key, width);
+	return state;
+}
+
+describe("shifted commands and wrapped-row lines", () => {
+	test("OpenTUI lowercase name plus shift makes A append at the current wrapped-row end", () => {
+		let state = normal("alpha beta", 0);
+		state = press(state, { name: "a", sequence: "A", shift: true }, 6);
+		expect(state.mode).toBe("insert");
+		expect(state.cursor).toBe(6);
+		state = press(state, "X", 6);
+		expect(state.value).toBe("alpha Xbeta");
+	});
+
+	test("uppercase key names are normalized too", () => {
+		const state = press(normal("alpha beta", 8), { name: "I", sequence: "I" }, 6);
+		expect(state.mode).toBe("insert");
+		expect(state.cursor).toBe(6);
+	});
+
+	test("0, $, I, and A use the current visual row", () => {
+		let state = normal("abcdefghijkl", 8);
+		state = press(state, "0", 4);
+		expect(state.cursor).toBe(8);
+		state = press(state, "$", 4);
+		expect(state.cursor).toBe(11);
+		state = press(state, { name: "i", shift: true, sequence: "I" }, 4);
+		expect(state.cursor).toBe(8);
+	});
+
+	test("V selects exactly the current wrapped row", () => {
+		const state = press(normal("abcdefghijkl", 5), {
+			name: "v",
+			shift: true,
+			sequence: "V",
+		}, 4);
+		expect(state.mode).toBe("visual-line");
+		expect(state.visualAnchor).toBe(4);
+		expect(state.cursor).toBe(7);
+	});
+
+	test("X and P use their shifted meanings", () => {
+		let state = normal("abcd", 2);
+		state = press(state, { name: "x", shift: true, sequence: "X" });
+		expect(state.value).toBe("acd");
+		expect(state.cursor).toBe(1);
+		expect(state.register).toBe("b");
+		state = { ...state, register: "Z" };
+		state = press(state, { name: "p", shift: true, sequence: "P" });
+		expect(state.value).toBe("aZcd");
+	});
+
+	test("S changes the current row and C/D operate to its end", () => {
+		let state = press(normal("abcdefghijkl", 5), {
+			name: "s",
+			shift: true,
+			sequence: "S",
+		}, 4);
+		expect(state.value).toBe("abcdijkl");
+		expect(state.mode).toBe("insert");
+		expect(state.cursor).toBe(4);
+
+		state = press(normal("abcdefghijkl", 5), {
+			name: "d",
+			shift: true,
+			sequence: "D",
+		}, 4);
+		expect(state.value).toBe("abcdeijkl");
+
+		state = press(normal("abcdefghijkl", 5), {
+			name: "c",
+			shift: true,
+			sequence: "C",
+		}, 4);
+		expect(state.value).toBe("abcdeijkl");
+		expect(state.mode).toBe("insert");
+	});
+});
+
+describe("motions and counts", () => {
+	test("e stops at the current word end before advancing to the next word", () => {
+		let state = press(normal("hello world", 1), "e");
+		expect(state.cursor).toBe(4);
+		state = press(state, "e");
+		expect(state.cursor).toBe(10);
+	});
+
+	test("W, B, E, and ge use whitespace-delimited WORDS", () => {
+		let state = press(normal("aa-bb cc.dd ee", 0), { name: "w", shift: true, sequence: "W" });
+		expect(state.cursor).toBe(6);
+		state = press(state, { name: "e", shift: true, sequence: "E" });
+		expect(state.cursor).toBe(10);
+		state = press(state, { name: "b", shift: true, sequence: "B" });
+		expect(state.cursor).toBe(6);
+		state = keys(state, "ge");
+		expect(state.cursor).toBe(4);
+	});
+
+	test("counts repeat motions and edits", () => {
+		let state = keys(normal("one two three four", 0), "3w");
+		expect(state.cursor).toBe(14);
+		state = keys(normal("abcdef", 0), "3x");
+		expect(state.value).toBe("def");
+		state = keys(normal("abcdef", 4), "2X");
+		expect(state.value).toBe("abef");
+	});
+
+	test("counts apply to substitute and ge", () => {
+		let state = keys(normal("abcdef", 0), "3s");
+		expect(state.value).toBe("def");
+		expect(state.mode).toBe("insert");
+
+		state = keys(normal("one two three four", 18), "2ge");
+		expect(state.cursor).toBe(6);
+	});
+
+	test("j and k preserve terminal-cell columns across wrapped rows", () => {
+		let state = press(normal("ab中cd文ef", 1), "j", 4);
+		expect(state.cursor).toBe(4);
+		state = press(state, "k", 4);
+		expect(state.cursor).toBe(1);
+	});
+});
+
+describe("operators, text objects, and visual operations", () => {
+	test("dd/cc/yy target the current wrapped row", () => {
+		let state = keys(normal("abcdefghijkl", 5), "dd", 4);
+		expect(state.value).toBe("abcdijkl");
+		expect(state.register).toBe("efgh");
+
+		state = keys(normal("abcdefghijkl", 5), "cc", 4);
+		expect(state.value).toBe("abcdijkl");
+		expect(state.mode).toBe("insert");
+
+		state = keys(normal("abcdefghijkl", 5), "yy", 4);
+		expect(state.value).toBe("abcdefghijkl");
+		expect(state.register).toBe("efgh");
+	});
+
+	test("operator and motion counts compose", () => {
+		let state = keys(normal("one two three four", 0), "d2w");
+		expect(state.value).toBe("three four");
+		state = keys(normal("one two three four", 0), "2dw");
+		expect(state.value).toBe("three four");
+	});
+
+	test("cw changes through the word end but preserves trailing whitespace", () => {
+		let state = keys(normal("one two three", 0), "cw");
+		expect(state.value).toBe(" two three");
+		expect(state.mode).toBe("insert");
+
+		state = keys(normal("one two three", 0), "c2w");
+		expect(state.value).toBe(" three");
+
+		state = keys(normal("one two", 2), "cw");
+		expect(state.value).toBe("on two");
+		state = keys(normal("a bb", 0), "cw");
+		expect(state.value).toBe(" bb");
+	});
+
+	test("d$, d0, and C use wrapped row bounds", () => {
+		let state = keys(normal("abcdefghijkl", 5), "d$", 4);
+		expect(state.value).toBe("abcdeijkl");
+		state = keys(normal("abcdefghijkl", 6), "d0", 4);
+		expect(state.value).toBe("abcdghijkl");
+	});
+
+	test("diw and ci( use text objects", () => {
+		let state = keys(normal("say hello now", 5), "diw");
+		expect(state.value).toBe("say  now");
+		state = keys(normal("f(a + b) tail", 3), "ci(");
+		expect(state.value).toBe("f() tail");
+		expect(state.mode).toBe("insert");
+		expect(state.cursor).toBe(2);
+	});
+
+	test("ci( accepts the kitty-protocol Shift+9 key shape", () => {
+		let state = keys(normal("f(a + b) tail", 3), "ci");
+		state = press(state, { name: "9", sequence: "(", shift: true });
+
+		expect(state.value).toBe("f() tail");
+		expect(state.mode).toBe("insert");
+		expect(state.cursor).toBe(2);
+	});
+
+	test("visual delete, yank, and change operate on the selection", () => {
+		let state = keys(normal("abcdef", 1), "vllx");
+		expect(state.value).toBe("aef");
+		expect(state.register).toBe("bcd");
+
+		state = keys(normal("abcdef", 1), "vlly");
+		expect(state.value).toBe("abcdef");
+		expect(state.register).toBe("bcd");
+		expect(state.mode).toBe("normal");
+
+		state = keys(normal("abcdef", 1), "vllc");
+		expect(state.value).toBe("aef");
+		expect(state.mode).toBe("insert");
+	});
+
+	test("visual-line selection keeps whole wrapped rows when moving upward", () => {
+		let state = press(normal("abcdefghijkl", 5), {
+			name: "v",
+			shift: true,
+			sequence: "V",
+		}, 4);
+		state = press(state, "k", 4);
+		state = press(state, "d", 4);
+		expect(state.value).toBe("ijkl");
+		expect(state.register).toBe("abcdefgh");
+	});
+});
+
+describe("find, replace, case, history, and repeat", () => {
+	test("kitty Shift+Backspace deletes instead of inserting DEL", () => {
+		const state = press(createEditorState("abc"), {
+			name: "backspace",
+			sequence: "\x7f",
+			shift: true,
+		});
+
+		expect(state.value).toBe("ab");
+		expect(state.cursor).toBe(2);
+	});
+
+	test("f/F/t/T and ;/, find and repeat characters", () => {
+		let state = keys(normal("a-b-c-b-a", 0), "fb");
+		expect(state.cursor).toBe(2);
+		state = press(state, ";");
+		expect(state.cursor).toBe(6);
+		state = press(state, ",");
+		expect(state.cursor).toBe(2);
+		state = keys(normal("a-b-c", 0), "tc");
+		expect(state.cursor).toBe(3);
+		state = keys(normal("a-b-c", 4), "Ta");
+		expect(state.cursor).toBe(1);
+	});
+
+	test("semicolon and comma repeat one find unless they have their own count", () => {
+		let state = keys(normal("a-b-b-b-b", 0), "2fb");
+		expect(state.cursor).toBe(4);
+		state = press(state, ";");
+		expect(state.cursor).toBe(6);
+		state = press(state, ",");
+		expect(state.cursor).toBe(4);
+		state = keys(state, "2;");
+		expect(state.cursor).toBe(8);
+	});
+
+	test("r replaces and ~ toggles graphemes", () => {
+		let state = keys(normal("abcde", 1), "2rX");
+		expect(state.value).toBe("aXXde");
+		state = keys(normal("aBcD", 0), "3~");
+		expect(state.value).toBe("AbCD");
+	});
+
+	test("u and Ctrl+R undo and redo one user edit", () => {
+		let state = press(normal("abcd", 1), "x");
+		expect(state.value).toBe("acd");
+		state = press(state, "u");
+		expect(state.value).toBe("abcd");
+		state = press(state, { name: "r", ctrl: true, sequence: "\u0012" });
+		expect(state.value).toBe("acd");
+	});
+
+	test("dot repeats the last modifying command without replacing its recipe", () => {
+		let state = press(normal("abcdef", 0), "x");
+		state = press(state, ".");
+		expect(state.value).toBe("cdef");
+		state = press(state, ".");
+		expect(state.value).toBe("def");
+	});
+
+	test("an insert session is one undo unit and dot-repeatable", () => {
+		let state = keys(normal("ab", 0), "iXY");
+		state = press(state, "escape");
+		expect(state.value).toBe("XYab");
+		state = press(state, "u");
+		expect(state.value).toBe("ab");
+		state = press(state, { name: "r", ctrl: true, sequence: "\u0012" });
+		expect(state.value).toBe("XYab");
+		state = press(state, ".");
+		expect(state.value).toBe("XXYYab");
+	});
+
+	test("the initial insert-first chat session is undoable and dot-repeatable", () => {
+		let state = createEditorState("ab");
+		state = keys(state, "XY");
+		state = press(state, "escape");
+		expect(state.value).toBe("abXY");
+		state = press(state, "u");
+		expect(state.value).toBe("ab");
+		expect(state.mode).toBe("normal");
+		state = press(state, { name: "r", ctrl: true, sequence: "\u0012" });
+		expect(state.value).toBe("abXY");
+		state = press(state, ".");
+		expect(state.value).toBe("abXXYY");
+	});
+
+	test("dot repeats visual character and visual-line changes", () => {
+		let state = keys(normal("abcdefghi", 0), "vllx");
+		expect(state.value).toBe("defghi");
+		state = press(state, ".");
+		expect(state.value).toBe("ghi");
+
+		state = press(normal("abcdefghijkl", 1), {
+			name: "v",
+			shift: true,
+			sequence: "V",
+		}, 4);
+		state = press(state, "d", 4);
+		expect(state.value).toBe("efghijkl");
+		state = press(state, ".", 4);
+		expect(state.value).toBe("ijkl");
+	});
+
+	test("dot repeats visual text-object edits", () => {
+		let state = keys(normal("one two three", 1), "viwd");
+		expect(state.value).toBe(" two three");
+		state = press(state, ".");
+		expect(state.value).toBe("  three");
+
+		state = keys(normal("f(a) f(b)", 2), "vi(cX");
+		state = press(state, "escape");
+		expect(state.value).toBe("f(X) f(b)");
+		state = keys(state, "www");
+		state = press(state, ".");
+		expect(state.value).toBe("f(X) f(X)");
+	});
+
+	test("visual counts extend the selection and remain dot-repeatable", () => {
+		let state = keys(normal("abcdefghi", 1), "v2ld");
+		expect(state.value).toBe("aefghi");
+		state = press(state, ".");
+		expect(state.value).toBe("ahi");
+	});
+
+	test("a no-op dot does not add an undo entry", () => {
+		const state = { ...normal("abc", 0), lastChange: [{ name: "z", sequence: "z" }] };
+		const repeated = press(state, ".");
+		expect(repeated.value).toBe("abc");
+		expect(repeated.undoStack).toHaveLength(0);
+	});
+});
+
+describe("empty, Unicode, and effects", () => {
+	test("motions and edits do not create negative cursors on empty input", () => {
+		let state = normal("", 0);
+		for (const key of ["h", "l", "x", "X", "0", "$", "w", "b", "e", "~"]) {
+			state = press(state, key, 3);
+			expect(state.cursor).toBe(0);
+			expect(state.value).toBe("");
+		}
+	});
+
+	test("Ctrl-modified normal keys do not execute their unmodified commands", () => {
+		const initial = normal("abcd", 1);
+		for (const name of ["a", "u", "w", "x"]) {
+			const state = press(initial, { name, ctrl: true, sequence: `ctrl-${name}` });
+			expect(state.value).toBe("abcd");
+			expect(state.cursor).toBe(1);
+			expect(state.mode).toBe("normal");
+		}
+	});
+
+	test("name-only special keys never insert their key names", () => {
+		let state = createEditorState("");
+		state = press(state, { name: "space" });
+		state = press(state, { name: "tab" });
+		expect(state.value).toBe("");
+	});
+
+	test("normal motions and x never split emoji or combining graphemes", () => {
+		let state = press(normal("😀e\u0301中", 0), "l");
+		expect(state.cursor).toBe(2);
+		state = press(state, "x");
+		expect(state.value).toBe("😀中");
+		state = press(state, "h");
+		expect(state.cursor).toBe(0);
+		state = press(state, "x");
+		expect(state.value).toBe("中");
+	});
+
+	test("Enter returns submit without changing state", () => {
+		const state = normal("send me", 0);
+		const result = transitionEditor(state, { name: "return", sequence: "\r" }, new CellLayout(state.value, 20));
+		expect(result.effect).toBe("submit");
+		expect(result.state).toEqual(state);
+	});
+});
+
+describe("note profile — multiline insert and Ex commands", () => {
+	function note(value: string, cursor = 0): EditorState {
+		return createEditorState(value, { mode: "normal", cursor, note: true });
+	}
+
+	function noteInsert(value: string, cursor: number): EditorState {
+		return createEditorState(value, { note: true, cursor });
+	}
+
+	function pressNote(
+		state: EditorState,
+		key: string | EditorKey,
+		width = 80,
+	): EditorState {
+		const input = typeof key === "string"
+			? { name: key, sequence: key.length === 1 ? key : undefined }
+			: key;
+		return transitionEditor(state, input, new CellLayout(state.value, width)).state;
+	}
+
+	function keysNote(state: EditorState, input: string, width = 80): EditorState {
+		for (const key of input) state = pressNote(state, key, width);
+		return state;
+	}
+
+	test("Enter in note insert mode inserts a newline instead of submitting", () => {
+		let state = noteInsert("ab", 2);
+		state = pressNote(state, { name: "return", sequence: "\r" });
+		expect(state.value).toBe("ab\n");
+		expect(state.cursor).toBe(3);
+		expect(state.mode).toBe("insert");
+	});
+
+	test("Enter in note insert mode at mid-line splits the line", () => {
+		let state = noteInsert("abcd", 2);
+		state = pressNote(state, { name: "return", sequence: "\r" });
+		expect(state.value).toBe("ab\ncd");
+		expect(state.cursor).toBe(3);
+	});
+
+	test("the composer Enter still submits without mutating", () => {
+		const result = transitionEditor(
+			createEditorState("ab"),
+			{ name: "return", sequence: "\r" },
+			new CellLayout("ab", 20),
+		);
+		expect(result.effect).toBe("submit");
+		expect(result.state.value).toBe("ab");
+	});
+
+	test("pasted sequences with newlines insert verbatim in note mode", () => {
+		let state = noteInsert("a", 1);
+		state = pressNote(state, { sequence: "b\nc", paste: true });
+		expect(state.value).toBe("ab\nc");
+		expect(state.cursor).toBe(4);
+	});
+
+	test("composer paste sequences without newlines insert verbatim too", () => {
+		let state = createEditorState("a");
+		state = pressNote(state, { sequence: "bcd", paste: true });
+		expect(state.value).toBe("abcd");
+	});
+
+	test("a pasted single newline inserts as text in note mode — never an Enter", () => {
+		let state = noteInsert("a", 1);
+		const result = transitionEditor(
+			state,
+			{ sequence: "\n", paste: true },
+			new CellLayout("a", 80),
+		);
+		state = result.state;
+		expect(result.effect).toBeUndefined();
+		expect(state.value).toBe("a\n");
+		expect(state.cursor).toBe(2);
+		expect(state.mode).toBe("insert");
+	});
+
+	test("a pasted single tab inserts verbatim in note mode — never dropped", () => {
+		let state = noteInsert("a", 1);
+		state = pressNote(state, { sequence: "\t", paste: true });
+		expect(state.value).toBe("a\t");
+		expect(state.cursor).toBe(2);
+	});
+
+	test("a pasted single newline inserts as text in the composer profile too", () => {
+		// VimInput folds a composer single newline to a space before the core;
+		// the core must then insert that single-char text as-is (no Enter).
+		let state = createEditorState("a");
+		const result = transitionEditor(
+			state,
+			{ sequence: " ", paste: true },
+			new CellLayout("a", 80),
+		);
+		expect(result.effect).toBeUndefined();
+		expect(result.state.value).toBe("a ");
+	});
+
+	test("a note-mode single-newline paste stays undoable", () => {
+		let state = noteInsert("a", 1);
+		state = pressNote(state, { sequence: "\n", paste: true });
+		expect(state.value).toBe("a\n");
+		state = pressNote(state, "escape");
+		expect(state.mode).toBe("normal");
+		state = pressNote(state, "u");
+		expect(state.value).toBe("a");
+	});
+
+	test("a paste marker in normal mode is a no-op that never toggles anything", () => {
+		const state = press(normal("ab"), { sequence: "hello", paste: true });
+		expect(state.value).toBe("ab");
+		expect(state.mode).toBe("normal");
+		expect(state.commandBuffer).toBe("");
+	});
+
+	test("colon starts a note-profile Ex buffer in normal mode", () => {
+		const state = pressNote(note("hello"), ":");
+		expect(state.exActive).toBe(true);
+		expect(state.exBuffer).toBe("");
+		expect(state.mode).toBe("normal");
+	});
+
+	test("composer colon does not start an Ex buffer", () => {
+		const state = press(normal("hello"), ":");
+		expect(state.exActive).toBe(false);
+		expect(state.exBuffer).toBe("");
+	});
+
+	test("Ex printable keys and backspace edit the buffer without touching the value", () => {
+		let state = pressNote(note("hello"), ":");
+		state = pressNote(state, "w");
+		state = pressNote(state, "q");
+		state = pressNote(state, "backspace");
+		expect(state.exActive).toBe(true);
+		expect(state.exBuffer).toBe("w");
+		expect(state.value).toBe("hello");
+	});
+
+	test("escape cancels Ex input back to normal mode", () => {
+		let state = pressNote(note("hello"), ":");
+		state = pressNote(state, "w");
+		state = pressNote(state, "escape");
+		expect(state.exActive).toBe(false);
+		expect(state.exBuffer).toBe("");
+		expect(state.mode).toBe("normal");
+	});
+
+	test("Enter executes a known Ex command with an ex-command effect", () => {
+		let state = pressNote(note("hello"), ":");
+		state = pressNote(state, "w");
+		const result = transitionEditor(
+			state,
+			{ name: "return", sequence: "\r" },
+			new CellLayout(state.value, 80),
+		);
+		expect(result.effect).toBe("ex-command");
+		expect(result.state.exActive).toBe(false);
+		expect(result.state.exBuffer).toBe("w");
+	});
+
+	test("q! and wq are known Ex commands", () => {
+		for (const cmd of ["q!", "wq"]) {
+			let state = pressNote(note("hello"), ":");
+			for (const ch of cmd) state = pressNote(state, ch);
+			const result = transitionEditor(
+				state,
+				{ name: "return", sequence: "\r" },
+				new CellLayout(state.value, 80),
+			);
+			expect(result.effect, cmd).toBe("ex-command");
+			expect(result.state.exBuffer, cmd).toBe(cmd);
+		}
+	});
+
+	test("unknown Ex commands stay open and report an ex-error effect", () => {
+		let state = pressNote(note("hello"), ":");
+		state = pressNote(state, "x");
+		const result = transitionEditor(
+			state,
+			{ name: "return", sequence: "\r" },
+			new CellLayout(state.value, 80),
+		);
+		expect(result.effect).toBe("ex-error");
+		expect(result.state.exActive).toBe(true);
+		expect(result.state.exBuffer).toBe("x");
+	});
+
+	test("j and k move across hard-newline rows preserving the cell column", () => {
+		let state = note("ab\nwxyz", 1);
+		state = pressNote(state, "j");
+		expect(state.cursor).toBe(4);
+		state = pressNote(state, "k");
+		expect(state.cursor).toBe(1);
+	});
+
+	test("0, $, I, and A use the hard-newline row in notes", () => {
+		let state = note("ab\nwxyz", 5);
+		state = pressNote(state, "0");
+		expect(state.cursor).toBe(3);
+		state = pressNote(state, "$");
+		expect(state.cursor).toBe(6);
+		state = pressNote(state, { name: "a", shift: true, sequence: "A" });
+		expect(state.mode).toBe("insert");
+		expect(state.cursor).toBe(7);
+		state = pressNote(state, "escape");
+		state = pressNote(state, { name: "i", shift: true, sequence: "I" });
+		expect(state.cursor).toBe(3);
+	});
+
+	test("dd/cc/yy target the hard-newline row in notes", () => {
+		let state = note("ab\nwxyz", 5);
+		state = keysNote(state, "dd");
+		expect(state.value).toBe("ab"); // last row: consumes its preceding newline
+		expect(state.register).toBe("\nwxyz");
+
+		state = note("ab\nwxyz", 5);
+		state = keysNote(state, "yy");
+		expect(state.value).toBe("ab\nwxyz");
+		expect(state.register).toBe("wxyz");
+
+		state = note("ab\nwxyz", 5);
+		state = keysNote(state, "cc");
+		expect(state.value).toBe("ab\n");
+		expect(state.mode).toBe("insert");
+	});
+
+	test("V selects exactly the hard-newline row in notes", () => {
+		let state = note("ab\nwxyz", 5);
+		state = pressNote(state, { name: "v", shift: true, sequence: "V" });
+		expect(state.mode).toBe("visual-line");
+		expect(state.visualAnchor).toBe(3);
+		expect(state.cursor).toBe(6);
+	});
+
+	test("insert-mode backspace across a newline joins the lines", () => {
+		let state = noteInsert("ab\ncd", 3);
+		state = pressNote(state, "backspace");
+		expect(state.value).toBe("abcd");
+		expect(state.cursor).toBe(2);
+	});
+
+	test("note Enter is dot-repeatable as a multiline insertion", () => {
+		let state = note("ab", 2);
+		state = pressNote(state, { name: "a", shift: true, sequence: "A" });
+		state = pressNote(state, { name: "return", sequence: "\r" });
+		state = pressNote(state, "X");
+		state = pressNote(state, "escape");
+		expect(state.value).toBe("ab\nX");
+		state = pressNote(state, ".");
+		expect(state.value).toBe("ab\nX\nX");
+	});
+
+	test("note normal-mode Enter moves down one rendered row and never submits", () => {
+		const result = transitionEditor(
+			note("ab\ncd\nef", 4),
+			{ name: "return", sequence: "\r" },
+			new CellLayout("ab\ncd\nef", 80),
+		);
+		expect(result.effect).toBeUndefined();
+		expect(result.state.cursor).toBe(7); // row 2 (ef), cell 1
+		expect(result.state.mode).toBe("normal");
+		expect(result.state.value).toBe("ab\ncd\nef");
+	});
+
+	test("note normal-mode Enter on the last row is a safe no-op", () => {
+		const result = transitionEditor(
+			note("ab\ncd", 5),
+			{ name: "return", sequence: "\r" },
+			new CellLayout("ab\ncd", 80),
+		);
+		expect(result.effect).toBeUndefined();
+		expect(result.state.cursor).toBe(4); // clamped to "d", stays on the last row
+	});
+
+	test("note normal-mode Enter with a count moves that many rows", () => {
+		let state = note("ab\ncd\nef\ngh", 1);
+		state = pressNote(state, "2");
+		const result = transitionEditor(
+			state,
+			{ name: "return", sequence: "\r" },
+			new CellLayout(state.value, 80),
+		);
+		expect(result.effect).toBeUndefined();
+		expect(result.state.cursor).toBe(7); // row 2 (ef), cell 1
+	});
+
+	test("the composer normal-mode Enter still submits", () => {
+		const result = transitionEditor(
+			normal("send me"),
+			{ name: "return", sequence: "\r" },
+			new CellLayout("send me", 20),
+		);
+		expect(result.effect).toBe("submit");
+		expect(result.state.value).toBe("send me");
+	});
+});
+
+describe("hard-newline linewise delete separators", () => {
+	function note(value: string, cursor = 0): EditorState {
+		return createEditorState(value, { mode: "normal", cursor, note: true });
+	}
+
+	function keysNote(state: EditorState, input: string, width = 80): EditorState {
+		for (const key of input) {
+			state = transitionEditor(
+				state,
+				{ name: key, sequence: key.length === 1 ? key : undefined },
+				new CellLayout(state.value, width),
+			).state;
+		}
+		return state;
+	}
+
+	test("dd on the first hard row consumes its trailing newline", () => {
+		let state = keysNote(note("line1\nline2", 0), "dd");
+		expect(state.value).toBe("line2");
+		expect(state.register).toBe("line1\n");
+
+		state = keysNote(state, "dd");
+		expect(state.value).toBe("");
+	});
+
+	test("dd on the last hard row consumes its preceding newline", () => {
+		let state = keysNote(note("line1\nline2", 6), "dd");
+		expect(state.value).toBe("line1");
+		expect(state.register).toBe("\nline2");
+	});
+
+	test("counted dd consumes exactly one separator per deleted row", () => {
+		let state = keysNote(note("line1\nline2\nline3", 0), "2dd");
+		expect(state.value).toBe("line3");
+
+		state = keysNote(note("line1\nline2\nline3", 7), "2dd");
+		expect(state.value).toBe("line1");
+	});
+
+	test("dd on leading empty hard rows consumes their newlines", () => {
+		let state = keysNote(note("\na", 0), "dd");
+		expect(state.value).toBe("a");
+
+		state = keysNote(note("a\n", 0), "dd");
+		expect(state.value).toBe("");
+	});
+
+	test("dd on an empty middle hard row consumes only its own newline", () => {
+		let state = keysNote(note("a\n\nb", 2), "dd");
+		expect(state.value).toBe("a\nb");
+
+		state = keysNote(note("a\n\nb", 3), "dd");
+		expect(state.value).toBe("a\n");
+	});
+
+	test("dd on a wrapped row not reaching a hard-line end stays content-only", () => {
+		let state = keysNote(note("abcdefgh\n", 1), "dd", 4);
+		expect(state.value).toBe("efgh\n");
+	});
+
+	test("dd on a wrapped row reaching a hard-line end consumes the newline", () => {
+		let state = keysNote(note("abcdef\nghi", 4), "dd", 4);
+		expect(state.value).toBe("abcdghi");
+	});
+
+	test("visual-line d consumes the trailing newline of the selection", () => {
+		let state = keysNote(note("a\nb\nc", 0), "Vjd");
+		expect(state.value).toBe("c");
+		expect(state.register).toBe("a\nb\n");
+	});
+
+	test("visual-line d on the last row consumes its preceding newline", () => {
+		let state = keysNote(note("a\nb\nc", 4), "Vd");
+		expect(state.value).toBe("a\nb");
+		expect(state.register).toBe("\nc");
+	});
+
+	test("visual-line d spanning every row reaches an empty buffer", () => {
+		const state = keysNote(note("a\nb", 0), "Vjd");
+		expect(state.value).toBe("");
+	});
+
+	test("cc and visual-line c clear content but retain one editable line break", () => {
+		let state = keysNote(note("line1\nline2", 0), "cc");
+		expect(state.value).toBe("\nline2");
+		expect(state.mode).toBe("insert");
+
+		state = keysNote(note("a\nb\nc", 0), "Vjc");
+		expect(state.value).toBe("\nc");
+		expect(state.mode).toBe("insert");
+	});
+
+	test("dd undo restores the row content and its separator", () => {
+		let state = keysNote(note("line1\nline2", 0), "dd");
+		expect(state.value).toBe("line2");
+		state = keysNote(state, "u");
+		expect(state.value).toBe("line1\nline2");
+	});
+
+	test("dd dot-repeat converges to empty", () => {
+		let state = keysNote(note("line1\nline2", 0), "dd");
+		expect(state.value).toBe("line2");
+		state = keysNote(state, ".");
+		expect(state.value).toBe("");
+	});
+});
+
+describe("resolveTextObject half-open ranges", () => {
+	const OBJECT_RANGE_CASES: Array<{
+		name: string;
+		value: string;
+		cursor: number;
+		object: string;
+		inner: [number, number];
+		around: [number, number];
+	}> = [
+		// small words
+		{ name: "w inside a word", value: "say hello now", cursor: 5, object: "w", inner: [4, 9], around: [4, 10] },
+		{ name: "w on whitespace skips to the next word", value: "say hello now", cursor: 3, object: "w", inner: [4, 9], around: [4, 10] },
+		{ name: "aw on the final word takes leading space at its end", value: "say hello now", cursor: 12, object: "w", inner: [10, 13], around: [9, 13] },
+		{ name: "aw on the final word takes leading space from its start", value: "say hello now", cursor: 10, object: "w", inner: [10, 13], around: [9, 13] },
+		{ name: "aw on the final word takes leading space mid-word", value: "say hello now", cursor: 11, object: "w", inner: [10, 13], around: [9, 13] },
+		{ name: "w around includes trailing whitespace", value: "a b c", cursor: 2, object: "w", inner: [2, 3], around: [2, 4] },
+		{ name: "w single-letter last word around takes leading space", value: "a b", cursor: 2, object: "w", inner: [2, 3], around: [1, 3] },
+		{ name: "w on punctuation skips to the next word", value: "a-b c+d", cursor: 5, object: "w", inner: [6, 7], around: [6, 7] },
+		// big words
+		{ name: "W big word", value: "a-b c+d", cursor: 0, object: "W", inner: [0, 3], around: [0, 4] },
+		{ name: "aW on the final big word takes leading space mid-word", value: "a-b c+d", cursor: 5, object: "W", inner: [4, 7], around: [3, 7] },
+		{ name: "aW on the final big word takes leading space from its start", value: "a-b c+d", cursor: 4, object: "W", inner: [4, 7], around: [3, 7] },
+		{ name: "aW on the final big word takes leading space at its end", value: "a-b c+d", cursor: 6, object: "W", inner: [4, 7], around: [3, 7] },
+		{ name: "W on whitespace before the final big word includes it", value: "a-b c+d", cursor: 3, object: "W", inner: [4, 7], around: [3, 7] },
+		// parens and the b alias
+		{ name: "( inside", value: "f(a + b) tail", cursor: 3, object: "(", inner: [2, 7], around: [1, 8] },
+		{ name: "( cursor on the opening delimiter", value: "f(a + b) tail", cursor: 1, object: "(", inner: [2, 7], around: [1, 8] },
+		{ name: ") cursor on the closing delimiter", value: "f(a + b) tail", cursor: 7, object: ")", inner: [2, 7], around: [1, 8] },
+		{ name: ") cursor before the pair picks the nearest pair", value: "f(a + b) tail", cursor: 0, object: ")", inner: [2, 7], around: [1, 8] },
+		{ name: "b alias after the pair picks the nearest pair", value: "f(a + b) tail", cursor: 12, object: "b", inner: [2, 7], around: [1, 8] },
+		{ name: "b alias for parens", value: "f(a + b) tail", cursor: 3, object: "b", inner: [2, 7], around: [1, 8] },
+		// braces and the B alias
+		{ name: "{ inside", value: "a{b}c", cursor: 2, object: "{", inner: [2, 3], around: [1, 4] },
+		{ name: "} cursor on the closing delimiter", value: "a{b}c", cursor: 3, object: "}", inner: [2, 3], around: [1, 4] },
+		{ name: "B alias for braces", value: "a{b}c", cursor: 2, object: "B", inner: [2, 3], around: [1, 4] },
+		// brackets
+		{ name: "[ inside", value: "x[one]y", cursor: 3, object: "[", inner: [2, 5], around: [1, 6] },
+		{ name: "] cursor on the closing delimiter", value: "x[one]y", cursor: 4, object: "]", inner: [2, 5], around: [1, 6] },
+		// angle brackets
+		{ name: "< inside", value: "<tag>", cursor: 2, object: "<", inner: [1, 4], around: [0, 5] },
+		{ name: "> cursor on the closing delimiter", value: "<tag>", cursor: 3, object: ">", inner: [1, 4], around: [0, 5] },
+		// nesting
+		{ name: "nested picks the smallest containing pair", value: "((a)b)", cursor: 2, object: "(", inner: [2, 3], around: [1, 4] },
+		{ name: "nested cursor on the inner open uses the inner", value: "((a)b)", cursor: 1, object: "(", inner: [2, 3], around: [1, 4] },
+		{ name: "nested cursor after the inner close uses the outer", value: "((a)b)", cursor: 4, object: "(", inner: [1, 5], around: [0, 6] },
+		{ name: "nested cursor on the outer open uses the outer", value: "((a)b)", cursor: 0, object: "(", inner: [1, 5], around: [0, 6] },
+		{ name: "nearest pair before the cursor", value: "(a) x (b)", cursor: 4, object: "(", inner: [1, 2], around: [0, 3] },
+		{ name: "nearest pair after the cursor", value: "(a) x (b)", cursor: 9, object: "(", inner: [7, 8], around: [6, 9] },
+		{ name: "cursor on the space after a close uses that pair", value: "(a) (b)", cursor: 3, object: "(", inner: [1, 2], around: [0, 3] },
+		// quotes
+		{ name: '" inside', value: 'say "hi" now', cursor: 5, object: '"', inner: [5, 7], around: [4, 8] },
+		{ name: '" cursor on the opening quote', value: 'say "hi" now', cursor: 4, object: '"', inner: [5, 7], around: [4, 8] },
+		{ name: '" cursor on the closing quote', value: 'say "hi" now', cursor: 7, object: '"', inner: [5, 7], around: [4, 8] },
+		{ name: '" cursor before the pair', value: 'say "hi" now', cursor: 0, object: '"', inner: [5, 7], around: [4, 8] },
+		{ name: '" cursor after the pair', value: 'say "hi" now', cursor: 12, object: '"', inner: [5, 7], around: [4, 8] },
+		{ name: "escaped quotes are ignored", value: 'say "h\\"i" now', cursor: 5, object: '"', inner: [5, 9], around: [4, 10] },
+		{ name: "odd backslashes escape the quote", value: '"a\\\\\\"b"', cursor: 3, object: '"', inner: [1, 7], around: [0, 8] },
+		{ name: "' inside text with an apostrophe", value: "it's a 'cat'", cursor: 9, object: "'", inner: [8, 11], around: [7, 12] },
+		{ name: "backtick quotes", value: "`code`", cursor: 2, object: "`", inner: [1, 5], around: [0, 6] },
+		// empty objects
+		{ name: "empty parens inner is empty and around is the pair", value: "()", cursor: 1, object: "(", inner: [1, 1], around: [0, 2] },
+		{ name: "empty quotes inner is empty and around is the pair", value: '""', cursor: 1, object: '"', inner: [1, 1], around: [0, 2] },
+	];
+
+	test("inner and around resolve to half-open source ranges", () => {
+		for (const c of OBJECT_RANGE_CASES) {
+			expect(resolveTextObject(c.value, c.cursor, true, c.object), `${c.name} inner`).toEqual({
+				start: c.inner[0],
+				end: c.inner[1],
+			});
+			expect(resolveTextObject(c.value, c.cursor, false, c.object), `${c.name} around`).toEqual({
+				start: c.around[0],
+				end: c.around[1],
+			});
+		}
+	});
+
+	test("unmatched delimiters resolve to null", () => {
+		const cases: Array<[string, number, string]> = [
+			["(a", 1, "("],
+			["a)", 1, ")"],
+			["x[a", 2, "["],
+			["a}b", 1, "}"],
+			["<ab", 2, "<"],
+			["a>b", 1, ">"],
+			['"abc', 2, '"'],
+			["abc'", 2, "'"],
+			["`ab", 1, "`"],
+			["(a)", 1, "{"],
+			["(a", 1, "b"],
+		];
+		for (const [value, cursor, object] of cases) {
+			expect(resolveTextObject(value, cursor, true, object), `${object} inner`).toBeNull();
+			expect(resolveTextObject(value, cursor, false, object), `${object} around`).toBeNull();
+		}
+	});
+
+	test("unknown objects resolve to null", () => {
+		for (const object of ["x", "i", "a", "e", "E"]) {
+			expect(resolveTextObject("(a)", 1, true, object)).toBeNull();
+		}
+	});
+});
+
+describe("text objects route through operators and visual mode", () => {
+	test("c, d, y, and visual all apply the same resolver range", () => {
+		const CASES: Array<{
+			value: string;
+			cursor: number;
+			object: string;
+			start: number;
+			end: number;
+		}> = [
+			{ value: "f(a + b) tail", cursor: 3, object: "(", start: 2, end: 7 },
+			{ value: "a{b}c", cursor: 2, object: "{", start: 2, end: 3 },
+			{ value: "x[one]y", cursor: 3, object: "[", start: 2, end: 5 },
+			{ value: "<tag>", cursor: 2, object: "<", start: 1, end: 4 },
+			{ value: 'say "hi" now', cursor: 5, object: '"', start: 5, end: 7 },
+			{ value: "it's a 'cat'", cursor: 9, object: "'", start: 8, end: 11 },
+			{ value: "`code`", cursor: 2, object: "`", start: 1, end: 5 },
+			{ value: "a-b c+d", cursor: 0, object: "W", start: 0, end: 3 },
+			{ value: "say hello now", cursor: 5, object: "w", start: 4, end: 9 },
+		];
+		for (const c of CASES) {
+			const expected = c.value.slice(0, c.start) + c.value.slice(c.end);
+			const yanked = c.value.slice(c.start, c.end);
+			let state = keys(normal(c.value, c.cursor), `di${c.object}`);
+			expect(state.value, `di${c.object}`).toBe(expected);
+			state = keys(normal(c.value, c.cursor), `ci${c.object}`);
+			expect(state.value, `ci${c.object}`).toBe(expected);
+			expect(state.mode, `ci${c.object}`).toBe("insert");
+			state = keys(normal(c.value, c.cursor), `yi${c.object}`);
+			expect(state.value, `yi${c.object}`).toBe(c.value);
+			expect(state.register, `yi${c.object}`).toBe(yanked);
+			state = keys(normal(c.value, c.cursor), `vi${c.object}d`);
+			expect(state.value, `vi${c.object}d`).toBe(expected);
+			state = keys(normal(c.value, c.cursor), `vi${c.object}y`);
+			expect(state.value, `vi${c.object}y`).toBe(c.value);
+			expect(state.register, `vi${c.object}y`).toBe(yanked);
+		}
+	});
+
+	test("around text objects route through operators and visual mode", () => {
+		let state = keys(normal("f(a + b) tail", 3), "ca(");
+		expect(state.value).toBe("f tail");
+		expect(state.mode).toBe("insert");
+		state = keys(normal("a{b}c", 2), "da{");
+		expect(state.value).toBe("ac");
+		state = keys(normal('say "hi" now', 5), 'ya"');
+		expect(state.value).toBe('say "hi" now');
+		expect(state.register).toBe('"hi"');
+		state = keys(normal("x[one]y", 3), "ca]");
+		expect(state.value).toBe("xy");
+		state = keys(normal("a-b c+d", 0), "daW");
+		expect(state.value).toBe("c+d");
+		state = keys(normal("<tag>", 2), "va>d");
+		expect(state.value).toBe("");
+		state = keys(normal("f(a + b) tail", 3), "va(");
+		expect(state.mode).toBe("visual");
+		expect(state.visualAnchor).toBe(1);
+		expect(state.cursor).toBe(7);
+		state = press(state, "d");
+		expect(state.value).toBe("f tail");
+	});
+
+	test("b and B aliases work in operators", () => {
+		let state = keys(normal("f(a + b) tail", 3), "dab");
+		expect(state.value).toBe("f tail");
+		state = keys(normal("a{b}c", 2), "ciB");
+		expect(state.value).toBe("a{}c");
+		expect(state.mode).toBe("insert");
+	});
+
+	test("nested pairs delete only the selected pair's content", () => {
+		let state = keys(normal("((a)b)", 2), "di(");
+		expect(state.value).toBe("(()b)");
+		state = keys(normal("((a)b)", 4), "di(");
+		expect(state.value).toBe("()");
+		state = keys(normal("((a)b)", 0), "di(");
+		expect(state.value).toBe("()");
+	});
+
+	test("empty objects cancel without mutating", () => {
+		let state = keys(normal("()", 1), "ci(");
+		expect(state.value).toBe("()");
+		expect(state.mode).toBe("normal");
+		state = keys(normal('""', 1), 'ci"');
+		expect(state.value).toBe('""');
+		expect(state.mode).toBe("normal");
+		state = keys(normal("()", 1), "da(");
+		expect(state.value).toBe("");
+		state = keys(normal("()", 1), "vi(");
+		expect(state.value).toBe("()");
+		expect(state.mode).toBe("visual");
+		expect(state.visualAnchor).toBe(1);
+		expect(state.cursor).toBe(1);
+	});
+
+	test("aw/aW on final words include leading whitespace from any cursor position", () => {
+		let state = keys(normal("say hello now", 10), "daw");
+		expect(state.value).toBe("say hello");
+		state = keys(normal("say hello now", 11), "daw");
+		expect(state.value).toBe("say hello");
+		state = keys(normal("a-b c+d", 4), "daW");
+		expect(state.value).toBe("a-b");
+		state = keys(normal("a-b c+d", 5), "daW");
+		expect(state.value).toBe("a-b");
+		state = keys(normal("a-b c+d", 6), "daW");
+		expect(state.value).toBe("a-b");
+	});
+
+	test("empty visual objects cannot create destructive zero-width selections", () => {
+		const CASES: Array<[string, number, string]> = [
+			["()", 1, "("],
+			["{}", 1, "{"],
+			["[]", 1, "["],
+			['""', 1, '"'],
+		];
+		for (const [value, cursor, object] of CASES) {
+			for (const operator of ["d", "x", "c"]) {
+				const state = keys(normal(value, cursor), `vi${object}${operator}`);
+				expect(state.value, `vi${object}${operator}`).toBe(value);
+				expect(state.mode, `vi${object}${operator}`).toBe("normal");
+				expect(state.visualAnchor, `vi${object}${operator}`).toBeNull();
+			}
+		}
+	});
+
+	test("an empty visual object collapses a prior selection and makes operators inert", () => {
+		const CASES: Array<{ value: string; start: number; keys: string }> = [
+			{ value: "(())", start: 1, keys: "vlvi(" },
+			{ value: 'a "" b', start: 1, keys: 'vlvi"' },
+			{ value: "x [[]] y", start: 1, keys: "vllvi[" },
+		];
+		for (const c of CASES) {
+			for (const operator of ["d", "x", "c"]) {
+				const state = keys(normal(c.value, c.start), c.keys + operator);
+				expect(state.value, `${c.keys}${operator}`).toBe(c.value);
+				expect(state.mode, `${c.keys}${operator}`).toBe("normal");
+				expect(state.visualAnchor, `${c.keys}${operator}`).toBeNull();
+			}
+		}
+		for (const c of CASES) {
+			const state = { ...normal(c.value, c.start), register: "saved" };
+			const yanked = keys(state, c.keys + "y");
+			expect(yanked.value, `${c.keys}y`).toBe(c.value);
+			expect(yanked.register, `${c.keys}y`).toBe("saved");
+			expect(yanked.mode, `${c.keys}y`).toBe("normal");
+		}
+	});
+
+	test("a motion after an empty visual object clears the marker and restores operations", () => {
+		let state = keys(normal("()", 1), "vi(");
+		state = press(state, "l");
+		state = press(state, "d");
+		expect(state.value).toBe("(");
+		state = keys(normal("()", 1), "vi(");
+		state = press(state, "l");
+		state = press(state, "y");
+		expect(state.value).toBe("()");
+		expect(state.register).toBe(")");
+		state = keys(normal("a{b}c", 2), "vi{d");
+		expect(state.value).toBe("a{}c");
+	});
+
+	test("unmatched delimiters cancel without mutation", () => {
+		const cases: Array<[string, number, string]> = [
+			["f(a", 2, "ci("],
+			["a)b", 1, "d)"],
+			["x[y", 2, "ci["],
+			['say "hi', 4, 'di"'],
+			["`ab", 1, "ci`"],
+		];
+		for (const [value, cursor, command] of cases) {
+			const state = keys(normal(value, cursor), command);
+			expect(state.value, command).toBe(value);
+			expect(state.mode, command).toBe("normal");
+		}
+	});
+});
+
+describe("kitty shifted punctuation key shapes", () => {
+	const SHIFTED_CASES: Array<{
+		key: EditorKey;
+		value: string;
+		cursor: number;
+		expected: string;
+		expectedCursor: number;
+	}> = [
+		{ key: { name: "9", sequence: "(", shift: true }, value: "f(a + b) tail", cursor: 3, expected: "f() tail", expectedCursor: 2 },
+		{ key: { name: "0", sequence: ")", shift: true }, value: "f(a + b) tail", cursor: 3, expected: "f() tail", expectedCursor: 2 },
+		{ key: { name: "[", sequence: "[", shift: false }, value: "x[one]y", cursor: 3, expected: "x[]y", expectedCursor: 2 },
+		{ key: { name: "]", sequence: "]", shift: false }, value: "x[one]y", cursor: 3, expected: "x[]y", expectedCursor: 2 },
+		{ key: { name: "[", sequence: "{", shift: true }, value: "a{b}c", cursor: 2, expected: "a{}c", expectedCursor: 2 },
+		{ key: { name: "]", sequence: "}", shift: true }, value: "a{b}c", cursor: 2, expected: "a{}c", expectedCursor: 2 },
+		{ key: { name: ",", sequence: "<", shift: true }, value: "<tag>", cursor: 2, expected: "<>", expectedCursor: 1 },
+		{ key: { name: ".", sequence: ">", shift: true }, value: "<tag>", cursor: 2, expected: "<>", expectedCursor: 1 },
+		{ key: { name: "'", sequence: '"', shift: true }, value: 'say "hi" now', cursor: 5, expected: 'say "" now', expectedCursor: 5 },
+		{ key: { name: "'", sequence: "'", shift: false }, value: "it's a 'cat'", cursor: 9, expected: "it's a ''", expectedCursor: 8 },
+		{ key: { name: "`", sequence: "`", shift: false }, value: "`code`", cursor: 2, expected: "``", expectedCursor: 1 },
+		{ key: { name: "w", sequence: "W", shift: true }, value: "a-b c+d", cursor: 5, expected: "a-b ", expectedCursor: 4 },
+	];
+
+	test("ci with each shifted object key shape changes the same range", () => {
+		for (const c of SHIFTED_CASES) {
+			let state = keys(normal(c.value, c.cursor), "ci");
+			state = press(state, c.key);
+			expect(state.value, `ci ${c.key.name}+shift=${c.key.sequence}`).toBe(c.expected);
+			expect(state.mode, `ci ${c.key.name}+shift=${c.key.sequence}`).toBe("insert");
+			expect(state.cursor, `ci ${c.key.name}+shift=${c.key.sequence}`).toBe(c.expectedCursor);
+		}
+	});
+
+	test("vi with each shifted object key shape selects and deletes the same range", () => {
+		for (const c of SHIFTED_CASES) {
+			let state = keys(normal(c.value, c.cursor), "vi");
+			state = press(state, c.key);
+			expect(state.mode, `vi ${c.key.name}+shift=${c.key.sequence}`).toBe("visual");
+			state = press(state, "d");
+			expect(state.value, `vi ${c.key.name}+shift=${c.key.sequence}`).toBe(c.expected);
+			expect(state.mode, `vi ${c.key.name}+shift=${c.key.sequence}`).toBe("normal");
+		}
+	});
+});

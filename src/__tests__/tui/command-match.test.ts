@@ -9,7 +9,29 @@
  */
 
 import { describe, test, expect } from "bun:test";
-import { findCommand, filterCommands } from "../../tui/components/CommandMode";
+import {
+	COMMANDS,
+	findCommand,
+	filterCommands,
+	parseFiniteNumber,
+} from "../../tui/components/CommandMode";
+
+describe("command registry", () => {
+	test("every command name and alias is unique", () => {
+		const keys = COMMANDS.flatMap((command) => [command.name, ...command.aliases]);
+		expect(new Set(keys).size).toBe(keys.length);
+	});
+});
+
+describe("parseFiniteNumber", () => {
+	test("accepts complete finite numbers only", () => {
+		expect(parseFiniteNumber(" 1e6 ")).toBe(1e6);
+		expect(parseFiniteNumber("-1.25")).toBe(-1.25);
+		expect(parseFiniteNumber("1.2x")).toBeNull();
+		expect(parseFiniteNumber("Infinity")).toBeNull();
+		expect(parseFiniteNumber("")).toBeNull();
+	});
+});
 
 describe("findCommand (exact name/alias only)", () => {
 	test("matches a full command name", () => {

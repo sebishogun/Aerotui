@@ -125,6 +125,19 @@ jobs:
             exit 1
           fi
 
+          version="${tag#v}"
+          VERSION="$version" bun -e '
+            const packagePath = "package.json";
+            const packageJson = await Bun.file(packagePath).json();
+            packageJson.version = process.env.VERSION;
+            await Bun.write(packagePath, JSON.stringify(packageJson, null, 2) + "\n");
+          '
+          git add package.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): ${tag}"
+            git push origin HEAD:main
+          fi
+
           git tag -a "$tag" -m "AeroTUI $tag"
           git push origin "$tag"
 
@@ -173,7 +186,6 @@ jobs:
             core.summary
               .addHeading("Release dispatched")
               .addRaw(`Tag: ${tag}\n`)
-              .addRaw(`include_macos: ${includeMac}\n`)
               .addRaw(`release_name: ${releaseName || "(default tag name)"}\n`)
               .addRaw("Open Actions > Release to watch build progress.")
               .write();

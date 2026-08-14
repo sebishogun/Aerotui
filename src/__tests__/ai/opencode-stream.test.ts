@@ -34,6 +34,12 @@ case "$*" in
   *EMPTY_REPLY*)
     exit 0
     ;;
+  *SLOW_REPLY*)
+    echo "Part one before abort."
+    sleep 0.2
+    echo "Part two after abort."
+    exit 0
+    ;;
   *)
     echo ">> reasoning about the airfoil..." >&2
     sleep 0.01
@@ -181,14 +187,17 @@ describe("opencode provider streaming (fake CLI)", () => {
 		expect(joined).toContain("reasoning about the airfoil");
 	});
 
-	test("abort kills the run — onError fires and no completion arrives", async () => {
+	test("abort kills the streaming process and prevents completion", async () => {
 		installFakeOpenCode();
 		const controller = new AbortController();
-		const { result } = await stream("Tell me the answer", { signal: controller.signal });
-		// The fake finishes too fast to abort mid-run; aborting BEFORE the spawn
-		// must still resolve cleanly (no completion, error path taken or a
-		// graceful no-op — never a pushed message).
+		const running = stream("SLOW_REPLY", { signal: controller.signal });
+		await Bun.sleep(30);
 		controller.abort();
-		expect(result).toBeDefined();
+		const { tokens, result } = await running;
+
+		expect(result.success).toBe(false);
+		expect(result.content).toBeUndefined();
+		expect(tokens.join("")).toContain("Part one before abort.");
+		expect(tokens.join("")).not.toContain("Part two after abort.");
 	});
 });

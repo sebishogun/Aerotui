@@ -16,16 +16,22 @@ import {
 	clearChatMessages,
 	clearComparisonPolars,
 	closeHelp,
+	closeGlobalSearch,
 	closeLearn,
+	closeModelPalette,
 	closeSettings,
+	closeTutorialList,
 	getBatchSelectionCount,
 	getComparisonPolars,
 	inflateOlderChatBatch,
 	isBatchSelected,
 	nextTab,
+	openGlobalSearch,
 	openHelp,
 	openLearn,
+	openModelPalette,
 	openSettings,
+	openTutorialList,
 	prevTab,
 	publishModelTriangles,
 	removePolarFromComparison,
@@ -36,10 +42,20 @@ import {
 	setChatShowTimestamps,
 	setChatShowThinking,
 	setChatStreaming,
+	setChatStreamingResponse,
+	setChatSessionId,
+	setEditorVimMode,
 	appendChatThinking,
 	resetChatThinking,
 	advanceWorkingFrame,
 	WORKING_SPINNER_GLYPHS,
+	selectAirfoil,
+	selectFocusedPanel,
+	setCurrentPolar,
+	setFocusedPanel,
+	setGitDiffOpen,
+	setInputMode,
+	setReynolds,
 	state,
 	toggleBatchMode,
 	toggleBatchSelect,
@@ -71,8 +87,11 @@ function polar(name: string, Re = 1e6): Polar {
 
 function closeAllOverlays(): void {
 	closeHelp();
+	closeGlobalSearch();
 	closeLearn();
+	closeModelPalette();
 	closeSettings();
+	closeTutorialList();
 }
 
 beforeEach(() => {
@@ -103,6 +122,21 @@ describe("overlay predicates (useGuardedKeyboard's source of truth)", () => {
 		expect(topOverlayScope()).toBe("settings");
 		closeSettings();
 
+		expect(anyBlockingOverlayOpen()).toBe(false);
+	});
+
+	test("global search, model palette, and tutorial list block base handlers", () => {
+		openGlobalSearch();
+		expect(topOverlayScope()).toBe("global-search");
+		closeGlobalSearch();
+
+		openModelPalette("opencode");
+		expect(topOverlayScope()).toBe("model-palette");
+		closeModelPalette();
+
+		openTutorialList();
+		expect(topOverlayScope()).toBe("tutorial-list");
+		closeTutorialList();
 		expect(anyBlockingOverlayOpen()).toBe(false);
 	});
 
@@ -144,6 +178,147 @@ describe("tab cycling", () => {
 	test("changing tabs releases any locked panel", () => {
 		setActiveTab("analysis");
 		expect(state.selectedPanel).toBeNull();
+	});
+
+	test("nextTab and prevTab use the full tab cleanup action", () => {
+		for (const cycle of [nextTab, prevTab]) {
+			setActiveTab("analysis");
+			setFocusedPanel("main");
+			selectFocusedPanel();
+			setInputMode(true);
+			setGitDiffOpen(true);
+
+			cycle();
+
+			expect(state.selectedPanel).toBeNull();
+			expect(state.inputMode).toBe(false);
+			expect(state.gitDiffOpen).toBe(false);
+		}
+	});
+});
+
+describe("chat request cancellation", () => {
+	test("keeps one active controller and ignores stale completion cleanup", async () => {
+		const store = (await import("../../tui/stores/appStore")) as typeof import("../../tui/stores/appStore") & {
+			beginChatRequest: () => AbortController;
+			cancelActiveChatRequest: () => boolean;
+			completeChatRequest: (controller: AbortController) => boolean;
+			isChatRequestActive: (controller: AbortController) => boolean;
+		};
+		expect(store.beginChatRequest).toBeFunction();
+		expect(store.cancelActiveChatRequest).toBeFunction();
+		expect(store.completeChatRequest).toBeFunction();
+		expect(store.isChatRequestActive).toBeFunction();
+
+		const first = store.beginChatRequest();
+		const second = store.beginChatRequest();
+		expect(first.signal.aborted).toBe(true);
+		expect(store.isChatRequestActive(second)).toBe(true);
+		expect(store.completeChatRequest(first)).toBe(false);
+		expect(store.isChatRequestActive(second)).toBe(true);
+		expect(store.completeChatRequest(second)).toBe(true);
+		expect(store.isChatRequestActive(second)).toBe(false);
+	});
+
+	test("reports active requests and cancellation is idempotent", async () => {
+		const store = await import("../../tui/stores/appStore");
+		expect(store.hasActiveChatRequest()).toBe(false);
+		const controller = store.beginChatRequest();
+		expect(store.hasActiveChatRequest()).toBe(true);
+		expect(store.cancelActiveChatRequest()).toBe(true);
+		expect(controller.signal.aborted).toBe(true);
+		expect(store.hasActiveChatRequest()).toBe(false);
+		expect(store.cancelActiveChatRequest()).toBe(false);
+	});
+
+	test("leaving Chat aborts its active request and clears streaming state", async () => {
+		const store = (await import("../../tui/stores/appStore")) as typeof import("../../tui/stores/appStore") & {
+			beginChatRequest: () => AbortController;
+		};
+		expect(store.beginChatRequest).toBeFunction();
+		setActiveTab("chat");
+		setChatStreaming(true);
+		setChatStreamingResponse("partial");
+		const controller = store.beginChatRequest();
+
+		setActiveTab("analysis");
+
+		expect(controller.signal.aborted).toBe(true);
+		expect(state.chatStreaming).toBe(false);
+		expect(state.chatStreamingResponse).toBe("");
+	});
+
+	test("replacing the Chat session aborts its active request even when the ID is unchanged", async () => {
+		const store = (await import("../../tui/stores/appStore")) as typeof import("../../tui/stores/appStore") & {
+			beginChatRequest: () => AbortController;
+		};
+		expect(store.beginChatRequest).toBeFunction();
+		setChatSessionId(1);
+		const controller = store.beginChatRequest();
+
+		setChatSessionId(1);
+
+		expect(controller.signal.aborted).toBe(true);
+	});
+});
+
+describe("airfoil result ownership", () => {
+	test("selecting another airfoil clears the previous polar", () => {
+		const first = generateNACA4("0012");
+		selectAirfoil(first);
+		setCurrentPolar(polar(first.name));
+		expect(state.currentPolar?.airfoil.name).toBe(first.name);
+
+		selectAirfoil(generateNACA4("2412"));
+		expect(state.currentPolar).toBeNull();
+	});
+
+	test("selection and condition changes invalidate captured analysis context", async () => {
+		const store = (await import("../../tui/stores/appStore")) as typeof import("../../tui/stores/appStore") & {
+			captureAnalysisContext: () => { generation: number; airfoilId: string } | null;
+			isAnalysisContextCurrent: (context: { generation: number; airfoilId: string }) => boolean;
+		};
+		expect(store.captureAnalysisContext).toBeFunction();
+		expect(store.isAnalysisContextCurrent).toBeFunction();
+		selectAirfoil(generateNACA4("0012"));
+		const selectedContext = store.captureAnalysisContext();
+		expect(selectedContext).not.toBeNull();
+		expect(store.isAnalysisContextCurrent(selectedContext!)).toBe(true);
+
+		selectAirfoil(generateNACA4("2412"));
+		expect(store.isAnalysisContextCurrent(selectedContext!)).toBe(false);
+
+		const conditionContext = store.captureAnalysisContext();
+		expect(conditionContext).not.toBeNull();
+		setReynolds(state.analysisSettings.Re + 1);
+		expect(store.isAnalysisContextCurrent(conditionContext!)).toBe(false);
+	});
+
+	test("changing analysis conditions clears results computed for old conditions", () => {
+		const airfoil = generateNACA4("0012");
+		selectAirfoil(airfoil);
+		setCurrentPolar(polar(airfoil.name));
+		expect(state.currentPolar).not.toBeNull();
+
+		setReynolds(state.analysisSettings.Re + 1);
+		expect(state.currentPolar).toBeNull();
+	});
+
+	test("late analysis publishers are ignored after their context becomes stale", async () => {
+		const store = (await import("../../tui/stores/appStore")) as typeof import("../../tui/stores/appStore") & {
+			publishIfAnalysisCurrent: (
+				context: { generation: number; airfoilId: string },
+				publish: () => void,
+			) => boolean;
+		};
+		expect(store.publishIfAnalysisCurrent).toBeFunction();
+		selectAirfoil(generateNACA4("0012"));
+		const context = store.captureAnalysisContext()!;
+		selectAirfoil(generateNACA4("2412"));
+		let published = false;
+
+		expect(store.publishIfAnalysisCurrent(context, () => (published = true))).toBe(false);
+		expect(published).toBe(false);
 	});
 });
 
@@ -217,6 +392,21 @@ describe("chat timestamps toggle", () => {
 	});
 });
 
+describe("global editor vim mode", () => {
+	test("defaults off and setEditorVimMode flips it", () => {
+		expect(state.editorVimMode).toBe(false);
+		setEditorVimMode(true);
+		expect(state.editorVimMode).toBe(true);
+		setEditorVimMode(false);
+		expect(state.editorVimMode).toBe(false);
+	});
+
+	test("the chat-only vim flag no longer exists", () => {
+		expect("chatVimMode" in state).toBe(false);
+		expect((state as unknown as Record<string, unknown>).chatVimMode).toBeUndefined();
+	});
+});
+
 describe("chat thinking stream + working spinner", () => {
 	test("setChatShowThinking flips the store flag (default off)", () => {
 		expect(state.chatShowThinking).toBe(false);
@@ -263,6 +453,52 @@ describe("batch selection", () => {
 		toggleBatchSelect("b");
 		clearBatchSelection();
 		expect(getBatchSelectionCount()).toBe(0);
+	});
+});
+
+describe("batch Vault auto-save", () => {
+	test("initializes Vault once when auto-save is enabled but Vault is not ready", async () => {
+		const store = (await import("../../tui/stores/appStore")) as typeof import("../../tui/stores/appStore") & {
+			prepareBatchVaultAutoSave: (options: {
+				enabled: boolean;
+				initialized: boolean;
+				initialize: () => Promise<boolean>;
+			}) => Promise<boolean>;
+		};
+		expect(store.prepareBatchVaultAutoSave).toBeFunction();
+		let initializeCalls = 0;
+
+		const ready = await store.prepareBatchVaultAutoSave({
+			enabled: true,
+			initialized: false,
+			initialize: async () => {
+				initializeCalls++;
+				return true;
+			},
+		});
+
+		expect(ready).toBe(true);
+		expect(initializeCalls).toBe(1);
+	});
+
+	test("skips initialization when auto-save is disabled or Vault is already ready", async () => {
+		const store = (await import("../../tui/stores/appStore")) as typeof import("../../tui/stores/appStore") & {
+			prepareBatchVaultAutoSave: (options: {
+				enabled: boolean;
+				initialized: boolean;
+				initialize: () => Promise<boolean>;
+			}) => Promise<boolean>;
+		};
+		expect(store.prepareBatchVaultAutoSave).toBeFunction();
+		let initializeCalls = 0;
+		const initialize = async () => {
+			initializeCalls++;
+			return true;
+		};
+
+		expect(await store.prepareBatchVaultAutoSave({ enabled: false, initialized: false, initialize })).toBe(false);
+		expect(await store.prepareBatchVaultAutoSave({ enabled: true, initialized: true, initialize })).toBe(true);
+		expect(initializeCalls).toBe(0);
 	});
 });
 

@@ -38,6 +38,7 @@ import { GlobalSearchOverlay } from "./components/GlobalSearchOverlay";
 import { ModelPalette } from "./components/ModelPalette";
 import type { AICliTool } from "../integrations/ai-cli";
 import { prefetchAgentCommandHelp } from "../integrations/ai-cli/commands";
+import { handleGlobalCtrlCKey, handleGlobalEscapeKey, handleGlobalVimModeKey } from "./global-interrupt-keys";
 import { ExportOverlay } from "./components/ExportOverlay";
 import { PparOverlay } from "./components/PparOverlay";
 import { PointEditorOverlay } from "./components/PointEditorOverlay";
@@ -45,7 +46,12 @@ import { HelpOverlay } from "./components/HelpOverlay";
 import { GuideOverlay } from "./components/GuideOverlay";
 import { LearnOverlay } from "./components/LearnOverlay";
 import { KittyPlotImage } from "./components/KittyPlotImage";
-import { loadSession, persistSession, mergeAnalysisSettings, type TuiSession } from "./session";
+import {
+	createSessionPersistenceScheduler,
+	loadSession,
+	mergeAnalysisSettings,
+	type TuiSession,
+} from "./session";
 import { loadConfig } from "../config/loader";
 import { SnapshotGallery } from "./components/design/SnapshotGallery";
 import { FeaHistoryOverlay } from "./components/FeaHistoryOverlay";
@@ -78,7 +84,7 @@ import {
 	cycleFocusLeft,
 	cycleFocusRight,
 	deselectPanel,
-	selectFocusedPanel,
+	engageFocusedPanelFromKeyboard,
 	fetchBoundaryLayerData,
 	getDisplayPoints,
 	nextTab,
@@ -95,6 +101,7 @@ import {
 	setActiveTab,
 	setAlphaRange,
 	setAnalysisSetting,
+	setEditorVimMode,
 	setEngine,
 	setInputMode,
 	setMach,
@@ -114,7 +121,9 @@ import {
 	openAlphaDist,
 	setSessionRestored,
 	isAnyOverlayOpen,
+	cancelActiveChatRequest,
 } from "./stores/appStore";
+import { cancelCfdRun } from "./stores/cfdViewerStore";
 import { AirfoilsTab } from "./tabs/AirfoilsTab";
 
 // =============================================================================
@@ -126,37 +135,49 @@ import { AirfoilsTab } from "./tabs/AirfoilsTab";
  * Uses renderer.suspend() to properly exit alternate screen via native lib,
  * then does additional cleanup to ensure terminal is fully reset.
  */
-function cleanupAndExit(renderer: ReturnType<typeof useRenderer>, code: number): void {
-	// Kill all XFOIL child processes before exiting
-	closeXfoilGraphics();
-	// Reset unsaved work on a clean quit — drop the working VSP session model so a
-	// restart starts clean (a model you want to keep must be saved/exported).
-	clearVspSessionModel();
-	// These are fire-and-forget — we can't await in a sync exit path,
-	// but the underlying .stop()/.shutdown() calls kill() synchronously
-	closePersistentSession().catch(() => {});
-	shutdownXfoilPool().catch(() => {});
+let shutdownPromise: Promise<void> | null = null;
 
-	// suspend() properly exits alternate screen via native performShutdownSequence
-	// which handles all the terminal state cleanup correctly
-	renderer.suspend();
-	
-	// Restore original terminal background color
-	cleanupTerminalBackground();
-	
-	// Additional cleanup to ensure terminal is fully reset
-	// Reset all text attributes
-	process.stdout.write("\x1b[0m");
-	// Clear the screen
-	process.stdout.write("\x1b[2J");
-	// Clear scrollback buffer
-	process.stdout.write("\x1b[3J");
-	// Move cursor to top-left
-	process.stdout.write("\x1b[H");
-	// Show cursor
-	process.stdout.write("\x1b[?25h");
-	
-	process.exit(code);
+function cleanupAndExit(
+	renderer: ReturnType<typeof useRenderer>,
+	code: number,
+	flushSession: () => Promise<void>,
+): Promise<void> {
+	if (shutdownPromise) return shutdownPromise;
+	shutdownPromise = (async () => {
+		try {
+			await flushSession();
+		} catch {
+			// Session persistence must not trap the process in a broken terminal.
+		}
+
+		cancelActiveChatRequest();
+		cancelCfdRun();
+		closeXfoilGraphics();
+		await Promise.allSettled([closePersistentSession(), shutdownXfoilPool()]);
+		clearVspSessionModel();
+
+		try {
+			const destroy = (renderer as unknown as { destroy?: () => void | Promise<void> })
+				.destroy;
+			if (destroy) await destroy.call(renderer);
+			else renderer.suspend();
+		} catch {
+			try {
+				renderer.suspend();
+			} catch {
+				// Continue with the terminal reset below.
+			}
+		}
+
+		cleanupTerminalBackground();
+		process.stdout.write("\x1b[0m");
+		process.stdout.write("\x1b[2J");
+		process.stdout.write("\x1b[3J");
+		process.stdout.write("\x1b[H");
+		process.stdout.write("\x1b[?25h");
+		process.exitCode = code;
+	})();
+	return shutdownPromise;
 }
 import { ChatTab } from "./tabs/ChatTab";
 import { CfdTab } from "./tabs/CfdTab";
@@ -167,7 +188,7 @@ import { VSPTab } from "./tabs/VSPTab";
 import { cleanupTerminalBackground } from "./terminalBackground";
 import { getTheme, setTheme, getPalette } from "../config/theme";
 import { TutorialOverlay, TutorialList } from "./components/TutorialOverlay";
-import { tutorialState, startTutorial, exitTutorial, isTutorialActive, handleTutorialEvent } from "../tutorials/store";
+import { tutorialState, startTutorial, isTutorialActive, handleTutorialEvent } from "../tutorials/store";
 import { useGuardedKeyboard } from "./hooks/useGuardedKeyboard";
 
 // =============================================================================
@@ -392,10 +413,12 @@ function AnalysisSettingsPanel() {
 		// These keys work regardless of editing mode
 		switch (key.name) {
 			// Quick toggles always work
-			case "v":
-				setViscousMode(!settings().viscous);
-				setStatusMessage(`Viscous: ${!settings().viscous ? "ON" : "OFF"}`);
+			case "v": {
+				const viscous = !settings().viscous;
+				setViscousMode(viscous);
+				setStatusMessage(`Viscous: ${viscous ? "ON" : "OFF"}`);
 				return;
+			}
 			case "n":
 				setEngine("neuralfoil");
 				setStatusMessage("Engine: NeuralFoil");
@@ -1290,7 +1313,10 @@ export function App() {
 	const renderer = useRenderer();
 
 	const [sessionLoaded, setSessionLoaded] = createSignal(false);
-	let sessionPersistTimer: ReturnType<typeof setTimeout> | undefined;
+	const sessionPersistence = createSessionPersistenceScheduler();
+	const requestExit = (code = 0): void => {
+		void cleanupAndExit(renderer, code, sessionPersistence.flush);
+	};
 	// Persist the session (debounced) whenever tab / airfoil / settings change.
 	createEffect(() => {
 		const snapshot: TuiSession = {
@@ -1298,10 +1324,13 @@ export function App() {
 			airfoilName: state.selectedAirfoil?.name,
 			analysisSettings: { ...state.analysisSettings },
 			figureSettings: JSON.parse(JSON.stringify(state.figureSettings)),
+			editorVimMode: state.editorVimMode,
 		};
 		if (!sessionLoaded()) return;
-		if (sessionPersistTimer) clearTimeout(sessionPersistTimer);
-		sessionPersistTimer = setTimeout(() => void persistSession(snapshot), 500);
+		sessionPersistence.schedule(snapshot);
+	});
+	onCleanup(() => {
+		void sessionPersistence.flush().catch(() => {});
 	});
 
 	// Results panel never empty: on airfoil selection run one cheap point
@@ -1347,6 +1376,8 @@ export function App() {
 				setAnalysisSetting(k as keyof typeof merged, v as never);
 			if (sess.figureSettings) setFigureSettings(sess.figureSettings);
 			if (sess.activeTab) setActiveTab(sess.activeTab);
+			// Booleans only: parseSession already dropped anything else.
+			if (sess.editorVimMode !== undefined) setEditorVimMode(sess.editorVimMode);
 			if (sess.airfoilName && !state.selectedAirfoil) {
 				try {
 					selectAirfoil(createAirfoil(sess.airfoilName));
@@ -1388,48 +1419,21 @@ export function App() {
 
 	// Global keyboard handler
 	useKeyboard((key) => {
+		// Alt+V toggles the GLOBAL editor vim mode (chat composer + note editors)
+		// from anywhere — free navigation, focused inputs, blocking overlays and
+		// note editors included. Runs FIRST so it wins over the git-diff guard
+		// below (which only means to protect plain 'v' display-cycling), the
+		// overlay early-return and the input-mode block; stopPropagation keeps
+		// the open overlay's / input's own handler from double-toggling.
+		if (handleGlobalVimModeKey(key)) return;
+
 		// The git tab's native diff view is modal: q must CLOSE the diff (the tab
 		// handles it), and t/v/e must not open overlays / cycle the display over
 		// it. Without this, `q` while viewing a diff QUIT the whole app.
 		if (state.gitDiffOpen && (key.name === "q" || key.name === "t" || key.name === "v" || key.name === "e")) {
 			return;
 		}
-		// Handle escape to close overlays
-		if (key.name === "escape") {
-			if (state.tutorialListOpen) {
-				closeTutorialList();
-				return;
-			}
-			if (isTutorialActive()) {
-				exitTutorial();
-				return;
-			}
-			if (state.commandModeOpen) {
-				closeCommandMode();
-				return;
-			}
-
-			if (state.helpOpen) {
-				closeHelp();
-				return;
-			}
-			if (state.settingsOpen) {
-				closeSettings();
-				return;
-			}
-			if (state.exportOpen) {
-				closeExport();
-				return;
-			}
-			// Esc leaves a locked panel (back to free panel navigation). Skipped
-			// during input/edit mode so an active edit cancels itself first, and
-			// under any blocking overlay — the overlay owns Esc (its guarded
-			// handler closes it); deselecting the panel underneath double-acts.
-			if (state.selectedPanel && !state.inputMode && !isAnyOverlayOpen()) {
-				deselectPanel();
-				return;
-			}
-		}
+		if (handleGlobalEscapeKey(key)) return;
 
 		// Don't process other keys when overlays are open — this prevents keys
 		// leaking to underlying views ('t' opening the tutorial list, digits
@@ -1456,6 +1460,7 @@ export function App() {
 
 		// Block panel navigation during input mode (e.g., search)
 		if (state.inputMode) {
+			if (handleGlobalCtrlCKey(key, requestExit)) return;
 			// When numeric input is active (typing a value), block ALL keys here
 			// so digits 1-7 pass through to the component's typing handler
 			if (state.numericInputActive) {
@@ -1565,7 +1570,9 @@ export function App() {
 			// pane"): nav locks, the panel's own controls take over. Only fires in
 			// free-nav mode — once engaged, Enter falls through to the panel.
 			case "return":
-				if (!state.selectedPanel && !state.inputMode) selectFocusedPanel();
+				if (engageFocusedPanelFromKeyboard()) {
+					key.stopPropagation();
+				}
 				break;
 
 			// Command mode (vim-style :). Ctrl+p is the documented "command
@@ -1603,7 +1610,7 @@ export function App() {
 				// both handlers fire for the same key (all global listeners run),
 				// so without this guard pressing q in the diff QUITS the app too.
 				if (!key.ctrl && !key.shift && !(state.activeTab === "git" && state.gitDiffOpen)) {
-					cleanupAndExit(renderer, 0);
+					requestExit();
 				}
 				break;
 
@@ -1781,10 +1788,7 @@ export function App() {
 				break;
 		}
 
-		// Ctrl+C to quit
-		if (key.ctrl && key.name === "c") {
-			cleanupAndExit(renderer, 0);
-		}
+		if (handleGlobalCtrlCKey(key, requestExit)) return;
 
 		// Ctrl+T to toggle theme (dark/light)
 		if (key.ctrl && key.name === "t") {
@@ -1861,7 +1865,7 @@ export function App() {
 			<Show when={state.commandModeOpen}>
 				<CommandMode
 					onClose={closeCommandMode}
-					onQuit={() => cleanupAndExit(renderer, 0)}
+					onQuit={requestExit}
 				/>
 			</Show>
 			<Show when={state.globalSearchOpen}>

@@ -6,7 +6,12 @@
  * LLM (Ollama, llama.cpp) instead.
  */
 
-import type { AIProvider, ProviderConfig, ProviderType } from "./types";
+import type {
+	AIProvider,
+	ProviderConfig,
+	ProviderRequestOptions,
+	ProviderType,
+} from "./types";
 import type { ChatMessage, ChatContext, StreamCallbacks } from "../client";
 
 export class AeroTUICloudProvider implements AIProvider {
@@ -38,16 +43,23 @@ export class AeroTUICloudProvider implements AIProvider {
 		_messages: ChatMessage[],
 		_context: ChatContext,
 		callbacks: StreamCallbacks,
+		options: ProviderRequestOptions = {},
 	): Promise<void> {
 		const message = this.getUnavailableMessage();
 
-		// Stream the error message
-		for (const char of message) {
-			callbacks.onToken?.(char);
-			await new Promise((resolve) => setTimeout(resolve, 10));
-		}
+		try {
+			// Stream the error message
+			for (const char of message) {
+				options.signal?.throwIfAborted();
+				callbacks.onToken?.(char);
+				options.signal?.throwIfAborted();
+				await new Promise((resolve) => setTimeout(resolve, 10));
+			}
 
-		callbacks.onComplete?.(message);
+			callbacks.onComplete?.(message);
+		} catch (error) {
+			callbacks.onError?.(error instanceof Error ? error : new Error(String(error)));
+		}
 	}
 
 	/**
@@ -56,7 +68,9 @@ export class AeroTUICloudProvider implements AIProvider {
 	async chat(
 		_messages: ChatMessage[],
 		_context: ChatContext,
+		options: ProviderRequestOptions = {},
 	): Promise<string> {
+		options.signal?.throwIfAborted();
 		return this.getUnavailableMessage();
 	}
 

@@ -30,16 +30,44 @@ import { join } from "node:path";
 import { getDataDir } from "../../core/paths";
 import { type FeaRun, feaThumbsDir, saveFeaRun } from "../../core/fea-history";
 import {
+	captureVspModelRevision,
+	feaDistributionIndex as distIdx,
+	feaGeomIds as geomIds,
+	feaGpuMesh as gpuMesh,
+	feaLoadFactor as loadFactor,
+	feaMaterialIndex as matIdx,
+	feaMesh as mesh,
+	feaSelectedPart as selPart,
+	feaSelectedStructure as selStruct,
+	feaSolve as solve,
+	feaStructures as structs,
+	feaTargetSafetyFactor as targetSF,
+	feaWeightKg as weightKg,
+	invalidateFeaMesh,
+	loadVspModelIntoStore,
+	publishVspResultsIfCurrent,
+	replaceFeaStructures,
+	setFeaDistributionIndex as setDistIdx,
+	setFeaGeomIds as setGeomIds,
+	setFeaGpuMesh as setGpuMesh,
+	setFeaLoadFactor as setLoadFactor,
+	setFeaMaterialIndex as setMatIdx,
+	setFeaMesh as setMesh,
+	setFeaSelectedPart as setSelPart,
+	setFeaSelectedStructure as setSelStruct,
+	setFeaSolve as setSolve,
+	setFeaTargetSafetyFactor as setTargetSF,
+	setFeaWeightKg as setWeightKg,
 	setVspGeoms,
 	setVspModel,
 	setVspModelTris,
-	setVspResults,
 	setVspView,
 	vspGeoms,
 	vspModel,
 	vspModelTris,
 	vspResults,
 	vspView,
+	updateFeaStructures,
 } from "../stores/vspStore";
 import { VSPService, VSP_TEMP_MODEL_PATH, extractAirfoilFromWing, publishModelToSession } from "../../integrations/openvsp/service";
 import { coordinatesToAirfoil, createAirfoil, exportAirfoilDat } from "../../core/airfoil";
@@ -124,7 +152,6 @@ import {
 	listStructures as feaListStructures,
 	safePartLocation as feaSafePartLocation,
 	setPartLocation as feaSetPartLocation,
-	type FeaMeshResult,
 	type FeaPartType,
 	type FeaStructure,
 } from "../../integrations/openvsp/fea";
@@ -137,7 +164,6 @@ import {
 	type ResultField,
 	safetyFactor as feaSafetyFactor,
 	solveCalculix as feaSolve,
-	type SolveResult,
 } from "../../integrations/openvsp/fea-solve";
 import { FEA_MESH_COLOR, loadFeaMesh } from "../../visualization/fea-mesh";
 import {
@@ -1787,24 +1813,12 @@ function trianglesToPositions(tris: Triangle[]): Float32Array {
 function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Triangle[] }) {
 	// Box-reflow half of the graphics responsiveness contract.
 	const [feaLayoutTick, setFeaLayoutTick] = createSignal(0);
-	const [structs, setStructs] = createSignal<FeaStructure[]>([]);
-	const [geomIds, setGeomIds] = createSignal<{ id: string; name: string }[]>([]);
-	const [selStruct, setSelStruct] = createSignal(0);
-	const [selPart, setSelPart] = createSignal(0);
-	const [mesh, setMesh] = createSignal<FeaMeshResult | null>(null);
-	const [gpuMesh, setGpuMesh] = createSignal<GpuMesh | null>(null);
-	const [solve, setSolve] = createSignal<SolveResult | null>(null);
 	const [field, setField] = createSignal<ResultField>("vonMises");
 	const [deform, setDeform] = createSignal(true);
-	const [matIdx, setMatIdx] = createSignal(0);
 	const material = () => FEA_MATERIALS[matIdx()];
 	// Design load — editable so you size for YOUR aircraft, not a hardcoded 100 kg.
 	// The solve + wizard both use these; the design lift is n·W (weightKg·g·n).
-	const [weightKg, setWeightKg] = createSignal(100);
-	const [loadFactor, setLoadFactor] = createSignal(2.5);
-	const [targetSF, setTargetSF] = createSignal(1.5);
 	const DISTRIBUTIONS: LoadDistribution[] = ["elliptical", "uniform", "tip"];
-	const [distIdx, setDistIdx] = createSignal(0);
 	const distribution = (): LoadDistribution => DISTRIBUTIONS[distIdx()];
 	const designLoad = (): number => weightKg() * 9.81 * loadFactor();
 	const [busy, setBusy] = createSignal(false);
@@ -1910,7 +1924,7 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 	const refresh = async (): Promise<void> => {
 		const [sres, gres] = await Promise.all([feaListStructures(), feaListGeoms()]);
 		const list = sres.success ? (sres.data ?? []) : [];
-		setStructs(list);
+		replaceFeaStructures(list);
 		setGeomIds(gres.success ? (gres.data ?? []) : []);
 		setSelStruct((i) => Math.max(0, Math.min(i, list.length - 1)));
 		setSelPart((i) => Math.max(0, Math.min(i, (list[selStruct()]?.parts.length ?? 1) - 1)));
@@ -1944,7 +1958,7 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 	// Re-apply the structure's parts onto the result panel hint as selection moves.
 	const applyResult = (r: PythonScriptResult<FeaStructure>): boolean => {
 		if (r.success && r.data) {
-			setStructs((prev) => {
+			updateFeaStructures((prev) => {
 				const next = [...prev];
 				next[selStruct()] = r.data as FeaStructure;
 				return next;
@@ -1973,9 +1987,7 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 	// structure (add / recreate / tab) so the 3D shows the new structure's part
 	// preview instead of the previous structure's stale FEM mesh/result.
 	const clearMeshState = (): void => {
-		setMesh(null);
-		setGpuMesh(null);
-		setSolve(null);
+		invalidateFeaMesh();
 	};
 
 	const addStructure = (): Promise<void> =>
@@ -2152,8 +2164,9 @@ function StructuresView(props: { status: VSPServiceStatus | null; triangles?: Tr
 	};
 	// Cycle material; re-solve if a result is already up so the change is visible.
 	const cycleMaterial = (): void => {
+		const hadSolve = solve() !== null;
 		setMatIdx((i) => (i + 1) % FEA_MATERIALS.length);
-		if (solve()) void solveIt(); // re-solve so the SF/verdict updates for the new material
+		if (hadSolve) void solveIt(); // re-solve so the SF/verdict updates for the new material
 		else
 			setMsg(
 				`Material → ${material().name} · yield ${(material().yield / 1e6).toFixed(0)} MPa · E ${(material().E / 1e9).toFixed(0)} GPa (solve to see the effect)`,
@@ -2896,7 +2909,6 @@ export function VSPTab() {
 	const geoms = vspGeoms;
 	const setGeoms = setVspGeoms;
 	const results = vspResults;
-	const setResults = setVspResults;
 	const view = vspView;
 	const setView = setVspView;
 	// Triangles for the 3D wireframe, built PARAMETRICALLY from the geometry the
@@ -2969,11 +2981,11 @@ export function VSPTab() {
 					setStatusMessage("OpenVSP ready");
 				} else if (existsSync(VSP_TEMP_MODEL_PATH)) {
 					try {
-						const m = await vspService.loadModel(VSP_TEMP_MODEL_PATH);
+						const m = await loadVspModelIntoStore(VSP_TEMP_MODEL_PATH, {
+							loadModel: (path) => vspService.loadModel(path),
+							publishModel: publishModelToSession,
+						});
 						if (m) {
-							setModel(m);
-							setGeoms(m.geometries);
-							setView("wireframe");
 							setStatusMessage("Session model restored — wireframe view");
 							if (m.geometries.length > 0) await loadModelTris();
 						}
@@ -3041,10 +3053,11 @@ export function VSPTab() {
 			proc.on("exit", () => {
 				void (async () => {
 					try {
-						const m = await vspService.loadModel(VSP_TEMP_MODEL_PATH);
+						const m = await loadVspModelIntoStore(VSP_TEMP_MODEL_PATH, {
+							loadModel: (path) => vspService.loadModel(path),
+							publishModel: publishModelToSession,
+						});
 						if (m) {
-							setModel(m);
-							setGeoms(m.geometries);
 							// Clear the OLD triangles so the rebuild effect (which skips a
 							// non-empty set) regenerates from the reshaped geometry —
 							// otherwise Model/Wireframe/FEA previews stayed stale.
@@ -3428,6 +3441,7 @@ export function VSPTab() {
 
 		setAnalyzeStartedAt(Date.now());
 		setAnalyzing(true);
+		const modelRevision = captureVspModelRevision();
 		setStatusMessage(
 			alphas.length > 1
 				? `Running VSPAERO sweep (${alphas.length} points)...`
@@ -3443,10 +3457,13 @@ export function VSPTab() {
 				mach,
 				reynoldsNumber: state.analysisSettings.Re,
 			});
-			setResults(polar.results);
-			setStatusMessage(
-				`Analysis complete in ${polar.analysisTime.toFixed(1)}s (${polar.results.length} pts)`,
-			);
+			if (publishVspResultsIfCurrent(modelRevision, polar.results)) {
+				setStatusMessage(
+					`Analysis complete in ${polar.analysisTime.toFixed(1)}s (${polar.results.length} pts)`,
+				);
+			} else {
+				setStatusMessage("Model changed during VSPAERO analysis — discarded stale results");
+			}
 		} catch (err) {
 			setStatusMessage(`Error: ${err}`);
 		} finally {
@@ -3600,14 +3617,12 @@ export function VSPTab() {
 				return;
 			}
 			try {
-				const m = await vspService.loadModel(abs);
+				const m = await loadVspModelIntoStore(abs, {
+					loadModel: (path) => vspService.loadModel(path),
+					publishModel: publishModelToSession,
+				});
 				// Make the imported model THE working model so extract/analyze/FEA/export
 				// all operate on it, then render its real geometry.
-				publishModelToSession(abs);
-				setModel(m);
-				setGeoms(m.geometries);
-				setModelTris([]);
-				setView("wireframe");
 				if (m.geometries.length === 0) {
 					setStatusMessage(`Imported ${m.name}, but it has 0 geometries — is it a valid .vsp3?`);
 				} else {

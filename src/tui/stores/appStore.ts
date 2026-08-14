@@ -52,6 +52,7 @@ import type { StoredPolar } from "../../core/workspace";
 import type { RenderMode } from "../../visualization/airfoil-renderer";
 import { detectFromEnvSync } from "../../visualization/terminal-graphics-detect";
 import { handleTutorialEvent } from "../../tutorials/store";
+import { cancelCfdRun, invalidateCfdResult } from "./cfdViewerStore";
 
 // =============================================================================
 // Vault State (separate from UI state for persistence)
@@ -126,6 +127,9 @@ export { layoutEpoch };
  * guard blob that had to be hand-edited in every component.
  */
 const BLOCKING_OVERLAYS: ReadonlyArray<{ scope: string; isOpen: () => boolean }> = [
+	{ scope: "tutorial-list", isOpen: () => state.tutorialListOpen },
+	{ scope: "model-palette", isOpen: () => state.modelPaletteOpen },
+	{ scope: "global-search", isOpen: () => state.globalSearchOpen },
 	{ scope: "design-compare", isOpen: () => state.designCompareOpen },
 	{ scope: "alpha-dist", isOpen: () => state.alphaDistOpen },
 	{ scope: "command-mode", isOpen: () => state.commandModeOpen },
@@ -231,6 +235,42 @@ const [batchState, setBatchState] = createStore<BatchState>({
 // This is more reliable than checking state.loading which can have race conditions
 let _isAnalyzing = false;
 
+export interface AnalysisContext {
+	generation: number;
+	airfoilId: string;
+}
+
+let _analysisGeneration = 0;
+
+function invalidateAnalysisOutputs(): void {
+	_analysisGeneration++;
+	setState("currentResult", null);
+	setState("currentPolar", null);
+	setState("currentCp", null);
+	setState("currentBLData", null);
+}
+
+export function captureAnalysisContext(): AnalysisContext | null {
+	const airfoilId = state.selectedAirfoil?.id;
+	return airfoilId ? { generation: _analysisGeneration, airfoilId } : null;
+}
+
+export function isAnalysisContextCurrent(context: AnalysisContext): boolean {
+	return (
+		context.generation === _analysisGeneration &&
+		state.selectedAirfoil?.id === context.airfoilId
+	);
+}
+
+export function publishIfAnalysisCurrent(
+	context: AnalysisContext,
+	publish: () => void,
+): boolean {
+	if (!isAnalysisContextCurrent(context)) return false;
+	publish();
+	return true;
+}
+
 // =============================================================================
 // Initial State
 // =============================================================================
@@ -311,7 +351,7 @@ const initialState: AppState = {
 	chatMode: "llm",
 	chatStreaming: false,
 	chatStreamingResponse: "",
-	chatVimMode: false,
+	editorVimMode: false,
 	chatShowTimestamps: false,
 	chatShowThinking: false,
 	chatThinking: "",
@@ -349,11 +389,47 @@ const initialState: AppState = {
 
 const [state, setState] = createStore<AppState>(initialState);
 
+let activeChatRequestController: AbortController | null = null;
+
+export function beginChatRequest(): AbortController {
+	cancelActiveChatRequest();
+	const controller = new AbortController();
+	activeChatRequestController = controller;
+	return controller;
+}
+
+export function cancelActiveChatRequest(): boolean {
+	const controller = activeChatRequestController;
+	if (!controller) return false;
+	activeChatRequestController = null;
+	controller.abort();
+	setState("chatStreaming", false);
+	setState("chatStreamingResponse", "");
+	setState("chatThinking", "");
+	setState("chatWorkingFrame", 0);
+	return true;
+}
+
+export function hasActiveChatRequest(): boolean {
+	return activeChatRequestController !== null && !activeChatRequestController.signal.aborted;
+}
+
+export function completeChatRequest(controller: AbortController): boolean {
+	if (activeChatRequestController !== controller) return false;
+	activeChatRequestController = null;
+	return true;
+}
+
+export function isChatRequestActive(controller: AbortController): boolean {
+	return activeChatRequestController === controller && !controller.signal.aborted;
+}
+
 // =============================================================================
 // Tab Actions
 // =============================================================================
 
 export function setActiveTab(tab: TabId): void {
+	if (state.activeTab === "chat" && tab !== "chat") cancelActiveChatRequest();
 	setState("activeTab", tab);
 	setState("selectedPanel", null); // leave any locked panel when changing tabs
 	// Leaving a tab exits its input modes. Without this, leaving the CHAT tab
@@ -433,9 +509,7 @@ export function nextTab(): void {
 	const currentIndex = tabs.indexOf(state.activeTab);
 	const nextIndex = (currentIndex + 1) % tabs.length;
 	const nextTabId = tabs[nextIndex];
-	setState("activeTab", nextTabId);
-	// Fire tutorial event for tab navigation
-	handleTutorialEvent({ type: "navigation", tab: nextTabId });
+	setActiveTab(nextTabId);
 }
 
 export function prevTab(): void {
@@ -454,9 +528,7 @@ export function prevTab(): void {
 	const currentIndex = tabs.indexOf(state.activeTab);
 	const prevIndex = (currentIndex - 1 + tabs.length) % tabs.length;
 	const prevTabId = tabs[prevIndex];
-	setState("activeTab", prevTabId);
-	// Fire tutorial event for tab navigation
-	handleTutorialEvent({ type: "navigation", tab: prevTabId });
+	setActiveTab(prevTabId);
 }
 
 // =============================================================================
@@ -494,6 +566,20 @@ export function cycleFocusLeft(): void {
 export function selectFocusedPanel(): void {
 	if (state.inputMode) return;
 	setState("selectedPanel", state.focusedPanel);
+}
+
+/**
+ * Engage the focused panel from the global Enter handler. The Chat composer is
+ * the only panel whose engagement key must stop there: once selected, its input
+ * becomes active synchronously and would otherwise submit an existing draft on
+ * the same key event. Other panels keep receiving Enter for their existing
+ * select/apply actions.
+ */
+export function engageFocusedPanelFromKeyboard(): boolean {
+	if (state.inputMode || state.selectedPanel) return false;
+	const consumeEnter = state.activeTab === "chat" && state.focusedPanel === "main";
+	selectFocusedPanel();
+	return consumeEnter;
 }
 
 /**
@@ -561,11 +647,11 @@ export function selectAirfoil(airfoil: Airfoil | null): void {
 	// can't be structuredClone'd ("object can not be cloned"); unwrap is a no-op
 	// for plain objects.
 	setState("selectedAirfoil", airfoil ? structuredClone(unwrap(airfoil)) : null);
-	// Clear ALL previous per-airfoil results — otherwise the prior airfoil's Cp,
-	// boundary-layer, and hinge-moment (derived from Cp) render on the new one.
-	setState("currentResult", null);
-	setState("currentCp", null);
-	setState("currentBLData", null);
+	cancelCfdRun();
+	invalidateCfdResult();
+	// Clear every result owned by the previous airfoil and invalidate in-flight
+	// analysis callbacks before they can publish into the new selection.
+	invalidateAnalysisOutputs();
 }
 
 export function setCurrentPolar(polar: Polar | null): void {
@@ -1335,34 +1421,49 @@ export function setAnalysisSetting<K extends keyof AnalysisSettings>(
 	key: K,
 	value: AnalysisSettings[K],
 ): void {
+	if (key === "Re" && !Object.is(state.analysisSettings.Re, value)) {
+		cancelCfdRun();
+		invalidateCfdResult();
+	}
+	invalidateAnalysisOutputs();
 	setState("analysisSettings", key, value);
 }
 
 export function setReynolds(Re: number): void {
+	if (!Object.is(state.analysisSettings.Re, Re)) {
+		cancelCfdRun();
+		invalidateCfdResult();
+	}
+	invalidateAnalysisOutputs();
 	setState("analysisSettings", "Re", Re);
 }
 
 export function setMach(Mach: number): void {
+	invalidateAnalysisOutputs();
 	setState("analysisSettings", "Mach", Mach);
 }
 
 export function setNcrit(Ncrit: number): void {
+	invalidateAnalysisOutputs();
 	setState("analysisSettings", "Ncrit", Ncrit);
 }
 
 /** Forced (tripped) transition x/c on each surface; 1.0 = free transition. */
 export function setForcedTransition(xtrTop: number, xtrBot: number): void {
+	invalidateAnalysisOutputs();
 	setState("analysisSettings", "xtrTop", Math.max(0, Math.min(1, xtrTop)));
 	setState("analysisSettings", "xtrBot", Math.max(0, Math.min(1, xtrBot)));
 }
 
 /** XFOIL VPAR Newton-solution acceleration parameter (default 0.01). */
 export function setVacc(vacc: number): void {
+	invalidateAnalysisOutputs();
 	setState("analysisSettings", "vacc", Math.max(0.0001, Math.min(1, vacc)));
 }
 
 /** XFOIL VPAR wake length / chord (default 1.0). */
 export function setWakeLength(wakeLength: number): void {
+	invalidateAnalysisOutputs();
 	setState("analysisSettings", "wakeLength", Math.max(0.5, Math.min(20, wakeLength)));
 }
 
@@ -1389,36 +1490,43 @@ export function analysisSourceLabel(source: string | undefined): string {
 }
 
 export function setEngine(engine: EngineType): void {
+	invalidateAnalysisOutputs();
 	setState("analysisSettings", "engine", engine);
 }
 
 /** Configure what "auto" resolves to (never "auto" itself). */
 export function setAutoEngine(engine: Exclude<EngineType, "auto">): void {
+	invalidateAnalysisOutputs();
 	setState("analysisSettings", "autoEngine", engine);
 }
 
 export function setViscousMode(viscous: boolean): void {
+	invalidateAnalysisOutputs();
 	setState("analysisSettings", "viscous", viscous);
 }
 
 export function setAlphaRange(min: number, max: number, step: number): void {
+	invalidateAnalysisOutputs();
 	setState("analysisSettings", "alphaMin", min);
 	setState("analysisSettings", "alphaMax", max);
 	setState("analysisSettings", "alphaStep", step);
 }
 
 export function setClRange(min: number, max: number, step: number): void {
+	invalidateAnalysisOutputs();
 	setState("analysisSettings", "clMin", min);
 	setState("analysisSettings", "clMax", max);
 	setState("analysisSettings", "clStep", step);
 }
 
 export function setSweepMode(mode: SweepVar): void {
+	invalidateAnalysisOutputs();
 	setState("analysisSettings", "sweepMode", mode);
 }
 
 /** Reynolds-sweep range (log-spaced); points capped to MAX_SWEEP_POINTS. */
 export function setReSweepRange(min: number, max: number, points?: number): void {
+	invalidateAnalysisOutputs();
 	// Floor Re at 1000, THEN keep reMin ≤ reMax — otherwise a sub-1000 range like
 	// 500..900 stored reMin=1000 > reMax=900 (inverted sweep, wrong label).
 	const lo = Math.max(1000, Math.min(min, max));
@@ -1432,6 +1540,7 @@ export function setReSweepRange(min: number, max: number, points?: number): void
 
 /** Mach-sweep range (linear). */
 export function setMachSweepRange(min: number, max: number, step?: number): void {
+	invalidateAnalysisOutputs();
 	setState("analysisSettings", "machSweepMin", Math.max(0, Math.min(min, max)));
 	setState("analysisSettings", "machSweepMax", Math.max(0, Math.max(min, max)));
 	if (step != null && Number.isFinite(step) && step > 0) {
@@ -1441,16 +1550,23 @@ export function setMachSweepRange(min: number, max: number, step?: number): void
 
 /** Fixed alpha held during Re/Mach sweeps. */
 export function setSweepAlpha(alpha: number): void {
+	invalidateAnalysisOutputs();
 	setState("analysisSettings", "sweepAlpha", alpha);
 }
 
 export function setPanelPreset(preset: PanelPreset): void {
+	invalidateAnalysisOutputs();
 	setState("analysisSettings", "panelPreset", preset);
 	// Choosing a preset clears any custom PPAR override so the preset takes effect.
 	setState("analysisSettings", "panelParams", undefined);
 }
 
 export function resetAnalysisSettings(): void {
+	if (!Object.is(state.analysisSettings.Re, DEFAULT_ANALYSIS_SETTINGS.Re)) {
+		cancelCfdRun();
+		invalidateCfdResult();
+	}
+	invalidateAnalysisOutputs();
 	setState("analysisSettings", { ...DEFAULT_ANALYSIS_SETTINGS });
 }
 
@@ -1540,6 +1656,11 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 		_isAnalyzing = false;
 		return;
 	}
+	const analysisContext = captureAnalysisContext();
+	if (!analysisContext) {
+		_isAnalyzing = false;
+		return;
+	}
 
 	const settings = state.analysisSettings;
 
@@ -1556,6 +1677,10 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 			try {
 				const { coordinatesToKulfan } = await import("../../core/airfoil");
 				const kulfan = coordinatesToKulfan(airfoil.coordinates);
+				if (!isAnalysisContextCurrent(analysisContext)) {
+					_isAnalyzing = false;
+					return;
+				}
 				// Update the airfoil with fitted params (mutate in place for this session)
 				airfoil = { ...airfoil, kulfan };
 				// Also update the selected airfoil in state
@@ -1600,15 +1725,19 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 					converged: xResult.converged,
 					CDp: xResult.CDp,
 				};
-				setCurrentResult(result);
-				const ld = result.CL / result.CD;
-				setStatusMessage(
-					`xfoil (fallback): CL=${result.CL.toFixed(3)} CD=${result.CD.toFixed(5)} L/D=${ld.toFixed(1)}`,
-				);
+				publishIfAnalysisCurrent(analysisContext, () => {
+					setCurrentResult(result);
+					const ld = result.CL / result.CD;
+					setStatusMessage(
+						`xfoil (fallback): CL=${result.CL.toFixed(3)} CD=${result.CD.toFixed(5)} L/D=${ld.toFixed(1)}`,
+					);
+				});
 			} catch (err) {
 				const errMsg = err instanceof Error ? err.message : "Unknown error";
-				setError(`Analysis failed: ${errMsg}`);
-				setStatusMessage(null);
+				publishIfAnalysisCurrent(analysisContext, () => {
+					setError(`Analysis failed: ${errMsg}`);
+					setStatusMessage(null);
+				});
 			} finally {
 				setLoading(false);
 				_isAnalyzing = false;
@@ -1671,6 +1800,7 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 			);
 		}
 
+		if (!isAnalysisContextCurrent(analysisContext)) return;
 		setCurrentResult(result);
 		const ld = result.CL / result.CD;
 		// Report the engine that ACTUALLY ran, and call out a NeuralFoil→analytical
@@ -1706,8 +1836,10 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 			message = `NeuralFoil service unavailable. Check if Python bridge is running.`;
 		}
 
-		setError(message);
-		setStatusMessage(null);
+		publishIfAnalysisCurrent(analysisContext, () => {
+			setError(message);
+			setStatusMessage(null);
+		});
 	} finally {
 		setLoading(false);
 		_isAnalyzing = false;
@@ -1723,6 +1855,8 @@ export async function fetchCpDistribution(alpha = 5): Promise<void> {
 		setError("No airfoil selected");
 		return;
 	}
+	const analysisContext = captureAnalysisContext();
+	if (!analysisContext) return;
 	// Respect the shared analysis guard — otherwise this fetch's finally{setLoading(false)}
 	// clears the loading flag a running polar set, letting a second workload race it.
 	if (_isAnalyzing || state.loading) {
@@ -1748,6 +1882,7 @@ export async function fetchCpDistribution(alpha = 5): Promise<void> {
 			wakeLength: settings.wakeLength,
 		});
 
+		if (!isAnalysisContextCurrent(analysisContext)) return;
 		setCurrentCp(cp);
 		// Propagate CPmin/Mcrit onto the current result so the results panel shows them.
 		if (state.currentResult && cp.CPmin != null) {
@@ -1767,8 +1902,10 @@ export async function fetchCpDistribution(alpha = 5): Promise<void> {
 		);
 	} catch (err) {
 		const message = err instanceof Error ? err.message : "Cp fetch failed";
-		setError(message);
-		setStatusMessage(null);
+		publishIfAnalysisCurrent(analysisContext, () => {
+			setError(message);
+			setStatusMessage(null);
+		});
 	} finally {
 		setLoading(false);
 		_isAnalyzing = false;
@@ -1784,6 +1921,8 @@ export async function fetchBoundaryLayerData(alpha = 5): Promise<void> {
 		setError("No airfoil selected");
 		return;
 	}
+	const analysisContext = captureAnalysisContext();
+	if (!analysisContext) return;
 	if (_isAnalyzing || state.loading) {
 		setStatusMessage("Analysis already in progress");
 		return;
@@ -1807,6 +1946,7 @@ export async function fetchBoundaryLayerData(alpha = 5): Promise<void> {
 			wakeLength: settings.wakeLength,
 		});
 
+		if (!isAnalysisContextCurrent(analysisContext)) return;
 		setCurrentBLData(blData);
 		const upperPts = blData.upper.length;
 		const lowerPts = blData.lower.length;
@@ -1814,8 +1954,10 @@ export async function fetchBoundaryLayerData(alpha = 5): Promise<void> {
 		setStatusMessage(`BL at α=${alpha}° (${upperPts}+${lowerPts} pts, ${sepInfo})`);
 	} catch (err) {
 		const message = err instanceof Error ? err.message : "BL fetch failed";
-		setError(message);
-		setStatusMessage(null);
+		publishIfAnalysisCurrent(analysisContext, () => {
+			setError(message);
+			setStatusMessage(null);
+		});
 	} finally {
 		setLoading(false);
 		_isAnalyzing = false;
@@ -1833,6 +1975,8 @@ export async function fetchHingeMoment(alpha: number, hingeX: number): Promise<v
 		setError("No airfoil selected");
 		return;
 	}
+	const analysisContext = captureAnalysisContext();
+	if (!analysisContext) return;
 	if (_isAnalyzing || state.loading) {
 		setStatusMessage("Analysis already in progress");
 		return;
@@ -1854,6 +1998,7 @@ export async function fetchHingeMoment(alpha: number, hingeX: number): Promise<v
 			wakeLength: settings.wakeLength,
 		});
 		if (hm.converged && Number.isFinite(hm.Ch)) {
+			if (!isAnalysisContextCurrent(analysisContext)) return;
 			setStatusMessage(
 				`Hinge ${(hingeX * 100).toFixed(0)}% chord, α=${alpha}° → Ch = ${hm.Ch.toFixed(4)} ` +
 					`(viscous XFOIL · Fx ${hm.xForce.toFixed(4)} Fy ${hm.yForce.toFixed(4)})`,
@@ -1862,6 +2007,7 @@ export async function fetchHingeMoment(alpha: number, hingeX: number): Promise<v
 		}
 		throw new Error("XFOIL did not converge");
 	} catch (err) {
+		if (!isAnalysisContextCurrent(analysisContext)) return;
 		// Fall back to the thin-airfoil estimate from the current Cp, if we have one.
 		const cp = state.currentCp;
 		if (cp) {
@@ -1898,6 +2044,11 @@ export async function runPolarAnalysis(): Promise<void> {
 		_isAnalyzing = false;
 		return;
 	}
+	const analysisContext = captureAnalysisContext();
+	if (!analysisContext) {
+		_isAnalyzing = false;
+		return;
+	}
 
 	const settings = state.analysisSettings;
 
@@ -1910,6 +2061,10 @@ export async function runPolarAnalysis(): Promise<void> {
 			setStatusMessage(`Fitting Kulfan params for ${airfoil.name}...`);
 			const { coordinatesToKulfan } = await import("../../core/airfoil");
 			const kulfan = coordinatesToKulfan(airfoil.coordinates);
+			if (!isAnalysisContextCurrent(analysisContext)) {
+				_isAnalyzing = false;
+				return;
+			}
 			airfoil = { ...airfoil, kulfan };
 			setState("selectedAirfoil", airfoil);
 		} else {
@@ -2084,6 +2239,7 @@ export async function runPolarAnalysis(): Promise<void> {
 						wakeLength: settings.wakeLength,
 					},
 					(done, total) => {
+						if (!isAnalysisContextCurrent(analysisContext)) return;
 						const el = Math.round((Date.now() - polarT0) / 1000);
 						setStatusMessage(
 							`Polar ${airfoil.name}: ${done}/${total} pts converged · ${el}s (xfoil — slow points are normal near stall)`,
@@ -2130,6 +2286,8 @@ export async function runPolarAnalysis(): Promise<void> {
 			);
 		}
 
+		if (!isAnalysisContextCurrent(analysisContext)) return;
+
 		// Any engine can return zero converged points (e.g. XFOIL on a coarse or
 		// strongly-cambered airfoil where the sweep never converges). Surface that
 		// clearly instead of leaving the plot tabs blank with no explanation.
@@ -2165,6 +2323,7 @@ export async function runPolarAnalysis(): Promise<void> {
 				if (!vaultState.initialized) {
 					await initializeVault();
 				}
+				if (!isAnalysisContextCurrent(analysisContext)) return;
 				const vault = getVaultManager();
 				const stored = await vault.storePolar(unwrap(polar), polar.airfoil.id, "");
 				upsertStoredPolar(stored);
@@ -2196,8 +2355,10 @@ export async function runPolarAnalysis(): Promise<void> {
 			message = `NeuralFoil service unavailable. Start Python bridge with: bun run neuralfoil:start`;
 		}
 
-		setError(message);
-		setStatusMessage(null);
+		publishIfAnalysisCurrent(analysisContext, () => {
+			setError(message);
+			setStatusMessage(null);
+		});
 	} finally {
 		setLoading(false);
 		_isAnalyzing = false;
@@ -2208,6 +2369,16 @@ export async function runPolarAnalysis(): Promise<void> {
  * Run batch polar analysis on multiple airfoils
  * Generates polars for all batch-selected airfoils and adds them to comparison
  */
+export async function prepareBatchVaultAutoSave(options: {
+	enabled: boolean;
+	initialized: boolean;
+	initialize: () => Promise<boolean>;
+}): Promise<boolean> {
+	if (!options.enabled) return false;
+	if (options.initialized) return true;
+	return options.initialize();
+}
+
 export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> {
 	if (airfoils.length === 0) {
 		setStatusMessage("No airfoils selected for batch analysis");
@@ -2229,6 +2400,11 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 	setBatchState("batchStartedAt", Date.now());
 	setBatchState("batchProgress", { current: 0, total });
 	setStatusMessage(`Batch analysis: 0/${total} airfoils...`);
+	const batchVaultReady = await prepareBatchVaultAutoSave({
+		enabled: vaultState.autoSavePolars,
+		initialized: vaultState.initialized,
+		initialize: initializeVault,
+	});
 
 	for (const airfoil of airfoils) {
 		try {
@@ -2306,7 +2482,7 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 			completed++;
 
 			// Auto-save to vault
-			if (vaultState.autoSavePolars && vaultState.initialized) {
+			if (batchVaultReady) {
 				try {
 					const vault = getVaultManager();
 					const stored = await vault.storePolar(unwrap(polar), polar.airfoil.id, "batch");
@@ -2724,6 +2900,67 @@ export async function togglePolarPin(id: string): Promise<boolean> {
 }
 
 /**
+ * Injectable test seam: replaces the vault note-persist step so overlapping /
+ * failing saves can be driven deterministically without real disk I/O (same
+ * pattern as LearnOverlay's setLearnNotesPersistence). null (default) routes
+ * through the real VaultManager.updatePolarMeta.
+ */
+let vaultNotePersistOverride: ((id: string, notes: string) => Promise<void>) | null = null;
+export function setVaultNotePersistOverride(
+	persist: ((id: string, notes: string) => Promise<void>) | null,
+): void {
+	vaultNotePersistOverride = persist;
+}
+
+// Saves serialize through this chain: overlapping Ctrl+S / :w / :wq runs
+// persist in call order, each completing before the next starts, so a slow
+// earlier save can never overwrite a newer save's disk state, reactive list
+// or the editor's baseline. Each caller awaits ITS OWN completion; a failure
+// rejects only that call (VimInput then publishes "Save failed: …" and does
+// not close/clean) while later saves still run.
+let vaultNoteSaveChain: Promise<void> = Promise.resolve();
+
+/**
+ * Persist a stored polar's notes — the Vault note editor's save path. Ensures
+ * the vault is initialized, updates the polar's meta, refreshes the reactive
+ * stored-polar list, and resolves with the status message ("Polar note saved"
+ * / "Polar note cleared"). Failures REJECT so VimInput's save flow surfaces
+ * them and never falsely closes (:wq) or cleans (baseline) the editor.
+ */
+export async function updateVaultPolarNotes(id: string, notes: string): Promise<string> {
+	if (!vaultState.initialized) {
+		const ok = await initializeVault();
+		if (!ok) throw new Error("Vault unavailable");
+	}
+	const run = vaultNoteSaveChain.then(async () => {
+		const vault = getVaultManager();
+		const polar = vault.getPolar(id);
+		if (!polar) throw new Error("Polar no longer exists");
+		if (vaultNotePersistOverride) {
+			await vaultNotePersistOverride(id, notes);
+		} else {
+			await vault.updatePolarMeta(id, { notes });
+		}
+		// Reflect the saved notes in the vault's in-memory entry (the override
+		// path skips updatePolarMeta) and refresh the reactive list so the
+		// Vault tab shows the newest state.
+		const current = vault.getPolar(id);
+		if (!current) throw new Error("Polar no longer exists");
+		// Upsert a FRESH object: the vault entry was mutated in place, and
+		// Solid's store caches tracked property reads (nodes) — re-setting the
+		// SAME reference leaves the reactive list reading stale values, so the
+		// newest save would not win the reactive state.
+		upsertStoredPolar({ ...current, notes });
+		return notes.trim() ? "Polar note saved" : "Polar note cleared";
+	});
+	vaultNoteSaveChain = run.then(
+		() => undefined,
+		() => undefined,
+	);
+	return run;
+}
+
+/**
  * Set auto-save polars setting
  */
 export function setAutoSavePolars(enabled: boolean): void {
@@ -2914,6 +3151,7 @@ export function clearChatMessages(): void {
  * Set chat session ID
  */
 export function setChatSessionId(id: number | null): void {
+	cancelActiveChatRequest();
 	setState("chatSessionId", id);
 }
 
@@ -2953,10 +3191,40 @@ export function appendChatStreamingResponse(text: string): void {
 }
 
 /**
- * Set vim mode for chat
+ * Set the GLOBAL editor vim mode (chat composer + note editors). Persisted in
+ * the session; toggled app-wide via Alt+V / `:set vim` / the settings overlay.
  */
-export function setChatVimMode(enabled: boolean): void {
-	setState("chatVimMode", enabled);
+export function setEditorVimMode(enabled: boolean): void {
+	setState("editorVimMode", enabled);
+}
+
+// =============================================================================
+// Shared Vim Editor Focus Registry
+// =============================================================================
+// The App's global keyboard listener runs BEFORE every VimInput's own handler
+// (registration order), so a Ctrl+C aimed at a focused shared Vim editor (the
+// chat composer or a Learn/Vault note editor) would be intercepted and exit
+// the app. Enabled+focused shared editors register here while they actually
+// need the chord — insert/visual modes, an open editor-local Ex line, or a
+// pending normal-mode operator/count — and handleGlobalCtrlCKey passes it
+// through when editorVimMode is on and at least one editor is registered.
+// Idle normal mode never registers, so the next Ctrl+C reaches the App and
+// exits. The count is counter-based so one editor's cleanup can never clear
+// another active editor's registration.
+let sharedVimEditorFocusCount = 0;
+/** Register a focused shared Vim editor; returns the cleanup that releases it. */
+export function registerSharedVimEditorFocus(): () => void {
+	sharedVimEditorFocusCount++;
+	return () => {
+		sharedVimEditorFocusCount = Math.max(0, sharedVimEditorFocusCount - 1);
+	};
+}
+export function unregisterSharedVimEditorFocus(): void {
+	sharedVimEditorFocusCount = Math.max(0, sharedVimEditorFocusCount - 1);
+}
+/** True while at least one shared Vim editor is enabled, focused and active. */
+export function isSharedVimEditorFocused(): boolean {
+	return sharedVimEditorFocusCount > 0;
 }
 
 /**
@@ -3081,15 +3349,23 @@ export function setChordSegments(
 }
 
 // =============================================================================
-// Design lineage head — which snapshot the CURRENT working geometry descends
-// from. Set on restore; every save/auto-commit records it as parentId, so
-// "restore an old state and keep working" forks the history tree instead of
-// silently appending to the newest state.
+// Design lineage heads — one per airfoil family. Set on restore; every
+// save/auto-commit records that airfoil's head as parentId, so switching to a
+// second design cannot attach its history below the first design's newest save.
 // =============================================================================
-let _designLineageHead: string | null = null;
-export function setDesignLineageHead(id: string | null): void {
-	_designLineageHead = id;
+const _designLineageHeads = new Map<string, string>();
+
+function designLineageKey(airfoilName: string): string {
+	return airfoilName.trim().toLowerCase();
 }
-export function designLineageHead(): string | null {
-	return _designLineageHead;
+
+export function setDesignLineageHead(airfoilName: string, id: string | null): void {
+	const key = designLineageKey(airfoilName);
+	if (!key) return;
+	if (id === null) _designLineageHeads.delete(key);
+	else _designLineageHeads.set(key, id);
+}
+
+export function designLineageHead(airfoilName: string): string | null {
+	return _designLineageHeads.get(designLineageKey(airfoilName)) ?? null;
 }

@@ -614,7 +614,8 @@ export async function runAirfoilPolarCFD(opts: FoamPolarOptions): Promise<Polar>
 				converged: r.completed,
 			});
 			opts.onPoint?.(i + 1, opts.alphas.length, alpha, r);
-		} catch {
+		} catch (error) {
+			if (opts.signal?.aborted) throw error;
 			// skip this alpha — keep the rest of the sweep
 		}
 	}
