@@ -20,6 +20,14 @@ on:
 permissions:
   contents: write
 
+# One release build per tag at a time. release-auto pushes the tag (which
+# triggers this workflow) and the self-hosted runner shares a single workspace,
+# so a duplicate/overlapping run for the same ref must queue, never race the
+# checkout and dist/ of the one already building.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release:
     name: Build + Release (self-hosted)
@@ -40,7 +48,8 @@ jobs:
         run: |
           set -e
           apt-get update -qq
-          apt-get install -y -qq --no-install-recommends git ca-certificates
+          # tar + gzip unpack the cross-platform native addons fetched below.
+          apt-get install -y -qq --no-install-recommends git ca-certificates tar gzip
           git config --global --add safe.directory '*'
 
       - uses: actions/checkout@v5
@@ -62,6 +71,12 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # @opentui/core's native addons are os/cpu-gated optional deps, so the
+      # linux-x64 install only unpacks the linux-x64 variants. The cross-compile
+      # below needs every target's addon on disk; pull the missing ones.
+      - name: Fetch cross-platform native addons
+        run: bun run scripts/ci/fetch-native-opentui.ts
+
       - name: Run tests
         run: bun test
 
@@ -78,7 +93,11 @@ jobs:
       - name: Verify binary version
         run: |
           set -euo pipefail
-          binary_version="$(./dist/aerotui-linux-x64 --version)"
+          # Run from a dir without the repo's bunfig.toml: its `preload`
+          # (@opentui/solid/preload) isn't resolvable by the standalone compiled
+          # runtime and aborts startup. This mirrors the `build` npm script,
+          # which execs the binary from /tmp for exactly this reason.
+          binary_version="$(cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/dist/aerotui-linux-x64" --version)"
           expected="AeroTUI $GITHUB_REF_NAME"
           if [ "$binary_version" != "$expected" ]; then
             echo "Version mismatch: binary='$binary_version' expected='$expected'" >&2

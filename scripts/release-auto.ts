@@ -244,15 +244,17 @@ async function main(): Promise<void> {
 		console.log(`  git commit -m "chore(release): ${tag}"`);
 		console.log(`  git push origin ${branch}`);
 		console.log(`  git tag -a ${tag} -m \"AeroTUI ${tag}\"`);
-		console.log(`  git push origin ${tag}`);
-		let dispatch = `  gh workflow run Release --ref ${tag}`;
-		if (releaseName) {
-			dispatch += ` -f release_name=\"${releaseName}\"`;
+		console.log(`  git push origin ${tag}   # triggers the Release workflow`);
+		if (releaseName || releaseNotes) {
+			let dispatch = `  gh workflow run Release --ref ${tag}`;
+			if (releaseName) {
+				dispatch += ` -f release_name=\"${releaseName}\"`;
+			}
+			if (releaseNotes) {
+				dispatch += " -f release_notes=\"<custom notes>\"";
+			}
+			console.log(dispatch);
 		}
-		if (releaseNotes) {
-			dispatch += " -f release_notes=\"<custom notes>\"";
-		}
-		console.log(dispatch);
 		return;
 	}
 
@@ -264,10 +266,22 @@ async function main(): Promise<void> {
 	runCommand(["git", "tag", "-a", tag, "-m", `AeroTUI ${tag}`]);
 	runCommand(["git", "push", "origin", tag]);
 
+	// Pushing the tag already triggers the Release workflow (on: push tags).
+	// A workflow_dispatch only adds a custom release title/notes on top of that,
+	// so dispatch solely when those were supplied — otherwise it starts a
+	// second, redundant run for the same tag (the workflow's concurrency guard
+	// would then serialize two builds of identical output).
+	if (!releaseName && !releaseNotes) {
+		console.log(`\n[release] tag ${tag} pushed; Release workflow triggered by the tag push.`);
+		console.log("[release] monitor with: gh run list --workflow Release --limit 5");
+		return;
+	}
+
 	const ghVersion = runCommand(["gh", "--version"], true);
 	if (!ghVersion) {
-		console.log("\n[release] tag pushed, but GitHub CLI not found.");
-		console.log(`[release] Manually run: gh workflow run Release --ref ${tag}`);
+		console.log("\n[release] tag pushed, but GitHub CLI not found for custom release_name/release_notes.");
+		console.log("[release] The tag-push run will use default title/notes. To override, run:");
+		console.log(`[release]   gh workflow run Release --ref ${tag} -f release_name=... -f release_notes=...`);
 		return;
 	}
 
@@ -283,7 +297,7 @@ async function main(): Promise<void> {
 
 	runCommand(workflowArgs);
 
-	console.log(`\n[release] dispatched Release workflow for ${tag}`);
+	console.log(`\n[release] dispatched Release workflow for ${tag} with custom release_name/release_notes`);
 	console.log("[release] monitor with: gh run list --workflow Release --limit 5");
 }
 
