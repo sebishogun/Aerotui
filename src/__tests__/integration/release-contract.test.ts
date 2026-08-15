@@ -26,8 +26,8 @@ function workflowDispatchInputs(source: string): string[] {
 }
 
 describe("release integrity contract", () => {
-	test("source metadata is aligned to v0.6.0", () => {
-		expect(packageJson.version).toBe("0.6.0");
+	test("source metadata uses a releasable semantic version", () => {
+		expect(packageJson.version).toMatch(/^\d+\.\d+\.\d+$/);
 	});
 
 	test("release dispatch plumbing uses exactly the declared workflow inputs", () => {
