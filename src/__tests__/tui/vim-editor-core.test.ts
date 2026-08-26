@@ -1450,6 +1450,16 @@ describe("gg and G rendered-row jumps", () => {
 		expect(state.register).toBe("line1\nline2");
 	});
 
+	test("visual counted G extends the selection to the counted row", () => {
+		const v = keys(normal("abcdefghijkl", 5), "v2Gd", 4);
+		expect(v.value).toBe("abcdghijkl");
+		expect(v.register).toBe("ef");
+
+		const V = keys(normal("abcdefghijkl", 5), "V2Gd", 4);
+		expect(V.value).toBe("abcdijkl");
+		expect(V.register).toBe("efgh");
+	});
+
 	test("invalid pending-g sequences clean up like other pendings", () => {
 		let state = keys(normal("line1\nline2", 6), "gx");
 		expect(state.cursor).toBe(6);
@@ -1579,6 +1589,101 @@ describe("linewise jump operators (dG, dgg, cG, cgg, yG, ygg)", () => {
 
 		const oneY = keys(normal(doc, 0), "1yG");
 		expect(oneY.register).toBe("l1");
+	});
+
+	test("operatorCountExplicit tracks an entered operator prefix through the lifecycle", () => {
+		const doc = "l1\nl2\nl3\nl4";
+		let state = keys(normal(doc, 0), "2d");
+		expect(state.operatorCountExplicit).toBe(true);
+		state = press(state, "G");
+		expect(state.operatorCountExplicit).toBe(false);
+
+		state = keys(normal(doc, 0), "d");
+		expect(state.operatorCountExplicit).toBe(false);
+		state = press(state, "3");
+		expect(state.operatorCountExplicit).toBe(false);
+		state = press(state, "G");
+		expect(state.value).toBe("l4");
+
+		state = keys(normal(doc, 0), "2dg");
+		expect(state.operatorCountExplicit).toBe(true);
+		state = keys(normal(doc, 0), "dg");
+		expect(state.operatorCountExplicit).toBe(false);
+
+		state = keys(normal(doc, 0), "2gx");
+		expect(state.operatorCountExplicit).toBe(false);
+
+		state = keys(normal(doc, 0), "2d");
+		state = press(state, "escape");
+		expect(state.operatorCountExplicit).toBe(false);
+
+		state = keys(normal(doc, 0), "2dG");
+		expect(state.value).toBe("l3\nl4");
+		state = press(state, "u");
+		expect(state.operatorCountExplicit).toBe(false);
+		expect(state.value).toBe(doc);
+		state = press(state, ".");
+		expect(state.value).toBe("l3\nl4");
+	});
+
+	test("cG from the first row clears everything into insert mode", () => {
+		const state = keys(normal("l1\nl2\nl3\nl4", 0), "cG");
+		expect(state.value).toBe("");
+		expect(state.mode).toBe("insert");
+		expect(state.cursor).toBe(0);
+		expect(state.register).toBe("l1\nl2\nl3\nl4");
+	});
+
+	test("dG on the last row consumes its preceding separator", () => {
+		const state = keys(normal("l1\nl2\nl3", 8), "dG");
+		expect(state.value).toBe("l1\nl2");
+		expect(state.register).toBe("\nl3");
+	});
+
+	test("0dG is a row-start motion followed by a bare dG to the last row", () => {
+		const state = keys(normal("l1\nl2\nl3\nl4", 4), "0dG");
+		expect(state.value).toBe("l1");
+		expect(state.register).toBe("\nl2\nl3\nl4");
+	});
+
+	test("12dG and d12G target the same twelfth row", () => {
+		const doc = Array.from({ length: 15 }, (_, i) => `l${i + 1}`).join("\n");
+		const expected = Array.from({ length: 3 }, (_, i) => `l${i + 13}`).join("\n");
+		const register = Array.from({ length: 12 }, (_, i) => `l${i + 1}`).join("\n") + "\n";
+		const twelve = keys(normal(doc, 0), "12dG");
+		expect(twelve.value).toBe(expected);
+		expect(twelve.register).toBe(register);
+		const dTwelve = keys(normal(doc, 0), "d12G");
+		expect(dTwelve.value).toBe(expected);
+	});
+
+	test("G on a trailing-newline document lands on the final empty rendered row", () => {
+		let state = keys(normal("a\nb\n", 0), "G");
+		expect(state.cursor).toBe(4);
+		state = keys(normal("a\nb\n", 0), "2G");
+		expect(state.cursor).toBe(2);
+		state = keys(normal("a\nb\n", 2), "dG");
+		expect(state.value).toBe("a");
+		expect(state.register).toBe("\nb\n");
+	});
+
+	test("dot after cG replays the row-jump change once Esc commits it", () => {
+		let state = keys(normal("l1\nl2\nl3\nl4", 3), "cG");
+		expect(state.value).toBe("l1\n");
+		expect(state.mode).toBe("insert");
+		state = press(state, "escape");
+		expect(state.mode).toBe("normal");
+		state = press(state, ".");
+		expect(state.value).toBe("");
+		expect(state.mode).toBe("normal");
+	});
+
+	test("out-of-range dG on a single rendered row deletes it", () => {
+		const single = keys(normal("single", 0), "dG");
+		expect(single.value).toBe("");
+		expect(single.register).toBe("single");
+		const counted = keys(normal("single", 0), "5dG");
+		expect(counted.value).toBe("");
 	});
 
 	test("undo restores jump-operator deletes", () => {

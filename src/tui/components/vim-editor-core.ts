@@ -42,6 +42,13 @@ export interface EditorState {
 	readonly commandBuffer: string;
 	readonly countBuffer: string;
 	readonly operatorCount: number;
+	/**
+	 * Whether the pending operator/g/find/replace command captured an
+	 * EXPLICIT count prefix (e.g. `2d` sets it, bare `d` does not). G needs
+	 * this to distinguish `2dG` (target row 2) from `dG` (default last row):
+	 * operatorCount alone cannot, since it defaults to 1 on every press.
+	 */
+	readonly operatorCountExplicit: boolean;
 	readonly pendingKeys: readonly EditorKey[];
 	readonly undoStack: readonly EditorSnapshot[];
 	readonly redoStack: readonly EditorSnapshot[];
@@ -127,6 +134,7 @@ function restore(
 		commandBuffer: "",
 		countBuffer: "",
 		operatorCount: 1,
+		operatorCountExplicit: false,
 		pendingKeys: [],
 		recording: null,
 		insertStart: null,
@@ -229,6 +237,7 @@ function cleanPending(state: EditorState): EditorState {
 		commandBuffer: "",
 		countBuffer: "",
 		operatorCount: 1,
+		operatorCountExplicit: false,
 		pendingKeys: [],
 		emptyVisualSelection: false,
 	};
@@ -386,9 +395,12 @@ function jumpRow(layout: CellLayout, oneBasedRow: number): number {
 
 /**
  * Linewise operator application over rows `cursorRow..targetRow` in either
- * direction: delete consumes hard-newline separators via hardRowDeleteRange,
- * change/yank take the row-content range (internal hard newlines included,
- * no unrelated outer separator).
+ * direction. Delete consumes hard-newline separators via hardRowDeleteRange;
+ * change/yank intentionally use only the CONTENT span between the first
+ * row's start and the last row's end — internal hard newlines are included,
+ * but no outer separator is ever consumed (unlike delete), so the edited
+ * region keeps a stable row boundary and the register never carries an
+ * unrelated trailing/leading newline.
  */
 function linewiseOperator(
 	state: EditorState,
@@ -827,6 +839,7 @@ export function createEditorState(
 		commandBuffer: "",
 		countBuffer: "",
 		operatorCount: 1,
+		operatorCountExplicit: false,
 		pendingKeys: [],
 		undoStack: [],
 		redoStack: [],
@@ -1173,15 +1186,11 @@ function handlePending(
 		};
 	}
 	if (token === "G") {
-		// The operator prefix is explicit when the recipe's key before the
-		// operator was a count digit: `2dG` targets row 2 like `d2G`, while
-		// bare `dG` (no prefix, no post-operator count) defaults to the last
-		// row. operatorCount alone cannot tell 2d from d — it is set to the
-		// count (default 1) on every operator press.
-		const prefix = state.pendingKeys[state.pendingKeys.length - 2];
-		const explicit =
-			state.countBuffer !== "" ||
-			(prefix !== undefined && /^[0-9]$/.test(keyToken(prefix)));
+		// Explicit when a count preceded the operator (captured at operator
+		// press into operatorCountExplicit) or sits between operator and
+		// motion (countBuffer). Bare `dG` has neither and defaults to the
+		// last row; `1dG`/`2dG`/`d2G` target that explicit row.
+		const explicit = state.operatorCountExplicit || state.countBuffer !== "";
 		return {
 			state: linewiseOperator(
 				state,
@@ -1341,6 +1350,7 @@ function transitionNormal(
 				...state,
 				commandBuffer: "g",
 				operatorCount: count,
+				operatorCountExplicit: state.countBuffer !== "",
 				countBuffer: "",
 				pendingKeys: currentRecipe,
 			},
@@ -1355,6 +1365,7 @@ function transitionNormal(
 				...state,
 				commandBuffer: token,
 				operatorCount: count,
+				operatorCountExplicit: state.countBuffer !== "",
 				countBuffer: "",
 				pendingKeys: currentRecipe,
 			},
@@ -1369,6 +1380,7 @@ function transitionNormal(
 				...state,
 				commandBuffer: token,
 				operatorCount: count,
+				operatorCountExplicit: state.countBuffer !== "",
 				countBuffer: "",
 				pendingKeys: currentRecipe,
 			},
