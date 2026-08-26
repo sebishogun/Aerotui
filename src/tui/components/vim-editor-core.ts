@@ -61,6 +61,8 @@ export interface EditorState {
 export interface EditorTransition {
 	readonly state: EditorState;
 	readonly effect?: "submit" | "ex-command" | "ex-error";
+	/** Recoverable rejection message; the state is valid and pending-clean. */
+	readonly status?: string;
 }
 
 export interface CreateEditorStateOptions {
@@ -80,6 +82,9 @@ interface Grapheme {
 const SEGMENTER = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const SMALL_WORD = /^[\p{L}\p{N}_]/u;
 const HISTORY_LIMIT = 100;
+
+export const MAX_VIM_COUNT = 2_147_483_647;
+export const MAX_COUNTED_INSERT_CODE_UNITS = 4 * 1024 * 1024;
 
 function pushHistory(
 	stack: readonly EditorSnapshot[],
@@ -221,7 +226,21 @@ function cleanPending(state: EditorState): EditorState {
 
 function countOf(state: EditorState): number {
 	const count = Number.parseInt(state.countBuffer, 10);
-	return Number.isFinite(count) && count > 0 ? count : 1;
+	if (!Number.isFinite(count) || count <= 0) return 1;
+	return Math.min(MAX_VIM_COUNT, count);
+}
+
+function appendCountDigit(buffer: string, digit: string): string {
+	const current = buffer ? Number(buffer) : 0;
+	if (current >= MAX_VIM_COUNT) return buffer;
+	const next = Math.min(MAX_VIM_COUNT, current * 10 + Number(digit));
+	return String(next);
+}
+
+function multiplyCounts(left: number, right: number): number {
+	if (left >= MAX_VIM_COUNT || right >= MAX_VIM_COUNT) return MAX_VIM_COUNT;
+	if (left > Math.floor(MAX_VIM_COUNT / right)) return MAX_VIM_COUNT;
+	return Math.max(1, left * right);
 }
 
 function normalCount(state: EditorState): number {
@@ -881,11 +900,14 @@ function transitionVisual(
 		return { state: range ? applyObject(state, "v", range, [...state.pendingKeys, key]) : cleanPending(state) };
 	}
 	if (/^[1-9]$/.test(token) || (token === "0" && state.countBuffer)) {
+		const countBuffer = appendCountDigit(state.countBuffer, token);
 		return {
 			state: {
 				...state,
-				countBuffer: state.countBuffer + token,
-				pendingKeys: [...state.pendingKeys, key],
+				countBuffer,
+				pendingKeys: countBuffer === state.countBuffer
+					? state.pendingKeys
+					: [...state.pendingKeys, key],
 			},
 		};
 	}
@@ -964,7 +986,7 @@ function handlePending(
 	if (["f", "F", "t", "T"].includes(command)) {
 		const target = printableText(key);
 		if (!target) return { state: cleanPending(state) };
-		const count = state.operatorCount * countOf(state);
+		const count = multiplyCounts(state.operatorCount, countOf(state));
 		const motion: FindMotion = { kind: command as FindMotion["kind"], target, count };
 		const cursor = findTarget(state, layout, motion, count);
 		return { state: cleanPending({ ...state, cursor, lastFind: motion }) };
@@ -972,7 +994,7 @@ function handlePending(
 	if (command === "r") {
 		const replacement = printableText(key);
 		if (!replacement || !state.value) return { state: cleanPending(state) };
-		const count = state.operatorCount * countOf(state);
+		const count = multiplyCounts(state.operatorCount, countOf(state));
 		const gs = graphemes(state.value);
 		let index = graphemeIndexAt(state.value, state.cursor);
 		const start = gs[index]?.start ?? 0;
@@ -994,7 +1016,7 @@ function handlePending(
 	}
 	if (command === "g") {
 		if (token !== "e") return { state: cleanPending(state) };
-		const cursor = repeatMotion(state.value, state.cursor, state.operatorCount * countOf(state), (value, offset) =>
+		const cursor = repeatMotion(state.value, state.cursor, multiplyCounts(state.operatorCount, countOf(state)), (value, offset) =>
 			previousWordEndRaw(value, offset, false));
 		return { state: cleanPending({ ...state, cursor }) };
 	}
@@ -1020,7 +1042,7 @@ function handlePending(
 	}
 	if (/^[1-9]$/.test(token) || (token === "0" && state.countBuffer)) return null;
 	if (token === operation) {
-		const count = state.operatorCount * countOf(state);
+		const count = multiplyCounts(state.operatorCount, countOf(state));
 		const keys = [...state.pendingKeys, key];
 		const row = layout.rowIndexAt(state.cursor);
 		const last = Math.min(layout.rowCount - 1, row + Math.max(1, count) - 1);
@@ -1037,7 +1059,7 @@ function handlePending(
 			state,
 			operation,
 			token,
-			state.operatorCount * countOf(state),
+			multiplyCounts(state.operatorCount, countOf(state)),
 			layout,
 			[...state.pendingKeys, key],
 		),
@@ -1095,11 +1117,14 @@ function transitionNormal(
 	}
 
 	if (/^[1-9]$/.test(token) || (token === "0" && state.countBuffer)) {
+		const countBuffer = appendCountDigit(state.countBuffer, token);
 		return {
 			state: {
 				...state,
-				countBuffer: state.countBuffer + token,
-				pendingKeys: [...state.pendingKeys, key],
+				countBuffer,
+				pendingKeys: countBuffer === state.countBuffer
+					? state.pendingKeys
+					: [...state.pendingKeys, key],
 			},
 		};
 	}
@@ -1225,6 +1250,17 @@ function transitionNormal(
 		};
 	} else if (token === "p" || token === "P") {
 		if (!state.register) return { state: cleanPending(state) };
+		// An EXPLICIT count drives allocation here. Check by division before
+		// String.repeat: reject counted inserts that would add more than 4 MiB
+		// of UTF-16 code units, atomically — no text, register, or history
+		// change, and no dot recipe recorded. An uncounted single put is
+		// always allowed, regardless of register size.
+		if (
+			state.countBuffer !== "" &&
+			count > Math.floor(MAX_COUNTED_INSERT_CODE_UNITS / state.register.length)
+		) {
+			return { state: cleanPending(state), status: "Vim count too large" };
+		}
 		const at = token === "p" ? afterGrapheme(state.value, state.cursor) : state.cursor;
 		const inserted = state.register.repeat(count);
 		const value = state.value.slice(0, at) + inserted + state.value.slice(at);

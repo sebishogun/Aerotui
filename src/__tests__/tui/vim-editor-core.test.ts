@@ -3,8 +3,10 @@ import {
 	createEditorState,
 	resolveTextObject,
 	transitionEditor,
+	MAX_VIM_COUNT,
 	type EditorKey,
 	type EditorState,
+	type EditorTransition,
 } from "../../tui/components/vim-editor-core";
 import { CellLayout } from "../../tui/components/vim-input-layout";
 
@@ -26,6 +28,17 @@ function press(
 function keys(state: EditorState, input: string, width = 80): EditorState {
 	for (const key of input) state = press(state, key, width);
 	return state;
+}
+
+function step(
+	state: EditorState,
+	key: string | EditorKey,
+	width = 80,
+): EditorTransition {
+	const input = typeof key === "string"
+		? { name: key, sequence: key.length === 1 ? key : undefined }
+		: key;
+	return transitionEditor(state, input, new CellLayout(state.value, width));
 }
 
 describe("shifted commands and wrapped-row lines", () => {
@@ -145,6 +158,150 @@ describe("motions and counts", () => {
 		expect(state.cursor).toBe(4);
 		state = press(state, "k", 4);
 		expect(state.cursor).toBe(1);
+	});
+});
+
+describe("count saturation and bounded put allocation", () => {
+	test("count entry saturates count buffer to 2147483647", () => {
+		const state = keys(normal("x", 0), "1".repeat(60));
+		expect(state.countBuffer).toBe("2147483647");
+		expect(state.pendingKeys).toHaveLength(11);
+	});
+
+	test("saturated count digits stop growing pending keys", () => {
+		let state = keys(normal("x", 0), "9".repeat(10));
+		expect(state.countBuffer).toBe("2147483647");
+		const length = state.pendingKeys.length;
+		state = keys(state, "9".repeat(50));
+		expect(state.countBuffer).toBe("2147483647");
+		expect(state.pendingKeys).toHaveLength(length);
+	});
+
+	test("visual mode counts saturate too", () => {
+		let state = press(normal("abcdef", 1), "v");
+		state = keys(state, "3".repeat(40));
+		expect(state.mode).toBe("visual");
+		expect(state.countBuffer).toBe("2147483647");
+		const length = state.pendingKeys.length;
+		state = keys(state, "3".repeat(20));
+		expect(state.pendingKeys).toHaveLength(length);
+	});
+
+	test("saturated operator composition stays bounded and finite", () => {
+		let state = keys(normal("line1\nline2", 0), "9999999999d");
+		expect(state.operatorCount).toBe(MAX_VIM_COUNT);
+		expect(state.commandBuffer).toBe("d");
+		expect(state.countBuffer).toBe("");
+		state = press(state, "d");
+		expect(state.value).toBe("");
+		expect(state.undoStack).toHaveLength(1);
+
+		state = keys(normal("line1\nline2", 0), "2d9999999999d");
+		expect(state.value).toBe("");
+		expect(state.operatorCount).toBe(1);
+	});
+
+	test("rejects counted put over 4 MiB atomically", () => {
+		let state = { ...normal("x", 0), register: "A" };
+		state = keys(state, "5000000");
+		const result = step(state, "p");
+		expect(result.status).toBe("Vim count too large");
+		expect(result.effect).toBeUndefined();
+		expect(result.state.value).toBe("x");
+		expect(result.state.register).toBe("A");
+		expect(result.state.undoStack).toHaveLength(0);
+		expect(result.state.lastChange).toBeNull();
+		expect(result.state.countBuffer).toBe("");
+		expect(result.state.commandBuffer).toBe("");
+		expect(result.state.operatorCount).toBe(1);
+		expect(result.state.pendingKeys).toHaveLength(0);
+	});
+
+	test("rejects a counted put just over 4 MiB and allows exactly 4 MiB", () => {
+		const base = { ...normal("x", 0), register: "A" };
+		const allowed = step(keys(base, "4194304"), "p");
+		expect(allowed.status).toBeUndefined();
+		expect(allowed.state.value.length).toBe(1 + 4194304);
+
+		const rejected = step(keys(base, "4194305"), "p");
+		expect(rejected.status).toBe("Vim count too large");
+		expect(rejected.state.value).toBe("x");
+
+		const wide = { ...normal("x", 0), register: "AB" };
+		const wideAllowed = step(keys(wide, "2097152"), "p");
+		expect(wideAllowed.status).toBeUndefined();
+		expect(wideAllowed.state.value.length).toBe(1 + 2 * 2097152);
+
+		const wideRejected = step(keys(wide, "2097153"), "p");
+		expect(wideRejected.status).toBe("Vim count too large");
+		expect(wideRejected.state.value).toBe("x");
+	});
+
+	test("allows an uncounted put of an over-4-MiB register", () => {
+		const big = "A".repeat(5 * 1024 * 1024);
+		const state = press({ ...normal("x", 0), register: big }, "p");
+		expect(state.value).toBe("x" + big);
+		expect(state.undoStack).toHaveLength(1);
+		expect(state.lastChange).toHaveLength(1);
+	});
+
+	test("regression: 10^10 puts never reach String.repeat", () => {
+		for (const put of ["p", "P"]) {
+			let state = { ...normal("x", 0), register: "A" };
+			state = keys(state, "10000000000");
+			expect(state.countBuffer).toBe("2147483647");
+			const result = step(state, put);
+			expect(result.status, put).toBe("Vim count too large");
+			expect(result.state.value, put).toBe("x");
+			expect(result.state.countBuffer, put).toBe("");
+			expect(result.state.operatorCount, put).toBe(1);
+		}
+	});
+
+	test("rejection preserves text, register, history, and last change", () => {
+		let initial = press(normal("xy", 0), "x");
+		expect(initial.value).toBe("y");
+		initial = { ...initial, register: "A" };
+		let state = keys(initial, "5000000");
+		const result = step(state, "p");
+		expect(result.status).toBe("Vim count too large");
+		expect(result.state.value).toBe(initial.value);
+		expect(result.state.register).toBe(initial.register);
+		expect(result.state.undoStack).toEqual(initial.undoStack);
+		expect(result.state.redoStack).toEqual(initial.redoStack);
+		expect(result.state.lastChange).toEqual(initial.lastChange);
+		expect(result.state.mode).toBe("normal");
+		expect(result.state.pendingKeys).toHaveLength(0);
+		expect(result.state.commandBuffer).toBe("");
+		expect(result.state.countBuffer).toBe("");
+	});
+
+	test("dot-repeat of a rejected put is a no-op without an undo entry", () => {
+		let state = { ...normal("x", 0), register: "A" };
+		state = keys(state, "5000000");
+		const rejected = step(state, "p");
+		expect(rejected.status).toBe("Vim count too large");
+		expect(rejected.state.lastChange).toBeNull();
+		let after = rejected.state;
+		for (let i = 0; i < 3; i++) {
+			const result = step(after, ".");
+			after = result.state;
+			expect(result.status).toBeUndefined();
+			expect(after.value).toBe("x");
+			expect(after.undoStack).toHaveLength(0);
+		}
+	});
+
+	test("dot after a rejected put replays the prior accepted change, never the rejection", () => {
+		let initial = press(normal("xy", 0), "x");
+		expect(initial.value).toBe("y");
+		initial = { ...initial, register: "A" };
+		let state = keys(initial, "5000000");
+		const rejected = step(state, "p");
+		expect(rejected.status).toBe("Vim count too large");
+		const repeated = press(rejected.state, ".");
+		expect(repeated.value.length).toBeLessThan(100);
+		expect(repeated.value).toBe("");
 	});
 });
 
