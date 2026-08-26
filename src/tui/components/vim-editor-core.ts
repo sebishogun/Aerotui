@@ -957,13 +957,16 @@ function transitionVisual(
 			? lastGraphemeBefore(state.value, layout.rows[Math.max(0, layout.rowIndexAt(state.cursor) - count)].end)
 			: moveRows(state, layout, -1, count);
 	} else if (token === "w" || token === "W") {
-		cursor = normalCursor(state.value, repeatMotion(graphemes(state.value), cursor, count, (index, offset) =>
+		const gs = graphemes(state.value);
+		cursor = normalCursorAt(gs, repeatMotion(gs, cursor, count, (index, offset) =>
 			nextWordStartAt(index, offset, token === "W")));
 	} else if (token === "b" || token === "B") {
-		cursor = repeatMotion(graphemes(state.value), cursor, count, (index, offset) =>
+		const gs = graphemes(state.value);
+		cursor = repeatMotion(gs, cursor, count, (index, offset) =>
 			previousWordStartAt(index, offset, token === "B"));
 	} else if (token === "e" || token === "E") {
-		cursor = repeatMotion(graphemes(state.value), cursor, count, (index, offset) =>
+		const gs = graphemes(state.value);
+		cursor = repeatMotion(gs, cursor, count, (index, offset) =>
 			wordEndAt(index, offset, token === "E"));
 	} else if (token === "0") {
 		cursor = layout.rowBoundsAt(cursor).start;
@@ -1213,13 +1216,16 @@ function transitionNormal(
 	} else if (token === "$") {
 		cursor = lastGraphemeBefore(state.value, layout.rowBoundsAt(cursor).end);
 	} else if (token === "w" || token === "W") {
-		cursor = normalCursor(state.value, repeatMotion(graphemes(state.value), cursor, count, (index, offset) =>
+		const gs = graphemes(state.value);
+		cursor = normalCursorAt(gs, repeatMotion(gs, cursor, count, (index, offset) =>
 			nextWordStartAt(index, offset, token === "W")));
 	} else if (token === "b" || token === "B") {
-		cursor = repeatMotion(graphemes(state.value), cursor, count, (index, offset) =>
+		const gs = graphemes(state.value);
+		cursor = repeatMotion(gs, cursor, count, (index, offset) =>
 			previousWordStartAt(index, offset, token === "B"));
 	} else if (token === "e" || token === "E") {
-		cursor = repeatMotion(graphemes(state.value), cursor, count, (index, offset) =>
+		const gs = graphemes(state.value);
+		cursor = repeatMotion(gs, cursor, count, (index, offset) =>
 			wordEndAt(index, offset, token === "E"));
 	} else if (token === "g") {
 		return {
@@ -1302,21 +1308,22 @@ function transitionNormal(
 	} else if (token === "~") {
 		const gs = graphemes(state.value);
 		if (gs.length === 0) return { state: cleanPending(state) };
-		let index = graphemeIndexAt(gs, state.cursor);
-		let value = state.value;
-		let shift = 0;
-		let finalCursor = state.cursor;
-		for (let i = 0; i < count && index + i < gs.length; i++) {
+		const index = graphemeIndexAt(gs, state.cursor);
+		const steps = Math.min(count, gs.length - index);
+		const toggled: string[] = [];
+		let toggledLength = 0;
+		for (let i = 0; i < steps; i++) {
 			const g = gs[index + i];
-			const toggled = g.text === g.text.toLocaleUpperCase()
+			const replacement = g.text === g.text.toLocaleUpperCase()
 				? g.text.toLocaleLowerCase()
 				: g.text.toLocaleUpperCase();
-			const start = g.start + shift;
-			const end = g.end + shift;
-			value = value.slice(0, start) + toggled + value.slice(end);
-			finalCursor = start;
-			shift += toggled.length - g.text.length;
+			toggled.push(replacement);
+			toggledLength += replacement.length;
 		}
+		const start = gs[index].start;
+		const end = gs[index + steps - 1].end;
+		const finalCursor = start + toggledLength - toggled[toggled.length - 1].length;
+		const value = state.value.slice(0, start) + toggled.join("") + state.value.slice(end);
 		return {
 			state: value === state.value
 				? cleanPending(state)

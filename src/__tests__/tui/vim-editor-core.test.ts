@@ -430,6 +430,18 @@ describe("find, replace, case, history, and repeat", () => {
 		expect(state.cursor).toBe(8);
 	});
 
+	test("f and F resolve row-locally when the cursor sits on a hard newline", () => {
+		// Cursor 2 is the newline itself. It belongs to row 0 ("ab"), so f
+		// searches beyond the row end (nothing to find: stays put) and F
+		// searches backward within the row.
+		let state = normal("ab\ncd", 2);
+		state = keys(state, "fb");
+		expect(state.cursor).toBe(2);
+		state = keys(state, "Fa");
+		expect(state.cursor).toBe(0);
+		expect(state.value).toBe("ab\ncd");
+	});
+
 	test("r replaces and ~ toggles graphemes", () => {
 		let state = keys(normal("abcde", 1), "2rX");
 		expect(state.value).toBe("aXXde");
@@ -1414,5 +1426,52 @@ describe("huge counts terminate and converge", () => {
 		const state = keys(normal(fixture, 0), "1000000w");
 		expect(state.value).toBe(fixture);
 		expect(state.cursor).toBe(fixture.length - 1); // final word "w" at 3998
+	});
+
+	test("huge counts terminate for backward and endpoint operator motions", () => {
+		const db = keys(normal(FIXTURE, 12), `${HUGE}db`);
+		expect(db.value).toBe("e");
+		expect(db.mode).toBe("normal");
+		expect(db.cursor).toBe(0);
+		expect(db.undoStack).toHaveLength(1);
+
+		const de = keys(normal(FIXTURE, 0), `${HUGE}de`);
+		expect(de.value).toBe("");
+		expect(de.mode).toBe("normal");
+		expect(de.cursor).toBe(0);
+		expect(de.undoStack).toHaveLength(1);
+
+		const dh = keys(normal(FIXTURE, 5), `${HUGE}dh`);
+		expect(dh.value).toBe("wo three");
+		expect(dh.mode).toBe("normal");
+		expect(dh.cursor).toBe(0);
+		expect(dh.undoStack).toHaveLength(1);
+	});
+
+	test("huge counts terminate for ; and , repeat exhaustion", () => {
+		let state = keys(normal("a-b-b", 0), "fb"); // first b at 2
+		expect(state.cursor).toBe(2);
+		state = press(state, ";"); // second b at 4
+		expect(state.cursor).toBe(4);
+		state = keys(state, `${HUGE};`); // no third b: stays put at 4
+		expect(state.cursor).toBe(4);
+		state = keys(state, `${HUGE},`); // backward hits 2, 0, then exhausts: returns
+		expect(state.cursor).toBe(4);
+		expect(state.value).toBe("a-b-b");
+	});
+
+	test("a huge ~ over a large input toggles once with exact output and cursor", () => {
+		const value = "aB".repeat(2000);
+		const state = keys(normal(value, 0), `${HUGE}~`);
+		expect(state.value).toBe("Ab".repeat(2000));
+		expect(state.mode).toBe("normal");
+		expect(state.cursor).toBe(3999); // final toggled grapheme start
+		expect(state.undoStack).toHaveLength(1);
+	});
+
+	test("~ preserves variable-length case mappings in one contiguous splice", () => {
+		const state = keys(normal("ßxß", 0), `${HUGE}~`);
+		expect(state.value).toBe("SSXSS");
+		expect(state.cursor).toBe(3);
 	});
 });
