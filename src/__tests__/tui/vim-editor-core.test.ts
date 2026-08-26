@@ -1541,8 +1541,8 @@ describe("linewise jump operators (dG, dgg, cG, cgg, yG, ygg)", () => {
 		const clamped = keys(normal(doc, 0), "2d9G");
 		expect(clamped.value).toBe("");
 
-		const defaulted = keys(normal(doc, 0), "2dG");
-		expect(defaulted.value).toBe("");
+		const prefixTargeted = keys(normal(doc, 0), "2dG");
+		expect(prefixTargeted.value).toBe("l3\nl4\nl5\nl6\nl7\nl8");
 
 		const yComposed = keys(normal(doc, 0), "2y3G");
 		expect(yComposed.register).toBe("l1\nl2\nl3\nl4\nl5\nl6");
@@ -1551,6 +1551,34 @@ describe("linewise jump operators (dG, dgg, cG, cgg, yG, ygg)", () => {
 		expect(huge.cursor).toBe(21);
 		const hugeOperator = keys(normal(doc, 0), `${"1".repeat(60)}dG`);
 		expect(hugeOperator.value).toBe("");
+	});
+
+	test("operator-prefix counts target an explicit row like a post-operator count", () => {
+		const doc = "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8";
+		const d = keys(normal(doc, 0), "2dG");
+		expect(d.value).toBe("l3\nl4\nl5\nl6\nl7\nl8");
+		expect(d.register).toBe("l1\nl2\n");
+
+		const dEquiv = keys(normal(doc, 0), "d2G");
+		expect(dEquiv.value).toBe("l3\nl4\nl5\nl6\nl7\nl8");
+
+		const c = keys(normal(doc, 0), "2cG");
+		expect(c.value).toBe("\nl3\nl4\nl5\nl6\nl7\nl8");
+		expect(c.mode).toBe("insert");
+
+		const y = keys(normal(doc, 0), "2yG");
+		expect(y.register).toBe("l1\nl2");
+
+		const one = keys(normal(doc, 0), "1dG");
+		expect(one.value).toBe("l2\nl3\nl4\nl5\nl6\nl7\nl8");
+		expect(one.register).toBe("l1\n");
+
+		const oneC = keys(normal(doc, 0), "1cG");
+		expect(oneC.value).toBe("\nl2\nl3\nl4\nl5\nl6\nl7\nl8");
+		expect(oneC.mode).toBe("insert");
+
+		const oneY = keys(normal(doc, 0), "1yG");
+		expect(oneY.register).toBe("l1");
 	});
 
 	test("undo restores jump-operator deletes", () => {
@@ -1577,6 +1605,11 @@ describe("linewise jump operators (dG, dgg, cG, cgg, yG, ygg)", () => {
 		expect(state.value).toBe("line1");
 		state = press(state, ".");
 		expect(state.value).toBe("");
+
+		state = keys(normal("l1\nl2\nl3\nl4\nl5\nl6", 0), "2dG");
+		expect(state.value).toBe("l3\nl4\nl5\nl6");
+		state = press(state, ".");
+		expect(state.value).toBe("l5\nl6");
 	});
 });
 

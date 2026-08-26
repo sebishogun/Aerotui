@@ -1173,7 +1173,15 @@ function handlePending(
 		};
 	}
 	if (token === "G") {
-		const explicit = state.countBuffer !== "";
+		// The operator prefix is explicit when the recipe's key before the
+		// operator was a count digit: `2dG` targets row 2 like `d2G`, while
+		// bare `dG` (no prefix, no post-operator count) defaults to the last
+		// row. operatorCount alone cannot tell 2d from d — it is set to the
+		// count (default 1) on every operator press.
+		const prefix = state.pendingKeys[state.pendingKeys.length - 2];
+		const explicit =
+			state.countBuffer !== "" ||
+			(prefix !== undefined && /^[0-9]$/.test(keyToken(prefix)));
 		return {
 			state: linewiseOperator(
 				state,
