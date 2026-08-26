@@ -375,6 +375,40 @@ function moveRows(state: EditorState, layout: CellLayout, direction: -1 | 1, cou
 	return normalCursor(state.value, target);
 }
 
+/**
+ * One-based rendered-row jump target for gg/G: clamped target row index.
+ * Shared by plain, counted, visual, and operator jump forms. Not moveRows —
+ * jumps land at the row start, never at the prior display column.
+ */
+function jumpRow(layout: CellLayout, oneBasedRow: number): number {
+	return Math.max(0, Math.min(oneBasedRow - 1, layout.rowCount - 1));
+}
+
+/**
+ * Linewise operator application over rows `cursorRow..targetRow` in either
+ * direction: delete consumes hard-newline separators via hardRowDeleteRange,
+ * change/yank take the row-content range (internal hard newlines included,
+ * no unrelated outer separator).
+ */
+function linewiseOperator(
+	state: EditorState,
+	operation: string,
+	layout: CellLayout,
+	targetRow: number,
+	keys: readonly EditorKey[],
+): EditorState {
+	const row = layout.rowIndexAt(state.cursor);
+	const first = Math.min(row, targetRow);
+	const last = Math.max(row, targetRow);
+	if (operation === "d") {
+		const range = hardRowDeleteRange(layout, first, last);
+		return deleteNormal(state, range.start, range.end, keys);
+	}
+	const range = { start: layout.rows[first].start, end: layout.rows[last].end };
+	if (operation === "c") return deleteForInsert(state, range.start, range.end, keys);
+	return yankRange(state, range.start, range.end);
+}
+
 function rowRange(layout: CellLayout, cursor: number, count = 1): { start: number; end: number } {
 	const row = layout.rowIndexAt(cursor);
 	const last = Math.min(layout.rowCount - 1, row + Math.max(1, count) - 1);
@@ -928,6 +962,33 @@ function transitionVisual(
 		const range = resolveTextObject(state.value, state.cursor, state.commandBuffer === "vi", token);
 		return { state: range ? applyObject(state, "v", range, [...state.pendingKeys, key]) : cleanPending(state) };
 	}
+	if (state.commandBuffer === "g") {
+		if (token === "g") {
+			const cursor = layout.rows[jumpRow(layout, countOf(state))].start;
+			return {
+				state: {
+					...cleanPending({ ...state, cursor }),
+					pendingKeys: [...state.pendingKeys, key],
+				},
+			};
+		}
+		return { state: cleanPending(state) };
+	}
+	if (token === "g") {
+		return {
+			state: { ...state, commandBuffer: "g", pendingKeys: [...state.pendingKeys, key] },
+		};
+	}
+	if (token === "G") {
+		const explicit = state.countBuffer !== "";
+		const cursor = layout.rows[jumpRow(layout, explicit ? countOf(state) : layout.rowCount)].start;
+		return {
+			state: {
+				...cleanPending({ ...state, cursor }),
+				pendingKeys: [...state.pendingKeys, key],
+			},
+		};
+	}
 	if (/^[1-9]$/.test(token) || (token === "0" && state.countBuffer)) {
 		const countBuffer = appendCountDigit(state.countBuffer, token);
 		return {
@@ -1047,6 +1108,10 @@ function handlePending(
 		};
 	}
 	if (command === "g") {
+		if (token === "g") {
+			const cursor = layout.rows[jumpRow(layout, multiplyCounts(state.operatorCount, countOf(state)))].start;
+			return { state: cleanPending({ ...state, cursor }) };
+		}
 		if (token !== "e") return { state: cleanPending(state) };
 		const cursor = repeatMotion(graphemes(state.value), state.cursor, multiplyCounts(state.operatorCount, countOf(state)), (index, offset) =>
 			previousWordEndAt(index, offset, false));
@@ -1072,6 +1137,18 @@ function handlePending(
 				: cleanPending(state),
 		};
 	}
+	if (command.length === 2 && command[1] === "g") {
+		if (token !== "g") return { state: cleanPending(state) };
+		return {
+			state: linewiseOperator(
+				state,
+				operation,
+				layout,
+				jumpRow(layout, multiplyCounts(state.operatorCount, countOf(state))),
+				[...state.pendingKeys, key],
+			),
+		};
+	}
 	if (/^[1-9]$/.test(token) || (token === "0" && state.countBuffer)) return null;
 	if (token === operation) {
 		const count = multiplyCounts(state.operatorCount, countOf(state));
@@ -1085,6 +1162,29 @@ function handlePending(
 		const range = rowRange(layout, state.cursor, count);
 		if (operation === "c") return { state: deleteForInsert(state, range.start, range.end, keys) };
 		return { state: yankRange(state, range.start, range.end) };
+	}
+	if (token === "g") {
+		return {
+			state: {
+				...state,
+				commandBuffer: operation + "g",
+				pendingKeys: [...state.pendingKeys, key],
+			},
+		};
+	}
+	if (token === "G") {
+		const explicit = state.countBuffer !== "";
+		return {
+			state: linewiseOperator(
+				state,
+				operation,
+				layout,
+				explicit
+					? jumpRow(layout, multiplyCounts(state.operatorCount, countOf(state)))
+					: jumpRow(layout, layout.rowCount),
+				[...state.pendingKeys, key],
+			),
+		};
 	}
 	return {
 		state: applyOperatorMotion(
@@ -1237,6 +1337,10 @@ function transitionNormal(
 				pendingKeys: currentRecipe,
 			},
 		};
+	} else if (token === "G") {
+		const explicit = state.countBuffer !== "";
+		const cursor = layout.rows[jumpRow(layout, explicit ? count : layout.rowCount)].start;
+		return { state: cleanPending({ ...state, cursor }) };
 	} else if (["f", "F", "t", "T", "r"].includes(token)) {
 		return {
 			state: {

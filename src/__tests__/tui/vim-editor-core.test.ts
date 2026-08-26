@@ -1312,6 +1312,274 @@ describe("kitty shifted punctuation key shapes", () => {
 	});
 });
 
+describe("gg and G rendered-row jumps", () => {
+	test("hard-newline rows: gg to first, G to last, counts to one-based rows", () => {
+		const ROWS: Array<{ keys: string; from: number; expected: number }> = [
+			{ keys: "gg", from: 6, expected: 0 },
+			{ keys: "G", from: 0, expected: 6 },
+			{ keys: "1gg", from: 6, expected: 0 },
+			{ keys: "1G", from: 6, expected: 0 },
+			{ keys: "2gg", from: 0, expected: 6 },
+			{ keys: "2G", from: 0, expected: 6 },
+			{ keys: "5gg", from: 0, expected: 6 },
+			{ keys: "9G", from: 0, expected: 6 },
+		];
+		for (const c of ROWS) {
+			const state = keys(normal("line1\nline2", c.from), c.keys);
+			expect(state.cursor, `${c.keys} from ${c.from}`).toBe(c.expected);
+			expect(state.value, c.keys).toBe("line1\nline2");
+		}
+	});
+
+	test("width-4 wrapped rows: gg/G/counts/clamps share one one-based row", () => {
+		const ROWS: Array<{ keys: string; from: number; expected: number }> = [
+			{ keys: "gg", from: 5, expected: 0 },
+			{ keys: "G", from: 0, expected: 8 },
+			{ keys: "2gg", from: 9, expected: 4 },
+			{ keys: "2G", from: 9, expected: 4 },
+			{ keys: "3gg", from: 0, expected: 8 },
+			{ keys: "3G", from: 0, expected: 8 },
+			{ keys: "7gg", from: 0, expected: 8 },
+			{ keys: "7G", from: 0, expected: 8 },
+		];
+		for (const c of ROWS) {
+			const state = keys(normal("abcdefghijkl", c.from), c.keys, 4);
+			expect(state.cursor, `${c.keys} from ${c.from}`).toBe(c.expected);
+			expect(state.value, c.keys).toBe("abcdefghijkl");
+		}
+	});
+
+	test("jumps land at the row start, never the prior display column", () => {
+		let state = keys(normal("abcdefghijkl", 9), "gg", 4);
+		expect(state.cursor).toBe(0);
+		state = keys(normal("abcdefghijkl", 5), "G", 4);
+		expect(state.cursor).toBe(8);
+		state = keys(normal("abcdefghijkl", 2), "gg", 4);
+		expect(state.cursor).toBe(0);
+		state = keys(normal("abcdefghijkl", 11), "G", 4);
+		expect(state.cursor).toBe(8);
+		state = keys(normal("abcdefghijkl", 10), "2gg", 4);
+		expect(state.cursor).toBe(4);
+		state = keys(normal("abcdefghijkl", 0), "2G", 4);
+		expect(state.cursor).toBe(4);
+	});
+
+	test("the real shifted OpenTUI key shape for G works in normal and visual mode", () => {
+		const shifted = press(normal("line1\nline2", 0), { name: "g", sequence: "G", shift: true });
+		expect(shifted.cursor).toBe(6);
+		const capitalized = press(normal("line1\nline2", 0), { name: "G", sequence: "G" });
+		expect(capitalized.cursor).toBe(6);
+
+		let state = keys(normal("abcdefghijkl", 5), "v", 4);
+		state = press(state, { name: "g", sequence: "G", shift: true }, 4);
+		expect(state.mode).toBe("visual");
+		expect(state.visualAnchor).toBe(5);
+		expect(state.cursor).toBe(8);
+
+		state = keys(normal("line1\nline2", 0), "d");
+		state = press(state, { name: "g", sequence: "G", shift: true });
+		expect(state.value).toBe("");
+		expect(state.register).toBe("line1\nline2");
+	});
+
+	test("empty and blank rows stay at valid grapheme-boundary offsets", () => {
+		let state = keys(normal("", 0), "gg");
+		expect(state.cursor).toBe(0);
+		state = press(state, "G");
+		expect(state.cursor).toBe(0);
+
+		state = keys(normal("\n", 0), "G");
+		expect(state.cursor).toBe(1);
+		state = keys(normal("\n", 0), "gg");
+		expect(state.cursor).toBe(0);
+
+		state = keys(normal("a\n", 0), "G");
+		expect(state.cursor).toBe(2);
+
+		state = keys(normal("a\n\nb", 0), "2gg");
+		expect(state.cursor).toBe(2);
+		state = keys(normal("a\n\nb", 0), "3gg");
+		expect(state.cursor).toBe(3);
+		state = keys(normal("a\n\nb", 0), "G");
+		expect(state.cursor).toBe(3);
+	});
+
+	test("rows starting with emoji, CJK, and combining clusters are grapheme-safe targets", () => {
+		const value = "😀e\u0301中"; // rows [0,2) [2,4) [4,5) at width 2
+		let state = keys(normal(value, 0), "G", 2);
+		expect(state.cursor).toBe(4);
+		state = keys(normal(value, 4), "gg", 2);
+		expect(state.cursor).toBe(0);
+		state = keys(normal(value, 5), "2gg", 2);
+		expect(state.cursor).toBe(2);
+		state = keys(normal("🚀x", 0), "G", 2);
+		expect(state.cursor).toBe(2);
+	});
+
+	test("vgg/vG extend the selection and v-ops use the whole range", () => {
+		const CASES: Array<{
+			keys: string;
+			from: number;
+			value: string;
+			register: string;
+			insert?: boolean;
+		}> = [
+			{ keys: "vggd", from: 5, value: "ghijkl", register: "abcdef" },
+			{ keys: "vGd", from: 5, value: "abcdejkl", register: "fghi" },
+			{ keys: "vGc", from: 5, value: "abcdejkl", register: "fghi", insert: true },
+			{ keys: "vGy", from: 5, value: "abcdefghijkl", register: "fghi" },
+			{ keys: "Vggd", from: 5, value: "ijkl", register: "abcdefgh" },
+			{ keys: "Vggc", from: 5, value: "ijkl", register: "abcdefgh", insert: true },
+			{ keys: "VGy", from: 5, value: "abcdefghijkl", register: "efghijkl" },
+		];
+		for (const c of CASES) {
+			const state = keys(normal("abcdefghijkl", c.from), c.keys, 4);
+			expect(state.value, c.keys).toBe(c.value);
+			expect(state.register, c.keys).toBe(c.register);
+			expect(state.mode, c.keys).toBe(c.insert ? "insert" : "normal");
+		}
+	});
+
+	test("Vgg/VG on hard rows keep whole-row selection and separator behavior", () => {
+		let state = keys(normal("line1\nline2", 0), "Vggd");
+		expect(state.value).toBe("line2");
+		expect(state.register).toBe("line1\n");
+
+		state = keys(normal("line1\nline2", 0), "VGd");
+		expect(state.value).toBe("");
+		expect(state.register).toBe("line1\nline2");
+	});
+
+	test("invalid pending-g sequences clean up like other pendings", () => {
+		let state = keys(normal("line1\nline2", 6), "gx");
+		expect(state.cursor).toBe(6);
+		expect(state.commandBuffer).toBe("");
+		expect(state.pendingKeys).toHaveLength(0);
+
+		state = keys(normal("line1\nline2", 6), "gG");
+		expect(state.cursor).toBe(6);
+
+		state = keys(normal("line1\nline2", 0), "dgx");
+		expect(state.value).toBe("line1\nline2");
+		expect(state.commandBuffer).toBe("");
+		expect(state.pendingKeys).toHaveLength(0);
+	});
+});
+
+describe("linewise jump operators (dG, dgg, cG, cgg, yG, ygg)", () => {
+	test("all six operator forms work from above and below the target", () => {
+		const DELETES: Array<{ keys: string; from: number; value: string; register: string }> = [
+			{ keys: "dgg", from: 12, value: "", register: "line1\nline2\nline3" },
+			{ keys: "dG", from: 0, value: "", register: "line1\nline2\nline3" },
+			{ keys: "dG", from: 6, value: "line1", register: "\nline2\nline3" },
+			{ keys: "dgg", from: 6, value: "line3", register: "line1\nline2\n" },
+		];
+		for (const c of DELETES) {
+			const state = keys(normal("line1\nline2\nline3", c.from), c.keys);
+			expect(state.value, c.keys).toBe(c.value);
+			expect(state.register, c.keys).toBe(c.register);
+		}
+	});
+
+	test("cG/cgg clear content but retain one editable line break", () => {
+		const cG = keys(normal("line1\nline2\nline3", 6), "cG");
+		expect(cG.value).toBe("line1\n");
+		expect(cG.mode).toBe("insert");
+
+		const cgg = keys(normal("line1\nline2\nline3", 6), "cgg");
+		expect(cgg.value).toBe("\nline3");
+		expect(cgg.mode).toBe("insert");
+	});
+
+	test("yG/ygg yank row content with internal newlines and no outer separator", () => {
+		const whole = keys(normal("line1\nline2\nline3", 0), "yG");
+		expect(whole.value).toBe("line1\nline2\nline3");
+		expect(whole.register).toBe("line1\nline2\nline3");
+
+		const mid = keys(normal("line1\nline2\nline3", 6), "yG");
+		expect(mid.register).toBe("line2\nline3");
+
+		const ygg = keys(normal("line1\nline2\nline3", 12), "ygg");
+		expect(ygg.register).toBe("line1\nline2\nline3");
+
+		const yggMid = keys(normal("line1\nline2\nline3", 6), "ygg");
+		expect(yggMid.register).toBe("line1\nline2");
+	});
+
+	test("wrapped-row jump operators use whole rendered rows", () => {
+		const state = keys(normal("abcdefghijkl", 5), "dG", 4);
+		expect(state.value).toBe("abcd");
+		expect(state.register).toBe("efghijkl");
+
+		const dgg = keys(normal("abcdefghijkl", 5), "dgg", 4);
+		expect(dgg.value).toBe("ijkl");
+		expect(dgg.register).toBe("abcdefgh");
+
+		const cG = keys(normal("abcdefghijkl", 5), "cG", 4);
+		expect(cG.value).toBe("abcd");
+		expect(cG.mode).toBe("insert");
+
+		const yG = keys(normal("abcdefghijkl", 5), "yG", 4);
+		expect(yG.register).toBe("efghijkl");
+
+		const ygg = keys(normal("abcdefghijkl", 9), "ygg", 4);
+		expect(ygg.register).toBe("abcdefghijkl");
+	});
+
+	test("operator and motion counts compose and clamp", () => {
+		const doc = "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8";
+		const state = keys(normal(doc, 0), "2d3G");
+		expect(state.value).toBe("l7\nl8");
+		expect(state.register).toBe("l1\nl2\nl3\nl4\nl5\nl6\n");
+
+		const swapped = keys(normal(doc, 0), "3d2G");
+		expect(swapped.value).toBe("l7\nl8");
+
+		const ggComposed = keys(normal(doc, 0), "2d3gg");
+		expect(ggComposed.value).toBe("l7\nl8");
+
+		const clamped = keys(normal(doc, 0), "2d9G");
+		expect(clamped.value).toBe("");
+
+		const defaulted = keys(normal(doc, 0), "2dG");
+		expect(defaulted.value).toBe("");
+
+		const yComposed = keys(normal(doc, 0), "2y3G");
+		expect(yComposed.register).toBe("l1\nl2\nl3\nl4\nl5\nl6");
+
+		const huge = keys(normal(doc, 0), `${"1".repeat(60)}G`);
+		expect(huge.cursor).toBe(21);
+		const hugeOperator = keys(normal(doc, 0), `${"1".repeat(60)}dG`);
+		expect(hugeOperator.value).toBe("");
+	});
+
+	test("undo restores jump-operator deletes", () => {
+		let state = keys(normal("line1\nline2\nline3", 6), "dG");
+		expect(state.value).toBe("line1");
+		state = press(state, "u");
+		expect(state.value).toBe("line1\nline2\nline3");
+
+		state = keys(normal("line1\nline2\nline3", 6), "dgg");
+		expect(state.value).toBe("line3");
+		state = press(state, "u");
+		expect(state.value).toBe("line1\nline2\nline3");
+	});
+
+	test("dot repeats dgg/dG linewise to exhaustion", () => {
+		let state = keys(normal("line1\nline2\nline3", 6), "dgg");
+		expect(state.value).toBe("line3");
+		state = press(state, ".");
+		expect(state.value).toBe("");
+		state = press(state, ".");
+		expect(state.value).toBe("");
+
+		state = keys(normal("line1\nline2\nline3", 6), "dG");
+		expect(state.value).toBe("line1");
+		state = press(state, ".");
+		expect(state.value).toBe("");
+	});
+});
+
 describe("huge counts terminate and converge", () => {
 	const HUGE = "10000000000";
 	const FIXTURE = "one two three"; // words 0..2, 4..6, 8..12, length 13
