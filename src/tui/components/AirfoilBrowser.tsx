@@ -103,6 +103,10 @@ export function AirfoilBrowser() {
 		const availableHeight = terminalDimensions().height - OVERHEAD_ROWS;
 		return Math.max(5, Math.floor(availableHeight / ITEM_HEIGHT));
 	});
+	const maxDisplayNameLength = createMemo(() => {
+		const panelCols = Math.floor(terminalDimensions().width * 0.25);
+		return Math.max(8, panelCols - 14);
+	});
 
 	// Stable array of slot indices for <Index> — only changes when count changes
 	const visibleSlots = createMemo(() =>
@@ -540,6 +544,7 @@ export function AirfoilBrowser() {
 										)
 									}
 									batchMode={batchState.batchMode}
+									getMaxDisplayNameLength={maxDisplayNameLength}
 								/>
 							)}
 						</Index>
@@ -616,6 +621,8 @@ interface AirfoilListItemProps {
 	getLockedId: () => string | null;
 	/** Signal accessor returning batch selection state */
 	getBatchSelected: () => boolean;
+	/** Shared width-derived truncation limit */
+	getMaxDisplayNameLength: () => number;
 	batchMode?: boolean;
 }
 
@@ -659,13 +666,11 @@ function AirfoilListItem(props: AirfoilListItemProps) {
 	// Keep each row a single line: long UIUC names/descriptions (e.g. the AG2x
 	// "Bubble Dancer DLG by Mark Drela | The AG2x airfoils are intended…") would
 	// otherwise wrap past the fixed height={2} item and overlap the next row,
-	// leaving stray characters in the gaps. Truncate to the browser panel width
-	// (~25% of the terminal) so it always fits one line.
-	const itemDims = useTerminalDimensions();
+	// leaving stray characters in the gaps. The parent derives one shared limit
+	// from its terminal dimensions so rows do not each subscribe to resize.
 	const displayName = () => {
 		const name = airfoil()?.name ?? "";
-		const panelCols = Math.floor(itemDims().width * 0.25);
-		const max = Math.max(8, panelCols - 14);
+		const max = props.getMaxDisplayNameLength();
 		return name.length > max ? `${name.slice(0, max - 1)}…` : name;
 	};
 
