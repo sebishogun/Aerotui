@@ -1299,3 +1299,120 @@ describe("kitty shifted punctuation key shapes", () => {
 		}
 	});
 });
+
+describe("huge counts terminate and converge", () => {
+	const HUGE = "10000000000";
+	const FIXTURE = "one two three"; // words 0..2, 4..6, 8..12, length 13
+
+	function rangeCheck(state: EditorState, label: string): void {
+		expect(state.cursor, `${label} cursor`).toBeGreaterThanOrEqual(0);
+		expect(state.cursor, `${label} cursor`).toBeLessThanOrEqual(state.value.length);
+		expect(state.value, `${label} value`).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+	}
+
+	test("huge count terminates for w", () => {
+		const state = keys(normal(FIXTURE, 0), `${HUGE}w`);
+		expect(state.value).toBe(FIXTURE);
+		expect(state.mode).toBe("normal");
+		expect(state.cursor).toBe(12); // clamped to the final grapheme start
+	});
+
+	test("huge counts terminate for b, e, ge, h, and l", () => {
+		const cases: Array<[string, number, number]> = [
+			["w", 0, 12],
+			["b", 12, 0],
+			["e", 0, 12],
+			["ge", 12, 0],
+			["h", 5, 0],
+			["l", 0, 12],
+		];
+		for (const [command, cursor, expected] of cases) {
+			const state = keys(normal(FIXTURE, cursor), `${HUGE}${command}`);
+			expect(state.value, command).toBe(FIXTURE);
+			expect(state.mode, command).toBe("normal");
+			expect(state.cursor, command).toBe(expected);
+			rangeCheck(state, command);
+		}
+	});
+
+	test("huge counts terminate for x, X, and s", () => {
+		const x = keys(normal(FIXTURE, 1), `${HUGE}x`);
+		expect(x.value).toBe("o");
+		expect(x.mode).toBe("normal");
+		expect(x.cursor).toBe(0); // normal cursor clamps to the start of "o"
+		expect(x.undoStack).toHaveLength(1);
+
+		const bigX = keys(normal(FIXTURE, 12), `${HUGE}X`);
+		expect(bigX.value).toBe("e");
+		expect(bigX.mode).toBe("normal");
+		expect(bigX.cursor).toBe(0);
+		expect(bigX.undoStack).toHaveLength(1);
+
+		const s = keys(normal(FIXTURE, 1), `${HUGE}s`);
+		expect(s.value).toBe("o");
+		expect(s.mode).toBe("insert");
+		expect(s.cursor).toBe(1);
+		expect(s.undoStack).toHaveLength(0); // insert session commits on Esc
+	});
+
+	test("huge counts terminate for operator-word and operator-l motions", () => {
+		for (const command of ["d10000000000w", "10000000000dw", "2d10000000000w", "d10000000000l"]) {
+			const state = keys(normal(FIXTURE, 0), command);
+			expect(state.value, command).toBe("");
+			expect(state.mode, command).toBe("normal");
+			expect(state.cursor, command).toBe(0);
+			expect(state.undoStack, command).toHaveLength(1);
+		}
+	});
+
+	test("huge counts terminate for cw", () => {
+		const state = keys(normal(FIXTURE, 0), `${HUGE}cw`);
+		expect(state.value).toBe("");
+		expect(state.mode).toBe("insert");
+		expect(state.cursor).toBe(0);
+		expect(state.undoStack).toHaveLength(0); // insert session commits on Esc
+
+		const space = keys(normal("one two three", 3), `${HUGE}cw`);
+		expect(space.value).toBe("one"); // cw on whitespace falls through to the plain w end
+		expect(space.mode).toBe("insert");
+		expect(space.cursor).toBe(3);
+	});
+
+	test("huge counts terminate for r and ~ with the same grapheme-capped result", () => {
+		const r = keys(normal("abcde", 1), `${HUGE}rX`);
+		expect(r.value).toBe("aXXXX");
+		expect(r.cursor).toBe(1);
+
+		const tilde = keys(normal("aBcD", 0), `${HUGE}~`);
+		expect(tilde.value).toBe("AbCd");
+		expect(tilde.cursor).toBe(3); // final toggled grapheme start
+	});
+
+	test("huge find counts stop when occurrences are exhausted", () => {
+		const state = keys(normal("a-b-c", 0), `${HUGE}fb`);
+		expect(state.value).toBe("a-b-c");
+		expect(state.cursor).toBe(0);
+	});
+
+	test("huge counted motions never land mid-grapheme", () => {
+		const value = "😀e\u0301中"; // graphemes: 😀(0-2), "e"+accent(2-4), 中(4-5)
+		const forward = keys(normal(value, 0), `${HUGE}l`);
+		expect(forward.cursor).toBe(4); // start of the final CJK grapheme
+		rangeCheck(forward, "l");
+
+		const backward = keys(forward, `${HUGE}h`);
+		expect(backward.cursor).toBe(0);
+		rangeCheck(backward, "h");
+
+		const x = keys(normal(value, 0), `${HUGE}x`);
+		expect(x.value).toBe("");
+		expect(x.cursor).toBe(0);
+	});
+
+	test("a huge w over a 2000-word document converges on the final word start", () => {
+		const fixture = Array.from({ length: 2000 }, () => "w").join(" ");
+		const state = keys(normal(fixture, 0), "1000000w");
+		expect(state.value).toBe(fixture);
+		expect(state.cursor).toBe(fixture.length - 1); // final word "w" at 3998
+	});
+});

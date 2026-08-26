@@ -135,16 +135,14 @@ function restore(
 	};
 }
 
-function normalCursor(value: string, offset: number): number {
-	const gs = graphemes(value);
+function normalCursorAt(gs: readonly Grapheme[], offset: number): number {
 	if (gs.length === 0) return 0;
-	const clamped = Math.max(0, Math.min(offset, value.length));
-	let found = gs[0].start;
-	for (const g of gs) {
-		if (g.start > clamped) break;
-		found = g.start;
-	}
-	return found;
+	const clamped = Math.max(0, Math.min(offset, gs[gs.length - 1].end));
+	return gs[graphemeIndexAt(gs, clamped)].start;
+}
+
+function normalCursor(value: string, offset: number): number {
+	return normalCursorAt(graphemes(value), offset);
 }
 
 function insertCursor(value: string, offset: number): number {
@@ -158,27 +156,38 @@ function insertCursor(value: string, offset: number): number {
 	return value.length;
 }
 
-function nextGrapheme(value: string, offset: number): number {
-	for (const g of graphemes(value)) {
-		if (g.start > offset) return g.start;
-	}
-	return value.length;
+function previousGraphemeAt(gs: readonly Grapheme[], offset: number): number {
+	if (gs.length === 0 || offset <= 0) return 0;
+	const index = graphemeIndexAt(gs, offset);
+	if (gs[index].start === offset) return index > 0 ? gs[index - 1].start : 0;
+	return gs[index].start;
 }
 
-function afterGrapheme(value: string, offset: number): number {
-	for (const g of graphemes(value)) {
-		if (offset < g.end) return g.end;
-	}
-	return value.length;
+function nextGraphemeAt(gs: readonly Grapheme[], offset: number): number {
+	if (gs.length === 0) return 0;
+	if (offset < gs[0].start) return gs[0].start;
+	const index = graphemeIndexAt(gs, offset);
+	return index + 1 < gs.length ? gs[index + 1].start : gs[gs.length - 1].end;
+}
+
+function afterGraphemeAt(gs: readonly Grapheme[], offset: number): number {
+	if (gs.length === 0) return 0;
+	const index = graphemeIndexAt(gs, offset);
+	if (offset < gs[index].end) return gs[index].end;
+	if (index + 1 < gs.length) return gs[index + 1].end;
+	return gs[index].end;
 }
 
 function previousGrapheme(value: string, offset: number): number {
-	let previous = 0;
-	for (const g of graphemes(value)) {
-		if (g.start >= offset) break;
-		previous = g.start;
-	}
-	return previous;
+	return previousGraphemeAt(graphemes(value), offset);
+}
+
+function nextGrapheme(value: string, offset: number): number {
+	return nextGraphemeAt(graphemes(value), offset);
+}
+
+function afterGrapheme(value: string, offset: number): number {
+	return afterGraphemeAt(graphemes(value), offset);
 }
 
 function lastGraphemeBefore(value: string, end: number): number {
@@ -258,47 +267,47 @@ function wordClass(text: string, big: boolean): "space" | "word" | "punct" {
 	return "punct";
 }
 
-function graphemeIndexAt(value: string, offset: number): number {
-	const gs = graphemes(value);
+function graphemeIndexAt(gs: readonly Grapheme[], offset: number): number {
 	if (gs.length === 0) return -1;
-	let index = 0;
-	for (let i = 0; i < gs.length; i++) {
-		if (gs[i].start > offset) break;
-		index = i;
+	let low = 0;
+	let high = gs.length - 1;
+	while (low < high) {
+		const middle = (low + high + 1) >> 1;
+		if (gs[middle].start <= offset) low = middle;
+		else high = middle - 1;
 	}
-	return index;
+	return low;
 }
 
-function nextWordStartRaw(value: string, offset: number, big: boolean): number {
-	const gs = graphemes(value);
+function nextWordStartAt(gs: readonly Grapheme[], offset: number, big: boolean): number {
 	if (gs.length === 0) return 0;
-	let index = graphemeIndexAt(value, offset);
-	if (index < 0) return value.length;
+	const index = graphemeIndexAt(gs, offset);
 	const currentClass = wordClass(gs[index].text, big);
-	while (index < gs.length && wordClass(gs[index].text, big) === currentClass) index++;
-	while (index < gs.length && wordClass(gs[index].text, big) === "space") index++;
-	return index < gs.length ? gs[index].start : value.length;
+	let end = index;
+	while (end < gs.length && wordClass(gs[end].text, big) === currentClass) end++;
+	while (end < gs.length && wordClass(gs[end].text, big) === "space") end++;
+	return end < gs.length ? gs[end].start : gs[gs.length - 1].end;
 }
 
-function previousWordStartRaw(value: string, offset: number, big: boolean): number {
-	const gs = graphemes(value);
+function previousWordStartAt(gs: readonly Grapheme[], offset: number, big: boolean): number {
 	if (gs.length === 0 || offset <= 0) return 0;
-	let index = graphemeIndexAt(value, previousGrapheme(value, offset));
+	let index = graphemeIndexAt(gs, offset);
+	if (gs[index].start === offset && index > 0) index--;
 	while (index > 0 && wordClass(gs[index].text, big) === "space") index--;
 	const targetClass = wordClass(gs[index].text, big);
 	while (index > 0 && wordClass(gs[index - 1].text, big) === targetClass) index--;
 	return gs[index].start;
 }
 
-function wordEndRaw(value: string, offset: number, big: boolean): number {
-	const gs = graphemes(value);
+function wordEndAt(gs: readonly Grapheme[], offset: number, big: boolean): number {
 	if (gs.length === 0) return 0;
-	let index = graphemeIndexAt(value, offset);
+	let index = graphemeIndexAt(gs, offset);
 	if (index < 0) return 0;
+	const last = gs[gs.length - 1].start;
 	let currentClass = wordClass(gs[index].text, big);
 	if (currentClass === "space") {
 		while (index < gs.length && wordClass(gs[index].text, big) === "space") index++;
-		if (index >= gs.length) return gs[gs.length - 1].start;
+		if (index >= gs.length) return last;
 		currentClass = wordClass(gs[index].text, big);
 	} else {
 		let end = index;
@@ -306,17 +315,16 @@ function wordEndRaw(value: string, offset: number, big: boolean): number {
 		if (index < end) return gs[end].start;
 		index = end + 1;
 		while (index < gs.length && wordClass(gs[index].text, big) === "space") index++;
-		if (index >= gs.length) return gs[gs.length - 1].start;
+		if (index >= gs.length) return last;
 		currentClass = wordClass(gs[index].text, big);
 	}
 	while (index + 1 < gs.length && wordClass(gs[index + 1].text, big) === currentClass) index++;
 	return gs[index].start;
 }
 
-function previousWordEndRaw(value: string, offset: number, big: boolean): number {
-	const gs = graphemes(value);
+function previousWordEndAt(gs: readonly Grapheme[], offset: number, big: boolean): number {
 	if (gs.length === 0 || offset <= 0) return 0;
-	let index = graphemeIndexAt(value, offset);
+	let index = graphemeIndexAt(gs, offset);
 	const currentClass = wordClass(gs[index].text, big);
 	if (currentClass !== "space") {
 		while (index > 0 && wordClass(gs[index - 1].text, big) === currentClass) index--;
@@ -327,14 +335,37 @@ function previousWordEndRaw(value: string, offset: number, big: boolean): number
 }
 
 function repeatMotion(
-	value: string,
+	gs: readonly Grapheme[],
 	cursor: number,
 	count: number,
-	motion: (value: string, offset: number) => number,
+	motion: (gs: readonly Grapheme[], offset: number) => number,
 ): number {
 	let target = cursor;
-	for (let i = 0; i < count; i++) target = motion(value, target);
+	const steps = Math.min(count, gs.length + 1);
+	for (let i = 0; i < steps; i++) {
+		const next = motion(gs, target);
+		if (next === target) break;
+		target = next;
+	}
 	return target;
+}
+
+function forwardGraphemeEnd(gs: readonly Grapheme[], offset: number, count: number): number {
+	if (gs.length === 0) return offset;
+	const index = graphemeIndexAt(gs, offset);
+	if (index < 0) return offset;
+	const steps = Math.max(1, count);
+	const end = index + steps - 1;
+	return end < gs.length ? gs[end].end : gs[gs.length - 1].end;
+}
+
+function backwardGraphemeStart(gs: readonly Grapheme[], offset: number, count: number): number {
+	if (gs.length === 0 || offset <= 0) return 0;
+	const index = graphemeIndexAt(gs, offset);
+	if (index < 0) return 0;
+	const steps = Math.max(1, count);
+	const start = gs[index].start === offset ? index - steps : index - steps + 1;
+	return start < 0 ? 0 : gs[start].start;
 }
 
 function moveRows(state: EditorState, layout: CellLayout, direction: -1 | 1, count: number): number {
@@ -545,7 +576,7 @@ function wordObjectRange(
 ): { start: number; end: number } | null {
 	const gs = graphemes(value);
 	if (gs.length === 0) return null;
-	let index = graphemeIndexAt(value, cursor);
+	let index = graphemeIndexAt(gs, cursor);
 	while (index < gs.length && wordClass(gs[index].text, big) !== "word") index++;
 	if (index >= gs.length) return null;
 	let first = index;
@@ -637,7 +668,7 @@ function findTarget(
 ): number {
 	const row = layout.rowBoundsAt(state.cursor);
 	const gs = graphemes(state.value).filter((g) => g.start >= row.start && g.end <= row.end);
-	const current = gs.findIndex((g) => g.start === normalCursor(state.value, state.cursor));
+	const current = gs.findIndex((g) => g.start === normalCursorAt(gs, state.cursor));
 	const forward = motion.kind === "f" || motion.kind === "t";
 	let index = current;
 	let found = -1;
@@ -679,18 +710,19 @@ function applyOperatorMotion(
 	layout: CellLayout,
 	keys: readonly EditorKey[],
 ): EditorState {
+	const gs = graphemes(state.value);
 	let start = state.cursor;
 	let end = state.cursor;
 	if (motion === "w" || motion === "W") {
-		end = repeatMotion(state.value, state.cursor, count, (value, cursor) =>
-			nextWordStartRaw(value, cursor, motion === "W"));
+		end = repeatMotion(gs, state.cursor, count, (index, offset) =>
+			nextWordStartAt(index, offset, motion === "W"));
 	} else if (motion === "e" || motion === "E") {
-		const target = repeatMotion(state.value, state.cursor, count, (value, cursor) =>
-			wordEndRaw(value, cursor, motion === "E"));
-		end = afterGrapheme(state.value, target);
+		const target = repeatMotion(gs, state.cursor, count, (index, offset) =>
+			wordEndAt(index, offset, motion === "E"));
+		end = afterGraphemeAt(gs, target);
 	} else if (motion === "b" || motion === "B") {
-		start = repeatMotion(state.value, state.cursor, count, (value, cursor) =>
-			previousWordStartRaw(value, cursor, motion === "B"));
+		start = repeatMotion(gs, state.cursor, count, (index, offset) =>
+			previousWordStartAt(index, offset, motion === "B"));
 		end = state.cursor;
 	} else if (motion === "$" || motion === "D") {
 		end = layout.rowBoundsAt(state.cursor).end;
@@ -698,34 +730,30 @@ function applyOperatorMotion(
 		start = layout.rowBoundsAt(state.cursor).start;
 		end = state.cursor;
 	} else if (motion === "h") {
-		start = repeatMotion(state.value, state.cursor, count, previousGrapheme);
+		start = repeatMotion(gs, state.cursor, count, previousGraphemeAt);
 		end = state.cursor;
 	} else if (motion === "l") {
-		let target = state.cursor;
-		for (let i = 0; i < count; i++) target = afterGrapheme(state.value, target);
-		end = target;
+		end = forwardGraphemeEnd(gs, state.cursor, count);
 	} else {
 		return cleanPending(state);
 	}
 	if (operation === "d") return deleteNormal(state, start, end, keys);
 	if (operation === "c") {
-		if ((motion === "w" || motion === "W") && wordClass(graphemes(state.value)[graphemeIndexAt(state.value, state.cursor)]?.text ?? "", motion === "W") !== "space") {
+		if ((motion === "w" || motion === "W") && wordClass(gs[graphemeIndexAt(gs, state.cursor)]?.text ?? "", motion === "W") !== "space") {
 			let target = state.cursor;
 			for (let i = 0; i < count; i++) {
-				const gs = graphemes(state.value);
-				const index = graphemeIndexAt(state.value, target);
+				const index = graphemeIndexAt(gs, target);
 				const klass = wordClass(gs[index]?.text ?? "", motion === "W");
 				const atClassEnd = index < 0 || index + 1 >= gs.length ||
 					wordClass(gs[index + 1].text, motion === "W") !== klass;
-				target = atClassEnd
-					? target
-					: wordEndRaw(state.value, target, motion === "W");
+				if (!atClassEnd) target = wordEndAt(gs, target, motion === "W");
 				if (i + 1 < count) {
-					const next = nextWordStartRaw(state.value, target, motion === "W");
-					target = wordEndRaw(state.value, next, motion === "W");
+					const next = wordEndAt(gs, nextWordStartAt(gs, target, motion === "W"), motion === "W");
+					if (next === target) break;
+					target = next;
 				}
 			}
-			end = afterGrapheme(state.value, target);
+			end = afterGraphemeAt(gs, target);
 		}
 		return deleteForInsert(state, start, end, keys);
 	}
@@ -916,10 +944,10 @@ function transitionVisual(
 	const count = normalCount(state);
 	let cursor = state.cursor;
 	if (token === "h" || token === "left") {
-		cursor = repeatMotion(state.value, cursor, count, previousGrapheme);
+		cursor = repeatMotion(graphemes(state.value), cursor, count, previousGraphemeAt);
 	} else if (token === "l" || token === "right") {
-		cursor = repeatMotion(state.value, cursor, count, (value, offset) =>
-			normalCursor(value, nextGrapheme(value, offset)));
+		cursor = repeatMotion(graphemes(state.value), cursor, count, (index, offset) =>
+			normalCursorAt(index, nextGraphemeAt(index, offset)));
 	} else if (token === "j" || token === "down") {
 		cursor = state.mode === "visual-line"
 			? lastGraphemeBefore(state.value, layout.rows[Math.min(layout.rowCount - 1, layout.rowIndexAt(state.cursor) + count)].end)
@@ -929,14 +957,14 @@ function transitionVisual(
 			? lastGraphemeBefore(state.value, layout.rows[Math.max(0, layout.rowIndexAt(state.cursor) - count)].end)
 			: moveRows(state, layout, -1, count);
 	} else if (token === "w" || token === "W") {
-		cursor = normalCursor(state.value, repeatMotion(state.value, cursor, count, (value, offset) =>
-			nextWordStartRaw(value, offset, token === "W")));
+		cursor = normalCursor(state.value, repeatMotion(graphemes(state.value), cursor, count, (index, offset) =>
+			nextWordStartAt(index, offset, token === "W")));
 	} else if (token === "b" || token === "B") {
-		cursor = repeatMotion(state.value, cursor, count, (value, offset) =>
-			previousWordStartRaw(value, offset, token === "B"));
+		cursor = repeatMotion(graphemes(state.value), cursor, count, (index, offset) =>
+			previousWordStartAt(index, offset, token === "B"));
 	} else if (token === "e" || token === "E") {
-		cursor = repeatMotion(state.value, cursor, count, (value, offset) =>
-			wordEndRaw(value, offset, token === "E"));
+		cursor = repeatMotion(graphemes(state.value), cursor, count, (index, offset) =>
+			wordEndAt(index, offset, token === "E"));
 	} else if (token === "0") {
 		cursor = layout.rowBoundsAt(cursor).start;
 	} else if (token === "$") {
@@ -997,7 +1025,7 @@ function handlePending(
 		if (!replacement || !state.value) return { state: cleanPending(state) };
 		const count = multiplyCounts(state.operatorCount, countOf(state));
 		const gs = graphemes(state.value);
-		let index = graphemeIndexAt(state.value, state.cursor);
+		let index = graphemeIndexAt(gs, state.cursor);
 		const start = gs[index]?.start ?? 0;
 		let end = start;
 		let inserted = "";
@@ -1017,8 +1045,8 @@ function handlePending(
 	}
 	if (command === "g") {
 		if (token !== "e") return { state: cleanPending(state) };
-		const cursor = repeatMotion(state.value, state.cursor, multiplyCounts(state.operatorCount, countOf(state)), (value, offset) =>
-			previousWordEndRaw(value, offset, false));
+		const cursor = repeatMotion(graphemes(state.value), state.cursor, multiplyCounts(state.operatorCount, countOf(state)), (index, offset) =>
+			previousWordEndAt(index, offset, false));
 		return { state: cleanPending({ ...state, cursor }) };
 	}
 
@@ -1172,10 +1200,10 @@ function transitionNormal(
 
 	let cursor = state.cursor;
 	if (token === "h" || token === "left") {
-		cursor = repeatMotion(state.value, cursor, count, previousGrapheme);
+		cursor = repeatMotion(graphemes(state.value), cursor, count, previousGraphemeAt);
 	} else if (token === "l" || token === "right") {
-		cursor = repeatMotion(state.value, cursor, count, (value, offset) =>
-			normalCursor(value, nextGrapheme(value, offset)));
+		cursor = repeatMotion(graphemes(state.value), cursor, count, (index, offset) =>
+			normalCursorAt(index, nextGraphemeAt(index, offset)));
 	} else if (token === "j" || token === "down") {
 		cursor = moveRows(state, layout, 1, count);
 	} else if (token === "k" || token === "up") {
@@ -1185,14 +1213,14 @@ function transitionNormal(
 	} else if (token === "$") {
 		cursor = lastGraphemeBefore(state.value, layout.rowBoundsAt(cursor).end);
 	} else if (token === "w" || token === "W") {
-		cursor = normalCursor(state.value, repeatMotion(state.value, cursor, count, (value, offset) =>
-			nextWordStartRaw(value, offset, token === "W")));
+		cursor = normalCursor(state.value, repeatMotion(graphemes(state.value), cursor, count, (index, offset) =>
+			nextWordStartAt(index, offset, token === "W")));
 	} else if (token === "b" || token === "B") {
-		cursor = repeatMotion(state.value, cursor, count, (value, offset) =>
-			previousWordStartRaw(value, offset, token === "B"));
+		cursor = repeatMotion(graphemes(state.value), cursor, count, (index, offset) =>
+			previousWordStartAt(index, offset, token === "B"));
 	} else if (token === "e" || token === "E") {
-		cursor = repeatMotion(state.value, cursor, count, (value, offset) =>
-			wordEndRaw(value, offset, token === "E"));
+		cursor = repeatMotion(graphemes(state.value), cursor, count, (index, offset) =>
+			wordEndAt(index, offset, token === "E"));
 	} else if (token === "g") {
 		return {
 			state: {
@@ -1228,17 +1256,14 @@ function transitionNormal(
 			},
 		};
 	} else if (token === "x") {
-		let end = state.cursor;
-		for (let i = 0; i < count; i++) end = afterGrapheme(state.value, end);
-		return { state: deleteNormal(state, state.cursor, end, currentRecipe) };
+		const gs = graphemes(state.value);
+		return { state: deleteNormal(state, state.cursor, forwardGraphemeEnd(gs, state.cursor, count), currentRecipe) };
 	} else if (token === "X") {
-		let start = state.cursor;
-		for (let i = 0; i < count; i++) start = previousGrapheme(state.value, start);
-		return { state: deleteNormal(state, start, state.cursor, currentRecipe) };
+		const gs = graphemes(state.value);
+		return { state: deleteNormal(state, backwardGraphemeStart(gs, state.cursor, count), state.cursor, currentRecipe) };
 	} else if (token === "s") {
-		let end = state.cursor;
-		for (let i = 0; i < count; i++) end = afterGrapheme(state.value, end);
-		return { state: deleteForInsert(state, state.cursor, end, currentRecipe) };
+		const gs = graphemes(state.value);
+		return { state: deleteForInsert(state, state.cursor, forwardGraphemeEnd(gs, state.cursor, count), currentRecipe) };
 	} else if (token === "S") {
 		const range = rowRange(layout, state.cursor);
 		return { state: deleteForInsert(state, range.start, range.end, currentRecipe) };
@@ -1277,7 +1302,7 @@ function transitionNormal(
 	} else if (token === "~") {
 		const gs = graphemes(state.value);
 		if (gs.length === 0) return { state: cleanPending(state) };
-		let index = graphemeIndexAt(state.value, state.cursor);
+		let index = graphemeIndexAt(gs, state.cursor);
 		let value = state.value;
 		let shift = 0;
 		let finalCursor = state.cursor;
