@@ -165,7 +165,7 @@ describe("count saturation and bounded put allocation", () => {
 	test("count entry saturates count buffer to 2147483647", () => {
 		const state = keys(normal("x", 0), "1".repeat(60));
 		expect(state.countBuffer).toBe("2147483647");
-		expect(state.pendingKeys).toHaveLength(11);
+		expect(state.pendingKeys).toHaveLength(String(MAX_VIM_COUNT).length + 1);
 	});
 
 	test("saturated count digits stop growing pending keys", () => {

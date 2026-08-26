@@ -85,6 +85,7 @@ const HISTORY_LIMIT = 100;
 
 export const MAX_VIM_COUNT = 2_147_483_647;
 export const MAX_COUNTED_INSERT_CODE_UNITS = 4 * 1024 * 1024;
+const VIM_COUNT_TOO_LARGE = "Vim count too large";
 
 function pushHistory(
 	stack: readonly EditorSnapshot[],
@@ -1259,7 +1260,7 @@ function transitionNormal(
 			state.countBuffer !== "" &&
 			count > Math.floor(MAX_COUNTED_INSERT_CODE_UNITS / state.register.length)
 		) {
-			return { state: cleanPending(state), status: "Vim count too large" };
+			return { state: cleanPending(state), status: VIM_COUNT_TOO_LARGE };
 		}
 		const at = token === "p" ? afterGrapheme(state.value, state.cursor) : state.cursor;
 		const inserted = state.register.repeat(count);
