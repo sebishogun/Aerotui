@@ -196,6 +196,7 @@ visually wrapped rows, and the border shows normal, insert, or visual mode.
 | `Esc` / idle `Ctrl+C` | Return from insert or visual mode to normal mode; `Ctrl+C` does not quit while a shared Vim editor is focused |
 | `h l j k` or arrows | Move by grapheme / wrapped row; vertical motion keeps the display column |
 | `0` / `$` | Start / end of the wrapped row |
+| `gg` / `G` | First / last rendered row. An explicit count such as `3gg` or `3G` targets that one-based rendered row; the motion also extends visual selections and composes with `d`/`c`/`y` (`dG`, `cgg`, `y3G`) |
 | `w b e` / `W B E` / `ge` | Word and whitespace-delimited WORD motions; previous word end |
 | `f`/`F`/`t`/`T` `<char>` | Find in the current row; `;` repeats and `,` reverses the last find |
 | `dd` / `cc` / `yy` | Delete / change / yank wrapped rows |
@@ -203,10 +204,10 @@ visually wrapped rows, and the border shows normal, insert, or visual mode.
 | `diw` / `ci(` / `ya"` | Text objects (inner `i` / around `a`) for `d`/`c`/`y` and visual mode: `w` `W` `()` `[]` `{}` `<>` `"` `'` `` ` ``, with `b`=`()` and `B`=`{}` aliases. Paired objects resolve the innermost balanced pair (nesting handled); quoted objects skip escaped quotes. Examples: `diw` (delete inner word), `ca(` (change around parens), `viB` (visual inner braces), `ya"` (yank around quotes) |
 | `x` / `X` / `s` / `S` | Delete or substitute graphemes / a wrapped row |
 | `D` / `C` | Delete / change to the wrapped-row end |
-| `p` / `P` | Put the unnamed register after / before the cursor |
+| `p` / `P` | Put the unnamed register after / before the cursor. Explicit counted puts above 4 MiB of UTF-16 text are rejected atomically; an uncounted register put keeps its existing unrestricted behavior |
 | `r` / `~` | Replace graphemes / toggle case |
 | `u` / `Ctrl+R` / `.` | Undo / redo / repeat the last edit |
-| `1`-`9` | Count prefix, for example `3w`, `d2w`, `2x`, `2;`, or `3~` |
+| `1`-`9` | Count prefix, for example `3w`, `d2w`, `2x`, `2;`, or `3~`; count composition saturates at `2_147_483_647` |
 | `Enter` (composer) | Send the prompt |
 | `Enter` (note editor) | Insert a newline |
 

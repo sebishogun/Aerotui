@@ -116,14 +116,19 @@ callback cannot publish into a newer session.
 `Alt+V` or the clickable `VIM` chip enables a supported Vim subset in the
 prompt composer. Motions, cursor rendering, selections, and operators share the
 same grapheme-safe terminal-cell layout. Visually wrapped rows are therefore the
-editor's lines for `0`, `$`, `I`, `A`, `V`, `j`/`k`, `dd`, `cc`, and `yy`.
+editor's lines for `0`, `$`, `I`, `A`, `V`, `j`/`k`, `dd`, `cc`, `yy`, `gg`,
+and `G`. Bare `gg`/`G` target the first/last rendered row; an explicit count is
+a one-based rendered-row target. The jumps extend visual selections and compose
+with `d`/`c`/`y` operators.
 
 The subset includes word and WORD motions (`w W b B e E ge`), row-local
 character finds (`f F t T ; ,`), count prefixes, `d/c/y` operators and text
 objects, shifted edits (`A I V X P S C D`), put (`p/P`), replace/case (`r/~`),
 undo/redo (`u`/`Ctrl+R`), and dot-repeat. It uses one unnamed register and does
-not claim full Vim emulation. See `docs/reference/keybindings.md` for the command
-matrix.
+not claim full Vim emulation. Counts saturate at `2_147_483_647`. Explicit
+counted puts above 4 MiB of UTF-16 text are rejected atomically, while an
+uncounted register put retains its existing unrestricted behavior. See
+`docs/reference/keybindings.md` for the command matrix.
 
 ## Storage
 

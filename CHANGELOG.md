@@ -6,6 +6,9 @@ All notable changes to AeroTUI are documented here. This project follows
 
 ## [Unreleased]
 
+### Fixed
+- **Vim editor:** bounded huge counts and counted puts, and added grapheme-safe rendered-row `gg`/`G` motions for normal, visual, and operator modes.
+
 ## [0.5.2] - 2026-06-28
 
 A polish + reliability pass over the in-development features (Chat / CFD /

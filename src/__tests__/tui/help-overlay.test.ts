@@ -92,6 +92,31 @@ describe("helpSectionForTab", () => {
 		}
 	});
 
+	test("the Chat Editor documents rendered-row jumps and bounded counted puts", () => {
+		const editor = HELP_KEYBINDINGS.find((group) => group.title === "Chat Editor (Vim)");
+		expect(editor).toBeDefined();
+
+		const jump = editor!.bindings.find((binding) => binding.key === "gg / G");
+		expect(jump).toBeDefined();
+		expect(jump!.description).toMatch(/first \/ last/i);
+		expect(jump!.description).toMatch(/one-based/i);
+		expect(jump!.description).toMatch(/rendered row/i);
+		expect(jump!.description).toMatch(/visual/i);
+		expect(jump!.description).toMatch(/d\/c\/y/i);
+
+		const count = editor!.bindings.find((binding) => binding.key === "1-9");
+		expect(count).toBeDefined();
+		expect(count!.description).toContain("2_147_483_647");
+
+		const put = editor!.bindings.find((binding) => binding.key === "p / P");
+		expect(put).toBeDefined();
+		expect(put!.description).toMatch(/explicit counted/i);
+		expect(put!.description).toMatch(/4 MiB/i);
+		expect(put!.description).toMatch(/UTF-16 text/i);
+		expect(put!.description).toMatch(/atomic/i);
+		expect(put!.description).toMatch(/uncounted/i);
+	});
+
 	test("a Shared Note Editor section documents note commands and surfaces", () => {
 		const section = HELP_KEYBINDINGS.find((g) => g.title === "Shared Note Editor");
 		expect(section).toBeDefined();
