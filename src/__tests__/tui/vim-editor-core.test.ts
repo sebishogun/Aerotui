@@ -960,6 +960,49 @@ describe("hard-newline linewise delete separators", () => {
 		expect(state.register).toBe("\nc");
 	});
 
+	test("visual-line d on an empty row does not include the previous row", () => {
+		let state = keysNote(note("a\n\nb", 2), "V");
+		expect(state.visualAnchor).toBe(2);
+		expect(state.cursor).toBe(2);
+		state = keysNote(state, "d");
+		expect(state.value).toBe("a\nb");
+		expect(state.register).toBe("\n");
+
+		state = keysNote(note("a\nb\n", 0), "GVd");
+		expect(state.value).toBe("a\nb");
+		expect(state.register).toBe("\n");
+
+		state = keysNote(note("a\n\nb", 2), "Vy");
+		expect(state.value).toBe("a\n\nb");
+		expect(state.register).toBe("");
+
+		state = keysNote(note("a\n\nb", 2), "Vc");
+		expect(state.value).toBe("a\n\nb");
+		expect(state.register).toBe("");
+		expect(state.mode).toBe("insert");
+	});
+
+	test("visual-line movement can target an empty row", () => {
+		let state = keysNote(note("a\n\nb", 0), "Vj");
+		expect(state.visualAnchor).toBe(0);
+		expect(state.cursor).toBe(2);
+		state = keysNote(state, "d");
+		expect(state.value).toBe("b");
+		expect(state.register).toBe("a\n\n");
+	});
+
+	test("row-end motions stay on empty rows", () => {
+		let state = keysNote(note("a\n\nb", 2), "$");
+		expect(state.cursor).toBe(2);
+
+		state = keysNote(note("a\nb\n", 0), "G");
+		expect(state.cursor).toBe(4);
+		state = keysNote(state, "j");
+		expect(state.cursor).toBe(4);
+		state = keysNote(state, "$");
+		expect(state.cursor).toBe(4);
+	});
+
 	test("visual-line d spanning every row reaches an empty buffer", () => {
 		const state = keysNote(note("a\nb", 0), "Vjd");
 		expect(state.value).toBe("");
@@ -2339,6 +2382,8 @@ const simulationExternalValues = [
 	"alpha beta gamma",
 	"中😀e\u0301",
 	"one\ntwo\nthree",
+	"a\n\nb",
+	"a\nb\n",
 	"👨\u200D👩\u200D👧 family",
 	"say \"hi\" f(a[b]{c})",
 ] as const;

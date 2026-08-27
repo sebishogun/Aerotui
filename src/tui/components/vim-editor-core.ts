@@ -213,6 +213,13 @@ function lastGraphemeBefore(value: string, end: number): number {
 	return previousGrapheme(value, end);
 }
 
+function lastCursorInRow(
+	value: string,
+	row: { readonly start: number; readonly end: number },
+): number {
+	return row.start === row.end ? row.start : lastGraphemeBefore(value, row.end);
+}
+
 function keyToken(key: EditorKey): string {
 	const rawName = key.name ?? "";
 	if (/^[a-z]$/i.test(rawName)) {
@@ -391,8 +398,9 @@ function backwardGraphemeStart(gs: readonly Grapheme[], offset: number, count: n
 function moveRows(state: EditorState, layout: CellLayout, direction: -1 | 1, count: number): number {
 	const position = layout.cellAt(state.cursor);
 	const targetRow = Math.max(0, Math.min(position.row + direction * count, layout.rowCount - 1));
+	const row = layout.rows[targetRow];
 	const target = layout.offsetAt(targetRow, position.cell);
-	return normalCursor(state.value, target);
+	return row.start === row.end ? row.start : normalCursor(state.value, target);
 }
 
 /**
@@ -1222,11 +1230,11 @@ function transitionVisual(
 			normalCursorAt(index, nextGraphemeAt(index, offset)));
 	} else if (token === "j" || token === "down") {
 		cursor = state.mode === "visual-line"
-			? lastGraphemeBefore(state.value, layout.rows[Math.min(layout.rowCount - 1, layout.rowIndexAt(state.cursor) + count)].end)
+			? lastCursorInRow(state.value, layout.rows[Math.min(layout.rowCount - 1, layout.rowIndexAt(state.cursor) + count)])
 			: moveRows(state, layout, 1, count);
 	} else if (token === "k" || token === "up") {
 		cursor = state.mode === "visual-line"
-			? lastGraphemeBefore(state.value, layout.rows[Math.max(0, layout.rowIndexAt(state.cursor) - count)].end)
+			? lastCursorInRow(state.value, layout.rows[Math.max(0, layout.rowIndexAt(state.cursor) - count)])
 			: moveRows(state, layout, -1, count);
 	} else if (token === "w" || token === "W") {
 		const gs = graphemes(state.value);
@@ -1243,7 +1251,7 @@ function transitionVisual(
 	} else if (token === "0") {
 		cursor = layout.rowBoundsAt(cursor).start;
 	} else if (token === "$") {
-		cursor = lastGraphemeBefore(state.value, layout.rowBoundsAt(cursor).end);
+		cursor = lastCursorInRow(state.value, layout.rowBoundsAt(cursor));
 	} else if (["d", "x", "y", "c"].includes(token)) {
 		const anchor = state.visualAnchor ?? state.cursor;
 		if (state.emptyVisualSelection) {
@@ -1509,7 +1517,7 @@ function transitionNormal(
 					...state,
 					mode: "visual-line",
 					visualAnchor: row.start,
-					cursor: lastGraphemeBefore(state.value, row.end),
+					cursor: lastCursorInRow(state.value, row),
 				}),
 				pendingKeys: currentRecipe,
 			},
@@ -1529,7 +1537,7 @@ function transitionNormal(
 	} else if (token === "0") {
 		cursor = layout.rowBoundsAt(cursor).start;
 	} else if (token === "$") {
-		cursor = lastGraphemeBefore(state.value, layout.rowBoundsAt(cursor).end);
+		cursor = lastCursorInRow(state.value, layout.rowBoundsAt(cursor));
 	} else if (token === "w" || token === "W") {
 		const gs = graphemes(state.value);
 		cursor = normalCursorAt(gs, repeatMotion(gs, cursor, count, (index, offset) =>
