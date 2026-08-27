@@ -11,6 +11,7 @@ import {
 	type EditorTransition,
 } from "../../tui/components/vim-editor-core";
 import { CellLayout } from "../../tui/components/vim-input-layout";
+import { mulberry32, seededInt } from "../utils/sim";
 
 function normal(value: string, cursor = Math.max(0, value.length - 1)): EditorState {
 	return createEditorState(value, { mode: "normal", cursor });
@@ -2328,4 +2329,207 @@ describe("controlled value reconciliation and Vim toggling", () => {
 		typed = press(typed, "u");
 		expect(typed.value).toBe("ab");
 	});
+});
+
+const invariantSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
+const simulationSeeds = [1, 20_260_826, 2_147_483_647] as const;
+const simulationExternalValues = [
+	"",
+	"alpha beta gamma",
+	"中😀e\u0301",
+	"one\ntwo\nthree",
+	"👨\u200D👩\u200D👧 family",
+	"say \"hi\" f(a[b]{c})",
+] as const;
+const simulationNormalKeys: readonly EditorKey[] = [
+	...[
+		"0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+		"h", "j", "k", "l", "w", "W", "b", "B", "e", "E", "g", "G", "$",
+		"d", "c", "y", "x", "X", "s", "S", "C", "D", "p", "P", "~",
+		"u", ".", "v", "V", "f", "F", "t", "T", "r", ";", ",", ":",
+		"i", "I", "a", "A", "(", ")", "[", "]", "{", "}", "<", ">", "\"", "'",
+	].map((token) => ({ name: token, sequence: token })),
+	{ name: "return", sequence: "\r" },
+	{ name: "escape", sequence: "\x1b" },
+	{ name: "r", sequence: "\x12", ctrl: true },
+	{ sequence: "中😀", paste: true },
+];
+const simulationVisualKeys: readonly EditorKey[] = [
+	...[
+		"0", "1", "2", "3", "9", "h", "j", "k", "l", "w", "W", "b", "B",
+		"e", "E", "g", "G", "$", "d", "c", "y", "x", "v", "V", "i", "a", "(",
+		")", "[", "]", "{", "}", "<", ">", "\"", "'",
+	].map((token) => ({ name: token, sequence: token })),
+	{ name: "escape", sequence: "\x1b" },
+	{ sequence: "😀", paste: true },
+];
+const simulationInsertKeys: readonly EditorKey[] = [
+	{ sequence: "a" },
+	{ sequence: " " },
+	{ sequence: "中" },
+	{ sequence: "😀" },
+	{ sequence: "e\u0301" },
+	{ name: "escape", sequence: "\x1b" },
+	{ name: "return", sequence: "\r" },
+	{ name: "backspace", sequence: "\x7f" },
+	{ name: "delete", sequence: "\x1b[3~" },
+	{ name: "left", sequence: "\x1b[D" },
+	{ name: "right", sequence: "\x1b[C" },
+	{ name: "up", sequence: "\x1b[A" },
+	{ name: "down", sequence: "\x1b[B" },
+	{ name: "left", sequence: "\x1b[1;2D", shift: true },
+	{ name: "right", sequence: "\x1b[1;2C", shift: true },
+	{ name: "up", sequence: "\x1b[1;2A", shift: true },
+	{ name: "down", sequence: "\x1b[1;2B", shift: true },
+	{ name: "home", sequence: "\x1b[H" },
+	{ name: "end", sequence: "\x1b[F" },
+	{ name: "a", sequence: "\x01", ctrl: true },
+	{ name: "e", sequence: "\x05", ctrl: true },
+	{ name: "b", sequence: "\x02", ctrl: true },
+	{ name: "f", sequence: "\x06", ctrl: true },
+	{ name: "h", sequence: "\x08", ctrl: true },
+	{ name: "d", sequence: "\x04", ctrl: true },
+	{ name: "w", sequence: "\x17", ctrl: true },
+	{ name: "u", sequence: "\x15", ctrl: true },
+	{ name: "k", sequence: "\x0b", ctrl: true },
+	{ name: "left", sequence: "\x1b[1;3D", meta: true },
+	{ name: "right", sequence: "\x1b[1;3C", meta: true },
+	{ name: "backspace", sequence: "\x1b\x7f", meta: true },
+	{ name: "delete", sequence: "\x1b[3;3~", meta: true },
+	{ sequence: "中\n😀", paste: true },
+];
+const simulationExKeys: readonly EditorKey[] = [
+	{ sequence: "w" },
+	{ sequence: "q" },
+	{ sequence: "!" },
+	{ sequence: "x" },
+	{ name: "backspace", sequence: "\x7f" },
+	{ name: "return", sequence: "\r" },
+	{ name: "escape", sequence: "\x1b" },
+];
+
+function invariantBoundaries(value: string): Set<number> {
+	const boundaries = new Set<number>([0, value.length]);
+	for (const segment of invariantSegmenter.segment(value)) {
+		boundaries.add(segment.index);
+		boundaries.add(segment.index + segment.segment.length);
+	}
+	return boundaries;
+}
+
+function expectEditorInvariants(
+	state: EditorState,
+	width: number,
+	context: string,
+): void {
+	const boundaries = invariantBoundaries(state.value);
+	expect(state.cursor, `${context}: cursor >= 0`).toBeGreaterThanOrEqual(0);
+	expect(state.cursor, `${context}: cursor <= value length`).toBeLessThanOrEqual(state.value.length);
+	expect(boundaries.has(state.cursor), `${context}: cursor boundary`).toBe(true);
+	if (state.visualAnchor !== null) {
+		expect(boundaries.has(state.visualAnchor), `${context}: visual boundary`).toBe(true);
+	}
+	if (state.insertAnchor !== null) {
+		expect(boundaries.has(state.insertAnchor), `${context}: insert boundary`).toBe(true);
+	}
+	expect(state.countBuffer.length, `${context}: count width`).toBeLessThanOrEqual(10);
+	expect(state.operatorCount, `${context}: operator count`).toBeLessThanOrEqual(MAX_VIM_COUNT);
+	expect(state.undoStack.length, `${context}: undo bound`).toBeLessThanOrEqual(100);
+	expect(state.redoStack.length, `${context}: redo bound`).toBeLessThanOrEqual(100);
+	expect(loneSurrogate.test(state.value), `${context}: complete surrogate pairs`).toBe(false);
+
+	const layout = new CellLayout(state.value, width);
+	let previousEnd = 0;
+	for (const row of layout.rows) {
+		expect(row.start, `${context}: ordered row start`).toBeGreaterThanOrEqual(previousEnd);
+		expect(row.end, `${context}: ordered row end`).toBeGreaterThanOrEqual(row.start);
+		expect(boundaries.has(row.start), `${context}: row-start boundary`).toBe(true);
+		expect(boundaries.has(row.end), `${context}: row-end boundary`).toBe(true);
+		previousEnd = row.end;
+	}
+}
+
+function forceSimulationNormal(state: EditorState, width: number): EditorState {
+	const insert = setEditorVimEnabled(state, false);
+	return transitionEditor(
+		insert,
+		{ name: "escape", sequence: "\x1b" },
+		new CellLayout(insert.value, width),
+	).state;
+}
+
+function randomSimulationKey(state: EditorState, rng: () => number): EditorKey {
+	const alphabet = state.exActive
+		? simulationExKeys
+		: state.mode === "insert"
+			? simulationInsertKeys
+			: state.mode === "normal"
+				? simulationNormalKeys
+				: simulationVisualKeys;
+	return alphabet[seededInt(rng, 0, alphabet.length - 1)];
+}
+
+describe("state-machine invariants", () => {
+	for (const seed of simulationSeeds) {
+		test(`seed ${seed} survives 4000 transitions`, () => {
+			const rng = mulberry32(seed);
+			let state = createEditorState("alpha 😀\nbeta e\u0301 中", {
+				mode: "normal",
+				cursor: 0,
+				note: true,
+			});
+			let forced = "";
+			let forcedIndex = 0;
+			const visitedModes = new Set<EditorState["mode"]>([state.mode]);
+			let visitedEx = false;
+
+			for (let stepIndex = 0; stepIndex < 4_000; stepIndex++) {
+				const width = seededInt(rng, 1, 32);
+				if (stepIndex === 0) {
+					state = forceSimulationNormal(state, width);
+					forced = `${"1".repeat(64)}w`;
+					forcedIndex = 0;
+				} else if (stepIndex === 1_000) {
+					state = forceSimulationNormal(state, width);
+					forced = "10000000000w";
+					forcedIndex = 0;
+				} else if (stepIndex === 2_000) {
+					state = reconcileEditorValue(state, "alpha\nbeta\n😀 gamma");
+					state = forceSimulationNormal(state, width);
+					forced = "yy10000000000p";
+					forcedIndex = 0;
+				} else if (stepIndex === 3_000) {
+					state = reconcileEditorValue(state, "one\ntwo\nthree");
+					state = forceSimulationNormal(state, width);
+					forced = "10000000000dG";
+					forcedIndex = 0;
+				}
+
+				const hasForcedKey = forcedIndex < forced.length;
+				if (!hasForcedKey && seededInt(rng, 0, 39) === 0) {
+					state = reconcileEditorValue(
+						state,
+						simulationExternalValues[seededInt(rng, 0, simulationExternalValues.length - 1)],
+					);
+				}
+				if (state.value.length > 512) {
+					state = reconcileEditorValue(
+						state,
+						simulationExternalValues[seededInt(rng, 0, simulationExternalValues.length - 1)],
+					);
+				}
+
+				const key = hasForcedKey
+					? { name: forced[forcedIndex], sequence: forced[forcedIndex++] }
+					: randomSimulationKey(state, rng);
+				state = transitionEditor(state, key, new CellLayout(state.value, width)).state;
+				expectEditorInvariants(state, width, `seed ${seed}, step ${stepIndex}`);
+				visitedModes.add(state.mode);
+				visitedEx ||= state.exActive;
+			}
+			expect(visitedModes).toEqual(new Set(["normal", "insert", "visual", "visual-line"]));
+			expect(visitedEx).toBe(true);
+		}, 5_000);
+	}
 });
