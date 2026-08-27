@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
 	createEditorState,
+	reconcileEditorValue,
 	resolveTextObject,
+	setEditorVimEnabled,
 	transitionEditor,
 	MAX_VIM_COUNT,
 	type EditorKey,
@@ -1879,5 +1881,451 @@ describe("huge counts terminate and converge", () => {
 		const state = keys(normal("ßxß", 0), `${HUGE}~`);
 		expect(state.value).toBe("SSXSS");
 		expect(state.cursor).toBe(3);
+	});
+});
+
+describe("insert selection and terminal editing keys", () => {
+	test("Shift+Left/Right extend a selection; plain moves collapse it", () => {
+		let state = createEditorState("hello world");
+		state = press(state, { name: "left", shift: true });
+		expect(state.cursor).toBe(10);
+		expect(state.insertAnchor).toBe(11);
+		state = press(state, { name: "left", shift: true });
+		state = press(state, { name: "left", shift: true });
+		state = press(state, { name: "left", shift: true });
+		state = press(state, { name: "left", shift: true });
+		expect(state.cursor).toBe(6);
+		expect(state.insertAnchor).toBe(11);
+		state = press(state, { name: "right" });
+		expect(state.cursor).toBe(11);
+		expect(state.insertAnchor).toBeNull();
+		state = press(state, { name: "left", shift: true });
+		state = press(state, { name: "left", shift: true });
+		state = press(state, { name: "left", shift: true });
+		state = press(state, { name: "left", shift: true });
+		expect(state.cursor).toBe(7);
+		expect(state.insertAnchor).toBe(11);
+		state = press(state, { name: "home", shift: true });
+		expect(state.cursor).toBe(0);
+		expect(state.insertAnchor).toBe(11);
+		state = press(state, { name: "end", shift: true });
+		expect(state.cursor).toBe(11);
+		expect(state.insertAnchor).toBe(11);
+	});
+
+	test("selection movements collapse to the anchor edge when unmodified", () => {
+		let state = createEditorState("hello world");
+		state = press(state, { name: "left", shift: true });
+		state = press(state, { name: "left", shift: true });
+		state = press(state, { name: "left", shift: true });
+		expect(state.cursor).toBe(8);
+		expect(state.insertAnchor).toBe(11);
+		// Unmodified Left collapses to the selection start instead of moving.
+		state = press(state, { name: "left" });
+		expect(state.cursor).toBe(8);
+		expect(state.insertAnchor).toBeNull();
+		// An unmodified Right after that collapses to the new selection edge.
+		state = press(state, { name: "left", shift: true });
+		state = press(state, { name: "right" });
+		expect(state.cursor).toBe(8);
+		expect(state.insertAnchor).toBeNull();
+	});
+
+	test("typing, paste, backspace, and delete replace the insert selection", () => {
+		let state = createEditorState("hello world");
+		state = press(state, { name: "left", shift: true });
+		state = press(state, { name: "left", shift: true });
+		expect(state.cursor).toBe(9);
+		expect(state.insertAnchor).toBe(11);
+		state = press(state, "X");
+		expect(state.value).toBe("hello worX");
+		expect(state.cursor).toBe(10);
+		expect(state.insertAnchor).toBeNull();
+
+		state = createEditorState("hello world");
+		state = press(state, { name: "left", shift: true });
+		state = press(state, { name: "left", shift: true });
+		state = press(state, { sequence: "YZ", paste: true });
+		expect(state.value).toBe("hello worYZ");
+		expect(state.cursor).toBe(11);
+		expect(state.insertAnchor).toBeNull();
+
+		state = createEditorState("hello world");
+		state = press(state, { name: "left", shift: true });
+		state = press(state, { name: "left", shift: true });
+		state = press(state, { name: "backspace" });
+		expect(state.value).toBe("hello wor");
+		expect(state.cursor).toBe(9);
+		expect(state.insertAnchor).toBeNull();
+
+		state = createEditorState("hello world");
+		state = press(state, { name: "left", shift: true });
+		state = press(state, { name: "left", shift: true });
+		state = press(state, { name: "delete" });
+		expect(state.value).toBe("hello wor");
+		expect(state.cursor).toBe(9);
+		expect(state.insertAnchor).toBeNull();
+	});
+
+	test("note-mode Enter replaces the insert selection with a newline", () => {
+		let state = createEditorState("ab cd", { note: true });
+		state = press(state, { name: "left", shift: true });
+		state = press(state, { name: "left", shift: true });
+		state = press(state, { name: "left", shift: true });
+		expect(state.cursor).toBe(2);
+		expect(state.insertAnchor).toBe(5);
+		state = press(state, { name: "return", sequence: "\r" });
+		expect(state.value).toBe("ab\n");
+		expect(state.cursor).toBe(3);
+		expect(state.insertAnchor).toBeNull();
+	});
+
+	test("Ctrl+A/E/Left/Right/B/F and Alt word keys move and extend", () => {
+		let state = createEditorState("alpha beta gamma");
+		state = press(state, { name: "a", ctrl: true, sequence: "\x01" });
+		expect(state.cursor).toBe(0);
+		state = press(state, { name: "e", ctrl: true, sequence: "\x05" });
+		expect(state.cursor).toBe(16);
+		state = press(state, { name: "left", ctrl: true, sequence: "\x1b[1;5D" });
+		expect(state.cursor).toBe(11);
+		state = press(state, { name: "right", ctrl: true, sequence: "\x1b[1;5C" });
+		expect(state.cursor).toBe(16);
+		state = press(state, { name: "b", ctrl: true, sequence: "\x02" });
+		expect(state.cursor).toBe(15);
+		state = press(state, { name: "f", ctrl: true, sequence: "\x06" });
+		expect(state.cursor).toBe(16);
+		state = press(state, { name: "left", meta: true, sequence: "\x1b[1;3D" });
+		expect(state.cursor).toBe(11);
+		state = press(state, { name: "right", meta: true, sequence: "\x1b[1;3C" });
+		expect(state.cursor).toBe(16);
+		state = press(state, { name: "b", meta: true });
+		expect(state.cursor).toBe(11);
+		state = press(state, { name: "f", meta: true });
+		expect(state.cursor).toBe(16);
+	});
+
+	test("Ctrl+Shift+Left extends the selection by a word", () => {
+		let state = createEditorState("alpha beta gamma");
+		state = press(state, { name: "left", ctrl: true, shift: true, sequence: "\x1b[1;6D" });
+		expect(state.cursor).toBe(11);
+		expect(state.insertAnchor).toBe(16);
+		state = press(state, { name: "left", ctrl: true, shift: true, sequence: "\x1b[1;6D" });
+		expect(state.cursor).toBe(6);
+		expect(state.insertAnchor).toBe(16);
+		state = press(state, "X");
+		expect(state.value).toBe("alpha X");
+		expect(state.insertAnchor).toBeNull();
+	});
+
+	test("Ctrl+W/U/K/H/D and Alt word deletions", () => {
+		let state = createEditorState("alpha beta gamma");
+		state = press(state, { name: "w", ctrl: true, sequence: "\x17" });
+		expect(state.value).toBe("alpha beta ");
+		expect(state.cursor).toBe(11);
+		state = press(state, { name: "u", ctrl: true, sequence: "\x15" });
+		expect(state.value).toBe("");
+
+		state = createEditorState("alpha beta gamma");
+		state = press(state, { name: "a", ctrl: true, sequence: "\x01" });
+		state = press(state, { name: "k", ctrl: true, sequence: "\x0b" });
+		expect(state.value).toBe("");
+
+		state = createEditorState("alpha beta gamma");
+		state = press(state, { name: "h", ctrl: true, sequence: "\x08" });
+		expect(state.value).toBe("alpha beta gamm");
+		state = press(state, { name: "d", ctrl: true, sequence: "\x04" });
+		expect(state.value).toBe("alpha beta gamm");
+
+		state = createEditorState("alpha beta gamma");
+		state = press(state, { name: "a", ctrl: true, sequence: "\x01" });
+		state = press(state, { name: "delete", meta: true });
+		expect(state.value).toBe(" beta gamma");
+
+		state = createEditorState("alpha beta gamma");
+		state = press(state, { name: "backspace", meta: true });
+		expect(state.value).toBe("alpha beta ");
+
+		state = createEditorState("alpha beta gamma");
+		state = press(state, { name: "a", ctrl: true, sequence: "\x01" });
+		state = press(state, { name: "d", meta: true });
+		expect(state.value).toBe(" beta gamma");
+		state = press(state, { name: "d", meta: true });
+		expect(state.value).toBe(" gamma");
+		state = press(state, { name: "d", meta: true });
+		expect(state.value).toBe("");
+	});
+
+	test("Shift+Up/Down extend across wrapped rows", () => {
+		let state = createEditorState("abcdefghijklmnop");
+		state = press(state, { name: "up", shift: true, sequence: "\x1b[1;2A" }, 9);
+		expect(state.cursor).toBe(7);
+		expect(state.insertAnchor).toBe(16);
+		state = press(state, { name: "down", shift: true, sequence: "\x1b[1;2B" }, 9);
+		expect(state.cursor).toBe(16);
+		expect(state.insertAnchor).toBe(16);
+	});
+
+	test("Shift+Up/Down extend across hard-newline rows in the note profile", () => {
+		let state = createEditorState("ab\ncd", { note: true });
+		state = press(state, { name: "up", shift: true });
+		expect(state.cursor).toBe(2);
+		expect(state.insertAnchor).toBe(5);
+		state = press(state, { name: "down", shift: true });
+		expect(state.cursor).toBe(5);
+		expect(state.insertAnchor).toBe(5);
+	});
+
+	test("plain Up/Down move across wrapped rows without a selection", () => {
+		let state = createEditorState("abcdefghijklmnop");
+		state = press(state, { name: "up", sequence: "\x1b[A" }, 9);
+		expect(state.cursor).toBe(7);
+		expect(state.insertAnchor).toBeNull();
+		state = press(state, { name: "down", sequence: "\x1b[B" }, 9);
+		expect(state.cursor).toBe(16);
+		expect(state.insertAnchor).toBeNull();
+	});
+
+	test("insert selection and deletion never split emoji, combining, or CJK graphemes", () => {
+		const value = "a😀e\u0301中b";
+		let state = createEditorState(value);
+		state = press(state, { name: "left", shift: true });
+		expect(state.cursor).toBe(6);
+		expect(state.insertAnchor).toBe(7);
+		state = press(state, { name: "left", shift: true });
+		expect(state.cursor).toBe(5);
+		state = press(state, { name: "left", shift: true });
+		expect(state.cursor).toBe(3);
+		state = press(state, { name: "left", shift: true });
+		expect(state.cursor).toBe(1);
+		state = press(state, { name: "left", shift: true });
+		expect(state.cursor).toBe(0);
+		state = press(state, "X");
+		expect(state.value).toBe("X");
+		expect(state.insertAnchor).toBeNull();
+
+		state = createEditorState("a😀中");
+		state = press(state, "backspace");
+		expect(state.value).toBe("a😀");
+		state = press(state, "backspace");
+		expect(state.value).toBe("a");
+		state = press(state, "delete");
+		expect(state.value).toBe("a");
+
+		state = createEditorState("a👨\u200D👩\u200D👧b");
+		state = press(state, { name: "left", shift: true });
+		expect(state.cursor).toBe(9);
+		expect(state.insertAnchor).toBe(10);
+		state = press(state, { name: "left", shift: true });
+		expect(state.cursor).toBe(1);
+		state = press(state, "backspace");
+		expect(state.value).toBe("a");
+	});
+
+	test("insert word movements treat CJK as words and emoji as nonwords", () => {
+		let state = createEditorState("中文 word");
+		state = press(state, { name: "left", meta: true });
+		expect(state.cursor).toBe(3);
+		state = press(state, { name: "left", meta: true });
+		expect(state.cursor).toBe(0);
+		state = press(state, { name: "right", meta: true });
+		expect(state.cursor).toBe(3);
+		state = press(state, { name: "right", meta: true });
+		expect(state.cursor).toBe(7);
+
+		state = createEditorState("😀😀 word");
+		state = press(state, { name: "left", meta: true });
+		expect(state.cursor).toBe(5);
+		state = press(state, { name: "left", meta: true });
+		expect(state.cursor).toBe(0);
+		state = press(state, { name: "right", meta: true });
+		expect(state.cursor).toBe(5);
+		state = press(state, { name: "backspace", meta: true });
+		expect(state.value).toBe("word");
+
+		state = createEditorState("alpha--beta");
+		state = press(state, { name: "left", meta: true });
+		expect(state.cursor).toBe(7);
+		state = press(state, { name: "left", meta: true });
+		expect(state.cursor).toBe(0);
+		state = press(state, { name: "right", meta: true });
+		expect(state.cursor).toBe(7);
+	});
+
+	test("selection replacement is one insert session: undoable and dot-repeatable", () => {
+		let state = createEditorState("hello world");
+		state = press(state, { name: "left", shift: true });
+		state = press(state, "X");
+		state = press(state, "escape");
+		expect(state.value).toBe("hello worlX");
+		state = press(state, "u");
+		expect(state.value).toBe("hello world");
+		state = press(state, ".");
+		expect(state.value).toBe("hello worXd");
+	});
+
+	test("an insert selection never survives mode exits, undo, or redo", () => {
+		let state = createEditorState("hello world");
+		state = press(state, { name: "left", shift: true });
+		state = press(state, { name: "left", shift: true });
+		expect(state.insertAnchor).toBe(11);
+		state = press(state, "X");
+		state = press(state, "escape");
+		expect(state.mode).toBe("normal");
+		expect(state.insertAnchor).toBeNull();
+		state = press(state, "u");
+		expect(state.insertAnchor).toBeNull();
+		state = press(state, { name: "r", ctrl: true, sequence: "\u0012" });
+		expect(state.insertAnchor).toBeNull();
+		state = press(state, "i");
+		expect(state.insertAnchor).toBeNull();
+	});
+});
+
+describe("controlled value reconciliation and Vim toggling", () => {
+	test("reconcileEditorValue returns the same object for an equal value", () => {
+		const state = createEditorState("abc");
+		expect(reconcileEditorValue(state, "abc")).toBe(state);
+	});
+
+	test("reconcileEditorValue makes one undoable replacement and keeps an in-progress insert edit separate", () => {
+		let state = createEditorState("ab");
+		state = keys(state, "XY");
+		expect(state.value).toBe("abXY");
+		state = reconcileEditorValue(state, "hello");
+		expect(state.value).toBe("hello");
+		expect(state.cursor).toBe(5);
+		expect(state.mode).toBe("insert");
+		expect(state.insertAnchor).toBeNull();
+		expect(state.undoStack).toHaveLength(2); // prior insert session + replacement
+		state = press(state, "Z");
+		state = press(state, "escape");
+		expect(state.value).toBe("helloZ");
+		expect(state.undoStack).toHaveLength(3);
+		state = press(state, "u");
+		expect(state.value).toBe("hello");
+		state = press(state, "u");
+		expect(state.value).toBe("abXY"); // the in-progress insert edit restored
+		state = press(state, "u");
+		expect(state.value).toBe("ab"); // the prior insert session separately undoable
+		state = press(state, "u");
+		expect(state.value).toBe("ab"); // exhausted: no-op
+		state = press(state, ".");
+		expect(state.value).toBe("aZb"); // dot replays at the restored normal cursor
+	});
+
+	test("a normal-mode external replacement clamps to the final grapheme", () => {
+		const state = reconcileEditorValue(normal("abc", 0), "中😀中");
+		expect(state.value).toBe("中😀中");
+		expect(state.cursor).toBe(3); // UTF-16 start of the final 中
+		expect(state.mode).toBe("normal");
+		expect(state.undoStack).toHaveLength(1);
+	});
+
+	test("reconcileEditorValue clears pending, selection, and Ex state but preserves mode and history fields", () => {
+		let state = createEditorState("ab", { mode: "normal", cursor: 1 });
+		state = {
+			...state,
+			commandBuffer: "d",
+			countBuffer: "3",
+			operatorCount: 3,
+			operatorCountExplicit: true,
+			pendingKeys: [{ name: "d", sequence: "d" }],
+			register: "R",
+			lastChange: [{ name: "x", sequence: "x" }],
+			lastFind: { kind: "f", target: "a", count: 1 },
+			redoStack: [{ value: "ab", cursor: 0, mode: "normal", visualAnchor: null, register: "" }],
+			exActive: true,
+			exBuffer: "w",
+		};
+		const next = reconcileEditorValue(state, "new");
+		expect(next.value).toBe("new");
+		expect(next.commandBuffer).toBe("");
+		expect(next.countBuffer).toBe("");
+		expect(next.operatorCount).toBe(1);
+		expect(next.operatorCountExplicit).toBe(false);
+		expect(next.pendingKeys).toHaveLength(0);
+		expect(next.visualAnchor).toBeNull();
+		expect(next.insertAnchor).toBeNull();
+		expect(next.exActive).toBe(false);
+		expect(next.exBuffer).toBe("");
+		expect(next.register).toBe("R");
+		expect(next.lastChange).toEqual([{ name: "x", sequence: "x" }]);
+		expect(next.lastFind).toEqual({ kind: "f", target: "a", count: 1 });
+		expect(next.mode).toBe("normal");
+		expect(next.redoStack).toHaveLength(0);
+		expect(next.undoStack).toHaveLength(1);
+	});
+
+	test("reconcileEditorValue clears a visual selection while preserving the mode", () => {
+		const state = reconcileEditorValue(
+			createEditorState("abc", { mode: "visual", cursor: 2 }),
+			"xyz",
+		);
+		expect(state.value).toBe("xyz");
+		expect(state.mode).toBe("visual");
+		expect(state.visualAnchor).toBeNull();
+		expect(state.insertAnchor).toBeNull();
+	});
+
+	test("setEditorVimEnabled(false) from normal enters insert without history", () => {
+		let state = normal("abc", 0);
+		state = { ...state, register: "abc" };
+		const off = setEditorVimEnabled(state, false);
+		expect(off.mode).toBe("insert");
+		expect(off.cursor).toBe(0);
+		expect(off.value).toBe("abc");
+		expect(off.register).toBe("abc");
+		expect(off.undoStack).toHaveLength(0);
+		expect(off.redoStack).toHaveLength(0);
+		expect(off.insertAnchor).toBeNull();
+		expect(off.commandBuffer).toBe("");
+	});
+
+	test("setEditorVimEnabled(false) from visual clears the selection into insert", () => {
+		let state = createEditorState("abc", { mode: "visual", cursor: 2 });
+		state = { ...state, visualAnchor: 0 };
+		const off = setEditorVimEnabled(state, false);
+		expect(off.mode).toBe("insert");
+		expect(off.visualAnchor).toBeNull();
+		expect(off.insertAnchor).toBeNull();
+	});
+
+	test("re-enabling preserves history and initializes a fresh insert session", () => {
+		let state = press(normal("abc", 0), "x"); // one history entry
+		expect(state.value).toBe("bc");
+		expect(state.undoStack).toHaveLength(1);
+		state = setEditorVimEnabled(state, false);
+		expect(state.undoStack).toHaveLength(1);
+		const on = setEditorVimEnabled(state, true);
+		expect(on.value).toBe("bc");
+		expect(on.mode).toBe("insert");
+		expect(on.undoStack).toEqual(state.undoStack);
+		expect(on.redoStack).toEqual(state.redoStack);
+		expect(on.register).toBe(state.register);
+		expect(on.insertAnchor).toBeNull();
+		let typed = press(on, "X");
+		typed = press(typed, "escape");
+		expect(typed.undoStack).toHaveLength(2);
+		typed = press(typed, "u");
+		expect(typed.value).toBe("bc");
+		typed = press(typed, "u");
+		expect(typed.value).toBe("abc");
+	});
+
+	test("re-enabling from an untouched insert mode does not duplicate history", () => {
+		let state = createEditorState("ab");
+		state = keys(state, "XY");
+		state = press(state, "escape");
+		expect(state.undoStack).toHaveLength(1);
+		state = setEditorVimEnabled(state, false);
+		state = setEditorVimEnabled(state, true);
+		expect(state.undoStack).toHaveLength(1);
+		let typed = press(state, "Z");
+		typed = press(typed, "escape");
+		expect(typed.undoStack).toHaveLength(2);
+		typed = press(typed, "u");
+		expect(typed.value).toBe("abXY");
+		typed = press(typed, "u");
+		expect(typed.value).toBe("ab");
 	});
 });

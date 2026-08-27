@@ -1282,3 +1282,139 @@ describe("VimInput Ctrl+V system-clipboard paste", () => {
 		expect(state.statusMessage).toBeNull();
 	});
 });
+
+describe("VimInput core-backed insert selection and reconciliation", () => {
+	test("typing replaces a Vim Shift-selection of one whole emoji", async () => {
+		await renderInput("a😀b", { vimMode: true, width: 40 });
+		press("\x1b"); // insert -> normal, cursor on "b"
+		press("h"); // cursor on the emoji
+		press("i"); // insert ON the emoji
+		press("\x1b[1;2C"); // Shift+Right: select the emoji
+		await setup?.flush();
+
+		expect(selectedSpan("😀")).toBeDefined();
+		type("X");
+		expect(value()).toBe("aXb");
+	});
+
+	test("paste replaces a Vim Shift-selection of one whole emoji", async () => {
+		await renderInput("a😀b", { vimMode: true, width: 40 });
+		press("\x1b");
+		press("h");
+		press("i");
+		press("\x1b[1;2C");
+		await setup?.flush();
+
+		expect(selectedSpan("😀")).toBeDefined();
+		paste("Y");
+		await setup?.flush();
+		expect(value()).toBe("aYb");
+	});
+
+	test("an external replacement is undoable and redoable from Vim normal mode", async () => {
+		await renderInput("abc", { vimMode: true, width: 40 });
+		press("\x1b"); // normal
+		setValue("xyz"); // external replacement
+		await setup?.flush();
+
+		expect(value()).toBe("xyz");
+		press("u");
+		await setup?.flush();
+		expect(value()).toBe("abc");
+		press("\x12"); // Ctrl+R
+		await setup?.flush();
+		expect(value()).toBe("xyz");
+	});
+
+	test("parent echoes of internal edits never add replacement history", async () => {
+		await renderInput("ab", { vimMode: true, width: 40 });
+		type("X"); // internal edit -> "abX" (parent echoes)
+		press("\x1b"); // commit the insert session
+		press("u");
+		await setup?.flush();
+		expect(value()).toBe("ab");
+		press("u"); // no phantom replacement entry: second undo is a no-op
+		await setup?.flush();
+		expect(value()).toBe("ab");
+		press("\x12"); // redo still replays the committed session
+		await setup?.flush();
+		expect(value()).toBe("abX");
+	});
+
+	test("toggling Vim off and on preserves undo, register, and cursor", async () => {
+		await renderInput("abc", { vimMode: true, width: 40 });
+		press("\x1b");
+		press("0");
+		press("y");
+		press("y"); // register "abc", cursor at 0
+		setVimMode(false);
+		await setup?.flush();
+		setVimMode(true);
+		await setup?.flush();
+		type("X"); // insert at the preserved cursor -> "Xabc"
+		expect(value()).toBe("Xabc");
+		press("\x1b"); // commit the session
+		press("u"); // undo history survived the toggle
+		await setup?.flush();
+		expect(value()).toBe("abc");
+		press("$");
+		press("p"); // register survived the toggle
+		await setup?.flush();
+		expect(value()).toBe("abcabc");
+	});
+
+	test("a counted over-limit put publishes Vim count too large and the next key works", async () => {
+		await renderInput("ab", { vimMode: true, width: 40 });
+		press("\x1b");
+		press("0");
+		press("y");
+		press("y"); // register "ab"
+		type("999999999");
+		press("p");
+		await setup?.flush();
+
+		expect(value()).toBe("ab");
+		expect(state.statusMessage).toBe("Vim count too large");
+		press("i");
+		type("X");
+		expect(value()).toBe("Xab");
+	});
+
+	test("disabling Vim closes an active Ex line before plain typing", async () => {
+		await renderInput("note", { vimMode: true, profile: "note", width: 40 });
+		press("\x1b");
+		press(":");
+		type("w");
+		setVimMode(false);
+		await setup?.flush();
+
+		expect(setup?.captureCharFrame()).not.toContain(":w");
+		setVimMode(true);
+		await setup?.flush();
+		type("X");
+		expect(value()).toBe("notXe");
+	});
+
+	test("plain Escape clears a selection before Vim is re-enabled", async () => {
+		await renderInput("alpha beta", { vimMode: false, width: 40 });
+		press("\x1b[1;6D"); // Ctrl+Shift+Left selects beta
+		press("\x1b");
+		setVimMode(true);
+		await setup?.flush();
+
+		type("X");
+		expect(value()).toBe("alpha Xbeta");
+	});
+
+	test("re-enabling Vim clamps a plain cursor to an emoji boundary", async () => {
+		await renderInput("a😀b", { vimMode: false, width: 40 });
+		press("\x1b[D");
+		press("\x1b[D"); // legacy plain cursor is now inside the surrogate pair
+		setVimMode(true);
+		await setup?.flush();
+
+		type("X");
+		expect(value()).toBe("aX😀b");
+		expect(value()).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u);
+	});
+});

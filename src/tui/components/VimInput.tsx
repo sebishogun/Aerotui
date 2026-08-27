@@ -17,7 +17,7 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { createSignal, createEffect, createMemo, onCleanup, Show, For } from "solid-js";
+import { createSignal, createEffect, createMemo, onCleanup, Show, For, untrack } from "solid-js";
 import { useKeyboard, usePaste, useRenderer } from "@opentui/solid";
 import {
 	isAnyOverlayOpen,
@@ -26,6 +26,8 @@ import {
 } from "../stores/appStore";
 import {
 	createEditorState,
+	reconcileEditorValue,
+	setEditorVimEnabled,
 	transitionEditor,
 	type EditorState,
 } from "./vim-editor-core";
@@ -389,6 +391,17 @@ export function VimInput(props: VimInputProps) {
 		layout().rows.map((row) => layout().source.slice(row.start, row.end)),
 	);
 	const offsets = createMemo(() => lineOffsets(lines()));
+	const applyCoreState = (next: EditorState): void => {
+		setEditorState(next);
+		setCursor(next.cursor);
+		setMode(next.mode);
+		setVisualStart(next.visualAnchor ?? next.cursor);
+		setSelectionAnchor(next.insertAnchor);
+		setRegister(next.register);
+		setCommandBuffer(next.commandBuffer || next.countBuffer);
+		setExActive(next.exActive);
+		setExBuffer(next.exBuffer);
+	};
 
 	const applyEditorTransition = (key: Parameters<typeof transitionEditor>[1]): void => {
 		const core = editorState();
@@ -406,16 +419,9 @@ export function VimInput(props: VimInputProps) {
 			commandBuffer: core.commandBuffer,
 		};
 		const result = transitionEditor(current, key, layout());
-		setEditorState(result.state);
+		applyCoreState(result.state);
 		if (result.state.value !== props.value) emitInput(result.state.value);
-		setCursor(result.state.cursor);
-		setMode(result.state.mode);
-		setVisualStart(result.state.visualAnchor ?? result.state.cursor);
-		setRegister(result.state.register);
-		setCommandBuffer(result.state.commandBuffer || result.state.countBuffer);
-		setExActive(result.state.exActive);
-		setExBuffer(result.state.exBuffer);
-		setSelectionAnchor(null);
+		if (result.status) setStatusMessage(result.status);
 		if (result.effect === "submit" && props.value.trim() && !props.isStreaming) {
 			props.onSubmit();
 		}
@@ -492,6 +498,7 @@ export function VimInput(props: VimInputProps) {
 			mode: mode(),
 			visualAnchor:
 				mode() === "visual" || mode() === "visual-line" ? visualStart() : null,
+			insertAnchor: selectionAnchor(),
 			register: register(),
 			commandBuffer: commandBuffer(),
 			exActive: exActive(),
@@ -508,10 +515,7 @@ export function VimInput(props: VimInputProps) {
 			previousValue = value;
 			pendingInputValue = null;
 			if (!internalEdit) {
-				const nextCursor = mode() === "insert" ? value.length : Math.max(0, value.length - 1);
-				setCursor(nextCursor);
-				setSelectionAnchor(null);
-				setEditorState(createEditorState(value, { mode: mode(), cursor: nextCursor, note: noteProfile() }));
+				applyCoreState(reconcileEditorValue(untrack(editorState), value));
 				return;
 			}
 		}
@@ -527,15 +531,8 @@ export function VimInput(props: VimInputProps) {
 	let previousVimOn = vimOn();
 	createEffect(() => {
 		const enabled = vimOn();
-		if (!enabled && mode() !== "insert") {
-			setMode("insert");
-			setCommandBuffer("");
-			setSelectionAnchor(null);
-			setExActive(false);
-			setExBuffer("");
-		}
-		if (enabled && !previousVimOn) {
-			setEditorState(createEditorState(props.value, { mode: "insert", cursor: cursor(), note: noteProfile() }));
+		if (enabled !== previousVimOn) {
+			applyCoreState(setEditorVimEnabled(untrack(editorState), enabled));
 		}
 		previousVimOn = enabled;
 	});
@@ -584,7 +581,7 @@ export function VimInput(props: VimInputProps) {
 		emitInput(props.value.slice(0, from) + props.value.slice(to));
 		setCursor(from);
 		setSelectionAnchor(null);
-		if (vimOn()) syncCoreFromView();
+		syncCoreFromView();
 		return true;
 	};
 
@@ -607,7 +604,7 @@ export function VimInput(props: VimInputProps) {
 			setSelectionAnchor(null);
 		}
 		setCursor(next);
-		if (vimOn()) syncCoreFromView();
+		syncCoreFromView();
 	};
 
 	const deleteRange = (start: number, end: number) => {
@@ -645,7 +642,7 @@ export function VimInput(props: VimInputProps) {
 		emitInput(newText);
 		setCursor(start + text.length);
 		setSelectionAnchor(null);
-		if (vimOn()) syncCoreFromView();
+		syncCoreFromView();
 	};
 
 	const insertChar = (char: string) => insertAt(cursor(), char);
@@ -663,7 +660,7 @@ export function VimInput(props: VimInputProps) {
 		if (mode() !== "insert") return;
 		const text = noteProfile() ? normalizePastedTextNote(raw) : normalizePastedText(raw);
 		if (!text) return;
-		if (vimOn() && !insertSelection()) applyEditorTransition({ sequence: text, paste: true });
+		if (vimOn()) applyEditorTransition({ sequence: text, paste: true });
 		else insertAt(cursor(), text);
 	};
 
@@ -675,7 +672,7 @@ export function VimInput(props: VimInputProps) {
 			const newText = text.slice(0, pos - 1) + text.slice(pos);
 			emitInput(newText);
 			setCursor(pos - 1);
-			if (vimOn()) syncCoreFromView();
+			syncCoreFromView();
 		}
 	};
 
@@ -871,25 +868,7 @@ export function VimInput(props: VimInputProps) {
 		}
 
 		const alt = Boolean(key.meta || key.option || (key as { alt?: boolean }).alt);
-		const vimCtrlC = key.ctrl && !alt && keyName.toLowerCase() === "c";
-		const selectionEdit = insertSelection() !== null && (
-			keyName === "backspace" ||
-			keyName === "delete" ||
-			(!key.ctrl && !alt && keySequence.length === 1 && keySequence >= " " && keySequence !== "\x7f")
-		);
-		if (vimOn() && mode() !== "insert") {
-			applyEditorTransition(key);
-			return;
-		}
-		if (
-			vimOn() &&
-			mode() === "insert" &&
-			!selectionEdit &&
-			(vimCtrlC || (!key.ctrl && !alt)) &&
-			!(key.shift && ["left", "right", "up", "down", "home", "end"].includes(keyName)) &&
-			keyName !== "up" &&
-			keyName !== "down"
-		) {
+		if (vimOn()) {
 			applyEditorTransition(key);
 			return;
 		}
@@ -1018,6 +997,7 @@ export function VimInput(props: VimInputProps) {
 			if (keyName === "escape") {
 				setSelectionAnchor(null);
 				if (!vimOn()) {
+					syncCoreFromView();
 					return; // plain mode: let the Chat tab's Esc (leave) handle it
 				}
 				setMode("normal");

@@ -38,6 +38,15 @@ export interface EditorState {
 	readonly cursor: number;
 	readonly mode: EditorMode;
 	readonly visualAnchor: number | null;
+	/**
+	 * Insert-mode selection anchor. When non-null, the selection spans
+	 * `min(insertAnchor, cursor)..max(insertAnchor, cursor)` and BOTH endpoints
+	 * are Intl.Segmenter grapheme boundaries. Only meaningful while
+	 * `mode === "insert"`: every mode exit, undo/redo restore, pending clean,
+	 * external reconciliation, and create clears it so a stale selection can
+	 * never be resurrected.
+	 */
+	readonly insertAnchor: number | null;
 	readonly register: string;
 	readonly commandBuffer: string;
 	readonly countBuffer: string;
@@ -138,6 +147,7 @@ function restore(
 		pendingKeys: [],
 		recording: null,
 		insertStart: null,
+		insertAnchor: null,
 		emptyVisualSelection: false,
 		...overrides,
 	};
@@ -240,6 +250,7 @@ function cleanPending(state: EditorState): EditorState {
 		operatorCountExplicit: false,
 		pendingKeys: [],
 		emptyVisualSelection: false,
+		insertAnchor: null,
 	};
 }
 
@@ -835,6 +846,7 @@ export function createEditorState(
 		cursor: mode === "insert" ? insertCursor(value, requested) : normalCursor(value, requested),
 		mode,
 		visualAnchor: null,
+		insertAnchor: null,
 		register: options.register ?? "",
 		commandBuffer: "",
 		countBuffer: "",
@@ -865,26 +877,146 @@ export function createEditorState(
 	};
 }
 
-function transitionInsert(state: EditorState, key: EditorKey, token: string): EditorTransition {
+/** Half-open insert selection `[start, end)`, or null when none is active. */
+function insertSelectionRange(state: EditorState): { start: number; end: number } | null {
+	const anchor = state.insertAnchor;
+	if (state.mode !== "insert" || anchor === null || anchor === state.cursor) return null;
+	return { start: Math.min(anchor, state.cursor), end: Math.max(anchor, state.cursor) };
+}
+
+/**
+ * Insert-mode wrapped-row movement preserving the terminal-cell column.
+ * Unlike normal-mode moveRows the result is NOT clamped to a grapheme START:
+ * an insert cursor may rest at the row end. offsetAt already returns grapheme
+ * boundaries, so the raw offset is used without re-segmenting the value.
+ */
+function insertMoveRows(state: EditorState, layout: CellLayout, direction: -1 | 1): number {
+	const position = layout.cellAt(state.cursor);
+	const targetRow = Math.max(0, Math.min(position.row + direction, layout.rowCount - 1));
+	return layout.offsetAt(targetRow, position.cell);
+}
+
+function isInsertWord(grapheme: Grapheme): boolean {
+	return SMALL_WORD.test(grapheme.text);
+}
+
+/** Previous word start for an insert cursor, preserving legacy word/nonword behavior. */
+function previousInsertWordBoundary(gs: readonly Grapheme[], offset: number): number {
+	if (gs.length === 0 || offset <= 0) return 0;
+	let index = graphemeIndexAt(gs, previousGraphemeAt(gs, offset));
+	while (index >= 0 && !isInsertWord(gs[index])) index--;
+	while (index >= 0 && isInsertWord(gs[index])) index--;
+	return index + 1 < gs.length ? gs[index + 1].start : 0;
+}
+
+/** Next word start, or the text end after the final word. */
+function nextInsertWordBoundary(gs: readonly Grapheme[], offset: number): number {
+	if (gs.length === 0 || offset >= gs[gs.length - 1].end) {
+		return gs.length === 0 ? 0 : gs[gs.length - 1].end;
+	}
+	let index = graphemeIndexAt(gs, offset);
+	while (index < gs.length && isInsertWord(gs[index])) index++;
+	while (index < gs.length && !isInsertWord(gs[index])) index++;
+	return index < gs.length ? gs[index].start : gs[gs.length - 1].end;
+}
+
+/** Forward word-delete boundary for insert mode (Alt/Ctrl+Delete). */
+function insertWordDeleteEnd(gs: readonly Grapheme[], offset: number): number {
+	if (gs.length === 0) return 0;
+	if (offset >= gs[gs.length - 1].end) return gs[gs.length - 1].end;
+	let index = graphemeIndexAt(gs, offset);
+	while (index < gs.length && !isInsertWord(gs[index])) index++;
+	while (index < gs.length && isInsertWord(gs[index])) index++;
+	return index < gs.length ? gs[index].start : gs[gs.length - 1].end;
+}
+
+/**
+ * Insert-mode cursor/anchor move. `extend` grows the selection from the old
+ * cursor (or anchors there); without it the selection collapses, and when a
+ * collapse edge is given the cursor lands on that edge instead of `target`.
+ */
+function moveInsert(
+	state: EditorState,
+	target: number,
+	extend: boolean,
+	collapse?: "start" | "end",
+): EditorState {
+	const anchor = state.insertAnchor;
+	const range = anchor === null
+		? null
+		: { start: Math.min(anchor, state.cursor), end: Math.max(anchor, state.cursor) };
+	let next = target;
+	if (!extend && range && collapse) next = range[collapse];
+	const nextAnchor = extend ? (anchor ?? state.cursor) : null;
+	if (next === state.cursor && nextAnchor === state.insertAnchor) return state;
+	return {
+		...state,
+		cursor: next,
+		insertAnchor: nextAnchor,
+	};
+}
+
+function transitionInsert(
+	state: EditorState,
+	key: EditorKey,
+	token: string,
+	layout: CellLayout,
+): EditorTransition {
+	const alt = Boolean(key.meta || key.option || (key as { alt?: boolean }).alt);
+	const extend = key.shift === true;
+	const name = (key.name ?? "").toLowerCase();
+	/** Record the key into the live insert session for dot replay. */
+	const withKey = (next: EditorState): EditorState =>
+		state.recording && next !== state
+			? { ...next, recording: [...state.recording, key] }
+			: next;
+	/** Delete `[from, to)` (selection-aware callers pass the range directly). */
+	const deleteSpan = (from: number, to: number): EditorTransition => {
+		const value = state.value.slice(0, from) + state.value.slice(to);
+		return {
+			state: withKey({ ...state, value, cursor: from, insertAnchor: null }),
+		};
+	};
+	/** Replace the active selection, or delete the given span when there is none. */
+	const deleteSelectionOr = (from: number, to: number): EditorTransition => {
+		const range = insertSelectionRange(state);
+		if (range) return deleteSpan(range.start, range.end);
+		if (from === to) return { state };
+		return deleteSpan(from, to);
+	};
+
 	if (key.paste) {
-		// Paste marker: insert the sequence verbatim at the insert cursor. The
-		// content is already profile-normalized upstream; it records into the
-		// insert session like any typed text, so Esc commits it to history and
-		// "." can replay it. Never treated as Enter/submit.
+		// Paste marker: insert the sequence verbatim at the insert cursor,
+		// replacing an active selection. The content is already
+		// profile-normalized upstream; it records into the insert session like
+		// any typed text, so Esc commits it to history and "." can replay it.
 		const text = key.sequence ?? "";
 		if (!text) return { state };
+		const range = insertSelectionRange(state);
+		if (range) {
+			const value = state.value.slice(0, range.start) + text + state.value.slice(range.end);
+			return {
+				state: withKey({
+					...state,
+					value,
+					cursor: insertCursor(value, range.start + text.length),
+					insertAnchor: null,
+				}),
+			};
+		}
 		const value = state.value.slice(0, state.cursor) + text + state.value.slice(state.cursor);
 		return {
-			state: {
+			state: withKey({
 				...state,
 				value,
 				cursor: insertCursor(value, state.cursor + text.length),
-				recording: state.recording ? [...state.recording, key] : state.recording,
-			},
+			}),
 		};
 	}
 	if (token === "escape") {
-		const cursor = state.value ? previousGrapheme(state.value, state.cursor) : 0;
+		const cursor = state.value
+			? previousGraphemeAt(graphemes(state.value), state.cursor)
+			: 0;
 		const changed = state.insertStart !== null && state.value !== state.insertStart.value;
 		return {
 			state: cleanPending({
@@ -904,57 +1036,123 @@ function transitionInsert(state: EditorState, key: EditorKey, token: string): Ed
 	}
 	if (token === "return" || token === "enter") {
 		if (state.note) {
-			// Note profile: Enter inserts a newline at the insert cursor.
-			const value = state.value.slice(0, state.cursor) + "\n" + state.value.slice(state.cursor);
+			// Note profile: Enter inserts a newline at the insert cursor
+			// (replacing an active selection like any typing).
+			const range = insertSelectionRange(state);
+			const value = range
+				? state.value.slice(0, range.start) + "\n" + state.value.slice(range.end)
+				: state.value.slice(0, state.cursor) + "\n" + state.value.slice(state.cursor);
 			return {
-				state: {
+				state: withKey({
 					...state,
 					value,
-					cursor: state.cursor + 1,
-					recording: state.recording ? [...state.recording, key] : state.recording,
-				},
+					cursor: range ? insertCursor(value, range.start + 1) : state.cursor + 1,
+					insertAnchor: range ? null : state.insertAnchor,
+				}),
 			};
 		}
 		return { state, effect: "submit" };
 	}
-
-	let value = state.value;
-	let cursor = state.cursor;
-	if (token === "backspace") {
-		const start = previousGrapheme(value, cursor);
-		if (start < cursor) {
-			value = value.slice(0, start) + value.slice(cursor);
-			cursor = start;
-		}
-	} else if (token === "delete") {
-		const end = afterGrapheme(value, cursor);
-		value = value.slice(0, cursor) + value.slice(end);
-	} else if (token === "left") {
-		cursor = previousGrapheme(value, cursor);
-	} else if (token === "right") {
-		cursor = nextGrapheme(value, cursor);
-		if (cursor < state.cursor) cursor = value.length;
-	} else if (token === "home") {
-		cursor = 0;
-	} else if (token === "end") {
-		cursor = value.length;
-	} else {
-		// Printable typing. OS paste is NOT routed here — it carries the
-		// explicit `paste` marker (see the paste branch above) so a single
-		// newline/tab clipboard is never filtered by printableText.
+	// Handle ordinary typing before indexing the existing value. Clamping the
+	// resulting cursor segments the new value, so indexing both would scan the
+	// full document twice for every inserted character.
+	if (!key.ctrl && !alt) {
 		const text = printableText(key);
-		if (!text) return { state };
-		value = value.slice(0, cursor) + text + value.slice(cursor);
-		cursor += text.length;
+		if (text) {
+			const range = insertSelectionRange(state);
+			if (range) {
+				const value = state.value.slice(0, range.start) + text + state.value.slice(range.end);
+				return {
+					state: withKey({
+						...state,
+						value,
+						cursor: insertCursor(value, range.start + text.length),
+						insertAnchor: null,
+					}),
+				};
+			}
+			const value = state.value.slice(0, state.cursor) + text + state.value.slice(state.cursor);
+			return {
+				state: withKey({
+					...state,
+					value,
+					cursor: insertCursor(value, state.cursor + text.length),
+				}),
+			};
+		}
 	}
-	return {
-		state: {
-			...state,
-			value,
-			cursor: insertCursor(value, cursor),
-			recording: state.recording ? [...state.recording, key] : state.recording,
-		},
-	};
+	const gs = graphemes(state.value);
+	if (key.ctrl) {
+		switch (name) {
+			case "a":
+				return { state: withKey(moveInsert(state, 0, extend)) };
+			case "e":
+				return { state: withKey(moveInsert(state, state.value.length, extend)) };
+			case "left":
+				return { state: withKey(moveInsert(state, previousInsertWordBoundary(gs, state.cursor), extend, "start")) };
+			case "right":
+				return { state: withKey(moveInsert(state, nextInsertWordBoundary(gs, state.cursor), extend, "end")) };
+			case "b":
+				return { state: withKey(moveInsert(state, previousGraphemeAt(gs, state.cursor), extend, "start")) };
+			case "f":
+				return { state: withKey(moveInsert(state, nextGraphemeAt(gs, state.cursor), extend, "end")) };
+			case "h":
+				return deleteSelectionOr(previousGraphemeAt(gs, state.cursor), state.cursor);
+			case "d":
+				return deleteSelectionOr(state.cursor, afterGraphemeAt(gs, state.cursor));
+			case "w":
+			case "backspace":
+				return deleteSelectionOr(previousInsertWordBoundary(gs, state.cursor), state.cursor);
+			case "delete":
+				return deleteSelectionOr(state.cursor, insertWordDeleteEnd(gs, state.cursor));
+			case "u":
+				return deleteSelectionOr(0, state.cursor);
+			case "k":
+				return deleteSelectionOr(state.cursor, state.value.length);
+		}
+	}
+	if (alt) {
+		switch (name) {
+			case "left":
+			case "b":
+				return { state: withKey(moveInsert(state, previousInsertWordBoundary(gs, state.cursor), extend, "start")) };
+			case "right":
+			case "f":
+				return { state: withKey(moveInsert(state, nextInsertWordBoundary(gs, state.cursor), extend, "end")) };
+			case "backspace":
+				return deleteSelectionOr(previousInsertWordBoundary(gs, state.cursor), state.cursor);
+			case "delete":
+			case "d":
+				return deleteSelectionOr(state.cursor, insertWordDeleteEnd(gs, state.cursor));
+		}
+	}
+	if (token === "backspace") {
+		return deleteSelectionOr(previousGraphemeAt(gs, state.cursor), state.cursor);
+	}
+	if (token === "delete") {
+		return deleteSelectionOr(state.cursor, afterGraphemeAt(gs, state.cursor));
+	}
+	if (token === "left") {
+		return { state: withKey(moveInsert(state, previousGraphemeAt(gs, state.cursor), extend, "start")) };
+	}
+	if (token === "right") {
+		const next = nextGraphemeAt(gs, state.cursor);
+		return { state: withKey(moveInsert(state, next < state.cursor ? state.value.length : next, extend, "end")) };
+	}
+	if (token === "home") {
+		return { state: withKey(moveInsert(state, 0, extend)) };
+	}
+	if (token === "end") {
+		return { state: withKey(moveInsert(state, state.value.length, extend)) };
+	}
+	if (token === "up") {
+		return { state: withKey(moveInsert(state, insertMoveRows(state, layout, -1), extend)) };
+	}
+	if (token === "down") {
+		return { state: withKey(moveInsert(state, insertMoveRows(state, layout, 1), extend)) };
+	}
+
+	return { state };
 }
 
 function transitionVisual(
@@ -1491,7 +1689,7 @@ export function transitionEditor(
 			// Ctrl+C cancels the editor-local Ex line like Escape.
 			return { state: cleanPending({ ...state, exActive: false, exBuffer: "" }) };
 		}
-		if (state.mode === "insert") return transitionInsert(state, key, "escape");
+		if (state.mode === "insert") return transitionInsert(state, key, "escape", layout);
 		if (state.mode === "visual" || state.mode === "visual-line") {
 			return transitionVisual(state, key, "escape", layout);
 		}
@@ -1516,18 +1714,104 @@ export function transitionEditor(
 	// safe no-op that never toggles anything (the component also guards this).
 	if (key.paste) {
 		if (state.mode !== "insert") return { state: cleanPending(state) };
-		return transitionInsert(state, key, "");
+		return transitionInsert(state, key, "", layout);
 	}
 	if (state.mode !== "insert" && (key.ctrl || key.meta || key.option)) {
 		return { state: cleanPending(state) };
 	}
 	const token = keyToken(key);
 	if (state.exActive) return transitionEx(state, key, token);
-	if (state.mode === "insert") return transitionInsert(state, key, token);
+	if (state.mode === "insert") return transitionInsert(state, key, token, layout);
 	if (state.mode === "visual" || state.mode === "visual-line") {
 		return transitionVisual(state, key, token, layout);
 	}
 	const result = transitionNormal(state, key, token, layout);
 	if (!replaying) return result;
 	return { ...result, state: { ...result.state, lastChange: state.lastChange } };
+}
+
+const INSERT_SESSION_KEY: EditorKey = { name: "i", sequence: "i" };
+
+/**
+ * Reconcile a controlled external value into the editor. Equal values return
+ * the SAME state object. A genuine replacement is exactly one undoable
+ * replacement: it commits an in-progress CHANGED insert session first (so the
+ * prior insert edit stays separately undoable), pushes one bounded snapshot,
+ * clears redo and pending/visual/insert/Ex state, preserves
+ * register/lastChange/lastFind/profile/current mode, and clamps the cursor
+ * grapheme-safely (insert at the new end, noninsert at the final grapheme).
+ * Later insert typing starts a FRESH session — one undo unit, dot-repeatable.
+ */
+export function reconcileEditorValue(state: EditorState, value: string): EditorState {
+	if (state.value === value) return state;
+	let undoStack = state.undoStack;
+	if (
+		state.mode === "insert" &&
+		state.insertStart !== null &&
+		state.value !== state.insertStart.value
+	) {
+		undoStack = pushHistory(undoStack, state.insertStart);
+	}
+	const next = cleanPending({
+		...state,
+		value,
+		cursor: state.mode === "insert"
+			? insertCursor(value, value.length)
+			: normalCursor(value, value.length),
+		visualAnchor: null,
+		undoStack: pushHistory(undoStack, snapshot(state)),
+		redoStack: [],
+		exActive: false,
+		exBuffer: "",
+		recording: state.mode === "insert" ? [INSERT_SESSION_KEY] : null,
+		insertStart: state.mode === "insert"
+			? {
+					value,
+					cursor: normalCursor(value, Math.max(0, value.length - 1)),
+					mode: "normal",
+					visualAnchor: null,
+					register: state.register,
+				}
+			: null,
+	});
+	return next;
+}
+
+/**
+ * Toggle Vim editing on/off without recreating the state. Disabling from
+ * normal/visual enters insert presentation (clearing pending/visual/Ex
+ * selections, preserving value/cursor/register/undo/redo/lastChange);
+ * disabling from insert mode is a no-op that keeps the live selection.
+ * Re-enabling preserves the current state, including an insert session that
+ * may contain plain-mode edits.
+ */
+export function setEditorVimEnabled(state: EditorState, enabled: boolean): EditorState {
+	if (!enabled) {
+		if (state.mode === "insert") {
+			if (!state.exActive && !state.exBuffer) return state;
+			return { ...state, exActive: false, exBuffer: "" };
+		}
+		return enterInsert(
+			{ ...state, exActive: false, exBuffer: "" },
+			state.cursor,
+			[INSERT_SESSION_KEY],
+		);
+	}
+	if (state.mode !== "insert") return state;
+	const cursor = insertCursor(state.value, state.cursor);
+	if (
+		cursor === state.cursor &&
+		state.insertAnchor === null &&
+		!state.exActive &&
+		!state.exBuffer
+	) {
+		return state;
+	}
+	return {
+		...state,
+		cursor,
+		insertAnchor: null,
+		exActive: false,
+		exBuffer: "",
+	};
 }
