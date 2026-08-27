@@ -357,6 +357,68 @@ describe("VimInput normal-mode integration", () => {
 	});
 });
 
+describe("VimInput authoritative core adapter", () => {
+	test("renders the complete pending command", async () => {
+		await renderInput("alpha beta", { vimMode: true, width: 40 });
+		press("\x1b");
+
+		type("3f");
+		await setup?.flush();
+		expect(setup?.captureCharFrame()).toContain("3f");
+
+		press("\x1b");
+		type("2d3");
+		await setup?.flush();
+		expect(setup?.captureCharFrame()).toContain("2d3");
+
+		press("\x1b");
+		type("4g");
+		await setup?.flush();
+		expect(setup?.captureCharFrame()).toContain("4g");
+	});
+
+	test("plain Shift+Left selects and replaces one whole emoji", async () => {
+		await renderInput("a😀b", { vimMode: false, width: 40 });
+		press("\x1b[D");
+		press("\x1b[1;2D");
+		await setup?.flush();
+
+		expect(selectedSpan("😀")).toBeDefined();
+		type("X");
+		expect(value()).toBe("aXb");
+	});
+
+	test("Kitty Shift+G lands on the last rendered-row start", async () => {
+		await renderInput("aa\nbb\ncc", { vimMode: true, profile: "note", width: 40 });
+		press("\x1b");
+		type("gg");
+		press("\x1b[71;2u"); // Kitty Shift+G
+		press("i");
+		type("X");
+
+		expect(value()).toBe("aa\nbb\nXcc");
+	});
+
+	test("gg and dG compose through real OpenTUI events", async () => {
+		await renderInput("aa\nbb\ncc", { vimMode: true, profile: "note", width: 40 });
+		press("\x1b");
+		type("ggd");
+		press("\x1b[71;2u"); // Kitty Shift+G
+
+		expect(value()).toBe("");
+	});
+
+	test("vG extends to the last rendered-row start", async () => {
+		await renderInput("aa\nbb\ncc", { vimMode: true, profile: "note", width: 40 });
+		press("\x1b");
+		type("ggv");
+		press("\x1b[71;2u"); // Kitty Shift+G
+		press("d");
+
+		expect(value()).toBe("c");
+	});
+});
+
 describe("VimInput kitty CSI-u text objects", () => {
 	test("real kitty Shift+9 ci( changes the text inside the parens", async () => {
 		await renderInput("f(a + b) tail", { vimMode: true, width: 40 });
