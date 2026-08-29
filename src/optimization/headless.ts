@@ -54,7 +54,10 @@ export interface HeadlessOptResult {
 	improvementRatio: number;
 }
 
-const DEFAULT_ACTIVE = ["thicknessScale", "camberScale", "camberLocation"];
+export const DEFAULT_ACTIVE_VARIABLES: (keyof DesignSpace)[] = [
+	"thicknessScale",
+	"camberScale",
+];
 
 /** Resolve the target/constraints/active-vars from a preset and/or explicit fields. */
 function resolvePlan(opts: HeadlessOptOptions): {
@@ -90,7 +93,7 @@ function resolvePlan(opts: HeadlessOptOptions): {
 		opts.constraints ?? preset?.constraints ?? { minThickness: 0.08, maxThickness: 0.18 };
 
 	const activeVariables =
-		opts.activeVariables ?? preset?.activeVariables ?? DEFAULT_ACTIVE;
+		opts.activeVariables ?? preset?.activeVariables ?? DEFAULT_ACTIVE_VARIABLES;
 
 	return { target, constraints, activeVariables };
 }

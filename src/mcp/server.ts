@@ -410,14 +410,15 @@ if (LAZY_ROUTER_MODE) {
 
 			// Dispatch to the actual handler
 			try {
-				const handler = TOOL_HANDLERS[tool_name];
-				if (!handler) {
+				const registration = TOOL_HANDLERS[tool_name];
+				if (!registration) {
 					return {
 						content: [{ type: "text", text: `Handler not implemented for: ${tool_name}` }],
 						isError: true,
 					};
 				}
-				return await handler(normalizedArgs);
+				const parsedArgs = registration.schema.parse(normalizedArgs);
+				return await registration.handler(parsedArgs);
 			} catch (error) {
 				return {
 					content: [{ type: "text", text: `Error executing ${tool_name}: ${error}` }],
@@ -433,7 +434,11 @@ if (LAZY_ROUTER_MODE) {
 // =============================================================================
 
 type ToolHandler = (args: Record<string, unknown>) => Promise<ToolResult>;
-const TOOL_HANDLERS: Record<string, ToolHandler> = {};
+interface ToolRegistration {
+	schema: z.ZodType<Record<string, unknown>>;
+	handler: ToolHandler;
+}
+const TOOL_HANDLERS: Record<string, ToolRegistration> = {};
 
 // Helper to register a tool: stores the handler for the lazy router AND
 // registers with the server in legacy mode. EVERY tool must go through this —
@@ -446,8 +451,10 @@ function registerTool<S extends Record<string, ZodType>>(
 	schema: S,
 	handler: (args: { [K in keyof S]: z.infer<S[K]> }) => Promise<ToolResult>,
 ) {
-	// Always register handler for lazy router (args arrive unvalidated there)
-	TOOL_HANDLERS[name] = handler as unknown as ToolHandler;
+	TOOL_HANDLERS[name] = {
+		schema: z.object(schema) as z.ZodType<Record<string, unknown>>,
+		handler: handler as unknown as ToolHandler,
+	};
 
 	// Only register with server in legacy mode. The SDK's overloads don't
 	// accept a generic shape parameter directly — erase to the concrete

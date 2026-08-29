@@ -31,7 +31,7 @@ import {
 	type PlotSpec,
 	polarSpecs,
 } from "../../visualization/plot-adapters";
-import { savePlotToProject, spawnImageWindow } from "../../visualization/plot-window";
+import { spawnImageWindow } from "../../visualization/plot-window";
 import {
 	renderSixel,
 	rgbaToPositionedGraphics,
@@ -41,6 +41,7 @@ import { BLAnalysisPanel } from "../components/BLAnalysisPanel";
 import { OperationTimer } from "../components/OperationTimer";
 import { computePreviewPlacement } from "../utils/preview-placement";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
+import { savePlotWithStatus } from "../save-plot";
 import {
 	analysisSourceLabel,
 	displayState,
@@ -603,9 +604,7 @@ function AirfoilPreview() {
 					try {
 						const r = buildViewBuffer();
 						if (!r) return;
-						void savePlotToProject(r.buf, r.name).then((p) =>
-							setStatusMessage(`Saved graph → ${p}`),
-						);
+						void savePlotWithStatus(r.buf, r.name);
 					} catch {
 						/* best-effort */
 					}

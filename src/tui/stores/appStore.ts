@@ -2502,6 +2502,7 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 	// Set first result as current polar
 	let addedToComparison = 0;
 	if (results.length > 0) {
+		selectAirfoil(results[0].airfoil);
 		setCurrentPolar(results[0]);
 
 		// Add all results to comparison (skip first since it's current)
@@ -2685,18 +2686,6 @@ export async function saveToFile(
 // =============================================================================
 // Selectors (Computed Values)
 // =============================================================================
-
-export function getTabIndex(): number {
-	const tabs: TabId[] = [
-		"airfoils",
-		"analysis",
-		"design",
-		"vault",
-		"git",
-		"chat",
-	];
-	return tabs.indexOf(state.activeTab);
-}
 
 export function isAirfoilSelected(): boolean {
 	return state.selectedAirfoil !== null;

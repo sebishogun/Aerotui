@@ -17,22 +17,32 @@ import { parseArgs } from "util";
 import { buildCommandsHelp } from "./registry";
 import { DEFAULT_PANEL_PARAMETERS, type EngineType } from "../core/types";
 import { ENGINES } from "../core/engines";
+import { getDefaultVaultDir } from "../core/paths";
 import { AEROTUI_VERSION_LABEL } from "../version";
 
 // node:util parseArgs rejects `--alpha-start -2` ("argument is ambiguous") because
 // it reads a negative-number VALUE as an option. Re-attach such a value to its
 // preceding value-flag as `--flag=-2` / `-a-2` (the documented workaround) so the
 // user doesn't have to type the `=` themselves.
-function fixNegativeArgs(argv: string[]): string[] {
+const NEGATIVE_POSITIONAL_PREFIX = "\0aerotui-negative:";
+
+function fixNegativeArgs(argv: string[], valueTakingFlags: ReadonlySet<string>): string[] {
 	const NEG = /^-\d*\.?\d+(?:e[+-]?\d+)?$/i;
 	const out: string[] = [];
 	for (let i = 0; i < argv.length; i++) {
 		const a = argv[i];
 		const next = argv[i + 1];
-		if (a.length > 1 && a[0] === "-" && !NEG.test(a) && next && NEG.test(next)) {
+		if (a === "--") {
+			for (; i < argv.length; i++) out.push(argv[i]);
+			break;
+		} else if (valueTakingFlags.has(a) && next && NEG.test(next)) {
 			// long flag → `--flag=-2`; short flag → `-a-2` (parseArgs' inline form)
 			out.push(a.startsWith("--") ? `${a}=${next}` : `${a}${next}`);
 			i++; // consume the value
+		} else if (NEG.test(a)) {
+			// A NUL-prefixed token cannot collide with a real argv value. Restore it
+			// after parseArgs has safely classified it as a positional.
+			out.push(`${NEGATIVE_POSITIONAL_PREFIX}${a.slice(1)}`);
 		} else {
 			out.push(a);
 		}
@@ -40,9 +50,7 @@ function fixNegativeArgs(argv: string[]): string[] {
 	return out;
 }
 
-const { values, positionals } = parseArgs({
-	args: fixNegativeArgs(Bun.argv.slice(2)),
-	options: {
+const CLI_OPTIONS = {
 		// Mode flags
 		mcp: {
 			type: "boolean",
@@ -234,9 +242,26 @@ const { values, positionals } = parseArgs({
 		"refine-end": { type: "string" },
 		// Airfoil catalogue search (search/list)
 		limit: { type: "string" },
-	},
+	} as const;
+
+const valueTakingFlags = new Set<string>();
+for (const [name, option] of Object.entries(CLI_OPTIONS)) {
+	if (option.type !== "string") continue;
+	valueTakingFlags.add(`--${name}`);
+	if ("short" in option) valueTakingFlags.add(`-${option.short}`);
+	}
+
+const parsedArgs = parseArgs({
+	args: fixNegativeArgs(Bun.argv.slice(2), valueTakingFlags),
+	options: CLI_OPTIONS,
 	allowPositionals: true,
 });
+const values = parsedArgs.values;
+const positionals = parsedArgs.positionals.map((value) =>
+	value.startsWith(NEGATIVE_POSITIONAL_PREFIX)
+		? `-${value.slice(NEGATIVE_POSITIONAL_PREFIX.length)}`
+		: value,
+);
 
 // Version
 if (values.version) {
@@ -1661,8 +1686,9 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 } else if (command === "vault") {
 	// Vault operations
 	const subCommand = positionals[1];
-	const { VaultManager } = await import("../core/vault");
-	const vaultPath = process.env.AEROTUI_VAULT || process.cwd();
+	const { VaultManager, migrateLegacyCwdVault } = await import("../core/vault");
+	const vaultPath = getDefaultVaultDir();
+	if (!process.env.AEROTUI_VAULT) migrateLegacyCwdVault(vaultPath);
 	const vault = new VaultManager(vaultPath);
 
 	if (subCommand === "init") {
@@ -1795,14 +1821,15 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 	} else {
 		console.log(`
 Vault Commands:
-  aerotui vault init [name]    Initialize vault in current directory
+  aerotui vault init [name]    Initialize the configured default vault
   aerotui vault list           List all stored polars
   aerotui vault show <id>      Show polar details
   aerotui vault delete <id>    Delete a polar
   aerotui vault export <id>    Export polar as CSV
 
 Environment:
-  AEROTUI_VAULT    Path to vault directory (default: current dir)
+  AEROTUI_VAULT    Path to vault directory (default: AEROTUI_HOME/workspace)
+  AEROTUI_HOME     Root data directory (default: ~/.aerotui)
 `);
 	}
 } else if (command === "smooth") {

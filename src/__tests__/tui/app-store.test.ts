@@ -15,6 +15,8 @@ import {
 	getBatchState,
 	clearChatMessages,
 	clearComparisonPolars,
+	closeChatHelp,
+	closeChatSearch,
 	closeHelp,
 	closeGlobalSearch,
 	closeLearn,
@@ -24,6 +26,7 @@ import {
 	getBatchSelectionCount,
 	getComparisonPolars,
 	inflateOlderChatBatch,
+	isAutoSaveEnabled,
 	isBatchSelected,
 	nextTab,
 	openGlobalSearch,
@@ -36,7 +39,10 @@ import {
 	publishModelTriangles,
 	removePolarFromComparison,
 	resetChatScrollback,
+	runBatchPolarAnalysis,
 	setActiveTab,
+	setAlphaRange,
+	setAutoSavePolars,
 	setChatLastParametric,
 	setChatMessages,
 	setChatShowTimestamps,
@@ -45,6 +51,7 @@ import {
 	setChatStreamingResponse,
 	setChatSessionId,
 	setEditorVimMode,
+	setEngine,
 	appendChatThinking,
 	resetChatThinking,
 	advanceWorkingFrame,
@@ -56,6 +63,7 @@ import {
 	setGitDiffOpen,
 	setInputMode,
 	setReynolds,
+	setStatusMessage,
 	state,
 	toggleBatchMode,
 	toggleBatchSelect,
@@ -86,6 +94,8 @@ function polar(name: string, Re = 1e6): Polar {
 }
 
 function closeAllOverlays(): void {
+	closeChatHelp();
+	closeChatSearch();
 	closeHelp();
 	closeGlobalSearch();
 	closeLearn();
@@ -453,6 +463,34 @@ describe("batch selection", () => {
 		toggleBatchSelect("b");
 		clearBatchSelection();
 		expect(getBatchSelectionCount()).toBe(0);
+	});
+
+	test("batch completion selects the airfoil that owns the published polar", async () => {
+		const previous = { ...state.analysisSettings };
+		const previousAutoSave = isAutoSaveEnabled();
+		const previousTab = state.activeTab;
+		const previousStatus = state.statusMessage;
+		const previousComparisons = [...getComparisonPolars()];
+		selectAirfoil(generateNACA4("0012"));
+		setAutoSavePolars(false);
+		setEngine("analytical");
+		setAlphaRange(0, 0, 1);
+		try {
+			await runBatchPolarAnalysis([generateNACA4("2412")]);
+			expect(state.currentPolar).not.toBeNull();
+			expect(state.selectedAirfoil?.id).toBe(state.currentPolar?.airfoil.id);
+			expect(state.selectedAirfoil?.name).toBe("NACA 2412");
+		} finally {
+			setAutoSavePolars(previousAutoSave);
+			setEngine(previous.engine);
+			setAlphaRange(previous.alphaMin, previous.alphaMax, previous.alphaStep);
+			selectAirfoil(null);
+			setCurrentPolar(null);
+			clearComparisonPolars();
+			for (const polar of previousComparisons) addPolarToComparison(polar);
+			setStatusMessage(previousStatus);
+			setActiveTab(previousTab);
+		}
 	});
 });
 

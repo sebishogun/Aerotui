@@ -20,10 +20,7 @@ import { SELECTABLE_ENGINES } from "../core/engines";
 import { renderSparkline } from "../visualization/ascii-charts";
 import { renderPlotToBuffer } from "../visualization/kitty-airfoil-renderer";
 import { type PlotSpec, polarSpecs } from "../visualization/plot-adapters";
-import {
-	savePlotToProject,
-	spawnImageWindow,
-} from "../visualization/plot-window";
+import { spawnImageWindow } from "../visualization/plot-window";
 import { closePersistentSession } from "../analysis/xfoil/persistent-wrapper";
 import { shutdownXfoilPool } from "../analysis/xfoil/pool";
 import { clearVspSessionModel } from "../integrations/openvsp/service";
@@ -58,6 +55,7 @@ import { FeaHistoryOverlay } from "./components/FeaHistoryOverlay";
 import { FeaExplainOverlay } from "./components/FeaExplainOverlay";
 import { DesignCompare } from "./components/design/DesignCompare";
 import { AlphaDistEditor } from "./components/AlphaDistEditor";
+import { savePlotWithStatus } from "./save-plot";
 import { FigureStudio } from "./components/FigureStudio";
 import { createAirfoil } from "../core/airfoil";
 import { Layout } from "./components/Layout";
@@ -890,7 +888,7 @@ function AnalysisTab() {
 							backgroundColor: "#0a0a1a",
 							...spec.opts,
 						});
-						void savePlotToProject(buf, `${airfoil()?.name ?? "airfoil"}-${spec.id}`).then((path) => setStatusMessage(`Saved graph \u2192 ${path}`));
+						void savePlotWithStatus(buf, `${airfoil()?.name ?? "airfoil"}-${spec.id}`);
 					} catch {
 						/* best-effort */
 					}

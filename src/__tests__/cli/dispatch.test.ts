@@ -9,10 +9,25 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { VaultManager } from "../../core/vault";
 
-async function cli(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-	const proc = Bun.spawn(["bun", "run", "src/cli/index.ts", ...args], {
-		env: { ...process.env, NODE_ENV: "test" },
+interface CliRunOptions {
+	cwd?: string;
+	env?: Record<string, string>;
+}
+
+const CLI_ENTRY = resolve(import.meta.dir, "../../cli/index.ts");
+
+async function cli(
+	args: string[],
+	options: CliRunOptions = {},
+): Promise<{ code: number; stdout: string; stderr: string }> {
+	const proc = Bun.spawn([process.execPath, "run", CLI_ENTRY, ...args], {
+		cwd: options.cwd,
+		env: { ...process.env, NODE_ENV: "test", ...options.env },
 		stdout: "pipe",
 		stderr: "pipe",
 	});
@@ -88,6 +103,93 @@ describe("cli dispatch", () => {
 		const points = out.points ?? out.polar?.points;
 		expect(points).toHaveLength(3);
 		expect(points.map((p: { alpha: number }) => p.alpha)).toEqual([0, 1, 2]);
+	}, 20000);
+
+	test("boolean flags do not consume a following negative positional", async () => {
+		const { code, stdout, stderr } = await cli([
+			"flap",
+			"NACA 2412",
+			"--json",
+			"-2",
+		]);
+		expect(code).toBe(0);
+		expect(stderr).not.toContain("does not take an argument");
+		expect(() => JSON.parse(stdout)).not.toThrow();
+	}, 20000);
+
+	test("negative values for string options still parse", async () => {
+		const { code, stdout } = await cli([
+			"polar",
+			"NACA 0012",
+			"-r",
+			"1e6",
+			"--alpha-start",
+			"-2",
+			"--alpha-end",
+			"0",
+			"--alpha-step",
+			"1",
+			"--json",
+		]);
+		expect(code).toBe(0);
+		const out = JSON.parse(stdout);
+		const points = out.points ?? out.polar?.points;
+		expect(points.map((point: { alpha: number }) => point.alpha)).toEqual([-2, -1, 0]);
+	}, 20000);
+
+	test("tokens after the option terminator remain separate positionals", async () => {
+		// The first `--` terminates `bun run`; the second reaches AeroTUI's argv.
+		const { code, stdout, stderr } = await cli(["--", "--", "-r", "-2"]);
+		expect(code).toBe(1);
+		expect(stderr + stdout).toContain('Unknown command "-r"');
+		expect(stderr + stdout).not.toContain('Unknown command "-r-2"');
+	}, 20000);
+
+	test("vault commands use AEROTUI_HOME/workspace outside the current directory", async () => {
+		const root = mkdtempSync(join(tmpdir(), "aerotui-cli-vault-"));
+		const dataDir = join(root, "data");
+		const unrelatedCwd = join(root, "elsewhere");
+		mkdirSync(unrelatedCwd, { recursive: true });
+		try {
+			await new VaultManager(join(dataDir, "workspace")).initializeWorkspace("audit-vault");
+			const { code, stdout, stderr } = await cli(["vault", "list"], {
+				cwd: unrelatedCwd,
+				env: { AEROTUI_HOME: dataDir, AEROTUI_VAULT: "" },
+			});
+			expect(code).toBe(0);
+			expect(stderr).toBe("");
+			expect(stdout).toContain("No polars stored in vault.");
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	}, 20000);
+
+	test("vault commands migrate a legacy current-directory vault", async () => {
+		const root = mkdtempSync(join(tmpdir(), "aerotui-cli-vault-migrate-"));
+		const dataDir = join(root, "data");
+		const legacyCwd = join(root, "legacy");
+		mkdirSync(legacyCwd, { recursive: true });
+		try {
+			await new VaultManager(legacyCwd).initializeWorkspace("legacy-vault");
+			const { code, stdout, stderr } = await cli(["vault", "list"], {
+				cwd: legacyCwd,
+				env: { AEROTUI_HOME: dataDir, AEROTUI_VAULT: "" },
+			});
+			expect(code).toBe(0);
+			expect(stderr).toBe("");
+			expect(stdout).toContain("No polars stored in vault.");
+			expect(await Bun.file(join(dataDir, "workspace", "aerotui.json")).exists()).toBe(true);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	}, 20000);
+
+	test("vault help describes the centralized default path", async () => {
+		const { code, stdout } = await cli(["vault"]);
+		expect(code).toBe(0);
+		expect(stdout).toContain("Initialize the configured default vault");
+		expect(stdout).toContain("default: AEROTUI_HOME/workspace");
+		expect(stdout).not.toContain("default: current dir");
 	}, 20000);
 
 	test("completion --shell bash emits a bash completion script", async () => {

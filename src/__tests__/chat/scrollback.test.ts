@@ -125,6 +125,16 @@ describe("scrollback windowing (compressed history)", () => {
 		expect(Object.keys(remaining).length).toBe(0);
 	});
 
+	test("popOlderBatch with zero or a negative size leaves everything compressed", () => {
+		const msgs = fakeMsgs(110);
+		const { compressed } = compressWindow(msgs, 100);
+		for (const size of [0, -5]) {
+			const { loaded, remaining } = popOlderBatch(compressed, size);
+			expect(loaded).toEqual([]);
+			expect(remaining).toEqual(compressed);
+		}
+	});
+
 	test("messageKey is deterministic and content-sensitive", () => {
 		const a = { role: "user", content: "hello", timestamp: new Date(5000) };
 		expect(messageKey(a)).toBe(messageKey({ ...a }));
