@@ -162,7 +162,7 @@ aerotui_execute_tool      - Execute any AeroTUI tool
 
 Inside the AeroTUI terminal interface, the **Chat** tab (`[7]`) provides an integrated AI assistant powered by configured AI providers (OpenCode, Claude Code, Anthropic, OpenAI, DeepSeek, Grok, Ollama):
 
-- **Model selection**: Switch providers and models via the Model Palette (`:model` / `Ctrl+m`).
+- **Model selection**: While the Chat provider/sidebar browser is engaged, press `m` to open the Model Palette for the selected agent (`[m] model palette · [r] refresh · [Tab] LLM/agents sections`).
 - **Inline artifacts**: 3D OpenVSP model renders (before/after pairs) and git diffs are captured and rendered inline on assistant messages.
 - **Vim composer**: Press `Alt+V` or click the `VIM` badge to toggle modal Vim editing in the prompt input.
 - **Request control**: Cancel in-flight turns cleanly with `Esc`, `Ctrl+c`, or the `Stop` button without UI freeze.
@@ -241,7 +241,7 @@ Execute any tool by name with arguments.
 ```
 Agent: "I need to create an OpenVSP wing"
 
-1. browse_tools() → Returns categories: [analysis, geometry, vsp, batch, vault]
+1. browse_tools() → Returns categories: [analysis, geometry, advanced, batch, vault, vsp]
 2. browse_tools({category: "vsp"}) → Returns: [vsp_create_model, vsp_add_wing, ...]
 3. get_tool_schema({tool_name: "vsp_add_wing"}) → Returns full parameter schema
 4. execute_tool({tool_name: "vsp_add_wing", arguments: {span: 10, rootChord: 2}})

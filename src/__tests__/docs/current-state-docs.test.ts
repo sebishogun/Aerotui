@@ -5,6 +5,7 @@ import { COMMANDS } from "../../tui/components/CommandMode";
 import { HELP_KEYBINDINGS } from "../../tui/components/HelpOverlay";
 import { TABS } from "../../tui/components/TabBar";
 import { MCP_TOOLS } from "../../mcp/tools-registry";
+import { CATEGORY_ORDER } from "../../mcp/catalog";
 
 const repoRoot = path.resolve(import.meta.dir, "../../..");
 const readRepoFile = (relativePath: string): string =>
@@ -120,5 +121,24 @@ describe("documentation and in-app guidance synchronization", () => {
 	test("Chat API documentation does not claim artifacts are stored in sidecar directories", () => {
 		const chatDoc = readRepoFile("docs/api/chat-api.md");
 		expect(chatDoc).not.toContain("~/.aerotui/chat-artifacts");
+	});
+
+	test("AI_AGENT_INTEGRATION documents the model palette as plain 'm' in the Chat provider browser, not ':model' or 'Ctrl+m'", () => {
+		const aiDoc = readRepoFile("docs/guides/AI_AGENT_INTEGRATION.md");
+		expect(aiDoc).not.toMatch(/`:`model`/);
+		expect(aiDoc).not.toMatch(/Ctrl\+m/);
+		expect(aiDoc).toContain("[m] model palette");
+	});
+
+	test("AI_AGENT_INTEGRATION discovery trace covers every live MCP category", () => {
+		const aiDoc = readRepoFile("docs/guides/AI_AGENT_INTEGRATION.md");
+		const trace = aiDoc.match(/Returns categories: \[([^\]]+)\]/);
+		expect(trace).not.toBeNull();
+		const documented = new Set(
+			trace![1].split(",").map((category) => category.trim()),
+		);
+		for (const category of CATEGORY_ORDER) {
+			expect(documented, `missing category ${category}`).toContain(category);
+		}
 	});
 });
