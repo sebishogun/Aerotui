@@ -64,27 +64,6 @@ function captureRoots(): string[] {
 		.sort();
 }
 
-/** Read-only snapshot of open window classes; null when Hyprland is unavailable. */
-function windowClasses(): string | null {
-	const hyprctl = Bun.which("hyprctl");
-	if (!hyprctl) return null;
-	const result = Bun.spawnSync([hyprctl, "clients", "-j"], {
-		timeout: 5_000,
-		stdout: "pipe",
-		stderr: "pipe",
-	});
-	if (result.exitCode !== 0) return null;
-	try {
-		const clients = JSON.parse(result.stdout.toString()) as Array<{ class?: string }>;
-		return clients
-			.map((c) => c.class ?? "")
-			.sort()
-			.join("\n");
-	} catch {
-		return null;
-	}
-}
-
 describe("README screenshot harness contract", () => {
 	test("--plan lists every README screenshot exactly once and nothing else", () => {
 		const expected = readmeScreenshots();
@@ -125,8 +104,9 @@ describe("README screenshot harness contract", () => {
 		const checkFn = bodyOf("check_prereqs", script);
 		expect(checkFn).not.toBe("");
 		expect(checkFn).toContain("command -v");
-		// Probes only: no captures, no directories, no repo writes.
-		expect(checkFn).not.toMatch(/grim -g|grim -o|mktemp|mkdir/);
+		// Probes only: no captures, no directories, no repo writes, and nothing
+		// that launches or controls the desktop (dispatch exec / RC control).
+		expect(checkFn).not.toMatch(/grim -g|grim -o|mktemp|mkdir|hyprctl dispatch|kitten @/);
 		// The capture's own prerequisites, each probed.
 		for (const tool of ["hyprctl", "kitty", "kitten", "grim", "jq", "xfoil", "bun", "xprop"]) {
 			expect(checkFn, `missing probe for ${tool}`).toContain(tool);
@@ -145,7 +125,6 @@ describe("README screenshot harness contract", () => {
 		try {
 			const repoBefore = screenshotDirState();
 			const rootsBefore = captureRoots();
-			const classesBefore = windowClasses();
 
 			const result = Bun.spawnSync([bash!, SCRIPT_PATH, "--check"], {
 				cwd: ROOT,
@@ -170,14 +149,11 @@ describe("README screenshot harness contract", () => {
 			expect(combined).toContain("missing prerequisites");
 			expect(combined).toContain("X11 display");
 
-			// No repo image, capture root, or window was created by --check.
+			// No repo image or capture root was created by --check (window creation
+			// is pinned statically: check-mode never dispatches or RC-controls).
 			expect(screenshotDirState()).toEqual(repoBefore);
 			expect(captureRoots()).toEqual(rootsBefore);
 			expect(existsSync(join(iso, "shots"))).toBe(false);
-			const classesAfter = windowClasses();
-			if (classesBefore !== null) {
-				expect(classesAfter).toEqual(classesBefore);
-			}
 		} finally {
 			rmSync(iso, { recursive: true, force: true });
 		}
