@@ -68,16 +68,23 @@ frees it).
 | `x` | Analysis tab, browser engaged: select the **XFOIL** engine |
 | `c` | Toggle comparison view (`+`/`=` add, `-`/`Backspace` remove, `Shift+X` clear) |
 
-### XFOIL graphics & data
+### Preview, display & XFOIL graphics
 
 | Key | Action |
 |-----|--------|
-| `Shift+O` | Geometry window |
-| `Shift+C` | Cp distribution window |
-| `Shift+P` | Polar-plots window |
+| `v` | Airfoils tab: cycle preview display mode (braille / line / halfblock / graphics / points). Analysis tab (browser engaged): toggle viscous |
+| `y` | ASCII text rendering mode (braille / line / halfblock / block) |
+| `k` | Kitty high-resolution antialiased graphics overlay |
+| `g` | Fullscreen graphics preview (Kitty / Sixel) |
+| `. / ,` | Cycle center preview forward / back (airfoil ⇄ polar / BL / Cp plot views) |
+| `w` | Open active preview plot in its own OS window |
+| `Shift+S` | Save active preview plot as PNG to project vault |
+| `Shift+O` | Geometry window (XFOIL graphics) |
+| `Shift+C` | Cp distribution window (XFOIL graphics) |
+| `Shift+P` | Polar-plots window (XFOIL graphics) |
 | `Shift+B` | Fetch & display boundary-layer data (drives the BL panel) |
-| `c` | Fetch Cp distribution |
-| `g` | Fullscreen graphics preview (Kitty/Sixel) |
+| `c` | Fetch Cp distribution (Airfoils tab) / toggle comparison (Analysis tab) |
+| `Esc` | Clear Cp distribution / disengage panel |
 
 ### Figure Studio (`Shift+F` on Airfoils/Analysis, or `:figures`)
 
@@ -330,16 +337,16 @@ command list.
 ## Quick reference
 
 ```
- Navigation          Analysis            Tabs / system
- ──────────          ────────            ─────────────
+ Navigation          Analysis / Preview  Tabs / system
+ ──────────          ──────────────────  ─────────────
  j/k  up/down        a   quick analyze   1-8  switch tabs
  h/l  focus panel    p   polar           Tab  cycle tabs
  g/G  top/bottom     n/x neuralfoil/     ?    help
  /    search             xfoil           :    command mode
  Enter select        v   preview mode    Ctrl+s settings
- Esc  disengage      Shift+B  BL data    Ctrl+F global find
-                     Shift+F  figures    Ctrl+L clear chat
-                                         Alt+V vim toggle
-                                         Ctrl+V paste
+ Esc  disengage      y/k ASCII/Kitty     Ctrl+F global find
+                     g   graphics        Ctrl+L clear chat
+                     Shift+B  BL data    Alt+V vim toggle
+                     Shift+F  figures    Ctrl+V paste
                                          q    quit
 ```

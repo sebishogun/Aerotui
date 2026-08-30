@@ -17,15 +17,20 @@ aerotui --mcp        # Start with MCP server
 | `Ctrl+p` | Command palette |
 | `q` | Quit |
 
-### Analysis Keys
+### Analysis & Display Keys
 | Key | Action |
 |-----|--------|
 | `a` | Quick analyze at current alpha |
 | `p` | Generate full polar |
 | `n` | Use NeuralFoil engine |
 | `x` | Use XFOIL engine |
+| `v` | Cycle display mode (braille / line / halfblock / graphics / points) |
+| `y` / `k` | ASCII text / Kitty antialiased graphics preview |
+| `g` | Fullscreen graphics preview (Kitty / Sixel) |
 | `Shift+C` | Show Cp distribution |
 | `Shift+B` | Show boundary layer data |
+| `Shift+F` | Figure Studio (2×2 polar figure board) |
+| `. / ,` | Cycle center preview (airfoil ⇄ polar/BL/Cp plots) |
 
 ### Design Keys
 | Key | Action |
@@ -140,12 +145,17 @@ Type `:` in TUI to enter command mode:
 ```vim
 :analyze 5          # Analyze at alpha=5
 :polar              # Generate polar
+:batch              # Toggle batch selection mode
+:batchrun           # Run batch polar analysis on selected airfoils
 :set re 2e6         # Set Reynolds to 2 million
 :set alpha -5 15 1  # Set alpha range
+:display graphics   # Set display mode (braille/line/graphics/points)
 :xfoil geom         # Show XFOIL geometry window
 :xfoil cp           # Show Cp distribution
 :vsave "test run"   # Save polar to vault
+:export all         # Export polar and plot figures
 :vsp                # Go to VSP tab
+:guide              # Show panel guide for current tab
 :q                  # Quit
 ```
 

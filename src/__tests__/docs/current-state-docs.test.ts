@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { COMMANDS } from "../../tui/components/CommandMode";
 import { HELP_KEYBINDINGS } from "../../tui/components/HelpOverlay";
 import { TABS } from "../../tui/components/TabBar";
 
@@ -52,5 +53,38 @@ describe("documentation and in-app guidance synchronization", () => {
 		expect(cfdSource).not.toContain("j/k: alpha");
 		expect(cfdSource).not.toContain("h/l: iterations");
 		expect(cfdSource).toContain("j/k: condition · h/l: adjust");
+	});
+
+	test("the command reference covers every registered command and alias", () => {
+		const reference = readRepoFile("docs/reference/commands.md");
+		for (const command of COMMANDS) {
+			for (const key of [command.name, ...command.aliases]) {
+				expect(reference, `missing :${key}`).toContain(`\`:${key}\``);
+			}
+		}
+	});
+
+	test("Help display group contains y/ASCII, k/Kitty, and g/graphs controls", () => {
+		const displayGroup = HELP_KEYBINDINGS.find(
+			(g) =>
+				g.title.includes("Preview & Plot Views") ||
+				g.title.toLowerCase().includes("display") ||
+				g.title.toLowerCase().includes("preview"),
+		);
+		expect(displayGroup).toBeDefined();
+
+		const bindings = displayGroup?.bindings ?? [];
+		const yBinding = bindings.find((b) => b.key.includes("y") || b.key === "y");
+		const kBinding = bindings.find((b) => b.key.includes("k") || b.key === "k");
+		const gBinding = bindings.find((b) => b.key.includes("g") || b.key === "g");
+
+		expect(yBinding).toBeDefined();
+		expect(yBinding?.description.toLowerCase()).toContain("ascii");
+
+		expect(kBinding).toBeDefined();
+		expect(kBinding?.description.toLowerCase()).toContain("kitty");
+
+		expect(gBinding).toBeDefined();
+		expect(gBinding?.description.toLowerCase()).toMatch(/graph|kitty|sixel/i);
 	});
 });
