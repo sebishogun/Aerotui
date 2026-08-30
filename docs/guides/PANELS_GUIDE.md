@@ -84,8 +84,9 @@ curve of Cl vs α, Cd vs Cl, etc. that characterizes the airfoil).
   the geometry + conditions and spits out the coefficients in about a
   **millisecond**. It always returns an answer, it never fails to converge, and
   it's accurate to a few percent in the normal flight regime. The full ML model
-  uses the Python bridge (`bun run neuralfoil:start`), falling back to a pure-TS
-  analytical estimate if the bridge is offline. Use it for interactive design,
+  uses the Python bridge (auto-started on first analysis; set up with
+  `aerotui neuralfoil install`), falling back to a pure-TS
+  analytical estimate if the bridge is unavailable. Use it for interactive design,
   for sweeping a thousand shapes, for anything where you want the answer *now*.
 - **XFOIL** — the real thing. Mark Drela's 1980s panel-method + viscous
   boundary-layer code from MIT. It actually solves the flow: a panel method for

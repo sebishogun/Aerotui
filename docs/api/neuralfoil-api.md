@@ -28,7 +28,7 @@ Instead of porting NeuralFoil to TypeScript (850+ lines of neural network code),
 
 ### Why a Python Bridge?
 
-1. **Speed**: Unix sockets achieve ~0.4ms IPC overhead
+1. **Speed**: Unix sockets achieve ~0.5-1ms IPC overhead
 2. **Simplicity**: No need to reimplement neural network inference
 3. **Accuracy**: Uses original NeuralFoil - guaranteed identical results
 4. **Maintenance**: Auto-benefits from upstream NeuralFoil updates
@@ -53,7 +53,7 @@ Instead of porting NeuralFoil to TypeScript (850+ lines of neural network code),
 │              │ Unix Socket           │ stdin/stdout                          │
 │              │ <tmpdir>/aerotui-     │ pipes                                 │
 │              │ neuralfoil-<uid>.sock │ ~1-2ms                                │
-│              │ ~0.4ms                │                                       │
+│              │ ~0.5-1ms              │                                       │
 └──────────────│───────────────────────│───────────────────────────────────────┘
                │                       │
                ▼                       ▼

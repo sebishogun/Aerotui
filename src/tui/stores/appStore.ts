@@ -1845,7 +1845,7 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 		setStatusMessage(
 			`${analysisSourceLabel(result.source)}: CL=${result.CL.toFixed(3)} CD=${result.CD.toFixed(5)} L/D=${ld.toFixed(1)}` +
 				(degradedToAnalytical
-					? " · NeuralFoil ML unavailable — run `bun run neuralfoil:start` or use XFOIL for higher fidelity"
+					? " · NeuralFoil ML unavailable — install with `aerotui neuralfoil install` or use XFOIL for higher fidelity"
 					: ""),
 		);
 	} catch (err) {
@@ -1866,7 +1866,7 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 		) {
 			message = `Convergence failed for ${airfoilName} at α=${alpha}°. Try different conditions.`;
 		} else if (errMsg.includes("socket") || errMsg.includes("connection")) {
-			message = `NeuralFoil service unavailable. Check if Python bridge is running.`;
+			message = `NeuralFoil service unavailable — the bridge auto-starts on first use, so retry the analysis or reinstall with: aerotui neuralfoil install`;
 		}
 
 		publishIfAnalysisCurrent(analysisContext, () => {
@@ -2385,7 +2385,7 @@ export async function runPolarAnalysis(): Promise<void> {
 		) {
 			message = `${airfoilName}: Convergence issues in polar sweep. Try narrower alpha range.`;
 		} else if (errMsg.includes("socket") || errMsg.includes("connection")) {
-			message = `NeuralFoil service unavailable. Start Python bridge with: bun run neuralfoil:start`;
+			message = `NeuralFoil service unavailable — the bridge auto-starts on first use, so retry the analysis or reinstall with: aerotui neuralfoil install`;
 		}
 
 		publishIfAnalysisCurrent(analysisContext, () => {

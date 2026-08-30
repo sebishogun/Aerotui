@@ -321,4 +321,33 @@ describe("documentation and in-app guidance synchronization", () => {
 		expect(api).not.toContain("~0.8ms");
 		expect(api).toContain("~1-2ms");
 	});
+
+	test("NeuralFoil API socket overhead figure matches bridge guidance, not the stale ~0.4ms", () => {
+		const api = readRepoFile("docs/api/neuralfoil-api.md");
+		expect(api).not.toContain("~0.4ms");
+		expect(api).toContain("~0.5-1ms");
+	});
+
+	test("CLI registry describes vault init against the configured default vault, not the current directory", () => {
+		const registry = readRepoFile("src/cli/registry.ts");
+		expect(registry).not.toContain("Initialize vault in current directory");
+		expect(registry).toContain("default vault");
+		expect(registry).toContain("AEROTUI_VAULT");
+	});
+
+	test("maintained in-app guidance advertises no nonexistent neuralfoil:start script and describes auto-managed startup", () => {
+		const appStore = readRepoFile("src/tui/stores/appStore.ts");
+		expect(appStore).not.toContain("bun run neuralfoil:start");
+		expect(appStore).toContain("aerotui neuralfoil install");
+		expect(appStore).toContain("auto-start");
+
+		const manual = readRepoFile("src/learn/content/neuralfoil-manual.ts");
+		expect(manual).not.toContain("bun run neuralfoil:start");
+		expect(manual).toContain("auto-start");
+		expect(manual).toContain("aerotui neuralfoil install");
+
+		const panels = readRepoFile("docs/guides/PANELS_GUIDE.md");
+		expect(panels).not.toContain("bun run neuralfoil:start");
+		expect(panels).toContain("aerotui neuralfoil install");
+	});
 });

@@ -39,24 +39,25 @@ export const NEURALFOIL_MANUAL: Module = {
 		{
 			id: "use",
 			title: "Using NeuralFoil from AeroTUI",
-			summary: "Press n, or -e neuralfoil — but start the Python bridge first.",
+			summary: "Press n, or -e neuralfoil — the Python bridge auto-starts on first use.",
 			blocks: [
 				{
 					kind: "prose",
-					text: "NeuralFoil is a Python package; AeroTUI talks to it over a small bridge. Install it once, start the bridge, then it's the fastest engine in the app.",
+					text: "NeuralFoil is a Python package; AeroTUI talks to it over a small bridge. Install it once and the bridge auto-starts on your first analysis — then it's the fastest engine in the app.",
 				},
 				{
 					kind: "code",
 					lang: "bash",
 					code: [
 						"pip install neuralfoil          # once (python3 -m pip on macOS/Linux/WSL)",
-						"bun run neuralfoil:start        # start the bridge AeroTUI talks to",
+						"aerotui neuralfoil install      # or let AeroTUI manage a venv for you",
+						"# the bridge auto-starts on first analysis — nothing to run manually",
 						"# then in AeroTUI: press  n  to select the NeuralFoil engine",
 						"# CLI:",
 						'aerotui analyze "NACA 2412" -a 5 -r 1e6 -e neuralfoil',
 						'aerotui polar   "NACA 2412" -e neuralfoil -r 1e6',
 					].join("\n"),
-					caption: "Install + bridge + use. Without the bridge, AeroTUI falls back to a pure-TS analytical estimate (labelled 'analytical').",
+					caption: "Install + use. Without the bridge, AeroTUI falls back to a pure-TS analytical estimate (labelled 'analytical').",
 				},
 				{
 					kind: "callout",
@@ -123,7 +124,7 @@ export const NEURALFOIL_MANUAL: Module = {
 			blocks: [
 				{
 					kind: "prose",
-					text: "Unless you ask for a specific engine, AeroTUI's engine setting is AUTO, and auto means NeuralFoil: every analysis and polar routes to this engine by default. What answers inside that engine depends on your install. With the Python bridge running (`bun run neuralfoil:start`, or the managed venv installed), you get the real trained network — the millisecond ML fidelity this manual describes. Without it, AeroTUI degrades transparently to a pure-TypeScript ANALYTICAL estimate (thin-airfoil theory with empirical corrections) so analysis always returns a number instead of an error. XFOIL is never chosen silently — it runs only when you request it (the x key, `-e xfoil`) or when the task requires it (inverse design is XFOIL-only).",
+					text: "Unless you ask for a specific engine, AeroTUI's engine setting is AUTO, and auto means NeuralFoil: every analysis and polar routes to this engine by default. What answers inside that engine depends on your install. With the Python bridge installed — it auto-starts on first analysis; `aerotui neuralfoil install` sets up the managed venv — you get the real trained network, the millisecond ML fidelity this manual describes. Without it, AeroTUI degrades transparently to a pure-TypeScript ANALYTICAL estimate (thin-airfoil theory with empirical corrections) so analysis always returns a number instead of an error. XFOIL is never chosen silently — it runs only when you request it (the x key, `-e xfoil`) or when the task requires it (inverse design is XFOIL-only).",
 				},
 				{
 					kind: "list",
