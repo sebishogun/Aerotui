@@ -206,9 +206,13 @@ When using `:xfoil <subcommand> [args]`, the following subcommands are supported
 - Geometry commands publish their returned coordinates as the selected airfoil;
   `:vspload` publishes the loaded model to the shared VSP session. Both actions
   clear results that belong to the previous geometry.
-- Model selection: `:model` opens the interactive model palette; `:model <adapter:model>`
-  switches model directly.
-- Solvers: `:solver` / `:set engine` supports `auto`, `neuralfoil`, `xfoil`, `analytical`, and `openfoam`.
+- **Model selection**: Chat model selection is handled via the `m` key on the
+  selected CLI tool in the Chat tab (AI Tools section) to open the interactive
+  model palette.
+- **Engine & solver selection**: Select the active analysis engine using direct
+  commands (`:auto`, `:neuralfoil`, `:xfoil`, `:analytical`, `:openfoam`) or
+  settings parameters (`:set engine <e>` and `:set autoengine <e>`), supporting
+  `auto`, `neuralfoil`, `xfoil`, `analytical`, and `openfoam`.
 
 For scripting the same operations headlessly, use the `aerotui` CLI — e.g.
 `aerotui polar "NACA 2412" -r 1e6 --alpha-start -5 --alpha-end 15 -e xfoil`.

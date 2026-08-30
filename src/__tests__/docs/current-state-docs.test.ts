@@ -87,4 +87,10 @@ describe("documentation and in-app guidance synchronization", () => {
 		expect(gBinding).toBeDefined();
 		expect(gBinding?.description.toLowerCase()).toMatch(/graph|kitty|sixel/i);
 	});
+
+	test("the command reference does not document unsupported command aliases", () => {
+		const reference = readRepoFile("docs/reference/commands.md");
+		expect(reference).not.toMatch(/`:model(?:\s|`)/);
+		expect(reference).not.toMatch(/`:solver(?:\s|`)/);
+	});
 });
