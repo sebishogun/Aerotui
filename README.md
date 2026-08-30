@@ -62,7 +62,8 @@ AeroTUI is a lazygit-style terminal application for airfoil analysis and design,
   preview, `?` help, three-state panel focus (Enter locks a panel, Esc frees)
 - **CLI mode**: headless analysis without the TUI
   (`aerotui analyze "NACA 2412" -a 5 -r 1e6 --json`)
-- **Standalone binary**: single-file compiled binary via `bun build --compile`
+- **Standalone binary**: single-file compiled headless CLI via `bun build --compile`
+  (the TUI itself always runs from source under Bun)
 - **Built-in Learn course** (`Shift+L` or `:learn`): want to go deep into how
   the tools actually work? A free in-app aerodynamics curriculum — 21 modules
   from the math foundations through boundary layers, compressibility and CFD
@@ -193,7 +194,7 @@ platform-aware, so it behaves identically everywhere.
 git clone https://github.com/sebishogun/aerotui.git
 cd aerotui
 bun install
-bun run dev            # or: bun run build && ./aerotui
+bun run dev            # TUI (needs the Bun runtime); `bun run build` makes the headless CLI
 ```
 
 On Linux/macOS, `scripts/install.sh` automates the rest after confirming Bun is
@@ -234,9 +235,12 @@ your platform.
 
 ### TUI Mode (default)
 
+The TUI runs from source and needs the **Bun runtime** (the SolidJS/OpenTUI JSX
+pipeline is not compiled into the binary):
+
 ```bash
 bun run dev          # Development
-./aerotui            # Compiled binary
+bun run start        # Same entry point
 ```
 
 ### CLI Mode (headless)
@@ -255,6 +259,9 @@ bun run cli -- batch analyze "NACA 0012" "NACA 2412" -a 5 -r 1e6 -e neuralfoil
 # then run VSPAERO on that session model
 bun run cli -- vsp demo cessna -o cessna.vsp3
 bun run cli -- vsp analyze
+
+# Compiled headless CLI (bun run build) — same commands, plus --mcp
+./aerotui            # Compiled headless CLI (analyze, polar, vsp, --mcp, …)
 ```
 
 ### MCP Server (for AI agents)
@@ -375,9 +382,11 @@ bun run mcp          # Start MCP server
 | Design tools (GDES-like) + inverse design (MDES/QDES) | ✅ Stable |
 | Vault — save / compare / export polars | ✅ Stable |
 | Graphics — Kitty/Sixel previews, polar plots, boundary-layer panel | ✅ Stable |
-| MCP server (59 tools) + AI chat | ✅ Stable — bring your own API key |
+| MCP server (59 tools) | ✅ Stable — bring your own API key |
+| AI chat tab | 🧪 In development — bring your own API key |
 | CLI — analyze, polar, cp, bl, vault, design, batch, `doctor` | ✅ Stable |
 | OpenVSP — 3D geometry + VSPAERO | 🟡 Works; needs OpenVSP installed (Wayland needs the X11 fallback) |
+| CFD (OpenFOAM RANS) — CFD tab + engine | 🧪 In development — needs OpenFOAM installed |
 | WebGPU 3D rendering | 🧪 Experimental — auto-skips when unavailable |
 | Global search (`Ctrl+F`) — fuzzy finder over airfoils + tabs | ✅ Stable |
 | npm package | 🚧 Not published — run from source or grab a binary from [Releases](https://github.com/sebishogun/Aerotui/releases/latest) |

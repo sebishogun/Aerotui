@@ -58,9 +58,19 @@ The `core/` layer is pure domain logic (no I/O, no engines) so it stays testable
   help (`?`), 8 tabs (`1`–`8`, including Chat on `7`). State in `tui/stores/appStore.ts`.
 - **CLI** — `aerotui …` for headless analysis, batch, geometry, VSP, CFD, FEA. Entry
   `cli/index.ts`; command list generated from `cli/registry.ts` (a sync test keeps the
-  registry honest with the dispatch chain).
+  registry honest with the dispatch chain). The compiled binary is this headless CLI
+  (including `--mcp`); the TUI itself runs from source under Bun.
 - **MCP server** — 59 tools for AI agents (`mcp/server.ts` lazy router +
-  `mcp/tools-registry.ts`). Not an npm library — run from source or a compiled binary.
+  `mcp/tools-registry.ts`, catalog in `mcp/catalog.ts`). Not an npm library — run
+  from source or a compiled binary.
+
+### Development status
+
+- **Current/stable** — airfoil DB + search, 2D analysis (NeuralFoil bridge, XFOIL,
+  analytical), design tools + snapshots, vault, graphics, CLI, MCP server, Git tab.
+- **In development** — the CFD tab and the Chat tab are flagged `wip` in
+  `TabBar.tsx`; their features work but are still evolving.
+- **Experimental** — WebGPU 3D rendering (auto-skips when unavailable).
 
 ### Analysis core
 
@@ -88,7 +98,7 @@ or WebGPU (experimental). See **[rendering.md](rendering.md)** for the full stac
 
 | Engine | Transport | Speed | Role |
 |--------|-----------|-------|------|
-| **NeuralFoil** | Python bridge (Unix socket, stays warm) | ~1 ms/pt | Fast ML sweeps, batch, optimization. Needs `bun run neuralfoil:start`. |
+| **NeuralFoil** | Python bridge (auto-managed, stays warm) | ~1 ms/pt | Fast ML sweeps, batch, optimization. Spawns its server on first use; degrades to the analytical estimate when unavailable. |
 | **Analytical** | pure TypeScript (`neuralfoil/engine.ts`) | <1 ms/pt | Always-available fallback; thin-airfoil estimate least-squares-fit to XFOIL. Tagged `source: "analytical"`. |
 | **XFOIL** | binary subprocess (`xfoil/wrapper.ts` + `pool.ts`) | 50–500 ms/pt | Panel method + viscous BL; Cp, BL, inverse design, hinge moment. |
 | **OpenVSP / VSPAERO** | Python bridge (`integrations/openvsp`) | seconds | 3D geometry + vortex-lattice; feeds the CFD tab via its root section. |
@@ -128,9 +138,16 @@ sweeps, and keeps persistent sessions for the graphics windows.
 
 ### Python bridge (NeuralFoil, OpenVSP)
 
-NeuralFoil runs as a warm Python server over a Unix socket (`~0.4 ms` IPC + `~0.5 ms`
-compute), avoiding per-call interpreter startup. OpenVSP operations spawn stateless
-Python (`runVSPPythonScript`) that reads/writes the shared session `.vsp3` — each
+NeuralFoil is **auto-managed**: the first analysis spawns a warm Python server
+(managed venv from `aerotui neuralfoil install`, falling back to a system Python
+with neuralfoil), later calls reuse it, and a live server is never duplicated.
+The bridge supports a Unix socket transport — per-user, uid-suffixed
+`aerotui-neuralfoil-<uid>.sock`, with automatic stale-socket handling (the server
+probes before binding and only unlinks a leftover file no live server holds) —
+and a persistent stdin/stdout subprocess. If the bridge is unavailable the router
+degrades to the pure-TS **analytical** estimate and tags results
+`source: "analytical"`. OpenVSP operations spawn stateless Python
+(`runVSPPythonScript`) that reads/writes the shared session `.vsp3` — each
 mutating op re-reads and re-writes the session file, since the subprocess holds no
 state between calls.
 
@@ -223,8 +240,8 @@ src/
 └── __tests__/             # test suite
 ```
 
-There is no `packages/` directory and no published npm package; the app runs from
-source (`bun run dev`) or as a compiled binary.
+There is no `packages/` directory and no published npm package; the TUI runs from
+source (`bun run dev`), and the compiled binary is the headless CLI.
 
 ---
 

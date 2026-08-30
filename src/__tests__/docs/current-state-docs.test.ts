@@ -213,4 +213,69 @@ describe("documentation and in-app guidance synchronization", () => {
 			/aerotui --mcp\s*# Start the headless MCP server/,
 		);
 	});
+
+	test("README launches the TUI from source and does not claim the compiled binary is a TUI", () => {
+		const readme = readRepoFile("README.md");
+		expect(readme).not.toMatch(/\.\/aerotui\s+# Compiled binary/);
+		expect(readme).not.toMatch(/bun run build && \.\/aerotui/);
+		expect(readme).toContain("bun run dev");
+		expect(readme).toContain("bun run start");
+		expect(readme).toMatch(/\.\/aerotui\s+# Compiled headless CLI/);
+	});
+
+	test("ARCHITECTURE describes the auto-managed NeuralFoil bridge, not a manual start script", () => {
+		const arch = readRepoFile("docs/architecture/ARCHITECTURE.md");
+		expect(arch).not.toContain("bun run neuralfoil:start");
+		expect(arch).toContain("auto-managed");
+		expect(arch).toContain("analytical");
+	});
+
+	test("NeuralFoil API doc documents the auto-managed uid-suffixed socket, not manual start or cleanup", () => {
+		const api = readRepoFile("docs/api/neuralfoil-api.md");
+		expect(api).not.toContain("bun run neuralfoil:start");
+		expect(api).not.toContain("rm /tmp/aerotui-neuralfoil.sock");
+		expect(api).not.toContain("`aerotui-neuralfoil.sock`");
+		expect(api).not.toContain("/tmp/*.sock");
+		expect(api).toContain("aerotui-neuralfoil-<uid>.sock");
+		expect(api).toContain("analytical");
+	});
+
+	test("TOOLS describes NeuralFoil as a Python bridge with a TypeScript analytical fallback", () => {
+		const tools = readRepoFile("docs/guides/TOOLS.md");
+		expect(tools).not.toContain("pure-TypeScript implementation of the inference");
+		expect(tools).not.toMatch(/NeuralFoil \(TS,/);
+		expect(tools).toContain("Python bridge");
+		expect(tools).toContain("analytical");
+	});
+
+	test("Chat API documents inline artifacts at the active component paths", () => {
+		const chat = readRepoFile("docs/api/chat-api.md");
+		expect(chat).not.toContain("~/.aerotui/chat-artifacts/<session>/");
+		expect(chat).not.toContain("chatArtifactsDir");
+		expect(chat).toContain("src/tui/components/ArtifactImage");
+		expect(chat).toContain("src/tui/components/ArtifactDiffBlock");
+		expect(chat).toContain("ChatMessage.artifacts");
+	});
+
+	test("AGENTS reflects current counts, transports, and component scale", () => {
+		const agents = readRepoFile("AGENTS.md");
+		expect(agents).not.toContain("C++ FFI");
+		expect(agents).not.toContain("OpenVSP FFI from multiple threads");
+		expect(agents).not.toContain("GetErrorStringTotalCount");
+		expect(agents).not.toContain("16 reusable UI components");
+		expect(agents).not.toContain("7 tab views");
+		expect(agents).not.toContain("31 tools");
+		expect(agents).not.toContain("11 test suites");
+		expect(agents).toContain("8 tabs");
+		expect(agents).toContain("40+ TUI components");
+		expect(agents).toContain("59 MCP tools");
+		expect(agents).toContain("200+ test files");
+		expect(agents).toMatch(/Python subprocess bridge/);
+	});
+
+	test("README marks CFD and Chat with their in-development status", () => {
+		const readme = readRepoFile("README.md");
+		expect(readme).not.toMatch(/AI chat[^\n]*✅ Stable/);
+		expect(readme).toMatch(/\| CFD[^\n]*?(🧪|🟡)/);
+	});
 });

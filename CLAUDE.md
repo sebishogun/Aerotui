@@ -6,7 +6,7 @@
 
 - **Runtime:** Bun
 - **UI Framework:** OpenTUI + SolidJS
-- **Version:** 0.1.0
+- **Version:** 0.7.2
 
 ---
 
@@ -211,7 +211,7 @@ Vim-style command mode for advanced operations.
 
 | Engine | Speed | Fidelity | Notes |
 |--------|-------|----------|-------|
-| **NeuralFoil (ML)** | ~1ms | High | The real trained net — **needs the Python bridge** (`bun run neuralfoil:start`) |
+| **NeuralFoil (ML)** | ~1ms | High | The real trained net — **auto-managed Python bridge** (spawns a warm server on first use) |
 | **Analytical** | <1ms | Approximate | Pure-TS thin-airfoil estimate; always-available fallback when the NeuralFoil bridge is down (tagged `source: "analytical"`) |
 | **XFOIL** | 50-500ms | High | Panel method + viscous BL |
 | **CFD (OpenFOAM)** | min/pt | Highest | Steady RANS via a detected OpenFOAM install; explicit-only (`:openfoam` / settings). Errors clearly if OpenFOAM is absent. |
@@ -624,12 +624,18 @@ See `docs/guides/OPENVSP_WAYLAND_BUG.md` for full details.
 
 ## CLI Commands
 
-Standalone CLI for headless analysis (no TUI required):
+Standalone CLI for headless analysis (no TUI required). The TUI launches from
+source with `bun run dev` / `bun run start` (the SolidJS/OpenTUI JSX pipeline
+needs the bun runtime); the compiled `aerotui` binary (`bun run build`) is the
+headless CLI only:
 
 ```bash
-# Launch TUI
-aerotui                            # Start terminal UI
+# Launch TUI (from source, needs the bun runtime)
+bun run dev                        # Terminal UI
+
+# MCP server
 aerotui --mcp                      # Start MCP server for AI agents
+bun run mcp                        # Same, from source
 
 # Single-point analysis
 aerotui analyze "NACA 2412" -a 5 -r 1e6

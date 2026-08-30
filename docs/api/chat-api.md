@@ -15,9 +15,9 @@
 | `src/chat/artifacts.ts` | Artifact types, capture pipeline, compression, restore helpers |
 | `src/chat/artifact-render.ts` | Pure helpers: pair labels, diff-block headers, stage grouping |
 | `src/chat/search.ts` | Full-history search index (per-session, cached, debounced) |
-| `src/chat/ArtifactImage.tsx` | Inline model-image bubble (before/after pair) |
-| `src/chat/ArtifactDiffBlock.tsx` | Bordered `+/-` diff bubble |
-| `src/chat/ChatSearchOverlay.tsx` | `/`-prefixed search box with jump-to-match |
+| `src/tui/components/ArtifactImage.tsx` | Inline model-image bubble (before/after pair) |
+| `src/tui/components/ArtifactDiffBlock.tsx` | Bordered `+/-` diff bubble |
+| `src/tui/components/ChatSearchOverlay.tsx` | `/`-prefixed search box with jump-to-match |
 | `src/tui/stores/appStore.ts` | Chat state: `chatMessages`, `chatCompressedOld`, `chatShowTimestamps`, `chatLastModelTriangles`, `chatSessionId`, `chatProvider` |
 
 ## Artifact pipeline (`src/chat/artifacts.ts`)
