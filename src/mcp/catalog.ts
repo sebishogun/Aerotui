@@ -1,0 +1,986 @@
+/**
+ * Canonical MCP tool catalogue.
+ *
+ * ONE registration descriptor per tool: prose (category/displayName/summary/
+ * description/returns) AND the Zod schema. server.ts registers handlers from
+ * these schemas; tools-registry.ts builds the agent-facing MCP_TOOLS from them;
+ * the lazy router's TOOL_REGISTRY derives its parameter metadata from them.
+ *
+ * There is deliberately no second hand-written parameter list: parameter
+ * names/required/default/description/enum are derived from each tool's Zod
+ * schema by {@link deriveParameters} (F3 — lazy tool-catalog schema drift).
+ */
+import { z, type ZodType } from "zod";
+
+// =============================================================================
+// Types
+// =============================================================================
+
+export type MCPToolCategory = "analysis" | "geometry" | "advanced" | "batch" | "vault" | "vsp";
+
+export interface MCPToolParameter {
+	name: string;
+	type: "string" | "number" | "boolean" | "array" | "object" | "any";
+	description: string;
+	required: boolean;
+	default?: unknown;
+	enum?: string[];
+}
+
+export interface ToolCatalogEntry {
+	category: MCPToolCategory;
+	displayName: string;
+	summary: string;
+	description: string;
+	returns: string;
+	schema: Record<string, ZodType>;
+}
+
+// =============================================================================
+// Zod → parameter metadata derivation (the only parameter source)
+// =============================================================================
+
+interface Unwrapped {
+	base: ZodType;
+	required: boolean;
+	defaultValue?: unknown;
+	description: string;
+}
+
+/**
+ * Transparent wrappers whose inner schema carries the real type. `in` for
+ * pipelines: callers provide the INPUT shape. Returns undefined for concrete
+ * (non-wrapper) types.
+ */
+function nextOf(def: {
+	typeName?: string;
+	innerType?: ZodType;
+	type?: ZodType;
+	schema?: ZodType;
+	in?: ZodType;
+}): ZodType | undefined {
+	switch (def.typeName) {
+		case "ZodOptional":
+		case "ZodDefault":
+		case "ZodNullable":
+		case "ZodCatch":
+		case "ZodReadonly":
+			return def.innerType;
+		case "ZodEffects": // z.effect / .refine() / .transform()
+			return def.schema;
+		case "ZodBranded": // .brand()
+			return def.type;
+		case "ZodPipeline": // .pipe() — the input schema is what callers provide
+			return def.in;
+		default:
+			return undefined;
+	}
+}
+
+function unwrapSchema(t: ZodType, toolName: string | undefined, paramName: string): Unwrapped {
+	let cur: ZodType = t;
+	let required = true;
+	let defaultValue: unknown;
+	const descriptions: string[] = [];
+	for (;;) {
+		const def = cur._def as {
+			typeName?: string;
+			description?: string;
+			defaultValue?: unknown;
+		};
+		if (typeof def.description === "string" && def.description.length > 0) {
+			descriptions.push(def.description);
+		}
+		if (def.typeName === "ZodDefault") {
+			required = false;
+			const dv = def.defaultValue;
+			defaultValue = typeof dv === "function" ? (dv as () => unknown)() : dv;
+		} else if (def.typeName === "ZodOptional" || def.typeName === "ZodNullable") {
+			required = false;
+		}
+		const next = nextOf(def);
+		if (!next) break;
+		cur = next;
+	}
+	// The outermost description wins (describe() after default/optional).
+	return { base: cur, required, defaultValue, description: descriptions[0] ?? "" };
+}
+
+function baseTypeName(t: ZodType, toolName: string | undefined, paramName: string): string {
+	const def = t._def as { typeName?: string };
+	switch (def.typeName) {
+		case "ZodString":
+			return "string";
+		case "ZodNumber":
+			return "number";
+		case "ZodBoolean":
+			return "boolean";
+		case "ZodArray":
+			return "array";
+		case "ZodObject":
+		case "ZodRecord":
+			return "object";
+		case "ZodEnum":
+			// enums are strings with a fixed option set — enumValues reads _def.values
+			return "string";
+		case "ZodUnion": // deliberate: a parameter that is one of several shapes
+		case "ZodAny":
+		case "ZodUnknown":
+			return "any";
+		default:
+			// Fail LOUDLY instead of silently reporting "any" for an unsupported
+			// type — a catalogue that lies about a parameter is worse than none.
+			throw new Error(
+				`MCP catalogue: unsupported parameter type for tool ${toolName ?? "<unknown>"} parameter "${paramName}": ${def.typeName ?? "unknown"} — add an explicit mapping in deriveParameters.`,
+			);
+	}
+}
+
+function enumValues(t: ZodType): string[] | undefined {
+	let cur: ZodType = t;
+	for (;;) {
+		const def = cur._def as { typeName?: string; values?: string[] };
+		const next = nextOf(def);
+		if (next) {
+			cur = next;
+			continue;
+		}
+		if (def.typeName === "ZodEnum" && Array.isArray(def.values)) return def.values;
+		return undefined;
+	}
+}
+
+// Derived metadata is memoized PER canonical schema object: every consumer
+// (lazy TOOL_REGISTRY, agent-facing MCP_TOOLS, parity tests) derives from the
+// same TOOL_CATALOG schema identity, so a side-effectful default thunk is
+// evaluated exactly ONCE no matter how many consumers run.
+const derivedCache = new WeakMap<object, MCPToolParameter[]>();
+
+/**
+ * Derive the catalogue parameter list for a tool's Zod schema — names,
+ * required flags, defaults, enum options, types and descriptions all come from
+ * the registered schema, never from a hand-maintained mirror. Transparent
+ * wrappers (effects/refine, branded, catch, readonly, pipeline) are descended;
+ * unsupported types fail loudly with tool/parameter/type context.
+ */
+export function deriveParameters(
+	schema: Record<string, ZodType>,
+	toolName?: string,
+): MCPToolParameter[] {
+	const cached = derivedCache.get(schema);
+	if (cached) return cached;
+	const params = Object.entries(schema).map(([name, field]) => {
+		const { base, required, defaultValue, description } = unwrapSchema(field, toolName, name);
+		const param: MCPToolParameter = {
+			name,
+			type: baseTypeName(base, toolName, name) as MCPToolParameter["type"],
+			description,
+			required,
+		};
+		if (defaultValue !== undefined) param.default = defaultValue;
+		const enums = enumValues(field);
+		if (enums) param.enum = enums;
+		return param;
+	});
+	derivedCache.set(schema, params);
+	return params;
+}
+
+// =============================================================================
+// The catalogue — one entry per registered MCP tool
+// =============================================================================
+
+export const TOOL_CATALOG = {
+	// ------------------------------------------------------------------ analysis
+	cfd_list_presets: {
+		category: "analysis",
+		displayName: "List CFD Presets",
+		summary: "List CFD validation cases",
+		description: "Canonical airfoil CFD cases with published reference coefficient ranges to run + verify against.",
+		returns: "Array of presets: id, name, airfoil, Re, alpha, expected CL/CD ranges, source",
+		schema: {},
+	},
+	cfd_verify: {
+		category: "analysis",
+		displayName: "Verify CFD Result",
+		summary: "Verify a CFD result vs reference",
+		description: "Check a CFD result's CL/CD/CM against a validation preset's reference ranges → pass/fail.",
+		returns: "Per-coefficient in-range checks + overall pass/fail",
+		schema: {
+			preset: z.string().describe("Preset id (see cfd_list_presets)"),
+			cl: z.number().describe("Result lift coefficient"),
+			cd: z.number().describe("Result drag coefficient"),
+			cm: z.number().optional().describe("Result pitching-moment coefficient"),
+		},
+	},
+	cfd_run: {
+		category: "analysis",
+		displayName: "Run CFD (OpenFOAM)",
+		summary: "Run a real CFD (OpenFOAM) solve",
+		description: "Run steady-RANS CFD on an airfoil (by name) OR a wing section (componentId + station). Minutes/point; needs OpenFOAM installed. Returns CL, CD, CM, L/D from the solve. The solver is incompressible — Mach must be 0 (nonzero Mach is rejected). This is the first-class 'run CFD' verb — same solver as analyze_airfoil engine='openfoam'.",
+		returns: "CL, CD, CM, L/D from the CFD solve (source='openfoam')",
+		schema: {
+			airfoil: z.string().optional().describe('Airfoil name/NACA designation (e.g. "NACA 0012"). Omit if using componentId.'),
+			componentId: z.string().optional().describe("Wing component ID to extract a section from (needs a loaded VSP model). Alternative to airfoil."),
+			station: z.number().min(0).max(1).optional().describe("Spanwise station 0-1 for componentId extraction (default: 0 = root)."),
+			alpha: z.number().describe("Angle of attack in degrees"),
+			Re: z.number().describe("Reynolds number"),
+			Mach: z.number().optional().describe("Mach number (default: 0). The OpenFOAM solver is incompressible — only Mach 0 is accepted; a nonzero Mach is rejected."),
+		},
+	},
+	analyze_airfoil: {
+		category: "analysis",
+		displayName: "Analyze Airfoil",
+		summary: "Single-point analysis at alpha/Re",
+		description: "Analyze airfoil at a single operating point. Returns CL, CD, CM, L/D. engine='openfoam' runs real CFD. panels/bunching/te_le_ratio set XFOIL paneling.",
+		returns: "CL, CD, CM, L/D ratio, transition locations",
+		schema: {
+			airfoil: z.string().describe('NACA designation (e.g., "NACA 2412") or airfoil name'),
+			alpha: z.number().describe("Angle of attack in degrees"),
+			Re: z.number().describe("Reynolds number"),
+			Mach: z.number().optional().describe("Mach number (default: 0)"),
+			Ncrit: z.number().optional().describe("Transition N-factor (default: 9)"),
+			xtr_top: z.number().optional().describe("Force upper transition location (0-1)"),
+			xtr_bot: z.number().optional().describe("Force lower transition location (0-1)"),
+			engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical", "openfoam"]).optional().describe('Analysis engine. "openfoam" runs a real steady-RANS CFD solve (minutes/point, needs OpenFOAM installed).'),
+			fallback: z.boolean().optional().describe("Enable NeuralFoil fallback on XFOIL failure"),
+			validate: z.boolean().optional().describe("Validate results for physical plausibility"),
+			panels: z.number().optional().describe("XFOIL panel count (PPAR N, default 160)"),
+			bunching: z.number().optional().describe("XFOIL panel bunching (PPAR P; 1=uniform, >1=denser at LE/TE)"),
+			te_le_ratio: z.number().optional().describe("XFOIL TE/LE panel density ratio (PPAR T)"),
+			output_format: z.enum(["text", "json", "both"]).optional().describe("Output format"),
+		},
+	},
+	generate_polar: {
+		category: "analysis",
+		displayName: "Generate Polar",
+		summary: "Alpha sweep polar generation",
+		description: "Generate polar (CL vs CD curve) over alpha range. engine='openfoam' runs a CFD sweep (slow). alphas[] gives a custom non-uniform distribution; panels/bunching/te_le_ratio set XFOIL paneling.",
+		returns: "Polar data table with CL, CD, CM at each alpha; key characteristics (CL_max, L/D_max)",
+		schema: {
+			airfoil: z.string().describe("NACA designation or airfoil name"),
+			alpha_start: z.number().default(-5).describe("Starting angle of attack"),
+			alpha_end: z.number().default(15).describe("Ending angle of attack"),
+			alpha_step: z.number().default(0.5).describe("Angle of attack step"),
+			Re: z.number().describe("Reynolds number"),
+			Mach: z.number().optional().describe("Mach number (default: 0)"),
+			Ncrit: z.number().optional().describe("Transition N-factor (default: 9)"),
+			engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical", "openfoam"]).optional().describe('Analysis engine (default: auto). "openfoam" runs steady-RANS CFD at each alpha (slow; needs OpenFOAM).'),
+			alphas: z.array(z.number()).optional().describe("Explicit non-uniform alpha list (overrides alpha_start/end/step — concentrate points near stall). TUI point-distribution parity."),
+			panels: z.number().optional().describe("XFOIL panel count (PPAR N, default 160)"),
+			bunching: z.number().optional().describe("XFOIL panel bunching (PPAR P; 1=uniform, >1=denser at LE/TE)"),
+			te_le_ratio: z.number().optional().describe("XFOIL TE/LE panel density ratio (PPAR T)"),
+			output_format: z.enum(["text", "json", "both"]).optional().describe("Output format: text (human-readable), json (structured), or both"),
+		},
+	},
+	generate_cl_polar: {
+		category: "analysis",
+		displayName: "CL-Sweep Polar",
+		summary: "CL-sweep polar (CSEQ mode)",
+		description: "Generate polar by sweeping target CL values.",
+		returns: "Polar with CL as independent variable, alpha found for each CL",
+		schema: {
+			airfoil: z.string().describe("NACA designation or airfoil name"),
+			Re: z.number().describe("Reynolds number"),
+			cl_start: z.number().optional().describe("Starting CL (default: 0)"),
+			cl_end: z.number().optional().describe("Ending CL (default: 1.5)"),
+			cl_step: z.number().optional().describe("CL step (default: 0.1)"),
+			Mach: z.number().optional().describe("Mach number (default: 0)"),
+		},
+	},
+	compare_airfoils: {
+		category: "analysis",
+		displayName: "Compare Airfoils",
+		summary: "Compare multiple airfoils",
+		description: "Compare performance of multiple airfoils at same conditions.",
+		returns: "Comparison table ranked by L/D",
+		schema: {
+			airfoils: z.array(z.string()).min(1).describe("List of airfoil names to compare"),
+			alpha: z.number().default(5).describe("Angle of attack for comparison"),
+			Re: z.number().describe("Reynolds number"),
+			output_format: z.enum(["text", "json", "both"]).optional().describe("Output format: text (human-readable), json (structured), or both"),
+		},
+	},
+	analyze_stall: {
+		category: "analysis",
+		displayName: "Stall Analysis",
+		summary: "Stall characteristics analysis",
+		description: "Analyze stall behavior and characteristics.",
+		returns: "Stall type, severity, critical alpha, CL at stall",
+		schema: {
+			airfoil: z.string().describe("NACA designation or airfoil name"),
+			Re: z.number().describe("Reynolds number"),
+			alpha_start: z.number().optional().describe("Starting alpha for polar (default: -2)"),
+			alpha_end: z.number().optional().describe("Ending alpha for polar (default: 20)"),
+		},
+	},
+	get_cp_distribution: {
+		category: "analysis",
+		displayName: "Cp Distribution",
+		summary: "Pressure coefficient distribution",
+		description: "Get Cp distribution over airfoil surface.",
+		returns: "Upper and lower surface Cp values at each x/c location",
+		schema: {
+			airfoil: z.string().describe("NACA designation or airfoil name"),
+			alpha: z.number().describe("Angle of attack in degrees"),
+			Re: z.number().describe("Reynolds number"),
+			Mach: z.number().optional().describe("Mach number (default: 0)"),
+			Ncrit: z.number().optional().describe("Transition N-factor (default: 9)"),
+		},
+	},
+	get_bl_data: {
+		category: "analysis",
+		displayName: "Boundary Layer Data",
+		summary: "Boundary layer data",
+		description: "Get boundary layer properties (delta*, theta, Cf, H).",
+		returns: "BL parameters (delta*, theta, Cf, H) at each station; separation and transition info",
+		schema: {
+			airfoil: z.string().describe("NACA designation or airfoil name"),
+			alpha: z.number().describe("Angle of attack in degrees"),
+			Re: z.number().describe("Reynolds number"),
+			Mach: z.number().optional().describe("Mach number (default: 0)"),
+			Ncrit: z.number().optional().describe("Transition N-factor (default: 9)"),
+		},
+	},
+	hinge_moment: {
+		category: "analysis",
+		displayName: "Flap Hinge Moment",
+		summary: "Flap hinge moment (XFOIL FMOM)",
+		description: "Real viscous flap hinge moment Ch about a hinge x/c (CLI `hmom` parity). Needs XFOIL.",
+		returns: "Ch (hinge moment), x/y force per span",
+		schema: {
+			airfoil: z.string().describe("NACA designation or airfoil name"),
+			alpha: z.number().describe("Angle of attack in degrees"),
+			Re: z.number().describe("Reynolds number"),
+			hinge: z.number().optional().describe("Flap hinge x/c location (default 0.75)"),
+			deflection: z.number().optional().describe("Flap deflection in degrees (default 0)"),
+			Mach: z.number().optional().describe("Mach number (default 0)"),
+			Ncrit: z.number().optional().describe("Transition N-factor (default 9)"),
+		},
+	},
+
+	// ------------------------------------------------------------------ geometry
+	generate_naca: {
+		category: "geometry",
+		displayName: "Generate NACA",
+		summary: "Generate NACA airfoil coordinates",
+		description: "Generate NACA 4-digit airfoil geometry.",
+		returns: "Airfoil geometry, Kulfan parameters, thickness/camber info",
+		schema: {
+			designation: z.string().describe('NACA designation (e.g., "2412", "0012")'),
+		},
+	},
+	export_coordinates: {
+		category: "geometry",
+		displayName: "Export Coordinates",
+		summary: "Export airfoil coordinates",
+		description: "Export airfoil in .dat or JSON format.",
+		returns: "Coordinate data in specified format",
+		schema: {
+			airfoil: z.string().describe("NACA designation or airfoil name"),
+			format: z.enum(["dat", "json"]).default("dat").describe("Export format"),
+		},
+	},
+	list_airfoils: {
+		category: "geometry",
+		displayName: "List Airfoils",
+		summary: "List available airfoils",
+		description: "List / search available airfoils (NACA + the UIUC catalogue).",
+		returns: "List of available airfoil names",
+		schema: {
+			query: z.string().optional().describe("Search query to filter airfoils"),
+			category: z.string().optional().describe("Filter by category (e.g., symmetric, general-aviation, laminar)"),
+			limit: z.number().optional().describe("Max results (default: 50)"),
+		},
+	},
+	analyze_inviscid: {
+		category: "geometry",
+		displayName: "Inviscid Analysis",
+		summary: "Inviscid panel analysis",
+		description: "Run inviscid (no boundary layer) analysis.",
+		returns: "CL, CM (no CD without viscous effects)",
+		schema: {
+			airfoil: z.string().describe("NACA designation or airfoil name"),
+			alpha: z.number().describe("Angle of attack in degrees"),
+		},
+	},
+	inverse_design: {
+		category: "geometry",
+		displayName: "Inverse Design",
+		summary: "Inverse design (MDES/QDES)",
+		description: "Design airfoil to match target Cp distribution.",
+		returns: "New airfoil geometry, convergence info, RMS error",
+		schema: {
+			airfoil: z.string().describe("Baseline airfoil for inverse design"),
+			mode: z.enum(["mdes", "qdes"]).describe("Design mode: mdes (full inverse) or qdes (mixed inverse)"),
+			alpha: z.number().optional().describe("Design angle of attack (default: 5)"),
+			Re: z.number().optional().describe("Reynolds number for baseline Cp (default: 1e6)"),
+			cp_scale: z.number().optional().describe("Scale factor for target Cp (default: 1.0)"),
+		},
+	},
+	modify_airfoil: {
+		category: "geometry",
+		displayName: "Modify Airfoil Geometry",
+		summary: "Modify airfoil geometry",
+		description: "Scale thickness/camber, set thickness %, deflect a flap, smooth, or blend two airfoils (CLI tfac/tset/camber/flap/smooth/blend parity). Returns the modified .dat.",
+		returns: "Modified airfoil name, point count, and .dat",
+		schema: {
+			operation: z.enum(["thickness_scale", "thickness_set", "camber_scale", "flap", "smooth", "blend"]).describe("Modification: thickness_scale(×), thickness_set(%), camber_scale(×), flap(deg), smooth, blend"),
+			airfoil: z.string().describe("Base airfoil (NACA or name)"),
+			amount: z.number().optional().describe("thickness_scale/camber_scale: factor · thickness_set: % · flap: degrees · smooth: strength 0-1"),
+			hinge: z.number().optional().describe("flap hinge x/c (default 0.75)"),
+			iterations: z.number().optional().describe("smooth iterations (default 2)"),
+			airfoil2: z.string().optional().describe("blend: the second airfoil"),
+			weight: z.number().optional().describe("blend weight 0-1 (0=first, 1=second, default 0.5)"),
+		},
+	},
+
+	// ------------------------------------------------------------------ batch
+	batch_analyze: {
+		category: "batch",
+		displayName: "Batch Analysis",
+		summary: "Batch analysis at multiple Re",
+		description: "Run polar sweeps at multiple Reynolds numbers.",
+		returns: "Summary table with CL_max, L/D_max for each Re; full JSON data",
+		schema: {
+			airfoil: z.string().describe("NACA designation or airfoil name"),
+			alpha_range: z.object({
+				start: z.number().describe("Start angle of attack"),
+				end: z.number().describe("End angle of attack"),
+				step: z.number().describe("Step size"),
+			}).describe("Alpha range for sweep"),
+			Re_list: z.array(z.number()).describe("List of Reynolds numbers to analyze"),
+			Mach: z.number().optional().describe("Mach number (default: 0)"),
+			engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical", "openfoam"]).optional().describe("Analysis engine (same set as analyze_airfoil/generate_polar)"),
+		},
+	},
+	sensitivity_analysis: {
+		category: "batch",
+		displayName: "Sensitivity Analysis",
+		summary: "Sensitivity to geometry changes",
+		description: "Analyze sensitivity of aero coefficients to geometry parameters.",
+		returns: "Sensitivity derivatives dCL/dvar, dCD/dvar, d(L/D)/dvar",
+		schema: {
+			baseline_airfoil: z.string().describe("Baseline NACA designation or airfoil name"),
+			alpha: z.number().describe("Angle of attack for analysis"),
+			Re: z.number().describe("Reynolds number"),
+			variables: z.array(z.enum(["thickness", "camber", "camber_pos"])).describe("Variables to analyze sensitivity for"),
+			delta: z.number().optional().describe("Perturbation size (default: 0.01 = 1%)"),
+		},
+	},
+	mach_sweep: {
+		category: "batch",
+		displayName: "Mach Sweep",
+		summary: "Mach sweep at fixed alpha/Re",
+		description: "Hold alpha + Re, vary Mach — compressibility trend (CLI `machsweep` parity).",
+		returns: "Polar points (Mach, CL, CD, CM, L/D)",
+		schema: {
+			airfoil: z.string().describe("NACA designation or airfoil name"),
+			alpha: z.number().describe("Fixed angle of attack in degrees"),
+			Re: z.number().describe("Fixed Reynolds number"),
+			mach_min: z.number().optional().describe("Sweep start Mach (default 0)"),
+			mach_max: z.number().optional().describe("Sweep end Mach (default 0.6)"),
+			mach_step: z.number().optional().describe("Mach increment (default 0.1)"),
+			engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical"]).optional().describe("Analysis engine (xfoil/neuralfoil show the Mach effect; analytical does not)"),
+		},
+	},
+
+	// -------------------------------------------------------------------- vault
+	vault_save_polar: {
+		category: "vault",
+		displayName: "Save Polar",
+		summary: "Save polar to vault",
+		description: "Store polar data for later retrieval.",
+		returns: "Saved polar ID and confirmation",
+		schema: {
+			airfoil: z.string().describe("Airfoil name"),
+			Re: z.number().describe("Reynolds number"),
+			polar: z.array(z.object({
+				alpha: z.number(),
+				CL: z.number(),
+				CD: z.number(),
+				CM: z.number().optional(),
+			})).min(1, "must contain at least one point").describe("Polar data points (at least one)"),
+			notes: z.string().optional().describe("Optional notes"),
+			tags: z.array(z.string()).optional().describe("Optional tags"),
+		},
+	},
+	vault_list_polars: {
+		category: "vault",
+		displayName: "List Polars",
+		summary: "List stored polars",
+		description: "List all polars in the vault.",
+		returns: "List of stored polars with metadata",
+		schema: {
+			airfoil: z.string().optional().describe("Filter by airfoil name"),
+			limit: z.number().optional().describe("Max results (default: 20)"),
+		},
+	},
+	vault_get_polar: {
+		category: "vault",
+		displayName: "Get Polar",
+		summary: "Get stored polar",
+		description: "Retrieve a specific polar by ID.",
+		returns: "Full polar data with points and characteristics",
+		schema: {
+			id: z.string().describe("Polar ID"),
+		},
+	},
+	vault_delete_polar: {
+		category: "vault",
+		displayName: "Delete Polar",
+		summary: "Delete polar from vault",
+		description: "Remove a polar from storage.",
+		returns: "Deletion confirmation",
+		schema: {
+			id: z.string().describe("Polar ID to delete"),
+		},
+	},
+	vault_export_polar: {
+		category: "vault",
+		displayName: "Export Polar",
+		summary: "Export polar to file",
+		description: "Export polar as CSV, JSON, or XFOIL format.",
+		returns: "Exported polar data in the specified format",
+		schema: {
+			id: z.string().describe("Polar ID to export"),
+			format: z.enum(["csv", "json", "xfoil"]).describe("Export format"),
+		},
+	},
+
+	// ---------------------------------------------------------------------- vsp
+	vsp_create_model: {
+		category: "vsp",
+		displayName: "Create VSP Model",
+		summary: "Create OpenVSP model",
+		description: "Create a new empty OpenVSP model.",
+		returns: "Model info with name and version",
+		schema: {
+			name: z.string().optional().describe("Model name (default: 'AeroTUI Design')"),
+		},
+	},
+	vsp_create_demo: {
+		category: "vsp",
+		displayName: "Create Demo Aircraft",
+		summary: "Create a demo aircraft",
+		description: "Build a ready-made demo aircraft (wing + tails + fuselage) from the shared preset library.",
+		returns: "The created model's name + its geometries",
+		schema: {
+			type: z.enum(["glider", "cessna", "uav", "airliner", "flyingwing"]).describe("Demo aircraft type"),
+		},
+	},
+	vsp_build_wing: {
+		category: "vsp",
+		displayName: "Build Wing from Airfoils",
+		summary: "Loft a wing from airfoils",
+		description: "Build a multi-section wing lofted from library airfoils — per-station airfoil + chord, per-segment span/sweep/dihedral/twist.",
+		returns: "The built wing's name, id and station count",
+		schema: {
+			name: z.string().optional().describe("Wing name (default: 'Wing')"),
+			stations: z.array(z.object({
+				airfoil: z.string().describe("Library airfoil name (e.g. 'NACA 2412', 'clark-y')"),
+				chord: z.number().describe("Chord at this station (m)"),
+				twist: z.number().optional().describe("Twist/incidence at this station (deg)"),
+			})).min(2).describe("Cross-section stations, root→tip (≥2)"),
+			segments: z.array(z.object({
+				span: z.number().describe("Segment span (m, half-wing)"),
+				sweep: z.number().optional().describe("LE sweep (deg)"),
+				dihedral: z.number().optional().describe("Dihedral (deg)"),
+			})).describe("Segments joining the stations (exactly stations−1)"),
+		},
+	},
+	vsp_build_aircraft: {
+		category: "vsp",
+		displayName: "Build Full Aircraft",
+		summary: "Assemble a full aircraft",
+		description: "Assemble a full airframe (main wing + optional fuselage + H/V tails) into ONE model — ready for vsp_run_vspaero or a section→cfd_run.",
+		returns: "The assembled model name, parts and geometry list",
+		schema: {
+			name: z.string().optional().describe("Model name (default: 'aircraft')"),
+			wing: z.object({
+				span: z.number().describe("Total wingspan (m)"),
+				rootChord: z.number().describe("Root chord (m)"),
+				tipChord: z.number().optional().describe("Tip chord (m)"),
+				sweep: z.number().optional().describe("LE sweep (deg)"),
+				dihedral: z.number().optional().describe("Dihedral (deg)"),
+				airfoilFile: z.string().optional().describe("Path to a .dat airfoil for the wing section"),
+			}).describe("Main wing"),
+			fuselage: z.object({
+				length: z.number().describe("Fuselage length (m)"),
+				diameter: z.number().describe("Max diameter (m)"),
+			}).optional().describe("Optional fuselage"),
+			hTail: z.object({
+				span: z.number(),
+				rootChord: z.number(),
+				xLoc: z.number().describe("Aft position of the tail (m)"),
+			}).optional().describe("Optional horizontal stabiliser"),
+			vTail: z.object({
+				span: z.number(),
+				rootChord: z.number(),
+				xLoc: z.number().describe("Aft position of the fin (m)"),
+			}).optional().describe("Optional vertical stabiliser"),
+		},
+	},
+	vsp_add_wing: {
+		category: "vsp",
+		displayName: "Add Wing",
+		summary: "Add wing to model",
+		description: "Add a wing with specified geometry.",
+		returns: "Wing ID and geometry parameters",
+		schema: {
+			name: z.string().optional().describe("Wing name (default: 'Main Wing')"),
+			span: z.number().positive().describe("Total wingspan in meters"),
+			rootChord: z.number().positive().describe("Root chord length in meters"),
+			tipChord: z.number().positive().optional().describe("Tip chord length in meters (default: same as root)"),
+			sweep: z.number().optional().describe("Sweep angle in degrees (default: 0)"),
+			dihedral: z.number().optional().describe("Dihedral angle in degrees (default: 0)"),
+			twist: z.number().optional().describe("Tip twist angle in degrees (default: 0)"),
+			airfoilFile: z.string().optional().describe("Path to .dat airfoil file to use"),
+		},
+	},
+	vsp_add_fuselage: {
+		category: "vsp",
+		displayName: "Add Fuselage",
+		summary: "Add fuselage to model",
+		description: "Add a fuselage with length and diameter.",
+		returns: "Fuselage ID and geometry parameters",
+		schema: {
+			name: z.string().optional().describe("Fuselage name (default: 'Fuselage')"),
+			length: z.number().positive().describe("Fuselage length in meters"),
+			diameter: z.number().positive().describe("Maximum fuselage diameter in meters"),
+		},
+	},
+	vsp_save_model: {
+		category: "vsp",
+		displayName: "Save Model",
+		summary: "Save model to .vsp3 file",
+		description: "Save current model to disk.",
+		returns: "Save confirmation with filepath",
+		schema: {
+			filepath: z.string().describe("Output path for .vsp3 file"),
+		},
+	},
+	vsp_set_wing_airfoil: {
+		category: "vsp",
+		displayName: "Set Wing Airfoil",
+		summary: "Set wing airfoil profile",
+		description: "Apply airfoil to wing section.",
+		returns: "Confirmation with airfoil and section details",
+		schema: {
+			wingId: z.string().describe("Wing component ID"),
+			airfoil: z.string().describe("NACA designation or airfoil name from AeroTUI"),
+			sectionIndex: z.number().optional().describe("Wing section index (default: 0 = root, applies to all sections)"),
+		},
+	},
+	vsp_export_model: {
+		category: "vsp",
+		displayName: "Export Model",
+		summary: "Export model to CAD format",
+		description: "Export as STL, OBJ, STEP, etc.",
+		returns: "Export confirmation with filepath and format",
+		schema: {
+			filepath: z.string().describe("Output file path"),
+			format: z.enum(["stl", "obj", "step", "iges", "dxf", "svg"]).describe("Export format"),
+		},
+	},
+	vsp_open_gui: {
+		category: "vsp",
+		displayName: "Open VSP GUI",
+		summary: "Open OpenVSP GUI",
+		description: "Launch OpenVSP graphical interface.",
+		returns: "GUI launch confirmation",
+		schema: {
+			filepath: z.string().optional().describe("Path to .vsp3 file to open (uses current model if not specified)"),
+		},
+	},
+	vsp_check_status: {
+		category: "vsp",
+		displayName: "Check VSP Status",
+		summary: "Check OpenVSP availability",
+		description: "Check if OpenVSP is installed.",
+		returns: "OpenVSP availability status, version, and paths",
+		schema: {},
+	},
+	vsp_load_model: {
+		category: "vsp",
+		displayName: "Load Model",
+		summary: "Load .vsp3 model file",
+		description: "Load existing OpenVSP model.",
+		returns: "Loaded model info with components list",
+		schema: {
+			filepath: z.string().describe("Path to .vsp3 model file"),
+		},
+	},
+	vsp_list_components: {
+		category: "vsp",
+		displayName: "List Components",
+		summary: "List model components",
+		description: "List all geometries in model.",
+		returns: "List of components with ID, name, and type",
+		schema: {},
+	},
+	vsp_extract_airfoil: {
+		category: "vsp",
+		displayName: "Extract Airfoil",
+		summary: "Extract airfoil from wing",
+		description: "Get airfoil at spanwise station.",
+		returns: "Airfoil x,y coordinate arrays",
+		schema: {
+			componentId: z.string().describe("Wing component ID"),
+			station: z.number().min(0).max(1).describe("Spanwise station (0-1)"),
+		},
+	},
+	vsp_run_vspaero: {
+		category: "vsp",
+		displayName: "Run VSPAero",
+		summary: "Run VSPAero analysis",
+		description: "Run aerodynamic analysis on model (full flight conditions).",
+		returns: "CL, CDi, CMy, efficiency for each alpha",
+		schema: {
+			alpha: z.union([z.number(), z.array(z.number())]).describe("Angle(s) of attack (a single value or a sweep array)"),
+			mach: z.number().optional().describe("Mach number (default: 0)"),
+			beta: z.number().optional().describe("Sideslip angle β in degrees (default: 0)"),
+			reynoldsNumber: z.number().optional().describe("Reference Reynolds number (ReCref)"),
+			refArea: z.number().optional().describe("Reference area Sref"),
+			refSpan: z.number().optional().describe("Reference span bref"),
+			refChord: z.number().optional().describe("Reference chord cref"),
+			analysisType: z.enum(["panel", "vortex_lattice"]).optional().describe("Analysis method"),
+		},
+	},
+	vsp_fea_list_structures: {
+		category: "vsp",
+		displayName: "List FEA Structures",
+		summary: "List FEA structures",
+		description: "List internal structures (ribs/spars/skin) and their parts on the model.",
+		returns: "Structures with their parts (type, location)",
+		schema: {},
+	},
+	vsp_fea_add_structure: {
+		category: "vsp",
+		displayName: "Add FEA Structure",
+		summary: "Add an FEA structure",
+		description: "Create an FEA structure (skin included) on a geometry. Auto-picks the first geom if geomId omitted.",
+		returns: "The new structure's index/id",
+		schema: {
+			geomId: z.string().optional().describe("Parent geometry id (default: first geom)"),
+			name: z.string().optional().describe("Structure name"),
+		},
+	},
+	vsp_fea_add_part: {
+		category: "vsp",
+		displayName: "Add FEA Part (rib/spar)",
+		summary: "Add a rib/spar to a structure",
+		description: "Add an FEA part. Keep spars forward of mid-chord (location ≲0.45) to avoid the mesher's thin-TE crash.",
+		returns: "The new part's id",
+		schema: {
+			type: z.enum(["rib", "spar", "polyspar", "slice", "ribarray", "fixpoint", "dome", "trim"]).describe("Part kind"),
+			location: z.number().optional().describe("relative span/chord centre 0-1 (spars: keep ≲0.45)"),
+			theta: z.number().optional().describe("in-plane angle, degrees"),
+			structIndex: z.number().optional().describe("structure index (default 0)"),
+			geomId: z.string().optional().describe("Parent geometry id (default: first geom)"),
+		},
+	},
+	vsp_fea_delete_part: {
+		category: "vsp",
+		displayName: "Delete FEA Part",
+		summary: "Delete an FEA part",
+		description: "Remove a part by id from a structure.",
+		returns: "Confirmation",
+		schema: {
+			partId: z.string().describe("Part id to delete"),
+			structIndex: z.number().optional().describe("structure index (default 0)"),
+			geomId: z.string().optional().describe("Parent geometry id (default: first geom)"),
+		},
+	},
+	vsp_fea_mesh: {
+		category: "vsp",
+		displayName: "Mesh FEA Structure",
+		summary: "Mesh an FEA structure",
+		description: "Generate the FEM mesh (STL + CalculiX .inp); returns node/element counts + file paths.",
+		returns: "node/element counts + STL/.inp paths",
+		schema: {
+			structIndex: z.number().optional().describe("structure index (default 0)"),
+			geomId: z.string().optional().describe("Parent geometry id (default: first geom)"),
+			baseLen: z.number().optional().describe("base element edge length (omit for OpenVSP default)"),
+		},
+	},
+	vsp_fea_solve: {
+		category: "vsp",
+		displayName: "Solve FEA (CalculiX)",
+		summary: "Solve with CalculiX",
+		description: "Cantilever static solve (clamp centreline, lift tips). Returns max von Mises, tip deflection, safety factor.",
+		returns: "max von Mises, tip deflection, safety factor",
+		schema: {
+			structIndex: z.number().optional().describe("structure index (default 0)"),
+			geomId: z.string().optional().describe("Parent geometry id (default: first geom)"),
+			load: z.number().optional().describe("total tip lift in Newtons (default 2000)"),
+			material: z.string().optional().describe("material name (see vsp_fea_list_materials)"),
+		},
+	},
+	vsp_fea_list_materials: {
+		category: "vsp",
+		displayName: "List FEA Materials",
+		summary: "List FEA materials",
+		description: "List the structural material library (E, ν, ρ, yield).",
+		returns: "Material list with properties",
+		schema: {},
+	},
+	vsp_fea_aerostructural: {
+		category: "vsp",
+		displayName: "Aero-structural Sizing",
+		summary: "Aero-structural sizing wizard",
+		description: "Size the wing structure for a flight load (n·W): mesh, solve, report stress/deflection/safety-factor + PASS/FAIL vs target.",
+		returns: "stress/deflection/safety-factor + PASS/FAIL",
+		schema: {
+			weightKg: z.number().optional().describe("aircraft weight in kg"),
+			weightN: z.number().optional().describe("aircraft weight in N (overrides weightKg)"),
+			loadFactor: z.number().optional().describe("limit load factor n (default 2.5)"),
+			material: z.string().optional().describe("material name (default Aluminium)"),
+			targetSF: z.number().optional().describe("required safety factor (default 1.5)"),
+			structIndex: z.number().optional().describe("structure index (default 0)"),
+			geomId: z.string().optional().describe("Parent geometry id (default: first geom)"),
+		},
+	},
+
+	// ------------------------------------------------------------------ advanced
+	optimize_airfoil: {
+		category: "advanced",
+		displayName: "Optimize Airfoil (GA)",
+		summary: "GA optimize airfoil geometry",
+		description: "Evolve an airfoil for an objective (max L/D, min drag, max CL, max L/D range). Design-tab optimizer parity. Returns best variables, fitness, improvement ratio + optimized .dat.",
+		returns: "Best variables, fitness, improvement ratio, CL/CD/CM/LD, optimized .dat",
+		schema: {
+			airfoil: z.string().describe('Base airfoil, e.g. "NACA 2412"'),
+			preset: z.enum(["cruise-efficiency", "low-speed-climb", "min-drag", "glider"]).optional().describe("Named preset (sets objective + constraints + active variables)"),
+			objective: z.enum(["maximize_ld", "minimize_drag", "maximize_cl", "maximize_ld_range"]).optional().describe("Optimization objective (overrides the preset's)"),
+			targetCL: z.number().optional().describe("Target CL for L/D and min-drag objectives"),
+			Re: z.number().optional().describe("Reynolds number (default 1e6 / the preset's)"),
+			Mach: z.number().optional().describe("Mach number (default 0 / the preset's)"),
+			generations: z.number().optional().describe("Max GA generations (default 15)"),
+			population: z.number().optional().describe("Population size (default 20)"),
+		},
+	},
+	export_figures: {
+		category: "advanced",
+		displayName: "Export Polar Figures",
+		summary: "Export the 4 headline polar figures",
+		description: "Generate a polar and write the four headline figures (CL-α, drag polar, L/D-α, CM-α) as PNG or SVG. Figure Studio parity.",
+		returns: "Paths of the written figure files",
+		schema: {
+			airfoil: z.string().describe("NACA designation or airfoil name"),
+			Re: z.number().describe("Reynolds number"),
+			format: z.enum(["png", "svg"]).optional().describe("Figure format (default png)"),
+			alpha_start: z.number().optional().describe("Sweep start alpha (default -5)"),
+			alpha_end: z.number().optional().describe("Sweep end alpha (default 15)"),
+			alpha_step: z.number().optional().describe("Alpha step (default 0.5)"),
+			engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical"]).optional().describe("Analysis engine"),
+			dir: z.string().optional().describe("Output directory (default: a temp dir)"),
+		},
+	},
+	design_list_snapshots: {
+		category: "advanced",
+		displayName: "List Design Snapshots",
+		summary: "List design snapshots",
+		description: "List the git-backed design snapshots (Design-tab history parity): id, name, savedAt, stored result, note, parentId.",
+		returns: "Array of snapshots",
+		schema: {},
+	},
+	design_save_snapshot: {
+		category: "advanced",
+		displayName: "Save Design Snapshot",
+		summary: "Save a design snapshot",
+		description: "Snapshot an airfoil's geometry + analysis to the git-backed store.",
+		returns: "The saved snapshot metadata (id, name, result, note)",
+		schema: {
+			airfoil: z.string().describe("Airfoil to snapshot (NACA or name)"),
+			alpha: z.number().optional().describe("Analysis alpha for the stored result (default 5)"),
+			Re: z.number().optional().describe("Reynolds number (default 1e6)"),
+			note: z.string().optional().describe("One-line note"),
+			engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical"]).optional().describe("Analysis engine"),
+		},
+	},
+	design_restore_snapshot: {
+		category: "advanced",
+		displayName: "Restore Design Snapshot",
+		summary: "Restore a design snapshot",
+		description: "Restore a snapshot's geometry; returns name, point count, and .dat.",
+		returns: "Restored airfoil name, point count, .dat",
+		schema: {
+			id: z.string().describe("Snapshot id (see design_list_snapshots)"),
+		},
+	},
+	design_compare_snapshots: {
+		category: "advanced",
+		displayName: "Compare Design Snapshots",
+		summary: "Compare two design snapshots",
+		description: "Geometry (t/c, camber, TE) + stored-result deltas between two snapshots (Design Compare parity).",
+		returns: "Per-snapshot geometry/result + geometry and result deltas",
+		schema: {
+			idA: z.string().describe("First snapshot id"),
+			idB: z.string().describe("Second snapshot id"),
+		},
+	},
+	env_doctor: {
+		category: "advanced",
+		displayName: "Environment Doctor",
+		summary: "Dependency / environment check",
+		description: "Report which analysis backends are installed (XFOIL, NeuralFoil, OpenVSP, OpenFOAM, …) — CLI `doctor` parity. Check before choosing an engine.",
+		returns: "Platform + per-dependency installed/required status",
+		schema: {},
+	},
+	neuralfoil_status: {
+		category: "advanced",
+		displayName: "NeuralFoil Status",
+		summary: "Is the NeuralFoil ML engine available?",
+		description: "Whether the real NeuralFoil ML bridge is installed (vs the analytical fallback).",
+		returns: "{ available, python }",
+		schema: {},
+	},
+	get_config: {
+		category: "advanced",
+		displayName: "Get Resolved Config",
+		summary: "Resolved AeroTUI config",
+		description: "The resolved configuration (built-in defaults < config.toml): engine, analysis defaults, autoEngine, figure defaults.",
+		returns: "The AeroTUIConfig object",
+		schema: {},
+	},
+	learn_list_modules: {
+		category: "advanced",
+		displayName: "List Learn Modules",
+		summary: "List Learn curriculum modules",
+		description: "Outline of the in-app aerospace course (modules + sections, theory + tool manuals).",
+		returns: "Modules with their sections (id, title, summary)",
+		schema: {},
+	},
+	learn_get_section: {
+		category: "advanced",
+		displayName: "Get Learn Section",
+		summary: "Get a Learn section's content",
+		description: "A single Learn section's structured content blocks by id.",
+		returns: "Module, section title, summary, and content blocks",
+		schema: {
+			section: z.string().describe('Section id, ideally "moduleId/sectionId" (bare ids are NOT unique across modules — e.g. "use" appears in 3)'),
+		},
+	},
+} satisfies Record<string, ToolCatalogEntry>;
+
+/** Category display names (order = the order MCP_TOOLS is listed in). */
+export const CATEGORY_ORDER: MCPToolCategory[] = [
+	"analysis",
+	"geometry",
+	"advanced",
+	"batch",
+	"vault",
+	"vsp",
+];
+
+export const CATEGORY_DISPLAY_NAMES: Record<MCPToolCategory, string> = {
+	analysis: "Analysis",
+	geometry: "Geometry",
+	advanced: "Advanced",
+	batch: "Batch",
+	vault: "Vault",
+	vsp: "OpenVSP",
+};
+
+export default TOOL_CATALOG;

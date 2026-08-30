@@ -60,18 +60,27 @@ describe("getGitDiff — untracked files show their content", () => {
 		if (dir) rmSync(dir, { recursive: true, force: true });
 	});
 
-	test("includes the new untracked file's content as added lines (not just its name)", () => {
-		const diff = getGitDiff(dir);
+	test("includes the new untracked file's content as added lines (not just its name)", async () => {
+		const diff = await getGitDiff(dir);
 		expect(diff).toContain("brand-new.txt");
 		// the actual content must be present as additions, not merely the filename
 		expect(diff).toContain("+hello from a new file");
 		expect(diff).toContain("new file");
 	});
 
-	test("still shows tracked-file modifications as a unified hunk", () => {
-		const diff = getGitDiff(dir);
+	test("still shows tracked-file modifications as a unified hunk", async () => {
+		const diff = await getGitDiff(dir);
 		expect(diff).toContain("@@");
 		expect(diff).toContain("+line two CHANGED");
 		expect(diff).toContain("-line two");
+	});
+
+	test("an empty (non-repo) directory yields an empty diff, never a throw", async () => {
+		const bare = mkdtempSync(join(tmpdir(), "aerotui-gitdiff-norepo-"));
+		try {
+			expect(await getGitDiff(bare)).toBe("");
+		} finally {
+			rmSync(bare, { recursive: true, force: true });
+		}
 	});
 });

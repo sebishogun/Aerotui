@@ -1584,7 +1584,7 @@ export function ChatTab() {
 	// inflates the previous batch into the visible window. The … marker renders
 	// for one frame while the batch inflates (deferred via setTimeout(0)).
 	// =========================================================================
-	const compressedCount = () => Object.keys(state.chatCompressedOld).length;
+	const compressedCount = () => state.chatOldestVisible;
 	const [inflatingOlder, setInflatingOlder] = createSignal(false);
 	const loadOlder = () => {
 		if (inflatingOlder() || compressedCount() === 0) return;
@@ -2040,15 +2040,19 @@ export function ChatTab() {
 		before: WorkspaceSnapshot,
 		beforeTris: Triangle[],
 		baseMessage: ChatMessage,
+		signal?: AbortSignal,
 	): Promise<ChatMessage> => {
 		try {
-			const after = snapshotWorkspace();
+			const after = await snapshotWorkspace();
 			const captured = await collectTurnArtifacts(
 				before,
 				after,
 				beforeTris,
 				state.chatLastModelTriangles as Triangle[],
 				state.chatLastParametric ?? undefined,
+				undefined,
+				undefined,
+				{ signal },
 			);
 			const artifacts = [captured.diff, captured.modelBefore, captured.modelAfter].filter(
 				(a): a is ChatArtifact => a !== null,
@@ -2124,7 +2128,7 @@ export function ChatTab() {
 		// Workspace artifacts: snapshot BEFORE the turn so the post-turn capture
 		// can diff what the turn changed. The mirror holds the pre-turn VSP
 		// triangles (published by the VSP tab's setModelTris sites).
-		const before = snapshotWorkspace();
+		const before = await snapshotWorkspace();
 		const beforeTris = state.chatLastModelTriangles as Triangle[];
 
 		// Handle AI CLI agents (OpenCode, Crush, pi, Claude Code) in headless mode
@@ -2169,7 +2173,7 @@ export function ChatTab() {
 							// Capture workspace artifacts BEFORE the push (the app's store
 							// proxies objects, so post-push identity matching never finds
 							// the message). ~10-20ms; the stream text is a separate signal.
-							const final = await attachTurnArtifacts(before, beforeTris, assistantMessage);
+							const final = await attachTurnArtifacts(before, beforeTris, assistantMessage, requestController.signal);
 							// Session changed while capturing (clearChat / loadSession mid-
 							// capture) — same discard as the entry guard, don't splice the
 							// old reply into the new chat.
@@ -2266,7 +2270,7 @@ export function ChatTab() {
 				// Capture workspace artifacts BEFORE the push (the app's store proxies
 				// objects, so post-push identity matching never finds the message).
 				// ~10-20ms; the stream text is a separate signal.
-				const final = await attachTurnArtifacts(before, beforeTris, assistantMessage);
+				const final = await attachTurnArtifacts(before, beforeTris, assistantMessage, requestController.signal);
 				// Session changed while capturing (clearChat / loadSession mid-capture) —
 				// same discard as the entry guard, don't splice the old reply in.
 				if (!isChatRequestActive(requestController) || currentSessionId() !== sessionId) return;

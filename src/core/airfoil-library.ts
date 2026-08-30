@@ -28,6 +28,17 @@ export function saveAirfoilToLibrary(
 ): Airfoil {
 	const repo = getRepository();
 	const id = airfoilLibraryId(name);
+	// Slug collision guard: a different display name that slugs to the same id
+	// must not silently replace the stored airfoil (INSERT OR REPLACE would).
+	// Same display name → stable re-save/update of the same logical airfoil.
+	// Same stored id on the passed airfoil → an in-place rename of the record
+	// the caller already holds, which preserves the existing stored id.
+	const existing = repo.getById(id);
+	if (existing && existing.name !== name && airfoil.id !== id) {
+		throw new Error(
+			`Cannot save "${name}": library id "${id}" is already used by "${existing.name}". Choose a different name.`,
+		);
+	}
 	const m = airfoil.metadata ?? {};
 	repo.insert(
 		{

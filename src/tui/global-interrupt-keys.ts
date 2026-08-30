@@ -90,6 +90,12 @@ export function handleGlobalEscapeKey(key: GlobalInterruptKeyEvent): boolean {
 		return true;
 	}
 	if (state.settingsOpen) {
+		// A numeric-field edit is active: the FIRST Esc belongs to the overlay —
+		// it cancels the edit and Settings stays open; only the NEXT Esc closes.
+		// Without this deferral the router closed the whole overlay over an
+		// active edit. Deliberately no stopPropagation: the overlay's own
+		// guarded handler must still receive the key to cancel the edit.
+		if (state.settingsEditingOpen) return true;
 		closeSettings();
 		return true;
 	}

@@ -6,6 +6,8 @@ _core · 10 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="trim-and-stability"></a>
+
 ## Two different questions: trim and stability
 
 _Balanced moments keep the nose where you put it; stability brings it back when a gust moves it._
@@ -35,6 +37,8 @@ Static vs dynamic stability; trim as moment equilibrium.
 
 - Nelson, R. C., *Flight Stability and Automatic Control*, McGraw-Hill, 1998 (2nd ed.)
 - Drela, M., *Flight Vehicle Aerodynamics*, MIT Press, 2014
+
+<a id="pitching-moment"></a>
 
 ## The pitching moment & the aerodynamic center
 
@@ -73,6 +77,8 @@ Pitching moment, the aerodynamic center at c/4, and the trim/stability condition
 
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 - Nelson, R. C., *Flight Stability and Automatic Control*, McGraw-Hill, 1998 (2nd ed.)
+
+<a id="neutral-point"></a>
 
 ## The neutral point & static margin
 
@@ -115,6 +121,8 @@ Neutral point, static margin and CG limits.
 - Nelson, R. C., *Flight Stability and Automatic Control*, McGraw-Hill, 1998 (2nd ed.)
 - Drela, M., *Flight Vehicle Aerodynamics*, MIT Press, 2014
 
+<a id="tail-sizing"></a>
+
 ## Sizing the tail: volume coefficients
 
 _How big and how far back — the one-number rules that place the empennage._
@@ -138,6 +146,8 @@ Tail volume coefficients and empennage sizing practice.
 
 - Nelson, R. C., *Flight Stability and Automatic Control*, McGraw-Hill, 1998 (2nd ed.)
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
+
+<a id="vspaero-derivatives"></a>
 
 ## Measuring it: stability derivatives from VSPAERO
 

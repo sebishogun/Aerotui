@@ -368,7 +368,7 @@ export class ChatHistoryDB {
 		const rows = this.db.prepare(`
 			SELECT * FROM chat_messages
 			WHERE session_id = ?
-			ORDER BY timestamp ASC
+			ORDER BY timestamp ASC, id ASC
 		`).all(sessionId) as MessageRow[];
 
 		return rows.map(row => ({
@@ -386,7 +386,7 @@ export class ChatHistoryDB {
 		const row = this.db.prepare(`
 			SELECT content FROM chat_messages
 			WHERE session_id = ? AND role = 'user'
-			ORDER BY timestamp ASC
+			ORDER BY timestamp ASC, id ASC
 			LIMIT 1
 		`).get(sessionId) as { content: string } | null;
 

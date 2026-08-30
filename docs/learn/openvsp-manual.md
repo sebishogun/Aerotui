@@ -6,6 +6,8 @@ _intro · 5 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="what"></a>
+
 ## What OpenVSP and VSPAERO are
 
 _NASA's parametric aircraft geometry + a fast 3-D aero solver._
@@ -32,6 +34,8 @@ OpenVSP geometry + VSPAERO vortex-lattice aerodynamics.
 
 - NASA, *OpenVSP — Open Vehicle Sketch Pad*, NASA — <https://openvsp.org/>
 - Wikipedia contributors, *Vortex lattice method*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Vortex_lattice_method>
+
+<a id="use"></a>
 
 ## Using it from AeroTUI (VSP tab)
 
@@ -66,6 +70,8 @@ _OpenVSP/VSPAERO + the FEA workshop, from AeroTUI._
 AeroTUI's OpenVSP integration.
 
 - NASA, *OpenVSP — Open Vehicle Sketch Pad*, NASA — <https://openvsp.org/>
+
+<a id="what-vlm-gives"></a>
 
 ## What the vortex-lattice solve actually gives you
 

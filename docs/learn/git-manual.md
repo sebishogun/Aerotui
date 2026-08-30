@@ -6,6 +6,8 @@ _intro · 8 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="what"></a>
+
 ## What Git is and why you want it
 
 _A history of every change — undo anything, try anything, collaborate._
@@ -24,6 +26,8 @@ In plain terms: Git is an unlimited, perfect undo for an entire project — plus
 Git: distributed version control.
 
 - Wikipedia contributors, *Git*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Git>
+
+<a id="three-areas"></a>
 
 ## The three areas (this is the key idea)
 
@@ -59,6 +63,8 @@ _The three local areas + the remote. `add` stages a change, `commit` records it 
 
 - Wikipedia contributors, *Git*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Git>
 
+<a id="workflow"></a>
+
 ## The everyday workflow & what each command does
 
 _init/clone, status, add, commit, pull, push, log — the 90% you'll actually use._
@@ -91,6 +97,8 @@ Everyday Git workflow.
 
 - Wikipedia contributors, *Git*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Git>
 
+<a id="branches"></a>
+
 ## Branches & merging — trying ideas safely
 
 _A branch is a parallel universe for your repo; merge brings it back._
@@ -111,6 +119,8 @@ _Branch → work → merge → delete. The whole collaborative loop._
 > On GitHub this becomes a Pull Request: you push your branch, open a PR, others review the diff, and it's merged. AeroTUI itself is built exactly this way — every change is a branch + PR, gated on tests passing.
 
 - Wikipedia contributors, *Git*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Git>
+
+<a id="diff-hunks"></a>
 
 ## Reading a diff — old vs new, and what a 'hunk' is
 
@@ -141,6 +151,8 @@ A HUNK is one contiguous block of changes within a file — the lines around a s
 Unified diff format & hunks.
 
 - Wikipedia contributors, *Git*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Git>
+
+<a id="aerotui-git"></a>
 
 ## AeroTUI's Git tab
 

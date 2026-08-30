@@ -34,3 +34,38 @@ describe("generated Learn docs are in sync (run `bun run docs:learn` if this fai
 		}
 	});
 });
+
+describe("generated Learn cross-references", () => {
+	test("every cross-reference points to an emitted section anchor", () => {
+		const modules = new Map(COURSE.modules.map((module) => [module.id, module]));
+		const pages = new Map(
+			COURSE.modules.map((module) => [module.id, moduleToMarkdown(module, COURSE, links)]),
+		);
+
+		for (const sourceModule of COURSE.modules) {
+			for (const sourceSection of sourceModule.sections) {
+				for (const block of sourceSection.blocks) {
+					if (block.kind !== "xref") continue;
+
+					for (const item of block.items) {
+						const targetModule = modules.get(item.moduleId);
+						expect(
+							targetModule,
+							`${sourceModule.id}/${sourceSection.id} references missing module ${item.moduleId}`,
+						).toBeDefined();
+						if (!targetModule) continue;
+
+						expect(
+							targetModule.sections.some((section) => section.id === item.sectionId),
+							`${sourceModule.id}/${sourceSection.id} references missing section ${item.moduleId}/${item.sectionId}`,
+						).toBe(true);
+						expect(
+							pages.get(item.moduleId),
+							`${item.moduleId}.md must emit #${item.sectionId}`,
+						).toContain(`<a id="${item.sectionId}"></a>`);
+					}
+				}
+			}
+		}
+	});
+});

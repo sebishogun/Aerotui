@@ -6,6 +6,8 @@ _core · 38 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="continuum"></a>
+
 ## Air as a fluid: the continuum hypothesis
 
 _Why we model air as smooth fields instead of ~10²⁵ colliding molecules._
@@ -61,6 +63,8 @@ Continuum hypothesis and the field description of a fluid.
 
 - Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
+
+<a id="del-operator"></a>
 
 ## The math you need: the del operator ∇
 
@@ -192,6 +196,8 @@ Vector calculus of fluid fields: gradient, divergence, curl, Laplacian; the dive
 - Auroux, D. (MIT), *18.02 Multivariable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-02-multivariable-calculus-fall-2007/>
 - Wikipedia contributors, *Dot product & Cross product*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Dot_product>
 
+<a id="conservation"></a>
+
 ## Conservation laws → the Navier–Stokes equations
 
 _Mass, momentum and energy bookkeeping gives continuity + Navier–Stokes._
@@ -294,6 +300,8 @@ Derivation of continuity and the Navier–Stokes momentum equation.
 - Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
 - Drela, M., *Flight Vehicle Aerodynamics*, MIT Press, 2014
 
+<a id="stress-viscosity"></a>
+
 ## Stress, strain-rate & viscosity — where μ∇²u comes from
 
 _The Cauchy stress tensor, the Newtonian law, and viscosity as the diffusion of momentum._
@@ -388,6 +396,8 @@ Cauchy stress, the Newtonian constitutive relation, and viscosity as momentum di
 - Schlichting, H. & Gersten, K., *Boundary-Layer Theory*, Springer, 2017 (9th ed.)
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 
+<a id="energy-equation"></a>
+
 ## Conservation of energy — the third ledger
 
 _The first law for a fluid parcel: internal + kinetic energy, pressure & viscous work, heat conduction — and when you can ignore it._
@@ -450,6 +460,8 @@ Conservation of energy for a fluid, Fourier conduction, dissipation, and thermod
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 - Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007 (2nd ed.)
 - Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
+
+<a id="boundary-conditions"></a>
 
 ## Boundary conditions — no PDE means anything without them
 
@@ -515,6 +527,8 @@ No-slip, no-penetration, far-field and the Kutta condition.
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
 - Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
+
+<a id="reynolds"></a>
 
 ## The Reynolds number: the one number that rules them all
 
@@ -603,6 +617,8 @@ Reynolds number, dynamic similarity, and flow regimes.
 
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 - Schlichting, H. & Gersten, K., *Boundary-Layer Theory*, Springer, 2017 (9th ed.)
+
+<a id="why-hard"></a>
 
 ## Why we can't just solve it — the ladder of approximations
 

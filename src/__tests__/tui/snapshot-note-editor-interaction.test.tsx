@@ -45,6 +45,7 @@ import {
 } from "../../tui/stores/appStore";
 import {
 	type DesignSnapshot,
+	deleteSnapshot,
 	saveSnapshot,
 } from "../../tui/design-snapshots";
 import { generateNACA4 } from "../../core/airfoil";
@@ -77,11 +78,11 @@ afterEach(async () => {
 });
 
 /** Seed a real git-versioned snapshot with a distinct name + note. */
-function seedSnapshot(
+async function seedSnapshot(
 	designation: string,
 	opts: { note?: string; now: number; parentId?: string } = { now: 0 },
-): DesignSnapshot {
-	return saveSnapshot(generateNACA4(designation), {
+): Promise<DesignSnapshot> {
+	const outcome = await saveSnapshot(generateNACA4(designation), {
 		note: opts.note,
 		now: opts.now,
 		parentId: opts.parentId,
@@ -95,6 +96,8 @@ function seedSnapshot(
 			source: "analytical",
 		},
 	});
+	if (!outcome.ok) throw new Error(`seed save failed: ${outcome.reason}`);
+	return outcome.snapshot!;
 }
 
 /** The sidecar of a seeded snapshot as persisted on disk. */
@@ -139,10 +142,17 @@ async function mount(kind: "gallery" | "compare", onExit: () => void = () => {})
 	await settle();
 }
 
-/** Flush the renderer and let focus timers + sync git calls land. */
+/** Flush the renderer and let focus timers + async fs land. */
 async function settle(): Promise<void> {
 	await setup?.flush();
 	await new Promise((resolve) => setTimeout(resolve, 10));
+	await setup?.flush();
+}
+
+/** settle + enough time for the snapshot write queue's git commits to land. */
+async function gitSettle(): Promise<void> {
+	await settle();
+	await new Promise((resolve) => setTimeout(resolve, 300));
 	await setup?.flush();
 }
 
@@ -169,7 +179,7 @@ async function openGalleryEditor(): Promise<void> {
 describe("SnapshotGallery note editing", () => {
 	test("n opens the shared editor from DETAIL only, bound to the global vim flag", async () => {
 		setEditorVimMode(true);
-		const snap = seedSnapshot("2412", { now: 1000 });
+		const snap = await seedSnapshot("2412", { now: 1000 });
 		await mount("gallery");
 		openDesignSnapshots();
 		await settle();
@@ -213,7 +223,7 @@ describe("SnapshotGallery note editing", () => {
 
 	test("a multiline note saves via :wq and the gallery shows it immediately", async () => {
 		setEditorVimMode(true);
-		const snap = seedSnapshot("2412", { now: 2000 });
+		const snap = await seedSnapshot("2412", { now: 2000 });
 		await mount("gallery");
 		openDesignSnapshots();
 		await settle();
@@ -230,7 +240,7 @@ describe("SnapshotGallery note editing", () => {
 		press("w");
 		press("q");
 		press("\r");
-		await settle();
+		await gitSettle();
 
 		// Persisted + committed.
 		expect(await diskMeta(snap.id)).toMatchObject({
@@ -264,7 +274,7 @@ describe("SnapshotGallery note editing", () => {
 
 	test("a dirty :q refuses and stays open; :q! discards without saving", async () => {
 		setEditorVimMode(true);
-		const snap = seedSnapshot("2412", { note: "keep me", now: 3000 });
+		const snap = await seedSnapshot("2412", { note: "keep me", now: 3000 });
 		await mount("gallery");
 		await openGalleryEditor();
 		type(" extra");
@@ -288,7 +298,7 @@ describe("SnapshotGallery note editing", () => {
 
 	test("text object editing (ci() works through the real editor", async () => {
 		setEditorVimMode(true);
-		const snap = seedSnapshot("2412", { now: 4000 });
+		const snap = await seedSnapshot("2412", { now: 4000 });
 		await mount("gallery");
 		await openGalleryEditor();
 		type("f(a + b)");
@@ -304,7 +314,7 @@ describe("SnapshotGallery note editing", () => {
 		expect(setup?.captureCharFrame()).toContain("f()");
 		type("x");
 		press("\x13"); // Ctrl+S
-		await settle();
+		await gitSettle();
 
 		expect(await diskMeta(snap.id)).toMatchObject({ note: "f(x)" });
 		expect(state.statusMessage).toContain("Snapshot note saved");
@@ -312,7 +322,7 @@ describe("SnapshotGallery note editing", () => {
 
 	test("an empty note clears on save with the Snapshot note cleared status", async () => {
 		setEditorVimMode(true);
-		const snap = seedSnapshot("2412", { note: "to clear", now: 5000 });
+		const snap = await seedSnapshot("2412", { note: "to clear", now: 5000 });
 		await mount("gallery");
 		await openGalleryEditor();
 		expect(setup?.captureCharFrame()).toContain("to clear");
@@ -320,7 +330,7 @@ describe("SnapshotGallery note editing", () => {
 		press("\x01"); // Ctrl+A: cursor to the start
 		press("\x0b"); // Ctrl+K: delete to the end
 		press("\x13"); // Ctrl+S: save the (empty) note -> clear
-		await settle();
+		await gitSettle();
 
 		expect(await diskMeta(snap.id)).toMatchObject({ note: "" });
 		expect(state.statusMessage).toContain("Snapshot note cleared");
@@ -336,7 +346,7 @@ describe("SnapshotGallery note editing", () => {
 
 	test("closing the editor restores inputMode; overlay close never implicitly saves", async () => {
 		setEditorVimMode(true);
-		const snap = seedSnapshot("2412", { now: 6000 });
+		const snap = await seedSnapshot("2412", { now: 6000 });
 		await mount("gallery");
 		await openGalleryEditor();
 		expect(state.inputMode).toBe(true);
@@ -365,12 +375,12 @@ describe("SnapshotGallery note editing", () => {
 
 	test("a corrupt sidecar fails the save loudly and :wq does not close", async () => {
 		setEditorVimMode(true);
-		const snap = seedSnapshot("2412", { now: 7000 });
+		const snap = await seedSnapshot("2412", { now: 7000 });
 		await mount("gallery");
 		await openGalleryEditor();
 		type("draft");
 		press("\x13"); // Ctrl+S — succeeds first (baseline advances)
-		await settle();
+		await gitSettle();
 		type(" more");
 		// Corrupt the sidecar on disk while the editor is open.
 		await writeFile(join(snapDir, `${snap.id}.json`), "{corrupt", "utf8");
@@ -409,7 +419,7 @@ describe("SnapshotGallery note editing", () => {
 	test("Ctrl+C while editing passes through the shared registry (no exit)", async () => {
 		setEditorVimMode(true);
 		let exits = 0;
-		seedSnapshot("2412", { now: 8000 });
+		await seedSnapshot("2412", { now: 8000 });
 		await mount("gallery", () => exits++);
 		await openGalleryEditor();
 		type("abc");
@@ -424,7 +434,7 @@ describe("SnapshotGallery note editing", () => {
 
 	test("the clickable note affordance in DETAIL opens the editor", async () => {
 		setEditorVimMode(true);
-		seedSnapshot("2412", { note: "click me", now: 9000 });
+		await seedSnapshot("2412", { note: "click me", now: 9000 });
 		await mount("gallery");
 		openDesignSnapshots();
 		await settle();
@@ -447,9 +457,9 @@ describe("SnapshotGallery note editing", () => {
 describe("DesignCompare note editing", () => {
 	test("n edits the ACTIVE marker — B by default, A after Tab; the title shows the target", async () => {
 		setEditorVimMode(true);
-		seedSnapshot("0012", { now: 1000 }); // newest -> B
-		seedSnapshot("2412", { now: 900 }); // -> A
-		seedSnapshot("4412", { now: 800 }); // unmarked
+		await seedSnapshot("0012", { now: 1000 }); // newest -> B
+		await seedSnapshot("2412", { now: 900 }); // -> A
+		await seedSnapshot("4412", { now: 800 }); // unmarked
 		await mount("compare");
 		openDesignCompare();
 		await settle();
@@ -486,8 +496,8 @@ describe("DesignCompare note editing", () => {
 
 	test("a saved note reloads Compare immediately without changing order or indices", async () => {
 		setEditorVimMode(true);
-		seedSnapshot("0012", { note: "b old", now: 1000 }); // newest -> B
-		seedSnapshot("2412", { note: "a old", now: 900 }); // -> A
+		await seedSnapshot("0012", { note: "b old", now: 1000 }); // newest -> B
+		await seedSnapshot("2412", { note: "a old", now: 900 }); // -> A
 		await mount("compare");
 		openDesignCompare();
 		await settle();
@@ -500,7 +510,7 @@ describe("DesignCompare note editing", () => {
 		press("w");
 		press("q");
 		press("\r");
-		await settle();
+		await gitSettle();
 
 		const frame = setup!.captureCharFrame();
 		// Headers show the fresh note, one-line, in the same A-then-B order.
@@ -519,8 +529,8 @@ describe("DesignCompare note editing", () => {
 
 	test("parent keys are blocked while the editor is open", async () => {
 		setEditorVimMode(true);
-		seedSnapshot("0012", { now: 1000 });
-		seedSnapshot("2412", { now: 900 });
+		await seedSnapshot("0012", { now: 1000 });
+		await seedSnapshot("2412", { now: 900 });
 		await mount("compare");
 		openDesignCompare();
 		await settle();
@@ -547,5 +557,134 @@ describe("DesignCompare note editing", () => {
 		const frame = setup!.captureCharFrame();
 		expect(frame).toContain("A · NACA 2412");
 		expect(frame).toContain("B · NACA 0012");
+	});
+});
+
+describe("DesignCompare selection persistence", () => {
+	/** Three seeds: 0012 newest, 2412, 4412 oldest. */
+	async function seedTimeline(): Promise<void> {
+		await seedSnapshot("0012", { now: 1000 });
+		await seedSnapshot("2412", { now: 900 });
+		await seedSnapshot("4412", { now: 800 });
+	}
+
+	/** Open the note editor on the ACTIVE marker and save `note` via :wq. */
+	async function saveNoteOnActive(note: string): Promise<void> {
+		press("n");
+		await settle();
+		type(note);
+		press("\x1b");
+		press(":");
+		press("w");
+		press("q");
+		press("\r");
+		await gitSettle();
+	}
+
+	test("moved A/B survive a note save on A — no selection reset on reload", async () => {
+		setEditorVimMode(true);
+		await seedTimeline();
+		await mount("compare");
+		openDesignCompare();
+		await settle();
+
+		// B (active) 0012 → 2412 → 4412; A stays on 2412.
+		press("h");
+		press("h");
+		await settle();
+		press("\t"); // active → A
+		await settle();
+		expect(setup?.captureCharFrame()).toContain("B · NACA 4412");
+		expect(setup?.captureCharFrame()).toContain("A · NACA 2412");
+
+		// Saving a note on A re-lists the store — the moved markers must survive.
+		await saveNoteOnActive("a note");
+		const frame = setup!.captureCharFrame();
+		expect(frame).toContain("B · NACA 4412");
+		expect(frame).toContain("A · NACA 2412");
+	});
+
+	test("moved markers survive a note save on B (the default active marker)", async () => {
+		setEditorVimMode(true);
+		await seedTimeline();
+		await mount("compare");
+		openDesignCompare();
+		await settle();
+
+		press("h");
+		press("h");
+		await settle(); // B → 4412
+		await saveNoteOnActive("b note");
+		const frame = setup!.captureCharFrame();
+		expect(frame).toContain("B · NACA 4412");
+		expect(frame).toContain("A · NACA 2412");
+	});
+
+	test("a seeded selection applies once and survives a note reload", async () => {
+		setEditorVimMode(true);
+		const parent = await seedSnapshot("0012", { now: 1000 });
+		const seed = await seedSnapshot("2412", { now: 900, parentId: parent.id });
+		await seedSnapshot("4412", { now: 800 });
+		await mount("compare");
+
+		// "c" from the gallery: B = the seeded snapshot, A = its parent.
+		openDesignCompare(seed.id);
+		await settle();
+		expect(setup?.captureCharFrame()).toContain("B · NACA 2412");
+		expect(setup?.captureCharFrame()).toContain("A · NACA 0012");
+
+		// A note save re-lists — the seeded selection survives and is NOT
+		// re-resolved from defaults.
+		await saveNoteOnActive("seed note");
+		const frame = setup!.captureCharFrame();
+		expect(frame).toContain("B · NACA 2412");
+		expect(frame).toContain("A · NACA 0012");
+	});
+
+	test("deleting the B snapshot falls back deterministically and keeps A/B distinct", async () => {
+		setEditorVimMode(true);
+		const bSnap = await seedSnapshot("0012", { now: 1000 });
+		await seedSnapshot("2412", { now: 900 });
+		await seedSnapshot("4412", { now: 800 });
+		await mount("compare");
+		openDesignCompare();
+		await settle();
+		expect(setup?.captureCharFrame()).toContain("B · NACA 0012");
+		expect(setup?.captureCharFrame()).toContain("A · NACA 2412");
+
+		// Delete B from the store; a note save on A triggers the re-list.
+		expect(await deleteSnapshot(bSnap.id)).toBe(true);
+		press("\t"); // active → A
+		await settle();
+		await saveNoteOnActive("x");
+
+		const frame = setup!.captureCharFrame();
+		// B fell back to the NEW newest (2412); A cannot stay on B, so it takes
+		// the older neighbour (4412) — distinct and deterministic.
+		expect(frame).toContain("B · NACA 2412");
+		expect(frame).toContain("A · NACA 4412");
+	});
+
+	test("closing and reopening resets to open defaults when no seed applies", async () => {
+		await seedTimeline();
+		await mount("compare");
+		openDesignCompare();
+		await settle();
+
+		// Move the markers away from the defaults.
+		press("h");
+		press("h");
+		await settle(); // B → 4412
+		press("\t");
+		await settle();
+
+		closeDesignCompare();
+		await settle();
+		openDesignCompare(); // genuine closed→open transition, no seed
+		await settle();
+
+		const frame = setup!.captureCharFrame();
+		expect(frame).toContain("B · NACA 0012");
+		expect(frame).toContain("A · NACA 2412");
 	});
 });

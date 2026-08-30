@@ -122,6 +122,7 @@ export function moduleToMarkdown(module: Module, course: Course, links: Markdown
 
 	const body: string[] = [];
 	for (const sec of module.sections) {
+		body.push(`<a id="${sec.id}"></a>`);
 		body.push(`## ${sec.title}`);
 		if (sec.summary) body.push(`_${sec.summary}_`);
 		for (const block of sec.blocks) body.push(blockToMarkdown(block, course, links));

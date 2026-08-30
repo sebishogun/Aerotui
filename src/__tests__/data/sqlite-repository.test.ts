@@ -24,7 +24,10 @@ import {
 	setSchemaVersion,
 } from "../../data/sqlite/connection";
 import { createSchema, getTableCounts } from "../../data/sqlite/schema";
-import { AirfoilRepository } from "../../data/sqlite/repository";
+import {
+	AirfoilRepository,
+	resetRepositoryForTests,
+} from "../../data/sqlite/repository";
 import type { InsertAirfoilParams } from "../../data/sqlite/types";
 
 function params(id: string, name: string, category = "symmetric"): InsertAirfoilParams {
@@ -50,8 +53,16 @@ function params(id: string, name: string, category = "symmetric"): InsertAirfoil
 const repo = new AirfoilRepository();
 
 beforeAll(() => {
+	// bun test reuses worker processes across files: a previous file may have
+	// opened the SQLite singleton before this module's AEROTUI_DB_DIR override
+	// took effect, binding it to the host store. Drop that ambient connection
+	// first so createSchema() and every insert land in THIS temp store, never
+	// the host — and rebuild the cached getRepository() singleton on the live
+	// connection (see repository.ts:resetRepositoryForTests).
+	closeDatabase();
 	createSchema();
 	setSchemaVersion(CURRENT_SCHEMA_VERSION);
+	resetRepositoryForTests();
 });
 
 afterAll(() => {

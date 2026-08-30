@@ -6,6 +6,8 @@ _advanced · 5 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="what"></a>
+
 ## What OpenFOAM is, and when it's worth the wait
 
 _Open-source C++ finite-volume CFD; reach for it when the cheap tools run out._
@@ -19,6 +21,8 @@ OpenFOAM (Open Field Operation And Manipulation) is a large open-source CFD tool
 OpenFOAM finite-volume CFD.
 
 - Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007 (2nd ed.)
+
+<a id="use"></a>
 
 ## Run it from AeroTUI's CFD tab
 
@@ -59,6 +63,8 @@ _CFD-tab controls. The in-terminal field viewer is ParaView-parity for the commo
 AeroTUI's OpenFOAM CFD integration.
 
 - Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007 (2nd ed.)
+
+<a id="reading-the-fields"></a>
 
 ## Reading the in-terminal field views
 

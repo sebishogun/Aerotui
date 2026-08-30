@@ -213,7 +213,12 @@ export class AnalysisService {
 	}
 
 	/**
-	 * Analyze polar characteristics
+	 * Analyze polar characteristics.
+	 *
+	 * Every derived value comes from FINITE data only: a failed point (NaN
+	 * alpha/CL/CD/CM from a non-converged analysis) must never win a scan or
+	 * leak NaN into the output, and degenerate inputs (all-NaN, duplicate
+	 * alpha, too few points) still produce finite characteristics.
 	 */
 	analyzePolar(polar: Polar): PolarCharacteristics {
 		const points = polar.points;
@@ -222,70 +227,105 @@ export class AnalysisService {
 			throw new Error("Polar has no data points");
 		}
 
-		// Find CL_max
+		// A NaN-alpha point must never set alpha_CLmax/alpha_LDmax/alpha_0, so
+		// every scan runs over finite-alpha points only.
+		const valid = points.filter((p) => Number.isFinite(p.alpha));
+
+		// Find CL_max (finite CL only; NaN CL never wins a comparison, but a
+		// failed point must also not leave the max at -Infinity).
 		let CLmax = Number.NEGATIVE_INFINITY;
 		let alphaCLmax = 0;
-
-		// Find L/D_max
-		let LDmax = Number.NEGATIVE_INFINITY;
-		let CLLDmax = 0;
-		let alphaLDmax = 0;
-
-		// Find CD_min
-		let CDmin = Number.POSITIVE_INFINITY;
-
-		// Find zero-lift angle
-		let alpha0 = 0;
-		let foundZeroLift = false;
-
-		for (let i = 0; i < points.length; i++) {
-			const p = points[i];
-			// Guard CD≤0 (inviscid / zero-lift): unguarded CL/CD is +Infinity there and
-			// would always win LDmax, reporting an infinite best L/D.
-			const LD = p.CD > 1e-9 ? p.CL / p.CD : Number.NEGATIVE_INFINITY;
-
-			if (p.CL > CLmax) {
+		for (const p of valid) {
+			if (Number.isFinite(p.CL) && p.CL > CLmax) {
 				CLmax = p.CL;
 				alphaCLmax = p.alpha;
 			}
+		}
+		if (!Number.isFinite(CLmax)) CLmax = 0;
 
+		// Find L/D_max. Skip degenerate points (CD ≤ 0, NaN CL/CD): unguarded
+		// CL/CD is +Infinity at CD≈0 and would always "win" an infinite best L/D.
+		let LDmax = Number.NEGATIVE_INFINITY;
+		let CLLDmax = 0;
+		let alphaLDmax = 0;
+		for (const p of valid) {
+			if (!(p.CD > 1e-9) || !Number.isFinite(p.CL) || !Number.isFinite(p.CD)) {
+				continue;
+			}
+			const LD = p.CL / p.CD;
 			if (LD > LDmax) {
 				LDmax = LD;
 				CLLDmax = p.CL;
 				alphaLDmax = p.alpha;
 			}
+		}
+		if (!Number.isFinite(LDmax)) LDmax = 0;
 
-			if (p.CD < CDmin) {
+		// Find CD_min (finite CD only; NaN CD must not stick, and no finite CD
+		// must not leave the min at +Infinity).
+		let CDmin = Number.POSITIVE_INFINITY;
+		for (const p of valid) {
+			if (Number.isFinite(p.CD) && p.CD < CDmin) {
 				CDmin = p.CD;
 			}
+		}
+		if (!Number.isFinite(CDmin)) CDmin = 0;
 
-			// Interpolate zero-lift angle
-			if (i > 0 && !foundZeroLift) {
-				const prev = points[i - 1];
-				if ((prev.CL <= 0 && p.CL >= 0) || (prev.CL >= 0 && p.CL <= 0)) {
-					// Linear interpolation
-					const t = -prev.CL / (p.CL - prev.CL);
-					alpha0 = prev.alpha + t * (p.alpha - prev.alpha);
-					foundZeroLift = true;
+		// Zero-lift angle — core/polar semantics over finite points:
+		// 1) the first EXACT finite zero (CL === 0) wins;
+		// 2) otherwise interpolate only a STRICT sign crossing (prev < 0 < cur or
+		//    prev > 0 > cur) — a both-zero segment is covered by the exact-zero
+		//    scan and can never reach the interpolation, so no 0/0 denominator;
+		// 3) NaN CL/alpha points never match either scan.
+		let alpha0 = 0;
+		const zeroCandidates = valid.filter((p) => Number.isFinite(p.CL));
+		const exactZero = zeroCandidates.find((p) => p.CL === 0);
+		if (exactZero) {
+			alpha0 = exactZero.alpha;
+		} else {
+			for (let i = 1; i < zeroCandidates.length; i++) {
+				const prev = zeroCandidates[i - 1];
+				const cur = zeroCandidates[i];
+				if ((prev.CL < 0 && cur.CL > 0) || (prev.CL > 0 && cur.CL < 0)) {
+					const t = -prev.CL / (cur.CL - prev.CL);
+					alpha0 = prev.alpha + t * (cur.alpha - prev.alpha);
+					break;
 				}
 			}
 		}
-		// No valid (CD>0) point → report 0, not -Infinity.
-		if (!Number.isFinite(LDmax)) LDmax = 0;
 
-		// Estimate lift curve slope from linear region
-		const linearPoints = points.filter((p) => p.alpha >= -5 && p.alpha <= 8);
+		// Estimate lift curve slope from the linear region. Only FINITE alpha/CL
+		// points — a single failed point used to make last.CL − first.CL NaN,
+		// poisoning CL_alpha for the whole polar.
+		const linearPoints = points.filter(
+			(p) =>
+				Number.isFinite(p.alpha) &&
+				Number.isFinite(p.CL) &&
+				p.alpha >= -5 &&
+				p.alpha <= 8,
+		);
 		let CLalpha = 0.11; // Default: ~2π/180 per degree
 
 		if (linearPoints.length >= 2) {
 			const first = linearPoints[0];
 			const last = linearPoints[linearPoints.length - 1];
-			CLalpha = (last.CL - first.CL) / (last.alpha - first.alpha);
+			// Distinct alphas required — identical first/last alpha (duplicate
+			// alpha points, a CL-sweep collapse) would divide by zero. Too few
+			// distinct points keep the default.
+			if (last.alpha !== first.alpha) {
+				CLalpha = (last.CL - first.CL) / (last.alpha - first.alpha);
+			}
 		}
 
-		// CM at zero lift
+		// CM at zero lift (finite CM only — a failed point's NaN CM would
+		// otherwise leak into CM_0; no finite match keeps 0).
 		let CM0 = 0;
-		const zeroLiftPoint = points.find((p) => Math.abs(p.alpha - alpha0) < 1);
+		const zeroLiftPoint = points.find(
+			(p) =>
+				Number.isFinite(p.alpha) &&
+				Number.isFinite(p.CM) &&
+				Math.abs(p.alpha - alpha0) < 1,
+		);
 		if (zeroLiftPoint) {
 			CM0 = zeroLiftPoint.CM;
 		}
@@ -325,8 +365,9 @@ export async function analyzeAirfoil(
 	airfoil: Airfoil,
 	alpha: number,
 	Re: number,
+	Mach = 0,
 ): Promise<AeroResult> {
-	return getAnalysisService().analyze(airfoil, alpha, Re);
+	return getAnalysisService().analyze(airfoil, alpha, Re, { Mach });
 }
 
 export async function generateAirfoilPolar(
@@ -335,11 +376,13 @@ export async function generateAirfoilPolar(
 	alphaStart = -5,
 	alphaEnd = 15,
 	alphaStep = 1,
+	Mach = 0,
 ): Promise<Polar> {
 	return getAnalysisService().generatePolar(
 		airfoil,
 		{ start: alphaStart, end: alphaEnd, step: alphaStep },
 		Re,
+		Mach,
 	);
 }
 

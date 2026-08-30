@@ -308,6 +308,7 @@ const initialState: AppState = {
 	/** Module to jump to when the Learn reader opens (`:learn <module>`). */
 	learnInitialModule: null as string | null,
 	settingsOpen: false,
+	settingsEditingOpen: false,
 	exportOpen: false,
 	pparOpen: false,
 	pointEditorOpen: false,
@@ -443,6 +444,12 @@ export function setActiveTab(tab: TabId): void {
 	// chat tab — an open-but-unmounted overlay would block every key).
 	setState("chatSearchOpen", false);
 	setState("chatSearchInitialQuery", "");
+	// Same for the agent-command help overlay: it unmounts with the chat tab, so
+	// leaving with it open left a blocking overlay that froze every base/global
+	// key (the chat-search freeze, once more).
+	setState("chatHelpOpen", false);
+	setState("chatHelpTool", null);
+	setState("settingsEditingOpen", false);
 	// Fire tutorial event for tab navigation
 	handleTutorialEvent({ type: "navigation", tab });
 }
@@ -1019,14 +1026,21 @@ export function setStatusMessage(
 
 export function toggleSettings(): void {
 	setState("settingsOpen", !state.settingsOpen);
+	setState("settingsEditingOpen", false);
 }
 
 export function openSettings(): void {
 	setState("settingsOpen", true);
+	setState("settingsEditingOpen", false);
 }
 
 export function closeSettings(): void {
 	setState("settingsOpen", false);
+	setState("settingsEditingOpen", false);
+}
+
+export function setSettingsEditing(active: boolean): void {
+	setState("settingsEditingOpen", active);
 }
 
 export function toggleExport(): void {
@@ -1118,6 +1132,10 @@ export function setChatSlashMenuDismissed(dismissed: boolean): void {
  * `analysisSettings.panelParams ?? PANEL_PRESETS[panelPreset]`.
  */
 export function setPanelParams(params: PanelParameters | null): void {
+	// A result/polar computed with the previous panel distribution is invalid
+	// once the distribution changes — match every other analysis setting
+	// (setMach/setNcrit/setEngine… always invalidate, even on an equal change).
+	invalidateAnalysisOutputs();
 	setState("analysisSettings", "panelParams", params ?? undefined);
 }
 
@@ -1632,6 +1650,21 @@ export function buildAnalysisConfig(
 		xtrTop: settings.xtrTop,
 		xtrBot: settings.xtrBot,
 	};
+}
+
+/**
+ * Whether the App-level quick-analysis ('a') / polar ('p') key handlers should
+ * fire for a key press. Batch mode hands those keys to the airfoil browser
+ * ('a' selects all, Shift+P runs the batch polar) — every global listener runs
+ * for the same key, so without this gate the App's single-airfoil actions fired
+ * ALONGSIDE the browser's own handlers on the same press.
+ */
+export function shouldRunAirfoilActionKey(
+	tab: TabId,
+	batchMode: boolean,
+	hasSelectedAirfoil: boolean,
+): boolean {
+	return !batchMode && (tab === "airfoils" || tab === "analysis") && hasSelectedAirfoil;
 }
 
 export async function runQuickAnalysis(alpha = 5): Promise<void> {
@@ -3039,12 +3072,12 @@ export function addChatMessage(message: { role: "user" | "assistant" | "system";
  * in progress (the final assistant push lands with chatStreaming still true —
  * the next push after the stream re-windows everything).
  *
- * When something is already compressed, the incoming list is treated as
- * window-relative (the ChatTab updater sees only the window; a streaming
- * bypass may have grown it past CHAT_WINDOW_SIZE): the overflow is pushed
- * incrementally onto the existing map so no previously compressed message is
- * ever dropped. A reset (resetChatScrollback) precedes every full-list load,
- * so an empty map means the incoming list IS the full history.
+ * Push cost: when compressed history already exists, an ordinary push moves
+ * AT MOST the newly evicted visible entries into compressed storage — the map
+ * is never spread, scanned, or replaced (O(overflow), not O(total history)).
+ * A full re-window (recompressing the whole list) happens only on a full-list
+ * load — the caller resets the scrollback (resetChatScrollback) first, so an
+ * empty map means the incoming list IS the full history.
  */
 export function setChatMessages(messages: ChatMessage[]): void {
 	if (messages.length === 0) {
@@ -3064,16 +3097,27 @@ export function setChatMessages(messages: ChatMessage[]): void {
 	const stamped = messages.map(
 		(m): ChatMessage & { id: string } => ({ ...m, id: m.id ?? messageKey(m) }),
 	);
-	const hasOlder = Object.keys(state.chatCompressedOld).length > 0;
 	const overflow = stamped.length - CHAT_WINDOW_SIZE;
-	if (hasOlder && overflow > 0) {
-		const nextCompressed: Record<string, string> = { ...state.chatCompressedOld };
+	// Incremental path: compressed history already exists — merge ONLY the newly
+	// evicted entries that are NOT already in the map (overlap/duplicate pushes
+	// must neither inflate the count nor re-touch an existing summary).
+	// Membership probes are O(1) — no key enumeration or spread of the existing
+	// map, so the push stays O(overflow). chatOldestVisible is the authoritative
+	// compressed count, kept in sync by every mutation.
+	if (state.chatOldestVisible > 0 && overflow > 0) {
+		const evicted: Record<string, string> = {};
+		let newCount = 0;
 		for (let i = 0; i < overflow; i++) {
-			nextCompressed[stamped[i]!.id] = messagePayload(stamped[i]!);
+			const id = stamped[i]!.id;
+			if (id in state.chatCompressedOld) continue;
+			evicted[id] = messagePayload(stamped[i]!);
+			newCount++;
+		}
+		if (newCount > 0) {
+			setState("chatCompressedOld", evicted);
+			setState("chatOldestVisible", () => state.chatOldestVisible + newCount);
 		}
 		setState("chatMessages", () => stamped.slice(overflow));
-		replaceCompressedMap(nextCompressed);
-		setState("chatOldestVisible", () => Object.keys(nextCompressed).length);
 		return;
 	}
 	const { visible, compressed } = compressWindow(stamped, CHAT_WINDOW_SIZE);
@@ -3088,8 +3132,8 @@ export function setChatMessages(messages: ChatMessage[]): void {
  * loaded (0 when nothing is compressed).
  */
 export function inflateOlderChatBatch(batchSize: number = CHAT_INFLATE_BATCH): number {
+	if (state.chatOldestVisible === 0) return 0;
 	const compressed = state.chatCompressedOld;
-	if (Object.keys(compressed).length === 0) return 0;
 	const { loaded, remaining } = popOlderBatch<ChatMessage & { id: string }>(
 		compressed,
 		batchSize,

@@ -12,7 +12,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { TextAttributes } from "@opentui/core";
 import { useRenderer } from "@opentui/solid";
-import { For, Show, createSignal, onMount } from "solid-js";
+import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
 import { type DiffLine, colorizeDiff, getGitDiff } from "../../core/git-diff";
 import { setError, setGitDiffOpen, setStatusMessage, state } from "../stores/appStore";
 import { isTutorialActive } from "../../tutorials/store";
@@ -587,6 +587,11 @@ export function GitTab() {
 	});
 	const [hunkInstalled, setHunkInstalled] = createSignal(false);
 	const [diff, setDiff] = createSignal<DiffLine[] | null>(null);
+	// Cancellation for the in-flight native diff: aborted when the view closes,
+	// a newer request supersedes it, or the tab unmounts — the async diff work
+	// never outlives the view that asked for it.
+	let diffRequestAbort: AbortController | null = null;
+	onCleanup(() => diffRequestAbort?.abort());
 
 	// Get workspace path - default to current directory
 	const workspacePath = process.cwd();
@@ -628,12 +633,14 @@ export function GitTab() {
 		// When the native diff is open, the keys drive its scroller — so a long
 		// diff is actually readable (before this, `d` showed only the first
 		// screenful and j/k/arrows did nothing, which read as "diff is broken").
-		if (diff()) {
+		if (diff() || state.gitDiffOpen) {
 			const PAGE = 15;
 			switch (key.name) {
 				case "escape":
 				case "d":
 				case "q": // q must CLOSE the diff — not quit the whole app
+					diffRequestAbort?.abort();
+					diffRequestAbort = null;
 					setDiff(null);
 					setGitDiffOpen(false);
 					setStatusMessage("Closed diff");
@@ -658,8 +665,14 @@ export function GitTab() {
 					scrollDiffTo(key.shift ? Number.POSITIVE_INFINITY : 0);
 					return;
 				case "r": {
-					const out = getGitDiff(workspacePath);
-					setDiff(colorizeDiff(out || "# Working tree clean — nothing to diff"));
+					diffRequestAbort?.abort();
+					const controller = new AbortController();
+					diffRequestAbort = controller;
+					void (async () => {
+						const out = await getGitDiff(workspacePath, { signal: controller.signal });
+						if (controller.signal.aborted) return; // superseded by a newer request
+						setDiff(colorizeDiff(out || "# Working tree clean — nothing to diff"));
+					})();
 					return;
 				}
 				default:
@@ -703,10 +716,17 @@ export function GitTab() {
 				// open the view so `d` visibly responds even on a clean tree (else it
 				// looks like nothing happened).
 				if (status().isRepo) {
-					const out = getGitDiff(workspacePath);
-					setDiff(colorizeDiff(out || "# Working tree clean — nothing to diff"));
+					diffRequestAbort?.abort();
+					const controller = new AbortController();
+					diffRequestAbort = controller;
 					setGitDiffOpen(true);
-					setStatusMessage(out ? "Diff — Esc to close" : "Working tree clean");
+					setStatusMessage("Diff — loading…");
+					void (async () => {
+						const out = await getGitDiff(workspacePath, { signal: controller.signal });
+						if (controller.signal.aborted) return; // closed or superseded while loading
+						setDiff(colorizeDiff(out || "# Working tree clean — nothing to diff"));
+						setStatusMessage(out ? "Diff — Esc to close" : "Working tree clean");
+					})();
 				} else {
 					setError("Initialize git repository first");
 				}

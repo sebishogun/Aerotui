@@ -22,11 +22,26 @@ os.environ['TF_CPP_MIN_LOG_LEVEL'] = '3'
 import numpy as np
 import neuralfoil as nf
 
-SOCKET_PATH = '/tmp/aerotui-neuralfoil.sock'
-BUFFER_SIZE = 65536
+# Socket ownership / protocol / concurrency helpers (pure stdlib, testable
+# without neuralfoil).
+from neuralfoil_socket_utils import (
+    SocketServer,
+    bound_socket_inode,
+    call_model,
+    default_socket_path,
+    prepare_server_socket,
+    sanitize,
+    unlink_if_owned,
+)
+
+SOCKET_PATH = default_socket_path()
 
 def convert_result(result: dict) -> dict:
-    """Convert numpy types to JSON-serializable types"""
+    """Convert numpy types to JSON-serializable types; non-finite -> None.
+
+    json.dumps would emit NaN/Infinity barewords (invalid strict JSON), which
+    breaks the TS client's JSON.parse and loses whole vectorized requests.
+    """
     converted = {}
     for k, v in result.items():
         if isinstance(v, np.ndarray):
@@ -40,7 +55,19 @@ def convert_result(result: dict) -> dict:
             converted[k] = [float(x) if isinstance(x, (np.floating, np.integer)) else x for x in v]
         else:
             converted[k] = v
-    return converted
+    return {k: sanitize(v) for k, v in converted.items()}
+
+def call_neuralfoil(request: dict):
+    """Call nf.get_aero_from_kulfan_parameters with graceful Mach handling.
+
+    Mach 0 / absent is stripped before the call (never passed, never warned).
+    A nonzero Mach that the installed neuralfoil (0.3.x) rejects is retried
+    without it and surfaces a single truthful degradation note.
+    Returns (result, note_or_None).
+    """
+    return call_model(
+        lambda r: nf.get_aero_from_kulfan_parameters(**r), request
+    )
 
 def handle_request(request: dict) -> dict:
     """Process a NeuralFoil analysis request"""
@@ -51,72 +78,46 @@ def handle_request(request: dict) -> dict:
             request['alpha'] = np.array(request['alpha'], dtype=float)
         if isinstance(request.get('Re'), list):
             request['Re'] = np.array(request['Re'], dtype=float)
-        result = nf.get_aero_from_kulfan_parameters(**request)
-        return {'success': True, 'result': convert_result(result)}
+        result, mach_note = call_neuralfoil(request)
+        response = {'success': True, 'result': convert_result(result)}
+        if mach_note:
+            response['note'] = mach_note
+        return response
     except Exception as e:
         return {'success': False, 'error': str(e)}
 
 def run_server(socket_path: str):
     """Run the Unix domain socket server"""
-    
-    # Cleanup old socket
-    if os.path.exists(socket_path):
-        os.unlink(socket_path)
-    
-    # Create server socket
-    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    server.bind(socket_path)
-    server.listen(5)
-    
-    # Set permissions so any user can connect
-    os.chmod(socket_path, 0o777)
-    
+
+    # Refuse to steal a live server's socket; unlink only a stale leftover;
+    # private 0o700 permissions (per-user path). Exits cleanly on refusal so a
+    # second instance doesn't hijack the first's clients.
+    try:
+        server = prepare_server_socket(socket_path)
+    except OSError as e:
+        print(f"NeuralFoil server error: {e}", file=sys.stderr)
+        sys.exit(1)
+    bound_ino = bound_socket_inode(socket_path)
+
     print(f"NeuralFoil server listening on {socket_path}", file=sys.stderr)
     print("READY", flush=True)  # Signal to parent process
-    
+
+    # Concurrent connections: one bounded thread per client, model calls
+    # serialized (NeuralFoil is not thread-safe), so a long-lived client from
+    # one AeroTUI instance never starves another instance's requests.
+    srv = SocketServer(server, handle_request)
+
     def cleanup(signum=None, frame=None):
-        server.close()
-        if os.path.exists(socket_path):
-            os.unlink(socket_path)
+        # Remove the path ONLY if it is still OUR socket — never a successor's.
+        unlink_if_owned(socket_path, bound_ino)
+        srv.shutdown()  # bounded: stop accepting, close conns, join ≤2s
         sys.exit(0)
-    
+
     signal.signal(signal.SIGINT, cleanup)
     signal.signal(signal.SIGTERM, cleanup)
-    
+
     try:
-        while True:
-            conn, _ = server.accept()
-            conn.setblocking(True)
-            
-            try:
-                buffer = b''
-                while True:
-                    chunk = conn.recv(BUFFER_SIZE)
-                    if not chunk:
-                        break
-                    
-                    buffer += chunk
-                    
-                    # Process complete JSON messages (newline-delimited)
-                    while b'\n' in buffer:
-                        line, buffer = buffer.split(b'\n', 1)
-                        if not line.strip():
-                            continue
-                        
-                        try:
-                            request = json.loads(line.decode('utf-8'))
-                            response = handle_request(request)
-                            conn.sendall((json.dumps(response) + '\n').encode('utf-8'))
-                        except json.JSONDecodeError as e:
-                            error_response = {'success': False, 'error': f'Invalid JSON: {e}'}
-                            conn.sendall((json.dumps(error_response) + '\n').encode('utf-8'))
-                            
-            except (BrokenPipeError, ConnectionResetError):
-                pass
-            finally:
-                conn.close()
-                
+        srv.serve_forever()
     finally:
         cleanup()
 
@@ -124,5 +125,5 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='NeuralFoil Unix Socket Server')
     parser.add_argument('--socket', '-s', default=SOCKET_PATH, help='Socket path')
     args = parser.parse_args()
-    
+
     run_server(args.socket)

@@ -592,97 +592,151 @@ export function applyModification(
 		throw new Error("Airfoil has no coordinates");
 	}
 
+	// Every numeric parameter crossing this shipped boundary must be finite —
+	// NaN/±Infinity would otherwise flow into cos/sin/sqrt/interpolation and
+	// produce NaN or degenerate coordinates (repanel with Infinity even hangs).
+	const requireFinite = (v: number, label: string): void => {
+		if (!Number.isFinite(v)) {
+			throw new Error(`${label} must be a finite number, got ${v}`);
+		}
+	};
+
 	let newCoords: AirfoilCoordinates;
 	let description = "";
 
 	switch (type) {
-		case "thickness_scale":
-			newCoords = scaleThickness(
-				airfoil.coordinates,
-				params.thicknessFactor ?? 1,
-			);
-			description = `Scale thickness by ${((params.thicknessFactor ?? 1) * 100).toFixed(0)}%`;
+		case "thickness_scale": {
+			const factor = params.thicknessFactor ?? 1;
+			if (!Number.isFinite(factor) || factor <= 0) {
+				throw new Error(
+					`thickness_scale: factor must be positive, got ${factor}`,
+				);
+			}
+			newCoords = scaleThickness(airfoil.coordinates, factor);
+			description = `Scale thickness by ${(factor * 100).toFixed(0)}%`;
 			break;
+		}
 
-		case "camber_scale":
-			newCoords = scaleCamber(airfoil.coordinates, params.camberFactor ?? 1);
-			description = `Scale camber by ${((params.camberFactor ?? 1) * 100).toFixed(0)}%`;
+		case "camber_scale": {
+			const factor = params.camberFactor ?? 1;
+			requireFinite(factor, "camber_scale: camber factor");
+			newCoords = scaleCamber(airfoil.coordinates, factor);
+			description = `Scale camber by ${(factor * 100).toFixed(0)}%`;
 			break;
+		}
 
-		case "thickness_set":
-			newCoords = setThickness(
-				airfoil.coordinates,
-				params.targetThickness ?? 0.12,
-			);
-			description = `Set thickness to ${((params.targetThickness ?? 0.12) * 100).toFixed(1)}%`;
+		case "thickness_set": {
+			const target = params.targetThickness ?? 0.12;
+			if (!Number.isFinite(target) || target <= 0) {
+				throw new Error(
+					`thickness_set: target thickness must be positive, got ${target}`,
+				);
+			}
+			newCoords = setThickness(airfoil.coordinates, target);
+			description = `Set thickness to ${(target * 100).toFixed(1)}%`;
 			break;
+		}
 
-		case "camber_set":
-			newCoords = setCamber(airfoil.coordinates, params.targetCamber ?? 0.02);
-			description = `Set camber to ${((params.targetCamber ?? 0.02) * 100).toFixed(1)}%`;
+		case "camber_set": {
+			const target = params.targetCamber ?? 0.02;
+			requireFinite(target, "camber_set: target camber");
+			newCoords = setCamber(airfoil.coordinates, target);
+			description = `Set camber to ${(target * 100).toFixed(1)}%`;
 			break;
+		}
 
-		case "flap_deflection":
+		case "flap_deflection": {
+			const hingeX = params.flapHingeX ?? 0.75;
+			if (!Number.isFinite(hingeX) || hingeX < 0 || hingeX > 1) {
+				throw new Error(
+					`flap_deflection: hinge x/c must be within [0,1], got ${hingeX}`,
+				);
+			}
+			const hingeY = params.flapHingeY ?? 0;
+			const deflection = params.flapDeflection ?? 0;
+			requireFinite(hingeY, "flap_deflection: hinge y");
+			requireFinite(deflection, "flap_deflection: deflection");
 			newCoords = deflectFlap(
 				airfoil.coordinates,
-				params.flapHingeX ?? 0.75,
-				params.flapHingeY ?? 0,
-				params.flapDeflection ?? 0,
+				hingeX,
+				hingeY,
+				deflection,
 			);
-			description = `Flap deflection ${params.flapDeflection ?? 0}° at x=${params.flapHingeX ?? 0.75}`;
+			description = `Flap deflection ${deflection}° at x=${hingeX}`;
 			break;
+		}
 
-		case "te_gap":
-			newCoords = setTEGap(
-				airfoil.coordinates,
-				params.teGap ?? 0,
-				params.teBlend ?? 0.8,
-			);
-			description = `Set TE gap to ${((params.teGap ?? 0) * 100).toFixed(2)}%`;
+		case "te_gap": {
+			const teGap = params.teGap ?? 0;
+			const teBlend = params.teBlend ?? 0.8;
+			requireFinite(teGap, "te_gap: gap");
+			requireFinite(teBlend, "te_gap: blend distance");
+			newCoords = setTEGap(airfoil.coordinates, teGap, teBlend);
+			description = `Set TE gap to ${(teGap * 100).toFixed(2)}%`;
 			break;
+		}
 
-		case "le_radius":
+		case "le_radius": {
+			const leRadius = params.leRadius ?? 0.01;
+			if (!Number.isFinite(leRadius) || leRadius <= 0) {
+				throw new Error(
+					`le_radius: target radius must be positive, got ${leRadius}`,
+				);
+			}
+			const leBlend = params.leBlend ?? 0.1;
+			requireFinite(leBlend, "le_radius: blend distance");
 			newCoords = setLERadius(
 				airfoil.coordinates,
-				params.leRadius ?? 0.01,
-				params.leBlend ?? 0.1,
+				leRadius,
+				leBlend,
 			);
-			description = `Set LE radius to ${((params.leRadius ?? 0.01) * 100).toFixed(2)}%`;
+			description = `Set LE radius to ${(leRadius * 100).toFixed(2)}%`;
 			break;
+		}
 
-		case "rotate":
-			newCoords = rotate(airfoil.coordinates, params.rotateAngle ?? 0);
-			description = `Rotate ${params.rotateAngle ?? 0}°`;
+		case "rotate": {
+			const angle = params.rotateAngle ?? 0;
+			requireFinite(angle, "rotate: angle");
+			newCoords = rotate(airfoil.coordinates, angle);
+			description = `Rotate ${angle}°`;
 			break;
+		}
 
 		case "derotate":
 			newCoords = derotate(airfoil.coordinates);
 			description = "Derotate (level chord line)";
 			break;
 
-		case "translate":
-			newCoords = translate(
-				airfoil.coordinates,
-				params.translateX ?? 0,
-				params.translateY ?? 0,
-			);
-			description = `Translate (${params.translateX ?? 0}, ${params.translateY ?? 0})`;
+		case "translate": {
+			const translateX = params.translateX ?? 0;
+			const translateY = params.translateY ?? 0;
+			requireFinite(translateX, "translate: x offset");
+			requireFinite(translateY, "translate: y offset");
+			newCoords = translate(airfoil.coordinates, translateX, translateY);
+			description = `Translate (${translateX}, ${translateY})`;
 			break;
+		}
 
-		case "scale":
-			newCoords = scale(airfoil.coordinates, params.scaleFactor ?? 1);
-			description = `Scale by ${params.scaleFactor ?? 1}`;
+		case "scale": {
+			const scaleFactor = params.scaleFactor ?? 1;
+			requireFinite(scaleFactor, "scale: factor");
+			newCoords = scale(airfoil.coordinates, scaleFactor);
+			description = `Scale by ${scaleFactor}`;
 			break;
+		}
 
 		case "normalize":
 			newCoords = normalize(airfoil.coordinates);
 			description = "Normalize to unit chord";
 			break;
 
-		case "repanel":
-			newCoords = repanel(airfoil.coordinates, params.numPanels ?? 160);
-			description = `Repanel to ${params.numPanels ?? 160} panels`;
+		case "repanel": {
+			const numPanels = params.numPanels ?? 160;
+			requireFinite(numPanels, "repanel: panel count");
+			newCoords = repanel(airfoil.coordinates, numPanels);
+			description = `Repanel to ${numPanels} panels`;
 			break;
+		}
 
 		default:
 			throw new Error(`Unknown modification type: ${type}`);

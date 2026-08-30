@@ -9,10 +9,18 @@ import { getDefaultProvider } from "../ai/providers";
 
 const MAX_NAME_LENGTH = 40;
 
+/** Cap on the naming request: naming is best-effort and must never hold the
+ *  chat hostage — if the provider has not answered within this window, the
+ *  fallback name is used. */
+const CHAT_NAME_TIMEOUT_MS = 15_000;
+
 /**
  * Generate a chat name from the first user message
  */
-export async function generateChatName(firstUserMessage: string): Promise<string> {
+export async function generateChatName(
+	firstUserMessage: string,
+	options: { signal?: AbortSignal; timeoutMs?: number } = {},
+): Promise<string> {
 	const provider = getDefaultProvider();
 
 	// Only ask a provider that can actually answer. A non-functional provider
@@ -24,6 +32,14 @@ export async function generateChatName(firstUserMessage: string): Promise<string
 	}
 
 	try {
+		// NEVER leave an unsignalled request in flight: the naming request is
+		// always bounded by its own timeout signal, combined with any caller
+		// signal (ChatTab passes none; tests inject a short timeout).
+		const { signal: callerSignal, timeoutMs = CHAT_NAME_TIMEOUT_MS } = options;
+		const signal = callerSignal
+			? AbortSignal.any([callerSignal, AbortSignal.timeout(timeoutMs)])
+			: AbortSignal.timeout(timeoutMs);
+
 		const response = await provider.chat(
 			[
 				{
@@ -33,6 +49,7 @@ export async function generateChatName(firstUserMessage: string): Promise<string
 				},
 			],
 			{},
+			{ signal },
 		);
 
 		const name = response

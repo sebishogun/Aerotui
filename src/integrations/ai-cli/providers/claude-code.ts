@@ -21,6 +21,8 @@ import {
 	serializeContextForPrompt,
 	cleanupContextFile,
 } from "../context";
+import { ToolCallExtractor } from "../tool-call-extractor";
+import { runAgentCommand } from "../run-agent";
 
 // =============================================================================
 // Claude Code Provider
@@ -60,57 +62,33 @@ export class ClaudeCodeProvider implements AICliProvider {
 		const { args } = this.buildArgs(options, { streaming: false });
 
 		try {
-			const proc = Bun.spawn(["claude", ...args], {
-				cwd: options.cwd || process.cwd(),
-				stdout: "pipe",
-				stderr: "pipe",
+			// Drains stdout+stderr concurrently from spawn (awaiting exit first
+			// deadlocks once the child outgrows the pipe buffer), bounded by the
+			// same timeout/abort with process-TREE termination, resolving once.
+			const result = await runAgentCommand({
+				command: "claude",
+				args,
+				cwd: options.cwd,
 				env: {
 					...process.env,
 					// Non-interactive mode
 					CI: "true",
 				},
+				timeout: options.timeout,
+				signal: options.signal,
 			});
 
-			const abortProcess = (): void => {
-				proc.kill("SIGTERM");
-			};
-			if (options.signal?.aborted) abortProcess();
-			else options.signal?.addEventListener("abort", abortProcess, { once: true });
-
-			const timeout = options.timeout || 120000;
-			let timeoutId: ReturnType<typeof setTimeout> | undefined;
-			const timeoutPromise = new Promise<never>((_, reject) => {
-				timeoutId = setTimeout(() => {
-					proc.kill();
-					reject(new Error("Command timed out"));
-				}, timeout);
-			});
-
-			const exitPromise = proc.exited.then(async (exitCode) => {
-				const stdout = await new Response(proc.stdout).text();
-				const stderr = await new Response(proc.stderr).text();
-				if (options.signal?.aborted) {
-					return { success: false, error: "Command aborted" } as AICliResponse;
-				}
-
-				if (exitCode !== 0) {
-					return {
-						success: false,
-						error: stderr || `Claude Code exited with code ${exitCode}`,
-					} as AICliResponse;
-				}
-
-				return this.parseResponse(stdout);
-			});
-
-			try {
-				return await Promise.race([exitPromise, timeoutPromise]);
-			} finally {
-				// Clear the timer so a fast reply doesn't leave a 120s timeout alive
-				// (event-loop leak + proc.kill() on an already-exited process).
-				clearTimeout(timeoutId);
-				options.signal?.removeEventListener("abort", abortProcess);
+			if (result.aborted) return { success: false, error: "Command aborted" };
+			if (result.timedOut) return { success: false, error: "Command timed out" };
+			if (!result.success) {
+				const detail = result.error ?? result.stderr.trim();
+				return {
+					success: false,
+					error: detail || `Claude Code exited with code ${result.exitCode ?? "unknown"}`,
+				};
 			}
+
+			return this.parseResponse(result.stdout);
 		} catch (err) {
 			return {
 				success: false,
@@ -155,10 +133,14 @@ export class ClaudeCodeProvider implements AICliProvider {
 			else options.signal?.addEventListener("abort", abortProcess, { once: true });
 
 			let fullResponse = "";
-			let buffer = "";
+			// Incremental extractor: scans only NEW bytes per chunk, preserves
+			// calls split across chunk boundaries, and emits each call exactly
+			// once — the old whole-buffer re-extract was O(n²) and dropped or
+			// duplicated calls. `allToolCalls` carries the run's full set into
+			// onComplete (the extractor only returns each call the first time).
+			const extractor = new ToolCallExtractor();
+			const allToolCalls: AICliToolCall[] = [];
 			let currentStage: AICliStage = "thinking";
-			// Tool calls reported so far this run — dedupes the per-chunk re-extract.
-			const reportedToolCalls = new Set<string>();
 
 			// Stage detection patterns
 			const stagePatterns = {
@@ -183,7 +165,6 @@ export class ClaudeCodeProvider implements AICliProvider {
 			proc.stdout?.on("data", (data: Buffer) => {
 				if (options.signal?.aborted) return;
 				const text = data.toString();
-				buffer += text;
 				fullResponse += text;
 
 				// Detect stage changes
@@ -192,17 +173,11 @@ export class ClaudeCodeProvider implements AICliProvider {
 				// Emit tokens as they come
 				callbacks.onToken?.(text);
 
-				// Check for tool calls in the output — fire each call ONCE. The old
-				// code re-extracted the ENTIRE accumulated buffer on every chunk, so
-				// the same tool call re-surfaced N times as the stream progressed,
-				// repeatedly overwriting the status bar.
-				const toolCalls = this.extractToolCalls(buffer);
-				for (const toolCall of toolCalls) {
-					const key = toolCall.id ?? `${toolCall.name}:${JSON.stringify(toolCall.parameters ?? {})}`;
-					if (!reportedToolCalls.has(key)) {
-						reportedToolCalls.add(key);
-						callbacks.onToolCall?.(toolCall);
-					}
+				// Incremental tool-call extraction — each call fires ONCE, even
+				// when its JSON spans several chunks.
+				for (const toolCall of extractor.push(text)) {
+					allToolCalls.push(toolCall);
+					callbacks.onToolCall?.(toolCall);
 				}
 			});
 
@@ -226,33 +201,57 @@ export class ClaudeCodeProvider implements AICliProvider {
 			});
 
 			const timeout = options.timeout || 120000;
+			// Exactly ONE terminal callback per run: whichever of timeout /
+			// abort / close / error fires first wins; every later event is
+			// silent (the old code let a post-timeout `close` emit a second
+			// onError/onComplete).
+			let finished = false;
+			const emitError = (err: Error): void => {
+				if (finished) return;
+				finished = true;
+				clearTimeout(timeoutId);
+				options.signal?.removeEventListener("abort", abortProcess);
+				callbacks.onError?.(err);
+			};
+			const emitComplete = (result: AICliResponse): void => {
+				if (finished) return;
+				finished = true;
+				clearTimeout(timeoutId);
+				options.signal?.removeEventListener("abort", abortProcess);
+				callbacks.onComplete?.(result);
+			};
+
 			const timeoutId = setTimeout(() => {
+				emitError(new Error("Command timed out"));
 				proc.kill("SIGTERM");
-				callbacks.onError?.(new Error("Command timed out"));
 			}, timeout);
 
 			proc.on("close", (code) => {
+				if (finished) return;
 				clearTimeout(timeoutId);
 				options.signal?.removeEventListener("abort", abortProcess);
 
 				if (options.signal?.aborted) {
 					const reason = options.signal.reason;
-					callbacks.onError?.(reason instanceof Error ? reason : new DOMException("Aborted", "AbortError"));
+					emitError(reason instanceof Error ? reason : new DOMException("Aborted", "AbortError"));
 				} else if (code === 0) {
-					callbacks.onComplete?.({
+					// Flush any final partial data once, then report the full set.
+					for (const toolCall of extractor.flush()) {
+						allToolCalls.push(toolCall);
+						callbacks.onToolCall?.(toolCall);
+					}
+					emitComplete({
 						success: true,
 						content: fullResponse,
-						toolCalls: this.extractToolCalls(fullResponse),
+						toolCalls: allToolCalls,
 					});
 				} else {
-					callbacks.onError?.(new Error(`Claude Code exited with code ${code}`));
+					emitError(new Error(`Claude Code exited with code ${code}`));
 				}
 			});
 
 			proc.on("error", (err) => {
-				clearTimeout(timeoutId);
-				options.signal?.removeEventListener("abort", abortProcess);
-				callbacks.onError?.(err);
+				emitError(err instanceof Error ? err : new Error(String(err)));
 			});
 		} catch (err) {
 			callbacks.onError?.(err instanceof Error ? err : new Error(String(err)));
@@ -352,38 +351,6 @@ export class ClaudeCodeProvider implements AICliProvider {
 				content: output.trim(),
 			};
 		}
-	}
-
-	/**
-	 * Extract tool calls from streaming output
-	 */
-	private extractToolCalls(output: string): AICliToolCall[] {
-		const toolCalls: AICliToolCall[] = [];
-
-		// Look for tool call patterns in Claude Code output
-		// Format may vary but typically includes tool_use blocks
-		const toolUsePattern = /"tool_use":\s*\{[^}]+\}/g;
-		const matches = output.match(toolUsePattern);
-
-		if (matches) {
-			for (const match of matches) {
-				try {
-					// Wrap in braces for valid JSON
-					const parsed = JSON.parse(`{${match}}`);
-					if (parsed.tool_use) {
-						toolCalls.push({
-							id: parsed.tool_use.id || `tool_${Date.now()}`,
-							name: parsed.tool_use.name,
-							parameters: parsed.tool_use.input || parsed.tool_use.parameters || {},
-						});
-					}
-			} catch {
-					/* tool_use JSON fragment malformed — skip this match */
-				}
-			}
-		}
-
-		return toolCalls;
 	}
 }
 

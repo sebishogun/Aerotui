@@ -9,6 +9,7 @@
 
 import type { AirfoilCoordinates } from "../core/types";
 import {
+	computeFiniteYBounds,
 	interpolateAdaptive,
 	interpolateArcLength,
 } from "./airfoil-interpolation";
@@ -168,16 +169,16 @@ function computeYBounds(
 	coords: AirfoilCoordinates,
 	padding = 0.2,
 ): { yMin: number; yMax: number; yRange: number; yCenter: number } {
-	const minY = Math.min(...coords.y);
-	const maxY = Math.max(...coords.y);
-	const absMax = Math.max(Math.abs(minY), Math.abs(maxY));
-	const yPad = absMax * padding;
+	const bounds = computeFiniteYBounds(coords.y);
+	// Zero-thickness coordinates are valid. Keep their projection finite so the
+	// Bresenham loops can reach their endpoints instead of stalling on NaN.
+	const yPad = bounds.extent * padding;
 
 	return {
-		yMin: -absMax - yPad,
-		yMax: absMax + yPad,
-		yRange: (absMax + yPad) * 2,
-		yCenter: (maxY + minY) / 2,
+		yMin: -bounds.extent - yPad,
+		yMax: bounds.extent + yPad,
+		yRange: (bounds.extent + yPad) * 2,
+		yCenter: bounds.center,
 	};
 }
 
@@ -245,7 +246,7 @@ export function renderBraille(
 
 	// Draw chord line (sparse dots)
 	if (showChord) {
-		const chordY = Math.round(dotsH / 2);
+		const chordY = toDot(0, 0).dy;
 		for (let x = 2; x < dotsW - 2; x += 3) {
 			if (chordY >= 0 && chordY < dotsH && !dots[chordY][x]) {
 				dots[chordY][x] = true;
@@ -269,6 +270,14 @@ function drawBresenhamLine(
 ): void {
 	const h = grid.length;
 	const w = grid[0]?.length ?? 0;
+	if (
+		!Number.isFinite(x0) ||
+		!Number.isFinite(y0) ||
+		!Number.isFinite(x1) ||
+		!Number.isFinite(y1)
+	) {
+		return;
+	}
 
 	const dx = Math.abs(x1 - x0);
 	const dy = Math.abs(y1 - y0);
@@ -382,7 +391,7 @@ export function renderHalfBlock(
 
 	// Chord line
 	if (showChord) {
-		const chordY = Math.round(pixelH / 2);
+		const chordY = toPixel(0, 0).py;
 		for (let x = 2; x < width - 2; x += 2) {
 			if (grid[chordY][x] === 0) grid[chordY][x] = -1; // -1 = chord marker
 		}
@@ -405,6 +414,14 @@ function drawPixelLine(
 ): void {
 	const h = grid.length;
 	const w = grid[0]?.length ?? 0;
+	if (
+		!Number.isFinite(x0) ||
+		!Number.isFinite(y0) ||
+		!Number.isFinite(x1) ||
+		!Number.isFinite(y1)
+	) {
+		return;
+	}
 
 	const dx = Math.abs(x1 - x0);
 	const dy = Math.abs(y1 - y0);
@@ -503,12 +520,9 @@ export function renderComparisonBraille(
 		.map(() => Array(dotsW).fill(false));
 
 	// Compute shared bounds
-	const allY = [...original.y, ...modified.y];
-	const minY = Math.min(...allY);
-	const maxY = Math.max(...allY);
-	const absMax = Math.max(Math.abs(minY), Math.abs(maxY));
-	const yRange = absMax * 2.4;
-	const yCenter = (maxY + minY) / 2;
+	const bounds = computeFiniteYBounds(original.y, modified.y);
+	const yRange = bounds.extent * 2.4;
+	const yCenter = bounds.center;
 
 	const toDot = (ax: number, ay: number) => ({
 		dx: projectX(ax, dotsW),
@@ -570,7 +584,7 @@ export function renderComparisonBraille(
 
 	// Chord line on original only
 	if (showChord) {
-		const chordY = Math.round(dotsH / 2);
+		const chordY = toDot(0, 0).dy;
 		for (let x = 2; x < dotsW - 2; x += 4) {
 			if (chordY >= 0 && chordY < dotsH && !origDots[chordY][x]) {
 				origDots[chordY][x] = true;
@@ -620,12 +634,9 @@ export function renderComparisonLayers(
 		.map(() => Array(dotsW).fill(false));
 
 	// Compute shared bounds
-	const allY = [...original.y, ...modified.y];
-	const minY = Math.min(...allY);
-	const maxY = Math.max(...allY);
-	const absMax = Math.max(Math.abs(minY), Math.abs(maxY));
-	const yRange = absMax * 2.4;
-	const yCenter = (maxY + minY) / 2;
+	const bounds = computeFiniteYBounds(original.y, modified.y);
+	const yRange = bounds.extent * 2.4;
+	const yCenter = bounds.center;
 
 	const toDot = (ax: number, ay: number) => ({
 		dx: projectX(ax, dotsW),
@@ -670,7 +681,7 @@ export function renderComparisonLayers(
 
 	// Chord line
 	if (showChord) {
-		const chordY = Math.round(dotsH / 2);
+		const chordY = toDot(0, 0).dy;
 		for (let x = 2; x < dotsW - 2; x += 4) {
 			if (chordY >= 0 && chordY < dotsH) {
 				origDots[chordY][x] = true;
@@ -710,10 +721,9 @@ export function renderPoints(
 		),
 	});
 
-	// Chord line — center on (height-1)/2 (the row the airfoil's y=0 maps to). The
-	// old height/2 rounded UP for odd heights, drawing the chord one row too low.
+	// Chord line
 	if (showChord) {
-		const chordY = Math.round((height - 1) / 2);
+		const chordY = toPixel(0, 0).py;
 		for (let x = 1; x < width - 1; x += 2) {
 			if (grid[chordY][x] === " ") grid[chordY][x] = LINE_DRAW.DOT;
 		}
@@ -779,7 +789,7 @@ export function renderLine(
 
 	// Draw chord line (dotted)
 	if (showChord) {
-		const chordY = Math.round(height / 2);
+		const chordY = toPixel(0, 0).py;
 		for (let x = 1; x < width - 1; x += 2) {
 			if (grid[chordY][x] === " ") grid[chordY][x] = LINE_CHARS.DOT;
 		}
@@ -844,6 +854,14 @@ function drawLineOnGrid(
 ): void {
 	const h = grid.length;
 	const w = grid[0]?.length ?? 0;
+	if (
+		!Number.isFinite(x0) ||
+		!Number.isFinite(y0) ||
+		!Number.isFinite(x1) ||
+		!Number.isFinite(y1)
+	) {
+		return;
+	}
 
 	const dx = Math.abs(x1 - x0);
 	const dy = Math.abs(y1 - y0);

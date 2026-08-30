@@ -103,6 +103,7 @@ import {
 	drawLinePixels,
 	generateNACA,
 	interpolateCoords,
+	isShiftedKey,
 	parseNACAInput,
 	projectX,
 	renderAirfoilASCII,
@@ -123,7 +124,7 @@ function DesignToolsPanel(props: {
 	mode: DesignMode;
 	onAnalyzeInPlace: () => Promise<void> | void;
 	onOpenInAnalysis: () => void;
-	onSaveSnapshot: () => void;
+	onSaveSnapshot: () => Promise<void> | void;
 	selectedSlider: number;
 	setSelectedSlider: (idx: number) => void;
 	values: Map<string, number>;
@@ -197,24 +198,27 @@ function DesignToolsPanel(props: {
 		if (!props.editing && props.mode === "modify") {
 			// Analysis + snapshots work from anywhere in the tab (the old `a`
 			// only responded with the results panel Enter-locked — the "a does
-			// nothing" bug).
-			if (key.name === "a" && !key.shift) {
+			// nothing" bug). The engaged Results panel owns plain `a`; otherwise
+			// both handlers run an analysis and switch tabs from one keypress.
+			const keyA = key.name === "a" || key.name === "A";
+			const keyS = key.name === "s" || key.name === "S";
+			if (keyA && !isShiftedKey(key) && !isPanelEngaged("results")) {
 				void props.onAnalyzeInPlace();
 				return;
 			}
-			if (key.name === "a" && key.shift) {
+			if (keyA && isShiftedKey(key)) {
 				props.onOpenInAnalysis();
 				return;
 			}
-			if (key.name === "s" && key.shift) {
-				props.onSaveSnapshot();
+			if (keyS && isShiftedKey(key)) {
+				void props.onSaveSnapshot();
 				return;
 			}
-			if (key.name === "v" && key.shift) {
+			if ((key.name === "v" || key.name === "V") && isShiftedKey(key)) {
 				openDesignSnapshots();
 				return;
 			}
-			if (key.name === "c" && key.shift) {
+			if ((key.name === "c" || key.name === "C") && isShiftedKey(key)) {
 				// Side-by-side A/B compare of two history states.
 				openDesignCompare();
 				return;
@@ -1373,7 +1377,7 @@ function DesignActionsPanel(props: {
 	pendingChanges: boolean;
 	mode: DesignMode;
 	editing: boolean;
-	onSave: () => void;
+	onSave: () => Promise<void> | void;
 	onAnalyze: () => void;
 	onDiscard: () => void;
 	// Compare mode props
@@ -1394,10 +1398,13 @@ function DesignActionsPanel(props: {
 		// and p (polar). These modify-mode actions would otherwise fire too — `a` yanked
 		// the user to the Analysis tab and `p` did nothing.
 		if (props.mode === "compare") return;
+		// Shift variants belong to the tab-wide shortcuts above. This panel owns
+		// only plain s/a/d, preventing duplicate snapshots and navigation.
+		if (isShiftedKey(key)) return;
 
 		switch (key.name) {
 			case "s":
-				if (props.pendingChanges) props.onSave();
+				if (props.pendingChanges) void props.onSave();
 				break;
 			case "a":
 				// Analyze modified airfoil, or original if no modifications
@@ -2104,16 +2111,25 @@ export function DesignTab() {
 		}
 	};
 
-	const handleSave = () => {
+	const handleSave = async () => {
 		const mod = modifiedAirfoil() || nacaPreview();
 		if (!mod) return;
+		setStatusMessage(`Saving ${mod.name}…`);
 		try {
-			const snapshot = saveDesignVersion(mod, {
+			const outcome = await saveDesignVersion(mod, {
 				result: designAnalysis()?.mod,
 				note: "modified geometry",
 			});
+			if (!outcome.ok) {
+				setStatusMessage(`Save failed: ${outcome.reason ?? "unknown error"}`);
+				return;
+			}
 			selectAirfoil(mod);
-			setStatusMessage(`Saved ${snapshot.name} as ${snapshot.id}`);
+			setStatusMessage(
+				outcome.committed
+					? `Saved ${outcome.snapshot.name} as ${outcome.snapshot.id}`
+					: `Saved ${outcome.snapshot.name} (files written, git commit skipped)`,
+			);
 			handleReset();
 		} catch (error) {
 			setStatusMessage(`Save failed: ${error instanceof Error ? error.message : error}`);
@@ -2151,11 +2167,11 @@ export function DesignTab() {
 			// snapshot (the carousel then flips through the design's history).
 			if (mod && modR) {
 				try {
-					const snap = saveDesignVersion(mod, {
+					const outcome = await saveDesignVersion(mod, {
 						result: modR,
 						note: "auto @ analyze",
 					});
-					void snap;
+					void outcome;
 				} catch {
 					/* snapshot store unavailable — analysis result still shown */
 				}
@@ -2171,17 +2187,30 @@ export function DesignTab() {
 		}
 	};
 
-	const handleSaveSnapshot = () => {
+	const handleSaveSnapshot = async () => {
 		const mod = modifiedAirfoil() || nacaPreview() || originalAirfoil();
 		if (!mod) {
 			setStatusMessage("Nothing to snapshot — select an airfoil first");
 			return;
 		}
-		const snap = saveDesignVersion(mod, {
-			result: designAnalysis()?.mod,
-			note: pendingChanges() ? "modified geometry" : "unmodified",
-		});
-		setStatusMessage(`Snapshot saved: ${snap.name} (V to browse — git-versioned)`);
+		setStatusMessage(`Saving snapshot of ${mod.name}…`);
+		try {
+			const outcome = await saveDesignVersion(mod, {
+				result: designAnalysis()?.mod,
+				note: pendingChanges() ? "modified geometry" : "unmodified",
+			});
+			if (!outcome.ok) {
+				setStatusMessage(`Snapshot failed: ${outcome.reason ?? "unknown error"}`);
+				return;
+			}
+			setStatusMessage(
+				outcome.committed
+					? `Snapshot saved: ${outcome.snapshot.name} (V to browse — git-versioned)`
+					: `Snapshot saved on disk (git commit skipped): ${outcome.snapshot.name}`,
+			);
+		} catch (error) {
+			setStatusMessage(`Snapshot failed: ${error instanceof Error ? error.message : error}`);
+		}
 	};
 
 	// Gallery → Design: consume a restore request (one-shot channel).

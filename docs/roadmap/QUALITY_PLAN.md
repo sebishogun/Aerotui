@@ -193,7 +193,7 @@ Each XFOIL plot command (CPX, PPLO, VPLO H, etc.) clears the graphics window and
 
 **Build command:**
 ```bash
-bun build src/cli/standalone.ts --compile --minify --target=<target>
+bun build src/cli/index.ts --compile --minify --no-compile-autoload-bunfig --target=<target>
 ```
 
 ---

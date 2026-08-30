@@ -381,15 +381,22 @@ export function computePolarCharacteristics(
 	// CD min
 	const CDmin = Math.min(...pts.map((p) => p.CD));
 
-	// Zero-lift alpha (linear interpolation)
+	// Zero-lift alpha: prefer the first exact zero-lift point; interpolate only
+	// genuine sign crossings. Both-zero segments are covered by the exact-zero
+	// scan, so the interpolation denominator can never be 0/0.
 	let alpha0 = 0;
-	for (let i = 1; i < pts.length; i++) {
-		const p0 = pts[i - 1];
-		const p1 = pts[i];
-		if ((p0.CL <= 0 && p1.CL >= 0) || (p0.CL >= 0 && p1.CL <= 0)) {
-			const t = -p0.CL / (p1.CL - p0.CL);
-			alpha0 = p0.alpha + t * (p1.alpha - p0.alpha);
-			break;
+	const exactZero = pts.find((p) => p.CL === 0);
+	if (exactZero) {
+		alpha0 = exactZero.alpha;
+	} else {
+		for (let i = 1; i < pts.length; i++) {
+			const p0 = pts[i - 1];
+			const p1 = pts[i];
+			if ((p0.CL < 0 && p1.CL > 0) || (p0.CL > 0 && p1.CL < 0)) {
+				const t = -p0.CL / (p1.CL - p0.CL);
+				alpha0 = p0.alpha + t * (p1.alpha - p0.alpha);
+				break;
+			}
 		}
 	}
 

@@ -6,6 +6,8 @@ _advanced · 10 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="why-structures"></a>
+
 ## Why structures — will the wing survive the lift?
 
 _Aerodynamics makes the load; FEA tells you whether the structure can carry it._
@@ -41,6 +43,8 @@ _FoS > 1 means the structure stays below yield; aircraft typically want a margin
 - Wikipedia contributors, *von Mises yield criterion*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Von_Mises_yield_criterion>
 - Wikipedia contributors, *Factor of safety*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Factor_of_safety>
 
+<a id="how-aerotui-fea"></a>
+
 ## How AeroTUI runs the solve
 
 _VSP geometry → ribs/spars/skin → mesh → CalculiX static deck → .frd → von Mises field._
@@ -62,6 +66,8 @@ The Structures (FEA) view drives a real pipeline end to end, entirely from the t
 - Dhondt, G. & Wittig, K., *CalculiX — A Three-Dimensional Structural Finite Element Program*, calculix.de — <https://www.calculix.de/>
 - NASA, *OpenVSP — Open Vehicle Sketch Pad*, NASA — <https://openvsp.org/>
 - Wikipedia contributors, *Finite element method*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Finite_element_method>
+
+<a id="structures-view"></a>
 
 ## The Structures (FEA) view
 
@@ -93,6 +99,8 @@ Materials cycle through Aluminium (6061-T6 / 7075-T6), Steel 4130, Titanium Ti-6
 - NASA, *OpenVSP — Open Vehicle Sketch Pad*, NASA — <https://openvsp.org/>
 - Dhondt, G. & Wittig, K., *CalculiX — A Three-Dimensional Structural Finite Element Program*, calculix.de — <https://www.calculix.de/>
 
+<a id="wizard-robustness"></a>
+
 ## The aero-structural wizard & solver robustness
 
 _Size for a flight load (limit-load n·W), and why a bad structure fails loudly._
@@ -117,6 +125,8 @@ A finite-element model only solves if the structure is properly connected and co
 
 - Dhondt, G. & Wittig, K., *CalculiX — A Three-Dimensional Structural Finite Element Program*, calculix.de — <https://www.calculix.de/>
 - Wikipedia contributors, *Finite element method*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Finite_element_method>
+
+<a id="cli-mcp-platform"></a>
 
 ## Headless CLI, MCP & platform notes
 

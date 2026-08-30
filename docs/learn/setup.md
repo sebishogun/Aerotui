@@ -6,6 +6,8 @@ _intro · 8 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="orientation"></a>
+
 ## How to use this course
 
 _Who it's for, the route it takes, the reader keys, and the conventions everything else relies on._
@@ -50,6 +52,8 @@ _The route. Modules build on earlier ones in this order; cross-references (numbe
 > [!TIP]
 > How to study this: (1) attempt every problem on paper before pressing a; (2) re-derive one equation per module by hand — deriving once beats reading twice; (3) whenever a tool gives you a number, verify it against a second source (another engine, a published polar, a hand estimate) before you trust it. That last habit is the professional core of the whole course.
 
+<a id="aerotui"></a>
+
 ## Install AeroTUI (Bun runtime)
 
 _AeroTUI runs on Bun. Install Bun, then the app._
@@ -80,6 +84,8 @@ _macOS / Linux install._
 > [!TIP]
 > Use a modern terminal. On Windows install Windows Terminal (Microsoft Store) version 1.22 or newer — that release added sixel graphics, which AeroTUI's in-terminal plots and diagrams fall back to automatically. The kitty terminal (Linux/macOS) gives the fastest kitty graphics protocol. The classic conhost console shows text only.
 
+<a id="wsl"></a>
+
 ## WSL2 — a real Linux on your Windows machine
 
 _The single biggest upgrade to a Windows dev environment — and where the heavy solvers feel at home._
@@ -102,6 +108,8 @@ _Install WSL2 with Ubuntu in one command._
 
 - [Microsoft — Install WSL](https://learn.microsoft.com/windows/wsl/install)
 - [Microsoft — WSL best practices](https://learn.microsoft.com/windows/wsl/setup/environment)
+
+<a id="light-tools"></a>
 
 ## The light analysis tools — XFOIL, NeuralFoil, Git
 
@@ -138,6 +146,8 @@ winget install Git.Git        # Windows
 # macOS:  brew install git   |   Linux/WSL: sudo apt install git
 ```
 
+<a id="heavy-tools"></a>
+
 ## The heavy tools — OpenFOAM, OpenVSP, CalculiX
 
 _Bigger installs: CFD/FEA via WSL2 or Docker; OpenVSP native._
@@ -162,6 +172,8 @@ OpenVSP (conceptual aircraft geometry + VSPAERO) has a Windows installer at open
 
 > [!WARNING]
 > Rule of thumb on Windows: command-line solvers → WSL2; GUI 3-D tools → native Windows. If a step in a manual fails on native Windows, try it inside WSL2 first.
+
+<a id="verify-setup"></a>
 
 ## Verify your setup
 

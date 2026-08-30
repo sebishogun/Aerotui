@@ -6,6 +6,8 @@ _core · 15 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="why-integrate"></a>
+
 ## Why everything becomes an ODE
 
 _Differential equations describe rates; computers can only take small steps._
@@ -27,6 +29,8 @@ Initial-value problems and numerical integration.
 
 - Hairer, E., Nørsett, S. P. & Wanner, G., *Solving Ordinary Differential Equations I: Nonstiff Problems*, Springer, 1993
 - Drela, M. & Darmofal, D., *16.100 Aerodynamics (lecture notes)*, MIT OpenCourseWare (CC BY-NC-SA 4.0), 2005 — <https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/>
+
+<a id="euler"></a>
 
 ## The naive step: Euler's method (and why it's not enough)
 
@@ -53,6 +57,8 @@ It works, but the slope changes across the step and Euler ignores that, so every
 Forward Euler, order of accuracy, and numerical stability.
 
 - Hairer, E., Nørsett, S. P. & Wanner, G., *Solving Ordinary Differential Equations I: Nonstiff Problems*, Springer, 1993
+
+<a id="rk4"></a>
 
 ## Runge–Kutta: sample the slope, then average
 
@@ -139,6 +145,8 @@ Runge–Kutta methods and RK4's fourth-order accuracy.
 - Wikipedia contributors, *Runge–Kutta methods*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Runge%E2%80%93Kutta_methods>
 - Hairer, E., Nørsett, S. P. & Wanner, G., *Solving Ordinary Differential Equations I: Nonstiff Problems*, Springer, 1993
 
+<a id="root-finding"></a>
+
 ## Root-finding: solving f(x) = 0
 
 _Newton and the secant method — how AeroTUI finds Mcrit and hits a target CL._
@@ -189,6 +197,8 @@ Newton, secant and bracketing root-finders.
 - Hairer, E., Nørsett, S. P. & Wanner, G., *Solving Ordinary Differential Equations I: Nonstiff Problems*, Springer, 1993
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
 
+<a id="fixed-point"></a>
+
 ## Fixed-point iteration & under-relaxation
 
 _Repeat x ← g(x) until it stops changing — the BEM loop and XFOIL's coupling, made stable by relaxation._
@@ -232,6 +242,8 @@ Fixed-point iteration, convergence condition and under-relaxation.
 - Hansen, M. O. L., *Aerodynamics of Wind Turbines*, Routledge, 2015 (3rd ed.)
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
 
+<a id="linear-systems"></a>
+
 ## Dense linear systems — the heart of the panel method
 
 _A·x = b for the vortex strengths: XFOIL and VLM both come down to solving a matrix._
@@ -261,6 +273,8 @@ Panel-method linear systems, LU factorisation and conditioning.
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
 - Wikipedia contributors, *Matrix (mathematics)*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Matrix_(mathematics)>
 - Wikipedia contributors, *Vortex lattice method*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Vortex_lattice_method>
+
+<a id="interpolation-quadrature"></a>
 
 ## Interpolation & quadrature — reading tables and adding up pressure
 

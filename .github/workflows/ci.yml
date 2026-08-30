@@ -53,7 +53,7 @@ jobs:
         run: bun test
 
       - name: Build CLI binary (single source src/cli/index.ts)
-        run: bun build src/cli/index.ts --compile --minify --outfile aerotui
+        run: bun build src/cli/index.ts --compile --minify --no-compile-autoload-bunfig --outfile aerotui
 
       - name: Verify binary
-        run: test -f aerotui && echo "Build successful"
+        run: test -f aerotui && ./aerotui --version

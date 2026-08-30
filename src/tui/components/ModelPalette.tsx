@@ -37,7 +37,9 @@ export function ModelPalette(props: {
 			setReady(true);
 		}, 30);
 		try {
-			const list = await listAgentModels(props.tool);
+			// Refresh on EVERY open so mid-session auth changes appear (the
+			// models module guards against a stale earlier fetch overwriting).
+			const list = await listAgentModels(props.tool, { refresh: true });
 			setModels(list);
 			if (list.length === 0) {
 				setError(`No model list from ${getAgent(props.tool).displayName} (not signed in?).`);

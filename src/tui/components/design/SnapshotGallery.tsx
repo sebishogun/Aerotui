@@ -77,14 +77,18 @@ export function SnapshotGallery() {
 	};
 
 	// Per-open caches: coordinates, braille previews and measured geometry by id.
+	// restoreSnapshot is async — the cache is populated lazily and a tick signal
+	// re-renders the views that read it once a load lands.
+	const [loadTick, setLoadTick] = createSignal(0);
 	const coordCache = new Map<string, AirfoilCoordinates | null>();
 	const coordsOf = (id: string): AirfoilCoordinates | null => {
+		void loadTick();
 		if (!coordCache.has(id)) {
-			try {
-				coordCache.set(id, restoreSnapshot(id)?.coordinates ?? null);
-			} catch {
-				coordCache.set(id, null);
-			}
+			coordCache.set(id, null);
+			void restoreSnapshot(id).then((a) => {
+				coordCache.set(id, a?.coordinates ?? null);
+				setLoadTick((v) => v + 1);
+			});
 		}
 		return coordCache.get(id) ?? null;
 	};
@@ -110,7 +114,7 @@ export function SnapshotGallery() {
 	// Reload every time the overlay opens.
 	createEffect(() => {
 		if (state.designSnapshotsOpen) {
-			setAllSnaps(listSnapshots());
+			setAllSnaps([]);
 			setSel(0);
 			setOffset(0);
 			setConfirmDelete(false);
@@ -119,6 +123,7 @@ export function SnapshotGallery() {
 			coordCache.clear();
 			brailleCache.clear();
 			geomCache.clear();
+			void listSnapshots().then(setAllSnaps);
 		}
 	});
 
@@ -151,8 +156,9 @@ export function SnapshotGallery() {
 		}
 	};
 
-	const restoreAndWork = (snap: DesignSnapshot) => {
-		const airfoil = restoreSnapshot(snap.id);
+	const restoreAndWork = async (snap: DesignSnapshot) => {
+		setStatusMessage(`Restoring ${snap.name}…`);
+		const airfoil = await restoreSnapshot(snap.id);
 		if (!airfoil) {
 			setStatusMessage("Snapshot geometry missing — cannot restore");
 			return;
@@ -256,11 +262,18 @@ export function SnapshotGallery() {
 				setStatusMessage("Press d again to delete this snapshot");
 				return;
 			}
-			deleteSnapshot(snap.id);
-			setAllSnaps(listSnapshots());
-			setSel((i) => Math.max(0, Math.min(i, listLen() - 1)));
-			setConfirmDelete(false);
-			setStatusMessage("Snapshot deleted (recoverable from git history)");
+			void (async () => {
+				setConfirmDelete(false);
+				const ok = await deleteSnapshot(snap.id);
+				const list = await listSnapshots();
+				setAllSnaps(list);
+				setSel((i) => Math.max(0, Math.min(i, list.length - 1)));
+				setStatusMessage(
+					ok
+						? "Snapshot deleted (recoverable from git history)"
+						: "Delete failed — snapshot files or git could not be updated",
+				);
+			})();
 		}
 	});
 

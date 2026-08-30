@@ -7,7 +7,7 @@ import type {
 	Polar,
 } from "../core/types";
 import {
-	type DesignSnapshot,
+	type SnapshotSaveOutcome,
 	listSnapshots,
 	saveSnapshot,
 } from "./design-snapshots";
@@ -74,7 +74,7 @@ function normalizedName(name: string): string {
 	return name.trim().toLowerCase();
 }
 
-export function saveDesignVersion(
+export async function saveDesignVersion(
 	airfoil: Airfoil,
 	opts: {
 		result?: AeroResult;
@@ -82,13 +82,13 @@ export function saveDesignVersion(
 		now?: number;
 		parentId?: string;
 	} = {},
-): DesignSnapshot {
+): Promise<SnapshotSaveOutcome> {
 	const name = normalizedName(airfoil.name);
 	const parentId =
 		opts.parentId ??
 		designLineageHead(airfoil.name) ??
-		listSnapshots().find((snapshot) => normalizedName(snapshot.name) === name)?.id;
-	const snapshot = saveSnapshot(airfoil, { ...opts, parentId });
-	setDesignLineageHead(airfoil.name, snapshot.id);
-	return snapshot;
+		(await listSnapshots()).find((snapshot) => normalizedName(snapshot.name) === name)?.id;
+	const outcome = await saveSnapshot(airfoil, { ...opts, parentId });
+	if (outcome.ok) setDesignLineageHead(airfoil.name, outcome.snapshot.id);
+	return outcome;
 }

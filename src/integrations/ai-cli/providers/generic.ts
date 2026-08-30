@@ -18,6 +18,7 @@ import type {
 import { getAgent } from "../agents";
 import { checkTool, getInstallCommand } from "../checker";
 import { serializeContextForPrompt, stripAnsi } from "../context";
+import { runAgentCommand } from "../run-agent";
 
 export class GenericCliAgentProvider implements AICliProvider {
 	readonly tool: AICliTool;
@@ -60,45 +61,29 @@ export class GenericCliAgentProvider implements AICliProvider {
 		const agent = getAgent(this.tool);
 		const args = agent.headlessArgs(this.buildPrompt(options), options.model, options.continueSession, options.effort);
 		try {
-			const proc = Bun.spawn([agent.command, ...args], {
-				cwd: options.cwd || process.cwd(),
-				stdin: "ignore",
-				stdout: "pipe",
-				stderr: "pipe",
+			// Drains stdout+stderr concurrently from spawn (awaiting exit first
+			// deadlocks once the child outgrows the pipe buffer), bounded by the
+			// same timeout/abort with process-TREE termination, resolving once.
+			const result = await runAgentCommand({
+				command: agent.command,
+				args,
+				cwd: options.cwd,
 				env: { ...process.env, CI: "true" },
+				timeout: options.timeout,
+				signal: options.signal,
 			});
-			const abortProcess = (): void => {
-				proc.kill();
-			};
-			if (options.signal?.aborted) abortProcess();
-			else options.signal?.addEventListener("abort", abortProcess, { once: true });
-			const timeout = options.timeout || 120000;
-			let timeoutId: ReturnType<typeof setTimeout> | undefined;
-			const timer = new Promise<never>((_, reject) => {
-				timeoutId = setTimeout(() => {
-					proc.kill();
-					reject(new Error("Command timed out"));
-				}, timeout);
-			});
-			const run = proc.exited.then(async (code) => {
-				const stdout = await new Response(proc.stdout).text();
-				const stderr = await new Response(proc.stderr).text();
-				if (options.signal?.aborted) {
-					return { success: false, error: "Command aborted" } as AICliResponse;
-				}
-				return code === 0
-					? ({ success: true, content: stdout.trim() } as AICliResponse)
-					: ({ success: false, error: stderr || `${this.displayName} exited with code ${code}` } as AICliResponse);
-			});
-			try {
-				return await Promise.race([run, timer]);
-			} finally {
-				// Clear the timer so a fast-finishing process doesn't leave a 120s
-				// timeout holding the event loop open (and firing proc.kill() on a
-				// process that already exited).
-				clearTimeout(timeoutId);
-				options.signal?.removeEventListener("abort", abortProcess);
+
+			if (result.aborted) return { success: false, error: "Command aborted" };
+			if (result.timedOut) return { success: false, error: "Command timed out" };
+			if (!result.success) {
+				const detail = result.error ?? result.stderr.trim();
+				return {
+					success: false,
+					error: detail || `${this.displayName} exited with code ${result.exitCode ?? "unknown"}`,
+				};
 			}
+
+			return { success: true, content: result.stdout.trim() } as AICliResponse;
 		} catch (err) {
 			return { success: false, error: err instanceof Error ? err.message : String(err) };
 		}

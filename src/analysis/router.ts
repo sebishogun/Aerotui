@@ -11,6 +11,8 @@
 import {
 	analyzeAirfoil as analyzeWithNeuralFoil,
 	getNeuralFoil,
+	type NeuralFoilResult,
+	type NeuralFoilValue,
 } from "./neuralfoil/python-bridge";
 import { isNeuralFoilInstalled } from "../integrations/neuralfoil/installer";
 import { NeuralFoilEngine } from "./neuralfoil/engine";
@@ -106,25 +108,32 @@ export async function analyze(
  * Single-point steady-RANS via OpenFOAM (minutes/point). Only reachable when
  * the user explicitly selects the CFD engine; throws a clear error if OpenFOAM
  * isn't detected (rather than silently degrading — CFD numbers are the point).
+ * Flow conditions are validated at the shared boundary BEFORE detection or any
+ * spawn: a finite nonzero Mach is refused (the solver is incompressible), so
+ * no routed path can relabel a fixed-speed solve as an arbitrary-Mach result.
  */
 async function analyzeWithOpenFoamEngine(
 	airfoil: Airfoil,
 	conditions: FlowConditions,
 	config: AnalysisConfig,
 ): Promise<AeroResult> {
-	const { detectOpenFOAM, runAirfoilCFD } = await import(
+	const { detectOpenFOAM, runAirfoilCFD, validateCfdConditions } = await import(
 		"../integrations/openfoam/service"
 	);
+	const alpha = Array.isArray(conditions.alpha) ? conditions.alpha[0] : conditions.alpha;
+	const Re = Array.isArray(conditions.Re) ? conditions.Re[0] : conditions.Re;
+	const invalid = validateCfdConditions({ alpha, reynolds: Re, Mach: conditions.Mach });
+	if (invalid) throw new Error(invalid);
 	if (!detectOpenFOAM().available) {
 		throw new Error(
 			"CFD engine selected but OpenFOAM was not found. Install OpenFOAM (openfoam.org) or pick another engine.",
 		);
 	}
-	const alpha = Array.isArray(conditions.alpha) ? conditions.alpha[0] : conditions.alpha;
-	const Re = Array.isArray(conditions.Re) ? conditions.Re[0] : conditions.Re;
 	const r = await runAirfoilCFD({
 		alpha,
 		reynolds: Re,
+		Mach: conditions.Mach,
+		signal: config.signal,
 		iterations: config.maxIterations ?? 2000,
 		airfoil:
 			airfoil.coordinates && airfoil.name
@@ -139,6 +148,9 @@ async function analyzeWithOpenFoamEngine(
 		Top_Xtr: 0,
 		Bot_Xtr: 0,
 		source: "openfoam",
+		// Truthful completion: a diverged/killed solve resolves (when partial
+		// coefficients exist) with completed:false — never as converged.
+		converged: r.completed,
 	};
 }
 
@@ -194,13 +206,21 @@ async function analyzeWithNeuralFoilEngine(
 				kulfan_parameters: airfoil.kulfan,
 				alpha,
 				Re,
+				mach: conditions.Mach,
 				model_size: config.modelSize || "large",
 				n_crit: conditions.Ncrit,
 			});
 			pythonNeuralFoilAvailable = true;
 
-			const extractValue = (v: number | number[]): number =>
-				Array.isArray(v) ? v[0] : v;
+			// A null (non-finite, never serialized as NaN) value means the model
+			// returned garbage for this condition — reject so the fallback fires.
+			const extractValue = (v: NeuralFoilValue): number => {
+				const out = Array.isArray(v) ? v[0] : v;
+				if (out === null || !Number.isFinite(out)) {
+					throw new Error("NeuralFoil returned a non-finite result");
+				}
+				return out;
+			};
 
 			return {
 				alpha,
@@ -212,14 +232,26 @@ async function analyzeWithNeuralFoilEngine(
 				source: "neuralfoil",
 				analysis_confidence: extractValue(result.analysis_confidence),
 			};
-		} catch {
-			// Python NeuralFoil unavailable — stop probing the slow path.
+		} catch (e) {
+			// Python NeuralFoil unavailable — stop probing the slow path, and
+			// SURFACE the reason: the old bare catch silently masked a 15s
+			// timeout / NaN-JSON loss behind an unlabelled analytical fallback.
 			pythonNeuralFoilAvailable = false;
+			console.warn(
+				`NeuralFoil bridge failed (${e instanceof Error ? e.message : String(e)}); falling back to the analytical estimate`,
+			);
 		}
 	}
 
-	// Pure-TS analytical fallback (always converges, no external deps).
-	const out = getTsNeuralFoil().analyzeAirfoil(airfoil, alpha, Re);
+	// Pure-TS analytical fallback (always converges, no external deps). Mach
+	// rides through — dropping it here silently evaluated every fallback at
+	// Mach 0 even when the caller configured a compressible condition.
+	const out = getTsNeuralFoil().analyzeAirfoil(
+		airfoil,
+		alpha,
+		Re,
+		conditions.Mach ?? 0,
+	);
 	return { ...out, alpha, source: "analytical" };
 }
 
@@ -368,9 +400,17 @@ export async function generatePolar(
 
 	if (engine === "openfoam") {
 		// Steady-RANS sweep via OpenFOAM (minutes/point). Explicit-only.
-		const { detectOpenFOAM, runAirfoilPolarCFD } = await import(
+		const { detectOpenFOAM, runAirfoilPolarCFD, validateCfdConditions } = await import(
 			"../integrations/openfoam/service"
 		);
+		// Validate Mach/Re/alpha at the shared boundary BEFORE detection or any
+		// spawn — a nonzero Mach is refused, never relabelled on the polar.
+		const invalid = validateCfdConditions({
+			alpha: alphas[0] ?? 0,
+			reynolds: Re,
+			Mach: config.Mach,
+		});
+		if (invalid) throw new Error(invalid);
 		if (!detectOpenFOAM().available) {
 			throw new Error(
 				"CFD engine selected but OpenFOAM was not found. Install OpenFOAM or pick another engine.",
@@ -379,6 +419,8 @@ export async function generatePolar(
 		return runAirfoilPolarCFD({
 			alphas,
 			reynolds: Re,
+			Mach: config.Mach,
+			signal: config.signal,
 			iterations: config.maxIterations ?? 1500,
 			airfoil,
 		});
@@ -401,36 +443,40 @@ export async function generatePolar(
 					kulfan_parameters: airfoil.kulfan,
 					alpha: alphas,
 					Re,
+					mach: config.Mach,
 					model_size: config.modelSize || "large",
 					n_crit: config.Ncrit,
 				});
 
-				for (let i = 0; i < alphas.length; i++) {
-					const extractValue = (v: number | number[], idx: number): number =>
-						Array.isArray(v) ? v[idx] : v;
-
-					points.push({
-						alpha: alphas[i],
-						CL: extractValue(result.CL, i),
-						CD: extractValue(result.CD, i),
-						CM: extractValue(result.CM, i),
-						Top_Xtr: extractValue(result.Top_Xtr, i),
-						Bot_Xtr: extractValue(result.Bot_Xtr, i),
-						source: "neuralfoil",
-						analysis_confidence: extractValue(result.analysis_confidence, i),
-					});
+				// Per-point failures arrive as nulls (strict JSON; NaN never hits the
+				// wire). Keep the good points — one failed alpha used to poison the
+				// ENTIRE vector (invalid JSON → 15s timeout → whole-polar fallback).
+				const built = buildNeuralFoilPolarPoints(alphas, result);
+				if (built.points.length === 0) {
+					throw new Error("NeuralFoil returned no finite polar points");
 				}
+				if (built.skipped > 0) {
+					console.warn(
+						`NeuralFoil returned ${built.skipped} non-finite point(s); keeping ${built.points.length} good point(s)`,
+					);
+				}
+				points.push(...built.points);
 				bridgeDone = true;
-			} catch {
-				// Python NeuralFoil unavailable — degrade to the pure-TS engine.
+			} catch (e) {
+				// Python NeuralFoil unavailable — degrade to the pure-TS engine, but
+				// say so (the old bare catch silently lost whole polars to the
+				// analytical estimate with no trace).
 				bridgeDone = false;
+				console.warn(
+					`NeuralFoil bridge failed (${e instanceof Error ? e.message : String(e)}); falling back to the analytical estimate`,
+				);
 			}
 		}
 		if (!bridgeDone) {
 			points.length = 0;
 			const tsEngine = getTsNeuralFoil();
 			for (const alpha of alphas) {
-				const out = tsEngine.analyzeAirfoil(airfoil, alpha, Re);
+				const out = tsEngine.analyzeAirfoil(airfoil, alpha, Re, config.Mach ?? 0);
 				points.push({ ...out, alpha, source: "analytical" });
 			}
 		}
@@ -465,6 +511,63 @@ export async function generatePolar(
 		source: points[0]?.source ?? (engine === "auto" ? "neuralfoil" : engine),
 		timestamp: new Date(),
 	};
+}
+
+/**
+ * Map a vectorized NeuralFoil result onto per-alpha polar points.
+ *
+ * Non-finite values cross the wire as `null` (strict JSON; NaN/Infinity are
+ * never serialized). A null at index i means that alpha FAILED — that point is
+ * skipped so the good points survive, instead of one bad point destroying the
+ * whole request (invalid JSON → 15s timeout → silent whole-polar fallback).
+ * Pure and allocation-light: one pass, no per-point allocations beyond the
+ * result array itself.
+ */
+export function buildNeuralFoilPolarPoints(
+	alphas: number[],
+	result: NeuralFoilResult,
+): { points: AeroResult[]; skipped: number } {
+	const points: AeroResult[] = [];
+	let skipped = 0;
+
+	const extract = (v: NeuralFoilValue, idx: number): number | null => {
+		const out = Array.isArray(v) ? v[idx] : v;
+		return typeof out === "number" && Number.isFinite(out) ? out : null;
+	};
+
+	for (let i = 0; i < alphas.length; i++) {
+		const CL = extract(result.CL, i);
+		const CD = extract(result.CD, i);
+		const CM = extract(result.CM, i);
+		const Top_Xtr = extract(result.Top_Xtr, i);
+		const Bot_Xtr = extract(result.Bot_Xtr, i);
+		const analysis_confidence = extract(result.analysis_confidence, i);
+
+		if (
+			CL === null ||
+			CD === null ||
+			CM === null ||
+			Top_Xtr === null ||
+			Bot_Xtr === null ||
+			analysis_confidence === null
+		) {
+			skipped++;
+			continue;
+		}
+
+		points.push({
+			alpha: alphas[i],
+			CL,
+			CD,
+			CM,
+			Top_Xtr,
+			Bot_Xtr,
+			source: "neuralfoil",
+			analysis_confidence,
+		});
+	}
+
+	return { points, skipped };
 }
 
 /**

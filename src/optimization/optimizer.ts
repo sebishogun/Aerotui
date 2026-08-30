@@ -178,7 +178,7 @@ async function evaluateFitness(
 			case "maximize_ld": {
 				// Analyze at estimated alpha for target CL
 				const alpha = estimateAlphaForCL(target.targetCL ?? 0.4);
-				const result = await analyzeAirfoil(airfoil, alpha, target.Re);
+				const result = await analyzeAirfoil(airfoil, alpha, target.Re, target.Mach);
 				candidate.result = result;
 
 				// A NaN CD/CL passes `<= 0` (NaN comparisons are false) and then poisons
@@ -194,7 +194,7 @@ async function evaluateFitness(
 
 			case "minimize_drag": {
 				const alpha = estimateAlphaForCL(target.targetCL ?? 0.3);
-				const result = await analyzeAirfoil(airfoil, alpha, target.Re);
+				const result = await analyzeAirfoil(airfoil, alpha, target.Re, target.Mach);
 				candidate.result = result;
 
 				if (!result || !Number.isFinite(result.CD) || result.CD <= 0 || !Number.isFinite(result.CL))
@@ -214,6 +214,7 @@ async function evaluateFitness(
 					0,
 					18,
 					2,
+					target.Mach,
 				);
 
 				if (!polar || polar.points.length === 0) return -1000;
@@ -241,6 +242,7 @@ async function evaluateFitness(
 					range.min,
 					range.max,
 					1,
+					target.Mach,
 				);
 
 				if (!polar || polar.points.length === 0) return -1000;

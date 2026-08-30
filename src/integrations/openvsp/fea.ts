@@ -9,21 +9,53 @@
  * state persists across the (stateless) Python subprocesses — the same pattern the
  * rest of the OpenVSP service uses.
  *
- * Mesh + CalculiX export are written to {@link FEA_OUTPUT_DIR}; the STL is what the
+ * Mesh + CalculiX export are written to {@link getFeaOutputDir}; the STL is what the
  * in-terminal viewer renders (Phase 2), the `.inp` is what CalculiX solves (Phase 5).
  */
 import { existsSync, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	escapePythonString,
 	type PythonScriptResult,
 	runVSPPythonScript,
 	VSP_TEMP_MODEL_PATH,
+	getVSPTempDir,
 } from "./service";
 
-/** Where FEA mesh + solver files are written (stable so the viewer can reload). */
-export const FEA_OUTPUT_DIR = join(tmpdir(), "aerotui-vsp-fea");
+/** Where FEA mesh + solver files live (inside the owner-private VSP workspace). */
+export function getFeaOutputDir(): string {
+	return join(getVSPTempDir(), "fea");
+}
+
+/** Per-process monotonic counter so repeated/concurrent mesh calls get distinct paths. */
+let feaMeshSeq = 0;
+
+/** Sanitize an identifier for safe use inside a filename (geoms ids, …). */
+function sanitizeFileNameId(id: string): string {
+	const safe = id.replace(/[^A-Za-z0-9_-]/g, "_");
+	return safe.length > 64 ? safe.slice(0, 64) : safe;
+}
+
+/**
+ * Collision-safe mesh artifact paths for one computeMesh call. The old fixed
+ * `struct_<index>.stl/.inp` let a second geometry's (or a repeated) mesh
+ * silently overwrite the first — one returned path mutated into another
+ * geom's data. geomId + structIndex + a per-call sequence make every call's
+ * artifacts unique within a process; `processId` makes them unique ACROSS
+ * concurrent AeroTUI processes sharing AEROTUI_HOME (each starts its seq at 0
+ * — without the pid, two processes' first meshes collide and one returned
+ * path silently becomes the other's mesh). `seq` comes from {@link feaMeshSeq}.
+ */
+export function feaMeshArtifactPaths(
+	geomId: string,
+	structIndex: number,
+	seq: number,
+	outDir: string,
+	processId: number,
+): { stlPath: string; calculixPath: string } {
+	const base = join(outDir, `mesh_${processId}_${sanitizeFileNameId(geomId)}_s${structIndex}_${seq}`);
+	return { stlPath: `${base}.stl`, calculixPath: `${base}.inp` };
+}
 
 /** FEA part kinds we expose, mapped to OpenVSP's FEA_* type enum values. */
 export type FeaPartType =
@@ -345,11 +377,20 @@ export async function computeMesh(
 	opts: FeaMeshOptions = {},
 	modelPath = VSP_TEMP_MODEL_PATH,
 ): Promise<PythonScriptResult<FeaMeshResult>> {
-	if (!existsSync(FEA_OUTPUT_DIR)) mkdirSync(FEA_OUTPUT_DIR, { recursive: true });
+	if (!existsSync(getFeaOutputDir())) mkdirSync(getFeaOutputDir(), { recursive: true, mode: 0o700 });
 	const gid = escapePythonString(geomId);
-	const base = join(FEA_OUTPUT_DIR, `struct_${structIndex}`);
-	const stl = escapePythonString(`${base}.stl`);
-	const inp = escapePythonString(`${base}.inp`);
+	// Unique per call AND per process — concurrent AeroTUI processes share
+	// AEROTUI_HOME, so the returned paths must never alias another process's
+	// (or another geom's) mesh.
+	const { stlPath, calculixPath } = feaMeshArtifactPaths(
+		geomId,
+		structIndex,
+		feaMeshSeq++,
+		getFeaOutputDir(),
+		process.pid,
+	);
+	const stl = escapePythonString(stlPath);
+	const inp = escapePythonString(calculixPath);
 	// Only override the grid density when the caller asks — OpenVSP's own default
 	// is the most mesher-stable. Quads default on (FEM solvers prefer them).
 	const quads = opts.quads === false ? 0 : 1;

@@ -6,6 +6,8 @@ _intro · 10 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="from-analysis-to-part"></a>
+
 ## From an airfoil to a manufacturable part
 
 _What CAD adds on top of analysis, and the file formats that carry the geometry._
@@ -45,6 +47,8 @@ _The AeroTUI → CAD → manufacture pipeline. AeroTUI owns the left half; CAD o
 - Wikipedia contributors, *Computer-aided design*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Computer-aided_design>
 - Wikipedia contributors, *ISO 10303 (STEP) — Standard for the Exchange of Product model data*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/ISO_10303>
 
+<a id="freecad"></a>
+
 ## FreeCAD — free, parametric, runs on every OS
 
 _The any-OS CAD: Windows, macOS, Linux, even WSL2. Opens STEP from OpenVSP._
@@ -79,6 +83,8 @@ _Install FreeCAD — same tool, every platform._
 - FreeCAD Project, *FreeCAD — Your own 3D parametric modeler (LGPL, cross-platform)*, freecad.org — <https://www.freecad.org/>
 - Wikipedia contributors, *Computer-aided design*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Computer-aided_design>
 
+<a id="openvsp-bridge"></a>
+
 ## OpenVSP — AeroTUI's built-in CAD bridge
 
 _Build the 3-D wing/blade from your sections and export STEP/IGES/STL — real commands._
@@ -108,6 +114,8 @@ _Export a VSP model to CAD (STEP/IGES) or mesh (STL/OBJ) — headless CLI._
 
 - NASA, *OpenVSP — Open Vehicle Sketch Pad*, NASA — <https://openvsp.org/>
 - Wikipedia contributors, *ISO 10303 (STEP) — Standard for the Exchange of Product model data*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/ISO_10303>
+
+<a id="windows-first-cad"></a>
 
 ## Platform reality: Windows, WSL2 & CAD
 
@@ -142,6 +150,8 @@ Most students are on Windows, and that is fortunate for CAD specifically — it 
 - Microsoft, *Windows Subsystem for Linux (WSL) documentation*, Microsoft Learn — <https://learn.microsoft.com/windows/wsl/>
 - FreeCAD Project, *FreeCAD — Your own 3D parametric modeler (LGPL, cross-platform)*, freecad.org — <https://www.freecad.org/>
 - Wikipedia contributors, *ISO 10303 (STEP) — Standard for the Exchange of Product model data*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/ISO_10303>
+
+<a id="end-to-end"></a>
 
 ## End-to-end: section → solid → made
 

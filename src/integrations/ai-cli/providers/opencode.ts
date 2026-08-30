@@ -22,6 +22,7 @@ import {
 	cleanupContextFile,
 	stripAnsi,
 } from "../context";
+import { runAgentCommand } from "../run-agent";
 
 // =============================================================================
 // OpenCode Provider
@@ -61,56 +62,33 @@ export class OpenCodeProvider implements AICliProvider {
 		const args = this.buildArgs(options);
 
 		try {
-			const proc = Bun.spawn(["opencode", ...args], {
-				cwd: options.cwd || process.cwd(),
-				stdout: "pipe",
-				stderr: "pipe",
+			// Drains stdout+stderr concurrently from spawn (awaiting exit first
+			// deadlocks once the child outgrows the pipe buffer), bounded by the
+			// same timeout/abort with process-TREE termination, resolving once.
+			const result = await runAgentCommand({
+				command: "opencode",
+				args,
+				cwd: options.cwd,
 				env: {
 					...process.env,
 					// Ensure non-interactive mode
 					CI: "true",
 				},
-			});
-			const abortProcess = (): void => {
-				proc.kill();
-			};
-			if (options.signal?.aborted) abortProcess();
-			else options.signal?.addEventListener("abort", abortProcess, { once: true });
-
-			const timeout = options.timeout || 120000;
-			let timeoutId: ReturnType<typeof setTimeout> | undefined;
-			const timeoutPromise = new Promise<never>((_, reject) => {
-				timeoutId = setTimeout(() => {
-					proc.kill();
-					reject(new Error("Command timed out"));
-				}, timeout);
+				timeout: options.timeout,
+				signal: options.signal,
 			});
 
-			const exitPromise = proc.exited.then(async (exitCode) => {
-				const stdout = await new Response(proc.stdout).text();
-				const stderr = await new Response(proc.stderr).text();
-				if (options.signal?.aborted) {
-					return { success: false, error: "Command aborted" } as AICliResponse;
-				}
-
-				if (exitCode !== 0) {
-					return {
-						success: false,
-						error: stderr || `OpenCode exited with code ${exitCode}`,
-					} as AICliResponse;
-				}
-
-				return this.parseResponse(stdout);
-			});
-
-			try {
-				return await Promise.race([exitPromise, timeoutPromise]);
-			} finally {
-				// Clear the timer so a fast reply doesn't leave a 120s timeout alive
-				// (event-loop leak + proc.kill() on an already-exited process).
-				clearTimeout(timeoutId);
-				options.signal?.removeEventListener("abort", abortProcess);
+			if (result.aborted) return { success: false, error: "Command aborted" };
+			if (result.timedOut) return { success: false, error: "Command timed out" };
+			if (!result.success) {
+				const detail = result.error ?? result.stderr.trim();
+				return {
+					success: false,
+					error: detail || `OpenCode exited with code ${result.exitCode ?? "unknown"}`,
+				};
 			}
+
+			return this.parseResponse(result.stdout);
 		} catch (err) {
 			return {
 				success: false,

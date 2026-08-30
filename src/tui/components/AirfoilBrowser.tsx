@@ -19,8 +19,6 @@ import {
 } from "solid-js";
 import type { Airfoil } from "../../core/types";
 import {
-	type AirfoilCategory,
-	CATEGORY_NAMES,
 	ensureDatabaseInitialized,
 	getAirfoilDatabase,
 	toAirfoil,
@@ -28,6 +26,12 @@ import {
 import { handleTutorialEvent } from "../../tutorials/store";
 import { useSearch } from "../hooks/useSearch";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
+import {
+	BROWSER_CATEGORIES,
+	categoryName,
+	nextCategoryIndex,
+	prevCategoryIndex,
+} from "../utils/airfoil-category-cycle";
 import {
 	batchState,
 	clearBatchSelection,
@@ -45,25 +49,6 @@ import {
 	toggleBatchMode,
 	toggleBatchSelect,
 } from "../stores/appStore";
-
-// =============================================================================
-// Category Filter
-// =============================================================================
-
-const ALL_CATEGORIES: (AirfoilCategory | "all")[] = [
-	"all",
-	"symmetric",
-	"general-aviation",
-	"high-lift",
-	"low-reynolds",
-	"laminar",
-	"glider",
-	"rc-aircraft",
-	"wind-turbine",
-	"propeller",
-	"transonic",
-	"historic",
-];
 
 // =============================================================================
 // Async Airfoil Loading
@@ -124,11 +109,7 @@ export function AirfoilBrowser() {
 	const totalCount = () => allAirfoils().length;
 
 	// Current category filter
-	const currentCategory = () => ALL_CATEGORIES[categoryIndex()];
-	const categoryName = () => {
-		const cat = currentCategory();
-		return cat === "all" ? "All" : (CATEGORY_NAMES[cat] ?? cat);
-	};
+	const currentCategory = () => BROWSER_CATEGORIES[categoryIndex()];
 
 	// Filter by category first
 	const categoryFiltered = createMemo(() => {
@@ -442,26 +423,26 @@ export function AirfoilBrowser() {
 
 			// Cycle category filter with plain 'c'. Shift+C is a global chord (Design
 			// Compare / XFOIL Cp) — without this guard it ALSO cycled the category.
+			// The status names the category JUST applied (next computed once, then
+			// applied and named from the same index — the old handler read the
+			// updated signal + 1 and announced the NEXT category).
 			case "c":
 				if (key.shift) break;
 				if (!batchState.batchMode) {
-					setCategoryIndex((prev) => (prev + 1) % ALL_CATEGORIES.length);
+					const next = nextCategoryIndex(categoryIndex());
+					setCategoryIndex(next);
 					setIndexClamped(0);
-					const newCat =
-						ALL_CATEGORIES[(categoryIndex() + 1) % ALL_CATEGORIES.length];
-					const catName =
-						newCat === "all" ? "All" : (CATEGORY_NAMES[newCat] ?? newCat);
-					setStatusMessage(`Category: ${catName}`);
+					setStatusMessage(`Category: ${categoryName(BROWSER_CATEGORIES[next])}`);
 				}
 				break;
 
-			// Reverse cycle with 'C' (Shift+c)
+			// Reverse cycle with 'C' (Shift+c via the kitty CSI-u protocol).
 			case "C":
 				if (!batchState.batchMode) {
-					setCategoryIndex((prev) =>
-						prev === 0 ? ALL_CATEGORIES.length - 1 : prev - 1,
-					);
+					const prev = prevCategoryIndex(categoryIndex());
+					setCategoryIndex(prev);
 					setIndexClamped(0);
+					setStatusMessage(`Category: ${categoryName(BROWSER_CATEGORIES[prev])}`);
 				}
 				break;
 		}
@@ -590,7 +571,7 @@ export function AirfoilBrowser() {
 						<box flexDirection="row">
 							<Show when={currentCategory() !== "all"}>
 								<text fg="#00aaff" attributes={TextAttributes.BOLD}>
-									{categoryName()}
+									{categoryName(currentCategory())}
 								</text>
 								<text fg="#444444"> </text>
 							</Show>

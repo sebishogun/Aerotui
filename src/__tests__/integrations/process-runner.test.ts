@@ -1,0 +1,269 @@
+/**
+ * F2 — process-tree termination.
+ *
+ * The AI CLI installer and the system dependency installer kill only the direct
+ * child on timeout (`proc.kill("SIGTERM")`), leaving `sh -c "…"` grandchildren
+ * running forever (a timed-out `apt install` / `bun install -g` keeps its
+ * subprocesses alive). A shared runner must: spawn in its own process group,
+ * TERM the whole group, escalate to KILL after a bounded grace, clean every
+ * timer/listener, and on Windows use `taskkill /pid <pid> /T /F`.
+ *
+ * Tests use harmless `sleep` grandchildren only — no package managers.
+ */
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, type ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { killProcessTree, runCommandTree, type RunCommandTreeOptions } from "../../integrations/process-runner";
+
+function isAlive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function readPids(pidfile: string): number[] {
+	return readFileSync(pidfile, "utf-8")
+		.trim()
+		.split("\n")
+		.map((s) => Number(s.trim()))
+		.filter((n) => Number.isFinite(n) && n > 0);
+}
+
+async function waitForDead(pids: number[], deadlineMs = 4000): Promise<void> {
+	const start = Date.now();
+	while (pids.some(isAlive)) {
+		if (Date.now() - start > deadlineMs) {
+			throw new Error(`processes still alive after ${deadlineMs}ms: ${pids.filter(isAlive).join(", ")}`);
+		}
+		await Bun.sleep(25);
+	}
+}
+
+/** Spawn a detached shell whose grandchildren write their pids to pidfile, then wait. */
+function spawnTreeScript(delaySec = 30): { parent: number; pids: () => number[]; pidfile: string; cleanup: () => void } {
+	const dir = mkdtempSync(join(tmpdir(), "tree-proc-"));
+	const pidfile = join(dir, "pids");
+	const script = `echo $$ > ${pidfile}; sleep ${delaySec} & echo $! >> ${pidfile}; sleep ${delaySec} & echo $! >> ${pidfile}; wait`;
+	const proc = spawn("sh", ["-c", script], { detached: true, stdio: "ignore" });
+	const parent = proc.pid as number;
+	return {
+		parent,
+		pids: () =>
+			readFileSync(pidfile, "utf-8")
+				.trim()
+				.split("\n")
+				.map((s) => Number(s.trim()))
+				.filter((n) => Number.isFinite(n) && n > 0),
+		pidfile,
+		cleanup: () => {
+			try {
+				process.kill(-parent, "SIGKILL");
+			} catch {
+				/* already gone */
+			}
+			try {
+				rmSync(dir, { recursive: true, force: true });
+			} catch {
+				/* already gone */
+			}
+		},
+	};
+}
+
+/** A pidfile for a tree that runCommandTree itself will spawn (one tree per file — never share). */
+function runnerPidfile(): { pidfile: string; cleanup: () => void } {
+	const dir = mkdtempSync(join(tmpdir(), "tree-runner-"));
+	return {
+		pidfile: join(dir, "pids"),
+		cleanup: () => {
+			try {
+				rmSync(dir, { recursive: true, force: true });
+			} catch {
+				/* already gone */
+			}
+		},
+	};
+}
+
+afterEach(() => {
+	/* nothing to restore — cleanup is per-test */
+});
+
+describe("killProcessTree", () => {
+	test("TERMs the whole group: parent and both sleep grandchildren die", async () => {
+		const tree = spawnTreeScript();
+		try {
+			await Bun.sleep(80); // let grandchildren spawn and write pids
+			await killProcessTree(tree.parent, { graceMs: 1000 });
+			await waitForDead([tree.parent, ...tree.pids()]);
+		} finally {
+			tree.cleanup();
+		}
+	}, 10000);
+
+	test("escalates to KILL when the leader ignores SIGTERM", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "tree-stubborn-"));
+		const script = `trap '' TERM; sleep 30 & echo $! > ${dir}/pid; wait`;
+		const proc = spawn("sh", ["-c", script], { detached: true, stdio: "ignore" });
+		try {
+			await Bun.sleep(80);
+			const start = Date.now();
+			await killProcessTree(proc.pid as number, { graceMs: 400 });
+			const elapsed = Date.now() - start;
+			const child = Number(readFileSync(join(dir, "pid"), "utf-8").trim());
+			await waitForDead([proc.pid as number, child]);
+			// The leader ignored TERM, so the kill only completed via the KILL escalation.
+			expect(elapsed).toBeGreaterThanOrEqual(350);
+		} finally {
+			try {
+				process.kill(-(proc.pid as number), "SIGKILL");
+			} catch {
+				/* already gone */
+			}
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}, 10000);
+
+	test("win32 uses taskkill /pid /T /F (tree kill) instead of POSIX signals", async () => {
+		const calls: { cmd: string; args: string[] }[] = [];
+		await killProcessTree(4242, {
+			platform: "win32",
+			spawnCmd: (cmd: string, args: string[]) => {
+				calls.push({ cmd, args });
+				const listeners: Record<string, (code?: number | null) => void> = {};
+				const fake = {
+					once: (e: string, cb: (code?: number | null) => void) => {
+						listeners[e] = cb;
+						return fake;
+					},
+					removeAllListeners: () => {},
+				} as unknown as ChildProcess;
+				queueMicrotask(() => listeners.close?.(0));
+				return fake;
+			},
+		});
+		expect(calls).toEqual([{ cmd: "taskkill", args: ["/pid", "4242", "/T", "/F"] }]);
+	});
+});
+
+describe("runCommandTree", () => {
+	test("timeout TERM->KILLs the whole tree and resolves with 'Command timed out'", async () => {
+		const file = runnerPidfile();
+		try {
+			const result = await runCommandTree({
+				command: `echo $$ > ${file.pidfile}; sleep 30 & echo $! >> ${file.pidfile}; sleep 30 & echo $! >> ${file.pidfile}; wait`,
+				timeout: 300,
+				killGraceMs: 800,
+			});
+			expect(result.success).toBe(false);
+			expect(result.error).toBe("Command timed out");
+			await waitForDead(readPids(file.pidfile));
+		} finally {
+			file.cleanup();
+		}
+	}, 10000);
+
+	test("cancel (AbortSignal) kills the whole tree, not just the shell", async () => {
+		const file = runnerPidfile();
+		try {
+			const controller = new AbortController();
+			const pending = runCommandTree({
+				command: `echo $$ > ${file.pidfile}; sleep 30 & echo $! >> ${file.pidfile}; sleep 30 & echo $! >> ${file.pidfile}; wait`,
+				killGraceMs: 800,
+				signal: controller.signal,
+			});
+			await Bun.sleep(120);
+			controller.abort();
+			const result = await pending;
+			expect(result.success).toBe(false);
+			expect(result.error).toBe("Command cancelled");
+			await waitForDead(readPids(file.pidfile));
+		} finally {
+			file.cleanup();
+		}
+	}, 10000);
+
+	test("a fast command resolves success with captured output", async () => {
+		const result = await runCommandTree({ command: "echo hello" });
+		expect(result.success).toBe(true);
+		expect(result.output).toContain("hello");
+	});
+
+	test("exit code and stderr surface on failure", async () => {
+		const result = await runCommandTree({ command: "echo boom >&2; exit 3" });
+		expect(result.success).toBe(false);
+		expect(result.error).toContain("boom");
+		expect(result.error).toContain("3");
+	});
+
+	test("onOutput streams both stdout and stderr", async () => {
+		const seen: string[] = [];
+		await runCommandTree({ command: "printf out; printf err >&2", onOutput: (t) => seen.push(t) });
+		expect(seen.join("")).toContain("out");
+		expect(seen.join("")).toContain("err");
+	});
+
+	function fakeChild(pid: number): ChildProcess {
+	return Object.assign(new EventEmitter(), {
+		pid,
+		kill: () => {},
+		stdout: new EventEmitter(),
+		stderr: new EventEmitter(),
+	}) as unknown as ChildProcess;
+}
+
+test("a delayed spawn 'error' arriving after settle is swallowed, not uncaught", async () => {
+		const child = fakeChild(999983);
+
+		const pending = runCommandTree({
+			command: "anything",
+			timeout: 40,
+			killGraceMs: 60,
+			spawnFn: () => child,
+		} as RunCommandTreeOptions);
+
+		// Timeout fires → terminate → the killed child closes → settle.
+		await Bun.sleep(90);
+		child.emit("close", null);
+		const result = await pending;
+		expect(result.error).toBe("Command timed out");
+
+		// A late spawn/stream error must find a listener (no uncaught crash)
+		// and must NOT emit a second resolution.
+		let threw = false;
+		try {
+			child.emit("error", new Error("late spawn error"));
+		} catch {
+			threw = true;
+		}
+		expect(threw).toBe(false);
+	});
+
+	test("spawn 'error' followed by 'close' still settles exactly once", async () => {
+		const child = fakeChild(999984);
+
+		const pending = runCommandTree({
+			command: "anything",
+			timeout: 5000,
+			spawnFn: () => child,
+		} as RunCommandTreeOptions);
+		child.emit("error", new Error("spawn ENOENT"));
+		const result = await pending;
+		expect(result.error).toContain("ENOENT");
+
+		// Node fires 'close' after 'error' — it must not double-settle or throw.
+		let threw = false;
+		try {
+			child.emit("close", -2);
+		} catch {
+			threw = true;
+		}
+		expect(threw).toBe(false);
+	});
+});

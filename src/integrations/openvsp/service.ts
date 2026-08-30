@@ -5,13 +5,16 @@
  * Uses Python subprocess to communicate with OpenVSP's Python API
  */
 
-import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync, readFileSync, unlinkSync, copyFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, unlinkSync, copyFileSync, chmodSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
-import { tmpdir, homedir } from "node:os";
+import { homedir } from "node:os";
 import { getDataDir } from "../../core/paths";
+import { spawnBoundedText } from "../../core/streams";
+import { createSessionFileLock } from "./session-lock";
 import { createAirfoil, exportAirfoilDat } from "../../core/airfoil";
-import { findCompatiblePython } from "./installer";
+import { findCompatiblePythonAsync } from "./installer";
+import { resolveCommandPathAsync } from "../../core/paths";
+import { pythonCmdAsync } from "../deps/checker";
 import { type WingDefinition, validateWing } from "./wing-builder";
 import {
 	DEMO_MODELS,
@@ -53,6 +56,17 @@ export function escapePythonString(s: string): string {
 			default:   return `\\x${ch.charCodeAt(0).toString(16).padStart(2, "0")}`;
 		}
 	});
+}
+
+/**
+ * Canonical case-insensitive wing-type check. The OpenVSP Python API reports a
+ * wing's type name as "Wing" (`GetGeomTypeName`), while the internal builders
+ * hard-code "WING" in the in-memory model — a strict `!== "WING"` comparison
+ * rejected every component loaded from a real .vsp3 (round-1 finding). One
+ * predicate is the fix everywhere a type string is compared.
+ */
+export function isWingType(type: string): boolean {
+	return type.toLowerCase() === "wing";
 }
 
 /**
@@ -100,6 +114,33 @@ try {
 }
 export const VSP_TEMP_MODEL_PATH = join(VSP_SESSION_DIR, "aerotui-vsp-session.vsp3");
 
+// =============================================================================
+// Owner-private temp workspace for VSP/FEA artifacts
+// =============================================================================
+
+/**
+ * Owner-private temp workspace for every VSP/FEA artifact (bridge scripts,
+ * args/results, lofted-wing airfoil dats, mesh files). Lives under the 0700
+ * AEROTUI data dir (honors AEROTUI_HOME) instead of a predictable,
+ * world-writable /tmp name: a pre-planted symlink at /tmp/aerotui-vsp* could
+ * redirect our writes onto an arbitrary file (CWE-59/CWE-377). No other user
+ * can write into the data dir, so fixed names here are safe; per-call files
+ * still carry unique suffixes for concurrency. Recomputes per call (no module
+ * cache — tests run several files per process under different AEROTUI_HOMEs).
+ */
+export function getVSPTempDir(): string {
+	// getDataDir() at CALL time — the module-level VSP_SESSION_DIR is captured
+	// at import, before a test can point AEROTUI_HOME at an isolated dir.
+	const dir = join(getDataDir(), "vsp-tmp");
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	try {
+		chmodSync(dir, 0o700);
+	} catch {
+		/* best-effort — the data dir is already owner-private */
+	}
+	return dir;
+}
+
 /**
  * Delete the working session model on a clean quit. In-memory VSP state clears
  * with the process; this temp .vsp3 is the only thing that survives a restart, so
@@ -116,26 +157,93 @@ export function clearVspSessionModel(): void {
 }
 
 // =============================================================================
+// Generated airfoil .dat lifecycle (buildAircraft's wing section)
+// =============================================================================
+
+/**
+ * A generated airfoil `.dat` handed to OpenVSP's ReadFileAirfoil, with the
+ * cleanup that must run in a `finally` once the build subprocess has read it.
+ */
+export interface TempAirfoilDat {
+	/** Absolute path of the .dat file. */
+	path: string;
+	/** Remove the .dat (idempotent; safe to call twice). */
+	cleanup: () => void;
+}
+
+/**
+ * Write a generated airfoil `.dat` under the owner-private VSP workspace with
+ * collision-safe naming (mkdtemp — exclusive creation, no predictable name a
+ * symlink could pre-plant). The TUI's handleBuildAircraft used to write
+ * /tmp/aerotui-wing-<pid>-<ts>.dat and never remove it — a world-writable
+ * predictable-ish name that leaked on both success and throw (round-2
+ * finding). Callers MUST run `cleanup()` in a finally: the .dat is only read
+ * by the bridge subprocess during the build.
+ */
+export function createTempAirfoilDat(airfoil: string): TempAirfoilDat {
+	const dir = mkdtempSync(join(getVSPTempDir(), "airfoil-"));
+	const path = join(dir, "wing.dat");
+	writeFileSync(path, exportAirfoilDat(createAirfoil(airfoil)), "utf8");
+	return {
+		path,
+		cleanup: () => {
+			try {
+				rmSync(dir, { recursive: true, force: true });
+			} catch {
+				/* best-effort — the workspace is owner-private */
+			}
+		},
+	};
+}
+
+// =============================================================================
 // Service Status
 // =============================================================================
 
 let cachedStatus: VSPServiceStatus | null = null;
+let statusGeneration = 0;
+let inflightGeneration = -1;
+let inflightStatus: Promise<VSPServiceStatus> | null = null;
 
 /**
- * Check if OpenVSP is available on the system
+ * Check if OpenVSP is available on the system — TRULY async: every probe is a
+ * bounded Bun.spawn (never spawnSync), the interpreter is resolved via
+ * findCompatiblePythonAsync, and the independent `vsp` binary / Python import
+ * / `vspaero` probes run in parallel. Memoised with a generation guard: a
+ * probe that was in flight when the cache was cleared can never write its
+ * stale result back.
  */
 export async function checkVSPAvailability(): Promise<VSPServiceStatus> {
-	if (cachedStatus) {
-		return cachedStatus;
-	}
+	if (cachedStatus) return cachedStatus;
+	if (inflightStatus) return inflightStatus;
+	const gen = statusGeneration;
+	inflightGeneration = gen;
+	inflightStatus = (async () => {
+		const status = await probeVSPStatus();
+		if (gen === statusGeneration) cachedStatus = status;
+		return status;
+	})().finally(() => {
+		if (inflightGeneration === gen) inflightStatus = null;
+	});
+	return inflightStatus;
+}
 
+async function fileExists(p: string): Promise<boolean> {
+	try {
+		return await Bun.file(p).exists();
+	} catch {
+		return false;
+	}
+}
+
+/** The parallel vsp / Python import / vspaero probe (bounded, async). */
+async function probeVSPStatus(): Promise<VSPServiceStatus> {
 	const status: VSPServiceStatus = {
 		available: false,
 		pythonApiAvailable: false,
 		vspaeroAvailable: false,
 	};
 
-	// Check for vsp/vspscript executables
 	const homeDir = process.env.HOME || process.env.USERPROFILE || "";
 	const vspPaths = [
 		join(homeDir, ".local/bin/vsp"),
@@ -147,49 +255,6 @@ export async function checkVSPAvailability(): Promise<VSPServiceStatus> {
 		"/opt/openvsp/vsp",
 		"/opt/OpenVSP/vsp",
 	];
-
-	for (const path of vspPaths) {
-		if (existsSync(path)) {
-			status.executablePath = path;
-			status.available = true;
-			break;
-		}
-	}
-
-	// Check for vsp command in PATH
-	if (!status.available) {
-		const which = spawnSync("which", ["vsp"], { encoding: "utf-8" });
-		if (which.status === 0 && which.stdout.trim()) {
-			status.executablePath = which.stdout.trim();
-			status.available = true;
-		}
-	}
-
-	// Check for Python API using compatible Python version
-	try {
-		const compatiblePython = findCompatiblePython();
-		if (compatiblePython) {
-			const pythonCheck = spawnSync(compatiblePython.path, ["-c", "import openvsp, os; print(openvsp.GetVSPVersion()); d=os.path.dirname(openvsp.__file__); v=os.path.join(d,'vspaero'); print(v if os.path.exists(v) else '')"], {
-				encoding: "utf-8",
-				timeout: 5000,
-				env: {
-					...process.env,
-					LD_LIBRARY_PATH: getLibraryPath(),
-				},
-			});
-
-			if (pythonCheck.status === 0) {
-				status.pythonApiAvailable = true;
-				status.version = (pythonCheck.stdout.split("\n")[0] || "OpenVSP").trim();
-				status.pythonPath = compatiblePython.path;
-				status.pythonSource = compatiblePython.source; status.available = true; if (pythonCheck.stdout.split("\n")[1]?.trim()) status.vspaeroAvailable = true;
-			}
-		}
-	} catch {
-		/* Python API detection failed — VSP Python bindings not installed or incompatible */
-	}
-
-	// Check for VSPAERO
 	const vspaeroPaths = [
 		join(homeDir, ".local/bin/vspaero"),
 		"/usr/bin/vspaero",
@@ -198,29 +263,68 @@ export async function checkVSPAvailability(): Promise<VSPServiceStatus> {
 		"/opt/OpenVSP/vspaero",
 	];
 
-	for (const path of vspaeroPaths) {
-		if (existsSync(path)) {
-			status.vspaeroAvailable = true;
-			break;
-		}
-	}
+	const [vspPath, pyProbe, vspaeroPath] = await Promise.all([
+		(async () => {
+			for (const p of vspPaths) {
+				if (await fileExists(p)) return p;
+			}
+			return resolveCommandPathAsync("vsp");
+		})(),
+		(async () => {
+			// Async interpreter resolution — the sync twins would block the TUI.
+			const compat = await findCompatiblePythonAsync();
+			const py = compat?.path ?? (await pythonCmdAsync());
+			if (!py) return null;
+			const res = await spawnBoundedText(
+				py,
+				[
+					"-c",
+					"import openvsp, os; print(openvsp.GetVSPVersion()); d=os.path.dirname(openvsp.__file__); v=os.path.join(d,'vspaero'); print(v if os.path.exists(v) else '')",
+				],
+				{ timeoutMs: 5000, env: { LD_LIBRARY_PATH: getLibraryPath() } },
+			);
+			if (res?.status !== 0) return null;
+			const lines = res.stdout.trim().split("\n");
+			return {
+				version: (lines[0] || "OpenVSP").trim(),
+				pythonPath: py,
+				pythonSource: compat?.source,
+				hasBundledVspaero: !!lines[1]?.trim(),
+			};
+		})(),
+		(async () => {
+			for (const p of vspaeroPaths) {
+				if (await fileExists(p)) return p;
+			}
+			return resolveCommandPathAsync("vspaero");
+		})(),
+	]);
 
-	if (!status.vspaeroAvailable) {
-		const which = spawnSync("which", ["vspaero"], { encoding: "utf-8" });
-		if (which.status === 0) {
-			status.vspaeroAvailable = true;
-		}
+	if (vspPath) {
+		status.executablePath = vspPath;
+		status.available = true;
 	}
+	if (pyProbe) {
+		status.pythonApiAvailable = true;
+		status.version = pyProbe.version;
+		status.pythonPath = pyProbe.pythonPath;
+		status.pythonSource = pyProbe.pythonSource;
+		status.available = true;
+		if (pyProbe.hasBundledVspaero) status.vspaeroAvailable = true;
+	}
+	if (vspaeroPath) status.vspaeroAvailable = true;
 
-	cachedStatus = status;
 	return status;
 }
 
 /**
- * Clear cached status (useful after installation)
+ * Clear cached status (useful after installation). Also drops any in-flight
+ * probe: a stale result can never be cached over a newer refresh.
  */
 export function clearStatusCache(): void {
+	statusGeneration++;
 	cachedStatus = null;
+	inflightStatus = null;
 }
 
 // =============================================================================
@@ -279,6 +383,24 @@ export function interpretVSPCrash(
 // guarantees uniqueness within and across processes.
 let vspScriptSeq = 0;
 
+// =============================================================================
+// Session-file lock (cross-process bridge serialization)
+// =============================================================================
+// Every bridge call spawns a fresh Python subprocess that READS and WRITES the
+// shared session model (VSP_TEMP_MODEL_PATH). Overlapping calls — the TUI and
+// the MCP server sharing one AEROTUI_HOME, or two concurrent requests in a
+// single process — would interleave their reads/writes (torn file, last-writer
+// clobber). The lock lives in session-lock.ts: ONE SQLite write transaction IS
+// the lock (Bun SQLite, busy_timeout=0, async BEGIN IMMEDIATE poll, held
+// across the op, COMMIT/ROLLBACK + close in finally). A dead holder is
+// released by SQLite's journal recovery on the next access — no stale
+// pid/token/mtime protocol. The DB sits inside the owner-private
+// getVSPTempDir() (symlink/private-path policy identical to all VSP artifacts).
+const sessionFileLock = createSessionFileLock({
+	lockPath: () => join(getVSPTempDir(), SESSION_LOCK_NAME),
+});
+const SESSION_LOCK_NAME = "vsp-session.lock.db";
+
 /**
  * Execute a Python script that uses the OpenVSP API
  */
@@ -296,11 +418,13 @@ export async function runVSPPythonScript<T>(
 		};
 	}
 
-	// Create temp file for script
-	const tempDir = join(tmpdir(), "aerotui-vsp");
-	if (!existsSync(tempDir)) {
-		mkdirSync(tempDir, { recursive: true });
-	}
+	// The bridge reads AND writes the shared session .vsp3 in a fresh
+	// subprocess — serialize every bridge call across processes (F1) so a
+	// concurrent caller never reads a half-written session model.
+	return sessionFileLock.withLock(async () => {
+	// Create temp file for script — inside the owner-private workspace, NOT a
+	// predictable world-writable /tmp/aerotui-vsp name a symlink could redirect.
+	const tempDir = getVSPTempDir();
 
 	// Unique per call (pid + monotonic seq) so concurrent VSP scripts never share
 	// a script/args/result path — a shared name races the cleanup unlink below.
@@ -341,85 +465,62 @@ with open('${safeResultPath}', 'w') as f:
 
 	writeFileSync(scriptPath, wrappedScript);
 
-	return new Promise((resolve) => {
-		// Use the same OpenVSP-capable interpreter the availability check found,
-		// not a bare "python3" — that resolves to a system Python without the
-		// openvsp module in MCP/agent/compiled-binary PATH contexts (where the
-		// mise/pyenv shims are absent), which silently breaks every VSP op.
-		const pythonBin = findCompatiblePython()?.path ?? "python3";
-		const proc = spawn(pythonBin, [scriptPath], {
-			timeout,
-			stdio: ["pipe", "pipe", "pipe"],
-			env: {
-				...process.env,
-				LD_LIBRARY_PATH: getLibraryPath(),
-			},
-		});
+	// Use the same OpenVSP-capable interpreter the availability check found,
+	// not a bare "python3" — that resolves to a system Python without the
+	// openvsp module in MCP/agent/compiled-binary PATH contexts (where the
+	// mise/pyenv shims are absent), which silently breaks every VSP op.
+	// Resolution is async (findCompatiblePythonAsync) — never the sync twin.
+	const pythonBin =
+		status.pythonPath ??
+		(await findCompatiblePythonAsync())?.path ??
+		(await pythonCmdAsync());
 
-		let stdout = "";
-		let stderr = "";
+	// Bounded async run: the deadline kills AND reaps the child; the
+	// signalCode lets the close path report a timeout-kill as "timed out"
+	// rather than a segfault (interpretVSPCrash).
+	const res = await spawnBoundedText(pythonBin, [scriptPath], {
+		timeoutMs: timeout,
+		env: { LD_LIBRARY_PATH: getLibraryPath() },
+	});
 
-		proc.stdout?.on("data", (data) => {
-			stdout += data.toString();
-		});
-
-		proc.stderr?.on("data", (data) => {
-			stderr += data.toString();
-		});
-
-		// Remove all three temp files. Runs on EVERY resolve path (success, crash,
-		// parse-fail, spawn-error) — otherwise a failed/timed-out call leaks its
-		// vsp_script_*.py + vsp_args_*.json into /tmp/aerotui-vsp forever.
-		const cleanupTemp = () => {
-			for (const p of [scriptPath, argsPath, resultPath]) {
-				try { if (existsSync(p)) unlinkSync(p); } catch { /* ignore cleanup errors */ }
-			}
+	try {
+		// Read result
+		if (existsSync(resultPath)) {
+			const resultData = JSON.parse(readFileSync(resultPath, "utf-8"));
+			return {
+				success: resultData.success,
+				data: resultData.data,
+				error: resultData.error,
+				stdout: res?.stdout,
+				stderr: res?.stderr,
+			};
+		}
+		// No result file — interpret the abnormal exit (signal-aware).
+		return {
+			success: false,
+			error: interpretVSPCrash(res?.status ?? null, res?.stdout ?? "", res?.stderr ?? "", res?.signalCode ?? null),
+			stdout: res?.stdout,
+			stderr: res?.stderr,
 		};
-
-		proc.on("close", (code, signal) => {
-			// Read result
+	} catch (e) {
+		return {
+			success: false,
+			error: `Failed to parse result: ${e}`,
+			stdout: res?.stdout,
+			stderr: res?.stderr,
+		};
+	} finally {
+		// Remove all three temp files on EVERY path (success, crash, parse-fail,
+		// spawn-error, timeout) — otherwise a failed/timed-out call leaks its
+		// vsp_script_*.py + vsp_args_*.json into the workspace forever.
+		for (const p of [scriptPath, argsPath, resultPath]) {
 			try {
-				if (existsSync(resultPath)) {
-					const resultData = JSON.parse(readFileSync(resultPath, "utf-8"));
-					cleanupTemp();
-
-					resolve({
-						success: resultData.success,
-						data: resultData.data,
-						error: resultData.error,
-						stdout,
-						stderr,
-					});
-				} else {
-					cleanupTemp();
-					resolve({
-						success: false,
-						// Pass signal so a timeout-kill (SIGTERM) isn't reported as a segfault.
-						error: interpretVSPCrash(code, stdout, stderr, signal),
-						stdout,
-						stderr,
-					});
-				}
-			} catch (e) {
-				cleanupTemp();
-				resolve({
-					success: false,
-					error: `Failed to parse result: ${e}`,
-					stdout,
-					stderr,
-				});
+				if (existsSync(p)) unlinkSync(p);
+			} catch {
+				/* ignore cleanup errors */
 			}
-		});
-
-		proc.on("error", (err) => {
-			cleanupTemp();
-			resolve({
-				success: false,
-				error: `Process error: ${err.message}`,
-				stdout,
-				stderr,
-			});
-		});
+		}
+	}
 	});
 }
 
@@ -613,9 +714,12 @@ export async function buildLoftedWing(def: WingDefinition): Promise<PythonScript
 	const invalid = validateWing(def);
 	if (invalid) return { success: false, error: invalid };
 
-	// Export each station's airfoil to a .dat ReadFileAirfoil can load.
-	const datDir = join(tmpdir(), "aerotui-vsp", "airfoils");
-	mkdirSync(datDir, { recursive: true });
+	// Export each station's airfoil to a .dat ReadFileAirfoil can load. The dir
+	// is mkdtemp'd inside the owner-private workspace (collision-safe by
+	// construction) and removed once the bridge run finishes — these dats are
+	// only read during the run, so they must not linger in a world-writable
+	// /tmp or survive into the next build (round-1 finding).
+	const datDir = mkdtempSync(join(getVSPTempDir(), "airfoils-"));
 	const datPaths: string[] = [];
 	for (let i = 0; i < def.stations.length; i++) {
 		try {
@@ -624,6 +728,7 @@ export async function buildLoftedWing(def: WingDefinition): Promise<PythonScript
 			writeFileSync(p, dat, "utf8");
 			datPaths.push(p);
 		} catch {
+			rmSync(datDir, { recursive: true, force: true });
 			return { success: false, error: `station ${i + 1}: unknown airfoil "${def.stations[i].airfoil}"` };
 		}
 	}
@@ -671,7 +776,13 @@ vsp.Update()
 vsp.WriteVSPFile("${safeTempPath}", vsp.SET_ALL)
 result["data"] = {"id": wing_id, "name": "${safeName}", "type": "WING", "children": [], "stations": ${def.stations.length}}
 `;
-	return runVSPPythonScript<VSPGeomInfo>(script);
+	try {
+		return await runVSPPythonScript<VSPGeomInfo>(script);
+	} finally {
+		// The dats are read by the subprocess only — drop them on every path
+		// (success, crash, parse failure, timeout).
+		rmSync(datDir, { recursive: true, force: true });
+	}
 }
 
 /**
@@ -775,7 +886,7 @@ export async function runVSPAero(config: VSPAeroConfig): Promise<PythonScriptRes
 	} else {
 		refLines +=
 			`# Auto-reference off the first wing so Sref/bref/cref are the real planform.\n` +
-			`_wings = [g for g in vsp.FindGeoms() if vsp.GetGeomTypeName(g) == "Wing"]\n` +
+			`_wings = [g for g in vsp.FindGeoms() if vsp.GetGeomTypeName(g).lower() == "wing"]\n` +
 			`if _wings:\n` +
 			`    vsp.SetIntAnalysisInput(sweep_name, "RefFlag", [1], 0)\n` +
 			`    vsp.SetStringAnalysisInput(sweep_name, "WingID", [_wings[0]], 0)\n`;
@@ -1122,7 +1233,7 @@ wing_id = "${safeWingId}"
 airfoil_path = "${safeAirfoilPath}"
 section_idx = ${safeSectionIndex}
 
-if vsp.GetGeomTypeName(wing_id) != "Wing":
+if vsp.GetGeomTypeName(wing_id).lower() != "wing":
     raise Exception(f"Not a wing (or not in the model): {wing_id}")
 
 # Get the XSec surface
@@ -1176,9 +1287,9 @@ if os.path.exists("${safeTempPath}"):
 wing_id = "${safeComponentId}"
 station = ${safeStation}
 
-# Verify this is a wing
+# Verify this is a wing (case-insensitive: OpenVSP reports "Wing", we store "WING")
 geom_type = vsp.GetGeomTypeName(wing_id)
-if geom_type != "Wing":
+if geom_type.lower() != "wing":
     result["error"] = f"Component is not a wing: {geom_type}"
 else:
     # Get the XSec surface

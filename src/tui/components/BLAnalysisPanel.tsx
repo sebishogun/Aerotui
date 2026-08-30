@@ -16,7 +16,7 @@ import { useKeyboard } from "@opentui/solid";
 import { For, Show, createMemo } from "solid-js";
 import type { BoundaryLayerData, BoundaryLayerPoint } from "../../core/types";
 import { predictTransition } from "../../analysis/transition";
-import { state, fetchBoundaryLayerData, setCurrentBLData } from "../stores/appStore";
+import { state, setCurrentBLData } from "../stores/appStore";
 
 // =============================================================================
 // Helper Functions
@@ -512,18 +512,14 @@ export function BLAnalysisPanel() {
 	const airfoil = () => state.selectedAirfoil;
 	const loading = () => state.loading;
 
-	// Handle keyboard
+	// Handle keyboard — the panel keeps only its LOCAL keys. Shift+B is owned
+	// by the App global handler alone: a second owner here ran the fetch twice
+	// per keypress, and the duplicate call hit the in-flight guard and flashed
+	// a false "Analysis already in progress" status.
 	useGuardedKeyboard("base", (key) => {
 
 		// Only respond on airfoils tab
 		if (state.activeTab !== "airfoils") return;
-
-		// Shift+B to fetch BL data
-		if (key.shift && key.name === "b") {
-			const alpha = state.currentResult?.alpha ?? 5;
-			fetchBoundaryLayerData(alpha);
-			return;
-		}
 
 		// Escape to clear BL data (when focused on results)
 		if (key.name === "escape" && state.focusedPanel === "results" && blData()) {

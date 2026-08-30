@@ -6,6 +6,7 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { resolveCommandPath, resolveCommandPathAsync } from "../../core/paths";
 
 // =============================================================================
 // Types
@@ -275,23 +276,118 @@ function detectAURHelper(): AURHelper {
 }
 
 // =============================================================================
+// Async Platform Detection (TUI render/event + post-install paths)
+// =============================================================================
+//
+// Same detection semantics as the sync functions above, but every check runs
+// through the async resolver / async fs — the sync `commandExists`/
+// `readFileSync` would block the event loop (e.g. `detectAURHelper` -> `which`
+// on every async deps report). The sync forms stay for the CLI doctor.
+
+/** Async `which`/`where` check via the shared resolver (bounded Bun.spawn). */
+export async function commandExistsAsync(cmd: string): Promise<boolean> {
+	return (await resolveCommandPathAsync(cmd)) !== null;
+}
+
+async function detectAURHelperAsync(): Promise<AURHelper> {
+	if (await commandExistsAsync("yay")) return "yay";
+	if (await commandExistsAsync("paru")) return "paru";
+	return "none";
+}
+
+async function detectDistroAsync(): Promise<string | undefined> {
+	try {
+		const { readFile } = await import("node:fs/promises");
+		const content = await readFile("/etc/os-release", "utf-8");
+		const idMatch = content.match(/^ID=(.*)$/m);
+		if (idMatch) {
+			const id = idMatch[1].replace(/"/g, "").toLowerCase();
+			if (id.includes("arch")) return "arch";
+			if (id.includes("ubuntu") || id.includes("debian") || id.includes("mint") || id.includes("pop")) return "debian";
+			if (id.includes("fedora") || id.includes("rhel") || id.includes("centos") || id.includes("rocky") || id.includes("alma")) return "fedora";
+			return id;
+		}
+	} catch {
+		/* unreadable — fall back to package-manager checks below */
+	}
+	if (await commandExistsAsync("pacman")) return "arch";
+	if (await commandExistsAsync("apt")) return "debian";
+	if (await commandExistsAsync("dnf") || await commandExistsAsync("yum")) return "fedora";
+	return undefined;
+}
+
+async function detectPackageManagerAsync(os: string, distro?: string): Promise<PackageManager> {
+	if (os === "macos") {
+		if (await commandExistsAsync("brew")) {
+			return {
+				name: "brew",
+				installCmd: "brew install",
+				updateCmd: "brew update",
+				checkCmd: "brew list",
+				requiresSudo: false,
+			};
+		}
+		return { name: "none", installCmd: "", updateCmd: "", checkCmd: "", requiresSudo: false };
+	}
+
+	if (os === "linux") {
+		if (distro === "arch" || (await commandExistsAsync("pacman"))) {
+			const aurHelper = await detectAURHelperAsync();
+			return {
+				name: "pacman",
+				installCmd: aurHelper !== "none" ? `${aurHelper} -S` : "pacman -S",
+				updateCmd: aurHelper !== "none" ? `${aurHelper} -Sy` : "pacman -Sy",
+				checkCmd: "pacman -Q",
+				requiresSudo: aurHelper === "none",
+				aurHelper,
+			};
+		}
+		if (distro === "debian" || (await commandExistsAsync("apt"))) {
+			return {
+				name: "apt",
+				installCmd: "apt install",
+				updateCmd: "apt update",
+				checkCmd: "dpkg -s",
+				requiresSudo: true,
+			};
+		}
+		if (distro === "fedora" || (await commandExistsAsync("dnf"))) {
+			return {
+				name: "dnf",
+				installCmd: "dnf install",
+				updateCmd: "dnf check-update",
+				checkCmd: "rpm -q",
+				requiresSudo: true,
+			};
+		}
+	}
+
+	return { name: "none", installCmd: "", updateCmd: "", checkCmd: "", requiresSudo: false };
+}
+
+/**
+ * Async twin of {@link detectPlatform} for the TUI / post-install paths:
+ * never blocks on `which`/`where` or file reads.
+ */
+export async function detectPlatformAsync(): Promise<PlatformInfo> {
+	const os = detectOS();
+	const arch = detectArch();
+	const distro = os === "linux" ? await detectDistroAsync() : undefined;
+	const packageManager = await detectPackageManagerAsync(os, distro);
+	return { os, arch, distro, packageManager };
+}
+
+// =============================================================================
 // Utility Functions
 // =============================================================================
 
 /**
- * Check if a command exists in PATH (cross-platform).
+ * Check if a command exists in PATH (cross-platform). Shares the single
+ * command-existence helper (`where` on Windows, `which` elsewhere, runtime
+ * PATH) so every dependency/install check agrees with AI-CLI detection.
  */
 export function commandExists(cmd: string): boolean {
-	// Bun.which resolves via PATH and handles PATHEXT (.exe/.cmd/.bat) on Windows.
-	try {
-		if (typeof Bun !== "undefined" && Bun.which(cmd)) return true;
-	} catch {
-		/* fall through to the shell finder */
-	}
-	// Fallback for non-Bun contexts: `where` on Windows, `which` elsewhere.
-	const finder = process.platform === "win32" ? "where" : "which";
-	const result = spawnSync(finder, [cmd], { encoding: "utf-8" });
-	return result.status === 0;
+	return resolveCommandPath(cmd) !== null;
 }
 
 /**

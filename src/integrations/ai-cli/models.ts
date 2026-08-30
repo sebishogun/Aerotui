@@ -3,13 +3,17 @@
  *
  * Runs the tool's own `… models` / `--list-models` command and parses it with the
  * registry's parser, so a chosen model is always one the tool really accepts (never
- * a made-up id). Cached per tool — the list rarely changes within a session.
+ * a made-up id). Cached per tool — the list rarely changes within a session; an
+ * explicit `refresh` re-queries (each palette open refreshes so mid-session auth
+ * changes appear) and a per-tool generation guard ensures a stale in-flight
+ * refresh from an earlier open/close cycle can never overwrite a newer one.
  */
 
 import { getAgent, type ModelInfo } from "./agents";
 import type { AICliTool } from "./types";
 
 const cache = new Map<AICliTool, ModelInfo[]>();
+const generations = new Map<AICliTool, number>();
 
 /**
  * List an agent's models. Returns [] if the tool isn't installed or errors;
@@ -28,6 +32,12 @@ export async function listAgentModels(
 		cache.set(tool, curated);
 		return curated;
 	}
+
+	// Each refresh takes a generation token; only the LATEST refresh may write
+	// the cache, so a slow stale fetch (previous palette open) can't clobber a
+	// newer result.
+	const gen = (generations.get(tool) ?? 0) + 1;
+	generations.set(tool, gen);
 
 	try {
 		const proc = Bun.spawn([agent.command, ...agent.listModelsArgs], {
@@ -57,7 +67,9 @@ export async function listAgentModels(
 			clearTimeout(timeoutId);
 		}
 		const models = agent.parseModels(out);
-		if (models.length > 0) cache.set(tool, models);
+		if (models.length > 0 && gen === (generations.get(tool) ?? 0)) {
+			cache.set(tool, models);
+		}
 		return models;
 	} catch {
 		return [];

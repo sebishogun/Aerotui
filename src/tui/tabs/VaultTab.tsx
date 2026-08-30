@@ -594,11 +594,28 @@ export function VaultTab() {
 		setStatusMessage("Vault refreshed");
 	};
 
+	// Load/export must select the airfoil BEFORE publishing the stored polar:
+	// selectAirfoil's documented invalidation clears every output owned by the
+	// PREVIOUS airfoil (currentPolar included), so publishing first would be
+	// wiped and the analysis tab would land on an airfoil with no polar. A
+	// failed selection aborts with a status message instead of publishing a
+	// polar that no longer matches the selected airfoil.
+	const selectStoredAirfoil = (polar: StoredPolar, action: string): boolean => {
+		try {
+			selectAirfoil(polar.polar.airfoil);
+			return true;
+		} catch (err) {
+			const message = err instanceof Error ? err.message : String(err);
+			setStatusMessage(`${action} failed: ${message}`);
+			return false;
+		}
+	};
+
 	const handleLoad = () => {
 		const polar = selectedPolar();
 		if (polar) {
+			if (!selectStoredAirfoil(polar, "Load")) return;
 			setCurrentPolar(polar.polar);
-			selectAirfoil(polar.polar.airfoil);
 			setStatusMessage(`Loaded polar: ${polar.polar.airfoil.name}`);
 			setActiveTab("analysis");
 		}
@@ -607,9 +624,9 @@ export function VaultTab() {
 	const handleExport = () => {
 		const polar = selectedPolar();
 		if (polar) {
+			if (!selectStoredAirfoil(polar, "Export")) return;
 			// Set the current polar and airfoil in state so ExportOverlay can use them
 			setCurrentPolar(polar.polar);
-			selectAirfoil(polar.polar.airfoil);
 			openExport();
 		}
 	};

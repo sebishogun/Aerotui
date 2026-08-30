@@ -11,6 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { getDataDir } from "../../core/paths";
 import { atomicWrite } from "../../core/atomic-write";
+import { readStreamTextSafe } from "../../core/streams";
 
 // =============================================================================
 // Context Building
@@ -490,12 +491,30 @@ export async function setupClaudeCodeMCP(configPath?: string): Promise<void> {
 	await writeMCPConfigTarget(target, "standard");
 }
 
+export interface MCPValidateOptions {
+	/** Server entry to probe (defaults to the real MCP server path). */
+	serverPath?: string;
+	/** How long the server must stay alive to count as healthy (default 500ms). */
+	healthWindowMs?: number;
+	/** TERM->KILL grace for killing the live probe (default 1000ms). */
+	killGraceMs?: number;
+}
+
 /**
- * Validate that MCP server can be spawned
+ * Validate that the MCP server can be spawned.
+ *
+ * Distinguishes an EARLY EXIT (zero OR non-zero — a stdio server must stay
+ * alive, so any exit inside the health window is a failure carrying the code +
+ * stderr tail) from a server that is ALIVE THROUGH the health window (ok — the
+ * probe is then killed and AWAITED, with TERM->KILL escalation, and every
+ * timer is cleared).
  */
-export async function validateMCPSetup(): Promise<{ ok: boolean; error?: string }> {
+export async function validateMCPSetup(
+	opts: MCPValidateOptions = {},
+): Promise<{ ok: boolean; error?: string }> {
+	const { healthWindowMs = 500, killGraceMs = 1000 } = opts;
 	try {
-		const serverPath = getMCPServerPath();
+		const serverPath = opts.serverPath ?? getMCPServerPath();
 		if (!fs.existsSync(serverPath)) {
 			return { ok: false, error: `MCP server not found: ${serverPath}` };
 		}
@@ -507,11 +526,64 @@ export async function validateMCPSetup(): Promise<{ ok: boolean; error?: string 
 			stdin: "pipe",
 		});
 
-		// Give it a moment to start, then kill it
-		await new Promise((resolve) => setTimeout(resolve, 500));
-		proc.kill();
+		let healthTimer: ReturnType<typeof setTimeout> | undefined;
+		let escTimer: ReturnType<typeof setTimeout> | undefined;
 
-		return { ok: true };
+		const clean = (): void => {
+			clearTimeout(healthTimer);
+			clearTimeout(escTimer);
+		};
+
+		// Race DIRECTLY on the exit — draining stderr must never gate exit
+		// detection (a descendant holding the probe's stderr fd open would make
+		// a full stderr read hang and turn an early exit into "healthy").
+		const exited = proc.exited.catch(() => -1);
+		// Bounded best-effort stderr tail, collected concurrently. Bounded by
+		// readStreamTextSafe's byte cap AND a 250ms race so a held-open/slow fd
+		// can't stall the error path.
+		const stderrTail = (async () => {
+			const tail = await readStreamTextSafe(proc.stderr, 4096);
+			return tail.trim().split("\n").slice(-3).join("\n");
+		})();
+		// Alive through the health window.
+		const alive = new Promise<"alive">((resolve) => {
+			healthTimer = setTimeout(() => resolve("alive"), healthWindowMs);
+		});
+
+		const outcome = await Promise.race([alive, exited]);
+		if (outcome === "alive") {
+			// Live probe: kill it (TERM, then KILL after the grace) and AWAIT its
+			// exit so nothing is left behind.
+			try {
+				proc.kill("SIGTERM");
+			} catch {
+				/* already gone */
+			}
+			escTimer = setTimeout(() => {
+				try {
+					proc.kill("SIGKILL");
+				} catch {
+					/* already gone */
+				}
+			}, killGraceMs);
+			await proc.exited.catch(() => {});
+			clean();
+			return { ok: true };
+		}
+
+		// Early exit — the process already died; no kill needed, just clean up.
+		clean();
+		const tail = await Promise.race([
+			stderrTail,
+			new Promise<string>((resolve) => {
+				const t = setTimeout(() => resolve(""), 250);
+				t.unref();
+			}),
+		]);
+		return {
+			ok: false,
+			error: `MCP server exited early (code ${outcome}): ${tail || "no output"}`,
+		};
 	} catch (err) {
 		return { ok: false, error: err instanceof Error ? err.message : String(err) };
 	}

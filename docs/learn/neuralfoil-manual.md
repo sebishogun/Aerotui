@@ -6,6 +6,8 @@ _intro · 6 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="what"></a>
+
 ## What NeuralFoil is
 
 _A physics-informed neural net trained on millions of XFOIL solutions._
@@ -20,6 +22,8 @@ NeuralFoil: physics-informed ML surrogate trained on XFOIL.
 
 - Sharpe, P. & Hansman, R. J., *NeuralFoil: An Airfoil Aerodynamics Analysis Tool Using Physics-Informed Machine Learning*, MIT / GitHub (peterdsharpe/NeuralFoil), 2023 — <https://github.com/peterdsharpe/NeuralFoil>
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
+
+<a id="use"></a>
 
 ## Using NeuralFoil from AeroTUI
 
@@ -56,6 +60,8 @@ NeuralFoil usage and the AeroSandbox toolbox.
 
 - Sharpe, P. & Hansman, R. J., *NeuralFoil: An Airfoil Aerodynamics Analysis Tool Using Physics-Informed Machine Learning*, MIT / GitHub (peterdsharpe/NeuralFoil), 2023 — <https://github.com/peterdsharpe/NeuralFoil>
 
+<a id="how-it-works"></a>
+
 ## How the surrogate works — and why optimizers love it
 
 _Shape + conditions in, coefficients + transition + confidence out; smooth and differentiable by construction._
@@ -79,6 +85,8 @@ Surrogate architecture, outputs and differentiability.
 
 - Sharpe, P. & Hansman, R. J., *NeuralFoil: An Airfoil Aerodynamics Analysis Tool Using Physics-Informed Machine Learning*, MIT / GitHub (peterdsharpe/NeuralFoil), 2023 — <https://github.com/peterdsharpe/NeuralFoil>
 - Kulfan, B. M., *Universal Parametric Geometry Representation Method*, Journal of Aircraft 45(1), 2008
+
+<a id="default-engine"></a>
 
 ## Which engine answers by default
 

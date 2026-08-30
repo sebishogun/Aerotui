@@ -23,6 +23,7 @@ import { type PlotSpec, polarSpecs } from "../visualization/plot-adapters";
 import { spawnImageWindow } from "../visualization/plot-window";
 import { closePersistentSession } from "../analysis/xfoil/persistent-wrapper";
 import { shutdownXfoilPool } from "../analysis/xfoil/pool";
+import { shutdownNeuralFoil } from "../analysis/neuralfoil/python-bridge";
 import { clearVspSessionModel } from "../integrations/openvsp/service";
 import {
 	closeXfoilGraphics,
@@ -36,6 +37,11 @@ import { ModelPalette } from "./components/ModelPalette";
 import type { AICliTool } from "../integrations/ai-cli";
 import { prefetchAgentCommandHelp } from "../integrations/ai-cli/commands";
 import { handleGlobalCtrlCKey, handleGlobalEscapeKey, handleGlobalVimModeKey } from "./global-interrupt-keys";
+import {
+	handleAnalysisGraphicsChord,
+	type AnalysisGraphicsDeps,
+} from "./analysis-graphics-keys";
+import { installAppShutdown } from "./shutdown";
 import { ExportOverlay } from "./components/ExportOverlay";
 import { PparOverlay } from "./components/PparOverlay";
 import { PointEditorOverlay } from "./components/PointEditorOverlay";
@@ -108,6 +114,7 @@ import {
 	setReynolds,
 	setStatusMessage,
 	setViscousMode,
+	shouldRunAirfoilActionKey,
 	isPanelEngaged,
 	state,
 	batchState,
@@ -125,58 +132,17 @@ import { cancelCfdRun } from "./stores/cfdViewerStore";
 import { AirfoilsTab } from "./tabs/AirfoilsTab";
 
 // =============================================================================
-// Terminal Cleanup Utility
+// Terminal Shutdown (single coordinator — see ./shutdown)
 // =============================================================================
 
 /**
- * Properly clean up terminal state and exit
- * Uses renderer.suspend() to properly exit alternate screen via native lib,
- * then does additional cleanup to ensure terminal is fully reset.
+ * Properly clean up terminal state and exit. The re-entrant coordinator in
+ * ./shutdown owns the ordering (flush session → cleanup → renderer destroy →
+ * terminal restore → exit code) and the first-request-wins rule: the in-app
+ * quit and external SIGINT/SIGTERM/SIGHUP (wired in src/index.tsx) share ONE
+ * shutdown — a second signal can never double-destroy the renderer, and no raw
+ * process.exit() bypasses the cleanup.
  */
-let shutdownPromise: Promise<void> | null = null;
-
-function cleanupAndExit(
-	renderer: ReturnType<typeof useRenderer>,
-	code: number,
-	flushSession: () => Promise<void>,
-): Promise<void> {
-	if (shutdownPromise) return shutdownPromise;
-	shutdownPromise = (async () => {
-		try {
-			await flushSession();
-		} catch {
-			// Session persistence must not trap the process in a broken terminal.
-		}
-
-		cancelActiveChatRequest();
-		cancelCfdRun();
-		closeXfoilGraphics();
-		await Promise.allSettled([closePersistentSession(), shutdownXfoilPool()]);
-		clearVspSessionModel();
-
-		try {
-			const destroy = (renderer as unknown as { destroy?: () => void | Promise<void> })
-				.destroy;
-			if (destroy) await destroy.call(renderer);
-			else renderer.suspend();
-		} catch {
-			try {
-				renderer.suspend();
-			} catch {
-				// Continue with the terminal reset below.
-			}
-		}
-
-		cleanupTerminalBackground();
-		process.stdout.write("\x1b[0m");
-		process.stdout.write("\x1b[2J");
-		process.stdout.write("\x1b[3J");
-		process.stdout.write("\x1b[H");
-		process.stdout.write("\x1b[?25h");
-		process.exitCode = code;
-	})();
-	return shutdownPromise;
-}
 import { ChatTab } from "./tabs/ChatTab";
 import { CfdTab } from "./tabs/CfdTab";
 import { DesignTab } from "./tabs/DesignTab";
@@ -676,7 +642,7 @@ const ANALYSIS_PLOT_LABELS: Record<string, string> = {
 // A no-series spec whose only job is to draw the airfoil — the data view's filler.
 const AIRFOIL_VIEW_SPEC: PlotSpec = { id: "airfoil", title: "airfoil", series: [], opts: {} };
 
-function AnalysisTab() {
+export function AnalysisTab() {
 	const polar = () => state.currentPolar;
 	const airfoil = () => state.selectedAirfoil;
 	const loading = () => state.loading;
@@ -828,9 +794,8 @@ function AnalysisTab() {
 		// the settings panel — they'd hijack the numeric input.
 		if (state.inputMode) return;
 
-		// 'c' toggles the comparison view from anywhere on the analysis tab, so the
-		// comparison is reachable without first moving focus to the center panel.
-		if (key.name === "c") {
+		// Plain 'c' toggles comparison. Shift+C belongs to the App-owned Cp chord.
+		if (key.name === "c" && !key.shift) {
 			setViewMode(viewMode() === "table" ? "compare" : "table");
 			return;
 		}
@@ -1047,6 +1012,15 @@ function AnalysisTab() {
 							{settings().alphaStep}deg)
 						</text>
 					</Show>
+
+					<box
+						id="analysis-airfoil-box"
+						flexGrow={1}
+						minHeight={8}
+						border
+						borderColor="#333333"
+						onSizeChange={() => setAnalysisLayoutTick((value) => value + 1)}
+					/>
 				</Show>
 
 				{/* COMPARISON VIEW */}
@@ -1274,6 +1248,12 @@ function AnalysisTab() {
 
 // GitTab is now imported from './tabs/GitTab'
 
+const analysisGraphicsDeps: AnalysisGraphicsDeps = {
+	fetchBoundaryLayerData,
+	showCpPlot,
+	setStatusMessage,
+};
+
 function getTabContent(tabId: TabId) {
 	// Each tab is a function that builds its {browser, main, results} panels and
 	// owns its internal signals. Call it untracked so this memo depends only on
@@ -1312,8 +1292,36 @@ export function App() {
 
 	const [sessionLoaded, setSessionLoaded] = createSignal(false);
 	const sessionPersistence = createSessionPersistenceScheduler();
+	// One shutdown path for the in-app quit and the terminal signals (wired in
+	// src/index.tsx): flush the session BEFORE the renderer is destroyed, run
+	// each cleanup step once, restore the terminal, set the conventional exit
+	// status. Re-entrant: a second request (a signal while quitting, or a quit
+	// while a signal shuts down) joins the same in-flight shutdown.
+	const shutdown = installAppShutdown({
+		renderer,
+		flushSession: sessionPersistence.flush,
+		cleanup: async () => {
+			cancelActiveChatRequest();
+			cancelCfdRun();
+			closeXfoilGraphics();
+			shutdownNeuralFoil();
+			await Promise.allSettled([closePersistentSession(), shutdownXfoilPool()]);
+			clearVspSessionModel();
+		},
+		restoreTerminal: () => {
+			cleanupTerminalBackground();
+			process.stdout.write("\x1b[0m");
+			process.stdout.write("\x1b[2J");
+			process.stdout.write("\x1b[3J");
+			process.stdout.write("\x1b[H");
+			process.stdout.write("\x1b[?25h");
+		},
+		setExitCode: (code) => {
+			process.exitCode = code;
+		},
+	});
 	const requestExit = (code = 0): void => {
-		void cleanupAndExit(renderer, code, sessionPersistence.flush);
+		void shutdown.requestShutdown(code);
 	};
 	// Persist the session (debounced) whenever tab / airfoil / settings change.
 	createEffect(() => {
@@ -1626,27 +1634,24 @@ export function App() {
 				}
 				break;
 
-			// Airfoil actions (works on airfoils OR analysis tab)
+			// Airfoil actions (works on airfoils OR analysis tab). Batch mode owns
+			// these keys in the browser ('a' selects all, Shift+P runs the batch
+			// polar) — both global listeners fire for the same key, so the guard
+			// here is the single-owner contract.
 			case "a":
-				if (
-					(state.activeTab === "airfoils" || state.activeTab === "analysis") &&
-					state.selectedAirfoil
-				) {
+				if (shouldRunAirfoilActionKey(state.activeTab, batchState.batchMode, state.selectedAirfoil !== null)) {
 					runQuickAnalysis();
 				}
 				break;
 
 			case "p":
 				// Ctrl+p = the documented "command palette" chord; the ':'
-				// CommandMode absorbed the old palette.
+				// CommandMode absorbed the old palette. (Still global in batch mode.)
 				if (key.ctrl) {
 					openCommandMode();
 					return;
 				}
-				if (
-					(state.activeTab === "airfoils" || state.activeTab === "analysis") &&
-					state.selectedAirfoil
-				) {
+				if (shouldRunAirfoilActionKey(state.activeTab, batchState.batchMode, state.selectedAirfoil !== null)) {
 					// Generate the polar with the selected engine and render it IN the
 					// TUI (cycle the plots with "."). We deliberately do NOT pop XFOIL's
 					// native X11 graphics windows here: on a floating WM they sit ON TOP
@@ -1697,37 +1702,9 @@ export function App() {
 				break;
 			case "C":
 			case "c":
-				// Shift+C (arrives as name "c" + shift): Context-dependent
-				// - In Analysis tab main panel: adds polar to comparison (handled by AnalysisTab)
-				// - Elsewhere: Cp plot in XFOIL graphics window
-				if (!key.shift) break; // plain 'c' is handled by the tab components
-				if (state.activeTab === "analysis" && isPanelEngaged("main")) {
-					// Let AnalysisTab handle adding to comparison
-					break;
-				}
-				// XFOIL graphics windows belong to the airfoils/analysis tabs —
-				// on Design, Shift+C is the Design Compare overlay (it used to
-				// ALSO pop the Cp X11 window from here: two handlers, one key).
-				if (state.activeTab !== "airfoils" && state.activeTab !== "analysis") break;
-				if (state.selectedAirfoil) {
-					const alpha = state.currentResult?.alpha ?? 5;
-					const Re = state.analysisSettings.Re;
-					setStatusMessage(`Opening XFOIL Cp plot (alpha=${alpha}deg)...`);
-					showCpPlot(state.selectedAirfoil, alpha, Re, {
-						Mach: state.analysisSettings.Mach,
-						Ncrit: state.analysisSettings.Ncrit,
-					})
-						.then((gfx) => {
-							setStatusMessage(
-								gfx.isRunning()
-									? "XFOIL Cp plot open"
-									: "XFOIL Cp plot failed to open (no display? check $DISPLAY)",
-							);
-						})
-						.catch((err) => {
-							setStatusMessage(`XFOIL error: ${err.message}`);
-						});
-				}
+			case "B":
+			case "b":
+				if (handleAnalysisGraphicsChord(key, analysisGraphicsDeps)) return;
 				break;
 			case "P":
 				// Shift+P: Context-dependent
@@ -1770,18 +1747,6 @@ export function App() {
 						.catch((err) => {
 							setStatusMessage(`XFOIL error: ${err.message}`);
 						});
-				}
-				break;
-			case "B":
-			case "b":
-				// Shift+B: Boundary layer analysis (arrives as name "b" + shift).
-				// Gated to the airfoils/analysis tabs like the other XFOIL-graphics
-				// chords (O/C/P) — on Design/VSP `b` adds a rib, so an un-gated
-				// Shift+B fired a stray XFOIL BL fetch from those tabs.
-				if (state.activeTab !== "airfoils" && state.activeTab !== "analysis") break;
-				if (key.shift && state.selectedAirfoil) {
-					const alpha = state.currentResult?.alpha ?? 5;
-					fetchBoundaryLayerData(alpha);
 				}
 				break;
 		}

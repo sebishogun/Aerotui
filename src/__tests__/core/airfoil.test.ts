@@ -86,6 +86,13 @@ describe("NACA 4-Digit Generation", () => {
 		expect(() => generateNACA4("12345")).toThrow();
 	});
 
+	test("rejects 4-character designations containing non-numeric characters", () => {
+		expect(() => generateNACA4("12zz")).toThrow();
+		expect(() => generateNACA4("0a12")).toThrow();
+		expect(() => generateNACA4("1b34")).toThrow();
+		expect(() => generateNACA4("12 4")).toThrow();
+	});
+
 	test("coordinates start at trailing edge", () => {
 		const airfoil = generateNACA4("2412");
 		const coords = airfoil.coordinates!;

@@ -156,8 +156,18 @@ export interface Polar {
 	source: "neuralfoil" | "xfoil" | "analytical" | "openfoam";
 	/** Timestamp */
 	timestamp: Date;
-	/** Convergence statistics (XFOIL only) */
+	/**
+	 * Convergence statistics (XFOIL, and OpenFOAM polars: `totalPoints` is the
+	 * requested sweep size, `convergedPoints` the kept points, `failedAlphas`
+	 * the diverged/failed angles — non-completed points are omitted from
+	 * `points`, never reinterpreted as converged).
+	 */
 	convergenceStats?: ConvergenceStats;
+	/**
+	 * True when a multi-point sweep was aborted (OpenFOAM): `points` holds only
+	 * the already-completed points; the in-flight point is omitted.
+	 */
+	cancelled?: boolean;
 	/** Independent variable swept (default "alpha"); drives plot x-axes. */
 	sweepVar?: SweepVar;
 }
@@ -401,6 +411,12 @@ export interface AnalysisConfig {
 	/** Reynolds number — reaches the OpenFOAM engine (which needs it explicitly). */
 	Re?: number;
 	/**
+	 * AbortSignal forwarded to engines that support cancellation (the OpenFOAM
+	 * solver/VTK process groups). Threaded through the router so CLI surfaces
+	 * can kill the whole detached tree on Ctrl-C instead of orphaning it.
+	 */
+	signal?: AbortSignal;
+	/**
 	 * Explicit alpha list for a polar (from the piecewise point distribution).
 	 * When set it OVERRIDES the uniform alphaRange — every engine solves exactly
 	 * these angles. Lets density be concentrated per-region across all engines.
@@ -632,6 +648,11 @@ export interface AppState {
 	learnInitialModule: string | null;
 	/** Settings panel open */
 	settingsOpen: boolean;
+	/** Settings numeric-field edit active. The authoritative scope the global
+	 *  interrupt router reads to defer Esc to the overlay: while true, the first
+	 *  Esc cancels the edit (Settings stays open) and only the next closes.
+	 *  Cleared on overlay close/open, unmount and tab transitions. */
+	settingsEditingOpen: boolean;
 	/** Export dialog open */
 	exportOpen: boolean;
 	/** XFOIL PPAR panel-control overlay open */

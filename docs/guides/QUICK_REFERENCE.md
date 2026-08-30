@@ -79,6 +79,8 @@ aerotui flap "NACA 0012" 10 0.75 -o flapped.dat
 ```bash
 --json           # JSON output
 -o file.json     # Write to file
+-o out.plr       # polar exports: .plr (XFOIL) / .xlsx (Excel) / .py (matplotlib)
+                 # extension match is case-insensitive; other extensions rejected
 -e xfoil         # Force XFOIL engine
 -e neuralfoil    # Force NeuralFoil engine
 ```

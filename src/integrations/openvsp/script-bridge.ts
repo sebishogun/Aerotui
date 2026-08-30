@@ -5,11 +5,19 @@
  * This is a fallback that generates and executes AngelScript files.
  */
 
-import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync, readFileSync, unlinkSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir, homedir } from "node:os";
-import type { VSPModel, VSPGeomInfo, WingGeomParams, FuselageGeomParams } from "./types";
+import { existsSync, writeFileSync, readFileSync, unlinkSync } from "node:fs";
+import { basename, join } from "node:path";
+import { homedir } from "node:os";
+import { getVSPTempDir } from "./service";
+import { spawnBoundedText } from "../../core/streams";
+import { resolveCommandPathAsync } from "../../core/paths";
+import type {
+	FuselageGeomParams,
+	VSPGeomInfo,
+	VSPGeomType,
+	VSPModel,
+	WingGeomParams,
+} from "./types";
 
 // =============================================================================
 // Script Templates
@@ -46,99 +54,189 @@ const SCRIPT_FOOTER = `
 }
 `;
 
+export const VSPScriptMetaMarker = "AEROTUI_META:";
+
+export interface VspscriptMetaRecord {
+	geomId: string;
+	name: string;
+	type: VSPGeomType;
+}
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters must not reach an AngelScript literal
+const AS_ESCAPE_RE = /[\\"\n\r\t\x00-\x1f\x7f]/g;
+
+export function escapeAngelScriptString(value: string): string {
+	return value.replace(AS_ESCAPE_RE, (character) => {
+		switch (character) {
+			case "\\":
+				return "\\\\";
+			case '"':
+				return '\\"';
+			case "\n":
+				return "\\n";
+			case "\r":
+				return "\\r";
+			case "\t":
+				return "\\t";
+			default:
+				return "";
+		}
+	});
+}
+
+export function parseVspscriptMetaRecord(output: string): VspscriptMetaRecord | null {
+	let payload: string | null = null;
+	for (const line of output.split("\n")) {
+		if (line.startsWith(VSPScriptMetaMarker)) {
+			payload = line.slice(VSPScriptMetaMarker.length);
+		}
+	}
+	if (payload === null) return null;
+
+	try {
+		const parsed = JSON.parse(payload) as Record<string, unknown>;
+		if (
+			typeof parsed.geomId === "string" &&
+			parsed.geomId.length > 0 &&
+			typeof parsed.name === "string" &&
+			parsed.name.length > 0 &&
+			typeof parsed.type === "string" &&
+			parsed.type.length > 0
+		) {
+			return {
+				geomId: parsed.geomId,
+				name: parsed.name,
+				type: parsed.type as VSPGeomType,
+			};
+		}
+	} catch {
+		return null;
+	}
+	return null;
+}
+
+export function vspscriptWingModel(
+	record: VspscriptMetaRecord,
+	outputPath: string,
+): VSPModel {
+	const geometry: VSPGeomInfo = {
+		id: record.geomId,
+		name: record.name,
+		type: record.type,
+		children: [],
+	};
+	return {
+		name: basename(outputPath).replace(/\.vsp3$/i, ""),
+		filePath: outputPath,
+		geometries: [geometry],
+		modified: false,
+	};
+}
+
 // =============================================================================
 // Script Generator
 // =============================================================================
 
 export class VSPScriptBridge {
-	private vspscriptPath: string;
+	/** Resolved vspscript path, or "" when probed absent; null = not yet probed. */
+	private vspscriptPath: string | null = null;
+	private explicitPath: string | undefined;
+	private resolving: Promise<string | null> | null = null;
 	private tempDir: string;
+	private scriptSeq = 0;
 
-	constructor() {
-		// Find vspscript
-		const which = spawnSync("which", ["vspscript"], { encoding: "utf-8" });
-		this.vspscriptPath = which.status === 0 ? which.stdout.trim() : "";
-		this.tempDir = join(tmpdir(), "aerotui-vsp-scripts");
-
-		if (!existsSync(this.tempDir)) {
-			mkdirSync(this.tempDir, { recursive: true });
-		}
+	constructor(opts: { vspscriptPath?: string } = {}) {
+		// NEVER sync-probe here: constructing the bridge (VSPTab render path)
+		// must spawn zero commands. An explicit path is a test seam and wins.
+		this.explicitPath = opts.vspscriptPath;
+		if (opts.vspscriptPath) this.vspscriptPath = opts.vspscriptPath;
+		// Owner-private workspace (not /tmp/aerotui-vsp-scripts): a predictable
+		// world-writable name let a pre-planted symlink redirect our script write
+		// (CWE-59/CWE-377, round-1 finding).
+		this.tempDir = getVSPTempDir();
 	}
 
 	/**
-	 * Check if vspscript is available
+	 * Resolve vspscript lazily: bounded async PATH lookup, shared by concurrent
+	 * callers (single in-flight probe). Zero spawns at import/construction.
+	 */
+	async resolveVspscript(): Promise<string | null> {
+		if (this.vspscriptPath !== null) return this.vspscriptPath || null;
+		if (this.resolving) return this.resolving;
+		this.resolving = resolveCommandPathAsync("vspscript")
+			.then((p) => {
+				this.vspscriptPath = p ?? "";
+				return p;
+			})
+			.finally(() => {
+				this.resolving = null;
+			});
+		return this.resolving;
+	}
+
+	/**
+	 * Check if vspscript is available (resolved state). Sync by design — the
+	 * TUI renders this; resolution itself happens async via resolveVspscript.
 	 */
 	isAvailable(): boolean {
-		return this.vspscriptPath !== "" && existsSync(this.vspscriptPath);
+		return this.vspscriptPath !== null && this.vspscriptPath !== "" && existsSync(this.vspscriptPath);
 	}
 
 	/**
 	 * Execute a script and return output
 	 */
-	private async executeScript(script: string, timeout = 60000): Promise<{ success: boolean; output: string; error?: string }> {
-		if (!this.isAvailable()) {
+	/**
+	 * Execute a script and return output (bounded async run of the resolved
+	 * binary; the temp script is always cleaned up).
+	 */
+	async executeScript(script: string, timeout = 60000): Promise<{ success: boolean; output: string; error?: string }> {
+		const vspscriptPath = (await this.resolveVspscript()) ?? "";
+		if (!vspscriptPath || !existsSync(vspscriptPath)) {
 			return { success: false, output: "", error: "vspscript not found" };
 		}
 
-		const scriptPath = join(this.tempDir, `script_${Date.now()}.vspscript`);
+		const scriptPath = join(this.tempDir, `script_${process.pid}_${Date.now()}_${this.scriptSeq++}.vspscript`);
 		writeFileSync(scriptPath, script);
 
-		return new Promise((resolve) => {
+		try {
 			// vspscript links libvsp/libcminpack at runtime — keep ~/.local/lib on
 			// the loader path (matches the Python bridge's LD_LIBRARY_PATH).
 			const localLib = `${process.env.HOME}/.local/lib`;
-			const proc = spawn(this.vspscriptPath, ["-script", scriptPath], {
-				timeout,
-				stdio: ["pipe", "pipe", "pipe"],
+			const res = await spawnBoundedText(vspscriptPath, ["-script", scriptPath], {
+				timeoutMs: timeout,
 				env: {
-					...process.env,
 					LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH
 						? `${localLib}:${process.env.LD_LIBRARY_PATH}`
 						: localLib,
 				},
 			});
 
-			let stdout = "";
-			let stderr = "";
+			const stdout = res?.stdout ?? "";
+			const stderr = res?.stderr ?? "";
 
-			proc.stdout?.on("data", (data) => {
-				stdout += data.toString();
-			});
+			// vspscript returns various exit codes even on success
+			// Check output for success indicators rather than just exit code
+			const outputLower = stdout.toLowerCase();
+			const hasSuccess = outputLower.includes("created") ||
+			                   outputLower.includes("saved") ||
+			                   outputLower.includes("exported") ||
+			                   outputLower.includes("successfully");
+			const hasError = outputLower.includes("error:") ||
+			                 outputLower.includes("failed") ||
+			                 stderr.toLowerCase().includes("error");
 
-			proc.stderr?.on("data", (data) => {
-				stderr += data.toString();
-			});
-
-			proc.on("close", (code) => {
-				// Clean up script file
+			if (res?.status === 0 || (hasSuccess && !hasError)) {
+				return { success: true, output: stdout };
+			}
+			return { success: false, output: stdout, error: stderr || `Exit code: ${res?.status}` };
+		} finally {
+			// Clean up the script file on EVERY path.
 			try {
-					unlinkSync(scriptPath);
-				} catch {
-					/* temp script cleanup is best-effort — won't affect results */
-				}
-
-				// vspscript returns various exit codes even on success
-				// Check output for success indicators rather than just exit code
-				const outputLower = stdout.toLowerCase();
-				const hasSuccess = outputLower.includes("created") ||
-				                   outputLower.includes("saved") ||
-				                   outputLower.includes("exported") ||
-				                   outputLower.includes("successfully");
-				const hasError = outputLower.includes("error:") ||
-				                 outputLower.includes("failed") ||
-				                 stderr.toLowerCase().includes("error");
-
-				if (code === 0 || (hasSuccess && !hasError)) {
-					resolve({ success: true, output: stdout });
-				} else {
-					resolve({ success: false, output: stdout, error: stderr || `Exit code: ${code}` });
-				}
-			});
-
-			proc.on("error", (err) => {
-				resolve({ success: false, output: "", error: err.message });
-			});
-		});
+				unlinkSync(scriptPath);
+			} catch {
+				/* temp script cleanup is best-effort — won't affect results */
+			}
+		}
 	}
 
 	/**
@@ -146,19 +244,29 @@ export class VSPScriptBridge {
 	 */
 	generateWingScript(params: WingGeomParams, outputPath?: string): string {
 		const name = params.name || "Wing";
-		const saveCmd = outputPath ? `WriteVSPFile( "${outputPath}", SET_ALL );` : "";
+		const safeName = escapeAngelScriptString(name);
+		const saveCmd = outputPath
+			? `WriteVSPFile( "${escapeAngelScriptString(outputPath)}", SET_ALL );`
+			: "";
+		const metaPrefix = `${VSPScriptMetaMarker}{"geomId":"`;
+		const metaSuffix = `","name":"${escapeAngelScriptString(name)}","type":"WING"}`;
+		const metaCmd = outputPath
+			? `    Print( "${escapeAngelScriptString(metaPrefix)}" + wid + "${escapeAngelScriptString(metaSuffix)}" );`
+			: "";
 
 		return `${SCRIPT_HEADER}
     //==== Add Wing ====//
     string wid = AddGeom( "WING", "" );
-    SetGeomName( wid, "${name}" );
+    SetGeomName( wid, "${safeName}" );
 
     //==== Set Wing Parameters ====//
     SetWingSectionParams( wid, ${params.span / 2}, ${params.rootChord}, ${params.tipChord}, ${params.sweep || 0}, ${params.dihedral || 0} );
 
     ${saveCmd}
 
-    Print( "Wing created: ${name} (span=${params.span}m)" );
+    ${metaCmd}
+
+    Print( "Wing created: ${safeName} (span=${params.span}m)" );
 ${SCRIPT_FOOTER}`;
 	}
 
@@ -356,6 +464,29 @@ ${SCRIPT_FOOTER}`;
 	async createWing(params: WingGeomParams, outputPath?: string): Promise<{ success: boolean; output: string; error?: string }> {
 		const script = this.generateWingScript(params, outputPath);
 		return this.executeScript(script);
+	}
+
+	async createWingWithModel(
+		params: WingGeomParams,
+		outputPath: string,
+	): Promise<{
+		success: boolean;
+		output: string;
+		error?: string;
+		model?: VSPModel;
+	}> {
+		const result = await this.createWing(params, outputPath);
+		if (!result.success) return result;
+
+		const record = parseVspscriptMetaRecord(result.output);
+		if (!record) {
+			return {
+				success: false,
+				output: result.output,
+				error: "vspscript created the wing but the metadata record was missing or malformed",
+			};
+		}
+		return { ...result, model: vspscriptWingModel(record, outputPath) };
 	}
 
 	/**

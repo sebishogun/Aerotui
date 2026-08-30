@@ -167,4 +167,26 @@ describe("XfoilProcessPool — deterministic fake binary", () => {
 		expect(stats.activeWorkers).toBe(0);
 		expect(stats.queuedJobs).toBe(0);
 	}, 30000);
+
+	test("in-flight release after shutdown must not repopulate the free list", async () => {
+		const pool = new XfoilProcessPool({ workers: 2, xfoilPath: FAKE });
+		// ALFA 55 makes the fake sleep 0.5s — the job stays in-flight while we
+		// shut the pool down underneath it.
+		const slow = pool.analyze(af, { alpha: 55, Re: 1e6 });
+		await Bun.sleep(150); // slow job is now running on one worker
+		expect(pool.getStats().activeWorkers).toBe(1); // one busy, one idle
+		await pool.shutdown();
+		const r = await slow; // completes AFTER shutdown → finally → release
+		expect(r.CL).toBeCloseTo(0.8094, 4);
+		// The shut-down pool must stay empty — the old code pushed the finished
+		// worker back into availableWorkers, so a dead pool reported a busy
+		// worker (activeWorkers = 1) and the NEXT initialize resurrected it
+		// (activeWorkers went negative).
+		expect(pool.getStats().activeWorkers).toBe(0);
+		// Re-init after a post-shutdown release must not carry the dead worker.
+		const again = await pool.analyze(af, { alpha: 1, Re: 1e6 });
+		expect(again.CL).toBeCloseTo(0.8094, 4);
+		expect(pool.getStats().activeWorkers).toBe(0);
+		await pool.shutdown();
+	}, 30000);
 });

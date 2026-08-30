@@ -29,6 +29,7 @@ import {
 	isAutoSaveEnabled,
 	isBatchSelected,
 	nextTab,
+	openChatHelp,
 	openGlobalSearch,
 	openHelp,
 	openLearn,
@@ -36,6 +37,7 @@ import {
 	openSettings,
 	openTutorialList,
 	prevTab,
+	setPanelParams,
 	publishModelTriangles,
 	removePolarFromComparison,
 	resetChatScrollback,
@@ -63,16 +65,18 @@ import {
 	setGitDiffOpen,
 	setInputMode,
 	setReynolds,
+	setSettingsEditing,
 	setStatusMessage,
 	state,
 	toggleBatchMode,
 	toggleBatchSelect,
 	toggleHelp,
+	toggleSettings,
 	topOverlayScope,
 } from "../../tui/stores/appStore";
 import type { ChatArtifactModelState } from "../../chat/artifacts";
 import { generateNACA4 } from "../../core/airfoil";
-import type { Polar } from "../../core/types";
+import type { PanelParameters, Polar } from "../../core/types";
 
 const artifactState = (png: string, at: number): ChatArtifactModelState => ({
 	kind: "model",
@@ -108,6 +112,7 @@ beforeEach(() => {
 	closeAllOverlays();
 	clearComparisonPolars();
 	clearBatchSelection();
+	setCurrentPolar(null);
 	if (getBatchState().batchMode) toggleBatchMode();
 	setActiveTab("airfoils");
 });
@@ -172,6 +177,40 @@ describe("overlay predicates (useGuardedKeyboard's source of truth)", () => {
 	});
 });
 
+describe("settings editing flag (Section-8 F7 authoritative scope)", () => {
+	test("setSettingsEditing flips the authoritative flag", () => {
+		expect(state.settingsEditingOpen).toBe(false);
+		setSettingsEditing(true);
+		expect(state.settingsEditingOpen).toBe(true);
+		setSettingsEditing(false);
+		expect(state.settingsEditingOpen).toBe(false);
+	});
+
+	test("close/open/toggle/tab-transition all clear the flag (no stale Esc deferral)", () => {
+		openSettings();
+		setSettingsEditing(true);
+		closeSettings();
+		expect(state.settingsEditingOpen).toBe(false);
+
+		openSettings();
+		setSettingsEditing(true);
+		toggleSettings();
+		expect(state.settingsEditingOpen).toBe(false);
+		expect(state.settingsOpen).toBe(false);
+
+		openSettings();
+		setSettingsEditing(true);
+		setActiveTab("vault");
+		expect(state.settingsEditingOpen).toBe(false);
+
+		openSettings();
+		setSettingsEditing(true);
+		openSettings();
+		expect(state.settingsEditingOpen).toBe(false);
+		expect(state.settingsOpen).toBe(true);
+	});
+});
+
 describe("tab cycling", () => {
 	test("nextTab wraps around the canonical order", () => {
 		setActiveTab("git"); // last in the cycle (matches the 1-8 / TabBar order)
@@ -204,6 +243,51 @@ describe("tab cycling", () => {
 			expect(state.inputMode).toBe(false);
 			expect(state.gitDiffOpen).toBe(false);
 		}
+	});
+});
+
+describe("tab switch closes chat-owned blocking overlays", () => {
+	test("leaving Chat closes the agent-help overlay so base keys stay unblocked", () => {
+		setActiveTab("chat");
+		openChatHelp("resolve");
+		expect(state.chatHelpOpen).toBe(true);
+		expect(state.chatHelpTool).toBe("resolve");
+		expect(anyBlockingOverlayOpen()).toBe(true);
+		expect(topOverlayScope()).toBe("chat-help");
+
+		setActiveTab("analysis");
+
+		expect(state.chatHelpOpen).toBe(false);
+		expect(state.chatHelpTool).toBeNull();
+		expect(anyBlockingOverlayOpen()).toBe(false);
+	});
+
+	test("nextTab/prevTab route through the same cleanup — chat help cannot survive a cycle", () => {
+		setActiveTab("chat");
+		openChatHelp("resolve");
+		nextTab();
+		expect(state.chatHelpOpen).toBe(false);
+		expect(state.chatHelpTool).toBeNull();
+		expect(anyBlockingOverlayOpen()).toBe(false);
+
+		setActiveTab("chat");
+		openChatHelp("resolve");
+		prevTab();
+		expect(state.chatHelpOpen).toBe(false);
+		expect(state.chatHelpTool).toBeNull();
+		expect(anyBlockingOverlayOpen()).toBe(false);
+	});
+
+	test("re-entering Chat does not resurrect a closed help overlay", () => {
+		setActiveTab("chat");
+		openChatHelp("resolve");
+		setActiveTab("git");
+		expect(state.chatHelpOpen).toBe(false);
+
+		setActiveTab("chat");
+		expect(state.chatHelpOpen).toBe(false);
+		expect(state.chatHelpTool).toBeNull();
+		expect(anyBlockingOverlayOpen()).toBe(false);
 	});
 });
 
@@ -329,6 +413,76 @@ describe("airfoil result ownership", () => {
 
 		expect(store.publishIfAnalysisCurrent(context, () => (published = true))).toBe(false);
 		expect(published).toBe(false);
+	});
+});
+
+describe("panel parameter changes invalidate results (F6)", () => {
+	const panelParams = (): PanelParameters => ({
+		numPanels: 200,
+		bunching: 1,
+		teLeDensityRatio: 1,
+		refinedAreaLocation: 0,
+	});
+
+	test("setPanelParams clears the current result and polar before publishing", () => {
+		const airfoil = generateNACA4("0012");
+		selectAirfoil(airfoil);
+		setCurrentPolar(polar(airfoil.name));
+		expect(state.currentPolar).not.toBeNull();
+
+		setPanelParams(panelParams());
+
+		expect(state.currentPolar).toBeNull();
+		expect(state.analysisSettings.panelParams).toEqual(panelParams());
+	});
+
+	test("setPanelParams(null) clears the override AND invalidates like every other setting", () => {
+		const airfoil = generateNACA4("0012");
+		selectAirfoil(airfoil);
+		setCurrentPolar(polar(airfoil.name));
+		setPanelParams(panelParams());
+		expect(state.analysisSettings.panelParams).toEqual(panelParams());
+
+		setPanelParams(null);
+
+		expect(state.analysisSettings.panelParams).toBeUndefined();
+		expect(state.currentPolar).toBeNull();
+	});
+
+	test("an equal (no-op) change still invalidates — matching setMach/setNcrit policy", () => {
+		const airfoil = generateNACA4("0012");
+		selectAirfoil(airfoil);
+		setCurrentPolar(polar(airfoil.name));
+		setPanelParams(panelParams());
+		setCurrentPolar(polar(airfoil.name));
+		expect(state.currentPolar).not.toBeNull();
+
+		setPanelParams(panelParams()); // same value again
+
+		expect(state.currentPolar).toBeNull();
+	});
+});
+
+describe("airfoil action key ownership (F3)", () => {
+	test("batch mode takes 'a'/'p' away from the App's single-airfoil handlers", async () => {
+		const store = (await import("../../tui/stores/appStore")) as typeof import("../../tui/stores/appStore") & {
+			shouldRunAirfoilActionKey: (tab: string, batchMode: boolean, hasSelected: boolean) => boolean;
+		};
+		expect(store.shouldRunAirfoilActionKey).toBeFunction();
+
+		// Batch mode on: the browser owns 'a' (select all) and Shift+P (batch
+		// polar) — the App's quick-analysis/polar handlers must not fire at all.
+		expect(store.shouldRunAirfoilActionKey("airfoils", true, true)).toBe(false);
+		expect(store.shouldRunAirfoilActionKey("analysis", true, true)).toBe(false);
+
+		// Batch mode off: airfoils/analysis with a selection run the actions.
+		expect(store.shouldRunAirfoilActionKey("airfoils", false, true)).toBe(true);
+		expect(store.shouldRunAirfoilActionKey("analysis", false, true)).toBe(true);
+
+		// Other tabs or no selection never run them.
+		expect(store.shouldRunAirfoilActionKey("design", false, true)).toBe(false);
+		expect(store.shouldRunAirfoilActionKey("vault", false, true)).toBe(false);
+		expect(store.shouldRunAirfoilActionKey("airfoils", false, false)).toBe(false);
 	});
 });
 

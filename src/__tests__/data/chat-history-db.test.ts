@@ -76,3 +76,56 @@ describe("ChatHistoryDB migrations", () => {
 		migrated.close();
 	});
 });
+
+describe("ChatHistoryDB deterministic reload order", () => {
+	test("messages sharing one second-precision timestamp reload in stable insertion (id) order", () => {
+		home = mkdtempSync(join(tmpdir(), "aerotui-chat-ties-"));
+		process.env.AEROTUI_HOME = home;
+		const db = new ChatHistoryDB();
+		try {
+			const sessionId = db.createSession();
+			// addMessages stores second-precision strings — all four rows share
+			// the SAME timestamp, so reload order must fall back to the rowid/id.
+			db.addMessages(sessionId, [
+				{ role: "user", content: "first user", timestamp: new Date(1750000000000) },
+				{ role: "assistant", content: "first assistant", timestamp: new Date(1750000000400) },
+				{ role: "user", content: "second user", timestamp: new Date(1750000000600) },
+				{ role: "assistant", content: "second assistant", timestamp: new Date(1750000000900) },
+			]);
+
+			const reloaded = db.getMessages(sessionId);
+			expect(reloaded.map((m) => m.role)).toEqual([
+				"user",
+				"assistant",
+				"user",
+				"assistant",
+			]);
+			expect(reloaded.map((m) => m.content)).toEqual([
+				"first user",
+				"first assistant",
+				"second user",
+				"second assistant",
+			]);
+			// every row is a valid parsed date
+			for (const m of reloaded) expect(m.timestamp.getTime()).toBe(1750000000000);
+		} finally {
+			db.close();
+		}
+	});
+
+	test("first user message is deterministic under identical timestamps", () => {
+		home = mkdtempSync(join(tmpdir(), "aerotui-chat-ties-first-"));
+		process.env.AEROTUI_HOME = home;
+		const db = new ChatHistoryDB();
+		try {
+			const sessionId = db.createSession();
+			db.addMessages(sessionId, [
+				{ role: "assistant", content: "eager assistant", timestamp: new Date(1750000000000) },
+				{ role: "user", content: "actual first question", timestamp: new Date(1750000000300) },
+			]);
+			expect(db.getFirstUserMessage(sessionId)).toBe("actual first question");
+		} finally {
+			db.close();
+		}
+	});
+});

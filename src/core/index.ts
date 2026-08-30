@@ -58,6 +58,8 @@ export {
 // src/analysis/router.ts)
 export {
 	analyzePolar,
+	tryAnalyzePolar,
+	POLAR_CHARACTERISTICS_NOTE,
 	findAlphaForCL,
 	interpolatePolar,
 } from "./polar";

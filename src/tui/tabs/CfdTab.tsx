@@ -170,8 +170,10 @@ export function CfdTab() {
 			inc: () => setAlpha((a) => round1(a + 0.5)),
 		},
 		{
+			// Reference speed only — the solver is incompressible (Mach 0); the
+			// speed sets Re (rho·U·c/mu), never a Mach number.
 			label: "freestream",
-			value: () => `${speed()} m/s · M${(speed() / 343).toFixed(2)}`,
+			value: () => `${speed()} m/s · M 0 (incompressible)`,
 			dec: () => setSpeed((s) => Math.max(10, s - 5)),
 			inc: () => setSpeed((s) => Math.min(280, s + 5)),
 		},
@@ -589,18 +591,30 @@ export function CfdTab() {
 				airfoil,
 				onPoint: (done, total, alpha, solved) =>
 					process.stdout.write(
-						`[${done}/${total}] alpha=${alpha}deg  CL=${solved.Cl.toFixed(3)}  CD=${solved.Cd.toFixed(4)}\n`,
+						`[${done}/${total}] alpha=${alpha}deg  CL=${solved.Cl.toFixed(3)}  CD=${solved.Cd.toFixed(4)}${solved.completed ? "" : "  (diverged — omitted)"}\n`,
 					),
 				signal: controller.signal,
 			});
-			if (controller.signal.aborted) return;
+			// A cancelled sweep KEEPS the already-completed points (flagged
+			// cancelled) — the in-flight point is omitted, nothing is discarded.
+			const stats = polar.convergenceStats;
+			const failed =
+				stats && stats.failedAlphas.length > 0
+					? `, ${stats.failedAlphas.length} diverged/failed`
+					: "";
 			if (polar.points.length > 0) {
 				addPolarToComparison(polar);
 				setStatusMessage(
-					`OpenFOAM polar (${polar.points.length} pts) added — see the Analysis tab plots`,
+					polar.cancelled
+						? `OpenFOAM polar cancelled — kept ${polar.points.length} of ${stats?.totalPoints ?? alphas.length} completed points${failed}`
+						: `OpenFOAM polar: ${polar.points.length} of ${stats?.totalPoints ?? alphas.length} points completed${failed} — see the Analysis tab plots`,
 				);
 			} else {
-				setStatusMessage("Sweep produced no points");
+				setStatusMessage(
+					polar.cancelled
+						? "OpenFOAM polar cancelled before any point completed"
+						: "Sweep produced no completed points",
+				);
 			}
 		} catch (error) {
 			setStatusMessage(
@@ -638,7 +652,9 @@ export function CfdTab() {
 		const polar: Polar = {
 			airfoil: provenance.airfoil,
 			Re: provenance.Re,
-			Mach: provenance.speed / 343,
+			// The solve is incompressible — the reference speed set Re only. The
+			// old speed/343 relabelled a fixed-speed solve as a Mach 0.15 run.
+			Mach: 0,
 			Ncrit: 9,
 			points: [point],
 			source: "openfoam",

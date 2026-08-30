@@ -6,6 +6,8 @@ _intro · 27 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="why-math-first"></a>
+
 ## Why start with the mathematics
 
 _The handful of tools every later chapter quietly assumes — gathered first._
@@ -28,6 +30,8 @@ Full, free treatments — MIT OCW calculus and 3Blue1Brown's visual series.
 - Jerison, D. (MIT), *18.01 Single Variable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-01-single-variable-calculus-fall-2006/>
 - Auroux, D. (MIT), *18.02 Multivariable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-02-multivariable-calculus-fall-2007/>
 - Sanderson, G. (3Blue1Brown), *Essence of Calculus & Essence of Linear Algebra (video series)*, 3blue1brown.com / YouTube — <https://www.3blue1brown.com/topics/calculus>
+
+<a id="units-dimensions"></a>
 
 ## Units & dimensional analysis
 
@@ -67,6 +71,8 @@ Dimensional homogeneity and non-dimensional groups (Buckingham π).
 
 - Auroux, D. (MIT), *18.02 Multivariable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-02-multivariable-calculus-fall-2007/>
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
+
+<a id="trigonometry"></a>
 
 ## Trigonometry from the unit circle
 
@@ -152,6 +158,8 @@ tan: (0.17453 − 0.17633)/0.17633 ≈ −1.0% (θ undershoots tan θ)
 - Wikipedia contributors, *Trigonometric functions*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Trigonometric_functions>
 - Jerison, D. (MIT), *18.01 Single Variable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-01-single-variable-calculus-fall-2006/>
 
+<a id="vectors"></a>
+
 ## Vectors, the dot product & the cross product
 
 _Arrows you can add; two ways to multiply them — projection and area._
@@ -222,6 +230,8 @@ _The dot product projects one vector onto another; the cross product's magnitude
 - Wikipedia contributors, *Dot product & Cross product*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Dot_product>
 - Auroux, D. (MIT), *18.02 Multivariable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-02-multivariable-calculus-fall-2007/>
 - Sanderson, G. (3Blue1Brown), *Essence of Calculus & Essence of Linear Algebra (video series)*, 3blue1brown.com / YouTube — <https://www.3blue1brown.com/topics/calculus>
+
+<a id="matrices"></a>
 
 ## Matrices & linear algebra
 
@@ -315,6 +325,8 @@ Strang's 18.06 is the canonical free course; ties directly to FEA's K u = F.
 - Wikipedia contributors, *Matrix (mathematics)*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Matrix_(mathematics)>
 - Sanderson, G. (3Blue1Brown), *Essence of Calculus & Essence of Linear Algebra (video series)*, 3blue1brown.com / YouTube — <https://www.3blue1brown.com/topics/calculus>
 
+<a id="calculus-primer"></a>
+
 ## Calculus in sixty seconds
 
 _Derivative = slope (rate of change); integral = area; they're inverse._
@@ -377,6 +389,8 @@ $$
 - Auroux, D. (MIT), *18.02 Multivariable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-02-multivariable-calculus-fall-2007/>
 - Sanderson, G. (3Blue1Brown), *Essence of Calculus & Essence of Linear Algebra (video series)*, 3blue1brown.com / YouTube — <https://www.3blue1brown.com/topics/calculus>
 
+<a id="complex-numbers"></a>
+
 ## Complex numbers, Euler & the Joukowsky map
 
 _i, the complex plane, e^{iθ} = cos θ + i sin θ — and how a circle becomes an airfoil._
@@ -426,6 +440,8 @@ Euler's formula; the Joukowsky map; Anderson ch. 3–4 for the complex-potential
 - Wikipedia contributors, *Joukowsky transform*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Joukowsky_transform>
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 
+<a id="einstein-notation"></a>
+
 ## Einstein's summation notation
 
 _Repeated index ⇒ sum over it. The compact language of Navier–Stokes._
@@ -453,6 +469,8 @@ $$
 
 - Wikipedia contributors, *Einstein notation*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Einstein_notation>
 - Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
+
+<a id="curvature"></a>
 
 ## Curvature — how sharply a curve bends
 
@@ -512,6 +530,8 @@ parabola at 0: κ = |2| / (1 + 0)^(3/2) = 2, so the osculating circle has R = 1/
 - Wikipedia contributors, *Curvature*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Curvature>
 - Babinsky, H., *How do wings work?*, Physics Education 38(6), IOP Publishing, 2003 (pp. 497–503) — <https://doi.org/10.1088/0031-9120/38/6/001>
 - Auroux, D. (MIT), *18.02 Multivariable Calculus*, MIT OpenCourseWare (CC BY-NC-SA) — <https://ocw.mit.edu/courses/18-02-multivariable-calculus-fall-2007/>
+
+<a id="critical-saddle"></a>
 
 ## Critical points & saddle points
 
