@@ -278,4 +278,24 @@ describe("documentation and in-app guidance synchronization", () => {
 		expect(readme).not.toMatch(/AI chat[^\n]*✅ Stable/);
 		expect(readme).toMatch(/\| CFD[^\n]*?(🧪|🟡)/);
 	});
+
+	test("AGENTS documents OpenVSP as a Python bridge with real error handling", () => {
+		const agents = readRepoFile("AGENTS.md");
+		expect(agents).not.toContain("OpenVSP FFI bindings");
+		expect(agents).not.toContain("Always wrap FFI calls");
+		expect(agents).not.toContain("safeVSPCall");
+		expect(agents).not.toContain("checkVSPError");
+		expect(agents).toMatch(/`docs\/api\/openvsp-api\.md`\s*\|\s*OpenVSP Python bridge/);
+		expect(agents).toContain("runVSPPythonScript");
+		expect(agents).toMatch(/result\.success/);
+	});
+
+	test("CLAUDE.md describes vault init against the configured default vault", () => {
+		const claude = readRepoFile("CLAUDE.md");
+		expect(claude).not.toContain("Initialize vault in current directory");
+		expect(claude).not.toMatch(/vault init "My Project"[^\n]*current directory/);
+		expect(claude).toMatch(/vault init "My Project"[^\n]*default vault/);
+		expect(claude).toContain("AEROTUI_VAULT");
+		expect(claude).toContain("~/.aerotui/workspace");
+	});
 });

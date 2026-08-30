@@ -700,7 +700,7 @@ aerotui completion install         # Install to shell config
 -o, --output <file>  # Write to file
 
 # Vault commands (polar storage)
-aerotui vault init "My Project"   # Initialize vault in current directory
+aerotui vault init "My Project"   # Initialize the configured default vault (AEROTUI_VAULT, default ~/.aerotui/workspace)
 aerotui vault list                # List stored polars
 aerotui vault show <id>           # Show polar details
 aerotui vault delete <id>         # Delete a polar

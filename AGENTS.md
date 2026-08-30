@@ -35,7 +35,7 @@ Read these before making changes:
 | `CLAUDE.md` | OpenTUI framework reference |
 | `docs/api/neuralfoil-api.md` | NeuralFoil Python bridge implementation |
 | `docs/api/xfoil-api.md` | XFOIL binary integration |
-| `docs/api/openvsp-api.md` | OpenVSP FFI bindings |
+| `docs/api/openvsp-api.md` | OpenVSP Python bridge |
 | `docs/api/mcp-server.md` | MCP server tools/resources |
 | `docs/architecture/tui-design.md` | TUI components and patterns |
 | `docs/architecture/rendering.md` | Visualization system |
@@ -94,15 +94,10 @@ const x = CL / CD;                    // Bad
 ### Error Handling
 
 ```typescript
-// Always wrap FFI calls
-function safeVSPCall<T>(fn: () => T, operation: string): T {
-  try {
-    const result = fn();
-    checkVSPError();  // Check OpenVSP error stack
-    return result;
-  } catch (error) {
-    throw new AeroTUIError(`OpenVSP ${operation} failed: ${error.message}`);
-  }
+// Every OpenVSP bridge call returns { success, data?, error?, stderr? }
+const result = await runVSPPythonScript(script);
+if (!result.success) {
+  throw new AeroTUIError(`OpenVSP operation failed: ${result.error}`);
 }
 
 // Provide fallbacks for non-critical features
