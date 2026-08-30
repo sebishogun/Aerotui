@@ -136,4 +136,35 @@ describe("explicit MCP setup", () => {
 		expect(command?.usage).toBe(":mcp-setup");
 		expect(command?.description.toLowerCase()).toContain("mcp");
 	});
+
+	test("generated entries use canonical AEROTUI_VAULT and omit AEROTUI_VAULT_DIR", async () => {
+		const standardPath = join(root, "claude", "mcp.json");
+		const openCodePath = join(root, "opencode", "opencode.json");
+		const customVault = join(root, "custom", "vault");
+		const prevVault = process.env.AEROTUI_VAULT;
+		process.env.AEROTUI_VAULT = customVault;
+		try {
+			const result = await (setupSystemWideMCP as unknown as Setup)({
+				standardPaths: [standardPath],
+				openCodePath,
+			});
+
+			expect(result.errors).toEqual([]);
+
+			const standardEntry = readJson(standardPath).mcpServers?.aerotui as {
+				env?: Record<string, unknown>;
+			};
+			expect(standardEntry.env?.AEROTUI_VAULT).toBe(customVault);
+			expect(standardEntry.env?.AEROTUI_VAULT_DIR).toBeUndefined();
+
+			const openCodeEntry = readJson(openCodePath).mcp?.aerotui as {
+				environment?: Record<string, unknown>;
+			};
+			expect(openCodeEntry.environment?.AEROTUI_VAULT).toBe(customVault);
+			expect(openCodeEntry.environment?.AEROTUI_VAULT_DIR).toBeUndefined();
+		} finally {
+			if (prevVault === undefined) delete process.env.AEROTUI_VAULT;
+			else process.env.AEROTUI_VAULT = prevVault;
+		}
+	});
 });

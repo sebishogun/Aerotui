@@ -9,7 +9,7 @@ import { state } from "../../tui/stores/appStore";
 import path from "node:path";
 import fs from "node:fs";
 import os from "node:os";
-import { getDataDir } from "../../core/paths";
+import { getDataDir, getDefaultVaultDir } from "../../core/paths";
 import { atomicWrite } from "../../core/atomic-write";
 import { readStreamTextSafe } from "../../core/streams";
 
@@ -301,7 +301,7 @@ function getMCPServerPath(): string {
  */
 function getMCPConfigObject(): Record<string, unknown> {
 	const serverPath = getMCPServerPath();
-	const vaultDir = path.join(getConfigDir(), "vault");
+	const vaultDir = getDefaultVaultDir();
 	const localLib = path.join(os.homedir(), ".local", "lib");
 
 	// Include LD_LIBRARY_PATH for OpenVSP Python API (needs libcminpack)
@@ -315,7 +315,7 @@ function getMCPConfigObject(): Record<string, unknown> {
 				command: "bun",
 				args: ["run", serverPath],
 				env: {
-					AEROTUI_VAULT_DIR: vaultDir,
+					AEROTUI_VAULT: vaultDir,
 					LD_LIBRARY_PATH: ldLibraryPath,
 				},
 			},
@@ -452,7 +452,7 @@ export async function setupSystemWideMCP(
  */
 function getOpenCodeMcpEntry(): Record<string, unknown> {
 	const serverPath = getMCPServerPath();
-	const vaultDir = path.join(getConfigDir(), "vault");
+	const vaultDir = getDefaultVaultDir();
 	const localLib = path.join(os.homedir(), ".local", "lib");
 	const ldLibraryPath = process.env.LD_LIBRARY_PATH
 		? `${localLib}:${process.env.LD_LIBRARY_PATH}`
@@ -462,7 +462,7 @@ function getOpenCodeMcpEntry(): Record<string, unknown> {
 		command: ["bun", "run", serverPath],
 		enabled: true,
 		environment: {
-			AEROTUI_VAULT_DIR: vaultDir,
+			AEROTUI_VAULT: vaultDir,
 			LD_LIBRARY_PATH: ldLibraryPath,
 		},
 	};
