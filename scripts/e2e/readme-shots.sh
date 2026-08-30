@@ -86,6 +86,27 @@ probe() {
 
 # Non-mutating: probes only — no captures, no directories, no repo writes, and
 # nothing that launches or controls the desktop.
+#
+# Resolve the interpreter the OpenVSP bridge would use, BEFORE any HOME
+# isolation: AEROTUI_PYTHON override wins, else the python3 on PATH (the app's
+# system branch — version-manager dirs under the real home are hidden once
+# HOME is isolated, so the app itself falls back to PATH python3).
+resolve_python() {
+	if [ -n "${AEROTUI_PYTHON:-}" ]; then
+		command -v "$AEROTUI_PYTHON" 2>/dev/null || printf '%s\n' "$AEROTUI_PYTHON"
+	elif command -v python3 >/dev/null 2>&1; then
+		command -v python3
+	fi
+}
+
+# The OpenVSP dependency library (libcminpack) lives under the ORIGINAL home's
+# ~/.local/lib — resolved before isolation; inherited LD_LIBRARY_PATH is kept.
+resolve_library_path() {
+	local lib="${HOME}/.local/lib"
+	printf '%s' "$lib"
+	[ -n "${LD_LIBRARY_PATH:-}" ] && printf ':%s' "$LD_LIBRARY_PATH"
+}
+
 check_prereqs() {
 	probe "hyprctl (Hyprland session)" hyprctl activeworkspace
 	probe "Hyprland dispatch API (hl.dsp)" hyprctl dispatch 'hl.dsp.no_op()'
@@ -97,10 +118,27 @@ check_prereqs() {
 	probe "bun" command -v bun
 	probe "od (PNG validation)" command -v od
 	probe "stat (PNG validation)" command -v stat
-	probe "OpenVSP GUI (vsp)" command -v vsp
-	# Write-resistant import preflight: no bytecode cache, no user HOME/cache
-	# writes, nothing created by --check.
-	probe "OpenVSP Python API (vsp module)" env -i HOME=/nonexistent PYTHONDONTWRITEBYTECODE=1 python3 -B -c "import vsp"
+	# The scripted VSP screenshot drives TUI demo creation through the Python
+	# API and the in-TUI solid renderer — the standalone GUI binary is never
+	# launched, so its absence is optional, never a missing prerequisite.
+	if command -v vsp >/dev/null 2>&1; then
+		echo "ok: OpenVSP GUI (vsp) — optional (capture uses the Python API renderer)"
+	else
+		echo "note: OpenVSP GUI (vsp) not found — optional (capture uses the Python API renderer)"
+	fi
+	# Write-resistant import preflight of the module the bridge actually
+	# imports (`import openvsp` — the retired `vsp` import is not used by the
+	# app): a compatible interpreter resolved like the bridge, the libcminpack
+	# library path from the ORIGINAL home, and no bytecode cache or user
+	# HOME/cache writes — nothing created by --check.
+	local vsp_py
+	vsp_py="$(resolve_python)"
+	if [ -n "$vsp_py" ]; then
+		probe "OpenVSP Python API (openvsp module)" env -i HOME=/nonexistent PYTHONDONTWRITEBYTECODE=1 LD_LIBRARY_PATH="$(resolve_library_path)" "$vsp_py" -B -c "import openvsp"
+	else
+		echo "MISSING: OpenVSP Python API (no compatible python3 for the openvsp module)"
+		MISSING=1
+	fi
 	# The XFOIL VPLO window path: an accessible X11/XWayland display plus a
 	# bounded read-only interrogation helper (xprop -root reads, never launches
 	# XFOIL or windows).
@@ -300,7 +338,11 @@ cleanup() {
 }
 
 boot_app() {
-	dsp_exec "[workspace $WS silent; float; size 1900 1010; move 10 60] kitty --class $CLASS -o allow_remote_control=yes -o confirm_os_window_close=0 -o font_size=12 --listen-on unix:$SOCK -e bash -lc 'cd $PROJ && exec env HOME=${CAPTURE_ROOT}/home XDG_CONFIG_HOME=${CAPTURE_ROOT}/config AEROTUI_HOME=${CAPTURE_ROOT}/data AEROTUI_VAULT=${CAPTURE_ROOT}/vault AEROTUI_OUTPUT_DIR=${CAPTURE_ROOT}/output TMPDIR=${CAPTURE_ROOT}/tmp bun run dev 2>${LOG}'"
+	# The OpenVSP bridge needs libcminpack from the ORIGINAL home's
+	# ~/.local/lib: resolved here (before isolation) and carried into the child
+	# via LD_LIBRARY_PATH (inherited path preserved); all AeroTUI data paths
+	# stay under the isolated CAPTURE_ROOT.
+	dsp_exec "[workspace $WS silent; float; size 1900 1010; move 10 60] kitty --class $CLASS -o allow_remote_control=yes -o confirm_os_window_close=0 -o font_size=12 --listen-on unix:$SOCK -e bash -lc 'cd $PROJ && exec env HOME=${CAPTURE_ROOT}/home XDG_CONFIG_HOME=${CAPTURE_ROOT}/config AEROTUI_HOME=${CAPTURE_ROOT}/data AEROTUI_VAULT=${CAPTURE_ROOT}/vault AEROTUI_OUTPUT_DIR=${CAPTURE_ROOT}/output TMPDIR=${CAPTURE_ROOT}/tmp LD_LIBRARY_PATH=$(resolve_library_path) bun run dev 2>${LOG}'"
 }
 
 wait_window() {

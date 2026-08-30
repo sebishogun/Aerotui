@@ -126,8 +126,50 @@ describe("README screenshot harness contract", () => {
 		// The OpenVSP import preflight is write-resistant: no bytecode cache,
 		// no user HOME/cache writes, nothing created by --check.
 		expect(checkFn).toMatch(/PYTHONDONTWRITEBYTECODE=1/);
-		expect(checkFn).toMatch(/python3 -B/);
+		expect(checkFn).toMatch(/-B -c "import openvsp"/);
 		expect(checkFn).toMatch(/HOME=\/nonexistent/);
+	});
+
+	test("probes the OpenVSP module the bridge imports (openvsp), not the retired vsp import", () => {
+		const checkFn = bodyOf("check_prereqs", scriptSource());
+		// The active bridge (src/integrations/openvsp/service.ts) imports
+		// `openvsp as vsp`; the probe must target that module.
+		expect(checkFn).toContain("import openvsp");
+		expect(checkFn).not.toContain("import vsp");
+	});
+
+	test("OpenVSP GUI absence is optional — the capture renders through the Python API", () => {
+		const checkFn = bodyOf("check_prereqs", scriptSource());
+		// The scripted VSP screenshot never launches the standalone GUI: it
+		// drives TUI demo creation through the Python API + the in-TUI solid
+		// renderer. A missing `vsp` binary is reported optional, never counted
+		// as a missing prerequisite.
+		expect(checkFn).toContain("vsp");
+		expect(checkFn).toContain("optional");
+		expect(checkFn).not.toMatch(/MISSING: OpenVSP GUI/);
+	});
+
+	test("OpenVSP probe resolves the bridge's interpreter and library path, write-resistant", () => {
+		const script = scriptSource();
+		const checkFn = bodyOf("check_prereqs", script);
+		const rp = bodyOf("resolve_python", script);
+		const rl = bodyOf("resolve_library_path", script);
+		// libcminpack lives under the ORIGINAL home's ~/.local/lib — resolved
+		// before any HOME isolation, with inherited LD_LIBRARY_PATH preserved.
+		expect(rl).not.toBe("");
+		expect(rl).toMatch(/\.local\/lib/);
+		expect(rl).toMatch(/LD_LIBRARY_PATH/);
+		// Compatible-interpreter semantics: AEROTUI_PYTHON override, else the
+		// python3 the app's system branch would resolve.
+		expect(rp).not.toBe("");
+		expect(rp).toMatch(/AEROTUI_PYTHON/);
+		expect(rp).toMatch(/command -v python3/);
+		// The probe passes the resolved path to the interpreter.
+		expect(checkFn).toMatch(/LD_LIBRARY_PATH="\$\(resolve_library_path\)"/);
+		// Still write-resistant: no bytecode cache, no user HOME/cache writes.
+		expect(checkFn).toMatch(/PYTHONDONTWRITEBYTECODE=1/);
+		expect(checkFn).toMatch(/HOME=\/nonexistent/);
+		expect(checkFn).toMatch(/-B -c "import openvsp"/);
 	});
 
 	test("--check aggregates missing prerequisites with zero side effects", () => {
@@ -190,6 +232,23 @@ describe("README screenshot harness contract", () => {
 		expect(script).toContain('STAGE="$CAPTURE_ROOT/stage"');
 		expect(script).toContain("bun run dev");
 		expect(script).toContain("exec env");
+	});
+
+	test("app child inherits the resolved dependency library path while state stays isolated", () => {
+		const boot = bodyOf("boot_app", scriptSource());
+		expect(boot).not.toBe("");
+		// The OpenVSP bridge needs libcminpack from the ORIGINAL home's
+		// ~/.local/lib — resolved before isolation and carried into the child
+		// via LD_LIBRARY_PATH (inherited path preserved).
+		expect(boot).toMatch(/\.local\/lib/);
+		expect(boot).toContain("LD_LIBRARY_PATH");
+		// Every AeroTUI data path stays under the isolated CAPTURE_ROOT.
+		expect(boot).toContain("HOME=${CAPTURE_ROOT}/home");
+		expect(boot).toContain("XDG_CONFIG_HOME=${CAPTURE_ROOT}/config");
+		expect(boot).toContain("AEROTUI_HOME=${CAPTURE_ROOT}/data");
+		expect(boot).toContain("AEROTUI_VAULT=${CAPTURE_ROOT}/vault");
+		expect(boot).toContain("AEROTUI_OUTPUT_DIR=${CAPTURE_ROOT}/output");
+		expect(boot).toContain("TMPDIR=${CAPTURE_ROOT}/tmp");
 	});
 
 	test("captures only the target window geometry and stages PNGs before publishing", () => {
