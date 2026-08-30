@@ -205,7 +205,7 @@ src/
 │   ├── cache.ts, validation.ts, stall-detection.ts, transition.ts
 │   ├── neuralfoil/        # engine.ts (analytical, pure TS) + python-bridge.ts
 │   └── xfoil/             # wrapper.ts (subprocess) + pool.ts (parallel)
-├── ai/                   # AI provider clients: Anthropic, OpenAI, DeepSeek, Grok, Ollama
+├── ai/                   # AI provider clients: Anthropic Claude, Ollama, llama.cpp, LM Studio, vLLM, AeroTUI Cloud
 ├── chat/                 # Chat pipeline: artifacts, rendering, search, scrollback compression
 ├── integrations/
 │   ├── openvsp/           # Python bridge: service.ts, fea.ts (Structures/CalculiX)

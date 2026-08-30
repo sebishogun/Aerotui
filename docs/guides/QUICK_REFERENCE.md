@@ -5,7 +5,7 @@
 ### Launch
 ```bash
 aerotui              # Start terminal UI
-aerotui --mcp        # Start with MCP server
+aerotui --mcp        # Start the headless MCP server (no TUI)
 ```
 
 ### Global Keys

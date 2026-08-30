@@ -219,7 +219,7 @@ Open command mode in AeroTUI and run:
 :mcp-setup
 ```
 
-This merges the `aerotui` configuration into standard client configuration files (`~/.config/opencode/opencode.json`, `~/.claude/mcp.json`, `~/.config/mcp/servers.json`, `~/.mcp.json`) while preserving existing configurations and creating `.aerotui.bak` backup files.
+This merges the `aerotui` configuration into standard client configuration files (`~/.aerotui/.mcp.json`, `~/.config/opencode/opencode.json`, `~/.claude/mcp.json`, `~/.config/mcp/servers.json`, `~/.mcp.json`) while preserving existing configurations and creating `.aerotui.bak` backup files.
 
 ### Manual OpenCode Configuration
 

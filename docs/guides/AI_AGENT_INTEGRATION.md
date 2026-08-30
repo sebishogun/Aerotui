@@ -150,7 +150,7 @@ Claude Code has direct access to MCP tools when configured via `:mcp-setup` or i
 
 #### Usage
 
-The AeroTUI MCP tools appear directly in standard mode or with the `aerotui_` prefix in lazy router mode:
+Claude Code namespaces each MCP server's tools by server name, so it exposes the `aerotui` server's tools with the `aerotui_` prefix in both standard and lazy modes:
 
 ```
 aerotui_browse_tools      - List available tool categories
@@ -158,9 +158,11 @@ aerotui_get_tool_schema   - Get parameters for a specific tool
 aerotui_execute_tool      - Execute any AeroTUI tool
 ```
 
+Lazy mode (`AEROTUI_MCP_LAZY=true`) narrows the registered tools to the three meta-tools above — it does not change how tools are named.
+
 ### In-App Chat Integration (Tab 7)
 
-Inside the AeroTUI terminal interface, the **Chat** tab (`[7]`) provides an integrated AI assistant powered by configured AI providers (OpenCode, Claude Code, Anthropic, OpenAI, DeepSeek, Grok, Ollama):
+Inside the AeroTUI terminal interface, the **Chat** tab (`[7]`) provides an integrated AI assistant powered by configured AI providers (Anthropic Claude, Ollama, llama.cpp, LM Studio, vLLM, AeroTUI Cloud); OpenCode and Claude Code are separate CLI agents, not Chat providers:
 
 - **Model selection**: While the Chat provider/sidebar browser is engaged, press `m` to open the Model Palette for the selected agent (`[m] model palette · [r] refresh · [Tab] LLM/agents sections`).
 - **Inline artifacts**: 3D OpenVSP model renders (before/after pairs) and git diffs are captured and rendered inline on assistant messages.

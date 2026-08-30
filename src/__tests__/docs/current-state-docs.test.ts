@@ -6,6 +6,7 @@ import { HELP_KEYBINDINGS } from "../../tui/components/HelpOverlay";
 import { TABS } from "../../tui/components/TabBar";
 import { MCP_TOOLS, getCategoriesWithCounts } from "../../mcp/tools-registry";
 import { CATEGORY_ORDER } from "../../mcp/catalog";
+import { PROVIDER_DISPLAY_NAMES } from "../../ai/providers";
 
 const repoRoot = path.resolve(import.meta.dir, "../../..");
 const readRepoFile = (relativePath: string): string =>
@@ -166,5 +167,50 @@ describe("documentation and in-app guidance synchronization", () => {
 		for (const category of CATEGORY_ORDER) {
 			expect(documented, `missing category ${category}`).toContain(category);
 		}
+	});
+
+	test("AI_AGENT_INTEGRATION enumerates only built-in Chat providers", () => {
+		const aiDoc = readRepoFile("docs/guides/AI_AGENT_INTEGRATION.md");
+		const canonical = `(${Object.values(PROVIDER_DISPLAY_NAMES).join(", ")})`;
+		expect(aiDoc).toContain(
+			`powered by configured AI providers ${canonical}`,
+		);
+		expect(aiDoc).not.toMatch(/configured AI providers \([^)]*DeepSeek/);
+		expect(aiDoc).not.toMatch(/configured AI providers \([^)]*Grok/);
+		expect(aiDoc).not.toMatch(/configured AI providers \([^)]*OpenAI/);
+		expect(aiDoc).toContain(
+			"OpenCode and Claude Code are separate CLI agents",
+		);
+	});
+
+	test("ARCHITECTURE describes the ai/ directory with canonical provider clients", () => {
+		const arch = readRepoFile("docs/architecture/ARCHITECTURE.md");
+		const canonical = Object.values(PROVIDER_DISPLAY_NAMES).join(", ");
+		expect(arch).toContain(`AI provider clients: ${canonical}`);
+		expect(arch).not.toMatch(/AI provider clients: [^\n]*(DeepSeek|Grok|OpenAI)/);
+	});
+
+	test("AI_AGENT_INTEGRATION states the aerotui_ prefix applies in both MCP modes", () => {
+		const aiDoc = readRepoFile("docs/guides/AI_AGENT_INTEGRATION.md");
+		expect(aiDoc).toContain(
+			"exposes the `aerotui` server's tools with the `aerotui_` prefix",
+		);
+		expect(aiDoc).toContain("in both standard and lazy modes");
+		expect(aiDoc).not.toContain("prefix in lazy router mode");
+		expect(aiDoc).not.toContain("appear directly in standard mode");
+	});
+
+	test("mcp-server documentation lists every automated setup target", () => {
+		const mcpDoc = readRepoFile("docs/api/mcp-server.md");
+		expect(mcpDoc).toContain(
+			"(`~/.aerotui/.mcp.json`, `~/.config/opencode/opencode.json`, `~/.claude/mcp.json`, `~/.config/mcp/servers.json`, `~/.mcp.json`)",
+		);
+	});
+
+	test("the Quick Reference describes aerotui --mcp as the headless server", () => {
+		const quick = readRepoFile("docs/guides/QUICK_REFERENCE.md");
+		expect(quick).toMatch(
+			/aerotui --mcp\s*# Start the headless MCP server/,
+		);
 	});
 });
