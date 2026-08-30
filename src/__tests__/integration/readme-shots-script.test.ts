@@ -43,7 +43,9 @@ function runPlan(): { code: number | null; stdout: string; stderr: string } {
 
 /** Body of a function definition, up to its first line-starting closing brace. */
 function bodyOf(fn: string, script: string): string {
-	return script.match(new RegExp(`${fn}\\(\\)\\s*\\{([\\s\\S]*?)\\n\\}`))?.[1] ?? "";
+	// Word-boundary anchor so `publish()` does not match inside
+	// `rollback_publish()`.
+	return script.match(new RegExp(`(?<![A-Za-z0-9_])${fn}\\(\\)\\s*\\{([\\s\\S]*?)\\n\\}`))?.[1] ?? "";
 }
 
 /** Screenshot dir state (name:size:mtime) — detects any repo image change. */
@@ -93,7 +95,7 @@ describe("README screenshot harness contract", () => {
 		expect(dispatchIdx).toBeGreaterThanOrEqual(0);
 		expect(dispatchIdx).toBeLessThan(script.indexOf("mktemp"));
 		expect(dispatchIdx).toBeLessThan(script.indexOf("mkdir"));
-		expect(dispatchIdx).toBeLessThan(script.indexOf("hyprctl"));
+		expect(dispatchIdx).toBeLessThan(script.indexOf("hl.dsp.exec_cmd"));
 		expect(dispatchIdx).toBeLessThan(script.indexOf("grim -g"));
 	});
 
@@ -104,9 +106,12 @@ describe("README screenshot harness contract", () => {
 		const checkFn = bodyOf("check_prereqs", script);
 		expect(checkFn).not.toBe("");
 		expect(checkFn).toContain("command -v");
-		// Probes only: no captures, no directories, no repo writes, and nothing
-		// that launches or controls the desktop (dispatch exec / RC control).
-		expect(checkFn).not.toMatch(/grim -g|grim -o|mktemp|mkdir|hyprctl dispatch|kitten @/);
+		// Probes only: no captures, no directories, no repo writes, and no
+		// launching/controlling dispatches — the lone dispatch call is the
+		// non-mutating no_op API probe.
+		expect(checkFn).not.toMatch(
+			/grim -g|grim -o|mktemp|mkdir|kitten @|hl\.dsp\.exec_cmd|hl\.dsp\.focus|hl\.dsp\.window/,
+		);
 		// The capture's own prerequisites, each probed.
 		for (const tool of ["hyprctl", "kitty", "kitten", "grim", "jq", "xfoil", "bun", "xprop"]) {
 			expect(checkFn, `missing probe for ${tool}`).toContain(tool);
@@ -115,6 +120,14 @@ describe("README screenshot harness contract", () => {
 		// The XFOIL VPLO path needs an interrogatable X11/XWayland display.
 		expect(checkFn).toContain("DISPLAY");
 		expect(checkFn).toMatch(/xprop -root/);
+		// The capture needs the Hyprland Lua dispatch API (string dispatchers
+		// are gone since 0.54) — probed with the non-mutating no_op dispatcher.
+		expect(checkFn).toMatch(/hl\.dsp\.no_op\(\)/);
+		// The OpenVSP import preflight is write-resistant: no bytecode cache,
+		// no user HOME/cache writes, nothing created by --check.
+		expect(checkFn).toMatch(/PYTHONDONTWRITEBYTECODE=1/);
+		expect(checkFn).toMatch(/python3 -B/);
+		expect(checkFn).toMatch(/HOME=\/nonexistent/);
 	});
 
 	test("--check aggregates missing prerequisites with zero side effects", () => {
@@ -188,7 +201,8 @@ describe("README screenshot harness contract", () => {
 		const cap = bodyOf("run_capture", script);
 		expect(cap).not.toBe("");
 		expect(cap.indexOf("validate_stage")).toBeGreaterThanOrEqual(0);
-		expect(cap.indexOf("validate_stage")).toBeLessThan(cap.indexOf("publish"));
+		expect(cap.indexOf("validate_stage")).toBeLessThan(cap.indexOf("acquire_publish_lock"));
+		expect(cap.indexOf("acquire_publish_lock")).toBeLessThan(cap.indexOf("publish"));
 
 		// Publication is failure-safe: backup, rollback, success only at the end.
 		expect(script).toMatch(/backup_destinations\(\)/);
@@ -232,9 +246,11 @@ describe("README screenshot harness contract", () => {
 		}
 
 		// Polar → VPLO: XFOIL polar generated, in-TUI panels on Analysis (key 2),
-		// then the Shift+P graphics window.
+		// then the Shift+P graphics window. Completion is polled on BOTH the
+		// transient status and a durable UI marker.
 		expect(scn).toContain('send "p"');
 		expect(scn).toContain("Polar complete");
+		expect(scn).toContain("CL_max:"); // durable: Analysis tab polar info panel
 		expect(scn).toContain('send "P"');
 		expect(scn).toContain("wait_xfoil_window");
 		expect(scn).toContain("shoot_xfoil analysis-vplo-overlay");
@@ -244,38 +260,131 @@ describe("README screenshot harness contract", () => {
 		// VSP: create view → focus main → create demo → 3D solid capture.
 		expect(scn).toContain('send "c"');
 		expect(scn).toContain('send "l"');
+		expect(scn).toContain("model geometry"); // durable: wireframe view header
 		expect(scn.indexOf('send "4"')).toBeLessThan(scn.indexOf('send "c"'));
 		expect(scn.indexOf('send "c"')).toBeLessThan(scn.indexOf("shoot vsp-3d-solid"));
 
 		// CFD: solve → flow view → streamlines → glyphs → capture.
 		expect(scn).toContain('send "r"');
 		expect(scn).toContain("CFD done");
+		expect(scn).toContain("L/D = "); // durable: results panel
 		expect(scn).toContain('send "f"');
 		expect(scn).toContain('send "s"');
 		expect(scn).toContain('send "g"');
 		expect(scn.indexOf('send "5"')).toBeLessThan(scn.indexOf('send "r"'));
 		expect(scn.indexOf('send "r"')).toBeLessThan(scn.indexOf("shoot cfd-field-streamlines-glyphs"));
+
+		// The CFD wait stays well below Task 7's 900s outer timeout.
+		expect(scn).toMatch(/AEROTUI_CFD_DEADLINE:-480/);
+
+		// The owned XFOIL window is closed right after its shot, before later
+		// TUI shots, so framing recovers.
+		expect(scn.indexOf("shoot_xfoil analysis-vplo-overlay")).toBeLessThan(
+			scn.indexOf("close_owned_xfoil"),
+		);
+		expect(scn.indexOf("close_owned_xfoil")).toBeLessThan(scn.indexOf('send "4"'));
+	});
+
+	test("capture avoids fullscreen and drives Hyprland through the Lua dispatch API", () => {
+		const script = scriptSource();
+		// No fullscreen dispatch: the VPLO window would be occluded under a
+		// fullscreen Kitty. Framing comes from the fixed float geometry +
+		// the uniform-dimension stage gate.
+		expect(script).not.toMatch(/dispatch fullscreen/);
+		expect(script).not.toMatch(/window\.fullscreen/);
+
+		// Hyprland ≥0.54 dispatches through Lua; the old string forms are gone.
+		expect(script).toMatch(/hl\.dsp\.exec_cmd\(/);
+		expect(script).toMatch(/hl\.dsp\.focus\(\{ workspace = /);
+		expect(script).toMatch(/hl\.dsp\.focus\(\{ window = w \}\)/);
+		expect(script).toMatch(/hl\.dsp\.window\.close\(\{ window = w \}\)/);
+		expect(script).not.toMatch(/dispatch workspace "/);
+		expect(script).not.toMatch(/dispatch exec /);
+		expect(script).not.toMatch(/dispatch focuswindow/);
+		expect(script).not.toMatch(/dispatch closewindow/);
+	});
+
+	test("scopes the XFOIL window to this capture workspace, run, and process identity", () => {
+		const script = scriptSource();
+		// Discovery: xfoil-class window on THIS workspace whose pid descends
+		// from our TUI process — rejected otherwise.
+		const xw = bodyOf("xfoil_window_pid", script);
+		expect(xw).not.toBe("");
+		expect(xw).toMatch(/\.workspace\.id == \$w/);
+		expect(xw).toMatch(/ascii_downcase\) == "xfoil"/);
+		expect(xw).toMatch(/is_descendant/);
+
+		// Recorded identity: exact pid + process start time.
+		expect(script).toMatch(/XFOIL_START="\$\(proc_starttime/);
+		expect(script).toMatch(/proc_starttime\(\)/);
+
+		// Capture revalidates ownership + identity immediately before
+		// focus/geometry — unrelated or recycled XFOIL windows are refused.
+		const sx = bodyOf("shoot_xfoil", script);
+		expect(sx).not.toBe("");
+		expect(sx).toMatch(/proc_starttime "\$pid"\)" = "\$start"/);
+		expect(sx).toMatch(/is_descendant "\$pid"/);
+		expect(sx).toMatch(/window_address "\$pid"/);
+		expect(sx).toMatch(/hl\.dsp\.focus\(\{ window = w \}\)/);
+		expect(sx).toMatch(/grim -g/);
+
+		// The owned window is closed by its revalidated identity, by address.
+		const cx = bodyOf("close_owned_xfoil", script);
+		expect(cx).not.toBe("");
+		expect(cx).toMatch(/proc_starttime "\$XFOIL_PID"\)" = "\$XFOIL_START"/);
+		expect(cx).toMatch(/hl\.dsp\.window\.close\(\{ window = w \}\)/);
+		expect(cx).toMatch(/window_address "\$XFOIL_PID"/);
 	});
 
 	test("cleanup closes only windows and processes owned by this invocation", () => {
 		const script = scriptSource();
-		// The previous blanket "close everything created after boot" behavior is gone.
+		// No blanket "close everything created after boot" behavior.
 		expect(script).not.toContain("SNAPSHOT_PIDS");
 		expect(script).not.toMatch(/pgrep -f/);
 
-		// The dedicated kitty is identified by this run's unique class + socket.
-		expect(script).toContain('CLASS="aerotui-shots"');
+		// The dedicated kitty identity is invocation-unique (class + socket).
+		expect(script).toContain('CLASS="aerotui-shots-$$"');
 		expect(script).toMatch(/close-window/);
+		expect(script).toMatch(/window_address\(\)/);
 
-		// The XFOIL window is closed by its exact recorded pid, proven to descend
-		// from this run's TUI process.
-		expect(script).toMatch(/XFOIL_PID/);
-		expect(script).toMatch(/is_descendant\(/);
-		expect(script).toMatch(/closewindow "pid:\$XFOIL_PID"/);
+		// The app root pid is captured WITH its start time; cleanup verifies the
+		// pid still has this run's identity before any pid-based signal or close.
+		expect(script).toMatch(/BUN_START="\$\(proc_starttime/);
+		const cl = bodyOf("cleanup", script);
+		expect(cl).not.toBe("");
+		expect(cl.indexOf("proc_starttime \"\$BUN_PID\"")).toBeLessThan(cl.indexOf("kill_tree"));
+		expect(cl).toMatch(/close_owned_xfoil/);
 
-		// The app tree (bun dev + bridges + solve shell) dies by descent, not by name.
+		// The app tree (bun dev + bridges + solve shell) dies by descent, not name.
 		expect(script).toMatch(/kill_tree/);
-		expect(script).toMatch(/closewindow "pid:\$BUN_PID"/);
+	});
+
+	test("publication is locked, symlink-safe, and tracks its own temps exactly", () => {
+		const script = scriptSource();
+		expect(script).toMatch(/acquire_publish_lock\(\)/);
+		expect(script).toMatch(/release_publish_lock\(\)/);
+		expect(script).toContain("LOCK_DIR");
+
+		// The lock is per-destination-directory and taken only after validation
+		// (pinned above in the run_capture ordering test).
+		const ap = bodyOf("acquire_publish_lock", script);
+		expect(ap).toContain("mkdir");
+		expect(ap).toMatch(/kill -0/); // stale-lock (dead pid) reclaim only
+
+		// Invocation-unique temp paths, tracked exactly — no shared glob cleanup.
+		const pub = bodyOf("publish", script);
+		expect(pub).toMatch(/\.readme-shots-\$\$-/);
+		expect(pub).toMatch(/TMP_FILES\+=/);
+
+		// Symlink originals are preserved with cp -a; restore removes the
+		// destination first, then re-copies from backup.
+		const bk = bodyOf("backup_destinations", script);
+		expect(bk).toMatch(/cp -a/);
+		const rb = bodyOf("rollback_publish", script);
+		expect(rb).toMatch(/rm -f -- "\$DEST_DIR\/\$shot"/);
+		expect(rb).toMatch(/cp -a/);
+		expect(rb).toMatch(/TMP_FILES/);
+		expect(rb).not.toMatch(/readme-shots-\*\.tmp/); // no shared glob removal
 	});
 
 	test("never touches the real user session state", () => {

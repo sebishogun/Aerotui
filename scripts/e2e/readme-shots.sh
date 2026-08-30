@@ -6,16 +6,22 @@
 # (under ${AEROTUI_SHOTS_ROOT:-${TMPDIR:-/tmp}}) holds the child HOME,
 # XDG_CONFIG_HOME, AEROTUI_HOME, AEROTUI_VAULT, AEROTUI_OUTPUT_DIR, TMPDIR
 # (neuralfoil socket), logs, the kitty remote-control socket, the generated
-# VSP/CFD state, backups and staging. PNGs are staged, validated, and published
-# failure-safely (backup + rollback) into docs/assets/screenshots.
+# VSP/CFD state, backups and staging. PNGs are staged, validated (uniform TUI
+# framing included), and published failure-safely (per-directory lock, backup +
+# rollback) into docs/assets/screenshots.
+#
+# Hyprland is driven through the Lua dispatch API (hl.dsp.*) — the string
+# dispatchers were removed in 0.54. No fullscreen is ever used: the VPLO window
+# must be visible above the Kitty, and framing comes from the fixed float
+# geometry plus the stage's uniform-dimension gate.
 #
 # Modes:
 #   --plan   print the planned screenshot basenames, one per line; no side effects
-#   --check  non-mutating prerequisite probe (Hyprland, kitty remote control,
-#            grim, jq, XFOIL + X11 display, OpenVSP, OpenFOAM, Bun,
-#            PNG-validation helpers)
+#   --check  non-mutating prerequisite probe (Hyprland session + dispatch API,
+#            kitty remote control, grim, jq, XFOIL + X11 display, OpenVSP,
+#            OpenFOAM, Bun, PNG-validation helpers)
 #   (no args) full capture + publish — run only when away from the desktop; the
-#             session owns workspace 5 and closes every window it opens.
+#             session owns workspace 5 and closes only its own windows.
 set -uo pipefail
 
 PROJ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -41,11 +47,14 @@ case "${1:-}" in
 esac
 
 WS=5
-CLASS="aerotui-shots"
+# Invocation-unique window class: every selector (wait, focus, geometry, close)
+# targets exactly this run — never a constant that could hit another/stale run.
+CLASS="aerotui-shots-$$"
 CLEANED=0
 PUB_STARTED=0
 PUBLISHED=0
 MISSING=0
+TMP_FILES=()
 
 die() { echo "readme-shots: $*" >&2; exit 1; }
 usage() { echo "usage: readme-shots.sh [--plan|--check]" >&2; }
@@ -75,9 +84,11 @@ probe() {
 	fi
 }
 
-# Non-mutating: probes only — no captures, no directories, no repo writes.
+# Non-mutating: probes only — no captures, no directories, no repo writes, and
+# nothing that launches or controls the desktop.
 check_prereqs() {
 	probe "hyprctl (Hyprland session)" hyprctl activeworkspace
+	probe "Hyprland dispatch API (hl.dsp)" hyprctl dispatch 'hl.dsp.no_op()'
 	probe "kitty" command -v kitty
 	probe "kitten (remote control)" command -v kitten
 	probe "grim" command -v grim
@@ -87,7 +98,9 @@ check_prereqs() {
 	probe "od (PNG validation)" command -v od
 	probe "stat (PNG validation)" command -v stat
 	probe "OpenVSP GUI (vsp)" command -v vsp
-	probe "OpenVSP Python API (vsp module)" python3 -c "import vsp"
+	# Write-resistant import preflight: no bytecode cache, no user HOME/cache
+	# writes, nothing created by --check.
+	probe "OpenVSP Python API (vsp module)" env -i HOME=/nonexistent PYTHONDONTWRITEBYTECODE=1 python3 -B -c "import vsp"
 	# The XFOIL VPLO window path: an accessible X11/XWayland display plus a
 	# bounded read-only interrogation helper (xprop -root reads, never launches
 	# XFOIL or windows).
@@ -118,12 +131,15 @@ check_prereqs() {
 	echo "all prerequisites present"
 }
 
-kill_tree() {
-	local pid="$1" child
-	for child in $(pgrep -P "$pid" 2>/dev/null || true); do
-		kill_tree "$child"
-	done
-	kill -TERM -- "$pid" 2>/dev/null || true
+# /proc/<pid>/stat field 22 (starttime, clock ticks since boot); empty when the
+# process is gone or unreadable. Identity proof: a reused pid has a new start.
+proc_starttime() {
+	local pid="$1" stat rest fields
+	stat="$(cat /proc/"$pid"/stat 2>/dev/null)" || return 1
+	rest="${stat##*) }"      # drop comm (parenthesised, may contain spaces)
+	read -ra fields <<< "$rest"
+	[ "${#fields[@]}" -gt 19 ] || return 1
+	printf '%s\n' "${fields[19]}"
 }
 
 # Is $1 (pid) a descendant of $2 (pid)? Walks parent chains in /proc, bounded
@@ -133,8 +149,6 @@ is_descendant() {
 	while [ -n "$child" ] && [ "$child" != "0" ] && [ "$child" != "1" ] && [ "$i" -lt 32 ]; do
 		[ "$child" = "$ancestor" ] && return 0
 		stat="$(cat /proc/"$child"/stat 2>/dev/null)" || return 1
-		# comm (field 2) is parenthesised and may contain spaces — strip the
-		# LAST ')' so fields run: 3=state, 4=ppid.
 		rest="${stat##*) }"
 		rest="${rest#* }"      # drop state (field 3)
 		ppid="${rest%% *}"     # field 4 = ppid
@@ -145,53 +159,111 @@ is_descendant() {
 	return 1
 }
 
+kill_tree() {
+	local pid="$1" child
+	for child in $(pgrep -P "$pid" 2>/dev/null || true); do
+		kill_tree "$child"
+	done
+	kill -TERM -- "$pid" 2>/dev/null || true
+}
+
+# --- Hyprland >= 0.54 Lua dispatch API (string dispatchers are gone). ---
+dsp_workspace() { hyprctl dispatch "hl.dsp.focus({ workspace = \"$1\" })" >/dev/null 2>&1; }
+dsp_exec() { hyprctl dispatch "hl.dsp.exec_cmd(\"$1\")" >/dev/null 2>&1; }
+# $1 = lua action using `w` (an HL.Window), $2 = window address. The address is
+# the window's exact identity — a stale/reused pid resolves to nothing and the
+# action silently no-ops.
+dsp_window() {
+	hyprctl dispatch "(function() local ws = hl.get_windows(); for _, w in ipairs(ws) do if w.address == \"$2\" then return $1 end end end)()" >/dev/null 2>&1
+}
+
+window_address() {
+	# $1 = client pid -> .address (or empty)
+	timeout 5s hyprctl clients -j 2>/dev/null | jq -r --argjson p "$1" '.[] | select(.pid == $p) | .address' | head -1
+}
+
+focus_window_pid() {
+	local pid="$1" addr
+	addr="$(window_address "$pid")"
+	[ -n "$addr" ] || return 1
+	dsp_window "hl.dsp.focus({ window = w })" "$addr"
+}
+
 rollback_publish() {
-	local shot
+	local shot tmp
 	[ "${PUB_STARTED:-0}" = "1" ] && [ "${PUBLISHED:-0}" != "1" ] || return 0
 	for shot in "${SCREENSHOTS[@]}"; do
 		if [ -f "$BACKUP_DIR/$shot" ]; then
-			cp -p -- "$BACKUP_DIR/$shot" "$DEST_DIR/$shot" 2>/dev/null || true
+			# Symlink-safe restore: remove the destination, then re-copy the
+			# original (cp -a preserves links).
+			rm -f -- "$DEST_DIR/$shot" 2>/dev/null || true
+			cp -a -- "$BACKUP_DIR/$shot" "$DEST_DIR/$shot" 2>/dev/null || true
 		elif [ -f "$DEST_DIR/$shot" ]; then
 			rm -f -- "$DEST_DIR/$shot" 2>/dev/null || true
 		fi
 	done
-	rm -f -- "$DEST_DIR"/.readme-shots-*.tmp 2>/dev/null || true
+	# Remove exactly the temps this run created — never a shared glob.
+	for tmp in "${TMP_FILES[@]:-}"; do
+		rm -f -- "$tmp" 2>/dev/null || true
+	done
 	echo "rollback: restored originals, removed newly-created outputs" >&2
+}
+
+acquire_publish_lock() {
+	# Per-destination-directory atomic lock, taken only after stage validation.
+	# A stale lock (dead holder pid) is reclaimed once; a live one fails before
+	# any destination mutation.
+	local holder=""
+	if mkdir "$LOCK_DIR" 2>/dev/null; then
+		printf '%s\n' "$$" > "$LOCK_PID"
+		return 0
+	fi
+	[ -f "$LOCK_PID" ] && holder="$(cat "$LOCK_PID" 2>/dev/null || true)"
+	if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+		rm -rf -- "$LOCK_DIR" 2>/dev/null || true
+		if mkdir "$LOCK_DIR" 2>/dev/null; then
+			printf '%s\n' "$$" > "$LOCK_PID"
+			return 0
+		fi
+	fi
+	echo "publish: another capture holds $LOCK_DIR (pid ${holder:-unknown})" >&2
+	return 1
+}
+
+release_publish_lock() {
+	# Release only this run's lock.
+	if [ -n "${LOCK_PID:-}" ] && [ -f "$LOCK_PID" ] && [ "$(cat "$LOCK_PID" 2>/dev/null || true)" = "$$" ]; then
+		rm -f -- "$LOCK_PID"
+		rmdir "$LOCK_DIR" 2>/dev/null || true
+	fi
 }
 
 cleanup() {
 	[ "$CLEANED" = "1" ] && return 0
 	CLEANED=1
-	# XFOIL graphics window/process: the exact pid recorded when it appeared,
-	# proven owned (descendant of our TUI process) at record time.
-	if [ -n "${XFOIL_PID:-}" ]; then
-		hyprctl dispatch closewindow "pid:$XFOIL_PID" >/dev/null 2>&1
-		kill -TERM -- "$XFOIL_PID" 2>/dev/null || true
-	fi
-	# The app tree — bun dev, its python bridges, XFOIL graphics and any
-	# detached CFD solve shell: every descendant of our TUI process, by pid.
-	if [ -n "${BUN_PID:-}" ]; then
-		kill_tree "$BUN_PID"
-	fi
-	# This run's dedicated kitty window: graceful RC close over our unique
-	# remote-control socket, then by its exact window pid, then by its
-	# invocation-unique class. Nothing else is ever touched.
+	# The owned XFOIL window, closed by its recorded identity (see scenario).
+	close_owned_xfoil
+	# Graceful close of this run's kitty over its unique remote-control socket.
 	kitten @ --to "unix:${SOCK:-/nonexistent}" close-window >/dev/null 2>&1
-	if [ -n "${BUN_PID:-}" ]; then
-		hyprctl dispatch closewindow "pid:$BUN_PID" >/dev/null 2>&1
+	# The app tree (bun dev, bridges, XFOIL graphics, detached CFD solve shell)
+	# — only if the pid still has this run's identity; a reused pid is never
+	# signalled or closed.
+	if [ -n "${BUN_PID:-}" ] && [ -n "${BUN_START:-}" ] && [ "$(proc_starttime "$BUN_PID")" = "$BUN_START" ]; then
+		kill_tree "$BUN_PID"
+		dsp_window "hl.dsp.window.close({ window = w })" "$(window_address "$BUN_PID")"
 	fi
-	hyprctl dispatch closewindow "class:^(${CLASS})$" >/dev/null 2>&1
 	if [ -n "${ORIG_WS:-}" ]; then
-		hyprctl dispatch workspace "$ORIG_WS" >/dev/null 2>&1
+		dsp_workspace "$ORIG_WS"
 	fi
 	rollback_publish
+	release_publish_lock
 	if [ -n "${CAPTURE_ROOT:-}" ] && [ "${CAPTURE_ROOT#"$ROOT_BASE"}" != "$CAPTURE_ROOT" ]; then
 		rm -rf -- "$CAPTURE_ROOT"
 	fi
 }
 
 boot_app() {
-	hyprctl dispatch exec "[workspace $WS silent; float; size 1900 1010; move 10 60] kitty --class $CLASS -o allow_remote_control=yes -o confirm_os_window_close=0 -o font_size=12 --listen-on unix:$SOCK -e bash -lc 'cd $PROJ && exec env HOME=${CAPTURE_ROOT}/home XDG_CONFIG_HOME=${CAPTURE_ROOT}/config AEROTUI_HOME=${CAPTURE_ROOT}/data AEROTUI_VAULT=${CAPTURE_ROOT}/vault AEROTUI_OUTPUT_DIR=${CAPTURE_ROOT}/output TMPDIR=${CAPTURE_ROOT}/tmp bun run dev 2>${LOG}'" >/dev/null 2>&1
+	dsp_exec "[workspace $WS silent; float; size 1900 1010; move 10 60] kitty --class $CLASS -o allow_remote_control=yes -o confirm_os_window_close=0 -o font_size=12 --listen-on unix:$SOCK -e bash -lc 'cd $PROJ && exec env HOME=${CAPTURE_ROOT}/home XDG_CONFIG_HOME=${CAPTURE_ROOT}/config AEROTUI_HOME=${CAPTURE_ROOT}/data AEROTUI_VAULT=${CAPTURE_ROOT}/vault AEROTUI_OUTPUT_DIR=${CAPTURE_ROOT}/output TMPDIR=${CAPTURE_ROOT}/tmp bun run dev 2>${LOG}'"
 }
 
 wait_window() {
@@ -229,10 +301,21 @@ wait_for_any() {
 	return 1
 }
 
+# xfoil-class window on THIS capture workspace whose pid provably descends from
+# our TUI process — anything else is rejected.
+xfoil_window_pid() {
+	local pid
+	pid="$(timeout 5s hyprctl clients -j 2>/dev/null | jq -r --argjson w "$WS" '.[] | select((.class | ascii_downcase) == "xfoil") | select(.workspace.id == $w) | .pid' 2>/dev/null | head -1)"
+	[ -n "$pid" ] || return 1
+	[ -n "${BUN_PID:-}" ] || return 1
+	is_descendant "$pid" "$BUN_PID" || return 1
+	printf '%s\n' "$pid"
+}
+
 wait_xfoil_window() {
 	local deadline="$1" n=0
 	while [ "$n" -lt "$deadline" ]; do
-		timeout 5s hyprctl clients -j 2>/dev/null | jq -e '.[] | select(.class | ascii_downcase == "xfoil")' >/dev/null 2>&1 && return 0
+		xfoil_window_pid >/dev/null 2>&1 && return 0
 		sleep 1
 		n=$((n + 1))
 	done
@@ -244,24 +327,45 @@ window_geom() {
 }
 
 shoot() {
-	local name="$1" geom
-	geom="$(window_geom "$CLASS")"
-	[ -n "$geom" ] || { echo "shoot $name: $CLASS window not found" >&2; return 1; }
-	hyprctl dispatch workspace "$WS" >/dev/null 2>&1
-	hyprctl dispatch focuswindow "class:^(${CLASS})$" >/dev/null 2>&1
+	local name="$1" addr geom
+	# Every TUI shot requires the app process to still be this run's process.
+	[ -n "${BUN_PID:-}" ] && [ -n "${BUN_START:-}" ] && [ "$(proc_starttime "$BUN_PID")" = "$BUN_START" ] || { echo "shoot $name: app process identity lost" >&2; return 1; }
+	addr="$(window_address "$BUN_PID")"
+	[ -n "$addr" ] || { echo "shoot $name: $CLASS window not found" >&2; return 1; }
+	dsp_workspace "$WS"
+	dsp_window "hl.dsp.focus({ window = w })" "$addr"
 	sleep 0.5
+	geom="$(window_geom "$CLASS")"
+	[ -n "$geom" ] || { echo "shoot $name: $CLASS geometry not found" >&2; return 1; }
 	timeout 10s grim -g "$geom" "$STAGE/$name.png" || { echo "shoot $name: grim failed" >&2; return 1; }
 	echo "shot $STAGE/$name.png"
 }
 
+# Revalidates ownership + identity immediately before focus/capture; refuses
+# unrelated or recycled XFOIL windows.
 shoot_xfoil() {
-	local name="$1" geom
-	hyprctl dispatch focuswindow "class:^(xfoil|XFOIL)$" >/dev/null 2>&1
+	local name="$1" pid="$2" start="$3" addr geom
+	[ "$(proc_starttime "$pid")" = "$start" ] || { echo "shoot $name: xfoil pid $pid identity changed — skipped" >&2; return 1; }
+	is_descendant "$pid" "${BUN_PID:-}" || { echo "shoot $name: xfoil pid $pid no longer owned — skipped" >&2; return 1; }
+	addr="$(window_address "$pid")"
+	[ -n "$addr" ] || { echo "shoot $name: xfoil window address not found" >&2; return 1; }
+	dsp_window "hl.dsp.focus({ window = w })" "$addr"
 	sleep 0.5
-	geom="$(timeout 5s hyprctl clients -j 2>/dev/null | jq -r '.[] | select(.class | ascii_downcase == "xfoil") | "\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])"' | head -1)"
-	[ -n "$geom" ] || { echo "shoot $name: xfoil window not found" >&2; return 1; }
+	geom="$(timeout 5s hyprctl clients -j 2>/dev/null | jq -r --argjson w "$WS" --argjson p "$pid" '.[] | select(.pid == $p) | select(.workspace.id == $w) | "\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])"' 2>/dev/null | head -1)"
+	[ -n "$geom" ] || { echo "shoot $name: xfoil geometry not found on workspace $WS" >&2; return 1; }
 	timeout 10s grim -g "$geom" "$STAGE/$name.png" || { echo "shoot $name: grim failed" >&2; return 1; }
 	echo "shot $STAGE/$name.png"
+}
+
+# Close exactly the XFOIL window this run recorded — identity-checked, by its
+# exact address. Resets so neither the trap nor a later call closes it twice.
+close_owned_xfoil() {
+	if [ -n "${XFOIL_PID:-}" ] && [ -n "${XFOIL_START:-}" ] && [ "$(proc_starttime "$XFOIL_PID")" = "$XFOIL_START" ]; then
+		dsp_window "hl.dsp.window.close({ window = w })" "$(window_address "$XFOIL_PID")"
+		kill -TERM -- "$XFOIL_PID" 2>/dev/null || true
+	fi
+	XFOIL_PID=""
+	XFOIL_START=""
 }
 
 # Big-endian IHDR width x height; nonzero only; prints "WxH".
@@ -316,27 +420,29 @@ validate_stage() {
 	done
 }
 
-# Back up every existing destination; rollback restores these (files absent from
-# the backup are newly-created outputs the rollback removes instead).
+# Back up every existing destination with cp -a (symlink originals preserved);
+# rollback restores them after removing the destination.
 backup_destinations() {
 	local shot
 	PUB_STARTED=1
 	mkdir -p "$BACKUP_DIR" || return 1
 	for shot in "${SCREENSHOTS[@]}"; do
 		if [ -f "$DEST_DIR/$shot" ]; then
-			cp -p -- "$DEST_DIR/$shot" "$BACKUP_DIR/$shot" || return 1
+			cp -a -- "$DEST_DIR/$shot" "$BACKUP_DIR/$shot" || return 1
 		fi
 	done
 }
 
-# Same-filesystem temp + atomic rename per file; PUBLISHED only after all land.
+# Same-filesystem temp + atomic rename per file; temps are invocation-unique
+# and tracked exactly; PUBLISHED only after all land.
 publish() {
 	local shot tmp
 	backup_destinations || { echo "publish: backup failed" >&2; return 1; }
 	for shot in "${SCREENSHOTS[@]}"; do
-		tmp="$DEST_DIR/.readme-shots-$shot.tmp"
+		tmp="$DEST_DIR/.readme-shots-$$-$shot.tmp"
 		cp -- "$STAGE/$shot" "$tmp" || { echo "publish: copy failed $shot" >&2; return 1; }
-		mv -f -- "$tmp" "$DEST_DIR/$shot" || { rm -f -- "$tmp"; echo "publish: rename failed $shot" >&2; return 1; }
+		TMP_FILES+=("$tmp")
+		mv -f -- "$tmp" "$DEST_DIR/$shot" || { echo "publish: rename failed $shot" >&2; return 1; }
 	done
 	PUBLISHED=1
 	echo "published ${#SCREENSHOTS[@]} screenshots to $DEST_DIR"
@@ -371,33 +477,42 @@ scenario() {
 	sleep 1.5
 	shoot design-gdes-preview
 
-	# XFOIL polar → in-TUI polar panels on Analysis (key 2)
+	# XFOIL polar → in-TUI polar panels on Analysis (key 2). Completion is
+	# polled on BOTH the transient status ("Polar complete", auto-cleared after
+	# 5s) and the durable Analysis-tab polar info ("CL_max:").
 	send "1"                       # back to Airfoils
 	sleep 0.5
 	send ":xfoil"                  # bare :xfoil sets the analysis engine to XFOIL
 	send $'\r'
 	sleep 0.5
 	send "p"                       # generate the polar (auto-switches to Analysis)
-	matched="$(wait_for_any 180 "Polar complete" "Polar generation failed" "No converged polar points" || true)"
-	[ "$matched" = "Polar complete" ] || { echo "polar generation did not complete (marker: ${matched:-timeout})" >&2; return 1; }
+	matched="$(wait_for_any 180 "Polar complete" "CL_max:" "Polar generation failed" "No converged polar points" || true)"
+	case "$matched" in
+		"Polar complete"|"CL_max:") ;;
+		*) echo "polar generation did not complete (marker: ${matched:-timeout})" >&2; return 1 ;;
+	esac
 	send "2"                       # Analysis (key 2) — the in-TUI polar panels
 	sleep 2
 	shoot analysis-polar-panels
 
-	# XFOIL VPLO-style polar graphics window (Shift+P)
+	# XFOIL VPLO-style polar graphics window (Shift+P): discover only a window
+	# on this workspace owned by our TUI, record pid + start time, then capture
+	# and close it so later TUI shots keep consistent framing.
 	send "P"
 	wait_xfoil_window 30 || { echo "xfoil graphics window did not appear" >&2; return 1; }
-	sleep 3
-	# Record the exact XFOIL window pid — cleanup closes exactly this, nothing
-	# else — and only if it provably descends from our TUI process.
-	XFOIL_PID="$(timeout 5s hyprctl clients -j 2>/dev/null | jq -r '.[] | select(.class | ascii_downcase == "xfoil") | .pid' 2>/dev/null | head -1)"
-	if [ -n "${XFOIL_PID:-}" ] && [ -n "${BUN_PID:-}" ] && ! is_descendant "$XFOIL_PID" "$BUN_PID"; then
-		echo "note: xfoil window pid $XFOIL_PID is not owned by this run — leaving it alone" >&2
-		XFOIL_PID=""
+	XFOIL_PID="$(xfoil_window_pid)"
+	[ -n "$XFOIL_PID" ] || { echo "xfoil window not owned by this run" >&2; return 1; }
+	XFOIL_START="$(proc_starttime "$XFOIL_PID")"
+	[ -n "$XFOIL_START" ] || { echo "cannot read xfoil process start time" >&2; return 1; }
+	sleep 2
+	if ! shoot_xfoil analysis-vplo-overlay "$XFOIL_PID" "$XFOIL_START"; then
+		echo "note: vplo capture failed — continuing so later shots recover" >&2
 	fi
-	shoot_xfoil analysis-vplo-overlay
+	close_owned_xfoil
+	dsp_workspace "$WS"
 
-	# VSP (key 4): create the isolated demo model, then the 3D solid view
+	# VSP (key 4): create the isolated demo model, then the 3D solid view.
+	# Durable completion marker: the wireframe view header ("model geometry").
 	send "4"
 	sleep 1
 	send "c"                       # Create view
@@ -405,21 +520,26 @@ scenario() {
 	send "l"                       # focus the main panel
 	sleep 0.3
 	send $'\r'                     # create the default demo (Sailplane)
-	matched="$(wait_for_any 90 "created" "Error:" "OpenVSP not available" || true)"
+	matched="$(wait_for_any 90 "created" "model geometry" "Error:" "OpenVSP not available" || true)"
 	case "$matched" in
-		created) ;;
+		created|"model geometry") ;;
 		*) echo "vsp demo creation did not finish (marker: ${matched:-timeout})" >&2; return 1 ;;
 	esac
 	send "l"                       # focus the 3D model view (solid-shaded default)
 	sleep 2
 	shoot vsp-3d-solid
 
-	# CFD (key 5): solve the isolated case, then flow field + streamlines + glyphs
+	# CFD (key 5): solve the isolated case, then flow field + streamlines +
+	# glyphs. Durable completion marker: the results panel ("L/D = "). The
+	# default deadline stays comfortably below Task 7's 900s outer timeout.
 	send "5"
 	sleep 1
 	send "r"                       # run the RANS solve (case under AEROTUI_HOME)
-	matched="$(wait_for_any "${AEROTUI_CFD_DEADLINE:-900}" "CFD done" "CFD failed" "CFD run cancelled" "OpenFOAM not" || true)"
-	[ "$matched" = "CFD done" ] || { echo "cfd solve did not finish (marker: ${matched:-timeout})" >&2; return 1; }
+	matched="$(wait_for_any "${AEROTUI_CFD_DEADLINE:-480}" "CFD done" "L/D = " "CFD failed" "CFD run cancelled" "OpenFOAM not" || true)"
+	case "$matched" in
+		"CFD done"|"L/D = ") ;;
+		*) echo "cfd solve did not finish (marker: ${matched:-timeout})" >&2; return 1 ;;
+	esac
 	sleep 1
 	send "f"                       # cycle to the flow (volume) view
 	sleep 3
@@ -447,19 +567,27 @@ run_capture() {
 	mkdir -p "$STAGE" "$BACKUP_DIR" "$CAPTURE_ROOT/home" "$CAPTURE_ROOT/config" "$CAPTURE_ROOT/data" "$CAPTURE_ROOT/vault" "$CAPTURE_ROOT/output" "$CAPTURE_ROOT/tmp" "$CAPTURE_ROOT/logs"
 	DEST_DIR="$PROJ/docs/assets/screenshots"
 	[ -d "$DEST_DIR" ] || die "destination directory missing: $DEST_DIR"
+	LOCK_DIR="$DEST_DIR/.readme-shots.lock"
+	LOCK_PID="$LOCK_DIR/pid"
 	ORIG_WS="$(timeout 5s hyprctl activeworkspace -j 2>/dev/null | jq -r '.id' 2>/dev/null)"
 	echo "capture root: $CAPTURE_ROOT"
 	boot_app
 	wait_window 30 || die "app window did not appear (class $CLASS)"
-	hyprctl dispatch workspace "$WS" >/dev/null 2>&1
+	dsp_workspace "$WS"
 	sleep 0.5
-	hyprctl dispatch focuswindow "class:^(${CLASS})$" >/dev/null 2>&1
-	hyprctl dispatch fullscreen 1 >/dev/null 2>&1
-	wait_for_text "Airfoils" 45 || { echo "TUI did not render" >&2; tail_app_log; return 1; }
+	# Record the app root pid AND its start time — identity for every later
+	# focus/shot/cleanup decision.
 	BUN_PID="$(timeout 5s hyprctl clients -j 2>/dev/null | jq -r --arg c "$CLASS" '.[] | select(.class == $c) | .pid' 2>/dev/null | head -1)"
+	[ -n "$BUN_PID" ] || die "app window pid not found (class $CLASS)"
+	BUN_START="$(proc_starttime "$BUN_PID")"
+	[ -n "$BUN_START" ] || die "cannot read app process start time (pid $BUN_PID)"
+	focus_window_pid "$BUN_PID"
+	wait_for_text "Airfoils" 45 || { echo "TUI did not render" >&2; tail_app_log; return 1; }
 	scenario || { tail_app_log; return 1; }
 	validate_stage || return 1
-	publish || return 1
+	acquire_publish_lock || return 1
+	publish || { release_publish_lock; return 1; }
+	release_publish_lock
 	echo "capture complete"
 }
 
