@@ -55,7 +55,7 @@ The `core/` layer is pure domain logic (no I/O, no engines) so it stays testable
 
 - **TUI** — OpenTUI + SolidJS reconciler, lazygit-style 3-panel layout, vim
   navigation (`j/k/h/l`), fuzzy search (`/`), command palette (`:` / `Ctrl+p`),
-  help (`?`), 8 tabs (`1`–`8`). State in `tui/stores/appStore.ts`.
+  help (`?`), 8 tabs (`1`–`8`, including Chat on `7`). State in `tui/stores/appStore.ts`.
 - **CLI** — `aerotui …` for headless analysis, batch, geometry, VSP, CFD, FEA. Entry
   `cli/index.ts`; command list generated from `cli/registry.ts` (a sync test keeps the
   registry honest with the dispatch chain).
@@ -205,20 +205,22 @@ src/
 │   ├── cache.ts, validation.ts, stall-detection.ts, transition.ts
 │   ├── neuralfoil/        # engine.ts (analytical, pure TS) + python-bridge.ts
 │   └── xfoil/             # wrapper.ts (subprocess) + pool.ts (parallel)
+├── ai/                   # AI provider clients: Anthropic, OpenAI, DeepSeek, Grok, Ollama
+├── chat/                 # Chat pipeline: artifacts, rendering, search, scrollback compression
 ├── integrations/
 │   ├── openvsp/           # Python bridge: service.ts, fea.ts (Structures/CalculiX)
 │   ├── openfoam/          # CFD subprocess driver
 │   ├── neuralfoil/        # bridge management
-│   ├── ai-cli/            # Claude Code / OpenCode integration
+│   ├── ai-cli/            # Claude Code / OpenCode streaming subprocess runner
 │   └── deps/              # dependency installer
 ├── optimization/          # genetic optimizer
 ├── visualization/         # ASCII/braille, Kitty, Sixel, CPU raster, WebGPU (see rendering.md)
 ├── tui/                   # App.tsx, tabs/, components/, hooks/, stores/appStore.ts
-├── mcp/                   # server.ts (lazy router) + tools-registry.ts (59 tools)
+├── mcp/                   # catalog.ts, server.ts (lazy router), tools-registry.ts (59 tools)
 ├── cli/                   # index.ts + registry.ts (+ shell completions)
 ├── data/                  # UIUC database + SQLite layer
 ├── learn/, tutorials/     # in-app Learn course content
-└── __tests__/             # 107 test files
+└── __tests__/             # test suite
 ```
 
 There is no `packages/` directory and no published npm package; the app runs from

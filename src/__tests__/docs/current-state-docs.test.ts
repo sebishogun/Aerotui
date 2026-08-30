@@ -4,6 +4,7 @@ import path from "node:path";
 import { COMMANDS } from "../../tui/components/CommandMode";
 import { HELP_KEYBINDINGS } from "../../tui/components/HelpOverlay";
 import { TABS } from "../../tui/components/TabBar";
+import { MCP_TOOLS } from "../../mcp/tools-registry";
 
 const repoRoot = path.resolve(import.meta.dir, "../../..");
 const readRepoFile = (relativePath: string): string =>
@@ -92,5 +93,32 @@ describe("documentation and in-app guidance synchronization", () => {
 		const reference = readRepoFile("docs/reference/commands.md");
 		expect(reference).not.toMatch(/`:model(?:\s|`)/);
 		expect(reference).not.toMatch(/`:solver(?:\s|`)/);
+	});
+
+	test("AI_AGENT_INTEGRATION documents current launch syntax and omits 'aerotui mcp'", () => {
+		const aiDoc = readRepoFile("docs/guides/AI_AGENT_INTEGRATION.md");
+		expect(aiDoc).toContain("aerotui --mcp");
+		expect(aiDoc).not.toContain("aerotui mcp");
+		expect(aiDoc).not.toMatch(/aerotui\s+mcp(?:\s|$)/);
+		expect(aiDoc).not.toContain("~/.aerotui/vault");
+	});
+
+	test("MCP server documentation records registered tool count and covers canonical tools", () => {
+		const mcpDoc = readRepoFile("docs/api/mcp-server.md");
+		expect(mcpDoc).toContain(`Registered tools: ${MCP_TOOLS.length}`);
+		for (const tool of MCP_TOOLS) {
+			expect(mcpDoc, `missing tool ${tool.name}`).toContain(`\`${tool.name}\``);
+		}
+		expect(mcpDoc).not.toContain("`analyze_openfoam`");
+		expect(mcpDoc).not.toContain("`list_cfd_presets`");
+		expect(mcpDoc).not.toContain("`verify_cfd`");
+		expect(mcpDoc).toContain("`airfoil://naca`");
+		expect(mcpDoc).toContain("`settings://defaults`");
+		expect(mcpDoc).toContain("`docs://analysis`");
+	});
+
+	test("Chat API documentation does not claim artifacts are stored in sidecar directories", () => {
+		const chatDoc = readRepoFile("docs/api/chat-api.md");
+		expect(chatDoc).not.toContain("~/.aerotui/chat-artifacts");
 	});
 });

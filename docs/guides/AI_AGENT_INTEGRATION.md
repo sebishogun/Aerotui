@@ -50,7 +50,7 @@ AeroTUI exposes 59 aerodynamic analysis and OpenVSP modeling tools via MCP. AI a
 
 ## Running the MCP Server
 
-### Standalone (for testing)
+### Standalone (from source)
 
 ```bash
 # Standard mode (59 tools exposed)
@@ -60,14 +60,11 @@ bun run src/mcp/server.ts
 AEROTUI_MCP_LAZY=true bun run src/mcp/server.ts
 ```
 
-### From the TUI
+### From the installed binary
 
 ```bash
-# Launch TUI with MCP server
+# Launch headless MCP server mode
 aerotui --mcp
-
-# Or just the MCP server
-aerotui mcp
 ```
 
 Starting AeroTUI or launching a Chat agent does not rewrite client
@@ -81,7 +78,7 @@ the AI client afterward. Manual setup remains available below.
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `AEROTUI_MCP_LAZY` | Enable lazy router mode (3 meta-tools) | `false` |
-| `AEROTUI_VAULT_DIR` | Polar storage directory | `~/.aerotui/vault` |
+| `AEROTUI_VAULT` | Polar storage workspace directory | `~/.aerotui/workspace` |
 | `LD_LIBRARY_PATH` | Include `~/.local/lib` for OpenVSP | - |
 
 ---
@@ -101,9 +98,27 @@ Add to `~/.config/opencode/opencode.json`:
   "mcp": {
     "aerotui": {
       "type": "local",
+      "command": ["aerotui", "--mcp"],
+      "environment": {
+        "AEROTUI_VAULT": "/home/user/.aerotui/workspace",
+        "LD_LIBRARY_PATH": "/home/user/.local/lib",
+        "AEROTUI_MCP_LAZY": "true"
+      }
+    }
+  }
+}
+```
+
+Or when running from a development source checkout:
+
+```json
+{
+  "mcp": {
+    "aerotui": {
+      "type": "local",
       "command": ["bun", "run", "/path/to/aerotui/src/mcp/server.ts"],
       "environment": {
-        "AEROTUI_VAULT_DIR": "/home/user/.aerotui/vault",
+        "AEROTUI_VAULT": "/home/user/.aerotui/workspace",
         "LD_LIBRARY_PATH": "/home/user/.local/lib",
         "AEROTUI_MCP_LAZY": "true"
       }
@@ -131,11 +146,11 @@ opencode run -m opencode/grok-code "Use AeroTUI MCP tools to:
 
 ### Claude Code
 
-Claude Code has direct access to MCP tools when configured.
+Claude Code has direct access to MCP tools when configured via `:mcp-setup` or in `~/.claude/mcp.json`.
 
 #### Usage
 
-The AeroTUI MCP tools appear with the `aerotui_` prefix:
+The AeroTUI MCP tools appear directly in standard mode or with the `aerotui_` prefix in lazy router mode:
 
 ```
 aerotui_browse_tools      - List available tool categories
@@ -143,74 +158,38 @@ aerotui_get_tool_schema   - Get parameters for a specific tool
 aerotui_execute_tool      - Execute any AeroTUI tool
 ```
 
+### In-App Chat Integration (Tab 7)
+
+Inside the AeroTUI terminal interface, the **Chat** tab (`[7]`) provides an integrated AI assistant powered by configured AI providers (OpenCode, Claude Code, Anthropic, OpenAI, DeepSeek, Grok, Ollama):
+
+- **Model selection**: Switch providers and models via the Model Palette (`:model` / `Ctrl+m`).
+- **Inline artifacts**: 3D OpenVSP model renders (before/after pairs) and git diffs are captured and rendered inline on assistant messages.
+- **Vim composer**: Press `Alt+V` or click the `VIM` badge to toggle modal Vim editing in the prompt input.
+- **Request control**: Cancel in-flight turns cleanly with `Esc`, `Ctrl+c`, or the `Stop` button without UI freeze.
+
 ### Direct MCP Connection
 
 For custom integrations, connect via stdio:
 
 ```bash
 # The server communicates via JSON-RPC over stdin/stdout
-echo '{"jsonrpc":"2.0","method":"tools/list","id":1}' | bun run src/mcp/server.ts
+echo '{"jsonrpc":"2.0","method":"tools/list","id":1}' | aerotui --mcp
 ```
 
 ---
 
 ## Available Tools
 
-### Analysis Tools (7)
+AeroTUI registers **59 tools** across 6 canonical categories. See the full parameter reference in [`docs/api/mcp-server.md`](../api/mcp-server.md).
 
-| Tool | Description |
-|------|-------------|
-| `analyze_airfoil` | Single-point analysis at alpha/Re |
-| `generate_polar` | Alpha sweep polar generation |
-| `compare_airfoils` | Compare multiple airfoils |
-| `analyze_stall` | Stall characteristics analysis |
-| `generate_cl_polar` | CL-based sweep (XFOIL CSEQ) |
-| `get_cp_distribution` | Pressure coefficient distribution |
-| `get_bl_data` | Boundary layer data |
-
-### Geometry Tools (5)
-
-| Tool | Description |
-|------|-------------|
-| `generate_naca` | Generate NACA airfoil coordinates |
-| `export_coordinates` | Export airfoil as .dat file |
-| `list_airfoils` | List available airfoils |
-| `analyze_inviscid` | Inviscid panel analysis |
-| `inverse_design` | MDES/QDES inverse design |
-
-### OpenVSP Tools (12)
-
-| Tool | Description |
-|------|-------------|
-| `vsp_create_model` | Create new OpenVSP model |
-| `vsp_add_wing` | Add wing geometry |
-| `vsp_add_fuselage` | Add fuselage geometry |
-| `vsp_save_model` | Save model to .vsp3 file |
-| `vsp_load_model` | Load existing model |
-| `vsp_open_gui` | Open OpenVSP GUI |
-| `vsp_check_status` | Check OpenVSP availability |
-| `vsp_list_components` | List model components |
-| `vsp_set_wing_airfoil` | Set wing airfoil profile |
-| `vsp_extract_airfoil` | Extract airfoil from wing |
-| `vsp_export_model` | Export to STL/OBJ/etc |
-| `vsp_run_vspaero` | Run VSPAERO analysis |
-
-### Batch Tools (2)
-
-| Tool | Description |
-|------|-------------|
-| `batch_analyze` | Multi-Re analysis |
-| `sensitivity_analysis` | Parameter sensitivity study |
-
-### Vault Tools (5)
-
-| Tool | Description |
-|------|-------------|
-| `vault_save_polar` | Save polar to vault |
-| `vault_list_polars` | List stored polars |
-| `vault_get_polar` | Retrieve polar by ID |
-| `vault_delete_polar` | Delete polar |
-| `vault_export_polar` | Export polar (CSV/JSON) |
+| Category | Tools Count | Description |
+|----------|-------------|-------------|
+| **Analysis** | 11 | 2D single-point and polar analysis (NeuralFoil, XFOIL), stall detection, Cp/BL data, hinge moments, and OpenFOAM steady-RANS CFD (`cfd_run`, `cfd_list_presets`, `cfd_verify`). |
+| **Geometry** | 6 | NACA generation, coordinates export, UIUC catalog search, inviscid panel analysis, MDES/QDES inverse design, and geometry modification (thickness/camber scaling, flap deflection, smoothing, blending). |
+| **Advanced** | 11 | GA airfoil optimization, Figure Studio 4-plot figure export, git-backed design snapshot management (`design_save_snapshot`, `design_restore_snapshot`, `design_compare_snapshots`), backend diagnostics (`env_doctor`, `neuralfoil_status`), resolved config, and Learn course modules. |
+| **Batch** | 3 | Multi-Re sweeps (`batch_analyze`), geometry perturbation sensitivity studies (`sensitivity_analysis`), and Mach sweeps (`mach_sweep`). |
+| **Vault** | 5 | Polar data lifecycle: store, list, retrieve, delete, and export (CSV, JSON, XFOIL). |
+| **OpenVSP** | 23 | Parametric 3D aircraft/wing modeling, presets, VSPAERO aerodynamic solves, component inspection, surface airfoil extraction, CAD export, GUI launcher, and structural FEA (mesh, solve, aero-structural sizing). |
 
 ---
 
@@ -219,7 +198,7 @@ echo '{"jsonrpc":"2.0","method":"tools/list","id":1}' | bun run src/mcp/server.t
 For local/smaller models that struggle with many tools, enable lazy router mode:
 
 ```bash
-AEROTUI_MCP_LAZY=true bun run src/mcp/server.ts
+AEROTUI_MCP_LAZY=true aerotui --mcp
 ```
 
 This exposes only **3 meta-tools** instead of 59:
@@ -237,7 +216,7 @@ List available tool categories and tools.
 {"category": "vsp"}
 ```
 
-**Categories:** `analysis`, `geometry`, `vsp`, `batch`, `vault`
+**Categories:** `analysis`, `geometry`, `advanced`, `batch`, `vault`, `vsp`
 
 #### 2. `get_tool_schema`
 Get full parameter schema for a specific tool.
@@ -248,6 +227,7 @@ Get full parameter schema for a specific tool.
 
 #### 3. `execute_tool`
 Execute any tool by name with arguments.
+
 
 ```json
 {

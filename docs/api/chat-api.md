@@ -18,7 +18,7 @@
 | `src/chat/ArtifactImage.tsx` | Inline model-image bubble (before/after pair) |
 | `src/chat/ArtifactDiffBlock.tsx` | Bordered `+/-` diff bubble |
 | `src/chat/ChatSearchOverlay.tsx` | `/`-prefixed search box with jump-to-match |
-| `src/tui/stores/appStore.ts` | Chat state: `chatMessages`, `chatCompressedOld`, `chatShowTimestamps`, `chatLastModelTriangles`, `chatArtifactsDir` |
+| `src/tui/stores/appStore.ts` | Chat state: `chatMessages`, `chatCompressedOld`, `chatShowTimestamps`, `chatLastModelTriangles`, `chatSessionId`, `chatProvider` |
 
 ## Artifact pipeline (`src/chat/artifacts.ts`)
 
@@ -130,14 +130,15 @@ counted puts above 4 MiB of UTF-16 text are rejected atomically, while an
 uncounted register put retains its existing unrestricted behavior. See
 `docs/reference/keybindings.md` for the command matrix.
 
-## Storage
+## Storage and Lifecycle
 
-| Item | At rest | Cap |
-|------|---------|-----|
-| Old message text | zlib in memory | session window + compressed tail |
-| Thumb PNGs | already compressed | `~/.aerotui/chat-artifacts/<session>/` |
-| `.vsp3` state copies | gzipped in the artifacts dir | bounded per session |
-| Parametric definitions | plain JSON on the artifact | on the artifact |
-| chat.db | plain text | unchanged |
+| Item | In Memory / At Rest | Retention |
+|------|---------------------|-----------|
+| Active message text | Plain in `chatMessages` | Active session window (~100 messages) |
+| Older message text | `chatCompressedOld` (zlib base64) | Active session in memory |
+| Thumbnail PNGs | Inline base64 on `ChatMessage.artifacts` | Active session; rendered in stream & filmstrip |
+| `.vsp3` state copies | Inline gzipped base64 on `ChatMessage.artifacts` | Active session; restored on thumbnail click |
+| Parametric definitions | Plain JSON on `ChatMessage.artifacts` | Active session |
+| SQLite database | `chat.db` in `AEROTUI_HOME` | Source of truth for session message text |
 
-Artifacts survive restarts (sidecar dir); chat.db stays the source of truth for text.
+Artifacts (thumbnails, VSP payloads, diffs) ride inline on `ChatMessage.artifacts` in memory during the active session. When chat history is cleared (`:chatclear` or `Ctrl+L`) or a new session is started, in-memory artifacts are reset. Sidecar persistence is not used.
