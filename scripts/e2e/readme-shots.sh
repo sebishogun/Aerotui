@@ -12,7 +12,8 @@
 # Modes:
 #   --plan   print the planned screenshot basenames, one per line; no side effects
 #   --check  non-mutating prerequisite probe (Hyprland, kitty remote control,
-#            grim, jq, XFOIL, OpenVSP, OpenFOAM, Bun, PNG-validation helpers)
+#            grim, jq, XFOIL + X11 display, OpenVSP, OpenFOAM, Bun,
+#            PNG-validation helpers)
 #   (no args) full capture + publish — run only when away from the desktop; the
 #             session owns workspace 5 and closes every window it opens.
 set -uo pipefail
@@ -87,6 +88,16 @@ check_prereqs() {
 	probe "stat (PNG validation)" command -v stat
 	probe "OpenVSP GUI (vsp)" command -v vsp
 	probe "OpenVSP Python API (vsp module)" python3 -c "import vsp"
+	# The XFOIL VPLO window path: an accessible X11/XWayland display plus a
+	# bounded read-only interrogation helper (xprop -root reads, never launches
+	# XFOIL or windows).
+	probe "xprop (X11 display probe)" command -v xprop
+	if [ -n "${DISPLAY:-}" ]; then
+		probe "X11 display ($DISPLAY)" xprop -root
+	else
+		echo "MISSING: X11 display (DISPLAY not set — XWayland/X11 required for the XFOIL VPLO window)"
+		MISSING=1
+	fi
 	# OpenFOAM: find the bashrc, source it, then require the exact solver/tools
 	# the CFD scenario runs plus the aerofoilNACA0012Steady tutorial it clones.
 	local bashrc
@@ -115,6 +126,25 @@ kill_tree() {
 	kill -TERM -- "$pid" 2>/dev/null || true
 }
 
+# Is $1 (pid) a descendant of $2 (pid)? Walks parent chains in /proc, bounded
+# to 32 hops so a corrupt chain cannot loop. Never matches by name.
+is_descendant() {
+	local child="$1" ancestor="$2" stat rest ppid i=0
+	while [ -n "$child" ] && [ "$child" != "0" ] && [ "$child" != "1" ] && [ "$i" -lt 32 ]; do
+		[ "$child" = "$ancestor" ] && return 0
+		stat="$(cat /proc/"$child"/stat 2>/dev/null)" || return 1
+		# comm (field 2) is parenthesised and may contain spaces — strip the
+		# LAST ')' so fields run: 3=state, 4=ppid.
+		rest="${stat##*) }"
+		rest="${rest#* }"      # drop state (field 3)
+		ppid="${rest%% *}"     # field 4 = ppid
+		[ -z "$ppid" ] && return 1
+		child="$ppid"
+		i=$((i + 1))
+	done
+	return 1
+}
+
 rollback_publish() {
 	local shot
 	[ "${PUB_STARTED:-0}" = "1" ] && [ "${PUBLISHED:-0}" != "1" ] || return 0
@@ -132,30 +162,25 @@ rollback_publish() {
 cleanup() {
 	[ "$CLEANED" = "1" ] && return 0
 	CLEANED=1
-	# Kill the app tree first (bun dev + bridges + XFOIL graphics + any detached
-	# CFD solve shell), so no window of ours outlives the session.
+	# XFOIL graphics window/process: the exact pid recorded when it appeared,
+	# proven owned (descendant of our TUI process) at record time.
+	if [ -n "${XFOIL_PID:-}" ]; then
+		hyprctl dispatch closewindow "pid:$XFOIL_PID" >/dev/null 2>&1
+		kill -TERM -- "$XFOIL_PID" 2>/dev/null || true
+	fi
+	# The app tree — bun dev, its python bridges, XFOIL graphics and any
+	# detached CFD solve shell: every descendant of our TUI process, by pid.
 	if [ -n "${BUN_PID:-}" ]; then
 		kill_tree "$BUN_PID"
 	fi
-	if [ -n "${CAPTURE_ROOT:-}" ]; then
-		for pid in $(pgrep -f -- "$CAPTURE_ROOT" 2>/dev/null || true); do
-			[ "$pid" = "$$" ] && continue
-			kill -TERM -- "$pid" 2>/dev/null || true
-		done
-	fi
-	# Close only this invocation's kitty window (graceful RC close, then class).
+	# This run's dedicated kitty window: graceful RC close over our unique
+	# remote-control socket, then by its exact window pid, then by its
+	# invocation-unique class. Nothing else is ever touched.
 	kitten @ --to "unix:${SOCK:-/nonexistent}" close-window >/dev/null 2>&1
-	hyprctl dispatch closewindow "class:^(${CLASS})$" >/dev/null 2>&1
-	# Close anything that appeared since boot (XFOIL/VSP GUI windows we spawned).
-	# SNAPSHOT_PIDS is space-delimited so `  <pid>  ` matches every pid.
-	if [ -n "${SNAPSHOT_PIDS:-}" ]; then
-		for pid in $(timeout 5s hyprctl clients -j 2>/dev/null | jq -r '.[].pid' 2>/dev/null | sort -u); do
-			case " $SNAPSHOT_PIDS " in
-				*" $pid "*) ;;
-				*) hyprctl dispatch closewindow "pid:$pid" >/dev/null 2>&1 ;;
-			esac
-		done
+	if [ -n "${BUN_PID:-}" ]; then
+		hyprctl dispatch closewindow "pid:$BUN_PID" >/dev/null 2>&1
 	fi
+	hyprctl dispatch closewindow "class:^(${CLASS})$" >/dev/null 2>&1
 	if [ -n "${ORIG_WS:-}" ]; then
 		hyprctl dispatch workspace "$ORIG_WS" >/dev/null 2>&1
 	fi
@@ -239,30 +264,48 @@ shoot_xfoil() {
 	echo "shot $STAGE/$name.png"
 }
 
-# Valid PNG: 8-byte signature + nonzero big-endian IHDR dimensions + min size.
-validate_png() {
-	local path="$1" sig w1 w2 w3 w4 h1 h2 h3 h4 w h bytes
-	[ -f "$path" ] || return 1
-	sig="$(od -An -tx1 -N8 "$path" 2>/dev/null | tr -d ' \n')"
-	[ "$sig" = "89504e470d0a1a0a" ] || return 1
+# Big-endian IHDR width x height; nonzero only; prints "WxH".
+png_dimensions() {
+	local path="$1" w1 w2 w3 w4 h1 h2 h3 h4 w h
 	read -r w1 w2 w3 w4 h1 h2 h3 h4 <<< "$(od -An -tx1 -j16 -N8 "$path" 2>/dev/null)"
 	w=$(( (0x${w1:-0} << 24) | (0x${w2:-0} << 16) | (0x${w3:-0} << 8) | 0x${w4:-0} ))
 	h=$(( (0x${h1:-0} << 24) | (0x${h2:-0} << 16) | (0x${h3:-0} << 8) | 0x${h4:-0} ))
 	[ "$w" -gt 0 ] && [ "$h" -gt 0 ] || return 1
-	bytes="$(stat -c %s "$path" 2>/dev/null)"
-	[ "${bytes:-0}" -ge 1024 ]
+	printf '%dx%d\n' "$w" "$h"
 }
 
-# Exact planned count, no extras, every file a valid PNG.
+# Valid PNG: 8-byte signature + nonzero IHDR dimensions + min size.
+validate_png() {
+	local path="$1"
+	[ -f "$path" ] || return 1
+	[ "$(od -An -tx1 -N8 "$path" 2>/dev/null | tr -d ' \n')" = "89504e470d0a1a0a" ] || return 1
+	png_dimensions "$path" >/dev/null || return 1
+	[ "$(stat -c %s "$path" 2>/dev/null)" -ge 1024 ]
+}
+
+# Exact planned count, no extras, every file a valid PNG, and uniform framing
+# across the TUI screenshots (the standalone XFOIL VPLO window is exempt — it
+# is its own window with its own size).
 validate_stage() {
-	local shot name f
+	local shot name f ref dims
 	shopt -s nullglob
 	local staged=( "$STAGE"/*.png )
 	shopt -u nullglob
 	[ "${#staged[@]}" -eq "${#SCREENSHOTS[@]}" ] || { echo "validate: stage has ${#staged[@]} PNGs, planned ${#SCREENSHOTS[@]}" >&2; return 1; }
+	ref=""
 	for shot in "${SCREENSHOTS[@]}"; do
 		[ -f "$STAGE/$shot" ] || { echo "validate: missing staged $shot" >&2; return 1; }
 		validate_png "$STAGE/$shot" || { echo "validate: invalid PNG $shot" >&2; return 1; }
+		case "$shot" in
+			analysis-vplo-overlay.png) continue ;;
+		esac
+		dims="$(png_dimensions "$STAGE/$shot")" || { echo "validate: no dimensions $shot" >&2; return 1; }
+		if [ -z "$ref" ]; then
+			ref="$dims"
+		elif [ "$dims" != "$ref" ]; then
+			echo "validate: framing mismatch $shot ($dims != $ref)" >&2
+			return 1
+		fi
 	done
 	for f in "${staged[@]}"; do
 		name="$(basename "$f")"
@@ -345,6 +388,13 @@ scenario() {
 	send "P"
 	wait_xfoil_window 30 || { echo "xfoil graphics window did not appear" >&2; return 1; }
 	sleep 3
+	# Record the exact XFOIL window pid — cleanup closes exactly this, nothing
+	# else — and only if it provably descends from our TUI process.
+	XFOIL_PID="$(timeout 5s hyprctl clients -j 2>/dev/null | jq -r '.[] | select(.class | ascii_downcase == "xfoil") | .pid' 2>/dev/null | head -1)"
+	if [ -n "${XFOIL_PID:-}" ] && [ -n "${BUN_PID:-}" ] && ! is_descendant "$XFOIL_PID" "$BUN_PID"; then
+		echo "note: xfoil window pid $XFOIL_PID is not owned by this run — leaving it alone" >&2
+		XFOIL_PID=""
+	fi
 	shoot_xfoil analysis-vplo-overlay
 
 	# VSP (key 4): create the isolated demo model, then the 3D solid view
@@ -398,9 +448,6 @@ run_capture() {
 	DEST_DIR="$PROJ/docs/assets/screenshots"
 	[ -d "$DEST_DIR" ] || die "destination directory missing: $DEST_DIR"
 	ORIG_WS="$(timeout 5s hyprctl activeworkspace -j 2>/dev/null | jq -r '.id' 2>/dev/null)"
-	# Space-delimited pid set (the cleanup `case` pattern needs spaces, not
-	# newlines, around every pid including the last one).
-	SNAPSHOT_PIDS="$(timeout 5s hyprctl clients -j 2>/dev/null | jq -r '.[].pid' 2>/dev/null | sort -u | tr '\n' ' ')"
 	echo "capture root: $CAPTURE_ROOT"
 	boot_app
 	wait_window 30 || die "app window did not appear (class $CLASS)"
