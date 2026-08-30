@@ -344,6 +344,85 @@ describe("README screenshot harness contract", () => {
 		expect(scn.indexOf("close_owned_xfoil")).toBeLessThan(scn.indexOf('send "4"'));
 	});
 
+	test("scenario synchronizes selection and polar setup on rendered markers", () => {
+		const scn = bodyOf("scenario", scriptSource());
+		expect(scn).not.toBe("");
+
+		// Search entry: '/' must bring up a LIVE search input (rendered
+		// placeholder) before the query is typed — chars sent before the input
+		// mounts fall through to category/tab keys instead of the query.
+		expect(scn).toContain('wait_for_text "Search airfoils..."');
+		expect(scn.indexOf('send "/"')).toBeLessThan(
+			scn.indexOf('wait_for_text "Search airfoils..."'),
+		);
+		expect(scn.indexOf('wait_for_text "Search airfoils..."')).toBeLessThan(
+			scn.indexOf('send "naca 2412"'),
+		);
+
+		// The full query must land in the input (lower-case echo — the raw typed
+		// bytes), and the exact upper-case result must render before Enter/select:
+		// the lower-case echo alone can never satisfy the upper-case marker.
+		expect(scn.indexOf('send "naca 2412"')).toBeLessThan(
+			scn.indexOf('wait_for_text "naca 2412"'),
+		);
+		expect(scn.indexOf('wait_for_text "naca 2412"')).toBeLessThan(
+			scn.indexOf('wait_for_text "NACA 2412"'),
+		);
+		expect(scn.indexOf('wait_for_text "NACA 2412"')).toBeLessThan(
+			scn.indexOf("send $'\\r'"),
+		);
+
+		// After Enter: the committed selection stays visible (locked browser row
+		// with its exact source badge) and the search is cleared — both durable,
+		// both verified before the first shot.
+		expect(scn.indexOf("send $'\\r'")).toBeLessThan(
+			scn.indexOf('wait_for_text "◆ NACA 2412 [naca]"'),
+		);
+		expect(scn.indexOf('wait_for_text "◆ NACA 2412 [naca]"')).toBeLessThan(
+			scn.indexOf('wait_for_text "/ to search..."'),
+		);
+		expect(scn.indexOf('wait_for_text "/ to search..."')).toBeLessThan(
+			scn.indexOf("shoot airfoils-browser-kitty"),
+		);
+
+		// Bounded reliable alpha range + XFOIL engine, each confirmed by its
+		// exact status text before the polar key is sent.
+		expect(scn).toContain('send ":set alpha -2 12 1"');
+		expect(scn).toContain('wait_for_text "Alpha: -2 to 12 (step 1)"');
+		expect(scn).toContain('send ":xfoil"');
+		expect(scn).toContain('wait_for_text "Engine = xfoil"');
+		expect(scn.indexOf('send ":set alpha -2 12 1"')).toBeLessThan(
+			scn.indexOf('wait_for_text "Alpha: -2 to 12 (step 1)"'),
+		);
+		expect(scn.indexOf('wait_for_text "Alpha: -2 to 12 (step 1)"')).toBeLessThan(
+			scn.indexOf('send ":xfoil"'),
+		);
+		expect(scn.indexOf('send ":xfoil"')).toBeLessThan(
+			scn.indexOf('wait_for_text "Engine = xfoil"'),
+		);
+		expect(scn.indexOf('wait_for_text "Engine = xfoil"')).toBeLessThan(
+			scn.indexOf('send "p"'),
+		);
+	});
+
+	test("scenario failure dumps isolated TUI text and app stderr before cleanup", () => {
+		const script = scriptSource();
+		const ds = bodyOf("dump_screen", script);
+		expect(ds).not.toBe("");
+		// Bounded read-only dump of the ISOLATED capture state: the app window's
+		// current text over the capture's own kitty socket, then the app stderr.
+		expect(ds).toMatch(/timeout \d+s kitten @ --to "unix:\$\{SOCK/);
+		expect(ds).toMatch(/get-text/);
+		expect(ds).toMatch(/tail_app_log/);
+		// Only isolated capture state — no desktop or repo commands.
+		expect(ds).not.toMatch(/hyprctl|grim|mkdir|mktemp/);
+		// The failure path calls it exactly once, before returning; cleanup (the
+		// EXIT trap) runs after, so the dump survives.
+		const rc = bodyOf("run_capture", script);
+		expect(rc).toMatch(/scenario \|\| \{ dump_screen; return 1; \}/);
+		expect(script.match(/dump_screen/g)?.length).toBe(2);
+	});
+
 	test("capture avoids fullscreen and drives Hyprland through the Lua dispatch API", () => {
 		const script = scriptSource();
 		// No fullscreen dispatch: the VPLO window would be occluded under a

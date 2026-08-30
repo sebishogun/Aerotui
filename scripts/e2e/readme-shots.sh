@@ -61,6 +61,18 @@ usage() { echo "usage: readme-shots.sh [--plan|--check]" >&2; }
 
 tail_app_log() { tail -20 "$LOG" 2>/dev/null || true; }
 
+# Bounded dump of the ISOLATED capture state — the app window's current text
+# over the capture's own kitty socket, then the app stderr log. Called only on
+# scenario failure (before cleanup) so a second failure is diagnosable; never
+# on success paths, never touches the desktop or the repo.
+dump_screen() {
+	{ echo "--- TUI text (capture root ${CAPTURE_ROOT:-none}) ---"
+	  timeout 10s kitten @ --to "unix:${SOCK:-/nonexistent}" get-text --ansi=no 2>/dev/null || echo "(get-text unavailable)"
+	  echo "--- app stderr ---"
+	  tail_app_log
+	} >&2
+}
+
 probe() {
 	local name="$1"
 	shift
@@ -530,11 +542,23 @@ publish() {
 scenario() {
 	local matched
 	# Airfoils (tab 1, the boot view): select NACA 2412 — every later view needs
-	# a selected airfoil.
+	# a selected airfoil. Each step waits on a RENDERED marker so the key bytes
+	# cannot outrun the UI: '/' must mount the live search input ("Search
+	# airfoils...") before the query is typed, the lower-case query echo must
+	# show every character landed in the input, the exact upper-case result must
+	# be rendered before Enter/select (the debounced filter lags the
+	# keystrokes), and after Enter the committed locked row + cleared search
+	# must remain visible before the shot.
 	send "/"                       # enter browser search
+	wait_for_text "Search airfoils..." 15 || { echo "search input did not open" >&2; return 1; }
 	send "naca 2412"
+	wait_for_text "naca 2412" 15 || { echo "query did not land in the search input" >&2; return 1; }
+	wait_for_text "NACA 2412" 30 || { echo "no rendered NACA 2412 result" >&2; return 1; }
+	sleep 0.3                      # let the debounced filter + highlight settle
 	send $'\r'                     # select + lock the airfoil
-	sleep 1.5
+	wait_for_text "◆ NACA 2412 [naca]" 15 || { echo "selection did not lock NACA 2412" >&2; return 1; }
+	wait_for_text "/ to search..." 15 || { echo "search did not clear after select" >&2; return 1; }
+	sleep 0.5
 	shoot airfoils-browser-kitty
 
 	# Command palette (Ctrl+P)
@@ -556,14 +580,20 @@ scenario() {
 	sleep 1.5
 	shoot design-gdes-preview
 
-	# XFOIL polar → in-TUI polar panels on Analysis (key 2). Completion is
-	# polled on BOTH the transient status ("Polar complete", auto-cleared after
-	# 5s) and the durable Analysis-tab polar info ("CL_max:").
+	# XFOIL polar → in-TUI polar panels on Analysis (key 2). A bounded reliable
+	# alpha range (-2..12 step 1 → 15 points) keeps the sweep fast, and both the
+	# range and the XFOIL engine are confirmed by their exact status text before
+	# the polar key. Completion is polled on BOTH the transient status ("Polar
+	# complete", auto-cleared after 5s) and the durable Analysis-tab polar info
+	# ("CL_max:").
 	send "1"                       # back to Airfoils
 	sleep 0.5
+	send ":set alpha -2 12 1"
+	send $'\r'
+	wait_for_text "Alpha: -2 to 12 (step 1)" 15 || { echo "alpha range not applied" >&2; return 1; }
 	send ":xfoil"                  # bare :xfoil sets the analysis engine to XFOIL
 	send $'\r'
-	sleep 0.5
+	wait_for_text "Engine = xfoil" 15 || { echo "xfoil engine not applied" >&2; return 1; }
 	send "p"                       # generate the polar (auto-switches to Analysis)
 	matched="$(wait_for_any 180 "Polar complete" "CL_max:" "Polar generation failed" "No converged polar points" || true)"
 	case "$matched" in
@@ -665,7 +695,7 @@ run_capture() {
 	[ -n "$BUN_START" ] || die "cannot read app process start time (pid $BUN_PID)"
 	focus_window_pid "$BUN_PID"
 	wait_for_text "Airfoils" 45 || { echo "TUI did not render" >&2; tail_app_log; return 1; }
-	scenario || { tail_app_log; return 1; }
+	scenario || { dump_screen; return 1; }
 	validate_stage || return 1
 	acquire_publish_lock || return 1
 	publish || { release_publish_lock; return 1; }
