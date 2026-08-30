@@ -54,8 +54,8 @@ describe("workspace snapshot", () => {
 		if (dir) rmSync(dir, { recursive: true, force: true });
 	});
 	test("workspace snapshot fingerprint is stable for identical state", async () => {
-		const a = await snapshotWorkspace(dir);
-		const b = await snapshotWorkspace(dir);
+		const a = await snapshotWorkspace(dir, join(dir, "no-session.vsp3"));
+		const b = await snapshotWorkspace(dir, join(dir, "no-session.vsp3"));
 		expect(a.gitChanged).toBe(false);
 		// compare fields individually — capturedAt is wall-clock and differs per call
 		expect(a.gitChanged).toBe(b.gitChanged);
@@ -83,7 +83,7 @@ describe("workspace snapshot parsing", () => {
 		if (dir) rmSync(dir, { recursive: true, force: true });
 	});
 	test("changedFiles parses real paths (incl. renames and spaces)", async () => {
-		const s = await snapshotWorkspace(dir);
+		const s = await snapshotWorkspace(dir, join(dir, "no-session.vsp3"));
 		expect(s.gitChanged).toBe(true);
 		expect(s.changedFiles).toContain("renamed.dat");
 		expect(s.changedFiles).toContain("file with space.txt");
@@ -111,13 +111,13 @@ describe("artifact capture around a turn", () => {
 	];
 
 	test("captureArtifacts marks the model state as before/after", async () => {
-		const before = await snapshotWorkspace(dir);
+		const before = await snapshotWorkspace(dir, sessionPath());
 		const result = await captureArtifacts(before, {
 			changedFiles: ["a.txt"],
 			diffLines: [{ text: "+new line", fg: "#22dd77" }],
 			modelTrisAfter: [tri()],
 			vspChanged: true,
-		});
+		}, [], sessionPath());
 		expect(result.diff).not.toBeNull();
 		expect(result.diff?.title).toContain("1 file");
 		expect(result.modelAfter).not.toBeNull();
@@ -173,7 +173,7 @@ describe("artifact capture around a turn", () => {
 			diffLines: [],
 			modelTrisAfter: [],
 			vspChanged: false,
-		});
+		}, [], sessionPath());
 		expect(result.diff).not.toBeNull();
 		expect(result.diff?.title).toContain("2 files");
 		expect(result.diff?.lines).toEqual([
@@ -203,7 +203,7 @@ describe("workspace snapshot resilience", () => {
 	test("a non-git directory reports no changes and never throws", async () => {
 		const bare = mkdtempSync(join(tmpdir(), "aerotui-nongit-"));
 		try {
-			const s = await snapshotWorkspace(bare);
+			const s = await snapshotWorkspace(bare, join(bare, "no-session.vsp3"));
 			expect(s.gitChanged).toBe(false);
 			expect(s.changedFiles).toEqual([]);
 			expect(s.vspFingerprint).toBeNull();
