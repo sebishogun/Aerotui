@@ -348,41 +348,61 @@ describe("README screenshot harness contract", () => {
 		const scn = bodyOf("scenario", scriptSource());
 		expect(scn).not.toBe("");
 
-		// Search entry: '/' must bring up a LIVE search input (rendered
-		// placeholder) before the query is typed — chars sent before the input
-		// mounts fall through to category/tab keys instead of the query.
-		expect(scn).toContain('wait_for_text "Search airfoils..."');
-		expect(scn.indexOf('send "/"')).toBeLessThan(
-			scn.indexOf('wait_for_text "Search airfoils..."'),
+		// The airfoil-search flow, scoped to the region between the search key
+		// and the first shot, so every order assertion is executable within the
+		// actual sequence — not mere substring presence somewhere in the file.
+		const start = scn.indexOf('send "/"');
+		const end =
+			scn.indexOf("shoot airfoils-browser-kitty") +
+			"shoot airfoils-browser-kitty".length;
+		expect(start).toBeGreaterThanOrEqual(0);
+		expect(end).toBeGreaterThan(start);
+		const flow = scn.slice(start, end);
+
+		// Search entry: '/' opens the search, a targeted bounded delay lets the
+		// input mount, and a Backspace (DEL 0x7f) clears the '/' that the
+		// mounting input can retain as its value — only then does the rendered
+		// placeholder ("Search airfoils...") prove the input is both mounted AND
+		// empty before the query is typed. Chars sent before the input mounts
+		// fall through to category/tab keys instead of the query.
+		expect(flow.indexOf('send "/"')).toBeLessThan(flow.indexOf("sleep 0.5"));
+		expect(flow.indexOf("sleep 0.5")).toBeLessThan(
+			flow.indexOf("send $'\\x7f'"),
 		);
-		expect(scn.indexOf('wait_for_text "Search airfoils..."')).toBeLessThan(
-			scn.indexOf('send "naca 2412"'),
+		expect(flow.indexOf("send $'\\x7f'")).toBeLessThan(
+			flow.indexOf('wait_for_text "Search airfoils..."'),
 		);
+		expect(flow.indexOf('wait_for_text "Search airfoils..."')).toBeLessThan(
+			flow.indexOf('send "naca 2412"'),
+		);
+		// The readiness failure message names the combined mount+clear gate.
+		expect(scn).toContain('echo "search input did not become ready" >&2');
+		expect(scn).not.toContain('search input did not open');
 
 		// The full query must land in the input (lower-case echo — the raw typed
 		// bytes), and the exact upper-case result must render before Enter/select:
 		// the lower-case echo alone can never satisfy the upper-case marker.
-		expect(scn.indexOf('send "naca 2412"')).toBeLessThan(
-			scn.indexOf('wait_for_text "naca 2412"'),
+		expect(flow.indexOf('send "naca 2412"')).toBeLessThan(
+			flow.indexOf('wait_for_text "naca 2412"'),
 		);
-		expect(scn.indexOf('wait_for_text "naca 2412"')).toBeLessThan(
-			scn.indexOf('wait_for_text "NACA 2412"'),
+		expect(flow.indexOf('wait_for_text "naca 2412"')).toBeLessThan(
+			flow.indexOf('wait_for_text "NACA 2412"'),
 		);
-		expect(scn.indexOf('wait_for_text "NACA 2412"')).toBeLessThan(
-			scn.indexOf("send $'\\r'"),
+		expect(flow.indexOf('wait_for_text "NACA 2412"')).toBeLessThan(
+			flow.indexOf("send $'\\r'"),
 		);
 
 		// After Enter: the committed selection stays visible (locked browser row
 		// with its exact source badge) and the search is cleared — both durable,
 		// both verified before the first shot.
-		expect(scn.indexOf("send $'\\r'")).toBeLessThan(
-			scn.indexOf('wait_for_text "◆ NACA 2412 [naca]"'),
+		expect(flow.indexOf("send $'\\r'")).toBeLessThan(
+			flow.indexOf('wait_for_text "◆ NACA 2412 [naca]"'),
 		);
-		expect(scn.indexOf('wait_for_text "◆ NACA 2412 [naca]"')).toBeLessThan(
-			scn.indexOf('wait_for_text "/ to search..."'),
+		expect(flow.indexOf('wait_for_text "◆ NACA 2412 [naca]"')).toBeLessThan(
+			flow.indexOf('wait_for_text "/ to search..."'),
 		);
-		expect(scn.indexOf('wait_for_text "/ to search..."')).toBeLessThan(
-			scn.indexOf("shoot airfoils-browser-kitty"),
+		expect(flow.indexOf('wait_for_text "/ to search..."')).toBeLessThan(
+			flow.indexOf("shoot airfoils-browser-kitty"),
 		);
 
 		// Bounded reliable alpha range + XFOIL engine, each confirmed by its

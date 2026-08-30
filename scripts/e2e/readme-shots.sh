@@ -543,14 +543,18 @@ scenario() {
 	local matched
 	# Airfoils (tab 1, the boot view): select NACA 2412 — every later view needs
 	# a selected airfoil. Each step waits on a RENDERED marker so the key bytes
-	# cannot outrun the UI: '/' must mount the live search input ("Search
-	# airfoils...") before the query is typed, the lower-case query echo must
-	# show every character landed in the input, the exact upper-case result must
-	# be rendered before Enter/select (the debounced filter lags the
-	# keystrokes), and after Enter the committed locked row + cleared search
-	# must remain visible before the shot.
+	# cannot outrun the UI: '/' opens the search, a targeted bounded delay lets
+	# the input mount, and a Backspace (DEL 0x7f) clears the '/' that the
+	# mounting input can retain as its value — the placeholder then proves the
+	# input is mounted AND empty before the query is typed. The lower-case query
+	# echo must show every character landed, the exact upper-case result must be
+	# rendered before Enter/select (the debounced filter lags the keystrokes),
+	# and after Enter the committed locked row + cleared search must remain
+	# visible before the shot.
 	send "/"                       # enter browser search
-	wait_for_text "Search airfoils..." 15 || { echo "search input did not open" >&2; return 1; }
+	sleep 0.5                      # let the search input mount (targeted, bounded)
+	send $'\x7f'                   # clear the '/' the mounting input can retain
+	wait_for_text "Search airfoils..." 15 || { echo "search input did not become ready" >&2; return 1; }
 	send "naca 2412"
 	wait_for_text "naca 2412" 15 || { echo "query did not land in the search input" >&2; return 1; }
 	wait_for_text "NACA 2412" 30 || { echo "no rendered NACA 2412 result" >&2; return 1; }
