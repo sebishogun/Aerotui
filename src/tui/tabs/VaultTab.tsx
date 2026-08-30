@@ -233,7 +233,7 @@ function PolarBrowserPanel(props: {
 				<text fg="#666666">Airfoil Versions</text>
 				<box height={1} />
 				<text fg="#555555">Track design iterations with git.</text>
-				<text fg="#555555">Switch to Git tab (5) to manage versions.</text>
+				<text fg="#555555">Switch to Git tab (8) to manage versions.</text>
 			</Show>
 
 			<Show when={props.view === "comparisons"}>

@@ -208,7 +208,7 @@ aerotui vsp mass aircraft.vsp3
 
 ## TUI Integration
 
-The VSP Tab (Tab 5 or press `5`) provides a graphical interface:
+The VSP Tab (Tab 4 or press `4`) provides a graphical interface:
 
 ### Browser Panel (Left)
 - Status indicator (available/unavailable)
@@ -229,11 +229,13 @@ The VSP Tab (Tab 5 or press `5`) provides a graphical interface:
 ### Keyboard Shortcuts (VSP Tab)
 | Key | Action |
 |-----|--------|
-| `l` | Load VSP3 file |
-| `e` | Export geometry |
-| `a` | Run VSPAERO analysis |
+| `j/k` | Navigate components / actions |
+| `Enter` | Select / run action |
+| `w` | 3D wireframe view (arrows rotate in-terminal) |
+| `o` | Open OpenVSP GUI (full interactive 3D) |
 | `r` | Refresh status |
-| `j/k` | Navigate components |
+| `f` | Structures (FEA) view |
+| `:vsp …` | OpenVSP commands (status / load / export) |
 
 ## Python API Bridge
 

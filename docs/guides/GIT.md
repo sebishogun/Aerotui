@@ -6,7 +6,7 @@ the history of your files so you can see what changed, go back to any earlier
 state, and share or back up your work. The de-facto standard is **git**.
 
 You do **not** have to be a git expert to use AeroTUI. This page is a short,
-practical primer plus how the **Git tab** (tab **6**) fits in.
+practical primer plus how the **Git tab** (tab **8**) fits in.
 
 ---
 
@@ -26,7 +26,7 @@ That's the whole mental model.
 
 ---
 
-## From the Git tab (tab 6) — no commands needed
+## From the Git tab (tab 8) — no commands needed
 
 | Key | Does |
 |-----|------|

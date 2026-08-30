@@ -27,6 +27,14 @@ aerotui --mcp        # Start with MCP server
 | `Shift+C` | Show Cp distribution |
 | `Shift+B` | Show boundary layer data |
 
+### Design Keys
+| Key | Action |
+|-----|--------|
+| `Shift+V` | Design History overlay (carousel / tree / detail) |
+| `Shift+C` | Design Compare overlay |
+| `i` | Inverse design mode (`m` toggles MDES/QDES) |
+| `a` | Quick analyze in place |
+
 ### Navigation (vim-style)
 | Key | Action |
 |-----|--------|

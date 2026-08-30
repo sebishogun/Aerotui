@@ -89,6 +89,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 		bindings: [
 			{ key: "Enter", description: "Send the prompt (single-line composer)" },
 			{ key: "Esc/Ctrl+C/Stop", description: "Stop a running response and keep partial output" },
+			{ key: "Ctrl+L", description: "Clear chat session" },
 			{ key: "Alt+V", description: "Toggle Vim editing — app-wide (chat + every note editor)" },
 			{ key: "Ctrl+V", description: "Paste the system clipboard (insert mode)" },
 			{ key: "/", description: "Search the full chat history from free navigation" },

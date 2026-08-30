@@ -1111,8 +1111,7 @@ export function CfdTab() {
 					<text fg="#00d0ff">v: open in ParaView</text>
 				</Show>
 				<text>Enter: engage panel</text>
-				<text>j/k: alpha</text>
-				<text>h/l: iterations</text>
+				<text>j/k: condition · h/l: adjust</text>
 				<box height={1} />
 				<text fg="#666666">Re comes from the</text>
 				<text fg="#666666">Analysis settings.</text>

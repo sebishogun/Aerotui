@@ -40,7 +40,7 @@ const GUIDES: Record<TabId, PanelGuide> = {
 	analysis: {
 		title: "Analysis — predict the aerodynamics",
 		what: "Given an airfoil + angle of attack + Reynolds number, predict Cl, Cd, Cm and sweep alpha to draw the polar.",
-		tool: "NeuralFoil (trained net, ~1 ms, always converges) and XFOIL (Drela/MIT, Fortran, panel+viscous BL, ~0.1 s, the reference).",
+		tool: "NeuralFoil (Python-bridge ML with analytical TS fallback, ~1 ms) and XFOIL (Drela/MIT, Fortran, panel+viscous BL, ~0.1 s, the reference).",
 		howTo: ["a quick analyze · p polar sweep", "n/x engine · v viscous", ":set re 2e6 · :set alpha -5 15 1"],
 		science:
 			"XFOIL chops the surface into ~160 panels → solves a linear system for the inviscid flow, then couples an integral boundary layer (transition + separation) and Newton-iterates. That coupling is why it's slower and sometimes won't converge near stall.",
@@ -50,7 +50,11 @@ const GUIDES: Record<TabId, PanelGuide> = {
 		title: "Design — change the geometry",
 		what: "GDES-style geometry edits (thickness, camber, flap, LE radius, TE gap) plus inverse design.",
 		tool: "XFOIL GDES + MDES/QDES inverse design.",
-		howTo: ["m cycle mod mode · sliders for direct edits · n NACA", "i inverse mode · f fetch baseline Cp · Enter run", "Shift+V history → Enter detail · n edits the snapshot note"],
+		howTo: [
+			"n/b/c/i/o select design mode · sliders for direct edits",
+			"i inverse mode (m toggles MDES/QDES) · f fetch baseline Cp · Enter run",
+			"Shift+V history → Enter detail · n edits the snapshot note",
+		],
 		science:
 			"Inverse design flips the problem: instead of shape → pressure, you draw the pressure you WANT and solve for the shape that makes it — root-finding in shape space with the same panel method run in reverse.",
 		doc: "docs/guides/PANELS_GUIDE.md",

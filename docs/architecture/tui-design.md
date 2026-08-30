@@ -45,7 +45,7 @@ Eight tabs, switched with `1`–`8` (or `Tab`/`Shift+Tab`):
 | VSP | `4` | OpenVSP geometry, VSPAERO, Structures (FEA) |
 | CFD | `5` | OpenFOAM steady-RANS + in-terminal field viewer |
 | Vault | `6` | Saved polars, history, export |
-| Chat | `7` | AI assistant (shells out to Claude Code / OpenCode) |
+| Chat | `7` | In-app AI assistant (MCP-wired agent) |
 | Git | `8` | Native diff + hunk viewer |
 
 Tab components live in `tui/tabs/`; Analysis is a mode of the Airfoils view, not its own
