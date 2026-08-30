@@ -4,7 +4,7 @@ import path from "node:path";
 import { COMMANDS } from "../../tui/components/CommandMode";
 import { HELP_KEYBINDINGS } from "../../tui/components/HelpOverlay";
 import { TABS } from "../../tui/components/TabBar";
-import { MCP_TOOLS } from "../../mcp/tools-registry";
+import { MCP_TOOLS, getCategoriesWithCounts } from "../../mcp/tools-registry";
 import { CATEGORY_ORDER } from "../../mcp/catalog";
 
 const repoRoot = path.resolve(import.meta.dir, "../../..");
@@ -121,6 +121,32 @@ describe("documentation and in-app guidance synchronization", () => {
 	test("Chat API documentation does not claim artifacts are stored in sidecar directories", () => {
 		const chatDoc = readRepoFile("docs/api/chat-api.md");
 		expect(chatDoc).not.toContain("~/.aerotui/chat-artifacts");
+	});
+
+	test("the Quick Reference MCP category counts match the canonical catalog", () => {
+		const quick = readRepoFile("docs/guides/QUICK_REFERENCE.md");
+		for (const { category, count } of getCategoriesWithCounts()) {
+			expect(
+				quick,
+				`missing category row for ${category} with ${count} tools`,
+			).toContain(`| \`${category}\` | ${count} |`);
+		}
+	});
+
+	test("the Quick Reference documents the current VSP section-extraction syntax", () => {
+		const quick = readRepoFile("docs/guides/QUICK_REFERENCE.md");
+		expect(quick).not.toContain("extract-airfoil");
+		expect(quick).not.toMatch(/--wing\b/);
+		expect(quick).toContain("vsp extract");
+		expect(quick).toContain("--station");
+	});
+
+	test("the Quick Reference files table lists the current OpenCode and VSP session paths", () => {
+		const quick = readRepoFile("docs/guides/QUICK_REFERENCE.md");
+		expect(quick).toContain("~/.config/opencode/opencode.json");
+		expect(quick).not.toContain("~/.config/opencode/config.json");
+		expect(quick).toContain("~/.aerotui/aerotui-vsp-session.vsp3");
+		expect(quick).not.toContain("/tmp/aerotui-vsp-session.vsp3");
 	});
 
 	test("AI_AGENT_INTEGRATION documents the model palette as plain 'm' in the Chat provider browser, not ':model' or 'Ctrl+m'", () => {

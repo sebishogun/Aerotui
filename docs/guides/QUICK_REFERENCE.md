@@ -130,11 +130,12 @@ opencode run -m opencode/grok-code "Create OpenVSP wing, span=10m, save and open
 ### Tool Categories
 | Category | Tools | Description |
 |----------|-------|-------------|
-| `analysis` | 7 | Airfoil aerodynamics |
-| `geometry` | 5 | Airfoil generation |
-| `vsp` | 12 | OpenVSP 3D modeling |
-| `batch` | 2 | Batch analysis |
+| `analysis` | 11 | Airfoil aerodynamics & CFD |
+| `geometry` | 6 | Airfoil generation |
+| `advanced` | 11 | Optimization, design history & environment |
+| `batch` | 3 | Batch & sweep analysis |
 | `vault` | 5 | Polar storage |
+| `vsp` | 23 | OpenVSP 3D modeling |
 
 ---
 
@@ -168,9 +169,11 @@ Type `:` in TUI to enter command mode:
 # Check OpenVSP status
 aerotui vsp status
 
-# Load and analyze
+# Load a model
 aerotui vsp load ~/model.vsp3
-aerotui vsp extract-airfoil --wing "Main Wing" --station 0.5
+
+# Extract a wing section airfoil → .dat (the VSP→CFD bridge)
+aerotui vsp extract [model.vsp3] --station 0.5
 ```
 
 ### From AI Agent
@@ -207,6 +210,6 @@ export LD_LIBRARY_PATH=~/.local/lib:$LD_LIBRARY_PATH
 
 | Path | Description |
 |------|-------------|
-| `~/.aerotui/vault/` | Stored polars |
-| `~/.config/opencode/config.json` | OpenCode MCP config |
-| `/tmp/aerotui-vsp-session.vsp3` | Temp VSP session |
+| `~/.aerotui/workspace/` | Stored polars (`AEROTUI_VAULT` override) |
+| `~/.config/opencode/opencode.json` | OpenCode MCP config |
+| `~/.aerotui/aerotui-vsp-session.vsp3` | Shared VSP session model |
