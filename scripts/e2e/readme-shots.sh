@@ -209,32 +209,69 @@ rollback_publish() {
 	echo "rollback: restored originals, removed newly-created outputs" >&2
 }
 
+# Is lock token $1 ("pid:starttime") still held by a live, same-identity
+# process? A dead pid OR a reused pid (new start time) makes it stale.
+lock_owner_alive() {
+	local pid="${1%%:*}" start="${1#*:}"
+	[ -n "$pid" ] && [ -n "$start" ] || return 1
+	[ "$(proc_starttime "$pid")" = "$start" ]
+}
+
 acquire_publish_lock() {
-	# Per-destination-directory atomic lock, taken only after stage validation.
-	# A stale lock (dead holder pid) is reclaimed once; a live one fails before
-	# any destination mutation.
-	local holder=""
-	if mkdir "$LOCK_DIR" 2>/dev/null; then
-		printf '%s\n' "$$" > "$LOCK_PID"
-		return 0
-	fi
-	[ -f "$LOCK_PID" ] && holder="$(cat "$LOCK_PID" 2>/dev/null || true)"
-	if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
-		rm -rf -- "$LOCK_DIR" 2>/dev/null || true
-		if mkdir "$LOCK_DIR" 2>/dev/null; then
-			printf '%s\n' "$$" > "$LOCK_PID"
-			return 0
+	# Atomic symlink token, taken only after stage validation. `ln -s` creates
+	# the lock WITH its full owner token in one step — there is no pid-less
+	# intermediate state a SIGKILL could strand. A live same-identity owner
+	# fails the run; a stale token (dead/reused owner) is reclaimed only after
+	# being rechecked immediately before removal, so a lock replaced by another
+	# run is never deleted. Regular-file/directory collisions fail safely.
+	local attempt cur
+	[ -n "${LOCK_TOKEN:-}" ] || { echo "publish: cannot build lock token" >&2; return 1; }
+	for attempt in 1 2; do
+		# Refuse non-symlink collisions BEFORE ln: a directory destination
+		# would make ln -s create a stray entry inside it instead of failing.
+		if [ ! -L "$LOCK_PATH" ] && [ -e "$LOCK_PATH" ]; then
+			if [ -d "$LOCK_PATH" ]; then
+				echo "publish: $LOCK_PATH is a directory — refusing to touch it" >&2
+			else
+				echo "publish: $LOCK_PATH exists but is not a symlink — refusing to remove it" >&2
+			fi
+			return 1
 		fi
-	fi
-	echo "publish: another capture holds $LOCK_DIR (pid ${holder:-unknown})" >&2
+		if ln -s "$LOCK_TOKEN" "$LOCK_PATH" 2>/dev/null; then
+			if [ -L "$LOCK_PATH" ]; then
+				return 0
+			fi
+			# A directory appeared between the check and ln — ln created a
+			# stray entry inside it. Remove exactly our entry and report.
+			rm -f -- "$LOCK_PATH/$LOCK_TOKEN" 2>/dev/null || true
+			echo "publish: $LOCK_PATH became a directory — refusing to touch it" >&2
+			return 1
+		fi
+		if [ -L "$LOCK_PATH" ]; then
+			cur="$(readlink "$LOCK_PATH" 2>/dev/null || true)"
+			if [ -n "$cur" ] && ! lock_owner_alive "$cur"; then
+				# Recheck the token immediately before removal: if another run
+				# reclaimed in between, the readlink no longer matches and the
+				# symlink is left alone.
+				if [ "$(readlink "$LOCK_PATH" 2>/dev/null || true)" = "$cur" ]; then
+					rm -f -- "$LOCK_PATH" 2>/dev/null || true
+					continue
+				fi
+			fi
+			echo "publish: another capture holds $LOCK_PATH (token ${cur:-<empty>})" >&2
+			return 1
+		fi
+		echo "publish: $LOCK_PATH exists but is not a symlink — refusing to remove it" >&2
+		return 1
+	done
+	echo "publish: could not acquire $LOCK_PATH" >&2
 	return 1
 }
 
 release_publish_lock() {
-	# Release only this run's lock.
-	if [ -n "${LOCK_PID:-}" ] && [ -f "$LOCK_PID" ] && [ "$(cat "$LOCK_PID" 2>/dev/null || true)" = "$$" ]; then
-		rm -f -- "$LOCK_PID"
-		rmdir "$LOCK_DIR" 2>/dev/null || true
+	# Remove the lock only when its current token is exactly this run's token.
+	if [ -n "${LOCK_TOKEN:-}" ] && [ -n "${LOCK_PATH:-}" ] && [ -L "$LOCK_PATH" ] && [ "$(readlink "$LOCK_PATH" 2>/dev/null || true)" = "$LOCK_TOKEN" ]; then
+		rm -f -- "$LOCK_PATH"
 	fi
 }
 
@@ -567,8 +604,11 @@ run_capture() {
 	mkdir -p "$STAGE" "$BACKUP_DIR" "$CAPTURE_ROOT/home" "$CAPTURE_ROOT/config" "$CAPTURE_ROOT/data" "$CAPTURE_ROOT/vault" "$CAPTURE_ROOT/output" "$CAPTURE_ROOT/tmp" "$CAPTURE_ROOT/logs"
 	DEST_DIR="$PROJ/docs/assets/screenshots"
 	[ -d "$DEST_DIR" ] || die "destination directory missing: $DEST_DIR"
-	LOCK_DIR="$DEST_DIR/.readme-shots.lock"
-	LOCK_PID="$LOCK_DIR/pid"
+	LOCK_PATH="$DEST_DIR/.readme-shots.lock"
+	# Atomic owner token: this run's pid + recorded process start time. A
+	# SIGKILL leaves only a stale symlink the next run can prove dead and
+	# reclaim; a reused pid has a different start time.
+	LOCK_TOKEN="$$:$(proc_starttime $$)"
 	ORIG_WS="$(timeout 5s hyprctl activeworkspace -j 2>/dev/null | jq -r '.id' 2>/dev/null)"
 	echo "capture root: $CAPTURE_ROOT"
 	boot_app

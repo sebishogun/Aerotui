@@ -359,17 +359,50 @@ describe("README screenshot harness contract", () => {
 		expect(script).toMatch(/kill_tree/);
 	});
 
-	test("publication is locked, symlink-safe, and tracks its own temps exactly", () => {
+	test("publication uses an atomic lock token, symlink-safe backup, and exact temps", () => {
 		const script = scriptSource();
 		expect(script).toMatch(/acquire_publish_lock\(\)/);
 		expect(script).toMatch(/release_publish_lock\(\)/);
-		expect(script).toContain("LOCK_DIR");
+		expect(script).toContain("LOCK_PATH");
+		expect(script).toContain("LOCK_TOKEN");
+		// No mkdir+pid-file lock: it left an unowned pid-less window between
+		// mkdir and the pid write that a SIGKILL could strand forever.
+		expect(script).not.toContain("LOCK_PID");
 
 		// The lock is per-destination-directory and taken only after validation
 		// (pinned above in the run_capture ordering test).
 		const ap = bodyOf("acquire_publish_lock", script);
-		expect(ap).toContain("mkdir");
-		expect(ap).toMatch(/kill -0/); // stale-lock (dead pid) reclaim only
+		expect(ap).not.toBe("");
+		expect(ap).not.toContain("mkdir");
+		// Atomic symlink token: the lock appears with its full owner payload in
+		// one ln -s step — no intermediate unowned state.
+		expect(ap).toMatch(/ln -s/);
+		expect(ap).toMatch(/lock_owner_alive/); // live same-identity owner check
+		// Stale ownership is reclaimed only after the token is rechecked
+		// immediately before removing the symlink (never delete a replaced lock).
+		expect(ap).toMatch(/readlink "\$LOCK_PATH"/);
+		expect(ap).toMatch(/rm -f -- "\$LOCK_PATH"/);
+		// Regular-file/directory collisions fail safely; nothing is ever
+		// recursively deleted.
+		expect(ap).toMatch(/not a symlink/);
+		expect(ap).toMatch(/refusing to remove/);
+		expect(ap).not.toMatch(/rm -rf/);
+
+		// Exact-owner release: removed only when the current token is exactly
+		// this invocation's token.
+		const rl = bodyOf("release_publish_lock", script);
+		expect(rl).not.toBe("");
+		expect(rl).toMatch(/readlink "\$LOCK_PATH"/);
+		expect(rl).toMatch(/= "\$LOCK_TOKEN"/);
+		expect(rl).toMatch(/rm -f -- "\$LOCK_PATH"/);
+
+		// Owner liveness is proven by process identity (start time), not just
+		// kill -0 — a reused pid must not block or reclaim.
+		const oa = bodyOf("lock_owner_alive", script);
+		expect(oa).not.toBe("");
+		expect(oa).toMatch(/proc_starttime "\$pid"/);
+		// The token embeds the pid and this run's recorded process start time.
+		expect(script).toMatch(/LOCK_TOKEN="\$\$:\$\(proc_starttime \$\$\)"/);
 
 		// Invocation-unique temp paths, tracked exactly — no shared glob cleanup.
 		const pub = bodyOf("publish", script);
