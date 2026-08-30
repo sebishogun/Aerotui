@@ -99,7 +99,7 @@ Prefer to read on GitHub? The whole course is also generated to Markdown under
 
 **Are you a professor, aerodynamicist, or educator?** The course is for students and
 it should be *correct* — so corrections and additions are very welcome, and **you do
-not need to write any code**. Open an **[issue](../../issues)** or a **pull request**
+not need to write any code**. Open an **[issue](https://github.com/sebishogun/Aerotui/issues)** or a **pull request**
 with theory, a clearer explanation, a derivation, a good quote, or just "this bit is
 wrong, here's why" — in **any format** (prose, a photo of a sketch, a paragraph, a
 reference). The maintainer will adapt it into the in-app content and credit the

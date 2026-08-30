@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { COMMANDS } from "../../tui/components/CommandMode";
 import { HELP_KEYBINDINGS } from "../../tui/components/HelpOverlay";
@@ -11,6 +11,29 @@ import { PROVIDER_DISPLAY_NAMES } from "../../ai/providers";
 const repoRoot = path.resolve(import.meta.dir, "../../..");
 const readRepoFile = (relativePath: string): string =>
 	readFileSync(path.resolve(repoRoot, relativePath), "utf8");
+
+const MAINTAINED_DOCS = [
+	"README.md",
+	"AGENTS.md",
+	"CLAUDE.md",
+	"docs/guides/PANELS_GUIDE.md",
+	"docs/guides/QUICK_REFERENCE.md",
+	"docs/guides/TOOLS.md",
+	"docs/guides/GIT.md",
+	"docs/guides/AI_AGENT_INTEGRATION.md",
+	"docs/guides/openvsp-integration-guide.md",
+	"docs/reference/keybindings.md",
+	"docs/reference/commands.md",
+	"docs/architecture/ARCHITECTURE.md",
+	"docs/architecture/tui-design.md",
+	"docs/api/neuralfoil-api.md",
+	"docs/api/mcp-server.md",
+	"docs/api/chat-api.md",
+];
+
+const MARKDOWN_LINK_RE =
+	/!?\[[^\]]*\]\((?:(<[^>]*>)|([^)\s]+))(?:\s+"[^"]*")?\)/g;
+const URI_SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 
 describe("documentation and in-app guidance synchronization", () => {
 	test("numeric headings in PANELS_GUIDE follow canonical TABS order and shortcuts", () => {
@@ -349,5 +372,48 @@ describe("documentation and in-app guidance synchronization", () => {
 		const panels = readRepoFile("docs/guides/PANELS_GUIDE.md");
 		expect(panels).not.toContain("bun run neuralfoil:start");
 		expect(panels).toContain("aerotui neuralfoil install");
+	});
+
+	test("every local link and image in maintained docs resolves to an existing repository path", () => {
+		const broken: string[] = [];
+		for (const doc of MAINTAINED_DOCS) {
+			const fullPath = path.resolve(repoRoot, doc);
+			const content = readFileSync(fullPath, "utf8");
+			for (const match of content.matchAll(MARKDOWN_LINK_RE)) {
+				const raw = match[0];
+				const rawTarget = match[1] ? match[1].slice(1, -1) : match[2];
+				if (
+					!rawTarget ||
+					rawTarget.startsWith("#") ||
+					URI_SCHEME_RE.test(rawTarget)
+				) {
+					continue;
+				}
+				let withoutQueryOrFragment = rawTarget;
+				try {
+					withoutQueryOrFragment = decodeURIComponent(
+						rawTarget.split(/[?#]/, 1)[0],
+					);
+				} catch {
+					withoutQueryOrFragment = rawTarget.split(/[?#]/, 1)[0];
+				}
+				const resolved = path.resolve(
+					path.dirname(fullPath),
+					withoutQueryOrFragment,
+				);
+				if (!resolved.startsWith(repoRoot + path.sep)) {
+					broken.push(
+						`${doc}: ${raw} resolves outside the repository root (${resolved}); root-relative GitHub links must use a fully-qualified URL`,
+					);
+					continue;
+				}
+				if (!existsSync(resolved)) {
+					broken.push(
+						`${doc}: ${raw} targets ${rawTarget}, which resolves to ${resolved} (missing)`,
+					);
+				}
+			}
+		}
+		expect(broken, broken.join("\n")).toEqual([]);
 	});
 });
