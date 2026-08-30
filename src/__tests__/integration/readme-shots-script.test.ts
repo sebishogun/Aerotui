@@ -62,7 +62,7 @@ function screenshotDirState(): string {
 /** Capture roots currently present under the default shots base. */
 function captureRoots(): string[] {
 	return readdirSync(tmpdir())
-		.filter((n) => n.startsWith("aerotui-shots-"))
+		.filter((n) => n.startsWith("a-"))
 		.sort();
 }
 
@@ -248,7 +248,46 @@ describe("README screenshot harness contract", () => {
 		expect(boot).toContain("AEROTUI_HOME=${CAPTURE_ROOT}/data");
 		expect(boot).toContain("AEROTUI_VAULT=${CAPTURE_ROOT}/vault");
 		expect(boot).toContain("AEROTUI_OUTPUT_DIR=${CAPTURE_ROOT}/output");
-		expect(boot).toContain("TMPDIR=${CAPTURE_ROOT}/tmp");
+		expect(boot).toContain("TMPDIR=${CAPTURE_ROOT}/t");
+		// The one-character subdir must not be the legacy longer "tmp" (the
+		// substring check alone can't tell "/t" from "/tmp").
+		expect(boot).not.toContain("TMPDIR=${CAPTURE_ROOT}/tmp");
+	});
+
+	test("capture root template + temp subdir keep XFOIL LOAD paths inside the command budget", () => {
+		const script = scriptSource();
+		// Short root template + one-character temp subdir: stock XFOIL's LOAD
+		// reads the filename into a fixed CHARACTER*64 buffer (XFOIL.INC), so
+		// the wrapper's generated `LOAD <tmpdir>/xfoil_airfoil_<pid>_<epoch>_<seq>.dat`
+		// command must stay short — with the legacy long root the path
+		// truncated, the load failed, and the polar came back empty ("No
+		// converged polar points"). mktemp's minimum is three X's: six random
+		// characters would overflow the 64-char filename budget once pids reach
+		// six digits (measured: a-XXXXXX → 65 chars, load fails).
+		expect(script).toContain('mktemp -d "$ROOT_BASE/a-XXX"');
+		expect(script).not.toContain("aerotui-shots-XXXXXX");
+		expect(script).toMatch(/mkdir -p [\s\S]*"\$CAPTURE_ROOT\/t"/);
+		expect(script).not.toContain('${CAPTURE_ROOT}/tmp');
+		expect(bodyOf("boot_app", script)).toContain("TMPDIR=${CAPTURE_ROOT}/t");
+		expect(bodyOf("boot_app", script)).not.toContain("TMPDIR=${CAPTURE_ROOT}/tmp");
+
+		// Pure worst-case calculation (no runtime magic): the approved parent,
+		// the template result, the one-char temp subdir, and the uniqueTmp()
+		// filename with 7-digit pid_max, 13-digit ms epoch, and the capture's
+		// single-run 1-digit sequence.
+		const fileName = (root: string) =>
+			`/tmp/opencode/${root}/t/xfoil_airfoil_${"9".repeat(7)}_${"9".repeat(13)}_0.dat`;
+		const short = fileName("a-XXX");
+		const legacy = fileName("aerotui-shots-XXXXXX");
+		// The whole LOAD line stays within the 80-byte line budget...
+		expect(`LOAD ${short}`.length).toBeLessThanOrEqual(80);
+		// ...and the filename itself fits XFOIL's 64-char FNAME buffer.
+		expect(short.length).toBeLessThanOrEqual(64);
+		// The prescribed longer template would already overflow the buffer.
+		expect(fileName("a-XXXXXX").length).toBeGreaterThan(64);
+		// The legacy layout overflows both budgets — the reason for the change.
+		expect(`LOAD ${legacy}`.length).toBeGreaterThan(80);
+		expect(legacy.length).toBeGreaterThan(64);
 	});
 
 	test("captures only the target window geometry and stages PNGs before publishing", () => {

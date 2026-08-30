@@ -353,8 +353,10 @@ boot_app() {
 	# The OpenVSP bridge needs libcminpack from the ORIGINAL home's
 	# ~/.local/lib: resolved here (before isolation) and carried into the child
 	# via LD_LIBRARY_PATH (inherited path preserved); all AeroTUI data paths
-	# stay under the isolated CAPTURE_ROOT.
-	dsp_exec "[workspace $WS silent; float; size 1900 1010; move 10 60] kitty --class $CLASS -o allow_remote_control=yes -o confirm_os_window_close=0 -o font_size=12 --listen-on unix:$SOCK -e bash -lc 'cd $PROJ && exec env HOME=${CAPTURE_ROOT}/home XDG_CONFIG_HOME=${CAPTURE_ROOT}/config AEROTUI_HOME=${CAPTURE_ROOT}/data AEROTUI_VAULT=${CAPTURE_ROOT}/vault AEROTUI_OUTPUT_DIR=${CAPTURE_ROOT}/output TMPDIR=${CAPTURE_ROOT}/tmp LD_LIBRARY_PATH=$(resolve_library_path) bun run dev 2>${LOG}'"
+	# stay under the isolated CAPTURE_ROOT. TMPDIR is the short capture temp
+	# subdir (t) — stock XFOIL's LOAD truncates the filename at 64 characters
+	# (CHARACTER*64 FNAME in XFOIL.INC), silently failing a longer path.
+	dsp_exec "[workspace $WS silent; float; size 1900 1010; move 10 60] kitty --class $CLASS -o allow_remote_control=yes -o confirm_os_window_close=0 -o font_size=12 --listen-on unix:$SOCK -e bash -lc 'cd $PROJ && exec env HOME=${CAPTURE_ROOT}/home XDG_CONFIG_HOME=${CAPTURE_ROOT}/config AEROTUI_HOME=${CAPTURE_ROOT}/data AEROTUI_VAULT=${CAPTURE_ROOT}/vault AEROTUI_OUTPUT_DIR=${CAPTURE_ROOT}/output TMPDIR=${CAPTURE_ROOT}/t LD_LIBRARY_PATH=$(resolve_library_path) bun run dev 2>${LOG}'"
 }
 
 wait_window() {
@@ -669,7 +671,7 @@ run_capture() {
 	case "$ROOT_BASE" in
 		*" "*) die "capture root base must not contain spaces: $ROOT_BASE" ;;
 	esac
-	CAPTURE_ROOT="$(mktemp -d "$ROOT_BASE/aerotui-shots-XXXXXX")" || die "cannot create capture root"
+	CAPTURE_ROOT="$(mktemp -d "$ROOT_BASE/a-XXX")" || die "cannot create capture root"
 	# Trap as early as possible so a failure right after mktemp still cleans up.
 	trap cleanup EXIT
 	trap 'exit 1' INT TERM
@@ -677,7 +679,14 @@ run_capture() {
 	BACKUP_DIR="$CAPTURE_ROOT/backup"
 	SOCK="$CAPTURE_ROOT/kitty.sock"
 	LOG="$CAPTURE_ROOT/logs/app-stderr.log"
-	mkdir -p "$STAGE" "$BACKUP_DIR" "$CAPTURE_ROOT/home" "$CAPTURE_ROOT/config" "$CAPTURE_ROOT/data" "$CAPTURE_ROOT/vault" "$CAPTURE_ROOT/output" "$CAPTURE_ROOT/tmp" "$CAPTURE_ROOT/logs"
+	# Stock XFOIL's LOAD reads the filename into a fixed CHARACTER*64 buffer
+	# (XFOIL.INC), so the wrapper's generated
+	# `LOAD <tmpdir>/xfoil_airfoil_<pid>_<epoch>_<seq>.dat` command must stay
+	# short — the capture root uses the minimal mktemp template (a-XXX) and a
+	# one-character temp subdir (t). With a longer root the path truncates, the
+	# load silently fails, and the polar comes back empty ("No converged polar
+	# points"). TMPDIR stays INSIDE CAPTURE_ROOT for isolation.
+	mkdir -p "$STAGE" "$BACKUP_DIR" "$CAPTURE_ROOT/home" "$CAPTURE_ROOT/config" "$CAPTURE_ROOT/data" "$CAPTURE_ROOT/vault" "$CAPTURE_ROOT/output" "$CAPTURE_ROOT/t" "$CAPTURE_ROOT/logs"
 	DEST_DIR="$PROJ/docs/assets/screenshots"
 	[ -d "$DEST_DIR" ] || die "destination directory missing: $DEST_DIR"
 	LOCK_PATH="$DEST_DIR/.readme-shots.lock"
