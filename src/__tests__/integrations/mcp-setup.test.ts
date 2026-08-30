@@ -151,17 +151,19 @@ describe("explicit MCP setup", () => {
 
 			expect(result.errors).toEqual([]);
 
-			const standardEntry = readJson(standardPath).mcpServers?.aerotui as {
-				env?: Record<string, unknown>;
+			const standard = readJson(standardPath) as {
+				mcpServers?: { aerotui?: { env?: Record<string, unknown> } };
 			};
-			expect(standardEntry.env?.AEROTUI_VAULT).toBe(customVault);
-			expect(standardEntry.env?.AEROTUI_VAULT_DIR).toBeUndefined();
+			const standardEntry = standard.mcpServers?.aerotui;
+			expect(standardEntry?.env?.AEROTUI_VAULT).toBe(customVault);
+			expect(standardEntry?.env?.AEROTUI_VAULT_DIR).toBeUndefined();
 
-			const openCodeEntry = readJson(openCodePath).mcp?.aerotui as {
-				environment?: Record<string, unknown>;
+			const openCode = readJson(openCodePath) as {
+				mcp?: { aerotui?: { environment?: Record<string, unknown> } };
 			};
-			expect(openCodeEntry.environment?.AEROTUI_VAULT).toBe(customVault);
-			expect(openCodeEntry.environment?.AEROTUI_VAULT_DIR).toBeUndefined();
+			const openCodeEntry = openCode.mcp?.aerotui;
+			expect(openCodeEntry?.environment?.AEROTUI_VAULT).toBe(customVault);
+			expect(openCodeEntry?.environment?.AEROTUI_VAULT_DIR).toBeUndefined();
 		} finally {
 			if (prevVault === undefined) delete process.env.AEROTUI_VAULT;
 			else process.env.AEROTUI_VAULT = prevVault;
