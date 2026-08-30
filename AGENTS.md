@@ -94,10 +94,10 @@ const x = CL / CD;                    // Bad
 ### Error Handling
 
 ```typescript
-// Every OpenVSP bridge call returns { success, data?, error?, stderr? }
+// Every OpenVSP bridge call returns { success, data?, error?, stdout?, stderr? }
 const result = await runVSPPythonScript(script);
 if (!result.success) {
-  throw new AeroTUIError(`OpenVSP operation failed: ${result.error}`);
+  throw new Error(`OpenVSP operation failed: ${result.error}`);
 }
 
 // Provide fallbacks for non-critical features
@@ -133,23 +133,42 @@ describe('NeuralFoil', () => {
 
 ### Adding a New MCP Tool
 
-1. Add the tool + schema to `TOOL_CATALOG` in `src/mcp/catalog.ts` (the single source).
-2. `MCP_TOOLS` in `src/mcp/tools-registry.ts` derives from it; `src/mcp/server.ts` (lazy router) serves them.
-3. Document in `docs/api/mcp-server.md` (a parity test pins every tool there).
+One catalog entry + one handler registration — no hand-written parameter list
+(the Zod schema is the only parameter source):
+
+1. Add a `ToolCatalogEntry` to `TOOL_CATALOG` in `src/mcp/catalog.ts`:
+   `{ category, displayName, summary, description, returns, schema }`. The
+   schema is a plain `Record<string, ZodType>` (`z.string()`, `z.number()`,
+   `z.enum([...])`, `.optional()`, each with `.describe(...)`).
+2. Register the handler in `src/mcp/server.ts` through the file-local
+   `registerTool` helper — it gates the SDK's underlying registration
+   internally and lands the handler in `TOOL_HANDLERS`, which the lazy router
+   requires (a raw SDK registration call works in legacy mode but the lazy
+   router reports "Tool not found").
+3. `MCP_TOOLS` in `src/mcp/tools-registry.ts` and the lazy router's
+   `TOOL_REGISTRY` derive from the catalog automatically; document the tool in
+   `docs/api/mcp-server.md` (a parity test pins every tool there).
 
 ```typescript
-// src/mcp/catalog.ts — one entry in TOOL_CATALOG
-server.tool(
-  'my_new_tool',
-  {
-    param1: z.string().describe('Description'),
-    param2: z.number().optional(),
+// 1. src/mcp/catalog.ts — one descriptor in TOOL_CATALOG
+my_new_tool: {
+  category: "analysis",
+  displayName: "My New Tool",
+  summary: "One-line summary",
+  description: "Longer description shown to agents.",
+  returns: "What the tool returns",
+  schema: {
+    param1: z.string().describe("Description"),
+    param2: z.number().optional().describe("Optional number"),
   },
-  async ({ param1, param2 }) => {
-    const result = await doSomething(param1, param2);
-    return { content: [{ type: 'text', text: formatResult(result) }] };
-  }
-);
+},
+
+// 2. src/mcp/server.ts — the handler, registered against that schema
+registerTool("my_new_tool", TOOL_CATALOG.my_new_tool.schema, async (args) => {
+  const { param1, param2 } = args as Record<string, unknown>;
+  const result = await doSomething(param1 as string, param2 as number | undefined);
+  return { content: [{ type: "text", text: formatResult(result) }] };
+});
 ```
 
 ### Adding an OpenVSP Operation
@@ -263,14 +282,15 @@ console.log('Diff:', Math.abs(nfResult.CL - xfResult.CL));
 ### OpenVSP Bridge Issues
 
 ```typescript
-// Check bridge status before operations
+// Check bridge status before operations (VSPServiceStatus.error?: string)
 const status = await checkVSPAvailability();
 if (!status.pythonApiAvailable) {
-  console.error('VSP Python bridge unavailable:', status.detail);
+  console.error('VSP Python bridge unavailable:', status.error);
 }
 
 // Every bridge call is a FRESH Python subprocess that reads/writes the
-// shared session .vsp3 — never assume state survives between calls.
+// shared session .vsp3 — state never survives between calls, and concurrent
+// calls are serialized by sessionFileLock (never assume parallelism).
 ```
 
 ### TUI Issues
@@ -299,8 +319,9 @@ setState('_forceUpdate', Date.now());
 
 - Modify weights/ files directly (they're generated from Python NeuralFoil)
 - Use synchronous file I/O in TUI event handlers
-- Run concurrent OpenVSP bridge calls that race on the shared session `.vsp3`
-  (every call re-reads and re-writes the session file)
+- Expect OpenVSP geometry state to survive between bridge calls — every call
+  is a fresh Python subprocess that re-reads and re-writes the shared session
+  `.vsp3` (calls are serialized by `sessionFileLock`, not parallel)
 - Commit API keys or secrets
 - Use `any` type without justification
 - Skip error handling on bridge calls

@@ -52,7 +52,7 @@ Instead of porting NeuralFoil to TypeScript (850+ lines of neural network code),
 │              │                       │                                       │
 │              │ Unix Socket           │ stdin/stdout                          │
 │              │ <tmpdir>/aerotui-     │ pipes                                 │
-│              │ neuralfoil-<uid>.sock │ ~0.8ms                                │
+│              │ neuralfoil-<uid>.sock │ ~1-2ms                                │
 │              │ ~0.4ms                │                                       │
 └──────────────│───────────────────────│───────────────────────────────────────┘
                │                       │

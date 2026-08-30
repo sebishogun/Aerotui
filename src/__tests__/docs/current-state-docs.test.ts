@@ -298,4 +298,27 @@ describe("documentation and in-app guidance synchronization", () => {
 		expect(claude).toContain("AEROTUI_VAULT");
 		expect(claude).toContain("~/.aerotui/workspace");
 	});
+
+	test("AGENTS MCP example shows the catalog descriptor and handler registration, not raw server.tool", () => {
+		const agents = readRepoFile("AGENTS.md");
+		expect(agents).not.toContain("server.tool(");
+		expect(agents).toContain("TOOL_CATALOG");
+		expect(agents).toContain("registerTool");
+		expect(agents).toContain("schema");
+	});
+
+	test("AGENTS examples use only real error/status APIs and the serialized bridge", () => {
+		const agents = readRepoFile("AGENTS.md");
+		expect(agents).not.toContain("AeroTUIError");
+		expect(agents).not.toContain("status.detail");
+		expect(agents).toContain("new Error");
+		expect(agents).toContain("status.error");
+		expect(agents).toContain("sessionFileLock");
+	});
+
+	test("NeuralFoil API subprocess latency matches bridge guidance", () => {
+		const api = readRepoFile("docs/api/neuralfoil-api.md");
+		expect(api).not.toContain("~0.8ms");
+		expect(api).toContain("~1-2ms");
+	});
 });
