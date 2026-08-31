@@ -67,6 +67,35 @@ async function waitForFileText(
 	);
 }
 
+async function waitForPidFile(path: string, timeoutMs = 5000): Promise<number> {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() <= deadline) {
+		const text = (await Bun.file(path).text().catch(() => "")).trim();
+		const pid = Number.parseInt(text, 10);
+		if (Number.isInteger(pid) && pid > 0) return pid;
+		await Bun.sleep(25);
+	}
+	throw new Error(`timed out waiting for pid file ${path}`);
+}
+
+function isProcessAlive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+async function waitForProcessExit(pid: number, timeoutMs = 5000): Promise<void> {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() <= deadline) {
+		if (!isProcessAlive(pid)) return;
+		await Bun.sleep(25);
+	}
+	throw new Error(`timed out waiting for process ${pid} to exit`);
+}
+
 const SLOW_WHICH = `#!/bin/sh
 sleep 0.2
 exec /usr/bin/which "$@"
@@ -310,19 +339,15 @@ wait
 			installDir: join(root, "install"),
 		});
 		const pending = installer.installPythonAPI();
-		await Bun.sleep(200); // let the clone (with grandchild) start
-		installer.abort();
+		let pid: number;
+		try {
+			pid = await waitForPidFile(pidfile);
+		} finally {
+			installer.abort();
+		}
 		const ok = await pending;
 		expect(ok).toBe(false);
-		await Bun.sleep(100);
-		const pid = Number(require("node:fs").readFileSync(pidfile, "utf-8").trim());
-		let alive = true;
-		try {
-			process.kill(pid, 0);
-		} catch {
-			alive = false;
-		}
-		expect(alive).toBe(false); // grandchild killed with the tree
+		await waitForProcessExit(pid);
 	}, 15000);
 
 	test("a failing step stops subsequent steps and cleans the build dir", async () => {

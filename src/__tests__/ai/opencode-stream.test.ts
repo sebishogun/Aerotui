@@ -41,11 +41,7 @@ case "$*" in
     exit 0
     ;;
   *)
-    echo ">> reasoning about the airfoil..." >&2
-    sleep 0.01
-    printf "⠋ working...\r" >&2
-    printf "⠙ working...\r" >&2
-    printf "done\r" >&2
+    printf ">> reasoning about the airfoil...\n⠋ working...\r⠙ working...\rdone\r" >&2
     sleep 0.01
     echo "Part one of the answer."
     sleep 0.01
@@ -90,6 +86,7 @@ afterEach(() => {
 function stream(
 	prompt: string,
 	options: Partial<AICliExecuteOptions> = {},
+	onFirstToken?: () => void,
 ): Promise<{
 	signal?: AbortSignal;
 	tokens: string[];
@@ -102,10 +99,17 @@ function stream(
 }> {
 	const tokens: string[] = [];
 	const thinking: string[] = [];
+	let firstTokenSeen = false;
 	return new Promise((resolve) => {
 		const { signal, ...rest } = options;
 		const callbacks: AICliStreamCallbacks = {
-			onToken: (t) => tokens.push(t),
+			onToken: (t) => {
+				tokens.push(t);
+				if (!firstTokenSeen) {
+					firstTokenSeen = true;
+					onFirstToken?.();
+				}
+			},
 			onThinking: (t) => thinking.push(t),
 			onComplete: (result) =>
 				resolve({ tokens, thinking, result: { success: result.success, content: result.content } }),
@@ -190,8 +194,12 @@ describe("opencode provider streaming (fake CLI)", () => {
 	test("abort kills the streaming process and prevents completion", async () => {
 		installFakeOpenCode();
 		const controller = new AbortController();
-		const running = stream("SLOW_REPLY", { signal: controller.signal });
-		await Bun.sleep(30);
+		let resolveFirstToken!: () => void;
+		const firstToken = new Promise<void>((resolve) => {
+			resolveFirstToken = resolve;
+		});
+		const running = stream("SLOW_REPLY", { signal: controller.signal }, resolveFirstToken);
+		await firstToken;
 		controller.abort();
 		const { tokens, result } = await running;
 

@@ -257,6 +257,8 @@ describe("getGitDiff output caps", () => {
 		await withFakeGit({ mode: "big", files: 4, bigBytes: String(1024 * 1024) }, async ({ dir, fakeGit }) => {
 			const out = await getGitDiff(dir, {
 				command: fakeGit,
+				// This test pins the cap boundary; pool scheduling is covered above.
+				concurrency: 1,
 				maxOutputBytes: 2_621_440, // 2.5 MiB
 				perCommandMaxBytes: 2 * 1024 * 1024,
 			});

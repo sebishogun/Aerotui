@@ -89,6 +89,20 @@ async function settle(): Promise<void> {
 	await setup?.flush();
 }
 
+async function waitFor(label: string, predicate: (frame: string) => boolean, timeoutMs = 10_000): Promise<void> {
+	const deadline = Date.now() + timeoutMs;
+	let frame = "";
+	while (Date.now() <= deadline) {
+		await setup?.flush();
+		frame = setup?.captureCharFrame() ?? "";
+		if (predicate(frame)) return;
+		await Bun.sleep(25);
+	}
+	throw new Error(
+		`timed out waiting for ${label}; snapshots=${snapshotCount()} activeTab=${state.activeTab} status=${JSON.stringify(state.statusMessage)}\n${frame}`,
+	);
+}
+
 function press(sequence: string): void {
 	const key = parseKeypress(sequence, { useKittyKeyboard: true });
 	if (!key) {
@@ -141,6 +155,7 @@ async function makeModification(): Promise<void> {
 	await setup?.flush();
 	press("\x1b");
 	await settle();
+	await waitFor("pending design changes", (frame) => frame.includes("Unsaved changes"));
 }
 
 // Graphics-protocol env vars — the Design preview defaults to the kitty/sixel
@@ -225,6 +240,10 @@ describe("DesignTab `a` with the Results panel engaged", () => {
 		await setup?.flush();
 
 		press("a");
+		await waitFor(
+			"analysis-tab navigation",
+			() => state.activeTab === "analysis" && state.statusMessage === "Switched to Analysis tab",
+		);
 		await settle();
 
 		// The Results action: open the modified airfoil in the Analysis tab.
@@ -233,7 +252,7 @@ describe("DesignTab `a` with the Results panel engaged", () => {
 		// The in-place analyze + auto-snapshot must NOT have fired alongside it —
 		// an async analysis + git save would land within settle().
 		expect(snapshotCount()).toBe(0);
-	});
+	}, 15_000);
 
 	test("Shift+A (the shift variant of `a`) navigates once and never analyzes in place", async () => {
 		await mount();
@@ -242,11 +261,12 @@ describe("DesignTab `a` with the Results panel engaged", () => {
 		await setup?.flush();
 
 		press("A");
+		await waitFor("Shift+A navigation", () => state.activeTab === "analysis");
 		await settle();
 
 		expect(state.activeTab).toBe("analysis");
 		expect(snapshotCount()).toBe(0);
-	});
+	}, 15_000);
 
 	test("an uppercase-name Shift+A event (name \"A\", no flag) navigates once and never analyzes in place", async () => {
 		await mount();
@@ -255,11 +275,12 @@ describe("DesignTab `a` with the Results panel engaged", () => {
 		await setup?.flush();
 
 		pressUppercaseName("A");
+		await waitFor("uppercase Shift+A navigation", () => state.activeTab === "analysis");
 		await settle();
 
 		expect(state.activeTab).toBe("analysis");
 		expect(snapshotCount()).toBe(0);
-	});
+	}, 15_000);
 });
 
 describe("DesignTab Shift+S with the Results panel engaged", () => {
@@ -270,6 +291,10 @@ describe("DesignTab Shift+S with the Results panel engaged", () => {
 		await setup?.flush();
 
 		press("S");
+		await waitFor(
+			"snapshot save",
+			(frame) => snapshotCount() === 1 && state.statusMessage?.includes("Snapshot saved") === true && frame.includes("Unsaved changes"),
+		);
 		await settle();
 
 		expect(snapshotCount()).toBe(1);
@@ -278,7 +303,7 @@ describe("DesignTab Shift+S with the Results panel engaged", () => {
 		// The Actions-panel `s` (save version) resets the design state — it must
 		// not have run, so the pending changes survive the snapshot.
 		expect(setup!.captureCharFrame()).toContain("Unsaved changes");
-	});
+	}, 15_000);
 
 	test("an uppercase-name Shift+S event (name \"S\", no flag) still writes exactly one snapshot", async () => {
 		await mount();
@@ -287,12 +312,16 @@ describe("DesignTab Shift+S with the Results panel engaged", () => {
 		await setup?.flush();
 
 		pressUppercaseName("S");
+		await waitFor(
+			"uppercase snapshot save",
+			(frame) => snapshotCount() === 1 && state.statusMessage?.includes("Snapshot saved") === true && frame.includes("Unsaved changes"),
+		);
 		await settle();
 
 		expect(snapshotCount()).toBe(1);
 		expect(state.statusMessage).toContain("Snapshot saved");
 		expect(setup!.captureCharFrame()).toContain("Unsaved changes");
-	});
+	}, 15_000);
 
 	test("plain `s` keeps the Actions-panel save-version: one save, state reset, no tab switch", async () => {
 		await mount();
@@ -301,13 +330,16 @@ describe("DesignTab Shift+S with the Results panel engaged", () => {
 		await setup?.flush();
 
 		press("s");
-		await settle();
+		await waitFor(
+			"saved design version",
+			(frame) => snapshotCount() === 1 && state.statusMessage?.includes("Saved") === true && !frame.includes("Unsaved changes"),
+		);
 
 		expect(snapshotCount()).toBe(1);
 		expect(state.activeTab).toBe("design");
 		expect(state.statusMessage).toContain("Saved");
 		expect(setup!.captureCharFrame()).not.toContain("Unsaved changes");
-	});
+	}, 15_000);
 });
 
 // =============================================================================
@@ -322,14 +354,17 @@ describe("DesignTab `a` with the Results panel NOT engaged", () => {
 		expect(state.activeTab).toBe("design");
 
 		press("a");
-		await settle();
+		await waitFor(
+			"in-place analysis snapshot",
+			() => snapshotCount() === 1 && state.statusMessage?.includes("Design analysis") === true,
+		);
 
 		// In-place analysis ran (status) and auto-versioned the modified
 		// geometry (one snapshot), and did NOT leave the tab.
 		expect(state.activeTab).toBe("design");
 		expect(snapshotCount()).toBe(1);
 		expect(state.statusMessage).toContain("Design analysis");
-	});
+	}, 15_000);
 });
 
 describe("DesignTab Shift+S with the Results panel NOT engaged", () => {
@@ -338,11 +373,14 @@ describe("DesignTab Shift+S with the Results panel NOT engaged", () => {
 		await makeModification();
 
 		press("S");
-		await settle();
+		await waitFor(
+			"unengaged snapshot save",
+			(frame) => snapshotCount() === 1 && state.statusMessage?.includes("Snapshot saved") === true && frame.includes("Unsaved changes"),
+		);
 
 		expect(snapshotCount()).toBe(1);
 		expect(state.activeTab).toBe("design");
 		expect(state.statusMessage).toContain("Snapshot saved");
 		expect(setup!.captureCharFrame()).toContain("Unsaved changes");
-	});
+	}, 15_000);
 });

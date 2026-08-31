@@ -24,6 +24,8 @@ import {
 } from "../context";
 import { runAgentCommand } from "../run-agent";
 
+const MAX_STDERR_LINE_CODE_UNITS = 64 * 1024;
+
 // =============================================================================
 // OpenCode Provider
 // =============================================================================
@@ -155,6 +157,44 @@ export class OpenCodeProvider implements AICliProvider {
 					}
 				}
 			};
+			let stderrBuffer = "";
+			let stderrScanOffset = 0;
+			const emitThinkingLine = (rawLine: string) => {
+				// biome-ignore lint/suspicious/noControlCharactersInRegex: terminal control bytes are the intended match.
+				const clean = stripAnsi(rawLine).replace(/[\u0000-\u0009\u000B\u000C\u000E-\u001F]/g, "");
+				if (clean.trim()) callbacks.onThinking?.(`${clean}\n`);
+			};
+			const consumeStderr = (text: string) => {
+				stderrBuffer += text;
+				let lineStart = 0;
+				let index = stderrScanOffset;
+				for (; index < stderrBuffer.length; index++) {
+					const code = stderrBuffer.charCodeAt(index);
+					if (code === 10) {
+						emitThinkingLine(stderrBuffer.slice(lineStart, index));
+						lineStart = index + 1;
+						continue;
+					}
+					if (code !== 13) continue;
+					// Hold a trailing CR until the next chunk distinguishes CRLF from a spinner redraw.
+					if (index + 1 === stderrBuffer.length) break;
+					if (stderrBuffer.charCodeAt(index + 1) === 10) {
+						emitThinkingLine(stderrBuffer.slice(lineStart, index));
+						index++;
+					}
+					lineStart = index + 1;
+				}
+				if (lineStart > 0) {
+					stderrBuffer = stderrBuffer.slice(lineStart);
+					index -= lineStart;
+				}
+				stderrScanOffset = index;
+				if (stderrBuffer.length > MAX_STDERR_LINE_CODE_UNITS) {
+					const excess = stderrBuffer.length - MAX_STDERR_LINE_CODE_UNITS;
+					stderrBuffer = stderrBuffer.slice(excess);
+					stderrScanOffset = Math.max(0, stderrScanOffset - excess);
+				}
+			};
 
 			// Read stdout stream
 			const readStream = async () => {
@@ -196,18 +236,9 @@ export class OpenCodeProvider implements AICliProvider {
 						const { done, value } = await reader.read();
 						if (done) break;
 						if (options.signal?.aborted) break;
-						const text = stripAnsi(decoder.decode(value, { stream: true }));
+						const text = decoder.decode(value, { stream: true });
 						detectStage(text);
-						// Thinking lines: forward only COMPLETE lines (chunks ending
-						// in \n), stripped of control characters. Spinner redraws
-						// arrive as \r-terminated fragments — dropping them keeps the
-						// thinking buffer a readable log instead of a wall of
-						// redrawn frames (\r would also corrupt the chat render).
-						if (text.endsWith("\n")) {
-							// biome-ignore lint/suspicious/noControlCharactersInRegex: terminal control bytes are the intended match.
-							const clean = text.replace(/[\u0000-\u0009\u000B\u000C\u000E-\u001F]/g, "");
-							if (clean.trim()) callbacks.onThinking?.(clean);
-						}
+						consumeStderr(text);
 					}
 				} catch (err) {
 					// Stream closed

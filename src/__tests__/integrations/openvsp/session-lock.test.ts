@@ -36,6 +36,14 @@ afterEach(() => {
 
 const FAST = { waitMs: 10, waitTotalMs: 100 };
 
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+	let resolve!: () => void;
+	const promise = new Promise<void>((done) => {
+		resolve = done;
+	});
+	return { promise, resolve };
+}
+
 function spawnChild(holdMs: number): { proc: Bun.Subprocess; waitFor: (needle: string, ms?: number) => Promise<boolean> } {
 	const code = `
 const { createSessionFileLock } = await import(${JSON.stringify(LOCK_MODULE)});
@@ -147,34 +155,47 @@ describe("cross-process serialization", () => {
 describe("bounded wait / busy contract", () => {
 	test("a live holder is unaffected when a waiter times out with the busy error", async () => {
 		const holder = createSessionFileLock({ lockPath, waitMs: 5, waitTotalMs: 1000 });
+		const acquired = deferred();
+		const release = deferred();
 		const held = holder.withLock(async () => {
-			await Bun.sleep(200);
+			acquired.resolve();
+			await release.promise;
 			return "held";
 		});
-		await Bun.sleep(30); // holder owns the lock
+		await acquired.promise;
 		const contender = createSessionFileLock({ lockPath, ...FAST });
-		await expect(contender.withLock(async () => "x")).rejects.toThrow(SESSION_LOCK_BUSY_ERROR);
+		try {
+			await expect(contender.withLock(async () => "x")).rejects.toThrow(SESSION_LOCK_BUSY_ERROR);
+		} finally {
+			release.resolve();
+		}
 		await expect(held).resolves.toBe("held"); // the holder's transaction was untouched
 	}, 5000);
 
 	test("the event loop stays free while polling a busy slot (timer ticks)", async () => {
 		const holder = createSessionFileLock({ lockPath, waitMs: 5, waitTotalMs: 1000 });
+		const acquired = deferred();
+		const release = deferred();
 		const held = holder.withLock(async () => {
-			await Bun.sleep(200);
+			acquired.resolve();
+			await release.promise;
 			return "held";
 		});
-		await Bun.sleep(30); // holder owns the lock
+		await acquired.promise;
 		const contender = createSessionFileLock({ lockPath, waitMs: 10, waitTotalMs: 2000 });
-		let ticked = false;
-		setTimeout(() => {
-			ticked = true;
-		}, 20);
-		const started = Date.now();
-		const got = await contender.withLock(async () => "c");
-		expect(got).toBe("c");
-		expect(Date.now() - started).toBeGreaterThanOrEqual(150); // genuinely waited
-		expect(ticked).toBe(true); // the poll loop never blocked the loop
-		await held;
+		let contenderDone = false;
+		const waiting = contender.withLock(async () => "c").then((value) => {
+			contenderDone = true;
+			return value;
+		});
+		try {
+			await new Promise<void>((resolve) => setTimeout(resolve, 20));
+			expect(contenderDone).toBe(false); // the contender remained blocked while the timer fired
+		} finally {
+			release.resolve();
+		}
+		await expect(held).resolves.toBe("held");
+		await expect(waiting).resolves.toBe("c");
 	}, 5000);
 
 	test("an acquire/release handle holds then releases", async () => {

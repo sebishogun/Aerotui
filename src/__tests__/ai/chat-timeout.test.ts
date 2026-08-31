@@ -81,15 +81,15 @@ describe("OpenAICompatibleProvider.chat timeouts (local server)", () => {
 	}, 5000);
 
 	test("a slow but progressing body succeeds — idle re-arms on every chunk", async () => {
-		// Total body time (~5 × 30ms) exceeds the 100ms idle window, so success
-		// proves each chunk re-arms the watchdog instead of it being a total cap.
+		// Total body time (~41 × 20ms) exceeds the 500ms idle window, while the
+		// large per-chunk margin keeps scheduler stalls from changing semantics.
 		const json = `{"choices":[{"message":{"content":"slow but steady"}}]}`;
-		const pieces = [json.slice(0, 9), json.slice(9, 21), json.slice(21, 33), json.slice(33, 48), json.slice(48)];
-		const base = startServer(() => slowBody(pieces, 30));
+		const pieces = [...Array<string>(40).fill(" "), json];
+		const base = startServer(() => slowBody(pieces, 20));
 		const p = new OpenAICompatibleProvider({ type: "ollama", model: "m", baseUrl: base });
-		const out = await p.chat([msg("q")], {}, { hardTimeoutMs: 3000, idleTimeoutMs: 100 });
+		const out = await p.chat([msg("q")], {}, { hardTimeoutMs: 5000, idleTimeoutMs: 500 });
 		expect(out).toBe("slow but steady");
-	}, 5000);
+	}, 10_000);
 
 	test("caller abort during the body read rejects with AbortError, not timeout", async () => {
 		let serverSawAbort = false;
