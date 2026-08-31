@@ -1,16 +1,24 @@
 /**
- * F3 + F5 — the XFOIL-graphics chords are App-owned, single-dispatch keys.
+ * Shift+B / Shift+C / Shift+P — the XFOIL-graphics chords are App-owned,
+ * single-dispatch keys.
  *
- * F3: Shift+B (boundary layer) must be fetched by the App handler ONLY.
+ * Shift+B (boundary layer) must be fetched by the App handler ONLY.
  * BLAnalysisPanel used to register its own Shift+B owner, so one keypress
  * ran fetchBoundaryLayerData twice: the second call hit the in-flight guard
  * and flashed a false "Analysis already in progress" status. The panel keeps
  * its plain/local keys (Esc clears the BL view).
  *
- * F5: Shift+C (Cp plot) must reach the App handler and open the documented
+ * Shift+C (Cp plot) must reach the App handler and open the documented
  * XFOIL Cp plot ONCE — including with the Analysis main panel engaged — while
  * plain `c` keeps toggling the comparison view. AnalysisTab must never consume
  * Shift+C (no view toggle, no comparison add); `+` stays the comparison-add.
+ *
+ * Shift+P (native XFOIL polar / VPLO window): the standard shifted-letter
+ * parse is { name: "p", shift: true }, so the key lands in App's case "p" —
+ * which used to treat it as plain p and RE-RAN the in-TUI polar. This handler
+ * owns Shift+P before that branch; the in-TUI polar stays owned by App's plain
+ * p. Airfoil browser batch mode keeps its Shift+P (the batch run) — the
+ * graphics helper must not consume it there.
  *
  * The panel-owner test drives the REAL store fetch to observe the duplicate
  * dispatch, so the XFOIL wrapper is swapped for a counting stub — no process
@@ -19,11 +27,12 @@
  */
 
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import type { JSX } from "solid-js";
 import type { TestRendererSetup } from "@opentui/core/testing";
 import { testRender, useKeyboard } from "@opentui/solid";
 import { generateNACA4 } from "../../core/airfoil";
-import type { BoundaryLayerData, Polar } from "../../core/types";
+import type { Airfoil, BoundaryLayerData, Polar } from "../../core/types";
 // The REAL wrapper exports must survive the mock below (appStore imports
 // scaleCpDistribution & friends from the same module) — loading the real
 // module is safe: nothing spawns until a wrapper is constructed, and the
@@ -133,14 +142,23 @@ function press(name: string, sequence: string, shift = false): void {
 	});
 }
 
-function stubDeps(): {
+interface PolarPlotCall {
+	airfoil: Airfoil | string;
+	range: { start: number; end: number; step: number };
+	Re: number;
+	options?: { Mach?: number; Ncrit?: number };
+}
+
+function stubDeps(opts: { polarRunning?: boolean; polarError?: Error } = {}): {
 	deps: AnalysisGraphicsDeps;
 	fetches: () => number;
 	plots: () => number;
+	polars: () => PolarPlotCall[];
 	messages: () => (string | null)[];
 } {
 	let fetches = 0;
 	let plots = 0;
+	const polarCalls: PolarPlotCall[] = [];
 	const messages: (string | null)[] = [];
 	return {
 		deps: {
@@ -151,12 +169,18 @@ function stubDeps(): {
 				plots++;
 				return { isRunning: () => true };
 			},
+			showPolarPlot: async (airfoil, range, Re, options) => {
+				polarCalls.push({ airfoil, range, Re, options });
+				if (opts.polarError) throw opts.polarError;
+				return { isRunning: () => opts.polarRunning ?? true };
+			},
 			setStatusMessage: (m) => {
 				messages.push(m);
 			},
 		},
 		fetches: () => fetches,
 		plots: () => plots,
+		polars: () => polarCalls,
 		messages: () => messages,
 	};
 }
@@ -276,6 +300,90 @@ describe("handleAnalysisGraphicsChord — pure routing (F3/F5)", () => {
 		expect(handleAnalysisGraphicsChord({ name: "b", shift: true }, stub.deps)).toBe(false);
 		expect(stub.fetches()).toBe(0);
 	});
+
+	test("plain p is never consumed (App's in-TUI polar stays the owner)", () => {
+		setActiveTab("analysis");
+		store.selectAirfoil(generateNACA4("2412"));
+		const stub = stubDeps();
+
+		expect(handleAnalysisGraphicsChord({ name: "p", shift: false }, stub.deps)).toBe(false);
+		expect(stub.polars().length).toBe(0);
+		expect(stub.fetches()).toBe(0);
+		expect(stub.plots()).toBe(0);
+	});
+
+	test("standard Shift+P ({name:'p', shift:true}) opens exactly one native polar with the current alpha range, Re, Mach, Ncrit", () => {
+		setActiveTab("analysis");
+		store.selectAirfoil(generateNACA4("2412"));
+		store.setAnalysisSetting("alphaMin", -3);
+		store.setAnalysisSetting("alphaMax", 12);
+		store.setAnalysisSetting("alphaStep", 0.25);
+		store.setAnalysisSetting("Re", 2e6);
+		store.setAnalysisSetting("Mach", 0.3);
+		store.setAnalysisSetting("Ncrit", 7);
+		const stub = stubDeps();
+
+		expect(handleAnalysisGraphicsChord({ name: "p", shift: true }, stub.deps)).toBe(true);
+		const calls = stub.polars();
+		expect(calls.length).toBe(1);
+		const selected = state.selectedAirfoil as Airfoil;
+		expect(calls[0].airfoil).toBe(selected);
+		expect(calls[0].range).toEqual({ start: -3, end: 12, step: 0.25 });
+		expect(calls[0].Re).toBe(2e6);
+		expect(calls[0].options).toEqual({ Mach: 0.3, Ncrit: 7 });
+		expect(stub.fetches()).toBe(0);
+	});
+
+	test("uppercase-name Shift+P ({name:'P', shift:true}) compatibility opens the native polar too", () => {
+		setActiveTab("analysis");
+		store.selectAirfoil(generateNACA4("2412"));
+		const stub = stubDeps();
+
+		expect(handleAnalysisGraphicsChord({ name: "P", shift: true }, stub.deps)).toBe(true);
+		expect(stub.polars().length).toBe(1);
+	});
+
+	test("Shift+P on other tabs is not consumed (VSP owns p there)", () => {
+		setActiveTab("vsp");
+		store.selectAirfoil(generateNACA4("2412"));
+		const stub = stubDeps();
+
+		expect(handleAnalysisGraphicsChord({ name: "p", shift: true }, stub.deps)).toBe(false);
+		expect(stub.polars().length).toBe(0);
+	});
+
+	test("Shift+P with no airfoil selected is not consumed", () => {
+		setActiveTab("analysis");
+		store.selectAirfoil(null);
+		const stub = stubDeps();
+
+		expect(handleAnalysisGraphicsChord({ name: "p", shift: true }, stub.deps)).toBe(false);
+		expect(stub.polars().length).toBe(0);
+	});
+
+	test("Shift+P in Airfoils browser batch mode is not consumed (AirfoilBrowser owns the batch)", () => {
+		setActiveTab("airfoils");
+		store.selectAirfoil(generateNACA4("2412"));
+		store.focusAndEngagePanel("browser");
+		store.toggleBatchMode();
+		try {
+			const stub = stubDeps();
+
+			expect(handleAnalysisGraphicsChord({ name: "p", shift: true }, stub.deps)).toBe(false);
+			expect(stub.polars().length).toBe(0);
+		} finally {
+			if (store.batchState.batchMode) store.toggleBatchMode();
+		}
+	});
+
+	test("Shift+P on the airfoils tab outside batch mode opens the native polar", () => {
+		setActiveTab("airfoils");
+		store.selectAirfoil(generateNACA4("2412"));
+		const stub = stubDeps();
+
+		expect(handleAnalysisGraphicsChord({ name: "p", shift: true }, stub.deps)).toBe(true);
+		expect(stub.polars().length).toBe(1);
+	});
 });
 
 // =============================================================================
@@ -292,6 +400,7 @@ describe("Shift+B ownership (F3) — real store fetch, stubbed XFOIL wrapper", (
 			// like production — the wrapper is the mocked one.
 			fetchBoundaryLayerData: store.fetchBoundaryLayerData,
 			showCpPlot: async () => ({ isRunning: () => true }),
+			showPolarPlot: async () => ({ isRunning: () => true }),
 			setStatusMessage,
 		}), { width: 120, height: 40 });
 		await s.flush();
@@ -356,6 +465,7 @@ describe("Shift+C vs plain c on the Analysis tab (F5)", () => {
 				plots();
 				return { isRunning: () => true };
 			},
+			showPolarPlot: async () => ({ isRunning: () => true }),
 			setStatusMessage,
 		}), { width: 120, height: 40 });
 		await s.flush();
@@ -436,5 +546,82 @@ describe("Shift+C vs plain c on the Analysis tab (F5)", () => {
 
 		expect(state.comparisonPolars.length).toBe(1);
 		expect(plots).toBe(0);
+	});
+});
+
+// =============================================================================
+// Shift+P status parity: same isRunning success/failure reporting as App's
+// old inline case "P" branch, plus the async error path.
+// =============================================================================
+
+describe("Shift+P completion status (isRunning parity with the old App branch)", () => {
+	test("running graphics reports the open message; dead graphics reports the failure", async () => {
+		setActiveTab("analysis");
+		store.selectAirfoil(generateNACA4("2412"));
+
+		const ok = stubDeps();
+		expect(handleAnalysisGraphicsChord({ name: "p", shift: true }, ok.deps)).toBe(true);
+		expect(ok.messages()).toContain("Opening XFOIL polar plot (CL vs CD)...");
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(ok.messages()).toContain("XFOIL polar open — :xfoil cp/bl/h/cf/n to switch view");
+
+		const dead = stubDeps({ polarRunning: false });
+		expect(handleAnalysisGraphicsChord({ name: "p", shift: true }, dead.deps)).toBe(true);
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(dead.messages()).toContain("XFOIL polar failed to open (no display? check $DISPLAY)");
+	});
+
+	test("native polar rejection reports the XFOIL error", async () => {
+		setActiveTab("analysis");
+		store.selectAirfoil(generateNACA4("2412"));
+		const stub = stubDeps({ polarError: new Error("DISPLAY not set") });
+
+		expect(handleAnalysisGraphicsChord({ name: "p", shift: true }, stub.deps)).toBe(true);
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(stub.messages()).toContain("XFOIL error: DISPLAY not set");
+	});
+});
+
+// =============================================================================
+// App routing: standard shifted p must invoke the graphics helper BEFORE the
+// plain in-TUI polar branch. App itself cannot be mounted in a unit test —
+// its onMount restores the session from disk and installs the shutdown
+// coordinator, and every tab (VSP, Git, Chat, CFD) runs side-effectful onMount
+// work — so the ordering is pinned on App.tsx's switch source. Narrow and
+// brittle by design; it exists to prove the one-liner routing contract.
+// =============================================================================
+
+describe("App routes Shift+P through the graphics chord before the in-TUI polar (source-order)", () => {
+	const appSrc = (): string => readFileSync(new URL("../../tui/App.tsx", import.meta.url), "utf8");
+
+	test("case 'p': Ctrl+P first, then the graphics chord, then runPolarAnalysis", () => {
+		const src = appSrc();
+		const start = src.indexOf('case "p":');
+		const end = src.indexOf('case "e":');
+		expect(start).toBeGreaterThan(-1);
+		expect(end).toBeGreaterThan(start);
+		const block = src.slice(start, end);
+
+		expect(block.indexOf("openCommandMode()")).toBeGreaterThan(-1);
+		const chord = block.indexOf("handleAnalysisGraphicsChord(key, analysisGraphicsDeps)");
+		const inTui = block.indexOf("runPolarAnalysis()");
+		expect(chord).toBeGreaterThan(-1);
+		expect(chord).toBeLessThan(inTui);
+	});
+
+	test("case 'P' forwards to the chord — no duplicated inline launch", () => {
+		const src = appSrc();
+		const start = src.indexOf('case "P":');
+		expect(start).toBeGreaterThan(-1);
+		const end = src.lastIndexOf("handleGlobalCtrlCKey");
+		expect(end).toBeGreaterThan(start);
+		const block = src.slice(start, end);
+
+		expect(block).toContain("handleAnalysisGraphicsChord(key, analysisGraphicsDeps)");
+		expect(block).not.toContain("showPolarPlot(");
+		expect(block).not.toContain("runPolarAnalysis");
 	});
 });

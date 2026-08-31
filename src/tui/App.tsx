@@ -1251,6 +1251,7 @@ export function AnalysisTab() {
 const analysisGraphicsDeps: AnalysisGraphicsDeps = {
 	fetchBoundaryLayerData,
 	showCpPlot,
+	showPolarPlot,
 	setStatusMessage,
 };
 
@@ -1651,6 +1652,12 @@ export function App() {
 					openCommandMode();
 					return;
 				}
+				// Shift+P = native XFOIL polar (VPLO) window. The standard
+				// shifted-letter parse arrives here as { name: "p", shift: true },
+				// so the graphics chord must run BEFORE the plain in-TUI polar —
+				// the old inline branch under case "P" never fired for that parse
+				// and Shift+P silently re-ran the polar instead.
+				if (handleAnalysisGraphicsChord(key, analysisGraphicsDeps)) return;
 				if (shouldRunAirfoilActionKey(state.activeTab, batchState.batchMode, state.selectedAirfoil !== null)) {
 					// Generate the polar with the selected engine and render it IN the
 					// TUI (cycle the plots with "."). We deliberately do NOT pop XFOIL's
@@ -1707,47 +1714,10 @@ export function App() {
 				if (handleAnalysisGraphicsChord(key, analysisGraphicsDeps)) return;
 				break;
 			case "P":
-				// Shift+P: Context-dependent
-				// - In Airfoils tab browser with batch mode: run batch analysis (handled by AirfoilBrowser)
-				// - On airfoils/analysis with selected airfoil: polar plot in XFOIL graphics window
-				// Gated to those tabs like Shift+C/O — the same key elsewhere
-				// belongs to that tab (e.g. VSP structures uses p for spars).
-				if (state.activeTab !== "airfoils" && state.activeTab !== "analysis") break;
-				// Only defer to AirfoilBrowser when it will ACTUALLY act — its Shift+P is a
-				// batch-run, live only in batch mode. Deferring whenever the browser was
-				// merely engaged made Shift+P a dead key (nothing opened) in the common
-				// non-batch case, e.g. the tutorial's own state.
-				if (
-					state.activeTab === "airfoils" &&
-					isPanelEngaged("browser") &&
-					batchState.batchMode
-				) {
-					break;
-				}
-				if (key.shift && state.selectedAirfoil) {
-					const settings = state.analysisSettings;
-					setStatusMessage("Opening XFOIL polar plot (CL vs CD)...");
-					showPolarPlot(
-						state.selectedAirfoil,
-						{
-							start: settings.alphaMin,
-							end: settings.alphaMax,
-							step: settings.alphaStep,
-						},
-						settings.Re,
-						{ Mach: settings.Mach, Ncrit: settings.Ncrit },
-					)
-						.then((gfx) => {
-							setStatusMessage(
-								gfx.isRunning()
-									? "XFOIL polar open — :xfoil cp/bl/h/cf/n to switch view"
-									: "XFOIL polar failed to open (no display? check $DISPLAY)",
-							);
-						})
-						.catch((err) => {
-							setStatusMessage(`XFOIL error: ${err.message}`);
-						});
-				}
+				// Uppercase-name compatibility: some terminals report Shift+P as
+				// { name: "P", shift: true }. Same single-owner chord — the launch
+				// logic lives in handleAnalysisGraphicsChord, not here.
+				if (handleAnalysisGraphicsChord(key, analysisGraphicsDeps)) return;
 				break;
 		}
 

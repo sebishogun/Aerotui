@@ -1,7 +1,7 @@
 /**
  * App-owned XFOIL graphics chords — the single source of truth for Shift+B
- * (boundary layer fetch) and Shift+C (Cp plot window) on the airfoils/analysis
- * tabs.
+ * (boundary layer fetch), Shift+C (Cp plot window) and Shift+P (native polar
+ * plot window) on the airfoils/analysis tabs.
  *
  * Ownership rule: the App global handler is the ONLY owner of these chords.
  * - BLAnalysisPanel has NO Shift+B handler of its own — a second owner ran
@@ -11,14 +11,20 @@
  *   view, and Shift+C must reach this handler so the documented Cp plot opens
  *   even with the Analysis main panel engaged (a stale deferral used to make
  *   the chord dead there).
+ * - Shift+P opens the native XFOIL polar (VPLO window). The standard
+ *   shifted-letter parse is { name: "p", shift: true }, which lands in App's
+ *   case "p" — without this branch the key silently re-ran the in-TUI polar
+ *   instead. The in-TUI polar stays App's own plain-p action; Airfoil browser
+ *   batch mode keeps its Shift+P (the batch polar run) and is never consumed
+ *   here.
  *
- * On other tabs the same key belongs to that tab (Design's Shift+C compare
- * overlay, VSP's `b` rib placement…), so this handler returns false and the
- * caller's switch falls through untouched.
+ * On other tabs the same keys belong to that tab (Design's Shift+C compare
+ * overlay, VSP's `p` spars…), so this handler returns false and the caller's
+ * switch falls through untouched.
  */
 
 import type { Airfoil } from "../core/types";
-import { state } from "./stores/appStore";
+import { batchState, isPanelEngaged, state } from "./stores/appStore";
 
 export interface AnalysisGraphicsDeps {
 	/** Boundary-layer fetch (appStore.fetchBoundaryLayerData in production). */
@@ -27,6 +33,13 @@ export interface AnalysisGraphicsDeps {
 	showCpPlot: (
 		airfoil: Airfoil | string,
 		alpha: number,
+		Re: number,
+		options?: { Mach?: number; Ncrit?: number },
+	) => Promise<{ isRunning(): boolean }>;
+	/** Native polar plot window (visualization/xfoil-graphics.showPolarPlot). */
+	showPolarPlot: (
+		airfoil: Airfoil | string,
+		alphaRange: { start: number; end: number; step: number },
 		Re: number,
 		options?: { Mach?: number; Ncrit?: number },
 	) => Promise<{ isRunning(): boolean }>;
@@ -84,6 +97,48 @@ export function handleAnalysisGraphicsChord(
 		if (!key.shift || !state.selectedAirfoil) return false;
 		const alpha = state.currentResult?.alpha ?? 5;
 		deps.fetchBoundaryLayerData(alpha);
+		return true;
+	}
+
+	// Shift+P — native XFOIL polar plot (VPLO window). Standard parse of
+	// Shift+P is { name: "p", shift: true } (App's case "P" never saw it), so
+	// this branch is what makes the documented native polar reachable. Plain p
+	// stays App's own in-TUI polar; in Airfoil browser batch mode the browser
+	// owns Shift+P (batch polar run).
+	if (key.name === "p" || key.name === "P") {
+		if (!key.shift) return false; // plain 'p' belongs to App's in-TUI polar
+		if (!GATED_TABS.has(state.activeTab)) return false;
+		if (!state.selectedAirfoil) return false;
+		if (
+			state.activeTab === "airfoils" &&
+			isPanelEngaged("browser") &&
+			batchState.batchMode
+		) {
+			return false;
+		}
+		const settings = state.analysisSettings;
+		deps.setStatusMessage("Opening XFOIL polar plot (CL vs CD)...");
+		deps
+			.showPolarPlot(
+				state.selectedAirfoil,
+				{
+					start: settings.alphaMin,
+					end: settings.alphaMax,
+					step: settings.alphaStep,
+				},
+				settings.Re,
+				{ Mach: settings.Mach, Ncrit: settings.Ncrit },
+			)
+			.then((gfx) => {
+				deps.setStatusMessage(
+					gfx.isRunning()
+						? "XFOIL polar open — :xfoil cp/bl/h/cf/n to switch view"
+						: "XFOIL polar failed to open (no display? check $DISPLAY)",
+				);
+			})
+			.catch((err) => {
+				deps.setStatusMessage(`XFOIL error: ${err.message}`);
+			});
 		return true;
 	}
 
