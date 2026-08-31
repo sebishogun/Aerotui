@@ -380,7 +380,7 @@ boot_app() {
 	# stay under the isolated CAPTURE_ROOT. TMPDIR is the short capture temp
 	# subdir (t) — stock XFOIL's LOAD truncates the filename at 64 characters
 	# (CHARACTER*64 FNAME in XFOIL.INC), silently failing a longer path.
-	dsp_exec "[workspace $WS silent; float; size 1900 1010; move 10 60] kitty --class $CLASS -o allow_remote_control=yes -o confirm_os_window_close=0 -o font_size=12 --listen-on unix:$SOCK -e bash -lc 'cd $PROJ && exec env HOME=${CAPTURE_ROOT}/home XDG_CONFIG_HOME=${CAPTURE_ROOT}/config AEROTUI_HOME=${CAPTURE_ROOT}/data AEROTUI_VAULT=${CAPTURE_ROOT}/vault AEROTUI_OUTPUT_DIR=${CAPTURE_ROOT}/output TMPDIR=${CAPTURE_ROOT}/t LD_LIBRARY_PATH=$(resolve_library_path) bun run dev 2>${LOG}'"
+	dsp_exec "[workspace $WS silent; float; size 1900 1010; move 10 60] kitty --class $CLASS -o allow_remote_control=yes -o confirm_os_window_close=0 -o font_size=12 -o background_opacity=1.0 --listen-on unix:$SOCK -e bash -lc 'cd $PROJ && exec env HOME=${CAPTURE_ROOT}/home XDG_CONFIG_HOME=${CAPTURE_ROOT}/config AEROTUI_HOME=${CAPTURE_ROOT}/data AEROTUI_VAULT=${CAPTURE_ROOT}/vault AEROTUI_OUTPUT_DIR=${CAPTURE_ROOT}/output TMPDIR=${CAPTURE_ROOT}/t LD_LIBRARY_PATH=$(resolve_library_path) bun run dev 2>${LOG}'"
 }
 
 wait_window() {

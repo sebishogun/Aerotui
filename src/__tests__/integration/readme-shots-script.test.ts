@@ -315,6 +315,20 @@ describe("README screenshot harness contract", () => {
 		expect(boot).not.toContain("TMPDIR=${CAPTURE_ROOT}/tmp");
 	});
 
+	test("capture kitty window is forced fully opaque, independent of user config", () => {
+		const boot = bodyOf("boot_app", scriptSource());
+		expect(boot).not.toBe("");
+		// The kitty invocation is the single dsp_exec line of boot_app — the
+		// comment block above it must never satisfy the override requirement.
+		const kittyLine = boot.split("\n").find((l) => l.includes(" kitty ")) ?? "";
+		expect(kittyLine).toContain(" kitty ");
+		expect(kittyLine).toContain("--class");
+		// Screenshots must not inherit the user's translucent background: the
+		// capture-owned kitty is pinned opaque with an explicit CLI override
+		// on the invocation itself (comments alone don't count).
+		expect(kittyLine).toContain("-o background_opacity=1.0");
+	});
+
 	test("capture root template + temp subdir keep XFOIL LOAD paths inside the command budget", () => {
 		const script = scriptSource();
 		// Short root template + one-character temp subdir: stock XFOIL's LOAD
