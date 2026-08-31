@@ -68,7 +68,12 @@ async function loadAllAirfoils(): Promise<Airfoil[]> {
 // Airfoil Browser Component
 // =============================================================================
 
-export function AirfoilBrowser() {
+export interface AirfoilBrowserProps {
+	runBatchPolar?: (airfoils: Airfoil[]) => void | Promise<void>;
+}
+
+export function AirfoilBrowser(props: AirfoilBrowserProps = {}) {
+	const runBatchPolar = props.runBatchPolar ?? runBatchPolarAnalysis;
 	const [selectedIndex, setSelectedIndex] = createSignal(0);
 	const [lockedAirfoilId, setLockedAirfoilId] = createSignal<string | null>(
 		null,
@@ -401,7 +406,7 @@ export function AirfoilBrowser() {
 					// view, so selections made under another category/search still run.
 					const selectedIds = batchState.selectedAirfoils;
 					const airfoilsToAnalyze = allAirfoils().filter((a) => selectedIds.has(a.id));
-					runBatchPolarAnalysis(airfoilsToAnalyze);
+					void runBatchPolar(airfoilsToAnalyze);
 				}
 				break;
 

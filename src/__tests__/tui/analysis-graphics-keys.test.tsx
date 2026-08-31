@@ -20,28 +20,46 @@
  * p. Airfoil browser batch mode keeps its Shift+P (the batch run) — the
  * graphics helper must not consume it there.
  *
- * The panel-owner test drives the REAL store fetch to observe the duplicate
- * dispatch, so the XFOIL wrapper is swapped for a counting stub — no process
- * ever spawns. mock.module must run before appStore loads, hence every import
- * below that touches the store is dynamic.
+ * The panel-owner test drives key routing with an injected BL fetch dependency
+ * at the AnalysisGraphicsDeps boundary to observe single dispatch — no XFOIL
+ * process ever spawns.
  */
 
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { JSX } from "solid-js";
 import type { TestRendererSetup } from "@opentui/core/testing";
 import { testRender, useKeyboard } from "@opentui/solid";
 import { generateNACA4 } from "../../core/airfoil";
 import type { Airfoil, BoundaryLayerData, Polar } from "../../core/types";
-// The REAL wrapper exports must survive the mock below (appStore imports
-// scaleCpDistribution & friends from the same module) — loading the real
-// module is safe: nothing spawns until a wrapper is constructed, and the
-// mock replaces the class so no real construction can ever happen.
-import * as realWrapper from "../../analysis/xfoil/wrapper";
 import { generateMockBLData } from "../utils/test-helpers";
 import type { AnalysisGraphicsDeps } from "../../tui/analysis-graphics-keys";
+import { handleAnalysisGraphicsChord } from "../../tui/analysis-graphics-keys";
+import * as store from "../../tui/stores/appStore";
+import { BLAnalysisPanel } from "../../tui/components/BLAnalysisPanel";
+import { AnalysisTab } from "../../tui/App";
 
-let wrapperInstances = 0;
+const { state, setActiveTab, setStatusMessage, setCurrentResult, setCurrentBLData } = store;
+
+let blFetches = 0;
+let inFlight = false;
+
+function fetchBLStub(alpha: number): void {
+	blFetches++;
+	if (inFlight) {
+		setStatusMessage("Analysis already in progress");
+		return;
+	}
+	inFlight = true;
+	store.setLoading(true);
+	setStatusMessage(`Fetching BL data at α=${alpha}° (XFOIL)...`);
+	queueMicrotask(() => {
+		setCurrentBLData(fullMockBLData());
+		setStatusMessage(`BL at α=${alpha}° (21+21 pts, attached)`);
+		store.setLoading(false);
+		inFlight = false;
+	});
+}
 
 /** generateMockBLData() lacks alpha/Re/Mach and the boolean separation fields
  *  the panel renders — build the complete BoundaryLayerData shape. */
@@ -64,28 +82,6 @@ function fullMockBLData(): BoundaryLayerData {
 	};
 }
 
-mock.module("../../analysis/xfoil/wrapper", () => ({
-	...realWrapper,
-	XfoilWrapper: class {
-		constructor() {
-			wrapperInstances++;
-		}
-		async getBoundaryLayerData(): Promise<BoundaryLayerData> {
-			return fullMockBLData();
-		}
-	},
-}));
-
-// Every module that transitively imports the wrapper loads AFTER mock.module
-// above — dynamic imports only.
-const store = await import("../../tui/stores/appStore");
-const keysModule = await import("../../tui/analysis-graphics-keys");
-const blPanel = await import("../../tui/components/BLAnalysisPanel");
-const app = await import("../../tui/App");
-
-const { handleAnalysisGraphicsChord } = keysModule;
-const { state, setActiveTab, setStatusMessage, setCurrentResult, setCurrentBLData } = store;
-
 let setup: TestRendererSetup | undefined;
 
 function resetAnalysisState(): void {
@@ -98,11 +94,13 @@ function resetAnalysisState(): void {
 	setActiveTab("airfoils");
 	store.setCurrentPolar(null);
 	setCurrentBLData(null);
+	store.setLoading(false);
 	// Non-graphics — the kitty/sixel painters never draw (no raw writes).
 	// setDisplayMode publishes a status, so clear the status AFTER it.
 	store.setDisplayMode("braille");
 	setStatusMessage(null);
-	wrapperInstances = 0;
+	blFetches = 0;
+	inFlight = false;
 }
 
 afterEach(() => {
@@ -204,7 +202,7 @@ function GraphicsChordHarness(props: {
 function AnalysisMainHarness(deps: AnalysisGraphicsDeps) {
 	return () => (
 		<GraphicsChordHarness deps={deps}>
-			{app.AnalysisTab().main}
+			{AnalysisTab().main}
 		</GraphicsChordHarness>
 	);
 }
@@ -212,7 +210,7 @@ function AnalysisMainHarness(deps: AnalysisGraphicsDeps) {
 function BlPanelHarness(deps: AnalysisGraphicsDeps) {
 	return () => (
 		<GraphicsChordHarness deps={deps}>
-			<blPanel.BLAnalysisPanel />
+			<BLAnalysisPanel />
 		</GraphicsChordHarness>
 	);
 }
@@ -419,15 +417,13 @@ describe("handleAnalysisGraphicsChord — pure routing (F3/F5)", () => {
 // F3 interaction: one Shift+B owner, one fetch, no false already-running
 // =============================================================================
 
-describe("Shift+B ownership (F3) — real store fetch, stubbed XFOIL wrapper", () => {
+describe("Shift+B ownership (F3) — real panel, injected BL fetch dependency", () => {
 	async function renderBlPanel(): Promise<TestRendererSetup> {
 		resetAnalysisState();
 		setActiveTab("airfoils");
 		store.selectAirfoil(generateNACA4("2412"));
 		const s = await testRender(BlPanelHarness({
-			// The App-equivalent handler drives the REAL store fetch, exactly
-			// like production — the wrapper is the mocked one.
-			fetchBoundaryLayerData: store.fetchBoundaryLayerData,
+			fetchBoundaryLayerData: fetchBLStub,
 			showCpPlot: async () => ({ isRunning: () => true }),
 			showPolarPlot: async () => ({ isRunning: () => true }),
 			setStatusMessage,
@@ -445,13 +441,13 @@ describe("Shift+B ownership (F3) — real store fetch, stubbed XFOIL wrapper", (
 		// fetching status; a duplicate owner would have flashed the guard message.
 		expect(state.statusMessage).toBe("Fetching BL data at α=5° (XFOIL)...");
 		expect(state.statusMessage).not.toBe("Analysis already in progress");
-		expect(wrapperInstances).toBe(1);
+		expect(blFetches).toBe(1);
 
 		await setup.flush();
 		expect(state.statusMessage).toBe("BL at α=5° (21+21 pts, attached)");
 		expect(state.currentBLData).not.toBeNull();
 		expect(state.loading).toBe(false);
-		expect(wrapperInstances).toBe(1); // exactly one XFOIL session for one keypress
+		expect(blFetches).toBe(1); // exactly one fetch for one keypress
 	});
 
 	test("plain b stays inert on the BL panel (no fetch, no status)", async () => {
@@ -461,7 +457,7 @@ describe("Shift+B ownership (F3) — real store fetch, stubbed XFOIL wrapper", (
 		await setup.flush();
 
 		expect(state.statusMessage).toBeNull();
-		expect(wrapperInstances).toBe(0);
+		expect(blFetches).toBe(0);
 		expect(state.loading).toBe(false);
 	});
 

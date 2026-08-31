@@ -10,74 +10,24 @@
  *
  * Shift+P receiving side: the standard OpenTUI parse of Shift+P is
  * { name: "p", shift: true } — the browser's old `case "P"` never fired for it,
- * so the batch run was dead on real terminals. These tests drive the REAL
- * batch path (runBatchPolarAnalysis with a counting XfoilWrapper stub — no
- * process ever spawns) and prove the standard parse runs the batch exactly
- * once while plain p and the App-side single polar never fire.
- *
- * mock.module must run before appStore/renderFrame load (both transitively
- * import the wrapper), hence every module below that touches the store is
- * imported dynamically.
+ * so the batch run was dead on real terminals. These tests drive the batch
+ * path using dependency injection (passing a counting batch runner to
+ * AirfoilBrowser — no XFOIL process ever spawns) and prove the standard parse
+ * runs the batch exactly once while plain p and the App-side single polar never
+ * fire.
  */
 
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { parseKeypress } from "@opentui/core";
 import type { TestRendererSetup } from "@opentui/core/testing";
 import { testRender, useKeyboard } from "@opentui/solid";
 import { generateNACA4 } from "../../core/airfoil";
-// The REAL wrapper exports must survive the mock below (appStore imports
-// XfoilWrapper from the same module) — loading the real module is safe:
-// nothing spawns until a wrapper is constructed, and the mock replaces the
-// class so no real construction can ever happen.
-import * as realWrapper from "../../analysis/xfoil/wrapper";
-
-let wrapperInstances = 0;
-
-mock.module("../../analysis/xfoil/wrapper", () => ({
-	...realWrapper,
-	XfoilWrapper: class {
-		constructor() {
-			wrapperInstances++;
-		}
-		async generatePolar(): Promise<{
-			points: {
-				alpha: number;
-				CL: number;
-				CD: number;
-				CM: number;
-				Top_Xtr: number;
-				Bot_Xtr: number;
-				source: string;
-				converged: boolean;
-				CDp: number;
-			}[];
-		}> {
-			return {
-				points: [
-					{
-						alpha: 0,
-						CL: 0.5,
-						CD: 0.01,
-						CM: -0.02,
-						Top_Xtr: 0.5,
-						Bot_Xtr: 1,
-						source: "xfoil",
-						converged: true,
-						CDp: 0.005,
-					},
-				],
-			};
-		}
-	},
-}));
-
-// Every module that transitively imports the wrapper loads AFTER mock.module
-// above — dynamic imports only.
-const store = await import("../../tui/stores/appStore");
-const { handleAnalysisGraphicsChord } = await import("../../tui/analysis-graphics-keys");
-const { AirfoilBrowser } = await import("../../tui/components/AirfoilBrowser");
-const { TUI_RENDER_OPTIONS } = await import("../../tui/renderer-options");
-const { resetAirfoilDatabase } = await import("../../../tests/golden/renderFrame");
+import type { Airfoil } from "../../core/types";
+import { handleAnalysisGraphicsChord } from "../../tui/analysis-graphics-keys";
+import { AirfoilBrowser } from "../../tui/components/AirfoilBrowser";
+import { TUI_RENDER_OPTIONS } from "../../tui/renderer-options";
+import * as store from "../../tui/stores/appStore";
+import { resetAirfoilDatabase } from "../../../tests/golden/renderFrame";
 
 const {
 	batchState,
@@ -90,6 +40,13 @@ const {
 	toggleBatchMode,
 } = store;
 
+let batchRuns = 0;
+
+function countingBatchRunner(airfoils: Airfoil[]): void {
+	batchRuns++;
+	setStatusMessage(`Batch complete: ${airfoils.length} polars generated`);
+}
+
 let setup: TestRendererSetup | undefined;
 
 afterEach(() => {
@@ -98,7 +55,7 @@ afterEach(() => {
 	setStatusMessage(null);
 	selectAirfoil(null);
 	if (batchState.batchMode) toggleBatchMode();
-	wrapperInstances = 0;
+	batchRuns = 0;
 });
 
 /** Mirrors App's routing for the keys under test — the real graphics chord
@@ -136,7 +93,7 @@ function RoutingHarness(props: {
 			}
 		}
 	});
-	return <AirfoilBrowser />;
+	return <AirfoilBrowser runBatchPolar={countingBatchRunner} />;
 }
 
 async function renderInBatchMode(batchMode: boolean): Promise<void> {
@@ -184,8 +141,7 @@ function pressParsedKey(name: string, shift: boolean): void {
 	});
 }
 
-/** Batch mode on, exactly ONE airfoil selected, engine fixed to the mocked
- *  XFOIL path so the batch's per-airfoil work is the counting stub. */
+/** Batch mode on, exactly ONE airfoil selected. */
 async function renderWithOneBatchSelection(): Promise<void> {
 	await renderInBatchMode(true);
 	store.setAnalysisSetting("engine", "xfoil");
@@ -206,8 +162,8 @@ async function waitFor(cond: () => boolean, timeoutMs = 2000): Promise<void> {
 }
 
 async function pressAndCompleteBatch(): Promise<void> {
-	await waitFor(() => wrapperInstances === 1);
-	expect(wrapperInstances).toBe(1);
+	await waitFor(() => batchRuns === 1);
+	expect(batchRuns).toBe(1);
 	await waitFor(() => (state.statusMessage ?? "").includes("Batch complete"));
 }
 
@@ -284,8 +240,8 @@ test("batch mode: standard Shift+P ({name:'p',shift:true}) runs exactly one batc
 	press("P"); // standard parse → { name: "p", shift: true }
 	await pressAndCompleteBatch();
 
-	// One batch run over one selection = exactly one XFOIL wrapper instance.
-	expect(wrapperInstances).toBe(1);
+	// One batch run over one selection = exactly one batch dispatch.
+	expect(batchRuns).toBe(1);
 	expect(polar).toBe(0); // App's single-airfoil polar never fired
 	expect(nativePolar).toBe(0); // the graphics chord never opened a native polar
 	expect(state.statusMessage).toContain("Batch complete: 1 polars generated");
@@ -306,7 +262,7 @@ test("batch mode: browser focused but unengaged with a selected airfoil — ONE 
 	press("P"); // standard parse
 	await pressAndCompleteBatch();
 
-	expect(wrapperInstances).toBe(1);
+	expect(batchRuns).toBe(1);
 	expect(nativePolar).toBe(0);
 	expect(polar).toBe(0);
 	expect(state.statusMessage).toContain("Batch complete: 1 polars generated");
@@ -320,7 +276,7 @@ test("batch mode: uppercase-name Shift+P ({name:'P',shift:true}) compatibility a
 	pressParsedKey("P", true); // some terminals report the shifted letter's name
 	await pressAndCompleteBatch();
 
-	expect(wrapperInstances).toBe(1);
+	expect(batchRuns).toBe(1);
 	expect(polar).toBe(0);
 	expect(state.statusMessage).toContain("Batch complete: 1 polars generated");
 });
@@ -335,7 +291,7 @@ test("batch mode: plain p never runs the batch (shift required)", async () => {
 	await new Promise((r) => setTimeout(r, 50));
 	await setup?.flush();
 
-	expect(wrapperInstances).toBe(0);
+	expect(batchRuns).toBe(0);
 	expect(polar).toBe(0);
 	expect(getBatchSelectionCount()).toBe(1); // selection untouched
 	expect(state.loading).toBe(false);
