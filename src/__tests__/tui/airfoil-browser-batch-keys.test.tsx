@@ -17,7 +17,7 @@
  * fire.
  */
 
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { parseKeypress } from "@opentui/core";
 import type { TestRendererSetup } from "@opentui/core/testing";
 import { testRender, useKeyboard } from "@opentui/solid";
@@ -32,7 +32,9 @@ import { resetAirfoilDatabase } from "../../../tests/golden/renderFrame";
 const {
 	batchState,
 	getBatchSelectionCount,
+	isAutoSaveEnabled,
 	selectAirfoil,
+	setAutoSavePolars,
 	setFocusedPanel,
 	setStatusMessage,
 	shouldRunAirfoilActionKey,
@@ -53,6 +55,11 @@ function countingBatchRunner(airfoils: Airfoil[]): void {
 }
 
 let setup: TestRendererSetup | undefined;
+let initialAutoSave = isAutoSaveEnabled();
+
+beforeEach(() => {
+	initialAutoSave = isAutoSaveEnabled();
+});
 
 afterEach(() => {
 	setup?.renderer.destroy?.();
@@ -65,6 +72,7 @@ afterEach(() => {
 	store.setActiveTab("airfoils");
 	if (batchState.batchMode) toggleBatchMode();
 	store.clearBatchSelection();
+	setAutoSavePolars(initialAutoSave);
 	batchRuns = 0;
 });
 
@@ -321,24 +329,30 @@ test("batch mode: default wiring (no injected runner) invokes real store runBatc
 	onPolar = () => polar++;
 	onNativePolar = () => nativePolar++;
 
-	store.setAnalysisSetting("engine", "analytical");
-	await renderWithOneBatchSelection("production-default");
+	const previousAutoSave = isAutoSaveEnabled();
+	setAutoSavePolars(false);
+	try {
+		store.setAnalysisSetting("engine", "analytical");
+		await renderWithOneBatchSelection("production-default");
 
-	press("P"); // standard parse → { name: "p", shift: true }
-	await waitFor(() => (state.statusMessage ?? "").includes("Batch complete: 1 polars generated"));
+		press("P"); // standard parse → { name: "p", shift: true }
+		await waitFor(() => (state.statusMessage ?? "").includes("Batch complete: 1 polars generated"));
 
-	// Real store batch run over one selection:
-	// - Injected counting runner was not used (batchRuns === 0)
-	// - Real store analytical polar generated and stored in currentPolar
-	// - App-side polar handlers never fired (polar === 0, nativePolar === 0)
-	// - State transitioned to analysis tab and exited batch mode
-	expect(batchRuns).toBe(0);
-	expect(polar).toBe(0);
-	expect(nativePolar).toBe(0);
-	expect(state.currentPolar).not.toBeNull();
-	expect(state.currentPolar?.source).toBe("analytical");
-	expect(state.currentPolar?.airfoil.id).toBeDefined();
-	expect(state.activeTab).toBe("analysis");
-	expect(state.loading).toBe(false);
-	expect(batchState.batchMode).toBe(false);
+		// Real store batch run over one selection:
+		// - Injected counting runner was not used (batchRuns === 0)
+		// - Real store analytical polar generated and stored in currentPolar
+		// - App-side polar handlers never fired (polar === 0, nativePolar === 0)
+		// - State transitioned to analysis tab and exited batch mode
+		expect(batchRuns).toBe(0);
+		expect(polar).toBe(0);
+		expect(nativePolar).toBe(0);
+		expect(state.currentPolar).not.toBeNull();
+		expect(state.currentPolar?.source).toBe("analytical");
+		expect(state.currentPolar?.airfoil.id).toBeDefined();
+		expect(state.activeTab).toBe("analysis");
+		expect(state.loading).toBe(false);
+		expect(batchState.batchMode).toBe(false);
+	} finally {
+		setAutoSavePolars(previousAutoSave);
+	}
 });
