@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
+import { randomFillSync } from "node:crypto";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -244,14 +245,7 @@ describe("workspace snapshot resilience", () => {
 		const bigPath = join(big, "session.vsp3");
 		// ~32 MiB of high-entropy (realistically incompressible) content — enough
 		// that a main-thread deflate would dominate the turn.
-		let seed = 0x9e3779b9;
-		const bytes = Buffer.allocUnsafe(32 * 1024 * 1024);
-		for (let index = 0; index < bytes.length; index++) {
-			seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
-			seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
-			seed = (seed ^ (seed >>> 16)) >>> 0;
-			bytes[index] = seed & 0xff;
-		}
+		const bytes = randomFillSync(Buffer.allocUnsafe(32 * 1024 * 1024));
 		const blob =
 			'<?xml version="1.0"?><Vsp_Geometry><Nodes>' +
 			bytes.toString("base64") +
