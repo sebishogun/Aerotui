@@ -55,3 +55,14 @@ describe("compiled CLI build contract", () => {
 		expect(installer).toContain('ln -sf "$PROJECT_DIR/aerotui"');
 	});
 });
+
+describe("self-hosted CI runtime contract", () => {
+	test("pins isolated container runtime, init reaping, Python dependency, and isolated tests", () => {
+		expect(ciWorkflow).toContain("image: oven/bun:1.3.14");
+		expect(ciWorkflow).toContain("options: --init");
+		expect(ciWorkflow).toMatch(/apt-get install [^\n]*python3/);
+		expect(ciWorkflow).toMatch(/run:\s*bun test --isolate/);
+		expect(ciWorkflow).not.toMatch(/xfoil/i);
+	});
+});
+
