@@ -49,7 +49,12 @@ function oneLine(note?: string): string {
 	return (note ?? "").replace(/\s+/g, " ").trim();
 }
 
-export function DesignCompare() {
+export interface DesignCompareProps {
+	loadSnapshots?: () => Promise<DesignSnapshot[]>;
+}
+
+export function DesignCompare(props: DesignCompareProps = {}) {
+	const loadSnapshots = props.loadSnapshots ?? listSnapshots;
 	const [reloadTick, setReloadTick] = createSignal(0);
 	const [allSnaps, setAllSnaps] = createSignal<DesignSnapshot[]>([]);
 	const snaps = createMemo<DesignSnapshot[]>(() =>
@@ -104,7 +109,7 @@ export function DesignCompare() {
 		void reloadTick();
 		if (!state.designCompareOpen) return;
 		const sess = untrack(() => session());
-		void listSnapshots().then((list) => {
+		void loadSnapshots().then((list) => {
 			if (untrack(() => session()) !== sess) return; // stale session
 			setAllSnaps(list);
 			resolveSelection(list);

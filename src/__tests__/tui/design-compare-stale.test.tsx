@@ -1,15 +1,15 @@
 /**
  * DesignCompare stale-load guard — a list load that resolves AFTER the
  * overlay was closed and reopened must not overwrite the new session's
- * selection. `listSnapshots` is controlled via mock.module (bun retroactively
- * patches the module registry) so the race is deterministic: the first call
+ * selection. `loadSnapshots` is injected as a prop so the race is
+ * deterministic without process-global module monkeypatching: the first call
  * is gated on a manually-released promise, later calls read the live dir.
  *
  * Filesystem is isolated via AEROTUI_SNAPSHOT_DIR; the real save/list
  * functions run for the seeds and live reads.
  */
 
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { TestRendererSetup } from "@opentui/core/testing";
 import { testRender } from "@opentui/solid";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -21,15 +21,12 @@ import {
 	closeDesignCompare,
 	openDesignCompare,
 } from "../../tui/stores/appStore";
-import type { DesignSnapshot } from "../../tui/design-snapshots";
+import {
+	type DesignSnapshot,
+	listSnapshots,
+	saveSnapshot,
+} from "../../tui/design-snapshots";
 import { generateNACA4 } from "../../core/airfoil";
-
-const real = await import("../../tui/design-snapshots");
-// mock.module patches the module namespace IN PLACE, so capture the original
-// functions BEFORE registering the mock — the live reads/seeds below must not
-// hit the gated listSnapshots.
-const realListSnapshots = real.listSnapshots;
-const realSaveSnapshot = real.saveSnapshot;
 
 let setup: TestRendererSetup | undefined;
 let snapDir: string;
@@ -38,20 +35,20 @@ let snapDir: string;
 // every later call reads the live store.
 let listCalls = 0;
 let releaseFirst: ((list: DesignSnapshot[]) => void) | null = null;
-mock.module("../../tui/design-snapshots", () => ({
-	...real,
-	listSnapshots: (): Promise<DesignSnapshot[]> => {
-		listCalls++;
-		if (listCalls === 1) {
-			return new Promise((resolve) => {
-				releaseFirst = resolve;
-			});
-		}
-		return realListSnapshots();
-	},
-}));
+
+function controlledLoadSnapshots(): Promise<DesignSnapshot[]> {
+	listCalls++;
+	if (listCalls === 1) {
+		return new Promise((resolve) => {
+			releaseFirst = resolve;
+		});
+	}
+	return listSnapshots();
+}
 
 beforeEach(async () => {
+	listCalls = 0;
+	releaseFirst = null;
 	snapDir = await mkdtemp(join(tmpdir(), "aerotui-snap-stale-"));
 	process.env.AEROTUI_SNAPSHOT_DIR = snapDir;
 });
@@ -68,7 +65,7 @@ async function mount(): Promise<void> {
 	setup = await testRender(
 		() => (
 			<box width={120} height={40} flexDirection="column">
-				<DesignCompare />
+				<DesignCompare loadSnapshots={controlledLoadSnapshots} />
 			</box>
 		),
 		{ ...TUI_RENDER_OPTIONS, width: 120, height: 40 },
@@ -85,10 +82,10 @@ async function settle(): Promise<void> {
 describe("DesignCompare stale list completion", () => {
 	test("a load from a closed session never overwrites the reopened selection", async () => {
 		// Session 1's store: two snapshots.
-		await realSaveSnapshot(generateNACA4("0012"), { now: 1000 });
-		await realSaveSnapshot(generateNACA4("2412"), { now: 900 });
+		await saveSnapshot(generateNACA4("0012"), { now: 1000 });
+		await saveSnapshot(generateNACA4("2412"), { now: 900 });
 		// The list session 1 was loading — captured BEFORE the third snapshot exists.
-		const staleList = await realListSnapshots();
+		const staleList = await listSnapshots();
 		expect(staleList.length).toBe(2);
 
 		await mount();
@@ -98,7 +95,7 @@ describe("DesignCompare stale list completion", () => {
 		await settle();
 
 		// A third snapshot lands while closed and becomes the NEWEST.
-		await realSaveSnapshot(generateNACA4("4412"), { now: 2000 });
+		await saveSnapshot(generateNACA4("4412"), { now: 2000 });
 		openDesignCompare(); // session 2 load resolves immediately
 		await settle();
 		expect(setup?.captureCharFrame()).toContain("B · NACA 4412");
