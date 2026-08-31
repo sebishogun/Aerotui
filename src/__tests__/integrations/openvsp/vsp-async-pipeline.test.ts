@@ -11,7 +11,7 @@
  * 3. VSPTab must not call detectPlatform() in render setup.
  *
  * Fake fixtures: slow `which`, fake python (AEROTUI_PYTHON, flag-driven),
- * fake git/cmake/make/nproc. No installs, network, or host config.
+ * fake git/cmake/swig/make/nproc. No installs, network, or host config.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -109,6 +109,10 @@ mkdir -p "$PWD/OpenVSP-prefix/src/OpenVSP-build/python_pseudo/utilities" \
   "$PWD/OpenVSP-prefix/src/OpenVSP-build/_CPack_Packages/Linux/ZIP/OpenVSP-3.46.0"
 touch "$PWD/OpenVSP-prefix/src/OpenVSP-build/_CPack_Packages/Linux/ZIP/OpenVSP-3.46.0/vsp" \
   "$PWD/OpenVSP-prefix/src/OpenVSP-build/_CPack_Packages/Linux/ZIP/OpenVSP-3.46.0/vspaero"
+exit 0
+`;
+
+const FAKE_SWIG = `#!/bin/sh
 exit 0
 `;
 
@@ -230,6 +234,7 @@ describe("VSPInstaller async pipeline", () => {
 			python3: FAKE_PYTHON,
 			git: FAKE_GIT,
 			cmake: FAKE_CMAKE,
+			swig: FAKE_SWIG,
 			make: FAKE_MAKE,
 			nproc: FAKE_NPROC,
 		});
@@ -274,6 +279,7 @@ sleep 30 & echo $! > "$FAKE_GIT_PID"
 wait
 `,
 			cmake: FAKE_CMAKE,
+			swig: FAKE_SWIG,
 			make: FAKE_MAKE,
 			nproc: FAKE_NPROC,
 		});
@@ -307,6 +313,7 @@ wait
 			python3: FAKE_PYTHON,
 			git: FAKE_GIT,
 			cmake: FAKE_CMAKE,
+			swig: FAKE_SWIG,
 			make: `#!/bin/sh\nexit 1\n`,
 			nproc: FAKE_NPROC,
 		});
