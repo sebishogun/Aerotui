@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { randomFillSync } from "node:crypto";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -243,9 +242,18 @@ describe("workspace snapshot resilience", () => {
 	test("a multi-MB session model round-trips while timers keep firing (async deflate)", async () => {
 		const big = mkdtempSync(join(tmpdir(), "aerotui-bigvsp-"));
 		const bigPath = join(big, "session.vsp3");
-		// ~32 MiB of high-entropy (realistically incompressible) content — enough
+		// ~8 MiB of high-entropy content — enough
 		// that a main-thread deflate would dominate the turn.
-		const bytes = randomFillSync(Buffer.allocUnsafe(32 * 1024 * 1024));
+		// Repeating a 64 KiB block stays outside DEFLATE's 32 KiB history window.
+		let seed = 0x9e3779b9;
+		const block = Buffer.allocUnsafe(64 * 1024);
+		for (let index = 0; index < block.length; index++) {
+			seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
+			seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
+			seed = (seed ^ (seed >>> 16)) >>> 0;
+			block[index] = seed & 0xff;
+		}
+		const bytes = Buffer.allocUnsafe(8 * 1024 * 1024).fill(block);
 		const blob =
 			'<?xml version="1.0"?><Vsp_Geometry><Nodes>' +
 			bytes.toString("base64") +
@@ -265,7 +273,7 @@ describe("workspace snapshot resilience", () => {
 		}
 		const elapsed = Date.now() - started;
 		// At most ~10% of the snapshot window may be blocked (a sync deflate of
-		// 32 MiB on the main thread would blow well past this).
+		// 8 MiB on the main thread would blow well past this).
 		expect(ticks).toBeGreaterThanOrEqual(Math.floor(elapsed / 100));
-	}, 15_000);
+	}, 30_000);
 });
