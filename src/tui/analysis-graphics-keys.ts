@@ -24,7 +24,7 @@
  */
 
 import type { Airfoil } from "../core/types";
-import { batchState, isPanelEngaged, state } from "./stores/appStore";
+import { batchState, state } from "./stores/appStore";
 
 export interface AnalysisGraphicsDeps {
 	/** Boundary-layer fetch (appStore.fetchBoundaryLayerData in production). */
@@ -100,18 +100,21 @@ export function handleAnalysisGraphicsChord(
 		return true;
 	}
 
-	// Shift+P — native XFOIL polar plot (VPLO window). Standard parse of
+// Shift+P — native XFOIL polar plot (VPLO window). Standard parse of
 	// Shift+P is { name: "p", shift: true } (App's case "P" never saw it), so
 	// this branch is what makes the documented native polar reachable. Plain p
 	// stays App's own in-TUI polar; in Airfoil browser batch mode the browser
-	// owns Shift+P (batch polar run).
+	// owns Shift+P (batch polar run) — and the browser gates on FOCUS
+	// (focusedPanel === "browser"), not engagement, so this deferral uses the
+	// same predicate or a focused-but-unengaged browser would run the batch
+	// AND open a native polar on one keypress.
 	if (key.name === "p" || key.name === "P") {
 		if (!key.shift) return false; // plain 'p' belongs to App's in-TUI polar
 		if (!GATED_TABS.has(state.activeTab)) return false;
 		if (!state.selectedAirfoil) return false;
 		if (
 			state.activeTab === "airfoils" &&
-			isPanelEngaged("browser") &&
+			state.focusedPanel === "browser" &&
 			batchState.batchMode
 		) {
 			return false;

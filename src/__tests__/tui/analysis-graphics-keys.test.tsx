@@ -376,9 +376,38 @@ describe("handleAnalysisGraphicsChord — pure routing (F3/F5)", () => {
 		}
 	});
 
+	test("Shift+P with the browser FOCUSED but unengaged in batch mode is not consumed (browser owns the batch on focus, not engagement)", () => {
+		// AirfoilBrowser gates its handler on focusedPanel === "browser" — NOT on
+		// engagement — so a focused-but-unengaged browser still runs the batch.
+		// The graphics helper must defer on the same predicate, or one Shift+P
+		// would run the batch AND open a native polar on the same keypress.
+		setActiveTab("airfoils");
+		store.selectAirfoil(generateNACA4("2412"));
+		store.setFocusedPanel("browser"); // focused, deliberately NOT engaged
+		store.toggleBatchMode();
+		try {
+			const stub = stubDeps();
+
+			expect(handleAnalysisGraphicsChord({ name: "p", shift: true }, stub.deps)).toBe(false);
+			expect(stub.polars().length).toBe(0);
+		} finally {
+			if (store.batchState.batchMode) store.toggleBatchMode();
+		}
+	});
+
 	test("Shift+P on the airfoils tab outside batch mode opens the native polar", () => {
 		setActiveTab("airfoils");
 		store.selectAirfoil(generateNACA4("2412"));
+		const stub = stubDeps();
+
+		expect(handleAnalysisGraphicsChord({ name: "p", shift: true }, stub.deps)).toBe(true);
+		expect(stub.polars().length).toBe(1);
+	});
+
+	test("Shift+P on the airfoils tab with the browser focused but batch OFF still opens the native polar", () => {
+		setActiveTab("airfoils");
+		store.selectAirfoil(generateNACA4("2412"));
+		store.setFocusedPanel("browser");
 		const stub = stubDeps();
 
 		expect(handleAnalysisGraphicsChord({ name: "p", shift: true }, stub.deps)).toBe(true);

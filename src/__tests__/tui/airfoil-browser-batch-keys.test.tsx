@@ -74,6 +74,7 @@ mock.module("../../analysis/xfoil/wrapper", () => ({
 // Every module that transitively imports the wrapper loads AFTER mock.module
 // above — dynamic imports only.
 const store = await import("../../tui/stores/appStore");
+const { handleAnalysisGraphicsChord } = await import("../../tui/analysis-graphics-keys");
 const { AirfoilBrowser } = await import("../../tui/components/AirfoilBrowser");
 const { TUI_RENDER_OPTIONS } = await import("../../tui/renderer-options");
 const { resetAirfoilDatabase } = await import("../../../tests/golden/renderFrame");
@@ -100,10 +101,30 @@ afterEach(() => {
 	wrapperInstances = 0;
 });
 
-/** Mirrors App's routing for the keys under test — the predicate is the same
- *  exported decision App uses, so this pins the real wiring. */
-function RoutingHarness(props: { onQuick: () => void; onPolar: () => void; onCommandMode: () => void }) {
+/** Mirrors App's routing for the keys under test — the real graphics chord
+ *  runs FIRST (single-owner contract), then the single-airfoil predicate.
+ *  Both global listeners (this harness and the browser) see every key, so the
+ *  chord must return false before the batch reaches the browser. */
+function RoutingHarness(props: {
+	onQuick: () => void;
+	onPolar: () => void;
+	onCommandMode: () => void;
+	onNativePolar: () => void;
+}) {
 	useKeyboard((key) => {
+		if (
+			handleAnalysisGraphicsChord(key, {
+				fetchBoundaryLayerData: () => {},
+				showCpPlot: async () => ({ isRunning: () => true }),
+				showPolarPlot: async () => {
+					props.onNativePolar();
+					return { isRunning: () => true };
+				},
+				setStatusMessage,
+			})
+		) {
+			return;
+		}
 		if (key.name === "a" && shouldRunAirfoilActionKey(state.activeTab, batchState.batchMode, state.selectedAirfoil !== null)) {
 			props.onQuick();
 		}
@@ -120,10 +141,18 @@ function RoutingHarness(props: { onQuick: () => void; onPolar: () => void; onCom
 
 async function renderInBatchMode(batchMode: boolean): Promise<void> {
 	await resetAirfoilDatabase();
+	// Batch runs from the Airfoils tab; a completed batch (or any prior test)
+	// may have left activeTab elsewhere, so pin it for tab isolation.
+	store.setActiveTab("airfoils");
 	if (batchState.batchMode !== batchMode) toggleBatchMode();
 	setFocusedPanel("browser");
 	setup = await testRender(() => (
-		<RoutingHarness onQuick={onQuick} onPolar={onPolar} onCommandMode={onCommandMode} />
+		<RoutingHarness
+			onQuick={onQuick}
+			onPolar={onPolar}
+			onCommandMode={onCommandMode}
+			onNativePolar={onNativePolar}
+		/>
 	), { ...TUI_RENDER_OPTIONS, width: 120, height: 40 });
 	await setup.flush();
 }
@@ -131,6 +160,7 @@ async function renderInBatchMode(batchMode: boolean): Promise<void> {
 let onQuick: () => void = () => {};
 let onPolar: () => void = () => {};
 let onCommandMode: () => void = () => {};
+let onNativePolar: () => void = () => {};
 
 function press(sequence: string): void {
 	const key = parseKeypress(sequence, { useKittyKeyboard: true });
@@ -245,14 +275,40 @@ test("normal mode: 'p' runs exactly one polar", async () => {
 
 test("batch mode: standard Shift+P ({name:'p',shift:true}) runs exactly one batch and never a single polar", async () => {
 	let polar = 0;
+	let nativePolar = 0;
 	onPolar = () => polar++;
+	onNativePolar = () => nativePolar++;
 	await renderWithOneBatchSelection();
+	selectAirfoil(generateNACA4("2412")); // the chord only acts with a selection
 
 	press("P"); // standard parse → { name: "p", shift: true }
 	await pressAndCompleteBatch();
 
 	// One batch run over one selection = exactly one XFOIL wrapper instance.
+	expect(wrapperInstances).toBe(1);
 	expect(polar).toBe(0); // App's single-airfoil polar never fired
+	expect(nativePolar).toBe(0); // the graphics chord never opened a native polar
+	expect(state.statusMessage).toContain("Batch complete: 1 polars generated");
+});
+
+test("batch mode: browser focused but unengaged with a selected airfoil — ONE batch, zero native polars", async () => {
+	// The reviewer blocker: AirfoilBrowser gates on focusedPanel === "browser",
+	// NOT on engagement, so the graphics chord must defer on focus too — or the
+	// same Shift+P would run the batch AND open a native polar.
+	let polar = 0;
+	let nativePolar = 0;
+	onPolar = () => polar++;
+	onNativePolar = () => nativePolar++;
+	await renderWithOneBatchSelection();
+	selectAirfoil(generateNACA4("2412"));
+	expect(state.selectedPanel).toBeNull(); // focused, deliberately unengaged
+
+	press("P"); // standard parse
+	await pressAndCompleteBatch();
+
+	expect(wrapperInstances).toBe(1);
+	expect(nativePolar).toBe(0);
+	expect(polar).toBe(0);
 	expect(state.statusMessage).toContain("Batch complete: 1 polars generated");
 });
 
