@@ -389,9 +389,14 @@ export function AirfoilBrowser() {
 				break;
 			}
 
-			// Run batch analysis with Shift+P or Enter (when in batch mode with selections)
+			// Run batch analysis with Shift+P (when in batch mode with selections).
+			// The standard shifted-letter parse is { name: "p", shift: true } —
+			// only the uppercase-name variant reached case "P", so the batch was
+			// dead on real terminals. Both names require shift; plain p never
+			// runs the batch (App's in-TUI polar owns plain p outside batch).
+			case "p":
 			case "P":
-				if (batchState.batchMode && getBatchSelectionCount() > 0) {
+				if (key.shift && batchState.batchMode && getBatchSelectionCount() > 0) {
 					// ALL selected airfoils — filter the FULL catalogue, not the current
 					// view, so selections made under another category/search still run.
 					const selectedIds = batchState.selectedAirfoils;
