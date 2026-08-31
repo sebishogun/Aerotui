@@ -16,19 +16,29 @@
 # geometry plus the stage's uniform-dimension gate.
 #
 # Modes:
-#   --plan   print the planned screenshot basenames, one per line; no side effects
-#   --check  non-mutating prerequisite probe (Hyprland session + dispatch API,
-#            kitty remote control, grim, jq, XFOIL + X11 display, OpenVSP,
-#            OpenFOAM, Bun, PNG-validation helpers)
-#   (no args) full capture + publish — run only when away from the desktop; the
-#             session owns workspace 5 and closes only its own windows.
+#   --plan     print the planned screenshot basenames (full set), one per line;
+#              no side effects
+#   --plan-3d  print the VSP + CFD subset basenames, one per line; no side
+#              effects
+#   --3d       capture only the VSP + CFD screenshots (selective mode — the two
+#              shots a README refresh needs)
+#   --check    non-mutating prerequisite probe (Hyprland session + dispatch API,
+#              kitty remote control, grim, jq, XFOIL + X11 display, OpenVSP,
+#              OpenFOAM, Bun, PNG-validation helpers)
+#   (no args)  full capture + publish — run only when away from the desktop; the
+#              session owns workspace 5 and closes only its own windows.
 set -uo pipefail
 
 PROJ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-# Canonical README screenshot set — declared ONCE; --plan prints exactly this
-# and the staged capture must produce exactly this set.
-SCREENSHOTS=(
+# Canonical README screenshot set — declared ONCE as FULL_SCREENSHOTS; --plan
+# prints exactly this and a staged capture must produce exactly this set. The
+# active manifest (SCREENSHOTS) defaults to the full set; --3d swaps in the
+# VSP + CFD subset (THREE_D_SCREENSHOTS). Every stage that touches the
+# destination iterates the ACTIVE manifest, so a selective run validates,
+# backs up, publishes, and rolls back only its own shots and leaves every
+# other destination file untouched.
+FULL_SCREENSHOTS=(
 	airfoils-browser-kitty.png
 	analysis-polar-panels.png
 	analysis-vplo-overlay.png
@@ -39,10 +49,24 @@ SCREENSHOTS=(
 	vsp-3d-solid.png
 )
 
-# Dispatch for --plan lives above every side-effecting statement, so the plan
-# path can never touch the desktop, the filesystem, or the repo.
+# VSP + CFD only — the two screenshots a README refresh needs; the --3d /
+# --plan-3d manifest.
+THREE_D_SCREENSHOTS=(
+	cfd-field-streamlines-glyphs.png
+	vsp-3d-solid.png
+)
+
+SCREENSHOTS=("${FULL_SCREENSHOTS[@]}")
+CAPTURE_MODE=full
+
+# Dispatch for the plan modes lives above every side-effecting statement, so
+# a plan path can never touch the desktop, the filesystem, or the repo. --3d
+# only SELECTS the subset manifest (no exit) — the capture dispatch at the
+# bottom routes it like the no-argument full mode.
 case "${1:-}" in
-	--plan) printf '%s\n' "${SCREENSHOTS[@]}"; exit 0 ;;
+	--plan) printf '%s\n' "${FULL_SCREENSHOTS[@]}"; exit 0 ;;
+	--plan-3d) printf '%s\n' "${THREE_D_SCREENSHOTS[@]}"; exit 0 ;;
+	--3d) SCREENSHOTS=("${THREE_D_SCREENSHOTS[@]}"); CAPTURE_MODE=3d ;;
 	*) : ;;
 esac
 
@@ -57,7 +81,7 @@ MISSING=0
 TMP_FILES=()
 
 die() { echo "readme-shots: $*" >&2; exit 1; }
-usage() { echo "usage: readme-shots.sh [--plan|--check]" >&2; }
+usage() { echo "usage: readme-shots.sh [--plan|--plan-3d|--3d|--check]" >&2; }
 
 tail_app_log() { tail -20 "$LOG" 2>/dev/null || true; }
 
@@ -628,6 +652,18 @@ scenario() {
 
 	# VSP (key 4): create the isolated demo model, then the 3D solid view.
 	# Durable completion marker: the wireframe view header ("model geometry").
+	capture_vsp || return 1
+
+	# CFD (key 5): solve the isolated case, then flow field + streamlines +
+	# glyphs. Durable completion marker: the results panel ("L/D = "). The
+	# default deadline stays comfortably below Task 7's 900s outer timeout.
+	capture_cfd || return 1
+}
+
+# VSP (key 4): create the isolated demo model, then the 3D solid view.
+# Durable completion marker: the wireframe view header ("model geometry").
+capture_vsp() {
+	local matched
 	send "4"
 	sleep 1
 	send "c"                       # Create view
@@ -643,10 +679,13 @@ scenario() {
 	send "l"                       # focus the 3D model view (solid-shaded default)
 	sleep 2
 	shoot vsp-3d-solid
+}
 
-	# CFD (key 5): solve the isolated case, then flow field + streamlines +
-	# glyphs. Durable completion marker: the results panel ("L/D = "). The
-	# default deadline stays comfortably below Task 7's 900s outer timeout.
+# CFD (key 5): solve the isolated case, then flow field + streamlines +
+# glyphs. Durable completion marker: the results panel ("L/D = "). The
+# default deadline stays comfortably below Task 7's 900s outer timeout.
+capture_cfd() {
+	local matched
 	send "5"
 	sleep 1
 	send "r"                       # run the RANS solve (case under AEROTUI_HOME)
@@ -663,6 +702,23 @@ scenario() {
 	send "g"                       # glyphs
 	sleep 3
 	shoot cfd-field-streamlines-glyphs
+}
+
+# Selective mode: exactly the VSP + CFD helpers — no Airfoils, Design, polar,
+# or native XFOIL steps.
+scenario_3d() {
+	capture_vsp || return 1
+	capture_cfd || return 1
+}
+
+# Dispatch the mode's scenario so run_capture keeps exactly ONE failure-path
+# diagnostic call site.
+run_scenario() {
+	if [ "$CAPTURE_MODE" = "3d" ]; then
+		scenario_3d
+	else
+		scenario
+	fi
 }
 
 run_capture() {
@@ -708,7 +764,7 @@ run_capture() {
 	[ -n "$BUN_START" ] || die "cannot read app process start time (pid $BUN_PID)"
 	focus_window_pid "$BUN_PID"
 	wait_for_text "Airfoils" 45 || { echo "TUI did not render" >&2; tail_app_log; return 1; }
-	scenario || { dump_screen; return 1; }
+	run_scenario || { dump_screen; return 1; }
 	validate_stage || return 1
 	acquire_publish_lock || return 1
 	publish || { release_publish_lock; return 1; }
@@ -720,6 +776,6 @@ send() { kitten @ --to "unix:$SOCK" send-text -- "$1" >/dev/null 2>&1; }
 
 case "${1:-}" in
 	--check) check_prereqs; exit $? ;;
-	"") run_capture ;;
+	--3d|"") run_capture ;;
 	*) usage; exit 2 ;;
 esac

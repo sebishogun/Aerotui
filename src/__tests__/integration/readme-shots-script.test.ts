@@ -41,6 +41,20 @@ function runPlan(): { code: number | null; stdout: string; stderr: string } {
 	};
 }
 
+function run3dPlan(): { code: number | null; stdout: string; stderr: string } {
+	const result = Bun.spawnSync(["bash", SCRIPT_PATH, "--plan-3d"], {
+		cwd: ROOT,
+		stdout: "pipe",
+		stderr: "pipe",
+		timeout: 5_000,
+	});
+	return {
+		code: result.exitCode,
+		stdout: result.stdout.toString(),
+		stderr: result.stderr.toString(),
+	};
+}
+
 /** Body of a function definition, up to its first line-starting closing brace. */
 function bodyOf(fn: string, script: string): string {
 	// Word-boundary anchor so `publish()` does not match inside
@@ -97,6 +111,53 @@ describe("README screenshot harness contract", () => {
 		expect(dispatchIdx).toBeLessThan(script.indexOf("mkdir"));
 		expect(dispatchIdx).toBeLessThan(script.indexOf("hl.dsp.exec_cmd"));
 		expect(dispatchIdx).toBeLessThan(script.indexOf("grim -g"));
+	});
+
+	test("--plan-3d lists exactly the VSP and CFD screenshots", () => {
+		const { code, stdout, stderr } = run3dPlan();
+		expect(stderr).toBe("");
+		expect(code).toBe(0);
+		expect(stdout.trim().split("\n").filter(Boolean).sort()).toEqual([
+			"cfd-field-streamlines-glyphs.png",
+			"vsp-3d-solid.png",
+		]);
+	});
+
+	test("--plan-3d is a pure branch that runs before any side-effecting code", () => {
+		const script = scriptSource();
+		// Anchor on the REAL dispatch branch (an executable `--plan-3d)` branch,
+		// not the word "--plan-3d" in the header comment).
+		const dispatch = script.match(/--plan-3d\)\s*([\s\S]*?);;/);
+		expect(dispatch).not.toBeNull();
+		const planBranch = dispatch?.[1] ?? "";
+		const dispatchIdx = dispatch?.index ?? -1;
+
+		expect(planBranch).toContain("printf");
+		expect(planBranch).toContain("exit 0");
+		expect(planBranch).not.toMatch(/mktemp|mkdir|hyprctl|grim|kitty|kitten|mkdtemp/);
+
+		// The dispatch that owns --plan-3d sits above every mkdir/mktemp/
+		// hyprctl/grim statement, so --plan-3d can never reach one before
+		// exiting.
+		expect(dispatchIdx).toBeGreaterThanOrEqual(0);
+		expect(dispatchIdx).toBeLessThan(script.indexOf("mktemp"));
+		expect(dispatchIdx).toBeLessThan(script.indexOf("mkdir"));
+		expect(dispatchIdx).toBeLessThan(script.indexOf("hl.dsp.exec_cmd"));
+		expect(dispatchIdx).toBeLessThan(script.indexOf("grim -g"));
+	});
+
+	test("--3d selects the VSP+CFD subset without exiting", () => {
+		const script = scriptSource();
+		const branch = script.match(/--3d\)\s*([\s\S]*?);;/)?.[1] ?? "";
+		expect(branch).toContain("THREE_D_SCREENSHOTS");
+		expect(branch).toContain("CAPTURE_MODE=3d");
+		expect(branch).not.toContain("exit");
+		// The selection branch also sits above every side-effecting statement.
+		const idx = script.indexOf("--3d)");
+		expect(idx).toBeGreaterThanOrEqual(0);
+		expect(idx).toBeLessThan(script.indexOf("mktemp"));
+		expect(idx).toBeLessThan(script.indexOf("mkdir"));
+		expect(idx).toBeLessThan(script.indexOf("hyprctl"));
 	});
 
 	test("--check is non-mutating and covers every dependency the capture needs", () => {
@@ -338,8 +399,10 @@ describe("README screenshot harness contract", () => {
 		expect(scn).toContain("shoot command-mode-palette");
 		expect(scn).toContain("shoot help-overlay-navigation");
 
-		// Current tab keys: Analysis 2, Design 3, VSP 4, CFD 5.
-		for (const key of ["2", "3", "4", "5"]) {
+		// Current tab keys in the full scenario: Analysis 2, Design 3 (the VSP 4
+		// and CFD 5 flows live in their extracted helpers, pinned by their own
+		// tests below).
+		for (const key of ["2", "3"]) {
 			expect(scn, `missing send "${key}"`).toContain(`send "${key}"`);
 		}
 
@@ -355,32 +418,81 @@ describe("README screenshot harness contract", () => {
 		expect(scn.indexOf('send "3"')).toBeLessThan(scn.indexOf('send "p"'));
 		expect(scn.indexOf('send "p"')).toBeLessThan(scn.indexOf('send "P"'));
 
-		// VSP: create view → focus main → create demo → 3D solid capture.
-		expect(scn).toContain('send "c"');
-		expect(scn).toContain('send "l"');
-		expect(scn).toContain("model geometry"); // durable: wireframe view header
-		expect(scn.indexOf('send "4"')).toBeLessThan(scn.indexOf('send "c"'));
-		expect(scn.indexOf('send "c"')).toBeLessThan(scn.indexOf("shoot vsp-3d-solid"));
-
-		// CFD: solve → flow view → streamlines → glyphs → capture.
-		expect(scn).toContain('send "r"');
-		expect(scn).toContain("CFD done");
-		expect(scn).toContain("L/D = "); // durable: results panel
-		expect(scn).toContain('send "f"');
-		expect(scn).toContain('send "s"');
-		expect(scn).toContain('send "g"');
-		expect(scn.indexOf('send "5"')).toBeLessThan(scn.indexOf('send "r"'));
-		expect(scn.indexOf('send "r"')).toBeLessThan(scn.indexOf("shoot cfd-field-streamlines-glyphs"));
-
-		// The CFD wait stays well below Task 7's 900s outer timeout.
-		expect(scn).toMatch(/AEROTUI_CFD_DEADLINE:-480/);
-
-		// The owned XFOIL window is closed right after its shot, before later
-		// TUI shots, so framing recovers.
+		// The owned XFOIL window is closed right after its shot, then the VSP and
+		// CFD helpers run in order — the full scenario's tail.
 		expect(scn.indexOf("shoot_xfoil analysis-vplo-overlay")).toBeLessThan(
 			scn.indexOf("close_owned_xfoil"),
 		);
-		expect(scn.indexOf("close_owned_xfoil")).toBeLessThan(scn.indexOf('send "4"'));
+		expect(scn.indexOf("close_owned_xfoil")).toBeLessThan(scn.indexOf("capture_vsp"));
+		expect(scn.indexOf("capture_vsp")).toBeLessThan(scn.indexOf("capture_cfd"));
+	});
+
+	test("capture_vsp drives demo creation then the 3D solid view", () => {
+		const vsp = bodyOf("capture_vsp", scriptSource());
+		expect(vsp).not.toBe("");
+		// VSP (key 4): create view → focus main panel → create the default demo,
+		// then the 3D solid view. Durable completion marker: the wireframe view
+		// header ("model geometry").
+		expect(vsp).toContain('send "4"');
+		expect(vsp).toContain('send "c"');
+		expect(vsp).toContain('send "l"');
+		expect(vsp).toContain("model geometry");
+		expect(vsp.indexOf('send "4"')).toBeLessThan(vsp.indexOf('send "c"'));
+		expect(vsp.indexOf('send "c"')).toBeLessThan(vsp.indexOf("shoot vsp-3d-solid"));
+		// No CFD steps leak into the VSP helper.
+		expect(vsp).not.toContain('send "5"');
+		expect(vsp).not.toContain('send "r"');
+	});
+
+	test("capture_cfd solves then cycles flow, streamlines, and glyphs", () => {
+		const cfd = bodyOf("capture_cfd", scriptSource());
+		expect(cfd).not.toBe("");
+		// CFD (key 5): solve the isolated case, then flow (volume) view →
+		// streamlines → glyphs. Durable completion marker: "L/D = ".
+		expect(cfd).toContain('send "5"');
+		expect(cfd).toContain('send "r"');
+		expect(cfd).toContain("CFD done");
+		expect(cfd).toContain("L/D = "); // durable: results panel
+		expect(cfd).toContain('send "f"');
+		expect(cfd).toContain('send "s"');
+		expect(cfd).toContain('send "g"');
+		expect(cfd.indexOf('send "5"')).toBeLessThan(cfd.indexOf('send "r"'));
+		expect(cfd.indexOf('send "r"')).toBeLessThan(
+			cfd.indexOf("shoot cfd-field-streamlines-glyphs"),
+		);
+		// The CFD wait stays well below Task 7's 900s outer timeout.
+		expect(cfd).toMatch(/AEROTUI_CFD_DEADLINE:-480/);
+		// No VSP steps leak into the CFD helper.
+		expect(cfd).not.toContain('send "4"');
+		expect(cfd).not.toContain('send "c"');
+	});
+
+	test("selective scenario drives only the VSP and CFD views", () => {
+		const scn = bodyOf("scenario_3d", scriptSource());
+		expect(scn).not.toBe("");
+		// The selective path is exactly the two extracted helpers, in order —
+		// no direct input, wait, or shoot calls of its own.
+		expect(scn.indexOf("capture_vsp")).toBeGreaterThanOrEqual(0);
+		expect(scn.indexOf("capture_vsp")).toBeLessThan(scn.indexOf("capture_cfd"));
+		expect(scn).not.toMatch(/send |shoot |wait_for/);
+		// No Airfoils, Design, polar, native XFOIL, or other screenshot
+		// basename — the full scenario's steps stay out of the selective path.
+		for (const forbidden of [
+			"airfoils-browser-kitty",
+			"command-mode-palette",
+			"help-overlay-navigation",
+			"design-gdes-preview",
+			"analysis-polar-panels",
+			"analysis-vplo-overlay",
+			"naca 2412",
+			'send "3"',
+			'send "p"',
+			'send "P"',
+			"wait_xfoil_window",
+			"close_owned_xfoil",
+		]) {
+			expect(scn, `scenario_3d must not contain ${forbidden}`).not.toContain(forbidden);
+		}
 	});
 
 	test("scenario synchronizes selection and polar setup on rendered markers", () => {
@@ -615,6 +727,56 @@ describe("README screenshot harness contract", () => {
 		expect(rb).toMatch(/cp -a/);
 		expect(rb).toMatch(/TMP_FILES/);
 		expect(rb).not.toMatch(/readme-shots-\*\.tmp/); // no shared glob removal
+	});
+
+	test("validation, backup, and publish all operate on the active SCREENSHOTS manifest", () => {
+		const script = scriptSource();
+
+		// The full README set is declared ONCE as FULL_SCREENSHOTS and matches
+		// the README; the VSP+CFD subset lives in THREE_D_SCREENSHOTS.
+		const fullMatch = script.match(/FULL_SCREENSHOTS=\(\s*([\s\S]*?)\n\)/);
+		expect(fullMatch).not.toBeNull();
+		const fullNames = (fullMatch?.[1] ?? "")
+			.split("\n")
+			.map((s) => s.trim())
+			.filter(Boolean)
+			.sort();
+		expect(fullNames).toEqual(readmeScreenshots());
+
+		const threeDMatch = script.match(/THREE_D_SCREENSHOTS=\(\s*([\s\S]*?)\n\)/);
+		expect(threeDMatch).not.toBeNull();
+		const threeDNames = (threeDMatch?.[1] ?? "")
+			.split("\n")
+			.map((s) => s.trim())
+			.filter(Boolean)
+			.sort();
+		expect(threeDNames).toEqual(["cfd-field-streamlines-glyphs.png", "vsp-3d-solid.png"]);
+		for (const name of threeDNames) {
+			expect(fullNames).toContain(name);
+		}
+
+		// The active manifest defaults to the full set; --3d swaps in the subset.
+		expect(script).toContain('SCREENSHOTS=("${FULL_SCREENSHOTS[@]}")');
+		expect(script).toContain("CAPTURE_MODE=full");
+
+		// Every stage that touches the destination iterates the ACTIVE manifest
+		// — never a hardcoded copy of the full set — so a selective run backs
+		// up, publishes, and rolls back only its own shots and leaves every
+		// unselected destination file untouched.
+		for (const fn of ["validate_stage", "backup_destinations", "publish", "rollback_publish"]) {
+			const body = bodyOf(fn, script);
+			expect(body, `${fn} must iterate the active manifest`).toMatch(/\$\{SCREENSHOTS\[@\]\}/);
+			expect(body, `${fn} must not hardcode the full set`).not.toContain(
+				"airfoils-browser-kitty",
+			);
+		}
+	});
+
+	test("usage documents --3d and --plan-3d", () => {
+		const usage = bodyOf("usage", scriptSource());
+		expect(usage).not.toBe("");
+		expect(usage).toContain("--plan-3d");
+		expect(usage).toContain("--3d");
 	});
 
 	test("never touches the real user session state", () => {
