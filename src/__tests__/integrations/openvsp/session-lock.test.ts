@@ -44,21 +44,33 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 	return { promise, resolve };
 }
 
-function spawnChild(holdMs: number): { proc: Bun.Subprocess; waitFor: (needle: string, ms?: number) => Promise<boolean> } {
+function spawnChild(
+	holdMs: number,
+	releasePath?: string,
+): { proc: Bun.Subprocess; waitFor: (needle: string, ms?: number) => Promise<boolean> } {
 	const code = `
 const { createSessionFileLock } = await import(${JSON.stringify(LOCK_MODULE)});
 const lock = createSessionFileLock({ lockPath: process.env.LOCK_PATH, waitMs: 5, waitTotalMs: 5000 });
 (async () => {
   await lock.withLock(async () => {
     console.log("CHILD-HELD");
-    await Bun.sleep(Number(process.env.LOCK_HOLD_MS ?? 30000));
+    if (process.env.LOCK_RELEASE_PATH) {
+      while (!(await Bun.file(process.env.LOCK_RELEASE_PATH).exists())) await Bun.sleep(5);
+    } else {
+      await Bun.sleep(Number(process.env.LOCK_HOLD_MS ?? 30000));
+    }
   });
   console.log("CHILD-DONE");
   process.exit(0);
 })();
 `;
 	const proc = Bun.spawn([process.execPath, "-e", code], {
-		env: { ...process.env, LOCK_PATH: lockPath, LOCK_HOLD_MS: String(holdMs) },
+		env: {
+			...process.env,
+			LOCK_PATH: lockPath,
+			LOCK_HOLD_MS: String(holdMs),
+			...(releasePath ? { LOCK_RELEASE_PATH: releasePath } : {}),
+		},
 		stdout: "pipe",
 		stderr: "pipe",
 	});
@@ -118,13 +130,23 @@ describe("serialization (same-process)", () => {
 
 describe("cross-process serialization", () => {
 	test("two independent processes serialize on the same lock DB", async () => {
-		const child = spawnChild(400);
+		const releasePath = join(root, "release-child");
+		const child = spawnChild(0, releasePath);
 		expect(await child.waitFor("CHILD-HELD")).toBe(true);
 		const lock = createSessionFileLock({ lockPath, waitMs: 10, waitTotalMs: 5000 });
-		const started = Date.now();
-		const got = await lock.withLock(async () => "after-child");
+		let parentEntered = false;
+		const waiting = lock.withLock(async () => {
+			parentEntered = true;
+			return "after-child";
+		});
+		await Promise.resolve();
+		await Promise.resolve();
+		const enteredBeforeRelease = parentEntered;
+		await Bun.write(releasePath, "release");
+		const got = await waiting;
 		expect(got).toBe("after-child");
-		expect(Date.now() - started).toBeGreaterThanOrEqual(350); // waited for the child
+		expect(enteredBeforeRelease).toBe(false);
+		expect(parentEntered).toBe(true);
 		expect(await child.waitFor("CHILD-DONE", 2000)).toBe(true);
 		await child.proc.exited;
 		expect(child.proc.exitCode).toBe(0);
