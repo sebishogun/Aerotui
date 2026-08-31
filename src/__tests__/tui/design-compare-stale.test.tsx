@@ -79,6 +79,18 @@ async function settle(): Promise<void> {
 	await setup?.flush();
 }
 
+async function waitFor(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() <= deadline) {
+		await setup?.flush();
+		if (predicate()) return;
+		await Bun.sleep(25);
+	}
+	throw new Error(
+		`timed out waiting for DesignCompare state after ${timeoutMs}ms; last frame:\n${setup?.captureCharFrame() ?? "<renderer unavailable>"}`,
+	);
+}
+
 describe("DesignCompare stale list completion", () => {
 	test("a load from a closed session never overwrites the reopened selection", async () => {
 		// Session 1's store: two snapshots.
@@ -90,21 +102,25 @@ describe("DesignCompare stale list completion", () => {
 
 		await mount();
 		openDesignCompare(); // session 1 load starts — gated, not resolved
-		await settle();
+		await waitFor(() => releaseFirst !== null);
 		closeDesignCompare();
-		await settle();
+		await setup?.flush();
 
 		// A third snapshot lands while closed and becomes the NEWEST.
 		await saveSnapshot(generateNACA4("4412"), { now: 2000 });
 		openDesignCompare(); // session 2 load resolves immediately
-		await settle();
+		await waitFor(() => {
+			const frame = setup?.captureCharFrame() ?? "";
+			return frame.includes("B · NACA 4412") && frame.includes("A · NACA 0012");
+		});
 		expect(setup?.captureCharFrame()).toContain("B · NACA 4412");
 		expect(setup?.captureCharFrame()).toContain("A · NACA 0012");
 
 		// NOW the stale session-1 list completes — it must be discarded, not
 		// re-selected (old defaults would be B=0012 / A=2412).
 		releaseFirst!(staleList);
-		await settle();
+		await Promise.resolve();
+		await setup?.flush();
 		const frame = setup!.captureCharFrame();
 		expect(frame).toContain("B · NACA 4412");
 		expect(frame).toContain("A · NACA 0012");

@@ -50,6 +50,23 @@ function installFixture(files: Record<string, string>): void {
 	};
 }
 
+async function waitForFileText(
+	path: string,
+	expected: string,
+	timeoutMs = 5000,
+): Promise<void> {
+	const deadline = Date.now() + timeoutMs;
+	let actual = "";
+	while (Date.now() <= deadline) {
+		actual = (await Bun.file(path).text().catch(() => "")).trim();
+		if (actual === expected) return;
+		await Bun.sleep(25);
+	}
+	throw new Error(
+		`timed out waiting for ${path} to contain ${JSON.stringify(expected)}; last value: ${JSON.stringify(actual)}`,
+	);
+}
+
 const SLOW_WHICH = `#!/bin/sh
 sleep 0.2
 exec /usr/bin/which "$@"
@@ -61,6 +78,9 @@ exec /usr/bin/which "$@"
 // installs, and the bridge script runner.
 const FAKE_PYTHON = `#!/bin/sh
 mode=$(cat "$FAKE_PY_MODE" 2>/dev/null)
+case "$*" in
+  *"import openvsp"*) printf '%s\n' "$mode" > "$FAKE_PY_MODE.snapshot" ;;
+esac
 case "$*" in
   *"-m pip install"*) exit 0 ;;
   *sys.prefix*) echo "/fake/prefix"; exit 0 ;;
@@ -173,16 +193,14 @@ describe("checkVSPAvailability (async bounded probe)", () => {
 	}, 10000);
 
 	test("clearStatusCache drops a stale in-flight probe (generation guard)", async () => {
-		// Fast `which`: the stale probe's import probe must START (and snapshot
-		// its v1 mode) before the mode is overwritten at ~60ms — its SLOW phase
-		// only delays the OUTPUT, so the snapshot is already v1.
 		installFixture({
-			which: `#!/bin/sh\nexec /usr/bin/which "$@"\n`,
+			which: SLOW_WHICH,
 			python3: FAKE_PYTHON,
 		});
 		writeFileSync(join(root, "mode"), "installed v1 slow");
 		const stale = checkVSPAvailability();
-		await Bun.sleep(60);
+		// Prove the stale import probe read v1 before changing fixture state.
+		await waitForFileText(join(root, "mode.snapshot"), "installed v1 slow");
 		clearStatusCache();
 		writeFileSync(join(root, "mode"), "installed v2");
 		const fresh = await checkVSPAvailability();

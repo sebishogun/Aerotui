@@ -311,7 +311,8 @@ Do not force-push.
 
 **Step 3: Dispatch the repository's local self-hosted runner**
 
-The PR gate is `.github/workflows/ci.yml`; it uses `runs-on: [self-hosted, linux]` and executes inside `oven/bun:1.3.5`.
+The PR gate is `.github/workflows/ci.yml`; it uses `runs-on: [self-hosted, linux]`
+and executes isolated test files inside `oven/bun:1.3.14` with `--init`.
 
 Run:
 

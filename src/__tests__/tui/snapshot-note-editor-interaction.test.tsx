@@ -149,11 +149,33 @@ async function settle(): Promise<void> {
 	await setup?.flush();
 }
 
-/** settle + enough time for the snapshot write queue's git commits to land. */
-async function gitSettle(): Promise<void> {
-	await settle();
-	await new Promise((resolve) => setTimeout(resolve, 300));
+/**
+ * Bounded condition-wait helper: polls until `predicate` returns true or throws
+ * after timeout. Flushes before checking each pass.
+ */
+async function waitFor(
+	predicate: () => boolean | Promise<boolean>,
+	timeoutMs = 10_000,
+): Promise<void> {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() <= deadline) {
+		await setup?.flush();
+		if (await predicate()) return;
+		await new Promise((resolve) => setTimeout(resolve, 25));
+	}
 	await setup?.flush();
+	if (await predicate()) return;
+
+	const frame = setup?.captureCharFrame() ?? "<no frame>";
+	const status = state.statusMessage ?? "<none>";
+	const overlay = isAnyOverlayOpen();
+	const input = state.inputMode;
+	const snapshots = state.designSnapshotsOpen;
+	const compare = state.designCompareOpen;
+
+	throw new Error(
+		`waitFor timed out after ${timeoutMs}ms (status: ${JSON.stringify(status)}, inputMode: ${input}, overlayOpen: ${overlay}, snapshotsOpen: ${snapshots}, compareOpen: ${compare})\nFinal frame:\n${frame}`,
+	);
 }
 
 function press(sequence: string): void {
@@ -169,11 +191,14 @@ function type(text: string): void {
 /** Open the gallery, enter DETAIL on the first card, press `n`. */
 async function openGalleryEditor(): Promise<void> {
 	openDesignSnapshots();
-	await settle();
+	await waitFor(() => {
+		const frame = setup?.captureCharFrame() ?? "";
+		return frame.includes("Enter details") && frame.includes("NACA 2412");
+	});
 	press("\r"); // carousel → detail
-	await settle();
+	await waitFor(() => setup?.captureCharFrame().includes("n edit note") ?? false);
 	press("n");
-	await settle();
+	await waitFor(() => setup?.captureCharFrame().includes("[I]") ?? false);
 }
 
 describe("SnapshotGallery note editing", () => {
@@ -182,7 +207,7 @@ describe("SnapshotGallery note editing", () => {
 		const snap = await seedSnapshot("2412", { now: 1000 });
 		await mount("gallery");
 		openDesignSnapshots();
-		await settle();
+		await waitFor(() => setup?.captureCharFrame().includes("NACA 2412") ?? false);
 		expect(setup?.captureCharFrame()).toContain("NACA 2412");
 
 		// n in the carousel does nothing.
@@ -193,20 +218,20 @@ describe("SnapshotGallery note editing", () => {
 
 		// n in DETAIL opens the shared editor (VimInput mode indicator).
 		press("\r");
-		await settle();
+		await waitFor(() => setup?.captureCharFrame().includes("n edit note") ?? false);
 		expect(setup?.captureCharFrame()).toContain("n edit note");
 		press("n");
-		await settle();
+		await waitFor(() => setup?.captureCharFrame().includes("[I]") ?? false);
 		expect(setup?.captureCharFrame()).toContain("[I]");
 		expect(state.inputMode).toBe(true);
 
 		type("abc");
-		await setup?.flush();
+		await waitFor(() => setup?.captureCharFrame().includes("abc") ?? false);
 		expect(setup?.captureCharFrame()).toContain("abc");
 
 		// Esc reaches VimInput (insert → normal) and never closes the editor.
 		press("\x1b");
-		await setup?.flush();
+		await waitFor(() => setup?.captureCharFrame().includes("[N]") ?? false);
 		expect(setup?.captureCharFrame()).toContain("[N]");
 
 		// :q! closes without saving anything.
@@ -214,7 +239,7 @@ describe("SnapshotGallery note editing", () => {
 		press("q");
 		press("!");
 		press("\r");
-		await settle();
+		await waitFor(() => !setup?.captureCharFrame().includes("[I]") && !setup?.captureCharFrame().includes("[N]"));
 		expect(setup?.captureCharFrame()).not.toContain("[I]");
 		expect(setup?.captureCharFrame()).not.toContain("[N]");
 		expect(state.inputMode).toBe(false);
@@ -226,11 +251,11 @@ describe("SnapshotGallery note editing", () => {
 		const snap = await seedSnapshot("2412", { now: 2000 });
 		await mount("gallery");
 		openDesignSnapshots();
-		await settle();
+		await waitFor(() => setup?.captureCharFrame().includes("NACA 2412") ?? false);
 		press("\r"); // detail
-		await settle();
+		await waitFor(() => setup?.captureCharFrame().includes("n edit note") ?? false);
 		press("n");
-		await settle();
+		await waitFor(() => setup?.captureCharFrame().includes("[I]") ?? false);
 
 		type("line one");
 		press("\r"); // newline in the note profile
@@ -240,7 +265,11 @@ describe("SnapshotGallery note editing", () => {
 		press("w");
 		press("q");
 		press("\r");
-		await gitSettle();
+		await waitFor(async () => {
+			const meta = await diskMeta(snap.id).catch(() => null);
+			const frame = setup?.captureCharFrame() ?? "";
+			return meta?.note === "line one\nline two" && !frame.includes("[I]") && !frame.includes("[N]");
+		});
 
 		// Persisted + committed.
 		expect(await diskMeta(snap.id)).toMatchObject({
@@ -265,7 +294,10 @@ describe("SnapshotGallery note editing", () => {
 		// Carousel card: the note is still one normalized row (both words on
 		// the same line, never a raw embedded newline).
 		press("\x1b");
-		await settle();
+		await waitFor(() => {
+			const frame = setup?.captureCharFrame() ?? "";
+			return frame.includes("Enter details") && frame.includes("line one");
+		});
 		const carouselLines = setup!.captureCharFrame().split("\n");
 		const cardY = carouselLines.findIndex((l) => l.includes("line one"));
 		expect(cardY).toBeGreaterThan(-1);
@@ -282,7 +314,7 @@ describe("SnapshotGallery note editing", () => {
 		press(":");
 		press("q");
 		press("\r");
-		await settle();
+		await waitFor(() => (state.statusMessage ?? "").includes(":q"));
 
 		expect(setup?.captureCharFrame()).toContain("[N]"); // still open
 		expect(state.statusMessage).toContain(":q"); // refused with a status
@@ -291,7 +323,7 @@ describe("SnapshotGallery note editing", () => {
 		press("q");
 		press("!");
 		press("\r");
-		await settle();
+		await waitFor(() => !setup?.captureCharFrame().includes("[N]"));
 		expect(setup?.captureCharFrame()).not.toContain("[N]");
 		expect(await diskMeta(snap.id)).toMatchObject({ note: "keep me" });
 	});
@@ -314,7 +346,7 @@ describe("SnapshotGallery note editing", () => {
 		expect(setup?.captureCharFrame()).toContain("f()");
 		type("x");
 		press("\x13"); // Ctrl+S
-		await gitSettle();
+		await waitFor(() => (state.statusMessage ?? "").includes("Snapshot note saved"));
 
 		expect(await diskMeta(snap.id)).toMatchObject({ note: "f(x)" });
 		expect(state.statusMessage).toContain("Snapshot note saved");
@@ -330,7 +362,7 @@ describe("SnapshotGallery note editing", () => {
 		press("\x01"); // Ctrl+A: cursor to the start
 		press("\x0b"); // Ctrl+K: delete to the end
 		press("\x13"); // Ctrl+S: save the (empty) note -> clear
-		await gitSettle();
+		await waitFor(() => (state.statusMessage ?? "").includes("Snapshot note cleared"));
 
 		expect(await diskMeta(snap.id)).toMatchObject({ note: "" });
 		expect(state.statusMessage).toContain("Snapshot note cleared");
@@ -340,7 +372,7 @@ describe("SnapshotGallery note editing", () => {
 		press(":");
 		press("q");
 		press("\r");
-		await settle();
+		await waitFor(() => !setup?.captureCharFrame().includes("[N]") && !setup?.captureCharFrame().includes("to clear"));
 		expect(setup?.captureCharFrame()).not.toContain("to clear");
 	});
 
@@ -356,18 +388,18 @@ describe("SnapshotGallery note editing", () => {
 		press(":");
 		press("q");
 		press("\r");
-		await settle();
+		await waitFor(() => !state.inputMode);
 		expect(state.inputMode).toBe(false);
 
 		// Reopen the editor (still in DETAIL), type, then close the overlay
 		// programmatically — the draft is dropped with no implicit save and
 		// inputMode is restored.
 		press("n");
-		await settle();
+		await waitFor(() => setup?.captureCharFrame().includes("[I]") ?? false);
 		type("doomed again");
 		expect(state.inputMode).toBe(true);
 		closeDesignSnapshots();
-		await settle();
+		await waitFor(() => !state.designSnapshotsOpen && !state.inputMode);
 		expect(state.inputMode).toBe(false);
 		expect(setup?.captureCharFrame()).not.toContain("doomed");
 		expect((await diskMeta(snap.id)).note).toBeUndefined();
@@ -380,12 +412,12 @@ describe("SnapshotGallery note editing", () => {
 		await openGalleryEditor();
 		type("draft");
 		press("\x13"); // Ctrl+S — succeeds first (baseline advances)
-		await gitSettle();
+		await waitFor(() => (state.statusMessage ?? "").includes("Snapshot note saved"));
 		type(" more");
 		// Corrupt the sidecar on disk while the editor is open.
 		await writeFile(join(snapDir, `${snap.id}.json`), "{corrupt", "utf8");
 		press("\x13"); // Ctrl+S — must fail loudly
-		await settle();
+		await waitFor(() => (state.statusMessage ?? "").includes("Save failed"));
 
 		expect(state.statusMessage).toContain("Save failed");
 		expect(setup?.captureCharFrame()).toContain("[I]"); // still open
@@ -395,15 +427,16 @@ describe("SnapshotGallery note editing", () => {
 		press(":");
 		press("q");
 		press("\r");
-		await settle();
+		await waitFor(() => (state.statusMessage ?? "").includes(":q"));
 		expect(setup?.captureCharFrame()).toContain("[N]");
 
 		// A failing :wq must not close either.
+		setStatusMessage(null);
 		press(":");
 		press("w");
 		press("q");
 		press("\r");
-		await settle();
+		await waitFor(() => (state.statusMessage ?? "").includes("Save failed"));
 		expect(setup?.captureCharFrame()).toContain("[N]");
 		expect(state.statusMessage).toContain("Save failed");
 
@@ -412,7 +445,7 @@ describe("SnapshotGallery note editing", () => {
 		press("q");
 		press("!");
 		press("\r");
-		await settle();
+		await waitFor(() => !setup?.captureCharFrame().includes("[N]"));
 		expect(setup?.captureCharFrame()).not.toContain("[N]");
 	});
 
@@ -424,7 +457,7 @@ describe("SnapshotGallery note editing", () => {
 		await openGalleryEditor();
 		type("abc");
 		press("\x03"); // Ctrl+C
-		await setup?.flush();
+		await waitFor(() => setup?.captureCharFrame().includes("[N]") ?? false);
 
 		expect(exits).toBe(0);
 		// The editor received the chord (insert -> normal) — the App-level
@@ -437,17 +470,16 @@ describe("SnapshotGallery note editing", () => {
 		await seedSnapshot("2412", { note: "click me", now: 9000 });
 		await mount("gallery");
 		openDesignSnapshots();
-		await settle();
+		await waitFor(() => setup?.captureCharFrame().includes("NACA 2412") ?? false);
 		press("\r"); // detail
-		await settle();
+		await waitFor(() => setup?.captureCharFrame().includes("[n] Edit note") ?? false);
 
 		const lines = setup!.captureCharFrame().split("\n");
 		const y = lines.findIndex((line) => line.includes("[n] Edit note"));
 		expect(y).toBeGreaterThan(-1);
 		const x = lines[y]!.indexOf("[n] Edit note");
 		await setup!.mockMouse.click(x + 1, y);
-		await setup!.flush();
-		await settle();
+		await waitFor(() => setup?.captureCharFrame().includes("[I]") ?? false);
 
 		expect(setup?.captureCharFrame()).toContain("[I]");
 		expect(setup?.captureCharFrame()).toContain("click me");
@@ -462,10 +494,16 @@ describe("DesignCompare note editing", () => {
 		await seedSnapshot("4412", { now: 800 }); // unmarked
 		await mount("compare");
 		openDesignCompare();
-		await settle();
+		await waitFor(() => {
+			const frame = setup?.captureCharFrame() ?? "";
+			return frame.includes("B · NACA 0012") && frame.includes("A · NACA 2412");
+		});
 
 		press("n");
-		await settle();
+		await waitFor(() => {
+			const frame = setup?.captureCharFrame() ?? "";
+			return frame.includes("[I]") && frame.includes("— B") && frame.includes("NACA 0012");
+		});
 		expect(setup?.captureCharFrame()).toContain("[I]");
 		expect(setup?.captureCharFrame()).toContain("— B");
 		expect(setup?.captureCharFrame()).toContain("NACA 0012");
@@ -475,23 +513,34 @@ describe("DesignCompare note editing", () => {
 		press(":");
 		press("q");
 		press("\r");
-		await settle();
+		await waitFor(() => {
+			const frame = setup?.captureCharFrame() ?? "";
+			return !frame.includes("[I]") && !frame.includes("[N]") && !state.inputMode;
+		});
 		expect(setup?.captureCharFrame()).not.toContain("[N]");
 
 		// Tab flips the active marker to A — n now targets A.
 		press("\t");
-		await settle();
+		await waitFor(() => setup?.captureCharFrame().includes("n edit A note") ?? false);
 		press("n");
-		await settle();
+		await waitFor(() => {
+			const frame = setup?.captureCharFrame() ?? "";
+			return frame.includes("— A") && frame.includes("NACA 2412") && frame.includes("[I]");
+		});
 		expect(setup?.captureCharFrame()).toContain("— A");
 		expect(setup?.captureCharFrame()).toContain("NACA 2412");
 		expect(setup?.captureCharFrame()).toContain("[I]");
 
+		// Esc exits insert mode so :q! executes as a command instead of literal text.
+		press("\x1b");
 		press(":");
 		press("q");
 		press("!");
 		press("\r");
-		await settle();
+		await waitFor(() => {
+			const frame = setup?.captureCharFrame() ?? "";
+			return !frame.includes("[I]") && !frame.includes("[N]");
+		});
 	});
 
 	test("a saved note reloads Compare immediately without changing order or indices", async () => {
@@ -500,17 +549,23 @@ describe("DesignCompare note editing", () => {
 		await seedSnapshot("2412", { note: "a old", now: 900 }); // -> A
 		await mount("compare");
 		openDesignCompare();
-		await settle();
+		await waitFor(() => {
+			const frame = setup?.captureCharFrame() ?? "";
+			return frame.includes("B · NACA 0012") && frame.includes("A · NACA 2412");
+		});
 
 		press("n"); // B (active default)
-		await settle();
+		await waitFor(() => setup?.captureCharFrame().includes("[I]") ?? false);
 		type("b note");
 		press("\x1b");
 		press(":");
 		press("w");
 		press("q");
 		press("\r");
-		await gitSettle();
+		await waitFor(() => {
+			const frame = setup?.captureCharFrame() ?? "";
+			return !frame.includes("[I]") && !frame.includes("[N]") && frame.includes("b note");
+		});
 
 		const frame = setup!.captureCharFrame();
 		// Headers show the fresh note, one-line, in the same A-then-B order.
@@ -533,9 +588,12 @@ describe("DesignCompare note editing", () => {
 		await seedSnapshot("2412", { now: 900 });
 		await mount("compare");
 		openDesignCompare();
-		await settle();
+		await waitFor(() => {
+			const frame = setup?.captureCharFrame() ?? "";
+			return frame.includes("B · NACA 0012") && frame.includes("A · NACA 2412");
+		});
 		press("n");
-		await settle();
+		await waitFor(() => setup?.captureCharFrame().includes("[I]") ?? false);
 
 		// h/l/tab/s/Enter all belong to the editor (typing/newline), never to
 		// Compare's marker moves / swap / restore.
@@ -544,7 +602,7 @@ describe("DesignCompare note editing", () => {
 		press("\t");
 		press("s");
 		press("\r");
-		await settle();
+		await setup?.flush();
 
 		expect(setup?.captureCharFrame()).toContain("[I]"); // still editing
 		// Markers never moved: B still targets the newest snapshot.
@@ -553,7 +611,10 @@ describe("DesignCompare note editing", () => {
 		press("q");
 		press("!");
 		press("\r");
-		await settle();
+		await waitFor(() => {
+			const frame = setup?.captureCharFrame() ?? "";
+			return !frame.includes("[I]") && !frame.includes("[N]");
+		});
 		const frame = setup!.captureCharFrame();
 		expect(frame).toContain("A · NACA 2412");
 		expect(frame).toContain("B · NACA 0012");
@@ -571,14 +632,17 @@ describe("DesignCompare selection persistence", () => {
 	/** Open the note editor on the ACTIVE marker and save `note` via :wq. */
 	async function saveNoteOnActive(note: string): Promise<void> {
 		press("n");
-		await settle();
+		await waitFor(() => setup?.captureCharFrame().includes("[I]") ?? false);
 		type(note);
 		press("\x1b");
 		press(":");
 		press("w");
 		press("q");
 		press("\r");
-		await gitSettle();
+		await waitFor(() => {
+			const frame = setup?.captureCharFrame() ?? "";
+			return !frame.includes("[I]") && !frame.includes("[N]") && frame.includes(note);
+		});
 	}
 
 	test("moved A/B survive a note save on A — no selection reset on reload", async () => {
@@ -586,14 +650,17 @@ describe("DesignCompare selection persistence", () => {
 		await seedTimeline();
 		await mount("compare");
 		openDesignCompare();
-		await settle();
+		await waitFor(() => {
+			const frame = setup?.captureCharFrame() ?? "";
+			return frame.includes("B · NACA 0012") && frame.includes("A · NACA 2412");
+		});
 
 		// B (active) 0012 → 2412 → 4412; A stays on 2412.
 		press("h");
 		press("h");
-		await settle();
+		await waitFor(() => setup?.captureCharFrame().includes("B · NACA 4412") ?? false);
 		press("\t"); // active → A
-		await settle();
+		await waitFor(() => setup?.captureCharFrame().includes("n edit A note") ?? false);
 		expect(setup?.captureCharFrame()).toContain("B · NACA 4412");
 		expect(setup?.captureCharFrame()).toContain("A · NACA 2412");
 
@@ -609,11 +676,14 @@ describe("DesignCompare selection persistence", () => {
 		await seedTimeline();
 		await mount("compare");
 		openDesignCompare();
-		await settle();
+		await waitFor(() => {
+			const frame = setup?.captureCharFrame() ?? "";
+			return frame.includes("B · NACA 0012") && frame.includes("A · NACA 2412");
+		});
 
 		press("h");
 		press("h");
-		await settle(); // B → 4412
+		await waitFor(() => setup?.captureCharFrame().includes("B · NACA 4412") ?? false);
 		await saveNoteOnActive("b note");
 		const frame = setup!.captureCharFrame();
 		expect(frame).toContain("B · NACA 4412");
@@ -629,7 +699,10 @@ describe("DesignCompare selection persistence", () => {
 
 		// "c" from the gallery: B = the seeded snapshot, A = its parent.
 		openDesignCompare(seed.id);
-		await settle();
+		await waitFor(() => {
+			const frame = setup?.captureCharFrame() ?? "";
+			return frame.includes("B · NACA 2412") && frame.includes("A · NACA 0012");
+		});
 		expect(setup?.captureCharFrame()).toContain("B · NACA 2412");
 		expect(setup?.captureCharFrame()).toContain("A · NACA 0012");
 
@@ -648,15 +721,22 @@ describe("DesignCompare selection persistence", () => {
 		await seedSnapshot("4412", { now: 800 });
 		await mount("compare");
 		openDesignCompare();
-		await settle();
+		await waitFor(() => {
+			const frame = setup?.captureCharFrame() ?? "";
+			return frame.includes("B · NACA 0012") && frame.includes("A · NACA 2412");
+		});
 		expect(setup?.captureCharFrame()).toContain("B · NACA 0012");
 		expect(setup?.captureCharFrame()).toContain("A · NACA 2412");
 
 		// Delete B from the store; a note save on A triggers the re-list.
 		expect(await deleteSnapshot(bSnap.id)).toBe(true);
 		press("\t"); // active → A
-		await settle();
+		await waitFor(() => setup?.captureCharFrame().includes("n edit A note") ?? false);
 		await saveNoteOnActive("x");
+		await waitFor(() => {
+			const frame = setup?.captureCharFrame() ?? "";
+			return frame.includes("B · NACA 2412") && frame.includes("A · NACA 4412");
+		});
 
 		const frame = setup!.captureCharFrame();
 		// B fell back to the NEW newest (2412); A cannot stay on B, so it takes
@@ -669,19 +749,25 @@ describe("DesignCompare selection persistence", () => {
 		await seedTimeline();
 		await mount("compare");
 		openDesignCompare();
-		await settle();
+		await waitFor(() => {
+			const frame = setup?.captureCharFrame() ?? "";
+			return frame.includes("B · NACA 0012") && frame.includes("A · NACA 2412");
+		});
 
 		// Move the markers away from the defaults.
 		press("h");
 		press("h");
-		await settle(); // B → 4412
+		await waitFor(() => setup?.captureCharFrame().includes("B · NACA 4412") ?? false);
 		press("\t");
-		await settle();
+		await waitFor(() => setup?.captureCharFrame().includes("n edit A note") ?? false);
 
 		closeDesignCompare();
-		await settle();
+		await waitFor(() => !state.designCompareOpen);
 		openDesignCompare(); // genuine closed→open transition, no seed
-		await settle();
+		await waitFor(() => {
+			const frame = setup?.captureCharFrame() ?? "";
+			return frame.includes("B · NACA 0012") && frame.includes("A · NACA 2412");
+		});
 
 		const frame = setup!.captureCharFrame();
 		expect(frame).toContain("B · NACA 0012");

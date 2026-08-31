@@ -323,17 +323,19 @@ Expected: zero failures and the existing environment-dependent skip only.
 Run:
 
 ```bash
-timeout 900s docker run --rm --init \
+timeout 900s docker run --rm --init --tmpfs /app/coverage \
   -v "$PWD:/app:ro" -w /app oven/bun:1.3.14 bash -lc '
     set -e
     apt-get update -qq
     apt-get install -y -qq --no-install-recommends git ca-certificates python3
     export PYTHONPYCACHEPREFIX=/tmp/aerotui-pycache
-    bun test --isolate --reporter=dots --coverage-reporter=lcov --coverage-dir=/tmp/aerotui-coverage
+    bun test --isolate --reporter=dots --coverage-reporter=lcov
   '
 ```
 
-Expected: zero failures without XFOIL, SWIG, OpenVSP, or `ps` installed.
+The tmpfs keeps Bun's configured `coverage/` output writable while the source
+bind mount stays read-only. Expected: zero failures without XFOIL, SWIG,
+OpenVSP, or `ps` installed.
 
 **Step 5: Run static and compiled gates**
 
