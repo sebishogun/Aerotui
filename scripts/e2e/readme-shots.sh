@@ -705,8 +705,12 @@ capture_cfd() {
 }
 
 # Selective mode: exactly the VSP + CFD helpers — no Airfoils, Design, polar,
-# or native XFOIL steps.
+# or native XFOIL steps. The first-run session restores NACA 2412
+# (src/tui/session.ts FIRST_RUN_SESSION → App.tsx), so the durable rendered
+# marker gates that restore BEFORE any VSP work — no keys, search, or analysis
+# are sent on this path.
 scenario_3d() {
+	wait_for_text "NACA 2412" 45 || { echo "default airfoil did not restore" >&2; return 1; }
 	capture_vsp || return 1
 	capture_cfd || return 1
 }

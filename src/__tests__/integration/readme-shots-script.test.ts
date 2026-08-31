@@ -470,11 +470,20 @@ describe("README screenshot harness contract", () => {
 	test("selective scenario drives only the VSP and CFD views", () => {
 		const scn = bodyOf("scenario_3d", scriptSource());
 		expect(scn).not.toBe("");
-		// The selective path is exactly the two extracted helpers, in order —
-		// no direct input, wait, or shoot calls of its own.
-		expect(scn.indexOf("capture_vsp")).toBeGreaterThanOrEqual(0);
+		// The selective path first gates the documented first-run session
+		// restore (src/tui/session.ts FIRST_RUN_SESSION → App.tsx restores
+		// NACA 2412) on the durable rendered marker, BEFORE any VSP work.
+		const waitIdx = scn.indexOf('wait_for_text "NACA 2412"');
+		expect(waitIdx).toBeGreaterThanOrEqual(0);
+		expect(waitIdx).toBeLessThan(scn.indexOf("capture_vsp"));
+		// The readiness gate is bounded and fails the run with a named error.
+		expect(scn).toMatch(
+			/wait_for_text "NACA 2412" \d+ \|\| \{ echo "default airfoil did not restore" >&2; return 1; \}/,
+		);
+		// Then exactly the two extracted helpers, in order — no keys, search,
+		// analysis, or shots of its own.
 		expect(scn.indexOf("capture_vsp")).toBeLessThan(scn.indexOf("capture_cfd"));
-		expect(scn).not.toMatch(/send |shoot |wait_for/);
+		expect(scn).not.toMatch(/send |shoot /);
 		// No Airfoils, Design, polar, native XFOIL, or other screenshot
 		// basename — the full scenario's steps stay out of the selective path.
 		for (const forbidden of [
@@ -484,6 +493,7 @@ describe("README screenshot harness contract", () => {
 			"design-gdes-preview",
 			"analysis-polar-panels",
 			"analysis-vplo-overlay",
+			"Search airfoils...",
 			"naca 2412",
 			'send "3"',
 			'send "p"',
@@ -588,9 +598,11 @@ describe("README screenshot harness contract", () => {
 		// Only isolated capture state — no desktop or repo commands.
 		expect(ds).not.toMatch(/hyprctl|grim|mkdir|mktemp/);
 		// The failure path calls it exactly once, before returning; cleanup (the
-		// EXIT trap) runs after, so the dump survives.
+		// EXIT trap) runs after, so the dump survives. Anchored on the exact
+		// dispatch name so the substring inside `run_scenario` can never satisfy
+		// it.
 		const rc = bodyOf("run_capture", script);
-		expect(rc).toMatch(/scenario \|\| \{ dump_screen; return 1; \}/);
+		expect(rc).toMatch(/(?<![A-Za-z0-9_])run_scenario \|\| \{ dump_screen; return 1; \}/);
 		expect(script.match(/dump_screen/g)?.length).toBe(2);
 	});
 
