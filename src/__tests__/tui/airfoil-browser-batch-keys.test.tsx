@@ -40,11 +40,16 @@ const {
 	toggleBatchMode,
 } = store;
 
+type BatchRunnerMode = "injected" | "production-default";
+
 let batchRuns = 0;
 
 function countingBatchRunner(airfoils: Airfoil[]): void {
 	batchRuns++;
-	setStatusMessage(`Batch complete: ${airfoils.length} polars generated`);
+	const addedToComparison = Math.max(0, airfoils.length - 1);
+	setStatusMessage(
+		`Batch complete: ${airfoils.length} polars generated, ${addedToComparison} added to comparison`,
+	);
 }
 
 let setup: TestRendererSetup | undefined;
@@ -52,9 +57,14 @@ let setup: TestRendererSetup | undefined;
 afterEach(() => {
 	setup?.renderer.destroy?.();
 	setup = undefined;
-	setStatusMessage(null);
-	selectAirfoil(null);
+	store.setStatusMessage(null);
+	store.selectAirfoil(null);
+	store.setCurrentPolar(null);
+	store.clearComparisonPolars();
+	store.resetAnalysisSettings();
+	store.setActiveTab("airfoils");
 	if (batchState.batchMode) toggleBatchMode();
+	store.clearBatchSelection();
 	batchRuns = 0;
 });
 
@@ -67,6 +77,7 @@ function RoutingHarness(props: {
 	onPolar: () => void;
 	onCommandMode: () => void;
 	onNativePolar: () => void;
+	runnerMode: BatchRunnerMode;
 }) {
 	useKeyboard((key) => {
 		if (
@@ -93,10 +104,15 @@ function RoutingHarness(props: {
 			}
 		}
 	});
-	return <AirfoilBrowser runBatchPolar={countingBatchRunner} />;
+	return props.runnerMode === "injected"
+		? <AirfoilBrowser runBatchPolar={countingBatchRunner} />
+		: <AirfoilBrowser />;
 }
 
-async function renderInBatchMode(batchMode: boolean): Promise<void> {
+async function renderInBatchMode(
+	batchMode: boolean,
+	runnerMode: BatchRunnerMode = "injected",
+): Promise<void> {
 	await resetAirfoilDatabase();
 	// Batch runs from the Airfoils tab; a completed batch (or any prior test)
 	// may have left activeTab elsewhere, so pin it for tab isolation.
@@ -109,6 +125,7 @@ async function renderInBatchMode(batchMode: boolean): Promise<void> {
 			onPolar={onPolar}
 			onCommandMode={onCommandMode}
 			onNativePolar={onNativePolar}
+			runnerMode={runnerMode}
 		/>
 	), { ...TUI_RENDER_OPTIONS, width: 120, height: 40 });
 	await setup.flush();
@@ -142,9 +159,10 @@ function pressParsedKey(name: string, shift: boolean): void {
 }
 
 /** Batch mode on, exactly ONE airfoil selected. */
-async function renderWithOneBatchSelection(): Promise<void> {
-	await renderInBatchMode(true);
-	store.setAnalysisSetting("engine", "xfoil");
+async function renderWithOneBatchSelection(
+	runnerMode: BatchRunnerMode = "injected",
+): Promise<void> {
+	await renderInBatchMode(true, runnerMode);
 	press(" "); // toggle-select the highlighted first item
 	await setup?.flush();
 	expect(getBatchSelectionCount()).toBe(1);
@@ -295,4 +313,32 @@ test("batch mode: plain p never runs the batch (shift required)", async () => {
 	expect(polar).toBe(0);
 	expect(getBatchSelectionCount()).toBe(1); // selection untouched
 	expect(state.loading).toBe(false);
+});
+
+test("batch mode: default wiring (no injected runner) invokes real store runBatchPolarAnalysis with analytical engine", async () => {
+	let polar = 0;
+	let nativePolar = 0;
+	onPolar = () => polar++;
+	onNativePolar = () => nativePolar++;
+
+	store.setAnalysisSetting("engine", "analytical");
+	await renderWithOneBatchSelection("production-default");
+
+	press("P"); // standard parse → { name: "p", shift: true }
+	await waitFor(() => (state.statusMessage ?? "").includes("Batch complete: 1 polars generated"));
+
+	// Real store batch run over one selection:
+	// - Injected counting runner was not used (batchRuns === 0)
+	// - Real store analytical polar generated and stored in currentPolar
+	// - App-side polar handlers never fired (polar === 0, nativePolar === 0)
+	// - State transitioned to analysis tab and exited batch mode
+	expect(batchRuns).toBe(0);
+	expect(polar).toBe(0);
+	expect(nativePolar).toBe(0);
+	expect(state.currentPolar).not.toBeNull();
+	expect(state.currentPolar?.source).toBe("analytical");
+	expect(state.currentPolar?.airfoil.id).toBeDefined();
+	expect(state.activeTab).toBe("analysis");
+	expect(state.loading).toBe(false);
+	expect(batchState.batchMode).toBe(false);
 });
