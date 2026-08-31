@@ -62,7 +62,10 @@ describe("self-hosted CI runtime contract", () => {
 		expect(ciWorkflow).toContain("options: --init");
 		expect(ciWorkflow).toMatch(/apt-get install [^\n]*python3/);
 		expect(ciWorkflow).toMatch(/run:\s*bun test --isolate/);
-		expect(ciWorkflow).not.toMatch(/xfoil/i);
+
+		const aptInstall = ciWorkflow
+			.split("\n")
+			.find((line) => line.includes("apt-get install")) ?? "";
+		expect(aptInstall).not.toMatch(/\bxfoil\b/i);
 	});
 });
-

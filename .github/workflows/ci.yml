@@ -2,11 +2,11 @@ name: CI (self-hosted · docker)
 
 # Runs the full gate on the SELF-HOSTED runner, but inside a clean `oven/bun`
 # container with `--init` process reaping — so it's isolated and reproducible
-# (the host needs nothing but Docker + bun), and free (GitHub only bills
-# GitHub-hosted minutes). One sequential job shares a single `bun install` across
-# typecheck / lint / test / build; the bun package cache lives in a named Docker
-# volume, so only the first run is a cold install. Modeled on the Locality
-# `ci-local.yml` pattern.
+# (the host needs only the Actions runner and Docker; Bun runs inside the
+# container), and free (GitHub only bills GitHub-hosted minutes). One sequential
+# job shares a single `bun install` across typecheck / lint / test / build; the
+# bun package cache lives in a named Docker volume, so only the first run is a
+# cold install. Modeled on the Locality `ci-local.yml` pattern.
 
 on:
   push:
@@ -60,4 +60,3 @@ jobs:
 
       - name: Verify binary
         run: test -f aerotui && ./aerotui --version
-
