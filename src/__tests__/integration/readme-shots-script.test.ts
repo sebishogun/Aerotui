@@ -315,8 +315,9 @@ describe("README screenshot harness contract", () => {
 		expect(boot).not.toContain("TMPDIR=${CAPTURE_ROOT}/tmp");
 	});
 
-	test("capture kitty window is forced fully opaque, independent of user config", () => {
-		const boot = bodyOf("boot_app", scriptSource());
+	test("capture window is forced fully opaque in kitty and Hyprland", () => {
+		const script = scriptSource();
+		const boot = bodyOf("boot_app", script);
 		expect(boot).not.toBe("");
 		// The kitty invocation is the single dsp_exec line of boot_app — the
 		// comment block above it must never satisfy the override requirement.
@@ -327,6 +328,13 @@ describe("README screenshot harness contract", () => {
 		// capture-owned kitty is pinned opaque with an explicit CLI override
 		// on the invocation itself (comments alone don't count).
 		expect(kittyLine).toContain("-o background_opacity=1.0");
+
+		// Omarchy applies compositor opacity after kitty renders. Hyprland applies
+		// invocation-scoped exec rules after ordinary rules, so override active,
+		// inactive, and fullscreen alpha on this capture-owned process only.
+		expect(kittyLine).toMatch(
+			/\[[^\]]*opacity 1 override 1 override 1 override[^\]]*\] kitty /,
+		);
 	});
 
 	test("capture root template + temp subdir keep XFOIL LOAD paths inside the command budget", () => {
