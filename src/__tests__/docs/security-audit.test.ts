@@ -211,6 +211,15 @@ describe("security audit validator unit tests", () => {
 });
 
 describe("dependency remediation contract", () => {
+	const prodSourcePaths = parseInventory(read("docs/security/audit-2026-09-inventory.tsv"))
+		.map((r) => r.path)
+		.filter(
+			(p) =>
+				p.startsWith("src/") &&
+				!p.startsWith("src/__tests__/") &&
+				(p.endsWith(".ts") || p.endsWith(".tsx")),
+		);
+
 	test("toolchain and package manager pins are exact Bun 1.3.14", () => {
 		const pkg = JSON.parse(read("package.json"));
 		const toolVersions = read(".tool-versions").trim();
@@ -277,28 +286,35 @@ describe("dependency remediation contract", () => {
 	});
 
 	test("MCP server uses only stdio transport and imports no HTTP/body-parser/express modules", () => {
+		expect(prodSourcePaths.length).toBeGreaterThan(0);
 		const serverTs = read("src/mcp/server.ts");
 		expect(serverTs.includes("StdioServerTransport")).toBe(true);
-		expect(serverTs.includes("StreamableHTTPServerTransport")).toBe(false);
-		expect(serverTs.includes("SSEServerTransport")).toBe(false);
-		expect(/from\s+["']express["']/.test(serverTs)).toBe(false);
-		expect(/from\s+["']body-parser["']/.test(serverTs)).toBe(false);
+
+		for (const prodPath of prodSourcePaths) {
+			const content = read(prodPath);
+			expect(
+				content.includes("StreamableHTTPServerTransport"),
+				`StreamableHTTPServerTransport found in ${prodPath}`,
+			).toBe(false);
+			expect(
+				content.includes("SSEServerTransport"),
+				`SSEServerTransport found in ${prodPath}`,
+			).toBe(false);
+			expect(
+				/from\s+["']express["']/.test(content),
+				`Direct express import found in ${prodPath}`,
+			).toBe(false);
+			expect(
+				/from\s+["']body-parser["']/.test(content),
+				`Direct body-parser import found in ${prodPath}`,
+			).toBe(false);
+		}
 	});
 
 	test("no tracked production TypeScript/TSX source directly imports @babel/core", () => {
-		const inventory = parseInventory(read("docs/security/audit-2026-09-inventory.tsv"));
-		const prodPaths = inventory
-			.map((r) => r.path)
-			.filter(
-				(p) =>
-					p.startsWith("src/") &&
-					!p.startsWith("src/__tests__/") &&
-					(p.endsWith(".ts") || p.endsWith(".tsx")),
-			);
+		expect(prodSourcePaths.length).toBeGreaterThan(0);
 
-		expect(prodPaths.length).toBeGreaterThan(0);
-
-		for (const prodPath of prodPaths) {
+		for (const prodPath of prodSourcePaths) {
 			const content = read(prodPath);
 			expect(content.includes("@babel/core"), `Direct @babel/core found in ${prodPath}`).toBe(false);
 		}
