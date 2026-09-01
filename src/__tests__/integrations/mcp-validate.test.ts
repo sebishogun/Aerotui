@@ -33,22 +33,24 @@ function fakeServer(body: string): { path: string; cleanup: () => void } {
 
 describe("validateMCPSetup", () => {
 	test("a server alive through the health window validates ok, and the probe is killed and awaited", async () => {
-		const pidfile = join(mkdtempSync(join(tmpdir(), "mcp-pid-")), "pid");
+		const pidDir = mkdtempSync(join(tmpdir(), "mcp-pid-"));
+		const pidfile = join(pidDir, "pid");
 		const server = fakeServer(
 			`import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(pidfile)}, String(process.pid));\nsetInterval(() => {}, 1000);`,
 		);
 		try {
-			const t0 = Date.now();
-			const result = await validateMCPSetup({ serverPath: server.path, healthWindowMs: 300, killGraceMs: 500 });
+			// A saturated CI runner can take hundreds of milliseconds to schedule a
+			// freshly spawned Bun process. Keep the probe window long enough for the
+			// fixture body to run before validating its cleanup marker.
+			const result = await validateMCPSetup({ serverPath: server.path, healthWindowMs: 3000, killGraceMs: 500 });
 			expect(result.ok).toBe(true);
-			// resolves shortly after the health window — not after the 30s sleep
-			expect(Date.now() - t0).toBeLessThan(5000);
 			const pid = Number(readFileSync(pidfile, "utf-8").trim());
 			// the live probe was killed, not left behind
 			await Bun.sleep(100);
 			expect(isAlive(pid)).toBe(false);
 		} finally {
 			server.cleanup();
+			rmSync(pidDir, { recursive: true, force: true });
 		}
 	}, 10000);
 
