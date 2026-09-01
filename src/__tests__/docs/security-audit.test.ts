@@ -100,8 +100,12 @@ export function parseGateStatus(auditMarkdown: string): string {
 
 export function validateAuditGate(auditContent: string, inventory: string | InventoryRow[]): void {
 	const status = parseGateStatus(auditContent);
+	const normalized = status.toLowerCase();
+	if (normalized !== "in progress" && normalized !== "complete") {
+		throw new Error(`Invalid gate status "${status}": must be "in progress" or "complete"`);
+	}
 	const rows = typeof inventory === "string" ? parseInventory(inventory) : inventory;
-	if (status.toLowerCase() === "complete") {
+	if (normalized === "complete") {
 		const pending = rows.filter((r) => r.status === "pending");
 		if (pending.length > 0) {
 			throw new Error(`Gate marked complete but inventory contains ${pending.length} pending items`);
@@ -159,6 +163,14 @@ describe("security audit validator unit tests", () => {
 		const invalidAudit = "# AeroTUI Security Audit Ledger\n\nNo gate status marker\n";
 		const tsvClean = "path\tbatch\tstatus\nsrc/index.ts\t1\treviewed-clean\n";
 		expect(() => validateAuditGate(invalidAudit, tsvClean)).toThrow(/Could not find '\*\*Gate status:\*\*'/);
+	});
+
+	test("gate validation throws on unknown gate status", () => {
+		const typoAudit = "# AeroTUI Security Audit Ledger\n\n- **Gate status:** complete.\n";
+		const doneAudit = "# AeroTUI Security Audit Ledger\n\n- **Gate status:** done\n";
+		const tsvClean = "path\tbatch\tstatus\nsrc/index.ts\t1\treviewed-clean\n";
+		expect(() => validateAuditGate(typoAudit, tsvClean)).toThrow(/Invalid gate status/);
+		expect(() => validateAuditGate(doneAudit, tsvClean)).toThrow(/Invalid gate status/);
 	});
 
 	test("parseInventory rejects invalid header", () => {
