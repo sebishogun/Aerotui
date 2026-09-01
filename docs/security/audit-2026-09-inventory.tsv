@@ -6,10 +6,10 @@ path	batch	status
 .github/workflows/release.yml	1	pending
 .github/workflows/update-release-badge.yml	1	pending
 .gitignore	2	reviewed-clean
-.tool-versions	2	reviewed-clean
+.tool-versions	2	fixed
 aerotui.json	2	pending
 biome.json	2	pending
-bun.lock	2	pending
+bun.lock	2	fixed
 bunfig.toml	2	reviewed-clean
 docker/Dockerfile	2	pending
 docker/compose.yml	2	pending
@@ -21,7 +21,7 @@ examples/python/research_example.py	8	pending
 examples/r/research_example.R	8	pending
 examples/rust/research_example.rs	8	pending
 examples/typescript/research_example.ts	8	pending
-package.json	2	pending
+package.json	2	fixed
 scripts/benchmark_bridge.ts	3	pending
 scripts/benchmark_neuralfoil.py	3	pending
 scripts/build-binary.sh	8	pending
