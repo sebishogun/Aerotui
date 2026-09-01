@@ -12,15 +12,17 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   update-badge:
     runs-on: [self-hosted, linux]
+    permissions:
+      contents: write
     # Same container as ci.yml — a host-based checkout fails with EACCES on the
     # root-owned .git files the docker CI job leaves in the shared workspace.
     container:
-      image: oven/bun:1.3.5
+      image: oven/bun:1.3.14
     defaults:
       run:
         shell: bash
@@ -35,10 +37,12 @@ jobs:
           git config --global --add safe.directory '*'
 
       - name: Checkout main
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
           ref: main
+          # Trusted tag/manual job pushes updated badge SVG to main
+          persist-credentials: true
 
       - name: Resolve release tag
         id: tag

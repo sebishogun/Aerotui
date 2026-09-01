@@ -26,17 +26,18 @@ on:
         type: string
 
 permissions:
-  contents: write
-  actions: write
+  contents: read
 
 jobs:
   create-tag:
     name: Create next tag
     runs-on: [self-hosted, linux]
+    permissions:
+      contents: write
     # Same container as ci.yml — a host-based checkout fails with EACCES on the
     # root-owned .git files the docker CI job leaves in the shared workspace.
     container:
-      image: oven/bun:1.3.5
+      image: oven/bun:1.3.14
     defaults:
       run:
         shell: bash
@@ -53,10 +54,12 @@ jobs:
           git config --global --add safe.directory '*'
 
       - name: Checkout main
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
           ref: main
+          # Trusted manual job pushes version bump commit to main and creates tag
+          persist-credentials: true
 
       - name: Configure git author
         run: |
@@ -147,10 +150,13 @@ jobs:
   dispatch-release:
     name: Dispatch release workflow
     runs-on: [self-hosted, linux]
+    permissions:
+      actions: write
+      contents: read
     needs: create-tag
     steps:
       - name: Trigger Release workflow
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         env:
           RELEASE_TAG: ${{ needs.create-tag.outputs.tag }}
           RELEASE_NAME: ${{ inputs.release_name }}
