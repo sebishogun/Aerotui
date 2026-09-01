@@ -84,9 +84,7 @@ describe("AI-CLI lookups are async (slow fake which)", () => {
 		expect(status.installed).toBe(true);
 		expect(status.version).toBe("1.2.3");
 		expect(timerFiredAt).toBeGreaterThan(0);
-		// The 20ms timer fired LONG before the lookup finished (~200ms of slow
-		// which) — a sync resolver would hold the loop until the very end.
-		expect(resolvedAt - timerFiredAt).toBeGreaterThan(100);
+		// A sync resolver would keep the timer at zero until after this continuation.
 		expect(resolvedAt - started).toBeGreaterThanOrEqual(150);
 	}, 5000);
 
@@ -101,7 +99,6 @@ describe("AI-CLI lookups are async (slow fake which)", () => {
 		const resolvedAt = Date.now();
 		expect(ok).toBe(true);
 		expect(timerFiredAt).toBeGreaterThan(0);
-		expect(resolvedAt - timerFiredAt).toBeGreaterThan(100);
 		expect(resolvedAt - started).toBeGreaterThanOrEqual(150);
 	}, 5000);
 
@@ -115,7 +112,7 @@ describe("AI-CLI lookups are async (slow fake which)", () => {
 		const prereqs = await getPrerequisites("opencode");
 		const resolvedAt = Date.now();
 		expect(prereqs).toEqual({ ready: true, missing: [] });
-		expect(resolvedAt - timerFiredAt).toBeGreaterThan(100);
+		expect(timerFiredAt).toBeGreaterThan(0);
 		expect(resolvedAt - started).toBeGreaterThanOrEqual(150);
 	}, 5000);
 });

@@ -167,7 +167,7 @@ exit 0
 		const { terminals } = await pending;
 		expect(terminals).toHaveLength(1);
 		// Either the timeout or the abort wins — but never both.
-		expect(terminals[0]).toMatch(/^(error:Command timed out|error:This operation was aborted)/);
+		expect(terminals[0]).toMatch(/^error:(?:Command timed out|(?:This|The) operation was aborted\.?)$/i);
 	}, 5000);
 
 	test("a spawn error emits exactly one terminal callback (no close echo)", async () => {
