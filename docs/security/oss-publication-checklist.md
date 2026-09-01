@@ -39,3 +39,17 @@ Gate 2 is currently **INACTIVE**. All items below are deferred until the reposit
 - [ ] Execute `git diff --check` and verify zero whitespace/formatting defects.
 - [ ] Verify all rows in `docs/security/audit-2026-09-inventory.tsv` have reached terminal non-pending status.
 - [ ] Obtain final explicit sign-off from repository owner to change repository visibility to public.
+
+---
+
+## Gate 1 Workflow Hardening Status (Private Repository Baseline)
+
+The following baseline workflow hardening controls were implemented in Gate 1 (`fix/audit-remediation`):
+- **Immutable Action Pins:** All external GitHub Actions (`actions/checkout`, `actions/github-script`, `softprops/action-gh-release`) pinned to full 40-character commit SHAs with version comments.
+- **Least Privilege Permissions:** Default top-level `permissions: contents: read` enforced across all workflows; write permissions scoped to specific trusted jobs only.
+- **Checkout Credential Policy:** Read-only checkouts explicitly set `persist-credentials: false`. Persisted credentials (`persist-credentials: true`) restricted to trusted push steps (`release-full.yml`, `update-release-badge.yml`).
+- **No `pull_request_target`:** Verified no `pull_request_target` triggers exist across workflows.
+- **Toolchain Alignment:** All workflow container images aligned to `oven/bun:1.3.14`.
+- **CI Dependency Audit:** Added bounded `timeout 180s bun audit` step in CI workflow.
+
+*Note:* These controls harden private workflow execution but do not authorize open-source publication. All Gate 2 items (including runner migration from self-hosted to GitHub-hosted and ephemeral cache isolation) must be revalidated after explicit owner authorization.
