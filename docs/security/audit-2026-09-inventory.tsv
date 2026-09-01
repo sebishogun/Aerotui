@@ -15,7 +15,10 @@ docker/Dockerfile	2	pending
 docker/compose.yml	2	pending
 examples/c/research_example.c	8	pending
 examples/cpp/research_example.cpp	8	pending
+examples/go/research_example.go	8	pending
+examples/java/ResearchExample.java	8	pending
 examples/python/research_example.py	8	pending
+examples/r/research_example.R	8	pending
 examples/rust/research_example.rs	8	pending
 examples/typescript/research_example.ts	8	pending
 package.json	2	pending
@@ -168,6 +171,13 @@ src/__tests__/data/sqlite-repository.test.ts	8	pending
 src/__tests__/data/uiuc-import.test.ts	5	pending
 src/__tests__/docs/current-state-docs.test.ts	8	pending
 src/__tests__/docs/security-audit.test.ts	8	pending
+src/__tests__/fixtures/vsp/fake-python.sh	3	pending
+src/__tests__/fixtures/xfoil/eof-xfoil.sh	3	pending
+src/__tests__/fixtures/xfoil/fake-xfoil.sh	3	pending
+src/__tests__/fixtures/xfoil/slow-alfa-xfoil.sh	3	pending
+src/__tests__/fixtures/xfoil/slow-banner-xfoil.sh	3	pending
+src/__tests__/fixtures/xfoil/trailing-stats-xfoil.sh	3	pending
+src/__tests__/fixtures/xfoil/visc-toggle-xfoil.sh	3	pending
 src/__tests__/golden/chat-workspace.golden.test.tsx	7	pending
 src/__tests__/golden/results-tabs-narrow.test.tsx	8	pending
 src/__tests__/integration/cli-build-safety.test.ts	5	pending

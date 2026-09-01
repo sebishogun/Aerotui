@@ -13,11 +13,26 @@ const requiredDocs = [
 	"docs/security/oss-publication-checklist.md",
 ];
 
-function inAuditScope(path: string): boolean {
-	if (/^src\/.*\.(ts|tsx)$/.test(path)) return true;
+export interface InventoryRow {
+	path: string;
+	batch: number;
+	status: string;
+}
+
+export const VALID_STATUSES = new Set([
+	"pending",
+	"reviewed-clean",
+	"fixed",
+	"disproved",
+	"unreachable",
+	"accepted",
+]);
+
+export function inAuditScope(path: string): boolean {
+	if (/^src\/.*\.(ts|tsx|py|sh)$/.test(path)) return true;
 	if (/^tests\/.*\.(ts|tsx|py|sh)$/.test(path)) return true;
 	if (/^scripts\/.*\.(ts|py|sh)$/.test(path)) return true;
-	if (/^examples\/.*\.(c|cc|cpp|h|hpp|rs|py|ts)$/.test(path)) return true;
+	if (/^examples\/.*\.(c|cc|cpp|h|hpp|rs|go|java|r|R|py|ts)$/.test(path)) return true;
 	if (/^\.github\/workflows\/.*\.ya?ml$/.test(path)) return true;
 	if (/^docker\//.test(path)) return true;
 	return [
@@ -31,6 +46,67 @@ function inAuditScope(path: string): boolean {
 		".gitignore",
 		".gitattributes",
 	].includes(path);
+}
+
+export function parseInventory(tsvContent: string): InventoryRow[] {
+	const lines = tsvContent.trim().split(/\r?\n/);
+	if (lines.length === 0 || lines[0] !== "path\tbatch\tstatus") {
+		throw new Error(`Invalid inventory header: expected "path\\tbatch\\tstatus", got "${lines[0]}"`);
+	}
+
+	const rows: InventoryRow[] = [];
+	const seenPaths = new Set<string>();
+	let prevPath = "";
+
+	for (let i = 1; i < lines.length; i++) {
+		const line = lines[i];
+		if (!line) continue;
+		const cols = line.split("\t");
+		if (cols.length !== 3) {
+			throw new Error(`Row ${i + 1} does not have exactly 3 columns: "${line}"`);
+		}
+		const [filePath, batchStr, status] = cols;
+		if (!filePath || filePath.trim() === "") {
+			throw new Error(`Row ${i + 1} has an empty path: "${line}"`);
+		}
+		if (seenPaths.has(filePath)) {
+			throw new Error(`Duplicate path "${filePath}" at row ${i + 1}`);
+		}
+		if (prevPath !== "" && filePath < prevPath) {
+			throw new Error(`Inventory paths not sorted: "${filePath}" appears after "${prevPath}" at row ${i + 1}`);
+		}
+		if (!/^[1-8]$/.test(batchStr)) {
+			throw new Error(`Row ${i + 1} has invalid batch "${batchStr}": must be integer 1..8`);
+		}
+		if (!VALID_STATUSES.has(status)) {
+			throw new Error(`Row ${i + 1} has invalid status "${status}"`);
+		}
+
+		seenPaths.add(filePath);
+		prevPath = filePath;
+		rows.push({ path: filePath, batch: Number(batchStr), status });
+	}
+
+	return rows;
+}
+
+export function parseGateStatus(auditMarkdown: string): string {
+	const match = auditMarkdown.match(/(?:^|\n)\s*[-*]\s+\*\*Gate status:\*\*\s*([^\r\n]+)/i);
+	if (!match) {
+		throw new Error("Could not find '**Gate status:**' in audit markdown");
+	}
+	return match[1].trim();
+}
+
+export function validateAuditGate(auditContent: string, inventory: string | InventoryRow[]): void {
+	const status = parseGateStatus(auditContent);
+	const rows = typeof inventory === "string" ? parseInventory(inventory) : inventory;
+	if (status.toLowerCase() === "complete") {
+		const pending = rows.filter((r) => r.status === "pending");
+		if (pending.length > 0) {
+			throw new Error(`Gate marked complete but inventory contains ${pending.length} pending items`);
+		}
+	}
 }
 
 describe("private readiness security audit", () => {
@@ -47,21 +123,77 @@ describe("private readiness security audit", () => {
 			.split("\n")
 			.filter(inAuditScope)
 			.sort();
-		const rows = read("docs/security/audit-2026-09-inventory.tsv")
-			.trim()
-			.split("\n")
-			.slice(1)
-			.map((line) => line.split("\t")[0])
-			.sort();
-		expect(rows).toEqual(tracked);
+		const rows = parseInventory(read("docs/security/audit-2026-09-inventory.tsv"));
+		expect(rows.map((r) => r.path)).toEqual(tracked);
 	});
 
 	test("a complete gate contains no pending inventory rows", () => {
 		const audit = read("docs/security/audit-2026-09.md");
-		if (!audit.includes("Gate status: complete")) return;
-		const pending = read("docs/security/audit-2026-09-inventory.tsv")
-			.split("\n")
-			.filter((line) => line.endsWith("\tpending"));
-		expect(pending).toEqual([]);
+		const rows = parseInventory(read("docs/security/audit-2026-09-inventory.tsv"));
+		validateAuditGate(audit, rows);
+	});
+});
+
+describe("security audit validator unit tests", () => {
+	test("regression: formatted complete marker is recognized and rejects pending rows", () => {
+		const completeAudit = "# AeroTUI Security Audit Ledger\n\n- **Gate status:** complete\n";
+		const tsvWithPending = "path\tbatch\tstatus\nsrc/index.ts\t1\tpending\n";
+		expect(() => validateAuditGate(completeAudit, tsvWithPending)).toThrow(
+			/Gate marked complete but inventory contains 1 pending items/,
+		);
+	});
+
+	test("gate validation passes when gate is in progress with pending rows", () => {
+		const inProgressAudit = "# AeroTUI Security Audit Ledger\n\n- **Gate status:** in progress\n";
+		const tsvWithPending = "path\tbatch\tstatus\nsrc/index.ts\t1\tpending\n";
+		expect(() => validateAuditGate(inProgressAudit, tsvWithPending)).not.toThrow();
+	});
+
+	test("gate validation passes when gate is complete with no pending rows", () => {
+		const completeAudit = "# AeroTUI Security Audit Ledger\n\n- **Gate status:** complete\n";
+		const tsvClean = "path\tbatch\tstatus\nsrc/index.ts\t1\treviewed-clean\n";
+		expect(() => validateAuditGate(completeAudit, tsvClean)).not.toThrow();
+	});
+
+	test("gate validation throws when Gate status marker is missing", () => {
+		const invalidAudit = "# AeroTUI Security Audit Ledger\n\nNo gate status marker\n";
+		const tsvClean = "path\tbatch\tstatus\nsrc/index.ts\t1\treviewed-clean\n";
+		expect(() => validateAuditGate(invalidAudit, tsvClean)).toThrow(/Could not find '\*\*Gate status:\*\*'/);
+	});
+
+	test("parseInventory rejects invalid header", () => {
+		expect(() => parseInventory("path,batch,status\nsrc/a.ts\t1\tpending")).toThrow(/Invalid inventory header/);
+		expect(() => parseInventory("path\tbatch\nsrc/a.ts\t1")).toThrow(/Invalid inventory header/);
+	});
+
+	test("parseInventory rejects row with wrong column count", () => {
+		expect(() => parseInventory("path\tbatch\tstatus\nsrc/a.ts\t1")).toThrow(/3 columns/);
+		expect(() => parseInventory("path\tbatch\tstatus\nsrc/a.ts\t1\tpending\textra")).toThrow(/3 columns/);
+	});
+
+	test("parseInventory rejects empty path", () => {
+		expect(() => parseInventory("path\tbatch\tstatus\n\t1\tpending")).toThrow(/empty path/);
+	});
+
+	test("parseInventory rejects invalid batch", () => {
+		expect(() => parseInventory("path\tbatch\tstatus\nsrc/a.ts\t0\tpending")).toThrow(/invalid batch/);
+		expect(() => parseInventory("path\tbatch\tstatus\nsrc/a.ts\t9\tpending")).toThrow(/invalid batch/);
+		expect(() => parseInventory("path\tbatch\tstatus\nsrc/a.ts\tfoo\tpending")).toThrow(/invalid batch/);
+		expect(() => parseInventory("path\tbatch\tstatus\nsrc/a.ts\t1.5\tpending")).toThrow(/invalid batch/);
+	});
+
+	test("parseInventory rejects invalid status", () => {
+		expect(() => parseInventory("path\tbatch\tstatus\nsrc/a.ts\t1\tcompleted")).toThrow(/invalid status/);
+		expect(() => parseInventory("path\tbatch\tstatus\nsrc/a.ts\t1\tunknown")).toThrow(/invalid status/);
+	});
+
+	test("parseInventory rejects unsorted path order", () => {
+		const unsorted = "path\tbatch\tstatus\nsrc/z.ts\t1\tpending\nsrc/a.ts\t1\tpending\n";
+		expect(() => parseInventory(unsorted)).toThrow(/not sorted/);
+	});
+
+	test("parseInventory rejects duplicate paths", () => {
+		const dup = "path\tbatch\tstatus\nsrc/a.ts\t1\tpending\nsrc/a.ts\t1\tpending\n";
+		expect(() => parseInventory(dup)).toThrow(/Duplicate path/);
 	});
 });

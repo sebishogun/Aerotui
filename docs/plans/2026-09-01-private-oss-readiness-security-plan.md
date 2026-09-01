@@ -85,10 +85,10 @@ const requiredDocs = [
 ];
 
 function inAuditScope(path: string): boolean {
-	if (/^src\/.*\.(ts|tsx)$/.test(path)) return true;
+	if (/^src\/.*\.(ts|tsx|py|sh)$/.test(path)) return true;
 	if (/^tests\/.*\.(ts|tsx|py|sh)$/.test(path)) return true;
 	if (/^scripts\/.*\.(ts|py|sh)$/.test(path)) return true;
-	if (/^examples\/.*\.(c|cc|cpp|h|hpp|rs|py|ts)$/.test(path)) return true;
+	if (/^examples\/.*\.(c|cc|cpp|h|hpp|rs|go|java|r|R|py|ts)$/.test(path)) return true;
 	if (/^\.github\/workflows\/.*\.ya?ml$/.test(path)) return true;
 	if (/^docker\//.test(path)) return true;
 	return [

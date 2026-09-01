@@ -7,7 +7,7 @@ Security updates are provided for the following versions:
 | Version | Supported |
 | --- | --- |
 | 0.7.x | Yes |
-| Default branch (`fix/audit-remediation`) | Yes |
+| Default branch | Yes |
 | < 0.7.0 | No |
 
 ## Reporting a Vulnerability
