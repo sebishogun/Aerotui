@@ -13,13 +13,13 @@ const requiredDocs = [
 	"docs/security/oss-publication-checklist.md",
 ];
 
-export interface InventoryRow {
+interface InventoryRow {
 	path: string;
 	batch: number;
 	status: string;
 }
 
-export const VALID_STATUSES = new Set([
+const VALID_STATUSES = new Set([
 	"pending",
 	"reviewed-clean",
 	"fixed",
@@ -28,7 +28,7 @@ export const VALID_STATUSES = new Set([
 	"accepted",
 ]);
 
-export function inAuditScope(path: string): boolean {
+function inAuditScope(path: string): boolean {
 	if (/^src\/.*\.(ts|tsx|py|sh)$/.test(path)) return true;
 	if (/^tests\/.*\.(ts|tsx|py|sh)$/.test(path)) return true;
 	if (/^scripts\/.*\.(ts|py|sh)$/.test(path)) return true;
@@ -48,7 +48,7 @@ export function inAuditScope(path: string): boolean {
 	].includes(path);
 }
 
-export function parseInventory(tsvContent: string): InventoryRow[] {
+function parseInventory(tsvContent: string): InventoryRow[] {
 	const lines = tsvContent.trim().split(/\r?\n/);
 	if (lines.length === 0 || lines[0] !== "path\tbatch\tstatus") {
 		throw new Error(`Invalid inventory header: expected "path\\tbatch\\tstatus", got "${lines[0]}"`);
@@ -90,7 +90,7 @@ export function parseInventory(tsvContent: string): InventoryRow[] {
 	return rows;
 }
 
-export function parseGateStatus(auditMarkdown: string): string {
+function parseGateStatus(auditMarkdown: string): string {
 	const match = auditMarkdown.match(/(?:^|\n)\s*[-*]\s+\*\*Gate status:\*\*\s*([^\r\n]+)/i);
 	if (!match) {
 		throw new Error("Could not find '**Gate status:**' in audit markdown");
@@ -98,7 +98,7 @@ export function parseGateStatus(auditMarkdown: string): string {
 	return match[1].trim();
 }
 
-export function validateAuditGate(auditContent: string, inventory: string | InventoryRow[]): void {
+function validateAuditGate(auditContent: string, inventory: string | InventoryRow[]): void {
 	const status = parseGateStatus(auditContent);
 	const normalized = status.toLowerCase();
 	if (normalized !== "in progress" && normalized !== "complete") {

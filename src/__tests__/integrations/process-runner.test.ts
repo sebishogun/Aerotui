@@ -209,6 +209,35 @@ describe("runCommandTree", () => {
 		expect(seen.join("")).toContain("err");
 	});
 
+	test("can disconnect stdin while retaining captured stdout and stderr", async () => {
+		const child = fakeChild(999982);
+		let spawnOptions: Record<string, unknown> | undefined;
+		const pending = runCommandTree({
+			command: "anything",
+			stdin: "ignore",
+			spawnFn: ((_command: string, _args: string[], options: Record<string, unknown>) => {
+				spawnOptions = options;
+				queueMicrotask(() => child.emit("close", 0));
+				return child;
+			}) as unknown as RunCommandTreeOptions["spawnFn"],
+		});
+
+		expect((await pending).success).toBe(true);
+		expect(spawnOptions?.stdio).toEqual(["ignore", "pipe", "pipe"]);
+	});
+
+	test("a captured-output byte limit kills a noisy process without retaining excess output", async () => {
+		const result = await runCommandTree({
+			command: "dd if=/dev/zero bs=2048 count=1 2>/dev/null",
+			maxOutputBytes: 1024,
+			timeout: 5000,
+			killGraceMs: 200,
+		});
+		expect(result.success).toBe(false);
+		expect(result.error).toBe("Command output exceeded 1024 bytes");
+		expect(Buffer.byteLength(result.output)).toBeLessThanOrEqual(1024);
+	}, 10000);
+
 	function fakeChild(pid: number): ChildProcess {
 	return Object.assign(new EventEmitter(), {
 		pid,

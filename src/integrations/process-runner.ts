@@ -87,10 +87,14 @@ export interface RunCommandTreeOptions {
 	onProgress?: (message: string) => void;
 	/** Cancel the run; kills the whole tree. */
 	signal?: AbortSignal;
-	/** "pipe" captures output (stdin inherited); "inherit" hands all three to the terminal. */
+	/** "pipe" captures output; "inherit" hands all three streams to the terminal. */
 	stdio?: "pipe" | "inherit";
+	/** Stdin mode while output is captured (default: inherited). */
+	stdin?: "inherit" | "ignore";
 	/** Working directory for the spawned process (defaults to the caller's). */
 	cwd?: string;
+	/** Maximum combined stdout/stderr bytes retained before the process is killed. */
+	maxOutputBytes?: number;
 	/** Injectable spawner (race tests without real processes). */
 	spawnFn?: (command: string, spawnOpts: Record<string, unknown>) => ChildProcess;
 }
@@ -120,7 +124,18 @@ function runProcessTree(
 	command: string | string[],
 	options: Omit<RunCommandTreeOptions, "command">,
 ): Promise<RunCommandTreeResult> {
-	const { timeout = 300000, killGraceMs = 1500, onOutput, onProgress, signal, stdio = "pipe", spawnFn, cwd } = options;
+	const {
+		timeout = 300000,
+		killGraceMs = 1500,
+		onOutput,
+		onProgress,
+		signal,
+		stdio = "pipe",
+		stdin = "inherit",
+		spawnFn,
+		cwd,
+		maxOutputBytes = Number.POSITIVE_INFINITY,
+	} = options;
 
 	return new Promise((resolve) => {
 		if (signal?.aborted) {
@@ -138,13 +153,13 @@ function runProcessTree(
 			? spawner(command[0], command.slice(1), {
 					shell: false,
 					detached: true,
-					stdio: stdio === "inherit" ? "inherit" : ["inherit", "pipe", "pipe"],
+					stdio: stdio === "inherit" ? "inherit" : [stdin, "pipe", "pipe"],
 					...(cwd !== undefined ? { cwd } : {}),
 				})
 			: spawner(command as string, [], {
 					shell: true,
 					detached: true,
-					stdio: stdio === "inherit" ? "inherit" : ["inherit", "pipe", "pipe"],
+					stdio: stdio === "inherit" ? "inherit" : [stdin, "pipe", "pipe"],
 					...(cwd !== undefined ? { cwd } : {}),
 				});
 
@@ -152,6 +167,8 @@ function runProcessTree(
 		let stderr = "";
 		let settled = false;
 		let terminating: string | null = null;
+		let capturedBytes = 0;
+		const outputLimit = Number.isFinite(maxOutputBytes) ? Math.max(0, Math.floor(maxOutputBytes)) : maxOutputBytes;
 
 		const settle = (result: RunCommandTreeResult): void => {
 			if (settled) return;
@@ -160,19 +177,6 @@ function runProcessTree(
 			signal?.removeEventListener("abort", onAbort);
 			resolve(result);
 		};
-
-		if (stdio === "pipe") {
-			proc.stdout?.on("data", (data: Buffer) => {
-				const text = data.toString();
-				output += text;
-				onOutput?.(text);
-			});
-			proc.stderr?.on("data", (data: Buffer) => {
-				const text = data.toString();
-				stderr += text;
-				onOutput?.(text);
-			});
-		}
 
 		// Fire-and-forget tree kill: TERM now, KILL after grace (its timer is
 		// unref'd). The close handler below settles as soon as the child is
@@ -190,6 +194,27 @@ function runProcessTree(
 				settle({ success: false, output, error: message });
 			}
 		};
+
+		const capture = (data: Buffer, isStdout: boolean): void => {
+			if (terminating) return;
+			const remaining = Math.max(0, outputLimit - capturedBytes);
+			const accepted = data.byteLength > remaining ? data.subarray(0, remaining) : data;
+			if (accepted.byteLength > 0) {
+				const text = accepted.toString();
+				if (isStdout) output += text;
+				else stderr += text;
+				capturedBytes += accepted.byteLength;
+				onOutput?.(text);
+			}
+			if (accepted.byteLength !== data.byteLength) {
+				terminate(`Command output exceeded ${outputLimit} bytes`);
+			}
+		};
+
+		if (stdio === "pipe") {
+			proc.stdout?.on("data", (data: Buffer) => capture(data, true));
+			proc.stderr?.on("data", (data: Buffer) => capture(data, false));
+		}
 
 		const onAbort = (): void => terminate(CANCELLED_MESSAGE);
 		signal?.addEventListener("abort", onAbort, { once: true });

@@ -12,14 +12,15 @@
  * - Error handling and rollback
  */
 
-import { spawn, spawnSync, execSync, type ChildProcess, type SpawnOptions } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync, readFileSync, unlinkSync, chmodSync, readdirSync, rmSync, copyFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { createReadStream, existsSync, mkdirSync, readFileSync, unlinkSync, chmodSync, readdirSync, rmSync, copyFileSync } from "node:fs";
 import * as fsPromises from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { tmpdir, homedir, platform, arch } from "node:os";
 import { invalidateOpenVSPProbe } from "../deps/probe-cache";
 import { resolveCommandPathAsync } from "../../core/paths";
-import { readStreamTextSafe, spawnBoundedText } from "../../core/streams";
+import { spawnBoundedText } from "../../core/streams";
 import { runCommandTreeArgv } from "../process-runner";
 import { detectPlatformAsync } from "../deps/package-manager";
 
@@ -63,8 +64,10 @@ export interface InstallOptions {
 	platform?: PlatformInfo;
 	/** Source checkout dir for the Python API build (default: /tmp/OpenVSP). */
 	sourceDir?: string;
-	/** Temp workspace for download/extract (default: /tmp/aerotui-vsp-install). */
+	/** Parent for a unique download workspace (default: the system temp directory). */
 	tempDir?: string;
+	/** Pinned download metadata override (test seam / private mirrors). */
+	downloadInfo?: DownloadInfo;
 }
 
 export interface PlatformInfo {
@@ -91,29 +94,23 @@ export function platformFromDetected(
 export interface DownloadInfo {
 	url: string;
 	filename: string;
-	sha256?: string;
+	sha256: string;
 }
 
 // =============================================================================
 // Constants
 // =============================================================================
 
-const VSP_VERSION = "3.46.0";
+const VSP_VERSION = "3.50.5";
 const VSP_GITHUB_URL = "https://github.com/OpenVSP/OpenVSP";
-const VSP_RELEASES_URL = "https://github.com/OpenVSP/OpenVSP/releases/download";
+const ARCHIVE_LIST_OUTPUT_LIMIT = 256 * 1024;
+const VSP_SMOKE_OUTPUT_LIMIT = 64 * 1024;
 
 const DOWNLOAD_URLS: Record<string, DownloadInfo> = {
 	"linux-x64": {
-		url: `${VSP_RELEASES_URL}/OpenVSP_${VSP_VERSION}/OpenVSP-${VSP_VERSION}-Linux.zip`,
-		filename: `OpenVSP-${VSP_VERSION}-Linux.zip`,
-	},
-	"macos-x64": {
-		url: `${VSP_RELEASES_URL}/OpenVSP_${VSP_VERSION}/OpenVSP-${VSP_VERSION}-MacOS.dmg`,
-		filename: `OpenVSP-${VSP_VERSION}-MacOS.dmg`,
-	},
-	"macos-arm64": {
-		url: `${VSP_RELEASES_URL}/OpenVSP_${VSP_VERSION}/OpenVSP-${VSP_VERSION}-MacOS_arm64.dmg`,
-		filename: `OpenVSP-${VSP_VERSION}-MacOS_arm64.dmg`,
+		url: `https://openvsp.org/download.php?file=zips/old/linux/OpenVSP-${VSP_VERSION}-Ubuntu-24.04_amd64.deb`,
+		filename: `OpenVSP-${VSP_VERSION}-Ubuntu-24.04_amd64.deb`,
+		sha256: "2e18e58d329ccb3c5c3c07da899112964a48f022a78934438f9feb24a73fbd53",
 	},
 };
 
@@ -344,40 +341,43 @@ async function probeCommandText(cmd: string, args: string[], timeoutMs: number):
 	return `${res.stdout}${res.stderr}`.trim();
 }
 
-/**
- * A sudo askpass helper so install password prompts pop a GUI dialog instead of
- * blocking on the terminal — AeroTUI runs on the alternate screen, so a terminal
- * prompt is invisible. Prefers a real ssh-askpass; otherwise writes a tiny
- * zenity/kdialog wrapper. Returns null if no graphical helper is available.
- */
-export function getSudoAskpass(): string | null {
-	const real = [
-		"/usr/lib/ssh/ssh-askpass",
-		"/usr/lib/seahorse/ssh-askpass",
-		"ksshaskpass",
-		"lxqt-openssh-askpass",
-		"x11-ssh-askpass",
-	];
-	for (const c of real) {
-		const r = spawnSync("which", [c], { encoding: "utf-8" });
-		if (r.status === 0 && r.stdout.trim()) return r.stdout.trim();
+function parseSafeArchiveMembers(listing: string): string[] | null {
+	if (listing.includes("\0")) return null;
+	const members: string[] = [];
+	for (const line of listing.split("\n")) {
+		const member = line.endsWith("\r") ? line.slice(0, -1) : line;
+		if (!member) continue;
+		const normalizedSeparators = member.replaceAll("\\", "/");
+		if (normalizedSeparators.startsWith("/") || /^[A-Za-z]:/.test(normalizedSeparators)) return null;
+
+		let depth = 0;
+		for (const segment of normalizedSeparators.split("/")) {
+			if (!segment || segment === ".") continue;
+			if (segment === "..") {
+				if (depth === 0) return null;
+				depth--;
+			} else {
+				depth++;
+			}
+		}
+		members.push(member);
 	}
-	const title = "AeroTUI: OpenVSP install needs your sudo password";
-	const gui =
-		spawnSync("which", ["zenity"], { encoding: "utf-8" }).status === 0
-			? `exec zenity --password --title="${title}"`
-			: spawnSync("which", ["kdialog"], { encoding: "utf-8" }).status === 0
-				? `exec kdialog --password "${title}"`
-				: null;
-	if (!gui) return null;
-	try {
-		const p = join(tmpdir(), "aerotui-askpass.sh");
-		writeFileSync(p, `#!/bin/sh\n${gui}\n`, { mode: 0o755 });
-		chmodSync(p, 0o755);
-		return p;
-	} catch {
-		return null;
+	return members;
+}
+
+function archiveListingContainsUnsupportedEntries(listing: string): boolean {
+	if (listing.includes("\0")) return true;
+	for (const line of listing.split("\n")) {
+		if (line !== "" && !line.startsWith("-") && !line.startsWith("d")) return true;
 	}
+	return false;
+}
+
+async function sha256File(path: string, signal: AbortSignal): Promise<Buffer> {
+	const hash = createHash("sha256");
+	const stream = createReadStream(path, { signal });
+	for await (const chunk of stream) hash.update(chunk);
+	return hash.digest();
 }
 
 // =============================================================================
@@ -392,6 +392,7 @@ export class VSPInstaller {
 	private aborted = false;
 	private abortController = new AbortController();
 	private sourceDir: string;
+	private downloadInfo?: DownloadInfo;
 
 	constructor(options: InstallOptions = {}) {
 		// NEVER sync-probe in the constructor (a sync detectPlatform() blocked
@@ -399,8 +400,9 @@ export class VSPInstaller {
 		// resolved async in install(), or injected for tests/headless callers.
 		this.platform = options.platform ?? null;
 		this.installDir = options.installDir || join(homedir(), ".local", "openvsp");
-		this.tempDir = options.tempDir ?? join(tmpdir(), "aerotui-vsp-install");
+		this.tempDir = options.tempDir ?? tmpdir();
 		this.sourceDir = options.sourceDir ?? join(tmpdir(), "OpenVSP");
+		this.downloadInfo = options.downloadInfo;
 		this.progressCallback = options.onProgress || (() => {});
 	}
 
@@ -445,11 +447,12 @@ export class VSPInstaller {
 				return "aur";
 			}
 		}
-		// Download is LINUX-ONLY: installViaDownload only unzips a .zip and looks for
-		// OpenVSP-<ver>-Linux. macOS ships a .dmg (never mounted) and has no Homebrew
-		// formula, so recommend the manual instructions there rather than a method
-		// that always fails silently.
-		if (this.platform.os === "linux") {
+		// The pinned binary targets Ubuntu 24.04. Other Linux families need their
+		// native package or the compatibility-library shell installer.
+		if (
+			this.platform.os === "linux" &&
+			(this.platform.distro === "debian" || this.platform.packageManager === "apt")
+		) {
 			return "download";
 		}
 		return "manual";
@@ -532,41 +535,56 @@ export class VSPInstaller {
 			return false;
 		}
 		const key = `${plat.os}-${plat.arch}`;
-		const downloadInfo = DOWNLOAD_URLS[key];
+		const downloadInfo = this.downloadInfo ?? DOWNLOAD_URLS[key];
 
 		if (!downloadInfo) {
 			this.reportError("Unsupported platform", `No prebuilt binary for ${key}`);
 			return false;
 		}
+		if (!downloadInfo.filename.endsWith(".deb")) {
+			this.reportError("Unsupported archive", "The OpenVSP Linux download must be a .deb package");
+			return false;
+		}
 
-		const downloadPath = join(this.tempDir, downloadInfo.filename);
-		const payloadName = `OpenVSP-${VSP_VERSION}-Linux`;
 		const installParent = dirname(this.installDir);
 		const binDir = join(installParent, "bin");
 		const executables = ["vsp", "vspscript", "vspaero", "vsploads", "vspviewer"];
 
 		// Collision-safe staging + backup dirs on the SAME filesystem as the
 		// install dir (rename() must not cross devices).
+		if (!existsSync(this.tempDir)) {
+			mkdirSync(this.tempDir, { recursive: true, mode: 0o700 });
+		}
+		const downloadRoot = await fsPromises.mkdtemp(join(this.tempDir, ".aerotui-vsp-download-"));
+		const downloadPath = join(downloadRoot, downloadInfo.filename);
 		const stageRoot = await fsPromises.mkdtemp(join(installParent, ".aerotui-vsp-stage-"));
 		const backupDir = await fsPromises.mkdtemp(join(installParent, ".aerotui-vsp-backup-"));
-		const stagedPayload = join(stageRoot, payloadName);
+		const stagedPayload = join(stageRoot, "opt", "OpenVSP");
 
 		let swappedIn = false;
 		let committed = false;
 		const backedUpLinks: { link: string; backup: string }[] = [];
 
 		try {
-			// Create temp directory
-			if (!existsSync(this.tempDir)) {
-				mkdirSync(this.tempDir, { recursive: true });
-			}
-
 			// 1. Download (argv, bounded; abort kills the whole curl tree)
 			this.report("downloading", 10, "Downloading OpenVSP...", downloadInfo.url);
 			onOutput?.(`Downloading from ${downloadInfo.url}\n`);
 
 			const downloadOk = await this.runInstallArgv(
-				["curl", "-L", "-o", downloadPath, "--progress-bar", downloadInfo.url],
+				[
+					"curl",
+					"--fail",
+					"--location",
+					"--proto",
+					"=https",
+					"--proto-redir",
+					"=https",
+					"--tlsv1.2",
+					"--output",
+					downloadPath,
+					"--progress-bar",
+					downloadInfo.url,
+				],
 				"Download failed",
 				300000,
 				(text) => {
@@ -584,27 +602,127 @@ export class VSPInstaller {
 			);
 			if (!downloadOk) return false;
 
-			// 2. Extract into the staging dir (same FS as installDir)
-			this.report("extracting", 50, "Extracting files...");
-			onOutput?.("Extracting archive...\n");
-
-			if (downloadInfo.filename.endsWith(".zip")) {
-				const unzipOk = await this.runInstallArgv(
-					["unzip", "-o", downloadPath, "-d", stageRoot],
-					"Extraction failed",
-					120000,
-					onOutput,
-				);
-				if (!unzipOk) return false;
+			// 2. Verify the pinned digest before any archive tool sees the payload.
+			this.report("downloading", 45, "Verifying downloaded OpenVSP package...");
+			if (!/^[0-9a-fA-F]{64}$/.test(downloadInfo.sha256)) {
+				this.reportError("Integrity check failed", "Pinned SHA-256 is invalid");
+				return false;
 			}
-
-			// 3. VERIFY the staged payload BEFORE mutating anything.
-			if (!existsSync(join(stagedPayload, "vsp"))) {
-				this.reportError("Extraction failed", "Extracted directory not found or incomplete");
+			const expectedSha256 = Buffer.from(downloadInfo.sha256, "hex");
+			const actualSha256 = await sha256File(downloadPath, this.abortController.signal);
+			if (!timingSafeEqual(actualSha256, expectedSha256)) {
+				this.reportError(
+					"Integrity check failed",
+					`SHA-256 mismatch: expected ${downloadInfo.sha256}, got ${actualSha256.toString("hex")}`,
+				);
 				return false;
 			}
 
-			// 4. BACKUP the existing install + every pre-existing bin link/file.
+			const debHandle = await fsPromises.open(downloadPath, "r");
+			try {
+				const magic = Buffer.alloc(8);
+				const { bytesRead } = await debHandle.read(magic, 0, magic.length, 0);
+				if (bytesRead !== magic.length || magic.toString("ascii") !== "!<arch>\n") {
+					this.reportError("Archive rejected", "Downloaded payload is not a Debian package");
+					return false;
+				}
+			} finally {
+				await debHandle.close();
+			}
+
+			// 3. Preflight both archive layers, then extract into the transaction stage.
+			this.report("extracting", 50, "Extracting files...");
+			onOutput?.("Extracting archive...\n");
+
+			const arListing = await this.runInstallArgvText(
+				["ar", "t", downloadPath],
+				"Archive inspection failed",
+				30000,
+			);
+			if (arListing === null) return false;
+			const arMembers = parseSafeArchiveMembers(arListing);
+			if (arMembers === null) {
+				this.reportError("Archive rejected", "Unsafe archive member path in Debian package");
+				return false;
+			}
+			const dataMembers = arMembers.filter((member) => /^data\.tar(?:\.(?:gz|xz|zst|bz2|lzma))?$/.test(member));
+			if (dataMembers.length !== 1) {
+				this.reportError("Archive rejected", "Debian package must contain exactly one data archive");
+				return false;
+			}
+			const dataMember = dataMembers[0];
+			if (
+				!(await this.runInstallArgv(
+					["ar", "x", downloadPath, dataMember],
+					"Debian package extraction failed",
+					30000,
+					onOutput,
+					stageRoot,
+				))
+			) {
+				return false;
+			}
+
+			const dataArchive = join(stageRoot, dataMember);
+			const tarListing = await this.runInstallArgvText(
+				["bsdtar", "-tf", dataArchive],
+				"Archive inspection failed",
+				120000,
+			);
+			if (tarListing === null) return false;
+			if (parseSafeArchiveMembers(tarListing) === null) {
+				this.reportError("Archive rejected", "Unsafe archive member path in OpenVSP data archive");
+				return false;
+			}
+			const verboseTarListing = await this.runInstallArgvText(
+				["bsdtar", "-tvf", dataArchive],
+				"Archive inspection failed",
+				120000,
+			);
+			if (verboseTarListing === null) return false;
+			if (archiveListingContainsUnsupportedEntries(verboseTarListing)) {
+				this.reportError("Archive rejected", "OpenVSP data archive contains an unsupported archive entry type");
+				return false;
+			}
+			if (
+				!(await this.runInstallArgv(
+					[
+						"bsdtar",
+						"-xf",
+						dataArchive,
+						"-C",
+						stageRoot,
+						"--no-same-owner",
+						"--no-same-permissions",
+					],
+					"Extraction failed",
+					120000,
+					onOutput,
+				))
+			) {
+				return false;
+			}
+
+			// 4. VERIFY the staged payload BEFORE mutating anything.
+			const stagedVsp = join(stagedPayload, "vsp");
+			if (!existsSync(stagedVsp)) {
+				this.reportError("Extraction failed", "Extracted directory not found or incomplete");
+				return false;
+			}
+			const smokeResult = await runCommandTreeArgv({
+				args: [stagedVsp, "-h"],
+				timeout: 30000,
+				signal: this.abortController.signal,
+				stdin: "ignore",
+				maxOutputBytes: VSP_SMOKE_OUTPUT_LIMIT,
+			});
+			if (!smokeResult.success) {
+				if (this.aborted) return false;
+				this.reportError("Verification failed", `Staged vsp could not start: ${smokeResult.error ?? "command failed"}`);
+				return false;
+			}
+
+			// 5. BACKUP the existing install + every pre-existing bin link/file.
 			if (existsSync(this.installDir)) {
 				await fsPromises.rename(this.installDir, join(backupDir, "previous"));
 			}
@@ -617,13 +735,13 @@ export class VSPInstaller {
 				}
 			}
 
-			// 5. SWAP: rename the verified payload into place (no in-place merge).
+			// 6. SWAP: rename the verified payload into place (no in-place merge).
 			this.report("installing", 70, "Installing to system...");
 			onOutput?.(`Installing to ${this.installDir}\n`);
 			await fsPromises.rename(stagedPayload, this.installDir);
 			swappedIn = true;
 
-			// 6. Create links (async fs; a failure rolls the whole swap back).
+			// 7. Create links (async fs; a failure rolls the whole swap back).
 			this.report("configuring", 85, "Creating symlinks...");
 			if (!existsSync(binDir)) {
 				await fsPromises.mkdir(binDir, { recursive: true });
@@ -644,7 +762,7 @@ export class VSPInstaller {
 				}
 			}
 
-			// 7. FINAL verify (post-swap).
+			// 8. FINAL verify (post-swap).
 			this.report("verifying", 95, "Verifying installation...");
 			if (!existsSync(join(this.installDir, "vsp"))) {
 				this.reportError("Verification failed", "vsp executable not found");
@@ -684,9 +802,9 @@ export class VSPInstaller {
 					onOutput?.(`Rollback failed restoring install dir: ${e}\n`);
 				}
 			}
-			// CLEANUP on every path: partial archive + stage + backup.
+			// CLEANUP on every path: unique download workspace + stage + backup.
 			try {
-				if (existsSync(downloadPath)) await fsPromises.unlink(downloadPath);
+				await fsPromises.rm(downloadRoot, { recursive: true, force: true });
 			} catch {
 				/* best-effort */
 			}
@@ -965,6 +1083,23 @@ export class VSPInstaller {
 			this.reportError("Verification failed", `Python API not working after install: ${verifyResult?.stderr ?? "unknown"}`);
 			return false;
 		}
+	}
+
+	/** Run one bounded argv command and return its captured stdout. */
+	private async runInstallArgvText(
+		args: string[],
+		failMessage: string,
+		timeoutMs: number,
+	): Promise<string | null> {
+		const result = await runCommandTreeArgv({
+			args,
+			timeout: timeoutMs,
+			signal: this.abortController.signal,
+			maxOutputBytes: ARCHIVE_LIST_OUTPUT_LIMIT,
+		});
+		if (result.success) return result.output;
+		if (!this.aborted) this.reportError(failMessage, result.error ?? "command failed");
+		return null;
 	}
 
 	/** Run one build/install command (argv form — no shell interpolation of

@@ -212,9 +212,10 @@ describe("checkVSPAvailability (async bounded probe)", () => {
 		setTimeout(() => {
 			timerFiredAt = Date.now();
 		}, 20);
-		const started = Date.now();
 		const status = await checkVSPAvailability();
-		expect(timerFiredAt - started).toBeLessThan(150);
+		const resolvedAt = Date.now();
+		expect(timerFiredAt).toBeGreaterThan(0);
+		expect(resolvedAt - timerFiredAt).toBeGreaterThan(100);
 		expect(status.available).toBe(true);
 		expect(status.pythonApiAvailable).toBe(true);
 		expect(status.vspaeroAvailable).toBe(true);
@@ -248,9 +249,10 @@ describe("checkVSPAvailability (async bounded probe)", () => {
 		setTimeout(() => {
 			timerFiredAt = Date.now();
 		}, 20);
-		const started = Date.now();
 		const result = await runVSPPythonScript("result['data'] = {'ok': True}");
-		expect(timerFiredAt - started).toBeLessThan(150);
+		const resolvedAt = Date.now();
+		expect(timerFiredAt).toBeGreaterThan(0);
+		expect(resolvedAt - timerFiredAt).toBeGreaterThan(100);
 		expect(result.success).toBe(true);
 		expect(result.data).toEqual({ ok: true });
 	}, 10000);
@@ -299,10 +301,9 @@ describe("VSPInstaller async pipeline", () => {
 		setTimeout(() => {
 			timerFiredAt = Date.now();
 		}, 20);
-		const started = Date.now();
 		const lines: string[] = [];
 		const ok = await installer.installPythonAPI((l) => lines.push(l));
-		expect(timerFiredAt - started).toBeLessThan(150);
+		expect(timerFiredAt).toBeGreaterThan(0);
 		expect(ok).toBe(true);
 		expect(progress.some((p) => p.step === "complete" && p.progress === 100)).toBe(true);
 		expect(progress.some((p) => p.step === "building_python")).toBe(true);
