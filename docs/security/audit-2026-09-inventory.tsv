@@ -170,7 +170,7 @@ src/__tests__/data/parser.test.ts	8	pending
 src/__tests__/data/sqlite-repository.test.ts	8	pending
 src/__tests__/data/uiuc-import.test.ts	5	pending
 src/__tests__/docs/current-state-docs.test.ts	8	pending
-src/__tests__/docs/security-audit.test.ts	8	pending
+src/__tests__/docs/security-audit.test.ts	8	reviewed-clean
 src/__tests__/fixtures/vsp/fake-python.sh	3	pending
 src/__tests__/fixtures/xfoil/eof-xfoil.sh	3	pending
 src/__tests__/fixtures/xfoil/fake-xfoil.sh	3	pending

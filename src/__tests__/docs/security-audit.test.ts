@@ -209,3 +209,104 @@ describe("security audit validator unit tests", () => {
 		expect(() => parseInventory(dup)).toThrow(/Duplicate path/);
 	});
 });
+
+describe("dependency remediation contract", () => {
+	test("toolchain and package manager pins are exact Bun 1.3.14", () => {
+		const pkg = JSON.parse(read("package.json"));
+		const toolVersions = read(".tool-versions").trim();
+		expect(pkg.packageManager).toBe("bun@1.3.14");
+		expect(toolVersions).toBe("bun 1.3.14");
+	});
+
+	test("xlsx dependency uses official SheetJS 0.20.3 tarball with exact integrity", () => {
+		const pkg = JSON.parse(read("package.json"));
+		const lock = read("bun.lock");
+		const expectedUrl = "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz";
+		const expectedIntegrity = "sha512-oLDq3jw7AcLqKWH2AhCpVTZl8mf6X2YReP+Neh0SJUzV/BdZYjth94tG5toiMB1PPrYtxOCfaoUCkvtuH+3AJA==";
+
+		expect(pkg.dependencies?.xlsx).toBe(expectedUrl);
+		expect(lock).toContain(`"xlsx": ["xlsx@${expectedUrl}"`);
+		expect(lock).toContain(expectedIntegrity);
+	});
+
+	test("trustedDependencies is absent", () => {
+		const pkg = JSON.parse(read("package.json"));
+		expect(pkg.trustedDependencies).toBeUndefined();
+	});
+
+	test("security overrides and resolved package markers match exact approved versions", () => {
+		const pkg = JSON.parse(read("package.json"));
+		const lock = read("bun.lock");
+
+		const expectedOverrides: Record<string, string> = {
+			"@babel/core": "^7.29.7",
+			"@hono/node-server": "^1.19.17",
+			ajv: "^8.20.0",
+			"body-parser": "^2.3.0",
+			"brace-expansion": "^2.1.4",
+			"express-rate-limit": "^8.7.0",
+			"fast-uri": "^3.1.6",
+			hono: "^4.13.5",
+			"ip-address": "^10.7.0",
+			minimatch: "^8.0.7",
+			"path-to-regexp": "^8.4.2",
+			qs: "^6.16.0",
+		};
+
+		expect(pkg.overrides).toEqual(expectedOverrides);
+
+		const expectedResolvedMarkers = [
+			`"@babel/core": ["@babel/core@7.29.7",`,
+			`"@hono/node-server": ["@hono/node-server@1.19.17",`,
+			`"ajv": ["ajv@8.20.0",`,
+			`"body-parser": ["body-parser@2.3.0",`,
+			`"brace-expansion": ["brace-expansion@2.1.4",`,
+			`"express-rate-limit": ["express-rate-limit@8.7.0",`,
+			`"fast-uri": ["fast-uri@3.1.6",`,
+			`"hono": ["hono@4.13.5",`,
+			`"ip-address": ["ip-address@10.7.0",`,
+			`"minimatch": ["minimatch@8.0.7",`,
+			`"path-to-regexp": ["path-to-regexp@8.4.2",`,
+			`"qs": ["qs@6.16.0",`,
+			`"seroval": ["seroval@1.5.6",`,
+		];
+
+		for (const marker of expectedResolvedMarkers) {
+			expect(lock.includes(marker), `bun.lock missing resolved marker: ${marker}`).toBe(true);
+		}
+	});
+
+	test("MCP server uses only stdio transport and imports no HTTP/body-parser/express modules", () => {
+		const serverTs = read("src/mcp/server.ts");
+		expect(serverTs.includes("StdioServerTransport")).toBe(true);
+		expect(serverTs.includes("StreamableHTTPServerTransport")).toBe(false);
+		expect(serverTs.includes("SSEServerTransport")).toBe(false);
+		expect(/from\s+["']express["']/.test(serverTs)).toBe(false);
+		expect(/from\s+["']body-parser["']/.test(serverTs)).toBe(false);
+	});
+
+	test("no tracked production TypeScript/TSX source directly imports @babel/core", () => {
+		const inventory = parseInventory(read("docs/security/audit-2026-09-inventory.tsv"));
+		const prodPaths = inventory
+			.map((r) => r.path)
+			.filter(
+				(p) =>
+					p.startsWith("src/") &&
+					!p.startsWith("src/__tests__/") &&
+					(p.endsWith(".ts") || p.endsWith(".tsx")),
+			);
+
+		expect(prodPaths.length).toBeGreaterThan(0);
+
+		for (const prodPath of prodPaths) {
+			const content = read(prodPath);
+			expect(content.includes("@babel/core"), `Direct @babel/core found in ${prodPath}`).toBe(false);
+		}
+	});
+
+	test("audit ledger tracks SEC-2026-004 and contains no pending Task 3 commit placeholders", () => {
+		const ledger = read("docs/security/audit-2026-09.md");
+		expect(ledger.includes("SEC-2026-004")).toBe(true);
+		expect(ledger.includes("Commit: Pending Task 3 commit")).toBe(false);
+	});
+});
