@@ -11,7 +11,7 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import {
 	closeFigureStudio,
@@ -27,6 +27,7 @@ import {
 	FIGURE_SIZES,
 	mergeFigureSettings,
 } from "../../visualization/figure-settings";
+import { figureExportSession, type PolarFigureExportIO } from "../../visualization/figure-export";
 import { renderFigureBoard } from "../../visualization/figure-board";
 import { KittyPlotImage } from "./KittyPlotImage";
 import { bumpLayoutEpoch } from "../stores/appStore";
@@ -251,22 +252,29 @@ export function FigureStudio() {
 		},
 	];
 
-	const doExport = async () => {
+	const doExport = () => {
 		const p = state.currentPolar;
 		if (!p) return;
-		const { getExportDir, ensureDir } = await import("../../core/paths");
-		const { defaultExportBaseName, writePolarFigures } = await import(
-			"../../visualization/figure-export"
-		);
-		const { polarToMatplotlibScript } = await import("../../visualization/dataset-export");
-		const { join } = await import("node:path");
-		const dir = getExportDir();
-		ensureDir(dir);
-		const base = defaultExportBaseName(p.airfoil.name, p.Re);
-		const written = await writePolarFigures(p, base, dir, "png", fs());
-		const py = join(dir, `${base}_figures.py`);
-		await Bun.write(py, polarToMatplotlibScript(p, fs()));
-		setStatusMessage(`Exported styled figures: ${written.length} png + ${py}`);
+		const io: PolarFigureExportIO = {
+			async exportAll(polar, settings) {
+				const { getExportDir, ensureDir } = await import("../../core/paths");
+				const { defaultExportBaseName, writePolarFigures } = await import(
+					"../../visualization/figure-export"
+				);
+				const { polarToMatplotlibScript } = await import("../../visualization/dataset-export");
+				const { join } = await import("node:path");
+				const dir = getExportDir();
+				ensureDir(dir);
+				const base = defaultExportBaseName(polar.airfoil.name, polar.Re);
+				const written = await writePolarFigures(polar, base, dir, "png", settings);
+				const py = join(dir, `${base}_figures.py`);
+				await Bun.write(py, polarToMatplotlibScript(polar, settings));
+				return { pngCount: written.length, scriptPath: py };
+			},
+		};
+		if (!figureExportSession.start(p, fs(), io, setStatusMessage)) {
+			setStatusMessage("Export already in progress");
+		}
 	};
 
 	useGuardedKeyboard("figure-studio", (key) => {
@@ -293,12 +301,16 @@ export function FigureStudio() {
 				setEditValue(f.text.get());
 				setEditing(true);
 			} else f.adjust?.(1);
-		} else if (key.name === "e") void doExport();
+		} else if (key.name === "e") doExport();
 		else if (key.name === "r") {
 			setFigureSettings(mergeFigureSettings(DEFAULT_FIGURE_SETTINGS));
 			setStatusMessage("Figure styling reset to defaults");
 		}
 	});
+
+	// Closing the overlay marks any in-flight export stale: its late completion
+	// must not publish into the next session (or clobber a newer retry's status).
+	onCleanup(() => figureExportSession.close());
 
 	return (
 		<Show when={state.figureStudioOpen}>

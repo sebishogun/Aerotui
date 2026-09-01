@@ -3,7 +3,7 @@
  * Subprocess-based interface to XFOIL for high-fidelity analysis
  */
 
-import { existsSync, unlinkSync } from "node:fs";
+import { existsSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Subprocess, spawn } from "bun";
@@ -43,6 +43,9 @@ let xfoilTmpSeq = 0;
 const uniqueTmp = (prefix: string, ext: string): string =>
 	join(tmpdir(), `${prefix}_${process.pid}_${Date.now()}_${xfoilTmpSeq++}.${ext}`);
 
+const XFOIL_INPUT_FILE = Symbol("xfoilInputFile");
+type XfoilCommandList = string[] & { [XFOIL_INPUT_FILE]?: string };
+
 // Stock XFOIL's MDES/QDES specify the target Qspec through the GUI cursor (MODI/MARK),
 // which can't be driven from a headless stdin stream — so the target Cp never reaches the
 // solver and it only smooths the airfoil toward its own baseline distribution. Surfaced on
@@ -65,6 +68,13 @@ export interface XfoilConfig {
 	maxIterations?: number;
 	/** Default panel parameters */
 	panelParams?: PanelParameters;
+}
+
+interface XfoilExecutionOptions {
+	timeoutMs?: number;
+	inactivityMs?: number;
+	/** Called with accumulated stdout after every chunk. */
+	onChunk?: (accumulated: string) => void;
 }
 
 export interface XfoilFlowConditions {
@@ -723,8 +733,7 @@ export class XfoilWrapper {
 				cmds.push(`LOAD ${airfoil}`);
 			}
 		} else {
-			const tempFile = uniqueTmp("xfoil_airfoil", "dat");
-			Bun.write(tempFile, exportAirfoilDat(airfoil));
+			const tempFile = this.writeTempAirfoil(cmds, airfoil);
 			cmds.push(`LOAD ${tempFile}`);
 		}
 
@@ -761,14 +770,18 @@ export class XfoilWrapper {
 	): Promise<CpDistribution> {
 		const cpFile = uniqueTmp("xfoil_cp", "txt");
 		const commands = this.buildCpCommands(airfoil, alpha, Re, options, cpFile);
-		await this.execute(commands);
-		const cp = await this.parseCpFile(cpFile, alpha, Re);
-		// Derive CPmin (suction peak) + critical Mach from the distribution — the
-		// XFOIL numbers that aren't otherwise parseable.
-		const { CPmin, Mcrit } = compressibilityInfo(cp, options.Mach ?? 0);
-		cp.CPmin = CPmin;
-		cp.Mcrit = Mcrit;
-		return cp;
+		try {
+			await this.execute(commands);
+			const cp = await this.parseCpFile(cpFile, alpha, Re);
+			// Derive CPmin (suction peak) + critical Mach from the distribution — the
+			// XFOIL numbers that aren't otherwise parseable.
+			const { CPmin, Mcrit } = compressibilityInfo(cp, options.Mach ?? 0);
+			cp.CPmin = CPmin;
+			cp.Mcrit = Mcrit;
+			return cp;
+		} finally {
+			this.removeTempFile(cpFile);
+		}
 	}
 
 	/**
@@ -789,22 +802,17 @@ export class XfoilWrapper {
 			options,
 			dumpFile,
 		);
-		await this.execute(commands);
-		const blData = await this.parseDumpFile(
-			dumpFile,
-			alpha,
-			Re,
-			options.Mach ?? 0,
-		);
-
-		// Clean up temp file
 		try {
-			unlinkSync(dumpFile);
-		} catch {
-			/* temp dump file cleanup is best-effort — OS will reclaim on reboot */
+			await this.execute(commands);
+			return await this.parseDumpFile(
+				dumpFile,
+				alpha,
+				Re,
+				options.Mach ?? 0,
+			);
+		} finally {
+			this.removeTempFile(dumpFile);
 		}
-
-		return blData;
 	}
 
 	/**
@@ -943,8 +951,11 @@ export class XfoilWrapper {
 			const content = await Bun.file(dumpFile).text();
 			const lines = content.trim().split("\n");
 
-			let currentSurface: "upper" | "lower" | null = null;
-			let prevX = -999;
+			let prevX: number | undefined;
+			let sawUpperSurfaceDescent = false;
+			let leadingEdgeIndex = -1;
+			let leadingEdgeX = Number.POSITIVE_INFINITY;
+			const directionTolerance = 1e-8;
 
 			for (const line of lines) {
 				// Skip header and comment lines
@@ -958,7 +969,7 @@ export class XfoilWrapper {
 
 				const [s, x, y, Ue, deltaStar, theta, Cf, H] = parts;
 
-				if (Number.isNaN(s)) continue;
+				if (!Number.isFinite(s) || !Number.isFinite(x)) continue;
 
 				// XFOIL's DUMP appends WAKE rows after the lower surface (x runs past the
 				// TE toward ~2.0 with Cf = 0). Those aren't airfoil surface — keeping them
@@ -972,14 +983,8 @@ export class XfoilWrapper {
 				// dumps those). Only H* is meaningful here; Re_θ and the amplification
 				// envelope are reconstructed below via the e^N method.
 
-				// Detect surface switch at leading edge
-				// Upper surface: x decreases from 1.0 to 0.0
-				// Lower surface: x increases from 0.0 to 1.0
-				if (currentSurface === null) {
-					currentSurface = "upper";
-				} else if (x < 0.01 && prevX < 0.01 && x > prevX) {
-					// We've passed the LE and x is now increasing = lower surface
-					currentSurface = "lower";
+				if (prevX !== undefined && x < prevX - directionTolerance) {
+					sawUpperSurfaceDescent = true;
 				}
 
 				const point: BoundaryLayerPoint = {
@@ -994,14 +999,24 @@ export class XfoilWrapper {
 					Hstar: parts.length > 8 ? parts[8] : undefined,
 				};
 
-				if (currentSurface === "upper") {
-					upper.push(point);
-				} else {
-					lower.push(point);
+				if (x < leadingEdgeX - directionTolerance) {
+					leadingEdgeX = x;
+					leadingEdgeIndex = upper.length;
 				}
-
+				upper.push(point);
 				prevX = x;
 			}
+
+			// The true upper/lower boundary follows the global leading-edge minimum,
+			// not the first local ascent: custom/noisy paneling can contain a small
+			// upper-surface x reversal before reaching the LE. Keep the first of any
+			// duplicate minimum-x stations on the upper surface and the rest below.
+			const splitIndex =
+				sawUpperSurfaceDescent && leadingEdgeIndex >= 0
+					? Math.min(leadingEdgeIndex + 1, upper.length)
+					: upper.length;
+			for (let i = splitIndex; i < upper.length; i++) lower.push(upper[i]);
+			upper.length = splitIndex;
 		} catch (error) {
 			// Return empty data on error
 		}
@@ -1105,6 +1120,34 @@ export class XfoilWrapper {
 		return cmds;
 	}
 
+	private removeTempFile(path: string): void {
+		try {
+			unlinkSync(path);
+		} catch {
+			/* temp-file cleanup is best-effort */
+		}
+	}
+
+	private writeTempAirfoil(commands: string[], airfoil: Airfoil): string {
+		const tempFile = uniqueTmp("xfoil_airfoil", "dat");
+		try {
+			writeFileSync(tempFile, exportAirfoilDat(airfoil));
+		} catch (error) {
+			this.removeTempFile(tempFile);
+			throw error;
+		}
+		(commands as XfoilCommandList)[XFOIL_INPUT_FILE] = tempFile;
+		return tempFile;
+	}
+
+	private removeCommandInput(commands: string[]): void {
+		const commandList = commands as XfoilCommandList;
+		const tempFile = commandList[XFOIL_INPUT_FILE];
+		if (!tempFile) return;
+		delete commandList[XFOIL_INPUT_FILE];
+		this.removeTempFile(tempFile);
+	}
+
 	/**
 	 * Load the airfoil AND establish its paneling in one place.
 	 *
@@ -1138,8 +1181,7 @@ export class XfoilWrapper {
 							coordinates: chordDistPanelNodes(airfoil.coordinates, panelParams, chordSegments!),
 						}
 					: airfoil;
-			const tempFile = uniqueTmp("xfoil_airfoil", "dat");
-			Bun.write(tempFile, exportAirfoilDat(geom));
+			const tempFile = this.writeTempAirfoil(cmds, geom);
 			cmds.push(`LOAD ${tempFile}`);
 		}
 
@@ -1184,38 +1226,29 @@ export class XfoilWrapper {
 			outputFile,
 		);
 
-		await this.execute(commands);
-
-		// Parse the resulting airfoil
-		const resultAirfoil = await this.parseDesignResult(outputFile, "mdes");
-
-		// Get achieved Cp distribution
-		const achievedCp = await this.getCpDistribution(
-			resultAirfoil,
-			targetCp.alpha,
-			Re,
-		);
-
-		// Calculate RMS error
-		const rmsError = this.calculateCpRmsError(targetCp, achievedCp);
-
-		// Clean up
 		try {
-			unlinkSync(outputFile);
-		} catch {
-			/* temp output file cleanup is best-effort */
-		}
+			await this.execute(commands);
+			const resultAirfoil = await this.parseDesignResult(outputFile, "mdes");
+			const achievedCp = await this.getCpDistribution(
+				resultAirfoil,
+				targetCp.alpha,
+				Re,
+			);
+			const rmsError = this.calculateCpRmsError(targetCp, achievedCp);
 
-		return {
-			airfoil: resultAirfoil,
-			achievedCp,
-			targetCp,
-			converged: rmsError < 0.05, // Threshold for "converged"
-			iterations: options.filterPasses ?? 3,
-			rmsError,
-			mode: "mdes",
-			note: HEADLESS_INVERSE_NOTE,
-		};
+			return {
+				airfoil: resultAirfoil,
+				achievedCp,
+				targetCp,
+				converged: rmsError < 0.05,
+				iterations: options.filterPasses ?? 3,
+				rmsError,
+				mode: "mdes",
+				note: HEADLESS_INVERSE_NOTE,
+			};
+		} finally {
+			this.removeTempFile(outputFile);
+		}
 	}
 
 	/**
@@ -1248,38 +1281,29 @@ export class XfoilWrapper {
 			outputFile,
 		);
 
-		await this.execute(commands);
-
-		// Parse the resulting airfoil
-		const resultAirfoil = await this.parseDesignResult(outputFile, "qdes");
-
-		// Get achieved Cp distribution
-		const achievedCp = await this.getCpDistribution(
-			resultAirfoil,
-			targetCp.alpha,
-			Re,
-		);
-
-		// Calculate RMS error
-		const rmsError = this.calculateCpRmsError(targetCp, achievedCp);
-
-		// Clean up
 		try {
-			unlinkSync(outputFile);
-		} catch {
-			/* temp output file cleanup is best-effort */
-		}
+			await this.execute(commands);
+			const resultAirfoil = await this.parseDesignResult(outputFile, "qdes");
+			const achievedCp = await this.getCpDistribution(
+				resultAirfoil,
+				targetCp.alpha,
+				Re,
+			);
+			const rmsError = this.calculateCpRmsError(targetCp, achievedCp);
 
-		return {
-			airfoil: resultAirfoil,
-			achievedCp,
-			targetCp,
-			converged: rmsError < 0.05,
-			iterations: options.iterations ?? 2,
-			rmsError,
-			mode: "qdes",
-			note: HEADLESS_INVERSE_NOTE,
-		};
+			return {
+				airfoil: resultAirfoil,
+				achievedCp,
+				targetCp,
+				converged: rmsError < 0.05,
+				iterations: options.iterations ?? 2,
+				rmsError,
+				mode: "qdes",
+				note: HEADLESS_INVERSE_NOTE,
+			};
+		} finally {
+			this.removeTempFile(outputFile);
+		}
 	}
 
 	/**
@@ -1302,8 +1326,7 @@ export class XfoilWrapper {
 				cmds.push(`LOAD ${airfoil}`);
 			}
 		} else {
-			const tempFile = uniqueTmp("xfoil_airfoil", "dat");
-			Bun.write(tempFile, exportAirfoilDat(airfoil));
+			const tempFile = this.writeTempAirfoil(cmds, airfoil);
 			cmds.push(`LOAD ${tempFile}`);
 		}
 
@@ -1363,8 +1386,7 @@ export class XfoilWrapper {
 				cmds.push(`LOAD ${airfoil}`);
 			}
 		} else {
-			const tempFile = uniqueTmp("xfoil_airfoil", "dat");
-			Bun.write(tempFile, exportAirfoilDat(airfoil));
+			const tempFile = this.writeTempAirfoil(cmds, airfoil);
 			cmds.push(`LOAD ${tempFile}`);
 		}
 
@@ -1772,13 +1794,18 @@ export class XfoilWrapper {
 
 	private async execute(
 		commands: string[],
-		opts?: {
-			timeoutMs?: number;
-			inactivityMs?: number;
-			/** Called with the full accumulated stdout after every chunk — lets
-			 * sweeps report per-point progress while XFOIL runs. */
-			onChunk?: (accumulated: string) => void;
-		},
+		opts?: XfoilExecutionOptions,
+	): Promise<string> {
+		try {
+			return await this.executeProcess(commands, opts);
+		} finally {
+			this.removeCommandInput(commands);
+		}
+	}
+
+	protected async executeProcess(
+		commands: string[],
+		opts?: XfoilExecutionOptions,
 	): Promise<string> {
 		const timeoutMs = opts?.timeoutMs;
 		const inactivityMs = opts?.inactivityMs;

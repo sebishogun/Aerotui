@@ -19,6 +19,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z, type ZodType } from "zod";
 import { AEROTUI_VERSION } from "../version";
+import { TOOL_CATALOG, deriveParameters, type MCPToolParameter } from "./catalog";
 
 import {
 	detectStall,
@@ -40,12 +41,12 @@ import {
 	exportAirfoilDat,
 	generateNACA4,
 } from "../core/airfoil";
-import { analyzePolar } from "../core/polar";
+import { tryAnalyzePolar, POLAR_CHARACTERISTICS_NOTE } from "../core/polar";
 import { analyze, generatePolar } from "../analysis/router";
 import type { Airfoil, EngineType, KulfanParameters, Polar } from "../core/types";
 import { DEFAULT_PANEL_PARAMETERS, type PanelParameters } from "../core/types";
 import { VaultManager, initVault, getVaultManager } from "../core/vault";
-import { VSPService, VSP_TEMP_MODEL_PATH, checkVSPAvailability } from "../integrations/openvsp/service";
+import { VSPService, VSP_TEMP_MODEL_PATH, checkVSPAvailability, isWingType } from "../integrations/openvsp/service";
 import {
 	addPart as feaAddPart,
 	addStructure as feaAddStructure,
@@ -74,32 +75,14 @@ import { ensureDatabaseInitialized, getAirfoilDatabaseAsync, searchAirfoilsAsync
 // Tool Definition Types
 // =============================================================================
 
-interface ToolParameter {
-	name: string;
-	type: string;
-	description: string;
-	required: boolean;
-	default?: unknown;
-	enum?: string[];
-}
-
-interface ToolDefinition {
-	name: string;
-	summary: string;
-	description: string;
-	parameters: ToolParameter[];
-	schema: ZodType;
-	handler: (args: Record<string, unknown>) => Promise<ToolResult>;
-}
+// =============================================================================
+// Server Setup
+// =============================================================================
 
 type ToolResult = {
 	content: Array<{ type: "text"; text: string }>;
 	isError?: boolean;
 };
-
-// =============================================================================
-// Server Setup
-// =============================================================================
 
 const server = new McpServer({
 	name: "aerotui",
@@ -149,87 +132,34 @@ if (LAZY_ROUTER_MODE) {
 // =============================================================================
 // Tool Registry for Lazy Router
 // =============================================================================
+// Built FROM the canonical catalogue (mcp/catalog.ts) — tool presence, summary,
+// description and the parameter metadata (names/required/default/description)
+// all derive from TOOL_CATALOG; parameter metadata comes from each tool's
+// registered Zod schema via deriveParameters. No hand-written mirror (F3).
 
 interface ToolMeta {
 	name: string;
 	summary: string;
 	description: string;
-	parameters: string; // JSON schema description
+	parameters: MCPToolParameter[]; // derived from the registered Zod schema
 }
 
-const TOOL_REGISTRY: Record<string, ToolMeta[]> = {
-	analysis: [
-		{ name: "cfd_list_presets", summary: "List CFD validation cases", description: "Canonical airfoil CFD cases with published reference coefficient ranges to run + verify against.", parameters: "(none)" },
-		{ name: "cfd_verify", summary: "Verify a CFD result vs reference", description: "Check a CFD result's CL/CD/CM against a validation preset's reference ranges → pass/fail.", parameters: "preset (string id), cl (number), cd (number), cm? (number)" },
-		{ name: "cfd_run", summary: "Run a real CFD (OpenFOAM) solve", description: "Run steady-RANS CFD on an airfoil (by name) OR a wing section (componentId + station). Minutes/point; needs OpenFOAM installed. Returns CL, CD, CM, L/D from the solve. This is the first-class 'run CFD' verb — same solver as analyze_airfoil engine='openfoam'.", parameters: "airfoil? (string), componentId? (string), station? (0-1), alpha (number), Re (number), Mach? (number)" },
-		{ name: "analyze_airfoil", summary: "Single-point analysis at alpha/Re", description: "Analyze airfoil at a single operating point. Returns CL, CD, CM, L/D. engine='openfoam' runs real CFD. panels/bunching/te_le_ratio set XFOIL paneling.", parameters: "airfoil (string), alpha (number), Re (number), Mach? (number), engine? (auto|neuralfoil|xfoil|analytical|openfoam), panels? (160), bunching? (number), te_le_ratio? (number)" },
-		{ name: "generate_polar", summary: "Alpha sweep polar generation", description: "Generate polar (CL vs CD curve) over alpha range. engine='openfoam' runs a CFD sweep (slow). alphas[] gives a custom non-uniform distribution; panels/bunching/te_le_ratio set XFOIL paneling.", parameters: "airfoil (string), Re (number), alpha_start? (-5), alpha_end? (15), alpha_step? (0.5), alphas? (number[]), Mach? (0), Ncrit? (9), engine? (auto|neuralfoil|xfoil|analytical|openfoam), panels? (160), bunching? (number), te_le_ratio? (number)" },
-		{ name: "compare_airfoils", summary: "Compare multiple airfoils", description: "Compare performance of multiple airfoils at same conditions.", parameters: "airfoils (string[]), alpha (number), Re (number)" },
-		{ name: "analyze_stall", summary: "Stall characteristics analysis", description: "Analyze stall behavior and characteristics.", parameters: "airfoil (string), Re (number), alpha_start? (-2), alpha_end? (20)" },
-		{ name: "generate_cl_polar", summary: "CL-sweep polar (CSEQ mode)", description: "Generate polar by sweeping target CL values.", parameters: "airfoil (string), Re (number), cl_start? (0), cl_end? (1.5), cl_step? (0.1)" },
-		{ name: "get_cp_distribution", summary: "Pressure coefficient distribution", description: "Get Cp distribution over airfoil surface.", parameters: "airfoil (string), alpha (number), Re (number)" },
-		{ name: "get_bl_data", summary: "Boundary layer data", description: "Get boundary layer properties (delta*, theta, Cf, H).", parameters: "airfoil (string), alpha (number), Re (number)" },
-		{ name: "hinge_moment", summary: "Flap hinge moment (XFOIL FMOM)", description: "Real viscous flap hinge moment Ch about a hinge x/c (CLI `hmom` parity). Needs XFOIL.", parameters: "airfoil (string), alpha (number), Re (number), hinge? (0.75), deflection? (0), Mach? (0), Ncrit? (9)" },
-	],
-	geometry: [
-		{ name: "generate_naca", summary: "Generate NACA airfoil coordinates", description: "Generate NACA 4-digit airfoil geometry.", parameters: "designation (string, e.g., '2412')" },
-		{ name: "export_coordinates", summary: "Export airfoil coordinates", description: "Export airfoil in .dat or JSON format.", parameters: "airfoil (string), format? (dat|json)" },
-		{ name: "list_airfoils", summary: "List available airfoils", description: "List all available NACA airfoils.", parameters: "(none)" },
-		{ name: "analyze_inviscid", summary: "Inviscid panel analysis", description: "Run inviscid (no boundary layer) analysis.", parameters: "airfoil (string), alpha (number)" },
-		{ name: "inverse_design", summary: "Inverse design (MDES/QDES)", description: "Design airfoil to match target Cp distribution.", parameters: "airfoil (string), mode (mdes|qdes), alpha? (5), Re? (1e6)" },
-		{ name: "modify_airfoil", summary: "Modify airfoil geometry", description: "Scale thickness/camber, set thickness %, deflect a flap, smooth, or blend two airfoils (CLI tfac/tset/camber/flap/smooth/blend parity). Returns the modified .dat.", parameters: "operation (thickness_scale|thickness_set|camber_scale|flap|smooth|blend), airfoil (string), amount? (number), hinge? (0.75), iterations? (2), airfoil2? (string), weight? (0.5)" },
-	],
-	batch: [
-		{ name: "batch_analyze", summary: "Batch analysis at multiple Re", description: "Run polar sweeps at multiple Reynolds numbers.", parameters: "airfoil (string), alpha_range ({start, end, step}), Re_list (number[])" },
-		{ name: "sensitivity_analysis", summary: "Sensitivity to geometry changes", description: "Analyze sensitivity of aero coefficients to geometry parameters.", parameters: "baseline_airfoil (string), alpha (number), Re (number), variables (thickness|camber|camber_pos)[]" },
-		{ name: "mach_sweep", summary: "Mach sweep at fixed alpha/Re", description: "Hold alpha + Re, vary Mach — compressibility trend (CLI `machsweep` parity).", parameters: "airfoil (string), alpha (number), Re (number), mach_min? (0), mach_max? (0.6), mach_step? (0.1), engine? (auto|neuralfoil|xfoil|analytical)" },
-	],
-	vault: [
-		{ name: "vault_save_polar", summary: "Save polar to vault", description: "Store polar data for later retrieval.", parameters: "airfoil (string), Re (number), polar (array of {alpha, CL, CD, CM?}), notes? (string)" },
-		{ name: "vault_list_polars", summary: "List stored polars", description: "List all polars in the vault.", parameters: "airfoil? (string), limit? (20)" },
-		{ name: "vault_get_polar", summary: "Get stored polar", description: "Retrieve a specific polar by ID.", parameters: "id (string)" },
-		{ name: "vault_delete_polar", summary: "Delete polar from vault", description: "Remove a polar from storage.", parameters: "id (string)" },
-		{ name: "vault_export_polar", summary: "Export polar to file", description: "Export polar as CSV, JSON, or XFOIL format.", parameters: "id (string), format (csv|json|xfoil)" },
-	],
-	vsp: [
-		{ name: "vsp_create_model", summary: "Create OpenVSP model", description: "Create a new empty OpenVSP model.", parameters: "name? (string)" },
-		{ name: "vsp_create_demo", summary: "Create a demo aircraft", description: "Build a ready-made demo aircraft (wing + tails + fuselage) from the shared preset library.", parameters: "type (glider|cessna|uav|airliner|flyingwing)" },
-		{ name: "vsp_build_wing", summary: "Loft a wing from airfoils", description: "Build a multi-section wing lofted from library airfoils — per-station airfoil + chord, per-segment span/sweep/dihedral/twist.", parameters: "name (string), stations (array of {airfoil,chord,twist?}), segments (array of {span,sweep?,dihedral?})" },
-		{ name: "vsp_build_aircraft", summary: "Assemble a full aircraft", description: "Assemble a full airframe (main wing + optional fuselage + H/V tails) into ONE model — ready for vsp_run_vspaero or a section→cfd_run.", parameters: "name? (string), wing ({span,rootChord,tipChord?,sweep?,dihedral?,airfoilFile?}), fuselage? ({length,diameter}), hTail? ({span,rootChord,xLoc}), vTail? ({span,rootChord,xLoc})" },
-		{ name: "vsp_add_wing", summary: "Add wing to model", description: "Add a wing with specified geometry.", parameters: "span (number), rootChord (number), tipChord? (number), sweep? (number), dihedral? (number), twist? (number), airfoilFile? (string)" },
-		{ name: "vsp_add_fuselage", summary: "Add fuselage to model", description: "Add a fuselage with length and diameter.", parameters: "length (number), diameter (number), name? (string)" },
-		{ name: "vsp_save_model", summary: "Save model to .vsp3 file", description: "Save current model to disk.", parameters: "filepath (string)" },
-		{ name: "vsp_set_wing_airfoil", summary: "Set wing airfoil profile", description: "Apply airfoil to wing section.", parameters: "wingId (string), airfoil (string), sectionIndex? (number)" },
-		{ name: "vsp_export_model", summary: "Export model to CAD format", description: "Export as STL, OBJ, STEP, etc.", parameters: "filepath (string), format (stl|obj|step|iges|dxf|svg)" },
-		{ name: "vsp_open_gui", summary: "Open OpenVSP GUI", description: "Launch OpenVSP graphical interface.", parameters: "filepath? (string)" },
-		{ name: "vsp_check_status", summary: "Check OpenVSP availability", description: "Check if OpenVSP is installed.", parameters: "(none)" },
-		{ name: "vsp_load_model", summary: "Load .vsp3 model file", description: "Load existing OpenVSP model.", parameters: "filepath (string)" },
-		{ name: "vsp_list_components", summary: "List model components", description: "List all geometries in model.", parameters: "(none)" },
-		{ name: "vsp_extract_airfoil", summary: "Extract airfoil from wing", description: "Get airfoil at spanwise station.", parameters: "componentId (string), station (number 0-1)" },
-		{ name: "vsp_run_vspaero", summary: "Run VSPAero analysis", description: "Run aerodynamic analysis on model (full flight conditions).", parameters: "alpha (number|number[]), mach?, beta?, reynoldsNumber?, refArea?, refSpan?, refChord?, analysisType? (panel|vortex_lattice)" },
-		{ name: "vsp_fea_list_structures", summary: "List FEA structures", description: "List internal structures (ribs/spars/skin) and their parts on the model.", parameters: "(none)" },
-		{ name: "vsp_fea_add_structure", summary: "Add an FEA structure", description: "Create an FEA structure (skin included) on a geometry. Auto-picks the first geom if geomId omitted.", parameters: "geomId? (string), name? (string)" },
-		{ name: "vsp_fea_add_part", summary: "Add a rib/spar to a structure", description: "Add an FEA part. Keep spars forward of mid-chord (location ≲0.45) to avoid the mesher's thin-TE crash.", parameters: "type (rib|spar|polyspar|slice|ribarray|fixpoint|dome|trim), location? (0-1), theta? (deg), structIndex? (0), geomId? (string)" },
-		{ name: "vsp_fea_delete_part", summary: "Delete an FEA part", description: "Remove a part by id from a structure.", parameters: "partId (string), structIndex? (0), geomId? (string)" },
-		{ name: "vsp_fea_mesh", summary: "Mesh an FEA structure", description: "Generate the FEM mesh (STL + CalculiX .inp); returns node/element counts + file paths.", parameters: "structIndex? (0), geomId? (string), baseLen? (number)" },
-		{ name: "vsp_fea_solve", summary: "Solve with CalculiX", description: "Cantilever static solve (clamp centreline, lift tips). Returns max von Mises, tip deflection, safety factor.", parameters: "structIndex? (0), geomId? (string), load? (N, default 2000), material? (name)" },
-		{ name: "vsp_fea_list_materials", summary: "List FEA materials", description: "List the structural material library (E, ν, ρ, yield).", parameters: "(none)" },
-		{ name: "vsp_fea_aerostructural", summary: "Aero-structural sizing wizard", description: "Size the wing structure for a flight load (n·W): mesh, solve, report stress/deflection/safety-factor + PASS/FAIL vs target.", parameters: "weightKg (number) | weightN (number), loadFactor? (2.5), material? (name), targetSF? (1.5), structIndex? (0), geomId? (string)" },
-	],
-	advanced: [
-		{ name: "optimize_airfoil", summary: "GA optimize airfoil geometry", description: "Evolve an airfoil for an objective (max L/D, min drag, max CL, max L/D range). Design-tab optimizer parity. Returns best variables, fitness, improvement ratio + optimized .dat.", parameters: "airfoil (string), preset? (cruise-efficiency|low-speed-climb|min-drag|glider), objective? (maximize_ld|minimize_drag|maximize_cl|maximize_ld_range), targetCL? (number), Re? (number), Mach? (number), generations? (number), population? (number)" },
-		{ name: "export_figures", summary: "Export the 4 headline polar figures", description: "Generate a polar and write the four headline figures (CL-α, drag polar, L/D-α, CM-α) as PNG or SVG. Figure Studio parity.", parameters: "airfoil (string), Re (number), format? (png|svg), alpha_start? (-5), alpha_end? (15), alpha_step? (0.5), engine? (auto|neuralfoil|xfoil|analytical), dir? (string)" },
-		{ name: "design_list_snapshots", summary: "List design snapshots", description: "List the git-backed design snapshots (Design-tab history parity): id, name, savedAt, stored result, note, parentId.", parameters: "(none)" },
-		{ name: "design_save_snapshot", summary: "Save a design snapshot", description: "Snapshot an airfoil's geometry + analysis to the git-backed store.", parameters: "airfoil (string), alpha? (5), Re? (1e6), note? (string), engine? (auto|neuralfoil|xfoil|analytical)" },
-		{ name: "design_restore_snapshot", summary: "Restore a design snapshot", description: "Restore a snapshot's geometry; returns name, point count, and .dat.", parameters: "id (string)" },
-		{ name: "design_compare_snapshots", summary: "Compare two design snapshots", description: "Geometry (t/c, camber, TE) + stored-result deltas between two snapshots (Design Compare parity).", parameters: "idA (string), idB (string)" },
-		{ name: "env_doctor", summary: "Dependency / environment check", description: "Report which analysis backends are installed (XFOIL, NeuralFoil, OpenVSP, OpenFOAM, …) — CLI `doctor` parity. Check before choosing an engine.", parameters: "(none)" },
-		{ name: "neuralfoil_status", summary: "Is the NeuralFoil ML engine available?", description: "Whether the real NeuralFoil ML bridge is installed (vs the analytical fallback).", parameters: "(none)" },
-		{ name: "get_config", summary: "Resolved AeroTUI config", description: "The resolved configuration (built-in defaults < config.toml): engine, analysis defaults, autoEngine, figure defaults.", parameters: "(none)" },
-		{ name: "learn_list_modules", summary: "List Learn curriculum modules", description: "Outline of the in-app aerospace course (modules + sections, theory + tool manuals).", parameters: "(none)" },
-		{ name: "learn_get_section", summary: "Get a Learn section's content", description: "A single Learn section's structured content blocks by id.", parameters: "section (string id)" },
-	],
-};
+// Lazy-catalogue category order (the order agents see in browse_tools).
+const CATALOG_CATEGORY_ORDER = ["analysis", "geometry", "batch", "vault", "vsp", "advanced"] as const;
+
+const TOOL_REGISTRY: Record<string, ToolMeta[]> = Object.fromEntries(
+	CATALOG_CATEGORY_ORDER.map((category) => [
+		category,
+		Object.entries(TOOL_CATALOG)
+			.filter(([, entry]) => entry.category === category)
+			.map(([name, entry]) => ({
+				name,
+				summary: entry.summary,
+				description: entry.description,
+				parameters: deriveParameters(entry.schema, name),
+			})),
+	]),
+);
 
 // Helper to find tool by name
 function findToolInRegistry(toolName: string): { category: string; tool: ToolMeta } | null {
@@ -251,7 +181,7 @@ if (LAZY_ROUTER_MODE) {
 		{
 			description: "List available AeroTUI tool categories and tools",
 			inputSchema: {
-				category: z.string().optional().describe("Category to browse: analysis, geometry, vsp, batch, vault. Omit for overview."),
+				category: z.string().optional().describe(`Category to browse: ${Object.keys(TOOL_REGISTRY).join(", ")}. Omit for overview.`),
 			},
 		},
 		async ({ category }) => {
@@ -410,17 +340,18 @@ if (LAZY_ROUTER_MODE) {
 
 			// Dispatch to the actual handler
 			try {
-				const handler = TOOL_HANDLERS[tool_name];
-				if (!handler) {
+				const registration = TOOL_HANDLERS[tool_name];
+				if (!registration) {
 					return {
 						content: [{ type: "text", text: `Handler not implemented for: ${tool_name}` }],
 						isError: true,
 					};
 				}
-				return await handler(normalizedArgs);
+				const parsedArgs = registration.schema.parse(normalizedArgs);
+				return await registration.handler(parsedArgs);
 			} catch (error) {
 				return {
-					content: [{ type: "text", text: `Error executing ${tool_name}: ${error}` }],
+					content: [{ type: "text", text: formatExecuteError(tool_name, error) }],
 					isError: true,
 				};
 			}
@@ -428,12 +359,29 @@ if (LAZY_ROUTER_MODE) {
 	);
 }
 
+/**
+ * A schema rejection surfaces ONE concise line (param path + message), not the
+ * raw ZodError issue dump a local LLM would have to wade through.
+ */
+function formatExecuteError(toolName: string, error: unknown): string {
+	if (error instanceof z.ZodError && error.issues.length > 0) {
+		const first = error.issues[0];
+		const where = first.path.length > 0 ? `${first.path.join(".")}: ` : "";
+		return `Error executing ${toolName}: ${where}${first.message}`;
+	}
+	return `Error executing ${toolName}: ${error}`;
+}
+
 // =============================================================================
 // Tool Handlers Map (used by execute_tool dispatcher)
 // =============================================================================
 
 type ToolHandler = (args: Record<string, unknown>) => Promise<ToolResult>;
-const TOOL_HANDLERS: Record<string, ToolHandler> = {};
+interface ToolRegistration {
+	schema: z.ZodType<Record<string, unknown>>;
+	handler: ToolHandler;
+}
+const TOOL_HANDLERS: Record<string, ToolRegistration> = {};
 
 // Helper to register a tool: stores the handler for the lazy router AND
 // registers with the server in legacy mode. EVERY tool must go through this —
@@ -446,8 +394,10 @@ function registerTool<S extends Record<string, ZodType>>(
 	schema: S,
 	handler: (args: { [K in keyof S]: z.infer<S[K]> }) => Promise<ToolResult>,
 ) {
-	// Always register handler for lazy router (args arrive unvalidated there)
-	TOOL_HANDLERS[name] = handler as unknown as ToolHandler;
+	TOOL_HANDLERS[name] = {
+		schema: z.object(schema) as z.ZodType<Record<string, unknown>>,
+		handler: handler as unknown as ToolHandler,
+	};
 
 	// Only register with server in legacy mode. The SDK's overloads don't
 	// accept a generic shape parameter directly — erase to the concrete
@@ -468,22 +418,7 @@ function registerTool<S extends Record<string, ZodType>>(
 // Analyze airfoil at a single point
 registerTool(
 	"analyze_airfoil",
-	{
-		airfoil: z.string().describe('NACA designation (e.g., "NACA 2412") or airfoil name'),
-		alpha: z.number().describe("Angle of attack in degrees"),
-		Re: z.number().describe("Reynolds number"),
-		Mach: z.number().optional().describe("Mach number (default: 0)"),
-		Ncrit: z.number().optional().describe("Transition N-factor (default: 9)"),
-		xtr_top: z.number().optional().describe("Force upper transition location (0-1)"),
-		xtr_bot: z.number().optional().describe("Force lower transition location (0-1)"),
-		engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical", "openfoam"]).optional().describe('Analysis engine. "openfoam" runs a real steady-RANS CFD solve (minutes/point, needs OpenFOAM installed).'),
-		fallback: z.boolean().optional().describe("Enable NeuralFoil fallback on XFOIL failure"),
-		validate: z.boolean().optional().describe("Validate results for physical plausibility"),
-		panels: z.number().optional().describe("XFOIL panel count (PPAR N, default 160)"),
-		bunching: z.number().optional().describe("XFOIL panel bunching (PPAR P; 1=uniform, >1=denser at LE/TE)"),
-		te_le_ratio: z.number().optional().describe("XFOIL TE/LE panel density ratio (PPAR T)"),
-		output_format: z.enum(["text", "json", "both"]).optional().describe("Output format"),
-	},
+	TOOL_CATALOG.analyze_airfoil.schema,
 	async (args) => {
 		const { airfoil, alpha, Re, Mach = 0, Ncrit = 9, xtr_top, xtr_bot, engine = "auto", fallback = false, validate = false, panels, bunching, te_le_ratio, output_format = "both" } = args as Record<string, unknown>;
 		try {
@@ -511,7 +446,15 @@ registerTool(
 			const structuredResult = {
 				airfoil: airfoilObj.name,
 				conditions: { alpha, Re, Mach, Ncrit, engine: result.source },
-				results: { CL: result.CL, CD: result.CD, CM: result.CM, LD: result.CD ? safeLD(result.CL, result.CD) : null },
+				results: {
+					CL: result.CL,
+					CD: result.CD,
+					CM: result.CM,
+					LD: result.CD ? safeLD(result.CL, result.CD) : null,
+					// Truthful completion for engines that resolve partial/diverged
+					// runs (OpenFOAM): false means the solve did not complete.
+					converged: result.converged,
+				},
 				transition: { top_xtr: result.Top_Xtr, bot_xtr: result.Bot_Xtr },
 				confidence: result.analysis_confidence,
 				validation: validationWarnings.length > 0 ? validationWarnings : undefined,
@@ -531,24 +474,7 @@ registerTool(
 // Generate polar (alpha sweep)
 registerTool(
 	"generate_polar",
-	{
-		airfoil: z.string().describe("NACA designation or airfoil name"),
-		alpha_start: z.number().default(-5).describe("Starting angle of attack"),
-		alpha_end: z.number().default(15).describe("Ending angle of attack"),
-		alpha_step: z.number().default(0.5).describe("Angle of attack step"),
-		Re: z.number().describe("Reynolds number"),
-		Mach: z.number().optional().describe("Mach number (default: 0)"),
-		Ncrit: z.number().optional().describe("Transition N-factor (default: 9)"),
-		engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical", "openfoam"]).optional().describe('Analysis engine (default: auto). "openfoam" runs steady-RANS CFD at each alpha (slow; needs OpenFOAM).'),
-		alphas: z.array(z.number()).optional().describe("Explicit non-uniform alpha list (overrides alpha_start/end/step — concentrate points near stall). TUI point-distribution parity."),
-		panels: z.number().optional().describe("XFOIL panel count (PPAR N, default 160)"),
-		bunching: z.number().optional().describe("XFOIL panel bunching (PPAR P; 1=uniform, >1=denser at LE/TE)"),
-		te_le_ratio: z.number().optional().describe("XFOIL TE/LE panel density ratio (PPAR T)"),
-		output_format: z
-			.enum(["text", "json", "both"])
-			.optional()
-			.describe("Output format: text (human-readable), json (structured), or both"),
-	},
+	TOOL_CATALOG.generate_polar.schema,
 	async (args) => {
 		const {
 			airfoil,
@@ -610,10 +536,26 @@ registerTool(
 				},
 			);
 
-			// Analyze polar
-			const chars = analyzePolar(polar);
+			// Analyze polar — NON-throwing: a 1/2/0-valid-point polar keeps its
+			// dataset and reports characteristics as null with a concise note
+			// (section-6 F4: short sweeps used to come back as isError, losing the
+			// points the agent actually asked for).
+			const chars = tryAnalyzePolar(polar);
+			const characteristics = chars
+				? {
+						CL_max: chars.CL_max,
+						alpha_CLmax: chars.alpha_CLmax,
+						LD_max: chars.LD_max,
+						alpha_LDmax: chars.alpha_LDmax,
+						alpha_0: chars.alpha_0,
+						CL_alpha: chars.CL_alpha,
+						CD_min: chars.CD_min,
+						CM_0: chars.CM_0,
+					}
+				: null;
 
-			// Structured output
+			// Structured output (note only when characteristics are unavailable,
+			// so the normal 3+ output shape is byte-for-byte unchanged)
 			const structuredResult = {
 				airfoil: airfoilObj.name,
 				conditions: {
@@ -629,16 +571,8 @@ registerTool(
 					CM: p.CM,
 					LD: safeLD(p.CL, p.CD),
 				})),
-				characteristics: {
-					CL_max: chars.CL_max,
-					alpha_CLmax: chars.alpha_CLmax,
-					LD_max: chars.LD_max,
-					alpha_LDmax: chars.alpha_LDmax,
-					alpha_0: chars.alpha_0,
-					CL_alpha: chars.CL_alpha,
-					CD_min: chars.CD_min,
-					CM_0: chars.CM_0,
-				},
+				characteristics,
+				...(chars ? {} : { note: POLAR_CHARACTERISTICS_NOTE }),
 				source: polar.source,
 			};
 
@@ -656,13 +590,17 @@ Polar for ${airfoilName} at Re = ${reNum.toExponential(2)}
 ${"═".repeat(50)}
 
 ${table}
-
+${chars
+	? `
 Key Characteristics:
   CL_max = ${chars.CL_max.toFixed(3)} at α = ${chars.alpha_CLmax.toFixed(1)}°
   (L/D)_max = ${chars.LD_max.toFixed(1)} at α = ${chars.alpha_LDmax.toFixed(1)}°
   α_0 (zero-lift) = ${chars.alpha_0.toFixed(2)}°
   CL_α = ${chars.CL_alpha.toFixed(3)} per degree
-  CD_min = ${chars.CD_min.toFixed(5)}
+  CD_min = ${chars.CD_min.toFixed(5)}`
+	: `
+Key Characteristics:
+  ${POLAR_CHARACTERISTICS_NOTE}`}
 `.trim();
 
 			// Return based on output format
@@ -696,6 +634,21 @@ Key Characteristics:
 // =============================================================================
 const vspService = new VSPService();
 
+// Serialize every VSP handler that touches the shared session model
+// (VSPService.currentModel and/or the session .vsp3). Each handler spawns a
+// Python subprocess that reads and writes that file, and MCP requests dispatch
+// concurrently — without serialization two ops interleave their reads/writes
+// (last-writer-wins corruption) and the in-memory model can disagree with the
+// file. The chain guarantees each op finishes before the next starts. It is a
+// SEPARATE lock from the vault chain (vault ops keep their parallelism), and it
+// only covers session-dependent work: pure probes (vsp_check_status,
+// vsp_fea_list_materials) and long unrelated solves (cfd_run's OpenFOAM phase)
+// never hold it (F1).
+const vspOpLock = createOpLock({ waitTotalMs: OP_LOCK_VSP_WAIT_MS });
+function withVSPLock<T>(fn: () => Promise<T>): Promise<T> {
+	return vspOpLock.withLock(fn);
+}
+
 // =============================================================================
 // Tool registration — TOP LEVEL, both modes.
 // registerTool gates the server.tool() call internally; the handlers must
@@ -709,15 +662,7 @@ const vspService = new VSPService();
 // Compare multiple airfoils
 registerTool(
 	"compare_airfoils",
-	{
-		airfoils: z.array(z.string()).min(1).describe("List of airfoil names to compare"),
-		alpha: z.number().default(5).describe("Angle of attack for comparison"),
-		Re: z.number().describe("Reynolds number"),
-		output_format: z
-			.enum(["text", "json", "both"])
-			.optional()
-			.describe("Output format: text (human-readable), json (structured), or both"),
-	},
+	TOOL_CATALOG.compare_airfoils.schema,
 	async ({ airfoils, alpha, Re, output_format = "both" }) => {
 		try {
 			const results = [];
@@ -814,9 +759,7 @@ Best L/D: ${results[0].name} with L/D = ${ld(results[0]).toFixed(1)}
 // Generate NACA airfoil
 registerTool(
 	"generate_naca",
-	{
-		designation: z.string().describe('NACA designation (e.g., "2412", "0012")'),
-	},
+	TOOL_CATALOG.generate_naca.schema,
 	async ({ designation }) => {
 		try {
 			const digits = designation.replace(/\D/g, "");
@@ -857,10 +800,7 @@ Coordinates: ${airfoil.coordinates?.x.length ?? 0} points
 // Export airfoil coordinates
 registerTool(
 	"export_coordinates",
-	{
-		airfoil: z.string().describe("NACA designation or airfoil name"),
-		format: z.enum(["dat", "json"]).default("dat").describe("Export format"),
-	},
+	TOOL_CATALOG.export_coordinates.schema,
 	async ({ airfoil, format }) => {
 		try {
 			const airfoilObj = createAirfoil(airfoil);
@@ -896,11 +836,7 @@ registerTool(
 // List available airfoils (queries real UIUC database)
 registerTool(
 	"list_airfoils",
-	{
-		query: z.string().optional().describe("Search query to filter airfoils"),
-		category: z.string().optional().describe("Filter by category (e.g., symmetric, general-aviation, laminar)"),
-		limit: z.number().optional().describe("Max results (default: 50)"),
-	},
+	TOOL_CATALOG.list_airfoils.schema,
 	async ({ query, category, limit = 50 }) => {
 		// A negative/zero/NaN limit reached `slice(0, limit)` (negative → drop-from-end)
 		// and searchAirfoils's limit (negative → unlimited). Clamp to a sane positive
@@ -960,13 +896,7 @@ registerTool(
 // Get Cp distribution
 registerTool(
 	"get_cp_distribution",
-	{
-		airfoil: z.string().describe("NACA designation or airfoil name"),
-		alpha: z.number().describe("Angle of attack in degrees"),
-		Re: z.number().describe("Reynolds number"),
-		Mach: z.number().optional().describe("Mach number (default: 0)"),
-		Ncrit: z.number().optional().describe("Transition N-factor (default: 9)"),
-	},
+	TOOL_CATALOG.get_cp_distribution.schema,
 	async ({ airfoil, alpha, Re, Mach = 0, Ncrit = 9 }) => {
 		try {
 			const airfoilObj = createAirfoil(airfoil);
@@ -1036,13 +966,7 @@ Suction peak (CPmin) = ${cp.CPmin?.toFixed(4) ?? "n/a"}${cp.Mcrit != null ? `  �
 // Get boundary layer data
 registerTool(
 	"get_bl_data",
-	{
-		airfoil: z.string().describe("NACA designation or airfoil name"),
-		alpha: z.number().describe("Angle of attack in degrees"),
-		Re: z.number().describe("Reynolds number"),
-		Mach: z.number().optional().describe("Mach number (default: 0)"),
-		Ncrit: z.number().optional().describe("Transition N-factor (default: 9)"),
-	},
+	TOOL_CATALOG.get_bl_data.schema,
 	async ({ airfoil, alpha, Re, Mach = 0, Ncrit = 9 }) => {
 		try {
 			const airfoilObj = createAirfoil(airfoil);
@@ -1092,24 +1016,7 @@ Separation:
 // Inverse design
 registerTool(
 	"inverse_design",
-	{
-		airfoil: z.string().describe("Baseline airfoil for inverse design"),
-		mode: z
-			.enum(["mdes", "qdes"])
-			.describe("Design mode: mdes (full inverse) or qdes (mixed inverse)"),
-		alpha: z
-			.number()
-			.optional()
-			.describe("Design angle of attack (default: 5)"),
-		Re: z
-			.number()
-			.optional()
-			.describe("Reynolds number for baseline Cp (default: 1e6)"),
-		cp_scale: z
-			.number()
-			.optional()
-			.describe("Scale factor for target Cp (default: 1.0)"),
-	},
+	TOOL_CATALOG.inverse_design.schema,
 	async ({ airfoil, mode, alpha = 5, Re = 1e6, cp_scale = 1.0 }) => {
 		try {
 			const airfoilObj = createAirfoil(airfoil);
@@ -1169,10 +1076,7 @@ ${result.note ? `\n⚠ ${result.note}` : ""}
 // Inviscid analysis
 registerTool(
 	"analyze_inviscid",
-	{
-		airfoil: z.string().describe("NACA designation or airfoil name"),
-		alpha: z.number().describe("Angle of attack in degrees"),
-	},
+	TOOL_CATALOG.analyze_inviscid.schema,
 	async ({ airfoil, alpha }) => {
 		try {
 			const airfoilObj = createAirfoil(airfoil);
@@ -1205,18 +1109,7 @@ Note: No CD (requires viscous boundary layer)
 // Stall analysis
 registerTool(
 	"analyze_stall",
-	{
-		airfoil: z.string().describe("NACA designation or airfoil name"),
-		Re: z.number().describe("Reynolds number"),
-		alpha_start: z
-			.number()
-			.optional()
-			.describe("Starting alpha for polar (default: -2)"),
-		alpha_end: z
-			.number()
-			.optional()
-			.describe("Ending alpha for polar (default: 20)"),
-	},
+	TOOL_CATALOG.analyze_stall.schema,
 	async ({ airfoil, Re, alpha_start = -2, alpha_end = 20 }) => {
 		if (alpha_end <= alpha_start) {
 			return {
@@ -1268,14 +1161,7 @@ Stall Details:
 // CL-sweep polar (CSEQ mode)
 registerTool(
 	"generate_cl_polar",
-	{
-		airfoil: z.string().describe("NACA designation or airfoil name"),
-		Re: z.number().describe("Reynolds number"),
-		cl_start: z.number().optional().describe("Starting CL (default: 0)"),
-		cl_end: z.number().optional().describe("Ending CL (default: 1.5)"),
-		cl_step: z.number().optional().describe("CL step (default: 0.1)"),
-		Mach: z.number().optional().describe("Mach number (default: 0)"),
-	},
+	TOOL_CATALOG.generate_cl_polar.schema,
 	async ({
 		airfoil,
 		Re,
@@ -1336,17 +1222,7 @@ Converged: ${result.converged ? "Yes" : "No"} (${result.convergenceStats?.conver
 
 registerTool(
 	"batch_analyze",
-	{
-		airfoil: z.string().describe("NACA designation or airfoil name"),
-		alpha_range: z.object({
-			start: z.number().describe("Start angle of attack"),
-			end: z.number().describe("End angle of attack"),
-			step: z.number().describe("Step size"),
-		}).describe("Alpha range for sweep"),
-		Re_list: z.array(z.number()).describe("List of Reynolds numbers to analyze"),
-		Mach: z.number().optional().describe("Mach number (default: 0)"),
-		engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical", "openfoam"]).optional().describe("Analysis engine (same set as analyze_airfoil/generate_polar)"),
-	},
+	TOOL_CATALOG.batch_analyze.schema,
 	async ({ airfoil, alpha_range, Re_list, Mach = 0, engine = "auto" }) => {
 		if (!(Math.abs(alpha_range.step) > 0)) {
 			return { content: [{ type: "text", text: "Error: alpha_range.step must be non-zero." }], isError: true };
@@ -1446,13 +1322,7 @@ Analysis complete: ${results.length} polars generated
 
 registerTool(
 	"sensitivity_analysis",
-	{
-		baseline_airfoil: z.string().describe("Baseline NACA designation or airfoil name"),
-		alpha: z.number().describe("Angle of attack for analysis"),
-		Re: z.number().describe("Reynolds number"),
-		variables: z.array(z.enum(["thickness", "camber", "camber_pos"])).describe("Variables to analyze sensitivity for"),
-		delta: z.number().optional().describe("Perturbation size (default: 0.01 = 1%)"),
-	},
+	TOOL_CATALOG.sensitivity_analysis.schema,
 	async ({ baseline_airfoil, alpha, Re, variables, delta: deltaIn = 0.01 }) => {
 		try {
 			// Shared finite-difference logic (also the CLI `sensitivity` command).
@@ -1513,14 +1383,13 @@ const vault = initVault(vaultDir);
 // vault_list_polars can run DURING a vault_save_polar's awaits (before storePolar
 // sets the in-memory map) and return a stale/empty list — the observed save→list
 // race. Chaining every vault op guarantees each finishes before the next starts.
-let _vaultOpChain: Promise<unknown> = Promise.resolve();
+// The vault chain is a SEPARATE lock from the VSP session chain: vault ops never
+// block VSP ops or vice versa (F1).
+import { createOpLock } from "./op-lock";
+import { OP_LOCK_VAULT_WAIT_MS, OP_LOCK_VSP_WAIT_MS } from "./op-lock-policy";
+const vaultOpLock = createOpLock({ waitTotalMs: OP_LOCK_VAULT_WAIT_MS });
 function withVaultLock<T>(fn: () => Promise<T>): Promise<T> {
-	const run = _vaultOpChain.then(fn, fn);
-	_vaultOpChain = run.then(
-		() => undefined,
-		() => undefined,
-	);
-	return run;
+	return vaultOpLock.withLock(fn);
 }
 
 // Initialize workspace if needed
@@ -1538,18 +1407,7 @@ function withVaultLock<T>(fn: () => Promise<T>): Promise<T> {
 // Save polar to vault
 registerTool(
 	"vault_save_polar",
-	{
-		airfoil: z.string().describe("Airfoil name"),
-		Re: z.number().describe("Reynolds number"),
-		polar: z.array(z.object({
-			alpha: z.number(),
-			CL: z.number(),
-			CD: z.number(),
-			CM: z.number().optional(),
-		})).describe("Polar data points"),
-		notes: z.string().optional().describe("Optional notes"),
-		tags: z.array(z.string()).optional().describe("Optional tags"),
-	},
+	TOOL_CATALOG.vault_save_polar.schema,
 	async ({ airfoil, Re, polar, notes, tags }) => withVaultLock(async () => {
 		try {
 			// Ensure workspace is loaded
@@ -1620,10 +1478,7 @@ registerTool(
 // List polars from vault
 registerTool(
 	"vault_list_polars",
-	{
-		airfoil: z.string().optional().describe("Filter by airfoil name"),
-		limit: z.number().optional().describe("Max results (default: 20)"),
-	},
+	TOOL_CATALOG.vault_list_polars.schema,
 	async ({ airfoil, limit = 20 }) => withVaultLock(async () => {
 		try {
 			let ws = vault.getWorkspace();
@@ -1646,8 +1501,12 @@ registerTool(
 				);
 			}
 
-			// Limit results
-			polars = polars.slice(0, limit);
+			// Same clamp policy as list_airfoils: only finite positive limits
+			// slice; negative/zero/NaN fall back to the documented default and
+			// huge values cap at 5000 — a negative limit must never reach
+			// `slice(0, negative)` (which drops from the END of the list).
+			const lim = Number.isFinite(limit) && limit > 0 ? Math.min(Math.floor(limit), 5000) : 20;
+			polars = polars.slice(0, lim);
 
 			const results = polars.map(p => ({
 				id: p.id,
@@ -1678,9 +1537,7 @@ registerTool(
 // Get a specific polar
 registerTool(
 	"vault_get_polar",
-	{
-		id: z.string().describe("Polar ID"),
-	},
+	TOOL_CATALOG.vault_get_polar.schema,
 	async ({ id }) => withVaultLock(async () => {
 		try {
 			let ws = vault.getWorkspace();
@@ -1732,9 +1589,7 @@ registerTool(
 // Delete a polar
 registerTool(
 	"vault_delete_polar",
-	{
-		id: z.string().describe("Polar ID to delete"),
-	},
+	TOOL_CATALOG.vault_delete_polar.schema,
 	async ({ id }) => withVaultLock(async () => {
 		try {
 			let ws = vault.getWorkspace();
@@ -1762,10 +1617,7 @@ registerTool(
 // Export a polar
 registerTool(
 	"vault_export_polar",
-	{
-		id: z.string().describe("Polar ID to export"),
-		format: z.enum(["csv", "json", "xfoil"]).describe("Export format"),
-	},
+	TOOL_CATALOG.vault_export_polar.schema,
 	async ({ id, format }) => withVaultLock(async () => {
 		try {
 			let ws = vault.getWorkspace();
@@ -1848,10 +1700,8 @@ registerTool(
 // Create a new VSP model
 registerTool(
 	"vsp_create_model",
-	{
-		name: z.string().optional().describe("Model name (default: 'AeroTUI Design')"),
-	},
-	async ({ name = "AeroTUI Design" }) => {
+	TOOL_CATALOG.vsp_create_model.schema,
+	async ({ name = "AeroTUI Design" }) => withVSPLock(async () => {
 		try {
 			const model = await vspService.createModel(name);
 
@@ -1872,18 +1722,14 @@ registerTool(
 				isError: true,
 			};
 		}
-	},
+	}),
 );
 
 // Create a ready-made demo aircraft (same shared presets as the TUI/CLI)
 registerTool(
 	"vsp_create_demo",
-	{
-		type: z
-			.enum(["glider", "cessna", "uav", "airliner", "flyingwing"])
-			.describe("Demo aircraft type"),
-	},
-	async ({ type }) => {
+	TOOL_CATALOG.vsp_create_demo.schema,
+	async ({ type }) => withVSPLock(async () => {
 		try {
 			const def = await vspService.createDemo(type);
 			const model = vspService.getCurrentModel();
@@ -1906,35 +1752,14 @@ registerTool(
 				isError: true,
 			};
 		}
-	},
+	}),
 );
 
 // Build a multi-section wing lofted from library airfoils (the wing builder)
 registerTool(
 	"vsp_build_wing",
-	{
-		name: z.string().optional().describe("Wing name (default: 'Wing')"),
-		stations: z
-			.array(
-				z.object({
-					airfoil: z.string().describe("Library airfoil name (e.g. 'NACA 2412', 'clark-y')"),
-					chord: z.number().describe("Chord at this station (m)"),
-					twist: z.number().optional().describe("Twist/incidence at this station (deg)"),
-				}),
-			)
-			.min(2)
-			.describe("Cross-section stations, root→tip (≥2)"),
-		segments: z
-			.array(
-				z.object({
-					span: z.number().describe("Segment span (m, half-wing)"),
-					sweep: z.number().optional().describe("LE sweep (deg)"),
-					dihedral: z.number().optional().describe("Dihedral (deg)"),
-				}),
-			)
-			.describe("Segments joining the stations (exactly stations−1)"),
-	},
-	async ({ name = "Wing", stations, segments }) => {
+	TOOL_CATALOG.vsp_build_wing.schema,
+	async ({ name = "Wing", stations, segments }) => withVSPLock(async () => {
 		try {
 			const geom = await vspService.buildWing({ name, stations, segments });
 			return {
@@ -1955,38 +1780,14 @@ registerTool(
 				isError: true,
 			};
 		}
-	},
+	}),
 );
 
 // Assemble a full aircraft (wing + optional fuselage + H/V tails) into one model.
 registerTool(
 	"vsp_build_aircraft",
-	{
-		name: z.string().optional().describe("Model name (default: 'aircraft')"),
-		wing: z.object({
-			span: z.number().describe("Total wingspan (m)"),
-			rootChord: z.number().describe("Root chord (m)"),
-			tipChord: z.number().optional().describe("Tip chord (m)"),
-			sweep: z.number().optional().describe("LE sweep (deg)"),
-			dihedral: z.number().optional().describe("Dihedral (deg)"),
-			airfoilFile: z.string().optional().describe("Path to a .dat airfoil for the wing section"),
-		}).describe("Main wing"),
-		fuselage: z.object({
-			length: z.number().describe("Fuselage length (m)"),
-			diameter: z.number().describe("Max diameter (m)"),
-		}).optional().describe("Optional fuselage"),
-		hTail: z.object({
-			span: z.number(),
-			rootChord: z.number(),
-			xLoc: z.number().describe("Aft position of the tail (m)"),
-		}).optional().describe("Optional horizontal stabiliser"),
-		vTail: z.object({
-			span: z.number(),
-			rootChord: z.number(),
-			xLoc: z.number().describe("Aft position of the fin (m)"),
-		}).optional().describe("Optional vertical stabiliser"),
-	},
-	async ({ name = "aircraft", wing, fuselage, hTail, vTail }) => {
+	TOOL_CATALOG.vsp_build_aircraft.schema,
+	async ({ name = "aircraft", wing, fuselage, hTail, vTail }) => withVSPLock(async () => {
 		try {
 			const preset = {
 				wing: { name: "Wing", ...wing },
@@ -2015,12 +1816,12 @@ registerTool(
 				isError: true,
 			};
 		}
-	},
+	}),
 );
 
 // CFD validation presets — list + verify (pure; no OpenFOAM needed to browse or
 // to check a result an agent already has).
-registerTool("cfd_list_presets", {}, async () => {
+registerTool("cfd_list_presets", TOOL_CATALOG.cfd_list_presets.schema, async () => {
 	const { CFD_PRESETS } = await import("../integrations/openfoam/cfd-presets");
 	return {
 		content: [{
@@ -2044,12 +1845,7 @@ registerTool("cfd_list_presets", {}, async () => {
 
 registerTool(
 	"cfd_verify",
-	{
-		preset: z.string().describe("Preset id (see cfd_list_presets)"),
-		cl: z.number().describe("Result lift coefficient"),
-		cd: z.number().describe("Result drag coefficient"),
-		cm: z.number().optional().describe("Result pitching-moment coefficient"),
-	},
+	TOOL_CATALOG.cfd_verify.schema,
 	async ({ preset, cl, cd, cm }) => {
 		const { getCfdPreset, verifyAgainstPreset } = await import("../integrations/openfoam/cfd-presets");
 		const p = getCfdPreset(preset);
@@ -2075,21 +1871,17 @@ registerTool(
 // go build-wing → cfd_run without a manual extract step.
 registerTool(
 	"cfd_run",
-	{
-		airfoil: z.string().optional().describe('Airfoil name/NACA designation (e.g. "NACA 0012"). Omit if using componentId.'),
-		componentId: z.string().optional().describe("Wing component ID to extract a section from (needs a loaded VSP model). Alternative to airfoil."),
-		station: z.number().min(0).max(1).optional().describe("Spanwise station 0-1 for componentId extraction (default: 0 = root)."),
-		alpha: z.number().describe("Angle of attack in degrees"),
-		Re: z.number().describe("Reynolds number"),
-		Mach: z.number().optional().describe("Mach number (default: 0)"),
-	},
+	TOOL_CATALOG.cfd_run.schema,
 	async ({ airfoil, componentId, station = 0, alpha, Re, Mach = 0 }) => {
 		try {
 			const { createAirfoil, coordinatesToAirfoil } = await import("../core/airfoil");
 			let af: Airfoil;
 			if (componentId) {
+				// The extraction reads the shared session model — serialize it.
+				// The long OpenFOAM solve below must NOT hold the VSP lock, so only
+				// the extraction is chained (F1).
 				const { extractAirfoilFromWing } = await import("../integrations/openvsp/service");
-				const ex = await extractAirfoilFromWing(componentId, station);
+				const ex = await withVSPLock(() => extractAirfoilFromWing(componentId, station));
 				if (!ex.success || !ex.data) {
 					return {
 						content: [{ type: "text", text: `Could not extract section from ${componentId}: ${ex.error || "unknown error"}. Load a VSP model with a wing first (vsp_load_model / vsp_build_wing).` }],
@@ -2118,6 +1910,10 @@ registerTool(
 						CD: result.CD,
 						CM: result.CM,
 						LD: result.CD !== 0 ? safeLD(result.CL, result.CD) : null,
+						// Truthful completion: false = diverged/interrupted solve,
+						// partial coefficients are never presented as converged.
+						completed: result.converged !== false,
+						converged: result.converged,
 					}, null, 2),
 				}],
 			};
@@ -2135,17 +1931,8 @@ registerTool(
 // Add a wing to the model
 registerTool(
 	"vsp_add_wing",
-	{
-		name: z.string().optional().describe("Wing name (default: 'Main Wing')"),
-		span: z.number().positive().describe("Total wingspan in meters"),
-		rootChord: z.number().positive().describe("Root chord length in meters"),
-		tipChord: z.number().positive().optional().describe("Tip chord length in meters (default: same as root)"),
-		sweep: z.number().optional().describe("Sweep angle in degrees (default: 0)"),
-		dihedral: z.number().optional().describe("Dihedral angle in degrees (default: 0)"),
-		twist: z.number().optional().describe("Tip twist angle in degrees (default: 0)"),
-		airfoilFile: z.string().optional().describe("Path to .dat airfoil file to use"),
-	},
-	async ({ name = "Main Wing", span, rootChord, tipChord, sweep, dihedral, twist, airfoilFile }) => {
+	TOOL_CATALOG.vsp_add_wing.schema,
+	async ({ name = "Main Wing", span, rootChord, tipChord, sweep, dihedral, twist, airfoilFile }) => withVSPLock(async () => {
 		try {
 			const model = vspService.getCurrentModel();
 			if (!model) {
@@ -2188,18 +1975,14 @@ registerTool(
 				isError: true,
 			};
 		}
-	},
+	}),
 );
 
 // Add a fuselage to the model
 registerTool(
 	"vsp_add_fuselage",
-	{
-		name: z.string().optional().describe("Fuselage name (default: 'Fuselage')"),
-		length: z.number().positive().describe("Fuselage length in meters"),
-		diameter: z.number().positive().describe("Maximum fuselage diameter in meters"),
-	},
-	async ({ name = "Fuselage", length, diameter }) => {
+	TOOL_CATALOG.vsp_add_fuselage.schema,
+	async ({ name = "Fuselage", length, diameter }) => withVSPLock(async () => {
 		try {
 			const model = vspService.getCurrentModel();
 			if (!model) {
@@ -2227,16 +2010,14 @@ registerTool(
 				isError: true,
 			};
 		}
-	},
+	}),
 );
 
 // Save the current model to file
 registerTool(
 	"vsp_save_model",
-	{
-		filepath: z.string().describe("Output path for .vsp3 file"),
-	},
-	async ({ filepath }) => {
+	TOOL_CATALOG.vsp_save_model.schema,
+	async ({ filepath }) => withVSPLock(async () => {
 		try {
 			// Check for temp session model (used by sequential MCP calls)
 			const tempSessionPath = VSP_TEMP_MODEL_PATH;
@@ -2265,18 +2046,14 @@ registerTool(
 				isError: true,
 			};
 		}
-	},
+	}),
 );
 
 // Set airfoil on a wing from AeroTUI airfoil
 registerTool(
 	"vsp_set_wing_airfoil",
-	{
-		wingId: z.string().describe("Wing component ID"),
-		airfoil: z.string().describe("NACA designation or airfoil name from AeroTUI"),
-		sectionIndex: z.number().optional().describe("Wing section index (default: 0 = root, applies to all sections)"),
-	},
-	async ({ wingId, airfoil, sectionIndex = 0 }) => {
+	TOOL_CATALOG.vsp_set_wing_airfoil.schema,
+	async ({ wingId, airfoil, sectionIndex = 0 }) => withVSPLock(async () => {
 		try {
 			// Create airfoil and export to temp .dat file
 			const airfoilObj = createAirfoil(airfoil);
@@ -2314,17 +2091,14 @@ registerTool(
 				isError: true,
 			};
 		}
-	},
+	}),
 );
 
 // Export model to various formats
 registerTool(
 	"vsp_export_model",
-	{
-		filepath: z.string().describe("Output file path"),
-		format: z.enum(["stl", "obj", "step", "iges", "dxf", "svg"]).describe("Export format"),
-	},
-	async ({ filepath, format }) => {
+	TOOL_CATALOG.vsp_export_model.schema,
+	async ({ filepath, format }) => withVSPLock(async () => {
 		try {
 			const model = vspService.getCurrentModel();
 			if (!model) {
@@ -2353,16 +2127,14 @@ registerTool(
 				isError: true,
 			};
 		}
-	},
+	}),
 );
 
 // Open OpenVSP GUI with the current model
 registerTool(
 	"vsp_open_gui",
-	{
-		filepath: z.string().optional().describe("Path to .vsp3 file to open (uses current model if not specified)"),
-	},
-	async ({ filepath }) => {
+	TOOL_CATALOG.vsp_open_gui.schema,
+	async ({ filepath }) => withVSPLock(async () => {
 		try {
 			const status = await checkVSPAvailability();
 			if (!status.available && !status.executablePath) {
@@ -2459,13 +2231,13 @@ registerTool(
 				isError: true,
 			};
 		}
-	},
+	}),
 );
 
 // Check VSP availability
 registerTool(
 	"vsp_check_status",
-	{},
+	TOOL_CATALOG.vsp_check_status.schema,
 	async () => {
 		try {
 			const status = await checkVSPAvailability();
@@ -2495,10 +2267,8 @@ registerTool(
 // Load VSP model
 registerTool(
 	"vsp_load_model",
-	{
-		filepath: z.string().describe("Path to .vsp3 model file"),
-	},
-	async ({ filepath }) => {
+	TOOL_CATALOG.vsp_load_model.schema,
+	async ({ filepath }) => withVSPLock(async () => {
 		try {
 			const model = await vspService.loadModel(filepath);
 			// Make it the session model so the NEXT tool (vsp_run_vspaero / vsp_fea_* /
@@ -2530,14 +2300,14 @@ registerTool(
 				isError: true,
 			};
 		}
-	},
+	}),
 );
 
 // List VSP components
 registerTool(
 	"vsp_list_components",
-	{},
-	async () => {
+	TOOL_CATALOG.vsp_list_components.schema,
+	async () => withVSPLock(async () => {
 		try {
 			const model = vspService.getCurrentModel();
 			if (!model) {
@@ -2568,17 +2338,14 @@ registerTool(
 				isError: true,
 			};
 		}
-	},
+	}),
 );
 
 // Extract airfoil from wing using OpenVSP Python API
 registerTool(
 	"vsp_extract_airfoil",
-	{
-		componentId: z.string().describe("Wing component ID"),
-		station: z.number().min(0).max(1).describe("Spanwise station (0-1)"),
-	},
-	async ({ componentId, station }) => {
+	TOOL_CATALOG.vsp_extract_airfoil.schema,
+	async ({ componentId, station }) => withVSPLock(async () => {
 		try {
 			const model = vspService.getCurrentModel();
 			if (!model) {
@@ -2597,7 +2364,9 @@ registerTool(
 				};
 			}
 
-			if (component.type !== "WING") {
+			// Canonical case-insensitive check: the OpenVSP Python API reports
+			// "Wing" (loaded models) while the internal builders store "WING".
+			if (!isWingType(component.type)) {
 				return {
 					content: [{ type: "text", text: `Component is not a wing: ${component.type}` }],
 					isError: true,
@@ -2655,23 +2424,14 @@ registerTool(
 				isError: true,
 			};
 		}
-	},
+	}),
 );
 
 // Run VSPAero analysis
 registerTool(
 	"vsp_run_vspaero",
-	{
-		alpha: z.union([z.number(), z.array(z.number())]).describe("Angle(s) of attack (a single value or a sweep array)"),
-		mach: z.number().optional().describe("Mach number (default: 0)"),
-		beta: z.number().optional().describe("Sideslip angle β in degrees (default: 0)"),
-		reynoldsNumber: z.number().optional().describe("Reference Reynolds number (ReCref)"),
-		refArea: z.number().optional().describe("Reference area Sref"),
-		refSpan: z.number().optional().describe("Reference span bref"),
-		refChord: z.number().optional().describe("Reference chord cref"),
-		analysisType: z.enum(["panel", "vortex_lattice"]).optional().describe("Analysis method"),
-	},
-	async ({ alpha, mach = 0, beta, reynoldsNumber, refArea, refSpan, refChord, analysisType = "vortex_lattice" }) => {
+	TOOL_CATALOG.vsp_run_vspaero.schema,
+	async ({ alpha, mach = 0, beta, reynoldsNumber, refArea, refSpan, refChord, analysisType = "vortex_lattice" }) => withVSPLock(async () => {
 		try {
 			const model = vspService.getCurrentModel();
 			if (!model) {
@@ -2723,7 +2483,7 @@ ${table}
 				isError: true,
 			};
 		}
-	},
+	}),
 );
 // =============================================================================
 // FEA / Structures Tools (OpenVSP FEA mesh + CalculiX solve)
@@ -2753,7 +2513,7 @@ async function resolveFeaGeom(geomId?: string): Promise<string | null> {
 	return (wing ?? g.data[0]).id;
 }
 
-registerTool("vsp_fea_list_structures", {}, async () => {
+registerTool("vsp_fea_list_structures", TOOL_CATALOG.vsp_fea_list_structures.schema, async () => withVSPLock(async () => {
 	const r = await feaListStructures();
 	if (!r.success) return feaError(r.error ?? "list failed");
 	return feaText({
@@ -2773,36 +2533,26 @@ registerTool("vsp_fea_list_structures", {}, async () => {
 			})),
 		})),
 	});
-});
+}),
+);
 
 registerTool(
 	"vsp_fea_add_structure",
-	{
-		geomId: z.string().optional().describe("Parent geometry id (default: first geom)"),
-		name: z.string().optional().describe("Structure name"),
-	},
-	async (args) => {
+	TOOL_CATALOG.vsp_fea_add_structure.schema,
+	async (args) => withVSPLock(async () => {
 		const { geomId, name } = args as { geomId?: string; name?: string };
 		const gid = await resolveFeaGeom(geomId);
 		if (!gid) return feaError("no geometry in the model — add a wing first (vsp_add_wing)");
 		const r = await feaAddStructure(gid, { name });
 		if (!r.success) return feaError(r.error ?? "add failed");
 		return feaText({ success: true, structure: r.data, message: `Added structure '${r.data?.name}'` });
-	},
+	}),
 );
 
 registerTool(
 	"vsp_fea_add_part",
-	{
-		type: z
-			.enum(["rib", "spar", "polyspar", "slice", "ribarray", "fixpoint", "dome", "trim"])
-			.describe("Part kind"),
-		location: z.number().optional().describe("relative span/chord centre 0-1 (spars: keep ≲0.45)"),
-		theta: z.number().optional().describe("in-plane angle, degrees"),
-		structIndex: z.number().optional().describe("structure index (default 0)"),
-		geomId: z.string().optional().describe("Parent geometry id (default: first geom)"),
-	},
-	async (args) => {
+	TOOL_CATALOG.vsp_fea_add_part.schema,
+	async (args) => withVSPLock(async () => {
 		const { type, location, theta, structIndex = 0, geomId } = args as {
 			type: FeaPartType;
 			location?: number;
@@ -2815,17 +2565,13 @@ registerTool(
 		const r = await feaAddPart(gid, structIndex, type, { location, theta });
 		if (!r.success) return feaError(r.error ?? "add failed");
 		return feaText({ success: true, structure: r.data, message: `Added ${type}` });
-	},
+	}),
 );
 
 registerTool(
 	"vsp_fea_delete_part",
-	{
-		partId: z.string().describe("Part id to delete"),
-		structIndex: z.number().optional().describe("structure index (default 0)"),
-		geomId: z.string().optional().describe("Parent geometry id (default: first geom)"),
-	},
-	async (args) => {
+	TOOL_CATALOG.vsp_fea_delete_part.schema,
+	async (args) => withVSPLock(async () => {
 		const { partId, structIndex = 0, geomId } = args as {
 			partId: string;
 			structIndex?: number;
@@ -2836,17 +2582,13 @@ registerTool(
 		const r = await feaDeletePart(gid, structIndex, partId);
 		if (!r.success) return feaError(r.error ?? "delete failed");
 		return feaText({ success: true, structure: r.data });
-	},
+	}),
 );
 
 registerTool(
 	"vsp_fea_mesh",
-	{
-		structIndex: z.number().optional().describe("structure index (default 0)"),
-		geomId: z.string().optional().describe("Parent geometry id (default: first geom)"),
-		baseLen: z.number().optional().describe("base element edge length (omit for OpenVSP default)"),
-	},
-	async (args) => {
+	TOOL_CATALOG.vsp_fea_mesh.schema,
+	async (args) => withVSPLock(async () => {
 		const { structIndex = 0, geomId, baseLen } = args as {
 			structIndex?: number;
 			geomId?: string;
@@ -2864,18 +2606,13 @@ registerTool(
 			calculixPath: r.data.calculixPath,
 			message: `Meshed: ${r.data.nodes} nodes, ${r.data.elements} elements`,
 		});
-	},
+	}),
 );
 
 registerTool(
 	"vsp_fea_solve",
-	{
-		structIndex: z.number().optional().describe("structure index (default 0)"),
-		geomId: z.string().optional().describe("Parent geometry id (default: first geom)"),
-		load: z.number().optional().describe("total tip lift in Newtons (default 2000)"),
-		material: z.string().optional().describe("material name (see vsp_fea_list_materials)"),
-	},
-	async (args) => {
+	TOOL_CATALOG.vsp_fea_solve.schema,
+	async (args) => withVSPLock(async () => {
 		const { structIndex = 0, geomId, load = 2000, material } = args as {
 			structIndex?: number;
 			geomId?: string;
@@ -2905,10 +2642,10 @@ registerTool(
 			safetyFactor: sf,
 			frdPath: r.frdPath,
 		});
-	},
+	}),
 );
 
-registerTool("vsp_fea_list_materials", {}, async () =>
+registerTool("vsp_fea_list_materials", TOOL_CATALOG.vsp_fea_list_materials.schema, async () =>
 	feaText({
 		success: true,
 		materials: FEA_MATERIALS.map((m) => ({
@@ -2923,16 +2660,8 @@ registerTool("vsp_fea_list_materials", {}, async () =>
 
 registerTool(
 	"vsp_fea_aerostructural",
-	{
-		weightKg: z.number().optional().describe("aircraft weight in kg"),
-		weightN: z.number().optional().describe("aircraft weight in N (overrides weightKg)"),
-		loadFactor: z.number().optional().describe("limit load factor n (default 2.5)"),
-		material: z.string().optional().describe("material name (default Aluminium)"),
-		targetSF: z.number().optional().describe("required safety factor (default 1.5)"),
-		structIndex: z.number().optional().describe("structure index (default 0)"),
-		geomId: z.string().optional().describe("Parent geometry id (default: first geom)"),
-	},
-	async (args) => {
+	TOOL_CATALOG.vsp_fea_aerostructural.schema,
+	async (args) => withVSPLock(async () => {
 		const { weightKg, weightN, loadFactor, material, targetSF, structIndex = 0, geomId } = args as {
 			weightKg?: number;
 			weightN?: number;
@@ -2971,7 +2700,7 @@ registerTool(
 			pass: r.pass,
 			verdict: r.pass ? "PASS — structure meets the target margin" : "FAIL — increase structure or reduce load",
 		});
-	},
+	}),
 );
 
 // =============================================================================
@@ -2982,22 +2711,7 @@ registerTool(
 // Design-tab OptimizationPanel (same runOptimization), reachable by an agent.
 registerTool(
 	"optimize_airfoil",
-	{
-		airfoil: z.string().describe('Base airfoil, e.g. "NACA 2412"'),
-		preset: z
-			.enum(["cruise-efficiency", "low-speed-climb", "min-drag", "glider"])
-			.optional()
-			.describe("Named preset (sets objective + constraints + active variables)"),
-		objective: z
-			.enum(["maximize_ld", "minimize_drag", "maximize_cl", "maximize_ld_range"])
-			.optional()
-			.describe("Optimization objective (overrides the preset's)"),
-		targetCL: z.number().optional().describe("Target CL for L/D and min-drag objectives"),
-		Re: z.number().optional().describe("Reynolds number (default 1e6 / the preset's)"),
-		Mach: z.number().optional().describe("Mach number (default 0 / the preset's)"),
-		generations: z.number().optional().describe("Max GA generations (default 15)"),
-		population: z.number().optional().describe("Population size (default 20)"),
-	},
+	TOOL_CATALOG.optimize_airfoil.schema,
 	async (args) => {
 		const { airfoil, preset, objective, targetCL, Re, Mach, generations, population } =
 			args as Record<string, unknown>;
@@ -3040,15 +2754,7 @@ registerTool(
 // Mach sweep — hold alpha + Re, vary Mach (CLI `machsweep` parity).
 registerTool(
 	"mach_sweep",
-	{
-		airfoil: z.string().describe("NACA designation or airfoil name"),
-		alpha: z.number().describe("Fixed angle of attack in degrees"),
-		Re: z.number().describe("Fixed Reynolds number"),
-		mach_min: z.number().optional().describe("Sweep start Mach (default 0)"),
-		mach_max: z.number().optional().describe("Sweep end Mach (default 0.6)"),
-		mach_step: z.number().optional().describe("Mach increment (default 0.1)"),
-		engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical"]).optional().describe("Analysis engine (xfoil/neuralfoil show the Mach effect; analytical does not)"),
-	},
+	TOOL_CATALOG.mach_sweep.schema,
 	async (args) => {
 		const { airfoil, alpha, Re, mach_min = 0, mach_max = 0.6, mach_step = 0.1, engine = "auto" } =
 			args as Record<string, unknown>;
@@ -3080,15 +2786,7 @@ registerTool(
 // Flap hinge moment (real viscous XFOIL FMOM) — CLI `hmom` parity.
 registerTool(
 	"hinge_moment",
-	{
-		airfoil: z.string().describe("NACA designation or airfoil name"),
-		alpha: z.number().describe("Angle of attack in degrees"),
-		Re: z.number().describe("Reynolds number"),
-		hinge: z.number().optional().describe("Flap hinge x/c location (default 0.75)"),
-		deflection: z.number().optional().describe("Flap deflection in degrees (default 0)"),
-		Mach: z.number().optional().describe("Mach number (default 0)"),
-		Ncrit: z.number().optional().describe("Transition N-factor (default 9)"),
-	},
+	TOOL_CATALOG.hinge_moment.schema,
 	async (args) => {
 		const { airfoil, alpha, Re, hinge = 0.75, deflection = 0, Mach = 0, Ncrit = 9 } =
 			args as Record<string, unknown>;
@@ -3118,17 +2816,7 @@ registerTool(
 // Geometry modification (CLI tfac/tset/camber/flap/smooth/blend parity).
 registerTool(
 	"modify_airfoil",
-	{
-		operation: z
-			.enum(["thickness_scale", "thickness_set", "camber_scale", "flap", "smooth", "blend"])
-			.describe("Modification: thickness_scale(×), thickness_set(%), camber_scale(×), flap(deg), smooth, blend"),
-		airfoil: z.string().describe("Base airfoil (NACA or name)"),
-		amount: z.number().optional().describe("thickness_scale/camber_scale: factor · thickness_set: % · flap: degrees · smooth: strength 0-1"),
-		hinge: z.number().optional().describe("flap hinge x/c (default 0.75)"),
-		iterations: z.number().optional().describe("smooth iterations (default 2)"),
-		airfoil2: z.string().optional().describe("blend: the second airfoil"),
-		weight: z.number().optional().describe("blend weight 0-1 (0=first, 1=second, default 0.5)"),
-	},
+	TOOL_CATALOG.modify_airfoil.schema,
 	async (args) => {
 		const { operation, airfoil, amount, hinge = 0.75, iterations = 2, airfoil2, weight = 0.5 } =
 			args as Record<string, unknown>;
@@ -3183,16 +2871,7 @@ registerTool(
 // Export the four headline polar figures as PNG/SVG (Figure Studio parity).
 registerTool(
 	"export_figures",
-	{
-		airfoil: z.string().describe("NACA designation or airfoil name"),
-		Re: z.number().describe("Reynolds number"),
-		format: z.enum(["png", "svg"]).optional().describe("Figure format (default png)"),
-		alpha_start: z.number().optional().describe("Sweep start alpha (default -5)"),
-		alpha_end: z.number().optional().describe("Sweep end alpha (default 15)"),
-		alpha_step: z.number().optional().describe("Alpha step (default 0.5)"),
-		engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical"]).optional().describe("Analysis engine"),
-		dir: z.string().optional().describe("Output directory (default: a temp dir)"),
-	},
+	TOOL_CATALOG.export_figures.schema,
 	async (args) => {
 		const {
 			airfoil,
@@ -3237,11 +2916,11 @@ registerTool(
 // Design snapshots (Design-tab history/compare parity) — git-backed store.
 registerTool(
 	"design_list_snapshots",
-	{},
+	TOOL_CATALOG.design_list_snapshots.schema,
 	async () => {
 		try {
 			const { listSnapshots } = await import("../tui/design-snapshots");
-			const snaps = listSnapshots();
+			const snaps = await listSnapshots();
 			return { content: [{ type: "text", text: `${snaps.length} snapshot(s)` }, { type: "text", text: JSON.stringify(snaps, null, 2) }] };
 		} catch (error) {
 			return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : error}` }], isError: true };
@@ -3251,13 +2930,7 @@ registerTool(
 
 registerTool(
 	"design_save_snapshot",
-	{
-		airfoil: z.string().describe("Airfoil to snapshot (NACA or name)"),
-		alpha: z.number().optional().describe("Analysis alpha for the stored result (default 5)"),
-		Re: z.number().optional().describe("Reynolds number (default 1e6)"),
-		note: z.string().optional().describe("One-line note"),
-		engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical"]).optional().describe("Analysis engine"),
-	},
+	TOOL_CATALOG.design_save_snapshot.schema,
 	async (args) => {
 		const { airfoil, alpha = 5, Re = 1e6, note, engine = "auto" } = args as Record<string, unknown>;
 		try {
@@ -3269,7 +2942,11 @@ registerTool(
 			} catch {
 				// geometry-only snapshot
 			}
-			const snap = saveSnapshot(airfoilObj, { result, note: note as string | undefined });
+			const snapOutcome = await saveSnapshot(airfoilObj, { result, note: note as string | undefined });
+			if (!snapOutcome.ok) {
+				return { content: [{ type: "text", text: `Error: ${snapOutcome.reason ?? "snapshot save failed"}` }], isError: true };
+			}
+			const snap = snapOutcome.snapshot;
 			return { content: [{ type: "text", text: `Saved snapshot ${snap.id} (${snap.name})` }, { type: "text", text: JSON.stringify(snap, null, 2) }] };
 		} catch (error) {
 			return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : error}` }], isError: true };
@@ -3279,15 +2956,13 @@ registerTool(
 
 registerTool(
 	"design_restore_snapshot",
-	{
-		id: z.string().describe("Snapshot id (see design_list_snapshots)"),
-	},
+	TOOL_CATALOG.design_restore_snapshot.schema,
 	async (args) => {
 		const { id } = args as Record<string, unknown>;
 		try {
 			const { restoreSnapshot } = await import("../tui/design-snapshots");
 			const { exportAirfoilDat } = await import("../core/airfoil");
-			const a = restoreSnapshot(String(id));
+			const a = await restoreSnapshot(String(id));
 			if (!a) return { content: [{ type: "text", text: `Error: no snapshot "${id}"` }], isError: true };
 			return { content: [{ type: "text", text: `Restored ${id} (${a.name})` }, { type: "text", text: JSON.stringify({ name: a.name, points: a.coordinates?.x.length ?? 0, dat: exportAirfoilDat(a) }, null, 2) }] };
 		} catch (error) {
@@ -3298,21 +2973,18 @@ registerTool(
 
 registerTool(
 	"design_compare_snapshots",
-	{
-		idA: z.string().describe("First snapshot id"),
-		idB: z.string().describe("Second snapshot id"),
-	},
+	TOOL_CATALOG.design_compare_snapshots.schema,
 	async (args) => {
 		const { idA, idB } = args as Record<string, unknown>;
 		try {
 			const { listSnapshots, restoreSnapshot } = await import("../tui/design-snapshots");
 			const { computeGeometryProperties } = await import("../core/geometry");
-			const a = restoreSnapshot(String(idA));
-			const b = restoreSnapshot(String(idB));
+			const a = await restoreSnapshot(String(idA));
+			const b = await restoreSnapshot(String(idB));
 			if (!a || !b) return { content: [{ type: "text", text: `Error: could not restore ${!a ? idA : idB}` }], isError: true };
 			const ga = a.coordinates ? computeGeometryProperties(a.coordinates) : null;
 			const gb = b.coordinates ? computeGeometryProperties(b.coordinates) : null;
-			const snaps = listSnapshots();
+			const snaps = await listSnapshots();
 			const sa = snaps.find((s) => s.id === String(idA))?.result;
 			const sb = snaps.find((s) => s.id === String(idB))?.result;
 			const cmp = {
@@ -3334,13 +3006,15 @@ registerTool(
 
 // Dependency / environment status (CLI `doctor` parity) — lets an agent check
 // what analysis backends are actually installed before choosing an engine.
+// Uses the ASYNC report (bounded parallel probes): the sync report spawns
+// synchronously and would stall every concurrent MCP request (F2).
 registerTool(
 	"env_doctor",
-	{},
+	TOOL_CATALOG.env_doctor.schema,
 	async () => {
 		try {
-			const { getDependencyReport } = await import("../integrations/deps/checker");
-			const report = getDependencyReport();
+			const { getDependencyReportAsync } = await import("../integrations/deps/checker");
+			const report = await getDependencyReportAsync();
 			const missingNames = Object.entries(report.dependencies)
 				.filter(([, d]) => !d.installed)
 				.map(([k]) => k);
@@ -3355,14 +3029,16 @@ registerTool(
 );
 
 // Is the real NeuralFoil ML engine available (vs the analytical fallback)?
+// The import check is the ASYNC bounded verifier — the sync spawnSync variant
+// is CLI-only and would block every concurrent MCP request (F2).
 registerTool(
 	"neuralfoil_status",
-	{},
+	TOOL_CATALOG.neuralfoil_status.schema,
 	async () => {
 		try {
-			const { verifyNeuralFoilImport, neuralFoilPython } = await import("../integrations/neuralfoil/installer");
+			const { verifyNeuralFoilImportAsync, neuralFoilPython } = await import("../integrations/neuralfoil/installer");
 			const python = neuralFoilPython();
-			const available = python ? verifyNeuralFoilImport() : false;
+			const available = python ? await verifyNeuralFoilImportAsync() : false;
 			const text = available
 				? `NeuralFoil ML available (${python})`
 				: "NeuralFoil ML not installed — analysis falls back to the analytical estimate. Install with: aerotui neuralfoil install";
@@ -3377,7 +3053,7 @@ registerTool(
 // autoEngine, figure defaults. Read side of the settings surface.
 registerTool(
 	"get_config",
-	{},
+	TOOL_CATALOG.get_config.schema,
 	async () => {
 		try {
 			const { loadConfig } = await import("../config/loader");
@@ -3392,7 +3068,7 @@ registerTool(
 // Learn curriculum outline (the in-app theory + tool manuals).
 registerTool(
 	"learn_list_modules",
-	{},
+	TOOL_CATALOG.learn_list_modules.schema,
 	async () => {
 		try {
 			const { COURSE } = await import("../learn/content");
@@ -3414,9 +3090,7 @@ registerTool(
 // A single Learn section's content (structured blocks) by id.
 registerTool(
 	"learn_get_section",
-	{
-		section: z.string().describe('Section id, ideally "moduleId/sectionId" (bare ids are NOT unique across modules — e.g. "use" appears in 3)'),
-	},
+	TOOL_CATALOG.learn_get_section.schema,
 	async (args) => {
 		const { section } = args as Record<string, unknown>;
 		try {

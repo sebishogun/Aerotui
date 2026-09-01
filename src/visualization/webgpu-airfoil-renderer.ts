@@ -12,6 +12,7 @@
  */
 
 import type { AirfoilCoordinates } from "../core/types";
+import { computeFiniteYBounds } from "./airfoil-interpolation";
 
 /**
  * Runtime-only dynamic import helper.
@@ -345,10 +346,8 @@ async function createAirfoilScene(
 	const smooth = interpolateArcLength(coords, 1200);
 
 	// Compute bounds
-	const minY = Math.min(...smooth.y);
-	const maxY = Math.max(...smooth.y);
-	const absMax = Math.max(Math.abs(minY), Math.abs(maxY));
-	const yPad = absMax * 0.3;
+	const bounds = computeFiniteYBounds(smooth.y);
+	const yPad = bounds.extent * 0.3;
 
 	// Create scene
 	const scene = new three.Scene();
@@ -356,14 +355,14 @@ async function createAirfoilScene(
 
 	// Create orthographic camera (2D view)
 	const aspect = width / height;
-	const viewHeight = (absMax + yPad) * 2;
+	const viewHeight = (bounds.extent + yPad) * 2;
 	const viewWidth = viewHeight * aspect;
 
 	const camera = new three.OrthographicCamera(
 		-0.1, // left
 		1.1, // right (chord from 0 to 1)
-		absMax + yPad, // top
-		-(absMax + yPad), // bottom
+		bounds.extent + yPad, // top
+		-(bounds.extent + yPad), // bottom
 		0.1,
 		100,
 	);

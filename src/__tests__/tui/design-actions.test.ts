@@ -46,7 +46,7 @@ describe("design lineage", () => {
 		expect(designLineageHead("NACA 0012")).toBe("snap-b");
 	});
 
-	test("saving a modified design persists its exact geometry and advances its head", () => {
+	test("saving a modified design persists its exact geometry and advances its head", async () => {
 		const baseline = generateNACA4("2412");
 		const modified = {
 			...baseline,
@@ -55,8 +55,10 @@ describe("design lineage", () => {
 				y: baseline.coordinates!.y.map((value) => value * 1.1),
 			},
 		};
-		const snapshot = saveDesignVersion(modified, { note: "thicker" });
-		const restored = restoreSnapshot(snapshot.id);
+		const outcome = await saveDesignVersion(modified, { note: "thicker" });
+		if (!outcome.ok) throw new Error(`save failed: ${outcome.reason}`);
+		const snapshot = outcome.snapshot;
+		const restored = await restoreSnapshot(snapshot.id);
 
 		expect(restored?.coordinates?.y[20]).toBeCloseTo(modified.coordinates.y[20], 5);
 		expect(designLineageHead(modified.name)).toBe(snapshot.id);

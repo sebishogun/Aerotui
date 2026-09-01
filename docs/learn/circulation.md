@@ -6,6 +6,8 @@ _core · 9 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="what-is-circulation"></a>
+
 ## What circulation actually is
 
 _The net 'swirl' of the flow around the wing — and lift is proportional to it._
@@ -88,6 +90,8 @@ Circulation and the Kutta–Joukowski theorem (Anderson ch. 3).
 - Wikipedia contributors, *Kutta–Joukowski theorem*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Kutta%E2%80%93Joukowski_theorem>
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 
+<a id="kutta-condition"></a>
+
 ## Why a UNIQUE Γ develops: the Kutta condition
 
 _Inviscid theory allows any Γ; the sharp trailing edge picks the one that makes the flow leave smoothly._
@@ -115,6 +119,8 @@ _Kelvin: total circulation in the fluid is conserved (= 0 to start). So bound an
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 - Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
 
+<a id="vorticity"></a>
+
 ## Vorticity — circulation's local cousin
 
 _ω = ∇×u is the spin at a point; circulation is its integral over an area (Stokes)._
@@ -135,6 +141,8 @@ The clean trick of airfoil theory: the outer flow is irrotational (ω = 0), so a
 - Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
 - Wikipedia contributors, *Vortex lattice method*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Vortex_lattice_method>
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
+
+<a id="trailing-vortices"></a>
 
 ## From 2-D to a real wing: trailing vortices
 

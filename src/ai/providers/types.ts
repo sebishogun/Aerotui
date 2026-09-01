@@ -50,6 +50,10 @@ export interface ProviderConfig {
 export interface ProviderRequestOptions {
 	/** Abort the active request or stream. */
 	signal?: AbortSignal;
+	/** Non-streaming chat: hard cap for the whole request (default 120s). */
+	hardTimeoutMs?: number;
+	/** Non-streaming chat: body-read stall watchdog (default 60s). */
+	idleTimeoutMs?: number;
 }
 
 // =============================================================================

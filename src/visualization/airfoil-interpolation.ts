@@ -1,5 +1,48 @@
 import type { AirfoilCoordinates } from "../core/types";
 
+export interface FiniteYBounds {
+	min: number;
+	max: number;
+	center: number;
+	extent: number;
+}
+
+/** Scan one or two surfaces without allocating a combined array. */
+export function computeFiniteYBounds(
+	values: readonly number[],
+	extraValues?: readonly number[],
+): FiniteYBounds {
+	let min = Number.POSITIVE_INFINITY;
+	let max = Number.NEGATIVE_INFINITY;
+
+	for (let i = 0; i < values.length; i++) {
+		const value = values[i];
+		if (!Number.isFinite(value)) continue;
+		if (value < min) min = value;
+		if (value > max) max = value;
+	}
+	if (extraValues) {
+		for (let i = 0; i < extraValues.length; i++) {
+			const value = extraValues[i];
+			if (!Number.isFinite(value)) continue;
+			if (value < min) min = value;
+			if (value > max) max = value;
+		}
+	}
+
+	if (min === Number.POSITIVE_INFINITY) {
+		return { min: 0, max: 0, center: 0, extent: 1 };
+	}
+
+	const rawExtent = Math.max(Math.abs(min), Math.abs(max));
+	return {
+		min,
+		max,
+		center: min / 2 + max / 2,
+		extent: rawExtent > 0 ? rawExtent : 1,
+	};
+}
+
 /**
  * Compute cumulative arc length between consecutive points.
  */

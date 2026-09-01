@@ -3,21 +3,32 @@
  *
  * AeroTUI doesn't install or manage OpenFOAM; it DETECTS an existing install
  * (the `etc/bashrc` that activates it) and drives the bundled
- * `aerofoilNACA0012Steady` tutorial: clone it, set the two clean knobs the case
- * exposes (`angleOfAttack`, freestream `speed`) plus the viscosity for the target
- * Reynolds number, run `blockMesh → extrudeMesh → foamRun`, stream the solver
- * residuals (the "terminal as viewer"), and parse Cl/Cd/Cm from the
- * `forceCoeffsCompressible` function object.
+ * `aerofoilNACA0012Steady` tutorial: clone it into a collision-safe per-run
+ * case directory, set the two clean knobs the case exposes (`angleOfAttack`,
+ * freestream `speed`) plus the viscosity for the target Reynolds number, run
+ * `blockMesh → extrudeMesh → foamRun`, stream the solver residuals (the
+ * "terminal as viewer"), and parse Cl/Cd/Cm from the `forceCoeffsCompressible`
+ * function object.
+ *
+ * INCOMPRESSIBLE BY DESIGN: the solver is steady incompressible RANS — Mach 0
+ * is the documented sentinel (Re comes from rho·U·c/mu via the freestream
+ * reference speed). Any finite nonzero Mach is rejected up front, never
+ * relabelled as a compressible solve.
  *
  * Phase 1 is the NACA 0012 case (the tutorial's projection mesh). Arbitrary
  * airfoils (coords → OBJ → mesh) are Phase 2.
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
 	existsSync,
+	lstatSync,
+	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	renameSync,
+	rmSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
@@ -49,9 +60,22 @@ export interface FoamRunOptions {
 	alpha: number;
 	/** Reynolds number (chord = 1) */
 	reynolds: number;
+	/**
+	 * Mach number — the incompressible sentinel. The solver is incompressible:
+	 * Re is set by the freestream reference speed (rho·U·c/mu) and compressibility
+	 * is NOT solved. Only 0 (or absent) is accepted; a finite nonzero Mach is
+	 * rejected before any spawn rather than silently mislabelling the solve.
+	 */
+	Mach?: number;
 	/** solver iterations (steady); default 2000 */
 	iterations?: number;
-	/** case working directory; default ~/.local/share/aerotui/openfoam/run */
+	/**
+	 * Case working directory. Default: a collision-safe per-run directory under
+	 * <dataDir>/openfoam/runs (each call gets its own; concurrent runs never
+	 * share or clobber each other). An explicit caller-supplied dir keeps
+	 * caller-owned semantics — it is refused (not wiped) when non-empty and not
+	 * already an OpenFOAM case.
+	 */
 	caseDir?: string;
 	/**
 	 * Airfoil to mesh. Omit for NACA 0012 (the bundled geometry). When given, its
@@ -59,7 +83,9 @@ export interface FoamRunOptions {
 	 * airfoil can be run — not just NACA 0012.
 	 */
 	airfoil?: { name: string; coordinates: { x: number[]; y: number[] } };
-	/** freestream speed, m/s (sets the Mach number; default 50 ≈ M0.15). */
+	/** freestream reference speed, m/s — sets Re via rho·U·c/mu (default 50).
+	 *  The solve stays incompressible (Mach 0); speed does NOT set the Mach
+	 *  number. */
 	freestreamSpeed?: number;
 	/** turbulence model — RAS kOmegaSST/kOmega, or laminar (no turbulence). */
 	turbulenceModel?: TurbulenceModel;
@@ -328,6 +354,395 @@ export function resetOpenFOAMCache(): void {
 	cached = null;
 }
 
+// ---------------------------------------------------------------------------
+// Shared input validation — the earliest boundary for EVERY CFD entry point
+// (router, MCP, CLI, TUI, polar). Runs before any filesystem touch or spawn.
+// ---------------------------------------------------------------------------
+
+/**
+ * Validate the flow conditions of a CFD request. Returns a human-readable
+ * reason, or null when valid. Mach 0 (or absent) is the incompressible
+ * sentinel; a finite nonzero Mach is refused — the solver is incompressible,
+ * so accepting it would mislabel the result as a compressible solve.
+ */
+export function validateCfdConditions(opts: {
+	alpha: number;
+	reynolds: number;
+	Mach?: number;
+	speed?: number;
+}): string | null {
+	const { alpha, reynolds, Mach, speed } = opts;
+	if (!Number.isFinite(reynolds)) {
+		return "Re must be a finite number (got NaN/Infinity)";
+	}
+	if (!(reynolds > 0)) {
+		return `Re must be > 0 (got ${reynolds})`;
+	}
+	if (!Number.isFinite(alpha)) {
+		return "alpha must be a finite number (got NaN/Infinity)";
+	}
+	// The freestream reference speed sets Re (rho·U·c/mu); it must be finite
+	// and positive before any filesystem/spawn work.
+	if (speed !== undefined) {
+		if (!Number.isFinite(speed)) {
+			return "freestream speed must be a finite number (got NaN/Infinity)";
+		}
+		if (!(speed > 0)) {
+			return `freestream speed must be > 0 (got ${speed})`;
+		}
+	}
+	if (Mach === undefined) return null;
+	if (!Number.isFinite(Mach)) {
+		return "Mach must be a finite number (got NaN/Infinity)";
+	}
+	if (Mach !== 0) {
+		return (
+			"Mach must be 0 — the OpenFOAM engine is incompressible (Re is set via the " +
+			"freestream reference speed); a nonzero Mach would mislabel the solve. " +
+			"Use Mach=0 or a compressible engine (xfoil/neuralfoil)."
+		);
+	}
+	return null;
+}
+
+/** Collision-safe per-run case root: <dataDir>/openfoam/runs (mkdir'd once). */
+function managedCaseRoot(): string {
+	const root = join(getDataDir(), "openfoam", "runs");
+	mkdirSync(root, { recursive: true });
+	return root;
+}
+
+// ---------------------------------------------------------------------------
+// Managed-case retention: bounded best-effort. A fresh ownership/activity
+// marker (PID + token, written atomically) is placed in every managed case
+// dir at creation and removed ONLY after all solve output parsing finishes —
+// on success, error, and abort. While the marker is present AND the owning
+// process is alive the case is ACTIVE and pruning never touches it; crashed
+// (dead-pid), malformed, and completed (marker removed) cases are pruned by a
+// small fixed count plus an age cap. Caller-owned explicit dirs are never
+// pruned (they live outside the managed root).
+// ---------------------------------------------------------------------------
+
+/** Ownership/activity marker file inside each managed case dir. */
+export const CASE_MARKER_FILE = ".aerotui-run.json";
+
+/** Retention: keep the newest N completed managed cases... */
+export const RETAINED_CASE_COUNT = 8;
+/** ...and nothing older than this (7 days). */
+export const RETAINED_CASE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+interface CaseMarker {
+	/** pid of the process that owns the run (liveness check for pruners) */
+	pid: number;
+	/** per-run token (distinguishes runs within the same pid) */
+	token: string;
+	/** fake-clock-amenable creation timestamp */
+	createdAt: number;
+}
+
+let nowMsImpl: (() => number) | null = null;
+
+/** TEST-ONLY: pin the retention clock; null restores Date.now. */
+export function __setNowForTests(fn: (() => number) | null): void {
+	nowMsImpl = fn;
+}
+
+function nowMs(): number {
+	return nowMsImpl ? nowMsImpl() : Date.now();
+}
+
+/** Write the marker atomically (temp file + rename within the same dir). */
+function writeCaseMarker(caseDir: string): void {
+	const marker: CaseMarker = { pid: process.pid, token: randomUUID(), createdAt: nowMs() };
+	const target = join(caseDir, CASE_MARKER_FILE);
+	const tmp = `${target}.${marker.token}.tmp`;
+	writeFileSync(tmp, JSON.stringify(marker));
+	renameSync(tmp, target);
+}
+
+/**
+ * Remove the ownership marker (best-effort). Called in the run's finally —
+ * AFTER all solve output parsing — on every exit path; a marker-less case is
+ * a completed case and becomes prunable under the count/age policy.
+ */
+export function removeCaseMarker(caseDir: string): void {
+	try {
+		rmSync(join(caseDir, CASE_MARKER_FILE), { force: true });
+	} catch {
+		// best-effort — never mask the run result
+	}
+}
+
+/**
+ * Create a fresh, owner-private case directory for a default CFD run.
+ * mkdtemp's O_EXCL creation makes concurrent calls (same tick, same process,
+ * or across processes) impossible to collide — every call owns its directory
+ * and no run can rm/copy/read another's. The ownership marker is written
+ * immediately; if a racing pruner removes the still-empty dir first, the
+ * creation retries with a fresh directory.
+ */
+export function createManagedCaseDir(): string {
+	for (let attempt = 0; attempt < 3; attempt++) {
+		const dir = mkdtempSync(join(managedCaseRoot(), "case-"));
+		try {
+			writeCaseMarker(dir);
+			return dir;
+		} catch (e) {
+			if ((e as NodeJS.ErrnoException).code === "ENOENT") continue; // dir vanished
+			throw e;
+		}
+	}
+	throw new Error("could not create a managed case directory");
+}
+
+/** Is a pid alive from this process's view (EPERM = exists but not ours)? */
+function pidAlive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (e) {
+		return (e as NodeJS.ErrnoException).code === "EPERM";
+	}
+}
+
+/** Marker state: absent (completed/pre-marker), active, stale, or malformed. */
+type MarkerState = { kind: "absent" } | { kind: "active" } | { kind: "stale" } | { kind: "malformed" };
+
+function readCaseMarker(caseDir: string): MarkerState {
+	let raw: string;
+	try {
+		raw = readFileSync(join(caseDir, CASE_MARKER_FILE), "utf-8");
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code === "ENOENT") return { kind: "absent" };
+		return { kind: "malformed" };
+	}
+	let m: unknown;
+	try {
+		m = JSON.parse(raw);
+	} catch {
+		return { kind: "malformed" };
+	}
+	if (
+		typeof m !== "object" ||
+		m === null ||
+		typeof (m as CaseMarker).pid !== "number" ||
+		!Number.isInteger((m as CaseMarker).pid) ||
+		(m as CaseMarker).pid <= 0 ||
+		typeof (m as CaseMarker).token !== "string"
+	) {
+		return { kind: "malformed" };
+	}
+	return pidAlive((m as CaseMarker).pid) ? { kind: "active" } : { kind: "stale" };
+}
+
+/**
+ * Prune the managed case root under the retention policy. NEVER removes a
+ * live active case (marker present + owning pid alive). Removes: completed
+ * and pre-marker cases beyond the newest RETAINED_CASE_COUNT, anything older
+ * than RETAINED_CASE_MAX_AGE_MS, stale (crashed) markers, and malformed
+ * markers. Symlinks and stray files are never followed or deleted; fs errors
+ * and races with concurrent pruners are swallowed per-directory. Returns the
+ * number of directories removed.
+ */
+export function pruneManagedCases(): number {
+	const root = managedCaseRoot();
+	let names: string[];
+	try {
+		names = readdirSync(root);
+	} catch {
+		return 0; // no root / fs error — nothing to prune
+	}
+
+	const unconditional: { dir: string; mtimeMs: number }[] = [];
+	const candidates: { dir: string; mtimeMs: number }[] = [];
+	for (const name of names) {
+		if (!name.startsWith("case-")) continue;
+		const dir = join(root, name);
+		let st;
+		try {
+			st = lstatSync(dir);
+		} catch {
+			continue; // raced away / fs error
+		}
+		if (st.isSymbolicLink() || !st.isDirectory()) continue; // never follow, never delete
+		const marker = readCaseMarker(dir);
+		if (marker.kind === "active") continue; // live active case — never prune
+		if (marker.kind === "stale" || marker.kind === "malformed") {
+			// Crashed runs (dead pid) and torn/garbage markers are not valid
+			// completed cases — always cleaned, independent of count/age.
+			unconditional.push({ dir, mtimeMs: 0 });
+			continue;
+		}
+		candidates.push({ dir, mtimeMs: st.mtimeMs });
+	}
+
+	// Age first, then count: anything older than the cap goes; of the rest,
+	// keep the newest RETAINED_CASE_COUNT and prune the excess.
+	const now = nowMs();
+	const agedOut = candidates.filter((c) => now - c.mtimeMs > RETAINED_CASE_MAX_AGE_MS);
+	const fresh = candidates
+		.filter((c) => now - c.mtimeMs <= RETAINED_CASE_MAX_AGE_MS)
+		.sort((a, b) => b.mtimeMs - a.mtimeMs)
+		.slice(RETAINED_CASE_COUNT);
+	const prunable = [...unconditional, ...agedOut, ...fresh];
+
+	let removed = 0;
+	for (const c of prunable) {
+		try {
+			rmSync(c.dir, { recursive: true, force: true });
+			removed++;
+		} catch {
+			// concurrent pruner won the race / fs error — safe to ignore
+		}
+	}
+	return removed;
+}
+
+// ---------------------------------------------------------------------------
+// Spawn seams (test-only) — default to the real node:child_process spawn.
+// ---------------------------------------------------------------------------
+
+let spawnImpl: typeof spawn = spawn;
+
+/**
+ * TEST-ONLY: replace the subprocess spawner (for deterministic fake-child
+ * regressions) or restore the real one (null). Never used in production paths.
+ */
+export function __setSpawnForTests(impl: typeof spawn | null): void {
+	spawnImpl = impl ?? spawn;
+}
+
+/**
+ * TEST-ONLY: pin the OpenFOAM detection cache (for solver regressions without
+ * an OpenFOAM install); null restores normal detection. Never used in
+ * production paths.
+ */
+export function __setOpenFOAMStatusForTests(status: OpenFOAMStatus | null): void {
+	cached = status;
+}
+
+// ---------------------------------------------------------------------------
+// Process-group lifecycle: abort/timeout kill the WHOLE detached tree with
+// bounded escalation (SIGTERM → grace → SIGKILL), then clean up every
+// listener and timer. Used by the solver run, the polar sweep, and foamToVTK.
+// ---------------------------------------------------------------------------
+
+export interface RunScriptOptions {
+	/** streamed output, complete lines (partial tail flushed on close) */
+	onLog?: (line: string) => void;
+	/** abort → SIGTERM the whole process group */
+	signal?: AbortSignal;
+	/** hard wall-clock cap; on expiry the group is SIGTERM'd then SIGKILL'd */
+	timeoutMs?: number;
+	/** grace between SIGTERM and SIGKILL (default 2000 ms) */
+	graceMs?: number;
+}
+
+export interface RunScriptResult {
+	code: number | null;
+	signal: NodeJS.Signals | null;
+	/** true when timeoutMs expired and the process group was killed */
+	timedOut: boolean;
+}
+
+/**
+ * Run a bash script in its OWN process group (detached), stream its output,
+ * and guarantee the entire tree dies on abort or timeout: SIGTERM to the
+ * group, SIGKILL after graceMs if it ignores that. Resolves with the exit
+ * status; rejects on spawn failure or a pre-aborted signal. Listeners and
+ * timers are always removed — no leak, no escalation firing after resolve.
+ */
+export function runBashScript(
+	script: string,
+	opts: RunScriptOptions = {},
+): Promise<RunScriptResult> {
+	const graceMs =
+		opts.graceMs !== undefined && Number.isFinite(opts.graceMs) && opts.graceMs > 0
+			? opts.graceMs
+			: 2000;
+	return new Promise((resolve, reject) => {
+		if (opts.signal?.aborted) {
+			reject(new Error("subprocess cancelled before start"));
+			return;
+		}
+		let proc: ChildProcess;
+		try {
+			proc = spawnImpl("bash", ["-c", script], {
+				stdio: ["ignore", "pipe", "pipe"],
+				detached: true,
+			});
+		} catch (e) {
+			reject(e instanceof Error ? e : new Error(String(e)));
+			return;
+		}
+
+		let timedOut = false;
+		let settled = false;
+		const escalate: ReturnType<typeof setTimeout>[] = [];
+		const killGroup = (sig: NodeJS.Signals): void => {
+			if (proc.pid === undefined) return;
+			try {
+				process.kill(-proc.pid, sig);
+			} catch {
+				// group already gone — nothing to do
+			}
+		};
+		const terminate = (): void => {
+			if (settled) return;
+			killGroup("SIGTERM");
+			escalate.push(
+				setTimeout(() => {
+					if (!settled) killGroup("SIGKILL");
+				}, graceMs),
+			);
+		};
+		const onAbort = (): void => terminate();
+		opts.signal?.addEventListener("abort", onAbort, { once: true });
+		const timeoutTimer =
+			opts.timeoutMs !== undefined &&
+			Number.isFinite(opts.timeoutMs) &&
+			opts.timeoutMs > 0
+				? setTimeout(() => {
+						timedOut = true;
+						terminate();
+					}, opts.timeoutMs)
+				: null;
+
+		let buf = "";
+		const emit = (chunk: Buffer): void => {
+			buf += chunk.toString();
+			let nl = buf.indexOf("\n");
+			while (nl >= 0) {
+				opts.onLog?.(buf.slice(0, nl));
+				buf = buf.slice(nl + 1);
+				nl = buf.indexOf("\n");
+			}
+		};
+		proc.stdout?.on("data", emit);
+		proc.stderr?.on("data", emit);
+
+		const cleanup = (): void => {
+			if (timeoutTimer) clearTimeout(timeoutTimer);
+			for (const t of escalate) clearTimeout(t);
+			opts.signal?.removeEventListener("abort", onAbort);
+		};
+
+		proc.on("error", (e) => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			reject(e);
+		});
+		proc.on("close", (code, signal) => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			if (buf) opts.onLog?.(buf);
+			resolve({ code, signal, timedOut });
+		});
+	});
+}
+
 /**
  * Open a finished case in ParaView — OpenFOAM's built-in viewer. Writes the
  * standard `.foam` stub and launches ParaView detached, forcing the X11 Qt
@@ -366,12 +781,24 @@ export function openInParaView(caseDir: string): { ok: boolean; error?: string }
 
 /**
  * Run a steady RANS analysis of NACA 0012 at the given alpha + Reynolds. Streams
- * the solver log via onLog and resolves with the converged force coefficients.
+ * the solver log via onLog and resolves with the force coefficients. The result's
+ * `completed` is truthful: only exit code 0 marks completion — a diverged or
+ * killed run resolves (when partial coefficients exist) with completed:false,
+ * never silently reinterpreted as converged. A cancelled run rejects.
  */
-export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
+export async function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
+	// Earliest shared boundary: validate before ANY filesystem touch or spawn.
+	const invalid = validateCfdConditions({
+		alpha: opts.alpha,
+		reynolds: opts.reynolds,
+		Mach: opts.Mach,
+		speed: opts.freestreamSpeed,
+	});
+	if (invalid) throw new Error(invalid);
+
 	const status = detectOpenFOAM();
 	if (!status.available || !status.bashrc || !status.tutorialsDir) {
-		return Promise.reject(new Error("OpenFOAM not found on this system"));
+		throw new Error("OpenFOAM not found on this system");
 	}
 
 	const iterations = Math.max(100, Math.round(opts.iterations ?? 2000));
@@ -392,10 +819,14 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 	const needsNuTilda = turbModel === "SpalartAllmaras";
 	// getDataDir honors AEROTUI_HOME — the old homedir() join let isolated e2e
 	// CFD runs write into the user's real data dir (the session-bug family).
-	const caseDir = opts.caseDir ?? join(getDataDir(), "openfoam", "run");
-	// The run wipes caseDir with `rm -rf` before copying the tutorial in. That's fine for
-	// the app-managed default, but a CALLER-supplied caseDir must not clobber arbitrary
-	// data — only proceed if it's empty or already an OpenFOAM case (has a `system` dir).
+	// Default = a fresh per-run directory (collision-safe under concurrent
+	// MCP/TUI runs) carrying an ownership/activity marker, with bounded
+	// retention pruned BEFORE creation (never removing live active cases).
+	// A CALLER-supplied caseDir keeps caller-owned semantics: it is never
+	// clobbered unless empty or already an OpenFOAM case, and never pruned.
+	const managed = opts.caseDir === undefined;
+	if (managed) pruneManagedCases();
+	const caseDir = opts.caseDir ?? createManagedCaseDir();
 	if (opts.caseDir && existsSync(opts.caseDir)) {
 		const entries = readdirSync(opts.caseDir);
 		const isCaseOrEmpty =
@@ -403,11 +834,9 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 			entries.includes("system") ||
 			entries.some((e) => e.endsWith(".foam"));
 		if (!isCaseOrEmpty) {
-			return Promise.reject(
-				new Error(
-					`Refusing to overwrite '${opts.caseDir}' — it is not empty and not an OpenFOAM case; ` +
-						`rm -rf would destroy it. Point --case-dir at an empty directory (or omit it).`,
-				),
+			throw new Error(
+				`Refusing to overwrite '${opts.caseDir}' — it is not empty and not an OpenFOAM case; ` +
+					`rm -rf would destroy it. Point --case-dir at an empty directory (or omit it).`,
 			);
 		}
 	}
@@ -452,8 +881,9 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 		// Source first — OpenFOAM's bashrc returns non-zero, which would trip `set -e`.
 		`source ${shq(status.bashrc)} >/dev/null 2>&1 || true`,
 		"set -e",
-		`rm -rf ${shq(caseDir)}`,
-		`mkdir -p ${shq(caseDir)}`,
+		// Managed dirs are fresh per-run (created with the ownership marker) —
+		// nothing to wipe. Caller-owned dirs keep the wipe after the guard above.
+		...(managed ? [] : [`rm -rf ${shq(caseDir)}`, `mkdir -p ${shq(caseDir)}`]),
 		`cp -r '${tutorial}/.' '${caseDir}/'`,
 		`mkdir -p '${caseDir}/constant/geometry'`,
 		`cd ${shq(caseDir)}`,
@@ -508,55 +938,53 @@ export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 			: "true",
 	].join("\n");
 
-	return new Promise((resolve, reject) => {
-		const proc: ChildProcess = spawn("bash", ["-c", script], {
-			stdio: ["ignore", "pipe", "pipe"],
+	// One sourced shell does setup + the run; foamRun's residual log streams out.
+	// The whole script runs in its OWN process group (detached), so an abort
+	// kills blockMesh/foamRun/post-processing together — not just the shell.
+	// The ownership marker is removed in finally — only AFTER all solve output
+	// parsing, on success, error, and abort alike.
+	let yPlus: YPlusReport | undefined;
+	try {
+		const { code } = await runBashScript(script, {
 			signal: opts.signal,
-		});
-
-		let buf = "";
-		let yPlus: YPlusReport | undefined;
-		const emit = (chunk: Buffer) => {
-			buf += chunk.toString();
-			let nl = buf.indexOf("\n");
-			while (nl >= 0) {
-				const line = buf.slice(0, nl);
+			onLog: (line) => {
 				const yp = parseYPlusLine(line);
 				if (yp) yPlus = yp;
 				opts.onLog?.(line);
-				buf = buf.slice(nl + 1);
-				nl = buf.indexOf("\n");
-			}
-		};
-		proc.stdout?.on("data", emit);
-		proc.stderr?.on("data", emit);
-
-		proc.on("error", reject);
-		proc.on("close", (code) => {
-			if (buf) opts.onLog?.(buf);
-			try {
-				const result = parseForceCoeffs(caseDir);
-				resolve({ ...result, completed: code === 0, caseDir, yPlus });
-			} catch (e) {
-				reject(
-					code === 0
-						? e
-						: new Error(`OpenFOAM run failed (exit ${code}); see the log above`),
-				);
-			}
+			},
 		});
-	});
+
+		// A cancelled run is not a result — reject clearly instead of resolving
+		// partial coefficients the caller might mistake for a solve.
+		if (opts.signal?.aborted) throw new Error("OpenFOAM run cancelled");
+
+		try {
+			const result = parseForceCoeffs(caseDir);
+			// Truthful completion: only exit 0 means completed. A diverged or
+			// killed run keeps its partial coefficients but is flagged
+			// completed:false — never reinterpreted as converged.
+			return { ...result, completed: code === 0, caseDir, yPlus };
+		} catch (e) {
+			throw code === 0
+				? e
+				: new Error(`OpenFOAM run failed (exit ${code}); see the log above`);
+		}
+	} finally {
+		if (managed) removeCaseMarker(caseDir);
+	}
 }
 
 export interface FoamPolarOptions {
 	/** angles of attack to sweep, degrees */
 	alphas: number[];
 	reynolds: number;
+	/** Mach number — incompressible sentinel only; nonzero rejected up front. */
+	Mach?: number;
 	/** iterations per point (default 1500 — polars favour trend over precision) */
 	iterations?: number;
 	/** the airfoil to mesh (full object, for the resulting Polar) */
 	airfoil: Airfoil;
-	/** freestream speed, m/s (sets Mach; default 50) */
+	/** freestream reference speed, m/s (sets Re only; the solve stays at Mach 0) */
 	freestreamSpeed?: number;
 	/** turbulence model (default kOmegaSST) */
 	turbulenceModel?: TurbulenceModel;
@@ -571,52 +999,95 @@ export interface FoamPolarOptions {
 	onPoint?: (done: number, total: number, alpha: number, result: FoamResult) => void;
 	onLog?: (line: string) => void;
 	signal?: AbortSignal;
+	/**
+	 * TEST-ONLY seam: the per-point solver (defaults to {@link runAirfoilCFD}).
+	 * Lets the polar semantics be pinned with injected fake children instead of
+	 * real RANS solves. Never used in production paths.
+	 */
+	runPoint?: (alpha: number) => Promise<FoamResult>;
 }
 
 /**
  * Run a CFD alpha-sweep and assemble a Polar (source "openfoam") that overlays
  * directly on the XFOIL/NeuralFoil plots. Points run sequentially (each is a full
- * RANS solve); a point that fails is skipped so one bad alpha doesn't sink the sweep.
+ * RANS solve). ONLY completed points enter the polar, in request order; diverged
+ * or failed points are omitted and counted in `convergenceStats.failedAlphas`.
+ * An abort stops the sweep and returns the already-completed points with
+ * `cancelled: true` (the in-flight point is omitted).
  */
 export async function runAirfoilPolarCFD(opts: FoamPolarOptions): Promise<Polar> {
+	const invalid = validateCfdConditions({
+		alpha: opts.alphas[0] ?? 0,
+		reynolds: opts.reynolds,
+		Mach: opts.Mach,
+		speed: opts.freestreamSpeed,
+	});
+	if (invalid) throw new Error(invalid);
+	for (const a of opts.alphas) {
+		if (!Number.isFinite(a)) {
+			throw new Error("alphas must all be finite numbers (got NaN/Infinity)");
+		}
+	}
+
 	const iterations = opts.iterations ?? 1500;
 	const useGenerated = opts.airfoil.id !== "naca-0012" && !!opts.airfoil.coordinates;
-	const points: AeroResult[] = [];
-	for (let i = 0; i < opts.alphas.length; i++) {
-		const alpha = opts.alphas[i];
-		try {
-			const r = await runAirfoilCFD({
+	const runPoint: (alpha: number) => Promise<FoamResult> =
+		opts.runPoint ??
+		((alpha) =>
+			runAirfoilCFD({
 				alpha,
 				reynolds: opts.reynolds,
 				iterations,
+				Mach: opts.Mach,
 				freestreamSpeed: opts.freestreamSpeed,
 				turbulenceModel: opts.turbulenceModel,
 				turbulenceIntensity: opts.turbulenceIntensity,
-			turbSchemeOrder: opts.turbSchemeOrder,
-			relaxU: opts.relaxU,
-			relaxP: opts.relaxP,
-			residualTarget: opts.residualTarget,
+				turbSchemeOrder: opts.turbSchemeOrder,
+				relaxU: opts.relaxU,
+				relaxP: opts.relaxP,
+				residualTarget: opts.residualTarget,
 				airfoil:
 					useGenerated && opts.airfoil.coordinates
 						? { name: opts.airfoil.name, coordinates: opts.airfoil.coordinates }
 						: undefined,
 				onLog: opts.onLog,
 				signal: opts.signal,
-			});
-			points.push({
-				alpha,
-				CL: r.Cl,
-				CD: r.Cd,
-				CM: r.Cm,
-				Top_Xtr: 0,
-				Bot_Xtr: 0,
-				source: "openfoam",
-				converged: r.completed,
-			});
+			}));
+
+	const points: AeroResult[] = [];
+	const failedAlphas: number[] = [];
+	let cancelled = false;
+	for (let i = 0; i < opts.alphas.length; i++) {
+		if (opts.signal?.aborted) {
+			cancelled = true;
+			break;
+		}
+		const alpha = opts.alphas[i];
+		try {
+			const r = await runPoint(alpha);
+			// Diverged/killed points are OMITTED from the polar (never silently
+			// reinterpreted as converged) and counted as failures.
+			if (r.completed) {
+				points.push({
+					alpha,
+					CL: r.Cl,
+					CD: r.Cd,
+					CM: r.Cm,
+					Top_Xtr: 0,
+					Bot_Xtr: 0,
+					source: "openfoam",
+					converged: true,
+				});
+			} else {
+				failedAlphas.push(alpha);
+			}
 			opts.onPoint?.(i + 1, opts.alphas.length, alpha, r);
 		} catch (error) {
-			if (opts.signal?.aborted) throw error;
-			// skip this alpha — keep the rest of the sweep
+			if (opts.signal?.aborted) {
+				cancelled = true;
+				break;
+			}
+			failedAlphas.push(alpha);
 		}
 	}
 	return {
@@ -627,6 +1098,12 @@ export async function runAirfoilPolarCFD(opts: FoamPolarOptions): Promise<Polar>
 		points,
 		source: "openfoam",
 		timestamp: new Date(),
+		cancelled: cancelled || undefined,
+		convergenceStats: {
+			totalPoints: opts.alphas.length,
+			convergedPoints: points.length,
+			failedAlphas,
+		},
 	};
 }
 
@@ -698,52 +1175,134 @@ function airfoilExtents(x: number[], y: number[]) {
 	};
 }
 
+/**
+ * Parse a forceCoeffs.dat text in ONE pass (no second file read): every row
+ * contributes to the history (iter/Cl/Cd), and Cl/Cd/Cm all come from the
+ * SAME final VALID row — a trailing garbage line can never poison Cm.
+ * Pure + unit-tested.
+ */
+export function parseForceCoeffText(
+	text: string,
+): Omit<FoamResult, "completed" | "caseDir"> {
+	// columns: Time Cm Cd Cl Cl(f) Cl(r)
+	const history: FoamResult["history"] = [];
+	let lastIter = 0;
+	let lastCm = 0;
+	let lastCd = 0;
+	let lastCl = 0;
+	for (const line of text.split("\n")) {
+		if (!line || line.startsWith("#")) continue;
+		const c = line.trim().split(/\s+/).map(Number);
+		if (c.length < 4 || c.some(Number.isNaN)) continue;
+		history.push({ iter: c[0], Cl: c[3], Cd: c[2] });
+		lastIter = c[0];
+		lastCm = c[1];
+		lastCd = c[2];
+		lastCl = c[3];
+	}
+	if (history.length === 0) throw new Error("force-coefficient file was empty");
+	return {
+		Cl: lastCl,
+		Cd: lastCd,
+		Cm: lastCm,
+		iterations: lastIter,
+		history,
+	};
+}
+
 /** Read postProcessing/forceCoeffsCompressible/<t>/forceCoeffs.dat → Cl/Cd/Cm. */
 function parseForceCoeffs(
 	caseDir: string,
 ): Omit<FoamResult, "completed" | "caseDir"> {
-	// columns: Time Cm Cd Cl Cl(f) Cl(r)
 	const candidates = [
 		join(caseDir, "postProcessing/forceCoeffsCompressible/0/forceCoeffs.dat"),
 	];
 	const file = candidates.find((f) => existsSync(f));
 	if (!file) throw new Error("no force-coefficient output (the solve produced no results)");
-
-	const history: FoamResult["history"] = [];
-	for (const line of readFileSync(file, "utf-8").split("\n")) {
-		if (!line || line.startsWith("#")) continue;
-		const c = line.trim().split(/\s+/).map(Number);
-		if (c.length < 4 || c.some(Number.isNaN)) continue;
-		history.push({ iter: c[0], Cl: c[3], Cd: c[2] });
-	}
-	if (history.length === 0) throw new Error("force-coefficient file was empty");
-
-	const last = history[history.length - 1];
-	// Cm is column index 1 — re-read the final row for it.
-	const finalRow = readFileSync(file, "utf-8")
-		.trimEnd()
-		.split("\n")
-		.filter((l) => l && !l.startsWith("#"))
-		.pop()!
-		.trim()
-		.split(/\s+/)
-		.map(Number);
-
-	return {
-		Cl: last.Cl,
-		Cd: last.Cd,
-		Cm: finalRow[1] ?? 0,
-		iterations: last.iter,
-		history,
-	};
+	// ONE read — the rows and the final Cm come from the same pass.
+	return parseForceCoeffText(readFileSync(file, "utf-8"));
 }
 
-/** Run a bash script to completion, discarding output (for foamToVTK et al). */
-function runBashQuiet(script: string, signal?: AbortSignal): Promise<void> {
-	return new Promise((resolve, reject) => {
-		const proc = spawn("bash", ["-c", script], { stdio: "ignore", signal });
-		proc.on("error", reject);
-		proc.on("close", () => resolve());
+/**
+ * Default cap for foamToVTK on an external case — always finite, so inspection
+ * can never hang the CLI/TUI silently. Overridable per call (inspectCase /
+ * convertCaseToVtk timeoutMs).
+ */
+export const DEFAULT_VTK_TIMEOUT_MS = 120_000;
+
+export interface VtkConvertOptions {
+	/** the etc/bashrc that activates the OpenFOAM environment */
+	bashrc: string;
+	/** hard cap on foamToVTK (default {@link DEFAULT_VTK_TIMEOUT_MS}) */
+	timeoutMs?: number;
+	/** grace between SIGTERM and SIGKILL (default 2000 ms) */
+	graceMs?: number;
+	signal?: AbortSignal;
+	/** streamed foamToVTK output (progress), complete lines */
+	onLog?: (line: string) => void;
+}
+
+export interface VtkConvertResult {
+	ok: boolean;
+	/** failure context: timed out after N ms / exit code / interrupted */
+	error?: string;
+}
+
+/**
+ * Convert the latest time of a case to legacy-ASCII VTK (`foamToVTK -ascii
+ * -latestTime`), in the case's own process group. A hang is bounded by
+ * timeoutMs (kill-tree with SIGTERM→SIGKILL escalation, same as the solver),
+ * output streams via onLog, and failures carry visible context. The case path
+ * and bashrc are single-quote-escaped (shq) — a quote in a path never breaks
+ * the shell string.
+ */
+export async function convertCaseToVtk(
+	caseDir: string,
+	opts: VtkConvertOptions,
+): Promise<VtkConvertResult> {
+	const timeoutMs =
+		opts.timeoutMs !== undefined && Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
+			? opts.timeoutMs
+			: DEFAULT_VTK_TIMEOUT_MS;
+	const script = `source ${shq(opts.bashrc)} >/dev/null 2>&1 || true; cd ${shq(caseDir)} && foamToVTK -ascii -latestTime`;
+	const { code, signal, timedOut } = await runBashScript(script, {
+		signal: opts.signal,
+		timeoutMs,
+		graceMs: opts.graceMs,
+		onLog: opts.onLog,
+	});
+	if (timedOut) {
+		return {
+			ok: false,
+			error: `foamToVTK timed out after ${timeoutMs}ms — the case may be huge or the solver may still be writing it`,
+		};
+	}
+	if (code === 0) return { ok: true };
+	if (code === null) {
+		return { ok: false, error: `foamToVTK was interrupted (${signal ?? "killed"})` };
+	}
+	return { ok: false, error: `foamToVTK failed (exit ${code})` };
+}
+
+async function ensureVtk(
+	caseDir: string,
+	opts: { signal?: AbortSignal; timeoutMs?: number; graceMs?: number; onLog?: (line: string) => void } = {},
+): Promise<{ ok: boolean; error?: string }> {
+	const status = detectOpenFOAM();
+	if (!status.bashrc) return { ok: false, error: "OpenFOAM not found" };
+	if (!existsSync(caseDir)) return { ok: false, error: "case directory not found" };
+	const existing = spawnSync(
+		"bash",
+		["-lc", `ls ${shq(caseDir)}/VTK/*.vtk 2>/dev/null | head -1`],
+		{ encoding: "utf-8" },
+	).stdout.trim();
+	if (existing) return { ok: true };
+	return convertCaseToVtk(caseDir, {
+		bashrc: status.bashrc,
+		timeoutMs: opts.timeoutMs,
+		graceMs: opts.graceMs,
+		signal: opts.signal,
+		onLog: opts.onLog,
 	});
 }
 
@@ -759,11 +1318,6 @@ export interface NearField {
 export const DEFAULT_NEAR: NearField = { xmin: -0.6, xmax: 1.4, zmin: -0.7, zmax: 0.7 };
 
 /**
- * Ensure the case has been converted to legacy-ASCII VTK (idempotent — skips if a
- * VTK/*.vtk already exists). foamToVTK writes the internal mesh to VTK/<case>_<t>.vtk
- * and each boundary patch to VTK/<patch>/<patch>_<t>.vtk.
- */
-/**
  * POSIX single-quote a string for safe interpolation into a `bash -lc` command.
  * A `'` in a case path (legal on macOS) otherwise closes the quote early and can
  * break the command or execute arbitrary shell. (openInParaView avoids shell
@@ -771,22 +1325,6 @@ export const DEFAULT_NEAR: NearField = { xmin: -0.6, xmax: 1.4, zmin: -0.7, zmax
  */
 function shq(s: string): string {
 	return `'${s.replace(/'/g, "'\\''")}'`;
-}
-
-async function ensureVtk(caseDir: string, signal?: AbortSignal): Promise<boolean> {
-	const status = detectOpenFOAM();
-	if (!status.bashrc || !existsSync(caseDir)) return false;
-	const existing = spawnSync(
-		"bash",
-		["-lc", `ls ${shq(caseDir)}/VTK/*.vtk 2>/dev/null | head -1`],
-		{ encoding: "utf-8" },
-	).stdout.trim();
-	if (existing) return true;
-	await runBashQuiet(
-		`source ${shq(status.bashrc)} >/dev/null 2>&1 || true; cd ${shq(caseDir)} && foamToVTK -ascii -latestTime >/dev/null 2>&1`,
-		signal,
-	);
-	return true;
 }
 
 /**
@@ -800,7 +1338,7 @@ export async function extractSurfaceField(
 	field = "p",
 	signal?: AbortSignal,
 ): Promise<SurfaceField | null> {
-	if (!(await ensureVtk(caseDir, signal))) return null;
+	if (!(await ensureVtk(caseDir, { signal })).ok) return null;
 	const vtkPath = spawnSync(
 		"bash",
 		["-lc", `ls -t ${shq(caseDir)}/VTK/aerofoil/aerofoil_*.vtk 2>/dev/null | head -1`],
@@ -822,7 +1360,7 @@ export async function extractVolumeField(
 	near: NearField = DEFAULT_NEAR,
 	signal?: AbortSignal,
 ): Promise<SurfaceField | null> {
-	if (!(await ensureVtk(caseDir, signal))) return null;
+	if (!(await ensureVtk(caseDir, { signal })).ok) return null;
 	const raw = loadVolume(caseDir);
 	return raw ? buildVolumeContour(raw, field, near) : null;
 }
@@ -868,12 +1406,26 @@ export interface CaseInfo {
 	error?: string;
 }
 
+export interface InspectCaseOptions {
+	signal?: AbortSignal;
+	/** cap on foamToVTK (default {@link DEFAULT_VTK_TIMEOUT_MS}) */
+	timeoutMs?: number;
+	/** grace between SIGTERM and SIGKILL (default 2000 ms) */
+	graceMs?: number;
+	/** streamed foamToVTK output (progress) */
+	onLog?: (line: string) => void;
+}
+
 /**
  * Inspect a path (a case directory or a `.foam` stub) as a viewable OpenFOAM case:
- * validate it, convert the latest time to VTK, and list its point fields — so
+ * validate it, convert the latest time to VTK (bounded by timeoutMs — a hanging
+ * foamToVTK is killed, never waited on silently), and list its point fields — so
  * AeroTUI can load and render an EXTERNAL simulation result, not just its own runs.
  */
-export async function inspectCase(path: string, signal?: AbortSignal): Promise<CaseInfo> {
+export async function inspectCase(
+	path: string,
+	opts: InspectCaseOptions = {},
+): Promise<CaseInfo> {
 	let dir = path.trim().replace(/^~(?=\/|$)/, homedir());
 	if (/\.(foam|OpenFOAM)$/i.test(dir)) dir = dirname(dir);
 	dir = resolve(dir);
@@ -882,10 +1434,11 @@ export async function inspectCase(path: string, signal?: AbortSignal): Promise<C
 	if (!existsSync(join(dir, "system")) && !existsSync(join(dir, "constant"))) {
 		return fail("not an OpenFOAM case (no system/ or constant/)");
 	}
-	if (!(await ensureVtk(dir, signal))) return fail("foamToVTK failed — is the case solved?");
-	const vtk = internalVtkPath(dir);
-	if (!vtk) return fail("no internal VTK produced");
-	const fields = listVtkFields(readFileSync(vtk, "utf-8"));
+	const vtk = await ensureVtk(dir, opts);
+	if (!vtk.ok) return fail(vtk.error ?? "foamToVTK failed — is the case solved?");
+	const internal = internalVtkPath(dir);
+	if (!internal) return fail("no internal VTK produced");
+	const fields = listVtkFields(readFileSync(internal, "utf-8"));
 	if (!fields.length) return fail("no point fields found in the case");
 	return { ok: true, dir, fields };
 }
@@ -901,7 +1454,7 @@ export async function extractVelocityGlyphs(
 	opts: GlyphOptions = {},
 	signal?: AbortSignal,
 ): Promise<VizMesh | null> {
-	if (!(await ensureVtk(caseDir, signal))) return null;
+	if (!(await ensureVtk(caseDir, { signal })).ok) return null;
 	const raw = loadVolume(caseDir);
 	return raw ? buildGlyphs(raw, "U", near, opts) : null;
 }
@@ -917,7 +1470,7 @@ export async function extractStreamlines(
 	opts: StreamlineOptions = {},
 	signal?: AbortSignal,
 ): Promise<VizMesh | null> {
-	if (!(await ensureVtk(caseDir, signal))) return null;
+	if (!(await ensureVtk(caseDir, { signal })).ok) return null;
 	const raw = loadVolume(caseDir);
 	return raw ? buildStreamlines(raw, "U", near, opts) : null;
 }

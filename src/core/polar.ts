@@ -14,15 +14,20 @@ import type {
 } from "./types";
 
 /**
- * Extract key characteristics from a polar
+ * A point counts toward characteristics extraction only when alpha, CL and CD
+ * are ALL finite: a NaN/Infinity value means the analysis failed at that angle
+ * and must never win a scan or distort a fit.
  */
-export function analyzePolar(polar: Polar): PolarCharacteristics {
-	const points = polar.points.filter((p) => !isNaN(p.CL) && !isNaN(p.CD));
+function isValidPoint(p: AeroResult): boolean {
+	return Number.isFinite(p.alpha) && Number.isFinite(p.CL) && Number.isFinite(p.CD);
+}
 
-	if (points.length < 3) {
-		throw new Error("Not enough valid points to analyze polar");
-	}
-
+/**
+ * Shared internal derivation over a FINITE point list — the single scan both
+ * analyzePolar and tryAnalyzePolar use, so the two paths can never drift and
+ * no caller pays a second pass.
+ */
+function computeCharacteristics(points: AeroResult[]): PolarCharacteristics {
 	// Find CL_max
 	let CL_max = Number.NEGATIVE_INFINITY;
 	let alpha_CLmax = 0;
@@ -51,17 +56,25 @@ export function analyzePolar(polar: Polar): PolarCharacteristics {
 	// No valid (CD>0) point → report 0, not -Infinity.
 	if (!Number.isFinite(LD_max)) LD_max = 0;
 
-	// Find zero-lift angle (linear interpolation)
+	// Find zero-lift angle: prefer the first exact zero-lift point; interpolate
+	// only genuine sign crossings (workspace.ts semantics — both-zero segments
+	// are covered by the exact-zero scan, so no 0/0 is possible).
 	let alpha_0 = 0;
-	for (let i = 1; i < points.length; i++) {
-		if (
-			(points[i - 1].CL < 0 && points[i].CL >= 0) ||
-			(points[i - 1].CL >= 0 && points[i].CL < 0)
-		) {
-			const t = -points[i - 1].CL / (points[i].CL - points[i - 1].CL);
-			alpha_0 =
-				points[i - 1].alpha + t * (points[i].alpha - points[i - 1].alpha);
-			break;
+	const exactZero = points.find((p) => p.CL === 0);
+	if (exactZero) {
+		alpha_0 = exactZero.alpha;
+	} else {
+		for (let i = 1; i < points.length; i++) {
+			if (
+				(points[i - 1].CL < 0 && points[i].CL > 0) ||
+				(points[i - 1].CL > 0 && points[i].CL < 0)
+			) {
+				const t =
+					-points[i - 1].CL / (points[i].CL - points[i - 1].CL);
+				alpha_0 =
+					points[i - 1].alpha + t * (points[i].alpha - points[i - 1].alpha);
+				break;
+			}
 		}
 	}
 
@@ -105,6 +118,40 @@ export function analyzePolar(polar: Polar): PolarCharacteristics {
 		CM_0,
 	};
 }
+
+/**
+ * Extract key characteristics from a polar. STRICT contract: throws when fewer
+ * than 3 valid (finite alpha/CL/CD) points remain.
+ */
+export function analyzePolar(polar: Polar): PolarCharacteristics {
+	const points = polar.points.filter(isValidPoint);
+
+	if (points.length < 3) {
+		throw new Error("Not enough valid points to analyze polar");
+	}
+
+	return computeCharacteristics(points);
+}
+
+/**
+ * Non-throwing characteristics extraction: the same single finite-point filter
+ * and the same derivation as analyzePolar, returning null when fewer than 3
+ * valid points remain (the caller keeps the dataset and reports the numbers as
+ * unavailable instead of failing the whole request).
+ */
+export function tryAnalyzePolar(polar: Polar): PolarCharacteristics | null {
+	const points = polar.points.filter(isValidPoint);
+	if (points.length < 3) return null;
+	return computeCharacteristics(points);
+}
+
+/**
+ * Concise note attached to a dataset whose characteristics are unavailable
+ * (fewer than 3 valid points). Shared by the MCP and CLI response paths so the
+ * contract stays in one place.
+ */
+export const POLAR_CHARACTERISTICS_NOTE =
+	"Characteristics unavailable: at least 3 valid (finite alpha/CL/CD) points are required.";
 
 /**
  * Find the alpha for a target CL

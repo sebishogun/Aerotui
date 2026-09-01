@@ -323,6 +323,86 @@ export function renderFigure(
 	return { ext: "png", data: encodePng(buf.data, buf.width, buf.height) };
 }
 
+// ---------------------------------------------------------------------------
+// Export session — serialization + stale-completion guard for the Figure Studio
+// ---------------------------------------------------------------------------
+
+/** Disk/IO seam for the export session: render + write figures and the script. */
+export interface PolarFigureExportIO {
+	exportAll(
+		polar: Polar,
+		settings: FigureSettings,
+	): Promise<{ pngCount: number; scriptPath: string }>;
+}
+
+/**
+ * A figure-export session: at most one export in flight at a time (a second
+ * start is refused), every failure is caught and surfaced as a concise status
+ * (never an unhandled rejection), and a completion only publishes when its run
+ * is still current — closing the session makes any in-flight run stale, so a
+ * late completion can never overwrite the status of a newer retry or publish
+ * into a closed overlay.
+ */
+export interface FigureExportSession {
+	/** True while an export is in flight. */
+	readonly active: boolean;
+	/**
+	 * Start an export. Returns false when one is already in flight (no
+	 * duplicate). Completion/failure status goes through `onStatus` only if
+	 * this run is still current.
+	 */
+	start(
+		polar: Polar,
+		settings: FigureSettings,
+		io: PolarFigureExportIO,
+		onStatus: (message: string) => void,
+	): boolean;
+	/** Mark any in-flight run stale (the overlay closed). */
+	close(): void;
+}
+
+export function createFigureExportSession(): FigureExportSession {
+	let runSeq = 0;
+	let activeRun = 0;
+	return {
+		get active() {
+			return activeRun !== 0;
+		},
+		start(polar, settings, io, onStatus) {
+			if (activeRun !== 0) return false;
+			const run = ++runSeq;
+			activeRun = run;
+			void (async () => {
+				try {
+					const { pngCount, scriptPath } = await io.exportAll(polar, settings);
+					if (activeRun === run) {
+						onStatus(`Exported styled figures: ${pngCount} png + ${scriptPath}`);
+					}
+				} catch (err) {
+					if (activeRun === run) {
+						onStatus(`Export failed: ${exportErrorMessage(err)}`);
+					}
+				} finally {
+					if (activeRun === run) activeRun = 0;
+				}
+			})();
+			return true;
+		},
+		close() {
+			activeRun = 0;
+		},
+	};
+}
+
+/** A human-readable one-line message for an unknown rejection. */
+function exportErrorMessage(err: unknown): string {
+	if (err instanceof Error && err.message) return err.message;
+	return String(err);
+}
+
+/** The app-wide session the Figure Studio overlay wires up. */
+export const figureExportSession = createFigureExportSession();
+
 /**
  * Render and write the four headline polar figures into `dir` as
  * `<baseName>_<plot-id>.<ext>`. Returns the absolute paths written, in order.

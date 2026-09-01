@@ -6,6 +6,8 @@
  */
 
 import { spawn, spawnSync } from "node:child_process";
+import { resolveCommandPathAsync } from "../../core/paths";
+import { readStreamTextSafe } from "../../core/streams";
 
 // Monotonic suffix for unique per-run container names (so a timeout can target one).
 let dockerRunSeq = 0;
@@ -117,6 +119,81 @@ export function checkDocker(): DockerConfig {
 	}
 
 	return { available: false, runtime: null };
+}
+
+/**
+ * Async bounded docker/podman probe (Bun.spawn — never blocks the TUI's event
+ * loop; every spawn carries a timeout). Parallel where safe. Command
+ * resolution goes through the SHARED async resolver (where/which via
+ * Bun.spawn — no spawnSync anywhere on this path).
+ */
+export async function checkDockerAsync(): Promise<DockerConfig> {
+	const dockerPath = await resolveCommandPathAsync("docker");
+	if (dockerPath) {
+		const [version, info] = await Promise.all([
+			probeText("docker", ["--version"], 5000),
+			probeText("docker", ["info"], 5000),
+		]);
+		if (info !== null) {
+			const verMatch = version?.match(/Docker version ([\d.]+)/);
+			return {
+				available: true,
+				runtime: "docker",
+				runtimePath: dockerPath,
+				version: verMatch ? verMatch[1] : undefined,
+			};
+		}
+	}
+
+	const podmanPath = await resolveCommandPathAsync("podman");
+	if (podmanPath) {
+		const version = await probeText("podman", ["--version"], 5000);
+		const verMatch = version?.match(/podman version ([\d.]+)/);
+		return {
+			available: true,
+			runtime: "podman",
+			runtimePath: podmanPath,
+			version: verMatch ? verMatch[1] : undefined,
+		};
+	}
+
+	return { available: false, runtime: null };
+}
+
+async function probeText(cmd: string, args: string[], timeoutMs: number): Promise<string | null> {
+	try {
+		// env passed explicitly so runtime PATH changes are honored.
+		const proc = Bun.spawn([cmd, ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env } });
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const deadline = new Promise<null>((resolve) => {
+			timer = setTimeout(() => {
+				try {
+					proc.kill();
+				} catch {
+					/* already gone */
+				}
+				void proc.exited.catch(() => {}).then(() => resolve(null));
+			}, timeoutMs);
+		});
+		try {
+			const out = await Promise.race([
+				(async () => {
+					const [stdout, stderr] = await Promise.all([
+						readStreamTextSafe(proc.stdout),
+						readStreamTextSafe(proc.stderr),
+					]);
+					const status = await proc.exited;
+					return status === 0 ? stdout || stderr : null;
+				})(),
+				deadline,
+			]);
+			return out;
+		} finally {
+			clearTimeout(timer);
+		}
+	} catch {
+		return null;
+	}
 }
 
 /**

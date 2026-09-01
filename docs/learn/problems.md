@@ -6,6 +6,8 @@ _core · 26 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="similarity-lift"></a>
+
 ## Reynolds number, circulation & lift
 
 _Dynamic similarity and the Kutta–Joukowski theorem in numbers._
@@ -77,6 +79,8 @@ U_model = Re · ν_model / c_model = (4.0 × 10⁶)(3 × 10⁻⁶) / 0.3
 
 - [Governing Equations — Re and dynamic similarity](governing-equations.md#reynolds)
 - [How a Wing Makes Lift — Kutta–Joukowski](how-wings-lift.md#cambridge)
+
+<a id="performance-envelope"></a>
 
 ## Performance & the flight envelope
 
@@ -150,6 +154,8 @@ V_A = V_s × √n_max = 25.3 × √3.8 = 25.3 × 1.949 = 49.3 m/s
 - [Steady Flight — load factor & the V–n envelope](steady-flight.md#maneuvering)
 - [Steady Flight — gliding flight](steady-flight.md#gliding)
 
+<a id="boundary-layer-problems"></a>
+
 ## The boundary layer in numbers
 
 _Transition location, a full Blasius station, and a flat-plate drag estimate._
@@ -209,6 +215,8 @@ D = 2 × q·S·C_D = 2 × 245 × 1 × 1.15×10⁻³ = 0.56 N
 - [The Boundary Layer — the Blasius solution](boundary-layer.md#blasius)
 - [The Boundary Layer — transition & e^N](boundary-layer.md#laminar-turbulent)
 
+<a id="compressibility-problems"></a>
+
 ## Compressibility in numbers
 
 _Speed of sound, isentropic ratios, and a Prandtl–Glauert correction._
@@ -266,6 +274,8 @@ Cp = −0.60 / 0.866
 - [Compressibility — the corrections](compressibility.md#corrections)
 - [Steady Flight — the ISA that supplies T](steady-flight.md#standard-atmosphere)
 
+<a id="numerics-problems"></a>
+
 ## Numerical steps
 
 _One Euler step, by hand — feel the O(h) error RK4 crushes._
@@ -289,6 +299,8 @@ exact: e^0.1 = 1.105…
 
 - [Numerical Methods — Euler and its error](numerical-methods.md#euler)
 - [Numerical Methods — Runge–Kutta](numerical-methods.md#rk4)
+
+<a id="turbine-problems"></a>
 
 ## Wind-turbine numbers
 
@@ -331,6 +343,8 @@ Re = W·c/ν = 43.6 × 0.20 / 1.5×10⁻⁵ ≈ 5.8 × 10⁵
 
 - [Wind-Turbine — momentum theory & Betz](wind-turbine.md#momentum-betz)
 - [Wind-Turbine — the blade element & velocity triangle](wind-turbine.md#blade-element)
+
+<a id="structures-problems"></a>
 
 ## Structures: from load to safety factor
 

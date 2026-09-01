@@ -9,10 +9,25 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { VaultManager } from "../../core/vault";
 
-async function cli(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-	const proc = Bun.spawn(["bun", "run", "src/cli/index.ts", ...args], {
-		env: { ...process.env, NODE_ENV: "test" },
+interface CliRunOptions {
+	cwd?: string;
+	env?: Record<string, string>;
+}
+
+const CLI_ENTRY = resolve(import.meta.dir, "../../cli/index.ts");
+
+async function cli(
+	args: string[],
+	options: CliRunOptions = {},
+): Promise<{ code: number; stdout: string; stderr: string }> {
+	const proc = Bun.spawn([process.execPath, "run", CLI_ENTRY, ...args], {
+		cwd: options.cwd,
+		env: { ...process.env, NODE_ENV: "test", ...options.env },
 		stdout: "pipe",
 		stderr: "pipe",
 	});
@@ -90,6 +105,93 @@ describe("cli dispatch", () => {
 		expect(points.map((p: { alpha: number }) => p.alpha)).toEqual([0, 1, 2]);
 	}, 20000);
 
+	test("boolean flags do not consume a following negative positional", async () => {
+		const { code, stdout, stderr } = await cli([
+			"flap",
+			"NACA 2412",
+			"--json",
+			"-2",
+		]);
+		expect(code).toBe(0);
+		expect(stderr).not.toContain("does not take an argument");
+		expect(() => JSON.parse(stdout)).not.toThrow();
+	}, 20000);
+
+	test("negative values for string options still parse", async () => {
+		const { code, stdout } = await cli([
+			"polar",
+			"NACA 0012",
+			"-r",
+			"1e6",
+			"--alpha-start",
+			"-2",
+			"--alpha-end",
+			"0",
+			"--alpha-step",
+			"1",
+			"--json",
+		]);
+		expect(code).toBe(0);
+		const out = JSON.parse(stdout);
+		const points = out.points ?? out.polar?.points;
+		expect(points.map((point: { alpha: number }) => point.alpha)).toEqual([-2, -1, 0]);
+	}, 20000);
+
+	test("tokens after the option terminator remain separate positionals", async () => {
+		// The first `--` terminates `bun run`; the second reaches AeroTUI's argv.
+		const { code, stdout, stderr } = await cli(["--", "--", "-r", "-2"]);
+		expect(code).toBe(1);
+		expect(stderr + stdout).toContain('Unknown command "-r"');
+		expect(stderr + stdout).not.toContain('Unknown command "-r-2"');
+	}, 20000);
+
+	test("vault commands use AEROTUI_HOME/workspace outside the current directory", async () => {
+		const root = mkdtempSync(join(tmpdir(), "aerotui-cli-vault-"));
+		const dataDir = join(root, "data");
+		const unrelatedCwd = join(root, "elsewhere");
+		mkdirSync(unrelatedCwd, { recursive: true });
+		try {
+			await new VaultManager(join(dataDir, "workspace")).initializeWorkspace("audit-vault");
+			const { code, stdout, stderr } = await cli(["vault", "list"], {
+				cwd: unrelatedCwd,
+				env: { AEROTUI_HOME: dataDir, AEROTUI_VAULT: "" },
+			});
+			expect(code).toBe(0);
+			expect(stderr).toBe("");
+			expect(stdout).toContain("No polars stored in vault.");
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	}, 20000);
+
+	test("vault commands migrate a legacy current-directory vault", async () => {
+		const root = mkdtempSync(join(tmpdir(), "aerotui-cli-vault-migrate-"));
+		const dataDir = join(root, "data");
+		const legacyCwd = join(root, "legacy");
+		mkdirSync(legacyCwd, { recursive: true });
+		try {
+			await new VaultManager(legacyCwd).initializeWorkspace("legacy-vault");
+			const { code, stdout, stderr } = await cli(["vault", "list"], {
+				cwd: legacyCwd,
+				env: { AEROTUI_HOME: dataDir, AEROTUI_VAULT: "" },
+			});
+			expect(code).toBe(0);
+			expect(stderr).toBe("");
+			expect(stdout).toContain("No polars stored in vault.");
+			expect(await Bun.file(join(dataDir, "workspace", "aerotui.json")).exists()).toBe(true);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	}, 20000);
+
+	test("vault help describes the centralized default path", async () => {
+		const { code, stdout } = await cli(["vault"]);
+		expect(code).toBe(0);
+		expect(stdout).toContain("Initialize the configured default vault");
+		expect(stdout).toContain("default: AEROTUI_HOME/workspace");
+		expect(stdout).not.toContain("default: current dir");
+	}, 20000);
+
 	test("completion --shell bash emits a bash completion script", async () => {
 		const { code, stdout } = await cli(["completion", "--shell", "bash"]);
 		expect(code).toBe(0);
@@ -101,5 +203,268 @@ describe("cli dispatch", () => {
 		const { code, stdout } = await cli(["learn", "notes"]);
 		expect(code).toBe(0);
 		expect(stdout).toContain("# My Learn notes");
+	}, 20000);
+
+	// -- OpenVSP session-model guard (round-1 finding) --------------------------
+	// `vsp analyze`/`vsp export`/`vsp mass` operate on the SHARED session model
+	// (what `vsp load` persists). With no session model they must fail fast,
+	// before OpenVSP is even called — not silently analyze/export an empty model.
+	// An isolated AEROTUI_HOME guarantees no real model can be picked up.
+
+	const NO_SESSION_HINT = "No model loaded. Use 'aerotui vsp load <file.vsp3>' or build one first.";
+
+	async function noSessionRun(args: string[]) {
+		const root = mkdtempSync(join(tmpdir(), "aerotui-cli-vsp-nosession-"));
+		try {
+			return await cli(args, { env: { AEROTUI_HOME: root } });
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	}
+
+	test("vsp analyze fails before OpenVSP when no session model exists", async () => {
+		const { code, stdout, stderr } = await noSessionRun(["vsp", "analyze"]);
+		expect(code).toBe(1);
+		expect(stderr + stdout).toContain(NO_SESSION_HINT);
+		// Must NOT reach the availability check or VSPAERO itself.
+		expect(stderr + stdout).not.toContain("OpenVSP is not installed");
+		expect(stdout).not.toContain("VSPAERO");
+	}, 60000);
+
+	test("vsp export fails before OpenVSP when no session model exists", async () => {
+		const { code, stdout, stderr } = await noSessionRun([
+			"vsp",
+			"export",
+			"stl",
+			"out.stl",
+		]);
+		expect(code).toBe(1);
+		expect(stderr + stdout).toContain(NO_SESSION_HINT);
+		expect(stdout).not.toContain("Exported to");
+		expect(stderr + stdout).not.toContain("OpenVSP is not installed");
+	}, 60000);
+
+	test("vsp mass fails before OpenVSP when no session model exists (consistency)", async () => {
+		const { code, stdout, stderr } = await noSessionRun(["vsp", "mass"]);
+		expect(code).toBe(1);
+		expect(stderr + stdout).toContain(NO_SESSION_HINT);
+		expect(stdout).not.toContain("Mass Properties");
+	}, 60000);
+
+	// -----------------------------------------------------------------------
+	// Round-1 OpenFOAM findings: Mach semantics on the CLI paths (F1/F4)
+	// -----------------------------------------------------------------------
+
+	test("analyze -e openfoam rejects a nonzero Mach before any solver spawn", async () => {
+		const { code, stderr, stdout } = await cli([
+			"analyze",
+			"NACA 2412",
+			"-e",
+			"openfoam",
+			"-a",
+			"5",
+			"-r",
+			"1e6",
+			"-M",
+			"0.3",
+		]);
+		expect(code).toBe(1);
+		expect(stderr + stdout).toContain("Mach must be 0");
+	}, 60000);
+
+	test("cfd run rejects a nonzero Mach with the shared boundary message", async () => {
+		const { code, stderr, stdout } = await cli([
+			"cfd",
+			"run",
+			"NACA 2412",
+			"-a",
+			"5",
+			"-r",
+			"1e6",
+			"-M",
+			"0.2",
+		]);
+		expect(code).toBe(1);
+		expect(stderr + stdout).toContain("Mach must be 0");
+	}, 60000);
+
+	test("foampolar rejects a nonzero Mach before spawning a sweep", async () => {
+		const { code, stderr, stdout } = await cli([
+			"foampolar",
+			"NACA 2412",
+			"--alpha-start",
+			"0",
+			"--alpha-end",
+			"2",
+			"--alpha-step",
+			"1",
+			"-r",
+			"1e6",
+			"-M",
+			"0.2",
+		]);
+		expect(code).toBe(1);
+		expect(stderr + stdout).toContain("Mach must be 0");
+	}, 60000);
+
+	// -----------------------------------------------------------------------
+	// Section-6 F7: parseArgs strict-parser failures are caught at the central
+	// boundary — one concise error + a usage hint, exit 1, no Bun/source stack.
+	// Production/runtime exceptions after parsing must NOT be swallowed, and
+	// `--` / negative values / abort exit codes stay untouched (pinned above
+	// and in terminal-abort.test.ts).
+	// -----------------------------------------------------------------------
+
+	const NO_STACK = ["index.ts", "Bun v"];
+
+	test("unknown long option: exit 1, one-line error, --help hint, no stack", async () => {
+		const { code, stderr } = await cli(["--frobnicate"]);
+		expect(code).toBe(1);
+		expect(stderr).toContain("Unknown option '--frobnicate'");
+		expect(stderr).toContain("--help");
+		for (const leak of NO_STACK) expect(stderr).not.toContain(leak);
+	}, 20000);
+
+	test("unknown short option: exit 1, concise, no stack", async () => {
+		const { code, stderr } = await cli(["-z"]);
+		expect(code).toBe(1);
+		expect(stderr).toContain("Unknown option '-z'");
+		for (const leak of NO_STACK) expect(stderr).not.toContain(leak);
+	}, 20000);
+
+	test("missing option value: exit 1, concise, hint, no stack", async () => {
+		const { code, stderr } = await cli(["analyze", "NACA 2412", "--alpha"]);
+		expect(code).toBe(1);
+		expect(stderr).toContain("argument missing");
+		expect(stderr).toContain("--help");
+		for (const leak of NO_STACK) expect(stderr).not.toContain(leak);
+	}, 20000);
+
+	test("boolean option given a value (invalid shape): exit 1, concise, no stack", async () => {
+		const { code, stderr } = await cli(["--json=5"]);
+		expect(code).toBe(1);
+		expect(stderr).toContain("'--json' does not take an argument");
+		for (const leak of NO_STACK) expect(stderr).not.toContain(leak);
+	}, 20000);
+
+	test("post-parse runtime errors are not swallowed by the parse boundary", async () => {
+		// `-e bogus` parses fine — the failure happens later in resolveEngine and
+		// must surface with its own message, not be caught as a parse error.
+		const { code, stderr, stdout } = await cli(["analyze", "NACA 2412", "-e", "bogus"]);
+		expect(code).toBe(1);
+		expect(stderr + stdout).toContain('Unknown engine "bogus"');
+	}, 20000);
+
+	// -----------------------------------------------------------------------
+	// Section-6 F8: `polar -o` rejects unsupported extensions BEFORE running
+	// analysis or writing console output, lists the supported ones
+	// (.plr/.xlsx/.py), leaves no file, and treats case deterministically
+	// (extension match is case-insensitive — pinned by the .PLR test).
+	// -----------------------------------------------------------------------
+
+	const POLAR_BASE = [
+		"polar",
+		"NACA 0012",
+		"-r",
+		"1e6",
+		"--alpha-start",
+		"0",
+		"--alpha-end",
+		"2",
+		"--alpha-step",
+		"1",
+	];
+
+	async function polarExport(args: string[], ext: string) {
+		const dir = mkdtempSync(join(tmpdir(), "aerotui-cli-polar-o-"));
+		const out = join(dir, `out${ext}`);
+		try {
+			const run = await cli([...args, "-o", out]);
+			return {
+				...run,
+				out,
+				fileExists: () => Bun.file(out).exists(),
+				cleanup: () => rmSync(dir, { recursive: true, force: true }),
+			};
+		} catch (error) {
+			rmSync(dir, { recursive: true, force: true });
+			throw error;
+		}
+	}
+
+	test("polar -o unsupported extension: exit 1, lists supported, no output, no file", async () => {
+		const run = await polarExport(POLAR_BASE, ".txt");
+		try {
+			expect(run.code).toBe(1);
+			expect(run.stderr).toContain(".plr");
+			expect(run.stderr).toContain(".xlsx");
+			expect(run.stderr).toContain(".py");
+			expect(run.stdout).toBe("");
+			expect(await run.fileExists()).toBe(false);
+		} finally {
+			run.cleanup();
+		}
+	}, 20000);
+
+	test("polar -o extension is validated before the airfoil is constructed", async () => {
+		const run = await polarExport(["polar", "NO-SUCH-AIRFOIL", "-r", "1e6"], ".txt");
+		try {
+			expect(run.code).toBe(1);
+			expect(run.stderr).toContain("Unsupported output extension");
+			expect(run.stderr).not.toContain("NO-SUCH-AIRFOIL");
+		} finally {
+			run.cleanup();
+		}
+	}, 20000);
+
+	test("polar -o extension matching is case-insensitive (deterministic rule)", async () => {
+		const run = await polarExport(POLAR_BASE, ".PLR");
+		try {
+			expect(run.code).toBe(0);
+			expect(run.stdout).toContain("Wrote XFOIL polar");
+			expect(await run.fileExists()).toBe(true);
+		} finally {
+			run.cleanup();
+		}
+	}, 20000);
+
+	test("polar -o uppercase unsupported extension is still rejected", async () => {
+		const run = await polarExport(POLAR_BASE, ".TXT");
+		try {
+			expect(run.code).toBe(1);
+			expect(run.stderr).toContain(".plr");
+			expect(await run.fileExists()).toBe(false);
+		} finally {
+			run.cleanup();
+		}
+	}, 20000);
+
+	test("polar -o unsupported extension is rejected even with --json", async () => {
+		const run = await polarExport([...POLAR_BASE, "--json"], ".txt");
+		try {
+			expect(run.code).toBe(1);
+			expect(run.stdout).toBe("");
+			expect(await run.fileExists()).toBe(false);
+		} finally {
+			run.cleanup();
+		}
+	}, 20000);
+
+	test("polar -o .plr exporter preserved", async () => {
+		const run = await polarExport(POLAR_BASE, ".plr");
+		try {
+			expect(run.code).toBe(0);
+			expect(run.stdout).toContain("Wrote XFOIL polar");
+			expect(await run.fileExists()).toBe(true);
+		} finally {
+			run.cleanup();
+		}
+	}, 20000);
+
+	test("polar without -o keeps the human table on stdout", async () => {
+		const { code, stdout } = await cli(POLAR_BASE);
+		expect(code).toBe(0);
+		expect(stdout).toContain("Polar: NACA 0012");
+		expect(stdout).toContain("α[°]");
 	}, 20000);
 });

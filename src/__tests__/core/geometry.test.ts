@@ -479,6 +479,139 @@ describe("Apply Modification", () => {
 		const newTEY = modified.coordinates!.y[teIndex];
 		expect(newTEY < origTEY).toBe(true);
 	});
+
+	test("rejects non-positive thickness scale factor", () => {
+		const naca2412 = generateNACA4("2412");
+		expect(() =>
+			applyModification(naca2412, "thickness_scale", { thicknessFactor: 0 }),
+		).toThrow();
+		expect(() =>
+			applyModification(naca2412, "thickness_scale", { thicknessFactor: -1 }),
+		).toThrow();
+	});
+
+	test("rejects non-positive thickness_set target", () => {
+		const naca2412 = generateNACA4("2412");
+		expect(() =>
+			applyModification(naca2412, "thickness_set", { targetThickness: 0 }),
+		).toThrow();
+		expect(() =>
+			applyModification(naca2412, "thickness_set", { targetThickness: -0.05 }),
+		).toThrow();
+	});
+
+	test("rejects non-positive LE radius", () => {
+		const naca2412 = generateNACA4("2412");
+		expect(() =>
+			applyModification(naca2412, "le_radius", { leRadius: -0.01 }),
+		).toThrow();
+		expect(() =>
+			applyModification(naca2412, "le_radius", { leRadius: 0 }),
+		).toThrow();
+	});
+
+	test("rejects flap hinge outside [0,1]", () => {
+		const naca2412 = generateNACA4("2412");
+		expect(() =>
+			applyModification(naca2412, "flap_deflection", { flapHingeX: 1.5, flapDeflection: 10 }),
+		).toThrow();
+		expect(() =>
+			applyModification(naca2412, "flap_deflection", { flapHingeX: -0.2, flapDeflection: 10 }),
+		).toThrow();
+	});
+});
+
+// =============================================================================
+// Non-finite Parameter Rejection Tests
+// =============================================================================
+
+describe("applyModification rejects non-finite values", () => {
+	const af = () => generateNACA4("2412");
+
+	test("thickness_scale rejects NaN and ±Infinity", () => {
+		expect(() => applyModification(af(), "thickness_scale", { thicknessFactor: NaN })).toThrow();
+		expect(() => applyModification(af(), "thickness_scale", { thicknessFactor: Infinity })).toThrow();
+		expect(() => applyModification(af(), "thickness_scale", { thicknessFactor: -Infinity })).toThrow();
+	});
+
+	test("thickness_set rejects NaN and ±Infinity", () => {
+		expect(() => applyModification(af(), "thickness_set", { targetThickness: NaN })).toThrow();
+		expect(() => applyModification(af(), "thickness_set", { targetThickness: Infinity })).toThrow();
+	});
+
+	test("camber_scale rejects NaN and ±Infinity", () => {
+		expect(() => applyModification(af(), "camber_scale", { camberFactor: NaN })).toThrow();
+		expect(() => applyModification(af(), "camber_scale", { camberFactor: Infinity })).toThrow();
+		expect(() => applyModification(af(), "camber_scale", { camberFactor: -Infinity })).toThrow();
+	});
+
+	test("camber_set rejects NaN and ±Infinity", () => {
+		expect(() => applyModification(af(), "camber_set", { targetCamber: NaN })).toThrow();
+		expect(() => applyModification(af(), "camber_set", { targetCamber: Infinity })).toThrow();
+		expect(() => applyModification(af(), "camber_set", { targetCamber: -Infinity })).toThrow();
+	});
+
+	test("te_gap rejects non-finite gap and blend", () => {
+		expect(() => applyModification(af(), "te_gap", { teGap: NaN })).toThrow();
+		expect(() => applyModification(af(), "te_gap", { teGap: Infinity })).toThrow();
+		expect(() => applyModification(af(), "te_gap", { teGap: -Infinity })).toThrow();
+		expect(() => applyModification(af(), "te_gap", { teBlend: NaN })).toThrow();
+	});
+
+	test("rotate rejects NaN and ±Infinity", () => {
+		expect(() => applyModification(af(), "rotate", { rotateAngle: NaN })).toThrow();
+		expect(() => applyModification(af(), "rotate", { rotateAngle: Infinity })).toThrow();
+		expect(() => applyModification(af(), "rotate", { rotateAngle: -Infinity })).toThrow();
+	});
+
+	test("le_radius rejects non-finite radius and blend", () => {
+		expect(() => applyModification(af(), "le_radius", { leRadius: NaN })).toThrow();
+		expect(() => applyModification(af(), "le_radius", { leRadius: Infinity })).toThrow();
+		expect(() => applyModification(af(), "le_radius", { leBlend: NaN })).toThrow();
+	});
+
+	test("flap_deflection rejects non-finite hinge, hingeY and deflection", () => {
+		expect(() => applyModification(af(), "flap_deflection", { flapHingeX: NaN, flapDeflection: 10 })).toThrow();
+		expect(() => applyModification(af(), "flap_deflection", { flapHingeY: NaN, flapDeflection: 10 })).toThrow();
+		expect(() => applyModification(af(), "flap_deflection", { flapDeflection: NaN })).toThrow();
+		expect(() => applyModification(af(), "flap_deflection", { flapDeflection: Infinity })).toThrow();
+	});
+
+	test("translate rejects NaN offsets", () => {
+		expect(() => applyModification(af(), "translate", { translateX: NaN })).toThrow();
+		expect(() => applyModification(af(), "translate", { translateY: NaN })).toThrow();
+	});
+
+	test("scale rejects NaN factor", () => {
+		expect(() => applyModification(af(), "scale", { scaleFactor: NaN })).toThrow();
+		expect(() => applyModification(af(), "scale", { scaleFactor: Infinity })).toThrow();
+	});
+
+	test("repanel rejects non-finite panel count", () => {
+		expect(() => applyModification(af(), "repanel", { numPanels: NaN })).toThrow();
+		expect(() => applyModification(af(), "repanel", { numPanels: Infinity })).toThrow();
+	});
+});
+
+describe("applyModification preserves legitimate finite zero/negative values", () => {
+	test("camber_scale accepts zero and negative factors (mirror)", () => {
+		expect(() => applyModification(generateNACA4("2412"), "camber_scale", { camberFactor: -1 })).not.toThrow();
+		expect(() => applyModification(generateNACA4("2412"), "camber_scale", { camberFactor: 0 })).not.toThrow();
+	});
+
+	test("camber_set accepts zero and negative targets", () => {
+		expect(() => applyModification(generateNACA4("2412"), "camber_set", { targetCamber: -0.02 })).not.toThrow();
+		expect(() => applyModification(generateNACA4("2412"), "camber_set", { targetCamber: 0 })).not.toThrow();
+	});
+
+	test("te_gap accepts zero and negative gaps", () => {
+		expect(() => applyModification(generateNACA4("2412"), "te_gap", { teGap: 0 })).not.toThrow();
+		expect(() => applyModification(generateNACA4("2412"), "te_gap", { teGap: -0.005 })).not.toThrow();
+	});
+
+	test("rotate accepts negative angles", () => {
+		expect(() => applyModification(generateNACA4("2412"), "rotate", { rotateAngle: -10 })).not.toThrow();
+	});
 });
 
 // =============================================================================

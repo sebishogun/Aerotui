@@ -5,8 +5,11 @@ airfoil, each one wired to a real tool that real engineers use. The goal here is
 that you understand **what each panel actually does** — not just which key to
 press, but what's happening underneath when you press it.
 
-Press `i` in the app to pull up the in-app version of this guide for whatever tab
-you're on. Press `?` for the keybindings. This document is the long form.
+Press `:guide` from anywhere to open the in-app version of this guide for
+whatever tab you're on. Plain `i` opens the guide on tabs that do not bind `i`
+to their own actions (Design uses `i` for inverse design, VSP Structures uses `i`
+for its explainer, and Git uses `i` for repo initialization). Press `?` for the
+keybindings. This document is the long form.
 
 If you want the tools themselves explained in depth — who wrote XFOIL, what RANS
 means, why OpenFOAM takes minutes when NeuralFoil takes a millisecond — read
@@ -80,9 +83,11 @@ curve of Cl vs α, Cd vs Cl, etc. that characterizes the airfoil).
 - **NeuralFoil** — a neural network trained on millions of XFOIL runs. It takes
   the geometry + conditions and spits out the coefficients in about a
   **millisecond**. It always returns an answer, it never fails to converge, and
-  it's accurate to a few percent in the normal flight regime. It's pure
-  TypeScript here — no external process. Use it for interactive design, for
-  sweeping a thousand shapes, for anything where you want the answer *now*.
+  it's accurate to a few percent in the normal flight regime. The full ML model
+  uses the Python bridge (auto-started on first analysis; set up with
+  `aerotui neuralfoil install`), falling back to a pure-TS
+  analytical estimate if the bridge is unavailable. Use it for interactive design,
+  for sweeping a thousand shapes, for anything where you want the answer *now*.
 - **XFOIL** — the real thing. Mark Drela's 1980s panel-method + viscous
   boundary-layer code from MIT. It actually solves the flow: a panel method for
   the inviscid part, coupled to an integral boundary-layer model with an
@@ -119,9 +124,11 @@ that produces it. MDES does the whole airfoil ("full-inverse"); QDES does only t
 segments you mark ("mixed-inverse"). This is how you design a section to have, say,
 a long run of favorable pressure gradient to keep the flow laminar and the drag low.
 
-**How to use it.** Sliders for the direct mods. For inverse: `f` fetches the
-current pressure distribution as your starting target, drag it to what you want,
-`Enter` runs the inverse solve, watch the RMS error converge.
+**How to use it.** Sliders for the direct mods. Switch modes using direct keys
+(`n` NACA, `b` Bezier camber, `c` CST/Kulfan, `i` inverse mode, `o` optimize). In
+inverse mode, `m` toggles MDES/QDES, `f` fetches the current pressure distribution
+as your starting target, drag it to what you want, `Enter` runs the inverse solve,
+and watch the RMS error converge.
 
 **Snapshot notes.** `Shift+V` opens **Design History**; `Enter` into the detail
 view, then `n` edits that snapshot's note. `Shift+C` (Compare) edits the note of
@@ -139,27 +146,7 @@ that error shrinking (or not).
 
 ---
 
-## 4 · Vault — store and compare results
-
-**What it is.** A local database (SQLite) of polars you've computed, with notes
-and history. Analysis is cheap to redo but tedious to redo *correctly* — same Re,
-same α range, same engine. The vault remembers.
-
-**How to use it.** `:vsave [notes]` to save the current polar, browse and `:cmp +`
-to add polars to the on-plot comparison, `:vdelete <id>` to remove one.
-`aerotui vault list` does the same from the command line.
-
-**Notes.** Select a polar and press `n` (or click `[n] Edit Notes`) — the shared
-multiline note editor opens with the current notes. `Ctrl+S`/`:w` save and stay
-open, `:q` closes only when clean, `:q!` discards, `:wq` saves then closes; an
-empty save clears the note.
-
-**Why it matters.** Engineering is comparison. "Is the new section better than the
-old one?" is the only question that matters, and you can't answer it from memory.
-
----
-
-## 5 · VSP — 3D aircraft geometry (OpenVSP)
+## 4 · VSP — 3D aircraft geometry (OpenVSP)
 
 **What it is.** A bridge to **OpenVSP** (Vehicle Sketch Pad), NASA's open-source
 parametric aircraft-geometry tool. AeroTUI is 2D-airfoil-centric; OpenVSP is the
@@ -167,7 +154,7 @@ parametric aircraft-geometry tool. AeroTUI is 2D-airfoil-centric; OpenVSP is the
 airfoil sections, run NASA's **VSPAERO** vortex-lattice solver on it, and extract
 sections back out.
 
-**The 3D view.** In-terminal, GPU-rendered. `5` to the tab, focus the centre, then
+**The 3D view.** In-terminal, GPU-rendered. `4` to the tab, focus the centre, then
 arrows rotate; `s` toggles wireframe ↔ solid-shaded. The solid mode uses the same
 WebGPU pipeline as the CFD field viewer.
 
@@ -184,58 +171,7 @@ See [openvsp-integration-guide.md](openvsp-integration-guide.md).
 
 ---
 
-## 6 · Git — version your work
-
-**What it is.** lazygit-style git integration. Airfoil designs are files; files
-belong in version control. Commit your sections, branch to try a variant, diff to
-see what changed.
-
-**Why it's here.** Because "final_v3_REAL_actually_final.dat" is not a versioning
-strategy, and an airfoil you can't reproduce is an airfoil you don't have.
-
----
-
-## 7 · Chat — the AI assistant
-
-**What it is.** An LLM wired to the app's tools via **MCP** (Model Context
-Protocol). You can ask it to run analyses, compare airfoils, generate sections —
-in natural language — and it calls the same functions the rest of the app uses.
-
-**What's actually happening.** MCP is a protocol that exposes AeroTUI's
-capabilities (analyze, generate NACA, get Cp, etc.) as tools an AI model can call.
-The model decides which tool to call with which arguments; the app executes it and
-returns the result. It's not magic — it's the same `analyze()` you'd call yourself,
-with a language model choosing the arguments. See
-[AI_AGENT_INTEGRATION.md](AI_AGENT_INTEGRATION.md).
-
-**The conversation is more than text.** Every turn that touches the workspace
-attaches **artifacts** to the assistant's message: a `◀ before / after ▶` pair of
-VSP-model renders when the 3D model changed, and a bordered `+/-` diff block when
-files changed. The right column is a **Workspace** panel (`Context · Workspace ·
-History`): the live model, an evolution **filmstrip** of every captured state
-(click a thumb to restore it — parametric states reopen the Designer preloaded),
-and shortcut buttons for `analyze` · `polar` · `vsp status` · `refresh` · `open in
-OpenVSP GUI`.
-
-**Long sessions stay cheap.** Only the last ~100 messages stay decompressed;
-older ones are zlib-compressed in memory and inflated on demand as you scroll
-(a `…` marker shows the load). `/` (or `:chatsearch <q>` from anywhere) searches
-the *whole* history, including the compressed tail. `:set timestamps on` adds
-HH:MM to every message and artifact label (default off). See
-[chat-api.md](../api/chat-api.md) for the pipeline.
-
-**One editor everywhere.** The chat composer and every note editor (Learn,
-Vault, Design History detail, Compare) are the same editor. The composer is a
-**single prompt** — Enter sends and pasted line breaks/tabs fold to spaces —
-while note editors are multiline (Enter inserts a newline). `Alt+V` toggles
-Vim app-wide and persists across sessions (also `:set vim on|off` and the
-Settings overlay); `Ctrl+V` pastes the system clipboard in plain/Vim insert
-mode, and bracketed terminal paste works too. `Ctrl+S`/`:w` `:q` `:q!` `:wq`
-manage saving and closing wherever notes are edited.
-
----
-
-## 8 · CFD — high-fidelity simulation (OpenFOAM)
+## 5 · CFD — high-fidelity simulation (OpenFOAM)
 
 **What it is.** The heavy artillery. **OpenFOAM** is a full computational-fluid-
 dynamics package — it discretizes the actual Navier-Stokes equations over a mesh of
@@ -254,7 +190,8 @@ rescue you here, and why that's fine.)
 **How to use it.** `r` runs one point — the TUI suspends and the solver log streams
 live so you watch the residuals fall. `p` runs an α-sweep and overlays the result on
 the Analysis-tab polars next to XFOIL/NeuralFoil, so you can see where the cheap
-tools agreed with the expensive one and where they didn't.
+tools agreed with the expensive one and where they didn't. Engage the browser panel
+with `Enter` to navigate conditions with `j/k` and adjust them with `h/l`.
 
 **The in-terminal viewer (this is the fun part).** After a solve, you don't need to
 leave the terminal to see the field:
@@ -282,13 +219,84 @@ lightweight, in-terminal post-processor for CFD you ran elsewhere.
 
 ---
 
+## 6 · Vault — store and compare results
+
+**What it is.** A local database (SQLite) of polars you've computed, with notes
+and history. Analysis is cheap to redo but tedious to redo *correctly* — same Re,
+same α range, same engine. The vault remembers.
+
+**How to use it.** `:vsave [notes]` to save the current polar, browse and `:cmp +`
+to add polars to the on-plot comparison, `:vdelete <id>` to remove one.
+`aerotui vault list` does the same from the command line.
+
+**Notes.** Select a polar and press `n` (or click `[n] Edit Notes`) — the shared
+multiline note editor opens with the current notes. `Ctrl+S`/`:w` save and stay
+open, `:q` closes only when clean, `:q!` discards, `:wq` saves then closes; an
+empty save clears the note.
+
+**Why it matters.** Engineering is comparison. "Is the new section better than the
+old one?" is the only question that matters, and you can't answer it from memory.
+
+---
+
+## 7 · Chat — the AI assistant
+
+**What it is.** An LLM wired to the app's tools via **MCP** (Model Context
+Protocol). You can ask it to run analyses, compare airfoils, generate sections —
+in natural language — and it calls the same functions the rest of the app uses.
+
+**What's actually happening.** MCP is a protocol that exposes AeroTUI's
+capabilities (analyze, generate NACA, get Cp, etc.) as tools an AI model can call.
+The model decides which tool to call with which arguments; the app executes it and
+returns the result. It's not magic — it's the same `analyze()` you'd call yourself,
+with a language model choosing the arguments. See
+[AI_AGENT_INTEGRATION.md](AI_AGENT_INTEGRATION.md).
+
+**The conversation is more than text.** Every turn that touches the workspace
+attaches **artifacts** to the assistant's message: a `◀ before / after ▶` pair of
+VSP-model renders when the 3D model changed, and a bordered `+/-` diff block when
+files changed. The right column is a **Workspace** panel (`Context · Workspace ·
+History`): the live model, an evolution **filmstrip** of every captured state
+(click a thumb to restore it — parametric states reopen the Designer preloaded),
+and shortcut buttons for `analyze` · `polar` · `vsp status` · `refresh` · `open in
+OpenVSP GUI`.
+
+**Long sessions stay cheap.** Only the last ~100 messages stay decompressed;
+older ones are zlib-compressed in memory and inflated on demand as you scroll
+(a `…` marker shows the load). `Ctrl+L` clears the chat session. `/` (or
+`:chatsearch <q>` from anywhere) searches the *whole* history, including the
+compressed tail. `:set timestamps on` adds HH:MM to every message and artifact
+label (default off). See [chat-api.md](../api/chat-api.md) for the pipeline.
+
+**One editor everywhere.** The chat composer and every note editor (Learn,
+Vault, Design History detail, Compare) are the same editor. The composer is a
+**single prompt** — Enter sends and pasted line breaks/tabs fold to spaces —
+while note editors are multiline (Enter inserts a newline). `Alt+V` toggles
+Vim app-wide and persists across sessions (also `:set vim on|off` and the
+Settings overlay); `Ctrl+V` pastes the system clipboard in plain/Vim insert
+mode, and bracketed terminal paste works too. `Ctrl+S`/`:w` `:q` `:q!` `:wq`
+manage saving and closing wherever notes are edited.
+
+---
+
+## 8 · Git — version your work
+
+**What it is.** lazygit-style git integration. Airfoil designs are files; files
+belong in version control. Commit your sections, branch to try a variant, diff to
+see what changed. Press `i` to initialize a repository if one is not present.
+
+**Why it's here.** Because "final_v3_REAL_actually_final.dat" is not a versioning
+strategy, and an airfoil you can't reproduce is an airfoil you don't have.
+
+---
+
 ## The mental model, in one paragraph
 
 You pick a **shape** (Airfoils), you **predict** its behavior fast and approximately
 (Analysis/NeuralFoil) or slowly and accurately (Analysis/XFOIL, CFD/OpenFOAM), you
 **change** the shape to make it better (Design), you put it in a **3D aircraft**
-(VSP), you **save and compare** what you found (Vault), you **version** it (Git),
-and you can ask an **assistant** to do any of it for you (Chat). Three fidelity
-levels — NeuralFoil (ms), XFOIL (sub-second), OpenFOAM (minutes) — and the whole
-point of having all three is to use the cheap one to explore and the expensive one
-to confirm.
+(VSP), you simulate high-fidelity flow and wake (CFD), you **save and compare**
+what you found (Vault), you ask an **assistant** to help (Chat), and you
+**version** it (Git). Three fidelity levels — NeuralFoil (ms), XFOIL (sub-second),
+OpenFOAM (minutes) — and the whole point of having all three is to use the cheap
+one to explore and the expensive one to confirm.

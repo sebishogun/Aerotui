@@ -241,8 +241,10 @@ export function ensureKulfan(airfoil: Airfoil): Airfoil {
  * @param designation - 4-digit code (e.g., "0012", "2412")
  */
 export function generateNACA4(designation: string): Airfoil {
-	if (designation.length !== 4) {
-		throw new Error(`Invalid NACA 4-digit designation: ${designation}`);
+	if (!/^\d{4}$/.test(designation)) {
+		throw new Error(
+			`Invalid NACA 4-digit designation "${designation}": must be exactly 4 digits (0-9)`,
+		);
 	}
 
 	const m = Number.parseInt(designation[0]) / 100; // Max camber

@@ -116,13 +116,25 @@ export function popOlderBatch<T extends { id: string }>(
 	inflate: (payload: string, id: string) => T = inflateMessage,
 ): { loaded: T[]; remaining: Record<string, string> } {
 	const ids = Object.keys(compressed);
-	const batchIds = ids.slice(-Math.max(0, batchSize));
+	const requested = Number.isFinite(batchSize)
+		? Math.max(0, Math.floor(batchSize))
+		: batchSize === Number.POSITIVE_INFINITY
+			? ids.length
+			: 0;
+	const take = Math.min(ids.length, requested);
+	const split = ids.length - take;
 	const remaining: Record<string, string> = {};
-	for (const id of ids) {
-		if (!batchIds.includes(id)) remaining[id] = compressed[id]!;
+	for (let i = 0; i < split; i++) {
+		const id = ids[i]!;
+		remaining[id] = compressed[id]!;
+	}
+	const loaded = new Array<T>(take);
+	for (let i = split; i < ids.length; i++) {
+		const id = ids[i]!;
+		loaded[i - split] = inflate(compressed[id]!, id);
 	}
 	return {
-		loaded: batchIds.map((id) => inflate(compressed[id]!, id)),
+		loaded,
 		remaining,
 	};
 }

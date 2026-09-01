@@ -55,8 +55,9 @@ describe("chat workspace golden frames", () => {
 				resetChatStore();
 				setActiveTab("chat");
 			},
+			waitFor: (frame) => frame.includes("polar now peaks"),
 		});
-	});
+	}, 15_000);
 
 	test("chat messages with timestamps on (meta row shape)", async () => {
 		await expectGolden("chat-messages-timestamps", () => (
@@ -70,8 +71,9 @@ describe("chat workspace golden frames", () => {
 				setActiveTab("chat");
 				setChatShowTimestamps(true);
 			},
+			waitFor: (frame) => frame.includes("polar now peaks"),
 		});
-	});
+	}, 15_000);
 
 	test("interrupted assistant message: partial output marker", async () => {
 		await expectGolden("chat-message-interrupted", () => (
@@ -91,8 +93,9 @@ describe("chat workspace golden frames", () => {
 				resetChatStore();
 				setActiveTab("chat");
 			},
+			waitFor: (frame) => frame.includes("partial response"),
 		});
-	});
+	}, 15_000);
 
 	test("chat streaming: Thinking… block (llm mode, empty stream)", async () => {
 		await expectGolden("chat-streaming", () => (
@@ -163,8 +166,9 @@ describe("chat workspace golden frames", () => {
 				resetChatStore();
 				setActiveTab("chat");
 			},
+			waitFor: (frame) => frame.includes("msg 20"),
 		});
-	});
+	}, 15_000);
 
 	test("workspace panel: empty-model placeholder (no triangles, no filmstrip)", async () => {
 		await expectGolden("workspace-empty", () => (
@@ -248,8 +252,9 @@ describe("chat workspace golden frames", () => {
 				setChatMessages(fixtureSearchMessages());
 				openChatSearch("sweep");
 			},
+			waitFor: (frame) => frame.includes("sweep analysis"),
 		});
-	});
+	}, 15_000);
 
 	test("chat help overlay: agent's cached --help text (prefetch net)", async () => {
 		await expectGolden("chat-help-overlay", () => (
@@ -281,8 +286,9 @@ describe("chat workspace golden frames", () => {
 				setAgentCommandHelp("opencode", "COMMANDS:\n  run       Run an agent\n  auth      Manage authentication");
 				openChatHelp("opencode");
 			},
+			waitFor: (frame) => frame.includes("sweep analysis"),
 		});
-	});
+	}, 15_000);
 
 	test("airfoils tab baseline — non-chat surface, harness-breakage guard", async () => {
 		await expectGolden("airfoils-tab", () => {
@@ -311,5 +317,5 @@ describe("chat workspace golden frames", () => {
 			waitFor: (frame) => frame.includes("/ to search...") && frame.includes("2032c"),
 			waitForTimeoutMs: 30_000,
 		});
-	});
+	}, 35_000);
 });

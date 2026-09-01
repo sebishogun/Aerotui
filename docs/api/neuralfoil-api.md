@@ -28,7 +28,7 @@ Instead of porting NeuralFoil to TypeScript (850+ lines of neural network code),
 
 ### Why a Python Bridge?
 
-1. **Speed**: Unix sockets achieve ~0.4ms IPC overhead
+1. **Speed**: Unix sockets achieve ~0.5-1ms IPC overhead
 2. **Simplicity**: No need to reimplement neural network inference
 3. **Accuracy**: Uses original NeuralFoil - guaranteed identical results
 4. **Maintenance**: Auto-benefits from upstream NeuralFoil updates
@@ -46,13 +46,14 @@ Instead of porting NeuralFoil to TypeScript (850+ lines of neural network code),
 │  │  ┌─────────────────┐     ┌─────────────────┐                          │  │
 │  │  │ NeuralFoilSocket│     │ NeuralFoilSub   │                          │  │
 │  │  │ Client          │     │ process         │                          │  │
-│  │  │ (Primary)       │     │ (Fallback)      │                          │  │
+│  │  │ (Unix socket)   │     │ (stdin/stdout)  │                          │  │
 │  │  └────────┬────────┘     └────────┬────────┘                          │  │
 │  └───────────│───────────────────────│───────────────────────────────────┘  │
 │              │                       │                                       │
 │              │ Unix Socket           │ stdin/stdout                          │
-│              │ /tmp/*.sock           │ pipes                                 │
-│              │ ~0.4ms                │ ~0.8ms                                │
+│              │ <tmpdir>/aerotui-     │ pipes                                 │
+│              │ neuralfoil-<uid>.sock │ ~1-2ms                                │
+│              │ ~0.5-1ms              │                                       │
 └──────────────│───────────────────────│───────────────────────────────────────┘
                │                       │
                ▼                       ▼
@@ -354,12 +355,13 @@ const precise = await client.analyze({ ...input, model_size: 'xxxlarge' });
 
 ## Configuration
 
-The bridge listens on a Unix socket named **`aerotui-neuralfoil.sock`** (in the
-system temp dir). Start it with:
-
-```bash
-bun run neuralfoil:start        # starts the warm Python server
-```
+The bridge is **auto-managed**: the first analysis spawns a warm Python server
+(using the managed venv from `aerotui neuralfoil install`, falling back to a
+system Python that has neuralfoil), and later calls reuse it — a live server is
+never duplicated. The Unix-socket server binds a **per-user, uid-suffixed** path
+in the system temp dir: `aerotui-neuralfoil-<uid>.sock`. Stale socket files are
+handled automatically: the server probes the path before binding and only unlinks
+a leftover file no live server holds. There is no manual start or cleanup step.
 
 Per-analysis `model_size` selects the accuracy/speed tradeoff (`"xxsmall"` …
 `"xxxlarge"`). Options are passed on the request, not via environment variables.
@@ -384,13 +386,15 @@ pip install neuralfoil numpy
 ### Socket Permission Denied
 
 ```
-Error: EACCES: permission denied, connect '/tmp/aerotui-neuralfoil.sock'
+Error: EACCES: permission denied, connect '/tmp/aerotui-neuralfoil-<uid>.sock'
 ```
 
-**Solution**: Check socket permissions or use a different path:
-```bash
-rm /tmp/aerotui-neuralfoil.sock
-```
+**Solution**: The socket path is per-user (uid-suffixed) and private
+(`chmod 0o700`), so a permission error means another user's server or a foreign
+file occupies the path. Do **not** delete a live socket — the server probes the
+path before binding and cleans up its own stale socket file automatically. If a
+foreign file is genuinely in the way (belongs to no running server), remove it
+once and retry.
 
 ### High Latency
 

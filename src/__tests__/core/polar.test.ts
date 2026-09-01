@@ -5,6 +5,7 @@
 
 import { describe, it, expect } from "bun:test";
 import { analyzePolar, findAlphaForCL, interpolatePolar } from "../../core/polar";
+import { createStoredPolar } from "../../core/workspace";
 import { analyze } from "../../analysis/router";
 import type { Polar, AeroResult, Airfoil } from "../../core/types";
 
@@ -234,6 +235,39 @@ describe("analyzePolar", () => {
 			// Cambered airfoils have negative zero-lift angle
 			expect(chars.alpha_0).toBeLessThan(0);
 			expect(chars.alpha_0).toBeGreaterThan(-5);
+		});
+	});
+
+	describe("Zero-lift semantics align across polar.ts and workspace.ts", () => {
+		function polarWith(pts: Array<[alpha: number, CL: number]>): Polar {
+			return createMockPolar(
+				pts.map(([alpha, CL]) => ({ alpha, CL, CD: 0.01 })),
+			);
+		}
+
+		function alpha0Both(polar: Polar): [number, number] {
+			const chars = analyzePolar(polar);
+			const stored = createStoredPolar(polar, "v1");
+			return [chars.alpha_0, stored.characteristics?.alpha_0 ?? NaN];
+		}
+
+		it("flat run [0,0,positive] → first exact zero-lift alpha (0), both paths", () => {
+			const [a, b] = alpha0Both(polarWith([[0, 0], [1, 0], [4, 0.08]]));
+			expect(b).toBe(0);
+			expect(a).toBe(b);
+		});
+
+		it("all-zero polar → first exact zero-lift alpha, both paths", () => {
+			const [a, b] = alpha0Both(polarWith([[-2, 0], [-1, 0], [0, 0], [1, 0]]));
+			expect(b).toBe(-2);
+			expect(a).toBe(b);
+		});
+
+		it("genuine sign crossing without exact zero → interpolated, both paths", () => {
+			const [a, b] = alpha0Both(polarWith([[-2, -0.1], [0, -0.05], [2, 0.02]]));
+			// t = 0.05/0.07 between alpha 0 and 2.
+			expect(b).toBeCloseTo(2 * (0.05 / 0.07), 6);
+			expect(a).toBeCloseTo(b, 6);
 		});
 	});
 

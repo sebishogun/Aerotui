@@ -6,6 +6,8 @@ _intro · 19 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="four-forces"></a>
+
 ## The four forces
 
 _In steady flight, lift balances weight and thrust balances drag. That's it._
@@ -65,6 +67,8 @@ Read the physics off the equations. In a climb the thrust does double duty — i
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 - NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/what-is-lift/>
 
+<a id="maneuvering"></a>
+
 ## Load factor & the flight envelope
 
 _Turning or pulling up needs more lift than weight; the ratio is the load factor n, and it defines the V–n envelope._
@@ -117,6 +121,8 @@ Load factor, the level-turn relation and the V–n manoeuvre envelope.
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 - Drela, M., *Flight Vehicle Aerodynamics*, MIT Press, 2014
 
+<a id="dynamic-pressure"></a>
+
 ## Dynamic pressure — why ½ρV² is everywhere
 
 _The kinetic energy per unit volume of the oncoming air sets the scale of every aero force._
@@ -152,6 +158,8 @@ Because the force is the pressure difference acting over the wing area S, every 
 
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 - NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift Equation*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/lift-equation/>
+
+<a id="standard-atmosphere"></a>
 
 ## The standard atmosphere (ISA)
 
@@ -206,6 +214,8 @@ ISO 2533 standard atmosphere; tropospheric lapse rate and sea-level state.
 - International Organization for Standardization, *ISO 2533:1975 — Standard Atmosphere*, ISO, 1975 — <https://en.wikipedia.org/wiki/International_Standard_Atmosphere>
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 
+<a id="lift-drag-equations"></a>
+
 ## The lift & drag equations
 
 _L = ½ρV²S·CL and D = ½ρV²S·CD — and what the coefficients mean._
@@ -234,6 +244,8 @@ This is why a wind-tunnel test of a small model at low speed predicts a full-siz
 - NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift Equation*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/lift-equation/>
 - NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Drag Equation*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/drag-equation/>
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
+
+<a id="lift-curve"></a>
 
 ## The lift curve: c_l vs angle of attack — and the finite wing
 
@@ -296,6 +308,8 @@ The maximum drops too: C_L,max of a wing is always below the section's c_l,max, 
 - Drela, M. & Darmofal, D., *16.100 Aerodynamics (lecture notes)*, MIT OpenCourseWare (CC BY-NC-SA 4.0), 2005 — <https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/>
 - Drela, M., *Flight Vehicle Aerodynamics*, MIT Press, 2014
 
+<a id="drag-polar"></a>
+
 ## Drag & the drag polar: chasing max L/D
 
 _Drag = parasite + induced; the best lift-to-drag ratio is the efficiency sweet spot._
@@ -342,6 +356,8 @@ _The drag polar: C_L vs C_D. Draw a line from the origin; the point it touches t
 
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 - Drela, M., *Flight Vehicle Aerodynamics*, MIT Press, 2014
+
+<a id="gliding"></a>
 
 ## Gliding flight & the glide ratio
 

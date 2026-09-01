@@ -6,6 +6,8 @@ _advanced · 23 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="mach"></a>
+
 ## The Mach number — when density changes matter
 
 _Below ~M 0.3 air is effectively incompressible; above it, density variation bites._
@@ -86,6 +88,8 @@ Mach number, the speed of sound, and the incompressibility threshold.
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 - NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Navier-Stokes Equations*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/navier-strokes-equation/>
 
+<a id="isentropic"></a>
+
 ## Isentropic relations — the bookkeeping of compressible flow
 
 _Total (stagnation) temperature, pressure and density as functions of Mach — the toolkit for everything that follows._
@@ -145,6 +149,8 @@ Isentropic flow relations (Anderson, Fundamentals of Aerodynamics, ch. 8).
 
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 
+<a id="corrections"></a>
+
 ## Compressibility corrections (what AeroTUI uses)
 
 _Prandtl–Glauert and Karman–Tsien scale an incompressible Cp up to a compressible one._
@@ -196,6 +202,8 @@ Prandtl–Glauert / Karman–Tsien / Laitone compressibility corrections.
 
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
+
+<a id="critical-mach"></a>
 
 ## The critical Mach number — derived
 
@@ -250,6 +258,8 @@ The thick airfoil's peak (−0.95) is already deep and meets Cp* at a lower M∞
 Critical Mach construction via Cp* and the compressibility correction.
 
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
+
+<a id="transonic"></a>
 
 ## Past Mcrit: the shock, drag divergence & how designers fight back
 

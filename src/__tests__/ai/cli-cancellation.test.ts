@@ -49,14 +49,21 @@ afterEach(() => {
 	restoreEnv = null;
 });
 
-function stream(tool: AICliTool, signal: AbortSignal): Promise<{
+function stream(tool: AICliTool, signal: AbortSignal, onFirstToken?: () => void): Promise<{
 	tokens: string[];
 	result: { success: boolean; content?: string; error?: string };
 }> {
 	const tokens: string[] = [];
+	let firstTokenSeen = false;
 	return new Promise((resolve) => {
 		const callbacks: AICliStreamCallbacks = {
-			onToken: (token) => tokens.push(token),
+			onToken: (token) => {
+				tokens.push(token);
+				if (!firstTokenSeen) {
+					firstTokenSeen = true;
+					onFirstToken?.();
+				}
+			},
 			onComplete: (result) => resolve({ tokens, result }),
 			onError: (error) => resolve({ tokens, result: { success: false, error: error.message } }),
 		};
@@ -77,8 +84,12 @@ describe("headless agent cancellation", () => {
 		test(`${tool} aborts its streaming process and discards post-abort output`, async () => {
 			installFakeAgent(command);
 			const controller = new AbortController();
-			const running = stream(tool, controller.signal);
-			await Bun.sleep(30);
+			let resolveFirstToken!: () => void;
+			const firstToken = new Promise<void>((resolve) => {
+				resolveFirstToken = resolve;
+			});
+			const running = stream(tool, controller.signal, resolveFirstToken);
+			await firstToken;
 			controller.abort();
 			const { tokens, result } = await running;
 

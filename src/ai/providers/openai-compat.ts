@@ -48,17 +48,37 @@ const PROVIDER_NAMES: Record<string, string> = {
  * reason ("model 'default' not found") in the body. Truncate so a huge HTML error
  * page doesn't flood the chat.
  */
-async function apiErrorMessage(response: Response): Promise<string> {
-	let detail = "";
-	try {
-		detail = (await response.text()).trim();
-	} catch {
-		/* body unreadable — fall back to status line only */
-	}
-	const base = `API error: ${response.status} ${response.statusText}`;
+function apiErrorFromBody(status: number, statusText: string, body: string): string {
+	const base = `API error: ${status} ${statusText}`;
+	const detail = body.trim();
 	if (!detail) return base;
 	const clipped = detail.length > 500 ? `${detail.slice(0, 500)}…` : detail;
 	return `${base} — ${clipped}`;
+}
+
+/**
+ * Read a response body to completion, re-arming the idle watchdog on every
+ * chunk. The signal is the shared internal controller, so a hard timeout, an
+ * idle stall, or a caller abort cuts the body read — not just the fetch.
+ */
+async function readBodyWithWatchdog(
+	body: ReadableStream<Uint8Array> | null,
+	armIdle: () => void,
+	signal: AbortSignal,
+): Promise<string> {
+	if (!body) return "";
+	const reader = body.getReader();
+	const decoder = new TextDecoder();
+	let text = "";
+	while (true) {
+		signal.throwIfAborted();
+		const { done, value } = await reader.read();
+		if (done) break;
+		armIdle();
+		text += decoder.decode(value, { stream: true });
+	}
+	text += decoder.decode();
+	return text;
 }
 
 export class OpenAICompatibleProvider implements AIProvider {
@@ -194,10 +214,12 @@ export class OpenAICompatibleProvider implements AIProvider {
 			// (Enter silently swallowed, no error). Cover both phases: a hard
 			// request timeout and an idle-read watchdog (abort after CHAT_IDLE_MS
 			// of silence mid-stream — a healthy stream emits tokens continuously).
-			hardTimeout = setTimeout(() => abort.abort(), CHAT_HARD_TIMEOUT_MS);
+			const hardTimeoutMs = options.hardTimeoutMs ?? CHAT_HARD_TIMEOUT_MS;
+			const idleMs = options.idleTimeoutMs ?? CHAT_IDLE_MS;
+			hardTimeout = setTimeout(() => abort.abort(), hardTimeoutMs);
 			const armIdle = (): void => {
 				if (idleTimer) clearTimeout(idleTimer);
-				idleTimer = setTimeout(() => abort.abort(), CHAT_IDLE_MS);
+				idleTimer = setTimeout(() => abort.abort(), idleMs);
 			};
 			armIdle();
 
@@ -217,9 +239,12 @@ export class OpenAICompatibleProvider implements AIProvider {
 			});
 
 			if (!response.ok) {
-				clearTimeout(hardTimeout);
-				if (idleTimer) clearTimeout(idleTimer);
-				throw new Error(await apiErrorMessage(response));
+				// The error body is consumed under the SAME watchdog — the
+				// timers stay armed (the catch clears them), so a stalled error
+				// body aborts exactly like a stalled success body, and the API
+				// error is derived from the bounded body.
+				const body = await readBodyWithWatchdog(response.body, armIdle, abort.signal);
+				throw new Error(apiErrorFromBody(response.status, response.statusText, body));
 			}
 
 			if (!response.body) {
@@ -302,28 +327,75 @@ export class OpenAICompatibleProvider implements AIProvider {
 			})),
 		];
 
-		const response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-			},
-			signal: options.signal,
-			body: JSON.stringify({
-				model: this.model,
-				messages: apiMessages,
-				max_tokens: this.maxTokens,
-				temperature: this.temperature,
-				stream: false,
-			}),
-		});
+		// Non-streaming chat gets the SAME lifecycle as streamChat: a hard
+		// timeout bounding the whole request plus an idle watchdog that aborts
+		// once the body read stalls, with the caller's signal combined into one
+		// internal controller so an abort cuts BOTH the fetch and the body
+		// read. Timers and the forwarding listener are cleaned up on every
+		// outcome; timeout and caller-abort are reported as distinct errors.
+		let hardTimeout: ReturnType<typeof setTimeout> | undefined;
+		let idleTimer: ReturnType<typeof setTimeout> | undefined;
+		let timedOut = false;
+		const abort = new AbortController();
+		const forwardExternalAbort = (): void => abort.abort(options.signal?.reason);
+		if (options.signal?.aborted) forwardExternalAbort();
+		else options.signal?.addEventListener("abort", forwardExternalAbort, { once: true });
 
-		if (!response.ok) {
-			throw new Error(await apiErrorMessage(response));
+		const hardTimeoutMs = options.hardTimeoutMs ?? CHAT_HARD_TIMEOUT_MS;
+		const idleMs = options.idleTimeoutMs ?? CHAT_IDLE_MS;
+
+		try {
+			hardTimeout = setTimeout(() => {
+				timedOut = true;
+				abort.abort(new DOMException("Chat request timed out", "TimeoutError"));
+			}, hardTimeoutMs);
+			const armIdle = (): void => {
+				if (idleTimer) clearTimeout(idleTimer);
+				idleTimer = setTimeout(() => {
+					timedOut = true;
+					abort.abort(new DOMException("Chat request timed out", "TimeoutError"));
+				}, idleMs);
+			};
+			armIdle();
+
+			const response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+				},
+				signal: abort.signal,
+				body: JSON.stringify({
+					model: this.model,
+					messages: apiMessages,
+					max_tokens: this.maxTokens,
+					temperature: this.temperature,
+					stream: false,
+				}),
+			});
+
+			if (!response.ok) {
+				// The error body is read under the same watchdog — a stalled
+				// error body must not hang the request either.
+				const body = await readBodyWithWatchdog(response.body, armIdle, abort.signal);
+				throw new Error(apiErrorFromBody(response.status, response.statusText, body));
+			}
+
+			const body = await readBodyWithWatchdog(response.body, armIdle, abort.signal);
+			const data = JSON.parse(body) as {
+				choices?: Array<{ message?: { content?: string } }>;
+			};
+			return data.choices?.[0]?.message?.content || "";
+		} catch (error) {
+			if (timedOut) throw new Error("Chat request timed out");
+			if (options.signal?.aborted) {
+				const reason = options.signal.reason;
+				throw reason instanceof Error ? reason : new DOMException("Aborted", "AbortError");
+			}
+			throw error instanceof Error ? error : new Error(String(error));
+		} finally {
+			clearTimeout(hardTimeout);
+			if (idleTimer) clearTimeout(idleTimer);
+			options.signal?.removeEventListener("abort", forwardExternalAbort);
 		}
-
-		const data = await response.json() as {
-			choices?: Array<{ message?: { content?: string } }>;
-		};
-		return data.choices?.[0]?.message?.content || "";
 	}
 }

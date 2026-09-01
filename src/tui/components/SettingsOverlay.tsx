@@ -6,7 +6,7 @@
 import { TextAttributes } from "@opentui/core";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { useKeyboard } from "@opentui/solid";
-import { For, Show, createSignal } from "solid-js";
+import { For, Show, createSignal, onCleanup } from "solid-js";
 import type { EngineType, SweepVar } from "../../core/types";
 import { SELECTABLE_ENGINES } from "../../core/engines";
 import {
@@ -27,6 +27,7 @@ import {
 	setReynolds,
 	setSweepMode,
 	setViscousMode,
+	setSettingsEditing,
 	state,
 } from "../stores/appStore";
 import {
@@ -223,6 +224,13 @@ export function SettingsOverlay() {
 	const [editValue, setEditValue] = createSignal("");
 	const [customRe, setCustomRe] = createSignal<number | null>(null);
 
+	// Mirror the edit in the authoritative store flag so the global interrupt
+	// router (App.tsx, first-registered) defers Esc to this overlay instead of
+	// closing over an active edit (Section-8 F7). Clear on unmount so a stale
+	// flag never defers Esc after the overlay is gone — closeSettings also
+	// clears it, this covers every unmount path.
+	onCleanup(() => setSettingsEditing(false));
+
 	// Start edit mode for current section
 	function startEdit() {
 		const section = activeSection();
@@ -245,6 +253,7 @@ export function SettingsOverlay() {
 		}
 		setEditValue(initialValue);
 		setIsEditing(true);
+		setSettingsEditing(true);
 	}
 
 	// Apply edit value
@@ -253,6 +262,7 @@ export function SettingsOverlay() {
 		const value = parseFloat(editValue());
 		if (isNaN(value)) {
 			setIsEditing(false);
+			setSettingsEditing(false);
 			return;
 		}
 
@@ -277,6 +287,7 @@ export function SettingsOverlay() {
 				break;
 		}
 		setIsEditing(false);
+		setSettingsEditing(false);
 	}
 
 	// Keyboard handling - returns true to consume the event when settings is open
@@ -286,6 +297,7 @@ export function SettingsOverlay() {
 		if (isEditing()) {
 			if (key.name === "escape") {
 				setIsEditing(false);
+				setSettingsEditing(false);
 				return true;
 			}
 			if (key.name === "return") {

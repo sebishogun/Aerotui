@@ -183,7 +183,7 @@ export const CLI_COMMANDS: CliCommand[] = [
 		name: "vault",
 		display: "vault",
 		summary: "Polar storage management",
-		usage: ["init [name]        Initialize vault in current directory", "list               List stored polars", "show <id>          Show polar details", "delete <id>        Delete a polar", "export <id>        Export polar as CSV", "aerotui vault init \"My Project\"", "aerotui vault list", "aerotui vault export abc123 -o polar.csv"],
+		usage: ["init [name]        Initialize the configured default vault (AEROTUI_VAULT, default ~/.aerotui/workspace)", "list               List stored polars", "show <id>          Show polar details", "delete <id>        Delete a polar", "export <id>        Export polar as CSV", "aerotui vault init \"My Project\"", "aerotui vault list", "aerotui vault export abc123 -o polar.csv"],
 	},
 	{
 		name: "tfac",

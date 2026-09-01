@@ -6,6 +6,8 @@ _advanced · 23 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="rotor-is-a-wing"></a>
+
 ## A rotor is just a rotating wing
 
 _Why everything you learned about airfoils carries straight over to turbines._
@@ -38,6 +40,8 @@ Standard graduate texts on wind-turbine aerodynamics.
 
 - Hansen, M. O. L., *Aerodynamics of Wind Turbines*, Routledge, 2015 (3rd ed.)
 - Manwell, J. F., McGowan, J. G. & Rogers, A. L., *Wind Energy Explained: Theory, Design and Application*, Wiley, 2009 (2nd ed.)
+
+<a id="momentum-betz"></a>
 
 ## Momentum theory & the Betz limit
 
@@ -113,6 +117,8 @@ Betz 1920 original; the Wikipedia derivation mirrors the one above.
 - Wikipedia contributors, *Betz's law*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Betz%27s_law>
 - Hansen, M. O. L., *Aerodynamics of Wind Turbines*, Routledge, 2015 (3rd ed.)
 
+<a id="blade-element"></a>
+
 ## Blade-element theory & the velocity triangle
 
 _What wind a spinning section actually feels — freestream plus its own motion._
@@ -179,6 +185,8 @@ _Modern 3-blade turbines run λ ≈ 6–8: the tips move many times faster than 
 - Hansen, M. O. L., *Aerodynamics of Wind Turbines*, Routledge, 2015 (3rd ed.)
 - Manwell, J. F., McGowan, J. G. & Rogers, A. L., *Wind Energy Explained: Theory, Design and Application*, Wiley, 2009 (2nd ed.)
 
+<a id="bem-loop"></a>
+
 ## Closing the loop: the BEM iteration
 
 _Momentum and blade-element give two formulas for the same a, a′ — iterate until they agree._
@@ -225,6 +233,8 @@ Prandtl tip loss & Glauert correction are covered in both.
 - Wikipedia contributors, *Blade element momentum theory*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Blade_element_momentum_theory>
 - Hansen, M. O. L., *Aerodynamics of Wind Turbines*, Routledge, 2015 (3rd ed.)
 
+<a id="airfoil-selection"></a>
+
 ## Choosing blade airfoils
 
 _High L/D, soft stall, roughness-tolerant outboard; thick & structural inboard._
@@ -264,6 +274,8 @@ The NREL 5-MW reference blade uses DU + NACA 64-series sections, root to tip.
 - Jonkman, J., Butterfield, S., Musial, W. & Scott, G., *Definition of a 5-MW Reference Wind Turbine for Offshore System Development*, NREL/TP-500-38060 (public domain), 2009 — <https://www.osti.gov/biblio/947422>
 - Hansen, M. O. L., *Aerodynamics of Wind Turbines*, Routledge, 2015 (3rd ed.)
 - Manwell, J. F., McGowan, J. G. & Rogers, A. L., *Wind Energy Explained: Theory, Design and Application*, Wiley, 2009 (2nd ed.)
+
+<a id="design-in-aerotui"></a>
 
 ## Designing a blade in AeroTUI
 
@@ -316,6 +328,8 @@ _Characterise a candidate section at its design Reynolds number._
 - Hansen, M. O. L., *Aerodynamics of Wind Turbines*, Routledge, 2015 (3rd ed.)
 - Manwell, J. F., McGowan, J. G. & Rogers, A. L., *Wind Energy Explained: Theory, Design and Application*, Wiley, 2009 (2nd ed.)
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
+
+<a id="case-study"></a>
 
 ## Worked case study: choosing an airfoil for a turbine
 
@@ -404,6 +418,8 @@ Turbine airfoil families, per-station Reynolds design and the selection workflow
 - Hansen, M. O. L., *Aerodynamics of Wind Turbines*, Routledge, 2015 (3rd ed.)
 - Manwell, J. F., McGowan, J. G. & Rogers, A. L., *Wind Energy Explained: Theory, Design and Application*, Wiley, 2009 (2nd ed.)
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
+
+<a id="propellers"></a>
 
 ## Propellers: the same theory, run backward
 

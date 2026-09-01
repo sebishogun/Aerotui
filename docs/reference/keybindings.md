@@ -45,7 +45,19 @@ frees it).
 
 ---
 
-## Analysis
+## 1 & 2 · Airfoils and Analysis
+
+### Airfoils browser
+
+| Key | Action |
+|-----|--------|
+| `Enter` | Select airfoil |
+| `/` | Search airfoils |
+| `c` / `C` | Cycle category filter forward / backward |
+| `g` / `G` | Go to first / last |
+| `b` | Toggle batch mode (`Space` select, `a` all, `x` clear, `Shift+P` run) |
+
+### Analysis
 
 | Key | Action |
 |-----|--------|
@@ -54,25 +66,33 @@ frees it).
 | `v` | Airfoils tab: cycle the preview display mode. Analysis tab (browser engaged): toggle viscous |
 | `n` | Analysis tab, browser engaged: select the **NeuralFoil** engine |
 | `x` | Analysis tab, browser engaged: select the **XFOIL** engine |
+| `c` | Toggle comparison view (`+`/`=` add, `-`/`Backspace` remove, `Shift+X` clear) |
 
-## XFOIL graphics & data
+### Preview, display & XFOIL graphics
 
 | Key | Action |
 |-----|--------|
-| `Shift+O` | Geometry window |
-| `Shift+C` | Cp distribution window |
-| `Shift+P` | Polar-plots window |
+| `v` | Airfoils tab: cycle preview display mode (braille / line / halfblock / graphics / points). Analysis tab (browser engaged): toggle viscous |
+| `y` | ASCII text rendering mode (braille / line / halfblock / block) |
+| `k` | Kitty high-resolution antialiased graphics overlay |
+| `g` | Fullscreen graphics preview (Kitty / Sixel) |
+| `. / ,` | Cycle center preview forward / back (airfoil ⇄ polar / BL / Cp plot views) |
+| `w` | Open active preview plot in its own OS window |
+| `Shift+S` | Save active preview plot as PNG to project vault |
+| `Shift+O` | Geometry window (XFOIL graphics) |
+| `Shift+C` | Cp distribution window (XFOIL graphics) |
+| `Shift+P` | Polar-plots window (XFOIL graphics) |
 | `Shift+B` | Fetch & display boundary-layer data (drives the BL panel) |
-| `c` | Fetch Cp distribution |
-| `g` | Fullscreen graphics preview (Kitty/Sixel) |
+| `c` | Fetch Cp distribution (Airfoils tab) / toggle comparison (Analysis tab) |
+| `Esc` | Clear Cp distribution / disengage panel |
 
-## Figure Studio (`Shift+F` on Airfoils/Analysis, or `:figures`)
+### Figure Studio (`Shift+F` on Airfoils/Analysis, or `:figures`)
 
 Style the four headline polar figures and watch the 2×2 board update live.
 `j/k` pick a field, `h/l` adjust, `Enter` opens an inline editor for text fields,
 `e` exports PNG + a matplotlib script, `r` resets, `Esc` closes.
 
-## Point-distribution editor (`Shift+D` or `:points`)
+### Point-distribution editor (`Shift+D` or `:points`)
 
 Place points per region with the airfoil drawn. `m` toggles the axis (α sweep ⇄
 x/c chord), `S`/`L` save/load a per-axis preset, `j/k` pick an interval, `h/l`
@@ -80,7 +100,7 @@ adjust its point count.
 
 ---
 
-## Design tab (GDES-like)
+## 3 · Design tab (GDES-like)
 
 Sliders adjust geometry; in modify mode:
 
@@ -89,10 +109,10 @@ Sliders adjust geometry; in modify mode:
 | `a` | Analyze in place — baseline vs modified at α=5° (L/D before → after) |
 | `A` | Open the modified airfoil in the Analysis tab |
 | `S` | Save a snapshot (geometry + analysis), git-versioned |
-| `V` | **Design History** overlay (carousel / tree / detail) |
+| `Shift+V` | **Design History** overlay (carousel / tree / detail) |
 | `Shift+C` | **Design Compare** — pick A/B on the timeline, outlines overlaid |
 
-### Design History overlay (`V`)
+### Design History overlay (`Shift+V`)
 
 | Key | Action |
 |-----|--------|
@@ -133,10 +153,59 @@ like every design change.
 
 ---
 
-## Vault tab — saved polars
+## 4 · VSP tab (OpenVSP)
 
 | Key | Action |
 |-----|--------|
+| `j` / `k` | Navigate components / actions |
+| `Enter` | Select / run |
+| `w` | 3D wireframe view (arrows rotate, in-terminal) |
+| `o` | Open the OpenVSP GUI (full interactive 3D) |
+| `r` | Refresh status |
+| `:vsp …` | OpenVSP commands (status / load / export) |
+
+### Structures (FEA) view (browser shortcut `f`)
+
+| Key | Action |
+|-----|--------|
+| `n` | Add a structure on the session wing |
+| `b` / `p` | Add a rib / spar |
+| `h` / `l` | Move the selected part along span / chord |
+| `x` | Delete the selected part |
+| `m` | Mesh → render the FEM mesh |
+| `s` | Solve (CalculiX) → von Mises + tip deflection + safety factor |
+| `w` | Aero-structural wizard (size for weight × n; PASS/FAIL) |
+| `c` / `v` | Cycle material / lift distribution |
+| `[` `]` · `,` `.` | Weight ∓10 kg · load factor ∓0.5 g |
+| `-` `=` · `0` · `G` | Zoom out/in · reset view · toggle grid + axes |
+| `t` / `d` | Cycle field (von Mises ↔ displacement) / toggle deformed shape |
+| `e` / `H` | Export render + results / run-history overlay |
+| `o` | Wizard Settings overlay |
+| `i` | Plain-language explainer |
+
+---
+
+## 5 · CFD tab (OpenFOAM)
+
+| Key | Action |
+|-----|--------|
+| `r` | Run one point (streams the solver log, returns Cl/Cd/Cm + y⁺) |
+| `p` | Alpha-sweep polar (overlays on the Analysis-tab plots) |
+| `f` | Cycle the field view: none → surface → volume → none |
+| `Shift+F` | Cycle the coloured scalar (p, U, Ma, T, k, …) |
+| `g` | Toggle vector glyphs over the flow view |
+| `s` | Toggle streamlines over the flow view |
+| `v` | Open the case in ParaView |
+| `Enter` | Engage a panel; on the browser `j/k` picks a condition, `h/l` adjusts it |
+| `Shift+S` | Save current CFD solve to vault |
+
+---
+
+## 6 · Vault tab — saved polars
+
+| Key | Action |
+|-----|--------|
+| `p` / `f` / `m` | View polars / airfoils / comparisons |
 | `j` / `k` | Navigate the list |
 | `Enter` | Load the selected polar |
 | `n` | Edit the selected polar's notes (multiline — see the shared note editor below) |
@@ -152,7 +221,7 @@ empty note clears it.
 
 ---
 
-## Chat tab — the AI assistant
+## 7 · Chat tab — the AI assistant
 
 | Key | Action |
 |-----|--------|
@@ -163,6 +232,7 @@ empty note clears it.
 | `[Enter]` | Engage the conversation / Workspace panel |
 | `Enter` (composer) | Send the prompt — the composer is a **single line**; pasted line breaks/tabs fold to spaces |
 | `Esc` / first `Ctrl+C` / click `Stop` while streaming | Interrupt the active model/agent request and save non-empty partial output as an interrupted reply |
+| `Ctrl+L` | Clear the chat session |
 | `Ctrl+V` (composer) | Paste the **system clipboard** at the cursor in plain / Vim insert mode; bracketed terminal paste also works. Safe no-op in Vim normal/visual — it never toggles Vim |
 | `Alt+V` / click `VIM` | Toggle the **global** Vim editor preference — the chat composer and every note editor (Learn, Vault, Design History detail, Compare) share it; persisted in the session, also `:set vim on\|off` and the Settings overlay |
 | `:chat` | Go to the Chat tab |
@@ -235,37 +305,15 @@ ignored, so they cannot publish into the new tab or session state.
 
 ---
 
-## CFD tab (OpenFOAM)
+## 8 · Git tab
 
 | Key | Action |
 |-----|--------|
-| `r` | Run one point (streams the solver log, returns Cl/Cd/Cm + y⁺) |
-| `p` | Alpha-sweep polar (overlays on the Analysis-tab plots) |
-| `f` | Cycle the field view: none → surface → volume → none |
-| `Shift+F` | Cycle the coloured scalar (p, U, Ma, T, k, …) |
-| `g` | Toggle vector glyphs over the flow view |
-| `s` | Toggle streamlines over the flow view |
-| `v` | Open the case in ParaView |
-| `Enter` | Engage a panel; on the browser `j/k` picks a condition, `h/l` adjusts it |
-
-## VSP tab — Structures (FEA) view (browser shortcut `f`)
-
-| Key | Action |
-|-----|--------|
-| `n` | Add a structure on the session wing |
-| `b` / `p` | Add a rib / spar |
-| `h` / `l` | Move the selected part along span / chord |
-| `x` | Delete the selected part |
-| `m` | Mesh → render the FEM mesh |
-| `s` | Solve (CalculiX) → von Mises + tip deflection + safety factor |
-| `w` | Aero-structural wizard (size for weight × n; PASS/FAIL) |
-| `c` / `v` | Cycle material / lift distribution |
-| `[` `]` · `,` `.` | Weight ∓10 kg · load factor ∓0.5 g |
-| `-` `=` · `0` · `G` | Zoom out/in · reset view · toggle grid + axes |
-| `t` / `d` | Cycle field (von Mises ↔ displacement) / toggle deformed shape |
-| `e` / `H` | Export render + results / run-history overlay |
-| `o` | Wizard Settings overlay |
-| `i` | Plain-language explainer |
+| `d` | View the working-tree diff in-terminal (Esc to close) |
+| `g` | Launch hunk diff reviewer (if installed) |
+| `p` | Set hunk as this repo's git pager |
+| `i` | Initialise a git repo (`git init`) |
+| `r` | Refresh git status |
 
 ---
 
@@ -289,15 +337,16 @@ command list.
 ## Quick reference
 
 ```
- Navigation          Analysis            Tabs / system
- ──────────          ────────            ─────────────
+ Navigation          Analysis / Preview  Tabs / system
+ ──────────          ──────────────────  ─────────────
  j/k  up/down        a   quick analyze   1-8  switch tabs
  h/l  focus panel    p   polar           Tab  cycle tabs
  g/G  top/bottom     n/x neuralfoil/     ?    help
  /    search             xfoil           :    command mode
  Enter select        v   preview mode    Ctrl+s settings
- Esc  disengage      Shift+B  BL data    Ctrl+F global find
-                      Shift+F  figures   Alt+V vim toggle
-                                          Ctrl+V paste
-                                          q    quit
+ Esc  disengage      y/k ASCII/Kitty     Ctrl+F global find
+                     g   graphics        Ctrl+L clear chat
+                     Shift+B  BL data    Alt+V vim toggle
+                     Shift+F  figures    Ctrl+V paste
+                                         q    quit
 ```

@@ -6,6 +6,8 @@ _advanced · 18 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="what-is-turbulence"></a>
+
 ## What turbulence actually is — the energy cascade
 
 _Chaotic, multi-scale, dissipative motion: big eddies break into smaller ones until viscosity eats them._
@@ -59,6 +61,8 @@ Turbulence, the Richardson/Kolmogorov energy cascade and its scaling.
 - Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007 (2nd ed.)
 - Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
 
+<a id="discretise"></a>
+
 ## From equations to a grid — the finite-volume method
 
 _Chop the domain into cells and enforce conservation as an algebraic balance in each._
@@ -106,6 +110,8 @@ Finite-volume discretisation, flux schemes and meshing (Versteeg & Malalasekera)
 - Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007 (2nd ed.)
 - NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Navier-Stokes Equations*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/navier-strokes-equation/>
 
+<a id="rans"></a>
+
 ## Reynolds averaging & the closure problem
 
 _Split the flow into mean + fluctuation, average, and inherit an unknown stress you must model._
@@ -146,6 +152,8 @@ Reynolds averaging, the closure problem and the Boussinesq eddy-viscosity hypoth
 - Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
 - NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Navier-Stokes Equations*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/navier-strokes-equation/>
 
+<a id="turbulence-models"></a>
+
 ## The turbulence-model zoo — from mixing length to k-ω SST
 
 _How the eddy viscosity is actually computed: zero-, one- and two-equation models, and why SST wins for airfoils._
@@ -179,6 +187,8 @@ Mixing-length, Spalart–Allmaras, k-ε, k-ω and Menter's k-ω SST models.
 
 - Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007 (2nd ed.)
 - Schlichting, H. & Gersten, K., *Boundary-Layer Theory*, Springer, 2017 (9th ed.)
+
+<a id="wall-y-plus"></a>
 
 ## The near-wall problem — the law of the wall and y+
 
@@ -226,6 +236,8 @@ The law of the wall, wall units, y+ and wall-function vs wall-resolved meshing.
 
 - Schlichting, H. & Gersten, K., *Boundary-Layer Theory*, Springer, 2017 (9th ed.)
 - Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007 (2nd ed.)
+
+<a id="running-a-solve"></a>
 
 ## Running a steady RANS solve in practice (OpenFOAM)
 

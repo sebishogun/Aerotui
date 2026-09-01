@@ -10,6 +10,7 @@ import { join } from "path";
 import { type Subprocess, spawn } from "bun";
 import { exportAirfoilDat } from "../../core/airfoil";
 import type { AeroResult, Airfoil, CpDistribution } from "../../core/types";
+import { hasExplicitViscousFailure, parseLegacyTransition, parseSideTransition } from "./parsers";
 
 // =============================================================================
 // Types
@@ -22,6 +23,15 @@ export interface PersistentSessionOptions {
 	timeout?: number;
 	/** Max idle time before auto-close in ms (default: 30000) */
 	maxIdleTime?: number;
+	/**
+	 * Quiet period after response data before the pending command completes
+	 * (default: 50). XFOIL delivers each command's response as a flush (its
+	 * runtime flushes stdout before the next stdin read), so a short quiet
+	 * window after the last chunk is a reliable completion signal — unlike
+	 * prompt position, which XFOIL prints BEFORE trailing output on LOAD/NACA
+	 * responses.
+	 */
+	settleMs?: number;
 }
 
 export interface SessionAnalysisOptions {
@@ -44,6 +54,9 @@ interface SessionState {
 // Persistent XFOIL Session
 // =============================================================================
 
+/** How a pending command's response completion is decided. */
+type CompletionPolicy = "prompt" | "quiet";
+
 export class PersistentXfoilSession {
 	private process: Subprocess<"pipe", "pipe", "pipe"> | null = null;
 	private state: SessionState;
@@ -53,12 +66,16 @@ export class PersistentXfoilSession {
 	private tempDir: string;
 	private responseBuffer = "";
 	private pendingResolve: ((value: string) => void) | null = null;
+	private pendingPolicy: CompletionPolicy = "quiet";
+	private pendingTimer: ReturnType<typeof setTimeout> | null = null;
+	private settleTimer: ReturnType<typeof setTimeout> | null = null;
 
 	constructor(options: PersistentSessionOptions = {}) {
 		this.options = {
 			xfoilPath: options.xfoilPath || process.env.XFOIL_PATH || "xfoil",
 			timeout: options.timeout || 60000,
 			maxIdleTime: options.maxIdleTime || 30000,
+			settleMs: options.settleMs || 50,
 		};
 		this.state = {
 			loadedAirfoil: null,
@@ -81,6 +98,14 @@ export class PersistentXfoilSession {
 			stdout: "pipe",
 			stderr: "pipe",
 		});
+
+		// A fresh process starts in inviscid OPER mode — the in-memory state
+		// must match (stop()/restart resets here, not in loadAirfoil: the real
+		// mode survives reloads).
+		this.state.viscousMode = false;
+		this.state.Re = 0;
+		this.state.Mach = 0;
+		this.state.Ncrit = 9;
 
 		// Set up stdout reader
 		this.setupOutputReader();
@@ -150,11 +175,39 @@ export class PersistentXfoilSession {
 		await this.sendCommand("PANE");
 
 		this.state.loadedAirfoil = airfoil.name;
-		this.state.viscousMode = false;
+		// NOTE: the viscous mode deliberately is NOT reset here — real XFOIL's
+		// viscous/inviscid flag persists across airfoil reloads (verified
+		// against /usr/bin/xfoil: exit OPER → NACA/PANE → OPER still prompts
+		// ".OPERv"). Resetting would make the next ensureViscous issue
+		// "VISC <Re>" into a still-viscous session and TOGGLE it inviscid.
 
 		// Cleanup temp file
 		(await Bun.file(airfoilFile).exists()) &&
 			(await Bun.$`rm ${airfoilFile}`.quiet());
+	}
+
+	/**
+	 * Ensure the OPER session is in viscous mode with the given Re.
+	 *
+	 * Real XFOIL's `VISC` command is a TOGGLE (verified against
+	 * /usr/bin/xfoil): issued from inviscid mode it enters viscous mode and
+	 * stores Re; issued WHILE already viscous it LEAVES viscous mode (the Re
+	 * argument is ignored) and the ALFA that follows runs inviscid. The mode
+	 * persists across OPER exit/re-entry and airfoil reloads. So:
+	 *   - already viscous, same Re      -> nothing
+	 *   - already viscous, different Re -> bare `VISC` (leave), `VISC <Re>`
+	 *   - inviscid                      -> `VISC <Re>` (enter)
+	 * In-memory state is updated only after each command completes.
+	 */
+	private async ensureViscous(Re: number): Promise<void> {
+		if (this.state.viscousMode && this.state.Re === Re) return;
+		if (this.state.viscousMode) {
+			await this.sendCommand("VISC");
+			this.state.viscousMode = false;
+		}
+		await this.sendCommand(`VISC ${Re}`);
+		this.state.viscousMode = true;
+		this.state.Re = Re;
 	}
 
 	/**
@@ -171,12 +224,9 @@ export class PersistentXfoilSession {
 		// Enter OPER mode
 		await this.sendCommand("OPER");
 
-		// Set viscous parameters if changed
-		if (!this.state.viscousMode || this.state.Re !== Re) {
-			await this.sendCommand(`VISC ${Re}`);
-			this.state.viscousMode = true;
-			this.state.Re = Re;
-		}
+		// Ensure viscous mode at the requested Re (VISC is a toggle in XFOIL —
+		// see ensureViscous).
+		await this.ensureViscous(Re);
 
 		if (this.state.Mach !== Mach) {
 			await this.sendCommand(`MACH ${Mach}`);
@@ -220,10 +270,9 @@ export class PersistentXfoilSession {
 		// Enter OPER mode
 		await this.sendCommand("OPER");
 
-		// Set viscous parameters
-		await this.sendCommand(`VISC ${Re}`);
-		this.state.viscousMode = true;
-		this.state.Re = Re;
+		// Ensure viscous mode at the requested Re (VISC is a toggle in XFOIL —
+		// see ensureViscous).
+		await this.ensureViscous(Re);
 
 		await this.sendCommand(`MACH ${Mach}`);
 		this.state.Mach = Mach;
@@ -285,27 +334,86 @@ export class PersistentXfoilSession {
 			const reader = this.process!.stdout.getReader();
 			while (true) {
 				const { value, done } = await reader.read();
-				if (done) break;
+				if (done) {
+					// stdout closed (QUIT, process death): nothing more can arrive —
+					// resolve the pending command NOW with what we have. The old
+					// code broke out here without resolving, so every EOF-terminated
+					// command (shutdown!) sat out the full session timeout.
+					this.finishPending();
+					break;
+				}
 
-				const text = decoder.decode(value);
-				this.responseBuffer += text;
+				this.responseBuffer += decoder.decode(value);
 
-				// Check if we have a complete response (prompt received)
-				if (
-					this.responseBuffer.includes("XFOIL") ||
-					this.responseBuffer.includes(".OPER") ||
-					this.responseBuffer.includes(".VPAR") ||
-					this.responseBuffer.includes("c>")
-				) {
-					if (this.pendingResolve) {
-						const response = this.responseBuffer;
-						this.responseBuffer = "";
-						this.pendingResolve(response);
-						this.pendingResolve = null;
+				if (!this.pendingResolve) {
+					// No command is waiting for this data: it is stale residue of a
+					// response that already completed (settle fired, prompt, timeout,
+					// EOF). Drop it so it can't leak into the NEXT command's response.
+					this.responseBuffer = "";
+					continue;
+				}
+
+				if (this.pendingPolicy === "prompt") {
+					// PARSED solver responses resolve only on a terminal prompt at
+					// the END of the buffer — never on quiet time: a slow solver can
+					// legitimately sit silent longer than settleMs between Newton
+					// iterations, and quiet-time completion would return a stale
+					// prefix. No settle timer is ever armed for these.
+					if (this.responseBuffer.trimEnd().endsWith("c>")) {
+						this.finishPending();
 					}
+				} else {
+					// Setup/question commands (LOAD/NACA/PANE stats, PACC filename
+					// prompts, menu navigation) have UNPARSED output and some have
+					// NO terminal prompt — completion is a bounded quiet period
+					// after the last chunk.
+					this.armSettle();
 				}
 			}
 		})();
+	}
+
+	/**
+	 * Completion policy per command, derived from the actual call graph: the
+	 * ONLY response the exported persistent API parses is the single-point
+	 * solver result — analyzePoint → parseAlphaOutput on its ALFA response
+	 * (generatePolar results come from the polar FILE, not the command
+	 * responses; loadAirfoil/setup responses are never parsed). Parsed
+	 * responses get "prompt"; every setup/navigation/file-I/O command with
+	 * unparsed output gets "quiet" — its output is discarded, so a stale
+	 * truncation is harmless, and some of them (LOAD/NACA/PANE stats, PACC
+	 * questions) never end with a prompt.
+	 */
+	private completionPolicy(command: string): CompletionPolicy {
+		return /^ALFA\b/.test(command) ? "prompt" : "quiet";
+	}
+
+	/** (Re)start the quiet-period completion timer for the pending command. */
+	private armSettle(): void {
+		if (this.settleTimer) clearTimeout(this.settleTimer);
+		this.settleTimer = setTimeout(() => {
+			this.settleTimer = null;
+			this.finishPending();
+		}, this.options.settleMs);
+	}
+
+	/** Resolve the pending command exactly once with everything accumulated. */
+	private finishPending(): void {
+		const resolve = this.pendingResolve;
+		if (!resolve) return;
+		this.pendingResolve = null;
+		this.pendingPolicy = "quiet";
+		if (this.pendingTimer) {
+			clearTimeout(this.pendingTimer);
+			this.pendingTimer = null;
+		}
+		if (this.settleTimer) {
+			clearTimeout(this.settleTimer);
+			this.settleTimer = null;
+		}
+		const response = this.responseBuffer;
+		this.responseBuffer = "";
+		resolve(response);
 	}
 
 	private async sendCommand(command: string): Promise<string> {
@@ -317,17 +425,26 @@ export class PersistentXfoilSession {
 		this.process.stdin.write(command + "\n");
 
 		// Wait for response
-		return this.waitForResponse();
+		return this.waitForResponse(this.completionPolicy(command));
 	}
 
-	private waitForResponse(): Promise<string> {
-		return new Promise((resolve, reject) => {
+	private waitForResponse(policy: CompletionPolicy): Promise<string> {
+		return new Promise((resolve) => {
 			this.pendingResolve = resolve;
+			this.pendingPolicy = policy;
 
-			// Timeout
-			setTimeout(() => {
+			// Outer bound: the reader resolves via the settle timer (quiet
+			// policy), the terminal prompt (prompt policy), or EOF; this timer
+			// only fires when a silent process never produces data.
+			this.pendingTimer = setTimeout(() => {
 				if (this.pendingResolve === resolve) {
 					this.pendingResolve = null;
+					this.pendingPolicy = "quiet";
+					this.pendingTimer = null;
+					if (this.settleTimer) {
+						clearTimeout(this.settleTimer);
+						this.settleTimer = null;
+					}
 					const response = this.responseBuffer;
 					this.responseBuffer = "";
 					resolve(response);
@@ -337,7 +454,9 @@ export class PersistentXfoilSession {
 	}
 
 	private async waitForPrompt(): Promise<void> {
-		await this.waitForResponse();
+		// Startup handshake — the banner is not parsed; quiet completion
+		// covers both a prompt-terminated banner and one that is not.
+		await this.waitForResponse("quiet");
 	}
 
 	private resetIdleTimer(): void {
@@ -357,47 +476,46 @@ export class PersistentXfoilSession {
 	private parseAlphaOutput(output: string, alpha: number): AeroResult {
 		// Look for result line
 		const lines = output.split("\n");
-		let CL = 0,
-			CD = 0,
-			CM = 0,
+		let CL = Number.NaN,
+			CD = Number.NaN,
+			CM = Number.NaN,
 			CDp = Number.NaN, // not parsed from the persistent session — honest "unknown"
-			Top_Xtr = 0,
-			Bot_Xtr = 0;
-		let converged = false;
+			Top_Xtr = Number.NaN,
+			Bot_Xtr = Number.NaN;
 
 		for (const line of lines) {
 			// XFOIL 6.99 splits the result over TWO lines ("a = … CL = …" then
 			// "Cm = … CD = …"), so the old single-line "CL … CD" regex never matched.
 			// Parse each field independently across lines.
 			const clMatch = line.match(/CL\s*=\s*([\d.eE+-]+)/i);
-			if (clMatch) {
-				CL = Number.parseFloat(clMatch[1]);
-				converged = true;
-			}
+			if (clMatch) CL = Number.parseFloat(clMatch[1]);
 			const cdMatch = line.match(/CD\s*=\s*([\d.eE+-]+)/i);
 			if (cdMatch) CD = Number.parseFloat(cdMatch[1]);
 
 			// Parse CM
 			const cmMatch = line.match(/Cm\s*=\s*([\d.-]+)/i);
-			if (cmMatch) {
-				CM = Number.parseFloat(cmMatch[1]);
-			}
-
-			// Parse transition
-			const xtrMatch = line.match(
-				/Top\s+Xtr\s*=\s*([\d.]+).*Bot\s+Xtr\s*=\s*([\d.]+)/i,
-			);
-			if (xtrMatch) {
-				Top_Xtr = Number.parseFloat(xtrMatch[1]);
-				Bot_Xtr = Number.parseFloat(xtrMatch[2]);
-			}
+			if (cmMatch) CM = Number.parseFloat(cmMatch[1]);
 		}
 
-		// Honour ONLY the outer viscous-solver failure "VISCAL: Convergence failed"
-		// (as the batch parser does), NOT a bare "Convergence failed" — XFOIL prints
-		// "MRCHDU/MRCHUE: Convergence failed" for transient BL-march retries that then
-		// succeed, so matching those would false-flag a genuinely converged point.
-		if (converged && /VISCAL:\s+Convergence failed/i.test(lines.join("\n"))) converged = false;
+		// Transition points — the same shared extractors as the batch parser,
+		// so the two cannot drift: the current XFOIL 6.99 "Side 1/Side 2 …
+		// transition at x/c = …" lines win; the legacy pre-6.99 line
+		// ("Xtr =  0.3155 (Top)    Xtr =  1.0000 (Bot)") is the fallback.
+		const side = parseSideTransition(output);
+		const legacy = parseLegacyTransition(output);
+		Top_Xtr = Number.isFinite(side.Top_Xtr) ? side.Top_Xtr : legacy.Top_Xtr;
+		Bot_Xtr = Number.isFinite(side.Bot_Xtr) ? side.Bot_Xtr : legacy.Bot_Xtr;
+
+		// Converged = a COMPLETE finite viscous result with no explicit solver
+		// failure — identical semantics to the batch parser (parsers.ts). The
+		// failure check honours ONLY the outer "VISCAL: Convergence failed", NOT
+		// a bare "Convergence failed": XFOIL prints "MRCHDU/MRCHUE: Convergence
+		// failed" for transient BL-march retries that then succeed, so matching
+		// those would false-flag a genuinely converged point.
+		const converged =
+			Number.isFinite(CL) &&
+			Number.isFinite(CD) &&
+			!hasExplicitViscousFailure(output);
 
 		return {
 			alpha,

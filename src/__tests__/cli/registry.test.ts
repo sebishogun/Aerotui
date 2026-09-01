@@ -45,4 +45,12 @@ describe("cli registry sync", () => {
 			expect(c.display.startsWith(c.name)).toBe(true);
 		}
 	});
+
+	test("vault init usage describes the configured default vault, not the current directory", () => {
+		const vault = CLI_COMMANDS.find((c) => c.name === "vault");
+		const usage = vault?.usage.join(" ") ?? "";
+		expect(usage).not.toContain("current directory");
+		expect(usage).toMatch(/default vault/);
+		expect(usage).toContain("AEROTUI_VAULT");
+	});
 });

@@ -15,24 +15,35 @@
 import "./upng-shim"; // MUST be first — predefines the UPNG global the bundled `sixel` package needs (pass-9 #3)
 import { parseArgs } from "util";
 import { buildCommandsHelp } from "./registry";
-import { DEFAULT_PANEL_PARAMETERS, type EngineType } from "../core/types";
+import { DEFAULT_PANEL_PARAMETERS, type AeroResult, type EngineType, type Polar } from "../core/types";
+import type { TerminalAbort } from "./abort";
 import { ENGINES } from "../core/engines";
+import { getDefaultVaultDir } from "../core/paths";
 import { AEROTUI_VERSION_LABEL } from "../version";
 
 // node:util parseArgs rejects `--alpha-start -2` ("argument is ambiguous") because
 // it reads a negative-number VALUE as an option. Re-attach such a value to its
 // preceding value-flag as `--flag=-2` / `-a-2` (the documented workaround) so the
 // user doesn't have to type the `=` themselves.
-function fixNegativeArgs(argv: string[]): string[] {
+const NEGATIVE_POSITIONAL_PREFIX = "\0aerotui-negative:";
+
+function fixNegativeArgs(argv: string[], valueTakingFlags: ReadonlySet<string>): string[] {
 	const NEG = /^-\d*\.?\d+(?:e[+-]?\d+)?$/i;
 	const out: string[] = [];
 	for (let i = 0; i < argv.length; i++) {
 		const a = argv[i];
 		const next = argv[i + 1];
-		if (a.length > 1 && a[0] === "-" && !NEG.test(a) && next && NEG.test(next)) {
+		if (a === "--") {
+			for (; i < argv.length; i++) out.push(argv[i]);
+			break;
+		} else if (valueTakingFlags.has(a) && next && NEG.test(next)) {
 			// long flag → `--flag=-2`; short flag → `-a-2` (parseArgs' inline form)
 			out.push(a.startsWith("--") ? `${a}=${next}` : `${a}${next}`);
 			i++; // consume the value
+		} else if (NEG.test(a)) {
+			// A NUL-prefixed token cannot collide with a real argv value. Restore it
+			// after parseArgs has safely classified it as a positional.
+			out.push(`${NEGATIVE_POSITIONAL_PREFIX}${a.slice(1)}`);
 		} else {
 			out.push(a);
 		}
@@ -40,9 +51,7 @@ function fixNegativeArgs(argv: string[]): string[] {
 	return out;
 }
 
-const { values, positionals } = parseArgs({
-	args: fixNegativeArgs(Bun.argv.slice(2)),
-	options: {
+const CLI_OPTIONS = {
 		// Mode flags
 		mcp: {
 			type: "boolean",
@@ -234,9 +243,50 @@ const { values, positionals } = parseArgs({
 		"refine-end": { type: "string" },
 		// Airfoil catalogue search (search/list)
 		limit: { type: "string" },
-	},
-	allowPositionals: true,
-});
+		// OpenFOAM case inspection (foam) — foamToVTK cap, seconds
+		"vtk-timeout": { type: "string" },
+	} as const;
+
+const valueTakingFlags = new Set<string>();
+for (const [name, option] of Object.entries(CLI_OPTIONS)) {
+	if (option.type !== "string") continue;
+	valueTakingFlags.add(`--${name}`);
+	if ("short" in option) valueTakingFlags.add(`-${option.short}`);
+	}
+
+/** parseArgs (strict mode) throws a TypeError with an ERR_PARSE_ARGS_* code on
+ * unknown flags, missing values, and invalid option shapes. Catch exactly those
+ * at the central boundary: one concise user-facing line + a usage hint, exit 1,
+ * no Bun/source stack. Anything else (production/runtime errors after parsing)
+ * is rethrown untouched. */
+function isParseArgsError(error: unknown): boolean {
+	if (!(error instanceof TypeError)) return false;
+	const code = (error as { code?: unknown }).code;
+	return typeof code === "string" && code.startsWith("ERR_PARSE_ARGS_");
+}
+
+function parseCliArgs(argv: string[]) {
+	try {
+		return parseArgs({
+			args: fixNegativeArgs(argv, valueTakingFlags),
+			options: CLI_OPTIONS,
+			allowPositionals: true,
+		});
+	} catch (error) {
+		if (!isParseArgsError(error)) throw error;
+		console.error(`Error: ${(error as Error).message}`);
+		console.error("Run 'aerotui --help' for usage.");
+		process.exit(1);
+	}
+}
+
+const parsedArgs = parseCliArgs(Bun.argv.slice(2));
+const values = parsedArgs.values;
+const positionals = parsedArgs.positionals.map((value) =>
+	value.startsWith(NEGATIVE_POSITIONAL_PREFIX)
+		? `-${value.slice(NEGATIVE_POSITIONAL_PREFIX.length)}`
+		: value,
+);
 
 // Version
 if (values.version) {
@@ -259,7 +309,8 @@ Global Options:
   -v, --version        Show version number
   -m, --mcp            Run as MCP server (stdio transport)
   --json               Output results as JSON
-  -o, --output <file>  Write output to file
+  -o, --output <file>  Write output to file (polar: .plr/.xlsx/.py,
+                       case-insensitive; any other extension is rejected)
 
 Flow Conditions:
   -a, --alpha <deg>    Angle of attack (degrees)
@@ -495,7 +546,24 @@ if (values.mcp) {
 		const conditions = getFlowConditions();
 		const config = getAnalysisConfig();
 
-		const result = await analyze(airfoilObj, conditions, config);
+		let result: AeroResult;
+		if (config.engine === "openfoam") {
+			// Scoped terminal-signal abort: Ctrl-C/SIGTERM kill the detached solver
+			// group (not just this process), report the interruption, exit 130/143.
+			const { withTerminalAbort, reportInterrupted, interruptedExitCode } = await import("./abort");
+			const outcome = await withTerminalAbort((term) =>
+				analyze(airfoilObj, conditions, { ...config, signal: term.signal }),
+			);
+			if (outcome.interrupted) {
+				console.error(reportInterrupted(outcome.terminatedBy ?? "SIGINT"));
+				process.exit(interruptedExitCode(outcome.terminatedBy ?? "SIGINT"));
+			}
+			result = outcome.result!;
+		} else {
+			// Non-OpenFOAM engines keep Node's default signal behavior — no
+			// listeners are registered, nothing changes.
+			result = await analyze(airfoilObj, conditions, config);
+		}
 
 		// Validate if requested
 		if (values.validate) {
@@ -530,7 +598,7 @@ Transition:
   Top: ${fmtXtr(result.Top_Xtr)} chord
   Bot: ${fmtXtr(result.Bot_Xtr)} chord
 
-Source: ${result.source}${result.analysis_confidence !== undefined ? `\nConfidence: ${(result.analysis_confidence * 100).toFixed(0)}%` : ""}
+Source: ${result.source}${result.analysis_confidence !== undefined ? `\nConfidence: ${(result.analysis_confidence * 100).toFixed(0)}%` : ""}${result.converged !== undefined ? `\nConverged: ${result.converged ? "yes" : "no"}` : ""}
 `);
 		}
 	} catch (error) {
@@ -545,9 +613,25 @@ Source: ${result.source}${result.analysis_confidence !== undefined ? `\nConfiden
 		process.exit(1);
 	}
 
+	// `polar -o` is extension-routed (see the export block below): a path whose
+	// extension is not a supported exporter is a user error — reject it BEFORE
+	// the sweep runs or any console output is written, so nothing is analyzed
+	// and no file is left behind. The match is case-insensitive (.PLR == .plr),
+	// which is the same rule the routing block applies.
+	const POLAR_OUTPUT_EXTENSIONS = [".plr", ".xlsx", ".py"];
+	if (
+		values.output &&
+		!POLAR_OUTPUT_EXTENSIONS.some((ext) => values.output!.toLowerCase().endsWith(ext))
+	) {
+		console.error(
+			`Error: Unsupported output extension for polar -o (got "${values.output}"). Supported: ${POLAR_OUTPUT_EXTENSIONS.join(", ")} (case-insensitive). No file was written.`,
+		);
+		process.exit(1);
+	}
+
 	const { createAirfoil } = await import("../core/airfoil");
 	const { generatePolar } = await import("../analysis/router");
-	const { analyzePolar } = await import("../core/polar");
+	const { tryAnalyzePolar, POLAR_CHARACTERISTICS_NOTE } = await import("../core/polar");
 
 	try {
 		const airfoilObj = createAirfoil(airfoilName);
@@ -560,13 +644,40 @@ Source: ${result.source}${result.analysis_confidence !== undefined ? `\nConfiden
 			step: parseNumber(values["alpha-step"], 0.5),
 		};
 
-		const polar = await generatePolar(
-			airfoilObj,
-			alphaRange,
-			conditions.Re,
-			config,
-		);
-		const chars = analyzePolar(polar);
+		let polar: Polar;
+		if (config.engine === "openfoam") {
+			// Scoped terminal-signal abort — same contract as `foampolar`: the
+			// detached solver group is killed on Ctrl-C; a cancelled sweep keeps
+			// its completed points, prints them with an explicit note, and exits
+			// with the interruption status.
+			const { withTerminalAbort, polarExitDisposition, renderFoamPolar, reportInterrupted } =
+				await import("./abort");
+			const outcome = await withTerminalAbort((term) =>
+				generatePolar(airfoilObj, alphaRange, conditions.Re, { ...config, signal: term.signal }),
+			);
+			polar = outcome.result!;
+			const disposition = polarExitDisposition(polar, outcome.terminatedBy);
+			if (disposition.interrupted) {
+				console.log(renderFoamPolar(polar, airfoilObj.name));
+				console.error(reportInterrupted(outcome.terminatedBy ?? "SIGINT"));
+				process.exit(disposition.code);
+			}
+		} else {
+			polar = await generatePolar(airfoilObj, alphaRange, conditions.Re, config);
+		}
+
+		// Characteristics are NON-throwing: a 1/2/0-valid-point polar keeps its
+		// dataset, reports characteristics as null with the shared note, and
+		// exits 0 (section-6 F4: short sweeps used to crash with an error exit).
+		const chars = tryAnalyzePolar(polar);
+
+		// OpenFOAM abort semantics: an EMPTY completed sweep is still an error
+		// (polarExitDisposition codes it 1) — the sweep produced no completed
+		// points, so there is nothing to print, export, or characterize.
+		if (config.engine === "openfoam" && polar.points.length === 0) {
+			console.error("No completed polar points — the sweep produced nothing usable.");
+			process.exit(1);
+		}
 
 		// Extension-routed dataset exports: .plr (XFOIL-native), .xlsx (Excel
 		// workbook), .py (self-contained matplotlib script reproducing the app's
@@ -585,8 +696,17 @@ Source: ${result.source}${result.analysis_confidence !== undefined ? `\nConfiden
 			await Bun.write(values.output!, polarToMatplotlibScript(polar));
 			console.log(`Wrote matplotlib figure script → ${values.output}`);
 		} else if (values.json) {
+			// Short sweeps (1/2/0 valid points) report characteristics: null with
+			// the shared note instead of failing; the note key is absent on normal
+			// 3+ output so the established JSON shape is byte-for-byte unchanged.
 			await outputResult(
-				{ airfoil: airfoilName, conditions, polar, characteristics: chars },
+				{
+					airfoil: airfoilName,
+					conditions,
+					polar,
+					characteristics: chars,
+					...(chars ? {} : { note: POLAR_CHARACTERISTICS_NOTE }),
+				},
 				airfoilName,
 			);
 		} else {
@@ -608,12 +728,14 @@ Engine: ${polar.source}
 
 ${table}
 Key Characteristics:
-  CL_max = ${chars.CL_max.toFixed(3)} at α = ${chars.alpha_CLmax.toFixed(1)}°
+${chars
+	? `  CL_max = ${chars.CL_max.toFixed(3)} at α = ${chars.alpha_CLmax.toFixed(1)}°
   (L/D)_max = ${chars.LD_max.toFixed(1)} at α = ${chars.alpha_LDmax.toFixed(1)}° (CL = ${chars.CL_LDmax.toFixed(3)})
   α₀ (zero-lift) = ${chars.alpha_0.toFixed(2)}°
   CL_α = ${chars.CL_alpha.toFixed(4)} per degree
   CD_min = ${chars.CD_min.toFixed(5)}
-  CM₀ = ${chars.CM_0.toFixed(4)}
+  CM₀ = ${chars.CM_0.toFixed(4)}`
+	: `  ${POLAR_CHARACTERISTICS_NOTE}`}
 `);
 		}
 	} catch (error) {
@@ -700,29 +822,44 @@ Converged: ${result.converged ? "Yes" : "No"} (${result.convergenceStats?.conver
 		const svc = getAnalysisService();
 		const alpha = conditions.alpha ?? 5;
 		const isRe = command === "resweep";
-		const polar = isRe
-			? await svc.generateReSweep(
-					airfoilObj,
-					alpha,
-					{
-						min: parseNumber(values["re-min"], 2e5),
-						max: parseNumber(values["re-max"], 3e6),
-						points: parseNumber(values["re-points"], 6),
-					},
-					conditions.Mach,
-					config,
-				)
-			: await svc.generateMachSweep(
-					airfoilObj,
-					alpha,
-					conditions.Re,
-					{
-						min: parseNumber(values["mach-min"], 0),
-						max: parseNumber(values["mach-max"], 0.6),
-						step: parseNumber(values["mach-step"], 0.1),
-					},
-					config,
-				);
+		const runSweep = (signal?: AbortSignal): Promise<Polar> =>
+			isRe
+				? svc.generateReSweep(
+						airfoilObj,
+						alpha,
+						{
+							min: parseNumber(values["re-min"], 2e5),
+							max: parseNumber(values["re-max"], 3e6),
+							points: parseNumber(values["re-points"], 6),
+						},
+						conditions.Mach,
+						{ ...config, signal },
+					)
+				: svc.generateMachSweep(
+						airfoilObj,
+						alpha,
+						conditions.Re,
+						{
+							min: parseNumber(values["mach-min"], 0),
+							max: parseNumber(values["mach-max"], 0.6),
+							step: parseNumber(values["mach-step"], 0.1),
+						},
+						{ ...config, signal },
+					);
+		let polar: Polar;
+		if (config.engine === "openfoam") {
+			// Scoped terminal-signal abort: each sweep point is a detached RANS
+			// solve — Ctrl-C must kill the in-flight group, not orphan it.
+			const { withTerminalAbort, reportInterrupted, interruptedExitCode } = await import("./abort");
+			const outcome = await withTerminalAbort((term) => runSweep(term.signal));
+			if (outcome.interrupted) {
+				console.error(reportInterrupted(outcome.terminatedBy ?? "SIGINT"));
+				process.exit(interruptedExitCode(outcome.terminatedBy ?? "SIGINT"));
+			}
+			polar = outcome.result!;
+		} else {
+			polar = await runSweep();
+		}
 
 		if (values.json) {
 			await outputResult({ airfoil: airfoilName, conditions, polar }, airfoilName);
@@ -1007,13 +1144,24 @@ ${table}`);
 		}
 		const { createAirfoil } = await import("../core/airfoil");
 		const { analyze } = await import("../analysis/router");
+		const { withTerminalAbort, reportInterrupted, interruptedExitCode } = await import("./abort");
 		try {
 			const airfoilObj = createAirfoil(airfoilName);
 			const conditions = getFlowConditions();
-			const result = await analyze(airfoilObj, conditions, {
-				...getAnalysisConfig(),
-				engine: "openfoam",
-			});
+			// Scoped terminal-signal abort: Ctrl-C kills the whole detached solver
+			// group (bash + blockMesh + foamRun), then reports + exits 130/143.
+			const outcome = await withTerminalAbort((term) =>
+				analyze(airfoilObj, conditions, {
+					...getAnalysisConfig(),
+					engine: "openfoam",
+					signal: term.signal,
+				}),
+			);
+			if (outcome.interrupted) {
+				console.error(reportInterrupted(outcome.terminatedBy ?? "SIGINT"));
+				process.exit(interruptedExitCode(outcome.terminatedBy ?? "SIGINT"));
+			}
+			const result = outcome.result!;
 			if (values.json) {
 				await outputResult({ airfoil: airfoilObj.name, conditions, engine: "openfoam", result }, "cfd-run");
 			} else {
@@ -1025,6 +1173,9 @@ ${table}`);
 					`  CL = ${result.CL.toFixed(4)}  CD = ${result.CD.toFixed(5)}  CM = ${result.CM.toFixed(4)}  L/D = ${(safeLD(result.CL, result.CD)).toFixed(1)}`,
 				);
 				console.log(`  Source: ${result.source}`);
+				// Truthful completion: a diverged/killed solve is reported as-is,
+				// never silently presented as a converged result.
+				console.log(`  Completed: ${result.converged === false ? "no (diverged or interrupted)" : "yes"}`);
 			}
 		} catch (error) {
 			console.error("Error:", error instanceof Error ? error.message : error);
@@ -1082,11 +1233,29 @@ ${table}`);
 	// createAirfoil. Solving lives in `cfd run` / `foampolar`.
 	const casePath = positionals[1];
 	if (!casePath) {
-		console.error("Usage: aerotui foam <case-dir-or-.foam>   (inspect an OpenFOAM case's fields)");
+		console.error("Usage: aerotui foam <case-dir-or-.foam> [--vtk-timeout <seconds>]   (inspect an OpenFOAM case's fields)");
 		process.exit(1);
 	}
 	const { inspectCase } = await import("../integrations/openfoam/service");
-	const info = await inspectCase(casePath);
+	const { withTerminalAbort, reportInterrupted, interruptedExitCode } = await import("./abort");
+	// The conversion is bounded by a finite timeout (default 120 s) — a hanging
+	// foamToVTK is killed, never waited on silently — and streams progress.
+	// Ctrl-C/SIGTERM abort the conversion the same way (kill-tree, not orphan).
+	const timeoutMs = values["vtk-timeout"]
+		? parseNumber(values["vtk-timeout"], 120) * 1000
+		: undefined;
+	const outcome = await withTerminalAbort((term) =>
+		inspectCase(casePath, {
+			timeoutMs,
+			signal: term.signal,
+			onLog: (line) => process.stderr.write(`  [foamToVTK] ${line}\n`),
+		}),
+	);
+	if (outcome.interrupted) {
+		console.error(reportInterrupted(outcome.terminatedBy ?? "SIGINT"));
+		process.exit(interruptedExitCode(outcome.terminatedBy ?? "SIGINT"));
+	}
+	const info = outcome.result!;
 	if (values.json || values.output) {
 		await outputResult(info, "foam-inspect");
 	} else if (info.ok) {
@@ -1099,14 +1268,9 @@ ${table}`);
 	}
 } else if (command === "foampolar") {
 	// OpenFOAM RANS alpha-sweep → a polar (overlays on the XFOIL/NeuralFoil plots)
-	const { detectOpenFOAM, runAirfoilPolarCFD } = await import(
+	const { detectOpenFOAM, runAirfoilPolarCFD, validateCfdConditions } = await import(
 		"../integrations/openfoam/service"
 	);
-	const status = detectOpenFOAM();
-	if (!status.available) {
-		console.error("OpenFOAM not found (detected via its etc/bashrc; see openfoam.org).");
-		process.exit(1);
-	}
 	const { createAirfoil } = await import("../core/airfoil");
 	const airfoil = createAirfoil(positionals[1] || "NACA 0012");
 	const a0 = parseNumber(values["alpha-start"], -2);
@@ -1119,6 +1283,20 @@ ${table}`);
 		process.exit(1);
 	}
 	const reynolds = parseNumber(values.re, 1e6);
+	const mach = values.mach ? parseNumber(values.mach, 0) : undefined;
+	// The shared boundary message (same wording as analyze/router/MCP): the
+	// solver is incompressible — only Mach 0 is accepted, before any detection
+	// or spawn.
+	const invalid = validateCfdConditions({ alpha: a0, reynolds, Mach: mach });
+	if (invalid) {
+		console.error(`Error: ${invalid}`);
+		process.exit(1);
+	}
+	const status = detectOpenFOAM();
+	if (!status.available) {
+		console.error("OpenFOAM not found (detected via its etc/bashrc; see openfoam.org).");
+		process.exit(1);
+	}
 	const iterations = parseNumber(values.iterations, 1500);
 	const alphas: number[] = [];
 	for (let a = a0; a <= a1 + 1e-9; a += step) alphas.push(Math.round(a * 100) / 100);
@@ -1129,32 +1307,48 @@ ${table}`);
 		);
 	}
 	try {
-		const polar = await runAirfoilPolarCFD({
-			alphas,
-			reynolds,
-			iterations,
-			airfoil,
-			onPoint: values.json
-				? undefined
-				: (done, total, alpha, r) =>
-						console.log(
-							`  [${done}/${total}] alpha=${alpha}deg  CL=${r.Cl.toFixed(3)}  CD=${r.Cd.toFixed(4)}`,
-						),
-		});
+		const { withTerminalAbort, polarExitDisposition, renderFoamPolar, reportInterrupted } =
+			await import("./abort");
+		// Scoped terminal-signal abort: Ctrl-C/SIGTERM stop the sweep; the polar
+		// keeps the already-completed points (flagged cancelled) and the CLI
+		// prints them with an explicit cancelled summary, then exits 130/143.
+		const outcome = await withTerminalAbort((term) =>
+			runAirfoilPolarCFD({
+				alphas,
+				reynolds,
+				Mach: mach,
+				iterations,
+				airfoil,
+				signal: term.signal,
+				onPoint: values.json
+					? undefined
+					: (done, total, alpha, r) =>
+							console.log(
+								`  [${done}/${total}] alpha=${alpha}deg  CL=${r.Cl.toFixed(3)}  CD=${r.Cd.toFixed(4)}  ${r.completed ? "" : "(diverged — omitted)"}`,
+							),
+			}),
+		);
+		const polar = outcome.result!;
+		const disposition = polarExitDisposition(polar, outcome.terminatedBy);
 		if (values.json) {
 			await outputResult(
 				{ airfoil: airfoil.name, engine: "openfoam", Re: reynolds, polar },
 				airfoil.name,
 			);
 		} else {
-			console.log(`\n${airfoil.name} polar (OpenFOAM RANS):`);
-			console.log("  alpha     CL        CD        CM       L/D");
-			for (const p of polar.points) {
-				console.log(
-					`  ${p.alpha.toFixed(1).padStart(5)}  ${p.CL.toFixed(4).padStart(8)}  ${p.CD.toFixed(4).padStart(8)}  ${p.CM.toFixed(4).padStart(7)}  ${(safeLD(p.CL, p.CD)).toFixed(1).padStart(6)}`,
-				);
-			}
+			console.log(renderFoamPolar(polar, airfoil.name));
 		}
+		if (disposition.interrupted) {
+			// Retained completed points were printed above — report the
+			// interruption with the conventional status, no stack noise.
+			console.error(reportInterrupted(outcome.terminatedBy ?? "SIGINT"));
+		} else if (polar.points.length === 0) {
+			console.error("No completed polar points — the sweep produced nothing usable.");
+		}
+		// Soft exit: `process.exit()` here would truncate the buffered polar
+		// render when stdout is piped to a slow consumer. Set the exit code and
+		// let the process drain naturally.
+		process.exitCode = disposition.code;
 	} catch (error) {
 		console.error("Error:", error instanceof Error ? error.message : error);
 		process.exit(1);
@@ -1283,6 +1477,7 @@ Note: No CD in inviscid mode (friction/pressure drag requires BL).
 
 	const { createAirfoil } = await import("../core/airfoil");
 	const { analyze } = await import("../analysis/router");
+	const { withTerminalAbort, interruptAndExit } = await import("./abort");
 
 	try {
 		const conditions = getFlowConditions();
@@ -1295,23 +1490,43 @@ Note: No CD in inviscid mode (friction/pressure drag requires BL).
 			LD: number;
 		}> = [];
 
-		for (const name of airfoils) {
-			// One bad airfoil must not crash the whole comparison — skip + warn and
-			// compare the rest (matches `batch analyze`). createAirfoil throws on an
-			// unknown name; analyze can fail too.
-			try {
-				const airfoilObj = createAirfoil(name);
-				const result = await analyze(airfoilObj, conditions, config);
-				results.push({
-					name: airfoilObj.name,
-					CL: result.CL,
-					CD: result.CD,
-					CM: result.CM,
-					LD: result.CD !== 0 ? safeLD(result.CL, result.CD) : 0,
-				});
-			} catch (e) {
-				console.warn(`✗ ${name}: ${e instanceof Error ? e.message : e}`);
+		// ONE controller covers the whole comparison: each airfoil is a separate
+		// analysis invocation, but a single scoped terminal abort stops the loop
+		// on Ctrl-C — no later items, no orphaned detached solver group.
+		const runComparison = async (term?: TerminalAbort): Promise<void> => {
+			for (const name of airfoils) {
+				if (term?.signal.aborted) return; // no later loop items
+				// One bad airfoil must not crash the whole comparison — skip + warn and
+				// compare the rest (matches `batch analyze`). createAirfoil throws on an
+				// unknown name; analyze can fail too.
+				try {
+					const airfoilObj = createAirfoil(name);
+					const result = await analyze(
+						airfoilObj,
+						conditions,
+						term ? { ...config, signal: term.signal } : config,
+					);
+					results.push({
+						name: airfoilObj.name,
+						CL: result.CL,
+						CD: result.CD,
+						CM: result.CM,
+						LD: result.CD !== 0 ? safeLD(result.CL, result.CD) : 0,
+					});
+				} catch (e) {
+					// A cancellation must not be swallowed as a skipped airfoil.
+					if (term?.signal.aborted) throw e;
+					console.warn(`✗ ${name}: ${e instanceof Error ? e.message : e}`);
+				}
 			}
+		};
+
+		if (config.engine === "openfoam") {
+			const outcome = await withTerminalAbort((term) => runComparison(term));
+			if (outcome.interrupted) interruptAndExit(outcome);
+		} else {
+			// Non-openfoam: no terminal listeners installed, behavior unchanged.
+			await runComparison();
 		}
 
 		if (results.length === 0) {
@@ -1357,6 +1572,7 @@ Best L/D: ${results[0].name} with L/D = ${results[0].LD.toFixed(1)}
 	const { generatePolar } = await import("../analysis/router");
 	const { getStallAnalysisSummary, detectPreStallWarnings, detectStall } =
 		await import("../analysis/stall-detection");
+	const { withTerminalAbort, interruptAndExit, renderFoamPolar } = await import("./abort");
 
 	try {
 		const airfoilObj = createAirfoil(airfoilName);
@@ -1365,16 +1581,29 @@ Best L/D: ${results[0].name} with L/D = ${results[0].LD.toFixed(1)}
 
 		if (!values.json) console.log(`Generating polar for stall analysis...`);
 		const stallStep = parseNumber(values["alpha-step"], 0.5);
-		const polar = await generatePolar(
-			airfoilObj,
-			{
-				start: parseNumber(values["alpha-start"], -2),
-				end: parseNumber(values["alpha-end"], 20),
-				step: stallStep > 0 ? stallStep : 0.5,
-			},
-			conditions.Re,
-			config,
-		);
+		const range = {
+			start: parseNumber(values["alpha-start"], -2),
+			end: parseNumber(values["alpha-end"], 20),
+			step: stallStep > 0 ? stallStep : 0.5,
+		};
+
+		let polar: Polar;
+		if (config.engine === "openfoam") {
+			// Scoped terminal-signal abort — a cancelled polar must never feed a
+			// stall verdict: retained points only, then interrupted exit.
+			const outcome = await withTerminalAbort((term) =>
+				generatePolar(airfoilObj, range, conditions.Re, { ...config, signal: term.signal }),
+			);
+			if (outcome.interrupted) {
+				if (outcome.result && outcome.result.points.length > 0) {
+					console.log(renderFoamPolar(outcome.result, airfoilObj.name));
+				}
+				interruptAndExit(outcome);
+			}
+			polar = outcome.result!;
+		} else {
+			polar = await generatePolar(airfoilObj, range, conditions.Re, config);
+		}
 
 		const stall = detectStall(polar);
 		const warnings = detectPreStallWarnings(polar);
@@ -1661,8 +1890,9 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 } else if (command === "vault") {
 	// Vault operations
 	const subCommand = positionals[1];
-	const { VaultManager } = await import("../core/vault");
-	const vaultPath = process.env.AEROTUI_VAULT || process.cwd();
+	const { VaultManager, migrateLegacyCwdVault } = await import("../core/vault");
+	const vaultPath = getDefaultVaultDir();
+	if (!process.env.AEROTUI_VAULT) migrateLegacyCwdVault(vaultPath);
 	const vault = new VaultManager(vaultPath);
 
 	if (subCommand === "init") {
@@ -1795,14 +2025,15 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 	} else {
 		console.log(`
 Vault Commands:
-  aerotui vault init [name]    Initialize vault in current directory
+  aerotui vault init [name]    Initialize the configured default vault
   aerotui vault list           List all stored polars
   aerotui vault show <id>      Show polar details
   aerotui vault delete <id>    Delete a polar
   aerotui vault export <id>    Export polar as CSV
 
 Environment:
-  AEROTUI_VAULT    Path to vault directory (default: current dir)
+  AEROTUI_VAULT    Path to vault directory (default: AEROTUI_HOME/workspace)
+  AEROTUI_HOME     Root data directory (default: ~/.aerotui)
 `);
 	}
 } else if (command === "smooth") {
@@ -2025,6 +2256,7 @@ Environment:
 
 	const { createAirfoil } = await import("../core/airfoil");
 	const { analyze, generatePolar } = await import("../analysis/router");
+	const { withTerminalAbort, interruptAndExit } = await import("./abort");
 
 	const conditions = getFlowConditions();
 	const config = getAnalysisConfig();
@@ -2037,45 +2269,76 @@ Environment:
 
 	const results: Array<{ name: string; result: unknown; error?: string }> = [];
 
-	if (subCommand === "analyze") {
-		// Batch single-point analysis
-		for (const name of airfoilArgs) {
-			try {
-				const airfoil = createAirfoil(name);
-				const result = await analyze(airfoil, conditions, config);
-				results.push({ name, result });
-				note(`✓ ${name}: CL=${result.CL?.toFixed(4) ?? "N/A"} CD=${result.CD?.toFixed(5) ?? "N/A"}`);
-			} catch (error) {
-				const errMsg = error instanceof Error ? error.message : String(error);
-				results.push({ name, result: null, error: errMsg });
-				note(`✗ ${name}: ${errMsg}`);
-			}
-		}
-	} else if (subCommand === "polar") {
-		// Batch polar generation
-		const alphaRange = {
-			start: parseNumber(values["alpha-start"], -5),
-			end: parseNumber(values["alpha-end"], 15),
-			step: parseNumber(values["alpha-step"], 0.5),
-		};
+	// ONE controller covers the whole batch (both sub-routes): a single scoped
+	// terminal abort stops the loop on Ctrl-C — no later items, no orphaned
+	// detached solver group, no partial results published.
+	const alphaRange = {
+		start: parseNumber(values["alpha-start"], -5),
+		end: parseNumber(values["alpha-end"], 15),
+		step: parseNumber(values["alpha-step"], 0.5),
+	};
 
-		for (const name of airfoilArgs) {
-			try {
-				const airfoil = createAirfoil(name);
-				const polar = await generatePolar(airfoil, alphaRange, conditions.Re, config);
-				results.push({ name, result: polar });
-				const maxPoint = polar.points.reduce((max, p) => p.CL > max.CL ? p : max, polar.points[0]);
-				note(`✓ ${name}: CL_max=${maxPoint?.CL?.toFixed(3) ?? "N/A"} @ α=${maxPoint?.alpha?.toFixed(1) ?? "N/A"}°`);
-			} catch (error) {
-				const errMsg = error instanceof Error ? error.message : String(error);
-				results.push({ name, result: null, error: errMsg });
-				note(`✗ ${name}: ${errMsg}`);
+	const runBatch = async (term?: TerminalAbort): Promise<void> => {
+		if (subCommand === "analyze") {
+			// Batch single-point analysis
+			for (const name of airfoilArgs) {
+				if (term?.signal.aborted) return; // no later loop items
+				try {
+					const airfoil = createAirfoil(name);
+					const result = await analyze(
+						airfoil,
+						conditions,
+						term ? { ...config, signal: term.signal } : config,
+					);
+					results.push({ name, result });
+					note(`✓ ${name}: CL=${result.CL?.toFixed(4) ?? "N/A"} CD=${result.CD?.toFixed(5) ?? "N/A"}`);
+				} catch (error) {
+					// A cancellation must not be recorded as a per-airfoil failure
+					// (and the loop must stop, not continue).
+					if (term?.signal.aborted) throw error;
+					const errMsg = error instanceof Error ? error.message : String(error);
+					results.push({ name, result: null, error: errMsg });
+					note(`✗ ${name}: ${errMsg}`);
+				}
 			}
+		} else if (subCommand === "polar") {
+			// Batch polar generation
+			for (const name of airfoilArgs) {
+				if (term?.signal.aborted) return; // no later loop items
+				try {
+					const airfoil = createAirfoil(name);
+					const polar = await generatePolar(
+						airfoil,
+						alphaRange,
+						conditions.Re,
+						term ? { ...config, signal: term.signal } : config,
+					);
+					// A cancelled polar RESOLVES — it must not be published as a
+					// successful batch item, and the batch must not continue.
+					if (term?.signal.aborted) return;
+					results.push({ name, result: polar });
+					const maxPoint = polar.points.reduce((max, p) => p.CL > max.CL ? p : max, polar.points[0]);
+					note(`✓ ${name}: CL_max=${maxPoint?.CL?.toFixed(3) ?? "N/A"} @ α=${maxPoint?.alpha?.toFixed(1) ?? "N/A"}°`);
+				} catch (error) {
+					if (term?.signal.aborted) throw error;
+					const errMsg = error instanceof Error ? error.message : String(error);
+					results.push({ name, result: null, error: errMsg });
+					note(`✗ ${name}: ${errMsg}`);
+				}
+			}
+		} else {
+			console.error(`Unknown batch subcommand: ${subCommand}`);
+			console.log('Available: analyze, polar');
+			process.exit(1);
 		}
+	};
+
+	if (config.engine === "openfoam") {
+		const outcome = await withTerminalAbort((term) => runBatch(term));
+		if (outcome.interrupted) interruptAndExit(outcome);
 	} else {
-		console.error(`Unknown batch subcommand: ${subCommand}`);
-		console.log('Available: analyze, polar');
-		process.exit(1);
+		// Non-openfoam: no terminal listeners installed, behavior unchanged.
+		await runBatch();
 	}
 
 	// Output results
@@ -2096,6 +2359,20 @@ Environment:
 	const subCommand = positionals[1];
 	const { VSPService, checkVSPAvailability } = await import("../integrations/openvsp/service");
 	const vsp = new VSPService();
+
+	// Stateless session contract: analyze/export/mass operate on the SHARED
+	// session model (`vsp load` persists it). With no session model they must
+	// fail BEFORE OpenVSP is called — the old flow silently ran VSPAERO on an
+	// empty model (minutes wasted), exported an empty geometry set, or reported
+	// all-zero mass properties (round-1 finding).
+	if (subCommand === "analyze" || subCommand === "export" || subCommand === "mass") {
+		const { existsSync } = await import("node:fs");
+		const { VSP_TEMP_MODEL_PATH } = await import("../integrations/openvsp/service");
+		if (!existsSync(VSP_TEMP_MODEL_PATH)) {
+			console.error("No model loaded. Use 'aerotui vsp load <file.vsp3>' or build one first.");
+			process.exit(1);
+		}
+	}
 
 	// Check availability first — but let `vsp status` through even when OpenVSP is
 	// missing (it's the command that DIAGNOSES a missing/broken install).
@@ -2438,11 +2715,22 @@ VSP Geometry Commands:
 			if (values.cfd) {
 				// Run a real OpenFOAM solve on the extracted section (the "ready for CFD" path).
 				const { analyze } = await import("../analysis/router");
+				const { withTerminalAbort, reportInterrupted, interruptedExitCode } = await import("./abort");
 				const conditions = getFlowConditions();
-				const result = await analyze(af, conditions, {
-					...getAnalysisConfig(),
-					engine: "openfoam",
-				});
+				// Scoped terminal-signal abort — same contract as `cfd run`: the
+				// detached solver group is killed on Ctrl-C, not orphaned.
+				const outcome = await withTerminalAbort((term) =>
+					analyze(af, conditions, {
+						...getAnalysisConfig(),
+						engine: "openfoam",
+						signal: term.signal,
+					}),
+				);
+				if (outcome.interrupted) {
+					console.error(reportInterrupted(outcome.terminatedBy ?? "SIGINT"));
+					process.exit(interruptedExitCode(outcome.terminatedBy ?? "SIGINT"));
+				}
+				const result = outcome.result!;
 				if (values.json) {
 					await outputResult(
 						{ section: af.name, station, conditions, engine: "openfoam", result },
@@ -2605,7 +2893,7 @@ Install from: https://openvsp.org or run ./scripts/install.sh
 	const { createAirfoil, exportAirfoilDat } = await import("../core/airfoil");
 	try {
 		if (sub === "list") {
-			const snaps = listSnapshots();
+			const snaps = await listSnapshots();
 			if (values.json) {
 				console.log(JSON.stringify(snaps, null, 2));
 			} else if (snaps.length === 0) {
@@ -2625,14 +2913,33 @@ Install from: https://openvsp.org or run ./scripts/install.sh
 			}
 			const note = positionals.slice(3).join(" ") || undefined;
 			const airfoilObj = createAirfoil(airfoilName);
+			const config = getAnalysisConfig();
+			const { analyze } = await import("../analysis/router");
 			let result: Awaited<ReturnType<typeof import("../analysis/router").analyze>> | undefined;
-			try {
-				const { analyze } = await import("../analysis/router");
-				result = await analyze(airfoilObj, getFlowConditions(), getAnalysisConfig());
-			} catch {
-				// geometry-only snapshot when analysis fails
+			if (config.engine === "openfoam") {
+				// Scoped terminal-signal abort: a cancellation must NOT be swallowed
+				// by the ordinary analysis fallback into a geometry-only snapshot —
+				// abort is detected by the scoped terminal state, reported once,
+				// and the command exits BEFORE saveSnapshot.
+				const { runSnapshotAnalysis, interruptAndExit } = await import("./abort");
+				const outcome = await runSnapshotAnalysis((signal) =>
+					analyze(airfoilObj, getFlowConditions(), { ...config, signal }),
+				);
+				if (outcome.interrupted) interruptAndExit(outcome);
+				result = outcome.result ?? undefined;
+			} else {
+				try {
+					result = await analyze(airfoilObj, getFlowConditions(), config);
+				} catch {
+					// geometry-only snapshot when analysis fails
+				}
 			}
-			const snap = saveSnapshot(airfoilObj, { result, note });
+			const snapOutcome = await saveSnapshot(airfoilObj, { result, note });
+			if (!snapOutcome.ok) {
+				console.error(`Error: ${snapOutcome.reason ?? "snapshot save failed"}`);
+				process.exit(1);
+			}
+			const snap = snapOutcome.snapshot;
 			if (values.json) console.log(JSON.stringify(snap, null, 2));
 			else console.log(`Saved snapshot ${snap.id} (${snap.name})`);
 		} else if (sub === "restore") {
@@ -2641,7 +2948,7 @@ Install from: https://openvsp.org or run ./scripts/install.sh
 				console.error("Error: Usage: aerotui snapshots restore <id> [-o out.dat]");
 				process.exit(1);
 			}
-			const a = restoreSnapshot(id);
+			const a = await restoreSnapshot(id);
 			if (!a) {
 				console.error(`Error: no snapshot "${id}" (see: aerotui snapshots list)`);
 				process.exit(1);
@@ -2664,7 +2971,7 @@ Install from: https://openvsp.org or run ./scripts/install.sh
 				console.error(`Refusing to delete without --yes (removes snapshot ${id}; git-recoverable).`);
 				process.exit(1);
 			}
-			const ok = deleteSnapshot(id);
+			const ok = await deleteSnapshot(id);
 			console.log(ok ? `Deleted ${id}` : `No snapshot "${id}"`);
 			if (!ok) process.exit(1);
 		} else if (sub === "compare") {
@@ -2674,8 +2981,8 @@ Install from: https://openvsp.org or run ./scripts/install.sh
 				console.error("Error: Usage: aerotui snapshots compare <idA> <idB>");
 				process.exit(1);
 			}
-			const a = restoreSnapshot(idA);
-			const b = restoreSnapshot(idB);
+			const a = await restoreSnapshot(idA);
+			const b = await restoreSnapshot(idB);
 			if (!a || !b) {
 				console.error(`Error: could not restore ${!a ? idA : idB}`);
 				process.exit(1);
@@ -2683,7 +2990,7 @@ Install from: https://openvsp.org or run ./scripts/install.sh
 			const { computeGeometryProperties } = await import("../core/geometry");
 			const ga = a.coordinates ? computeGeometryProperties(a.coordinates) : null;
 			const gb = b.coordinates ? computeGeometryProperties(b.coordinates) : null;
-			const snaps = listSnapshots();
+			const snaps = await listSnapshots();
 			const sa = snaps.find((s) => s.id === idA);
 			const sb = snaps.find((s) => s.id === idB);
 			const cmp = {
@@ -2732,6 +3039,7 @@ Compare ${idA} → ${idB}
 	const { createAirfoil } = await import("../core/airfoil");
 	const { generatePolar } = await import("../analysis/router");
 	const { writePolarFigures, defaultExportBaseName } = await import("../visualization/figure-export");
+	const { withTerminalAbort, interruptAndExit, renderFoamPolar } = await import("./abort");
 	try {
 		const airfoilObj = createAirfoil(airfoilName);
 		const conditions = getFlowConditions();
@@ -2741,7 +3049,25 @@ Compare ${idA} → ${idB}
 			end: parseNumber(values["alpha-end"], 15),
 			step: parseNumber(values["alpha-step"], 0.5),
 		};
-		const polar = await generatePolar(airfoilObj, alphaRange, conditions.Re, config);
+
+		let polar: Polar;
+		if (config.engine === "openfoam") {
+			// Scoped terminal-signal abort — figures are never written from a
+			// cancelled (partial) polar: retained points only, then interrupted.
+			const outcome = await withTerminalAbort((term) =>
+				generatePolar(airfoilObj, alphaRange, conditions.Re, { ...config, signal: term.signal }),
+			);
+			if (outcome.interrupted) {
+				if (outcome.result && outcome.result.points.length > 0) {
+					console.log(renderFoamPolar(outcome.result, airfoilObj.name));
+				}
+				interruptAndExit(outcome);
+			}
+			polar = outcome.result!;
+		} else {
+			polar = await generatePolar(airfoilObj, alphaRange, conditions.Re, config);
+		}
+
 		const dir = values.output || ".";
 		const base = defaultExportBaseName(airfoilObj.name, conditions.Re);
 		const paths = await writePolarFigures(polar, base, dir, fmt as "png" | "svg");

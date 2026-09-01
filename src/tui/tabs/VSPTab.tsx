@@ -44,6 +44,7 @@ import {
 	feaTargetSafetyFactor as targetSF,
 	feaWeightKg as weightKg,
 	invalidateFeaMesh,
+	createWingViaVspscript,
 	loadVspModelIntoStore,
 	publishVspResultsIfCurrent,
 	replaceFeaStructures,
@@ -70,8 +71,9 @@ import {
 	updateFeaStructures,
 } from "../stores/vspStore";
 import { VSPService, VSP_TEMP_MODEL_PATH, extractAirfoilFromWing, publishModelToSession } from "../../integrations/openvsp/service";
-import { coordinatesToAirfoil, createAirfoil, exportAirfoilDat } from "../../core/airfoil";
-import { VSPInstaller, detectPlatform, getManualInstallInstructions } from "../../integrations/openvsp/installer";
+import { coordinatesToAirfoil } from "../../core/airfoil";
+import { VSPInstaller, platformFromDetected, getManualInstallInstructions } from "../../integrations/openvsp/installer";
+import { detectPlatformAsync } from "../../integrations/deps/package-manager";
 import type { InstallProgress, PlatformInfo } from "../../integrations/openvsp/installer";
 import { VSPScriptBridge } from "../../integrations/openvsp/script-bridge";
 import {
@@ -92,15 +94,16 @@ import type {
 	FuselageGeomParams,
 } from "../../integrations/openvsp/types";
 import {
-	getDependencyReport,
+	getDependencyReportAsync,
 	checkContainerRuntime,
 	installDependencies,
-	checkDocker,
 	pullImage,
 	type DependencyReport,
 	type DependencyStatus,
 	type DockerConfig,
 } from "../../integrations/deps";
+import { checkDockerAsync } from "../../integrations/deps/docker";
+import { invalidateOpenVSPProbe } from "../../integrations/deps/probe-cache";
 import {
 	bumpVspReloadEpoch,
 	consumeFeaRecreate,
@@ -155,7 +158,7 @@ import {
 	type FeaPartType,
 	type FeaStructure,
 } from "../../integrations/openvsp/fea";
-import type { PythonScriptResult } from "../../integrations/openvsp/service";
+import type { PythonScriptResult, TempAirfoilDat } from "../../integrations/openvsp/service";
 import {
 	aeroStructuralSolve as feaAeroStructural,
 	buildResultMesh as feaBuildResultMesh,
@@ -2951,8 +2954,18 @@ export function VSPTab() {
 	const [paramIdx, setParamIdx] = createSignal(0);
 	const [installOptionIdx, setInstallOptionIdx] = createSignal(0);
 
-	// Installation state
-	const [platform] = createSignal(detectPlatform());
+	// Installation state. Platform detection is resolved ASYNC (a sync
+	// detectPlatform() in this createSignal blocked the first render on
+	// `which yay` etc.); the neutral placeholder keeps the views typed while
+	// the real value lands in mount/refresh.
+	const NEUTRAL_PLATFORM: PlatformInfo = {
+		os: "linux",
+		arch: "x64",
+		packageManager: "none",
+		aurHelper: "none",
+	};
+	const [platformState, setPlatformState] = createSignal<PlatformInfo | null>(null);
+	const platform = createMemo<PlatformInfo>(() => platformState() ?? NEUTRAL_PLATFORM);
 	const [installing, setInstalling] = createSignal(false);
 	const [installProgress, setInstallProgress] = createSignal<InstallProgress | null>(null);
 	const [installer, setInstaller] = createSignal<VSPInstaller | null>(null);
@@ -2967,6 +2980,8 @@ export function VSPTab() {
 	// Load status on mount
 	onMount(async () => {
 		setLoading(true);
+		void refreshPlatform();
+		void scriptBridge.resolveVspscript(); // lazy async probe — zero spawns at import
 		try {
 			const s = await vspService.checkAvailability();
 			setStatus(s);
@@ -3013,6 +3028,7 @@ export function VSPTab() {
 	const refreshStatus = async () => {
 		setLoading(true);
 		setStatusMessage("Checking OpenVSP...");
+		void refreshPlatform();
 		try {
 			// Clear cache to force re-check
 			const { clearStatusCache } = await import("../../integrations/openvsp/service");
@@ -3027,6 +3043,20 @@ export function VSPTab() {
 			setLoading(false);
 		}
 	};
+
+	// Platform detection, resolved async with a stale-request/unmount guard: a
+	// later refresh (or unmount) must not be overwritten by an earlier probe.
+	let platformEpoch = 0;
+	let tabUnmounted = false;
+	const refreshPlatform = async (): Promise<void> => {
+		const epoch = ++platformEpoch;
+		const plat = platformFromDetected(await detectPlatformAsync());
+		if (epoch === platformEpoch && !tabUnmounted) setPlatformState(plat);
+	};
+	onCleanup(() => {
+		tabUnmounted = true;
+		platformEpoch++;
+	});
 
 	const launchVSP = () => {
 		const s = status();
@@ -3087,29 +3117,41 @@ export function VSPTab() {
 		// the installer in the real terminal so the user sees the verified download
 		// + confirms. The AUR `openvsp-bin` package is broken (out-of-date URL → HTML
 		// error page → integrity-check failure), so we don't use it.
-		const plat = platform();
+		// The platform may still be resolving (neutral placeholder) — resolve
+		// on demand, async, so the branch decision is never made on a guess.
+		const plat = platformState() ?? (await detectPlatformAsync());
 		if (plat.os === "linux" && target !== "python") {
-			runOfficialInstall();
+			// "vsp" = GUI only; "all" = official GUI FIRST, then the Python API
+			// (source build) + verify — never return after the GUI alone.
+			const guiOk = await runOfficialInstall();
+			if (!guiOk || tabUnmounted) return; // runOfficialInstall reports its own failure
+			if (target === "all") {
+				await installPythonTarget();
+			}
 			return;
 		}
+		await installPythonTarget();
+	};
 
-		// Non-AUR platforms (macOS/Windows/other Linux) + the Python-API rebuild:
-		// the existing source/download path.
+	// The source/download path for the Python API (and GUI on non-Linux):
+	// macOS/Windows/other Linux + the Python-API rebuild.
+	const installPythonTarget = async (): Promise<void> => {
 		setInstalling(true);
 		setInstallProgress({ step: "detecting", progress: 0, message: "Starting installation..." });
 
 		const inst = new VSPInstaller({
-			installPythonApi: target === "python" || target === "all",
+			installPythonApi: true,
 			onProgress: setInstallProgress,
 		});
 		setInstaller(inst);
 
 		try {
-			const success = await inst.install({ installPythonApi: target === "python" || target === "all" });
+			const success = await inst.install({ installPythonApi: true });
 
 			if (success) {
 				setStatusMessage("Installation complete!");
-				// Refresh status
+				// Refresh status — cache invalidation happens only after the
+				// install actually succeeded.
 				await refreshStatus();
 				setView("status");
 			} else {
@@ -3128,8 +3170,9 @@ export function VSPTab() {
 	 * launcher: suspend the renderer, hand the real terminal to the installer script
 	 * (stdio inherit) so the user sees each verified download + the [y/N] confirm,
 	 * then resume and re-detect. Per-user install to ~/.local — no AUR, no sudo.
+	 * Resolves true iff the script exited 0 — the `all` target chains on it.
 	 */
-	const runOfficialInstall = () => {
+	const runOfficialInstall = (): Promise<boolean> => {
 		const script = join(
 			import.meta.dir,
 			"..",
@@ -3142,7 +3185,7 @@ export function VSPTab() {
 			setStatusMessage(
 				`Installer not found at ${script} — run scripts/install-openvsp-linux.sh manually`,
 			);
-			return;
+			return Promise.resolve(false);
 		}
 		setStatusMessage("Installing OpenVSP from the official binary…");
 		renderer.suspend();
@@ -3165,18 +3208,23 @@ export function VSPTab() {
 				void refreshStatus();
 			}, 50);
 		};
-		proc.on("close", (code) => {
-			restore();
-			if (code === 0) {
-				setView("status");
-				setStatusMessage("OpenVSP installed — press o to launch the GUI.");
-			} else {
-				setStatusMessage(`Install exited (code ${code}) — see the messages above.`);
-			}
-		});
-		proc.on("error", (err) => {
-			restore();
-			setStatusMessage(`Could not run the installer: ${err.message}`);
+		return new Promise((resolve) => {
+			proc.on("close", (code) => {
+				restore();
+				if (code === 0) {
+					setView("status");
+					setStatusMessage("OpenVSP installed — press o to launch the GUI.");
+					resolve(true);
+				} else {
+					setStatusMessage(`Install exited (code ${code}) — see the messages above.`);
+					resolve(false);
+				}
+			});
+			proc.on("error", (err) => {
+				restore();
+				setStatusMessage(`Could not run the installer: ${err.message}`);
+				resolve(false);
+			});
 		});
 	};
 
@@ -3190,15 +3238,17 @@ export function VSPTab() {
 		setStatusMessage("Installation cancelled");
 	};
 
-	// Dependency checker handlers
+	// Dependency checker handlers — async, bounded, parallel probes only (the
+	// old synchronous getDependencyReport blocked the TUI's event loop on
+	// every spawnSync). The OpenVSP probe cache is invalidated first so an
+	// explicit refresh re-probes.
 	const refreshDeps = async () => {
 		setDepsLoading(true);
 		setStatusMessage("Checking system dependencies...");
 		try {
-			const report = getDependencyReport();
+			invalidateOpenVSPProbe();
+			const [report, docker] = await Promise.all([getDependencyReportAsync(), checkDockerAsync()]);
 			setDepsReport(report);
-
-			const docker = checkDocker();
 			setDockerConfig(docker);
 
 			if (report.allRequiredInstalled) {
@@ -3279,18 +3329,14 @@ export function VSPTab() {
 	// already writes VSP_TEMP_MODEL_PATH itself; the vspscript path only wrote a
 	// timestamped file, so without this the session model stayed empty.
 	const publishSessionModel = (modelPath: string): void => {
-		try {
-			if (modelPath !== VSP_TEMP_MODEL_PATH && existsSync(modelPath)) {
-				// Drop any existing destination entry first so the copy can't FOLLOW a
-				// symlink sitting at the path and write through to an arbitrary file
-				// (CWE-59). The session dir is user-private now, so this is belt-and-
-				// braces, but it keeps the write unconditionally safe.
-				rmSync(VSP_TEMP_MODEL_PATH, { force: true });
-				copyFileSync(modelPath, VSP_TEMP_MODEL_PATH);
-			}
-		} catch (err) {
-			setStatusMessage(`Created, but couldn't set session model: ${err}`);
+		if (modelPath === VSP_TEMP_MODEL_PATH) return;
+		if (!existsSync(modelPath)) {
+			throw new Error(`Created model file is missing: ${modelPath}`);
 		}
+		// Drop any existing destination entry first so the copy can't FOLLOW a
+		// symlink sitting at the path and write through to an arbitrary file.
+		rmSync(VSP_TEMP_MODEL_PATH, { force: true });
+		copyFileSync(modelPath, VSP_TEMP_MODEL_PATH);
 	};
 
 	const handleCreateWing = async (params: WingParams) => {
@@ -3317,13 +3363,15 @@ export function VSPTab() {
 				setModelTris(wingToTriangles(wingGeom));
 				created = true;
 			} else if (scriptBridge.isAvailable()) {
-				const outputPath = join(getDataDir(), "models", `wing_${Date.now()}.vsp3`);
-				const result = await scriptBridge.createWing(params, outputPath);
-				if (result.success) {
-					publishSessionModel(outputPath);
+				const outcome = await createWingViaVspscript(params, {
+					createWing: (wingParams, outputPath) =>
+						scriptBridge.createWingWithModel(wingParams, outputPath),
+					publishModel: publishSessionModel,
+				});
+				if (outcome.ok) {
 					created = true;
 				} else {
-					setStatusMessage(`Error: ${result.error}`);
+					setStatusMessage(`Error: ${outcome.error}`);
 				}
 			} else {
 				setStatusMessage("No OpenVSP backend available to create the wing.");
@@ -3498,17 +3546,17 @@ export function VSPTab() {
 		preset: AircraftPreset,
 		wingAirfoil: string,
 	): Promise<{ ok: boolean; error?: string }> => {
+		const built: AircraftPreset = { ...preset, wing: { ...preset.wing } };
+		// The .dat is only read by the bridge subprocess during buildAircraft —
+		// created under the owner-private workspace with collision-safe naming
+		// and removed in finally on BOTH success and throw (round-2 finding: the
+		// old /tmp/aerotui-wing-<pid>-<ts>.dat leaked after every build).
+		let dat: TempAirfoilDat | null = null;
 		try {
-			// Give the wing its airfoil: write the picked NACA section to a .dat that
-			// OpenVSP's ReadFileAirfoil loads (addWing takes airfoilFile as a path).
-			const built: AircraftPreset = { ...preset, wing: { ...preset.wing } };
 			try {
-				const { tmpdir } = await import("node:os");
-				const { join } = await import("node:path");
-				const { writeFileSync } = await import("node:fs");
-				const datPath = join(tmpdir(), `aerotui-wing-${process.pid}-${Date.now()}.dat`);
-				writeFileSync(datPath, exportAirfoilDat(createAirfoil(wingAirfoil)));
-				built.wing.airfoilFile = datPath;
+				const { createTempAirfoilDat } = await import("../../integrations/openvsp/service");
+				dat = createTempAirfoilDat(wingAirfoil);
+				built.wing.airfoilFile = dat.path;
 			} catch {
 				/* airfoil .dat failed — build with OpenVSP's default section */
 			}
@@ -3528,6 +3576,8 @@ export function VSPTab() {
 			return { ok: true };
 		} catch (err) {
 			return { ok: false, error: err instanceof Error ? err.message : String(err) };
+		} finally {
+			dat?.cleanup();
 		}
 	};
 
@@ -3573,10 +3623,12 @@ export function VSPTab() {
 	// the placeholder demo wing. Best-effort — on any failure we leave tris as-is.
 	const loadModelTris = async (): Promise<void> => {
 		try {
-			const { tmpdir } = await import("node:os");
 			const { join } = await import("node:path");
 			const { readFileSync, existsSync, unlinkSync } = await import("node:fs");
-			const out = join(tmpdir(), `aerotui-vsp-preview-${process.pid}-${Date.now()}.stl`);
+			const { getVSPTempDir } = await import("../../integrations/openvsp/service");
+			// Owner-private workspace — the old world-writable /tmp name was
+			// predictable enough for a symlink preplant to redirect the export.
+			const out = join(getVSPTempDir(), `vsp-preview-${process.pid}-${Date.now()}.stl`);
 			await vspService.exportModel({ format: "stl", outputPath: out });
 			if (existsSync(out)) {
 				const tris = parseStl(new Uint8Array(readFileSync(out)));

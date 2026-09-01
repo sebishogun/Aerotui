@@ -4,9 +4,10 @@
  * Installs OpenCode or Claude Code CLI tools.
  */
 
-import { spawn } from "node:child_process";
 import type { AICliTool, AICliStatus } from "./types";
 import { checkTool, getToolDisplayName, getInstallCommand } from "./checker";
+import { resolveCommandPathAsync } from "../../core/paths";
+import { runCommandTree } from "../process-runner";
 
 // =============================================================================
 // Types
@@ -25,6 +26,8 @@ export interface AICliInstallOptions {
 	skipPrompt?: boolean;
 	/** Timeout in ms (default: 5 minutes) */
 	timeout?: number;
+	/** Cancel the install; terminates the whole process tree. */
+	signal?: AbortSignal;
 }
 
 export interface AICliInstallResult {
@@ -52,6 +55,7 @@ export async function installAICliTool(
 		onOutput,
 		skipPrompt = false,
 		timeout = 300000,
+		signal,
 	} = options;
 
 	const displayName = getToolDisplayName(tool);
@@ -76,7 +80,7 @@ export async function installAICliTool(
 	onProgress?.("Running installation...");
 
 	try {
-		const result = await executeInstall(command, { timeout, onOutput, onProgress });
+		const result = await executeInstall(command, { timeout, onOutput, onProgress, signal });
 
 		if (result.success) {
 			onProgress?.(`${displayName} installation complete!`);
@@ -140,7 +144,9 @@ interface ExecuteResult {
 }
 
 /**
- * Execute installation command
+ * Execute installation command through the shared process-tree runner: a
+ * timeout or cancel terminates the whole `sh -c "…"` tree (TERM -> KILL
+ * escalation; `taskkill` on Windows), never just the direct child.
  */
 async function executeInstall(
 	command: string,
@@ -148,62 +154,27 @@ async function executeInstall(
 		timeout?: number;
 		onOutput?: (line: string) => void;
 		onProgress?: (message: string) => void;
+		signal?: AbortSignal;
 	} = {},
 ): Promise<ExecuteResult> {
-	const { timeout = 300000, onOutput, onProgress } = options;
+	const { timeout = 300000, onOutput, onProgress, signal } = options;
 
-	return new Promise((resolve) => {
-		const parts = command.split(" ");
-		const cmd = parts[0];
-		const args = parts.slice(1);
+	onProgress?.(`Executing: ${command}`);
 
-		onProgress?.(`Executing: ${cmd} ${args.join(" ")}`);
-
-		// Use shell to handle npm/bun global installs
-		const proc = spawn(cmd, args, {
-			stdio: ["inherit", "pipe", "pipe"],
-			shell: true,
-		});
-
-		let output = "";
-		let stderr = "";
-
-		proc.stdout?.on("data", (data: Buffer) => {
-			const text = data.toString();
-			output += text;
-			onOutput?.(text);
-		});
-
-		proc.stderr?.on("data", (data: Buffer) => {
-			const text = data.toString();
-			stderr += text;
-			// Some tools output progress to stderr
-			onOutput?.(text);
-		});
-
-		const timeoutId = setTimeout(() => {
-			proc.kill("SIGTERM");
-			resolve({ success: false, output, error: "Command timed out" });
-		}, timeout);
-
-		proc.on("close", (code) => {
-			clearTimeout(timeoutId);
-			if (code === 0) {
-				resolve({ success: true, output });
-			} else {
-				resolve({
-					success: false,
-					output,
-					error: stderr || `Command exited with code ${code}`,
-				});
-			}
-		});
-
-		proc.on("error", (err) => {
-			clearTimeout(timeoutId);
-			resolve({ success: false, output, error: err.message });
-		});
+	const result = await runCommandTree({
+		command,
+		timeout,
+		signal,
+		onOutput,
+		onProgress,
+		stdio: "pipe",
 	});
+
+	return {
+		success: result.success,
+		output: result.output,
+		error: result.error,
+	};
 }
 
 // =============================================================================
@@ -211,31 +182,19 @@ async function executeInstall(
 // =============================================================================
 
 /**
- * Check if bun is available (for OpenCode installation)
+ * Check if bun is available (for OpenCode installation) — cross-platform via
+ * the shared ASYNC command-existence helper (TUI path must not block).
  */
 export async function isBunAvailable(): Promise<boolean> {
-	try {
-		const proc = Bun.spawn(["which", "bun"], { stdout: "pipe", stderr: "pipe" });
-		const exitCode = await proc.exited;
-		return exitCode === 0;
-	} catch {
-		/* `which bun` failed — bun not available */
-		return false;
-	}
+	return (await resolveCommandPathAsync("bun")) !== null;
 }
 
 /**
- * Check if npm is available (for Claude Code installation)
+ * Check if npm is available (for Claude Code installation) — cross-platform via
+ * the shared ASYNC command-existence helper (TUI path must not block).
  */
 export async function isNpmAvailable(): Promise<boolean> {
-	try {
-		const proc = Bun.spawn(["which", "npm"], { stdout: "pipe", stderr: "pipe" });
-		const exitCode = await proc.exited;
-		return exitCode === 0;
-	} catch {
-		/* `which npm` failed — npm not available */
-		return false;
-	}
+	return (await resolveCommandPathAsync("npm")) !== null;
 }
 
 /**

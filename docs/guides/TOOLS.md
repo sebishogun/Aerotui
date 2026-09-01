@@ -79,8 +79,11 @@ risk introducing bugs into something that already works. See
 
 **What it is.** A machine-learning surrogate for XFOIL, from Peter Sharpe (also at
 MIT, also Drela-lineage). It is a neural network trained on **millions** of XFOIL
-runs across the airfoil/Re/α space. AeroTUI ships a pure-TypeScript implementation
-of the inference.
+runs across the airfoil/Re/α space. AeroTUI runs the *original* trained network
+through an **auto-managed Python bridge** — a warm server spawned on first use, so
+there's no manual start step. When the bridge isn't installed, analysis degrades
+to a pure-TypeScript **analytical** estimate (thin-airfoil theory) so it always
+returns a number instead of an error.
 
 **What it computes.** The same outputs as XFOIL — Cl, Cd, Cm, transition, and a
 confidence estimate — but by **evaluating a trained function** instead of solving
@@ -205,7 +208,7 @@ sixel terminal instead of an X11 window.
 
 ```
         cheap & approximate  ───────────────────────────►  expensive & exact
-        NeuralFoil (TS, ~1ms)     XFOIL (Fortran, ~0.1s)     OpenFOAM (C++, minutes)
+        NeuralFoil (Python, ~1ms)   XFOIL (Fortran, ~0.1s)  OpenFOAM (C++, minutes)
               │                          │                          │
               └──────────┬───────────────┴───────────┬──────────────┘
                          ▼                            ▼

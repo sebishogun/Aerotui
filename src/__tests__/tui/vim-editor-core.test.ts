@@ -225,6 +225,7 @@ describe("count saturation and bounded put allocation", () => {
 		const allowed = step(keys(base, "4194304"), "p");
 		expect(allowed.status).toBeUndefined();
 		expect(allowed.state.value.length).toBe(1 + 4194304);
+		expect(allowed.state.cursor).toBe(4194304);
 
 		const rejected = step(keys(base, "4194305"), "p");
 		expect(rejected.status).toBe("Vim count too large");
@@ -234,10 +235,18 @@ describe("count saturation and bounded put allocation", () => {
 		const wideAllowed = step(keys(wide, "2097152"), "p");
 		expect(wideAllowed.status).toBeUndefined();
 		expect(wideAllowed.state.value.length).toBe(1 + 2 * 2097152);
+		expect(wideAllowed.state.cursor).toBe(4194304);
 
 		const wideRejected = step(keys(wide, "2097153"), "p");
 		expect(wideRejected.status).toBe("Vim count too large");
 		expect(wideRejected.state.value).toBe("x");
+	});
+
+	test("counted ASCII puts preserve CRLF grapheme cursor placement", () => {
+		const base = { ...normal("x", 0), register: "\r\n" };
+		const result = step(keys(base, "2"), "p");
+		expect(result.state.value).toBe("x\r\n\r\n");
+		expect(result.state.cursor).toBe(3);
 	});
 
 	test("allows an uncounted put of an over-4-MiB register", () => {

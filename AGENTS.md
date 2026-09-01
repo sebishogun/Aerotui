@@ -5,10 +5,14 @@
 ## Project Overview
 
 **AeroTUI** is a Terminal User Interface for aerodynamic analysis combining:
-- **NeuralFoil**: ML-based airfoil analysis (Python bridge)
+- **NeuralFoil**: ML-based airfoil analysis (auto-managed Python bridge)
 - **XFOIL**: Traditional panel method (binary wrapper)
-- **OpenVSP**: 3D vehicle geometry and analysis (C++ FFI)
+- **OpenVSP**: 3D vehicle geometry and analysis (Python subprocess bridge)
 - **MCP Server**: AI agent integration via Model Context Protocol
+
+**Development status:** **8 tabs** — Airfoils, Analysis, Design, VSP, CFD, Vault,
+Chat, Git. CFD and Chat are in active development (flagged `wip` in
+`TabBar.tsx`); the rest are current and stable. **59 MCP tools** for AI agents.
 
 ## Technology Stack
 
@@ -17,7 +21,7 @@
 | Runtime | Bun |
 | TUI Framework | OpenTUI + SolidJS |
 | Language | TypeScript |
-| 3D Integration | OpenVSP C++ via Bun FFI |
+| 3D Integration | OpenVSP Python subprocess bridge |
 | AI Protocol | MCP (Model Context Protocol) |
 
 ## Key Documentation Files
@@ -31,7 +35,7 @@ Read these before making changes:
 | `CLAUDE.md` | OpenTUI framework reference |
 | `docs/api/neuralfoil-api.md` | NeuralFoil Python bridge implementation |
 | `docs/api/xfoil-api.md` | XFOIL binary integration |
-| `docs/api/openvsp-api.md` | OpenVSP FFI bindings |
+| `docs/api/openvsp-api.md` | OpenVSP Python bridge |
 | `docs/api/mcp-server.md` | MCP server tools/resources |
 | `docs/architecture/tui-design.md` | TUI components and patterns |
 | `docs/architecture/rendering.md` | Visualization system |
@@ -47,20 +51,20 @@ aerotui/
 │   │   ├── neuralfoil/    # NeuralFoil Python bridge + TS engine
 │   │   └── xfoil/         # XFOIL binary wrapper + process pool
 │   ├── integrations/
-│   │   ├── openvsp/       # OpenVSP FFI + Python bridge
+│   │   ├── openvsp/       # OpenVSP Python subprocess bridge (service, FEA)
 │   │   ├── ai-cli/        # Claude Code / OpenCode integration
 │   │   └── deps/          # Dependency installer
 │   ├── tui/               # Terminal UI (OpenTUI + SolidJS)
-│   │   ├── components/    # 16 reusable UI components
-│   │   ├── tabs/          # 7 tab views
+│   │   ├── components/    # 40+ TUI components
+│   │   ├── tabs/          # 8 tab views
 │   │   ├── hooks/         # Navigation, search, keyboard hooks
 │   │   └── stores/        # SolidJS reactive state
-│   ├── mcp/               # MCP server (31 tools, lazy router)
+│   ├── mcp/               # MCP server (59 tools, lazy router)
 │   ├── visualization/     # ASCII, Kitty, Sixel renderers
 │   └── cli/               # CLI entry points + shell completions
 ├── scripts/               # Python bridge server, benchmarks
 ├── docs/                  # Documentation (organized by topic)
-└── tests/                 # 11 test suites
+└── src/__tests__/         # 200+ test files
 ```
 
 ## Development Guidelines
@@ -90,15 +94,10 @@ const x = CL / CD;                    // Bad
 ### Error Handling
 
 ```typescript
-// Always wrap FFI calls
-function safeVSPCall<T>(fn: () => T, operation: string): T {
-  try {
-    const result = fn();
-    checkVSPError();  // Check OpenVSP error stack
-    return result;
-  } catch (error) {
-    throw new AeroTUIError(`OpenVSP ${operation} failed: ${error.message}`);
-  }
+// Every OpenVSP bridge call returns { success, data?, error?, stdout?, stderr? }
+const result = await runVSPPythonScript(script);
+if (!result.success) {
+  throw new Error(`OpenVSP operation failed: ${result.error}`);
 }
 
 // Provide fallbacks for non-critical features
@@ -134,23 +133,42 @@ describe('NeuralFoil', () => {
 
 ### Adding a New MCP Tool
 
-1. Define tool in `src/mcp/tools/`
-2. Add to tool registry in `src/mcp/server.ts`
-3. Document in `docs/api/mcp-server.md`
+One catalog entry + one handler registration — no hand-written parameter list
+(the Zod schema is the only parameter source):
+
+1. Add a `ToolCatalogEntry` to `TOOL_CATALOG` in `src/mcp/catalog.ts`:
+   `{ category, displayName, summary, description, returns, schema }`. The
+   schema is a plain `Record<string, ZodType>` (`z.string()`, `z.number()`,
+   `z.enum([...])`, `.optional()`, each with `.describe(...)`).
+2. Register the handler in `src/mcp/server.ts` through the file-local
+   `registerTool` helper — it gates the SDK's underlying registration
+   internally and lands the handler in `TOOL_HANDLERS`, which the lazy router
+   requires (a raw SDK registration call works in legacy mode but the lazy
+   router reports "Tool not found").
+3. `MCP_TOOLS` in `src/mcp/tools-registry.ts` and the lazy router's
+   `TOOL_REGISTRY` derive from the catalog automatically; document the tool in
+   `docs/api/mcp-server.md` (a parity test pins every tool there).
 
 ```typescript
-// src/mcp/tools/myTool.ts
-server.tool(
-  'my_new_tool',
-  {
-    param1: z.string().describe('Description'),
-    param2: z.number().optional(),
+// 1. src/mcp/catalog.ts — one descriptor in TOOL_CATALOG
+my_new_tool: {
+  category: "analysis",
+  displayName: "My New Tool",
+  summary: "One-line summary",
+  description: "Longer description shown to agents.",
+  returns: "What the tool returns",
+  schema: {
+    param1: z.string().describe("Description"),
+    param2: z.number().optional().describe("Optional number"),
   },
-  async ({ param1, param2 }) => {
-    const result = await doSomething(param1, param2);
-    return { content: [{ type: 'text', text: formatResult(result) }] };
-  }
-);
+},
+
+// 2. src/mcp/server.ts — the handler, registered against that schema
+registerTool("my_new_tool", TOOL_CATALOG.my_new_tool.schema, async (args) => {
+  const { param1, param2 } = args as Record<string, unknown>;
+  const result = await doSomething(param1 as string, param2 as number | undefined);
+  return { content: [{ type: "text", text: formatResult(result) }] };
+});
 ```
 
 ### Adding an OpenVSP Operation
@@ -261,24 +279,18 @@ const xfResult = await xfoil.analyze(input);
 console.log('Diff:', Math.abs(nfResult.CL - xfResult.CL));
 ```
 
-### OpenVSP FFI Issues
+### OpenVSP Bridge Issues
 
 ```typescript
-// Always check error stack after FFI calls
-const errorCount = vsp.symbols.GetErrorStringTotalCount();
-if (errorCount > 0) {
-  for (let i = 0; i < errorCount; i++) {
-    console.error('VSP Error:', vsp.symbols.PopErrorString());
-  }
+// Check bridge status before operations (VSPServiceStatus.error?: string)
+const status = await checkVSPAvailability();
+if (!status.pythonApiAvailable) {
+  console.error('VSP Python bridge unavailable:', status.error);
 }
 
-// Memory issues - ensure cleanup
-try {
-  // VSP operations
-} finally {
-  vsp.symbols.ClearVSPModel();
-  vsp.symbols.DeleteAllResults();
-}
+// Every bridge call is a FRESH Python subprocess that reads/writes the
+// shared session .vsp3 — state never survives between calls, and concurrent
+// calls are serialized by sessionFileLock (never assume parallelism).
 ```
 
 ### TUI Issues
@@ -307,10 +319,12 @@ setState('_forceUpdate', Date.now());
 
 - Modify weights/ files directly (they're generated from Python NeuralFoil)
 - Use synchronous file I/O in TUI event handlers
-- Call OpenVSP FFI from multiple threads
+- Expect OpenVSP geometry state to survive between bridge calls — every call
+  is a fresh Python subprocess that re-reads and re-writes the shared session
+  `.vsp3` (calls are serialized by `sessionFileLock`, not parallel)
 - Commit API keys or secrets
 - Use `any` type without justification
-- Skip error handling on FFI calls
+- Skip error handling on bridge calls
 
 ## Do
 

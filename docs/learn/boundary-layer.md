@@ -6,6 +6,8 @@ _core · 22 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="prandtls-split"></a>
+
 ## Prandtl's split (1904): the great approximation
 
 _Viscosity matters only in a thin skin — solve that, treat the rest as inviscid._
@@ -55,6 +57,8 @@ Prandtl's boundary-layer hypothesis, the no-slip condition, and the two-region s
 - Wikipedia contributors, *Boundary layer*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Boundary_layer>
 - Schlichting, H. & Gersten, K., *Boundary-Layer Theory*, Springer, 2017 (9th ed.)
 - Anderson, J. D., *A History of Aerodynamics*, Cambridge University Press, 1997
+
+<a id="prandtls-equations"></a>
 
 ## Deriving Prandtl's boundary-layer equations
 
@@ -113,6 +117,8 @@ Boundary-layer equations by order-of-magnitude scaling (Schlichting ch. 2).
 - Prandtl, L., *Über Flüssigkeitsbewegung bei sehr kleiner Reibung*, 3rd Intl. Math. Congress, Heidelberg, 1904
 - Schlichting, H. & Gersten, K., *Boundary-Layer Theory*, Springer, 2017 (9th ed.)
 - Drela, M. & Darmofal, D., *16.100 Aerodynamics (lecture notes)*, MIT OpenCourseWare (CC BY-NC-SA 4.0), 2005 — <https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/>
+
+<a id="blasius"></a>
 
 ## The Blasius solution (flat plate, exact)
 
@@ -202,6 +208,8 @@ Blasius similarity solution for the flat-plate boundary layer.
 - Wikipedia contributors, *Blasius boundary layer*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Blasius_boundary_layer>
 - Schlichting, H. & Gersten, K., *Boundary-Layer Theory*, Springer, 2017 (9th ed.)
 
+<a id="thicknesses"></a>
+
 ## Measuring the layer: δ, δ*, θ and the shape factor H
 
 _Displacement and momentum thickness summarize the layer in two numbers._
@@ -240,6 +248,8 @@ Displacement/momentum thickness and the shape factor.
 - Schlichting, H. & Gersten, K., *Boundary-Layer Theory*, Springer, 2017 (9th ed.)
 - Drela, M., *Flight Vehicle Aerodynamics*, MIT Press, 2014
 
+<a id="momentum-integral"></a>
+
 ## The momentum-integral (von Kármán) equation
 
 _Integrate across the layer and you get one ODE in θ(x) — the practical engineering method._
@@ -269,6 +279,8 @@ Von Kármán momentum-integral equation and integral BL methods.
 - Schlichting, H. & Gersten, K., *Boundary-Layer Theory*, Springer, 2017 (9th ed.)
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
 - Drela, M., *Flight Vehicle Aerodynamics*, MIT Press, 2014
+
+<a id="laminar-turbulent"></a>
 
 ## Laminar, turbulent & transition (the e^N method)
 
@@ -313,6 +325,8 @@ Laminar/turbulent boundary layers and e^N transition prediction.
 - Schlichting, H. & Gersten, K., *Boundary-Layer Theory*, Springer, 2017 (9th ed.)
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
 - Wikipedia contributors, *Boundary layer*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Boundary_layer>
+
+<a id="separation"></a>
 
 ## Separation & stall
 

@@ -11,13 +11,18 @@
  * of truth for availability); only the user's WORK lives here.
  */
 import { batch, createSignal, type Setter } from "solid-js";
+import { mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { FeaMeshResult, FeaStructure } from "../../integrations/openvsp/fea";
 import type { SolveResult } from "../../integrations/openvsp/fea-solve";
 import type {
 	VSPAeroResult,
 	VSPGeomInfo,
 	VSPModel,
+	WingGeomParams,
 } from "../../integrations/openvsp/types";
+import { getDataDir } from "../../core/paths";
+import { wingToTriangles } from "../../integrations/openvsp/param-geometry";
 import type { GpuMesh } from "../../visualization/gpu-renderer";
 import type { Triangle } from "../../visualization/stl-wireframe";
 import type { VSPView } from "../tabs/vsp-nav";
@@ -155,6 +160,14 @@ export const [feaDistributionIndex, setFeaDistributionIndex] =
 
 export interface VspModelLoadDependencies {
 	loadModel(path: string): Promise<VSPModel>;
+	publishModel(path: string): void | Promise<void>;
+}
+
+export interface VspscriptWingCreateDependencies {
+	createWing(
+		params: WingGeomParams,
+		outputPath: string,
+	): Promise<{ success: boolean; output?: string; error?: string; model?: VSPModel }>;
 	publishModel(path: string): void;
 }
 
@@ -180,4 +193,46 @@ export async function loadVspModelIntoStore(
 	setVspModelTris([]);
 	setVspView("wireframe");
 	return model;
+}
+
+/**
+ * vspscript-only wing creation (no Python API): run the script, publish the
+ * written .vsp3 as THE session model, and put the REAL model — reconstructed by
+ * the bridge from the metadata record the operation itself returned (actual
+ * geom id/name/type) — into the store before the caller switches to the Model
+ * view. This never touches the Python service loader. The store is only touched
+ * on success: a failed script/write or missing/malformed metadata reports the
+ * error and leaves prior store state/view intact.
+ */
+export async function createWingViaVspscript(
+	params: WingGeomParams,
+	dependencies: VspscriptWingCreateDependencies,
+): Promise<{ ok: boolean; error?: string }> {
+	const outputPath = join(getDataDir(), "models", `wing_${Date.now()}.vsp3`);
+	// vspscript's WriteVSPFile does not create parent directories.
+	mkdirSync(dirname(outputPath), { recursive: true });
+	const result = await dependencies.createWing(params, outputPath);
+	if (!result.success) {
+		return { ok: false, error: result.error || "vspscript wing creation failed" };
+	}
+	if (!result.model) {
+		return {
+			ok: false,
+			error:
+				"vspscript created the wing but returned no model metadata — cannot populate the store",
+		};
+	}
+	try {
+		await dependencies.publishModel(outputPath);
+	} catch (error) {
+		return {
+			ok: false,
+			error: `Could not publish the session model: ${error instanceof Error ? error.message : String(error)}`,
+		};
+	}
+	setVspModel(result.model);
+	setVspGeoms(result.model.geometries);
+	setVspModelTris(wingToTriangles(params));
+	setVspView("model");
+	return { ok: true };
 }

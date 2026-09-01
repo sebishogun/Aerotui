@@ -6,6 +6,8 @@ _intro · 6 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="what"></a>
+
 ## What NeuralFoil is
 
 _A physics-informed neural net trained on millions of XFOIL solutions._
@@ -21,22 +23,25 @@ NeuralFoil: physics-informed ML surrogate trained on XFOIL.
 - Sharpe, P. & Hansman, R. J., *NeuralFoil: An Airfoil Aerodynamics Analysis Tool Using Physics-Informed Machine Learning*, MIT / GitHub (peterdsharpe/NeuralFoil), 2023 — <https://github.com/peterdsharpe/NeuralFoil>
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
 
+<a id="use"></a>
+
 ## Using NeuralFoil from AeroTUI
 
-_Press n, or -e neuralfoil — but start the Python bridge first._
+_Press n, or -e neuralfoil — the Python bridge auto-starts on first use._
 
-NeuralFoil is a Python package; AeroTUI talks to it over a small bridge. Install it once, start the bridge, then it's the fastest engine in the app.
+NeuralFoil is a Python package; AeroTUI talks to it over a small bridge. Install it once and the bridge auto-starts on your first analysis — then it's the fastest engine in the app.
 
 ```bash
 pip install neuralfoil          # once (python3 -m pip on macOS/Linux/WSL)
-bun run neuralfoil:start        # start the bridge AeroTUI talks to
+aerotui neuralfoil install      # or let AeroTUI manage a venv for you
+# the bridge auto-starts on first analysis — nothing to run manually
 # then in AeroTUI: press  n  to select the NeuralFoil engine
 # CLI:
 aerotui analyze "NACA 2412" -a 5 -r 1e6 -e neuralfoil
 aerotui polar   "NACA 2412" -e neuralfoil -r 1e6
 ```
 
-_Install + bridge + use. Without the bridge, AeroTUI falls back to a pure-TS analytical estimate (labelled 'analytical')._
+_Install + use. Without the bridge, AeroTUI falls back to a pure-TS analytical estimate (labelled 'analytical')._
 
 > [!WARNING]
 > Windows: install Python first (winget install Python.Python.3.12), then pip install neuralfoil. If the bridge can't find Python, AeroTUI degrades gracefully to the analytical engine and says so — it never silently pretends to be the ML model.
@@ -55,6 +60,8 @@ _Install + bridge + use. Without the bridge, AeroTUI falls back to a pure-TS ana
 NeuralFoil usage and the AeroSandbox toolbox.
 
 - Sharpe, P. & Hansman, R. J., *NeuralFoil: An Airfoil Aerodynamics Analysis Tool Using Physics-Informed Machine Learning*, MIT / GitHub (peterdsharpe/NeuralFoil), 2023 — <https://github.com/peterdsharpe/NeuralFoil>
+
+<a id="how-it-works"></a>
 
 ## How the surrogate works — and why optimizers love it
 
@@ -80,11 +87,13 @@ Surrogate architecture, outputs and differentiability.
 - Sharpe, P. & Hansman, R. J., *NeuralFoil: An Airfoil Aerodynamics Analysis Tool Using Physics-Informed Machine Learning*, MIT / GitHub (peterdsharpe/NeuralFoil), 2023 — <https://github.com/peterdsharpe/NeuralFoil>
 - Kulfan, B. M., *Universal Parametric Geometry Representation Method*, Journal of Aircraft 45(1), 2008
 
+<a id="default-engine"></a>
+
 ## Which engine answers by default
 
 _auto = NeuralFoil; the ML bridge when installed, the analytical estimate otherwise — and how to tell which one you got._
 
-Unless you ask for a specific engine, AeroTUI's engine setting is AUTO, and auto means NeuralFoil: every analysis and polar routes to this engine by default. What answers inside that engine depends on your install. With the Python bridge running (`bun run neuralfoil:start`, or the managed venv installed), you get the real trained network — the millisecond ML fidelity this manual describes. Without it, AeroTUI degrades transparently to a pure-TypeScript ANALYTICAL estimate (thin-airfoil theory with empirical corrections) so analysis always returns a number instead of an error. XFOIL is never chosen silently — it runs only when you request it (the x key, `-e xfoil`) or when the task requires it (inverse design is XFOIL-only).
+Unless you ask for a specific engine, AeroTUI's engine setting is AUTO, and auto means NeuralFoil: every analysis and polar routes to this engine by default. What answers inside that engine depends on your install. With the Python bridge installed — it auto-starts on first analysis; `aerotui neuralfoil install` sets up the managed venv — you get the real trained network, the millisecond ML fidelity this manual describes. Without it, AeroTUI degrades transparently to a pure-TypeScript ANALYTICAL estimate (thin-airfoil theory with empirical corrections) so analysis always returns a number instead of an error. XFOIL is never chosen silently — it runs only when you request it (the x key, `-e xfoil`) or when the task requires it (inverse design is XFOIL-only).
 
 - Every result carries an honest source tag: "neuralfoil" (the real ML), "analytical" (the fallback estimate), "xfoil" or "openfoam". The Results panel and `--json` output show it — read it before trusting a number.
 - Switching engines: n selects NeuralFoil, x selects XFOIL (Analysis tab); the CLI takes `-e auto|neuralfoil|xfoil|analytical`.

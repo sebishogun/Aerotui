@@ -195,6 +195,44 @@ export function getDisplayFixEnv(display: DisplayInfo, options: LaunchOptions = 
 }
 
 // =============================================================================
+// Window Management (wmctrl)
+// =============================================================================
+
+/**
+ * A parsed WxH+X+Y window geometry (the format {@link calculateOptimalGeometry}
+ * returns).
+ */
+export interface WindowGeometry {
+	width: number;
+	height: number;
+	x: number;
+	y: number;
+}
+
+/**
+ * Parse a `WIDTHxHEIGHT+X+Y` geometry string into its parts. Pure — null when
+ * the string isn't that shape.
+ */
+export function parseWindowGeometry(geometry: string): WindowGeometry | null {
+	const m = /^(\d+)x(\d+)\+(-?\d+)\+(-?\d+)$/.exec(geometry.trim());
+	if (!m) return null;
+	return { width: +m[1], height: +m[2], x: +m[3], y: +m[4] };
+}
+
+/**
+ * Build the `wmctrl -r <title> -e <tuple>` argument list for a window-resize.
+ * The tuple is `gravity,x,y,w,h` — the old inline code emitted `w,h,x,y`, so
+ * the window was resized to the intended position and moved to the intended
+ * size (usually off-screen). Pure — the caller decides whether to spawn.
+ * Returns null when the geometry can't be parsed.
+ */
+export function buildWmctrlResizeArgs(title: string, geometry: string): string[] | null {
+	const g = parseWindowGeometry(geometry);
+	if (!g) return null;
+	return ["-r", title, "-e", `0,${g.x},${g.y},${g.width},${g.height}`];
+}
+
+// =============================================================================
 // VSP Launcher
 // =============================================================================
 
@@ -245,9 +283,15 @@ export function launchVSPWithFixes(
 				if (wmctrl.status === 0) {
 					// Give VSP time to create window
 					setTimeout(() => {
-						spawnSync("wmctrl", ["-r", "OpenVSP", "-e", `0,${geometry?.replace(/[x+]/g, ",")}`], {
-							encoding: "utf-8",
-						});
+						// wmctrl -r does case-insensitive substring matching. The
+						// actual main window is "Vehicle Sketch Pad" (older builds:
+						// "OpenVSP") — try both, the second is a harmless no-op.
+						for (const title of ["Vehicle Sketch Pad", "OpenVSP"]) {
+							const args = buildWmctrlResizeArgs(title, geometry);
+							if (args) {
+								spawnSync("wmctrl", args, { encoding: "utf-8" });
+							}
+						}
 					}, 2000);
 				}
 			} catch {
@@ -379,4 +423,6 @@ export default {
 	generateLaunchScript,
 	installLaunchScript,
 	applyRecommendedVSPSettings,
+	parseWindowGeometry,
+	buildWmctrlResizeArgs,
 };

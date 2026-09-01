@@ -112,11 +112,14 @@ export class XfoilGraphics {
 	private isReady = false;
 	private tempFiles: string[] = [];
 	private instanceId: string;
+	private closeNotified = false;
+	private readonly onClosed?: () => void;
 	/** Tracks which XFOIL menu we're currently in for correct command routing */
 	private menuState: "top" | "oper" | "vplo" | "gdes" = "top";
 
-	constructor(config: XfoilGraphicsConfig = {}) {
+	constructor(config: XfoilGraphicsConfig = {}, onClosed?: () => void) {
 		this.instanceId = `xfoil_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+		this.onClosed = onClosed;
 		this.config = {
 			binary: config.binary || this.findXfoil(),
 			persistent: config.persistent ?? true,
@@ -193,12 +196,14 @@ export class XfoilGraphics {
 					}
 				}
 				this.tempFiles = [];
+				this.notifyClosed();
 			});
 
 			this.process.on("error", (err) => {
 				console.error("XFOIL process error:", err);
 				this.process = null;
 				this.isReady = false;
+				this.notifyClosed();
 				resolve(false);
 			});
 
@@ -619,6 +624,13 @@ export class XfoilGraphics {
 			}
 			this.process = null;
 		}
+		this.notifyClosed();
+	}
+
+	private notifyClosed(): void {
+		if (this.closeNotified) return;
+		this.closeNotified = true;
+		this.onClosed?.();
 	}
 
 	/**
@@ -641,7 +653,7 @@ export class XfoilGraphics {
 // =============================================================================
 
 /** Track all open XFOIL graphics windows */
-const openWindows: Map<string, XfoilGraphics> = new Map();
+const openWindows: Set<XfoilGraphics> = new Set();
 
 /** Track the most recently created XFOIL graphics instance for keybinding forwarding */
 let lastActiveGraphics: XfoilGraphics | null = null;
@@ -656,7 +668,7 @@ export function getLastActiveGraphics(): XfoilGraphics | null {
 		return lastActiveGraphics;
 	}
 	// Fallback: find any running instance
-	for (const instance of openWindows.values()) {
+	for (const instance of openWindows) {
 		if (instance.isRunning()) {
 			return instance;
 		}
@@ -696,15 +708,18 @@ export function isXfoilInstalled(): boolean {
  * Create a NEW XFOIL graphics instance (opens new window)
  * @throws Error if XFOIL is not installed
  */
-export function createXfoilGraphics(): XfoilGraphics {
-	if (!isXfoilInstalled()) {
+export function createXfoilGraphics(config: XfoilGraphicsConfig = {}): XfoilGraphics {
+	if (!config.binary && !isXfoilInstalled()) {
 		throw new Error(
 			"XFOIL is not installed. Install it with: sudo apt install xfoil",
 		);
 	}
-	const instance = new XfoilGraphics();
-	const id = `window_${Date.now()}`;
-	openWindows.set(id, instance);
+	let instance: XfoilGraphics;
+	instance = new XfoilGraphics(config, () => {
+		openWindows.delete(instance);
+		if (lastActiveGraphics === instance) lastActiveGraphics = null;
+	});
+	openWindows.add(instance);
 	lastActiveGraphics = instance;
 	return instance;
 }
@@ -713,7 +728,7 @@ export function createXfoilGraphics(): XfoilGraphics {
  * Close all open XFOIL graphics windows
  */
 export function closeAllXfoilGraphics(): void {
-	for (const [, instance] of openWindows) {
+	for (const instance of openWindows) {
 		instance.close();
 	}
 	openWindows.clear();
@@ -726,13 +741,6 @@ export function closeAllXfoilGraphics(): void {
 export function closeXfoilGraphics(instance?: XfoilGraphics): void {
 	if (instance) {
 		instance.close();
-		// Remove from tracking
-		for (const [id, inst] of openWindows) {
-			if (inst === instance) {
-				openWindows.delete(id);
-				break;
-			}
-		}
 	} else {
 		// Close all
 		closeAllXfoilGraphics();

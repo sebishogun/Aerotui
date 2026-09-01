@@ -13,6 +13,7 @@ import {
 	type DesignSpace,
 } from "../../optimization/types";
 import { runOptimization } from "../../optimization/optimizer";
+import { DEFAULT_ACTIVE_VARIABLES } from "../../optimization/headless";
 import { generateNACA4 } from "../../core/airfoil";
 
 const DESIGN_KEYS: (keyof DesignSpace)[] = [
@@ -59,6 +60,13 @@ describe("createDefaultDesignSpace", () => {
 			expect(v.step).toBeGreaterThan(0);
 			expect(typeof v.enabled).toBe("boolean");
 		}
+	});
+
+	test("defaults only enable variables with implemented geometry transforms", () => {
+		const space = createDefaultDesignSpace();
+		expect(DEFAULT_ACTIVE_VARIABLES).toEqual(["thicknessScale", "camberScale"]);
+		expect(space.camberLocation.enabled).toBe(false);
+		expect(space.thicknessLocation.enabled).toBe(false);
 	});
 });
 

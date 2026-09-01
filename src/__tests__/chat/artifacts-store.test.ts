@@ -105,11 +105,11 @@ describe("turn artifact collection (store-free flow)", () => {
 	});
 
 	test("collects diff + before/after model pair when the turn changed files and model", async () => {
-		const before = snapshotWorkspace(repo, sessionPath());
+		const before = await snapshotWorkspace(repo, sessionPath());
 		// the turn: a file changed AND the session model changed
 		writeFileSync(join(repo, "airfoil.dat"), "NACA 0012\n");
 		writeFileSync(sessionPath(), SESSION.replace("test", "changed"));
-		const after = snapshotWorkspace(repo, sessionPath());
+		const after = await snapshotWorkspace(repo, sessionPath());
 
 		const captured = await collectTurnArtifacts(before, after, [tri()], [tri2()], undefined, repo, sessionPath());
 		expect(captured.diff).not.toBeNull();
@@ -124,9 +124,9 @@ describe("turn artifact collection (store-free flow)", () => {
 	test("no diff artifact when no files changed (git diff is gated)", async () => {
 		// restore the tree, then change ONLY the session model
 		expect(git(repo, ["checkout", "--", "airfoil.dat"]).status).toBe(0);
-		const before = snapshotWorkspace(repo, sessionPath());
+		const before = await snapshotWorkspace(repo, sessionPath());
 		writeFileSync(sessionPath(), SESSION.replace("test", "again"));
-		const after = snapshotWorkspace(repo, sessionPath());
+		const after = await snapshotWorkspace(repo, sessionPath());
 		expect(after.changedFiles).toHaveLength(0);
 
 		const captured = await collectTurnArtifacts(before, after, [tri()], [tri2()], undefined, repo, sessionPath());
@@ -136,9 +136,9 @@ describe("turn artifact collection (store-free flow)", () => {
 	});
 
 	test("the turn flow produces a message with artifacts attached (no store identity)", async () => {
-		const before = snapshotWorkspace(repo, sessionPath());
+		const before = await snapshotWorkspace(repo, sessionPath());
 		writeFileSync(sessionPath(), SESSION.replace("test", "flow"));
-		const after = snapshotWorkspace(repo, sessionPath());
+		const after = await snapshotWorkspace(repo, sessionPath());
 		expect(after.vspFingerprint).not.toBe(before.vspFingerprint);
 
 		// the exact handleSend flow: collect, filter non-null, attach, push
@@ -156,9 +156,9 @@ describe("turn artifact collection (store-free flow)", () => {
 	});
 
 	test("parametric provenance flows through collectTurnArtifacts to the after-state", async () => {
-		const before = snapshotWorkspace(repo, sessionPath());
+		const before = await snapshotWorkspace(repo, sessionPath());
 		writeFileSync(sessionPath(), SESSION.replace("test", "param"));
-		const after = snapshotWorkspace(repo, sessionPath());
+		const after = await snapshotWorkspace(repo, sessionPath());
 		expect(after.vspFingerprint).not.toBe(before.vspFingerprint);
 		const def: WingDefinition = {
 			name: "PW",

@@ -7,7 +7,10 @@
 
 import { image2sixel } from "sixel";
 import type { AirfoilCoordinates } from "../core/types";
-import { interpolateArcLength } from "./airfoil-interpolation";
+import {
+	computeFiniteYBounds,
+	interpolateArcLength,
+} from "./airfoil-interpolation";
 import { rgbaToPositionedKitty } from "./kitty-airfoil-renderer";
 
 // =============================================================================
@@ -294,12 +297,10 @@ function renderAirfoilToBuffer(
 	const smooth = interpolateArcLength(coords, interpolationPoints);
 
 	// Compute bounds
-	const minY = Math.min(...smooth.y);
-	const maxY = Math.max(...smooth.y);
-	const absMax = Math.max(Math.abs(minY), Math.abs(maxY));
-	const yPad = absMax * 0.3;
-	const yRange = (absMax + yPad) * 2;
-	const yCenter = (maxY + minY) / 2;
+	const bounds = computeFiniteYBounds(smooth.y);
+	const yPad = bounds.extent * 0.3;
+	const yRange = (bounds.extent + yPad) * 2;
+	const yCenter = bounds.center;
 
 	// Margins
 	const marginX = width * 0.05;
@@ -455,13 +456,10 @@ export function renderSixelComparison(
 	const modSmooth = interpolateArcLength(modified, interpolationPoints);
 
 	// Compute combined bounds
-	const allY = [...origSmooth.y, ...modSmooth.y];
-	const minY = Math.min(...allY);
-	const maxY = Math.max(...allY);
-	const absMax = Math.max(Math.abs(minY), Math.abs(maxY));
-	const yPad = absMax * 0.3;
-	const yRange = (absMax + yPad) * 2;
-	const yCenter = (maxY + minY) / 2;
+	const bounds = computeFiniteYBounds(origSmooth.y, modSmooth.y);
+	const yPad = bounds.extent * 0.3;
+	const yRange = (bounds.extent + yPad) * 2;
+	const yCenter = bounds.center;
 
 	const marginX = width * 0.05;
 	const marginY = height * 0.1;

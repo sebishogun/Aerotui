@@ -10,13 +10,15 @@
 
 import { describe, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
-	FEA_OUTPUT_DIR,
 	FEA_PART_TYPE_NUM,
 	type FeaPartType,
+	feaMeshArtifactPaths,
 	feaPartTypeLabel,
+	getFeaOutputDir,
 } from "../../../integrations/openvsp/fea";
-import { interpretVSPCrash } from "../../../integrations/openvsp/service";
+import { interpretVSPCrash, getVSPTempDir } from "../../../integrations/openvsp/service";
 
 describe("FEA part-type enum", () => {
 	// Values must match OpenVSP's FEA_PART_TYPE enum exactly — a wrong number
@@ -52,9 +54,79 @@ describe("FEA part-type enum", () => {
 });
 
 describe("FEA output dir", () => {
-	test("lives under the OS temp dir", () => {
-		expect(FEA_OUTPUT_DIR.startsWith(tmpdir())).toBe(true);
-		expect(FEA_OUTPUT_DIR).toContain("fea");
+	// Round-1 finding: the old FEA_OUTPUT_DIR was a predictable world-writable
+	// /tmp/aerotui-vsp-fea name. The output dir must now live inside the
+	// owner-private VSP workspace (under the AEROTUI data dir).
+	test("lives inside the owner-private VSP workspace", () => {
+		expect(getFeaOutputDir().startsWith(join(getVSPTempDir()))).toBe(true);
+		expect(getFeaOutputDir()).toContain("fea");
+	});
+
+	test("is not the legacy predictable /tmp name", () => {
+		expect(getFeaOutputDir()).not.toBe(join(tmpdir(), "aerotui-vsp-fea"));
+	});
+});
+
+describe("FEA mesh artifact paths", () => {
+	// A fixed struct_<index> name let one geometry's mesh silently become another
+	// geometry's mesh (round-1 finding) — every computeMesh call must get its own
+	// unique artifact set, distinct across geomId, structIndex, calls AND the
+	// process that meshes (concurrent AeroTUI processes share AEROTUI_HOME, so a
+	// per-process seq alone collides at seq 0 — round-2 finding).
+	const PID_A = 1001;
+	const PID_B = 1002;
+
+	test("differs across geomId for the same structIndex", () => {
+		const a = feaMeshArtifactPaths("Geom_1", 0, 0, "/tmp/x", PID_A);
+		const b = feaMeshArtifactPaths("Geom_2", 0, 0, "/tmp/x", PID_A);
+		expect(a.stlPath).not.toBe(b.stlPath);
+		expect(a.calculixPath).not.toBe(b.calculixPath);
+	});
+
+	test("differs across structIndex for the same geomId", () => {
+		const a = feaMeshArtifactPaths("Geom_1", 0, 0, "/tmp/x", PID_A);
+		const b = feaMeshArtifactPaths("Geom_1", 1, 0, "/tmp/x", PID_A);
+		expect(a.stlPath).not.toBe(b.stlPath);
+		expect(a.calculixPath).not.toBe(b.calculixPath);
+	});
+
+	test("differs across repeated calls (concurrent meshes of one structure)", () => {
+		const a = feaMeshArtifactPaths("Geom_1", 0, 0, "/tmp/x", PID_A);
+		const b = feaMeshArtifactPaths("Geom_1", 0, 1, "/tmp/x", PID_A);
+		expect(a.stlPath).not.toBe(b.stlPath);
+		expect(a.calculixPath).not.toBe(b.calculixPath);
+	});
+
+	test("differs across process identities for the same geom/struct/seq", () => {
+		// Two AeroTUI processes sharing AEROTUI_HOME both start their mesh seq at
+		// 0 — without a process-unique path component one overwrites the other's
+		// mesh while reporting a path the other trusts.
+		const a = feaMeshArtifactPaths("Geom_1", 0, 0, "/tmp/x", PID_A);
+		const b = feaMeshArtifactPaths("Geom_1", 0, 0, "/tmp/x", PID_B);
+		expect(a.stlPath).not.toBe(b.stlPath);
+		expect(a.calculixPath).not.toBe(b.calculixPath);
+	});
+
+	test("pairs stay coupled (stl and calculix share one base)", () => {
+		const p = feaMeshArtifactPaths("Geom_1", 2, 5, "/tmp/x", PID_A);
+		expect(p.stlPath).toBe(`${p.calculixPath.replace(/\.inp$/, "")}.stl`);
+	});
+
+	test("lives under the given output dir", () => {
+		const p = feaMeshArtifactPaths("Geom_1", 0, 0, "/tmp/x", PID_A);
+		expect(p.stlPath.startsWith(join("/tmp/x", "mesh_"))).toBe(true);
+		expect(p.calculixPath.startsWith(join("/tmp/x", "mesh_"))).toBe(true);
+	});
+
+	test("sanitizes identifier characters unsafe in filenames", () => {
+		const p = feaMeshArtifactPaths("Geom/1 ..", 0, 0, "/tmp/x", PID_A);
+		// Identifier portion (before the extension) must be clean: no path
+		// separators, no whitespace, no dots (a ".." can't slip into the name).
+		const stlBase = p.stlPath.split("/").pop()!.replace(/\.stl$/, "");
+		expect(stlBase).not.toContain("/");
+		expect(stlBase).not.toContain(" ");
+		expect(stlBase).not.toContain(".");
+		expect(p.calculixPath.split("/").pop()!.replace(/\.inp$/, "")).not.toContain("/");
 	});
 });
 

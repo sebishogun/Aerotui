@@ -105,7 +105,11 @@ export class XfoilProcessPool {
 	getStats(): PoolStats {
 		return {
 			...this.stats,
-			activeWorkers: this.options.workers - this.availableWorkers.length,
+			// Count against the workers that actually EXIST: after shutdown
+			// workers[] is empty, so options.workers - availableWorkers.length
+			// reported phantom busy workers (and went negative when a zombie
+			// worker was repopulated into the free list).
+			activeWorkers: this.workers.length - this.availableWorkers.length,
 			queuedJobs: this.jobQueue.length,
 		};
 	}
@@ -124,6 +128,11 @@ export class XfoilProcessPool {
 	 * Release a worker back to the pool
 	 */
 	private releaseWorker(worker: XfoilWrapper): void {
+		// Only return the worker to the pool it was acquired from. After
+		// shutdown() (or a shutdown + re-init) workers[] is a DIFFERENT
+		// generation — pushing the old worker back would repopulate a dead
+		// pool (invalid stats) or inject a zombie into the new one.
+		if (!this.workers.includes(worker)) return;
 		this.availableWorkers.push(worker);
 		this.processQueue();
 	}

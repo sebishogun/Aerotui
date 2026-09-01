@@ -16,9 +16,18 @@ import {
 	startChatSession,
 } from "../../tui/chat-session-actions";
 import {
+	appendChatStreamingResponse,
+	beginChatRequest,
+	cancelActiveChatRequest,
+	completeChatRequest,
+	hasActiveChatRequest,
+	isChatRequestActive,
 	resetChatScrollback,
 	setChatHeadlessSessionKey,
 	setChatMessages,
+	setChatSessionId,
+	setChatStreaming,
+	setChatStreamingResponse,
 	state,
 } from "../../tui/stores/appStore";
 
@@ -34,6 +43,12 @@ afterAll(() => {
 beforeEach(() => {
 	db.deleteAllSessions();
 	db.setCurrentSessionId(null);
+	// Store hygiene: no leftover request controller or streaming state from a
+	// previous test (shared module state across test files).
+	cancelActiveChatRequest();
+	setChatSessionId(null);
+	setChatStreaming(false);
+	setChatStreamingResponse("");
 	resetChatScrollback();
 	setChatHeadlessSessionKey(null);
 });
@@ -152,5 +167,135 @@ describe("user chat interruption", () => {
 			db,
 		});
 		expect(result).toEqual({ interrupted: false, preserved: false });
+	});
+});
+
+describe("F4: loading a stored session settles the active request", () => {
+	// The stream consumer guards mirror ChatTab's callbacks exactly: a token /
+	// completion / error only mutates state while ITS controller is still the
+	// store's active request. Late callbacks from a replaced request must be
+	// dropped, never spliced into the new session.
+	const guarded = (controller: AbortController, sessionId: number) => {
+		const dropped = { tokens: 0, completions: 0 };
+		return {
+			dropped,
+			onToken: (token: string) => {
+				if (!isChatRequestActive(controller)) {
+					dropped.tokens++;
+					return;
+				}
+				appendChatStreamingResponse(token);
+			},
+			onComplete: (content: string) => {
+				if (!isChatRequestActive(controller) || state.chatSessionId !== sessionId) {
+					dropped.completions++;
+					return;
+				}
+				setChatMessages([
+					...state.chatMessages,
+					{ role: "assistant", content, timestamp: new Date() },
+				]);
+			},
+		};
+	};
+
+	test("load mid-token: aborts the old request, drops late tokens/completions, clears the spinner, allows an immediate new send", async () => {
+		// Session A is live and streaming a deterministic fake stream.
+		const current = startChatSession({}, db);
+		const controller = beginChatRequest();
+		setChatStreaming(true);
+
+		let abortObserved = false;
+		controller.signal.addEventListener("abort", () => {
+			abortObserved = true;
+		});
+		const callbacks = guarded(controller, current);
+
+		// The fake stream: token 1 immediately, then a gate. The gate resolves
+		// only AFTER the load, so the late token is deterministically "in
+		// flight" while the session is replaced — no wall-clock timing.
+		let releaseGate = () => {};
+		const gate = new Promise<void>((resolve) => {
+			releaseGate = resolve;
+		});
+		const stream = (async () => {
+			callbacks.onToken("first-");
+			await gate;
+			callbacks.onToken("late!");
+			callbacks.onComplete("late reply");
+		})();
+
+		// Token 1 lands before the load (the stream runs synchronously to its first await).
+		expect(state.chatStreamingResponse).toBe("first-");
+		expect(hasActiveChatRequest()).toBe(true);
+
+		// Load a stored session mid-token.
+		const target = db.createSession({ name: "Target" });
+		db.addMessages(target, [message("loaded-one"), message("loaded-two")]);
+		loadChatSession(target, db);
+
+		// Cancel/settle happened BEFORE the replacement: abort observed, no
+		// request active, spinner off, streaming response cleared.
+		expect(abortObserved).toBe(true);
+		expect(controller.signal.aborted).toBe(true);
+		expect(hasActiveChatRequest()).toBe(false);
+		expect(state.chatStreaming).toBe(false);
+		expect(state.chatStreamingResponse).toBe("");
+		expect(state.chatSessionId).toBe(target);
+		expect(db.getCurrentSessionId()).toBe(target);
+		expect(state.chatMessages.map((entry) => entry.content)).toEqual([
+			"loaded-one",
+			"loaded-two",
+		]);
+
+		// The delayed token + completion arrive after the load: dropped.
+		releaseGate();
+		await stream;
+		expect(callbacks.dropped.tokens).toBe(1);
+		expect(callbacks.dropped.completions).toBe(1);
+		expect(state.chatStreamingResponse).toBe("");
+		expect(state.chatMessages.map((entry) => entry.content)).toEqual([
+			"loaded-one",
+			"loaded-two",
+		]);
+
+		// Immediate new send: a fresh request starts cleanly and is active.
+		const fresh = beginChatRequest();
+		expect(fresh.signal.aborted).toBe(false);
+		expect(isChatRequestActive(fresh)).toBe(true);
+		expect(completeChatRequest(fresh)).toBe(true);
+	});
+
+	test("loading a nonexistent session leaves an active request untouched", () => {
+		startChatSession({}, db);
+		const controller = beginChatRequest();
+		expect(hasActiveChatRequest()).toBe(true);
+
+		expect(loadChatSession(999_999, db)).toBeNull();
+
+		expect(controller.signal.aborted).toBe(false);
+		expect(hasActiveChatRequest()).toBe(true);
+		expect(isChatRequestActive(controller)).toBe(true);
+		expect(state.chatSessionId).not.toBe(999_999);
+	});
+
+	test("reloading the current session aborts the request and replaces messages from storage", () => {
+		const current = startChatSession({}, db);
+		db.addMessage(current, "user", "persisted-only");
+		const controller = beginChatRequest();
+		setChatStreaming(true);
+		setChatStreamingResponse("partial");
+		// The in-memory stream shows a user message the DB never saw.
+		setChatMessages([message("in-memory only")]);
+
+		const loaded = loadChatSession(current, db);
+
+		expect(loaded?.id).toBe(current);
+		expect(controller.signal.aborted).toBe(true);
+		expect(hasActiveChatRequest()).toBe(false);
+		expect(state.chatStreaming).toBe(false);
+		expect(state.chatStreamingResponse).toBe("");
+		expect(state.chatSessionId).toBe(current);
+		expect(state.chatMessages.map((entry) => entry.content)).toEqual(["persisted-only"]);
 	});
 });

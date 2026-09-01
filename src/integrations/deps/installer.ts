@@ -4,9 +4,11 @@
  * Installs system packages with sudo prompts and TTY support.
  */
 
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { detectPlatform, getInstallCommand, type PlatformInfo } from "./package-manager";
-import { getDependencyReport } from "./checker";
+import { getDependencyReportAsync } from "./checker";
+import { invalidateOpenVSPProbe } from "./probe-cache";
+import { runCommandTree } from "../process-runner";
 
 // =============================================================================
 // Types
@@ -25,6 +27,10 @@ export interface InstallOptions {
 	skipPrompt?: boolean;
 	/** Timeout in ms (default: 5 minutes) */
 	timeout?: number;
+	/** Cancel the install; terminates the whole process tree. */
+	signal?: AbortSignal;
+	/** Override platform detection (test seam / headless callers). */
+	platform?: PlatformInfo;
 }
 
 export interface InstallResult {
@@ -49,10 +55,9 @@ export interface InstallResult {
  * 5. Report results
  */
 export async function installDependencies(deps: string[], options: InstallOptions = {}): Promise<InstallResult> {
-	const { onPrompt, onProgress, onError, onOutput, skipPrompt = false, timeout = 300000 } = options;
+	const { onPrompt, onProgress, onError, onOutput, skipPrompt = false, timeout = 300000, signal, platform } = options;
 
-	const platform = detectPlatform();
-	const pm = platform.packageManager;
+	const pm = (platform ?? detectPlatform()).packageManager;
 
 	if (pm.name === "none") {
 		const error = "No supported package manager found";
@@ -61,7 +66,7 @@ export async function installDependencies(deps: string[], options: InstallOption
 	}
 
 	// Build install command
-	const installCmd = getInstallCommand(platform, deps);
+	const installCmd = getInstallCommand(platform ?? detectPlatform(), deps);
 	if (!installCmd) {
 		const error = "Could not build install command for dependencies";
 		onError?.(error);
@@ -87,14 +92,19 @@ export async function installDependencies(deps: string[], options: InstallOption
 			timeout,
 			onOutput,
 			onProgress,
+			signal,
 		});
 
 		if (result.success) {
 			// A 0 exit does NOT mean every requested dep is present: getInstallCommand
 			// silently omits deps with no package mapping (e.g. docker/podman), so they
 			// were never in the command. Re-check and split honestly instead of claiming
-			// everything installed.
-			const stillMissing = new Set(getDependencyReport().missing.map((d) => d.name));
+			// everything installed. The re-check is async (never blocks the event loop
+			// in the TUI) and invalidates the OpenVSP probe so a just-installed API is
+			// seen as present.
+			invalidateOpenVSPProbe();
+			const fresh = await getDependencyReportAsync();
+			const stillMissing = new Set(fresh.missing.map((d) => d.name));
 			const installed = deps.filter((d) => !stillMissing.has(d));
 			const failed = deps.filter((d) => stillMissing.has(d));
 			onProgress?.(failed.length ? "Installation finished with some deps unhandled." : "Installation complete!");
@@ -134,7 +144,7 @@ export async function installOpenVSPBuildDeps(options: InstallOptions = {}): Pro
  * Install all missing dependencies
  */
 export async function installAllMissing(options: InstallOptions = {}): Promise<InstallResult> {
-	const report = getDependencyReport();
+	const report = await getDependencyReportAsync();
 	const missingNames = report.missing.map((d) => d.name);
 
 	if (missingNames.length === 0) {
@@ -158,8 +168,9 @@ interface TTYResult {
 /**
  * Execute a command with TTY for interactive input (sudo password).
  *
- * This spawns the process with stdio: 'inherit' which connects
- * directly to the terminal for password prompts.
+ * Runs through the shared process-tree runner (own process group, stdio
+ * inherited for password prompts) so a timeout or cancel kills the WHOLE
+ * `sh -c "…"` tree — including sudo's children — not just the direct child.
  */
 async function executeWithTTY(
 	command: string,
@@ -167,44 +178,27 @@ async function executeWithTTY(
 		timeout?: number;
 		onOutput?: (line: string) => void;
 		onProgress?: (message: string) => void;
+		signal?: AbortSignal;
 	} = {}
 ): Promise<TTYResult> {
-	const { timeout = 300000, onOutput, onProgress } = options;
+	const { timeout = 300000, onOutput, onProgress, signal } = options;
 
-	return new Promise((resolve) => {
-		// Parse command into parts
-		const parts = command.split(" ");
-		const cmd = parts[0];
-		const args = parts.slice(1);
+	onProgress?.(`Executing: ${command}`);
 
-		onProgress?.(`Executing: ${cmd} ${args.join(" ")}`);
-
-		// For sudo commands, we need TTY access
-		// Use inherit for stdio to allow password entry
-		const proc = spawn(cmd, args, {
-			stdio: "inherit", // Connect directly to terminal
-			shell: true,
-		});
-
-		const timeoutId = setTimeout(() => {
-			proc.kill("SIGTERM");
-			resolve({ success: false, output: "", error: "Command timed out" });
-		}, timeout);
-
-		proc.on("close", (code) => {
-			clearTimeout(timeoutId);
-			if (code === 0) {
-				resolve({ success: true, output: "" });
-			} else {
-				resolve({ success: false, output: "", error: `Command exited with code ${code}` });
-			}
-		});
-
-		proc.on("error", (err) => {
-			clearTimeout(timeoutId);
-			resolve({ success: false, output: "", error: err.message });
-		});
+	const result = await runCommandTree({
+		command,
+		timeout,
+		signal,
+		onOutput,
+		onProgress,
+		stdio: "inherit",
 	});
+
+	return {
+		success: result.success,
+		output: result.output,
+		error: result.error,
+	};
 }
 
 /**

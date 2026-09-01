@@ -229,7 +229,7 @@ export function createDefaultDesignSpace(): DesignSpace {
 			min: 0.2,
 			max: 0.6,
 			step: 0.02,
-			enabled: true,
+			enabled: false,
 		},
 		leRadius: {
 			name: "LE Radius",

@@ -19,113 +19,180 @@ Arguments in `[brackets]` are optional; `<angle>` are required.
 
 ---
 
-## Analysis
+## Navigation & library
 
-| Command | Aliases | Description |
-|---------|---------|-------------|
-| `:analyze [α]` | `:a` | Quick analysis at alpha (default 5°) |
-| `:polar` | `:p`, `:pol` | Generate a full polar sweep |
-| `:batch` | `:b` | Toggle batch selection mode |
-| `:batchrun` | `:br` | Run batch analysis on the selected airfoils |
-| `:bl [α]` | `:boundary` | Analyze the boundary layer |
-| `:crit [α]` | `:cpmin`, `:mcrit` | CPmin (suction peak) + critical Mach |
-| `:hmom [hinge] [α]` | `:hinge` | Flap hinge moment Ch (real viscous XFOIL FMOM) |
-
-## Engine selection
-
-| Command | Aliases | Description |
-|---------|---------|-------------|
-| `:xfoil` | `:xf`, `:x` | Set the engine to **XFOIL** (= `:set engine xfoil`) |
-| `:neuralfoil` | `:nf` | Set the engine to **NeuralFoil** (ML) |
-| `:analytical` | `:an` | Set the engine to the analytical estimate |
-| `:openfoam` | — | Set the engine to CFD/OpenFOAM (steady RANS; needs OpenFOAM) |
-| `:auto` | — | Set the engine to auto (resolves to `autoEngine`) |
-
-## Settings (`:set …`)
-
-| Command | Aliases | Description |
-|---------|---------|-------------|
-| `:set re <n>` | — | Reynolds number |
-| `:set alpha <min> <max> [step]` | — | Alpha range |
-| `:set cl <min> <max> [step]` | — | CL range (XFOIL CSEQ) |
-| `:set vacc <n>` | — | XFOIL VPAR Newton accel (default 0.01; lower = robust) |
-| `:set wake <n>` | `:set wakelength` | XFOIL VPAR wake length / chord (default 1.0) |
-| `:set sweep alpha\|cl\|re\|mach` | — | Sweep mode |
-| `:set rerange <min> <max> [pts]` | `:set resweep` | Reynolds-sweep range (log-spaced) |
-| `:set machrange <min> <max> [step]` | `:set machsweep` | Mach-sweep range (linear) |
-| `:set sweepalpha <deg>` | `:set swa` | Fixed α for Re/Mach sweeps |
-| `:set preset <name>` | `:set panels` | Panel preset (quick/default/high_fidelity) |
-| `:set autoengine <e>` | `:set auto` | What `auto` resolves to (neuralfoil/xfoil/analytical/openfoam) |
-| `:set timestamps on\|off` | — | Show HH:MM time on chat message meta rows + artifact labels (default off) |
-
-## XFOIL windows & export
-
-| Command | Aliases | Description |
-|---------|---------|-------------|
-| `:xfoil geom` | `:xf g` | Show the geometry window |
-| `:xfoil cp [α]` | `:xf cp` | Show the Cp distribution |
-| `:xfoil polar` | `:xf p` | Show the polar plots |
-| `:xfoil close` | `:xf c` | Close XFOIL windows |
-| `:xfoil dat` | `:xf export`, `:xf load` | Export the selected airfoil to `.dat` + show the XFOIL `LOAD` line |
-
-## Geometry modification
-
-| Command | Aliases | Description |
-|---------|---------|-------------|
-| `:tfac <f>` | — | Scale thickness by factor |
-| `:cfac <f>` | — | Scale camber by factor |
-| `:tset <n%>` | — | Set thickness percentage |
-| `:flap <deg> [hinge]` | `:deflect` | Deflect a flap |
-| `:smooth [strength] [iters]` | `:smoo` | Smooth the surface (GDES SMOO) → new library airfoil |
-
-## Comparison & vault
-
-| Command | Aliases | Description |
-|---------|---------|-------------|
-| `:compare add` | `:cmp +` | Add the current polar to the comparison |
-| `:compare clear` | `:cmp reset` | Clear the comparison |
-| `:vsave [notes]` | `:vs` | Save the polar to the vault |
-| `:vdelete <id>` | `:vd` | Delete a polar from the vault |
-
-## Export & figures
-
-| Command | Aliases | Description |
-|---------|---------|-------------|
-| `:export [fmt] [dir]` | `:w`, `:exp` | Export dialog, or direct: `:export xlsx`, `:export py ~/plots`, `:export all` (csv/json/xlsx/py/plr/dat/png/svg/all) |
-| `:figures` | `:fig`, `:plots` | Open the Figure Studio (also `Shift+F`) |
-| `:points` | `:dist` | Point-distribution editor (also `Shift+D`) |
-
-## OpenVSP / CFD
-
-| Command | Aliases | Description |
-|---------|---------|-------------|
-| `:vsp` | `:4`, `:openvsp` | Go to the VSP tab |
-| `:vspstatus` | `:vsps` | Check OpenVSP availability |
-| `:vspload <file>` | `:vspl` | Load a VSP model |
-| `:vspexport` | `:vspe` | Export the airfoil to a `.dat` file |
-| `:foam <path>` | `:foamopen`, `:foamload` | Load an OpenFOAM case into the CFD viewer |
-
-## Chat
-
-| Command | Aliases | Description |
-|---------|---------|-------------|
-| `:chat` | — | Go to the Chat tab |
-| `:chatsearch <q>` | — | Search the full chat history (compressed scrollback included); also `/` in the Chat tab |
-| `:savechat` | `:sc`, `:chatsave` | Save the current chat session |
-
-## App
-
-| Command | Aliases | Description |
-|---------|---------|-------------|
-| `:settings` | `:config` | Open the settings panel |
-| `:help` | `:h`, `:?` | Show the help overlay |
-| `:mcp-setup` | — | Explicitly register AeroTUI MCP with supported AI agents |
-| `:learn` | `:theory`, `:manual`, `:docs`, `:curriculum` | Open the Learn reader (also `Shift+L`) |
-| `:quit` | `:q` | Quit AeroTUI |
+| Command | Aliases | Usage | Description |
+|---------|---------|-------|-------------|
+| `:airfoils` | `:1`, `:af` | `:airfoils` | Switch to Tab 1 (Airfoils browser) |
+| `:analysis` | `:2` | `:analysis` | Switch to Tab 2 (Analysis & polar curves) |
+| `:design` | `:3`, `:de` | `:design` | Switch to Tab 3 (Design & geometry modification) |
+| `:vsp` | `:4`, `:openvsp` | `:vsp` | Switch to Tab 4 (OpenVSP 3D modeling) |
+| `:cfd` | `:5` | `:cfd` | Switch to Tab 5 (CFD OpenFOAM simulation) |
+| `:vault` | `:6`, `:va` | `:vault` | Switch to Tab 6 (Vault stored polars) |
+| `:chat` | `:7`, `:ai` | `:chat` | Switch to Tab 7 (AI chat assistant) |
+| `:git` | `:8` | `:git` | Switch to Tab 8 (Git version control & diffs) |
+| `:airfoil` | `:pick`, `:selaf` | `:airfoil <query>` | Select an airfoil by name fragment or ID |
+| `:afnext` | `:nextaf` | `:afnext` | Select the next airfoil in catalogue order |
+| `:afprev` | `:prevaf` | `:afprev` | Select the previous airfoil in catalogue order |
 
 ---
 
-## Notes on arguments
+## Analysis & solvers
+
+| Command | Aliases | Usage | Description |
+|---------|---------|-------|-------------|
+| `:analyze` | `:a` | `:analyze [α]` | Quick single-point analysis at angle of attack (default 5°) |
+| `:polar` | `:p`, `:pol` | `:polar` | Generate a full polar sweep across the configured range |
+| `:batch` | `:b`, `:multi` | `:batch` | Toggle batch selection mode in the airfoil browser |
+| `:batchrun` | `:br`, `:runbatch` | `:batchrun` | Run batch polar analysis on all selected airfoils |
+| `:auto` | — | `:auto` | Set analysis engine to **Auto** (resolves according to `:set autoengine`) |
+| `:neuralfoil` | `:nf` | `:neuralfoil` | Set analysis engine to **NeuralFoil** (ML surrogate) |
+| `:xfoil` | `:xf`, `:x` | `:xfoil` | Set analysis engine to **XFOIL** (bare) or open XFOIL graphics |
+| `:analytical` | `:an` | `:analytical` | Set analysis engine to **Analytical** (thin-airfoil theory) |
+| `:openfoam` | — | `:openfoam` | Set analysis engine to **CFD / OpenFOAM** (steady RANS) |
+| `:bl` | `:boundary` | `:bl [α]` | Run boundary-layer analysis at specified angle of attack (default 5°) |
+| `:crit` | `:cpmin`, `:mcrit` | `:crit [α]` | Compute suction peak ($C_{p,\min}$) and critical Mach ($M_{\text{crit}}$) |
+| `:hmom` | `:hinge` | `:hmom [hinge] [α]` | Compute flap hinge moment coefficient $C_h$ (viscous XFOIL FMOM) |
+| `:figures` | `:fig`, `:plots` | `:figures` | Open Figure Studio 2×2 polar board (also `Shift+F`) |
+| `:points` | `:dist`, `:distribution` | `:points` | Open alpha point-distribution editor (also `Shift+D`) |
+| `:foam` | `:foamopen`, `:foamload` | `:foam <path>` | Load an OpenFOAM case directory or `.foam` file into the CFD viewer |
+
+---
+
+## Analysis settings (`:set …`)
+
+Parameters are configured using `:set <param> <value>` (or `:s <param> <value>`):
+
+| Command / Parameter | Aliases | Usage | Description |
+|---------------------|---------|-------|-------------|
+| `:set` | `:s` | `:set <param> <value>` | Configure analysis parameters |
+| `:set re <n>` | `:set reynolds` | `:set re <n>` | Set Reynolds number (positive finite number) |
+| `:set mach <0-1>` | `:set m` | `:set mach <0-1>` | Set Mach number |
+| `:set ncrit <1-14>` | `:set n` | `:set ncrit <1-14>` | Set $N_{\text{crit}}$ amplification factor for transition |
+| `:set xtr <top> [bot]` | `:set trip` | `:set xtr <top> [bot]` | Forced transition location ($x/c \in [0, 1]$; or `free`, `off`, `none`) |
+| `:set vacc <n>` | — | `:set vacc <n>` | XFOIL VPAR Newton acceleration parameter (default 0.01; lower = robust) |
+| `:set wake <n>` | `:set wakelength` | `:set wake <n>` | XFOIL VPAR wake length in chords (default 1.0) |
+| `:set engine <e>` | `:set e` | `:set engine <e>` | Set engine (`auto`, `neuralfoil`, `xfoil`, `analytical`, `openfoam`) |
+| `:set autoengine <e>` | `:set auto` | `:set autoengine <e>` | What `auto` resolves to (`neuralfoil`, `xfoil`, `analytical`, `openfoam`) |
+| `:set viscous <on\|off>` | `:set visc`, `:set v` | `:set viscous <on\|off>` | Toggle viscous mode (`on`/`off`, `1`/`0`, `true`/`false`) |
+| `:set timestamps <on\|off>` | `:set time` | `:set timestamps <on\|off>` | Toggle HH:MM timestamps on chat meta rows and artifacts |
+| `:set thinking <on\|off>` | — | `:set thinking <on\|off>` | Toggle agent thinking and status lines visibility |
+| `:set vim <on\|off>` | — | `:set vim <on\|off>` | Toggle global Vim modal editing mode across chat and note editors |
+| `:set alpha <min> <max> [step]` | `:set a` | `:set alpha <min> <max> [step]` | Set angle of attack sweep range and step |
+| `:set cl <min> <max> [step]` | — | `:set cl <min> <max> [step]` | Set lift coefficient range and step (XFOIL CSEQ) |
+| `:set sweep <mode>` | `:set sw` | `:set sweep <mode>` | Select sweep mode (`alpha`, `cl`, `re`, `mach`) |
+| `:set rerange <min> <max> [pts]` | `:set resweep` | `:set rerange <min> <max> [pts]` | Set Reynolds sweep range (log-spaced) and point count |
+| `:set machrange <min> <max> [step]` | `:set machsweep` | `:set machrange <min> <max> [step]` | Set Mach sweep range (linear) and step |
+| `:set sweepalpha <deg>` | `:set swa` | `:set sweepalpha <deg>` | Fixed angle of attack for Re and Mach sweeps |
+| `:set preset <name>` | `:set panels` | `:set preset <name>` | Set panel density preset (`quick`, `default`, `high_fidelity`, `le_focus`, `te_focus`, `transition`, `separation`) |
+
+---
+
+## Display & paneling
+
+| Command | Aliases | Usage | Description |
+|---------|---------|-------|-------------|
+| `:display` | `:view`, `:mode` | `:display [mode]` | Set or cycle display rendering mode (`cycle`, `braille`, `line`, `halfblock`, `points`, `graphics`, `webgpu`, `block`) |
+| `:ppar` | `:panels`, `:paneling` | `:ppar` | Open XFOIL panel parameter controls ($N/P/T/R$) with live preview |
+| `:settings` | `:config`, `:options` | `:settings` | Open the settings overlay panel (also `Ctrl+s`) |
+
+---
+
+## Geometry & design
+
+| Command | Aliases | Usage | Description |
+|---------|---------|-------|-------------|
+| `:tfac` | `:thickness-scale` | `:tfac <factor>` | Scale airfoil thickness by multiplier (XFOIL TFAC $t/c$, 0.1–3.0) |
+| `:cfac` | `:camber-scale` | `:cfac <factor>` | Scale airfoil camber by multiplier (XFOIL TFAC camber, 0.0–3.0) |
+| `:tset` | `:thickness-set` | `:tset <percent>` | Set maximum thickness percentage (XFOIL TSET, 1–30%) |
+| `:flap` | `:deflect` | `:flap <deg> [hinge]` | Deflect trailing edge flap by angle (-30° to +30°) at hinge $x/c$ (0.5–0.99, default 0.75) |
+| `:refine` | `:repanel` | `:refine [points] [name]` | Refine airfoil geometry to finer point density (default 200 pts) and save to library |
+| `:smooth` | `:smoo` | `:smooth [strength] [iters] [name]` | Smooth surface coordinates (GDES SMOO de-noise) and save to library |
+| `:edit` | `:coords` | `:edit` | Open point coordinate table editor to inspect and edit coordinates |
+
+---
+
+## Comparison & vault
+
+| Command | Aliases | Usage | Description |
+|---------|---------|-------|-------------|
+| `:compare` | `:cmp`, `:comp` | `:compare [action]` | Manage polar comparison (`:compare add`, `:compare clear`, `:compare view`) |
+| `:add` | `:+` | `:add` | Add current polar to comparison |
+| `:clear` | `:clr` | `:clear` | Clear all comparison polars |
+| `:vsave` | `:vs` | `:vsave [notes]` | Save current polar and metadata to persistent vault |
+| `:vdelete` | `:vd`, `:vdel` | `:vdelete <id>` | Delete saved polar from vault by ID |
+
+---
+
+## OpenVSP integration
+
+| Command | Aliases | Usage | Description |
+|---------|---------|-------|-------------|
+| `:vspstatus` | `:vsps` | `:vspstatus` | Check OpenVSP executable and API availability |
+| `:vspload` | `:vspl` | `:vspload <file>` | Load OpenVSP model file (`.vsp3`) into active session |
+| `:vspexport` | `:vspe` | `:vspexport` | Export selected airfoil to `.dat` file in export directory |
+
+---
+
+## Export & persistence
+
+| Command | Aliases | Usage | Description |
+|---------|---------|-------|-------------|
+| `:export` | `:exp` | `:export [fmt] [dir]` | Open export dialog or export directly (`csv`, `json`, `xlsx`, `py`, `plr`, `dat`, `png`, `svg`, `all`) |
+| `:write` | `:w`, `:save` | `:write` | Export current data / open export dialog |
+
+---
+
+## Chat & history
+
+| Command | Aliases | Usage | Description |
+|---------|---------|-------|-------------|
+| `:savechat` | `:sc`, `:chatsave` | `:savechat [name]` | Rename and save the current chat session |
+| `:loadchat` | `:lc`, `:chatload` | `:loadchat <id>` | Load a stored chat session by ID |
+| `:deletechat` | `:dc`, `:chatdel` | `:deletechat <id>` | Delete a stored chat session by ID |
+| `:clearchats` | `:cc`, `:chatclear` | `:clearchats` | Delete all stored chat sessions |
+| `:listchats` | `:lsc`, `:chats` | `:listchats` | List stored chat sessions in the database |
+| `:chatsearch` | `:cs`, `:findchat` | `:chatsearch <query>` | Search across full chat history; also `/` in the Chat tab |
+
+---
+
+## Application & learning
+
+| Command | Aliases | Usage | Description |
+|---------|---------|-------|-------------|
+| `:help` | `:h`, `:?` | `:help` | Open keybindings and help overlay (also `?`) |
+| `:guide` | `:overview`, `:about`, `:info` | `:guide` | Toggle panel guide overlay for the active tab (also `i`) |
+| `:learn` | `:theory`, `:manual`, `:docs`, `:curriculum` | `:learn [module-id]` | Open aerospace theory and manual reader (also `Shift+L`) |
+| `:learnmodules` | `:lmodules` | `:learnmodules` | List available Learn curriculum module IDs |
+| `:mcp-setup` | — | `:mcp-setup` | Register AeroTUI MCP server configuration with supported AI coding agents |
+| `:quit` | `:q`, `:exit` | `:quit` | Quit AeroTUI |
+
+---
+
+## XFOIL graphics subcommands
+
+When using `:xfoil <subcommand> [args]`, the following subcommands are supported:
+
+| Subcommand | Aliases | Description |
+|------------|---------|-------------|
+| `:xfoil geom` | `:xf g` | Open XFOIL geometry display window |
+| `:xfoil cp [α]` | `:xf cp` | Open or switch to $C_p$ vs $x$ pressure distribution plot |
+| `:xfoil polar` | `:xf p` | Open or switch to multi-panel polar plot ($C_l$-$\alpha$, $C_l$-$C_d$, etc.) |
+| `:xfoil bl [α]` | — | Switch active session to boundary layer velocity profiles |
+| `:xfoil h [α]` | — | Switch active session to boundary layer shape parameter $H(x)$ |
+| `:xfoil ue [α]` | — | Switch active session to boundary layer edge velocity $U_e(x)$ |
+| `:xfoil cf [α]` | — | Switch active session to skin friction coefficient $C_f(x)$ |
+| `:xfoil cd [α]` | — | Switch active session to dissipation coefficient $C_D'(x)$ |
+| `:xfoil n [α]` | — | Switch active session to amplification ratio $N(x)$ |
+| `:xfoil dt [α]` | — | Switch active session to top surface boundary layer displacement thickness $\delta^*(x)$ |
+| `:xfoil db [α]` | — | Switch active session to bottom surface boundary layer displacement thickness $\delta^*(x)$ |
+| `:xfoil cpv [α]` | — | Switch active session to pressure vector display view |
+| `:xfoil dat` | `:xf export`, `:xf load` | Export selected airfoil to `.dat` file and print XFOIL `LOAD` command |
+| `:xfoil close` | `:xf c` | Close all active XFOIL graphical windows |
+
+---
+
+## Notes on arguments and types
 
 - **Alpha ranges** are set with `:set alpha <min> <max> [step]`, not an inline
   `min:max:step` string. A subsequent `:polar` uses that range.
@@ -139,6 +206,13 @@ Arguments in `[brackets]` are optional; `<angle>` are required.
 - Geometry commands publish their returned coordinates as the selected airfoil;
   `:vspload` publishes the loaded model to the shared VSP session. Both actions
   clear results that belong to the previous geometry.
+- **Model selection**: Chat model selection is handled via the `m` key on the
+  selected CLI tool in the Chat tab (AI Tools section) to open the interactive
+  model palette.
+- **Engine & solver selection**: Select the active analysis engine using direct
+  commands (`:auto`, `:neuralfoil`, `:xfoil`, `:analytical`, `:openfoam`) or
+  settings parameters (`:set engine <e>` and `:set autoengine <e>`), supporting
+  `auto`, `neuralfoil`, `xfoil`, `analytical`, and `openfoam`.
 
 For scripting the same operations headlessly, use the `aerotui` CLI — e.g.
 `aerotui polar "NACA 2412" -r 1e6 --alpha-start -5 --alpha-end 15 -e xfoil`.

@@ -7,31 +7,20 @@
 
 import type { AICliStatus, AICliTool } from "./types";
 import { AGENT_ORDER, AGENTS, DEFAULT_AGENT, getAgent } from "./agents";
+import { resolveCommandPathAsync } from "../../core/paths";
 
 // =============================================================================
 // Detection Functions
 // =============================================================================
 
 /**
- * Check if a command exists and get its path
+ * Check if a command exists and get its path — cross-platform through the
+ * shared ASYNC helper (`where` on Windows, `which` elsewhere, runtime PATH,
+ * bounded spawn). Provider detection runs on the TUI path: a sync `which`
+ * would block the event loop.
  */
 async function whichCommand(command: string): Promise<string | null> {
-	try {
-		const proc = Bun.spawn(["which", command], {
-			stdout: "pipe",
-			stderr: "pipe",
-			env: { ...process.env },
-		});
-		const exitCode = await proc.exited;
-		if (exitCode === 0) {
-			const output = await new Response(proc.stdout).text();
-			return output.trim() || null;
-		}
-		return null;
-	} catch {
-		/* command lookup failed (not in PATH, spawn error) — treat as not found */
-		return null;
-	}
+	return resolveCommandPathAsync(command);
 }
 
 /**

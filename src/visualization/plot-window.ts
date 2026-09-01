@@ -13,7 +13,7 @@ import {
 } from "../core/paths";
 import { encodePng } from "./png-encoder";
 
-interface RenderedBuffer {
+export interface RenderedBuffer {
 	data: Uint8Array | Uint8ClampedArray;
 	width: number;
 	height: number;

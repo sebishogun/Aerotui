@@ -6,6 +6,8 @@ _intro · 9 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="what"></a>
+
 ## What XFOIL is, and when to reach for it
 
 _Mark Drela's MIT code: inviscid panels coupled to a boundary layer, ~ms per point._
@@ -26,6 +28,8 @@ XFOIL's method and origins.
 
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
 - Drela, M. & Darmofal, D., *16.100 Aerodynamics (lecture notes)*, MIT OpenCourseWare (CC BY-NC-SA 4.0), 2005 — <https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/>
+
+<a id="core"></a>
 
 ## 90% with 10% of the commands — a full viscous polar
 
@@ -75,6 +79,8 @@ XFOIL OPER command set.
 
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
 
+<a id="from-aerotui"></a>
+
 ## Drive XFOIL from AeroTUI (no menus needed)
 
 _The CLI + commands wrap the same binary — same results, zero menu-wrangling._
@@ -96,6 +102,8 @@ Inside the TUI, the same lives on keys and `:` commands: `x` selects the XFOIL e
 AeroTUI wraps the xfoil binary.
 
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
+
+<a id="load-your-airfoil"></a>
 
 ## Use your OWN XFOIL with the selected airfoil
 
@@ -134,6 +142,8 @@ XFOIL coordinate I/O and documentation.
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
 - Drela, M. & Darmofal, D., *16.100 Aerodynamics (lecture notes)*, MIT OpenCourseWare (CC BY-NC-SA 4.0), 2005 — <https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/>
 
+<a id="see-it"></a>
+
 ## See it in action — pictures, sessions & video
 
 _Screenshots of XFOIL's geometry/Cp/polar plots and worked sessions, online._
@@ -154,6 +164,8 @@ XFOIL's own plots are X11 windows — geometry, the Cp distribution (solid = vis
 External XFOIL galleries and sessions (linked, not redistributed).
 
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
+
+<a id="professional-habits"></a>
 
 ## Professional habits: verify, validate, record
 

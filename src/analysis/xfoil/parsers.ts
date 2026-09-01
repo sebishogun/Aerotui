@@ -44,6 +44,64 @@ export function parseInviscidOutput(
 	};
 }
 
+/** Last occurrence of a global regex in output (the converged iteration). */
+const lastMatch = (output: string, re: RegExp): RegExpMatchArray | undefined => {
+	const all = [...output.matchAll(re)];
+	return all.length ? all[all.length - 1] : undefined;
+};
+
+/**
+ * Parse the current-format transition pair (XFOIL 6.99 prints it per Newton
+ * iteration):
+ *   Side 1  free  transition at x/c =  0.3155   46
+ *   Side 2 forced transition at x/c =  1.0000   73
+ * Side 1 = upper/Top, Side 2 = lower/Bot. Returns the LAST pair (the
+ * converged iteration); a side that is absent yields NaN. Shared by the
+ * batch parser and the persistent session so both read the same format.
+ */
+export function parseSideTransition(output: string): {
+	Top_Xtr: number;
+	Bot_Xtr: number;
+} {
+	const side1 = lastMatch(
+		output,
+		/Side\s+1\s+(?:free|forced)\s+transition at x\/c\s*=\s*([\d.]+)/gi,
+	);
+	const side2 = lastMatch(
+		output,
+		/Side\s+2\s+(?:free|forced)\s+transition at x\/c\s*=\s*([\d.]+)/gi,
+	);
+	return {
+		Top_Xtr: side1 ? Number.parseFloat(side1[1]) : Number.NaN,
+		Bot_Xtr: side2 ? Number.parseFloat(side2[1]) : Number.NaN,
+	};
+}
+
+/**
+ * Parse the legacy (pre-6.99) transition line, printed once per Newton
+ * iteration:
+ *   Xtr =  0.3155 (Top)    Xtr =  1.0000 (Bot)
+ * Returns the LAST occurrence of each side (the converged iteration); a side
+ * that is absent yields NaN. Shared by the batch parser and the persistent
+ * session so both read the same format.
+ */
+export function parseLegacyTransition(output: string): {
+	Top_Xtr: number;
+	Bot_Xtr: number;
+} {
+	const top = lastMatch(output, /Xtr\s*=\s*([\d.]+)\s*\(Top\)/gi);
+	const bot = lastMatch(output, /Xtr\s*=\s*([\d.]+)\s*\(Bot\)/gi);
+	return {
+		Top_Xtr: top ? Number.parseFloat(top[1]) : Number.NaN,
+		Bot_Xtr: bot ? Number.parseFloat(bot[1]) : Number.NaN,
+	};
+}
+
+/** True when XFOIL explicitly reports viscous-solver non-convergence. */
+export function hasExplicitViscousFailure(output: string): boolean {
+	return output.includes("VISCAL:  Convergence failed");
+}
+
 /**
  * Parse single-point analysis output
  */
@@ -55,33 +113,44 @@ export function parseAnalysisOutput(
 	// block holds the converged coefficients. Taking the first match here used
 	// to report first-iteration values (caught by the golden-fixture test:
 	// CL 0.8446 instead of the converged 0.8094) — always take the last.
-	const last = (re: RegExp): RegExpMatchArray | undefined => {
-		const all = [...output.matchAll(re)];
-		return all.length ? all[all.length - 1] : undefined;
-	};
-	const alphaMatch = last(/alpha\s*=\s*([-\d.]+)/gi);
-	const clMatch = last(/CL\s*=\s*([-\d.]+)/gi);
-	const cdMatch = last(/CD\s*=\s*([-\d.]+)/gi);
-	const cdpMatch = last(/CDp\s*=\s*([-\d.]+)/gi);
-	const cmMatch = last(/CM\s*=\s*([-\d.]+)/gi);
-	const xtrMatches = output.match(/Xtr\s*=\s*([\d.]+)/gi);
+	const alphaMatch = lastMatch(output, /alpha\s*=\s*([-\d.]+)/gi);
+	const clMatch = lastMatch(output, /CL\s*=\s*([-\d.]+)/gi);
+	const cdMatch = lastMatch(output, /CD\s*=\s*([-\d.]+)/gi);
+	const cdpMatch = lastMatch(output, /CDp\s*=\s*([-\d.]+)/gi);
+	const cmMatch = lastMatch(output, /CM\s*=\s*([-\d.]+)/gi);
 
-	const converged = !output.includes("VISCAL:  Convergence failed");
+	// Transition points: current XFOIL 6.99 format ("Side 1/Side 2 …
+	// transition at x/c = …") wins; the legacy pre-6.99 line
+	// ("Xtr =  0.3155 (Top)    Xtr =  1.0000 (Bot)") is the fallback. Both
+	// extractors are shared with the persistent session, so the two parsers
+	// cannot drift. Take the LAST iteration's pair to match the last result
+	// block above.
+	const { Top_Xtr: sideTop, Bot_Xtr: sideBot } = parseSideTransition(output);
+	const { Top_Xtr: legacyTop, Bot_Xtr: legacyBot } =
+		parseLegacyTransition(output);
+
+	const cl = clMatch ? Number.parseFloat(clMatch[1]) : Number.NaN;
+	const cd = cdMatch ? Number.parseFloat(cdMatch[1]) : Number.NaN;
+
+	// Converged = a COMPLETE finite viscous result and no explicit failure.
+	// Merely lacking the failure text is not enough: garbage/error/inviscid
+	// output (no CD — drag only exists in viscous mode) used to pass as
+	// converged, which silenced the retry/NeuralFoil fallback on broken runs.
+	const converged =
+		!hasExplicitViscousFailure(output) &&
+		Number.isFinite(cl) &&
+		Number.isFinite(cd);
 
 	return {
 		alpha: alphaMatch
 			? Number.parseFloat(alphaMatch[1])
 			: (conditions.alpha ?? Number.NaN),
-		CL: clMatch ? Number.parseFloat(clMatch[1]) : Number.NaN,
-		CD: cdMatch ? Number.parseFloat(cdMatch[1]) : Number.NaN,
+		CL: cl,
+		CD: cd,
 		CDp: cdpMatch ? Number.parseFloat(cdpMatch[1]) : Number.NaN,
 		CM: cmMatch ? Number.parseFloat(cmMatch[1]) : Number.NaN,
-		Top_Xtr: xtrMatches?.[0]
-			? Number.parseFloat(xtrMatches[0].split("=")[1])
-			: Number.NaN,
-		Bot_Xtr: xtrMatches?.[1]
-			? Number.parseFloat(xtrMatches[1].split("=")[1])
-			: Number.NaN,
+		Top_Xtr: Number.isFinite(sideTop) ? sideTop : legacyTop,
+		Bot_Xtr: Number.isFinite(sideBot) ? sideBot : legacyBot,
 		converged,
 	};
 }

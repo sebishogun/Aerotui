@@ -56,6 +56,24 @@ When discussing numerical values, be precise and reference the actual data provi
 // Context Formatting
 // =============================================================================
 
+function liftToDrag(CL: number, CD: number): number | null {
+	if (!Number.isFinite(CL) || !Number.isFinite(CD) || CD <= 1e-9) return null;
+	const ratio = CL / CD;
+	return Number.isFinite(ratio) ? ratio : null;
+}
+
+function fixedOrNA(value: number, digits: number): string {
+	return Number.isFinite(value) ? value.toFixed(digits) : "N/A";
+}
+
+function exponentialOrNA(value: number, digits: number): string {
+	return Number.isFinite(value) ? value.toExponential(digits) : "N/A";
+}
+
+function numberOrNA(value: number): string {
+	return Number.isFinite(value) ? String(value) : "N/A";
+}
+
 export function formatContext(context: ChatContext): string {
 	const parts: string[] = [];
 
@@ -63,10 +81,10 @@ export function formatContext(context: ChatContext): string {
 		const a = context.selectedAirfoil;
 		parts.push(`## Current Airfoil: ${a.name}`);
 		if (a.metadata) {
-			if (a.metadata.maxThickness) {
+			if (a.metadata.maxThickness && Number.isFinite(a.metadata.maxThickness)) {
 				parts.push(`- Max thickness: ${(a.metadata.maxThickness * 100).toFixed(1)}%`);
 			}
-			if (a.metadata.maxCamber) {
+			if (a.metadata.maxCamber && Number.isFinite(a.metadata.maxCamber)) {
 				parts.push(`- Max camber: ${(a.metadata.maxCamber * 100).toFixed(1)}%`);
 			}
 		}
@@ -74,30 +92,38 @@ export function formatContext(context: ChatContext): string {
 
 	if (context.currentResult) {
 		const r = context.currentResult;
+		const ld = liftToDrag(r.CL, r.CD);
 		parts.push(`\n## Latest Analysis Result`);
-		parts.push(`- Alpha: ${r.alpha}°`);
-		parts.push(`- CL: ${r.CL.toFixed(4)}`);
-		parts.push(`- CD: ${r.CD.toFixed(5)}`);
-		parts.push(`- L/D: ${(r.CL / r.CD).toFixed(1)}`);
-		parts.push(`- CM: ${r.CM.toFixed(4)}`);
+		parts.push(`- Alpha: ${Number.isFinite(r.alpha) ? r.alpha : "N/A"}°`);
+		parts.push(`- CL: ${fixedOrNA(r.CL, 4)}`);
+		parts.push(`- CD: ${fixedOrNA(r.CD, 5)}`);
+		parts.push(`- L/D: ${ld === null ? "N/A" : ld.toFixed(1)}`);
+		parts.push(`- CM: ${fixedOrNA(r.CM, 4)}`);
 	}
 
 	if (context.currentPolar && context.currentPolar.points.length > 0) {
 		const p = context.currentPolar;
-		const maxLD = Math.max(...p.points.map((pt) => pt.CL / pt.CD));
-		const maxCL = Math.max(...p.points.map((pt) => pt.CL));
+		let maxLD: number | null = null;
+		let maxCL: number | null = null;
+		for (const point of p.points) {
+			const ld = liftToDrag(point.CL, point.CD);
+			if (ld !== null && (maxLD === null || ld > maxLD)) maxLD = ld;
+			if (Number.isFinite(point.CL) && (maxCL === null || point.CL > maxCL)) {
+				maxCL = point.CL;
+			}
+		}
 		parts.push(`\n## Current Polar`);
-		parts.push(`- Re: ${p.Re.toExponential(2)}`);
+		parts.push(`- Re: ${exponentialOrNA(p.Re, 2)}`);
 		parts.push(`- Points: ${p.points.length}`);
-		parts.push(`- Max L/D: ${maxLD.toFixed(1)}`);
-		parts.push(`- Max CL: ${maxCL.toFixed(3)}`);
+		parts.push(`- Max L/D: ${maxLD === null ? "N/A" : maxLD.toFixed(1)}`);
+		parts.push(`- Max CL: ${maxCL === null ? "N/A" : maxCL.toFixed(3)}`);
 	}
 
 	if (context.analysisSettings) {
 		const s = context.analysisSettings;
 		parts.push(`\n## Analysis Settings`);
-		parts.push(`- Re: ${s.Re.toExponential(2)}`);
-		parts.push(`- Mach: ${s.Mach}`);
+		parts.push(`- Re: ${exponentialOrNA(s.Re, 2)}`);
+		parts.push(`- Mach: ${numberOrNA(s.Mach)}`);
 		parts.push(`- Engine: ${s.engine}`);
 	}
 

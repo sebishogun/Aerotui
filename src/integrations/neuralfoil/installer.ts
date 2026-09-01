@@ -10,6 +10,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { getDataDir } from "../../core/paths";
+import { spawnBoundedText } from "../../core/streams";
 import { findCompatiblePython } from "../openvsp/installer";
 
 const isWin = process.platform === "win32";
@@ -51,6 +52,7 @@ export function isNeuralFoilInstalled(): boolean {
 /**
  * Actually run `import neuralfoil` in the venv to confirm it's functional.
  * Spawns a subprocess (≈0.5s warm) — for `status`/`doctor`, NOT the hot path.
+ * Synchronous (spawnSync) — CLI-only callers (`aerotui neuralfoil status`).
  */
 export function verifyNeuralFoilImport(): boolean {
 	const py = neuralFoilPython();
@@ -60,6 +62,28 @@ export function verifyNeuralFoilImport(): boolean {
 		timeout: 20000,
 	});
 	return check.status === 0;
+}
+
+/**
+ * Async twin of {@link verifyNeuralFoilImport}: bounded (the deadline kills AND
+ * reaps the child) and never blocks the event loop — for MCP / server paths
+ * where a 1-20s sync spawnSync would stall every concurrent request. Never
+ * rejects; returns false on any failure, timeout or missing venv.
+ */
+export async function verifyNeuralFoilImportAsync(timeoutMs = 20000): Promise<boolean> {
+	return verifyNeuralFoilImportAt(neuralFoilPython(), timeoutMs);
+}
+
+/**
+ * Bounded async import check against an EXPLICIT interpreter path. The venv
+ * lookup above is module-captured at import time; this path-based variant
+ * keeps the check hermetic (tests can point it at a fake python without
+ * touching module state).
+ */
+export async function verifyNeuralFoilImportAt(py: string | null, timeoutMs = 20000): Promise<boolean> {
+	if (!py) return false;
+	const res = await spawnBoundedText(py, ["-c", "import neuralfoil"], { timeoutMs });
+	return res?.status === 0;
 }
 
 export interface NeuralFoilInstallResult {

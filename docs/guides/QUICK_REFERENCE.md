@@ -5,7 +5,7 @@
 ### Launch
 ```bash
 aerotui              # Start terminal UI
-aerotui --mcp        # Start with MCP server
+aerotui --mcp        # Start the headless MCP server (no TUI)
 ```
 
 ### Global Keys
@@ -17,15 +17,28 @@ aerotui --mcp        # Start with MCP server
 | `Ctrl+p` | Command palette |
 | `q` | Quit |
 
-### Analysis Keys
+### Analysis & Display Keys
 | Key | Action |
 |-----|--------|
 | `a` | Quick analyze at current alpha |
 | `p` | Generate full polar |
 | `n` | Use NeuralFoil engine |
 | `x` | Use XFOIL engine |
+| `v` | Cycle display mode (braille / line / halfblock / graphics / points) |
+| `y` / `k` | ASCII text / Kitty antialiased graphics preview |
+| `g` | Fullscreen graphics preview (Kitty / Sixel) |
 | `Shift+C` | Show Cp distribution |
 | `Shift+B` | Show boundary layer data |
+| `Shift+F` | Figure Studio (2×2 polar figure board) |
+| `. / ,` | Cycle center preview (airfoil ⇄ polar/BL/Cp plots) |
+
+### Design Keys
+| Key | Action |
+|-----|--------|
+| `Shift+V` | Design History overlay (carousel / tree / detail) |
+| `Shift+C` | Design Compare overlay |
+| `i` | Inverse design mode (`m` toggles MDES/QDES) |
+| `a` | Quick analyze in place |
 
 ### Navigation (vim-style)
 | Key | Action |
@@ -79,6 +92,8 @@ aerotui flap "NACA 0012" 10 0.75 -o flapped.dat
 ```bash
 --json           # JSON output
 -o file.json     # Write to file
+-o out.plr       # polar exports: .plr (XFOIL) / .xlsx (Excel) / .py (matplotlib)
+                 # extension match is case-insensitive; other extensions rejected
 -e xfoil         # Force XFOIL engine
 -e neuralfoil    # Force NeuralFoil engine
 ```
@@ -115,11 +130,12 @@ opencode run -m opencode/grok-code "Create OpenVSP wing, span=10m, save and open
 ### Tool Categories
 | Category | Tools | Description |
 |----------|-------|-------------|
-| `analysis` | 7 | Airfoil aerodynamics |
-| `geometry` | 5 | Airfoil generation |
-| `vsp` | 12 | OpenVSP 3D modeling |
-| `batch` | 2 | Batch analysis |
+| `analysis` | 11 | Airfoil aerodynamics & CFD |
+| `geometry` | 6 | Airfoil generation |
+| `advanced` | 11 | Optimization, design history & environment |
+| `batch` | 3 | Batch & sweep analysis |
 | `vault` | 5 | Polar storage |
+| `vsp` | 23 | OpenVSP 3D modeling |
 
 ---
 
@@ -130,12 +146,17 @@ Type `:` in TUI to enter command mode:
 ```vim
 :analyze 5          # Analyze at alpha=5
 :polar              # Generate polar
+:batch              # Toggle batch selection mode
+:batchrun           # Run batch polar analysis on selected airfoils
 :set re 2e6         # Set Reynolds to 2 million
 :set alpha -5 15 1  # Set alpha range
+:display graphics   # Set display mode (braille/line/graphics/points)
 :xfoil geom         # Show XFOIL geometry window
 :xfoil cp           # Show Cp distribution
 :vsave "test run"   # Save polar to vault
+:export all         # Export polar and plot figures
 :vsp                # Go to VSP tab
+:guide              # Show panel guide for current tab
 :q                  # Quit
 ```
 
@@ -148,9 +169,11 @@ Type `:` in TUI to enter command mode:
 # Check OpenVSP status
 aerotui vsp status
 
-# Load and analyze
+# Load a model
 aerotui vsp load ~/model.vsp3
-aerotui vsp extract-airfoil --wing "Main Wing" --station 0.5
+
+# Extract a wing section airfoil → .dat (the VSP→CFD bridge)
+aerotui vsp extract [model.vsp3] --station 0.5
 ```
 
 ### From AI Agent
@@ -187,6 +210,6 @@ export LD_LIBRARY_PATH=~/.local/lib:$LD_LIBRARY_PATH
 
 | Path | Description |
 |------|-------------|
-| `~/.aerotui/vault/` | Stored polars |
-| `~/.config/opencode/config.json` | OpenCode MCP config |
-| `/tmp/aerotui-vsp-session.vsp3` | Temp VSP session |
+| `~/.aerotui/workspace/` | Stored polars (`AEROTUI_VAULT` override) |
+| `~/.config/opencode/opencode.json` | OpenCode MCP config |
+| `~/.aerotui/aerotui-vsp-session.vsp3` | Shared VSP session model |

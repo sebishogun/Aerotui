@@ -1,9 +1,8 @@
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { stat, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { colorizeDiff, getGitDiff, type DiffLine } from "../core/git-diff";
+import { colorizeDiff, getGitDiff, runGit, type DiffLine, type GitDiffOptions } from "../core/git-diff";
 import { getDataDir } from "../core/paths";
-import { deflateSync, inflateSync } from "node:zlib";
+import { deflate, deflateSync, inflateSync } from "node:zlib";
 import { computeBounds } from "../visualization/gpu-renderer";
 import { orientSpanHorizontal, trianglesToPositions } from "../visualization/fea-preview";
 import { rasterizeScene } from "../visualization/mesh-raster";
@@ -37,6 +36,20 @@ export type ChatArtifact = ChatArtifactModelState | ChatArtifactDiff;
 /** zlib-compress a string to base64 (memory scrollback + .vsp3 copies). */
 export function compressText(text: string): string {
 	return deflateSync(Buffer.from(text, "utf8"), { level: 6 }).toString("base64");
+}
+/**
+ * zlib-compress a string to base64 OFF the main thread (the async zlib API runs
+ * on the threadpool) — the per-turn .vsp3 capture path, where a multi-MB
+ * session model must not freeze the UI while it compresses. Same payload
+ * format as compressText; decompressText restores both.
+ */
+export function compressTextAsync(text: string): Promise<string> {
+	return new Promise((resolve, reject) => {
+		deflate(Buffer.from(text, "utf8"), { level: 6 }, (err, buf) => {
+			if (err) reject(err);
+			else resolve(buf.toString("base64"));
+		});
+	});
 }
 /** Inflate a compressText() payload. */
 export function decompressText(payload: string): string {
@@ -122,44 +135,82 @@ export interface WorkspaceSnapshot {
 	vsp3?: string;
 }
 
-/** Pre-turn snapshot of the workspace state (git changes + VSP session model fingerprint + .vsp3 copy). */
-export function snapshotWorkspace(
-	workspacePath = process.cwd(),
-	sessionPath = join(getDataDir(), "aerotui-vsp-session.vsp3"),
-): WorkspaceSnapshot {
-	let changedFiles: string[] = [];
-	try {
-		const r = spawnSync("git", ["status", "--porcelain", "-z"], { cwd: workspacePath, encoding: "utf8" });
-		if (r.status === 0) {
-			// -z: NUL-separated records; rename emits TWO records (new path first, bare
-			// source second — the bare one has no space after the 2 status chars and is
-			// skipped by the regex). No quoting, no trailing-slash collapse.
-			const records = r.stdout.split("\0").filter(Boolean);
-			changedFiles = records
-				.filter((rec) => /^.{2} /.test(rec))
-				.map((rec) => rec.slice(3));
-		}
-	} catch {
-		/* not a git repo — treat as no changes */
-	}
-	let vspFingerprint: string | null = null;
-	try {
-		if (existsSync(sessionPath)) {
-			const st = statSync(sessionPath);
-			vspFingerprint = `${st.mtimeMs}:${st.size}`;
-		}
-	} catch {
-		/* no session model yet */
-	}
-	return { gitChanged: changedFiles.length > 0, changedFiles, vspFingerprint, capturedAt: Date.now(), vsp3: loadSessionVsp3(sessionPath) };
+export interface SnapshotOptions {
+	/** Kill a hung `git status` after this many ms (default 5000) — the repo is then treated as unchanged. */
+	gitTimeoutMs?: number;
+	/** The git binary to spawn (default "git") — injectable for tests. */
+	gitCommand?: string;
 }
 
-/** Zlib-compress the session .vsp3 file (base64) or undefined when it can't be read. */
-function loadSessionVsp3(sessionPath: string): string | undefined {
+/**
+ * Pre-turn snapshot of the workspace state (git changes + VSP session model
+ * fingerprint + .vsp3 copy). Fully async end-to-end: git status runs as a
+ * bounded, reaped subprocess (killed on timeout; a stalled repo never fails or
+ * blocks the turn), the session model is stat+read asynchronously, and its
+ * deflate runs off the main thread. Missing model files, non-repos, and
+ * stat→read deletion races all degrade to "no change" — never a throw.
+ */
+export async function snapshotWorkspace(
+	workspacePath = process.cwd(),
+	sessionPath = join(getDataDir(), "aerotui-vsp-session.vsp3"),
+	options: SnapshotOptions = {},
+): Promise<WorkspaceSnapshot> {
+	const [status, session] = await Promise.all([
+		gitStatusPorcelain(workspacePath, options),
+		readSessionVsp3(sessionPath),
+	]);
+	return {
+		gitChanged: status.changedFiles.length > 0,
+		changedFiles: status.changedFiles,
+		vspFingerprint: session?.fingerprint ?? null,
+		capturedAt: Date.now(),
+		vsp3: session?.vsp3,
+	};
+}
+
+async function gitStatusPorcelain(
+	workspacePath: string,
+	options: SnapshotOptions,
+): Promise<{ changedFiles: string[] }> {
 	try {
-		return compressText(readFileSync(sessionPath, "utf8"));
+		const r = await runGit(["status", "--porcelain", "-z"], workspacePath, {
+			timeoutMs: options.gitTimeoutMs ?? 5000,
+			command: options.gitCommand ?? "git",
+		});
+		// Not a repo (128), spawn failure, or a timeout kill all read as "no changes".
+		if (r.status !== 0) return { changedFiles: [] };
+		// -z: NUL-separated records; rename emits TWO records (new path first, bare
+		// source second — the bare one has no space after the 2 status chars and is
+		// skipped by the regex). No quoting, no trailing-slash collapse.
+		const records = r.stdout.split("\0").filter(Boolean);
+		return {
+			changedFiles: records
+				.filter((rec) => /^.{2} /.test(rec))
+				.map((rec) => rec.slice(3)),
+		};
 	} catch {
-		return undefined;
+		return { changedFiles: [] };
+	}
+}
+
+/**
+ * Fingerprint + zlib-compressed copy of the session .vsp3, from ONE stat and
+ * ONE read. A model that disappears between stat and read (or any read error)
+ * reads as "no session model" — the snapshot never throws on a vanished file.
+ */
+async function readSessionVsp3(
+	sessionPath: string,
+): Promise<{ fingerprint: string; vsp3: string } | null> {
+	try {
+		const st = await stat(sessionPath);
+		if (!st.isFile()) return null;
+		const text = await readFile(sessionPath, "utf8");
+		return {
+			fingerprint: `${st.mtimeMs}:${st.size}`,
+			vsp3: await compressTextAsync(text),
+		};
+	} catch {
+		return null;
 	}
 }
 
@@ -308,7 +359,7 @@ export async function captureArtifacts(
 		}
 		const pngAfter = await renderModelPreview(turn.modelTrisAfter);
 		if (pngAfter) {
-			const vsp3After = loadSessionVsp3(sessionPath); // post-turn file read at capture time
+			const vsp3After = (await readSessionVsp3(sessionPath))?.vsp3; // post-turn file read at capture time
 			modelAfter = {
 				kind: "model",
 				png: pngAfter,
@@ -342,13 +393,15 @@ export async function collectTurnArtifacts(
 	parametricAfter: unknown = undefined,
 	workspacePath = process.cwd(),
 	sessionPath = join(getDataDir(), "aerotui-vsp-session.vsp3"),
+	diffOptions: GitDiffOptions = {},
 ): Promise<ArtifactCapture> {
 	// Changed when a model existed before and differs now, OR a model was created
 	// during the turn from nothing. A model DELETED during the turn (after null)
 	// renders no pair — captureArtifacts skips it anyway.
 	const vspChanged =
 		after.vspFingerprint !== null && after.vspFingerprint !== before.vspFingerprint;
-	const diffLines = after.changedFiles.length > 0 ? colorizeDiff(getGitDiff(workspacePath)) : [];
+	const diffLines =
+		after.changedFiles.length > 0 ? colorizeDiff(await getGitDiff(workspacePath, diffOptions)) : [];
 	return captureArtifacts(
 		before,
 		{

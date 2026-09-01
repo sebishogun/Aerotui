@@ -6,6 +6,8 @@ _intro · 40 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="airfoil-geometry"></a>
+
 ## Airfoil geometry: reading the name
 
 _Chord, camber, thickness — and how to decode 'NACA 2412' at a glance._
@@ -69,6 +71,8 @@ NACA nomenclature (Anderson ch. 4); Kulfan's CST parameterization.
 - Kulfan, B. M., *Universal Parametric Geometry Representation Method*, Journal of Aircraft 45(1), 2008
 - NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/what-is-lift/>
 
+<a id="the-myth"></a>
+
 ## The myth to unlearn: equal transit time
 
 _Why 'the top is longer so the air goes faster' is wrong._
@@ -108,6 +112,8 @@ Both Cambridge (Babinsky) and NASA explicitly debunk equal-transit-time; NASA's 
 - Babinsky, H., *How do wings work?*, Physics Education 38(6), IOP Publishing, 2003 (pp. 497–503) — <https://doi.org/10.1088/0031-9120/38/6/001>
 - NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/what-is-lift/>
 - NASA Glenn Research Center, *Incorrect Lift Theory (equal transit time)*, NASA GRC — <https://www.grc.nasa.gov/www/k-12/VirtualAero/BottleRocket/airplane/wrong1.html>
+
+<a id="bernoulli-validity"></a>
 
 ## When you may use Bernoulli — and when you may not
 
@@ -192,6 +198,8 @@ Bernoulli's domain of validity; rotational vs irrotational flow; Crocco's theore
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 - Batchelor, G. K., *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967
 - Babinsky, H., *How do wings work?*, Physics Education 38(6), IOP Publishing, 2003 (pp. 497–503) — <https://doi.org/10.1088/0031-9120/38/6/001>
+
+<a id="cambridge"></a>
 
 ## The Cambridge way: streamline curvature + circulation
 
@@ -296,6 +304,8 @@ Streamline curvature; circulation and the Kutta–Joukowski theorem.
 - Babinsky, H., *How do wings work?*, Physics Education 38(6), IOP Publishing, 2003 (pp. 497–503) — <https://doi.org/10.1088/0031-9120/38/6/001>
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 
+<a id="kutta-selection"></a>
+
 ## Which circulation? Viscosity and the Kutta condition pick it
 
 _Inviscid theory allows any Γ; the sharp trailing edge plus a whisper of viscosity select the one that makes the flow leave smoothly._
@@ -351,6 +361,8 @@ The Kutta condition selects the unique circulation; Kelvin's theorem and the sta
 - Wikipedia contributors, *Kutta–Joukowski theorem*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Kutta%E2%80%93Joukowski_theorem>
 - Wikipedia contributors, *Kelvin's circulation theorem*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Kelvin%27s_circulation_theorem>
 - Wikipedia contributors, *Starting vortex*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Starting_vortex>
+
+<a id="nasa"></a>
 
 ## The NASA way: flow turning + Newton's third law
 
@@ -418,6 +430,8 @@ Flow-turning / momentum view of lift and downwash.
 
 - NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/what-is-lift/>
 - Drela, M., *Flight Vehicle Aerodynamics*, MIT Press, 2014
+
+<a id="angle-of-attack-camber"></a>
 
 ## Angle of attack, camber & stagnation points
 
@@ -504,6 +518,8 @@ Angle of attack, camber, the zero-lift angle, and the thin-airfoil lift slope 2�
 - Anderson, J. D., *Fundamentals of Aerodynamics*, McGraw-Hill, 2017 (6th ed.)
 - NASA Glenn Research Center, *Beginner's Guide to Aeronautics — Lift Equation*, NASA GRC — <https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/lift-equation/>
 - Drela, M. & Darmofal, D., *16.100 Aerodynamics (lecture notes)*, MIT OpenCourseWare (CC BY-NC-SA 4.0), 2005 — <https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/>
+
+<a id="reconcile"></a>
 
 ## They're the same physics (and where Coandă fits)
 

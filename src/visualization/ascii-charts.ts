@@ -3,6 +3,8 @@
  * XFOIL-style visualization of aerodynamic data
  */
 
+import { computeFiniteYBounds } from "./airfoil-interpolation";
+
 // =============================================================================
 // Types
 // =============================================================================
@@ -435,12 +437,10 @@ export function renderAirfoilWithCp(
 	const cpHeight = height - airfoilHeight - 1;
 
 	// Airfoil rendering
-	const yMin = Math.min(...coords.y);
-	const yMax = Math.max(...coords.y);
-	const absMax = Math.max(Math.abs(yMin), Math.abs(yMax));
-	const yPad = absMax * 0.3;
-	const yRange = (absMax + yPad) * 2;
-	const yOffset = absMax + yPad;
+	const bounds = computeFiniteYBounds(coords.y);
+	const yPad = bounds.extent * 0.3;
+	const yRange = (bounds.extent + yPad) * 2;
+	const yOffset = bounds.extent + yPad;
 
 	const airfoilCanvas: string[][] = Array(airfoilHeight)
 		.fill(null)

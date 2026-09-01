@@ -8,9 +8,10 @@
  * parent's selection or a refreshed snapshot object changes mid-session) and
  * initializes draft + baseline once per open session — a parent-driven
  * snapshot refresh (onSaved) never resets the draft. Persistence is the
- * module's synchronous, git-versioned updateSnapshotNote, so there is no
- * async queue: saves resolve immediately, baseline advances only on success,
- * failures throw so VimInput's :wq stays open and the draft stays dirty.
+ * module's asynchronous, git-versioned updateSnapshotNote (serialized through
+ * the snapshot write queue): saves resolve when the sidecar is rewritten,
+ * baseline advances only on success, failures throw so VimInput's :wq stays
+ * open and the draft stays dirty.
  *
  * While open the GLOBAL inputMode is set (App tab/panel shortcuts can't
  * leak) and restored on close AND on unmount. With vim OFF, Esc discards;
@@ -96,16 +97,17 @@ export function SnapshotNoteEditor(props: SnapshotNoteEditorProps) {
 		}
 	});
 
-	// Persist the current draft WITHOUT closing (Ctrl+S, :w). Synchronous
-	// under the hood, so no async save queue is needed. The baseline advances
-	// only when the write truly succeeded, from the text actually saved; a
-	// null update (missing/corrupt sidecar, write failure) THROWS so VimInput
-	// publishes "Save failed" and :wq does not close. Resolves with the
-	// domain message so the shared save path publishes the right status.
+	// Persist the current draft WITHOUT closing (Ctrl+S, :w). Async under the
+	// hood (serialized with the save queue), so the editor never blocks the
+	// event loop. The baseline advances only when the write truly succeeded,
+	// from the text actually saved; a null update (missing/corrupt sidecar,
+	// write failure) THROWS so VimInput publishes "Save failed" and :wq does
+	// not close. Resolves with the domain message so the shared save path
+	// publishes the right status.
 	const saveNote = async (): Promise<string> => {
 		if (!targetId) throw new Error("No snapshot selected");
 		const saved = draft();
-		const updated = updateSnapshotNote(targetId, saved);
+		const updated = await updateSnapshotNote(targetId, saved);
 		if (!updated) throw new Error("Snapshot note update failed");
 		setBaseline(saved);
 		props.onSaved(updated);

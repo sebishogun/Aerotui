@@ -1,11 +1,12 @@
 name: CI (self-hosted · docker)
 
 # Runs the full gate on the SELF-HOSTED runner, but inside a clean `oven/bun`
-# container — so it's isolated and reproducible (the host needs nothing but
-# Docker + bun), and free (GitHub only bills GitHub-hosted minutes). One
-# sequential job shares a single `bun install` across typecheck / lint / test /
-# build; the bun package cache lives in a named Docker volume, so only the first
-# run is a cold install. Modeled on the Locality `ci-local.yml` pattern.
+# container with `--init` process reaping — so it's isolated and reproducible
+# (the host needs only the Actions runner and Docker; Bun runs inside the
+# container), and free (GitHub only bills GitHub-hosted minutes). One sequential
+# job shares a single `bun install` across typecheck / lint / test / build; the
+# bun package cache lives in a named Docker volume, so only the first run is a
+# cold install. Modeled on the Locality `ci-local.yml` pattern.
 
 on:
   push:
@@ -13,12 +14,16 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   gate:
     name: full gate (docker · self-hosted)
     runs-on: [self-hosted, linux]
     container:
-      image: oven/bun:1.3.5
+      image: oven/bun:1.3.14
+      options: --init
       volumes:
         - aerotui-ci-bun-cache:/ci-bun-cache
     # The slim bun image defaults `run:` to sh; force bash for consistency.
@@ -29,19 +34,25 @@ jobs:
       # Persist bun's package cache in the named volume across runs.
       BUN_INSTALL_CACHE_DIR: /ci-bun-cache
     steps:
-      # git must exist BEFORE checkout (the slim image ships without it), and
+      # git must exist BEFORE checkout (the slim image ships without it),
+      # python3 is required for Python execution/bridge tests, and
       # the workspace must be trusted (the container runs as root).
-      - name: System deps (git for checkout)
+      - name: System deps (git, ca-certificates, python3)
         run: |
           set -e
           apt-get update -qq
-          apt-get install -y -qq --no-install-recommends git ca-certificates
+          apt-get install -y -qq --no-install-recommends git ca-certificates python3
           git config --global --add safe.directory '*'
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - name: Audit dependencies
+        run: timeout 180s bun audit
 
       - name: Typecheck
         run: bun run typecheck
@@ -50,10 +61,10 @@ jobs:
         run: bun run lint
 
       - name: Test
-        run: bun test
+        run: bun test --isolate
 
       - name: Build CLI binary (single source src/cli/index.ts)
-        run: bun build src/cli/index.ts --compile --minify --outfile aerotui
+        run: bun build src/cli/index.ts --compile --minify --no-compile-autoload-bunfig --outfile aerotui
 
       - name: Verify binary
-        run: test -f aerotui && echo "Build successful"
+        run: test -f aerotui && ./aerotui --version

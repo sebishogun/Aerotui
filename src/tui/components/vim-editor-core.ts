@@ -213,6 +213,23 @@ function lastGraphemeBefore(value: string, end: number): number {
 	return previousGrapheme(value, end);
 }
 
+function isAscii(value: string): boolean {
+	for (let index = 0; index < value.length; index++) {
+		if (value.charCodeAt(index) > 0x7f) return false;
+	}
+	return true;
+}
+
+function lastRepeatedAsciiGrapheme(register: string, count: number, end: number): number {
+	const last = register.charCodeAt(register.length - 1);
+	const previous = register.length > 1
+		? register.charCodeAt(register.length - 2)
+		: count > 1
+			? last
+			: -1;
+	return end - (last === 10 && previous === 13 ? 2 : 1);
+}
+
 function lastCursorInRow(
 	value: string,
 	row: { readonly start: number; readonly end: number },
@@ -1626,11 +1643,15 @@ function transitionNormal(
 		const at = token === "p" ? afterGrapheme(state.value, state.cursor) : state.cursor;
 		const inserted = state.register.repeat(count);
 		const value = state.value.slice(0, at) + inserted + state.value.slice(at);
+		const insertedEnd = at + inserted.length;
+		const cursor = inserted.length > 1 && isAscii(state.register)
+			? lastRepeatedAsciiGrapheme(state.register, count, insertedEnd)
+			: lastGraphemeBefore(value, insertedEnd);
 		return {
 			state: commitValue(
 				state,
 				value,
-				lastGraphemeBefore(value, at + inserted.length),
+				cursor,
 				state.register,
 				currentRecipe,
 			),

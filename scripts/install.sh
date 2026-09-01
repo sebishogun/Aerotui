@@ -169,38 +169,30 @@ install_python_deps() {
 
 # Install AeroTUI
 install_aerotui() {
+    local PROJECT_DIR
+    PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+
     print_step "Installing AeroTUI dependencies..."
 
-    cd "$(dirname "$0")/.."
+    cd "$PROJECT_DIR"
     bun install
 
     print_step "Building AeroTUI..."
-    bun run build 2>/dev/null || print_warn "No build script found, using source directly"
+    bun run build
 
-    # Create symlink for CLI
-    if [ -f "src/cli/standalone.ts" ]; then
-        print_step "Creating CLI symlink..."
-        sudo ln -sf "$(pwd)/aerotui" /usr/local/bin/aerotui 2>/dev/null || {
-            mkdir -p "$HOME/.local/bin"
-            ln -sf "$(pwd)/aerotui" "$HOME/.local/bin/aerotui"
-            print_step "CLI installed to ~/.local/bin/aerotui"
-        }
+    if [ ! -x "$PROJECT_DIR/aerotui" ]; then
+        print_error "AeroTUI build did not produce an executable."
+        return 1
     fi
-}
 
-# Create aerotui launcher script
-create_launcher() {
-    local SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-
-    cat > "$SCRIPT_DIR/aerotui" << EOF
-#!/usr/bin/env bash
-# AeroTUI Launcher
-cd "$SCRIPT_DIR"
-exec bun run src/cli/standalone.ts "\$@"
-EOF
-    chmod +x "$SCRIPT_DIR/aerotui"
-
-    print_step "Created launcher: $SCRIPT_DIR/aerotui"
+    print_step "Creating CLI symlink..."
+    if sudo ln -sf "$PROJECT_DIR/aerotui" /usr/local/bin/aerotui 2>/dev/null; then
+        print_step "CLI installed to /usr/local/bin/aerotui"
+    else
+        mkdir -p "$HOME/.local/bin"
+        ln -sf "$PROJECT_DIR/aerotui" "$HOME/.local/bin/aerotui"
+        print_step "CLI installed to ~/.local/bin/aerotui"
+    fi
 }
 
 # Install Ollama (optional local AI backend for the Chat tab / agent).
@@ -286,7 +278,6 @@ main() {
     install_xfoil
     install_openvsp
     install_python_deps
-    create_launcher
     install_aerotui
     install_hunk
 

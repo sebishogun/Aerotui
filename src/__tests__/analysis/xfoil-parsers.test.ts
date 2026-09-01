@@ -42,6 +42,50 @@ describe("parseAnalysisOutput (golden: real XFOIL 6.99 stdout)", () => {
 		expect(r.alpha).toBe(9);
 		expect(Number.isNaN(r.CL)).toBe(true);
 	});
+
+	test("parses Side 1/Side 2 transition lines into Top_Xtr/Bot_Xtr (XFOIL 6.99 format)", () => {
+		const r = parseAnalysisOutput(singlePoint, { alpha: 5, Re: 1e6 });
+		// The fixture's LAST converged iteration prints:
+		//   Side 1  free  transition at x/c =  0.3155   46
+		//   Side 2 forced transition at x/c =  1.0000   73
+		// (Side 1 = upper/Top, Side 2 = lower/Bot.)
+		expect(Number.isFinite(r.Top_Xtr)).toBe(true);
+		expect(Number.isFinite(r.Bot_Xtr)).toBe(true);
+		expect(r.Top_Xtr).toBeCloseTo(0.3155, 4);
+		expect(r.Bot_Xtr).toBeCloseTo(1.0, 4);
+	});
+
+	test("still parses the old 'Xtr = … (Top/Bot)' single-line format", () => {
+		const out = [
+			"       a =  5.000      CL =  0.8094",
+			"      Cm = -0.0540     CD =  0.00775   =>   CDf =  0.00497    CDp =  0.00278",
+			" Xtr =  0.3155 (Top)    Xtr =  1.0000 (Bot)",
+		].join("\n");
+		const r = parseAnalysisOutput(out, { alpha: 5, Re: 1e6 });
+		expect(r.Top_Xtr).toBeCloseTo(0.3155, 4);
+		expect(r.Bot_Xtr).toBeCloseTo(1.0, 4);
+	});
+
+	test("reports NOT converged when the viscous result is incomplete (CL without CD)", () => {
+		// The inviscid result line carries CL + CM but no CD — it is not a
+		// complete viscous result, so it must not pass as converged.
+		const r = parseAnalysisOutput(
+			"alpha =  5.000    CL =  0.6543    CM = -0.0890",
+			{ alpha: 5, Re: 1e6 },
+		);
+		expect(r.converged).toBe(false);
+		expect(r.CL).toBeCloseTo(0.6543, 4);
+	});
+
+	test("reports NOT converged on unparseable output (no finite result at all)", () => {
+		const r = parseAnalysisOutput("%%%% totally unparseable nonsense %%%%", {
+			alpha: 5,
+			Re: 1e6,
+		});
+		expect(r.converged).toBe(false);
+		expect(Number.isNaN(r.CL)).toBe(true);
+		expect(Number.isNaN(r.CD)).toBe(true);
+	});
 });
 
 describe("parsePolarOutput (golden: real PACC/PLIS sweep)", () => {

@@ -39,6 +39,7 @@ import type { ChatArtifactDiff, ChatArtifactModelState } from "../../src/chat/ar
 import type { ChatMessage } from "../../src/core/types";
 import {
 	batchState,
+	closeChatHelp,
 	closeChatSearch,
 	deselectPanel,
 	publishModelTriangles,
@@ -213,6 +214,7 @@ export function resetChatStore(): void {
 	setChatStreamingResponse("");
 	setChatInput("");
 	publishModelTriangles([]);
+	closeChatHelp();
 	closeChatSearch();
 	setChatMode("llm");
 	setChatSessionId(null);

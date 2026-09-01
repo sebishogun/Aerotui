@@ -8,6 +8,7 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { VaultManager } from "../../core/vault";
+import { createStoredPolar } from "../../core/workspace";
 import { generateMockAirfoil, generateMockPolar, isValidPolar } from "../utils/test-helpers";
 
 // =============================================================================
@@ -390,6 +391,38 @@ describe("Polar Storage", () => {
 
 		expect(list.length).toBe(2);
 		expect(list.every((p) => p.polar.airfoil.id === airfoil1.id)).toBe(true);
+	});
+});
+
+// =============================================================================
+// Zero-Lift Interpolation Edge Cases
+// =============================================================================
+
+describe("Zero-lift interpolation (workspace characteristics)", () => {
+	test("all-zero CL polar prefers the first exact zero-lift alpha", () => {
+		const polar = generateMockPolar();
+		polar.points = polar.points.map((p, i) => ({
+			...p,
+			alpha: -2 + i,
+			CL: 0,
+		}));
+		const stored = createStoredPolar(polar, "v1");
+		expect(Number.isFinite(stored.characteristics?.alpha_0)).toBe(true);
+		// Every point is zero-lift; the first exact zero-lift alpha wins.
+		expect(stored.characteristics?.alpha_0).toBe(-2);
+	});
+
+	test("duplicate-zero CL segment prefers the first exact zero-lift alpha", () => {
+		const polar = generateMockPolar();
+		polar.points = polar.points.slice(0, 3).map((p, i) => ({
+			...p,
+			alpha: [0, 1, 4][i],
+			CL: [0, 0, 0.08][i],
+		}));
+		const stored = createStoredPolar(polar, "v1");
+		// The first point has CL = 0 exactly — that alpha is the zero-lift alpha,
+		// not the end of the flat run.
+		expect(stored.characteristics?.alpha_0).toBe(0);
 	});
 });
 

@@ -6,6 +6,8 @@ _advanced · 11 min read_
 
 _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:learn`)._
 
+<a id="why-search"></a>
+
 ## Why search the design space at all
 
 _The evaluator is a black box and the space is big & bumpy — gradient-free search wins._
@@ -24,6 +26,8 @@ Hand-tuning an airfoil — nudge the camber, re-run XFOIL, look at L/D, repeat �
 - Goldberg, D. E., *Genetic Algorithms in Search, Optimization, and Machine Learning*, Addison-Wesley, 1989
 - Wikipedia contributors, *Genetic algorithm*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Genetic_algorithm>
 - Sharpe, P. & Hansman, R. J., *NeuralFoil: An Airfoil Aerodynamics Analysis Tool Using Physics-Informed Machine Learning*, MIT / GitHub (peterdsharpe/NeuralFoil), 2023 — <https://github.com/peterdsharpe/NeuralFoil>
+
+<a id="how-ga-works"></a>
 
 ## How a genetic algorithm works
 
@@ -77,6 +81,8 @@ Holland introduced GAs (1975); Goldberg is the standard text.
 - Goldberg, D. E., *Genetic Algorithms in Search, Optimization, and Machine Learning*, Addison-Wesley, 1989
 - Wikipedia contributors, *Genetic algorithm*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Genetic_algorithm>
 
+<a id="encoding-fitness"></a>
+
 ## Encoding an airfoil & scoring it
 
 _AeroTUI's genome (shape knobs) and its objectives + penalty constraints._
@@ -113,6 +119,8 @@ _Objectives: maximize L/D at a target c_l · minimize c_d · maximize c_l,max ·
 - Drela, M., *XFOIL: An Analysis and Design System for Low Reynolds Number Airfoils*, Springer, Low Reynolds Number Aerodynamics, 1989
 - Goldberg, D. E., *Genetic Algorithms in Search, Optimization, and Machine Learning*, Addison-Wesley, 1989
 
+<a id="operators-and-pitfalls"></a>
+
 ## Operators, tuning & alternatives
 
 _AeroTUI's exact operators; premature convergence; GA vs PSO / DE / CMA-ES / gradient._
@@ -145,6 +153,8 @@ The No-Free-Lunch theorem is the honest caveat: no optimizer is best on everythi
 - Wikipedia contributors, *No free lunch in search and optimization*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/No_free_lunch_in_search_and_optimization>
 - Wikipedia contributors, *Genetic algorithm*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Genetic_algorithm>
 - Goldberg, D. E., *Genetic Algorithms in Search, Optimization, and Machine Learning*, Addison-Wesley, 1989
+
+<a id="optimize-in-aerotui"></a>
 
 ## Running the optimizer in AeroTUI
 
@@ -189,6 +199,8 @@ _Optimization panel keys._
 
 - Wikipedia contributors, *Genetic algorithm*, Wikipedia (CC BY-SA 4.0) — <https://en.wikipedia.org/wiki/Genetic_algorithm>
 - Sharpe, P. & Hansman, R. J., *NeuralFoil: An Airfoil Aerodynamics Analysis Tool Using Physics-Informed Machine Learning*, MIT / GitHub (peterdsharpe/NeuralFoil), 2023 — <https://github.com/peterdsharpe/NeuralFoil>
+
+<a id="turbine-application"></a>
 
 ## Application: optimizing a wind-turbine blade
 

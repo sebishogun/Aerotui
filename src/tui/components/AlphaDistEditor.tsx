@@ -89,6 +89,14 @@ const CHORD_SPEC: AxisSpec = {
 	clampHi: 1,
 };
 
+export function applyPointDistributionDrafts(
+	alphaSegments: AlphaSegment[],
+	chordSegments: AlphaSegment[],
+): void {
+	setAlphaSegments(alphaSegments);
+	setChordSegments(chordSegments);
+}
+
 export function AlphaDistEditor() {
 	const settings = () => state.analysisSettings;
 	// Size the modal in DEFINITE cells from the terminal — OpenTUI's absolute box
@@ -120,12 +128,21 @@ export function AlphaDistEditor() {
 	const [presetSel, setPresetSel] = createSignal(0);
 	const [nameBuf, setNameBuf] = createSignal("");
 	const [layoutTick, setLayoutTick] = createSignal(0);
+	const alphaWasConfigured = settings().alphaSegments.length > 0;
+	const chordWasConfigured = settings().chordSegments.length > 0;
+	let alphaDraftChanged = false;
+	let chordDraftChanged = false;
 
 	const spec = (): AxisSpec => (axis() === "alpha" ? ALPHA_SPEC : CHORD_SPEC);
 	const segs = (): AlphaSegment[] => (axis() === "alpha" ? alphaSegs() : chordSegs());
 	const setSegs = (u: (ss: AlphaSegment[]) => AlphaSegment[]): void => {
-		if (axis() === "alpha") setAlphaSegs(u);
-		else setChordSegs(u);
+		if (axis() === "alpha") {
+			alphaDraftChanged = true;
+			setAlphaSegs(u);
+		} else {
+			chordDraftChanged = true;
+			setChordSegs(u);
+		}
 	};
 
 	const alphas = createMemo(() => distributeAlphas(segs()));
@@ -162,9 +179,11 @@ export function AlphaDistEditor() {
 		setSel((s) => Math.max(0, Math.min(s, segs().length - 1)));
 	};
 	const resetUniform = (): void => {
-		if (axis() === "alpha")
-			setAlphaSegs([uniformSegment(settings().alphaMin, settings().alphaMax, 9)]);
-		else setChordSegs([{ start: 0, end: 1, count: 20 }]);
+		const uniform =
+			axis() === "alpha"
+				? [uniformSegment(settings().alphaMin, settings().alphaMax, 9)]
+				: [{ start: 0, end: 1, count: 20 }];
+		setSegs(() => uniform);
 		setSel(0);
 	};
 
@@ -200,17 +219,12 @@ export function AlphaDistEditor() {
 		renderAirfoilScene(buildPointDistScene(coords(), axis(), segs(), sel()), w, h);
 
 	const applyAndClose = (): void => {
-		if (axis() === "alpha") {
-			setAlphaSegments(alphaSegs());
-			setStatusMessage(
-				`α distribution set: ${distributeAlphas(alphaSegs()).length} points across ${alphaSegs().length} segment(s)`,
-			);
-		} else {
-			setChordSegments(chordSegs());
-			setStatusMessage(
-				`Chord paneling set: ${distributeAlphas(chordSegs()).length} stations across ${chordSegs().length} band(s)`,
-			);
-		}
+		const alpha = alphaWasConfigured || alphaDraftChanged ? alphaSegs() : settings().alphaSegments;
+		const chord = chordWasConfigured || chordDraftChanged ? chordSegs() : settings().chordSegments;
+		applyPointDistributionDrafts(alpha, chord);
+		setStatusMessage(
+			`Point distributions set: ${alpha.length ? `${distributeAlphas(alpha).length} α points` : "default α sweep"}, ${chord.length ? `${distributeAlphas(chord).length} chord stations` : "preset chord paneling"}`,
+		);
 		closeAlphaDist();
 	};
 

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { captureArtifacts, compressText, decompressText, renderModelPreview, snapshotWorkspace } from "../../chat/artifacts";
@@ -54,8 +54,8 @@ describe("workspace snapshot", () => {
 		if (dir) rmSync(dir, { recursive: true, force: true });
 	});
 	test("workspace snapshot fingerprint is stable for identical state", async () => {
-		const a = await snapshotWorkspace(dir);
-		const b = await snapshotWorkspace(dir);
+		const a = await snapshotWorkspace(dir, join(dir, "no-session.vsp3"));
+		const b = await snapshotWorkspace(dir, join(dir, "no-session.vsp3"));
 		expect(a.gitChanged).toBe(false);
 		// compare fields individually — capturedAt is wall-clock and differs per call
 		expect(a.gitChanged).toBe(b.gitChanged);
@@ -82,8 +82,8 @@ describe("workspace snapshot parsing", () => {
 	afterAll(() => {
 		if (dir) rmSync(dir, { recursive: true, force: true });
 	});
-	test("changedFiles parses real paths (incl. renames and spaces)", () => {
-		const s = snapshotWorkspace(dir);
+	test("changedFiles parses real paths (incl. renames and spaces)", async () => {
+		const s = await snapshotWorkspace(dir, join(dir, "no-session.vsp3"));
 		expect(s.gitChanged).toBe(true);
 		expect(s.changedFiles).toContain("renamed.dat");
 		expect(s.changedFiles).toContain("file with space.txt");
@@ -111,13 +111,13 @@ describe("artifact capture around a turn", () => {
 	];
 
 	test("captureArtifacts marks the model state as before/after", async () => {
-		const before = snapshotWorkspace(dir);
+		const before = await snapshotWorkspace(dir, sessionPath());
 		const result = await captureArtifacts(before, {
 			changedFiles: ["a.txt"],
 			diffLines: [{ text: "+new line", fg: "#22dd77" }],
 			modelTrisAfter: [tri()],
 			vspChanged: true,
-		});
+		}, [], sessionPath());
 		expect(result.diff).not.toBeNull();
 		expect(result.diff?.title).toContain("1 file");
 		expect(result.modelAfter).not.toBeNull();
@@ -126,7 +126,7 @@ describe("artifact capture around a turn", () => {
 	});
 
 	test("before/after model pair when a model existed before the turn", async () => {
-		const before = snapshotWorkspace(dir, sessionPath());
+		const before = await snapshotWorkspace(dir, sessionPath());
 		const trisBefore = [tri()];
 		const trisAfter: Triangle[] = [
 			tri(),
@@ -158,22 +158,22 @@ describe("artifact capture around a turn", () => {
 		expect(result.modelAfter?.at ?? 0).toBeGreaterThanOrEqual(result.modelBefore?.at ?? 0);
 	});
 
-	test("snapshot vsp3 round-trips and is undefined without a session file", () => {
-		const s = snapshotWorkspace(dir, sessionPath());
+	test("snapshot vsp3 round-trips and is undefined without a session file", async () => {
+		const s = await snapshotWorkspace(dir, sessionPath());
 		expect(s.vsp3).toBeTruthy();
 		expect(decompressText(s.vsp3 ?? "")).toBe(SESSION);
-		const missing = snapshotWorkspace(dir, join(dir, "nope.vsp3"));
+		const missing = await snapshotWorkspace(dir, join(dir, "nope.vsp3"));
 		expect(missing.vsp3).toBeUndefined();
 	});
 
 	test("diff artifact falls back to file names when diffLines is empty", async () => {
-		const before = snapshotWorkspace(dir, sessionPath());
+		const before = await snapshotWorkspace(dir, sessionPath());
 		const result = await captureArtifacts(before, {
 			changedFiles: ["a.txt", "b.txt"],
 			diffLines: [],
 			modelTrisAfter: [],
 			vspChanged: false,
-		});
+		}, [], sessionPath());
 		expect(result.diff).not.toBeNull();
 		expect(result.diff?.title).toContain("2 files");
 		expect(result.diff?.lines).toEqual([
@@ -183,4 +183,96 @@ describe("artifact capture around a turn", () => {
 		expect(result.modelAfter).toBeNull();
 		expect(result.modelBefore).toBeNull();
 	});
+});
+
+describe("workspace snapshot resilience", () => {
+	let dir = "";
+	beforeAll(() => {
+		dir = mkdtempSync(join(tmpdir(), "aerotui-gitsnap-resilient-"));
+		expect(git(dir, ["init", "-q"]).status).toBe(0);
+		expect(git(dir, ["config", "user.email", "t@t.t"]).status).toBe(0);
+		expect(git(dir, ["config", "user.name", "t"]).status).toBe(0);
+		writeFileSync(join(dir, "airfoil.dat"), "NACA 2412\n");
+		expect(git(dir, ["add", "-A"]).status).toBe(0);
+		expect(git(dir, ["commit", "-qm", "init"]).status).toBe(0);
+	});
+	afterAll(() => {
+		if (dir) rmSync(dir, { recursive: true, force: true });
+	});
+
+	test("a non-git directory reports no changes and never throws", async () => {
+		const bare = mkdtempSync(join(tmpdir(), "aerotui-nongit-"));
+		try {
+			const s = await snapshotWorkspace(bare, join(bare, "no-session.vsp3"));
+			expect(s.gitChanged).toBe(false);
+			expect(s.changedFiles).toEqual([]);
+			expect(s.vspFingerprint).toBeNull();
+		} finally {
+			rmSync(bare, { recursive: true, force: true });
+		}
+	});
+
+	test("a hung git is killed within the bounded timeout and the event loop stays free", async () => {
+		// A fake `git` binary that ignores arguments and blocks for 8s. The
+		// snapshot must bound it (gitTimeoutMs), reap it, and treat the repo as
+		// unchanged — while a timer keeps firing (no sync spawn blocking the loop).
+		const fakeBin = mkdtempSync(join(tmpdir(), "aerotui-hunggit-"));
+		const fakeGit = join(fakeBin, "git");
+		writeFileSync(fakeGit, "#!/bin/sh\necho FAKE-GIT\nexec sleep 8\n");
+		chmodSync(fakeGit, 0o755);
+		let ticks = 0;
+		const timer = setInterval(() => ticks++, 25);
+		try {
+			const started = Date.now();
+			const s = await snapshotWorkspace(dir, join(dir, "nope.vsp3"), {
+				gitTimeoutMs: 400,
+				gitCommand: fakeGit,
+			});
+			expect(Date.now() - started).toBeLessThan(4000);
+			expect(s.gitChanged).toBe(false);
+			expect(s.changedFiles).toEqual([]);
+		} finally {
+			clearInterval(timer);
+			rmSync(fakeBin, { recursive: true, force: true });
+		}
+		// the async spawn left the loop responsive while the fake git hung
+		expect(ticks).toBeGreaterThanOrEqual(1);
+	});
+
+	test("a multi-MB session model round-trips while timers keep firing (async deflate)", async () => {
+		const big = mkdtempSync(join(tmpdir(), "aerotui-bigvsp-"));
+		const bigPath = join(big, "session.vsp3");
+		// ~8 MiB of high-entropy content — enough
+		// that a main-thread deflate would dominate the turn.
+		// Repeating a 64 KiB block stays outside DEFLATE's 32 KiB history window.
+		let seed = 0x9e3779b9;
+		const block = Buffer.allocUnsafe(64 * 1024);
+		for (let index = 0; index < block.length; index++) {
+			seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
+			seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
+			seed = (seed ^ (seed >>> 16)) >>> 0;
+			block[index] = seed & 0xff;
+		}
+		const bytes = Buffer.allocUnsafe(8 * 1024 * 1024).fill(block);
+		const blob =
+			'<?xml version="1.0"?><Vsp_Geometry><Nodes>' +
+			bytes.toString("base64") +
+			"</Nodes></Vsp_Geometry>";
+		writeFileSync(bigPath, blob);
+		let ticks = 0;
+		const timer = setInterval(() => ticks++, 25);
+		let snapshot: Awaited<ReturnType<typeof snapshotWorkspace>>;
+		try {
+			snapshot = await snapshotWorkspace(dir, bigPath);
+		} finally {
+			clearInterval(timer);
+			rmSync(big, { recursive: true, force: true });
+		}
+		expect(snapshot.vsp3).toBeTruthy();
+		expect(decompressText(snapshot.vsp3 ?? "")).toBe(blob);
+		expect(snapshot.vspFingerprint).toMatch(/^\d+(\.\d+)?:\d+$/);
+		// Timer frequency depends on shared-runner load; progress before the async
+		// snapshot resolves is the event-loop contract.
+		expect(ticks).toBeGreaterThanOrEqual(1);
+	}, 30_000);
 });

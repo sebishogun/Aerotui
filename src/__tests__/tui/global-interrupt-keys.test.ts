@@ -27,6 +27,7 @@ import {
 	setEditorVimMode,
 	setFocusedPanel,
 	setInputMode,
+	setSettingsEditing,
 	setStatusMessage,
 	state,
 } from "../../tui/stores/appStore";
@@ -79,6 +80,7 @@ function resetState(): void {
 	setFocusedPanel("browser");
 	deselectPanel();
 	setInputMode(false);
+	setSettingsEditing(false);
 	setStatusMessage(null);
 }
 
@@ -270,6 +272,38 @@ describe("global Chat interruption keys", () => {
 
 		handleGlobalCtrlCKey(key("c", true).event, () => exits++);
 		expect(exits).toBe(1);
+	});
+});
+
+describe("global settings overlay Escape: edit deferral", () => {
+	test("Escape while a settings field edit is active defers to the overlay (no close)", () => {
+		openSettings();
+		setSettingsEditing(true);
+
+		// First Esc: the router consumes the key WITHOUT closing — the overlay's
+		// own handler cancels the edit on the same keypress (and clears the
+		// authoritative flag). It must not stopPropagation, or the overlay never
+		// sees the key.
+		const cancel = key("escape");
+		expect(handleGlobalEscapeKey(cancel.event)).toBe(true);
+		expect(state.settingsOpen).toBe(true);
+		expect(state.settingsEditingOpen).toBe(true);
+		expect(cancel.stops()).toBe(0);
+
+		// The overlay canceled the edit; the NEXT Esc closes Settings.
+		setSettingsEditing(false);
+		const close = key("escape");
+		expect(handleGlobalEscapeKey(close.event)).toBe(true);
+		expect(state.settingsOpen).toBe(false);
+		expect(close.stops()).toBe(0);
+	});
+
+	test("Escape with no settings edit active closes the overlay immediately", () => {
+		openSettings();
+		const pressed = key("escape");
+		expect(handleGlobalEscapeKey(pressed.event)).toBe(true);
+		expect(state.settingsOpen).toBe(false);
+		expect(pressed.stops()).toBe(0);
 	});
 });
 

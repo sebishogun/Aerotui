@@ -22,6 +22,9 @@ import {
 	cleanupContextFile,
 	stripAnsi,
 } from "../context";
+import { runAgentCommand } from "../run-agent";
+
+const MAX_STDERR_LINE_CODE_UNITS = 64 * 1024;
 
 // =============================================================================
 // OpenCode Provider
@@ -61,56 +64,33 @@ export class OpenCodeProvider implements AICliProvider {
 		const args = this.buildArgs(options);
 
 		try {
-			const proc = Bun.spawn(["opencode", ...args], {
-				cwd: options.cwd || process.cwd(),
-				stdout: "pipe",
-				stderr: "pipe",
+			// Drains stdout+stderr concurrently from spawn (awaiting exit first
+			// deadlocks once the child outgrows the pipe buffer), bounded by the
+			// same timeout/abort with process-TREE termination, resolving once.
+			const result = await runAgentCommand({
+				command: "opencode",
+				args,
+				cwd: options.cwd,
 				env: {
 					...process.env,
 					// Ensure non-interactive mode
 					CI: "true",
 				},
-			});
-			const abortProcess = (): void => {
-				proc.kill();
-			};
-			if (options.signal?.aborted) abortProcess();
-			else options.signal?.addEventListener("abort", abortProcess, { once: true });
-
-			const timeout = options.timeout || 120000;
-			let timeoutId: ReturnType<typeof setTimeout> | undefined;
-			const timeoutPromise = new Promise<never>((_, reject) => {
-				timeoutId = setTimeout(() => {
-					proc.kill();
-					reject(new Error("Command timed out"));
-				}, timeout);
+				timeout: options.timeout,
+				signal: options.signal,
 			});
 
-			const exitPromise = proc.exited.then(async (exitCode) => {
-				const stdout = await new Response(proc.stdout).text();
-				const stderr = await new Response(proc.stderr).text();
-				if (options.signal?.aborted) {
-					return { success: false, error: "Command aborted" } as AICliResponse;
-				}
-
-				if (exitCode !== 0) {
-					return {
-						success: false,
-						error: stderr || `OpenCode exited with code ${exitCode}`,
-					} as AICliResponse;
-				}
-
-				return this.parseResponse(stdout);
-			});
-
-			try {
-				return await Promise.race([exitPromise, timeoutPromise]);
-			} finally {
-				// Clear the timer so a fast reply doesn't leave a 120s timeout alive
-				// (event-loop leak + proc.kill() on an already-exited process).
-				clearTimeout(timeoutId);
-				options.signal?.removeEventListener("abort", abortProcess);
+			if (result.aborted) return { success: false, error: "Command aborted" };
+			if (result.timedOut) return { success: false, error: "Command timed out" };
+			if (!result.success) {
+				const detail = result.error ?? result.stderr.trim();
+				return {
+					success: false,
+					error: detail || `OpenCode exited with code ${result.exitCode ?? "unknown"}`,
+				};
 			}
+
+			return this.parseResponse(result.stdout);
 		} catch (err) {
 			return {
 				success: false,
@@ -177,6 +157,44 @@ export class OpenCodeProvider implements AICliProvider {
 					}
 				}
 			};
+			let stderrBuffer = "";
+			let stderrScanOffset = 0;
+			const emitThinkingLine = (rawLine: string) => {
+				// biome-ignore lint/suspicious/noControlCharactersInRegex: terminal control bytes are the intended match.
+				const clean = stripAnsi(rawLine).replace(/[\u0000-\u0009\u000B\u000C\u000E-\u001F]/g, "");
+				if (clean.trim()) callbacks.onThinking?.(`${clean}\n`);
+			};
+			const consumeStderr = (text: string) => {
+				stderrBuffer += text;
+				let lineStart = 0;
+				let index = stderrScanOffset;
+				for (; index < stderrBuffer.length; index++) {
+					const code = stderrBuffer.charCodeAt(index);
+					if (code === 10) {
+						emitThinkingLine(stderrBuffer.slice(lineStart, index));
+						lineStart = index + 1;
+						continue;
+					}
+					if (code !== 13) continue;
+					// Hold a trailing CR until the next chunk distinguishes CRLF from a spinner redraw.
+					if (index + 1 === stderrBuffer.length) break;
+					if (stderrBuffer.charCodeAt(index + 1) === 10) {
+						emitThinkingLine(stderrBuffer.slice(lineStart, index));
+						index++;
+					}
+					lineStart = index + 1;
+				}
+				if (lineStart > 0) {
+					stderrBuffer = stderrBuffer.slice(lineStart);
+					index -= lineStart;
+				}
+				stderrScanOffset = index;
+				if (stderrBuffer.length > MAX_STDERR_LINE_CODE_UNITS) {
+					const excess = stderrBuffer.length - MAX_STDERR_LINE_CODE_UNITS;
+					stderrBuffer = stderrBuffer.slice(excess);
+					stderrScanOffset = Math.max(0, stderrScanOffset - excess);
+				}
+			};
 
 			// Read stdout stream
 			const readStream = async () => {
@@ -218,18 +236,9 @@ export class OpenCodeProvider implements AICliProvider {
 						const { done, value } = await reader.read();
 						if (done) break;
 						if (options.signal?.aborted) break;
-						const text = stripAnsi(decoder.decode(value, { stream: true }));
+						const text = decoder.decode(value, { stream: true });
 						detectStage(text);
-						// Thinking lines: forward only COMPLETE lines (chunks ending
-						// in \n), stripped of control characters. Spinner redraws
-						// arrive as \r-terminated fragments — dropping them keeps the
-						// thinking buffer a readable log instead of a wall of
-						// redrawn frames (\r would also corrupt the chat render).
-						if (text.endsWith("\n")) {
-							// biome-ignore lint/suspicious/noControlCharactersInRegex: terminal control bytes are the intended match.
-							const clean = text.replace(/[\u0000-\u0009\u000B\u000C\u000E-\u001F]/g, "");
-							if (clean.trim()) callbacks.onThinking?.(clean);
-						}
+						consumeStderr(text);
 					}
 				} catch (err) {
 					// Stream closed

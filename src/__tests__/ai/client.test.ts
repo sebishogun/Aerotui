@@ -53,6 +53,13 @@ describe("formatContext", () => {
 		expect(out).toContain("- CM: -0.0500");
 	});
 
+	test("renders unavailable L/D instead of non-finite result values", () => {
+		const result = { alpha: 5, CL: 0.8, CD: 0, CM: -0.05 } as AeroResult;
+		const out = formatContext({ currentResult: result });
+		expect(out).toContain("- L/D: N/A");
+		expect(out).not.toMatch(/Infinity|NaN/);
+	});
+
 	test("renders polar summary (max L/D and max CL over the points)", () => {
 		const polar = {
 			Re: 1e6,
@@ -67,6 +74,42 @@ describe("formatContext", () => {
 		expect(out).toContain("- Points: 2");
 		expect(out).toContain("- Max L/D: 50.0");
 		expect(out).toContain("- Max CL: 1.000");
+	});
+
+	test("polar summary ignores non-finite and zero-drag ratios", () => {
+		const polar = {
+			Re: 1e6,
+			points: [
+				{ CL: 2, CD: 0 },
+				{ CL: Number.NaN, CD: 0.01 },
+				{ CL: 1, CD: 0.02 },
+			],
+		} as unknown as Polar;
+		const out = formatContext({ currentPolar: polar });
+		expect(out).toContain("- Max L/D: 50.0");
+		expect(out).toContain("- Max CL: 2.000");
+		expect(out).not.toMatch(/Infinity|NaN/);
+	});
+
+	test("renders unavailable non-finite polar and settings conditions", () => {
+		const polar = {
+			Re: Number.POSITIVE_INFINITY,
+			points: [{ CL: 1, CD: 0.02 }],
+		} as unknown as Polar;
+		const settings = {
+			Re: Number.NaN,
+			Mach: Number.NEGATIVE_INFINITY,
+			engine: "xfoil",
+		} as AnalysisSettings;
+		const out = formatContext({
+			selectedAirfoil: airfoil("Invalid metadata", Number.POSITIVE_INFINITY),
+			currentPolar: polar,
+			analysisSettings: settings,
+		});
+		expect(out.match(/- Re: N\/A/g)).toHaveLength(2);
+		expect(out).toContain("- Mach: N/A");
+		expect(out).not.toContain("Max thickness");
+		expect(out).not.toMatch(/Infinity|NaN/);
 	});
 
 	test("skips an empty polar", () => {
