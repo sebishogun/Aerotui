@@ -237,20 +237,18 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 			}
 			emit(emitEvent, "preparing-geometry", "Preparing airfoil projection geometry");
 			emit(emitEvent, "meshing", "Preparing OpenFOAM tutorial case");
-			const coordinates = Object.freeze({ x: request.geometry.x, y: request.geometry.y });
-			const airfoil = Object.freeze({ name: request.geometry.name, coordinates });
 			const runOptions: FoamRunOptions = Object.freeze({
 				alpha: request.alpha,
 				reynolds: request.reynolds,
 				Mach: request.mach,
 				iterations: request.iterations,
 				reference: request.reference,
+				geometrySnapshot: request.geometry,
 				installation: {
 					version: capability.version,
 					bashrc: capability.activationScript as string,
 					tutorialsDir: capability.tutorialsDir as string,
 				},
-				airfoil,
 				turbulenceModel: "kOmegaSST",
 				reportYPlus: true,
 				signal: request.signal,

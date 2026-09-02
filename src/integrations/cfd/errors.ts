@@ -20,12 +20,14 @@ export interface CfdErrorOptions {
 	readonly backend?: CfdBackendId;
 	readonly cause?: unknown;
 	readonly retryable?: boolean;
+	readonly details?: unknown;
 }
 
 export class CfdError extends Error {
 	readonly code: CfdFailureCode;
 	readonly backend?: CfdBackendId;
 	readonly retryable: boolean;
+	readonly details?: unknown;
 
 	constructor(code: CfdFailureCode, message: string, options: CfdErrorOptions = {}) {
 		super(message, { cause: options.cause });
@@ -33,5 +35,6 @@ export class CfdError extends Error {
 		this.code = code;
 		this.backend = options.backend;
 		this.retryable = options.retryable ?? (code === "timeout" || code === "launch-failure");
+		this.details = options.details;
 	}
 }

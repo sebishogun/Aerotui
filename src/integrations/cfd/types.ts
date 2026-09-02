@@ -1,6 +1,7 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { CfdConvergenceEvidence, SteadyConvergencePolicy } from "./convergence";
 import { CfdError } from "./errors";
+import { canonicalizeCfdGeometry } from "./geometry";
 
 export const CFD_BACKEND_IDS = ["openfoam", "su2"] as const;
 export const CFD_BACKEND_PREFERENCES = ["auto", ...CFD_BACKEND_IDS] as const;
@@ -123,10 +124,6 @@ function invalidRequest(message: string): never {
 	throw new CfdError("unsupported-request", message, { retryable: false });
 }
 
-function invalidGeometry(message: string): never {
-	throw new CfdError("invalid-geometry", message, { retryable: false });
-}
-
 function requireFinite(value: number, name: string): void {
 	if (!Number.isFinite(value)) invalidRequest(`${name} must be finite`);
 }
@@ -141,50 +138,6 @@ function requirePositiveInteger(value: number, name: string): void {
 
 function includes<T>(values: readonly T[], value: unknown): value is T {
 	return values.includes(value as T);
-}
-
-function copyCoordinates(input: CfdGeometryInput): CfdGeometrySnapshot {
-	if (typeof input.name !== "string" || input.name.trim().length === 0) {
-		invalidGeometry("geometry name must not be empty");
-	}
-	if (input.x.length !== input.y.length) invalidGeometry("coordinate arrays must have equal lengths");
-	if (input.x.length < 3) invalidGeometry("geometry requires at least three coordinate points");
-	const x = new Float64Array(input.x.length);
-	const y = new Float64Array(input.y.length);
-	for (let i = 0; i < x.length; i++) {
-		const xi = input.x[i];
-		const yi = input.y[i];
-		if (!Number.isFinite(xi) || !Number.isFinite(yi)) {
-			invalidGeometry(`coordinate ${i} must be finite`);
-		}
-		x[i] = Object.is(xi, -0) ? 0 : xi;
-		y[i] = Object.is(yi, -0) ? 0 : yi;
-	}
-	const digest = digestCoordinates(x, y);
-	return Object.freeze({
-		name: input.name.trim(),
-		id: `sha256:${digest}`,
-		digest,
-		x,
-		y,
-	});
-}
-
-export function digestCoordinates(x: ArrayLike<number>, y: ArrayLike<number>): string {
-	if (x.length !== y.length) invalidGeometry("coordinate arrays must have equal lengths");
-	const bytes = new ArrayBuffer(4 + x.length * 16);
-	const view = new DataView(bytes);
-	view.setUint32(0, x.length, true);
-	let offset = 4;
-	for (let i = 0; i < x.length; i++) {
-		const xi = Object.is(x[i], -0) ? 0 : x[i];
-		const yi = Object.is(y[i], -0) ? 0 : y[i];
-		if (!Number.isFinite(xi) || !Number.isFinite(yi)) invalidGeometry(`coordinate ${i} must be finite`);
-		view.setFloat64(offset, xi, true);
-		view.setFloat64(offset + 8, yi, true);
-		offset += 16;
-	}
-	return createHash("sha256").update(new Uint8Array(bytes)).digest("hex");
 }
 
 function copyConvergencePolicy(policy: SteadyConvergencePolicy | undefined): SteadyConvergencePolicy {
@@ -272,7 +225,7 @@ export function createCfdRequest(input: CfdRequestInput): CfdRequest {
 	});
 	return Object.freeze({
 		id: randomUUID(),
-		geometry: copyCoordinates(input.geometry),
+		geometry: canonicalizeCfdGeometry(input.geometry),
 		alpha: input.alpha,
 		reynolds: input.reynolds,
 		mach: input.mach,

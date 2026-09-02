@@ -36,7 +36,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { AeroResult, Airfoil, Polar } from "../../core/types";
 import { getDataDir } from "../../core/paths";
-import type { CfdReferenceValues } from "../cfd/types";
+import type { CfdGeometrySnapshot, CfdReferenceValues } from "../cfd/types";
 import { runCommandTreeArgv, type RunCommandTreeArgvOptions } from "../process-runner";
 import {
 	OPENFOAM_TUTORIAL_CONVERGENCE_POLICY,
@@ -44,6 +44,7 @@ import {
 	type CfdConvergenceEvidence,
 } from "../cfd/convergence";
 import { CfdError } from "../cfd/errors";
+import { canonicalizeCfdGeometry } from "../cfd/geometry";
 import {
 	createOpenFOAMTutorialResultMetadata,
 	type OpenFOAMTutorialResultMetadata,
@@ -111,6 +112,8 @@ export interface FoamRunOptions {
 	reference?: CfdReferenceValues;
 	/** Exact probed installation selected by the neutral backend. */
 	installation?: OpenFOAMRunInstallation;
+	/** Canonical neutral geometry snapshot; bypasses repeated normalization. */
+	geometrySnapshot?: CfdGeometrySnapshot;
 	/**
 	 * Airfoil to mesh. Omit for NACA 0012 (the bundled geometry). When given, its
 	 * coordinates are turned into a triSurface the case projects onto, so any
@@ -757,16 +760,24 @@ export function prepareOpenFOAMTutorialCase(opts: FoamRunOptions): OpenFOAMPrepa
 	if (invalid) {
 		throw new CfdError("unsupported-request", invalid, { backend: "openfoam", retryable: false });
 	}
-	if (opts.airfoil?.coordinates) {
-		const geometryError = validateAirfoilForCfd(
-			opts.airfoil.coordinates.x,
-			opts.airfoil.coordinates.y,
-		);
-		if (geometryError) {
-			throw new CfdError("invalid-geometry", `Cannot mesh this airfoil for CFD: ${geometryError}`, {
-				backend: "openfoam",
-				retryable: false,
+	let geometrySnapshot = opts.geometrySnapshot;
+	if (!geometrySnapshot && opts.airfoil?.coordinates) {
+		try {
+			geometrySnapshot = canonicalizeCfdGeometry({
+				name: opts.airfoil.name,
+				x: opts.airfoil.coordinates.x,
+				y: opts.airfoil.coordinates.y,
 			});
+		} catch (error) {
+			if (error instanceof CfdError && error.code === "invalid-geometry") {
+				throw new CfdError("invalid-geometry", `Cannot mesh this airfoil for CFD: ${error.message}`, {
+					backend: "openfoam",
+					cause: error,
+					retryable: false,
+					details: error.details,
+				});
+			}
+			throw error;
 		}
 	}
 
@@ -842,8 +853,8 @@ export function prepareOpenFOAMTutorialCase(opts: FoamRunOptions): OpenFOAMPrepa
 	// projection (file + the four shape extents) at it.
 	const geomSteps: string[] = [];
 	let temporaryGeometryDir: string | undefined;
-	if (opts.airfoil?.coordinates) {
-		const { x, y } = opts.airfoil.coordinates;
+	if (geometrySnapshot) {
+		const { x, y } = geometrySnapshot;
 		temporaryGeometryDir = mkdtempSync(join(tmpdir(), "aerotui-foam-"));
 		const objPath = join(temporaryGeometryDir, "airfoil.obj");
 		writeFileSync(objPath, airfoilToObj(x, y));
@@ -1152,37 +1163,21 @@ export async function runAirfoilPolarCFD(opts: FoamPolarOptions): Promise<Polar>
  * in the OpenFOAM pipeline on a degenerate profile.
  */
 export function validateAirfoilForCfd(x: ArrayLike<number>, y: ArrayLike<number>): string | null {
-	if (x.length !== y.length) {
-		return `coordinate arrays differ in length (${x.length} x vs ${y.length} y)`;
+	try {
+		canonicalizeCfdGeometry({ name: "airfoil", x, y });
+		return null;
+	} catch (error) {
+		if (error instanceof CfdError && error.code === "invalid-geometry") return error.message;
+		throw error;
 	}
-	if (x.length < 8) {
-		return `too few points (${x.length}) to form a surface — need at least 8`;
-	}
-	for (let i = 0; i < x.length; i++) {
-		if (!Number.isFinite(x[i]) || !Number.isFinite(y[i])) {
-			return "coordinates contain non-finite values (NaN/Infinity)";
-		}
-	}
-	let minimumX = x[0];
-	let maximumX = x[0];
-	let minimumY = y[0];
-	let maximumY = y[0];
-	for (let i = 1; i < x.length; i++) {
-		if (x[i] < minimumX) minimumX = x[i];
-		if (x[i] > maximumX) maximumX = x[i];
-		if (y[i] < minimumY) minimumY = y[i];
-		if (y[i] > maximumY) maximumY = y[i];
-	}
-	const chord = maximumX - minimumX;
-	const thickness = maximumY - minimumY;
-	if (chord <= 1e-6) return "zero chord (all x equal) — not a usable profile";
-	if (thickness <= 1e-6) return "zero thickness (all y equal) — not a usable profile";
-	return null;
 }
 
 /** Airfoil coordinates → a triSurface OBJ: the 2D profile swept along span (y). */
 function airfoilToObj(x: ArrayLike<number>, y: ArrayLike<number>, span = 0.5): string {
-	const n = x.length;
+	const n =
+		x.length > 1 && x[0] === x[x.length - 1] && y[0] === y[y.length - 1]
+			? x.length - 1
+			: x.length;
 	const lines = ["# AeroTUI airfoil triSurface (chord x, span y, thickness z)", "g airfoil"];
 	// vertices: left span station then right station (OBJ z = airfoil thickness)
 	for (let i = 0; i < n; i++) lines.push(`v ${x[i]} ${-span} ${y[i]}`);
@@ -1201,11 +1196,15 @@ function airfoilToObj(x: ArrayLike<number>, y: ArrayLike<number>, span = 0.5): s
 
 /** The four shape anchors the blockMeshDict projects from: edges + crests. */
 export function airfoilProjectionAnchors(x: ArrayLike<number>, y: ArrayLike<number>) {
+	const count =
+		x.length > 1 && x[0] === x[x.length - 1] && y[0] === y[y.length - 1]
+			? x.length - 1
+			: x.length;
 	let lead = 0;
 	let trail = 0;
 	let up = 0;
 	let lo = 0;
-	for (let i = 1; i < x.length; i++) {
+	for (let i = 1; i < count; i++) {
 		if (x[i] < x[lead]) lead = i;
 		if (x[i] > x[trail]) trail = i;
 		if (y[i] > y[up]) up = i;
@@ -1215,7 +1214,7 @@ export function airfoilProjectionAnchors(x: ArrayLike<number>, y: ArrayLike<numb
 	const trailingTolerance = Math.max(chord * 1e-10, Number.EPSILON * 32);
 	let trailingY = 0;
 	let trailingPoints = 0;
-	for (let i = 0; i < x.length; i++) {
+	for (let i = 0; i < count; i++) {
 		if (Math.abs(x[i] - x[trail]) <= trailingTolerance) {
 			trailingY += y[i];
 			trailingPoints++;

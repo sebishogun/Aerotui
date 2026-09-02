@@ -17,6 +17,9 @@ const convergence = {
 	reasons: [],
 };
 
+const geometryX = [1, 0.75, 0.5, 0.25, 0, 0.25, 0.5, 0.75, 1];
+const geometryY = [0.01, 0.06, 0.09, 0.07, 0, -0.06, -0.07, -0.04, -0.01];
+
 function resultInput() {
 	return {
 		requestId: "request-1",
@@ -56,8 +59,8 @@ function resultInput() {
 
 describe("neutral CFD request contract", () => {
 	test("copies coordinate buffers exactly once into an immutable snapshot", () => {
-		const x = new Float64Array([1, 0, 1]);
-		const y = new Float64Array([0, 0, 0]);
+		const x = new Float64Array(geometryX);
+		const y = new Float64Array(geometryY);
 		const request = createCfdRequest({
 			geometry: { name: "test", x, y },
 			alpha: 0,
@@ -71,7 +74,7 @@ describe("neutral CFD request contract", () => {
 		x[0] = 9;
 		y[0] = 9;
 		expect(request.geometry.x[0]).toBe(1);
-		expect(request.geometry.y[0]).toBe(0);
+		expect(request.geometry.y[0]).toBe(0.01);
 		expect(request.geometry.x).not.toBe(x);
 		expect(Object.isFrozen(request)).toBe(true);
 		expect(Object.isFrozen(request.geometry)).toBe(true);
@@ -88,14 +91,14 @@ describe("neutral CFD request contract", () => {
 		};
 		const a = createCfdRequest({
 			...base,
-			geometry: { name: "first", x: [1, 0, 1], y: [0, 0, -0] },
+			geometry: { name: "first", x: geometryX, y: geometryY },
 		});
 		const b = createCfdRequest({
 			...base,
 			geometry: {
 				name: "second",
-				x: new Float64Array([1, 0, 1]),
-				y: new Float64Array([0, 0, 0]),
+				x: new Float64Array(geometryX),
+				y: new Float64Array(geometryY),
 			},
 		});
 		expect(a.geometry.digest).toBe(b.geometry.digest);
@@ -104,7 +107,7 @@ describe("neutral CFD request contract", () => {
 
 	test("rejects non-finite and unbounded inputs at construction", () => {
 		const valid = {
-			geometry: { name: "test", x: [1, 0, 1], y: [0, 0, 0] },
+			geometry: { name: "test", x: geometryX, y: geometryY },
 			alpha: 0,
 			reynolds: 1e6,
 			mach: 0,
@@ -116,7 +119,13 @@ describe("neutral CFD request contract", () => {
 			{ ...valid, alpha: Number.NaN },
 			{ ...valid, reynolds: Number.POSITIVE_INFINITY },
 			{ ...valid, mach: Number.NaN },
-			{ ...valid, geometry: { ...valid.geometry, y: [0, Number.NEGATIVE_INFINITY, 0] } },
+			{
+				...valid,
+				geometry: {
+					...valid.geometry,
+					y: [0.01, Number.NEGATIVE_INFINITY, 0.09, 0.07, 0, -0.06, -0.07, -0.04, -0.01],
+				},
+			},
 			{ ...valid, iterations: 0 },
 		]) {
 			expect(() => createCfdRequest(input)).toThrow(CfdError);
