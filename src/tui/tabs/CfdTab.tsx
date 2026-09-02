@@ -170,10 +170,10 @@ export function CfdTab() {
 			inc: () => setAlpha((a) => round1(a + 0.5)),
 		},
 		{
-			// Reference speed only — the solver is incompressible (Mach 0); the
-			// speed sets Re (rho·U·c/mu), never a Mach number.
+			// This tutorial UI sends the Mach 0 request sentinel; speed
+			// sets both Re and the tutorial's actual low Mach number.
 			label: "freestream",
-			value: () => `${speed()} m/s · M 0 (incompressible)`,
+			value: () => `${speed()} m/s · request M 0`,
 			dec: () => setSpeed((s) => Math.max(10, s - 5)),
 			inc: () => setSpeed((s) => Math.min(280, s + 5)),
 		},
@@ -647,13 +647,12 @@ export function CfdTab() {
 			Top_Xtr: 0,
 			Bot_Xtr: 0,
 			source: "openfoam",
-			converged: r.completed,
+			converged: r.convergence.state === "converged",
 		};
 		const polar: Polar = {
 			airfoil: provenance.airfoil,
 			Re: provenance.Re,
-			// The solve is incompressible — the reference speed set Re only. The
-			// old speed/343 relabelled a fixed-speed solve as a Mach 0.15 run.
+			// Preserve the request sentinel; actual tutorial Mach is metadata.
 			Mach: 0,
 			Ncrit: 9,
 			points: [point],

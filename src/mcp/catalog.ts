@@ -217,7 +217,7 @@ export const TOOL_CATALOG = {
 		category: "analysis",
 		displayName: "Run CFD (OpenFOAM)",
 		summary: "Run a real CFD (OpenFOAM) solve",
-		description: "Run steady-RANS CFD on an airfoil (by name) OR a wing section (componentId + station). Minutes/point; needs OpenFOAM installed. Returns CL, CD, CM, L/D from the solve. The solver is incompressible — Mach must be 0 (nonzero Mach is rejected). This is the first-class 'run CFD' verb — same solver as analyze_airfoil engine='openfoam'.",
+		description: "Run the OpenFOAM tutorial low-Mach compressible diagnostic on an airfoil (by name) OR a wing section (componentId + station). Minutes/point; needs OpenFOAM installed. Returns CL, CD, CM, L/D from the solve. Mach must be 0 as the request sentinel; actual Mach follows freestream speed. This is the first-class 'run CFD' verb — same solver as analyze_airfoil engine='openfoam'.",
 		returns: "CL, CD, CM, L/D from the CFD solve (source='openfoam')",
 		schema: {
 			airfoil: z.string().optional().describe('Airfoil name/NACA designation (e.g. "NACA 0012"). Omit if using componentId.'),
@@ -225,7 +225,7 @@ export const TOOL_CATALOG = {
 			station: z.number().min(0).max(1).optional().describe("Spanwise station 0-1 for componentId extraction (default: 0 = root)."),
 			alpha: z.number().describe("Angle of attack in degrees"),
 			Re: z.number().describe("Reynolds number"),
-			Mach: z.number().optional().describe("Mach number (default: 0). The OpenFOAM solver is incompressible — only Mach 0 is accepted; a nonzero Mach is rejected."),
+			Mach: z.number().optional().describe("Mach request (default: 0). This tutorial API accepts only 0 as its request sentinel; the solver runs low-Mach compressible physics at its configured speed."),
 		},
 	},
 	analyze_airfoil: {

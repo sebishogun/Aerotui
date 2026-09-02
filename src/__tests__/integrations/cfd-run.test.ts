@@ -1,7 +1,7 @@
 /**
  * OpenFOAM run-hardening regressions (round-1 audit findings):
  *  - F1: Mach semantics — nonzero Mach rejects BEFORE any solver spawn; Mach 0
- *        (the incompressible sentinel) works.
+ *        (the tutorial request sentinel) works.
  *  - F2: default CFD calls get collision-safe per-run case directories;
  *        concurrent calls in the same tick/process never share a caseDir.
  *  - F3: diverged/partial solves carry a truthful `completed`; polar
@@ -47,6 +47,20 @@ const UNCONVERGED: FoamResult["convergence"] = {
 	forceWindowSamples: 100,
 	windowSpan: { CL: 0.1, CD: 0.01, CM: 0.1 },
 	reasons: ["CL rolling-window span exceeded 0.001"],
+};
+
+const TUTORIAL_METADATA: FoamResult["metadata"] = {
+	requestedMach: 0,
+	speedMps: 50,
+	temperatureK: 298,
+	speedOfSoundMps: 346,
+	actualMach: 50 / 346,
+	densityConvention: "force-reference",
+	referenceDensityKgPerM3: 1.2,
+	dynamicViscosityPaS: 6e-5,
+	turbulenceModel: "kOmegaSST",
+	wallTreatment: "tutorial-wall-functions",
+	templateContractId: "openfoam-foundation-aerofoil-tutorial-v1",
 };
 
 // ---------------------------------------------------------------------------
@@ -105,6 +119,7 @@ function completedResult(over: Partial<FoamResult> = {}): FoamResult {
 		iterations: 100,
 		completed: true,
 		convergence: CONVERGED,
+		metadata: TUTORIAL_METADATA,
 		caseDir: "/case",
 		history: [],
 		...over,
@@ -130,7 +145,7 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe("validateCfdConditions (F4 shared boundary)", () => {
-	test("accepts the incompressible sentinel and valid boundary values", () => {
+	test("accepts the tutorial request sentinel and valid boundary values", () => {
 		expect(validateCfdConditions({ alpha: 0, reynolds: 1e-6, Mach: 0 })).toBeNull();
 		expect(validateCfdConditions({ alpha: -20, reynolds: 1 })).toBeNull();
 		expect(validateCfdConditions({ alpha: 90, reynolds: 1e9, Mach: undefined })).toBeNull();
@@ -149,7 +164,7 @@ describe("validateCfdConditions (F4 shared boundary)", () => {
 		expect(validateCfdConditions({ alpha: Number.POSITIVE_INFINITY, reynolds: 1e6 })).toMatch(/finite/);
 	});
 
-	test("rejects finite nonzero Mach (incompressible solver) and non-finite Mach", () => {
+	test("rejects finite nonzero requested Mach and non-finite Mach", () => {
 		expect(validateCfdConditions({ alpha: 5, reynolds: 1e6, Mach: 0.3 })).toMatch(/Mach must be 0/);
 		expect(validateCfdConditions({ alpha: 5, reynolds: 1e6, Mach: -0.1 })).toMatch(/Mach must be 0/);
 		expect(validateCfdConditions({ alpha: 5, reynolds: 1e6, Mach: Number.NaN })).toMatch(/finite/);
@@ -164,7 +179,7 @@ describe("validateCfdConditions (F4 shared boundary)", () => {
 		expect(validateCfdConditions({ alpha: 5, reynolds: 1e6, speed: Number.NEGATIVE_INFINITY })).toMatch(/finite/);
 		// Valid boundary: a small but positive speed is accepted.
 		expect(validateCfdConditions({ alpha: 5, reynolds: 1e6, speed: 1 })).toBeNull();
-		// Mach stays the incompressible sentinel alongside the speed check.
+		// Mach stays the tutorial request sentinel alongside the speed check.
 		expect(validateCfdConditions({ alpha: 5, reynolds: 1e6, speed: 50, Mach: 0 })).toBeNull();
 	});
 });
@@ -205,6 +220,19 @@ describe("runAirfoilCFD Mach gate (F1)", () => {
 		expect(rAbs.Cm).toBeCloseTo(-0.004, 3);
 		expect(r0.iterations).toBe(100);
 		expect(r0.history.length).toBe(2);
+		expect(r0.metadata).toMatchObject({
+			requestedMach: 0,
+			speedMps: 50,
+			temperatureK: 298,
+			densityConvention: "force-reference",
+			referenceDensityKgPerM3: 1.2,
+			dynamicViscosityPaS: 6e-5,
+			turbulenceModel: "kOmegaSST",
+			wallTreatment: "tutorial-wall-functions",
+			templateContractId: "openfoam-foundation-aerofoil-tutorial-v1",
+		});
+		expect(r0.metadata.actualMach).toBeGreaterThan(0.13);
+		expect(r0.metadata.actualMach).toBeLessThan(0.16);
 		expect(scripts.length).toBe(2);
 	});
 

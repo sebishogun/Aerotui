@@ -118,7 +118,7 @@ describe("steady CFD convergence", () => {
 });
 ```
 
-Add a legacy-polar regression to `cfd-run.test.ts`: a `FoamResult` with `completed: true` and `convergence.state: "unconverged"` must be omitted from the polar and listed in `failedAlphas`.
+Add a tutorial-polar regression to `cfd-run.test.ts`: a `FoamResult` with `completed: true` and `convergence.state: "unconverged"` must be omitted from the polar and listed in `failedAlphas`.
 
 **Step 2: Run the focused tests and verify RED**
 
@@ -156,9 +156,9 @@ export interface CfdConvergenceEvidence {
 - return `converged` only when every declared residual and rolling-force criterion passes; and
 - reject a non-finite criterion input rather than comparing it.
 
-Move the pure force parser into `openfoam/parser.ts`, re-export it from `service.ts` for current callers, require every accepted numeric column to satisfy `Number.isFinite`, and throw `malformed output: non-finite force coefficient` if a data-looking row is non-finite. Add `convergence: CfdConvergenceEvidence` to `FoamResult`; capture final required residuals from streamed OpenFOAM log lines and evaluate the configured policy after parsing force coefficients. A legacy polar point enters `points` only when `completed` is true and `convergence.state === "converged"`.
+Move the pure force parser into `openfoam/parser.ts`, re-export it from `service.ts` for current callers, require every accepted numeric column to satisfy `Number.isFinite`, and throw `malformed output: non-finite force coefficient` if a data-looking row is non-finite. Add `convergence: CfdConvergenceEvidence` to `FoamResult`; capture final required residuals from streamed OpenFOAM log lines and evaluate the configured policy after parsing force coefficients. A tutorial polar point enters `points` only when `completed` is true and `convergence.state === "converged"`.
 
-Do not tune tolerances in this task. Give the legacy diagnostic path an explicit policy constant and report failed criteria; Task 18 introduces preset-owned candidate values, and Tasks 19-23 can promote only values backed by passing evidence.
+Do not tune tolerances in this task. Give the tutorial diagnostic path an explicit policy constant and report failed criteria; Task 18 introduces preset-owned candidate values, and Tasks 19-23 can promote only values backed by passing evidence.
 
 **Step 4: Run focused and existing CFD tests**
 
@@ -262,7 +262,7 @@ git add src/integrations/openfoam/service.ts src/__tests__/integrations/openfoam
 git commit -m "fix(openfoam): center trailing-edge projection"
 ```
 
-### Task 3: Declare The Legacy OpenFOAM Physical Contract
+### Task 3: Declare The OpenFOAM Tutorial Physical Contract
 
 **Files:**
 - Create: `src/integrations/cfd/openfoam/physical-contract.ts`
@@ -275,22 +275,22 @@ git commit -m "fix(openfoam): center trailing-edge projection"
 ```ts
 import { describe, expect, test } from "bun:test";
 import {
-	LEGACY_OPENFOAM_CONTRACT,
-	deriveLegacyOpenFOAMConditions,
+	OPENFOAM_TUTORIAL_CONTRACT,
+	deriveOpenFOAMTutorialConditions,
 } from "../../../integrations/cfd/openfoam/physical-contract";
 
-describe("legacy OpenFOAM physical contract", () => {
+describe("OpenFOAM tutorial physical contract", () => {
 	test("reports the actual low-Mach compressible formulation", () => {
-		expect(LEGACY_OPENFOAM_CONTRACT.formulation).toBe("compressible-low-mach");
-		expect(LEGACY_OPENFOAM_CONTRACT.thermo).toBe("perfect-gas");
-		const result = deriveLegacyOpenFOAMConditions(50, 298);
+		expect(OPENFOAM_TUTORIAL_CONTRACT.formulation).toBe("compressible-low-mach");
+		expect(OPENFOAM_TUTORIAL_CONTRACT.thermo).toBe("perfect-gas");
+		const result = deriveOpenFOAMTutorialConditions(50, 298);
 		expect(result.actualMach).toBeGreaterThan(0.13);
 		expect(result.actualMach).toBeLessThan(0.16);
 	});
 
-	test("keeps Mach zero only as the legacy low-speed request sentinel", () => {
-		expect(LEGACY_OPENFOAM_CONTRACT.requestMach).toBe("zero-sentinel");
-		expect(LEGACY_OPENFOAM_CONTRACT.qualification).toBe("diagnostic-only");
+	test("keeps Mach zero only as the tutorial request sentinel", () => {
+		expect(OPENFOAM_TUTORIAL_CONTRACT.requestMach).toBe("zero-sentinel");
+		expect(OPENFOAM_TUTORIAL_CONTRACT.qualification).toBe("diagnostic-only");
 	});
 });
 ```
@@ -306,7 +306,7 @@ Expected: FAIL because no explicit physical contract exists and current comments
 Define:
 
 ```ts
-export const LEGACY_OPENFOAM_CONTRACT = Object.freeze({
+export const OPENFOAM_TUTORIAL_CONTRACT = Object.freeze({
 	id: "openfoam-foundation-aerofoil-tutorial-v1",
 	formulation: "compressible-low-mach",
 	thermo: "perfect-gas",
@@ -319,7 +319,7 @@ export const LEGACY_OPENFOAM_CONTRACT = Object.freeze({
 } as const);
 ```
 
-Compute actual Mach as `speed / sqrt(gamma * gasConstant * temperature)`. Include requested Mach, speed, temperature, actual Mach, density convention, viscosity, turbulence model, wall treatment, and template contract ID in the returned legacy result metadata. Correct source comments and MCP text to say this compatibility case is a low-Mach compressible diagnostic whose public `Mach=0` remains the old low-speed sentinel. Do not rename it qualified and do not accept a nonzero request Mach yet.
+Compute actual Mach as `speed / sqrt(gamma * gasConstant * temperature)`. Include requested Mach, speed, temperature, actual Mach, density convention, viscosity, turbulence model, wall treatment, and template contract ID in the returned tutorial result metadata. Correct source comments and MCP text to say this tutorial case is a low-Mach compressible diagnostic whose public `Mach=0` is a request sentinel. Do not call it qualified and do not accept a nonzero request Mach yet.
 
 **Step 4: Run contract and public-wording tests**
 
@@ -539,7 +539,7 @@ The registry has explicit `registerCfdBackend`, `getCfdBackend`, and `listCfdBac
 
 Refactor OpenFOAM detection into `openfoam/probe.ts`. Source known bashrc candidates through positional argv, identify Foundation versus OpenCFD, and run a bounded minimal capability probe rather than infer support from command names. Cache by canonical executable path, distribution family, and reported version. Keep `detectOpenFOAM()` wrappers for current UI callers until Task 28 migrates them.
 
-**Step 4: Run capability tests and legacy status tests**
+**Step 4: Run capability and tutorial-status tests**
 
 Run:
 
@@ -570,17 +570,17 @@ git commit -m "feat(cfd): add backend capability registry"
 
 **Step 1: Write failing adapter tests**
 
-Inject the legacy case preparer/executor and assert:
+Inject the tutorial case preparer/executor and assert:
 
 - one immutable coordinate snapshot reaches preparation;
 - request alpha/Re/Mach/reference values map exactly once;
 - completion, convergence, and diagnostic support remain separate;
 - absent transition positions become `NaN`, not zero;
-- legacy case retention and caller-owned directory safety remain intact;
+- current case retention and caller-owned directory safety remain intact;
 - all provenance fields required by `CfdResult` are present; and
-- legacy parser/errors map to stable `CfdError` codes.
+- tutorial parser/errors map to stable `CfdError` codes.
 
-**Step 2: Run adapter and legacy tests and verify RED**
+**Step 2: Run adapter and tutorial tests and verify RED**
 
 Run:
 
@@ -593,9 +593,9 @@ timeout 180s bun test --timeout 60000 \
 
 Expected: FAIL because OpenFOAM returns `FoamResult` directly and writes zero transition sentinels.
 
-**Step 3: Implement the adapter and narrow legacy seams**
+**Step 3: Implement the adapter and narrow tutorial seams**
 
-Register an `openfoamBackend` whose preparation delegates to narrowly exported geometry/case functions and whose execution maps the legacy result into `CfdResult`. Populate provenance with AeroTUI version/commit, OpenFOAM family/version/executable, physical contract, preset/schema version, config/geometry/mesh digests, conditions/reference values, platform, timestamps, command argv, exit status, and support-manifest revision. Never include the whole environment.
+Register an `openfoamBackend` whose preparation delegates to narrowly exported geometry/case functions and whose execution maps the tutorial result into `CfdResult`. Populate provenance with AeroTUI version/commit, OpenFOAM family/version/executable, physical contract, preset/schema version, config/geometry/mesh digests, conditions/reference values, platform, timestamps, command argv, exit status, and support-manifest revision. Never include the whole environment.
 
 Keep `runAirfoilCFD` and `runAirfoilPolarCFD` as compatibility wrappers over the same extracted implementation while Tasks 25-27 migrate public callers. Do not leave two independent OpenFOAM solve paths.
 
@@ -632,7 +632,7 @@ git commit -m "refactor(cfd): adapt OpenFOAM to neutral results"
 Use two fake backends and an event log. Cover:
 
 - `auto` considers only installed, capable, qualified entries for explicit presets;
-- the separate legacy compatibility entry prefers OpenFOAM and labels support diagnostic-only;
+- the separate tutorial diagnostic entry prefers OpenFOAM and labels support diagnostic-only;
 - explicit unavailable or unqualified backends return `unsupported-request` with their exact reason;
 - both comparison validations finish before either preparation begins;
 - OpenFOAM completes before SU2 starts in comparison;
@@ -659,7 +659,7 @@ Expected: FAIL because selection/comparison orchestration does not exist.
 
 **Step 3: Implement one orchestration path**
 
-Export `inspectCfdSupport`, `selectCfdBackend`, `runCfd`, `runLegacyOpenFoamCfd`, and `compareCfd`. Resolve geometry before request construction. Validate all comparison participants first, then run them in the registry's stable order with the same request object. Emit typed phases `validating`, `preparing-geometry`, `meshing`, `launching`, `iterating`, `postprocessing`, and `validating-result`.
+Export `inspectCfdSupport`, `selectCfdBackend`, `runCfd`, `runOpenFoamTutorialCfd`, and `compareCfd`. Resolve geometry before request construction. Validate all comparison participants first, then run them in the registry's stable order with the same request object. Emit typed phases `validating`, `preparing-geometry`, `meshing`, `launching`, `iterating`, `postprocessing`, and `validating-result`.
 
 Comparison output records coefficient deltas, convergence/support, runtime, cell count, reference error when applicable, and explicit model/mesh differences. It does not turn agreement into qualification.
 
@@ -714,7 +714,7 @@ Expected: FAIL because current validation checks only length, finite values, cho
 
 Pre-size output `Float64Array`s. Translate leading edge to x=0, scale chord to 1, choose a stable clockwise surface ordering starting at the upper trailing edge, remove only adjacent points inside the declared tolerance, close the loop exactly once, and calculate SHA-256 from canonical little-endian float bytes plus schema version. Use an index-based segment intersection check; do not allocate point objects in the O(n^2) loop.
 
-Return structured `invalid-geometry` details. Have the legacy OpenFOAM validator delegate to this function while preserving its existing human-readable prefix.
+Return structured `invalid-geometry` details. Have the tutorial OpenFOAM validator delegate to this function while preserving its existing human-readable prefix.
 
 **Step 4: Run geometry, OpenFOAM, and type tests**
 
@@ -817,7 +817,7 @@ Use versioned JSON records for reference source and redistribution terms, geomet
 
 `support-manifest.json` is generated from reviewed checked-in evidence and starts with no qualified backend/preset entries. It may list detected/tested tuples as `diagnostic-only`, plus `scale-resolving-3d` as disabled. Add `support:generate` and `support:check`; generation sorts stable tuple IDs, validates every linked hash, and omits any failed or revoked tuple. Runtime selection reads this manifest through typed validation; malformed, stale, missing, failed, or revoked evidence fails closed to unsupported. Never hand-edit a qualified row.
 
-Keep legacy `CFD_PRESETS` verification as a diagnostic utility while CLI/MCP/documentation callers migrate in Tasks 26, 27, and 37. Do not translate broad coefficient bands into qualification.
+Keep the current `CFD_PRESETS` verification as a diagnostic utility while CLI/MCP/documentation callers migrate in Tasks 26, 27, and 37. Do not translate broad coefficient bands into qualification.
 
 **Step 4: Run qualification and registry tests**
 
@@ -1030,7 +1030,7 @@ Expected: FAIL because retention is OpenFOAM-specific and SU2 has no artifact co
 
 **Step 3: Extract the case store and bounded artifact descriptors**
 
-Move generic marker/retention behavior to `case-store.ts`, parameterized by backend ID and case prefix. Keep the existing legacy OpenFOAM compatibility root at `<dataDir>/openfoam/runs` so retained inspectable cases do not move. Put new explicit-preset OpenFOAM and SU2 cases under `<dataDir>/cfd/runs/<backend>/`; leave old cases untouched and keep caller-owned directories outside pruning.
+Move generic marker/retention behavior to `case-store.ts`, parameterized by backend ID and case prefix. Keep the current OpenFOAM tutorial root at `<dataDir>/openfoam/runs` so retained inspectable cases do not move during development. Put new explicit-preset OpenFOAM and SU2 cases under `<dataDir>/cfd/runs/<backend>/`; leave existing cases untouched and keep caller-owned directories outside pruning.
 
 Artifact discovery uses `lstat`, canonical case roots, fixed names/globs, maximum file counts, and lazy descriptors `{ kind, path, bytes, sha256? }`. It never reads volume fields into the normal result or follows a symlink outside the case.
 
@@ -1177,7 +1177,7 @@ git commit -m "test(cfd): automate qualification evidence"
 
 **Step 1: Write failing owned-case golden tests**
 
-Assert an explicit `low-speed-steady` request never reads `$FOAM_TUTORIALS`, both supported distribution families render complete owned dictionaries, reference directions/signs are identical to SU2, alpha 0 geometry and force setup are symmetric, and all physical/numerical choices are present in provenance. Assert legacy omitted-preset commands still use the diagnostic tutorial compatibility route.
+Assert an explicit `low-speed-steady` request never reads `$FOAM_TUTORIALS`, both supported distribution families render complete owned dictionaries, reference directions/signs are identical to SU2, alpha 0 geometry and force setup are symmetric, and all physical/numerical choices are present in provenance. Assert omitted-preset commands still use the tutorial diagnostic route.
 
 **Step 2: Run the tests and verify RED**
 
@@ -1189,7 +1189,7 @@ Expected: FAIL because explicit runs still mutate the installed Foundation tutor
 
 Implement `low-speed-steady-v1` as constant-density incompressible RANS with Spalart-Allmaras, wall-resolved first-cell intent, second-order spatial numerics, and preset-owned residual/rolling-force criteria. Foundation uses its probed modular incompressible solver family; OpenCFD uses its probed equivalent. The SU2 preset uses `INC_RANS`, the same turbulence model, coordinate/reference convention, farfield domain, Gmsh source mesh, and convergence policy.
 
-Templates contain no request string interpolation. Render typed scalar/vector values into owned files, then hash final bytes. A distribution/model probe failure makes that tuple unsupported. Keep the old low-Mach perfect-gas tutorial only under the explicit legacy diagnostic path.
+Templates contain no request string interpolation. Render typed scalar/vector values into owned files, then hash final bytes. A distribution/model probe failure makes that tuple unsupported. Keep the current low-Mach perfect-gas tutorial only under the explicit tutorial diagnostic path.
 
 **Step 4: Run owned-case and adapter tests**
 
@@ -1425,7 +1425,7 @@ Expected: FAIL because nonzero-Mach CFD is currently rejected and no compressibl
 
 **Step 3: Add typed backend configurations and the RAE 2822 Case 9 fixture**
 
-Use an independently reviewed RAE 2822 Case 9 geometry/reference source with redistribution terms, exact operating conditions, surface-pressure data, and source hashes. Implement backend-specific steady compressible RANS templates with the same geometry/reference convention and record turbulence/numerical differences. Do not route this through the legacy tutorial sentinel.
+Use an independently reviewed RAE 2822 Case 9 geometry/reference source with redistribution terms, exact operating conditions, surface-pressure data, and source hashes. Implement backend-specific steady compressible RANS templates with the same geometry/reference convention and record turbulence/numerical differences. Do not route this through the tutorial request sentinel.
 
 **Step 4: Run and review each candidate's complete qualification matrix**
 
@@ -1589,7 +1589,7 @@ Expected: FAIL because `su2` is absent and routing branches directly on OpenFOAM
 
 **Step 3: Derive public engine choices from one registry**
 
-Add `su2` additively to core source unions and registry metadata. Make config validation derive allowed explicit engines from `ENGINES`, with `auto` represented separately. Existing `analyze -e openfoam` and `polar -e openfoam` forms have no preset flag, so route them through `runLegacyOpenFoamCfd` and preserve their diagnostic compatibility behavior. Map explicit SU2 coefficient requests only to a qualified steady preset for the requested conditions. Project common results into `AeroResult`/`Polar`, set `converged` from the common convergence state, and use `NaN` for unknown transition positions internally. Keep `auto` selection unchanged and fast.
+Add `su2` additively to core source unions and registry metadata. Make config validation derive allowed explicit engines from `ENGINES`, with `auto` represented separately. Existing `analyze -e openfoam` and `polar -e openfoam` forms have no preset flag, so route them through `runOpenFoamTutorialCfd` and preserve their diagnostic behavior. Map explicit SU2 coefficient requests only to a qualified steady preset for the requested conditions. Project common results into `AeroResult`/`Polar`, set `converged` from the common convergence state, and use `NaN` for unknown transition positions internally. Keep `auto` selection unchanged and fast.
 
 Do not expose rich CFD histories through `AeroResult`; they remain in the common CFD result store.
 
@@ -1632,7 +1632,7 @@ git commit -m "feat(cfd): expose qualified SU2 engine routing"
 
 Extract a command handler with an injected orchestrator and output sink. Cover:
 
-- omitted `--backend` and `--preset` invoke the legacy OpenFOAM compatibility path;
+- omitted `--backend` and `--preset` invoke the OpenFOAM tutorial diagnostic path;
 - explicit run accepts `auto|openfoam|su2` and stable preset IDs;
 - `cfd compare` requests both qualified backends sequentially;
 - unsupported choices print the exact reason and exit nonzero before execution;
@@ -1664,7 +1664,7 @@ aerotui cfd run "NACA 0012" -a 5 -r 1000000 --backend su2 --preset low-speed-ste
 aerotui cfd compare "NACA 0012" -a 5 -r 1000000 --preset low-speed-steady
 ```
 
-Keep existing `cfd presets`, `cfd verify`, `analyze`, `polar`, `foampolar`, and VSP extraction forms valid. Make `cfd presets` print the shared product catalog and detected support matrix; retain `cfd verify` as a clearly labelled legacy broad-band diagnostic, not a qualification command. Print backend/version, support, process status, convergence state/reasons, CL/CD/CM, transitions, mesh size, runtime, and concise provenance. In JSON call the common JSON projection. Do not inline long histories or volume artifacts.
+Keep existing `cfd presets`, `cfd verify`, `analyze`, `polar`, `foampolar`, and VSP extraction forms valid. Make `cfd presets` print the shared product catalog and detected support matrix; retain `cfd verify` as a clearly labelled broad-band diagnostic, not a qualification command. Print backend/version, support, process status, convergence state/reasons, CL/CD/CM, transitions, mesh size, runtime, and concise provenance. In JSON call the common JSON projection. Do not inline long histories or volume artifacts.
 
 **Step 4: Run CLI, completion, and routing tests**
 
@@ -1703,7 +1703,7 @@ git commit -m "feat(cli): add qualified CFD backend controls"
 
 **Step 1: Write failing schema, handler, and resource tests**
 
-Assert the catalog remains the only parameter source, `cfd_run` gains optional `backend` and `preset`, omitted values preserve legacy behavior, relevant generic engine enums include `su2`, unsupported tuples are MCP errors before execution, and normal responses remain under the declared byte limit. Test result IDs against traversal, unknown IDs, symlinks, oversized files, and cross-case access. Test summary, history, and artifact metadata resources in legacy and lazy router modes.
+Assert the catalog remains the only parameter source, `cfd_run` gains optional `backend` and `preset`, omitted values preserve tutorial diagnostic behavior, relevant generic engine enums include `su2`, unsupported tuples are MCP errors before execution, and normal responses remain under the declared byte limit. Test result IDs against traversal, unknown IDs, symlinks, oversized files, and cross-case access. Test summary, history, and artifact metadata resources in eager and lazy router modes.
 
 **Step 2: Run MCP tests and verify RED**
 
@@ -1722,7 +1722,7 @@ Expected: FAIL because MCP hard-codes `engine: "openfoam"` and has no CFD result
 
 **Step 3: Register neutral handlers and bounded resources**
 
-Resolve airfoil/component geometry before constructing one request. Call the neutral orchestrator and return final coefficients, L/D, process/convergence/support state, concise provenance, unsupported reason, and opaque result ID. Migrate `cfd_list_presets` to the shared product catalog/support matrix and retain `cfd_verify` only as a labelled legacy diagnostic. Persist only an owned bounded `result.json` plus artifact descriptors after a run settles.
+Resolve airfoil/component geometry before constructing one request. Call the neutral orchestrator and return final coefficients, L/D, process/convergence/support state, concise provenance, unsupported reason, and opaque result ID. Migrate `cfd_list_presets` to the shared product catalog/support matrix and retain `cfd_verify` only as a labelled broad-band diagnostic. Persist only an owned bounded `result.json` plus artifact descriptors after a run settles.
 
 Register resource templates for `cfd-result://<id>/summary`, `cfd-result://<id>/history`, and `cfd-result://<id>/artifacts`. Validate IDs against a fixed syntax and owned result root. History resources return bounded JSON/CSV typed-column projections; artifact resources return metadata and explicit export paths, not inline volume fields. Ensure lazy routing registers the same handlers/resources or returns a documented unsupported resource capability rather than silently omitting them.
 
@@ -2443,7 +2443,7 @@ Expected: only intended changes, no whitespace errors, small task commits, no ge
 
 - Process completion can never be interpreted as convergence without residual and force/statistical evidence.
 - Generated symmetric trailing edges use their aft centerline; the alpha-zero OpenFOAM geometry regression remains covered.
-- The legacy OpenFOAM tutorial is labelled with its actual low-Mach perfect-gas physics and remains diagnostic-only.
+- The OpenFOAM tutorial is labelled with its actual low-Mach perfect-gas physics and remains diagnostic-only.
 - New public CFD callers use one immutable request/result/error/provenance contract and cannot silently switch backend or fidelity.
 - Comparison validates both backends first and executes them sequentially from the same geometry/reference snapshot.
 - Every selectable backend/preset/version/platform tuple links to passing reference, mesh/GCI, convergence, repeatability, near-wall/surface, perturbation, and negative-path evidence plus independent review.

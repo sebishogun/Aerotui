@@ -109,7 +109,7 @@ export async function analyze(
  * the user explicitly selects the CFD engine; throws a clear error if OpenFOAM
  * isn't detected (rather than silently degrading — CFD numbers are the point).
  * Flow conditions are validated at the shared boundary BEFORE detection or any
- * spawn: a finite nonzero Mach is refused (the solver is incompressible), so
+	 * spawn: a finite nonzero request Mach is refused by the tutorial API, so
  * no routed path can relabel a fixed-speed solve as an arbitrary-Mach result.
  */
 async function analyzeWithOpenFoamEngine(

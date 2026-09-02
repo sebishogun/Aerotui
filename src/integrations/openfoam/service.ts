@@ -1,5 +1,5 @@
 /**
- * OpenFOAM integration — high-fidelity steady RANS (kOmegaSST) for airfoils.
+ * OpenFOAM integration — tutorial-based steady RANS diagnostics for airfoils.
  *
  * AeroTUI doesn't install or manage OpenFOAM; it DETECTS an existing install
  * (the `etc/bashrc` that activates it) and drives the bundled
@@ -10,10 +10,10 @@
  * "terminal as viewer"), and parse Cl/Cd/Cm from the `forceCoeffsCompressible`
  * function object.
  *
- * INCOMPRESSIBLE BY DESIGN: the solver is steady incompressible RANS — Mach 0
- * is the documented sentinel (Re comes from rho·U·c/mu via the freestream
- * reference speed). Any finite nonzero Mach is rejected up front, never
- * relabelled as a compressible solve.
+ * The retained Foundation tutorial solves a perfect-gas energy equation and is
+ * therefore a low-Mach compressible case. Its public Mach=0 is a request
+ * sentinel; actual Mach follows the configured speed. A finite nonzero
+ * requested Mach is not accepted by this tutorial path.
  *
  * Phase 1 is the NACA 0012 case (the tutorial's projection mesh). Arbitrary
  * airfoils (coords → OBJ → mesh) are Phase 2.
@@ -37,10 +37,14 @@ import { dirname, join, resolve } from "node:path";
 import type { AeroResult, Airfoil, Polar } from "../../core/types";
 import { getDataDir } from "../../core/paths";
 import {
-	LEGACY_OPENFOAM_CONVERGENCE_POLICY,
+	OPENFOAM_TUTORIAL_CONVERGENCE_POLICY,
 	evaluateSteadyConvergence,
 	type CfdConvergenceEvidence,
 } from "../cfd/convergence";
+import {
+	createOpenFOAMTutorialResultMetadata,
+	type OpenFOAMTutorialResultMetadata,
+} from "../cfd/openfoam/physical-contract";
 import {
 	type GlyphOptions,
 	type StreamlineOptions,
@@ -74,10 +78,9 @@ export interface FoamRunOptions {
 	/** Reynolds number (chord = 1) */
 	reynolds: number;
 	/**
-	 * Mach number — the incompressible sentinel. The solver is incompressible:
-	 * Re is set by the freestream reference speed (rho·U·c/mu) and compressibility
-	 * is NOT solved. Only 0 (or absent) is accepted; a finite nonzero Mach is
-	 * rejected before any spawn rather than silently mislabelling the solve.
+	 * Low-speed request sentinel. Only 0 (or absent) is accepted by this API;
+	 * the tutorial itself is low-Mach compressible and its
+	 * actual Mach follows freestreamSpeed.
 	 */
 	Mach?: number;
 	/** solver iterations (steady); default 2000 */
@@ -96,9 +99,7 @@ export interface FoamRunOptions {
 	 * airfoil can be run — not just NACA 0012.
 	 */
 	airfoil?: { name: string; coordinates: { x: number[]; y: number[] } };
-	/** freestream reference speed, m/s — sets Re via rho·U·c/mu (default 50).
-	 *  The solve stays incompressible (Mach 0); speed does NOT set the Mach
-	 *  number. */
+	/** Freestream speed, m/s (default 50); sets Re via rho·U·c/mu and actual Mach. */
 	freestreamSpeed?: number;
 	/** turbulence model — RAS kOmegaSST/kOmega, or laminar (no turbulence). */
 	turbulenceModel?: TurbulenceModel;
@@ -163,6 +164,8 @@ export interface FoamResult {
 	completed: boolean;
 	/** residual and rolling-force evidence, independent of process completion */
 	convergence: CfdConvergenceEvidence;
+	/** Actual tutorial physics and dimensional conventions used for this run. */
+	metadata: OpenFOAMTutorialResultMetadata;
 	caseDir: string;
 	/** Cl/Cd/Cm vs iteration, for a convergence view */
 	history: { iter: number; Cl: number; Cd: number; Cm: number }[];
@@ -184,8 +187,8 @@ export interface SurfaceField {
 	field: string;
 }
 
-// Fixed low freestream speed → low Mach (~0.15) for incompressible-like aero.
-// Reynolds is then set purely by the viscosity: Re = rhoInf * speed * chord / mu.
+// Fixed low freestream speed gives actual M≈0.145 at the tutorial's 298 K.
+// Reynolds is set by viscosity: Re = rhoInf * speed * chord / mu.
 const SPEED = 50; // m/s
 const RHO_INF = 1.2; // kg/m^3 (matches the case's forceCoeffs rhoInf)
 const CHORD = 1; // lRef
@@ -376,9 +379,9 @@ export function resetOpenFOAMCache(): void {
 
 /**
  * Validate the flow conditions of a CFD request. Returns a human-readable
- * reason, or null when valid. Mach 0 (or absent) is the incompressible
- * sentinel; a finite nonzero Mach is refused — the solver is incompressible,
- * so accepting it would mislabel the result as a compressible solve.
+	 * reason, or null when valid. Mach 0 (or absent) is this tutorial API's
+ * low-speed request sentinel. The retained tutorial still solves low-Mach,
+ * perfect-gas compressible physics at the configured freestream speed.
  */
 export function validateCfdConditions(opts: {
 	alpha: number;
@@ -412,8 +415,8 @@ export function validateCfdConditions(opts: {
 	}
 	if (Mach !== 0) {
 		return (
-			"Mach must be 0 — the OpenFOAM engine is incompressible (Re is set via the " +
-			"freestream reference speed); a nonzero Mach would mislabel the solve. " +
+			"Mach must be 0 — this OpenFOAM tutorial API uses 0 as a low-speed request " +
+			"sentinel while the tutorial runs a low-Mach compressible perfect-gas solve. " +
 			"Use Mach=0 or a compressible engine (xfoil/neuralfoil)."
 		);
 	}
@@ -826,6 +829,13 @@ export async function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 	const speed = opts.freestreamSpeed ?? SPEED;
 	const mu = (RHO_INF * speed * CHORD) / opts.reynolds; // Re = rho*U*c/mu
 	const turbModel: TurbulenceModel = opts.turbulenceModel ?? "kOmegaSST";
+	const metadata = createOpenFOAMTutorialResultMetadata({
+		speedMps: speed,
+		dynamicViscosityPaS: mu,
+		referenceDensityKgPerM3: RHO_INF,
+		turbulenceModel: turbModel,
+		laminar: turbModel === "laminar",
+	});
 	const intensityPct = Math.max(0.1, opts.turbulenceIntensity ?? 5);
 	const { k: k0, omega: omega0 } = inletTurbulence(speed, intensityPct);
 	// Spalart-Allmaras' ν̃ is a few × the molecular viscosity (ν = μ/ρ), not an
@@ -987,9 +997,9 @@ export async function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 					residuals: residualTracker.residuals,
 					forceHistory: result.history,
 				},
-				LEGACY_OPENFOAM_CONVERGENCE_POLICY,
+				OPENFOAM_TUTORIAL_CONVERGENCE_POLICY,
 			);
-			return { ...result, completed, convergence, caseDir, yPlus };
+			return { ...result, completed, convergence, metadata, caseDir, yPlus };
 		} catch (e) {
 			throw code === 0
 				? e
@@ -1004,13 +1014,13 @@ export interface FoamPolarOptions {
 	/** angles of attack to sweep, degrees */
 	alphas: number[];
 	reynolds: number;
-	/** Mach number — incompressible sentinel only; nonzero rejected up front. */
+	/** Low-speed request sentinel only; nonzero rejected up front. */
 	Mach?: number;
 	/** iterations per point (default 1500 — polars favour trend over precision) */
 	iterations?: number;
 	/** the airfoil to mesh (full object, for the resulting Polar) */
 	airfoil: Airfoil;
-	/** freestream reference speed, m/s (sets Re only; the solve stays at Mach 0) */
+	/** Freestream speed, m/s; sets Reynolds number and the tutorial's actual Mach. */
 	freestreamSpeed?: number;
 	/** turbulence model (default kOmegaSST) */
 	turbulenceModel?: TurbulenceModel;

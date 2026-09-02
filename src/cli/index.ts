@@ -1285,8 +1285,7 @@ ${table}`);
 	const reynolds = parseNumber(values.re, 1e6);
 	const mach = values.mach ? parseNumber(values.mach, 0) : undefined;
 	// The shared boundary message (same wording as analyze/router/MCP): the
-	// solver is incompressible — only Mach 0 is accepted, before any detection
-	// or spawn.
+	// Tutorial API accepts only its Mach 0 request sentinel, before detection/spawn.
 	const invalid = validateCfdConditions({ alpha: a0, reynolds, Mach: mach });
 	if (invalid) {
 		console.error(`Error: ${invalid}`);

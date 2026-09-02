@@ -1,7 +1,7 @@
 /**
  * F1/F4 round-1 OpenFOAM findings at the MCP boundary: analyze_airfoil /
- * generate_polar / cfd_run must not relabel a fixed-speed incompressible solve
- * as arbitrary Mach — a finite nonzero Mach rejects with the shared boundary
+ * generate_polar / cfd_run must not relabel a fixed-speed tutorial solve
+ * as arbitrary requested Mach — a finite nonzero Mach rejects with the shared boundary
  * message (before any solver spawn), and the messages match the CLI/service
  * wording. No OpenFOAM is required: validation precedes detection.
  */
@@ -11,6 +11,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { TOOL_CATALOG } from "../../mcp/catalog";
 
 const PROJECT_ROOT = resolve(import.meta.dir, "../../..");
 let client: Client;
@@ -51,6 +52,12 @@ afterAll(async () => {
 });
 
 describe("MCP CFD Mach gate (F1)", () => {
+	test("describes the tutorial case as a low-Mach compressible diagnostic", () => {
+		expect(TOOL_CATALOG.cfd_run.description).toContain("low-Mach compressible diagnostic");
+		expect(TOOL_CATALOG.cfd_run.schema.Mach.description).toContain("request sentinel");
+		expect(TOOL_CATALOG.cfd_run.description).not.toContain("solver is incompressible");
+	});
+
 	test("analyze_airfoil with engine=openfoam rejects nonzero Mach", async () => {
 		const result = await client.callTool({
 			name: "execute_tool",

@@ -34,7 +34,7 @@ export interface SteadyConvergenceInput {
 	readonly forceHistory?: readonly ForceSample[];
 }
 
-export const LEGACY_OPENFOAM_CONVERGENCE_POLICY: SteadyConvergencePolicy = Object.freeze({
+export const OPENFOAM_TUTORIAL_CONVERGENCE_POLICY: SteadyConvergencePolicy = Object.freeze({
 	minimumSamples: 100,
 	windowSamples: 100,
 	residualLimits: Object.freeze({ p: 1e-5, U: 1e-5 }),
