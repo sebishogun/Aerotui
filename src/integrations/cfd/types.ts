@@ -278,6 +278,7 @@ export interface CfdArtifactDescriptor {
 	readonly path: string;
 	readonly format: string;
 	readonly bytes?: number;
+	readonly sha256?: string;
 }
 
 export interface CfdProvenance {

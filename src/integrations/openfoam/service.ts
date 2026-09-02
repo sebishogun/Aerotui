@@ -19,15 +19,12 @@
  * airfoils (coords → OBJ → mesh) are Phase 2.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import {
 	existsSync,
-	lstatSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
-	renameSync,
 	rmSync,
 	statSync,
 	writeFileSync,
@@ -36,6 +33,13 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { AeroResult, Airfoil, Polar } from "../../core/types";
 import { getDataDir } from "../../core/paths";
+import {
+	CASE_MARKER_FILE,
+	createCfdCaseStore,
+	RETAINED_CASE_COUNT,
+	RETAINED_CASE_MAX_AGE_MS,
+	type CfdCaseStore,
+} from "../cfd/case-store";
 import type { CfdGeometrySnapshot, CfdReferenceValues } from "../cfd/types";
 import { runCommandTreeArgv, type RunCommandTreeArgvOptions } from "../process-runner";
 import {
@@ -69,6 +73,7 @@ import {
 } from "./parser";
 
 export { parseForceCoeffText } from "./parser";
+export { CASE_MARKER_FILE, RETAINED_CASE_COUNT, RETAINED_CASE_MAX_AGE_MS };
 
 export interface OpenFOAMStatus {
 	available: boolean;
@@ -200,6 +205,7 @@ export interface OpenFOAMPreparedTutorialCase {
 	readonly managed: boolean;
 	readonly script: string;
 	readonly metadata: OpenFOAMTutorialResultMetadata;
+	readonly caseStore?: CfdCaseStore;
 	readonly temporaryGeometryDir?: string;
 }
 
@@ -394,40 +400,11 @@ export function validateCfdConditions(opts: {
 	return null;
 }
 
-/** Collision-safe per-run case root: <dataDir>/openfoam/runs (mkdir'd once). */
-function managedCaseRoot(): string {
-	const root = join(getDataDir(), "openfoam", "runs");
-	mkdirSync(root, { recursive: true });
-	return root;
-}
-
 // ---------------------------------------------------------------------------
-// Managed-case retention: bounded best-effort. A fresh ownership/activity
-// marker (PID + token, written atomically) is placed in every managed case
-// dir at creation and removed ONLY after all solve output parsing finishes —
-// on success, error, and abort. While the marker is present AND the owning
-// process is alive the case is ACTIVE and pruning never touches it; crashed
-// (dead-pid), malformed, and completed (marker removed) cases are pruned by a
-// small fixed count plus an age cap. Caller-owned explicit dirs are never
-// pruned (they live outside the managed root).
+// Tutorial compatibility wrappers over the shared CFD case store. This path
+// intentionally remains <dataDir>/openfoam/runs; explicit preset cases use the
+// store default at <dataDir>/cfd/runs/<backend>.
 // ---------------------------------------------------------------------------
-
-/** Ownership/activity marker file inside each managed case dir. */
-export const CASE_MARKER_FILE = ".aerotui-run.json";
-
-/** Retention: keep the newest N completed managed cases... */
-export const RETAINED_CASE_COUNT = 8;
-/** ...and nothing older than this (7 days). */
-export const RETAINED_CASE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-
-interface CaseMarker {
-	/** pid of the process that owns the run (liveness check for pruners) */
-	pid: number;
-	/** per-run token (distinguishes runs within the same pid) */
-	token: string;
-	/** fake-clock-amenable creation timestamp */
-	createdAt: number;
-}
 
 let nowMsImpl: (() => number) | null = null;
 
@@ -440,151 +417,27 @@ function nowMs(): number {
 	return nowMsImpl ? nowMsImpl() : Date.now();
 }
 
-/** Write the marker atomically (temp file + rename within the same dir). */
-function writeCaseMarker(caseDir: string): void {
-	const marker: CaseMarker = { pid: process.pid, token: randomUUID(), createdAt: nowMs() };
-	const target = join(caseDir, CASE_MARKER_FILE);
-	const tmp = `${target}.${marker.token}.tmp`;
-	writeFileSync(tmp, JSON.stringify(marker));
-	renameSync(tmp, target);
+function openFOAMTutorialCaseStore(): CfdCaseStore {
+	return createCfdCaseStore({
+		backend: "openfoam",
+		casePrefix: "case-",
+		root: join(getDataDir(), "openfoam", "runs"),
+		retainedCaseCount: RETAINED_CASE_COUNT,
+		retainedCaseMaxAgeMs: RETAINED_CASE_MAX_AGE_MS,
+		now: nowMs,
+	});
 }
 
-/**
- * Remove the ownership marker (best-effort). Called in the run's finally —
- * AFTER all solve output parsing — on every exit path; a marker-less case is
- * a completed case and becomes prunable under the count/age policy.
- */
 export function removeCaseMarker(caseDir: string): void {
-	try {
-		rmSync(join(caseDir, CASE_MARKER_FILE), { force: true });
-	} catch {
-		// best-effort — never mask the run result
-	}
+	openFOAMTutorialCaseStore().completeCase(caseDir);
 }
 
-/**
- * Create a fresh, owner-private case directory for a default CFD run.
- * mkdtemp's O_EXCL creation makes concurrent calls (same tick, same process,
- * or across processes) impossible to collide — every call owns its directory
- * and no run can rm/copy/read another's. The ownership marker is written
- * immediately; if a racing pruner removes the still-empty dir first, the
- * creation retries with a fresh directory.
- */
 export function createManagedCaseDir(): string {
-	for (let attempt = 0; attempt < 3; attempt++) {
-		const dir = mkdtempSync(join(managedCaseRoot(), "case-"));
-		try {
-			writeCaseMarker(dir);
-			return dir;
-		} catch (e) {
-			if ((e as NodeJS.ErrnoException).code === "ENOENT") continue; // dir vanished
-			throw e;
-		}
-	}
-	throw new Error("could not create a managed case directory");
+	return openFOAMTutorialCaseStore().createCase();
 }
 
-/** Is a pid alive from this process's view (EPERM = exists but not ours)? */
-function pidAlive(pid: number): boolean {
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch (e) {
-		return (e as NodeJS.ErrnoException).code === "EPERM";
-	}
-}
-
-/** Marker state: absent (completed/pre-marker), active, stale, or malformed. */
-type MarkerState = { kind: "absent" } | { kind: "active" } | { kind: "stale" } | { kind: "malformed" };
-
-function readCaseMarker(caseDir: string): MarkerState {
-	let raw: string;
-	try {
-		raw = readFileSync(join(caseDir, CASE_MARKER_FILE), "utf-8");
-	} catch (e) {
-		if ((e as NodeJS.ErrnoException).code === "ENOENT") return { kind: "absent" };
-		return { kind: "malformed" };
-	}
-	let m: unknown;
-	try {
-		m = JSON.parse(raw);
-	} catch {
-		return { kind: "malformed" };
-	}
-	if (
-		typeof m !== "object" ||
-		m === null ||
-		typeof (m as CaseMarker).pid !== "number" ||
-		!Number.isInteger((m as CaseMarker).pid) ||
-		(m as CaseMarker).pid <= 0 ||
-		typeof (m as CaseMarker).token !== "string"
-	) {
-		return { kind: "malformed" };
-	}
-	return pidAlive((m as CaseMarker).pid) ? { kind: "active" } : { kind: "stale" };
-}
-
-/**
- * Prune the managed case root under the retention policy. NEVER removes a
- * live active case (marker present + owning pid alive). Removes: completed
- * and pre-marker cases beyond the newest RETAINED_CASE_COUNT, anything older
- * than RETAINED_CASE_MAX_AGE_MS, stale (crashed) markers, and malformed
- * markers. Symlinks and stray files are never followed or deleted; fs errors
- * and races with concurrent pruners are swallowed per-directory. Returns the
- * number of directories removed.
- */
 export function pruneManagedCases(): number {
-	const root = managedCaseRoot();
-	let names: string[];
-	try {
-		names = readdirSync(root);
-	} catch {
-		return 0; // no root / fs error — nothing to prune
-	}
-
-	const unconditional: { dir: string; mtimeMs: number }[] = [];
-	const candidates: { dir: string; mtimeMs: number }[] = [];
-	for (const name of names) {
-		if (!name.startsWith("case-")) continue;
-		const dir = join(root, name);
-		let st;
-		try {
-			st = lstatSync(dir);
-		} catch {
-			continue; // raced away / fs error
-		}
-		if (st.isSymbolicLink() || !st.isDirectory()) continue; // never follow, never delete
-		const marker = readCaseMarker(dir);
-		if (marker.kind === "active") continue; // live active case — never prune
-		if (marker.kind === "stale" || marker.kind === "malformed") {
-			// Crashed runs (dead pid) and torn/garbage markers are not valid
-			// completed cases — always cleaned, independent of count/age.
-			unconditional.push({ dir, mtimeMs: 0 });
-			continue;
-		}
-		candidates.push({ dir, mtimeMs: st.mtimeMs });
-	}
-
-	// Age first, then count: anything older than the cap goes; of the rest,
-	// keep the newest RETAINED_CASE_COUNT and prune the excess.
-	const now = nowMs();
-	const agedOut = candidates.filter((c) => now - c.mtimeMs > RETAINED_CASE_MAX_AGE_MS);
-	const fresh = candidates
-		.filter((c) => now - c.mtimeMs <= RETAINED_CASE_MAX_AGE_MS)
-		.sort((a, b) => b.mtimeMs - a.mtimeMs)
-		.slice(RETAINED_CASE_COUNT);
-	const prunable = [...unconditional, ...agedOut, ...fresh];
-
-	let removed = 0;
-	for (const c of prunable) {
-		try {
-			rmSync(c.dir, { recursive: true, force: true });
-			removed++;
-		} catch {
-			// concurrent pruner won the race / fs error — safe to ignore
-		}
-	}
-	return removed;
+	return openFOAMTutorialCaseStore().pruneCases();
 }
 
 // ---------------------------------------------------------------------------
@@ -828,10 +681,13 @@ export function prepareOpenFOAMTutorialCase(opts: FoamRunOptions): OpenFOAMPrepa
 	// A CALLER-supplied caseDir keeps caller-owned semantics: it is never
 	// clobbered unless empty or already an OpenFOAM case, and never pruned.
 	const managed = opts.caseDir === undefined;
-	if (managed) pruneManagedCases();
-	const caseDir = opts.caseDir ?? createManagedCaseDir();
-	if (opts.caseDir && existsSync(opts.caseDir)) {
-		const entries = readdirSync(opts.caseDir);
+	const caseStore = openFOAMTutorialCaseStore();
+	if (managed) caseStore.pruneCases();
+	const caseDir = managed
+		? caseStore.createCase()
+		: caseStore.assertCallerOwnedCaseDir(opts.caseDir as string);
+	if (!managed && existsSync(caseDir)) {
+		const entries = readdirSync(caseDir);
 		const isCaseOrEmpty =
 			entries.length === 0 ||
 			entries.includes("system") ||
@@ -839,7 +695,7 @@ export function prepareOpenFOAMTutorialCase(opts: FoamRunOptions): OpenFOAMPrepa
 		if (!isCaseOrEmpty) {
 			throw new CfdError(
 				"unsupported-request",
-				`Refusing to overwrite '${opts.caseDir}' — it is not empty and not an OpenFOAM case; ` +
+				`Refusing to overwrite '${caseDir}' — it is not empty and not an OpenFOAM case; ` +
 					`rm -rf would destroy it. Point --case-dir at an empty directory (or omit it).`,
 				{ backend: "openfoam", retryable: false },
 			);
@@ -939,14 +795,22 @@ export function prepareOpenFOAMTutorialCase(opts: FoamRunOptions): OpenFOAMPrepa
 			: "true",
 	].join("\n");
 
-	return Object.freeze({ options: opts, caseDir, managed, script, metadata, temporaryGeometryDir });
+	return Object.freeze({
+		options: opts,
+		caseDir,
+		managed,
+		script,
+		metadata,
+		caseStore: managed ? caseStore : undefined,
+		temporaryGeometryDir,
+	});
 }
 
 /** Execute and parse one case produced by {@link prepareOpenFOAMTutorialCase}. */
 export async function executePreparedOpenFOAMTutorialCase(
 	prepared: OpenFOAMPreparedTutorialCase,
 ): Promise<FoamResult> {
-	const { options: opts, caseDir, managed, script, metadata, temporaryGeometryDir } = prepared;
+	const { options: opts, caseDir, managed, script, metadata, caseStore, temporaryGeometryDir } = prepared;
 	let yPlus: YPlusReport | undefined;
 	const residualTracker = createOpenFoamResidualTracker();
 	try {
@@ -1008,7 +872,7 @@ export async function executePreparedOpenFOAMTutorialCase(
 			});
 		}
 	} finally {
-		if (managed) removeCaseMarker(caseDir);
+		if (managed) (caseStore ?? openFOAMTutorialCaseStore()).completeCase(caseDir);
 		if (temporaryGeometryDir) rmSync(temporaryGeometryDir, { recursive: true, force: true });
 	}
 }
