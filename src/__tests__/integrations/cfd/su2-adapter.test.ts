@@ -26,6 +26,7 @@ import {
 	parseSu2Surface,
 	type Su2SurfaceParseOptions,
 } from "../../../integrations/cfd/su2/surface-parser";
+import { SU2_LOW_SPEED_STEADY_PRESET } from "../../../integrations/cfd/su2/presets";
 import {
 	createCfdRequest,
 	type CfdRequest,
@@ -447,6 +448,16 @@ describe("SU2 neutral backend", () => {
 			executable: "/opt/SU2 8.5/bin/SU2_CFD",
 			preset: "low-speed-steady",
 			physicalContract: "su2-inc-rans-sa-low-speed-steady-v1",
+			model: {
+				physicalModel: "constant-density-incompressible-rans",
+				numericalModel: "steady-implicit-second-order",
+				turbulenceModel: "SpalartAllmaras",
+				wallTreatment: "wall-resolved-first-cell",
+				solverFamily: "INC_RANS",
+				spatialOrder: 2,
+				referenceConvention: SU2_LOW_SPEED_STEADY_PRESET.referenceConvention,
+				convergence: cfdRequest.convergence,
+			},
 			geometryDigest: cfdRequest.geometry.digest,
 			conditions: { alpha: 5, reynolds: 6_000_000, mach: 0.15, actualMach: 0.15 },
 			reference: cfdRequest.reference,

@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Dirent } from "node:fs";
-import { mkdir, readFile, readdir, rm, stat } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { runCommandTreeArgv, type RunCommandTreeResult } from "../../process-runner";
 import { CfdError } from "../errors";
@@ -38,6 +38,7 @@ export interface ConvertGmshToOpenFoamOptions extends ConversionCommandOptions {
 	readonly caseDir: string;
 	readonly gmshToFoamExecutable?: string;
 	readonly checkMeshExecutable?: string;
+	readonly patchTypes?: Readonly<Record<"farfield" | "airfoil-wall" | "front" | "back", string>>;
 }
 
 function requireBound(value: number, name: string): void {
@@ -306,6 +307,61 @@ async function digestPolyMesh(polyMeshPath: string, maximumBytes: number): Promi
 	return hash.digest("hex");
 }
 
+function replacePatchType(text: string, patch: string, type: string): string {
+	const patchPattern = new RegExp(`(^|\\n)\\s*${patch.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}\\s*\\n?\\s*\\{`, "g");
+	const matches = [...text.matchAll(patchPattern)];
+	if (matches.length !== 1 || matches[0].index === undefined) {
+		throw new CfdError("invalid-mesh", `OpenFOAM boundary must contain exactly one ${patch} patch`, {
+			backend: "openfoam",
+			retryable: false,
+		});
+	}
+	const openBrace = text.indexOf("{", matches[0].index);
+	let depth = 0;
+	let closeBrace = -1;
+	for (let index = openBrace; index < text.length; index++) {
+		if (text[index] === "{") depth++;
+		else if (text[index] === "}" && --depth === 0) {
+			closeBrace = index;
+			break;
+		}
+	}
+	if (closeBrace < 0) {
+		throw new CfdError("invalid-mesh", `OpenFOAM boundary patch ${patch} is malformed`, {
+			backend: "openfoam",
+			retryable: false,
+		});
+	}
+	const body = text.slice(openBrace + 1, closeBrace);
+	const typeMatches = body.match(/\btype\s+[^;]+;/g);
+	if (!typeMatches || typeMatches.length !== 1) {
+		throw new CfdError("invalid-mesh", `OpenFOAM boundary patch ${patch} has no unique type`, {
+			backend: "openfoam",
+			retryable: false,
+		});
+	}
+	const updatedBody = body.replace(typeMatches[0], `type ${type};`);
+	return `${text.slice(0, openBrace + 1)}${updatedBody}${text.slice(closeBrace)}`;
+}
+
+async function setOpenFOAMPatchTypes(
+	boundaryPath: string,
+	patchTypes: NonNullable<ConvertGmshToOpenFoamOptions["patchTypes"]>,
+): Promise<void> {
+	let text = await readFile(boundaryPath, "utf8");
+	for (const patch of ["farfield", "airfoil-wall", "front", "back"] as const) {
+		text = replacePatchType(text, patch, patchTypes[patch]);
+	}
+	const temporaryPath = `${boundaryPath}.${randomUUID()}.tmp`;
+	try {
+		await writeFile(temporaryPath, text, { encoding: "utf8", flag: "wx", mode: 0o600 });
+		await rename(temporaryPath, boundaryPath);
+	} catch (error) {
+		await rm(temporaryPath, { force: true });
+		throw error;
+	}
+}
+
 export async function convertGmshToOpenFoam(
 	options: ConvertGmshToOpenFoamOptions,
 ): Promise<MeshConversionMetadata> {
@@ -358,6 +414,9 @@ export async function convertGmshToOpenFoam(
 		"gmshToFoam conversion",
 		"openfoam",
 	);
+	if (options.patchTypes) {
+		await setOpenFOAMPatchTypes(join(polyMeshPath, "boundary"), options.patchTypes);
+	}
 	const checkResult = await runChecked(
 		run,
 		{

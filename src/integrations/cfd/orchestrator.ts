@@ -8,6 +8,7 @@ import { CfdError } from "./errors";
 import {
 	CFD_BACKEND_PREFERENCE_BY_PRESET,
 	getCfdBackend,
+	getOpenFOAMTutorialBackend,
 	listCfdBackends,
 	registerBuiltInCfdBackends,
 } from "./registry";
@@ -280,7 +281,7 @@ export async function runOpenFoamTutorialCfd(
 	registerBuiltInCfdBackends();
 	const request = createCfdRequest({ ...input, backend: "openfoam" });
 	requireActive(request.signal, "openfoam");
-	const backend = getCfdBackend("openfoam");
+	const backend = getOpenFOAMTutorialBackend();
 	const capability = await probeBackend(backend, request.signal);
 	requireActive(request.signal, "openfoam");
 	if (!capabilityUsable(capability, "openfoam")) unsupported("openfoam", reportReason(capability));

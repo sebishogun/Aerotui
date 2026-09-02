@@ -273,6 +273,26 @@ export interface CfdYPlusMetadata {
 	readonly average: number;
 }
 
+export interface CfdReferenceConvention {
+	readonly coordinates: string;
+	readonly dragDirection: readonly [number, number, number];
+	readonly liftDirection: readonly [number, number, number];
+	readonly pitchAxis: readonly [number, number, number];
+	readonly coefficientSigns: Readonly<{ CL: number; CD: number; CM: number }>;
+}
+
+export interface CfdModelProvenance {
+	readonly physicalModel: string;
+	readonly numericalModel: string;
+	readonly turbulenceModel: string;
+	readonly transitionModel?: string;
+	readonly wallTreatment?: string;
+	readonly solverFamily: string;
+	readonly spatialOrder: number;
+	readonly referenceConvention: CfdReferenceConvention;
+	readonly convergence: SteadyConvergencePolicy;
+}
+
 export interface CfdArtifactDescriptor {
 	readonly kind: "surface" | "volume" | "restart" | "log" | "case";
 	readonly path: string;
@@ -291,6 +311,7 @@ export interface CfdProvenance {
 	readonly preset: CfdPresetId;
 	readonly schemaVersion: number;
 	readonly physicalContract: string;
+	readonly model?: CfdModelProvenance;
 	readonly configDigest: string;
 	readonly geometryDigest: string;
 	readonly meshDigest: string;
@@ -435,6 +456,37 @@ export function createCfdResult(input: CfdResultInput): CfdResult {
 		artifacts: Object.freeze([...(input.artifacts ?? [])]),
 		provenance: Object.freeze({
 			...input.provenance,
+			...(input.provenance.model
+				? {
+						model: Object.freeze({
+							...input.provenance.model,
+							referenceConvention: Object.freeze({
+								...input.provenance.model.referenceConvention,
+								dragDirection: Object.freeze([
+									...input.provenance.model.referenceConvention.dragDirection,
+								]) as readonly [number, number, number],
+								liftDirection: Object.freeze([
+									...input.provenance.model.referenceConvention.liftDirection,
+								]) as readonly [number, number, number],
+								pitchAxis: Object.freeze([
+									...input.provenance.model.referenceConvention.pitchAxis,
+								]) as readonly [number, number, number],
+								coefficientSigns: Object.freeze({
+									...input.provenance.model.referenceConvention.coefficientSigns,
+								}),
+							}),
+							convergence: Object.freeze({
+								...input.provenance.model.convergence,
+								residualLimits: Object.freeze({
+									...input.provenance.model.convergence.residualLimits,
+								}),
+								maximumWindowSpan: Object.freeze({
+									...input.provenance.model.convergence.maximumWindowSpan,
+								}),
+							}),
+						}),
+					}
+				: {}),
 			conditions: Object.freeze({ ...input.provenance.conditions }),
 			reference: Object.freeze({ ...input.provenance.reference }),
 			command: Object.freeze([...input.provenance.command]),

@@ -77,6 +77,7 @@ function preparedCase(options: FoamRunOptions): OpenFOAMPreparedTutorialCase {
 
 function backendWithResult(result: FoamResult = foamResult) {
 	return createOpenFOAMBackend({
+		mode: "tutorial-diagnostic",
 		prepareCase: preparedCase,
 		executeCase: async () => result,
 	});
@@ -103,6 +104,7 @@ describe("OpenFOAM neutral backend", () => {
 		let received: FoamRunOptions | undefined;
 		let executions = 0;
 		const backend = createOpenFOAMBackend({
+			mode: "tutorial-diagnostic",
 			prepareCase: (options) => {
 				received = options;
 				return preparedCase(options);
@@ -151,6 +153,7 @@ describe("OpenFOAM neutral backend", () => {
 
 	test("populates complete bounded provenance without copying the environment", async () => {
 		const backend = createOpenFOAMBackend({
+			mode: "tutorial-diagnostic",
 			prepareCase: preparedCase,
 			executeCase: async () => foamResult,
 			now: () => new Date("2026-09-02T00:00:00.000Z"),
@@ -207,6 +210,7 @@ describe("OpenFOAM neutral backend", () => {
 	test("fails validation before execution for unsupported capability reports", async () => {
 		let executions = 0;
 		const backend = createOpenFOAMBackend({
+			mode: "tutorial-diagnostic",
 			prepareCase: preparedCase,
 			executeCase: async () => {
 				executions++;
@@ -225,6 +229,7 @@ describe("OpenFOAM neutral backend", () => {
 
 	test("preserves stable CFD errors from the tutorial parser", async () => {
 		const backend = createOpenFOAMBackend({
+			mode: "tutorial-diagnostic",
 			prepareCase: preparedCase,
 			executeCase: async () => {
 				throw new CfdError("malformed-output", "non-finite force coefficient", {

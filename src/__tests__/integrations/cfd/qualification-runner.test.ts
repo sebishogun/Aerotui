@@ -661,6 +661,70 @@ describe("CFD qualification runner", () => {
 		expect(existsSync(outputDirectory)).toBe(false);
 	});
 
+	test("declares the owned OpenFOAM model, rendered config, and activated solver command", async () => {
+		const root = await mkdtemp(join(tmpdir(), "aerotui-openfoam-qualification-dry-run-"));
+		temporaryRoots.push(root);
+		const repositoryRoot = resolve(import.meta.dir, "../../../..");
+		const child = Bun.spawn(
+			[
+				process.execPath,
+				"run",
+				"cfd:qualify",
+				"--",
+				"--case",
+				"naca0012-re6m-m015",
+				"--backend",
+				"openfoam",
+				"--backend-version",
+				"13",
+				"--distribution",
+				"foundation",
+				"--output",
+				join(root, "must-not-exist"),
+				"--dry-run",
+			],
+			{
+				cwd: repositoryRoot,
+				env: { ...process.env, PATH: dirname(process.execPath) },
+				stdout: "pipe",
+				stderr: "pipe",
+			},
+		);
+		const [stdout, stderr, exitCode] = await Promise.all([
+			new Response(child.stdout).text(),
+			new Response(child.stderr).text(),
+			child.exited,
+		]);
+
+		expect(exitCode, stderr).toBe(0);
+		expect(stdout).toContain("CFD qualification dry run: naca0012-re6m-m015 / openfoam");
+		const normalRun = stdout.split("\n").find((line) => line.includes("run=mesh-medium"));
+		expect(normalRun).toMatch(/config=[a-f0-9]{64}/);
+		expect(normalRun).toContain('"aerotui-openfoam-owned"');
+		expect(normalRun).toContain('"foamRun"');
+		const source = await readFile(resolve(repositoryRoot, "scripts/cfd/qualify.ts"), "utf8");
+		expect(source).toContain("renderOpenFOAMLowSpeedCase");
+		expect(source).toContain("createActivatedOpenFOAMCommand");
+		expect(source).not.toContain("OPENFOAM_TUTORIAL_CONTRACT");
+	});
+
+	test("preserves the CFD surface artifact extension in qualification evidence", async () => {
+		const module = (await import("../../../integrations/cfd/qualification/runner")) as Readonly<
+			Record<string, unknown>
+		>;
+		const filename = module.qualificationSurfaceFilename as
+			| ((artifactPath: string) => string)
+			| undefined;
+
+		expect(typeof filename).toBe("function");
+		if (!filename) return;
+		expect(filename("/tmp/case/VTK/airfoil-wall/airfoil-wall_2000.vtk")).toBe(
+			"surface.vtk",
+		);
+		expect(filename("/tmp/case/surface_flow.csv")).toBe("surface.csv");
+		expect(filename("/tmp/case/surface_flow")).toBe("surface.dat");
+	});
+
 	test("returns a failing process status for complete but unqualified evidence", async () => {
 		const repositoryRoot = resolve(import.meta.dir, "../../../..");
 		const source = await readFile(resolve(repositoryRoot, "scripts/cfd/qualify.ts"), "utf8");

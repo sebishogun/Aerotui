@@ -1,0 +1,52 @@
+FoamFile
+{
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      controlDict;
+}
+application     simpleFoam;
+startFrom       startTime;
+startTime       0;
+stopAt          endTime;
+endTime         {{ITERATIONS}};
+deltaT          1;
+writeControl    timeStep;
+writeInterval   {{OUTPUT_FREQUENCY}};
+purgeWrite      2;
+writeFormat     binary;
+writePrecision  10;
+writeCompression off;
+timeFormat      general;
+timePrecision   10;
+runTimeModifiable false;
+functions
+{
+    forceCoefficients
+    {
+        type          forceCoeffs;
+        libs          (forces);
+        writeControl  timeStep;
+        writeInterval {{OUTPUT_FREQUENCY}};
+        log           true;
+        patches       (airfoil-wall);
+        p             p;
+        U             U;
+        rho           rhoInf;
+        rhoInf        {{DENSITY}};
+        CofR          {{MOMENT_CENTER}};
+        dragDir       {{DRAG_DIRECTION}};
+        liftDir       {{LIFT_DIRECTION}};
+        pitchAxis     {{PITCH_AXIS}};
+        magUInf       {{FREESTREAM_SPEED}};
+        lRef          {{REFERENCE_CHORD}};
+        Aref          {{REFERENCE_AREA}};
+    }
+    yPlus
+    {
+        type          yPlus;
+        libs          (fieldFunctionObjects);
+        writeControl  timeStep;
+        writeInterval {{OUTPUT_FREQUENCY}};
+    }
+}

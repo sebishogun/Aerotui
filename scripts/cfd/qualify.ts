@@ -4,12 +4,21 @@ import { arch, platform } from "node:os";
 import { basename, dirname, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import type { CfdBackend, CfdCapabilityReport, CfdPreparedCase } from "../../src/integrations/cfd/backend";
-import { OPENFOAM_TUTORIAL_CONTRACT } from "../../src/integrations/cfd/openfoam/physical-contract";
 import { CfdError } from "../../src/integrations/cfd/errors";
+import {
+	createOpenFOAMLowSpeedCaseDefinition,
+	renderOpenFOAMLowSpeedCase,
+} from "../../src/integrations/cfd/openfoam/case";
+import { createActivatedOpenFOAMCommand } from "../../src/integrations/cfd/openfoam/command";
+import {
+	OPENFOAM_LOW_SPEED_STEADY_PRESET,
+	type SupportedOpenFOAMDistribution,
+} from "../../src/integrations/cfd/openfoam/presets";
 import { getCfdBackend, registerBuiltInCfdBackends } from "../../src/integrations/cfd/registry";
 import {
 	buildQualificationPlan,
 	exerciseQualificationNegativePath,
+	qualificationSurfaceFilename,
 	runQualificationTransaction,
 	type QualificationCaseDefinition,
 	type QualificationRunObservation,
@@ -311,9 +320,9 @@ async function loadQualificationCase(
 					turbulenceModel: "Spalart-Allmaras",
 				}
 			: {
-					physicalModel: OPENFOAM_TUTORIAL_CONTRACT.id,
-					numericalModel: "OpenFOAM tutorial diagnostic",
-					turbulenceModel: "kOmegaSST",
+					physicalModel: OPENFOAM_LOW_SPEED_STEADY_PRESET.physicalModel,
+					numericalModel: OPENFOAM_LOW_SPEED_STEADY_PRESET.numericalModel,
+					turbulenceModel: OPENFOAM_LOW_SPEED_STEADY_PRESET.turbulenceModel,
 				};
 	return Object.freeze({
 		geometry,
@@ -396,32 +405,41 @@ function requestForRun(run: QualificationRunSpec, geometry: CfdGeometrySnapshot)
 		mesh: run.meshLevel,
 		backend: run.backend,
 		iterations: 2_000,
+		convergence:
+			run.backend === "openfoam"
+				? OPENFOAM_LOW_SPEED_STEADY_PRESET.convergence
+				: SU2_LOW_SPEED_STEADY_PRESET.convergence,
 		output: { sampleEvery: 1, maximumSamples: 2_000 },
 		retention: { retainCase: true, maximumAgeMs: 7 * 24 * 60 * 60 * 1_000 },
 		fieldExport: { surface: true, volume: false, fields: ["p", "U", "nuTilda"] },
 	});
 }
 
-function openFoamConfigDigest(run: QualificationRunSpec): string {
-	const hash = createHash("sha256");
-	hash.update(OPENFOAM_TUTORIAL_CONTRACT.id);
-	hash.update("\0kOmegaSST\0medium");
-	for (const value of [
-		run.geometryDigest,
-		run.conditions.alpha,
-		run.conditions.reynolds,
-		run.conditions.mach,
-		2_000,
-		1,
-		1,
-		0.25,
-		0,
-		0,
-	]) {
-		hash.update("\0");
-		hash.update(String(value));
+function openFoamDeclaration(
+	run: QualificationRunSpec,
+	geometry: CfdGeometrySnapshot,
+	capability?: CfdCapabilityReport,
+): Readonly<{ configDigest: string; command: readonly string[] }> {
+	if (run.distributionFamily !== "foundation" && run.distributionFamily !== "opencfd") {
+		throw new TypeError(`unsupported OpenFOAM distribution: ${run.distributionFamily}`);
 	}
-	return hash.digest("hex");
+	const family = run.distributionFamily as SupportedOpenFOAMDistribution;
+	const request = requestForRun(run, geometry);
+	const rendered = renderOpenFOAMLowSpeedCase(
+		createOpenFOAMLowSpeedCaseDefinition(request, family),
+	);
+	const familyPreset = OPENFOAM_LOW_SPEED_STEADY_PRESET.families[family];
+	const activationScript = capability?.activationScript ?? "<OPENFOAM_BASHRC>";
+	const executable = capability?.executablePaths[familyPreset.executableName]
+		?? familyPreset.executableName;
+	return Object.freeze({
+		configDigest: rendered.configDigest,
+		command: createActivatedOpenFOAMCommand(
+			activationScript,
+			[executable],
+			"aerotui-openfoam-owned",
+		),
+	});
 }
 
 function serializeHistory(result: CfdResult): Uint8Array {
@@ -540,25 +558,23 @@ async function executeBackendRun(
 		});
 	}
 	const prepared = await backend.prepare(request, capability);
-	if (run.backend === "su2") {
-		const metadata = prepared.metadata as
-			| {
-					configDigest?: string;
-					generatedMesh?: { metadata?: { digest?: string } };
-				}
-			| undefined;
-		const observedSourceDigest = metadata?.generatedMesh?.metadata?.digest;
-		const expectedSourceDigest = loaded.sourceMeshDigests[run.meshLevel];
-		if (observedSourceDigest !== expectedSourceDigest || metadata?.configDigest !== run.configDigest) {
-			releaseRejectedPreparedCase(prepared);
-			throw new CfdError(
-				observedSourceDigest === expectedSourceDigest ? "malformed-output" : "invalid-mesh",
-				observedSourceDigest === expectedSourceDigest
-					? "prepared SU2 config digest differs from the declaration"
-					: "prepared SU2 mesh digest differs from the canonical mesh",
-				{ backend: "su2", retryable: false },
-			);
-		}
+	const metadata = prepared.metadata as
+		| {
+				configDigest?: string;
+				generatedMesh?: { metadata?: { digest?: string } };
+			}
+		| undefined;
+	const observedSourceDigest = metadata?.generatedMesh?.metadata?.digest;
+	const expectedSourceDigest = loaded.sourceMeshDigests[run.meshLevel];
+	if (observedSourceDigest !== expectedSourceDigest || metadata?.configDigest !== run.configDigest) {
+		releaseRejectedPreparedCase(prepared);
+		throw new CfdError(
+			observedSourceDigest === expectedSourceDigest ? "malformed-output" : "invalid-mesh",
+			observedSourceDigest === expectedSourceDigest
+				? `prepared ${run.backend} config digest differs from the declaration`
+				: `prepared ${run.backend} mesh digest differs from the canonical mesh`,
+			{ backend: run.backend, retryable: false },
+		);
 	}
 	const result = await backend.execute(prepared);
 	const checks = convergenceChecks(result, request);
@@ -566,13 +582,12 @@ async function executeBackendRun(
 	const logArtifact = result.artifacts.find((artifact) => artifact.kind === "log");
 	const surface = surfaceArtifact
 		? Object.freeze({
-				filename: `surface${basename(surfaceArtifact.path).includes(".") ? ".csv" : ".dat"}`,
+				filename: qualificationSurfaceFilename(surfaceArtifact.path),
 				bytes: await readBounded(surfaceArtifact.path),
 				// Extraction alone is not a reviewed Cp comparison.
 				passed: false,
 			})
 		: undefined;
-	const observedMeshDigest = run.backend === "su2" ? run.meshDigest : result.provenance.meshDigest;
 	return Object.freeze({
 		runId: run.id,
 		caseDirectoryId: run.caseDirectoryId,
@@ -588,7 +603,7 @@ async function executeBackendRun(
 			mach: result.provenance.conditions.mach,
 		}),
 		geometryDigest: result.provenance.geometryDigest,
-		meshDigest: observedMeshDigest,
+		meshDigest: run.meshDigest,
 		configDigest: result.provenance.configDigest,
 		command: result.provenance.command,
 		status: result.status === "completed" ? "completed" : "failed",
@@ -653,10 +668,7 @@ async function main(): Promise<void> {
 		backend = getCfdBackend(arguments_.backend);
 		capability = await backend.probe();
 	}
-	const executable =
-		arguments_.backend === "su2"
-			? (capability?.executablePaths.SU2_CFD ?? "SU2_CFD")
-			: "foamRun";
+	const executable = capability?.executablePaths.SU2_CFD ?? "SU2_CFD";
 	const plan = buildQualificationPlan({
 		caseDefinition: loaded.definition,
 		tuple,
@@ -681,10 +693,7 @@ async function main(): Promise<void> {
 					command: Object.freeze([executable, "low-speed-steady.cfg"]),
 				});
 			}
-			return Object.freeze({
-				configDigest: openFoamConfigDigest(run as QualificationRunSpec),
-				command: Object.freeze(["foamRun"]),
-			});
+			return openFoamDeclaration(run as QualificationRunSpec, loaded.geometry, capability);
 		},
 	});
 	if (arguments_.dryRun) {

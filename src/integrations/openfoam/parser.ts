@@ -40,24 +40,43 @@ export function updateOpenFoamResiduals(tracker: OpenFoamResidualTracker, line: 
 		tracker.residuals.U = previous === undefined ? value : Math.max(previous, value);
 	} else if (rawField === "p") {
 		tracker.residuals.p = value;
+	} else if (rawField === "nuTilda") {
+		tracker.residuals.nuTilda = value;
 	}
 }
 
 /** Parse forceCoeffs.dat once; all final coefficients come from the same accepted row. */
 export function parseForceCoeffText(text: string): ParsedOpenFoamForces {
 	const history: OpenFoamForceSample[] = [];
+	let iterationColumn = 0;
+	let momentColumn = 1;
+	let dragColumn = 2;
+	let liftColumn = 3;
+	let requiredColumns = 4;
 	let lastIter = 0;
 	let lastCm = 0;
 	let lastCd = 0;
 	let lastCl = 0;
 	for (const line of text.split("\n")) {
 		const trimmed = line.trim();
-		if (!trimmed || trimmed.startsWith("#")) continue;
-		const cells = trimmed.split(/\s+/);
-		if (cells.length < 4) continue;
-		const iteration = Number(cells[0]);
+		if (!trimmed) continue;
+		const cells = (trimmed.startsWith("#") ? trimmed.slice(1).trim() : trimmed).split(/\s+/);
+		if (cells[0] === "Time") {
+			iterationColumn = 0;
+			dragColumn = cells.indexOf("Cd");
+			liftColumn = cells.indexOf("Cl");
+			momentColumn = cells.indexOf("Cm");
+			if (momentColumn < 0) momentColumn = cells.indexOf("CmPitch");
+			if (dragColumn < 0 || liftColumn < 0 || momentColumn < 0) {
+				throw new Error("malformed output: force-coefficient header omits Cd, Cl, or Cm");
+			}
+			requiredColumns = Math.max(iterationColumn, momentColumn, dragColumn, liftColumn) + 1;
+			continue;
+		}
+		if (trimmed.startsWith("#") || cells.length < requiredColumns) continue;
+		const iteration = Number(cells[iterationColumn]);
 		if (!Number.isFinite(iteration)) {
-			if (/^[+-]?(?:nan|infinity)$/i.test(cells[0])) {
+			if (/^[+-]?(?:nan|infinity)$/i.test(cells[iterationColumn])) {
 				throw new Error("malformed output: non-finite force coefficient");
 			}
 			continue;
@@ -67,9 +86,9 @@ export function parseForceCoeffText(text: string): ParsedOpenFoamForces {
 				throw new Error("malformed output: non-finite force coefficient");
 			}
 		}
-		const Cm = Number(cells[1]);
-		const Cd = Number(cells[2]);
-		const Cl = Number(cells[3]);
+		const Cm = Number(cells[momentColumn]);
+		const Cd = Number(cells[dragColumn]);
+		const Cl = Number(cells[liftColumn]);
 		history.push({ iter: iteration, Cl, Cd, Cm });
 		lastIter = iteration;
 		lastCm = Cm;

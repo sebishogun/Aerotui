@@ -1,3 +1,5 @@
+import type { SteadyConvergencePolicy } from "../convergence";
+
 export interface Su2MeshMarkers {
 	readonly farfield: "farfield";
 	readonly wall: "airfoil-wall";
@@ -13,12 +15,24 @@ export interface Su2OutputNames {
 	readonly surface: "surface_flow";
 }
 
+export interface Su2ReferenceConvention {
+	readonly coordinates: "x-streamwise-y-spanwise-z-up";
+	readonly dragDirection: readonly [1, 0, 0];
+	readonly liftDirection: readonly [0, 0, 1];
+	readonly pitchAxis: readonly [0, 1, 0];
+	readonly coefficientSigns: Readonly<{ CL: 1; CD: 1; CM: 1 }>;
+}
+
 export interface Su2LowSpeedSteadyPreset {
 	readonly id: "low-speed-steady-v1";
 	readonly cfdPreset: "low-speed-steady";
 	readonly physicalContract: "su2-inc-rans-sa-low-speed-steady-v1";
+	readonly physicalModel: "constant-density-incompressible-rans";
+	readonly numericalModel: "steady-implicit-second-order";
 	readonly solver: "INC_RANS";
 	readonly turbulenceModel: "SA";
+	readonly wallTreatment: "wall-resolved-first-cell";
+	readonly spatialOrder: 2;
 	readonly referenceDensity: number;
 	readonly referenceSpeedOfSound: number;
 	readonly freestreamNuFactor: number;
@@ -41,6 +55,8 @@ export interface Su2LowSpeedSteadyPreset {
 	readonly convergenceStartIteration: number;
 	readonly convergenceWindow: number;
 	readonly convergenceEpsilon: number;
+	readonly convergence: SteadyConvergencePolicy;
+	readonly referenceConvention: Su2ReferenceConvention;
 	readonly markers: Su2MeshMarkers;
 	readonly files: Su2OutputNames;
 }
@@ -49,8 +65,12 @@ export const SU2_LOW_SPEED_STEADY_PRESET: Su2LowSpeedSteadyPreset = Object.freez
 	id: "low-speed-steady-v1",
 	cfdPreset: "low-speed-steady",
 	physicalContract: "su2-inc-rans-sa-low-speed-steady-v1",
+	physicalModel: "constant-density-incompressible-rans",
+	numericalModel: "steady-implicit-second-order",
 	solver: "INC_RANS",
 	turbulenceModel: "SA",
+	wallTreatment: "wall-resolved-first-cell",
+	spatialOrder: 2,
 	referenceDensity: 1.225,
 	referenceSpeedOfSound: 340.294,
 	freestreamNuFactor: 3,
@@ -69,10 +89,23 @@ export const SU2_LOW_SPEED_STEADY_PRESET: Su2LowSpeedSteadyPreset = Object.freez
 	slopeLimiter: "VENKATAKRISHNAN",
 	secondOrderFlow: true,
 	secondOrderTurbulence: true,
-	convergenceResidualLog10: -10,
+	convergenceResidualLog10: -5,
 	convergenceStartIteration: 100,
 	convergenceWindow: 100,
 	convergenceEpsilon: 1e-6,
+	convergence: Object.freeze({
+		minimumSamples: 100,
+		windowSamples: 100,
+		residualLimits: Object.freeze({ p: 1e-5, U: 1e-5, nuTilda: 1e-5 }),
+		maximumWindowSpan: Object.freeze({ CL: 1e-3, CD: 1e-4, CM: 1e-3 }),
+	}),
+	referenceConvention: Object.freeze({
+		coordinates: "x-streamwise-y-spanwise-z-up",
+		dragDirection: Object.freeze([1, 0, 0] as const),
+		liftDirection: Object.freeze([0, 0, 1] as const),
+		pitchAxis: Object.freeze([0, 1, 0] as const),
+		coefficientSigns: Object.freeze({ CL: 1, CD: 1, CM: 1 } as const),
+	}),
 	markers: Object.freeze({
 		farfield: "farfield",
 		wall: "airfoil-wall",

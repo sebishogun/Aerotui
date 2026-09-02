@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import type { CfdFailureCode } from "../errors";
 import { CfdError } from "../errors";
 import { convertGmshToOpenFoam, convertGmshToSu2 } from "../mesh/convert";
@@ -36,6 +36,10 @@ export const QUALIFICATION_SURFACE_BYTE_LIMIT = 64 * 1024 * 1024;
 
 const SHA256_PATTERN = /^[a-f0-9]{64}$/;
 const textEncoder = new TextEncoder();
+
+export function qualificationSurfaceFilename(artifactPath: string): string {
+	return `surface${extname(basename(artifactPath)) || ".dat"}`;
+}
 
 type QualificationPerturbationAxis = (typeof QUALIFICATION_PERTURBATION_AXES)[number];
 export type QualificationNegativePath = (typeof QUALIFICATION_NEGATIVE_PATHS)[number];

@@ -1,15 +1,39 @@
-import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { runCommandTreeArgv } from "../../process-runner";
 import type { CfdCapabilityReport, CfdDistributionFamily } from "../backend";
+import { convertGmshToOpenFoam } from "../mesh/convert";
+import { generateGmshAirfoilMesh } from "../mesh/gmsh";
+import type { CfdArgvRunner } from "../mesh/types";
+import {
+	loadBundledSupportManifest,
+	resolveBundledCfdManifestSupport,
+	type CfdManifestQuery,
+	type ResolvedCfdManifestSupport,
+} from "../qualification/manifest";
+import { createCfdRequest } from "../types";
+import {
+	createOpenFOAMLowSpeedCaseDefinition,
+	renderOpenFOAMLowSpeedCase,
+	writeOpenFOAMLowSpeedCase,
+} from "./case";
+import { createActivatedOpenFOAMRunner } from "./command";
+import {
+	OPENFOAM_LOW_SPEED_STEADY_PRESET,
+	type SupportedOpenFOAMDistribution,
+} from "./presets";
 
 const PROBE_TIMEOUT_MS = 10_000;
 const PROBE_OUTPUT_LIMIT = 256 * 1024;
 const MODEL_PROBE_TIMEOUT_MS = 120_000;
 const MODEL_PROBE_OUTPUT_LIMIT = 1024 * 1024;
-const SUPPORT_MANIFEST_REVISION = "none";
+const SUPPORT_MANIFEST_REVISION = loadBundledSupportManifest().revision;
+
+type OpenFOAMSupportResolver = (
+	query: CfdManifestQuery,
+) => Promise<ResolvedCfdManifestSupport>;
 
 export interface OpenFOAMEnvironmentFacts {
 	readonly activationScript: string;
@@ -40,8 +64,15 @@ export interface OpenFOAMProbeHooks {
 		signal?: AbortSignal,
 	) => Promise<OpenFOAMCapabilityProbeResult>;
 	readonly canonicalizePath?: (path: string) => string;
+	readonly resolveSupport?: OpenFOAMSupportResolver;
 	readonly platform?: NodeJS.Platform;
 	readonly architecture?: string;
+}
+
+export interface OpenFOAMOwnedCapabilityProbeOptions {
+	readonly run?: CfdArgvRunner;
+	readonly signal?: AbortSignal;
+	readonly temporaryRoot?: string;
 }
 
 const reportCache = new Map<string, CfdCapabilityReport>();
@@ -76,7 +107,7 @@ export function findOpenFOAMActivationScript(): string | null {
 const ENVIRONMENT_SCRIPT = `
 source "$1" >/dev/null 2>&1 || exit 127
 printf '%s\n' "$WM_PROJECT" "$WM_PROJECT_DIR" "$WM_PROJECT_VERSION" "$FOAM_TUTORIALS"
-for command in foamRun blockMesh extrudeMesh foamDictionary foamToVTK paraview paraFoam; do
+for command in foamRun simpleFoam gmsh gmshToFoam checkMesh foamPostProcess foamToVTK paraview paraFoam; do
   path="$(command -v "$command" || true)"
   printf '%s\n' "$path"
 done
@@ -88,13 +119,23 @@ function parseEnvironment(activationScript: string, stdout: string): OpenFOAMEnv
 	const projectDir = lines[1]?.trim() ?? "";
 	const version = lines[2]?.trim() ?? "";
 	const tutorialsDir = lines[3]?.trim() ?? "";
-	const names = ["foamRun", "blockMesh", "extrudeMesh", "foamDictionary", "foamToVTK", "paraview", "paraFoam"];
+	const names = [
+		"foamRun",
+		"simpleFoam",
+		"gmsh",
+		"gmshToFoam",
+		"checkMesh",
+		"foamPostProcess",
+		"foamToVTK",
+		"paraview",
+		"paraFoam",
+	];
 	const executablePaths: Record<string, string> = {};
 	for (let i = 0; i < names.length; i++) {
 		const path = lines[i + 4]?.trim();
 		if (path) executablePaths[names[i]] = path;
 	}
-	if (!version || !executablePaths.foamRun) return null;
+	if (!version || (!executablePaths.foamRun && !executablePaths.simpleFoam)) return null;
 	return Object.freeze({
 		activationScript,
 		project,
@@ -155,7 +196,7 @@ source "$1" >/dev/null 2>&1 || exit 127
 exec "$2" -help
 `;
 
-const MODEL_PROBE_SCRIPT = `
+const TUTORIAL_MODEL_PROBE_SCRIPT = `
 source "$1" >/dev/null 2>&1 || exit 127
 set -eu
 tutorial="$2/fluid/aerofoilNACA0012Steady"
@@ -174,40 +215,62 @@ extrudeMesh >/dev/null 2>&1
 foamRun
 `;
 
-async function runCapabilityProbe(
+export async function runOpenFOAMTutorialCapabilityProbe(
 	facts: OpenFOAMEnvironmentFacts,
-	signal?: AbortSignal,
+	options: OpenFOAMOwnedCapabilityProbeOptions = {},
 ): Promise<OpenFOAMCapabilityProbeResult> {
-	const result = await runCommandTreeArgv({
+	const solverExecutable = facts.executablePaths.foamRun;
+	if (identifyOpenFOAMDistribution(facts) !== "foundation" || !solverExecutable) {
+		return {
+			executableProbePassed: false,
+			modelProbePassed: false,
+			unsupportedReasons: ["Foundation foamRun executable was not found"],
+		};
+	}
+	const run = options.run ?? runCommandTreeArgv;
+	const executableResult = await run({
 		args: [
 			"bash",
 			"-c",
 			EXECUTABLE_PROBE_SCRIPT,
-			"aerotui-openfoam-capability",
+			"aerotui-openfoam-tutorial-capability",
 			facts.activationScript,
-			facts.executablePaths.foamRun,
+			solverExecutable,
 		],
 		stdin: "ignore",
 		timeout: PROBE_TIMEOUT_MS,
 		maxOutputBytes: PROBE_OUTPUT_LIMIT,
-		signal,
+		signal: options.signal,
 	});
-	if (!result.success) {
+	if (!executableResult.success) {
 		return {
 			executableProbePassed: false,
 			modelProbePassed: false,
 			unsupportedReasons: ["foamRun executable probe failed"],
 		};
 	}
-	const caseRoot = mkdtempSync(join(tmpdir(), "aerotui-openfoam-probe-"));
-	let modelProbePassed = false;
+	if (!facts.tutorialsDir) {
+		return {
+			executableProbePassed: true,
+			modelProbePassed: false,
+			unsupportedReasons: ["OpenFOAM tutorials directory was not found"],
+		};
+	}
+
+	let caseRoot = "";
 	try {
-		const modelResult = await runCommandTreeArgv({
+		if (options.temporaryRoot) {
+			mkdirSync(options.temporaryRoot, { mode: 0o700 });
+			caseRoot = options.temporaryRoot;
+		} else {
+			caseRoot = mkdtempSync(join(tmpdir(), "aerotui-openfoam-tutorial-probe-"));
+		}
+		const modelResult = await run({
 			args: [
 				"bash",
 				"-c",
-				MODEL_PROBE_SCRIPT,
-				"aerotui-openfoam-model-probe",
+				TUTORIAL_MODEL_PROBE_SCRIPT,
+				"aerotui-openfoam-tutorial-model",
 				facts.activationScript,
 				facts.tutorialsDir,
 				caseRoot,
@@ -215,17 +278,166 @@ async function runCapabilityProbe(
 			stdin: "ignore",
 			timeout: MODEL_PROBE_TIMEOUT_MS,
 			maxOutputBytes: MODEL_PROBE_OUTPUT_LIMIT,
-			signal,
+			signal: options.signal,
 		});
-		modelProbePassed = modelResult.success;
+		const passed = modelResult.success;
+		return {
+			executableProbePassed: true,
+			modelProbePassed: passed,
+			unsupportedReasons: passed ? [] : ["kOmegaSST tutorial probe case failed"],
+			...(passed
+				? {
+					solverFamilies: ["foamRun"],
+					turbulenceModels: ["kOmegaSST"],
+					transitionModels: [],
+				}
+				: {}),
+		};
 	} finally {
-		rmSync(caseRoot, { recursive: true, force: true });
+		if (caseRoot) rmSync(caseRoot, { recursive: true, force: true });
 	}
-	return {
-		executableProbePassed: true,
-		modelProbePassed,
-		unsupportedReasons: modelProbePassed ? [] : ["kOmegaSST probe case failed"],
-	};
+}
+
+export async function runOpenFOAMOwnedCapabilityProbe(
+	facts: OpenFOAMEnvironmentFacts,
+	options: OpenFOAMOwnedCapabilityProbeOptions = {},
+): Promise<OpenFOAMCapabilityProbeResult> {
+	const family = identifyOpenFOAMDistribution(facts);
+	if (family !== "foundation" && family !== "opencfd") {
+		return {
+			executableProbePassed: false,
+			modelProbePassed: false,
+			unsupportedReasons: ["OpenFOAM distribution family is unsupported"],
+		};
+	}
+	const familyPreset = OPENFOAM_LOW_SPEED_STEADY_PRESET.families[family];
+	const solverExecutable = facts.executablePaths[familyPreset.executableName];
+	if (!solverExecutable) {
+		return {
+			executableProbePassed: false,
+			modelProbePassed: false,
+			unsupportedReasons: [`${familyPreset.executableName} executable was not found`],
+		};
+	}
+	const run = options.run ?? runCommandTreeArgv;
+	const openfoamRun = createActivatedOpenFOAMRunner(run, facts.activationScript);
+	const executableResult = await openfoamRun({
+		args: [solverExecutable, "-help"],
+		stdin: "ignore",
+		timeout: PROBE_TIMEOUT_MS,
+		maxOutputBytes: PROBE_OUTPUT_LIMIT,
+		signal: options.signal,
+	});
+	if (!executableResult.success) {
+		return {
+			executableProbePassed: false,
+			modelProbePassed: false,
+			unsupportedReasons: [`${familyPreset.executableName} executable probe failed`],
+		};
+	}
+	for (const dependency of ["gmsh", "gmshToFoam", "checkMesh"] as const) {
+		if (!facts.executablePaths[dependency]) {
+			return {
+				executableProbePassed: true,
+				modelProbePassed: false,
+				unsupportedReasons: [`${dependency} executable was not found`],
+			};
+		}
+	}
+
+	let caseRoot = "";
+	try {
+		if (options.temporaryRoot) {
+			mkdirSync(options.temporaryRoot, { mode: 0o700 });
+			caseRoot = options.temporaryRoot;
+		} else {
+			caseRoot = mkdtempSync(join(tmpdir(), "aerotui-openfoam-probe-"));
+		}
+		const caseDir = join(caseRoot, "case");
+		const request = createCfdRequest({
+			geometry: {
+				name: "NACA 0012 capability probe",
+				x: [1, 0.75, 0.5, 0.25, 0, 0.25, 0.5, 0.75, 1],
+				y: [0, 0.03, 0.05, 0.04, 0, -0.04, -0.05, -0.03, 0],
+			},
+			alpha: 0,
+			reynolds: 1_000_000,
+			mach: 0.05,
+			preset: "low-speed-steady",
+			mesh: "coarse",
+			backend: "openfoam",
+			iterations: 1,
+			fieldExport: { surface: false, volume: false, fields: [] },
+		});
+		const definition = createOpenFOAMLowSpeedCaseDefinition(
+			request,
+			family as SupportedOpenFOAMDistribution,
+		);
+		await writeOpenFOAMLowSpeedCase(caseDir, renderOpenFOAMLowSpeedCase(definition));
+		const generated = await generateGmshAirfoilMesh({
+			caseDir,
+			geometry: request.geometry,
+			preset: request.mesh,
+			executable: facts.executablePaths.gmsh,
+			run,
+			signal: options.signal,
+			timeoutMs: MODEL_PROBE_TIMEOUT_MS,
+			maximumOutputBytes: MODEL_PROBE_OUTPUT_LIMIT,
+		});
+		await convertGmshToOpenFoam({
+			sourceMeshPath: generated.meshPath,
+			caseDir,
+			source: generated.metadata,
+			gmshToFoamExecutable: facts.executablePaths.gmshToFoam,
+			checkMeshExecutable: facts.executablePaths.checkMesh,
+			run: openfoamRun,
+			signal: options.signal,
+			timeoutMs: MODEL_PROBE_TIMEOUT_MS,
+			maximumOutputBytes: MODEL_PROBE_OUTPUT_LIMIT,
+			patchTypes: Object.freeze({
+				farfield: "patch",
+				"airfoil-wall": "wall",
+				front: "empty",
+				back: "empty",
+			}),
+		});
+		const modelResult = await openfoamRun({
+			args: [solverExecutable],
+			cwd: caseDir,
+			stdin: "ignore",
+			timeout: MODEL_PROBE_TIMEOUT_MS,
+			maxOutputBytes: MODEL_PROBE_OUTPUT_LIMIT,
+			signal: options.signal,
+		});
+		const passed = modelResult.success;
+		return {
+			executableProbePassed: true,
+			modelProbePassed: passed,
+			unsupportedReasons: passed ? [] : ["SpalartAllmaras owned probe case failed"],
+			...(passed
+				? {
+					solverFamilies: [familyPreset.solverFamily],
+					turbulenceModels: [OPENFOAM_LOW_SPEED_STEADY_PRESET.turbulenceModel],
+					transitionModels: [],
+				}
+				: {}),
+		};
+	} catch {
+		return {
+			executableProbePassed: true,
+			modelProbePassed: false,
+			unsupportedReasons: ["SpalartAllmaras owned probe case failed"],
+		};
+	} finally {
+		if (caseRoot) rmSync(caseRoot, { recursive: true, force: true });
+	}
+}
+
+async function runCapabilityProbe(
+	facts: OpenFOAMEnvironmentFacts,
+	signal?: AbortSignal,
+): Promise<OpenFOAMCapabilityProbeResult> {
+	return runOpenFOAMOwnedCapabilityProbe(facts, { signal });
 }
 
 function canonicalPath(path: string): string {
@@ -278,31 +490,63 @@ export async function probeOpenFOAMCapabilities(
 		return unsupportedReport("OpenFOAM environment probe failed", platform, architecture);
 	}
 	const distributionFamily = identifyOpenFOAMDistribution(facts);
+	const solverName = distributionFamily === "opencfd" ? "simpleFoam" : "foamRun";
 	const canonicalize = hooks.canonicalizePath ?? canonicalPath;
-	const executable = canonicalize(facts.executablePaths.foamRun);
+	const solverExecutable =
+		facts.executablePaths[solverName];
+	if (!solverExecutable) {
+		return unsupportedReport(
+			`OpenFOAM ${distributionFamily} solver executable was not found`,
+			platform,
+			architecture,
+		);
+	}
+	const executable = canonicalize(solverExecutable);
 	const cacheKey = `${executable}\0${distributionFamily}\0${facts.version}`;
 	const cached = reportCache.get(cacheKey);
 	if (cached) return cached;
 
 	const capability = await (hooks.runCapabilityProbe ?? runCapabilityProbe)(facts, signal);
 	const reasons = [...capability.unsupportedReasons];
-	if (!capability.executableProbePassed && !reasons.includes("foamRun executable probe failed")) {
-		reasons.push("foamRun executable probe failed");
+	const executableProbeReason = `${solverName} executable probe failed`;
+	if (!capability.executableProbePassed && !reasons.includes(executableProbeReason)) {
+		reasons.push(executableProbeReason);
 	}
 	if (!capability.modelProbePassed && !reasons.some((reason) => reason.includes("probe"))) {
-		reasons.push("kOmegaSST execution probe failed");
+		reasons.push("SpalartAllmaras execution probe failed");
 	}
-	const support =
-		capability.executableProbePassed && capability.modelProbePassed
-			? "diagnostic-only"
-			: "unsupported";
-	if (support === "diagnostic-only") {
-		reasons.push("No qualified support-manifest entry exists for this installation");
+	let resolvedSupport: ResolvedCfdManifestSupport = {
+		support: "unsupported",
+		testedVersionRange: null,
+		manifestRevision: SUPPORT_MANIFEST_REVISION,
+		reasons: [],
+	};
+	if (capability.executableProbePassed && capability.modelProbePassed) {
+		try {
+			resolvedSupport = await (hooks.resolveSupport ?? resolveBundledCfdManifestSupport)({
+				backend: "openfoam",
+				distributionFamily,
+				backendVersion: facts.version,
+				platform,
+				architecture,
+				preset: "low-speed-steady",
+			});
+		} catch {
+			resolvedSupport = {
+				support: "unsupported",
+				testedVersionRange: null,
+				manifestRevision: "invalid",
+				reasons: ["Support manifest resolution failed"],
+			};
+		}
 	}
+	reasons.push(...resolvedSupport.reasons);
 	const executablePaths: Readonly<Record<string, string>> = Object.freeze({
 		...facts.executablePaths,
-		foamRun: executable,
+		[solverName]: executable,
 	});
+	const defaultSolverFamily =
+		distributionFamily === "opencfd" ? "simpleFoam" : "incompressibleFluid";
 	const report: CfdCapabilityReport = Object.freeze({
 		backend: "openfoam",
 		detected: true,
@@ -311,17 +555,102 @@ export async function probeOpenFOAMCapabilities(
 		version: facts.version,
 		executablePaths,
 		solverFamilies: Object.freeze([
-			...(capability.solverFamilies ?? (capability.executableProbePassed ? ["foamRun"] : [])),
+			...(capability.solverFamilies
+				?? (capability.modelProbePassed ? [defaultSolverFamily] : [])),
+		]),
+		turbulenceModels: Object.freeze([
+			...(capability.turbulenceModels ?? (capability.modelProbePassed ? ["SpalartAllmaras"] : [])),
+		]),
+		transitionModels: Object.freeze([...(capability.transitionModels ?? [])]),
+		meshUtilities: Object.freeze(
+			["gmshToFoam", "checkMesh"].filter((name) => executablePaths[name] !== undefined),
+		),
+		fieldConverters: Object.freeze(
+			["foamToVTK", "paraview", "paraFoam"].filter((name) => executablePaths[name] !== undefined),
+		),
+		platform,
+		architecture,
+		support: resolvedSupport.support,
+		testedVersionRange: resolvedSupport.testedVersionRange,
+		supportManifestRevision: resolvedSupport.manifestRevision,
+		unsupportedReasons: Object.freeze(reasons),
+		activationScript: facts.activationScript,
+		tutorialsDir: facts.tutorialsDir,
+	});
+	reportCache.set(cacheKey, report);
+	return report;
+}
+
+export async function probeOpenFOAMTutorialCapabilities(
+	hooks: OpenFOAMProbeHooks = {},
+	signal?: AbortSignal,
+): Promise<CfdCapabilityReport> {
+	const platform = hooks.platform ?? process.platform;
+	const architecture = hooks.architecture ?? process.arch;
+	const activationScript = (hooks.findActivationScript ?? findOpenFOAMActivationScript)();
+	if (!activationScript) {
+		return unsupportedReport("OpenFOAM activation script was not found", platform, architecture);
+	}
+	const inspect = hooks.inspectEnvironment ?? inspectEnvironment;
+	const facts = await inspect(activationScript, signal);
+	if (!facts) {
+		return unsupportedReport("OpenFOAM environment probe failed", platform, architecture);
+	}
+	const distributionFamily = identifyOpenFOAMDistribution(facts);
+	const solverExecutable = facts.executablePaths.foamRun;
+	if (distributionFamily !== "foundation" || !solverExecutable) {
+		return unsupportedReport(
+			"The OpenFOAM tutorial diagnostic requires Foundation foamRun",
+			platform,
+			architecture,
+		);
+	}
+	const canonicalize = hooks.canonicalizePath ?? canonicalPath;
+	const executable = canonicalize(solverExecutable);
+	const cacheKey = `tutorial\0${executable}\0${facts.version}`;
+	const cached = reportCache.get(cacheKey);
+	if (cached) return cached;
+
+	const capability = await (
+		hooks.runCapabilityProbe
+		?? ((environment, abortSignal) =>
+			runOpenFOAMTutorialCapabilityProbe(environment, { signal: abortSignal }))
+	)(facts, signal);
+	const reasons = [...capability.unsupportedReasons];
+	if (!capability.executableProbePassed && !reasons.some((reason) => reason.includes("executable probe"))) {
+		reasons.push("foamRun executable probe failed");
+	}
+	if (!capability.modelProbePassed && !reasons.some((reason) => reason.includes("probe"))) {
+		reasons.push("kOmegaSST tutorial execution probe failed");
+	}
+	const support =
+		capability.executableProbePassed && capability.modelProbePassed
+			? "diagnostic-only"
+			: "unsupported";
+	if (support === "diagnostic-only") {
+		reasons.push("The installed tutorial is a compatibility diagnostic, not a qualified preset");
+	}
+	const report: CfdCapabilityReport = Object.freeze({
+		backend: "openfoam",
+		detected: true,
+		available: capability.executableProbePassed,
+		distributionFamily,
+		version: facts.version,
+		executablePaths: Object.freeze({ ...facts.executablePaths, foamRun: executable }),
+		solverFamilies: Object.freeze([
+			...(capability.solverFamilies ?? (capability.modelProbePassed ? ["foamRun"] : [])),
 		]),
 		turbulenceModels: Object.freeze([
 			...(capability.turbulenceModels ?? (capability.modelProbePassed ? ["kOmegaSST"] : [])),
 		]),
 		transitionModels: Object.freeze([...(capability.transitionModels ?? [])]),
 		meshUtilities: Object.freeze(
-			["blockMesh", "extrudeMesh"].filter((name) => executablePaths[name] !== undefined),
+			capability.modelProbePassed ? ["blockMesh", "extrudeMesh"] : [],
 		),
 		fieldConverters: Object.freeze(
-			["foamToVTK", "paraview", "paraFoam"].filter((name) => executablePaths[name] !== undefined),
+			["foamToVTK", "paraview", "paraFoam"].filter(
+				(name) => facts.executablePaths[name] !== undefined,
+			),
 		),
 		platform,
 		architecture,

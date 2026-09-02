@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type {
 	CfdBackend,
 	CfdCapabilityReport,
@@ -51,6 +51,7 @@ function backend(id: CfdBackendId): CfdBackend {
 }
 
 beforeEach(() => clearCfdBackendsForTests());
+afterEach(() => clearCfdBackendsForTests());
 
 describe("CFD backend registry", () => {
 	test("registers explicit modules and lists them in stable backend order", () => {
@@ -82,5 +83,22 @@ describe("CFD backend registry", () => {
 		expect(CFD_BACKEND_PREFERENCE_BY_PRESET["compressible-steady"]).toEqual(["su2", "openfoam"]);
 		expect(CFD_BACKEND_PREFERENCE_BY_PRESET["scale-resolving-3d"]).toEqual([]);
 		expect(Object.isFrozen(CFD_BACKEND_PREFERENCE_BY_PRESET)).toBe(true);
+	});
+
+	test("uses a separate built-in backend for the tutorial compatibility path", async () => {
+		const registryUrl = new URL("../../../integrations/cfd/registry.ts", import.meta.url).href;
+		const module = (await import(registryUrl)) as Readonly<Record<string, unknown>>;
+		const registerBuiltIns = module.registerBuiltInCfdBackends as (() => void) | undefined;
+		const getTutorial = module.getOpenFOAMTutorialBackend as (() => CfdBackend) | undefined;
+		expect(typeof getTutorial).toBe("function");
+		if (!getTutorial || !registerBuiltIns) return;
+
+		registerBuiltIns();
+		expect(getTutorial()).not.toBe(getCfdBackend("openfoam"));
+
+		clearCfdBackendsForTests();
+		const injected = backend("openfoam");
+		registerCfdBackend(injected);
+		expect(getTutorial()).toBe(injected);
 	});
 });

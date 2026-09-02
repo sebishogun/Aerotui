@@ -1,13 +1,23 @@
 import { createHash } from "node:crypto";
+import { readFile, readdir, stat } from "node:fs/promises";
 import { arch, platform } from "node:os";
+import { join } from "node:path";
 import { AEROTUI_VERSION } from "../../../version";
 import {
 	executePreparedOpenFOAMTutorialCase,
 	type FoamResult,
 	type FoamRunOptions,
 	type OpenFOAMPreparedTutorialCase,
+	parseYPlusLine,
 	prepareOpenFOAMTutorialCase,
 } from "../../openfoam/service";
+import {
+	createOpenFoamResidualTracker,
+	parseForceCoeffText,
+	type ParsedOpenFoamForces,
+	updateOpenFoamResiduals,
+} from "../../openfoam/parser";
+import { runCommandTreeArgv, type RunCommandTreeResult } from "../../process-runner";
 import type {
 	CfdBackend,
 	CfdCapabilityReport,
@@ -15,27 +25,91 @@ import type {
 	CfdPreparedCase,
 	CfdValidation,
 } from "../backend";
-import { OPENFOAM_TUTORIAL_CONVERGENCE_POLICY } from "../convergence";
+import {
+	createCfdCaseStore,
+	RETAINED_CASE_COUNT,
+	type CfdCaseStore,
+} from "../case-store";
+import {
+	evaluateSteadyConvergence,
+	OPENFOAM_TUTORIAL_CONVERGENCE_POLICY,
+} from "../convergence";
 import { CfdError } from "../errors";
+import { convertGmshToOpenFoam } from "../mesh/convert";
+import { generateGmshAirfoilMesh } from "../mesh/gmsh";
+import type {
+	CfdArgvRunner,
+	GeneratedGmshMesh,
+	MeshConversionMetadata,
+} from "../mesh/types";
+import {
+	createOpenFOAMLowSpeedCaseDefinition,
+	renderOpenFOAMLowSpeedCase,
+	type OpenFOAMLowSpeedCaseDefinition,
+	writeOpenFOAMLowSpeedCase,
+} from "../openfoam/case";
+import {
+	createActivatedOpenFOAMCommand,
+	createActivatedOpenFOAMRunner,
+} from "../openfoam/command";
 import { OPENFOAM_TUTORIAL_CONTRACT } from "../openfoam/physical-contract";
-import { probeOpenFOAMCapabilities } from "../openfoam/probe";
+import {
+	OPENFOAM_LOW_SPEED_STEADY_PRESET,
+	type SupportedOpenFOAMDistribution,
+} from "../openfoam/presets";
+import {
+	probeOpenFOAMCapabilities,
+	probeOpenFOAMTutorialCapabilities,
+} from "../openfoam/probe";
 import {
 	createCfdResult,
+	type CfdArtifactDescriptor,
 	type CfdCoefficientHistory,
 	type CfdRequest,
 	type CfdResidualHistory,
 	type CfdResult,
 } from "../types";
 
+const OPENFOAM_SOLVER_TIMEOUT_MS = 45 * 60 * 1_000;
+const OPENFOAM_FIELD_TIMEOUT_MS = 2 * 60 * 1_000;
+const MAXIMUM_PROCESS_OUTPUT_BYTES = 16 * 1024 * 1024;
+const MAXIMUM_FORCE_BYTES = 256 * 1024 * 1024;
+const MAXIMUM_FIELD_BYTES = 512 * 1024 * 1024;
+const SUPPORTED_FIELD_EXPORTS = ["p", "U", "nuTilda", "nut"] as const;
+const DIVERGENCE_PATTERN = /\b(?:diverg(?:ed|ence|ent)|nan|floating point exception)\b/i;
+
 export interface OpenFOAMBackendDependencies {
+	readonly mode?: "owned" | "tutorial-diagnostic";
 	readonly prepareCase?: (
 		options: FoamRunOptions,
 	) => OpenFOAMPreparedTutorialCase | Promise<OpenFOAMPreparedTutorialCase>;
 	readonly executeCase?: (prepared: OpenFOAMPreparedTutorialCase) => Promise<FoamResult>;
+	readonly gmshRun?: CfdArgvRunner;
+	readonly solverRun?: CfdArgvRunner;
+	readonly createCaseStore?: (request: CfdRequest) => CfdCaseStore;
+	readonly gmshExecutable?: string;
+	readonly solverTimeoutMs?: number;
 	readonly probe?: (signal?: AbortSignal) => Promise<CfdCapabilityReport>;
 	readonly now?: () => Date;
 	readonly aerotuiVersion?: string;
 	readonly aerotuiCommit?: string;
+}
+
+interface OpenFOAMOwnedPreparedMetadata extends Readonly<Record<string, unknown>> {
+	readonly mode: "owned";
+	readonly capability: CfdCapabilityReport;
+	readonly caseStore: CfdCaseStore;
+	readonly generatedMesh: GeneratedGmshMesh;
+	readonly convertedMesh: MeshConversionMetadata;
+	readonly definition: OpenFOAMLowSpeedCaseDefinition;
+	readonly configDigest: string;
+	readonly family: SupportedOpenFOAMDistribution;
+	readonly executable: string;
+}
+
+interface OpenFOAMOwnedPreparedCase extends CfdPreparedCase {
+	readonly backend: "openfoam";
+	readonly metadata: OpenFOAMOwnedPreparedMetadata;
 }
 
 interface OpenFOAMPreparedCase extends CfdPreparedCase {
@@ -47,6 +121,25 @@ interface OpenFOAMPreparedCase extends CfdPreparedCase {
 
 function emit(emitEvent: CfdEventSink | undefined, phase: Parameters<CfdEventSink>[0]["phase"], message: string): void {
 	emitEvent?.({ phase, message, backend: "openfoam" });
+}
+
+function defaultCaseStore(request: CfdRequest): CfdCaseStore {
+	return createCfdCaseStore({
+		backend: "openfoam",
+		casePrefix: request.retention.retainCase ? "openfoam-run-" : "openfoam-ephemeral-",
+		retainedCaseCount: request.retention.retainCase ? RETAINED_CASE_COUNT : 0,
+		retainedCaseMaxAgeMs: request.retention.maximumAgeMs,
+	});
+}
+
+function completeOwnedCase(caseStore: CfdCaseStore, caseDir: string): void {
+	if (!caseStore.completeCase(caseDir)) {
+		throw new CfdError("launch-failure", "Could not remove the OpenFOAM case activity marker", {
+			backend: "openfoam",
+			retryable: false,
+		});
+	}
+	caseStore.pruneCases();
 }
 
 function sameConvergencePolicy(request: CfdRequest): boolean {
@@ -70,7 +163,7 @@ function sameConvergencePolicy(request: CfdRequest): boolean {
 	return true;
 }
 
-function validateRequest(request: CfdRequest, capability: CfdCapabilityReport): CfdValidation {
+function validateTutorialRequest(request: CfdRequest, capability: CfdCapabilityReport): CfdValidation {
 	const reasons: string[] = [];
 	if (capability.backend !== "openfoam") reasons.push("capability report is not for OpenFOAM");
 	if (!capability.detected || !capability.available) reasons.push("OpenFOAM is not available");
@@ -120,6 +213,61 @@ function validateRequest(request: CfdRequest, capability: CfdCapabilityReport): 
 	return Object.freeze({ supported: reasons.length === 0, reasons: Object.freeze(reasons) });
 }
 
+function validateOwnedRequest(request: CfdRequest, capability: CfdCapabilityReport): CfdValidation {
+	const reasons: string[] = [];
+	if (capability.backend !== "openfoam") reasons.push("capability report is not for OpenFOAM");
+	if (!capability.detected || !capability.available) reasons.push("OpenFOAM is not available");
+	if (!capability.activationScript) reasons.push("OpenFOAM probe did not resolve its activation script");
+	if (capability.support === "unsupported") reasons.push(...capability.unsupportedReasons);
+
+	const family = capability.distributionFamily;
+	if (family !== "foundation" && family !== "opencfd") {
+		reasons.push("OpenFOAM distribution family is not supported");
+	} else {
+		const familyPreset = OPENFOAM_LOW_SPEED_STEADY_PRESET.families[family];
+		if (!capability.solverFamilies.includes(familyPreset.solverFamily)) {
+			reasons.push(`${familyPreset.solverFamily} was not proven by the OpenFOAM solver probe`);
+		}
+		if (!capability.executablePaths[familyPreset.executableName]) {
+			reasons.push(`OpenFOAM probe did not resolve ${familyPreset.executableName}`);
+		}
+	}
+	if (!capability.turbulenceModels.includes(OPENFOAM_LOW_SPEED_STEADY_PRESET.turbulenceModel)) {
+		reasons.push("SpalartAllmaras was not proven by the OpenFOAM model probe");
+	}
+	if (!capability.executablePaths.gmsh) {
+		reasons.push("Gmsh was not proven by the OpenFOAM capability probe");
+	}
+	for (const utility of ["gmshToFoam", "checkMesh"] as const) {
+		if (!capability.meshUtilities.includes(utility) || !capability.executablePaths[utility]) {
+			reasons.push(`${utility} was not proven by the OpenFOAM utility probe`);
+		}
+	}
+	if (
+		(request.fieldExport.surface || request.fieldExport.volume)
+		&& (
+			!capability.fieldConverters.includes("foamToVTK")
+			|| !capability.executablePaths.foamToVTK
+		)
+	) {
+		reasons.push("foamToVTK was not proven by the OpenFOAM field-converter probe");
+	}
+	for (const field of request.fieldExport.fields) {
+		if (!SUPPORTED_FIELD_EXPORTS.includes(field as (typeof SUPPORTED_FIELD_EXPORTS)[number])) {
+			reasons.push(`fieldExport.fields contains unsupported OpenFOAM field: ${field}`);
+		}
+	}
+	try {
+		if (family === "foundation" || family === "opencfd") {
+			createOpenFOAMLowSpeedCaseDefinition(request, family as SupportedOpenFOAMDistribution);
+		}
+	} catch (error) {
+		if (error instanceof CfdError) reasons.push(error.message);
+		else reasons.push("OpenFOAM case validation failed");
+	}
+	return Object.freeze({ supported: reasons.length === 0, reasons: Object.freeze(reasons) });
+}
+
 function coefficientHistory(result: FoamResult, request: CfdRequest): CfdCoefficientHistory {
 	const stride = request.output.sampleEvery;
 	const available = Math.ceil(result.history.length / stride);
@@ -155,6 +303,264 @@ function residualHistory(result: FoamResult): CfdResidualHistory {
 		fields[names[i]] = values;
 	}
 	return Object.freeze({ sample, fields: Object.freeze(fields) });
+}
+
+function ownedCoefficientHistory(
+	result: ParsedOpenFoamForces,
+	maximumSamples: number,
+): CfdCoefficientHistory {
+	const count = Math.min(result.history.length, maximumSamples);
+	const first = result.history.length - count;
+	const arena = new ArrayBuffer(count * 4 * Float64Array.BYTES_PER_ELEMENT);
+	const sample = new Float64Array(arena, 0, count);
+	const CL = new Float64Array(arena, count * 8, count);
+	const CD = new Float64Array(arena, count * 16, count);
+	const CM = new Float64Array(arena, count * 24, count);
+	for (let index = 0; index < count; index++) {
+		const point = result.history[first + index];
+		sample[index] = point.iter;
+		CL[index] = point.Cl;
+		CD[index] = point.Cd;
+		CM[index] = point.Cm;
+	}
+	return Object.freeze({ sample, CL, CD, CM });
+}
+
+function ownedResidualHistory(
+	iteration: number,
+	residuals: Readonly<Record<string, number>>,
+): CfdResidualHistory {
+	const names = Object.keys(residuals).sort();
+	if (names.length === 0) {
+		return Object.freeze({ sample: new Float64Array(), fields: Object.freeze({}) });
+	}
+	const arena = new ArrayBuffer((names.length + 1) * Float64Array.BYTES_PER_ELEMENT);
+	const sample = new Float64Array(arena, 0, 1);
+	sample[0] = iteration;
+	const fields: Record<string, Float64Array> = {};
+	for (let index = 0; index < names.length; index++) {
+		const values = new Float64Array(arena, (index + 1) * 8, 1);
+		values[0] = residuals[names[index]];
+		fields[names[index]] = values;
+	}
+	return Object.freeze({ sample, fields: Object.freeze(fields) });
+}
+
+function requireOwnedPreparedCase(prepared: CfdPreparedCase): OpenFOAMOwnedPreparedCase {
+	if (prepared.backend !== "openfoam" || prepared.metadata?.mode !== "owned") {
+		throw new CfdError("unsupported-request", "prepared case is not an owned OpenFOAM case", {
+			backend: "openfoam",
+			retryable: false,
+		});
+	}
+	const metadata = prepared.metadata;
+	if (
+		typeof metadata.capability !== "object"
+		|| metadata.capability === null
+		|| typeof metadata.caseStore !== "object"
+		|| metadata.caseStore === null
+		|| typeof metadata.generatedMesh !== "object"
+		|| metadata.generatedMesh === null
+		|| typeof metadata.convertedMesh !== "object"
+		|| metadata.convertedMesh === null
+		|| typeof metadata.definition !== "object"
+		|| metadata.definition === null
+		|| typeof metadata.configDigest !== "string"
+		|| typeof metadata.executable !== "string"
+	) {
+		throw new CfdError("unsupported-request", "prepared case is missing owned OpenFOAM metadata", {
+			backend: "openfoam",
+			retryable: false,
+		});
+	}
+	return prepared as OpenFOAMOwnedPreparedCase;
+}
+
+async function readOwnedForces(caseDir: string): Promise<{
+	readonly path: string;
+	readonly bytes: number;
+	readonly parsed: ParsedOpenFoamForces;
+}> {
+	const candidates = [
+		join(caseDir, "postProcessing", "forceCoefficients", "0", "coefficient.dat"),
+		join(caseDir, "postProcessing", "forceCoefficients", "0", "forceCoeffs.dat"),
+	] as const;
+	for (const path of candidates) {
+		let size: number;
+		try {
+			size = (await stat(path)).size;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+			throw error;
+		}
+		if (size <= 0 || size > MAXIMUM_FORCE_BYTES) {
+			throw new CfdError("malformed-output", `OpenFOAM force output size ${size} is invalid`, {
+				backend: "openfoam",
+				retryable: false,
+			});
+		}
+		try {
+			return Object.freeze({
+				path,
+				bytes: size,
+				parsed: parseForceCoeffText(await readFile(path, "utf8")),
+			});
+		} catch (error) {
+			throw new CfdError("malformed-output", "OpenFOAM force output is malformed", {
+				backend: "openfoam",
+				retryable: false,
+				cause: error,
+			});
+		}
+	}
+	throw new CfdError("malformed-output", "OpenFOAM force output is missing", {
+		backend: "openfoam",
+		retryable: false,
+	});
+}
+
+async function readVtkArtifact(
+	directory: string,
+	kind: "surface" | "volume",
+): Promise<CfdArtifactDescriptor> {
+	let filenames: string[];
+	try {
+		filenames = (await readdir(directory, { withFileTypes: true }))
+			.filter((entry) => entry.isFile() && /\.(?:vtk|vtp|vtu)$/i.test(entry.name))
+			.map((entry) => entry.name)
+			.sort();
+	} catch (cause) {
+		throw new CfdError("field-conversion-failure", `OpenFOAM ${kind} field directory is missing`, {
+			backend: "openfoam",
+			retryable: false,
+			cause,
+		});
+	}
+	const filename = filenames.at(-1);
+	if (!filename) {
+		throw new CfdError("field-conversion-failure", `OpenFOAM ${kind} field output is missing`, {
+			backend: "openfoam",
+			retryable: false,
+		});
+	}
+	const path = join(directory, filename);
+	const bytes = (await stat(path)).size;
+	if (bytes <= 0 || bytes > MAXIMUM_FIELD_BYTES) {
+		throw new CfdError(
+			"field-conversion-failure",
+			`OpenFOAM ${kind} field output size ${bytes} is invalid`,
+			{ backend: "openfoam", retryable: false },
+		);
+	}
+	return Object.freeze({ kind, path, format: "vtk", bytes });
+}
+
+async function discoverOwnedFieldArtifacts(
+	caseDir: string,
+	request: CfdRequest,
+): Promise<readonly CfdArtifactDescriptor[]> {
+	const artifacts: CfdArtifactDescriptor[] = [];
+	const vtkDirectory = join(caseDir, "VTK");
+	if (request.fieldExport.surface) {
+		artifacts.push(await readVtkArtifact(join(vtkDirectory, "airfoil-wall"), "surface"));
+	}
+	if (request.fieldExport.volume) {
+		artifacts.push(await readVtkArtifact(vtkDirectory, "volume"));
+	}
+	return Object.freeze(artifacts);
+}
+
+function ownedProcessFailure(result: RunCommandTreeResult): CfdError {
+	if (result.cancelled) {
+		return new CfdError("cancellation", "OpenFOAM execution was cancelled", {
+			backend: "openfoam",
+			retryable: false,
+		});
+	}
+	if (result.timedOut) {
+		return new CfdError("timeout", "OpenFOAM execution timed out", {
+			backend: "openfoam",
+			retryable: true,
+		});
+	}
+	if (result.outputLimitExceeded) {
+		return new CfdError("malformed-output", "OpenFOAM process output exceeded its safe limit", {
+			backend: "openfoam",
+			retryable: false,
+		});
+	}
+	if (result.spawnFailed && result.spawnErrorCode === "ENOENT") {
+		return new CfdError("missing-dependency", "OpenFOAM executable was not found", {
+			backend: "openfoam",
+			retryable: false,
+		});
+	}
+	return new CfdError("launch-failure", `OpenFOAM failed with exit code ${result.code}`, {
+		backend: "openfoam",
+		retryable: true,
+		details: Object.freeze({ stdout: result.stdout, stderr: result.stderr }),
+	});
+}
+
+function ownedFieldConversionFailure(result: RunCommandTreeResult): CfdError {
+	if (
+		result.cancelled
+		|| result.timedOut
+		|| result.outputLimitExceeded
+		|| (result.spawnFailed && result.spawnErrorCode === "ENOENT")
+	) {
+		return ownedProcessFailure(result);
+	}
+	return new CfdError("field-conversion-failure", `foamToVTK failed with exit code ${result.code}`, {
+		backend: "openfoam",
+		retryable: false,
+		details: Object.freeze({ stdout: result.stdout, stderr: result.stderr }),
+	});
+}
+
+function ownedLogParser(
+	request: CfdRequest,
+	emitEvent?: CfdEventSink,
+): {
+	readonly residuals: ReturnType<typeof createOpenFoamResidualTracker>;
+	readonly push: (text: string) => void;
+	readonly finish: () => void;
+	readonly yPlus: () => ReturnType<typeof parseYPlusLine>;
+} {
+	const residuals = createOpenFoamResidualTracker();
+	let tail = "";
+	let yPlus: ReturnType<typeof parseYPlusLine> = null;
+	const parseLine = (line: string): void => {
+		updateOpenFoamResiduals(residuals, line);
+		const parsedYPlus = parseYPlusLine(line);
+		if (parsedYPlus) yPlus = parsedYPlus;
+		const iteration = Number(line.match(/^\s*Time\s*=\s*(\d+)/)?.[1]);
+		if (Number.isSafeInteger(iteration) && iteration >= 0) {
+			emitEvent?.({
+				phase: "iterating",
+				backend: "openfoam",
+				message: `OpenFOAM iteration ${iteration}/${request.iterations}`,
+				progress: Math.min(1, iteration / request.iterations!),
+			});
+		}
+	};
+	return {
+		residuals,
+		push(text: string): void {
+			tail += text;
+			let end = tail.indexOf("\n");
+			while (end >= 0) {
+				parseLine(tail.slice(0, end));
+				tail = tail.slice(end + 1);
+				end = tail.indexOf("\n");
+			}
+		},
+		finish(): void {
+			if (tail) parseLine(tail);
+			tail = "";
+		},
+		yPlus: () => yPlus,
+	};
 }
 
 function configDigest(request: CfdRequest): string {
@@ -209,10 +615,22 @@ function requirePreparedCase(prepared: CfdPreparedCase): OpenFOAMPreparedCase {
 }
 
 export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies = {}): CfdBackend {
+	const tutorialDiagnostic = dependencies.mode === "tutorial-diagnostic";
 	const prepareCase = dependencies.prepareCase ?? prepareOpenFOAMTutorialCase;
 	const executeCase = dependencies.executeCase ?? executePreparedOpenFOAMTutorialCase;
+	const gmshRun = dependencies.gmshRun ?? runCommandTreeArgv;
+	const solverRun = dependencies.solverRun ?? runCommandTreeArgv;
+	const createCaseStore = dependencies.createCaseStore ?? defaultCaseStore;
+	const gmshExecutable = dependencies.gmshExecutable;
+	const solverTimeoutMs = dependencies.solverTimeoutMs ?? OPENFOAM_SOLVER_TIMEOUT_MS;
+	if (!Number.isSafeInteger(solverTimeoutMs) || solverTimeoutMs <= 0) {
+		throw new TypeError("solverTimeoutMs must be a positive safe integer");
+	}
 	const probe: CfdBackend["probe"] =
-		dependencies.probe ?? ((signal) => probeOpenFOAMCapabilities({}, signal));
+		dependencies.probe
+		?? (tutorialDiagnostic
+			? (signal) => probeOpenFOAMTutorialCapabilities({}, signal)
+			: (signal) => probeOpenFOAMCapabilities({}, signal));
 	const now = dependencies.now ?? (() => new Date());
 	const aerotuiVersion = dependencies.aerotuiVersion ?? AEROTUI_VERSION;
 	const aerotuiCommit =
@@ -222,18 +640,87 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 		id: "openfoam" as const,
 		displayName: "OpenFOAM",
 		probe,
-		validate: validateRequest,
+		validate: tutorialDiagnostic ? validateTutorialRequest : validateOwnedRequest,
 		async prepare(
 			request: CfdRequest,
 			capability: CfdCapabilityReport,
 			emitEvent?: CfdEventSink,
 		): Promise<CfdPreparedCase> {
-			const validation = validateRequest(request, capability);
+			const validation = tutorialDiagnostic
+				? validateTutorialRequest(request, capability)
+				: validateOwnedRequest(request, capability);
 			if (!validation.supported) {
 				throw new CfdError("unsupported-request", validation.reasons.join("; "), {
 					backend: "openfoam",
 					retryable: false,
 				});
+			}
+			if (!tutorialDiagnostic) {
+				const family = capability.distributionFamily as SupportedOpenFOAMDistribution;
+				const definition = createOpenFOAMLowSpeedCaseDefinition(request, family);
+				const rendered = renderOpenFOAMLowSpeedCase(definition);
+				const caseStore = createCaseStore(request);
+				caseStore.pruneCases();
+				const caseDir = caseStore.createCase();
+				try {
+					const openfoamRun = createActivatedOpenFOAMRunner(
+						gmshRun,
+						capability.activationScript as string,
+					);
+					const preparedAt = now().toISOString();
+					emit(emitEvent, "preparing-geometry", "Preparing normalized airfoil geometry");
+					await writeOpenFOAMLowSpeedCase(caseDir, rendered);
+					emit(emitEvent, "meshing", "Generating and converting the shared Gmsh mesh");
+					const generatedMesh = await generateGmshAirfoilMesh({
+						caseDir,
+						geometry: request.geometry,
+						preset: request.mesh,
+						executable: gmshExecutable ?? capability.executablePaths.gmsh ?? "gmsh",
+						signal: request.signal,
+						run: gmshRun,
+					});
+					const convertedMesh = await convertGmshToOpenFoam({
+						sourceMeshPath: generatedMesh.meshPath,
+						caseDir,
+						source: generatedMesh.metadata,
+						gmshToFoamExecutable: capability.executablePaths.gmshToFoam,
+						checkMeshExecutable: capability.executablePaths.checkMesh,
+						signal: request.signal,
+						run: openfoamRun,
+						patchTypes: Object.freeze({
+							farfield: "patch",
+							"airfoil-wall": "wall",
+							front: "empty",
+							back: "empty",
+						}),
+					});
+					const familyPreset = OPENFOAM_LOW_SPEED_STEADY_PRESET.families[family];
+					const metadata: OpenFOAMOwnedPreparedMetadata = Object.freeze({
+						mode: "owned",
+						capability,
+						caseStore,
+						generatedMesh,
+						convertedMesh,
+						definition,
+						configDigest: rendered.configDigest,
+						family,
+						executable: capability.executablePaths[familyPreset.executableName],
+					});
+					return Object.freeze({
+						backend: "openfoam" as const,
+						request,
+						caseDir,
+						preparedAt,
+						metadata,
+					}) satisfies OpenFOAMOwnedPreparedCase;
+				} catch (error) {
+					completeOwnedCase(caseStore, caseDir);
+					if (error instanceof CfdError) throw error;
+					throw new CfdError("launch-failure", "OpenFOAM owned case preparation failed", {
+						backend: "openfoam",
+						cause: error,
+					});
+				}
 			}
 			emit(emitEvent, "preparing-geometry", "Preparing airfoil projection geometry");
 			emit(emitEvent, "meshing", "Preparing OpenFOAM tutorial case");
@@ -273,6 +760,219 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 			});
 		},
 		async execute(prepared: CfdPreparedCase, emitEvent?: CfdEventSink): Promise<CfdResult> {
+			if (!tutorialDiagnostic) {
+				const openfoamCase = requireOwnedPreparedCase(prepared);
+				const { request, caseDir } = openfoamCase;
+				const {
+					capability,
+					caseStore,
+					generatedMesh,
+					convertedMesh,
+					definition,
+					configDigest: ownedConfigDigest,
+					executable,
+				} = openfoamCase.metadata;
+				try {
+					const command = createActivatedOpenFOAMCommand(
+						capability.activationScript as string,
+						[executable],
+						"aerotui-openfoam-owned",
+					);
+					const progress = ownedLogParser(request, emitEvent);
+					emit(emitEvent, "launching", `Launching OpenFOAM ${definition.familyPreset.solverFamily}`);
+					let processResult: RunCommandTreeResult;
+					try {
+						processResult = await solverRun({
+							args: command,
+							cwd: caseDir,
+							timeout: solverTimeoutMs,
+							maxOutputBytes: MAXIMUM_PROCESS_OUTPUT_BYTES,
+							signal: request.signal,
+							stdio: "pipe",
+							stdin: "ignore",
+							onOutput: progress.push,
+						});
+					} catch (error) {
+						if (error instanceof CfdError) throw error;
+						throw new CfdError("launch-failure", "OpenFOAM execution failed", {
+							backend: "openfoam",
+							cause: error,
+						});
+					} finally {
+						progress.finish();
+					}
+					if (
+						!processResult.success
+						&& (
+							processResult.cancelled
+							|| processResult.timedOut
+							|| processResult.outputLimitExceeded
+							|| processResult.spawnFailed
+						)
+					) {
+						throw ownedProcessFailure(processResult);
+					}
+					const processText = `${processResult.stdout}\n${processResult.stderr}`;
+					if (DIVERGENCE_PATTERN.test(processText)) {
+						throw new CfdError("divergence", "OpenFOAM reported solver divergence", {
+							backend: "openfoam",
+							retryable: true,
+						});
+					}
+
+					emit(emitEvent, "postprocessing", "Parsing OpenFOAM force and residual output");
+					let fieldArtifacts: readonly CfdArtifactDescriptor[] = [];
+					if (
+						processResult.success
+						&& (request.fieldExport.surface || request.fieldExport.volume)
+					) {
+						const fieldArgs = [
+							capability.executablePaths.foamToVTK,
+							"-ascii",
+						];
+						if (definition.family === "opencfd") fieldArgs.push("-legacy");
+						fieldArgs.push("-latestTime");
+						if (request.fieldExport.fields.length > 0) {
+							fieldArgs.push("-fields", `(${request.fieldExport.fields.join(" ")})`);
+						}
+						const fieldCommand = createActivatedOpenFOAMCommand(
+							capability.activationScript as string,
+							fieldArgs,
+							"aerotui-openfoam-fields",
+						);
+						let fieldResult: RunCommandTreeResult;
+						try {
+							fieldResult = await solverRun({
+								args: fieldCommand,
+								cwd: caseDir,
+								timeout: OPENFOAM_FIELD_TIMEOUT_MS,
+								maxOutputBytes: MAXIMUM_PROCESS_OUTPUT_BYTES,
+								signal: request.signal,
+								stdio: "pipe",
+								stdin: "ignore",
+							});
+						} catch (cause) {
+							if (cause instanceof CfdError) throw cause;
+							throw new CfdError("field-conversion-failure", "foamToVTK execution failed", {
+								backend: "openfoam",
+								retryable: false,
+								cause,
+							});
+						}
+						if (!fieldResult.success) throw ownedFieldConversionFailure(fieldResult);
+						fieldArtifacts = await discoverOwnedFieldArtifacts(caseDir, request);
+					}
+					let forceOutput: Awaited<ReturnType<typeof readOwnedForces>>;
+					try {
+						forceOutput = await readOwnedForces(caseDir);
+					} catch (error) {
+						if (!processResult.success) throw ownedProcessFailure(processResult);
+						throw error;
+					}
+					const convergence = evaluateSteadyConvergence(
+						{
+							completed: processResult.success,
+							residuals: progress.residuals.residuals,
+							forceHistory: forceOutput.parsed.history,
+						},
+						OPENFOAM_LOW_SPEED_STEADY_PRESET.convergence,
+					);
+					const supported =
+						processResult.success
+						&& convergence.state === "converged"
+						&& capability.support === "qualified"
+							? "qualified"
+							: "diagnostic-only";
+					const artifacts: CfdArtifactDescriptor[] = request.retention.retainCase
+						? [
+								{
+									kind: "log",
+									path: forceOutput.path,
+									format: "openfoam-force-coefficients",
+									bytes: forceOutput.bytes,
+								},
+								...fieldArtifacts,
+								{ kind: "case", path: caseDir, format: "openfoam-case" },
+							]
+						: [];
+					emit(emitEvent, "validating-result", "Validating neutral CFD result");
+					const finishedAt = now().toISOString();
+					const yPlus = progress.yPlus();
+					return createCfdResult({
+						requestId: request.id,
+						backend: "openfoam",
+						status: processResult.success ? "completed" : "failed",
+						convergence,
+						support: supported,
+						CL: forceOutput.parsed.Cl,
+						CD: forceOutput.parsed.Cd,
+						CM: forceOutput.parsed.Cm,
+						coefficientHistory: ownedCoefficientHistory(
+							forceOutput.parsed,
+							request.output.maximumSamples,
+						),
+						residualHistory: ownedResidualHistory(
+							forceOutput.parsed.iterations,
+							convergence.residuals,
+						),
+						mesh: {
+							cellCount: convertedMesh.cellCount,
+							dimensionality: generatedMesh.metadata.dimensionality,
+							generator: `Gmsh ${generatedMesh.gmshVersion}`,
+							digest: convertedMesh.convertedMeshDigest,
+							minimumQuality: generatedMesh.metadata.minimumQuality,
+							maximumSkewness: convertedMesh.maximumSkewness,
+							maximumNonOrthogonality: convertedMesh.maximumNonOrthogonality,
+						},
+						yPlus: yPlus
+							? { minimum: yPlus.min, maximum: yPlus.max, average: yPlus.average }
+							: undefined,
+						artifacts,
+						provenance: {
+							aerotuiVersion,
+							aerotuiCommit,
+							backend: "openfoam",
+							backendFamily: capability.distributionFamily,
+							backendVersion: capability.version ?? "unknown",
+							executable,
+							preset: request.preset,
+							schemaVersion: 1,
+							physicalContract: OPENFOAM_LOW_SPEED_STEADY_PRESET.physicalContract,
+							model: {
+								physicalModel: definition.physicalModel,
+								numericalModel: definition.numericalModel,
+								turbulenceModel: definition.turbulenceModel,
+								wallTreatment: definition.wallTreatment,
+								solverFamily: definition.familyPreset.solverFamily,
+								spatialOrder: OPENFOAM_LOW_SPEED_STEADY_PRESET.spatialOrder,
+								referenceConvention:
+									OPENFOAM_LOW_SPEED_STEADY_PRESET.referenceConvention,
+								convergence: OPENFOAM_LOW_SPEED_STEADY_PRESET.convergence,
+							},
+							configDigest: ownedConfigDigest,
+							geometryDigest: request.geometry.digest,
+							meshDigest: convertedMesh.convertedMeshDigest,
+							meshGenerator: `Gmsh ${generatedMesh.gmshVersion}`,
+							conditions: {
+								alpha: request.alpha,
+								reynolds: request.reynolds,
+								mach: request.mach,
+								actualMach: request.mach,
+							},
+							reference: request.reference,
+							platform: `${platform()}-${arch()}`,
+							startedAt: openfoamCase.preparedAt,
+							finishedAt,
+							command,
+							exitCode: processResult.code,
+							exitSignal: processResult.signal,
+							supportManifestRevision: capability.supportManifestRevision,
+						},
+					});
+				} finally {
+					completeOwnedCase(caseStore, caseDir);
+				}
+			}
 			const openfoamCase = requirePreparedCase(prepared);
 			const { request } = openfoamCase;
 			const { capability, tutorialCase } = openfoamCase.metadata;
@@ -355,3 +1055,6 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 }
 
 export const openfoamBackend: CfdBackend = createOpenFOAMBackend();
+export const openfoamTutorialBackend: CfdBackend = createOpenFOAMBackend({
+	mode: "tutorial-diagnostic",
+});

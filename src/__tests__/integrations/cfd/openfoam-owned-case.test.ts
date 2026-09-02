@@ -1,0 +1,672 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	readdirSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import {
+	createOpenFOAMBackend,
+	type OpenFOAMBackendDependencies,
+} from "../../../integrations/cfd/backends/openfoam";
+import type { CfdCapabilityReport } from "../../../integrations/cfd/backend";
+import { CASE_MARKER_FILE } from "../../../integrations/cfd/case-store";
+import type { CfdArgvRunner } from "../../../integrations/cfd/mesh/types";
+import type {
+	OpenFOAMCapabilityProbeResult,
+	OpenFOAMEnvironmentFacts,
+} from "../../../integrations/cfd/openfoam/probe";
+import {
+	createOpenFOAMLowSpeedCaseDefinition,
+	renderOpenFOAMLowSpeedCase,
+} from "../../../integrations/cfd/openfoam/case";
+import { OPENFOAM_LOW_SPEED_STEADY_PRESET } from "../../../integrations/cfd/openfoam/presets";
+import { SU2_LOW_SPEED_STEADY_PRESET } from "../../../integrations/cfd/su2/presets";
+import { createCfdRequest } from "../../../integrations/cfd/types";
+import type {
+	RunCommandTreeArgvOptions,
+	RunCommandTreeResult,
+} from "../../../integrations/process-runner";
+
+const validMesh = readFileSync(new URL("../../fixtures/cfd/gmsh/valid.msh", import.meta.url));
+let home = "";
+
+beforeEach(async () => {
+	home = await mkdtemp(join(tmpdir(), "aerotui-openfoam-owned-"));
+	process.env.AEROTUI_HOME = home;
+});
+
+afterEach(() => {
+	delete process.env.AEROTUI_HOME;
+	if (home) rmSync(home, { recursive: true, force: true });
+});
+
+function commandResult(stdout = ""): RunCommandTreeResult {
+	return {
+		success: true,
+		output: stdout,
+		stdout,
+		stderr: "",
+		code: 0,
+		signal: null,
+		timedOut: false,
+		cancelled: false,
+		outputLimitExceeded: false,
+		spawnFailed: false,
+	};
+}
+
+function fakeOpenFOAMTools(calls: RunCommandTreeArgvOptions[]): CfdArgvRunner {
+	return async (command) => {
+		calls.push(command);
+		if (command.args.includes("--version")) return commandResult("4.15.2\n");
+		if (command.args.includes("-3")) {
+			writeFileSync(command.args[command.args.indexOf("-o") + 1], validMesh);
+			return commandResult();
+		}
+		if (command.args.some((argument) => argument.endsWith("gmshToFoam"))) {
+			if (!command.cwd) throw new Error("gmshToFoam omitted cwd");
+			const polyMesh = join(command.cwd, "constant", "polyMesh");
+			mkdirSync(polyMesh, { recursive: true });
+			writeFileSync(
+				join(polyMesh, "boundary"),
+				[...Array(16).fill("header"), "4", "(", "farfield", "{", "    type patch;", "}", "airfoil-wall", "{", "    type patch;", "}", "front", "{", "    type patch;", "}", "back", "{", "    type patch;", "}", ")", ""].join("\n"),
+			);
+			for (const name of ["faces", "neighbour", "owner", "points"]) {
+				writeFileSync(join(polyMesh, name), `${name}\n`);
+			}
+			return commandResult();
+		}
+		if (command.args.some((argument) => argument.endsWith("checkMesh"))) {
+			return commandResult(
+				"cells: 1\nMesh non-orthogonality Max: 32 average: 4\nMax skewness = 1.5 OK.\nMesh OK.\n",
+			);
+		}
+		throw new Error(`unexpected OpenFOAM tool argv: ${command.args.join(" ")}`);
+	};
+}
+
+function fakeOpenFOAMSolver(calls: RunCommandTreeArgvOptions[]): CfdArgvRunner {
+	return async (command) => {
+		calls.push(command);
+		if (!command.cwd) throw new Error("OpenFOAM solver omitted cwd");
+		if (command.args.some((argument) => argument.endsWith("foamToVTK"))) {
+			const vtkDirectory = join(command.cwd, "VTK");
+			const surfaceDirectory = join(vtkDirectory, "airfoil-wall");
+			mkdirSync(surfaceDirectory, { recursive: true });
+			writeFileSync(join(vtkDirectory, "owned_2500.vtk"), "volume vtk\n");
+			writeFileSync(join(surfaceDirectory, "airfoil-wall_2500.vtk"), "surface vtk\n");
+			return commandResult();
+		}
+		const forceDirectory = join(
+			command.cwd,
+			"postProcessing",
+			"forceCoefficients",
+			"0",
+		);
+		mkdirSync(forceDirectory, { recursive: true });
+		const rows = new Array<string>(101);
+		rows[0] = "# Time Cd Cs Cl CmRoll CmPitch CmYaw Cd(f) Cd(r)";
+		for (let index = 1; index <= 100; index++) {
+			rows[index] = `${index * 25} ${0.0082 + index * 1e-8} 0 ${0.45 + index * 1e-7} 0 ${-0.02 + index * 1e-7} 0 0 0`;
+		}
+		writeFileSync(join(forceDirectory, "coefficient.dat"), `${rows.join("\n")}\n`);
+		for (const chunk of [
+			"Time = 2500\nSolving for p, Initial residual = 1e-7, Final residual = 1e-9\n",
+			"Solving for Ux, Initial residual = 2e-7, Final residual = 1e-9\n",
+			"Solving for Uy, Initial residual = 1e-7, Final residual = 1e-9\n",
+			"Solving for Uz, Initial residual = 2e-7, Final residual = 1e-9\n",
+			"Solving for nuTilda, Initial residual = 3e-7, Final residual = 1e-9\n",
+			"y+ : min = 0.2, max = 1.5, average = 0.8\n",
+		]) {
+			command.onOutput?.(chunk);
+		}
+		return commandResult();
+	};
+}
+
+function request(alpha = 0, retainCase = true) {
+	return createCfdRequest({
+		geometry: {
+			name: '{{UNTRUSTED}}; system("touch injected")',
+			x: [1, 0.75, 0.5, 0.25, 0, 0.25, 0.5, 0.75, 1],
+			y: [0, 0.04, 0.07, 0.08, 0, -0.08, -0.07, -0.04, 0],
+		},
+		alpha,
+		reynolds: 6_000_000,
+		mach: 0.15,
+		chord: 1.5,
+		reference: { area: 2.25, momentCenter: [0.375, 0.1, -0.05] },
+		preset: "low-speed-steady",
+		mesh: "medium",
+		backend: "openfoam",
+		iterations: 2500,
+		output: { sampleEvery: 25, maximumSamples: 10_000 },
+		fieldExport: { surface: true, volume: true, fields: ["p", "U", "nuTilda"] },
+		retention: { retainCase },
+	});
+}
+
+function capability(
+	family: "foundation" | "opencfd" = "foundation",
+	overrides: Partial<CfdCapabilityReport> = {},
+): CfdCapabilityReport {
+	const foundation = family === "foundation";
+	return {
+		backend: "openfoam",
+		detected: true,
+		available: true,
+		distributionFamily: family,
+		version: foundation ? "13" : "2312",
+		executablePaths: {
+			[foundation ? "foamRun" : "simpleFoam"]: foundation
+				? "/opt/OpenFOAM 13/bin/foamRun"
+				: "/opt/OpenFOAM v2312/bin/simpleFoam",
+			gmsh: "/opt/Gmsh 4.15/bin/gmsh",
+			gmshToFoam: "/opt/OpenFOAM/bin/gmshToFoam",
+			checkMesh: "/opt/OpenFOAM/bin/checkMesh",
+			foamToVTK: "/opt/OpenFOAM/bin/foamToVTK",
+		},
+		solverFamilies: [foundation ? "incompressibleFluid" : "simpleFoam"],
+		turbulenceModels: ["SpalartAllmaras"],
+		transitionModels: [],
+		meshUtilities: ["gmshToFoam", "checkMesh"],
+		fieldConverters: ["foamToVTK"],
+		platform: "linux",
+		architecture: "x64",
+		support: "qualified",
+		testedVersionRange: foundation ? "13" : "2312",
+		supportManifestRevision: "reviewed-test-manifest",
+		unsupportedReasons: [],
+		activationScript: foundation
+			? "/opt/OpenFOAM 13/etc/bashrc"
+			: "/opt/OpenFOAM v2312/etc/bashrc",
+		tutorialsDir: "/must/not/be/read",
+		...overrides,
+	};
+}
+
+describe("owned OpenFOAM low-speed case", () => {
+	test("pins the shared coefficient directions and signs in the peer SU2 preset", () => {
+		expect(SU2_LOW_SPEED_STEADY_PRESET.referenceConvention).toEqual({
+			coordinates: "x-streamwise-y-spanwise-z-up",
+			dragDirection: [1, 0, 0],
+			liftDirection: [0, 0, 1],
+			pitchAxis: [0, 1, 0],
+			coefficientSigns: { CL: 1, CD: 1, CM: 1 },
+		});
+	});
+
+	test("aligns the peer preset physical model and convergence policy", () => {
+		expect(SU2_LOW_SPEED_STEADY_PRESET).toMatchObject({
+			physicalModel: OPENFOAM_LOW_SPEED_STEADY_PRESET.physicalModel,
+			numericalModel: "steady-implicit-second-order",
+			wallTreatment: OPENFOAM_LOW_SPEED_STEADY_PRESET.wallTreatment,
+			spatialOrder: OPENFOAM_LOW_SPEED_STEADY_PRESET.spatialOrder,
+			convergence: OPENFOAM_LOW_SPEED_STEADY_PRESET.convergence,
+		});
+	});
+
+	test("defines a distribution-specific matched-model preset", async () => {
+		const presetUrl = new URL(
+			"../../../integrations/cfd/openfoam/presets.ts",
+			import.meta.url,
+		).href;
+		const module = await import(presetUrl).catch(() => null);
+		const preset = module?.OPENFOAM_LOW_SPEED_STEADY_PRESET;
+
+		expect(preset).toMatchObject({
+			id: "low-speed-steady-v1",
+			cfdPreset: "low-speed-steady",
+			physicalModel: "constant-density-incompressible-rans",
+			turbulenceModel: "SpalartAllmaras",
+			wallTreatment: "wall-resolved-first-cell",
+			spatialOrder: 2,
+			families: {
+				foundation: {
+					solverFamily: "incompressibleFluid",
+					executableName: "foamRun",
+				},
+				opencfd: {
+					solverFamily: "simpleFoam",
+					executableName: "simpleFoam",
+				},
+			},
+		});
+		expect(preset?.referenceConvention).toEqual(
+			SU2_LOW_SPEED_STEADY_PRESET.referenceConvention,
+		);
+	});
+
+	test("renders complete deterministic owned dictionaries for both distributions", async () => {
+		const expectedCommon = ["0/U", "0/p", "0/nuTilda", "0/nut"];
+		for (const [family, transport, turbulence] of [
+			["foundation", "constant/physicalProperties", "constant/momentumTransport"],
+			["opencfd", "constant/transportProperties", "constant/turbulenceProperties"],
+		] as const) {
+			const definition = createOpenFOAMLowSpeedCaseDefinition(request(), family);
+			const first = renderOpenFOAMLowSpeedCase(definition);
+			const second = renderOpenFOAMLowSpeedCase(definition);
+			expect(first).toEqual(second);
+			expect(first.files.map(({ path }: { path: string }) => path)).toEqual([
+				...expectedCommon,
+				transport,
+				turbulence,
+				"system/controlDict",
+				"system/fvSchemes",
+				"system/fvSolution",
+			]);
+			expect(first.configDigest).toMatch(/^[a-f0-9]{64}$/);
+			const files = new Map(first.files.map((file) => [file.path, file.text]));
+			expect(files.get("0/U")).toMatch(/type\s+freestreamVelocity;/);
+			expect(files.get("0/p")).toMatch(/type\s+freestreamPressure;/);
+			for (const file of first.files) {
+				expect(file.text.endsWith("\n")).toBe(true);
+				expect(file.text).not.toContain("{{");
+				expect(file.text).not.toContain("UNTRUSTED");
+				expect(file.digest).toMatch(/^[a-f0-9]{64}$/);
+			}
+		}
+	});
+
+	test("keeps the alpha-zero flow and force setup symmetric", () => {
+		const definition = createOpenFOAMLowSpeedCaseDefinition(request(), "foundation");
+		const rendered = renderOpenFOAMLowSpeedCase(definition);
+		expect(rendered.definition).toBe(definition);
+		expect(definition.flow.velocity).toEqual([definition.flow.speed, 0, 0]);
+		expect(definition).toMatchObject({
+			physicalModel: "constant-density-incompressible-rans",
+			numericalModel: "steady-simple-second-order",
+			turbulenceModel: "SpalartAllmaras",
+			wallTreatment: "wall-resolved-first-cell",
+		});
+
+		const files = new Map(rendered.files.map((file) => [file.path, file.text]));
+		expect(files.get("0/U")).toContain("uniform (51.0441 0 0);");
+		expect(files.get("constant/momentumTransport")).toContain(
+			"model       SpalartAllmaras;",
+		);
+		expect(files.get("system/fvSchemes")).toContain(
+			"bounded Gauss linearUpwind grad(U)",
+		);
+		expect(files.get("system/controlDict")).toContain(
+			`dragDir       (${OPENFOAM_LOW_SPEED_STEADY_PRESET.referenceConvention.dragDirection.join(" ")});`,
+		);
+		expect(files.get("system/controlDict")).toContain(
+			`liftDir       (${OPENFOAM_LOW_SPEED_STEADY_PRESET.referenceConvention.liftDirection.join(" ")});`,
+		);
+		expect(files.get("system/controlDict")).toContain(
+			`pitchAxis     (${OPENFOAM_LOW_SPEED_STEADY_PRESET.referenceConvention.pitchAxis.join(" ")});`,
+		);
+	});
+
+	test("rejects every unproven distribution and model tuple", () => {
+		const backend = createOpenFOAMBackend();
+		expect(backend.validate(request(), capability())).toEqual({ supported: true, reasons: [] });
+		expect(backend.validate(request(), capability("opencfd"))).toEqual({
+			supported: true,
+			reasons: [],
+		});
+
+		for (const [report, reason] of [
+			[
+				capability("foundation", { distributionFamily: "unknown" }),
+				"OpenFOAM distribution family is not supported",
+			],
+			[
+				capability("foundation", { solverFamilies: [] }),
+				"incompressibleFluid was not proven by the OpenFOAM solver probe",
+			],
+			[
+				capability("foundation", { turbulenceModels: [] }),
+				"SpalartAllmaras was not proven by the OpenFOAM model probe",
+			],
+			[
+				capability("foundation", { meshUtilities: ["checkMesh"] }),
+				"gmshToFoam was not proven by the OpenFOAM utility probe",
+			],
+			[
+				capability("foundation", {
+					executablePaths: {
+						foamRun: "/opt/OpenFOAM 13/bin/foamRun",
+						gmshToFoam: "/opt/OpenFOAM/bin/gmshToFoam",
+						checkMesh: "/opt/OpenFOAM/bin/checkMesh",
+					},
+				}),
+				"Gmsh was not proven by the OpenFOAM capability probe",
+			],
+			[
+				capability("foundation", { fieldConverters: [] }),
+				"foamToVTK was not proven by the OpenFOAM field-converter probe",
+			],
+		] as const) {
+			const validation = backend.validate(request(), report);
+			expect(validation.supported).toBe(false);
+			expect(validation.reasons).toContain(reason);
+		}
+	});
+
+	test("selects owned and tutorial behavior by explicit backend mode, not injected functions", () => {
+		const injectedTutorial = createOpenFOAMBackend({
+			mode: "owned",
+			prepareCase: () => {
+				throw new Error("owned validation must not select tutorial preparation");
+			},
+		});
+		expect(injectedTutorial.validate(request(), capability()).supported).toBe(true);
+
+		const explicitTutorial = createOpenFOAMBackend({ mode: "tutorial-diagnostic" });
+		const tutorialRequest = createCfdRequest({
+			geometry: {
+				name: "NACA 0012",
+				x: [1, 0.75, 0.5, 0.25, 0, 0.25, 0.5, 0.75, 1],
+				y: [0, 0.04, 0.07, 0.08, 0, -0.08, -0.07, -0.04, 0],
+			},
+			alpha: 5,
+			reynolds: 1_000_000,
+			mach: 0,
+			preset: "low-speed-steady",
+			mesh: "medium",
+			backend: "openfoam",
+		});
+		const tutorialCapability = capability("foundation", {
+			turbulenceModels: ["kOmegaSST"],
+			tutorialsDir: "/opt/OpenFOAM/tutorials",
+		});
+		expect(explicitTutorial.validate(tutorialRequest, tutorialCapability).supported).toBe(true);
+	});
+
+	test("prepares an owned case without reading the installed tutorials", async () => {
+		const calls: RunCommandTreeArgvOptions[] = [];
+		const dependencies = {
+			gmshRun: fakeOpenFOAMTools(calls),
+			now: () => new Date("2026-09-02T00:00:00.000Z"),
+		} satisfies OpenFOAMBackendDependencies;
+		const backend = createOpenFOAMBackend(dependencies);
+		const prepared = await backend.prepare(request(), capability());
+
+		expect(dirname(prepared.caseDir)).toBe(join(home, "cfd", "runs", "openfoam"));
+		expect(existsSync(join(prepared.caseDir, CASE_MARKER_FILE))).toBe(true);
+		expect(calls.slice(0, 2).map(({ args }) => args)).toEqual([
+			["/opt/Gmsh 4.15/bin/gmsh", "--version"],
+			[
+				"/opt/Gmsh 4.15/bin/gmsh",
+				join(prepared.caseDir, "airfoil.geo"),
+				"-3",
+				"-format",
+				"msh2",
+				"-o",
+				join(prepared.caseDir, "airfoil.msh"),
+				"-v",
+				"2",
+			],
+		]);
+		expect(calls).toHaveLength(4);
+		for (const call of calls.slice(2)) {
+			expect(call.args[0]).toBe("bash");
+			expect(call.args[1]).toBe("-c");
+			expect(call.args[3]).toBe("aerotui-openfoam-command");
+			expect(call.args[4]).toBe("/opt/OpenFOAM 13/etc/bashrc");
+		}
+		expect(calls[2].args.slice(5)).toEqual([
+			"/opt/OpenFOAM/bin/gmshToFoam",
+			"-case",
+			prepared.caseDir,
+			join(prepared.caseDir, "airfoil.msh"),
+		]);
+		expect(calls[3].args.slice(5)).toEqual([
+			"/opt/OpenFOAM/bin/checkMesh",
+			"-case",
+			prepared.caseDir,
+			"-constant",
+		]);
+		expect(calls.flatMap(({ args }) => args)).not.toContain("/must/not/be/read");
+		expect(readFileSync(join(prepared.caseDir, "system", "controlDict"), "utf8")).toContain(
+			"solver          incompressibleFluid;",
+		);
+		const boundary = readFileSync(
+			join(prepared.caseDir, "constant", "polyMesh", "boundary"),
+			"utf8",
+		);
+		expect(boundary).toMatch(/airfoil-wall\s*\{\s*type wall;/);
+		expect(boundary).toMatch(/front\s*\{\s*type empty;/);
+		expect(boundary).toMatch(/back\s*\{\s*type empty;/);
+		expect(readdirSync(join(prepared.caseDir, "0")).sort()).toEqual([
+			"U",
+			"nuTilda",
+			"nut",
+			"p",
+		]);
+		expect(prepared.metadata).toMatchObject({
+			configDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+			family: "foundation",
+		});
+	});
+
+	test("executes the owned case and records complete model provenance", async () => {
+		const toolCalls: RunCommandTreeArgvOptions[] = [];
+		const solverCalls: RunCommandTreeArgvOptions[] = [];
+		let tick = 0;
+		const backend = createOpenFOAMBackend({
+			gmshRun: fakeOpenFOAMTools(toolCalls),
+			solverRun: fakeOpenFOAMSolver(solverCalls),
+			gmshExecutable: "/opt/Gmsh 4.15/bin/gmsh",
+			solverTimeoutMs: 123_456,
+			now: () => new Date(Date.UTC(2026, 8, 2, 0, 0, tick++)),
+			aerotuiVersion: "test-version",
+			aerotuiCommit: "test-commit",
+		});
+		const cfdRequest = request();
+		const prepared = await backend.prepare(cfdRequest, capability());
+		const result = await backend.execute(prepared);
+
+		expect(solverCalls).toHaveLength(2);
+		expect(solverCalls[0]).toMatchObject({
+			cwd: prepared.caseDir,
+			timeout: 123_456,
+			stdio: "pipe",
+			stdin: "ignore",
+			signal: cfdRequest.signal,
+		});
+		expect(solverCalls[0].args[0]).toBe("bash");
+		expect(solverCalls[0].args.slice(-3)).toEqual([
+			"aerotui-openfoam-owned",
+			"/opt/OpenFOAM 13/etc/bashrc",
+			"/opt/OpenFOAM 13/bin/foamRun",
+		]);
+		expect(solverCalls[1].args.slice(3)).toEqual([
+			"aerotui-openfoam-fields",
+			"/opt/OpenFOAM 13/etc/bashrc",
+			"/opt/OpenFOAM/bin/foamToVTK",
+			"-ascii",
+			"-latestTime",
+			"-fields",
+			"(p U nuTilda)",
+		]);
+		expect(result).toMatchObject({
+			requestId: cfdRequest.id,
+			backend: "openfoam",
+			status: "completed",
+			support: "qualified",
+			mesh: { cellCount: 1, dimensionality: "3d", generator: "Gmsh 4.15.2" },
+			yPlus: { minimum: 0.2, maximum: 1.5, average: 0.8 },
+		});
+		expect(result.convergence.state).toBe("converged");
+		expect(result.CL).toBeCloseTo(0.45001);
+		expect(result.CD).toBeCloseTo(0.008201);
+		expect(result.CM).toBeCloseTo(-0.01999);
+		expect(result.convergence.residuals).toEqual({ p: 1e-7, U: 2e-7, nuTilda: 3e-7 });
+		expect(result.coefficientHistory.sample).toHaveLength(100);
+		expect(result.provenance).toMatchObject({
+			aerotuiVersion: "test-version",
+			aerotuiCommit: "test-commit",
+			backend: "openfoam",
+			backendFamily: "foundation",
+			backendVersion: "13",
+			executable: "/opt/OpenFOAM 13/bin/foamRun",
+			preset: "low-speed-steady",
+			physicalContract: "openfoam-inc-rans-sa-low-speed-steady-v1",
+			conditions: { alpha: 0, reynolds: 6_000_000, mach: 0.15, actualMach: 0.15 },
+			reference: cfdRequest.reference,
+			model: {
+				physicalModel: "constant-density-incompressible-rans",
+				numericalModel: "steady-simple-second-order",
+				turbulenceModel: "SpalartAllmaras",
+				wallTreatment: "wall-resolved-first-cell",
+				solverFamily: "incompressibleFluid",
+				spatialOrder: 2,
+				referenceConvention: SU2_LOW_SPEED_STEADY_PRESET.referenceConvention,
+				convergence: OPENFOAM_LOW_SPEED_STEADY_PRESET.convergence,
+			},
+			exitCode: 0,
+			exitSignal: null,
+			supportManifestRevision: "reviewed-test-manifest",
+		});
+		expect(result.provenance.configDigest).toBe(
+			(prepared.metadata as { readonly configDigest: string }).configDigest,
+		);
+		expect(result.provenance.command).toEqual(solverCalls[0].args);
+		expect(result.provenance.meshDigest).toMatch(/^[a-f0-9]{64}$/);
+		expect(result.artifacts.map(({ kind }) => kind)).toEqual([
+			"log",
+			"surface",
+			"volume",
+			"case",
+		]);
+		expect(result.artifacts.every(({ path }) => existsSync(path))).toBe(true);
+		expect(existsSync(join(prepared.caseDir, CASE_MARKER_FILE))).toBe(false);
+	});
+
+	test("requests OpenCFD's legacy VTK layout for stable artifact discovery", async () => {
+		const solverCalls: RunCommandTreeArgvOptions[] = [];
+		const backend = createOpenFOAMBackend({
+			gmshRun: fakeOpenFOAMTools([]),
+			solverRun: fakeOpenFOAMSolver(solverCalls),
+		});
+		const prepared = await backend.prepare(request(), capability("opencfd"));
+		const result = await backend.execute(prepared);
+
+		expect(solverCalls).toHaveLength(2);
+		expect(solverCalls[1].args.slice(5, 9)).toEqual([
+			"/opt/OpenFOAM/bin/foamToVTK",
+			"-ascii",
+			"-legacy",
+			"-latestTime",
+		]);
+		expect(result.artifacts.map(({ kind }) => kind)).toEqual([
+			"log",
+			"surface",
+			"volume",
+			"case",
+		]);
+	});
+
+	test("an ephemeral run removes its case and returns no dead artifact paths", async () => {
+		const backend = createOpenFOAMBackend({
+			gmshRun: fakeOpenFOAMTools([]),
+			solverRun: fakeOpenFOAMSolver([]),
+		});
+		const retained = await backend.prepare(request(), capability());
+		await backend.execute(retained);
+		const ephemeral = await backend.prepare(request(0, false), capability());
+		const result = await backend.execute(ephemeral);
+
+		expect(existsSync(retained.caseDir)).toBe(true);
+		expect(existsSync(ephemeral.caseDir)).toBe(false);
+		expect(result.artifacts).toEqual([]);
+	});
+
+	test("probes the owned matched model without reading tutorials", async () => {
+		const probeUrl = new URL("../../../integrations/cfd/openfoam/probe.ts", import.meta.url).href;
+		const module = (await import(probeUrl)) as Readonly<Record<string, unknown>>;
+		const candidate = module.runOpenFOAMOwnedCapabilityProbe as
+			| ((
+				facts: OpenFOAMEnvironmentFacts,
+				options: { readonly run: CfdArgvRunner; readonly temporaryRoot: string },
+			) => Promise<OpenFOAMCapabilityProbeResult>)
+			| undefined;
+		expect(typeof candidate).toBe("function");
+		if (!candidate) return;
+
+		const calls: RunCommandTreeArgvOptions[] = [];
+		const tools = fakeOpenFOAMTools(calls);
+		const run: CfdArgvRunner = async (command) => {
+			if (command.args.includes("-help") || command.args.some((arg) => arg.endsWith("foamRun"))) {
+				calls.push(command);
+				return commandResult();
+			}
+			return tools(command);
+		};
+		const facts: OpenFOAMEnvironmentFacts = {
+			activationScript: "/opt/OpenFOAM 13/etc/bashrc",
+			project: "OpenFOAM",
+			projectDir: "/opt/OpenFOAM 13",
+			version: "13",
+			tutorialsDir: "/must/not/be/read",
+			executablePaths: {
+				foamRun: "/opt/OpenFOAM 13/bin/foamRun",
+				gmsh: "/opt/Gmsh 4.15/bin/gmsh",
+				gmshToFoam: "/opt/OpenFOAM/bin/gmshToFoam",
+				checkMesh: "/opt/OpenFOAM/bin/checkMesh",
+			},
+		};
+		const temporaryRoot = join(home, "owned-model-probe");
+		const probed = await candidate(facts, { run, temporaryRoot });
+
+		expect(probed).toEqual({
+			executableProbePassed: true,
+			modelProbePassed: true,
+			unsupportedReasons: [],
+			solverFamilies: ["incompressibleFluid"],
+			turbulenceModels: ["SpalartAllmaras"],
+			transitionModels: [],
+		});
+		expect(calls.flatMap(({ args }) => args)).not.toContain(facts.tutorialsDir);
+		expect(existsSync(temporaryRoot)).toBe(false);
+	});
+
+	test("keeps the installed tutorial probe on the diagnostic-only path", async () => {
+		const probeUrl = new URL("../../../integrations/cfd/openfoam/probe.ts", import.meta.url).href;
+		const module = (await import(probeUrl)) as Readonly<Record<string, unknown>>;
+		const candidate = module.runOpenFOAMTutorialCapabilityProbe as
+			| ((
+				facts: OpenFOAMEnvironmentFacts,
+				options: { readonly run: CfdArgvRunner; readonly temporaryRoot: string },
+			) => Promise<OpenFOAMCapabilityProbeResult>)
+			| undefined;
+		expect(typeof candidate).toBe("function");
+		if (!candidate) return;
+
+		const calls: RunCommandTreeArgvOptions[] = [];
+		const run: CfdArgvRunner = async (command) => {
+			calls.push(command);
+			return commandResult();
+		};
+		const facts: OpenFOAMEnvironmentFacts = {
+			activationScript: "/opt/OpenFOAM 13/etc/bashrc",
+			project: "OpenFOAM",
+			projectDir: "/opt/OpenFOAM 13",
+			version: "13",
+			tutorialsDir: "/opt/OpenFOAM 13/tutorials",
+			executablePaths: { foamRun: "/opt/OpenFOAM 13/bin/foamRun" },
+		};
+		const temporaryRoot = join(home, "tutorial-model-probe");
+		const probed = await candidate(facts, { run, temporaryRoot });
+
+		expect(probed).toEqual({
+			executableProbePassed: true,
+			modelProbePassed: true,
+			unsupportedReasons: [],
+			solverFamilies: ["foamRun"],
+			turbulenceModels: ["kOmegaSST"],
+			transitionModels: [],
+		});
+		expect(calls.flatMap(({ args }) => args)).toContain(facts.tutorialsDir);
+		expect(existsSync(temporaryRoot)).toBe(false);
+	});
+});
