@@ -1,12 +1,13 @@
 import type {
 	CfdBackendId,
+	CfdDistributionFamily,
 	CfdPresetId,
 	CfdRequest,
 	CfdResult,
 	CfdSupportState,
 } from "./types";
 
-export type CfdDistributionFamily = "foundation" | "opencfd" | "su2" | "unknown";
+export type { CfdDistributionFamily } from "./types";
 
 export interface CfdCapabilityReport {
 	readonly backend: CfdBackendId;

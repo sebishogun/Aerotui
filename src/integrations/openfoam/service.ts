@@ -36,12 +36,14 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { AeroResult, Airfoil, Polar } from "../../core/types";
 import { getDataDir } from "../../core/paths";
+import type { CfdReferenceValues } from "../cfd/types";
 import { runCommandTreeArgv, type RunCommandTreeArgvOptions } from "../process-runner";
 import {
 	OPENFOAM_TUTORIAL_CONVERGENCE_POLICY,
 	evaluateSteadyConvergence,
 	type CfdConvergenceEvidence,
 } from "../cfd/convergence";
+import { CfdError } from "../cfd/errors";
 import {
 	createOpenFOAMTutorialResultMetadata,
 	type OpenFOAMTutorialResultMetadata,
@@ -78,6 +80,12 @@ export interface OpenFOAMStatus {
 	paraviewAvailable: boolean;
 }
 
+export interface OpenFOAMRunInstallation {
+	readonly version: string | null;
+	readonly bashrc: string;
+	readonly tutorialsDir: string;
+}
+
 export interface FoamRunOptions {
 	/** angle of attack, degrees */
 	alpha: number;
@@ -99,12 +107,16 @@ export interface FoamRunOptions {
 	 * already an OpenFOAM case.
 	 */
 	caseDir?: string;
+	/** Neutral request reference values; this tutorial currently accepts its unit defaults only. */
+	reference?: CfdReferenceValues;
+	/** Exact probed installation selected by the neutral backend. */
+	installation?: OpenFOAMRunInstallation;
 	/**
 	 * Airfoil to mesh. Omit for NACA 0012 (the bundled geometry). When given, its
 	 * coordinates are turned into a triSurface the case projects onto, so any
 	 * airfoil can be run — not just NACA 0012.
 	 */
-	airfoil?: { name: string; coordinates: { x: number[]; y: number[] } };
+	airfoil?: { name: string; coordinates: { x: ArrayLike<number>; y: ArrayLike<number> } };
 	/** Freestream speed, m/s (default 50); sets Re via rho·U·c/mu and actual Mach. */
 	freestreamSpeed?: number;
 	/** turbulence model — RAS kOmegaSST/kOmega, or laminar (no turbulence). */
@@ -175,6 +187,17 @@ export interface FoamResult {
 	caseDir: string;
 	/** Cl/Cd/Cm vs iteration, for a convergence view */
 	history: { iter: number; Cl: number; Cd: number; Cm: number }[];
+	/** Exact lifecycle outcome from the shared process runner. */
+	process?: RunScriptResult;
+}
+
+export interface OpenFOAMPreparedTutorialCase {
+	readonly options: FoamRunOptions;
+	readonly caseDir: string;
+	readonly managed: boolean;
+	readonly script: string;
+	readonly metadata: OpenFOAMTutorialResultMetadata;
+	readonly temporaryGeometryDir?: string;
 }
 
 /**
@@ -628,7 +651,13 @@ export function runBashScript(
 		opts.graceMs !== undefined && Number.isFinite(opts.graceMs) && opts.graceMs > 0
 			? opts.graceMs
 			: 2000;
-	if (opts.signal?.aborted) return Promise.reject(new Error("subprocess cancelled before start"));
+	if (opts.signal?.aborted) {
+		return Promise.reject(
+			new CfdError("cancellation", "OpenFOAM subprocess cancelled before start", {
+				backend: "openfoam",
+			}),
+		);
+	}
 	let buffer = "";
 	const emit = (chunk: string): void => {
 		buffer += chunk;
@@ -651,9 +680,19 @@ export function runBashScript(
 		spawnFn,
 	}).then((result) => {
 		if (buffer) opts.onLog?.(buffer);
-		if (result.spawnFailed) throw new Error(result.error ?? "OpenFOAM subprocess failed to launch");
+		if (result.spawnFailed) {
+			throw new CfdError(
+				result.spawnErrorCode === "ENOENT" ? "missing-dependency" : "launch-failure",
+				result.error ?? "OpenFOAM subprocess failed to launch",
+				{ backend: "openfoam" },
+			);
+		}
 		if (result.outputLimitExceeded) {
-			throw new Error(`OpenFOAM subprocess output exceeded ${MAX_OPENFOAM_OUTPUT_BYTES} bytes`);
+			throw new CfdError(
+				"malformed-output",
+				`OpenFOAM subprocess output exceeded ${MAX_OPENFOAM_OUTPUT_BYTES} bytes`,
+				{ backend: "openfoam", retryable: false },
+			);
 		}
 		return {
 			code: result.code,
@@ -707,7 +746,7 @@ export function openInParaView(caseDir: string): { ok: boolean; error?: string }
  * killed run resolves (when partial coefficients exist) with completed:false,
  * never silently reinterpreted as converged. A cancelled run rejects.
  */
-export async function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
+export function prepareOpenFOAMTutorialCase(opts: FoamRunOptions): OpenFOAMPreparedTutorialCase {
 	// Earliest shared boundary: validate before ANY filesystem touch or spawn.
 	const invalid = validateCfdConditions({
 		alpha: opts.alpha,
@@ -715,11 +754,36 @@ export async function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 		Mach: opts.Mach,
 		speed: opts.freestreamSpeed,
 	});
-	if (invalid) throw new Error(invalid);
+	if (invalid) {
+		throw new CfdError("unsupported-request", invalid, { backend: "openfoam", retryable: false });
+	}
+	if (opts.airfoil?.coordinates) {
+		const geometryError = validateAirfoilForCfd(
+			opts.airfoil.coordinates.x,
+			opts.airfoil.coordinates.y,
+		);
+		if (geometryError) {
+			throw new CfdError("invalid-geometry", `Cannot mesh this airfoil for CFD: ${geometryError}`, {
+				backend: "openfoam",
+				retryable: false,
+			});
+		}
+	}
 
-	const status = detectOpenFOAM();
+	const status: OpenFOAMStatus = opts.installation
+		? {
+			available: true,
+			version: opts.installation.version,
+			bashrc: opts.installation.bashrc,
+			tutorialsDir: opts.installation.tutorialsDir,
+			paraviewAvailable: false,
+		}
+		: detectOpenFOAM();
 	if (!status.available || !status.bashrc || !status.tutorialsDir) {
-		throw new Error("OpenFOAM not found on this system");
+		throw new CfdError("missing-dependency", "OpenFOAM not found on this system", {
+			backend: "openfoam",
+			retryable: false,
+		});
 	}
 
 	const iterations = Math.max(100, Math.round(opts.iterations ?? 2000));
@@ -762,9 +826,11 @@ export async function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 			entries.includes("system") ||
 			entries.some((e) => e.endsWith(".foam"));
 		if (!isCaseOrEmpty) {
-			throw new Error(
+			throw new CfdError(
+				"unsupported-request",
 				`Refusing to overwrite '${opts.caseDir}' — it is not empty and not an OpenFOAM case; ` +
 					`rm -rf would destroy it. Point --case-dir at an empty directory (or omit it).`,
+				{ backend: "openfoam", retryable: false },
 			);
 		}
 	}
@@ -775,15 +841,11 @@ export async function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 	// then write a triSurface from its coordinates and re-point the case's mesh
 	// projection (file + the four shape extents) at it.
 	const geomSteps: string[] = [];
+	let temporaryGeometryDir: string | undefined;
 	if (opts.airfoil?.coordinates) {
 		const { x, y } = opts.airfoil.coordinates;
-		const invalid = validateAirfoilForCfd(x, y);
-		if (invalid) {
-			return Promise.reject(
-				new Error(`Cannot mesh this airfoil for CFD: ${invalid}`),
-			);
-		}
-		const objPath = join(mkdtempSync(join(tmpdir(), "aerotui-foam-")), "airfoil.obj");
+		temporaryGeometryDir = mkdtempSync(join(tmpdir(), "aerotui-foam-"));
+		const objPath = join(temporaryGeometryDir, "airfoil.obj");
 		writeFileSync(objPath, airfoilToObj(x, y));
 		const e = airfoilProjectionAnchors(x, y);
 		const set = (k: string, v: number) =>
@@ -866,15 +928,23 @@ export async function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 			: "true",
 	].join("\n");
 
-	// One sourced shell does setup + the run; foamRun's residual log streams out.
-	// The whole script runs in its OWN process group (detached), so an abort
-	// kills blockMesh/foamRun/post-processing together — not just the shell.
-	// The ownership marker is removed in finally — only AFTER all solve output
-	// parsing, on success, error, and abort alike.
+	return Object.freeze({ options: opts, caseDir, managed, script, metadata, temporaryGeometryDir });
+}
+
+/** Execute and parse one case produced by {@link prepareOpenFOAMTutorialCase}. */
+export async function executePreparedOpenFOAMTutorialCase(
+	prepared: OpenFOAMPreparedTutorialCase,
+): Promise<FoamResult> {
+	const { options: opts, caseDir, managed, script, metadata, temporaryGeometryDir } = prepared;
 	let yPlus: YPlusReport | undefined;
 	const residualTracker = createOpenFoamResidualTracker();
 	try {
-		const { code } = await runBashScript(script, {
+		if (opts.signal?.aborted) {
+			throw new CfdError("cancellation", "OpenFOAM run cancelled before execution", {
+				backend: "openfoam",
+			});
+		}
+		const process = await runBashScript(script, {
 			signal: opts.signal,
 			onLog: (line) => {
 				updateOpenFoamResiduals(residualTracker, line);
@@ -883,10 +953,13 @@ export async function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 				opts.onLog?.(line);
 			},
 		});
+		const { code } = process;
 
 		// A cancelled run is not a result — reject clearly instead of resolving
 		// partial coefficients the caller might mistake for a solve.
-		if (opts.signal?.aborted) throw new Error("OpenFOAM run cancelled");
+		if (opts.signal?.aborted || process.cancelled) {
+			throw new CfdError("cancellation", "OpenFOAM run cancelled", { backend: "openfoam" });
+		}
 
 		try {
 			const result = parseForceCoeffs(caseDir);
@@ -902,15 +975,41 @@ export async function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 				},
 				OPENFOAM_TUTORIAL_CONVERGENCE_POLICY,
 			);
-			return { ...result, completed, convergence, metadata, caseDir, yPlus };
+			return { ...result, completed, convergence, metadata, caseDir, yPlus, process };
 		} catch (e) {
-			throw code === 0
-				? e
-				: new Error(`OpenFOAM run failed (exit ${code}); see the log above`);
+			if (e instanceof CfdError) throw e;
+			if (process.timedOut) {
+				throw new CfdError("timeout", "OpenFOAM run timed out before producing force output", {
+					backend: "openfoam",
+					cause: e,
+				});
+			}
+			if (code !== 0) {
+				throw new CfdError("divergence", `OpenFOAM run failed (exit ${code})`, {
+					backend: "openfoam",
+					cause: e,
+				});
+			}
+			throw new CfdError("malformed-output", "OpenFOAM force output is malformed", {
+				backend: "openfoam",
+				cause: e,
+				retryable: false,
+			});
 		}
 	} finally {
 		if (managed) removeCaseMarker(caseDir);
+		if (temporaryGeometryDir) rmSync(temporaryGeometryDir, { recursive: true, force: true });
 	}
+}
+
+/** Run one request through the shared tutorial prepare/execute pipeline. */
+export async function executeOpenFOAMTutorialCase(opts: FoamRunOptions): Promise<FoamResult> {
+	return executePreparedOpenFOAMTutorialCase(prepareOpenFOAMTutorialCase(opts));
+}
+
+/** Public single-point entry point over the shared tutorial pipeline. */
+export function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
+	return executeOpenFOAMTutorialCase(opts);
 }
 
 export interface FoamPolarOptions {
@@ -1052,7 +1151,7 @@ export async function runAirfoilPolarCFD(opts: FoamPolarOptions): Promise<Polar>
  * fail fast with a clear message instead of crashing blockMesh/snappyHexMesh deep
  * in the OpenFOAM pipeline on a degenerate profile.
  */
-export function validateAirfoilForCfd(x: number[], y: number[]): string | null {
+export function validateAirfoilForCfd(x: ArrayLike<number>, y: ArrayLike<number>): string | null {
 	if (x.length !== y.length) {
 		return `coordinate arrays differ in length (${x.length} x vs ${y.length} y)`;
 	}
@@ -1064,15 +1163,25 @@ export function validateAirfoilForCfd(x: number[], y: number[]): string | null {
 			return "coordinates contain non-finite values (NaN/Infinity)";
 		}
 	}
-	const chord = Math.max(...x) - Math.min(...x);
-	const thickness = Math.max(...y) - Math.min(...y);
+	let minimumX = x[0];
+	let maximumX = x[0];
+	let minimumY = y[0];
+	let maximumY = y[0];
+	for (let i = 1; i < x.length; i++) {
+		if (x[i] < minimumX) minimumX = x[i];
+		if (x[i] > maximumX) maximumX = x[i];
+		if (y[i] < minimumY) minimumY = y[i];
+		if (y[i] > maximumY) maximumY = y[i];
+	}
+	const chord = maximumX - minimumX;
+	const thickness = maximumY - minimumY;
 	if (chord <= 1e-6) return "zero chord (all x equal) — not a usable profile";
 	if (thickness <= 1e-6) return "zero thickness (all y equal) — not a usable profile";
 	return null;
 }
 
 /** Airfoil coordinates → a triSurface OBJ: the 2D profile swept along span (y). */
-function airfoilToObj(x: number[], y: number[], span = 0.5): string {
+function airfoilToObj(x: ArrayLike<number>, y: ArrayLike<number>, span = 0.5): string {
 	const n = x.length;
 	const lines = ["# AeroTUI airfoil triSurface (chord x, span y, thickness z)", "g airfoil"];
 	// vertices: left span station then right station (OBJ z = airfoil thickness)
@@ -1091,7 +1200,7 @@ function airfoilToObj(x: number[], y: number[], span = 0.5): string {
 }
 
 /** The four shape anchors the blockMeshDict projects from: edges + crests. */
-export function airfoilProjectionAnchors(x: number[], y: number[]) {
+export function airfoilProjectionAnchors(x: ArrayLike<number>, y: ArrayLike<number>) {
 	let lead = 0;
 	let trail = 0;
 	let up = 0;

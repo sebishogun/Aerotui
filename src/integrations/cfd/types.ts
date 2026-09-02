@@ -27,6 +27,7 @@ export type CfdPresetId = (typeof CFD_PRESET_IDS)[number];
 export type CfdMeshPresetId = (typeof CFD_MESH_PRESET_IDS)[number];
 export type CfdProcessStatus = (typeof CFD_PROCESS_STATUSES)[number];
 export type CfdSupportState = (typeof CFD_SUPPORT_STATES)[number];
+export type CfdDistributionFamily = "foundation" | "opencfd" | "su2" | "unknown";
 
 export interface CfdGeometryInput {
 	readonly name: string;
@@ -330,15 +331,22 @@ export interface CfdProvenance {
 	readonly aerotuiVersion: string;
 	readonly aerotuiCommit: string;
 	readonly backend: CfdBackendId;
+	readonly backendFamily: CfdDistributionFamily;
 	readonly backendVersion: string;
 	readonly executable: string;
 	readonly preset: CfdPresetId;
 	readonly schemaVersion: number;
+	readonly physicalContract: string;
 	readonly configDigest: string;
 	readonly geometryDigest: string;
 	readonly meshDigest: string;
 	readonly meshGenerator: string;
-	readonly conditions: Readonly<{ alpha: number; reynolds: number; mach: number }>;
+	readonly conditions: Readonly<{
+		alpha: number;
+		reynolds: number;
+		mach: number;
+		actualMach?: number;
+	}>;
 	readonly reference: CfdReferenceValues;
 	readonly platform: string;
 	readonly startedAt: string;
