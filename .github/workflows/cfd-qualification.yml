@@ -1,0 +1,152 @@
+name: CFD qualification
+
+on:
+  schedule:
+    - cron: "0 4 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cfd-qualification
+  cancel-in-progress: false
+
+jobs:
+  qualify-openfoam:
+    name: Qualify OpenFOAM
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 370
+    env:
+      QUALIFICATION_IMAGE: UNREVIEWED
+      GMSH_VERSION: "4.15.2"
+      GMSH_SHA256: UNREVIEWED
+      OUTPUT_DIRECTORY: .qualification/openfoam
+    steps:
+      - name: Require reviewed immutable inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$QUALIFICATION_IMAGE" == "UNREVIEWED" || "$GMSH_SHA256" == "UNREVIEWED" ]]; then
+            mkdir -p "$OUTPUT_DIRECTORY/raw" "$OUTPUT_DIRECTORY/summary"
+            printf '%s\n' "No reviewed immutable qualification image is pinned for OpenFOAM" > "$OUTPUT_DIRECTORY/summary/setup-failure.txt"
+            exit 1
+          fi
+          if [[ ! "$QUALIFICATION_IMAGE" =~ @sha256:[0-9a-f]{64}$ ]]; then
+            printf '%s\n' "Qualification image must use an immutable sha256 digest" >&2
+            exit 1
+          fi
+          if [[ ! "$GMSH_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            printf '%s\n' "Gmsh must use an immutable binary digest" >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Run bounded OpenFOAM qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --init \
+            --volume "$GITHUB_WORKSPACE:/workspace" \
+            --workdir /workspace \
+            --env "EXPECTED_GMSH_VERSION=$GMSH_VERSION" \
+            --env "EXPECTED_GMSH_SHA256=$GMSH_SHA256" \
+            "$QUALIFICATION_IMAGE" \
+            bash -lc 'set -euo pipefail; test "$(gmsh --version)" = "$EXPECTED_GMSH_VERSION"; test "$(sha256sum "$(command -v gmsh)" | cut -d " " -f 1)" = "$EXPECTED_GMSH_SHA256"; bun install --frozen-lockfile; timeout 21600s bun run cfd:qualify -- --case naca0012-re6m-m015 --backend openfoam --output .qualification/openfoam; bun -e "const summary = await Bun.file(\".qualification/openfoam/summary.json\").json(); if (!summary.qualified) process.exit(1)"'
+
+      - name: Upload raw evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cfd-qualification-openfoam-raw
+          path: .qualification/openfoam/raw/**
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload qualification summary
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cfd-qualification-openfoam-summary
+          path: |
+            .qualification/openfoam/evidence.json
+            .qualification/openfoam/summary.json
+            .qualification/openfoam/SHA256SUMS
+            .qualification/openfoam/summary/candidate-support-manifest.json
+            .qualification/openfoam/summary/support-manifest.patch
+            .qualification/openfoam/summary/**
+          if-no-files-found: warn
+          retention-days: 90
+
+  qualify-su2:
+    name: Qualify SU2
+    needs: qualify-openfoam
+    if: ${{ always() }}
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 370
+    env:
+      QUALIFICATION_IMAGE: UNREVIEWED
+      GMSH_VERSION: "4.15.2"
+      GMSH_SHA256: UNREVIEWED
+      OUTPUT_DIRECTORY: .qualification/su2
+    steps:
+      - name: Require reviewed immutable inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$QUALIFICATION_IMAGE" == "UNREVIEWED" || "$GMSH_SHA256" == "UNREVIEWED" ]]; then
+            mkdir -p "$OUTPUT_DIRECTORY/raw" "$OUTPUT_DIRECTORY/summary"
+            printf '%s\n' "No reviewed immutable qualification image is pinned for SU2" > "$OUTPUT_DIRECTORY/summary/setup-failure.txt"
+            exit 1
+          fi
+          if [[ ! "$QUALIFICATION_IMAGE" =~ @sha256:[0-9a-f]{64}$ ]]; then
+            printf '%s\n' "Qualification image must use an immutable sha256 digest" >&2
+            exit 1
+          fi
+          if [[ ! "$GMSH_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            printf '%s\n' "Gmsh must use an immutable binary digest" >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Run bounded SU2 qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --init \
+            --volume "$GITHUB_WORKSPACE:/workspace" \
+            --workdir /workspace \
+            --env "EXPECTED_GMSH_VERSION=$GMSH_VERSION" \
+            --env "EXPECTED_GMSH_SHA256=$GMSH_SHA256" \
+            "$QUALIFICATION_IMAGE" \
+            bash -lc 'set -euo pipefail; test "$(gmsh --version)" = "$EXPECTED_GMSH_VERSION"; test "$(sha256sum "$(command -v gmsh)" | cut -d " " -f 1)" = "$EXPECTED_GMSH_SHA256"; bun install --frozen-lockfile; timeout 21600s bun run cfd:qualify -- --case naca0012-re6m-m015 --backend su2 --output .qualification/su2; bun -e "const summary = await Bun.file(\".qualification/su2/summary.json\").json(); if (!summary.qualified) process.exit(1)"'
+
+      - name: Upload raw evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cfd-qualification-su2-raw
+          path: .qualification/su2/raw/**
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload qualification summary
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cfd-qualification-su2-summary
+          path: |
+            .qualification/su2/evidence.json
+            .qualification/su2/summary.json
+            .qualification/su2/SHA256SUMS
+            .qualification/su2/summary/candidate-support-manifest.json
+            .qualification/su2/summary/support-manifest.patch
+            .qualification/su2/summary/**
+          if-no-files-found: warn
+          retention-days: 90

@@ -33,6 +33,7 @@ jobs:
     name: Build + Release (self-hosted)
     runs-on: [self-hosted, linux]
     permissions:
+      actions: read
       contents: write
     # Run in the SAME container as ci.yml. The self-hosted runner shares one
     # workspace; ci.yml runs as root in this image and leaves root-owned .git
@@ -57,6 +58,36 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+
+      - name: Require fresh CFD qualification
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        with:
+          script: |
+            const response = await github.rest.actions.listWorkflowRuns({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: "cfd-qualification.yml",
+              head_sha: context.sha,
+              per_page: 100,
+            });
+            const qualifyingEvents = new Set(["schedule", "workflow_dispatch"]);
+            const runs = response.data.workflow_runs
+              .filter((run) => run.head_sha === context.sha && qualifyingEvents.has(run.event))
+              .sort((left, right) => right.run_number - left.run_number);
+            const latest = runs[0];
+            if (!latest) {
+              core.setFailed(`No CFD qualification run exists for release commit ${context.sha}`);
+              return;
+            }
+            if (latest.status !== "completed" || latest.conclusion !== "success") {
+              core.setFailed(`Newest CFD qualification run ${latest.html_url} did not pass`);
+              return;
+            }
+            const maximumAgeMs = 8 * 24 * 60 * 60 * 1000;
+            const ageMs = Date.now() - Date.parse(latest.updated_at);
+            if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs > maximumAgeMs) {
+              core.setFailed(`CFD qualification run ${latest.html_url} is stale`);
+            }
 
       - name: Verify tag and package version
         run: |

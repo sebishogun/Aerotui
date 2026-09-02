@@ -8,6 +8,7 @@ const readWorkflow = (filename: string): string =>
 
 const WORKFLOW_FILES = [
 	"ci.yml",
+	"cfd-qualification.yml",
 	"nightly-integration.yml",
 	"release.yml",
 	"release-full.yml",
@@ -24,6 +25,10 @@ const APPROVED_ACTION_PINS: Record<string, { sha: string; comment: string }> = {
 	"actions/github-script": {
 		sha: "f28e40c7f34bde8b3046d885e986cb6290c5673b",
 		comment: "v7",
+	},
+	"actions/upload-artifact": {
+		sha: "ea165f8d65b6e75b540449e92b4886f43607fa02",
+		comment: "v4.6.2",
 	},
 	"softprops/action-gh-release": {
 		sha: "3bb12739c298aeb8a4eeaf626c5b8d85266b0e65",
@@ -356,7 +361,8 @@ describe("workflow security and trust boundaries", () => {
 				const perms = job.permissions;
 
 				if (wf.filename === "release.yml" && jobId === "release") {
-					expect(perms, "release.yml release job must have contents: write").toEqual({
+					expect(perms, "release.yml release job must read Actions and write contents").toEqual({
+						actions: "read",
 						contents: "write",
 					});
 				} else if (wf.filename === "release-full.yml" && jobId === "create-tag") {

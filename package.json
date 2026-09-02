@@ -38,6 +38,7 @@
     "support:generate": "bun run scripts/cfd/generate-support-manifest.ts",
     "support:check": "bun run scripts/cfd/generate-support-manifest.ts --check",
     "cfd:generate-meshes": "bun run scripts/cfd/generate-canonical-meshes.ts",
+    "cfd:qualify": "bun run scripts/cfd/qualify.ts",
     "bench:su2-history": "bun run scripts/benchmarks/su2-history-parser.ts"
   },
   "dependencies": {
