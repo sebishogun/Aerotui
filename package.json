@@ -37,7 +37,8 @@
     "docs:eq": "bun run scripts/docs/render-equations.ts",
     "support:generate": "bun run scripts/cfd/generate-support-manifest.ts",
     "support:check": "bun run scripts/cfd/generate-support-manifest.ts --check",
-    "cfd:generate-meshes": "bun run scripts/cfd/generate-canonical-meshes.ts"
+    "cfd:generate-meshes": "bun run scripts/cfd/generate-canonical-meshes.ts",
+    "bench:su2-history": "bun run scripts/benchmarks/su2-history-parser.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.71.2",
