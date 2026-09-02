@@ -1,0 +1,172 @@
+{
+  "schemaVersion": 1,
+  "id": "openfoam-foundation-13-linux-x64-low-speed-steady-v1",
+  "status": "passed",
+  "backend": "openfoam",
+  "distributionFamily": "foundation",
+  "backendVersion": "13",
+  "platform": "linux",
+  "architecture": "x64",
+  "preset": "low-speed-steady",
+  "generatedAt": "2026-09-02T00:00:00.000Z",
+  "validUntil": "2027-09-02T00:00:00.000Z",
+  "reference": {
+    "sourceUrl": "https://example.com/reference/naca0012",
+    "citation": "Example NACA 0012 validation reference",
+    "retrievedAt": "2026-09-01T00:00:00.000Z",
+    "redistribution": {
+      "licenseId": "CC0-1.0",
+      "termsUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "allowsRedistribution": true
+    },
+    "geometry": {
+      "name": "NACA 0012",
+      "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "definition": "NASA TMR sharp trailing-edge NACA 0012"
+    },
+    "uncertainty": {
+      "CL": 0.01,
+      "CD": 0.001,
+      "CM": 0.01
+    },
+    "artifact": {
+      "path": "reference.csv",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  "operatingConditions": {
+    "alpha": 5,
+    "reynolds": 6000000,
+    "mach": 0.15
+  },
+  "meshFamily": {
+    "geometryDigest": "1111111111111111111111111111111111111111111111111111111111111111",
+    "refinementRatio": 2,
+    "levels": [
+      {
+        "level": "coarse",
+        "path": "coarse.msh.gz",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "cellCount": 10000
+      },
+      {
+        "level": "medium",
+        "path": "medium.msh.gz",
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "cellCount": 40000
+      },
+      {
+        "level": "fine",
+        "path": "fine.msh.gz",
+        "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "cellCount": 160000
+      }
+    ],
+    "asymptotic": {
+      "passed": true,
+      "observedOrder": 1.9,
+      "gci": 0.012
+    }
+  },
+  "model": {
+    "physicalModel": "constant-density incompressible RANS",
+    "numericalModel": "second-order finite volume",
+    "turbulenceModel": "Spalart-Allmaras"
+  },
+  "convergence": {
+    "residualPassed": true,
+    "forceWindowPassed": true,
+    "policyDigest": "2222222222222222222222222222222222222222222222222222222222222222"
+  },
+  "repeats": [
+    {
+      "clean": true,
+      "configDigest": "3333333333333333333333333333333333333333333333333333333333333333",
+      "meshDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "CL": 0.51,
+      "CD": 0.0098,
+      "CM": -0.02
+    },
+    {
+      "clean": true,
+      "configDigest": "3333333333333333333333333333333333333333333333333333333333333333",
+      "meshDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "CL": 0.5101,
+      "CD": 0.00981,
+      "CM": -0.0201
+    },
+    {
+      "clean": true,
+      "configDigest": "3333333333333333333333333333333333333333333333333333333333333333",
+      "meshDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "CL": 0.5099,
+      "CD": 0.00979,
+      "CM": -0.0199
+    }
+  ],
+  "repeatability": {
+    "passed": true,
+    "maximumSpan": {
+      "CL": 0.0002,
+      "CD": 0.00002,
+      "CM": 0.0002
+    },
+    "limits": {
+      "CL": 0.001,
+      "CD": 0.0001,
+      "CM": 0.001
+    }
+  },
+  "coefficients": {
+    "passed": true,
+    "error": {
+      "CL": 0.005,
+      "CD": 0.0004,
+      "CM": 0.003
+    },
+    "tolerance": {
+      "CL": 0.02,
+      "CD": 0.002,
+      "CM": 0.02
+    }
+  },
+  "surfaceEvidence": {
+    "kind": "cp",
+    "passed": true,
+    "artifact": {
+      "path": "surface-cp.csv",
+      "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    }
+  },
+  "nearWallEvidence": {
+    "passed": true,
+    "firstCellHeight": 0.0001,
+    "maximumYPlus": 1,
+    "artifact": {
+      "path": "near-wall.json",
+      "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    }
+  },
+  "perturbations": [
+    { "axis": "geometry", "lower": -0.01, "upper": 0.01, "passed": true },
+    { "axis": "alpha", "lower": 4, "upper": 6, "passed": true },
+    { "axis": "reynolds", "lower": 5000000, "upper": 7000000, "passed": true },
+    { "axis": "mach", "lower": 0.1, "upper": 0.2, "passed": true }
+  ],
+  "negativePaths": [
+    { "kind": "cancellation", "passed": true },
+    { "kind": "timeout", "passed": true },
+    { "kind": "malformed-output", "passed": true },
+    { "kind": "divergence", "passed": true },
+    { "kind": "invalid-mesh", "passed": true },
+    { "kind": "missing-dependency", "passed": true },
+    { "kind": "field-conversion-failure", "passed": true }
+  ],
+  "review": {
+    "approved": true,
+    "reviewer": "independent-reviewer",
+    "reviewedAt": "2026-09-02T00:00:00.000Z",
+    "revision": "review-v1",
+    "revoked": false
+  }
+}

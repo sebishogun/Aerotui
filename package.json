@@ -34,7 +34,9 @@
     "release:auto": "bun run scripts/release-auto.ts",
     "release:auto:minor": "bun run scripts/release-auto.ts --minor",
     "release:auto:major": "bun run scripts/release-auto.ts --major",
-    "docs:eq": "bun run scripts/docs/render-equations.ts"
+    "docs:eq": "bun run scripts/docs/render-equations.ts",
+    "support:generate": "bun run scripts/cfd/generate-support-manifest.ts",
+    "support:check": "bun run scripts/cfd/generate-support-manifest.ts --check"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.71.2",
