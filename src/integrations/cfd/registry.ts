@@ -1,4 +1,6 @@
 import type { CfdBackend, CfdBackendPreferenceTable } from "./backend";
+import { openfoamBackend } from "./backends/openfoam";
+import { su2Backend } from "./backends/su2";
 import { CfdError } from "./errors";
 import { CFD_BACKEND_IDS, type CfdBackendId } from "./types";
 
@@ -45,6 +47,12 @@ export function listCfdBackends(): readonly CfdBackend[] {
 		if (backend) ordered.push(backend);
 	}
 	return Object.freeze(ordered);
+}
+
+/** Register concrete built-ins without replacing explicitly injected backends. */
+export function registerBuiltInCfdBackends(): void {
+	if (!backends.has("openfoam")) registerCfdBackend(openfoamBackend);
+	if (!backends.has("su2")) registerCfdBackend(su2Backend);
 }
 
 /** Test-only reset; production registration remains explicit and process-global. */

@@ -9,6 +9,7 @@ import {
 	CFD_BACKEND_PREFERENCE_BY_PRESET,
 	getCfdBackend,
 	listCfdBackends,
+	registerBuiltInCfdBackends,
 } from "./registry";
 import {
 	CFD_BACKEND_IDS,
@@ -159,6 +160,7 @@ async function probeBackends(
 export function inspectCfdSupport(
 	options: InspectCfdSupportOptions = {},
 ): Promise<CfdSupportReports> {
+	registerBuiltInCfdBackends();
 	return probeBackends(resolveRequestedBackends(options.backends), options.signal);
 }
 
@@ -190,6 +192,7 @@ export async function selectCfdBackend(
 	reports?: CfdSupportReports,
 	emit?: CfdEventSink,
 ): Promise<SelectedCfdBackend> {
+	registerBuiltInCfdBackends();
 	requireActive(request.signal);
 	if (request.backend !== "auto") {
 		const backend = getCfdBackend(request.backend);
@@ -274,6 +277,7 @@ export async function runOpenFoamTutorialCfd(
 	input: CfdRequestInput,
 	options: RunCfdOptions = {},
 ): Promise<CfdResult> {
+	registerBuiltInCfdBackends();
 	const request = createCfdRequest({ ...input, backend: "openfoam" });
 	requireActive(request.signal, "openfoam");
 	const backend = getCfdBackend("openfoam");
@@ -349,6 +353,7 @@ export async function compareCfd(
 	input: CfdRequestInput,
 	options: CompareCfdOptions = {},
 ): Promise<CfdComparison> {
+	registerBuiltInCfdBackends();
 	const request = createCfdRequest({ ...input, backend: "auto" });
 	requireActive(request.signal);
 	const backends = resolveRequestedBackends(options.backends);
