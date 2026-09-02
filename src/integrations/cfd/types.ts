@@ -1,0 +1,524 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { CfdConvergenceEvidence, SteadyConvergencePolicy } from "./convergence";
+import { CfdError } from "./errors";
+
+export const CFD_BACKEND_IDS = ["openfoam", "su2"] as const;
+export const CFD_BACKEND_PREFERENCES = ["auto", ...CFD_BACKEND_IDS] as const;
+export const CFD_PRESET_IDS = [
+	"low-speed-steady",
+	"low-re-transition",
+	"compressible-steady",
+	"unsteady-separated",
+	"scale-resolving-3d",
+] as const;
+export const CFD_MESH_PRESET_IDS = ["coarse", "medium", "fine"] as const;
+export const CFD_PROCESS_STATUSES = [
+	"completed",
+	"cancelled",
+	"timed-out",
+	"diverged",
+	"failed",
+] as const;
+export const CFD_SUPPORT_STATES = ["qualified", "diagnostic-only", "unsupported"] as const;
+
+export type CfdBackendId = (typeof CFD_BACKEND_IDS)[number];
+export type CfdBackendPreference = (typeof CFD_BACKEND_PREFERENCES)[number];
+export type CfdPresetId = (typeof CFD_PRESET_IDS)[number];
+export type CfdMeshPresetId = (typeof CFD_MESH_PRESET_IDS)[number];
+export type CfdProcessStatus = (typeof CFD_PROCESS_STATUSES)[number];
+export type CfdSupportState = (typeof CFD_SUPPORT_STATES)[number];
+
+export interface CfdGeometryInput {
+	readonly name: string;
+	readonly x: ArrayLike<number>;
+	readonly y: ArrayLike<number>;
+}
+
+export interface CfdGeometrySnapshot {
+	readonly name: string;
+	readonly id: string;
+	readonly digest: string;
+	readonly x: Float64Array;
+	readonly y: Float64Array;
+}
+
+export interface CfdReferenceValues {
+	readonly chord: number;
+	readonly area: number;
+	readonly momentCenter: readonly [number, number, number];
+}
+
+export interface CfdOutputPolicy {
+	readonly sampleEvery: number;
+	readonly maximumSamples: number;
+}
+
+export interface CfdTransitionInputs {
+	readonly ncrit?: number;
+	readonly top?: number;
+	readonly bottom?: number;
+}
+
+export interface CfdRetentionPolicy {
+	readonly retainCase: boolean;
+	readonly maximumAgeMs: number;
+}
+
+export interface CfdFieldExportPolicy {
+	readonly surface: boolean;
+	readonly volume: boolean;
+	readonly fields: readonly string[];
+}
+
+export interface CfdRequestInput {
+	readonly geometry: CfdGeometryInput;
+	readonly alpha: number;
+	readonly reynolds: number;
+	readonly mach: number;
+	readonly chord?: number;
+	readonly reference?: Partial<CfdReferenceValues>;
+	readonly preset: CfdPresetId;
+	readonly mesh: CfdMeshPresetId;
+	readonly backend: CfdBackendPreference;
+	readonly iterations?: number;
+	readonly physicalTimeSeconds?: number;
+	readonly convergence?: SteadyConvergencePolicy;
+	readonly output?: Partial<CfdOutputPolicy>;
+	readonly transition?: CfdTransitionInputs;
+	readonly retention?: Partial<CfdRetentionPolicy>;
+	readonly fieldExport?: Partial<CfdFieldExportPolicy>;
+	readonly signal?: AbortSignal;
+}
+
+export interface CfdRequest {
+	readonly id: string;
+	readonly geometry: CfdGeometrySnapshot;
+	readonly alpha: number;
+	readonly reynolds: number;
+	readonly mach: number;
+	readonly chord: number;
+	readonly reference: CfdReferenceValues;
+	readonly preset: CfdPresetId;
+	readonly mesh: CfdMeshPresetId;
+	readonly backend: CfdBackendPreference;
+	readonly iterations?: number;
+	readonly physicalTimeSeconds?: number;
+	readonly convergence: SteadyConvergencePolicy;
+	readonly output: CfdOutputPolicy;
+	readonly transition: CfdTransitionInputs;
+	readonly retention: CfdRetentionPolicy;
+	readonly fieldExport: CfdFieldExportPolicy;
+	readonly signal: AbortSignal;
+}
+
+const DEFAULT_CONVERGENCE: SteadyConvergencePolicy = Object.freeze({
+	minimumSamples: 100,
+	windowSamples: 100,
+	residualLimits: Object.freeze({ p: 1e-5, U: 1e-5 }),
+	maximumWindowSpan: Object.freeze({ CL: 1e-3, CD: 1e-4, CM: 1e-3 }),
+});
+
+function invalidRequest(message: string): never {
+	throw new CfdError("unsupported-request", message, { retryable: false });
+}
+
+function invalidGeometry(message: string): never {
+	throw new CfdError("invalid-geometry", message, { retryable: false });
+}
+
+function requireFinite(value: number, name: string): void {
+	if (!Number.isFinite(value)) invalidRequest(`${name} must be finite`);
+}
+
+function requireFinitePositive(value: number, name: string): void {
+	if (!Number.isFinite(value) || value <= 0) invalidRequest(`${name} must be finite and > 0`);
+}
+
+function requirePositiveInteger(value: number, name: string): void {
+	if (!Number.isSafeInteger(value) || value <= 0) invalidRequest(`${name} must be a positive integer`);
+}
+
+function includes<T>(values: readonly T[], value: unknown): value is T {
+	return values.includes(value as T);
+}
+
+function copyCoordinates(input: CfdGeometryInput): CfdGeometrySnapshot {
+	if (typeof input.name !== "string" || input.name.trim().length === 0) {
+		invalidGeometry("geometry name must not be empty");
+	}
+	if (input.x.length !== input.y.length) invalidGeometry("coordinate arrays must have equal lengths");
+	if (input.x.length < 3) invalidGeometry("geometry requires at least three coordinate points");
+	const x = new Float64Array(input.x.length);
+	const y = new Float64Array(input.y.length);
+	for (let i = 0; i < x.length; i++) {
+		const xi = input.x[i];
+		const yi = input.y[i];
+		if (!Number.isFinite(xi) || !Number.isFinite(yi)) {
+			invalidGeometry(`coordinate ${i} must be finite`);
+		}
+		x[i] = Object.is(xi, -0) ? 0 : xi;
+		y[i] = Object.is(yi, -0) ? 0 : yi;
+	}
+	const digest = digestCoordinates(x, y);
+	return Object.freeze({
+		name: input.name.trim(),
+		id: `sha256:${digest}`,
+		digest,
+		x,
+		y,
+	});
+}
+
+export function digestCoordinates(x: ArrayLike<number>, y: ArrayLike<number>): string {
+	if (x.length !== y.length) invalidGeometry("coordinate arrays must have equal lengths");
+	const bytes = new ArrayBuffer(4 + x.length * 16);
+	const view = new DataView(bytes);
+	view.setUint32(0, x.length, true);
+	let offset = 4;
+	for (let i = 0; i < x.length; i++) {
+		const xi = Object.is(x[i], -0) ? 0 : x[i];
+		const yi = Object.is(y[i], -0) ? 0 : y[i];
+		if (!Number.isFinite(xi) || !Number.isFinite(yi)) invalidGeometry(`coordinate ${i} must be finite`);
+		view.setFloat64(offset, xi, true);
+		view.setFloat64(offset + 8, yi, true);
+		offset += 16;
+	}
+	return createHash("sha256").update(new Uint8Array(bytes)).digest("hex");
+}
+
+function copyConvergencePolicy(policy: SteadyConvergencePolicy | undefined): SteadyConvergencePolicy {
+	const source = policy ?? DEFAULT_CONVERGENCE;
+	requirePositiveInteger(source.minimumSamples, "convergence.minimumSamples");
+	requirePositiveInteger(source.windowSamples, "convergence.windowSamples");
+	const residualLimits: Record<string, number> = {};
+	for (const field in source.residualLimits) {
+		requireFinitePositive(source.residualLimits[field], `convergence.residualLimits.${field}`);
+		residualLimits[field] = source.residualLimits[field];
+	}
+	if (Object.keys(residualLimits).length === 0) invalidRequest("convergence requires residual limits");
+	for (const coefficient of ["CL", "CD", "CM"] as const) {
+		requireFinitePositive(
+			source.maximumWindowSpan[coefficient],
+			`convergence.maximumWindowSpan.${coefficient}`,
+		);
+	}
+	return Object.freeze({
+		minimumSamples: source.minimumSamples,
+		windowSamples: source.windowSamples,
+		residualLimits: Object.freeze(residualLimits),
+		maximumWindowSpan: Object.freeze({ ...source.maximumWindowSpan }),
+	});
+}
+
+export function createCfdRequest(input: CfdRequestInput): CfdRequest {
+	if (!includes(CFD_PRESET_IDS, input.preset)) invalidRequest(`unknown CFD preset: ${input.preset}`);
+	if (!includes(CFD_MESH_PRESET_IDS, input.mesh)) invalidRequest(`unknown CFD mesh preset: ${input.mesh}`);
+	if (!includes(CFD_BACKEND_PREFERENCES, input.backend)) {
+		invalidRequest(`unknown CFD backend preference: ${input.backend}`);
+	}
+	requireFinite(input.alpha, "alpha");
+	requireFinitePositive(input.reynolds, "reynolds");
+	if (!Number.isFinite(input.mach) || input.mach < 0) invalidRequest("mach must be finite and >= 0");
+	const chord = input.chord ?? input.reference?.chord ?? 1;
+	requireFinitePositive(chord, "chord");
+	const area = input.reference?.area ?? chord;
+	requireFinitePositive(area, "reference.area");
+	const center = input.reference?.momentCenter ?? ([0.25 * chord, 0, 0] as const);
+	if (center.length !== 3) invalidRequest("reference.momentCenter must have three coordinates");
+	for (let i = 0; i < 3; i++) requireFinite(center[i], `reference.momentCenter[${i}]`);
+
+	const iterations = input.iterations ?? 2000;
+	requirePositiveInteger(iterations, "iterations");
+	if (input.physicalTimeSeconds !== undefined) {
+		requireFinitePositive(input.physicalTimeSeconds, "physicalTimeSeconds");
+	}
+
+	const output = {
+		sampleEvery: input.output?.sampleEvery ?? 1,
+		maximumSamples: input.output?.maximumSamples ?? 100_000,
+	};
+	requirePositiveInteger(output.sampleEvery, "output.sampleEvery");
+	requirePositiveInteger(output.maximumSamples, "output.maximumSamples");
+
+	const transition = { ...input.transition };
+	if (transition.ncrit !== undefined) requireFinitePositive(transition.ncrit, "transition.ncrit");
+	for (const side of ["top", "bottom"] as const) {
+		const value = transition[side];
+		if (value !== undefined && (!Number.isFinite(value) || value < 0 || value > 1)) {
+			invalidRequest(`transition.${side} must be finite and between 0 and 1`);
+		}
+	}
+
+	const retention = {
+		retainCase: input.retention?.retainCase ?? true,
+		maximumAgeMs: input.retention?.maximumAgeMs ?? 7 * 24 * 60 * 60 * 1000,
+	};
+	requireFinitePositive(retention.maximumAgeMs, "retention.maximumAgeMs");
+	const fieldExport = {
+		surface: input.fieldExport?.surface ?? true,
+		volume: input.fieldExport?.volume ?? false,
+		fields: Object.freeze([...(input.fieldExport?.fields ?? ["p", "U"])]),
+	};
+
+	const reference: CfdReferenceValues = Object.freeze({
+		chord,
+		area,
+		momentCenter: Object.freeze([center[0], center[1], center[2]]) as readonly [
+			number,
+			number,
+			number,
+		],
+	});
+	return Object.freeze({
+		id: randomUUID(),
+		geometry: copyCoordinates(input.geometry),
+		alpha: input.alpha,
+		reynolds: input.reynolds,
+		mach: input.mach,
+		chord,
+		reference,
+		preset: input.preset,
+		mesh: input.mesh,
+		backend: input.backend,
+		iterations,
+		physicalTimeSeconds: input.physicalTimeSeconds,
+		convergence: copyConvergencePolicy(input.convergence),
+		output: Object.freeze(output),
+		transition: Object.freeze(transition),
+		retention: Object.freeze(retention),
+		fieldExport: Object.freeze(fieldExport),
+		signal: input.signal ?? new AbortController().signal,
+	});
+}
+
+export interface CfdCoefficientHistory {
+	readonly sample: Float64Array;
+	readonly CL: Float64Array;
+	readonly CD: Float64Array;
+	readonly CM: Float64Array;
+}
+
+export interface CfdResidualHistory {
+	readonly sample: Float64Array;
+	readonly fields: Readonly<Record<string, Float64Array>>;
+}
+
+export interface CfdMeshMetadata {
+	readonly cellCount: number;
+	readonly dimensionality: "2d" | "3d";
+	readonly generator: string;
+	readonly digest: string;
+	readonly minimumQuality?: number;
+	readonly maximumSkewness?: number;
+	readonly maximumNonOrthogonality?: number;
+}
+
+export interface CfdYPlusMetadata {
+	readonly minimum: number;
+	readonly maximum: number;
+	readonly average: number;
+}
+
+export interface CfdArtifactDescriptor {
+	readonly kind: "surface" | "volume" | "restart" | "log" | "case";
+	readonly path: string;
+	readonly format: string;
+	readonly bytes?: number;
+}
+
+export interface CfdProvenance {
+	readonly aerotuiVersion: string;
+	readonly aerotuiCommit: string;
+	readonly backend: CfdBackendId;
+	readonly backendVersion: string;
+	readonly executable: string;
+	readonly preset: CfdPresetId;
+	readonly schemaVersion: number;
+	readonly configDigest: string;
+	readonly geometryDigest: string;
+	readonly meshDigest: string;
+	readonly meshGenerator: string;
+	readonly conditions: Readonly<{ alpha: number; reynolds: number; mach: number }>;
+	readonly reference: CfdReferenceValues;
+	readonly platform: string;
+	readonly startedAt: string;
+	readonly finishedAt: string;
+	readonly command: readonly string[];
+	readonly exitCode: number | null;
+	readonly exitSignal: NodeJS.Signals | null;
+	readonly supportManifestRevision: string;
+}
+
+export interface CfdResult {
+	readonly requestId: string;
+	readonly backend: CfdBackendId;
+	readonly status: CfdProcessStatus;
+	readonly convergence: CfdConvergenceEvidence;
+	readonly support: CfdSupportState;
+	readonly CL: number;
+	readonly CD: number;
+	readonly CM: number;
+	readonly topTransition: number;
+	readonly bottomTransition: number;
+	readonly coefficientHistory: CfdCoefficientHistory;
+	readonly residualHistory: CfdResidualHistory;
+	readonly mesh?: CfdMeshMetadata;
+	readonly yPlus?: CfdYPlusMetadata;
+	readonly artifacts: readonly CfdArtifactDescriptor[];
+	readonly provenance: CfdProvenance;
+}
+
+export interface CfdResultInput
+	extends Omit<
+		CfdResult,
+		| "topTransition"
+		| "bottomTransition"
+		| "coefficientHistory"
+		| "residualHistory"
+		| "artifacts"
+	> {
+	readonly topTransition?: number;
+	readonly bottomTransition?: number;
+	readonly coefficientHistory?: CfdCoefficientHistory;
+	readonly residualHistory?: CfdResidualHistory;
+	readonly artifacts?: readonly CfdArtifactDescriptor[];
+}
+
+function malformed(message: string, backend?: CfdBackendId): never {
+	throw new CfdError("malformed-output", message, { backend, retryable: false });
+}
+
+function validateFiniteOutput(value: number, name: string, backend?: CfdBackendId): void {
+	if (!Number.isFinite(value)) malformed(`${name} must be finite`, backend);
+}
+
+function validateHistory(history: CfdCoefficientHistory, backend: CfdBackendId): void {
+	const count = history.sample.length;
+	if (history.CL.length !== count || history.CD.length !== count || history.CM.length !== count) {
+		malformed("coefficient history columns must have equal lengths", backend);
+	}
+	for (let i = 0; i < count; i++) {
+		validateFiniteOutput(history.sample[i], `coefficientHistory.sample[${i}]`, backend);
+		validateFiniteOutput(history.CL[i], `coefficientHistory.CL[${i}]`, backend);
+		validateFiniteOutput(history.CD[i], `coefficientHistory.CD[${i}]`, backend);
+		validateFiniteOutput(history.CM[i], `coefficientHistory.CM[${i}]`, backend);
+	}
+}
+
+function validateTransition(value: number, name: string, backend: CfdBackendId): void {
+	if (Number.isNaN(value)) return;
+	if (!Number.isFinite(value) || value < 0 || value > 1) {
+		malformed(`${name} must be NaN or finite and between 0 and 1`, backend);
+	}
+}
+
+function emptyCoefficientHistory(): CfdCoefficientHistory {
+	return Object.freeze({
+		sample: new Float64Array(),
+		CL: new Float64Array(),
+		CD: new Float64Array(),
+		CM: new Float64Array(),
+	});
+}
+
+function emptyResidualHistory(): CfdResidualHistory {
+	return Object.freeze({ sample: new Float64Array(), fields: Object.freeze({}) });
+}
+
+export function createCfdResult(input: CfdResultInput): CfdResult {
+	for (const [name, value] of [
+		["CL", input.CL],
+		["CD", input.CD],
+		["CM", input.CM],
+	] as const) {
+		validateFiniteOutput(value, name, input.backend);
+	}
+	const topTransition = input.topTransition ?? Number.NaN;
+	const bottomTransition = input.bottomTransition ?? Number.NaN;
+	validateTransition(topTransition, "topTransition", input.backend);
+	validateTransition(bottomTransition, "bottomTransition", input.backend);
+
+	const coefficientHistory = input.coefficientHistory ?? emptyCoefficientHistory();
+	validateHistory(coefficientHistory, input.backend);
+	const residualHistory = input.residualHistory ?? emptyResidualHistory();
+	for (let i = 0; i < residualHistory.sample.length; i++) {
+		validateFiniteOutput(residualHistory.sample[i], `residualHistory.sample[${i}]`, input.backend);
+	}
+	for (const field in residualHistory.fields) {
+		const values = residualHistory.fields[field];
+		if (values.length !== residualHistory.sample.length) {
+			malformed(`residual history column ${field} has the wrong length`, input.backend);
+		}
+		for (let i = 0; i < values.length; i++) {
+			validateFiniteOutput(values[i], `residualHistory.${field}[${i}]`, input.backend);
+		}
+	}
+	for (const field in input.convergence.residuals) {
+		validateFiniteOutput(input.convergence.residuals[field], `convergence.residuals.${field}`, input.backend);
+	}
+	for (const coefficient of ["CL", "CD", "CM"] as const) {
+		validateFiniteOutput(
+			input.convergence.windowSpan[coefficient],
+			`convergence.windowSpan.${coefficient}`,
+			input.backend,
+		);
+	}
+
+	return Object.freeze({
+		...input,
+		topTransition,
+		bottomTransition,
+		coefficientHistory,
+		residualHistory,
+		artifacts: Object.freeze([...(input.artifacts ?? [])]),
+		provenance: Object.freeze({
+			...input.provenance,
+			conditions: Object.freeze({ ...input.provenance.conditions }),
+			reference: Object.freeze({ ...input.provenance.reference }),
+			command: Object.freeze([...input.provenance.command]),
+		}),
+	});
+}
+
+export interface CfdJsonResult
+	extends Omit<CfdResult, "topTransition" | "bottomTransition" | "coefficientHistory" | "residualHistory"> {
+	readonly topTransition: number | null;
+	readonly bottomTransition: number | null;
+	readonly coefficientHistory: {
+		readonly sample: number[];
+		readonly CL: number[];
+		readonly CD: number[];
+		readonly CM: number[];
+	};
+	readonly residualHistory: {
+		readonly sample: number[];
+		readonly fields: Readonly<Record<string, number[]>>;
+	};
+}
+
+export function toCfdJsonResult(result: CfdResult): CfdJsonResult {
+	validateFiniteOutput(result.CL, "CL", result.backend);
+	validateFiniteOutput(result.CD, "CD", result.backend);
+	validateFiniteOutput(result.CM, "CM", result.backend);
+	validateTransition(result.topTransition, "topTransition", result.backend);
+	validateTransition(result.bottomTransition, "bottomTransition", result.backend);
+	const fields: Record<string, number[]> = {};
+	for (const field in result.residualHistory.fields) {
+		fields[field] = Array.from(result.residualHistory.fields[field]);
+	}
+	return {
+		...result,
+		topTransition: Number.isNaN(result.topTransition) ? null : result.topTransition,
+		bottomTransition: Number.isNaN(result.bottomTransition) ? null : result.bottomTransition,
+		coefficientHistory: {
+			sample: Array.from(result.coefficientHistory.sample),
+			CL: Array.from(result.coefficientHistory.CL),
+			CD: Array.from(result.coefficientHistory.CD),
+			CM: Array.from(result.coefficientHistory.CM),
+		},
+		residualHistory: {
+			sample: Array.from(result.residualHistory.sample),
+			fields,
+		},
+	};
+}
