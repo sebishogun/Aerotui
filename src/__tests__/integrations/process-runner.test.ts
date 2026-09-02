@@ -12,11 +12,16 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { killProcessTree, runCommandTree, type RunCommandTreeOptions } from "../../integrations/process-runner";
+import {
+	killProcessTree,
+	runCommandTree,
+	runCommandTreeArgv,
+	type RunCommandTreeOptions,
+} from "../../integrations/process-runner";
 
 function isAlive(pid: number): boolean {
 	try {
@@ -193,6 +198,12 @@ describe("runCommandTree", () => {
 		const result = await runCommandTree({ command: "echo hello" });
 		expect(result.success).toBe(true);
 		expect(result.output).toContain("hello");
+		expect(result.stdout).toContain("hello");
+		expect(result.stderr).toBe("");
+		expect(result.code).toBe(0);
+		expect(result.signal).toBeNull();
+		expect(result.timedOut).toBe(false);
+		expect(result.cancelled).toBe(false);
 	});
 
 	test("exit code and stderr surface on failure", async () => {
@@ -200,6 +211,8 @@ describe("runCommandTree", () => {
 		expect(result.success).toBe(false);
 		expect(result.error).toContain("boom");
 		expect(result.error).toContain("3");
+		expect(result.code).toBe(3);
+		expect(result.stderr).toContain("boom");
 	});
 
 	test("onOutput streams both stdout and stderr", async () => {
@@ -236,7 +249,34 @@ describe("runCommandTree", () => {
 		expect(result.success).toBe(false);
 		expect(result.error).toBe("Command output exceeded 1024 bytes");
 		expect(Buffer.byteLength(result.output)).toBeLessThanOrEqual(1024);
+		expect(result.outputLimitExceeded).toBe(true);
 	}, 10000);
+
+	test("argv form preserves literal metacharacters and disables the shell", async () => {
+		const child = fakeChild(999981);
+		let received: { command: string; args: string[]; options: SpawnOptions } | undefined;
+		const pending = runCommandTreeArgv({
+			args: ["solver path", "a'b", "$(touch /tmp/must-not-exist)", "; exit 9"],
+			cwd: "/tmp/a directory;still-literal",
+			spawnFn: (command, args, options) => {
+				received = { command, args, options };
+				queueMicrotask(() => child.emit("close", 0, null));
+				return child;
+			},
+		});
+
+		expect((await pending).success).toBe(true);
+		expect(received).toEqual({
+			command: "solver path",
+			args: ["a'b", "$(touch /tmp/must-not-exist)", "; exit 9"],
+			options: {
+				shell: false,
+				detached: true,
+				stdio: ["inherit", "pipe", "pipe"],
+				cwd: "/tmp/a directory;still-literal",
+			},
+		});
+	});
 
 	function fakeChild(pid: number): ChildProcess {
 	return Object.assign(new EventEmitter(), {

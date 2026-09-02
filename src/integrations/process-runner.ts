@@ -12,7 +12,7 @@
  * - resolves exactly once and clears every timer/listener.
  */
 
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 
 // =============================================================================
 // Process-tree kill
@@ -96,12 +96,22 @@ export interface RunCommandTreeOptions {
 	/** Maximum combined stdout/stderr bytes retained before the process is killed. */
 	maxOutputBytes?: number;
 	/** Injectable spawner (race tests without real processes). */
-	spawnFn?: (command: string, spawnOpts: Record<string, unknown>) => ChildProcess;
+	spawnFn?: (command: string, args: string[], spawnOpts: SpawnOptions) => ChildProcess;
 }
 
 export interface RunCommandTreeResult {
 	success: boolean;
+	/** Backward-compatible alias for stdout. */
 	output: string;
+	stdout: string;
+	stderr: string;
+	code: number | null;
+	signal: NodeJS.Signals | null;
+	timedOut: boolean;
+	cancelled: boolean;
+	outputLimitExceeded: boolean;
+	spawnFailed: boolean;
+	spawnErrorCode?: string;
 	error?: string;
 }
 
@@ -138,111 +148,225 @@ function runProcessTree(
 	} = options;
 
 	return new Promise((resolve) => {
+		const finish = (
+			partial: Partial<RunCommandTreeResult> & Pick<RunCommandTreeResult, "success">,
+		): RunCommandTreeResult => ({
+			success: partial.success,
+			output: partial.stdout ?? "",
+			stdout: partial.stdout ?? "",
+			stderr: partial.stderr ?? "",
+			code: partial.code ?? null,
+			signal: partial.signal ?? null,
+			timedOut: partial.timedOut ?? false,
+			cancelled: partial.cancelled ?? false,
+			outputLimitExceeded: partial.outputLimitExceeded ?? false,
+			spawnFailed: partial.spawnFailed ?? false,
+			...(partial.spawnErrorCode === undefined ? {} : { spawnErrorCode: partial.spawnErrorCode }),
+			...(partial.error === undefined ? {} : { error: partial.error }),
+		});
 		if (signal?.aborted) {
-			resolve({ success: false, output: "", error: CANCELLED_MESSAGE });
+			resolve(
+				finish({
+					success: false,
+					cancelled: true,
+					error: CANCELLED_MESSAGE,
+				}),
+			);
 			return;
 		}
 
 		const argv = Array.isArray(command);
-		const spawner = (spawnFn ?? spawn) as unknown as (
-			cmd: string,
-			args: string[],
-			opts: Record<string, unknown>,
-		) => ChildProcess;
-		const proc = argv
-			? spawner(command[0], command.slice(1), {
-					shell: false,
-					detached: true,
-					stdio: stdio === "inherit" ? "inherit" : [stdin, "pipe", "pipe"],
-					...(cwd !== undefined ? { cwd } : {}),
-				})
-			: spawner(command as string, [], {
-					shell: true,
-					detached: true,
-					stdio: stdio === "inherit" ? "inherit" : [stdin, "pipe", "pipe"],
-					...(cwd !== undefined ? { cwd } : {}),
-				});
+		if (argv && command.length === 0) {
+			resolve(finish({ success: false, spawnFailed: true, error: "Command argv must not be empty" }));
+			return;
+		}
+		const spawner = spawnFn ?? spawn;
+		const spawnOptions: SpawnOptions = {
+			shell: !argv,
+			detached: true,
+			stdio: stdio === "inherit" ? "inherit" : [stdin, "pipe", "pipe"],
+			...(cwd !== undefined ? { cwd } : {}),
+		};
+		let proc: ChildProcess;
+		try {
+			proc = argv
+				? spawner(command[0], command.slice(1), spawnOptions)
+				: spawner(command as string, [], spawnOptions);
+		} catch (error) {
+			const cause = error as NodeJS.ErrnoException;
+			resolve(
+				finish({
+					success: false,
+					spawnFailed: true,
+					spawnErrorCode: cause.code,
+					error: cause.message,
+				}),
+			);
+			return;
+		}
 
-		let output = "";
+		let stdout = "";
 		let stderr = "";
 		let settled = false;
-		let terminating: string | null = null;
-		let capturedBytes = 0;
+		let termination: "timeout" | "cancelled" | "output-limit" | null = null;
+		let stdoutBytes = 0;
+		let stderrBytes = 0;
 		const outputLimit = Number.isFinite(maxOutputBytes) ? Math.max(0, Math.floor(maxOutputBytes)) : maxOutputBytes;
+		let timeoutId: ReturnType<typeof setTimeout> | undefined;
+		let escalationId: ReturnType<typeof setTimeout> | undefined;
+
+		const onStdout = (data: Buffer): void => capture(data, true);
+		const onStderr = (data: Buffer): void => capture(data, false);
+		const swallowLateError = (): void => {};
+		const cleanup = (): void => {
+			if (timeoutId) clearTimeout(timeoutId);
+			if (escalationId) clearTimeout(escalationId);
+			signal?.removeEventListener("abort", onAbort);
+			proc.stdout?.removeListener("data", onStdout);
+			proc.stderr?.removeListener("data", onStderr);
+			proc.removeListener("close", onClose);
+			proc.removeListener("error", onError);
+			// A ChildProcess may report a delayed spawn error after another terminal
+			// event. Swallow one turn, then remove the guard so it cannot accumulate.
+			proc.once("error", swallowLateError);
+			const removeGuard = setImmediate(() => proc.removeListener("error", swallowLateError));
+			removeGuard.unref();
+		};
 
 		const settle = (result: RunCommandTreeResult): void => {
 			if (settled) return;
 			settled = true;
-			clearTimeout(timeoutId);
-			signal?.removeEventListener("abort", onAbort);
+			cleanup();
 			resolve(result);
 		};
 
-		// Fire-and-forget tree kill: TERM now, KILL after grace (its timer is
-		// unref'd). The close handler below settles as soon as the child is
-		// actually gone — including the stubborn-leader case, where the KILL
-		// escalation is what finally closes it.
-		const terminate = (message: string): void => {
-			if (terminating) return;
-			terminating = message;
+		const terminate = (kind: typeof termination, message: string): void => {
+			if (termination) return;
+			termination = kind;
 			onProgress?.(message);
 			const childPid = proc.pid;
-			if (childPid !== undefined) {
-				void killProcessTree(childPid, { graceMs: killGraceMs });
-			} else {
-				// Never spawned (spawn error races the timer) — settle directly.
-				settle({ success: false, output, error: message });
+			if (childPid === undefined) {
+				settle(
+					finish({
+						success: false,
+						stdout,
+						stderr,
+						timedOut: kind === "timeout",
+						cancelled: kind === "cancelled",
+						outputLimitExceeded: kind === "output-limit",
+						error: message,
+					}),
+				);
+				return;
 			}
+			if (process.platform === "win32") {
+				void killProcessTree(childPid, { platform: "win32" });
+				return;
+			}
+			try {
+				process.kill(-childPid, "SIGTERM");
+			} catch {
+				return;
+			}
+			escalationId = setTimeout(() => {
+				if (settled) return;
+				try {
+					process.kill(-childPid, "SIGKILL");
+				} catch {
+					/* process group already exited */
+				}
+			}, killGraceMs);
+			escalationId.unref();
 		};
 
-		const capture = (data: Buffer, isStdout: boolean): void => {
-			if (terminating) return;
+		function capture(data: Buffer, isStdout: boolean): void {
+			if (termination) return;
+			const capturedBytes = isStdout ? stdoutBytes : stderrBytes;
 			const remaining = Math.max(0, outputLimit - capturedBytes);
 			const accepted = data.byteLength > remaining ? data.subarray(0, remaining) : data;
 			if (accepted.byteLength > 0) {
 				const text = accepted.toString();
-				if (isStdout) output += text;
-				else stderr += text;
-				capturedBytes += accepted.byteLength;
+				if (isStdout) {
+					stdout += text;
+					stdoutBytes += accepted.byteLength;
+				} else {
+					stderr += text;
+					stderrBytes += accepted.byteLength;
+				}
 				onOutput?.(text);
 			}
 			if (accepted.byteLength !== data.byteLength) {
-				terminate(`Command output exceeded ${outputLimit} bytes`);
+				terminate("output-limit", `Command output exceeded ${outputLimit} bytes`);
 			}
-		};
-
-		if (stdio === "pipe") {
-			proc.stdout?.on("data", (data: Buffer) => capture(data, true));
-			proc.stderr?.on("data", (data: Buffer) => capture(data, false));
 		}
 
-		const onAbort = (): void => terminate(CANCELLED_MESSAGE);
+		if (stdio === "pipe") {
+			proc.stdout?.on("data", onStdout);
+			proc.stderr?.on("data", onStderr);
+		}
+
+		function onAbort(): void {
+			terminate("cancelled", CANCELLED_MESSAGE);
+		}
 		signal?.addEventListener("abort", onAbort, { once: true });
 
-		const timeoutId = setTimeout(() => terminate(TIMED_OUT_MESSAGE), timeout);
-
-		proc.on("close", (code) => {
+		function onClose(code: number | null, exitSignal: NodeJS.Signals | null): void {
 			if (settled) return;
-			if (terminating) {
-				settle({ success: false, output, error: terminating });
+			if (termination) {
+				const error =
+					termination === "timeout"
+						? TIMED_OUT_MESSAGE
+						: termination === "cancelled"
+							? CANCELLED_MESSAGE
+							: `Command output exceeded ${outputLimit} bytes`;
+				settle(
+					finish({
+						success: false,
+						stdout,
+						stderr,
+						code,
+						signal: exitSignal,
+						timedOut: termination === "timeout",
+						cancelled: termination === "cancelled",
+						outputLimitExceeded: termination === "output-limit",
+						error,
+					}),
+				);
 				return;
 			}
 			if (code === 0) {
-				settle({ success: true, output });
+				settle(finish({ success: true, stdout, stderr, code, signal: exitSignal }));
 			} else {
 				const detail = stderr.trim();
 				const error = detail
 					? code !== null
 						? `${detail} (exit ${code})`
 						: detail
-					: `Command exited with code ${code}`;
-				settle({ success: false, output, error });
+					: code !== null
+						? `Command exited with code ${code}`
+						: `Command exited with signal ${exitSignal ?? "unknown"}`;
+				settle(finish({ success: false, stdout, stderr, code, signal: exitSignal, error }));
 			}
-		});
+		}
 
-		proc.on("error", (err) => {
-			settle({ success: false, output, error: err.message });
-		});
+		function onError(error: Error): void {
+			const cause = error as NodeJS.ErrnoException;
+			settle(
+				finish({
+					success: false,
+					stdout,
+					stderr,
+					spawnFailed: true,
+					spawnErrorCode: cause.code,
+					error: cause.message,
+				}),
+			);
+		}
+
+		proc.on("close", onClose);
+		proc.on("error", onError);
+		timeoutId = setTimeout(() => terminate("timeout", TIMED_OUT_MESSAGE), timeout);
+		timeoutId.unref();
 	});
 }
 

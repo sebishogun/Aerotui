@@ -18,7 +18,7 @@
  * Phase 1 is the NACA 0012 case (the tutorial's projection mesh). Arbitrary
  * airfoils (coords → OBJ → mesh) are Phase 2.
  */
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
 	existsSync,
@@ -36,6 +36,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { AeroResult, Airfoil, Polar } from "../../core/types";
 import { getDataDir } from "../../core/paths";
+import { runCommandTreeArgv, type RunCommandTreeArgvOptions } from "../process-runner";
 import {
 	OPENFOAM_TUTORIAL_CONVERGENCE_POLICY,
 	evaluateSteadyConvergence,
@@ -661,7 +662,12 @@ export interface RunScriptResult {
 	signal: NodeJS.Signals | null;
 	/** true when timeoutMs expired and the process group was killed */
 	timedOut: boolean;
+	/** true when the caller's AbortSignal terminated the process group */
+	cancelled: boolean;
 }
+
+const DEFAULT_OPENFOAM_PROCESS_TIMEOUT_MS = 45 * 60 * 1000;
+const MAX_OPENFOAM_OUTPUT_BYTES = 16 * 1024 * 1024;
 
 /**
  * Run a bash script in its OWN process group (detached), stream its output,
@@ -678,86 +684,39 @@ export function runBashScript(
 		opts.graceMs !== undefined && Number.isFinite(opts.graceMs) && opts.graceMs > 0
 			? opts.graceMs
 			: 2000;
-	return new Promise((resolve, reject) => {
-		if (opts.signal?.aborted) {
-			reject(new Error("subprocess cancelled before start"));
-			return;
+	if (opts.signal?.aborted) return Promise.reject(new Error("subprocess cancelled before start"));
+	let buffer = "";
+	const emit = (chunk: string): void => {
+		buffer += chunk;
+		let newline = buffer.indexOf("\n");
+		while (newline >= 0) {
+			opts.onLog?.(buffer.slice(0, newline));
+			buffer = buffer.slice(newline + 1);
+			newline = buffer.indexOf("\n");
 		}
-		let proc: ChildProcess;
-		try {
-			proc = spawnImpl("bash", ["-c", script], {
-				stdio: ["ignore", "pipe", "pipe"],
-				detached: true,
-			});
-		} catch (e) {
-			reject(e instanceof Error ? e : new Error(String(e)));
-			return;
+	};
+	const spawnFn = spawnImpl as unknown as RunCommandTreeArgvOptions["spawnFn"];
+	return runCommandTreeArgv({
+		args: ["bash", "-c", script],
+		stdin: "ignore",
+		timeout: opts.timeoutMs ?? DEFAULT_OPENFOAM_PROCESS_TIMEOUT_MS,
+		killGraceMs: graceMs,
+		maxOutputBytes: MAX_OPENFOAM_OUTPUT_BYTES,
+		signal: opts.signal,
+		onOutput: emit,
+		spawnFn,
+	}).then((result) => {
+		if (buffer) opts.onLog?.(buffer);
+		if (result.spawnFailed) throw new Error(result.error ?? "OpenFOAM subprocess failed to launch");
+		if (result.outputLimitExceeded) {
+			throw new Error(`OpenFOAM subprocess output exceeded ${MAX_OPENFOAM_OUTPUT_BYTES} bytes`);
 		}
-
-		let timedOut = false;
-		let settled = false;
-		const escalate: ReturnType<typeof setTimeout>[] = [];
-		const killGroup = (sig: NodeJS.Signals): void => {
-			if (proc.pid === undefined) return;
-			try {
-				process.kill(-proc.pid, sig);
-			} catch {
-				// group already gone — nothing to do
-			}
+		return {
+			code: result.code,
+			signal: result.signal,
+			timedOut: result.timedOut,
+			cancelled: result.cancelled,
 		};
-		const terminate = (): void => {
-			if (settled) return;
-			killGroup("SIGTERM");
-			escalate.push(
-				setTimeout(() => {
-					if (!settled) killGroup("SIGKILL");
-				}, graceMs),
-			);
-		};
-		const onAbort = (): void => terminate();
-		opts.signal?.addEventListener("abort", onAbort, { once: true });
-		const timeoutTimer =
-			opts.timeoutMs !== undefined &&
-			Number.isFinite(opts.timeoutMs) &&
-			opts.timeoutMs > 0
-				? setTimeout(() => {
-						timedOut = true;
-						terminate();
-					}, opts.timeoutMs)
-				: null;
-
-		let buf = "";
-		const emit = (chunk: Buffer): void => {
-			buf += chunk.toString();
-			let nl = buf.indexOf("\n");
-			while (nl >= 0) {
-				opts.onLog?.(buf.slice(0, nl));
-				buf = buf.slice(nl + 1);
-				nl = buf.indexOf("\n");
-			}
-		};
-		proc.stdout?.on("data", emit);
-		proc.stderr?.on("data", emit);
-
-		const cleanup = (): void => {
-			if (timeoutTimer) clearTimeout(timeoutTimer);
-			for (const t of escalate) clearTimeout(t);
-			opts.signal?.removeEventListener("abort", onAbort);
-		};
-
-		proc.on("error", (e) => {
-			if (settled) return;
-			settled = true;
-			cleanup();
-			reject(e);
-		});
-		proc.on("close", (code, signal) => {
-			if (settled) return;
-			settled = true;
-			cleanup();
-			if (buf) opts.onLog?.(buf);
-			resolve({ code, signal, timedOut });
-		});
 	});
 }
 
