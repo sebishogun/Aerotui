@@ -1,0 +1,166 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { resolve, join } from "node:path";
+import { runCommandTreeArgv, type RunCommandTreeResult } from "../../process-runner";
+import { CfdError } from "../errors";
+import { renderGmshAirfoilGeo } from "./gmsh-template";
+import { inspectGmshMesh } from "./inspect";
+import type {
+	CfdArgvRunner,
+	GenerateGmshAirfoilMeshOptions,
+	GeneratedGmshMesh,
+} from "./types";
+
+const DEFAULT_TIMEOUT_MS = 120_000;
+const DEFAULT_MAXIMUM_OUTPUT_BYTES = 1024 * 1024;
+const DEFAULT_MAXIMUM_MESH_BYTES = 256 * 1024 * 1024;
+
+function processFailure(result: RunCommandTreeResult, operation: string): never {
+	if (result.cancelled) {
+		throw new CfdError("cancellation", `${operation} was cancelled`, { retryable: true });
+	}
+	if (result.timedOut) {
+		throw new CfdError("timeout", `${operation} timed out`, { retryable: true });
+	}
+	if (result.outputLimitExceeded) {
+		throw new CfdError("malformed-output", `${operation} output exceeded its safe limit`, {
+			retryable: false,
+		});
+	}
+	if (result.spawnFailed && result.spawnErrorCode === "ENOENT") {
+		throw new CfdError("missing-dependency", "Gmsh executable was not found", {
+			retryable: false,
+		});
+	}
+	throw new CfdError("launch-failure", `${operation} failed with exit code ${result.code}`, {
+		retryable: true,
+		details: Object.freeze({ stderr: result.stderr }),
+	});
+}
+
+function requireBound(value: number, name: string): void {
+	if (!Number.isSafeInteger(value) || value <= 0) {
+		throw new TypeError(`${name} must be a positive safe integer`);
+	}
+}
+
+async function atomicWrite(path: string, contents: string): Promise<void> {
+	const temporaryPath = `${path}.${randomUUID()}.tmp`;
+	try {
+		await writeFile(temporaryPath, contents, { encoding: "utf8", flag: "wx", mode: 0o600 });
+		await rename(temporaryPath, path);
+	} catch (cause) {
+		await rm(temporaryPath, { force: true });
+		throw cause;
+	}
+}
+
+async function runChecked(
+	run: CfdArgvRunner,
+	options: Parameters<CfdArgvRunner>[0],
+	operation: string,
+): Promise<RunCommandTreeResult> {
+	const result = await run(options);
+	if (!result.success) processFailure(result, operation);
+	return result;
+}
+
+export async function generateGmshAirfoilMesh(
+	options: GenerateGmshAirfoilMeshOptions,
+): Promise<GeneratedGmshMesh> {
+	const timeout = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+	const maximumOutputBytes = options.maximumOutputBytes ?? DEFAULT_MAXIMUM_OUTPUT_BYTES;
+	const maximumMeshBytes = options.maximumMeshBytes ?? DEFAULT_MAXIMUM_MESH_BYTES;
+	requireBound(timeout, "timeoutMs");
+	requireBound(maximumOutputBytes, "maximumOutputBytes");
+	requireBound(maximumMeshBytes, "maximumMeshBytes");
+	if (options.signal?.aborted) {
+		throw new CfdError("cancellation", "Gmsh mesh generation was cancelled", {
+			retryable: true,
+		});
+	}
+
+	const caseDir = resolve(options.caseDir);
+	const executable = options.executable ?? "gmsh";
+	const run = options.run ?? runCommandTreeArgv;
+	const rendered = renderGmshAirfoilGeo(options.geometry, options.preset);
+	const geoPath = join(caseDir, "airfoil.geo");
+	const meshPath = join(caseDir, "airfoil.msh");
+	await mkdir(caseDir, { recursive: true });
+	await atomicWrite(geoPath, rendered.text);
+	await rm(meshPath, { force: true });
+
+	const common = {
+		cwd: caseDir,
+		timeout,
+		maxOutputBytes: maximumOutputBytes,
+		signal: options.signal,
+		stdio: "pipe" as const,
+		stdin: "ignore" as const,
+	};
+	const versionResult = await runChecked(
+		run,
+		{ ...common, args: [executable, "--version"] },
+		"Gmsh version probe",
+	);
+	const gmshVersion = versionResult.stdout.trim().split(/\s+/)[0] ?? "";
+	if (!/^\d+\.\d+(?:\.\d+)?$/.test(gmshVersion)) {
+		throw new CfdError("malformed-output", "Gmsh returned a malformed version", {
+			retryable: false,
+			details: Object.freeze({ stdout: versionResult.stdout }),
+		});
+	}
+	await runChecked(
+		run,
+		{
+			...common,
+			args: [
+				executable,
+				geoPath,
+				"-3",
+				"-format",
+				"msh2",
+				"-o",
+				meshPath,
+				"-v",
+				"2",
+			],
+		},
+		"Gmsh mesh generation",
+	);
+
+	let meshSize: number;
+	try {
+		meshSize = (await stat(meshPath)).size;
+	} catch (cause) {
+		throw new CfdError("malformed-output", "Gmsh did not create its declared mesh output", {
+			retryable: false,
+			cause,
+		});
+	}
+	if (meshSize <= 0 || meshSize > maximumMeshBytes) {
+		throw new CfdError(
+			"invalid-mesh",
+			`Gmsh mesh size ${meshSize} is outside the allowed range`,
+			{ retryable: false },
+		);
+	}
+	const inspection = inspectGmshMesh(await readFile(meshPath), {
+		maximumBytes: maximumMeshBytes,
+		qualityLimits: rendered.parameters.qualityLimits,
+	});
+	const metadata = Object.freeze({
+		...inspection,
+		generatorVersion: gmshVersion,
+		firstCellHeight: rendered.parameters.firstCellHeight,
+		parameters: rendered.parameters,
+		scriptDigest: rendered.digest,
+	});
+	return Object.freeze({
+		geoPath,
+		meshPath,
+		gmshVersion,
+		scriptDigest: rendered.digest,
+		metadata,
+	});
+}

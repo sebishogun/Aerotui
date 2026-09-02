@@ -1,0 +1,53 @@
+// AeroTUI deterministic thin-span airfoil mesh
+SetFactory("Built-in");
+General.NumThreads = 1;
+Mesh.MshFileVersion = 2.2;
+Mesh.Binary = 0;
+Mesh.RandomFactor = 0;
+Mesh.Algorithm = 6;
+Mesh.Optimize = 1;
+
+surfaceSize = {{SURFACE_SIZE}};
+farfieldSize = {{FARFIELD_SIZE}};
+firstCellHeight = {{FIRST_CELL_HEIGHT}};
+boundaryLayerThickness = {{BOUNDARY_LAYER_THICKNESS}};
+boundaryLayerGrowth = {{BOUNDARY_LAYER_GROWTH}};
+span = {{SPAN}};
+spanwiseCells = {{SPANWISE_CELLS}};
+
+{{AIRFOIL_POINTS}}
+{{AIRFOIL_LINES}}
+airfoilLines[] = { {{AIRFOIL_LINE_IDS}} };
+Curve Loop({{AIRFOIL_LOOP_ID}}) = { airfoilLines[] };
+
+Point({{OUTER_POINT_1}}) = { {{X_MIN}}, {{Y_MIN}}, 0, farfieldSize };
+Point({{OUTER_POINT_2}}) = { {{X_MAX}}, {{Y_MIN}}, 0, farfieldSize };
+Point({{OUTER_POINT_3}}) = { {{X_MAX}}, {{Y_MAX}}, 0, farfieldSize };
+Point({{OUTER_POINT_4}}) = { {{X_MIN}}, {{Y_MAX}}, 0, farfieldSize };
+Line({{OUTER_LINE_1}}) = { {{OUTER_POINT_1}}, {{OUTER_POINT_2}} };
+Line({{OUTER_LINE_2}}) = { {{OUTER_POINT_2}}, {{OUTER_POINT_3}} };
+Line({{OUTER_LINE_3}}) = { {{OUTER_POINT_3}}, {{OUTER_POINT_4}} };
+Line({{OUTER_LINE_4}}) = { {{OUTER_POINT_4}}, {{OUTER_POINT_1}} };
+outerLines[] = { {{OUTER_LINE_IDS}} };
+Curve Loop({{OUTER_LOOP_ID}}) = { outerLines[] };
+Plane Surface({{DOMAIN_SURFACE_ID}}) = { {{OUTER_LOOP_ID}}, {{AIRFOIL_LOOP_ID}} };
+
+Field[1] = BoundaryLayer;
+Field[1].CurvesList = { airfoilLines[] };
+Field[1].Size = firstCellHeight;
+Field[1].Ratio = boundaryLayerGrowth;
+Field[1].Thickness = boundaryLayerThickness;
+Field[1].Quads = 0;
+BoundaryLayer Field = 1;
+
+extruded[] = Extrude { 0, 0, span } {
+  Surface{ {{DOMAIN_SURFACE_ID}} };
+  Layers{ spanwiseCells };
+  Recombine;
+};
+
+Physical Surface("farfield") = { {{FARFIELD_SURFACES}} };
+Physical Surface("airfoil-wall") = { {{AIRFOIL_SURFACES}} };
+Physical Surface("front") = { {{DOMAIN_SURFACE_ID}} };
+Physical Surface("back") = { extruded[0] };
+Physical Volume("fluid") = { extruded[1] };
