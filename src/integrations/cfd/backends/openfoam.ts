@@ -228,7 +228,6 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 			capability: CfdCapabilityReport,
 			emitEvent?: CfdEventSink,
 		): Promise<CfdPreparedCase> {
-			emit(emitEvent, "validating", "Validating OpenFOAM tutorial request");
 			const validation = validateRequest(request, capability);
 			if (!validation.supported) {
 				throw new CfdError("unsupported-request", validation.reasons.join("; "), {
