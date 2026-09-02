@@ -872,7 +872,7 @@ export async function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 		}
 		const objPath = join(mkdtempSync(join(tmpdir(), "aerotui-foam-")), "airfoil.obj");
 		writeFileSync(objPath, airfoilToObj(x, y));
-		const e = airfoilExtents(x, y);
+		const e = airfoilProjectionAnchors(x, y);
 		const set = (k: string, v: number) =>
 			`foamDictionary -entry 'aerofoil/${k}' -set '${v.toFixed(5)}' system/blockMeshDict >/dev/null`;
 		geomSteps.push(
@@ -1177,8 +1177,8 @@ function airfoilToObj(x: number[], y: number[], span = 0.5): string {
 	return `${lines.join("\n")}\n`;
 }
 
-/** The four shape extents the blockMeshDict projects from: edges + crests. */
-function airfoilExtents(x: number[], y: number[]) {
+/** The four shape anchors the blockMeshDict projects from: edges + crests. */
+export function airfoilProjectionAnchors(x: number[], y: number[]) {
 	let lead = 0;
 	let trail = 0;
 	let up = 0;
@@ -1189,11 +1189,21 @@ function airfoilExtents(x: number[], y: number[]) {
 		if (y[i] > y[up]) up = i;
 		if (y[i] < y[lo]) lo = i;
 	}
+	const chord = x[trail] - x[lead];
+	const trailingTolerance = Math.max(chord * 1e-10, Number.EPSILON * 32);
+	let trailingY = 0;
+	let trailingPoints = 0;
+	for (let i = 0; i < x.length; i++) {
+		if (Math.abs(x[i] - x[trail]) <= trailingTolerance) {
+			trailingY += y[i];
+			trailingPoints++;
+		}
+	}
 	return {
 		xLead: x[lead],
 		zLead: y[lead],
 		xTrail: x[trail],
-		zTrail: y[trail],
+		zTrail: trailingY / trailingPoints,
 		xUpper: x[up],
 		zUpper: y[up],
 		xLower: x[lo],
