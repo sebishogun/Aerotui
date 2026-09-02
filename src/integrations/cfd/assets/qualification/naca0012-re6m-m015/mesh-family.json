@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "caseId": "naca0012-re6m-m015",
+  "referenceSha256": "d04c33958eac0695eb0cf5044aa42d1e6f99a45d70182f733b410782b1ed22ac",
+  "geometryDigest": "4d9c8f32fc2993e9da0368b174ee73dd19082decd08090214e415dc188e14ade",
+  "geometryPointCount": 129,
+  "refinementRatio": 2,
+  "generator": {
+    "name": "Gmsh",
+    "version": "4.15.2",
+    "templatePath": "src/integrations/cfd/assets/templates/gmsh/airfoil-2d.geo.tmpl",
+    "templateSha256": "44adc8ae2e256a24bcf8760eb2e6e5c94c17defe1167e6f091fff14361b90fc0"
+  },
+  "compression": {
+    "format": "gzip",
+    "level": 9,
+    "mtime": 0,
+    "operatingSystem": 255
+  },
+  "levels": [
+    {
+      "level": "coarse",
+      "path": "coarse.msh.gz",
+      "compressedSha256": "c078a9a0f162b03846ea495c265533c450323f39d37c0e3c8f790d8e43889014",
+      "meshSha256": "ba8b2fc35d904f5b4c51aa0d51e369d393fc70d93c187224d4e8c6b15ef6ee66",
+      "uncompressedBytes": 1289917,
+      "cellCount": 8642,
+      "dimensionality": "3d",
+      "topology": "prism",
+      "spanwiseCells": 1,
+      "minimumVolume": 1.417690500142113e-8,
+      "markerCounts": {
+        "farfield": 100,
+        "airfoil-wall": 128,
+        "front": 8642,
+        "back": 8642
+      },
+      "scriptDigest": "0d90df0e37441e5323b720e896ae0720e91c5ede5839069bb5a76dd051c47b88",
+      "parameters": {
+        "surfaceSize": 0.025,
+        "farfieldSize": 1,
+        "firstCellHeight": 0.0005,
+        "boundaryLayerThickness": 0.03,
+        "boundaryLayerGrowth": 1.25,
+        "upstreamExtent": 10,
+        "downstreamExtent": 20,
+        "verticalExtent": 10,
+        "span": 0.1,
+        "spanwiseCells": 1,
+        "qualityLimits": {
+          "minimumQuality": 0.0001,
+          "maximumSkewness": 0.98,
+          "maximumNonOrthogonality": 70
+        }
+      }
+    },
+    {
+      "level": "medium",
+      "path": "medium.msh.gz",
+      "compressedSha256": "2106fbf7b7208ffc6bced740035ad06a0a2c7b61b3431d62778b19664817685d",
+      "meshSha256": "bba19cd36990ac94d66acdd3960d93e37587584f214ba92a345bac089d87c147",
+      "uncompressedBytes": 4070813,
+      "cellCount": 25690,
+      "dimensionality": "3d",
+      "topology": "prism",
+      "spanwiseCells": 1,
+      "minimumVolume": 3.949800565532407e-9,
+      "markerCounts": {
+        "farfield": 200,
+        "airfoil-wall": 212,
+        "front": 25690,
+        "back": 25690
+      },
+      "scriptDigest": "05e0f47406d3bd09415ee1721c449cfa761eae4228a890248d072329a4ab7900",
+      "parameters": {
+        "surfaceSize": 0.0125,
+        "farfieldSize": 0.5,
+        "firstCellHeight": 0.00025,
+        "boundaryLayerThickness": 0.04,
+        "boundaryLayerGrowth": 1.2,
+        "upstreamExtent": 10,
+        "downstreamExtent": 20,
+        "verticalExtent": 10,
+        "span": 0.1,
+        "spanwiseCells": 1,
+        "qualityLimits": {
+          "minimumQuality": 0.0001,
+          "maximumSkewness": 0.98,
+          "maximumNonOrthogonality": 70
+        }
+      }
+    },
+    {
+      "level": "fine",
+      "path": "fine.msh.gz",
+      "compressedSha256": "25b3d033f6d007856b83e48586fdf24c5caae7d129a2f86fd08c519572e220ff",
+      "meshSha256": "7e87302df115977ef351882461d428aa7741a4f85a6699e39c49d9bc06407222",
+      "uncompressedBytes": 14529711,
+      "cellCount": 88694,
+      "dimensionality": "3d",
+      "topology": "prism",
+      "spanwiseCells": 1,
+      "minimumVolume": 1.1902372989774821e-9,
+      "markerCounts": {
+        "farfield": 400,
+        "airfoil-wall": 378,
+        "front": 88694,
+        "back": 88694
+      },
+      "scriptDigest": "e0609cfd708c59bc3c68573ce3bbaaea5800dd6e3fd723c3c4573630119b7285",
+      "parameters": {
+        "surfaceSize": 0.00625,
+        "farfieldSize": 0.25,
+        "firstCellHeight": 0.000125,
+        "boundaryLayerThickness": 0.05,
+        "boundaryLayerGrowth": 1.15,
+        "upstreamExtent": 10,
+        "downstreamExtent": 20,
+        "verticalExtent": 10,
+        "span": 0.1,
+        "spanwiseCells": 1,
+        "qualityLimits": {
+          "minimumQuality": 0.0001,
+          "maximumSkewness": 0.98,
+          "maximumNonOrthogonality": 70
+        }
+      }
+    }
+  ]
+}
