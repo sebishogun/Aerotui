@@ -381,8 +381,8 @@ export function inspectGmshMesh(
 	let sawElements = false;
 	let nodeCoordinates: Float64Array | undefined;
 	let nodePresent: Uint8Array | undefined;
-	let firstZ: number | undefined;
-	let secondZ: number | undefined;
+	let firstSpanwiseY: number | undefined;
+	let secondSpanwiseY: number | undefined;
 	let minimumVolume = Number.POSITIVE_INFINITY;
 	let minimumQuality: number | undefined;
 	let maximumSkewness: number | undefined;
@@ -446,10 +446,10 @@ export function inspectGmshMesh(
 					nodeCoordinates[offset] = fields[1];
 					nodeCoordinates[offset + 1] = fields[2];
 					nodeCoordinates[offset + 2] = fields[3];
-					if (firstZ === undefined) firstZ = fields[3];
-					else if (!samePlane(fields[3], firstZ)) {
-						if (secondZ === undefined) secondZ = fields[3];
-						else if (!samePlane(fields[3], secondZ)) {
+					if (firstSpanwiseY === undefined) firstSpanwiseY = fields[2];
+					else if (!samePlane(fields[2], firstSpanwiseY)) {
+						if (secondSpanwiseY === undefined) secondSpanwiseY = fields[2];
+						else if (!samePlane(fields[2], secondSpanwiseY)) {
 							invalidMesh("mesh must contain exactly one spanwise cell between two planes");
 						}
 					}
@@ -535,7 +535,7 @@ export function inspectGmshMesh(
 		invalidMesh("physical region fluid must be declared exactly once");
 	}
 	if (cellCount <= 0) invalidMesh("mesh must contain a positive fluid cell count");
-	if (secondZ === undefined) invalidMesh("mesh must contain one positive spanwise extrusion");
+	if (secondSpanwiseY === undefined) invalidMesh("mesh must contain one positive spanwise extrusion");
 	if (!Number.isFinite(minimumVolume) || minimumVolume <= 0) {
 		invalidMesh("every fluid cell must have positive volume");
 	}

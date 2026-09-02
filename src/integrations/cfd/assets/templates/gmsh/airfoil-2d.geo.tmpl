@@ -1,4 +1,5 @@
 // AeroTUI deterministic thin-span airfoil mesh
+// Coordinates: x = streamwise, y = spanwise, z = vertical.
 SetFactory("Built-in");
 General.NumThreads = 1;
 Mesh.MshFileVersion = 2.2;
@@ -20,10 +21,10 @@ spanwiseCells = {{SPANWISE_CELLS}};
 airfoilLines[] = { {{AIRFOIL_LINE_IDS}} };
 Curve Loop({{AIRFOIL_LOOP_ID}}) = { airfoilLines[] };
 
-Point({{OUTER_POINT_1}}) = { {{X_MIN}}, {{Y_MIN}}, 0, farfieldSize };
-Point({{OUTER_POINT_2}}) = { {{X_MAX}}, {{Y_MIN}}, 0, farfieldSize };
-Point({{OUTER_POINT_3}}) = { {{X_MAX}}, {{Y_MAX}}, 0, farfieldSize };
-Point({{OUTER_POINT_4}}) = { {{X_MIN}}, {{Y_MAX}}, 0, farfieldSize };
+Point({{OUTER_POINT_1}}) = { {{X_MIN}}, 0, {{Z_MIN}}, farfieldSize };
+Point({{OUTER_POINT_2}}) = { {{X_MAX}}, 0, {{Z_MIN}}, farfieldSize };
+Point({{OUTER_POINT_3}}) = { {{X_MAX}}, 0, {{Z_MAX}}, farfieldSize };
+Point({{OUTER_POINT_4}}) = { {{X_MIN}}, 0, {{Z_MAX}}, farfieldSize };
 Line({{OUTER_LINE_1}}) = { {{OUTER_POINT_1}}, {{OUTER_POINT_2}} };
 Line({{OUTER_LINE_2}}) = { {{OUTER_POINT_2}}, {{OUTER_POINT_3}} };
 Line({{OUTER_LINE_3}}) = { {{OUTER_POINT_3}}, {{OUTER_POINT_4}} };
@@ -40,7 +41,7 @@ Field[1].Thickness = boundaryLayerThickness;
 Field[1].Quads = 0;
 BoundaryLayer Field = 1;
 
-extruded[] = Extrude { 0, 0, span } {
+extruded[] = Extrude { 0, span, 0 } {
   Surface{ {{DOMAIN_SURFACE_ID}} };
   Layers{ spanwiseCells };
   Recombine;

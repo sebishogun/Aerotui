@@ -3,6 +3,7 @@
 This directory contains AeroTUI-generated coarse, medium, and fine Gmsh meshes
 for the corrected sharp-trailing-edge NACA 0012 definition published by the
 NASA Turbulence Modeling Resource and TMBWG.
+The mesh uses AeroTUI's `x` streamwise, `y` spanwise, `z` vertical convention.
 
 The source URLs, immutable upstream commit, byte hashes, operating conditions,
 and data limitations are recorded in `reference.json`. The source meshes are

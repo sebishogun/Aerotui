@@ -49,6 +49,8 @@ describe("deterministic Gmsh mesh pipeline", () => {
 		const second = renderGmshAirfoilGeo(geometry, "medium");
 		expect(first.text).toBe(second.text);
 		expect(first.digest).toBe(second.digest);
+		expect(first.text).toContain("Point(1) = { 1, 0, 0.01, surfaceSize };");
+		expect(first.text).toContain("Extrude { 0, span, 0 }");
 		for (const marker of ["farfield", "airfoil-wall", "front", "back"]) {
 			expect(first.text).toContain(`Physical Surface("${marker}")`);
 		}
@@ -133,7 +135,7 @@ describe("deterministic Gmsh mesh pipeline", () => {
 		const invalid = await readFile(invalidFixtureUrl);
 		expect(() => inspectGmshMesh(invalid)).toThrow(/positive volume/);
 		const fixture = await readFile(fixtureUrl, "utf8");
-		const extraSpanwisePlane = fixture.replace("4 0 0 0.1", "4 0 0 0.05");
+		const extraSpanwisePlane = fixture.replace("4 0 0.1 0", "4 0 0.05 0");
 		const skewed = fixture.replace("maximumSkewness 0.92", "maximumSkewness 1.01");
 		const nonOrthogonal = fixture.replace(
 			"maximumNonOrthogonality 20",

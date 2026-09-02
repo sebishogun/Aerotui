@@ -48,7 +48,7 @@ export function renderGmshAirfoilGeo(
 	const lines = new Array<string>(pointCount);
 	for (let i = 0; i < pointCount; i++) {
 		const id = i + 1;
-		points[i] = `Point(${id}) = { ${formatNumber(geometry.x[i])}, ${formatNumber(geometry.y[i])}, 0, surfaceSize };`;
+		points[i] = `Point(${id}) = { ${formatNumber(geometry.x[i])}, 0, ${formatNumber(geometry.y[i])}, surfaceSize };`;
 		lines[i] = `Line(${id}) = { ${id}, ${i + 1 === pointCount ? 1 : id + 1} };`;
 	}
 
@@ -72,8 +72,8 @@ export function renderGmshAirfoilGeo(
 		OUTER_POINT_4: String(outerPoint + 3),
 		X_MIN: formatNumber(-parameters.upstreamExtent),
 		X_MAX: formatNumber(parameters.downstreamExtent),
-		Y_MIN: formatNumber(-parameters.verticalExtent),
-		Y_MAX: formatNumber(parameters.verticalExtent),
+		Z_MIN: formatNumber(-parameters.verticalExtent),
+		Z_MAX: formatNumber(parameters.verticalExtent),
 		OUTER_LINE_1: String(outerLine),
 		OUTER_LINE_2: String(outerLine + 1),
 		OUTER_LINE_3: String(outerLine + 2),
