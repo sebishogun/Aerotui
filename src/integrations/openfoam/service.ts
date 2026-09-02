@@ -37,12 +37,25 @@ import { dirname, join, resolve } from "node:path";
 import type { AeroResult, Airfoil, Polar } from "../../core/types";
 import { getDataDir } from "../../core/paths";
 import {
+	LEGACY_OPENFOAM_CONVERGENCE_POLICY,
+	evaluateSteadyConvergence,
+	type CfdConvergenceEvidence,
+} from "../cfd/convergence";
+import {
 	type GlyphOptions,
 	type StreamlineOptions,
 	type VizMesh,
 	buildGlyphs,
 	buildStreamlines,
 } from "./field-viz";
+import {
+	createOpenFoamResidualTracker,
+	parseForceCoeffText,
+	type ParsedOpenFoamForces,
+	updateOpenFoamResiduals,
+} from "./parser";
+
+export { parseForceCoeffText } from "./parser";
 
 export interface OpenFOAMStatus {
 	available: boolean;
@@ -148,9 +161,11 @@ export interface FoamResult {
 	iterations: number;
 	/** whether the solver reached endTime (vs aborted/diverged) */
 	completed: boolean;
+	/** residual and rolling-force evidence, independent of process completion */
+	convergence: CfdConvergenceEvidence;
 	caseDir: string;
-	/** Cl/Cd vs iteration, for a convergence view */
-	history: { iter: number; Cl: number; Cd: number }[];
+	/** Cl/Cd/Cm vs iteration, for a convergence view */
+	history: { iter: number; Cl: number; Cd: number; Cm: number }[];
 }
 
 /**
@@ -944,10 +959,12 @@ export async function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 	// The ownership marker is removed in finally — only AFTER all solve output
 	// parsing, on success, error, and abort alike.
 	let yPlus: YPlusReport | undefined;
+	const residualTracker = createOpenFoamResidualTracker();
 	try {
 		const { code } = await runBashScript(script, {
 			signal: opts.signal,
 			onLog: (line) => {
+				updateOpenFoamResiduals(residualTracker, line);
 				const yp = parseYPlusLine(line);
 				if (yp) yPlus = yp;
 				opts.onLog?.(line);
@@ -963,7 +980,16 @@ export async function runAirfoilCFD(opts: FoamRunOptions): Promise<FoamResult> {
 			// Truthful completion: only exit 0 means completed. A diverged or
 			// killed run keeps its partial coefficients but is flagged
 			// completed:false — never reinterpreted as converged.
-			return { ...result, completed: code === 0, caseDir, yPlus };
+			const completed = code === 0;
+			const convergence = evaluateSteadyConvergence(
+				{
+					completed,
+					residuals: residualTracker.residuals,
+					forceHistory: result.history,
+				},
+				LEGACY_OPENFOAM_CONVERGENCE_POLICY,
+			);
+			return { ...result, completed, convergence, caseDir, yPlus };
 		} catch (e) {
 			throw code === 0
 				? e
@@ -1067,7 +1093,7 @@ export async function runAirfoilPolarCFD(opts: FoamPolarOptions): Promise<Polar>
 			const r = await runPoint(alpha);
 			// Diverged/killed points are OMITTED from the polar (never silently
 			// reinterpreted as converged) and counted as failures.
-			if (r.completed) {
+			if (r.completed && r.convergence.state === "converged") {
 				points.push({
 					alpha,
 					CL: r.Cl,
@@ -1076,7 +1102,7 @@ export async function runAirfoilPolarCFD(opts: FoamPolarOptions): Promise<Polar>
 					Top_Xtr: 0,
 					Bot_Xtr: 0,
 					source: "openfoam",
-					converged: true,
+					converged: r.convergence.state === "converged",
 				});
 			} else {
 				failedAlphas.push(alpha);
@@ -1175,45 +1201,8 @@ function airfoilExtents(x: number[], y: number[]) {
 	};
 }
 
-/**
- * Parse a forceCoeffs.dat text in ONE pass (no second file read): every row
- * contributes to the history (iter/Cl/Cd), and Cl/Cd/Cm all come from the
- * SAME final VALID row — a trailing garbage line can never poison Cm.
- * Pure + unit-tested.
- */
-export function parseForceCoeffText(
-	text: string,
-): Omit<FoamResult, "completed" | "caseDir"> {
-	// columns: Time Cm Cd Cl Cl(f) Cl(r)
-	const history: FoamResult["history"] = [];
-	let lastIter = 0;
-	let lastCm = 0;
-	let lastCd = 0;
-	let lastCl = 0;
-	for (const line of text.split("\n")) {
-		if (!line || line.startsWith("#")) continue;
-		const c = line.trim().split(/\s+/).map(Number);
-		if (c.length < 4 || c.some(Number.isNaN)) continue;
-		history.push({ iter: c[0], Cl: c[3], Cd: c[2] });
-		lastIter = c[0];
-		lastCm = c[1];
-		lastCd = c[2];
-		lastCl = c[3];
-	}
-	if (history.length === 0) throw new Error("force-coefficient file was empty");
-	return {
-		Cl: lastCl,
-		Cd: lastCd,
-		Cm: lastCm,
-		iterations: lastIter,
-		history,
-	};
-}
-
 /** Read postProcessing/forceCoeffsCompressible/<t>/forceCoeffs.dat → Cl/Cd/Cm. */
-function parseForceCoeffs(
-	caseDir: string,
-): Omit<FoamResult, "completed" | "caseDir"> {
+function parseForceCoeffs(caseDir: string): ParsedOpenFoamForces {
 	const candidates = [
 		join(caseDir, "postProcessing/forceCoeffsCompressible/0/forceCoeffs.dat"),
 	];

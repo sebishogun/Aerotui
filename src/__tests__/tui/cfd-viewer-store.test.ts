@@ -19,6 +19,13 @@ const result: FoamResult = {
 	Cm: -0.04,
 	iterations: 400,
 	completed: true,
+	convergence: {
+		state: "converged",
+		residuals: { p: 1e-7, U: 1e-7 },
+		forceWindowSamples: 100,
+		windowSpan: { CL: 0, CD: 0, CM: 0 },
+		reasons: [],
+	},
 	caseDir: "/tmp/case",
 	history: [],
 };

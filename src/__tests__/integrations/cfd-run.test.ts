@@ -33,6 +33,22 @@ import {
 	type FoamResult,
 } from "../../integrations/openfoam/service";
 
+const CONVERGED: FoamResult["convergence"] = {
+	state: "converged",
+	residuals: { p: 1e-7, U: 1e-7 },
+	forceWindowSamples: 100,
+	windowSpan: { CL: 0, CD: 0, CM: 0 },
+	reasons: [],
+};
+
+const UNCONVERGED: FoamResult["convergence"] = {
+	state: "unconverged",
+	residuals: { p: 1e-3, U: 1e-3 },
+	forceWindowSamples: 100,
+	windowSpan: { CL: 0.1, CD: 0.01, CM: 0.1 },
+	reasons: ["CL rolling-window span exceeded 0.001"],
+};
+
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
@@ -88,6 +104,7 @@ function completedResult(over: Partial<FoamResult> = {}): FoamResult {
 		Cm: -0.004,
 		iterations: 100,
 		completed: true,
+		convergence: CONVERGED,
 		caseDir: "/case",
 		history: [],
 		...over,
@@ -308,6 +325,7 @@ describe("runAirfoilCFD completion (F3)", () => {
 		__setSpawnForTests(spawnSeam(1));
 		const r = await runAirfoilCFD({ alpha: 5, reynolds: 1e6 });
 		expect(r.completed).toBe(false);
+		expect(r.convergence.state).toBe("unconverged");
 		// Partial coefficients are still the last written row — flagged, not hidden.
 		expect(r.Cl).toBeCloseTo(0.45, 3);
 		expect(r.Cd).toBeCloseTo(0.0082, 4);
@@ -340,6 +358,22 @@ describe("runAirfoilPolarCFD mixed results (F3)", () => {
 		});
 		expect(polar.Mach).toBe(0);
 		expect(polar.source).toBe("openfoam");
+	});
+
+	test("omits completed but unconverged points", async () => {
+		const polar = await runAirfoilPolarCFD({
+			...polarOpts,
+			alphas: [0, 5],
+			runPoint: async (alpha: number) =>
+				completedResult(alpha === 0 ? { convergence: UNCONVERGED } : {}),
+		});
+
+		expect(polar.points.map((point) => point.alpha)).toEqual([5]);
+		expect(polar.convergenceStats).toEqual({
+			totalPoints: 2,
+			convergedPoints: 1,
+			failedAlphas: [0],
+		});
 	});
 
 	test("a throwing point is counted as a failure and the sweep continues", async () => {
@@ -463,8 +497,8 @@ describe("parseForceCoeffText (single-pass, final-row consistency)", () => {
 	test("parses Cm from the SAME final row as Cl/Cd in one pass, history intact", () => {
 		const r = parseForceCoeffText(FORCE_ROWS);
 		expect(r.history).toEqual([
-			{ iter: 0, Cl: 0.11, Cd: 0.0065 },
-			{ iter: 100, Cl: 0.45, Cd: 0.0082 },
+			{ iter: 0, Cl: 0.11, Cd: 0.0065, Cm: -0.0012 },
+			{ iter: 100, Cl: 0.45, Cd: 0.0082, Cm: -0.004 },
 		]);
 		expect(r.Cl).toBeCloseTo(0.45, 5);
 		expect(r.Cd).toBeCloseTo(0.0082, 5);
@@ -502,11 +536,11 @@ describe("router openfoam path (F1/F3)", () => {
 		expect(spawns).toBe(0);
 	});
 
-	test("carries the truthful converged flag on AeroResult", async () => {
+	test("does not relabel process completion as convergence", async () => {
 		__setSpawnForTests(spawnSeam(0));
 		const ok = await analyze(naca2412, { alpha: 5, Re: 1e6, Mach: 0 }, { engine: "openfoam" });
 		expect(ok.source).toBe("openfoam");
-		expect(ok.converged).toBe(true);
+		expect(ok.converged).toBe(false);
 
 		__setSpawnForTests(spawnSeam(1));
 		const partial = await analyze(

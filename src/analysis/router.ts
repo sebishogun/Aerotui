@@ -148,9 +148,7 @@ async function analyzeWithOpenFoamEngine(
 		Top_Xtr: 0,
 		Bot_Xtr: 0,
 		source: "openfoam",
-		// Truthful completion: a diverged/killed solve resolves (when partial
-		// coefficients exist) with completed:false — never as converged.
-		converged: r.completed,
+		converged: r.convergence.state === "converged",
 	};
 }
 
@@ -592,4 +590,3 @@ export async function generatePolarSweep(
 // =============================================================================
 // Polar Analysis
 // =============================================================================
-
