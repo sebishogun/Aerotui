@@ -47,6 +47,11 @@ import {
 	type OpenFOAMTutorialResultMetadata,
 } from "../cfd/openfoam/physical-contract";
 import {
+	clearOpenFOAMProbeCacheForTests,
+	detectOpenFOAMInstallationSync,
+	probeOpenFOAMCapabilities,
+} from "../cfd/openfoam/probe";
+import {
 	type GlyphOptions,
 	type StreamlineOptions,
 	type VizMesh,
@@ -259,73 +264,30 @@ boundaryField
 `;
 }
 
-const CANDIDATE_GLOBS = [
-	"/opt/OpenFOAM/OpenFOAM-*/etc/bashrc",
-	"/opt/openfoam*/etc/bashrc",
-	"/usr/lib/openfoam/openfoam*/etc/bashrc",
-	"/usr/share/openfoam*/etc/bashrc",
-	"$HOME/OpenFOAM/OpenFOAM-*/etc/bashrc",
-].join(" ");
-
 let cached: OpenFOAMStatus | null = null;
 
-/** Detect an installed OpenFOAM by locating + sourcing its etc/bashrc. */
+/** Synchronous status wrapper retained for current UI and command callers. */
 export function detectOpenFOAM(): OpenFOAMStatus {
 	if (cached) return cached;
-	const status: OpenFOAMStatus = {
-		available: false,
-		version: null,
-		bashrc: null,
-		tutorialsDir: null,
-		paraviewAvailable: false,
-	};
-
-	const found = spawnSync(
-		"bash",
-		["-lc", `ls -d ${CANDIDATE_GLOBS} 2>/dev/null | head -1`],
-		{ encoding: "utf-8" },
-	).stdout.trim();
-	if (!found || !existsSync(found)) {
-		cached = status;
-		return status;
-	}
-	status.bashrc = found;
-
-	// Source it and read what we need — version + tutorials dir + a key solver.
-	const probe = spawnSync(
-		"bash",
-		[
-			"-c",
-			`source '${found}' >/dev/null 2>&1; printf '%s\\n%s\\n%s\\n%s' "$WM_PROJECT_VERSION" "$FOAM_TUTORIALS" "$(command -v foamRun)" "$(command -v paraview || command -v paraFoam)"`,
-		],
-		{ encoding: "utf-8" },
-	);
-	const [version, tutorials, foamRun, paraview] = (probe.stdout ?? "").split("\n");
-	if (version?.trim() && foamRun?.trim()) {
-		status.available = true;
-		status.version = version.trim();
-		status.tutorialsDir = tutorials?.trim() || null;
-		status.paraviewAvailable = !!paraview?.trim();
-	}
-	cached = status;
-	return status;
-}
-
-/** Run a bash command and resolve its stdout, never rejecting (async, non-blocking). */
-function runBash(args: string[]): Promise<string> {
-	return new Promise((resolve) => {
-		try {
-			const p = spawn("bash", args);
-			let out = "";
-			p.stdout?.on("data", (d) => {
-				out += d.toString();
-			});
-			p.on("close", () => resolve(out));
-			p.on("error", () => resolve(""));
-		} catch {
-			resolve("");
-		}
-	});
+	const facts = detectOpenFOAMInstallationSync();
+	cached = facts
+		? {
+				available: true,
+				version: facts.version,
+				bashrc: facts.activationScript,
+				tutorialsDir: facts.tutorialsDir || null,
+				paraviewAvailable: Boolean(
+					facts.executablePaths.paraview || facts.executablePaths.paraFoam,
+				),
+			}
+		: {
+				available: false,
+				version: null,
+				bashrc: null,
+				tutorialsDir: null,
+				paraviewAvailable: false,
+			};
+	return cached;
 }
 
 /**
@@ -336,41 +298,23 @@ function runBash(args: string[]): Promise<string> {
  */
 export async function detectOpenFOAMAsync(): Promise<OpenFOAMStatus> {
 	if (cached) return cached;
-	const status: OpenFOAMStatus = {
-		available: false,
-		version: null,
-		bashrc: null,
-		tutorialsDir: null,
-		paraviewAvailable: false,
+	const report = await probeOpenFOAMCapabilities();
+	cached = {
+		available: report.detected && Boolean(report.executablePaths.foamRun),
+		version: report.version,
+		bashrc: report.activationScript ?? null,
+		tutorialsDir: report.tutorialsDir ?? null,
+		paraviewAvailable: Boolean(
+			report.executablePaths.paraview || report.executablePaths.paraFoam,
+		),
 	};
-
-	const found = (
-		await runBash(["-lc", `ls -d ${CANDIDATE_GLOBS} 2>/dev/null | head -1`])
-	).trim();
-	if (!found || !existsSync(found)) {
-		cached = status;
-		return status;
-	}
-	status.bashrc = found;
-
-	const probe = await runBash([
-		"-c",
-		`source '${found}' >/dev/null 2>&1; printf '%s\\n%s\\n%s\\n%s' "$WM_PROJECT_VERSION" "$FOAM_TUTORIALS" "$(command -v foamRun)" "$(command -v paraview || command -v paraFoam)"`,
-	]);
-	const [version, tutorials, foamRun, paraview] = probe.split("\n");
-	if (version?.trim() && foamRun?.trim()) {
-		status.available = true;
-		status.version = version.trim();
-		status.tutorialsDir = tutorials?.trim() || null;
-		status.paraviewAvailable = !!paraview?.trim();
-	}
-	cached = status;
-	return status;
+	return cached;
 }
 
 /** Reset the cached detection (e.g. after the user installs OpenFOAM). */
 export function resetOpenFOAMCache(): void {
 	cached = null;
+	clearOpenFOAMProbeCacheForTests();
 }
 
 // ---------------------------------------------------------------------------
