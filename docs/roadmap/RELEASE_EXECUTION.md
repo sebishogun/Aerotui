@@ -354,3 +354,28 @@ with measured y-plus and artifact checks (73.48 seconds), and the **pinned SU2
 The recovered values are evidence, not acceptance. Wall-resolution gating and
 new near-wall meshes remain tracked in #351; solver stopping policy remains
 #350. The support manifest remains unqualified pending the numerical studies.
+
+## 2026-09-06 — Make small-window Help readable and keyboard accessible (#345)
+
+Help's footer now has room for both its divider and text, and cannot shrink
+onto the outer border. Navigation titles use their measured wrapped height.
+PgUp/PgDn scrolls the keybinding list; changing section returns it to the top.
+The visible footer and help data document those controls. This is the first
+scoped #345 fix; Analysis, Design, VSP, Vault, Chat, Git and Guide still need
+separate layout work.
+
+The new rendered regression failed before the fix and now passes at 80x24,
+100x30, 120x40 and 160x50. **56 Help/harness tests pass**, as do typecheck,
+lint and documentation checks. Independent review repeated those 56 tests
+and inspected the 80x24 before/after behavior, with no important findings.
+
+The maintained real-terminal harness now takes **56 captures**, adding a
+paged Help screenshot at each size. It drives PgDn to the bottom and verifies
+that changing section returns to the top. The complete run passed at
+`scripts/e2e/out/layout-20260906T095059Z-agUy/`; actual Help PNGs at all four
+sizes and the small/large paged views were inspected. The footer is inside
+its border, the active section remains visible, and lower bindings are
+reachable. Desktop workspace 6 was restored. Earlier before images are in
+`layout-20260906T020509Z-z2AX/`. A prior interrupted-session launch at
+`layout-20260906T032119Z-uHqV/` never opened its window and is incomplete,
+not passing evidence. No product or threshold change is inferred from screenshots.

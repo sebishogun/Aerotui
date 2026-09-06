@@ -62,6 +62,9 @@ Every 3-panel view has three focus states:
 
 This is a repeated requirement — new 3-panel views must implement all three.
 
+In Help (`?`), `j/k` selects a section and `PgUp/PgDn` scrolls its keybindings.
+Changing sections returns the content to the top; `Esc`, `q` or `?` closes Help.
+
 ## State management
 
 Global state is a SolidJS store (`tui/stores/appStore.ts`): current tab, selected

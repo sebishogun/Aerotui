@@ -64,9 +64,7 @@ function frameRows(): string[] {
 	return (setup?.captureCharFrame() ?? "").split("\n");
 }
 
-/** The overlay's viewport rows: its own top border row … its bottom-border
- *  row (the footer text paints over the border, so spaces in its glyphs are
- *  replaced by border chars — match the corner instead). */
+/** Locate the overlay's own top and bottom borders. */
 function overlayRowRange(rows: string[]): { top: number; bottom: number } {
 	const top = rows.findIndex((r) => r.includes("┌"));
 	const bottom = rows.findIndex((r) => r.includes("└"));
@@ -102,6 +100,34 @@ function expectNothingBelowOverlay(): void {
 }
 
 describe("HelpOverlay layout", () => {
+	for (const [width, height] of [[80, 24], [100, 30], [120, 40], [160, 50]]) {
+		test(`${width}x${height}: footer stays inside its border and all bindings can be paged`, async () => {
+			await mountHelp("cfd", width, height);
+			let rows = frameRows();
+			const { top, bottom } = overlayRowRange(rows);
+			const footer = rows.findIndex((row) => row.includes("j/k sections"));
+			expect(footer, rows.join("\n")).toBeGreaterThan(top);
+			expect(footer, rows.join("\n")).toBeLessThan(bottom);
+			expect(rows[footer]).toContain("PgUp/PgDn scroll");
+			expect(rows[bottom]).not.toContain("j/k");
+			for (let index = 0; index < 20; index++) press("pagedown", "\u001b[6~");
+			await settle();
+			expect(setup!.captureCharFrame()).toContain("Powered by");
+			expectActiveNavVisible("CFD Tab (OpenFOAM)", "after paging");
+			press("k", "k");
+			await settle();
+			rows = frameRows();
+			expect(rows.join("\n")).toContain("VSP Tab (OpenVSP)");
+			expectActiveNavVisible("VSP Tab (OpenVSP)", "after changing section");
+			for (let index = 0; index < 20; index++) press("pagedown", "\u001b[6~");
+			await settle();
+			for (let index = 0; index < 20; index++) press("pageup", "\u001b[5~");
+			await settle();
+			expect(setup!.captureCharFrame()).toContain("VSP Tab (OpenVSP)");
+			expectNothingBelowOverlay();
+		});
+	}
+
 	test("120x40: opening help on CFD/Git shows the active nav item inside the viewport", async () => {
 		for (const [tab, title] of [["cfd", "CFD Tab (OpenFOAM)"], ["git", "Git Tab"]] as const) {
 			await mountHelp(tab, 120, 40);

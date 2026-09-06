@@ -64,7 +64,7 @@ THREE_D_SCREENSHOTS=(
 SCREENSHOTS=("${FULL_SCREENSHOTS[@]}")
 CAPTURE_MODE=full
 LAYOUT_SIZES=(160x50 120x40 100x30 80x24)
-LAYOUT_VIEWS=(airfoils analysis design vsp cfd vault chat git cfd-edit cfd-last help guide commands)
+LAYOUT_VIEWS=(airfoils analysis design vsp cfd vault chat git cfd-edit cfd-last help help-page guide commands)
 
 plan_layout() {
 	local size view
@@ -851,7 +851,13 @@ scenario_layout() {
 		sleep 0.2
 		send "?"
 		wait_for_text "AeroTUI Help" 10 || return 1
+		wait_for_text "PgUp/PgDn scroll" 10 || return 1
 		layout_shot "$size-help" || return 1
+		send $'\x1b[6~\x1b[6~\x1b[6~\x1b[6~\x1b[6~\x1b[6~'
+		wait_for_text "Powered by" 10 || return 1
+		layout_shot "$size-help-page" || return 1
+		send "k"                     # changing section returns its content to the top
+		wait_for_text "VSP Tab (OpenVSP)" 10 || return 1
 		send $'\x1b'
 		sleep 0.2
 		send "i"

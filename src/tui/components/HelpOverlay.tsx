@@ -2,10 +2,10 @@
  * Help overlay component showing keybindings and documentation
  */
 
-import { TextAttributes } from "@opentui/core";
+import { type ScrollBoxRenderable, TextAttributes } from "@opentui/core";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { createEffect, createSignal, For, onCleanup } from "solid-js";
-import { useRenderer } from "@opentui/solid";
+import { useRenderer, useTerminalDimensions } from "@opentui/solid";
 import type { TabId } from "../../core/types";
 import { closeHelp, state } from "../stores/appStore";
 
@@ -40,6 +40,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "G", description: "Go to bottom" },
 			{ key: "i", description: "Panel guide — what this tab is + how to use it" },
 			{ key: "?", description: "This help (keybindings)" },
+			{ key: "PgUp / PgDn", description: "Scroll keybindings while help is open (j/k changes sections)" },
 		],
 	},
 	{
@@ -357,6 +358,8 @@ export const HELP_KEYBINDINGS = KEYBINDINGS;
 
 export function HelpOverlay() {
 	const renderer = useRenderer();
+	const dimensions = useTerminalDimensions();
+	let contentScroll: ScrollBoxRenderable | undefined;
 	// Land on the section for the tab that was active when `?` was pressed. The
 	// overlay is mounted fresh on each open (App.tsx renders it conditionally), so
 	// this initializer runs per-open.
@@ -364,7 +367,7 @@ export function HelpOverlay() {
 		helpSectionForTab(state.activeTab, KEYBINDINGS),
 	);
 
-	// The nav rail is a real scrollbox (23 two-row groups don't fit short
+	// The nav rail is a real scrollbox (the section titles do not fit short
 	// viewports). Keep the ACTIVE item visible whenever the section changes —
 	// including the initial landing — by nudging scrollTop directly, deferred a
 	// frame so the item's laid-out y/height exist. The timer is tracked so a
@@ -376,6 +379,8 @@ export function HelpOverlay() {
 	});
 	createEffect(() => {
 		const section = activeSection();
+		dimensions();
+		if (contentScroll) contentScroll.scrollTop = 0;
 		if (navScrollTimer) clearTimeout(navScrollTimer);
 		navScrollTimer = setTimeout(() => {
 			const sb = renderer.root.findDescendantById("help-nav-scroll") as unknown as {
@@ -407,6 +412,13 @@ export function HelpOverlay() {
 		}
 
 		switch (key.name) {
+			case "pageup":
+			case "pagedown":
+				if (contentScroll) {
+					const page = Math.max(1, contentScroll.viewport.height - 1);
+					contentScroll.scrollBy(key.name === "pagedown" ? page : -page);
+				}
+				break;
 
 			case "j":
 			case "down":
@@ -442,6 +454,7 @@ export function HelpOverlay() {
 			{/* Header */}
 			<box
 				height={3}
+				flexShrink={0}
 				borderColor="#333333"
 				border={["bottom"]}
 				paddingLeft={2}
@@ -457,12 +470,13 @@ export function HelpOverlay() {
 			</box>
 
 			{/* Content */}
-			<box flexDirection="row" flexGrow={1}>
+			<box flexDirection="row" flexGrow={1} minHeight={0}>
 			{/* Section navigation — a scrollbox rail (fixed 20-col outer box keeps
-			    the right border). Items are 2 rows and flexShrink={0} so the scroll
-			    viewport — never the items — absorbs overflow. */}
+			    the right border). Titles wrap to their measured height, with a
+			    two-row minimum; the viewport absorbs overflow. */}
 			<box
 				width={20}
+				flexShrink={0}
 				borderColor="#333333"
 				border={["right"]}
 				flexDirection="column"
@@ -472,7 +486,7 @@ export function HelpOverlay() {
 						{(group, index) => (
 							<box
 								id={`help-nav-item-${index()}`}
-								height={2}
+								minHeight={2}
 								flexShrink={0}
 								paddingLeft={1}
 								backgroundColor={
@@ -497,7 +511,7 @@ export function HelpOverlay() {
 			</box>
 
 				{/* Keybindings list */}
-				<scrollbox flexGrow={1} paddingLeft={2} paddingRight={2} paddingTop={1}>
+				<scrollbox ref={(value: ScrollBoxRenderable) => { contentScroll = value; }} flexGrow={1} paddingLeft={2} paddingRight={2} paddingTop={1}>
 					<box flexDirection="column">
 						<text fg="#00ff00" attributes={TextAttributes.BOLD}>
 							{KEYBINDINGS[activeSection()].title} Keybindings
@@ -537,8 +551,8 @@ export function HelpOverlay() {
 			</box>
 
 			{/* Footer */}
-			<box height={1} borderColor="#333333" border={["top"]} paddingLeft={2}>
-				<text fg="#555555">j/k navigate sections | q or ? or Esc to close</text>
+			<box height={2} flexShrink={0} borderColor="#333333" border={["top"]} paddingLeft={2}>
+				<text fg="#888888">j/k sections | PgUp/PgDn scroll | Esc close</text>
 			</box>
 		</box>
 	);
