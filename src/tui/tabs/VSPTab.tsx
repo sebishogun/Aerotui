@@ -84,7 +84,7 @@ import {
 	wingToTriangles,
 } from "../../integrations/openvsp/param-geometry";
 import { DEMO_MODELS, type DemoModelDef } from "../../integrations/openvsp/demo-presets";
-import { launchVSPWithFixes, applyRecommendedVSPSettings, installLaunchScript } from "../../integrations/openvsp/display-fix";
+import { launchVSPWithFixes } from "../../integrations/openvsp/display-fix";
 import type {
 	VSPServiceStatus,
 	VSPModel,
@@ -2918,8 +2918,6 @@ export function VSPTab() {
 			setStatus(s);
 			if (s.available) {
 				setStatusMessage(s.pythonApiAvailable ? "OpenVSP Python API available" : "OpenVSP GUI found");
-				// Apply recommended display settings
-				applyRecommendedVSPSettings();
 				// Returning to the tab: the persisted store still holds the model,
 				// view and results — keep them (don't reload/reset). Only on a FRESH
 				// start (no model yet) restore a session model from disk, if any.
@@ -2993,7 +2991,7 @@ export function VSPTab() {
 		platformEpoch++;
 	});
 
-	const launchVSP = () => {
+	const launchVSP = async () => {
 		const s = status();
 		if (!s?.available || !s.executablePath) {
 			// The pip wheel ships only the API + solvers (no GUI binary), so the
@@ -3011,7 +3009,7 @@ export function VSPTab() {
 			// Open the SESSION model so the GUI shows what the TUI built; on Save it
 			// overwrites the same .vsp3. Launch with that path when it exists.
 			const openArgs = existsSync(VSP_TEMP_MODEL_PATH) ? [VSP_TEMP_MODEL_PATH] : [];
-			const proc = launchVSPWithFixes(s.executablePath, openArgs);
+			const proc = await launchVSPWithFixes(s.executablePath, openArgs);
 			// When the GUI window closes, reload the (GUI-saved) model so geometry +
 			// structures built in the GUI appear in the TUI. bumpVspReloadEpoch nudges
 			// the Structures view to re-list; we also refresh this tab's geoms.
@@ -3394,7 +3392,7 @@ export function VSPTab() {
 					// Try to open in VSP
 					const s = status();
 					if (s?.available && s.executablePath) {
-						launchVSPWithFixes(s.executablePath, [outputPath]);
+						await launchVSPWithFixes(s.executablePath, [outputPath]);
 					}
 				} else {
 					setStatusMessage(`Error: ${result.error}`);
@@ -3403,7 +3401,7 @@ export function VSPTab() {
 				// Fallback: just launch VSP
 				const s = status();
 				if (s?.available && s.executablePath) {
-					launchVSPWithFixes(s.executablePath);
+					await launchVSPWithFixes(s.executablePath);
 					setStatusMessage(`OpenVSP launched - create ${demo.name} manually`);
 				} else {
 					setStatusMessage("OpenVSP not available");

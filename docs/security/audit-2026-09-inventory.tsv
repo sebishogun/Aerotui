@@ -248,6 +248,7 @@ src/__tests__/integrations/openfoam-install-guide.test.ts	3	pending
 src/__tests__/integrations/openfoam-projection.test.ts	3	pending
 src/__tests__/integrations/openvsp-probe-cache.test.ts	3	pending
 src/__tests__/integrations/openvsp/display-fix.test.ts	3	pending
+src/__tests__/integrations/openvsp/display-launch.test.ts	8	pending
 src/__tests__/integrations/openvsp/fea-export.test.ts	3	pending
 src/__tests__/integrations/openvsp/fea-solve.test.ts	3	pending
 src/__tests__/integrations/openvsp/fea.test.ts	3	pending

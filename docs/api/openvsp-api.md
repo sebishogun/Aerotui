@@ -40,6 +40,31 @@ mutates it, writes it back, and prints JSON. AeroTUI parses that into a typed re
 > wheel ships the API + VSPAERO + viewer, not the GUI). AeroTUI's in-terminal wireframe
 > does not need it. See "Known issues" below.
 
+## Desktop launch and display settings
+
+Opening the VSP tab only checks capabilities. It does not inspect the monitor,
+resize a desktop window or write OpenVSP's `~/.vsprc` preferences.
+
+`await launchVSPWithFixes(path, args, options)` in `display-fix.ts` launches the
+separate GUI on an explicit action. Its optional Linux display check is
+asynchronous, cancellable and limited to 1.2 seconds plus process cleanup;
+unavailable display tools use environment/default display facts. Missing GUI
+executables reject the promise so the caller can show an actionable error.
+Delayed resizing, when requested, only addresses a window reporting the newly
+launched process's PID. It does not select other OpenVSP windows by title.
+
+`generateLaunchScript()` is pure: it neither runs display probes nor writes
+files. Scripts persist display overrides and explicitly supplied environment
+entries, quote paths/values as literal shell arguments, and inherit unrelated
+environment variables when executed. The display number is inherited at
+execution unless explicitly supplied. `await installLaunchScript()` creates
+missing parent directories and atomically replaces an owner-only launcher.
+
+The preference helpers `readVSPPrefs()`, `updateVSPPrefs()` and
+`applyRecommendedVSPSettings()` are asynchronous. Applying recommended settings
+is an explicit operation; normal status checks and GUI launches do not call it.
+These guarantees do not replace native GUI acceptance on each advertised OS.
+
 ## The bridge mechanism
 
 `runVSPPythonScript<T>(script)` (`integrations/openvsp/service.ts`) is the core:

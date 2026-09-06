@@ -56,6 +56,11 @@ found by broad testing is corrected locally. The latest full terminal matrix
 completed 60 captures, with a remaining PNG/text rendering discrepancy tracked
 as #365. Detailed tests and limitations are in the execution record.
 
+VSP tab entry no longer changes desktop preferences. Explicit GUI launches use
+bounded asynchronous display checks, and generated launchers preserve literal
+arguments without copying unrelated environment values (#361/#366). Native GUI
+acceptance and the remaining compact layout defects still need completion.
+
 ### What was checked on 2026-09-06
 
 - `git worktree list --porcelain` reports only the primary checkout on `main`.
@@ -588,8 +593,9 @@ calendar target only after Wave 1 removes the largest feasibility unknowns.
    exaggeration (#346), driving the actual TUI and inspecting screenshots at
    every maintained terminal size after UI changes (R6/R7). The VSP setup/browser
    correction (#359) leaves Create/installer forms and populated results for
-   separate acceptance. Remove VSP's automatic display-preference changes and
-   blocking launch/display probes (#361).
+   separate acceptance. VSP's automatic display-preference changes and blocking
+   launch/display probes are corrected locally (#361); native GUI acceptance
+   and the intermittent terminal glyph defect (#365) remain open.
 6. Complete native platform/architecture acceptance, remaining security audit,
    artifact/channel checks and classroom trials under R8–R11. Keep publication
    behind the final release gate and owner authorization.

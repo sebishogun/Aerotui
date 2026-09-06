@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { VSPService } from "../../integrations/openvsp/service";
 import { VSPScriptBridge } from "../../integrations/openvsp/script-bridge";
+import * as displayFix from "../../integrations/openvsp/display-fix";
 import { createSignal, Show } from "solid-js";
 import type { VSPView } from "../../tui/tabs/vsp-nav";
 import { parseKeypress } from "@opentui/core";
@@ -233,5 +234,23 @@ test("actual tab refresh clears old setup advice when the new check rejects", as
 		setup = undefined;
 		check.mockRestore();
 		script.mockRestore();
+	}
+});
+
+test("opening an API-only VSP tab does not inspect or rewrite GUI display preferences", async () => {
+	setActiveTab("vsp");
+	const check = spyOn(VSPService.prototype, "checkAvailability").mockResolvedValue(status(false, true));
+	const script = spyOn(VSPScriptBridge.prototype, "resolveVspscript").mockResolvedValue(null);
+	// Contain the old side effect while demonstrating that mount invokes it.
+	const preferences = spyOn(displayFix, "applyRecommendedVSPSettings").mockResolvedValue();
+	try {
+		setup = await testRender(() => { const panels = VSPTab(); return panels.main; }, { width: 90, height: 30 });
+		await Bun.sleep(60);
+		await setup.flush();
+		expect(check).toHaveBeenCalledTimes(1);
+		expect(preferences).not.toHaveBeenCalled();
+	} finally {
+		setup?.renderer.destroy(); setup = undefined;
+		check.mockRestore(); script.mockRestore(); preferences.mockRestore();
 	}
 });

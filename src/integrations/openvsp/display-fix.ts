@@ -5,10 +5,12 @@
  * particularly for Arch Linux with different display servers and WMs.
  */
 
-import { spawn, spawnSync } from "node:child_process";
-import { existsSync, writeFileSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { homedir, platform } from "node:os";
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
+import { runCommandTreeArgv } from "../process-runner";
 
 // =============================================================================
 // Types
@@ -34,6 +36,8 @@ export interface LaunchOptions {
 	env?: Record<string, string>;
 	/** Working directory */
 	cwd?: string;
+	/** Cancel pending display checks or launch preparation. */
+	signal?: AbortSignal;
 }
 
 // =============================================================================
@@ -43,76 +47,34 @@ export interface LaunchOptions {
 /**
  * Detect current display environment
  */
-export function detectDisplay(): DisplayInfo {
-	const info: DisplayInfo = {
-		server: "unknown",
-		resolution: { width: 1920, height: 1080 },
-		dpi: 96,
-		scaleFactor: 1,
+function environmentDisplay(): DisplayInfo {
+	const scale = Number(process.env.GDK_SCALE || process.env.QT_SCALE_FACTOR || 1);
+	return {
+		server: process.env.WAYLAND_DISPLAY ? "wayland" : process.env.DISPLAY ? "x11" : "unknown",
+		resolution: { width: 1920, height: 1080 }, dpi: 96,
+		scaleFactor: Number.isFinite(scale) && scale > 0 ? scale : 1,
+		windowManager: (process.env.XDG_CURRENT_DESKTOP || process.env.DESKTOP_SESSION)?.toLowerCase(),
 	};
+}
 
-	// Detect display server
-	if (process.env.WAYLAND_DISPLAY) {
-		info.server = "wayland";
-	} else if (process.env.DISPLAY) {
-		info.server = "x11";
+/** Bounded optional display inspection, called only for an explicit GUI action. */
+export async function detectDisplay(options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<DisplayInfo> {
+	const info = environmentDisplay();
+	if (process.platform !== "linux" || info.server === "unknown" || options.signal?.aborted) return info;
+	const timeout = Number.isSafeInteger(options.timeoutMs) && options.timeoutMs! > 0 ? Math.min(options.timeoutMs!, 1200) : 1200;
+	const result = await runCommandTreeArgv({
+		args: ["xrandr", "--current"], stdin: "ignore", timeout,
+		killGraceMs: 150, maxOutputBytes: 32 * 1024, signal: options.signal,
+	});
+	if (!result.success) return info;
+	const match = result.stdout.match(/(?:primary\s+)?(\d+)x(\d+)\+[-]?\d+\+[-]?\d+/);
+	if (match) {
+		const width = Number(match[1]); const height = Number(match[2]);
+		if (Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0) info.resolution = { width, height };
 	}
-
-	// Get resolution using xrandr (works on both X11 and XWayland)
-	try {
-		const xrandr = spawnSync("xrandr", ["--current"], { encoding: "utf-8", timeout: 5000 });
-		if (xrandr.status === 0) {
-			// Parse primary display resolution
-			const match = xrandr.stdout.match(/(\d+)x(\d+)\+\d+\+\d+/);
-			if (match) {
-				info.resolution.width = parseInt(match[1]);
-				info.resolution.height = parseInt(match[2]);
-			}
-
-			// Parse DPI if available
-			const dpiMatch = xrandr.stdout.match(/DPI:\s*(\d+)/i);
-			if (dpiMatch) {
-				info.dpi = parseInt(dpiMatch[1]);
-			}
-		}
-	} catch {
-		/* xrandr not available (Wayland-only, headless, etc.) — continue with defaults */
-	}
-
-	// Detect scale factor from various sources
-	const gdkScale = process.env.GDK_SCALE;
-	const qtScale = process.env.QT_SCALE_FACTOR;
-	if (gdkScale) {
-		info.scaleFactor = parseFloat(gdkScale);
-	} else if (qtScale) {
-		info.scaleFactor = parseFloat(qtScale);
-	} else if (info.dpi > 120) {
-		// Estimate scale from DPI
-		info.scaleFactor = Math.round(info.dpi / 96 * 10) / 10;
-	}
-
-	// Detect window manager/compositor
-	const wmEnv = process.env.XDG_CURRENT_DESKTOP || process.env.DESKTOP_SESSION;
-	if (wmEnv) {
-		info.windowManager = wmEnv.toLowerCase();
-	}
-
-	// Detect compositor
-	try {
-		// NO shell:true — with it, args join to `sh -c 'pgrep -x picom|compton|…'`, a
-		// PIPELINE that actually LAUNCHES compton/compiz/kwin/mutter and returns the last
-		// command's status. pgrep takes the alternation as one ERE arg (with -x = exact).
-		const pgrep = spawnSync("pgrep", ["-x", "picom|compton|compiz|kwin|mutter"], { encoding: "utf-8" });
-		if (pgrep.status === 0) {
-			const compositors = pgrep.stdout.trim().split("\n").filter(Boolean);
-			if (compositors.length > 0) {
-				info.compositor = compositors[0];
-			}
-		}
-	} catch {
-		/* compositor detection failed (pgrep unavailable, etc.) — non-essential */
-	}
-
+	const dpi = Number(result.stdout.match(/DPI:\s*(\d+)/i)?.[1]);
+	if (Number.isFinite(dpi) && dpi > 0) info.dpi = dpi;
+	if (!process.env.GDK_SCALE && !process.env.QT_SCALE_FACTOR && info.dpi > 120) info.scaleFactor = Math.round(info.dpi / 96 * 10) / 10;
 	return info;
 }
 
@@ -142,14 +104,8 @@ export function calculateOptimalGeometry(display: DisplayInfo): string {
 /**
  * Get environment variables to fix common display issues
  */
-export function getDisplayFixEnv(display: DisplayInfo, options: LaunchOptions = {}): Record<string, string> {
-	// Filter out undefined values from process.env
+function displayOverrides(display: DisplayInfo, options: LaunchOptions = {}): Record<string, string> {
 	const env: Record<string, string> = {};
-	for (const [key, value] of Object.entries(process.env)) {
-		if (value !== undefined) {
-			env[key] = value;
-		}
-	}
 
 	// Force X11 backend if on Wayland (VSP/FLTK has issues with native Wayland)
 	if (display.server === "wayland" || options.forceX11) {
@@ -181,17 +137,25 @@ export function getDisplayFixEnv(display: DisplayInfo, options: LaunchOptions = 
 	}
 
 	// Font fixes for various locales
-	env.LC_ALL = env.LC_ALL || "C.UTF-8";
+	env.LC_ALL = process.env.LC_ALL || "C.UTF-8";
 
 	// Mesa/OpenGL fixes for Arch Linux
-	env.MESA_GL_VERSION_OVERRIDE = env.MESA_GL_VERSION_OVERRIDE || "4.5";
+	env.MESA_GL_VERSION_OVERRIDE = process.env.MESA_GL_VERSION_OVERRIDE || "4.5";
 
 	// Apply any custom env vars
 	if (options.env) {
-		Object.assign(env, options.env);
+		for (const [key, value] of Object.entries(options.env)) {
+			if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || value.includes("\0")) throw new TypeError("Invalid launch environment entry");
+			Object.defineProperty(env, key, { value, enumerable: true, configurable: true, writable: true });
+		}
 	}
 
 	return env;
+}
+
+/** The launched child inherits the environment; generated scripts persist only overrides. */
+export function getDisplayFixEnv(display: DisplayInfo, options: LaunchOptions = {}): Record<string, string> {
+	return { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), ...displayOverrides(display, options) };
 }
 
 // =============================================================================
@@ -239,67 +203,36 @@ export function buildWmctrlResizeArgs(title: string, geometry: string): string[]
 /**
  * Launch OpenVSP with display fixes applied
  */
-export function launchVSPWithFixes(
+/** Resize only windows reporting the newly launched process's PID. */
+async function resizeLaunchedWindow(proc: ChildProcess, geometry: string, signal?: AbortSignal): Promise<void> {
+	if (!proc.pid || proc.exitCode !== null || proc.signalCode !== null || signal?.aborted) return;
+	const windows = await runCommandTreeArgv({ args: ["wmctrl", "-lp"], stdin: "ignore", timeout: 800, killGraceMs: 150, maxOutputBytes: 32 * 1024, signal });
+	if (!windows.success || proc.exitCode !== null || proc.signalCode !== null || signal?.aborted) return;
+	for (const line of windows.stdout.split("\n")) {
+		const match = /^(0x[0-9a-f]+)\s+\S+\s+(\d+)\s+/i.exec(line);
+		if (!match || Number(match[2]) !== proc.pid) continue;
+		const args = buildWmctrlResizeArgs(match[1]!, geometry);
+		if (args && proc.exitCode === null && proc.signalCode === null) await runCommandTreeArgv({ args: ["wmctrl", "-i", ...args], stdin: "ignore", timeout: 800, killGraceMs: 150, maxOutputBytes: 4096, signal });
+		return;
+	}
+}
+
+export async function launchVSPWithFixes(
 	vspPath: string,
 	args: string[] = [],
-	options: LaunchOptions = {}
-): ReturnType<typeof spawn> {
-	const display = detectDisplay();
-
-	// Calculate geometry if not specified
-	let geometry = options.geometry;
-	if (!geometry && display.scaleFactor > 1) {
-		geometry = calculateOptimalGeometry(display);
-	}
-
-	// Get fixed environment
-	const env = getDisplayFixEnv(display, options);
-
-	// Build command arguments
-	const finalArgs = [...args];
-
-	// Some apps support --geometry
-	if (geometry) {
-		// Try to use window manager to position if available
-		// VSP doesn't have a --geometry flag, so we'll use devilspie2 or wmctrl later
-	}
-
-	// Launch VSP
-	const proc = spawn(vspPath, finalArgs, {
-		detached: true,
-		stdio: "ignore",
-		env,
-		cwd: options.cwd,
-	});
-
+	options: LaunchOptions = {},
+): Promise<ChildProcess> {
+	const display = await detectDisplay({ signal: options.signal });
+	if (options.signal?.aborted) throw new Error("OpenVSP launch cancelled");
+	const geometry = options.geometry ?? (display.scaleFactor > 1 ? calculateOptimalGeometry(display) : undefined);
+	const proc = spawn(vspPath, args, { detached: true, stdio: "ignore", env: getDisplayFixEnv(display, options), cwd: options.cwd });
+	await new Promise<void>((resolve, reject) => { proc.once("spawn", resolve); proc.once("error", reject); });
 	proc.unref();
-
-	// If geometry specified, try to resize window after launch
-	if (geometry) {
-		setTimeout(() => {
-			try {
-				// Try wmctrl first
-				const wmctrl = spawnSync("which", ["wmctrl"], { encoding: "utf-8" });
-				if (wmctrl.status === 0) {
-					// Give VSP time to create window
-					setTimeout(() => {
-						// wmctrl -r does case-insensitive substring matching. The
-						// actual main window is "Vehicle Sketch Pad" (older builds:
-						// "OpenVSP") — try both, the second is a harmless no-op.
-						for (const title of ["Vehicle Sketch Pad", "OpenVSP"]) {
-							const args = buildWmctrlResizeArgs(title, geometry);
-							if (args) {
-								spawnSync("wmctrl", args, { encoding: "utf-8" });
-							}
-						}
-					}, 2000);
-				}
-			} catch {
-				/* wmctrl window positioning is best-effort — VSP works without it */
-			}
-		}, 1000);
+	if (geometry && parseWindowGeometry(geometry)) {
+		const timer = setTimeout(() => { void resizeLaunchedWindow(proc, geometry, options.signal).catch(() => {}); }, 1500);
+		timer.unref();
+		proc.once("exit", () => clearTimeout(timer));
 	}
-
 	return proc;
 }
 
@@ -307,35 +240,37 @@ export function launchVSPWithFixes(
  * Create a shell script that launches VSP with fixes
  * Users can use this if the programmatic launch doesn't work
  */
-export function generateLaunchScript(vspPath: string, options: LaunchOptions = {}): string {
-	const display = detectDisplay();
-	const env = getDisplayFixEnv(display, options);
-
-	const envLines = Object.entries(env)
-		.filter(([key]) => !key.startsWith("_") && key !== "PATH")
-		.map(([key, value]) => `export ${key}="${value}"`)
-		.join("\n");
-
-	return `#!/bin/bash
-# AeroTUI OpenVSP Launch Script
-# Generated for: ${display.server} @ ${display.resolution.width}x${display.resolution.height} (scale: ${display.scaleFactor})
-
-${envLines}
-
-# Launch OpenVSP
-"${vspPath}" "$@"
-`;
+function quoteShell(value: string): string {
+	if (value.includes("\0")) throw new TypeError("A shell argument cannot contain NUL");
+	return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-/**
- * Install the launch script to ~/.local/bin/aerotui-vsp
- */
-export function installLaunchScript(vspPath: string): string {
-	const scriptPath = join(homedir(), ".local", "bin", "aerotui-vsp");
-	const script = generateLaunchScript(vspPath);
+/** Pure generation: inherit unrelated variables when the script is executed. */
+export function generateLaunchScript(vspPath: string, options: LaunchOptions = {}): string {
+	const overrides = displayOverrides(environmentDisplay(), options);
+	// XWayland's display number can change between logins. Inherit the current
+	// session at execution unless the caller explicitly selected a display.
+	const inheritDisplay = "DISPLAY" in overrides && !Object.hasOwn(options.env ?? {}, "DISPLAY");
+	if (inheritDisplay) delete overrides.DISPLAY;
+	const exports = Object.entries(overrides).map(([key, value]) => `export ${key}=${quoteShell(value)}`).join("\n");
+	const sessionDisplay = inheritDisplay ? 'export DISPLAY="${DISPLAY:-:0}"\n' : "";
+	return `#!/bin/bash\n# AeroTUI OpenVSP launcher\n${exports}\n${sessionDisplay}exec ${quoteShell(vspPath)} "$@"\n`;
+}
 
-	writeFileSync(scriptPath, script, { mode: 0o755 });
+async function writePrivateFile(path: string, text: string, mode: number): Promise<void> {
+	await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+	const temporary = `${path}.${randomUUID()}.tmp`;
+	try {
+		const file = await open(temporary, "wx", mode);
+		try { await file.writeFile(text); } finally { await file.close(); }
+		await rename(temporary, path);
+	} finally { await rm(temporary, { force: true }).catch(() => {}); }
+}
 
+/** Explicitly install a private launcher; never called by tab mounting. */
+export async function installLaunchScript(vspPath: string): Promise<string> {
+	const scriptPath = join(process.env.HOME || homedir(), ".local", "bin", "aerotui-vsp");
+	await writePrivateFile(scriptPath, generateLaunchScript(vspPath), 0o700);
 	return scriptPath;
 }
 
@@ -347,38 +282,27 @@ export function installLaunchScript(vspPath: string): string {
  * Get VSP preferences file path
  */
 export function getVSPPrefsPath(): string {
-	return join(homedir(), ".vsprc");
+	return join(process.env.HOME || homedir(), ".vsprc");
 }
 
 /**
  * Read VSP preferences
  */
-export function readVSPPrefs(): Record<string, string> {
-	const prefsPath = getVSPPrefsPath();
+export async function readVSPPrefs(): Promise<Record<string, string>> {
 	const prefs: Record<string, string> = {};
-
-	if (existsSync(prefsPath)) {
-		try {
-			const content = readFileSync(prefsPath, "utf-8");
-			for (const line of content.split("\n")) {
-				const match = line.match(/^(\w+)\s*=\s*(.*)$/);
-				if (match) {
-					prefs[match[1]] = match[2].trim();
-				}
-			}
-		} catch {
-			/* VSP prefs file may be corrupted or locked — return empty prefs */
-		}
+	const content = await readFile(getVSPPrefsPath(), "utf8").catch(() => "");
+	for (const line of content.split("\n")) {
+		const match = /^(\w+)\s*=\s*(.*)$/.exec(line);
+		if (match) Object.defineProperty(prefs, match[1]!, { value: match[2]!.trim(), enumerable: true, configurable: true, writable: true });
 	}
-
 	return prefs;
 }
 
 /**
  * Update VSP preferences for better display
  */
-export function updateVSPPrefs(updates: Record<string, string>): void {
-	const prefs = readVSPPrefs();
+export async function updateVSPPrefs(updates: Record<string, string>): Promise<void> {
+	const prefs = await readVSPPrefs();
 	Object.assign(prefs, updates);
 
 	const prefsPath = getVSPPrefsPath();
@@ -386,14 +310,14 @@ export function updateVSPPrefs(updates: Record<string, string>): void {
 		.map(([key, value]) => `${key} = ${value}`)
 		.join("\n");
 
-	writeFileSync(prefsPath, content + "\n");
+	await writePrivateFile(prefsPath, content + "\n", 0o600);
 }
 
 /**
  * Apply recommended VSP settings for the current display
  */
-export function applyRecommendedVSPSettings(): void {
-	const display = detectDisplay();
+export async function applyRecommendedVSPSettings(): Promise<void> {
+	const display = await detectDisplay();
 
 	const settings: Record<string, string> = {};
 
@@ -411,7 +335,7 @@ export function applyRecommendedVSPSettings(): void {
 	settings.ScreenHeight = height;
 
 	if (Object.keys(settings).length > 0) {
-		updateVSPPrefs(settings);
+		await updateVSPPrefs(settings);
 	}
 }
 

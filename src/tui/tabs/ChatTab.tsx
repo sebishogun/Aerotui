@@ -1804,7 +1804,7 @@ export function ChatTab() {
 				const { launchVSPWithFixes } = await import("../../integrations/openvsp/display-fix");
 				const { existsSync } = await import("node:fs");
 				const openArgs = existsSync(VSP_TEMP_MODEL_PATH) ? [VSP_TEMP_MODEL_PATH] : [];
-				launchVSPWithFixes(s.executablePath, openArgs);
+				await launchVSPWithFixes(s.executablePath, openArgs);
 				setStatusMessage("OpenVSP GUI launched");
 			} catch (err) {
 				setStatusMessage(`OpenVSP GUI launch failed: ${err instanceof Error ? err.message : String(err)}`);

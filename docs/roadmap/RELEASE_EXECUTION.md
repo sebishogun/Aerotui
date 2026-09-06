@@ -844,3 +844,46 @@ readable. #365 did not reproduce, but remains open because the prior PNG/text
 disagreement has no established cause. The VSP navigation failure recorded
 above also did not recur in this run. No support tuple is numerically qualified;
 #340, #351, #356, #361 and the remaining release roadmap gates remain open.
+
+## 2026-09-06 — Explicit asynchronous VSP launch and private launchers (#361/#366)
+
+Confirmed that opening VSP with only its Python API available still ran display
+inspection and wrote global OpenVSP preferences. The tab now only checks
+capabilities. All GUI launch callers await bounded asynchronous preparation and
+handle spawn failure. Display inspection permits cancellation and finite
+fallbacks; optional window resizing selects the launched PID's window. Preference
+read/write helpers are asynchronous and remain explicit operations.
+
+Inspection also found generated launch scripts persisted unrelated inherited
+environment variables in a world-readable executable and used unsafe shell
+quoting (#366, filed before remediation). Generation now persists only display
+overrides and explicitly supplied entries, quotes literal values/paths, preserves
+arguments, and resolves the display number in the execution session. Installation
+creates missing parent directories and atomically writes a mode-0700 launcher;
+failed replacement preserves existing data and removes owned temporary files.
+Only synthetic environment values were used in reproduction.
+
+Regression evidence: `/tmp/aerotui-vsp-display-launch-red.log` records four
+original failures; `/tmp/aerotui-vsp-mount-display-red.log` records the unwanted
+preference action; `/tmp/aerotui-vsp-display-edges-red.log` records the stale
+display number. Affected acceptance passed 59 tests in five files in 14.49 seconds
+(`/tmp/aerotui-vsp-display-launch-acceptance.log`). Typecheck and lint passed
+(`/tmp/aerotui-vsp-display-final-{types,lint}.log`). Independent review found a
+test portability issue: Linux `xrandr` expectations were enabled on macOS. Those
+checks now run only on Linux; a separate pre-aborted launch check covers POSIX
+platforms. Native macOS/Windows GUI execution is not certified by these fixtures.
+
+The maintained real-terminal run completed 60 captures at all four sizes:
+`scripts/e2e/out/layout-20260906T133756Z-GGt3/`, log
+`/tmp/aerotui-vsp-display-layout.log`. Inspected the 160×50 VSP, 80×24 VSP status
+and scrolled details, 80×24 CFD editing and 80×24 Chat PNGs. VSP status/actions
+and scrolling remain readable. The missing leading CFD title/footer glyphs
+recurred (#365); compact Chat still has overlapping content (#345). Thus this is
+launch-change regression evidence, not complete visual release acceptance.
+
+After the portability correction, the complete isolated suite passed **3,122
+tests, 10 skips, 0 failures**, 3,132 tests in 260 files in **179.81 seconds**
+(`/tmp/aerotui-vsp-launch-final-suite.log`). The run started after the final code
+and test edits. Independent follow-up review passed all 11 launcher fixtures
+and a simulated Darwin pre-aborted launch, with no remaining scoped findings.
+Settled typecheck/lint logs: `/tmp/aerotui-vsp-launch-settled-{types,lint}.log`.
