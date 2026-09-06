@@ -8,6 +8,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { getDataDir } from "../../core/paths";
 import { spawnBoundedText } from "../../core/streams";
@@ -32,6 +33,9 @@ export function neuralFoilVenvPython(): string {
  * Cached for the process — installing flips it via {@link clearNeuralFoilCache}.
  */
 let _cached: string | null | undefined;
+let _selectionGeneration = 0;
+/** Detect refresh/install invalidation while an explicit check is running. */
+export function neuralFoilSelectionGeneration(): number { return _selectionGeneration; }
 export function neuralFoilPython(): string | null {
 	if (_cached !== undefined) return _cached;
 	const py = neuralFoilVenvPython();
@@ -41,7 +45,23 @@ export function neuralFoilPython(): string | null {
 
 /** Forget the cached detection (call after an install/uninstall). */
 export function clearNeuralFoilCache(): void {
+	_selectionGeneration++;
 	_cached = undefined;
+}
+
+/** Refresh setup evidence and the bridge's shared interpreter selection together. */
+export async function refreshNeuralFoilPythonAsync(): Promise<string | null> {
+	const generation = ++_selectionGeneration;
+	const path = neuralFoilVenvPython();
+	let selected: string | null = path;
+	try { await stat(path); }
+	catch (error) {
+		if (error !== null && typeof error === "object" && "code" in error && error.code === "ENOENT") selected = null;
+		else throw error;
+	}
+	if (generation !== _selectionGeneration) throw new Error("NeuralFoil setup changed during interpreter inspection");
+	_cached = selected;
+	return selected;
 }
 
 /** Whether the managed NeuralFoil venv is present (cheap, no subprocess). */

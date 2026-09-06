@@ -887,3 +887,77 @@ tests, 10 skips, 0 failures**, 3,132 tests in 260 files in **179.81 seconds**
 and test edits. Independent follow-up review passed all 11 launcher fixtures
 and a simulated Darwin pre-aborted launch, with no remaining scoped findings.
 Settled typecheck/lint logs: `/tmp/aerotui-vsp-launch-settled-{types,lint}.log`.
+
+## 2026-09-06 — First real host adapters behind the shared report (#356)
+
+Added explicit detection/verification mode to the collector and connected a host
+report service to actual PATH tools, container clients and NeuralFoil. Routine
+checks only inspect presence; explicit checks own bounded processes and preserve
+cancellation/output-limit evidence as inconclusive. Git hashes the known empty
+object without writing a repository; Python executes a structured version check;
+NeuralFoil performs one finite sample analysis with positive drag. Version banners
+and container runtime responses cannot become feature-operation success.
+
+While aligning this with the real NeuralFoil bridge, confirmed its system-Python
+fallback when the managed environment is absent. The report now follows that
+same interpreter selection and inherited import environment. Routine system
+fallback detection remains package-unchecked; explicit verification checks the
+model. Cold NeuralFoil verification has the bridge's 20-second startup allowance.
+
+The initial mode regression failed with undefined modes
+(`/tmp/aerotui-dependency-mode-red.log`); eleven host contract checks failed
+before the adapter implementation (`/tmp/aerotui-dependency-host-red.log`). Two
+fallback regressions failed before the selection correction
+(`/tmp/aerotui-dependency-host-fallback-red.log`). Final affected acceptance passed
+**100 tests in six files, zero failures, 10.99 seconds**
+(`/tmp/aerotui-dependency-host-final-affected.log`), including report/catalog,
+collector cancellation, real shell fixtures, PATH and security-inventory checks.
+New source/test files remain pending in the security inventory (686 entries).
+
+The initial live host run detected Git, Python, managed NeuralFoil, CMake, Docker
+and Podman in 10.80 ms and completed explicit checks in 946.45 ms. Git, Python
+3.11.14 and NeuralFoil 0.3.2 passed functional checks. CMake 4.4.3 remained version
+evidence; Docker 29.7.2 and Podman 6.1.1 responded but container execution remained
+unverified (`/tmp/aerotui-dependency-host-live.log`). This is six-tool detection,
+not whole-app startup or CFD qualification. A repeat after interpreter-mode
+alignment is retained at `/tmp/aerotui-dependency-host-final-live.log`.
+
+This slice does not yet adopt the new service in CLI/MCP/TUI. CFD, OpenVSP,
+other scientific tools, fonts, provider services and libraries remain explicitly
+unchecked in the new report pending specialist integration. They must use the
+same activated environments as the actual features. The next work is those
+adapters and surface parity, then reviewed install/activation/recovery plans.
+The full suite on preceding `e172550e` remains 3,122 pass / 10 skip / 0 fail;
+the affected checks above are the evidence for this subsequent adapter slice.
+
+Independent review reproduced three additional environment-evidence failures:
+isolated Python execution hid inherited `PYTHONHOME` errors; the Git check
+rejected a working SHA-256 repository selected by `GIT_DIR`; and fresh NeuralFoil
+lookup could disagree with the bridge's cached interpreter. All three new
+regressions failed before their fixes
+(`/tmp/aerotui-dependency-host-review-red.log`). Python now uses normal inherited
+execution, Git accepts the known SHA-1/SHA-256 empty-blob hashes, and asynchronous
+NeuralFoil inspection refreshes the shared bridge selection with an invalidation
+generation. Combined checks after those corrections passed **145 tests in twelve
+files** in 21.12 seconds (`/tmp/aerotui-dependency-host-reviewed-acceptance.log`).
+
+Follow-up review exposed an invalidation during the model check itself. Two new
+regressions failed (`/tmp/aerotui-dependency-host-generation-red.log`); the adapter
+now carries the selection generation and executable file identity through the
+check and rejects stale evidence after execution. All **23 host-adapter tests**
+passed after that correction (`/tmp/aerotui-dependency-host-generation-green.log`).
+Typecheck/lint logs are `/tmp/aerotui-dependency-host-settled-{types,lint}.log`.
+The prior live repeat measured 15.48 ms detection and 730.16 ms verification,
+with the same truthful six-tool states as before
+(`/tmp/aerotui-dependency-host-reviewed-live.log`). No installation, container
+execution or model download was performed by those checks.
+
+Settled acceptance after the invalidation correction passed **147 tests in twelve
+files, zero failures, 21.40 seconds**
+(`/tmp/aerotui-dependency-host-settled-acceptance.log`). Typecheck/lint passed;
+independent final review passed all 23 host tests with no remaining important
+findings in scope. The settled live repeat completed six-tool detection in
+23.08 ms and explicit verification in 709.85 ms, preserving the same readiness
+states (`/tmp/aerotui-dependency-host-settled-live.log`). No UI change is included
+in this adapter slice; the prior real-terminal evidence and remaining #345/#365
+visual defects continue to apply.

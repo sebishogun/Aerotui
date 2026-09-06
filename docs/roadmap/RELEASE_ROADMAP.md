@@ -61,6 +61,12 @@ bounded asynchronous display checks, and generated launchers preserve literal
 arguments without copying unrelated environment values (#361/#366). Native GUI
 acceptance and the remaining compact layout defects still need completion.
 
+The shared dependency report now has its first real host adapters: PATH tools,
+container-client/runtime evidence and NeuralFoil detection/explicit verification.
+CFD/OpenVSP and remaining specialist integration, public-surface adoption and
+concrete install/activation plans are still open under #356. Presence, responding
+runtimes and functional success remain separate report states.
+
 ### What was checked on 2026-09-06
 
 - `git worktree list --porcelain` reports only the primary checkout on `main`.

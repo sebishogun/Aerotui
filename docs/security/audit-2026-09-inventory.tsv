@@ -234,6 +234,7 @@ src/__tests__/integrations/cfd/su2-discovery.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-history-parser.test.ts	3	pending
 src/__tests__/integrations/dependency-catalog.test.ts	5	pending
 src/__tests__/integrations/dependency-collector.test.ts	5	pending
+src/__tests__/integrations/dependency-host-probe.test.ts	5	pending
 src/__tests__/integrations/dependency-report.test.ts	5	pending
 src/__tests__/integrations/deps-async.test.ts	5	pending
 src/__tests__/integrations/deps-installer.test.ts	5	pending
@@ -493,6 +494,7 @@ src/integrations/deps/catalog.ts	5	pending
 src/integrations/deps/checker.ts	5	pending
 src/integrations/deps/collector.ts	5	pending
 src/integrations/deps/docker.ts	2	pending
+src/integrations/deps/host-probe.ts	5	pending
 src/integrations/deps/index.ts	5	pending
 src/integrations/deps/installer.ts	5	pending
 src/integrations/deps/package-manager.ts	5	pending

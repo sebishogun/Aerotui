@@ -185,3 +185,48 @@ R1 is complete only when the catalog/report are adopted consistently. R2 require
 actual verified install, activation and recovery routes. This plan does not
 replace the remaining numerical qualification, UI, security or release-channel
 gates in [the full release roadmap](../roadmap/RELEASE_ROADMAP.md).
+
+## Implemented host adapter slice (#356)
+
+`getHostDependencyReport()` now connects the collector to real host adapters.
+This internal service is not yet adopted by CLI doctor, MCP or TUI setup. It
+records the actual process OS/architecture without guessing unsupported targets.
+Collection defaults to `mode: "detect"`; explicit `mode: "verify"` requests
+functional work. The report preserves the selected mode with collection status.
+
+| Adapter | Detection | Explicit verification |
+|---|---|---|
+| Git | Runtime PATH evidence | Known SHA-1 or SHA-256 empty-object hash in a private temporary working directory, without repository writes |
+| Python | `python3`/`python` PATH evidence | Normal inherited-environment execution and Python 3 major-version check |
+| NeuralFoil | Managed interpreter presence; system fallback remains package-unchecked | Sample inference in the same managed-or-platform interpreter and inherited import environment as the subprocess bridge; finite coefficients and positive drag required |
+| Docker/Podman | Client presence | Bounded runtime information; response is activation evidence, with actual container execution still unverified |
+| AI CLIs | Paths from catalog/agent identities | Registry version arguments; version evidence does not establish model/authentication readiness |
+| CMake/GCC/SWIG/Make/Node/npm/Bun/Hunk | PATH evidence; GCC requires C and C++ commands | Bounded version response; feature/build operation remains unverified |
+
+Routine detection does not invoke the dependency executable or import its model.
+PATH lookup uses the shared bounded resolver. Explicit command checks have a 5-second limit (20
+seconds for cold NeuralFoil startup), a 32-KiB combined output limit and shared
+cancellation with process-tree termination. The host service's verification
+defaults allow 20 seconds per dependency and 60 seconds total; caller deadlines
+can shorten these. Detection retains the collector's 5/20-second defaults.
+Unfinished cleanup is surfaced by the collector. Arbitrary tool banners,
+connection details and stderr are not copied into observations.
+
+NeuralFoil setup inspection refreshes the shared interpreter-selection cache
+used by the bridge. A generation guard prevents an older inspection from
+overwriting a concurrent refresh or install invalidation. Verification rechecks
+that generation and the selected executable's file identity before publishing
+evidence. A selected managed
+interpreter that disappears during inspection is reported as broken instead of
+silently checking a different Python executable.
+
+The container response shape follows the official
+[Docker info documentation](https://docs.docker.com/reference/cli/docker/system/info/)
+and [Podman info documentation](https://docs.podman.io/en/latest/markdown/podman-info.1.html).
+These checks do not start a runtime, pull an image or run a container.
+
+CFD/OpenVSP/XFOIL/CalculiX/Gmsh/ParaView, fonts, libraries and provider adapters
+remain explicitly `not-checked` in this first slice. Their existing specialist
+integrations still work independently. Connecting their activated environments,
+then migrating the public surfaces and implementing reviewed install plans,
+remains the next work; R1 and R2 are not complete.

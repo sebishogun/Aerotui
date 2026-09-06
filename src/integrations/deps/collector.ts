@@ -6,6 +6,8 @@ import {
 
 export interface DependencyCollectionOptions {
 	readonly platform: DependencyPlatform;
+	/** Routine inventory never asks adapters to run functional checks. */
+	readonly mode?: DependencyProbeMode;
 	readonly dependencies?: readonly string[];
 	readonly features?: readonly string[];
 	readonly concurrency?: number;
@@ -14,11 +16,17 @@ export interface DependencyCollectionOptions {
 	readonly signal?: AbortSignal;
 }
 
+export type DependencyProbeMode = "detect" | "verify";
+export interface DependencyProbeContext {
+	readonly signal: AbortSignal;
+	readonly mode: DependencyProbeMode;
+}
 /** Adapters must pass this signal to every owned process/network operation. */
-export type DependencyProbe = (id: DependencyId, context: { readonly signal: AbortSignal }) => Promise<DependencyObservation>;
+export type DependencyProbe = (id: DependencyId, context: DependencyProbeContext) => Promise<DependencyObservation>;
 
 export interface CollectedDependencyReport extends UnifiedDependencyReport {
 	readonly collection: Readonly<{
+		mode: DependencyProbeMode;
 		/** Scan completion is independent of selected feature readiness. */
 		status: "completed" | "cancelled" | "timed-out" | "incomplete";
 		/** Adapters that did not settle within the bounded cancellation grace. */
@@ -65,6 +73,8 @@ export async function collectDependencyReport(
 	options: DependencyCollectionOptions,
 	probe: DependencyProbe,
 ): Promise<CollectedDependencyReport> {
+	const mode = options.mode ?? "detect";
+	if (mode !== "detect" && mode !== "verify") throw new TypeError("Unknown dependency probe mode");
 	const concurrency = positiveBound(options.concurrency ?? 4, "concurrency", 8);
 	const probeTimeoutMs = positiveBound(options.probeTimeoutMs ?? 5000, "probeTimeoutMs", 120_000);
 	const timeoutMs = positiveBound(options.timeoutMs ?? 20_000, "timeoutMs", 120_000);
@@ -117,7 +127,7 @@ export async function collectDependencyReport(
 			const pending = Promise.resolve().then(() => {
 				if (child.signal.aborted) return inconclusive(id, reason(), false);
 				attempted = true;
-				return probe(id, { signal: child.signal });
+				return probe(id, { signal: child.signal, mode });
 			}).then((observed) => {
 				if (observed.id !== id) throw new TypeError("Probe returned a different dependency identity");
 				return createDependencyObservation(observed);
@@ -150,6 +160,7 @@ export async function collectDependencyReport(
 		return Object.freeze({
 			...createDependencyReport({ platform: options.platform, features: initial.selectedFeatures, observations }),
 			collection: Object.freeze({
+				mode,
 				status: stopped ?? "completed",
 				unsettledDependencies: Object.freeze(queue.filter((id) => unsettledDependencies.has(id))),
 			}),

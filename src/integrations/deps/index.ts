@@ -13,6 +13,7 @@ export * from "./docker";
 export * from "./catalog";
 export * from "./report";
 export * from "./collector";
+export * from "./host-probe";
 
 // Import for default exports
 import checker from "./checker";

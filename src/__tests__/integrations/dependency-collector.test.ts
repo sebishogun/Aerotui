@@ -8,6 +8,16 @@ const platform = { os: "linux", architecture: "x64" };
 const passed = (id: DependencyId): DependencyObservation => ({ id, state: "operational", checkedAt: new Date().toISOString(), checks: [{ name: "controlled probe", level: "operation", outcome: "passed", detail: "fixture passed" }] });
 
 describe("bounded asynchronous dependency collection", () => {
+	test("routine collection requests detection and verification must be explicit", async () => {
+		const modes: unknown[] = [];
+		const probe = async (id: DependencyId, context: { mode?: string }): Promise<DependencyObservation> => {
+			modes.push(context.mode);
+			return passed(id);
+		};
+		await collectDependencyReport({ platform, dependencies: ["git"] }, probe);
+		await collectDependencyReport({ platform, dependencies: ["git"], mode: "verify" }, probe);
+		expect(modes).toEqual(["detect", "verify"]);
+	});
 	test("bounds concurrent probes while keeping the event loop responsive", async () => {
 		let active = 0;
 		let maximum = 0;
@@ -109,6 +119,9 @@ describe("bounded asynchronous dependency collection", () => {
 		await expect(collectDependencyReport({ platform, features: ["unknown"] }, probe)).rejects.toThrow(/unknown feature/i);
 		await expect(collectDependencyReport({ platform, concurrency: 0 }, probe)).rejects.toThrow(/concurrency/i);
 		await expect(collectDependencyReport({ platform, probeTimeoutMs: Number.NaN }, probe)).rejects.toThrow(/probeTimeoutMs/);
+		const invalidMode = { platform, dependencies: ["git"] };
+		Reflect.set(invalidMode, "mode", "install");
+		await expect(collectDependencyReport(invalidMode, probe)).rejects.toThrow(/probe mode/);
 		expect(calls).toBe(0);
 	});
 	test("a hung probe becomes inconclusive and receives cancellation at its deadline", async () => {
