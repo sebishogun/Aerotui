@@ -9,9 +9,15 @@ import { state } from "../../tui/stores/appStore";
 import path from "node:path";
 import fs from "node:fs";
 import os from "node:os";
+import { fileURLToPath } from "node:url";
 import { getDataDir, getDefaultVaultDir } from "../../core/paths";
 import { atomicWrite } from "../../core/atomic-write";
 import { readStreamTextSafe } from "../../core/streams";
+
+// Set by both executable builds, never inferred from the executable's name or
+// the caller's environment. Source development runs under the current Bun.
+declare const __AEROTUI_COMPILED__: boolean;
+const compiled = typeof __AEROTUI_COMPILED__ !== "undefined" && __AEROTUI_COMPILED__;
 
 // =============================================================================
 // Context Building
@@ -77,10 +83,7 @@ export function buildContextFromState(): AeroContext {
 	}
 
 	// Add MCP server info
-	context.mcpServer = {
-		command: "bun",
-		args: ["run", "src/mcp/server.ts"],
-	};
+	context.mcpServer = getMCPLaunchCommand();
 
 	// Add session history - polars generated this session
 	if (state.sessionPolars && state.sessionPolars.length > 0) {
@@ -290,17 +293,23 @@ export function cleanupContextFile(): void {
 // =============================================================================
 
 /**
- * Get absolute path to MCP server
+ * Resolve one launch command for config files, agent context and validation.
+ * Arguments stay separate so installation paths may contain spaces or Unicode.
  */
-function getMCPServerPath(): string {
-	return path.resolve(__dirname, "../../mcp/server.ts");
+function getMCPLaunchCommand(): { command: string; args: string[] } {
+	return {
+		command: process.execPath,
+		args: compiled
+			? ["--mcp"]
+			: ["run", fileURLToPath(new URL("../../cli/mcp-server.ts", import.meta.url))],
+	};
 }
 
 /**
  * Get the MCP config object
  */
 function getMCPConfigObject(): Record<string, unknown> {
-	const serverPath = getMCPServerPath();
+	const launch = getMCPLaunchCommand();
 	const vaultDir = getDefaultVaultDir();
 	const localLib = path.join(os.homedir(), ".local", "lib");
 
@@ -312,8 +321,7 @@ function getMCPConfigObject(): Record<string, unknown> {
 	return {
 		mcpServers: {
 			aerotui: {
-				command: "bun",
-				args: ["run", serverPath],
+				...launch,
 				env: {
 					AEROTUI_VAULT: vaultDir,
 					LD_LIBRARY_PATH: ldLibraryPath,
@@ -451,7 +459,7 @@ export async function setupSystemWideMCP(
  * (https://opencode.ai/config.json): a local MCP server with a command array.
  */
 function getOpenCodeMcpEntry(): Record<string, unknown> {
-	const serverPath = getMCPServerPath();
+	const launch = getMCPLaunchCommand();
 	const vaultDir = getDefaultVaultDir();
 	const localLib = path.join(os.homedir(), ".local", "lib");
 	const ldLibraryPath = process.env.LD_LIBRARY_PATH
@@ -459,7 +467,7 @@ function getOpenCodeMcpEntry(): Record<string, unknown> {
 		: localLib;
 	return {
 		type: "local",
-		command: ["bun", "run", serverPath],
+		command: [launch.command, ...launch.args],
 		enabled: true,
 		environment: {
 			AEROTUI_VAULT: vaultDir,
@@ -492,7 +500,7 @@ export async function setupClaudeCodeMCP(configPath?: string): Promise<void> {
 }
 
 export interface MCPValidateOptions {
-	/** Server entry to probe (defaults to the real MCP server path). */
+	/** Source-only test seam. By default probe the same launch as generated config. */
 	serverPath?: string;
 	/** How long the server must stay alive to count as healthy (default 500ms). */
 	healthWindowMs?: number;
@@ -514,13 +522,18 @@ export async function validateMCPSetup(
 ): Promise<{ ok: boolean; error?: string }> {
 	const { healthWindowMs = 500, killGraceMs = 1000 } = opts;
 	try {
-		const serverPath = opts.serverPath ?? getMCPServerPath();
+		const launch = getMCPLaunchCommand();
+		if (opts.serverPath !== undefined) {
+			if (compiled) return { ok: false, error: "A source MCP probe override requires running AeroTUI from source" };
+			launch.args = ["run", opts.serverPath];
+		}
+		const serverPath = compiled ? launch.command : launch.args[1];
 		if (!fs.existsSync(serverPath)) {
 			return { ok: false, error: `MCP server not found: ${serverPath}` };
 		}
 
 		// Try to spawn the server briefly
-		const proc = Bun.spawn(["bun", "run", serverPath], {
+		const proc = Bun.spawn([launch.command, ...launch.args], {
 			stdout: "pipe",
 			stderr: "pipe",
 			stdin: "pipe",

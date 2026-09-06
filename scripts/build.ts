@@ -23,6 +23,7 @@ const result = await Bun.build({
 	entrypoints: [resolve(root, "src/cli/index.ts")],
 	target: "bun",
 	plugins: [solidPlugin],
+	define: { __AEROTUI_COMPILED__: "true" },
 	minify: true,
 	compile: {
 		...(values.target ? { target: values.target as typeof targets[number] } : {}),

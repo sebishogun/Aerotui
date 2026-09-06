@@ -1799,3 +1799,49 @@ artifacts. No new repository paths were added to the security inventory.
 CFD qualification, unified installer adoption, generated native MCP launch
 paths, platform acceptance and student trials remain release work. Nothing has
 been pushed, merged or published.
+
+### 2026-09-06 — MCP setup for standalone installations (#383)
+
+Generated standard/private MCP configuration, OpenCode configuration, serialized
+agent context and the setup probe all assumed Bun and a source checkout. The
+compiled regression first reproduced `bun run src/mcp/server.ts` in generated
+context, while the source check showed dependence on Bun being on PATH.
+
+All four consumers now use one launch resolver. Executable builds register the
+absolute running executable with `--mcp`. Source development uses its actual Bun
+executable and an absolute `src/cli/mcp-server.ts` entry, which explicitly starts
+the server. Both build routes set the compiled mode at build time; caller
+environment and executable naming do not select it. Config preservation,
+backups, canonical vault settings and explicit-only setup remain intact. The
+guide explains rerunning setup after moving an installed executable.
+
+The final affected suite passes **19 tests across five files**, including
+compiled/source configuration and real MCP exchanges, existing probe lifecycle,
+build wiring, eager catalog and lazy routing. Typecheck and lint pass. The new
+regression compiles the real configuration and MCP modules, deletes its fixture
+entry source, generates all config forms and performs initialization, tools/list
+and coordinate export using the generated command. Both that command and the
+source-context command work with an empty PATH from `student setup é` outside
+the checkout. Independent scoped review found no remaining important issues.
+
+Separately, both ordinary build commands produced release executables in
+`student install é`. With an empty PATH and isolated AeroTUI data locations,
+`aerotui --mcp` and `aerotui-mcp --mcp` each initialized, listed all 59 tools and
+exported NACA 0012 coordinates. Initialization took approximately 217 ms and
+119 ms respectively; these are MCP measurements, not TUI startup results. Stdout
+carried the protocol, stderr only server startup messages, and both children
+were reaped. Main binary SHA-256:
+`5bb55de530591cc15e1f58db4ec21cb65c4b80d0270fc090b89892c347dca116`.
+Standalone MCP SHA-256:
+`7aef0e770f604e7eaf971024955129ce400935814b57f9225d827a0da3a33da1`.
+
+Local evidence is retained in the primary checkout's
+`.worktrees/release-evidence/native-mcp-20260906/`. An initial evidence-driver
+hash call incorrectly passed an ArrayBuffer to Node's hash API; it cleaned up
+its server, was corrected to use Uint8Array, and the recorded final probe
+passed. This was a driver error, not an application failure.
+
+No UI changed or visual test ran; the user's open desktop app was untouched.
+No new inventory paths were added. The other native platforms, CFD numerical
+qualification, unified installer adoption, security audit and complete student
+workflows remain release gates. Nothing has been pushed, merged or published.

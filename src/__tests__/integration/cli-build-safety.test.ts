@@ -23,6 +23,7 @@ describe("compiled CLI build contract", () => {
 		expect(compiler).toContain('from "@opentui/solid/bun-plugin"');
 		expect(compiler).toContain("plugins: [solidPlugin]");
 		expect(compiler).toContain("autoloadBunfig: false");
+		expect(compiler).toContain('define: { __AEROTUI_COMPILED__: "true" }');
 		expect(build).toMatch(/--outfile(?:=|\s+)aerotui(?:\s|$)/);
 		expect(build).not.toContain("aerotui-bin");
 		expect(build).not.toContain("cd /tmp");
@@ -30,6 +31,7 @@ describe("compiled CLI build contract", () => {
 
 	test("disables caller bunfig loading on every compiled executable", () => {
 		expect(manifest.scripts["build:mcp"]).toContain("--no-compile-autoload-bunfig");
+		expect(manifest.scripts["build:mcp"]).toContain("--define __AEROTUI_COMPILED__=true");
 
 		for (const [name, workflow] of [
 			["CI", ciWorkflow],

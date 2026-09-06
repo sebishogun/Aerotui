@@ -101,8 +101,10 @@ optional socket startup lifecycle is corrected locally (#381): 39 affected
 tests pass, and a compiled real NeuralFoil probe retains its ready connection
 beyond 20 seconds and exits in 0.77 seconds without the deliberate wait.
 These measurements concern the optional bridge, not whole-app startup.
-Native platform acceptance, generated
-MCP launch paths and complete student workflows remain open. Concurrent helper
+Generated MCP launch paths now use the installed executable (#383); source and
+compiled launch tests pass without Bun on PATH, and both normal Linux x64
+binaries complete real MCP initialization and coordinate export. Native platform
+acceptance and complete student workflows remain open. Concurrent helper
 publication now handles valid replacements and rejects symlinks even without
 OS no-follow support; 60 repeated first-use checks pass. The PTY smoke's partial
 status-bar false failure is fixed (#382). Consistent startup latency with the
@@ -489,6 +491,9 @@ data-loss or correctness defect remains.
   templates, meshes, database/learning resources, fonts/images as applicable and
   every other runtime file currently located via the source tree.
 - [x] Add deterministic asset generation and drift checks (`assets:generate`, `assets:check`).
+- [x] Route generated MCP configuration, agent context and validation through the
+  running executable in compiled builds (#383). Source and compiled launch
+  acceptance passes on Linux x64; the remaining native targets are still gated.
 - [ ] Validate materialization on every native target: private
   cache paths, hashes, permissions, symlink rejection, concurrent materialization
   and cleanup without changing caller CWD. Linux tests pass, including a symlinked

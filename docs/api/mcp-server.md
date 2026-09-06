@@ -221,6 +221,13 @@ Open command mode in AeroTUI and run:
 
 This merges the `aerotui` configuration into standard client configuration files (`~/.aerotui/.mcp.json`, `~/.config/opencode/opencode.json`, `~/.claude/mcp.json`, `~/.config/mcp/servers.json`, `~/.mcp.json`) while preserving existing configurations and creating `.aerotui.bak` backup files.
 
+Installed builds register the absolute path of the running AeroTUI executable
+with `--mcp`; students do not need Bun or a source checkout. Source development
+registers the current Bun executable and an absolute MCP entry path. The same
+launch command is used in agent context and setup validation. Paths containing
+spaces or non-ASCII characters are passed as separate arguments. If you move the
+executable after setup, run `:mcp-setup` again from its new location.
+
 ### Manual OpenCode Configuration
 
 In `~/.config/opencode/opencode.json`:
