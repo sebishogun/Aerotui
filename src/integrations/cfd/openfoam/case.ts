@@ -20,7 +20,8 @@ import opencfdControlDict from "../assets/templates/openfoam/opencfd/low-speed-s
 import opencfdFvSchemes from "../assets/templates/openfoam/opencfd/low-speed-steady-v1/system/fvSchemes.tmpl" with { type: "text" };
 import opencfdFvSolution from "../assets/templates/openfoam/opencfd/low-speed-steady-v1/system/fvSolution.tmpl" with { type: "text" };
 import { CfdError } from "../errors";
-import type { CfdRequest } from "../types";
+import { cfdWindReferenceConvention } from "../reference";
+import type { CfdReferenceConvention, CfdRequest } from "../types";
 import {
 	OPENFOAM_LOW_SPEED_STEADY_PRESET,
 	type OpenFOAMLowSpeedFamilyPreset,
@@ -33,7 +34,8 @@ interface OpenFOAMTemplateFile {
 }
 
 export interface OpenFOAMLowSpeedCaseDefinition {
-	readonly presetId: "low-speed-steady-v1";
+	readonly presetId: "low-speed-steady-v2";
+	readonly referenceConvention: CfdReferenceConvention;
 	readonly family: SupportedOpenFOAMDistribution;
 	readonly familyPreset: OpenFOAMLowSpeedFamilyPreset;
 	readonly physicalModel: "constant-density-incompressible-rans";
@@ -177,16 +179,13 @@ export function createOpenFOAMLowSpeedCaseDefinition(
 	if (!familyPreset) unsupported(`OpenFOAM distribution ${family} is unsupported`);
 
 	const speed = request.mach * preset.referenceSpeedOfSound;
-	const alphaRadians = (request.alpha * Math.PI) / 180;
-	const velocity = Object.freeze([
-		speed * Math.cos(alphaRadians),
-		0,
-		speed * Math.sin(alphaRadians),
-	]) as readonly [number, number, number];
+	const referenceConvention = cfdWindReferenceConvention(request.alpha);
+	const velocity = Object.freeze(referenceConvention.dragDirection.map((value) => speed * value)) as readonly [number, number, number];
 	const kinematicViscosity = (speed * request.reference.chord) / request.reynolds;
 	requirePositive(kinematicViscosity, "derived kinematic viscosity");
 	return Object.freeze({
 		presetId: preset.id,
+		referenceConvention,
 		family,
 		familyPreset,
 		physicalModel: preset.physicalModel,
@@ -224,9 +223,9 @@ export function renderOpenFOAMLowSpeedCase(
 		RESIDUAL_P: formatNumber(preset.convergence.residualLimits.p),
 		RESIDUAL_U: formatNumber(preset.convergence.residualLimits.U),
 		RESIDUAL_NU_TILDA: formatNumber(preset.convergence.residualLimits.nuTilda),
-		DRAG_DIRECTION: formatVector(preset.referenceConvention.dragDirection),
-		LIFT_DIRECTION: formatVector(preset.referenceConvention.liftDirection),
-		PITCH_AXIS: formatVector(preset.referenceConvention.pitchAxis),
+		DRAG_DIRECTION: formatVector(definition.referenceConvention.dragDirection),
+		LIFT_DIRECTION: formatVector(definition.referenceConvention.liftDirection),
+		PITCH_AXIS: formatVector(definition.referenceConvention.pitchAxis),
 		MOMENT_CENTER: formatVector(definition.reference.momentCenter),
 		FREESTREAM_SPEED: formatNumber(definition.flow.speed),
 		REFERENCE_CHORD: formatNumber(definition.reference.chord),

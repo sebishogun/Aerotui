@@ -52,7 +52,7 @@ describe("typed SU2 configuration", () => {
 	test("uses fixed physics/numerics, shared markers, and request reference quantities", () => {
 		const config = createSu2LowSpeedConfig(request());
 		expect(SU2_LOW_SPEED_STEADY_PRESET).toMatchObject({
-			id: "low-speed-steady-v1",
+			id: "low-speed-steady-v2",
 			solver: "INC_RANS",
 			turbulenceModel: "SA",
 			secondOrderFlow: true,

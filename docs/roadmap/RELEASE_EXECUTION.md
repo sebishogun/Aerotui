@@ -207,3 +207,47 @@ divergence. Correct diagnostic classification and valid mesh-quality evidence
 are still required; the adapter and qualification thresholds have not been
 relaxed. Evidence: `/tmp/aerotui-su2-acos-count.log` and retained case
 `/tmp/aerotui-su2-quality-EsERhm/runs/su2-live-Kp0rxU`.
+
+## 2026-09-06 — Correct owned CFD reference dimensions and axes (#339)
+
+The owned low-speed v2 contracts now scale geometry and every dimensional mesh
+length by physical chord, use physical span times chord as the default reference
+area, and configure/record the wind axes for the requested angle. Explicit SI
+reference overrides remain literal; conflicting chord aliases and non-finite or
+non-positive derived lengths/areas are rejected. SU2's emitted angle and velocity
+use the same bounded periodic input, and its already projected coefficients are
+not rotated again. Generated span is measured and checked against the request;
+results preserve span, physical chord and nominal first-cell height. The legacy
+tutorial retains its own unit-area convention. Old result contracts are retained.
+The detailed dimensions and signs are recorded in the hybrid CFD design.
+
+The new analytic regressions first reproduced wrong default areas, chord handling
+and nonzero-angle force projection, then passed after correction. Additional
+regressions caught an incorrect mesh span and SU2 angle/velocity disagreement.
+**263 CFD tests pass**, including unchanged canonical unit-chord script hashes;
+typecheck, lint, support-manifest consistency and the documentation tests pass.
+Independent final review passed **78 affected tests** and found no remaining
+important issue in the scoped implementation. Numerical qualification is separate.
+
+Two actual Foundation 13 runs used the pinned NASA sharp NACA 0012 geometry,
+coarse mesh, Re 6M, Mach 0.15, alpha 10 degrees and 2,000 iterations:
+
+| Physical chord | Measured span | Reference area | Nominal first-cell height | Cells | CL | CD | CM |
+|---|---|---|---|---|---|---|---|
+| 1 m | 0.1 m | 0.1 m² | 0.0005 m | 7,226 | 1.0035907457 | 0.024793741383 | 0.005657348279 |
+| 0.5 m | 0.05 m | 0.025 m² | 0.00025 m | 7,226 | 1.0035907457 | 0.024793741383 | 0.005657348279 |
+
+Both completed normally with distinct mesh hashes and finite surface/volume
+artifacts. They remain **diagnostic-only and unconverged**: nuTilda residual
+`0.001299794243` exceeds `1e-5`, and y-plus evidence is absent. No tolerance was
+relaxed. Retained cases and command logs are under
+`/tmp/aerotui-owned-reference-v2-c1.w5MrcW` and
+`/tmp/aerotui-owned-reference-v2-c05.G59xMs`; reproduction helper:
+`/tmp/aerotui-owned-reference-v2.ts`. These precede numerical qualification.
+
+A further opt-in live regression using the app's own finite-thickness generated
+NACA 0012 revealed a separate pre-solver mesh failure: maximum non-orthogonality
+74.63929426 degrees exceeds the unchanged 70-degree gate. It is tracked in
+[#348](https://github.com/sebishogun/Aerotui/issues/348). The failing cell is behind
+the trailing edge at the boundary-layer fan exit. Keep this regression and fix
+the mesh; canonical reference success does not establish student-workflow success.

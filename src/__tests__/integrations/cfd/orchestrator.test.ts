@@ -214,6 +214,7 @@ describe("CFD orchestration", () => {
 		});
 		expect(diagnostic.backend).toBe("openfoam");
 		expect(diagnostic.support).toBe("diagnostic-only");
+		expect(diagnostic.provenance.reference.area).toBe(1);
 		expect(phases).toEqual([
 			"validating",
 			"preparing-geometry",

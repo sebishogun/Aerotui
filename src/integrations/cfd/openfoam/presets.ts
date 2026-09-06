@@ -1,5 +1,6 @@
 import type { SteadyConvergencePolicy } from "../convergence";
-import type { Su2ReferenceConvention } from "../su2/presets";
+import type { CfdReferenceConvention } from "../types";
+import { cfdWindReferenceConvention } from "../reference";
 
 export type SupportedOpenFOAMDistribution = "foundation" | "opencfd";
 
@@ -11,9 +12,9 @@ export interface OpenFOAMLowSpeedFamilyPreset {
 }
 
 export interface OpenFOAMLowSpeedSteadyPreset {
-	readonly id: "low-speed-steady-v1";
+	readonly id: "low-speed-steady-v2";
 	readonly cfdPreset: "low-speed-steady";
-	readonly physicalContract: "openfoam-inc-rans-sa-low-speed-steady-v1";
+	readonly physicalContract: "openfoam-inc-rans-sa-low-speed-steady-v2";
 	readonly physicalModel: "constant-density-incompressible-rans";
 	readonly numericalModel: "steady-simple-second-order";
 	readonly turbulenceModel: "SpalartAllmaras";
@@ -25,16 +26,16 @@ export interface OpenFOAMLowSpeedSteadyPreset {
 	readonly maximumMach: number;
 	readonly maximumIterations: number;
 	readonly convergence: SteadyConvergencePolicy;
-	readonly referenceConvention: Su2ReferenceConvention;
+	readonly referenceConvention: CfdReferenceConvention;
 	readonly families: Readonly<
 		Record<SupportedOpenFOAMDistribution, OpenFOAMLowSpeedFamilyPreset>
 	>;
 }
 
 export const OPENFOAM_LOW_SPEED_STEADY_PRESET: OpenFOAMLowSpeedSteadyPreset = Object.freeze({
-	id: "low-speed-steady-v1",
+	id: "low-speed-steady-v2",
 	cfdPreset: "low-speed-steady",
-	physicalContract: "openfoam-inc-rans-sa-low-speed-steady-v1",
+	physicalContract: "openfoam-inc-rans-sa-low-speed-steady-v2",
 	physicalModel: "constant-density-incompressible-rans",
 	numericalModel: "steady-simple-second-order",
 	turbulenceModel: "SpalartAllmaras",
@@ -51,13 +52,7 @@ export const OPENFOAM_LOW_SPEED_STEADY_PRESET: OpenFOAMLowSpeedSteadyPreset = Ob
 		residualLimits: Object.freeze({ p: 1e-5, U: 1e-5, nuTilda: 1e-5 }),
 		maximumWindowSpan: Object.freeze({ CL: 1e-3, CD: 1e-4, CM: 1e-3 }),
 	}),
-	referenceConvention: Object.freeze({
-		coordinates: "x-streamwise-y-spanwise-z-up",
-		dragDirection: Object.freeze([1, 0, 0] as const),
-		liftDirection: Object.freeze([0, 0, 1] as const),
-		pitchAxis: Object.freeze([0, 1, 0] as const),
-		coefficientSigns: Object.freeze({ CL: 1, CD: 1, CM: 1 } as const),
-	}),
+	referenceConvention: cfdWindReferenceConvention(0),
 	families: Object.freeze({
 		foundation: Object.freeze({
 			solverFamily: "incompressibleFluid",

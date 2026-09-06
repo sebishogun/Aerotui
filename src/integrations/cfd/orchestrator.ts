@@ -279,7 +279,13 @@ export async function runOpenFoamTutorialCfd(
 	options: RunCfdOptions = {},
 ): Promise<CfdResult> {
 	registerBuiltInCfdBackends();
-	const request = createCfdRequest({ ...input, backend: "openfoam" });
+	// The legacy tutorial has its own fixed unit-area contract. Owned meshes use
+	// their physical span times chord; do not apply that new default here.
+	const request = createCfdRequest({
+		...input,
+		backend: "openfoam",
+		reference: { ...input.reference, area: input.reference?.area ?? 1 },
+	});
 	requireActive(request.signal, "openfoam");
 	const backend = getOpenFOAMTutorialBackend();
 	const capability = await probeBackend(backend, request.signal);

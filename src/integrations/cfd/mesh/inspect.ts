@@ -557,6 +557,7 @@ export function inspectGmshMesh(
 		markerCounts: Object.freeze(markerCounts),
 		minimumVolume,
 		spanwiseCells: 1,
+		span: Math.abs(secondSpanwiseY - firstSpanwiseY!),
 		...(minimumQuality === undefined ? {} : { minimumQuality }),
 		...(maximumSkewness === undefined ? {} : { maximumSkewness }),
 		...(maximumNonOrthogonality === undefined ? {} : { maximumNonOrthogonality }),

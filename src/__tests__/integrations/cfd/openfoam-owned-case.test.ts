@@ -1,3 +1,4 @@
+import { cfdWindReferenceConvention } from "../../../integrations/cfd/reference";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
 	existsSync,
@@ -62,12 +63,25 @@ function commandResult(stdout = ""): RunCommandTreeResult {
 	};
 }
 
+function scaledFixture(mesh: Uint8Array, script: string): string {
+	const span = Number(script.match(/^span = ([^;]+);/m)?.[1]);
+	if (!Number.isFinite(span) || span <= 0) throw new Error("fixture requires a physical span");
+	const scale = span / 0.1;
+	return new TextDecoder().decode(mesh).replace(/(\$Nodes\n\d+\n)([\s\S]*?)(\$EndNodes)/, (_, head, nodes: string, tail) => {
+		const scaled = nodes.trimEnd().split("\n").map((row) => {
+			const [id, ...coordinates] = row.trim().split(/\s+/).map(Number);
+			return [id, ...coordinates.map((value) => value * scale)].join(" ");
+		});
+		return head + scaled.join("\n") + "\n" + tail;
+	});
+}
+
 function fakeOpenFOAMTools(calls: RunCommandTreeArgvOptions[]): CfdArgvRunner {
 	return async (command) => {
 		calls.push(command);
 		if (command.args.includes("--version")) return commandResult("4.15.2\n");
 		if (command.args.includes("-3")) {
-			writeFileSync(command.args[command.args.indexOf("-o") + 1], validMesh);
+			writeFileSync(command.args[command.args.indexOf("-o") + 1], scaledFixture(validMesh, readFileSync(command.args[1], "utf8")));
 			return commandResult();
 		}
 		if (command.args.some((argument) => argument.endsWith("gmshToFoam"))) {
@@ -238,7 +252,7 @@ describe("owned OpenFOAM low-speed case", () => {
 		const preset = module?.OPENFOAM_LOW_SPEED_STEADY_PRESET;
 
 		expect(preset).toMatchObject({
-			id: "low-speed-steady-v1",
+			id: "low-speed-steady-v2",
 			cfdPreset: "low-speed-steady",
 			physicalModel: "constant-density-incompressible-rans",
 			turbulenceModel: "SpalartAllmaras",
@@ -379,6 +393,7 @@ describe("owned OpenFOAM low-speed case", () => {
 
 		const explicitTutorial = createOpenFOAMBackend({ mode: "tutorial-diagnostic" });
 		const tutorialRequest = createCfdRequest({
+			reference: { area: 1 },
 			geometry: {
 				name: "NACA 0012",
 				x: [1, 0.75, 0.5, 0.25, 0, 0.25, 0.5, 0.75, 1],
@@ -424,6 +439,7 @@ describe("owned OpenFOAM low-speed case", () => {
 			],
 		]);
 		expect(calls).toHaveLength(4);
+		expect(readFileSync(join(prepared.caseDir, "airfoil.geo"), "utf8")).toContain("Point(1) = { 1.5, 0, 0, surfaceSize };");
 		for (const call of calls.slice(2)) {
 			expect(call.args[0]).toBe("bash");
 			expect(call.args[1]).toBe("-c");
@@ -478,7 +494,7 @@ describe("owned OpenFOAM low-speed case", () => {
 			aerotuiVersion: "test-version",
 			aerotuiCommit: "test-commit",
 		});
-		const cfdRequest = request();
+		const cfdRequest = request(10);
 		const prepared = await backend.prepare(cfdRequest, capability());
 		const result = await backend.execute(prepared);
 
@@ -510,7 +526,7 @@ describe("owned OpenFOAM low-speed case", () => {
 			backend: "openfoam",
 			status: "completed",
 			support: "qualified",
-			mesh: { cellCount: 1, dimensionality: "3d", generator: "Gmsh 4.15.2" },
+			mesh: { cellCount: 1, dimensionality: "3d", generator: "Gmsh 4.15.2", physicalChord: 1.5, span: 0.1 * 1.5, firstCellHeight: 0.00025 * 1.5 },
 			yPlus: { minimum: 0.2, maximum: 1.5, average: 0.8 },
 		});
 		expect(result.convergence.state).toBe("converged");
@@ -527,8 +543,8 @@ describe("owned OpenFOAM low-speed case", () => {
 			backendVersion: "13",
 			executable: "/opt/OpenFOAM 13/bin/foamRun",
 			preset: "low-speed-steady",
-			physicalContract: "openfoam-inc-rans-sa-low-speed-steady-v1",
-			conditions: { alpha: 0, reynolds: 6_000_000, mach: 0.15, actualMach: 0.15 },
+			physicalContract: "openfoam-inc-rans-sa-low-speed-steady-v2",
+			conditions: { alpha: 10, reynolds: 6_000_000, mach: 0.15, actualMach: 0.15 },
 			reference: cfdRequest.reference,
 			model: {
 				physicalModel: "constant-density-incompressible-rans",
@@ -537,7 +553,7 @@ describe("owned OpenFOAM low-speed case", () => {
 				wallTreatment: "wall-resolved-first-cell",
 				solverFamily: "incompressibleFluid",
 				spatialOrder: 2,
-				referenceConvention: SU2_LOW_SPEED_STEADY_PRESET.referenceConvention,
+				referenceConvention: cfdWindReferenceConvention(10),
 				convergence: OPENFOAM_LOW_SPEED_STEADY_PRESET.convergence,
 			},
 			exitCode: 0,

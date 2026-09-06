@@ -1,4 +1,5 @@
 import type { CfdGeometrySnapshot, CfdMeshMetadata, CfdMeshPresetId } from "../types";
+import { CfdError } from "../errors";
 import type {
 	RunCommandTreeArgvOptions,
 	RunCommandTreeResult,
@@ -99,6 +100,28 @@ export const OPENFOAM_MESH_QUALITY_LIMITS: CfdMeshQualityLimits = Object.freeze(
 	maximumNonOrthogonality: 70,
 });
 
+/** Preset lengths are chord ratios; return physical lengths in metres. */
+export function getCfdMeshParameters(preset: CfdMeshPresetId, chord = 1): CfdMeshParameters {
+	const base = CFD_MESH_PARAMETERS[preset];
+	if (!base) throw new CfdError("unsupported-request", `Unknown CFD mesh preset: ${preset}`, { retryable: false });
+	if (!Number.isFinite(chord) || chord <= 0) {
+		throw new CfdError("unsupported-request", "chord must be finite and > 0", { retryable: false });
+	}
+	if (chord === 1) return base;
+	const scaled = { ...base };
+	for (const key of [
+		"surfaceSize", "farfieldSize", "firstCellHeight", "boundaryLayerThickness",
+		"upstreamExtent", "downstreamExtent", "verticalExtent", "span",
+	] as const) {
+		const length = base[key] * chord;
+		if (!Number.isFinite(length) || length <= 0) {
+			throw new CfdError("unsupported-request", `derived mesh ${key} must be finite and > 0`, { retryable: false });
+		}
+		scaled[key] = length;
+	}
+	return Object.freeze(scaled);
+}
+
 export type CfdArgvRunner = (
 	options: RunCommandTreeArgvOptions,
 ) => Promise<RunCommandTreeResult>;
@@ -110,6 +133,8 @@ export interface GmshRenderResult {
 }
 
 export interface GmshMeshInspection extends CfdMeshMetadata {
+	/** Measured distance between the two spanwise node planes, in metres. */
+	readonly span: number;
 	readonly topology: CfdMeshTopology;
 	readonly markerCounts: Readonly<Record<CfdMeshPhysicalMarker, number>>;
 	readonly minimumVolume: number;
@@ -118,6 +143,8 @@ export interface GmshMeshInspection extends CfdMeshMetadata {
 
 export interface GeneratedGmshMeshMetadata extends GmshMeshInspection {
 	readonly generatorVersion: string;
+	readonly physicalChord: number;
+	readonly span: number;
 	readonly firstCellHeight: number;
 	readonly parameters: CfdMeshParameters;
 	readonly scriptDigest: string;
@@ -127,6 +154,8 @@ export interface GenerateGmshAirfoilMeshOptions {
 	readonly caseDir: string;
 	readonly geometry: CfdGeometrySnapshot;
 	readonly preset: CfdMeshPresetId;
+	/** Physical chord in metres; canonical geometry remains normalized. */
+	readonly chord?: number;
 	readonly executable?: string;
 	readonly signal?: AbortSignal;
 	readonly timeoutMs?: number;

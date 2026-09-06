@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import template from "../assets/templates/gmsh/airfoil-2d.geo.tmpl" with { type: "text" };
 import type { CfdGeometrySnapshot, CfdMeshPresetId } from "../types";
-import { CFD_MESH_PARAMETERS, type GmshRenderResult } from "./types";
+import { getCfdMeshParameters, type GmshRenderResult } from "./types";
 
 const AIRFOIL_LOOP_ID = 1;
 const OUTER_LOOP_ID = 2;
@@ -30,9 +30,15 @@ function fillTemplate(values: Readonly<Record<string, string>>): string {
 export function renderGmshAirfoilGeo(
 	geometry: CfdGeometrySnapshot,
 	preset: CfdMeshPresetId,
+	chord = 1,
 ): GmshRenderResult {
-	const parameters = CFD_MESH_PARAMETERS[preset];
-	if (!parameters) throw new TypeError(`Unknown CFD mesh preset: ${preset}`);
+	const parameters = getCfdMeshParameters(preset, chord);
+	// Preserve canonical unit-chord fixture bytes. Scientific notation for scaled
+	// lengths avoids quantizing small positive dimensions to zero at 12 decimals.
+	const formatLength = chord === 1 ? formatNumber : (value: number): string => {
+		if (!Number.isFinite(value)) throw new TypeError("Gmsh template values must be finite");
+		return String(Object.is(value, -0) ? 0 : value);
+	};
 	const pointCount = geometry.x.length - 1;
 	if (pointCount < 3 || geometry.y.length !== geometry.x.length) {
 		throw new TypeError("Canonical CFD geometry must contain an explicitly closed profile");
@@ -49,7 +55,7 @@ export function renderGmshAirfoilGeo(
 	const fanPoints: number[] = [];
 	for (let i = 0; i < pointCount; i++) {
 		const id = i + 1;
-		points[i] = `Point(${id}) = { ${formatNumber(geometry.x[i])}, 0, ${formatNumber(geometry.y[i])}, surfaceSize };`;
+		points[i] = `Point(${id}) = { ${formatLength(geometry.x[i] * chord)}, 0, ${formatLength(geometry.y[i] * chord)}, surfaceSize };`;
 		lines[i] = `Line(${id}) = { ${id}, ${i + 1 === pointCount ? 1 : id + 1} };`;
 		const previous = (i + pointCount - 1) % pointCount;
 		const next = (i + 1) % pointCount;
@@ -70,12 +76,12 @@ export function renderGmshAirfoilGeo(
 	const outerPoint = pointCount + 1;
 	const outerLine = pointCount + 1;
 	const substitutions: Record<string, string> = {
-		SURFACE_SIZE: formatNumber(parameters.surfaceSize),
-		FARFIELD_SIZE: formatNumber(parameters.farfieldSize),
-		FIRST_CELL_HEIGHT: formatNumber(parameters.firstCellHeight),
-		BOUNDARY_LAYER_THICKNESS: formatNumber(parameters.boundaryLayerThickness),
+		SURFACE_SIZE: formatLength(parameters.surfaceSize),
+		FARFIELD_SIZE: formatLength(parameters.farfieldSize),
+		FIRST_CELL_HEIGHT: formatLength(parameters.firstCellHeight),
+		BOUNDARY_LAYER_THICKNESS: formatLength(parameters.boundaryLayerThickness),
 		BOUNDARY_LAYER_GROWTH: formatNumber(parameters.boundaryLayerGrowth),
-		SPAN: formatNumber(parameters.span),
+		SPAN: formatLength(parameters.span),
 		SPANWISE_CELLS: String(parameters.spanwiseCells),
 		AIRFOIL_POINTS: points.join("\n"),
 		AIRFOIL_LINES: lines.join("\n"),
@@ -86,10 +92,10 @@ export function renderGmshAirfoilGeo(
 		OUTER_POINT_2: String(outerPoint + 1),
 		OUTER_POINT_3: String(outerPoint + 2),
 		OUTER_POINT_4: String(outerPoint + 3),
-		X_MIN: formatNumber(-parameters.upstreamExtent),
-		X_MAX: formatNumber(parameters.downstreamExtent),
-		Z_MIN: formatNumber(-parameters.verticalExtent),
-		Z_MAX: formatNumber(parameters.verticalExtent),
+		X_MIN: formatLength(-parameters.upstreamExtent),
+		X_MAX: formatLength(parameters.downstreamExtent),
+		Z_MIN: formatLength(-parameters.verticalExtent),
+		Z_MAX: formatLength(parameters.verticalExtent),
 		OUTER_LINE_1: String(outerLine),
 		OUTER_LINE_2: String(outerLine + 1),
 		OUTER_LINE_3: String(outerLine + 2),

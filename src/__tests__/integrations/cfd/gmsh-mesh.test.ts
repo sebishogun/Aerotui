@@ -130,11 +130,28 @@ describe("deterministic Gmsh mesh pipeline", () => {
 		expect(inspected.cellCount).toBe(1);
 		expect(inspected.minimumVolume).toBeGreaterThan(0);
 		expect(inspected.spanwiseCells).toBe(1);
+		expect(inspected.span).toBeCloseTo(0.1, 12);
 		expect(inspected.markerCounts["airfoil-wall"]).toBe(2);
 		expect(inspected.minimumQuality).toBeGreaterThan(0);
 		expect(inspected.maximumSkewness).toBeLessThan(1);
 		expect(inspected.maximumNonOrthogonality).toBe(20);
 		expect(inspected.digest).toMatch(/^[a-f0-9]{64}$/);
+	});
+
+	test("rejects a generated mesh whose measured span disagrees with the requested chord", async () => {
+		const caseDir = await mkdtemp(join(tmpdir(), "aerotui gmsh wrong span "));
+		try {
+			await expect(generateGmshAirfoilMesh({
+				caseDir, geometry, preset: "medium", chord: 2,
+				run: async (options) => {
+					if (options.args.includes("--version")) return successful("4.15.2\n");
+					await writeFile(options.args[options.args.indexOf("-o") + 1], await readFile(fixtureUrl));
+					return successful();
+				},
+			})).rejects.toMatchObject({ code: "invalid-mesh", message: expect.stringMatching(/span/) });
+		} finally {
+			await rm(caseDir, { recursive: true, force: true });
+		}
 	});
 
 	test("rejects missing and duplicate physical markers", async () => {

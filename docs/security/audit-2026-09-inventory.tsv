@@ -222,6 +222,7 @@ src/__tests__/integrations/cfd/openfoam-owned-case.test.ts	3	pending
 src/__tests__/integrations/cfd/openfoam-physical-contract.test.ts	3	pending
 src/__tests__/integrations/cfd/openfoam-probe.test.ts	3	pending
 src/__tests__/integrations/cfd/orchestrator.test.ts	3	pending
+src/__tests__/integrations/cfd/physical-reference.test.ts	3	pending
 src/__tests__/integrations/cfd/process.test.ts	3	pending
 src/__tests__/integrations/cfd/qualification-runner.test.ts	3	pending
 src/__tests__/integrations/cfd/qualification.test.ts	3	pending
@@ -469,6 +470,7 @@ src/integrations/cfd/qualification/evaluate.ts	3	pending
 src/integrations/cfd/qualification/manifest.ts	3	pending
 src/integrations/cfd/qualification/runner.ts	3	pending
 src/integrations/cfd/qualification/schema.ts	3	pending
+src/integrations/cfd/reference.ts	3	pending
 src/integrations/cfd/registry.ts	3	pending
 src/integrations/cfd/su2/artifacts.ts	3	pending
 src/integrations/cfd/su2/config.ts	3	pending

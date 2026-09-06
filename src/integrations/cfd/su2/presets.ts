@@ -1,3 +1,5 @@
+import type { CfdReferenceConvention } from "../types";
+import { cfdWindReferenceConvention } from "../reference";
 import type { SteadyConvergencePolicy } from "../convergence";
 
 export interface Su2MeshMarkers {
@@ -15,18 +17,10 @@ export interface Su2OutputNames {
 	readonly surface: "surface_flow";
 }
 
-export interface Su2ReferenceConvention {
-	readonly coordinates: "x-streamwise-y-spanwise-z-up";
-	readonly dragDirection: readonly [1, 0, 0];
-	readonly liftDirection: readonly [0, 0, 1];
-	readonly pitchAxis: readonly [0, 1, 0];
-	readonly coefficientSigns: Readonly<{ CL: 1; CD: 1; CM: 1 }>;
-}
-
 export interface Su2LowSpeedSteadyPreset {
-	readonly id: "low-speed-steady-v1";
+	readonly id: "low-speed-steady-v2";
 	readonly cfdPreset: "low-speed-steady";
-	readonly physicalContract: "su2-inc-rans-sa-low-speed-steady-v1";
+	readonly physicalContract: "su2-inc-rans-sa-low-speed-steady-v2";
 	readonly physicalModel: "constant-density-incompressible-rans";
 	readonly numericalModel: "steady-implicit-second-order";
 	readonly solver: "INC_RANS";
@@ -56,15 +50,15 @@ export interface Su2LowSpeedSteadyPreset {
 	readonly convergenceWindow: number;
 	readonly convergenceEpsilon: number;
 	readonly convergence: SteadyConvergencePolicy;
-	readonly referenceConvention: Su2ReferenceConvention;
+	readonly referenceConvention: CfdReferenceConvention;
 	readonly markers: Su2MeshMarkers;
 	readonly files: Su2OutputNames;
 }
 
 export const SU2_LOW_SPEED_STEADY_PRESET: Su2LowSpeedSteadyPreset = Object.freeze({
-	id: "low-speed-steady-v1",
+	id: "low-speed-steady-v2",
 	cfdPreset: "low-speed-steady",
-	physicalContract: "su2-inc-rans-sa-low-speed-steady-v1",
+	physicalContract: "su2-inc-rans-sa-low-speed-steady-v2",
 	physicalModel: "constant-density-incompressible-rans",
 	numericalModel: "steady-implicit-second-order",
 	solver: "INC_RANS",
@@ -99,13 +93,7 @@ export const SU2_LOW_SPEED_STEADY_PRESET: Su2LowSpeedSteadyPreset = Object.freez
 		residualLimits: Object.freeze({ p: 1e-5, U: 1e-5, nuTilda: 1e-5 }),
 		maximumWindowSpan: Object.freeze({ CL: 1e-3, CD: 1e-4, CM: 1e-3 }),
 	}),
-	referenceConvention: Object.freeze({
-		coordinates: "x-streamwise-y-spanwise-z-up",
-		dragDirection: Object.freeze([1, 0, 0] as const),
-		liftDirection: Object.freeze([0, 0, 1] as const),
-		pitchAxis: Object.freeze([0, 1, 0] as const),
-		coefficientSigns: Object.freeze({ CL: 1, CD: 1, CM: 1 } as const),
-	}),
+	referenceConvention: cfdWindReferenceConvention(0),
 	markers: Object.freeze({
 		farfield: "farfield",
 		wall: "airfoil-wall",

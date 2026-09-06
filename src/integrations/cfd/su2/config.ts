@@ -1,5 +1,6 @@
 import { CfdError } from "../errors";
-import type { CfdRequest } from "../types";
+import { cfdWindReferenceConvention, normalizeCfdAlpha } from "../reference";
+import type { CfdReferenceConvention, CfdRequest } from "../types";
 import {
 	SU2_LOW_SPEED_STEADY_PRESET,
 	type Su2LowSpeedSteadyPreset,
@@ -57,6 +58,7 @@ export interface Su2OutputDefinition {
 
 export interface Su2LowSpeedConfig {
 	readonly presetId: Su2LowSpeedSteadyPreset["id"];
+	readonly referenceConvention: CfdReferenceConvention;
 	readonly solver: Su2LowSpeedSteadyPreset["solver"];
 	readonly turbulenceModel: Su2LowSpeedSteadyPreset["turbulenceModel"];
 	readonly freestreamNuFactor: number;
@@ -148,13 +150,8 @@ export function createSu2LowSpeedConfig(request: CfdRequest): Su2LowSpeedConfig 
 	const preset = SU2_LOW_SPEED_STEADY_PRESET;
 	validateRequest(request, preset);
 	const speed = request.mach * preset.referenceSpeedOfSound;
-	const angleRadians = (request.alpha * Math.PI) / 180;
-	// AeroTUI and SU2 use x streamwise, y spanwise, and z vertical for 3D airfoil cases.
-	const velocity = Object.freeze([
-		speed * Math.cos(angleRadians),
-		0,
-		speed * Math.sin(angleRadians),
-	]) as readonly [number, number, number];
+	const referenceConvention = cfdWindReferenceConvention(request.alpha);
+	const velocity = Object.freeze(referenceConvention.dragDirection.map((value) => speed * value)) as readonly [number, number, number];
 	const dynamicViscosity =
 		(preset.referenceDensity * speed * request.reference.chord) / request.reynolds;
 	requirePositive(dynamicViscosity, "derived dynamic viscosity");
@@ -164,6 +161,7 @@ export function createSu2LowSpeedConfig(request: CfdRequest): Su2LowSpeedConfig 
 
 	return Object.freeze({
 		presetId: preset.id,
+		referenceConvention,
 		solver: preset.solver,
 		turbulenceModel: preset.turbulenceModel,
 		freestreamNuFactor: preset.freestreamNuFactor,
@@ -171,7 +169,7 @@ export function createSu2LowSpeedConfig(request: CfdRequest): Su2LowSpeedConfig 
 			density: preset.referenceDensity,
 			velocity,
 			dynamicViscosity,
-			angleOfAttack: request.alpha,
+			angleOfAttack: normalizeCfdAlpha(request.alpha),
 			machNumber: request.mach,
 			reynoldsNumber: request.reynolds,
 		}),

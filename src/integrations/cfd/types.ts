@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { CfdConvergenceEvidence, SteadyConvergencePolicy } from "./convergence";
 import { CfdError } from "./errors";
 import { canonicalizeCfdGeometry } from "./geometry";
+import { getCfdMeshParameters } from "./mesh/types";
 
 export const CFD_BACKEND_IDS = ["openfoam", "su2"] as const;
 export const CFD_BACKEND_PREFERENCES = ["auto", ...CFD_BACKEND_IDS] as const;
@@ -45,8 +46,11 @@ export interface CfdGeometrySnapshot {
 }
 
 export interface CfdReferenceValues {
+	/** Physical chord in metres. */
 	readonly chord: number;
+	/** Physical area in m²; defaults to physical section span times chord. */
 	readonly area: number;
+	/** Physical coordinates in metres. */
 	readonly momentCenter: readonly [number, number, number];
 }
 
@@ -175,7 +179,11 @@ export function createCfdRequest(input: CfdRequestInput): CfdRequest {
 	if (!Number.isFinite(input.mach) || input.mach < 0) invalidRequest("mach must be finite and >= 0");
 	const chord = input.chord ?? input.reference?.chord ?? 1;
 	requireFinitePositive(chord, "chord");
-	const area = input.reference?.area ?? chord;
+	if (input.chord !== undefined && input.reference?.chord !== undefined && input.chord !== input.reference.chord) {
+		invalidRequest("chord and reference.chord must agree when both are supplied");
+	}
+	const parameters = getCfdMeshParameters(input.mesh, chord);
+	const area = input.reference?.area ?? parameters.span * chord;
 	requireFinitePositive(area, "reference.area");
 	const center = input.reference?.momentCenter ?? ([0.25 * chord, 0, 0] as const);
 	if (center.length !== 3) invalidRequest("reference.momentCenter must have three coordinates");
@@ -262,6 +270,10 @@ export interface CfdMeshMetadata {
 	readonly dimensionality: "2d" | "3d";
 	readonly generator: string;
 	readonly digest: string;
+	/** Physical geometry chord, extrusion span and nominal first-cell height, in metres. */
+	readonly physicalChord?: number;
+	readonly span?: number;
+	readonly firstCellHeight?: number;
 	readonly minimumQuality?: number;
 	readonly maximumSkewness?: number;
 	readonly maximumNonOrthogonality?: number;

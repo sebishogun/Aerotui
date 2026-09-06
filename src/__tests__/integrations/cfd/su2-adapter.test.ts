@@ -1,3 +1,4 @@
+import { cfdWindReferenceConvention } from "../../../integrations/cfd/reference";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
@@ -174,6 +175,19 @@ interface FakeGmshOptions {
 	readonly conversionResult?: RunCommandTreeResult;
 }
 
+function scaledFixture(mesh: Uint8Array, script: string): string {
+	const span = Number(script.match(/^span = ([^;]+);/m)?.[1]);
+	if (!Number.isFinite(span) || span <= 0) throw new Error("fixture requires a physical span");
+	const scale = span / 0.1;
+	return new TextDecoder().decode(mesh).replace(/(\$Nodes\n\d+\n)([\s\S]*?)(\$EndNodes)/, (_, head, nodes: string, tail) => {
+		const scaled = nodes.trimEnd().split("\n").map((row) => {
+			const [id, ...coordinates] = row.trim().split(/\s+/).map(Number);
+			return [id, ...coordinates.map((value) => value * scale)].join(" ");
+		});
+		return head + scaled.join("\n") + "\n" + tail;
+	});
+}
+
 function fakeGmsh(
 	calls: RunCommandTreeArgvOptions[],
 	options: FakeGmshOptions = {},
@@ -183,7 +197,7 @@ function fakeGmsh(
 		if (command.args.includes("--version")) return commandResult({ stdout: "4.15.2\n" });
 		if (command.args.includes("-3")) {
 			const outputPath = command.args[command.args.indexOf("-o") + 1];
-			writeFileSync(outputPath, options.sourceMesh ?? validMesh);
+			writeFileSync(outputPath, options.sourceMesh ?? scaledFixture(validMesh, readFileSync(command.args[1], "utf8")));
 			return commandResult();
 		}
 		if (command.args.includes("-save")) {
@@ -330,7 +344,7 @@ describe("SU2 surface parser", () => {
 describe("SU2 neutral backend", () => {
 	test("prepares one owned case with validated shared mesh and immutable typed config metadata", async () => {
 		const fixture = backendFixture();
-		const cfdRequest = request();
+		const cfdRequest = request({ chord: 2 });
 		const prepared = await fixture.backend.prepare(cfdRequest, fixture.capability);
 
 		expect(dirname(prepared.caseDir)).toBe(join(home, "cfd", "runs", "su2"));
@@ -362,6 +376,8 @@ describe("SU2 neutral backend", () => {
 		]);
 		const config = readFileSync(join(prepared.caseDir, SU2_CONFIG_FILENAME), "utf8");
 		expect(config).toContain("SOLVER= INC_RANS");
+		expect(config).toContain("REF_AREA= 0.4");
+		expect(readFileSync(join(prepared.caseDir, "airfoil.geo"), "utf8")).toContain("Point(1) = { 2, 0, 0, surfaceSize };");
 		expect(config).toContain("MESH_FILENAME= mesh.su2");
 		expect(config).toContain("MARKER_HEATFLUX= (airfoil-wall, 0)");
 		expect(config).toContain("MARKER_FAR= (farfield)");
@@ -426,6 +442,9 @@ describe("SU2 neutral backend", () => {
 				cellCount: 1,
 				dimensionality: "3d",
 				generator: "Gmsh 4.15.2",
+				physicalChord: 1,
+				span: 0.1,
+				firstCellHeight: 0.00025,
 			},
 			yPlus: { minimum: 0.5, maximum: 1.5, average: 1 },
 		});
@@ -447,7 +466,7 @@ describe("SU2 neutral backend", () => {
 			backendVersion: "8.5.0",
 			executable: "/opt/SU2 8.5/bin/SU2_CFD",
 			preset: "low-speed-steady",
-			physicalContract: "su2-inc-rans-sa-low-speed-steady-v1",
+			physicalContract: "su2-inc-rans-sa-low-speed-steady-v2",
 			model: {
 				physicalModel: "constant-density-incompressible-rans",
 				numericalModel: "steady-implicit-second-order",
@@ -455,7 +474,7 @@ describe("SU2 neutral backend", () => {
 				wallTreatment: "wall-resolved-first-cell",
 				solverFamily: "INC_RANS",
 				spatialOrder: 2,
-				referenceConvention: SU2_LOW_SPEED_STEADY_PRESET.referenceConvention,
+				referenceConvention: cfdWindReferenceConvention(5),
 				convergence: cfdRequest.convergence,
 			},
 			geometryDigest: cfdRequest.geometry.digest,

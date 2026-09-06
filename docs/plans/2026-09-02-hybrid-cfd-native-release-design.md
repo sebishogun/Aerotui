@@ -141,6 +141,30 @@ Resolve library names and component sections before constructing the request.
 The backends receive the same coordinate snapshot and reference convention.
 No backend may reload mutable UI or workspace state during a solve.
 
+The owned low-speed **v2 physical contract** uses SI reference values. The
+canonical snapshot remains dimensionless with unit chord; physical meshing
+multiplies its coordinates and all dimensional preset lengths by the requested
+chord in metres. The default reference area is measured section span times
+chord (the current presets specify `span/chord = 0.1`), and the default moment
+center is `(chord/4, 0, 0)` metres. An explicit area remains literal m². If both
+`chord` and `reference.chord` are supplied they must agree. Nonrepresentable
+derived lengths/areas are rejected. Gmsh output must have the expected span;
+results retain that measured span, physical chord and nominal first-cell height.
+
+At angle alpha, drag is `(cos(alpha), 0, sin(alpha))`, lift is
+`(-sin(alpha), 0, cos(alpha))`, and positive pitch is about `(0, 1, 0)`.
+OpenFOAM receives these axes in `forceCoeffs`; SU2 already reports wind-axis
+forces and its parsed coefficients must not be rotated again. Both record the
+actual axes in result provenance. Angles are reduced modulo 360 before solver
+configuration and trigonometry; the requested alpha remains in provenance.
+
+The physical contract IDs are `openfoam-inc-rans-sa-low-speed-steady-v2` and
+`su2-inc-rans-sa-low-speed-steady-v2`. Existing results are not reinterpreted.
+The template directories retain their original layout-version names. The
+explicit legacy OpenFOAM tutorial keeps its separate fixed unit-area contract.
+These dimensional corrections do not qualify either solver or relax any
+convergence, near-wall, mesh-study or reference-accuracy gate.
+
 ### Backend Contract
 
 Each `CfdBackend` provides:

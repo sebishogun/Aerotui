@@ -83,7 +83,7 @@ export async function generateGmshAirfoilMesh(
 	const caseDir = resolve(options.caseDir);
 	const executable = options.executable ?? "gmsh";
 	const run = options.run ?? runCommandTreeArgv;
-	const rendered = renderGmshAirfoilGeo(options.geometry, options.preset);
+	const rendered = renderGmshAirfoilGeo(options.geometry, options.preset, options.chord);
 	const geoPath = join(caseDir, "airfoil.geo");
 	const meshPath = join(caseDir, "airfoil.msh");
 	await mkdir(caseDir, { recursive: true });
@@ -149,9 +149,16 @@ export async function generateGmshAirfoilMesh(
 		maximumBytes: maximumMeshBytes,
 		qualityLimits: rendered.parameters.qualityLimits,
 	});
+	if (Math.abs(inspection.span / rendered.parameters.span - 1) > 1e-10) {
+		throw new CfdError("invalid-mesh", "Generated mesh span disagrees with the requested physical chord", {
+			retryable: false,
+			details: Object.freeze({ measuredSpan: inspection.span, expectedSpan: rendered.parameters.span }),
+		});
+	}
 	const metadata = Object.freeze({
 		...inspection,
 		generatorVersion: gmshVersion,
+		physicalChord: options.chord ?? 1,
 		firstCellHeight: rendered.parameters.firstCellHeight,
 		parameters: rendered.parameters,
 		scriptDigest: rendered.digest,

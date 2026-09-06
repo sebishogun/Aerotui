@@ -249,6 +249,7 @@ const negativePathMeshInspection: GmshMeshInspection = Object.freeze({
 	markerCounts: Object.freeze({ farfield: 1, "airfoil-wall": 1, front: 1, back: 1 }),
 	minimumVolume: 1,
 	spanwiseCells: 1,
+	span: 1,
 });
 
 function negativeProbeFailure(

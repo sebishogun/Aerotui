@@ -96,6 +96,7 @@ function request() {
 		preset: "low-speed-steady",
 		mesh: "medium",
 		backend: "openfoam",
+		reference: { area: 1 },
 	});
 }
 
