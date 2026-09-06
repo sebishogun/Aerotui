@@ -157,7 +157,16 @@ const results = await Promise.all(inputs.map(inp => client.analyze(inp)));
 
 #### `NeuralFoilSocketClient`
 
-Primary client using Unix Domain Sockets (lowest latency).
+Optional client using Unix Domain Sockets. The application's default bridge is
+`NeuralFoilSubprocess` (stdin/stdout).
+
+Concurrent `start()` calls share one startup attempt. Its 20-second deadline is
+cleared on success or failure, so a completed command can exit promptly and a
+ready server is not killed by an old startup timer. Failed startup cleans up the
+owned Python process. `stop()` cancels pending startup and requests; a late
+connection from that attempt cannot replace a subsequent connection. A live
+server already listening at the requested socket path is reused without taking
+ownership of its process.
 
 ```typescript
 import { NeuralFoilSocketClient } from '../analysis/neuralfoil/python-bridge';

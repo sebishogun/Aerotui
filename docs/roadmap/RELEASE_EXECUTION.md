@@ -1758,3 +1758,44 @@ checkout's `.worktrees/release-evidence/learn-20260906/`. #381's optional socket
 startup timer remains the next correction. CFD qualification, unified installer
 adoption, native platform acceptance and student trials remain release gates.
 Nothing has been pushed, merged or published.
+
+### 2026-09-06 — Optional NeuralFoil socket startup lifecycle (#381)
+
+The socket client's startup deadline survived successful or failed startup.
+The earlier compiled probe finished its analysis in 478 ms but kept the command
+alive for 20.043 seconds. A separate before-fix observation found the working
+socket present at 19 seconds and removed at 20.25 seconds. Merely checking that
+the child PID existed was insufficient: Python could still be shutting down.
+
+Startup now clears its deadline on every outcome, shares concurrent starts,
+cancels pending startup on stop and rejects late connections from an older
+lifetime. Failure cleans up the owned child, including a post-READY connection
+failure; a failed reconnect retires the previous owned process before replacing
+its handle. An existing external server is still reused without taking process
+ownership. The default stdin/stdout bridge and CFD detection cache are separate.
+
+Validation and scope:
+
+- Regression tests first reproduced the lingering process, post-READY orphan,
+  overlapping starts, ineffective cancellation and reconnect orphan. The final
+  affected suite passes **39 tests across five files**, including the existing
+  default-bridge startup/shutdown and import-side-effect checks. Typecheck and
+  lint pass. Independent scoped review found no remaining important issues.
+- A separately compiled helper uses real NeuralFoil 0.3.2 from an isolated home
+  and a working directory containing spaces and `é`. Its first analysis took
+  451 ms. After a deliberate 20.2-second wait, the socket retained its inode and
+  a second symmetric analysis returned CL=0. External samples confirmed the
+  socket remained present on both sides of the old deadline.
+- The same compiled helper without that wait exited successfully in **0.766 s**
+  (initial analysis 706 ms). Both owned Python children exited. These are local
+  bridge checks, not whole-app startup or numerical qualification benchmarks.
+- No UI changed, so no desktop operation, screenshot or full visual matrix was
+  run. No full-suite rerun was needed for this scoped backend correction.
+
+Evidence is retained in the primary checkout's
+`.worktrees/release-evidence/neuralfoil-socket-20260906/`; the helper source,
+build and timing logs, regression logs and hashes distinguish before/after
+artifacts. No new repository paths were added to the security inventory.
+CFD qualification, unified installer adoption, generated native MCP launch
+paths, platform acceptance and student trials remain release work. Nothing has
+been pushed, merged or published.

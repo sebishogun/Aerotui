@@ -20,6 +20,11 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
+import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Subprocess } from "bun";
 import {
 	NeuralFoilSocketClient,
 	NeuralFoilSubprocess,
@@ -334,5 +339,202 @@ describe("buildNeuralFoilPolarPoints (router per-point handling)", () => {
 
 		expect(skipped).toBe(2);
 		expect(points.length).toBe(0);
+	});
+});
+describe("socket startup deadline lifecycle", () => {
+	for (const outcome of ["ready", "failed", "timed out"] as const) {
+		test(`${outcome} startup does not hold a finished process open`, async () => {
+			const modulePath = fileURLToPath(new URL("../../analysis/neuralfoil/python-bridge.ts", import.meta.url));
+			const script = `
+				import { NeuralFoilSocketClient } from ${JSON.stringify(modulePath)};
+				// Accelerate the real startup deadline in this isolated process.
+				// The hung-connector case must still fail, rather than losing its bound.
+				const schedule = globalThis.setTimeout;
+				if (${JSON.stringify(outcome)} === "timed out") {
+					globalThis.setTimeout = (callback, delay, ...args) => schedule(callback, delay === 20000 ? 50 : delay, ...args);
+				}
+				const client = new NeuralFoilSocketClient({
+					manageProcess: false,
+					connector: async (_path, handlers) => {
+						if (${JSON.stringify(outcome)} === "failed") throw new Error("startup fixture refused connection");
+						if (${JSON.stringify(outcome)} === "timed out") return new Promise(() => {});
+						const socket = { write() {}, end() {} };
+						handlers.open(socket);
+						return socket;
+					}
+				});
+				try {
+					await client.start();
+					console.log("ready");
+				} catch (error) {
+					const expected = ${JSON.stringify(outcome)} === "timed out"
+						? "NeuralFoil server not ready within 20s" : "startup fixture refused connection";
+					if (error.message !== expected) throw error;
+					console.log(${JSON.stringify(outcome)});
+				} finally { client.stop(); }
+			`;
+			const child = Bun.spawn([process.execPath, "--eval", script], { stdout: "pipe", stderr: "pipe" });
+			let expired = false;
+			// A finished client must exit on its own, well before the 20 s startup
+			// deadline. This catches a leaked event-loop handle without inspecting
+			// internal timer variables. Always reap the owned fixture on failure.
+			const deadline = setTimeout(() => { expired = true; child.kill(); }, 2000);
+			try {
+				const [code, stdout, stderr] = await Promise.all([
+					child.exited,
+					new Response(child.stdout).text(),
+					new Response(child.stderr).text(),
+				]);
+				expect(stdout.trim()).toBe(outcome);
+				expect(expired, `${outcome} startup settled but its process stayed alive: ${stderr}`).toBe(false);
+				expect(code).toBe(0);
+			} finally {
+				clearTimeout(deadline);
+				child.kill();
+				await child.exited;
+			}
+		});
+	}
+});
+
+
+describe("socket startup attempt ownership", () => {
+	for (const scenario of ["post-READY failure", "failed reconnect probe"] as const) {
+	test.skipIf(process.platform === "win32")(`${scenario} terminates its owned server`, async () => {
+		const root = await mkdtemp(join(tmpdir(), "aerotui-socket-failed-start-"));
+		const quote = (value: string): string => "'" + value.replaceAll("'", "'\\''") + "'";
+		let fixtureProcess: Subprocess | undefined;
+		let watchdog: ReturnType<typeof setTimeout> | undefined;
+		try {
+			const interpreter = join(root, "neuralfoil-venv", "bin", "python");
+			await mkdir(join(root, "neuralfoil-venv", "bin"), { recursive: true });
+			const fixture = 'console.log("READY"); setTimeout(() => {}, 6000);';
+			await writeFile(interpreter, `#!/bin/sh\nexec ${quote(process.execPath)} --eval ${quote(fixture)}\n`, { mode: 0o700 });
+			const modulePath = fileURLToPath(new URL("../../analysis/neuralfoil/python-bridge.ts", import.meta.url));
+			// Import in a fresh process: managed-interpreter selection belongs to
+			// that process's AEROTUI_HOME and is cached at module initialization.
+			const script = `
+				import { NeuralFoilSocketClient } from ${JSON.stringify(modulePath)};
+				let owned;
+				let connects = 0;
+				let closeConnection;
+				const reconnect = ${JSON.stringify(scenario)} === "failed reconnect probe";
+				const client = new NeuralFoilSocketClient({
+					socketPath: ${JSON.stringify(join(root, "test.sock"))},
+					connector: async (_path, handlers) => {
+						connects++;
+						if (reconnect && (connects === 2 || connects === 4)) {
+							const socket = { write() {}, end() {} };
+							closeConnection = () => handlers.close(socket);
+							handlers.open(socket);
+							return socket;
+						}
+						// Observe the actual owned process without replacing it.
+						if (connects === 2) owned = client.pythonProcess;
+						throw new Error("controlled connection failure");
+					}
+				});
+				let guard;
+				try {
+					if (reconnect) {
+						await client.start();
+						owned = client.pythonProcess;
+						closeConnection();
+						await client.start();
+					} else {
+						try { await client.start(); } catch (error) {
+							if (error.message !== "controlled connection failure") throw error;
+						}
+					}
+					if (connects !== (reconnect ? 4 : 2) || !owned) throw new Error("fixture did not reach the expected managed connection");
+					let expired = false;
+					guard = setTimeout(() => { expired = true; owned.kill(); }, 1500);
+					await owned.exited;
+					console.log(expired ? "orphaned" : "cleaned");
+				} finally {
+					clearTimeout(guard);
+					const current = client.pythonProcess;
+					client.stop();
+					if (owned) { owned.kill(); await owned.exited; }
+					if (current) await current.exited;
+				}
+			`;
+			const child = Bun.spawn([process.execPath, "--eval", script], {
+				env: { ...process.env, AEROTUI_HOME: root }, stdout: "pipe", stderr: "pipe", detached: true,
+			});
+			fixtureProcess = child;
+			watchdog = setTimeout(() => { if (child.exitCode === null) process.kill(-child.pid, "SIGKILL"); }, 4000);
+			const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+			expect(stdout.trim(), stderr).toBe("cleaned");
+			expect(code).toBe(0);
+		} finally {
+			if (watchdog !== undefined) clearTimeout(watchdog);
+			if (fixtureProcess?.exitCode === null) process.kill(-fixtureProcess.pid, "SIGKILL");
+			await fixtureProcess?.exited;
+			await rm(root, { recursive: true, force: true });
+		}
+	});
+
+	}
+
+	test("concurrent and repeated starts share one connection", async () => {
+		let connections = 0;
+		let open: (() => void) | undefined;
+		const client = new NeuralFoilSocketClient({
+			manageProcess: false,
+			connector: async (_path, handlers) => {
+				connections++;
+				const socket = { write() {}, end() {} };
+				open = () => handlers.open(socket);
+				return socket;
+			},
+		});
+		try {
+			const starts = [client.start(), client.start(), client.start()];
+			for (const start of starts) void start.catch(() => {});
+			await Bun.sleep(0);
+			expect(connections).toBe(1);
+			open!();
+			await Promise.all(starts);
+			await client.start();
+			expect(connections).toBe(1);
+		} finally { client.stop(); }
+	});
+
+	test("stop cancels a pending start and late open cannot replace its successor", async () => {
+		const callbacks: { open(): void; ended: boolean; writes: number }[] = [];
+		const client = new NeuralFoilSocketClient({
+			manageProcess: false,
+			connector: async (_path, handlers) => {
+				const connection = { open: () => handlers.open(socket), ended: false, writes: 0 };
+				const socket = {
+					write() {
+						connection.writes++;
+						handlers.data(socket, JSON.stringify({ success: true, result: HAPPY_RESULT }) + "\n");
+					},
+					end() { connection.ended = true; },
+				};
+				callbacks.push(connection);
+				return socket;
+			},
+		});
+		try {
+			const stopped = client.start().then(() => "ready", (error: Error) => error.message);
+			client.stop();
+			// Parent watchdog catches a start that stays pending until 20 seconds.
+			let deadline: ReturnType<typeof setTimeout> | undefined;
+			try {
+				expect(await Promise.race([stopped, new Promise((resolve) => { deadline = setTimeout(() => resolve("still pending"), 300); })])).toContain("stopped");
+			} finally { if (deadline !== undefined) clearTimeout(deadline); }
+			const fresh = client.start();
+			callbacks[1].open();
+			await fresh;
+			callbacks[0].open();
+			expect(callbacks[0].ended).toBe(true);
+			const result = await client.analyze(INPUT);
+			expect(result.CL).toBe(HAPPY_RESULT.CL);
+			expect(callbacks[0].writes).toBe(0);
+			expect(callbacks[1].writes).toBe(1);
+		} finally { client.stop(); }
 	});
 });
