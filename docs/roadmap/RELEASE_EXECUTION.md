@@ -174,6 +174,10 @@ Typecheck, lint, shell syntax and whitespace checks pass. Independent review
 found two harness issues (a stale assertion and staged-change provenance), both
 corrected, and independently passed the 38 vault/harness tests afterward.
 
+The settled full suite at `61a09de7` then completed with **2,921 pass, 8 skip,
+0 fail** across 251 files (409.48 seconds). This includes the strengthened
+scrollbar and harness assertions. Log: `/tmp/aerotui-release-suite-61a09de7.log`.
+
 This accepts the scoped fixes, not R6/R7 as complete. Screenshots also exposed
 remaining short-window collisions in Analysis, Design, VSP, Vault, Chat, Git,
 Help and the guide, tracked in
@@ -186,3 +190,20 @@ corrections are tracked separately in
 [#339](https://github.com/sebishogun/Aerotui/issues/339) and
 [#340](https://github.com/sebishogun/Aerotui/issues/340). No qualified solver
 support or full production readiness is claimed.
+
+### SU2 mesh diagnostic investigation (#340)
+
+The unchanged official SU2 8.5.0 binary was observed under GDB while running
+the owned coarse mesh. Its mesh-quality routine passes `1.0000000000000002`
+to `acos`, outside the mathematical domain. The source at pinned commit
+`12eb826f049ef7f67df974dfcb44cf36ee07c0f8` computes a normalized dot product
+without clamping roundoff before `acos` in `ComputeMeshQualityStatistics`.
+An observational run counted **2,932 out-of-domain calls**, all finite with
+maximum excess **2.2204460492503131e-16**. The process completed 200 iterations
+and exited normally. Neither arguments nor binary were modified.
+
+This establishes an upstream mesh-metric roundoff defect, not residual
+divergence. Correct diagnostic classification and valid mesh-quality evidence
+are still required; the adapter and qualification thresholds have not been
+relaxed. Evidence: `/tmp/aerotui-su2-acos-count.log` and retained case
+`/tmp/aerotui-su2-quality-EsERhm/runs/su2-live-Kp0rxU`.
