@@ -784,10 +784,9 @@ open/close. Inspected final PNGs: 80×24 CFD editing and Guide, 120×40 CFD.
 The changed guidance and compact Guide title are visible without the former
 header overlap. App stderr contains only the Bun startup banner.
 
-That final PNG inspection also found missing leading glyphs in the 80×24 CFD
-browser title/footer despite intact corresponding plain text. The previous
-capture did not show it. This separate terminal rendering/capture finding is
-tracked as #365 with both artifacts; its cause remains unconfirmed. The successful
+That review originally reported missing leading glyphs under #365. This was
+a visual-review error: the later pixel audit below finds identical, complete
+title/footer pixels in the alleged broken and working captures. The successful
 harness and corrected guidance do not certify complete visual release readiness.
 Scientific qualification remains open.
 
@@ -840,8 +839,7 @@ A further maintained run completed **60 captures** with only the Bun startup
 banner in stderr: `scripts/e2e/out/layout-20260906T132137Z-DRhF/`.
 Inspected 80×24 CFD editing, last setting and Guide PNGs. Browser title/footer
 characters are complete in this repeat, and the revised guidance remains
-readable. #365 did not reproduce, but remains open because the prior PNG/text
-disagreement has no established cause. The VSP navigation failure recorded
+readable. The later pixel audit below disproves the earlier #365 report. The VSP navigation failure recorded
 above also did not recur in this run. No support tuple is numerically qualified;
 #340, #351, #356, #361 and the remaining release roadmap gates remain open.
 
@@ -877,8 +875,9 @@ The maintained real-terminal run completed 60 captures at all four sizes:
 `scripts/e2e/out/layout-20260906T133756Z-GGt3/`, log
 `/tmp/aerotui-vsp-display-layout.log`. Inspected the 160×50 VSP, 80×24 VSP status
 and scrolled details, 80×24 CFD editing and 80×24 Chat PNGs. VSP status/actions
-and scrolling remain readable. The missing leading CFD title/footer glyphs
-recurred (#365); compact Chat still has overlapping content (#345). Thus this is
+and scrolling remain readable. The original claim that missing glyphs recurred
+(#365) was disproved by the later pixel audit below. Compact Chat still has
+overlapping content (#345). Thus this is
 launch-change regression evidence, not complete visual release acceptance.
 
 After the portability correction, the complete isolated suite passed **3,122
@@ -959,7 +958,7 @@ independent final review passed all 23 host tests with no remaining important
 findings in scope. The settled live repeat completed six-tool detection in
 23.08 ms and explicit verification in 709.85 ms, preserving the same readiness
 states (`/tmp/aerotui-dependency-host-settled-live.log`). No UI change is included
-in this adapter slice; the prior real-terminal evidence and remaining #345/#365
+in this adapter slice; the prior real-terminal evidence and remaining #345
 visual defects continue to apply.
 
 ## 2026-09-06 — CFD evidence, cancellation and cache consistency (#356/#362/#367/#368)
@@ -1026,8 +1025,8 @@ The maintained terminal script completed all 60 captures at four sizes:
 `scripts/e2e/out/layout-20260906T144304Z-eXQJ/`, log
 `/tmp/aerotui-cfd-report-layout.log`. Inspected the 120×40 CFD, 80×24 CFD editing
 and last setting, 80×24 VSP details and 80×24 Chat PNGs. CFD controls and VSP
-scrolling were readable; the intermittent missing glyphs did not recur in the
-inspected CFD images, so #365 remains open. Compact Chat overlap still reproduces
+scrolling were readable. The later pixel audit below disproves the earlier
+missing-glyph report (#365). Compact Chat overlap still reproduces
 (#345). This is interaction and rendering regression evidence, not full student
 or visual release acceptance.
 
@@ -1114,9 +1113,9 @@ The maintained terminal harness completed **60 captures** in
 `scripts/e2e/out/layout-20260906T153213Z-q3Oj/`
 (`/tmp/aerotui-scientific-layout.log`). Inspected the 120×40 CFD, 80×24 CFD editing
 and last setting, 80×24 VSP details and 80×24 Chat PNGs. CFD controls remained
-readable. Compact Chat still overlaps (#345). The VSP browser's `OpenVSP` label
-lost initial glyphs in the PNG while its terminal-text capture retained the
-complete label: **#365 reproduced**. No UI source changes are in this slice.
+readable. Compact Chat still overlaps (#345). The original claim that the VSP
+label lost glyphs (#365) was a visual-review error, disproved by the later pixel
+audit below. No UI source changes are in this slice.
 
 Filed **#370** for the separate public CalculiX solve: it can read an older or
 partial FRD after nonzero exit, has unbounded captured logs and lacks owned
@@ -1188,8 +1187,8 @@ finite fields. These standalone plots do not prove populated TUI interaction.
 The maintained real-terminal harness completed **60 captures** at four sizes in
 `scripts/e2e/out/layout-20260906T160644Z-uGM3/`
 (`/tmp/aerotui-calculix-layout.log`). Inspected 120×40 CFD and 80×24 CFD editing,
-VSP details and Chat. CFD remained readable. Compact Chat still overlaps (#345),
-and the VSP browser again loses initial `OpenVSP` glyphs in its PNG (#365).
+VSP details and Chat. CFD remained readable. Compact Chat still overlaps (#345).
+The original missing-VSP-glyph claim (#365) was disproved by the pixel audit below.
 The app stderr contains only its launch banner. No UI source changes are in this
 slice; these captures do not close the remaining visual or student acceptance.
 
@@ -1211,3 +1210,41 @@ followed this suite. Verification is on Linux x64 with Bun 1.3.14 and CalculiX
 After trimming trailing padding from three fixture parameter headers, all
 30 controlled/portable CalculiX tests passed again
 (`/tmp/aerotui-calculix-fixture-final.log`); numeric field widths are unchanged.
+
+
+## 2026-09-06 — Pixel audit corrects the missing-glyph report (#365)
+
+No rendering defect is demonstrated by the retained evidence. Earlier small-PNG
+reviews incorrectly reported missing leading characters. Reading the original
+pixels shows the complete `Ope` glyphs, and the relevant regions are identical
+between the alleged broken and working captures. No renderer source was changed.
+
+The RGB pixel audit compares half-open rectangles in the original 684×484 PNGs:
+
+- CFD title `(38,116)–(134,135)`: SHA-256
+  `ed65af0c8bf7ed00162e0db6ac5f6510c26d6920f1bfec43c9bae9f6e4719a7e`.
+- CFD footer `(38,349)–(226,402)`: SHA-256
+  `961b9c075c9efb19b856ff58116c50f07736be252efaf782de3c59cbb418db19`.
+- VSP title `(38,116)–(134,135)`: SHA-256
+  `abefa7a419269782fe1881d5d1c2cad062e44e316361e9b735283e29f9d048fa`.
+
+The CFD regions match exactly across `layout-20260906T131350Z-xF71`,
+`132137Z-DRhF`, `133756Z-GGt3`, `144304Z-eXQJ`, `160644Z-uGM3` and the new
+`162427Z-x7XW` diagnostic. The VSP title matches across `144304Z-eXQJ`,
+`153213Z-q3Oj` and `160644Z-uGM3`. These are suffixes of directories under
+`scripts/e2e/out/layout-20260906T…/`. Every comparison has zero changed pixels.
+
+The new diagnostic reused the maintained harness's private session, owned-window
+capture, resize and cleanup functions. It drove all eight tabs through four
+terminal sizes, edited CFD alpha at 80×24 and captured an immediate and delayed
+PNG, paired ANSI/text and raw terminal bytes. Artifacts:
+`scripts/e2e/out/layout-20260906T162427Z-x7XW/`; pixel report `pixel-audit.json`;
+log `/tmp/aerotui-glyph-diagnostic.log`. The diagnostic exited successfully and
+closed its owned terminal. Its two screenshots are diagnostic evidence, not a
+complete matrix. The temporary driver is `/tmp/aerotui-glyph-diagnostic.sh`.
+
+#365 is a false positive, not an intermittent product defect or a code fix.
+Historical statements above are corrected accordingly. Subsequent visual reviews
+must inspect the PNG and verify suspicious small glyphs against actual pixels
+before claiming a rendering defect. Compact Chat's overlapping text is separately
+visible in both PNG and terminal output, and remains under #345.

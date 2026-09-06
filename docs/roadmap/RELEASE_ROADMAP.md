@@ -53,8 +53,10 @@ installation detection with installation/configuration invalidation, and
 corrected CFD student guidance. Cached detection measured about 4 ms in a fresh
 process; this is not a whole-app startup measurement. The long-path XFOIL failure
 found by broad testing is corrected locally. The latest full terminal matrix
-completed 60 captures, with a remaining PNG/text rendering discrepancy tracked
-as #365. Detailed tests and limitations are in the execution record.
+completed 60 captures. Pixel comparison later disproved the reported missing
+glyphs (#365): the alleged broken and working title/footer regions are identical.
+Compact Chat and other layout defects remain under #345. Detailed tests and
+limitations are in the execution record.
 
 VSP tab entry no longer changes desktop preferences. Explicit GUI launches use
 bounded asynchronous display checks, and generated launchers preserve literal
@@ -610,7 +612,7 @@ calendar target only after Wave 1 removes the largest feasibility unknowns.
    correction (#359) leaves Create/installer forms and populated results for
    separate acceptance. VSP's automatic display-preference changes and blocking
    launch/display probes are corrected locally (#361); native GUI acceptance
-   and the intermittent terminal glyph defect (#365) remain open.
+   remains open. Pixel review disproved the missing-glyph report (#365).
 6. Complete native platform/architecture acceptance, remaining security audit,
    artifact/channel checks and classroom trials under R8–R11. Keep publication
    behind the final release gate and owner authorization.
