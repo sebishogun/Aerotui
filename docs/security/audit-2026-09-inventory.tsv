@@ -339,6 +339,7 @@ src/__tests__/tui/vim-input-layout.test.ts	8	pending
 src/__tests__/tui/vim-input.test.ts	8	pending
 src/__tests__/tui/vsp-create.test.ts	8	pending
 src/__tests__/tui/vsp-nav.test.ts	8	pending
+src/__tests__/tui/vsp-status-layout.test.tsx	8	pending
 src/__tests__/tui/vsp-store.test.ts	8	pending
 src/__tests__/tutorials/definitions.test.ts	5	pending
 src/__tests__/tutorials/store.test.ts	8	pending

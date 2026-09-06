@@ -12,7 +12,7 @@
  * - Export to various formats (STL, OBJ, STEP)
  */
 
-import { TextAttributes } from "@opentui/core";
+import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { useKeyboard, useRenderer } from "@opentui/solid";
 import {
@@ -25,6 +25,7 @@ import {
 	onCleanup,
 } from "solid-js";
 import { spawn } from "node:child_process";
+import { stat } from "node:fs/promises";
 import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getDataDir } from "../../core/paths";
@@ -83,7 +84,7 @@ import {
 	wingToTriangles,
 } from "../../integrations/openvsp/param-geometry";
 import { DEMO_MODELS, type DemoModelDef } from "../../integrations/openvsp/demo-presets";
-import { launchVSPWithFixes, detectDisplay, applyRecommendedVSPSettings, installLaunchScript } from "../../integrations/openvsp/display-fix";
+import { launchVSPWithFixes, applyRecommendedVSPSettings, installLaunchScript } from "../../integrations/openvsp/display-fix";
 import type {
 	VSPServiceStatus,
 	VSPModel,
@@ -215,6 +216,16 @@ type DemoModel = DemoModelDef;
 
 const vspService = new VSPService();
 const scriptBridge = new VSPScriptBridge();
+
+export async function checkVspscriptForSetup(bridge: Pick<VSPScriptBridge, "resolveVspscript"> = scriptBridge): Promise<boolean> {
+	const path = await bridge.resolveVspscript();
+	if (!path) return false;
+	try {
+		return (await stat(path)).isFile();
+	} catch {
+		return false;
+	}
+}
 
 // =============================================================================
 // Progress Bar Component
@@ -583,7 +594,7 @@ function DepsView(props: {
 // Browser Panel (Left) - Now with j/k navigation
 // =============================================================================
 
-function BrowserPanel(props: {
+export function BrowserPanel(props: {
 	status: VSPServiceStatus | null;
 	loading: boolean;
 	model: VSPModel | null;
@@ -593,7 +604,6 @@ function BrowserPanel(props: {
 	onSelectIdx: (idx: number) => void;
 	onRefresh: () => void;
 	onLaunchVSP: () => void;
-	onInstall: (target: "vsp" | "python" | "all") => void;
 }) {
 	const views = createMemo(() => {
 		const base: { key: VSPView; label: string; shortcut: string }[] = [
@@ -624,22 +634,6 @@ function BrowserPanel(props: {
 
 		if (state.activeTab !== "vsp") return;
 
-		// `i` installs the missing GUI directly — a tab-level shortcut that works
-		// WITHOUT engaging the panel. The status panel says "press i to install",
-		// and the install action otherwise lived in a sibling (main) panel, so a
-		// single keypress could never reach it. This is the primary install path.
-		// Gated to the NOT-engaged state: once you've engaged a view (e.g. the
-		// Structures workbench), `i` belongs to that view (there it opens the
-		// explainer), so a locked-in keypress must not trigger an install.
-		if (
-			key.name === "i" &&
-			!props.status?.executablePath &&
-			state.selectedPanel !== "main"
-		) {
-			props.onInstall("vsp");
-			return;
-		}
-
 		// Esc from any VSP view returns focus to the browser — a predictable
 		// browser⇄view flow (composes with the global panel-deselect). Lets you
 		// leave the Structures sub-mode and switch views with one letter after.
@@ -655,6 +649,7 @@ function BrowserPanel(props: {
 		const mainEngaged = state.selectedPanel === "main";
 		const target = resolveVspViewKey(key.name, mainEngaged);
 		if (target) {
+			key.stopPropagation();
 			props.onViewChange(target);
 			return;
 		}
@@ -663,8 +658,10 @@ function BrowserPanel(props: {
 		if (
 			!mainEngaged &&
 			key.name === "i" &&
+			!props.loading && props.status && !props.status.error &&
 			(!props.status?.executablePath || !props.status?.pythonApiAvailable)
 		) {
+			key.stopPropagation();
 			props.onViewChange("install");
 			return;
 		}
@@ -682,24 +679,23 @@ function BrowserPanel(props: {
 				props.onSelectIdx(Math.max(props.selectedIdx - 1, 0));
 				break;
 			case "return":
+				key.stopPropagation();
 				props.onViewChange(viewList[props.selectedIdx].key);
 				break;
 			case "r":
 				props.onRefresh();
 				break;
 			case "o":
-				// Launch OpenVSP GUI
-				props.onLaunchVSP();
+				if (!props.loading && !props.status?.error && props.status?.executablePath) props.onLaunchVSP();
 				break;
 		}
 	});
 
 	return (
-		<box padding={1} flexDirection="column">
-			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+		<box padding={1} flexDirection="column" flexGrow={1} minHeight={0}>
+			<text height={1} flexShrink={0} fg="#00aaff" attributes={TextAttributes.BOLD}>
 				OpenVSP
 			</text>
-			<box height={1} />
 
 			{/* View Navigation */}
 			<For each={views()}>
@@ -709,7 +705,7 @@ function BrowserPanel(props: {
 					const bold = () =>
 						props.view === item.key || idx() === props.selectedIdx ? TextAttributes.BOLD : 0;
 					return (
-						<box flexDirection="row">
+						<box height={1} flexShrink={0} flexDirection="row">
 							<text fg={rowFg()} attributes={bold()}>
 								{idx() === props.selectedIdx ? "> " : "  "}
 							</text>
@@ -726,45 +722,17 @@ function BrowserPanel(props: {
 				}}
 			</For>
 
-			<box height={1} />
-			<text fg="#888888">Views (from here):</text>
-			<text fg="#666666">[s]tatus [c]reate [a]nalyze</text>
-			<text fg="#666666">[m]odel [w]ireframe [f]ea</text>
-			<text fg="#555555">Enter open · Esc unlock · r · o</text>
-
-			{/* Status Summary */}
-			<box height={1} />
-			<Show when={props.loading}>
-				<text fg="#ffaa00">Checking VSP...</text>
+			<box height={1} flexShrink={0} />
+			<Show when={props.loading}><text height={1} flexShrink={0} fg="#ffaa00">Checking VSP...</text></Show>
+			<Show when={!props.loading && props.status && !props.status.error}>
+				<text height={1} flexShrink={0} fg={props.status?.pythonApiAvailable ? "#00ff88" : "#ffaa00"}>API: {props.status?.pythonApiAvailable ? "Available" : "Not found"}</text>
+				<text height={1} flexShrink={0} fg={props.status?.executablePath ? "#00ff88" : "#ffaa00"}>GUI: {props.status?.executablePath ? "Found" : "Not found"}</text>
 			</Show>
-			<Show when={!props.loading && props.status}>
-				<text fg={props.status!.available ? "#00ff88" : "#ff4444"}>
-					{props.status!.available ? "✓ VSP Ready" : "✗ VSP Not Found"}
-				</text>
-				<Show when={props.status!.pythonApiAvailable}>
-					<text fg="#00ff88">✓ Python API</text>
-				</Show>
-				<Show when={!props.status!.pythonApiAvailable && props.status!.available}>
-					<text fg="#ffaa00">✗ Python API</text>
-				</Show>
-				<Show when={props.status!.vspaeroAvailable}>
-					<text fg="#00ff88">✓ VSPAERO</text>
-				</Show>
-				<Show when={scriptBridge.isAvailable()}>
-					<text fg="#00ff88">✓ vspscript</text>
-				</Show>
-			</Show>
-			<Show when={!props.loading && !props.status}>
-				<text fg="#ff4444">Status unknown</text>
-			</Show>
-
-			{/* Model Summary */}
-			<Show when={props.model}>
-				<box height={1} />
-				<text fg="#888888">Model:</text>
-				<text fg="#ffffff">{props.model!.name}</text>
-				<text fg="#666666">{props.model!.geometries.length} geom(s)</text>
-			</Show>
+			<Show when={!props.loading && props.status?.error}><text height={1} flexShrink={0} fg="#ffaa00">Status check failed</text></Show>
+			<Show when={!props.loading && !props.status}><text height={1} flexShrink={0} fg="#888888">Status unknown</text></Show>
+			<box flexGrow={1} />
+			<text height={1} flexShrink={0} fg="#888888">Enter: View · Esc: Back</text>
+			<text height={1} flexShrink={0} fg="#888888">r: Check{!props.loading && !props.status?.error && props.status?.executablePath ? " · o: GUI" : ""}</text>
 		</box>
 	);
 }
@@ -773,119 +741,77 @@ function BrowserPanel(props: {
 // Main Content Panel
 // =============================================================================
 
-function StatusView(props: {
+export function StatusView(props: {
 	status: VSPServiceStatus | null;
 	loading: boolean;
-	platform: PlatformInfo;
+	scriptAvailable?: boolean;
 	onLaunchVSP: () => void;
 	onRefresh: () => void;
 	onGoToInstall: () => void;
+	onGoToCreate: () => void;
 }) {
-	const displayInfo = detectDisplay();
+	let details: ScrollBoxRenderable | undefined;
+	const checked = () => !props.loading && props.status !== null && !props.status.error;
+	const guiAvailable = () => checked() && !!props.status?.executablePath;
+	const apiAvailable = () => checked() && !!props.status?.pythonApiAvailable;
+	const canCreate = () => checked() && (apiAvailable() || !!props.scriptAvailable);
+	const needsInstall = () => checked() && (!guiAvailable() || !apiAvailable());
+
+	useGuardedKeyboard("base", (key) => {
+		if (state.activeTab !== "vsp") return;
+		if (key.name === "pageup" || key.name === "pagedown") {
+			const page = Math.max(1, (details?.viewport.height ?? 1) - 1);
+			details?.scrollBy(key.name === "pagedown" ? page : -page);
+			return;
+		}
+		// The browser owns these keys before Main is engaged. The status view
+		// keeps its advertised actions working after Enter locks into Main.
+		if (state.focusedPanel !== "main") return;
+		if (key.name === "r" && !props.loading) props.onRefresh();
+		if (key.name === "o" && guiAvailable()) props.onLaunchVSP();
+		if (state.selectedPanel !== "main") return;
+		if (key.name === "i" && needsInstall()) props.onGoToInstall();
+		if (key.name === "c" && canCreate()) props.onGoToCreate();
+	});
 
 	return (
-		<box padding={1} flexDirection="column">
-			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
-				OpenVSP Installation Status
-			</text>
-			<box height={1} />
-
-			<Show when={props.loading}>
-				<text fg="#ffaa00">Checking OpenVSP installation...</text>
-			</Show>
-
-			<Show when={!props.loading && props.status}>
-				<box flexDirection="column">
-					{/* Installation Status */}
-					<box flexDirection="row">
-						<text>OpenVSP: </text>
-						<text fg={props.status!.available ? "#00ff88" : "#ff4444"}>
-							{props.status!.available ? "Installed" : "Not Found"}
-						</text>
-					</box>
-					<Show when={props.status!.version}>
-						<text fg="#888888">Version: {props.status!.version}</text>
-					</Show>
-					<Show when={props.status!.executablePath}>
-						<text fg="#666666">Path: {props.status!.executablePath}</text>
-					</Show>
-					<box flexDirection="row">
-						<text>GUI app: </text>
-						<text fg={props.status!.executablePath ? "#00ff88" : "#ffaa00"}>
-							{props.status!.executablePath
-								? "Installed"
-								: "Not installed — press i to install"}
-						</text>
-					</box>
-					<box flexDirection="row">
-						<text>Python API: </text>
-						<text fg={props.status!.pythonApiAvailable ? "#00ff88" : "#ffaa00"}>
-							{props.status!.pythonApiAvailable
-								? `Available (via ${props.status!.pythonSource || "system"})`
-								: "Not Found (limited mode)"}
-						</text>
-					</box>
-					<box flexDirection="row">
-						<text>VSPAERO: </text>
-						<text fg={props.status!.vspaeroAvailable ? "#00ff88" : "#ff4444"}>
-							{props.status!.vspaeroAvailable ? "Available" : "Not Found"}
-						</text>
-					</box>
-					<box flexDirection="row">
-						<text>vspscript: </text>
-						<text fg={scriptBridge.isAvailable() ? "#00ff88" : "#ff4444"}>
-							{scriptBridge.isAvailable() ? "Available" : "Not Found"}
-						</text>
-					</box>
-					<Show when={props.status!.error}>
-						<box height={1} />
-						<text fg="#ff4444">Error: {props.status!.error}</text>
-					</Show>
-				</box>
-
-				{/* Display Info */}
-				<box height={1} />
-				<text fg="#888888">Display Environment:</text>
-				<text fg="#666666">
-					Server: {displayInfo.server} | Resolution: {displayInfo.resolution.width}x{displayInfo.resolution.height}
-				</text>
-				<text fg="#666666">
-					Scale: {displayInfo.scaleFactor}x | DPI: {displayInfo.dpi}
-				</text>
-			</Show>
-
-			<Show when={!props.loading && !props.status}>
-				<text fg="#888888">Press 'r' to check status</text>
-			</Show>
-
-			<box height={2} />
-
-			<Show when={props.status?.available}>
-				<text fg="#00ff88" attributes={TextAttributes.BOLD}>Quick Actions:</text>
-				<box height={1} />
-				<text fg="#ffffff">• Press 'o' to launch OpenVSP GUI</text>
-				<text fg="#ffffff">• Press 'c' to create geometry</text>
-				<text fg="#ffffff">• Use CLI: aerotui vsp load file.vsp3</text>
-				<Show when={!props.status?.pythonApiAvailable}>
-					<box height={1} />
-					<text fg="#ffaa00">Tip: Install Python API for full features</text>
-					<text fg="#666666">Press 'i' to open installer</text>
+		<box padding={1} flexDirection="column" flexGrow={1} minHeight={0}>
+			<text height={1} flexShrink={0} fg="#00aaff" attributes={TextAttributes.BOLD}>OpenVSP setup</text>
+			<scrollbox ref={(value: ScrollBoxRenderable) => { details = value; }} flexGrow={1} minHeight={0} scrollX={false}>
+				<Show when={props.loading}>
+					<text flexShrink={0} fg="#ffaa00">Checking OpenVSP...</text>
 				</Show>
-			</Show>
-
-			<Show when={!props.status?.available}>
-				<box height={1} />
-				<text fg="#ffaa00" attributes={TextAttributes.BOLD}>OpenVSP Not Installed</text>
-				<box height={1} />
-				<text fg="#ffffff">Press 'i' to install automatically</text>
-				<text fg="#666666">Or install manually:</text>
-				<Show when={props.platform.distro === "arch"}>
-					<text fg="#666666">  yay -S openvsp-bin</text>
+				<Show when={!props.loading && !props.status}>
+					<text flexShrink={0} fg="#888888">Press r to check status.</text>
 				</Show>
-				<Show when={props.platform.distro !== "arch"}>
-					<text fg="#666666">  Download from openvsp.org</text>
+				<Show when={!props.loading && props.status?.error}>
+					<text flexShrink={0} fg="#ffaa00">Status check failed. Press r to retry.</text>
+					<text flexShrink={0} fg="#ff4444">{props.status?.error}</text>
 				</Show>
-			</Show>
+				<Show when={checked()}>
+					<text flexShrink={0} fg={apiAvailable() ? "#00ff88" : "#ffaa00"}>Python API: {apiAvailable() ? "Available" : "Not found"}</text>
+					<text flexShrink={0} fg={guiAvailable() ? "#00ff88" : "#ffaa00"}>Desktop GUI: {guiAvailable() ? "Found" : "Not found"}</text>
+					<text flexShrink={0} fg="#888888">VSPAERO: {props.status?.vspaeroAvailable ? "Found" : "Not found"}</text>
+					<text flexShrink={0} fg="#888888">vspscript: {props.scriptAvailable ? "Found" : "Not found"}</text>
+					<box height={1} flexShrink={0} />
+					<text flexShrink={0} fg="#00ff88" attributes={TextAttributes.BOLD}>Actions</text>
+					<Show when={guiAvailable()}><text flexShrink={0}>o: Launch GUI</text></Show>
+					<Show when={canCreate()}><text flexShrink={0}>c: Create geometry</text></Show>
+					<Show when={needsInstall()}><text flexShrink={0}>i: Open installer</text></Show>
+					<Show when={canCreate() && !guiAvailable()}>
+						<text flexShrink={0} fg="#888888">Geometry works without the desktop GUI.</text>
+					</Show>
+					<Show when={!canCreate()}>
+						<text flexShrink={0} fg="#ffaa00">Geometry needs the Python API or vspscript.</text>
+					</Show>
+					<box height={1} flexShrink={0} />
+					<Show when={props.status?.version}><text flexShrink={0} fg="#888888">Version: {props.status?.version}</text></Show>
+					<Show when={props.status?.executablePath}><text flexShrink={0} fg="#666666">GUI path: {props.status?.executablePath}</text></Show>
+					<Show when={props.status?.pythonPath}><text flexShrink={0} fg="#666666">Python: {props.status?.pythonPath}</text></Show>
+				</Show>
+			</scrollbox>
+			<text height={1} flexShrink={0} fg="#888888">PgUp/PgDn: Details</text>
+			<text height={1} flexShrink={0} fg="#888888">r: Check · Esc: Views</text>
 		</box>
 	);
 }
@@ -1676,14 +1602,19 @@ function ExportView(props: {
 // Results Panel (Right)
 // =============================================================================
 
-function ResultsPanel(props: {
+export function ResultsPanel(props: {
 	status: VSPServiceStatus | null;
+	loading: boolean;
+	scriptAvailable?: boolean;
 	model: VSPModel | null;
 	results: VSPAeroResult[];
 	installProgress: InstallProgress | null;
 }) {
+	const checked = () => !props.loading && props.status !== null && !props.status.error;
+	const canCreate = () => checked() && (props.status?.pythonApiAvailable || props.scriptAvailable);
+	const canAnalyze = () => checked() && props.status?.pythonApiAvailable && props.status?.vspaeroAvailable;
 	return (
-		<box padding={1} flexDirection="column">
+		<box padding={1} flexDirection="column" flexGrow={1} minHeight={0}>
 			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
 				Results / Info
 			</text>
@@ -1734,8 +1665,9 @@ function ResultsPanel(props: {
 						<box flexDirection="column">
 							<text fg="#888888">No model yet.</text>
 							<box height={1} />
-							<text fg="#666666">Press 'c' to create a demo or wing,</text>
-							<text fg="#666666">then 'a' → p for a VSPAERO polar.</text>
+							<Show when={canCreate()}><text flexShrink={0} fg="#888888">c: Create geometry</text></Show>
+							<Show when={canAnalyze()}><text flexShrink={0} fg="#888888">a: Run VSPAERO</text></Show>
+							<Show when={checked() && !canCreate()}><text flexShrink={0} fg="#888888">s: Setup details</text></Show>
 						</box>
 					}
 				>
@@ -1752,7 +1684,7 @@ function ResultsPanel(props: {
 						)}
 					</For>
 					<box height={1} />
-					<Show when={props.status?.vspaeroAvailable && props.status?.pythonApiAvailable}>
+					<Show when={canAnalyze()}>
 						<text fg="#00ff88">Ready — press 'a', then p for a polar</text>
 					</Show>
 				</Show>
@@ -1760,12 +1692,10 @@ function ResultsPanel(props: {
 
 			{/* Keybindings */}
 			<box flexGrow={1} />
-			<text fg="#666666">──────────────</text>
-			<text fg="#888888">Navigate:</text>
-			<text fg="#666666">s/c/a/m/w/f jump to a view</text>
-			<text fg="#666666">(when not locked in one)</text>
-			<text fg="#666666">Esc unlocks · h/l panels</text>
-			<text fg="#666666">o: VSP GUI · r: refresh</text>
+			<text height={1} flexShrink={0} fg="#888888">Esc: View keys</text>
+			<text height={1} flexShrink={0} fg="#888888">h/l: Panels</text>
+			<text height={1} flexShrink={0} fg="#888888">r: Check</text>
+			<Show when={checked() && props.status?.executablePath}><text height={1} flexShrink={0} fg="#888888">o: GUI</text></Show>
 		</box>
 	);
 }
@@ -2904,6 +2834,7 @@ function WireframeView(props: {
 export function VSPTab() {
 	const renderer = useRenderer();
 	const [status, setStatus] = createSignal<VSPServiceStatus | null>(null);
+	const [scriptAvailable, setScriptAvailable] = createSignal(false);
 	const [loading, setLoading] = createSignal(true);
 	// Persisted at module level (vspStore) so leaving the tab and coming back keeps
 	// the created model, its results, the view and the wireframe geometry.
@@ -2981,19 +2912,19 @@ export function VSPTab() {
 	onMount(async () => {
 		setLoading(true);
 		void refreshPlatform();
-		void scriptBridge.resolveVspscript(); // lazy async probe — zero spawns at import
 		try {
-			const s = await vspService.checkAvailability();
+			const [s, hasScript] = await Promise.all([vspService.checkAvailability(), checkVspscriptForSetup()]);
+			setScriptAvailable(hasScript);
 			setStatus(s);
 			if (s.available) {
-				setStatusMessage("OpenVSP ready");
+				setStatusMessage(s.pythonApiAvailable ? "OpenVSP Python API available" : "OpenVSP GUI found");
 				// Apply recommended display settings
 				applyRecommendedVSPSettings();
 				// Returning to the tab: the persisted store still holds the model,
 				// view and results — keep them (don't reload/reset). Only on a FRESH
 				// start (no model yet) restore a session model from disk, if any.
 				if (model()) {
-					setStatusMessage("OpenVSP ready");
+					setStatusMessage(s.pythonApiAvailable ? "OpenVSP Python API available" : "OpenVSP GUI found");
 				} else if (existsSync(VSP_TEMP_MODEL_PATH)) {
 					try {
 						const m = await loadVspModelIntoStore(VSP_TEMP_MODEL_PATH, {
@@ -3009,10 +2940,11 @@ export function VSPTab() {
 					}
 				}
 			} else {
-				setStatusMessage("OpenVSP not found - press 'i' to install");
+				setStatusMessage(hasScript ? "OpenVSP script backend found" : "OpenVSP not found — i: Installer choices");
 				if (!model()) setView("status"); // don't yank a returning user off their view
 			}
 		} catch (err) {
+			setScriptAvailable(false);
 			setStatus({
 				available: false,
 				pythonApiAvailable: false,
@@ -3034,11 +2966,14 @@ export function VSPTab() {
 			const { clearStatusCache } = await import("../../integrations/openvsp/service");
 			clearStatusCache();
 
-			const s = await vspService.checkAvailability();
+			const [s, hasScript] = await Promise.all([vspService.checkAvailability(), checkVspscriptForSetup()]);
+			setScriptAvailable(hasScript);
 			setStatus(s);
-			setStatusMessage(s.available ? "OpenVSP ready" : "OpenVSP not found");
+			setStatusMessage(s.pythonApiAvailable ? "OpenVSP Python API available" : s.executablePath ? "OpenVSP GUI found" : hasScript ? "OpenVSP script backend found" : "OpenVSP not found");
 		} catch (err) {
-			setStatusMessage(`Error: ${err}`);
+			setScriptAvailable(false);
+			setStatus({ available: false, pythonApiAvailable: false, vspaeroAvailable: false, error: String(err) });
+			setStatusMessage(`VSP check failed: ${err}`);
 		} finally {
 			setLoading(false);
 		}
@@ -3719,12 +3654,13 @@ export function VSPTab() {
 		<box flexDirection="column" flexGrow={1}>
 			<Show when={view() === "status"}>
 				<StatusView
+					scriptAvailable={scriptAvailable()}
 					status={status()}
 					loading={loading()}
-					platform={platform()}
 					onLaunchVSP={launchVSP}
 					onRefresh={refreshStatus}
-					onGoToInstall={() => setView("install")}
+					onGoToInstall={() => changeView("install")}
+					onGoToCreate={() => changeView("create")}
 				/>
 			</Show>
 			<Show when={view() === "install"}>
@@ -3858,10 +3794,9 @@ export function VSPTab() {
 				onSelectIdx={setBrowserIdx}
 				onRefresh={refreshStatus}
 				onLaunchVSP={launchVSP}
-				onInstall={handleInstall}
 			/>
 		),
 		main: <MainContent />,
-		results: <ResultsPanel status={status()} model={model()} results={results()} installProgress={installProgress()} />,
+		results: <ResultsPanel loading={loading()} scriptAvailable={scriptAvailable()} status={status()} model={model()} results={results()} installProgress={installProgress()} />,
 	};
 }

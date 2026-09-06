@@ -247,11 +247,8 @@ async function probeVSPStatus(): Promise<VSPServiceStatus> {
 	const homeDir = process.env.HOME || process.env.USERPROFILE || "";
 	const vspPaths = [
 		join(homeDir, ".local/bin/vsp"),
-		join(homeDir, ".local/bin/vspscript"),
 		"/usr/bin/vsp",
 		"/usr/local/bin/vsp",
-		"/usr/bin/vspscript",
-		"/usr/local/bin/vspscript",
 		"/opt/openvsp/vsp",
 		"/opt/OpenVSP/vsp",
 	];

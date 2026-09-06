@@ -655,3 +655,48 @@ with no remaining findings in this scope. Logs:
 The full-suite baseline above predates this scoped change; it is not claimed
 as a full-suite run of this source. The new test remains pending in the security
 inventory. The fix is local, pending integration.
+
+
+## 2026-09-06 — Truthful VSP setup and compact status (#359)
+
+The VSP landing screen distinguishes Python API, desktop GUI, VSPAERO and
+vspscript evidence. A script binary no longer counts as the desktop GUI.
+Creation and installer actions follow the available components; loading,
+missing and failed checks have distinct guidance. Status details scroll while
+view/action keys remain visible, and view-switch keys are consumed once.
+Removed vspscript paths and failed refreshes no longer retain successful state.
+Help and keybinding documentation describe the current actions.
+
+The scoped VSP acceptance run passed **149 tests across nine files**. A later
+full suite exposed a stale source assertion expecting the old inline resolver;
+it now follows the async setup helper, with the behavioral responsiveness tests
+retained. The subsequent combined CFD/VSP acceptance passed **380 tests across
+34 files**, plus typecheck and lint. Logs:
+`/tmp/aerotui-vsp-setup-acceptance-final.log`,
+`/tmp/aerotui-cfd-cache-review-final-affected.log`,
+`/tmp/aerotui-cfd-cache-review-final-types.log`,
+`/tmp/aerotui-cfd-cache-review-final-lint.log`.
+
+The final maintained terminal run completed **60 captures** at 160×50, 120×40,
+100×30 and 80×24, including VSP paging, opening installer and geometry choices,
+returning to status, CFD editing/scrolling and all eight tabs. Evidence:
+`scripts/e2e/out/layout-20260906T125602Z-umWh/`. Eight PNGs inspected: VSP at
+160×50/100×30/80×24, 80×24 VSP details, 120×40 CFD, and 80×24 CFD editing,
+last setting and commands. Status/actions/footer remain legible and setup
+claims match this host (Python API available, desktop GUI absent). App stderr
+contains only the Bun startup banner. Independent scoped VSP review reported
+no remaining findings.
+
+Failed intermediate navigation captures remain recorded: `layout-20260906T120833Z-5LMJ`
+returned too quickly after Esc; `layout-20260906T121636Z-qFbW` exposed a wrapped
+Create header, tracked under #345; `layout-20260906T122130Z-js5u` unexpectedly
+landed on Model at 100×30. That last failure did not reproduce in the final
+matrix, and its cause has not been established. The completed capture does not
+qualify the compact Create/installer/populated Results screens. Their existing
+layout work remains #345; automatic display probing/preferences remain #361.
+
+The full suite on the intermediate combined source was **3,102 pass, 10 skip,
+4 fail**, 3,116 tests/259 files in 171.99 seconds. Besides the corrected VSP
+assertion, three XFOIL failures reproduce with a long temporary path and pass
+with a short one, now tracked separately. This is not a full-suite pass.
+Log: `/tmp/aerotui-cfd-cache-full-suite.log`.

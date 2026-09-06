@@ -578,7 +578,10 @@ calendar target only after Wave 1 removes the largest feasibility unknowns.
    backend contracts, with supported choices and actionable failures (R5).
 5. Fix the remaining small-terminal layouts (#345) and unlabelled geometric
    exaggeration (#346), driving the actual TUI and inspecting screenshots at
-   every maintained terminal size after UI changes (R6/R7).
+   every maintained terminal size after UI changes (R6/R7). The VSP setup/browser
+   correction (#359) leaves Create/installer forms and populated results for
+   separate acceptance. Remove VSP's automatic display-preference changes and
+   blocking launch/display probes (#361).
 6. Complete native platform/architecture acceptance, remaining security audit,
    artifact/channel checks and classroom trials under R8–R11. Keep publication
    behind the final release gate and owner authorization.

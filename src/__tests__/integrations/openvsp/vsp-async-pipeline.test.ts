@@ -14,7 +14,7 @@
  * fake git/cmake/swig/make/nproc. No installs, network, or host config.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -205,6 +205,24 @@ afterEach(() => {
 });
 
 describe("checkVSPAvailability (async bounded probe)", () => {
+	test("a managed vspscript executable is never advertised as the desktop GUI", async () => {
+		installFixture({ python3: FAKE_PYTHON });
+		process.env.AEROTUI_PYTHON = join(root, "python3");
+		const appHome = join(root, "home");
+		mkdirSync(join(appHome, ".local/bin"), { recursive: true });
+		const scriptPath = join(appHome, ".local/bin/vspscript");
+		writeFileSync(scriptPath, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+		const priorHome = process.env.HOME;
+		try {
+			process.env.HOME = appHome;
+			const status = await checkVSPAvailability();
+			expect(status.executablePath).not.toBe(scriptPath);
+		} finally {
+			if (priorHome === undefined) delete process.env.HOME;
+			else process.env.HOME = priorHome;
+		}
+	});
+
 	test("does not block the event loop (slow which + fake python)", async () => {
 		installFixture({ which: SLOW_WHICH, python3: FAKE_PYTHON });
 		writeFileSync(join(root, "mode"), "installed slow");

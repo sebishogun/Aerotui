@@ -116,6 +116,7 @@ describe("VSPScriptBridge lazy resolution", () => {
 			bridgeSource.indexOf("Resolve vspscript lazily"),
 		);
 		expect(ctor).not.toContain("spawn(");
-		expect(tabSource).toContain("scriptBridge.resolveVspscript()");
+		expect(tabSource).toContain("checkVspscriptForSetup()");
+		expect(tabSource).toContain("await bridge.resolveVspscript()");
 	});
 });

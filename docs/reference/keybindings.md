@@ -160,7 +160,9 @@ like every design change.
 | `j` / `k` | Navigate components / actions |
 | `Enter` | Select / run |
 | `w` | 3D wireframe view (arrows rotate, in-terminal) |
-| `o` | Open the OpenVSP GUI (full interactive 3D) |
+| `o` | Launch the OpenVSP GUI when detected |
+| `i` | Open installer choices for missing VSP components |
+| `PgUp` / `PgDn` | Scroll VSP status details |
 | `r` | Refresh status |
 | `:vsp …` | OpenVSP commands (status / load / export) |
 

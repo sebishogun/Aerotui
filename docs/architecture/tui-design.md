@@ -65,6 +65,12 @@ This is a repeated requirement — new 3-panel views must implement all three.
 In Help (`?`), `j/k` selects a section and `PgUp/PgDn` scrolls its keybindings.
 Changing sections returns the content to the top; `Esc`, `q` or `?` closes Help.
 
+VSP status separates the desktop GUI from the Python API. Its actions follow
+those capabilities: `o` launches a detected GUI, `c` offers geometry when the API
+or the supported vspscript fallback is available, and `i` opens installer choices for missing components. `PgUp/PgDn`
+scroll status details, including long paths and diagnostics. These keys also
+work after engaging Main; `Esc` returns to view navigation.
+
 ## State management
 
 Global state is a SolidJS store (`tui/stores/appStore.ts`): current tab, selected

@@ -64,7 +64,7 @@ THREE_D_SCREENSHOTS=(
 SCREENSHOTS=("${FULL_SCREENSHOTS[@]}")
 CAPTURE_MODE=full
 LAYOUT_SIZES=(160x50 120x40 100x30 80x24)
-LAYOUT_VIEWS=(airfoils analysis design vsp cfd vault chat git cfd-edit cfd-last help help-page guide commands)
+LAYOUT_VIEWS=(airfoils analysis design vsp vsp-details cfd vault chat git cfd-edit cfd-last help help-page guide commands)
 
 plan_layout() {
 	local size view
@@ -809,10 +809,41 @@ scenario_layout() {
 			wait_for_text "[$tab]" 15 || { echo "tab $key did not open $tab" >&2; return 1; }
 			if [ "$tab" = "cfd" ]; then
 				wait_for_any 30 "✓ OpenFOAM" "✗ not detected" >/dev/null || return 1
+			elif [ "$tab" = "vsp" ]; then
+				wait_for_text "OpenVSP setup" 15 || return 1
+				wait_for_any 30 "Python API:" "Press r to check status" >/dev/null || return 1
 			elif [ "$tab" = "vault" ]; then
 				wait_for_text "No polars stored" 15 || { echo "fresh vault is not empty" >&2; return 1; }
 			fi
 			layout_shot "$size-$tab" || return 1
+			if [ "$tab" = "vsp" ]; then
+				# Status details must remain reachable in a short Main panel.
+				send $'\x1b[6~'
+				sleep 0.2
+				wait_for_text "PgUp/PgDn: Details" 5 || return 1
+				layout_shot "$size-vsp-details" || return 1
+				for attempt in {1..10}; do send $'\x1b[5~'; done
+				# Only exercise capability-specific actions that this host offers.
+				# Opening installer choices must not start an installation.
+				if wait_for_text "i: Open installer" 1; then
+					send "i"
+					wait_for_text "Select installation" 10 || return 1
+					send $'\x1b'
+					wait_for_text "› Browser" 5 || return 1
+					send "s"
+					wait_for_text "OpenVSP setup" 10 || return 1
+					echo "ok: $size VSP installer choices opened and returned to status"
+				fi
+				if wait_for_text "c: Create geometry" 1; then
+					send "c"
+					wait_for_text "Select a demo model" 10 || return 1
+					send $'\x1b'
+					wait_for_text "› Browser" 5 || return 1
+					send "s"
+					wait_for_text "OpenVSP setup" 10 || return 1
+					echo "ok: $size VSP geometry choices opened and returned to status"
+				fi
+			fi
 		done
 		send "5"
 		wait_for_text "[cfd]" 15 || return 1
