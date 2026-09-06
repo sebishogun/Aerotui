@@ -291,6 +291,7 @@ src/__tests__/tui/analysis-host-box.test.tsx	8	pending
 src/__tests__/tui/analysis-settings.test.ts	4	pending
 src/__tests__/tui/app-store.test.ts	8	pending
 src/__tests__/tui/bl-helpers.test.ts	8	pending
+src/__tests__/tui/cfd-conditions-layout.test.tsx	5	pending
 src/__tests__/tui/cfd-viewer-store.test.ts	3	pending
 src/__tests__/tui/chat-engagement-interaction.test.tsx	5	pending
 src/__tests__/tui/chat-session-actions.test.ts	5	pending
@@ -321,6 +322,8 @@ src/__tests__/tui/shutdown.test.ts	8	pending
 src/__tests__/tui/slash-menu-interaction.test.tsx	5	pending
 src/__tests__/tui/slash-menu.test.ts	8	pending
 src/__tests__/tui/snapshot-note-editor-interaction.test.tsx	5	pending
+src/__tests__/tui/status-bar-layout.test.tsx	5	pending
+src/__tests__/tui/tab-bar-layout.test.tsx	5	pending
 src/__tests__/tui/tab-order.test.ts	8	pending
 src/__tests__/tui/vault-load-export.test.tsx	5	pending
 src/__tests__/tui/vault-note-editor-interaction.test.tsx	5	pending

@@ -2672,9 +2672,14 @@ export function CommandMode(props: CommandModeProps) {
 				paddingRight={2}
 				flexDirection="row"
 				justifyContent="space-between"
+				flexShrink={0}
 			>
-				<text fg="#ffffff" attributes={TextAttributes.BOLD}>Command Mode</text>
-				<text fg="#e0e0ff">↑/↓:navigate  Ctrl+J/K:airfoil  Tab:complete  Enter:run  Esc:close</text>
+				<text fg="#ffffff" flexShrink={0} attributes={TextAttributes.BOLD}>Command Mode</text>
+				<text fg="#e0e0ff" flexShrink={0}>
+					{terminalDimensions().width >= 140
+						? "↑/↓:navigate  Ctrl+J/K:airfoil  Tab:complete  Enter:run  Esc:close"
+						: "Tab:complete Enter:run Esc:close"}
+				</text>
 			</box>
 			
 			{/* Input line */}

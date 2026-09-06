@@ -126,3 +126,63 @@ banner, version-probe and inventory changes.
   with code 0 after `q`. This is startup feasibility only: the production build,
   owned runtime assets, other workflows, terminal rendering review and other
   native targets still need implementation and validation.
+
+## 2026-09-06 — Restore live visual QA and fix the first screenshot findings (R6/R7)
+
+Reused the existing `scripts/e2e/readme-shots.sh` harness rather than the older
+helpers with obsolete tab numbers and compositor commands. Its new `--layout`
+mode captures all eight tabs plus CFD editing, the final CFD condition, Help,
+the CFD guide and Command Mode at **160×50, 120×40, 100×30 and 80×24**.
+It checks Kitty's actual cell grid after compositor resizing and asserts the
+active tab, an empty private Vault, a visible alpha edit, persistence after
+switching tabs and keyboard access to the final condition. It retains PNGs,
+terminal text, dimensions, starting commit, staged/unstaged change summaries,
+Git status and stderr in a unique ignored output directory. Failures retain a
+last screenshot. README publication is a separate mode. Usage and the status
+of historical helpers are documented in `scripts/e2e/README.md`.
+
+The owner requested tickets before improvements and real screenshots after UI
+changes. The following fixes were driven by those captures:
+
+| Ticket | Confirmed problem | Implemented correction |
+|---|---|---|
+| [#338](https://github.com/sebishogun/Aerotui/issues/338) | Old scripts capture the wrong tabs and lack reliable isolation/assertions | Maintained layout mode, current navigation, owned cleanup and retained evidence |
+| [#341](https://github.com/sebishogun/Aerotui/issues/341) | Active arrow stays on Airfoils; destinations disappear in narrow headers | Reactive indicator and compact labels showing all eight destinations |
+| [#342](https://github.com/sebishogun/Aerotui/issues/342) | CFD labels/values collide and controls become unreachable | Stacked, scrollable conditions; selection follows keyboard navigation; scrollbar has its own space |
+| [#343](https://github.com/sebishogun/Aerotui/issues/343) | Status mode/location/hints overlap | Protected mode/location widths, compact hints and bounded optional content/messages |
+| [#344](https://github.com/sebishogun/Aerotui/issues/344) | Command title is overwritten by its shortcut legend | Separate title and shorter compact-window legend |
+| [#347](https://github.com/sebishogun/Aerotui/issues/347) | An explicit empty Vault unexpectedly acquires the repository's 119 stored polars | Legacy migration only applies to the actual default vault, matching explicit-path intent |
+
+The Vault issue copied the repository's tracked legacy data into the private
+capture directory; it did not modify the source data. Child-process regressions
+verify explicit argument/environment targets stay empty, default migration
+still works, and the original legacy marker remains unchanged.
+
+Before captures include `scripts/e2e/out/layout-20260906T014257Z-ouM1/`
+(CFD collisions and the 100×30 footer failure) and
+`layout-20260906T014810Z-zZPm/` (command title collision).
+The final **52-capture run completed successfully** in
+`scripts/e2e/out/layout-20260906T020509Z-z2AX/`. Actual PNG inspection confirmed
+the scoped fixes, including the previously obscured `Re 6M` preset text and the
+last CFD control at 80×24. Earlier complete runs retain useful before/after
+states. The desktop returned to workspace 1; no capture window remained.
+
+Verification: **122 targeted tests passed** across ten UI/harness/documentation
+files before the final scrollbar assertion; the strengthened CFD regression
+then passed all four sizes and the final harness contract passed all 30 tests.
+Typecheck, lint, shell syntax and whitespace checks pass. Independent review
+found two harness issues (a stale assertion and staged-change provenance), both
+corrected, and independently passed the 38 vault/harness tests afterward.
+
+This accepts the scoped fixes, not R6/R7 as complete. Screenshots also exposed
+remaining short-window collisions in Analysis, Design, VSP, Vault, Chat, Git,
+Help and the guide, tracked in
+[#345](https://github.com/sebishogun/Aerotui/issues/345). Unlabelled geometric
+thickness exaggeration is tracked in
+[#346](https://github.com/sebishogun/Aerotui/issues/346). Native release-binary
+captures, supported terminal protocols/themes, mouse interaction, loaded
+results and the complete student workflow remain required. Solver/reference
+corrections are tracked separately in
+[#339](https://github.com/sebishogun/Aerotui/issues/339) and
+[#340](https://github.com/sebishogun/Aerotui/issues/340). No qualified solver
+support or full production readiness is claimed.

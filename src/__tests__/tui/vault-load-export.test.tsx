@@ -18,7 +18,7 @@ import { parseKeypress } from "@opentui/core";
 import { testRender } from "@opentui/solid";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { VaultTab } from "../../tui/tabs/VaultTab";
 import { TUI_RENDER_OPTIONS } from "../../tui/renderer-options";
 import { generateMockPolar } from "../utils/test-helpers";
@@ -92,6 +92,34 @@ async function createEmptyWorkspace(): Promise<void> {
 	);
 	await initializeVault(tmpVault);
 	refreshStoredPolars();
+}
+
+for (const mode of ["explicit", "environment", "default"] as const) {
+	test(`vault initialization: ${mode} selection only migrates legacy data for the default`, async () => {
+		const legacy = join(tmpHome, "legacy");
+		await mkdir(join(legacy, "polars"), { recursive: true });
+		await writeFile(join(legacy, "aerotui.json"), JSON.stringify({
+			version: "1.0.0", name: "Legacy fixture", defaultSettings: DEFAULT_ANALYSIS_SETTINGS,
+		}));
+		await writeFile(join(legacy, "polars", "migration-marker.txt"), "legacy fixture");
+		const root = resolve(import.meta.dir, "../../..");
+		const entry = resolve(root, "src/tui/stores/appStore.ts");
+		const child = Bun.spawnSync([
+			process.execPath,
+			"--preload", join(root, "node_modules/@opentui/solid/scripts/preload.js"),
+			"-e", `import { initializeVault } from ${JSON.stringify(entry)};
+console.log(JSON.stringify({ ok: await initializeVault(${mode === "explicit" ? JSON.stringify(tmpVault) : ""}) }));`,
+		], {
+			cwd: legacy,
+			env: { ...process.env, AEROTUI_HOME: tmpHome, AEROTUI_VAULT: mode === "environment" ? tmpVault : "" },
+			stdout: "pipe", stderr: "pipe", timeout: 10_000,
+		});
+		expect(child.exitCode, child.stderr.toString()).toBe(0);
+		expect(JSON.parse(child.stdout.toString()).ok).toBe(true);
+		const copied = await Bun.file(join(tmpVault, "polars", "migration-marker.txt")).exists();
+		expect(copied).toBe(mode === "default");
+		expect(await Bun.file(join(legacy, "polars", "migration-marker.txt")).text()).toBe("legacy fixture");
+	});
 }
 
 /** Point the app store's vault at the temp workspace and seed one polar. */

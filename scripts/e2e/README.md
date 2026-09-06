@@ -1,0 +1,43 @@
+# Real-terminal visual checks
+
+Use the maintained `readme-shots.sh` harness for release work. It drives the real
+AeroTUI in Kitty on Hyprland, captures the owned window with Grim, and restores
+the original workspace afterward. It uses an isolated app home, vault, output
+folder and temporary directory. Do not run two captures at the same time.
+
+```sh
+bash scripts/e2e/readme-shots.sh --plan-layout
+bash scripts/e2e/readme-shots.sh --check-layout
+timeout 240s bash scripts/e2e/readme-shots.sh --layout
+```
+
+Layout mode visits all eight current tabs (`4` VSP, `5` CFD, `6` Vault, `7` Chat,
+`8` Git), verifies the active tab in the status bar, changes CFD alpha from 5 to
+5.5 degrees and restores it, navigates to the last CFD setting, and opens/closes
+help, the CFD guide and commands. It verifies the
+actual terminal grid after resizing to 160×50, 120×40, 100×30 and 80×24. Layout mode uses a smaller font so the
+160×50 case fits a 1080p desktop.
+
+Each run prints a unique `scripts/e2e/out/layout-…` directory containing PNGs,
+plain terminal text, capture dimensions, the starting commit and working-tree
+summary (including staged changes), Git status, app stderr and a capture status. Failures retain the last screenshot
+and diagnostics. These generated files are ignored by Git. Layout mode does not
+run CFD solvers or update the README screenshots.
+
+A successful script run only proves the captures and scripted interactions
+completed. Open the PNGs and inspect labels, values, borders, focus indicators,
+graphics, scrolling and overlays. Record the review and any new tickets in
+`docs/roadmap/RELEASE_EXECUTION.md`. For UI changes, retain before/after captures
+and repeat the relevant rendered interaction tests. A screenshot of a loading
+screen is not evidence that a solver or analysis worked.
+
+The existing publication modes remain available: `--plan`, `--plan-3d`,
+`--check`, `--3d`, and the full capture with no arguments. They exercise real
+analysis/VSP/CFD workflows and publish validated images into
+`docs/assets/screenshots`; read their prerequisites and scenario before running.
+
+Older helpers (`render-capture.sh`, `cfd-render-diag.sh`,
+`guide-cfd-verify.sh`, `smoke-test.sh`, `tab-order-verify.sh`) are historical
+scenario references. Several have stale tab numbers, obsolete compositor
+commands and shared app paths. Port any needed scenarios into the isolated
+harness before using them for release evidence; #338 tracks that work.

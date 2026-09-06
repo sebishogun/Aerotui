@@ -2756,7 +2756,10 @@ export async function initializeVault(
 	try {
 		// One-time, non-destructive seed from a legacy cwd vault (the TUI's old default)
 		// so switching to the shared default dir doesn't orphan existing polars.
-		migrateLegacyCwdVault(path);
+		// An explicitly selected vault must start with its own contents.
+		if (!workspacePath && !process.env.AEROTUI_VAULT && path === getDefaultVaultDir()) {
+			migrateLegacyCwdVault(path);
+		}
 		const vault = initVault(path);
 		const workspace = await vault.loadWorkspace();
 

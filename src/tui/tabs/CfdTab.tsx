@@ -7,13 +7,13 @@
  * Cl/Cd/Cm + a CL-convergence sparkline. Phase 1 is NACA 0012; arbitrary airfoils
  * are next.
  */
-import { TextAttributes } from "@opentui/core";
+import { type ScrollBoxRenderable, TextAttributes } from "@opentui/core";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import {
 	useRenderer,
 	useTerminalDimensions,
 } from "@opentui/solid";
-import { For, Show, batch, createEffect, createMemo, createSignal, onMount } from "solid-js";
+import { For, Show, batch, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { unwrap } from "solid-js/store";
 import {
 	type FoamResult,
@@ -106,10 +106,6 @@ const FIELD_UNITS: Record<string, string> = { p: "Pa", U: "m/s", Ma: "" };
 export function CfdTab() {
 	const renderer = useRenderer();
 	const dims = useTerminalDimensions();
-	// The browser panel is ~25% of the window. Below ~34 cols there isn't room for
-	// an aligned "label    value" line, so stack the value under the label instead
-	// of letting it wrap mid-word.
-	const condWide = createMemo(() => dims().width * 0.25 >= 34);
 	const [status, setStatus] = createSignal<OpenFOAMStatus | null>(null);
 	// Detecting OpenFOAM cold-spawns two bash shells (~2.5 s); do it async so the
 	// tab paints a loading screen instead of freezing, then clears when done.
@@ -245,6 +241,23 @@ export function CfdTab() {
 				}),
 		},
 	];
+
+	let conditionsScroll: ScrollBoxRenderable | undefined;
+	let conditionsScrollTimer: ReturnType<typeof setTimeout> | undefined;
+	const keepSelectedControlVisible = (): void => {
+		if (conditionsScrollTimer) clearTimeout(conditionsScrollTimer);
+		conditionsScrollTimer = setTimeout(() => {
+			conditionsScroll?.scrollChildIntoView(`cfd-condition-${selectedControl()}`);
+		}, 0);
+	};
+	createEffect(() => {
+		selectedControl();
+		dims();
+		keepSelectedControlVisible();
+	});
+	onCleanup(() => {
+		if (conditionsScrollTimer) clearTimeout(conditionsScrollTimer);
+	});
 
 	// In-terminal GPU field views — ParaView parity in the terminal. `f` cycles
 	// none → surface (field ON the airfoil) → volume (the flow-plane contour AROUND
@@ -804,85 +817,59 @@ export function CfdTab() {
 
 	return {
 		browser: (
-			<box flexDirection="column" padding={1}>
-				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
-					OpenFOAM CFD
-				</text>
-				<text fg="#ffaa00">(in development)</text>
-				<box height={1} />
-				<Show
-					when={!detecting()}
-					fallback={<text fg="#ffaa00">⏳ detecting…</text>}
-				>
-					<Show
-						when={status()?.available}
-						fallback={<text fg="#ff4444">✗ not detected</text>}
-					>
-						<text fg="#00ff88">✓ OpenFOAM {status()!.version}</text>
-					</Show>
-				</Show>
-				<box height={1} />
-				<text fg="#888888">Conditions (j/k pick · h/l adjust)</text>
-				<For each={controls}>
-					{(c, i) => (
-						<Show
-							when={condWide()}
-							fallback={
-								<box flexDirection="column">
-									<text fg={i() === selectedControl() ? "#00ff88" : "#666666"}>
-										{i() === selectedControl() ? "› " : "  "}
-										{c.label}
-									</text>
-									<text fg={i() === selectedControl() ? "#ffffff" : "#aaaaaa"}>
-										{"      "}
-										{c.value()}
-									</text>
-								</box>
-							}
-						>
-							<box flexDirection="row">
-								<text fg={i() === selectedControl() ? "#00ff88" : "#666666"}>
-									{i() === selectedControl() ? "› " : "  "}
-									{c.label.padEnd(16)}
-								</text>
-								<text fg={i() === selectedControl() ? "#ffffff" : "#aaaaaa"}>
-									{c.value()}
-								</text>
-							</box>
+			<box flexDirection="column" padding={1} height="100%">
+				<box flexDirection="column" flexShrink={0} paddingBottom={1}>
+					<text fg="#00aaff" attributes={TextAttributes.BOLD}>OpenFOAM CFD</text>
+					<text fg="#ffaa00">(in development)</text>
+					<Show when={!detecting()} fallback={<text fg="#ffaa00">⏳ detecting…</text>}>
+						<Show when={status()?.available} fallback={<text fg="#ff4444">✗ not detected</text>}>
+							<text fg="#00ff88">✓ OpenFOAM {status()!.version}</text>
 						</Show>
-					)}
-				</For>
-				<Show
-					when={condWide()}
-					fallback={
-						<box flexDirection="column">
-							<text fg="#666666">{"  "}Re (from Analysis)</text>
-							<text fg="#888888">{"      "}{re().toExponential(1)}</text>
-						</box>
-					}
+					</Show>
+				</box>
+				<scrollbox
+					id="cfd-conditions-scroll"
+					ref={(node: ScrollBoxRenderable) => { conditionsScroll = node; }}
+					flexGrow={1}
+					minHeight={0}
+					scrollX={false}
+					contentOptions={{ paddingRight: 1 }}
+					onSizeChange={keepSelectedControlVisible}
 				>
-					<box flexDirection="row">
-						<text fg="#666666">{"  "}{"Re (Analysis)".padEnd(16)}</text>
-						<text fg="#888888">{re().toExponential(1)}</text>
+					<For each={controls}>
+						{(control, index) => (
+							<box id={`cfd-condition-${index()}`} flexDirection="column" flexShrink={0} paddingBottom={1}>
+								<text height={1} fg={index() === selectedControl() ? "#00ff88" : "#888888"}>
+									{index() === selectedControl() ? "› " : "  "}{control.label}
+								</text>
+								<box paddingLeft={2} flexShrink={0}>
+									<text fg={index() === selectedControl() ? "#ffffff" : "#aaaaaa"}>{control.value()}</text>
+								</box>
+							</box>
+						)}
+					</For>
+					<box flexDirection="column" flexShrink={0} paddingBottom={1}>
+						<text fg="#888888">Re (from Analysis)</text>
+						<text fg="#aaaaaa">{re().toExponential(1)}</text>
 					</box>
-				</Show>
-				<box height={1} />
-				<text fg="#666666">Enter: engage panel to edit</text>
-				<text fg={running() ? "#ffaa00" : "#00ff88"}>
-					{running() ? "running…" : "r: run point · p: polar sweep"}
-				</text>
-				<Show when={loadedFoamCase()}>
-					{(c: () => LoadedFoamCase) => (
-						<box flexDirection="column">
-							<box height={1} />
-							<text fg="#ffaa00">loaded case</text>
-							<text fg="#888888">{c().label}</text>
-							<text fg="#666666">{c().fields.length} fields · Shift+F to cycle</text>
-						</box>
-					)}
-				</Show>
-				<box height={1} />
-				<text fg="#444444">:foam &lt;path&gt; loads a case</text>
+					<Show when={loadedFoamCase()}>
+						{(loaded: () => LoadedFoamCase) => (
+							<box flexDirection="column" flexShrink={0} paddingBottom={1}>
+								<text fg="#ffaa00">loaded case</text>
+								<text fg="#888888">{loaded().label}</text>
+								<text fg="#888888">{loaded().fields.length} fields · Shift+F cycles</text>
+							</box>
+						)}
+					</Show>
+					<text fg="#888888" flexShrink={0}>:foam &lt;path&gt; loads a case</text>
+				</scrollbox>
+				<box flexDirection="column" flexShrink={0} paddingTop={1}>
+					<text fg="#888888">Enter edit · Esc back</text>
+					<text fg="#888888">j/k choose · h/l adjust</text>
+					<text fg={running() ? "#ffaa00" : "#00ff88"}>
+						{running() ? "running…" : "r run · p polar"}
+					</text>
+				</box>
 			</box>
 		),
 		main: (
