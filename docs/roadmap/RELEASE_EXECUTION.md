@@ -322,3 +322,35 @@ of solver stopping and the declared residual/force policy is tracked in
 [#350](https://github.com/sebishogun/Aerotui/issues/350). Evidence is retained in
 `/tmp/aerotui-su2-output-contract-zpvvqtjm`. Neither this output experiment nor
 the recovered high y-plus values establish numerical qualification.
+
+## 2026-09-06 — Preserve measured wall and surface output (#349)
+
+Owned OpenFOAM results now read the actual `postProcessing/yPlus/0/yPlus.dat`
+file, independently of console logging. The last airfoil-wall measurement must
+match the final force sample. Missing, stale, duplicate, unordered, negative,
+non-finite or inconsistent measurements fail with a typed output error. The
+reader bounds bytes/lines, verifies case containment and the opened regular
+file, and retains the byte count and SHA-256 with the measurement artifact.
+A named-pipe regression reproduced a blocked open; nonblocking open now rejects
+that file type before reading. Ephemeral cases preserve the measurements but
+return no removed artifact paths. The tutorial adapter is unchanged.
+
+SU2 explicitly requests primitive output fields and disables compact restart
+filtering, which otherwise also removes Cp/y-plus from surface CSV in 8.5.0.
+The golden config and a permanent opt-in output regression cover that behavior.
+The output test uses the generated mesh and emitted config with the unmodified
+solver; it checks the actual surface parser independently of the full adapter's
+still-open mesh-statistic diagnostic issue (#340).
+
+Validation: **346 CFD/documentation tests pass**, including the final missing-file
+and named-pipe regressions. Typecheck, lint and support-manifest consistency pass.
+Independent review passed 67 affected tests with no remaining important findings
+in the scoped output fix. All **five real Foundation 13 integration tests pass**
+with measured y-plus and artifact checks (73.48 seconds), and the **pinned SU2
+8.5.0 output regression passes** (12.61 seconds). Logs:
+`/tmp/aerotui-yplus-live.log`, `/tmp/aerotui-su2-surface-live.log`,
+`/tmp/aerotui-yplus-final-targeted.log`. No TUI layout changed in this fix.
+
+The recovered values are evidence, not acceptance. Wall-resolution gating and
+new near-wall meshes remain tracked in #351; solver stopping policy remains
+#350. The support manifest remains unqualified pending the numerical studies.

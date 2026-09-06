@@ -32,6 +32,11 @@ function request(): CfdRequest {
 }
 
 describe("typed SU2 configuration", () => {
+	test("retains primitive surface fields when SU2 would otherwise write compact restart columns", () => {
+		const config = renderSu2Config(createSu2LowSpeedConfig(request()));
+		expect(config).toContain("WRT_RESTART_COMPACT= NO\n");
+		expect(config).toContain("VOLUME_OUTPUT= (COORDINATES, SOLUTION, PRIMITIVE)\n");
+	});
 	test("renders the complete low-speed preset in stable golden order", async () => {
 		const expected = await readFile(goldenUrl, "utf8");
 		const cfdRequest = request();

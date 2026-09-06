@@ -8,7 +8,6 @@ import {
 	type FoamResult,
 	type FoamRunOptions,
 	type OpenFOAMPreparedTutorialCase,
-	parseYPlusLine,
 	prepareOpenFOAMTutorialCase,
 } from "../../openfoam/service";
 import {
@@ -53,6 +52,7 @@ import {
 	createActivatedOpenFOAMRunner,
 } from "../openfoam/command";
 import { OPENFOAM_TUTORIAL_CONTRACT } from "../openfoam/physical-contract";
+import { readOpenFOAMYPlus } from "../openfoam/y-plus";
 import {
 	OPENFOAM_LOW_SPEED_STEADY_PRESET,
 	type SupportedOpenFOAMDistribution,
@@ -528,15 +528,11 @@ function ownedLogParser(
 	readonly residuals: ReturnType<typeof createOpenFoamResidualTracker>;
 	readonly push: (text: string) => void;
 	readonly finish: () => void;
-	readonly yPlus: () => ReturnType<typeof parseYPlusLine>;
 } {
 	const residuals = createOpenFoamResidualTracker();
 	let tail = "";
-	let yPlus: ReturnType<typeof parseYPlusLine> = null;
 	const parseLine = (line: string): void => {
 		updateOpenFoamResiduals(residuals, line);
-		const parsedYPlus = parseYPlusLine(line);
-		if (parsedYPlus) yPlus = parsedYPlus;
 		const iteration = Number(line.match(/^\s*Time\s*=\s*(\d+)/)?.[1]);
 		if (Number.isSafeInteger(iteration) && iteration >= 0) {
 			emitEvent?.({
@@ -562,7 +558,6 @@ function ownedLogParser(
 			if (tail) parseLine(tail);
 			tail = "";
 		},
-		yPlus: () => yPlus,
 	};
 }
 
@@ -887,6 +882,9 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 						&& capability.support === "qualified"
 							? "qualified"
 							: "diagnostic-only";
+					const yPlusOutput = processResult.success
+						? await readOpenFOAMYPlus(caseDir, forceOutput.parsed.iterations)
+						: undefined;
 					const artifacts: CfdArtifactDescriptor[] = request.retention.retainCase
 						? [
 								{
@@ -895,13 +893,13 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 									format: "openfoam-force-coefficients",
 									bytes: forceOutput.bytes,
 								},
+								...(yPlusOutput ? [yPlusOutput.artifact] : []),
 								...fieldArtifacts,
 								{ kind: "case", path: caseDir, format: "openfoam-case" },
 							]
 						: [];
 					emit(emitEvent, "validating-result", "Validating neutral CFD result");
 					const finishedAt = now().toISOString();
-					const yPlus = progress.yPlus();
 					return createCfdResult({
 						requestId: request.id,
 						backend: "openfoam",
@@ -931,9 +929,7 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 							maximumSkewness: convertedMesh.maximumSkewness,
 							maximumNonOrthogonality: convertedMesh.maximumNonOrthogonality,
 						},
-						yPlus: yPlus
-							? { minimum: yPlus.min, maximum: yPlus.max, average: yPlus.average }
-							: undefined,
+						yPlus: yPlusOutput?.summary,
 						artifacts,
 						provenance: {
 							aerotuiVersion,

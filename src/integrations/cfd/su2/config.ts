@@ -218,6 +218,9 @@ export function renderSu2Config(config: Su2LowSpeedConfig): string {
 		`KIND_TURB_MODEL= ${config.turbulenceModel}`,
 		"MATH_PROBLEM= DIRECT",
 		"RESTART_SOL= NO",
+		// SU2 applies compact restart filtering to SURFACE_CSV as well. Keep
+		// primitive fields (Cp/y-plus) required by the owned surface contract.
+		"WRT_RESTART_COMPACT= NO",
 		"TIME_MARCHING= NO",
 		"SYSTEM_MEASUREMENTS= SI",
 		"INC_NONDIM= DIMENSIONAL",
@@ -269,6 +272,7 @@ export function renderSu2Config(config: Su2LowSpeedConfig): string {
 		"TABULAR_FORMAT= CSV",
 		`CONV_FILENAME= ${files.history}`,
 		`OUTPUT_FILES= ${names(output.files)}`,
+		"VOLUME_OUTPUT= (COORDINATES, SOLUTION, PRIMITIVE)",
 		`SCREEN_OUTPUT= ${names(output.screenFields)}`,
 		`HISTORY_OUTPUT= ${names(output.historyFields)}`,
 		`OUTPUT_WRT_FREQ= ${formatNumber(output.frequency)}`,

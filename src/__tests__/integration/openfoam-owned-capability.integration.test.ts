@@ -55,6 +55,13 @@ describe("owned OpenFOAM capability case", () => {
 				expect(result.mesh?.physicalChord).toBe(chord);
 				expect(result.mesh?.span).toBe(measured.span);
 				expect(result.provenance.reference.area).toBeCloseTo(measured.span * chord, 12);
+				expect(result.yPlus).toBeDefined();
+				expect(result.yPlus!.maximum).toBeGreaterThan(0);
+				expect(result.yPlus!.minimum).toBeLessThanOrEqual(result.yPlus!.average!);
+				expect(result.yPlus!.average!).toBeLessThanOrEqual(result.yPlus!.maximum);
+				expect(result.artifacts).toContainEqual(expect.objectContaining({
+					format: "openfoam-y-plus", bytes: expect.any(Number), sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+				}));
 				results.push(result);
 			}
 			// This checks dimensional similarity of finite partial solves. It does

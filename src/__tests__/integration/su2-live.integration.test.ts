@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateNACA4 } from "../../core/airfoil";
-import { createSu2Backend } from "../../integrations/cfd/backends/su2";
+import { createSu2Backend, SU2_CONFIG_FILENAME } from "../../integrations/cfd/backends/su2";
 import type { CfdCapabilityReport } from "../../integrations/cfd/backend";
 import { createCfdCaseStore } from "../../integrations/cfd/case-store";
 import { createCfdRequest } from "../../integrations/cfd/types";
+import { parseSu2Surface } from "../../integrations/cfd/su2/surface-parser";
 import { runCommandTreeArgv } from "../../integrations/process-runner";
 
 const enabled = process.env.AEROTUI_RUN_SU2_INTEGRATION === "1";
@@ -49,55 +50,61 @@ const liveTestName = skipReason
 	? `SU2 live integration skipped: ${skipReason}`
 	: "runs the generated NACA 0012 case through SU2 8.5.0";
 
+async function prepareLiveCase(root: string) {
+	const airfoil = generateNACA4("0012");
+	const request = createCfdRequest({
+		geometry: { name: airfoil.name, ...airfoil.coordinates! },
+		alpha: 0,
+		reynolds: 6_000_000,
+		mach: 0.15,
+		preset: "low-speed-steady",
+		mesh: "coarse",
+		backend: "su2",
+		iterations: 200,
+		signal: AbortSignal.timeout(180_000),
+		output: { sampleEvery: 1, maximumSamples: 500 },
+		fieldExport: { surface: true, volume: false, fields: ["p", "U", "nuTilda"] },
+	});
+	const capability: CfdCapabilityReport = {
+		backend: "su2",
+		detected: true,
+		available: true,
+		distributionFamily: "su2",
+		version: "8.5.0",
+		executablePaths: { SU2_CFD: su2Executable! },
+		solverFamilies: ["INC_RANS"],
+		turbulenceModels: ["SA"],
+		transitionModels: [],
+		meshUtilities: ["gmsh"],
+		fieldConverters: ["SURFACE_CSV"],
+		platform: process.platform,
+		architecture: process.arch,
+		support: "diagnostic-only",
+		testedVersionRange: null,
+		supportManifestRevision: "live-diagnostic",
+		unsupportedReasons: ["Live smoke output is not qualification evidence"],
+	};
+	const backend = createSu2Backend({
+		gmshExecutable: gmshExecutable!,
+		solverTimeoutMs: 15 * 60 * 1_000,
+		createCaseStore: (cfdRequest) =>
+			createCfdCaseStore({
+				backend: "su2",
+				casePrefix: "su2-live-",
+				root: join(root, "runs"),
+				retainedCaseCount: cfdRequest.retention.retainCase ? 1 : 0,
+				retainedCaseMaxAgeMs: cfdRequest.retention.maximumAgeMs,
+			}),
+	});
+	return { backend, prepared: await backend.prepare(request, capability) };
+}
+
 liveTest(liveTestName, async () => {
 	const root = await mkdtemp(join(tmpdir(), "aerotui-su2-live-"));
 	try {
-		const airfoil = generateNACA4("0012");
-		const request = createCfdRequest({
-			geometry: { name: airfoil.name, ...airfoil.coordinates! },
-			alpha: 0,
-			reynolds: 6_000_000,
-			mach: 0.15,
-			preset: "low-speed-steady",
-			mesh: "coarse",
-			backend: "su2",
-			iterations: 200,
-			output: { sampleEvery: 1, maximumSamples: 500 },
-			fieldExport: { surface: true, volume: false, fields: ["p", "U", "nuTilda"] },
-		});
-		const capability: CfdCapabilityReport = {
-			backend: "su2",
-			detected: true,
-			available: true,
-			distributionFamily: "su2",
-			version: "8.5.0",
-			executablePaths: { SU2_CFD: su2Executable! },
-			solverFamilies: ["INC_RANS"],
-			turbulenceModels: ["SA"],
-			transitionModels: [],
-			meshUtilities: ["gmsh"],
-			fieldConverters: ["SURFACE_CSV"],
-			platform: process.platform,
-			architecture: process.arch,
-			support: "diagnostic-only",
-			testedVersionRange: null,
-			supportManifestRevision: "live-diagnostic",
-			unsupportedReasons: ["Live smoke output is not qualification evidence"],
-		};
-		const backend = createSu2Backend({
-			gmshExecutable: gmshExecutable!,
-			solverTimeoutMs: 15 * 60 * 1_000,
-			createCaseStore: (cfdRequest) =>
-				createCfdCaseStore({
-					backend: "su2",
-					casePrefix: "su2-live-",
-					root: join(root, "runs"),
-					retainedCaseCount: cfdRequest.retention.retainCase ? 1 : 0,
-					retainedCaseMaxAgeMs: cfdRequest.retention.maximumAgeMs,
-				}),
-		});
+		const { backend, prepared } = await prepareLiveCase(root);
 
-		const result = await backend.execute(await backend.prepare(request, capability));
+		const result = await backend.execute(prepared);
 		expect(result.status).toBe("completed");
 		expect(result.support).toBe("diagnostic-only");
 		expect(Number.isFinite(result.CL)).toBe(true);
@@ -108,4 +115,28 @@ liveTest(liveTestName, async () => {
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}
-});
+}, 200_000);
+
+// This isolates SU2's actual file-output contract from the known upstream
+// mesh-statistic NaN (#340). The end-to-end adapter test above remains separate;
+// successful export neither accepts that diagnostic nor qualifies the solver.
+liveTest("SU2 8.5.0 output retains required pressure and wall-resolution columns", async () => {
+	const root = await mkdtemp(join(tmpdir(), "aerotui-su2-output-"));
+	try {
+		const { prepared } = await prepareLiveCase(root);
+		const output = await runCommandTreeArgv({
+			args: [su2Executable!, SU2_CONFIG_FILENAME, "--threads", "2"],
+			cwd: prepared.caseDir, timeout: 150_000, signal: prepared.request.signal,
+			maxOutputBytes: 16 * 1024 * 1024, stdin: "ignore", stdio: "pipe",
+		});
+		expect(output.success, output.stderr.slice(-2_000)).toBe(true);
+		const parsed = parseSu2Surface(await readFile(join(prepared.caseDir, "surface_flow.csv")));
+		expect(parsed.count).toBeGreaterThan(100);
+		expect(parsed.pressureCoefficient.every(Number.isFinite)).toBe(true);
+		expect(parsed.yPlusSummary.maximum).toBeGreaterThan(0);
+		expect(parsed.yPlusSummary.minimum).toBeLessThanOrEqual(parsed.yPlusSummary.average!);
+		expect(parsed.yPlusSummary.average!).toBeLessThanOrEqual(parsed.yPlusSummary.maximum);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
+}, 200_000);

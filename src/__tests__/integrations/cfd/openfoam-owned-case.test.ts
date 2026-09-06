@@ -131,6 +131,9 @@ function fakeOpenFOAMSolver(calls: RunCommandTreeArgvOptions[]): CfdArgvRunner {
 			rows[index] = `${index * 25} ${0.0082 + index * 1e-8} 0 ${0.45 + index * 1e-7} 0 ${-0.02 + index * 1e-7} 0 0 0`;
 		}
 		writeFileSync(join(forceDirectory, "coefficient.dat"), `${rows.join("\n")}\n`);
+		const yPlusDirectory = join(command.cwd, "postProcessing", "yPlus", "0");
+		mkdirSync(yPlusDirectory, { recursive: true });
+		writeFileSync(join(yPlusDirectory, "yPlus.dat"), "# Time patch min max average\n2500 airfoil-wall 0.2 1.5 0.8\n");
 		for (const chunk of [
 			"Time = 2500\nSolving for p, Initial residual = 1e-7, Final residual = 1e-9\n",
 			"Solving for Ux, Initial residual = 2e-7, Final residual = 1e-9\n",
@@ -207,6 +210,43 @@ function capability(
 }
 
 describe("owned OpenFOAM low-speed case", () => {
+	test("reads final y-plus evidence without console logging and retains its artifact", async () => {
+		const calls: RunCommandTreeArgvOptions[] = [];
+		const solver = fakeOpenFOAMSolver([]);
+		const backend = createOpenFOAMBackend({
+			gmshRun: fakeOpenFOAMTools(calls),
+			solverRun: async (command) => {
+				const result = await solver({
+					...command,
+					onOutput: (chunk) => { if (!chunk.includes("y+")) command.onOutput?.(chunk); },
+				});
+				const directory = join(command.cwd!, "postProcessing", "yPlus", "0");
+				mkdirSync(directory, { recursive: true });
+				writeFileSync(join(directory, "yPlus.dat"), "# Time patch min max average\n0 airfoil-wall 0.1 0.5 0.2\n2500 airfoil-wall 11.9 174.5 59.6\n");
+				return result;
+			},
+		});
+		const prepared = await backend.prepare(request(), capability());
+		const result = await backend.execute(prepared);
+		expect(result.yPlus).toEqual({ minimum: 11.9, maximum: 174.5, average: 59.6 });
+		expect(result.artifacts).toContainEqual(expect.objectContaining({
+			kind: "log", format: "openfoam-y-plus", path: join(prepared.caseDir, "postProcessing", "yPlus", "0", "yPlus.dat"),
+		}));
+	});
+	test("does not substitute console y-plus when the owned measurement file is missing", async () => {
+		const solver = fakeOpenFOAMSolver([]);
+		const backend = createOpenFOAMBackend({
+			gmshRun: fakeOpenFOAMTools([]),
+			solverRun: async (command) => {
+				const output = await solver(command);
+				rmSync(join(command.cwd!, "postProcessing", "yPlus"), { recursive: true, force: true });
+				return output;
+			},
+		});
+		const prepared = await backend.prepare(request(), capability());
+		await expect(backend.execute(prepared)).rejects.toMatchObject({ code: "malformed-output" });
+		expect(existsSync(join(prepared.caseDir, CASE_MARKER_FILE))).toBe(false);
+	});
 	test.each([
 		"Floating point exception (core dumped)\n",
 		"Initial residual = nan\n",
@@ -567,6 +607,7 @@ describe("owned OpenFOAM low-speed case", () => {
 		expect(result.provenance.meshDigest).toMatch(/^[a-f0-9]{64}$/);
 		expect(result.artifacts.map(({ kind }) => kind)).toEqual([
 			"log",
+			"log",
 			"surface",
 			"volume",
 			"case",
@@ -592,6 +633,7 @@ describe("owned OpenFOAM low-speed case", () => {
 			"-latestTime",
 		]);
 		expect(result.artifacts.map(({ kind }) => kind)).toEqual([
+			"log",
 			"log",
 			"surface",
 			"volume",
