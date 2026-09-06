@@ -71,6 +71,13 @@ The server implements the Model Context Protocol specification over stdio using 
 
 ---
 
+The stdio boundary preserves client request IDs, including `0` and the empty
+string, while giving the SDK unique positive internal IDs for reliable
+cancellation. Client EOF closes the protocol and aborts its requests. Doctor
+forwards that signal to owned probes; other long-running tools still need their
+own signal propagation acceptance. Pending output and delayed stream errors
+remain owned through shutdown.
+
 ## Server Execution
 
 ### Standalone (Source)
@@ -133,7 +140,7 @@ Registered tools: 59
 | `design_save_snapshot` | Snapshot current airfoil geometry, analysis result, and notes into the git-backed store. | `airfoil`, `alpha?`, `Re?`, `note?`, `engine?` |
 | `design_restore_snapshot` | Restore an airfoil from a git-backed snapshot by ID. | `id` |
 | `design_compare_snapshots` | Compare geometry (t/c, camber, TE) and performance deltas between two snapshots. | `idA`, `idB` |
-| `env_doctor` | Check installed analysis engines and dependencies (XFOIL, NeuralFoil, OpenVSP, OpenFOAM, etc.). | _(none)_ |
+| `env_doctor` | Shared dependency evidence, feature readiness and separate scientific support. Routine detection or explicit bounded verification. | `features?`, `verify?`, `timeout_ms?` |
 | `neuralfoil_status` | Query NeuralFoil ML Python bridge status and availability. | _(none)_ |
 | `get_config` | Retrieve the active resolved configuration (built-in defaults merged with config.toml). | _(none)_ |
 | `learn_list_modules` | List interactive Learn aerospace course curriculum modules and sections. | _(none)_ |
@@ -210,6 +217,45 @@ AeroTUI provides structured MCP resources:
 ---
 
 ## Client Configuration
+
+### Environment diagnostics
+
+CLI `doctor --json` and MCP `env_doctor` return the same schema-versioned report:
+`schemaVersion`, `platform`, `dependencies`, `features`, `selectedFeatures`,
+`ready` and `collection`. NeuralFoil is included in JSON. The legacy
+`installed`/`required` booleans and `allRequiredInstalled` are replaced by
+per-dependency states and selected feature readiness.
+
+```bash
+aerotui doctor --json
+aerotui doctor --feature neuralfoil --verify --json
+aerotui doctor --feature openfoam --verify --check-timeout-ms 60000
+```
+
+The equivalent MCP arguments are `features: ["neuralfoil"]`, `verify: true`,
+and optional `timeout_ms`. Repeat CLI `--feature` for multiple features; the
+report's `features` keys list the supported IDs. A focused check inspects only
+those feature requirements. Omit features for core readiness plus optional
+inventory. Core covers browsing, design and analytical estimates, so absent
+optional solvers do not make the default doctor fail.
+
+Default detection does not run model inference or a CFD case. Use `--verify`
+or MCP `verify: true` for functional checks. `detected` means presence evidence;
+`operational` requires a successful named operation. `not-checked` means the
+check is unavailable, inconclusive or was not requested; it does not mean
+missing. OpenVSP, fonts, libraries and provider adapters are still being adopted
+and can report `not-checked` even when their separate integration works.
+
+CLI exits zero only when selected features are ready and collection completed;
+it exits one for an unready, invalid, timed-out or incomplete check. SIGINT and
+SIGTERM cancel owned probes and return 130 and 143. MCP cancellation also reaches
+owned probes in eager and lazy modes. MCP still returns a valid report when a
+feature is unready; consumers inspect `ready` and `collection.status`.
+
+Detection defaults to a 20-second collection deadline and verification to
+60 seconds, with bounded cleanup afterward. Science qualification is separate
+from operational readiness; a passed capability check does not certify CFD
+accuracy. These diagnostics do not install dependencies or start services.
 
 ### Automated Setup
 

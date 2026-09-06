@@ -16,7 +16,7 @@
  */
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { OwnedStdioServerTransport } from "./stdio-lifecycle";
 import { z, type ZodType } from "zod";
 import { AEROTUI_VERSION } from "../version";
 import { TOOL_CATALOG, deriveParameters, type MCPToolParameter } from "./catalog";
@@ -88,6 +88,7 @@ const server = new McpServer({
 	name: "aerotui",
 	version: AEROTUI_VERSION,
 });
+let activeTransport: OwnedStdioServerTransport | undefined;
 
 // =============================================================================
 // Lazy Router Mode
@@ -278,7 +279,7 @@ if (LAZY_ROUTER_MODE) {
 				arguments: z.record(z.any()).describe("Tool arguments as JSON object"),
 			},
 		},
-		async ({ tool_name, arguments: args }) => {
+		async ({ tool_name, arguments: args }, extra) => {
 			const found = findToolInRegistry(tool_name);
 			if (!found) {
 				return {
@@ -348,7 +349,7 @@ if (LAZY_ROUTER_MODE) {
 					};
 				}
 				const parsedArgs = registration.schema.parse(normalizedArgs);
-				return await registration.handler(parsedArgs);
+				return await registration.handler(parsedArgs, { signal: extra.signal });
 			} catch (error) {
 				return {
 					content: [{ type: "text", text: formatExecuteError(tool_name, error) }],
@@ -376,7 +377,8 @@ function formatExecuteError(toolName: string, error: unknown): string {
 // Tool Handlers Map (used by execute_tool dispatcher)
 // =============================================================================
 
-type ToolHandler = (args: Record<string, unknown>) => Promise<ToolResult>;
+type ToolContext = { signal?: AbortSignal };
+type ToolHandler = (args: Record<string, unknown>, context?: ToolContext) => Promise<ToolResult>;
 interface ToolRegistration {
 	schema: z.ZodType<Record<string, unknown>>;
 	handler: ToolHandler;
@@ -392,7 +394,7 @@ const TOOL_HANDLERS: Record<string, ToolRegistration> = {};
 function registerTool<S extends Record<string, ZodType>>(
 	name: string,
 	schema: S,
-	handler: (args: { [K in keyof S]: z.infer<S[K]> }) => Promise<ToolResult>,
+	handler: (args: { [K in keyof S]: z.infer<S[K]> }, context?: ToolContext) => Promise<ToolResult>,
 ) {
 	TOOL_HANDLERS[name] = {
 		schema: z.object(schema) as z.ZodType<Record<string, unknown>>,
@@ -406,7 +408,9 @@ function registerTool<S extends Record<string, ZodType>>(
 		server.tool(
 			name,
 			schema as Record<string, ZodType>,
-			async (args: unknown) => handler(args as never),
+			async (args: unknown, extra) => {
+				return await handler(args as never, { signal: extra.signal });
+			},
 		);
 	}
 }
@@ -3004,23 +3008,20 @@ registerTool(
 // Diagnostics / Config / Learn (agent-facing meta tools)
 // =============================================================================
 
-// Dependency / environment status (CLI `doctor` parity) — lets an agent check
-// what analysis backends are actually installed before choosing an engine.
-// Uses the ASYNC report (bounded parallel probes): the sync report spawns
-// synchronously and would stall every concurrent MCP request (F2).
+// CLI/MCP share bounded evidence; detection never implies operational readiness.
 registerTool(
 	"env_doctor",
 	TOOL_CATALOG.env_doctor.schema,
-	async () => {
+	async (args, context) => {
 		try {
-			const { getDependencyReportAsync } = await import("../integrations/deps/checker");
-			const report = await getDependencyReportAsync();
-			const missingNames = Object.entries(report.dependencies)
-				.filter(([, d]) => !d.installed)
-				.map(([k]) => k);
-			const text = report.allRequiredInstalled
-				? `All required dependencies installed${missingNames.length ? ` (optional missing: ${missingNames.join(", ")})` : ""}.`
-				: `Missing required dependencies — check the report.`;
+			const { getEnvironmentDependencyReport } = await import("../integrations/deps/host-probe");
+			const report = await getEnvironmentDependencyReport({
+				features: args.features as string[] | undefined,
+				verify: args.verify as boolean | undefined,
+				timeoutMs: args.timeout_ms as number | undefined,
+				signal: context?.signal,
+			});
+			const text = `Checked dependencies (${report.collection.mode}; collection ${report.collection.status}). Selected features ${report.ready ? "are ready" : "are not yet verified as ready"}; scientific qualification is separate.`;
 			return { content: [{ type: "text", text }, { type: "text", text: JSON.stringify(report, null, 2) }] };
 		} catch (error) {
 			return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : error}` }], isError: true };
@@ -3240,8 +3241,11 @@ server.resource(
 // =============================================================================
 
 export async function startMcpServer() {
-	const transport = new StdioServerTransport();
-	await server.connect(transport);
+	if (activeTransport) throw new Error("MCP server is already started");
+	const transport = new OwnedStdioServerTransport();
+	activeTransport = transport;
+	try { await server.connect(transport); }
+	catch (error) { activeTransport = undefined; await transport.close(); throw error; }
 
 	console.error("AeroTUI MCP Server started");
 }

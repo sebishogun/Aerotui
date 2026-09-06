@@ -197,6 +197,7 @@ src/__tests__/integration/cfd-qualification-workflow.test.ts	3	pending
 src/__tests__/integration/cli-build-safety.test.ts	5	reviewed-clean
 src/__tests__/integration/cli-fresh-catalog.test.ts	8	pending
 src/__tests__/integration/deps-openvsp-consistency.integration.test.ts	3	pending
+src/__tests__/integration/environment-doctor.integration.test.ts	2	pending
 src/__tests__/integration/gmsh-live.integration.test.ts	3	pending
 src/__tests__/integration/install-script-safety.test.ts	5	pending
 src/__tests__/integration/openfoam-alpha-zero.integration.test.ts	3	pending
@@ -584,6 +585,7 @@ src/mcp/catalog.ts	4	pending
 src/mcp/op-lock-policy.ts	4	pending
 src/mcp/op-lock.ts	4	pending
 src/mcp/server.ts	4	pending
+src/mcp/stdio-lifecycle.ts	5	pending
 src/mcp/tools-registry.ts	4	pending
 src/optimization/headless.ts	5	pending
 src/optimization/index.ts	5	pending

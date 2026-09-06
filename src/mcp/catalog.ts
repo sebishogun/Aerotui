@@ -11,6 +11,7 @@
  * schema by {@link deriveParameters} (F3 — lazy tool-catalog schema drift).
  */
 import { z, type ZodType } from "zod";
+import { FEATURE_CATALOG, type FeatureId } from "../integrations/deps/catalog";
 
 // =============================================================================
 // Types
@@ -924,9 +925,13 @@ export const TOOL_CATALOG = {
 		category: "advanced",
 		displayName: "Environment Doctor",
 		summary: "Dependency / environment check",
-		description: "Report which analysis backends are installed (XFOIL, NeuralFoil, OpenVSP, OpenFOAM, …) — CLI `doctor` parity. Check before choosing an engine.",
-		returns: "Platform + per-dependency installed/required status",
-		schema: {},
+		description: "Shared CLI doctor report: complete dependency inventory, detection/operation evidence and separate scientific support. Routine checks only detect; opt into bounded functional verification. Named features limit work to their requirements. Never installs tools.",
+		returns: "Schema-versioned platform, dependencies, selected feature readiness and collection completion",
+		schema: {
+			features: z.array(z.enum(Object.keys(FEATURE_CATALOG) as [FeatureId, ...FeatureId[]])).max(Object.keys(FEATURE_CATALOG).length).optional().describe("Selected feature IDs; omit for core readiness plus optional inventory"),
+			verify: z.boolean().optional().describe("Run functional checks; default false performs detection only"),
+			timeout_ms: z.number().int().min(1).max(120000).optional().describe("Total collection deadline in milliseconds; default 20000 for detection or 60000 for verification, plus bounded cleanup"),
+		},
 	},
 	neuralfoil_status: {
 		category: "advanced",

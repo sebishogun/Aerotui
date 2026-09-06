@@ -127,8 +127,15 @@ persistent-process replacement (#369). The public CalculiX solve now isolates
 runs and requires successful exit with complete finite final results (#370).
 Real shell and full VSP/mesh/solve checks pass; load transfer, root selection and
 structural reference acceptance remain open under #371. OpenVSP and remaining
-specialist dependency integration, public-surface adoption and
-concrete install/activation plans are still open under #356. Presence, responding
+specialist dependency integration, TUI adoption and concrete install/activation
+plans are still open under #356. CLI text/JSON and eager/lazy MCP doctor now
+consume the shared bounded report, including NeuralFoil and explicit feature
+verification. Cancellation reaches owned probes, including request ID zero,
+empty-string IDs and client stdin closure (#384). Real compiled CLI/MCP checks
+pass for NeuralFoil and the diagnostic OpenFOAM/Gmsh capability case. Cold
+OpenFOAM detection can exceed the initial five-second probe budget before
+populating its cache (#385); a subsequent full scan with valid cached facts
+measured 455 ms. These are doctor timings, not TUI startup measurements. Presence, responding
 runtimes, functional success and scientific qualification remain separate states.
 
 ### What was checked on 2026-09-06
@@ -244,7 +251,7 @@ accepted merely because its implementation files exist.
 | ID | Milestone | Current status | Depends on | Existing plan mapping |
 |---|---|---|---|---|
 | R0 | Reconcile work and freeze release contracts | In progress: local work checked | — | All plans and handover |
-| R1 | One dependency inventory and installation design | Catalog/report/collector contracts implemented; host adapters and surface adoption pending | R0 | Installer handover; hybrid Task 30 |
+| R1 | One dependency inventory and installation design | Shared report, host/CFD/scientific adapters and CLI/MCP adoption implemented; specialist adapters and TUI pending | R0 | Installer handover; hybrid Task 30 |
 | R2 | Verified install, activation and repair routes | Partial individual installers | R1 | Installer handover |
 | R3 | Working meshes and qualified low-speed CFD | In progress: capability and canonical mesh checks pass | R0; usable solver environments | Hybrid Tasks 9–20 |
 | R4 | Qualify remaining declared CFD fidelities | Not qualified | R3 | Hybrid Tasks 21–24 |
@@ -288,8 +295,9 @@ Selected design: a declarative catalog with integration-specific probe,
 install and verification adapters behind one planner/executor. The comparison,
 complete inventory, evidence model and delivery sequence are recorded in the
 [unified installation design and plan](../plans/2026-09-06-unified-dependency-installation.md).
-The static catalog and immutable report/collector contracts are implemented under
-#356. Host adapters and CLI/MCP/TUI migration remain pending.
+The catalog, immutable report/collector, host/CFD/scientific adapters and CLI/MCP
+adoption are implemented under #356. OpenVSP, fonts, libraries and provider
+adapters, TUI/setup adoption and concrete install plans remain pending.
 
 - [x] Compare that design with independent installers behind a common interface
   and a package-manager-only abstraction; record the chosen design and plan.
@@ -297,9 +305,10 @@ The static catalog and immutable report/collector contracts are implemented unde
   OpenFOAM, SU2, Gmsh, ParaView, CalculiX, Docker/Podman, supported AI providers
   and CLIs, Git and actual Git-tab helpers. Include build tools only for routes
   that need them.
-- [ ] Produce one asynchronous, bounded report for CLI doctor, MCP doctor,
-  feature prompts, setup and post-install verification. Include NeuralFoil in
-  machine-readable output, not just text added after a JSON early return.
+- [x] Adopt one asynchronous, bounded report in CLI and MCP doctor, including
+  NeuralFoil in text and JSON and explicit feature/verification/deadline options.
+- [ ] Adopt that report in feature prompts, TUI setup and post-install verification;
+  complete specialist adapters and resolve the cold inspection budget (#385).
 - [ ] Model separate states: missing, detected, activation required, incompatible,
   broken, operational and scientifically qualified. Describe affected features
   and the next useful action; do not turn a mesh failure into “install OpenFOAM”.
@@ -662,10 +671,11 @@ calendar target only after Wave 1 removes the largest feasibility unknowns.
 
 ### Next implementation queue
 
-1. Connect the bounded inventory/report contracts to specialist host probes
-   (#356), then migrate CLI/MCP/feature reporting and implement concrete install
-   plans with verification. Separate routine detection from explicit functional
-   checks; use the same activated environments as the real features.
+1. Finish specialist probes and TUI/setup adoption of the bounded report (#356),
+   resolve the cold OpenFOAM inspection budget (#385), and implement concrete
+   install plans with verification. CLI/MCP adoption and host/CFD/scientific
+   probes are implemented. Keep routine detection separate from explicit
+   functional checks and use the same activated environments as the features.
 2. Complete the measured near-wall mesh studies (#351). Per-run acceptance is
    enforced locally; the current meshes still exceed the wall limit. Preserve
    mesh validity and physical-chord scaling while completing GCI, reference
@@ -676,7 +686,7 @@ calendar target only after Wave 1 removes the largest feasibility unknowns.
    backend contracts, with supported choices and actionable failures (R5).
 5. Fix the remaining small-terminal layouts (#345) and unlabelled geometric
    exaggeration (#346), driving the actual TUI and inspecting screenshots at
-   every maintained terminal size after UI changes (R6/R7). The VSP setup/browser
+   the sizes relevant to each UI change (R6/R7). The VSP setup/browser
    correction (#359) leaves Create/installer forms and populated results for
    separate acceptance. VSP's automatic display-preference changes and blocking
    launch/display probes are corrected locally (#361); native GUI acceptance

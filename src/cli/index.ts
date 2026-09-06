@@ -52,6 +52,10 @@ function fixNegativeArgs(argv: string[], valueTakingFlags: ReadonlySet<string>):
 }
 
 const CLI_OPTIONS = {
+		// Environment doctor: opt into named features and functional probes.
+		feature: { type: "string", multiple: true },
+		verify: { type: "boolean", default: false },
+		"check-timeout-ms": { type: "string" },
 		// Mode flags
 		mcp: {
 			type: "boolean",
@@ -1840,8 +1844,18 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 	}
 } else if (command === "doctor") {
 	const { runDoctor } = await import("./doctor");
-	const healthy = await runDoctor(values.json ?? false);
-	if (!healthy) process.exit(1);
+	const { withTerminalAbort, interruptedExitCode } = await import("./abort");
+	try {
+		const outcome = await withTerminalAbort(term => runDoctor(values.json ?? false, {
+			features: values.feature, verify: values.verify,
+			timeoutMs: values["check-timeout-ms"] === undefined ? undefined : Number(values["check-timeout-ms"]),
+			signal: term.signal,
+		}));
+		process.exitCode = outcome.interrupted ? interruptedExitCode(outcome.terminatedBy ?? "SIGINT") : outcome.result ? 0 : 1;
+	} catch (error) {
+		console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
+		process.exitCode = 1;
+	}
 } else if (command === "neuralfoil") {
 	// One-command install / status of the real NeuralFoil ML engine.
 	const sub = positionals[1] ?? "status";

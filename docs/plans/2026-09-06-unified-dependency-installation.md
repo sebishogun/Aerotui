@@ -189,7 +189,7 @@ gates in [the full release roadmap](../roadmap/RELEASE_ROADMAP.md).
 ## Implemented host adapter slice (#356)
 
 `getHostDependencyReport()` now connects the collector to real host adapters.
-This internal service is not yet adopted by CLI doctor, MCP or TUI setup. It
+This service is now adopted by CLI doctor and MCP; TUI setup adoption remains. It
 records the actual process OS/architecture without guessing unsupported targets.
 Collection defaults to `mode: "detect"`; explicit `mode: "verify"` requests
 functional work. The report preserves the selected mode with collection status.
@@ -227,8 +227,26 @@ These checks do not start a runtime, pull an image or run a container.
 
 OpenVSP, fonts, libraries and provider adapters remain explicitly
 `not-checked`. Their existing specialist integrations still work independently.
-Connecting their activated environments, then migrating the public surfaces and
+Connecting their activated environments, then migrating TUI/installer consumers and
 implementing reviewed install plans, remains necessary; R1 and R2 are not complete.
+
+### Public doctor adoption (#356)
+
+CLI text/JSON and eager/lazy MCP doctor consume `getEnvironmentDependencyReport`.
+The report always includes every catalog identity, including NeuralFoil. Named
+features constrain probe work to their requirements; default core readiness is
+independent of optional engines. Routine detection stays cheap; `--verify` /
+`verify: true` explicitly requests functional checks. The API and CLI options,
+schema migration and exit/cancellation behavior are documented in
+[MCP environment diagnostics](../api/mcp-server.md#environment-diagnostics).
+
+This migration removes the synchronous CLI checks and its JSON-only NeuralFoil
+omission. Request cancellation and client EOF reach owned doctor probes in both
+MCP modes (#384), including valid falsy request IDs. Real compiled CLI/MCP
+checks pass for NeuralFoil and the OpenFOAM/Gmsh capability case; numerical
+qualification remains separate. A cold OpenFOAM inspection budget mismatch is
+tracked under #385; warm facts are reused. This slice does not invent positive evidence for unfinished adapters, adopt
+the TUI or implement reviewed installation/activation/recovery plans.
 
 ## Implemented CFD adapter slice (#356/#362/#367/#368)
 

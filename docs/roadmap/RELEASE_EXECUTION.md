@@ -1845,3 +1845,67 @@ No UI changed or visual test ran; the user's open desktop app was untouched.
 No new inventory paths were added. The other native platforms, CFD numerical
 qualification, unified installer adoption, security audit and complete student
 workflows remain release gates. Nothing has been pushed, merged or published.
+
+### 2026-09-06 — Public environment reports and MCP cancellation (#356/#384)
+
+CLI doctor text/JSON and eager/lazy MCP `env_doctor` now use the same bounded
+46-dependency report. Default core readiness no longer requires optional XFOIL
+or Python, and NeuralFoil is present in JSON. Named features limit inspection to
+those requirements. Detection and explicit functional verification have separate
+options; interrupted or unfinished collection cannot pass the CLI gate. CLI
+SIGINT/SIGTERM forwards cancellation, waits for owned cleanup and exits 130/143.
+The API guide documents the schema migration and Setup Learn content/documents
+explain feature verification. TUI setup/report adoption remains open.
+
+The pinned MCP SDK ignores falsy cancellation IDs and its stdio transport does
+not close on stdin EOF. Raw requests reproduced verification continuing for ID
+`0`, the empty-string ID and client EOF in both eager and lazy modes (#384).
+The stdio boundary now maps incoming requests to unique positive SDK IDs and
+restores original IDs in responses. The SDK owns request validation and abort
+controllers; unknown cancellation IDs cannot target internal requests, and
+cancelled late responses are suppressed. Client EOF closes the protocol, while
+pending writes and delayed output errors retain cleanup ownership. Doctor
+passes the SDK signal to owned probes. This does not certify signal propagation
+for every other long-running MCP tool.
+
+Review also reproduced reused-ID/backpressure cleanup, delayed EPIPE after EOF,
+and cancelled schema-validation cleanup defects. Regression tests failed before
+the final transport implementation and now pass, alongside cancellation in one
+input chunk, bidirectional IDs, numeric/string distinctions and progress-token
+preservation. The final affected suite passes **56 tests across six files**.
+The shared dependency/CLI contract, MCP documentation parity, generated Learn
+docs and security-inventory checks pass **166 tests across eleven other files**.
+Typecheck, lint and whitespace checks pass. Independent scoped review reports
+no remaining important findings and passes 40 focused tests. No full source
+suite or visual test was run for this backend/documentation slice.
+
+Ordinary Linux x64 compiled executables were exercised outside the checkout
+from a path containing spaces and `é`, with isolated AeroTUI data locations.
+Real NeuralFoil 0.3.2 produced finite sample output. Foundation 13 and Gmsh passed
+their owned capability checks. CLI and MCP reports match after removing check
+timestamps; OpenFOAM remains **diagnostic-only**, with no qualified support entry.
+Both the pre-final and final transport builds passed real MCP exchanges. The
+final build's eager NeuralFoil check took 899 ms and lazy OpenFOAM check took
+15.06 seconds; both owned MCP servers were reaped. These measurements are
+functional verification, not TUI startup or scientific accuracy benchmarks.
+
+Cold full CLI detection exposed #385: the first scan took 6.67 seconds and its
+OpenFOAM probes exceeded their five-second deadline before filling the cache.
+The second run took 5.17 seconds and completed detection. After successful
+verification, a full scan with cached facts took 455 ms. The cold inspection
+budget mismatch remains tracked; cancelled checks are inconclusive, and no
+stale/missing conclusion was cached to make these timings look better.
+
+Evidence is retained in the primary checkout's
+`.worktrees/release-evidence/public-doctor-20260906/`, including reports, commands,
+regressions, review reproductions and build hashes. CLI acceptance used binary
+SHA-256 `9c0614865f5d259725655165b5c822a1ce3aef1d89d4d4640734cd45689ff6db`.
+Final transport MCP acceptance used SHA-256
+`094f2af76e5f65265d129c3fa5fb90a0235f0715018ff3ee488f8309c03e32d9`.
+Two new source/test paths bring the security inventory to **714 entries:
+690 pending, 18 fixed and six reviewed-clean**.
+
+The user's desktop and open TUI were untouched. Remaining specialist adapters,
+TUI setup adoption, install/activation/recovery plans, CFD scientific
+qualification, native platform acceptance, the security audit and student
+trials remain release gates. Nothing has been pushed, merged or published.

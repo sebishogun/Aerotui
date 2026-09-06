@@ -215,3 +215,21 @@ export function getHostDependencyReport(
 		platform: { os: process.platform, architecture: process.arch },
 	}, createHostDependencyProbe(hooks));
 }
+
+export interface EnvironmentReportOptions {
+	readonly features?: readonly string[];
+	readonly verify?: boolean;
+	readonly timeoutMs?: number;
+	readonly signal?: AbortSignal;
+}
+
+/** Public doctor contract. A focused check must not run unrelated model probes. */
+export function getEnvironmentDependencyReport(options: EnvironmentReportOptions = {}): Promise<CollectedDependencyReport> {
+	return getHostDependencyReport({
+		features: options.features,
+		dependencies: options.features?.length ? [] : undefined,
+		mode: options.verify ? "verify" : "detect",
+		timeoutMs: options.timeoutMs,
+		signal: options.signal,
+	});
+}
