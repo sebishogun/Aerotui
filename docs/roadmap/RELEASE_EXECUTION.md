@@ -295,9 +295,30 @@ Independent final implementation review passed 44 affected tests and all three
 fixture checksums, with no remaining important findings. This review is scoped
 to the mesh fix and does not accept numerical qualification.
 
+The settled full suite at `935e162f` completed with **2,937 pass, 9 skip,
+0 fail** across 252 files (439.48 seconds). The extra skipped test is the
+opt-in live generated-NACA regression, which was separately enabled and passed.
+Log: `/tmp/aerotui-release-suite-after-fans.log`.
+
 Retained reproduction: `/tmp/aerotui-owned-naca-mesh-repro.ts`, with measured
 case summaries under the directories named by
 `/tmp/aerotui-naca-fan-density-{coarse,medium,fine}.path`. The original failed
 mesh is under `/tmp/aerotui-naca-mesh-coarse.EzEJkZ`.
 `/tmp/aerotui-naca-fan-comparison.png` was inspected to check the local mesh
 change; TUI screenshot evidence remains the separate R6 record above.
+
+Follow-up inspection recovered actual Foundation y-plus data from the retained
+reference case's `postProcessing/yPlus/0/yPlus.dat`: final min/max/mean are
+11.9198 / 174.4953 / 59.5511. The adapter misses the file when console logging
+is absent. SU2's compact-restart default also strips required Cp/y-plus columns
+from surface CSV. These output corrections are tracked in
+[#349](https://github.com/sebishogun/Aerotui/issues/349). A temporary unchanged
+SU2 8.5.0 run with `WRT_RESTART_COMPACT= NO` produced both columns.
+
+SU2 also stopped the earlier 200-iteration request at iteration 104 because its
+default monitoring covered pressure alone. Explicitly including all velocity
+components and SA continued the controlled repeat to iteration 199. Alignment
+of solver stopping and the declared residual/force policy is tracked in
+[#350](https://github.com/sebishogun/Aerotui/issues/350). Evidence is retained in
+`/tmp/aerotui-su2-output-contract-zpvvqtjm`. Neither this output experiment nor
+the recovered high y-plus values establish numerical qualification.
