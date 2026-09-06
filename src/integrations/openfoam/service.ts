@@ -29,6 +29,7 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
+import { readdir, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { AeroResult, Airfoil, Polar } from "../../core/types";
@@ -53,10 +54,10 @@ import {
 	createOpenFOAMTutorialResultMetadata,
 	type OpenFOAMTutorialResultMetadata,
 } from "../cfd/openfoam/physical-contract";
+import { detectCachedOpenFOAMInstallation, invalidateOpenFOAMDetection } from "../cfd/openfoam/detection-cache";
 import {
 	clearOpenFOAMProbeCacheForTests,
 	detectOpenFOAMInstallationSync,
-	probeOpenFOAMCapabilities,
 } from "../cfd/openfoam/probe";
 import {
 	type GlyphOptions,
@@ -296,57 +297,35 @@ boundaryField
 `;
 }
 
-let cached: OpenFOAMStatus | null = null;
-
-/** Synchronous status wrapper retained for current UI and command callers. */
-export function detectOpenFOAM(): OpenFOAMStatus {
-	if (cached) return cached;
-	const facts = detectOpenFOAMInstallationSync();
-	cached = facts
-		? {
-				available: true,
-				version: facts.version,
-				bashrc: facts.activationScript,
-				tutorialsDir: facts.tutorialsDir || null,
-				paraviewAvailable: Boolean(
-					facts.executablePaths.paraview || facts.executablePaths.paraFoam,
-				),
-			}
-		: {
-				available: false,
-				version: null,
-				bashrc: null,
-				tutorialsDir: null,
-				paraviewAvailable: false,
-			};
-	return cached;
-}
-
-/**
- * Async twin of {@link detectOpenFOAM}: the two bash probes take ~2.5 s cold, so
- * running them with spawnSync froze the CFD tab's first render. This runs them
- * non-blocking (event loop stays free → the tab can paint a loading screen and
- * stay responsive) and shares the same cache, so later visits are instant.
- */
-export async function detectOpenFOAMAsync(): Promise<OpenFOAMStatus> {
-	if (cached) return cached;
-	const report = await probeOpenFOAMCapabilities();
-	cached = {
-		available: report.detected && Boolean(report.executablePaths.foamRun),
-		version: report.version,
-		bashrc: report.activationScript ?? null,
-		tutorialsDir: report.tutorialsDir ?? null,
-		paraviewAvailable: Boolean(
-			report.executablePaths.paraview || report.executablePaths.paraFoam,
-		),
+// Persistent discovery stores only installation facts, never solver validation.
+let detectionOverrideForTests: OpenFOAMStatus | null = null;
+function statusFromEnvironment(facts: import("../cfd/openfoam/probe").OpenFOAMEnvironmentFacts | null): OpenFOAMStatus {
+	return {
+		// The current tutorial workflow requires Foundation foamRun. Other
+		// backends retain their own detection/qualification contracts.
+		available: Boolean(facts?.executablePaths.foamRun),
+		version: facts?.version ?? null,
+		bashrc: facts?.activationScript ?? null,
+		tutorialsDir: facts?.tutorialsDir || null,
+		paraviewAvailable: Boolean(facts?.executablePaths.paraview || facts?.executablePaths.paraFoam),
 	};
-	return cached;
 }
 
-/** Reset the cached detection (e.g. after the user installs OpenFOAM). */
-export function resetOpenFOAMCache(): void {
-	cached = null;
+/** Legacy synchronous compatibility; application callers use the async cache. */
+export function detectOpenFOAM(): OpenFOAMStatus {
+	return detectionOverrideForTests ?? statusFromEnvironment(detectOpenFOAMInstallationSync());
+}
+
+/** Routine asynchronous discovery never generates a mesh or executes a solver. */
+export async function detectOpenFOAMAsync(): Promise<OpenFOAMStatus> {
+	return detectionOverrideForTests ?? statusFromEnvironment(await detectCachedOpenFOAMInstallation());
+}
+
+/** Invalidation begins synchronously; later reads wait for the persistent token. */
+export function resetOpenFOAMCache(): Promise<void> {
+	detectionOverrideForTests = null;
 	clearOpenFOAMProbeCacheForTests();
+	return invalidateOpenFOAMDetection();
 }
 
 // ---------------------------------------------------------------------------
@@ -460,7 +439,7 @@ export function __setSpawnForTests(impl: typeof spawn | null): void {
  * production paths.
  */
 export function __setOpenFOAMStatusForTests(status: OpenFOAMStatus | null): void {
-	cached = status;
+	detectionOverrideForTests = status;
 }
 
 // ---------------------------------------------------------------------------
@@ -564,20 +543,20 @@ export function runBashScript(
  * standard `.foam` stub and launches ParaView detached, forcing the X11 Qt
  * backend (like the OpenVSP GUI) to dodge Wayland issues.
  */
-export function openInParaView(caseDir: string): { ok: boolean; error?: string } {
-	const status = detectOpenFOAM();
+export async function openInParaView(caseDir: string): Promise<{ ok: boolean; error?: string }> {
+	const status = await detectOpenFOAMAsync();
 	if (!status.available || !status.bashrc) return { ok: false, error: "OpenFOAM not found" };
 	if (!status.paraviewAvailable) {
 		return { ok: false, error: "ParaView not found — install it to view the case" };
 	}
-	if (!existsSync(caseDir)) {
+	if (!await stat(caseDir).then((entry) => entry.isDirectory(), () => false)) {
 		return { ok: false, error: "no case to view yet — run a solve first" };
 	}
 	try {
 		// caseDir comes from user input (`:foam <path>`) — NEVER splice it into
 		// a shell string (a quote in the path escaped the old `cd ${shq(caseDir)}`).
 		// Pass it via cwd and hand bashrc over as a positional arg instead.
-		writeFileSync(join(caseDir, "case.foam"), "");
+		await writeFile(join(caseDir, "case.foam"), "");
 		const proc = spawn(
 			"bash",
 			["-c", 'source "$1" >/dev/null 2>&1 || true; exec paraview case.foam', "paraview-launch", status.bashrc],
@@ -588,6 +567,7 @@ export function openInParaView(caseDir: string): { ok: boolean; error?: string }
 				env: { ...process.env, QT_QPA_PLATFORM: "xcb" },
 			},
 		);
+		await new Promise<void>((resolve, reject) => { proc.once("spawn", resolve); proc.once("error", reject); });
 		proc.unref();
 		return { ok: true };
 	} catch (e) {
@@ -602,7 +582,7 @@ export function openInParaView(caseDir: string): { ok: boolean; error?: string }
  * killed run resolves (when partial coefficients exist) with completed:false,
  * never silently reinterpreted as converged. A cancelled run rejects.
  */
-export function prepareOpenFOAMTutorialCase(opts: FoamRunOptions): OpenFOAMPreparedTutorialCase {
+export async function prepareOpenFOAMTutorialCase(opts: FoamRunOptions): Promise<OpenFOAMPreparedTutorialCase> {
 	// Earliest shared boundary: validate before ANY filesystem touch or spawn.
 	const invalid = validateCfdConditions({
 		alpha: opts.alpha,
@@ -642,7 +622,7 @@ export function prepareOpenFOAMTutorialCase(opts: FoamRunOptions): OpenFOAMPrepa
 			tutorialsDir: opts.installation.tutorialsDir,
 			paraviewAvailable: false,
 		}
-		: detectOpenFOAM();
+		: await detectOpenFOAMAsync();
 	if (!status.available || !status.bashrc || !status.tutorialsDir) {
 		throw new CfdError("missing-dependency", "OpenFOAM not found on this system", {
 			backend: "openfoam",
@@ -879,7 +859,7 @@ export async function executePreparedOpenFOAMTutorialCase(
 
 /** Run one request through the shared tutorial prepare/execute pipeline. */
 export async function executeOpenFOAMTutorialCase(opts: FoamRunOptions): Promise<FoamResult> {
-	return executePreparedOpenFOAMTutorialCase(prepareOpenFOAMTutorialCase(opts));
+	return executePreparedOpenFOAMTutorialCase(await prepareOpenFOAMTutorialCase(opts));
 }
 
 /** Public single-point entry point over the shared tutorial pipeline. */
@@ -1172,15 +1152,11 @@ async function ensureVtk(
 	caseDir: string,
 	opts: { signal?: AbortSignal; timeoutMs?: number; graceMs?: number; onLog?: (line: string) => void } = {},
 ): Promise<{ ok: boolean; error?: string }> {
-	const status = detectOpenFOAM();
+	const status = await detectOpenFOAMAsync();
 	if (!status.bashrc) return { ok: false, error: "OpenFOAM not found" };
-	if (!existsSync(caseDir)) return { ok: false, error: "case directory not found" };
-	const existing = spawnSync(
-		"bash",
-		["-lc", `ls ${shq(caseDir)}/VTK/*.vtk 2>/dev/null | head -1`],
-		{ encoding: "utf-8" },
-	).stdout.trim();
-	if (existing) return { ok: true };
+	if (!await stat(caseDir).then((entry) => entry.isDirectory(), () => false)) return { ok: false, error: "case directory not found" };
+	const existing = await readdir(join(caseDir, "VTK"), { withFileTypes: true }).catch(() => []);
+	if (existing.some((entry) => entry.isFile() && entry.name.endsWith(".vtk"))) return { ok: true };
 	return convertCaseToVtk(caseDir, {
 		bashrc: status.bashrc,
 		timeoutMs: opts.timeoutMs,

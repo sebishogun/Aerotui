@@ -1268,7 +1268,7 @@ ${table}`);
 	}
 } else if (command === "foampolar") {
 	// OpenFOAM RANS alpha-sweep → a polar (overlays on the XFOIL/NeuralFoil plots)
-	const { detectOpenFOAM, runAirfoilPolarCFD, validateCfdConditions } = await import(
+	const { detectOpenFOAMAsync, runAirfoilPolarCFD, validateCfdConditions } = await import(
 		"../integrations/openfoam/service"
 	);
 	const { createAirfoil } = await import("../core/airfoil");
@@ -1291,7 +1291,7 @@ ${table}`);
 		console.error(`Error: ${invalid}`);
 		process.exit(1);
 	}
-	const status = detectOpenFOAM();
+	const status = await detectOpenFOAMAsync();
 	if (!status.available) {
 		console.error("OpenFOAM not found (detected via its etc/bashrc; see openfoam.org).");
 		process.exit(1);

@@ -117,14 +117,14 @@ async function analyzeWithOpenFoamEngine(
 	conditions: FlowConditions,
 	config: AnalysisConfig,
 ): Promise<AeroResult> {
-	const { detectOpenFOAM, runAirfoilCFD, validateCfdConditions } = await import(
+	const { detectOpenFOAMAsync, runAirfoilCFD, validateCfdConditions } = await import(
 		"../integrations/openfoam/service"
 	);
 	const alpha = Array.isArray(conditions.alpha) ? conditions.alpha[0] : conditions.alpha;
 	const Re = Array.isArray(conditions.Re) ? conditions.Re[0] : conditions.Re;
 	const invalid = validateCfdConditions({ alpha, reynolds: Re, Mach: conditions.Mach });
 	if (invalid) throw new Error(invalid);
-	if (!detectOpenFOAM().available) {
+	if (!(await detectOpenFOAMAsync()).available) {
 		throw new Error(
 			"CFD engine selected but OpenFOAM was not found. Install OpenFOAM (openfoam.org) or pick another engine.",
 		);
@@ -398,7 +398,7 @@ export async function generatePolar(
 
 	if (engine === "openfoam") {
 		// Steady-RANS sweep via OpenFOAM (minutes/point). Explicit-only.
-		const { detectOpenFOAM, runAirfoilPolarCFD, validateCfdConditions } = await import(
+		const { detectOpenFOAMAsync, runAirfoilPolarCFD, validateCfdConditions } = await import(
 			"../integrations/openfoam/service"
 		);
 		// Validate Mach/Re/alpha at the shared boundary BEFORE detection or any
@@ -409,7 +409,7 @@ export async function generatePolar(
 			Mach: config.Mach,
 		});
 		if (invalid) throw new Error(invalid);
-		if (!detectOpenFOAM().available) {
+		if (!(await detectOpenFOAMAsync()).available) {
 			throw new Error(
 				"CFD engine selected but OpenFOAM was not found. Install OpenFOAM or pick another engine.",
 			);

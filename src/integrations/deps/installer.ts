@@ -9,6 +9,7 @@ import { detectPlatform, getInstallCommand, type PlatformInfo } from "./package-
 import { getDependencyReportAsync } from "./checker";
 import { invalidateOpenVSPProbe } from "./probe-cache";
 import { runCommandTree } from "../process-runner";
+import { invalidateOpenFOAMDetection } from "../cfd/openfoam/detection-cache";
 
 // =============================================================================
 // Types
@@ -88,6 +89,8 @@ export async function installDependencies(deps: string[], options: InstallOption
 	onProgress?.("Running installation...");
 
 	try {
+		// A setup change invalidates discovery even if it later fails partially.
+		await invalidateOpenFOAMDetection();
 		const result = await executeWithTTY(installCmd, {
 			timeout,
 			onOutput,
@@ -126,6 +129,8 @@ export async function installDependencies(deps: string[], options: InstallOption
 		const error = err instanceof Error ? err.message : String(err);
 		onError?.(error);
 		return { success: false, installed: [], failed: deps, error };
+	} finally {
+		await invalidateOpenFOAMDetection();
 	}
 }
 

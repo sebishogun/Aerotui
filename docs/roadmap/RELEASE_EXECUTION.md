@@ -700,3 +700,61 @@ The full suite on the intermediate combined source was **3,102 pass, 10 skip,
 assertion, three XFOIL failures reproduce with a long temporary path and pass
 with a short one, now tracked separately. This is not a full-suite pass.
 Log: `/tmp/aerotui-cfd-cache-full-suite.log`.
+
+
+## 2026-09-06 — Fast CFD setup detection with invalidation (#362)
+
+Routine OpenFOAM detection no longer generates a Gmsh mesh or executes a solver
+capability case. It collects installation facts asynchronously and persists a
+bounded, private cache for five minutes. Hits revalidate the selected activation
+script, executable/search paths, shipped/user/versioned/site configuration,
+lookup helper and relevant environment. Installation attempts invalidate before
+execution and again after completion, including failure or partial changes.
+An explicit recheck invalidates immediately. Concurrent readers share a check;
+a persistent epoch rejects evidence from before another process's invalidation.
+Only installation facts are persisted, never a solver or numerical verdict.
+
+A miss performs two bounded environment inspections and requires matching facts
+and an unchanged configuration fingerprint across the second inspection. This
+prevents pairing facts read before an edit with metadata read afterward.
+Malformed/expired records, removed/replaced tools, relative activation paths,
+runtime changes and in-flight setup changes have regressions. Explicit owned
+and tutorial capability reports also include the shared environment/epoch in
+their cache identity. Public run preparation, CLI/router checks, field setup and
+ParaView launch now use asynchronous detection; ParaView checks have a live
+heartbeat regression and contain launch failures.
+
+Measured on this Foundation 13 host, isolated app data, unchanged binaries:
+
+| Measurement | Time |
+|---|---:|
+| Old routine detection (included capability solve) | 11,938.37 ms |
+| Stable uncached detection after correction | 4,412.02 ms |
+| Fresh process reusing the persisted record | 4.37 ms |
+| Subsequent check in the same process | 0.88 ms |
+
+The old raw baseline log was overwritten during the first comparison; the
+original tool output's timings are retained explicitly as an observation in
+`/tmp/aerotui-cfd-load-before-observation.json`. Final logs:
+`/tmp/aerotui-cfd-load-stable-cold.log`,
+`/tmp/aerotui-cfd-load-stable-repeat.log`. These measure discovery after module
+import, not whole-app startup, UI rendering or solver execution. Custom shell
+configuration outside the tracked standard settings is bounded by expiry or an
+explicit recheck. Cache I/O failure falls back to fresh inspection.
+
+The final affected suite passed **380 tests across 34 files**, plus typecheck
+and lint. Independent final review passed **24 detection/probe tests** and found
+no remaining scoped issues. Regressions were first observed failing, including
+configuration edits during inspection and runtime changes to capability evidence.
+Logs: `/tmp/aerotui-cfd-config-during-inspection-{red,green}.log`,
+`/tmp/aerotui-cfd-capability-context-{red,green}.log`,
+`/tmp/aerotui-cfd-cache-review-final-{affected,types,lint}.log`.
+
+The actual Foundation capability/alpha-zero integration tests passed **6 tests
+across two files in 122.54 seconds** on the async caller changes, before the final
+cache stability/context refinements (`/tmp/aerotui-cfd-cache-final-live.log`).
+The real TUI capture and inspected PNGs in the preceding VSP entry also exercised
+CFD detection/editing. No solver qualification is inferred from these checks:
+#340 (SU2), #351 (near-wall/numerical qualification), unified installer adoption,
+other native platforms and student workflows remain open. The intermediate
+full-suite failure above is retained; XFOIL long-path failures are #364.

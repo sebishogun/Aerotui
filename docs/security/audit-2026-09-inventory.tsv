@@ -243,6 +243,7 @@ src/__tests__/integrations/field-viz.test.ts	5	pending
 src/__tests__/integrations/foam-vtk.test.ts	5	pending
 src/__tests__/integrations/mcp-setup.test.ts	2	pending
 src/__tests__/integrations/mcp-validate.test.ts	5	pending
+src/__tests__/integrations/openfoam-detection.test.ts	8	pending
 src/__tests__/integrations/openfoam-install-guide.test.ts	3	pending
 src/__tests__/integrations/openfoam-projection.test.ts	3	pending
 src/__tests__/integrations/openvsp-probe-cache.test.ts	3	pending
@@ -467,6 +468,7 @@ src/integrations/cfd/mesh/inspect.ts	3	pending
 src/integrations/cfd/mesh/types.ts	3	pending
 src/integrations/cfd/openfoam/case.ts	3	pending
 src/integrations/cfd/openfoam/command.ts	3	pending
+src/integrations/cfd/openfoam/detection-cache.ts	5	pending
 src/integrations/cfd/openfoam/physical-contract.ts	3	pending
 src/integrations/cfd/openfoam/presets.ts	3	pending
 src/integrations/cfd/openfoam/probe.ts	3	pending

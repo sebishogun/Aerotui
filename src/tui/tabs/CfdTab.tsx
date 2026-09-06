@@ -703,8 +703,12 @@ export function CfdTab() {
 				setStatusMessage("Run a solve or load a case first, then v opens it in ParaView");
 				return;
 			}
-			const res = openInParaView(cd);
-			setStatusMessage(res.ok ? "Opening the case in ParaView…" : `ParaView: ${res.error}`);
+			setStatusMessage("Checking ParaView…");
+			void openInParaView(cd).then((res) => {
+				setStatusMessage(res.ok ? "Opening the case in ParaView…" : `ParaView: ${res.error}`);
+			}).catch((error: unknown) => {
+				setStatusMessage(`ParaView: ${error instanceof Error ? error.message : String(error)}`);
+			});
 			return;
 		}
 		// `f` cycles the view (surface → flow field); Shift+F cycles the coloured field.

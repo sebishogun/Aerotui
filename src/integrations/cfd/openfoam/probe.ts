@@ -1,7 +1,9 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
+import { readdir, stat } from "node:fs/promises";
+import { openFOAMDetectionFingerprint, openFOAMSetupKey } from "./detection-cache";
 import { runCommandTreeArgv } from "../../process-runner";
 import type { CfdCapabilityReport, CfdDistributionFamily } from "../backend";
 import { CfdError } from "../errors";
@@ -42,6 +44,7 @@ export interface OpenFOAMEnvironmentFacts {
 	readonly projectDir: string;
 	readonly version: string;
 	readonly tutorialsDir: string;
+	readonly siteDir?: string;
 	readonly executablePaths: Readonly<Record<string, string>>;
 }
 
@@ -94,7 +97,7 @@ function children(root: string, pattern: RegExp): string[] {
 /** Locate known installation layouts without interpolating paths into shell text. */
 export function findOpenFOAMActivationScript(): string | null {
 	const configured = process.env.OPENFOAM_BASHRC;
-	if (configured && existsSync(configured)) return configured;
+	if (configured) return existsSync(configured) ? resolve(configured) : null;
 	const candidates = [
 		...children("/opt/OpenFOAM", /^OpenFOAM-/),
 		...children("/opt", /^openfoam/i),
@@ -105,6 +108,35 @@ export function findOpenFOAMActivationScript(): string | null {
 	return candidates[0] ?? null;
 }
 
+/** Routine discovery does no synchronous filesystem or solver work. */
+export async function findOpenFOAMActivationScriptAsync(): Promise<string | null> {
+	const isFile = async (path: string): Promise<boolean> => {
+		try { return (await stat(path)).isFile(); } catch { return false; }
+	};
+	const configured = process.env.OPENFOAM_BASHRC;
+	if (configured) return await isFile(configured) ? resolve(configured) : null;
+	const roots: readonly [string, RegExp][] = [
+		["/opt/OpenFOAM", /^OpenFOAM-/], ["/opt", /^openfoam/i],
+		["/usr/lib/openfoam", /^openfoam/i], ["/usr/share", /^openfoam/i],
+		[join(homedir(), "OpenFOAM"), /^OpenFOAM-/],
+	];
+	const candidates = (await Promise.all(roots.map(async ([root, pattern]) => {
+		try {
+			return (await readdir(root, { withFileTypes: true }))
+				.filter((entry) => (entry.isDirectory() || entry.isSymbolicLink()) && pattern.test(entry.name))
+				.map((entry) => join(root, entry.name, "etc", "bashrc")).sort();
+		} catch { return []; }
+	}))).flat();
+	const present = await Promise.all(candidates.map(isFile));
+	return candidates.find((_, index) => present[index]) ?? null;
+}
+
+/** Installed environment only; execution/qualification remains an explicit probe. */
+export async function detectOpenFOAMInstallationAsync(signal?: AbortSignal): Promise<OpenFOAMEnvironmentFacts | null> {
+	const activation = await findOpenFOAMActivationScriptAsync();
+	return activation ? inspectOpenFOAMEnvironment(activation, signal) : null;
+}
+
 const ENVIRONMENT_SCRIPT = `
 source "$1" >/dev/null 2>&1 || exit 127
 printf '%s\n' "$WM_PROJECT" "$WM_PROJECT_DIR" "$WM_PROJECT_VERSION" "$FOAM_TUTORIALS"
@@ -112,6 +144,7 @@ for command in foamRun simpleFoam gmsh gmshToFoam checkMesh foamPostProcess foam
   path="$(command -v "$command" || true)"
   printf '%s\n' "$path"
 done
+printf '%s\n' "$WM_PROJECT_SITE"
 `;
 
 function parseEnvironment(activationScript: string, stdout: string): OpenFOAMEnvironmentFacts | null {
@@ -143,11 +176,12 @@ function parseEnvironment(activationScript: string, stdout: string): OpenFOAMEnv
 		projectDir,
 		version,
 		tutorialsDir,
+		siteDir: lines[names.length + 4]?.trim() || undefined,
 		executablePaths: Object.freeze(executablePaths),
 	});
 }
 
-async function inspectEnvironment(
+export async function inspectOpenFOAMEnvironment(
 	activationScript: string,
 	signal?: AbortSignal,
 ): Promise<OpenFOAMEnvironmentFacts | null> {
@@ -481,13 +515,14 @@ export async function probeOpenFOAMCapabilities(
 	hooks: OpenFOAMProbeHooks = {},
 	signal?: AbortSignal,
 ): Promise<CfdCapabilityReport> {
+	const setupKey = await openFOAMSetupKey();
 	const platform = hooks.platform ?? process.platform;
 	const architecture = hooks.architecture ?? process.arch;
 	const activationScript = (hooks.findActivationScript ?? findOpenFOAMActivationScript)();
 	if (!activationScript) {
 		return unsupportedReport("OpenFOAM activation script was not found", platform, architecture);
 	}
-	const inspect = hooks.inspectEnvironment ?? inspectEnvironment;
+	const inspect = hooks.inspectEnvironment ?? inspectOpenFOAMEnvironment;
 	const facts = await inspect(activationScript, signal);
 	if (!facts) {
 		return unsupportedReport("OpenFOAM environment probe failed", platform, architecture);
@@ -505,7 +540,8 @@ export async function probeOpenFOAMCapabilities(
 		);
 	}
 	const executable = canonicalize(solverExecutable);
-	const cacheKey = `${executable}\0${distributionFamily}\0${facts.version}`;
+	const cacheKey = `${setupKey}\0${await openFOAMDetectionFingerprint(facts)}\0${executable}\0${distributionFamily}\0${facts.version}\0${platform}\0${architecture}`;
+	if (setupKey !== await openFOAMSetupKey()) return unsupportedReport("OpenFOAM setup changed during the check; check again", platform, architecture);
 	const cached = reportCache.get(cacheKey);
 	if (cached) return cached;
 
@@ -580,6 +616,7 @@ export async function probeOpenFOAMCapabilities(
 		activationScript: facts.activationScript,
 		tutorialsDir: facts.tutorialsDir,
 	});
+	if (setupKey !== await openFOAMSetupKey()) return unsupportedReport("OpenFOAM setup changed during the check; check again", platform, architecture);
 	reportCache.set(cacheKey, report);
 	return report;
 }
@@ -588,13 +625,14 @@ export async function probeOpenFOAMTutorialCapabilities(
 	hooks: OpenFOAMProbeHooks = {},
 	signal?: AbortSignal,
 ): Promise<CfdCapabilityReport> {
+	const setupKey = await openFOAMSetupKey();
 	const platform = hooks.platform ?? process.platform;
 	const architecture = hooks.architecture ?? process.arch;
 	const activationScript = (hooks.findActivationScript ?? findOpenFOAMActivationScript)();
 	if (!activationScript) {
 		return unsupportedReport("OpenFOAM activation script was not found", platform, architecture);
 	}
-	const inspect = hooks.inspectEnvironment ?? inspectEnvironment;
+	const inspect = hooks.inspectEnvironment ?? inspectOpenFOAMEnvironment;
 	const facts = await inspect(activationScript, signal);
 	if (!facts) {
 		return unsupportedReport("OpenFOAM environment probe failed", platform, architecture);
@@ -610,7 +648,8 @@ export async function probeOpenFOAMTutorialCapabilities(
 	}
 	const canonicalize = hooks.canonicalizePath ?? canonicalPath;
 	const executable = canonicalize(solverExecutable);
-	const cacheKey = `tutorial\0${executable}\0${facts.version}`;
+	const cacheKey = `tutorial\0${setupKey}\0${await openFOAMDetectionFingerprint(facts)}\0${executable}\0${facts.version}\0${platform}\0${architecture}`;
+	if (setupKey !== await openFOAMSetupKey()) return unsupportedReport("OpenFOAM setup changed during the check; check again", platform, architecture);
 	const cached = reportCache.get(cacheKey);
 	if (cached) return cached;
 
@@ -664,6 +703,7 @@ export async function probeOpenFOAMTutorialCapabilities(
 		activationScript: facts.activationScript,
 		tutorialsDir: facts.tutorialsDir,
 	});
+	if (setupKey !== await openFOAMSetupKey()) return unsupportedReport("OpenFOAM setup changed during the check; check again", platform, architecture);
 	reportCache.set(cacheKey, report);
 	return report;
 }
