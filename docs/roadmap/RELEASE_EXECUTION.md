@@ -480,3 +480,21 @@ change in 33.74 seconds: `/tmp/aerotui-openfoam-final-fields-capability.log`.
 OpenCFD template/source checks are not a live OpenCFD pass. The support manifest
 remains unqualified, #351 near-wall acceptance and numerical studies remain open,
 and #340 still blocks the complete SU2 adapter. No TUI layout changed here.
+
+## 2026-09-06 — Resolve the installer design and track false verification (#355)
+
+The handover's three design alternatives are compared in
+[the unified installation design and plan](../plans/2026-09-06-unified-dependency-installation.md).
+The selected approach is a declarative dependency/feature catalog with specialist
+probe and route adapters behind a shared asynchronous report, planner and executor.
+The document inventories all current engines, viewers, AI CLIs/providers, Git
+helpers and selected-route build requirements, and sets the concrete migration,
+consent, verification, repair and real-terminal acceptance sequence. R1's design
+comparison is complete; implementation remains pending.
+
+Source inspection confirmed #355: the current post-install path calls every
+requested identifier absent from the report's missing list installed, even when
+the report never probed that identifier. A mapped/unknown request and several
+OpenVSP build prerequisites can therefore report false success. Fixing this
+requires positive observations from the shared inventory. The issue was filed
+before implementation; no installer behavior changed in this documentation step.
