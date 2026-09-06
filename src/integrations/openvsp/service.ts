@@ -13,6 +13,7 @@ import { spawnBoundedText } from "../../core/streams";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { runCommandTreeArgv } from "../process-runner";
 import { parseVspaeroResults, VSPAERO_RESULT_CAPTURE } from "./vspaero-results";
+import { normalizeVspaeroConfig, type VSPAeroRequest, VSPAERO_CONFIG_PREPARE, VSPAERO_CONFIG_GEOMETRY_VERIFY, VSPAERO_CONFIG_SWEEP, VSPAERO_CONFIG_VERIFY } from "./vspaero-config";
 import { VSPAERO_SUPERVISION_SETUP, VSPAERO_SUPERVISION_VERIFY } from "./vspaero-supervision";
 import { createSessionFileLock } from "./session-lock";
 import { createAirfoil, exportAirfoilDat } from "../../core/airfoil";
@@ -868,10 +869,13 @@ export async function shutdownVSPAero(): Promise<void> {
 
 export function runVSPAero(config: VSPAeroConfig, options: VSPAeroRunOptions = {}): Promise<PythonScriptResult<VSPAeroPolar>> {
 	if (vspaeroShuttingDown || options.signal?.aborted) return Promise.resolve({ success: false, error: "VSPAERO operation cancelled" });
+ let request: VSPAeroRequest;
+ try { request = normalizeVspaeroConfig(config); }
+ catch (error) { return Promise.resolve({ success: false, error: String(error) }); }
 	const controller = new AbortController();
 	const abort = () => controller.abort();
 	options.signal?.addEventListener("abort", abort, { once: true });
-	const task = Promise.resolve().then(() => executeVSPAero(config, controller.signal))
+	const task = Promise.resolve().then(() => executeVSPAero(request, controller.signal))
 		.then(result => { controller.signal.throwIfAborted(); return result; })
 		.catch((error: unknown) => ({ success: false, error: controller.signal.aborted ? "VSPAERO operation cancelled" : String(error) }))
 		.finally(() => {
@@ -882,70 +886,9 @@ export function runVSPAero(config: VSPAeroConfig, options: VSPAeroRunOptions = {
 	return task;
 }
 
-async function executeVSPAero(config: VSPAeroConfig, signal: AbortSignal): Promise<PythonScriptResult<VSPAeroPolar>> {
-	signal.throwIfAborted();
-	const alphas = Array.isArray(config.alpha) ? config.alpha : [config.alpha];
-	// Validate all alpha values are finite numbers
-	const safeAlphas = alphas.map((a, i) => safeNum(a, `alpha[${i}]`));
-	// VSPAERO runs a UNIFORM sweep (AlphaStart→AlphaEnd in AlphaNpts steps), so a
-	// non-uniform array like [0,3,10] would be SILENTLY solved at [0,5,10]. Reject
-	// it up front — the caller should pass a uniform range or solve alphas separately.
-	if (alphas.length >= 3) {
-		const first = alphas[0];
-		const step = (alphas[alphas.length - 1] - first) / (alphas.length - 1);
-		const uniform = alphas.every((a, i) => Math.abs(a - (first + i * step)) < 1e-6);
-		if (!uniform) {
-			return {
-				success: false,
-				error: `VSPAERO only runs a UNIFORM alpha sweep; [${alphas.join(", ")}] is non-uniform and would be solved at evenly-spaced alphas instead. Pass a uniform range (e.g. start/end + N points) or run each alpha separately.`,
-			};
-		}
-	}
-	const alphaList = `[${safeAlphas.join(", ")}]`;
-
-	const safeTempPath = escapePythonString(VSP_TEMP_MODEL_PATH);
-	const safeMach = safeNum(config.mach, "mach");
-	const safeBeta = safeNum(config.beta ?? 0, "beta");
-	const reLine =
-		config.reynoldsNumber != null
-			? `vsp.SetDoubleAnalysisInput(sweep_name, "ReCref", [${safeNum(config.reynoldsNumber, "reynoldsNumber")}], 0)\n`
-			: "";
-
-	// Reference area/span/chord for coefficient normalisation. In OpenVSP 3.46
-	// these are SWEEP ANALYSIS INPUTS (not the settings-container parms the old
-	// code set, which had no effect — VSPAERO fell back to its placeholder
-	// Sref=100 and every CL came out ~10× too small). When the caller gives
-	// explicit refs → manual (RefFlag=0); otherwise reference off the model's
-	// first wing (RefFlag=1 + WingID) so Sref/bref/cref are the real planform.
-	const manualRefs =
-		config.refArea != null || config.refSpan != null || config.refChord != null;
-	let refLines = "";
-	if (manualRefs) {
-		refLines += `vsp.SetIntAnalysisInput(sweep_name, "RefFlag", [0], 0)\n`;
-		if (config.refArea != null)
-			refLines += `vsp.SetDoubleAnalysisInput(sweep_name, "Sref", [${safeNum(config.refArea, "refArea")}], 0)\n`;
-		if (config.refSpan != null)
-			refLines += `vsp.SetDoubleAnalysisInput(sweep_name, "bref", [${safeNum(config.refSpan, "refSpan")}], 0)\n`;
-		if (config.refChord != null)
-			refLines += `vsp.SetDoubleAnalysisInput(sweep_name, "cref", [${safeNum(config.refChord, "refChord")}], 0)\n`;
-	} else {
-		refLines +=
-			`# Auto-reference off the first wing so Sref/bref/cref are the real planform.\n` +
-			`_wings = [g for g in vsp.FindGeoms() if vsp.GetGeomTypeName(g).lower() == "wing"]\n` +
-			`if _wings:\n` +
-			`    vsp.SetIntAnalysisInput(sweep_name, "RefFlag", [1], 0)\n` +
-			`    vsp.SetStringAnalysisInput(sweep_name, "WingID", [_wings[0]], 0)\n`;
-	}
-
-	// config.analysisType (vortex_lattice/panel) is accepted for API
-	// compatibility but no longer maps to a VSPAERO input — OpenVSP 3.46 removed
-	// the "AnalysisMethod" input; the method follows the geometry set.
-	void config.analysisType;
-
-	let cpuLine = "";
-	if (config.numCpuThreads != null) {
-		cpuLine = `vsp.SetIntAnalysisInput(sweep_name, "NCPU", [${safeNum(config.numCpuThreads, "numCpuThreads")}], 0)`;
-	}
+async function executeVSPAero(config: VSPAeroRequest, signal: AbortSignal): Promise<PythonScriptResult<VSPAeroPolar>> {
+ signal.throwIfAborted();
+ const safeTempPath = escapePythonString(VSP_TEMP_MODEL_PATH);
 
 	const workspace = join(getDataDir(), "vsp-tmp");
 	await mkdir(workspace, { recursive: true, mode: 0o700 });
@@ -977,40 +920,17 @@ vsp.Update()
 # produced the file, so the sweep had no geometry.)
 geom_name = "VSPAEROComputeGeometry"
 vsp.SetAnalysisInputDefaults(geom_name)
-if not vsp.ExecAnalysis(geom_name):
+${VSPAERO_CONFIG_PREPARE}
+geometry_result = vsp.ExecAnalysis(geom_name)
+if not geometry_result:
     raise RuntimeError("VSPAERO geometry analysis did not return a result")
+${VSPAERO_CONFIG_GEOMETRY_VERIFY}
 
 # Set up sweep analysis
 sweep_name = "VSPAEROSweep"
 vsp.SetAnalysisInputDefaults(sweep_name)
 
-# Reference values (Sref/bref/cref) — these are SWEEP inputs in 3.46.
-${refLines}
-
-# Set alphas
-alphas = ${alphaList}
-vsp.SetDoubleAnalysisInput(sweep_name, "AlphaStart", [alphas[0]], 0)
-vsp.SetDoubleAnalysisInput(sweep_name, "AlphaEnd", [alphas[-1] if len(alphas) > 1 else alphas[0]], 0)
-vsp.SetIntAnalysisInput(sweep_name, "AlphaNpts", [len(alphas)], 0)
-
-# Set Mach
-vsp.SetDoubleAnalysisInput(sweep_name, "MachStart", [${safeMach}], 0)
-vsp.SetDoubleAnalysisInput(sweep_name, "MachEnd", [${safeMach}], 0)
-vsp.SetIntAnalysisInput(sweep_name, "MachNpts", [1], 0)
-
-# Set beta
-vsp.SetDoubleAnalysisInput(sweep_name, "BetaStart", [${safeBeta}], 0)
-vsp.SetDoubleAnalysisInput(sweep_name, "BetaEnd", [${safeBeta}], 0)
-vsp.SetIntAnalysisInput(sweep_name, "BetaNpts", [1], 0)
-
-# Reference Reynolds number (only when provided)
-${reLine}
-# NOTE: the "AnalysisMethod" input was REMOVED in OpenVSP 3.46 (setting it
-# errors). The VLM (thin) vs panel (thick) choice is now made by which geometry
-# set feeds the solver; the defaults handle our single-wing/​full-model cases.
-
-# Number of threads
-${cpuLine}
+${VSPAERO_CONFIG_SWEEP}
 
 # Run analysis (returns a wrapper results ID; the actual polar lives in named
 # result containers that we look up by NAME, exactly like the Mass_Properties
@@ -1020,12 +940,13 @@ rid = vsp.ExecAnalysis(sweep_name)
 if not rid:
     raise RuntimeError("VSPAERO did not return an analysis result")
 ${VSPAERO_SUPERVISION_VERIFY}
+${VSPAERO_CONFIG_VERIFY}
 
 ${VSPAERO_RESULT_CAPTURE}
 `;
 
 	try {
-		const result = await runVSPPythonScript<unknown>(script, {}, 300000, signal);
+		const result = await runVSPPythonScript<unknown>(script, { vspaero: config }, 300000, signal);
 		signal.throwIfAborted();
 		if (!result.success) return { ...result, data: undefined };
 		try { return { ...result, data: parseVspaeroResults(result.data, config) }; }

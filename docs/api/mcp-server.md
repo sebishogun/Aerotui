@@ -182,7 +182,7 @@ Registered tools: 59
 | `vsp_check_status` | Verify OpenVSP installation, executable paths, and Python library availability. | _(none)_ |
 | `vsp_list_components` | List all geometry components (ID, name, type) in the loaded model. | _(none)_ |
 | `vsp_extract_airfoil` | Extract 2D airfoil coordinates at a given spanwise station (0 to 1) of a wing. | `componentId`, `station` |
-| `vsp_run_vspaero` | Run VSPAERO vortex lattice or panel aerodynamic analysis over flight conditions. | `alpha`, `mach?`, `beta?`, `reynoldsNumber?`, `refArea?`, `refSpan?`, `refChord?`, `analysisType?` |
+| `vsp_run_vspaero` | Run steady VSPAERO vortex lattice or panel analysis with verified effective settings; numerical convergence remains unverified. | `alpha`, `mach?`, `beta?`, `reynoldsNumber?`, `refArea?`, `refSpan?`, `refChord?`, `cgLocation?`, `numWakeIterations?`, `numCpuThreads?`, `analysisType?` |
 | `vsp_fea_list_structures` | List internal FEA structures (ribs, spars, skins) on the model. | _(none)_ |
 | `vsp_fea_add_structure` | Create an FEA structural shell on a geometry component. | `geomId?`, `name?` |
 | `vsp_fea_add_part` | Add a structural part (rib, spar, polyspar, slice, etc.) to an FEA structure. | `type`, `location?`, `theta?`, `structIndex?`, `geomId?` |

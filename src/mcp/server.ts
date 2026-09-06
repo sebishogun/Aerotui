@@ -2435,7 +2435,7 @@ registerTool(
 registerTool(
 	"vsp_run_vspaero",
 	TOOL_CATALOG.vsp_run_vspaero.schema,
-	async ({ alpha, mach = 0, beta, reynoldsNumber, refArea, refSpan, refChord, analysisType = "vortex_lattice" }, context) => withVSPLock(async () => {
+	async ({ alpha, mach = 0, beta, reynoldsNumber, refArea, refSpan, refChord, cgLocation, numWakeIterations, numCpuThreads, analysisType = "vortex_lattice" }, context) => withVSPLock(async () => {
 		try {
 			context?.signal?.throwIfAborted();
 			const model = vspService.getCurrentModel();
@@ -2454,6 +2454,9 @@ registerTool(
 				refArea,
 				refSpan,
 				refChord,
+				cgLocation: cgLocation as [number, number, number] | undefined,
+				numWakeIterations,
+				numCpuThreads,
 				analysisType,
 			}, { signal: context?.signal });
 
@@ -2465,12 +2468,16 @@ registerTool(
 				table += `${r.alpha.toFixed(2).padStart(7)}  ${r.CL.toFixed(4).padStart(7)}  ${r.CDi.toFixed(5).padStart(8)}  ${r.CMy.toFixed(4).padStart(8)}  ${(r.E == null ? "n/a" : r.E.toFixed(3)).padStart(6)}\n`;
 			}
 
+			const effective = results.effectiveConfig;
 			const text = `
 VSPAero Analysis Results
 ━━━━━━━━━━━━━━━━━━━━━━━━
 Model: ${model.name}
-Mach: ${mach}${beta != null ? `, beta: ${beta} deg` : ""}${reynoldsNumber != null ? `, Re: ${reynoldsNumber.toExponential(1)}` : ""}
-Method: ${analysisType}
+Mach: ${effective.mach}, beta: ${effective.beta} deg, Re: ${effective.reynoldsNumber.toExponential(1)}
+Method: ${effective.analysisType}
+Reference area/span/chord: ${effective.refArea} / ${effective.refSpan} / ${effective.refChord} (model units)
+Moment reference: [${effective.cgLocation.join(", ")}] (model coordinates)
+Wake iteration limit: ${effective.numWakeIterations}; CPU threads: ${effective.numCpuThreads}
 Analysis time: ${results.analysisTime.toFixed(1)}s
 Convergence: unverified; solver completion is not numerical qualification.
 

@@ -2005,3 +2005,55 @@ open in #387. Scientific qualification, CFD/student installer acceptance and
 other release gates remain open. The audit now has 717 paths: 693 pending,
 18 fixed and 6 reviewed clean. This batch was committed locally; no push,
 merge or publication occurred.
+
+## 2026-09-06 — Apply and verify the actual VSPAERO configuration (#387)
+
+The previous implementation accepted method/CG/wake fields without applying
+them, inherited incompatible saved settings and replaced unspecified reference
+dimensions with placeholders when any manual reference was supplied. The new
+contract validates/copies requests before discovery, explicitly configures both
+geometry preparation and steady sweep, and checks executed geometry sets,
+actual emitted solver input and supervised CPU arguments. Missing/ignored API
+inputs, conflicting wake aliases, invalid conditions and unusable references
+fail explicitly. Tiny or oversized references are rejected before geometry.
+
+Partial reference overrides retain actual wing dimensions. `effectiveConfig`
+records actual values, OpenVSP version, reference wing/overrides/chord basis and
+the complete hashed solver deck, including inherited controls, disks and other
+numerical settings. MCP accepts CG, wake and CPU fields and renders verified
+values. Numerical convergence remains unverified; input limits are not a
+qualified aerodynamic envelope. There were no TUI changes or visual tests.
+
+OpenVSP 3.46.0 real-solver acceptance covered origin and shifted CG, thick panel
+geometry with a partial reference override and non-default wake/CPU settings,
+and a model saved/reloaded with eleven conflicting settings. A +0.5 x-reference
+shift changed CMy by +0.110610631904 while preserving CL and drag, agreeing with
+the force/moment transport identity. The conflicting saved model reproduced
+the original coefficients after the explicit settings were applied. An initial
+ad hoc fixture used analysis-input name `PropBladesMode` as a stored parameter
+name; it was corrected to the API's actual `m_PropBladesMode` and rerun. The
+maintained test verifies the conflicting values in a fresh process before solving.
+
+Validation for this scope:
+
+- Controlled generated-bridge integrity: 49 pass, 1 Windows-only skip.
+  Three additional reference preflight tests first failed, then passed.
+- Maintained real integration: 2 pass, 38 assertions, 21.84 s; configuration
+  acceptance is enabled with `REQUIRE_VSP=1`.
+- MCP catalog/eager contract and security inventory: 37 pass; current-state
+  documentation parity: 36 pass. Typecheck and lint pass. Independent review
+  found no remaining important issue in this scope.
+- Ordinary compiled Linux executable outside the checkout, in a path containing
+  spaces and Unicode: eager MCP panel and lazy MCP vortex-lattice requests each
+  applied non-default CG, wake, CPU and reference values. Both retained deck
+  digests verified, and both owned MCP processes were reaped. Solves took about
+  3.9 s each. No desktop acceptance was run for this backend change.
+
+Binary SHA-256:
+`4503b95a2b3e6a6b9ae6dd9941449a483bc11880c0f3999f2da2693c0ee9325c`.
+Logs, real coefficient/configuration evidence, MCP responses and drivers are in
+the primary checkout's `.worktrees/release-evidence/vspaero-config-20260906/`.
+The audit has 718 paths: 694 pending, 18 fixed and 6 reviewed clean. Numerical
+qualification, Windows supervision (#388), student installer acceptance and the
+remaining full-release gates stay open. Work remains local, without push,
+merge or publication.

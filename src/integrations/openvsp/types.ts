@@ -73,9 +73,30 @@ export interface VSPAeroConfig {
 	refSpan?: number;
 	refChord?: number;
 	cgLocation?: [number, number, number];
+	/** Maximum wake iterations (3–255); default 5. Completion is not convergence. */
 	numWakeIterations?: number;
+	/** Legacy alias; must agree with numWakeIterations if both are provided. */
 	wakeNumIter?: number;
 	numCpuThreads?: number;
+}
+
+export interface VSPAeroEffectiveConfig extends VSPAeroConfig {
+	openVspVersion: string;
+	alpha: number[];
+	beta: number;
+	reynoldsNumber: number;
+	refArea: number;
+	refSpan: number;
+	refChord: number;
+	cgLocation: [number, number, number];
+	numWakeIterations: number;
+	numCpuThreads: number;
+	geometrySets: { GeomSet: number; ThinGeomSet: number; UseModeFlag: 0; Symmetry: 0 };
+	referenceWingId: string | null;
+	referenceOverrides: ("refArea" | "refSpan" | "refChord")[];
+	referenceChordBasis: "explicit" | "average";
+	/** Full generated deck retains inherited numerical/control/disk settings. */
+	solverInput: { text: string; sha256: string };
 }
 
 export interface VSPAeroResult {
@@ -107,6 +128,8 @@ export interface VSPAeroResult {
 
 export interface VSPAeroPolar {
 	config: VSPAeroConfig;
+	/** Read back from applied API inputs, generated solver deck and invocation. */
+	effectiveConfig: VSPAeroEffectiveConfig;
 	results: VSPAeroResult[];
 	analysisTime: number;
 	/** Populated only when extraction returned no points — explains why. */

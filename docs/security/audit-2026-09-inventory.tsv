@@ -543,6 +543,7 @@ src/integrations/openvsp/service.ts	3	pending
 src/integrations/openvsp/session-lock.ts	3	pending
 src/integrations/openvsp/sync.ts	3	pending
 src/integrations/openvsp/types.ts	3	pending
+src/integrations/openvsp/vspaero-config.ts	5	pending
 src/integrations/openvsp/vspaero-results.ts	5	pending
 src/integrations/openvsp/vspaero-supervision.ts	3	pending
 src/integrations/openvsp/wing-builder.ts	3	pending

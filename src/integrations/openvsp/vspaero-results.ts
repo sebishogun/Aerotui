@@ -1,4 +1,5 @@
 import type { VSPAeroConfig, VSPAeroPolar, VSPAeroResult } from "./types";
+import { parseVspaeroEffectiveConfig } from "./vspaero-config";
 
 /** Python only transports named evidence. Non-finite values remain unavailable;
  * the TypeScript validator decides which fields are required. */
@@ -17,7 +18,7 @@ def _capture(rid):
 polar_id = vsp.FindLatestResultsID("VSPAERO_Polar")
 raw_polar = _capture(polar_id) if polar_id else None
 raw_histories = [_capture(vsp.FindResultsID("VSPAERO_History", i)) for i in range(vsp.GetNumResults("VSPAERO_History"))]
-result["data"] = {"polar": raw_polar, "histories": raw_histories, "analysisTime": time.time() - start_time}
+result["data"] = {"polar": raw_polar, "histories": raw_histories, "analysisTime": time.time() - start_time, "effectiveConfig": effective_config}
 `;
 
 type Columns = Record<string, unknown>;
@@ -105,5 +106,5 @@ export function parseVspaeroResults(value: unknown, config: VSPAeroConfig): VSPA
 			results[i].convergence = history.convergence;
 		}
 	}
-	return { config, results, analysisTime };
+	return { config, results, analysisTime, effectiveConfig: parseVspaeroEffectiveConfig(raw.effectiveConfig, config) };
 }

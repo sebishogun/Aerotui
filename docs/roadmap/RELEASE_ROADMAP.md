@@ -673,10 +673,11 @@ calendar target only after Wave 1 removes the largest feasibility unknowns.
 ### Next implementation queue
 
 VSPAERO result integrity, process ownership and focused compact analysis/results
-layout corrections are implemented locally (#386/#389, part of #345). Numerical
-qualification remains open. Add effective configuration fidelity (#387) and
-Windows nested-exit verification (#388) to the release gates; neither is implied
-by a successful Linux solve.
+layout corrections are implemented locally (#386/#389, part of #345). Effective
+configuration fidelity (#387) now applies and verifies method, CG, wake, CPU
+and complete reference settings, including conflicting saved-model coverage.
+Numerical qualification and Windows nested-exit verification (#388) remain open
+release gates; neither is implied by a successful Linux solve.
 
 1. Finish specialist probes and TUI/setup adoption of the bounded report (#356)
    and implement concrete install plans with verification. CLI/MCP adoption and host/CFD/scientific

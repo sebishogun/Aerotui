@@ -233,8 +233,39 @@ before results can be accepted, even if the API produces fresh output files.
 Windows currently rejects this analysis path because a native supervisor has
 not been implemented ([#388](https://github.com/sebishogun/Aerotui/issues/388)).
 This is an open release gate. Successful execution is not numerical qualification.
-Advertised method/CG/wake configuration fidelity remains tracked separately in
-[#387](https://github.com/sebishogun/Aerotui/issues/387).
+
+The config contract ([#387](https://github.com/sebishogun/Aerotui/issues/387))
+explicitly applies method, flight conditions, moment reference, wake limit and
+CPU count. `vortex_lattice` puts the complete model in the thin geometry set;
+`panel` puts it in the thick set. Both geometry preparation and sweep disable
+mode selection and symmetry. The executed geometry result must confirm the
+selected sets. Steady, free-wake, static-blade, single-Re analysis settings
+override conflicting saved model settings, including ground effect and manual
+reference velocity. Unsupported or ignored required API inputs fail explicitly.
+
+Defaults are CG `[0, 0, 0]` in model coordinates, 5 wake iterations, 4 CPU
+threads, beta 0 and Reynolds number 1e7. `wakeNumIter` remains a library alias
+for `numWakeIterations`; conflicting aliases are rejected. Wake iterations must
+be integers 3–255 and threads 1–255. Alpha sweeps require 1–100 distinct,
+uniformly spaced points. Mach and angle bounds are native input limits, not
+scientifically qualified operating ranges.
+
+Unspecified reference area/span/chord come from the first wing's total area,
+span and **average chord**, not mean aerodynamic chord. Partial overrides retain
+the other wing dimensions. Models without a wing require all three explicit
+references. References use the model's length units; no unit conversion occurs.
+References and Reynolds number must exceed 0.0000005 so their six-decimal solver
+representation remains positive; native upper bounds are enforced too.
+
+Results retain the normalized request as `config` and the verified values as
+`effectiveConfig`. The latter includes OpenVSP version, geometry sets, reference
+wing ID, overridden reference fields, chord basis and the full generated
+`.vspaero` input with its SHA-256 digest. The emitted deck is checked against
+the request to its six-decimal precision, and supervised solver arguments must
+confirm CPU count. Other inherited numerical settings, control deflections and
+actuator disks remain in that retained deck; this contract does not imply an
+unpowered or undeflected model. MCP exposes CG/wake/CPU inputs and formats its
+summary from verified effective values.
 
 In the VSP tab, enter Main to edit conditions or run an analysis. Free panel
 navigation does not edit the next solve. PageUp/PageDown scroll the focused
