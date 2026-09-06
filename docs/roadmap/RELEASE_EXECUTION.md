@@ -776,17 +776,49 @@ Typecheck and lint pass. Logs: `/tmp/aerotui-cfd-guidance-tests.log`,
 `/tmp/aerotui-xfoil-guidance-affected.log`,
 `/tmp/aerotui-xfoil-long-types.log`, `/tmp/aerotui-xfoil-long-lint.log`.
 
-Real-terminal capture `layout-20260906T130847Z-OI0M` completed60 images and
+Real-terminal capture `layout-20260906T130847Z-OI0M` completed 60 images and
 revealed that the separate quick Guide still contained the old claim. After
 correcting it, `scripts/e2e/out/layout-20260906T131350Z-xF71/` completed another
 **60 captures**, all eight tabs/four sizes, CFD editing/scrolling and Guide
-open/close. Inspected final PNGs:80×24 CFD editing and Guide,120×40 CFD.
+open/close. Inspected final PNGs: 80×24 CFD editing and Guide, 120×40 CFD.
 The changed guidance and compact Guide title are visible without the former
 header overlap. App stderr contains only the Bun startup banner.
 
-That final PNG inspection also found missing leading glyphs in the80×24 CFD
+That final PNG inspection also found missing leading glyphs in the 80×24 CFD
 browser title/footer despite intact corresponding plain text. The previous
 capture did not show it. This separate terminal rendering/capture finding is
-tracked with both artifacts; its cause remains unconfirmed. The successful
+tracked as #365 with both artifacts; its cause remains unconfirmed. The successful
 harness and corrected guidance do not certify complete visual release readiness.
 Scientific qualification remains open.
+
+
+## 2026-09-06 — XFOIL long and spaced paths (#364)
+
+The three XFOIL failures found by the long-path full suite reproduce independently:
+the same live file passes **9 tests** with a short temporary path, while a long
+path produces **6 pass/3 fail** (empty Cp, empty boundary layer, unconverged
+coordinate analysis). A new regression with a long path containing spaces also
+failed with zero Cp samples before correction. Logs:
+`/tmp/aerotui-xfoil-cache-followup-{short,long}.log`,
+`/tmp/aerotui-xfoil-long-temp-{red,green}.log`.
+
+Batch execution now uses a private working directory and short relative names
+for LOAD/CPWR/DUMP/SAVE. Input copying, output transfer and directory cleanup are
+asynchronous. Relative source/executable paths are resolved before changing the
+child directory, and the PTY launcher quotes executable paths. The existing
+result parsers and temporary-file ownership/cleanup remain in place.
+
+The combined affected run passed **184 tests across 12 files**. Typecheck and
+lint pass after correcting a path-resolver name shadowing the Promise resolver.
+Independent review passed **57 tests across four files** and additionally
+verified relative LOAD paths, executable paths with spaces/apostrophes,
+byte-identical SAVE output and cleanup after a missing-input failure. No
+remaining scoped findings. Logs: `/tmp/aerotui-xfoil-guidance-affected.log`,
+`/tmp/aerotui-xfoil-long-types.log`, `/tmp/aerotui-xfoil-long-lint.log`.
+
+The full suite in the original long temporary directory passed **3,110 tests,
+10 skips, 0 failures**, 3,120 tests across 259 files in **180.24 seconds**
+(`/tmp/aerotui-release-cache-xfoil-suite.log`). The small resolver-alias correction
+landed while this run was in progress, so a repeat on the settled committed
+source is still required. No additional desktop UI change is included here.
+Windows/macOS native execution is not certified by this Linux run.

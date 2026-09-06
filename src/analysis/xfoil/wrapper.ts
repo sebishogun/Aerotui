@@ -4,8 +4,9 @@
  */
 
 import { existsSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFile, mkdtemp, rename, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, resolve as resolvePath } from "node:path";
 import { type Subprocess, spawn } from "bun";
 import { findExecutable, isWindows } from "../../core/paths";
 import { compressibilityInfo } from "../../core/compressibility";
@@ -1807,6 +1808,41 @@ export class XfoilWrapper {
 		commands: string[],
 		opts?: XfoilExecutionOptions,
 	): Promise<string> {
+		// XFOIL's command buffer truncates long filenames and splits spaces.
+		// Materialize files in a private working directory, then use short names
+		// in solver input regardless of the user's temp directory or airfoil path.
+		const directory = await mkdtemp(join(tmpdir(), "xfoil-run-"));
+		const outputs: { local: string; destination: string }[] = [];
+		try {
+			const localCommands: string[] = [];
+			for (const command of commands) {
+				const fileCommand = /^(LOAD|CPWR|DUMP|SAVE) (.+)$/.exec(command);
+				if (!fileCommand) { localCommands.push(command); continue; }
+				const operation = fileCommand[1]!;
+				const path = resolvePath(fileCommand[2]!);
+				const name = `file${localCommands.length}.dat`;
+				const local = join(directory, name);
+				if (operation === "LOAD") await copyFile(path, local);
+				else outputs.push({ local, destination: path });
+				localCommands.push(`${operation} ${name}`);
+			}
+			const output = await this.executeInDirectory(localCommands, opts, directory);
+			for (const { local, destination } of outputs) {
+				try { await rename(local, destination); }
+				catch (error) {
+					// Missing solver output is handled by the existing result parsers.
+					if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+				}
+			}
+			return output;
+		} finally { await rm(directory, { recursive: true, force: true }); }
+	}
+
+	private async executeInDirectory(
+		commands: string[],
+		opts: XfoilExecutionOptions | undefined,
+		directory: string,
+	): Promise<string> {
 		const timeoutMs = opts?.timeoutMs;
 		const inactivityMs = opts?.inactivityMs;
 		// Disable xfoil's plotting for every batch session (PLOP → G toggles the
@@ -1824,6 +1860,9 @@ export class XfoilWrapper {
 			// the runtime line-buffer, so output streams live. Fall back to a
 			// plain pipe where script(1) is unavailable.
 			const scriptBin = Bun.which("script");
+			const binary = isAbsolute(this.config.binary) ? this.config.binary
+				: Bun.which(this.config.binary) ?? resolvePath(this.config.binary);
+			const quotedBinary = `'${binary.replaceAll("'", "'\\''")}'`;
 			// Batch analyses must NEVER touch the user's screen: under the PTY,
 			// xfoil connects to X11 eagerly at startup (before PLOP G arrives on
 			// stdin) and pops its plot window. Strip DISPLAY so the batch path is
@@ -1837,8 +1876,9 @@ export class XfoilWrapper {
 			env.WAYLAND_DISPLAY = undefined;
 			const proc = spawn({
 				cmd: scriptBin
-					? [scriptBin, "-qefc", this.config.binary, "/dev/null"]
-					: [this.config.binary],
+					? [scriptBin, "-qefc", quotedBinary, "/dev/null"]
+					: [binary],
+				cwd: directory,
 				stdin: "pipe",
 				stdout: "pipe",
 				stderr: "pipe",

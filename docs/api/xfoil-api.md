@@ -173,6 +173,15 @@ echo -e "NACA 0012\nOPER\nALFA 5\n\nQUIT" | xfoil
 
 ## Wrapper Implementation
 
+Batch executions use an asynchronously created private working directory. The
+wrapper copies each `LOAD` input there and supplies short relative filenames for
+`LOAD`, `CPWR`, `DUMP` and `SAVE`, so XFOIL's input buffer does not truncate long
+user or temporary paths. Output files return to their existing parse targets
+before the private directory is removed. Relative input and executable paths are
+resolved before changing the child working directory; the PTY launcher quotes
+the executable path. Interactive plotting and persistent sessions have separate
+execution paths.
+
 ### Core Wrapper Class
 
 ```typescript

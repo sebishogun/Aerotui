@@ -48,6 +48,14 @@ snapshots, with real Foundation 13 coverage. These are implementation milestones
 near-wall acceptance, numerical qualification, unified installation, remaining
 student workflows and the native release matrix are still open.
 
+Recent local release work adds truthful VSP setup actions, persistent OpenFOAM
+installation detection with installation/configuration invalidation, and
+corrected CFD student guidance. Cached detection measured about 4 ms in a fresh
+process; this is not a whole-app startup measurement. The long-path XFOIL failure
+found by broad testing is corrected locally. The latest full terminal matrix
+completed 60 captures, with a remaining PNG/text rendering discrepancy tracked
+as #365. Detailed tests and limitations are in the execution record.
+
 ### What was checked on 2026-09-06
 
 - `git worktree list --porcelain` reports only the primary checkout on `main`.

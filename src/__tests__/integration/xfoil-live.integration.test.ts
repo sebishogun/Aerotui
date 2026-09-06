@@ -15,6 +15,9 @@
 
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
+import { mkdtemp, mkdir, readdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import {
 	XfoilWrapper,
 	analyzeInviscid,
@@ -43,6 +46,35 @@ describe("xfoil live integration", () => {
 
 	if (!available) return;
 	const w = new XfoilWrapper();
+
+	t("long temporary paths with spaces preserve Cp, boundary layer and coordinate analysis", async () => {
+		const root = await mkdtemp(join(tmpdir(), "xfoil-path-test-"));
+		const temporary = join(root, "student workspace ".repeat(9));
+		await mkdir(temporary);
+		try {
+			// A new process is needed because Bun caches os.tmpdir() at startup.
+			const script = `
+import { XfoilWrapper } from "./src/analysis/xfoil/wrapper";
+import { generateNACA4 } from "./src/core/airfoil";
+const wrapper = new XfoilWrapper();
+const cp = await wrapper.getCpDistribution("NACA 2412", 5, 1e6);
+const bl = await wrapper.getBoundaryLayerData("NACA 2412", 5, 1e6);
+const point = await wrapper.analyze(generateNACA4("2412"), {alpha: 5, Re: 1e6});
+console.log(JSON.stringify({ cp: cp.x.length, upper: bl.upper.length, lower: bl.lower.length, point }));
+`;
+			const child = Bun.spawn([process.execPath, "-e", script], { env: { ...process.env, TMPDIR: temporary, AEROTUI_HOME: join(root, "home") }, stdout: "pipe", stderr: "pipe" });
+			const [output, errors, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+			expect(code, errors).toBe(0);
+			const result = JSON.parse(output);
+			expect(result.cp).toBeGreaterThan(50);
+			expect(result.upper).toBeGreaterThan(30);
+			expect(result.lower).toBeGreaterThan(30);
+			expect(result.point.converged).toBe(true);
+			expect(result.point.CL).toBeGreaterThan(0.7);
+			expect(result.point.CL).toBeLessThan(0.95);
+			expect(await readdir(temporary)).toEqual([]);
+		} finally { await rm(root, { recursive: true, force: true }); }
+	}, 60000);
 
 	t(
 		"viscous single point: NACA 2412 at α=5°, Re=10⁶ lands in the physical band",
