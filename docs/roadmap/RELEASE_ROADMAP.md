@@ -1,0 +1,575 @@
+# AeroTUI Full Release Roadmap
+
+- **Updated:** 2026-09-06
+- **Baseline:** `185af141b452d71ddc4f8ba0cf5813befe376954`, package version `0.7.2`
+- **Overall status:** Development; not ready for a stable student release
+- **Purpose:** Coordinate all remaining release work, including work previously done in worktrees. This is a roadmap, not evidence that a milestone has passed or authorization to publish.
+
+The release is ready when a student on a clean supported machine can install one
+executable, open AeroTUI, enable the tools needed for a chosen exercise, complete
+that exercise, understand the result's limitations, and save or export it without
+developer assistance. Installation, numerical correctness, presentation,
+recovery, documentation, and distribution must pass together.
+
+## 1. Source of truth and worktree reconciliation
+
+This is the active release roadmap. [ROADMAP.md](ROADMAP.md) preserves the older
+development timeline; its completed checkboxes are historical and do not certify
+the current release. The following documents supply detailed implementation and
+acceptance requirements:
+
+| Document | How it is used |
+|---|---|
+| [Hybrid CFD design](../plans/2026-09-02-hybrid-cfd-native-release-design.md) | Existing CFD scope, scientific boundaries, native targets, and distribution decisions |
+| [Hybrid CFD implementation plan](../plans/2026-09-02-hybrid-cfd-native-release-plan.md) | Detailed tasks 1–38; task mapping appears below |
+| [Dependency installation handover](../plans/2026-09-03-dependency-installation-handoff.md) | Approved installer constraints and unfinished design work |
+| [Private readiness/security plan](../plans/2026-09-01-private-oss-readiness-security-plan.md) | Audit procedure, remediation and private readiness requirements |
+| [Security ledger](../security/audit-2026-09.md) | Findings and actual audit status |
+| [Publication checklist](../security/oss-publication-checklist.md) | Separate public-release and runner-safety gate |
+
+### What was checked on 2026-09-06
+
+- `git worktree list --porcelain` reports only the primary checkout on `main`.
+- The repository's `.worktrees` and `.claude/worktrees` directories are empty;
+  `.git/worktrees` is absent. No additional AeroTUI checkout was found in the
+  searched development directories and common local agent worktree locations.
+- The main reflog explicitly records `merge docs/hybrid-cfd-plan: Fast-forward`
+  at `0af585e5`, followed by handover commit `185af141`. The former worktree's
+  CFD contracts, orchestration, meshes, SU2 diagnostic backend, qualification
+  runner and owned OpenFOAM templates are therefore already in this baseline.
+- `worktree-agent-a34db7dcf04c3e432` is an ancestor of main. Other retained
+  branches were checked with ancestry and `git cherry`, rather than assuming
+  every branch with a different name contains missing work. There are no stashes.
+- Two old branches have patches without exact equivalents: `chore/upgrade-all-deps`
+  (three May commits) and `feat/docs-and-global-search` (two June commits).
+  Global search already exists in main, and dependency versions have changed
+  since May. Review their remaining intent before any selective port; do not
+  merge their old dependency changes wholesale.
+- Main is 23 commits ahead of the **locally recorded** `origin/main`. No remote
+  fetch or push was performed for this roadmap; remote state is not certified.
+
+This reconciliation does not claim to recover deleted, uncommitted work or to
+inspect another machine. If another checkout is identified, inspect its status,
+instructions, commit ancestry and diff, then update this section before
+reimplementing overlapping work. Preserve unrelated work and do not prune or
+delete branches as part of release planning.
+
+## 2. Verified baseline and open blockers
+
+| Area | Evidence at this baseline | Release implication |
+|---|---|---|
+| Shared CFD infrastructure | Requests, results, lifecycle, geometry, mesh conversion, support gating and both backend adapters exist | Reuse this work; integration and live qualification remain |
+| OpenFOAM installation | Foundation 13 activation at `/opt/OpenFOAM/OpenFOAM-13/etc/bashrc`; Gmsh, conversion tools and ParaView detected | Reinstalling OpenFOAM is not the current fix |
+| Owned OpenFOAM case | Live probe fails mesh validation before solver launch: maximum non-orthogonality 88.65256712°, 1,237 severe faces, maximum skewness 17.78925421, 21 highly skew faces | Repair and prove the mesh before qualification |
+| SU2 | Diagnostic adapter exists; the earlier design records an external reference sanity run | Locate/reproduce the installation; that historic run is not qualification of the generated AeroTUI case |
+| Qualified support | Bundled support manifest has zero entries; generation check passes | No backend/preset/platform tuple is currently certified by that manifest |
+| Qualification CI | Image and Gmsh digest inputs are `UNREVIEWED` | Scheduled qualification and dependent stable publication cannot pass as configured |
+| Installers | Separate existing installers and package helpers; shared report omits CFD tools, Gmsh, ParaView and CalculiX | Unified installation/activation/verification remains unfinished |
+| Public CFD surfaces | TUI and current public commands still use the older OpenFOAM tutorial workflow | New contracts and qualified selection have not been adopted end to end |
+| CFD layout | Headless component renders at 80×24 and 120×40 show overlapping labels/values; small footer becomes garbled | Add direct CFD layout coverage and real-terminal review |
+| Visual scripts | Two CFD checks still send tab key `8`; current CFD key is `5` | Repair navigation and assert the active tab before accepting screenshots |
+| Native distribution | Current documented binary is a headless CLI; TUI needs the source/Bun path | Finish the single native TUI/CLI/MCP executable and platform smoke tests |
+| Security gate | Ledger says in progress; inventory has 641 pending, 18 fixed and 6 reviewed-clean rows | Complete and reconcile the audit; pending rows are not confirmed vulnerabilities |
+| Verification | Typecheck, lint and support check pass; 321 focused tests passed across CFD/dependency/release and rendering selections | Useful subsystem evidence, not a full-suite or native-platform pass |
+| MCP verification | CFD Mach test's server initialization timed out in the combined run and when rerun alone with a 60-second timeout | Diagnose and close the test/startup issue; cause is unconfirmed |
+
+The task history broadly reaches hybrid Task 18, but Task 18's live case is
+blocked. Counting commits or completed scaffolding is not a percentage estimate
+of release readiness. No full scientific qualification, full-suite pass, native
+target matrix or fresh student acceptance run was established by this review.
+
+## 3. Full release scope
+
+The earlier suggestion of a low-speed-only first release is a possible staging
+choice, not a change to the approved full CFD design. This roadmap includes the
+full design. Internal candidates can prove low-speed CFD first; the stable
+release must meet the declared support matrix below or explicitly revise its
+scope before making release claims.
+
+### Application and scientific scope
+
+- All eight tabs have a defined, tested stable workflow: Airfoils, Analysis,
+  Design, VSP, CFD, Vault, Chat and Git. Optional dependencies remain optional;
+  their absence must leave a usable explanation and setup route.
+- Section analysis includes analytical estimates, NeuralFoil and XFOIL, with
+  truthful engine identity, limits, convergence and unknown-value handling.
+- CFD includes OpenFOAM and SU2 as peer backends, steady low-speed RANS,
+  low-Re transition where qualified, steady compressible RANS, unsteady
+  separated-flow RANS, histories, surface data and optional volume export.
+- Each selectable CFD combination requires its own evidence. A model unavailable
+  on one backend stays visible and disabled with an exact reason. Every declared
+  fidelity needs at least one qualified supported route; universal parity across
+  all distributions is not assumed. Low-speed backend comparison requires both
+  independently qualified backends and sequential execution.
+- VSP covers geometry, VSPAERO and section transfer to 2D CFD. Structures cover
+  the documented OpenVSP/CalculiX workflow with clear preparation/solve states.
+- Scale-resolving 3D CFD remains disabled until a validated 3D mesh workflow
+  exists. DNS remains out of scope. Experimental WebGPU is not required for the
+  stable renderer; the CPU/text fallbacks must work.
+- Chat requires a defined stable provider/tool workflow and actionable missing
+  backend states. It must not require an AI account to use the engineering app.
+
+### Platform and distribution scope
+
+| Native application target | Required proof | Optional tools |
+|---|---|---|
+| Linux x64 | Matching native runner and clean installation | Verify routes for supported distro/package-manager families |
+| Linux arm64 | Matching native runner, not just cross-compilation | Verify architecture-specific binaries or report unavailable routes |
+| macOS x64 | Native smoke, signing and notarization requirements | Native packages/binaries first; verified container alternatives where needed |
+| macOS arm64 | Same, on Apple Silicon | No assumption that x64 solver packages run natively |
+| Windows x64 | Native startup, console restoration, installer and path tests | Native tools where available, Docker for Linux-only tools; do not provision/manage WSL2 |
+
+Record exact OS releases, libc/CPU requirements, terminal versions and container
+architectures during R0/R2/R8. These targets are application goals, not a claim
+that every optional solver already has a valid route on every target. Existing
+user-managed WSL use is separate from the native Windows support claim.
+
+Distribution includes versioned direct archives, shell and PowerShell installers,
+Homebrew, WinGet, Scoop, AUR binary packaging, DEB and RPM. All channels consume
+the same immutable per-target application artifacts. Do not bundle optional
+solvers or require students to build AeroTUI. Resolve stale npm/library metadata
+explicitly; publishing an npm library is not a prerequisite of this native design.
+
+## 4. Milestones, dependencies and tracking
+
+Every milestone needs a named implementation owner and reviewer when scheduled.
+Use `not started`, `in progress`, `blocked`, or `accepted`; an accepted milestone
+links its exact tested commit, artifacts and review. No milestone below is
+accepted merely because its implementation files exist.
+
+| ID | Milestone | Current status | Depends on | Existing plan mapping |
+|---|---|---|---|---|
+| R0 | Reconcile work and freeze release contracts | In progress: local work checked | — | All plans and handover |
+| R1 | One dependency inventory and installation design | Not started as a unified workflow | R0 | Installer handover; hybrid Task 30 |
+| R2 | Verified install, activation and repair routes | Partial individual installers | R1 | Installer handover |
+| R3 | Working meshes and qualified low-speed CFD | Blocked at live owned mesh | R0; usable solver environments | Hybrid Tasks 9–20 |
+| R4 | Qualify remaining declared CFD fidelities | Not qualified | R3 | Hybrid Tasks 21–24 |
+| R5 | One CFD workflow across TUI, CLI and MCP | Partial backend core | R1, R3; R4 for full matrix | Hybrid Tasks 25–30 |
+| R6 | Student workflow and correct rendering | Existing UI needs fixes | R1, R5 contracts | Hybrid Tasks 28–29 plus product work |
+| R7 | Whole-application reliability and persistence | Existing tests; acceptance outstanding | R0; final R2/R5/R6 integration | Hybrid Task 38 plus all-tab coverage |
+| R8 | Native executable and owned runtime assets | Not complete | R0 | Hybrid Tasks 31–33 |
+| R9 | Close security and supply-chain audit | In progress | Starts after R0; final review after code freeze | Security Tasks 6–17 and publication checklist |
+| R10 | Reproducible release artifacts and channels | Partial older automation | R8, R9; fresh qualification for final gate | Hybrid Tasks 34–36 |
+| R11 | Docs, classroom acceptance and release candidate | Not complete | R2–R10 | Hybrid Tasks 37–38 |
+| R12 | Authorized publication and maintenance | Not started | R11 and owner release authorization | Publication checklist |
+
+The critical scientific sequence is **R0 → R3 → R4 → R5 → R11**.
+Installation is **R0 → R1 → R2 → R11**. Native packaging is
+**R0 → R8 → R10 → R11**. Begin R8's native-startup feasibility work and R9's
+audit early. UI design and tests can develop against the shared contracts while
+real solver evidence is collected. That permits independent work without
+labeling unqualified cases supported.
+
+## 5. Detailed work and exit criteria
+
+### R0 — Reconcile work and freeze release contracts
+
+- [ ] Record disposition of any newly located worktree and the two unmatched
+  historical branches; preserve existing fixes rather than restarting them.
+- [ ] Establish the release integration baseline and revalidate the remote
+  relationship before a later authorized push.
+- [ ] Name the exact application platforms, solver/version/platform support
+  targets, stable Chat behavior and package-channel owners.
+- [ ] Define the supported data/config upgrade path from `0.7.2`; choose the
+  eventual release version after scope is agreed, without bumping it now.
+- [ ] Assign an owner, reviewer and evidence location to every milestone.
+
+**Exit:** One release scope and integration baseline, no unexplained overlapping
+work, and a testable feature/platform contract. Old worktree paths in detailed
+plans are historical; use a valid fresh checkout when implementation resumes.
+
+### R1 — One dependency inventory and installation design
+
+Recommended design: a declarative catalog with integration-specific probe,
+install and verification adapters behind one planner/executor. Existing
+installers should be adapted where reliable. This is a recommendation to resolve
+the handover's open design decision, not a claim of earlier design approval.
+
+- [ ] Compare that design with independent installers behind a common interface
+  and a package-manager-only abstraction; record the chosen design and plan.
+- [ ] Inventory NeuralFoil/Python, XFOIL/fonts, OpenVSP/Python API/VSPAERO/vspscript,
+  OpenFOAM, SU2, Gmsh, ParaView, CalculiX, Docker/Podman, supported AI providers
+  and CLIs, Git and actual Git-tab helpers. Include build tools only for routes
+  that need them.
+- [ ] Produce one asynchronous, bounded report for CLI doctor, MCP doctor,
+  feature prompts, setup and post-install verification. Include NeuralFoil in
+  machine-readable output, not just text added after a JSON early return.
+- [ ] Model separate states: missing, detected, activation required, incompatible,
+  broken, operational and scientifically qualified. Describe affected features
+  and the next useful action; do not turn a mesh failure into “install OpenFOAM”.
+- [ ] Search explicit configuration, app-managed locations and relevant managed
+  Python/conda environments before PATH-only absence claims. Do not execute
+  arbitrary binaries from untrusted search locations.
+- [ ] Represent install plans as structured argv/download/privilege/destination
+  steps. Show route, size, estimated work and activation changes before consent.
+
+**Exit:** Inventory/report parity tests cover every integration and unsupported
+platform; planning performs no installation; opening tabs never installs tools.
+
+### R2 — Verified install, activation and repair routes
+
+- [ ] Implement native package or official binary first, Docker next, source
+  build last. Offer only routes whose exact architecture and version are tested.
+- [ ] Pin compatible downloaded artifacts/images and verify hashes; preserve
+  package-manager signature checks. Record installed versions when repository
+  packages cannot be immutably pinned, then apply compatibility checks.
+- [ ] Add safe extraction, download interruption handling, disk-space checks,
+  private staging, atomic promotion and rollback of app-owned installations.
+  Do not “roll back” by removing pre-existing system packages.
+- [ ] Activate tools through AeroTUI configuration and child environments.
+  Preserve shell profiles and unrelated installs. Resolve current install-guide
+  conflicts around shell-profile edits and Windows WSL provisioning.
+- [ ] Verify actual operations after installation: imports, executable versions,
+  required subtools, a bounded capability smoke and a usable viewer launch path.
+  A zero package-manager exit code alone is insufficient.
+- [ ] Support cancel, retry, repair, re-detect, an already-installed route and an
+  unsupported-route explanation. Cancel the full process tree and release locks.
+- [ ] For containers, verify daemon readiness, image architecture, mounts, file
+  ownership, paths with spaces, resource limits, cancellation and result export.
+- [ ] Test fresh install, repeated install, interrupted update, denied elevation,
+  unavailable network, corrupt downloads, low disk space and version mismatch.
+  Separate application uninstall from optional explicit user-data removal.
+
+**Exit:** Each advertised feature/platform route completes install → activate →
+smoke → report-ready in a clean environment, with tested recovery and no shell
+editing. General setup and feature-specific setup use the same plans.
+
+### R3 — Working meshes and qualified low-speed CFD
+
+- [ ] Reproduce the owned OpenFOAM probe failure with retained diagnostic output.
+  Fix the generated mesh's near-wall/trailing-edge/topology quality; keep mesh
+  quality requirements intact rather than weakening checks to pass.
+- [ ] Preserve actionable mesh failure details through probe/report errors; the
+  current generic model-probe failure hides the useful cause.
+- [ ] Cover symmetric and cambered profiles, supported trailing edges, angle and
+  force-axis conventions, invalid geometry and coarse/medium/fine meshes.
+- [ ] Pass a bounded live Foundation 13 owned case, including model load, solver
+  start, finite outputs and expected surface/volume artifacts. Validate other
+  OpenFOAM families separately before advertising them.
+- [ ] Locate or reproducibly install SU2 and pass the AeroTUI-generated case;
+  keep its earlier external reference sanity result separate.
+- [ ] Pin reviewed qualification environments and replace `UNREVIEWED` inputs.
+  Retain raw logs, mesh metrics, solver settings, hashes and summaries.
+- [ ] Qualify each backend independently against reference data: symmetry,
+  forces/moments, pressure/surface evidence, residual and force convergence,
+  near-wall resolution, mesh refinement/GCI where applicable, repeatability,
+  perturbations and negative cases. Predeclare tolerances and reference provenance.
+- [ ] Compare backends sequentially using matched geometry and reference
+  quantities. Agreement between two solvers does not replace reference evidence.
+- [ ] Independently review passing evidence, generate supported entries and
+  prove that a newer failing qualification blocks the affected release claim.
+
+**Exit:** Low-speed supported tuples have reviewed, reproducible evidence and a
+working installed-to-exported-result path. Diagnostic cases remain distinct.
+
+### R4 — Qualify the remaining declared CFD fidelities
+
+- [ ] Low-Re transition: implement only available compatible models; validate
+  transition/surface data and treatment of unknown transition positions.
+- [ ] Compressible steady flow: validate Mach, thermodynamics, boundary
+  conditions, reference scales, convergence and suitable benchmark cases.
+- [ ] Unsteady separated flow: validate time integration, transient removal,
+  sampling windows, statistics, timestep refinement and mesh sensitivity.
+- [ ] Persist timestep, turbulence/transition model, discretization and sampling
+  provenance so results can be interpreted and reproduced.
+- [ ] Show unsupported backend/fidelity combinations with exact disabled reasons;
+  maintain the explicit 3D scale-resolving and DNS boundaries.
+
+**Exit:** Every declared fidelity has a reviewed supported route and every
+selectable combination resolves to passing evidence. Removing a planned fidelity
+from the release is an explicit scope decision, not an unmarked skipped gate.
+
+### R5 — One CFD workflow across TUI, CLI and MCP
+
+- [ ] Migrate state, generic engine types, commands and MCP handlers to the
+  neutral request/result/support contracts. Preserve documented compatibility
+  commands through an explicitly described tutorial diagnostic path.
+- [ ] Derive backend/fidelity choices, versions, disabled reasons and defaults
+  from the shared report and support manifest. Never silently switch backend,
+  fidelity or requested physical conditions.
+- [ ] Keep ordinary automatic section analysis from escalating into CFD.
+- [ ] Show separate completion, convergence and qualification verdicts, including
+  residual/force failure reasons and result provenance before accuracy claims.
+- [ ] Replace hardcoded model titles and “CFD done” success summaries where they
+  conceal the actual model or unconverged state. A broad coefficient range check
+  must not read like full scientific validation.
+- [ ] Implement bounded progress/log/resource access, sequential comparison,
+  cancellation, partial-run handling and case retention/export contracts.
+- [ ] Ensure input changes invalidate stale results and cancel obsolete work;
+  tab changes, overlays and concurrent MCP access cannot publish another run's
+  results into the current view.
+- [ ] Diagnose the reproducible MCP initialization timeout, capture child stderr,
+  verify protocol startup in both modes, and fix the owning lifecycle or harness
+  issue without hiding it with repeated timeout increases.
+
+**Exit:** Equivalent TUI/CLI/MCP requests have equivalent validation, solver,
+results and provenance; invalid requests launch no solve; terminal/protocol
+state is restored after all exit paths.
+
+### R6 — Student workflow and correct rendering
+
+- [ ] Create a first-run exercise chooser: basic section analysis, CFD,
+  aircraft/structures, or optional AI assistance. Install only what the chosen
+  exercise needs. Allow learning/example inspection before optional setup.
+- [ ] Keep airfoil, Reynolds number, angle, relevant Mach/speed, backend and
+  fidelity understandable in the CFD workflow; remove the dependency on changing
+  Reynolds number in another tab. Explain linked quantities and units.
+- [ ] Provide qualified presets and put numerical tuning under Advanced while
+  keeping both backend and fidelity visible. Changing a preset must visibly
+  change the actual conditions, not merely its label.
+- [ ] Keep stage, elapsed time, useful progress and Cancel visible during work;
+  put raw solver logs behind a details action. Indeterminate progress must not
+  be presented as a fabricated percentage or promised completion time.
+- [ ] Provide result interpretation, a clear quality verdict, reference context,
+  save/export actions and a recoverable next step after failure.
+- [ ] Fix 80×24 and 120×40 overlaps through real responsive layout: scroll or
+  reflow advanced controls and collapse secondary panels when necessary. At
+  smaller sizes show a useful minimum-size state. Keep key actions reachable.
+- [ ] Verify 80×24, 100×30, 120×40 and 160×50; resize repeatedly during loading,
+  results, editing and overlays. Test keyboard-only navigation, mouse interaction,
+  focus ownership, wrapped help, long paths, Unicode and supported themes.
+- [ ] Check field aspect ratio, airfoil alignment, legends/units, colour scale,
+  pressure/velocity labels, clipping, glyph density, streamlines, export and
+  redraw after rotation/resize. Never display a misleading synthetic field as
+  a solver result.
+- [ ] Exercise Kitty, Sixel and text/ASCII fallback; ensure fallback output is
+  useful and does not show a misleading “graphics unavailable” message over an
+  active graphic. CPU rendering must suffice on systems without WebGPU.
+- [ ] Repair visual scripts to derive/assert current navigation. Add direct CFD
+  layout/interaction tests plus reviewed real-terminal captures from release
+  binaries; a non-empty image or encoder test does not prove good appearance.
+
+**Exit:** A beginner completes setup → example → result → explanation → export
+without hidden controls or corrupted layout on the supported terminal matrix.
+
+### R7 — Whole-application reliability, data and performance
+
+| Workflow | Required end-to-end acceptance |
+|---|---|
+| Airfoils | Search, generate/import, inspect and select; bad/empty coordinates fail clearly |
+| Analysis | Single point, polar, Cp/BL, comparison and export; actual engine and nonconvergence are explicit |
+| Design | Modify, undo/redo, snapshots and inverse workflow; edits invalidate stale analyses |
+| VSP | Create/load, edit, save, VSPAERO and section transfer; fresh subprocess calls preserve session state through serialization |
+| Structures | Materials/loads, mesh, CalculiX solve, result display and export; edits invalidate stale results and units remain correct |
+| CFD | Qualified examples, custom geometry, cancellation, comparison, field export and reopen |
+| Vault | Save/list/load/update notes/export, restart and recover; CLI/MCP/TUI see the same data |
+| Chat | Configure a supported provider, message/stream/cancel, preserve history and safely handle tool actions; no provider is an actionable state |
+| Git | Open a repository, inspect status/diffs, documented edit/stage workflows and helper absence; no accidental destructive action |
+| Learn/help | Offline exercises, equations/diagrams, notes and contextual help; instructions match actual controls |
+
+- [ ] Prove config, SQLite, workspace and saved-result migrations from supported
+  earlier versions; backup/recovery, interrupted writes and downgrade limitations
+  are explicit. Upgrades preserve student work and do not overwrite foreign data.
+- [ ] Exercise read-only paths, Unicode/spaces, missing dependencies, process
+  crashes, cancellation, rapid tab/input changes and repeated launch/quit.
+- [ ] Bound memory/output/disk retention, classify errors and preserve useful
+  diagnostics without leaking credentials or corrupting terminal output.
+- [ ] Run the full isolated test suite and appropriate live integration jobs;
+  required solver jobs fail if their dependencies are missing rather than skip.
+- [ ] Measure startup/time-to-interaction, search, resize, representative solver
+  work, parsing and large-data export on named hardware. Revalidate the targets
+  in the historical roadmap; do not carry old “achieved” timings into a new claim.
+
+**Exit:** All documented stable workflows pass on their declared platforms,
+student data survives upgrades, and no unresolved release-blocking lifecycle,
+data-loss or correctness defect remains.
+
+### R8 — Native executable and owned runtime assets
+
+- [ ] Prove native OpenTUI/Solid startup early on the host, then all five targets;
+  resolve the JSX/preload/native-addon boundary before committing to packaging.
+- [ ] Inventory and embed or safely materialize owned assets: Python bridges,
+  templates, meshes, database/learning resources, fonts/images as applicable and
+  every other runtime file currently located via the source tree.
+- [ ] Add deterministic asset generation and drift checks; validate private
+  cache paths, hashes, permissions, symlink rejection, concurrent materialization
+  and cleanup without changing caller CWD.
+- [ ] One `aerotui` opens the TUI with no command and preserves CLI/MCP modes.
+  Test stdin/stdout separation, signals, terminal restoration, version/help and
+  machine-readable doctor output.
+- [ ] Run outside the repository, with no Bun or source checkout installed,
+  without optional solvers, then with selected integrations. Test extraction or
+  installation into paths containing spaces and non-ASCII characters.
+- [ ] Build and smoke on matching native runners for Linux x64/arm64, macOS
+  x64/arm64 and Windows x64; cross-compilation alone does not close this gate.
+
+**Exit:** Every declared target passes release-binary TUI/CLI/MCP and asset
+smokes in a clean environment, with recorded minimum platform requirements.
+
+### R9 — Close security and supply-chain audit
+
+- [ ] Reconcile the 665-row inventory with the final source tree; audit new
+  installer, mesh, solver, native-runtime and release code as it lands.
+- [ ] Finish each pending review with evidence and disposition. Revalidate
+  historical fixes; triage scanner candidates without equating every match to
+  a vulnerability. Resolve reachable confirmed defects before gate closure.
+- [ ] Cover subprocess arguments and generated scripts, downloaded archives,
+  case/storage paths, local IPC, imported data, resource bounds, terminal escape
+  injection, provider secrets and optional AI/tool permissions.
+- [ ] Run bounded dependency and redacted history/working-tree secret scans with
+  pinned tool identities; record the exact revision and triage results.
+- [ ] Obtain the independent cross-cutting reviews required by the existing audit
+  plan and close the private readiness ledger with no unexplained pending rows.
+- [ ] Prepare the public CI transition before visibility changes: untrusted PRs
+  on isolated ephemeral runners, no access to persistent self-hosted state or
+  release credentials, pinned actions and least-privilege tokens.
+
+**Exit:** Private readiness is accepted with current evidence; public CI and
+publication controls are prepared and separately verified before public access.
+
+### R10 — Reproducible release artifacts and package channels
+
+- [ ] Build versioned archives from one clean candidate commit with deterministic
+  inputs. Generate the canonical manifest, checksums, SPDX SBOM and provenance.
+  Keep signing/notarization metadata separate from reproducibility comparisons
+  where those operations introduce nondeterministic data.
+- [ ] Render shell/PowerShell installers and Homebrew/WinGet/Scoop/AUR/DEB/RPM
+  definitions from that manifest. Binary packages consume released bytes and
+  never rebuild from a mutable branch or bundle optional solvers.
+- [ ] Verify hashes, archive paths, exact target selection, private temp cleanup,
+  atomic replacement and repeated installs. Package-manager channels own their
+  update lifecycle; no silent executable self-replacement.
+- [ ] Prepare required signing/notarization identities, attestations and protected
+  publisher environments. Fail stable publication when mandatory credentials,
+  signatures, reviewed inputs or immutable public download URLs are absent.
+- [ ] Gate releases on the candidate's native smokes, full checks and fresh
+  qualification for every advertised CFD tuple; a newer failing evidence run
+  must block stale-success publication.
+- [ ] Test install, upgrade, uninstall-with-data-preserved and rollback from
+  packaged artifacts. Document package-feed ownership, rollback/yank procedures
+  and what requires reinstalling or requalifying optional dependencies.
+
+**Exit:** The candidate's exact bytes and all package definitions verify locally
+and on native runners; publication is a separate controlled final action.
+
+### R11 — Documentation, classroom acceptance and release candidate
+
+- [ ] Update README, setup, CLI/MCP APIs, architecture, support tables and help to
+  the implemented behavior. Generate Learn pages from `src/learn/content/` and
+  replace stale screenshots and unsupported accuracy/performance claims.
+- [ ] Provide short guided exercises: first section polar, first qualified CFD
+  example, interpreting a failed convergence verdict, wing-to-section analysis,
+  saving/reopening work and producing a report figure/data export.
+- [ ] Explain analytical/ML/panel/RANS/VSPAERO/FEA differences, 2D versus 3D,
+  uncertainty and validation in language appropriate to students.
+- [ ] Document hardware/storage/download expectations from measured examples,
+  network requirements, offline use after setup, campus proxy behavior and
+  restricted-computer alternatives that actually passed testing.
+- [ ] Create an instructor setup guide with versioned exercises, references,
+  expected outputs, bulk/preinstalled lab guidance and recovery instructions.
+- [ ] Test the candidate with at least five previously untrained students,
+  covering Windows, macOS and Linux where they are advertised. Use only the
+  shipped guidance; record interventions, task times and misunderstood results.
+- [ ] Proposed acceptance target: at least four of five complete the basic
+  exercise and CFD setup/run/export without developer intervention; all can
+  identify a deliberately unconverged result as not established trustworthy
+  output. Confirm protocol and sample before recruiting; do not treat this small
+  sample as proof of universal usability.
+- [ ] Run a release-candidate soak covering repeated launch, cancellation,
+  interrupted installation, restart, upgrade and reopening saved work. Triage
+  every report; close blockers and rerun the affected acceptance paths.
+
+**Exit:** The exact candidate is understandable to new students, docs and assets
+match it, and every earlier gate has durable evidence at the release revision.
+
+### R12 — Authorized publication and maintenance
+
+- [ ] Prepare release notes, platform/support matrix, immutable artifacts,
+  checksums/signatures, known limitations and tested installation instructions.
+- [ ] Complete the existing publication checklist, confirm repository/feed
+  ownership and required credentials, and obtain final owner authorization before
+  changing visibility, creating a public release or publishing packages.
+- [ ] Verify anonymous access and package installs immediately after publication
+  against the exact same artifacts; provide a rollback/yank path if a gate fails.
+- [ ] Establish issue/diagnostic templates, a private security-reporting route,
+  dependency/qualification monitoring and a named maintenance owner.
+- [ ] Define patch support, supported solver-version changes and how regressed
+  qualification is communicated. Test that future upgrades preserve student data.
+
+**Exit:** Authorized artifacts are accessible through every advertised channel,
+fresh installs work, and maintenance/incident responsibilities are assigned.
+
+## 6. Evidence and test strategy
+
+Maintain a release-candidate evidence index with: commit, application version,
+platform/architecture, terminal, solver/tool versions and hashes, command,
+start/end time, result, artifact location, reviewer and any accepted limitation.
+Keep raw solver fields in controlled artifact storage rather than committing
+machine-local run directories or relying on `/tmp` paths as durable proof.
+
+| Layer | Required evidence |
+|---|---|
+| Fast source gate | Typecheck, lint, generated-doc/asset/support drift, focused tests for changed contracts |
+| Full source gate | `bun test --isolate` with no failures or unhandled errors; expected optional skips identified |
+| Installer gate | Planner safety tests and clean native/container install/repair/update cases for every advertised route |
+| Scientific gate | Live reference, convergence, mesh/timestep, repeatability and negative-path evidence reviewed per supported tuple |
+| Presentation gate | Real CFD component interaction/layout tests plus actual terminal captures and resize/cancel runs |
+| Native gate | TUI/CLI/MCP and asset smoke on all five matching native targets, outside the source tree |
+| Security gate | Reconciled inventory, reviewed findings, scans and required independent reviews |
+| Package gate | Manifest/checksum/signature/SBOM consistency and clean package-channel installation/upgrade |
+| Student gate | Observed exercises using the shipped candidate and documentation |
+
+Current commands include `bun run typecheck`, `bun run lint`, `bun run
+support:check`, `bun test --isolate`, `bun run docs:learn` and `bun run cfd:qualify`.
+The detailed hybrid plan also describes future `assets:check`, `release:build`,
+`release:verify` and `packages:render` commands; those are planned deliverables,
+not commands known to exist at this baseline. Qualification is resource-heavy:
+run it with explicit bounded environments and retain useful failures.
+
+Do not repeatedly broaden successful tests without a reason. New code, a failed
+check, changed platform inputs or an unresolved concern justifies the next test.
+A source-only green CI, successful binary compilation, a screenshot, or a solver
+exit code is individually insufficient to authorize release.
+
+## 7. Delivery sequence and sizing
+
+Use milestones rather than inheriting the historical 12–17-week schedule.
+There is no defensible committed release date until solver qualification, route
+availability, native TUI startup and available review/platform capacity are known.
+
+| Delivery wave | Work | Scheduling risk |
+|---|---|---|
+| 1: Establish foundations | R0; R1 design/report; R3 mesh repair; R8 native-startup proof; continue R9 | Medium; mesh/native failures may change implementation |
+| 2: Working student candidate | R2 primary routes, R3 low-speed qualification, R5 integration, R6 responsive workflow | High; scientific validation and fresh-machine setup dominate |
+| 3: Complete the declared scope | R4 remaining fidelities, R2 full platform routes, R7 all-tab acceptance, R8 full native matrix | Very high; model support and platform differences remain unproven |
+| 4: Release candidate | Finish R9/R10; R11 docs, student trials, fixes and soak | High; requires external reviewers, students and signing/feed readiness |
+| 5: Publish and maintain | R12 after authorization | Depends on owner/channel readiness and passing evidence |
+
+Before scheduling each wave, break its checklists into bounded tasks and estimate
+them with the assigned owners. Separate engineering effort from solver compute
+time, downloads, reviewer turnaround and signing/package-feed lead time. Set a
+calendar target only after Wave 1 removes the largest feasibility unknowns.
+
+### First implementation queue
+
+1. Finalize the R0 work/branch disposition and R1 installer design; add complete
+   inventory/report tests before new installation behavior.
+2. Fix the owned OpenFOAM mesh and retain useful probe errors; pass the live
+   Foundation 13 capability case before attempting qualification.
+3. Resolve SU2 discovery and a reproducible versioned install route.
+4. Prove the host standalone TUI/CLI/MCP build and inventory its runtime assets.
+5. Implement one complete CFD installation route, then qualify both low-speed
+   backends and migrate the public workflow to those shared contracts.
+6. Fix the measured CFD layout failures and MCP startup timeout; add focused
+   regressions, then continue the remaining milestones.
+
+## 8. Stable release decision checklist
+
+- [ ] Worktree/branch reconciliation and declared scope are recorded.
+- [ ] Every advertised installation route installs, activates, verifies and repairs.
+- [ ] Every selectable CFD tuple has current independently reviewed evidence.
+- [ ] All declared CFD fidelities have supported routes or an explicit revised scope.
+- [ ] TUI, CLI and MCP share truthful requests, results, support and cancellation.
+- [ ] All stable tab workflows pass, including persistence and upgrade recovery.
+- [ ] Required layouts and actual terminal rendering pass; beginners can reach all actions.
+- [ ] All five native application targets pass outside the source tree without Bun.
+- [ ] Full source/live checks pass and the MCP timeout is resolved.
+- [ ] Security review is closed and public CI boundaries are ready.
+- [ ] Artifacts, signatures, SBOMs, provenance and package definitions agree.
+- [ ] Documentation and student/instructor exercises match the candidate.
+- [ ] Student acceptance and candidate soak have passed; blockers are closed.
+- [ ] Owner authorization, publication verification and rollback responsibilities are recorded.
+
+Until these are evidenced, distribute only a clearly described development or
+candidate build within its actual tested scope. Removing a `wip` label or choosing
+a stable version number does not close any gate.

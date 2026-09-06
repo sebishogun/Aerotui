@@ -356,7 +356,7 @@ aerotui/
 | [API](docs/api/) | [NeuralFoil](docs/api/neuralfoil-api.md), [XFOIL](docs/api/xfoil-api.md), [OpenVSP](docs/api/openvsp-api.md), [MCP](docs/api/mcp-server.md) |
 | [Reference](docs/reference/) | [Commands](docs/reference/commands.md), [Keybindings](docs/reference/keybindings.md) |
 | [Guides](docs/guides/) | [Panels](docs/guides/PANELS_GUIDE.md), [Tools](docs/guides/TOOLS.md), [Languages & performance](docs/guides/LANGUAGES_AND_PERFORMANCE.md), [Quick reference](docs/guides/QUICK_REFERENCE.md), [Git & version control](docs/guides/GIT.md), [AI agent setup](docs/guides/AI_AGENT_INTEGRATION.md), [OpenVSP install](docs/guides/openvsp-integration-guide.md) |
-| [Roadmap](docs/roadmap/) | [Development plan](docs/roadmap/ROADMAP.md), [Quality plan](docs/roadmap/QUALITY_PLAN.md) |
+| [Roadmap](docs/roadmap/) | [Full release roadmap](docs/roadmap/RELEASE_ROADMAP.md), [Historical development plan](docs/roadmap/ROADMAP.md), [Quality plan](docs/roadmap/QUALITY_PLAN.md) |
 
 ## Development
 
