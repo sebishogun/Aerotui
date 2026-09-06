@@ -91,6 +91,10 @@ export interface RunCommandTreeOptions {
 	stdio?: "pipe" | "inherit";
 	/** Stdin mode while output is captured (default: inherited). */
 	stdin?: "inherit" | "ignore";
+	/** Optional owned stdin, closed after writing; capped at 1 MiB. Requires captured stdio. */
+	input?: string | Uint8Array;
+	/** Complete child environment; omitted inherits the parent. Never changes process.env. */
+	env?: NodeJS.ProcessEnv;
 	/** Working directory for the spawned process (defaults to the caller's). */
 	cwd?: string;
 	/** Maximum combined stdout/stderr bytes retained before the process is killed. */
@@ -111,6 +115,7 @@ export interface RunCommandTreeResult {
 	cancelled: boolean;
 	outputLimitExceeded: boolean;
 	spawnFailed: boolean;
+	inputFailed?: boolean;
 	spawnErrorCode?: string;
 	error?: string;
 }
@@ -142,6 +147,8 @@ function runProcessTree(
 		signal,
 		stdio = "pipe",
 		stdin = "inherit",
+		input,
+		env,
 		spawnFn,
 		cwd,
 		maxOutputBytes = Number.POSITIVE_INFINITY,
@@ -161,6 +168,7 @@ function runProcessTree(
 			cancelled: partial.cancelled ?? false,
 			outputLimitExceeded: partial.outputLimitExceeded ?? false,
 			spawnFailed: partial.spawnFailed ?? false,
+			...(partial.inputFailed ? { inputFailed: true } : {}),
 			...(partial.spawnErrorCode === undefined ? {} : { spawnErrorCode: partial.spawnErrorCode }),
 			...(partial.error === undefined ? {} : { error: partial.error }),
 		});
@@ -176,6 +184,12 @@ function runProcessTree(
 		}
 
 		const argv = Array.isArray(command);
+		if (input !== undefined && (stdio !== "pipe" || !(typeof input === "string" || input instanceof Uint8Array)
+			|| (typeof input === "string" ? Buffer.byteLength(input) : input.byteLength) > 1024 * 1024)) {
+			resolve(finish({ success: false, inputFailed: true, error: "Command input requires captured stdio and at most 1 MiB" }));
+			return;
+		}
+		const inputBytes = input === undefined ? undefined : Buffer.from(input);
 		if (argv && command.length === 0) {
 			resolve(finish({ success: false, spawnFailed: true, error: "Command argv must not be empty" }));
 			return;
@@ -184,8 +198,9 @@ function runProcessTree(
 		const spawnOptions: SpawnOptions = {
 			shell: !argv,
 			detached: true,
-			stdio: stdio === "inherit" ? "inherit" : [stdin, "pipe", "pipe"],
+			stdio: stdio === "inherit" ? "inherit" : [inputBytes === undefined ? stdin : "pipe", "pipe", "pipe"],
 			...(cwd !== undefined ? { cwd } : {}),
+			...(env !== undefined ? { env } : {}),
 		};
 		let proc: ChildProcess;
 		try {
@@ -208,7 +223,7 @@ function runProcessTree(
 		let stdout = "";
 		let stderr = "";
 		let settled = false;
-		let termination: "timeout" | "cancelled" | "output-limit" | null = null;
+		let termination: "timeout" | "cancelled" | "output-limit" | "input" | null = null;
 		let stdoutBytes = 0;
 		let stderrBytes = 0;
 		const outputLimit = Number.isFinite(maxOutputBytes) ? Math.max(0, Math.floor(maxOutputBytes)) : maxOutputBytes;
@@ -226,6 +241,9 @@ function runProcessTree(
 			signal?.removeEventListener("abort", onAbort);
 			proc.stdout?.removeListener("data", onStdout);
 			proc.stderr?.removeListener("data", onStderr);
+			proc.stdin?.removeListener("error", onInputError);
+			// Buffered writes can report EPIPE after the child has already closed.
+			proc.stdin?.once("error", swallowLateError);
 			proc.removeListener("close", onClose);
 			proc.removeListener("error", onError);
 			// A ChildProcess may report a delayed spawn error after another terminal
@@ -262,6 +280,7 @@ function runProcessTree(
 						timedOut: kind === "timeout",
 						cancelled: kind === "cancelled",
 						outputLimitExceeded: kind === "output-limit",
+						inputFailed: kind === "input",
 						error: message,
 					}),
 				);
@@ -319,6 +338,9 @@ function runProcessTree(
 		function onAbort(): void {
 			terminate("cancelled", CANCELLED_MESSAGE);
 		}
+		function onInputError(): void {
+			if (!settled) terminate("input", "Command input could not be written");
+		}
 		signal?.addEventListener("abort", onAbort, { once: true });
 
 		function onClose(code: number | null, exitSignal: NodeJS.Signals | null): void {
@@ -336,7 +358,7 @@ function runProcessTree(
 						? TIMED_OUT_MESSAGE
 						: termination === "cancelled"
 							? CANCELLED_MESSAGE
-							: `Command output exceeded ${outputLimit} bytes`;
+							: termination === "input" ? "Command input could not be written" : `Command output exceeded ${outputLimit} bytes`;
 				settle(
 					finish({
 						success: false,
@@ -347,6 +369,7 @@ function runProcessTree(
 						timedOut: termination === "timeout",
 						cancelled: termination === "cancelled",
 						outputLimitExceeded: termination === "output-limit",
+						inputFailed: termination === "input",
 						error,
 					}),
 				);
@@ -385,6 +408,14 @@ function runProcessTree(
 		proc.on("error", onError);
 		timeoutId = setTimeout(() => terminate("timeout", TIMED_OUT_MESSAGE), timeout);
 		timeoutId.unref();
+		if (inputBytes !== undefined) {
+			proc.stdin?.on("error", onInputError);
+			if (!proc.stdin) onInputError();
+			else {
+				try { proc.stdin.end(inputBytes); }
+				catch { onInputError(); }
+			}
+		}
 	});
 }
 

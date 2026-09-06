@@ -5,10 +5,10 @@
 
 import { existsSync, unlinkSync, writeFileSync } from "node:fs";
 import { copyFile, mkdtemp, rename, rm } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve as resolvePath } from "node:path";
 import { type Subprocess, spawn } from "bun";
-import { findExecutable, isWindows } from "../../core/paths";
+import { findScientificExecutable } from "../../integrations/scientific-executable";
 import { compressibilityInfo } from "../../core/compressibility";
 import { computeSurfaceAmplification } from "../transition";
 import { exportAirfoilDat } from "../../core/airfoil";
@@ -323,42 +323,16 @@ export function computeSeparation(
 
 export class XfoilWrapper {
 	private config: Required<XfoilConfig>;
+	private readonly defaultExecutable: boolean;
 
 	constructor(config: XfoilConfig = {}) {
+		this.defaultExecutable = !config.binary;
 		this.config = {
-			binary: config.binary || this.findXfoil(),
+			binary: config.binary || "xfoil",
 			timeout: config.timeout || 30000,
 			maxIterations: config.maxIterations || 100,
 			panelParams: config.panelParams || DEFAULT_PANEL_PARAMETERS,
 		};
-	}
-
-	/**
-	 * Find XFOIL binary in common locations
-	 */
-	private findXfoil(): string {
-		const found = findExecutable("xfoil", {
-			posix: [
-				"/usr/bin/xfoil",
-				"/usr/local/bin/xfoil",
-				"/opt/xfoil/bin/xfoil",
-				join(homedir(), ".local", "bin", "xfoil"),
-			],
-			win32: [
-				"C:\\Program Files\\XFOIL\\xfoil.exe",
-				"C:\\Program Files (x86)\\XFOIL\\xfoil.exe",
-				"C:\\xfoil\\xfoil.exe",
-				join(homedir(), "xfoil", "xfoil.exe"),
-				join(homedir(), "Desktop", "xfoil.exe"),
-			],
-		});
-		if (found) return found;
-
-		throw new Error(
-			isWindows
-				? "XFOIL not found. Put xfoil.exe on your PATH or in C:\\Program Files\\XFOIL."
-				: "XFOIL not found. Install with: apt install xfoil (Linux) or brew install xfoil (macOS).",
-		);
 	}
 
 	/**
@@ -1845,6 +1819,9 @@ export class XfoilWrapper {
 	): Promise<string> {
 		const timeoutMs = opts?.timeoutMs;
 		const inactivityMs = opts?.inactivityMs;
+		const selected = this.defaultExecutable ? await findScientificExecutable("xfoil") : undefined;
+		if (selected && selected.state !== "found") throw new Error(selected.reason);
+		const requestedBinary = selected?.path ?? this.config.binary;
 		// Disable xfoil's plotting for every batch session (PLOP → G toggles the
 		// graphics-enable flag). Analysis sessions never need plots, and without
 		// this a display-less host (CI container, ssh session) ABORTS the moment
@@ -1860,8 +1837,8 @@ export class XfoilWrapper {
 			// the runtime line-buffer, so output streams live. Fall back to a
 			// plain pipe where script(1) is unavailable.
 			const scriptBin = Bun.which("script");
-			const binary = isAbsolute(this.config.binary) ? this.config.binary
-				: Bun.which(this.config.binary) ?? resolvePath(this.config.binary);
+			const binary = isAbsolute(requestedBinary) ? requestedBinary
+				: Bun.which(requestedBinary) ?? resolvePath(requestedBinary);
 			const quotedBinary = `'${binary.replaceAll("'", "'\\''")}'`;
 			// Batch analyses must NEVER touch the user's screen: under the PTY,
 			// xfoil connects to X11 eagerly at startup (before PLOP G arrives on

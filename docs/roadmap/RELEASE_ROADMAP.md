@@ -66,7 +66,11 @@ container-client/runtime evidence, NeuralFoil and activated OpenFOAM detection
 and explicit verification, plus Gmsh mesh checks and SU2/ParaView version evidence.
 OpenFOAM's owned readiness case requires finite numerical output (#367), and
 SU2 support caching follows the current platform and manifest evidence (#368).
-OpenVSP and remaining specialist integration, public-surface adoption and
+XFOIL and CalculiX now have private numerical verification checks as well.
+Default XFOIL analysis follows executable changes between jobs, including
+persistent-process replacement (#369). The public CalculiX solve still needs
+fresh-output and failed-exit hardening (#370); its private setup check does not
+accept that workflow. OpenVSP and remaining specialist integration, public-surface adoption and
 concrete install/activation plans are still open under #356. Presence, responding
 runtimes, functional success and scientific qualification remain separate states.
 

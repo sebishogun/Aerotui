@@ -130,6 +130,7 @@ src/__tests__/analysis/xfoil-cleanup.test.ts	3	pending
 src/__tests__/analysis/xfoil-commands.test.ts	3	pending
 src/__tests__/analysis/xfoil-parsers.test.ts	3	pending
 src/__tests__/analysis/xfoil-persistent-session.test.ts	3	pending
+src/__tests__/analysis/xfoil-selection.test.ts	5	pending
 src/__tests__/chat/artifacts-filmstrip.test.ts	7	pending
 src/__tests__/chat/artifacts-render.test.ts	7	pending
 src/__tests__/chat/artifacts-store.test.ts	7	pending
@@ -237,6 +238,7 @@ src/__tests__/integrations/dependency-cfd-probe.test.ts	5	pending
 src/__tests__/integrations/dependency-collector.test.ts	5	pending
 src/__tests__/integrations/dependency-host-probe.test.ts	5	pending
 src/__tests__/integrations/dependency-report.test.ts	5	pending
+src/__tests__/integrations/dependency-scientific-probe.test.ts	5	pending
 src/__tests__/integrations/deps-async.test.ts	5	pending
 src/__tests__/integrations/deps-installer.test.ts	5	pending
 src/__tests__/integrations/docker-async.test.ts	2	pending
@@ -503,6 +505,7 @@ src/integrations/deps/installer.ts	5	pending
 src/integrations/deps/package-manager.ts	5	pending
 src/integrations/deps/probe-cache.ts	5	pending
 src/integrations/deps/report.ts	5	pending
+src/integrations/deps/scientific-probe.ts	5	pending
 src/integrations/neuralfoil/installer.ts	3	pending
 src/integrations/openfoam/cfd-presets.ts	3	pending
 src/integrations/openfoam/field-viz.ts	3	pending
@@ -523,6 +526,7 @@ src/integrations/openvsp/sync.ts	3	pending
 src/integrations/openvsp/types.ts	3	pending
 src/integrations/openvsp/wing-builder.ts	3	pending
 src/integrations/process-runner.ts	5	fixed
+src/integrations/scientific-executable.ts	5	pending
 src/integrations/shared-inspection.ts	5	pending
 src/learn/clipboard.ts	7	pending
 src/learn/content-checks.ts	8	pending

@@ -1049,3 +1049,80 @@ remained stable. Foundation/mesh utilities and Gmsh were operational, while view
 and converter checks remained detected. The concurrent repeat's subsequent
 seven-tool detection took **9.01 ms**. These measurements do not certify performance
 under arbitrary system load; interrupted verification remains inconclusive.
+
+## 2026-09-06 — Numerical XFOIL/CalculiX setup checks and executable refresh (#356/#369)
+
+The host report now selects XFOIL and CalculiX without running calculations in
+detect mode. Explicit verification owns a headless viscous NACA 0012 point or an
+elastic unit cube, requires successful exit and validates the requested finite
+numerical output. Wrong-case, missing, duplicate, nonfinite and incomplete data
+fail. Cancellation, timeout and excessive output remain inconclusive and wait
+for owned process cleanup. Output files are private, regular and bounded to
+64 KiB; process output is bounded to 256 KiB with a 15-second deadline.
+The shared process runner now accepts bounded stdin and an isolated child
+environment. These checks prove their small setup cases, not model qualification.
+
+Filed #369 before correcting executable selection. The batch wrapper previously
+ignored `XFOIL_PATH`; long-lived default wrappers and pools could retain an older
+selection. Default jobs now resolve against current setup. Persistent sessions
+also compare executable file/environment identity and replace their process
+when either changes. Explicit binary options keep their explicit selection.
+CalculiX's actual solve uses the same asynchronous selection as its verifier.
+
+Initial numerical adapter tests failed before dispatch was implemented
+(`/tmp/aerotui-scientific-adapters-red.log`). Real XFOIL 6.99 exposed a valid
+nine-column polar variant with transition-index columns. A new regression failed
+before accepting that exact optional header while retaining strict numerical and
+duplicate-row rejection (`/tmp/aerotui-xfoil-polar-layout-red.log`). The first
+default-refresh selection run had four failing regressions; the corrected batch,
+pool and persistent paths passed (`/tmp/aerotui-xfoil-refresh-{red,green}.log`).
+
+Review reproduced pending starts surviving shutdown, a missing PATH utility
+hiding a standard installation, and CalculiX falling back to Bun's startup PATH.
+The pending start now has shared ownership and cancellation; shutdown completes
+its protocol wait without overwriting it with QUIT, terminates the process tree,
+and waits for cleanup. Standard-path inspection follows inconclusive PATH
+inspection. An isolated regression changes runtime PATH after Bun starts and
+verifies the actual CalculiX invocation. Review independently passed **117 tests**
+and exercised cancellation during replacement, restart and a TERM-resistant
+descendant. No important findings remain in this scope.
+
+Wrapper construction now performs no probe, so the live integration gate was
+updated to await the shared selector. With an intentionally missing selection,
+optional testing gives **1 pass, 9 skips, 0 failures**; `REQUIRE_XFOIL=1` gives the
+expected failing availability contract with nine skipped calculations
+(`/tmp/aerotui-xfoil-{optional,required}-gate.log`). On the installed binary, the
+final live XFOIL suite passed **10 tests in 4.28 seconds**
+(`/tmp/aerotui-scientific-final-xfoil-live.log`).
+
+Real host-report detection took **8.59 ms**, and explicit verification took
+**50.63 ms**. XFOIL 6.99 and CalculiX 2.23 passed their owned numerical cases
+(`/tmp/aerotui-scientific-reviewed-live.log`). Two real persistent XFOIL solves,
+separated by shutdown/restart, both converged at alpha 2 degrees and Re 1,000,000
+with CL 0.2142, CD 0.0058 and CM 0.003, in 544.57/529.33 ms
+(`/tmp/aerotui-scientific-session-live.log`). These are operation timings on this
+Linux x64 host; they do not measure TUI startup or other native platforms.
+
+The complete isolated suite passed **3,219 tests, 10 skipped, 0 failures** across
+265 files in **185.56 seconds** (`/tmp/aerotui-scientific-full-suite.log`). Only the
+live-test availability gate and documentation changed afterward; the gate was
+then checked in the missing/required/installed states above. Final typecheck and
+lint passed (`/tmp/aerotui-scientific-settled-{types,lint}.log`). Four new files are
+pending in the **694-entry** security inventory; this does not complete its audit.
+
+The maintained terminal harness completed **60 captures** in
+`scripts/e2e/out/layout-20260906T153213Z-q3Oj/`
+(`/tmp/aerotui-scientific-layout.log`). Inspected the 120×40 CFD, 80×24 CFD editing
+and last setting, 80×24 VSP details and 80×24 Chat PNGs. CFD controls remained
+readable. Compact Chat still overlaps (#345). The VSP browser's `OpenVSP` label
+lost initial glyphs in the PNG while its terminal-text capture retained the
+complete label: **#365 reproduced**. No UI source changes are in this slice.
+
+Filed **#370** for the separate public CalculiX solve: it can read an older or
+partial FRD after nonzero exit, has unbounded captured logs and lacks owned
+cancellation. That workflow still needs fresh-result and completeness checks;
+the private elastic-cube verifier does not establish its acceptance. OpenVSP and
+remaining specialist adapters, public report adoption, install/activation plans,
+CFD qualification, visual corrections, native targets and student acceptance
+remain release gates. The primary checkout remains `main` at `143edfef`; all
+implementation remains local to `feat/full-release` with no publication.

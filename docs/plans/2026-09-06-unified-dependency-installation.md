@@ -225,7 +225,7 @@ The container response shape follows the official
 and [Podman info documentation](https://docs.podman.io/en/latest/markdown/podman-info.1.html).
 These checks do not start a runtime, pull an image or run a container.
 
-OpenVSP/XFOIL/CalculiX, fonts, libraries and provider adapters remain explicitly
+OpenVSP, fonts, libraries and provider adapters remain explicitly
 `not-checked`. Their existing specialist integrations still work independently.
 Connecting their activated environments, then migrating the public surfaces and
 implementing reviewed install plans, remains necessary; R1 and R2 are not complete.
@@ -256,3 +256,31 @@ evidence in their bounded cache identity (#368). Operational and scientifically
 qualified states remain separate; the bundled manifest still has no qualified
 entries. Live Foundation 13 and Gmsh results are recorded in
 [RELEASE_EXECUTION.md](../roadmap/RELEASE_EXECUTION.md).
+
+## Implemented XFOIL and CalculiX adapter slice (#356/#369)
+
+Routine detection selects an executable without running a calculation. Explicit
+verification runs a headless NACA 0012 viscous point at alpha 2 degrees and
+Reynolds number 1,000,000 for XFOIL, or a single elastic cube for CalculiX. Each
+owns a private directory, requires a successful exit and checks bounded regular
+output for the requested finite numerical result. Duplicate, incomplete and
+wrong-case output fails. Neither check establishes scientific qualification.
+
+The cube uses the documented [C3D8 element](https://web.mit.edu/calculix_v2.7/CalculiX/ccx_2.7/doc/ccx/node26.html)
+and [nodal displacement output](https://web.mit.edu/calculix_v2.7/CalculiX/ccx_2.7/doc/ccx/node226.html).
+Its unit axial load, area and length with elastic modulus 1000 and Poisson ratio
+0.3 give expected axial displacement 0.001 and transverse contraction 0.0003.
+Verification checks all four loaded-face nodes against that owned case.
+
+Processes have a 15-second limit and a 256-KiB combined output limit; numerical
+files are capped at 64 KiB. Cancellation terminates the owned process tree before
+cleanup. Executable identity and environment are checked again before publishing
+evidence. The shared runner accepts bounded stdin and a separate child environment
+without changing the parent environment.
+
+Default batch/pool XFOIL jobs reselect on execution. Persistent sessions replace
+the old process when the executable or environment changes, and stop cancels a
+pending start. Explicit binary options remain explicit selections. CalculiX's
+public solve uses the same asynchronous executable selection as its verifier.
+Further public-solve result hardening is tracked in #370; passing the private
+cube does not complete the Structures release gate.

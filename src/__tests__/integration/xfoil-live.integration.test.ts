@@ -24,27 +24,18 @@ import {
 	getBoundaryLayerData,
 } from "../../analysis/xfoil/wrapper";
 
-function xfoilPresent(): boolean {
-	try {
-		// same probe the wrapper uses — constructor throws when not found
-		new XfoilWrapper();
-		return true;
-	} catch {
-		return false;
-	}
-}
+import { findScientificExecutable } from "../../integrations/scientific-executable";
 
-const available = xfoilPresent();
+const available = (await findScientificExecutable("xfoil")).state === "found";
 const required = process.env.REQUIRE_XFOIL === "1";
-// with REQUIRE_XFOIL=1 the suite must RUN — absence becomes a failing test
-const t = available ? test : required ? test : test.skip;
+// REQUIRE_XFOIL=1 fails the availability contract; optional calculations skip.
+const t = available ? test : test.skip;
 
 describe("xfoil live integration", () => {
 	test("binary availability contract", () => {
 		if (required) expect(available).toBe(true); // nightly: xfoil must exist
 	});
 
-	if (!available) return;
 	const w = new XfoilWrapper();
 
 	t("long temporary paths with spaces preserve Cp, boundary layer and coordinate analysis", async () => {

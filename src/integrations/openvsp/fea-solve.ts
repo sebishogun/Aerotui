@@ -20,6 +20,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { GpuMesh } from "../../visualization/gpu-renderer";
+import { findScientificExecutable, findScientificExecutableSync } from "../scientific-executable";
 
 // =============================================================================
 // .inp model
@@ -472,10 +473,7 @@ export function safetyFactor(r: SolveResult): number | null {
 
 /** Path to the `ccx` binary — a known location, else bare "ccx" (resolved on PATH). */
 export function findCalculix(): string {
-	for (const p of ["/usr/bin/ccx", "/usr/local/bin/ccx"]) {
-		if (existsSync(p)) return p;
-	}
-	return "ccx"; // rely on PATH; a spawn error is handled by the caller
+	return findScientificExecutableSync("calculix") ?? "ccx";
 }
 
 /**
@@ -501,7 +499,9 @@ export async function solveCalculix(
 	const frdPath = `${deckBase}.frd`;
 	writeFileSync(deckPath, buildSolveDeck(inp, model, opts));
 
-	const ccx = findCalculix();
+	const selected = await findScientificExecutable("calculix");
+	if (selected.state !== "found") return { success: false, error: `CalculiX: ${selected.reason}` };
+	const ccx = selected.path;
 	// Capture ccx's log so we can explain a solver crash (SPOOLES "GPart" fatal,
 	// divergence, …) instead of silently reporting success on an empty .frd.
 	let log = "";

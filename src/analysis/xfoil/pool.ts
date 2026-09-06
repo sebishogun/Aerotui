@@ -58,7 +58,8 @@ export class XfoilProcessPool {
 		this.options = {
 			workers: options.workers || 4,
 			maxQueueSize: options.maxQueueSize || 100,
-			xfoilPath: options.xfoilPath || process.env.XFOIL_PATH || "xfoil",
+			// Empty means the worker follows the current shared default selection.
+			xfoilPath: options.xfoilPath || "",
 		};
 		this.stats = {
 			activeWorkers: 0,

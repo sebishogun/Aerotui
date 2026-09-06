@@ -23,6 +23,60 @@ import {
 	type RunCommandTreeOptions,
 } from "../../integrations/process-runner";
 
+test("argv checks deliver literal bounded input and close stdin", async () => {
+	const input = "NACA 0012\nALFA 2\nQUIT\n$literal `text`\n";
+	const result = await runCommandTreeArgv({ args: [process.execPath, "-e", "process.stdout.write(await Bun.stdin.text())"], input, timeout: 2000, maxOutputBytes: 4096 });
+	expect(result.success).toBe(true);
+	expect(result.stdout).toBe(input);
+});
+
+test("argv checks use their supplied child environment without changing the parent", async () => {
+	const before = process.env.AEROTUI_SYNTHETIC_INPUT_TEST;
+	const result = await runCommandTreeArgv({ args: [process.execPath, "-e", "process.stdout.write(process.env.AEROTUI_SYNTHETIC_INPUT_TEST ?? 'unset')"], env: { ...process.env, AEROTUI_SYNTHETIC_INPUT_TEST: "owned-child" }, stdin: "ignore", timeout: 2000, maxOutputBytes: 4096 });
+	expect(result.success).toBe(true);
+	expect(result.stdout).toBe("owned-child");
+	expect(process.env.AEROTUI_SYNTHETIC_INPUT_TEST).toBe(before);
+});
+
+test("an explicitly empty input immediately delivers EOF", async () => {
+	const result = await runCommandTreeArgv({ args: [process.execPath, "-e", "process.stdout.write(String((await Bun.stdin.arrayBuffer()).byteLength))"], input: "", timeout: 2000, maxOutputBytes: 1024 });
+	expect(result.success).toBe(true);
+	expect(result.stdout).toBe("0");
+});
+
+test("binary command input preserves exact bytes", async () => {
+	const result = await runCommandTreeArgv({ args: [process.execPath, "-e", "process.stdout.write(Buffer.from(await Bun.stdin.arrayBuffer()).toString('hex'))"], input: Uint8Array.from([0, 1, 254, 255]), timeout: 2000, maxOutputBytes: 1024 });
+	expect(result.success).toBe(true);
+	expect(result.stdout).toBe("0001feff");
+});
+
+(process.platform === "win32" ? test.skip : test)("a child closing stdin early reports input failure and is terminated", async () => {
+	// Bun may retain its own stdin reader after closeSync(0). A shell really
+	// closes the only read end, making the pending large write fail with EPIPE.
+	const result = await runCommandTreeArgv({ args: ["/bin/sh", "-c", "exec 0<&-; sleep 10"], input: "x".repeat(1024 * 1024), timeout: 3000, killGraceMs: 50, maxOutputBytes: 1024 });
+	expect(result.success).toBe(false);
+	expect(result.inputFailed).toBe(true);
+	expect(result.timedOut).toBe(false);
+});
+
+test("oversized stdin is rejected before starting a process", async () => {
+	let launched = false;
+	const result = await runCommandTreeArgv({ args: ["unused"], input: "x".repeat(1024 * 1024 + 1), spawnFn: () => { launched = true; throw new Error("must not launch"); } });
+	expect(launched).toBe(false);
+	expect(result.success).toBe(false);
+	expect(result.inputFailed).toBe(true);
+});
+
+test("cancellation also owns a child that never reads supplied input", async () => {
+	const controller = new AbortController();
+	let started!: () => void;
+	const ready = new Promise<void>(resolve => { started = resolve; });
+	const pending = runCommandTreeArgv({ args: [process.execPath, "-e", "process.stdout.write('ready'); setInterval(() => {}, 1000)"], input: "x".repeat(1024 * 1024), signal: controller.signal, killGraceMs: 50, timeout: 2000, maxOutputBytes: 1024, onOutput: () => started() });
+	await ready;
+	controller.abort();
+	expect((await pending).cancelled).toBe(true);
+});
+
 function isAlive(pid: number): boolean {
 	try {
 		process.kill(pid, 0);

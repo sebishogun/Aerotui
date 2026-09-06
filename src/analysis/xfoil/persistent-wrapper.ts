@@ -11,6 +11,8 @@ import { type Subprocess, spawn } from "bun";
 import { exportAirfoilDat } from "../../core/airfoil";
 import type { AeroResult, Airfoil, CpDistribution } from "../../core/types";
 import { hasExplicitViscousFailure, parseLegacyTransition, parseSideTransition } from "./parsers";
+import { findScientificExecutable, scientificExecutableIdentity } from "../../integrations/scientific-executable";
+import { killProcessTree } from "../../integrations/process-runner";
 
 // =============================================================================
 // Types
@@ -59,6 +61,9 @@ type CompletionPolicy = "prompt" | "quiet";
 
 export class PersistentXfoilSession {
 	private process: Subprocess<"pipe", "pipe", "pipe"> | null = null;
+	private executableIdentity: string | null = null;
+	private starting: { controller: AbortController; promise: Promise<void> } | null = null;
+	private closing: Promise<void> | null = null;
 	private state: SessionState;
 	private options: Required<PersistentSessionOptions>;
 	private lastActivity: number = Date.now();
@@ -72,7 +77,7 @@ export class PersistentXfoilSession {
 
 	constructor(options: PersistentSessionOptions = {}) {
 		this.options = {
-			xfoilPath: options.xfoilPath || process.env.XFOIL_PATH || "xfoil",
+			xfoilPath: options.xfoilPath || "",
 			timeout: options.timeout || 60000,
 			maxIdleTime: options.maxIdleTime || 30000,
 			settleMs: options.settleMs || 50,
@@ -91,13 +96,40 @@ export class PersistentXfoilSession {
 	 * Start the XFOIL session
 	 */
 	async start(): Promise<void> {
-		if (this.process) return;
+		if (this.starting) return this.starting.promise;
+		const controller = new AbortController();
+		const promise = this.startOwned(controller.signal);
+		const starting = { controller, promise };
+		this.starting = starting;
+		try { await promise; }
+		finally { if (this.starting === starting) this.starting = null; }
+	}
 
-		this.process = spawn([this.options.xfoilPath], {
+	private async startOwned(signal: AbortSignal): Promise<void> {
+		const checkCancelled = (): void => {
+			if (signal.aborted) throw new Error("XFOIL session start cancelled");
+		};
+		await this.closing;
+		checkCancelled();
+		const selected = await findScientificExecutable("xfoil", signal, this.options.xfoilPath || undefined);
+		checkCancelled();
+		if (selected.state !== "found") throw new Error(selected.reason);
+		const identity = await scientificExecutableIdentity(selected.path);
+		checkCancelled();
+		if (!identity) throw new Error("XFOIL setup changed or executable could not be inspected");
+		if (this.process && this.executableIdentity === identity) return;
+		await this.closeProcess();
+		checkCancelled();
+
+		const owner = spawn([selected.path], {
 			stdin: "pipe",
 			stdout: "pipe",
 			stderr: "pipe",
+			detached: process.platform !== "win32",
+			env: { ...process.env, DISPLAY: undefined, WAYLAND_DISPLAY: undefined, GFORTRAN_UNBUFFERED_ALL: "1" },
 		});
+		this.process = owner;
+		this.executableIdentity = identity;
 
 		// A fresh process starts in inviscid OPER mode — the in-memory state
 		// must match (stop()/restart resets here, not in loadAirfoil: the real
@@ -110,41 +142,55 @@ export class PersistentXfoilSession {
 		// Set up stdout reader
 		this.setupOutputReader();
 
-		// Wait for XFOIL to be ready
-		await this.waitForPrompt();
-
-		// Same headless guard as the batch wrapper's execute(): disable plotting
-		// so a display-less host doesn't abort ("Cannot open display") the first
-		// time a command draws.
-		await this.sendCommand("PLOP");
-		await this.sendCommand("G");
-		await this.sendCommand("");
-
-		// Reset idle timer
-		this.resetIdleTimer();
+		try {
+			await this.waitForPrompt();
+			checkCancelled();
+			// Disable plotting before any command can try to open a display.
+			for (const command of ["PLOP", "G", ""]) {
+				await this.sendCommand(command);
+				checkCancelled();
+			}
+			this.resetIdleTimer();
+		} catch (error) {
+			if (this.process === owner) await this.closeProcess();
+			throw error;
+		}
 	}
 
 	/**
 	 * Stop the XFOIL session
 	 */
 	async stop(): Promise<void> {
-		if (!this.process) return;
+		const starting = this.starting;
+		starting?.controller.abort();
+		await this.closeProcess();
+		// Selection may still be awaiting filesystem or PATH inspection. Its
+		// cancellation guard prevents it from publishing a process after stop.
+		await starting?.promise.catch(() => {});
+	}
 
+	private async closeProcess(): Promise<void> {
+		if (this.closing) return this.closing;
 		if (this.idleTimer) {
 			clearTimeout(this.idleTimer);
 			this.idleTimer = null;
 		}
-
-		try {
-			await this.sendCommand("QUIT");
-		} catch {
-			/* QUIT command may fail if process already exited — safe to ignore during shutdown */
-		}
-
-		this.process.kill();
+		const owner = this.process;
 		this.process = null;
+		// Never send a shutdown command over a pending startup/analysis response:
+		// it would replace that response's resolver and leave its caller hanging.
+		this.finishPending();
+		this.executableIdentity = null;
 		this.state.loadedAirfoil = null;
 		this.state.viscousMode = false;
+		if (!owner) return;
+		const closing = (async () => {
+			await killProcessTree(owner.pid, { graceMs: 100 });
+			await owner.exited;
+		})();
+		this.closing = closing;
+		try { await closing; }
+		finally { if (this.closing === closing) this.closing = null; }
 	}
 
 	/**
@@ -319,21 +365,21 @@ export class PersistentXfoilSession {
 	// ===========================================================================
 
 	private async ensureStarted(): Promise<void> {
-		if (!this.process) {
-			await this.start();
-		}
+		await this.start();
 		this.resetIdleTimer();
 	}
 
 	private setupOutputReader(): void {
 		if (!this.process?.stdout) return;
+		const owner = this.process;
 
 		const decoder = new TextDecoder();
 
 		(async () => {
-			const reader = this.process!.stdout.getReader();
+			const reader = owner.stdout.getReader();
 			while (true) {
 				const { value, done } = await reader.read();
+				if (owner !== this.process) break;
 				if (done) {
 					// stdout closed (QUIT, process death): nothing more can arrive —
 					// resolve the pending command NOW with what we have. The old
