@@ -31,6 +31,9 @@ scripts/build.ts	8	pending
 scripts/cfd/generate-canonical-meshes.ts	3	pending
 scripts/cfd/generate-support-manifest.ts	3	pending
 scripts/cfd/qualify.ts	3	pending
+scripts/cfd/su2-mesh-quality/mesh-quality.patch	3	pending
+scripts/cfd/su2-mesh-quality/regression.patch	3	pending
+scripts/cfd/su2-mesh-quality/sources.json	3	pending
 scripts/ci/fetch-native-opentui.ts	8	pending
 scripts/ci/smoke-compiled-tui.py	8	pending
 scripts/ci/test-smoke-cleanup.py	8	pending

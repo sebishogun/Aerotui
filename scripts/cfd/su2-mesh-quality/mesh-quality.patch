@@ -1,0 +1,26 @@
+--- a/Common/src/geometry/CPhysicalGeometry.cpp
++++ b/Common/src/geometry/CPhysicalGeometry.cpp
+@@ -7433,4 +7433,9 @@
+     area = sqrt(area);
+
++    if (!std::isfinite(SU2_TYPE::GetValue(distance)) || distance <= 0.0 ||
++        !std::isfinite(SU2_TYPE::GetValue(area))) {
++      SU2_MPI::Error("Invalid edge length or face area in mesh-quality statistics.", CURRENT_FUNCTION);
++    }
++
+     /*--- Aspect ratio is the ratio between the largest and smallest
+      faces making up the boundary of the dual CV and is a measure
+@@ -7461,4 +7466,13 @@
+       dotProduct += (Normal[iDim] / area) * (edgeVector[iDim] / distance);
+     }
++
++    /*--- Normalized vectors can exceed the acos domain by roundoff. Permit
++     only that bounded error; non-finite or materially invalid values still fail. ---*/
++    const auto cosine = SU2_TYPE::GetValue(dotProduct);
++    constexpr passivedouble roundoffTolerance = 8.0 * std::numeric_limits<passivedouble>::epsilon();
++    if (!std::isfinite(cosine) || std::abs(cosine) > 1.0 + roundoffTolerance) {
++      SU2_MPI::Error("Invalid normalized dot product in mesh-quality statistics.", CURRENT_FUNCTION);
++    }
++    dotProduct = max(su2double(-1.0), min(su2double(1.0), dotProduct));
+
+     /*--- The definition of orthogonality is an area-weighted average of

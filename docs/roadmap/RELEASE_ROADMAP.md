@@ -374,8 +374,13 @@ editing. General setup and feature-specific setup use the same plans.
   keep its earlier external reference sanity result separate.
 - [x] Correct SU2's non-finite mesh-statistic error classification (#340),
   preserving rejection and actual solver-divergence/interruption precedence.
-  The fresh retained case has verified topology and markers; valid SU2 mesh
-  metrics, wall resolution and full generated-case acceptance remain open.
+  The fresh retained case has verified topology and markers.
+- [x] Validate the versioned SU2 source correction (#340): finite per-point mesh
+  metrics, rotated/sheared controls, invalid-geometry rejection, identical
+  solver outputs and passing host-native AeroTUI integration. The managed
+  artifact/activation route, wall resolution and qualification remain open.
+- [ ] Bind qualification eligibility to the actual solver build/runtime (#390),
+  including same-version replacements and setup/cache invalidation.
 - [ ] Pin reviewed qualification environments and replace `UNREVIEWED` inputs.
   Retain raw logs, mesh metrics, solver settings, hashes and summaries.
 - [ ] Qualify each backend independently against reference data: symmetry,
@@ -698,8 +703,10 @@ release gates; neither is implied by a successful Linux solve.
    accuracy, repeatability and perturbation checks.
 3. Resolve the SU2 mesh-statistic NaN (#340) with precise evidence and a tested
    versioned route, then finish full adapter acceptance and qualification.
-   Error classification is corrected locally; the official binary's invalid
-   metric still blocks acceptance.
+   The source correction and host-native adapter integration now pass; package
+   and activate the corrected artifact, bind eligibility to its runtime identity
+   (#390), and complete scientific qualification. The official unmodified
+   binary still has invalid mesh metrics.
 4. Migrate public CFD workflows from the legacy tutorial path to the shared
    backend contracts, with supported choices and actionable failures (R5).
 5. Fix the remaining small-terminal layouts (#345) and unlabelled geometric

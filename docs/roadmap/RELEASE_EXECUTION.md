@@ -2164,3 +2164,69 @@ need implementation. Wall resolution, convergence and full numerical
 qualification remain separate R3 blockers. No UI changed or visual tests ran.
 The security inventory has no new paths (721 total, 697 pending). This fix is
 local; it does not qualify a solver or complete the release.
+
+## 2026-09-07 — Validate the SU2 mesh-metric source correction (#340)
+
+The pinned SU2 8.5.0 source now has a versioned downstream correction and
+reproduction recipe in `scripts/cfd/su2-mesh-quality/`. The candidate allows
+only bounded floating-point roundoff before `acos`, rejecting non-finite or
+materially invalid input and zero-length/non-finite edges. It preserves the
+original zero-area/volume checks and the solver's physical/numerical settings.
+The installed official solver was not modified or activated differently.
+
+The original source build reproduced NaN orthogonality on a rigidly rotated,
+positive-volume box. Its regression failed 236 of 1,128 assertions; a separate
+sheared-box control passed. The corrected build passes both tests and all
+1,128 assertions, including the sheared box's analytic area-weighted central
+angle. Three isolated negative cases reject zero-length edges, NaN normals and
+infinite normals with the expected guard diagnostic. Their baseline runs reach
+an explicit assertion failure, so validation checks the diagnostic, not exit
+code 1 alone. Independent review accepted the correction and controls.
+
+Both source builds ran the same retained 9,403-cell generated airfoil case for
+200 iterations with identical compiler/options and two OpenMP threads. Their
+history, surface and restart files are **byte-identical**, independently checked
+by the reviewer. Baseline orthogonality is NaN; the corrected table reports
+**58.1193–90 degrees**. A separate one-iteration mesh-field export verifies all
+12,292 point values: orthogonality **58.11927–90**, face-area ratio
+**1.085636–464.8869**, sub-volume ratio **1–388.3249**, all finite. This uses
+SU2's legacy ASCII `flow.vtk` output; it is mesh evidence, not a converged solve.
+
+The maintained AeroTUI SU2 integration tests both pass with the candidate
+selected only in the child environment: **two tests / 17 assertions / 73.51 s**.
+This includes the full owned adapter and the actual output/convergence-budget
+contract. The capability remains diagnostic-only. The coarse mesh's measured
+maximum y-plus remains about 49.87, above the SA limit of 1; wall resolution,
+convergence and physical qualification are still incomplete.
+
+Build provenance is pinned in `sources.json`: SU2 commit
+`12eb826f049ef7f67df974dfcb44cf36ee07c0f8`, source archive and Meson/MEL/Eigen
+archive hashes, source/test patch hashes, GCC 16.2.1, Python 3.11.14, Ninja
+1.13.2, OpenMP and baseline x86-64 instructions. The native build disables
+MPI/CGNS/TecIO/AD. Its host shared libraries and other operating systems have
+not been accepted for redistribution. An initial sibling build-directory
+attempt failed on upstream relative include paths; the documented source-local
+build succeeds. Final zero-fuzz patch replay exactly matches the compiled
+source and tests.
+
+The baseline solver SHA-256 is
+`9ce36cc5622759a958391c1c76fb147925300c3d63a5539287dc4591c48145d7`;
+the corrected solver SHA-256 is
+`41bc360a9364d5ceae079233c30d8142027fcd3b4594d5dae478c8e7f145b83a`.
+Source archives, both binaries, raw outputs, field data, test/build logs,
+comparison hashes and recipe are retained in the primary checkout's
+`.worktrees/release-evidence/su2-metric-build-20260907/`.
+
+The build exposed a concrete qualification gap: the manifest matches displayed
+version/platform/preset but not the executing artifact/runtime. The original
+and corrected binaries both report 8.5.0. New
+[#390](https://github.com/sebishogun/Aerotui/issues/390) requires actual build and
+runtime identity before any positive support entry is added. There are still
+no qualified entries. #340 remains open until the corrected candidate has a
+managed release artifact/activation route; this local source validation does
+not complete R2/R3/R8.
+
+The security ledger now includes source patches and build-input JSON files:
+**724 paths, 700 pending, 18 fixed, six reviewed clean**. All 22 inventory tests,
+typecheck and lint pass. No UI changed and no visual tests ran. Work remains
+local; no release or upstream change was pushed, merged or published.

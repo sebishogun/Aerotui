@@ -1,0 +1,87 @@
+--- a/UnitTests/Common/geometry/CGeometry_test.cpp
++++ b/UnitTests/Common/geometry/CGeometry_test.cpp
+@@ -141,2 +141,84 @@
+   CHECK(TestCase->geometry->vertex[5][3]->GetNormal()[2] == 0.03125);
+ }
++
++
++TEST_CASE("Rotated box mesh-quality statistics stay finite", "[Geometry][MeshQuality]") {
++  UnitQuadTestCase box;
++  box.AddOption("VOLUME_OUTPUT= MESH_QUALITY");
++  box.InitConfig();
++  box.InitGeometry();
++  auto* geometry = box.geometry.get();
++  // Two rigid rotations preserve the positive-volume orthogonal box, while
++  // requiring a genuinely three-dimensional floating-point dot product.
++  const double a = 0.37, b = 0.61;
++  for (unsigned long point = 0; point < geometry->GetnPoint(); ++point) {
++    const auto* p = geometry->nodes->GetCoord(point);
++    const su2double u = cos(a)*p[0] - sin(a)*p[1];
++    const su2double v = sin(a)*p[0] + cos(a)*p[1];
++    const su2double rotated[3] = {u, cos(b)*v - sin(b)*p[2], sin(b)*v + cos(b)*p[2]};
++    geometry->nodes->SetCoord(point, rotated);
++  }
++  geometry->SetControlVolume(box.config.get(), UPDATE);
++  geometry->SetBoundControlVolume(box.config.get(), UPDATE);
++  geometry->ComputeMeshQualityStatistics(box.config.get());
++  REQUIRE(geometry->Orthogonality.size() == geometry->GetnPoint());
++  for (unsigned long point = 0; point < geometry->GetnPoint(); ++point) {
++    CHECK(std::isfinite(geometry->Orthogonality[point]));
++    CHECK(geometry->Orthogonality[point] == Approx(90.0).margin(1e-5));
++    CHECK(std::isfinite(geometry->Aspect_Ratio[point]));
++    CHECK(std::isfinite(geometry->Volume_Ratio[point]));
++    CHECK(geometry->nodes->GetVolume(point) > 0);
++  }
++}
++
++
++TEST_CASE("Sheared box retains non-orthogonal mesh quality", "[MeshQuality]") {
++  UnitQuadTestCase box;
++  box.AddOption("VOLUME_OUTPUT= MESH_QUALITY");
++  box.InitConfig();
++  box.InitGeometry();
++  auto* geometry = box.geometry.get();
++  const double shear = 0.35;
++  for (unsigned long point = 0; point < geometry->GetnPoint(); ++point) {
++    const auto* p = geometry->nodes->GetCoord(point);
++    geometry->nodes->SetCoord(point, 0, p[0] + shear*p[1]);
++  }
++  geometry->SetControlVolume(box.config.get(), UPDATE);
++  geometry->SetBoundControlVolume(box.config.get(), UPDATE);
++  geometry->ComputeMeshQualityStatistics(box.config.get());
++  const double sideAngle = 90.0 - atan(shear)*180.0/PI_NUMBER;
++  const double areaRatio = sqrt(1.0 + shear*shear);
++  const double centreAngle = (sideAngle*(areaRatio + 1.0) + 90.0)/(areaRatio + 2.0);
++  REQUIRE(geometry->Orthogonality.size() == geometry->GetnPoint());
++  CHECK(geometry->Orthogonality[62] == Approx(centreAngle).margin(1e-5));
++  for (unsigned long point = 0; point < geometry->GetnPoint(); ++point) {
++    CHECK(std::isfinite(geometry->Orthogonality[point]));
++    CHECK(geometry->Orthogonality[point] >= sideAngle - 1e-5);
++    CHECK(geometry->Orthogonality[point] <= 90.0 + 1e-5);
++    CHECK(geometry->nodes->GetVolume(point) > 0);
++  }
++}
++
++static void InvalidMeshQuality(unsigned kind) {
++  UnitQuadTestCase box;
++  box.AddOption("VOLUME_OUTPUT= MESH_QUALITY");
++  box.InitConfig();
++  box.InitGeometry();
++  auto* geometry = box.geometry.get();
++  if (kind == 0) {
++    const auto first = geometry->edges->GetNode(0, 0);
++    const auto second = geometry->edges->GetNode(0, 1);
++    geometry->nodes->SetCoord(second, geometry->nodes->GetCoord(first));
++  } else {
++    const su2double badNormal[3] = {kind == 1 ? std::numeric_limits<double>::quiet_NaN()
++                                            : std::numeric_limits<double>::infinity(), 0.0, 0.0};
++    geometry->edges->SetNormal(0, badNormal);
++  }
++  geometry->ComputeMeshQualityStatistics(box.config.get());
++  FAIL("Invalid mesh geometry was accepted by mesh-quality statistics");
++}
++
++// Run each hidden case in a separate process: SU2_MPI::Error terminates it.
++TEST_CASE("Mesh quality rejects zero-length edge", "[.MeshQualityZeroEdge]") { InvalidMeshQuality(0); }
++TEST_CASE("Mesh quality rejects NaN normal", "[.MeshQualityNaNNormal]") { InvalidMeshQuality(1); }
++TEST_CASE("Mesh quality rejects infinite normal", "[.MeshQualityInfNormal]") { InvalidMeshQuality(2); }
