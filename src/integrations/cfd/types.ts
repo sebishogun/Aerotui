@@ -55,7 +55,9 @@ export interface CfdReferenceValues {
 }
 
 export interface CfdOutputPolicy {
+	/** Field/screen cadence; owned SU2 always writes every convergence iteration. */
 	readonly sampleEvery: number;
+	/** Returned history bound; owned SU2 retains the dense tail, validating the full history. */
 	readonly maximumSamples: number;
 }
 

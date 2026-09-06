@@ -568,13 +568,35 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 				let convergence = evaluateSteadyConvergence(
 					{
 						completed: processResult.success,
-						residuals: history.finalResiduals,
+						// The neutral U criterion means every velocity component.
+						// Preserve the separate component histories for plotting.
+						residuals: { ...history.finalResiduals, U: Math.max(
+							history.finalResiduals.U, history.finalResiduals.V, history.finalResiduals.W,
+						) },
 						CL: parsedHistory.CL,
 						CD: parsedHistory.CD,
 						CM: parsedHistory.CM,
 					},
-					request.convergence,
+					config.convergence.acceptance,
 				);
+				const expectedFinalIteration = config.numerics.iterations - 1;
+				if (processResult.success && (parsedHistory.count !== config.numerics.iterations
+					|| parsedHistory.iteration.some((iteration, index) => iteration !== index))) {
+					convergence = Object.freeze({
+						...convergence,
+						state: "unconverged" as const,
+						reasons: Object.freeze([...convergence.reasons,
+							`iteration history must contain every step from 0 through ${expectedFinalIteration} exactly once in order`]),
+					});
+				}
+				if (processResult.success && parsedHistory.final.iteration !== expectedFinalIteration) {
+					convergence = Object.freeze({
+						...convergence,
+						state: "unconverged" as const,
+						reasons: Object.freeze([...convergence.reasons,
+							`unexpected final solver iteration: expected ${expectedFinalIteration}, got ${parsedHistory.final.iteration}`]),
+					});
+				}
 				convergence = convergenceWithCompletionDetail(
 					convergence,
 					processResult.success,
@@ -630,7 +652,7 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 							solverFamily: SU2_LOW_SPEED_STEADY_PRESET.solver,
 							spatialOrder: SU2_LOW_SPEED_STEADY_PRESET.spatialOrder,
 							referenceConvention: config.referenceConvention,
-							convergence: request.convergence,
+							convergence: config.convergence.acceptance,
 						},
 						configDigest,
 						geometryDigest: request.geometry.digest,

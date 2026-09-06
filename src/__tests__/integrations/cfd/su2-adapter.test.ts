@@ -28,6 +28,7 @@ import {
 	type Su2SurfaceParseOptions,
 } from "../../../integrations/cfd/su2/surface-parser";
 import { SU2_LOW_SPEED_STEADY_PRESET } from "../../../integrations/cfd/su2/presets";
+import { createSu2LowSpeedConfig } from "../../../integrations/cfd/su2/config";
 import {
 	createCfdRequest,
 	type CfdRequest,
@@ -434,7 +435,7 @@ describe("SU2 neutral backend", () => {
 			requestId: cfdRequest.id,
 			backend: "su2",
 			status: "completed",
-			support: "qualified",
+			support: "diagnostic-only",
 			CL: 0.4501,
 			CD: 0.00821,
 			CM: -0.02005,
@@ -448,7 +449,8 @@ describe("SU2 neutral backend", () => {
 			},
 			yPlus: { minimum: 0.5, maximum: 1.5, average: 1 },
 		});
-		expect(result.convergence.state).toBe("converged");
+		expect(result.convergence.state).toBe("unconverged");
+		expect(result.convergence.reasons).toContain("insufficient force samples: need 100, got 2");
 		expect(Array.from(result.coefficientHistory.sample)).toEqual([1, 2]);
 		expect(Array.from(result.coefficientHistory.CL)).toEqual([0.45, 0.4501]);
 		expect(Array.from(result.residualHistory.fields.p)).toEqual([1e-6, 1e-7]);
@@ -475,7 +477,7 @@ describe("SU2 neutral backend", () => {
 				solverFamily: "INC_RANS",
 				spatialOrder: 2,
 				referenceConvention: cfdWindReferenceConvention(5),
-				convergence: cfdRequest.convergence,
+				convergence: createSu2LowSpeedConfig(cfdRequest).convergence.acceptance,
 			},
 			geometryDigest: cfdRequest.geometry.digest,
 			conditions: { alpha: 5, reynolds: 6_000_000, mach: 0.15, actualMach: 0.15 },
@@ -492,6 +494,30 @@ describe("SU2 neutral backend", () => {
 		expect(existsSync(join(prepared.caseDir, CASE_MARKER_FILE))).toBe(false);
 	});
 
+	test.each([
+		{ name: "complete stable window", iterations: 100, nu: -7, drift: 0, state: "converged" },
+		{ name: "premature solver stop", iterations: 200, nu: -7, drift: 0, state: "unconverged" },
+		{ name: "unconverged SA omitted by request", iterations: 100, nu: -2, drift: 0, state: "unconverged" },
+		{ name: "drifting force window", iterations: 100, nu: -7, drift: 0.001, state: "unconverged" },
+		{ name: "tighter requested residual", iterations: 100, nu: -7, drift: 0, pressureLimit: 1e-9, state: "unconverged" },
+		{ name: "unconverged velocity Y", iterations: 100, nu: -7, drift: 0, velocityY: -2, state: "unconverged" },
+		{ name: "unconverged velocity Z", iterations: 100, nu: -7, drift: 0, velocityZ: -2, state: "unconverged" },
+	])("applies the resolved acceptance to $name", async ({ iterations, nu, drift, pressureLimit, velocityY = -7, velocityZ = -7, state: expected }) => {
+		const history = [convergedHistory.split("\n")[0], ...Array.from({ length: 100 }, (_, index) =>
+			`${index},-7,-7,${velocityY},${velocityZ},${nu},${0.45 + index * drift},0.0082,-0.02`), ""].join("\n");
+		const fixture = backendFixture({ solver: { history } });
+		const cfdRequest = request({ iterations, ...(pressureLimit ? { convergence: {
+			...baseInput.convergence!, residualLimits: { p: pressureLimit, U: 1e-5 },
+		} } : {}) });
+		const result = await fixture.backend.execute(await fixture.backend.prepare(cfdRequest, fixture.capability));
+		expect(result.status).toBe("completed");
+		expect(result.convergence.state).toBe(expected);
+		expect(result.convergence.forceWindowSamples).toBe(100);
+		expect(result.support).toBe(expected === "converged" ? "qualified" : "diagnostic-only");
+		expect(result.provenance.model?.convergence.residualLimits).toHaveProperty("nuTilda", 1e-5);
+		if (iterations === 200) expect(result.convergence.reasons).toContain("unexpected final solver iteration: expected 199, got 99");
+	});
+
 	test("keeps completed, unconverged, and diagnostic support states separate", async () => {
 		const fixture = backendFixture({ solver: { history: unconvergedHistory } });
 		const prepared = await fixture.backend.prepare(
@@ -506,6 +532,33 @@ describe("SU2 neutral backend", () => {
 		expect(result.support).toBe("diagnostic-only");
 		expect(result.provenance.exitCode).toBe(0);
 		expect(existsSync(join(prepared.caseDir, CASE_MARKER_FILE))).toBe(false);
+	});
+
+	test.each(["duplicate", "unordered", "gap"])("cannot qualify a %s iteration history", async (shape) => {
+		const indices = Array.from({ length: 100 }, (_, index) => index);
+		if (shape === "duplicate") indices[98] = 97;
+		if (shape === "unordered") [indices[97], indices[98]] = [indices[98], indices[97]];
+		if (shape === "gap") indices.splice(50, 1);
+		const history = [convergedHistory.split("\n")[0], ...indices.map((index) =>
+			`${index},-7,-7,-7,-7,-7,0.45,0.0082,-0.02`), ""].join("\n");
+		const fixture = backendFixture({ solver: { history } });
+		const result = await fixture.backend.execute(await fixture.backend.prepare(request({ iterations: 100 }), fixture.capability));
+		expect(result.convergence.state).toBe("unconverged");
+		expect(result.support).toBe("diagnostic-only");
+		expect(result.convergence.reasons).toContain("iteration history must contain every step from 0 through 99 exactly once in order");
+	});
+
+	test("does not hide force oscillations between sparse field/display samples", async () => {
+		const history = [convergedHistory.split("\n")[0], ...Array.from({ length: 100 }, (_, index) =>
+			`${index},-7,-7,-7,-7,-7,${index % 25 === 0 || index === 99 ? 0.45 : 0.50},0.0082,-0.02`), ""].join("\n");
+		const fixture = backendFixture({ solver: { history } });
+		const cfdRequest = request({ iterations: 100, output: { sampleEvery: 25, maximumSamples: 2 } });
+		const result = await fixture.backend.execute(await fixture.backend.prepare(cfdRequest, fixture.capability));
+		expect(result.coefficientHistory.sample).toHaveLength(2);
+		expect(result.convergence.forceWindowSamples).toBe(100);
+		expect(result.convergence.windowSpan.CL).toBeCloseTo(0.05, 12);
+		expect(result.convergence.state).toBe("unconverged");
+		expect(result.support).toBe("diagnostic-only");
 	});
 
 	test("returns a failed diagnostic result when a nonzero process leaves valid partial history", async () => {

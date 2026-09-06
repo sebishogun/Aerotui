@@ -32,6 +32,43 @@ function request(): CfdRequest {
 }
 
 describe("typed SU2 configuration", () => {
+	test("requests one steady iteration axis instead of SU2's multi-axis ITER group", () => {
+		const rendered = renderSu2Config(createSu2LowSpeedConfig(request()));
+		expect(rendered).toContain("HISTORY_OUTPUT= (INNER_ITER, RMS_RES, AERO_COEFF)\n");
+		expect(rendered).toContain("HISTORY_WRT_FREQ_INNER= 1\n");
+		expect(rendered).toContain("OUTPUT_WRT_FREQ= 25\n");
+	});
+	test("monitors all model residuals without stopping before the requested force-history budget", () => {
+		const config = createSu2LowSpeedConfig(request());
+		const rendered = renderSu2Config(config);
+		expect(rendered).toContain("CONV_FIELD= (RMS_PRESSURE, RMS_VELOCITY-X, RMS_VELOCITY-Y, RMS_VELOCITY-Z, RMS_NU_TILDE)\n");
+		expect(rendered).toContain("CONV_STARTITER= 2500\n");
+		expect(rendered).not.toContain("CONV_CAUCHY_");
+		expect(config.convergence.acceptance).toEqual(SU2_LOW_SPEED_STEADY_PRESET.convergence);
+	});
+
+	test("request policies may tighten but cannot remove or weaken model acceptance", () => {
+		const base = request();
+		const config = createSu2LowSpeedConfig({ ...base, convergence: {
+			minimumSamples: 1, windowSamples: 200,
+			residualLimits: { p: 1e-8, U: 1e-3 },
+			maximumWindowSpan: { CL: 1e-5, CD: 1, CM: 1e-4 },
+		} });
+		expect(config.convergence.acceptance).toEqual({
+			minimumSamples: 100, windowSamples: 200,
+			residualLimits: { p: 1e-8, U: 1e-5, nuTilda: 1e-5 },
+			maximumWindowSpan: { CL: 1e-5, CD: 1e-4, CM: 1e-4 },
+		});
+		expect(config.convergence.residualMinimumLog10).toBe(-8);
+	});
+
+	test("rejects residual fields that the incompressible SA model cannot measure", () => {
+		const base = request();
+		expect(() => createSu2LowSpeedConfig({ ...base, convergence: {
+			...base.convergence, residualLimits: { ...base.convergence.residualLimits, omega: 1e-5 },
+		} })).toThrow(/unsupported.*residual/i);
+	});
+
 	test("retains primitive surface fields when SU2 would otherwise write compact restart columns", () => {
 		const config = renderSu2Config(createSu2LowSpeedConfig(request()));
 		expect(config).toContain("WRT_RESTART_COMPACT= NO\n");

@@ -262,6 +262,25 @@ possible and grows geometrically otherwise. It does not decode each row into a
 map or retain duplicate row objects. Headers are mapped once, required columns
 are validated once, and non-finite output fails closed.
 
+The owned steady config requests `INNER_ITER` explicitly; SU2's broader `ITER`
+group contains time, outer and inner iteration columns with different meanings.
+Pressure, all three velocity components and SA are explicit monitored fields.
+The resolved acceptance policy combines request criteria with the matched-model
+minimum: requests may tighten residual/force limits or increase sample counts,
+but may not remove SA or weaken the model minimum. Unknown residual fields are
+rejected before meshing. Result provenance records the resolved policy.
+
+Owned SU2 runs use the requested iteration budget, with zero-based final
+iteration `ITER-1` and `CONV_STARTITER=ITER` to prevent native early stopping.
+SU2's native Cauchy monitor averages relative consecutive coefficient changes;
+it does not implement the declared absolute rolling-window force span. Final
+acceptance checks the actual full history against the resolved policy, even
+when the displayed history is sampled more sparsely. History is written every
+iteration independently of screen/field export cadence, and the neutral velocity
+criterion uses the worst of all three components. Successful exit with missing,
+duplicate or unordered iterations or insufficient history remains unqualified.
+Timeout and cancellation stay independent of this stopping policy.
+
 SU2 is selectable only for backend/version/preset pairs represented in the
 qualified support manifest. An installed but unqualified version is reported as
 detected and unsupported, with the tested version range in the reason.

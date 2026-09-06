@@ -45,10 +45,6 @@ export interface Su2LowSpeedSteadyPreset {
 	readonly slopeLimiter: "VENKATAKRISHNAN";
 	readonly secondOrderFlow: true;
 	readonly secondOrderTurbulence: true;
-	readonly convergenceResidualLog10: number;
-	readonly convergenceStartIteration: number;
-	readonly convergenceWindow: number;
-	readonly convergenceEpsilon: number;
 	readonly convergence: SteadyConvergencePolicy;
 	readonly referenceConvention: CfdReferenceConvention;
 	readonly markers: Su2MeshMarkers;
@@ -83,10 +79,6 @@ export const SU2_LOW_SPEED_STEADY_PRESET: Su2LowSpeedSteadyPreset = Object.freez
 	slopeLimiter: "VENKATAKRISHNAN",
 	secondOrderFlow: true,
 	secondOrderTurbulence: true,
-	convergenceResidualLog10: -5,
-	convergenceStartIteration: 100,
-	convergenceWindow: 100,
-	convergenceEpsilon: 1e-6,
 	convergence: Object.freeze({
 		minimumSamples: 100,
 		windowSamples: 100,

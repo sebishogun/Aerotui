@@ -1,4 +1,5 @@
 import { CfdError } from "../errors";
+import type { SteadyConvergencePolicy } from "../convergence";
 import { cfdWindReferenceConvention, normalizeCfdAlpha } from "../reference";
 import type { CfdReferenceConvention, CfdRequest } from "../types";
 import {
@@ -43,16 +44,16 @@ export interface Su2NumericalDefinition {
 }
 
 export interface Su2ConvergenceDefinition {
+	readonly acceptance: SteadyConvergencePolicy;
+	readonly monitoredFields: readonly string[];
 	readonly residualMinimumLog10: number;
 	readonly startIteration: number;
-	readonly cauchyElements: number;
-	readonly cauchyEpsilon: number;
 }
 
 export interface Su2OutputDefinition {
 	readonly files: readonly Su2OutputFile[];
 	readonly screenFields: readonly ["INNER_ITER", "RMS_PRESSURE", "RMS_NU_TILDE", "LIFT", "DRAG"];
-	readonly historyFields: readonly ["ITER", "RMS_RES", "AERO_COEFF"];
+	readonly historyFields: readonly ["INNER_ITER", "RMS_RES", "AERO_COEFF"];
 	readonly frequency: number;
 }
 
@@ -79,7 +80,10 @@ const SCREEN_FIELDS = Object.freeze([
 	"LIFT",
 	"DRAG",
 ] as const);
-const HISTORY_FIELDS = Object.freeze(["ITER", "RMS_RES", "AERO_COEFF"] as const);
+const HISTORY_FIELDS = Object.freeze(["INNER_ITER", "RMS_RES", "AERO_COEFF"] as const);
+const RESIDUAL_FIELDS = Object.freeze([
+	"RMS_PRESSURE", "RMS_VELOCITY-X", "RMS_VELOCITY-Y", "RMS_VELOCITY-Z", "RMS_NU_TILDE",
+] as const);
 
 function unsupported(message: string): never {
 	throw new CfdError("unsupported-request", message, { backend: "su2", retryable: false });
@@ -146,6 +150,43 @@ function validateRequest(request: CfdRequest, preset: Su2LowSpeedSteadyPreset): 
 	}
 }
 
+function convergenceDefinition(request: CfdRequest, preset: Su2LowSpeedSteadyPreset): Su2ConvergenceDefinition {
+	const requested = request.convergence;
+	const minimum = preset.convergence;
+	for (const name of ["minimumSamples", "windowSamples"] as const) {
+		if (!Number.isSafeInteger(requested[name]) || requested[name] <= 0) {
+			unsupported(`convergence.${name} must be a positive safe integer`);
+		}
+	}
+	for (const [field, value] of Object.entries(requested.residualLimits)) {
+		if (!Object.hasOwn(minimum.residualLimits, field)) unsupported(`unsupported SU2 residual field: ${field}`);
+		requirePositive(value, `convergence.residualLimits.${field}`);
+	}
+	const residualLimits: Record<string, number> = {};
+	for (const [field, limit] of Object.entries(minimum.residualLimits)) {
+		residualLimits[field] = Math.min(limit, requested.residualLimits[field] ?? limit);
+	}
+	const maximumWindowSpan = { CL: 0, CD: 0, CM: 0 };
+	for (const coefficient of ["CL", "CD", "CM"] as const) {
+		requirePositive(requested.maximumWindowSpan[coefficient], `convergence.maximumWindowSpan.${coefficient}`);
+		maximumWindowSpan[coefficient] = Math.min(minimum.maximumWindowSpan[coefficient], requested.maximumWindowSpan[coefficient]);
+	}
+	return Object.freeze({
+		acceptance: Object.freeze({
+			minimumSamples: Math.max(minimum.minimumSamples, requested.minimumSamples),
+			windowSamples: Math.max(minimum.windowSamples, requested.windowSamples),
+			residualLimits: Object.freeze(residualLimits),
+			maximumWindowSpan: Object.freeze(maximumWindowSpan),
+		}),
+		monitoredFields: RESIDUAL_FIELDS,
+		residualMinimumLog10: Math.log10(Math.min(...Object.values(residualLimits))),
+		// SU2's relative consecutive-change Cauchy criterion is not our absolute
+		// rolling-span policy. Use the explicit budget (last iteration is ITER-1)
+		// and assess all residuals and the exact force window from final output.
+		startIteration: request.iterations!,
+	});
+}
+
 export function createSu2LowSpeedConfig(request: CfdRequest): Su2LowSpeedConfig {
 	const preset = SU2_LOW_SPEED_STEADY_PRESET;
 	validateRequest(request, preset);
@@ -195,12 +236,7 @@ export function createSu2LowSpeedConfig(request: CfdRequest): Su2LowSpeedConfig 
 			secondOrderFlow: preset.secondOrderFlow,
 			secondOrderTurbulence: preset.secondOrderTurbulence,
 		}),
-		convergence: Object.freeze({
-			residualMinimumLog10: preset.convergenceResidualLog10,
-			startIteration: preset.convergenceStartIteration,
-			cauchyElements: preset.convergenceWindow,
-			cauchyEpsilon: preset.convergenceEpsilon,
-		}),
+		convergence: convergenceDefinition(request, preset),
 		files: preset.files,
 		output: Object.freeze({
 			files: Object.freeze(outputFiles),
@@ -259,10 +295,9 @@ export function renderSu2Config(config: Su2LowSpeedConfig): string {
 		`MUSCL_TURB= ${numerics.secondOrderTurbulence ? "YES" : "NO"}`,
 		`SLOPE_LIMITER_TURB= ${numerics.slopeLimiter}`,
 		"TIME_DISCRE_TURB= EULER_IMPLICIT",
+		`CONV_FIELD= ${names(convergence.monitoredFields)}`,
 		`CONV_RESIDUAL_MINVAL= ${formatNumber(convergence.residualMinimumLog10)}`,
 		`CONV_STARTITER= ${formatNumber(convergence.startIteration)}`,
-		`CONV_CAUCHY_ELEMS= ${formatNumber(convergence.cauchyElements)}`,
-		`CONV_CAUCHY_EPS= ${formatNumber(convergence.cauchyEpsilon)}`,
 		`MESH_FILENAME= ${files.mesh}`,
 		"MESH_FORMAT= SU2",
 		`SOLUTION_FILENAME= ${files.solution}`,
@@ -277,7 +312,9 @@ export function renderSu2Config(config: Su2LowSpeedConfig): string {
 		`HISTORY_OUTPUT= ${names(output.historyFields)}`,
 		`OUTPUT_WRT_FREQ= ${formatNumber(output.frequency)}`,
 		`SCREEN_WRT_FREQ_INNER= ${formatNumber(output.frequency)}`,
-		`HISTORY_WRT_FREQ_INNER= ${formatNumber(output.frequency)}`,
+		// Acceptance needs every iteration; screen/field cadence must not hide
+		// force oscillations between exported samples.
+		"HISTORY_WRT_FREQ_INNER= 1",
 	];
 	return `${lines.join("\n")}\n`;
 }

@@ -8,6 +8,7 @@ import type { CfdCapabilityReport } from "../../integrations/cfd/backend";
 import { createCfdCaseStore } from "../../integrations/cfd/case-store";
 import { createCfdRequest } from "../../integrations/cfd/types";
 import { parseSu2Surface } from "../../integrations/cfd/su2/surface-parser";
+import { parseSu2History } from "../../integrations/cfd/su2/history-parser";
 import { runCommandTreeArgv } from "../../integrations/process-runner";
 
 const enabled = process.env.AEROTUI_RUN_SU2_INTEGRATION === "1";
@@ -62,7 +63,7 @@ async function prepareLiveCase(root: string) {
 		backend: "su2",
 		iterations: 200,
 		signal: AbortSignal.timeout(180_000),
-		output: { sampleEvery: 1, maximumSamples: 500 },
+		output: { sampleEvery: 25, maximumSamples: 500 },
 		fieldExport: { surface: true, volume: false, fields: ["p", "U", "nuTilda"] },
 	});
 	const capability: CfdCapabilityReport = {
@@ -120,7 +121,7 @@ liveTest(liveTestName, async () => {
 // This isolates SU2's actual file-output contract from the known upstream
 // mesh-statistic NaN (#340). The end-to-end adapter test above remains separate;
 // successful export neither accepts that diagnostic nor qualifies the solver.
-liveTest("SU2 8.5.0 output retains required pressure and wall-resolution columns", async () => {
+liveTest("SU2 8.5.0 output retains required fields and uses the full convergence budget", async () => {
 	const root = await mkdtemp(join(tmpdir(), "aerotui-su2-output-"));
 	try {
 		const { prepared } = await prepareLiveCase(root);
@@ -136,6 +137,14 @@ liveTest("SU2 8.5.0 output retains required pressure and wall-resolution columns
 		expect(parsed.yPlusSummary.maximum).toBeGreaterThan(0);
 		expect(parsed.yPlusSummary.minimum).toBeLessThanOrEqual(parsed.yPlusSummary.average!);
 		expect(parsed.yPlusSummary.average!).toBeLessThanOrEqual(parsed.yPlusSummary.maximum);
+		const history = parseSu2History(await readFile(join(prepared.caseDir, "history.csv")));
+		expect(history.count).toBe(200);
+		expect(history.final.iteration).toBe(199);
+		// Histories contain log10 residuals. Pressure reaches the old stopping
+		// threshold while velocity is still above it, yet the run continues.
+		expect(history.residuals.p.some((pressure, index) => pressure <= -5 && Math.max(
+			history.residuals.U[index], history.residuals.V[index], history.residuals.W[index],
+		) > -5)).toBe(true);
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}

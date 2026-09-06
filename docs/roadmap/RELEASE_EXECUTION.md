@@ -379,3 +379,40 @@ reachable. Desktop workspace 6 was restored. Earlier before images are in
 `layout-20260906T020509Z-z2AX/`. A prior interrupted-session launch at
 `layout-20260906T032119Z-uHqV/` never opened its window and is incomplete,
 not passing evidence. No product or threshold change is inferred from screenshots.
+
+## 2026-09-06 — Apply complete SU2 convergence evidence (#350, #352)
+
+The owned steady config now monitors pressure, all velocity components and SA,
+uses the requested iteration budget, and applies the exact resolved force-window
+and residual policy to final output. SU2's native relative Cauchy calculation is
+not equivalent to that absolute force span, so `CONV_STARTITER=ITER` prevents
+premature native stopping. Requests can tighten the matched-model minimum but
+cannot remove required residuals or weaken its sample counts/tolerances.
+Unknown residual names are rejected before meshing. Provenance records the
+resolved policy; timeouts and cancellation remain independent.
+
+Review caught two further scientific acceptance gaps, both reproduced and fixed:
+velocity acceptance must use the worst of X/Y/Z, and history must contain every
+iteration independently of screen/field output cadence. The complete ordered
+0..ITER-1 history is checked before qualification. Duplicate, unordered, missing
+or prematurely terminated output cannot qualify. The returned histories retain
+a bounded dense tail; reducing that display bound does not reduce validation.
+A regression demonstrates an oscillation hidden between every-25th samples and
+requires it to remain unconverged using the full history.
+
+Actual SU2 output also exposed #352: the `ITER` group expands to time, outer and
+inner iteration axes, which the parser correctly rejected as ambiguous. The
+owned steady config now requests `INNER_ITER` explicitly. Parser ambiguity
+checks were preserved.
+
+**361 CFD/documentation tests pass**, along with typecheck, lint and support
+manifest consistency. Independent final review passed 56 affected tests after
+both findings were fixed. The final pinned SU2 8.5.0 live regression on Bun
+1.3.14 passed with screen/field cadence 25, **200 history rows and final iteration
+199**, retaining actual surface Cp/y-plus. It confirms that pressure reached
+the former threshold while velocity remained above it and the solver continued.
+Log: `/tmp/aerotui-su2-every-iteration-live.log` (20.95 seconds).
+
+These changes do not accept SU2's mesh-statistic NaN (#340) or wall-resolution
+and numerical qualification (#351). Its full adapter integration still requires
+#340; the separately exercised output/history contract is now verified.
