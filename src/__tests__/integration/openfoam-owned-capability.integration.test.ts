@@ -119,6 +119,10 @@ describe("owned OpenFOAM capability case", () => {
 			});
 			expect(result.executableProbePassed).toBe(true);
 			expect(result.modelProbePassed, diagnostics.slice(-2).join("\n")).toBe(true);
+			expect(result.modelEvidence?.iterations).toBe(1);
+			for (const coefficient of ["CL", "CD", "CM"] as const) {
+				expect(Number.isFinite(result.modelEvidence?.[coefficient])).toBe(true);
+			}
 			expect(result.unsupportedReasons).toEqual([]);
 			expect(result.turbulenceModels).toContain("SpalartAllmaras");
 		} finally {

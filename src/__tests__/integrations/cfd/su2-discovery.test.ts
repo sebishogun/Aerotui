@@ -172,17 +172,17 @@ describe("SU2 discovery", () => {
 		const second = await probeSu2Capabilities(probeHooks);
 		expect(second).toBe(first);
 		expect(runCalls).toBe(2);
-		expect(supportCalls).toBe(1);
+		expect(supportCalls).toBe(2);
 
 		version = "8.6.0";
 		const nextVersion = await probeSu2Capabilities(probeHooks);
 		expect(nextVersion).not.toBe(first);
-		expect(supportCalls).toBe(2);
+		expect(supportCalls).toBe(3);
 
 		executable = "/opt/su2-next/bin/SU2_CFD";
 		const nextPath = await probeSu2Capabilities(probeHooks);
 		expect(nextPath).not.toBe(nextVersion);
-		expect(supportCalls).toBe(3);
+		expect(supportCalls).toBe(4);
 	});
 
 	test("honors pre-abort without lookup, launch, or support resolution", async () => {
@@ -217,5 +217,23 @@ describe("SU2 discovery", () => {
 		expect(report.available).toBe(false);
 		expect(report.support).toBe("unsupported");
 		expect(report.unsupportedReasons).toEqual(["SU2 discovery was cancelled"]);
+	});
+
+	test("cached support does not cross operating system or architecture boundaries", async () => {
+		const first = await probeSu2Capabilities(hooks());
+		const second = await probeSu2Capabilities(hooks({ platform: "darwin", architecture: "arm64" }));
+		expect(second.platform).toBe("darwin");
+		expect(second.architecture).toBe("arm64");
+		expect(second).not.toBe(first);
+	});
+
+	test("support changes at the same executable version invalidate cached qualification", async () => {
+		let qualified = true;
+		const probeHooks = hooks({ resolveSupport: async () => ({ support: qualified ? "qualified" : "unsupported", testedVersionRange: null, manifestRevision: qualified ? "old" : "current", reasons: [] }) });
+		expect((await probeSu2Capabilities(probeHooks)).support).toBe("qualified");
+		qualified = false;
+		const report = await probeSu2Capabilities(probeHooks);
+		expect(report.support).toBe("unsupported");
+		expect(report.supportManifestRevision).toBe("current");
 	});
 });

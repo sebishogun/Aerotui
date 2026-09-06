@@ -128,10 +128,6 @@ export async function probeSu2Capabilities(
 		);
 	}
 
-	const cacheKey = `${executable}\0${version}`;
-	const cached = reportCache.get(cacheKey);
-	if (cached) return cached;
-
 	let support: ResolvedCfdManifestSupport;
 	try {
 		support = await (hooks.resolveSupport ?? resolveBundledCfdManifestSupport)({
@@ -150,6 +146,14 @@ export async function probeSu2Capabilities(
 			reasons: ["Support manifest resolution failed"],
 		};
 	}
+	if (signal?.aborted) {
+		return unsupportedReport("SU2 discovery was cancelled", platform, architecture, executable, true);
+	}
+	// Manifest resolution is cheap; never reuse qualification from another
+	// platform, architecture, resolver or revision at the same executable.
+	const cacheKey = JSON.stringify([executable, version, platform, architecture, support]);
+	const cached = reportCache.get(cacheKey);
+	if (cached) return cached;
 	const report: CfdCapabilityReport = Object.freeze({
 		backend: "su2",
 		detected: true,
@@ -169,6 +173,7 @@ export async function probeSu2Capabilities(
 		supportManifestRevision: support.manifestRevision,
 		unsupportedReasons: Object.freeze([...support.reasons]),
 	});
+	if (reportCache.size >= 64) reportCache.delete(reportCache.keys().next().value!);
 	reportCache.set(cacheKey, report);
 	return report;
 }

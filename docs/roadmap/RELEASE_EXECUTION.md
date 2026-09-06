@@ -961,3 +961,91 @@ findings in scope. The settled live repeat completed six-tool detection in
 states (`/tmp/aerotui-dependency-host-settled-live.log`). No UI change is included
 in this adapter slice; the prior real-terminal evidence and remaining #345/#365
 visual defects continue to apply.
+
+## 2026-09-06 — CFD evidence, cancellation and cache consistency (#356/#362/#367/#368)
+
+The shared host report now handles OpenFOAM, its conversion/mesh utilities,
+Gmsh, SU2 and ParaView. Cheap detection uses cached activated facts or bounded
+PATH inspection. Explicit OpenFOAM solver and mesh-tool checks share a private
+numerical case; Gmsh performs actual mesh generation and validation. Help/version
+checks for SU2, ParaView and foamToVTK remain detection evidence. Scientific
+qualification is independently resolved from the support manifest, whose zero
+qualified entries remain unchanged. CLI/MCP/TUI adoption of this report is still
+pending, and the public CFD workflow still needs its planned backend migration.
+
+The facts cache now supports independent reader cancellation. Cancelling one
+caller preserves work owned by another; cancelling the last waits for the owned
+process to stop. Invalidating installation facts cancels in-flight stale work.
+Regressions include a real sleeping process whose PID is gone before the final
+cancelled reader returns, cancellation sharing and rejecting a stale result.
+The helper also preserves an undefined promise rejection as a rejection.
+Initial cancellation regressions: `/tmp/aerotui-cfd-cache-cancel-red.log`.
+
+Filed #367 before tightening the owned OpenFOAM probe: solver exit zero alone
+previously established model readiness. It now reads bounded, regular coefficient
+output, requires the requested iteration 1 and finite coefficients, and rejects
+missing, initial-only, wrong-iteration, nonfinite, duplicate and oversized output.
+The private case directory is created and removed asynchronously. Seven original
+regressions failed (`/tmp/aerotui-owned-probe-numerical-red.log`); 77 affected
+checks passed after the change (`/tmp/aerotui-owned-probe-numerical-green.log`).
+Independent review also exercised symlink/FIFO output and cancellation and found
+no remaining important issue in that scope. This proves a finite step, not
+convergence, accuracy or wall-resolution acceptance.
+
+Filed #368 before correcting SU2's cache identity. Deterministic regressions
+showed that a report cached only by executable/version could return Linux/x64
+support to a Darwin/arm64 query or retain qualification after support evidence
+changed (`/tmp/aerotui-su2-support-cache-red.log`). Reports now resolve current
+support before reusing the platform/architecture/support-keyed bounded cache.
+
+The first live seven-tool report measured 4,472.09 ms cold detection, 9,325.91 ms
+explicit verification and 7.52 ms repeated detection
+(`/tmp/aerotui-dependency-cfd-live.log`). Foundation 13 and its conversion/mesh
+utilities passed the owned numerical case; Gmsh passed mesh generation. ParaView
+6.1.1 and foamToVTK responded but remained detected; SU2 was absent from the normal
+PATH. This does not erase the separate retained SU2 fixture or its #340 blocker.
+No installation or interactive viewing was performed. These are report timings,
+not whole-app startup measurements.
+
+All six real Foundation 13 integration tests passed in 126.85 seconds
+(`/tmp/aerotui-dependency-cfd-live-integration.log`), covering alpha-zero symmetry,
+physical-chord similarity, generated and canonical mesh validation, complete
+histories, final field exports and the new finite owned-probe evidence. These
+checks do not establish scientific qualification or native OpenCFD support.
+
+Initial combined acceptance passed 188 tests in eleven files in 13.11 seconds
+(`/tmp/aerotui-dependency-cfd-acceptance.log`). Review then found setup/environment
+changes during the final asynchronous fingerprint check. Both regressions failed
+(`/tmp/aerotui-dependency-cfd-review-red.log`); before/after setup tokens and final
+synchronous environment checks now reject those stale results. All 22 CFD adapter
+checks passed after correction (`/tmp/aerotui-dependency-cfd-review-green.log`).
+Independent final review passed 30 CFD/SU2 checks with no remaining important
+findings in scope. New files remain pending in the 690-entry security inventory.
+
+The maintained terminal script completed all 60 captures at four sizes:
+`scripts/e2e/out/layout-20260906T144304Z-eXQJ/`, log
+`/tmp/aerotui-cfd-report-layout.log`. Inspected the 120×40 CFD, 80×24 CFD editing
+and last setting, 80×24 VSP details and 80×24 Chat PNGs. CFD controls and VSP
+scrolling were readable; the intermittent missing glyphs did not recur in the
+inspected CFD images, so #365 remains open. Compact Chat overlap still reproduces
+(#345). This is interaction and rendering regression evidence, not full student
+or visual release acceptance.
+
+Settled source passed the complete isolated suite: **3,184 pass, 10 skip,
+0 failures**, 3,194 tests in 263 files in **184.71 seconds**
+(`/tmp/aerotui-dependency-cfd-final-suite.log`). Typecheck and lint also passed
+(`/tmp/aerotui-dependency-cfd-settled-{types,lint}.log`). No source edits followed
+that suite. Both worktrees were rechecked: primary `main` remains `143edfef`, and
+all implementation is in `feat/full-release`; nothing has been published.
+
+A report repeat concurrent with the full suite completed but returned the three
+owned OpenFOAM checks as inconclusive
+(`/tmp/aerotui-dependency-cfd-settled-live.log`). That generic result alone does
+not identify which interruption/identity guard fired. An isolated observed repeat
+on the settled source passed in **9,452.98 ms**
+(`/tmp/aerotui-dependency-cfd-observed.log`): all owned processes succeeded without
+timeout, cancellation, output overflow or spawn failure; setup and file identities
+remained stable. Foundation/mesh utilities and Gmsh were operational, while viewer
+and converter checks remained detected. The concurrent repeat's subsequent
+seven-tool detection took **9.01 ms**. These measurements do not certify performance
+under arbitrary system load; interrupted verification remains inconclusive.

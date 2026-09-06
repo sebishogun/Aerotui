@@ -225,8 +225,34 @@ The container response shape follows the official
 and [Podman info documentation](https://docs.podman.io/en/latest/markdown/podman-info.1.html).
 These checks do not start a runtime, pull an image or run a container.
 
-CFD/OpenVSP/XFOIL/CalculiX/Gmsh/ParaView, fonts, libraries and provider adapters
-remain explicitly `not-checked` in this first slice. Their existing specialist
-integrations still work independently. Connecting their activated environments,
-then migrating the public surfaces and implementing reviewed install plans,
-remains the next work; R1 and R2 are not complete.
+OpenVSP/XFOIL/CalculiX, fonts, libraries and provider adapters remain explicitly
+`not-checked`. Their existing specialist integrations still work independently.
+Connecting their activated environments, then migrating the public surfaces and
+implementing reviewed install plans, remains necessary; R1 and R2 are not complete.
+
+## Implemented CFD adapter slice (#356/#362/#367/#368)
+
+The host report dispatches seven CFD identities to specialist checks. OpenFOAM
+uses the selected activation and persistent installation-facts cache; routine
+detection runs no mesh or solver. Explicit solver, `gmshToFoam` and `checkMesh`
+checks share one owned case per report. The case must complete mesh generation,
+conversion and validation and produce finite coefficients at its requested first
+iteration. A zero-exit wrapper without numerical output cannot pass (#367).
+
+Gmsh explicit verification generates and validates a private airfoil mesh.
+`foamToVTK` help, SU2 help/version and ParaView version responses remain detection
+evidence; they do not establish field export, a SU2 solve or interactive viewing.
+Tools discovered through OpenFOAM activation use that activation when checked.
+Per-process limits stay bounded, and the report's 20-second per-dependency and
+60-second total verification defaults still apply. No dependency is installed,
+model downloaded, service started or viewer opened by these checks.
+
+Shared readers have independent cancellation. Cancelling the last reader waits
+for the owned work to clean up; installation invalidation cancels stale fact
+inspection. Verification brackets executable/configuration inspection with setup
+identity checks and rejects changes during its asynchronous final checks.
+SU2 capability reports include the current OS, architecture and resolved support
+evidence in their bounded cache identity (#368). Operational and scientifically
+qualified states remain separate; the bundled manifest still has no qualified
+entries. Live Foundation 13 and Gmsh results are recorded in
+[RELEASE_EXECUTION.md](../roadmap/RELEASE_EXECUTION.md).

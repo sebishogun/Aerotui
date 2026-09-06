@@ -844,6 +844,11 @@ describe("owned OpenFOAM low-speed case", () => {
 		const run: CfdArgvRunner = async (command) => {
 			if (command.args.includes("-help") || command.args.some((arg) => arg.endsWith("foamRun"))) {
 				calls.push(command);
+				if (!command.args.includes("-help")) {
+					const directory = join(command.cwd!, "postProcessing", "forceCoefficients", "0");
+					mkdirSync(directory, { recursive: true });
+					writeFileSync(join(directory, "forceCoeffs.dat"), "# Time Cm Cd Cl\n1 -0.01 0.2 0.01\n");
+				}
 				return commandResult();
 			}
 			return tools(command);
@@ -871,8 +876,37 @@ describe("owned OpenFOAM low-speed case", () => {
 			solverFamilies: ["incompressibleFluid"],
 			turbulenceModels: ["SpalartAllmaras"],
 			transitionModels: [],
+			modelEvidence: { iterations: 1, CL: 0.01, CD: 0.2, CM: -0.01 },
 		});
 		expect(calls.flatMap(({ args }) => args)).not.toContain(facts.tutorialsDir);
+		expect(existsSync(temporaryRoot)).toBe(false);
+	});
+
+	test.each([
+		["missing", undefined], ["initial-only", "0 0 0.1 0\n"], ["wrong iteration", "2 0 0.1 0\n"],
+		["non-finite", "1 0 NaN 0\n"], ["duplicate", "1 0 0.1 0\n1 0 0.2 0\n"],
+		["oversized", "#".repeat(65 * 1024)],
+	] as const)("an exit-zero owned probe rejects %s coefficient evidence", async (_name, output) => {
+		const tools = fakeOpenFOAMTools([]);
+		const facts: OpenFOAMEnvironmentFacts = {
+			activationScript: "/fake/etc/bashrc", project: "OpenFOAM", projectDir: "/fake", version: "13", tutorialsDir: "",
+			executablePaths: { foamRun: "/fake/foamRun", gmsh: "/fake/gmsh", gmshToFoam: "/fake/gmshToFoam", checkMesh: "/fake/checkMesh" },
+		};
+		const temporaryRoot = join(home, "probe-evidence");
+		const result = await runOpenFOAMOwnedCapabilityProbe(facts, { temporaryRoot, run: async command => {
+			if (command.args.includes("-help")) return commandResult();
+			if (command.args.at(-1) === facts.executablePaths.foamRun) {
+				if (output !== undefined) {
+					const directory = join(command.cwd!, "postProcessing", "forceCoefficients", "0");
+					mkdirSync(directory, { recursive: true });
+					writeFileSync(join(directory, "forceCoeffs.dat"), output);
+				}
+				return commandResult();
+			}
+			return tools(command);
+		} });
+		expect(result.executableProbePassed).toBe(true);
+		expect(result.modelProbePassed).toBe(false);
 		expect(existsSync(temporaryRoot)).toBe(false);
 	});
 

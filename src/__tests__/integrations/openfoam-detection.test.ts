@@ -7,6 +7,7 @@ import { probeOpenFOAMCapabilities, probeOpenFOAMTutorialCapabilities } from "..
 import { installDependencies } from "../../integrations/deps/installer";
 import type { PlatformInfo } from "../../integrations/deps/package-manager";
 import { detectOpenFOAMAsync, openInParaView, resetOpenFOAMCache } from "../../integrations/openfoam/service";
+import { runCommandTreeArgv } from "../../integrations/process-runner";
 
 let root = "";
 let oldActivation: string | undefined;
@@ -46,6 +47,71 @@ test("concurrent checks share one stable environment inspection pair", async () 
 	const statuses = await Promise.all([detectOpenFOAMAsync(), detectOpenFOAMAsync(), detectOpenFOAMAsync()]);
 	expect(statuses.every((status) => status.available)).toBe(true);
 	expect(await readFile(join(root, "checks"), "utf8")).toBe("checked\n".repeat(2));
+});
+
+test("a pre-cancelled cache reader starts no installation inspection", async () => {
+	let calls = 0;
+	const cache = new OpenFOAMDetectionCache({ find: async () => { calls++; return null; }, inspect: async () => { calls++; return null; }, cacheDir: () => join(root, "cancelled-cache") });
+	expect(await cache.detect(AbortSignal.abort())).toBeNull();
+	expect(calls).toBe(0);
+});
+
+test.skipIf(process.platform === "win32")("cancelling the last reader terminates and reaps its owned inspection", async () => {
+	const controller = new AbortController();
+	let pid = 0;
+	let cancelled = false;
+	const cache = new OpenFOAMDetectionCache({
+		cacheDir: () => join(root, "cancelled-inspection"), find: async () => join(root, "bashrc"),
+		inspect: async (_activation, signal) => {
+			const result = await runCommandTreeArgv({ args: ["/bin/sh", "-c", "echo $$; exec sleep 10"], signal, timeout: 600, killGraceMs: 100, maxOutputBytes: 4096, stdin: "ignore", onOutput: output => {
+				const found = output.trim().match(/^\d+$/);
+				if (found) { pid = Number(found[0]); controller.abort(); }
+			} });
+			cancelled = result.cancelled;
+			return null;
+		},
+	});
+	expect(await cache.detect(controller.signal)).toBeNull();
+	expect(cancelled).toBe(true);
+	expect(pid).toBeGreaterThan(0);
+	expect(() => process.kill(pid, 0)).toThrow();
+	expect(await Bun.file(join(root, "cancelled-inspection", "status.json")).exists()).toBe(false);
+});
+
+test("cancelling one shared reader leaves the other reader's inspection running", async () => {
+	const first = new AbortController();
+	const second = new AbortController();
+	let started: () => void = () => {};
+	let release: () => void = () => {};
+	let joined: () => void = () => {};
+	const reached = new Promise<void>(resolve => { started = resolve; });
+	const gate = new Promise<void>(resolve => { release = resolve; });
+	const secondFound = new Promise<void>(resolve => { joined = resolve; });
+	let observeSecond = false;
+	let calls = 0;
+	let inspectionAborted = false;
+	const cache = new OpenFOAMDetectionCache({
+		cacheDir: () => join(root, "shared-readers"),
+		find: async () => { if (observeSecond) { observeSecond = false; joined(); } return join(root, "bashrc"); },
+		inspect: async (_activation, signal) => {
+			if (++calls === 1) { signal?.addEventListener("abort", () => { inspectionAborted = true; }); started(); await gate; }
+			return { activationScript: join(root, "bashrc"), project: "OpenFOAM", projectDir: root, version: "13", tutorialsDir: "", executablePaths: { foamRun: join(root, "bin", "foamRun") } };
+		},
+	});
+	const a = cache.detect(first.signal);
+	await reached;
+	observeSecond = true;
+	const b = cache.detect(second.signal);
+	await secondFound;
+	await Bun.sleep(0); // Drain the second reader's subscription microtasks.
+	first.abort();
+	try {
+		const cancelled = await Promise.race([a.then(value => ({ settled: true, value })), Bun.sleep(100).then(() => ({ settled: false, value: null }))]);
+		expect(cancelled).toEqual({ settled: true, value: null });
+		expect(inspectionAborted).toBe(false);
+	} finally { release(); await Promise.all([a, b]); }
+	expect((await b)?.version).toBe("13");
+	expect(calls).toBe(2);
 });
 
 test("changing the selected CFD activation script invalidates old version evidence", async () => {

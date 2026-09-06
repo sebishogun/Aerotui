@@ -1,0 +1,196 @@
+import type { DependencyProbe } from "./collector";
+import type { CommandPathAsyncOptions, CommandPathEvidence } from "../../core/paths";
+import type { OpenFOAMCapabilityProbeResult, OpenFOAMEnvironmentFacts } from "../cfd/openfoam/probe";
+import type { RunCommandTreeArgvOptions, RunCommandTreeResult } from "../process-runner";
+import type { CfdManifestQuery, ResolvedCfdManifestSupport } from "../cfd/qualification/manifest";
+import type { DependencyId } from "./catalog";
+import { resolveCommandPathEvidenceAsync } from "../../core/paths";
+import { runCommandTreeArgv } from "../process-runner";
+import { SharedInspection } from "../shared-inspection";
+import { createDependencyObservation, type DependencyCheck, type DependencyObservation, type DependencyState } from "./report";
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { createHash } from "node:crypto";
+import { canonicalizeCfdGeometry } from "../cfd/geometry";
+import { createActivatedOpenFOAMRunner } from "../cfd/openfoam/command";
+
+export interface CfdDependencyProbeOptions {
+	readonly resolve?: (name: string, options: CommandPathAsyncOptions) => Promise<CommandPathEvidence>;
+	readonly run?: (options: RunCommandTreeArgvOptions) => Promise<RunCommandTreeResult>;
+	readonly detectOpenFOAM?: (signal?: AbortSignal) => Promise<OpenFOAMEnvironmentFacts | null>;
+	readonly openFOAMSetupKey?: () => Promise<string>;
+	readonly openFOAMFingerprint?: (facts: OpenFOAMEnvironmentFacts) => Promise<string>;
+	readonly verifyOpenFOAM?: (facts: OpenFOAMEnvironmentFacts, signal: AbortSignal) => Promise<OpenFOAMCapabilityProbeResult>;
+	readonly support?: (query: CfdManifestQuery) => Promise<ResolvedCfdManifestSupport>;
+	readonly executableFingerprint?: (path: string) => Promise<string | null>;
+}
+const IDS = new Set<DependencyId>(["openfoam", "gmshToFoam", "checkMesh", "foamToVTK", "su2", "gmsh", "paraview"]);
+export function isCfdDependency(id: DependencyId): boolean { return IDS.has(id); }
+const OPENFOAM_IDS = new Set<DependencyId>(["openfoam", "gmshToFoam", "checkMesh", "foamToVTK"]);
+function check(name: string, level: DependencyCheck["level"], outcome: DependencyCheck["outcome"], detail: string): DependencyCheck { return { name, level, outcome, detail }; }
+function observation(id: DependencyId, state: DependencyState, reason: string, checks: readonly DependencyCheck[] = [], path?: string, version?: string, qualification?: DependencyObservation["qualification"]): DependencyObservation {
+	return createDependencyObservation({ id, state, reason, checks, path, version, qualification, checkedAt: new Date().toISOString() });
+}
+function stopped(result: RunCommandTreeResult): boolean { return result.cancelled || result.timedOut || result.spawnFailed || result.outputLimitExceeded; }
+
+async function executableFingerprint(path: string): Promise<string | null> {
+	try {
+		const info = await stat(path, { bigint: true });
+		if (!info.isFile()) return null;
+		return [path, info.dev, info.ino, info.mode, info.size, info.mtimeNs, info.ctimeNs].join(":");
+	} catch { return null; }
+}
+
+function executionEnvironmentKey(): string {
+	// Opaque comparison only: inherited environment values never enter reports.
+	return createHash("sha256").update(JSON.stringify([process.cwd(), Object.entries(process.env).sort(([a], [b]) => a.localeCompare(b))])).digest("hex");
+}
+
+/** Activated CFD facts and explicit operation checks, separate from qualification. */
+export function createCfdDependencyProbe(options: CfdDependencyProbeOptions = {}): DependencyProbe {
+	const resolve = options.resolve ?? resolveCommandPathEvidenceAsync;
+	const run = options.run ?? runCommandTreeArgv;
+	const detect = options.detectOpenFOAM ?? (async signal => (await import("../cfd/openfoam/detection-cache")).detectCachedOpenFOAMInstallation(signal));
+	const setupKey = options.openFOAMSetupKey ?? (async () => (await import("../cfd/openfoam/detection-cache")).openFOAMSetupKey());
+	const fingerprint = options.openFOAMFingerprint ?? (async facts => (await import("../cfd/openfoam/detection-cache")).openFOAMDetectionFingerprint(facts));
+	const support = options.support ?? (async query => (await import("../cfd/qualification/manifest")).resolveBundledCfdManifestSupport(query));
+	const fileIdentity = options.executableFingerprint ?? executableFingerprint;
+	const ownedChecks = new Map<string, SharedInspection<OpenFOAMCapabilityProbeResult>>();
+	const identity = async (facts: OpenFOAMEnvironmentFacts): Promise<string | null> => {
+		const environment = executionEnvironmentKey();
+		const before = await setupKey();
+		const files = await fingerprint(facts);
+		const after = await setupKey();
+		return before === after && environment === executionEnvironmentKey()
+			? JSON.stringify([after, files, facts, environment]) : null;
+	};
+	const stillCurrent = async (key: string, signal: AbortSignal): Promise<boolean> => {
+		if (signal.aborted) return false;
+		const fresh = await detect(signal);
+		return !!fresh && key === await identity(fresh) && !signal.aborted;
+	};
+	return async (id, context) => {
+		if (!IDS.has(id)) throw new TypeError("Not a CFD dependency");
+		if (context.mode !== "detect" && context.mode !== "verify") throw new TypeError("Unknown dependency probe mode");
+		if (context.signal.aborted) return observation(id, "not-checked", "CFD setup check cancelled");
+		if (OPENFOAM_IDS.has(id)) {
+			const facts = await detect(context.signal);
+			if (context.signal.aborted) return observation(id, "not-checked", "CFD setup check cancelled");
+			if (!facts) {
+				for (const command of id === "openfoam" ? ["foamRun", "simpleFoam"] : [id]) {
+					const found = await resolve(command, { signal: context.signal });
+					if (found.state === "found") return observation(id, "activation-required", "Executable found; select and verify its OpenFOAM activation script", [check("PATH presence", "detection", "passed", "Executable is on PATH")], found.path);
+				}
+				return observation(id, "not-checked", "No usable activated OpenFOAM setup was established; choose an installation or inspect activation");
+			}
+			const key = await identity(facts);
+			if (!key) return observation(id, "not-checked", "OpenFOAM setup changed during inspection; check again");
+			const { identifyOpenFOAMDistribution } = await import("../cfd/openfoam/probe");
+			const family = identifyOpenFOAMDistribution(facts);
+			if (family !== "foundation" && family !== "opencfd") {
+				return observation(id, "incompatible", "The selected OpenFOAM distribution is not supported by the owned case", [], undefined, facts.version);
+			}
+			const command = id === "openfoam" ? family === "opencfd" ? "simpleFoam" : "foamRun" : id;
+			const path = facts.executablePaths[command];
+			if (!path) return observation(id, "missing", `${command} was not found in the selected activated environment`);
+			const checks = [check("activated executable", "detection", "passed", "Executable resolved in the selected OpenFOAM environment"), check("OpenFOAM activation", "activation", "passed", "Selected setup returned installation facts")];
+			let qualification: DependencyObservation["qualification"];
+			if (id === "openfoam") {
+				const evidence = await support({ backend: "openfoam", distributionFamily: family, backendVersion: facts.version, platform: process.platform, architecture: process.arch, preset: "low-speed-steady" });
+				qualification = { status: evidence.support, manifestRevision: evidence.manifestRevision, reasons: evidence.reasons };
+			}
+			if (!await stillCurrent(key, context.signal)) return observation(id, "not-checked", "OpenFOAM setup changed during inspection; check again", checks, path);
+			if (context.mode === "detect") return observation(id, "detected", "Activated setup detected; model operation has not been verified", checks, path, facts.version, qualification);
+			if (id === "foamToVTK") {
+				const { createActivatedOpenFOAMCommand } = await import("../cfd/openfoam/command");
+				const result = await run({ args: createActivatedOpenFOAMCommand(facts.activationScript, [path, "-help"]), signal: context.signal, stdin: "ignore", timeout: 5000, maxOutputBytes: 32 * 1024, killGraceMs: 150 });
+				if (context.signal.aborted || stopped(result)) return observation(id, "not-checked", "Field-converter inspection did not finish", checks, path);
+				if (!await stillCurrent(key, context.signal)) return observation(id, "not-checked", "OpenFOAM setup changed during verification; check again", checks, path);
+				const valid = result.success && /foamToVTK/.test(`${result.stdout}\n${result.stderr}`);
+				return observation(id, valid ? "detected" : "broken", valid ? "Converter responds; actual field export remains unverified" : "Field converter did not return its expected help response", [...checks, check("converter response", "detection", valid ? "passed" : "failed", "Bounded activated help check")], path, facts.version);
+			}
+			let shared = ownedChecks.get(key);
+			if (!shared || shared.cancelled) {
+				shared = new SharedInspection(async signal => {
+					let interrupted = false;
+					const ownedRun: typeof run = async command => {
+						const result = await run(command);
+						interrupted ||= stopped(result);
+						return result;
+					};
+					const result = options.verifyOpenFOAM ? await options.verifyOpenFOAM(facts, signal)
+						: await (await import("../cfd/openfoam/probe")).runOpenFOAMOwnedCapabilityProbe(facts, { signal, run: ownedRun });
+					return !interrupted && await stillCurrent(key, signal) ? result : null;
+				});
+				ownedChecks.set(key, shared);
+			}
+			const result = await shared.read(context.signal);
+			if (!result || !await stillCurrent(key, context.signal)) return observation(id, "not-checked", "OpenFOAM setup changed or verification did not finish; check again", checks, path);
+			const evidence = result.modelEvidence;
+			const passed = result.executableProbePassed && result.modelProbePassed && evidence?.iterations === 1 && [evidence.CL, evidence.CD, evidence.CM].every(Number.isFinite);
+			checks.push(check("owned OpenFOAM model case", "operation", passed ? "passed" : "failed", passed ? "Meshing, conversion, mesh validation and a finite solver step completed" : "The owned model case did not produce verified numerical output"));
+			return observation(id, passed ? "operational" : id === "openfoam" ? "broken" : "detected", passed ? "Owned model case passed; convergence and accuracy require separate evidence" : "Owned model case verification failed; inspect CFD case diagnostics", checks, path, facts.version, qualification);
+		}
+
+		const command = id === "su2" ? "SU2_CFD" : id;
+		let found = await resolve(command, { signal: context.signal });
+		let activated: OpenFOAMEnvironmentFacts | undefined;
+		if (found.state === "missing" && (id === "gmsh" || id === "paraview")) {
+			const facts = await detect(context.signal);
+			const path = facts?.executablePaths[command];
+			if (path) { found = { state: "found", path }; activated = facts!; }
+		}
+		if (context.signal.aborted) return observation(id, "not-checked", "CFD setup check cancelled");
+		if (found.state !== "found") return observation(id, found.state, found.reason);
+		const path = found.path;
+		const checks = [check("executable presence", "detection", "passed", "Executable path resolved")];
+		if (context.mode === "detect") return observation(id, "detected", "Executable found; operation has not been verified", checks, path);
+		const activationKey = activated ? await identity(activated) : undefined;
+		if (activated && !activationKey) return observation(id, "not-checked", "OpenFOAM setup changed during inspection; check again", checks, path);
+		const fileKey = await fileIdentity(path);
+		if (!fileKey) return observation(id, "not-checked", "Executable identity could not be inspected", checks, path);
+		const environmentKey = executionEnvironmentKey();
+		const current = async (): Promise<boolean> => {
+			if (context.signal.aborted || environmentKey !== executionEnvironmentKey() || fileKey !== await fileIdentity(path)) return false;
+			if (activationKey) {
+				if (!await stillCurrent(activationKey, context.signal)) return false;
+			} else {
+				const selected = await resolve(command, { signal: context.signal });
+				if (selected.state !== "found" || selected.path !== path) return false;
+				if (fileKey !== await fileIdentity(path)) return false;
+			}
+			return environmentKey === executionEnvironmentKey() && !context.signal.aborted;
+		};
+		const execute = activated ? createActivatedOpenFOAMRunner(run, activated.activationScript) : run;
+		if (id === "su2") {
+			const { probeSu2Capabilities } = await import("../cfd/su2/discovery");
+			const result = await probeSu2Capabilities({ findExecutable: () => path, canonicalizePath: value => value, run, resolveSupport: support }, context.signal);
+			if (!await current()) return observation(id, "not-checked", "SU2 setup changed or check was cancelled", checks, path);
+			if (!result.available || !result.version) return observation(id, "not-checked", "SU2 did not return complete version/compatibility evidence", checks, path);
+			return observation(id, "detected", "SU2 version responds; owned CFD operation remains unverified", [...checks, check("SU2 help/version", "detection", "passed", "Recognized SU2 version response")], path, result.version, { status: result.support, manifestRevision: result.supportManifestRevision, reasons: result.unsupportedReasons });
+		}
+		if (id === "gmsh") {
+			const directory = await mkdtemp(join(tmpdir(), "aerotui-gmsh-check-"));
+			let interrupted = false;
+			try {
+				const { generateGmshAirfoilMesh } = await import("../cfd/mesh/gmsh");
+				const geometry = canonicalizeCfdGeometry({ name: "Gmsh setup check", x: [1, 0.75, 0.5, 0.25, 0, 0.25, 0.5, 0.75, 1], y: [0, 0.03, 0.05, 0.04, 0, -0.04, -0.05, -0.03, 0] });
+				await generateGmshAirfoilMesh({ caseDir: directory, geometry, preset: "coarse", executable: path, run: async command => {
+					const result = await execute(command);
+					interrupted ||= stopped(result);
+					return result;
+				}, signal: context.signal, timeoutMs: 20_000, maximumOutputBytes: 1024 * 1024 });
+				if (!await current()) return observation(id, "not-checked", "Gmsh setup changed or check was cancelled", checks, path);
+				return observation(id, "operational", "Generated and validated an owned airfoil mesh", [...checks, check("owned Gmsh mesh", "operation", "passed", "Generated mesh passed structural and geometric validation")], path);
+			} catch {
+				const inconclusive = interrupted || !await current();
+				return observation(id, inconclusive ? "not-checked" : "broken", inconclusive ? "Gmsh verification did not finish or setup changed" : "Owned Gmsh mesh generation or validation failed", checks, path);
+			} finally { await rm(directory, { recursive: true, force: true }); }
+		}
+		const result = await execute({ args: [path, "--version"], signal: context.signal, stdin: "ignore", timeout: 5000, killGraceMs: 150, maxOutputBytes: 32 * 1024 });
+		if (stopped(result) || !await current()) return observation(id, "not-checked", "Viewer setup changed or version check did not finish", checks, path);
+		const version = `${result.stdout}\n${result.stderr}`.match(/\b\d+\.\d+(?:\.\d+)?\b/)?.[0];
+		return observation(id, result.success && version ? "detected" : "broken", "Viewer opening and field interaction remain unverified", checks, path, version);
+	};
+}

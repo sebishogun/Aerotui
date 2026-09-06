@@ -233,6 +233,7 @@ src/__tests__/integrations/cfd/su2-config.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-discovery.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-history-parser.test.ts	3	pending
 src/__tests__/integrations/dependency-catalog.test.ts	5	pending
+src/__tests__/integrations/dependency-cfd-probe.test.ts	5	pending
 src/__tests__/integrations/dependency-collector.test.ts	5	pending
 src/__tests__/integrations/dependency-host-probe.test.ts	5	pending
 src/__tests__/integrations/dependency-report.test.ts	5	pending
@@ -262,6 +263,7 @@ src/__tests__/integrations/openvsp/vsp-async-pipeline.test.ts	3	fixed
 src/__tests__/integrations/openvsp/vsp-install-download.test.ts	2	fixed
 src/__tests__/integrations/package-manager.test.ts	5	pending
 src/__tests__/integrations/process-runner.test.ts	5	fixed
+src/__tests__/integrations/shared-inspection.test.ts	5	pending
 src/__tests__/integrations/stream-read.test.ts	5	pending
 src/__tests__/integrations/vsp-async-residue.test.ts	5	fixed
 src/__tests__/integrations/vsp-demo-presets.test.ts	5	pending
@@ -491,6 +493,7 @@ src/integrations/cfd/su2/presets.ts	3	pending
 src/integrations/cfd/su2/surface-parser.ts	3	pending
 src/integrations/cfd/types.ts	3	pending
 src/integrations/deps/catalog.ts	5	pending
+src/integrations/deps/cfd-probe.ts	5	pending
 src/integrations/deps/checker.ts	5	pending
 src/integrations/deps/collector.ts	5	pending
 src/integrations/deps/docker.ts	2	pending
@@ -520,6 +523,7 @@ src/integrations/openvsp/sync.ts	3	pending
 src/integrations/openvsp/types.ts	3	pending
 src/integrations/openvsp/wing-builder.ts	3	pending
 src/integrations/process-runner.ts	5	fixed
+src/integrations/shared-inspection.ts	5	pending
 src/learn/clipboard.ts	7	pending
 src/learn/content-checks.ts	8	pending
 src/learn/content/boundary-layer.ts	8	pending

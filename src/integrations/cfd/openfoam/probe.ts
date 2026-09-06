@@ -1,10 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { constants, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { readdir, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readdir, rm, stat } from "node:fs/promises";
 import { openFOAMDetectionFingerprint, openFOAMSetupKey } from "./detection-cache";
 import { runCommandTreeArgv } from "../../process-runner";
+import { parseForceCoeffText } from "../../openfoam/parser";
 import type { CfdCapabilityReport, CfdDistributionFamily } from "../backend";
 import { CfdError } from "../errors";
 import { convertGmshToOpenFoam } from "../mesh/convert";
@@ -55,6 +56,8 @@ export interface OpenFOAMCapabilityProbeResult {
 	readonly solverFamilies?: readonly string[];
 	readonly turbulenceModels?: readonly string[];
 	readonly transitionModels?: readonly string[];
+	/** One finite owned solve step; this is operation evidence, not convergence. */
+	readonly modelEvidence?: Readonly<{ iterations: number; CL: number; CD: number; CM: number }>;
 }
 
 export interface OpenFOAMProbeHooks {
@@ -109,12 +112,13 @@ export function findOpenFOAMActivationScript(): string | null {
 }
 
 /** Routine discovery does no synchronous filesystem or solver work. */
-export async function findOpenFOAMActivationScriptAsync(): Promise<string | null> {
+export async function findOpenFOAMActivationScriptAsync(signal?: AbortSignal): Promise<string | null> {
+	if (signal?.aborted) return null;
 	const isFile = async (path: string): Promise<boolean> => {
 		try { return (await stat(path)).isFile(); } catch { return false; }
 	};
 	const configured = process.env.OPENFOAM_BASHRC;
-	if (configured) return await isFile(configured) ? resolve(configured) : null;
+	if (configured) return await isFile(configured) && !signal?.aborted ? resolve(configured) : null;
 	const roots: readonly [string, RegExp][] = [
 		["/opt/OpenFOAM", /^OpenFOAM-/], ["/opt", /^openfoam/i],
 		["/usr/lib/openfoam", /^openfoam/i], ["/usr/share", /^openfoam/i],
@@ -128,12 +132,12 @@ export async function findOpenFOAMActivationScriptAsync(): Promise<string | null
 		} catch { return []; }
 	}))).flat();
 	const present = await Promise.all(candidates.map(isFile));
-	return candidates.find((_, index) => present[index]) ?? null;
+	return signal?.aborted ? null : candidates.find((_, index) => present[index]) ?? null;
 }
 
 /** Installed environment only; execution/qualification remains an explicit probe. */
 export async function detectOpenFOAMInstallationAsync(signal?: AbortSignal): Promise<OpenFOAMEnvironmentFacts | null> {
-	const activation = await findOpenFOAMActivationScriptAsync();
+	const activation = await findOpenFOAMActivationScriptAsync(signal);
 	return activation ? inspectOpenFOAMEnvironment(activation, signal) : null;
 }
 
@@ -333,6 +337,30 @@ export async function runOpenFOAMTutorialCapabilityProbe(
 	}
 }
 
+async function readOwnedProbeEvidence(caseDir: string): Promise<NonNullable<OpenFOAMCapabilityProbeResult["modelEvidence"]>> {
+	for (const filename of ["coefficient.dat", "forceCoeffs.dat"]) {
+		let file: Awaited<ReturnType<typeof open>>;
+		try { file = await open(join(caseDir, "postProcessing", "forceCoefficients", "0", filename), constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0)); }
+		catch (error) {
+			if (error !== null && typeof error === "object" && "code" in error && error.code === "ENOENT") continue;
+			throw new Error("Owned probe coefficient output could not be opened");
+		}
+		try {
+			const info = await file.stat();
+			const maximum = 64 * 1024;
+			if (!info.isFile() || info.size > maximum) throw new Error("Owned probe coefficient output exceeds its file limit");
+			const buffer = Buffer.alloc(maximum + 1);
+			const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+			if (bytesRead > maximum) throw new Error("Owned probe coefficient output exceeds its byte limit");
+			const result = parseForceCoeffText(buffer.subarray(0, bytesRead).toString("utf8"));
+			const samples = result.history.map(sample => sample.iter);
+			if (result.iterations !== 1 || samples.some(value => value !== 0 && value !== 1) || new Set(samples).size !== samples.length) throw new Error("Owned probe did not produce the requested iteration");
+			return Object.freeze({ iterations: 1, CL: result.Cl, CD: result.Cd, CM: result.Cm });
+		} finally { await file.close(); }
+	}
+	throw new Error("Owned probe coefficient output is missing");
+}
+
 export async function runOpenFOAMOwnedCapabilityProbe(
 	facts: OpenFOAMEnvironmentFacts,
 	options: OpenFOAMOwnedCapabilityProbeOptions = {},
@@ -383,10 +411,10 @@ export async function runOpenFOAMOwnedCapabilityProbe(
 	let caseRoot = "";
 	try {
 		if (options.temporaryRoot) {
-			mkdirSync(options.temporaryRoot, { mode: 0o700 });
+			await mkdir(options.temporaryRoot, { mode: 0o700 });
 			caseRoot = options.temporaryRoot;
 		} else {
-			caseRoot = mkdtempSync(join(tmpdir(), "aerotui-openfoam-probe-"));
+			caseRoot = await mkdtemp(join(tmpdir(), "aerotui-openfoam-probe-"));
 		}
 		const caseDir = join(caseRoot, "case");
 		const request = createCfdRequest({
@@ -444,7 +472,8 @@ export async function runOpenFOAMOwnedCapabilityProbe(
 			maxOutputBytes: MODEL_PROBE_OUTPUT_LIMIT,
 			signal: options.signal,
 		});
-		const passed = modelResult.success;
+		const modelEvidence = modelResult.success && !options.signal?.aborted ? await readOwnedProbeEvidence(caseDir) : undefined;
+		const passed = modelResult.success && modelEvidence !== undefined && !options.signal?.aborted;
 		return {
 			executableProbePassed: true,
 			modelProbePassed: passed,
@@ -454,6 +483,7 @@ export async function runOpenFOAMOwnedCapabilityProbe(
 					solverFamilies: [familyPreset.solverFamily],
 					turbulenceModels: [OPENFOAM_LOW_SPEED_STEADY_PRESET.turbulenceModel],
 					transitionModels: [],
+					modelEvidence,
 				}
 				: {}),
 		};
@@ -466,7 +496,7 @@ export async function runOpenFOAMOwnedCapabilityProbe(
 				: "SpalartAllmaras owned probe case failed"],
 		};
 	} finally {
-		if (caseRoot) rmSync(caseRoot, { recursive: true, force: true });
+		if (caseRoot) await rm(caseRoot, { recursive: true, force: true });
 	}
 }
 

@@ -8,8 +8,10 @@ import { AGENTS } from "../ai-cli/agents";
 import { DEPENDENCY_CATALOG, isDependencyId, type DependencyId } from "./catalog";
 import { createDependencyObservation, type DependencyCheck, type DependencyObservation, type DependencyState } from "./report";
 import { collectDependencyReport, type CollectedDependencyReport, type DependencyCollectionOptions, type DependencyProbe, type DependencyProbeContext } from "./collector";
+import { createCfdDependencyProbe, isCfdDependency, type CfdDependencyProbeOptions } from "./cfd-probe";
 
 export interface HostProbeOptions {
+	readonly cfd?: CfdDependencyProbeOptions;
 	readonly resolve?: (name: string, options: CommandPathAsyncOptions) => Promise<CommandPathEvidence>;
 	readonly run?: (options: RunCommandTreeArgvOptions) => Promise<RunCommandTreeResult>;
 	/** Shared selected managed interpreter; null uses the bridge's system fallback. */
@@ -70,6 +72,7 @@ async function executableIdentity(path: string): Promise<string | undefined> {
 export function createHostDependencyProbe(options: HostProbeOptions = {}): DependencyProbe {
 	const resolve = options.resolve ?? resolveCommandPathEvidenceAsync;
 	const run = options.run ?? runCommandTreeArgv;
+	const cfd = createCfdDependencyProbe({ resolve, run, ...options.cfd });
 	const execute = (path: string, args: string[], context: DependencyProbeContext, cwd?: string, timeout = 5000): Promise<RunCommandTreeResult> => run({
 		args: [path, ...args], signal: context.signal, stdin: "ignore", timeout,
 		killGraceMs: 150, maxOutputBytes: 32 * 1024, cwd,
@@ -78,6 +81,7 @@ export function createHostDependencyProbe(options: HostProbeOptions = {}): Depen
 		if (!isDependencyId(id)) throw new TypeError("Unknown dependency");
 		if (context.mode !== "detect" && context.mode !== "verify") throw new TypeError("Unknown dependency probe mode");
 		if (context.signal.aborted) return observation(id, "not-checked", "Dependency check cancelled");
+		if (isCfdDependency(id)) return cfd(id, context);
 		let path: string | undefined;
 		let selectionCurrent: (() => Promise<boolean>) | undefined;
 		const checks: DependencyCheck[] = [];

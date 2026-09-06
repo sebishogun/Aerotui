@@ -61,11 +61,14 @@ bounded asynchronous display checks, and generated launchers preserve literal
 arguments without copying unrelated environment values (#361/#366). Native GUI
 acceptance and the remaining compact layout defects still need completion.
 
-The shared dependency report now has its first real host adapters: PATH tools,
-container-client/runtime evidence and NeuralFoil detection/explicit verification.
-CFD/OpenVSP and remaining specialist integration, public-surface adoption and
+The shared dependency report now has host and CFD adapters: PATH tools,
+container-client/runtime evidence, NeuralFoil and activated OpenFOAM detection
+and explicit verification, plus Gmsh mesh checks and SU2/ParaView version evidence.
+OpenFOAM's owned readiness case requires finite numerical output (#367), and
+SU2 support caching follows the current platform and manifest evidence (#368).
+OpenVSP and remaining specialist integration, public-surface adoption and
 concrete install/activation plans are still open under #356. Presence, responding
-runtimes and functional success remain separate report states.
+runtimes, functional success and scientific qualification remain separate states.
 
 ### What was checked on 2026-09-06
 
