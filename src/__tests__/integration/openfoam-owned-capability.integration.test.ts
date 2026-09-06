@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
@@ -41,7 +41,8 @@ describe("owned OpenFOAM capability case", () => {
 				const request = createCfdRequest({
 					geometry, chord, alpha: 5, reynolds: 6e6, mach: 0.15,
 					preset: "low-speed-steady", mesh, backend: "openfoam",
-					iterations: 200, fieldExport: { surface: false, volume: false, fields: [] },
+					iterations: 203, output: { sampleEvery: 25, maximumSamples: 500 },
+					fieldExport: { surface: true, volume: true, fields: ["p", "U", "nuTilda"] },
 					retention: { retainCase: true }, signal,
 				});
 				const prepared = await backend.prepare(request, capability);
@@ -52,6 +53,24 @@ describe("owned OpenFOAM capability case", () => {
 				if (mesh !== "coarse") continue;
 				const result = await backend.execute(prepared);
 				expect(result.status).toBe("completed");
+				// Field cadence must not omit convergence or final wall evidence,
+				// including when the iteration budget is not a write multiple.
+				// Foundation also emits its initial condition at time zero.
+				expect(result.coefficientHistory.sample).toEqual(Float64Array.from({ length: 204 }, (_, index) => index));
+				const wallArtifact = result.artifacts.find((artifact) => artifact.format === "openfoam-y-plus")!;
+				expect((await readFile(wallArtifact.path, "utf8")).trim().split("\n").at(-1)).toMatch(/^203\s+airfoil-wall\s/);
+				const timeDirectories = (await readdir(prepared.caseDir, { withFileTypes: true }))
+					.filter((entry) => entry.isDirectory() && /^\d+$/.test(entry.name)).map((entry) => entry.name);
+				// Initial conditions, two periodic snapshots and the final snapshot.
+				expect(timeDirectories.sort()).toEqual(["0", "175", "200", "203"]);
+				for (const field of ["p", "U", "nuTilda", "yPlus"]) {
+					expect((await readFile(join(prepared.caseDir, "203", field))).byteLength).toBeGreaterThan(0);
+				}
+				for (const kind of ["surface", "volume"] as const) {
+					const artifact = result.artifacts.find((entry) => entry.kind === kind)!;
+					expect(artifact.bytes).toBeGreaterThan(0);
+					expect(artifact.path).toMatch(/_203\.vtk$/);
+				}
 				expect(result.mesh?.physicalChord).toBe(chord);
 				expect(result.mesh?.span).toBe(measured.span);
 				expect(result.provenance.reference.area).toBeCloseTo(measured.span * chord, 12);

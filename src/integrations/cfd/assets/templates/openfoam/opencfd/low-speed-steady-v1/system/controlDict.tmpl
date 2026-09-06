@@ -27,7 +27,7 @@ functions
         type          forceCoeffs;
         libs          (forces);
         writeControl  timeStep;
-        writeInterval {{OUTPUT_FREQUENCY}};
+        writeInterval 1;
         log           true;
         patches       (airfoil-wall);
         p             p;
@@ -47,6 +47,17 @@ functions
         type          yPlus;
         libs          (fieldFunctionObjects);
         writeControl  timeStep;
-        writeInterval {{OUTPUT_FREQUENCY}};
+        writeInterval 1;
+        // Write scalar wall evidence here; full fields use finalFields.
+        writeFields   false;
+    }
+    finalFields
+    {
+        type          writeObjects;
+        libs          ("libutilityFunctionObjects.so");
+        objects       (p U nuTilda nut phi yPlus);
+        writeOption   anyWrite;
+        writeControl  timeStep;
+        writeInterval {{ITERATIONS}};
     }
 }

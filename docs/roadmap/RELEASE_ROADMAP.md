@@ -40,6 +40,14 @@ the quality limits. This unblocks solver investigation; no support tuple has
 been scientifically qualified. See the [execution record](RELEASE_EXECUTION.md)
 for verification and remaining work.
 
+Subsequent work verified complete solver histories and measured wall output,
+fixed compact Help/navigation layouts with real-terminal screenshots, and passed
+the complete suite at `4ee7a991` (2,980 pass, 10 skip, no failures). Owned
+OpenFOAM now checks complete iteration evidence and exports verified final
+snapshots, with real Foundation 13 coverage. These are implementation milestones;
+near-wall acceptance, numerical qualification, unified installation, remaining
+student workflows and the native release matrix are still open.
+
 ### What was checked on 2026-09-06
 
 - `git worktree list --porcelain` reports only the primary checkout on `main`.

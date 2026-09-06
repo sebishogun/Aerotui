@@ -14,12 +14,8 @@ solvers
 SIMPLE
 {
     nNonOrthogonalCorrectors 1;
-    residualControl
-    {
-        p {{RESIDUAL_P}};
-        U {{RESIDUAL_U}};
-        nuTilda {{RESIDUAL_NU_TILDA}};
-    }
+    // Use the explicit endTime budget; AeroTUI validates all residuals and
+    // the exact force window from every iteration after the solver exits.
 }
 relaxationFactors
 {

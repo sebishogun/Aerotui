@@ -416,3 +416,67 @@ Log: `/tmp/aerotui-su2-every-iteration-live.log` (20.95 seconds).
 These changes do not accept SU2's mesh-statistic NaN (#340) or wall-resolution
 and numerical qualification (#351). Its full adapter integration still requires
 #340; the separately exercised output/history contract is now verified.
+
+## 2026-09-06 — Settled full-suite baseline after Help and SU2 fixes
+
+On unchanged commit `4ee7a991`, the complete isolated Bun 1.3.14 suite passed:
+**2,980 pass, 10 skip, 0 fail**, 2,990 tests across 253 files in 413.10 seconds.
+Log: `/tmp/aerotui-release-suite-4ee7a991.log`. The skipped opt-in integrations
+are not certified by this suite; separately documented real solver runs remain
+their evidence. This is the baseline before the #353/#354 OpenFOAM changes.
+
+## 2026-09-06 — Complete OpenFOAM convergence and final field evidence (#353, #354)
+
+The two owned backends now share convergence-policy resolution. OpenFOAM uses
+the resolved request/model minimum in final acceptance and provenance; unknown
+residual fields are rejected before meshing. Native residual-only stopping is
+disabled in both Foundation and OpenCFD templates so it cannot bypass the force
+window or requested budget. Every solved iteration must appear exactly once in
+order. Sparse, missing, duplicate, reordered and prematurely terminated histories
+remain diagnostic-only. Plot bounds do not reduce acceptance evidence.
+
+Real Foundation output exposed an initial time-zero row absent from the mocks.
+It remains in plots but is excluded from solved-iteration counts. Tests cover
+99 solved samples plus the initial condition, ensuring that does not satisfy a
+100-sample minimum. The final log time must match the forces; larger pressure/SA
+initial residuals cannot be overwritten by later corrector solves. The legacy
+tutorial parser remains separate.
+
+Every-iteration scalar wall output is separated from full-field writes. Foundation
+uses its documented empty `objects` list; OpenCFD uses `writeFields false`.
+The final `writeObjects` snapshot includes p, U, nuTilda, nut, phi and yPlus,
+and `foamToVTK` selects the requested final iteration explicitly. Foundation
+uses time names in exported filenames. This fixes both unscheduled y-plus field
+directories and stale exports when the budget is not a field-cadence multiple.
+Source references: [Foundation 13 yPlus](https://cpp.openfoam.org/v13/classFoam_1_1functionObjects_1_1yPlus.html),
+[OpenCFD 2312 yPlus](https://api.openfoam.com/2312/classFoam_1_1functionObjects_1_1yPlus.html),
+[OpenCFD writeObjects](https://api.openfoam.com/2312/writeObjects_8H_source.html).
+
+**380 CFD/documentation tests pass**, along with typecheck, lint and support
+manifest consistency. New regressions failed before the fixes. Independent #353
+review passed 109 affected tests. #354 review found OpenFOAM's single-value time
+selector can select a nearby snapshot when the requested time is absent. The
+fix preflights all six final fields as nonempty bounded regular files and uses
+the equal-bound `N:N` range. Missing/empty field regressions require failure
+before converter launch. An actual Foundation `foamListTimes` experiment selected
+200 for `-time 203`, and nothing for `-time 203:203`, with only earlier snapshots
+available: `/tmp/aerotui-openfoam-time-selection.json`. Final independent review
+passed 63 affected tests with no remaining important findings.
+
+All five Foundation tests passed after the convergence change (74.73 seconds).
+The strengthened final-field run then passed both physical chord cases with
+cadence 25 and budget 203; the final exact-range rerun passed in **45.73 seconds**:
+time-zero plus all 203 solved force
+rows, final scalar wall measurement, real surface/volume VTK at 203, final p/U/
+nuTilda/yPlus fields, and only initial conditions, two periodic snapshots and one
+final snapshot retained. The intermediate first attempt expected no time-zero
+row and failed; it is not passing evidence. Logs:
+`/tmp/aerotui-openfoam-convergence-live-final.log`,
+`/tmp/aerotui-openfoam-exact-fields-live.log`,
+`/tmp/aerotui-openfoam-exact-fields-regressions.log`.
+The other four live capability/canonical tests passed after the field-template
+change in 33.74 seconds: `/tmp/aerotui-openfoam-final-fields-capability.log`.
+
+OpenCFD template/source checks are not a live OpenCFD pass. The support manifest
+remains unqualified, #351 near-wall acceptance and numerical studies remain open,
+and #340 still blocks the complete SU2 adapter. No TUI layout changed here.

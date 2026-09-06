@@ -1,3 +1,6 @@
+import { CfdError } from "./errors";
+import type { CfdBackendId } from "./types";
+
 export type CfdConvergenceState =
 	| "converged"
 	| "unconverged"
@@ -17,6 +20,44 @@ export interface SteadyConvergencePolicy {
 	readonly windowSamples: number;
 	readonly residualLimits: Readonly<Record<string, number>>;
 	readonly maximumWindowSpan: Readonly<{ CL: number; CD: number; CM: number }>;
+}
+
+/** A request may tighten the model minimum, but cannot omit or weaken it. */
+export function resolveSteadyConvergencePolicy(
+	requested: SteadyConvergencePolicy,
+	minimum: SteadyConvergencePolicy,
+	backend: CfdBackendId,
+): SteadyConvergencePolicy {
+	const unsupported = (message: string): never => {
+		throw new CfdError("unsupported-request", message, { backend, retryable: false });
+	};
+	const positive = (value: number, name: string): void => {
+		if (!Number.isFinite(value) || value <= 0) unsupported(`${name} must be finite and > 0`);
+	};
+	for (const name of ["minimumSamples", "windowSamples"] as const) {
+		if (!Number.isSafeInteger(requested[name]) || requested[name] <= 0) {
+			unsupported(`convergence.${name} must be a positive safe integer`);
+		}
+	}
+	for (const [field, value] of Object.entries(requested.residualLimits)) {
+		if (!Object.hasOwn(minimum.residualLimits, field)) unsupported(`unsupported ${backend} residual field: ${field}`);
+		positive(value, `convergence.residualLimits.${field}`);
+	}
+	const residualLimits: Record<string, number> = {};
+	for (const [field, limit] of Object.entries(minimum.residualLimits)) {
+		residualLimits[field] = Math.min(limit, requested.residualLimits[field] ?? limit);
+	}
+	const maximumWindowSpan = { CL: 0, CD: 0, CM: 0 };
+	for (const coefficient of ["CL", "CD", "CM"] as const) {
+		positive(requested.maximumWindowSpan[coefficient], `convergence.maximumWindowSpan.${coefficient}`);
+		maximumWindowSpan[coefficient] = Math.min(minimum.maximumWindowSpan[coefficient], requested.maximumWindowSpan[coefficient]);
+	}
+	return Object.freeze({
+		minimumSamples: Math.max(minimum.minimumSamples, requested.minimumSamples),
+		windowSamples: Math.max(minimum.windowSamples, requested.windowSamples),
+		residualLimits: Object.freeze(residualLimits),
+		maximumWindowSpan: Object.freeze(maximumWindowSpan),
+	});
 }
 
 interface ForceSample {

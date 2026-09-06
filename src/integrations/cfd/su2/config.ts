@@ -1,5 +1,5 @@
 import { CfdError } from "../errors";
-import type { SteadyConvergencePolicy } from "../convergence";
+import { resolveSteadyConvergencePolicy, type SteadyConvergencePolicy } from "../convergence";
 import { cfdWindReferenceConvention, normalizeCfdAlpha } from "../reference";
 import type { CfdReferenceConvention, CfdRequest } from "../types";
 import {
@@ -151,35 +151,11 @@ function validateRequest(request: CfdRequest, preset: Su2LowSpeedSteadyPreset): 
 }
 
 function convergenceDefinition(request: CfdRequest, preset: Su2LowSpeedSteadyPreset): Su2ConvergenceDefinition {
-	const requested = request.convergence;
-	const minimum = preset.convergence;
-	for (const name of ["minimumSamples", "windowSamples"] as const) {
-		if (!Number.isSafeInteger(requested[name]) || requested[name] <= 0) {
-			unsupported(`convergence.${name} must be a positive safe integer`);
-		}
-	}
-	for (const [field, value] of Object.entries(requested.residualLimits)) {
-		if (!Object.hasOwn(minimum.residualLimits, field)) unsupported(`unsupported SU2 residual field: ${field}`);
-		requirePositive(value, `convergence.residualLimits.${field}`);
-	}
-	const residualLimits: Record<string, number> = {};
-	for (const [field, limit] of Object.entries(minimum.residualLimits)) {
-		residualLimits[field] = Math.min(limit, requested.residualLimits[field] ?? limit);
-	}
-	const maximumWindowSpan = { CL: 0, CD: 0, CM: 0 };
-	for (const coefficient of ["CL", "CD", "CM"] as const) {
-		requirePositive(requested.maximumWindowSpan[coefficient], `convergence.maximumWindowSpan.${coefficient}`);
-		maximumWindowSpan[coefficient] = Math.min(minimum.maximumWindowSpan[coefficient], requested.maximumWindowSpan[coefficient]);
-	}
+	const acceptance = resolveSteadyConvergencePolicy(request.convergence, preset.convergence, "su2");
 	return Object.freeze({
-		acceptance: Object.freeze({
-			minimumSamples: Math.max(minimum.minimumSamples, requested.minimumSamples),
-			windowSamples: Math.max(minimum.windowSamples, requested.windowSamples),
-			residualLimits: Object.freeze(residualLimits),
-			maximumWindowSpan: Object.freeze(maximumWindowSpan),
-		}),
+		acceptance,
 		monitoredFields: RESIDUAL_FIELDS,
-		residualMinimumLog10: Math.log10(Math.min(...Object.values(residualLimits))),
+		residualMinimumLog10: Math.log10(Math.min(...Object.values(acceptance.residualLimits))),
 		// SU2's relative consecutive-change Cauchy criterion is not our absolute
 		// rolling-span policy. Use the explicit budget (last iteration is ITER-1)
 		// and assess all residuals and the exact force window from final output.

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile, readdir, stat } from "node:fs/promises";
+import { lstat, readFile, readdir, stat } from "node:fs/promises";
 import { arch, platform } from "node:os";
 import { join } from "node:path";
 import { AEROTUI_VERSION } from "../../../version";
@@ -422,6 +422,23 @@ async function readOwnedForces(caseDir: string): Promise<{
 	});
 }
 
+async function requireFinalFieldSnapshot(caseDir: string, iteration: number): Promise<void> {
+	try {
+		const directory = join(caseDir, String(iteration));
+		if (!(await lstat(directory)).isDirectory()) throw new Error("final time is not a directory");
+		for (const field of ["p", "U", "nuTilda", "nut", "phi", "yPlus"]) {
+			const entry = await lstat(join(directory, field));
+			if (!entry.isFile() || entry.size <= 0 || entry.size > MAXIMUM_FIELD_BYTES) {
+				throw new Error(`final field ${field} is not a nonempty bounded regular file`);
+			}
+		}
+	} catch (cause) {
+		throw new CfdError("field-conversion-failure", `OpenFOAM final snapshot ${iteration} is missing or incomplete`, {
+			backend: "openfoam", retryable: false, cause,
+		});
+	}
+}
+
 async function readVtkArtifact(
 	directory: string,
 	kind: "surface" | "volume",
@@ -526,16 +543,28 @@ function ownedLogParser(
 	emitEvent?: CfdEventSink,
 ): {
 	readonly residuals: ReturnType<typeof createOpenFoamResidualTracker>;
+	readonly iteration: number | undefined;
 	readonly push: (text: string) => void;
 	readonly finish: () => void;
 } {
 	const residuals = createOpenFoamResidualTracker();
 	let tail = "";
+	let iteration: number | undefined;
 	const parseLine = (line: string): void => {
+		const time = line.match(/^\s*Time\s*=\s*(.*)$/);
+		const previous = time ? {} : { ...residuals.residuals };
 		updateOpenFoamResiduals(residuals, line);
-		const iteration = Number(line.match(/^\s*Time\s*=\s*(\d+)/)?.[1]);
-		if (Number.isSafeInteger(iteration) && iteration >= 0) {
-			emitEvent?.({
+		// Corrector solves must not replace a larger initial residual from the
+		// same outer iteration. The shared tracker already takes worst Ux/y/z.
+		for (const field of ["p", "nuTilda"] as const) {
+			if (previous[field] !== undefined && residuals.residuals[field] !== undefined) {
+				residuals.residuals[field] = Math.max(previous[field], residuals.residuals[field]);
+			}
+		}
+		if (time) {
+			const value = Number(time[1]);
+			iteration = Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+			if (iteration !== undefined) emitEvent?.({
 				phase: "iterating",
 				backend: "openfoam",
 				message: `OpenFOAM iteration ${iteration}/${request.iterations}`,
@@ -545,6 +574,7 @@ function ownedLogParser(
 	};
 	return {
 		residuals,
+		get iteration(): number | undefined { return iteration; },
 		push(text: string): void {
 			tail += text;
 			let end = tail.indexOf("\n");
@@ -825,12 +855,16 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 						processResult.success
 						&& (request.fieldExport.surface || request.fieldExport.volume)
 					) {
+						await requireFinalFieldSnapshot(caseDir, definition.iterations);
 						const fieldArgs = [
 							capability.executablePaths.foamToVTK,
 							"-ascii",
 						];
 						if (definition.family === "opencfd") fieldArgs.push("-legacy");
-						fieldArgs.push("-latestTime");
+						else fieldArgs.push("-useTimeName");
+						// A single value selects the nearest available time in OpenFOAM.
+						// Equal range bounds plus preflight reject missing final fields.
+						fieldArgs.push("-time", `${definition.iterations}:${definition.iterations}`);
 						if (request.fieldExport.fields.length > 0) {
 							fieldArgs.push("-fields", `(${request.fieldExport.fields.join(" ")})`);
 						}
@@ -868,14 +902,35 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 						if (!processResult.success) throw ownedProcessFailure(processResult);
 						throw error;
 					}
-					const convergence = evaluateSteadyConvergence(
+					// Foundation writes an initial condition row at time zero. Keep
+					// it for plotting, but never count it as a solved iteration.
+					const solvedHistory = forceOutput.parsed.history[0]?.iter === 0
+						? forceOutput.parsed.history.slice(1) : forceOutput.parsed.history;
+					let convergence = evaluateSteadyConvergence(
 						{
 							completed: processResult.success,
 							residuals: progress.residuals.residuals,
-							forceHistory: forceOutput.parsed.history,
+							forceHistory: solvedHistory,
 						},
-						OPENFOAM_LOW_SPEED_STEADY_PRESET.convergence,
+						definition.convergence,
 					);
+					if (processResult.success && (solvedHistory.length !== definition.iterations
+						|| solvedHistory.some((point, index) => point.iter !== index + 1))) {
+						convergence = Object.freeze({
+							...convergence,
+							state: "unconverged" as const,
+							reasons: Object.freeze([...convergence.reasons,
+								`iteration history must contain every step from 1 through ${definition.iterations} exactly once in order`]),
+						});
+					}
+					if (progress.iteration !== forceOutput.parsed.iterations) {
+						convergence = Object.freeze({
+							...convergence,
+							state: "unconverged" as const,
+							reasons: Object.freeze([...convergence.reasons,
+								`residual iteration does not match final force iteration ${forceOutput.parsed.iterations}`]),
+						});
+					}
 					const supported =
 						processResult.success
 						&& convergence.state === "converged"
@@ -949,7 +1004,7 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 								solverFamily: definition.familyPreset.solverFamily,
 								spatialOrder: OPENFOAM_LOW_SPEED_STEADY_PRESET.spatialOrder,
 								referenceConvention: definition.referenceConvention,
-								convergence: OPENFOAM_LOW_SPEED_STEADY_PRESET.convergence,
+								convergence: definition.convergence,
 							},
 							configDigest: ownedConfigDigest,
 							geometryDigest: request.geometry.digest,

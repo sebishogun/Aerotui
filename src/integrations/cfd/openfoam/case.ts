@@ -20,6 +20,7 @@ import opencfdControlDict from "../assets/templates/openfoam/opencfd/low-speed-s
 import opencfdFvSchemes from "../assets/templates/openfoam/opencfd/low-speed-steady-v1/system/fvSchemes.tmpl" with { type: "text" };
 import opencfdFvSolution from "../assets/templates/openfoam/opencfd/low-speed-steady-v1/system/fvSolution.tmpl" with { type: "text" };
 import { CfdError } from "../errors";
+import { resolveSteadyConvergencePolicy, type SteadyConvergencePolicy } from "../convergence";
 import { cfdWindReferenceConvention } from "../reference";
 import type { CfdReferenceConvention, CfdRequest } from "../types";
 import {
@@ -54,6 +55,7 @@ export interface OpenFOAMLowSpeedCaseDefinition {
 		area: number;
 		momentCenter: readonly [number, number, number];
 	}>;
+	readonly convergence: SteadyConvergencePolicy;
 	readonly iterations: number;
 	readonly outputFrequency: number;
 }
@@ -204,6 +206,7 @@ export function createOpenFOAMLowSpeedCaseDefinition(
 			area: request.reference.area,
 			momentCenter: request.reference.momentCenter,
 		}),
+		convergence: resolveSteadyConvergencePolicy(request.convergence, preset.convergence, "openfoam"),
 		iterations: request.iterations!,
 		outputFrequency: request.output.sampleEvery,
 	});
@@ -212,7 +215,6 @@ export function createOpenFOAMLowSpeedCaseDefinition(
 export function renderOpenFOAMLowSpeedCase(
 	definition: OpenFOAMLowSpeedCaseDefinition,
 ): RenderedOpenFOAMLowSpeedCase {
-	const preset = OPENFOAM_LOW_SPEED_STEADY_PRESET;
 	const values: Readonly<Record<string, string>> = Object.freeze({
 		VELOCITY: formatVector(definition.flow.velocity),
 		DENSITY: formatNumber(definition.flow.density),
@@ -220,9 +222,6 @@ export function renderOpenFOAMLowSpeedCase(
 		FREESTREAM_NU_TILDA: formatNumber(definition.flow.freestreamNuTilda),
 		ITERATIONS: String(definition.iterations),
 		OUTPUT_FREQUENCY: String(definition.outputFrequency),
-		RESIDUAL_P: formatNumber(preset.convergence.residualLimits.p),
-		RESIDUAL_U: formatNumber(preset.convergence.residualLimits.U),
-		RESIDUAL_NU_TILDA: formatNumber(preset.convergence.residualLimits.nuTilda),
 		DRAG_DIRECTION: formatVector(definition.referenceConvention.dragDirection),
 		LIFT_DIRECTION: formatVector(definition.referenceConvention.liftDirection),
 		PITCH_AXIS: formatVector(definition.referenceConvention.pitchAxis),

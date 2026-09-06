@@ -231,6 +231,28 @@ The OpenFOAM adapter starts by extracting process, parsing, and case-lifecycle
 operations from the existing service without changing public behavior. It then
 replaces tutorial mutation with owned templates per qualified preset.
 
+Owned steady OpenFOAM cases apply the same resolved convergence-policy helper
+as SU2: requested criteria can tighten the model minimum, but cannot remove
+required residuals or weaken the sample counts and tolerances. Final acceptance
+and model provenance record that resolved policy. Native residual-only stopping
+is disabled; the solver uses the requested iteration budget, then AeroTUI checks
+the exact residual and rolling force-window criteria. Complete ordered force
+evidence from 1 through the final iteration is required. Foundation's optional
+initial-condition row at time zero remains available for plotting but is excluded
+from acceptance. Final residual time must match final force time; pressure and
+SA corrector solves retain the worst initial residual in that outer iteration.
+
+Force and scalar y-plus measurements are written every iteration independently
+of field cadence. Foundation uses `objects ();` and OpenCFD uses
+`writeFields false;` to suppress full y-plus field writes at that measurement
+frequency. A separate `writeObjects` function writes the final solver fields
+at the requested budget, including when it falls between periodic field writes.
+Field conversion checks the complete final snapshot and uses the equal-bound
+range `N:N`; OpenFOAM's single-value selector can choose a nearby time instead.
+The two periodic field snapshots
+retained by `purgeWrite` plus the final snapshot keep field storage bounded;
+returned plot histories keep a dense tail without reducing validation evidence.
+
 The adapter must distinguish:
 
 - process reached configured end condition;

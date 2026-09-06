@@ -118,6 +118,12 @@ function fakeOpenFOAMSolver(calls: RunCommandTreeArgvOptions[]): CfdArgvRunner {
 			writeFileSync(join(surfaceDirectory, "airfoil-wall_2500.vtk"), "surface vtk\n");
 			return commandResult();
 		}
+		const iterations = readFileSync(join(command.cwd, "system/controlDict"), "utf8").match(/endTime\s+(\d+);/)![1];
+		const finalDirectory = join(command.cwd, iterations);
+		mkdirSync(finalDirectory, { recursive: true });
+		for (const field of ["p", "U", "nuTilda", "nut", "phi", "yPlus"]) {
+			writeFileSync(join(finalDirectory, field), `final ${field}\n`);
+		}
 		const forceDirectory = join(
 			command.cwd,
 			"postProcessing",
@@ -125,10 +131,10 @@ function fakeOpenFOAMSolver(calls: RunCommandTreeArgvOptions[]): CfdArgvRunner {
 			"0",
 		);
 		mkdirSync(forceDirectory, { recursive: true });
-		const rows = new Array<string>(101);
+		const rows = new Array<string>(2501);
 		rows[0] = "# Time Cd Cs Cl CmRoll CmPitch CmYaw Cd(f) Cd(r)";
-		for (let index = 1; index <= 100; index++) {
-			rows[index] = `${index * 25} ${0.0082 + index * 1e-8} 0 ${0.45 + index * 1e-7} 0 ${-0.02 + index * 1e-7} 0 0 0`;
+		for (let index = 1; index <= 2500; index++) {
+			rows[index] = `${index} ${0.0082 + index / 25 * 1e-8} 0 ${0.45 + index / 25 * 1e-7} 0 ${-0.02 + index / 25 * 1e-7} 0 0 0`;
 		}
 		writeFileSync(join(forceDirectory, "coefficient.dat"), `${rows.join("\n")}\n`);
 		const yPlusDirectory = join(command.cwd, "postProcessing", "yPlus", "0");
@@ -210,6 +216,168 @@ function capability(
 }
 
 describe("owned OpenFOAM low-speed case", () => {
+	test.each(["missing", "empty"])("rejects a %s final field without converting an earlier snapshot", async (kind) => {
+		const calls: RunCommandTreeArgvOptions[] = [];
+		const solver = fakeOpenFOAMSolver(calls);
+		const backend = createOpenFOAMBackend({
+			gmshRun: fakeOpenFOAMTools([]),
+			solverRun: async (command) => {
+				const output = await solver(command);
+				if (command.args.some((argument) => argument.endsWith("foamToVTK"))) return output;
+				const oldDirectory = join(command.cwd!, "2475");
+				mkdirSync(oldDirectory, { recursive: true });
+				writeFileSync(join(oldDirectory, "p"), "old p\n");
+				const finalField = join(command.cwd!, "2500", "p");
+				if (kind === "missing") rmSync(finalField);
+				else writeFileSync(finalField, "");
+				return output;
+			},
+		});
+		const prepared = await backend.prepare(request(), capability());
+		await expect(backend.execute(prepared)).rejects.toMatchObject({ code: "field-conversion-failure" });
+		expect(calls).toHaveLength(1);
+	});
+	test.each(["p", "nuTilda"])("retains the worst %s initial residual across correctors in the final iteration", async (field) => {
+		const solver = fakeOpenFOAMSolver([]);
+		const backend = createOpenFOAMBackend({
+			gmshRun: fakeOpenFOAMTools([]),
+			solverRun: (command) => solver({ ...command, onOutput: (chunk) => {
+				command.onOutput?.(chunk);
+				if (chunk.includes("Time = 2500")) command.onOutput?.(`Solving for ${field}, Initial residual = 0.001, Final residual = 1e-9\n`);
+				if (chunk.includes("nuTilda")) command.onOutput?.(`Solving for ${field}, Initial residual = 1e-7, Final residual = 1e-9\n`);
+			} }),
+		});
+		const result = await backend.execute(await backend.prepare(request(), capability()));
+		expect(result.convergence.residuals[field]).toBe(0.001);
+		expect(result.convergence.state).toBe("unconverged");
+	});
+
+	test.each(["2499", "2500.5", "invalid"])("does not qualify residuals at time %s against final forces at 2500", async (time) => {
+		const solver = fakeOpenFOAMSolver([]);
+		const backend = createOpenFOAMBackend({
+			gmshRun: fakeOpenFOAMTools([]),
+			solverRun: (command) => solver({ ...command, onOutput: (chunk) => command.onOutput?.(chunk.replace("Time = 2500", `Time = ${time}`)) }),
+		});
+		const result = await backend.execute(await backend.prepare(request(), capability()));
+		expect(result.convergence.state).toBe("unconverged");
+		expect(result.support).toBe("diagnostic-only");
+		expect(result.convergence.reasons.join(" ")).toContain("residual iteration does not match final force iteration 2500");
+	});
+
+	test.each([99, 2500])("accepts initial-time output while counting only the %i solved iterations", async (iterations) => {
+		const solver = fakeOpenFOAMSolver([]);
+		const backend = createOpenFOAMBackend({
+			gmshRun: fakeOpenFOAMTools([]),
+			solverRun: async (command) => {
+				const output = await solver({ ...command, onOutput: (chunk) => command.onOutput?.(chunk.replace("Time = 2500", `Time = ${iterations}`)) });
+				if (command.args.some((argument) => argument.endsWith("foamToVTK"))) return output;
+				const path = join(command.cwd!, "postProcessing/forceCoefficients/0/coefficient.dat");
+				const [header, ...rows] = readFileSync(path, "utf8").trim().split("\n");
+				writeFileSync(path, [header, "0 0 0 0 0 0 0 0 0", ...rows.slice(0, iterations), ""].join("\n"));
+				writeFileSync(join(command.cwd!, "postProcessing/yPlus/0/yPlus.dat"), `${iterations} airfoil-wall 0.2 1.5 0.8\n`);
+				return output;
+			},
+		});
+		const result = await backend.execute(await backend.prepare({ ...request(), iterations }, capability()));
+		expect(result.convergence.forceWindowSamples).toBe(Math.min(100, iterations));
+		expect(result.convergence.state).toBe(iterations < 100 ? "indeterminate" : "converged");
+		expect(result.coefficientHistory.sample[0]).toBe(0);
+	});
+	test.each(["foundation", "opencfd"] as const)("keeps complete evidence and the explicit iteration budget for %s", (family) => {
+		const definition = createOpenFOAMLowSpeedCaseDefinition(request(), family);
+		const files = new Map(renderOpenFOAMLowSpeedCase(definition).files.map((file) => [file.path, file.text]));
+		const control = files.get("system/controlDict")!;
+		expect(control).toMatch(/endTime\s+2500;/);
+		expect(control).toMatch(/writeInterval\s+25;/);
+		for (const name of ["forceCoefficients", "yPlus"]) {
+			expect(control.split(`${name}\n`)[1].split("}")[0]).toMatch(/writeInterval\s+1;/);
+		}
+		const wallOutput = control.split("    yPlus\n")[1].split("}")[0];
+		expect(wallOutput).toMatch(family === "foundation" ? /objects\s+\(\);/ : /writeFields\s+false;/);
+		const finalOutput = control.split("    finalFields\n")[1]?.split("}")[0] ?? "";
+		expect(finalOutput).toMatch(/type\s+writeObjects;/);
+		expect(finalOutput).toMatch(/writeInterval\s+2500;/);
+		expect(finalOutput).toMatch(/objects\s+\(p U nuTilda nut phi yPlus\);/);
+		expect(files.get("system/fvSolution")).not.toContain("residualControl");
+	});
+
+	test("honours tighter request criteria in acceptance and provenance", async () => {
+		const original = request();
+		const tighter = { ...original, convergence: {
+			minimumSamples: 200, windowSamples: 150,
+			residualLimits: { p: 1e-8 },
+			maximumWindowSpan: { CL: 1e-4, CD: 1e-5, CM: 1e-4 },
+		} };
+		const backend = createOpenFOAMBackend({ gmshRun: fakeOpenFOAMTools([]), solverRun: fakeOpenFOAMSolver([]) });
+		const result = await backend.execute(await backend.prepare(tighter, capability()));
+		expect(result.convergence.state).toBe("unconverged");
+		expect(result.support).toBe("diagnostic-only");
+		expect(result.convergence.reasons).toContain("p residual exceeded 1e-8");
+		expect(result.provenance.model?.convergence).toEqual({
+			...tighter.convergence, residualLimits: { p: 1e-8, U: 1e-5, nuTilda: 1e-5 },
+		});
+	});
+
+	test("rejects unsupported residual names before meshing", async () => {
+		const calls: RunCommandTreeArgvOptions[] = [];
+		const backend = createOpenFOAMBackend({ gmshRun: fakeOpenFOAMTools(calls) });
+		const original = request();
+		await expect(backend.prepare({ ...original, convergence: {
+			...original.convergence, residualLimits: { ...original.convergence.residualLimits, temperature: 1e-5 },
+		} }, capability())).rejects.toMatchObject({ code: "unsupported-request" });
+		expect(calls).toHaveLength(0);
+	});
+
+	test.each(["sparse", "premature", "duplicate", "unordered", "gap"])("does not qualify %s iteration evidence", async (kind) => {
+		const solver = fakeOpenFOAMSolver([]);
+		const backend = createOpenFOAMBackend({
+			gmshRun: fakeOpenFOAMTools([]),
+			solverRun: async (command) => {
+				const output = await solver(command);
+				if (command.args.some((argument) => argument.endsWith("foamToVTK"))) return output;
+				const path = join(command.cwd!, "postProcessing/forceCoefficients/0/coefficient.dat");
+				const [header, ...rows] = readFileSync(path, "utf8").trim().split("\n");
+				let changed = rows;
+				if (kind === "sparse") changed = rows.filter((_, index) => (index + 1) % 25 === 0);
+				if (kind === "premature") changed = rows.slice(0, 100);
+				if (kind === "duplicate") changed.splice(500, 0, rows[500]);
+				if (kind === "unordered") [changed[500], changed[501]] = [changed[501], changed[500]];
+				if (kind === "gap") changed.splice(500, 1);
+				writeFileSync(path, [header, ...changed, ""].join("\n"));
+				if (kind === "premature") {
+					writeFileSync(join(command.cwd!, "postProcessing/yPlus/0/yPlus.dat"), "100 airfoil-wall 0.2 1.5 0.8\n");
+				}
+				return output;
+			},
+		});
+		const result = await backend.execute(await backend.prepare(request(), capability()));
+		expect(result.status).toBe("completed");
+		expect(result.convergence.state).toBe("unconverged");
+		expect(result.support).toBe("diagnostic-only");
+		expect(result.convergence.reasons.join(" ")).toContain("every step from 1 through 2500");
+	});
+
+	test("validates oscillations between field writes before bounding returned history", async () => {
+		const solver = fakeOpenFOAMSolver([]);
+		const backend = createOpenFOAMBackend({
+			gmshRun: fakeOpenFOAMTools([]),
+			solverRun: async (command) => {
+				const output = await solver(command);
+				if (command.args.some((argument) => argument.endsWith("foamToVTK"))) return output;
+				const path = join(command.cwd!, "postProcessing/forceCoefficients/0/coefficient.dat");
+				const rows = Array.from({ length: 2500 }, (_, index) => `${index + 1} 0.0082 0 ${(index + 1) % 25 === 0 ? 0.45 : 0.5} 0 -0.02 0 0 0`);
+				writeFileSync(path, ["# Time Cd Cs Cl CmRoll CmPitch CmYaw", ...rows, ""].join("\n"));
+				return output;
+			},
+		});
+		const original = request();
+		const result = await backend.execute(await backend.prepare({ ...original, output: { sampleEvery: 25, maximumSamples: 2 } }, capability()));
+		expect(result.coefficientHistory.sample).toEqual(new Float64Array([2499, 2500]));
+		expect(result.convergence.state).toBe("unconverged");
+		expect(result.convergence.forceWindowSamples).toBe(100);
+		expect(result.convergence.windowSpan.CL).toBeCloseTo(0.05);
+	});
+
 	test("reads final y-plus evidence without console logging and retains its artifact", async () => {
 		const calls: RunCommandTreeArgvOptions[] = [];
 		const solver = fakeOpenFOAMSolver([]);
@@ -557,7 +725,9 @@ describe("owned OpenFOAM low-speed case", () => {
 			"/opt/OpenFOAM 13/etc/bashrc",
 			"/opt/OpenFOAM/bin/foamToVTK",
 			"-ascii",
-			"-latestTime",
+			"-useTimeName",
+			"-time",
+			"2500:2500",
 			"-fields",
 			"(p U nuTilda)",
 		]);
@@ -574,7 +744,7 @@ describe("owned OpenFOAM low-speed case", () => {
 		expect(result.CD).toBeCloseTo(0.008201);
 		expect(result.CM).toBeCloseTo(-0.01999);
 		expect(result.convergence.residuals).toEqual({ p: 1e-7, U: 2e-7, nuTilda: 3e-7 });
-		expect(result.coefficientHistory.sample).toHaveLength(100);
+		expect(result.coefficientHistory.sample).toHaveLength(2500);
 		expect(result.provenance).toMatchObject({
 			aerotuiVersion: "test-version",
 			aerotuiCommit: "test-commit",
@@ -626,11 +796,12 @@ describe("owned OpenFOAM low-speed case", () => {
 		const result = await backend.execute(prepared);
 
 		expect(solverCalls).toHaveLength(2);
-		expect(solverCalls[1].args.slice(5, 9)).toEqual([
+		expect(solverCalls[1].args.slice(5, 10)).toEqual([
 			"/opt/OpenFOAM/bin/foamToVTK",
 			"-ascii",
 			"-legacy",
-			"-latestTime",
+			"-time",
+			"2500:2500",
 		]);
 		expect(result.artifacts.map(({ kind }) => kind)).toEqual([
 			"log",
