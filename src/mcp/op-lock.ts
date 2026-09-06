@@ -28,14 +28,15 @@ export interface OpLock {
 	 * rejects with a timeout error and the ticket is skipped when its turn
 	 * arrives (its fn never runs).
 	 */
-	withLock<T>(fn: () => Promise<T>): Promise<T>;
+	withLock<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T>;
 }
 
 export function createOpLock(opts: OpLockOptions = {}): OpLock {
 	const waitTotalMs = opts.waitTotalMs ?? OP_LOCK_DEFAULT_WAIT_MS;
 	let chain: Promise<unknown> = Promise.resolve();
 	return {
-		withLock<T>(fn: () => Promise<T>): Promise<T> {
+		withLock<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+			if (signal?.aborted) return Promise.reject(signal.reason);
 			let started = false;
 			let timedOut = false;
 			let timer: ReturnType<typeof setTimeout> | undefined;
@@ -47,8 +48,17 @@ export function createOpLock(opts: OpLockOptions = {}): OpLock {
 					else reject(result.error);
 				};
 			});
+			const abort = () => {
+				if (started || timedOut) return;
+				timedOut = true;
+				if (timer !== undefined) clearTimeout(timer);
+				signal?.removeEventListener("abort", abort);
+				settle({ ok: false, error: signal?.reason });
+			};
+			signal?.addEventListener("abort", abort, { once: true });
 
 			const run = chain.then(async () => {
+				signal?.removeEventListener("abort", abort);
 				if (timedOut) return undefined as T; // skipped — already rejected to its caller
 				started = true;
 				if (timer !== undefined) clearTimeout(timer);
@@ -68,6 +78,7 @@ export function createOpLock(opts: OpLockOptions = {}): OpLock {
 			if (Number.isFinite(waitTotalMs)) {
 				timer = setTimeout(() => {
 					if (!started) {
+						signal?.removeEventListener("abort", abort);
 						timedOut = true;
 						settle({ ok: false, error: new Error(`Timed out waiting ${waitTotalMs}ms for the shared-state lock`) });
 					}

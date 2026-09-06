@@ -1941,3 +1941,67 @@ These measurements describe dependency discovery, not application startup or
 scientific qualification. The remaining release gates are unchanged. No new
 inventory paths were added, no UI or desktop was touched, no visual/full source
 suite ran, and nothing has been pushed, merged or published.
+
+## 2026-09-06 — VSPAERO result integrity and affected-screen acceptance (#386, #389, part of #345)
+
+The generated bridge previously converted non-finite or missing aerodynamic
+values to zero, fabricated force components and marked every completed row as
+converged. It now requires complete finite core coefficients matched to the
+requested conditions, cross-checks history against polar data, and retains
+optional unavailable values as null. Wake/residual evidence is preserved with
+unverified convergence; no numerical threshold has been invented. L/D uses
+actual total drag when present and stays unavailable when undefined.
+
+Each invocation has a private run directory. Python failure rejects any result
+file. Review additionally reproduced the real OpenVSP 3.46 API returning a
+wrapper and complete fresh coefficients after its nested solver exited 7.
+Private POSIX supervisors now check the actual solver/postprocessor exit
+records before accepting output. The real-API controlled-failure reproduction
+now rejects with `vspaero exited unsuccessfully: 7`. A real three-point live
+integration passes with supervised execution (1 test, 9 assertions, 5.39 s).
+
+Only explicitly owned solves use a detached process tree. CLI terminal signals,
+MCP request cancellation, TUI shutdown and both session queues retain ownership
+until cleanup completes. Review caught and fixed a cancellation race during
+final directory removal. An actual compiled CLI SIGINT exercise outside the
+checkout stopped a TERM-resistant solver in 1.52 s, exited 130, kept the shared
+session and left no invocation artifacts. Cancelled queued operations do not
+start later or release the active operation's lock.
+
+The only desktop acceptance was the affected VSP Analyze/Results view, opened
+on the user's current workspace (6). The first 80x24 screenshot exposed a plot
+overlay extending outside its host and compressed controls. The plot now clears
+when the panel is too narrow; controls/results scroll without compressed rows,
+short numeric labels preserve every digit, and PageUp/PageDown reach all data.
+Free h/l panel navigation also changed the selected solve condition; #389 now
+gates edits/runs on engagement. Actual 160x40 → 80x24 → 160x40 driving verified
+all three result points, unavailable efficiency, unverified convergence, paging
+in both panels and unchanged sweep settings. Captured PNGs were inspected.
+One capture attempt sent raw Escape and l within the terminal's Alt-key interval;
+the driver now separates keys before checking navigation. That was a driver
+issue, not evidence of a remaining navigation regression.
+
+Validation was scoped to these changes:
+
+- 156 affected tests across 11 files passed before the final compact-layout
+  delta; the later three-file integrity/layout/queue selection passed 68 tests
+  with the Windows-specific assertion skipped on Linux.
+- Final VSP UI selection: 29 pass; help/layout: 26 pass; inventory: 22 pass.
+  Typecheck and lint pass. No full visual matrix or full test suite was rerun.
+- Independent cancellation review passed 71 tests plus 10 queue tests and the
+  real nested-failure/compiled-interrupt reproductions. Independent UI review
+  passed 47 maintained tests and 3 additional rendered checks. No important
+  findings remain within this scope.
+
+Ordinary compiled Linux x64 binary SHA-256:
+`7d0c0d3fc5cdb65659caf3499fca5cd05e5ece30a9ad2d1ae50bda09db79b6b8`.
+Logs, before/failure/final captures, reproduction drivers and manifest are in the
+primary checkout's `.worktrees/release-evidence/vspaero-integrity-20260906/`.
+The updated review TUI remains open on the current workspace.
+
+Windows deliberately rejects VSPAERO analysis until its native exit-verification
+route exists (#388). Advertised method, CG and wake-setting fidelity remains
+open in #387. Scientific qualification, CFD/student installer acceptance and
+other release gates remain open. The audit now has 717 paths: 693 pending,
+18 fixed and 6 reviewed clean. This batch was committed locally; no push,
+merge or publication occurred.

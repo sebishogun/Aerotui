@@ -10,6 +10,23 @@ import { describe, expect, test } from "bun:test";
 import { createOpLock } from "../../mcp/op-lock";
 
 describe("createOpLock", () => {
+	test("cancelled queue tickets settle promptly without releasing the active slot", async () => {
+		const lock = createOpLock();
+		let release!: () => void;
+		const gate = new Promise<void>(resolve => { release = resolve; });
+		const active = lock.withLock(() => gate);
+		const controller = new AbortController();
+		const order: string[] = [];
+		const cancelled = lock.withLock(async () => { order.push("cancelled"); }, controller.signal);
+		const later = lock.withLock(async () => { order.push("later"); });
+		controller.abort();
+		try {
+			const outcome = await Promise.race([cancelled.then(() => "resolved", () => "cancelled"), Bun.sleep(100).then(() => "waiting")]);
+			expect(outcome).toBe("cancelled");
+			expect(order).toEqual([]);
+		} finally { release(); await Promise.allSettled([active, cancelled, later]); }
+		expect(order).toEqual(["later"]);
+	});
 	test("runs overlapping operations in submission order", async () => {
 		const lock = createOpLock();
 		const order: string[] = [];

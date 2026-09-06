@@ -10,8 +10,8 @@ import type { VSPView } from "../../tui/tabs/vsp-nav";
 import { parseKeypress } from "@opentui/core";
 import type { TestRendererSetup } from "@opentui/core/testing";
 import { testRender } from "@opentui/solid";
-import { BrowserPanel, StatusView, ResultsPanel, VSPTab, checkVspscriptForSetup } from "../../tui/tabs/VSPTab";
-import type { VSPServiceStatus } from "../../integrations/openvsp/types";
+import { AnalyzeView, BrowserPanel, StatusView, ResultsPanel, VSPTab, checkVspscriptForSetup } from "../../tui/tabs/VSPTab";
+import type { VSPAeroResult, VSPServiceStatus } from "../../integrations/openvsp/types";
 import { setActiveTab, setFocusedPanel, deselectPanel, focusAndEngagePanel } from "../../tui/stores/appStore";
 
 let setup: TestRendererSetup | undefined;
@@ -62,6 +62,60 @@ function press(sequence: string): void {
 	if (!key) throw new Error("Cannot parse test key");
 	setup!.renderer.keyInput.processParsedKey(key);
 }
+
+test("compact VSPAERO results show unavailable evidence and page to every point", async () => {
+	setActiveTab("vsp");
+	focusAndEngagePanel("results");
+	const results: VSPAeroResult[] = [0, 4, 8].map(alpha => ({ alpha, beta: 0, mach: 0.2, CL: alpha / 10,
+		CDi: 0.008, CDtot: 0.018, CY: 0, CMx: 0, CMy: -0.02, CMz: 0, CFx: null, CFy: null, CFz: null, E: null, converged: null }));
+	setup = await testRender(() => <box height="100%" border><ResultsPanel status={status(false, true)} loading={false} model={null} results={results} installProgress={null} /></box>, { width: 30, height: 24 });
+	await setup.flush();
+	let frame = setup.captureCharFrame();
+	expect(frame).toContain("unavailable");
+	expect(frame).toContain("Convergence unverified");
+	for (let i = 0; i < 5; i++) press("\x1b[6~");
+	await setup.flush();
+	frame = setup.captureCharFrame();
+	expect(frame).toContain("α = 8.0°");
+	expect(frame).toContain("PgUp/PgDn");
+	expect(frame).toContain("h/l: Panels");
+	expect(frame.split("\n").at(-2)).toMatch(/^└─+┘$/);
+	for (let i = 0; i < 5; i++) press("\x1b[5~");
+	await setup.flush();
+	expect(setup.captureCharFrame()).toContain("α = 0.0°");
+});
+
+test("compact populated VSPAERO controls remain readable and keep the plot inside its panel", async () => {
+	setActiveTab("vsp");
+	focusAndEngagePanel("main");
+	const rows: VSPAeroResult[] = [{ alpha: 8, beta: 0, mach: .3, CL: .6, CDi: .02, CDtot: .03, CY: 0,
+		CMx: 0, CMy: 0, CMz: 0, CFx: null, CFy: null, CFz: null, E: null, converged: null }];
+	setup = await testRender(() => <box border height="100%"><AnalyzeView model={{ name: "wing", geometries: [], modified: false }} status={{ ...status(false, true), vspaeroAvailable: true }} results={rows} running={false} startedAt={() => 0} onRun={noop} /></box>, { width: 32, height: 20 });
+	await setup.flush();
+	let frame = setup.captureCharFrame();
+	for (const label of ["Alpha 5°", "Mach 0.30", "min -4°", "max 12°", "step 2°"]) expect(frame).toContain(label);
+	expect(setup.renderer.root.findDescendantById("vsp-analyze-plot")).toBeFalsy();
+	for (let i = 0; i < 4; i++) press("\x1b[6~");
+	await setup.flush();
+	frame = setup.captureCharFrame();
+	expect(frame).toContain("latest (α 8.0°)");
+	expect(frame).toContain("L/D 20.0");
+	expect(frame).toContain("PgUp/PgDn: Scroll");
+	press("\x1b[5~");
+	await setup.flush();
+	expect(setup.captureCharFrame()).toContain("Alpha 5°");
+ setup.resize(100, 40);
+ await setup.flush();
+ expect(setup.renderer.root.findDescendantById("vsp-analyze-plot")).toBeTruthy();
+ setup.resize(32, 20);
+ await setup.flush();
+ expect(setup.renderer.root.findDescendantById("vsp-analyze-plot")).toBeFalsy();
+ expect(setup.captureCharFrame()).toContain("Alpha 5°");
+ deselectPanel();
+ press("h");
+ await setup.flush();
+ expect(setup.captureCharFrame()).toContain("Alpha 5°");
+});
 
 test("i opens installer choices without starting an installation", async () => {
 	setActiveTab("vsp");

@@ -290,7 +290,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "w", description: "3D wireframe view (arrows rotate, in-terminal)" },
 			{ key: "o", description: "Launch the OpenVSP GUI when detected" },
 			{ key: "i", description: "Open installer choices for missing VSP components" },
-			{ key: "PgUp / PgDn", description: "Scroll VSP status details" },
+			{ key: "PgUp / PgDn", description: "Scroll the focused VSP status, analysis or results panel" },
 			{ key: "r", description: "Refresh" },
 			{ key: ":vsp …", description: "OpenVSP commands (status / load / export)" },
 		],

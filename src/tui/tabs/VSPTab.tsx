@@ -1,3 +1,4 @@
+import { vspLiftToDrag } from "../../integrations/openvsp/types";
 /**
  * VSP Tab - OpenVSP 3D Aircraft Geometry Integration
  *
@@ -12,7 +13,7 @@
  * - Export to various formats (STL, OBJ, STEP)
  */
 
-import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core";
+import { TextAttributes, type BoxRenderable, type ScrollBoxRenderable } from "@opentui/core";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { useKeyboard, useRenderer } from "@opentui/solid";
 import {
@@ -759,7 +760,7 @@ export function StatusView(props: {
 
 	useGuardedKeyboard("base", (key) => {
 		if (state.activeTab !== "vsp") return;
-		if (key.name === "pageup" || key.name === "pagedown") {
+		if (state.focusedPanel !== "results" && (key.name === "pageup" || key.name === "pagedown")) {
 			const page = Math.max(1, (details?.viewport.height ?? 1) - 1);
 			details?.scrollBy(key.name === "pagedown" ? page : -page);
 			return;
@@ -1282,7 +1283,7 @@ function CreateView(props: {
 	);
 }
 
-function AnalyzeView(props: {
+export function AnalyzeView(props: {
 	model: VSPModel | null;
 	status: VSPServiceStatus | null;
 	results: VSPAeroResult[];
@@ -1290,7 +1291,11 @@ function AnalyzeView(props: {
 	startedAt: () => number;
 	onRun: (alphas: number[], mach: number) => void;
 }) {
-	// Box-reflow half of the graphics responsiveness contract.
+	let panel: BoxRenderable | undefined;
+ let controls: ScrollBoxRenderable | undefined;
+ const [panelWidth, setPanelWidth] = createSignal(0);
+ const showPlot = () => panelWidth() >= 68;
+ // Box-reflow half of the graphics responsiveness contract.
 	const [plotLayoutTick, setPlotLayoutTick] = createSignal(0);
 	const [alpha, setAlpha] = createSignal(5);
 	const [mach, setMach] = createSignal(0.3);
@@ -1342,7 +1347,15 @@ function AnalyzeView(props: {
 
 		if (state.focusedPanel !== "main" || state.activeTab !== "vsp") return;
 
-		// Cycle the result polars (CL-α / drag / CM-α / L/D).
+		if (key.name === "pageup" || key.name === "pagedown") {
+   const page = Math.max(1, (controls?.viewport.height ?? 1) - 1);
+   controls?.scrollBy(key.name === "pagedown" ? page : -page);
+   return;
+  }
+  if (state.selectedPanel !== "main") return;
+  if (["j", "k", "h", "l", "up", "down", "left", "right"].includes(key.name)) controls?.scrollTo(0);
+
+  // Cycle the result polars (CL-α / drag / CM-α / L/D).
 		if ((key.sequence === "." || key.sequence === ",") && specs().length > 1) {
 			const n = specs().length;
 			setPlotIdx((i) => (i + (key.sequence === "." ? 1 : -1) + n) % n);
@@ -1387,20 +1400,20 @@ function AnalyzeView(props: {
 	const last = () => props.results[props.results.length - 1];
 
 	return (
-		<box padding={1} flexDirection="column" flexGrow={1}>
-			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+		<box ref={(value: BoxRenderable) => { panel = value; }} onSizeChange={() => setPanelWidth(panel?.width ?? 0)} padding={1} flexDirection="column" flexGrow={1} minHeight={0}>
+			<text flexShrink={0} fg="#00aaff" attributes={TextAttributes.BOLD}>
 				VSPAERO Analysis
 			</text>
 			<box height={1} flexShrink={0} />
 
 			<Show when={!canAnalyze()}>
-				<text fg="#ff4444">VSPAERO Analysis Unavailable</text>
-				<box height={1} />
-				<text fg="#888888">Requirements:</text>
-				<text fg={props.status?.vspaeroAvailable ? "#00ff88" : "#ff4444"}>
+				<text flexShrink={0} fg="#ff4444">VSPAERO Analysis Unavailable</text>
+				<box height={1} flexShrink={0} />
+				<text flexShrink={0} fg="#888888">Requirements:</text>
+				<text flexShrink={0} fg={props.status?.vspaeroAvailable ? "#00ff88" : "#ff4444"}>
 					{props.status?.vspaeroAvailable ? "✓" : "✗"} VSPAERO executable
 				</text>
-				<text fg={props.status?.pythonApiAvailable ? "#00ff88" : "#ff4444"}>
+				<text flexShrink={0} fg={props.status?.pythonApiAvailable ? "#00ff88" : "#ff4444"}>
 					{props.status?.pythonApiAvailable ? "✓" : "✗"} Python API
 				</text>
 			</Show>
@@ -1410,58 +1423,60 @@ function AnalyzeView(props: {
 					when={props.model}
 					fallback={
 						<box flexGrow={1} justifyContent="center" alignItems="center">
-							<text fg="#888888">No model — press 'c' to create one (or 'm' to load)</text>
+							<text flexShrink={0} fg="#888888">No model — press 'c' to create one (or 'm' to load)</text>
 						</box>
 					}
 				>
-					<box flexDirection="row" flexGrow={1}>
+					<box flexDirection="row" flexGrow={1} minHeight={0}>
 						{/* Left: flow conditions + controls */}
-						<box flexDirection="column" width={32} flexShrink={0}>
-							<text
+						<scrollbox ref={(value: ScrollBoxRenderable) => { controls = value; }} width={showPlot() ? 32 : "100%"} flexShrink={0} minHeight={0} scrollX={false}>
+       <box flexDirection="column" flexShrink={0}>
+       <Show when={!showPlot() && props.results.length > 0}><text flexShrink={0} fg="#888888">Widen for plot</text></Show>
+							<text flexShrink={0}
 								fg={selectedParam() === 0 ? "#00ff88" : "#c8d0dc"}
 								attributes={selectedParam() === 0 ? TextAttributes.BOLD : 0}
 							>
 								{selectedParam() === 0 ? "> " : "  "}Alpha {alpha()}°
 							</text>
-							<text
+							<text flexShrink={0}
 								fg={selectedParam() === 1 ? "#00ff88" : "#c8d0dc"}
 								attributes={selectedParam() === 1 ? TextAttributes.BOLD : 0}
 							>
 								{selectedParam() === 1 ? "> " : "  "}Mach {mach().toFixed(2)}
 							</text>
-							<text fg="#888888">{"  "}Re {reFmt(state.analysisSettings.Re)} (settings)</text>
-							<box height={1} />
-							<text fg="#888888">α-sweep (p):</text>
-							<text
+							<text flexShrink={0} fg="#888888">{"  "}Re {reFmt(state.analysisSettings.Re)} (settings)</text>
+							<box height={1} flexShrink={0} />
+							<text flexShrink={0} fg="#888888">α-sweep (p):</text>
+							<text flexShrink={0}
 								fg={selectedParam() === 2 ? "#00ff88" : "#c8d0dc"}
 								attributes={selectedParam() === 2 ? TextAttributes.BOLD : 0}
 							>
 								{selectedParam() === 2 ? "> " : "  "}min {sweepMin()}°
 							</text>
-							<text
+							<text flexShrink={0}
 								fg={selectedParam() === 3 ? "#00ff88" : "#c8d0dc"}
 								attributes={selectedParam() === 3 ? TextAttributes.BOLD : 0}
 							>
 								{selectedParam() === 3 ? "> " : "  "}max {sweepMax()}°
 							</text>
-							<text
+							<text flexShrink={0}
 								fg={selectedParam() === 4 ? "#00ff88" : "#c8d0dc"}
 								attributes={selectedParam() === 4 ? TextAttributes.BOLD : 0}
 							>
 								{selectedParam() === 4 ? "> " : "  "}step {sweepStep()}°
 							</text>
-							<text fg="#22dd77">
+							<text flexShrink={0} fg="#22dd77">
 								{usingDist()
 									? `  custom dist: ${sweepAlphas().length} pts`
 									: `  = ${sweepAlphas().length} pts`}
 							</text>
-							<box height={1} />
-							<text fg="#666666">j/k field · h/l adjust</text>
-							<text fg="#666666">Enter: point · p: sweep</text>
-							<text fg="#555555">ref: auto (first wing)</text>
+							<box height={1} flexShrink={0} />
+							<text flexShrink={0} fg="#666666">j/k field · h/l adjust</text>
+							<text flexShrink={0} fg="#666666">Enter: point · p: sweep</text>
+							<text flexShrink={0} fg="#555555">ref: auto (first wing)</text>
 
 							<Show when={props.running}>
-								<box height={1} />
+								<box height={1} flexShrink={0} />
 								<OperationTimer
 									active={() => props.running}
 									label={() => "Running VSPAERO"}
@@ -1471,31 +1486,30 @@ function AnalyzeView(props: {
 							</Show>
 
 							<Show when={props.results.length > 0 && !props.running}>
-								<box height={1} />
-								<text fg="#888888">Plots ({props.results.length} pts):</text>
+								<box height={1} flexShrink={0} />
+								<text flexShrink={0} fg="#888888">Plots ({props.results.length} pts):</text>
 								<For each={specs()}>
 									{(s, i) => (
-										<text fg={i() === plotIdx() ? "#00d0ff" : "#666666"}>
+										<text flexShrink={0} fg={i() === plotIdx() ? "#00d0ff" : "#666666"}>
 											{(i() === plotIdx() ? "> " : "  ") + s.title}
 										</text>
 									)}
 								</For>
-								<text fg="#555555">. / , cycle</text>
-								<box height={1} />
+								<text flexShrink={0} fg="#555555">. / , cycle</text>
+								<box height={1} flexShrink={0} />
 								<Show when={last()}>
-									<text fg="#888888">latest (α {last()!.alpha.toFixed(1)}°):</text>
-									<text fg="#c8d0dc">CL {last()!.CL.toFixed(3)}</text>
-									<text fg="#c8d0dc">
+									<text flexShrink={0} fg="#888888">latest (α {last()!.alpha.toFixed(1)}°):</text>
+									<text flexShrink={0} fg="#c8d0dc">CL {last()!.CL.toFixed(3)}</text>
+									<text flexShrink={0} fg="#c8d0dc">
 										L/D{" "}
-										{((last()!.CDtot ?? last()!.CDi) > 1e-9
-											? last()!.CL / (last()!.CDtot ?? last()!.CDi)
-											: 0
-										).toFixed(1)}
+										{vspLiftToDrag(last()!)?.toFixed(1) ?? "unavailable"}
 									</text>
 								</Show>
 							</Show>
 						</box>
 
+      </scrollbox>
+      <Show when={showPlot()}>
 						{/* Right: the plot fills the panel — a placeholder before a run,
 						    so the view never looks empty. */}
 						<box
@@ -1506,7 +1520,7 @@ function AnalyzeView(props: {
 						>
 							<Show when={specs().length === 0 || displayState.mode !== "graphics"}>
 								<box flexGrow={1} justifyContent="center" alignItems="center">
-									<text fg="#556">
+									<text flexShrink={0} fg="#556">
 										{specs().length === 0
 											? "press p → α-sweep polar (CL-α · drag · CM-α · L/D)"
 											: "kitty/sixel graphics needed to draw the plot"}
@@ -1519,11 +1533,13 @@ function AnalyzeView(props: {
 							boxId="vsp-analyze-plot"
 							imageId={4600}
 							layoutTick={plotLayoutTick}
-							active={() => state.activeTab === "vsp" && specs().length > 0}
+							active={() => state.activeTab === "vsp" && showPlot() && specs().length > 0}
 						/>
+      </Show>
 					</box>
 				</Show>
 			</Show>
+   <text flexShrink={0} fg="#888888">PgUp/PgDn: Scroll</text>
 		</box>
 	);
 }
@@ -1610,46 +1626,55 @@ export function ResultsPanel(props: {
 	results: VSPAeroResult[];
 	installProgress: InstallProgress | null;
 }) {
+	let details: ScrollBoxRenderable | undefined;
+	createEffect(() => { props.results; details?.scrollTo(0); });
+	useGuardedKeyboard("base", key => {
+		if (state.activeTab !== "vsp" || state.focusedPanel !== "results") return;
+		if (key.name !== "pageup" && key.name !== "pagedown") return;
+		const page = Math.max(1, (details?.viewport.height ?? 1) - 1);
+		details?.scrollBy(key.name === "pagedown" ? page : -page);
+	});
 	const checked = () => !props.loading && props.status !== null && !props.status.error;
 	const canCreate = () => checked() && (props.status?.pythonApiAvailable || props.scriptAvailable);
 	const canAnalyze = () => checked() && props.status?.pythonApiAvailable && props.status?.vspaeroAvailable;
 	return (
 		<box padding={1} flexDirection="column" flexGrow={1} minHeight={0}>
-			<text fg="#00aaff" attributes={TextAttributes.BOLD}>
+			<text height={1} flexShrink={0} fg="#00aaff" attributes={TextAttributes.BOLD}>
 				Results / Info
 			</text>
-			<box height={1} />
+			<box height={1} flexShrink={0} />
 
+			<scrollbox ref={(value: ScrollBoxRenderable) => { details = value; }} flexGrow={1} minHeight={0} scrollX={false}>
 			{/* Installation Progress in Results */}
 			<Show when={props.installProgress}>
-				<text fg="#888888">Installation:</text>
+				<text flexShrink={0} fg="#888888">Installation:</text>
 				<ProgressBar progress={props.installProgress!.progress} width={12} />
-				<text fg="#666666">{props.installProgress!.message}</text>
+				<text flexShrink={0} fg="#666666">{props.installProgress!.message}</text>
 				<box height={1} />
 			</Show>
 
 			{/* Analysis Results */}
 			<Show when={props.results.length > 0}>
-				<text fg="#888888">VSPAERO Results:</text>
 				<For each={props.results}>
 					{(r) => (
-						<box flexDirection="column" marginBottom={1}>
-							<text fg="#ffffff">α = {r.alpha.toFixed(1)}°</text>
+						<box flexDirection="column" flexShrink={0} marginBottom={1}>
+							<text flexShrink={0} fg="#ffffff">α = {r.alpha.toFixed(1)}°</text>
 							<text>CL = {r.CL.toFixed(4)}</text>
 							<text>CD = {(r.CDtot ?? r.CDi).toFixed(5)}</text>
-							<text fg="#666666">{`     CDi ${r.CDi.toFixed(5)}`}</text>
+							<text flexShrink={0} fg="#666666">{`CDi = ${r.CDi.toFixed(5)}`}</text>
 							<text>CM = {r.CMy.toFixed(4)}</text>
 							{/* L/D from the actual coefficients (VLM = induced drag,
 							    so this is the inviscid upper bound); E is separately
 							    the span-efficiency factor — the old code showed E
 							    labelled as "L/D", which read ~1.1 instead of ~110. */}
-							<text fg="#00ff88">
-								L/D = {((r.CDtot ?? r.CDi) > 1e-9 ? r.CL / (r.CDtot ?? r.CDi) : 0).toFixed(1)}
-								{r.CDtot != null && r.CDtot > r.CDi ? " (visc)" : " (induced)"}
+							<text flexShrink={0} fg="#00ff88">
+								L/D = {vspLiftToDrag(r)?.toFixed(1) ?? "unavailable"}
 							</text>
-							<text fg="#888888">e (span eff.) = {r.E.toFixed(3)}</text>
-							<text fg={r.converged ? "#00ff88" : "#ff4444"}>
-								{r.converged ? "Converged" : "Not Converged"}
+       <text flexShrink={0} fg="#888888">{r.CDtot != null && r.CDtot > r.CDi ? "drag: total" : "drag: induced"}</text>
+       <text flexShrink={0} fg="#888888">e (span eff.)</text>
+       <text flexShrink={0} fg="#888888">{r.E == null ? "unavailable" : r.E.toFixed(3)}</text>
+							<text flexShrink={0} fg={r.converged == null ? "#ffaa00" : r.converged ? "#00ff88" : "#ff4444"}>
+								{r.converged == null ? "Convergence unverified" : r.converged ? "Converged" : "Not Converged"}
 							</text>
 						</box>
 					)}
@@ -1663,7 +1688,7 @@ export function ResultsPanel(props: {
 					when={props.model}
 					fallback={
 						<box flexDirection="column">
-							<text fg="#888888">No model yet.</text>
+							<text flexShrink={0} fg="#888888">No model yet.</text>
 							<box height={1} />
 							<Show when={canCreate()}><text flexShrink={0} fg="#888888">c: Create geometry</text></Show>
 							<Show when={canAnalyze()}><text flexShrink={0} fg="#888888">a: Run VSPAERO</text></Show>
@@ -1671,27 +1696,28 @@ export function ResultsPanel(props: {
 						</box>
 					}
 				>
-					<text fg="#888888">Model</text>
-					<text fg="#ffffff">{props.model!.name}</text>
+					<text flexShrink={0} fg="#888888">Model</text>
+					<text flexShrink={0} fg="#ffffff">{props.model!.name}</text>
 					<box height={1} />
-					<text fg="#888888">Geometry ({props.model!.geometries.length}):</text>
+					<text flexShrink={0} fg="#888888">Geometry ({props.model!.geometries.length}):</text>
 					<For each={props.model!.geometries}>
 						{(g) => (
 							<box flexDirection="row">
-								<text fg="#c8d0dc">• {g.name}</text>
-								<text fg="#666666"> ({g.type.toLowerCase()})</text>
+								<text flexShrink={0} fg="#c8d0dc">• {g.name}</text>
+								<text flexShrink={0} fg="#666666"> ({g.type.toLowerCase()})</text>
 							</box>
 						)}
 					</For>
 					<box height={1} />
 					<Show when={canAnalyze()}>
-						<text fg="#00ff88">Ready — press 'a', then p for a polar</text>
+						<text flexShrink={0} fg="#00ff88">Ready — press 'a', then p for a polar</text>
 					</Show>
 				</Show>
 			</Show>
 
+			</scrollbox>
 			{/* Keybindings */}
-			<box flexGrow={1} />
+			<text height={1} flexShrink={0} fg="#888888">PgUp/PgDn</text>
 			<text height={1} flexShrink={0} fg="#888888">Esc: View keys</text>
 			<text height={1} flexShrink={0} fg="#888888">h/l: Panels</text>
 			<text height={1} flexShrink={0} fg="#888888">r: Check</text>

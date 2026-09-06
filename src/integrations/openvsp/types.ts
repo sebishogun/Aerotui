@@ -89,11 +89,20 @@ export interface VSPAeroResult {
 	CMx: number;
 	CMy: number;
 	CMz: number;
-	CFx: number;
-	CFy: number;
-	CFz: number;
-	E: number; // L/D efficiency
-	converged: boolean;
+	CFx: number | null;
+	CFy: number | null;
+	CFz: number | null;
+	/** Span efficiency; null when undefined or unavailable (not lift/drag). */
+	E: number | null;
+	/** null means that convergence has not been established. */
+	converged: boolean | null;
+	convergence?: {
+		status: "unverified";
+		reason: string;
+		wakeIterations?: number;
+		log10L2Residual?: number;
+		log10MaxResidual?: number;
+	};
 }
 
 export interface VSPAeroPolar {
@@ -170,4 +179,11 @@ export interface VSPServiceStatus {
 	pythonSource?: "mise" | "pyenv" | "system";
 	vspaeroAvailable: boolean;
 	error?: string;
+}
+
+/** Undefined aerodynamic ratios stay unavailable in text and plots. */
+export function vspLiftToDrag(result: VSPAeroResult): number | null {
+ const drag = result.CDtot ?? result.CDi;
+ const ratio = result.CL / drag;
+ return drag > 0 && Number.isFinite(ratio) ? ratio : null;
 }

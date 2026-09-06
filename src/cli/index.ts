@@ -2451,11 +2451,14 @@ Environment:
 		const conditions = getFlowConditions();
 
 		try {
-			const result = await vsp.runVSPAero({
+			const { withTerminalAbort, interruptAndExit } = await import("./abort");
+			const outcome = await withTerminalAbort(term => vsp.runVSPAero({
 				alpha: conditions.alpha,
 				mach: conditions.Mach,
 				analysisType: "vortex_lattice",
-			});
+			}, { signal: term.signal }));
+			if (outcome.interrupted) interruptAndExit(outcome);
+			const result = outcome.result!;
 
 			if (values.json) {
 				await outputResult(result, "vspaero");
@@ -2463,11 +2466,13 @@ Environment:
 				console.log(`\nVSPAERO Analysis Results`);
 				console.log("━".repeat(50));
 				console.log(`Analysis time: ${result.analysisTime.toFixed(2)}s`);
+				console.log("Convergence: unverified; inspect solver evidence before relying on the result.");
 				console.log("\n  α[°]     CL        CDi       L/D      CMy");
 				console.log("━".repeat(50));
+				const { vspLiftToDrag } = await import("../integrations/openvsp/types");
 				for (const r of result.results) {
-					const ld = r.CL / (r.CDi || 0.001);
-					console.log(`${r.alpha.toFixed(1).padStart(6)}  ${r.CL.toFixed(4).padStart(8)}  ${r.CDi.toFixed(5).padStart(8)}  ${ld.toFixed(1).padStart(7)}  ${r.CMy.toFixed(4).padStart(7)}`);
+					const ld = vspLiftToDrag(r)?.toFixed(1) ?? "n/a";
+					console.log(`${r.alpha.toFixed(1).padStart(6)}  ${r.CL.toFixed(4).padStart(8)}  ${r.CDi.toFixed(5).padStart(8)}  ${ld.padStart(7)}  ${r.CMy.toFixed(4).padStart(7)}`);
 				}
 			}
 		} catch (error) {

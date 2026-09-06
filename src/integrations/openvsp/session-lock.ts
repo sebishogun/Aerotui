@@ -52,9 +52,9 @@ export interface SessionLockHandle {
 
 export interface SessionFileLock {
 	/** Acquire (bounded async poll), run fn, COMMIT/ROLLBACK + close in finally. */
-	withLock<T>(fn: () => Promise<T>): Promise<T>;
+	withLock<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T>;
 	/** Acquire the lock; returns a handle that releases it. */
-	acquire(): Promise<SessionLockHandle>;
+	acquire(signal?: AbortSignal): Promise<SessionLockHandle>;
 }
 
 function isBusy(e: unknown): boolean {
@@ -74,9 +74,10 @@ export function createSessionFileLock(opts: SessionLockOptions): SessionFileLock
 	const waitTotalMs = opts.waitTotalMs ?? SESSION_LOCK_WAIT_TOTAL_MS;
 	const resolvePath = () => (typeof opts.lockPath === "function" ? opts.lockPath() : opts.lockPath);
 
-	async function acquire(): Promise<SessionLockHandle> {
+	async function acquire(signal?: AbortSignal): Promise<SessionLockHandle> {
 		const deadline = Date.now() + waitTotalMs;
 		for (;;) {
+			signal?.throwIfAborted();
 			const db = new Database(resolvePath(), { create: true });
 			// Never block the event loop on contention — every poll is an
 			// explicit async retry instead of a busy-timeout wait.
@@ -122,9 +123,10 @@ export function createSessionFileLock(opts: SessionLockOptions): SessionFileLock
 	}
 
 	return {
-		withLock: async <T>(fn: () => Promise<T>): Promise<T> => {
-			const handle = await acquire();
+		withLock: async <T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> => {
+			const handle = await acquire(signal);
 			try {
+				signal?.throwIfAborted();
 				return await fn();
 			} catch (e) {
 				// Roll the transaction back BEFORE releasing: a thrown op must

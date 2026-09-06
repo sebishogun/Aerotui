@@ -210,3 +210,33 @@ aerotui vsp status                                # OpenVSP availability
 
 There is no `libvsp.so`/`libvsp_api` to build and no `bun:ffi` binding — if you're
 looking for `dlopen`, it isn't here; everything goes through the Python bridge above.
+
+### VSPAERO execution and result integrity
+
+`runVSPAero(config, { signal })` and `VSPService.runVSPAero(config, { signal })`
+accept caller cancellation. The TUI awaits `shutdownVSPAero()` on exit; CLI
+`vsp analyze` uses terminal cancellation, and MCP passes the request signal.
+Cancellation removes queued work, terminates the owned solver process tree and
+cleans the invocation's private directory before settling. A direct library
+consumer must supply an owned signal or await `shutdownVSPAero()` at shutdown.
+
+Every solve uses a new directory. Required coefficient columns must be finite,
+complete and match the requested alpha/Mach/beta values. Polar and history
+values must agree when both exist. Missing optional forces and undefined span
+efficiency are `null`; undefined lift/drag ratios display as unavailable.
+`converged` is `null` until a reviewed numerical criterion exists. Available wake
+iteration counts and residuals are retained as **unverified** evidence.
+
+OpenVSP 3.46 [discards nested process exit status](https://github.com/OpenVSP/OpenVSP/blob/OpenVSP_3.46.0/src/util/ProcessUtil.cpp#L379).
+On POSIX, private supervisors verify actual VSPAERO and postprocessor exits
+before results can be accepted, even if the API produces fresh output files.
+Windows currently rejects this analysis path because a native supervisor has
+not been implemented ([#388](https://github.com/sebishogun/Aerotui/issues/388)).
+This is an open release gate. Successful execution is not numerical qualification.
+Advertised method/CG/wake configuration fidelity remains tracked separately in
+[#387](https://github.com/sebishogun/Aerotui/issues/387).
+
+In the VSP tab, enter Main to edit conditions or run an analysis. Free panel
+navigation does not edit the next solve. PageUp/PageDown scroll the focused
+analysis controls or results. At narrow widths the plot is removed, with a
+prompt to widen the terminal; controls and coefficient rows remain accessible.

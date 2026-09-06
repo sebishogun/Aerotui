@@ -208,6 +208,7 @@ src/__tests__/integration/runtime-asset-catalog.test.ts	8	pending
 src/__tests__/integration/su2-live.integration.test.ts	3	pending
 src/__tests__/integration/vsp-demo-build.integration.test.ts	5	pending
 src/__tests__/integration/vsp-wing-builder.integration.test.ts	5	pending
+src/__tests__/integration/vspaero-integrity.integration.test.ts	5	pending
 src/__tests__/integration/vspaero-live.integration.test.ts	5	pending
 src/__tests__/integration/workflow-security.test.ts	1	fixed
 src/__tests__/integration/xfoil-live.integration.test.ts	3	pending
@@ -542,6 +543,8 @@ src/integrations/openvsp/service.ts	3	pending
 src/integrations/openvsp/session-lock.ts	3	pending
 src/integrations/openvsp/sync.ts	3	pending
 src/integrations/openvsp/types.ts	3	pending
+src/integrations/openvsp/vspaero-results.ts	5	pending
+src/integrations/openvsp/vspaero-supervision.ts	3	pending
 src/integrations/openvsp/wing-builder.ts	3	pending
 src/integrations/process-runner.ts	5	fixed
 src/integrations/scientific-executable.ts	5	pending

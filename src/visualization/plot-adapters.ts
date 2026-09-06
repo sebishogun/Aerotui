@@ -10,7 +10,7 @@ import type {
 	InverseDesignResult,
 	Polar,
 } from "../core/types";
-import type { VSPAeroResult } from "../integrations/openvsp/types";
+import { vspLiftToDrag, type VSPAeroResult } from "../integrations/openvsp/types";
 import type { KittyPlotOptions, PlotSeries } from "./kitty-airfoil-renderer";
 
 /** A ready-to-render plot: its series, render options, and a short view name. */
@@ -360,6 +360,7 @@ export function hingeMomentSpec(cp: CpDistribution, hingeX: number): PlotSpec {
 export function vspPolarSpecs(results: VSPAeroResult[]): PlotSpec[] {
 	if (!results.length) return [];
 	const a = results.map((r) => r.alpha);
+	const ratios = results.flatMap(r => { const ld = vspLiftToDrag(r); return ld == null ? [] : [{ alpha: r.alpha, ld }]; });
 	const one = (
 		id: string,
 		title: string,
@@ -394,15 +395,8 @@ export function vspPolarSpecs(results: VSPAeroResult[]): PlotSpec[] {
 		one(
 			"vsp-ld",
 			"L/D-alpha",
-			a,
-			// L/D from the actual coefficients: CL / CDtot (falls back to CDi when
-			// total drag is absent). NOT r.E — that's the span-efficiency factor
-			// (≈1), which the old code mislabelled as L/D so the plot read ~1
-			// instead of ~26. Matches ResultsPanel's per-point L/D.
-			results.map((r) => {
-				const cd = r.CDtot ?? r.CDi;
-				return cd > 1e-9 ? r.CL / cd : 0;
-			}),
+			ratios.map(r => r.alpha),
+			ratios.map(r => r.ld),
 			"#22dd77",
 			"L/D",
 			{ xTitle: "alpha", yTitle: "L/D", zeroLineX: true, zeroLineY: true },

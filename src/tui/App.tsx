@@ -24,7 +24,7 @@ import { spawnImageWindow } from "../visualization/plot-window";
 import { closePersistentSession } from "../analysis/xfoil/persistent-wrapper";
 import { shutdownXfoilPool } from "../analysis/xfoil/pool";
 import { shutdownNeuralFoil } from "../analysis/neuralfoil/python-bridge";
-import { clearVspSessionModel } from "../integrations/openvsp/service";
+import { clearVspSessionModel, shutdownVSPAero } from "../integrations/openvsp/service";
 import {
 	closeXfoilGraphics,
 	showCpPlot,
@@ -1306,7 +1306,7 @@ export function App() {
 			cancelCfdRun();
 			closeXfoilGraphics();
 			shutdownNeuralFoil();
-			await Promise.allSettled([closePersistentSession(), shutdownXfoilPool()]);
+			await Promise.allSettled([closePersistentSession(), shutdownXfoilPool(), shutdownVSPAero()]);
 			clearVspSessionModel();
 		},
 		restoreTerminal: () => restoreTerminalAfterShutdown(),

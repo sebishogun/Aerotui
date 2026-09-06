@@ -672,12 +672,18 @@ calendar target only after Wave 1 removes the largest feasibility unknowns.
 
 ### Next implementation queue
 
+VSPAERO result integrity, process ownership and focused compact analysis/results
+layout corrections are implemented locally (#386/#389, part of #345). Numerical
+qualification remains open. Add effective configuration fidelity (#387) and
+Windows nested-exit verification (#388) to the release gates; neither is implied
+by a successful Linux solve.
+
 1. Finish specialist probes and TUI/setup adoption of the bounded report (#356)
    and implement concrete install plans with verification. CLI/MCP adoption and host/CFD/scientific
    probes are implemented. Keep routine detection separate from explicit
    functional checks and use the same activated environments as the features.
 2. Complete the measured near-wall mesh studies (#351). Per-run acceptance is
-   enforced locally; the current meshes still exceed the wall limit. Preserve
+   enforced locally; the fine mesh now meets the wall limit but still fails solver acceptance. Preserve
    mesh validity and physical-chord scaling while completing GCI, reference
    accuracy, repeatability and perturbation checks.
 3. Resolve the SU2 mesh-statistic NaN (#340) with precise evidence and a tested

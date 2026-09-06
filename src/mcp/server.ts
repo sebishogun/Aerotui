@@ -649,8 +649,8 @@ const vspService = new VSPService();
 // vsp_fea_list_materials) and long unrelated solves (cfd_run's OpenFOAM phase)
 // never hold it (F1).
 const vspOpLock = createOpLock({ waitTotalMs: OP_LOCK_VSP_WAIT_MS });
-function withVSPLock<T>(fn: () => Promise<T>): Promise<T> {
-	return vspOpLock.withLock(fn);
+function withVSPLock<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+	return vspOpLock.withLock(fn, signal);
 }
 
 // =============================================================================
@@ -2435,8 +2435,9 @@ registerTool(
 registerTool(
 	"vsp_run_vspaero",
 	TOOL_CATALOG.vsp_run_vspaero.schema,
-	async ({ alpha, mach = 0, beta, reynoldsNumber, refArea, refSpan, refChord, analysisType = "vortex_lattice" }) => withVSPLock(async () => {
+	async ({ alpha, mach = 0, beta, reynoldsNumber, refArea, refSpan, refChord, analysisType = "vortex_lattice" }, context) => withVSPLock(async () => {
 		try {
+			context?.signal?.throwIfAborted();
 			const model = vspService.getCurrentModel();
 			if (!model) {
 				return {
@@ -2454,14 +2455,14 @@ registerTool(
 				refSpan,
 				refChord,
 				analysisType,
-			});
+			}, { signal: context?.signal });
 
 			// Format results
 			let table = "Alpha[°]    CL       CDi       CMy       E\n";
 			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
 
 			for (const r of results.results) {
-				table += `${r.alpha.toFixed(2).padStart(7)}  ${r.CL.toFixed(4).padStart(7)}  ${r.CDi.toFixed(5).padStart(8)}  ${r.CMy.toFixed(4).padStart(8)}  ${r.E.toFixed(3).padStart(6)}\n`;
+				table += `${r.alpha.toFixed(2).padStart(7)}  ${r.CL.toFixed(4).padStart(7)}  ${r.CDi.toFixed(5).padStart(8)}  ${r.CMy.toFixed(4).padStart(8)}  ${(r.E == null ? "n/a" : r.E.toFixed(3)).padStart(6)}\n`;
 			}
 
 			const text = `
@@ -2471,6 +2472,7 @@ Model: ${model.name}
 Mach: ${mach}${beta != null ? `, beta: ${beta} deg` : ""}${reynoldsNumber != null ? `, Re: ${reynoldsNumber.toExponential(1)}` : ""}
 Method: ${analysisType}
 Analysis time: ${results.analysisTime.toFixed(1)}s
+Convergence: unverified; solver completion is not numerical qualification.
 
 ${table}
 `.trim();
@@ -2487,7 +2489,7 @@ ${table}
 				isError: true,
 			};
 		}
-	}),
+	}, context?.signal),
 );
 // =============================================================================
 // FEA / Structures Tools (OpenVSP FEA mesh + CalculiX solve)

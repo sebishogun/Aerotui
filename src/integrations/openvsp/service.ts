@@ -10,6 +10,10 @@ import { join, dirname } from "node:path";
 import { homedir } from "node:os";
 import { getDataDir } from "../../core/paths";
 import { spawnBoundedText } from "../../core/streams";
+import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { runCommandTreeArgv } from "../process-runner";
+import { parseVspaeroResults, VSPAERO_RESULT_CAPTURE } from "./vspaero-results";
+import { VSPAERO_SUPERVISION_SETUP, VSPAERO_SUPERVISION_VERIFY } from "./vspaero-supervision";
 import { createSessionFileLock } from "./session-lock";
 import { createAirfoil, exportAirfoilDat } from "../../core/airfoil";
 import { findCompatiblePythonAsync } from "./installer";
@@ -405,8 +409,11 @@ export async function runVSPPythonScript<T>(
 	script: string,
 	args: Record<string, unknown> = {},
 	timeout = DEFAULT_TIMEOUT,
+	signal?: AbortSignal,
 ): Promise<PythonScriptResult<T>> {
+	signal?.throwIfAborted();
 	const status = await checkVSPAvailability();
+	signal?.throwIfAborted();
 
 	if (!status.pythonApiAvailable) {
 		return {
@@ -472,16 +479,28 @@ with open('${safeResultPath}', 'w') as f:
 		(await findCompatiblePythonAsync())?.path ??
 		(await pythonCmdAsync());
 
-	// Bounded async run: the deadline kills AND reaps the child; the
-	// signalCode lets the close path report a timeout-kill as "timed out"
-	// rather than a segfault (interpretVSPCrash).
-	const res = await spawnBoundedText(pythonBin, [scriptPath], {
-		timeoutMs: timeout,
-		env: { LD_LIBRARY_PATH: getLibraryPath() },
-	});
-
+	let res: Awaited<ReturnType<typeof spawnBoundedText>> = null;
 	try {
-		// Read result
+		signal?.throwIfAborted();
+		// Only an explicitly owned operation may start a detached process tree.
+		// Ordinary bridge calls retain foreground terminal-signal behavior.
+		if (signal) {
+			const execution = await runCommandTreeArgv({
+				args: [pythonBin, scriptPath], timeout, signal, stdin: "ignore", maxOutputBytes: 8 * 1024 * 1024,
+				env: { ...process.env, LD_LIBRARY_PATH: getLibraryPath() },
+			});
+			res = { status: execution.code, stdout: execution.stdout, stderr: execution.stderr, signalCode: execution.signal };
+			if (!execution.success || signal.aborted) return { success: false,
+				error: signal.aborted ? "OpenVSP operation cancelled" : execution.timedOut ? "OpenVSP operation timed out"
+					: execution.outputLimitExceeded ? "OpenVSP output exceeded its limit"
+					: interpretVSPCrash(res.status, res.stdout, res.stderr, res.signalCode), stdout: res.stdout, stderr: res.stderr };
+		} else {
+			res = await spawnBoundedText(pythonBin, [scriptPath], { timeoutMs: timeout, env: { LD_LIBRARY_PATH: getLibraryPath() } });
+			if (!res || res.status !== 0 || res.signalCode) return { success: false,
+				error: res ? interpretVSPCrash(res.status, res.stdout, res.stderr, res.signalCode) : "OpenVSP operation timed out or could not start",
+				stdout: res?.stdout, stderr: res?.stderr };
+		}
+		// Accept data only after successful process completion.
 		if (existsSync(resultPath)) {
 			const resultData = JSON.parse(readFileSync(resultPath, "utf-8"));
 			return {
@@ -518,7 +537,7 @@ with open('${safeResultPath}', 'w') as f:
 			}
 		}
 	}
-	});
+	}, signal);
 }
 
 // =============================================================================
@@ -835,7 +854,36 @@ result["data"] = {
  * Run VSPAERO analysis
  * Loads model from temp file first
  */
-export async function runVSPAero(config: VSPAeroConfig): Promise<PythonScriptResult<VSPAeroPolar>> {
+export interface VSPAeroRunOptions { signal?: AbortSignal; }
+const activeVspaeroRuns = new Map<AbortController, Promise<PythonScriptResult<VSPAeroPolar>>>();
+let vspaeroShuttingDown = false;
+
+/** Stop this application's active and queued solves, and await their cleanup. */
+export async function shutdownVSPAero(): Promise<void> {
+	vspaeroShuttingDown = true;
+	const runs = [...activeVspaeroRuns];
+	for (const [controller] of runs) controller.abort();
+	await Promise.allSettled(runs.map(([, task]) => task));
+}
+
+export function runVSPAero(config: VSPAeroConfig, options: VSPAeroRunOptions = {}): Promise<PythonScriptResult<VSPAeroPolar>> {
+	if (vspaeroShuttingDown || options.signal?.aborted) return Promise.resolve({ success: false, error: "VSPAERO operation cancelled" });
+	const controller = new AbortController();
+	const abort = () => controller.abort();
+	options.signal?.addEventListener("abort", abort, { once: true });
+	const task = Promise.resolve().then(() => executeVSPAero(config, controller.signal))
+		.then(result => { controller.signal.throwIfAborted(); return result; })
+		.catch((error: unknown) => ({ success: false, error: controller.signal.aborted ? "VSPAERO operation cancelled" : String(error) }))
+		.finally(() => {
+			options.signal?.removeEventListener("abort", abort);
+			activeVspaeroRuns.delete(controller);
+		});
+	activeVspaeroRuns.set(controller, task);
+	return task;
+}
+
+async function executeVSPAero(config: VSPAeroConfig, signal: AbortSignal): Promise<PythonScriptResult<VSPAeroPolar>> {
+	signal.throwIfAborted();
 	const alphas = Array.isArray(config.alpha) ? config.alpha : [config.alpha];
 	// Validate all alpha values are finite numbers
 	const safeAlphas = alphas.map((a, i) => safeNum(a, `alpha[${i}]`));
@@ -899,9 +947,9 @@ export async function runVSPAero(config: VSPAeroConfig): Promise<PythonScriptRes
 		cpuLine = `vsp.SetIntAnalysisInput(sweep_name, "NCPU", [${safeNum(config.numCpuThreads, "numCpuThreads")}], 0)`;
 	}
 
-	// Safely serialize config for embedding in Python — escape for Python string context
-	const safeConfigJson = escapePythonString(JSON.stringify(config));
-
+	const workspace = join(getDataDir(), "vsp-tmp");
+	await mkdir(workspace, { recursive: true, mode: 0o700 });
+	const runDirectory = await mkdtemp(join(workspace, "vspaero-"));
 	const script = `
 import time
 import json
@@ -918,8 +966,7 @@ if os.path.exists("${safeTempPath}"):
 # treated as "Unnamed", so the solve wrote Unnamed.polar to nowhere and every
 # result came back empty. Write the model under a real name in a dedicated run
 # dir and cd there so the geometry + solver files land where VSPAERO reads them.
-run_dir = os.path.join(os.path.dirname("${safeTempPath}"), "vspaero_run")
-os.makedirs(run_dir, exist_ok=True)
+run_dir = "${escapePythonString(runDirectory)}"
 os.chdir(run_dir)
 model_path = os.path.join(run_dir, "aerotui_vspaero.vsp3")
 vsp.WriteVSPFile(model_path, vsp.SET_ALL)
@@ -930,7 +977,8 @@ vsp.Update()
 # produced the file, so the sweep had no geometry.)
 geom_name = "VSPAEROComputeGeometry"
 vsp.SetAnalysisInputDefaults(geom_name)
-vsp.ExecAnalysis(geom_name)
+if not vsp.ExecAnalysis(geom_name):
+    raise RuntimeError("VSPAERO geometry analysis did not return a result")
 
 # Set up sweep analysis
 sweep_name = "VSPAEROSweep"
@@ -967,122 +1015,22 @@ ${cpuLine}
 # Run analysis (returns a wrapper results ID; the actual polar lives in named
 # result containers that we look up by NAME, exactly like the Mass_Properties
 # extraction below).
+${VSPAERO_SUPERVISION_SETUP}
 rid = vsp.ExecAnalysis(sweep_name)
+if not rid:
+    raise RuntimeError("VSPAERO did not return an analysis result")
+${VSPAERO_SUPERVISION_VERIFY}
 
-results = []
-diagnostics = {}
-
-# Coerce NaN/inf → 0. VSPAERO emits NaN for span efficiency (E) at alpha=0
-# where CDi≈0, and Python's json.dumps writes a bare "NaN" that is NOT valid
-# JSON — so a single NaN made the whole result unparseable (empty results).
-def _fin(v):
-    try:
-        return v if (v == v and abs(v) != float("inf")) else 0.0
-    except:
-        return 0.0
-
-# Read a numeric column, tolerating field-name drift across OpenVSP versions
-# (e.g. Alpha vs AoA, CDtot vs CD). Returns [] when none of the candidates exist.
-def _col(res_id, *names):
-    for nm in names:
-        try:
-            if vsp.GetNumData(res_id, nm) > 0:
-                return [_fin(x) for x in vsp.GetDoubleResults(res_id, nm, 0)]
-        except:
-            pass
-    return []
-
-# Preferred path: the summary polar holds parallel arrays over every sweep point.
-polar_id = vsp.FindLatestResultsID("VSPAERO_Polar")
-if polar_id:
-    # Field names in OpenVSP 3.46's VSPAERO_Polar: CLtot/CDtot/CMytot/Alpha/L_D
-    # (the older CL/CMy names don't exist — that's the other half of the
-    # empty-results bug). Candidates keep the old names for back-compat.
-    alpha_data = _col(polar_id, "Alpha", "AoA")
-    cl_data = _col(polar_id, "CLtot", "CL")
-    cdi_data = _col(polar_id, "CDi")
-    cdtot_data = _col(polar_id, "CDtot", "CD")
-    cy_data = _col(polar_id, "CStot", "CS", "CY")
-    cmx_data = _col(polar_id, "CMxtot", "CMx")
-    cmy_data = _col(polar_id, "CMytot", "CMy")
-    cmz_data = _col(polar_id, "CMztot", "CMz")
-    e_data = _col(polar_id, "E")
-    npts = max(len(cl_data), len(alpha_data))
-    for j in range(npts):
-        def _g(arr):
-            return arr[j] if j < len(arr) else 0
-        results.append({
-            "alpha": _g(alpha_data),
-            "beta": ${safeBeta},
-            "mach": ${safeMach},
-            "CL": _g(cl_data),
-            "CDi": _g(cdi_data),
-            "CDtot": _g(cdtot_data) if cdtot_data else _g(cdi_data),
-            "CY": _g(cy_data),
-            "CMx": _g(cmx_data),
-            "CMy": _g(cmy_data),
-            "CMz": _g(cmz_data),
-            "CFx": 0, "CFy": 0, "CFz": 0,
-            "E": _g(e_data),
-            "converged": True
-        })
-
-# Fallback: no polar container — pull the converged (last) iteration from each
-# per-point VSPAERO_History container instead.
-if not results:
-    nhist = vsp.GetNumResults("VSPAERO_History")
-    for i in range(nhist):
-        hid = vsp.FindResultsID("VSPAERO_History", i)
-        if not hid:
-            continue
-        cl = _col(hid, "CLtot", "CL")
-        if not cl:
-            continue
-        a = _col(hid, "Alpha", "AoA")
-        cdt = _col(hid, "CDtot", "CD")
-        cdi = _col(hid, "CDi")
-        cy = _col(hid, "CStot", "CS", "CY")
-        cmx = _col(hid, "CMxtot", "CMx")
-        cmy = _col(hid, "CMytot", "CMy")
-        cmz = _col(hid, "CMztot", "CMz")
-        e = _col(hid, "E")
-        last = lambda arr, d=0: (arr[-1] if arr else d)
-        results.append({
-            "alpha": last(a),
-            "beta": ${safeBeta},
-            "mach": ${safeMach},
-            "CL": last(cl),
-            "CDi": last(cdi),
-            "CDtot": last(cdt) if cdt else last(cdi),
-            "CY": last(cy),
-            "CMx": last(cmx),
-            "CMy": last(cmy),
-            "CMz": last(cmz),
-            "CFx": 0, "CFy": 0, "CFz": 0,
-            "E": last(e),
-            "converged": True
-        })
-
-# Surface WHY extraction came back empty instead of failing silently, so an
-# unexpected OpenVSP build is diagnosable from the result rather than guesswork.
-if not results:
-    try:
-        diagnostics["resultNames"] = list(vsp.GetAllResultsNames())
-    except:
-        diagnostics["resultNames"] = []
-    diagnostics["hint"] = "VSPAERO produced no CL data — check that the model has a lifting surface and VSPAERO ran"
-
-elapsed = time.time() - start_time
-
-result["data"] = {
-    "config": json.loads("${safeConfigJson}"),
-    "results": results,
-    "diagnostics": diagnostics,
-    "analysisTime": elapsed
-}
+${VSPAERO_RESULT_CAPTURE}
 `;
 
-	return runVSPPythonScript<VSPAeroPolar>(script, {}, 300000); // 5 minute timeout for analysis
+	try {
+		const result = await runVSPPythonScript<unknown>(script, {}, 300000, signal);
+		signal.throwIfAborted();
+		if (!result.success) return { ...result, data: undefined };
+		try { return { ...result, data: parseVspaeroResults(result.data, config) }; }
+		catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error), stdout: result.stdout, stderr: result.stderr }; }
+	} finally { await rm(runDirectory, { recursive: true, force: true }); }
 }
 
 // =============================================================================
@@ -1531,8 +1479,8 @@ export class VSPService {
 	/**
 	 * Run VSPAERO analysis on the current model
 	 */
-	async runVSPAero(config: VSPAeroConfig): Promise<VSPAeroPolar> {
-		const result = await runVSPAero(config);
+	async runVSPAero(config: VSPAeroConfig, options: VSPAeroRunOptions = {}): Promise<VSPAeroPolar> {
+		const result = await runVSPAero(config, options);
 		if (!result.success || !result.data) {
 			throw new Error(result.error || "Failed to run VSPAERO");
 		}

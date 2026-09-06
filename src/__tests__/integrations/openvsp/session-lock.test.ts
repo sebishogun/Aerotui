@@ -36,6 +36,21 @@ afterEach(() => {
 
 const FAST = { waitMs: 10, waitTotalMs: 100 };
 
+test("cancelling a queued bridge never starts it or releases the active holder", async () => {
+	const lock = createSessionFileLock({ lockPath, ...FAST });
+	const holder = await lock.acquire();
+	const controller = new AbortController();
+	let ran = false;
+	const queued = lock.withLock(async () => { ran = true; }, controller.signal);
+	controller.abort();
+	await expect(queued).rejects.toThrow();
+	expect(ran).toBe(false);
+	await expect(lock.acquire()).rejects.toThrow(SESSION_LOCK_BUSY_ERROR);
+	holder.release();
+	await lock.withLock(async () => { ran = true; });
+	expect(ran).toBe(true);
+});
+
 function deferred(): { promise: Promise<void>; resolve: () => void } {
 	let resolve!: () => void;
 	const promise = new Promise<void>((done) => {
