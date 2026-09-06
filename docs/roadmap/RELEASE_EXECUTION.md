@@ -538,3 +538,62 @@ concurrency of one with zero active probes at return, and found no remaining
 important issues in the cleanup, priority and completion-metadata changes.
 No TUI layout changed in this step. These contracts are not yet connected to
 host adapters or adopted by CLI/MCP/TUI; R1/R2 and both tickets remain open.
+
+## 2026-09-06 — Bounded shared PATH evidence (#357)
+
+Host-adapter inspection found the shared async PATH finder discarded the cause
+of lookup failures, read stdout without draining/capping stderr, lacked caller
+cancellation and terminated only its direct child. Windows `where` output could
+also join multiple matches into one invalid path; that regression failed before
+the change. Issue #357 tracks this prerequisite to full host reporting.
+
+The finder now uses the existing owned process-tree runner, a five-second default
+deadline, caller cancellation and a 64 KiB combined output bound. Structured
+evidence distinguishes a conclusive PATH absence from failed, interrupted or
+invalid lookup output. The compatibility API selects the first absolute path and
+continues returning null when no path can be established. Existing asynchronous
+Docker, AI CLI, OpenVSP and dependency callers use the bounded implementation;
+managed-location discovery and operational readiness remain specialist adapters.
+
+**82 affected tests pass across 11 files**, plus typecheck and lint. Real fixtures
+exercise runtime PATH changes, stderr flooding and cancellation of a finder with
+an owned child. A live host check found Git, Python and CMake and correctly
+reported a deliberately absent command in ten milliseconds. Logs:
+`/tmp/aerotui-path-evidence-green.log`,
+`/tmp/aerotui-path-evidence-callers.log`,
+`/tmp/aerotui-path-evidence-live.json`,
+`/tmp/aerotui-path-evidence-types.log`,
+`/tmp/aerotui-path-evidence-lint.log`.
+The two changed files remain pending in the security inventory. No TUI layout
+changed; the maintained screenshot acceptance remains required for UI changes.
+
+Review then reproduced two inherited process-runner defects and opened #358:
+a redirected descendant ignoring TERM could survive its leader's early exit,
+and the output cap applied separately to stdout and stderr. Both new regressions
+failed before correction. Termination now retains settlement and escalation
+until group termination has been issued; an exited leader cannot cancel that
+cleanup. POSIX cleanup ends early only when its group no longer exists. The
+referenced escalation timer keeps cleanup alive after leader exit, and Windows
+settlement waits for its taskkill operation. Captured streams share one byte
+budget. A real split-stream PATH fixture also confirms excess output cannot
+produce positive discovery evidence.
+
+After these changes, **448 tests pass across 37 PATH, process, collector,
+installer, CFD and documentation files**, plus typecheck and lint. Logs:
+`/tmp/aerotui-runner-boundaries-red.log`,
+`/tmp/aerotui-runner-boundaries-regressions.log`,
+`/tmp/aerotui-runner-boundaries-types.log`,
+`/tmp/aerotui-runner-boundaries-lint.log`.
+The intermediate full suite at `/tmp/aerotui-release-after-deps.log` was stopped
+before runner changes and is not final passing evidence. No failures had been
+recorded when it was stopped. The latest settled full-suite baseline remains
+`4ee7a991` until a complete run on the final source passes.
+
+Independent review confirmed both original reproductions are fixed, including
+an isolated Bun process with no extra event-loop keepalive. It then exposed a
+late event overwriting the deferred terminal result. The runner now retains the
+first result throughout cleanup; the failing regression is retained at
+`/tmp/aerotui-runner-deferred-result-red.log`. All three strengthened variants
+(late error, duplicate close, and both) passed separately after the broad run:
+`/tmp/aerotui-runner-deferred-result-green.log`. Final scoped review confirmed
+all three and reported no remaining findings. Windows cleanup was not live tested.

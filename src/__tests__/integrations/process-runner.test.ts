@@ -11,7 +11,7 @@
  * Tests use harmless `sleep` grandchildren only — no package managers.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { join } from "node:path";
@@ -251,6 +251,43 @@ describe("runCommandTree", () => {
 		expect(Buffer.byteLength(result.output)).toBeLessThanOrEqual(1024);
 		expect(result.outputLimitExceeded).toBe(true);
 	}, 10000);
+	test("one output budget covers stdout and stderr together", async () => {
+		const result = await runCommandTreeArgv({
+			args: [process.execPath, "-e", "process.stdout.write('a'.repeat(40000)); process.stderr.write('b'.repeat(40000));"],
+			maxOutputBytes: 65536, timeout: 5000, killGraceMs: 100,
+		});
+		expect(result.success).toBe(false);
+		expect(result.outputLimitExceeded).toBe(true);
+		expect(Buffer.byteLength(result.stdout) + Buffer.byteLength(result.stderr)).toBeLessThanOrEqual(65536);
+	}, 10000);
+	test.skipIf(process.platform === "win32")("cancellation escalates after the leader closes while a redirected child ignores TERM", async () => {
+		const root = mkdtempSync(join(tmpdir(), "tree-leader-first-"));
+		const pidfile = join(root, "pids");
+		const childScript = join(root, "child.sh");
+		const controller = new AbortController();
+		let pids: number[] = [];
+		try {
+			writeFileSync(childScript, `trap '' TERM\necho $$ >> '${pidfile}'\nexec /bin/sleep 30\n`);
+			const pending = runCommandTreeArgv({
+				args: ["/bin/sh", "-c", `echo $$ > '${pidfile}'; /bin/sh '${childScript}' >/dev/null 2>&1 & wait`],
+				signal: controller.signal, killGraceMs: 150, timeout: 5000,
+			});
+			const deadline = Date.now() + 1000;
+			while ((!existsSync(pidfile) || readPids(pidfile).length < 2) && Date.now() < deadline) await Bun.sleep(10);
+			pids = readPids(pidfile);
+			expect(pids.length).toBe(2);
+			const start = Date.now();
+			controller.abort();
+			const result = await pending;
+			expect(result.cancelled).toBe(true);
+			expect(Date.now() - start).toBeGreaterThanOrEqual(125);
+			await waitForDead(pids, 1000);
+		} finally {
+			controller.abort();
+			for (const pid of pids) { try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ } }
+			rmSync(root, { recursive: true, force: true });
+		}
+	}, 8000);
 
 	test("argv form preserves literal metacharacters and disables the shell", async () => {
 		const child = fakeChild(999981);
@@ -335,4 +372,32 @@ test("a delayed spawn 'error' arriving after settle is swallowed, not uncaught",
 		}
 		expect(threw).toBe(false);
 	});
+	test.skipIf(process.platform === "win32").each(["error", "close", "error-and-close"])("preserves the first terminal result through late %s events during cleanup", async (lateEvent) => {
+		const controller = new AbortController();
+		const owned = spawn("/bin/sh", ["-c", "trap '' TERM; echo ready; exec /bin/sleep 30"], {
+			detached: true, stdio: ["ignore", "pipe", "ignore"],
+		});
+		try {
+			await new Promise<void>((resolve, reject) => {
+				owned.once("error", reject);
+				owned.stdout?.once("data", () => resolve());
+			});
+			const child = fakeChild(owned.pid as number);
+			const pending = runCommandTree({ command: "controlled events", signal: controller.signal, killGraceMs: 150, spawnFn: () => child });
+			controller.abort();
+			child.emit("close", null, "SIGTERM");
+			if (lateEvent !== "close") child.emit("error", new Error("late child error"));
+			if (lateEvent !== "error") child.emit("close", 0, null);
+			const result = await pending;
+			expect(result.cancelled).toBe(true);
+			expect(result.spawnFailed).toBe(false);
+			expect(result.code).toBeNull();
+			expect(result.signal).toBe("SIGTERM");
+			expect(result.error).toBe("Command cancelled");
+			await waitForDead([owned.pid as number]);
+		} finally {
+			controller.abort();
+			try { process.kill(-(owned.pid as number), "SIGKILL"); } catch { /* already gone */ }
+		}
+	}, 5000);
 });

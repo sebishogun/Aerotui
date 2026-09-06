@@ -214,6 +214,8 @@ function runProcessTree(
 		const outputLimit = Number.isFinite(maxOutputBytes) ? Math.max(0, Math.floor(maxOutputBytes)) : maxOutputBytes;
 		let timeoutId: ReturnType<typeof setTimeout> | undefined;
 		let escalationId: ReturnType<typeof setTimeout> | undefined;
+		let terminationPending = false;
+		let closedResult: RunCommandTreeResult | undefined;
 
 		const onStdout = (data: Buffer): void => capture(data, true);
 		const onStderr = (data: Buffer): void => capture(data, false);
@@ -235,9 +237,15 @@ function runProcessTree(
 
 		const settle = (result: RunCommandTreeResult): void => {
 			if (settled) return;
+			// Closing the leader's streams does not prove its descendants exited.
+			if (terminationPending) { closedResult ??= result; return; }
 			settled = true;
 			cleanup();
 			resolve(result);
+		};
+		const finishTermination = (): void => {
+			terminationPending = false;
+			if (closedResult) settle(closedResult);
 		};
 
 		const terminate = (kind: typeof termination, message: string): void => {
@@ -259,13 +267,15 @@ function runProcessTree(
 				);
 				return;
 			}
+			terminationPending = true;
 			if (process.platform === "win32") {
-				void killProcessTree(childPid, { platform: "win32" });
+				void killProcessTree(childPid, { platform: "win32" }).then(finishTermination);
 				return;
 			}
 			try {
 				process.kill(-childPid, "SIGTERM");
 			} catch {
+				finishTermination();
 				return;
 			}
 			escalationId = setTimeout(() => {
@@ -275,13 +285,14 @@ function runProcessTree(
 				} catch {
 					/* process group already exited */
 				}
+				finishTermination();
 			}, killGraceMs);
-			escalationId.unref();
+			// Keep cleanup alive even after the group leader exits.
 		};
 
 		function capture(data: Buffer, isStdout: boolean): void {
 			if (termination) return;
-			const capturedBytes = isStdout ? stdoutBytes : stderrBytes;
+			const capturedBytes = stdoutBytes + stderrBytes;
 			const remaining = Math.max(0, outputLimit - capturedBytes);
 			const accepted = data.byteLength > remaining ? data.subarray(0, remaining) : data;
 			if (accepted.byteLength > 0) {
@@ -313,6 +324,13 @@ function runProcessTree(
 		function onClose(code: number | null, exitSignal: NodeJS.Signals | null): void {
 			if (settled) return;
 			if (termination) {
+				if (terminationPending && process.platform !== "win32" && proc.pid !== undefined) {
+					try {
+						process.kill(-proc.pid, 0);
+					} catch (error) {
+						if ((error as NodeJS.ErrnoException).code === "ESRCH") finishTermination();
+					}
+				}
 				const error =
 					termination === "timeout"
 						? TIMED_OUT_MESSAGE

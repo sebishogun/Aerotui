@@ -154,76 +154,100 @@ export function resolveCommandPath(cmd: string, opts: CommandPathOptions = {}): 
 
 /**
  * Options for `resolveCommandPathAsync` — injectable, same semantics as the
- * sync variant but the default shell lookup is Bun.spawn-based (async) so the
- * TUI never blocks on `which`/`where`.
+ * sync variant but the default lookup owns a bounded asynchronous process tree.
  */
 export interface CommandPathAsyncOptions {
 	/** Override the platform (defaults to `process.platform`). */
 	platform?: NodeJS.Platform;
 	/** PATH lookup override. */
 	lookup?: (cmd: string) => string | null;
-	/** Async shell fallback runner (default: bounded Bun.spawn of `where`/`which`). */
-	run?: (cmd: string, args: string[]) => Promise<{ status: number | null; stdout: string }>;
+	/** Cancel owned lookup work, including its subprocess tree. */
+	signal?: AbortSignal;
+	/** Lookup deadline; defaults to 5s, followed by bounded process shutdown. */
+	timeoutMs?: number;
+	/** Controlled lookup runner; production uses the bounded process-tree runner. */
+	run?: (cmd: string, args: string[]) => Promise<CommandPathLookupResult>;
 }
 
-/** Default async runner: Bun.spawn the finder with a 5s bound; never rejects. */
-async function asyncRun(cmd: string, args: string[]): Promise<{ status: number | null; stdout: string }> {
-	try {
-		const { readStreamTextSafe } = await import("./streams");
-		// env must be passed EXPLICITLY: without it Bun resolves the executable
-		// against its startup PATH, ignoring runtime PATH changes.
-		const proc = Bun.spawn([cmd, ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env } });
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const deadline = new Promise<null>((resolve) => {
-			timer = setTimeout(() => {
-				try {
-					proc.kill();
-				} catch {
-					/* already gone */
-				}
-				void proc.exited.catch(() => {}).then(() => resolve(null));
-			}, 5000);
-		});
-		try {
-			const out = await Promise.race([
-				(async () => {
-					const stdout = await readStreamTextSafe(proc.stdout);
-					const status = await proc.exited;
-					return { status, stdout };
-				})(),
-				deadline,
-			]);
-			return out ?? { status: null, stdout: "" };
-		} finally {
-			clearTimeout(timer);
-		}
-	} catch {
-		return { status: null, stdout: "" };
-	}
+export interface CommandPathLookupResult {
+	status: number | null;
+	stdout: string;
+	stderr?: string;
+	timedOut?: boolean;
+	cancelled?: boolean;
+	outputLimitExceeded?: boolean;
+	spawnFailed?: boolean;
+}
+
+export type CommandPathEvidence =
+	| { state: "found"; path: string; reason?: never }
+	| { state: "missing" | "not-checked"; reason: string; path?: never };
+
+async function asyncRun(cmd: string, args: string[], opts: CommandPathAsyncOptions): Promise<CommandPathLookupResult> {
+	const { runCommandTreeArgv } = await import("../integrations/process-runner");
+	// node:child_process inherits the current runtime environment, including PATH.
+	const result = await runCommandTreeArgv({
+		args: [cmd, ...args], signal: opts.signal, timeout: opts.timeoutMs ?? 5000,
+		maxOutputBytes: 64 * 1024, stdin: "ignore",
+	});
+	return { ...result, status: result.code };
 }
 
 /**
- * Async command-existence check (see `resolveCommandPath`): `where` on win32,
- * `which` elsewhere, via a bounded Bun.spawn so the TUI path never blocks.
+ * Bounded PATH evidence. Absence means the finder completed with its no-match
+ * code; interruption, invalid output and unavailable finders stay inconclusive.
+ * This does not search managed tool locations or prove functional readiness.
  */
-export async function resolveCommandPathAsync(
+export async function resolveCommandPathEvidenceAsync(
 	cmd: string,
 	opts: CommandPathAsyncOptions = {},
-): Promise<string | null> {
+): Promise<CommandPathEvidence> {
 	const { platform = process.platform, lookup, run } = opts;
-	if (lookup) {
-		try {
-			const onPath = lookup(cmd);
-			if (onPath) return onPath;
-		} catch {
-			/* lookup threw — fall through to the shell finder */
-		}
+	const unchecked = (reason: string): CommandPathEvidence => ({ state: "not-checked", reason });
+	if (opts.signal?.aborted) return unchecked("PATH lookup cancelled");
+	const timeout = opts.timeoutMs ?? 5000;
+	if (!Number.isSafeInteger(timeout) || timeout <= 0 || timeout > 120_000) {
+		return unchecked("Invalid PATH lookup deadline");
 	}
-	const finder = platform === "win32" ? "where" : "which";
-	const result = await (run ?? asyncRun)(finder, [cmd]);
-	if (result.status !== 0) return null;
-	const path = result.stdout?.trim();
-	return path || null;
+	const { posix, win32 } = await import("node:path");
+	const firstPath = (output: string): string | null => {
+		const first = output.trim().split(/\r?\n/)[0]?.trim();
+		// biome-ignore lint/suspicious/noControlCharactersInRegex: Reject terminal controls and NUL in executable paths.
+		if (!first || /[\x00-\x1f\x7f]/.test(first)) return null;
+		return (platform === "win32" ? win32 : posix).isAbsolute(first) ? first : null;
+	};
+	try {
+		if (opts.signal?.aborted) return unchecked("PATH lookup cancelled");
+		if (lookup) {
+			try {
+				const onPath = lookup(cmd);
+				if (opts.signal?.aborted) return unchecked("PATH lookup cancelled");
+				const path = onPath ? firstPath(onPath) : null;
+				if (path) return { state: "found", path };
+			} catch {
+				/* controlled lookup unavailable — fall through to the finder */
+			}
+		}
+		if (opts.signal?.aborted) return unchecked("PATH lookup cancelled");
+		const finder = platform === "win32" ? "where" : "which";
+		const result = await (run ? run(finder, [cmd]) : asyncRun(finder, [cmd], opts));
+		if (opts.signal?.aborted || result.cancelled) return unchecked("PATH lookup cancelled");
+		if (result.timedOut) return unchecked("PATH lookup timed out");
+		if (result.outputLimitExceeded) return unchecked("PATH lookup exceeded the output limit");
+		if (result.spawnFailed) return unchecked("PATH lookup could not start");
+		if (result.status === 1) return { state: "missing", reason: "Not found on PATH" };
+		if (result.status !== 0) return unchecked("PATH lookup did not complete successfully");
+		const path = firstPath(result.stdout);
+		return path ? { state: "found", path } : unchecked("PATH lookup returned no valid absolute path");
+	} catch {
+		return unchecked("PATH lookup failed");
+	}
+}
+
+/** Compatibility projection; new reports should retain the full lookup evidence. */
+export async function resolveCommandPathAsync(cmd: string, opts: CommandPathAsyncOptions = {}): Promise<string | null> {
+	const result = await resolveCommandPathEvidenceAsync(cmd, opts);
+	return result.state === "found" ? result.path : null;
 }
 
 /**

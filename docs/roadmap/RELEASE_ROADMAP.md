@@ -563,18 +563,25 @@ them with the assigned owners. Separate engineering effort from solver compute
 time, downloads, reviewer turnaround and signing/package-feed lead time. Set a
 calendar target only after Wave 1 removes the largest feasibility unknowns.
 
-### First implementation queue
+### Next implementation queue
 
-1. Finalize the R0 work/branch disposition and R1 installer design; add complete
-   inventory/report tests before new installation behavior.
-2. Fix the owned OpenFOAM mesh and retain useful probe errors; pass the live
-   Foundation 13 capability case before attempting qualification.
-3. Resolve SU2 discovery and a reproducible versioned install route.
-4. Prove the host standalone TUI/CLI/MCP build and inventory its runtime assets.
-5. Implement one complete CFD installation route, then qualify both low-speed
-   backends and migrate the public workflow to those shared contracts.
-6. Fix the measured CFD layout failures and MCP startup timeout; add focused
-   regressions, then continue the remaining milestones.
+1. Connect the bounded inventory/report contracts to specialist host probes
+   (#356), then migrate CLI/MCP/feature reporting and implement concrete install
+   plans with verification. Separate routine detection from explicit functional
+   checks; use the same activated environments as the real features.
+2. Enforce per-run wall-resolution acceptance and complete the near-wall mesh
+   studies (#351). The corrected Foundation meshes and complete convergence
+   histories are prerequisites, not numerical qualification.
+3. Resolve the SU2 mesh-statistic NaN (#340) with precise evidence and a tested
+   versioned route, then finish full adapter acceptance and qualification.
+4. Migrate public CFD workflows from the legacy tutorial path to the shared
+   backend contracts, with supported choices and actionable failures (R5).
+5. Fix the remaining small-terminal layouts (#345) and unlabelled geometric
+   exaggeration (#346), driving the actual TUI and inspecting screenshots at
+   every maintained terminal size after UI changes (R6/R7).
+6. Complete native platform/architecture acceptance, remaining security audit,
+   artifact/channel checks and classroom trials under R8–R11. Keep publication
+   behind the final release gate and owner authorization.
 
 ## 8. Stable release decision checklist
 
