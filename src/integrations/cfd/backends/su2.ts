@@ -335,7 +335,7 @@ function requireArtifacts(
 	}
 	const missing: string[] = [];
 	if (!hasRestart) missing.push("restart");
-	if (request.fieldExport.surface && !hasSurface) missing.push("surface");
+	if (!hasSurface) missing.push("surface (required for wall-resolution evidence)");
 	if (request.fieldExport.volume && !hasVolume) missing.push("volume");
 	if (missing.length > 0) {
 		throw new CfdError(
@@ -557,13 +557,25 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 				);
 				const history = materializeHistory(parsedHistory, request.output.maximumSamples);
 				let yPlus: CfdResult["yPlus"];
-				if (request.fieldExport.surface) {
-					const surfaceArtifact = artifacts.find(({ kind }) => kind === "surface");
-					if (surfaceArtifact) {
-						yPlus = parseSu2Surface(
-							await readBounded(surfaceArtifact.path, MAXIMUM_SURFACE_BYTES, "SU2 surface output"),
-						).yPlusSummary;
-					}
+				const surfaceArtifacts = artifacts.filter(({ kind }) => kind === "surface");
+				const surfaceArtifact = surfaceArtifacts[0];
+				// The owned steady case overwrites one final surface file. A numbered
+				// or ambiguous set must not substitute an earlier wall measurement.
+				if (surfaceArtifacts.length > 1 || (surfaceArtifact
+					&& surfaceArtifact.path !== join(caseDir, `${config.files.surface}.csv`))) {
+					throw new CfdError("malformed-output", "SU2 wall evidence requires one unambiguous steady surface file", {
+						backend: "su2", retryable: false,
+					});
+				}
+				if (surfaceArtifact) {
+					const bytes = await readBounded(surfaceArtifact.path, MAXIMUM_SURFACE_BYTES, "SU2 surface output");
+					yPlus = parseSu2Surface(bytes).yPlusSummary;
+					const sha256 = createHash("sha256").update(bytes).digest("hex");
+					artifacts = artifacts.map((artifact) => artifact !== surfaceArtifact ? artifact : Object.freeze({
+						...artifact, sha256,
+						// Keep the measured raw evidence when optional surface export is off.
+						...(request.fieldExport.surface ? {} : { kind: "log" as const, format: "su2-wall-y-plus" }),
+					}));
 				}
 				let convergence = evaluateSteadyConvergence(
 					{
@@ -649,6 +661,7 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 							numericalModel: SU2_LOW_SPEED_STEADY_PRESET.numericalModel,
 							turbulenceModel: "SpalartAllmaras",
 							wallTreatment: SU2_LOW_SPEED_STEADY_PRESET.wallTreatment,
+							wallResolution: SU2_LOW_SPEED_STEADY_PRESET.wallResolution,
 							solverFamily: SU2_LOW_SPEED_STEADY_PRESET.solver,
 							spatialOrder: SU2_LOW_SPEED_STEADY_PRESET.spatialOrder,
 							referenceConvention: config.referenceConvention,

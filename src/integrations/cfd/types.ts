@@ -3,6 +3,7 @@ import type { CfdConvergenceEvidence, SteadyConvergencePolicy } from "./converge
 import { CfdError } from "./errors";
 import { canonicalizeCfdGeometry } from "./geometry";
 import { getCfdMeshParameters } from "./mesh/types";
+import { evaluateCfdWallResolution, type CfdWallResolutionEvidence, type CfdWallResolutionPolicy } from "./wall-resolution";
 
 export const CFD_BACKEND_IDS = ["openfoam", "su2"] as const;
 export const CFD_BACKEND_PREFERENCES = ["auto", ...CFD_BACKEND_IDS] as const;
@@ -301,6 +302,7 @@ export interface CfdModelProvenance {
 	readonly turbulenceModel: string;
 	readonly transitionModel?: string;
 	readonly wallTreatment?: string;
+	readonly wallResolution?: CfdWallResolutionPolicy;
 	readonly solverFamily: string;
 	readonly spatialOrder: number;
 	readonly referenceConvention: CfdReferenceConvention;
@@ -361,6 +363,7 @@ export interface CfdResult {
 	readonly residualHistory: CfdResidualHistory;
 	readonly mesh?: CfdMeshMetadata;
 	readonly yPlus?: CfdYPlusMetadata;
+	readonly wallResolution: CfdWallResolutionEvidence;
 	readonly artifacts: readonly CfdArtifactDescriptor[];
 	readonly provenance: CfdProvenance;
 }
@@ -373,6 +376,7 @@ export interface CfdResultInput
 		| "coefficientHistory"
 		| "residualHistory"
 		| "artifacts"
+		| "wallResolution"
 	> {
 	readonly topTransition?: number;
 	readonly bottomTransition?: number;
@@ -461,8 +465,12 @@ export function createCfdResult(input: CfdResultInput): CfdResult {
 		);
 	}
 
+	const wallResolution = evaluateCfdWallResolution(input.provenance, input.yPlus);
 	return Object.freeze({
 		...input,
+		support: input.support === "qualified" && wallResolution.state === "failed" ? "diagnostic-only" : input.support,
+		wallResolution,
+		yPlus: input.yPlus ? Object.freeze({ ...input.yPlus }) : undefined,
 		topTransition,
 		bottomTransition,
 		coefficientHistory,
@@ -474,6 +482,9 @@ export function createCfdResult(input: CfdResultInput): CfdResult {
 				? {
 						model: Object.freeze({
 							...input.provenance.model,
+							...(input.provenance.model.wallResolution ? {
+								wallResolution: Object.freeze({ ...input.provenance.model.wallResolution }),
+							} : {}),
 							referenceConvention: Object.freeze({
 								...input.provenance.model.referenceConvention,
 								dragDirection: Object.freeze([
@@ -525,11 +536,7 @@ export interface CfdJsonResult
 }
 
 export function toCfdJsonResult(result: CfdResult): CfdJsonResult {
-	validateFiniteOutput(result.CL, "CL", result.backend);
-	validateFiniteOutput(result.CD, "CD", result.backend);
-	validateFiniteOutput(result.CM, "CM", result.backend);
-	validateTransition(result.topTransition, "topTransition", result.backend);
-	validateTransition(result.bottomTransition, "bottomTransition", result.backend);
+	result = createCfdResult(result);
 	const fields: Record<string, number[]> = {};
 	for (const field in result.residualHistory.fields) {
 		fields[field] = Array.from(result.residualHistory.fields[field]);

@@ -629,6 +629,7 @@ function validateObservation(
 	run: QualificationRunSpec,
 	observation: QualificationRunObservation,
 	failures: QualificationSummaryFailure[],
+	maximumYPlus: number | undefined,
 ): boolean {
 	let valid = true;
 	const identity = (
@@ -717,6 +718,14 @@ function validateObservation(
 		if (typeof observation.residualPassed !== "boolean" || typeof observation.forceWindowPassed !== "boolean") {
 			valid = false;
 			failures.push(failure("run-output-malformed", "run convergence evidence is incomplete", run.id));
+		}
+		if (maximumYPlus !== undefined && (!observation.nearWall
+			|| !Number.isFinite(observation.nearWall.maximumYPlus)
+			|| observation.nearWall.maximumYPlus > maximumYPlus)) {
+			// A wall acceptance failure does not invalidate finite coefficients or
+			// convergence measurements. Keep those independent criteria truthful.
+			failures.push(failure("run-wall-resolution-failed",
+				`each completed qualification run requires measured maximum wall y+ <= ${maximumYPlus}`, run.id));
 		}
 	}
 	for (const [label, bytes, maximum] of [
@@ -1110,7 +1119,7 @@ export async function runQualificationTransaction(
 			} catch (cause) {
 				observation = thrownObservation(run, cause);
 			}
-			const valid = validateObservation(run, observation, transactionFailures);
+			const valid = validateObservation(run, observation, transactionFailures, options.caseDefinition.nearWallMaximumYPlus);
 			records.push(Object.freeze({ run, observation, valid }));
 		}
 	} finally {
@@ -1119,6 +1128,14 @@ export async function runQualificationTransaction(
 
 	const bufferedFiles: BufferedFile[] = [];
 	const generatedArtifactDigests: Record<string, string> = { ...options.caseDefinition.artifactDigests };
+	const wallRuns = records.filter(({ run }) => run.kind !== "negative-path").map((record) => Object.freeze({
+		runId: record.run.id,
+		...record.observation.nearWall,
+		passed: record.valid && record.observation.status === "completed"
+			&& options.caseDefinition.nearWallMaximumYPlus !== undefined
+			&& record.observation.nearWall !== undefined
+			&& record.observation.nearWall.maximumYPlus <= options.caseDefinition.nearWallMaximumYPlus,
+	}));
 	let surfaceArtifact: NonNullable<QualificationEvidence["surfaceEvidence"]> | undefined;
 	let nearWallArtifact: NonNullable<QualificationEvidence["nearWallEvidence"]> | undefined;
 	for (const record of records) {
@@ -1149,14 +1166,19 @@ export async function runQualificationTransaction(
 		}
 		if (record.run.id === "mesh-medium" && record.valid && record.observation.nearWall) {
 			const path = `${root}/near-wall.json`;
-			const bytes = jsonBytes(record.observation.nearWall);
+			const bytes = jsonBytes({
+				...record.observation.nearWall,
+				maximumYPlusLimit: options.caseDefinition.nearWallMaximumYPlus,
+				runs: wallRuns,
+			});
 			const evidencePath = `${options.artifactPathPrefix}/${path}`;
 			const sha256 = digest(bytes);
 			bufferedFiles.push(Object.freeze({ path, bytes }));
 			generatedArtifactDigests[evidencePath] = sha256;
 			nearWallArtifact = Object.freeze({
 				passed:
-					options.caseDefinition.nearWallFirstCellHeight !== undefined
+					wallRuns.length > 0 && wallRuns.every(({ passed }) => passed)
+					&& options.caseDefinition.nearWallFirstCellHeight !== undefined
 					&& options.caseDefinition.nearWallMaximumYPlus !== undefined
 					&& record.observation.nearWall.firstCellHeight
 						=== options.caseDefinition.nearWallFirstCellHeight

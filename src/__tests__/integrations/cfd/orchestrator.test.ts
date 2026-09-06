@@ -186,6 +186,19 @@ function fakeBackend(id: CfdBackendId, options: FakeOptions = {}): CfdBackend {
 afterEach(() => clearCfdBackendsForTests());
 
 describe("CFD orchestration", () => {
+	test.each(["openfoam", "su2"] as const)("rechecks wall evidence from a raw %s backend result", async (id) => {
+		const backend = fakeBackend(id);
+		registerCfdBackend({ ...backend, async execute(prepared, emit) {
+			const raw = await backend.execute(prepared, emit);
+			return { ...raw, provenance: { ...raw.provenance, physicalContract: `${id}-inc-rans-sa-low-speed-steady-v2` } };
+		} });
+		const result = await runCfd({ ...input, backend: id });
+		expect(result.convergence.state).toBe("converged");
+		expect(result.support).toBe("diagnostic-only");
+		expect(result.wallResolution.state).toBe("failed");
+		expect(result.wallResolution.reasons.join(" ")).toContain("missing final wall y-plus measurements");
+	});
+
 	test("auto selects only an installed, capable, qualified backend", async () => {
 		const events: string[] = [];
 		registerCfdBackend(fakeBackend("openfoam", { support: "diagnostic-only", events }));

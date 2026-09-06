@@ -216,6 +216,24 @@ function capability(
 }
 
 describe("owned OpenFOAM low-speed case", () => {
+	test.each([0.9, 1, 1.5])("uses final maximum y+ %s to gate an otherwise qualified result without optional exports", async (maximum) => {
+		const solver = fakeOpenFOAMSolver([]);
+		const backend = createOpenFOAMBackend({
+			gmshRun: fakeOpenFOAMTools([]),
+			solverRun: async (command) => {
+				const output = await solver(command);
+				writeFileSync(join(command.cwd!, "postProcessing/yPlus/0/yPlus.dat"), `2500 airfoil-wall 0.2 ${maximum} 0.8\n`);
+				return output;
+			},
+		});
+		const cfdRequest = { ...request(), fieldExport: { surface: false, volume: false, fields: [] } };
+		const result = await backend.execute(await backend.prepare(cfdRequest, capability()));
+		expect(result.convergence.state).toBe("converged");
+		expect(result.support).toBe(maximum <= 1 ? "qualified" : "diagnostic-only");
+		expect(result.wallResolution).toMatchObject({ state: maximum <= 1 ? "passed" : "failed", maximumYPlus: 1, measuredMaximumYPlus: maximum });
+		expect(result.provenance.model?.wallResolution).toEqual({ maximumYPlus: 1 });
+	});
+
 	test.each(["missing", "empty"])("rejects a %s final field without converting an earlier snapshot", async (kind) => {
 		const calls: RunCommandTreeArgvOptions[] = [];
 		const solver = fakeOpenFOAMSolver(calls);
@@ -735,9 +753,10 @@ describe("owned OpenFOAM low-speed case", () => {
 			requestId: cfdRequest.id,
 			backend: "openfoam",
 			status: "completed",
-			support: "qualified",
+			support: "diagnostic-only",
 			mesh: { cellCount: 1, dimensionality: "3d", generator: "Gmsh 4.15.2", physicalChord: 1.5, span: 0.1 * 1.5, firstCellHeight: 0.00025 * 1.5 },
 			yPlus: { minimum: 0.2, maximum: 1.5, average: 0.8 },
+			wallResolution: { state: "failed", maximumYPlus: 1, measuredMaximumYPlus: 1.5 },
 		});
 		expect(result.convergence.state).toBe("converged");
 		expect(result.CL).toBeCloseTo(0.45001);

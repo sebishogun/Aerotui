@@ -45,7 +45,7 @@ fixed compact Help/navigation layouts with real-terminal screenshots, and passed
 the complete suite at `4ee7a991` (2,980 pass, 10 skip, no failures). Owned
 OpenFOAM now checks complete iteration evidence and exports verified final
 snapshots, with real Foundation 13 coverage. These are implementation milestones;
-near-wall acceptance, numerical qualification, unified installation, remaining
+near-wall mesh qualification, numerical qualification, unified installation, remaining
 student workflows and the native release matrix are still open.
 
 Recent local release work adds truthful VSP setup actions, persistent OpenFOAM
@@ -53,11 +53,19 @@ installation detection with installation/configuration invalidation, and
 corrected CFD student guidance. Cached detection measured about 4 ms in a fresh
 process; this is not a whole-app startup measurement. The long-path XFOIL failure
 found by broad testing is corrected locally. The latest full terminal matrix
-completed 60 captures. Pixel comparison later disproved the reported missing
+completed 72 captures, with a separate unobscured 160×50 Chat recapture recorded
+in the execution log. Pixel comparison disproved the reported missing
 glyphs (#365): the alleged broken and working title/footer regions are identical.
 Chat first-run setup and agent/provider details now wrap and page by keyboard;
 the guide names supported providers and their actual setup steps (#345/#372).
 Populated Chat views and the other compact layouts still need acceptance.
+
+Per-run wall-resolution acceptance now uses the measured final maximum y+
+against the matched SA contract limit of 1, independently of convergence.
+SU2 collects this evidence even with optional surface export disabled. Every
+positive qualification-study run must pass the declared wall limit. Live coarse
+Foundation 13 runs still exceed it (maximum y+ about 125.09), so mesh refinement,
+reference accuracy, repeats and qualification remain open under #351.
 Detailed tests and limitations are in the execution record.
 
 VSP tab entry no longer changes desktop preferences. Explicit GUI launches use
@@ -298,9 +306,12 @@ editing. General setup and feature-specific setup use the same plans.
   current generic model-probe failure hides the useful cause.
 - [ ] Cover symmetric and cambered profiles, supported trailing edges, angle and
   force-axis conventions, invalid geometry and coarse/medium/fine meshes.
-- [ ] Pass a bounded live Foundation 13 owned case, including model load, solver
-  start, finite outputs and expected surface/volume artifacts. Validate other
-  OpenFOAM families separately before advertising them.
+- [x] Pass a bounded live Foundation 13 owned case, including model load, solver
+  start, finite outputs and verified final surface/volume artifacts. Other
+  OpenFOAM families remain unaccepted and need separate live validation.
+- [x] Enforce the matched SA wall-resolution limit on every result and every
+  positive qualification-study run, preserving convergence and coefficient
+  evidence separately. Missing/excessive measured y+ cannot qualify (#351).
 - [ ] Locate or reproducibly install SU2 and pass the AeroTUI-generated case;
   keep its earlier external reference sanity result separate.
 - [ ] Pin reviewed qualification environments and replace `UNREVIEWED` inputs.
@@ -601,9 +612,10 @@ calendar target only after Wave 1 removes the largest feasibility unknowns.
    (#356), then migrate CLI/MCP/feature reporting and implement concrete install
    plans with verification. Separate routine detection from explicit functional
    checks; use the same activated environments as the real features.
-2. Enforce per-run wall-resolution acceptance and complete the near-wall mesh
-   studies (#351). The corrected Foundation meshes and complete convergence
-   histories are prerequisites, not numerical qualification.
+2. Complete the measured near-wall mesh studies (#351). Per-run acceptance is
+   enforced locally; the current meshes still exceed the wall limit. Preserve
+   mesh validity and physical-chord scaling while completing GCI, reference
+   accuracy, repeatability and perturbation checks.
 3. Resolve the SU2 mesh-statistic NaN (#340) with precise evidence and a tested
    versioned route, then finish full adapter acceptance and qualification.
 4. Migrate public CFD workflows from the legacy tutorial path to the shared

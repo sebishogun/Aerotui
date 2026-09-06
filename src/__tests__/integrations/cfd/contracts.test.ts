@@ -8,6 +8,9 @@ import {
 	toCfdJsonResult,
 } from "../../../integrations/cfd/types";
 import { CFD_FAILURE_CODES, CfdError } from "../../../integrations/cfd/errors";
+import { cfdWindReferenceConvention } from "../../../integrations/cfd/reference";
+import { OPENFOAM_LOW_SPEED_STEADY_PRESET } from "../../../integrations/cfd/openfoam/presets";
+import type { CfdResultInput } from "../../../integrations/cfd/types";
 
 const convergence = {
 	state: "converged" as const,
@@ -146,6 +149,82 @@ describe("neutral CFD request contract", () => {
 });
 
 describe("neutral CFD result contract", () => {
+	function wallResolvedInput(): CfdResultInput {
+		const base = resultInput();
+		const preset = OPENFOAM_LOW_SPEED_STEADY_PRESET;
+		return {
+			...base, support: "qualified", yPlus: { minimum: 0.1, maximum: 1, average: 0.5 },
+			provenance: { ...base.provenance, physicalContract: preset.physicalContract, model: {
+				physicalModel: preset.physicalModel, numericalModel: preset.numericalModel,
+				turbulenceModel: preset.turbulenceModel, wallTreatment: preset.wallTreatment,
+				wallResolution: { maximumYPlus: 1 }, solverFamily: "incompressibleFluid", spatialOrder: 2,
+				referenceConvention: cfdWindReferenceConvention(0), convergence: preset.convergence,
+			} },
+		};
+	}
+
+	test.each([0, 1, 1.000001, 174.5])("checks measured maximum wall y+ %s independently of convergence", (maximum) => {
+		const result = createCfdResult({ ...wallResolvedInput(), yPlus: { minimum: 0, maximum, average: maximum / 2 } });
+		expect(result.convergence.state).toBe("converged");
+		expect(result.support).toBe(maximum <= 1 ? "qualified" : "diagnostic-only");
+		expect(result.wallResolution).toMatchObject({
+			state: maximum <= 1 ? "passed" : "failed", maximumYPlus: 1, measuredMaximumYPlus: maximum,
+		});
+		if (maximum > 1) expect(result.wallResolution.reasons.join(" ")).toContain("exceeds");
+		expect(toCfdJsonResult(result).wallResolution).toEqual(result.wallResolution);
+	});
+
+	test.each(["measurement", "policy", "model", "wall treatment", "looser policy"])("fails closed when wall-resolved evidence has %s missing or inconsistent", (missing) => {
+		const base = wallResolvedInput();
+		const model = base.provenance.model!;
+		const result = createCfdResult({
+			...base,
+			yPlus: missing === "measurement" ? undefined : base.yPlus,
+			provenance: { ...base.provenance, model: missing === "model" ? undefined : {
+				...model, wallTreatment: missing === "wall treatment" ? "wall-functions" : model.wallTreatment,
+				wallResolution: missing === "policy" ? undefined : { maximumYPlus: missing === "looser policy" ? 100 : 1 },
+			} },
+		});
+		expect(result.support).toBe("diagnostic-only");
+		expect(result.wallResolution.state).toBe("failed");
+		expect(result.wallResolution.reasons.length).toBeGreaterThan(0);
+	});
+
+	test.each([
+		{ minimum: -1, maximum: 1, average: 0 },
+		{ minimum: 0, maximum: Number.NaN, average: 0 },
+		{ minimum: 0, maximum: Number.POSITIVE_INFINITY, average: 0 },
+		{ minimum: 1, maximum: 0.5, average: 0.7 },
+		{ minimum: 0, maximum: 1, average: 2 },
+	])("rejects invalid measured y-plus %j", (yPlus) => {
+		expect(() => createCfdResult({ ...wallResolvedInput(), yPlus })).toThrow(expect.objectContaining({ code: "malformed-output" }));
+	});
+
+	test("copies and freezes wall evidence, without upgrading diagnostic capability support", () => {
+		const base = wallResolvedInput();
+		const result = createCfdResult({ ...base, support: "diagnostic-only" });
+		expect(result.support).toBe("diagnostic-only");
+		expect(result.wallResolution.state).toBe("passed");
+		expect(result.yPlus).not.toBe(base.yPlus);
+		expect(Object.isFrozen(result.yPlus)).toBe(true);
+		expect(Object.isFrozen(result.provenance.model?.wallResolution)).toBe(true);
+		expect(Object.isFrozen(result.wallResolution.reasons)).toBe(true);
+	});
+
+	test("recomputes wall acceptance when serializing a result with a forged pass", () => {
+		const passed = createCfdResult(wallResolvedInput());
+		const json = toCfdJsonResult({ ...passed, yPlus: { minimum: 2, maximum: 100, average: 50 } });
+		expect(json.support).toBe("diagnostic-only");
+		expect(json.wallResolution.state).toBe("failed");
+	});
+
+	test.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])("rejects an invalid wall limit %s", (maximumYPlus) => {
+		const base = wallResolvedInput();
+		expect(() => createCfdResult({ ...base, provenance: {
+			...base.provenance, model: { ...base.provenance.model!, wallResolution: { maximumYPlus } },
+		} })).toThrow(expect.objectContaining({ code: "malformed-output" }));
+	});
+
 	test("stores unknown transitions as NaN and projects only those unknowns to null", () => {
 		const result = createCfdResult(resultInput());
 		expect(Number.isNaN(result.topTransition)).toBe(true);

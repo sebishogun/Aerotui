@@ -51,7 +51,7 @@ const liveTestName = skipReason
 	? `SU2 live integration skipped: ${skipReason}`
 	: "runs the generated NACA 0012 case through SU2 8.5.0";
 
-async function prepareLiveCase(root: string) {
+async function prepareLiveCase(root: string, surfaceExport = true) {
 	const airfoil = generateNACA4("0012");
 	const request = createCfdRequest({
 		geometry: { name: airfoil.name, ...airfoil.coordinates! },
@@ -64,7 +64,7 @@ async function prepareLiveCase(root: string) {
 		iterations: 200,
 		signal: AbortSignal.timeout(180_000),
 		output: { sampleEvery: 25, maximumSamples: 500 },
-		fieldExport: { surface: true, volume: false, fields: ["p", "U", "nuTilda"] },
+		fieldExport: { surface: surfaceExport, volume: false, fields: ["p", "U", "nuTilda"] },
 	});
 	const capability: CfdCapabilityReport = {
 		backend: "su2",
@@ -124,7 +124,8 @@ liveTest(liveTestName, async () => {
 liveTest("SU2 8.5.0 output retains required fields and uses the full convergence budget", async () => {
 	const root = await mkdtemp(join(tmpdir(), "aerotui-su2-output-"));
 	try {
-		const { prepared } = await prepareLiveCase(root);
+		const { prepared } = await prepareLiveCase(root, false);
+		expect(prepared.request.fieldExport.surface).toBe(false);
 		const output = await runCommandTreeArgv({
 			args: [su2Executable!, SU2_CONFIG_FILENAME, "--threads", "2"],
 			cwd: prepared.caseDir, timeout: 150_000, signal: prepared.request.signal,
@@ -137,6 +138,7 @@ liveTest("SU2 8.5.0 output retains required fields and uses the full convergence
 		expect(parsed.yPlusSummary.maximum).toBeGreaterThan(0);
 		expect(parsed.yPlusSummary.minimum).toBeLessThanOrEqual(parsed.yPlusSummary.average!);
 		expect(parsed.yPlusSummary.average!).toBeLessThanOrEqual(parsed.yPlusSummary.maximum);
+		console.info("SU2 live wall measurement without surface export", JSON.stringify(parsed.yPlusSummary));
 		const history = parseSu2History(await readFile(join(prepared.caseDir, "history.csv")));
 		expect(history.count).toBe(200);
 		expect(history.final.iteration).toBe(199);

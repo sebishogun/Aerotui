@@ -1,6 +1,7 @@
 import type { SteadyConvergencePolicy } from "../convergence";
 import type { CfdReferenceConvention } from "../types";
 import { cfdWindReferenceConvention } from "../reference";
+import { LOW_SPEED_SA_WALL_RESOLUTION, type CfdWallResolutionPolicy } from "../wall-resolution";
 
 export type SupportedOpenFOAMDistribution = "foundation" | "opencfd";
 
@@ -19,6 +20,7 @@ export interface OpenFOAMLowSpeedSteadyPreset {
 	readonly numericalModel: "steady-simple-second-order";
 	readonly turbulenceModel: "SpalartAllmaras";
 	readonly wallTreatment: "wall-resolved-first-cell";
+	readonly wallResolution: CfdWallResolutionPolicy;
 	readonly spatialOrder: 2;
 	readonly referenceDensity: number;
 	readonly referenceSpeedOfSound: number;
@@ -40,6 +42,7 @@ export const OPENFOAM_LOW_SPEED_STEADY_PRESET: OpenFOAMLowSpeedSteadyPreset = Ob
 	numericalModel: "steady-simple-second-order",
 	turbulenceModel: "SpalartAllmaras",
 	wallTreatment: "wall-resolved-first-cell",
+	wallResolution: LOW_SPEED_SA_WALL_RESOLUTION,
 	spatialOrder: 2,
 	referenceDensity: 1.225,
 	referenceSpeedOfSound: 340.294,

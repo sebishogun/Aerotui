@@ -1334,3 +1334,80 @@ layout slice, not populated chat/editor/workspace layouts, actual model-provider
 requests, student trials or the remaining #345 tabs. CFD scientific qualification,
 unified installer completion, structural modeling (#371), native targets and
 publication gates remain open. Nothing was pushed, merged or published.
+
+### 2026-09-06 — Per-run wall-resolution acceptance (#351)
+
+Both matched SA backends previously decided runtime support from process
+completion, convergence and the capability manifest without using their measured
+y-plus output. SU2 also skipped that measurement when optional surface export
+was disabled. The result constructor now derives immutable `wallResolution`
+evidence, with the declared maximum y+ limit and a reason for each failure.
+Both owned presets share the limit **1**. Missing model policy/measurements,
+inconsistent owned model metadata or excessive y+ prevent qualified runtime
+support independently of convergence. Invalid numerical metadata is rejected.
+JSON serialization and the orchestrator recompute the check from the measurement;
+an incoming pass cannot override it. Passing wall resolution cannot upgrade an
+unqualified backend capability.
+
+SU2 always requests the canonical steady surface CSV and retains its measured
+bytes' hash. If optional surface export is off, a retained case exposes that raw
+measurement as a `su2-wall-y-plus` log artifact. Numbered or ambiguous surface
+alternatives are rejected instead of selecting a possibly earlier snapshot.
+OpenFOAM continues to require the final-time `airfoil-wall` measurement file.
+
+The qualification transaction previously assessed the declared y-plus limit
+only on `mesh-medium`. It now requires every completed mesh, repeat and
+perturbation run to supply a measurement within the declared limit. Failed
+wall measurements remain in raw output and prevent study qualification.
+Wall acceptance is separate from observation validity: valid coefficients,
+convergence, mesh trends, repeats and perturbation measurements stay available
+even when y+ fails. The near-wall artifact records every positive run's
+measurement/pass state and the declared limit, and its aggregate pass requires
+all those runs. Independent review caught an initial implementation that falsely
+invalidated convergence and coefficient criteria on wall-only failures; it was
+corrected, with all **18 runner tests** passing and explicit checks against those
+false failure codes (`/tmp/aerotui-wall-qualification-reviewed.log`).
+The qualification CLI uses the same shared limit as the runtime presets.
+
+Regression evidence: `/tmp/aerotui-wall-resolution-red.log` reproduced 23
+missing-check/output-policy failures. The direct contracts, owned OpenFOAM,
+SU2 adapter/config and orchestrator checks pass **135 tests**
+(`/tmp/aerotui-wall-resolution-targeted.log`). Qualification-runner checks pass
+**18 tests**, including missing/excessive measurements outside the medium mesh
+(`/tmp/aerotui-wall-qualification-green.log`); the initial failing cases are in
+`/tmp/aerotui-wall-qualification-red.log`.
+
+Real Foundation 13 acceptance passes **5 tests in 80.05 seconds**
+(`/tmp/aerotui-wall-resolution-openfoam-live.log`). At Re 6 million, Mach 0.15,
+alpha 5 degrees and 203 iterations, the coarse mesh gives maximum y+
+**125.08760993** at both physical chord 1 m and 0.5 m. Both results explicitly
+fail wall acceptance and remain diagnostic-only. This is evidence for the gate
+and dimensional similarity, not converged reference accuracy.
+
+Official SU2 8.5.0 output-contract acceptance passes **1 selected test in 21.66
+seconds** (`/tmp/aerotui-wall-resolution-su2-live.log`). With optional surface
+export disabled, the generated case still writes complete 200-iteration history
+and finite wall measurements: maximum y+ **49.86889051145352**. This isolated
+file-output test does not bypass or resolve the full adapter's upstream
+mesh-statistic NaN blocker (#340).
+
+The physical model IDs and first-cell mesh settings are unchanged. New solver
+evidence must still be generated and reviewed before any support promotion.
+Measured wall refinement, unchanged mesh-quality checks, reference accuracy,
+GCI, clean repeats and perturbations for both backends remain open under #351.
+The new wall-resolution source is pending in the security inventory: 699 paths,
+675 pending, 18 fixed and six reviewed clean. No TUI component changed in this
+slice; the preceding inspected 72-capture matrix and unobscured large Chat
+recapture remain the visual baseline.
+
+Final verification after the review correction: **3,293 pass, 11 skipped,
+0 failures**, 3,304 tests across 268 files in **196.01 seconds**
+(`/tmp/aerotui-wall-resolution-final-full-suite.log`). The earlier full run also
+passed before that correction (`/tmp/aerotui-wall-resolution-full-suite.log`,
+203.58 seconds). Final typecheck and lint pass in
+`/tmp/aerotui-wall-resolution-reviewed-{types,lint}.log`; the support manifest
+check passes and its qualified tuple list remains empty
+(`/tmp/aerotui-wall-resolution-support.log`). Independent review confirmed the
+runner correction and found no remaining important scoped findings. All launched
+verification processes settled successfully. No release qualification, merge,
+push or publication is claimed by this acceptance-gating change.

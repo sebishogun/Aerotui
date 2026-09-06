@@ -505,7 +505,7 @@ describe("SU2 neutral backend", () => {
 	])("applies the resolved acceptance to $name", async ({ iterations, nu, drift, pressureLimit, velocityY = -7, velocityZ = -7, state: expected }) => {
 		const history = [convergedHistory.split("\n")[0], ...Array.from({ length: 100 }, (_, index) =>
 			`${index},-7,-7,${velocityY},${velocityZ},${nu},${0.45 + index * drift},0.0082,-0.02`), ""].join("\n");
-		const fixture = backendFixture({ solver: { history } });
+		const fixture = backendFixture({ solver: { history, surface: validSurface.replace("1.5", "1.0") } });
 		const cfdRequest = request({ iterations, ...(pressureLimit ? { convergence: {
 			...baseInput.convergence!, residualLimits: { p: pressureLimit, U: 1e-5 },
 		} } : {}) });
@@ -518,7 +518,39 @@ describe("SU2 neutral backend", () => {
 		if (iterations === 200) expect(result.convergence.reasons).toContain("unexpected final solver iteration: expected 199, got 99");
 	});
 
+	test.each([0.9, 1, 1.5])("measures final wall y+ %s even when surface export is disabled", async (maximum) => {
+		const history = [convergedHistory.split("\n")[0], ...Array.from({ length: 100 }, (_, index) =>
+			`${index},-7,-7,-7,-7,-7,0.45,0.0082,-0.02`), ""].join("\n");
+		const fixture = backendFixture({ solver: { history, surface: validSurface.replace("1.5", String(maximum)) } });
+		const cfdRequest = request({ iterations: 100, fieldExport: { surface: false, volume: false } });
+		const result = await fixture.backend.execute(await fixture.backend.prepare(cfdRequest, fixture.capability));
+		expect(result.convergence.state).toBe("converged");
+		expect(result.support).toBe(maximum <= 1 ? "qualified" : "diagnostic-only");
+		expect(result.yPlus?.maximum).toBe(maximum);
+		expect(result.wallResolution).toMatchObject({ state: maximum <= 1 ? "passed" : "failed", maximumYPlus: 1, measuredMaximumYPlus: maximum });
+		expect(result.provenance.model?.wallResolution).toEqual({ maximumYPlus: 1 });
+		expect(result.artifacts.some(({ kind }) => kind === "surface")).toBe(false);
+		expect(result.artifacts).toContainEqual(expect.objectContaining({
+			kind: "log", format: "su2-wall-y-plus", sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+		}));
+	});
+
+	test.each([false, true])("rejects numbered wall evidence instead of choosing a possibly earlier measurement (canonical present: %s)", async (canonical) => {
+		const fixture = backendFixture({ solver: { surface: canonical ? validSurface : null } });
+		const prepared = await fixture.backend.prepare(request(), fixture.capability);
+		writeFileSync(join(prepared.caseDir, "surface_flow_00001.csv"), validSurface);
+		await expect(fixture.backend.execute(prepared)).rejects.toMatchObject({ code: "malformed-output" });
+	});
+
+	test("rejects missing wall output even when optional surface export is disabled", async () => {
+		const fixture = backendFixture({ solver: { surface: null } });
+		const cfdRequest = request({ fieldExport: { surface: false, volume: false } });
+		await expect(fixture.backend.execute(await fixture.backend.prepare(cfdRequest, fixture.capability)))
+			.rejects.toMatchObject({ code: "field-conversion-failure" });
+	});
+
 	test("keeps completed, unconverged, and diagnostic support states separate", async () => {
+		// Process completion alone is independent of both convergence and wall resolution.
 		const fixture = backendFixture({ solver: { history: unconvergedHistory } });
 		const prepared = await fixture.backend.prepare(
 			request({ iterations: 25, output: { sampleEvery: 20, maximumSamples: 10 } }),

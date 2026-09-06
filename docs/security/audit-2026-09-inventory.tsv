@@ -497,6 +497,7 @@ src/integrations/cfd/su2/history-parser.ts	3	pending
 src/integrations/cfd/su2/presets.ts	3	pending
 src/integrations/cfd/su2/surface-parser.ts	3	pending
 src/integrations/cfd/types.ts	3	pending
+src/integrations/cfd/wall-resolution.ts	3	pending
 src/integrations/deps/catalog.ts	5	pending
 src/integrations/deps/cfd-probe.ts	5	pending
 src/integrations/deps/checker.ts	5	pending

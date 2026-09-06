@@ -253,6 +253,18 @@ The two periodic field snapshots
 retained by `purgeWrite` plus the final snapshot keep field storage bounded;
 returned plot histories keep a dense tail without reducing validation evidence.
 
+Both owned wall-resolved SA contracts declare maximum wall y+ **1**. Neutral
+results derive separate immutable `wallResolution` evidence from the actual
+measurement and declared model policy. Missing measurements/policy or excessive
+y+ keep an otherwise converged, supported run `diagnostic-only`, with explicit
+reasons. Malformed measurements fail output validation. Serialization and the
+orchestrator recompute this evidence instead of trusting an incoming pass.
+The qualification runner applies the same declared limit to every completed
+mesh, repeat and perturbation run; passing only the medium mesh is insufficient.
+Failed observations remain in the retained raw evidence. This acceptance check
+does not establish reference accuracy or qualify the current coarse/medium/fine
+mesh family; measured first-cell refinement and the full study remain open (#351).
+
 The adapter must distinguish:
 
 - process reached configured end condition;
@@ -302,6 +314,12 @@ iteration independently of screen/field export cadence, and the neutral velocity
 criterion uses the worst of all three components. Successful exit with missing,
 duplicate or unordered iterations or insufficient history remains unqualified.
 Timeout and cancellation stay independent of this stopping policy.
+
+`SURFACE_CSV` is always generated for final wall measurements, including when
+optional surface export is disabled. The owned steady adapter accepts one
+canonical `surface_flow.csv` and rejects ambiguous or numbered alternatives.
+When case retention is enabled, the measured file is hashed and retained as a
+`su2-wall-y-plus` log artifact if a public surface export was not requested.
 
 SU2 is selectable only for backend/version/preset pairs represented in the
 qualified support manifest. An installed but unqualified version is reported as

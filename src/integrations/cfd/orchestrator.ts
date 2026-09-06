@@ -15,6 +15,7 @@ import {
 import {
 	CFD_BACKEND_IDS,
 	createCfdRequest,
+	createCfdResult,
 	type CfdBackendId,
 	type CfdRequest,
 	type CfdRequestInput,
@@ -264,7 +265,7 @@ async function executeSelection(
 			{ backend: selection.backend.id, retryable: false },
 		);
 	}
-	return result;
+	return createCfdResult(result);
 }
 
 export async function runCfd(input: CfdRequestInput, options: RunCfdOptions = {}): Promise<CfdResult> {

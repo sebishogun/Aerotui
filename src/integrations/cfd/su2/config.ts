@@ -174,7 +174,8 @@ export function createSu2LowSpeedConfig(request: CfdRequest): Su2LowSpeedConfig 
 	requirePositive(dynamicViscosity, "derived dynamic viscosity");
 	const outputFiles: Su2OutputFile[] = ["RESTART"];
 	if (request.fieldExport.volume) outputFiles.push("PARAVIEW");
-	if (request.fieldExport.surface) outputFiles.push("SURFACE_CSV");
+	// The SA acceptance check needs final wall y-plus even without a public surface export.
+	outputFiles.push("SURFACE_CSV");
 
 	return Object.freeze({
 		presetId: preset.id,

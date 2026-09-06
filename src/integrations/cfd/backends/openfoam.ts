@@ -1001,6 +1001,7 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 								numericalModel: definition.numericalModel,
 								turbulenceModel: definition.turbulenceModel,
 								wallTreatment: definition.wallTreatment,
+								wallResolution: OPENFOAM_LOW_SPEED_STEADY_PRESET.wallResolution,
 								solverFamily: definition.familyPreset.solverFamily,
 								spatialOrder: OPENFOAM_LOW_SPEED_STEADY_PRESET.spatialOrder,
 								referenceConvention: definition.referenceConvention,

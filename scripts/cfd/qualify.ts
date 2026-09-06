@@ -5,6 +5,7 @@ import { basename, dirname, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import type { CfdBackend, CfdCapabilityReport, CfdPreparedCase } from "../../src/integrations/cfd/backend";
 import { CfdError } from "../../src/integrations/cfd/errors";
+import { LOW_SPEED_SA_WALL_RESOLUTION } from "../../src/integrations/cfd/wall-resolution";
 import {
 	createOpenFOAMLowSpeedCaseDefinition,
 	renderOpenFOAMLowSpeedCase,
@@ -374,7 +375,7 @@ async function loadQualificationCase(
 			}),
 			repeatabilityLimits: Object.freeze({ CL: 0.001, CD: 0.0001, CM: 0.001 }),
 			nearWallFirstCellHeight: firstCellHeights.medium,
-			nearWallMaximumYPlus: 1,
+			nearWallMaximumYPlus: LOW_SPEED_SA_WALL_RESOLUTION.maximumYPlus,
 			perturbations: Object.freeze({
 				alpha: Object.freeze({
 					lower: Object.freeze({ value: reference.operatingConditions.alphaDegrees - 1 }),

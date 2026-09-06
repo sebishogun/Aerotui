@@ -32,6 +32,13 @@ function request(): CfdRequest {
 }
 
 describe("typed SU2 configuration", () => {
+	test("always collects wall measurements when optional exports are disabled", () => {
+		const base = request();
+		const rendered = renderSu2Config(createSu2LowSpeedConfig({ ...base, fieldExport: { surface: false, volume: false, fields: [] } }));
+		expect(rendered).toContain("OUTPUT_FILES= (RESTART, SURFACE_CSV)\n");
+		expect(rendered).toContain("VOLUME_OUTPUT= (COORDINATES, SOLUTION, PRIMITIVE)\n");
+	});
+
 	test("requests one steady iteration axis instead of SU2's multi-axis ITER group", () => {
 		const rendered = renderSu2Config(createSu2LowSpeedConfig(request()));
 		expect(rendered).toContain("HISTORY_OUTPUT= (INNER_ITER, RMS_RES, AERO_COEFF)\n");

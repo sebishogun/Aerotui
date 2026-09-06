@@ -210,6 +210,7 @@ function observationFor(run: QualificationRunSpec): QualificationRunObservation 
 		forceWindowPassed: true,
 		history: encoder.encode(`${JSON.stringify({ sample: [1, 2, 3], run: run.id })}\n`),
 		log: encoder.encode(`completed ${run.id}\n`),
+		nearWall: Object.freeze({ firstCellHeight: 0.00025, maximumYPlus: 0.9 }),
 		...(run.id === "mesh-medium"
 			? {
 				surface: Object.freeze({
@@ -217,7 +218,6 @@ function observationFor(run: QualificationRunSpec): QualificationRunObservation 
 					bytes: encoder.encode("x,cp\n0,-1\n"),
 					passed: true,
 				}),
-				nearWall: Object.freeze({ firstCellHeight: 0.00025, maximumYPlus: 0.9 }),
 			}
 			: {}),
 	});
@@ -228,6 +228,44 @@ afterEach(async () => {
 });
 
 describe("CFD qualification runner", () => {
+	test.each([
+		{ runId: "mesh-coarse", maximum: 1.000001 },
+		{ runId: "mesh-fine", maximum: 100 },
+		{ runId: "repeat-medium-1", maximum: 2 },
+		{ runId: "perturb-alpha-upper", maximum: undefined },
+	])("rejects missing or excessive wall measurements in $runId even if the medium case passes", async ({ runId, maximum }) => {
+		const root = await mkdtemp(join(tmpdir(), "aerotui-qualification-wall-"));
+		temporaryRoots.push(root);
+		const plan = buildPlan();
+		expect(plan.some((run) => run.id === runId)).toBe(true);
+		const result = await runQualificationTransaction({
+			caseDefinition: definition, plan, outputDirectory: join(root, "evidence"),
+			artifactPathPrefix: "evidence/wall-failure", now: () => new Date("2026-09-02T12:00:00.000Z"),
+			executeRun: async (run) => {
+				const observation = observationFor(run);
+				return run.id !== runId ? observation : { ...observation,
+					nearWall: maximum === undefined ? undefined : { firstCellHeight: 0.00025, maximumYPlus: maximum },
+				};
+			},
+		});
+		expect(result.evidence.nearWallEvidence?.passed).toBe(false);
+		expect(result.evidence.convergence).toMatchObject({ residualPassed: true, forceWindowPassed: true });
+		expect(result.evidence.meshFamily?.asymptotic.passed).toBe(true);
+		expect(result.evidence.repeatability?.passed).toBe(true);
+		expect(result.evidence.perturbations?.every(({ passed }) => passed)).toBe(true);
+		expect(result.summary.qualified).toBe(false);
+		expect(result.summary.failures).toContainEqual(expect.objectContaining({ code: "run-wall-resolution-failed", runId }));
+		const directory = plan.find((run) => run.id === runId)!.caseDirectoryId;
+		const retained = JSON.parse(await readFile(join(root, "evidence", "raw", directory, "result.json"), "utf8"));
+		expect(retained.nearWall?.maximumYPlus).toBe(maximum);
+		const mediumDirectory = plan.find((run) => run.id === "mesh-medium")!.caseDirectoryId;
+		const wallArtifact = JSON.parse(await readFile(join(root, "evidence", "raw", mediumDirectory, "near-wall.json"), "utf8"));
+		expect(wallArtifact.maximumYPlus).toBe(0.9);
+		expect(wallArtifact.runs.find((run: { runId: string }) => run.runId === runId).passed).toBe(false);
+		expect(result.summary.failures.map(({ code }) => code)).not.toContain("residual-convergence-failed");
+		expect(result.summary.failures.map(({ code }) => code)).not.toContain("force-window-failed");
+	});
+
 	test("exercises every mandatory negative path through bounded CFD failure probes", async () => {
 		const root = await mkdtemp(join(tmpdir(), "aerotui-qualification-negative-paths-"));
 		temporaryRoots.push(root);

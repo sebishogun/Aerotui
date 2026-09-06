@@ -78,6 +78,11 @@ describe("owned OpenFOAM capability case", () => {
 				expect(result.yPlus!.maximum).toBeGreaterThan(0);
 				expect(result.yPlus!.minimum).toBeLessThanOrEqual(result.yPlus!.average!);
 				expect(result.yPlus!.average!).toBeLessThanOrEqual(result.yPlus!.maximum);
+				expect(result.yPlus!.maximum).toBeGreaterThan(1);
+				expect(result.support).toBe("diagnostic-only");
+				expect(result.wallResolution).toMatchObject({ state: "failed", maximumYPlus: 1, measuredMaximumYPlus: result.yPlus!.maximum });
+				expect(result.wallResolution.reasons.join(" ")).toContain("exceeds");
+				console.info("OpenFOAM live wall acceptance", JSON.stringify({ chord, yPlus: result.yPlus, wallResolution: result.wallResolution }));
 				expect(result.artifacts).toContainEqual(expect.objectContaining({
 					format: "openfoam-y-plus", bytes: expect.any(Number), sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
 				}));

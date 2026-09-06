@@ -1,5 +1,6 @@
 import type { CfdReferenceConvention } from "../types";
 import { cfdWindReferenceConvention } from "../reference";
+import { LOW_SPEED_SA_WALL_RESOLUTION, type CfdWallResolutionPolicy } from "../wall-resolution";
 import type { SteadyConvergencePolicy } from "../convergence";
 
 export interface Su2MeshMarkers {
@@ -26,6 +27,7 @@ export interface Su2LowSpeedSteadyPreset {
 	readonly solver: "INC_RANS";
 	readonly turbulenceModel: "SA";
 	readonly wallTreatment: "wall-resolved-first-cell";
+	readonly wallResolution: CfdWallResolutionPolicy;
 	readonly spatialOrder: 2;
 	readonly referenceDensity: number;
 	readonly referenceSpeedOfSound: number;
@@ -60,6 +62,7 @@ export const SU2_LOW_SPEED_STEADY_PRESET: Su2LowSpeedSteadyPreset = Object.freez
 	solver: "INC_RANS",
 	turbulenceModel: "SA",
 	wallTreatment: "wall-resolved-first-cell",
+	wallResolution: LOW_SPEED_SA_WALL_RESOLUTION,
 	spatialOrder: 2,
 	referenceDensity: 1.225,
 	referenceSpeedOfSound: 340.294,
