@@ -372,6 +372,10 @@ editing. General setup and feature-specific setup use the same plans.
   evidence separately. Missing/excessive measured y+ cannot qualify (#351).
 - [ ] Locate or reproducibly install SU2 and pass the AeroTUI-generated case;
   keep its earlier external reference sanity result separate.
+- [x] Correct SU2's non-finite mesh-statistic error classification (#340),
+  preserving rejection and actual solver-divergence/interruption precedence.
+  The fresh retained case has verified topology and markers; valid SU2 mesh
+  metrics, wall resolution and full generated-case acceptance remain open.
 - [ ] Pin reviewed qualification environments and replace `UNREVIEWED` inputs.
   Retain raw logs, mesh metrics, solver settings, hashes and summaries.
 - [ ] Qualify each backend independently against reference data: symmetry,
@@ -694,6 +698,8 @@ release gates; neither is implied by a successful Linux solve.
    accuracy, repeatability and perturbation checks.
 3. Resolve the SU2 mesh-statistic NaN (#340) with precise evidence and a tested
    versioned route, then finish full adapter acceptance and qualification.
+   Error classification is corrected locally; the official binary's invalid
+   metric still blocks acceptance.
 4. Migrate public CFD workflows from the legacy tutorial path to the shared
    backend contracts, with supported choices and actionable failures (R5).
 5. Fix the remaining small-terminal layouts (#345) and unlabelled geometric

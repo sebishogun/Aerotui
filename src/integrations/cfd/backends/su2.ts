@@ -56,6 +56,44 @@ const MAXIMUM_HISTORY_BYTES = 256 * 1024 * 1024;
 const MAXIMUM_SURFACE_BYTES = 256 * 1024 * 1024;
 const DIVERGENCE_PATTERN = /\b(?:diverg(?:ed|ence|ent)|nan|floating point exception)\b/i;
 
+function requireValidProcessDiagnostics(result: RunCommandTreeResult): void {
+	let invalidMetric: string | undefined;
+	// Only consume complete numeric mesh-statistic rows. NaNs in residuals,
+	// exception messages, or any other output must still fail as divergence.
+	const cell = "[+-]?(?:nan|inf(?:inity)?|(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?)";
+	const metricRows = new RegExp(
+		`^[ \\t]*\\|[ \\t]*(Orthogonality Angle \\(deg\\.\\)|CV Face Area Aspect Ratio|CV Sub-Volume Ratio)[ \\t]*\\|[ \\t]*(${cell})[ \\t]*\\|[ \\t]*(${cell})[ \\t]*\\|[ \\t]*\\r?$`,
+		"gmi",
+	);
+	const diagnostics = `${result.stdout}\n${result.stderr}`.replace(
+		metricRows,
+		(row, metric: string, minimum: string, maximum: string) => {
+			if (Number.isFinite(Number(minimum)) && Number.isFinite(Number(maximum))) return row;
+			invalidMetric ??= metric;
+			return "";
+		},
+	);
+	if (DIVERGENCE_PATTERN.test(diagnostics)) {
+		throw new CfdError("divergence", "SU2 reported solver divergence", {
+			backend: "su2", retryable: true,
+			details: Object.freeze({ stdout: result.stdout, stderr: result.stderr }),
+		});
+	}
+	if (invalidMetric) {
+		// SU2 8.5.0 can generate NaN here from acos roundoff (#340). That does
+		// not establish a bad mesh or a diverged solution, but it cannot certify
+		// mesh quality either. Preserve the rejection and report its actual stage.
+		throw new CfdError("malformed-output",
+			`SU2 reported non-finite ${invalidMetric}; mesh quality is unverified`, {
+				backend: "su2", retryable: false,
+				details: Object.freeze({
+					stage: "mesh-quality", metric: invalidMetric,
+					stdout: result.stdout, stderr: result.stderr,
+				}),
+			});
+	}
+}
+
 export interface Su2BackendDependencies {
 	readonly gmshRun?: CfdArgvRunner;
 	readonly solverRun?: CfdArgvRunner;
@@ -522,7 +560,6 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 					progress.finish();
 				}
 
-				const processText = `${processResult.stdout}\n${processResult.stderr}`;
 				if (
 					!processResult.success
 					&& (
@@ -534,13 +571,7 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 				) {
 					throw processFailure(processResult);
 				}
-				if (DIVERGENCE_PATTERN.test(processText)) {
-					throw new CfdError("divergence", "SU2 reported solver divergence", {
-						backend: "su2",
-						retryable: true,
-						details: Object.freeze({ stdout: processResult.stdout, stderr: processResult.stderr }),
-					});
-				}
+				requireValidProcessDiagnostics(processResult);
 
 				emit(emitEvent, "postprocessing", "Parsing SU2 histories and field artifacts");
 				let artifacts: readonly CfdArtifactDescriptor[];

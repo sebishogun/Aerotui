@@ -673,6 +673,69 @@ describe("SU2 neutral backend", () => {
 		}
 	});
 
+	test("rejects non-finite mesh statistics as unverified mesh evidence, not solver divergence", async () => {
+		// Exact table from the unchanged official SU2 8.5.0 binary (#340).
+		const table = [
+			"|           Mesh Quality Metric|        Minimum|        Maximum|",
+			"|    Orthogonality Angle (deg.)|           -nan|           -nan|",
+			"|     CV Face Area Aspect Ratio|        1.08154|        206.345|",
+			"|           CV Sub-Volume Ratio|              1|        847.896|",
+		].join("\n");
+		for (const [metric, metricOutput] of [
+			["Orthogonality Angle (deg.)", table],
+			["Orthogonality Angle (deg.)", table.replaceAll("-nan", "NaN")],
+			["Orthogonality Angle (deg.)", table.replaceAll("-nan", "+inf")],
+			["Orthogonality Angle (deg.)", table.replaceAll("-nan", "1e309")],
+			["CV Face Area Aspect Ratio", "| CV Face Area Aspect Ratio| 1.08154| Infinity|\r\n"],
+			["CV Sub-Volume Ratio", "| CV Sub-Volume Ratio| NaN| 847.896|\n"],
+		]) {
+			for (const stream of ["stdout", "stderr"] as const) {
+				const fixture = backendFixture({ solver: {
+					result: commandResult({ [stream]: metricOutput }),
+				} });
+				const prepared = await fixture.backend.prepare(request(), fixture.capability);
+				await expect(fixture.backend.execute(prepared)).rejects.toMatchObject({
+					code: "malformed-output", backend: "su2", retryable: false,
+					message: expect.stringContaining("mesh quality is unverified"),
+					details: { stage: "mesh-quality", metric },
+				});
+				expect(existsSync(join(prepared.caseDir, CASE_MARKER_FILE))).toBe(false);
+				// Finite solution files must not override invalid mesh evidence.
+				expect(existsSync(join(prepared.caseDir, "history.csv"))).toBe(true);
+			}
+		}
+	});
+
+	test("finite mesh statistics do not bypass malformed solution validation", async () => {
+		const fixture = backendFixture({ solver: {
+			result: commandResult({ stdout: "| Orthogonality Angle (deg.)| 60.25| 90|\n" }),
+			history: convergedHistory.replace("0.4500", "NaN"),
+		} });
+		const prepared = await fixture.backend.prepare(request(), fixture.capability);
+		await expect(fixture.backend.execute(prepared)).rejects.toMatchObject({
+			code: "malformed-output", message: expect.stringContaining("non-finite numeric cell"),
+		});
+	});
+
+	test("mesh statistics cannot hide actual solver divergence or interruption", async () => {
+		const table = "|    Orthogonality Angle (deg.)| -nan| -nan|\n";
+		for (const diagnostic of ["Divergence detected in the linear solver", "rms[P] = NaN",
+			"Floating point exception", "| Orthogonality Angle (deg.)| -nan| -nan| Divergence detected"]) {
+			const fixture = backendFixture({ solver: { result: commandResult({
+				stdout: table, stderr: diagnostic,
+			}) } });
+			const prepared = await fixture.backend.prepare(request(), fixture.capability);
+			await expect(fixture.backend.execute(prepared)).rejects.toMatchObject({ code: "divergence" });
+		}
+		for (const [flag, code] of [["timedOut", "timeout"], ["cancelled", "cancellation"]] as const) {
+			const fixture = backendFixture({ solver: { result: commandResult({
+				success: false, code: null, [flag]: true, stdout: table,
+			}) } });
+			const prepared = await fixture.backend.prepare(request(), fixture.capability);
+			await expect(fixture.backend.execute(prepared)).rejects.toMatchObject({ code });
+		}
+	});
+
 	test("rejects malformed history after the process completes and removes the activity marker", async () => {
 		const fixture = backendFixture({
 			solver: { history: "Inner_Iter,CL\n1,0.2\n" },

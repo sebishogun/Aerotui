@@ -2115,3 +2115,52 @@ TUI/setup and post-install report adoption, concrete installation/activation and
 repair plans still need work. Windows solver supervision (#388), numerical
 qualification and the broader release gates remain open. Work was committed
 locally; nothing was pushed, merged or published.
+
+## 2026-09-07 — Correct SU2 mesh-statistic failure classification (#340)
+
+The adapter now rejects non-finite values in SU2's three named mesh-quality
+table rows as `malformed-output`, with `details.stage = "mesh-quality"` and
+the affected metric. It tells the caller that mesh quality is unverified.
+This fixes the false solver-divergence diagnosis without accepting the run.
+Only complete numeric metric rows are classified this way; residual NaNs,
+explicit divergence and floating-point exceptions still report divergence,
+and cancellation/deadline/process-ownership failures retain precedence. Raw
+stdout/stderr and failed-case artifacts remain available.
+
+The exact official 8.5.0 table reproduces the old wrong error in a regression
+before the implementation change. The final adapter/history/convergence checks
+pass **55 tests**, including all three metric names, both streams, NaN/Infinity/
+overflow, real-divergence precedence and finite mesh rows with invalid solution
+data. Typecheck/lint pass. Independent review found no important scoped issue.
+
+A fresh generated coarse NACA 0012 case ran unchanged official SU2 8.5.0 with
+two threads for all 200 iterations and exited zero. The adapter correctly
+rejected its `-nan` orthogonality measurements. Strict parsers read 200 finite
+history rows and 402 surface samples, but **no neutral result was accepted**.
+The measured maximum y-plus was **49.8682**, also outside the owned SA wall
+resolution limit of 1. Finite output and process completion are not convergence,
+wall-resolution or physical qualification evidence.
+
+An independent retained-case audit verified all 12,292 coordinates exactly,
+9,403 oriented cells (2,588 hexahedra and 6,815 prisms), four named boundary
+markers and complete exterior-face coverage. Every cell had positive signed
+volume; the minimum was **2.22467e-9 m³**, total **59.9917803 m³**. Prism node
+ordering was compared using the documented Gmsh-to-VTK permutation
+`0,2,1,3,5,4` from pinned [Gmsh 4.15.2 MPrism.h](https://github.com/live-clones/gmsh/blob/gmsh_4_15_2/src/geo/MPrism.h#L236).
+This is evidence for this case, not a general conversion-verification gate or
+a replacement for SU2's invalid orthogonality statistic.
+
+The official archive SHA-256 remains
+`aadc800cd9df34deff99d4725f5897f620c9f2979f62ab235313311bf501f09b`;
+its unchanged `SU2_CFD` SHA-256 is
+`0b8b343f41a4c441ab9900a597de6d3b56eca688157e3fdfef9d0f1f1ba01b17`.
+Fresh case, raw output, acceptance JSON, topology script, pinned source excerpt,
+test logs and implementation patch are retained under the primary checkout's
+`.worktrees/release-evidence/su2-diagnostics-20260907/`.
+
+[#340](https://github.com/sebishogun/Aerotui/issues/340) remains open: a valid,
+reproducible mesh-metric route and successful generated-case acceptance still
+need implementation. Wall resolution, convergence and full numerical
+qualification remain separate R3 blockers. No UI changed or visual tests ran.
+The security inventory has no new paths (721 total, 697 pending). This fix is
+local; it does not qualify a solver or complete the release.
