@@ -241,7 +241,16 @@ function parseCheckMesh(output: string): {
 		output.match(/Mesh non-orthogonality Max:\s*([\d.eE+-]+)/i)?.[1],
 	);
 	if (!/\bMesh OK\./.test(output)) {
-		const metrics: string[] = [];
+		const failedChecks: string[] = [];
+		for (const match of Bun.stripANSI(output).matchAll(/^[\t ]*\*{3}([^\r\n]*)/gm)) {
+			// biome-ignore lint/suspicious/noControlCharactersInRegex: Strip untrusted terminal control bytes from displayed diagnostics.
+			const text = match[1].replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim();
+			if (text) failedChecks.push(text.length > 240 ? `${text.slice(0, 237)}...` : text);
+			if (failedChecks.length === 8) break;
+		}
+		// Lead with the actual failed criteria. Healthy skewness/non-orthogonality
+		// values alone cannot explain an aspect-ratio or other geometry failure.
+		const metrics: string[] = [...failedChecks];
 		if (Number.isFinite(maximumNonOrthogonality)) {
 			metrics.push(`maximum non-orthogonality ${maximumNonOrthogonality} degrees`);
 		}
@@ -249,6 +258,7 @@ function parseCheckMesh(output: string): {
 		throw new CfdError("invalid-mesh", `checkMesh did not report Mesh OK${metrics.length ? `: ${metrics.join(", ")}` : ""}`, {
 			backend: "openfoam",
 			retryable: false,
+			details: Object.freeze({ failedChecks: Object.freeze(failedChecks) }),
 		});
 	}
 	if (

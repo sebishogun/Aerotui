@@ -68,6 +68,15 @@ Foundation 13 runs still exceed it (maximum y+ about 125.09), so mesh refinement
 reference accuracy, repeats and qualification remain open under #351.
 Detailed tests and limitations are in the execution record.
 
+A controlled Foundation 13 wall-refinement study now produces a mesh with
+maximum y+ about 0.827 and all existing mesh checks passing. It still fails
+turbulence-residual and lift-stability criteria; a limited-advection trial also
+fails those criteria (#376). These experimental settings have not been adopted.
+The study exposed two local diagnostic fixes: Foundation's seconds-suffixed
+iteration output now drives progress correctly (#374), and failed mesh checks
+report the actual failed criterion (#375). The complete suite passes 3,305 tests,
+with 11 skipped and no failures; scientific qualification remains open.
+
 VSP tab entry no longer changes desktop preferences. Explicit GUI launches use
 bounded asynchronous display checks, and generated launchers preserve literal
 arguments without copying unrelated environment values (#361/#366). Native GUI

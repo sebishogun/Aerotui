@@ -53,6 +53,7 @@ describe("owned OpenFOAM capability case", () => {
 				if (mesh !== "coarse") continue;
 				const result = await backend.execute(prepared);
 				expect(result.status).toBe("completed");
+				expect(result.convergence.reasons.join(" ")).not.toContain("residual iteration does not match");
 				// Field cadence must not omit convergence or final wall evidence,
 				// including when the iteration budget is not a write multiple.
 				// Foundation also emits its initial condition at time zero.

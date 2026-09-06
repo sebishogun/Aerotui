@@ -216,6 +216,44 @@ function capability(
 }
 
 describe("owned OpenFOAM low-speed case", () => {
+	test.each([false, true])("retains bounded plain-text failed checkMesh criteria (oversized: %s)", async (oversized) => {
+		const original = fakeOpenFOAMTools([]);
+		const reason = "High aspect ratio cells found, Max aspect ratio: 5912.257781, number of cells 22";
+		const report = `cells: 11026\n \x1b[31m***${reason}\x1b[0m\x00\x07\n`
+			+ (oversized ? Array.from({ length: 40 }, () => ` ***${"x".repeat(1000)}\n`).join("") : "")
+			+ "Mesh non-orthogonality Max: 29.42344637 average: 3.3\nMax skewness = 0.4342941872 OK.\nFailed 1 mesh checks.\n";
+		const backend = createOpenFOAMBackend({ gmshRun: async (command) => {
+			if (command.args.some((argument) => argument.endsWith("checkMesh"))) return commandResult(report);
+			return original(command);
+		} });
+		const error = await backend.prepare(request(), capability()).then(() => { throw new Error("expected invalid mesh"); }, (error: unknown) => error);
+		expect(error).toBeInstanceOf(Error);
+		expect((error as { code: string }).code).toBe("invalid-mesh");
+		expect((error as Error).message).toContain(reason);
+		expect((error as Error).message).not.toContain("\x1b");
+		expect((error as Error).message).not.toContain("\x00");
+		expect((error as Error).message).not.toContain("\x07");
+		expect((error as Error).message.length).toBeLessThan(2300);
+	});
+
+	test.each(["2500", "2500s", "2500 s", "2.5e3s"])("recognizes final solver time %s and emits progress across chunks", async (time) => {
+		const solver = fakeOpenFOAMSolver([]);
+		const progress: number[] = [];
+		const backend = createOpenFOAMBackend({
+			gmshRun: fakeOpenFOAMTools([]),
+			solverRun: (command) => solver({ ...command, onOutput: (chunk) => {
+				const text = chunk.replace("Time = 2500", `Time = ${time}`);
+				for (let index = 0; index < text.length; index += 3) command.onOutput?.(text.slice(index, index + 3));
+			} }),
+		});
+		const result = await backend.execute(await backend.prepare(request(), capability()), (event) => {
+			if (event.phase === "iterating") progress.push(event.progress!);
+		});
+		expect(result.convergence.state).toBe("converged");
+		expect(result.convergence.reasons.join(" ")).not.toContain("residual iteration");
+		expect(progress).toContain(1);
+	});
+
 	test.each([0.9, 1, 1.5])("uses final maximum y+ %s to gate an otherwise qualified result without optional exports", async (maximum) => {
 		const solver = fakeOpenFOAMSolver([]);
 		const backend = createOpenFOAMBackend({
@@ -270,7 +308,7 @@ describe("owned OpenFOAM low-speed case", () => {
 		expect(result.convergence.state).toBe("unconverged");
 	});
 
-	test.each(["2499", "2500.5", "invalid"])("does not qualify residuals at time %s against final forces at 2500", async (time) => {
+	test.each(["2499", "2499s", "2500.5", "2500.5s", "invalid", "2500ms", "2500s garbage", "0x9c4", ""])("does not qualify residuals at time %s against final forces at 2500", async (time) => {
 		const solver = fakeOpenFOAMSolver([]);
 		const backend = createOpenFOAMBackend({
 			gmshRun: fakeOpenFOAMTools([]),

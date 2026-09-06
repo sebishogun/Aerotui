@@ -562,7 +562,10 @@ function ownedLogParser(
 			}
 		}
 		if (time) {
-			const value = Number(time[1]);
+			// Foundation 13 prints seconds as "Time = 2500s"; OpenCFD may
+			// print the bare value. Do not accept arbitrary trailing units/text.
+			const numericTime = time[1].match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(?:\s*s)?\s*$/);
+			const value = numericTime ? Number(numericTime[1]) : Number.NaN;
 			iteration = Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 			if (iteration !== undefined) emitEvent?.({
 				phase: "iterating",

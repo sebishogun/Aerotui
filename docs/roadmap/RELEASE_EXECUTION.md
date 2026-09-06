@@ -1411,3 +1411,73 @@ check passes and its qualified tuple list remains empty
 runner correction and found no remaining important scoped findings. All launched
 verification processes settled successfully. No release qualification, merge,
 push or publication is claimed by this acceptance-gating change.
+
+### 2026-09-06 — Controlled wall study and truthful solver diagnostics (#351/#374/#375/#376)
+
+Ran the pinned corrected-formula NACA 0012 geometry at Re 6 million, Mach 0.15,
+alpha 10 degrees, chord 1 m and 2,500 iterations with real Foundation 13. The
+geometry digest is
+`4d9c8f32fc2993e9da0368b174ee73dd19082decd08090214e415dc188e14ade`.
+Experiments used a detached checkout of `e34d9c95`; no experimental mesh or
+numerical setting has been adopted into the release source.
+
+The release coarse mesh has 7,580 cells and maximum y+ 174.2724. Reducing only
+first-cell height from 5e-4 to 2e-6 chord produced seven zero-volume trailing-edge
+prisms. Setting Gmsh geometry tolerance to 1e-12 removed those cells in the
+controlled case, but unchanged checkMesh checks rejected aspect ratio 5,912.26.
+Reducing surface size to 0.0025 still failed at aspect ratio 1,133.42. At surface
+size 0.00125 the fresh native capability probe and actual case mesh passed:
+88,106 cells, maximum aspect ratio 593.6270, skewness 0.5902 and
+non-orthogonality 46.8488 degrees. No quality thresholds were relaxed.
+
+| Completed run | Maximum y+ | Final nuTilda residual | Last-100 CL span | CL / CD | Elapsed |
+|---|---:|---:|---:|---|---:|
+| Release coarse mesh | 174.2724 | 0.00123215 | 0.00000258 | 0.99496672 / 0.02419938 | 31.68 s |
+| Refined wall mesh | 0.8271 | 0.00104094 | 0.00162859 | 1.00091978 / 0.02384127 | 241.80 s |
+| Same mesh, SA limitedLinear 1 | 0.8261 | 0.00030283 | 0.00268796 | 0.99828112 / 0.02391041 | 247.58 s |
+
+All three runs remain unconverged and diagnostic-only. Both refined cases pass
+wall resolution, but their turbulence residual exceeds 1e-5 and lift span
+exceeds 0.001. The limited-advection trial reduces the turbulence residual and
+negative clipping magnitude, but worsens lift stability and still clips
+nuTilda in 2,356 iterations. It does not resolve #376. Reference accuracy,
+farfield adequacy, mesh independence, repeats, perturbations and both-backend
+qualification remain open under #351. Intermediate mesh-inspection runs that
+reused baseline capability evidence explicitly record that fact; every actual
+mesh still faced positive-volume and checkMesh gates. Both completed refined
+solver candidates passed a fresh native capability probe.
+
+Raw cases, inputs, command arguments, stdout/stderr, results, driver and final
+experimental source patch are preserved outside `/tmp` in the local archive
+`.worktrees/release-evidence/wall-study-20260906.tar.gz` (relative to the primary
+checkout), SHA-256
+`32d3797596c8a62e2a833e9eac55fbe645ad7bd68655e7571dd99732ad6408a0`.
+The original study root is `/tmp/aerotui-wall-study-7v_d39ri`. This local archive
+is diagnostic evidence, not a committed support qualification artifact.
+
+Two diagnostic defects were ticketed before correction. Foundation 13 prints
+`Time = 2500s`; converting that entire string to Number suppressed iteration
+progress and falsely reported residual/force-time mismatch (#374). The parser
+now accepts a numeric time with an optional seconds suffix while retaining
+integer/final-time checks and rejecting unknown units or trailing garbage.
+Regressions cover split output chunks, bare/seconds/scientific forms, stale and
+malformed values. Real Foundation acceptance passes five tests in 79.53 seconds
+(`/tmp/aerotui-foundation-time-live.log`), including absence of the false mismatch.
+
+On an aspect-ratio failure, mesh diagnostics previously displayed only the
+healthy skewness and non-orthogonality values (#375). They now preserve up to
+eight failed checkMesh criteria, each bounded to 240 characters with terminal
+controls stripped. Existing acceptance limits and the invalid-mesh error code
+remain intact. Tests reproduce the actual failure and oversized/control-bearing
+output. Issue #373 was disproved by inspecting the already-populated result
+metrics and closed as not planned; no product change was made for it.
+
+Both scoped fixes received independent review with no remaining important
+findings. Final full verification passes **3,305 tests, 11 skipped, no failures**,
+3,316 tests across 268 files in 204.20 seconds
+(`/tmp/aerotui-cfd-diagnostics-full.log`). Typecheck and lint pass in
+`/tmp/aerotui-cfd-diagnostics-types.log` and
+`/tmp/aerotui-cfd-diagnostics-final-lint.log`. All launched solver/test processes
+settled. No TUI component changed; the previously inspected terminal capture
+matrix remains the visual baseline. No support promotion, push, merge or
+publication is claimed.
