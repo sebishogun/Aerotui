@@ -95,7 +95,9 @@ verifies every asset and byte-identical Gmsh/Foundation/OpenCFD rendering outsid
 the source directory. Full suite: 3,332 pass, 11 skipped; live Foundation checks:
 five pass. Real screenshots found stale Learn images and a squeezed compact
 reader (#380); a real optional socket-helper probe found an uncleared startup
-timer (#381). Both remain release work. Native platform acceptance, generated
+timer (#381). Learn display and navigation are now corrected locally with
+focused interaction tests and inspected current-workspace screenshots; #381
+remains release work. Native platform acceptance, generated
 MCP launch paths and complete student workflows remain open. Concurrent helper
 publication now handles valid replacements and rejects symlinks even without
 OS no-follow support; 60 repeated first-use checks pass. The PTY smoke's partial
@@ -619,6 +621,11 @@ The detailed hybrid plan also describes future `release:build`,
 `release:verify` and `packages:render` commands; those are planned deliverables,
 not commands known to exist at this baseline. Qualification is resource-heavy:
 run it with explicit bounded environments and retain useful failures.
+
+For UI fixes, drive only affected views on the user's current desktop workspace
+and inspect the relevant screenshots. Do not run visual checks when the change
+does not affect the UI. The full terminal matrix is reserved for work whose
+scope requires it or an explicit request; it is not repeated after every fix.
 
 Do not repeatedly broaden successful tests without a reason. New code, a failed
 check, changed platform inputs or an unresolved concern justifies the next test.

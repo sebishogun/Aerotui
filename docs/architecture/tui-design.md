@@ -171,3 +171,22 @@ access; their available cloud choices are not direct AeroTUI provider choices
 [vLLM serve](https://docs.vllm.ai/en/stable/cli/serve/) documentation on 2026-09-06.
 Model installation, credentials and actual provider request acceptance remain
 separate from these layout checks.
+
+
+### Learn reader and figures
+
+Learn uses a responsive navigation rail and one scrollable reading pane. Sources
+follow the section's blocks, so Enter then PgUp/PgDn reaches the full references
+on compact terminals too. Prose is capped at 88 columns on wide displays. The
+header keeps section navigation, reading focus and close keys visible. Changing
+sections starts at the new heading. The figure
+viewer wraps its caption above a separate cycle/note/close control line. Long
+text fallbacks support PgUp/PgDn, with the hint visible above the scroll area;
+cycling figures returns that text to its start.
+
+Figure decoding belongs to the current selection and viewer lifetime. A late
+decode cannot replace a newer figure, including after close/reopen. Custom image
+renderers must read their reactive inputs before the painter's 1×1 guard: actual
+paints can run later in a throttled callback outside reactive tracking. Tests
+drive the real Learn overlay and decode Kitty transmissions back to pixels,
+alongside compact layout, paging, resize and note-editor interactions.

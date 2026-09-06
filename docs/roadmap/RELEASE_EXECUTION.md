@@ -1706,3 +1706,55 @@ was the pre-asset binary. Consistent startup latency remains a performance gate.
 Selected logs and the real-helper probe are preserved outside `/tmp` beneath
 the primary checkout's `.worktrees/release-evidence/runtime-assets-20260906/`,
 with checksums. Failed checks are retained alongside the accepted evidence.
+
+### 2026-09-06 — Learn image selection and compact reading (#380)
+
+Learn now tracks the selected figure and decoded image during the painter's
+1×1 dependency probe, before returning its tiny buffer. Asynchronous decoding
+belongs to the current selection/viewer lifetime, so earlier results cannot
+replace a newer or reopened figure. The reader uses a responsive navigation
+rail and one scrollable content/source pane, with prose capped at 88 columns.
+Captions wrap above separate figure controls. Unfocused blocks explicitly have
+no border; the unwanted cyan outlines are gone.
+
+Review found two related navigation gaps and both were reproduced before
+correction: moving from paged sources to another section retained scrollTop 93,
+and the compact Cambridge text diagram could not page to its stagnation-point
+line. Section changes now start at the heading. Text diagrams have PgUp/PgDn
+routing and a visible hint, and cycling resets their scroll position.
+
+Validation:
+- Initial six viewer/layout regressions failed on the old behavior. Real painter
+  tests inflate Kitty transmissions to pixels, so a new caption alone cannot
+  satisfy the selection check. Tests cover procedural/image/equation cycling,
+  late decoding, close/reopen, resize and readable controls/sources at 80×24,
+  100×30, 120×40 and 160×50. Note-editor regressions remain green.
+- Full checkpoint: **3,347 pass, 11 skipped, no failures**, 273 files, 246.81 s
+  (`/tmp/aerotui-learn-full.log`). The two review corrections came afterward;
+  their final affected selection passes **107 tests in nine files**
+  (`/tmp/aerotui-learn-final-affected.log`). Independent final review passes
+  **28 focused tests**, including both original reproductions, with no remaining
+  important scoped findings. Typecheck, lint and the final build pass.
+- Inspected actual compiled Learn screenshots on the user's current workspace
+  (6): reader, NASA image, matching equation, 80×24 reader and sources, next-section
+  heading after paging, and the paged Cambridge text fallback. Evidence is in
+  `scripts/e2e/out/learn-focused-20260906/`. The last two checks use final binary
+  SHA-256 `1d2929a222978c738b759e7eda93d0873c74f621293f26ebd95c6d73476f1e83`;
+  preceding captures use the build before those two navigation corrections.
+  One obscured fallback PNG is explicitly excluded; the focused recapture shows
+  the app and its final text line. The review app remains open on workspace 6.
+- The initially attempted full matrix stopped on an unexpected Design tab while
+  expecting Analysis, before reaching Learn. That run is retained at
+  `scripts/e2e/out/layout-20260906T192435Z-PfyX/` and is **not a visual pass**.
+  It was not rerun. The user corrected the testing scope: **only affected UI
+  views, on the current workspace; no visual runs for changes that do not affect
+  the UI**. This supersedes the earlier routine full-matrix practice and is now
+  recorded in the roadmap and E2E guide.
+
+One new test path brings the security inventory to **712 paths: 688 pending,
+18 fixed and six reviewed clean**; this scoped UI review does not close the
+security gate. Logs, the focused driver and PNGs are preserved under the primary
+checkout's `.worktrees/release-evidence/learn-20260906/`. #381's optional socket
+startup timer remains the next correction. CFD qualification, unified installer
+adoption, native platform acceptance and student trials remain release gates.
+Nothing has been pushed, merged or published.

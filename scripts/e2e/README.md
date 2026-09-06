@@ -1,9 +1,17 @@
 # Real-terminal visual checks
 
-Use the maintained `readme-shots.sh` harness for release work. It drives the real
-AeroTUI in Kitty on Hyprland, captures the owned window with Grim, and restores
-the original workspace afterward. It uses an isolated app home, vault, output
-folder and temporary directory. Do not run two captures at the same time.
+During fixes, open the app on the user's current desktop workspace and drive
+only the affected screens. Capture the changed state and the relevant interaction
+or resize regression. Do not run visual checks for changes that do not affect
+the UI, or repeat unaffected tabs after a focused check passes. Keep the app's
+data isolated from the user's work and capture only its own window.
+
+The maintained `readme-shots.sh` harness is available for an explicitly scoped
+full presentation check. It drives AeroTUI in Kitty on Hyprland, captures the
+owned window with Grim, and restores the original workspace afterward. Its
+existing full-matrix mode uses workspace 5; it is not the routine command for
+each fix. It uses an isolated app home, vault, output folder and temporary
+directory. Do not run two captures at the same time.
 
 ```sh
 bash scripts/e2e/readme-shots.sh --plan-layout

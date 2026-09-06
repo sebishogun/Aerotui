@@ -333,6 +333,7 @@ src/__tests__/tui/help-overlay-layout.test.tsx	8	pending
 src/__tests__/tui/help-overlay.test.ts	8	pending
 src/__tests__/tui/inverse-helpers.test.ts	8	pending
 src/__tests__/tui/learn-note-editor-interaction.test.tsx	5	pending
+src/__tests__/tui/learn-viewer-interaction.test.tsx	8	pending
 src/__tests__/tui/logger.test.ts	7	pending
 src/__tests__/tui/panel-focus.test.ts	8	pending
 src/__tests__/tui/preview-placement.test.ts	8	pending
