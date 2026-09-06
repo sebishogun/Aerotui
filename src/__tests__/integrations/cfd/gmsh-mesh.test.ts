@@ -62,6 +62,30 @@ describe("deterministic Gmsh mesh pipeline", () => {
 		expect(rendered.text).toContain("Field[1].FanPointsList = { 1, 2, 6 };");
 	});
 
+	test("resolves the outer fan arc at least as finely as the last radial layer", () => {
+		for (const preset of ["coarse", "medium", "fine"] as const) {
+			const rendered = renderGmshAirfoilGeo(geometry, preset);
+			const fans = rendered.text.match(/FanPointsList = \{ ([^}]+) \}/)![1].split(", ").map(Number);
+			const density = Number(rendered.text.match(/Mesh.BoundaryLayerFanElements = (\d+);/)?.[1]);
+			expect(Number.isSafeInteger(density)).toBe(true);
+			const points = geometry.x.length - 1;
+			for (let fan = 0; fan < fans.length; fan++) {
+				const i = fans[fan] - 1;
+				const previous = (i + points - 1) % points;
+				const next = (i + 1) % points;
+				const ax = geometry.x[i] - geometry.x[previous];
+				const az = geometry.y[i] - geometry.y[previous];
+				const bx = geometry.x[next] - geometry.x[i];
+				const bz = geometry.y[next] - geometry.y[i];
+				const turn = Math.acos((ax * bx + az * bz) / (Math.hypot(ax, az) * Math.hypot(bx, bz)));
+				const growth = rendered.parameters.boundaryLayerGrowth;
+				// Last radial cell / outer radius approaches (growth-1)/growth.
+				const sectors = Math.round(turn * density / Math.PI) + 1;
+				expect(turn / sectors).toBeLessThanOrEqual((growth - 1) / growth);
+			}
+		}
+	});
+
 	test("renders byte-identical owned geometry with every physical marker", () => {
 		const first = renderGmshAirfoilGeo(geometry, "medium");
 		const second = renderGmshAirfoilGeo(geometry, "medium");

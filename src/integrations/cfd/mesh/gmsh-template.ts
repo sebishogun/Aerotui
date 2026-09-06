@@ -73,6 +73,18 @@ export function renderGmshAirfoilGeo(
 		if (turn <= -Math.PI / 6) fanPoints.push(id);
 	}
 
+	// For geometric radial layers, radius / last-layer height is less than
+	// r/(r-1). Resolve the outer fan arc at that scale. Gmsh's global option
+	// is an angular density (elements per pi radians), not a corner count.
+	// This improves fan exits; actual mesh quality must still pass inspection.
+	const growth = parameters.boundaryLayerGrowth;
+	if (!Number.isFinite(growth) || growth <= 1) {
+		throw new TypeError("Boundary-layer growth must be finite and > 1");
+	}
+	const fanElementsPerPi = Math.ceil(Math.PI * growth / (growth - 1));
+	if (!Number.isSafeInteger(fanElementsPerPi)) {
+		throw new TypeError("Boundary-layer fan density must be a safe integer");
+	}
 	const outerPoint = pointCount + 1;
 	const outerLine = pointCount + 1;
 	const substitutions: Record<string, string> = {
@@ -87,6 +99,7 @@ export function renderGmshAirfoilGeo(
 		AIRFOIL_LINES: lines.join("\n"),
 		AIRFOIL_LINE_IDS: range(1, pointCount),
 		AIRFOIL_FAN_POINT_IDS: fanPoints.join(", "),
+		FAN_ELEMENTS_PER_PI: String(fanElementsPerPi),
 		AIRFOIL_LOOP_ID: String(AIRFOIL_LOOP_ID),
 		OUTER_POINT_1: String(outerPoint),
 		OUTER_POINT_2: String(outerPoint + 1),

@@ -3,6 +3,9 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
+import { generateNACA4 } from "../../core/airfoil";
+import { createOpenFOAMBackend } from "../../integrations/cfd/backends/openfoam";
+import { createCfdRequest, type CfdResult } from "../../integrations/cfd/types";
 import meshFamily from "../../integrations/cfd/assets/qualification/naca0012-re6m-m015/mesh-family.json";
 import { convertGmshToOpenFoam } from "../../integrations/cfd/mesh/convert";
 import { inspectGmshMesh } from "../../integrations/cfd/mesh/inspect";
@@ -17,6 +20,59 @@ import { runCommandTreeArgv } from "../../integrations/process-runner";
 const liveTest = process.env.AEROTUI_RUN_OPENFOAM_INTEGRATION === "1" ? test : test.skip;
 
 describe("owned OpenFOAM capability case", () => {
+	liveTest("validates generated NACA meshes and preserves physical-chord similarity", async () => {
+		const previousHome = process.env.AEROTUI_HOME;
+		const home = await mkdtemp(join(tmpdir(), "aerotui-owned-similarity-"));
+		process.env.AEROTUI_HOME = home;
+		const signal = AbortSignal.timeout(300_000);
+		try {
+			const backend = createOpenFOAMBackend({ solverTimeoutMs: 120_000 });
+			const capability = await backend.probe(signal);
+			expect(capability.available).toBe(true);
+			expect(capability.turbulenceModels).toContain("SpalartAllmaras");
+			const airfoil = generateNACA4("0012");
+			if (!airfoil.coordinates) throw new Error("NACA generation returned no coordinates");
+			const geometry = { name: airfoil.name, ...airfoil.coordinates };
+			const results: CfdResult[] = [];
+			for (const { chord, mesh } of [
+				{ chord: 1, mesh: "coarse" }, { chord: 0.5, mesh: "coarse" },
+				{ chord: 1, mesh: "medium" }, { chord: 1, mesh: "fine" },
+			] as const) {
+				const request = createCfdRequest({
+					geometry, chord, alpha: 5, reynolds: 6e6, mach: 0.15,
+					preset: "low-speed-steady", mesh, backend: "openfoam",
+					iterations: 200, fieldExport: { surface: false, volume: false, fields: [] },
+					retention: { retainCase: true }, signal,
+				});
+				const prepared = await backend.prepare(request, capability);
+				const measured = inspectGmshMesh(await readFile(join(prepared.caseDir, "airfoil.msh")));
+				expect(measured.span).toBeCloseTo(0.1 * chord, 12);
+				// Preparation already requires real conversion and unchanged
+				// checkMesh quality gates at each generated resolution (#348).
+				if (mesh !== "coarse") continue;
+				const result = await backend.execute(prepared);
+				expect(result.status).toBe("completed");
+				expect(result.mesh?.physicalChord).toBe(chord);
+				expect(result.mesh?.span).toBe(measured.span);
+				expect(result.provenance.reference.area).toBeCloseTo(measured.span * chord, 12);
+				results.push(result);
+			}
+			// This checks dimensional similarity of finite partial solves. It does
+			// not certify convergence, reference accuracy or qualified support.
+			for (const coefficient of ["CL", "CD", "CM"] as const) {
+				expect(Number.isFinite(results[0][coefficient])).toBe(true);
+				expect(results[1][coefficient]).toBeCloseTo(results[0][coefficient], 4);
+			}
+			expect(results[0].mesh?.cellCount).toBe(results[1].mesh?.cellCount);
+			expect(results[0].provenance.geometryDigest).toBe(results[1].provenance.geometryDigest);
+			expect(results[0].provenance.meshDigest).not.toBe(results[1].provenance.meshDigest);
+		} finally {
+			if (previousHome === undefined) delete process.env.AEROTUI_HOME;
+			else process.env.AEROTUI_HOME = previousHome;
+			await rm(home, { recursive: true, force: true });
+		}
+	}, 420_000);
+
 	liveTest("passes real mesh validation and starts the matched solver model", async () => {
 		const previousHome = process.env.AEROTUI_HOME;
 		const home = await mkdtemp(join(tmpdir(), "aerotui-owned-capability-"));

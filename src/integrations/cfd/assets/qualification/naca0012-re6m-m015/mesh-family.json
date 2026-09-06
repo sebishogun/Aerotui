@@ -9,7 +9,7 @@
     "name": "Gmsh",
     "version": "4.15.2",
     "templatePath": "src/integrations/cfd/assets/templates/gmsh/airfoil-2d.geo.tmpl",
-    "templateSha256": "8fa767516737be6d423e10746910a3740f7cd2b4661af808bcd4b36a1b922ff3"
+    "templateSha256": "566b8b3d7a999475d63e003f33e3188b377b47e2bf0c7218b294cc0bd07554f8"
   },
   "compression": {
     "format": "gzip",
@@ -21,21 +21,21 @@
     {
       "level": "coarse",
       "path": "coarse.msh.gz",
-      "compressedSha256": "a54a98031ddb21926266609365ba0f6e86b71316583e0a22e238d957ba5659ee",
-      "meshSha256": "39468994137f5f10642fbf31eeb46f51185137ca1be58fafb97b43489d166b57",
-      "uncompressedBytes": 1186243,
-      "cellCount": 7226,
+      "compressedSha256": "b3cbd5b258ace4cbf11dd275d0ce020a5947987e304c573d193892eeec7ede0d",
+      "meshSha256": "95c1c0898874df097b15b9c0ef6beb53ab5f982090ad1e4f941dc77c1068e2c7",
+      "uncompressedBytes": 1246805,
+      "cellCount": 7580,
       "dimensionality": "3d",
       "topology": "mixed",
       "spanwiseCells": 1,
-      "minimumVolume": 5.734926735436723e-9,
+      "minimumVolume": 2.2223612853950544e-9,
       "markerCounts": {
         "farfield": 100,
         "airfoil-wall": 128,
-        "front": 7226,
-        "back": 7226
+        "front": 7580,
+        "back": 7580
       },
-      "scriptDigest": "1ff3ed89fe6bad39a29c9320061a7d64e69f3defc350859762d216413a43bf02",
+      "scriptDigest": "ad5556e4288dd69b5c423f0c85483bb45246af351a6bfc033534814f1de706a1",
       "parameters": {
         "surfaceSize": 0.025,
         "farfieldSize": 1,
@@ -57,21 +57,21 @@
     {
       "level": "medium",
       "path": "medium.msh.gz",
-      "compressedSha256": "c8cc7c128b1047ec991233c5b79dea447f056c42d17e1cd6bf2011d61b82df71",
-      "meshSha256": "4c5375b31863601252b73bc60e338d9b50a091b3740bf20f2564c1d6f750cb29",
-      "uncompressedBytes": 3784089,
-      "cellCount": 22018,
+      "compressedSha256": "cd834abba44670efa0f18f969ed3acd7f96ceb1616470030c45706771eea7a6c",
+      "meshSha256": "b2ea70e215aabe65aaa9bbc5a0718e4183c534d0385f50dfd2b971b01576b944",
+      "uncompressedBytes": 4026485,
+      "cellCount": 23402,
       "dimensionality": "3d",
       "topology": "mixed",
       "spanwiseCells": 1,
-      "minimumVolume": 1.4337316838574094e-9,
+      "minimumVolume": 4.944113198578203e-10,
       "markerCounts": {
         "farfield": 200,
         "airfoil-wall": 212,
-        "front": 22018,
-        "back": 22018
+        "front": 23402,
+        "back": 23402
       },
-      "scriptDigest": "22c1e30d02936e1aab44cef4249bc36f45450050ba1e17e7145ab070d321cd33",
+      "scriptDigest": "1e9d28e69016ef71893453b310d83652ff892028f331453bdcb0661e46aa7775",
       "parameters": {
         "surfaceSize": 0.0125,
         "farfieldSize": 0.5,
@@ -93,21 +93,21 @@
     {
       "level": "fine",
       "path": "fine.msh.gz",
-      "compressedSha256": "ccd25f56a7a2a9b3381141fb88c86cb8885d4aade5a37924f33c0ee312f4b686",
-      "meshSha256": "a8ac427c9224aa3fd598e241daea432d16690302c6af4046b1cd06753b2fbb0d",
-      "uncompressedBytes": 13012601,
-      "cellCount": 74582,
+      "compressedSha256": "1e5ef59632680fa5dc4a75095166f6ae421e90225b79da0380f92d3ae4d6be15",
+      "meshSha256": "c78c424b028992ee5aef0560c26b53ae9dd5781d7f2adf968de5a4294af69dca",
+      "uncompressedBytes": 13414449,
+      "cellCount": 76748,
       "dimensionality": "3d",
       "topology": "mixed",
       "spanwiseCells": 1,
-      "minimumVolume": 3.5843292096246233e-10,
+      "minimumVolume": 9.28731328809617e-11,
       "markerCounts": {
         "farfield": 400,
         "airfoil-wall": 378,
-        "front": 74582,
-        "back": 74582
+        "front": 76748,
+        "back": 76748
       },
-      "scriptDigest": "ef71d9daa83b6eae2339122b3f0f0486f0ec79c02ac87ce78ef16441fbc07219",
+      "scriptDigest": "2912340167cc057fa0dc258e4519bc7868d2b98528b8e9d007e81b6ba2c0e599",
       "parameters": {
         "surfaceSize": 0.00625,
         "farfieldSize": 0.25,

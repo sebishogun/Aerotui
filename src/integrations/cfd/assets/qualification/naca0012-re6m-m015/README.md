@@ -12,6 +12,13 @@ generates all three meshes through its owned Gmsh template.
 The single spanwise layer contains hexahedra at the recombined boundary layer
 and prisms in the triangular outer mesh. Explicit fans at convex corners keep
 the wall cells from folding across a sharp trailing edge.
+Fan angular density is tied to radial layer growth using
+`ceil(pi * growth / (growth - 1))` elements per pi radians (16/19/25 for
+coarse/medium/fine). This limits the outer fan arc length relative to its last
+radial cell. It is a sizing heuristic: generated meshes still have to pass the
+unchanged measured quality gates. Gmsh's documented global
+[`Mesh.BoundaryLayerFanElements`](https://gmsh.info/doc/texinfo/gmsh.html#index-Mesh_002eBoundaryLayerFanElements)
+option avoids the ambiguous per-point fan-size interpretation.
 
 Regeneration has no network dependency:
 

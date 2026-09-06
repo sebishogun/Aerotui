@@ -251,3 +251,53 @@ NACA 0012 revealed a separate pre-solver mesh failure: maximum non-orthogonality
 [#348](https://github.com/sebishogun/Aerotui/issues/348). The failing cell is behind
 the trailing edge at the boundary-layer fan exit. Keep this regression and fix
 the mesh; canonical reference success does not establish student-workflow success.
+
+## 2026-09-06 — Resolve generated-airfoil fan exits (#348)
+
+The generated finite-thickness NACA 0012 failed on one face just behind the
+trailing edge, where a sparsely divided boundary-layer fan meets the outer mesh.
+A temporary fan-resolution experiment isolated that cause. The final rule uses
+Gmsh's documented global angular density, `ceil(pi * growth / (growth - 1))`,
+yielding 16/19/25 elements per pi radians for coarse/medium/fine. The derivation
+bounds outer fan arc length relative to the final radial layer thickness for
+ordinary two-edge corners. It is a meshing heuristic; every generated mesh must
+still pass the unchanged measured quality gates.
+
+Independent source inspection caught ambiguous wording in Gmsh's per-point size
+option, so the implementation uses the explicitly documented global
+[`Mesh.BoundaryLayerFanElements`](https://gmsh.info/doc/texinfo/gmsh.html#index-Mesh_002eBoundaryLayerFanElements).
+The Gmsh 4.15.2 source is pinned at `657c8e915f60405e6cad0c8ec7faf812bfff1a60`;
+its normal-fan implementation converts density to angular intervals. Growth and
+derived density are checked before template rendering.
+
+Actual Foundation 13 checks on the public `generateNACA4("0012")` profile:
+
+| Mesh | Cells | Maximum non-orthogonality | Maximum skewness |
+|---|---|---|---|
+| Coarse before | 9,179 | 74.63929426° — rejected | 0.8041633028 |
+| Coarse corrected | 9,403 | 66.02479652° | 0.6288166806 |
+| Medium corrected | 26,898 | 41.63264301° | 0.5260334788 |
+| Fine corrected | 82,906 | 43.14147857° | 0.5880116866 |
+
+The permanent opt-in live regression now validates all three generated mesh
+levels and compares finite partial solves at 1 m and 0.5 m chord. Its final
+strengthened form passed. The five-test live suite passed before that extension,
+including the actual capability case and three canonical mesh conversions.
+Commands use private data, deadlines and cleanup. This proves mesh/startup and
+dimensional consistency, not convergence or reference accuracy.
+
+The canonical sharp-profile fixtures were regenerated twice with identical
+compressed hashes and updated template/script provenance. Their cell counts
+are now 7,580 / 23,402 / 76,748; no geometry/reference input or quality limit
+changed. **322 CFD/documentation tests pass**; typecheck and lint pass. The
+qualification dry-run regression pins the new mesh hashes.
+Independent final implementation review passed 44 affected tests and all three
+fixture checksums, with no remaining important findings. This review is scoped
+to the mesh fix and does not accept numerical qualification.
+
+Retained reproduction: `/tmp/aerotui-owned-naca-mesh-repro.ts`, with measured
+case summaries under the directories named by
+`/tmp/aerotui-naca-fan-density-{coarse,medium,fine}.path`. The original failed
+mesh is under `/tmp/aerotui-naca-mesh-coarse.EzEJkZ`.
+`/tmp/aerotui-naca-fan-comparison.png` was inspected to check the local mesh
+change; TUI screenshot evidence remains the separate R6 record above.
