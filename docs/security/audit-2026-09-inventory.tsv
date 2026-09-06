@@ -232,6 +232,9 @@ src/__tests__/integrations/cfd/su2-artifacts.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-config.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-discovery.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-history-parser.test.ts	3	pending
+src/__tests__/integrations/dependency-catalog.test.ts	5	pending
+src/__tests__/integrations/dependency-collector.test.ts	5	pending
+src/__tests__/integrations/dependency-report.test.ts	5	pending
 src/__tests__/integrations/deps-async.test.ts	5	pending
 src/__tests__/integrations/deps-installer.test.ts	5	pending
 src/__tests__/integrations/docker-async.test.ts	2	pending
@@ -481,12 +484,15 @@ src/integrations/cfd/su2/history-parser.ts	3	pending
 src/integrations/cfd/su2/presets.ts	3	pending
 src/integrations/cfd/su2/surface-parser.ts	3	pending
 src/integrations/cfd/types.ts	3	pending
+src/integrations/deps/catalog.ts	5	pending
 src/integrations/deps/checker.ts	5	pending
+src/integrations/deps/collector.ts	5	pending
 src/integrations/deps/docker.ts	2	pending
 src/integrations/deps/index.ts	5	pending
 src/integrations/deps/installer.ts	5	pending
 src/integrations/deps/package-manager.ts	5	pending
 src/integrations/deps/probe-cache.ts	5	pending
+src/integrations/deps/report.ts	5	pending
 src/integrations/neuralfoil/installer.ts	3	pending
 src/integrations/openfoam/cfd-presets.ts	3	pending
 src/integrations/openfoam/field-viz.ts	3	pending

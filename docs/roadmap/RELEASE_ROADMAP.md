@@ -161,7 +161,7 @@ accepted merely because its implementation files exist.
 | ID | Milestone | Current status | Depends on | Existing plan mapping |
 |---|---|---|---|---|
 | R0 | Reconcile work and freeze release contracts | In progress: local work checked | — | All plans and handover |
-| R1 | One dependency inventory and installation design | Design selected; catalog/report implementation pending | R0 | Installer handover; hybrid Task 30 |
+| R1 | One dependency inventory and installation design | Catalog/report/collector contracts implemented; host adapters and surface adoption pending | R0 | Installer handover; hybrid Task 30 |
 | R2 | Verified install, activation and repair routes | Partial individual installers | R1 | Installer handover |
 | R3 | Working meshes and qualified low-speed CFD | In progress: capability and canonical mesh checks pass | R0; usable solver environments | Hybrid Tasks 9–20 |
 | R4 | Qualify remaining declared CFD fidelities | Not qualified | R3 | Hybrid Tasks 21–24 |
@@ -205,11 +205,12 @@ Selected design: a declarative catalog with integration-specific probe,
 install and verification adapters behind one planner/executor. The comparison,
 complete inventory, evidence model and delivery sequence are recorded in the
 [unified installation design and plan](../plans/2026-09-06-unified-dependency-installation.md).
-This is the new implementation decision; the catalog/report migration is pending.
+The static catalog and immutable report/collector contracts are implemented under
+#356. Host adapters and CLI/MCP/TUI migration remain pending.
 
 - [x] Compare that design with independent installers behind a common interface
   and a package-manager-only abstraction; record the chosen design and plan.
-- [ ] Inventory NeuralFoil/Python, XFOIL/fonts, OpenVSP/Python API/VSPAERO/vspscript,
+- [x] Inventory NeuralFoil/Python, XFOIL/fonts, OpenVSP/Python API/VSPAERO/vspscript,
   OpenFOAM, SU2, Gmsh, ParaView, CalculiX, Docker/Podman, supported AI providers
   and CLIs, Git and actual Git-tab helpers. Include build tools only for routes
   that need them.

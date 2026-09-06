@@ -498,3 +498,43 @@ the report never probed that identifier. A mapped/unknown request and several
 OpenVSP build prerequisites can therefore report false success. Fixing this
 requires positive observations from the shared inventory. The issue was filed
 before implementation; no installer behavior changed in this documentation step.
+
+## 2026-09-06 — Positive presence guard and unified report contracts (#355, #356)
+
+The legacy installer now requires a positive observation from its fresh report
+before including a dependency in `installed`. Both an unknown identifier and
+the mapped but unprobed GLM library reproduced false success before this fix.
+Controlled no-op installation tests now leave those dependencies unverified;
+the existing refresh test also confirms an installed OpenVSP API is observed
+after cache invalidation. This is an immediate presence guard, not the final
+operational verification or build-library adapter migration.
+
+The new static catalog covers **46 dependency identities and 27 features**,
+including AI CLIs/providers, CFD utilities, managed bridges and selected-route
+build prerequisites. Pure immutable reports distinguish detection, activation,
+compatibility, operation and scientific qualification. Missing observations stay
+unchecked; operational status requires consistent passing functional evidence.
+Managed bridge readiness does not require a separate system Python. OpenFOAM's
+field converter is required only for the field-export feature.
+
+The injected asynchronous collector bounds concurrency and deadlines, prioritizes
+selected requirements, preserves cancellation and errors as inconclusive, and
+records scan completion independently of core readiness. Review reproduced a
+timeout releasing its worker slot before cleanup and optional inventory starving
+selected features. Both have regression tests and are fixed: cancellation keeps
+the slot through a two-second cleanup grace, and unfinished cleanup stops further
+work while naming unsettled adapters. A real owned shell that ignores TERM is
+reaped through the process-tree runner's KILL escalation before collection returns.
+
+**105 dependency/documentation tests pass**, plus typecheck and lint. Logs:
+`/tmp/aerotui-dependency-contracts-final-tests.log`,
+`/tmp/aerotui-dependency-collector-review-red.log`,
+`/tmp/aerotui-dependency-collector-owned-process.log`,
+`/tmp/aerotui-dependency-contracts-types.log`,
+`/tmp/aerotui-dependency-contracts-lint.log`.
+The six new source/test files are added to the security inventory as pending.
+Independent follow-up review passed 28 collector/report tests, reproduced maximum
+concurrency of one with zero active probes at return, and found no remaining
+important issues in the cleanup, priority and completion-metadata changes.
+No TUI layout changed in this step. These contracts are not yet connected to
+host adapters or adopted by CLI/MCP/TUI; R1/R2 and both tickets remain open.

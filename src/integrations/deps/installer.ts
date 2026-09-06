@@ -104,15 +104,19 @@ export async function installDependencies(deps: string[], options: InstallOption
 			// seen as present.
 			invalidateOpenVSPProbe();
 			const fresh = await getDependencyReportAsync();
-			const stillMissing = new Set(fresh.missing.map((d) => d.name));
-			const installed = deps.filter((d) => !stillMissing.has(d));
-			const failed = deps.filter((d) => stillMissing.has(d));
+			// Omission from the inventory is not positive installation evidence.
+			// In particular, the legacy report has no probe for some build libraries.
+			const verifiedPresent = new Set(Object.values(fresh.dependencies)
+				.filter((dependency) => dependency.installed)
+				.map((dependency) => dependency.name));
+			const installed = deps.filter((dependency) => verifiedPresent.has(dependency));
+			const failed = deps.filter((dependency) => !verifiedPresent.has(dependency));
 			onProgress?.(failed.length ? "Installation finished with some deps unhandled." : "Installation complete!");
 			return {
 				success: failed.length === 0,
 				installed,
 				failed,
-				error: failed.length ? `No package mapping / not installed: ${failed.join(", ")}` : undefined,
+				error: failed.length ? `Installation not verified: ${failed.join(", ")}. Check detection and the selected install route.` : undefined,
 			};
 		} else {
 			onError?.(result.error || "Installation failed");
