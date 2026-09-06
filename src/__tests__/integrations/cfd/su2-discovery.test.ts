@@ -29,7 +29,7 @@ function hooks(overrides: Partial<Su2DiscoveryHooks> = {}): Su2DiscoveryHooks {
 	return {
 		findExecutable: (name) => (name === "SU2_CFD" ? "/opt/su2/bin/SU2_CFD" : null),
 		canonicalizePath: (path) => `/real${path}`,
-		run: async () => commandResult('SU2 8.5.0 "Harrier"\n'),
+		run: async () => commandResult('SU2 v8.5.0 "Harrier", The Open-Source CFD Code\nUsage: SU2_CFD [OPTIONS] [configfile]\n'),
 		platform: "linux",
 		architecture: "x64",
 		...overrides,
@@ -85,7 +85,7 @@ describe("SU2 discovery", () => {
 		);
 
 		expect(received).toMatchObject({
-			args: ["/real/opt/su2/bin/SU2_CFD", "--version"],
+			args: ["/real/opt/su2/bin/SU2_CFD", "--help"],
 			timeout: 10_000,
 			maxOutputBytes: 64 * 1024,
 			stdin: "ignore",

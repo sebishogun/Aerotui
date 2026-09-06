@@ -69,3 +69,60 @@ families need separate live evidence. The support manifest remains empty.
 All installer, public CFD workflow, rendering, native distribution, security,
 classroom acceptance and publication gates in R0–R12 remain active unless the
 roadmap explicitly records their acceptance.
+
+## 2026-09-06 — Correct real solver discovery and completion handling
+
+A settled full suite at mesh-fix commit `34c99cbc` completed with **2,899 pass,
+8 skip and 1 fail** across 248 files (429.41 seconds). The sole failure was the
+new live test missing from the tracked security inventory. It is now listed as
+pending; this does not claim that the security audit has been completed. The
+earlier Git snapshot timing failure did not recur in this settled run.
+
+The first owned Foundation 13 reference solve reached 2,000 iterations and exited
+successfully, but the adapter classified its normal SIGFPE-trapping startup
+banner as divergence. A regression reproduced that failure. The adapter now
+excludes only the complete known banner and still rejects actual exceptions,
+NaN residuals and divergence messages, including a fault after the banner.
+The [Foundation implementation](https://cpp.openfoam.org/v13/sigFpe_8C_source.html)
+confirms the message enables the handler rather than reporting a fault.
+
+The repeated coarse reference run returned completed, diagnostic-only and
+unconverged, with finite force coefficients and nonempty surface/volume VTK
+artifacts. It failed the declared turbulence-residual criterion. Further
+inspection identified fixed body-axis force directions despite rotated inflow,
+reference-area inconsistency with the thin extrusion, and absent y-plus evidence.
+These are active scientific/reporting corrections; none are accepted limitations
+of the intended qualified release.
+
+The official SU2 8.5.0 Linux OpenMP archive was downloaded into a temporary
+directory and verified against the release API's SHA-256 digest:
+`aadc800cd9df34deff99d4725f5897f620c9f2979f62ab235313311bf501f09b`.
+Source: [official SU2 release](https://github.com/su2code/SU2/releases/tag/v8.5.0).
+The archive contains a second ZIP; both layers were inspected before extraction.
+The binary rejects `--version` with exit 109 and reports its version through
+`--help`. Both discovery and the live harness now use the working command.
+
+The generated SU2 smoke reached its successful exit, but the adapter rejected
+NaN values in the mesh-orthogonality diagnostic as solver divergence. Investigate
+the source of that metric and the correct failure classification; do not discard
+invalid mesh evidence merely to make the smoke pass.
+
+Verification after these lifecycle/discovery changes: **306 pass, 0 fail** across
+the CFD and documentation selection; typecheck and lint pass. Independent review
+passed 46 affected tests and found no remaining important issues within the
+banner, version-probe and inventory changes.
+
+## Other feasibility findings (not accepted milestones)
+
+- R0 historical branches: the current tree already has the student contribution
+  guide/status matrix, Ctrl+F overlay with focus guards and capture scenario, and
+  Kitty cell-size placement. The May dependency versions/migration proposal are
+  superseded by the current pinned runtime and dependency/security baseline.
+  No old branch needs a wholesale merge; retain them as historical references.
+- R8: a temporary `Bun.build` experiment using the installed OpenTUI Solid build
+  plugin compiled the existing CLI/TUI entry into a Linux x64 executable. In an
+  empty working directory, with isolated AeroTUI data and no tools on `PATH`,
+  `--help`/`--version` worked and a 120×40 PTY rendered all eight tabs and exited
+  with code 0 after `q`. This is startup feasibility only: the production build,
+  owned runtime assets, other workflows, terminal rendering review and other
+  native targets still need implementation and validation.

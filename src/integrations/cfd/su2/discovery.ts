@@ -103,7 +103,8 @@ export async function probeSu2Capabilities(
 	}
 	const executable = (hooks.canonicalizePath ?? canonicalPath)(located);
 	const result = await (hooks.run ?? runCommandTreeArgv)({
-		args: [executable, "--version"],
+		// Official SU2 8.5.0 prints its version in help; --version is rejected.
+		args: [executable, "--help"],
 		stdin: "ignore",
 		stdio: "pipe",
 		timeout: VERSION_PROBE_TIMEOUT_MS,

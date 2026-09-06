@@ -191,6 +191,7 @@ src/__tests__/integration/deps-openvsp-consistency.integration.test.ts	3	pending
 src/__tests__/integration/gmsh-live.integration.test.ts	3	pending
 src/__tests__/integration/install-script-safety.test.ts	5	pending
 src/__tests__/integration/openfoam-alpha-zero.integration.test.ts	3	pending
+src/__tests__/integration/openfoam-owned-capability.integration.test.ts	3	pending
 src/__tests__/integration/readme-shots-script.test.ts	5	pending
 src/__tests__/integration/release-contract.test.ts	1	reviewed-clean
 src/__tests__/integration/su2-live.integration.test.ts	3	pending

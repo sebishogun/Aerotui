@@ -127,7 +127,7 @@ function fakeOpenFOAMSolver(calls: RunCommandTreeArgvOptions[]): CfdArgvRunner {
 		]) {
 			command.onOutput?.(chunk);
 		}
-		return commandResult();
+		return commandResult("sigFpe : Enabling floating point exception trapping (FOAM_SIGFPE).\n");
 	};
 }
 
@@ -193,6 +193,22 @@ function capability(
 }
 
 describe("owned OpenFOAM low-speed case", () => {
+	test.each([
+		"Floating point exception (core dumped)\n",
+		"Initial residual = nan\n",
+		"Solver divergence detected\n",
+		"sigFpe : Enabling floating point exception trapping (FOAM_SIGFPE).\nFloating point exception\n",
+	])("rejects actual divergence after the normal startup banner: %s", async (failure) => {
+		const calls: RunCommandTreeArgvOptions[] = [];
+		const backend = createOpenFOAMBackend({
+			gmshRun: fakeOpenFOAMTools(calls),
+			solverRun: async () => commandResult(failure),
+		});
+		const prepared = await backend.prepare(request(), capability());
+		await expect(backend.execute(prepared)).rejects.toMatchObject({ code: "divergence" });
+		expect(existsSync(join(prepared.caseDir, CASE_MARKER_FILE))).toBe(false);
+	});
+
 	test("pins the shared coefficient directions and signs in the peer SU2 preset", () => {
 		expect(SU2_LOW_SPEED_STEADY_PRESET.referenceConvention).toEqual({
 			coordinates: "x-streamwise-y-spanwise-z-up",

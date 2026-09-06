@@ -77,6 +77,9 @@ const MAXIMUM_FORCE_BYTES = 256 * 1024 * 1024;
 const MAXIMUM_FIELD_BYTES = 512 * 1024 * 1024;
 const SUPPORTED_FIELD_EXPORTS = ["p", "U", "nuTilda", "nut"] as const;
 const DIVERGENCE_PATTERN = /\b(?:diverg(?:ed|ence|ent)|nan|floating point exception)\b/i;
+// This normal startup message enables trapping; it does not report a fault.
+// https://cpp.openfoam.org/v13/sigFpe_8C_source.html
+const SIGFPE_STARTUP_LINE = /^[\t ]*sigFpe[\t ]*:[\t ]*Enabling floating point exception trapping \(FOAM_SIGFPE\)\.[\t ]*\r?$/gm;
 
 export interface OpenFOAMBackendDependencies {
 	readonly mode?: "owned" | "tutorial-diagnostic";
@@ -813,7 +816,7 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 						throw ownedProcessFailure(processResult);
 					}
 					const processText = `${processResult.stdout}\n${processResult.stderr}`;
-					if (DIVERGENCE_PATTERN.test(processText)) {
+					if (DIVERGENCE_PATTERN.test(processText.replace(SIGFPE_STARTUP_LINE, ""))) {
 						throw new CfdError("divergence", "OpenFOAM reported solver divergence", {
 							backend: "openfoam",
 							retryable: true,

@@ -13,10 +13,10 @@ const enabled = process.env.AEROTUI_RUN_SU2_INTEGRATION === "1";
 const su2Executable = Bun.which("SU2_CFD");
 const gmshExecutable = Bun.which("gmsh");
 
-async function probeVersion(executable: string | null): Promise<string | undefined> {
+async function probeVersion(executable: string | null, args: readonly string[] = ["--version"]): Promise<string | undefined> {
 	if (!enabled || !executable) return undefined;
 	const probe = await runCommandTreeArgv({
-		args: [executable, "--version"],
+		args: [executable, ...args],
 		timeout: 10_000,
 		maxOutputBytes: 64 * 1024,
 		stdin: "ignore",
@@ -27,7 +27,7 @@ async function probeVersion(executable: string | null): Promise<string | undefin
 }
 
 const [su2VersionOutput, gmshVersionOutput] = await Promise.all([
-	probeVersion(su2Executable),
+	probeVersion(su2Executable, ["--help"]),
 	probeVersion(gmshExecutable),
 ]);
 const su2Version = su2VersionOutput?.match(/SU2(?:_CFD)?(?:\s+version)?\s+v?(\d+\.\d+\.\d+)/i)?.[1];
