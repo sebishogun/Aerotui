@@ -822,3 +822,25 @@ The full suite in the original long temporary directory passed **3,110 tests,
 landed while this run was in progress, so a repeat on the settled committed
 source is still required. No additional desktop UI change is included here.
 Windows/macOS native execution is not certified by this Linux run.
+
+
+## 2026-09-06 — Settled cache/XFOIL baseline and repeated visual check
+
+The complete isolated suite on **`becbca18`** passed **3,110 tests, 10 skips,
+0 failures**, 3,120 tests across 259 files in **170.81 seconds**. This repeat
+used the same long temporary directory as the original XFOIL failure and began
+after the resolver correction was committed. Log:
+`/tmp/aerotui-release-cache-xfoil-final-suite.log`; source record:
+`/tmp/aerotui-release-cache-xfoil-final.sha`. Typecheck and lint on the same
+runtime source passed as recorded above. This supersedes the intermediate
+suite as the current complete-suite baseline, while retaining all earlier
+failed evidence. Opt-in CFD skips remain separate from real solver acceptance.
+
+A further maintained run completed **60 captures** with only the Bun startup
+banner in stderr: `scripts/e2e/out/layout-20260906T132137Z-DRhF/`.
+Inspected 80×24 CFD editing, last setting and Guide PNGs. Browser title/footer
+characters are complete in this repeat, and the revised guidance remains
+readable. #365 did not reproduce, but remains open because the prior PNG/text
+disagreement has no established cause. The VSP navigation failure recorded
+above also did not recur in this run. No support tuple is numerically qualified;
+#340, #351, #356, #361 and the remaining release roadmap gates remain open.
