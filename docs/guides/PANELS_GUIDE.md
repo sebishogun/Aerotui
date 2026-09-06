@@ -171,21 +171,18 @@ See [openvsp-integration-guide.md](openvsp-integration-guide.md).
 
 ---
 
-## 5 · CFD — high-fidelity simulation (OpenFOAM)
+## 5 · CFD — diagnostic steady RANS (OpenFOAM)
 
-**What it is.** The heavy artillery. **OpenFOAM** is a full computational-fluid-
-dynamics package — it discretizes the actual Navier-Stokes equations over a mesh of
-the flow domain and solves them. Where XFOIL models the boundary layer and
-NeuralFoil predicts from training data, OpenFOAM **simulates the whole flow field**.
-It resolves things the cheaper tools can only approximate: separation bubbles,
-stall, the wake.
+**What it is.** A Foundation OpenFOAM tutorial workflow for studying a low-Mach
+airfoil's computed mean-flow field. It uses steady RANS with kOmegaSST and can
+show pressure, velocity and other exported fields in the terminal.
 
-**The cost.** Minutes per data point, not milliseconds. You are solving for the
-velocity and pressure at every one of ~16,000 cells, iterating thousands of times
-until it converges. This is the real price of fidelity, and no clever programming
-makes it free — it's the physics. (See
-[LANGUAGES_AND_PERFORMANCE.md](LANGUAGES_AND_PERFORMANCE.md) for why even C++ can't
-rescue you here, and why that's fine.)
+**What the result establishes.** A completed run provides a model prediction.
+Check residuals, force history, wall treatment, mesh refinement and measured
+reference data before using its coefficients. Release qualification is still
+open; this workflow does not establish reliable stall or transonic prediction.
+The public Mach=0 setting is a request for the tutorial's low-Mach conditions,
+and nonzero requested Mach is rejected.
 
 **How to use it.** `r` runs one point — the TUI suspends and the solver log streams
 live so you watch the residuals fall. `p` runs an α-sweep and overlays the result on
@@ -292,11 +289,8 @@ strategy, and an airfoil you can't reproduce is an airfoil you don't have.
 
 ## The mental model, in one paragraph
 
-You pick a **shape** (Airfoils), you **predict** its behavior fast and approximately
-(Analysis/NeuralFoil) or slowly and accurately (Analysis/XFOIL, CFD/OpenFOAM), you
-**change** the shape to make it better (Design), you put it in a **3D aircraft**
-(VSP), you simulate high-fidelity flow and wake (CFD), you **save and compare**
-what you found (Vault), you ask an **assistant** to help (Chat), and you
-**version** it (Git). Three fidelity levels — NeuralFoil (ms), XFOIL (sub-second),
-OpenFOAM (minutes) — and the whole point of having all three is to use the cheap
-one to explore and the expensive one to confirm.
+You pick a **shape** (Airfoils), estimate its behavior (Analysis), **change** the
+shape (Design), put it in a **3D aircraft** (VSP), inspect a computed flow field
+(CFD), **save and compare** results (Vault), ask an **assistant** to help (Chat),
+and **version** the work (Git). NeuralFoil, XFOIL and OpenFOAM offer different
+models, costs and limitations. Choose and validate the method for the exercise.

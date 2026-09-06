@@ -758,3 +758,35 @@ CFD detection/editing. No solver qualification is inferred from these checks:
 #340 (SU2), #351 (near-wall/numerical qualification), unified installer adoption,
 other native platforms and student workflows remain open. The intermediate
 full-suite failure above is retained; XFOIL long-path failures are #364.
+
+
+## 2026-09-06 — CFD guidance states the diagnostic scope (#363)
+
+The CFD empty state, quick Guide, Learn manual/theory and linked panel/tool
+guides now describe the current diagnostic steady-RANS workflow and evidence
+needed to trust a result. Unqualified superiority and reliable stall claims
+have been removed; the Foundation foamRun tutorial and its requested-Mach
+restriction are stated accurately. Generated Learn Markdown/index is refreshed.
+The documentation generator also changed unrelated diagram PNGs because of the
+local rendering environment; those generated-only changes were discarded.
+
+Documentation/Learn/CFD layout checks passed **139 tests across nine files**;
+a later combined run including XFOIL passed **184 across twelve files**.
+Typecheck and lint pass. Logs: `/tmp/aerotui-cfd-guidance-tests.log`,
+`/tmp/aerotui-xfoil-guidance-affected.log`,
+`/tmp/aerotui-xfoil-long-types.log`, `/tmp/aerotui-xfoil-long-lint.log`.
+
+Real-terminal capture `layout-20260906T130847Z-OI0M` completed60 images and
+revealed that the separate quick Guide still contained the old claim. After
+correcting it, `scripts/e2e/out/layout-20260906T131350Z-xF71/` completed another
+**60 captures**, all eight tabs/four sizes, CFD editing/scrolling and Guide
+open/close. Inspected final PNGs:80×24 CFD editing and Guide,120×40 CFD.
+The changed guidance and compact Guide title are visible without the former
+header overlap. App stderr contains only the Bun startup banner.
+
+That final PNG inspection also found missing leading glyphs in the80×24 CFD
+browser title/footer despite intact corresponding plain text. The previous
+capture did not show it. This separate terminal rendering/capture finding is
+tracked with both artifacts; its cause remains unconfirmed. The successful
+harness and corrected guidance do not certify complete visual release readiness.
+Scientific qualification remains open.

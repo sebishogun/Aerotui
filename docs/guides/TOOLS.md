@@ -178,11 +178,12 @@ airfoils become a triangulated surface the mesh projects onto.
 surface, plus the **entire field**: pressure, velocity, Mach, turbulence
 quantities at every cell. That field is what the in-terminal viewer renders.
 
-**When to use it.** When the cheaper tools are out of their depth — deep stall,
-massive separation, anything where you need to *see* the flow structure and not
-just trust a model of it. The price is minutes per point and a real mesh, and the
-honest truth is that for attached flow at sensible angles, XFOIL gets you the same
-Cl/Cd in a thousandth of the time. Use CFD where it earns its cost.
+**When to use it.** Use the current diagnostic tutorial to study a low-Mach
+mean-flow field and the effects of mesh and solver settings. Compare with measured
+reference data and check wall treatment, mesh refinement and convergence before
+trusting coefficients. Greater runtime does not establish greater accuracy;
+stall and strongly unsteady flow need a separately validated approach. Numerical
+release qualification of this workflow remains open.
 
 ---
 

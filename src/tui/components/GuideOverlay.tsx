@@ -113,16 +113,16 @@ const GUIDES: Record<TabId, PanelGuide> = {
 		doc: "docs/guides/PANELS_GUIDE.md",
 	},
 	cfd: {
-		title: "CFD — high-fidelity simulation (OpenFOAM)",
-		what: "The heavy artillery. OpenFOAM discretizes the actual Navier-Stokes equations over a mesh and SIMULATES the whole flow field — separation, stall, wake.",
+		title: "CFD (OpenFOAM)",
+		what: "Diagnostic steady RANS for a low-Mach airfoil case. Inspect the computed mean-flow field and compare it with reference data. Release qualification is still open.",
 		tool: "OpenFOAM (C++, finite-volume) steady RANS / kOmegaSST; ParaView for the desktop view.",
 		howTo: [
 			"r run one point (live solver log) · p alpha-sweep → Analysis plots",
 			"f surface/volume field · Shift+F p/U/Ma · g glyphs · s streamlines",
-			"v open in ParaView · :foam <path> load ANY external case",
+			"v open in ParaView · :foam <path> load a compatible case",
 		],
 		science:
-			"~16,000 cells × thousands of iterations until the residuals fall. Minutes per point — that's the price of fidelity, and no language makes it free; it's the physics. The in-terminal viewer renders the field on the GPU (WebGPU → kitty/sixel) — the equivalent of ParaView's coloured-field view.",
+			"A mesh, turbulence model and iterative solver produce the mean-flow estimate. Check wall treatment, mesh refinement, residuals, force history and measured reference data. A completed steady run alone does not establish accuracy or reliable stall prediction.",
 		doc: "docs/guides/TOOLS.md",
 	},
 };

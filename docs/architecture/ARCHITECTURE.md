@@ -102,7 +102,7 @@ or WebGPU (experimental). See **[rendering.md](rendering.md)** for the full stac
 | **Analytical** | pure TypeScript (`neuralfoil/engine.ts`) | <1 ms/pt | Always-available fallback; thin-airfoil estimate least-squares-fit to XFOIL. Tagged `source: "analytical"`. |
 | **XFOIL** | binary subprocess (`xfoil/wrapper.ts` + `pool.ts`) | 50–500 ms/pt | Panel method + viscous BL; Cp, BL, inverse design, hinge moment. |
 | **OpenVSP / VSPAERO** | Python bridge (`integrations/openvsp`) | seconds | 3D geometry + vortex-lattice; feeds the CFD tab via its root section. |
-| **OpenFOAM (CFD)** | subprocess (`integrations/openfoam`) | min/pt | Steady RANS; resolves separation/stall. Explicit-only. |
+| **OpenFOAM (CFD)** | subprocess (`integrations/openfoam`) | min/pt | Diagnostic steady RANS; numerical qualification pending. Explicit-only. |
 
 The headline "NeuralFoil" fidelity requires the Python bridge; without it, analysis
 degrades to the **analytical** estimate and says so (the status bar shows the real

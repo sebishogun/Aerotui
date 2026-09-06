@@ -1,6 +1,6 @@
 # Manual — OpenFOAM (CFD)
 
-> High-fidelity RANS in the terminal — minutes per point, resolves separation
+> Diagnostic steady RANS — inspect the flow and check the evidence
 
 _advanced · 5 min read_
 
@@ -10,13 +10,13 @@ _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:l
 
 ## What OpenFOAM is, and when it's worth the wait
 
-_Open-source C++ finite-volume CFD; reach for it when the cheap tools run out._
+_Study a steady airfoil flow, its mesh and its convergence._
 
-OpenFOAM (Open Field Operation And Manipulation) is a large open-source CFD toolbox written in C++. AeroTUI's CFD tab drives it to run steady RANS (k-ω SST) on an airfoil: minutes per operating point versus XFOIL/NeuralFoil's milliseconds — the price of solving the actual (averaged) Navier–Stokes on a volume mesh. Reach for it when you've left the cheap tools' comfort zone: deep stall, large separation, strong 3-D or transonic effects.
+OpenFOAM is an open-source finite-volume CFD toolbox. AeroTUI's current CFD tab drives a Foundation tutorial case with steady RANS (k-ω SST). Use it to study an airfoil's mean flow, pressure field and convergence. This diagnostic workflow is still being validated for release; choosing CFD does not establish greater accuracy or reliable stall prediction. The public Mach=0 setting requests the tutorial's low-Mach conditions, and nonzero requested Mach is rejected.
 
-- Strength: resolves separation, stall, and complex flow the boundary-layer methods only approximate.
+- What it adds: a volume mesh and computed mean-flow fields you can inspect.
 - Cost: minutes per point, a mesh to build, a turbulence model to trust. Not for quick sweeps.
-- Place on the ladder: one rung below DNS, well above RANS-free methods. See 'CFD & Turbulence' and the approximation ladder.
+- Accuracy depends on the case: check mesh refinement, wall treatment, convergence and agreement with measured reference data.
 
 OpenFOAM finite-volume CFD.
 
@@ -52,7 +52,7 @@ _CFD-tab controls. The in-terminal field viewer is ParaView-parity for the commo
 4. A mesh-refinement check on the case you care most about: if Cd moves when the mesh refines, the mesh was your answer.
 
 > [!TIP]
-> Sanity workflow: get the design right and fast in XFOIL/NeuralFoil, then spend the CFD minutes only on the few cases that matter (near stall, off-design) where the cheap methods are least trustworthy. Then apply the full verify/validate/record loop (XFOIL manual → Professional habits) — CFD's authority makes unverified CFD numbers extra dangerous.
+> Start with a low-angle case that has measured reference data. Compare the coefficients, inspect the field and force history, and repeat with a refined mesh. Record the setup and uncertainties. Stall or strongly unsteady flow needs a separately validated method; a converged steady result alone does not establish accuracy.
 
 **Learn more:**
 

@@ -948,8 +948,8 @@ export function CfdTab() {
 										</text>
 										<box height={1} />
 										<text fg="#666666">
-											Higher fidelity than XFOIL/NeuralFoil — resolves separation and
-											stall, at minutes per point instead of milliseconds.
+											Diagnostic steady RANS. Check mesh, convergence and reference
+											data before trusting the results.
 										</text>
 									</box>
 								</Show>
