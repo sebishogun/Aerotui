@@ -256,9 +256,10 @@ export function findCompatiblePython(maxMinor = 12): CompatiblePython | null {
  * not block) and timed-out candidates are killed + reaped.
  */
 export async function findCompatiblePythonAsync(
-	opts: { maxMinor?: number; timeout?: number } = {},
+	opts: { maxMinor?: number; timeout?: number; signal?: AbortSignal } = {},
 ): Promise<CompatiblePython | null> {
 	const { maxMinor = 12, timeout = 5000 } = opts;
+	if (opts.signal?.aborted) return null;
 
 	// Test/ops seam: an explicitly forced interpreter wins — deterministic
 	// bridge regressions run a fake python this way (no OpenVSP install needed).
@@ -275,18 +276,19 @@ export async function findCompatiblePythonAsync(
 	// deterministic system-Python branch; AEROTUI_PYTHON still wins above).
 	if (!process.env.AEROTUI_NO_VERSION_MANAGER_PYTHONS) {
 		const miseDir = join(homedir(), ".local", "share", "mise", "installs", "python");
-		const mise = await scanPythonVersionsDir(miseDir, compatibleVersions, "mise");
+		const mise = await scanPythonVersionsDir(miseDir, compatibleVersions, "mise", opts.signal);
 		if (mise) return mise;
+		if (opts.signal?.aborted) return null;
 
 		const pyenvDir = join(homedir(), ".pyenv", "versions");
-		const pyenv = await scanPythonVersionsDir(pyenvDir, compatibleVersions, "pyenv");
+		const pyenv = await scanPythonVersionsDir(pyenvDir, compatibleVersions, "pyenv", opts.signal);
 		if (pyenv) return pyenv;
 	}
 
 	// System python3 with a bounded, reaping version probe.
-	const py3 = await resolveCommandPathAsync("python3");
+	const py3 = await resolveCommandPathAsync("python3", { signal: opts.signal, timeoutMs: timeout });
 	if (py3) {
-		const version = await probePythonVersionAsync(py3, timeout);
+		const version = await probePythonVersionAsync(py3, timeout, opts.signal);
 		if (version) {
 			const [major, minor] = version.split(".").map(Number);
 			if (major === 3 && minor >= 8 && minor <= maxMinor) {
@@ -303,12 +305,14 @@ async function scanPythonVersionsDir(
 	dir: string,
 	versions: string[],
 	source: "mise" | "pyenv",
+	signal?: AbortSignal,
 ): Promise<CompatiblePython | null> {
 	try {
 		const { readdir } = await import("node:fs/promises");
 		const dirs = await readdir(dir);
 		for (const version of versions) {
 			for (const dirName of dirs) {
+				if (signal?.aborted) return null;
 				if (dirName.startsWith(version)) {
 					const pythonPath = join(dir, dirName, "bin", "python3");
 					if (await Bun.file(pythonPath).exists()) {
@@ -324,7 +328,12 @@ async function scanPythonVersionsDir(
 }
 
 /** Bounded `python -c "print(version)"` probe; kills and reaps on timeout. */
-async function probePythonVersionAsync(pythonPath: string, timeoutMs: number): Promise<string | null> {
+async function probePythonVersionAsync(pythonPath: string, timeoutMs: number, signal?: AbortSignal): Promise<string | null> {
+	if (signal) {
+		const result = await runCommandTreeArgv({ args: [pythonPath, "-c", "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"],
+			timeout: timeoutMs, signal, stdin: "ignore", maxOutputBytes: 4096, killGraceMs: 150 });
+		return result.success && !signal.aborted ? result.stdout.trim() : null;
+	}
 	const res = await spawnBoundedText(
 		pythonPath,
 		["-c", "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"],

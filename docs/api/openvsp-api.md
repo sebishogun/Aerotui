@@ -213,6 +213,24 @@ looking for `dlopen`, it isn't here; everything goes through the Python bridge a
 
 ### VSPAERO execution and result integrity
 
+CLI `doctor --feature openvsp --feature vspaero --verify` and MCP `env_doctor` use the
+same selected interpreter, OpenVSP import and solver-directory evidence as the
+bridge. Routine detection imports version/path metadata without creating
+geometry or running a solver. A shared 30-second memory cache checks interpreter,
+package/native-module and solver file identities, Python search roots and path
+configuration, environment and installation/refresh generation. It does not
+cache operational results. Independent reader cancellation preserves other
+readers; the last reader awaits owned process cleanup.
+
+Explicit verification creates a private wing, writes it, clears the in-memory
+model and verifies its reloaded span. VSPAERO verification additionally performs
+a supervised nonzero-alpha solve with complete finite requested output and
+positive lift/drag. The student's session model is untouched. Reports distinguish
+package absence, failed import/operation and interrupted or changed setups;
+they retain no raw probe diagnostics. The reported OpenVSP API version is not
+presented as the independently selected solver binary's version. GUI launch,
+vspscript and remaining installer/report adoption are separate open gates.
+
 `runVSPAero(config, { signal })` and `VSPService.runVSPAero(config, { signal })`
 accept caller cancellation. The TUI awaits `shutdownVSPAero()` on exit; CLI
 `vsp analyze` uses terminal cancellation, and MCP passes the request signal.

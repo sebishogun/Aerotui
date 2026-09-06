@@ -269,12 +269,30 @@ describe("failure hygiene", () => {
 	}, 5000);
 });
 
+const runtimeMetadataWriter = `import {statSync,writeFileSync} from 'node:fs';
+import {dirname,join} from 'node:path';
+const [script,mode]=Bun.argv.slice(-2);const root=dirname(process.env.FAKE_PY_MODE!);
+const path=join(root,'python3');const s=statSync(path,{bigint:true});
+const value=mode.includes('installed')?{version:'3.46.0-'+(mode.match(/v[0-9]/)?.[0]??'base'),solverDirectory:root,
+ files:{[path]:[s.dev,s.ino,s.mode,s.size,s.mtimeNs,s.ctimeNs].join(':')}}:{problem:'missing-package'};
+writeFileSync(join(dirname(script),'result.json'),JSON.stringify(value));`;
+const runtimeFixtureQuote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+const runtimeFixtureCommand = `${runtimeFixtureQuote(process.execPath)} --eval ${runtimeFixtureQuote(runtimeMetadataWriter)}`;
+
 describe("bridge integration (runVSPPythonScript uses the SQLite lock)", () => {
 	// Flag-driven fake python: answers the availability probes, then runs bridge
 	// scripts — logging start/end to a shared file and optionally delaying, so
 	// overlapping bridge calls deterministically interleave without the lock.
 	const FAKE_PYTHON = `#!/bin/sh
 mode=$(cat "$FAKE_PY_MODE" 2>/dev/null)
+case "$1" in
+ */aerotui-openvsp-check-*/check.py)
+  printf '%s\n' "$mode" > "$FAKE_PY_MODE.snapshot"
+  case "$mode" in *slow*) sleep 0.4 ;; esac
+  ${runtimeFixtureCommand} "$1" "$mode"
+  exit $?
+  ;;
+esac
 case "$*" in
   *sys.prefix*) echo "/fake/prefix"; exit 0 ;;
   *sysconfig*) echo "/fake/include"; exit 0 ;;

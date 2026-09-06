@@ -16,6 +16,8 @@ import { parseVspaeroResults, VSPAERO_RESULT_CAPTURE } from "./vspaero-results";
 import { normalizeVspaeroConfig, type VSPAeroRequest, VSPAERO_CONFIG_PREPARE, VSPAERO_CONFIG_GEOMETRY_VERIFY, VSPAERO_CONFIG_SWEEP, VSPAERO_CONFIG_VERIFY } from "./vspaero-config";
 import { VSPAERO_SUPERVISION_SETUP, VSPAERO_SUPERVISION_VERIFY } from "./vspaero-supervision";
 import { createSessionFileLock } from "./session-lock";
+import { inspectOpenVspRuntime, openVspEnvironment } from "./runtime-probe";
+import { invalidateOpenVSPProbe } from "../deps/probe-cache";
 import { createAirfoil, exportAirfoilDat } from "../../core/airfoil";
 import { findCompatiblePythonAsync } from "./installer";
 import { resolveCommandPathAsync } from "../../core/paths";
@@ -30,11 +32,7 @@ import {
 import type { AircraftPreset } from "./param-geometry";
 
 // LD_LIBRARY_PATH with ~/.local/lib for libcminpack
-const getLibraryPath = () => {
-	const localLib = join(homedir(), ".local", "lib");
-	const current = process.env.LD_LIBRARY_PATH || "";
-	return current ? `${localLib}:${current}` : localLib;
-};
+const getLibraryPath = () => openVspEnvironment().LD_LIBRARY_PATH!;
 
 // =============================================================================
 // Security: Python string escaping
@@ -205,32 +203,10 @@ export function createTempAirfoilDat(airfoil: string): TempAirfoilDat {
 // Service Status
 // =============================================================================
 
-let cachedStatus: VSPServiceStatus | null = null;
-let statusGeneration = 0;
-let inflightGeneration = -1;
-let inflightStatus: Promise<VSPServiceStatus> | null = null;
-
-/**
- * Check if OpenVSP is available on the system — TRULY async: every probe is a
- * bounded Bun.spawn (never spawnSync), the interpreter is resolved via
- * findCompatiblePythonAsync, and the independent `vsp` binary / Python import
- * / `vspaero` probes run in parallel. Memoised with a generation guard: a
- * probe that was in flight when the cache was cleared can never write its
- * stale result back.
- */
-export async function checkVSPAvailability(): Promise<VSPServiceStatus> {
-	if (cachedStatus) return cachedStatus;
-	if (inflightStatus) return inflightStatus;
-	const gen = statusGeneration;
-	inflightGeneration = gen;
-	inflightStatus = (async () => {
-		const status = await probeVSPStatus();
-		if (gen === statusGeneration) cachedStatus = status;
-		return status;
-	})().finally(() => {
-		if (inflightGeneration === gen) inflightStatus = null;
-	});
-	return inflightStatus;
+/** Shared runtime facts revalidate interpreter, package and solver identities.
+ * Display executable inspection remains separate from Python capability. */
+export async function checkVSPAvailability(signal?: AbortSignal): Promise<VSPServiceStatus> {
+ return probeVSPStatus(signal);
 }
 
 async function fileExists(p: string): Promise<boolean> {
@@ -242,7 +218,7 @@ async function fileExists(p: string): Promise<boolean> {
 }
 
 /** The parallel vsp / Python import / vspaero probe (bounded, async). */
-async function probeVSPStatus(): Promise<VSPServiceStatus> {
+async function probeVSPStatus(signal?: AbortSignal): Promise<VSPServiceStatus> {
 	const status: VSPServiceStatus = {
 		available: false,
 		pythonApiAvailable: false,
@@ -270,35 +246,20 @@ async function probeVSPStatus(): Promise<VSPServiceStatus> {
 			for (const p of vspPaths) {
 				if (await fileExists(p)) return p;
 			}
-			return resolveCommandPathAsync("vsp");
+			return resolveCommandPathAsync("vsp", { signal });
 		})(),
 		(async () => {
-			// Async interpreter resolution — the sync twins would block the TUI.
-			const compat = await findCompatiblePythonAsync();
-			const py = compat?.path ?? (await pythonCmdAsync());
-			if (!py) return null;
-			const res = await spawnBoundedText(
-				py,
-				[
-					"-c",
-					"import openvsp, os; print(openvsp.GetVSPVersion()); d=os.path.dirname(openvsp.__file__); v=os.path.join(d,'vspaero'); print(v if os.path.exists(v) else '')",
-				],
-				{ timeoutMs: 5000, env: { LD_LIBRARY_PATH: getLibraryPath() } },
-			);
-			if (res?.status !== 0) return null;
-			const lines = res.stdout.trim().split("\n");
-			return {
-				version: (lines[0] || "OpenVSP").trim(),
-				pythonPath: py,
-				pythonSource: compat?.source,
-				hasBundledVspaero: !!lines[1]?.trim(),
-			};
-		})(),
+            const facts = await inspectOpenVspRuntime(signal);
+            if (facts.state !== "detected") return null;
+            const bundled = facts.solverDirectory && join(facts.solverDirectory, process.platform === "win32" ? "vspaero.exe" : "vspaero");
+            return { version: facts.version, pythonPath: facts.pythonPath, pythonSource: facts.pythonSource,
+                hasBundledVspaero: !!bundled && await fileExists(bundled) };
+        })(),
 		(async () => {
 			for (const p of vspaeroPaths) {
 				if (await fileExists(p)) return p;
 			}
-			return resolveCommandPathAsync("vspaero");
+			return resolveCommandPathAsync("vspaero", { signal });
 		})(),
 	]);
 
@@ -324,9 +285,7 @@ async function probeVSPStatus(): Promise<VSPServiceStatus> {
  * probe: a stale result can never be cached over a newer refresh.
  */
 export function clearStatusCache(): void {
-	statusGeneration++;
-	cachedStatus = null;
-	inflightStatus = null;
+	invalidateOpenVSPProbe();
 }
 
 // =============================================================================
@@ -413,7 +372,7 @@ export async function runVSPPythonScript<T>(
 	signal?: AbortSignal,
 ): Promise<PythonScriptResult<T>> {
 	signal?.throwIfAborted();
-	const status = await checkVSPAvailability();
+	const status = await checkVSPAvailability(signal);
 	signal?.throwIfAborted();
 
 	if (!status.pythonApiAvailable) {

@@ -243,8 +243,11 @@ Default detection does not run model inference or a CFD case. Use `--verify`
 or MCP `verify: true` for functional checks. `detected` means presence evidence;
 `operational` requires a successful named operation. `not-checked` means the
 check is unavailable, inconclusive or was not requested; it does not mean
-missing. OpenVSP, fonts, libraries and provider adapters are still being adopted
-and can report `not-checked` even when their separate integration works.
+missing. OpenVSP Python geometry and VSPAERO have private operational checks
+using the bridge's selected runtime. Desktop OpenVSP/vspscript, fonts, libraries
+and provider adapters remain pending and can report `not-checked` even when
+their separate integration works. OpenVSP import metadata is cached with
+runtime/file/search-path invalidation; its operational checks are uncached.
 
 CLI exits zero only when selected features are ready and collection completed;
 it exits one for an unready, invalid, timed-out or incomplete check. SIGINT and

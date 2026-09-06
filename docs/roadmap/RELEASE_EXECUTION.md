@@ -2057,3 +2057,61 @@ The audit has 718 paths: 694 pending, 18 fixed and 6 reviewed clean. Numerical
 qualification, Windows supervision (#388), student installer acceptance and the
 remaining full-release gates stay open. Work remains local, without push,
 merge or publication.
+
+## 2026-09-07 — Shared OpenVSP runtime and operational doctor checks (#356)
+
+OpenVSP Python geometry and VSPAERO now participate in the shared CLI/MCP
+dependency report. Detection imports only version, package and actual solver
+directory metadata; it does not create geometry or solve a case. Explicit
+verification creates an owned wing, saves it, clears memory and verifies the
+reloaded span. Solver verification uses the same effective-config, supervised
+exit and strict result validators as the actual integration, with a nonzero
+alpha and positive lift/drag. Neither check touches the student session model.
+The API version is not mislabeled as the selected solver executable's version.
+
+The actual bridge now uses the same runtime facts. Its former independent,
+indefinite status cache could retain interpreter A after doctor selected B.
+Shared metadata has a 30-second memory lifetime, independent reader cancellation,
+and guards for interpreter/package/native-module/solver identities, persistent
+Python search roots and path configuration, environment and refresh/install
+generation. Operational results are not cached. Interpreter lookup/version
+processes accept cancellation, including the fallback path.
+
+Review reproduced three cache races: replacing the module during import,
+inserting a new package earlier on the import path, and changing the environment
+during final file checks. Maintained regressions first failed, then passed after
+stable pre/post-import evidence and final context checks were added. Coverage
+also includes earlier namespace directories becoming packages. All private
+checks suppress bytecode writes before imports, preventing first verification
+from invalidating itself by creating `__pycache__`. That case also failed before
+the correction. Missing packages, broken imports/operations, unsuccessful exits,
+interruption and changed setups remain distinct; raw diagnostics are not reported.
+
+Acceptance for this scope:
+
+- 171 affected tests pass across seven files; one Windows-only test is skipped.
+  This includes all 18 new report/cache/error/cancellation regressions, prior
+  VSPAERO integrity and bridge ownership tests, documentation and inventory.
+- Maintained live integration passes three tests / 46 assertions in 26.24 s,
+  including preservation of the student's session. After the final cache fixes,
+  the ordinary compiled executable outside the checkout verifies the real
+  OpenVSP 3.46.0 geometry/solver through CLI and both MCP modes. The reports match
+  after timestamps are removed; both owned MCP servers are reaped.
+- Final compiled verification took 4.06 s through CLI, 4.05 s through eager MCP
+  and 3.90 s through lazy MCP. Compiled MCP detection measured **211.78 ms cold
+  and 5.47 ms warm** within one server. These are dependency-check timings,
+  not application startup. Typecheck/lint pass; independent review accepts the
+  final scoped change with no remaining important finding.
+
+The compiled Linux x64 binary SHA-256 is
+`89c4c95d5603e8856739032ff61fd71f509dcde31fcdf72486766520267feb95`.
+Evidence is retained in the primary checkout's
+`.worktrees/release-evidence/openvsp-report-20260907/`. This batch changed no TUI
+files and used no visual tests or desktop actions.
+
+The security inventory now has 721 paths: 697 pending, 18 fixed and six reviewed
+clean. R1/R2 remain open: desktop OpenVSP/vspscript, fonts/libraries/providers,
+TUI/setup and post-install report adoption, concrete installation/activation and
+repair plans still need work. Windows solver supervision (#388), numerical
+qualification and the broader release gates remain open. Work was committed
+locally; nothing was pushed, merged or published.

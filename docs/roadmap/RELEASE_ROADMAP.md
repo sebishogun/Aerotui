@@ -168,6 +168,9 @@ delete branches as part of release planning.
 
 ## 2. Verified baseline and open blockers
 
+This table records the initial inspection. Subsequent fixes and current evidence
+are recorded in the progress section above and [release execution record](RELEASE_EXECUTION.md).
+
 | Area | Evidence at this baseline | Release implication |
 |---|---|---|
 | Shared CFD infrastructure | Requests, results, lifecycle, geometry, mesh conversion, support gating and both backend adapters exist | Reuse this work; integration and live qualification remain |
@@ -297,8 +300,10 @@ install and verification adapters behind one planner/executor. The comparison,
 complete inventory, evidence model and delivery sequence are recorded in the
 [unified installation design and plan](../plans/2026-09-06-unified-dependency-installation.md).
 The catalog, immutable report/collector, host/CFD/scientific adapters and CLI/MCP
-adoption are implemented under #356. OpenVSP, fonts, libraries and provider
-adapters, TUI/setup adoption and concrete install plans remain pending.
+adoption are implemented under #356. OpenVSP Python geometry and VSPAERO now
+share runtime evidence with the actual bridge and have private operational
+checks. Desktop OpenVSP/vspscript, fonts, libraries and provider adapters,
+TUI/setup adoption and concrete install plans remain pending.
 
 - [x] Compare that design with independent installers behind a common interface
   and a package-manager-only abstraction; record the chosen design and plan.
@@ -522,7 +527,7 @@ smokes in a clean environment, with recorded minimum platform requirements.
 
 ### R9 — Close security and supply-chain audit
 
-- [ ] Reconcile the 665-row inventory with the final source tree; audit new
+- [ ] Reconcile the inventory with the final source tree; audit new
   installer, mesh, solver, native-runtime and release code as it lands.
 - [ ] Finish each pending review with evidence and disposition. Revalidate
   historical fixes; triage scanner candidates without equating every match to
@@ -680,8 +685,8 @@ Numerical qualification and Windows nested-exit verification (#388) remain open
 release gates; neither is implied by a successful Linux solve.
 
 1. Finish specialist probes and TUI/setup adoption of the bounded report (#356)
-   and implement concrete install plans with verification. CLI/MCP adoption and host/CFD/scientific
-   probes are implemented. Keep routine detection separate from explicit
+   and implement concrete install plans with verification. CLI/MCP adoption and
+   host/CFD/scientific/OpenVSP bridge probes are implemented. Keep routine detection separate from explicit
    functional checks and use the same activated environments as the features.
 2. Complete the measured near-wall mesh studies (#351). Per-run acceptance is
    enforced locally; the fine mesh now meets the wall limit but still fails solver acceptance. Preserve

@@ -248,6 +248,7 @@ src/__tests__/integrations/dependency-catalog.test.ts	5	pending
 src/__tests__/integrations/dependency-cfd-probe.test.ts	5	pending
 src/__tests__/integrations/dependency-collector.test.ts	5	pending
 src/__tests__/integrations/dependency-host-probe.test.ts	5	pending
+src/__tests__/integrations/dependency-openvsp-probe.test.ts	8	pending
 src/__tests__/integrations/dependency-report.test.ts	5	pending
 src/__tests__/integrations/dependency-scientific-probe.test.ts	5	pending
 src/__tests__/integrations/deps-async.test.ts	5	pending
@@ -520,6 +521,7 @@ src/integrations/deps/docker.ts	2	pending
 src/integrations/deps/host-probe.ts	5	pending
 src/integrations/deps/index.ts	5	pending
 src/integrations/deps/installer.ts	5	pending
+src/integrations/deps/openvsp-probe.ts	3	pending
 src/integrations/deps/package-manager.ts	5	pending
 src/integrations/deps/probe-cache.ts	5	pending
 src/integrations/deps/report.ts	5	pending
@@ -538,6 +540,7 @@ src/integrations/openvsp/fea-solve.ts	3	pending
 src/integrations/openvsp/fea.ts	3	pending
 src/integrations/openvsp/installer.ts	3	fixed
 src/integrations/openvsp/param-geometry.ts	3	pending
+src/integrations/openvsp/runtime-probe.ts	3	pending
 src/integrations/openvsp/script-bridge.ts	3	pending
 src/integrations/openvsp/service.ts	3	pending
 src/integrations/openvsp/session-lock.ts	3	pending

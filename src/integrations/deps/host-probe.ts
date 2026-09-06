@@ -10,6 +10,7 @@ import { createDependencyObservation, type DependencyCheck, type DependencyObser
 import { collectDependencyReport, type CollectedDependencyReport, type DependencyCollectionOptions, type DependencyProbe, type DependencyProbeContext } from "./collector";
 import { createCfdDependencyProbe, isCfdDependency, type CfdDependencyProbeOptions } from "./cfd-probe";
 import { createScientificDependencyProbe, type ScientificDependencyProbeOptions } from "./scientific-probe";
+import { createOpenVspDependencyProbe } from "./openvsp-probe";
 
 export interface HostProbeOptions {
 	readonly cfd?: CfdDependencyProbeOptions;
@@ -76,6 +77,7 @@ export function createHostDependencyProbe(options: HostProbeOptions = {}): Depen
 	const run = options.run ?? runCommandTreeArgv;
 	const cfd = createCfdDependencyProbe({ resolve, run, ...options.cfd });
 	const scientific = createScientificDependencyProbe({ run, ...options.scientific });
+	const openvsp = createOpenVspDependencyProbe();
 	const execute = (path: string, args: string[], context: DependencyProbeContext, cwd?: string, timeout = 5000): Promise<RunCommandTreeResult> => run({
 		args: [path, ...args], signal: context.signal, stdin: "ignore", timeout,
 		killGraceMs: 150, maxOutputBytes: 32 * 1024, cwd,
@@ -86,6 +88,7 @@ export function createHostDependencyProbe(options: HostProbeOptions = {}): Depen
 		if (context.signal.aborted) return observation(id, "not-checked", "Dependency check cancelled");
 		if (isCfdDependency(id)) return cfd(id, context);
 		if (id === "xfoil" || id === "calculix") return scientific(id, context);
+		if (id === "openvspPythonApi" || id === "vspaero") return openvsp(id, context);
 		let path: string | undefined;
 		let selectionCurrent: (() => Promise<boolean>) | undefined;
 		const checks: DependencyCheck[] = [];

@@ -109,7 +109,7 @@ fixtureTest("explicit NeuralFoil verification follows the bridge's system fallba
 
 test("unimplemented specialist probes remain explicitly unchecked", async () => {
 	const probe = createHostDependencyProbe({ resolve: async () => { throw new Error("must not guess package locations"); } });
-	for (const id of ["openvspPythonApi", "glm", "ai-provider:anthropic"] as const) {
+	for (const id of ["glm", "ai-provider:anthropic"] as const) {
 		const result = await probe(id, context);
 		expect(result.state).toBe("not-checked");
 		expect(result.reason).toContain("specialist");

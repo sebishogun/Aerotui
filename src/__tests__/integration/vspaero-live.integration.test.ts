@@ -11,6 +11,8 @@ import { describe, expect, test } from "bun:test";
 import { VSPService, runVSPPythonScript, VSP_TEMP_MODEL_PATH, escapePythonString } from "../../integrations/openvsp/service";
 import type { VSPAeroConfig } from "../../integrations/openvsp/types";
 import { createHash } from "node:crypto";
+import { getEnvironmentDependencyReport } from "../../integrations/deps/host-probe";
+import { readFile } from "node:fs/promises";
 
 // Never let VSPAERO/OpenVSP pop an X window onto the user's desktop.
 process.env.DISPLAY = "";
@@ -19,6 +21,22 @@ process.env.WAYLAND_DISPLAY = "";
 const REQUIRE = process.env.REQUIRE_VSP === "1";
 
 describe("VSPAERO live integration", () => {
+	test.skipIf(!REQUIRE)("doctor verifies private geometry and solver without changing the student session",async () => {
+		const vsp = new VSPService();
+		await vsp.createModel("student-session");
+		await vsp.addWing({ name: "Student wing", span: 9, rootChord: 2, tipChord: 1, sweep: 3, dihedral: 2 });
+		const before = await readFile(VSP_TEMP_MODEL_PATH);
+		const detected = await getEnvironmentDependencyReport({features:["vspaero"]});
+		expect(detected.dependencies.openvspPythonApi.state).toBe("detected");
+		expect(detected.dependencies.vspaero.state).toBe("detected");
+		expect(detected.ready).toBe(false);
+		const verified = await getEnvironmentDependencyReport({features:["vspaero"],verify:true});
+		expect(verified.ready).toBe(true);
+		expect(verified.dependencies.openvspPythonApi.state).toBe("operational");
+		expect(verified.dependencies.vspaero.state).toBe("operational");
+		expect(verified.dependencies.vspaero.version).toBeUndefined(); // API version does not identify the solver binary.
+		expect(await readFile(VSP_TEMP_MODEL_PATH)).toEqual(before);
+	},90000);
 	test.skipIf(!REQUIRE)("effective method, CG, wake and references survive conflicting saved settings", async () => {
 		const vsp = new VSPService();
 		await vsp.createModel("configuration-acceptance");
