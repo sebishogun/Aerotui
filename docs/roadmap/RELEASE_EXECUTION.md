@@ -1126,3 +1126,88 @@ remaining specialist adapters, public report adoption, install/activation plans,
 CFD qualification, visual corrections, native targets and student acceptance
 remain release gates. The primary checkout remains `main` at `143edfef`; all
 implementation remains local to `feat/full-release` with no publication.
+
+## 2026-09-06 — Reject stale and incomplete public CalculiX results (#370)
+
+Starting from `74ec149b`, nine regressions reproduced public-solve false success:
+nonzero exit with an older result, zero exit without a new result, nonzero exit
+with newly written output, missing displacement/stress, truncated files,
+nonfinite fields, mismatched final times and reuse of the fixed result path
+(`/tmp/aerotui-calculix-fresh-red.log`). The solve now creates a private directory
+per run and requires successful process completion plus a bounded, regular,
+complete final FRD. Earlier result files and the source mesh remain unchanged.
+Concurrent solves retain separate accepted paths.
+
+Input and result I/O is asynchronous and bounded. Relative includes are expanded
+against the source deck's lookup directory before the child uses its private
+working directory. Each accepted run retains its standalone `solve.inp`, bounded
+`solve.log` and validated `result.frd`; failed/cancelled runs remove their owned
+directory. The fourth optional `AbortSignal` reaches executable selection and
+the shared process-tree runner, and cancellation waits for cleanup. Tests cover
+cancel before/during launch, timeout, excessive logs, result symlinks/FIFOs and
+oversized files, concurrent runs, relative includes and include cycles.
+
+The strict ASCII reader follows the official FRD record layout. It requires
+closed blocks and final marker, consistent geometry/connectivity/counts,
+complete displacement/stress on the result nodes at static step 1/time 1, known
+component layouts and finite raw/derived values. Both short/long ASCII layouts
+and Fortran D exponents have portable regressions. The legacy partial-field
+parser now leaves absent quantities as NaN instead of fabricated zero; two tests
+failed before this correction (`/tmp/aerotui-calculix-partial-red.log`). Invalid
+load, distribution, constraint-fraction and material options also failed four
+regressions before validation (`/tmp/aerotui-calculix-settings-red.log`).
+
+The affected analysis/export/history/rendering/audit selection passed **106 tests
+in seven files** in 9.32 seconds (`/tmp/aerotui-calculix-affected.log`). Two retained
+portable format tests passed afterward (`/tmp/aerotui-calculix-format-green.log`).
+Independent review passed 58 affected tests, then 32 following the partial-field
+correction, exercised both format variants and found no important issue in the
+scoped #370 change. Three new source/test files remain pending in the **697-entry**
+security inventory; its release gate remains open.
+
+The opt-in real public solve test passed in 665 ms
+(`/tmp/aerotui-calculix-shell-live.log`): a two-element S8 shell produced complete
+finite output, doubled displacement/stress when its elastic load doubled, and
+preserved the first result and original input. This is an operation and linearity
+check, not structural reference validation.
+
+A real isolated CLI run created an 8-metre wing with three ribs and a spar,
+meshed it and solved the nominal 120 kg × 2.5 g case. It completed in **12.41 s**
+with exit zero and no stderr (`/tmp/aerotui-fea-public-acceptance.log`). The CLI
+reported **65,119 result nodes, 8,046 rendered elements**, nominal load 2,943 N,
+peak von Mises 5.84064 MPa and displacement 5.47676 mm. Its reported safety factor
+47.2551 is output from that generated model, not a qualified design claim.
+The isolated artifacts remain under `/tmp/aerotui-fea-acceptance-zCFshd/`.
+
+Rendered and inspected the accepted field maps through `buildResultMesh`, the
+same span orientation used by the TUI, and the repository's raster/PNG renderer:
+`/tmp/aerotui-calculix-{vonMises,displacement}.png`, metrics in
+`/tmp/aerotui-calculix-result-render.log`. Both show coherent wing geometry and
+finite fields. These standalone plots do not prove populated TUI interaction.
+
+The maintained real-terminal harness completed **60 captures** at four sizes in
+`scripts/e2e/out/layout-20260906T160644Z-uGM3/`
+(`/tmp/aerotui-calculix-layout.log`). Inspected 120×40 CFD and 80×24 CFD editing,
+VSP details and Chat. CFD remained readable. Compact Chat still overlaps (#345),
+and the VSP browser again loses initial `OpenVSP` glyphs in its PNG (#365).
+The app stderr contains only its launch banner. No UI source changes are in this
+slice; these captures do not close the remaining visual or student acceptance.
+
+Filed **#371** from a separate coarse-mesh observation: a one-element fixture
+assigned its nonzero elliptical load entirely to clamped nodes, producing a
+complete all-zero solution for nominal 10/20 N loads
+(`/tmp/aerotui-calculix-public-live.log`). Root selection, load transfer, mesh
+refinement/reference accuracy and the interpretation of student safety factors
+remain open. The two-panel fixture and complete CLI success do not accept those
+physical-modeling gates.
+
+Final full isolated suite: **3,251 pass, 11 skips, 0 failures**, 3,262 tests in
+267 files in **201.18 seconds** (`/tmp/aerotui-calculix-full-suite.log`). It includes
+both portable format regressions. Typecheck and lint passed
+(`/tmp/aerotui-calculix-accepted-{types,lint}.log`). No production source edits
+followed this suite. Verification is on Linux x64 with Bun 1.3.14 and CalculiX
+2.23; the other native targets remain unaccepted. The primary checkout is still
+`main` at `143edfef`; implementation remains local to `feat/full-release`.
+After trimming trailing padding from three fixture parameter headers, all
+30 controlled/portable CalculiX tests passed again
+(`/tmp/aerotui-calculix-fixture-final.log`); numeric field widths are unchanged.

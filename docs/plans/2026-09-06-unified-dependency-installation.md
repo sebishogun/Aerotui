@@ -282,5 +282,6 @@ Default batch/pool XFOIL jobs reselect on execution. Persistent sessions replace
 the old process when the executable or environment changes, and stop cancels a
 pending start. Explicit binary options remain explicit selections. CalculiX's
 public solve uses the same asynchronous executable selection as its verifier.
-Further public-solve result hardening is tracked in #370; passing the private
-cube does not complete the Structures release gate.
+The public solve now isolates runs and validates complete final FRD evidence
+(#370). Passing the private cube or that output check does not complete the
+Structures release gate: physical load/root acceptance remains tracked in #371.

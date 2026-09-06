@@ -143,6 +143,32 @@ The solve (CalculiX `ccx`) and stress visualization live alongside in
 `integrations/openvsp/fea-solve.ts`. See the FEA section of the top-level `CLAUDE.md`
 for the full pipeline.
 
+`solveCalculix(inpPath, options, timeoutMs?, signal?)` reads the mesh
+asynchronously, expands relative `*INCLUDE,INPUT=...` references against the
+source deck's directory, and runs each calculation in a private directory next
+to the mesh. Accepted runs retain `solve.inp`, a bounded `solve.log` and the
+validated `result.frd`; the returned `frdPath` identifies that unique result.
+Failures remove their private directory and preserve earlier results and the
+source mesh. Callers can abort through the fourth `AbortSignal` argument; cleanup
+finishes before the failed result returns.
+
+Success requires solver exit zero, a fresh regular FRD within 128 MiB, complete
+ASCII mesh/result blocks and finite displacement/stress at the requested final
+static step and time. Both fields must cover the result mesh's nodes; unknown,
+duplicate, truncated and mismatched data fail. Input/includes are bounded to
+64 MiB in total and the captured solver log to 1 MiB. Material, load and constraint
+parameters are validated before starting a process. The owned deck adds one
+static step, so input must be a mesh deck without existing analysis steps.
+
+The strict reader follows the CalculiX [FRD result format](https://web.mit.edu/calculix_v2.7/CalculiX/cgx_2.7/doc/cgx/node168.html)
+and [nodal result records](https://web.mit.edu/calculix_v2.7/CalculiX/cgx_2.7/doc/cgx/node174.html).
+The separate `parseFrd()` helper can read partial fields and leaves missing
+quantities as `NaN`; solve acceptance uses the strict reader.
+
+These checks establish complete output from the requested run. Structural load
+transfer, root selection, mesh convergence and reference accuracy still need
+acceptance under [#371](https://github.com/sebishogun/Aerotui/issues/371).
+
 ## Agent & CLI surfaces
 
 **MCP tools** (for AI agents) mirror the bridge — geometry:

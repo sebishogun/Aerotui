@@ -60,7 +60,7 @@ const INP = `** Calculix structure data file generated from OpenVSP
 	const directory = await mkdtemp(join(tmpdir(), "aerotui-ccx-selection-"));
 	try {
 		await writeFile(join(directory, "mesh.inp"), INP);
-		await writeFile(join(directory, "ccx"), "#!/bin/sh\nprintf selected > selected-marker\n", { mode: 0o700 });
+		await writeFile(join(directory, "ccx"), "#!/bin/sh\nprintf selected > \"$0.marker\"\n", { mode: 0o700 });
 		// Isolate module mocks in a child. Emulate a host without the two optional
 		// system installations while keeping the real asynchronous PATH lookup
 		// and solver invocation. Change PATH after Bun starts to catch Bun.which's
@@ -86,7 +86,7 @@ if (result.success) throw new Error("fixture has no numerical results");
 		const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
 		expect(stderr).toBe("");
 		expect(code).toBe(0);
-		expect(await readFile(join(directory, "selected-marker"), "utf8")).toBe("selected");
+		expect(await readFile(join(directory, "ccx.marker"), "utf8")).toBe("selected");
 	} finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -267,6 +267,14 @@ ${frdRec(2, [0, 0, 0, 1e6, 0, 0])}
 	});
 	test("von Mises from pure shear SXY equals sqrt(3)·SXY", () => {
 		expect(r.get(2)!.vonMises).toBeCloseTo(Math.sqrt(3) * 1e6, 0);
+	});
+	test("a stress-only node does not fabricate zero displacement", () => {
+		expect(r.get(2)!.disp.every(Number.isNaN)).toBe(true);
+		expect(Number.isNaN(r.get(2)!.dispMag)).toBe(true);
+	});
+	test("a displacement-only node does not fabricate zero stress", () => {
+		const partial = parseFrd(` -4  DISP        4    1\n${frdRec(1, [0, 0, 0])}\n -3\n`);
+		expect(Number.isNaN(partial.get(1)!.vonMises)).toBe(true);
 	});
 });
 

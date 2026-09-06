@@ -186,6 +186,7 @@ src/__tests__/fixtures/xfoil/trailing-stats-xfoil.sh	3	pending
 src/__tests__/fixtures/xfoil/visc-toggle-xfoil.sh	3	pending
 src/__tests__/golden/chat-workspace.golden.test.tsx	7	pending
 src/__tests__/golden/results-tabs-narrow.test.tsx	8	pending
+src/__tests__/integration/calculix-owned.integration.test.ts	5	pending
 src/__tests__/integration/cfd-qualification-workflow.test.ts	3	pending
 src/__tests__/integration/cli-build-safety.test.ts	5	reviewed-clean
 src/__tests__/integration/deps-openvsp-consistency.integration.test.ts	3	pending
@@ -251,6 +252,7 @@ src/__tests__/integrations/openfoam-detection.test.ts	8	pending
 src/__tests__/integrations/openfoam-install-guide.test.ts	3	pending
 src/__tests__/integrations/openfoam-projection.test.ts	3	pending
 src/__tests__/integrations/openvsp-probe-cache.test.ts	3	pending
+src/__tests__/integrations/openvsp/calculix-run.test.ts	5	pending
 src/__tests__/integrations/openvsp/display-fix.test.ts	3	pending
 src/__tests__/integrations/openvsp/display-launch.test.ts	8	pending
 src/__tests__/integrations/openvsp/fea-export.test.ts	3	pending
@@ -512,6 +514,7 @@ src/integrations/openfoam/field-viz.ts	3	pending
 src/integrations/openfoam/install-guide.ts	3	pending
 src/integrations/openfoam/parser.ts	3	pending
 src/integrations/openfoam/service.ts	3	pending
+src/integrations/openvsp/calculix-results.ts	5	pending
 src/integrations/openvsp/demo-presets.ts	3	pending
 src/integrations/openvsp/display-fix.ts	3	pending
 src/integrations/openvsp/fea-export.ts	3	pending
