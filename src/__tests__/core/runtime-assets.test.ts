@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createRuntimeAssetStore } from "../../core/runtime-assets";
 import type { RuntimeAssetDescriptor } from "../../core/runtime-asset-types";
 
@@ -52,6 +52,46 @@ describe("runtime assets", () => {
 		const path = await store.materialize(asset.key);
 		expect(path.startsWith(join(await realpath(physical), "new student data", "nested", "runtime"))).toBe(true);
 		expect(await readFile(path, "utf8")).toBe("print('owned')\n");
+	});
+	test.each(["native", "without no-follow"].flatMap(mode => ["identical", "executable", "hardlink", "symlink"].map(kind => [kind, mode] as const)))("checks a concurrent %s replacement %s during publication", async (kind, mode) => {
+		const { asset, options } = await fixture();
+		// A symlink target must otherwise satisfy ownership/mode/hash checks,
+		// so the test proves pathname rejection rather than a permission mismatch.
+		await chmod(asset.embeddedPath, 0o600);
+		// Isolate the filesystem interception so no other test sees a mocked open.
+		const script = `
+import { mock } from 'bun:test';
+import * as fs from 'node:fs/promises';
+import { constants } from 'node:fs';
+const original = { ...fs };
+let replaced = false;
+mock.module('node:fs/promises', () => ({ ...original, open: async (path, ...args) => {
+  if (!replaced && String(path).endsWith(${JSON.stringify(join("scripts", "owned.py"))}) && typeof args[0] === 'number') {
+    replaced = true;
+    // A second instance publishes identical bytes after lstat, before open.
+	const replacement = String(path) + '.replacement';
+    if (${JSON.stringify(kind)} === 'symlink') await original.symlink(${JSON.stringify(asset.embeddedPath)}, replacement);
+    else if (${JSON.stringify(kind)} === 'hardlink') await original.link(${JSON.stringify(asset.embeddedPath)}, replacement);
+    else {
+      await original.copyFile(path, replacement);
+      if (${JSON.stringify(kind)} === 'executable') await original.chmod(replacement, 0o755);
+    }
+    await original.rename(replacement, path);
+  }
+  if (${JSON.stringify(mode)} === 'without no-follow' && typeof args[0] === 'number') args[0] &= ~(constants.O_NOFOLLOW ?? 0);
+  return original.open(path, ...args);
+} }));
+const { createRuntimeAssetStore } = await import(${JSON.stringify(resolve(import.meta.dir, "../../core/runtime-assets.ts"))});
+const store = createRuntimeAssetStore([${JSON.stringify(asset)}], { dataDir: () => ${JSON.stringify(options.dataDir())}, version: '1.2.3' });
+const path = await store.materialize(${JSON.stringify(asset.key)});
+console.log(JSON.stringify({ replaced, text: await original.readFile(path, 'utf8') }));
+`;
+		const child = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe", signal: AbortSignal.timeout(10000) });
+		const [stdout, stderr, exit] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+		if (kind === "identical" || (kind === "executable" && process.platform === "win32")) {
+			expect(exit, stderr).toBe(0);
+			expect(JSON.parse(stdout)).toEqual({ replaced: true, text: "print('owned')\n" });
+		} else expect(exit, "unsafe replacement must not be accepted").not.toBe(0);
 	});
 	test("separates versions and grants executable mode only when explicitly declared", async () => {
 		const { store, asset, options } = await fixture();

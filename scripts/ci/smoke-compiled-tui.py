@@ -92,7 +92,10 @@ def main():
             wait_for("NACA 2412")
             offset = len(transcript)
             os.write(master, b"5")
-            wait_for("[cfd]", offset)
+            # OpenTUI can retain '[' and write only 'cfd]' during a diff.
+            # Require newly rendered CFD content after the key, not a status
+            # token whose unchanged cells need not appear in the byte stream.
+            wait_for("OpenFOAM CFD", offset)
             offset = len(transcript)
             os.write(master, b"?")
             wait_for("AeroTUI Help", offset)

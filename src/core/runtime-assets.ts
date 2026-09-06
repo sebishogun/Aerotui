@@ -72,20 +72,27 @@ async function ensureDirectories(path: string, privateRoot: string): Promise<voi
 	}
 }
 
-async function existingFileMatches(path: string, asset: RuntimeAssetDescriptor): Promise<boolean> {
+async function existingFileMatches(path: string, asset: RuntimeAssetDescriptor, retry = 0): Promise<boolean> {
 	const info = await lstat(path).catch((error: NodeJS.ErrnoException) => {
 		if (error.code === "ENOENT") return null;
 		throw error;
 	});
 	if (!info) return false;
 	if (info.isSymbolicLink()) throw new Error(`Runtime asset file is a symlink: ${path}`);
+	if (info.nlink === 0) return retry < 3 ? existingFileMatches(path, asset, retry + 1) : false;
 	if (!info.isFile() || info.nlink !== 1) throw new Error(`Runtime asset is not a private regular file: ${path}`);
 	if (process.platform !== "win32" && typeof process.getuid === "function" && info.uid !== process.getuid()) throw new Error(`Runtime asset has a different owner: ${path}`);
 	if (info.size !== asset.size || (process.platform !== "win32" && (info.mode & 0o777) !== asset.mode)) return false;
 	const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0));
 	try {
 		const current = await file.stat();
-		if (!current.isFile() || current.ino !== info.ino || current.dev !== info.dev || current.size !== asset.size) return false;
+		// Another instance may atomically publish the same bytes between lstat
+		// and open. Verify the actual handle's ownership, links, mode and digest;
+		// a different inode alone does not mean publication failed.
+		if (current.nlink === 0) return retry < 3 ? existingFileMatches(path, asset, retry + 1) : false;
+		if (!current.isFile() || current.nlink !== 1) throw new Error(`Runtime asset is not a private regular file: ${path}`);
+		if (process.platform !== "win32" && typeof process.getuid === "function" && current.uid !== process.getuid()) throw new Error(`Runtime asset has a different owner: ${path}`);
+		if (current.size !== asset.size || (process.platform !== "win32" && (current.mode & 0o777) !== asset.mode)) return false;
 		const bytes = Buffer.alloc(asset.size + 1);
 		let length = 0;
 		while (length < bytes.length) {
@@ -93,7 +100,20 @@ async function existingFileMatches(path: string, asset: RuntimeAssetDescriptor):
 			if (!read.bytesRead) break;
 			length += read.bytesRead;
 		}
-		return length === asset.size && sha256(bytes.subarray(0, length)) === asset.sha256;
+		if (length !== asset.size || sha256(bytes.subarray(0, length)) !== asset.sha256) return false;
+		// On platforms without O_NOFOLLOW, open may have followed a replacement
+		// symlink. Require the current pathname to be the verified regular file.
+		const published = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+			if (error.code === "ENOENT") return null;
+			throw error;
+		});
+		if (published?.isSymbolicLink()) throw new Error(`Runtime asset file is a symlink: ${path}`);
+		if (!published || published.nlink === 0 || published.ino !== current.ino || published.dev !== current.dev) {
+			return retry < 3 ? existingFileMatches(path, asset, retry + 1) : false;
+		}
+		if (!published.isFile() || published.nlink !== 1) throw new Error(`Runtime asset is not a private regular file: ${path}`);
+		if (process.platform !== "win32" && typeof process.getuid === "function" && published.uid !== process.getuid()) throw new Error(`Runtime asset has a different owner: ${path}`);
+		return published.size === asset.size && (process.platform === "win32" || (published.mode & 0o777) === asset.mode);
 	} finally { await file.close(); }
 }
 

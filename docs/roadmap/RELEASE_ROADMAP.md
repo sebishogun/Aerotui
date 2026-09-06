@@ -96,7 +96,12 @@ the source directory. Full suite: 3,332 pass, 11 skipped; live Foundation checks
 five pass. Real screenshots found stale Learn images and a squeezed compact
 reader (#380); a real optional socket-helper probe found an uncleared startup
 timer (#381). Both remain release work. Native platform acceptance, generated
-MCP launch paths and complete student workflows remain open.
+MCP launch paths and complete student workflows remain open. Concurrent helper
+publication now handles valid replacements and rejects symlinks even without
+OS no-follow support; 60 repeated first-use checks pass. The PTY smoke's partial
+status-bar false failure is fixed (#382). Consistent startup latency with the
+full catalogue still needs acceptance; fresh-home observations varied from
+about 410 to 845 ms in this session.
 
 VSP tab entry no longer changes desktop preferences. Explicit GUI launches use
 bounded asynchronous display checks, and generated launchers preserve literal

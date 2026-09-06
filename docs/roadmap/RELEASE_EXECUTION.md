@@ -1651,3 +1651,58 @@ is separate. These two follow-ups remain open, alongside CFD scientific
 qualification, public owned-backend/unified-installer adoption, complete native
 TUI/CLI/MCP paths, remaining student workflows and publication gates. Nothing
 has been pushed, merged or published.
+
+### 2026-09-06 — Concurrent runtime publication follow-up (#378)
+
+The asset checkpoint is local commit `441abd22`. A final affected-test repeat
+then exposed an intermittent first-use race: two independent stores can replace
+the same helper with identical verified bytes between `lstat` and `open`. The
+original inode equality check treated that valid publication as corruption;
+an in-flight stat can also observe the replaced inode with zero links. The
+failure is retained in `/tmp/aerotui-runtime-final-affected.log` and a controlled
+replacement reproducer in `/tmp/aerotui-runtime-publication-red.log`.
+
+Verification now checks the opened handle's type, ownership, links, mode,
+size and content digest, then requires the current pathname to refer to that
+verified regular file. Replaced/unlinked paths retry at most three times. Review
+caught a portability gap in the first correction: when `O_NOFOLLOW` is absent,
+valid target bytes alone would accept a replacement symlink. The final pathname
+check rejects it; the original reviewer reproducer now fails safely. Tests inject
+identical files, executable files, hardlinks and symlinks between stat and open,
+both with and without no-follow enforcement. The symlink target deliberately has
+the expected private mode and digest, so rejection proves the pathname boundary.
+The interception uses platform-generated separators.
+
+Final affected selection: **87 pass**, six files
+(`/tmp/aerotui-runtime-publication-reviewed.log`), followed by **24 core tests**
+with the strengthened same-mode symlink fixture
+(`/tmp/aerotui-runtime-nofollow-final.log`). **60 repeated independent-store
+materializations pass** (`/tmp/aerotui-runtime-publication-reviewed-repeat.log`).
+The intervening full run passed **3,336 tests, 11 skipped, no failures** in
+231.87 seconds (`/tmp/aerotui-runtime-publication-full.log`); the final pathname
+guard was subsequently verified by the affected selection and independent
+review, not a claimed second full-suite run. Independent final review passes
+32 affected tests and the original no-follow reproducer, with no important
+remaining scoped findings. Typecheck, lint and the rebuilt compiled PTY smoke
+pass. Final executable SHA-256:
+`fe30ce0b893c22b78ec6097693bdbc749dd9a3be3e4f44618e8cdd8ec0814fd9`.
+No UI code changed in this follow-up; #380 and #381 remain the next corrections.
+
+The final executable exposed a false failure in the PTY smoke itself (#382):
+OpenTUI retained the status bar's `[` and emitted only `cfd]`. The raw transcript
+contained the new CFD title and controls, but no newly written `[cfd]` token.
+The smoke now requires `OpenFOAM CFD` in output after the navigation key; all
+other startup, Help, exit and cleanup checks remain. The fixture deliberately
+emits the partial status token. The old check times out
+(`/tmp/aerotui-smoke-retained-bracket-red.log`); the corrected check passes all
+four cleanup/cancellation cases with descendants absent
+(`/tmp/aerotui-smoke-retained-bracket-green.log`) and the actual compiled app
+(`/tmp/aerotui-runtime-content-marker-pty.log`). Independent review confirms
+both. This remains a bounded smoke, not a complete terminal emulator or a
+replacement for the real Kitty screenshot harness. Fresh-home startup
+observations vary in this session (409.73–845.32 ms); the earlier 275 ms result
+was the pre-asset binary. Consistent startup latency remains a performance gate.
+
+Selected logs and the real-helper probe are preserved outside `/tmp` beneath
+the primary checkout's `.worktrees/release-evidence/runtime-assets-20260906/`,
+with checksums. Failed checks are retained alongside the accepted evidence.

@@ -35,7 +35,8 @@ if '''+repr(mode)+''' == 'startup-failure':
 os.write(1,b'[airfoils] NACA 2412\\n')
 while True:
  key=os.read(0,1)
- if key==b'5': os.write(1,b'[cfd]\\n')
+ # The terminal can retain '[' and emit only the changed status-bar cells.
+ if key==b'5': os.write(1,b'cfd]\\nOpenFOAM CFD\\n')
  if key==b'?': os.write(1,b'AeroTUI Help\\n')
  if key==b'q': sys.exit(0)
         ''')
