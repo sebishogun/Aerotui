@@ -149,7 +149,7 @@ import { DesignTab } from "./tabs/DesignTab";
 import { GitTab } from "./tabs/GitTab";
 import { VaultTab } from "./tabs/VaultTab";
 import { VSPTab } from "./tabs/VSPTab";
-import { cleanupTerminalBackground } from "./terminalBackground";
+import { restoreTerminalAfterShutdown } from "./terminalBackground";
 import { getTheme, setTheme, getPalette } from "../config/theme";
 import { TutorialOverlay, TutorialList } from "./components/TutorialOverlay";
 import { tutorialState, startTutorial, isTutorialActive, handleTutorialEvent } from "../tutorials/store";
@@ -1309,14 +1309,7 @@ export function App() {
 			await Promise.allSettled([closePersistentSession(), shutdownXfoilPool()]);
 			clearVspSessionModel();
 		},
-		restoreTerminal: () => {
-			cleanupTerminalBackground();
-			process.stdout.write("\x1b[0m");
-			process.stdout.write("\x1b[2J");
-			process.stdout.write("\x1b[3J");
-			process.stdout.write("\x1b[H");
-			process.stdout.write("\x1b[?25h");
-		},
+		restoreTerminal: () => restoreTerminalAfterShutdown(),
 		setExitCode: (code) => {
 			process.exitCode = code;
 		},

@@ -330,6 +330,7 @@ src/__tests__/tui/snapshot-note-editor-interaction.test.tsx	5	pending
 src/__tests__/tui/status-bar-layout.test.tsx	5	pending
 src/__tests__/tui/tab-bar-layout.test.tsx	5	pending
 src/__tests__/tui/tab-order.test.ts	8	pending
+src/__tests__/tui/terminal-background.test.ts	8	pending
 src/__tests__/tui/vault-load-export.test.tsx	5	pending
 src/__tests__/tui/vault-note-editor-interaction.test.tsx	5	pending
 src/__tests__/tui/vim-editor-core.test.ts	8	pending

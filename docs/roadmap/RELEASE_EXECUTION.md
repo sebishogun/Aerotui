@@ -597,3 +597,61 @@ first result throughout cleanup; the failing regression is retained at
 (late error, duplicate close, and both) passed separately after the broad run:
 `/tmp/aerotui-runner-deferred-result-green.log`. Final scoped review confirmed
 all three and reported no remaining findings. Windows cleanup was not live tested.
+
+## 2026-09-06 — Settled dependency/process baseline and real-terminal follow-up
+
+The complete isolated suite on `e6ae7199` passed with **3,056 pass, 10 skip,
+0 fail**, 3,066 tests across 256 files in **443.92 seconds**. Typecheck and lint
+also passed on that commit. Logs: `/tmp/aerotui-release-suite-e6ae7199.log`,
+`/tmp/aerotui-release-e6ae7199-types.log`,
+`/tmp/aerotui-release-e6ae7199-lint.log`. Opt-in solver skips remain separate
+from the previously recorded live solver evidence.
+
+The maintained real-terminal harness completed **56 captures** across 160×50,
+120×40, 100×30 and 80×24, including all eight tabs, CFD editing and scrolling,
+Help paging, the guide and commands. Evidence:
+`scripts/e2e/out/layout-20260906T113645Z-24Cb/`. Twelve PNGs were inspected across
+all four sizes: 160×50 VSP/Analysis, 120×40 CFD, 100×30 Analysis, and 80×24 VSP,
+CFD editing, paged Help, Analysis, Design, Chat, Git and commands. Corrected CFD
+controls, Help footer and command overlay remain intact. The known compact
+layout collisions (#345) and geometric exaggeration (#346) remain visible.
+The desktop returned to workspace 6.
+
+This capture also identified two concrete follow-ups, filed before fixing:
+#359 covers VSP actions advertising GUI launch when the GUI is absent and
+mixing GUI/API availability; #360 covers an EIO from background restoration
+after the terminal closes. The latter appears in `app-stderr.log`, so completed
+captures do not constitute a clean-shutdown pass. Both findings are retained
+alongside the screenshots; they are not concealed by the successful harness exit.
+
+## 2026-09-06 — Closed-terminal restoration (#360)
+
+Shutdown now awaits a bounded terminal reset and preserves the first requested
+exit status even if restoration throws or rejects. The reset writes the existing
+escape sequence once and handles both write-callback failures and asynchronous
+stream errors, including delayed stream destruction. A stalled write cannot
+hold the coordinator open beyond 250 ms; its error guard remains until completion
+or closure. No layout or keybinding changes are included.
+
+The first coordinator-only correction passed its tests but still emitted EIO in
+the real-terminal rerun (`scripts/e2e/out/layout-20260906T114424Z-vh2D/`). That
+failed acceptance led to the stream handling correction. The next maintained
+run completed all **56 captures**, with only the Bun startup banner in app stderr:
+`scripts/e2e/out/layout-20260906T115020Z-zeYT/`. Inspected PNGs: 160×50 Airfoils,
+120×40 CFD, 100×30 paged Help and 80×24 commands. Existing compact-layout and
+geometry issues remain tracked separately.
+
+Independent review then reproduced a delayed-destruction error; its failing
+regression was added before correction. On the final source, **103 targeted
+tests pass across six files**, plus typecheck and lint. Review confirmed 21
+focused tests and a clean isolated closed-PTY exit with status 129 and no EIO,
+with no remaining findings in this scope. Logs:
+`/tmp/aerotui-terminal-close-red.log`,
+`/tmp/aerotui-terminal-delayed-error-red.log`,
+`/tmp/aerotui-terminal-close-regressions.log`,
+`/tmp/aerotui-terminal-close-types.log`,
+`/tmp/aerotui-terminal-close-lint.log`,
+`/tmp/aerotui-terminal-close-final-layout.log`.
+The full-suite baseline above predates this scoped change; it is not claimed
+as a full-suite run of this source. The new test remains pending in the security
+inventory. The fix is local, pending integration.

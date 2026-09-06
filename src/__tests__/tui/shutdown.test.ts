@@ -166,6 +166,25 @@ describe("createShutdownCoordinator", () => {
 		expect(calls).toContain("restore");
 		expect(calls).toContain("exit:0");
 	});
+	test.each(["throw", "reject"])("a closed terminal that makes restoration %s still finalizes shutdown once", async (failure) => {
+		const closedTerminal = Object.assign(new Error("i/o error, write"), { code: "EIO" });
+		const { deps, calls } = fakeDeps({
+			restoreTerminal: () => {
+				calls.push("restore");
+				if (failure === "reject") return Promise.reject(closedTerminal);
+				throw closedTerminal;
+			},
+		});
+		const coordinator = createShutdownCoordinator(deps);
+		const first = coordinator.requestShutdown(129);
+		const repeated = coordinator.requestShutdown(143);
+		expect(repeated).toBe(first);
+		await expect(first).resolves.toBeUndefined();
+		expect(calls).toEqual(["flush", "cleanup", "destroy", "restore", "exit:129"]);
+		await coordinator.requestShutdown(0);
+		expect(calls.filter((call) => call === "restore")).toHaveLength(1);
+		expect(calls.filter((call) => call.startsWith("exit:"))).toEqual(["exit:129"]);
+	});
 
 	test("a renderer without destroy falls back to suspend", async () => {
 		const { deps, calls } = fakeDeps({
