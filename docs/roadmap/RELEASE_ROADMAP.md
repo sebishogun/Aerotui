@@ -27,6 +27,19 @@ acceptance requirements:
 | [Security ledger](../security/audit-2026-09.md) | Findings and actual audit status |
 | [Publication checklist](../security/oss-publication-checklist.md) | Separate public-release and runner-safety gate |
 
+### Implementation progress after the baseline
+
+Work continues on `feat/full-release` in `.worktrees/full-release`, created from
+roadmap commit `143edfef`. The worktree reconciliation below describes the earlier
+baseline; it does not describe this newly created implementation checkout.
+
+The owned OpenFOAM capability case now passes with recombined boundary-layer
+cells and explicit fans at convex corners. All three regenerated canonical
+meshes pass real Foundation 13 conversion and mesh validation without changing
+the quality limits. This unblocks solver investigation; no support tuple has
+been scientifically qualified. See the [execution record](RELEASE_EXECUTION.md)
+for verification and remaining work.
+
 ### What was checked on 2026-09-06
 
 - `git worktree list --porcelain` reports only the primary checkout on `main`.
@@ -142,7 +155,7 @@ accepted merely because its implementation files exist.
 | R0 | Reconcile work and freeze release contracts | In progress: local work checked | — | All plans and handover |
 | R1 | One dependency inventory and installation design | Not started as a unified workflow | R0 | Installer handover; hybrid Task 30 |
 | R2 | Verified install, activation and repair routes | Partial individual installers | R1 | Installer handover |
-| R3 | Working meshes and qualified low-speed CFD | Blocked at live owned mesh | R0; usable solver environments | Hybrid Tasks 9–20 |
+| R3 | Working meshes and qualified low-speed CFD | In progress: capability and canonical mesh checks pass | R0; usable solver environments | Hybrid Tasks 9–20 |
 | R4 | Qualify remaining declared CFD fidelities | Not qualified | R3 | Hybrid Tasks 21–24 |
 | R5 | One CFD workflow across TUI, CLI and MCP | Partial backend core | R1, R3; R4 for full matrix | Hybrid Tasks 25–30 |
 | R6 | Student workflow and correct rendering | Existing UI needs fixes | R1, R5 contracts | Hybrid Tasks 28–29 plus product work |
@@ -236,10 +249,10 @@ editing. General setup and feature-specific setup use the same plans.
 
 ### R3 — Working meshes and qualified low-speed CFD
 
-- [ ] Reproduce the owned OpenFOAM probe failure with retained diagnostic output.
+- [x] Reproduce the owned OpenFOAM probe failure with retained diagnostic output.
   Fix the generated mesh's near-wall/trailing-edge/topology quality; keep mesh
   quality requirements intact rather than weakening checks to pass.
-- [ ] Preserve actionable mesh failure details through probe/report errors; the
+- [x] Preserve actionable mesh failure details through probe/report errors; the
   current generic model-probe failure hides the useful cause.
 - [ ] Cover symmetric and cambered profiles, supported trailing edges, angle and
   force-axis conventions, invalid geometry and coarse/medium/fine meshes.

@@ -876,9 +876,9 @@ Use the NASA Turbulence Modeling Resource NACA 0012 validation definition at Rey
 Run:
 
 ```bash
-timeout 600s bun run cfd:generate-meshes -- --gmsh-version 4.15.2
+timeout 600s bun run cfd:generate-meshes --gmsh-version 4.15.2
 timeout 30s sha256sum src/integrations/cfd/assets/qualification/naca0012-re6m-m015/{coarse,medium,fine}.msh.gz > /tmp/opencode/aerotui-mesh-hashes-a
-timeout 600s bun run cfd:generate-meshes -- --gmsh-version 4.15.2
+timeout 600s bun run cfd:generate-meshes --gmsh-version 4.15.2
 timeout 30s sha256sum src/integrations/cfd/assets/qualification/naca0012-re6m-m015/{coarse,medium,fine}.msh.gz > /tmp/opencode/aerotui-mesh-hashes-b
 timeout 30s cmp /tmp/opencode/aerotui-mesh-hashes-a /tmp/opencode/aerotui-mesh-hashes-b
 timeout 180s bun test --timeout 60000 \

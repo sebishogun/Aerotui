@@ -120,7 +120,7 @@ async function atomicWrite(path: string, contents: Uint8Array | string): Promise
 function expectedVersionArgument(): string {
 	const arguments_ = process.argv.slice(2);
 	if (arguments_.length !== 2 || arguments_[0] !== "--gmsh-version") {
-		throw new Error("Usage: bun run cfd:generate-meshes -- --gmsh-version <version>");
+		throw new Error("Usage: bun run cfd:generate-meshes --gmsh-version <version>");
 	}
 	if (!/^\d+\.\d+\.\d+$/.test(arguments_[1])) {
 		throw new Error("--gmsh-version must be an exact semantic version");

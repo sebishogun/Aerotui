@@ -200,7 +200,7 @@ const meshFamilySchema = z
 						uncompressedBytes: z.number().int().positive(),
 						cellCount: z.number().int().positive(),
 						dimensionality: z.literal("3d"),
-						topology: z.literal("prism"),
+						topology: z.literal("mixed"),
 						spanwiseCells: z.literal(1),
 						minimumVolume: z.number().positive(),
 						markerCounts: markerCountsSchema,
@@ -371,7 +371,7 @@ describe("canonical CFD qualification fixtures", () => {
 
 	test("documents deterministic offline regeneration", async () => {
 		const readme = await readFile(new URL("README.md", fixtureRootUrl), "utf8");
-		expect(readme).toContain("bun run cfd:generate-meshes -- --gmsh-version 4.15.2");
+		expect(readme).toContain("bun run cfd:generate-meshes --gmsh-version 4.15.2");
 		expect(readme).toMatch(/no network|offline/i);
 		expect(readme).toMatch(/not.*qualified|does not.*qualification/i);
 		const generator = await readFile(

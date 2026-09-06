@@ -21,6 +21,7 @@ import type {
 	OpenFOAMCapabilityProbeResult,
 	OpenFOAMEnvironmentFacts,
 } from "../../../integrations/cfd/openfoam/probe";
+import { runOpenFOAMOwnedCapabilityProbe } from "../../../integrations/cfd/openfoam/probe";
 import {
 	createOpenFOAMLowSpeedCaseDefinition,
 	renderOpenFOAMLowSpeedCase,
@@ -628,6 +629,43 @@ describe("owned OpenFOAM low-speed case", () => {
 		});
 		expect(calls.flatMap(({ args }) => args)).not.toContain(facts.tutorialsDir);
 		expect(existsSync(temporaryRoot)).toBe(false);
+	});
+
+	test("reports mesh failure metrics without treating the solver as missing", async () => {
+		const calls: RunCommandTreeArgvOptions[] = [];
+		const tools = fakeOpenFOAMTools(calls);
+		const facts: OpenFOAMEnvironmentFacts = {
+			activationScript: "/opt/OpenFOAM 13/etc/bashrc",
+			project: "OpenFOAM",
+			projectDir: "/opt/OpenFOAM 13",
+			version: "13",
+			tutorialsDir: "/must/not/be/read",
+			executablePaths: {
+				foamRun: "/opt/OpenFOAM 13/bin/foamRun",
+				gmsh: "/opt/Gmsh/bin/gmsh",
+				gmshToFoam: "/opt/OpenFOAM/bin/gmshToFoam",
+				checkMesh: "/opt/OpenFOAM/bin/checkMesh",
+			},
+		};
+		const result = await runOpenFOAMOwnedCapabilityProbe(facts, {
+			temporaryRoot: join(home, "failed-mesh-probe"),
+			run: async (command) => {
+				if (command.args.includes("-help")) return commandResult();
+				if (command.args.some((arg) => arg.endsWith("checkMesh"))) {
+					return commandResult(
+						"cells: 6359\nMesh non-orthogonality Max: 88.65 average: 28.86\n" +
+						"***Max skewness = 17.79, 21 highly skew faces\nFailed 1 mesh checks.\n",
+					);
+				}
+				return tools(command);
+			},
+		});
+		expect(result.executableProbePassed).toBe(true);
+		expect(result.modelProbePassed).toBe(false);
+		expect(result.unsupportedReasons.join(" ")).toContain("invalid-mesh");
+		expect(result.unsupportedReasons.join(" ")).toContain("88.65");
+		expect(result.unsupportedReasons.join(" ")).toContain("17.79");
+		expect(calls.some((call) => call.args.at(-1)?.endsWith("foamRun"))).toBe(false);
 	});
 
 	test("keeps the installed tutorial probe on the diagnostic-only path", async () => {

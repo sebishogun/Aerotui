@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { runCommandTreeArgv } from "../../process-runner";
 import type { CfdCapabilityReport, CfdDistributionFamily } from "../backend";
+import { CfdError } from "../errors";
 import { convertGmshToOpenFoam } from "../mesh/convert";
 import { generateGmshAirfoilMesh } from "../mesh/gmsh";
 import type { CfdArgvRunner } from "../mesh/types";
@@ -422,11 +423,13 @@ export async function runOpenFOAMOwnedCapabilityProbe(
 				}
 				: {}),
 		};
-	} catch {
+	} catch (cause) {
 		return {
 			executableProbePassed: true,
 			modelProbePassed: false,
-			unsupportedReasons: ["SpalartAllmaras owned probe case failed"],
+			unsupportedReasons: [cause instanceof CfdError
+				? `OpenFOAM owned case ${cause.code}: ${cause.message}`
+				: "SpalartAllmaras owned probe case failed"],
 		};
 	} finally {
 		if (caseRoot) rmSync(caseRoot, { recursive: true, force: true });

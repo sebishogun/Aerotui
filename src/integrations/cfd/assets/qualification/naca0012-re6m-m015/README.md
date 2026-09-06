@@ -9,11 +9,14 @@ The source URLs, immutable upstream commit, byte hashes, operating conditions,
 and data limitations are recorded in `reference.json`. The source meshes are
 not copied. AeroTUI evaluates the corrected formula with cosine spacing and
 generates all three meshes through its owned Gmsh template.
+The single spanwise layer contains hexahedra at the recombined boundary layer
+and prisms in the triangular outer mesh. Explicit fans at convex corners keep
+the wall cells from folding across a sharp trailing edge.
 
 Regeneration has no network dependency:
 
 ```bash
-bun run cfd:generate-meshes -- --gmsh-version 4.15.2
+bun run cfd:generate-meshes --gmsh-version 4.15.2
 ```
 
 The command requires exactly Gmsh 4.15.2. It writes deterministic gzip headers,

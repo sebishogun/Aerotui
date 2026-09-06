@@ -44,6 +44,24 @@ function successful(stdout = ""): RunCommandTreeResult {
 }
 
 describe("deterministic Gmsh mesh pipeline", () => {
+	test("uses recombined wall cells and fans at convex corners in a closed profile", () => {
+		const sharp = canonicalizeCfdGeometry({
+			name: "sharp capability profile",
+			x: [1, 0.75, 0.5, 0.25, 0, 0.25, 0.5, 0.75, 1],
+			y: [0, 0.03, 0.05, 0.04, 0, -0.04, -0.05, -0.03, 0],
+		});
+		const rendered = renderGmshAirfoilGeo(sharp, "coarse");
+		expect(rendered.text).toContain("Field[1].Quads = 1;");
+		expect(rendered.text).toContain("Field[1].FanPointsList = { 1, 5 };");
+	});
+
+	test("handles both corners of a blunt trailing edge without fanning smooth segments", () => {
+		const rendered = renderGmshAirfoilGeo(geometry, "medium");
+		// Canonical order starts with the upper and lower trailing edge, then
+		// follows the lower surface to the nose and returns over the upper side.
+		expect(rendered.text).toContain("Field[1].FanPointsList = { 1, 2, 6 };");
+	});
+
 	test("renders byte-identical owned geometry with every physical marker", () => {
 		const first = renderGmshAirfoilGeo(geometry, "medium");
 		const second = renderGmshAirfoilGeo(geometry, "medium");

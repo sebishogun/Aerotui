@@ -46,10 +46,25 @@ export function renderGmshAirfoilGeo(
 
 	const points = new Array<string>(pointCount);
 	const lines = new Array<string>(pointCount);
+	const fanPoints: number[] = [];
 	for (let i = 0; i < pointCount; i++) {
 		const id = i + 1;
 		points[i] = `Point(${id}) = { ${formatNumber(geometry.x[i])}, 0, ${formatNumber(geometry.y[i])}, surfaceSize };`;
 		lines[i] = `Line(${id}) = { ${id}, ${i + 1 === pointCount ? 1 : id + 1} };`;
+		const previous = (i + pointCount - 1) % pointCount;
+		const next = (i + 1) % pointCount;
+		const incomingX = geometry.x[i] - geometry.x[previous];
+		const incomingY = geometry.y[i] - geometry.y[previous];
+		const outgoingX = geometry.x[next] - geometry.x[i];
+		const outgoingY = geometry.y[next] - geometry.y[i];
+		const turn = Math.atan2(
+			incomingX * outgoingY - incomingY * outgoingX,
+			incomingX * outgoingX + incomingY * outgoingY,
+		);
+		// Canonical profiles wind clockwise. Convex turns above 30 degrees
+		// need a fan: extending a single wall normal through a sharp nose or
+		// trailing edge otherwise creates extremely skewed boundary-layer cells.
+		if (turn <= -Math.PI / 6) fanPoints.push(id);
 	}
 
 	const outerPoint = pointCount + 1;
@@ -65,6 +80,7 @@ export function renderGmshAirfoilGeo(
 		AIRFOIL_POINTS: points.join("\n"),
 		AIRFOIL_LINES: lines.join("\n"),
 		AIRFOIL_LINE_IDS: range(1, pointCount),
+		AIRFOIL_FAN_POINT_IDS: fanPoints.join(", "),
 		AIRFOIL_LOOP_ID: String(AIRFOIL_LOOP_ID),
 		OUTER_POINT_1: String(outerPoint),
 		OUTER_POINT_2: String(outerPoint + 1),

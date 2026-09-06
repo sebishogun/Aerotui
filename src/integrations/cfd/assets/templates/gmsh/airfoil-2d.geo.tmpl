@@ -38,7 +38,10 @@ Field[1].CurvesList = { airfoilLines[] };
 Field[1].Size = firstCellHeight;
 Field[1].Ratio = boundaryLayerGrowth;
 Field[1].Thickness = boundaryLayerThickness;
-Field[1].Quads = 0;
+// Recombine stretched wall cells and spread normals around sharp corners.
+// https://gmsh.info/doc/texinfo/gmsh.html#index-BoundaryLayer
+Field[1].Quads = 1;
+Field[1].FanPointsList = { {{AIRFOIL_FAN_POINT_IDS}} };
 BoundaryLayer Field = 1;
 
 extruded[] = Extrude { 0, span, 0 } {

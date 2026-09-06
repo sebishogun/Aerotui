@@ -235,17 +235,22 @@ function parseCheckMesh(output: string): {
 	maximumSkewness: number;
 	maximumNonOrthogonality: number;
 } {
-	if (!/\bMesh OK\./.test(output)) {
-		throw new CfdError("invalid-mesh", "checkMesh did not report Mesh OK", {
-			backend: "openfoam",
-			retryable: false,
-		});
-	}
 	const cellCount = Number(output.match(/^\s*cells:\s*(\d+)\s*$/im)?.[1]);
 	const maximumSkewness = Number(output.match(/Max skewness\s*=\s*([\d.eE+-]+)/i)?.[1]);
 	const maximumNonOrthogonality = Number(
 		output.match(/Mesh non-orthogonality Max:\s*([\d.eE+-]+)/i)?.[1],
 	);
+	if (!/\bMesh OK\./.test(output)) {
+		const metrics: string[] = [];
+		if (Number.isFinite(maximumNonOrthogonality)) {
+			metrics.push(`maximum non-orthogonality ${maximumNonOrthogonality} degrees`);
+		}
+		if (Number.isFinite(maximumSkewness)) metrics.push(`maximum skewness ${maximumSkewness}`);
+		throw new CfdError("invalid-mesh", `checkMesh did not report Mesh OK${metrics.length ? `: ${metrics.join(", ")}` : ""}`, {
+			backend: "openfoam",
+			retryable: false,
+		});
+	}
 	if (
 		!Number.isSafeInteger(cellCount)
 		|| cellCount <= 0

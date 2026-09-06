@@ -9,7 +9,7 @@
     "name": "Gmsh",
     "version": "4.15.2",
     "templatePath": "src/integrations/cfd/assets/templates/gmsh/airfoil-2d.geo.tmpl",
-    "templateSha256": "f474fd619a1d091679cd79337be64a1a2b5521d57dc96e76a29e1eb433c6e9fe"
+    "templateSha256": "8fa767516737be6d423e10746910a3740f7cd2b4661af808bcd4b36a1b922ff3"
   },
   "compression": {
     "format": "gzip",
@@ -21,21 +21,21 @@
     {
       "level": "coarse",
       "path": "coarse.msh.gz",
-      "compressedSha256": "dce02610816cd3bd6608b5cfd6ffa98aa9fd056915d8a471a93d2d6bca11ecd9",
-      "meshSha256": "3bab33d35596cb3ae4deaae1a34d49e8b08e24d48f1b2e2ec3f7bb27fc9ae478",
-      "uncompressedBytes": 1289917,
-      "cellCount": 8642,
+      "compressedSha256": "a54a98031ddb21926266609365ba0f6e86b71316583e0a22e238d957ba5659ee",
+      "meshSha256": "39468994137f5f10642fbf31eeb46f51185137ca1be58fafb97b43489d166b57",
+      "uncompressedBytes": 1186243,
+      "cellCount": 7226,
       "dimensionality": "3d",
-      "topology": "prism",
+      "topology": "mixed",
       "spanwiseCells": 1,
-      "minimumVolume": 1.4176905001421134e-8,
+      "minimumVolume": 5.734926735436723e-9,
       "markerCounts": {
         "farfield": 100,
         "airfoil-wall": 128,
-        "front": 8642,
-        "back": 8642
+        "front": 7226,
+        "back": 7226
       },
-      "scriptDigest": "77b81be72c112b49e5569b6b4acb7ae0f275f5eb065c5abbbccb734726e08eef",
+      "scriptDigest": "1ff3ed89fe6bad39a29c9320061a7d64e69f3defc350859762d216413a43bf02",
       "parameters": {
         "surfaceSize": 0.025,
         "farfieldSize": 1,
@@ -57,21 +57,21 @@
     {
       "level": "medium",
       "path": "medium.msh.gz",
-      "compressedSha256": "cf4ee66505e447af85aeb5b6dee3e62af8d8a774d1c0918d00201fdd065663bf",
-      "meshSha256": "f8cc91beb0a582a3d0c8cf1e4f5939b2819ce0a31b52d081e67e0bce82f51532",
-      "uncompressedBytes": 4070813,
-      "cellCount": 25690,
+      "compressedSha256": "c8cc7c128b1047ec991233c5b79dea447f056c42d17e1cd6bf2011d61b82df71",
+      "meshSha256": "4c5375b31863601252b73bc60e338d9b50a091b3740bf20f2564c1d6f750cb29",
+      "uncompressedBytes": 3784089,
+      "cellCount": 22018,
       "dimensionality": "3d",
-      "topology": "prism",
+      "topology": "mixed",
       "spanwiseCells": 1,
-      "minimumVolume": 3.949800565532407e-9,
+      "minimumVolume": 1.4337316838574094e-9,
       "markerCounts": {
         "farfield": 200,
         "airfoil-wall": 212,
-        "front": 25690,
-        "back": 25690
+        "front": 22018,
+        "back": 22018
       },
-      "scriptDigest": "98e866d328a1cffc6efe8e4c6ad82759ef81a95cd4a98049e7ecc27fe7a5b2a9",
+      "scriptDigest": "22c1e30d02936e1aab44cef4249bc36f45450050ba1e17e7145ab070d321cd33",
       "parameters": {
         "surfaceSize": 0.0125,
         "farfieldSize": 0.5,
@@ -93,21 +93,21 @@
     {
       "level": "fine",
       "path": "fine.msh.gz",
-      "compressedSha256": "46539a9ae17ec96d0861f842ee321f1296d974a60ba9b18b7a5093704a041f66",
-      "meshSha256": "342c7a9bd9df357c05492cacb3d11a54daa2c3f39bd05dd013fb84a7376e0812",
-      "uncompressedBytes": 14529711,
-      "cellCount": 88694,
+      "compressedSha256": "ccd25f56a7a2a9b3381141fb88c86cb8885d4aade5a37924f33c0ee312f4b686",
+      "meshSha256": "a8ac427c9224aa3fd598e241daea432d16690302c6af4046b1cd06753b2fbb0d",
+      "uncompressedBytes": 13012601,
+      "cellCount": 74582,
       "dimensionality": "3d",
-      "topology": "prism",
+      "topology": "mixed",
       "spanwiseCells": 1,
-      "minimumVolume": 1.1902372989774821e-9,
+      "minimumVolume": 3.5843292096246233e-10,
       "markerCounts": {
         "farfield": 400,
         "airfoil-wall": 378,
-        "front": 88694,
-        "back": 88694
+        "front": 74582,
+        "back": 74582
       },
-      "scriptDigest": "688d3c967d2446db6f9241ae63ea927f9adca166acb44e0713c336f5b805f81b",
+      "scriptDigest": "ef71d9daa83b6eae2339122b3f0f0486f0ec79c02ac87ce78ef16441fbc07219",
       "parameters": {
         "surfaceSize": 0.00625,
         "farfieldSize": 0.25,
