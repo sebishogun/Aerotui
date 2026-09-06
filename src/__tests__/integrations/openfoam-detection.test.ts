@@ -8,6 +8,7 @@ import { installDependencies } from "../../integrations/deps/installer";
 import type { PlatformInfo } from "../../integrations/deps/package-manager";
 import { detectOpenFOAMAsync, openInParaView, resetOpenFOAMCache } from "../../integrations/openfoam/service";
 import { runCommandTreeArgv } from "../../integrations/process-runner";
+import { getHostDependencyReport } from "../../integrations/deps/host-probe";
 
 let root = "";
 let oldActivation: string | undefined;
@@ -48,6 +49,36 @@ test("concurrent checks share one stable environment inspection pair", async () 
 	expect(statuses.every((status) => status.available)).toBe(true);
 	expect(await readFile(join(root, "checks"), "utf8")).toBe("checked\n".repeat(2));
 });
+
+test.skipIf(process.platform === "win32")("host discovery lets cold activation fill its cache beyond five seconds", async () => {
+	const activation = join(root, "bashrc");
+	await writeFile(activation, `sleep 2.7\n${await readFile(activation, "utf8")}`);
+	const report = await getHostDependencyReport({ dependencies: ["openfoam"] });
+	expect(report.collection.status).toBe("completed");
+	expect(report.dependencies.openfoam.state).toBe("detected");
+	expect(await readFile(join(root, "checks"), "utf8")).toBe("checked\n".repeat(2));
+	const script = 'import {getHostDependencyReport} from "./src/integrations/deps/host-probe"; console.log(JSON.stringify(await getHostDependencyReport({dependencies:["openfoam"]})));';
+	const child = Bun.spawn([process.execPath, "-e", script], { env: process.env, stdout: "pipe", stderr: "pipe" });
+	const guard = setTimeout(() => child.kill(), 3000);
+	try {
+		const [output, errors, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+		expect(code, errors).toBe(0);
+		expect(JSON.parse(output).dependencies.openfoam.state).toBe("detected");
+		expect(await readFile(join(root, "checks"), "utf8")).toBe("checked\n".repeat(2));
+	} finally { clearTimeout(guard); child.kill(); await child.exited; }
+	expect(await Bun.file(join(root, "tool-ran")).exists()).toBe(false);
+}, 15000);
+
+test.skipIf(process.platform === "win32")("host cold discovery still obeys an explicit short report deadline", async () => {
+	const activation = join(root, "bashrc");
+	await writeFile(activation, `sleep 10\n${await readFile(activation, "utf8")}`);
+	const started = performance.now();
+	const report = await getHostDependencyReport({ dependencies: ["openfoam"], timeoutMs: 100 });
+	expect(report.collection.status).toBe("timed-out");
+	expect(report.dependencies.openfoam.state).toBe("not-checked");
+	expect(performance.now() - started).toBeLessThan(3000);
+	expect(await Bun.file(join(root, "app-home", "cache", "openfoam-detection", "status.json")).exists()).toBe(false);
+}, 5000);
 
 test("a pre-cancelled cache reader starts no installation inspection", async () => {
 	let calls = 0;

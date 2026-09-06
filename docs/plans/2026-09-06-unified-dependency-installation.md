@@ -208,7 +208,11 @@ PATH lookup uses the shared bounded resolver. Explicit command checks have a 5-s
 seconds for cold NeuralFoil startup), a 32-KiB combined output limit and shared
 cancellation with process-tree termination. The host service's verification
 defaults allow 20 seconds per dependency and 60 seconds total; caller deadlines
-can shorten these. Detection retains the collector's 5/20-second defaults.
+can shorten these. Host detection also allows 20 seconds per dependency within
+its unchanged 20-second total deadline: cold OpenFOAM activation is read twice
+before cache publication and can exceed five seconds (#385). This is a maximum,
+not a delay; valid cached facts return immediately after revalidation. Low-level
+command limits and explicit cancellation still apply.
 Unfinished cleanup is surfaced by the collector. Arbitrary tool banners,
 connection details and stderr are not copied into observations.
 
@@ -244,8 +248,9 @@ This migration removes the synchronous CLI checks and its JSON-only NeuralFoil
 omission. Request cancellation and client EOF reach owned doctor probes in both
 MCP modes (#384), including valid falsy request IDs. Real compiled CLI/MCP
 checks pass for NeuralFoil and the OpenFOAM/Gmsh capability case; numerical
-qualification remains separate. A cold OpenFOAM inspection budget mismatch is
-tracked under #385; warm facts are reused. This slice does not invent positive evidence for unfinished adapters, adopt
+qualification remains separate. The cold OpenFOAM inspection budget mismatch
+is corrected under #385; first activation can populate its cache within the
+existing total deadline and subsequent processes reuse the persisted facts. This slice does not invent positive evidence for unfinished adapters, adopt
 the TUI or implement reviewed installation/activation/recovery plans.
 
 ## Implemented CFD adapter slice (#356/#362/#367/#368)

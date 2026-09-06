@@ -1909,3 +1909,35 @@ The user's desktop and open TUI were untouched. Remaining specialist adapters,
 TUI setup adoption, install/activation/recovery plans, CFD scientific
 qualification, native platform acceptance, the security audit and student
 trials remain release gates. Nothing has been pushed, merged or published.
+
+### 2026-09-06 — Cold discovery can populate its cache (#385)
+
+The public doctor probe's five-second detection deadline interrupted legitimate
+cold OpenFOAM inspection, which deliberately reads activation twice across the
+configuration fingerprint. A controlled activation taking 2.7 seconds per read
+reproduced the failure at 5.02 seconds. Host probes now allow up to 20 seconds,
+within the unchanged 20-second detection report deadline. Verification defaults,
+explicit overrides, low-level command limits and cancellation are unchanged.
+This is a maximum budget, not an imposed delay or a cached operational verdict.
+
+The regression now completes cold detection and verifies a fresh process reads
+the saved facts without executing activation again. A separate 100 ms deadline
+still cancels discovery without publishing a cache. **80 tests across four
+files pass**, including existing cache invalidation for configuration, binaries,
+installation attempts and cancelled readers, plus public CLI/MCP doctor
+behavior. Typecheck and lint pass. Independent scoped review found no important
+issues and passed 60 focused tests.
+
+An ordinary Linux x64 compiled binary outside the source checkout, in
+`student install é` with fresh isolated AeroTUI state, completed real Foundation
+13 detection and published its cache in **5.77 seconds**. Its second process
+completed the full doctor scan in **503 ms** and retained byte-identical cache
+contents. Binary SHA-256:
+`6ea50a168fec5db6fd66b29d899595dcb094a033f47c6d8d0f62c86315efac3f`.
+Evidence is retained in the primary checkout's
+`.worktrees/release-evidence/doctor-cold-20260906/`.
+
+These measurements describe dependency discovery, not application startup or
+scientific qualification. The remaining release gates are unchanged. No new
+inventory paths were added, no UI or desktop was touched, no visual/full source
+suite ran, and nothing has been pushed, merged or published.

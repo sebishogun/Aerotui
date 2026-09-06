@@ -210,7 +210,10 @@ export function getHostDependencyReport(
 ): Promise<CollectedDependencyReport> {
 	return collectDependencyReport({
 		...options,
-		probeTimeoutMs: options.probeTimeoutMs ?? (options.mode === "verify" ? 20_000 : 5000),
+		// Cold OpenFOAM discovery inspects activation twice before caching it.
+		// Let it use the existing 20s report budget; its command limits and the
+		// caller's deadline/cancellation still apply, including on cache misses.
+		probeTimeoutMs: options.probeTimeoutMs ?? 20_000,
 		timeoutMs: options.timeoutMs ?? (options.mode === "verify" ? 60_000 : 20_000),
 		platform: { os: process.platform, architecture: process.arch },
 	}, createHostDependencyProbe(hooks));

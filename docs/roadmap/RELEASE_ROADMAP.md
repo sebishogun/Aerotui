@@ -133,9 +133,10 @@ consume the shared bounded report, including NeuralFoil and explicit feature
 verification. Cancellation reaches owned probes, including request ID zero,
 empty-string IDs and client stdin closure (#384). Real compiled CLI/MCP checks
 pass for NeuralFoil and the diagnostic OpenFOAM/Gmsh capability case. Cold
-OpenFOAM detection can exceed the initial five-second probe budget before
-populating its cache (#385); a subsequent full scan with valid cached facts
-measured 455 ms. These are doctor timings, not TUI startup measurements. Presence, responding
+OpenFOAM detection now has sufficient time within the existing total report
+deadline to populate its cache (#385). The corrected compiled first scan took
+5.77 seconds; the next process reused unchanged cached facts and its full scan
+took 503 ms. These are doctor timings, not TUI startup measurements. Presence, responding
 runtimes, functional success and scientific qualification remain separate states.
 
 ### What was checked on 2026-09-06
@@ -308,7 +309,7 @@ adapters, TUI/setup adoption and concrete install plans remain pending.
 - [x] Adopt one asynchronous, bounded report in CLI and MCP doctor, including
   NeuralFoil in text and JSON and explicit feature/verification/deadline options.
 - [ ] Adopt that report in feature prompts, TUI setup and post-install verification;
-  complete specialist adapters and resolve the cold inspection budget (#385).
+  complete specialist adapters. The cold inspection budget is corrected (#385).
 - [ ] Model separate states: missing, detected, activation required, incompatible,
   broken, operational and scientifically qualified. Describe affected features
   and the next useful action; do not turn a mesh failure into “install OpenFOAM”.
@@ -671,9 +672,8 @@ calendar target only after Wave 1 removes the largest feasibility unknowns.
 
 ### Next implementation queue
 
-1. Finish specialist probes and TUI/setup adoption of the bounded report (#356),
-   resolve the cold OpenFOAM inspection budget (#385), and implement concrete
-   install plans with verification. CLI/MCP adoption and host/CFD/scientific
+1. Finish specialist probes and TUI/setup adoption of the bounded report (#356)
+   and implement concrete install plans with verification. CLI/MCP adoption and host/CFD/scientific
    probes are implemented. Keep routine detection separate from explicit
    functional checks and use the same activated environments as the features.
 2. Complete the measured near-wall mesh studies (#351). Per-run acceptance is
