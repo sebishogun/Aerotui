@@ -55,8 +55,10 @@ process; this is not a whole-app startup measurement. The long-path XFOIL failur
 found by broad testing is corrected locally. The latest full terminal matrix
 completed 60 captures. Pixel comparison later disproved the reported missing
 glyphs (#365): the alleged broken and working title/footer regions are identical.
-Compact Chat and other layout defects remain under #345. Detailed tests and
-limitations are in the execution record.
+Chat first-run setup and agent/provider details now wrap and page by keyboard;
+the guide names supported providers and their actual setup steps (#345/#372).
+Populated Chat views and the other compact layouts still need acceptance.
+Detailed tests and limitations are in the execution record.
 
 VSP tab entry no longer changes desktop preferences. Explicit GUI launches use
 bounded asynchronous display checks, and generated launchers preserve literal

@@ -64,7 +64,7 @@ THREE_D_SCREENSHOTS=(
 SCREENSHOTS=("${FULL_SCREENSHOTS[@]}")
 CAPTURE_MODE=full
 LAYOUT_SIZES=(160x50 120x40 100x30 80x24)
-LAYOUT_VIEWS=(airfoils analysis design vsp vsp-details cfd vault chat git cfd-edit cfd-last help help-page guide commands)
+LAYOUT_VIEWS=(airfoils analysis design vsp vsp-details cfd vault chat chat-main-page chat-details chat-providers git cfd-edit cfd-last help help-page guide commands)
 
 plan_layout() {
 	local size view
@@ -816,6 +816,32 @@ scenario_layout() {
 				wait_for_text "No polars stored" 15 || { echo "fresh vault is not empty" >&2; return 1; }
 			fi
 			layout_shot "$size-$tab" || return 1
+			if [ "$tab" = "chat" ]; then
+				send "l"
+				wait_for_text "› Main" 5 || return 1
+				if wait_for_text "PgUp/PgDn: Setup" 1; then
+					for attempt in {1..25}; do send $'\x1b[6~'; done
+					wait_for_text "ANTHROPIC_API_KEY" 5 || return 1
+					echo "ok: $size Chat setup paged to supported cloud credentials"
+				else
+					echo "note: $size Chat has a configured provider; setup paging not exercised"
+				fi
+				layout_shot "$size-chat-main-page" || return 1
+				for attempt in {1..25}; do send $'\x1b[5~'; done
+				send "h"
+				wait_for_text "› Browser" 5 || return 1
+				send $'\r'
+				wait_for_text "● Browser" 5 || return 1
+				wait_for_text "AI Coding Agents:" 15 || return 1
+				for attempt in {1..25}; do send $'\x1b[6~'; done
+				wait_for_text "0 messages" 5 || return 1
+				layout_shot "$size-chat-details" || return 1
+				send $'\t'
+				wait_for_text "LLM Providers:" 5 || return 1
+				layout_shot "$size-chat-providers" || return 1
+				send $'\t'
+				send $'\x1b'
+			fi
 			if [ "$tab" = "vsp" ]; then
 				# Status details must remain reachable in a short Main panel.
 				send $'\x1b[6~'

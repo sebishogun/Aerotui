@@ -309,6 +309,7 @@ src/__tests__/tui/cfd-conditions-layout.test.tsx	5	pending
 src/__tests__/tui/cfd-viewer-store.test.ts	3	pending
 src/__tests__/tui/chat-engagement-interaction.test.tsx	5	pending
 src/__tests__/tui/chat-session-actions.test.ts	5	pending
+src/__tests__/tui/chat-setup-layout.test.tsx	5	pending
 src/__tests__/tui/command-actions.test.ts	4	pending
 src/__tests__/tui/command-match.test.ts	4	pending
 src/__tests__/tui/command-set.test.ts	4	pending

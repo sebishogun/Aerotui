@@ -144,3 +144,30 @@ by name, analysis settings). First run preselects NACA 2412 so `a`/`p` work imme
 selecting an airfoil auto-runs a cheap single point so the Results panel is never empty.
 The status bar shows an engine chip: the configured engine → the real `source` of the
 last result (green = neuralfoil/xfoil, amber = analytical fallback).
+
+
+### Chat first-run setup and provider details
+
+When no model provider is available, Main shows a scrolling setup guide instead
+of engaging a nonexistent editor. Focus Main and use PgUp/PgDn to read it; Escape
+leaves an engaged setup panel in one press even when Vim mode is enabled. The
+header reserves each wrapped line and only shows the Vim/insert toggle when a
+composer is available. Existing compose/stream/interrupt behavior is unchanged.
+
+In Browser, Enter engages the agent/provider selector. PgUp/PgDn scrolls its
+full detail text, j/k brings the chosen row into view, and Tab changes section
+and returns its content to the top. Labels and versions occupy separate lines;
+wrapping text does not shrink into adjacent rows. The footer retains the action
+keys and paging hint. See #345 for remaining compact/populated layout acceptance.
+
+The setup guide lists the implemented direct providers: Anthropic Claude,
+Ollama, llama.cpp, LM Studio and vLLM. It gives local server commands and the
+`ANTHROPIC_API_KEY` startup/restart requirement. CLI agents manage their own model
+access; their available cloud choices are not direct AeroTUI provider choices
+(#372). The local command references were checked against the official
+[Ollama CLI](https://docs.ollama.com/cli),
+[llama.cpp server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md),
+[LM Studio server](https://lmstudio.ai/docs/developer/core/server) and
+[vLLM serve](https://docs.vllm.ai/en/stable/cli/serve/) documentation on 2026-09-06.
+Model installation, credentials and actual provider request acceptance remain
+separate from these layout checks.

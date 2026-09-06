@@ -94,6 +94,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "Alt+V", description: "Toggle Vim editing — app-wide (chat + every note editor)" },
 			{ key: "Ctrl+V", description: "Paste the system clipboard (insert mode)" },
 			{ key: "/", description: "Search the full chat history from free navigation" },
+			{ key: "PgUp/PgDn", description: "Page setup with Main focused, or agent/provider details with Browser engaged" },
 		],
 	},
 	{

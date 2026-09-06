@@ -1248,3 +1248,89 @@ Historical statements above are corrected accordingly. Subsequent visual reviews
 must inspect the PNG and verify suspicious small glyphs against actual pixels
 before claiming a rendering defect. Compact Chat's overlapping text is separately
 visible in both PNG and terminal output, and remains under #345.
+
+
+## 2026-09-06 — Chat first-run layout and supported setup instructions (#345/#372)
+
+The 80×24 Chat setup painted wrapped instructions onto adjacent rows in both
+PNG and terminal text. The first-run guide now has a scrolling body with
+non-shrinking text and a fixed PgUp/PgDn hint. Paging works with Main focused;
+without a provider, engaging Main does not claim an editor that is not present,
+and one Escape leaves setup even in Vim mode. The compact header separates the
+backend label and only shows the Vim/insert toggle when a composer exists.
+
+Browser now pages the whole agent/provider guide when engaged. j/k brings the
+selected row into view, Tab changes section and resets scroll, and action hints
+stay visible. Labels, versions and detail fields wrap independently. A live
+screenshot exposed the old outer scrollbox's column direction placing its
+vertical scrollbar below the viewport; keeping the framework's outer row
+layout recovers the available height. The decorative agent-description border
+also painted outside its clipped viewport in rendered checks; it is removed.
+
+Independent review caught clipped model/effort values in horizontal rows. Each
+field now uses one wrapping text node. The tests stitch only viewport rows
+actually displayed while paging, proving a long model name remains complete
+across page boundaries rather than requiring all of it to fit on one page.
+Review also required keeping concrete setup steps in the guide. Filed #372 when
+source inspection showed that its old Google/OpenAI direct-provider guidance
+did not match the implemented provider factory. The guide now uses the supported
+provider display names, local server commands, and Anthropic's actual
+environment-key/startup requirement. It distinguishes an agent's own model
+access from direct AeroTUI providers. Official command references are recorded
+in `docs/architecture/tui-design.md`; no model download or paid request was made.
+
+Initial rendered failures are retained in `/tmp/aerotui-chat-setup-red.log`.
+The viewport-height regression failed before removing the outer column direction
+(`/tmp/aerotui-chat-scroll-height-red.log`). Provider/model follow-up failures
+are in `/tmp/aerotui-chat-guide-model-red.log`; the final six setup/browser
+checks pass in `/tmp/aerotui-chat-guide-model-final.log`. A test initially left
+Help open and blocked subsequent test input; its teardown now closes that
+specific overlay. The final viewport-row assertions account for ordinary
+word wrapping and overlapping page boundaries without accepting clipped text.
+
+The maintained capture plan now has 72 PNGs: three extra Chat views at each
+size cover paged Main, the agent guide's end and the provider list. If a local
+provider is already connected, the log records setup as unavailable instead of
+claiming it was exercised. The plan/prerequisite fixtures pass 30 tests.
+Four Chat goldens deliberately update the compact header; existing streaming,
+scroll-follow, search/help overlays and input controls remain regression checks.
+Independent final review passed 60 targeted tests across five files and found
+both scoped findings resolved.
+
+The intermediate full run recorded 3,255 pass / 11 skip / 2 failures
+(`/tmp/aerotui-chat-layout-full-suite.log`): the inventory saw the new test before
+it was added to the Git index, and the newly added viewport check caught the old
+scroll direction. Both conditions were corrected before the final run. The new
+test remains **pending** in the 698-entry security inventory (674 pending,
+18 fixed, six reviewed clean); this is not security-audit completion.
+
+Final complete isolated suite: **3,257 pass, 11 skipped, 0 failures**, 3,268 tests
+across 268 files in **195.18 seconds**
+(`/tmp/aerotui-chat-layout-final-full-suite.log`). Final typecheck and lint pass
+(`/tmp/aerotui-chat-layout-settled-{types,lint}.log`). All running verification
+processes and capture sessions were collected with exit code zero.
+
+Before: `scripts/e2e/out/layout-20260906T160644Z-uGM3/80x24-chat.{png,txt}`.
+The intermediate 72-image run `layout-20260906T163657Z-KQzG` exposed the wasted
+browser viewport, corrected before final acceptance. The final maintained
+72-image run is `scripts/e2e/out/layout-20260906T164500Z-Nxi8/`, log
+`/tmp/aerotui-chat-layout-final-visual.log`. All four sizes exercised setup to its
+supported cloud credential instructions, Browser guide paging and provider
+section switching, as well as the existing eight-tab/CFD/Help scenarios.
+
+A desktop calendar popup obscured that run's 160×50 Chat image; it is **excluded**
+from visual acceptance. A second isolated run of the same maintained functions,
+restricted to 160×50, completed 18 captures in `layout-20260906T164735Z-9X9z`
+(`/tmp/aerotui-chat-large-recapture.log`, temporary driver
+`/tmp/aerotui-chat-large-recapture.sh`). Its unobscured Chat setup/details PNGs
+replace the affected large-screen evidence. No desktop configuration was changed.
+
+Inspected the final Chat PNGs at all four sizes, the 80×24 paged setup, agent
+fields and provider list, the large agent detail views, and 80×24 CFD editing and
+Help. Setup steps, full model fields, footer hints and focus indicators are
+readable; the browser viewport uses its available height. App stderr in both
+final runs contains only the launch banner. These checks accept this first-run
+layout slice, not populated chat/editor/workspace layouts, actual model-provider
+requests, student trials or the remaining #345 tabs. CFD scientific qualification,
+unified installer completion, structural modeling (#371), native targets and
+publication gates remain open. Nothing was pushed, merged or published.

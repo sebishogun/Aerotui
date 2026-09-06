@@ -10,7 +10,7 @@
  * - Message history
  */
 
-import { SyntaxStyle, TextAttributes } from "@opentui/core";
+import { type ScrollBoxRenderable, SyntaxStyle, TextAttributes } from "@opentui/core";
 import { logError } from "../logger";
 import { useKeyboard, useRenderer } from "@opentui/solid";
 import {
@@ -67,6 +67,7 @@ let detectionCache: {
 import {
 	type ProviderType,
 	type ProviderStatus,
+	PROVIDER_DISPLAY_NAMES,
 	getProviderStatuses,
 	createProvider,
 	setDefaultProvider,
@@ -329,7 +330,7 @@ export function MessageBubble(props: { message: ChatMessage }) {
 
 type PanelSection = "providers" | "ai-tools";
 
-function ProviderPanel(props: {
+export function ProviderPanel(props: {
 	providers: ProviderStatus[];
 	selectedProvider: ProviderType | null;
 	selectedIdx: number;
@@ -350,6 +351,23 @@ function ProviderPanel(props: {
 }) {
 	// Default to the AI agents (OpenCode is the recommended default).
 	const [section, setSection] = createSignal<PanelSection>("ai-tools");
+	let detailsScroll: ScrollBoxRenderable | undefined;
+	let revealTimer: ReturnType<typeof setTimeout> | undefined;
+	const revealSelection = () => {
+		if (revealTimer) clearTimeout(revealTimer);
+		revealTimer = setTimeout(() => {
+			const index = section() === "providers" ? props.selectedIdx : props.selectedCliIdx;
+			detailsScroll?.scrollChildIntoView(`chat-${section()}-${index}`);
+		}, 0);
+	};
+	createEffect(() => {
+		section();
+		props.selectedIdx;
+		props.selectedCliIdx;
+		props.detecting;
+		revealSelection();
+	});
+	onCleanup(() => { if (revealTimer) clearTimeout(revealTimer); });
 
 	const totalProviderItems = () => props.providers.length;
 	const totalCliItems = () => props.aiCliTools.length;
@@ -375,8 +393,14 @@ function ProviderPanel(props: {
 		if (!isPanelEngaged("browser")) return;
 
 		switch (key.name) {
+			case "pageup":
+			case "pagedown":
+				key.stopPropagation();
+				detailsScroll?.scrollBy((key.name === "pageup" ? -1 : 1) * Math.max(1, (detailsScroll?.viewport.height ?? 1) - 1));
+				break;
 			case "tab":
 				setSection(section() === "providers" ? "ai-tools" : "providers");
+				detailsScroll?.scrollTo(0);
 				break;
 			case "return":
 				// Providers: select. Agents: explicit o/h launch (Enter is a no-op so
@@ -485,64 +509,67 @@ function ProviderPanel(props: {
 	};
 
 	return (
-		<box padding={1} flexDirection="column">
+		<box padding={1} flexDirection="column" flexGrow={1} minHeight={0}>
 			{/* Section Tabs */}
 			<box flexDirection="row" flexShrink={0}>
-				<text
+				<text flexShrink={0}
 					fg={section() === "providers" ? "#00aaff" : "#555555"}
 					attributes={section() === "providers" ? TextAttributes.BOLD : 0}
 				>
 					[LLM]
 				</text>
-				<text fg="#555555"> </text>
-				<text
+				<text flexShrink={0} fg="#555555"> </text>
+				<text flexShrink={0}
 					fg={section() === "ai-tools" ? "#ffaa00" : "#555555"}
 					attributes={section() === "ai-tools" ? TextAttributes.BOLD : 0}
 				>
 					[AI CLI]
 				</text>
 			</box>
-			<box height={1} />
+			<box height={1} flexShrink={0} />
 
 			{/* Scroll the (variable-height) provider/agent content so a long agent
 			    description scrolls instead of compressing or overlapping the rows.
-			    Scrollbar hidden: the lists are usually short, and a track that
-			    outlives the content reads as a stray bar "lower than the list". */}
+			    Paging and a visible scrollbar make the full agent guide reachable. */}
 			<scrollbox
+				id="chat-provider-details"
+				ref={(node: ScrollBoxRenderable) => { detailsScroll = node; }}
+				onSizeChange={revealSelection}
 				flexGrow={1}
-				flexDirection="column"
-				scrollbarOptions={{ visible: false }}
+				minHeight={0}
+				scrollX={false}
+				contentOptions={{ paddingRight: 1 }}
 			>
 			<Show when={props.detecting}>
-				<text fg="#ffaa00">Detecting...</text>
+				<text flexShrink={0} fg="#ffaa00">Detecting...</text>
 			</Show>
 
 			{/* LLM Providers Section */}
 			<Show when={!props.detecting && section() === "providers"}>
-				<text fg="#888888">LLM Providers:</text>
+				<text flexShrink={0} fg="#888888">LLM Providers:</text>
 				<For each={props.providers}>
 					{(provider, idx) => (
-						<box flexDirection="row" flexShrink={0}>
-							<text
+						<box id={`chat-providers-${idx()}`} flexDirection="column" flexShrink={0}>
+							<text flexShrink={0}
 								fg={idx() === props.selectedIdx ? getStatusColor(provider) : "#666666"}
 								attributes={idx() === props.selectedIdx ? TextAttributes.BOLD : 0}
 							>
 								{idx() === props.selectedIdx ? ">" : " "}[{getStatusIcon(provider)}] {provider.displayName}
 							</text>
 							<Show when={idx() === props.selectedIdx && provider.baseUrl}>
-								<text fg="#555555"> :{provider.baseUrl?.split(":").pop()}</text>
+								<text flexShrink={0} fg="#555555"> :{provider.baseUrl?.split(":").pop()}</text>
 							</Show>
 						</box>
 					)}
 				</For>
 
 				<Show when={props.providers.some(p => p.available && p.models?.length)}>
-					<box height={1} />
-					<text fg="#555555">Models:</text>
+					<box height={1} flexShrink={0} />
+					<text flexShrink={0} fg="#555555">Models:</text>
 					<For each={props.providers.filter(p => p.type === props.selectedProvider && p.models?.length)}>
 						{(p) => (
 							<For each={p.models?.slice(0, 3)}>
-								{(model) => <text fg="#666666">  {model}</text>}
+								{(model) => <text flexShrink={0} fg="#666666">  {model}</text>}
 							</For>
 						)}
 					</For>
@@ -551,21 +578,18 @@ function ProviderPanel(props: {
 
 			{/* AI CLI Tools Section */}
 			<Show when={!props.detecting && section() === "ai-tools"}>
-				<text fg="#888888">AI Coding Agents:</text>
+				<text flexShrink={0} fg="#888888">AI Coding Agents:</text>
 				<For each={props.aiCliTools}>
 					{(tool, idx) => (
-						<box flexDirection="row" flexShrink={0}>
-							<text
+						<box id={`chat-ai-tools-${idx()}`} flexDirection="column" flexShrink={0}>
+							<text flexShrink={0}
 								fg={idx() === props.selectedCliIdx ? getCliColor(tool) : "#666666"}
 								attributes={idx() === props.selectedCliIdx ? TextAttributes.BOLD : 0}
 							>
 								{idx() === props.selectedCliIdx ? ">" : " "}[{getCliIcon(tool)}] {AGENTS[tool.tool].displayName}
 							</text>
-							<Show when={AGENTS[tool.tool].recommended}>
-								<text fg="#00ff88"> ★</text>
-							</Show>
-							<text fg="#555555">
-								{tool.installed ? ` v${tool.version || "?"}` : " — not installed"}
+							<text flexShrink={0} fg="#555555">
+								{tool.installed ? `    v${tool.version || "?"}` : "    not installed"}
 							</text>
 						</box>
 					)}
@@ -576,40 +600,34 @@ function ProviderPanel(props: {
 					{(tool: () => AICliStatus) => {
 						const meta = () => AGENTS[tool().tool];
 						return (
-							<box flexDirection="column" flexShrink={0} marginTop={1} paddingLeft={1} border borderColor="#333333">
-								<box flexDirection="row" flexShrink={0}>
-									<text fg={getCliColor(tool())} attributes={TextAttributes.BOLD}>
+							<box flexDirection="column" flexShrink={0} marginTop={1}>
+								<box flexDirection="column" flexShrink={0}>
+									<text flexShrink={0} fg={getCliColor(tool())} attributes={TextAttributes.BOLD}>
 										{meta().displayName}
 									</text>
 									<Show when={meta().recommended}>
-										<text fg="#00ff88"> · recommended</text>
+										<text flexShrink={0} fg="#00ff88"> · recommended</text>
 									</Show>
 								</box>
-								<text fg="#aaaaaa">{meta().tagline}</text>
-								<box height={1} />
-								<text fg="#888888">{meta().description}</text>
-								<box height={1} />
-								<text fg="#666666" attributes={TextAttributes.BOLD}>How it works</text>
-								<text fg="#777777">{meta().howItWorks}</text>
-								<box height={1} />
-								<text fg="#666666" attributes={TextAttributes.BOLD}>
+								<text flexShrink={0} fg="#aaaaaa">{meta().tagline}</text>
+								<box height={1} flexShrink={0} />
+								<text flexShrink={0} fg="#888888">{meta().description}</text>
+								<box height={1} flexShrink={0} />
+								<text flexShrink={0} fg="#666666" attributes={TextAttributes.BOLD}>How it works</text>
+								<text flexShrink={0} fg="#777777">{meta().howItWorks}</text>
+								<box height={1} flexShrink={0} />
+								<text flexShrink={0} fg="#666666" attributes={TextAttributes.BOLD}>
 									In-chat commands (type them in your message)
 								</text>
-								<text fg="#777777">{meta().slashCommands.map((c) => c.name).join("  ")}</text>
-								<box height={1} />
-								<box flexDirection="row" flexShrink={0}>
-									<text fg="#666666">model: </text>
-									<text fg="#00ff88">{agentModels()[tool().tool] ?? "default (tool's own)"}</text>
-								</box>
+								<text flexShrink={0} fg="#777777">{meta().slashCommands.map((c) => c.name).join("  ")}</text>
+								<box height={1} flexShrink={0} />
+								<text flexShrink={0} fg="#00ff88">model: {agentModels()[tool().tool] ?? "default (tool's own)"}</text>
 								<Show when={meta().effort}>
-									<box flexDirection="row" flexShrink={0}>
-										<text fg="#666666">thinking: </text>
-										<text fg="#00ff88">{agentEfforts()[tool().tool] ?? "default"}</text>
-									</box>
+									<text flexShrink={0} fg="#00ff88">thinking: {agentEfforts()[tool().tool] ?? "default"}</text>
 								</Show>
-								<text fg="#555555">{meta().homepage}</text>
+								<text flexShrink={0} fg="#555555">{meta().homepage}</text>
 								<Show when={!tool().installed}>
-									<text fg="#ffaa00">install: {meta().installCommand}</text>
+									<text flexShrink={0} fg="#ffaa00">install: {meta().installCommand}</text>
 								</Show>
 							</box>
 						);
@@ -617,27 +635,28 @@ function ProviderPanel(props: {
 				</Show>
 			</Show>
 
-			<box height={1} />
-			<text fg="#555555">───────────</text>
-			<text fg="#888888">{props.messages.length} messages</text>
+			<box height={1} flexShrink={0} />
+			<text flexShrink={0} fg="#555555">───────────</text>
+			<text flexShrink={0} fg="#888888">{props.messages.length} messages</text>
 			</scrollbox>
 
 			{/* Fixed footer (stays put while the content above scrolls) — the agent
 			    action keys live here so they're always visible, not scrolled away. */}
 			<box flexShrink={0} flexDirection="column">
+				<text flexShrink={0} fg="#888888">PgUp/PgDn: Details</text>
 				<Show when={!props.detecting && section() === "ai-tools"}>
 					<Show
 						when={!props.installing}
-						fallback={<text fg="#ffaa00">Installing...</text>}
+						fallback={<text flexShrink={0} fg="#ffaa00">Installing...</text>}
 					>
 						{/* Two compact lines — one wide row overflowed the narrow panel
 						    and the labels overlapped ("headlessmodel"). */}
-						<text fg="#888888">[o]launch [h]headless</text>
-						<text fg="#888888">[m]model [e]effort [i]install</text>
+						<text flexShrink={0} fg="#888888">[o]launch [h]headless</text>
+						<text flexShrink={0} fg="#888888">[m]model [e]effort [i]install</text>
 					</Show>
 				</Show>
-				<Show when={isPanelEngaged("browser")} fallback={<text fg="#ffaa00">[Enter] engage panel</text>}>
-					<text fg="#00ff88">[Tab] section · j/k move · [Esc] back</text>
+				<Show when={isPanelEngaged("browser")} fallback={<text flexShrink={0} fg="#ffaa00">[Enter] engage panel</text>}>
+					<text flexShrink={0} fg="#00ff88">[Tab] section · j/k move · [Esc] back</text>
 				</Show>
 			</box>
 		</box>
@@ -684,6 +703,8 @@ export function MainChatPanel(props: {
 	// you press Enter twice to start typing — modelled on opencode's prompt, where
 	// the input is simply focused while active.
 	const engaged = () => isPanelEngaged("main");
+	const canCompose = () => props.apiConfigured || props.chatMode !== "llm";
+	let setupScroll: ScrollBoxRenderable | undefined;
 
 	// The slash menu anchors to the input box (opencode's pattern) — the menu
 	// glues itself to this renderable's top edge, following it as the input
@@ -703,7 +724,7 @@ export function MainChatPanel(props: {
 
 	createEffect(() => {
 		// Tell the global handler to let keystrokes through to the focused input.
-		setInputMode(state.activeTab === "chat" && engaged());
+		setInputMode(state.activeTab === "chat" && engaged() && canCompose());
 	});
 
 	// In vim mode a single Esc means "insert → normal" (handled inside VimInput),
@@ -718,7 +739,16 @@ export function MainChatPanel(props: {
 		if (isAnyOverlayOpen())
 			return;
 		if (state.activeTab !== "chat") return;
+		if (!canCompose() && state.focusedPanel === "main" && (key.name === "pageup" || key.name === "pagedown")) {
+			key.stopPropagation();
+			setupScroll?.scrollBy((key.name === "pageup" ? -1 : 1) * Math.max(1, (setupScroll?.viewport.height ?? 1) - 1));
+			return;
+		}
 		if (!engaged()) return;
+		if (!canCompose()) {
+			if (key.name === "escape") deselectPanel();
+			return;
+		}
 
 		// Scroll-up at the top of the history: inflate the previous batch of
 		// compressed messages into the window (no-op when nothing is compressed).
@@ -818,74 +848,58 @@ export function MainChatPanel(props: {
 			padding={1}
 		>
 			<box flexDirection="row" flexShrink={0}>
-				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
-					AI Assistant
+				<text flexGrow={1} flexShrink={0} fg="#00aaff" attributes={TextAttributes.BOLD}>
+					AI Assistant <span style={{ fg: "#ffaa00" }}>· WIP</span>
 				</text>
-				{/* Backend label — shown whenever a backend is active, even with no
-				    LLM configured (agent mode works LLM-free; the old apiConfigured
-				    gate hid the label exactly when it mattered most). */}
-				<Show when={props.chatMode !== "llm" || props.providerName}>
-					<text fg={getModeColor()}> ({getModeDisplay()})</text>
+				<Show when={canCompose()}>
+					<box onMouseDown={() => props.onToggleVim()} width={5} flexShrink={0}>
+						<text fg={props.vimMode ? "#7aa2f7" : "#777777"} attributes={TextAttributes.BOLD}>
+							{props.vimMode ? "[VIM]" : "[INS]"}
+						</text>
+					</box>
 				</Show>
-				<Show when={props.chatMode !== "llm"}>
-					<text fg="#555555"> [headless]</text>
-				</Show>
-				<text fg="#ffaa00" attributes={TextAttributes.BOLD}> · WIP</text>
-				<box flexGrow={1} />
-				{/* Clickable Vim toggle; the mouse path keeps the supported editing
-				    subset discoverable. */}
-				<box
-					onMouseDown={() => props.onToggleVim()}
-					border
-					borderColor={props.vimMode ? "#7aa2f7" : "#444444"}
-					paddingLeft={1}
-					paddingRight={1}
-					backgroundColor={props.vimMode ? "#1a1a3a" : "transparent"}
-				>
-					<text fg={props.vimMode ? "#7aa2f7" : "#777777"} attributes={TextAttributes.BOLD}>
-						{props.vimMode ? "VIM" : "INS"}
-					</text>
-				</box>
 			</box>
-			<text fg="#666666">
-				Experimental — the AI agent integration is a work in progress.
-			</text>
-			<box height={1} />
+			<Show when={props.chatMode !== "llm" || props.providerName}>
+				<text flexShrink={0} fg={getModeColor()}>{getModeDisplay()}{props.chatMode !== "llm" ? " · headless" : ""}</text>
+			</Show>
+			<text flexShrink={0} fg="#888888">Experimental AI integration.</text>
+			<box height={1} flexShrink={0} />
 
 			<Show
 				when={props.apiConfigured || props.chatMode !== "llm"}
 				fallback={
-					<box flexDirection="column" padding={2}>
-						<text fg="#ff8800" attributes={TextAttributes.BOLD}>
-							No AI Provider Available
-						</text>
-						<box height={1} />
-						<text fg="#888888">
-							Configure one of these providers:
-						</text>
-						<box height={1} />
-						<text fg="#00aaff">Local (recommended):</text>
-						<text fg="#555555">  • Ollama: ollama serve</text>
-						<text fg="#555555">  • llama.cpp: ./server -m model.gguf</text>
-						<text fg="#555555">  • LM Studio: Start server</text>
-						<text fg="#555555">  • vLLM: python -m vllm.entrypoints.openai.api_server</text>
-						<box height={1} />
-						<text fg="#00aaff">Cloud:</text>
-						<text fg="#555555">  • Google: export GEMINI_API_KEY="..."</text>
-						<text fg="#555555">  • OpenAI: export OPENAI_API_KEY="sk-..."</text>
-						<box height={1} />
-						{/* Real path, real keys: the browser panel owns the agent/provider
-						    pickers — the old hints ([m]/[r]) were bound only there but
-						    the panel said "press them" from the main panel, where they
-						    did nothing. */}
-						<text fg="#00ff88" attributes={TextAttributes.BOLD}>
-							AI agents work with NO LLM at all:
-						</text>
-						<text fg="#dddddd">
-							Focus the left panel (Enter → j/k to choose OpenCode/Claude Code/…) →
-							press h to chat headlessly, or i to install one first.
-						</text>
-						<text fg="#666666">In the left panel: [m] model palette · [r] refresh · [Tab] LLM/agents sections</text>
+					<box flexDirection="column" flexGrow={1} minHeight={0}>
+						<scrollbox id="chat-setup-guide" ref={(node: ScrollBoxRenderable) => { setupScroll = node; }}
+							flexGrow={1} minHeight={0} scrollX={false} contentOptions={{ paddingRight: 1 }}>
+							<text flexShrink={0} fg="#ff8800" attributes={TextAttributes.BOLD}>No AI Provider Available</text>
+							<box height={1} flexShrink={0} />
+							<text flexShrink={0} fg="#00ff88" attributes={TextAttributes.BOLD}>Use an AI CLI agent</text>
+							<text flexShrink={0} fg="#aaaaaa">1. Focus Browser; press Enter.</text>
+							<text flexShrink={0} fg="#aaaaaa">2. Choose an agent with j/k.</text>
+							<text flexShrink={0} fg="#aaaaaa">3. Press h to chat, or i to install a missing agent.</text>
+							<text flexShrink={0} fg="#888888">Agents use their own model access. In Browser: m selects a model; r checks availability.</text>
+							<box height={1} flexShrink={0} />
+							<text flexShrink={0} fg="#00aaff" attributes={TextAttributes.BOLD}>Connect a model provider</text>
+							<text flexShrink={0} fg="#aaaaaa">Start a local provider or configure your cloud credentials. In Browser, press Tab for LLM, then r to check. Select an available provider with Enter.</text>
+							<box height={1} flexShrink={0} />
+							<text flexShrink={0} fg="#00aaff">Local providers</text>
+							<For each={[
+								{ type: "ollama", instruction: "With a model installed, run: ollama serve" },
+								{ type: "llamacpp", instruction: "Run: llama-server -m model.gguf (use your GGUF file path)." },
+								{ type: "lmstudio", instruction: "Load a model. In Developer, turn on Start server." },
+								{ type: "vllm", instruction: "Run: vllm serve MODEL (replace MODEL with your model ID)." },
+							] satisfies { type: ProviderType; instruction: string }[]}>{(provider) => (
+								<box flexDirection="column" flexShrink={0} paddingBottom={1}>
+									<text flexShrink={0} fg="#aaaaaa">{PROVIDER_DISPLAY_NAMES[provider.type]}</text>
+									<text flexShrink={0} fg="#888888">{provider.instruction}</text>
+								</box>
+							)}</For>
+							<box height={1} flexShrink={0} />
+							<text flexShrink={0} fg="#00aaff">Cloud provider</text>
+							<text flexShrink={0} fg="#aaaaaa">{PROVIDER_DISPLAY_NAMES.anthropic}</text>
+							<text flexShrink={0} fg="#888888">Set ANTHROPIC_API_KEY in the environment before starting AeroTUI. Restart if you add it outside this session.</text>
+						</scrollbox>
+						<text flexShrink={0} fg="#888888">PgUp/PgDn: Setup</text>
 					</box>
 				}
 			>

@@ -8,10 +8,10 @@ folder and temporary directory. Do not run two captures at the same time.
 ```sh
 bash scripts/e2e/readme-shots.sh --plan-layout
 bash scripts/e2e/readme-shots.sh --check-layout
-timeout 240s bash scripts/e2e/readme-shots.sh --layout
+timeout 360s bash scripts/e2e/readme-shots.sh --layout
 ```
 
-Layout mode produces 60 screenshots and visits all eight current tabs (`4` VSP, `5` CFD, `6` Vault, `7` Chat,
+Layout mode produces 72 screenshots and visits all eight current tabs (`4` VSP, `5` CFD, `6` Vault, `7` Chat,
 `8` Git), verifies the active tab in the status bar, changes CFD alpha from 5 to
 5.5 degrees and restores it, navigates to the last CFD setting, and opens/closes
 help, the CFD guide and commands. It pages the VSP status details and, when components are missing, opens the
@@ -19,6 +19,11 @@ installer choices and returns to status without starting installation. When
 geometry creation is available, it also opens the geometry choices and returns
 to status without creating a model. These navigation checks do not qualify the
 installer or geometry screens visually; retain any layout findings separately.
+Chat captures include the paged Main view, the end of the agent guide and the
+provider section. Setup paging is exercised when no provider is configured; a
+local provider may already be running, in which case the log records that the
+setup check was unavailable. No chat message, agent launch or installation is
+started.
 It pages to the bottom of Help using PgDn and
 checks that changing section returns its content to the top. It verifies the
 actual terminal grid after resizing to 160×50, 120×40, 100×30 and 80×24. Layout mode uses a smaller font so the
