@@ -9,10 +9,11 @@
  */
 
 import { tmpdir } from "node:os";
-import { join, resolve } from "path";
+import { join } from "path";
 import { type Subprocess, spawn } from "bun";
 import { pythonExecutable } from "../../core/paths";
 import { neuralFoilPython } from "../../integrations/neuralfoil/installer";
+import { materializeRuntimeAsset } from "../../core/runtime-assets";
 
 // Per-user socket path (uid-suffixed): the old shared /tmp path meant one
 // user's server could hijack another's socket, and the server chmod'd it
@@ -40,10 +41,6 @@ const SUBPROCESS_STARTUP_TIMEOUT_MS = 20000;
 // Prefer the managed venv (where `aerotui neuralfoil install` puts the real ML
 // engine); fall back to a system python that may have neuralfoil on PATH.
 const PYTHON = (): string => neuralFoilPython() ?? pythonExecutable();
-const SERVER_SCRIPT = resolve(
-	import.meta.dir,
-	"../../../scripts/neuralfoil_server.py",
-);
 
 /**
  * Translate AeroTUI's internal Kulfan convention to NeuralFoil's standard CST.
@@ -211,7 +208,7 @@ export class NeuralFoilSocketClient {
 			// lifecycle (probe-stale-then-bind, unlink-only-if-owned on exit) and
 			// unlinking from the client would steal a live server's path.
 			this.pythonProcess = spawn({
-				cmd: [PYTHON(), SERVER_SCRIPT, "--socket", this.socketPath],
+				cmd: [PYTHON(), await materializeRuntimeAsset("scripts/neuralfoil_server.py"), "--socket", this.socketPath],
 				stdout: "pipe",
 				stderr: "ignore",
 			});

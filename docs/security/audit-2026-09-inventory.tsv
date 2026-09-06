@@ -93,6 +93,7 @@ scripts/e2e/tab-sweep.sh	8	pending
 scripts/e2e/text-verify.sh	8	pending
 scripts/e2e/vsp-detect-verify.sh	8	pending
 scripts/e2e/wireframe-verify.sh	8	pending
+scripts/generate-runtime-assets.ts	8	pending
 scripts/import-uiuc.ts	5	pending
 scripts/install-openvsp-linux.sh	2	fixed
 scripts/install.sh	2	pending
@@ -169,6 +170,7 @@ src/__tests__/core/point-dist-geometry.test.ts	8	pending
 src/__tests__/core/polar-file.test.ts	8	pending
 src/__tests__/core/polar-try.test.ts	8	pending
 src/__tests__/core/polar.test.ts	8	pending
+src/__tests__/core/runtime-assets.test.ts	8	pending
 src/__tests__/core/smooth.test.ts	8	pending
 src/__tests__/core/sweep.test.ts	8	pending
 src/__tests__/core/vault.test.ts	5	pending
@@ -176,6 +178,7 @@ src/__tests__/data/airfoil-library.test.ts	8	pending
 src/__tests__/data/categorizer.test.ts	8	pending
 src/__tests__/data/chat-history-db.test.ts	7	pending
 src/__tests__/data/parser.test.ts	8	pending
+src/__tests__/data/sqlite-catalog-upgrade.test.ts	8	pending
 src/__tests__/data/sqlite-repository.test.ts	8	pending
 src/__tests__/data/uiuc-import.test.ts	5	pending
 src/__tests__/docs/current-state-docs.test.ts	8	pending
@@ -192,6 +195,7 @@ src/__tests__/golden/results-tabs-narrow.test.tsx	8	pending
 src/__tests__/integration/calculix-owned.integration.test.ts	5	pending
 src/__tests__/integration/cfd-qualification-workflow.test.ts	3	pending
 src/__tests__/integration/cli-build-safety.test.ts	5	reviewed-clean
+src/__tests__/integration/cli-fresh-catalog.test.ts	8	pending
 src/__tests__/integration/deps-openvsp-consistency.integration.test.ts	3	pending
 src/__tests__/integration/gmsh-live.integration.test.ts	3	pending
 src/__tests__/integration/install-script-safety.test.ts	5	pending
@@ -199,6 +203,7 @@ src/__tests__/integration/openfoam-alpha-zero.integration.test.ts	3	pending
 src/__tests__/integration/openfoam-owned-capability.integration.test.ts	3	pending
 src/__tests__/integration/readme-shots-script.test.ts	5	pending
 src/__tests__/integration/release-contract.test.ts	1	reviewed-clean
+src/__tests__/integration/runtime-asset-catalog.test.ts	8	pending
 src/__tests__/integration/su2-live.integration.test.ts	3	pending
 src/__tests__/integration/vsp-demo-build.integration.test.ts	5	pending
 src/__tests__/integration/vsp-wing-builder.integration.test.ts	5	pending
@@ -434,6 +439,8 @@ src/core/paneling.ts	8	pending
 src/core/paths.ts	8	pending
 src/core/polar-file.ts	8	pending
 src/core/polar.ts	8	pending
+src/core/runtime-asset-types.ts	8	pending
+src/core/runtime-assets.ts	8	pending
 src/core/streams.ts	8	pending
 src/core/sweep.ts	8	pending
 src/core/types.ts	8	pending
@@ -451,6 +458,7 @@ src/data/sqlite/types.ts	8	pending
 src/data/uiuc/categorizer.ts	8	pending
 src/data/uiuc/index.ts	8	pending
 src/data/uiuc/parser.ts	8	pending
+src/generated/runtime-assets.ts	8	pending
 src/index.tsx	8	pending
 src/integrations/ai-cli/agents.ts	5	pending
 src/integrations/ai-cli/checker.ts	5	pending
@@ -665,6 +673,7 @@ src/tui/utils/progress.ts	8	pending
 src/tutorials/definitions.ts	5	pending
 src/tutorials/store.ts	8	pending
 src/tutorials/types.ts	8	pending
+src/types/embedded-files.d.ts	8	pending
 src/version.ts	5	pending
 src/visualization/airfoil-interpolation.ts	5	pending
 src/visualization/airfoil-renderer.ts	5	pending

@@ -5,7 +5,7 @@
  * background so the aspect ratio is preserved.
  */
 
-import { join } from "node:path";
+import { readRuntimeAsset } from "../core/runtime-assets";
 import { decodePNG, type DecodedImage } from "../visualization/png-decoder";
 
 export interface ImageBuffer {
@@ -14,14 +14,13 @@ export interface ImageBuffer {
 	height: number;
 }
 
-const ASSETS_DIR = join(import.meta.dir, "assets");
 const cache = new Map<string, DecodedImage | null>();
 
 /** Decode a bundled asset to RGBA (memoised, async). Null if unreadable. */
 export async function decodeAsset(asset: string): Promise<DecodedImage | null> {
 	if (cache.has(asset)) return cache.get(asset) ?? null;
 	try {
-		const bytes = new Uint8Array(await Bun.file(join(ASSETS_DIR, asset)).arrayBuffer());
+		const bytes = await readRuntimeAsset(`src/learn/assets/${asset}`);
 		const img = decodePNG(bytes);
 		cache.set(asset, img);
 		return img;

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import bundledManifest from "./support-manifest.json";
+import { RUNTIME_ASSET_TEXT } from "../../../generated/runtime-assets";
 import type { CfdDistributionFamily } from "../backend";
 import type { CfdBackendId, CfdPresetId, CfdSupportState } from "../types";
 import { evaluateQualificationEvidence } from "./evaluate";
@@ -15,6 +15,7 @@ import {
 
 const MAXIMUM_EVIDENCE_BYTES = 16 * 1024 * 1024;
 const DISABLED_PRESETS = Object.freeze(["scale-resolving-3d"] as const);
+const bundledManifest: unknown = JSON.parse(RUNTIME_ASSET_TEXT["src/integrations/cfd/qualification/support-manifest.json"]);
 
 export interface QualificationEvidenceCandidate {
 	readonly path: string;

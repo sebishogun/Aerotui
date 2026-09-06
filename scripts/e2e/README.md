@@ -12,14 +12,14 @@ timeout 360s bash scripts/e2e/readme-shots.sh --layout
 ```
 
 For a release executable, run `bun run build`, then use `--layout-compiled`
-instead of `--layout`. It drives the same matrix and records the executable's
+instead of `--layout`. It runs outside the source working directory, drives the same matrix and records the executable's
 SHA-256 alongside the screenshots. Separately,
 `python3 scripts/ci/smoke-compiled-tui.py ./aerotui` checks startup, restored
 airfoil, CFD/Help navigation and clean quit in an isolated POSIX PTY without
 installed tools or a source working directory. CI runs that check; it does not
 replace screenshot inspection, solver acceptance or the native platform matrix.
 
-Layout mode produces 72 screenshots and visits all eight current tabs (`4` VSP, `5` CFD, `6` Vault, `7` Chat,
+Layout mode produces 84 screenshots and visits all eight current tabs (`4` VSP, `5` CFD, `6` Vault, `7` Chat,
 `8` Git), verifies the active tab in the status bar, changes CFD alpha from 5 to
 5.5 degrees and restores it, navigates to the last CFD setting, and opens/closes
 help, the CFD guide and commands. It pages the VSP status details and, when components are missing, opens the
@@ -35,7 +35,10 @@ started.
 It pages to the bottom of Help using PgDn and
 checks that changing section returns its content to the top. It verifies the
 actual terminal grid after resizing to 160×50, 120×40, 100×30 and 80×24. Layout mode uses a smaller font so the
-160×50 case fits a 1080p desktop.
+160×50 case fits a 1080p desktop. Learn captures open the steady-flight reader,
+its bundled NASA force diagram and rendered force-balance equation, then return
+to CFD. Inspect the PNGs to confirm the actual image pixels are present; terminal
+text alone cannot establish that an image decoded or rendered correctly.
 
 Each run prints a unique `scripts/e2e/out/layout-…` directory containing PNGs,
 plain terminal text, capture dimensions, the starting commit and working-tree

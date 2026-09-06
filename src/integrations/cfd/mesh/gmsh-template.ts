@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import template from "../assets/templates/gmsh/airfoil-2d.geo.tmpl" with { type: "text" };
+import { RUNTIME_ASSET_TEXT } from "../../../generated/runtime-assets";
 import type { CfdGeometrySnapshot, CfdMeshPresetId } from "../types";
 import { getCfdMeshParameters, type GmshRenderResult } from "./types";
 
 const AIRFOIL_LOOP_ID = 1;
 const OUTER_LOOP_ID = 2;
 const DOMAIN_SURFACE_ID = 1;
+const template = RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/gmsh/airfoil-2d.geo.tmpl"];
 
 function formatNumber(value: number): string {
 	if (!Number.isFinite(value)) throw new TypeError("Gmsh template values must be finite");

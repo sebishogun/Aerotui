@@ -26,6 +26,8 @@
     "cli": "bun run src/cli/index.ts",
     "build": "bun run scripts/build.ts --outfile aerotui",
     "build:mcp": "bun build src/cli/mcp-server.ts --compile --no-compile-autoload-bunfig --outfile aerotui-mcp",
+    "assets:generate": "bun run scripts/generate-runtime-assets.ts",
+    "assets:check": "bun run scripts/generate-runtime-assets.ts --check",
     "test": "bun test",
     "lint": "bunx biome check .",
     "docs:learn": "bun run scripts/docs/generate-learn-docs.ts",

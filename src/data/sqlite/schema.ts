@@ -3,6 +3,7 @@
  * Table definitions, indexes, and migration system
  */
 
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -202,6 +203,7 @@ export function dropSchema(): void {
 		db.run("DROP TABLE IF EXISTS airfoil_kulfan");
 		db.run("DROP TABLE IF EXISTS airfoil_coordinates");
 		db.run("DROP TABLE IF EXISTS airfoils");
+		db.run("DROP TABLE IF EXISTS runtime_catalog_state");
 	});
 
 	setSchemaVersion(0);
@@ -216,7 +218,7 @@ export async function initializeDatabase(): Promise<void> {
 
 	if (version === 0) {
 		// Fresh install — or a previous run whose seeding failed. createSchema uses
-		// CREATE TABLE IF NOT EXISTS and the seeders INSERT OR REPLACE, so re-entry is safe.
+		// CREATE TABLE IF NOT EXISTS, so re-entry is safe.
 		createSchema();
 
 		// Seed BEFORE committing the schema version. If seeding throws (e.g. SQLITE_BUSY
@@ -224,13 +226,29 @@ export async function initializeDatabase(): Promise<void> {
 		// committing the version first permanently locked in an EMPTY catalogue (the
 		// version gate then skipped seeding forever).
 		await seedEmbeddedAirfoils();
-		await seedUIUCAirfoils();
-
-		setSchemaVersion(CURRENT_SCHEMA_VERSION);
 	} else if (version < CURRENT_SCHEMA_VERSION) {
 		// Run migrations
 		await runMigrations(version);
 	}
+	// Catalogue content has its own revision, independent of SQL schema changes.
+	// This also repairs older standalone v2 databases that never had UIUC files.
+	await ensureUIUCCatalog();
+	if (version === 0) setSchemaVersion(CURRENT_SCHEMA_VERSION);
+}
+
+async function ensureUIUCCatalog(): Promise<void> {
+	const { listRuntimeAssets } = await import("../../core/runtime-assets");
+	const revision = createHash("sha256").update(JSON.stringify(
+		listRuntimeAssets("uiuc").map(({ key, sha256 }) => [key, sha256]),
+	)).digest("hex");
+	const db = getDatabase();
+	db.run("CREATE TABLE IF NOT EXISTS runtime_catalog_state (name TEXT PRIMARY KEY, revision TEXT NOT NULL)");
+	const previous = db.query<{ revision: string }, [string]>("SELECT revision FROM runtime_catalog_state WHERE name = ?").get("uiuc");
+	if (previous?.revision === revision) return;
+	// The seeder inserts missing IDs only, preserving student edits and imports.
+	// Publish the marker only after all batches succeed; failures are retryable.
+	await seedUIUCAirfoils();
+	db.run("INSERT OR REPLACE INTO runtime_catalog_state (name, revision) VALUES (?, ?)", ["uiuc", revision]);
 }
 
 /**
@@ -322,18 +340,13 @@ export function resolveUIUCDataDir(): string | null {
 
 /**
  * Auto-import UIUC airfoil .dat files into the database.
- * Scans data/uiuc/coord_seligFmt/ for .dat files, parses them,
+ * Reads the bundled UIUC .dat catalogue, parses it,
  * and inserts in batches. Skips files already in the database.
  *
  * Called automatically on first DB init after embedded airfoils are seeded.
  */
 async function seedUIUCAirfoils(): Promise<{ imported: number; skipped: number; errors: number }> {
-	const uiucDir = resolveUIUCDataDir();
-
-	if (!uiucDir) {
-		// UIUC data not available (e.g. standalone binary, CI) — not an error
-		return { imported: 0, skipped: 0, errors: 0 };
-	}
+	const { listRuntimeAssets, readRuntimeAsset } = await import("../../core/runtime-assets");
 
 	// Dynamic imports to avoid circular deps
 	const { AirfoilRepository } = await import("./repository");
@@ -342,12 +355,8 @@ async function seedUIUCAirfoils(): Promise<{ imported: number; skipped: number; 
 
 	const repo = new AirfoilRepository();
 
-	// Collect all .dat filenames
-	const glob = new Bun.Glob("*.dat");
-	const datFiles: string[] = [];
-	for await (const file of glob.scan({ cwd: uiucDir })) {
-		datFiles.push(file);
-	}
+	// Identical owned catalogue in development and standalone installations.
+	const datFiles = listRuntimeAssets("uiuc").map(asset => asset.key);
 
 	if (datFiles.length === 0) {
 		return { imported: 0, skipped: 0, errors: 0 };
@@ -366,23 +375,22 @@ async function seedUIUCAirfoils(): Promise<{ imported: number; skipped: number; 
 			kulfan: import("../../core/types").KulfanParameters | undefined;
 		}> = [];
 
-		for (const fileName of batch) {
+		for (const assetKey of batch) {
+			const fileName = assetKey.split("/").at(-1)!;
+			// Asset integrity and database errors must abort, leaving the revision
+			// unmarked for retry. Only malformed individual airfoil data is skipped.
+			const id = `uiuc-${fileName
+				.replace(/\.dat$/i, "")
+				.toLowerCase()
+				.replace(/[^a-z0-9]+/g, "-")
+				.replace(/^-|-$/g, "")}`;
+			if (repo.getById(id)) {
+				skipped++;
+				continue;
+			}
+			const content = new TextDecoder().decode(await readRuntimeAsset(assetKey));
+
 			try {
-				const filePath = join(uiucDir, fileName);
-				const content = await Bun.file(filePath).text();
-
-				// Generate ID to check for duplicates
-				const id = `uiuc-${fileName
-					.replace(/\.dat$/i, "")
-					.toLowerCase()
-					.replace(/[^a-z0-9]+/g, "-")
-					.replace(/^-|-$/g, "")}`;
-
-				if (repo.getById(id)) {
-					skipped++;
-					continue;
-				}
-
 				const airfoil = parseDatFileToSeedAirfoil(content, fileName);
 				const params = seedAirfoilToInsertParams(airfoil);
 
@@ -392,7 +400,7 @@ async function seedUIUCAirfoils(): Promise<{ imported: number; skipped: number; 
 					kulfan: airfoil.kulfan ?? undefined,
 				});
 			} catch {
-				/* individual airfoil parse/import failure — count error and continue batch */
+				/* individual airfoil parse failure — count error and continue batch */
 				errors++;
 			}
 		}
@@ -401,6 +409,9 @@ async function seedUIUCAirfoils(): Promise<{ imported: number; skipped: number; 
 		if (batchAirfoils.length > 0) {
 			withTransaction(() => {
 				for (const { params, coordinates, kulfan } of batchAirfoils) {
+					// Reads above await asset bytes. Recheck under this synchronous
+					// transaction so another instance's intervening edit is preserved.
+					if (repo.getById(params.id)) { skipped++; continue; }
 					repo.insert(params, coordinates, kulfan);
 					imported++;
 				}

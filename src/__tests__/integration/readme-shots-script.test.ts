@@ -92,9 +92,9 @@ describe("README screenshot harness contract", () => {
 		expect(result.exitCode).toBe(0);
 		expect(result.stderr.toString()).toBe("");
 		const shots = result.stdout.toString().trim().split("\n");
-		expect(new Set(shots).size).toBe(72);
+		expect(new Set(shots).size).toBe(84);
 		for (const size of ["160x50", "120x40", "100x30", "80x24"]) {
-			for (const view of ["airfoils", "analysis", "design", "vsp", "vsp-details", "cfd", "vault", "chat", "chat-main-page", "chat-details", "chat-providers", "git", "cfd-edit", "cfd-last", "help", "help-page", "guide", "commands"]) {
+			for (const view of ["airfoils", "analysis", "design", "vsp", "vsp-details", "cfd", "vault", "chat", "chat-main-page", "chat-details", "chat-providers", "git", "cfd-edit", "cfd-last", "help", "help-page", "guide", "commands", "learn-reader", "learn-image", "learn-equation"]) {
 				expect(shots).toContain(`${size}-${view}.png`);
 			}
 		}

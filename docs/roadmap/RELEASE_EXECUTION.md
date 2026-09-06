@@ -1560,3 +1560,94 @@ accepted the build/smoke change. All launched verification processes settled.
 This fixes host executable startup; owned asset packaging, native target matrix,
 CFD qualification, unified installation, student trials and publication gates
 remain open. No push, merge or publication has occurred.
+
+### 2026-09-06 — Standalone owned assets and catalogue upgrades (#378/#379)
+
+The initial source/compiled probe reproduced missing Learn image bytes and UIUC
+source-directory availability in a standalone executable. A separate fresh CLI
+search failed with `no such table: airfoils`. Both were ticketed before fixes.
+The new sorted catalog declares **1,811 files**, with static file imports,
+SHA-256, size, group and explicit mode. `assets:generate` emits the catalog and
+`assets:check` rejects drift; the production builder runs the check first.
+
+Learn reads embedded PNG bytes. UIUC initialization reads the embedded .dat
+catalogue (1,647 valid records), and a separate content revision backfills older
+schema-v2 installations once. Existing IDs, student edits, tags and imports are
+preserved. Asset/SQLite failures leave the revision unmarked for retry. Review
+found and corrected an intervening-write race: IDs are rechecked inside the
+synchronous batch transaction after asynchronous asset reads. CLI search/list
+now await initialization themselves.
+
+External Python resources and the official Linux OpenVSP installer helper
+materialize lazily beneath the private version/group/content directory. Files
+are size/hash verified, written exclusively to staging, synced and atomically
+published with explicit permissions. Concurrent users of the same store share
+in-flight preparation; later use revalidates corrupt files. Traversal, device
+names, symlinks within runtime storage, hardlinks and unsafe permissions are
+rejected. Review corrected an overly strict ancestor check: the selected data
+prefix is canonicalized, permitting symlinked home/temp aliases while preserving
+the private boundary. Native Windows ACL and macOS acceptance still remain.
+
+The first combined production executable caught a Bun 1.3.14 loader collision:
+the same CFD file imported as both `file` and JSON/text could get the wrong
+representation. The initial full suite also exposed the corresponding template
+failures (92 failures); neither run is accepted as release evidence. The
+generator now additionally emits 22 small frozen text strings from the exact
+source bytes for synchronous CFD rendering and manifest parsing, avoiding a
+second loader for the same path without adding synchronous filesystem reads.
+All file assets remain embedded. The compiled regression now loads actual
+support, Gmsh and both OpenFOAM consumers, verifies every asset, and requires
+identical development/compiled template digests. Independent review additionally
+verified every generated text digest against its source. Bun's documented
+[loader behavior](https://bun.com/docs/bundler/loaders) informed the investigation;
+the collision and correction were reproduced locally.
+
+Verification after the loader correction:
+
+- Full suite: **3,332 pass, 11 skipped, no failures**, 3,343 tests across 272 files
+  in 204.03 seconds (`/tmp/aerotui-runtime-final-full.log`).
+- CFD/asset selection: **386 pass**, 30 files
+  (`/tmp/aerotui-runtime-cfd-green.log`). The final strengthened combined
+  executable/fixture check passes **11 tests**
+  (`/tmp/aerotui-runtime-cfd-compiled-final.log`).
+- Real Foundation acceptance: **five pass in 79.40 seconds**
+  (`/tmp/aerotui-runtime-foundation-live.log`). Coarse maximum y+ remains
+  125.0876 and is correctly rejected against the limit of 1; this is behavioral
+  acceptance, not scientific qualification.
+- Production build and actual isolated PTY startup/CFD/Help/quit pass. Final
+  first frame is 409.73 ms and restored NACA 2412 is 477.24 ms on this host
+  (`/tmp/aerotui-runtime-pty-final.log`), individual observations rather than
+  universal bounds. Executable SHA-256:
+  `43ff92636894abe5b4880bdd3e67cbf4f58ab4de24ae5da9fa1c652df1f58919`.
+- The actual binary finds A18 in a fresh database from `student folder é`.
+  A separately compiled real socket-helper probe uses NeuralFoil 0.3.2, prepares
+  both Python files and passes a Bash syntax check of the materialized installer.
+  With AeroTUI's positive-lower-weight convention, the symmetric sample returns
+  CL = −0.5680, 0, +0.5680 at −5/0/+5 degrees, positive CD and confidence above
+  0.955. Evidence: `/tmp/aerotui-runtime-live-od3j97s_/corrected-live.stdout`.
+  This checks bridge execution and symmetry, not general model accuracy. An
+  earlier probe supplied the wrong weight convention and is not accepted for
+  numerical evidence. No OpenVSP installation was performed.
+- Typecheck, lint, asset drift, shell syntax and independent scoped review pass.
+  Nine new paths remain pending security review: **711 inventory paths,
+  687 pending, 18 fixed and six reviewed clean**.
+
+The maintained visual matrix now also opens the Learn reader, its NASA image
+and force-balance equation and runs the compiled app outside the source CWD.
+Its intended matrix is 84 captures. The run
+`scripts/e2e/out/layout-20260906T184509Z-NDzd/` completed the original tab/CFD/
+Help/command interactions at all four grids and Learn at the three larger grids,
+then failed at 80×24: fixed sidebars squeeze the reading pane to a few columns.
+The 160×50 image/equation PNGs also show a new caption above the old picture.
+Inspected those PNGs, the 160×50 reader, 100×30 reader, 80×24 failure and 120×40
+CFD editing/VSP status. Filed **#380** for stale images, asynchronous selection
+identity and compact reader/viewer controls; this visual gate is **not passed**.
+The prior startup-failure capture is retained separately and excluded.
+
+The real optional socket probe also completes analysis in 478 ms but waits
+20.043 seconds to exit. Its startup deadline is never cleared and can kill an
+already-ready owned server later. Filed **#381**; the default stdin/stdout bridge
+is separate. These two follow-ups remain open, alongside CFD scientific
+qualification, public owned-backend/unified-installer adoption, complete native
+TUI/CLI/MCP paths, remaining student workflows and publication gates. Nothing
+has been pushed, merged or published.

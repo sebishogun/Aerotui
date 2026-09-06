@@ -67,7 +67,7 @@ SCREENSHOTS=("${FULL_SCREENSHOTS[@]}")
 CAPTURE_MODE=full
 COMPILED_LAYOUT=0
 LAYOUT_SIZES=(160x50 120x40 100x30 80x24)
-LAYOUT_VIEWS=(airfoils analysis design vsp vsp-details cfd vault chat chat-main-page chat-details chat-providers git cfd-edit cfd-last help help-page guide commands)
+LAYOUT_VIEWS=(airfoils analysis design vsp vsp-details cfd vault chat chat-main-page chat-details chat-providers git cfd-edit cfd-last help help-page guide commands learn-reader learn-image learn-equation)
 
 plan_layout() {
 	local size view
@@ -411,8 +411,11 @@ cleanup() {
 
 boot_app() {
 	local font_size=12
-	local launch="bun run dev"
-	[ "$COMPILED_LAYOUT" != "1" ] || launch="./aerotui"
+	local launch="bun run dev" app_cwd="$PROJ"
+	if [ "$COMPILED_LAYOUT" = "1" ]; then
+		launch="$PROJ/aerotui"
+		app_cwd="$CAPTURE_ROOT/output"
+	fi
 	[ "$CAPTURE_MODE" != "layout" ] || font_size=10
 	# The OpenVSP bridge needs libcminpack from the ORIGINAL home's
 	# ~/.local/lib: resolved here (before isolation) and carried into the child
@@ -421,7 +424,7 @@ boot_app() {
 	# subdir (t) — stock XFOIL's LOAD truncates the filename at 64 characters
 	# (CHARACTER*64 FNAME in XFOIL.INC), silently failing a longer path. The
 	# exec rule overrides compositor alpha after ordinary user/Omarchy rules.
-	dsp_exec "[workspace $WS silent; float; size 1900 1010; move 10 60; opacity 1 override 1 override 1 override] kitty --class $CLASS -o allow_remote_control=yes -o confirm_os_window_close=0 -o font_size=$font_size -o background_opacity=1.0 --listen-on unix:$SOCK -e bash -lc 'cd $PROJ && exec env HOME=${CAPTURE_ROOT}/home XDG_CONFIG_HOME=${CAPTURE_ROOT}/config AEROTUI_HOME=${CAPTURE_ROOT}/data AEROTUI_VAULT=${CAPTURE_ROOT}/vault AEROTUI_OUTPUT_DIR=${CAPTURE_ROOT}/output TMPDIR=${CAPTURE_ROOT}/t LD_LIBRARY_PATH=$(resolve_library_path) $launch 2>${LOG}'"
+	dsp_exec "[workspace $WS silent; float; size 1900 1010; move 10 60; opacity 1 override 1 override 1 override] kitty --class $CLASS -o allow_remote_control=yes -o confirm_os_window_close=0 -o font_size=$font_size -o background_opacity=1.0 --listen-on unix:$SOCK -e bash -lc 'cd $app_cwd && exec env HOME=${CAPTURE_ROOT}/home XDG_CONFIG_HOME=${CAPTURE_ROOT}/config AEROTUI_HOME=${CAPTURE_ROOT}/data AEROTUI_VAULT=${CAPTURE_ROOT}/vault AEROTUI_OUTPUT_DIR=${CAPTURE_ROOT}/output TMPDIR=${CAPTURE_ROOT}/t LD_LIBRARY_PATH=$(resolve_library_path) $launch 2>${LOG}'"
 }
 
 wait_window() {
@@ -932,6 +935,23 @@ scenario_layout() {
 		wait_for_text "Command Mode" 10 || return 1
 		layout_shot "$size-commands" || return 1
 		send $'\x1b'
+		sleep 0.2
+		send ":learn steady-flight"
+		send $'\r'
+		wait_for_text "The four forces" 10 || return 1
+		layout_shot "$size-learn-reader" || return 1
+		send "d"
+		wait_for_text "The four forces, as NASA draws them" 10 || return 1
+		layout_shot "$size-learn-image" || return 1
+		send "l"                     # procedural force diagram
+		sleep 0.2
+		send "l"                     # bundled rendered force-balance equation
+		wait_for_text "vertical balance" 10 || return 1
+		layout_shot "$size-learn-equation" || return 1
+		send $'\x1b'
+		sleep 0.2
+		send $'\x1b'
+		wait_for_text "[cfd]" 10 || return 1
 	done
 	local captures=("$STAGE"/*.png)
 	[ "${#captures[@]}" -eq "$(plan_layout | wc -l)" ] || return 1

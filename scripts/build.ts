@@ -15,6 +15,9 @@ if (values.target !== undefined && !targets.some(target => target === values.tar
 }
 if (!values.outfile?.trim()) throw new Error("--outfile must name an executable");
 const root = resolve(import.meta.dir, "..");
+// Refuse stale hashes/imports instead of silently shipping an incomplete catalog.
+const assetCheck = Bun.spawn([process.execPath, "run", resolve(root, "scripts/generate-runtime-assets.ts"), "--check"], { stdout: "inherit", stderr: "inherit" });
+if (await assetCheck.exited !== 0) throw new Error("Runtime asset catalog is stale; run bun run assets:generate");
 const result = await Bun.build({
 	root,
 	entrypoints: [resolve(root, "src/cli/index.ts")],

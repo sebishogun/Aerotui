@@ -3082,7 +3082,7 @@ Compare ${idA} → ${idB}
 	}
 } else if (command === "search" || command === "list") {
 	// Search / list the airfoil catalogue (MCP list_airfoils parity).
-	const { searchAirfoils, getAirfoilDatabase } = await import("../data/airfoil-database");
+	const { searchAirfoilsAsync, getAirfoilDatabaseAsync } = await import("../data/airfoil-database");
 	const query = positionals.slice(1).join(" ").trim();
 	const limit = values.limit
 		? Math.max(1, Math.round(parseNumber(values.limit, 30)))
@@ -3090,7 +3090,7 @@ Compare ${idA} → ${idB}
 			? 100
 			: 30;
 	try {
-		const entries = (query ? searchAirfoils(query) : getAirfoilDatabase()).slice(0, limit);
+		const entries = (query ? await searchAirfoilsAsync(query, { limit }) : await getAirfoilDatabaseAsync()).slice(0, limit);
 		if (values.json) {
 			console.log(
 				JSON.stringify(

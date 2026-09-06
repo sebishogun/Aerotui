@@ -3105,20 +3105,14 @@ export function VSPTab() {
 	 * then resume and re-detect. Per-user install to ~/.local — no AUR, no sudo.
 	 * Resolves true iff the script exited 0 — the `all` target chains on it.
 	 */
-	const runOfficialInstall = (): Promise<boolean> => {
-		const script = join(
-			import.meta.dir,
-			"..",
-			"..",
-			"..",
-			"scripts",
-			"install-openvsp-linux.sh",
-		);
-		if (!existsSync(script)) {
-			setStatusMessage(
-				`Installer not found at ${script} — run scripts/install-openvsp-linux.sh manually`,
-			);
-			return Promise.resolve(false);
+	const runOfficialInstall = async (): Promise<boolean> => {
+		let script: string;
+		try {
+			const { materializeRuntimeAsset } = await import("../../core/runtime-assets");
+			script = await materializeRuntimeAsset("scripts/install-openvsp-linux.sh");
+		} catch (error) {
+			setStatusMessage(`Could not prepare OpenVSP installer: ${error instanceof Error ? error.message : String(error)}`);
+			return false;
 		}
 		setStatusMessage("Installing OpenVSP from the official binary…");
 		renderer.suspend();

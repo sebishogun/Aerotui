@@ -83,7 +83,20 @@ corrected Linux x64 binary opens in about 275 ms on the measured host, compared
 with about 1.64 seconds for `bun run dev`. CI now opens the compiled TUI in an
 isolated PTY and drives CFD/Help/quit. The maintained visual harness also has
 `--layout-compiled`; its first full run completed all 72 captures. Native tests
-on the other four targets and complete owned runtime assets remain R8 gates.
+on the other four targets remain R8 gates.
+
+Owned runtime packaging now includes 1,811 declared files: UIUC data, Learn
+images/equations, Python/socket helpers, the official OpenVSP installer helper,
+CFD templates, canonical meshes and the support manifest (#378). Generation and
+drift checks pin the files and private materialization verifies hashes and modes.
+Fresh CLI search initializes the catalogue (#379); older databases backfill
+missing entries without overwriting student edits. The combined compiled probe
+verifies every asset and byte-identical Gmsh/Foundation/OpenCFD rendering outside
+the source directory. Full suite: 3,332 pass, 11 skipped; live Foundation checks:
+five pass. Real screenshots found stale Learn images and a squeezed compact
+reader (#380); a real optional socket-helper probe found an uncleared startup
+timer (#381). Both remain release work. Native platform acceptance, generated
+MCP launch paths and complete student workflows remain open.
 
 VSP tab entry no longer changes desktop preferences. Explicit GUI launches use
 bounded asynchronous display checks, and generated launchers preserve literal
@@ -225,7 +238,7 @@ accepted merely because its implementation files exist.
 | R5 | One CFD workflow across TUI, CLI and MCP | Partial backend core | R1, R3; R4 for full matrix | Hybrid Tasks 25–30 |
 | R6 | Student workflow and correct rendering | Existing UI needs fixes | R1, R5 contracts | Hybrid Tasks 28–29 plus product work |
 | R7 | Whole-application reliability and persistence | Existing tests; acceptance outstanding | R0; final R2/R5/R6 integration | Hybrid Task 38 plus all-tab coverage |
-| R8 | Native executable and owned runtime assets | Not complete | R0 | Hybrid Tasks 31–33 |
+| R8 | Native executable and owned runtime assets | Host build/assets verified; native matrix open | R0 | Hybrid Tasks 31–33 |
 | R9 | Close security and supply-chain audit | In progress | Starts after R0; final review after code freeze | Security Tasks 6–17 and publication checklist |
 | R10 | Reproducible release artifacts and channels | Partial older automation | R8, R9; fresh qualification for final gate | Hybrid Tasks 34–36 |
 | R11 | Docs, classroom acceptance and release candidate | Not complete | R2–R10 | Hybrid Tasks 37–38 |
@@ -464,9 +477,11 @@ data-loss or correctness defect remains.
 - [ ] Inventory and embed or safely materialize owned assets: Python bridges,
   templates, meshes, database/learning resources, fonts/images as applicable and
   every other runtime file currently located via the source tree.
-- [ ] Add deterministic asset generation and drift checks; validate private
+- [x] Add deterministic asset generation and drift checks (`assets:generate`, `assets:check`).
+- [ ] Validate materialization on every native target: private
   cache paths, hashes, permissions, symlink rejection, concurrent materialization
-  and cleanup without changing caller CWD.
+  and cleanup without changing caller CWD. Linux tests pass, including a symlinked
+  data-prefix shape; that does not substitute for native macOS/Windows acceptance.
 - [ ] One `aerotui` opens the TUI with no command and preserves CLI/MCP modes.
   Test stdin/stdout separation, signals, terminal restoration, version/help and
   machine-readable doctor output.
@@ -593,8 +608,9 @@ machine-local run directories or relying on `/tmp` paths as durable proof.
 | Student gate | Observed exercises using the shipped candidate and documentation |
 
 Current commands include `bun run typecheck`, `bun run lint`, `bun run
-support:check`, `bun test --isolate`, `bun run docs:learn` and `bun run cfd:qualify`.
-The detailed hybrid plan also describes future `assets:check`, `release:build`,
+support:check`, `bun test --isolate`, `bun run docs:learn`, `bun run assets:check`
+and `bun run cfd:qualify`.
+The detailed hybrid plan also describes future `release:build`,
 `release:verify` and `packages:render` commands; those are planned deliverables,
 not commands known to exist at this baseline. Qualification is resource-heavy:
 run it with explicit bounded environments and retain useful failures.

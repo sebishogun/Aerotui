@@ -1,24 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, normalize, sep } from "node:path";
-import foundationU from "../assets/templates/openfoam/foundation/low-speed-steady-v1/0/U.tmpl" with { type: "text" };
-import foundationNuTilda from "../assets/templates/openfoam/foundation/low-speed-steady-v1/0/nuTilda.tmpl" with { type: "text" };
-import foundationNut from "../assets/templates/openfoam/foundation/low-speed-steady-v1/0/nut.tmpl" with { type: "text" };
-import foundationP from "../assets/templates/openfoam/foundation/low-speed-steady-v1/0/p.tmpl" with { type: "text" };
-import foundationMomentumTransport from "../assets/templates/openfoam/foundation/low-speed-steady-v1/constant/momentumTransport.tmpl" with { type: "text" };
-import foundationPhysicalProperties from "../assets/templates/openfoam/foundation/low-speed-steady-v1/constant/physicalProperties.tmpl" with { type: "text" };
-import foundationControlDict from "../assets/templates/openfoam/foundation/low-speed-steady-v1/system/controlDict.tmpl" with { type: "text" };
-import foundationFvSchemes from "../assets/templates/openfoam/foundation/low-speed-steady-v1/system/fvSchemes.tmpl" with { type: "text" };
-import foundationFvSolution from "../assets/templates/openfoam/foundation/low-speed-steady-v1/system/fvSolution.tmpl" with { type: "text" };
-import opencfdU from "../assets/templates/openfoam/opencfd/low-speed-steady-v1/0/U.tmpl" with { type: "text" };
-import opencfdNuTilda from "../assets/templates/openfoam/opencfd/low-speed-steady-v1/0/nuTilda.tmpl" with { type: "text" };
-import opencfdNut from "../assets/templates/openfoam/opencfd/low-speed-steady-v1/0/nut.tmpl" with { type: "text" };
-import opencfdP from "../assets/templates/openfoam/opencfd/low-speed-steady-v1/0/p.tmpl" with { type: "text" };
-import opencfdTransportProperties from "../assets/templates/openfoam/opencfd/low-speed-steady-v1/constant/transportProperties.tmpl" with { type: "text" };
-import opencfdTurbulenceProperties from "../assets/templates/openfoam/opencfd/low-speed-steady-v1/constant/turbulenceProperties.tmpl" with { type: "text" };
-import opencfdControlDict from "../assets/templates/openfoam/opencfd/low-speed-steady-v1/system/controlDict.tmpl" with { type: "text" };
-import opencfdFvSchemes from "../assets/templates/openfoam/opencfd/low-speed-steady-v1/system/fvSchemes.tmpl" with { type: "text" };
-import opencfdFvSolution from "../assets/templates/openfoam/opencfd/low-speed-steady-v1/system/fvSolution.tmpl" with { type: "text" };
+import { RUNTIME_ASSET_TEXT } from "../../../generated/runtime-assets";
 import { CfdError } from "../errors";
 import { resolveSteadyConvergencePolicy, type SteadyConvergencePolicy } from "../convergence";
 import { cfdWindReferenceConvention } from "../reference";
@@ -95,27 +78,27 @@ async function atomicWrite(path: string, text: string): Promise<void> {
 }
 
 const foundationTemplates: readonly OpenFOAMTemplateFile[] = Object.freeze([
-	Object.freeze({ path: "0/U", template: foundationU }),
-	Object.freeze({ path: "0/p", template: foundationP }),
-	Object.freeze({ path: "0/nuTilda", template: foundationNuTilda }),
-	Object.freeze({ path: "0/nut", template: foundationNut }),
-	Object.freeze({ path: "constant/physicalProperties", template: foundationPhysicalProperties }),
-	Object.freeze({ path: "constant/momentumTransport", template: foundationMomentumTransport }),
-	Object.freeze({ path: "system/controlDict", template: foundationControlDict }),
-	Object.freeze({ path: "system/fvSchemes", template: foundationFvSchemes }),
-	Object.freeze({ path: "system/fvSolution", template: foundationFvSolution }),
+	Object.freeze({ path: "0/U", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/foundation/low-speed-steady-v1/0/U.tmpl"] }),
+	Object.freeze({ path: "0/p", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/foundation/low-speed-steady-v1/0/p.tmpl"] }),
+	Object.freeze({ path: "0/nuTilda", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/foundation/low-speed-steady-v1/0/nuTilda.tmpl"] }),
+	Object.freeze({ path: "0/nut", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/foundation/low-speed-steady-v1/0/nut.tmpl"] }),
+	Object.freeze({ path: "constant/physicalProperties", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/foundation/low-speed-steady-v1/constant/physicalProperties.tmpl"] }),
+	Object.freeze({ path: "constant/momentumTransport", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/foundation/low-speed-steady-v1/constant/momentumTransport.tmpl"] }),
+	Object.freeze({ path: "system/controlDict", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/foundation/low-speed-steady-v1/system/controlDict.tmpl"] }),
+	Object.freeze({ path: "system/fvSchemes", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/foundation/low-speed-steady-v1/system/fvSchemes.tmpl"] }),
+	Object.freeze({ path: "system/fvSolution", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/foundation/low-speed-steady-v1/system/fvSolution.tmpl"] }),
 ]);
 
 const opencfdTemplates: readonly OpenFOAMTemplateFile[] = Object.freeze([
-	Object.freeze({ path: "0/U", template: opencfdU }),
-	Object.freeze({ path: "0/p", template: opencfdP }),
-	Object.freeze({ path: "0/nuTilda", template: opencfdNuTilda }),
-	Object.freeze({ path: "0/nut", template: opencfdNut }),
-	Object.freeze({ path: "constant/transportProperties", template: opencfdTransportProperties }),
-	Object.freeze({ path: "constant/turbulenceProperties", template: opencfdTurbulenceProperties }),
-	Object.freeze({ path: "system/controlDict", template: opencfdControlDict }),
-	Object.freeze({ path: "system/fvSchemes", template: opencfdFvSchemes }),
-	Object.freeze({ path: "system/fvSolution", template: opencfdFvSolution }),
+	Object.freeze({ path: "0/U", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/opencfd/low-speed-steady-v1/0/U.tmpl"] }),
+	Object.freeze({ path: "0/p", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/opencfd/low-speed-steady-v1/0/p.tmpl"] }),
+	Object.freeze({ path: "0/nuTilda", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/opencfd/low-speed-steady-v1/0/nuTilda.tmpl"] }),
+	Object.freeze({ path: "0/nut", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/opencfd/low-speed-steady-v1/0/nut.tmpl"] }),
+	Object.freeze({ path: "constant/transportProperties", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/opencfd/low-speed-steady-v1/constant/transportProperties.tmpl"] }),
+	Object.freeze({ path: "constant/turbulenceProperties", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/opencfd/low-speed-steady-v1/constant/turbulenceProperties.tmpl"] }),
+	Object.freeze({ path: "system/controlDict", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/opencfd/low-speed-steady-v1/system/controlDict.tmpl"] }),
+	Object.freeze({ path: "system/fvSchemes", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/opencfd/low-speed-steady-v1/system/fvSchemes.tmpl"] }),
+	Object.freeze({ path: "system/fvSolution", template: RUNTIME_ASSET_TEXT["src/integrations/cfd/assets/templates/openfoam/opencfd/low-speed-steady-v1/system/fvSolution.tmpl"] }),
 ]);
 
 function unsupported(message: string): never {
