@@ -11,14 +11,18 @@ const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as
 const ciWorkflow = readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8");
 const releaseWorkflow = readFileSync(join(root, ".github", "workflows", "release.yml"), "utf8");
 const binaryBuildScript = readFileSync(join(root, "scripts", "build-binary.sh"), "utf8");
+const compiler = readFileSync(join(root, "scripts", "build.ts"), "utf8");
 const installer = readFileSync(join(root, "scripts", "install.sh"), "utf8");
 
 describe("compiled CLI build contract", () => {
 	test("emits one CWD-preserving executable that ignores caller bunfig files", () => {
 		const build = manifest.scripts.build;
 
-		expect(build).toContain("bun build src/cli/index.ts");
-		expect(build).toContain("--no-compile-autoload-bunfig");
+		expect(build).toContain("bun run scripts/build.ts");
+		expect(compiler).toContain('"src/cli/index.ts"');
+		expect(compiler).toContain('from "@opentui/solid/bun-plugin"');
+		expect(compiler).toContain("plugins: [solidPlugin]");
+		expect(compiler).toContain("autoloadBunfig: false");
 		expect(build).toMatch(/--outfile(?:=|\s+)aerotui(?:\s|$)/);
 		expect(build).not.toContain("aerotui-bin");
 		expect(build).not.toContain("cd /tmp");
@@ -31,19 +35,13 @@ describe("compiled CLI build contract", () => {
 			["CI", ciWorkflow],
 			["release", releaseWorkflow],
 		] as const) {
-			const commands = workflow
-				.split("\n")
-				.filter((line) => line.includes("bun build src/cli/index.ts") && line.includes("--compile"));
+			const commands = workflow.split("\n").filter((line) => /bun run (?:build\s*$|scripts\/build\.ts)/.test(line));
 			expect(commands.length, `${name} must compile the CLI`).toBeGreaterThan(0);
-			for (const command of commands) {
-				expect(command, `${name} build must ignore caller bunfig files`).toContain(
-					"--no-compile-autoload-bunfig",
-				);
-			}
+			expect(workflow).not.toContain("bun build src/cli/index.ts");
+			expect(workflow).toContain("python3 scripts/ci/smoke-compiled-tui.py");
 		}
 
-		expect(binaryBuildScript).toContain("bun build src/cli/index.ts");
-		expect(binaryBuildScript).toContain("--no-compile-autoload-bunfig");
+		expect(binaryBuildScript).toContain("bun run scripts/build.ts");
 		expect(binaryBuildScript).not.toContain("src/cli/standalone.ts");
 		expect(releaseWorkflow).not.toContain('cd "$RUNNER_TEMP"');
 	});

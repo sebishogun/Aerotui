@@ -52,7 +52,7 @@ jobs:
           set -e
           apt-get update -qq
           # tar + gzip unpack the cross-platform native addons fetched below.
-          apt-get install -y -qq --no-install-recommends git ca-certificates tar gzip
+          apt-get install -y -qq --no-install-recommends git ca-certificates tar gzip python3
           git config --global --add safe.directory '*'
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -118,11 +118,11 @@ jobs:
       - name: Build all targets (bun cross-compile)
         run: |
           mkdir -p dist
-          bun build src/cli/index.ts --compile --minify --no-compile-autoload-bunfig --target=bun-linux-x64    --outfile dist/aerotui-linux-x64
-          bun build src/cli/index.ts --compile --minify --no-compile-autoload-bunfig --target=bun-linux-arm64  --outfile dist/aerotui-linux-arm64
-          bun build src/cli/index.ts --compile --minify --no-compile-autoload-bunfig --target=bun-windows-x64  --outfile dist/aerotui-windows-x64.exe
-          bun build src/cli/index.ts --compile --minify --no-compile-autoload-bunfig --target=bun-darwin-x64   --outfile dist/aerotui-darwin-x64
-          bun build src/cli/index.ts --compile --minify --no-compile-autoload-bunfig --target=bun-darwin-arm64 --outfile dist/aerotui-darwin-arm64
+          bun run scripts/build.ts --target=bun-linux-x64    --outfile dist/aerotui-linux-x64
+          bun run scripts/build.ts --target=bun-linux-arm64  --outfile dist/aerotui-linux-arm64
+          bun run scripts/build.ts --target=bun-windows-x64  --outfile dist/aerotui-windows-x64.exe
+          bun run scripts/build.ts --target=bun-darwin-x64   --outfile dist/aerotui-darwin-x64
+          bun run scripts/build.ts --target=bun-darwin-arm64 --outfile dist/aerotui-darwin-arm64
           ls -la dist
 
       - name: Verify binary version
@@ -136,6 +136,11 @@ jobs:
             echo "Version mismatch: binary='$binary_version' expected='$expected'" >&2
             exit 1
           fi
+
+      - name: Verify native compiled TUI
+        run: |
+          python3 scripts/ci/test-smoke-cleanup.py
+          python3 scripts/ci/smoke-compiled-tui.py ./dist/aerotui-linux-x64
 
       - name: Create / update GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2

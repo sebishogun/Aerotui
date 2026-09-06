@@ -11,6 +11,14 @@ bash scripts/e2e/readme-shots.sh --check-layout
 timeout 360s bash scripts/e2e/readme-shots.sh --layout
 ```
 
+For a release executable, run `bun run build`, then use `--layout-compiled`
+instead of `--layout`. It drives the same matrix and records the executable's
+SHA-256 alongside the screenshots. Separately,
+`python3 scripts/ci/smoke-compiled-tui.py ./aerotui` checks startup, restored
+airfoil, CFD/Help navigation and clean quit in an isolated POSIX PTY without
+installed tools or a source working directory. CI runs that check; it does not
+replace screenshot inspection, solver acceptance or the native platform matrix.
+
 Layout mode produces 72 screenshots and visits all eight current tabs (`4` VSP, `5` CFD, `6` Vault, `7` Chat,
 `8` Git), verifies the active tab in the status bar, changes CFD alpha from 5 to
 5.5 degrees and restores it, navigates to the last CFD setting, and opens/closes

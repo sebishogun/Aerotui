@@ -24,11 +24,7 @@ mkdir -p "${BUILD_DIR}"
 
 echo ""
 echo "[1/3] Compiling TypeScript..."
-bun build src/cli/index.ts \
-    --compile \
-    --minify \
-    --no-compile-autoload-bunfig \
-    --outfile "${BUILD_DIR}/${BINARY_NAME}"
+bun run scripts/build.ts --outfile "${BUILD_DIR}/${BINARY_NAME}"
 
 # Check if build succeeded
 if [ ! -f "${BUILD_DIR}/${BINARY_NAME}" ]; then

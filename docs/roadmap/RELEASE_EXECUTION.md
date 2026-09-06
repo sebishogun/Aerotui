@@ -1481,3 +1481,82 @@ findings. Final full verification passes **3,305 tests, 11 skipped, no failures*
 settled. No TUI component changed; the previously inspected terminal capture
 matrix remains the visual baseline. No support promotion, push, merge or
 publication is claimed.
+
+### 2026-09-06 — Compiled startup, actual terminal checks and build repair (#377)
+
+Measured startup by driving the real app in Kitty with an isolated app home.
+The standard `bun run build` succeeded, but its executable displayed
+`getNextContextId cannot be used under non-hydrating context` instead of the TUI.
+The previous temporary plugin-build experiment had demonstrated feasibility;
+the production build still omitted that plugin. Filed #377 before implementing
+the repair. The new isolated PTY smoke reproduced the same failure immediately
+(`/tmp/aerotui-compiled-smoke-red.log`); a successful `--version` had missed it.
+
+`scripts/build.ts` now supplies the installed OpenTUI Solid build plugin to
+`Bun.build`, applying both the universal-renderer transform and reactive Solid
+runtime. Package, shell, CI and five-target release build commands share that
+builder. Caller bunfig autoload stays disabled. The builder validates its target
+and output arguments; the local default and explicit Linux x64 target are tested.
+The other four targets still require their own native acceptance.
+
+CI and release verification now run `scripts/ci/smoke-compiled-tui.py`: an actual
+120×40 POSIX PTY, fresh home and empty working directory, no tools on PATH, and
+a deliberately failing caller bunfig preload that must remain unloaded. It
+requires the initial Airfoils frame, restored NACA 2412, CFD and Help navigation,
+and exit 0 on quit. Review found that a TERM-resistant child could outlive its
+exited leader and a reported pass. Cleanup now checks the owned process group
+independently, escalates after bounded grace, reaps the leader and reports pass
+afterward. Signals during cleanup record the requested exit code and defer
+unwinding until cleanup finishes. The maintained Linux regression
+`scripts/ci/test-smoke-cleanup.py` covers normal exit, startup failure, smoke
+termination and termination during the cleanup grace period. All four leave the owned descendant absent; failures/cancellation
+cannot print a pass. Red/green evidence is in
+`/tmp/aerotui-smoke-cleanup-{red,signal-red,final}.log`.
+
+Measured on Linux x64, AMD Ryzen AI Max+ 395, Bun 1.3.14, OpenTUI 0.5.9, Kitty:
+
+| Real terminal observation | Development command | Corrected executable |
+|---|---:|---:|
+| Exec to first Airfoils frame | 1,639.42 ms | 274.95 ms |
+| Exec to restored airfoil | 1,691.28 ms | 326.76 ms |
+| First CFD tab frame after key | 65.65 ms | 67.30 ms |
+| First uncached CFD detection after key | 4,474.43 ms | 4,616.94 ms |
+| Return to CFD with status available | 27.21 ms | 64.24 ms |
+
+These are individual observations with 25 ms polling sleeps plus Kitty remote
+control overhead, not universal performance bounds. The app remains interactive
+during uncached asynchronous discovery. Earlier persisted discovery measured
+4.37 ms in a fresh process and invalidates on setup/install changes (#362).
+The separate reviewed PTY smoke measured 254.52 ms to first frame; independent
+review measured 277.75 ms. Discovery, startup and solver execution are distinct.
+The timing drivers and logs are also preserved outside `/tmp` under the primary
+checkout's `.worktrees/release-evidence/startup-20260906/`.
+
+The maintained visual harness now supports `--layout-compiled`, using the fixed
+local executable and recording its SHA-256. It completed all **72 captures** at
+160×50, 120×40, 100×30 and 80×24 in
+`scripts/e2e/out/layout-20260906T175953Z-XhzC/`, log
+`/tmp/aerotui-compiled-full-layout.log`. Executable SHA-256:
+`4f4c4093a7b7096745aee79176aa7d2e9b35adfb572179210a96a3eaeacd8b43`.
+Inspected the 120×40 Airfoils, Analysis, Design, VSP status, Vault and Git views,
+160×50 Chat details, and 80×24 CFD editing, paged Chat setup and Help. The
+additional timed run `layout-20260906T175815Z-JVQi` supplied inspected 120×40
+CFD editing and Help PNGs. Controls, focus, navigation and render transforms work;
+existing compact-layout and exaggerated-geometry findings (#345/#346) remain.
+This matrix drives navigation and settings, not solver or populated-workflow
+qualification. The failed original compiled run is not accepted evidence.
+
+Full suite after the build repair: **3,305 pass, 11 skipped, no failures**,
+3,316 tests across 268 files in **194.40 seconds**
+(`/tmp/aerotui-build-final-full.log`). After the harness/cleanup refinements,
+all **68 affected build/release/harness/security-inventory tests** pass
+(`/tmp/aerotui-build-reviewed-affected.log`), as do the four real child-process
+regressions and actual compiled-app smoke. Final typecheck, lint, shell syntax
+and Python compilation checks pass. Three new scripts remain pending in the
+security ledger: 702 paths, 678 pending, 18 fixed and six reviewed clean.
+Independent final review reran all four cleanup regressions and its separate
+cancellation reproducer, found no remaining important scoped findings, and
+accepted the build/smoke change. All launched verification processes settled.
+This fixes host executable startup; owned asset packaging, native target matrix,
+CFD qualification, unified installation, student trials and publication gates
+remain open. No push, merge or publication has occurred.

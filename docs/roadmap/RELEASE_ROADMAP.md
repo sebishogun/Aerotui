@@ -77,6 +77,14 @@ iteration output now drives progress correctly (#374), and failed mesh checks
 report the actual failed criterion (#375). The complete suite passes 3,305 tests,
 with 11 skipped and no failures; scientific qualification remains open.
 
+The standard executable build now uses the OpenTUI Solid build plugin (#377).
+Previously it compiled successfully but failed to render the application. The
+corrected Linux x64 binary opens in about 275 ms on the measured host, compared
+with about 1.64 seconds for `bun run dev`. CI now opens the compiled TUI in an
+isolated PTY and drives CFD/Help/quit. The maintained visual harness also has
+`--layout-compiled`; its first full run completed all 72 captures. Native tests
+on the other four targets and complete owned runtime assets remain R8 gates.
+
 VSP tab entry no longer changes desktop preferences. Explicit GUI launches use
 bounded asynchronous display checks, and generated launchers preserve literal
 arguments without copying unrelated environment values (#361/#366). Native GUI

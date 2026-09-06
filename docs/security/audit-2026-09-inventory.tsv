@@ -27,10 +27,13 @@ scripts/benchmark_bridge.ts	3	pending
 scripts/benchmark_neuralfoil.py	3	pending
 scripts/benchmarks/su2-history-parser.ts	3	pending
 scripts/build-binary.sh	8	pending
+scripts/build.ts	8	pending
 scripts/cfd/generate-canonical-meshes.ts	3	pending
 scripts/cfd/generate-support-manifest.ts	3	pending
 scripts/cfd/qualify.ts	3	pending
 scripts/ci/fetch-native-opentui.ts	8	pending
+scripts/ci/smoke-compiled-tui.py	8	pending
+scripts/ci/test-smoke-cleanup.py	8	pending
 scripts/dev/adapter-plot-preview.ts	8	pending
 scripts/dev/airfoil-fill-check.ts	8	pending
 scripts/dev/band-check.ts	8	pending

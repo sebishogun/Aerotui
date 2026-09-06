@@ -30,6 +30,8 @@
 #   --layout   drive all eight tabs, CFD editing, help and commands at four
 #              terminal sizes; retain PNGs/text/logs under scripts/e2e/out/.
 #              Does not run solvers or publish README images.
+#   --layout-compiled  same layout checks using the existing ./aerotui executable
+#              from `bun run build`; records its SHA-256 with the captures.
 #   (no args)  full capture + publish — run only when away from the desktop; the
 #              session owns workspace 5 and closes only its own windows.
 set -uo pipefail
@@ -63,6 +65,7 @@ THREE_D_SCREENSHOTS=(
 
 SCREENSHOTS=("${FULL_SCREENSHOTS[@]}")
 CAPTURE_MODE=full
+COMPILED_LAYOUT=0
 LAYOUT_SIZES=(160x50 120x40 100x30 80x24)
 LAYOUT_VIEWS=(airfoils analysis design vsp vsp-details cfd vault chat chat-main-page chat-details chat-providers git cfd-edit cfd-last help help-page guide commands)
 
@@ -84,6 +87,7 @@ case "${1:-}" in
 	--plan-3d) printf '%s\n' "${THREE_D_SCREENSHOTS[@]}"; exit 0 ;;
 	--plan-layout) plan_layout; exit 0 ;;
 	--layout) CAPTURE_MODE=layout ;;
+	--layout-compiled) CAPTURE_MODE=layout; COMPILED_LAYOUT=1 ;;
 	--3d) SCREENSHOTS=("${THREE_D_SCREENSHOTS[@]}"); CAPTURE_MODE=3d ;;
 	*) : ;;
 esac
@@ -99,7 +103,7 @@ MISSING=0
 TMP_FILES=()
 
 die() { echo "readme-shots: $*" >&2; exit 1; }
-usage() { echo "usage: readme-shots.sh [--plan|--plan-3d|--3d|--check|--plan-layout|--check-layout|--layout]" >&2; }
+usage() { echo "usage: readme-shots.sh [--plan|--plan-3d|--3d|--check|--plan-layout|--check-layout|--layout|--layout-compiled]" >&2; }
 
 tail_app_log() { tail -20 "$LOG" 2>/dev/null || true; }
 
@@ -407,6 +411,8 @@ cleanup() {
 
 boot_app() {
 	local font_size=12
+	local launch="bun run dev"
+	[ "$COMPILED_LAYOUT" != "1" ] || launch="./aerotui"
 	[ "$CAPTURE_MODE" != "layout" ] || font_size=10
 	# The OpenVSP bridge needs libcminpack from the ORIGINAL home's
 	# ~/.local/lib: resolved here (before isolation) and carried into the child
@@ -415,7 +421,7 @@ boot_app() {
 	# subdir (t) — stock XFOIL's LOAD truncates the filename at 64 characters
 	# (CHARACTER*64 FNAME in XFOIL.INC), silently failing a longer path. The
 	# exec rule overrides compositor alpha after ordinary user/Omarchy rules.
-	dsp_exec "[workspace $WS silent; float; size 1900 1010; move 10 60; opacity 1 override 1 override 1 override] kitty --class $CLASS -o allow_remote_control=yes -o confirm_os_window_close=0 -o font_size=$font_size -o background_opacity=1.0 --listen-on unix:$SOCK -e bash -lc 'cd $PROJ && exec env HOME=${CAPTURE_ROOT}/home XDG_CONFIG_HOME=${CAPTURE_ROOT}/config AEROTUI_HOME=${CAPTURE_ROOT}/data AEROTUI_VAULT=${CAPTURE_ROOT}/vault AEROTUI_OUTPUT_DIR=${CAPTURE_ROOT}/output TMPDIR=${CAPTURE_ROOT}/t LD_LIBRARY_PATH=$(resolve_library_path) bun run dev 2>${LOG}'"
+	dsp_exec "[workspace $WS silent; float; size 1900 1010; move 10 60; opacity 1 override 1 override 1 override] kitty --class $CLASS -o allow_remote_control=yes -o confirm_os_window_close=0 -o font_size=$font_size -o background_opacity=1.0 --listen-on unix:$SOCK -e bash -lc 'cd $PROJ && exec env HOME=${CAPTURE_ROOT}/home XDG_CONFIG_HOME=${CAPTURE_ROOT}/config AEROTUI_HOME=${CAPTURE_ROOT}/data AEROTUI_VAULT=${CAPTURE_ROOT}/vault AEROTUI_OUTPUT_DIR=${CAPTURE_ROOT}/output TMPDIR=${CAPTURE_ROOT}/t LD_LIBRARY_PATH=$(resolve_library_path) $launch 2>${LOG}'"
 }
 
 wait_window() {
@@ -932,6 +938,10 @@ scenario_layout() {
 }
 
 run_capture() {
+	if [ "$COMPILED_LAYOUT" = "1" ]; then
+		[ -x "$PROJ/aerotui" ] || die "compiled executable missing; run bun run build first"
+		command -v sha256sum >/dev/null || die "sha256sum is required to record the compiled executable"
+	fi
 	ROOT_BASE="${AEROTUI_SHOTS_ROOT:-${TMPDIR:-/tmp}}"
 	[ -d "$ROOT_BASE" ] || die "capture root base does not exist: $ROOT_BASE"
 	case "$ROOT_BASE" in
@@ -961,6 +971,9 @@ run_capture() {
 		git -C "$PROJ" rev-parse HEAD > "$STAGE/commit.txt"
 		git -C "$PROJ" diff HEAD --stat > "$STAGE/working-tree.txt"
 		git -C "$PROJ" status --short > "$STAGE/git-status.txt"
+		if [ "$COMPILED_LAYOUT" = "1" ]; then
+			sha256sum "$PROJ/aerotui" > "$STAGE/executable.sha256"
+		fi
 		echo "layout evidence: $LAYOUT_OUTPUT"
 	fi
 	DEST_DIR="$PROJ/docs/assets/screenshots"
@@ -1002,7 +1015,7 @@ send() { timeout 10s kitten @ --to "unix:$SOCK" send-text -- "$1" >/dev/null 2>&
 case "${1:-}" in
 	--check) check_prereqs; exit $? ;;
 	--check-layout) check_layout_prereqs; exit $? ;;
-	--layout) check_layout_prereqs && run_capture ;;
+	--layout|--layout-compiled) check_layout_prereqs && run_capture ;;
 	--3d|"") run_capture ;;
 	*) usage; exit 2 ;;
 esac

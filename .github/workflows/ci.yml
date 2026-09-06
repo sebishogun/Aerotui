@@ -64,7 +64,10 @@ jobs:
         run: bun test --isolate
 
       - name: Build CLI binary (single source src/cli/index.ts)
-        run: bun build src/cli/index.ts --compile --minify --no-compile-autoload-bunfig --outfile aerotui
+        run: bun run build
 
       - name: Verify binary
-        run: test -f aerotui && ./aerotui --version
+        run: |
+          test -f aerotui && ./aerotui --version
+          python3 scripts/ci/test-smoke-cleanup.py
+          python3 scripts/ci/smoke-compiled-tui.py ./aerotui
