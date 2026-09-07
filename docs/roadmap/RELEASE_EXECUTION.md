@@ -4898,6 +4898,39 @@ roadmap's proposed four-of-five/all-five targets. No participants were recruited
 and no trials took place. The positive CFD exercise remains not run until a
 reviewed qualified tuple exists; this preparation does not close R11.
 
+## 2026-09-07 — Fresh CFD endpoint fails long-window force stability (#416)
+
+The already-running fresh equation-0.5 study finished at exactly 9,000 iterations
+in 5,125.58 seconds; exit zero, no deadline/output-limit/interruption event and
+owned group absent. All 16 original inputs are unchanged, all 9,001 force/wall
+rows are ordered and finite, and six final fields exist. Its predeclared
+8,001–9,000 window passes residual and wall-y+ checks but fails all three force
+spans: CL 0.0163229, CD 0.000297707, CM 0.00209082 against 0.001 / 0.0001 / 0.001.
+Even the retained original last-100 CL span fails. There is no final-window SA
+clipping; the last clipping event was at 6,073. The original run was not extended
+or restarted, and no qualification entry was promoted.
+
+The final CL/CD/CM are 1.03696031 / 0.01339713 / 0.01136167. Two bounded native
+post-processes (2.72/2.42 seconds) ran only on copied final fields. Independent
+wall pressure/shear integration passes the existing 0.001 N/Nm limits and
+reproduces native coefficients within 1e-7; the original fields remain unchanged.
+Pressure CM is 0.011098546 and viscous CM 0.000263126. All three native groups
+were checked absent before inspecting the force-history and surface plots.
+
+The unsmoothed fresh upper Cp has no strict leading-edge extrema in x/c
+0.003–0.02, but the same 22 Gregory stations give RMSE 0.155004 and weighted
+RMSE 0.0634659. Smoother pressure has not established improved accuracy or
+convergence. The reference Reynolds-number/uncertainty caveats, and independent
+review of the manually recovered pressure-moment reference, remain open.
+Detailed measurements and the resulting initialization hypothesis are recorded
+in [the surface assessment](../architecture/cfd-surface-assessment.md).
+
+Completed source, fields, histories, commands, failures, assessment scripts and
+inspected PNG/SVG plots are retained in
+`.worktrees/release-evidence/cfd-fresh05-result-20260907/`. No TUI changed or
+desktop window opened. The next initializer diagnostic is a separate experiment;
+it does not change this failed verdict or the production solver configuration.
+
 ## 2026-09-07 — Fresh long-window CFD study launched (#416)
 
 A fresh run starts from the original uniform fields on the exact denser-geometry

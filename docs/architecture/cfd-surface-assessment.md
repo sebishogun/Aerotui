@@ -199,6 +199,65 @@ with the candidate controls and a predeclared longer stability window is the
 next check; surface accuracy, grid/geometry sensitivity and reviewed uncertainty
 remain separate. No production solver controls or qualification verdict changed.
 
+## Fresh equation-0.5 run: long-window convergence failed
+
+The next study started from the original uniform fields on the exact
+1,025-point geometry mesh. It completed its predeclared 9,000 iterations in
+5,125.58 seconds with exit zero, no timeout/output-limit event and no remaining
+owned solver group. All 16 original input files remained unchanged. Force and
+wall histories contain 9,001 ordered finite rows and the six requested final
+fields exist. SA clipping occurred 1,758 times, last at iteration 6,073, with
+none in the final assessment window.
+
+Unlike the earlier continuation's short-window check, this fresh study declared
+iterations **8,001–9,000 inclusive** as its 1,000-sample window before launch.
+All residual fields are required at every iteration, and the wall maximum is
+taken over that same window. The result fails force stability:
+
+| Measurement | Final 1,000 samples | Predeclared maximum | Result |
+|---|---:|---:|---|
+| p residual | 7.13697e-7 | 1e-5 | Pass |
+| U residual | 1.45436e-7 | 1e-5 | Pass |
+| nuTilda residual | 9.36401e-7 | 1e-5 | Pass |
+| CL span | 0.0163229 | 0.001 | Fail |
+| CD span | 0.000297707 | 0.0001 | Fail |
+| CM span | 0.00209082 | 0.001 | Fail |
+| Maximum wall y+ | 0.526679 | 1 | Pass |
+
+The original last-100 report is retained separately: its CL span 0.00186893
+also fails, while CD and CM spans pass. The inspected unsmoothed history shows
+a large startup overshoot and slow later evolution. CL rises through the final
+window, CM decreases, and CD turns upward after a minimum. The fixed endpoint
+is CL/CD/CM = 1.03696031 / 0.01339713 / 0.01136167. The earlier continuation's
+short-window pass therefore does not establish robust fresh initialization or
+negligible iterative error. The fresh run was not extended or restarted.
+
+Two further bounded native post-processing commands used a private copy of the
+9,000 snapshot and exited with their groups absent before plots were inspected.
+The independent pressure/shear force and moment reconstruction passes the same
+0.001 N/Nm limits, reproduces the saved coefficients within 1e-7, and leaves the
+original snapshot unchanged. Pressure/viscous CD are 0.007222897 / 0.006174228;
+pressure/viscous CM are 0.011098546 / 0.000263126. Thus export consistency passes
+while the underlying solution remains unconverged.
+
+Upper-surface pressure still has zero strict local extrema in x/c 0.003–0.02.
+At the same 22 covered Gregory stations, RMSE is 0.155004, chord-weighted RMSE
+0.0634659 and maximum absolute difference 0.445340. These are worse than the
+earlier snapshots; the Reynolds-number mismatch and unknown experimental
+uncertainty remain. The retained manually transcribed Ladson pressure-moment
+interpolations differ by +0.00603701 / +0.00631241 / +0.00629663 for the three
+grit series. These unconverged differences are diagnostic, not a validated
+accuracy or model-form-error estimate.
+
+This result motivates checking initialization: the initial uniform field
+produces a large transient before the later drift. A separate bounded
+potential-flow initialization diagnostic is being prepared to seed velocity
+and flux while preserving pressure, turbulence fields and all final RANS
+dictionaries. The [Foundation 13 solver description](https://doc.cfd.direct/openfoam/user-guide-v13/standard-solvers)
+and inspected installed source describe this velocity/flux calculation. Whether
+it improves this case is a hypothesis to test, not an established correction.
+No production template, model, acceptance limit or support entry has changed.
+
 ## Evidence and remaining work
 
 The local evidence archive is
