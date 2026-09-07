@@ -634,7 +634,13 @@ without hidden controls or corrupted layout on the supported terminal matrix.
   The 2026-09-07 baseline reached its 15-minute deadline after 3,623 passing tests
   and five obsolete OpenFOAM-only call-site assertions. #418 replaces those
   assertions with actual CLI dispatch/interruption checks for both CFD backends;
-  a complete corrected run remains required.
+  the complete run at `cb8239e7` finished with 4,003 passes, 105 skips and one
+  failure in a spawned warm-cache reader's three-second test guard. #419 gives
+  the cache lookup its own stricter 1.5-second report deadline after imports,
+  with a separate bounded process lifetime and tree cleanup. All 24 detection
+  tests pass; delayed-start and missing-cache controls confirm the distinction.
+  A passing complete suite on the repaired source and required live jobs remain
+  required; the skips do not establish live integration acceptance.
 - [ ] Measure startup/time-to-interaction, search, resize, representative solver
   work, parsing and large-data export on named hardware. Revalidate the targets
   in the historical roadmap; do not carry old “achieved” timings into a new claim.

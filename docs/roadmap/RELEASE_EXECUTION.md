@@ -4622,3 +4622,41 @@ The result archive verifies 148 file checksums. Documentation/security checks
 pass (58 tests, 2,214 assertions); `git diff --check` passes. The source worktree
 stayed frozen through the separate full-suite run at `cb8239e7`; its completed
 result and single cache-test failure are handled separately below.
+
+## 2026-09-07 — Complete isolated suite and separate cache timing from child startup (#419)
+
+The corrected full suite ran to completion at clean, unchanged `cb8239e7`:
+4,003 passes, 105 skips, one failure, 255,650 assertions across 301 files.
+The driver recorded exit 1 after 1,016.21 seconds, below its 1,800-second
+deadline; both initial/final source commits match and final source status is
+clean. Its owned group and all processes with private environment markers are
+gone. This is complete failed-suite evidence, not a full pass; optional skipped
+integrations still require separate native acceptance.
+
+The sole failure is `host discovery lets cold activation fill its cache beyond
+five seconds`. The spawned reader exited 143 under the test's three-second
+guard. The same unmodified test passes alone in 6.28 seconds, including two
+2.7-second cold activations. The failure does not establish a production cache
+defect, and the exact cause of the full run's child delay is not proven.
+
+#419 separates the deadlines the test had conflated. The child now requests a
+1.5-second dependency-report deadline after imports, shorter than even one
+fixture activation. Its overall process lifetime is bounded to ten seconds by
+the shared process-tree runner. Assertions require completed/detected evidence,
+exactly the original two activations, and no solver execution. A cache miss
+cannot pass merely because the outer process receives more time.
+
+An external controlled 3.1-second delay before the report reproduces the old
+guard failure (exit 143) and passes with the repaired test. A separate negative
+control removes the disk cache after the cold report; the repaired child then
+returns `timed-out`, correctly failing its completed-report assertion. These
+controls demonstrate test deadline scope, not the cause of the original delay.
+All controlled process groups exited and their diagnostic failures are retained.
+
+The maintained detection file passes all 24 tests / 80 assertions. Typecheck,
+repository lint (669 files), documentation/security checks (58 tests / 2,214
+assertions) and `git diff --check` pass. This change affects only test code and
+release documentation; no runtime build, native behavior or TUI changes, so no
+desktop window or screenshot was needed. Evidence is retained under
+`.worktrees/release-evidence/cache-reader-deadline-20260907/`. A new complete
+suite on the repaired clean source remains required before claiming a full pass.

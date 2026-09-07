@@ -57,17 +57,20 @@ test.skipIf(process.platform === "win32")("host discovery lets cold activation f
 	expect(report.collection.status).toBe("completed");
 	expect(report.dependencies.openfoam.state).toBe("detected");
 	expect(await readFile(join(root, "checks"), "utf8")).toBe("checked\n".repeat(2));
-	const script = 'import {getHostDependencyReport} from "./src/integrations/deps/host-probe"; console.log(JSON.stringify(await getHostDependencyReport({dependencies:["openfoam"]})));';
-	const child = Bun.spawn([process.execPath, "-e", script], { env: process.env, stdout: "pipe", stderr: "pipe" });
-	const guard = setTimeout(() => child.kill(), 3000);
-	try {
-		const [output, errors, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
-		expect(code, errors).toBe(0);
-		expect(JSON.parse(output).dependencies.openfoam.state).toBe("detected");
-		expect(await readFile(join(root, "checks"), "utf8")).toBe("checked\n".repeat(2));
-	} finally { clearTimeout(guard); child.kill(); await child.exited; }
+	// Bound the report after imports separately from process startup/cleanup.
+	// A cache miss cannot complete within 1.5s: one activation takes 2.7s.
+	const script = 'import {getHostDependencyReport} from "./src/integrations/deps/host-probe"; console.log(JSON.stringify(await getHostDependencyReport({dependencies:["openfoam"],timeoutMs:1500})));';
+	const child = await runCommandTreeArgv({
+		args: [process.execPath, "-e", script], env: process.env, stdin: "ignore",
+		timeout: 10000, killGraceMs: 100, maxOutputBytes: 64 * 1024,
+	});
+	expect(child.success, child.stderr || child.error).toBe(true);
+	const cached = JSON.parse(child.stdout);
+	expect(cached.collection.status).toBe("completed");
+	expect(cached.dependencies.openfoam.state).toBe("detected");
+	expect(await readFile(join(root, "checks"), "utf8")).toBe("checked\n".repeat(2));
 	expect(await Bun.file(join(root, "tool-ran")).exists()).toBe(false);
-}, 15000);
+}, 20000);
 
 test.skipIf(process.platform === "win32")("host cold discovery still obeys an explicit short report deadline", async () => {
 	const activation = join(root, "bashrc");
