@@ -112,7 +112,7 @@ describe("SU2 discovery", () => {
 		expect(report.support).not.toBe("qualified");
 		expect(report.supportManifestRevision).toMatch(/^[a-f0-9]{64}$/);
 		expect(report.unsupportedReasons).toContain(
-			"No qualified support-manifest entry exists for this installation",
+			"The current solver runtime identity has not been verified",
 		);
 		expect(Object.isFrozen(report)).toBe(true);
 	});

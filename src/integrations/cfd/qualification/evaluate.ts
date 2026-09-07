@@ -1,3 +1,4 @@
+import { cfdRuntimeIdentitySchema, cfdRuntimeCaptureProvenanceSchema, qualificationRuntimeRunIds } from "./runtime-identity";
 import {
 	QUALIFICATION_NEGATIVE_PATHS,
 	QUALIFICATION_PERTURBATION_AXES,
@@ -11,6 +12,9 @@ export const QUALIFICATION_FAILURE_CODES = [
 	"evidence-expiry-missing",
 	"evidence-stale",
 	"platform-version-missing",
+	"runtime-identity-missing",
+	"runtime-identity-invalid",
+	"runtime-observations-invalid",
 	"distribution-family-unknown",
 	"backend-distribution-mismatch",
 	"reference-missing",
@@ -85,6 +89,7 @@ export function listQualificationArtifacts(
 	evidence: QualificationEvidence,
 ): readonly QualificationArtifact[] {
 	const artifacts: QualificationArtifact[] = [];
+	for (const observation of evidence.runtimeObservations ?? []) artifacts.push(observation.artifact);
 	if (evidence.reference) artifacts.push(evidence.reference.artifact);
 	if (evidence.meshFamily) {
 		for (const level of evidence.meshFamily.levels) {
@@ -140,6 +145,28 @@ export function evaluateQualificationEvidence(
 	}
 	if (!evidence.backendVersion || !evidence.platform || !evidence.architecture) {
 		add("platform-version-missing", "backend version, platform, and architecture are mandatory");
+	}
+	if (!evidence.runtimeIdentity) {
+		add("runtime-identity-missing", "qualification must identify the tested solver and runtime contents");
+	} else if (!cfdRuntimeIdentitySchema.safeParse(evidence.runtimeIdentity).success) {
+		add("runtime-identity-invalid", "solver runtime identity is malformed or its checksum differs");
+	}
+	const runtimeObservations = evidence.runtimeObservations ?? [];
+	const requiredRunIds = qualificationRuntimeRunIds();
+	const observedRunIds = new Set(runtimeObservations.map(({ runId }) => runId));
+	const tracePaths = new Set(runtimeObservations.map(({ artifact }) => artifact.path));
+	if (
+		evidence.platform !== "linux"
+		|| runtimeObservations.length !== requiredRunIds.length
+		|| observedRunIds.size !== requiredRunIds.length
+		|| tracePaths.size !== requiredRunIds.length
+		|| requiredRunIds.some((id) => !observedRunIds.has(id))
+		|| runtimeObservations.some(({ runtimeSha256, capture }) => runtimeSha256 !== evidence.runtimeIdentity?.sha256
+			|| !cfdRuntimeCaptureProvenanceSchema.safeParse(capture).success)
+		|| !evidence.runtimeIdentity?.artifacts.some(({ role }) => role === "loader")
+		|| !evidence.runtimeIdentity?.artifacts.some(({ role }) => role === "library")
+	) {
+		add("runtime-observations-invalid", "every positive qualification run must retain matching supported runtime capture evidence");
 	}
 	if (evidence.distributionFamily === "unknown") {
 		add("distribution-family-unknown", "qualification must name an exact solver distribution");

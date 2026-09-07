@@ -1,6 +1,6 @@
 {
-  "schemaVersion": 1,
-  "revision": "11d8d7136cdba261143af0308cec21580c951bb1b224ad189e5f0f311f24beb2",
+  "schemaVersion": 2,
+  "revision": "0e824b286d1031f5f5f77a71221864ed36ed2f190eb772d39961c6ab84041028",
   "generatedAt": "2026-09-02T00:00:00.000Z",
   "disabledPresets": [
     "scale-resolving-3d"

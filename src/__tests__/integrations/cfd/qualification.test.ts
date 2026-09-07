@@ -69,6 +69,13 @@ function reviseManifest(
 }
 
 describe("CFD qualification evidence", () => {
+	test("legacy evidence without a solver runtime identity cannot qualify", async () => {
+		const passing = mutableCopy(await loadFixture(passingUrl));
+		delete passing.runtimeIdentity;
+		expect(failureCodes(passing)).toContain("runtime-identity-missing");
+		expect(generateSupportManifest([candidate(passing, "legacy.json")], { now }).entries).toEqual([]);
+	});
+
 	test("rejects unknown schema versions, invalid enums, hashes, and non-finite values", async () => {
 		const passing = mutableCopy(await loadFixture(passingUrl));
 		for (const mutate of [
@@ -256,6 +263,8 @@ describe("CFD qualification evidence", () => {
 			"evidence-status-failed",
 			"evidence-expiry-missing",
 			"platform-version-missing",
+			"runtime-identity-missing",
+			"runtime-observations-invalid",
 			"reference-missing",
 			"reference-license-missing",
 			"operating-conditions-missing",
@@ -352,7 +361,7 @@ describe("generated CFD support manifest", () => {
 			{ now },
 		);
 		expect(generated.entries.map((entry) => entry.id)).toEqual([
-			"su2:su2:8.5.0:linux:x64:low-speed-steady",
+			`su2:su2:8.5.0:linux:x64:low-speed-steady:${su2.runtimeIdentity!.sha256}`,
 		]);
 		expect(generated.disabledPresets).toEqual(["scale-resolving-3d"]);
 		expect(serializeSupportManifest(generated).endsWith("\n")).toBe(true);
@@ -384,6 +393,7 @@ describe("generated CFD support manifest", () => {
 			platform: "linux" as const,
 			architecture: "x64",
 			preset: "low-speed-steady" as const,
+			runtimeIdentity: passing.runtimeIdentity,
 		};
 		const bytes = candidate(passing, "passing.json").bytes;
 		const qualified = await resolveCfdManifestSupport(generated, query, {

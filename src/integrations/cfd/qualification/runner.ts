@@ -1,3 +1,11 @@
+import {
+	CFD_RUNTIME_TRACE_BYTE_LIMIT,
+	cfdRuntimeIdentitySchema,
+	cfdRuntimeCaptureProvenanceSchema,
+	sameCfdRuntimeIdentity,
+	type CfdRuntimeIdentity,
+	type CfdRuntimeCaptureProvenance,
+} from "./runtime-identity";
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -56,6 +64,7 @@ export interface QualificationTuple {
 	readonly backendVersion: string;
 	readonly platform: string;
 	readonly architecture: string;
+	readonly runtimeIdentity?: CfdRuntimeIdentity;
 }
 
 export interface QualificationCoefficients {
@@ -165,6 +174,7 @@ export interface QualificationRunObservation extends QualificationTuple {
 	readonly coefficients?: QualificationCoefficients;
 	readonly residualPassed?: boolean;
 	readonly forceWindowPassed?: boolean;
+	readonly runtimeCapture?: Readonly<{ provenance: CfdRuntimeCaptureProvenance; trace: Uint8Array }>;
 	readonly history?: Uint8Array;
 	readonly log?: Uint8Array;
 	readonly surface?: QualificationSurfaceObservation;
@@ -449,7 +459,11 @@ function perturbationConditions(
 export function buildQualificationPlan(
 	options: BuildQualificationPlanOptions,
 ): readonly QualificationRunSpec[] {
-	const { caseDefinition, tuple } = options;
+	const { caseDefinition } = options;
+	const tuple: QualificationTuple = Object.freeze({
+		...options.tuple,
+		runtimeIdentity: cfdRuntimeIdentitySchema.optional().parse(options.tuple.runtimeIdentity),
+	});
 	requireNonEmpty(caseDefinition.id, "qualification case ID");
 	requireDigest(caseDefinition.geometryDigest, "qualification geometry digest");
 	if (caseDefinition.reference.geometry.digest !== caseDefinition.geometryDigest) {
@@ -465,7 +479,9 @@ export function buildQualificationPlan(
 	if (caseDefinition.nearWallMaximumYPlus !== undefined) {
 		requirePositive(caseDefinition.nearWallMaximumYPlus, "near-wall maximum y-plus");
 	}
-	for (const [name, value] of Object.entries(tuple)) requireNonEmpty(value, `qualification tuple ${name}`);
+	for (const name of ["backend", "distributionFamily", "backendVersion", "platform", "architecture"] as const) {
+		requireNonEmpty(tuple[name], `qualification tuple ${name}`);
+	}
 	if (
 		(tuple.backend === "su2" && tuple.distributionFamily !== "su2")
 		|| (tuple.backend === "openfoam" && tuple.distributionFamily === "su2")
@@ -625,6 +641,26 @@ function failure(
 	return Object.freeze({ code, message, ...(runId ? { runId } : {}) });
 }
 
+function validRuntimeCapture(capture: QualificationRunObservation["runtimeCapture"]): boolean {
+	return Boolean(capture
+		&& cfdRuntimeCaptureProvenanceSchema.safeParse(capture.provenance).success
+		&& capture.trace instanceof Uint8Array
+		&& fileBytesValid(capture.trace, CFD_RUNTIME_TRACE_BYTE_LIMIT));
+}
+
+function snapshotRuntimeObservation(observation: QualificationRunObservation): QualificationRunObservation {
+	const identity = cfdRuntimeIdentitySchema.safeParse(observation.runtimeIdentity);
+	const capture = observation.runtimeCapture;
+	return Object.freeze({
+		...observation,
+		runtimeIdentity: identity.success ? identity.data : undefined,
+		runtimeCapture: validRuntimeCapture(capture) && capture ? Object.freeze({
+			provenance: cfdRuntimeCaptureProvenanceSchema.parse(capture.provenance),
+			trace: new Uint8Array(capture.trace),
+		}) : undefined,
+	});
+}
+
 function validateObservation(
 	run: QualificationRunSpec,
 	observation: QualificationRunObservation,
@@ -664,6 +700,12 @@ function validateObservation(
 		"identity-architecture-mismatch",
 		"run result names another architecture",
 	);
+	if (run.kind !== "negative-path") {
+		identity(sameCfdRuntimeIdentity(run.runtimeIdentity, observation.runtimeIdentity),
+			"identity-runtime-mismatch", "run result has no matching observed solver runtime identity");
+		identity(validRuntimeCapture(observation.runtimeCapture),
+			"runtime-capture-invalid", "run result has no bounded supported runtime capture");
+	}
 	identity(observation.preset === run.preset, "identity-preset-mismatch", "run result names another preset");
 	identity(
 		sameConditions(observation.conditions, run.conditions),
@@ -861,7 +903,9 @@ function candidateSupportFiles(
 		schemaVersion: current.schemaVersion,
 		generatedAt,
 		disabledPresets: [...current.disabledPresets],
-		entries: current.entries.filter((entry) => entry.id !== failedTupleId),
+		entries: current.entries.filter((entry) => evidence.runtimeIdentity
+			? entry.id !== failedTupleId
+			: qualificationTupleId({ ...entry, runtimeIdentity: undefined }) !== failedTupleId),
 	};
 	const candidate = parseSupportManifest({
 		...payload,
@@ -898,6 +942,7 @@ function tupleFromRun(run: QualificationRunSpec): QualificationTuple {
 		backendVersion: run.backendVersion,
 		platform: run.platform,
 		architecture: run.architecture,
+		runtimeIdentity: cfdRuntimeIdentitySchema.optional().parse(run.runtimeIdentity),
 	});
 }
 
@@ -979,6 +1024,8 @@ function validatePlan(
 			|| run.backendVersion !== tuple.backendVersion
 			|| run.platform !== tuple.platform
 			|| run.architecture !== tuple.architecture
+			|| (run.runtimeIdentity !== undefined || tuple.runtimeIdentity !== undefined)
+				&& !sameCfdRuntimeIdentity(run.runtimeIdentity, tuple.runtimeIdentity)
 		) {
 			throw new TypeError("qualification plan contains more than one backend tuple");
 		}
@@ -1014,6 +1061,12 @@ function rawObservation(observation: QualificationRunObservation): Readonly<Reco
 		backendVersion: observation.backendVersion,
 		platform: observation.platform,
 		architecture: observation.architecture,
+		runtimeIdentity: observation.runtimeIdentity,
+		runtimeCapture: observation.runtimeCapture ? {
+			provenance: observation.runtimeCapture.provenance,
+			sha256: digest(observation.runtimeCapture.trace),
+			bytes: observation.runtimeCapture.trace.byteLength,
+		} : undefined,
 		preset: observation.preset,
 		conditions: observation.conditions,
 		geometryDigest: observation.geometryDigest,
@@ -1102,7 +1155,11 @@ export async function runQualificationTransaction(
 	) {
 		throw new TypeError("qualification artifact path prefix must be safe, relative, and normalized");
 	}
-	const tuple = validatePlan(options.plan, options.caseDefinition);
+	const plan = options.plan.map((run) => Object.freeze({
+		...run,
+		runtimeIdentity: cfdRuntimeIdentitySchema.optional().parse(run.runtimeIdentity),
+	}));
+	const tuple = validatePlan(plan, options.caseDefinition);
 	const generatedAtDate = (options.now ?? (() => new Date()))();
 	if (!Number.isFinite(generatedAtDate.getTime())) throw new TypeError("qualification time must be valid");
 	const generatedAt = generatedAtDate.toISOString();
@@ -1110,12 +1167,12 @@ export async function runQualificationTransaction(
 	const records: QualificationRunRecord[] = [];
 	const workspace = await mkdtemp(join(tmpdir(), "aerotui-cfd-qualification-"));
 	try {
-		for (const run of options.plan) {
+		for (const run of plan) {
 			const caseDirectory = join(workspace, run.caseDirectoryId);
 			await mkdir(caseDirectory, { mode: 0o700 });
 			let observation: QualificationRunObservation;
 			try {
-				observation = await options.executeRun(run, caseDirectory);
+				observation = snapshotRuntimeObservation(await options.executeRun(run, caseDirectory));
 			} catch (cause) {
 				observation = thrownObservation(run, cause);
 			}
@@ -1136,11 +1193,26 @@ export async function runQualificationTransaction(
 			&& record.observation.nearWall !== undefined
 			&& record.observation.nearWall.maximumYPlus <= options.caseDefinition.nearWallMaximumYPlus,
 	}));
+	const runtimeObservations: NonNullable<QualificationEvidence["runtimeObservations"]> = [];
 	let surfaceArtifact: NonNullable<QualificationEvidence["surfaceEvidence"]> | undefined;
 	let nearWallArtifact: NonNullable<QualificationEvidence["nearWallEvidence"]> | undefined;
 	for (const record of records) {
 		const root = `raw/${record.run.caseDirectoryId}`;
 		bufferedFiles.push(Object.freeze({ path: `${root}/result.json`, bytes: jsonBytes(rawObservation(record.observation)) }));
+		const capture = record.observation.runtimeCapture;
+		if (record.run.kind !== "negative-path" && record.observation.runtimeIdentity && validRuntimeCapture(capture) && capture) {
+			const path = `${root}/runtime.trace`;
+			const evidencePath = `${options.artifactPathPrefix}/${path}`;
+			const sha256 = digest(capture.trace);
+			bufferedFiles.push(Object.freeze({ path, bytes: capture.trace }));
+			generatedArtifactDigests[evidencePath] = sha256;
+			runtimeObservations.push({
+				runId: record.run.id,
+				runtimeSha256: record.observation.runtimeIdentity.sha256,
+				capture: capture.provenance,
+				artifact: { path: evidencePath, sha256 },
+			});
+		}
 		if (record.observation.history && fileBytesValid(record.observation.history, QUALIFICATION_HISTORY_BYTE_LIMIT)) {
 			bufferedFiles.push(Object.freeze({ path: `${root}/history.json`, bytes: record.observation.history }));
 		}
@@ -1300,6 +1372,7 @@ export async function runQualificationTransaction(
 			tuple.platform,
 			tuple.architecture,
 			options.caseDefinition.preset,
+			tuple.runtimeIdentity?.sha256 ?? "unverified",
 			"v1",
 		].join("-"),
 		backend: tuple.backend,
@@ -1307,6 +1380,8 @@ export async function runQualificationTransaction(
 		backendVersion: tuple.backendVersion,
 		platform: tuple.platform,
 		architecture: tuple.architecture,
+		runtimeIdentity: tuple.runtimeIdentity,
+		runtimeObservations,
 		preset: options.caseDefinition.preset,
 		generatedAt,
 		...(options.caseDefinition.validUntil ? { validUntil: options.caseDefinition.validUntil } : {}),

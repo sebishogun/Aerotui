@@ -242,6 +242,7 @@ src/__tests__/integrations/cfd/physical-reference.test.ts	3	pending
 src/__tests__/integrations/cfd/process.test.ts	3	pending
 src/__tests__/integrations/cfd/qualification-runner.test.ts	3	pending
 src/__tests__/integrations/cfd/qualification.test.ts	3	pending
+src/__tests__/integrations/cfd/runtime-identity.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-adapter.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-artifacts.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-config.test.ts	3	pending
@@ -505,6 +506,7 @@ src/integrations/cfd/process.ts	3	pending
 src/integrations/cfd/qualification/evaluate.ts	3	pending
 src/integrations/cfd/qualification/manifest.ts	3	pending
 src/integrations/cfd/qualification/runner.ts	3	pending
+src/integrations/cfd/qualification/runtime-identity.ts	3	pending
 src/integrations/cfd/qualification/schema.ts	3	pending
 src/integrations/cfd/reference.ts	3	pending
 src/integrations/cfd/registry.ts	3	pending

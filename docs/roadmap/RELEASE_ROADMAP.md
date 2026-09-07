@@ -379,8 +379,12 @@ editing. General setup and feature-specific setup use the same plans.
   metrics, rotated/sheared controls, invalid-geometry rejection, identical
   solver outputs and passing host-native AeroTUI integration. The managed
   artifact/activation route, wall resolution and qualification remain open.
-- [ ] Bind qualification eligibility to the actual solver build/runtime (#390),
-  including same-version replacements and setup/cache invalidation.
+- [x] Require content identity and retained per-run capture evidence in the
+  qualification contract (#390); separate same-version builds in manifest v2
+  and reject unknown identity. This does not establish live runtime collection.
+- [ ] Complete native runtime collection and bind current qualification
+  eligibility to it (#390), including replacements and setup/cache invalidation.
+  Native probes remain diagnostic-only until that collector is accepted.
 - [ ] Pin reviewed qualification environments and replace `UNREVIEWED` inputs.
   Retain raw logs, mesh metrics, solver settings, hashes and summaries.
 - [ ] Qualify each backend independently against reference data: symmetry,

@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { cfdRuntimeIdentitySchema, cfdRuntimeCaptureProvenanceSchema } from "./runtime-identity";
 
 export const QUALIFICATION_SCHEMA_VERSION = 1 as const;
-export const SUPPORT_MANIFEST_SCHEMA_VERSION = 1 as const;
+export const SUPPORT_MANIFEST_SCHEMA_VERSION = 2 as const;
 export const QUALIFICATION_PERTURBATION_AXES = ["geometry", "alpha", "reynolds", "mach"] as const;
 export const QUALIFICATION_NEGATIVE_PATHS = [
 	"cancellation",
@@ -152,6 +153,13 @@ const optionalPresetEvidenceSchema = z
 	})
 	.strict();
 
+const runtimeObservationEvidenceSchema = z.object({
+	runId: nonEmptyString,
+	runtimeSha256: sha256,
+	capture: cfdRuntimeCaptureProvenanceSchema,
+	artifact: qualificationArtifactSchema,
+}).strict();
+
 export const qualificationEvidenceSchema = z
 	.object({
 		schemaVersion: z.literal(QUALIFICATION_SCHEMA_VERSION),
@@ -162,6 +170,9 @@ export const qualificationEvidenceSchema = z
 		backendVersion: nonEmptyString.optional(),
 		platform: nonEmptyString.optional(),
 		architecture: nonEmptyString.optional(),
+		// Legacy records remain readable; the evaluator never qualifies missing identity.
+		runtimeIdentity: cfdRuntimeIdentitySchema.optional(),
+		runtimeObservations: z.array(runtimeObservationEvidenceSchema).max(64).optional(),
 		preset: z.enum([
 			"low-speed-steady",
 			"low-re-transition",
@@ -279,6 +290,7 @@ export const supportManifestEntrySchema = z
 		backendVersion: nonEmptyString,
 		platform: nonEmptyString,
 		architecture: nonEmptyString,
+		runtimeIdentity: cfdRuntimeIdentitySchema,
 		preset: z.enum([
 			"low-speed-steady",
 			"low-re-transition",

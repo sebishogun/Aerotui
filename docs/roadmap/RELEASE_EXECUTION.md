@@ -2230,3 +2230,54 @@ The security ledger now includes source patches and build-input JSON files:
 **724 paths, 700 pending, 18 fixed, six reviewed clean**. All 22 inventory tests,
 typecheck and lint pass. No UI changed and no visual tests ran. Work remains
 local; no release or upstream change was pushed, merged or published.
+
+
+## 2026-09-07 — Require actual build identity in qualification evidence (#390)
+
+The first regression reproduced version-only acceptance: removing runtime
+identity from otherwise passing evidence returned no failure. The evaluator now
+requires a canonical content identity and retained, checksummed capture metadata
+for each of the 14 positive mesh/repeat/perturbation runs. Every observed identity
+must match the declared build. Raw traces are bounded and copied before later
+runs can mutate them. Failed studies retain available diagnostics and captures;
+negative-path simulations do not invent an observed solver identity.
+
+Manifest v2 includes the runtime digest in its tuple ID. Same-version builds
+remain distinct, and failures/revocations remove the named build. A later legacy
+record without identity conservatively blocks earlier builds of that version.
+Legacy evidence remains readable but cannot qualify. Unknown, malformed or
+unmatched installation identity stays diagnostic-only; asynchronous selection
+changes are rejected. The manifest revision uses canonical schema field order.
+The bundled manifest and 1,811-asset catalog were regenerated and checked;
+there are still no qualified support entries.
+
+Independent review reproduced two additional edge cases. Node Buffer.slice()
+shares storage, so capture snapshots now use an unconditional Uint8Array copy.
+Lexical timestamp comparison could ignore a later revocation when timestamp
+precision differed; selection now compares parsed instants. Maintained tests
+failed first and then passed for Buffer/Uint8Array snapshots, both timestamp
+precisions, both candidate orders and both legacy/current revocations. The
+reviewer accepted the corrected contract batch with no remaining important
+findings within that scope.
+
+Final selected checks: **421 pass, zero fail, 4,139 assertions across 31 files**
+in 7.52 seconds, covering the CFD integration unit suites and security inventory.
+Typecheck, lint, support consistency, asset consistency and diff whitespace
+checks pass. The inventory now contains **726 paths: 702 pending, 18 fixed,
+six reviewed clean**. No solver equations, mesh settings or TUI layout changed;
+no native solver study or visual test was rerun for this contract change.
+
+This is partial implementation of #390, not live runtime verification. No native
+collector supplies an accepted identity yet; production probes remain
+diagnostic-only. Capture method names and artifact hashes are structural data,
+not proof of complete observation. The remaining work is described in
+[CFD runtime qualification](../architecture/cfd-runtime-qualification.md): observe
+the actual activated solve and loaded modules, validate/hash the mapped
+artifacts, package the collector, and bind eligibility to current setup and
+file/environment generations. Warm hash caching must preserve invalidation and
+per-run checks. #390 stays open, alongside the managed corrected SU2 artifact
+route (#340) and scientific qualification gates.
+
+Logs, red/green regressions and the committed patch are retained in the primary
+checkout's `.worktrees/release-evidence/cfd-runtime-contract-20260907/`.
+This batch remains local; it was not pushed, merged or published.

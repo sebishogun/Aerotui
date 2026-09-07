@@ -13,6 +13,8 @@ import {
 	type SupportManifestEntry,
 } from "./schema";
 
+import { cfdRuntimeIdentitySchema, sameCfdRuntimeIdentity, type CfdRuntimeIdentity } from "./runtime-identity";
+
 const MAXIMUM_EVIDENCE_BYTES = 16 * 1024 * 1024;
 const DISABLED_PRESETS = Object.freeze(["scale-resolving-3d"] as const);
 const bundledManifest: unknown = JSON.parse(RUNTIME_ASSET_TEXT["src/integrations/cfd/qualification/support-manifest.json"]);
@@ -35,6 +37,7 @@ export interface CfdManifestQuery {
 	readonly platform: NodeJS.Platform;
 	readonly architecture: string;
 	readonly preset: CfdPresetId;
+	readonly runtimeIdentity?: CfdRuntimeIdentity;
 }
 
 export interface LoadedQualificationEvidence {
@@ -58,6 +61,7 @@ interface ParsedEvidenceCandidate {
 	readonly candidate: QualificationEvidenceCandidate;
 	readonly evidence: QualificationEvidence;
 	readonly tupleId: string;
+	readonly generatedAt: number;
 }
 
 function compareText(left: string, right: string): number {
@@ -87,6 +91,7 @@ export function qualificationTupleId(
 		| "platform"
 		| "architecture"
 		| "preset"
+		| "runtimeIdentity"
 	>,
 ): string {
 	return [
@@ -96,13 +101,14 @@ export function qualificationTupleId(
 		value.platform,
 		value.architecture,
 		value.preset,
+		value.runtimeIdentity?.sha256 ?? "unverified",
 	].join(":");
 }
 
 function revisionPayload(
 	manifest: Omit<SupportManifest, "revision">,
 ): string {
-	return JSON.stringify(manifest);
+	return JSON.stringify(supportManifestSchema.omit({ revision: true }).parse(manifest));
 }
 
 export function computeSupportManifestRevision(
@@ -137,6 +143,7 @@ export function generateSupportManifest(
 	const now = timestamp(options.now);
 	const entries: SupportManifestEntry[] = [];
 	const latestByTuple = new Map<string, ParsedEvidenceCandidate>();
+	const legacyBarriers = new Map<string, number>();
 	for (const candidate of candidates) {
 		if (!isSafeQualificationRelativePath(candidate.path)) {
 			throw new TypeError(`qualification evidence path must be relative and contained: ${candidate.path}`);
@@ -144,13 +151,20 @@ export function generateSupportManifest(
 		const evidence = decodeEvidence(candidate.bytes);
 		if (!evidence.backendVersion || !evidence.platform || !evidence.architecture) continue;
 		const tupleId = qualificationTupleId(evidence);
-		const parsed = { candidate, evidence, tupleId };
+		const generatedAt = Date.parse(evidence.generatedAt);
+		if (!evidence.runtimeIdentity) {
+			// A later legacy failure/revocation cannot silently restore an older
+			// qualified build merely because its runtime was not recorded.
+			const previous = legacyBarriers.get(tupleId);
+			if (previous === undefined || previous < generatedAt) legacyBarriers.set(tupleId, generatedAt);
+		}
+		const parsed = { candidate, evidence, tupleId, generatedAt };
 		const current = latestByTuple.get(tupleId);
-		if (!current || evidence.generatedAt > current.evidence.generatedAt) {
+		if (!current || generatedAt > current.generatedAt) {
 			latestByTuple.set(tupleId, parsed);
 			continue;
 		}
-		if (evidence.generatedAt < current.evidence.generatedAt) continue;
+		if (generatedAt < current.generatedAt) continue;
 		const evidenceRevoked = evidence.status === "revoked" || evidence.review?.revoked;
 		const currentRevoked =
 			current.evidence.status === "revoked" || current.evidence.review?.revoked;
@@ -169,7 +183,10 @@ export function generateSupportManifest(
 	const latest = [...latestByTuple.values()].sort((left, right) =>
 		compareText(left.tupleId, right.tupleId),
 	);
-	for (const { candidate, evidence, tupleId: id } of latest) {
+	for (const { candidate, evidence, tupleId: id, generatedAt } of latest) {
+		if (!evidence.runtimeIdentity) continue;
+		const legacyBarrier = legacyBarriers.get(qualificationTupleId({ ...evidence, runtimeIdentity: undefined }));
+		if (legacyBarrier !== undefined && legacyBarrier >= generatedAt) continue;
 		const evaluation = evaluateQualificationEvidence(evidence, {
 			now,
 			artifactDigests: candidate.artifactDigests,
@@ -182,6 +199,7 @@ export function generateSupportManifest(
 			backendVersion: evidence.backendVersion!,
 			platform: evidence.platform!,
 			architecture: evidence.architecture!,
+			runtimeIdentity: evidence.runtimeIdentity,
 			preset: evidence.preset,
 			support: "qualified",
 			testedVersionRange: evidence.backendVersion!,
@@ -238,6 +256,7 @@ function evidenceMatchesQuery(
 		&& evidence.platform === query.platform
 		&& evidence.architecture === query.architecture
 		&& evidence.preset === query.preset
+		&& sameCfdRuntimeIdentity(evidence.runtimeIdentity, query.runtimeIdentity)
 	);
 }
 
@@ -255,7 +274,13 @@ export async function resolveCfdManifestSupport(
 	if (manifest.disabledPresets.includes(query.preset as "scale-resolving-3d")) {
 		return resolved("unsupported", manifest.revision, [`${query.preset} is disabled`]);
 	}
-	const id = qualificationTupleId(query);
+	const installation = cfdRuntimeIdentitySchema.safeParse(query.runtimeIdentity);
+	if (!installation.success) {
+		return resolved("diagnostic-only", manifest.revision, ["The current solver runtime identity has not been verified"]);
+	}
+	// Snapshot the validated query across asynchronous evidence loading.
+	const selectedQuery = { ...query, runtimeIdentity: installation.data };
+	const id = qualificationTupleId(selectedQuery);
 	const entry = manifest.entries.find((candidate) => candidate.id === id);
 	if (!entry) {
 		return resolved("diagnostic-only", manifest.revision, [
@@ -279,7 +304,7 @@ export async function resolveCfdManifestSupport(
 			return resolved("unsupported", manifest.revision, ["Qualification evidence checksum mismatch"]);
 		}
 		const evidence = decodeEvidence(loaded.bytes);
-		if (!evidenceMatchesQuery(evidence, query)) {
+		if (!evidenceMatchesQuery(evidence, selectedQuery)) {
 			return resolved("unsupported", manifest.revision, ["Qualification evidence names another tuple"]);
 		}
 		const evaluation = evaluateQualificationEvidence(evidence, {
@@ -292,6 +317,9 @@ export async function resolveCfdManifestSupport(
 				manifest.revision,
 				evaluation.failures.map((failure) => failure.message),
 			);
+		}
+		if (!evidenceMatchesQuery(evidence, query)) {
+			return resolved("diagnostic-only", manifest.revision, ["The selected solver runtime changed while checking qualification"]);
 		}
 		return resolved("qualified", manifest.revision, [], entry.testedVersionRange);
 	} catch {

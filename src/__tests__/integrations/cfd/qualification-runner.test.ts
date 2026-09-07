@@ -1,3 +1,5 @@
+import passingFixture from "../../fixtures/cfd/qualification/passing.json";
+import { cfdRuntimeIdentitySchema, computeCfdRuntimeIdentityDigest, CFD_RUNTIME_TRACE_BYTE_LIMIT } from "../../../integrations/cfd/qualification/runtime-identity";
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -29,12 +31,15 @@ function digest(value: string): string {
 	return createHash("sha256").update(value).digest("hex");
 }
 
+const runtimeIdentity = cfdRuntimeIdentitySchema.parse(passingFixture.runtimeIdentity);
+
 const tuple: QualificationTuple = Object.freeze({
 	backend: "su2",
 	distributionFamily: "su2",
 	backendVersion: "8.5.0",
 	platform: "linux",
 	architecture: "x64",
+	runtimeIdentity,
 });
 
 const definition: QualificationCaseDefinition = Object.freeze({
@@ -187,6 +192,7 @@ function observationFor(run: QualificationRunSpec): QualificationRunObservation 
 		backendVersion: run.backendVersion,
 		platform: run.platform,
 		architecture: run.architecture,
+		runtimeIdentity: run.runtimeIdentity,
 		preset: run.preset,
 		conditions: run.conditions,
 		geometryDigest: run.geometryDigest,
@@ -204,6 +210,10 @@ function observationFor(run: QualificationRunSpec): QualificationRunObservation 
 	}
 	return Object.freeze({
 		...identity,
+		runtimeCapture: {
+			provenance: { method: "linux-glibc-audit" as const, schemaVersion: 1 as const, collectorSha256: "c".repeat(64) },
+			trace: encoder.encode(`synthetic runtime observation for ${run.id}`),
+		},
 		status: "completed" as const,
 		coefficients: Object.freeze(coefficientsFor(run)),
 		residualPassed: true,
@@ -228,6 +238,83 @@ afterEach(async () => {
 });
 
 describe("CFD qualification runner", () => {
+	test.each(["replacement", "missing-capture", "empty-capture", "oversized-capture", "unsupported-capture"])("rejects runtime %s even when the reported version and coefficients match", async (fault) => {
+		const root = await mkdtemp(join(tmpdir(), "aerotui-qualification-runtime-fault-"));
+		temporaryRoots.push(root);
+		const changed = { ...runtimeIdentity, artifacts: runtimeIdentity.artifacts.map((artifact) => ({
+			...artifact, sha256: artifact.role === "executable" ? "a".repeat(64) : artifact.sha256,
+		})) };
+		const replacement = { ...changed, sha256: computeCfdRuntimeIdentityDigest(changed) };
+		const result = await runQualificationTransaction({
+			caseDefinition: definition, plan: buildPlan(), outputDirectory: join(root, "evidence"),
+			artifactPathPrefix: "evidence/runtime-fault", now: () => new Date("2026-09-02T12:00:00.000Z"),
+			executeRun: async (run) => {
+				const observation = observationFor(run);
+				if (run.id !== "repeat-medium-2") return observation;
+				if (fault === "replacement") return { ...observation, runtimeIdentity: replacement };
+				if (fault === "missing-capture") return { ...observation, runtimeCapture: undefined };
+				const capture = observation.runtimeCapture!;
+				if (fault === "unsupported-capture") return { ...observation, runtimeCapture: {
+					...capture, provenance: { ...capture.provenance, schemaVersion: 2 as 1 },
+				} };
+				return { ...observation, runtimeCapture: { ...capture,
+					trace: new Uint8Array(fault === "empty-capture" ? 0 : CFD_RUNTIME_TRACE_BYTE_LIMIT + 1),
+				} };
+			},
+		});
+		expect(result.summary.qualified).toBe(false);
+		expect(result.summary.failures).toContainEqual(expect.objectContaining({
+			code: fault === "replacement" ? "identity-runtime-mismatch" : "runtime-capture-invalid",
+			runId: "repeat-medium-2",
+		}));
+	});
+
+	test.each(["Uint8Array", "Buffer"])("snapshots each observed identity and %s capture before later runs can mutate them", async (byteType) => {
+		const root = await mkdtemp(join(tmpdir(), "aerotui-qualification-runtime-snapshot-"));
+		temporaryRoots.push(root);
+		const mutable = { ...runtimeIdentity, artifacts: runtimeIdentity.artifacts.map((artifact) => ({ ...artifact })) };
+		const trace = byteType === "Buffer" ? Buffer.from("first observed runtime") : encoder.encode("first observed runtime");
+		const result = await runQualificationTransaction({
+			caseDefinition: definition, plan: buildPlan(), outputDirectory: join(root, "evidence"),
+			artifactPathPrefix: "evidence/runtime-snapshot", now: () => new Date("2026-09-02T12:00:00.000Z"),
+			executeRun: async (run) => {
+				const observation = observationFor(run);
+				if (run.id === "mesh-coarse") return { ...observation, runtimeIdentity: mutable,
+					runtimeCapture: { ...observation.runtimeCapture!, trace },
+				};
+				mutable.artifacts[0].sha256 = "a".repeat(64);
+				mutable.sha256 = computeCfdRuntimeIdentityDigest(mutable);
+				trace.fill(0);
+				return observation;
+			},
+		});
+		expect(result.summary.qualified).toBe(true);
+		const first = result.evidence.runtimeObservations!.find(({ runId }) => runId === "mesh-coarse")!;
+		expect(first.runtimeSha256).toBe(runtimeIdentity.sha256);
+		expect(first.artifact.sha256).toBe(digest("first observed runtime"));
+		expect(await readFile(join(root, "evidence/raw/00-mesh-coarse/runtime.trace"), "utf8")).toBe("first observed runtime");
+	});
+
+	test.each(["mesh-coarse", "repeat-medium-2", "perturb-alpha-upper"])("requires observed runtime identity for %s", async (missingRunId) => {
+		const root = await mkdtemp(join(tmpdir(), "aerotui-qualification-runtime-"));
+		temporaryRoots.push(root);
+		const result = await runQualificationTransaction({
+			caseDefinition: definition,
+			plan: buildPlan(),
+			outputDirectory: join(root, "evidence"),
+			artifactPathPrefix: "evidence/runtime-identity",
+			now: () => new Date("2026-09-02T12:00:00.000Z"),
+			executeRun: async (run) => ({
+				...observationFor(run),
+				...(run.id === missingRunId ? { runtimeIdentity: undefined } : {}),
+			}),
+		});
+		expect(result.summary.failures).toContainEqual(expect.objectContaining({
+			code: "identity-runtime-mismatch", runId: missingRunId,
+		}));
+		expect(result.summary.qualified).toBe(false);
+	});
+
 	test.each([
 		{ runId: "mesh-coarse", maximum: 1.000001 },
 		{ runId: "mesh-fine", maximum: 100 },
@@ -430,7 +517,7 @@ describe("CFD qualification runner", () => {
 		const root = await mkdtemp(join(tmpdir(), "aerotui-qualification-passing-manifest-"));
 		temporaryRoots.push(root);
 		const payload: Omit<SupportManifest, "revision"> = {
-			schemaVersion: 1,
+			schemaVersion: 2,
 			generatedAt: "2026-09-01T00:00:00.000Z",
 			disabledPresets: ["scale-resolving-3d"],
 			entries: [],
@@ -460,12 +547,13 @@ describe("CFD qualification runner", () => {
 		const sentinelManifest = '{"sentinel":"unchanged"}\n';
 		await writeFile(supportManifestPath, sentinelManifest);
 		const manifestPayload: Omit<SupportManifest, "revision"> = {
-			schemaVersion: 1,
+			schemaVersion: 2,
 			generatedAt: "2026-09-01T00:00:00.000Z",
 			disabledPresets: ["scale-resolving-3d"],
 			entries: [
 				{
-					id: "su2:su2:8.5.0:linux:x64:low-speed-steady",
+					id: `su2:su2:8.5.0:linux:x64:low-speed-steady:${runtimeIdentity.sha256}`,
+					runtimeIdentity,
 					backend: "su2",
 					distributionFamily: "su2",
 					backendVersion: "8.5.0",
@@ -531,7 +619,7 @@ describe("CFD qualification runner", () => {
 		expect(supportManifest.entries).toHaveLength(1);
 		const patch = await readFile(join(outputDirectory, "summary", "support-manifest.patch"), "utf8");
 		expect(patch).toContain("--- a/src/integrations/cfd/qualification/support-manifest.json");
-		expect(patch).toContain('-      "id": "su2:su2:8.5.0:linux:x64:low-speed-steady"');
+		expect(patch).toContain(`-      "id": "su2:su2:8.5.0:linux:x64:low-speed-steady:${runtimeIdentity.sha256}"`);
 		expect((await readdir(root)).some((name) => name.includes(".staging-"))).toBe(false);
 	});
 
