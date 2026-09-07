@@ -1,4 +1,4 @@
-"""Held mmap backing objects for the single-threaded diagnostic supervisor.
+"""Held mmap backing objects for exclusively supervised diagnostic operations.
 
 Only the parent owns these descriptors. Path strings are diagnostic hints;
 identity comes from the tracee's original descriptor at syscall entry, the
@@ -151,10 +151,10 @@ class MappingLedger:
         if not 0 < self.program_break <= U64_MAX:
             raise RuntimeFileError("invalid initial program break")
 
-    def retain(self, descriptor):
-        # The only tracee thread is stopped before this syscall. No other
-        # process/thread sharing its descriptor table is allowed to exist.
-        link = f"/proc/{self.pid}/fd/{descriptor}"
+    def retain(self, descriptor, owner_pid=None):
+        # The owner and all peers sharing its descriptor table are stopped
+        # before inspection. Other sharing processes are unsupported.
+        link = f"/proc/{owner_pid if owner_pid is not None else self.pid}/fd/{descriptor}"
         try:
             before_open = os.stat(link)
         except FileNotFoundError:
@@ -230,7 +230,7 @@ class MappingLedger:
             raise RuntimeFileError("mapping region limit")
         self.record("MMAP", start, end - start, backing.identifier, offset)
 
-    def enter(self, number, arguments):
+    def enter(self, number, arguments, owner_pid=None):
         if self.pending is not None:
             raise RuntimeFileError("missing mapping syscall exit")
         if number not in (9, 11, 12, 25):
@@ -239,7 +239,7 @@ class MappingLedger:
             raise RuntimeFileError("huge-page mapping is unsupported")
         backing = None
         if number == 9 and not arguments[3] & 0x20:  # MAP_ANONYMOUS ignores fd.
-            backing = self.retain(arguments[4])
+            backing = self.retain(arguments[4], owner_pid)
         if number == 25:
             start, end = checked_range(arguments[0], arguments[1])
             if any(region.start < end and region.end > start for region in self.regions):

@@ -7,7 +7,8 @@ It does not create qualification evidence or complete execution identity.
 The default mode records loader notifications. The optional `--runtime-files`
 mode also hashes the original backing files of observed userspace ELF mappings.
 Adding `--launch-dir` prepares and verifies the initial executable and interpreter
-through a held launch profile as well. Every mode remains diagnostic-only.
+through a held launch profile as well. `--threads` adds supervision of a single
+shared-memory thread group with that held profile. Every mode remains diagnostic-only.
 
 Build the observer in a private temporary directory:
 
@@ -43,11 +44,12 @@ protects the attached process. Handled signals are forwarded. Python's ignored
 SIGPIPE/SIGXFZ/SIGXFSZ dispositions are restored before exec, as in Python's
 `subprocess` default. Exit and observer finalization are separate records.
 
-This first transport accepts a single process and thread. It rejects fork,
+The default transport accepts a single process and thread. It rejects fork,
 vfork, clone and clone3 before those syscalls execute; this also excludes
 `CLONE_UNTRACED`. Re-exec and job-control stops are unsupported and terminate the
 owned diagnostic command with a capture error. Only the launcher's own bootstrap
-SIGSTOP is suppressed. OpenMP and MPI runs therefore need later supervision work.
+SIGSTOP is suppressed. The optional threaded transport below supports a bounded
+OpenMP-style thread group; process trees and MPI remain unsupported.
 
 Limits are 8,448 bytes per notification, 4,095 bytes per encoded path, 512 object
 opens, 100,000 trace records and 16 MiB total trace output. A lower output cap can
@@ -130,6 +132,53 @@ or activate a production CFD setup.
 
 ## Formats and remaining work
 
+### Shared thread group
+
+Add `--threads` together with `--runtime-files --launch-dir /new/absolute/path`
+to use the seized transport. A parent-owned bootstrap pipe prevents exec before
+attachment. The read handle is moved if it collides with reserved interpreter
+descriptor 198. The child closes it before exec; no collector handles remain
+inside application code.
+
+The parent tracks actual clone events and inherited newborn stops, including
+either delivery order. Every child must belong to the owned thread group and
+share its VM, descriptor table and signal handlers. Before inspecting a mapping
+entry, mutable clone3 arguments or a loader notification, the parent stops all
+other live threads. Only that operation's owner resumes until its syscall result
+is observed. Interrupted peer stops remain queued and cannot consume the owner's
+pending mapping operation. Backing descriptors are retained through the stopped
+owner's `/proc/TID/fd/N`, including after the original leader calls pthread_exit.
+
+Each thread has both an exit-stop record and an actual terminal wait. Normal
+exit_group can invalidate a peer's already-reported syscall stop: ptrace may
+return ESRCH, or syscall inspection may return NONE at the newer exit stop.
+The collector then discards that thread's stale queued stop and waits for fresh
+exit evidence before treating it as quiescent. Later ordinary activity fails
+capture. An exclusive mapping owner dying without its syscall result still
+fails; no mapping result is invented to accept shutdown. Cancellation and parent
+death kill the owned group, and cleanup drains actual terminal waits.
+
+Limits are 256 active threads and 4,096 births, with no TID reuse. Nonsharing
+clones, process creation, re-exec, descriptor-table unshare and job control are
+unsupported, in addition to the mapping restrictions above. The observer and
+held launch semantics are unchanged.
+
+The `AEROTUI-AUDIT-THREADED` v1 format retains the actual notification owner TID,
+THREAD_START parent/flags, THREAD_EXIT_STOP and THREAD_EXIT. Its bounded parser
+checks complete thread lifecycles before projecting the mapped v2 stream. An
+OPEN association must be the immediately adjacent raw record from the same
+thread, including across lifecycle records. Its result also always returns
+`executionVerified: false`.
+
+Native tests cover concurrent dlopen/mmap, descriptor reuse, newborn ordering,
+leader-first exit, interrupted reads, handled signals, worker-pool shutdown and
+the stale-stop race, unsupported operations, cancellation and supervisor death.
+A real two-thread SU2 one-iteration comparison preserves history, surface CSV
+and binary restart byte for byte. This is diagnostic mechanics and output
+preservation evidence, not numerical qualification or general process coverage.
+
+### Parser contract
+
 The `AEROTUI-AUDIT-NOTIFICATIONS` v1 header contains the owned process ID. Each
 line has a contiguous supervisor sequence, process ID and record kind. `EXEC`,
 `SIGNAL`, `EXIT`, `SIGNAL_EXIT` and `COMPLETE` describe the owned process.
@@ -151,7 +200,7 @@ through the original parser. Full ELF-segment checks are performed by the parent
 against its held file contents; the parser cannot re-read contents from a hash.
 It too **always returns `executionVerified: false`**.
 
-Full runtime normalization, threads/process trees, per-solve currentness, cache
+Full runtime normalization, process trees, per-solve currentness, cache
 invalidation, accepted managed layouts and native packaging remain issue
 [#390](https://github.com/sebishogun/Aerotui/issues/390). This format cannot be
 substituted for the qualification contract's required runtime identity/capture.
@@ -166,6 +215,7 @@ Run the native and parser selection:
 ```bash
 AEROTUI_RUN_CFD_RUNTIME_INTEGRATION=1 bun test \
   src/__tests__/integration/cfd-runtime-audit.integration.test.ts \
+  src/__tests__/integration/cfd-runtime-threads.integration.test.ts \
   src/__tests__/integrations/cfd/runtime-audit.test.ts \
   src/__tests__/integrations/cfd/runtime-mapped.test.ts
 ```
@@ -175,6 +225,8 @@ Native tests are opt-in and skip outside Linux x64. Set
 
 References: [glibc audit callbacks](https://man7.org/linux/man-pages/man7/rtld-audit.7.html),
 [ptrace](https://man7.org/linux/man-pages/man2/ptrace.2.html),
+[kernel ptrace stop transitions](https://raw.githubusercontent.com/torvalds/linux/v6.12/kernel/ptrace.c),
+[kernel group exit](https://raw.githubusercontent.com/torvalds/linux/v6.12/kernel/exit.c),
 [original descriptors](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html),
 [mmap](https://man7.org/linux/man-pages/man2/mmap.2.html),
 [filesystem identification](https://man7.org/linux/man-pages/man2/statfs.2.html),

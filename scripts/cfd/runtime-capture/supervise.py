@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Linux x64 diagnostic notification transport, NOT runtime qualification.
 
-Run only through an owned process runner with a deadline. This first transport
-supports a single process/thread: process-creation and job-control stops fail
-explicitly. Complete execution identity is deliberately not claimed.
+Run only through an owned process runner with a deadline. Default mode supports
+one thread; the optional seized mode supports one shared-memory thread group.
+Process creation and job-control stops fail. Complete identity is not claimed.
 """
 import argparse
 import ctypes
+import fcntl
 import os
 import platform
 import re
@@ -75,7 +76,7 @@ class Trace:
         self.write("\t".join(map(str, (self.sequence, pid, kind, *fields))))
 
 
-def read_event(pid, address, size):
+def read_memory(pid, address, size):
     if not 0 < size <= MAX_EVENT or not 0 < address < (1 << 64) - size:
         raise CaptureError("invalid notification bounds")
     buffer = ctypes.create_string_buffer(size)
@@ -83,8 +84,12 @@ def read_event(pid, address, size):
     count = libc.process_vm_readv(pid, ctypes.byref(local), 1, ctypes.byref(remote), 1, 0)
     if count != size:
         raise CaptureError("short notification read")
+    return buffer.raw
+
+
+def read_event(pid, address, size):
     try:
-        text = buffer.raw.decode("ascii")
+        text = read_memory(pid, address, size).decode("ascii")
     except UnicodeDecodeError as error:
         raise CaptureError("non-ASCII notification") from error
     if any(ord(c) < 32 and c != "\t" for c in text) or any(ord(c) > 126 for c in text):
@@ -147,25 +152,35 @@ class Handshake:
             raise CaptureError("invalid observer notification")
 
 
-def child_main(parent, command, environment, launch=None):
+def child_main(parent, command, environment, launch=None, bootstrap_fd=None):
     try:
         # Protect the fork-to-ptrace window as well as later tracer death.
         if libc.prctl(1, signal.SIGKILL, 0, 0, 0) or os.getppid() != parent:
             os._exit(126)
+        if launch is not None and bootstrap_fd == 198:
+            # The pipe can occupy the launch profile's interpreter slot in a
+            # valid descriptor layout. Move it before that slot is replaced.
+            bootstrap_fd = fcntl.fcntl(bootstrap_fd, fcntl.F_DUPFD_CLOEXEC, 3)
+            os.close(198)
         retained = launch.child_descriptors() if launch is not None else ()
         # This post-fork child is single-threaded. Snapshot actual descriptors;
         # Python builds without close_range otherwise loop over billions of
         # numbers in closerange(3, INT_MAX). listdir closes its own handle.
         for name in os.listdir("/proc/self/fd"):
             descriptor = int(name)
-            if descriptor >= 3 and descriptor not in retained:
+            if descriptor >= 3 and descriptor not in retained and descriptor != bootstrap_fd:
                 try:
                     os.close(descriptor)
                 except OSError as error:
                     if error.errno != 9:  # The listdir handle is already closed.
                         raise
-        ptrace(TRACEME, 0)
-        os.kill(os.getpid(), signal.SIGSTOP)
+        if bootstrap_fd is None:
+            ptrace(TRACEME, 0)
+            os.kill(os.getpid(), signal.SIGSTOP)
+        else:
+            if os.read(bootstrap_fd, 1) != b"R":
+                os._exit(126)
+            os.close(bootstrap_fd)
         # Match subprocess restore_signals: Python ignores these signals,
         # and exec preserves ignored dispositions in the solver otherwise.
         for name in ("SIGPIPE", "SIGXFZ", "SIGXFSZ"):
@@ -356,6 +371,7 @@ def main():
     parser.add_argument("--max-trace-bytes", type=int, default=MAX_TRACE)
     parser.add_argument("--runtime-files", action="store_true", help="retain original mmap backing files (diagnostic, initial ELF loads unverified)")
     parser.add_argument("--launch-dir", help="prepare and verify held initial ELF objects in this new directory (requires --runtime-files)")
+    parser.add_argument("--threads", action="store_true", help="capture a shared-memory thread group (requires --runtime-files and --launch-dir)")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if args.command[:1] == ["--"]:
@@ -366,6 +382,8 @@ def main():
         parser.error("a command and a trace limit in 1..16777216 are required")
     if args.launch_dir and not args.runtime_files:
         parser.error("--launch-dir requires --runtime-files")
+    if args.threads and (not args.runtime_files or not args.launch_dir):
+        parser.error("--threads requires --runtime-files and --launch-dir")
 
     def interrupted(number, _frame):
         raise CaptureError(f"supervisor interrupted by signal {number}")
@@ -380,6 +398,9 @@ def main():
         trace = Trace(args.trace, args.max_trace_bytes)
         if args.launch_dir:
             launch = HeldLaunch(args.command[0], args.launch_dir)
+        if args.threads:
+            from thread_capture import collect_threaded
+            return collect_threaded(args, trace, observer_fd, launch, sys.modules[__name__])
         return collect(args, trace, observer_fd, launch)
     except (CaptureError, RuntimeFileError, OSError, UnicodeError) as error:
         if trace is not None:

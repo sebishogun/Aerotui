@@ -1,6 +1,6 @@
 # AeroTUI Full Release Roadmap
 
-- **Updated:** 2026-09-06
+- **Updated:** 2026-09-07
 - **Baseline:** `185af141b452d71ddc4f8ba0cf5813befe376954`, package version `0.7.2`
 - **Overall status:** Development; not ready for a stable student release
 - **Purpose:** Coordinate all remaining release work, including work previously done in worktrees. This is a roadmap, not evidence that a milestone has passed or authorization to publish.
@@ -384,12 +384,14 @@ editing. General setup and feature-specific setup use the same plans.
   and reject unknown identity. This does not establish live runtime collection.
 - [ ] Complete native runtime collection and bind current qualification
   eligibility to it (#390), including replacements and setup/cache invalidation.
-  A reviewed, opt-in single-threaded Linux collector preserves solver output,
+  An opt-in Linux collector preserves solver output,
   owns process cleanup and hashes original userspace mmap backing files. Its
   optional held launch verifies the initial executable/interpreter and records
-  the exact managed transformation. Thread/tree coverage, normalized execution
+  the exact managed transformation. The optional shared-thread-group profile
+  now captures real two-thread SU2 shutdown with byte-identical outputs, including
+  a corrected stale ptrace-stop race. Process-tree coverage, normalized execution
   identity, accepted managed layouts and normal application integration remain
-  open; native probes remain diagnostic-only.
+  open; all native probes remain diagnostic-only.
 - [ ] Pin reviewed qualification environments and replace `UNREVIEWED` inputs.
   Retain raw logs, mesh metrics, solver settings, hashes and summaries.
 - [ ] Qualify each backend independently against reference data: symmetry,

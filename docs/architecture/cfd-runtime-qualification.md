@@ -66,12 +66,24 @@ ELF inputs, source mutation, mismatched execution and supervisor death are teste
 The profile relocates executable-relative resource lookup and is not an installed
 or qualified managed layout.
 
-Both bounded parsers always return `executionVerified: false`. Without held
+The optional `--threads` profile now supervises one shared-memory thread group
+through actual clone/newborn events and complete thread exit records. It stops
+peers around mutable notifications and mapping operations and retains backing
+files through the stopped owner's descriptor table. Native coverage includes
+leader-first exit, interrupted reads, concurrent loading, descriptor reuse,
+worker-pool shutdown and supervisor death. Normal group shutdown can invalidate
+an earlier syscall stop; the collector requires fresh exit evidence rather than
+silently accepting ptrace ESRCH or missing syscall classification. A mapping
+owner that exits without its syscall result still invalidates capture.
+
+All bounded parsers always return `executionVerified: false`. Without held
 launch, initial executable/interpreter objects remain explicitly unverified.
-The profile rejects process/thread creation, re-exec and job-control stops,
-alongside its documented unsupported mapping routes. Native mechanics tests and
-a one-iteration, single-threaded SU2 output-preservation comparison pass with the
-held launch too. These checks accept neither CFD accuracy nor the full collector.
+Default mode rejects thread creation; the threaded profile requires shared VM,
+files and signal handlers. Both reject process creation, re-exec and job-control
+stops, alongside the documented unsupported mapping routes. Native mechanics
+tests and one-iteration SU2 output-preservation comparisons pass with the held
+launch at one and two threads. These checks accept neither CFD accuracy nor the
+full collector.
 
 No production native collector supplies this contract yet. The capture format
 name `linux-glibc-audit` is reserved for the planned collector; passing that name

@@ -2489,3 +2489,74 @@ review. Source, native fixtures, the long-interpreter review reproducer, final
 SU2 profile/prepared executable and outputs, logs and commit patch are retained
 in the primary checkout's
 `.worktrees/release-evidence/runtime-held-launch-20260907/`.
+
+## 2026-09-07 — Capture a shared CFD thread group (#390)
+
+The optional diagnostic `--threads` profile now supervises a single Linux x64
+thread group with the held executable/interpreter launch. A parent-owned pipe
+gates exec until SEIZE/EXITKILL attachment. Both orders of actual clone/newborn
+events are supported; every child must share VM, files and signal handlers and
+belong to the owned group. Limits are 256 active threads and 4,096 births, with
+no TID reuse. Processes, nonsharing clones, descriptor-table unshare, re-exec,
+job-control stops and the existing unsupported mapping routes remain rejected.
+
+Mapping entries, mutable clone arguments and loader notifications stop all peer
+threads before inspection. Only the operation owner resumes until its syscall
+result; interrupted peer events stay queued. Retention uses that stopped TID's
+descriptor path, which remains available after the leader calls pthread_exit.
+The bounded threaded parser validates actual owners, thread lifecycles and
+immediate raw OPEN/association adjacency before projecting the mapped v2 stream.
+It still returns `executionVerified: false`.
+
+Review/native regressions found and corrected three concrete defects: bootstrap
+pipe descriptor 198 could collide with the held interpreter, leader FD paths
+disappear before worker FD paths, and projecting away thread lifecycle records
+could mask a changed OPEN association owner or an intervening record. Concurrent
+descriptor replacement review also checks retained file contents against the
+actual mapped bytes; all 20 controlled mappings matched.
+
+The first real two-thread SU2 comparison exposed another error after the solver
+printed Exit Success: normal exit_group invalidated a peer's previously reported
+ptrace stop. The collector returned 125, and that failed trace/profile is retained.
+A deterministic native regression also reproduced successful syscall inspection
+returning NONE at the newer exit stop. The correction retains the thread in an
+awaiting-exit state until fresh kernel exit evidence arrives, removes stale queued
+stops, and rejects later ordinary activity. A mapping owner exiting without its
+syscall result still fails capture; pending results are never fabricated.
+
+Validation on this Linux x64 host:
+
+- The settled affected selection passes **160 tests, 0 failures, 2,321 assertions**
+  across five native/parser/security-inventory files (12.24 seconds).
+- Independent review accepted the shutdown correction using the original native
+  stale-stop reproducer. Its focused run found a test-only startup race: if the
+  supervisor dies before the child installs its parent-death signal, the child
+  can safely refuse exec with exit 126. The fixture now accepts that outcome
+  only before attachment, with empty output and all tasks gone; active shutdown
+  still requires SIGKILL. Three focused cases, including deliberately delayed
+  child startup, pass with 12 assertions. Review accepted this final correction.
+- Native coverage includes concurrent dlopen/mmap, reordered newborn stops,
+  descriptor collision, leader-first exit, interrupted read resumption, handled
+  signals, unjoined worker shutdown, the forced stale-stop race, unsupported
+  process/descriptor operations, cancellation and supervisor death.
+- Typecheck, lint (621 files), Python syntax parsing and whitespace checks pass.
+- One fresh corrected observed SU2 run reuses the retained successful two-thread
+  direct baseline. Both use the corrected 8.5.0 executable, the 9,403-cell case
+  and one iteration. The final trace parses with two threads, nine ELF hashes,
+  two initial objects and 18 notifications. History, surface CSV and binary
+  restart match the direct outputs byte for byte. The failed first capture is
+  preserved separately. This accepts output preservation, not CFD convergence.
+- No UI changes or visual tests. Normal startup, dependency detection and solve
+  paths do not invoke this development tool.
+
+The security inventory contains 738 paths: 714 pending, 18 fixed and six
+reviewed-clean. The new collector, parser and native test remain pending security
+review. Raw fixtures, review reproductions, failed/corrected SU2 captures, source
+profiles and validation logs are retained in the primary checkout's
+`.worktrees/release-evidence/runtime-threads-20260907/`.
+
+No full release gate is newly accepted by this batch. Process-tree coverage,
+normalized runtime identity, production qualification integration, currentness,
+setup/cache invalidation and accepted managed packaging remain #390 work.
+Corrected SU2 installation/activation and the complete scientific studies remain
+separate gates; the support manifest still contains zero qualified entries.
