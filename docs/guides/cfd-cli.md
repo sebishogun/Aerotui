@@ -20,7 +20,11 @@ it does not run a solver capability case. A first scan can take several seconds.
 Setup changes invalidate the cached installation evidence.
 
 For an explicit operation check, use `aerotui doctor --feature openfoam --verify`
-or `aerotui doctor --feature su2 --verify`. The [SU2 setup guide](su2-setup.md)
+or `aerotui doctor --feature su2 --verify`. To also check fresh pressure and
+velocity export, run `aerotui doctor --feature openfoam-fields --verify`. This
+creates and removes a private one-step case and checks both surface and volume
+files. It verifies that the tools work together; convergence, scientific accuracy
+and interactive field viewing require separate checks. The [SU2 setup guide](su2-setup.md)
 describes selecting and verifying an existing SU2/Gmsh pair.
 
 ## Select a backend and fidelity

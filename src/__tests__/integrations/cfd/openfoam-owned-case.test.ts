@@ -110,15 +110,16 @@ function fakeOpenFOAMSolver(calls: RunCommandTreeArgvOptions[]): CfdArgvRunner {
 	return async (command) => {
 		calls.push(command);
 		if (!command.cwd) throw new Error("OpenFOAM solver omitted cwd");
+		const iterations = readFileSync(join(command.cwd, "system/controlDict"), "utf8").match(/endTime\s+(\d+);/)![1];
 		if (command.args.some((argument) => argument.endsWith("foamToVTK"))) {
+			const index = command.args.includes("-legacy") ? 0 : iterations;
 			const vtkDirectory = join(command.cwd, "VTK");
 			const surfaceDirectory = join(vtkDirectory, "airfoil-wall");
 			mkdirSync(surfaceDirectory, { recursive: true });
-			writeFileSync(join(vtkDirectory, "owned_2500.vtk"), "volume vtk\n");
-			writeFileSync(join(surfaceDirectory, "airfoil-wall_2500.vtk"), "surface vtk\n");
+			writeFileSync(join(vtkDirectory, `owned_${index}.vtk`), "volume vtk\n");
+			writeFileSync(join(surfaceDirectory, `airfoil-wall_${index}.vtk`), "surface vtk\n");
 			return commandResult();
 		}
-		const iterations = readFileSync(join(command.cwd, "system/controlDict"), "utf8").match(/endTime\s+(\d+);/)![1];
 		const finalDirectory = join(command.cwd, iterations);
 		mkdirSync(finalDirectory, { recursive: true });
 		for (const field of ["p", "U", "nuTilda", "nut", "phi", "yPlus"]) {
@@ -955,6 +956,48 @@ describe("owned OpenFOAM low-speed case", () => {
 			modelEvidence: { iterations: 1, CL: 0.01, CD: 0.2, CM: -0.01 },
 		});
 		expect(calls.flatMap(({ args }) => args)).not.toContain(facts.tutorialsDir);
+		expect(existsSync(temporaryRoot)).toBe(false);
+	});
+
+	test.each(["valid", "malformed", "missing-snapshot", "timeout", "cancel"] as const)("owned field verification cleans up after %s export", async mode => {
+		const calls: RunCommandTreeArgvOptions[] = [];
+		const tools = fakeOpenFOAMTools(calls), solver = fakeOpenFOAMSolver(calls);
+		const facts: OpenFOAMEnvironmentFacts = {
+			activationScript: "/fake/etc/bashrc", project: "OpenFOAM", projectDir: "/fake", version: "13", tutorialsDir: "",
+			executablePaths: { foamRun: "/fake/foamRun", gmsh: "/fake/gmsh", gmshToFoam: "/fake/gmshToFoam", checkMesh: "/fake/checkMesh", foamToVTK: "/fake/foamToVTK" },
+		};
+		const controller = new AbortController(), temporaryRoot = join(home, "field-probe");
+		let exported = false;
+		const result = await runOpenFOAMOwnedCapabilityProbe(facts, { temporaryRoot, verifyFields: true, signal: controller.signal, run: async command => {
+			if (command.args.includes("-help")) return commandResult();
+			if (command.args.includes(facts.executablePaths.foamRun)) {
+				await solver(command);
+				writeFileSync(join(command.cwd!, "postProcessing/forceCoefficients/0/coefficient.dat"), "# Time Cm Cd Cl\n1 -0.01 0.2 0.01\n");
+				if (mode === "missing-snapshot") rmSync(join(command.cwd!, "1/U"));
+				return commandResult();
+			}
+			if (command.args.includes(facts.executablePaths.foamToVTK)) {
+				exported = true;
+				expect(command.args.slice(-6)).toEqual(["-ascii", "-useTimeName", "-time", "1:1", "-fields", "(p U)"]);
+				if (mode === "timeout") return { ...commandResult(), success: false, timedOut: true };
+				if (mode === "cancel") { controller.abort(); return { ...commandResult(), success: false, cancelled: true }; }
+				const directory = join(command.cwd!, "VTK"); mkdirSync(join(directory, "airfoil-wall"), { recursive: true });
+				for (const kind of ["surface", "volume"] as const) {
+					const geometry = kind === "surface" ? "DATASET POLYDATA\n" : "DATASET UNSTRUCTURED_GRID\n";
+					const elements = kind === "surface" ? "POLYGONS 1 5\n4 0 1 2 3\n" : "CELLS 1 5\n4 0 1 2 3\nCELL_TYPES 1\n10\n";
+					const text = "# vtk DataFile Version 2.0\nowned\nASCII\n" + geometry + "POINTS 4 float\n0 0 0 1 0 0 0 1 0 0 0 1\n" + elements + "POINT_DATA 4\nFIELD attributes 2\np 1 4 float\n0 0 0 0\nU 3 4 float\n0 0 0 0 0 0 0 0 0 0 0 0\n";
+					writeFileSync(join(directory, kind === "surface" ? "airfoil-wall/airfoil-wall_1.vtk" : "case_1.vtk"), mode === "malformed" ? "bad vtk\n" : text);
+				}
+				return commandResult();
+			}
+			return tools(command);
+		} });
+		expect(result.modelProbePassed).toBe(true);
+		expect(result.modelEvidence?.iterations).toBe(1);
+		expect(result.fieldExportPassed).toBe(mode === "valid");
+		expect(exported).toBe(mode !== "missing-snapshot");
+		if (mode === "valid") expect(result.fieldEvidence).toMatchObject({ iteration: 1, fields: ["p", "U"], surfacePoints: 4, volumeElements: 1 });
+		else expect(result.fieldEvidence).toBeUndefined();
 		expect(existsSync(temporaryRoot)).toBe(false);
 	});
 

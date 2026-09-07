@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstat, readFile, readdir, stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { arch, platform } from "node:os";
 import { join } from "node:path";
 import { AEROTUI_VERSION } from "../../../version";
@@ -52,6 +52,7 @@ import {
 	createActivatedOpenFOAMRunner,
 } from "../openfoam/command";
 import { OPENFOAM_TUTORIAL_CONTRACT } from "../openfoam/physical-contract";
+import { requireFinalFieldSnapshot, discoverOwnedFieldArtifacts, openFOAMFieldArguments } from "../openfoam/field-artifacts";
 import { readOpenFOAMYPlus } from "../openfoam/y-plus";
 import {
 	OPENFOAM_LOW_SPEED_STEADY_PRESET,
@@ -74,7 +75,6 @@ const OPENFOAM_SOLVER_TIMEOUT_MS = 45 * 60 * 1_000;
 const OPENFOAM_FIELD_TIMEOUT_MS = 2 * 60 * 1_000;
 const MAXIMUM_PROCESS_OUTPUT_BYTES = 16 * 1024 * 1024;
 const MAXIMUM_FORCE_BYTES = 256 * 1024 * 1024;
-const MAXIMUM_FIELD_BYTES = 512 * 1024 * 1024;
 const SUPPORTED_FIELD_EXPORTS = ["p", "U", "nuTilda", "nut"] as const;
 const DIVERGENCE_PATTERN = /\b(?:diverg(?:ed|ence|ent)|nan|floating point exception)\b/i;
 // This normal startup message enables trapping; it does not report a fault.
@@ -438,74 +438,6 @@ async function readOwnedForces(caseDir: string): Promise<{
 		backend: "openfoam",
 		retryable: false,
 	});
-}
-
-async function requireFinalFieldSnapshot(caseDir: string, iteration: number): Promise<void> {
-	try {
-		const directory = join(caseDir, String(iteration));
-		if (!(await lstat(directory)).isDirectory()) throw new Error("final time is not a directory");
-		for (const field of ["p", "U", "nuTilda", "nut", "phi", "yPlus"]) {
-			const entry = await lstat(join(directory, field));
-			if (!entry.isFile() || entry.size <= 0 || entry.size > MAXIMUM_FIELD_BYTES) {
-				throw new Error(`final field ${field} is not a nonempty bounded regular file`);
-			}
-		}
-	} catch (cause) {
-		throw new CfdError("field-conversion-failure", `OpenFOAM final snapshot ${iteration} is missing or incomplete`, {
-			backend: "openfoam", retryable: false, cause,
-		});
-	}
-}
-
-async function readVtkArtifact(
-	directory: string,
-	kind: "surface" | "volume",
-): Promise<CfdArtifactDescriptor> {
-	let filenames: string[];
-	try {
-		filenames = (await readdir(directory, { withFileTypes: true }))
-			.filter((entry) => entry.isFile() && /\.(?:vtk|vtp|vtu)$/i.test(entry.name))
-			.map((entry) => entry.name)
-			.sort();
-	} catch (cause) {
-		throw new CfdError("field-conversion-failure", `OpenFOAM ${kind} field directory is missing`, {
-			backend: "openfoam",
-			retryable: false,
-			cause,
-		});
-	}
-	const filename = filenames.at(-1);
-	if (!filename) {
-		throw new CfdError("field-conversion-failure", `OpenFOAM ${kind} field output is missing`, {
-			backend: "openfoam",
-			retryable: false,
-		});
-	}
-	const path = join(directory, filename);
-	const bytes = (await stat(path)).size;
-	if (bytes <= 0 || bytes > MAXIMUM_FIELD_BYTES) {
-		throw new CfdError(
-			"field-conversion-failure",
-			`OpenFOAM ${kind} field output size ${bytes} is invalid`,
-			{ backend: "openfoam", retryable: false },
-		);
-	}
-	return Object.freeze({ kind, path, format: "vtk", bytes });
-}
-
-async function discoverOwnedFieldArtifacts(
-	caseDir: string,
-	request: CfdRequest,
-): Promise<readonly CfdArtifactDescriptor[]> {
-	const artifacts: CfdArtifactDescriptor[] = [];
-	const vtkDirectory = join(caseDir, "VTK");
-	if (request.fieldExport.surface) {
-		artifacts.push(await readVtkArtifact(join(vtkDirectory, "airfoil-wall"), "surface"));
-	}
-	if (request.fieldExport.volume) {
-		artifacts.push(await readVtkArtifact(vtkDirectory, "volume"));
-	}
-	return Object.freeze(artifacts);
 }
 
 function ownedProcessFailure(result: RunCommandTreeResult): CfdError {
@@ -877,18 +809,7 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 						&& (request.fieldExport.surface || request.fieldExport.volume)
 					) {
 						await requireFinalFieldSnapshot(caseDir, definition.iterations);
-						const fieldArgs = [
-							capability.executablePaths.foamToVTK,
-							"-ascii",
-						];
-						if (definition.family === "opencfd") fieldArgs.push("-legacy");
-						else fieldArgs.push("-useTimeName");
-						// A single value selects the nearest available time in OpenFOAM.
-						// Equal range bounds plus preflight reject missing final fields.
-						fieldArgs.push("-time", `${definition.iterations}:${definition.iterations}`);
-						if (request.fieldExport.fields.length > 0) {
-							fieldArgs.push("-fields", `(${request.fieldExport.fields.join(" ")})`);
-						}
+						const fieldArgs = openFOAMFieldArguments(capability.executablePaths.foamToVTK, definition.family, definition.iterations, request.fieldExport.fields);
 						const fieldCommand = createActivatedOpenFOAMCommand(
 							capability.activationScript as string,
 							fieldArgs,
@@ -914,7 +835,7 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 							});
 						}
 						if (!fieldResult.success) throw ownedFieldConversionFailure(fieldResult);
-						fieldArtifacts = await discoverOwnedFieldArtifacts(caseDir, request);
+						fieldArtifacts = await discoverOwnedFieldArtifacts(caseDir, request, definition.family);
 					}
 					let forceOutput: Awaited<ReturnType<typeof readOwnedForces>>;
 					try {

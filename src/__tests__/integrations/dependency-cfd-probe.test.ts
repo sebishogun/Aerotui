@@ -80,14 +80,30 @@ test("a failed model case does not recommend reinstalling a detected solver", as
 	expect(status.reason).toContain("model case");
 });
 
-test("field-export help does not count as an exported field", async () => {
-	let argv: string[] = [];
-	const probe = createCfdDependencyProbe({ ...options, run: async call => { argv = call.args; return result("Usage: foamToVTK [OPTIONS]"); } });
-	const status = await probe("foamToVTK", verify);
-	expect(status.state).toBe("detected");
-	expect(status.reason).toContain("field export");
-	expect(argv).toContain(facts.activationScript);
-	expect(argv).toContain(facts.executablePaths.foamToVTK);
+test("a solver step without actual field evidence cannot establish field export", async () => {
+ let requested: boolean | undefined;
+ const probe = createCfdDependencyProbe({ ...options, verifyOpenFOAM: async (_facts, _signal, fields) => {requested=fields;return passed;} });
+ const status = await probe("foamToVTK", verify);
+ expect(status.state).toBe("broken");expect(status.reason).toContain("field export");expect(requested).toBe(true);
+});
+const fieldsPassed = {...passed,fieldExportPassed:true,fieldEvidence:{iteration:1,surfacePoints:4,surfaceElements:1,volumePoints:8,volumeElements:1,fields:["p","U"] as const}};
+test("field, solver and mesh readers share one complete owned field check",async()=>{
+ let calls=0;const probe=createCfdDependencyProbe({...options,verifyOpenFOAM:async(_facts,_signal,fields)=>{calls++;expect(fields).toBe(true);await Bun.sleep(10);return fieldsPassed;}});
+ const statuses=await Promise.all((["openfoam","gmshToFoam","checkMesh","foamToVTK"] as const).map(id=>probe(id,{...verify,features:["openfoam-fields"]})));
+ expect(calls).toBe(1);expect(statuses.map(s=>s.state)).toEqual(["operational","operational","operational","operational"]);
+});
+test("a failed field export preserves the completed model operation",async()=>{
+ const probe=createCfdDependencyProbe({...options,verifyOpenFOAM:async()=>({...passed,fieldExportPassed:false,fieldError:"missing output"})});
+ const context={...verify,features:["openfoam-fields"] as const};
+ expect((await probe("openfoam",context)).state).toBe("operational");expect((await probe("foamToVTK",context)).state).toBe("broken");
+});
+test("model-only cached proof cannot satisfy a later field check",async()=>{
+ const modes:boolean[]=[];const probe=createCfdDependencyProbe({...options,verifyOpenFOAM:async(_facts,_signal,fields)=>{modes.push(!!fields);return fields?fieldsPassed:passed;}});
+ expect((await probe("openfoam",verify)).state).toBe("operational");expect((await probe("foamToVTK",verify)).state).toBe("operational");expect(modes).toEqual([false,true]);
+});
+test("a failed model does not label the converter broken",async()=>{
+ const probe=createCfdDependencyProbe({...options,verifyOpenFOAM:async()=>({...passed,modelProbePassed:false,modelEvidence:undefined})});
+ expect((await probe("foamToVTK",verify)).state).toBe("detected");
 });
 
 test("SU2 help/version evidence remains separate from an owned CFD solve", async () => {
@@ -230,17 +246,17 @@ test("Gmsh timeout remains inconclusive and removes its owned directory", async 
 	expect(await Bun.file(`${directory}/airfoil.geo`).exists()).toBe(false);
 });
 
-test("cancelling one shared model check leaves another reader running", async () => {
+test.each(["openfoam", "foamToVTK"] as const)("cancelling one shared %s check leaves another reader running", async id => {
 	const first = new AbortController();
 	const second = new AbortController();
 	let finish!: () => void;
 	let started!: () => void;
 	let ownedSignal: AbortSignal | undefined;
 	const running = new Promise<void>(resolve => { started = resolve; });
-	const probe = createCfdDependencyProbe({ ...options, verifyOpenFOAM: async (_facts, signal) => { ownedSignal = signal; started(); await new Promise<void>(resolve => { finish = resolve; }); return passed; } });
-	const one = probe("openfoam", { ...verify, signal: first.signal });
+	const probe = createCfdDependencyProbe({ ...options, verifyOpenFOAM: async (_facts, signal) => { ownedSignal = signal; started(); await new Promise<void>(resolve => { finish = resolve; }); return fieldsPassed; } });
+	const one = probe(id, { ...verify, features: ["openfoam-fields"], signal: first.signal });
 	await running;
-	const two = probe("checkMesh", { ...verify, signal: second.signal });
+	const two = probe("checkMesh", { ...verify, features: ["openfoam-fields"], signal: second.signal });
 	// The second reader crosses several async identity checkpoints before subscribing.
 	await Bun.sleep(0);
 	first.abort();
@@ -250,14 +266,14 @@ test("cancelling one shared model check leaves another reader running", async ()
 	expect((await two).state).toBe("operational");
 });
 
-test("last model-check cancellation waits for owned cleanup", async () => {
+test.each(["openfoam", "foamToVTK"] as const)("last %s cancellation waits for owned cleanup", async id => {
 	const controller = new AbortController();
 	let started!: () => void;
 	let clean!: () => void;
 	const running = new Promise<void>(resolve => { started = resolve; });
-	const probe = createCfdDependencyProbe({ ...options, verifyOpenFOAM: async (_facts, signal) => { started(); await new Promise<void>(resolve => signal.addEventListener("abort", () => { clean = resolve; }, { once: true })); return passed; } });
+	const probe = createCfdDependencyProbe({ ...options, verifyOpenFOAM: async (_facts, signal) => { started(); await new Promise<void>(resolve => signal.addEventListener("abort", () => { clean = resolve; }, { once: true })); return fieldsPassed; } });
 	let settled = false;
-	const pending = probe("openfoam", { ...verify, signal: controller.signal }).then(value => { settled = true; return value; });
+	const pending = probe(id, { ...verify, features: ["openfoam-fields"], signal: controller.signal }).then(value => { settled = true; return value; });
 	await running;
 	controller.abort();
 	await Bun.sleep(0);

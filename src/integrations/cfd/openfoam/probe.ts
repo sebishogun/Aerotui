@@ -24,6 +24,7 @@ import {
 	writeOpenFOAMLowSpeedCase,
 } from "./case";
 import { createActivatedOpenFOAMRunner } from "./command";
+import { requireFinalFieldSnapshot, discoverOwnedFieldArtifacts, openFOAMFieldArguments, inspectOpenFOAMFieldArtifacts, type OpenFOAMFieldEvidence } from "./field-artifacts";
 import {
 	OPENFOAM_LOW_SPEED_STEADY_PRESET,
 	type SupportedOpenFOAMDistribution,
@@ -58,6 +59,9 @@ export interface OpenFOAMCapabilityProbeResult {
 	readonly transitionModels?: readonly string[];
 	/** One finite owned solve step; this is operation evidence, not convergence. */
 	readonly modelEvidence?: Readonly<{ iterations: number; CL: number; CD: number; CM: number }>;
+	readonly fieldExportPassed?: boolean;
+	readonly fieldEvidence?: OpenFOAMFieldEvidence;
+	readonly fieldError?: string;
 }
 
 export interface OpenFOAMProbeHooks {
@@ -80,6 +84,7 @@ export interface OpenFOAMOwnedCapabilityProbeOptions {
 	readonly run?: CfdArgvRunner;
 	readonly signal?: AbortSignal;
 	readonly temporaryRoot?: string;
+	readonly verifyFields?: boolean;
 }
 
 const reportCache = new Map<string, CfdCapabilityReport>();
@@ -430,7 +435,7 @@ export async function runOpenFOAMOwnedCapabilityProbe(
 			mesh: "coarse",
 			backend: "openfoam",
 			iterations: 1,
-			fieldExport: { surface: false, volume: false, fields: [] },
+			fieldExport: options.verifyFields ? { surface: true, volume: true, fields: ["p", "U"] } : { surface: false, volume: false, fields: [] },
 		});
 		const definition = createOpenFOAMLowSpeedCaseDefinition(
 			request,
@@ -474,10 +479,25 @@ export async function runOpenFOAMOwnedCapabilityProbe(
 		});
 		const modelEvidence = modelResult.success && !options.signal?.aborted ? await readOwnedProbeEvidence(caseDir) : undefined;
 		const passed = modelResult.success && modelEvidence !== undefined && !options.signal?.aborted;
+		let fieldEvidence: OpenFOAMFieldEvidence | undefined, fieldError: string | undefined;
+		if (passed && options.verifyFields) {
+			try {
+				const converter = facts.executablePaths.foamToVTK;
+				if (!converter) throw new CfdError("missing-dependency", "foamToVTK is missing from the selected environment");
+				await requireFinalFieldSnapshot(caseDir, 1);
+				const exported = await openfoamRun({ args: openFOAMFieldArguments(converter, family, 1, request.fieldExport.fields),
+					cwd: caseDir, stdin: "ignore", timeout: 30_000, maxOutputBytes: MODEL_PROBE_OUTPUT_LIMIT, signal: options.signal });
+				if (!exported.success) throw new CfdError("field-conversion-failure", "Owned field conversion did not complete");
+				fieldEvidence = await inspectOpenFOAMFieldArtifacts(await discoverOwnedFieldArtifacts(caseDir, request, family), 1, options.signal, family);
+			} catch (cause) {
+				fieldError = cause instanceof CfdError ? cause.message : "Owned field output could not be verified";
+			}
+		}
 		return {
 			executableProbePassed: true,
 			modelProbePassed: passed,
 			unsupportedReasons: passed ? [] : ["SpalartAllmaras owned probe case failed"],
+			...(options.verifyFields ? { fieldExportPassed: !!fieldEvidence && !options.signal?.aborted, fieldEvidence, fieldError } : {}),
 			...(passed
 				? {
 					solverFamilies: [familyPreset.solverFamily],

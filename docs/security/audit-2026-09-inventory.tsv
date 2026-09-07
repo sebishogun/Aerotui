@@ -247,6 +247,7 @@ src/__tests__/integrations/cfd/convergence.test.ts	3	pending
 src/__tests__/integrations/cfd/geometry.test.ts	3	pending
 src/__tests__/integrations/cfd/gmsh-mesh.test.ts	3	pending
 src/__tests__/integrations/cfd/openfoam-adapter.test.ts	3	pending
+src/__tests__/integrations/cfd/openfoam-field-artifacts.test.ts	3	pending
 src/__tests__/integrations/cfd/openfoam-owned-case.test.ts	3	pending
 src/__tests__/integrations/cfd/openfoam-physical-contract.test.ts	3	pending
 src/__tests__/integrations/cfd/openfoam-probe.test.ts	3	pending
@@ -529,6 +530,7 @@ src/integrations/cfd/mesh/types.ts	3	pending
 src/integrations/cfd/openfoam/case.ts	3	pending
 src/integrations/cfd/openfoam/command.ts	3	pending
 src/integrations/cfd/openfoam/detection-cache.ts	5	pending
+src/integrations/cfd/openfoam/field-artifacts.ts	3	pending
 src/integrations/cfd/openfoam/physical-contract.ts	3	pending
 src/integrations/cfd/openfoam/presets.ts	3	pending
 src/integrations/cfd/openfoam/probe.ts	3	pending

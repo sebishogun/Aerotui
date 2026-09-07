@@ -23,7 +23,7 @@ export interface CfdDependencyProbeOptions {
 	readonly detectOpenFOAM?: (signal?: AbortSignal) => Promise<OpenFOAMEnvironmentFacts | null>;
 	readonly openFOAMSetupKey?: () => Promise<string>;
 	readonly openFOAMFingerprint?: (facts: OpenFOAMEnvironmentFacts) => Promise<string>;
-	readonly verifyOpenFOAM?: (facts: OpenFOAMEnvironmentFacts, signal: AbortSignal) => Promise<OpenFOAMCapabilityProbeResult>;
+	readonly verifyOpenFOAM?: (facts: OpenFOAMEnvironmentFacts, signal: AbortSignal, verifyFields?: boolean) => Promise<OpenFOAMCapabilityProbeResult>;
 	readonly support?: (query: CfdManifestQuery) => Promise<ResolvedCfdManifestSupport>;
 	readonly executableFingerprint?: (path: string) => Promise<string | null>;
 	readonly verifySu2?: (solver: string, gmsh: string, signal: AbortSignal) => Promise<Su2SetupVerification>;
@@ -106,15 +106,9 @@ export function createCfdDependencyProbe(options: CfdDependencyProbeOptions = {}
 			}
 			if (!await stillCurrent(key, context.signal)) return observation(id, "not-checked", "OpenFOAM setup changed during inspection; check again", checks, path);
 			if (context.mode === "detect") return observation(id, "detected", "Activated setup detected; model operation has not been verified", checks, path, facts.version, qualification);
-			if (id === "foamToVTK") {
-				const { createActivatedOpenFOAMCommand } = await import("../cfd/openfoam/command");
-				const result = await run({ args: createActivatedOpenFOAMCommand(facts.activationScript, [path, "-help"]), signal: context.signal, stdin: "ignore", timeout: 5000, maxOutputBytes: 32 * 1024, killGraceMs: 150 });
-				if (context.signal.aborted || stopped(result)) return observation(id, "not-checked", "Field-converter inspection did not finish", checks, path);
-				if (!await stillCurrent(key, context.signal)) return observation(id, "not-checked", "OpenFOAM setup changed during verification; check again", checks, path);
-				const valid = result.success && /foamToVTK/.test(`${result.stdout}\n${result.stderr}`);
-				return observation(id, valid ? "detected" : "broken", valid ? "Converter responds; actual field export remains unverified" : "Field converter did not return its expected help response", [...checks, check("converter response", "detection", valid ? "passed" : "failed", "Bounded activated help check")], path, facts.version);
-			}
-			let shared = ownedChecks.get(key);
+			const verifyFields = id === "foamToVTK" || !!context.features?.includes("openfoam-fields");
+			const operationKey = `${key}:${verifyFields ? "fields" : "model"}`;
+			let shared = ownedChecks.get(operationKey);
 			if (!shared || shared.cancelled) {
 				shared = new SharedInspection(async signal => {
 					let interrupted = false;
@@ -123,17 +117,28 @@ export function createCfdDependencyProbe(options: CfdDependencyProbeOptions = {}
 						interrupted ||= stopped(result);
 						return result;
 					};
-					const result = options.verifyOpenFOAM ? await options.verifyOpenFOAM(facts, signal)
-						: await (await import("../cfd/openfoam/probe")).runOpenFOAMOwnedCapabilityProbe(facts, { signal, run: ownedRun });
+					const result = options.verifyOpenFOAM ? await options.verifyOpenFOAM(facts, signal, verifyFields)
+						: await (await import("../cfd/openfoam/probe")).runOpenFOAMOwnedCapabilityProbe(facts, { signal, run: ownedRun, verifyFields });
 					return !interrupted && await stillCurrent(key, signal) ? result : null;
 				});
-				ownedChecks.set(key, shared);
+				ownedChecks.set(operationKey, shared);
 			}
 			const result = await shared.read(context.signal);
 			if (!result || !await stillCurrent(key, context.signal)) return observation(id, "not-checked", "OpenFOAM setup changed or verification did not finish; check again", checks, path);
 			const evidence = result.modelEvidence;
 			const passed = result.executableProbePassed && result.modelProbePassed && evidence?.iterations === 1 && [evidence.CL, evidence.CD, evidence.CM].every(Number.isFinite);
 			checks.push(check("owned OpenFOAM model case", "operation", passed ? "passed" : "failed", passed ? "Meshing, conversion, mesh validation and a finite solver step completed" : "The owned model case did not produce verified numerical output"));
+			if (id === "foamToVTK") {
+				const fields = result.fieldEvidence;
+				const valid = passed && result.fieldExportPassed && fields?.iteration === 1 && fields.fields.length === 2 && fields.fields[0] === "p" && fields.fields[1] === "U"
+					&& [fields.surfacePoints, fields.surfaceElements, fields.volumePoints, fields.volumeElements].every(value => Number.isSafeInteger(value) && value > 0 && value <= 1_000_000);
+				checks.push(check("owned final-time field export", "operation", valid ? "passed" : passed ? "failed" : "inconclusive", valid
+					? "Fresh final surface and volume files contain finite pressure and velocity on a valid mesh"
+					: passed ? "The solver finished but its field export did not produce valid requested output" : "The owned model did not complete, so field export could not be checked"));
+				return observation(id, valid ? "operational" : passed ? "broken" : "detected", valid
+					? "Owned field export passed; convergence and accuracy require separate evidence"
+					: passed ? "Owned field export failed; inspect converter diagnostics" : "Owned model case failed before field export could be verified", checks, path, facts.version);
+			}
 			return observation(id, passed ? "operational" : id === "openfoam" ? "broken" : "detected", passed ? "Owned model case passed; convergence and accuracy require separate evidence" : "Owned model case verification failed; inspect CFD case diagnostics", checks, path, facts.version, qualification);
 		}
 

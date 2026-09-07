@@ -311,7 +311,10 @@ adoption are implemented under #356; TUI setup adopts the report under #392.
 OpenVSP Python geometry and VSPAERO now
 share runtime evidence with the actual bridge and have private operational
 checks. Standalone VSPScript now verifies an owned wing save/reload through its
-actual executable (#408). Desktop OpenVSP, fonts, libraries and provider adapters,
+actual executable (#408). OpenFOAM field setup now verifies fresh surface and
+volume pressure/velocity export using the owned model case (#409); native
+Foundation 13 validation is recorded in the execution ledger. Desktop OpenVSP,
+fonts, libraries and provider adapters,
 feature prompts and remaining installer consumers/routes remain pending.
 
 - [x] Compare that design with independent installers behind a common interface

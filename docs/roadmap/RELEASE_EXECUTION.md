@@ -3910,3 +3910,55 @@ desktop OpenVSP, fonts/libraries/providers, remaining prompts/installer consumer
 and reviewed native install/activation routes. CFD qualification, supported native
 platforms, security review, full student acceptance and publication gates remain
 open; this does not claim full release readiness.
+
+
+## 2026-09-07 — Verify actual OpenFOAM field export (#409)
+
+Explicit `doctor --feature openfoam-fields --verify` now runs the owned one-step
+model and exports its final surface and volume pressure/velocity fields. The
+converter shares that case with solver/conversion/mesh checks in the report.
+Model-only cached proof cannot satisfy a field check. Changed installation or
+execution identity and interrupted work cannot establish readiness; cancelling
+the last reader waits for cleanup. A completed model remains operational if only
+its field export fails.
+
+Setup and production share export arguments, final-snapshot checks and artifact
+lookup. The bounded setup reader checks legacy ASCII structure, connectivity,
+cell types, tuple/component counts and every numeric value before accepting p/U.
+Missing, duplicate, symlinked, wrong-time and malformed files fail. Foundation's
+`-useTimeName` output uses the solver time; OpenCFD v2312's selected-time output
+index starts at zero. Its explicit TimeValue is checked during setup verification.
+The OpenCFD naming/metadata behavior was inspected in the official tagged source;
+its fixtures pass, but native OpenCFD acceptance remains outstanding. This data
+check does not prove correct rendering or interactive viewer behavior.
+
+Validation on Bun 1.3.14, Linux x64:
+
+- Final 11-file selection: **298 pass, zero fail, 3,078 assertions**. This includes
+  field parsing/discovery, model/field failure separation, cancellation/cleanup,
+  shared cache use, backend compatibility, report/collector, CLI/MCP adoption and
+  documentation/security inventory checks. Initial fixture and test-module
+  failures were corrected; their logs remain in the evidence archive.
+- Final typecheck, repository lint and standalone build pass (1,811 assets).
+- Real Foundation 13 exported the private final snapshot successfully: surface
+  172 points / 86 elements; volume 8,454 points / 6,895 elements; finite p/U.
+  Native commands, outputs and the exported case are retained for inspection.
+- The compiled executable ran outside the repository with isolated app/temp data,
+  real HOME and the selected Foundation 13 activation. `doctor --feature
+  openfoam-fields --verify --json` returned ready, completed and exit zero in
+  **17.002 seconds**, using normal report deadlines. All five required components
+  were operational. The private case was removed. OpenMPI left nine empty
+  directories in the isolated TMPDIR; these were recorded and removed afterward.
+  This explicit functional check is not a routine startup benchmark or scientific
+  qualification. Binary SHA-256:
+  `84f294eda90c0702cc53ae4cd4fd7aa09dd6edac972a8e9c9466074601ed86b5`.
+
+Evidence: `.worktrees/release-evidence/openfoam-field-verification-20260907/`.
+The two new source/test paths are pending security review: **779 inventory entries,
+755 pending, 18 fixed, six reviewed-clean**. No UI implementation changed; no TUI
+was opened and no screenshots were taken. The desktop/process check confirmed no
+owned test window remained; the workspace-1 terminal titled Aerotui is Codex.
+
+#409 is implemented locally, pending integration/native-platform acceptance.
+OpenFOAM install/activation routes, full field-viewer acceptance and scientific
+qualification remain separate release gates.

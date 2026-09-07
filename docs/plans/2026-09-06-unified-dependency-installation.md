@@ -269,8 +269,18 @@ conversion and validation and produce finite coefficients at its requested first
 iteration. A zero-exit wrapper without numerical output cannot pass (#367).
 
 Gmsh explicit verification generates and validates a private airfoil mesh.
-`foamToVTK` help, SU2 help/version and ParaView version responses remain detection
-evidence; they do not establish field export, a SU2 solve or interactive viewing.
+Explicit `openfoam-fields` verification now includes surface and volume export
+from the owned model's final step (#409). The converter shares the model check
+with the solver and mesh utilities, uses the production export arguments and
+artifact lookup, and validates bounded legacy ASCII VTK geometry and finite
+pressure/velocity arrays. Foundation time filenames and OpenCFD output indices
+are handled separately; OpenCFD verification checks its embedded TimeValue.
+A converter failure preserves a successful model operation, while interruption
+or a changed installation cannot establish readiness. Model-only cached proof
+cannot satisfy a later field check. This verifies data export; opening and
+interacting with the field viewer needs separate acceptance.
+SU2 help/version and ParaView version responses remain detection evidence;
+they do not establish a SU2 solve or interactive viewing.
 Named SU2 verification now uses the owned operation described below.
 Tools discovered through OpenFOAM activation use that activation when checked.
 Per-process limits stay bounded, and the report's 20-second per-dependency and
