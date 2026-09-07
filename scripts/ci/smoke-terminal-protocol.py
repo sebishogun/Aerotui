@@ -37,7 +37,7 @@ cleaning_up = False
 requested_exit = 0
 
 
-def run_profile(bun, library, output, name, profile, typed_combining):
+def run_profile(bun, library, output, name, profile, typed_combining, split_input):
     global cleaning_up
     root = output / name
     root.mkdir()
@@ -107,8 +107,14 @@ def run_profile(bun, library, output, name, profile, typed_combining):
             if name == "unicode-off":
                 send(CSI + b"?2027;1$y", "repeat-unicode-after-enable")
             if typed_combining:
-                # Separate key events reproduce the pre-existing #413 defect.
-                send("é界e\u0301".encode(), "typed-combining-reproduction")
+                # Both packet layouts produce separate keyboard events. #413
+                # must preserve the same bytes and editing behavior in each.
+                if split_input:
+                    for character in "é界e\u0301":
+                        send(character.encode(), "typed-codepoint")
+                        settle(0.075)
+                else:
+                    send("é界e\u0301".encode(), "typed-combining")
             elif name == "silent":
                 send("é界Z".encode(), "unicode-input")
             else:
@@ -157,6 +163,7 @@ def run_profile(bun, library, output, name, profile, typed_combining):
                     raise RuntimeError("Legacy keyboard mode was enabled before the DA fence")
             return {"profile": name, "status": "passed", "controls": counts,
                     "typed_combining": typed_combining,
+                    "split_input": split_input,
                     "input": result["value"], "termios_restored": restored}
         finally:
             cleaning_up = True
@@ -202,8 +209,11 @@ def main():
     parser.add_argument("--bun", required=True, type=lambda value: Path(value).resolve(strict=True))
     parser.add_argument("--output", required=True, type=lambda value: Path(value).resolve())
     parser.add_argument("--profile", choices=list(PROFILES))
-    parser.add_argument("--typed-combining", action="store_true", help="Reproduce the separately tracked #413 typing defect")
+    parser.add_argument("--typed-combining", action="store_true", help="Exercise decomposed-character typing (#413)")
+    parser.add_argument("--split-input", action="store_true", help="Send each typed Unicode codepoint in a separate write")
     args = parser.parse_args()
+    if args.split_input and not args.typed_combining:
+        parser.error("--split-input requires --typed-combining")
     args.output.mkdir(parents=True, exist_ok=True)
     # SystemExit unwinds run_profile's finally block on external cancellation.
     def cancel(signum, _frame):
@@ -221,7 +231,7 @@ def main():
     for name, profile in PROFILES.items():
         if args.profile and args.profile != name:
             continue
-        results.append(run_profile(args.bun, args.library, args.output, name, profile, args.typed_combining))
+        results.append(run_profile(args.bun, args.library, args.output, name, profile, args.typed_combining, args.split_input))
     report = {"library_sha256": hashlib.sha256(args.library.read_bytes()).hexdigest(), "profiles": results}
     (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report))

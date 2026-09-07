@@ -633,9 +633,10 @@ data-loss or correctness defect remains.
   native candidate passes 109 terminal tests, seven PTY capability profiles and
   a separately compiled Linux TUI smoke; automatic dependency/build integration
   and remaining target acceptance are still pending. See `patches/opentui/README.md`.
-- [ ] Fix decomposed-character input editing (#413): typing an accented character
-  across separate key events can leave its combining accent after Backspace.
-  This reproduces with the shipped and #412 candidate libraries.
+- [ ] Deliver the decomposed-character input correction (#413). The native
+  candidate passes focused/editor/history/view tests, 14 PTY typing/profile
+  combinations and one real compiled Kitty input check. Automatic development/
+  release integration and remaining native target acceptance are pending.
 - [ ] Prove native OpenTUI/Solid startup early on the host, then all five targets;
   resolve the JSX/preload/native-addon boundary before committing to packaging.
 - [ ] Inventory and embed or safely materialize owned assets: Python bridges,

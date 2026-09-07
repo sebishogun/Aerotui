@@ -4263,3 +4263,66 @@ security review: **788 entries, 764 pending, 18 fixed, six reviewed-clean**.
 The security inventory now includes dependency patches outside `scripts/`.
 Scientific qualification, the other full-release gates and publication remain
 unfinished; zero CFD configurations are qualified.
+
+## 2026-09-07 — Combining-input candidate and focused compiled UI acceptance (#413)
+
+#413 is traced to the native edit buffer's chunk boundaries. A letter and a
+separately typed combining mark could occupy different chunks, so display-column
+insertion/deletion left a mark behind or changed mark order. A second pinned
+OpenTUI 0.5.9 patch, `patches/opentui/0.5.9-combining-input.patch`, now detects
+when the new bytes continue the preceding grapheme under the active width policy.
+It rebuilds that grapheme with the new input and publishes the replacement rope
+root after construction. Original UTF-8 bytes and persistent undo roots are
+preserved; the whole line is not copied or Unicode-normalized.
+
+Five regressions fail against the original editor. The corrected source passes
+**8/8 focused tests**, **88/88 editor/history tests**, and **108/108 editor-view
+tests**. Coverage includes separate accent events, multiple marks, loaded text
+from another memory buffer, Backspace/Delete and cursor movement, undo/redo and
+branched edits, multiline insertion, emoji continuation and the no-ZWJ policy.
+Three hundred edits on a 128-KiB line retain **194,404 additional arena bytes**
+in the observed run; the test enforces a 4-MiB bound against whole-line history
+copies. The original and combined patches apply without fuzz to the pinned source
+and match the files used to build the candidate library.
+
+The combined #412/#413 ReleaseFast Linux x64 glibc-2.17 library passes **14 native
+PTY typing/profile combinations**: seven capability profiles with the text sent
+in one write, then seven with each codepoint sent separately. The corrected final
+text is `éX界!`; all normal exits restore termios and leave their process groups
+gone. The updated driver's `--typed-combining --split-input` path still reproduces
+the defect against the unchanged installed library. These failures remain in the
+evidence; they are not accepted passes.
+
+Because the correction changes visible editing behavior, one actual compiled
+candidate was driven in Kitty on **workspace 1**, at **80×24**. The OpenFOAM setup
+activation field was cleared, the Unicode characters entered separately, and
+Backspace/Left/Ctrl+E sent through Kitty's actual key-event encoder. The final
+`/tmp/éX界!` field was captured once and visually inspected **after closure**.
+The screenshot shows correct text/cursor placement with no orphan accent. The
+real Kitty terminal log is empty: neither of #412's earlier protocol warnings
+appears. No setup was applied, no solver ran and no other visual matrix was
+repeated. The owned window and all **six recorded processes** were confirmed gone;
+two temporary runtime cache files were recorded and removed afterward. The driver
+records ownership immediately after terminal launch, including startup failure.
+
+The combined native library SHA-256 is
+`50923ffebb6c49499086da03be504f6bd22d090a22059588bcaaff647f4fa1b4`.
+The input patch SHA-256 is
+`930ea651ce2ca9920e51fdf6278126d6635781dd4b91e0dd8566cc3dff9eb51e`.
+Evidence: `.worktrees/release-evidence/combining-input-20260907/`, including the
+source/patch provenance, before/after logs, both PTY packet layouts, original
+failure, compiled candidate, one screenshot/text/grid, empty Kitty log and owned
+cleanup records. The new patch is pending security review: **789 entries, 765
+pending, 18 fixed, six reviewed-clean**.
+
+**Delivery remains incomplete.** Ordinary dependency installation, development
+launches and builds still use the shipped library; both fixes currently live in
+reviewable native patches and explicitly compiled candidates. The current library
+is hardlinked across this worktree, main and Bun's cache, so packaging must detach
+or override the artifact rather than overwrite it in place. Neither installed
+library nor the main checkout was modified. The native preparation path must
+verify matching JS/native/source/patch/compiler/target identities, prepare required
+SDKs, handle both Linux libc variants, and gate the remaining native platforms.
+#412/#413 stay open until those default paths and artifacts are accepted. The
+other release gates and scientific qualification remain unfinished; zero CFD
+configurations are qualified.

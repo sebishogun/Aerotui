@@ -23,6 +23,7 @@ examples/r/research_example.R	8	pending
 examples/rust/research_example.rs	8	pending
 examples/typescript/research_example.ts	8	pending
 package.json	2	fixed
+patches/opentui/0.5.9-combining-input.patch	2	pending
 patches/opentui/0.5.9-terminal-negotiation.patch	2	pending
 scripts/benchmark_bridge.ts	3	pending
 scripts/benchmark_neuralfoil.py	3	pending
