@@ -107,6 +107,7 @@ scripts/e2e/smoke-test.sh	8	pending
 scripts/e2e/spawn-window.sh	8	pending
 scripts/e2e/tab-order-verify.sh	8	pending
 scripts/e2e/tab-sweep.sh	8	pending
+scripts/e2e/test-focused-window.py	8	pending
 scripts/e2e/text-verify.sh	8	pending
 scripts/e2e/vsp-detect-verify.sh	8	pending
 scripts/e2e/wireframe-verify.sh	8	pending

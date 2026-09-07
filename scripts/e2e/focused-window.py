@@ -49,6 +49,19 @@ def text(state):
     return remote(state, "get-text", "--ansi=no")
 
 
+def grid_metadata(state):
+    """Retain grid evidence without inherited environment or command details."""
+    windows = json.loads(remote(state, "ls"))
+    return json.dumps([
+        {"id": window["id"], "tabs": [
+            {"id": tab["id"], "windows": [
+                {key: terminal[key] for key in ("id", "pid", "columns", "lines", "in_alternate_screen")}
+                for terminal in tab["windows"]
+            ]} for tab in window["tabs"]
+        ]} for window in windows
+    ], indent=2)
+
+
 def resize(state, columns, rows):
     if not 40 <= columns <= 200 or not 15 <= rows <= 60:
         raise ValueError("Grid outside the focused capture bounds")
@@ -132,7 +145,7 @@ def main():
         geometry = f"{window['at'][0]},{window['at'][1]} {window['size'][0]}x{window['size'][1]}"
         subprocess.run(["grim", "-g", geometry, str(destination)], check=True, timeout=10)
         (root / (name + ".txt")).write_text(text(state))
-        (root / (name + "-grid.json")).write_text(remote(state, "ls"))
+        (root / (name + "-grid.json")).write_text(grid_metadata(state))
         print(destination)
     elif command == "close":
         remote(state, "close-window")

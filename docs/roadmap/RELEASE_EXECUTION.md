@@ -4810,6 +4810,27 @@ The security inventory is **801 paths: 777 pending, 18 fixed, 6 reviewed-clean**
 These local changes leave managed installation/repair, classroom acceptance,
 all-tab rendering, native platform acceptance and scientific qualification open.
 
+## 2026-09-07 — Complete student-build suite and limit visual evidence metadata (#422/#424)
+
+The complete isolated suite on clean `ddd9ee879dc9fdd1027a2b5fa0688d4118b80a49`
+finished: **4,027 pass, 105 skip, zero failures**, 256,108 assertions, 4,132 tests
+across 303 files. Bun reported 992.88 seconds; the bounded driver recorded
+994.74 seconds, exit zero, unchanged source and no remaining owned process
+group. Explicitly disabled native/optional tests remain skips; this result does
+not certify those environments. Evidence is retained in
+`.worktrees/release-evidence/full-suite-422-20260907/`.
+
+The focused screenshot helper previously saved the complete terminal remote
+listing, including inherited environment and command metadata. #424 narrows
+the saved JSON to OS-window/tab IDs and terminal ID, PID, columns, lines and
+alternate-screen state. Two regressions drive the actual screenshot-save path
+with fake terminal responses: private sentinel values are excluded at every
+level and separate terminal grids remain identifiable. The original helper
+fails the privacy control; the corrected helper passes both. No real terminal
+or desktop screenshot was opened for this metadata-only change. Earlier #422
+archives already use the same restricted projection; raw local captures were
+not published. The wider security audit remains open.
+
 ## 2026-09-07 — Fresh long-window CFD study launched (#416)
 
 A fresh run starts from the original uniform fields on the exact denser-geometry
