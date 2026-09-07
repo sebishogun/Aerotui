@@ -744,7 +744,11 @@ release gates; neither is implied by a successful Linux solve.
 2. Complete the measured near-wall mesh studies (#351). Per-run acceptance is
    enforced locally; the experimental refined mesh now meets wall and convergence
    limits with the versioned SA gradient correction, while normal coarse meshes
-   still fail. Preserve
+   still fail. Separate geometry/domain trials reduce drag from 0.02379 to
+   0.01424, with a graded 500-chord case converged at 4,500 iterations. Drag still
+   exceeds the experimental comparison threshold and late SA clipping remains.
+   A combined finer-geometry/large-domain mesh is prepared for the next solve.
+   Preserve
    mesh validity and physical-chord scaling while completing GCI, reference
    accuracy, repeatability and perturbation checks.
 3. Resolve the SU2 mesh-statistic NaN (#340) with precise evidence and a tested

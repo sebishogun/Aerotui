@@ -2873,3 +2873,69 @@ Evidence is retained with verified hashes in the primary checkout's
 paths were added (751 total, 727 pending, 18 fixed, six reviewed clean).
 This closes the local provenance defect; it does not qualify a CFD configuration
 or complete the remaining full-release gates.
+
+## 2026-09-07 — Separate geometry, outer-domain and mesh-sizing errors (#351/#376)
+
+The numerical v3 refined case converges but has excessive drag. The pinned TMR
+page and Ladson data were fetched and matched their existing SHA-256 records.
+Linear interpolation of each grit series separately to alpha 10 degrees gives
+CL 1.05861/1.06723/1.06264 and CD 0.0119104/0.0116609/0.0114950. These diagnostic
+comparisons do not establish formal uncertainty or reviewed acceptance limits.
+The data refer to tripped experimental airfoils; the owned case uses the modified
+TMR geometry and fully turbulent SA. Model-form and reference choices remain
+part of the scientific review.
+
+Post-processing the retained v3 snapshot split CD 0.02379087 into pressure drag
+0.01808987 and viscous drag 0.00570087. Independent integration of exported wall
+pressure/shear reproduces native force components within 0.001 N. The plotted
+surface distributions show oscillations at the polygonal geometry corners.
+The first custom post-processing dictionary omitted its required header; that
+failed command is retained. Adding the header allowed post-processing the same
+snapshot, with no solver rerun.
+
+Predeclared native trials used Foundation 13, Gmsh 4.15.2, Re 6 million, Mach
+0.15, alpha 10 degrees, chord 1 m, span 0.1 m, unchanged v3 numerics and all
+existing mesh/convergence/wall thresholds. Surface spacing is 0.00125 chord and
+first-cell height 2e-6 chord. All solves ran sequentially in private cases.
+
+| Trial | Cells | Iterations | CL | CD | Maximum y+ | Residual / force-window / wall gates |
+|---|---:|---:|---:|---:|---:|---|
+| Prior 10/20/10-chord domain, 65 points/side | 88,106 | 2,500 | 1.002739 | 0.023791 | 0.82785 | pass / pass / pass |
+| Same sizing/domain, 257 formula points/side | 95,210 | 2,500 | 1.018399 | 0.022407 | 0.72778 | pass / pass / pass |
+| 50/100/50-chord domain, 65 points/side | 81,812 | 2,500 | 1.041797 | 0.018257 | 0.84882 | pass / fail / pass |
+| 500/1000/500-chord domain, graded exterior | 159,554 | 2,500 | 1.037230 | 0.015323 | 0.85263 | pass / fail / pass |
+| Same graded case continued from its checkpoint | 159,554 | 4,500 | 1.056948 | 0.014239 | 0.86011 | pass / pass / pass |
+
+Domain extents are upstream/downstream/vertical. Outer boundary cell size scales
+with the domain, retaining the boundary count; near-wall controls stay fixed.
+The first ungraded 500-chord mesh was rejected before solving: non-orthogonality
+75.8686 exceeds 70 at two faces near the lower leading-edge layer exit. Exported
+problem-face coordinates locate them around x=-0.014, z=-0.03. The accepted
+graded trial adds a Gmsh distance field with exterior size
+`surfaceSize + 0.05 * distance`, using 40 samples per curve. Its maximum
+non-orthogonality is 50.3376 and skewness 0.62557. Because external sizing also
+changes, this comparison is not a pure farfield-isolation or GCI study.
+
+The 500-chord solve completed 2,500 iterations in 520.34 seconds but failed force
+stability. A predeclared continuation copied the exact retained mesh and final
+fields and ran 2,000 additional iterations in 397.92 seconds. It did not restart
+from uniform flow. Final residuals are p 9.917e-9, U 1.885e-9 and SA 2.736e-7;
+last-100 spans are CL 0.00003318, CD 0.000001926 and CM 0.000003005. Negative SA
+clipping still occurs through iteration 4,500, so #376 remains open. Although
+converged, CD still exceeds the three experimental interpolants by
+0.002329–0.002744, above the unchanged candidate threshold of 0.002.
+
+A combined 257-points/side, graded 500-chord candidate is prepared: 165,920 cells,
+non-orthogonality 58.9366, skewness 0.60527. It passes mesh checks; this record
+does not claim its planned fresh 4,500-iteration solve has completed. The next
+step is its accuracy comparison, followed by a coherent refinement family,
+reference/pressure assessment, repeatability and perturbations.
+
+Complete plans, native cases/logs, input and binary hashes, pinned source pages,
+post-processing outputs, interpolation calculations, inspected surface and
+comparison plots, and reproducible study scripts are retained with verified
+hashes in the primary checkout's
+`.worktrees/release-evidence/cfd-accuracy-20260907/`. This archive captures the
+combined candidate before its solve. No mesh preset or template was changed by
+this study, and no CFD tuple is scientifically qualified. No TUI changes or
+visual tests were involved.
