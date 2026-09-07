@@ -6,7 +6,7 @@ import { runCommandTreeArgv } from "../../src/integrations/process-runner";
 import { createArchive, readArchive } from "./archives";
 import { readRegularFile } from "./files";
 import { artifactStem, assetFor, commitSchema, epochSchema, inspectBinary, MAX_EXECUTABLE_BYTES, parseManifest, releaseBlockers, sha256, TARGETS, targetNames, versionSchema, type Artifact, type Target } from "./manifest";
-import { verifyArtifacts, verifyNativeVersion } from "./verify-artifacts";
+import { verifyArtifactContents, verifyNativeVersion } from "./verify-artifacts";
 
 export async function assembleArtifact(options: {
 	version: string; sourceCommit: string; sourceDateEpoch: number; target: Target;
@@ -84,7 +84,7 @@ async function main(signal: AbortSignal): Promise<void> {
 		if (await command(["git", "status", "--porcelain", "--untracked-files=normal"], root, signal) || await command(["git", "rev-parse", "HEAD"], root, signal) !== sourceCommit) throw new Error("Source changed during release assembly");
 		signal.throwIfAborted();
 		const manifest = parseManifest({ schemaVersion: 1, kind: "candidate", version, sourceCommit, sourceDateEpoch, artifacts });
-		await verifyArtifacts(manifest, output);
+		await verifyArtifactContents(manifest, output);
 		signal.throwIfAborted();
 		const manifestBytes = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`);
 		await writeFile(join(output, "candidate-manifest.json"), manifestBytes, { flag: "wx", mode: 0o644 });

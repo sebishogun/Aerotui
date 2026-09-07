@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -39,7 +39,18 @@ async function verifiedAsset(directory: string, asset: Asset, maximum = MAX_ARCH
 /** Read-only by default. --native explicitly executes the verified local bytes.
  * Metadata verification does not authenticate runner receipts or signatures.
  */
-export async function verifyArtifacts(input: unknown, directory: string, options: { native?: boolean; requireRelease?: boolean; requireSigned?: boolean; signal?: AbortSignal } = {}): Promise<{ artifacts: number; nativeExecutions: number; blockers: string[] }> {
+interface VerificationOptions { native?: boolean; requireRelease?: boolean; requireSigned?: boolean; signal?: AbortSignal }
+interface VerificationResult { artifacts: number; nativeExecutions: number; blockers: string[] }
+export async function verifyArtifacts(input: unknown, directory: string, options: VerificationOptions = {}): Promise<VerificationResult> {
+	try {
+		await lstat(join(directory, ".incomplete"));
+		throw new Error("Candidate assembly is incomplete");
+	} catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+	return verifyArtifactContents(input, directory, options);
+}
+
+/** Builder preflight before completing its candidate; not an acceptance receipt. */
+export async function verifyArtifactContents(input: unknown, directory: string, options: VerificationOptions = {}): Promise<VerificationResult> {
 	const manifest = parseManifest(input, options);
 	if (options.native && manifest.artifacts.some(row => row.platform !== process.platform || row.architecture !== process.arch)) throw new Error("Native verification requires every selected artifact to match the current host");
 	let nativeExecutions = 0;

@@ -92,6 +92,9 @@ describe("deterministic executable archives", () => {
 		const artifact = await assembleArtifact({ ...metadata, target: "bun-linux-x64", executablePath: input, output: directory });
 		const manifest = { schemaVersion: 1, kind: "candidate", ...metadata, artifacts: [artifact] };
 		const path = join(directory, artifact.archive.name);
+		await writeFile(join(directory, ".incomplete"), "interrupted after writing metadata");
+		await expect(verifyArtifacts(manifest, directory)).rejects.toThrow("incomplete");
+		await rm(join(directory, ".incomplete"));
 		await rm(path);
 		await expect(verifyArtifacts(manifest, directory)).rejects.toThrow();
 		await symlink(input, path);
