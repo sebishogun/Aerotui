@@ -264,7 +264,7 @@ accepted merely because its implementation files exist.
 | R0 | Reconcile work and freeze release contracts | In progress: local work checked | — | All plans and handover |
 | R1 | One dependency inventory and installation design | Shared report and CLI/MCP/TUI setup adoption implemented; remaining specialist adapters, feature prompts and installer consumers pending | R0 | Installer handover; hybrid Task 30 |
 | R2 | Verified install, activation and repair routes | Partial individual installers; existing SU2 pair activation and verification implemented in CLI and TUI (#391/#392) | R1 | Installer handover |
-| R3 | Working meshes and qualified low-speed CFD | Experimental medium solve passes numerical/diagnostic force checks; fine solve running, qualification open | R0; usable solver environments | Hybrid Tasks 9–20 |
+| R3 | Working meshes and qualified low-speed CFD | Fresh fine 9,000-step solve passes numerical/diagnostic force checks; grid uncertainty and qualification open | R0; usable solver environments | Hybrid Tasks 9–20 |
 | R4 | Qualify remaining declared CFD fidelities | Not qualified | R3 | Hybrid Tasks 21–24 |
 | R5 | One CFD workflow across TUI, CLI and MCP | Shared CLI, generic engine, MCP and dedicated CFD TUI implemented locally; full workflow acceptance pending | R1, R3; R4 for full matrix | Hybrid Tasks 25–30 |
 | R6 | Student workflow and correct rendering | Existing UI needs fixes | R1, R5 contracts | Hybrid Tasks 28–29 plus product work |
@@ -380,18 +380,16 @@ editing. General setup and feature-specific setup use the same plans.
 
 ### R3 — Working meshes and qualified low-speed CFD
 
-The fresh medium refinement passes its residual/force/wall checks, but the fresh
-620,809-cell fine case fails turbulence-residual and force-stability checks at
-4,500 iterations, despite passing wall resolution (#351/#376). Its reference
-CL/CD diagnostics also fail. The family is not eligible for grid-error acceptance
-or qualification. The separately planned 4,500-to-9,000 continuation reached its
-fixed two-hour deadline at iteration 8,782 (last complete 8,781). That checkpoint
-passes the unchanged residual/force/wall gates and is close to the medium result,
-but the timed-out run did not complete its planned endpoint. A new, fresh
-9,000-iteration study is now running from the original initial fields with a
-fixed five-hour budget derived from observed runtimes. Only the planned endpoint
-changed; mesh, numerical controls and acceptance limits remain fixed. Both prior
-failures remain retained. No production mesh preset or support entry is promoted.
+The fresh 620,809-cell fine study completed all 9,000 iterations with exit zero
+inside its fixed five-hour budget. All 16 inputs remained unchanged. Residual,
+force-stability, wall-resolution and the three diagnostic lift/drag reference
+checks pass (#351/#376). The original 4,500-step convergence failure and the
+separate continuation's deadline failure remain retained. Medium-to-fine changes
+in CL/CD/CM are +0.00051041 / +0.000024965 / -0.000060508. CL and CM reverse
+direction across the three levels, so ordinary monotonic extrapolation is not
+established. The coarse result also retains its documented continuation caveat.
+Grid uncertainty, pressure/moment assessment, fresh repeats and perturbations
+remain required. No production mesh preset or support entry is promoted.
 
 - [x] Reproduce the owned OpenFOAM probe failure with retained diagnostic output.
   Fix the generated mesh's near-wall/trailing-edge/topology quality; keep mesh
@@ -814,7 +812,9 @@ release gates; neither is implied by a successful Linux solve.
    experimental family now passes mesh gates at 165,920 / 317,311 / 620,809 cells;
    the fresh medium solve completes 4,500 iterations in 2,330 seconds, with
    CL 1.07426, CD 0.012475 and maximum y+ 0.53193. Its numerical gates and all
-   three diagnostic lift/drag comparisons pass; the fine solve is running.
+   three diagnostic lift/drag comparisons pass; the fresh fine 9,000-step solve
+   also passes these checks. Assess its nonmonotonic lift/moment refinement before
+   estimating grid error; retain the failed shorter fine runs.
    Geometry, domain and solver inputs are fixed. Complete the grid-error assessment (#395),
    pressure/reference review, repeatability and perturbations before adopting
    production mesh defaults or qualification.

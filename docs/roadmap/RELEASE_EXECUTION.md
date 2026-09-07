@@ -3962,3 +3962,45 @@ owned test window remained; the workspace-1 terminal titled Aerotui is Codex.
 #409 is implemented locally, pending integration/native-platform acceptance.
 OpenFOAM install/activation routes, full field-viewer acceptance and scientific
 qualification remain separate release gates.
+
+
+## 2026-09-07 — Fresh fine-grid solve completes at 9,000 (#351/#376)
+
+The existing fine-fresh9000 process completed normally with native exit zero in
+11,772.905 seconds, inside its predeclared 18,000-second deadline. It was neither
+restarted nor extended. The solver PID is gone. The separate final audit verified
+all 16 immutable input hashes, all 9,000 ordered logged iterations, 9,001 ordered
+finite force rows, 9,001 ordered finite/nonnegative wall rows and the complete
+9000 field snapshot. The original 4,500-step failure and timed-out continuation
+remain unchanged diagnostic failures.
+
+| Final measurement | Value |
+|---|---:|
+| CL / CD / CM | 1.0747707739 / 0.012499629505 / 0.0061483437895 |
+| Initial residual p / U / SA | 5.169e-8 / 9.525e-9 / 3.687e-8 |
+| Last-100 span CL / CD / CM | 0.00014675 / 0.000007136 / 0.000015578 |
+| Maximum y+ | 0.37545904 |
+
+All existing residual/force-window/wall limits pass. Negative-SA clipping was
+observed 4,642 times, last at iteration 4,877; its worst minimum was -0.00343282.
+No clipping message occurs in the final window. The raw history is retained.
+
+The independent audit rechecked the pinned Ladson force-file SHA-256 and
+interpolated each grit series separately. Absolute CL errors are
+0.016163 / 0.007538 / 0.012129 and CD errors are
+0.00058919 / 0.00083874 / 0.00100465. All fit the unchanged diagnostic limits
+0.02 / 0.002. This does not establish a moment reference or formal uncertainty.
+
+Medium-to-fine CL/CD/CM changes are +0.0005104125 / +0.00002496476 /
+-0.00006050844. Lift and moment reverse direction across the three levels;
+ordinary monotonic Richardson extrapolation is not established. The coarse
+endpoint's documented continuation and different solve budgets also remain
+explicit. Grid uncertainty, pressure/moment reference assessment, repeated fresh
+runs and perturbation qualification are still open. Zero configurations are
+qualified, and production presets/the support manifest remain unchanged.
+
+The complete closed fine case, commands, raw outputs, plan, immutable-input
+hashes, audit/reproduction script, pinned reference sources, medium/coarse
+summaries and prior failure records are archived in
+`.worktrees/release-evidence/cfd-refinement-fine9000-20260907/` with checksums.
+No UI changed, no TUI window was opened and no visual test ran.
