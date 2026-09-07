@@ -3799,3 +3799,34 @@ are retained and do not substitute for the separate production PTY exit checks.
 Evidence is retained at `.worktrees/release-evidence/cfd-partial-comparison-20260907/`.
 #405 is implemented locally; CLI partial-failure output and the remaining
 numerical, installer/platform, security and student release gates remain open.
+
+
+## 2026-09-07 — Retain interrupted CLI comparison evidence (#407)
+
+CLI comparisons now use the shared per-backend observer and persist results to
+the common CFD store before the next backend starts. Successful responses include
+result IDs. A later backend or persistence failure returns previously saved
+results in an explicitly incomplete text/JSON response, with a bounded failure
+reason and no missing-result deltas. SIGINT/SIGTERM retain completed evidence,
+wait for an in-progress save and solver cleanup, and keep exit codes 130/143.
+A failure before any result was saved retains the existing error-only behavior.
+Single-point command output and numerical contracts are unchanged.
+
+126 targeted CLI/orchestrator/resource/signal tests pass, zero failures, 536
+assertions across four files. They include first-result persistence ordering,
+second-backend failure, both signals during/after saving, first/second storage
+failure and reading the actual shared store IDs. The first selection accidentally
+omitted the terminal-abort file; the final four-file acceptance includes it.
+Typecheck initially found a possibly undefined comparison access; the guarded
+access is corrected, and final typecheck/lint pass. The standalone Linux x64 build
+passes with 1,811 runtime assets. Five compiled CLI/build-contract tests pass,
+including running the executable outside the checkout (51 assertions, no skips).
+No TUI code changed in this checkpoint and no additional screenshot run occurred.
+
+Evidence: `.worktrees/release-evidence/cfd-cli-partial-comparison-20260907/`.
+The security inventory remains 777 paths (753 pending, 18 fixed, six clean).
+At 13:17:53 UTC the fresh fine-grid study remained live at iteration 5,271 of
+9,000, with exact foamRun PID/start identity and all 16 immutable inputs matching.
+Its existing deadline is unchanged and there is still no terminal outcome.
+Zero CFD configurations are qualified. Full numerical, installer/platform,
+security and student acceptance gates remain open.

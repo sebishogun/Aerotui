@@ -38,6 +38,8 @@ aerotui cfd compare "NACA 0012" -a 5 -r 1000000 --preset low-speed-steady
 selected backend never falls back to another solver after failure. Comparison
 requires both backends to qualify before either requested case is prepared, then
 runs OpenFOAM followed by SU2. Omit `--backend` for a comparison.
+Each backend result is saved to the shared CFD result store before the next
+backend starts. Text and JSON include its result ID and artifact paths.
 
 | Option | Meaning and default |
 |---|---|
@@ -88,9 +90,18 @@ analysis-engine envelope. It includes history sample counts and artifact paths;
 it does not embed long histories or volume fields. `cfd presets --json` now returns
 `presets` for the product catalog and `diagnostics` for the legacy coefficient cases.
 
+Comparisons also include `status`, `cancelled`, `error` and a `resultId` on each
+run. If a later backend or storage operation fails, previously saved results
+remain in an `incomplete` response with the reason and an empty `deltas` array.
+`completed` means both backend results were recorded; their process, convergence
+and support verdicts still determine the successful exit status.
+
 During a text run, progress goes to stderr. Ctrl-C cancels the owned process
-tree and waits for cleanup, then exits 130; SIGTERM exits 143. A cancelled request
-does not publish a result. Existing `analyze`, `polar`, `foampolar` and VSP section
+tree and waits for cleanup, then exits 130; SIGTERM exits 143. A cancelled
+single-point request does not publish a result. An interrupted comparison retains
+already completed results, including a save that was in progress when interrupted,
+and returns the incomplete response once that evidence and solver cleanup settle.
+Existing `analyze`, `polar`, `foampolar` and VSP section
 extraction command forms retain their current behavior.
 
 ## Check broad coefficient ranges

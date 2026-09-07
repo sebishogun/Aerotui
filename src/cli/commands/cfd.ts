@@ -2,7 +2,7 @@ import { createAirfoil, kulfanToCoordinates } from "../../core/airfoil";
 import { CFD_PRESETS, getCfdPreset, verifyAgainstPreset } from "../../integrations/openfoam/cfd-presets";
 import { CFD_DEFAULT_OWNED_MACH, createCfdProductCatalog } from "../../integrations/cfd/catalog";
 import { OPENFOAM_TUTORIAL_CONVERGENCE_POLICY } from "../../integrations/cfd/convergence";
-import { compareCfd, runCfd, runOpenFoamTutorialCfd } from "../../integrations/cfd/orchestrator";
+import { compareCfd, runCfd, runOpenFoamTutorialCfd, type CfdComparison, type CfdComparisonRun } from "../../integrations/cfd/orchestrator";
 import { CFD_BACKEND_IDS, CFD_BACKEND_PREFERENCES, CFD_MESH_PRESET_IDS, CFD_PRESET_IDS, createCfdRequest, toCfdJsonSummary, type CfdRequestInput, type CfdResult } from "../../integrations/cfd/types";
 import { getEnvironmentDependencyReport } from "../../integrations/deps/host-probe";
 import type { CollectedDependencyReport } from "../../integrations/deps/collector";
@@ -29,6 +29,7 @@ export interface CfdCommandDependencies {
 	readonly run: typeof runCfd;
 	readonly runTutorial: typeof runOpenFoamTutorialCfd;
 	readonly compare: typeof compareCfd;
+	readonly saveResult: (result: CfdResult) => Promise<string>;
 	readonly detect: (signal: AbortSignal) => Promise<CollectedDependencyReport>;
 	readonly writeText: (text: string) => void;
 	readonly writeError: (text: string) => void;
@@ -39,6 +40,7 @@ export interface CfdCommandDependencies {
 
 const DEFAULT_DEPENDENCIES: CfdCommandDependencies = {
 	run: runCfd, runTutorial: runOpenFoamTutorialCfd, compare: compareCfd,
+	saveResult: async result => (await (await import("../../integrations/cfd/result-store")).createCfdResultStore().save(result)).id,
 	detect: signal => getEnvironmentDependencyReport({ features: ["openfoam", "su2"], verify: false, signal }),
 	writeText: text => console.log(text), writeError: text => console.error(text),
 	writeProgress: text => console.error(text),
@@ -197,12 +199,37 @@ export async function runCfdCommand(args: readonly string[], options: CfdCommand
 			};
 			const request = { backend: input.backend, preset: input.preset, mesh: input.mesh, alpha: input.alpha, reynolds: input.reynolds, mach: input.mach, chord: input.chord, iterations: input.iterations };
 			if (sub === "compare") {
-				const comparison = await dependencies.compare(input, { backends: CFD_BACKEND_IDS, emit });
-				if (term.signal.aborted) return 1;
-				const runs = comparison.runs.map(run => ({ ...run, result: resultSummary(run.result) }));
-				if (options.json) await dependencies.writeJson({ schemaVersion: 1, mode: "comparison", airfoil: input.geometry.name, request, runs, deltas: comparison.deltas });
-				else dependencies.writeText([`CFD comparison — ${input.geometry.name}`, ...runs.map(run => renderResult(run.result)), ...comparison.deltas.map(delta => `${delta.candidate} − ${delta.baseline}: ΔCL ${delta.coefficients.CL}, ΔCD ${delta.coefficients.CD}, ΔCM ${delta.coefficients.CM}`), "Backend agreement alone does not establish reference accuracy."].join("\n\n"));
-				return runs.length === 2 && runs.every(run => successful(run.result, false)) ? 0 : 1;
+				const runs: (Omit<CfdComparisonRun, "result"> & { result: ReturnType<typeof resultSummary>; resultId: string })[] = [];
+				let comparison: CfdComparison | undefined, requestId: string | undefined, failure: string | undefined;
+				try {
+					comparison = await dependencies.compare(input, { backends: CFD_BACKEND_IDS, emit,
+						onRequest: value => { requestId = value.id; },
+						onRun: async (run, actual, index) => {
+							term.signal.throwIfAborted();
+							if (actual.id !== requestId || run.result.requestId !== requestId || run.backend !== run.result.backend
+								|| index !== runs.length || run.backend !== CFD_BACKEND_IDS[index]) throw new Error("CFD comparison result identity or order does not match the request");
+							const summary = resultSummary(run.result);
+							// Finish retaining an already completed solve even if Ctrl-C arrives
+							// during persistence; the orchestrator will not start another backend.
+							const resultId = await dependencies.saveResult(run.result);
+							runs.push({ ...run, result: summary, resultId });
+						},
+					});
+					if (comparison.request.id !== requestId || comparison.runs.length !== CFD_BACKEND_IDS.length || comparison.runs.length !== runs.length
+						|| comparison.runs.some((run, index) => run.backend !== runs[index].backend || run.result.requestId !== requestId)) throw new Error("CFD comparison returned unrecorded results");
+				} catch (error) { failure = (error instanceof Error ? error.message : String(error)).slice(0, 2000); }
+				if (term.signal.aborted) failure = "CFD comparison cancelled; completed backend results are retained";
+				if (failure && !runs.length) throw new Error(failure);
+				const complete = !failure && comparison !== undefined;
+				const deltas = comparison && !failure ? comparison.deltas : [];
+				if (options.json) await dependencies.writeJson({ schemaVersion: 1, mode: "comparison", status: complete ? "completed" : "incomplete",
+					cancelled: term.signal.aborted, error: failure ?? null, airfoil: input.geometry.name, request, runs, deltas });
+				else dependencies.writeText([`CFD comparison — ${input.geometry.name}`,
+					`Comparison ${complete ? "completed" : "incomplete"}: ${runs.length}/${CFD_BACKEND_IDS.length} backends recorded`,
+					...(failure ? [failure] : []), ...runs.map(run => `${renderResult(run.result)}\nResult ID: ${run.resultId}`),
+					...deltas.map(delta => `${delta.candidate} − ${delta.baseline}: ΔCL ${delta.coefficients.CL}, ΔCD ${delta.coefficients.CD}, ΔCM ${delta.coefficients.CM}`),
+					"Backend agreement alone does not establish reference accuracy."].join("\n\n"));
+				return complete && runs.every(run => successful(run.result, false)) ? 0 : 1;
 			}
 			const result = await (tutorial ? dependencies.runTutorial : dependencies.run)(input, { emit });
 			if (term.signal.aborted) return 1;

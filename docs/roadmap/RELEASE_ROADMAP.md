@@ -486,8 +486,9 @@ conditions are checked before any solve. The dedicated CFD tab now uses the shar
 controls and run ownership, preserves field viewing and Vault evidence, and
 renders separate completion/convergence/support verdicts. Focused native TUI
 solve, cancellation and screenshot checks pass locally (#403/#406). The TUI retains
-completed result IDs on later comparison failure or cancellation (#405); CLI
-partial-comparison output still needs the same retention behavior.
+completed result IDs on later comparison failure or cancellation (#405). CLI
+comparisons now also persist each result before the next backend, retain partial
+text/JSON output and preserve signal-specific exit codes (#407).
 Zero installed CFD configurations are qualified; these
 command forms do not override the scientific gates. See the [CLI guide](../guides/cfd-cli.md).
 

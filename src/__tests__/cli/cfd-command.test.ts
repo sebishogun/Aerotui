@@ -7,6 +7,7 @@ import { runCfdCommand, type CfdCommandDependencies } from "../../cli/commands/c
 import { createCfdProductCatalog } from "../../integrations/cfd/catalog";
 import { createSu2LowSpeedConfig } from "../../integrations/cfd/su2/config";
 import { createOpenFOAMLowSpeedCaseDefinition } from "../../integrations/cfd/openfoam/case";
+import { createCfdResultStore } from "../../integrations/cfd/result-store";
 import { createDependencyReport } from "../../integrations/deps/report";
 import type { CollectedDependencyReport } from "../../integrations/deps/collector";
 import { createCfdRequest, createCfdResult, CFD_BACKEND_PREFERENCES, CFD_PRESET_IDS, CFD_MESH_PRESET_IDS, type CfdRequestInput, type CfdResult } from "../../integrations/cfd/types";
@@ -41,6 +42,7 @@ function result(input: CfdRequestInput): CfdResult {
 
 function harness(overrides: Partial<CfdCommandDependencies> = {}) {
 	const text: string[] = [], errors: string[] = [], json: unknown[] = [], calls: { kind: string; input: CfdRequestInput }[] = [];
+	const saved: CfdResult[] = [];
 	const signals = new EventEmitter();
 	const progress: string[] = [];
 	const dependencies: CfdCommandDependencies = {
@@ -49,18 +51,22 @@ function harness(overrides: Partial<CfdCommandDependencies> = {}) {
 		async compare(input, options) {
 			calls.push({ kind: "compare", input });
 			expect(options?.backends).toEqual(["openfoam", "su2"]);
-			return { request: createCfdRequest(input), runs: ["openfoam", "su2"].map(backend => {
-				const r = result({ ...input, backend: backend as "openfoam" | "su2" });
+			const request = createCfdRequest(input); options?.onRequest?.(request);
+			const runs = ["openfoam", "su2"].map(backend => {
+				const r = createCfdResult({ ...result({ ...input, backend: backend as "openfoam" | "su2" }), requestId: request.id });
 				return { backend: r.backend, result: r, convergence: r.convergence.state, support: r.support, runtimeMs: 2000, cellCount: r.mesh!.cellCount, model: "test-contract", mesh: "test-gmsh" };
-			}), deltas: [] };
+			});
+			for (let index = 0; index < runs.length; index++) await options?.onRun?.(runs[index], request, index);
+			return { request, runs, deltas: [] };
 		},
+		async saveResult(value) { saved.push(value); return String(saved.length).padStart(32, "0"); },
 		async detect() { return report; },
 		writeText(value) { text.push(value); }, writeError(value) { errors.push(value); }, writeJson(value) { json.push(value); },
 		writeProgress(value) { progress.push(value); },
 		signals,
 		...overrides,
 	};
-	return { dependencies, text, errors, json, calls, signals, progress };
+	return { dependencies, text, errors, json, calls, signals, progress, saved };
 }
 
 describe("shared CFD CLI command", () => {
@@ -109,6 +115,67 @@ describe("shared CFD CLI command", () => {
 		expect(output).not.toContain('"coefficientHistory"');
 		expect(output).not.toContain('"geometry":');
 		expect(output).toContain('"topTransition":null');
+		expect(output).toContain('"status":"completed"');
+		expect(h.saved).toHaveLength(2);
+		expect(output).toContain('"resultId":"00000000000000000000000000000001"');
+	});
+
+	test.each([false, true])("a later comparison failure retains the persisted first result (JSON=%s)", async json => {
+		let h: ReturnType<typeof harness>;
+		h = harness({ compare: async (input, options) => {
+			const request = createCfdRequest(input); options?.onRequest?.(request);
+			const r = createCfdResult({ ...result(input), requestId: request.id });
+			await options?.onRun?.({ backend: r.backend, result: r, convergence: r.convergence.state, support: r.support, runtimeMs: 2000, cellCount: 12345, model: "SA", mesh: "Gmsh" }, request, 0);
+			expect(h.saved).toHaveLength(1); throw new Error("SU2 failed to launch");
+		} });
+		expect(await runCfdCommand(["compare", "NACA 0012"], { json }, h.dependencies)).toBe(1);
+		const output = json ? JSON.stringify(h.json[0]) : h.text.join("\n");
+		expect(output).toContain("SU2 failed to launch"); expect(output).toContain("00000000000000000000000000000001");
+		if (json) { expect(h.json).toHaveLength(1); expect(h.json[0]).toMatchObject({ status: "incomplete", cancelled: false, deltas: [] }); }
+		else expect(output).toContain("Comparison incomplete");
+		expect(h.signals.listenerCount("SIGINT")).toBe(0);
+	});
+
+	for (const timing of ["during-save", "after-save"] as const) test.each([["SIGINT", 130], ["SIGTERM", 143]] as const)(`%s ${timing} retains comparison evidence and waits for cleanup`, async (signal, exitCode) => {
+		const signals = new EventEmitter(); let persisted = false, cleaned = false;
+		const h = harness({ signals,
+			saveResult: async () => {
+				if (timing === "during-save") signals.emit(signal);
+				await Promise.resolve(); persisted = true; return "b".repeat(32);
+			},
+			compare: async (input, options) => {
+				const request = createCfdRequest(input); options?.onRequest?.(request);
+				const r = createCfdResult({ ...result(input), requestId: request.id });
+				await options?.onRun?.({ backend: r.backend, result: r, convergence: r.convergence.state, support: r.support, runtimeMs: 2000, cellCount: 12345, model: "SA", mesh: "Gmsh" }, request, 0);
+				if (timing === "after-save") signals.emit(signal);
+				expect(request.signal.aborted).toBe(true); expect(persisted).toBe(true);
+				await new Promise(resolve => setTimeout(resolve, 5)); cleaned = true; throw new Error("Backend cancelled");
+			},
+		});
+		expect(await runCfdCommand(["compare", "NACA 0012"], { json: true }, h.dependencies)).toBe(exitCode);
+		expect(cleaned).toBe(true); expect(h.json).toHaveLength(1);
+		expect(h.json[0]).toMatchObject({ status: "incomplete", cancelled: true, deltas: [], runs: [{ resultId: "b".repeat(32) }] });
+		expect(h.signals.listenerCount("SIGINT")).toBe(0); expect(h.signals.listenerCount("SIGTERM")).toBe(0);
+	});
+
+	test.each([1, 2])("persistence failure for comparison backend %s preserves previously stored evidence", async failAt => {
+		let saved = 0;
+		const h = harness({ saveResult: async () => { if (++saved === failAt) throw new Error("Storage full"); return "c".repeat(32); } });
+		expect(await runCfdCommand(["compare", "NACA 0012"], { json: true }, h.dependencies)).toBe(1);
+		if (failAt === 1) { expect(h.json).toHaveLength(0); expect(h.errors.join()).toContain("Storage full"); }
+		else expect(h.json[0]).toMatchObject({ status: "incomplete", error: "Storage full", deltas: [], runs: [{ resultId: "c".repeat(32) }] });
+	});
+
+	test("the default comparison persistence produces readable shared result IDs", async () => {
+		const h = harness(); const { saveResult: _saveResult, ...dependencies } = h.dependencies;
+		expect(await runCfdCommand(["compare", "NACA 0012"], { json: true }, dependencies)).toBe(0);
+		const output = h.json[0] as { runs: { resultId: string }[] };
+		expect(output.runs).toHaveLength(2);
+		const store = createCfdResultStore();
+		const records = await Promise.all(output.runs.map(run => store.read(run.resultId)));
+		expect(records.map(record => record.summary.backend)).toEqual(["openfoam", "su2"]);
+		expect(records[0].summary.requestId).toBe(records[1].summary.requestId);
+		expect(records.map(record => record.summary.CL)).toEqual([0.5, 0.5]);
 	});
 
 	test("completion, convergence and support are independent; an unconverged owned result exits nonzero", async () => {
