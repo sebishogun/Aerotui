@@ -165,6 +165,20 @@ explicit legacy OpenFOAM tutorial keeps its separate fixed unit-area contract.
 These dimensional corrections do not qualify either solver or relax any
 convergence, near-wall, mesh-study or reference-accuracy gate.
 
+The owned OpenFOAM numerical preset is now `low-speed-steady-v3`, with numerical
+model `steady-simple-second-order-limited-sa-advection-v1`. SA advection uses a
+separately named `limitedAdvectionGrad(nuTilda)` with `cellLimited Gauss linear 1`.
+This limits the linear-upwind reconstruction without changing Foundation's
+default gradient used by SA cross-diffusion. OpenCFD retains its existing limited
+default gradient, velocity gradient and diffusion settings. Second order is the
+nominal scheme order; limiting can reduce local order. The
+[Foundation scheme guide](https://doc.cfd.direct/openfoam/user-guide-v13/fvschemes)
+describes the gradient limiter and named gradient lookup. Physical contract v2,
+mesh defaults and every acceptance threshold remain unchanged. The controlled
+Foundation study passes convergence and wall checks on one experimental refined
+mesh; normal coarse meshes still fail acceptance. OpenCFD native acceptance and
+both backends' scientific qualification remain open.
+
 ### Backend Contract
 
 Each `CfdBackend` provides:

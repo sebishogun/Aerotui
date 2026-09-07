@@ -13,11 +13,11 @@ export interface OpenFOAMLowSpeedFamilyPreset {
 }
 
 export interface OpenFOAMLowSpeedSteadyPreset {
-	readonly id: "low-speed-steady-v2";
+	readonly id: "low-speed-steady-v3";
 	readonly cfdPreset: "low-speed-steady";
 	readonly physicalContract: "openfoam-inc-rans-sa-low-speed-steady-v2";
 	readonly physicalModel: "constant-density-incompressible-rans";
-	readonly numericalModel: "steady-simple-second-order";
+	readonly numericalModel: "steady-simple-second-order-limited-sa-advection-v1";
 	readonly turbulenceModel: "SpalartAllmaras";
 	readonly wallTreatment: "wall-resolved-first-cell";
 	readonly wallResolution: CfdWallResolutionPolicy;
@@ -35,11 +35,11 @@ export interface OpenFOAMLowSpeedSteadyPreset {
 }
 
 export const OPENFOAM_LOW_SPEED_STEADY_PRESET: OpenFOAMLowSpeedSteadyPreset = Object.freeze({
-	id: "low-speed-steady-v2",
+	id: "low-speed-steady-v3",
 	cfdPreset: "low-speed-steady",
 	physicalContract: "openfoam-inc-rans-sa-low-speed-steady-v2",
 	physicalModel: "constant-density-incompressible-rans",
-	numericalModel: "steady-simple-second-order",
+	numericalModel: "steady-simple-second-order-limited-sa-advection-v1",
 	turbulenceModel: "SpalartAllmaras",
 	wallTreatment: "wall-resolved-first-cell",
 	wallResolution: LOW_SPEED_SA_WALL_RESOLUTION,

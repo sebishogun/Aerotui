@@ -6,12 +6,18 @@ FoamFile
     object      fvSchemes;
 }
 ddtSchemes { default steadyState; }
-gradSchemes { default cellLimited Gauss linear 1; grad(U) cellLimited Gauss linear 1; }
+gradSchemes
+{
+    default cellLimited Gauss linear 1;
+    grad(U) cellLimited Gauss linear 1;
+    // Name advection reconstruction explicitly; preserve this family's defaults.
+    limitedAdvectionGrad(nuTilda) cellLimited Gauss linear 1;
+}
 divSchemes
 {
     default none;
     div(phi,U) bounded Gauss linearUpwind grad(U);
-    div(phi,nuTilda) bounded Gauss linearUpwind grad(nuTilda);
+    div(phi,nuTilda) bounded Gauss linearUpwind limitedAdvectionGrad(nuTilda);
     div((nuEff*dev2(T(grad(U))))) Gauss linear;
 }
 laplacianSchemes { default Gauss linear limited 0.5; }

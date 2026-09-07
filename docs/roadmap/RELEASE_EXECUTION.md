@@ -2737,3 +2737,87 @@ in the primary checkout's
 This closes the scoped picker defects locally. The broader R6/R11 student
 workflow and classroom acceptance, other native targets and all scientific
 qualification gates remain open. No support-manifest qualification was added.
+
+## 2026-09-07 — Isolate the SA advection-gradient convergence defect (#376/#351)
+
+The refined wall-study mesh already passed mesh quality and measured y+ but
+stalled in SA residual and lift stability. A predeclared controlled study changed
+only SA's advection reconstruction to a separately named cell-limited gradient.
+Foundation's default gradient, including that used by SA cross-diffusion,
+velocity advection, diffusion, relaxation and every acceptance limit stayed
+unchanged. This differs from the earlier unsuccessful limitedLinear trial.
+
+Both fresh runs used the same 88,106-cell experimental mesh, corrected TMR
+NACA 0012 geometry, Re 6 million, Mach 0.15, alpha 10 degrees, one-metre chord,
+0.1-metre span and 2,500 iterations. The runtime was Foundation 13 on Linux x64.
+Both checkMesh and foamRun exited zero within their recorded deadlines. Input
+hash comparisons found only `system/fvSchemes` changed in the limiter run.
+The fresh baseline matched the prior study's force and y+ files byte for byte.
+
+| Evidence | Fresh original scheme | Limited advection gradient |
+|---|---:|---:|
+| Final p residual | 5.02756e-6 | 2.86441e-6 |
+| Final U residual | 1.53745e-6 | 8.79313e-7 |
+| Final SA residual (limit 1e-5) | 0.00104094 | 9.62458e-7 |
+| Last 100 lift span (limit 0.001) | 0.00162859 | 0.000938181 |
+| Last 100 drag span (limit 0.0001) | 0.0000335487 | 0.0000187688 |
+| Last 100 moment span (limit 0.001) | 0.000193871 | 0.000113065 |
+| Maximum wall y+ (limit 1) | 0.827064 | 0.827848 |
+| CL / CD / CM | 1.00091978 / 0.02384127 / 0.00694524 | 1.00273857 / 0.02379087 / 0.00674522 |
+| Last reported negative SA clipping iteration | 2500 | 1628 |
+| Solver wall time | 274.85 s | 251.51 s |
+
+The refined candidate passes the declared residual, final force-window and wall
+limits. It still clips negative SA values during early iterations, and passing
+these checks does not establish aerodynamic accuracy. Farfield extent, mesh
+refinement/GCI, reference comparisons, repeats and perturbations remain open.
+Binary and activation hashes identify the tested inputs but do not constitute
+verified execution/library identity under #390.
+
+The owned numerical preset is now `low-speed-steady-v3`, with numerical model
+`steady-simple-second-order-limited-sa-advection-v1`; the physical v2 contract
+and all gates remain intact. OpenCFD retains its existing limited default
+gradient and diffusion settings and gains an explicit SA advection lookup.
+Its template and generated assets pass source/unit review; no live OpenCFD
+acceptance is claimed. Experimental mesh settings remain outside the presets.
+
+The actual application backend then generated and ran its normal 7,580-cell
+coarse mesh at the same flow conditions. It completed in 30.02 seconds but
+correctly reported **unconverged, diagnostic-only, wall-resolution failed**:
+SA residual 0.000140006 and maximum y+ 173.941. Force coefficients were
+CL 0.99581135, CD 0.02410039 and CM 0.00776268. Late clipping persists. This
+limits the fix's acceptance to the refined candidate and leaves #376/#351 open.
+
+Validation:
+
+- The regression failed against preset v2. The next run caught an incorrect
+  assumption about OpenCFD's existing default gradient; the correction preserves
+  that default. The corrected focused selection passed 61 tests with 347
+  assertions. The affected selection passed **158 tests, 0 failures, 780
+  assertions** across eight case/probe/adapter/contract/wall/convergence/
+  qualification/asset files. These overlapping selections are not additive.
+- Independent study review checked all 2,500 residual sets and 2,501 force/y+
+  rows against retained outputs and confirmed the isolated gradient lookup.
+  Scoped production review found no important defect; its overlapping affected
+  selection passed 97 tests and the 1,811-entry asset check. Neither review
+  establishes scientific qualification.
+- The selected live application integration passed **1 test, 65 assertions,
+  0 failures, 4 other tests filtered out** in 48.24 seconds. It solved generated
+  coarse meshes at chords 1 and 0.5 through iteration 203, checked final field
+  exports and matching dimensionless results, and prepared medium/fine meshes.
+  Both coarse results correctly fail the y+ limit (maximum 124.9642).
+- Final typecheck, lint (633 files), asset and support-manifest checks pass.
+  The Linux x64 production binary builds with all 1,811 runtime assets.
+- The first study summarizer rejected Foundation's seconds-suffixed time line
+  after the solver had successfully finished. Parsing was corrected against the
+  retained output; the solver was not rerun for this harness failure. The
+  original failure and subsequent summaries are retained. The convergence plot
+  was visually inspected. No TUI code changed and no TUI visual test was run.
+
+Study plans, input hashes, complete cases and native output, scripts, original
+test failures, accepted validation logs, reviewed binary, source patch and
+convergence plots are retained with verified hashes in the primary checkout's
+`.worktrees/release-evidence/sa-advection-20260907/`. The security inventory is
+unchanged: 751 paths, 727 pending, 18 fixed and six reviewed clean. The support
+manifest still contains zero qualified entries; the full-release gates remain
+open. This work is local and unmerged.

@@ -68,10 +68,17 @@ Foundation 13 runs still exceed it (maximum y+ about 125.09), so mesh refinement
 reference accuracy, repeats and qualification remain open under #351.
 Detailed tests and limitations are in the execution record.
 
-A controlled Foundation 13 wall-refinement study now produces a mesh with
-maximum y+ about 0.827 and all existing mesh checks passing. It still fails
-turbulence-residual and lift-stability criteria; a limited-advection trial also
-fails those criteria (#376). These experimental settings have not been adopted.
+A controlled Foundation 13 wall-refinement study produces a mesh with maximum
+y+ about 0.827 and all existing mesh checks passing. The original scheme and
+the initial limitedLinear advection trial fail turbulence-residual and
+lift-stability criteria (#376). A subsequent isolated advection-gradient limiter
+passes those criteria on this refined mesh: SA residual 9.62e-7, final lift span
+0.000938 and maximum y+ 0.828. A fresh original-scheme run reproduces the earlier
+failure with byte-identical force and wall histories. Numerical preset v3 adopts
+the named gradient limiter while preserving the physical contract and all gates;
+the experimental mesh settings have not been adopted. The normal coarse mesh
+still fails residual and wall limits. Reference accuracy and qualification remain
+open; this is a scoped convergence improvement.
 The study exposed two local diagnostic fixes: Foundation's seconds-suffixed
 iteration output now drives progress correctly (#374), and failed mesh checks
 report the actual failed criterion (#375). The complete suite passes 3,305 tests,
@@ -382,8 +389,10 @@ editing. General setup and feature-specific setup use the same plans.
 - [x] Enforce the matched SA wall-resolution limit on every result and every
   positive qualification-study run, preserving convergence and coefficient
   evidence separately. Missing/excessive measured y+ cannot qualify (#351).
-- [ ] Locate or reproducibly install SU2 and pass the AeroTUI-generated case;
-  keep its earlier external reference sanity result separate.
+- [x] Locate and verify an existing corrected SU2/Gmsh pair through the shared
+  CLI/TUI setup route (#391/#392), and pass the AeroTUI-generated diagnostic
+  case. Managed distribution, wall resolution and scientific qualification
+  remain open; keep external reference sanity results separate.
 - [x] Correct SU2's non-finite mesh-statistic error classification (#340),
   preserving rejection and actual solver-divergence/interruption precedence.
   The fresh retained case has verified topology and markers.
@@ -406,6 +415,10 @@ editing. General setup and feature-specific setup use the same plans.
   open; all native probes remain diagnostic-only.
 - [ ] Pin reviewed qualification environments and replace `UNREVIEWED` inputs.
   Retain raw logs, mesh metrics, solver settings, hashes and summaries.
+- [x] Isolate and version the SA advection-gradient correction (#376), with a
+  fresh unchanged baseline and refined-mesh residual/force/wall acceptance.
+  Normal coarse meshes still fail residual and wall limits; mesh-family adoption,
+  reference accuracy and other OpenFOAM families remain unaccepted.
 - [ ] Qualify each backend independently against reference data: symmetry,
   forces/moments, pressure/surface evidence, residual and force convergence,
   near-wall resolution, mesh refinement/GCI where applicable, repeatability,
@@ -720,18 +733,21 @@ and complete reference settings, including conflicting saved-model coverage.
 Numerical qualification and Windows nested-exit verification (#388) remain open
 release gates; neither is implied by a successful Linux solve.
 
-1. Finish specialist probes and TUI/setup adoption of the bounded report (#356)
-   and implement concrete install plans with verification. CLI/MCP adoption and
+1. Finish specialist probes, feature prompts and remaining installer consumers
+   of the bounded report (#356), and complete managed install/repair plans.
+   CLI/MCP/TUI adoption, existing SU2 selection and
    host/CFD/scientific/OpenVSP bridge probes are implemented. Keep routine detection separate from explicit
    functional checks and use the same activated environments as the features.
 2. Complete the measured near-wall mesh studies (#351). Per-run acceptance is
-   enforced locally; the fine mesh now meets the wall limit but still fails solver acceptance. Preserve
+   enforced locally; the experimental refined mesh now meets wall and convergence
+   limits with the versioned SA gradient correction, while normal coarse meshes
+   still fail. Preserve
    mesh validity and physical-chord scaling while completing GCI, reference
    accuracy, repeatability and perturbation checks.
 3. Resolve the SU2 mesh-statistic NaN (#340) with precise evidence and a tested
    versioned route, then finish full adapter acceptance and qualification.
-   The source correction and host-native adapter integration now pass; package
-   and activate the corrected artifact, bind eligibility to its runtime identity
+   The source correction, host-native adapter integration and existing-pair
+   activation now pass; package the corrected artifact, bind eligibility to its runtime identity
    (#390), and complete scientific qualification. The official unmodified
    binary still has invalid mesh metrics.
 4. Migrate public CFD workflows from the legacy tutorial path to the shared
