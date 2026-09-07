@@ -4525,3 +4525,56 @@ geometry-control preparation is retained alongside it as
 respectively. Documentation/security checks pass (58 tests, 2,214 assertions);
 `git diff --check` passes. No TUI changed or opened. Full CFD qualification,
 other native platforms and student acceptance remain incomplete.
+
+## 2026-09-07 — Fix native worker cleanup and repair CFD cancellation coverage (#417/#418)
+
+The full isolated suite ran against unchanged commit `5206db09`, preserving HOME
+and using private app/temp directories. It reached the explicit 900-second
+outer deadline after 3,623 passing tests and five failures. The failures were
+obsolete source assertions requiring an OpenFOAM-only condition after the CLI
+had adopted the shared CFD guard. This is an incomplete suite result, not a
+full pass. Its group and all processes with its private environment markers
+were verified gone; logs and the terminal timeout record are retained.
+
+#418 replaces those five assertions with actual CLI dispatch coverage of
+compare, stall, batch analyze, batch polar, snapshots save and figures. Both
+OpenFOAM and SU2 are interrupted with both SIGINT and SIGTERM: 24 cases. The
+controlled backend records its identity and sees abort; exactly one item starts,
+exit codes are 130/143, the interruption report appears once, and cancelled
+figures/results are not published. OpenFOAM selection comes from the environment
+and explicit SU2 selection overrides it. Existing listener/loop/save checks
+remain. The first external probe used invalid nonzero Mach for the OpenFOAM
+tutorial and correctly failed before execution; the corrected fixture uses each
+route's valid Mach setting. Those diagnostic failures are retained.
+
+A separate native helper review reproduced #417: successful and failed parent
+commands left a SIGTERM-ignoring worker alive. The original timeout/cancel
+branches also returned before process-group cleanup settled. All four regression
+cases fail before the fix. The corrected helper terminates and drains its owned
+POSIX group on every parent exit, bounded to two seconds, before returning to
+staging/lock cleanup. It preserves the command result and reports cleanup failure
+if settlement fails. Five lifecycle tests cover those four cases, an unrelated
+process, spawn failure and pre-aborted invocation. Each probe cleans its own
+resources even when a regression assertion fails.
+
+The combined focused selection passes 73 tests / 418 assertions. Final lifecycle
+and documentation/security checks pass; the documentation selection has 58 tests
+and 2,214 assertions. Typecheck and repository/explicit native-script lint pass.
+The new test paths are added to the security inventory (797 paths, 773 pending,
+18 fixed, six reviewed clean). The native helper remains pending for its other
+security boundaries; POSIX cleanup does not establish native Windows acceptance.
+
+An actual ordinary Linux build rebuilt both native libc variants using the new
+helper and checked all 1,811 runtime assets. There are no remaining build staging
+directories or recipe locks. The complete executable SHA-256 is unchanged:
+`3cafcdf5b6d7b24d419f0bf92697edfdd811c7c7c88069160d2d2be702372c4b`.
+Native glibc/musl hashes remain `f23b3367cc029fc3e498bc8f6bf370bba1de6ca72e34fad90a4dbfffecdc1066`
+and `558f1f24b3583f40aec694813ddf3dde334fde87033f2015641d2c0e76336f91`.
+The primary checkout's original library is unchanged. Native behavior/output
+bytes did not change, so no additional TUI screenshot or terminal-render test
+was needed. No desktop window opened.
+
+Evidence: `.worktrees/release-evidence/native-command-lifecycle-20260907/`.
+A complete corrected full-suite run with a larger explicit budget remains
+required. The original #416 geometry-control solver is still running under its
+recorded identity, without any restart or changes to its case.

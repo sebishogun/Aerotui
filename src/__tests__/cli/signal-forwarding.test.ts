@@ -2,12 +2,13 @@
  * Round-3 CLI signal-forwarding coverage: the six remaining routes
  * (`compare`, `stall`, `batch analyze`, `batch polar`, `snapshots save`,
  * `figures`) must wrap their analysis in the scoped terminal-signal abort
- * whenever the resolved engine is openfoam (including AEROTUI_ENGINE via
+ * whenever the resolved engine is CFD (including AEROTUI_ENGINE via
  * resolveEngine/getAnalysisConfig), report ONE interruption, exit 130/143,
  * clean listeners, and never continue loop items or publish output on
- * interrupt. Non-openfoam routes install no listeners.
+ * interrupt. Non-CFD routes install no listeners.
  *
- * Call-site coverage: the CLI commands are top-level dispatch code, so the
+ * Actual route/backend/signal dispatch is exercised in cfd-signal-forwarding.test.ts.
+ * Supplementary call-site coverage: the CLI commands are top-level dispatch code, so the
  * call sites are pinned by auditing the command blocks in cli/index.ts — any
  * route that stays unwrapped fails these. Behavior of the shared glue
  * (interruptAndExit, runSnapshotAnalysis) is tested directly with fake
@@ -43,31 +44,7 @@ function commandBlock(command: string): string {
 // Call-site coverage: every route must be wrapped + threaded + gated
 // ---------------------------------------------------------------------------
 
-describe("CLI OpenFOAM signal-forwarding call sites (round-3 routes)", () => {
-	const ROUTES = ["compare", "stall", "batch", "snapshots", "figures"];
-
-	for (const route of ROUTES) {
-		test(`${route} wraps its analysis under the openfoam engine gate`, () => {
-			const block = commandBlock(route);
-			// The wrap is gated on the RESOLVED engine (getAnalysisConfig →
-			// resolveEngine, which includes AEROTUI_ENGINE) — never unconditional,
-			// so non-openfoam routes install no terminal listeners.
-			expect(block).toContain('config.engine === "openfoam"');
-			if (route === "snapshots") {
-				// The snapshots save route uses runSnapshotAnalysis, which wraps
-				// withTerminalAbort internally (abort never falls back to the
-				// geometry-only snapshot) and threads the scoped signal.
-				expect(block).toContain("runSnapshotAnalysis(");
-				expect(block).toContain("{ ...config, signal }");
-			} else {
-				expect(block).toContain("withTerminalAbort(");
-				expect(block).toContain("signal: term.signal");
-			}
-			// Interruption is reported via interruptAndExit (the shared report +
-			// 130/143 exit glue, tested behaviorally below).
-			expect(block).toContain("interruptAndExit");
-		});
-	}
+describe("CLI CFD signal-forwarding call sites (round-3 routes)", () => {
 
 	test("batch covers BOTH sub-routes (analyze and polar) under the same controller", () => {
 		const block = commandBlock("batch");

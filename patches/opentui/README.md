@@ -122,7 +122,10 @@ Evidence: `.worktrees/release-evidence/combining-input-20260907/`.
   occur in the executable. `<executable>.native.json` records the executable
   digest and native library digests/cache keys. Linux builds include both glibc
   and musl branches. Cross builds do not require installing foreign npm addons.
-- Preparation commands have deadlines and owned process cleanup on cancellation.
+- Preparation commands have deadlines. On POSIX, remaining members of the
+  owned process group are terminated after success, failure, timeout or
+  cancellation, and cleanup settles before staging/locks are removed (#417).
+  Windows process-tree behavior still requires its native acceptance matrix.
   A concurrent build holding the same recipe lock causes an explicit retry error;
   the script never steals a lock based on age. Abrupt process/OS termination can
   leave a lock; inspect its `owner.json` and verify that process is gone before

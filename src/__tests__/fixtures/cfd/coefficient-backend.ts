@@ -32,12 +32,12 @@ function backend(id: "openfoam" | "su2"): CfdBackend {
 		async prepare(request) { return { backend: id, request, caseDir: home, preparedAt: new Date().toISOString() }; },
 		async execute({ request }) {
 			const { mode } = await control();
-			await appendFile(eventsPath, JSON.stringify({ event: "started", alpha: request.alpha }) + "\n");
+			await appendFile(eventsPath, JSON.stringify({ event: "started", backend: id, alpha: request.alpha }) + "\n");
 			if (mode === "wait" && !request.signal.aborted) {
 				await new Promise<void>(resolve => request.signal.addEventListener("abort", () => resolve(), { once: true }));
 			}
 			const base = cfdFixture();
-			await appendFile(eventsPath, JSON.stringify({ event: "settled", aborted: request.signal.aborted }) + "\n");
+			await appendFile(eventsPath, JSON.stringify({ event: "settled", backend: id, aborted: request.signal.aborted }) + "\n");
 			if (mode === "failure") throw new CfdError("timeout", "測\t\\".repeat(10000), { backend: id, retryable: true });
 			return createCfdResult({ ...base, backend: id, requestId: request.id, status: mode === "partial" && request.alpha === 1 ? "failed" : base.status, support: id === "su2" ? "qualified" : "diagnostic-only",
 				convergence: mode === "verbose" ? { ...base.convergence, state: "unconverged", reasons: ["測\\\"".repeat(600), "\t".repeat(2000)] } : mode === "unconverged" ? { ...base.convergence, state: "unconverged", reasons: ["forces not settled"] } : base.convergence,

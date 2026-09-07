@@ -165,6 +165,7 @@ src/__tests__/chat/scrollback.test.ts	7	pending
 src/__tests__/chat/search.test.ts	7	pending
 src/__tests__/cli/cfd-coefficient-routing.test.ts	8	pending
 src/__tests__/cli/cfd-command.test.ts	8	pending
+src/__tests__/cli/cfd-signal-forwarding.test.ts	8	pending
 src/__tests__/cli/dispatch.test.ts	8	pending
 src/__tests__/cli/foampolar-exit.test.ts	8	pending
 src/__tests__/cli/polar-few-points.test.ts	8	pending
@@ -225,6 +226,7 @@ src/__tests__/integration/deps-openvsp-consistency.integration.test.ts	3	pending
 src/__tests__/integration/environment-doctor.integration.test.ts	2	pending
 src/__tests__/integration/gmsh-live.integration.test.ts	3	pending
 src/__tests__/integration/install-script-safety.test.ts	5	pending
+src/__tests__/integration/native-command-lifecycle.test.ts	8	pending
 src/__tests__/integration/native-opentui-packaging.test.ts	8	pending
 src/__tests__/integration/openfoam-alpha-zero.integration.test.ts	3	pending
 src/__tests__/integration/openfoam-owned-capability.integration.test.ts	3	pending

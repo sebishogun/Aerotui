@@ -626,6 +626,10 @@ without hidden controls or corrupted layout on the supported terminal matrix.
   diagnostics without leaking credentials or corrupting terminal output.
 - [ ] Run the full isolated test suite and appropriate live integration jobs;
   required solver jobs fail if their dependencies are missing rather than skip.
+  The 2026-09-07 baseline reached its 15-minute deadline after 3,623 passing tests
+  and five obsolete OpenFOAM-only call-site assertions. #418 replaces those
+  assertions with actual CLI dispatch/interruption checks for both CFD backends;
+  a complete corrected run remains required.
 - [ ] Measure startup/time-to-interaction, search, resize, representative solver
   work, parsing and large-data export on named hardware. Revalidate the targets
   in the historical roadmap; do not carry old “achieved” timings into a new claim.

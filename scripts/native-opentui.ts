@@ -57,18 +57,38 @@ export async function run(command: string[], cwd: string, signal?: AbortSignal, 
 		const abort = () => stop("cancelled");
 		const timer = setTimeout(() => stop("timed out"), timeout);
 		signal?.addEventListener("abort", abort, { once: true });
-		const clean = () => {
+		let settling = false;
+		const finish = async (failure?: Error) => {
+			if (settling) return;
+			settling = true;
 			clearTimeout(timer);
 			if (escalation) clearTimeout(escalation);
-			// The parent can exit before a grandchild; reap the entire owned group.
-			if (stopped) kill("SIGKILL");
 			signal?.removeEventListener("abort", abort);
+			try {
+				// A successful or failed parent can leave a compiler worker behind.
+				// Drain the owned POSIX group before callers remove staging/locks.
+				if (child.pid && process.platform !== "win32") {
+					kill("SIGKILL");
+					const deadline = Date.now() + 2000;
+					while (true) {
+						try { process.kill(-child.pid, 0); }
+						catch (error) {
+							if ((error as NodeJS.ErrnoException).code === "ESRCH") break;
+							throw error;
+						}
+						if (Date.now() >= deadline) throw new Error(`owned process group ${child.pid} did not exit after cleanup`);
+						await Bun.sleep(10);
+					}
+				} else if (stopped) kill("SIGKILL");
+			} catch (error) {
+				reject(new Error(`${failure ? `${failure.message}; ` : ""}native command cleanup failed: ${error instanceof Error ? error.message : String(error)}`));
+				return;
+			}
+			if (failure) reject(failure); else accept();
 		};
-		child.on("error", error => { clean(); reject(error); });
+		child.on("error", error => { void finish(error); });
 		child.on("exit", (code, exitSignal) => {
-			clean();
-			if (stopped || code !== 0) reject(new Error(`${command[0]} ${stopped ?? `exited ${code ?? exitSignal}`}`));
-			else accept();
+			void finish(stopped || code !== 0 ? new Error(`${command[0]} ${stopped ?? `exited ${code ?? exitSignal}`}`) : undefined);
 		});
 		if (signal?.aborted) abort();
 	});
