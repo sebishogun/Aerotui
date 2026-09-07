@@ -174,7 +174,7 @@ Vim-style command mode for advanced operations.
 | `:auto` | - | Set analysis engine to auto (resolves to `autoEngine`) |
 | `:analytical` | `:an` | Set analysis engine to the analytical estimate |
 | `:openfoam` | - | Set analysis engine to CFD/OpenFOAM (steady RANS; needs OpenFOAM) |
-| `:set autoengine <e>` | `:set auto` | Configure what `auto` resolves to (neuralfoil/xfoil/analytical/openfoam) |
+| `:set autoengine <e>` | `:set auto` | Configure what `auto` resolves to (neuralfoil/xfoil/analytical; select CFD explicitly) |
 | `:xfoil geom` | `:xf g` | Show geometry window |
 | `:xfoil cp [α]` | `:xf cp` | Show Cp distribution |
 | `:xfoil polar` | `:xf p` | Show polar plots |
@@ -215,7 +215,7 @@ Vim-style command mode for advanced operations.
 | **Analytical** | <1ms | Approximate | Pure-TS thin-airfoil estimate; always-available fallback when the NeuralFoil bridge is down (tagged `source: "analytical"`) |
 | **XFOIL** | 50-500ms | High | Panel method + viscous BL |
 | **CFD (OpenFOAM)** | min/pt | Highest | Steady RANS via a detected OpenFOAM install; explicit-only (`:openfoam` / settings). Errors clearly if OpenFOAM is absent. |
-| **Auto** (default) | - | - | Resolves to a **configurable** target (`autoEngine`, default NeuralFoil) — set with `:set autoengine <e>`, the Ctrl+s Auto sub-selector, or config.toml `[analysis] autoEngine`. Big batches never pick CFD. Policy in `selectEngine` (src/analysis/router.ts). |
+| **Auto** (default) | - | - | Resolves to a **configurable** target (`autoEngine`, default NeuralFoil) — set with `:set autoengine <e>`, the Ctrl+s Auto sub-selector, or config.toml `[analysis] autoEngine`. Automatic section analysis never picks CFD, including single points and restored legacy settings. Policy in `selectEngine` (src/analysis/router.ts). |
 
 **One engine registry.** All engine surfaces — the Analysis-tab panel, the
 Ctrl+s Settings overlay, the `:` command palette (one `:command` per engine),
@@ -624,13 +624,13 @@ See `docs/guides/OPENVSP_WAYLAND_BUG.md` for full details.
 
 ## CLI Commands
 
-Standalone CLI for headless analysis (no TUI required). The TUI launches from
-source with `bun run dev` / `bun run start` (the SolidJS/OpenTUI JSX pipeline
-needs the bun runtime); the compiled `aerotui` binary (`bun run build`) is the
-headless CLI only:
+The compiled `aerotui` binary (`bun run build`) includes the TUI, headless CLI,
+and MCP server. `scripts/build.ts` applies the SolidJS/OpenTUI JSX transform.
+Development source launches with `bun run dev` / `bun run start`:
 
 ```bash
-# Launch TUI (from source, needs the bun runtime)
+# Launch TUI
+aerotui                           # Compiled binary; no source checkout needed
 bun run dev                        # Terminal UI
 
 # MCP server

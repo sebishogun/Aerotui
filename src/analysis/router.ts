@@ -18,6 +18,7 @@ import { isNeuralFoilInstalled } from "../integrations/neuralfoil/installer";
 import { NeuralFoilEngine } from "./neuralfoil/engine";
 import { XfoilWrapper } from "./xfoil/wrapper";
 import { ensureKulfan } from "../core/airfoil";
+import { resolveAutoEngine } from "../core/engines";
 import type {
 	AeroResult,
 	Airfoil,
@@ -54,7 +55,7 @@ async function getXfoil(): Promise<XfoilWrapper> {
  */
 export function selectEngine(
 	config: AnalysisConfig,
-	batchSize: number,
+	_batchSize: number,
 	needsInverse = false,
 ): EngineType {
 	// User explicit preference
@@ -67,15 +68,9 @@ export function selectEngine(
 		return "xfoil";
 	}
 
-	// "auto" resolves to the configured target (default NeuralFoil). This is
-	// what makes auto configurable — the user can point it at XFOIL, analytical,
-	// etc. A CFD auto-target still falls back to NeuralFoil for big batches
-	// (CFD is minutes/point — never the right call for a sweep).
-	const autoTarget = config.autoEngine ?? "neuralfoil";
-	if (batchSize > 10 && autoTarget === "openfoam") {
-		return "neuralfoil";
-	}
-	return autoTarget;
+	// Ordinary analysis never escalates to CFD, even for a single point or a
+	// legacy config/session that predates the restricted auto-target type.
+	return resolveAutoEngine(config.autoEngine);
 }
 
 // =============================================================================

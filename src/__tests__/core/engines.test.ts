@@ -2,6 +2,9 @@
 import { describe, expect, test } from "bun:test";
 import {
 	ENGINES,
+	AUTO_ENGINE_VALUES,
+	isAutoEngine,
+	isEngineType,
 	SELECTABLE_ENGINES,
 	engineByCommand,
 	engineDef,
@@ -42,4 +45,17 @@ describe("engine registry", () => {
 		expect(engineLabel("xfoil")).toBe("XFOIL");
 		expect(engineLabel("weird" as EngineType)).toBe("weird");
 	});
+});
+
+
+test("automatic targets are only the three ordinary analysis engines", () => {
+	expect(AUTO_ENGINE_VALUES).toEqual(["neuralfoil", "xfoil", "analytical"]);
+	for (const engine of ENGINES) {
+		expect(isEngineType(engine.value)).toBe(true);
+		expect(isAutoEngine(engine.value)).toBe(["neuralfoil", "xfoil", "analytical"].includes(engine.value));
+	}
+	for (const value of [null, undefined, 5, "unknown", {}, "su2"]) {
+		expect(isEngineType(value)).toBe(false);
+		expect(isAutoEngine(value)).toBe(false);
+	}
 });

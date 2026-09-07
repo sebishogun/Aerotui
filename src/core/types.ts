@@ -220,10 +220,11 @@ export interface PolarCharacteristics {
 // Analysis Engine Types
 // =============================================================================
 
+/** Engines eligible for ordinary automatic section analysis. CFD is explicit. */
+export type AutoEngineType = "neuralfoil" | "xfoil" | "analytical";
+
 export type EngineType =
-	| "neuralfoil"
-	| "xfoil"
-	| "analytical"
+	| AutoEngineType
 	| "openfoam"
 	| "auto";
 
@@ -291,8 +292,8 @@ export interface AnalysisSettings {
 	wakeLength: number;
 	/** Analysis engine */
 	engine: EngineType;
-	/** What "auto" resolves to (configurable; never "auto"). Default neuralfoil. */
-	autoEngine: Exclude<EngineType, "auto">;
+	/** What "auto" resolves to (CFD excluded). Default neuralfoil. */
+	autoEngine: AutoEngineType;
 	/** NeuralFoil model size */
 	modelSize: NeuralFoilModelSize;
 	/** Viscous mode (true) or inviscid (false) */
@@ -405,9 +406,9 @@ export interface AnalysisConfig {
 	panelParams?: PanelParameters;
 	/** Retry strategy for XFOIL convergence */
 	retryStrategy?: RetryStrategy;
-	/** What "auto" resolves to (configurable). Never "auto" itself. Default
+	/** What "auto" resolves to (configurable, CFD excluded). Default
 	 *  "neuralfoil". Set via `:set autoengine <x>` or config.toml [analysis]. */
-	autoEngine?: Exclude<EngineType, "auto">;
+	autoEngine?: AutoEngineType;
 	/** Reynolds number — reaches the OpenFOAM engine (which needs it explicitly). */
 	Re?: number;
 	/**

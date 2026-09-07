@@ -9,10 +9,12 @@ import { getAnalysisService } from "../../analysis";
 import { logError } from "../logger";
 import { XfoilWrapper } from "../../analysis/xfoil/wrapper";
 import { exportAirfoilDat } from "../../core/airfoil";
+import { isAutoEngine } from "../../core/engines";
 import type {
 	AeroResult,
 	Airfoil,
 	AnalysisSettings,
+	AutoEngineType,
 	AppState,
 	BoundaryLayerData,
 	ChatMessage,
@@ -1448,6 +1450,9 @@ export function setAnalysisSetting<K extends keyof AnalysisSettings>(
 	key: K,
 	value: AnalysisSettings[K],
 ): void {
+	if (key === "autoEngine" && !isAutoEngine(value)) {
+		throw new Error("Automatic analysis supports only NeuralFoil, XFOIL, or Analytical. Select CFD explicitly.");
+	}
 	if (key === "Re" && !Object.is(state.analysisSettings.Re, value)) {
 		cancelCfdRun();
 		invalidateCfdResult();
@@ -1521,10 +1526,9 @@ export function setEngine(engine: EngineType): void {
 	setState("analysisSettings", "engine", engine);
 }
 
-/** Configure what "auto" resolves to (never "auto" itself). */
-export function setAutoEngine(engine: Exclude<EngineType, "auto">): void {
-	invalidateAnalysisOutputs();
-	setState("analysisSettings", "autoEngine", engine);
+/** Configure ordinary automatic analysis; CFD requires explicit selection. */
+export function setAutoEngine(engine: AutoEngineType): void {
+	setAnalysisSetting("autoEngine", engine);
 }
 
 export function setViscousMode(viscous: boolean): void {

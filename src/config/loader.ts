@@ -8,6 +8,8 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { homedir } from "node:os";
 import type { ThemePalette } from "./theme";
+import type { AutoEngineType, EngineType } from "../core/types";
+import { isEngineType, resolveAutoEngine } from "../core/engines";
 
 // =============================================================================
 // Types
@@ -45,9 +47,9 @@ export interface AnalysisDefaults {
 	alphaMin: number;
 	alphaMax: number;
 	alphaStep: number;
-	engine: "auto" | "neuralfoil" | "xfoil" | "analytical" | "openfoam";
-	/** What "auto" resolves to (never "auto"). Default "neuralfoil". */
-	autoEngine: "neuralfoil" | "xfoil" | "analytical" | "openfoam";
+	engine: EngineType;
+	/** What "auto" resolves to (CFD excluded). Default "neuralfoil". */
+	autoEngine: AutoEngineType;
 }
 
 export interface AIConfig {
@@ -163,7 +165,7 @@ alphaStep = 0.5
 
 # Default engine: "auto", "neuralfoil", "xfoil", "analytical", "openfoam"
 engine = "auto"
-# What "auto" resolves to (never "auto"): neuralfoil | xfoil | analytical | openfoam
+# What "auto" resolves to: neuralfoil | xfoil | analytical (CFD requires explicit selection)
 autoEngine = "neuralfoil"
 
 [figures]
@@ -227,7 +229,12 @@ export function loadConfig(): AeroTUIConfig {
 				palette: parsed.theme?.palette,
 			},
 			keybindings: { ...DEFAULT_KEYBINDINGS, ...parsed.keybindings },
-			analysis: { ...DEFAULT_ANALYSIS, ...parsed.analysis },
+			analysis: {
+				...DEFAULT_ANALYSIS,
+				...parsed.analysis,
+				engine: isEngineType(parsed.analysis?.engine) ? parsed.analysis.engine : DEFAULT_ANALYSIS.engine,
+				autoEngine: resolveAutoEngine(parsed.analysis?.autoEngine),
+			},
 			figures: parsed.figures,
 			ai: parsed.ai,
 		};

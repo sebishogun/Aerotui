@@ -16,8 +16,8 @@
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/solid";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
-import { type EngineType, PANEL_PRESETS, type PanelPreset } from "../../core/types";
-import { ENGINES, engineByCommand, type EngineDef } from "../../core/engines";
+import { PANEL_PRESETS, type PanelPreset } from "../../core/types";
+import { ENGINES, AUTO_ENGINE_VALUES, isAutoEngine, engineByCommand, type EngineDef } from "../../core/engines";
 import {
 	openFigureStudio,
 	openAlphaDist,
@@ -508,15 +508,15 @@ const COMMANDS: CommandDef[] = [
 				}
 				case "autoengine":
 				case "auto": {
-					// What ":auto"/auto-mode resolves to (never "auto" itself).
+					// Automatic section analysis excludes expensive CFD engines.
 					const def = engineByCommand(value);
-					if (!def || def.value === "auto") {
+					if (!def || !isAutoEngine(def.value)) {
 						setStatusMessage(
-							`Auto resolves to: ${ENGINES.filter((x) => x.value !== "auto").map((x) => x.command).join("|")}`,
+							`Auto resolves to: ${AUTO_ENGINE_VALUES.join("|")}. Select CFD explicitly.`,
 						);
 						return;
 					}
-					setAutoEngine(def.value as Exclude<EngineType, "auto">);
+					setAutoEngine(def.value);
 					setStatusMessage(`Auto → ${def.value} (${def.blurb})`);
 					close();
 					break;

@@ -58,8 +58,8 @@ The `core/` layer is pure domain logic (no I/O, no engines) so it stays testable
   help (`?`), 8 tabs (`1`–`8`, including Chat on `7`). State in `tui/stores/appStore.ts`.
 - **CLI** — `aerotui …` for headless analysis, batch, geometry, VSP, CFD, FEA. Entry
   `cli/index.ts`; command list generated from `cli/registry.ts` (a sync test keeps the
-  registry honest with the dispatch chain). The compiled binary is this headless CLI
-  (including `--mcp`); the TUI itself runs from source under Bun.
+  registry honest with the dispatch chain). The compiled binary includes the TUI, CLI, and `--mcp`;
+  `scripts/build.ts` applies the SolidJS/OpenTUI transform for all three surfaces.
 - **MCP server** — 59 tools for AI agents (`mcp/server.ts` lazy router +
   `mcp/tools-registry.ts`, catalog in `mcp/catalog.ts`). Not an npm library — run
   from source or a compiled binary.
@@ -114,7 +114,10 @@ degrades to the **analytical** estimate and says so (the status bar shows the re
 
 `selectEngine` (`analysis/router.ts`) resolves `engine: "auto"` to a **configurable**
 target (`autoEngine`, default NeuralFoil — set via `:set autoengine`, the Ctrl+s Auto
-sub-selector, or `config.toml`). Large batches never resolve to CFD. Explicit engines
+sub-selector, or `config.toml`). Automatic targets are NeuralFoil, XFOIL, and
+Analytical at every batch size. Legacy CFD auto targets normalize to NeuralFoil
+on config/session restore and at dispatch; cached CFD results cannot answer an
+automatic request. Explicit engines
 (`neuralfoil`/`xfoil`/`analytical`/`openfoam`) bypass the policy. Routing lives in
 `analysis/`, not `core/`, so the domain layer stays pure.
 
@@ -240,8 +243,9 @@ src/
 └── __tests__/             # test suite
 ```
 
-There is no `packages/` directory and no published npm package; the TUI runs from
-source (`bun run dev`), and the compiled binary is the headless CLI.
+There is no `packages/` directory and no published npm package. The TUI runs
+from source (`bun run dev`) or the compiled `aerotui` binary, which also includes
+the CLI and MCP server.
 
 ---
 

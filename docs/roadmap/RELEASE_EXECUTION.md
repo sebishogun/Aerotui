@@ -3445,3 +3445,59 @@ The original fine case, full histories, audits, reference source, commands and
 continuation plan/restart snapshot are retained in the primary checkout's
 `.worktrees/release-evidence/cfd-refinement-fine-20260907/` with 94 verified file
 hashes before this documentation patch. Numerical qualification remains open.
+
+
+## 2026-09-07 — Automatic analysis stays out of CFD; Settings controls repaired (#401/#402)
+
+Ordinary automatic analysis now selects only NeuralFoil, XFOIL, or Analytical at
+any batch size. The previous routing policy allowed `autoEngine = "openfoam"`
+for single points and small batches. Four failing regression tests reproduced
+this at dispatch, cached-result readback, the command palette, and session
+restoration. The shared registry now declares eligible automatic targets;
+config/session restoration normalizes old or invalid targets to NeuralFoil,
+the store and command palette reject new CFD auto targets, and the analysis
+service cannot return an old CFD cache entry for an automatic request. Explicit
+OpenFOAM selection is preserved. Fast-engine result caching remains enabled.
+
+This completes only #401's automatic-selection safeguard. Adding SU2 to generic
+engine routing, moving generic OpenFOAM compatibility calls onto the shared
+orchestrator, qualification-aware CFD result caching, and generic MCP enum/result
+migration are still pending. No SU2 generic engine is advertised yet. Architecture
+and development documentation now describe the implemented compiled TUI/CLI/MCP
+build correctly instead of calling the binary headless-only.
+
+The real mounted Settings overlay exposed #402: its numeric editor nested a text
+renderable inside text, raising a renderer error, and the scroll root's column
+layout stacked its scrollbar beneath the viewport, hiding controls. The old test
+harness mounted the closed overlay and therefore checked handlers without drawing
+it. The harness now mirrors App's conditional mount. The editor uses an inline
+span; the scroll content owns its column layout; compact dimensions, concise
+engine rows, the Auto target above the list, and the restored Chat/Editor section
+label keep the controls usable at 120x40 and 80x24.
+
+Validation: **303 tests across 15 files** pass (3,253 assertions in the combined
+scoped runs, followed by the strengthened numeric-edit check), including real
+keyboard rendering at both sizes, zero-subprocess automatic point/polar routing,
+legacy cache/config/session cases, CLI dispatch and the existing OpenFOAM lifecycle
+selection. Typecheck, lint (643 files), and the Linux x64 compiled build pass;
+all 1,811 runtime assets validate. Intermediate regression/render/type errors and
+the corrected logs are retained. No numerical solver was restarted for these
+routing/UI changes.
+
+The user placed the capture window on workspace 1 and requested reopening it;
+the current owned Kitty window remains there (PID 301149, class
+`aerotui-focused-5na4qs0z`). The updated binary is
+`/tmp/aerotui-auto-routing-reviewed`, SHA-256
+`12240fe8705c957413ecac6c98ef1baa1e73b9a9fa08fc5467206ae3b52a2dfb`.
+Focused before/after screenshots were inspected at 120x40 and 80x24, plus the
+numeric editor at 80x24. Driving verifies all explicit engine choices, Auto cycling,
+numeric edit/Escape behavior, rejection of `:set autoengine openfoam`, and applying
+the Analytical auto target. Earlier capture attempts stopped when the workspace
+changed; no unrelated-tab visual matrix ran. Evidence is retained in the primary
+checkout's `.worktrees/release-evidence/auto-routing-settings-20260907/`.
+
+The existing fine-mesh continuation retains its original process identity and
+unchanged deadline/inputs; the last observation in this implementation pass was
+iteration 5,326 with no terminal verdict. The original fresh fine solve remains a
+failed convergence study. Zero CFD configurations are qualified; release-wide
+numerical, installer/platform, security and student acceptance gates remain open.

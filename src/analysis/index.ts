@@ -47,6 +47,7 @@ import type {
 	PolarCharacteristics,
 } from "../core/types";
 import { ensureKulfan } from "../core/airfoil";
+import { isAutoEngine, resolveAutoEngine } from "../core/engines";
 import { getAnalysisCache, type AnalysisCacheKey } from "./cache";
 
 // =============================================================================
@@ -80,12 +81,12 @@ export class AnalysisService {
 			xtrBot: config.xtrBot,
 			// "auto" resolves to autoEngine downstream, and PPAR changes the result — both
 			// must key the cache or a config switch returns a stale hit at the same α/Re.
-			autoEngine: config.autoEngine,
+			autoEngine: resolveAutoEngine(config.autoEngine),
 			panelParams: config.panelParams,
 		};
 
 		const cached = this.cache.get(cacheKey);
-		if (cached) {
+		if (cached && (engine !== "auto" || isAutoEngine(cached.source))) {
 			return cached;
 		}
 

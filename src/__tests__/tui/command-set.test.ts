@@ -7,7 +7,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { findCommand } from "../../tui/components/CommandMode";
-import { setChatShowThinking, setChatShowTimestamps, state } from "../../tui/stores/appStore";
+import { setAnalysisSetting, setEngine, setAutoEngine, setChatShowThinking, setChatShowTimestamps, state } from "../../tui/stores/appStore";
 
 const noop = (): void => {};
 
@@ -59,4 +59,32 @@ describe(":set thinking", () => {
 		runSet("thinking", "banana");
 		expect(state.chatShowThinking).toBe(false);
 	});
+});
+
+
+describe(":set autoengine", () => {
+	test("rejects CFD and recursive auto targets without changing the preference", () => {
+		setAutoEngine("analytical");
+		for (const value of ["openfoam", "su2", "auto", "unknown"]) {
+			runSet("autoengine", value);
+			expect(state.analysisSettings.autoEngine).toBe("analytical");
+		}
+		setAutoEngine("neuralfoil");
+	});
+	test("accepts fast engine aliases for both setting names", () => {
+		runSet("autoengine", "xf");
+		expect(state.analysisSettings.autoEngine).toBe("xfoil");
+		runSet("auto", "nf");
+		expect(state.analysisSettings.autoEngine).toBe("neuralfoil");
+	});
+});
+
+
+test("store rejects invalid auto targets and preserves explicit CFD selection", () => {
+	setAutoEngine("neuralfoil");
+	expect(() => setAnalysisSetting("autoEngine", "openfoam" as never)).toThrow("Select CFD explicitly");
+	expect(state.analysisSettings.autoEngine).toBe("neuralfoil");
+	runSet("engine", "openfoam");
+	expect(state.analysisSettings.engine).toBe("openfoam");
+	setEngine("auto");
 });

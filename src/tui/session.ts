@@ -19,6 +19,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { atomicWrite } from "../core/atomic-write";
 import type { AnalysisSettings, TabId } from "../core/types";
 import { DEFAULT_ANALYSIS_SETTINGS } from "../core/types";
+import { isEngineType, resolveAutoEngine } from "../core/engines";
 
 export interface TuiSession {
 	/** Tab to reopen on. */
@@ -69,6 +70,8 @@ export function parseSession(json: string): TuiSession {
 			// custom PPAR paneling silently vanished across restarts. Restore explicitly.
 			if (src.panelParams && typeof src.panelParams === "object") merged.panelParams = src.panelParams;
 			if (Array.isArray(src.chordSegments)) merged.chordSegments = src.chordSegments;
+			if ("autoEngine" in src) merged.autoEngine = resolveAutoEngine(src.autoEngine);
+			if ("engine" in src && !isEngineType(src.engine)) delete merged.engine;
 			out.analysisSettings = merged as Partial<AnalysisSettings>;
 		}
 		return out;
@@ -79,7 +82,12 @@ export function parseSession(json: string): TuiSession {
 
 /** Merge saved settings over the defaults — unknown/missing keys keep defaults. */
 export function mergeAnalysisSettings(saved?: Partial<AnalysisSettings>): AnalysisSettings {
-	return { ...DEFAULT_ANALYSIS_SETTINGS, ...(saved ?? {}) };
+	return {
+		...DEFAULT_ANALYSIS_SETTINGS,
+		...(saved ?? {}),
+		engine: isEngineType(saved?.engine) ? saved.engine : DEFAULT_ANALYSIS_SETTINGS.engine,
+		autoEngine: resolveAutoEngine(saved?.autoEngine),
+	};
 }
 
 export function sessionPath(): string {

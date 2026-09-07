@@ -497,7 +497,9 @@ This tutorial is separate from the owned SA refinement family.
 - [ ] Derive backend/fidelity choices, versions, disabled reasons and defaults
   from the shared report and support manifest. Never silently switch backend,
   fidelity or requested physical conditions.
-- [ ] Keep ordinary automatic section analysis from escalating into CFD.
+- [x] Keep ordinary automatic section analysis from escalating into CFD (#401):
+  ordinary engines only in routing, config/session restoration, settings and
+  cache readback. Generic SU2/shared-result migration remains open.
 - [ ] Show separate completion, convergence and qualification verdicts, including
   residual/force failure reasons and result provenance before accuracy claims.
 - [ ] Replace hardcoded model titles and “CFD done” success summaries where they
