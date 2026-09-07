@@ -3391,3 +3391,57 @@ The new pure tutorial assessment module enters the security inventory as pending
 The local implementation and verification of #400's history/model assessment are
 complete. #399's default numerical completion/recovery and all qualification gates
 remain open. No TUI source changed and no visual test ran.
+
+After adding the new source path to Git and correcting its inventory sort order,
+the current-state documentation/security selection passes **58 tests / 2,151
+assertions** at implementation commit `606c40d7`. The earlier inventory failures
+and corrected run are retained in the archive, now containing 59 verified files.
+
+## 2026-09-07 — Fine refinement fails convergence; separate continuation planned (#351/#376)
+
+The original fresh 620,809-cell fine solve is terminal: native exit zero after
+5,763.119 seconds, inside its original 7,200-second deadline. The process handle
+is closed and the original PID/start identity is absent. All immutable inputs
+match their recorded hashes. Independent checks verify 4,500 ordered solver
+iterations and 4,501 finite, ordered force and wall rows.
+
+| Final measurement | Value | Declared assessment |
+|---|---:|---|
+| CL / CD / CM | 0.9223774882 / 0.0192050619 / 0.0207210247 | Diagnostic reference CL/CD checks fail |
+| Initial residual p / U / SA | 9.9851e-6 / 1.7624e-6 / 8.1305e-5 | SA fails 1e-5 |
+| Last-100 span CL / CD / CM | 0.0160624083 / 0.0004203172 / 0.0012357899 | All three force-span checks fail |
+| Maximum y+ | 0.3497326882 | Passes the unchanged limit of 1 |
+
+The exact force file fails each separate 80/120/180-grit CL/CD diagnostic against
+the pinned reference data. These comparisons are diagnostic only; the unconverged
+endpoint cannot establish mesh error, observed order or scientific accuracy.
+No GCI/qualification acceptance is computed from this family.
+
+Raw-log comparison verifies 4,468 negative-SA clipping events, including every
+iteration of the final 100. The final clipped minimum is -3.71429351e-5; the worst
+was -0.003432822358. Medium clipping ended at iteration 1,995. Fine CL changes
+from 0.616224 at 3,500 to 0.824879 at 4,000 and 0.922377 at 4,500; the flow is
+still evolving. This observation does not identify the cause of the delayed or
+failed convergence, nor establish that more iterations will fix it.
+
+After confirming the original process terminal, a separate private case copies
+its exact 4,500 checkpoint and unchanged mesh/numerical settings. Only startTime
+and endTime change, for a declared continuation from 4,500 to 9,000 and a new
+7,200-second deadline. The plan preserves all acceptance limits and the original
+fresh failure. Original and separately retained restart-field hashes match;
+static controls/mesh are hashed. The unchanged purgeWrite=2 may remove the active
+starting checkpoint, so the plan explicitly retains and audits its original and
+private snapshot instead of treating expected pruning as immutable-input success.
+Existing mesh validation is reused only for byte-identical mesh files.
+
+The continuation is live with matching PID/start identity (PID 3471957), with
+no final verdict. Its root is
+`/tmp/aerotui-cfd-refinement-study-5bzjwkhw/fine-continue4500-to9000`.
+It is an explicit diagnostic continuation, not a fresh repeat or replacement for
+the failed 4,500-step evidence. No production preset, solver tolerance or support
+entry changed. This study remains separate from the legacy SST tutorial issues.
+
+The original fine case, full histories, audits, reference source, commands and
+continuation plan/restart snapshot are retained in the primary checkout's
+`.worktrees/release-evidence/cfd-refinement-fine-20260907/` with 94 verified file
+hashes before this documentation patch. Numerical qualification remains open.

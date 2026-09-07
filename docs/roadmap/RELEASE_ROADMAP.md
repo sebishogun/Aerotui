@@ -376,6 +376,15 @@ editing. General setup and feature-specific setup use the same plans.
 
 ### R3 — Working meshes and qualified low-speed CFD
 
+The fresh medium refinement passes its residual/force/wall checks, but the fresh
+620,809-cell fine case fails turbulence-residual and force-stability checks at
+4,500 iterations, despite passing wall resolution (#351/#376). Its reference
+CL/CD diagnostics also fail. The family is not eligible for grid-error acceptance
+or qualification. A separately planned 4,500-to-9,000 continuation with unchanged
+numerical controls is running to investigate whether additional settling changes
+that outcome; the original fresh failure remains retained. No production mesh
+preset or support entry has been promoted.
+
 - [x] Reproduce the owned OpenFOAM probe failure with retained diagnostic output.
   Fix the generated mesh's near-wall/trailing-edge/topology quality; keep mesh
   quality requirements intact rather than weakening checks to pass.
