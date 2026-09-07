@@ -79,6 +79,11 @@ The output explicitly identifies this as a tutorial diagnostic. It accepts Mach
 iterations. It has no transition model. This command remains useful for studying
 the workflow, but its diagnostic result is not scientific qualification.
 
+The accepted Linux x64/Foundation 13 tutorial and `aerotui foam "case path"`
+export also handle spaces, apostrophes and Unicode in app/case/temp directories
+(#411). Native commands use temporary compatible aliases; retained case and field
+paths continue to refer to the original directory.
+
 ## Read and save results
 
 Text separates process completion, convergence and scientific support. A solver

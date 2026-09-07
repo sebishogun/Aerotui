@@ -16,14 +16,24 @@ export function createActivatedOpenFOAMCommand(
 	return ["bash", "-c", OPENFOAM_COMMAND_SCRIPT, label, activationScript, ...args];
 }
 const compatiblePath = (path: string): boolean => /^[A-Za-z0-9_./+-]+$/.test(path);
+interface OpenFOAMCasePath {
+	readonly casePath: string;
+	readonly cwd: string;
+	readonly realCase: string;
+	readonly aliased: boolean;
+}
 /** OpenFOAM rejects spaces before reading the case, even when argv is quoted.
  * Keep its actual cwd in the private safe parent and pass the linked case explicitly;
  * getcwd() resolves symlinks, so merely setting cwd to the link is insufficient. */
-export async function runOpenFOAMCommand(run: CfdArgvRunner, options: Parameters<CfdArgvRunner>[0]) {
-	if (!options.cwd) return run(options);
-	if (options.signal?.aborted) throw new CfdError("cancellation", "OpenFOAM command was cancelled");
-	const realCase = await realpath(options.cwd);
-	if (compatiblePath(resolve(options.cwd)) && compatiblePath(realCase)) return run(options);
+export async function withOpenFOAMCasePath<T>(
+	caseDir: string,
+	operation: (path: OpenFOAMCasePath) => Promise<T>,
+	signal?: AbortSignal,
+): Promise<T> {
+	if (signal?.aborted) throw new CfdError("cancellation", "OpenFOAM command was cancelled");
+	const realCase = await realpath(caseDir);
+	if (compatiblePath(resolve(caseDir)) && compatiblePath(realCase))
+		return operation({ casePath: resolve(caseDir), cwd: resolve(caseDir), realCase, aliased: false });
 	let parent: string | undefined;
 	for (const candidate of [tmpdir(), ...(process.platform === "win32" ? [] : ["/tmp"])]) {
 		try {
@@ -45,20 +55,29 @@ export async function runOpenFOAMCommand(run: CfdArgvRunner, options: Parameters
 	try {
 		const alias = join(temporary, "case");
 		await symlink(realCase, alias, "dir");
-		const prefixes = [resolve(options.cwd), realCase];
+		if (signal?.aborted) throw new CfdError("cancellation", "OpenFOAM command was cancelled");
+		return await operation({ casePath: alias, cwd: temporary, realCase, aliased: true });
+	} finally {
+		await rm(temporary, { recursive: true, force: true });
+	}
+}
+export async function runOpenFOAMCommand(run: CfdArgvRunner, options: Parameters<CfdArgvRunner>[0]) {
+	if (!options.cwd) return run(options);
+	const caseDir = options.cwd;
+	return withOpenFOAMCasePath(caseDir, async ({ casePath: alias, cwd, realCase, aliased }) => {
+		if (!aliased) return run(options);
+		const prefixes = [resolve(caseDir), realCase];
 		const args = options.args.map((arg) => {
 			for (const prefix of prefixes) {
-				if (arg === prefix || arg === options.cwd) return alias;
+				if (arg === prefix || arg === caseDir) return alias;
 				if (arg.startsWith(`${prefix}${sep}`)) return join(alias, arg.slice(prefix.length + 1));
 			}
 			return arg;
 		});
 		if (!args.includes("-case")) args.push("-case", alias);
 		if (options.signal?.aborted) throw new CfdError("cancellation", "OpenFOAM command was cancelled");
-		return await run({ ...options, args, cwd: temporary });
-	} finally {
-		await rm(temporary, { recursive: true, force: true });
-	}
+		return run({ ...options, args, cwd });
+	}, options.signal);
 }
 export function createActivatedOpenFOAMRunner(run: CfdArgvRunner, activationScript: string): CfdArgvRunner {
 	return (options) =>

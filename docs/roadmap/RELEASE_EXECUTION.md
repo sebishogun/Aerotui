@@ -4069,3 +4069,60 @@ locally. The TUI installation-selection form, other native families/platforms an
 download/container/source routes remain open. #356's shared report/selection
 adoption advances without completing all installer consumers. No configuration
 is scientifically qualified and no release was published.
+
+
+## 2026-09-07 — Complete tutorial and VTK case-path handling (#411)
+
+The shared compatible-path helper now also owns tutorial capability cases,
+tutorial execution and legacy `foam` VTK conversion. OpenFOAM runs with a safe
+physical working directory and explicit case alias, while shell file operations
+and retained results continue to use the original case. The tutorial's relative
+foamDictionary inputs are explicitly resolved through that alias. Template and
+generated-geometry copies now escape apostrophes correctly. Failed activation
+stops execution instead of continuing with unrelated tools from PATH.
+
+The first real compiled check caught a third affected entry point: the preliminary
+tutorial capability probe still used a direct `cd` and failed before the requested
+solve. That terminal failure is retained. The probe now uses the shared helper;
+its real-shell regression verifies compatible cwd/argv and case/alias cleanup.
+No live solve was restarted: the failed CLI was confirmed exited before the
+corrected binary was tested.
+
+Validation on Bun 1.3.14, Linux x64/Foundation 13:
+
+- Final 11-file selection: **209 pass, zero fail, 3,077 assertions**. Includes
+  generated/bundled geometry, spaces/apostrophes/Unicode, guarded caller-owned
+  directories, activation failure, actual child cancellation, VTK timeout,
+  retention, shared owned-command/backend behavior and security inventory.
+  Typecheck, repository lint and standalone build pass (1,811 assets).
+- The corrected compiled CLI ran outside the checkout with quoted/Unicode cwd,
+  AEROTUI_HOME and TMPDIR, real HOME and a copied private accepted installation
+  selection. `OPENFOAM_BASHRC` deliberately pointed elsewhere. `cfd run "NACA
+  0012" -a 0 -r 6000000 --iterations 100 --json` completed its native solve in
+  **22.318 seconds total**, with no timeout. Its public status remains
+  **unconverged**, exit **1**, with residual/window reasons retained. This short
+  path-compatibility diagnostic is not an accuracy or convergence acceptance.
+- The same compiled binary inspected/exported that retained case using `foam
+  <case> --json --vtk-timeout 120` in **2.769 seconds**, exit **0**. Four VTK files
+  were produced. A separate bounded data audit checked complete geometry,
+  connectivity, tuple counts and finite p/U in the final 100 surface and volume:
+  **340 points / 170 elements** and **32,960 points / 16,200 elements**.
+- No command alias or recorded CLI process remains. The final case and fields
+  are retained as evidence; temporary geometry is removed. Eight empty OpenMPI
+  directories from final acceptance and six from the failed preliminary probe
+  were recorded and removed from their isolated temporary roots. No TUI window
+  was opened and no visual test ran.
+- Final binary SHA-256:
+  `e5dec11a56b35af9175d3d414e629225ea9de84f79b49df0c4a73b4948918bfa`.
+
+Evidence: `.worktrees/release-evidence/openfoam-legacy-paths-20260907/`, including
+the initial terminal failure, final case/fields, exact native commands and
+drivers, tests, data audit, source snapshots and checksums. The additional test
+path remains pending security review: **784 entries, 760 pending, 18 fixed,
+six reviewed-clean**.
+
+#411 is implemented locally for the tested existing Foundation 13 route; other
+native families/platforms and integration acceptance remain open. #410's TUI
+installation-selection form remains next. #399's tutorial convergence and the
+owned-model scientific qualification gates are unchanged. No configuration is
+qualified and nothing was pushed or released.

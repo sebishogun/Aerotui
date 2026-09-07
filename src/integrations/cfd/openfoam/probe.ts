@@ -24,7 +24,7 @@ import {
 	renderOpenFOAMLowSpeedCase,
 	writeOpenFOAMLowSpeedCase,
 } from "./case";
-import { createActivatedOpenFOAMRunner } from "./command";
+import { createActivatedOpenFOAMRunner, withOpenFOAMCasePath } from "./command";
 import { requireFinalFieldSnapshot, discoverOwnedFieldArtifacts, openFOAMFieldArguments, inspectOpenFOAMFieldArtifacts, type OpenFOAMFieldEvidence } from "./field-artifacts";
 import {
 	OPENFOAM_LOW_SPEED_STEADY_PRESET,
@@ -259,18 +259,17 @@ source "$1" >/dev/null 2>&1 || exit 127
 set -eu
 tutorial="$2/fluid/aerofoilNACA0012Steady"
 geometry="$2/resources/geometry/NACA0012.obj.gz"
-case_dir="$3/case"
+case_dir="$3"
 test -d "$tutorial"
 test -f "$geometry"
 mkdir -p "$case_dir/constant/geometry"
 cp -R "$tutorial/." "$case_dir/"
 cp "$geometry" "$case_dir/constant/geometry/"
-foamDictionary -entry endTime -set 1 "$case_dir/system/controlDict" >/dev/null
-cd "$case_dir"
-blockMesh >/dev/null 2>&1
-transformPoints "scale=(1 0 1)" >/dev/null 2>&1
-extrudeMesh >/dev/null 2>&1
-foamRun
+foamDictionary -case "$case_dir" -entry endTime -set 1 "$case_dir/system/controlDict" >/dev/null
+blockMesh -case "$case_dir" >/dev/null 2>&1
+transformPoints -case "$case_dir" "scale=(1 0 1)" >/dev/null 2>&1
+extrudeMesh -case "$case_dir" >/dev/null 2>&1
+foamRun -case "$case_dir"
 `;
 
 export async function runOpenFOAMTutorialCapabilityProbe(
@@ -323,7 +322,9 @@ export async function runOpenFOAMTutorialCapabilityProbe(
 		} else {
 			caseRoot = mkdtempSync(join(tmpdir(), "aerotui-openfoam-tutorial-probe-"));
 		}
-		const modelResult = await run({
+		const caseDir = join(caseRoot, "case");
+		await mkdir(caseDir);
+		const modelResult = await withOpenFOAMCasePath(caseDir, ({ casePath, cwd }) => run({
 			args: [
 				"bash",
 				"-c",
@@ -331,13 +332,14 @@ export async function runOpenFOAMTutorialCapabilityProbe(
 				"aerotui-openfoam-tutorial-model",
 				facts.activationScript,
 				facts.tutorialsDir,
-				caseRoot,
+				casePath,
 			],
+			cwd,
 			stdin: "ignore",
 			timeout: MODEL_PROBE_TIMEOUT_MS,
 			maxOutputBytes: MODEL_PROBE_OUTPUT_LIMIT,
 			signal: options.signal,
-		});
+		}), options.signal);
 		const passed = modelResult.success;
 		return {
 			executableProbePassed: true,

@@ -350,6 +350,12 @@ platform; planning performs no installation; opening tabs never installs tools.
   Foundation 13 and Gmsh 4.15.2; the TUI selection form and other install/platform
   routes remain open. See the [OpenFOAM setup guide](../guides/openfoam-setup.md).
 
+- [x] Extend compatible case paths to tutorial capability checks, tutorial solves
+  and legacy VTK export (#411). Compiled Linux x64/Foundation 13 acceptance covers
+  spaces, apostrophes and Unicode in app/case/temp paths; the 100-step diagnostic
+  remains correctly unconverged. Other native family/platform acceptance remains
+  part of the installation matrix.
+
 - [x] Implement the existing SU2/Gmsh CLI route with read-only exact-plan preview,
   a private real solver check, atomic selection, failed-update preservation and
   shared doctor/backend resolution (#391). Native acceptance is Linux x64,

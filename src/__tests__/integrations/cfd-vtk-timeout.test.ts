@@ -6,7 +6,7 @@
  * solver.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -38,7 +38,7 @@ function fakeFoamEnv(): { dir: string; bashrc: string; binDir: string; caseDir: 
 	mkdirSync(binDir);
 	const bashrc = join(dir, "bashrc");
 	writeFileSync(bashrc, `export PATH='${binDir}':$PATH\n`);
-	const caseDir = join(dir, "case");
+	const caseDir = join(dir, "case with spaces");
 	mkdirSync(caseDir);
 	return { dir, bashrc, binDir, caseDir };
 }
@@ -94,14 +94,14 @@ describe("convertCaseToVtk (F6)", () => {
 		rmSync(env.dir, { recursive: true, force: true });
 	}, 15000);
 
-	test("a successful conversion reports ok and ran inside the quoted case dir", async () => {
+	test("a successful conversion reaches the quoted case through a cleaned compatible alias", async () => {
 		const env = fakeFoamEnv();
 		const quoteCase = join(env.dir, "case'quoted");
 		mkdirSync(quoteCase);
 		const outFile = join(env.dir, "pwd.txt");
 		writeFileSync(
 			join(env.binDir, "foamToVTK"),
-			`#!/bin/bash\necho "pwd=$(pwd)" > '${outFile}'\n`,
+			`#!/bin/bash\nprintf '%s\\n' "$PWD" "$2" "$(realpath "$2")" > '${outFile}'\n`,
 			{ mode: 0o755 },
 		);
 		const res = await convertCaseToVtk(quoteCase, {
@@ -109,8 +109,13 @@ describe("convertCaseToVtk (F6)", () => {
 			timeoutMs: 5000,
 		});
 		expect(res.ok).toBe(true);
-		// A quote in the case path must not break the shell string (shq quoting).
-		expect(readFileSync(outFile, "utf8")).toContain("case'quoted");
+		// Native OpenFOAM requires a compatible physical cwd as well as argv.
+		const [cwd, alias, target] = readFileSync(outFile, "utf8").trim().split("\n");
+		expect(cwd).toMatch(/^[A-Za-z0-9_./+-]+$/);
+		expect(alias).toMatch(/^[A-Za-z0-9_./+-]+$/);
+		expect(target).toBe(quoteCase);
+		expect(existsSync(cwd)).toBe(false);
+		expect(existsSync(quoteCase)).toBe(true);
 		rmSync(env.dir, { recursive: true, force: true });
 	}, 15000);
 

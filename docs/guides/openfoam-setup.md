@@ -42,6 +42,12 @@ OpenFOAM service use this selection ahead of `OPENFOAM_BASHRC` and automatic
 search. The OpenFOAM Gmsh check uses the same selected Gmsh. Shell profiles and
 installed programs are preserved. SU2 keeps its separate selection.
 
+On the accepted Foundation 13 route, case and temporary directories may contain
+spaces, apostrophes and Unicode characters. The owned backend, tutorial capability
+check, tutorial solver and `foam` field export use temporary compatible paths for
+native OpenFOAM commands and remove those aliases when the command finishes or is
+cancelled. Retained results stay in the original case directory.
+
 ## Recheck, change or repair
 
 ```bash

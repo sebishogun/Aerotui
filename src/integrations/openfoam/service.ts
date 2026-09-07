@@ -29,7 +29,7 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { AeroResult, Airfoil, Polar } from "../../core/types";
@@ -46,6 +46,7 @@ import { runCommandTreeArgv, type RunCommandTreeArgvOptions } from "../process-r
 import type { CfdConvergenceEvidence } from "../cfd/convergence";
 import { evaluateOpenFOAMTutorialConvergence, getOpenFOAMTutorialConvergencePolicy } from "./convergence";
 import { CfdError } from "../cfd/errors";
+import { withOpenFOAMCasePath } from "../cfd/openfoam/command";
 import { canonicalizeCfdGeometry } from "../cfd/geometry";
 import {
 	createOpenFOAMTutorialResultMetadata,
@@ -450,6 +451,8 @@ export function __setOpenFOAMStatusForTests(status: OpenFOAMStatus | null): void
 // ---------------------------------------------------------------------------
 
 export interface RunScriptOptions {
+	/** Physical working directory for the owned shell and its children. */
+	cwd?: string;
 	/** streamed output, complete lines (partial tail flushed on close) */
 	onLog?: (line: string) => void;
 	/** abort → SIGTERM the whole process group */
@@ -509,6 +512,7 @@ export function runBashScript(
 	const spawnFn = spawnImpl as unknown as RunCommandTreeArgvOptions["spawnFn"];
 	return runCommandTreeArgv({
 		args: ["bash", "-c", script],
+		cwd: opts.cwd,
 		stdin: "ignore",
 		timeout: opts.timeoutMs ?? DEFAULT_OPENFOAM_PROCESS_TIMEOUT_MS,
 		killGraceMs: graceMs,
@@ -695,7 +699,7 @@ export async function prepareOpenFOAMTutorialCase(opts: FoamRunOptions): Promise
 		const set = (k: string, v: number) =>
 			`foamDictionary -entry 'aerofoil/${k}' -set '${v.toFixed(5)}' system/blockMeshDict >/dev/null`;
 		geomSteps.push(
-			`cp '${objPath}' constant/geometry/airfoil.obj`,
+			`cp ${shq(objPath)} constant/geometry/airfoil.obj`,
 			`foamDictionary -entry 'geometry/aerofoil/file' -set '"airfoil.obj"' system/blockMeshDict >/dev/null`,
 			set("xLead", e.xLead),
 			set("zLead", e.zLead),
@@ -707,19 +711,19 @@ export async function prepareOpenFOAMTutorialCase(opts: FoamRunOptions): Promise
 			set("zLower", e.zLower),
 		);
 	} else {
-		geomSteps.push(`cp '${geometry}' constant/geometry/`);
+		geomSteps.push(`cp ${shq(geometry)} constant/geometry/`);
 	}
 
 	// One sourced shell does setup + the run; foamRun's residual log streams out.
 	const script = [
-		// Source first — OpenFOAM's bashrc returns non-zero, which would trip `set -e`.
-		`source ${shq(status.bashrc)} >/dev/null 2>&1 || true`,
+		// A failed activation cannot run a different installation from PATH.
+		`source ${shq(status.bashrc)} >/dev/null 2>&1 || exit 127`,
 		"set -e",
 		// Managed dirs are fresh per-run (created with the ownership marker) —
 		// nothing to wipe. Caller-owned dirs keep the wipe after the guard above.
 		...(managed ? [] : [`rm -rf ${shq(caseDir)}`, `mkdir -p ${shq(caseDir)}`]),
-		`cp -r '${tutorial}/.' '${caseDir}/'`,
-		`mkdir -p '${caseDir}/constant/geometry'`,
+		`cp -r ${shq(`${tutorial}/.`)} ${shq(`${caseDir}/`)}`,
+		`mkdir -p ${shq(`${caseDir}/constant/geometry`)}`,
 		`cd ${shq(caseDir)}`,
 		...geomSteps,
 		`foamDictionary -entry angleOfAttack -set '${opts.alpha}' 0/U >/dev/null`,
@@ -783,6 +787,20 @@ export async function prepareOpenFOAMTutorialCase(opts: FoamRunOptions): Promise
 	});
 }
 
+/** The tutorial's shell file edits retain their case-relative paths. Native
+ * OpenFOAM tools run from the compatible parent instead. foamDictionary's last
+ * argument in our generated script is always a relative dictionary filename;
+ * unlike the solvers, it does not resolve that filename against -case. */
+function tutorialCaseAliasScript(casePath: string, cwd: string): string {
+	const nativeTools = ["blockMesh", "transformPoints", "extrudeMesh", "foamRun", "foamPostProcess"];
+	return [
+		`aerotui_foam_case=${shq(casePath)}`,
+		`aerotui_foam_cwd=${shq(cwd)}`,
+		...nativeTools.map(tool => `${tool}() ( cd "$aerotui_foam_cwd" && command ${tool} -case "$aerotui_foam_case" "$@" )`),
+		'foamDictionary() ( cd "$aerotui_foam_cwd" && command foamDictionary -case "$aerotui_foam_case" "${@:1:$#-1}" "$aerotui_foam_case/${!#}" )',
+	].join("\n");
+}
+
 /** Execute and parse one case produced by {@link prepareOpenFOAMTutorialCase}. */
 export async function executePreparedOpenFOAMTutorialCase(
 	prepared: OpenFOAMPreparedTutorialCase,
@@ -796,7 +814,12 @@ export async function executePreparedOpenFOAMTutorialCase(
 				backend: "openfoam",
 			});
 		}
-		const process = await runBashScript(script, {
+		// Caller-owned paths may not exist until execution. The existing script
+		// retains its guarded reset; a temporary alias follows the same target.
+		await mkdir(caseDir, { recursive: true });
+		const process = await withOpenFOAMCasePath(caseDir, ({ casePath, cwd, aliased }) => runBashScript(
+			aliased ? `${tutorialCaseAliasScript(casePath, cwd)}\n${script}` : script, {
+			cwd,
 			signal: opts.signal,
 			onLog: (line) => {
 				historyTracker.push(line);
@@ -804,7 +827,7 @@ export async function executePreparedOpenFOAMTutorialCase(
 				if (yp) yPlus = yp;
 				opts.onLog?.(line);
 			},
-		});
+		}), opts.signal);
 		const { code } = process;
 		const residualHistory = historyTracker.finish();
 		const logFiles: string[] = [];
@@ -1126,8 +1149,8 @@ export interface VtkConvertResult {
  * -latestTime`), in the case's own process group. A hang is bounded by
  * timeoutMs (kill-tree with SIGTERM→SIGKILL escalation, same as the solver),
  * output streams via onLog, and failures carry visible context. The case path
- * and bashrc are single-quote-escaped (shq) — a quote in a path never breaks
- * the shell string.
+ * and bashrc are single-quote-escaped (shq). A temporary compatible case alias
+ * also handles OpenFOAM's stricter native filename rules.
  */
 export async function convertCaseToVtk(
 	caseDir: string,
@@ -1137,13 +1160,14 @@ export async function convertCaseToVtk(
 		opts.timeoutMs !== undefined && Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
 			? opts.timeoutMs
 			: DEFAULT_VTK_TIMEOUT_MS;
-	const script = `source ${shq(opts.bashrc)} >/dev/null 2>&1 || true; cd ${shq(caseDir)} && foamToVTK -ascii -latestTime`;
-	const { code, signal, timedOut } = await runBashScript(script, {
+	const { code, signal, timedOut } = await withOpenFOAMCasePath(caseDir, ({ casePath, cwd }) => runBashScript(
+		`source ${shq(opts.bashrc)} >/dev/null 2>&1 || exit 127; exec foamToVTK -case ${shq(casePath)} -ascii -latestTime`, {
+		cwd,
 		signal: opts.signal,
 		timeoutMs,
 		graceMs: opts.graceMs,
 		onLog: opts.onLog,
-	});
+	}), opts.signal);
 	if (timedOut) {
 		return {
 			ok: false,
