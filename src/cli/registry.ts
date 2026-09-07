@@ -360,13 +360,13 @@ export const CLI_COMMANDS: CliCommand[] = [
 	{
 		name: "cfd",
 		display: "cfd presets",
-		summary: "List CFD validation presets (canonical cases + reference data)",
+		summary: "List CFD coefficient diagnostic presets (broad ranges)",
 		usage: ["aerotui cfd presets"],
 	},
 	{
 		name: "cfd",
-		display: "cfd verify <id> <cl> <cd>",
-		summary: "Verify a CFD result against a preset's reference ranges",
+		display: "cfd verify <id> <cl> <cd> [cm]",
+		summary: "Check broad coefficient ranges; scientific qualification is not assessed",
 		usage: ["aerotui cfd verify naca0012-a10-re6e6 1.05 0.015"],
 	},
 	{

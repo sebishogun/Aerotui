@@ -1133,9 +1133,10 @@ ${table}`);
 		process.exit(1);
 	}
 } else if (command === "cfd") {
-	// CFD validation presets — the catalogue students run + verify against. Pure
-	// (no OpenFOAM needed to list or to check a result), so it's fully agent-usable.
+	// Broad coefficient diagnostics do not assess scientific qualification.
+	// Listing and range checks require no OpenFOAM installation or solver run.
 	const sub = positionals[1];
+	const diagnosticScope = "Scientific qualification: not assessed. These broad ranges do not check solver convergence, mesh quality or reference uncertainty.";
 	const { CFD_PRESETS, getCfdPreset, verifyAgainstPreset } = await import(
 		"../integrations/openfoam/cfd-presets"
 	);
@@ -1194,28 +1195,47 @@ ${table}`);
 			console.error(`Error: unknown preset "${positionals[2] ?? ""}". Run: aerotui cfd presets`);
 			process.exit(1);
 		}
-		const cl = Number(positionals[3]);
-		const cd = Number(positionals[4]);
-		const cm = positionals[5] != null ? Number(positionals[5]) : undefined;
-		if (!Number.isFinite(cl) || !Number.isFinite(cd)) {
-			console.error("Error: Usage: aerotui cfd verify <id> <cl> <cd> [cm]");
+		const coefficientArgs = positionals.slice(3);
+		if (
+			coefficientArgs.length < 2 || coefficientArgs.length > 3 ||
+			coefficientArgs.some((value) => value.trim() === "" || !Number.isFinite(Number(value)))
+		) {
+			console.error("Error: Usage: aerotui cfd verify <id> <cl> <cd> [cm]. Coefficients must be finite numbers.");
 			process.exit(1);
 		}
+		const cl = Number(coefficientArgs[0]);
+		const cd = Number(coefficientArgs[1]);
+		const cm = coefficientArgs[2] != null ? Number(coefficientArgs[2]) : undefined;
 		const v = verifyAgainstPreset(preset, { cl, cd, cm });
+		const unchecked = cm != null && !v.cm
+			? [{ coefficient: "cm", reason: "No CM reference range for this preset." }]
+			: [];
 		if (values.json) {
-			await outputResult({ preset: preset.id, ...v }, "cfd-verify");
+			await outputResult({
+				preset: preset.id, ...v,
+				assessment: "coefficient-range", qualification: "not-assessed",
+				inputs: { cl, cd, cm: cm ?? null }, unchecked, note: diagnosticScope,
+			}, "cfd-verify");
 		} else {
-			console.log(`\nVerify ${preset.name} vs ${preset.source}`);
+			console.log(`\nBroad coefficient-range diagnostic: ${preset.name}`);
+			console.log(`  Range source: ${preset.source}`);
 			console.log(`  CL ${cl}  ${v.cl.ok ? "✓" : "✗"}  expected [${v.cl.range[0]}, ${v.cl.range[1]}]`);
 			console.log(`  CD ${cd}  ${v.cd.ok ? "✓" : "✗"}  expected [${v.cd.range[0]}, ${v.cd.range[1]}]`);
-			console.log(v.pass ? "  ✓ PASS — matches reference" : "  ✗ FAIL — outside reference range");
+			if (v.cm) {
+				console.log(`  CM ${cm}  ${v.cm.ok ? "✓" : "✗"}  expected [${v.cm.range[0]}, ${v.cm.range[1]}]`);
+			} else if (cm != null) {
+				console.log(`  CM ${cm}  not assessed — ${unchecked[0]!.reason}`);
+			}
+			console.log(v.pass ? "  ✓ PASS — within the broad coefficient ranges" : "  ✗ FAIL — outside the broad coefficient ranges");
+			console.log(`  ${diagnosticScope}`);
 		}
-		if (!v.pass) process.exit(1);
+		if (!v.pass) process.exitCode = 1;
 	} else if (sub === "presets" || sub === "list" || !sub) {
 		if (values.json) {
 			await outputResult(CFD_PRESETS, "cfd-presets");
 		} else {
-			console.log("\nCFD validation presets (canonical airfoil cases + reference data):");
+			console.log("\nCFD coefficient diagnostic presets (broad ranges):");
+			console.log(diagnosticScope);
 			console.log("━".repeat(60));
 			for (const p of CFD_PRESETS) {
 				console.log(`  ${p.id}`);
@@ -1226,11 +1246,11 @@ ${table}`);
 			}
 			console.log("\nRun a real CFD solve, in the TUI (CFD tab → r) or headless:");
 			console.log('  aerotui cfd run "NACA 0012" -a 5 -r 1e6      Real steady-RANS solve (needs OpenFOAM)');
-			console.log("  aerotui cfd verify <id> <cl> <cd> [cm]       Check a result against a preset");
+			console.log("  aerotui cfd verify <id> <cl> <cd> [cm]       Check broad coefficient ranges only");
 		}
 	} else {
 		console.log(
-			'\nCFD commands:\n  aerotui cfd run "<airfoil>" -a <deg> -r <Re>   Real steady-RANS CFD solve (needs OpenFOAM)\n  aerotui cfd presets                            List validation presets\n  aerotui cfd verify <id> <cl> <cd>              Verify a result against a preset\n',
+			'\nCFD commands:\n  aerotui cfd run "<airfoil>" -a <deg> -r <Re>   Real steady-RANS CFD solve (needs OpenFOAM)\n  aerotui cfd presets                            List coefficient diagnostic presets\n  aerotui cfd verify <id> <cl> <cd> [cm]         Check broad coefficient ranges only\n',
 		);
 	}
 } else if (command === "foam") {

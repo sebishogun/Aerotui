@@ -456,6 +456,12 @@ from the release is an explicit scope decision, not an unmarked skipped gate.
 
 ### R5 — One CFD workflow across TUI, CLI and MCP
 
+The compatibility CLI coefficient check now explicitly labels its limited
+diagnostic scope, preserves that scope in JSON, rejects invalid supplied moment
+values and reports moments without a reference as unassessed (#396). Source and
+compiled CLI checks pass. Backend/preset/compare adoption and equivalent TUI/MCP
+presentation remain pending; this correction does not complete Task 26.
+
 - [ ] Migrate state, generic engine types, commands and MCP handlers to the
   neutral request/result/support contracts. Preserve documented compatibility
   commands through an explicitly described tutorial diagnostic path.

@@ -3083,3 +3083,31 @@ before solver launch in the primary checkout's
 `.worktrees/release-evidence/cfd-refinement-prepared-20260907/`. No application
 source or TUI changed; no application test suite or TUI visual run was repeated.
 Production mesh defaults and the empty support manifest remain unchanged.
+
+## 2026-09-07 — Make CLI coefficient diagnostics explicit (#396)
+
+The public `cfd verify` command previously printed “PASS — matches reference”
+after only checking broad coefficient ranges. It also accepted non-finite CM
+when the preset had no moment range, and converted empty numeric arguments to
+zero. The real CLI regression reproduced these failures before the change.
+
+The command retains its existing forms and JSON range/pass fields, adds the
+explicit `coefficient-range` assessment and `not-assessed` qualification state,
+and records supplied inputs and unassessed moments. Text explains the limited
+scope. Missing, empty, malformed or non-finite supplied coefficients are rejected;
+unknown CM is represented as null in the input record. Failing diagnostics set
+the exit code while allowing output to drain. Preset listing and CLI help use
+the same diagnostic wording. Reference ranges and solver behavior are unchanged.
+
+Validation: 56 affected CLI dispatch, registry and preset tests pass with 485
+assertions. Typecheck, lint (633 files) and the production Linux x64 build pass;
+the build verifies 1,811 runtime assets. Five compiled checks outside the source
+directory cover text, JSON with an unassessed moment, failed ranges, invalid CM
+and JSON file output. Source regression logs and compiled transcripts are retained
+in `.worktrees/release-evidence/cfd-cli-diagnostic-20260907/` in the primary checkout.
+No new inventory paths or TUI changes were introduced.
+
+This is one R5/Task 26 correction. The shared backend/preset/compare command
+migration and equivalent TUI/MCP result presentation are still open. The native
+medium refinement solve continues independently; this CLI change adds no new
+scientific qualification evidence.

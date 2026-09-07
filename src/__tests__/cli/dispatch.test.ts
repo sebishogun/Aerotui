@@ -19,6 +19,84 @@ interface CliRunOptions {
 	env?: Record<string, string>;
 }
 
+describe("CFD coefficient diagnostic CLI", () => {
+	const preset = "naca0012-a10-re6e6";
+
+	test("passing ranges do not claim scientific qualification", async () => {
+		const run = await cli(["cfd", "verify", preset, "1.05", "0.015"]);
+		expect(run.code).toBe(0);
+		expect(run.stdout).toContain("Broad coefficient-range diagnostic");
+		expect(run.stdout).toContain("PASS — within the broad coefficient ranges");
+		expect(run.stdout).toContain("Scientific qualification: not assessed");
+		expect(run.stdout).not.toContain("matches reference");
+	});
+
+	test("JSON preserves range checks and identifies their limited scope", async () => {
+		const run = await cli(["cfd", "verify", preset, "1.05", "0.015", "-0.02", "--json"]);
+		expect(run.code).toBe(0);
+		const result = JSON.parse(run.stdout);
+		expect(result).toMatchObject({
+			preset, assessment: "coefficient-range", qualification: "not-assessed", pass: true,
+			inputs: { cl: 1.05, cd: 0.015, cm: -0.02 },
+			cl: { value: 1.05, ok: true, range: [0.9, 1.2] },
+			cd: { value: 0.015, ok: true, range: [0.01, 0.022] },
+		});
+		expect(result.unchecked).toEqual([{ coefficient: "cm", reason: "No CM reference range for this preset." }]);
+		expect(result.cm).toBeUndefined();
+	});
+
+	test("a supplied moment without a reference is explicitly unassessed", async () => {
+		const run = await cli(["cfd", "verify", preset, "1.05", "0.015", "-0.02"]);
+		expect(run.code).toBe(0);
+		expect(run.stdout).toContain("CM -0.02  not assessed");
+		expect(run.stdout).toContain("No CM reference range");
+	});
+
+	test("failing ranges return complete JSON and a nonzero exit", async () => {
+		const run = await cli(["cfd", "verify", preset, "0.4", "0.015", "--json"]);
+		expect(run.code).toBe(1);
+		expect(JSON.parse(run.stdout)).toMatchObject({
+			pass: false, qualification: "not-assessed", cl: { ok: false }, inputs: { cm: null },
+		});
+	});
+
+	for (const coefficients of [
+		["1.05"], ["", "0.015"], [" ", "0.015"], ["NaN", "0.015"],
+		["1.05", "Infinity"], ["1.05", "0.015junk"], ["1.05", "0.015", "NaN"],
+		["1.05", "0.015", "Infinity"], ["1.05", "0.015", ""],
+	]) {
+		test(`rejects invalid supplied coefficients ${JSON.stringify(coefficients)}`, async () => {
+			const run = await cli(["cfd", "verify", preset, ...coefficients, "--json"]);
+			expect(run.code).toBe(1);
+			expect(run.stderr).toContain("finite numbers");
+			expect(run.stdout).toBe("");
+		});
+	}
+
+	test("file output alone writes the diagnostic JSON, including a failed check", async () => {
+		const root = mkdtempSync(join(tmpdir(), "aerotui-cfd-verify-"));
+		const output = join(root, "result.json");
+		try {
+			const run = await cli(["cfd", "verify", preset, "0.4", "0.015", "-o", output], {
+				env: { AEROTUI_HOME: join(root, "home") },
+			});
+			expect(run.code).toBe(1);
+			expect(await Bun.file(output).json()).toMatchObject({
+				preset, pass: false, assessment: "coefficient-range", qualification: "not-assessed",
+			});
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	test("preset listing describes the broad diagnostic scope", async () => {
+		const run = await cli(["cfd", "presets"]);
+		expect(run.code).toBe(0);
+		expect(run.stdout).toContain("CFD coefficient diagnostic presets");
+		expect(run.stdout).toContain("Scientific qualification: not assessed");
+	});
+});
+
 const CLI_ENTRY = resolve(import.meta.dir, "../../cli/index.ts");
 
 async function cli(
