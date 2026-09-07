@@ -378,7 +378,7 @@ export async function compareCfd(
 		const capability = reports[backend.id] as CfdCapabilityReport;
 		emitValidation(options.emit, backend);
 		const validation = backend.validate(request, capability);
-		if (!validationFailure && !capabilityUsable(capability, backend.id)) {
+		if (!validationFailure && (!capabilityUsable(capability, backend.id) || capability.support !== "qualified")) {
 			validationFailure = new CfdError("unsupported-request", reportReason(capability), {
 				backend: backend.id,
 				retryable: false,

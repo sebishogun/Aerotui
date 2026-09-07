@@ -1,4 +1,4 @@
-import type { CfdSupportState } from "../cfd/types";
+import type { CfdPresetId, CfdSupportState } from "../cfd/types";
 import {
 	DEPENDENCY_CATALOG, FEATURE_CATALOG, isDependencyId, isFeatureId,
 	type DependencyId, type FeatureId,
@@ -26,6 +26,8 @@ export interface DependencyObservation {
 	readonly applicableFeatures?: readonly FeatureId[];
 	/** Supplied by scientific support evaluation, never inferred from operation. */
 	readonly qualification?: Readonly<{
+		/** Fidelity actually evaluated; older unscoped observations cannot enable a preset. */
+		preset?: CfdPresetId;
 		status: CfdSupportState;
 		manifestRevision: string;
 		reasons: readonly string[];
@@ -80,6 +82,7 @@ export function createDependencyObservation(observation: DependencyObservation):
 		...(observation.reason === undefined ? {} : { reason: observation.reason }),
 		...(observation.applicableFeatures === undefined ? {} : { applicableFeatures: Object.freeze([...new Set(observation.applicableFeatures)]) }),
 		...(observation.qualification === undefined ? {} : { qualification: Object.freeze({
+			...(observation.qualification.preset === undefined ? {} : { preset: observation.qualification.preset }),
 			status: observation.qualification.status,
 			manifestRevision: observation.qualification.manifestRevision,
 			reasons: Object.freeze([...observation.qualification.reasons]),

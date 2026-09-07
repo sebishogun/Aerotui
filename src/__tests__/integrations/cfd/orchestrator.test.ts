@@ -266,7 +266,7 @@ describe("CFD orchestration", () => {
 	test("validates every comparison participant before sequential execution", async () => {
 		const events: string[] = [];
 		const requests: CfdRequest[] = [];
-		registerCfdBackend(fakeBackend("openfoam", { support: "diagnostic-only", events, requests }));
+		registerCfdBackend(fakeBackend("openfoam", { events, requests }));
 		registerCfdBackend(fakeBackend("su2", { events, requests }));
 		const comparison = await compareCfd(input, {
 			reference: { CL: 0.51, CD: 0.0105, CM: -0.0205 },
@@ -281,7 +281,7 @@ describe("CFD orchestration", () => {
 		]);
 		expect(new Set(requests).size).toBe(1);
 		expect(comparison.runs.map((run) => run.backend)).toEqual(["openfoam", "su2"]);
-		expect(comparison.runs[0].support).toBe("diagnostic-only");
+		expect(comparison.runs[0].support).toBe("qualified");
 		expect(comparison.runs[0].referenceError?.CL).toBeCloseTo(-0.01);
 		expect(comparison.deltas[0].coefficients.CL).toBeCloseTo(0.02);
 		expect(comparison.deltas[0].models).toEqual({
@@ -289,6 +289,18 @@ describe("CFD orchestration", () => {
 			candidate: "su2-rans",
 		});
 		expect(comparison.deltas[0].meshes).toEqual({ baseline: "blockMesh", candidate: "gmsh" });
+	});
+
+	test.each(["openfoam", "su2"] as const)("comparison rejects unqualified %s before preparing either backend", async (unqualified) => {
+		const events: string[] = [];
+		for (const id of ["openfoam", "su2"] as const) registerCfdBackend(fakeBackend(id, {
+			events, support: id === unqualified ? "diagnostic-only" : "qualified",
+			reasons: id === unqualified ? ["Selected runtime has no qualifying evidence"] : [],
+		}));
+		await expect(compareCfd(input)).rejects.toMatchObject({
+			code: "unsupported-request", message: "Selected runtime has no qualifying evidence",
+		});
+		expect(events).toEqual(["openfoam:validate", "su2:validate"]);
 	});
 
 	test("a comparison validation failure starts neither backend", async () => {

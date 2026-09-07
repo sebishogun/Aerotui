@@ -4,6 +4,8 @@
  */
 
 import { CLI_COMMANDS } from "../registry";
+import { ENGINES } from "../../core/engines";
+import { CFD_BACKEND_PREFERENCES, CFD_PRESET_IDS, CFD_MESH_PRESET_IDS } from "../../integrations/cfd/types";
 
 export function generateFishCompletion(): string {
 	// Derived from the command registry so it never goes stale (deduped by name).
@@ -35,7 +37,7 @@ complete -c aerotui -n "__fish_seen_subcommand_from analyze polar clpolar cp bl 
 complete -c aerotui -n "__fish_seen_subcommand_from analyze polar clpolar cp bl design compare stall" -l xtr-bot -d "Force lower transition" -x
 
 # Engine options
-complete -c aerotui -n "__fish_seen_subcommand_from analyze polar compare stall" -s e -l engine -d "Analysis engine" -xa "auto neuralfoil xfoil analytical openfoam"
+complete -c aerotui -n "__fish_seen_subcommand_from analyze polar compare stall; and not __fish_seen_subcommand_from cfd" -s e -l engine -d "Analysis engine" -xa "${ENGINES.map(engine => engine.value).join(" ")}"
 complete -c aerotui -n "__fish_seen_subcommand_from analyze polar compare stall" -l fallback -d "Enable NeuralFoil fallback"
 complete -c aerotui -n "__fish_seen_subcommand_from analyze polar compare stall" -l validate -d "Enable result validation"
 complete -c aerotui -n "__fish_seen_subcommand_from analyze polar compare stall" -s p -l panels -d "XFOIL panel count" -x
@@ -63,6 +65,17 @@ complete -c aerotui -n "__fish_seen_subcommand_from render" -l protocol -d "Grap
 complete -c aerotui -n "__fish_seen_subcommand_from render" -l show-chord -d "Show chord line"
 
 # Completion options
+# CFD commands and values
+complete -c aerotui -n "__fish_seen_subcommand_from cfd; and not __fish_seen_subcommand_from run compare presets list verify" -a "run compare presets list verify"
+complete -c aerotui -n "__fish_seen_subcommand_from cfd" -l backend -d "CFD backend" -xa "${CFD_BACKEND_PREFERENCES.join(" ")}"
+complete -c aerotui -n "__fish_seen_subcommand_from cfd" -l preset -d "CFD fidelity" -xa "${CFD_PRESET_IDS.join(" ")}"
+complete -c aerotui -n "__fish_seen_subcommand_from cfd" -l mesh -d "CFD mesh" -xa "${CFD_MESH_PRESET_IDS.join(" ")}"
+complete -c aerotui -n "__fish_seen_subcommand_from cfd" -l chord -d "Physical chord in metres" -x
+complete -c aerotui -n "__fish_seen_subcommand_from cfd" -s i -l iterations -d "Solver iteration limit" -x
+complete -c aerotui -n "__fish_seen_subcommand_from cfd" -s a -l alpha -d "Angle of attack (degrees)" -x
+complete -c aerotui -n "__fish_seen_subcommand_from cfd" -s r -l re -d "Reynolds number" -x
+complete -c aerotui -n "__fish_seen_subcommand_from cfd" -s M -l mach -d "Mach number" -x
+
 complete -c aerotui -n "__fish_seen_subcommand_from completion" -l shell -d "Shell type" -xa "bash zsh fish powershell"
 complete -c aerotui -n "__fish_seen_subcommand_from completion" -a "install" -d "Install completions to shell config"
 `;

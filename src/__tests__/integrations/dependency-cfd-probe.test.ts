@@ -112,6 +112,25 @@ test("explicit SU2 verification shares one owned case between its solver and Gms
 	expect(states[0].qualification?.status).toBe("unsupported");
 });
 
+test("routine shared Gmsh detection applies to both backends only when the selected paths agree", async () => {
+	let operations = 0;
+	const same = createCfdDependencyProbe({ ...options,
+		resolve: async name => ({ state: "found", path: `/selected/${name}` }),
+		run: async () => { operations++; return result(); },
+	});
+	const found = await same("gmsh", { ...detect, features: ["openfoam", "su2"] });
+		expect(found.state).toBe("detected");
+		expect(found.applicableFeatures).toEqual(["openfoam", "openfoam-fields", "su2"]);
+		expect(operations).toBe(0);
+	let gmshLookups = 0;
+	const different = createCfdDependencyProbe({ ...options,
+		resolve: async name => ({ state: "found", path: name === "gmsh" ? `/${++gmshLookups === 1 ? "selected" : "other"}/gmsh` : `/selected/${name}` }),
+	});
+	const ambiguous = await different("gmsh", { ...detect, features: ["openfoam", "su2"] });
+		expect(ambiguous.state).toBe("not-checked");
+		expect(ambiguous.reason).toContain("different Gmsh installations");
+});
+
 test("changing the SU2 pair inside the last file check rejects the old operation", async () => {
 	let prefix = "/selected", fingerprints = 0;
 	const probe = createCfdDependencyProbe({ ...options,

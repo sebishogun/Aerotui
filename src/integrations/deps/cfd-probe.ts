@@ -102,7 +102,7 @@ export function createCfdDependencyProbe(options: CfdDependencyProbeOptions = {}
 			let qualification: DependencyObservation["qualification"];
 			if (id === "openfoam") {
 				const evidence = await support({ backend: "openfoam", distributionFamily: family, backendVersion: facts.version, platform: process.platform, architecture: process.arch, preset: "low-speed-steady" });
-				qualification = { status: evidence.support, manifestRevision: evidence.manifestRevision, reasons: evidence.reasons };
+				qualification = { preset: "low-speed-steady", status: evidence.support, manifestRevision: evidence.manifestRevision, reasons: evidence.reasons };
 			}
 			if (!await stillCurrent(key, context.signal)) return observation(id, "not-checked", "OpenFOAM setup changed during inspection; check again", checks, path);
 			if (context.mode === "detect") return observation(id, "detected", "Activated setup detected; model operation has not been verified", checks, path, facts.version, qualification);
@@ -197,7 +197,7 @@ export function createCfdDependencyProbe(options: CfdDependencyProbeOptions = {}
 				let qualification: DependencyObservation["qualification"];
 				if (id === "su2") {
 					const evidence = await support({ backend: "su2", distributionFamily: "su2", backendVersion: result.version, platform: process.platform, architecture: process.arch, preset: "low-speed-steady" });
-					qualification = { status: evidence.support, manifestRevision: evidence.manifestRevision, reasons: evidence.reasons };
+					qualification = { preset: "low-speed-steady", status: evidence.support, manifestRevision: evidence.manifestRevision, reasons: evidence.reasons };
 				}
 				if (key !== await pairKey()) return observation(id, "not-checked", "SU2 setup changed during verification; check again", checks, path);
 				return observation(id, passed ? "operational" : id === "su2" ? "broken" : "detected", passed ? "Selected SU2/Gmsh pair completed the owned solver step; accuracy requires separate qualification" : "SU2 setup did not produce complete solver and surface evidence",
@@ -261,7 +261,14 @@ export function createCfdDependencyProbe(options: CfdDependencyProbeOptions = {}
 	};
 	return async (id, context) => {
 		const result = await probe(id, context);
+		// In a combined detection request, probe() has compared the selected SU2
+		// Gmsh path with the generic path. Share only that matching presence fact;
+		// a SU2 operation check remains scoped to SU2.
+		const sharedDetection = context.mode === "detect" && result.state === "detected"
+			&& context.features?.includes("su2")
+			&& context.features.some(feature => feature === "openfoam" || feature === "openfoam-fields");
 		return id !== "gmsh" ? result : createDependencyObservation({ ...result,
-			applicableFeatures: context.features?.includes("su2") ? ["su2"] : ["openfoam", "openfoam-fields"] });
+			applicableFeatures: sharedDetection ? ["openfoam", "openfoam-fields", "su2"]
+				: context.features?.includes("su2") ? ["su2"] : ["openfoam", "openfoam-fields"] });
 	};
 }

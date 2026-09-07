@@ -4,6 +4,8 @@
  */
 
 import { CLI_COMMANDS } from "../registry";
+import { ENGINES } from "../../core/engines";
+import { CFD_BACKEND_PREFERENCES, CFD_PRESET_IDS, CFD_MESH_PRESET_IDS } from "../../integrations/cfd/types";
 
 // Derive from the single command registry so completions never go stale (the old
 // hardcoded list had 11 of ~30 commands — no polar variants, vsp, cfd, foam, …).
@@ -46,6 +48,7 @@ const ENGINE_OPTIONS = [
 ];
 
 const COMMAND_OPTIONS: Record<string, string[]> = {
+	cfd: [...FLOW_OPTIONS, "--backend", "--preset", "--mesh", "--chord", "--iterations"],
 	analyze: [...FLOW_OPTIONS, ...ENGINE_OPTIONS],
 	polar: [
 		...FLOW_OPTIONS,
@@ -76,8 +79,8 @@ const COMMAND_OPTIONS: Record<string, string[]> = {
 };
 
 const OPTION_VALUES: Record<string, string[]> = {
-	"--engine": ["auto", "neuralfoil", "xfoil", "analytical", "openfoam"],
-	"-e": ["auto", "neuralfoil", "xfoil", "analytical", "openfoam"],
+	"--engine": ENGINES.map(engine => engine.value),
+	"-e": ENGINES.map(engine => engine.value),
 	"--protocol": ["auto", "kitty", "sixel"],
 	"--mode": ["mdes", "qdes"],
 	"--shell": ["bash", "zsh", "fish", "powershell"],
@@ -104,6 +107,16 @@ _aerotui_completions() {
 
     # Handle option value completions
     case "\${prev}" in
+        --backend|--preset|--mesh)
+            if [[ "\${cmd}" == "cfd" ]]; then
+                case "\${prev}" in
+                    --backend) COMPREPLY=($(compgen -W "${CFD_BACKEND_PREFERENCES.join(" ")}" -- "\${cur}")) ;;
+                    --preset) COMPREPLY=($(compgen -W "${CFD_PRESET_IDS.join(" ")}" -- "\${cur}")) ;;
+                    --mesh) COMPREPLY=($(compgen -W "${CFD_MESH_PRESET_IDS.join(" ")}" -- "\${cur}")) ;;
+                esac
+                return
+            fi
+            ;;
         --engine|-e)
             COMPREPLY=($(compgen -W "${OPTION_VALUES["--engine"].join(" ")}" -- "\${cur}"))
             return
@@ -129,6 +142,13 @@ _aerotui_completions() {
 
     # Command-specific option completions
     case "\${cmd}" in
+        cfd)
+            if [[ \${cword} -eq 2 ]]; then
+                COMPREPLY=($(compgen -W "run compare presets list verify" -- "\${cur}"))
+            else
+                COMPREPLY=($(compgen -W "${COMMAND_OPTIONS.cfd.join(" ")} \${global_opts}" -- "\${cur}"))
+            fi
+            ;;
         analyze)
             COMPREPLY=($(compgen -W "${COMMAND_OPTIONS.analyze.join(" ")} \${global_opts}" -- "\${cur}"))
             ;;

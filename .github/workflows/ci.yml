@@ -69,5 +69,6 @@ jobs:
       - name: Verify binary
         run: |
           test -f aerotui && ./aerotui --version
+          AEROTUI_TEST_BINARY="$PWD/aerotui" bun test --isolate src/__tests__/integration/cli-build-safety.test.ts
           python3 scripts/ci/test-smoke-cleanup.py
           python3 scripts/ci/smoke-compiled-tui.py ./aerotui

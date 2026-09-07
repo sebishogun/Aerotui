@@ -266,7 +266,7 @@ accepted merely because its implementation files exist.
 | R2 | Verified install, activation and repair routes | Partial individual installers; existing SU2 pair activation and verification implemented in CLI and TUI (#391/#392) | R1 | Installer handover |
 | R3 | Working meshes and qualified low-speed CFD | Experimental refinement family passes mesh checks; native accuracy/qualification study in progress | R0; usable solver environments | Hybrid Tasks 9–20 |
 | R4 | Qualify remaining declared CFD fidelities | Not qualified | R3 | Hybrid Tasks 21–24 |
-| R5 | One CFD workflow across TUI, CLI and MCP | Partial backend core | R1, R3; R4 for full matrix | Hybrid Tasks 25–30 |
+| R5 | One CFD workflow across TUI, CLI and MCP | Shared CLI workflow implemented; generic engine routing and TUI/MCP adoption pending | R1, R3; R4 for full matrix | Hybrid Tasks 25–30 |
 | R6 | Student workflow and correct rendering | Existing UI needs fixes | R1, R5 contracts | Hybrid Tasks 28–29 plus product work |
 | R7 | Whole-application reliability and persistence | Existing tests; acceptance outstanding | R0; final R2/R5/R6 integration | Hybrid Task 38 plus all-tab coverage |
 | R8 | Native executable and owned runtime assets | Host build/assets verified; native matrix open | R0 | Hybrid Tasks 31–33 |
@@ -456,11 +456,13 @@ from the release is an explicit scope decision, not an unmarked skipped gate.
 
 ### R5 — One CFD workflow across TUI, CLI and MCP
 
-The compatibility CLI coefficient check now explicitly labels its limited
-diagnostic scope, preserves that scope in JSON, rejects invalid supplied moment
-values and reports moments without a reference as unassessed (#396). Source and
-compiled CLI checks pass. Backend/preset/compare adoption and equivalent TUI/MCP
-presentation remain pending; this correction does not complete Task 26.
+The CLI now adopts shared backend/preset selection, sequential comparison and
+bounded result summaries (#397 / Task 26). Its compatibility coefficient check
+retains the explicit diagnostic scope fixed under #396. Routine preset listing
+uses cached dependency detection and scoped qualification evidence, while explicit
+execution rechecks support. Generic section-engine routing and equivalent TUI/MCP
+adoption remain pending. Zero installed CFD configurations are qualified; these
+command forms do not override the scientific gates. See the [CLI guide](../guides/cfd-cli.md).
 
 - [ ] Migrate state, generic engine types, commands and MCP handlers to the
   neutral request/result/support contracts. Preserve documented compatibility

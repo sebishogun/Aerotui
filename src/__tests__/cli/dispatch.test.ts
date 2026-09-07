@@ -94,6 +94,25 @@ describe("CFD coefficient diagnostic CLI", () => {
 		expect(run.code).toBe(0);
 		expect(run.stdout).toContain("CFD coefficient diagnostic presets");
 		expect(run.stdout).toContain("Scientific qualification: not assessed");
+	}, 30000); // Routine cold detection has the shared 20-second report deadline.
+
+	test("explicit CFD backend and preset options reach the shared validation boundary", async () => {
+		for (const sub of ["run", "compare"]) {
+			const args = ["cfd", sub, "NACA 0012", "--preset", "unknown", "--mesh", "fine", "--iterations", "4500"];
+			if (sub === "run") args.push("--backend", "su2");
+			const run = await cli(args);
+			expect(run.code).toBe(1);
+			expect(run.stderr).toContain('Unknown --preset "unknown"');
+			expect(run.stderr).not.toContain("Unknown option");
+			expect(run.stdout).toBe("");
+		}
+	});
+
+	test("owned CFD numeric validation rejects malformed values before detection", async () => {
+		const run = await cli(["cfd", "run", "NACA 0012", "--backend", "su2", "--re", "6e6junk"]);
+		expect(run.code).toBe(1);
+		expect(run.stderr).toContain("--re must be a finite number");
+		expect(run.stdout).toBe("");
 	});
 });
 

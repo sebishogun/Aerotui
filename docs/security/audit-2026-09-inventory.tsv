@@ -152,6 +152,7 @@ src/__tests__/chat/chat-push-o1.test.ts	7	pending
 src/__tests__/chat/restore.test.ts	7	pending
 src/__tests__/chat/scrollback.test.ts	7	pending
 src/__tests__/chat/search.test.ts	7	pending
+src/__tests__/cli/cfd-command.test.ts	8	pending
 src/__tests__/cli/dispatch.test.ts	8	pending
 src/__tests__/cli/foampolar-exit.test.ts	8	pending
 src/__tests__/cli/polar-few-points.test.ts	8	pending
@@ -430,6 +431,7 @@ src/chat/artifacts.ts	7	pending
 src/chat/scrollback.ts	7	pending
 src/chat/search.ts	7	pending
 src/cli/abort.ts	4	pending
+src/cli/commands/cfd.ts	4	pending
 src/cli/commands/design.ts	4	pending
 src/cli/commands/vault.ts	4	pending
 src/cli/commands/vsp.ts	4	pending
@@ -502,6 +504,7 @@ src/integrations/cfd/backend.ts	3	pending
 src/integrations/cfd/backends/openfoam.ts	3	pending
 src/integrations/cfd/backends/su2.ts	3	pending
 src/integrations/cfd/case-store.ts	3	pending
+src/integrations/cfd/catalog.ts	3	pending
 src/integrations/cfd/convergence.ts	3	pending
 src/integrations/cfd/errors.ts	3	pending
 src/integrations/cfd/geometry.ts	3	pending

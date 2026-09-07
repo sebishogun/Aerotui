@@ -535,6 +535,24 @@ export interface CfdJsonResult
 	};
 }
 
+export interface CfdJsonSummary extends Omit<CfdJsonResult, "coefficientHistory" | "residualHistory"> {
+	readonly historySamples: Readonly<{ coefficient: number; residual: number }>;
+}
+
+/** Shared metadata projection; histories and field contents never enter command summaries. */
+function cfdJsonMetadata(result: CfdResult): Omit<CfdJsonResult, "coefficientHistory" | "residualHistory"> {
+	const { coefficientHistory, residualHistory, ...metadata } = result;
+	return { ...metadata, topTransition: Number.isNaN(result.topTransition) ? null : result.topTransition,
+		bottomTransition: Number.isNaN(result.bottomTransition) ? null : result.bottomTransition };
+}
+
+export function toCfdJsonSummary(result: CfdResult): CfdJsonSummary {
+	result = createCfdResult(result);
+	return { ...cfdJsonMetadata(result), historySamples: {
+		coefficient: result.coefficientHistory.sample.length, residual: result.residualHistory.sample.length,
+	} };
+}
+
 export function toCfdJsonResult(result: CfdResult): CfdJsonResult {
 	result = createCfdResult(result);
 	const fields: Record<string, number[]> = {};
@@ -542,9 +560,7 @@ export function toCfdJsonResult(result: CfdResult): CfdJsonResult {
 		fields[field] = Array.from(result.residualHistory.fields[field]);
 	}
 	return {
-		...result,
-		topTransition: Number.isNaN(result.topTransition) ? null : result.topTransition,
-		bottomTransition: Number.isNaN(result.bottomTransition) ? null : result.bottomTransition,
+		...cfdJsonMetadata(result),
 		coefficientHistory: {
 			sample: Array.from(result.coefficientHistory.sample),
 			CL: Array.from(result.coefficientHistory.CL),

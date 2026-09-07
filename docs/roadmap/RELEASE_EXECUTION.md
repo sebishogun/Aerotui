@@ -3111,3 +3111,55 @@ This is one R5/Task 26 correction. The shared backend/preset/compare command
 migration and equivalent TUI/MCP result presentation are still open. The native
 medium refinement solve continues independently; this CLI change adds no new
 scientific qualification evidence.
+
+## 2026-09-07 — Adopt shared CFD CLI selection, comparison and result contracts (#397)
+
+`cfd run` now uses an extracted shared-command handler. Explicit backend/preset
+choices reach owned orchestration; omitting both retains the labelled OpenFOAM
+tutorial diagnostic. `cfd compare` validates both qualified participants before
+sequential execution. This corrects the core comparison path's previous allowance
+for diagnostic-only participants. Explicit selections preserve their rejection
+reason and never fall back after failure.
+
+Process completion, convergence, scientific support and wall acceptance are
+reported separately, with coefficients, transitions, runtime, mesh size and
+provenance. The common JSON projection provides metadata and history counts
+without materializing long history arrays or embedding volume data. Unknown
+transitions, L/D and runtime retain null semantics. A wall-evidence downgrade or
+unconverged owned result exits nonzero. Terminal signals remain scoped through
+cleanup, suppress interrupted result publication and return 130/143. Human
+progress is bounded; machine-readable output remains separate.
+
+The shared product catalog includes all five planned fidelities and detected
+backend states. Routine listing uses cached detection and runs no solver case.
+Qualification observations now name their actual preset; unscoped evidence cannot
+enable another fidelity. Inspection of the compiled listing found that matching
+Gmsh detection was unnecessarily scoped only to SU2. The probe now shares the
+presence observation when both requested selections resolve to the same path,
+while differing paths remain inconclusive and operation evidence stays scoped.
+
+Physical-configuration checks also caught the tutorial Mach-0 convention being
+used as the owned default. Owned commands now default to Mach 0.15; tutorial
+commands retain Mach 0 and explicit values are preserved. Both real native-case
+configuration builders accept the owned defaults. All four completion generators
+derive backend/preset/mesh/engine values from shared constants. Bash and Fish
+completion interactions and Zsh syntax pass on the host; native PowerShell
+execution remains platform acceptance work.
+
+Validation: 238 affected tests pass with 1,227 assertions across 11 files. The
+source suite skips the opt-in compiled test; that test is exercised separately
+against the production Linux x64 executable. Typecheck, lint (636 files) and the
+production build pass, including the 1,811-file asset check. CI now invokes the
+compiled CFD command contract outside the source checkout after building. Initial
+regressions for comparison qualification, default Mach and shared Gmsh detection
+are retained. The old five-second listing test timeout was shorter than the
+shared 20-second cold-detection deadline; its harness now allows that deadline.
+Production detection limits were not increased.
+
+The [CLI guide](../guides/cfd-cli.md) documents defaults, unsupported states,
+compatibility and the new JSON envelopes. Three new source/test paths are added
+as pending security-review inventory entries. Evidence and compiled transcripts
+are retained under `.worktrees/release-evidence/cfd-cli-20260907/` in the primary
+checkout. No TUI source changed or visual test ran. Generic engine routing,
+TUI/MCP migration, native platform acceptance and scientific qualification remain
+open; this CLI integration does not enable any unqualified support entry.

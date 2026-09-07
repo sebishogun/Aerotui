@@ -354,13 +354,19 @@ export const CLI_COMMANDS: CliCommand[] = [
 	{
 		name: "cfd",
 		display: "cfd run <airfoil>",
-		summary: "Run a real steady-RANS CFD (OpenFOAM) solve at one point (needs OpenFOAM)",
-		usage: ['aerotui cfd run "NACA 0012" -a 5 -r 1e6'],
+		summary: "Run qualified CFD with --backend/--preset; omit both for the OpenFOAM tutorial diagnostic",
+		usage: ['aerotui cfd run "NACA 0012" -a 5 -r 1e6 --backend auto --preset low-speed-steady'],
+	},
+	{
+		name: "cfd",
+		display: "cfd compare <airfoil>",
+		summary: "Compare qualified OpenFOAM and SU2 runs sequentially",
+		usage: ['aerotui cfd compare "NACA 0012" --preset low-speed-steady --mesh medium'],
 	},
 	{
 		name: "cfd",
 		display: "cfd presets",
-		summary: "List CFD coefficient diagnostic presets (broad ranges)",
+		summary: "List CFD fidelities, detected support and coefficient diagnostic presets",
 		usage: ["aerotui cfd presets"],
 	},
 	{

@@ -1,0 +1,106 @@
+# CFD from the command line
+
+The CLI exposes OpenFOAM and SU2 through the same CFD request and result
+contracts. **The bundled support manifest currently contains no scientifically
+qualified configurations.** Explicit owned runs and comparisons therefore remain
+unavailable until the selected solver runtime and requested fidelity have matching
+qualification evidence. Installing a solver does not establish its accuracy.
+
+## See the available workflows
+
+```sh
+aerotui cfd presets
+aerotui cfd presets --json
+```
+
+The listing shows all five planned fidelities, each backend's detected installation
+state, its qualification state and the reasons a choice is disabled. Unknown
+versions remain unknown. Listing uses the shared cached dependency detection;
+it does not run a solver capability case. A first scan can take several seconds.
+Setup changes invalidate the cached installation evidence.
+
+For an explicit operation check, use `aerotui doctor --feature openfoam --verify`
+or `aerotui doctor --feature su2 --verify`. The [SU2 setup guide](su2-setup.md)
+describes selecting and verifying an existing SU2/Gmsh pair.
+
+## Select a backend and fidelity
+
+These command forms become runnable when the selected combination is qualified:
+
+```sh
+aerotui cfd run "NACA 0012" -a 5 -r 1000000 --backend auto --preset low-speed-steady
+aerotui cfd run "NACA 0012" -a 5 -r 1000000 --backend openfoam --preset low-speed-steady
+aerotui cfd run "NACA 0012" -a 5 -r 1000000 --backend su2 --preset low-speed-steady
+aerotui cfd compare "NACA 0012" -a 5 -r 1000000 --preset low-speed-steady
+```
+
+`auto` selects a qualified backend for the requested fidelity. An explicitly
+selected backend never falls back to another solver after failure. Comparison
+requires both backends to qualify before either requested case is prepared, then
+runs OpenFOAM followed by SU2. Omit `--backend` for a comparison.
+
+| Option | Meaning and default |
+|---|---|
+| `--preset` | `low-speed-steady`, `low-re-transition`, `compressible-steady`, `unsteady-separated`, `scale-resolving-3d`; defaults to `low-speed-steady` |
+| `--backend` | `auto`, `openfoam`, `su2`; defaults to `auto` when a preset is supplied |
+| `--mesh` | `coarse`, `medium`, `fine`; defaults to `medium` |
+| `-a`, `--alpha` | Angle in degrees; defaults to 5 |
+| `-r`, `--re` | Reynolds number; defaults to 1,000,000 |
+| `-M`, `--mach` | Requested Mach number; defaults to 0.15 for owned runs/comparison, 0 for the tutorial |
+| `--chord` | Physical chord in metres; defaults to 1 |
+| `-i`, `--iterations` | Positive integer iteration limit; defaults to 2,000 |
+| `--json` | Structured result on stdout, with progress suppressed |
+| `-o`, `--output` | Write structured JSON to a file, including without `--json` |
+
+Unsupported physical inputs are rejected. Explicit transition inputs (`--ncrit`,
+`--xtr-top`, `--xtr-bot`) are passed to the shared request and must be supported
+by its model; they are not silently ignored. `--engine` remains an option for
+ordinary section-analysis commands; CFD selection uses `--backend`.
+
+## Keep using the tutorial diagnostic
+
+Omitting **both** `--backend` and `--preset` retains the OpenFOAM tutorial route:
+
+```sh
+aerotui cfd run "NACA 0012" -a 5 -r 1000000
+```
+
+The output explicitly identifies this as a tutorial diagnostic. It accepts Mach
+0, its fixed medium mesh, unit chord and reference area, and at least 100
+iterations. It has no transition model. This command remains useful for studying
+the workflow, but its diagnostic result is not scientific qualification.
+
+## Read and save results
+
+Text separates process completion, convergence and scientific support. A solver
+can finish successfully while its lift history is still changing. Such an
+unconverged result exits nonzero and retains the reported reasons and coefficients.
+Owned results downgraded by wall-resolution checks also exit nonzero.
+
+Results include CL/CD/CM, L/D, measured mesh size, wall acceptance, runtime,
+reference scales and provenance. Unknown transition positions display as `n/a`
+and become `null` in JSON; unavailable L/D and runtime also become null.
+Text shows the actual model and requested/actual Mach separately.
+
+The shared JSON envelope has `schemaVersion: 1`, `mode`, `airfoil`, `request` and
+`result` (or `runs` and `deltas` for comparison). It replaces the legacy `cfd run`
+analysis-engine envelope. It includes history sample counts and artifact paths;
+it does not embed long histories or volume fields. `cfd presets --json` now returns
+`presets` for the product catalog and `diagnostics` for the legacy coefficient cases.
+
+During a text run, progress goes to stderr. Ctrl-C cancels the owned process
+tree and waits for cleanup, then exits 130; SIGTERM exits 143. A cancelled request
+does not publish a result. Existing `analyze`, `polar`, `foampolar` and VSP section
+extraction command forms retain their current behavior.
+
+## Check broad coefficient ranges
+
+```sh
+aerotui cfd verify naca0012-a10-re6e6 1.05 0.015
+```
+
+This is a broad coefficient-range diagnostic. It does not examine convergence,
+mesh quality or reference uncertainty. A passing range check is labelled with
+`qualification: "not-assessed"`; a supplied moment without a reference range is
+reported as unassessed. Invalid numbers are rejected and out-of-range checks
+exit 1. This command requires no solver installation.
