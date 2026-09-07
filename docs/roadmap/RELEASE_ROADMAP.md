@@ -485,8 +485,9 @@ Task 27 now also exposes generic SU2 schemas and bounds multi-point replies to
 conditions are checked before any solve. The dedicated CFD tab now uses the shared
 controls and run ownership, preserves field viewing and Vault evidence, and
 renders separate completion/convergence/support verdicts. Focused native TUI
-solve, cancellation and screenshot checks pass locally (#403/#406). Partial
-comparison retention after a later backend failure remains open (#405).
+solve, cancellation and screenshot checks pass locally (#403/#406). The TUI retains
+completed result IDs on later comparison failure or cancellation (#405); CLI
+partial-comparison output still needs the same retention behavior.
 Zero installed CFD configurations are qualified; these
 command forms do not override the scientific gates. See the [CLI guide](../guides/cfd-cli.md).
 

@@ -3771,3 +3771,31 @@ a completed first backend when the next comparison backend fails or is cancelled
 Tasks 28/29 and full release gates remain open. The unchanged fresh fine-grid
 9,000-step study was observed at iteration 4,029 with its exact solver identity
 live and all 16 immutable input hashes matching; it has no accepted outcome yet.
+
+
+## 2026-09-07 — Preserve partial TUI backend comparisons (#405)
+
+The shared comparison orchestrator now awaits an optional per-run observer before
+preparing the next backend. The TUI persists and publishes each completed run as
+it arrives. A later failure or manual cancellation retains its result ID and
+shows an incomplete comparison with the reason; missing results have no deltas.
+Manual cancellation lets an already completed solve finish persistence. Geometry,
+settings, installation changes and shutdown abort stale persistence and suppress
+late publication. All-backend preflight, one immutable request and sequential
+execution remain covered, including observer/storage failure and no implicit retry.
+
+Validation: 127 tests pass, zero failures, 604 assertions across five affected
+orchestrator/store/rendered/CLI/MCP files. Typecheck, lint and the production
+standalone Linux x64 build pass. Focused 120×40 failure and 80×24 cancellation
+screenshots were inspected in workspace 1 using the actual tab/store with clearly
+labelled simulated backend dependencies. The owned fixture exited after Ctrl-C.
+No native solve or unrelated visual screen was rerun for this change.
+
+The first visual-fixture build omitted the production UPNG bootstrap import; the
+fixture was corrected without changing production code. Its initial isolated PTY
+quit check waited without draining output and timed out, then killed/reaped its
+owned process. The actual GUI fixture quit exited normally. These harness records
+are retained and do not substitute for the separate production PTY exit checks.
+Evidence is retained at `.worktrees/release-evidence/cfd-partial-comparison-20260907/`.
+#405 is implemented locally; CLI partial-failure output and the remaining
+numerical, installer/platform, security and student release gates remain open.

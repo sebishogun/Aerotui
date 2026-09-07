@@ -7,8 +7,8 @@ import type { AeroResult, Airfoil, Polar } from "../../core/types";
 import { createCfdProductCatalog } from "../../integrations/cfd/catalog";
 import { OPENFOAM_TUTORIAL_CONVERGENCE_POLICY } from "../../integrations/cfd/convergence";
 import type { CfdProgressEvent } from "../../integrations/cfd/backend";
-import type { CfdComparison, CfdSweepOptions, CfdSweepOutcome, CompareCfdOptions, RunCfdOptions } from "../../integrations/cfd/orchestrator";
-import { CFD_BACKEND_PREFERENCES, CFD_PRESET_IDS, createCfdRequest, createCfdResult,
+import type { CfdComparison, CfdComparisonRun, CfdSweepOptions, CfdSweepOutcome, CompareCfdOptions, RunCfdOptions } from "../../integrations/cfd/orchestrator";
+import { CFD_BACKEND_IDS, CFD_BACKEND_PREFERENCES, CFD_PRESET_IDS, createCfdRequest, createCfdResult,
 	type CfdBackendPreference, type CfdMeshPresetId, type CfdPresetId, type CfdRequest, type CfdRequestInput, type CfdResult } from "../../integrations/cfd/types";
 import type { CollectedDependencyReport } from "../../integrations/deps/collector";
 
@@ -24,6 +24,12 @@ export interface CfdControlsSettings {
 	readonly iterations: number;
 }
 export interface CfdUiResult { readonly result: CfdResult; readonly resultId: string; readonly request: CfdRequest; readonly airfoil: Airfoil; }
+export interface CfdUiComparison {
+	readonly comparison: CfdComparison;
+	readonly resultIds: readonly string[];
+	readonly status: "running" | "completed" | "failed" | "cancelled";
+	readonly error?: string;
+}
 export interface CfdControlsDependencies {
 	detect(signal: AbortSignal): Promise<CollectedDependencyReport>;
 	run(input: CfdRequestInput, options: RunCfdOptions): Promise<CfdResult>;
@@ -74,9 +80,10 @@ export function createCfdControlsStore(dependencies: Partial<CfdControlsDependen
 	const [activeRequest, setActiveRequest] = createSignal<CfdRequest | null>(null);
 	const [result, setResult] = createSignal<CfdUiResult | null>(null);
 	const [polar, setPolar] = createSignal<Polar | null>(null);
-	const [comparison, setComparison] = createSignal<{ comparison: CfdComparison; resultIds: readonly string[] } | null>(null);
+	const [comparison, setComparison] = createSignal<CfdUiComparison | null>(null);
 	let inputGeneration = 0;
 	let active: AbortController | null = null, scan: AbortController | null = null, refreshGeneration = 0, disposed = false;
+	let comparisonPersistence: AbortController | null = null;
 	let pendingRefresh: Promise<void> | undefined, pendingRun: Promise<boolean> | undefined;
 	const catalog = () => report() ? createCfdProductCatalog(report()!) : [];
 	const cancel = (): boolean => {
@@ -85,7 +92,7 @@ export function createCfdControlsStore(dependencies: Partial<CfdControlsDependen
 		setProgress({ phase: "validating-result", message: "Cancelling CFD; waiting for solver cleanup" });
 		return true; // Repeated interrupts still belong to cleanup, not app exit.
 	};
-	const invalidate = (): void => { inputGeneration++; cancel(); batch(() => { setResult(null); setComparison(null); setPolar(null); }); };
+	const invalidate = (): void => { inputGeneration++; comparisonPersistence?.abort(); cancel(); batch(() => { setResult(null); setComparison(null); setPolar(null); }); };
 	const refresh = (): Promise<void> => {
 		if (disposed) return Promise.resolve();
 		scan?.abort(); const controller = new AbortController(), generation = ++refreshGeneration; scan = controller; setDetecting(true);
@@ -177,11 +184,44 @@ export function createCfdControlsStore(dependencies: Partial<CfdControlsDependen
 					setPolar(finished); const failure = cfdPolarFailure(finished); setError(failure); return !failure;
 				}
 				if (kind === "comparison") {
-					const compared = await deps.compare(request, options); if (!current()) return false;
+					const runs: CfdComparisonRun[] = [];
 					const ids: string[] = [];
-					for (const run of compared.runs) { ids.push(await deps.save(run.result, controller.signal)); if (!current()) return false; }
-					setComparison({ comparison: compared, resultIds: Object.freeze(ids) });
-					const failure = compared.runs.map(run => resultFailure(run.result, false)).find(Boolean) ?? null; setError(failure); return !failure;
+					const publish = (status: CfdUiComparison["status"], error?: string): void => {
+						if (runs.length) setComparison(Object.freeze({ status, error,
+							comparison: Object.freeze({ request, runs: Object.freeze([...runs]), deltas: Object.freeze([]) }),
+							resultIds: Object.freeze([...ids]) }));
+					};
+					try {
+						const compared = await deps.compare(request, { ...options, backends: CFD_BACKEND_IDS,
+							onRun: async (run, runRequest, index) => {
+								if (!current()) return;
+								if (runRequest.id !== request.id || run.result.requestId !== request.id || run.backend !== run.result.backend
+									|| index !== runs.length || run.backend !== CFD_BACKEND_IDS[index]) throw new Error("CFD comparison result identity or order does not match the request");
+								// A manual stop may finish saving an already completed solve. Edits
+								// and disposal abort persistence and cannot publish old evidence.
+								const persistence = new AbortController();
+								comparisonPersistence = persistence;
+								let resultId: string;
+								try { resultId = await deps.save(run.result, persistence.signal); }
+								finally { if (comparisonPersistence === persistence) comparisonPersistence = null; }
+								if (!owned()) return;
+								runs.push(run); ids.push(resultId); publish("running");
+							},
+						});
+						if (!owned()) return false;
+						if (controller.signal.aborted) throw new Error("Comparison cancelled");
+						if (compared.request.id !== request.id || compared.runs.length !== CFD_BACKEND_IDS.length
+							|| compared.runs.some((run, index) => run !== runs[index])) throw new Error("CFD comparison returned unrecorded results");
+						const failure = compared.runs.map(run => resultFailure(run.result, false)).find(Boolean) ?? null;
+						setComparison(Object.freeze({ comparison: compared, resultIds: Object.freeze([...ids]), status: "completed", error: failure ?? undefined }));
+						setError(failure); return !failure;
+					} catch (failure) {
+						if (owned()) {
+							const message = controller.signal.aborted ? "Comparison cancelled; completed backend results are retained" : failure instanceof Error ? failure.message : String(failure);
+							publish(controller.signal.aborted ? "cancelled" : "failed", message); setError(message);
+						}
+						return false;
+					}
 				}
 				const solved = await (selected.tutorial ? deps.runTutorial : deps.run)(request, options); if (!current()) return false;
 				if (solved.requestId !== request.id) throw new Error("CFD result identity does not match the active request");
@@ -211,7 +251,7 @@ export function createCfdControlsStore(dependencies: Partial<CfdControlsDependen
 			if (!guardCycle(guard)) return false;
 			const choices = CFD_PRESET_IDS; update({ preset: choices[(choices.indexOf(settings().preset) + Math.sign(direction) + choices.length) % choices.length] }); return true;
 		},
-		async dispose(): Promise<void> { disposed = true; cancel(); scan?.abort(); await Promise.allSettled([pendingRun, pendingRefresh]); },
+		async dispose(): Promise<void> { disposed = true; comparisonPersistence?.abort(); cancel(); scan?.abort(); await Promise.allSettled([pendingRun, pendingRefresh]); },
 	};
 }
 

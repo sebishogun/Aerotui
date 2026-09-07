@@ -348,6 +348,35 @@ describe("CFD orchestration", () => {
 		expect(events).toEqual(["openfoam:validate", "su2:validate", "openfoam:prepare"]);
 	});
 
+	test("comparison awaits the first result observer before preparing the second backend", async () => {
+		const events: string[] = [], requests: CfdRequest[] = [];
+		registerCfdBackend(fakeBackend("openfoam", { events, requests }));
+		registerCfdBackend(fakeBackend("su2", { events, requests }));
+		const observed: CfdResult[] = [];
+		await compareCfd(input, { onRun: async (run, request, index) => {
+			expect(run.result.requestId).toBe(request.id);
+			expect(index).toBe(observed.length);
+			if (index === 0) expect(events).not.toContain("su2:prepare");
+			await Promise.resolve(); events.push(`${run.backend}:saved`); observed.push(run.result);
+		} });
+		expect(observed.map(run => run.backend)).toEqual(["openfoam", "su2"]);
+		expect(events.indexOf("openfoam:saved")).toBeLessThan(events.indexOf("su2:prepare"));
+		expect(requests[0]).toBe(requests[1]);
+	});
+
+	test.each(["failure", "cancel", "save-failure"] as const)("comparison preserves the first observation on %s and does not retry", async mode => {
+		const events: string[] = [], observed: CfdResult[] = [], controller = new AbortController();
+		registerCfdBackend(fakeBackend("openfoam", { events }));
+		registerCfdBackend(fakeBackend("su2", { events, ...(mode === "failure" ? { failExecute: new CfdError("launch-failure", "second backend failed") } : {}) }));
+		await expect(compareCfd({ ...input, signal: controller.signal }, { onRun: async run => {
+			observed.push(run.result);
+			if (mode === "cancel") controller.abort();
+			if (mode === "save-failure") throw new Error("storage failed");
+		} })).rejects.toThrow(mode === "failure" ? "second backend failed" : mode === "cancel" ? "cancelled" : "storage failed");
+		expect(observed.map(run => run.backend)).toEqual(["openfoam"]);
+		if (mode !== "failure") expect(events).not.toContain("su2:prepare");
+	});
+
 	test("a pre-aborted request performs no preparation", async () => {
 		const events: string[] = [];
 		const controller = new AbortController();

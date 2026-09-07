@@ -1779,8 +1779,10 @@ angle list before solving, chooses one backend, persists points sequentially,
 and stops on failure or changed setup/support. Manual cancellation preserves
 completed points; input edits invalidate them. Focused compiled TUI evidence covers
 two real tutorial runs, native cancellation, fields and 80×24/120×40 layouts.
-Tasks 28 and 29 remain open for partial-comparison retention (#405) and broader
-acceptance; the tutorial is still unconverged and no runtime is qualified.
+Partial-comparison retention (#405) is now implemented: each backend is persisted
+before the next begins, and manual cancellation/later failure retains the first ID.
+Tasks 28 and 29 still require broader acceptance; the tutorial remains unconverged
+and no runtime is qualified.
 
 **Files:**
 - Create: `src/tui/stores/cfdControlsStore.ts`
@@ -1840,7 +1842,8 @@ Visual inspection found and fixed overlapping compact action hints (#406).
 `cfd-backends-verify.sh` accepts a compiled executable and exercises unsupported
 requests, help, Ctrl-C shutdown and terminal restoration in an isolated PTY.
 It does not launch native solvers or substitute for focused screenshots of UI
-changes. #405 still tracks preserving a first result if the second backend fails.
+changes. #405 now preserves a first result if the second backend fails or is
+cancelled, with inspected failure/cancellation layouts and stale-state tests.
 
 **Files:**
 - Create: `src/tui/components/cfd/CfdControls.tsx`

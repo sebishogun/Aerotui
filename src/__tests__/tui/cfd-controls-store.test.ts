@@ -1,12 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { generateNACA4 } from "../../core/airfoil";
-import { createCfdRequest, createCfdResult, type CfdRequestInput } from "../../integrations/cfd/types";
+import { createCfdRequest, createCfdResult, type CfdRequestInput, type CfdRequest, type CfdBackendId } from "../../integrations/cfd/types";
+import type { CfdComparisonRun } from "../../integrations/cfd/orchestrator";
 import { createDependencyReport } from "../../integrations/deps/report";
 import type { CollectedDependencyReport } from "../../integrations/deps/collector";
 import { cfdFixture } from "../mcp/cfd-fixture";
 import { createCfdControlsStore, type CfdControlsDependencies } from "../../tui/stores/cfdControlsStore";
 
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
+function comparisonRun(request: CfdRequest, backend: CfdBackendId): CfdComparisonRun {
+	const base = cfdFixture();
+	const result = createCfdResult({ ...base, requestId: request.id, backend, support: "qualified", provenance: { ...base.provenance, backend } });
+	return { backend, result, convergence: result.convergence.state, support: result.support, runtimeMs: 123, cellCount: 1000, model: `${backend}-model`, mesh: `${backend}-mesh` };
+}
 function report(version = "13", qualified = true): CollectedDependencyReport {
 	return { ...createDependencyReport({ platform: { os: "linux", architecture: "x64" }, features: ["openfoam", "su2"], observations:
 		["openfoam", "su2", "gmsh", "gmshToFoam", "checkMesh"].map(id => ({ id: id as "openfoam" | "su2" | "gmsh" | "gmshToFoam" | "checkMesh", state: "detected", path: `/tools/${id}`, version, checks: [],
@@ -116,15 +122,66 @@ describe("neutral CFD controls and ownership", () => {
 	test("comparison persists both native identities and keeps their model/mesh data", async () => {
 		const { store, saves } = harness({ compare: async (input, options) => {
 			const request = createCfdRequest(input); options.onRequest?.(request);
-			return { request, runs: (["openfoam", "su2"] as const).map(backend => {
-				const base = cfdFixture(); const result = createCfdResult({ ...base, requestId: request.id, backend, support: "qualified", provenance: { ...base.provenance, backend } });
-				return { backend, result, convergence: result.convergence.state, support: result.support, runtimeMs: 123, cellCount: 1000, model: `${backend}-model`, mesh: `${backend}-mesh` };
-			}), deltas: [] };
+			const runs = (["openfoam", "su2"] as const).map(backend => comparisonRun(request, backend));
+			for (let index = 0; index < runs.length; index++) await options.onRun?.(runs[index], request, index);
+			return { request, runs, deltas: [] };
 		} });
 		expect(await store.start("comparison")).toBe(true); expect(saves).toHaveLength(2);
 		expect(store.comparison()?.resultIds).toHaveLength(2);
 		expect(store.comparison()?.comparison.runs.map(run => run.model)).toEqual(["openfoam-model", "su2-model"]);
 		expect(store.result()).toBeNull(); expect(store.running()).toBe(false);
+	});
+	test("a later comparison failure retains the first result ID and exposes the incomplete verdict", async () => {
+		const { store, saves } = harness({ compare: async (input, options) => {
+			const request = createCfdRequest(input); options.onRequest?.(request);
+			await options.onRun?.(comparisonRun(request, "openfoam"), request, 0);
+			throw new Error("SU2 failed to launch");
+		} });
+		expect(await store.start("comparison")).toBe(false);
+		expect(saves).toHaveLength(1); expect(store.comparison()?.resultIds).toEqual(["1".padStart(32, "0")]);
+		expect(store.comparison()?.status).toBe("failed"); expect(store.comparison()?.error).toContain("SU2 failed");
+		expect(store.comparison()?.comparison.runs.map(run => run.backend)).toEqual(["openfoam"]);
+		expect(store.comparison()?.comparison.deltas).toEqual([]); expect(store.running()).toBe(false);
+	});
+	test.each(["manual", "geometry", "settings", "setup", "dispose"] as const)("%s interrupt after the first comparison result preserves only current evidence", async kind => {
+		const paused = deferred<void>(), cleanup = deferred<void>();
+		let version = "13";
+		const { store } = harness({ detect: async () => report(version), compare: async (input, options) => {
+			const request = createCfdRequest(input); options.onRequest?.(request);
+			await options.onRun?.(comparisonRun(request, "openfoam"), request, 0);
+			paused.resolve(); await cleanup.promise;
+			throw new Error("Comparison cancelled");
+		} });
+		const running = store.start("comparison"); await paused.promise; let closing: Promise<void> | undefined;
+		try {
+			expect(store.comparison()?.resultIds).toHaveLength(1);
+			if (kind === "manual") store.cancel(); else if (kind === "geometry") store.setAirfoil(generateNACA4("2412"));
+			else if (kind === "settings") store.update({ mach: 0.2 });
+			else if (kind === "setup") { version = "14"; await store.refresh(); } else closing = store.dispose();
+			expect(store.running()).toBe(true); expect(await store.start()).toBe(false);
+		} finally { cleanup.resolve(); await running; await closing; }
+		if (kind === "manual") {
+			expect(store.comparison()?.resultIds).toHaveLength(1); expect(store.comparison()?.status).toBe("cancelled");
+			expect(store.comparison()?.error).toContain("cancelled"); expect(store.comparison()?.comparison.deltas).toEqual([]);
+		} else if (kind !== "dispose") expect(store.comparison()).toBeNull();
+		else expect(store.comparison()?.status).toBe("running"); // No post-disposal publication.
+	});
+	test.each(["manual", "settings", "manual-then-settings", "dispose"] as const)("%s interrupt during comparison persistence handles ownership", async kind => {
+		const saving = deferred<void>(), saved = deferred<void>(); let saveSignal: AbortSignal | undefined;
+		const { store } = harness({ save: async (_result, signal) => { saveSignal = signal; saving.resolve(); await saved.promise; return "a".repeat(32); },
+			compare: async (input, options) => {
+				const request = createCfdRequest(input); options.onRequest?.(request);
+				await options.onRun?.(comparisonRun(request, "openfoam"), request, 0); throw new Error("Comparison cancelled");
+			} });
+		const running = store.start("comparison"); await Promise.race([saving.promise, running]); let closing: Promise<void> | undefined;
+		try {
+			expect(saveSignal).toBeDefined();
+			if (kind === "manual") store.cancel(); else if (kind === "settings") store.update({ alpha: 3 });
+			else if (kind === "manual-then-settings") { store.cancel(); store.update({ alpha: 3 }); } else closing = store.dispose();
+			expect(saveSignal?.aborted).toBe(kind !== "manual"); expect(store.running()).toBe(true);
+		} finally { saved.resolve(); await running; await closing; }
+		if (kind === "manual") { expect(store.comparison()?.resultIds).toEqual(["a".repeat(32)]); expect(store.comparison()?.status).toBe("cancelled"); }
+		else expect(store.comparison()).toBeNull();
 	});
 	test("dispose waits for active solver cleanup and prevents subsequent work", async () => {
 		const cleanup = deferred<ReturnType<typeof cfdFixture>>(); let signal: AbortSignal | undefined;

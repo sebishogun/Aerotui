@@ -161,7 +161,7 @@ export function CfdTab(store: CfdControlsStore = cfdControls) {
 							<text fg="#aaaaaa">Reference ranges (diagnostic): {preset().source}</text>
 							<text fg="#aaaaaa">{verifyAgainstPreset(preset(), { cl: store.result()!.result.CL, cd: store.result()!.result.CD, cm: store.result()!.result.CM }).pass ? "Within broad reference ranges" : "Outside broad reference ranges"}</text>
 						</box>}</Show>
-						<Show when={store.comparison()}>{(comparison: () => NonNullable<ReturnType<CfdControlsStore["comparison"]>>) => <CfdComparison comparison={comparison().comparison} resultIds={comparison().resultIds} />}</Show>
+						<Show when={store.comparison()}>{(comparison: () => NonNullable<ReturnType<CfdControlsStore["comparison"]>>) => <CfdComparison entry={comparison()} />}</Show>
 					</box>
 				</scrollbox>
 			}>{viewer.view}</Show>

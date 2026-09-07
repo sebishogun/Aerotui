@@ -94,6 +94,8 @@ export interface RunCfdOptions {
 export interface CompareCfdOptions extends RunCfdOptions {
 	readonly backends?: readonly CfdBackendId[];
 	readonly reference?: CfdCoefficientReference;
+	/** Persist each result before the next backend; prior observations survive a later rejection. */
+	readonly onRun?: (run: CfdComparisonRun, request: CfdRequest, index: number) => void | Promise<void>;
 	/** Monotonic clock seam for deterministic runtime tests. */
 	readonly clock?: () => number;
 }
@@ -435,7 +437,10 @@ export async function compareCfd(
 		requireActive(request.signal, selection.backend.id);
 		const started = clock();
 		const result = await executeSelection(request, selection, options.emit);
-		runs.push(comparisonRun(result, Math.max(0, clock() - started), options.reference));
+		const run = comparisonRun(result, Math.max(0, clock() - started), options.reference);
+		runs.push(run);
+		await options.onRun?.(run, request, runs.length - 1);
+		requireActive(request.signal, selection.backend.id);
 	}
 	const deltas: CfdComparisonDelta[] = [];
 	for (let i = 1; i < runs.length; i++) deltas.push(comparisonDelta(runs[0], runs[i]));

@@ -110,6 +110,7 @@ test("Shift+B displays both verdicts and model/mesh differences; field selection
 				provenance: { ...base.provenance, backend } });
 			return { backend, result, convergence: result.convergence.state, support: result.support, runtimeMs: 1000, cellCount: 1234, model: `${backend} model`, mesh: `${backend} mesh` };
 		});
+		for (let index = 0; index < runs.length; index++) await options.onRun?.(runs[index], request, index);
 		return { request, runs, deltas: [{ baseline: "openfoam", candidate: "su2", coefficients: { CL: 0.01, CD: 0.001, CM: 0.002 },
 			convergence: { baseline: "unconverged", candidate: "converged" }, support: { baseline: "qualified", candidate: "qualified" }, runtimeMs: { baseline: 1000, candidate: 1000 }, cellCount: { baseline: 1234, candidate: 1234 },
 			models: { baseline: "openfoam model", candidate: "su2 model" }, meshes: { baseline: "openfoam mesh", candidate: "su2 mesh" } }] };
@@ -119,4 +120,19 @@ test("Shift+B displays both verdicts and model/mesh differences; field selection
 	press("]"); await settle(); frame = setup!.captureCharFrame(); expect(frame).toContain("Field source: su2");
 	const launch = spyOn(foamService, "openInParaView").mockResolvedValue({ ok: true }); press("v"); await settle();
 	expect(launch).toHaveBeenCalledWith("/case/volume.vtu", "artifact");
+});
+
+for (const [width, height] of [[80, 24], [120, 40]]) test(`${width}x${height}: a partial comparison shows its failure and retains the first result`, async () => {
+	makeStore({ detect: async () => report(true), compare: async (input, options) => {
+		const request = createCfdRequest(input); options.onRequest?.(request);
+		const base = cfdFixture();
+		const result = createCfdResult({ ...base, requestId: request.id, backend: "openfoam", support: "qualified", provenance: { ...base.provenance, backend: "openfoam" } });
+		await options.onRun?.({ backend: "openfoam", result, convergence: result.convergence.state, support: result.support, runtimeMs: 1000, cellCount: 1234, model: "SA", mesh: "Gmsh" }, request, 0);
+		throw new Error("SU2 launch failed");
+	} });
+	await mount(width, height); press("B"); await settle();
+	expect(store!.comparison()?.resultIds).toEqual(["f".repeat(32)]);
+	const frame = setup!.captureCharFrame(); expect(frame).toContain("Comparison incomplete"); expect(frame).toContain("SU2 launch failed");
+	expect(frame).not.toContain("ΔCL"); expect(store!.comparison()?.comparison.deltas).toEqual([]);
+	press("]"); await settle(); expect(setup!.captureCharFrame()).toContain("openfoam");
 });
