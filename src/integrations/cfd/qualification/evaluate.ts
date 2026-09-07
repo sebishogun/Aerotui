@@ -32,6 +32,7 @@ export const QUALIFICATION_FAILURE_CODES = [
 	"mesh-geometry-mismatch",
 	"mesh-refinement-invalid",
 	"mesh-asymptotic-failed",
+	"mesh-discretization-error-failed",
 	"residual-convergence-failed",
 	"force-window-failed",
 	"steady-repeats-insufficient",
@@ -248,8 +249,20 @@ export function evaluateQualificationEvidence(
 		) {
 			add("mesh-refinement-invalid", "mesh levels do not form a valid coarse-to-fine family");
 		}
-		if (!evidence.meshFamily.asymptotic.passed) {
+		if (!evidence.meshFamily.asymptotic.passed || evidence.meshFamily.asymptotic.observedOrder === null) {
 			add("mesh-asymptotic-failed", "mesh family lacks an asymptotic or GCI trend");
+		}
+		const gridError = evidence.meshFamily.asymptotic.gridError;
+		const tolerance = evidence.coefficients?.tolerance;
+		if (
+			!gridError
+			|| !tolerance
+			|| (["CL", "CD", "CM"] as const).some(coefficient =>
+				gridError.coefficientTolerance[coefficient] !== tolerance[coefficient])
+			|| (["coarse", "medium", "fine"] as const).some(level =>
+				!coefficientsInsideLimits(gridError.estimates[level], tolerance))
+		) {
+			add("mesh-discretization-error-failed", "every selectable mesh needs a grid-error estimate within the exact coefficient tolerances");
 		}
 	}
 

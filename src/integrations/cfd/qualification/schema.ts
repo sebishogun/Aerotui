@@ -115,8 +115,19 @@ const meshFamilySchema = z
 		asymptotic: z
 			.object({
 				passed: z.boolean(),
-				observedOrder: positiveNumber,
-				gci: nonNegativeNumber,
+				observedOrder: positiveNumber.nullable(),
+				/** Relative fine-grid GCI is undefined for a zero coefficient. */
+				gci: nonNegativeNumber.nullable(),
+				gridError: z.object({
+					method: z.literal("equal-ratio-richardson"),
+					factorOfSafety: z.literal(1.25),
+					coefficientTolerance: coefficientTriplet,
+					estimates: z.object({
+						coarse: coefficientTriplet,
+						medium: coefficientTriplet,
+						fine: coefficientTriplet,
+					}).strict(),
+				}).strict().optional(),
 			})
 			.strict(),
 	})

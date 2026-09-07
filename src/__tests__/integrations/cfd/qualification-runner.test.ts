@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
 	buildQualificationPlan,
+	calculateGridConvergence,
 	exerciseQualificationNegativePath,
 	runQualificationTransaction,
 	type QualificationCaseDefinition,
@@ -178,8 +179,8 @@ function buildPlan() {
 
 function coefficientsFor(run: QualificationRunSpec): Readonly<{ CL: number; CD: number; CM: number }> {
 	if (run.kind === "mesh") {
-		if (run.meshLevel === "coarse") return { CL: 0.9, CD: 0.012, CM: -0.03 };
-		if (run.meshLevel === "fine") return { CL: 1, CD: 0.01, CM: -0.02 };
+		if (run.meshLevel === "coarse") return { CL: 0.965, CD: 0.0114, CM: -0.03 };
+		if (run.meshLevel === "fine") return { CL: 0.9775, CD: 0.010275, CM: -0.02 };
 		return { CL: 0.975, CD: 0.0105, CM: -0.0225 };
 	}
 	if (run.kind === "repeat") {
@@ -547,6 +548,36 @@ describe("CFD qualification runner", () => {
 		expect(result.summary.qualified).toBe(false);
 	});
 
+	test("rejects excessive grid error even when the medium mesh matches the reference", async () => {
+		const root = await mkdtemp(join(tmpdir(), "aerotui-grid-error-"));
+		temporaryRoots.push(root);
+		const result = await runQualificationTransaction({
+			caseDefinition: definition,
+			plan: buildPlan(),
+			outputDirectory: join(root, "evidence"),
+			artifactPathPrefix: "evidence/grid-error",
+			supportManifest: loadBundledSupportManifest(),
+			now: () => new Date("2026-09-02T12:00:00.000Z"),
+			executeRun: async (run) => {
+				const observation = observationFor(run);
+				if (run.kind !== "mesh") return observation;
+				// Monotonic, but very slow convergence: fine-grid relative GCI is > 40%.
+				const cd = run.meshLevel === "coarse" ? 0.0107
+					: run.meshLevel === "fine" ? 0.01031 : 0.0105;
+				return { ...observation, coefficients: { ...observation.coefficients!, CD: cd } };
+			},
+		});
+		expect(result.summary.complete).toBe(true);
+		expect(result.evidence.coefficients?.passed).toBe(true);
+		expect(result.evidence.meshFamily?.asymptotic.gci).toBeGreaterThan(0.4);
+		expect(result.summary.qualified).toBe(false);
+		expect(result.summary.failures.map(({ code }) => code)).toContain("mesh-discretization-error-failed");
+		const raw = await readFile(join(result.outputDirectory, "raw/02-mesh-fine/result.json"), "utf8");
+		expect(JSON.parse(raw).coefficients.CD).toBe(0.01031);
+		const candidate = JSON.parse(await readFile(join(result.outputDirectory, "summary/candidate-support-manifest.json"), "utf8")) as SupportManifest;
+		expect(candidate.entries).toEqual([]);
+	});
+
 	test("does not emit a revocation candidate for passing evidence", async () => {
 		const root = await mkdtemp(join(tmpdir(), "aerotui-qualification-passing-manifest-"));
 		temporaryRoots.push(root);
@@ -890,5 +921,51 @@ describe("CFD qualification runner", () => {
 		const source = await readFile(resolve(repositoryRoot, "scripts/cfd/qualify.ts"), "utf8");
 		expect(source).toContain("if (!result.summary.qualified) process.exitCode = 1;");
 		expect(source).not.toContain("if (!result.summary.complete) process.exitCode = 1;");
+	});
+});
+
+describe("absolute grid-error assessment", () => {
+	const triplet = (value: number) => ({ CL: value, CD: value, CM: value });
+
+	test("reproduces the NASA three-grid example and estimates each mesh level", () => {
+		// NASA NPARC: Pr coarse/medium/fine = 0.96178/0.96854/0.97050, r = 2.
+		const result = calculateGridConvergence(triplet(0.96178), triplet(0.96854), triplet(0.97050), 2, triplet(0.02));
+		expect(result.passed).toBe(true);
+		expect(result.observedOrder!).toBeCloseTo(1.786170, 5);
+		expect(result.gci!).toBeCloseTo(0.00103083, 8);
+		expect(result.gridError!.estimates.fine.CL).toBeCloseTo(0.001000416666667, 12);
+		expect(result.gridError!.estimates.medium.CL).toBeCloseTo(0.003450416666667, 12);
+		expect(result.gridError!.estimates.coarse.CL).toBeCloseTo(0.011900416666667, 12);
+	});
+
+	test("enforces the coarse-mesh budget even when finer meshes pass, without rounding away an exceedance", () => {
+		const inputs = [triplet(0.75), triplet(0.5625), triplet(0.515625), 2] as const;
+		const exact = calculateGridConvergence(...inputs, triplet(0.3125));
+		expect(exact.passed).toBe(true);
+		expect(exact.gridError!.estimates.coarse.CD).toBe(0.3125);
+		const tighter = calculateGridConvergence(...inputs, triplet(0.3125 - Number.EPSILON));
+		expect(tighter.passed).toBe(false);
+		expect(tighter.gridError!.estimates.medium.CD).toBeLessThan(0.3125 - Number.EPSILON);
+	});
+
+	test("uses absolute estimates when a fine-grid coefficient is zero", () => {
+		const result = calculateGridConvergence(triplet(0.03), triplet(0.01), triplet(0), 2, triplet(0.1));
+		expect(result.passed).toBe(true);
+		expect(result.gci).toBeNull();
+		expect(result.gridError!.estimates.fine.CM).toBeCloseTo(0.0125, 12);
+		expect(result.gridError!.estimates.coarse.CM).toBeCloseTo(0.05, 12);
+	});
+
+	test("preserves unknown estimates for incomplete, oscillating, constant or invalid data", () => {
+		for (const inputs of [
+			[undefined, triplet(2), triplet(1), 2, triplet(1)],
+			[triplet(3), triplet(1), triplet(2), 2, triplet(1)],
+			[triplet(1), triplet(1), triplet(1), 2, triplet(1)],
+			[triplet(4), triplet(2), triplet(1), 1, triplet(1)],
+			[triplet(Infinity), triplet(2), triplet(1), 2, triplet(1)],
+			[triplet(4), triplet(2), triplet(1), 2, triplet(NaN)],
+		] as const) {
+			expect(calculateGridConvergence(inputs[0], inputs[1], inputs[2], inputs[3], inputs[4])).toEqual({ passed: false, observedOrder: null, gci: null });
+		}
 	});
 });

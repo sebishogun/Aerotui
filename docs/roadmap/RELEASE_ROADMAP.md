@@ -418,6 +418,9 @@ editing. General setup and feature-specific setup use the same plans.
 - [x] Preserve unknown reference uncertainty and observed experimental spread
   separately (#394). Require an approved, checksum-linked assessment of the
   exact bounds and tolerances; legacy unreviewed records cannot qualify.
+- [x] Bound estimated grid error on every selectable mesh (#395) using the exact
+  coefficient budgets. Keep unknown assessments explicit and reject legacy
+  evidence without them; a monotonic trend alone cannot qualify a family.
 - [x] Isolate and version the SA advection-gradient correction (#376), with a
   fresh unchanged baseline and refined-mesh residual/force/wall acceptance.
   Normal coarse meshes still fail residual and wall limits; mesh-family adoption,

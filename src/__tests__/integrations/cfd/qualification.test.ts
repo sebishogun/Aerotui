@@ -69,6 +69,39 @@ function reviseManifest(
 }
 
 describe("CFD qualification evidence", () => {
+	test("requires a complete grid-error assessment within the exact accepted budgets", async () => {
+		const passing = await loadFixture(passingUrl);
+		const legacy = mutableCopy(passing);
+		delete legacy.meshFamily!.asymptotic.gridError;
+		expect(qualificationEvidenceSchema.safeParse(legacy).success).toBe(true);
+		expect(failureCodes(legacy)).toContain("mesh-discretization-error-failed");
+		expect(generateSupportManifest([candidate(legacy, "legacy-grid.json")], { now }).entries).toEqual([]);
+
+		for (const level of ["coarse", "medium", "fine"] as const) {
+			for (const coefficient of ["CL", "CD", "CM"] as const) {
+				const excessive = mutableCopy(passing);
+				excessive.meshFamily!.asymptotic.gridError!.estimates[level][coefficient] = excessive.coefficients!.tolerance[coefficient] * 2;
+				expect(failureCodes(excessive)).toContain("mesh-discretization-error-failed");
+			}
+		}
+		const widened = mutableCopy(passing);
+		widened.meshFamily!.asymptotic.gridError!.coefficientTolerance.CD *= 2;
+		expect(failureCodes(widened)).toContain("mesh-discretization-error-failed");
+		const missingOrder = mutableCopy(passing);
+		missingOrder.meshFamily!.asymptotic.observedOrder = null;
+		expect(failureCodes(missingOrder)).toContain("mesh-asymptotic-failed");
+	});
+
+	test("grid-error estimates remain strict finite nonnegative triplets", async () => {
+		const passing = await loadFixture(passingUrl);
+		for (const invalid of [NaN, Infinity, -1, null]) {
+			const value = structuredClone(passing) as Record<string, unknown>;
+			const family = value.meshFamily as { asymptotic: { gridError: { estimates: { coarse: { CD: unknown } } } } };
+			family.asymptotic.gridError.estimates.coarse.CD = invalid;
+			expect(qualificationEvidenceSchema.safeParse(value).success).toBe(false);
+		}
+	});
+
 	test("legacy evidence without a solver runtime identity cannot qualify", async () => {
 		const passing = mutableCopy(await loadFixture(passingUrl));
 		delete passing.runtimeIdentity;

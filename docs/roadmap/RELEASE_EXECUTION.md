@@ -2939,3 +2939,45 @@ hashes in the primary checkout's
 combined candidate before its solve. No mesh preset or template was changed by
 this study, and no CFD tuple is scientifically qualified. No TUI changes or
 visual tests were involved.
+
+## 2026-09-07 — Bound grid error on each selectable mesh (#395)
+
+The previous qualification calculator marked every decreasing monotonic
+three-grid difference with positive observed order as passed, regardless of
+estimated error. A regression transaction held the medium-grid reference match
+and other checks constant, while CD 0.0107 / 0.0105 / 0.01031 produced a fine-grid
+relative GCI above 40%. The old implementation nevertheless qualified it.
+
+The equal-ratio Richardson calculation now retains absolute CL/CD/CM error
+estimates on coarse, medium and fine meshes, with factor of safety 1.25. All
+three selectable levels must fit the existing predeclared coefficient budgets.
+The evaluator independently requires the complete assessment and exact budget
+match, so an old pass boolean cannot bypass the new check. Undefined order or
+GCI remains null; a zero fine-grid coefficient can still be assessed using
+absolute error. Missing, constant, oscillating or invalid studies fail without
+inventing an order or a zero uncertainty. No reference, mesh, residual, force
+or wall limit changed.
+
+The method reproduces the published NASA NPARC example and checks the coarse
+mesh budget even when finer meshes fit. It assumes systematic equal-ratio
+refinement; this fix does not prove that an arbitrary family meets that
+assumption. The passing synthetic runner sequence was tightened because its
+previous coarse lift/drag errors exceeded the budgets that are now enforced.
+The synthetic JSON fixture gains a complete assessment. No native evidence or
+support entry was manufactured.
+
+Validation: 68 affected tests pass with 576 assertions across calculator,
+transaction, schema/evaluator, canonical fixtures, runtime identity, workflow
+and manifest consumers. The excessive-error transaction retains raw successful
+observations while emitting failed qualification and an empty support candidate.
+The original regression failure is retained. An initial new test used the wrong
+raw-result path; the test now uses the actual numbered case directory. Typecheck
+also caught a union-tuple spread in a test, corrected to explicit arguments.
+Final typecheck, lint (633 files), support check and the Linux x64 production
+build pass; its asset check covers 1,811 files. No TUI code or visual test was
+involved. Evidence is retained with verified hashes in the primary checkout's
+`.worktrees/release-evidence/grid-uncertainty-20260907/`.
+
+This corrects the local qualification gate. Zero CFD tuples are qualified;
+native mesh-family acceptance, runtime collection and the other release gates
+remain open. No inventory paths were added.

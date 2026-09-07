@@ -836,18 +836,34 @@ function coefficientError(
 	});
 }
 
-function calculateGridConvergence(
+/** Equal-ratio Richardson estimate, including the error on every selectable mesh.
+ * https://www.grc.nasa.gov/www/wind/valid/tutorial/spatconv.html
+ * A positive observed order alone does not bound the discretization error.
+ */
+export function calculateGridConvergence(
 	coarse: QualificationCoefficients | undefined,
 	medium: QualificationCoefficients | undefined,
 	fine: QualificationCoefficients | undefined,
 	refinementRatio: number,
-): Readonly<{ passed: boolean; observedOrder: number; gci: number }> {
-	if (!coarse || !medium || !fine) {
-		return Object.freeze({ passed: false, observedOrder: 1, gci: 0 });
+	coefficientTolerance: QualificationCoefficients,
+): NonNullable<QualificationEvidence["meshFamily"]>["asymptotic"] {
+	const unavailable = Object.freeze({ passed: false, observedOrder: null, gci: null });
+	if (!coarse || !medium || !fine || !Number.isFinite(refinementRatio) || refinementRatio <= 1) {
+		return unavailable;
 	}
 	let observedOrder = Number.POSITIVE_INFINITY;
 	let maximumGci = 0;
+	let relativeGciAvailable = true;
+	const estimates = {
+		coarse: { CL: 0, CD: 0, CM: 0 },
+		medium: { CL: 0, CD: 0, CM: 0 },
+		fine: { CL: 0, CD: 0, CM: 0 },
+	};
 	for (const coefficient of ["CL", "CD", "CM"] as const) {
+		if (
+			![coarse[coefficient], medium[coefficient], fine[coefficient], coefficientTolerance[coefficient]].every(Number.isFinite)
+			|| coefficientTolerance[coefficient] <= 0
+		) return unavailable;
 		const coarseDifference = coarse[coefficient] - medium[coefficient];
 		const fineDifference = medium[coefficient] - fine[coefficient];
 		if (
@@ -855,23 +871,37 @@ function calculateGridConvergence(
 			|| fineDifference === 0
 			|| Math.sign(coarseDifference) !== Math.sign(fineDifference)
 		) {
-			return Object.freeze({ passed: false, observedOrder: 1, gci: 0 });
+			return unavailable;
 		}
 		const order = Math.log(Math.abs(coarseDifference / fineDifference)) / Math.log(refinementRatio);
-		const denominator = refinementRatio ** order - 1;
+		const ratioPower = refinementRatio ** order;
+		const denominator = ratioPower - 1;
 		if (!Number.isFinite(order) || order <= 0 || !Number.isFinite(denominator) || denominator <= 0) {
-			return Object.freeze({ passed: false, observedOrder: 1, gci: 0 });
+			return unavailable;
 		}
-		const scale = Math.max(Math.abs(fine[coefficient]), Number.EPSILON);
-		const gci = (1.25 * Math.abs((fine[coefficient] - medium[coefficient]) / scale)) / denominator;
-		if (!Number.isFinite(gci)) return Object.freeze({ passed: false, observedOrder: 1, gci: 0 });
+		estimates.fine[coefficient] = 1.25 * Math.abs(fineDifference) / denominator;
+		estimates.medium[coefficient] = estimates.fine[coefficient] * ratioPower;
+		estimates.coarse[coefficient] = estimates.medium[coefficient] * ratioPower;
+		if (!Object.values(estimates).every(level => Number.isFinite(level[coefficient]))) return unavailable;
+		const gci = estimates.fine[coefficient] / Math.abs(fine[coefficient]);
+		if (!Number.isFinite(gci)) relativeGciAvailable = false;
+		else if (gci > maximumGci) maximumGci = gci;
 		if (order < observedOrder) observedOrder = order;
-		if (gci > maximumGci) maximumGci = gci;
 	}
 	return Object.freeze({
-		passed: true,
+		passed: Object.values(estimates).every(level => insideLimits(level, coefficientTolerance)),
 		observedOrder: precise(observedOrder),
-		gci: precise(maximumGci),
+		gci: relativeGciAvailable ? precise(maximumGci) : null,
+		gridError: Object.freeze({
+			method: "equal-ratio-richardson" as const,
+			factorOfSafety: 1.25 as const,
+			coefficientTolerance: Object.freeze({ ...coefficientTolerance }),
+			estimates: Object.freeze({
+				coarse: Object.freeze(estimates.coarse),
+				medium: Object.freeze(estimates.medium),
+				fine: Object.freeze(estimates.fine),
+			}),
+		}),
 	});
 }
 
@@ -1275,6 +1305,7 @@ export async function runQualificationTransaction(
 		medium?.coefficients,
 		fine?.coefficients,
 		options.caseDefinition.meshFamily.refinementRatio,
+		options.caseDefinition.coefficientTolerance,
 	);
 	const repeatRecords = records.filter(
 		(record) => record.run.kind === "repeat" && record.valid && record.observation.status === "completed",

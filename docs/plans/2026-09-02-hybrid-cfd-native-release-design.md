@@ -414,7 +414,18 @@ Every preset requires:
    geometry definition, operating conditions, uncertainty where available, and
    redistribution terms.
 2. Coarse, medium, and fine meshes with Grid Convergence Index or an equivalent
-   asymptotic-convergence assessment for key outputs.
+   asymptotic-convergence assessment for key outputs. The implemented equal-ratio
+   Richardson assessment (#395) retains absolute CL/CD/CM error estimates with
+   a factor of safety of 1.25 on **each selectable mesh level**. Every estimate
+   must fit the exact predeclared coefficient tolerance; a positive observed
+   order or a reference match on the medium grid alone does not pass. The
+   evaluator checks these budgets independently of the reported pass boolean.
+   Relative fine-grid GCI is informational and is null when a coefficient is
+   zero; indeterminate grid studies retain null order/GCI and fail. Legacy
+   evidence without the absolute assessment remains readable but cannot qualify.
+   This calculation assumes a systematic family with equal refinement ratios;
+   it does not establish those assumptions for an arbitrary mesh family.
+   Method: [NASA NPARC spatial convergence guidance](https://www.grc.nasa.gov/www/wind/valid/tutorial/spatconv.html).
 3. Residual convergence plus a rolling CL/CD/CM stability window. Reaching an
    iteration limit alone fails the convergence gate.
 4. At least three clean repeat runs for deterministic steady cases, or
