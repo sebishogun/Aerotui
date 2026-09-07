@@ -5,9 +5,28 @@ activation script, solver, mesh tools and Gmsh for subsequent processes. This
 route has native acceptance on Linux x64 with Foundation 13 and Gmsh 4.15.2.
 Other families, platforms and downloaded installers remain release work.
 
-Use the CLI to select an installation. The TUI's `:setup openfoam` currently
-provides detection and verification; its installation-selection form is still
-pending under #410.
+Use the TUI or CLI to select an installation. Both use the same preview,
+verification, saved selection and cache invalidation service (#410).
+
+## Select in the TUI
+
+Open `:setup openfoam` or `:setup openfoam-fields`, then press `u`. Detected or
+previously selected paths are filled in for editing. Enter the installation's
+`etc/bashrc`, optionally choose a `foamRun` build, and choose Gmsh. Leaving the
+solver blank finds the installation's single build; leaving Gmsh blank searches
+PATH. Editing the activation script clears the previous installation's solver
+override. Paste paths as text, including spaces, without shell quotes.
+
+Use `Tab` or `Shift+Tab` to move between the three fields, then `Enter` to review.
+The review shows the activation script, every selected tool and its hash, the
+model/field check and the selection destination. Use `PgUp/PgDn` to read the full
+review. Press `a` to verify and save, or `e` to edit and create a new review.
+
+`Esc` or `Ctrl+c` cancels active work and waits for its cleanup. A failed or
+cancelled check returns to editable paths and preserves the previous selection.
+When idle, `Esc` returns to the summary or closes setup. `r` refreshes detection;
+`v` explicitly verifies the selected feature. Routine refresh reports detection
+separately from the completed setup check and scientific qualification.
 
 ## Review and apply
 

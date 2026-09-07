@@ -96,7 +96,7 @@ Parameters are configured using `:set <param> <value>` (or `:s <param> <value>`)
 | `:display` | `:view`, `:mode` | `:display [mode]` | Set or cycle display rendering mode (`cycle`, `braille`, `line`, `halfblock`, `points`, `graphics`, `webgpu`, `block`) |
 | `:ppar` | `:panels`, `:paneling` | `:ppar` | Open XFOIL panel parameter controls ($N/P/T/R$) with live preview |
 | `:settings` | `:config`, `:options` | `:settings` | Open the settings overlay panel (also `Ctrl+s`) |
-| `:setup` | `:doctor` | `:setup [feature]` | Inspect feature setup using the shared doctor report. `f` chooses a feature, `r` refreshes, `v` explicitly verifies. For SU2: `u` edits paths, `Tab` switches fields, `Enter` reviews, `a` verifies and saves the reviewed selection, `e` edits. `PgUp/PgDn` scroll details; `Esc` cancels active work or returns/closes when idle. |
+| `:setup` | `:doctor` | `:setup [feature]` | Inspect feature setup using the shared doctor report. `f` chooses a feature, `r` refreshes, `v` explicitly verifies. For SU2, OpenFOAM and OpenFOAM fields: `u` edits paths, `Tab`/`Shift+Tab` switches fields, `Enter` reviews, `a` verifies and saves the reviewed selection, `e` edits. `PgUp/PgDn` scroll details; `Esc` cancels active work or returns/closes when idle. |
 
 ---
 

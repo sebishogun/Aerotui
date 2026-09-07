@@ -396,7 +396,14 @@ best-effort cache-file deletion fails. A broken selected file cannot silently
 fall back to environment/PATH discovery. Detection remains separate from fresh
 operation and scientific qualification.
 
-Native acceptance is Linux x64, Foundation 13 and Gmsh 4.15.2. The student TUI
-selection form, other native families/platforms and managed installer routes
-remain open. See [the setup guide](../guides/openfoam-setup.md) and
+Native acceptance is Linux x64, Foundation 13 and Gmsh 4.15.2. The student TUI now
+uses this route through `:setup openfoam` and `:setup openfoam-fields`: selected
+paths are editable, every tool/hash and the model/field check can be reviewed,
+and `a` explicitly verifies/saves. Failure/cancellation preserves the previous
+selection and returns to editing. Session shutdown joins owned work, and refresh
+uses the same selected feature's shared cached report. Scoped session/layout tests
+and a real compiled workspace-1 session cover saving, failed replacement and
+cancellation; the test window and its processes are closed afterward.
+Other native families/platforms and managed installer routes remain open.
+See [the setup guide](../guides/openfoam-setup.md) and
 [release execution evidence](../roadmap/RELEASE_EXECUTION.md).

@@ -315,7 +315,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "[ / ]", description: "Select the comparison result for field viewing or saving" },
 			{ key: "Enter", description: "Engage a panel (browser: j/k picks a condition, h/l adjusts)" },
 			{ key: ":foam <path>", description: "Load an external OpenFOAM case into the viewer" },
-			{ key: ":setup [feature]", description: "Inspect setup; v verifies, u selects existing SU2 paths" },
+			{ key: ":setup [feature]", description: "Inspect setup; v verifies, u selects existing CFD paths" },
 		],
 	},
 	{
@@ -333,7 +333,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: ":set thinking on|off", description: "Show the agent's thinking/status lines while it works" },
 			{ key: ":chatsearch <q>", description: "Search the full chat history (also / in the chat tab)" },
 			{ key: ":mcp-setup", description: "Register AeroTUI MCP with supported AI agents" },
-			{ key: ":setup [feature]", description: "Feature setup: f choose, v verify; SU2 u paths, Enter review, a apply" },
+			{ key: ":setup [feature]", description: "Feature setup: f choose, v verify; CFD u paths, Enter review, a apply" },
 			{ key: ":xfoil <cmd> [alpha]", description: "XFOIL graphics (see XFOIL section)" },
 			{ key: ":compare add|clear", description: "Manage comparison" },
 			{ key: ":vsave [name]", description: "Save polar to vault" },

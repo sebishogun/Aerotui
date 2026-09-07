@@ -4126,3 +4126,71 @@ native families/platforms and integration acceptance remain open. #410's TUI
 installation-selection form remains next. #399's tutorial convergence and the
 owned-model scientific qualification gates are unchanged. No configuration is
 qualified and nothing was pushed or released.
+
+
+## 2026-09-07 — Select and verify OpenFOAM from the TUI (#410)
+
+`:setup openfoam` and `:setup openfoam-fields` now use the same existing-install
+selection service as the CLI. The setup session fills detected or saved paths,
+including paths needing repair, and owns all asynchronous work through cancellation
+and shutdown. Students can edit the activation script, optional foamRun build and
+Gmsh, review every tool/hash and the owned model/final-field check, then explicitly
+verify and save. Failure/cancellation returns to editing and preserves the previous
+selection. After publication, detection refreshes the same selected feature;
+historical operation success and scientific qualification remain separate.
+
+Tab/Shift+Tab moves between the three fields. Editing the activation script clears
+the previous installation's optional solver override, so selecting a new setup
+does not accidentally retain the old build. The common SU2 flow remains covered.
+The obsolete note claiming the CFD tab only runs OpenFOAM was removed. A compact
+review regression exposed characters clipped beside the scrollbar; reserved
+content space now keeps long paths/hashes fully readable with fixed actions.
+
+Validation on Bun 1.3.14, Linux x64/Foundation 13/Gmsh 4.15.2:
+
+- The ten-file acceptance selection passes **164 tests, zero failures, 2,727
+  assertions**, covering setup session/overlay, Help/command behavior, existing
+  OpenFOAM/SU2 setup and documentation/security inventory. After the final input
+  refinement, the focused setup selection passes **23 tests, zero failures, 179
+  assertions**. Typecheck, repository lint and final compiled build pass (1,811
+  assets). No full-suite claim is made.
+- One compiled desktop session drove the real feature setup in **workspace 1**:
+  three fields at 80×24, complete review/scrolling at 80×24 and 120×40, explicit
+  apply and progress, saved selection, incompatible Gmsh replacement, and actual
+  slow-child cancellation. A blank solver field found Foundation 13's build.
+  Apply through the following report/screenshot took **18.805 seconds**; this
+  includes the explicit native operation and UI driving, not routine startup.
+  The receipt contains finite final p/U: surface 172 points/86 elements, volume
+  8,454 points/6,895 elements. Failed replacement and cancellation preserved the
+  active record byte-for-byte; cancelled child PID **1148937** is gone.
+- After the final activation-edit refinement, a separate short compiled 80×24
+  interaction checked initial solver population, automatic clearing on activation
+  edits, preservation of Gmsh and successful read-only preview. It ran no solver
+  job and published no selection; the prior native setup workflow was not repeated.
+- All **nine saved screenshots were inspected after their windows closed**. The
+  compact captures are unobstructed. Three wider captures are partly covered by
+  existing desktop vspscript crash notifications: coredump timestamps **14:45** and
+  **14:52**, before the test's **16:47** start and the earlier #408 fix. No new
+  vspscript crash was recorded. The diagnosis read metadata only; no core was
+  extracted and no notification setting was changed. Full wider review contents
+  are also retained as text and covered by rendered layout tests.
+- Both desktop drivers close on success/failure, record exact process identities
+  and verify **zero remaining test processes/windows**. The original workspace
+  is restored. Private setup cases/command aliases are gone. Test TMPDIR cleanup
+  records removed native-addon/theme cache files and directories before removal;
+  the accepted selection, command receipts and captures are retained.
+
+The full native setup session used binary SHA-256
+`aad30211642fc3d4810facc2a3939f3fa43e0b9e6b3cd0c534d98ff4754b07fe`.
+The final input behavior/build uses
+`609e16dfc9e9b177271fe83ad108e7efca7a3aa0fad878f52fbd7c205d56f3ec`.
+Evidence: `.worktrees/release-evidence/openfoam-tui-20260907/`, with both drivers,
+source snapshots/patch, logs, setup receipts, measured grids, images, the old-crash
+timeline and verified checksums. One new fixture is pending security review:
+**785 entries, 761 pending, 18 fixed, six reviewed-clean**.
+
+#410's existing Foundation 13 CLI and TUI selection flows are implemented locally;
+integration, other native families/platforms and install routes remain open.
+The desktop log exposed Kitty keyboard/mode-2027 negotiation warnings, now tracked
+under **#412 / R8** for correction. Scientific qualification, other release gates
+and publication remain unfinished; zero CFD configurations are qualified.

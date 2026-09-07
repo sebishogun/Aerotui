@@ -65,13 +65,15 @@ This is a repeated requirement — new 3-panel views must implement all three.
 In Help (`?`), `j/k` selects a section and `PgUp/PgDn` scrolls its keybindings.
 Changing sections returns the content to the top; `Esc`, `q` or `?` closes Help.
 
-`:setup [feature]` opens the shared dependency report and SU2 selection flow.
+`:setup [feature]` opens the shared dependency report and CFD selection flows.
 Its session owns all asynchronous checks through cancellation and App shutdown.
-Opening and refreshing use detection only; `v` explicitly verifies. SU2 paths
-require a read-only preview before `a` can apply the exact reviewed plan. Fixed
-actions and fields remain reachable while details/errors scroll. Setup is the
+Opening and refreshing use detection only; `v` explicitly verifies. SU2 and
+OpenFOAM paths require a read-only preview before `a` can apply the exact reviewed
+plan. OpenFOAM and its field-export feature share the activation/solver/Gmsh form.
+Fixed actions and fields remain reachable while details/errors scroll. Setup is the
 top blocking overlay; an active tutorial hides temporarily without losing its
-step. See the [SU2 setup guide](../guides/su2-setup.md).
+step. See the [SU2 setup guide](../guides/su2-setup.md) and
+[OpenFOAM setup guide](../guides/openfoam-setup.md).
 
 The tutorial picker (`t`) owns the `tutorial-list` keyboard scope. `j/k` browses
 every course, including locked courses and their prerequisites; Enter starts

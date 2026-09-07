@@ -2,9 +2,8 @@ import { type ScrollBoxRenderable, TextAttributes } from "@opentui/core";
 import { useTerminalDimensions } from "@opentui/solid";
 import { For, Show, createMemo, createSignal, onCleanup, onMount, type Accessor } from "solid-js";
 import type { DependencyObservation } from "../../integrations/deps/report";
-import type { Su2SetupPlan } from "../../integrations/cfd/su2/setup";
 import { DEPENDENCY_CATALOG, FEATURE_CATALOG, isFeatureId, type FeatureId } from "../../integrations/deps/catalog";
-import { createSetupSession, type SetupAdapters, type SetupView } from "../setup-session";
+import { createSetupSession, isOpenFOAMSetupFeature, type SetupAdapters, type SetupView, type SetupPlan } from "../setup-session";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { closeSetup, state } from "../stores/appStore";
 
@@ -18,11 +17,20 @@ export function SetupOverlay(props: { adapters?: SetupAdapters } = {}) {
 	const height = () => Math.max(10, dims().height - 2);
 	const initial = isFeatureId(state.setupFeature) ? state.setupFeature : "core";
 	const [view, setView] = createSignal<SetupView>({ feature: initial, phase: "summary", busy: false,
-		solverPath: "", gmshPath: "", message: "Looking for this feature's tools…" });
+		solverPath: "", gmshPath: "", activationPath: "", message: "Looking for this feature's tools…" });
 	const session = createSetupSession(initial, setView, props.adapters);
 	const [choosing, setChoosing] = createSignal(false);
 	const [choice, setChoice] = createSignal(FEATURES.indexOf(initial));
 	const [field, setField] = createSignal(0);
+	const openfoam = () => isOpenFOAMSetupFeature(view().feature);
+	const canSelect = () => view().feature === "su2" || openfoam();
+	const reviewFiles = createMemo(() => {
+		const plan = view().plan;
+		if (!plan) return [];
+		return plan.route === "existing-foundation13"
+			? [{ label: "Activation script", file: plan.activation }, ...Object.entries(plan.tools).map(([label, file]) => ({ label, file }))]
+			: [{ label: "SU2", file: plan.solver }, { label: "Gmsh", file: plan.gmsh }];
+	});
 	let details: ScrollBoxRenderable | undefined;
 	const dependencies = createMemo(() => [...new Set(FEATURE_CATALOG[view().feature].requirements.flat())]);
 	const visibleFeatures = createMemo(() => {
@@ -49,7 +57,7 @@ export function SetupOverlay(props: { adapters?: SetupAdapters } = {}) {
 			return;
 		}
 		if (view().phase === "paths") {
-			if (key.name === "tab") { consume(); setField(value => 1 - value); }
+			if (key.name === "tab") { consume(); const count = openfoam() ? 3 : 2; setField(value => (value + (key.shift ? count - 1 : 1)) % count); }
 			else if (key.name === "return") { consume(); void session.preview(); top(); }
 			else if (key.name === "pageup" || key.name === "pagedown") { consume(); details?.scrollBy((key.name === "pageup" ? -1 : 1) * Math.max(1, (details?.viewport.height ?? 8) - 1)); }
 			return;
@@ -74,7 +82,7 @@ export function SetupOverlay(props: { adapters?: SetupAdapters } = {}) {
 		if (key.name === "f") { consume(); setChoice(FEATURES.indexOf(view().feature)); setChoosing(true); }
 		else if (key.name === "r") { consume(); void session.inspect(); top(); }
 		else if (key.name === "v") { consume(); void session.inspect(true); top(); }
-		else if (key.name === "u" && view().feature === "su2") { consume(); edit(); }
+		else if (key.name === "u" && canSelect()) { consume(); edit(); }
 	});
 	return <box position="absolute" left={Math.max(0, Math.floor((dims().width - width()) / 2))} top={1}
 		width={width()} height={height()} border borderColor="#5eafff" backgroundColor="#111820" flexDirection="column" paddingX={1} zIndex={100}>
@@ -83,7 +91,7 @@ export function SetupOverlay(props: { adapters?: SetupAdapters } = {}) {
 		<Show when={choosing()} fallback={
 			<Show when={view().phase === "paths"} fallback={
 				<scrollbox id="setup-details" ref={value => { details = value; }} flexGrow={1} minHeight={0}
-					contentOptions={{ flexDirection: "column" }}>
+					contentOptions={{ flexDirection: "column", paddingRight: 1 }}>
 					<Show when={view().error}><text fg="#ffbb77" flexShrink={0}>{view().error}</text></Show>
 					<Show when={view().phase === "review"} fallback={<>
 						<For each={dependencies()}>{id => <box flexDirection="column" flexShrink={0} marginBottom={1}>
@@ -94,18 +102,22 @@ export function SetupOverlay(props: { adapters?: SetupAdapters } = {}) {
 								<text fg="#ffcf88">Scientific support: {qualification().status}</text>}</Show>
 						</box>}</For>
 						<Show when={!dependencies().length}><text flexShrink={0}>This feature needs no optional tools.</text></Show>
-						<Show when={view().feature === "su2"} fallback={<text fg="#acb7c5" flexShrink={0}>Installation choices for this feature remain in its existing guide or tab.</text>}>
-							<text fg="#ffcf88" flexShrink={0}>CFD accuracy qualification is incomplete. The CFD tab currently runs OpenFOAM.</text>
-							<text fg="#acb7c5" flexShrink={0}>Press u to select an existing SU2/Gmsh pair. This route requires SU2 8.5.0 and Gmsh 4.15.2; tested on Linux x64.</text>
+						<Show when={canSelect()} fallback={<text fg="#acb7c5" flexShrink={0}>Installation choices for this feature remain in its existing guide or tab.</text>}>
+							<text fg="#ffcf88" flexShrink={0}>CFD accuracy qualification is incomplete.</text>
+							<text fg="#acb7c5" flexShrink={0}>{openfoam()
+								? "Press u to select an existing OpenFOAM installation. This route requires Foundation 13 and Gmsh 4.15.2; tested on Linux x64."
+								: "Press u to select an existing SU2/Gmsh pair. This route requires SU2 8.5.0 and Gmsh 4.15.2; tested on Linux x64."}</text>
 						</Show>
 					</>}>
-						<Show when={view().plan}>{(plan: Accessor<Su2SetupPlan>) => <>
+						<Show when={view().plan}>{(plan: Accessor<SetupPlan>) => <>
 							<text fg="#8ac8ff" flexShrink={0}>Use this existing installation</text>
-							<text flexShrink={0}>SU2: {plan().solver.realPath}</text>
-							<text fg="#acb7c5" flexShrink={0}>SHA-256: {plan().solver.sha256}</text>
-							<text flexShrink={0}>Gmsh: {plan().gmsh.realPath}</text>
-							<text fg="#acb7c5" flexShrink={0}>SHA-256: {plan().gmsh.sha256}</text>
-							<text flexShrink={0}>Check: SU2 {plan().operation.solverVersion}, Gmsh {plan().operation.gmshVersion}; NACA 0012 mesh and one solver iteration, two threads. Up to two minutes.</text>
+							<For each={reviewFiles()}>{entry => <>
+								<text flexShrink={0}>{entry.label}: {entry.file.realPath}</text>
+								<text fg="#acb7c5" flexShrink={0}>SHA-256: {entry.file.sha256}</text>
+							</>}</For>
+							<text flexShrink={0}>{plan().route === "existing-foundation13"
+								? `Check: source the activation script; Foundation ${plan().operation.solverVersion}, Gmsh ${plan().operation.gmshVersion}; NACA 0012 mesh, one solver iteration and surface/volume pressure and velocity export. Up to two minutes.`
+								: `Check: SU2 ${plan().operation.solverVersion}, Gmsh ${plan().operation.gmshVersion}; NACA 0012 mesh and one solver iteration, two threads. Up to two minutes.`}</text>
 							<text flexShrink={0}>Save selection: {plan().destination}</text>
 							<text flexShrink={0}>Downloads: none. Runs as your user. Shell profiles stay unchanged. Failure or cancellation before saving preserves the previous selection.</text>
 							<text fg="#ffcf88" flexShrink={0}>This checks operation. Convergence and CFD accuracy need separate qualification.</text>
@@ -115,13 +127,18 @@ export function SetupOverlay(props: { adapters?: SetupAdapters } = {}) {
 				</scrollbox>
 			}>
 				<box flexDirection="column" flexGrow={1} minHeight={0}>
-					<text fg="#8ac8ff" flexShrink={0}>SU2 executable</text>
-					<input id="setup-solver-path" maxLength={4096} flexShrink={0} value={view().solverPath} focused={!view().busy && field() === 0}
-						onInput={value => session.setPaths(value, view().gmshPath)} placeholder="/path/to/SU2_CFD" />
+					<Show when={openfoam()}>
+						<text fg="#8ac8ff" flexShrink={0}>OpenFOAM activation script</text>
+						<input id="setup-activation-path" maxLength={4096} flexShrink={0} value={view().activationPath} focused={!view().busy && field() === 0}
+							onInput={value => session.setActivationPath(value)} placeholder="/path/to/OpenFOAM-13/etc/bashrc" />
+					</Show>
+					<text fg="#8ac8ff" flexShrink={0}>{openfoam() ? "foamRun executable (optional)" : "SU2 executable"}</text>
+					<input id="setup-solver-path" maxLength={4096} flexShrink={0} value={view().solverPath} focused={!view().busy && field() === (openfoam() ? 1 : 0)}
+						onInput={value => session.setPaths(value, view().gmshPath)} placeholder={openfoam() ? "Leave blank to find the installation's build" : "/path/to/SU2_CFD"} />
 					<text fg="#8ac8ff" flexShrink={0}>Gmsh executable</text>
-					<input id="setup-gmsh-path" maxLength={4096} flexShrink={0} value={view().gmshPath} focused={!view().busy && field() === 1}
-						onInput={value => session.setPaths(view().solverPath, value)} placeholder="/path/to/gmsh" />
-					<scrollbox id="setup-path-details" ref={value => { details = value; }} flexGrow={1} minHeight={0} contentOptions={{ flexDirection: "column" }}>
+					<input id="setup-gmsh-path" maxLength={4096} flexShrink={0} value={view().gmshPath} focused={!view().busy && field() === (openfoam() ? 2 : 1)}
+						onInput={value => session.setPaths(view().solverPath, value)} placeholder={openfoam() ? "Leave blank to find Gmsh on PATH" : "/path/to/gmsh"} />
+					<scrollbox id="setup-path-details" ref={value => { details = value; }} flexGrow={1} minHeight={0} contentOptions={{ flexDirection: "column", paddingRight: 1 }}>
 						<text fg="#ffbb77" flexShrink={0}>{view().error ?? "Use absolute paths; paste spaces normally, without shell quotes."}</text>
 					</scrollbox>
 				</box>
@@ -136,6 +153,6 @@ export function SetupOverlay(props: { adapters?: SetupAdapters } = {}) {
 		<text fg="#8ac8ff" flexShrink={0}>{view().busy ? "Esc / Ctrl+c: cancel and wait for cleanup" : choosing() ? "j/k: choose · Enter: inspect · Esc: back"
 			: view().phase === "paths" ? "Tab: next path · Enter: review · Esc: back"
 			: view().phase === "review" ? "a: verify and save · e: edit · PgUp/PgDn: details · Esc: back"
-			: `f: features · r: refresh · v: verify${view().feature === "su2" ? " · u: select paths" : ""} · Esc: close`}</text>
+			: `f: features · r: refresh · v: verify${canSelect() ? " · u: select paths" : ""} · Esc: close`}</text>
 	</box>;
 }

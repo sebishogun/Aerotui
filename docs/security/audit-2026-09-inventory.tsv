@@ -780,6 +780,7 @@ src/visualization/stl-wireframe.ts	5	pending
 src/visualization/terminal-graphics-detect.ts	5	pending
 src/visualization/webgpu-airfoil-renderer.ts	5	pending
 src/visualization/xfoil-graphics.ts	3	pending
+tests/fixtures/openfoam-setup-plan.ts	8	pending
 tests/fixtures/su2-setup-plan.ts	8	pending
 tests/golden/renderFrame.ts	8	pending
 tsconfig.json	2	pending

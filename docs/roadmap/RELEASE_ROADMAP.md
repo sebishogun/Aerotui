@@ -347,8 +347,14 @@ platform; planning performs no installation; opening tabs never installs tools.
   owned model/field verification, atomic activation and failed-update preservation
   (#410). Doctor/backend/legacy async detection share the selected tools and
   invalidate cached facts across processes. Native acceptance covers Linux x64,
-  Foundation 13 and Gmsh 4.15.2; the TUI selection form and other install/platform
-  routes remain open. See the [OpenFOAM setup guide](../guides/openfoam-setup.md).
+  Foundation 13 and Gmsh 4.15.2; other install/platform routes remain open.
+  See the [OpenFOAM setup guide](../guides/openfoam-setup.md).
+
+- [x] Adopt the same OpenFOAM route in TUI setup and field setup (#410), with
+  editable activation/solver/Gmsh paths, complete plan review, explicit apply and
+  failed/cancelled-update preservation. Session shutdown owns cleanup. Scoped
+  layout tests and one real compiled workspace-1 session cover both compact and
+  larger layouts; temporary windows/processes are verified closed afterward.
 
 - [x] Extend compatible case paths to tutorial capability checks, tutorial solves
   and legacy VTK export (#411). Compiled Linux x64/Foundation 13 acceptance covers
@@ -623,6 +629,8 @@ data-loss or correctness defect remains.
 
 ### R8 — Native executable and owned runtime assets
 
+- [ ] Negotiate supported terminal keyboard/Unicode modes (#412); Kitty currently
+  logs modifyOtherKeys and unsupported mode 2027 warnings during compiled TUI use.
 - [ ] Prove native OpenTUI/Solid startup early on the host, then all five targets;
   resolve the JSX/preload/native-addon boundary before committing to packaging.
 - [ ] Inventory and embed or safely materialize owned assets: Python bridges,
