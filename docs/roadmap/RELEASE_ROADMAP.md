@@ -264,7 +264,7 @@ accepted merely because its implementation files exist.
 | R0 | Reconcile work and freeze release contracts | In progress: local work checked | — | All plans and handover |
 | R1 | One dependency inventory and installation design | Shared report and CLI/MCP/TUI setup adoption implemented; remaining specialist adapters, feature prompts and installer consumers pending | R0 | Installer handover; hybrid Task 30 |
 | R2 | Verified install, activation and repair routes | Partial individual installers; existing SU2 pair activation and verification implemented in CLI and TUI (#391/#392) | R1 | Installer handover |
-| R3 | Working meshes and qualified low-speed CFD | In progress: capability and canonical mesh checks pass | R0; usable solver environments | Hybrid Tasks 9–20 |
+| R3 | Working meshes and qualified low-speed CFD | Experimental refinement family passes mesh checks; native accuracy/qualification study in progress | R0; usable solver environments | Hybrid Tasks 9–20 |
 | R4 | Qualify remaining declared CFD fidelities | Not qualified | R3 | Hybrid Tasks 21–24 |
 | R5 | One CFD workflow across TUI, CLI and MCP | Partial backend core | R1, R3; R4 for full matrix | Hybrid Tasks 25–30 |
 | R6 | Student workflow and correct rendering | Existing UI needs fixes | R1, R5 contracts | Hybrid Tasks 28–29 plus product work |
@@ -753,9 +753,10 @@ release gates; neither is implied by a successful Linux solve.
    checks and all three diagnostic lift/drag comparisons passing. The original
    1,200-second deadline failure is retained; a separate 100-iteration
    continuation used its completed 4,400 checkpoint. No clipping occurs after
-   iteration 2,310 in the original segment or in the continuation. Build a
-   systematic refinement family around this candidate, preserving geometry,
-   physical domain and validity gates. Complete the grid-error assessment (#395),
+   iteration 2,310 in the original segment or in the continuation. A systematic
+   experimental family now passes mesh gates at 165,920 / 317,311 / 620,809 cells;
+   the medium solve is running and the fine solve is prepared. Geometry, domain
+   and solver inputs are fixed. Complete the grid-error assessment (#395),
    pressure/reference review, repeatability and perturbations before adopting
    production mesh defaults or qualification.
 3. Resolve the SU2 mesh-statistic NaN (#340) with precise evidence and a tested

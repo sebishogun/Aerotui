@@ -2906,8 +2906,10 @@ first-cell height 2e-6 chord. All solves ran sequentially in private cases.
 | 500/1000/500-chord domain, graded exterior | 159,554 | 2,500 | 1.037230 | 0.015323 | 0.85263 | pass / fail / pass |
 | Same graded case continued from its checkpoint | 159,554 | 4,500 | 1.056948 | 0.014239 | 0.86011 | pass / pass / pass |
 
-Domain extents are upstream/downstream/vertical. Outer boundary cell size scales
-with the domain, retaining the boundary count; near-wall controls stay fixed.
+Domain extents are upstream/downstream/vertical. In the ungraded trials, outer
+boundary cell size scales with the domain, retaining the boundary count;
+near-wall controls stay fixed. The graded background field changes the actual
+boundary discretization (the combined candidate has 150 farfield faces).
 The first ungraded 500-chord mesh was rejected before solving: non-orthogonality
 75.8686 exceeds 70 at two faces near the lower leading-edge layer exit. Exported
 problem-face coordinates locate them around x=-0.014, z=-0.03. The accepted
@@ -3041,3 +3043,43 @@ reference files, calculations and inspected plots are retained separately from
 the earlier pre-solve archive in the primary checkout's
 `.worktrees/release-evidence/cfd-combined-20260907/`. No TUI code changed and no
 TUI visual tests ran.
+
+## 2026-09-07 — Prepare a systematic refinement family and start the medium solve (#351)
+
+The improved combined candidate supplies the provisional coarse level. A new
+predeclared diagnostic family holds the 513-point geometry, 500/1000/500-chord
+domain, 0.1 m span, 0.03-chord layer thickness and nine solver/initial-field
+files fixed. It scales surface, farfield and first-normal spacing and the
+exterior size slope by 1 / factor, with factors 1, sqrt(2) and 2. The quantity
+`boundaryLayerGrowth - 1` scales the same way, refining the approximate normal
+size law at fixed physical distance; fan angular density is recomputed from
+that growth. These are private experimental controls, not the normal presets.
+
+| Provisional level | Cells | Wall / farfield faces | First-cell height / chord | Growth | Max non-orthogonality | Max skewness |
+|---|---:|---:|---:|---:|---:|---:|
+| Coarse, prior combined mesh | 165,920 | 1,852 / 150 | 2e-6 | 1.25 | 58.9366 | 0.60527 |
+| Medium | 317,311 | 2,532 / 211 | 1.4142e-6 | 1.17678 | 66.2974 | 0.58447 |
+| Fine | 620,809 | 3,498 / 299 | 1e-6 | 1.125 | 54.7507 | 0.55002 |
+
+Gmsh 4.15.2 generation and the owned native OpenFOAM conversion/checkMesh gates
+pass for both new meshes, with no Gmsh stderr. Geometry/domain text hashes match
+after excluding only the declared sizing controls. The nine solver input
+hashes match across both levels and the original case. Effective two-dimensional
+cell-count ratios are 1.38291 and 1.39874, a 1.14% difference; these observations
+are retained separately from the nominal sqrt(2) metric ratio. Applying an
+equal-ratio approximation requires assessment after converged results; counts
+alone do not prove a valid Richardson study.
+
+The medium fresh solve has started at the original 4,500-iteration target, with
+a predeclared 3,600-second deadline. The fine solve is prepared and will run
+sequentially afterward with a 7,200-second deadline. The earlier coarse result
+is preliminary grid-study evidence from its explicitly documented checkpoint
+continuation, not a fresh repeat or completed qualification. No new coefficient
+result is claimed by this preparation record.
+
+Plans, source identities, preparation commands/logs, both complete prepared
+cases, geometry and solver hash checks, and reproduction tools were archived
+before solver launch in the primary checkout's
+`.worktrees/release-evidence/cfd-refinement-prepared-20260907/`. No application
+source or TUI changed; no application test suite or TUI visual run was repeated.
+Production mesh defaults and the empty support manifest remain unchanged.
