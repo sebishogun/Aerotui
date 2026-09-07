@@ -2981,3 +2981,63 @@ involved. Evidence is retained with verified hashes in the primary checkout's
 This corrects the local qualification gate. Zero CFD tuples are qualified;
 native mesh-family acceptance, runtime collection and the other release gates
 remain open. No inventory paths were added.
+
+## 2026-09-07 — Combined geometry/domain candidate reaches diagnostic accuracy (#351/#376)
+
+The prepared combined case used 257 formula points per side, the graded
+500/1000/500-chord domain and 165,920 cells, preserving numerical v3, physical
+conditions and all mesh/residual/force/wall limits. Its original fresh solve
+hit the predeclared 1,200-second deadline during iteration 4,476: exit -15,
+`timedOut: true`, elapsed 1,200.03 seconds, last complete force row 4,475.
+The failed run remains intact and has no successful completion summary.
+
+After confirming the process had terminated, a separate continuation copied
+the completed 4,400 checkpoint and ran 100 iterations to the original 4,500
+target. It completed with exit zero in 23.62 seconds. All original input hashes
+and 18 copied snapshot hashes were verified; the mesh remains byte-identical.
+Only start-from/start-time and final-field cadence changed. The continuation
+has its own plan, native command, logs and result. Each force and wall history
+contains 4,476 rows (0–4,475) in the original segment and 101 rows (4,400–4,500)
+in the continuation.
+Their overlapping iterations are recorded, not presented as a fresh 4,500-step
+completion within the original deadline.
+
+| Final measurement | Value |
+|---|---:|
+| CL / CD / CM | 1.0751317 / 0.01228737 / 0.00611773 |
+| Initial residual p / U / SA | 2.443e-8 / 6.037e-9 / 2.077e-8 |
+| Last-100 span CL / CD / CM | 0.00010180 / 0.000005900 / 0.00001037 |
+| Maximum y+ | 0.75845 |
+| Pressure CD / viscous CD | 0.00608187 / 0.00620550 |
+
+Residual, force-window and wall checks pass. Original negative-SA clipping
+last occurred at iteration 2,310 (minimum -4.438e-8); there are no clipping
+messages in the continuation. Against the three separately interpolated
+experimental grit series, CL errors are 0.016524 / 0.007899 / 0.012490 and CD
+errors are 0.000377 / 0.000626 / 0.000792. All fit the unchanged diagnostic
+thresholds of 0.02 and 0.002. This is not a moment-reference comparison,
+uncertainty assessment or qualification.
+
+Post-processing private copies of the completed small-domain/fine-geometry,
+large-domain/coarse-geometry and combined snapshots separates pressure and
+viscous forces. Integrated exported wall fields reproduce native forces within
+0.001 N; native post-processed CL/CD reproduce solver coefficients within 1e-7.
+The small-domain/fine-geometry split is CD 0.01615711 + 0.00624973; the
+large-domain/coarse-geometry split is 0.00866866 + 0.00557045. Most of the domain
+improvement is in pressure drag, and the inspected plots show substantially
+smoother surface distributions with the finer geometry. The first continuation
+post-processing attempt incorrectly required a time-zero directory; its error
+is retained. The corrected tool reads the completed snapshot directly. No
+additional solves were required for post-processing.
+
+The next work is a systematic mesh family with fixed geometry/domain,
+grid-error budgets on each proposed selectable level, pressure-reference
+assessment, repeatability and perturbations. Normal mesh defaults and the
+empty support manifest remain unchanged. This candidate supplies one useful
+diagnostic point; zero CFD configurations are scientifically qualified.
+
+Complete native cases, failed and successful logs, checkpoint hashes, pinned
+reference files, calculations and inspected plots are retained separately from
+the earlier pre-solve archive in the primary checkout's
+`.worktrees/release-evidence/cfd-combined-20260907/`. No TUI code changed and no
+TUI visual tests ran.

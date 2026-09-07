@@ -747,13 +747,17 @@ release gates; neither is implied by a successful Linux solve.
 2. Complete the measured near-wall mesh studies (#351). Per-run acceptance is
    enforced locally; the experimental refined mesh now meets wall and convergence
    limits with the versioned SA gradient correction, while normal coarse meshes
-   still fail. Separate geometry/domain trials reduce drag from 0.02379 to
-   0.01424, with a graded 500-chord case converged at 4,500 iterations. Drag still
-   exceeds the experimental comparison threshold and late SA clipping remains.
-   A combined finer-geometry/large-domain mesh is prepared for the next solve.
-   Preserve
-   mesh validity and physical-chord scaling while completing GCI, reference
-   accuracy, repeatability and perturbation checks.
+   still fail. Separate geometry/domain trials reduced drag from 0.02379 to 0.01424.
+   The combined 257-points/side, graded 500-chord case now reaches CL 1.07513,
+   CD 0.012287 and maximum y+ 0.75845 at iteration 4,500, with residual/force/wall
+   checks and all three diagnostic lift/drag comparisons passing. The original
+   1,200-second deadline failure is retained; a separate 100-iteration
+   continuation used its completed 4,400 checkpoint. No clipping occurs after
+   iteration 2,310 in the original segment or in the continuation. Build a
+   systematic refinement family around this candidate, preserving geometry,
+   physical domain and validity gates. Complete the grid-error assessment (#395),
+   pressure/reference review, repeatability and perturbations before adopting
+   production mesh defaults or qualification.
 3. Resolve the SU2 mesh-statistic NaN (#340) with precise evidence and a tested
    versioned route, then finish full adapter acceptance and qualification.
    The source correction, host-native adapter integration and existing-pair
