@@ -629,8 +629,13 @@ data-loss or correctness defect remains.
 
 ### R8 — Native executable and owned runtime assets
 
-- [ ] Negotiate supported terminal keyboard/Unicode modes (#412); Kitty currently
-  logs modifyOtherKeys and unsupported mode 2027 warnings during compiled TUI use.
+- [ ] Deliver supported terminal keyboard/Unicode negotiation (#412). A pinned
+  native candidate passes 109 terminal tests, seven PTY capability profiles and
+  a separately compiled Linux TUI smoke; automatic dependency/build integration
+  and remaining target acceptance are still pending. See `patches/opentui/README.md`.
+- [ ] Fix decomposed-character input editing (#413): typing an accented character
+  across separate key events can leave its combining accent after Backspace.
+  This reproduces with the shipped and #412 candidate libraries.
 - [ ] Prove native OpenTUI/Solid startup early on the host, then all five targets;
   resolve the JSX/preload/native-addon boundary before committing to packaging.
 - [ ] Inventory and embed or safely materialize owned assets: Python bridges,

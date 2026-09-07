@@ -4194,3 +4194,72 @@ integration, other native families/platforms and install routes remain open.
 The desktop log exposed Kitty keyboard/mode-2027 negotiation warnings, now tracked
 under **#412 / R8** for correction. Scientific qualification, other release gates
 and publication remain unfinished; zero CFD configurations are qualified.
+
+## 2026-09-07 — Terminal negotiation candidate and input regression (#412/#413)
+
+The previous cleanup check confirmed no AeroTUI desktop test process/window was
+running. No desktop window was opened in this work; no CFD solve or unrelated
+visual matrix was repeated.
+
+#412 is traced to the installed OpenTUI **0.5.9** native code: it enables
+modifyOtherKeys before receiving the Kitty keyboard response, and sends mode
+2027 on every capability callback based on the width algorithm rather than a
+positive mode-support response. The current 0.5.10/0.5.11 terminal changes do not
+correct those paths. A pinned native patch now lives in
+`patches/opentui/0.5.9-terminal-negotiation.patch`, with upstream license,
+provenance and reproducible commands in its README.
+
+The candidate waits for the standard primary-DA keyboard-query fence, including
+with graphics disabled, and chooses Kitty before the existing legacy fallback.
+It tracks the initial mode-2027 report independently from Unicode widths, enables
+only a reported mutable off state, and restores only the mode it changed across
+quit/suspend. It adds no startup sleep, does not filter output/stderr, and leaves
+native width algorithms unchanged. The exact source patch applies without fuzz
+and matches the source used by the tests and native library build.
+
+Validation and practical limits:
+
+- Five regressions fail against the original native source; the candidate passes
+  **8/8 selected native tests** (seven additions plus the upstream root test).
+  The existing terminal selection passes **109/109**. Zig 0.16.0 builds the Linux
+  x64 glibc-2.17 library in ReleaseFast mode.
+- The reusable `scripts/ci/smoke-terminal-protocol.py` drives a real native
+  renderer/input widget through a PTY. **Seven capability profiles pass**:
+  Kitty, mutable Unicode off/on, permanent Unicode on/off, legacy fallback and
+  no replies. The checks cover actual emitted modes, Unicode paste/precomposed
+  editing, wide-character cursor movement, modifier keys, quit and termios.
+  Every profile's owned process group is gone. The original library fails the
+  same Kitty acceptance with four unsupported Unicode-mode enables.
+- External cancellation after the input is confirmed ready returns **143** from
+  both driver and native probe, restores termios and leaves its exact process
+  group gone. Startup cancellation is also retained. The driver has bounded
+  output/deadlines and cleanup on success, failure and cancellation.
+- A separate full Linux x64 AeroTUI candidate embeds the patched library through
+  a temporary build plugin, without modifying installed packages. The normal
+  compiled PTY smoke passes startup, CFD tab navigation (no solve), Help and
+  quit with terminal mode restored. One-run Airfoils/NACA-2412 milestones were
+  **524/592 ms**; the sub-500-ms startup target is still unproven/unmet here.
+- The keyboard test exposed **#413**, an existing separate input defect: typing
+  `é界e\u0301`, then Backspace/Left/`X`/Ctrl+E/`!`, leaves `éX界!\u0301` instead of
+  `éX界!`. It reproduces against both original/candidate libraries. The explicit
+  `--typed-combining` reproduction is preserved and still fails; passing ordinary
+  profiles use whole-grapheme bracketed paste or precomposed text. No claim is
+  made that decomposed typing works.
+
+The normal development and release build paths **do not yet apply this patch**.
+#412 remains open for reproducible native dependency packaging, automatic launch/
+build integration and remaining platform acceptance. #413 also remains open.
+No release-readiness gate is closed by storing a candidate patch.
+
+Candidate library SHA-256:
+`dd3a6e6900e7311483acbc61794af02828094b443b4e6a9c882740c53afb8191`.
+Patch SHA-256:
+`c6ba9f4011790506ced6cfd51b36916bc9c45c987201aea469e10680bcde6a70`.
+Evidence is archived under
+`.worktrees/release-evidence/terminal-negotiation-20260907/`, including before/
+after failures and passes, compiled candidate, source archive, driver/fixture,
+input and cleanup records. The native patch and both new probe files are pending
+security review: **788 entries, 764 pending, 18 fixed, six reviewed-clean**.
+The security inventory now includes dependency patches outside `scripts/`.
+Scientific qualification, the other full-release gates and publication remain
+unfinished; zero CFD configurations are qualified.
