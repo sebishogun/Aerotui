@@ -228,8 +228,7 @@ a supervised nonzero-alpha solve with complete finite requested output and
 positive lift/drag. The student's session model is untouched. Reports distinguish
 package absence, failed import/operation and interrupted or changed setups;
 they retain no raw probe diagnostics. The reported OpenVSP API version is not
-presented as the independently selected solver binary's version. GUI launch,
-vspscript and remaining installer/report adoption are separate open gates.
+presented as the independently selected solver binary's version. GUI launch and remaining installer/report adoption are separate open gates.
 
 `runVSPAero(config, { signal })` and `VSPService.runVSPAero(config, { signal })`
 accept caller cancellation. The TUI awaits `shutdownVSPAero()` on exit; CLI
@@ -289,3 +288,30 @@ In the VSP tab, enter Main to edit conditions or run an analysis. Free panel
 navigation does not edit the next solve. PageUp/PageDown scroll the focused
 analysis controls or results. At narrow widths the plot is removed, with a
 prompt to widen the terminal; controls and coefficient rows remain accessible.
+
+### Standalone VSPScript verification
+
+`doctor --feature vspscript --verify` and MCP `env_doctor` now use the same
+standalone executable selection as `VSPScriptBridge`. Detection only locates an
+executable; verification creates a private wing, saves and clears it, then checks
+its reloaded type, count, span and root/tip chords. It does not access the student
+session or qualify aerodynamic predictions. A Python API check cannot stand in
+for this separate executable.
+
+Generated scripts use `int main()` with an explicit return code and one structured
+API-error record. The bridge requires both normal zero exit and zero API errors;
+success words and exit zero alone are insufficient. This follows OpenVSP's
+[script return handling](https://github.com/OpenVSP/OpenVSP/blob/main/src/geom_core/ScriptMgr.cpp).
+The interpreter's surrounding whitespace is accepted, while duplicate/malformed
+completion or geometry metadata is rejected. Names and export/model paths are
+escaped as AngelScript literals, and omitted wing tip chord defaults to root chord.
+
+Construction and `isAvailable()` use no subprocess or synchronous file inspection
+of the executable. Each asynchronous refresh/run reselects PATH, including an
+installation added to the same directory after a missing result. Concurrent
+uncancelled lookups share work; a changed selection/environment or replaced binary
+invalidates an in-flight result. `executeScript(script, timeout, { signal, cwd })`
+accepts cancellation, retains bounded execution diagnostics and awaits process-group
+termination and private script cleanup. The standalone bridge's explicit
+`vspscriptPath` constructor option selects that file without fallback. Native
+Windows/macOS acceptance and reviewed installation routes remain release gates.

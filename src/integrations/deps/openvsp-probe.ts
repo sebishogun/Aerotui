@@ -1,12 +1,15 @@
 import { constants } from "node:fs";
-import { access, stat } from "node:fs/promises";
+import { access, mkdtemp, rm, stat, lstat } from "node:fs/promises";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import type { DependencyProbe } from "./collector";
 import { createDependencyObservation, type DependencyCheck, type DependencyState } from "./report";
 import { executeOpenVspProbe, inspectOpenVspRuntime, openVspRuntimeCurrent } from "../openvsp/runtime-probe";
 import { normalizeVspaeroConfig, VSPAERO_CONFIG_PREPARE, VSPAERO_CONFIG_GEOMETRY_VERIFY, VSPAERO_CONFIG_SWEEP, VSPAERO_CONFIG_VERIFY } from "../openvsp/vspaero-config";
 import { VSPAERO_RESULT_CAPTURE, parseVspaeroResults } from "../openvsp/vspaero-results";
 import { VSPAERO_SUPERVISION_SETUP, VSPAERO_SUPERVISION_VERIFY } from "../openvsp/vspaero-supervision";
+import { VSPScriptBridge } from "../openvsp/script-bridge";
+import { scientificExecutableIdentity } from "../scientific-executable";
 
 const GEOMETRY_CHECK = `
 import openvsp as vsp
@@ -98,5 +101,43 @@ export function createOpenVspDependencyProbe(): DependencyProbe {
 		return observed(valid ? "operational" : "broken", valid
 			? "Owned operation passed; student-model convergence and scientific qualification remain separate"
 			: "The selected OpenVSP setup failed its owned operation; repair or inspect that setup");
+	};
+}
+
+/** The standalone script route uses its own runtime, never Python API evidence. */
+export function createVspscriptDependencyProbe(bridge = new VSPScriptBridge()): DependencyProbe {
+	return async (id, context) => {
+		if (id !== "vspscript") throw new TypeError("Not a VSPScript dependency");
+		if (context.mode !== "detect" && context.mode !== "verify") throw new TypeError("Unknown dependency probe mode");
+		const found = await bridge.resolveVspscriptEvidence(context.signal);
+		const checks: DependencyCheck[] = [];
+		const observed = (state: DependencyState, reason: string) => createDependencyObservation({ id, state, reason,
+			path: found.path, checks, checkedAt: new Date().toISOString() });
+		if (found.state !== "found") return observed(found.state, found.reason);
+		checks.push({ name: "script executable", level: "detection", outcome: "passed", detail: "Usable executable selected by the VSPScript integration" });
+		if (context.mode === "detect") return observed("detected", "Executable found; script save/reload verification has not run");
+		const identity = await scientificExecutableIdentity(found.path);
+		if (!identity || context.signal.aborted) return observed("not-checked", "VSPScript setup changed or verification was cancelled");
+		const directory = await mkdtemp(join(tmpdir(), "aerotui-vspscript-check-"));
+		try {
+			const output = join(directory, "owned-wing.vsp3");
+			const result = await bridge.executeScript(bridge.generateSetupCheckScript(output), 15_000, { signal: context.signal, cwd: directory });
+			const execution = result.execution;
+			if (context.signal.aborted || result.stale || !execution || execution.cancelled || execution.timedOut || execution.outputLimitExceeded || execution.spawnFailed) {
+				return observed("not-checked", "VSPScript verification was interrupted or the selected setup changed");
+			}
+			let valid = false;
+			if (result.success) {
+				try {
+					const file = await lstat(output);
+					const records = result.output.split(/\r?\n/).map(line => line.trim()).filter(line => line.startsWith("AEROTUI_SCRIPT_GEOMETRY:"));
+					valid = file.isFile() && file.size > 0 && records.length === 1 && records[0] === "AEROTUI_SCRIPT_GEOMETRY:save-reload-v1";
+				} catch { /* Absent or invalid private output does not prove operation. */ }
+			}
+			if (await bridge.resolveVspscript(context.signal) !== found.path || identity !== await scientificExecutableIdentity(found.path) || context.signal.aborted) return observed("not-checked", "VSPScript setup changed or verification was cancelled");
+			checks.push({ name: "owned script wing save/reload", level: "operation", outcome: valid ? "passed" : "failed",
+				detail: valid ? "Fresh wing count, type, span and chord dimensions survived save/reload" : "Owned script execution or expected geometry output failed" });
+			return observed(valid ? "operational" : "broken", valid ? "Script geometry operation passed; aerodynamic validation remains separate" : "Selected VSPScript failed its private geometry check; inspect or repair that installation");
+		} finally { await rm(directory, { recursive: true, force: true }); }
 	};
 }

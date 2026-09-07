@@ -74,11 +74,14 @@ describe("documentation and in-app guidance synchronization", () => {
 		expect(vaultSource).toContain("Switch to Git tab (8)");
 	});
 
-	test("CFD source no longer contains stale condition shortcuts and displays 'j/k: condition · h/l: adjust'", () => {
+	test("CFD condition guidance follows the dedicated controls component", () => {
 		const cfdSource = readRepoFile("src/tui/tabs/CfdTab.tsx");
-		expect(cfdSource).not.toContain("j/k: alpha");
-		expect(cfdSource).not.toContain("h/l: iterations");
-		expect(cfdSource).toContain("j/k: condition · h/l: adjust");
+		const controls = readRepoFile("src/tui/components/cfd/CfdControls.tsx");
+		expect(cfdSource).toContain("<CfdControls");
+		expect(cfdSource + controls).not.toContain("j/k: alpha");
+		expect(cfdSource + controls).not.toContain("h/l: iterations");
+		expect(controls).toContain("j/k choose · h/l adjust");
+		expect(controls).toContain("Enter edit · Esc back");
 	});
 
 	test("the command reference covers every registered command and alias", () => {

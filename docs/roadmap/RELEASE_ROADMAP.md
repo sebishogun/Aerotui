@@ -266,7 +266,7 @@ accepted merely because its implementation files exist.
 | R2 | Verified install, activation and repair routes | Partial individual installers; existing SU2 pair activation and verification implemented in CLI and TUI (#391/#392) | R1 | Installer handover |
 | R3 | Working meshes and qualified low-speed CFD | Experimental medium solve passes numerical/diagnostic force checks; fine solve running, qualification open | R0; usable solver environments | Hybrid Tasks 9–20 |
 | R4 | Qualify remaining declared CFD fidelities | Not qualified | R3 | Hybrid Tasks 21–24 |
-| R5 | One CFD workflow across TUI, CLI and MCP | Shared CLI, generic engine and MCP routing/resources implemented locally; dedicated CFD TUI adoption pending | R1, R3; R4 for full matrix | Hybrid Tasks 25–30 |
+| R5 | One CFD workflow across TUI, CLI and MCP | Shared CLI, generic engine, MCP and dedicated CFD TUI implemented locally; full workflow acceptance pending | R1, R3; R4 for full matrix | Hybrid Tasks 25–30 |
 | R6 | Student workflow and correct rendering | Existing UI needs fixes | R1, R5 contracts | Hybrid Tasks 28–29 plus product work |
 | R7 | Whole-application reliability and persistence | Existing tests; acceptance outstanding | R0; final R2/R5/R6 integration | Hybrid Task 38 plus all-tab coverage |
 | R8 | Native executable and owned runtime assets | Host build/assets verified; native matrix open | R0 | Hybrid Tasks 31–33 |
@@ -310,7 +310,8 @@ The catalog, immutable report/collector, host/CFD/scientific adapters and CLI/MC
 adoption are implemented under #356; TUI setup adopts the report under #392.
 OpenVSP Python geometry and VSPAERO now
 share runtime evidence with the actual bridge and have private operational
-checks. Desktop OpenVSP/vspscript, fonts, libraries and provider adapters,
+checks. Standalone VSPScript now verifies an owned wing save/reload through its
+actual executable (#408). Desktop OpenVSP, fonts, libraries and provider adapters,
 feature prompts and remaining installer consumers/routes remain pending.
 
 - [x] Compare that design with independent installers behind a common interface

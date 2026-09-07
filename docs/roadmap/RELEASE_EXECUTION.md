@@ -3830,3 +3830,83 @@ At 13:17:53 UTC the fresh fine-grid study remained live at iteration 5,271 of
 Its existing deadline is unchanged and there is still no terminal outcome.
 Zero CFD configurations are qualified. Full numerical, installer/platform,
 security and student acceptance gates remain open.
+
+
+## 2026-09-07 — Truthful VSPScript completion and owned setup verification (#408)
+
+The local native OpenVSP 3.46.0 script executable confirmed that the old fallback
+could report failure as success. A valid generated-style `void main()` returned
+144; an API-error script returned zero while reporting two API errors. OpenVSP's
+ScriptMgr reads the script return value, so guessing from “created” was unsound.
+The original raw scripts, exit codes and output are retained as baseline evidence.
+
+Generated scripts now use `int main()` and explicitly return zero only after an
+API-error check. The bridge requires a normal zero exit plus exactly one valid
+completion record with zero errors. It accepts OpenVSP Print's surrounding spaces
+and rejects duplicate/malformed result and wing metadata records. Names and all
+model/export paths are escaped. Unsupported export formats and invalid numeric
+geometry are rejected. Native testing also exposed the old wing parameter lookup:
+section dimensions now use the wing's XSec_1 group with explicit span/root/tip
+chord drivers, an omitted tip chord defaults to root chord, and geometry updates
+before saving.
+
+Standalone selection remains lazy. Construction spawns no command; rendering
+reads a snapshot. Each refresh/run rechecks PATH or its explicit constructor path,
+so a same-PATH installation, removal, changed PATH or replacement cannot preserve
+lifetime-cached absence/success. Concurrent uncancelled lookups share work;
+independently cancellable readers do not share a kill signal. A review regression
+covers cancellation of one reader while another finishes. Execution uses bounded
+argv process-group ownership, cancellation, output limits and asynchronous
+exclusive private script writes/removal. Interrupted or changed runtime evidence
+cannot establish operation.
+
+CLI/MCP/TUI shared reports now have the standalone `vspscript` specialist adapter.
+Detection does not execute the selected program. Explicit verification writes a
+private wing, clears the model, reloads it and checks count/type, span and both
+chords. It checks the fresh output file and removes its private directory; it does
+not access the student session or reuse Python API evidence for this binary.
+
+Validation, on Bun 1.3.14 / Linux x64:
+
+- Final five-file integration selection: **96 pass, zero fail, 282 assertions**
+  (`/tmp/aerotui-vspscript-final-tests.log`). Native cases explicitly selected
+  `/home/sebishogun/.local/vspscript`; save/reload, quoted-path STL export, invalid
+  API calls and script compilation failures were exercised. Separate retained
+  native runs created a wing, fuselage and all three demos with explicit zero
+  completion and no API errors. Fixtures cover missing/duplicate/malformed
+  records, missing artifacts, replacement, cancellation, timeout and output limits.
+- Shared report/collector/catalog, process-tree, CLI/MCP adoption and current
+  documentation selection: 123 pass and one stale CFD-source assertion initially.
+  That assertion still read the former monolithic tab. It now follows the current
+  controls component; the final documentation file passes **36 tests / 362
+  assertions**. The other six files passed **88 tests**. No UI implementation
+  changed for this correction.
+- Older Python lifetime fixtures expected a version banner instead of the current
+  structured runtime-inspection protocol. The fixture now models that protocol;
+  its actual private-file/timeout/airfoil cleanup assertions pass in the final
+  96-test selection. Initial failure logs are retained.
+- Final typecheck, repository lint and standalone Linux x64 build pass (1,811
+  runtime assets). `/tmp/aerotui-vspscript-final doctor --feature vspscript --verify
+  --json` was executed outside the repository with isolated app/temp data and the
+  native installation added only to that child's PATH. It returned operational,
+  exit zero, in 0.190 seconds, with no temporary files remaining. This is one
+  feature's setup verification, not a full startup benchmark or release acceptance.
+
+Evidence is archived under
+`.worktrees/release-evidence/vspscript-verification-20260907/`, including initial
+failures, native scripts/models, compiler/test logs, compiled doctor JSON and
+native/compiled binary hashes. No new inventory paths were added; the security
+ledger remains 777 entries (753 pending, 18 fixed, six reviewed-clean).
+
+The visual-test guide now requires immediate owned-window closure on success and
+failure, exit verification, and no reopening windows closed by the user
+(`869b14e9`). No TUI window or screenshot was needed for this work. The existing
+fine-fresh9000 CFD process remains the same owned process: PID 3803659 was live at
+13:50:49 UTC at Time 6929, with all 16 inputs unchanged and no terminal result.
+It was not restarted or altered.
+
+#408 is implemented locally, pending integration acceptance. R1/R2 still require
+desktop OpenVSP, fonts/libraries/providers, remaining prompts/installer consumers
+and reviewed native install/activation routes. CFD qualification, supported native
+platforms, security review, full student acceptance and publication gates remain
+open; this does not claim full release readiness.

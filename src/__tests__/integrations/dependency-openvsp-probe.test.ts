@@ -191,3 +191,40 @@ const spy=spyOn(fs,'stat').mockImplementation(async(...args)=>{const result=awai
 try {const current=await openVspRuntimeCurrent(facts,new AbortController().signal);console.log(JSON.stringify({current,changed}));}finally{spy.mockRestore();}`) as {current:boolean;changed:boolean};
  expect(r.changed).toBe(true);expect(r.current).toBe(false);
 },15000);
+
+async function scriptFixture(extra = "", output = ' AEROTUI_SCRIPT_GEOMETRY:save-reload-v1 \n AEROTUI_SCRIPT_RESULT:{"apiErrors":0} '): Promise<string> {
+ const path=join(root,"bin","vspscript");
+ await writeFile(path,`#!${python}\nimport pathlib,re,sys,os,time,signal\nroot=pathlib.Path(os.environ['VSP_PROBE_ROOT'])\n(root/'script-ran').write_text(sys.argv[-1])\nscript=pathlib.Path(sys.argv[-1]).read_text()\nmatch=re.search(r'WriteVSPFile\\( "([^"\\n]+)"',script)\n${extra}\nif match: pathlib.Path(match.group(1)).write_text('fixture-model')\nprint(${JSON.stringify(output)})\n`,{mode:0o700});
+ return path;
+}
+fixtureTest("VSPScript detection selects PATH without executing the script tool",async()=>{
+ await scriptFixture();
+ const r=await run(`console.log(JSON.stringify(await report({features:['vspscript']})));`,{PATH:join(root,"bin")+":"+process.env.PATH}) as {dependencies:Record<string,{state:string;path:string}>};
+ expect(r.dependencies.vspscript.state).toBe("detected");expect(r.dependencies.vspscript.path).toBe(join(root,"bin","vspscript"));
+ expect(await Bun.file(join(root,"script-ran")).exists()).toBe(false);
+});
+fixtureTest("VSPScript verification uses private output and removes the run directory",async()=>{
+ await scriptFixture();
+ const r=await run(`console.log(JSON.stringify(await report({features:['vspscript'],verify:true})));`,{PATH:join(root,"bin")+":"+process.env.PATH}) as {dependencies:Record<string,{state:string}>};
+ expect(r.dependencies.vspscript.state).toBe("operational");
+ expect(await Bun.file((await readFile(join(root,"script-ran"),"utf8"))).exists()).toBe(false);
+});
+for(const [label,extra,output] of [
+ ["missing artifact","match=None",'AEROTUI_SCRIPT_GEOMETRY:save-reload-v1\nAEROTUI_SCRIPT_RESULT:{"apiErrors":0}'],
+ ["missing geometry record","",'AEROTUI_SCRIPT_RESULT:{"apiErrors":0}'],
+ ["API error despite zero exit","",'AEROTUI_SCRIPT_GEOMETRY:save-reload-v1\nAEROTUI_SCRIPT_RESULT:{"apiErrors":1}'],
+ ["nonzero exit","sys.exit(7)",''],
+] as const) fixtureTest(`VSPScript ${label} cannot become operational`,async()=>{
+ await scriptFixture(extra,output);
+ const r=await run(`console.log(JSON.stringify(await report({features:['vspscript'],verify:true})));`,{PATH:join(root,"bin")+":"+process.env.PATH}) as {dependencies:Record<string,{state:string}>};
+ expect(r.dependencies.vspscript.state).toBe("broken");
+});
+fixtureTest("VSPScript report cancellation kills the selected process and removes files",async()=>{
+ await scriptFixture("signal.signal(signal.SIGTERM,signal.SIG_IGN)\n(root/'script.pid').write_text(str(os.getpid()))\ntime.sleep(30)");
+ const r=await run(`const controller=new AbortController();const task=report({features:['vspscript'],verify:true,signal:controller.signal});
+const deadline=Date.now()+3000;while(!await Bun.file('script.pid').exists()){if(Date.now()>deadline)throw Error('not started');await Bun.sleep(10);}
+const pid=Number(await Bun.file('script.pid').text());controller.abort();const reportResult=await task;
+let alive=false;try{process.kill(pid,0);alive=true;}catch{}
+console.log(JSON.stringify({state:reportResult.dependencies.vspscript.state,alive,script:await Bun.file(await Bun.file('script-ran').text()).exists()}));`,{PATH:join(root,"bin")+":"+process.env.PATH}) as {state:string;alive:boolean;script:boolean};
+ expect(r.state).toBe("not-checked");expect(r.alive).toBe(false);expect(r.script).toBe(false);
+});

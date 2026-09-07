@@ -232,7 +232,9 @@ and [Podman info documentation](https://docs.podman.io/en/latest/markdown/podman
 These checks do not start a runtime, pull an image or run a container.
 
 OpenVSP Python geometry and VSPAERO now share runtime evidence and operational
-checks with their integrations. Desktop OpenVSP/vspscript, fonts, libraries and
+checks with their integrations. Standalone VSPScript now shares executable
+selection and verifies actual wing dimensions after private save/reload (#408).
+Desktop OpenVSP, fonts, libraries and
 provider adapters remain unfinished. Migrating feature prompts and remaining
 installer consumers, and implementing reviewed install routes, remains necessary;
 R1 and R2 are not complete.
