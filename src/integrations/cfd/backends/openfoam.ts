@@ -157,10 +157,11 @@ function sameConvergencePolicy(request: CfdRequest): boolean {
 	) {
 		return false;
 	}
-	const expectedFields = Object.keys(expected.residualLimits);
 	const actualFields = Object.keys(actual.residualLimits);
-	if (actualFields.length !== expectedFields.length) return false;
-	for (const field of expectedFields) {
+	// Legacy requests name p/U. The tutorial adds its mandatory model equations;
+	// callers can spell them out at the fixed limits, but cannot remove or tune them.
+	if (!actualFields.includes("p") || !actualFields.includes("U")) return false;
+	for (const field of actualFields) {
 		if (actual.residualLimits[field] !== expected.residualLimits[field]) return false;
 	}
 	return true;

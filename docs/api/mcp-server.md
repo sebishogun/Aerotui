@@ -251,9 +251,14 @@ residual across correctors in each outer iteration and requires the final residu
 snapshot to match the final force iteration for convergence assessment. Raw stdout
 and stderr are retained as case log artifacts, subject to the existing 16 MiB
 combined subprocess-output limit; resource responses contain their paths rather
-than log contents. The tutorial's current acceptance policy still checks only
-pressure/velocity and force stability. Assessment of every solved equation remains
-open under #400; captured fields alone do not establish convergence or qualification.
+than log contents. The tutorial requires p/U/h plus k/omega for SST and kOmega,
+or nuTilda for Spalart–Allmaras; laminar flow has no turbulence residual requirement.
+Each required residual must stay at or below 1e-5 throughout the final 100
+consecutive iterations, alongside the existing force-stability checks. Missing
+equations, short histories or gaps cannot establish convergence. Optional
+`convergence.residualWindow` reports actual/required samples, iteration endpoints,
+field maxima and limits, including failed or incomplete assessments. This is a
+diagnostic acceptance policy; it does not qualify the mesh, model or installation.
 
 Each opaque result ID is 32 lowercase hexadecimal characters. Its owned
 `result.json` lives under the configured AeroTUI data directory's `cfd/results`

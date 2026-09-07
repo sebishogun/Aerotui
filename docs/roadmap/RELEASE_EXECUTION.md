@@ -3346,3 +3346,48 @@ evidence; #399's reliable default completion and #400's complete convergence
 policy remain open. The owned fine SA refinement process is separate and was
 confirmed live by PID/start identity at iteration 3,991 during this work. Its
 final numerical verdict and all scientific qualification gates remain pending.
+
+## 2026-09-07 — Assess all tutorial equations over a complete residual window (#400)
+
+Tutorial convergence now requires p/U/h for its sensible-enthalpy contract,
+k/omega for SST and kOmega, or nuTilda for Spalart–Allmaras. Laminar runs require
+no turbulence equation. Each required initial residual must remain at or below
+1e-5 for the final 100 consecutive iterations, ending at the final force row.
+The existing p/U and force-span limits are preserved. The added SST/energy limits
+match the installed Foundation 13 tutorial's residualControl entries; the SA
+diagnostic uses the same declared turbulence-residual threshold. These are
+diagnostic criteria, not qualification of the selectable tutorial models.
+Solver stopping controls, iteration defaults and numerical settings are unchanged.
+
+Short histories, gaps, stale endpoints and missing model equations remain
+indeterminate unless another criterion has already failed. Invalid residuals
+cannot disappear behind later finite correctors. Unknown models have no implicit
+policy. Legacy shared requests naming only p/U still receive all mandatory model
+checks, and cannot customize or weaken the fixed tutorial criteria.
+
+The common result and persisted MCP summary expose optional residual-window
+sample counts, endpoints, maxima and limits, including incomplete assessments.
+A replay of the retained 2,000-step native tutorial through the public source
+run/parser/result path produces identical coefficients and final residuals.
+Independent raw-log calculation agrees exactly with both the persisted summary
+and all convergence metadata read by the compiled MCP server. Final-window maxima
+are p 5.719336737e-5, U 4.85563157e-6, h 2.341246859e-5,
+k 1.943305262e-4 and omega 1.726789867e-6. The response correctly identifies
+pressure, energy and turbulence failures. All three compiled resources are
+readable; no new solver was launched for this reporting-only validation.
+
+Validation: **578 tests pass / 2,893 assertions across 35 files**, covering the
+shared CFD suite, tutorial lifecycle, model/window failures and MCP resources.
+Typecheck, lint (643 files) and the Linux x64 build pass; all 1,811 runtime assets
+validate. The first new resource test used the wrong helper return shape and was
+corrected; a replay harness initially passed presentation-only fields to the
+strict store and now removes those fields. Both original failure logs are retained.
+Evidence is in the primary checkout's
+`.worktrees/release-evidence/tutorial-convergence-20260907/`, including raw native
+output, replay/readback, audits, scripts, source snapshots and binary identity.
+The new pure tutorial assessment module enters the security inventory as pending:
+761 paths, 737 pending, 18 fixed and 6 reviewed-clean. This is not audit completion.
+
+The local implementation and verification of #400's history/model assessment are
+complete. #399's default numerical completion/recovery and all qualification gates
+remain open. No TUI source changed and no visual test ran.

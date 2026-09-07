@@ -43,11 +43,8 @@ import {
 } from "../cfd/case-store";
 import type { CfdGeometrySnapshot, CfdReferenceValues } from "../cfd/types";
 import { runCommandTreeArgv, type RunCommandTreeArgvOptions } from "../process-runner";
-import {
-	OPENFOAM_TUTORIAL_CONVERGENCE_POLICY,
-	evaluateSteadyConvergence,
-	type CfdConvergenceEvidence,
-} from "../cfd/convergence";
+import type { CfdConvergenceEvidence } from "../cfd/convergence";
+import { evaluateOpenFOAMTutorialConvergence, getOpenFOAMTutorialConvergencePolicy } from "./convergence";
 import { CfdError } from "../cfd/errors";
 import { canonicalizeCfdGeometry } from "../cfd/geometry";
 import {
@@ -648,6 +645,7 @@ export async function prepareOpenFOAMTutorialCase(opts: FoamRunOptions): Promise
 	const speed = opts.freestreamSpeed ?? SPEED;
 	const mu = (RHO_INF * speed * CHORD) / opts.reynolds; // Re = rho*U*c/mu
 	const turbModel: TurbulenceModel = opts.turbulenceModel ?? "kOmegaSST";
+	getOpenFOAMTutorialConvergencePolicy(turbModel);
 	const metadata = createOpenFOAMTutorialResultMetadata({
 		speedMps: speed,
 		dynamicViscosityPaS: mu,
@@ -845,15 +843,10 @@ export async function executePreparedOpenFOAMTutorialCase(
 			// killed run keeps its partial coefficients but is flagged
 			// completed:false — never reinterpreted as converged.
 			const completed = code === 0;
-			const finalResiduals = residualHistory.at(-1);
-			const convergence = evaluateSteadyConvergence(
-				{
-					completed,
-					residuals: finalResiduals?.iteration === result.iterations ? finalResiduals.residuals : {},
-					forceHistory: result.history,
-				},
-				OPENFOAM_TUTORIAL_CONVERGENCE_POLICY,
-			);
+			const convergence = evaluateOpenFOAMTutorialConvergence({
+				completed, forceHistory: result.history, residualHistory,
+				finalIteration: result.iterations, turbulenceModel: metadata.turbulenceModel,
+			});
 			const outcome: RunScriptResult = { code: process.code, signal: process.signal, timedOut: process.timedOut, cancelled: process.cancelled };
 			return { ...result, completed, convergence, metadata, caseDir, yPlus, process: outcome, residualHistory, logFiles };
 		} catch (e) {

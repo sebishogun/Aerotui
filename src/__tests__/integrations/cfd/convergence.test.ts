@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { evaluateSteadyConvergence } from "../../../integrations/cfd/convergence";
+import { evaluateOpenFOAMTutorialConvergence, getOpenFOAMTutorialConvergencePolicy } from "../../../integrations/openfoam/convergence";
 import {
 	createOpenFoamResidualTracker,
 	createOpenFoamResidualHistoryTracker,
@@ -123,6 +124,11 @@ describe("steady CFD convergence", () => {
 });
 
 describe("OpenFOAM residual tracking", () => {
+	test.each(["NaN", "Infinity", "-1"])("an invalid corrector %s cannot disappear behind a finite residual", (invalid) => {
+		const tracker = createOpenFoamResidualTracker();
+		for (const value of ["1e-7", invalid, "1e-8"]) updateOpenFoamResiduals(tracker, `Solving for p, Initial residual = ${value}, Final residual = 1e-9`);
+		expect(Number.isNaN(tracker.residuals.p)).toBe(true);
+	});
 	test("retains a bounded ordered tail including the final solve, without postprocessing gaps", () => {
 		const history = createOpenFoamResidualHistoryTracker(2);
 		for (const n of [1, 2, 3]) {
@@ -171,6 +177,55 @@ describe("OpenFOAM residual tracking", () => {
 			"smoothSolver: Solving for Uz, Initial residual = 1e-06, Final residual = 1e-08, No Iterations 1",
 		);
 		expect(tracker.residuals).toEqual({ U: 3e-6 });
+	});
+});
+
+describe("tutorial model and residual-window convergence", () => {
+	test("an unknown model has no implicit convergence policy", () => {
+		expect(() => getOpenFOAMTutorialConvergencePolicy("unreviewed-model")).toThrow(/No tutorial convergence policy/);
+	});
+	const stable = { p: 1e-7, U: 1e-7, h: 1e-7, k: 1e-7, omega: 1e-7 };
+	const forces = Array.from({ length: 100 }, () => ({ Cl: 0.5, Cd: 0.01, Cm: -0.01 }));
+	const history = () => Array.from({ length: 100 }, (_, i) => ({ iteration: i + 1, residuals: { ...stable } }));
+	const assess = (rows = history(), model: Parameters<typeof evaluateOpenFOAMTutorialConvergence>[0]["turbulenceModel"] = "kOmegaSST") =>
+		evaluateOpenFOAMTutorialConvergence({ completed: true, forceHistory: forces, residualHistory: rows, finalIteration: 100, turbulenceModel: model });
+	test("a complete stable SST window passes and reports its actual limits and maxima", () => {
+		const result = assess();
+		expect(result.state).toBe("converged");
+		expect(result.residuals).toEqual(stable);
+		expect(result.residualWindow).toEqual({ samples: 100, requiredSamples: 100, firstIteration: 1, lastIteration: 100, maxima: stable, limits: { p: 1e-5, U: 1e-5, h: 1e-5, k: 1e-5, omega: 1e-5 } });
+	});
+	test.each(["p", "U", "h", "k", "omega"] as const)("a lucky final dip cannot hide earlier %s failure", (field) => {
+		const rows = history(); rows[98].residuals[field] = 2e-5;
+		const result = assess(rows);
+		expect(result.state).toBe("unconverged");
+		expect(result.residuals[field]).toBe(1e-7);
+		expect(result.residualWindow?.maxima[field]).toBe(2e-5);
+		expect(result.reasons.join(" ")).toContain(`${field} residual exceeded 0.00001 in final 100-iteration window`);
+	});
+	test("a missing equation in one window row remains indeterminate", () => {
+		const rows = history(); delete (rows[50].residuals as Partial<typeof stable>).h;
+		expect(assess(rows).state).toBe("indeterminate");
+		expect(assess(rows).reasons.join(" ")).toContain("missing h residual in final 100-iteration window");
+	});
+	test.each(["short", "gap", "duplicate", "stale"])("%s history cannot establish sustained convergence", (kind) => {
+		const rows = history();
+		if (kind === "short") rows.shift();
+		if (kind === "gap") rows[50].iteration = 52;
+		if (kind === "duplicate") rows[50].iteration = 50;
+		if (kind === "stale") rows.forEach(row => row.iteration--);
+		expect(assess(rows).state).toBe("indeterminate");
+	});
+	test("invalid residual evidence is rejected, not omitted", () => {
+		const rows = history(); rows[50].residuals.h = Number.NaN;
+		expect(() => assess(rows)).toThrow(/finite/);
+	});
+	test.each(["kOmegaSST", "kOmega", "SpalartAllmaras", "laminar"] as const)("%s requires precisely its solved model equations", (model) => {
+		const expected = model === "laminar" ? ["p", "U", "h"] : model === "SpalartAllmaras" ? ["p", "U", "h", "nuTilda"] : ["p", "U", "h", "k", "omega"];
+		const policy = getOpenFOAMTutorialConvergencePolicy(model);
+		expect(Object.keys(policy.residualLimits).sort()).toEqual(expected.sort());
+		const rows = history().map(row => ({ iteration: row.iteration, residuals: Object.fromEntries(expected.map(field => [field, 1e-7])) }));
+		expect(evaluateOpenFOAMTutorialConvergence({ completed: true, forceHistory: forces, residualHistory: rows, finalIteration: 100, turbulenceModel: model }).state).toBe("converged");
 	});
 });
 

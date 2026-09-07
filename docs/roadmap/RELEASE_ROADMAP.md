@@ -476,7 +476,10 @@ retains all 2,000 residual samples, including energy and turbulence equations,
 plus raw solver logs (#400). The response correctly reports completed/unconverged.
 Continuation and tighter linear-solver trials have not established stable pressure
 acceptance; defaults and numerical controls remain unchanged. Model-aware
-convergence policy and a reliable student completion/recovery path remain open.
+convergence now assesses every required tutorial equation over 100 consecutive
+final iterations, preserving missing evidence and rejecting lucky final dips (#400).
+Native-output replay and compiled MCP readback agree on the new failure reasons.
+A reliable student completion/recovery path remains open under #399.
 This tutorial is separate from the owned SA refinement family.
 
 - [ ] Migrate state, generic engine types, commands and MCP handlers to the

@@ -457,6 +457,22 @@ export function createCfdResult(input: CfdResultInput): CfdResult {
 	for (const field in input.convergence.residuals) {
 		validateFiniteOutput(input.convergence.residuals[field], `convergence.residuals.${field}`, input.backend);
 	}
+	const residualWindow = input.convergence.residualWindow;
+	if (residualWindow) {
+		if (!Number.isSafeInteger(residualWindow.samples) || residualWindow.samples < 0
+			|| !Number.isSafeInteger(residualWindow.requiredSamples) || residualWindow.requiredSamples < 1
+			|| residualWindow.samples > residualWindow.requiredSamples) malformed("invalid residual window sample counts", input.backend);
+		for (const name of ["firstIteration", "lastIteration"] as const) {
+			const value = residualWindow[name];
+			if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) malformed(`residualWindow.${name} must be a non-negative safe integer`, input.backend);
+		}
+		for (const name of ["maxima", "limits"] as const) {
+			for (const [field, value] of Object.entries(residualWindow[name])) {
+				validateFiniteOutput(value, `residualWindow.${name}.${field}`, input.backend);
+				if (value < 0 || (name === "limits" && value === 0)) malformed(`invalid residualWindow.${name}.${field}`, input.backend);
+			}
+		}
+	}
 	for (const coefficient of ["CL", "CD", "CM"] as const) {
 		validateFiniteOutput(
 			input.convergence.windowSpan[coefficient],

@@ -28,6 +28,7 @@ const summarySchema = z.object({
 	CL: finite, CD: finite, CM: finite,
 	topTransition: finite.min(0).max(1).nullable(), bottomTransition: finite.min(0).max(1).nullable(),
 	convergence: z.object({ state: z.enum(["converged", "unconverged", "periodic", "indeterminate"]), residuals,
+		residualWindow: z.object({ samples: count, requiredSamples: count.positive(), firstIteration: count.optional(), lastIteration: count.optional(), maxima: residuals, limits: residuals }).strict().optional(),
 		forceWindowSamples: count, windowSpan: coefficients, reasons }).strict(),
 	wallResolution: z.object({ state: z.enum(["passed", "failed", "not-applicable"]), maximumYPlus: finite.optional(), measuredMaximumYPlus: finite.optional(), reasons }).strict(),
 	yPlus: z.object({ minimum: finite.nonnegative(), maximum: finite.nonnegative(), average: finite.nonnegative() }).strict().optional(),

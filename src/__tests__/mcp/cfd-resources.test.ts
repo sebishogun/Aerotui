@@ -18,6 +18,16 @@ async function fixture() {
 afterEach(async () => { await Promise.all(temporary.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
 
 describe("owned bounded CFD results", () => {
+	test("preserves tutorial residual-window evidence through stored summary resources", async () => {
+		const { store } = await fixture();
+		const result = cfdFixture();
+		const residualWindow = { samples: 100, requiredSamples: 100, firstIteration: 1901, lastIteration: 2000, maxima: { p: 4e-5, k: 2e-4, h: 2e-5 }, limits: { p: 1e-5, U: 1e-5, h: 1e-5, k: 1e-5, omega: 1e-5 } };
+		const saved = await store.save({ ...result, convergence: { ...result.convergence, state: "unconverged", residualWindow } });
+		const read = await store.read(saved.id);
+		expect(read.summary.convergence.residualWindow).toEqual(residualWindow);
+		const resource = await readCfdResource(`cfd-result://${saved.id}/summary`, store);
+		expect(JSON.parse(resource.text).convergence.residualWindow).toEqual(residualWindow);
+	});
 	test("retains finite typed histories, opaque IDs and metadata without reading volume files", async () => {
 		const { root, store } = await fixture();
 		const saved = await store.save(cfdFixture());

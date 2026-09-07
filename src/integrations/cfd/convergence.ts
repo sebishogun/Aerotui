@@ -13,6 +13,15 @@ export interface CfdConvergenceEvidence {
 	readonly forceWindowSamples: number;
 	readonly windowSpan: Readonly<{ CL: number; CD: number; CM: number }>;
 	readonly reasons: readonly string[];
+	/** Residual-window assessment, including incomplete or failing windows. */
+	readonly residualWindow?: Readonly<{
+		samples: number;
+		requiredSamples: number;
+		firstIteration?: number;
+		lastIteration?: number;
+		maxima: Readonly<Record<string, number>>;
+		limits: Readonly<Record<string, number>>;
+	}>;
 }
 
 export interface SteadyConvergencePolicy {
@@ -78,7 +87,9 @@ export interface SteadyConvergenceInput {
 export const OPENFOAM_TUTORIAL_CONVERGENCE_POLICY: SteadyConvergencePolicy = Object.freeze({
 	minimumSamples: 100,
 	windowSamples: 100,
-	residualLimits: Object.freeze({ p: 1e-5, U: 1e-5 }),
+	// Foundation's tutorial residualControl already requires h/k/omega at 1e-5.
+	// Preserve AeroTUI's existing p/U limits; solver stopping controls are separate.
+	residualLimits: Object.freeze({ p: 1e-5, U: 1e-5, h: 1e-5, k: 1e-5, omega: 1e-5 }),
 	maximumWindowSpan: Object.freeze({ CL: 1e-3, CD: 1e-4, CM: 1e-3 }),
 });
 

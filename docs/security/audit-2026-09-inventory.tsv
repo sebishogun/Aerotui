@@ -562,6 +562,7 @@ src/integrations/deps/report.ts	5	pending
 src/integrations/deps/scientific-probe.ts	5	pending
 src/integrations/neuralfoil/installer.ts	3	pending
 src/integrations/openfoam/cfd-presets.ts	3	pending
+src/integrations/openfoam/convergence.ts	3	pending
 src/integrations/openfoam/field-viz.ts	3	pending
 src/integrations/openfoam/install-guide.ts	3	pending
 src/integrations/openfoam/parser.ts	3	pending

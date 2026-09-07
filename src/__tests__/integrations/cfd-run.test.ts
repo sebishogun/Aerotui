@@ -84,7 +84,7 @@ const FAKE_STATUS = {
 const naca2412: Airfoil = generateNACA4("2412");
 
 /** A fake child process: materialises the case + force rows, then closes. */
-function fakeChild(script: string, opts: { exitCode: number | null; stdout?: string }, onSpawn: (script: string) => void) {
+function fakeChild(script: string, opts: { exitCode: number | null; stdout?: string; forceRows?: string }, onSpawn: (script: string) => void) {
 	onSpawn(script);
 	// Managed run scripts no longer wipe the fresh case dir (no `rm -rf` line) —
 	// locate it via the `cd` step instead, falling back to the caller-dir wipe.
@@ -94,7 +94,7 @@ function fakeChild(script: string, opts: { exitCode: number | null; stdout?: str
 		mkdirSync(join(caseDir, "postProcessing/forceCoeffsCompressible/0"), { recursive: true });
 		writeFileSync(
 			join(caseDir, "postProcessing/forceCoeffsCompressible/0/forceCoeffs.dat"),
-			FORCE_ROWS,
+			opts.forceRows ?? FORCE_ROWS,
 		);
 	}
 	const proc = new EventEmitter() as unknown as ChildProcess;
@@ -352,6 +352,16 @@ describe("runAirfoilCFD default caseDir (F2)", () => {
 // ---------------------------------------------------------------------------
 
 describe("runAirfoilCFD completion (F3)", () => {
+	test.each(["kOmegaSST", "kOmega", "SpalartAllmaras", "laminar"] as const)("public %s run assesses every solved equation over its final window", async turbulenceModel => {
+		const fields = turbulenceModel === "laminar" ? ["p", "Ux", "h"] : turbulenceModel === "SpalartAllmaras" ? ["p", "Ux", "h", "nuTilda"] : ["p", "Ux", "h", "k", "omega"];
+		const stdout = Array.from({ length: 100 }, (_, i) => `Time = ${i + 1}s\n${fields.map(field => `Solving for ${field}, Initial residual = 1e-7, Final residual = 1e-10\n`).join("")}`).join("");
+		const forceRows = Array.from({ length: 101 }, (_, i) => `${i} -0.01 0.01 0.5 0 0\n`).join("");
+		__setSpawnForTests(((_cmd: string, args: string[]) => fakeChild(args[1], { exitCode: 0, stdout, forceRows }, () => {})) as typeof import("node:child_process").spawn);
+		const result = await runAirfoilCFD({ alpha: 5, reynolds: 1e6, turbulenceModel });
+		expect(result.convergence.state).toBe("converged");
+		expect(result.convergence.residualWindow?.samples).toBe(100);
+		expect(Object.keys(result.convergence.residualWindow!.limits).sort()).toEqual(fields.map(field => field === "Ux" ? "U" : field).sort());
+	});
 	test("retains raw logs and all captured residual equations through the public run", async () => {
 		const stdout = [99, 100].map(iteration => `Time = ${iteration}s\nSolving for p, Initial residual = 4e-5, Final residual = 1e-8\nSolving for Ux, Initial residual = 1e-6, Final residual = 1e-9\nSolving for k, Initial residual = 1.56e-4, Final residual = 1e-8\nSolving for omega, Initial residual = 2e-6, Final residual = 1e-9\nSolving for h, Initial residual = 1e-6, Final residual = 1e-9\n`).join("");
 		__setSpawnForTests(((_cmd: string, args: string[]) => fakeChild(args[1], { exitCode: 0, stdout }, () => {})) as typeof import("node:child_process").spawn);

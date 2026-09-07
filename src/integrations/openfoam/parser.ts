@@ -32,8 +32,10 @@ export function updateOpenFoamResiduals(tracker: OpenFoamResidualTracker, line: 
 	}
 	const match = line.match(RESIDUAL_LINE);
 	if (!match) return;
-	const value = Number(match[2]);
-	if (!Number.isFinite(value) || value < 0) return;
+	const parsed = Number(match[2]);
+	// Poison a solved field on malformed evidence. A later finite corrector must
+	// never erase a NaN/negative residual and manufacture convergence.
+	const value = Number.isFinite(parsed) && parsed >= 0 ? parsed : Number.NaN;
 	const rawField = match[1];
 	if (/^U(?:x|y|z)?$/i.test(rawField)) {
 		const previous = tracker.residuals.U;
