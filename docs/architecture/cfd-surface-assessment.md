@@ -156,6 +156,49 @@ the fixed new mesh, then obtain fresh converged geometry/refinement comparisons.
 The failed endpoint and original limits remain retained; the original run was
 not extended or restarted. No production template or support entry changed.
 
+## Paired equation-relaxation diagnostic
+
+Two new cases copied the same failed 4,500 checkpoint and continued for exactly
+1,500 additional iterations. The control kept pressure/U/nuTilda relaxation at
+0.3/0.7/0.7; the variant used 0.3/0.5/0.5. The cases differed only in
+`fvSolution`. Mesh, initial fields, physical/model inputs, schemes and linear
+tolerances were identical. Shared output changes retained the initial checkpoint
+and wrote final fields at 6,000. All 23 input files in each case remained
+unchanged during execution. Original mesh validation was reused by exact mesh
+identity, with no remeshing or new checkMesh claim.
+
+Both commands finished within their 2,700-second deadlines: 831.60 seconds for
+0.7 and 687.18 seconds for 0.5. They ran concurrently, so these are recorded
+durations rather than a controlled performance comparison. Both produced 1,501
+ordered finite force/y+ rows, all requested final fields and no SA clipping.
+The comparison additionally checks every residual iteration in the final
+100-sample window:
+
+| Final-window measurement | Equations 0.7 | Equations 0.5 | Existing maximum |
+|---|---:|---:|---:|
+| p residual maximum | 2.26000e-5 | 1.50741e-7 | 1e-5 |
+| U residual maximum | 1.47468e-6 | 3.23484e-8 | 1e-5 |
+| nuTilda residual maximum | 2.03301e-7 | 8.84863e-8 | 1e-5 |
+| CL span | 0.0185295 | 0.000416076 | 0.001 |
+| CD span | 0.00217257 | 0.0000221647 | 0.0001 |
+| CM span | 0.0104376 | 0.0000412015 | 0.001 |
+
+The unsmoothed histories show the control's growing oscillation and the variant's
+decaying oscillation. The 0.5 endpoint passes the existing short-window criteria,
+with CL/CD/CM 1.06693773 / 0.01266679 / 0.00714961 and maximum y+ 0.533216.
+However, its last **1,000** samples still span 0.00565847 / 0.000320039 /
+0.000562683 in CL/CD/CM. These longer-window measurements are diagnostic; they
+do not retroactively alter the study's acceptance policy. They show why the
+short-window pass cannot establish negligible iterative error or accuracy.
+
+The [Foundation 13 under-relaxation guidance](https://doc.cfd.direct/openfoam/user-guide-v13/fvsolution)
+explains the stability/rate tradeoff. Factor 0.5 was a diagnostic choice, not a
+source-prescribed acceptance value. Both equation factors changed together, so
+their individual effects are not isolated. A fresh uniform-initialization run
+with the candidate controls and a predeclared longer stability window is the
+next check; surface accuracy, grid/geometry sensitivity and reviewed uncertainty
+remain separate. No production solver controls or qualification verdict changed.
+
 ## Evidence and remaining work
 
 The local evidence archive is
@@ -172,6 +215,13 @@ actual mesh, initial/final fields, complete solver history, input hashes,
 post-processing logs, geometry audit, unsmoothed pressure and force-history
 PNG/SVG plots, reference inputs and reproduction scripts. Both plots were
 inspected after the owned processes had exited. No TUI changed or opened.
+
+The paired continuation's preparation and completed evidence are retained as
+`cfd-relax416-plan-20260907/` and `cfd-relax416-result-20260907/` under the same
+evidence directory. They include the unchanged initial states, all saved fields,
+raw histories, native identity/deadlines, checked input hashes, the method
+source, reproduction scripts and inspected unsmoothed history PNG/SVG. Both
+solver groups and private-environment descendants were checked gone.
 
 The pressure and moment references are now assessed diagnostically. Reviewed
 uncertainty/tolerances, geometry sensitivity, non-monotonic grid error, fresh

@@ -415,7 +415,10 @@ leading-edge ripples are tracked in #416. The denser-geometry control completed
 geometry error and pressure ripples decrease, while the unconverged pressure
 station RMSE worsens. Actual wall and volume mesh counts also change, so it
 establishes neither converged geometry sensitivity nor an accuracy improvement.
-Recorded solver-control work and fresh converged comparisons remain required.
+The paired fixed-mesh continuation with equation relaxation 0.5 suppresses the
+growing oscillation and passes the final-100 criteria; the unchanged 0.7 control
+fails. Longer-window drift remains in the 0.5 result, so a fresh run with
+predeclared longer stability checks and converged comparisons is still required.
 Original Ladson moment
 tables supply a pressure-only comparison, with unknown uncertainty and source
 discrepancies retained. Reviewed grid/geometry uncertainty, pressure/moment

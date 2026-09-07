@@ -4707,3 +4707,42 @@ commit; the later test-only changes have the focused and real checks above.
 No application/runtime source, native build or UI changed, so no desktop
 window, screenshot or repeat visual test was needed. All completed native and
 test process groups and private-environment descendants are gone.
+
+## 2026-09-07 — Isolate equation-relaxation sensitivity on the fixed geometry-control mesh (#416)
+
+The predeclared pair used independent copies of the same failed iteration-4,500
+checkpoint. Both continued exactly 1,500 iterations to 6,000, with native
+2,700-second deadlines and monitored 64 MiB log limits. The only difference
+between cases is `fvSolution`: U/nuTilda equation relaxation 0.7 versus 0.5;
+pressure relaxation remains 0.3. Mesh, initial fields, model, schemes and linear
+tolerances are identical. Common output controls retain the initial checkpoint
+and final fields. All 23 inputs per case were checked unchanged after execution.
+The original case remains untouched and no remeshing occurred.
+
+Both native commands finished with exit zero, in 831.60 / 687.18 seconds. They
+ran concurrently; these are durations, not a controlled speed comparison. Each
+has 1,501 finite ordered force/y+ rows and all six requested final fields. No SA
+clipping occurs. Recorded solver groups (2348360 / 2348359, their start identities
+retained) and all private-environment descendants are gone; the unsmoothed
+history plot was inspected afterward. No desktop window opened.
+
+The 0.7 control still fails: final-100 maximum pressure residual 2.26000e-5 and
+CL/CD/CM spans 0.0185295 / 0.00217257 / 0.0104376. The 0.5 variant passes the
+unchanged final-100 limits: maximum p/U/nuTilda residuals 1.50741e-7 / 3.23484e-8 /
+8.84863e-8; force spans 0.000416076 / 0.0000221647 / 0.0000412015; max y+ 0.533216.
+Its endpoint CL/CD/CM are 1.06693773 / 0.01266679 / 0.00714961.
+
+The 0.5 history still drifts over a longer interval: its final-1,000 spans are
+0.00565847 / 0.000320039 / 0.000562683. These are additional diagnostic
+measurements, not a retroactive threshold change. The short-window pass does
+not prove small iterative error, experimental accuracy or fresh-run repeatability.
+It identifies candidate controls for a fresh uniform-initialization solve with a
+predeclared longer stability window. Both equation factors changed together;
+their individual effects are not isolated.
+
+Evidence: `.worktrees/release-evidence/cfd-relax416-plan-20260907/` (65 verified
+preparation files) and `cfd-relax416-result-20260907/` (completed cases, fields,
+histories, input checks, assessment, source and reproduction scripts). The
+[surface assessment](../architecture/cfd-surface-assessment.md) records methods
+and limits. No production solver template, support entry or qualification result
+was promoted. All wider scientific and release requirements remain open.
