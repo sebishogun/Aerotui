@@ -380,10 +380,14 @@ The fresh medium refinement passes its residual/force/wall checks, but the fresh
 620,809-cell fine case fails turbulence-residual and force-stability checks at
 4,500 iterations, despite passing wall resolution (#351/#376). Its reference
 CL/CD diagnostics also fail. The family is not eligible for grid-error acceptance
-or qualification. A separately planned 4,500-to-9,000 continuation with unchanged
-numerical controls is running to investigate whether additional settling changes
-that outcome; the original fresh failure remains retained. No production mesh
-preset or support entry has been promoted.
+or qualification. The separately planned 4,500-to-9,000 continuation reached its
+fixed two-hour deadline at iteration 8,782 (last complete 8,781). That checkpoint
+passes the unchanged residual/force/wall gates and is close to the medium result,
+but the timed-out run did not complete its planned endpoint. A new, fresh
+9,000-iteration study is now running from the original initial fields with a
+fixed five-hour budget derived from observed runtimes. Only the planned endpoint
+changed; mesh, numerical controls and acceptance limits remain fixed. Both prior
+failures remain retained. No production mesh preset or support entry is promoted.
 
 - [x] Reproduce the owned OpenFOAM probe failure with retained diagnostic output.
   Fix the generated mesh's near-wall/trailing-edge/topology quality; keep mesh

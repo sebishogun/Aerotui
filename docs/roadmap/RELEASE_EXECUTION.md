@@ -3620,3 +3620,44 @@ Task 28/29; zero CFD configurations are qualified. The separate fine continuatio
 retains its original inputs and deadline. The security inventory is still in
 progress: 768 paths, 744 pending, 18 fixed and 6 reviewed-clean. Full numerical,
 installer/platform, security and student acceptance gates remain open.
+
+## 2026-09-07 — Fine continuation timeout and a fresh settling check (#351/#376)
+
+The original continuation's fixed 7,200-second deadline expired; foamRun PID
+3471957 was terminated and reaped (exit -15, timedOut true, 7,200.119 seconds).
+It started iteration 8,782 and last completed 8,781, short of the planned 9,000.
+The runner recorded its terminal result and input audit, then correctly refused
+to generate the accepted completed-run summary. Its assertion is retained in
+the log. The original fresh 4,500-step convergence failure is unchanged.
+
+A separately labelled timeout-checkpoint diagnostic finds sustained settling:
+CL 1.0744227575, CD 0.012516576197, CM 0.0061852787149. The last 100 force spans
+are CL 0.0001857926, CD 0.000009111794 and CM 0.0000197037327, below the original
+limits. Final pressure/U/SA residuals are 6.64e-8 / 1.21e-8 / 4.66e-8; their
+100-iteration maxima also pass 1e-5. Maximum y+ is 0.3753994 (limit 1).
+The last negative-SA clipping event was iteration 4,877. Compared with the fresh
+medium result, CL differs by 0.0001623961 and CD by 0.000041911452. This is useful
+checkpoint evidence, not a completed study, GCI acceptance or qualification.
+All 16 immutable inputs and original/snapshot restart fields still match.
+
+The terminal case, logs, plans, original fine and medium summaries and diagnostic
+script/report are retained at
+`.worktrees/release-evidence/fine-continuation-timeout-20260907/`:
+65 regular files verified by SHA-256. The failed continuation was not resumed.
+
+A new experiment starts from the original iteration-zero fields on the identical
+fine mesh, with an explicitly planned 9,000-step endpoint. Its question is whether
+a fresh solve reproduces the settled state and reaches normal completion.
+Mesh, model, schemes, relaxation and acceptance limits are unchanged. The slower
+observed continuation rate predicts about 15,137 seconds for 9,000 iterations;
+the new fixed 18,000-second budget adds about 19% margin. This budget belongs to
+the new experiment and does not alter either earlier run or its verdict.
+
+The fresh run is `/tmp/aerotui-cfd-refinement-study-5bzjwkhw/fine-fresh9000`,
+foamRun PID 3803659, unified exec handle 92220. Its plan, runner, solver identity,
+input hashes and immutable initial case are archived before completion at
+`.worktrees/release-evidence/fine-fresh9000-plan-20260907/`. Observe the exact
+PID/start identity and `foamRun.result.json`; do not relaunch the command when an
+observation times out. This solve is still running and has no accepted outcome.
+Zero CFD configurations are qualified; fresh repeats, reference/grid assessment,
+negative cases and the other release gates remain open.
