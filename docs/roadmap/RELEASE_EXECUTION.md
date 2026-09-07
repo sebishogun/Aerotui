@@ -4467,3 +4467,61 @@ locally pending integration/CI delivery. No workflow was dispatched or artifact
 published. Scientific CFD qualification and student acceptance are unchanged.
 
 Evidence: `.worktrees/release-evidence/executable-reproducibility-20260907/`.
+
+## 2026-09-07 — Assess saved CFD pressure and moment; start geometry control (#351/#394/#416)
+
+The completed coarse/medium/fine cases now have a scoped
+[surface and moment assessment](../architecture/cfd-surface-assessment.md).
+Six native commands post-processed private snapshot copies; no solver rerun was
+needed. Independent wall integration matches pressure/viscous forces and moments
+within the predeclared 0.001 N/Nm limits. Native CL/CD/CM reproduce the original
+solves within 1e-7. Original files remain unchanged; all six owned groups were
+verified absent before inspecting the generated scientific plot.
+
+At the same 22 covered Gregory alpha-10 stations, Cp RMSE is
+0.139752 / 0.124712 / 0.124211 for coarse/medium/fine. Leading/trailing endpoints
+are explicitly excluded rather than extrapolated. Ten analytic and negative
+controls validate the calculation. The digitized upper-only experiment is
+Re 2.88 million; unknown uncertainty and the different Reynolds number remain
+explicit. The separate CFL3D comparison supplies no experimental acceptance.
+
+The inspected unsmoothed pressure and shear curves retain leading-edge ripples
+across the three meshes. New issue #416 tracks geometry representation and
+surface convergence. The shared 257-point polygonal contour is a hypothesis for
+the residual ripples, not a proven sole cause. Mesh refinement and force
+convergence alone do not close this issue.
+
+The original Ladson report, NASA TM 4074, was retrieved with SHA-256
+`8e466706cbdf54b3c778ea2b089c4f52d87686bf7f6b1bd10d224b42c2d06902`.
+Rendered tables IX/XI/XIII (printed pages 19/21/23) now supply a manually checked
+quarter-chord pressure-moment comparison. At alpha 10, linear interpolations are
+0.00506154 / 0.00478614 / 0.00480191. The fine pressure CM is 0.00587016; its
+separate viscous CM is 0.00027819. The report defines CM by pressure integration,
+so comparing against the total CFD moment would mix definitions. Its alpha-zero
+repeatability statement is not an alpha-10 uncertainty bound. Re 5.95-million
+series, the table IX 80-W label ambiguity and the PDF/TMR CL transcription
+difference are retained. Independent scientific review remains required.
+
+A predeclared #416 control increases formula sampling from 257 to 1,025 points
+per side while keeping the medium target mesh-size law, wall spacing, layer
+growth, fan density, physical domain and all generated solver inputs fixed.
+The native mesh has 359,493 cells, maximum skewness 0.552347 and maximum
+non-orthogonality 64.473886 degrees; unchanged quality gates pass. All generated
+physical/model/solver files compare byte-identically with the baseline. Actual
+wall/volume cell counts can change with the new geometry discretization, which
+must be accounted for in interpretation.
+
+Its fresh 4,500-iteration solve is running with an explicit 10,800-second deadline
+in `/tmp/aerotui-cfd-geometry-416-lcmaqzpn/geometry1025-medium`. The owned solver is
+PID 2007967, with its recorded `/proc` start identity in `running.json`; the tool
+session is 38597. Poll this same live run, retaining either its completion or its
+failure. It is not another fine9000 run. Existing residual, force-window and y+
+limits remain fixed; there is no support promotion or new uncertainty claim.
+
+Evidence is retained in
+`.worktrees/release-evidence/cfd-surface-assessment-20260907/`; the separate
+geometry-control preparation is retained alongside it as
+`cfd-geometry416-plan-20260907/`. The archives verify 138 and 51 file checksums
+respectively. Documentation/security checks pass (58 tests, 2,214 assertions);
+`git diff --check` passes. No TUI changed or opened. Full CFD qualification,
+other native platforms and student acceptance remain incomplete.

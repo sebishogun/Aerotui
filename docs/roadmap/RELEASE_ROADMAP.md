@@ -407,8 +407,15 @@ separate continuation's deadline failure remain retained. Medium-to-fine changes
 in CL/CD/CM are +0.00051041 / +0.000024965 / -0.000060508. CL and CM reverse
 direction across the three levels, so ordinary monotonic extrapolation is not
 established. The coarse result also retains its documented continuation caveat.
-Grid uncertainty, pressure/moment assessment, fresh repeats and perturbations
-remain required. No production mesh preset or support entry is promoted.
+The subsequent [surface assessment](../architecture/cfd-surface-assessment.md)
+reproduces native force/moment components from exported fields on all three
+levels and compares pressure against the pinned experiment. Persistent
+leading-edge ripples are tracked in #416. A denser-geometry control has passed
+mesh checks and its bounded fresh solve is in progress. Original Ladson moment
+tables supply a pressure-only comparison, with unknown uncertainty and source
+discrepancies retained. Reviewed grid/geometry uncertainty, pressure/moment
+acceptance, fresh repeats and perturbations remain required. No production mesh
+preset or support entry is promoted.
 
 - [x] Reproduce the owned OpenFOAM probe failure with retained diagnostic output.
   Fix the generated mesh's near-wall/trailing-edge/topology quality; keep mesh
