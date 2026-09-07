@@ -33,13 +33,15 @@ Path('''+repr(str(ids))+''').write_text(json.dumps({'child':child,'group':os.get
 if '''+repr(mode)+''' == 'startup-failure':
  os.write(1,b'Failed to start AeroTUI\\n')
  sys.exit(1)
-os.write(1,b'[airfoils] NACA 2412\\n')
+os.write(1,b'Choose an exercise\\n[airfoils] NACA 2412\\n')
 while True:
  key=os.read(0,1)
+ if key==b'1': os.write(1,b'Read first\\n')
  # The terminal can retain '[' and emit only the changed status-bar cells.
  if key==b'5': os.write(1,b'cfd]\\nBackend: Auto\\nOpenFOAM CFD\\n')
  if key==b'?': os.write(1,b'AeroTUI Help\\n')
  if key==b'q':
+  (Path(os.environ['AEROTUI_HOME'])/'session.json').write_text(json.dumps({'exerciseChooserDismissed':True,'analysisSettings':{'engine':'analytical'}}))
   termios.tcsetattr(0,termios.TCSANOW,original_terminal)
   sys.exit(0)
         ''')

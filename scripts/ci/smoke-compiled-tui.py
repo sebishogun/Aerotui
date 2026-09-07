@@ -92,6 +92,20 @@ def main():
             raise RuntimeError(f"Timed out waiting for {marker}")
 
         try:
+            # Fresh profiles choose an exercise before optional tools. Leave the
+            # chooser explicitly; subsequent navigation must exercise the base UI.
+            wait_for("Choose an exercise")
+            offset = len(transcript)
+            os.write(master, b"1")
+            wait_for("Read first", offset)
+            os.write(master, b"\x1b")
+            deadline = time.monotonic() + 0.2
+            while time.monotonic() < deadline:
+                read_output()
+            os.write(master, b"\x1b")
+            deadline = time.monotonic() + 0.2
+            while time.monotonic() < deadline:
+                read_output()
             wait_for("[airfoils]")
             wait_for("NACA 2412")
             offset = len(transcript)
@@ -131,6 +145,9 @@ def main():
                 read_output()
             if process.poll() != 0:
                 raise RuntimeError(f"TUI did not quit successfully: {process.poll()}")
+            session = json.loads((root / "data" / "session.json").read_text())
+            if session.get("exerciseChooserDismissed") is not True or session.get("analysisSettings", {}).get("engine") != "analytical":
+                raise RuntimeError("First-run dismissal did not preserve the built-in exploration route")
             if termios.tcgetattr(slave) != original_terminal:
                 raise RuntimeError("TUI did not restore the original terminal mode")
         except Exception:

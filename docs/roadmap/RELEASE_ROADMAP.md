@@ -576,9 +576,13 @@ state is restored after all exit paths.
   reachable inside compact layouts, and preserve the active course on picker
   close (#393). Setup/tutorial composition is also verified (#392). These scoped
   checks do not accept the remaining all-tab or classroom workflow.
-- [ ] Create a first-run exercise chooser: basic section analysis, CFD,
-  aircraft/structures, or optional AI assistance. Install only what the chosen
-  exercise needs. Allow learning/example inspection before optional setup.
+- [x] Implement a first-run exercise chooser with basic section analysis, CFD,
+  aircraft/structures and optional AI paths, offline previews/lessons, scoped
+  setup choices, persisted dismissal and `:start` reopening (#422, local).
+  The basic example uses the built-in analytical engine without downloads.
+- [ ] Accept each chosen exercise's complete installation/repair route (R2)
+  and student workflow. Install only what that exercise needs; learning and
+  example inspection must remain available before optional setup.
 - [ ] Keep airfoil, Reynolds number, angle, relevant Mach/speed, backend and
   fidelity understandable in the CFD workflow; remove the dependency on changing
   Reynolds number in another tab. Explain linked quantities and units.

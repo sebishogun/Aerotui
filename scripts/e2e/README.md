@@ -21,6 +21,11 @@ python3 scripts/e2e/focused-window.py /tmp/aerotui-focused-EXAMPLE/state.json sh
 python3 scripts/e2e/focused-window.py /tmp/aerotui-focused-EXAMPLE/state.json close
 ```
 
+A fresh profile now opens the exercise chooser. Capture it when onboarding is
+in scope; otherwise press Escape once before following a base-tab scenario.
+`:start` reopens its offline instructions. Do not assume a fresh launch has
+already dismissed onboarding.
+
 Use the actual state path printed by `start`. `text` reads the current terminal,
 `wait TEXT` waits up to 30 seconds for a state, and `close` closes only that owned
 window. Close every owned test window immediately when the test ends, including

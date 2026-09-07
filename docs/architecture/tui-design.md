@@ -65,6 +65,14 @@ This is a repeated requirement — new 3-panel views must implement all three.
 In Help (`?`), `j/k` selects a section and `PgUp/PgDn` scrolls its keybindings.
 Changing sections returns the content to the top; `Esc`, `q` or `?` closes Help.
 
+A missing session opens the student exercise chooser before automatic analysis.
+The four paths offer offline previews and lessons, explicit workspace actions,
+and relevant setup choices. `:start` (alias `:exercises`) reopens it. New users
+who dismiss it explore with the built-in analytical engine; existing sessions
+retain their saved engine and tab. Dismissal is persisted in `session.json`,
+including an unfinished first-run chooser. Agent-help prefetch waits for Chat.
+The chooser owns the `exercise-chooser` keyboard scope; Setup remains above it.
+
 `:setup [feature]` opens the shared dependency report and CFD selection flows.
 Its session owns all asynchronous checks through cancellation and App shutdown.
 Opening and refreshing use detection only; `v` explicitly verifies. SU2 and

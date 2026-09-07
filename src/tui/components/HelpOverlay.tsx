@@ -78,6 +78,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "/", description: "Search/filter" },
 			{ key: "?", description: "Toggle help" },
 			{ key: "t", description: "Open tutorials" },
+			{ key: ":start", description: "Choose an exercise; read first or set up its tools" },
 			{ key: "Ctrl+t", description: "Toggle theme (dark/light)" },
 			{ key: "Esc", description: "Close overlay/cancel" },
 			{ key: "q", description: "Quit application" },

@@ -24,7 +24,7 @@ Read it interactively in the app (`bun run dev` → **Shift+L**), where the diag
 | [Manual — XFOIL](xfoil-manual.md) | The workhorse: panel method + viscous boundary layer, in milliseconds | intro · 9 min |
 | [Manual — NeuralFoil](neuralfoil-manual.md) | Airfoil aerodynamics by trained neural net — ~1 ms per point | intro · 6 min |
 | [Manual — OpenVSP & VSPAERO](openvsp-manual.md) | Whole-aircraft geometry + a vortex-lattice aero solver | intro · 5 min |
-| [Manual — OpenFOAM (CFD)](cfd-manual.md) | Diagnostic steady RANS — inspect the flow and check the evidence | advanced · 5 min |
+| [Manual — CFD with OpenFOAM and SU2](cfd-manual.md) | Choose tools, inspect convergence and retain the evidence | advanced · 5 min |
 | [Manual — FEA / Structures (CalculiX)](fea-manual.md) | Will the wing survive the lift? Mesh it, solve it, read the safety factor | advanced · 10 min |
 | [Manual — Git](git-manual.md) | Version control from zero: a safety net and a time machine for your work | intro · 8 min |
 

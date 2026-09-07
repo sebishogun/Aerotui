@@ -32,12 +32,14 @@ export interface TuiSession {
 	figureSettings?: Partial<import("../visualization/figure-settings").FigureSettings>;
 	/** Global editor Vim mode (chat composer + note editors), last configured. */
 	editorVimMode?: boolean;
+	/** False only for a new session whose exercise chooser has not been dismissed. */
+	exerciseChooserDismissed?: boolean;
 }
 
 const TABS: TabId[] = ["airfoils", "analysis", "design", "vault", "vsp", "git", "chat", "cfd"];
 
 /** First-run session: NACA 2412 preselected so a/p work immediately. */
-export const FIRST_RUN_SESSION: TuiSession = { airfoilName: "NACA 2412" };
+export const FIRST_RUN_SESSION: TuiSession = { airfoilName: "NACA 2412", exerciseChooserDismissed: false };
 
 export function serializeSession(s: TuiSession): string {
 	return JSON.stringify({ version: 1, ...s }, null, 2);
@@ -54,6 +56,7 @@ export function parseSession(json: string): TuiSession {
 			out.airfoilName = p.airfoilName;
 		// Booleans only — a stringified "true" must not restore into the live flag.
 		if (typeof p.editorVimMode === "boolean") out.editorVimMode = p.editorVimMode;
+		if (typeof p.exerciseChooserDismissed === "boolean") out.exerciseChooserDismissed = p.exerciseChooserDismissed;
 		if (p.figureSettings && typeof p.figureSettings === "object")
 			out.figureSettings = p.figureSettings as Partial<
 				import("../visualization/figure-settings").FigureSettings

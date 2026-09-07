@@ -75,7 +75,7 @@ export function handleGlobalVimModeKey(key: GlobalInterruptKeyEvent): boolean {
 export function handleGlobalEscapeKey(key: GlobalInterruptKeyEvent): boolean {
 	if (key.name !== "escape") return false;
 	// Setup owns cancellation and must await cleanup before it can close.
-	if (state.setupOpen) return false;
+	if (state.setupOpen || state.exerciseChooserOpen) return false;
 	if (state.tutorialListOpen) {
 		// The active tutorial must not receive this same Escape after the list closes.
 		key.stopPropagation();

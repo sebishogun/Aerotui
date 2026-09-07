@@ -45,6 +45,7 @@ import {
 import { installAppShutdown } from "./shutdown";
 import { shutdownSetupSessions } from "./setup-session";
 import { SetupOverlay } from "./components/SetupOverlay";
+import { ExerciseChooser } from "./components/ExerciseChooser";
 import { ExportOverlay } from "./components/ExportOverlay";
 import { PparOverlay } from "./components/PparOverlay";
 import { PointEditorOverlay } from "./components/PointEditorOverlay";
@@ -83,6 +84,7 @@ import {
 	setAgentModel,
 	agentModels,
 	openTutorialList,
+	restoreExerciseChooser,
 	closeTutorialList,
 	closeExport,
 	closeHelp,
@@ -1362,6 +1364,7 @@ export function App() {
 			analysisSettings: { ...state.analysisSettings },
 			figureSettings: JSON.parse(JSON.stringify(state.figureSettings)),
 			editorVimMode: state.editorVimMode,
+			exerciseChooserDismissed: state.exerciseChooserDismissed,
 		};
 		if (!sessionLoaded()) return;
 		sessionPersistence.schedule(snapshot);
@@ -1384,7 +1387,7 @@ export function App() {
 	let lastAutoAnalyzedId: string | null = null;
 	createEffect(() => {
 		const af = state.selectedAirfoil;
-		if (!sessionLoaded() || !af || isCfdEngine(state.analysisSettings.engine)) return;
+		if (!sessionLoaded() || !state.exerciseChooserDismissed || isAnyOverlayOpen() || !af || isCfdEngine(state.analysisSettings.engine)) return;
 		if (!state.currentResult && !state.loading && af.id !== lastAutoAnalyzedId) {
 			lastAutoAnalyzedId = af.id;
 			void runQuickAnalysis(5);
@@ -1424,16 +1427,9 @@ export function App() {
 					/* library-only name and no database yet — skip the restore */
 				}
 			}
+			restoreExerciseChooser(sess.exerciseChooserDismissed);
 			setSessionLoaded(true);
 			setSessionRestored();
-		});
-
-		// Prefetch each installed agent's `--help` text in the background — the
-		// chat's `/help` then shows it INSTANTLY (no round-trip to the agent).
-		// Fire-and-forget: never awaited, so startup is not delayed. Refetched
-		// after a forced agent refresh (ChatTab's detectProviders).
-		void prefetchAgentCommandHelp().catch(() => {
-			/* best-effort — the /help overlay falls back to "fetching…" */
 		});
 
 		// Re-paint in-terminal images after a window resize/maximise SETTLES. The box
@@ -1454,6 +1450,14 @@ export function App() {
 			if (resizeSettle) clearTimeout(resizeSettle);
 			emitter.off?.("resize", onResize);
 		});
+	});
+
+	// Agent help is useful after choosing Chat; other exercises need no agent probes.
+	let agentHelpPrefetched = false;
+	createEffect(() => {
+		if (!sessionLoaded() || !state.exerciseChooserDismissed || state.activeTab !== "chat" || agentHelpPrefetched) return;
+		agentHelpPrefetched = true;
+		void prefetchAgentCommandHelp().catch(() => { /* Chat can refresh this later. */ });
 	});
 
 	// Global keyboard handler
@@ -1777,6 +1781,7 @@ export function App() {
 	// Overlay content
 	const overlay = createMemo(() => {
 		if (state.setupOpen) return <SetupOverlay />;
+		if (state.exerciseChooserOpen) return <ExerciseChooser />;
 		if (state.helpOpen) {
 			return <HelpOverlay />;
 		}

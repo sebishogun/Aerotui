@@ -4746,3 +4746,88 @@ histories, input checks, assessment, source and reproduction scripts). The
 [surface assessment](../architecture/cfd-surface-assessment.md) records methods
 and limits. No production solver template, support entry or qualification result
 was promoted. All wider scientific and release requirements remain open.
+
+## 2026-09-07 — Student exercise chooser and corrected CFD lesson (#422/#423)
+
+The first-run chooser now offers basic section analysis, CFD, aircraft/structures
+and optional AI assistance. Every path has an offline preview and lesson;
+optional setup selects one relevant backend, operation or provider through the
+existing Setup flow. The basic workspace explicitly selects NACA 2412,
+Reynolds number 1,000,000, Mach 0 and the built-in analytical engine, with a
+-5 to 10 degree polar. No optional installation is needed for that example.
+
+Dismissal persists in the existing session file. Legacy sessions retain their
+saved tab and engine; an unfinished first-run chooser remains pending.
+`:start` / `:exercises` reopens it. The shared overlay registry owns its keys and
+clears graphics beneath it; Setup has higher priority. Escape navigates back
+without exiting an underlying tutorial. Automatic preview waits for dismissal
+and closed overlays; agent-help prefetch waits for Chat.
+
+The linked CFD lesson previously described an OpenFOAM-only GPU workflow,
+claimed ParaView parity and gave interchangeable OpenFOAM installation advice.
+Its in-app content and generated Markdown now match the two-backend controls,
+feature setup, default CPU rendering, OpenFOAM in-terminal field scope and SU2
+artifact access. Completion, convergence, support, units and uncertainty are
+separate concepts. These documentation changes do not qualify any CFD method.
+
+Scoped verification:
+
+- Chooser/session/store/tutorial/Setup selection: **91 pass, 899 assertions**.
+  Additional pointer, command, Help and interrupt coverage: **63 pass,
+  612 assertions**. These selections overlap; they are not 154 distinct tests.
+- Learn and documentation/security checks: **135 pass, 3,446 assertions**.
+  The initial Learn check caught UK spelling in a citation; corrected and rerun.
+- Typecheck and lint pass. The Linux native build uses both verified native
+  library variants and the 1,811-entry runtime asset catalog.
+- The maintained compiled PTY smoke explicitly handles the fresh chooser and
+  checks persisted analytical exploration. Its four owned-child cleanup modes
+  pass after updating the fixture to the new first-run contract. The initial
+  stale fixture timeout is retained in the evidence.
+- A separate native restart restores an exact copy of the desktop-saved session,
+  reopens Analysis without the chooser, then proves `:start` can reopen it.
+- Six real Kitty screenshots cover the changed chooser, preview and backend
+  selection at 80×24, the corrected offline lesson at 120×40, basic instructions
+  at 80×24 and the resulting **16-point analytical polar** at 120×40.
+  All four chooser options, wrapped descriptions and fixed actions are readable.
+  The first capture script stopped on a title wrapped over two lines; cleanup
+  closed that window. Only the three remaining states were then captured.
+  Both windows were closed and all eight recorded process identities were gone
+  **before** screenshot inspection. Terminal logs are empty.
+
+Two 120×40 captures contain existing vspscript crash notifications over part of
+the upper right. `coredumpctl` lists only the earlier 14:45:11 and 14:52:14 BST
+crashes; the captures started at 21:52 and 21:54 BST. No new crash is attributed
+to this check. The changed lesson body and central polar table are readable;
+these captures do not accept obscured controls or the full Learn/Analysis layout.
+No unrelated notification was dismissed and no further visual matrix was run.
+
+Evidence is retained at
+`.worktrees/release-evidence/student-exercises-422-20260907/`, including both
+capture outcomes, cleanup identities, scoped checks, corrected documentation,
+source patch and the Linux binary. Binary SHA-256:
+`9c9c195fd2b0745b83cf93ec35e9994fac7ea64b8c3c5a8c221862c56ccfd60e`.
+The security inventory is **801 paths: 777 pending, 18 fixed, 6 reviewed-clean**.
+These local changes leave managed installation/repair, classroom acceptance,
+all-tab rendering, native platform acceptance and scientific qualification open.
+
+## 2026-09-07 — Fresh long-window CFD study launched (#416)
+
+A fresh run starts from the original uniform fields on the exact denser-geometry
+359,493-cell mesh, using equation relaxation 0.5 and pressure relaxation 0.3.
+No continuation checkpoint is copied. Before launch, the plan declared a fixed
+9,000-iteration endpoint, 10,800-second native deadline, 64 MiB log limit, and a
+1,000-sample acceptance window (iterations 8,001–9,000 inclusive). Residuals,
+force spans and maximum wall y+ use that same window. The original final-100
+report remains separate; failure is retained without automatic extension.
+
+The assessor's nine controls cover window boundaries, missing fields/iterations,
+non-finite/negative residuals and duplicate history times. Prelaunch evidence:
+`.worktrees/release-evidence/cfd-fresh05-plan-20260907/` (**33 verified files**).
+The plan was posted before launch in #416, comment `5575423764`. The owned solver
+PID is 2533104, start ticks 46541699, with the durable run record under
+`/tmp/aerotui-cfd-fresh05-zaxp3cj0/geometry1025-fresh9000-eq05/`.
+
+The run is still active at this entry; there is no terminal result or acceptance
+claim. It opens no desktop window. Numerical convergence alone cannot replace
+surface/moment assessment, reference uncertainty, mesh/geometry error or an
+independent scientific review. **Zero CFD configurations are qualified.**

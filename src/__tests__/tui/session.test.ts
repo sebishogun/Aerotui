@@ -108,3 +108,13 @@ test("legacy CFD auto targets normalize on restore without dropping other settin
 		expect(merged.Re).toBe(2e6);
 	}
 });
+
+
+test("first-run dismissal persists while legacy sessions do not acquire an onboarding flag", () => {
+	expect(FIRST_RUN_SESSION.exerciseChooserDismissed).toBe(false);
+	for (const exerciseChooserDismissed of [false, true]) {
+		expect(parseSession(serializeSession({ exerciseChooserDismissed })).exerciseChooserDismissed).toBe(exerciseChooserDismissed);
+	}
+	expect(parseSession('{"version":1,"activeTab":"cfd"}').exerciseChooserDismissed).toBeUndefined();
+	expect(parseSession('{"exerciseChooserDismissed":"false"}').exerciseChooserDismissed).toBeUndefined();
+});

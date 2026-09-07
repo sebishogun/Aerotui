@@ -707,6 +707,10 @@ describe("overlay-clear contract (the painter-over-carousel bug)", () => {
 	test("isAnyOverlayOpen sees the design gallery, compare and figure studio", async () => {
 		const store = await import("../../tui/stores/appStore");
 		expect(store.isAnyOverlayOpen()).toBe(false);
+		store.openExerciseChooser();
+		expect(store.isAnyOverlayOpen()).toBe(true);
+		expect(store.topOverlayScope()).toBe("exercise-chooser");
+		store.closeExerciseChooser();
 		store.openDesignSnapshots();
 		expect(store.isAnyOverlayOpen()).toBe(true);
 		store.closeDesignSnapshots();

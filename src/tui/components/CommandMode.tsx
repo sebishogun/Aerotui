@@ -29,6 +29,7 @@ import {
 	openHelp,
 	openSettings,
 	openSetup,
+	openExerciseChooser,
 	openPpar,
 	openPointEditor,
 	refineCurrentAirfoil,
@@ -161,6 +162,11 @@ function engineCommand(e: EngineDef): CommandDef {
 }
 
 const COMMANDS: CommandDef[] = [
+	{
+		name: "start", aliases: ["exercises"], description: "Choose a student exercise, read offline or set up its tools",
+		usage: ":start", category: "app",
+		action: (_args, close) => { close(); openExerciseChooser(); },
+	},
 	{
 		name: "setup", aliases: ["doctor"], description: "Check feature setup or select a verified CFD installation",
 		usage: ":setup [feature]", category: "app", hasArgs: true, argHint: "su2, openfoam, neuralfoil, ...",

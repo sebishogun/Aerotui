@@ -375,6 +375,7 @@ src/__tests__/tui/design-key-dispatch.test.tsx	8	pending
 src/__tests__/tui/design-snapshots.test.ts	5	pending
 src/__tests__/tui/design-tree.test.ts	8	pending
 src/__tests__/tui/drag-rotate.test.ts	8	pending
+src/__tests__/tui/exercise-chooser.test.tsx	8	pending
 src/__tests__/tui/global-interrupt-keys.test.ts	8	pending
 src/__tests__/tui/help-overlay-layout.test.tsx	8	pending
 src/__tests__/tui/help-overlay.test.ts	8	pending
@@ -679,6 +680,7 @@ src/tui/components/BLAnalysisPanel.tsx	8	pending
 src/tui/components/ChatHelpOverlay.tsx	8	pending
 src/tui/components/ChatSearchOverlay.tsx	8	pending
 src/tui/components/CommandMode.tsx	8	pending
+src/tui/components/ExerciseChooser.tsx	6	pending
 src/tui/components/ExportOverlay.tsx	8	pending
 src/tui/components/FeaExplainOverlay.tsx	8	pending
 src/tui/components/FeaHistoryOverlay.tsx	8	pending
@@ -739,6 +741,7 @@ src/tui/stores/appStore.ts	8	pending
 src/tui/stores/cfdControlsStore.ts	3	pending
 src/tui/stores/cfdViewerStore.ts	3	pending
 src/tui/stores/vspStore.ts	8	pending
+src/tui/student-exercises.ts	6	pending
 src/tui/tabs/AirfoilsTab.tsx	8	pending
 src/tui/tabs/CfdTab.tsx	8	pending
 src/tui/tabs/ChatTab.tsx	8	pending

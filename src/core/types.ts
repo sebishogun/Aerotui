@@ -640,6 +640,8 @@ export interface AppState {
 	searchQuery: string;
 	/** Help overlay open */
 	helpOpen: boolean;
+	exerciseChooserOpen: boolean;
+	exerciseChooserDismissed: boolean;
 	setupOpen: boolean;
 	setupFeature: string;
 	/** Design snapshot gallery overlay. */

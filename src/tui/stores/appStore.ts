@@ -3,7 +3,7 @@
  * Using SolidJS store for reactive state management
  */
 
-import { createSignal } from "solid-js";
+import { batch, createSignal } from "solid-js";
 import { createStore, unwrap } from "solid-js/store";
 import { getAnalysisService } from "../../analysis";
 import { logError } from "../logger";
@@ -131,6 +131,7 @@ export { layoutEpoch };
  */
 const BLOCKING_OVERLAYS: ReadonlyArray<{ scope: string; isOpen: () => boolean }> = [
 	{ scope: "setup", isOpen: () => state.setupOpen },
+	{ scope: "exercise-chooser", isOpen: () => state.exerciseChooserOpen },
 	{ scope: "tutorial-list", isOpen: () => state.tutorialListOpen },
 	{ scope: "model-palette", isOpen: () => state.modelPaletteOpen },
 	{ scope: "global-search", isOpen: () => state.globalSearchOpen },
@@ -305,6 +306,8 @@ const initialState: AppState = {
 	searchQuery: "",
 
 	helpOpen: false,
+	exerciseChooserOpen: false,
+	exerciseChooserDismissed: true,
 	setupOpen: false,
 	setupFeature: "core",
 	designSnapshotsOpen: false,
@@ -1398,6 +1401,23 @@ export function setAgentModel(tool: string, model: string | undefined): void {
 
 export function closeGlobalSearch(): void {
 	setState("globalSearchOpen", false);
+}
+
+/** A missing session opts in; legacy sessions keep their saved workflow. */
+export function restoreExerciseChooser(dismissed?: boolean): void {
+	batch(() => {
+		setState("exerciseChooserDismissed", dismissed !== false);
+		setState("exerciseChooserOpen", dismissed === false);
+	});
+}
+export function openExerciseChooser(): void { setState("exerciseChooserOpen", true); }
+export function closeExerciseChooser(): void {
+	batch(() => {
+		// A new student can read or explore without provisioning an auto engine.
+		if (!state.exerciseChooserDismissed) setEngine("analytical");
+		setState("exerciseChooserDismissed", true);
+		setState("exerciseChooserOpen", false);
+	});
 }
 
 export function openTutorialList(): void {
