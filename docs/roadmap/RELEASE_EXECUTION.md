@@ -3163,3 +3163,46 @@ are retained under `.worktrees/release-evidence/cfd-cli-20260907/` in the primar
 checkout. No TUI source changed or visual test ran. Generic engine routing,
 TUI/MCP migration, native platform acceptance and scientific qualification remain
 open; this CLI integration does not enable any unqualified support entry.
+
+## 2026-09-07 — Medium refinement completes and fine solve starts (#351)
+
+The fresh 317,311-cell medium case completed its planned 4,500 iterations with
+native exit zero in 2,330.45 seconds, inside the predeclared 3,600-second deadline.
+The owned process handle is terminal and the solver PID is gone. A separate audit
+verified all 16 immutable input files, all 4,500 ordered logged iterations, and
+4,501 ordered force and wall rows (including initialization at zero). Every
+wall row has finite, nonnegative, correctly ordered measurements.
+
+| Final measurement | Value |
+|---|---:|
+| CL / CD / CM | 1.07426036 / 0.0124746647 / 0.0062088522 |
+| Initial residual p / U / SA | 5.838e-8 / 1.284e-8 / 3.437e-8 |
+| Last-100 span CL / CD / CM | 0.00019915 / 0.000010165 / 0.000020544 |
+| Maximum y+ | 0.53192970 |
+
+Residual, force-window and wall checks pass without changing limits. Negative-SA
+clipping occurred 1,682 times during startup, last at iteration 1,995 with minimum
+-1.036e-7; no later clipping was observed. The worst recorded minimum was
+-0.00055438. These observations remain in the raw evidence.
+
+Reinterpolating the checksum-pinned experimental force file gives CL errors of
+0.015653 / 0.007028 / 0.011619 and CD errors of 0.000564 / 0.000814 / 0.000980
+for the separate 80/120/180-grit series. All fit the unchanged diagnostic limits
+of 0.02 and 0.002. Absolute changes from the provisional coarse endpoint are
+0.00087134 / 0.00018729 / 0.000091120 for CL/CD/CM. Two completed levels do not
+establish grid error or an observed order, and the coarse checkpoint-continuation
+caveat remains explicit. Moment-reference and formal uncertainty assessment are
+still unavailable.
+
+After confirming medium termination and passing numerical gates, the previously
+prepared 620,809-cell fine case started a fresh 4,500-iteration solve with its
+original 7,200-second deadline. Its live process identity was checked directly;
+it has no final verdict yet. The family remains diagnostic-only, and production
+mesh presets and the support manifest are unchanged.
+
+The medium case, commands, complete histories, immutable-input checks, independent
+audit, pinned reference source and reproduction scripts are archived in the
+primary checkout's `.worktrees/release-evidence/cfd-refinement-medium-20260907/`
+with 79 verified file hashes before documentation patches. This archive is
+separate from the prepared-before-solve family evidence. No TUI code or visual
+test was involved.
