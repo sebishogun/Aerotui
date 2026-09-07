@@ -1,9 +1,11 @@
-# Diagnostic loader notification transport
+# Diagnostic loader and mapped-file capture
 
 This is an opt-in development tool for Linux x86-64 and glibc, requiring a C
 compiler, Python 3, procfs access and `PTRACE_GET_SYSCALL_INFO` support. It is not
 installed or invoked by normal AeroTUI startup, dependency detection or solves.
-It does not create qualification evidence or identify loaded file contents.
+It does not create qualification evidence or complete execution identity.
+The default mode records loader notifications. The optional `--runtime-files`
+mode also hashes the original backing files of observed userspace ELF mappings.
 
 Build the observer in a private temporary directory:
 
@@ -53,7 +55,38 @@ nonzero exit is preserved as a nonzero wrapper status; native signal exits use
 128 plus the signal number. A successful solver exit without the required
 observer handshake/finalization also fails capture.
 
-## Format and remaining work
+## Original mmap backing files
+
+Add `--runtime-files` before `--` to enable mapped-file capture. The parent
+retains `/proc/PID/fd/N` while the sole tracee thread is stopped at the original
+`mmap` entry. It checks regular-file metadata, reads bounded ELF headers and
+hashes through positional reads, preserving the application's file position.
+The observation is published only after the kernel reports a successful mapping.
+The parent retains the descriptor until process exit and checks metadata again.
+Paths are diagnostic hints; within-run identity uses the held device and inode.
+This works with this host's Btrfs libraries, whose pathname-stat and proc-maps
+device numbers differ. Dropping the device comparison is not a valid fallback.
+
+The ledger follows successful `mmap`, `munmap`, `mremap` and actual `brk` results,
+including anonymous replacements and heap shrinkage. Each loader OPEN is bound
+to a held ELF only if its dynamic section and every file-backed PT_LOAD extent
+still have that backing object at the expected offset. Anonymous BSS after the
+file-backed extent is outside this check. Changed backing metadata, missing
+ranges and unsupported mapping operations invalidate capture.
+
+This temporary profile rejects io_uring operations, shared-memory attachment
+and detachment, legacy `uselib`, `remap_file_pages`, the x86 vDSO mapping commands,
+huge-page mappings (including implicit hugetlbfs mappings), and moving an observed
+ELF mapping with `mremap`. Those routes need explicit support before extending
+the profile. Native regressions reproduced stale associations through SHM_REMAP
+and heap shrinkage; they now fail capture. The io_uring restriction also prevents
+kernel workers from changing the shared descriptor table while userspace stops.
+
+File bounds are 512 ELF files, 512 MiB per file, 2 GiB in total, 256 program
+headers per ELF and 4,096 current mapped regions. All descriptors remain in the
+parent. Neither mapped mode nor default mode changes the memory-only observer.
+
+## Formats and remaining work
 
 The `AEROTUI-AUDIT-NOTIFICATIONS` v1 header contains the owned process ID. Each
 line has a contiguous supervisor sequence, process ID and record kind. `EXEC`,
@@ -63,10 +96,18 @@ hex encoded and addresses remain unsigned 64-bit decimal strings. ERROR records
 invalidate the capture. `qualification/runtime-audit.ts` validates this bounded
 format and **always returns `executionVerified: false`**.
 
-These callbacks do not establish which file contents executed. Original mmap
-file descriptors, the kernel-loaded interpreter, mapping/callback association,
-runtime normalization, threads/process trees, per-solve currentness, cache
-invalidation and accepted native packaging remain issue
+Mapped mode uses an `AEROTUI-AUDIT-MAPPED` v1 header and adds FILE, MMAP, MUNMAP,
+MREMAP, BRK, OBJECT_FILE and terminal FILE_CHECK records. Initial executable and
+interpreter callbacks remain explicit UNVERIFIED_OBJECT records; vDSO has its
+own association kind. `qualification/runtime-mapped.ts` validates the bounded
+record stream, replays current ranges and projects the notification lifecycle
+through the original parser. Full ELF-segment checks are performed by the parent
+against its held file contents; the parser cannot re-read contents from a hash.
+It too **always returns `executionVerified: false`**.
+
+The kernel-loaded executable and interpreter, full runtime normalization,
+threads/process trees, per-solve currentness, cache invalidation and accepted
+native packaging remain issue
 [#390](https://github.com/sebishogun/Aerotui/issues/390). This format cannot be
 substituted for the qualification contract's required runtime identity/capture.
 
@@ -80,7 +121,8 @@ Run the native and parser selection:
 ```bash
 AEROTUI_RUN_CFD_RUNTIME_INTEGRATION=1 bun test \
   src/__tests__/integration/cfd-runtime-audit.integration.test.ts \
-  src/__tests__/integrations/cfd/runtime-audit.test.ts
+  src/__tests__/integrations/cfd/runtime-audit.test.ts \
+  src/__tests__/integrations/cfd/runtime-mapped.test.ts
 ```
 
 Native tests are opt-in and skip outside Linux x64. Set
@@ -88,6 +130,9 @@ Native tests are opt-in and skip outside Linux x64. Set
 
 References: [glibc audit callbacks](https://man7.org/linux/man-pages/man7/rtld-audit.7.html),
 [ptrace](https://man7.org/linux/man-pages/man2/ptrace.2.html),
+[original descriptors](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html),
+[mmap](https://man7.org/linux/man-pages/man2/mmap.2.html),
+[filesystem identification](https://man7.org/linux/man-pages/man2/statfs.2.html),
 [cross-process reads](https://man7.org/linux/man-pages/man2/process_vm_readv.2.html),
 [parent-death signals](https://man7.org/linux/man-pages/man2/PR_SET_PDEATHSIG.2const.html),
 and [Python signal restoration](https://docs.python.org/3/library/subprocess.html).

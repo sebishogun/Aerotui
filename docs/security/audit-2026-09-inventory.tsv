@@ -32,6 +32,7 @@ scripts/cfd/generate-canonical-meshes.ts	3	pending
 scripts/cfd/generate-support-manifest.ts	3	pending
 scripts/cfd/qualify.ts	3	pending
 scripts/cfd/runtime-capture/audit.c	3	pending
+scripts/cfd/runtime-capture/runtime_files.py	3	pending
 scripts/cfd/runtime-capture/supervise.py	3	pending
 scripts/cfd/su2-mesh-quality/mesh-quality.patch	3	pending
 scripts/cfd/su2-mesh-quality/regression.patch	3	pending
@@ -247,6 +248,7 @@ src/__tests__/integrations/cfd/qualification-runner.test.ts	3	pending
 src/__tests__/integrations/cfd/qualification.test.ts	3	pending
 src/__tests__/integrations/cfd/runtime-audit.test.ts	3	pending
 src/__tests__/integrations/cfd/runtime-identity.test.ts	3	pending
+src/__tests__/integrations/cfd/runtime-mapped.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-adapter.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-artifacts.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-config.test.ts	3	pending
@@ -512,6 +514,7 @@ src/integrations/cfd/qualification/manifest.ts	3	pending
 src/integrations/cfd/qualification/runner.ts	3	pending
 src/integrations/cfd/qualification/runtime-audit.ts	3	pending
 src/integrations/cfd/qualification/runtime-identity.ts	3	pending
+src/integrations/cfd/qualification/runtime-mapped.ts	3	pending
 src/integrations/cfd/qualification/schema.ts	3	pending
 src/integrations/cfd/reference.ts	3	pending
 src/integrations/cfd/registry.ts	3	pending

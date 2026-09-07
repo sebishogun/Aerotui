@@ -14,6 +14,7 @@ import signal
 import stat
 import struct
 import sys
+from runtime_files import MappingLedger, RuntimeFileError
 
 TAG = 0x4145524F54554931
 MAX_EVENT = 8448
@@ -206,8 +207,11 @@ def collect(args, trace, observer_fd):
     if child == 0:
         child_main(parent, args.command, environment)
     reaped = False
+    ledger = None
+    auxiliary = {}
     try:
-        trace.write(f"AEROTUI-AUDIT-NOTIFICATIONS\t1\t{child}")
+        header = "AEROTUI-AUDIT-MAPPED" if args.runtime_files else "AEROTUI-AUDIT-NOTIFICATIONS"
+        trace.write(f"{header}\t1\t{child}")
         waited, status = os.waitpid(child, 0)
         if waited != child or not os.WIFSTOPPED(status) or os.WSTOPSIG(status) != signal.SIGSTOP:
             if os.WIFEXITED(status) or os.WIFSIGNALED(status):
@@ -226,6 +230,8 @@ def collect(args, trace, observer_fd):
                 if code == 0:
                     if not (exec_seen and handshake.version and handshake.preinit and handshake.end):
                         raise CaptureError("incomplete observer handshake/finalization")
+                    if ledger is not None:
+                        ledger.finish()
                     trace.record(child, "COMPLETE")
                 return code
             if os.WIFSIGNALED(status):
@@ -242,6 +248,20 @@ def collect(args, trace, observer_fd):
                     raise CaptureError("re-exec is unsupported by this transport")
                 exec_seen = True
                 trace.record(child, "EXEC")
+                if args.runtime_files:
+                    with open(f"/proc/{child}/auxv", "rb") as source:
+                        data = source.read(65537)
+                    if not data or len(data) > 65536 or len(data) % 16:
+                        raise CaptureError("invalid auxiliary vector")
+                    for kind, value in struct.iter_unpack("<QQ", data):
+                        if kind == 0:
+                            break
+                        if kind in auxiliary:
+                            raise CaptureError("duplicate auxiliary vector entry")
+                        auxiliary[kind] = value
+                    if not auxiliary.get(7) or not auxiliary.get(33):
+                        raise CaptureError("missing interpreter or vDSO auxiliary address")
+                    ledger = MappingLedger(child, lambda *fields: trace.record(child, *fields))
             elif event:
                 raise CaptureError("unsupported ptrace event")
             elif stop == (signal.SIGTRAP | 0x80):
@@ -259,12 +279,41 @@ def collect(args, trace, observer_fd):
                         raise CaptureError("process/thread creation is unsupported by this transport")
                     if number & 0x40000000:
                         raise CaptureError("x32 syscalls are unsupported")
+                    if ledger is not None:
+                        # io_uring can install/close descriptors from kernel
+                        # workers while the userspace thread is ptrace-stopped.
+                        if number in (425, 426, 427):
+                            raise CaptureError("io_uring is unsupported by the mapped-file collector")
+                        if number in (30, 67, 134, 216):  # shmat, shmdt, uselib, remap_file_pages
+                            raise CaptureError("legacy mapping operation is unsupported by the mapped-file collector")
+                        if number == 158 and arguments[0] in (0x2001, 0x2002, 0x2003):
+                            raise CaptureError("vDSO remapping is unsupported by the mapped-file collector")
+                        ledger.enter(number, arguments)
                     if number == 39 and arguments[0] == TAG:
                         message = read_event(child, arguments[1], arguments[2])
                         if not exec_seen:
                             raise CaptureError("notification before exec")
                         handshake.accept(message)
                         trace.record(child, "NOTIFY", message)
+                        fields = message.split("\t")
+                        if ledger is not None and fields[0] == "OPEN":
+                            cookie, base, dynamic = map(int, fields[1:4])
+                            if fields[5] == "":
+                                trace.record(child, "UNVERIFIED_OBJECT", cookie, "executable")
+                            elif base == auxiliary[7]:
+                                trace.record(child, "UNVERIFIED_OBJECT", cookie, "loader")
+                            elif base == auxiliary[33]:
+                                trace.record(child, "VDSO_OBJECT", cookie)
+                            else:
+                                backing = ledger.object_file(base, dynamic)
+                                trace.record(child, "OBJECT_FILE", cookie, backing.identifier)
+                elif info.raw[0] == 2 and size >= 33:
+                    if info.raw[32] not in (0, 1):
+                        raise CaptureError("invalid syscall-exit status")
+                    if ledger is not None:
+                        ledger.leave(struct.unpack_from("<q", info.raw, 24)[0], bool(info.raw[32]))
+                else:
+                    raise CaptureError("missing syscall entry/exit classification")
             elif stop in (signal.SIGSTOP, signal.SIGTSTP, signal.SIGTTIN, signal.SIGTTOU):
                 raise CaptureError("job-control stop is unsupported by this transport")
             else:
@@ -275,8 +324,12 @@ def collect(args, trace, observer_fd):
                 continue
             ptrace(SYSCALL, child)
     finally:
-        if not reaped:
-            terminate_and_reap(child)
+        try:
+            if not reaped:
+                terminate_and_reap(child)
+        finally:
+            if ledger is not None:
+                ledger.close()
 
 
 def main():
@@ -284,6 +337,7 @@ def main():
     parser.add_argument("--observer", required=True)
     parser.add_argument("--trace", required=True)
     parser.add_argument("--max-trace-bytes", type=int, default=MAX_TRACE)
+    parser.add_argument("--runtime-files", action="store_true", help="retain original mmap backing files (diagnostic, initial ELF loads unverified)")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if args.command[:1] == ["--"]:
@@ -305,7 +359,7 @@ def main():
             raise CaptureError("observer must be a regular file")
         trace = Trace(args.trace, args.max_trace_bytes)
         return collect(args, trace, observer_fd)
-    except (CaptureError, OSError) as error:
+    except (CaptureError, RuntimeFileError, OSError) as error:
         if trace is not None:
             try:
                 # ASCII hex keeps error details inside one bounded record.

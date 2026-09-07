@@ -2349,3 +2349,69 @@ five new paths remain pending security review. Evidence is retained in the
 primary checkout's `.worktrees/release-evidence/runtime-transport-20260907/`;
 the rejected prototype is in the adjacent
 `runtime-observer-rejected-20260907/` directory.
+
+## 2026-09-07 — Retain original library backing files (#390)
+
+The opt-in diagnostic supervisor now has a `--runtime-files` mode. At each
+userspace mmap entry it retains the original regular ELF backing file in the
+parent, reads bounded headers and hashes through positional reads. Successful
+kernel results commit the file observation and mapping. This preserves the
+solver's file positions and avoids relying on a reopened library pathname or
+inode-only comparisons on Btrfs. The memory-only C observer is unchanged.
+
+The ledger tracks mapping additions, removals, anonymous replacements, supported
+remaps and actual program-break results. Loader callbacks are associated only
+when the dynamic section and every file-backed PT_LOAD extent still map the
+held file at the correct offsets. File metadata is checked around hashing and
+mapping, during association and after process exit. File, ELF-header, region
+and trace limits fail explicitly; all held descriptors belong to the parent.
+
+Independent review reproduced two stale-association defects in the first
+implementation: SHM_REMAP replaced an occupied mapping, and raw brk shrinkage
+removed heap mappings without munmap. The final supervisor rejects the shared
+memory route and tracks successful/unchanged brk results. Both saved reproducers
+now exit 125 without an OBJECT_FILE association or COMPLETE record. io_uring
+operations are also rejected because kernel workers can change a shared FD
+table while userspace is stopped. Huge pages, legacy mapping operations and
+moving an observed ELF mapping remain explicitly outside this temporary profile;
+these restrictions do not claim all such operations were reproduced as defects.
+
+Validation on this Linux x64 host:
+
+- **113 passed, 0 failed, 2,015 assertions** across native transport, both
+  diagnostic parsers and security-inventory checks (3.46 seconds). Tests cover
+  PIE/non-PIE and an unusual ELF base, descriptor reuse and unchanged offsets,
+  late/finalizer loads, changed/replaced backing files, overwritten load segments,
+  removed dynamic mappings, heap shrinkage and unsupported mapping routes.
+- Independent final selection: **91 passed, 0 failed, 288 assertions**. Review
+  accepted this diagnostic batch after rerunning the saved native reproductions.
+- Typecheck, lint (619 files), Python syntax parsing and diff checks pass.
+- The corrected SU2 8.5.0 binary ran the retained 9,403-cell case once under the
+  final mapped-file supervisor, with one iteration and one thread. Its history,
+  surface CSV and binary restart match the previously retained direct outputs
+  byte for byte. The parser retains six ELF hashes (observer plus five libraries),
+  five loader/file associations and 18 notifications. The initial executable
+  and interpreter remain explicitly unverified. This is output-preservation
+  evidence, not scientific qualification.
+- A separate held-interpreter launch experiment passes PIE, non-PIE and
+  base-0x600000 fixtures. It changes only PT_INTERP to `/proc/self/fd/198`, executes
+  the prepared ELF through a held descriptor and keeps interpreter FD 198
+  close-on-exec. Native main confirms that FD is closed and dlopen still works.
+  The exact transformation and source/prepared/interpreter hashes are retained.
+  This experiment is not yet integrated; managed layout and initial mapping
+  verification remain necessary.
+- No UI changes or visual tests. Production startup, detection and solve paths
+  do not invoke this development tool.
+
+Both diagnostic parsers still return `executionVerified: false`; the support
+manifest still has zero qualified entries. Initial executable/interpreter
+identity, thread/process-tree coverage, normalized identity, currentness/cache
+invalidation and native packaging remain #390 work. Managed corrected SU2
+activation and the complete scientific studies remain separate release gates.
+
+The security inventory contains 734 paths: 710 pending, 18 fixed and 6
+reviewed-clean. The three new implementation/test paths remain pending security
+review. Raw native fixtures, failed/corrected review reproductions, SU2 input and
+output evidence, the held-interpreter experiment, validation logs and the patch
+are retained in the primary checkout's
+`.worktrees/release-evidence/runtime-mapped-files-20260907/`.

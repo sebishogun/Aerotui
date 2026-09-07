@@ -47,11 +47,20 @@ The bundled manifest has no qualified entries.
 An opt-in Linux x64 [diagnostic notification transport](../../scripts/cfd/runtime-capture/README.md)
 now captures actual glibc callbacks without giving the observer any application
 file descriptors. A parent supervisor owns trace writing and process termination.
-Its bounded parser always returns `executionVerified: false`; it supplies neither
-loaded-file hashes nor a production runtime identity. It currently rejects
-process/thread creation, re-exec and job-control stops. Native mechanics tests
-and a one-iteration, single-threaded SU2 output-preservation pair pass. Neither
-test accepts CFD accuracy or the full collector.
+Its default mode supplies notifications; optional `--runtime-files` now retains
+and hashes the original userspace mmap backing files in the parent. Successful
+mapping results, subsequent range changes and every file-backed ELF load segment
+are checked before binding a loader callback to its file. This includes actual
+heap shrinkage and anonymous address reuse; unsupported mapping routes fail
+explicitly. Native tests cover source descriptor reuse, unchanged file offsets,
+late loads, changed files and stale-map rejection on this Btrfs host.
+
+Both bounded parsers always return `executionVerified: false`. Initial executable
+and interpreter objects remain unverified. The profile rejects process/thread
+creation, re-exec and job-control stops, alongside its documented unsupported
+mapping routes. Native mechanics tests and a one-iteration, single-threaded SU2
+output-preservation pair pass, including the mapped-file mode. These checks
+accept neither CFD accuracy nor the full collector.
 
 No production native collector supplies this contract yet. The capture format
 name `linux-glibc-audit` is reserved for the planned collector; passing that name

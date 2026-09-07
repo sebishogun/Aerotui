@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseCfdRuntimeAuditTrace } from "../../integrations/cfd/qualification/runtime-audit";
+import { parseCfdMappedRuntimeTrace } from "../../integrations/cfd/qualification/runtime-mapped";
 import { runCommandTreeArgv } from "../../integrations/process-runner";
 
 const enabled = process.env.AEROTUI_RUN_CFD_RUNTIME_INTEGRATION === "1" && process.platform === "linux" && process.arch === "x64";
@@ -14,15 +16,20 @@ let executable = "";
 let plugin = "";
 let captureIndex = 0;
 
-async function capture(mode = "normal", options: { binary?: string; audit?: string; signal?: AbortSignal; limit?: number } = {}) {
+async function capture(mode = "normal", options: { binary?: string; library?: string; audit?: string; signal?: AbortSignal; limit?: number; files?: boolean } = {}) {
 	const tracePath = join(root, `runtime-${captureIndex++}.trace`);
 	const result = await runCommandTreeArgv({
 		args: ["python3", supervisor, "--observer", options.audit ?? observer, "--trace", tracePath,
-			"--max-trace-bytes", String(options.limit ?? 16 * 1024 * 1024), "--", options.binary ?? executable, plugin, mode, tracePath],
+			"--max-trace-bytes", String(options.limit ?? 16 * 1024 * 1024), ...(options.files ? ["--runtime-files"] : []),
+			"--", options.binary ?? executable, options.library ?? plugin, mode, tracePath],
 		env: { ...process.env, LD_AUDIT: "", PYTHONDONTWRITEBYTECODE: "1" },
 		timeout: 5000, killGraceMs: 100, maxOutputBytes: 64 * 1024, stdin: "ignore", signal: options.signal,
 	});
-	return { result, trace: await readFile(tracePath), tracePath };
+	const trace = await readFile(tracePath).catch((error: NodeJS.ErrnoException) => {
+		if (!result.success && error.code === "ENOENT") return Buffer.alloc(0);
+		throw error;
+	});
+	return { result, trace, tracePath };
 }
 
 async function compile(args: string[]): Promise<void> {
@@ -50,6 +57,7 @@ describe.skipIf(!enabled)("Linux x64 CFD runtime notification transport (diagnos
 supervisor, observer, solver, plugin, trace, phase = sys.argv[1:]
 marker = trace + '.bootstrap'
 if phase == 'child-bootstrap':
+    sys.path.insert(0, str(pathlib.Path(supervisor).parent))
     spec = importlib.util.spec_from_file_location('capture', supervisor)
     module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
     original = module.ptrace
@@ -96,14 +104,17 @@ finally:
 `);
 		await writeFile(join(root, "solver.c"), `#define _GNU_SOURCE
 #include <dlfcn.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <linux/sched.h>
+#include <link.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 static const char *finalizer_path;
@@ -127,6 +138,72 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "finalizer")) { finalizer_path = argv[1]; return 0; }
     void *module = load(argv[1]);
     if (!module) return 3;
+    if (!strcmp(mode, "brk-shrink")) {
+        int fd = open(argv[1], O_RDONLY); Elf64_Ehdr header; Elf64_Phdr segments[256];
+        if (fd < 0 || pread(fd, &header, sizeof(header), 0) != sizeof(header)
+            || !header.e_phnum || header.e_phnum > 256 || header.e_phentsize != sizeof(Elf64_Phdr)
+            || pread(fd, segments, header.e_phnum * sizeof(Elf64_Phdr), header.e_phoff) != header.e_phnum * sizeof(Elf64_Phdr)) return 35;
+        uintptr_t old_break = (uintptr_t)syscall(SYS_brk, 0);
+        uintptr_t page = (uintptr_t)sysconf(_SC_PAGESIZE);
+        uintptr_t base = ((old_break + page - 1) & ~(page - 1)) + 0x10000, dynamic = 0;
+        if ((uintptr_t)syscall(SYS_brk, base + 0x20000) != base + 0x20000) return 36;
+        for (int i = 0; i < header.e_phnum; i++) {
+            Elf64_Phdr *segment = &segments[i];
+            if (segment->p_type == PT_DYNAMIC) dynamic = base + segment->p_vaddr;
+            if (segment->p_type != PT_LOAD || !segment->p_filesz) continue;
+            uintptr_t start = segment->p_vaddr & ~(page - 1), offset = segment->p_offset & ~(page - 1);
+            size_t size = (size_t)(segment->p_vaddr - start + segment->p_filesz);
+            if (mmap((void *)(base + start), size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_FIXED, fd, (off_t)offset) == MAP_FAILED) return 37;
+        }
+        if (!dynamic || (uintptr_t)syscall(SYS_brk, old_break) != old_break) return 38;
+        unsigned char residency;
+        if (mincore((void *)base, (size_t)page, &residency) == 0 || errno != ENOMEM) return 39;
+        char message[256];
+        snprintf(message, sizeof(message), "OPEN\\t999999\\t%lu\\t%lu\\t0\\t66697874757265", (unsigned long)base, (unsigned long)dynamic);
+        syscall(SYS_getpid, 0x4145524f54554931ULL, message, strlen(message));
+        close(fd);
+    }
+    if (!strcmp(mode, "uring-setup")) syscall(SYS_io_uring_setup, 2, 0);
+    if (!strcmp(mode, "uring-enter")) syscall(SYS_io_uring_enter, -1, 0, 0, 0, 0, 0);
+    if (!strcmp(mode, "uring-register")) syscall(SYS_io_uring_register, -1, 0, 0, 0);
+    if (!strcmp(mode, "shmat")) syscall(SYS_shmat, -1, 0, 0);
+    if (!strcmp(mode, "shmdt")) syscall(SYS_shmdt, 0);
+    if (!strcmp(mode, "uselib")) syscall(SYS_uselib, "/nonexistent-legacy-library");
+    if (!strcmp(mode, "remap-file-pages")) syscall(SYS_remap_file_pages, 0, 4096, 0, 0, 0);
+    if (!strcmp(mode, "map-vdso")) syscall(SYS_arch_prctl, 0x2003, 0);
+    if (!strcmp(mode, "map-huge")) mmap(0, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_HUGETLB, -1, 0);
+    if (!strcmp(mode, "file-offset")) {
+        char path[4096]; snprintf(path, sizeof(path), "%s.offset-copy", argv[1]);
+        int fd = open(path, O_RDONLY); struct stat info;
+        if (fd < 0 || fstat(fd, &info) || lseek(fd, 73, SEEK_SET) != 73) return 25;
+        void *mapped = mmap(0, (size_t)info.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+        if (mapped == MAP_FAILED || lseek(fd, 0, SEEK_CUR) != 73) return 26;
+        printf("file offset=73\\n");
+        if (munmap(mapped, (size_t)info.st_size) || close(fd)) return 27;
+    }
+    if (!strcmp(mode, "changed-library")) {
+        FILE *file = fopen(argv[1], "ab");
+        if (!file || fputc('X', file) == EOF || fclose(file)) return 28;
+    }
+    if (!strcmp(mode, "replace-library")) {
+        char path[4096]; snprintf(path, sizeof(path), "%s.replacement", argv[1]);
+        if (rename(path, argv[1])) return 29;
+    }
+    if (!strcmp(mode, "replace-load-segment") || !strcmp(mode, "unmap-dynamic")) {
+        struct link_map *map = 0;
+        if (dlinfo(module, RTLD_DI_LINKMAP, &map)) return 30;
+        char message[256];
+        snprintf(message, sizeof(message), "OPEN\\t999999\\t%lu\\t%lu\\t0\\t66697874757265", (unsigned long)map->l_addr, (unsigned long)map->l_ld);
+        long page = sysconf(_SC_PAGESIZE);
+        if (!strcmp(mode, "unmap-dynamic")) {
+            if (munmap((void *)((uintptr_t)map->l_ld & ~((uintptr_t)page - 1)), (size_t)page)) return 31;
+        } else {
+            if (mmap((void *)map->l_addr, (size_t)page, PROT_READ | PROT_WRITE,
+                MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) return 32;
+        }
+        syscall(SYS_getpid, 0x4145524f54554931ULL, message, strlen(message));
+        _exit(33);  /* The parent must reject the false association first. */
+    }
     if (!strcmp(mode, "object-limit")) {
         if (dlclose(module)) return 22;
         for (int i = 0; i < 512; i++) {
@@ -199,6 +276,74 @@ int main(int argc, char **argv) {
 		const late = parsed.notifications.find((event) => event.kind === "OPEN" && event.path === plugin);
 		expect(late?.sequence).toBeGreaterThan(preinit!.sequence);
 		expect(processExists(parsed.processId)).toBe(false);
+	});
+
+	test.each(["solver", "solver-non-pie", "solver-unusual"])("retains the original mapped library objects for %s", async (name) => {
+		const { result, trace } = await capture("normal", { files: true, binary: join(root, name) });
+		expect(result.success).toBe(true);
+		expect(result.stdout).toBe("answer=42\n");
+		expect(result.stderr).toBe("");
+		const text = trace.toString();
+		expect(text).toContain("AEROTUI-AUDIT-MAPPED\t1\t");
+		expect(text).toContain(createHash("sha256").update(await readFile(plugin)).digest("hex"));
+		expect(text).toContain("\tOBJECT_FILE\t");
+		expect(text).toContain("\tFILE_CHECK\t");
+		const parsed = parseCfdMappedRuntimeTrace(trace);
+		expect(parsed.executionVerified).toBe(false);
+		expect(parsed.unverifiedObjects.map(({ reason }) => reason)).toEqual(["executable", "loader"]);
+		expect(parsed.associations).toHaveLength(2);
+		for (const file of parsed.files) {
+			expect(file.sha256).toBe(createHash("sha256").update(await readFile(file.pathHint)).digest("hex"));
+		}
+	});
+
+	test.each(["file-offset", "reuse-descriptors", "finalizer"])("mapped-file collection preserves %s", async (mode) => {
+		if (mode === "file-offset") await copyFile(plugin, `${plugin}.offset-copy`);
+		const { result, trace } = await capture(mode, { files: true });
+		expect(result.success).toBe(true);
+		expect(result.stdout).toBe(mode === "file-offset" ? "answer=42\nfile offset=73\n" : "answer=42\n");
+		expect(parseCfdMappedRuntimeTrace(trace).executionVerified).toBe(false);
+		if (mode === "reuse-descriptors") expect(await readFile(`${plugin}.student-output`, "utf8")).toBe("student output\n");
+	});
+
+	test.each(["changed-library", "replace-library"])("retains the loaded hash and rejects %s", async (mode) => {
+		const library = join(root, `${mode}.so`);
+		await copyFile(plugin, library);
+		if (mode === "replace-library") await writeFile(`${library}.replacement`, "replacement object\n");
+		const loaded = createHash("sha256").update(await readFile(library)).digest("hex");
+		const { result, trace } = await capture(mode, { files: true, library });
+		expect(result.success).toBe(false);
+		expect(result.code).toBe(125);
+		expect(trace.toString()).toContain(loaded);
+		expect(result.stderr).toContain("backing file changed");
+		expect(() => parseCfdMappedRuntimeTrace(trace)).toThrow();
+		expect(processExists(tracePid(trace))).toBe(false);
+	});
+
+	test.each([["replace-load-segment", "load segment differs"], ["unmap-dynamic", "no current backing mapping"],
+		["brk-shrink", "no current backing mapping"]] as const)("rejects stale mapping association after %s", async (mode, error) => {
+		const { result, trace } = await capture(mode, { files: true });
+		expect(result.code).toBe(125);
+		expect(result.stderr).toContain(error);
+		expect(() => parseCfdMappedRuntimeTrace(trace)).toThrow();
+		expect(processExists(tracePid(trace))).toBe(false);
+	});
+
+	test.each(["uring-setup", "uring-enter", "uring-register"])("rejects kernel worker FD operations before %s executes", async (mode) => {
+		const { result, trace } = await capture(mode, { files: true });
+		expect(result.code).toBe(125);
+		expect(result.stderr).toContain("io_uring is unsupported");
+		expect(() => parseCfdMappedRuntimeTrace(trace)).toThrow();
+		expect(processExists(tracePid(trace))).toBe(false);
+	});
+
+	test.each([["shmat", "legacy mapping"], ["shmdt", "legacy mapping"], ["uselib", "legacy mapping"],
+		["remap-file-pages", "legacy mapping"], ["map-vdso", "vDSO remapping"], ["map-huge", "huge-page mapping"]] as const)("rejects unsupported mapping route %s", async (mode, error) => {
+		const { result, trace } = await capture(mode, { files: true });
+		expect(result.code).toBe(125);
+		expect(result.stderr).toContain(error);
+		expect(() => parseCfdMappedRuntimeTrace(trace)).toThrow();
+		expect(processExists(tracePid(trace))).toBe(false);
 	});
 
 	test("observer cannot overwrite output through application-reused descriptors", async () => {
