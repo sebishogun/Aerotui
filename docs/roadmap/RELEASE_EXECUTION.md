@@ -4931,6 +4931,32 @@ inspected PNG/SVG plots are retained in
 desktop window opened. The next initializer diagnostic is a separate experiment;
 it does not change this failed verdict or the production solver configuration.
 
+## 2026-09-07 — Reject unsuitable potential-flow starting fields (#416)
+
+The initialization hypothesis received four bounded native checks on private
+copies. Two exited zero but produced the wrong freestream; a third rejected its
+initial flux balance, and the fourth's explicit velocity-potential boundary
+restored mean through-flow but failed its declared maximum farfield velocity
+error (1.3924%, limit 1%). Its relative outer mass-flux imbalance passes at
+3.58e-17 versus 1e-8. A further bounded cell-centre post-process locates a
+4,584.70 m/s peak immediately beside the trailing edge. No candidate was used
+for a new RANS solve; no threshold, production template or support entry changed.
+
+The first prototype's field reader assumed ASCII although the case writes
+binary output. Its existing native output was retained and assessed with a
+checked Linux float64/int32 reader. Nine binary-reader/farfield controls pass.
+A later multiline boundary-parser correction likewise reuses the completed
+output. Native execution and semantic acceptance are recorded separately;
+neither the successful exits nor finite arrays are counted as valid RANS
+initialization. All owned groups are absent, and no desktop window was opened.
+
+The [surface assessment](../architecture/cfd-surface-assessment.md) records the
+boundary reasoning, restoration checks and limitations. Complete diagnostics
+are retained in
+`.worktrees/release-evidence/cfd-potential-initialization-20260907/`. The original
+fresh 9,000 endpoint remains failed and unchanged. Release artifact work can
+continue independently while the CFD convergence gate remains open.
+
 ## 2026-09-07 — Fresh long-window CFD study launched (#416)
 
 A fresh run starts from the original uniform fields on the exact denser-geometry

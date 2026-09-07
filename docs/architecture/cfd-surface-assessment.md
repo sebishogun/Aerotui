@@ -258,6 +258,44 @@ and inspected installed source describe this velocity/flux calculation. Whether
 it improves this case is a hypothesis to test, not an established correction.
 No production template, model, acceptance limit or support entry has changed.
 
+## Potential-flow initialization diagnostic: rejected
+
+Four private initializer configurations were checked before allowing another
+long RANS solve. None produced an accepted starting field. The first two native
+commands exited zero but farfield-owner velocities were far below the required
+freestream. Inspection of Foundation's `createFields.H` showed that the utility
+zeros internal U and infers the potential boundary from the pressure boundary;
+blindly reusing the RANS mixed boundaries did not preserve the intended
+through-flow. The original ASCII-only assessment reader also failed on native
+binary fields; a count/delimiter/finite-value-checked Linux DP/Int32 reader was
+used to assess the existing outputs without repeating those native commands.
+
+A velocity-imposed/all-Neumann-pressure configuration stopped in `adjustPhi`:
+the initial internal flux was zero, so its normalization was effectively zero
+despite printed matching boundary inflow/outflow. The fourth diagnostic used
+an explicitly supplied Neumann velocity-potential field and gauge reference.
+Its dummy initializer pressure field was not solved. It separately required
+boundary flux closure and farfield-owner velocity checks, then restored the
+actual RANS U/pressure boundary metadata and all solver dictionaries. Only the
+computed internal U and new phi would differ from the original RANS inputs.
+
+That native initializer exited zero in 9.41 seconds. The independent outer
+flux imbalance is 3.58e-17 relative to total absolute flux, within its
+predeclared 1e-8 bound. However, maximum farfield-owner velocity error is
+**1.3924%**, exceeding the **1%** bound declared before this attempt. A separate
+native cell-centre diagnostic on a private copy locates the largest internal
+speed, **4,584.70 m/s** (89.82 times freestream), immediately beside the trailing
+edge at x/c = 1.000000938, z/c = -6.72e-8. These observations do not establish
+the cause of the original RANS drift, but they rule out accepting this
+initializer on its current evidence. The 1% limit was not relaxed.
+
+All initializer/diagnostic commands are terminal with owned groups absent.
+The generated fields, rejected configurations, native errors, reader repairs
+and unchanged-source checks are retained. No new RANS solve, production
+initializer or qualification entry was created. Further work must resolve the
+original iterative convergence and grid/geometry sensitivity, rather than
+substitute these finite but unsuitable potential-flow fields.
+
 ## Evidence and remaining work
 
 The local evidence archive is
