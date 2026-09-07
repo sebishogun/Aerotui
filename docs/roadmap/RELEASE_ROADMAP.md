@@ -410,8 +410,13 @@ established. The coarse result also retains its documented continuation caveat.
 The subsequent [surface assessment](../architecture/cfd-surface-assessment.md)
 reproduces native force/moment components from exported fields on all three
 levels and compares pressure against the pinned experiment. Persistent
-leading-edge ripples are tracked in #416. A denser-geometry control has passed
-mesh checks and its bounded fresh solve is in progress. Original Ladson moment
+leading-edge ripples are tracked in #416. The denser-geometry control completed
+4,500 fresh iterations but failed all three force-stability limits. Its wall
+geometry error and pressure ripples decrease, while the unconverged pressure
+station RMSE worsens. Actual wall and volume mesh counts also change, so it
+establishes neither converged geometry sensitivity nor an accuracy improvement.
+Recorded solver-control work and fresh converged comparisons remain required.
+Original Ladson moment
 tables supply a pressure-only comparison, with unknown uncertainty and source
 discrepancies retained. Reviewed grid/geometry uncertainty, pressure/moment
 acceptance, fresh repeats and perturbations remain required. No production mesh

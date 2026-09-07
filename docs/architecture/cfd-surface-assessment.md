@@ -97,6 +97,65 @@ CL at 10 degrees by about 0.00000659. Neither source was silently rewritten.
 The moment values above come from the PDF; the earlier force audit retains its
 pinned TMR data. The two 5.95-million series are not exact Re-6-million matches.
 
+## Denser geometry control: completed, force convergence failed
+
+The #416 control completed its predeclared 4,500 fresh iterations in 2,611.71
+seconds, within the 10,800-second deadline. The solver exited zero; its group
+and all processes carrying the private run environment were checked absent.
+All 16 input files remained unchanged, with 4,501 ordered finite force and y+
+rows. This is a completed **unconverged** solve, not a successful qualification.
+
+Formula sampling increased from 257 to 1,025 points per side. Domain, target
+mesh-size law, first-cell height, layer growth, fan density, physical/model
+inputs and solver controls stayed fixed. Regeneration changed the actual mesh:
+
+| Measurement | Original medium, 257 points/side | Control, 1,025 points/side |
+|---|---:|---:|
+| Volume cells | 317,311 | 359,493 |
+| Wall faces | 2,532 | 3,296 |
+| Maximum non-orthogonality | 66.2974° | 64.4739° |
+| Maximum skewness | 0.584472 | 0.552347 |
+| Maximum wall-midpoint normal projection error / chord | 9.43128e-6 | 6.89792e-7 |
+| Leading-edge midpoint tangent-angle RMS | 0.668173° | 0.021594° |
+
+The independent geometry audit reads the actual Gmsh wall quads, checks their
+closed extruded contour, and compares their midpoints with the corrected formula.
+Normal error is a projection onto the analytic midpoint normal, not a
+closest-point distance or a continuous maximum. The angle RMS is weighted by
+wall-edge length over faces centered at x/c ≤ 0.02. Analytic derivative,
+endpoint and weighted-RMS controls pass. Geometry and actual mesh both change;
+this is not an unchanged-grid experiment.
+
+At iteration 4,500, CL/CD/CM are 1.05506546 / 0.01310706 / 0.00899635. Residuals
+p/U/nuTilda are 5.60e-6 / 3.85e-7 / 1.48e-6 and maximum y+ is 0.530481, passing
+their existing limits. All three last-100 force spans fail:
+
+| Coefficient | Observed span | Existing maximum |
+|---|---:|---:|
+| CL | 0.00454297 | 0.001 |
+| CD | 0.000350357 | 0.0001 |
+| CM | 0.00149543 | 0.001 |
+
+The inspected history shows continuing drift and growing small oscillations.
+SA clipping occurred 2,133 times, last at iteration 2,613; none occurred in the
+final window. Residual and wall checks alone do not establish convergence.
+
+Two bounded native post-process commands used a private copy of the failed
+endpoint. Independent pressure/shear force and moment reconstruction passes the
+same limits as the earlier assessment and reproduces the saved coefficients.
+The unsmoothed upper Cp has zero local extrema in x/c 0.003–0.02, versus 26 for
+the original medium and fine snapshots. At the same 22 Gregory stations,
+however, RMSE is 0.143240 and chord-weighted RMSE is 0.0507744, both worse than
+the original medium values. Maximum absolute difference is 0.392847. A smoother
+snapshot is not evidence of greater experimental accuracy, and its unconverged
+state prevents a settled geometry-sensitivity conclusion. All reference
+Reynolds-number and uncertainty caveats above still apply.
+
+Next work must resolve the drift/oscillation under recorded solver controls on
+the fixed new mesh, then obtain fresh converged geometry/refinement comparisons.
+The failed endpoint and original limits remain retained; the original run was
+not extended or restarted. No production template or support entry changed.
+
 ## Evidence and remaining work
 
 The local evidence archive is
@@ -106,6 +165,13 @@ native and integrated components, pressure samples and metrics, PNG/SVG plots,
 original reference sources, rendered report pages, transcription, reproduction
 scripts and a verified `SHA256SUMS`. The scripts reuse the existing native
 post-processing workflow and operate on private copies.
+
+The completed #416 control and its separate assessment are retained in
+`.worktrees/release-evidence/cfd-geometry416-result-20260907/`. This includes the
+actual mesh, initial/final fields, complete solver history, input hashes,
+post-processing logs, geometry audit, unsmoothed pressure and force-history
+PNG/SVG plots, reference inputs and reproduction scripts. Both plots were
+inspected after the owned processes had exited. No TUI changed or opened.
 
 The pressure and moment references are now assessed diagnostically. Reviewed
 uncertainty/tolerances, geometry sensitivity, non-monotonic grid error, fresh

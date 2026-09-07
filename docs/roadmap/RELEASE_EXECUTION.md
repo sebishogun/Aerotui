@@ -4578,3 +4578,47 @@ Evidence: `.worktrees/release-evidence/native-command-lifecycle-20260907/`.
 A complete corrected full-suite run with a larger explicit budget remains
 required. The original #416 geometry-control solver is still running under its
 recorded identity, without any restart or changes to its case.
+
+## 2026-09-07 — Retain completed denser-geometry failure and inspect saved fields (#416)
+
+The original #416 solver (PID 2007967, recorded start identity; session 38597)
+completed all 4,500 fresh iterations in 2,611.71 seconds, exit zero, within the
+fixed 10,800-second deadline. All 16 inputs remain unchanged and all 4,501 force
+and wall rows are finite and ordered. Its process group and private-environment
+descendants are gone. The run was neither restarted nor extended.
+
+The control's 359,493 cells and 3,296 wall faces compare with 317,311 / 2,532 for
+the original medium mesh. Direct Gmsh wall reconstruction confirms smaller
+formula-representation error: maximum midpoint normal projection error falls
+from 9.43128e-6 to 6.89792e-7 chord, and arc-length-weighted leading-edge
+midpoint tangent-angle RMS falls from 0.668173° to 0.021594°. These are sampled
+geometric metrics, not continuous distance bounds. The target size law and
+physical/model/solver files are unchanged, but the actual mesh changes too.
+
+The endpoint passes residual and y+ checks but fails all three last-100 force
+spans: CL 0.00454297 > 0.001; CD 0.000350357 > 0.0001; CM 0.00149543 > 0.001.
+Its CL/CD/CM are 1.05506546 / 0.01310706 / 0.00899635. The inspected history
+shows remaining drift and growing small oscillations. This is retained as a
+failed convergence result, with no changes to acceptance limits.
+
+Two native post-process commands on a private saved-field copy pass independent
+pressure/shear force/moment reconstruction and reproduce those coefficients.
+Their groups exited before plot inspection. The unsmoothed Cp snapshot has no
+local extrema in x/c 0.003–0.02, versus 26 for the prior medium and fine cases.
+Yet covered-station Gregory RMSE worsens to 0.143240 (chord-weighted 0.0507744).
+The same 22 of 24 stations are covered without extrapolation. Unconverged flow,
+changed actual mesh and reference Reynolds-number/uncertainty limits prevent an
+accuracy or geometry-fix verdict. No qualification support was promoted.
+
+Evidence: `.worktrees/release-evidence/cfd-geometry416-result-20260907/`, with
+the completed case, input invariants, full histories, geometry/post-processing
+audits, sources, scripts and inspected PNG/SVG plots. The
+[surface assessment](../architecture/cfd-surface-assessment.md) records methods
+and remaining work. No TUI changed or opened. The next CFD study must isolate
+the convergence problem under recorded solver controls on the fixed mesh before
+a fresh converged geometry/refinement comparison can establish improvement.
+
+The result archive verifies 148 file checksums. Documentation/security checks
+pass (58 tests, 2,214 assertions); `git diff --check` passes. The source worktree
+stayed frozen through the separate full-suite run at `cb8239e7`; its completed
+result and single cache-test failure are handled separately below.
