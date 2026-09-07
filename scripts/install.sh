@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # =============================================================================
-# AeroTUI Installation Script
-# Installs AeroTUI and all dependencies including OpenVSP
+# AeroTUI developer/source bootstrap (requires Bun and a source checkout).
+# Native Linux release installation: scripts/install-native-linux.sh.
+# See docs/guides/native-linux-installation.md for its acceptance limits.
 # =============================================================================
 
 set -e  # Exit on error

@@ -4831,6 +4831,73 @@ or desktop screenshot was opened for this metadata-only change. Earlier #422
 archives already use the same restricted projection; raw local captures were
 not published. The wider security audit remains open.
 
+## 2026-09-07 — Native Linux installation and prepared student acceptance (#425/#426)
+
+A clean non-root Debian bookworm container reproduced the top-level bootstrap's
+Bun requirement after accepting its prompt. This route still expects source
+and installs unrelated optional dependencies. #425 adds a separate native Linux
+installer: explicit version selection or a locally pinned artifact, read-only
+plan, per-user destination, SHA-256/ELF target/bounded native-version checks,
+private staging, atomic activation, repeat installation, repair, verified
+rollback and uninstall with student data preserved. Each release stores its own
+previous pointer; the executable and rollback state switch together. Foreign
+entries and destination symlinks are refused. Downloads and local copies are
+bounded; cancellation settles the owned transfer process. No shell profiles or
+optional solvers are changed. The legacy bootstrap is labelled as development
+setup and links to the native guide.
+
+The release workflow now tests the installer against its built Linux executable
+and produces/verifies `SHA256SUMS` for the five raw binaries and installer before
+its existing upload step. CI also runs the installer controls, real compiled
+installation smoke and private screenshot-metadata controls. No workflow was
+dispatched, nor any release/tag/push performed. Versioned archives, the canonical
+manifest, SBOM/signing/provenance, live release-download acceptance and package
+channels remain R10 gates. The raw-binary installer does not extract archives.
+
+Verification:
+
+- **18 black-box controls pass**: synthetic version upgrades, rollback, preserved
+  data, hash/target/version failures, repeat installation, repair of changed bytes
+  or missing permissions/link, foreign paths, locks, partial downloads, duplicate
+  checksums and real transfer-process interruption. Only candidate-version
+  execution and the transfer command are mocked; filesystem/hash/activation work
+  is real. The initial absent-implementation failures and a subsequently repaired
+  over-broad timeout fixture are retained.
+- **Real Debian x64 acceptance passes in 6.38 seconds** using image digest
+  `96e378d7e6531ac9a15ad505478fcc2e69f371b10f5cdf87857c4b8188404716`,
+  non-root UID 65534, no network, no Bun/source/solvers, read-only mounts and a
+  private executable tmpfs. It installs, replaces with different native bytes,
+  repeats, rolls back, rejects a corrupt checksum, repairs changed bytes and
+  uninstalls while preserving saved student data. The installed executable also
+  initializes/searches the embedded catalogue outside the checkout. Both real
+  builds report **0.7.2**: this is byte replacement/rollback evidence, not a
+  published-version data migration test. The container is absent afterward.
+- Current binary SHA-256:
+  `9c9c195fd2b0745b83cf93ec35e9994fac7ea64b8c3c5a8c221862c56ccfd60e`;
+  previous development binary:
+  `609e16dfc9e9b177271fe83ad108e7efca7a3aa0fad878f52fbd7c205d56f3ec`.
+  Initial container acceptance correctly refused execution on Docker's default
+  `noexec` tmpfs; the corrected harness explicitly allows execution. That failed
+  run and its mount diagnosis are retained, not counted as an installer pass.
+- **77 release/workflow/installer/docs tests pass**, 2,388 assertions in five
+  files; ShellCheck 0.9.0 reports no warning/error for both shell scripts; lint
+  and shell syntax checks pass. The source suite at `ddd9ee87` was already
+  complete before these installer-only changes; it was not restarted.
+
+Evidence is retained in
+`.worktrees/release-evidence/native-installer-425-20260907/`. Linux ARM64 selection
+exists but was not executed natively; other Linux families, macOS and Windows
+remain unaccepted. Full optional-dependency install/repair is still separate.
+No TUI changed or desktop window opened for this work.
+
+The [student protocol](../guides/student-release-acceptance.md) and blank results
+sheet are prepared under #426. They define candidate/platform/qualification
+readiness, independent task cards, timing/intervention records, data/export
+evidence, the deliberately unconverged-result interpretation task and the
+roadmap's proposed four-of-five/all-five targets. No participants were recruited
+and no trials took place. The positive CFD exercise remains not run until a
+reviewed qualified tuple exists; this preparation does not close R11.
+
 ## 2026-09-07 — Fresh long-window CFD study launched (#416)
 
 A fresh run starts from the original uniform fields on the exact denser-geometry

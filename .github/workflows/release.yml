@@ -154,6 +154,19 @@ jobs:
             --candidate-cache "$GITHUB_WORKSPACE/node_modules/.cache/aerotui-native" \
             --output "$(mktemp -d)/reproducibility"
 
+      - name: Verify native installer and prepare checksums
+        run: |
+          set -euo pipefail
+          timeout 90s python3 scripts/ci/test-native-installer.py
+          timeout 120s bash scripts/ci/smoke-native-installer.sh scripts/install-native-linux.sh ./dist/aerotui-linux-x64
+          cp scripts/install-native-linux.sh dist/install-native-linux.sh
+          (
+            cd dist
+            sha256sum aerotui-linux-x64 aerotui-linux-arm64 aerotui-windows-x64.exe \
+              aerotui-darwin-x64 aerotui-darwin-arm64 install-native-linux.sh > SHA256SUMS
+            sha256sum --check --strict SHA256SUMS
+          )
+
       - name: Create / update GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:

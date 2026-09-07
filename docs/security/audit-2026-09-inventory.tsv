@@ -46,8 +46,10 @@ scripts/ci/check-build-reproducibility.py	8	pending
 scripts/ci/fetch-native-opentui.ts	8	pending
 scripts/ci/fixtures/opentui-protocol.ts	8	pending
 scripts/ci/smoke-compiled-tui.py	8	pending
+scripts/ci/smoke-native-installer.sh	8	pending
 scripts/ci/smoke-terminal-protocol.py	8	pending
 scripts/ci/test-build-reproducibility.py	8	pending
+scripts/ci/test-native-installer.py	8	pending
 scripts/ci/test-smoke-cleanup.py	8	pending
 scripts/dev/adapter-plot-preview.ts	8	pending
 scripts/dev/airfoil-fill-check.ts	8	pending
@@ -113,6 +115,7 @@ scripts/e2e/vsp-detect-verify.sh	8	pending
 scripts/e2e/wireframe-verify.sh	8	pending
 scripts/generate-runtime-assets.ts	8	pending
 scripts/import-uiuc.ts	5	pending
+scripts/install-native-linux.sh	8	pending
 scripts/install-openvsp-linux.sh	2	fixed
 scripts/install.sh	2	pending
 scripts/native-opentui-manifest.ts	8	pending

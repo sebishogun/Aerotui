@@ -71,6 +71,11 @@ jobs:
       - name: Test release reproducibility verifier
         run: timeout 45s python3 scripts/ci/test-build-reproducibility.py
 
+      - name: Test native installer and private screenshot metadata
+        run: |
+          timeout 90s python3 scripts/ci/test-native-installer.py
+          timeout 30s python3 scripts/e2e/test-focused-window.py
+
       - name: Build CLI binary (single source src/cli/index.ts)
         run: bun run build
 
@@ -81,3 +86,4 @@ jobs:
           AEROTUI_TEST_BINARY="$PWD/aerotui" bun test --isolate --test-name-pattern 'production MCP server' src/__tests__/mcp/cfd-resources.test.ts
           python3 scripts/ci/test-smoke-cleanup.py
           python3 scripts/ci/smoke-compiled-tui.py ./aerotui
+          timeout 120s bash scripts/ci/smoke-native-installer.sh scripts/install-native-linux.sh ./aerotui

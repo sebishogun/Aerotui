@@ -736,7 +736,11 @@ publication controls are prepared and separately verified before public access.
   never rebuild from a mutable branch or bundle optional solvers.
 - [ ] Verify hashes, archive paths, exact target selection, private temp cleanup,
   atomic replacement and repeated installs. Package-manager channels own their
-  update lifecycle; no silent executable self-replacement.
+  update lifecycle; no silent executable self-replacement. The raw-executable
+  Linux installer now has scoped clean Debian x64 install/replacement/rollback/
+  repair/uninstall evidence (#425). Archive extraction, canonical manifests,
+  live download acceptance and other native targets remain; see the
+  [native installer guide](../guides/native-linux-installation.md).
 - [ ] Prepare required signing/notarization identities, attestations and protected
   publisher environments. Fail stable publication when mandatory credentials,
   signatures, reviewed inputs or immutable public download URLs are absent.
@@ -768,6 +772,8 @@ and on native runners; publication is a separate controlled final action.
 - [ ] Test the candidate with at least five previously untrained students,
   covering Windows, macOS and Linux where they are advertised. Use only the
   shipped guidance; record interventions, task times and misunderstood results.
+  The [protocol and blank results sheet](../guides/student-release-acceptance.md)
+  are prepared under #426; no trials or recruitment have taken place.
 - [ ] Proposed acceptance target: at least four of five complete the basic
   exercise and CFD setup/run/export without developer intervention; all can
   identify a deliberately unconverged result as not established trustworthy

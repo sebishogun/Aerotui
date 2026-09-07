@@ -73,4 +73,15 @@ describe("release integrity contract", () => {
 			expect(tag).toBeGreaterThan(commit);
 		}
 	});
+
+	test("native installer and target checksums are verified before upload", () => {
+		const prepare = releaseWorkflow.indexOf("Verify native installer and prepare checksums");
+		expect(prepare).toBeGreaterThan(releaseWorkflow.indexOf("Verify independent frozen builds"));
+		expect(prepare).toBeLessThan(releaseWorkflow.indexOf("softprops/action-gh-release"));
+		const step = releaseWorkflow.slice(prepare, releaseWorkflow.indexOf("Create / update GitHub Release"));
+		for (const asset of ["aerotui-linux-x64", "aerotui-linux-arm64", "aerotui-windows-x64.exe", "aerotui-darwin-x64", "aerotui-darwin-arm64", "install-native-linux.sh"]) expect(step).toContain(asset);
+		expect(step).toContain("test-native-installer.py");
+		expect(step).toContain("smoke-native-installer.sh");
+		expect(step).toContain("sha256sum --check --strict SHA256SUMS");
+	});
 });
