@@ -4660,3 +4660,50 @@ release documentation; no runtime build, native behavior or TUI changes, so no
 desktop window or screenshot was needed. Evidence is retained under
 `.worktrees/release-evidence/cache-reader-deadline-20260907/`. A new complete
 suite on the repaired clean source remains required before claiming a full pass.
+
+## 2026-09-07 — Full suite passes; required native CFD tests now fail missing prerequisites (#419/#420/#421)
+
+The full isolated suite completed at clean, unchanged `c6f5c83d`: **4,004 pass,
+105 skip, zero fail**, 255,654 assertions across 301 files. The driver recorded
+exit zero after 945.25 seconds within the 1,800-second deadline, with matching
+initial/final source commits and clean final status. The group and every process
+with its private environment markers are gone. This verifies #419's complete
+suite acceptance. The optional skips are not live integration passes.
+
+Review of those live gates reproduced #420: explicitly enabled Gmsh and SU2
+tests still exited zero with no passing tests when required executables were
+missing, wrong-version or failed their version probes. Eight bounded child
+runs confirmed all six enabled failures were silently skipped, while the two
+disabled controls correctly skipped. The repair throws an actionable prerequisite
+error when enabled; opt-out behavior remains unchanged. Eleven actual test-runner
+subprocess regressions cover both tools, SU2's Gmsh prerequisite, absent tools,
+version mismatches, failed probes and opt-out. Nine fail before the repair and
+all eleven pass afterward. No fake executable reaches meshing or solving.
+
+A real positive run using corrected SU2 8.5.0 and Gmsh 4.15.2 passed both SU2
+smoke cases, including all 200 iterations and required surface/y+ output when
+surface export is disabled. It exposed #421 in the old Gmsh assertion: the
+current boundary-layer mesh is mixed, not prism-only. The repaired native test
+counts **2,588 hexahedra + 6,815 prisms = 9,403 volume cells**, verifies one
+0.1-chord spanwise layer, positive volume and all four markers, then regenerates
+the mesh and requires the same digest:
+`b6388dc2c953e634270651b7d7ebce12c5792fd5f2c5c4a3f0052b7d078f2ad4`.
+Both generation calls share a 30-second abort budget inside the longer test
+deadline. Explicit evidence retention preserves the two meshes after owned
+commands finish; routine runs remove them.
+
+Final maintained prerequisite/Gmsh checks pass **12 tests / 81 assertions**;
+the two SU2 cases are deliberately disabled in that selection because their
+unchanged positive candidate already passed the separate real run. Normalizing
+only relative import paths binds that candidate to the final SU2 test source.
+Typecheck, lint (670 files), documentation/security checks (58 tests / 2,214
+assertions) and diff checks pass. The new regression file is pending in the
+security inventory: 798 paths, 774 pending, 18 fixed and six reviewed clean.
+This does not complete the security audit or certify either CFD backend.
+
+Evidence: `.worktrees/release-evidence/full-suite-419-20260907/` and
+`cfd-live-prerequisites-20260907/`. The complete suite binds the stated earlier
+commit; the later test-only changes have the focused and real checks above.
+No application/runtime source, native build or UI changed, so no desktop
+window, screenshot or repeat visual test was needed. All completed native and
+test process groups and private-environment descendants are gone.

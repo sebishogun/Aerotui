@@ -639,8 +639,12 @@ without hidden controls or corrupted layout on the supported terminal matrix.
   the cache lookup its own stricter 1.5-second report deadline after imports,
   with a separate bounded process lifetime and tree cleanup. All 24 detection
   tests pass; delayed-start and missing-cache controls confirm the distinction.
-  A passing complete suite on the repaired source and required live jobs remain
-  required; the skips do not establish live integration acceptance.
+  The complete run at clean `c6f5c83d` now passes: 4,004 tests, 105 optional
+  skips, zero failures, 255,654 assertions. Subsequent #420/#421 focused checks
+  make explicitly enabled Gmsh/SU2 prerequisites fail instead of skip and verify
+  the real mixed boundary-layer mesh and its repeat digest. Real SU2 smoke
+  routes also pass. These diagnostic checks do not replace qualification or
+  the remaining native jobs; the optional skips remain explicit.
 - [ ] Measure startup/time-to-interaction, search, resize, representative solver
   work, parsing and large-data export on named hardware. Revalidate the targets
   in the historical roadmap; do not carry old “achieved” timings into a new claim.

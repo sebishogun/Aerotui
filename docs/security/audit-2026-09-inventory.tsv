@@ -217,6 +217,7 @@ src/__tests__/fixtures/xfoil/visc-toggle-xfoil.sh	3	pending
 src/__tests__/golden/chat-workspace.golden.test.tsx	7	pending
 src/__tests__/golden/results-tabs-narrow.test.tsx	8	pending
 src/__tests__/integration/calculix-owned.integration.test.ts	5	pending
+src/__tests__/integration/cfd-live-prerequisites.test.ts	3	pending
 src/__tests__/integration/cfd-qualification-workflow.test.ts	3	pending
 src/__tests__/integration/cfd-runtime-audit.integration.test.ts	3	pending
 src/__tests__/integration/cfd-runtime-threads.integration.test.ts	3	pending

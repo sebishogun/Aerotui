@@ -46,7 +46,8 @@ const skipReason = !enabled
 					? `requires Gmsh 4.15.2, detected ${gmshVersion ?? "an unreadable version"}`
 					: undefined;
 
-const liveTest = skipReason ? test.skip : test;
+if (enabled && skipReason) throw new Error(`SU2 live integration prerequisites failed: ${skipReason}`);
+const liveTest = enabled ? test : test.skip;
 const liveTestName = skipReason
 	? `SU2 live integration skipped: ${skipReason}`
 	: "runs the generated NACA 0012 case through SU2 8.5.0";
