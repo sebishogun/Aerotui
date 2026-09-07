@@ -216,6 +216,7 @@ src/__tests__/integration/readme-shots-script.test.ts	5	pending
 src/__tests__/integration/release-contract.test.ts	1	reviewed-clean
 src/__tests__/integration/runtime-asset-catalog.test.ts	8	pending
 src/__tests__/integration/su2-live.integration.test.ts	3	pending
+src/__tests__/integration/su2-setup.integration.test.ts	1	pending
 src/__tests__/integration/vsp-demo-build.integration.test.ts	5	pending
 src/__tests__/integration/vsp-wing-builder.integration.test.ts	5	pending
 src/__tests__/integration/vspaero-integrity.integration.test.ts	5	pending
@@ -257,6 +258,7 @@ src/__tests__/integrations/cfd/su2-artifacts.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-config.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-discovery.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-history-parser.test.ts	3	pending
+src/__tests__/integrations/cfd/su2-setup.test.ts	1	pending
 src/__tests__/integrations/dependency-catalog.test.ts	5	pending
 src/__tests__/integrations/dependency-cfd-probe.test.ts	5	pending
 src/__tests__/integrations/dependency-collector.test.ts	5	pending
@@ -436,6 +438,7 @@ src/cli/doctor.ts	4	pending
 src/cli/index.ts	4	pending
 src/cli/mcp-server.ts	4	pending
 src/cli/registry.ts	4	pending
+src/cli/setup.ts	1	pending
 src/cli/upng-shim.ts	4	pending
 src/config/loader.ts	4	pending
 src/config/theme.ts	4	pending
@@ -527,6 +530,9 @@ src/integrations/cfd/su2/config.ts	3	pending
 src/integrations/cfd/su2/discovery.ts	3	pending
 src/integrations/cfd/su2/history-parser.ts	3	pending
 src/integrations/cfd/su2/presets.ts	3	pending
+src/integrations/cfd/su2/selection.ts	1	pending
+src/integrations/cfd/su2/setup-verification.ts	1	pending
+src/integrations/cfd/su2/setup.ts	1	pending
 src/integrations/cfd/su2/surface-parser.ts	3	pending
 src/integrations/cfd/types.ts	3	pending
 src/integrations/cfd/wall-resolution.ts	3	pending

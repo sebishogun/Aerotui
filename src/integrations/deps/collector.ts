@@ -20,6 +20,8 @@ export type DependencyProbeMode = "detect" | "verify";
 export interface DependencyProbeContext {
 	readonly signal: AbortSignal;
 	readonly mode: DependencyProbeMode;
+	/** Selected feature scope can distinguish tools belonging to separate setups. */
+	readonly features?: readonly string[];
 }
 /** Adapters must pass this signal to every owned process/network operation. */
 export type DependencyProbe = (id: DependencyId, context: DependencyProbeContext) => Promise<DependencyObservation>;
@@ -127,7 +129,7 @@ export async function collectDependencyReport(
 			const pending = Promise.resolve().then(() => {
 				if (child.signal.aborted) return inconclusive(id, reason(), false);
 				attempted = true;
-				return probe(id, { signal: child.signal, mode });
+				return probe(id, { signal: child.signal, mode, features: initial.selectedFeatures });
 			}).then((observed) => {
 				if (observed.id !== id) throw new TypeError("Probe returned a different dependency identity");
 				return createDependencyObservation(observed);

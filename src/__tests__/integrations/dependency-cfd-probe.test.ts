@@ -1,4 +1,6 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import { SharedInspection } from "../../integrations/shared-inspection";
+import { CfdError } from "../../integrations/cfd/errors";
 import { createCfdDependencyProbe, type CfdDependencyProbeOptions } from "../../integrations/deps/cfd-probe";
 import { getHostDependencyReport } from "../../integrations/deps/host-probe";
 import type { OpenFOAMCapabilityProbeResult, OpenFOAMEnvironmentFacts } from "../../integrations/cfd/openfoam/probe";
@@ -12,6 +14,8 @@ const passed: OpenFOAMCapabilityProbeResult = { executableProbePassed: true, mod
 const result = (stdout = ""): RunCommandTreeResult => ({ success: true, output: stdout, stdout, stderr: "", code: 0, signal: null, timedOut: false, cancelled: false, outputLimitExceeded: false, spawnFailed: false });
 const detect = { mode: "detect" as const, signal: new AbortController().signal };
 const verify = { ...detect, mode: "verify" as const };
+const su2Passed = { version: "8.5.0", iterations: 1, lastIteration: 0, CL: 0, CD: 0.1, CM: 0,
+	residuals: { p: 0.1, U: 0.1, V: 0.1, W: 0.1, nuTilda: 0.1 }, surfacePoints: 20, maximumYPlus: 30 };
 const options: CfdDependencyProbeOptions = {
 	detectOpenFOAM: async () => facts, openFOAMSetupKey: async () => "setup-1", openFOAMFingerprint: async () => "files-1",
 	resolve: async () => ({ state: "missing", reason: "Not found on PATH" }),
@@ -92,6 +96,78 @@ test("SU2 help/version evidence remains separate from an owned CFD solve", async
 	expect(status.state).toBe("detected");
 	expect(status.version).toBe("8.5.0");
 	expect(status.qualification?.status).toBe("unsupported");
+});
+
+test("explicit SU2 verification shares one owned case between its solver and Gmsh", async () => {
+	let calls = 0;
+	const probe = createCfdDependencyProbe({ ...options,
+		resolve: async name => ({ state: "found", path: `/selected/${name}` }),
+		verifySu2: async () => { calls++; await Bun.sleep(10); return { version: "8.5.0", iterations: 1, lastIteration: 0,
+			CL: 0, CD: 0.1, CM: 0, residuals: { p: 0.1, U: 0.1, V: 0.1, W: 0.1, nuTilda: 0.1 }, surfacePoints: 20, maximumYPlus: 30 }; },
+	});
+	const states = await Promise.all(["su2", "gmsh"].map(id => probe(id as "su2" | "gmsh", { ...verify, features: ["su2"] })));
+	expect(calls).toBe(1);
+	expect(states.map(value => value.state)).toEqual(["operational", "operational"]);
+	expect(states[1].applicableFeatures).toEqual(["su2"]);
+	expect(states[0].qualification?.status).toBe("unsupported");
+});
+
+test("changing the SU2 pair inside the last file check rejects the old operation", async () => {
+	let prefix = "/selected", fingerprints = 0;
+	const probe = createCfdDependencyProbe({ ...options,
+		resolve: async name => ({ state: "found", path: `${prefix}/${name}` }),
+		executableFingerprint: async () => { if (++fingerprints === 6) prefix = "/replacement"; return "same-file"; },
+		verifySu2: async () => su2Passed,
+	});
+	expect((await probe("su2", { ...verify, features: ["su2"] })).state).toBe("not-checked");
+});
+
+test.each(["timeout", "cancellation"] as const)("an internal SU2 %s leaves both tools unverified", async code => {
+	const probe = createCfdDependencyProbe({ ...options,
+		resolve: async name => ({ state: "found", path: `/selected/${name}` }),
+		verifySu2: async () => { throw new CfdError(code, "Fixture interruption"); },
+	});
+	const states = await Promise.all(["su2", "gmsh"].map(id => probe(id as "su2" | "gmsh", { ...verify, features: ["su2"] })));
+	expect(states.map(value => value.state)).toEqual(["not-checked", "not-checked"]);
+});
+
+test("a failed SU2 case does not diagnose the selected Gmsh as broken", async () => {
+	const probe = createCfdDependencyProbe({ ...options,
+		resolve: async name => ({ state: "found", path: `/selected/${name}` }),
+		verifySu2: async () => { throw new CfdError("invalid-mesh", "Solver rejected its mesh metrics"); },
+	});
+	expect((await probe("gmsh", { ...verify, features: ["su2"] })).state).toBe("detected");
+});
+
+test("cancelling one SU2 reader preserves another reader's owned operation", async () => {
+	const controller = new AbortController(), other = new AbortController();
+	let started!: () => void, finish!: () => void, ownedSignal: AbortSignal | undefined;
+	const running = new Promise<void>(resolve => { started = resolve; });
+	let subscribed!: () => void;
+	const reading = new Promise<void>(resolve => { subscribed = resolve; });
+	const originalRead = SharedInspection.prototype.read;
+	const hook = spyOn(SharedInspection.prototype, "read").mockImplementation(function (this: SharedInspection<unknown>, signal?: AbortSignal) {
+		const pending = originalRead.call(this, signal);
+		if (signal === other.signal) subscribed();
+		return pending;
+	});
+	const probe = createCfdDependencyProbe({ ...options,
+		resolve: async name => ({ state: "found", path: `/selected/${name}` }),
+		verifySu2: async (_solver, _gmsh, signal) => {
+			ownedSignal = signal; started(); await new Promise<void>(resolve => { finish = resolve; }); return su2Passed;
+		},
+	});
+	try {
+		const first = probe("su2", { ...verify, features: ["su2"], signal: controller.signal });
+		await running;
+		const second = probe("gmsh", { ...verify, features: ["su2"], signal: other.signal });
+		await reading;
+		controller.abort();
+		expect((await first).state).toBe("not-checked");
+		expect(ownedSignal?.aborted).toBe(false);
+		finish();
+		expect((await second).state).toBe("operational");
+	} finally { finish?.(); hook.mockRestore(); }
 });
 
 test("the actual host report dispatches CFD identities to specialist evidence", async () => {

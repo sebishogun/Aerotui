@@ -22,6 +22,8 @@ export interface DependencyObservation {
 	readonly path?: string;
 	readonly version?: string;
 	readonly reason?: string;
+	/** Restrict evidence from a setup-specific tool to the features it actually checked. */
+	readonly applicableFeatures?: readonly FeatureId[];
 	/** Supplied by scientific support evaluation, never inferred from operation. */
 	readonly qualification?: Readonly<{
 		status: CfdSupportState;
@@ -59,6 +61,7 @@ export interface DependencyReportInput {
 
 export function createDependencyObservation(observation: DependencyObservation): DependencyObservation {
 	if (!isDependencyId(observation.id)) throw new TypeError(`Unknown dependency: ${observation.id}`);
+	if (observation.applicableFeatures && (!observation.applicableFeatures.length || observation.applicableFeatures.some(id => !isFeatureId(id)))) throw new TypeError("Invalid dependency evidence feature scope");
 	if (observation.state === "operational" && (
 		!observation.checks.some((check) => check.level === "operation" && check.outcome === "passed")
 		|| observation.checks.some((check) => check.outcome !== "passed")
@@ -75,6 +78,7 @@ export function createDependencyObservation(observation: DependencyObservation):
 		...(observation.path === undefined ? {} : { path: observation.path }),
 		...(observation.version === undefined ? {} : { version: observation.version }),
 		...(observation.reason === undefined ? {} : { reason: observation.reason }),
+		...(observation.applicableFeatures === undefined ? {} : { applicableFeatures: Object.freeze([...new Set(observation.applicableFeatures)]) }),
 		...(observation.qualification === undefined ? {} : { qualification: Object.freeze({
 			status: observation.qualification.status,
 			manifestRevision: observation.qualification.manifestRevision,
@@ -104,7 +108,8 @@ export function createDependencyReport(input: DependencyReportInput): UnifiedDep
 	}
 	const features = Object.fromEntries(Object.entries(FEATURE_CATALOG).map(([id, descriptor]) => {
 		const unmetRequirements = descriptor.requirements.filter((alternatives) =>
-			!alternatives.some((dependency) => dependencies[dependency].state === "operational"));
+			!alternatives.some((dependency) => dependencies[dependency].state === "operational"
+				&& (!dependencies[dependency].applicableFeatures || dependencies[dependency].applicableFeatures!.includes(id as FeatureId))));
 		return [id, Object.freeze({ ready: unmetRequirements.length === 0, unmetRequirements: Object.freeze(unmetRequirements) })];
 	})) as Record<FeatureId, FeatureReadiness>;
 	return Object.freeze({

@@ -14,6 +14,8 @@ import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { canonicalizeCfdGeometry } from "../cfd/geometry";
 import { createActivatedOpenFOAMRunner } from "../cfd/openfoam/command";
+import { resolveSu2Tools, validSu2Verification, type Su2SetupVerification } from "../cfd/su2/selection";
+import { CfdError } from "../cfd/errors";
 
 export interface CfdDependencyProbeOptions {
 	readonly resolve?: (name: string, options: CommandPathAsyncOptions) => Promise<CommandPathEvidence>;
@@ -24,6 +26,7 @@ export interface CfdDependencyProbeOptions {
 	readonly verifyOpenFOAM?: (facts: OpenFOAMEnvironmentFacts, signal: AbortSignal) => Promise<OpenFOAMCapabilityProbeResult>;
 	readonly support?: (query: CfdManifestQuery) => Promise<ResolvedCfdManifestSupport>;
 	readonly executableFingerprint?: (path: string) => Promise<string | null>;
+	readonly verifySu2?: (solver: string, gmsh: string, signal: AbortSignal) => Promise<Su2SetupVerification>;
 }
 const IDS = new Set<DependencyId>(["openfoam", "gmshToFoam", "checkMesh", "foamToVTK", "su2", "gmsh", "paraview"]);
 export function isCfdDependency(id: DependencyId): boolean { return IDS.has(id); }
@@ -57,6 +60,7 @@ export function createCfdDependencyProbe(options: CfdDependencyProbeOptions = {}
 	const support = options.support ?? (async query => (await import("../cfd/qualification/manifest")).resolveBundledCfdManifestSupport(query));
 	const fileIdentity = options.executableFingerprint ?? executableFingerprint;
 	const ownedChecks = new Map<string, SharedInspection<OpenFOAMCapabilityProbeResult>>();
+	const su2Checks = new Map<string, SharedInspection<Su2SetupVerification>>();
 	const identity = async (facts: OpenFOAMEnvironmentFacts): Promise<string | null> => {
 		const environment = executionEnvironmentKey();
 		const before = await setupKey();
@@ -70,7 +74,7 @@ export function createCfdDependencyProbe(options: CfdDependencyProbeOptions = {}
 		const fresh = await detect(signal);
 		return !!fresh && key === await identity(fresh) && !signal.aborted;
 	};
-	return async (id, context) => {
+	const probe: DependencyProbe = async (id, context) => {
 		if (!IDS.has(id)) throw new TypeError("Not a CFD dependency");
 		if (context.mode !== "detect" && context.mode !== "verify") throw new TypeError("Unknown dependency probe mode");
 		if (context.signal.aborted) return observation(id, "not-checked", "CFD setup check cancelled");
@@ -134,7 +138,13 @@ export function createCfdDependencyProbe(options: CfdDependencyProbeOptions = {}
 		}
 
 		const command = id === "su2" ? "SU2_CFD" : id;
-		let found = await resolve(command, { signal: context.signal });
+		const su2Mesh = id === "gmsh" && context.features?.includes("su2");
+		const su2Tools = id === "su2" || su2Mesh ? await resolveSu2Tools({ resolve, signal: context.signal }) : undefined;
+		let found = id === "su2" ? su2Tools!.solver : su2Mesh ? su2Tools!.gmsh : await resolve(command, { signal: context.signal });
+		if (su2Mesh && context.features?.some(feature => feature === "openfoam" || feature === "openfoam-fields")) {
+			const generic = await resolve(command, { signal: context.signal });
+			if (generic.path !== found.path || generic.state !== found.state) return observation(id, "not-checked", "The selected CFD features use different Gmsh installations; verify each feature separately");
+		}
 		let activated: OpenFOAMEnvironmentFacts | undefined;
 		if (found.state === "missing" && (id === "gmsh" || id === "paraview")) {
 			const facts = await detect(context.signal);
@@ -146,6 +156,60 @@ export function createCfdDependencyProbe(options: CfdDependencyProbeOptions = {}
 		const path = found.path;
 		const checks = [check("executable presence", "detection", "passed", "Executable path resolved")];
 		if (context.mode === "detect") return observation(id, "detected", "Executable found; operation has not been verified", checks, path);
+		if ((id === "su2" || su2Mesh) && context.features?.includes("su2")) {
+			const pair = su2Tools!;
+			if (pair.solver.state !== "found" || pair.gmsh.state !== "found") return observation(id, "not-checked", "Select usable SU2 and Gmsh executables before checking their operation", checks, path);
+			const solver = pair.solver.path, gmsh = pair.gmsh.path;
+			const pairKey = async (): Promise<string | null> => {
+				const environment = executionEnvironmentKey();
+				const fresh = await resolveSu2Tools({ resolve, signal: context.signal });
+				const [solverFile, gmshFile] = await Promise.all([fileIdentity(solver), fileIdentity(gmsh)]);
+				const after = await resolveSu2Tools({ resolve, signal: context.signal });
+				return !context.signal.aborted && environment === executionEnvironmentKey() && solverFile && gmshFile
+					&& fresh.revision === pair.revision && fresh.solver.path === solver && fresh.gmsh.path === gmsh
+					&& after.revision === fresh.revision && after.solver.state === "found" && after.solver.path === solver
+					&& after.gmsh.state === "found" && after.gmsh.path === gmsh
+					? JSON.stringify([fresh.revision, solverFile, gmshFile, environment]) : null;
+			};
+			const key = await pairKey();
+			if (!key) return observation(id, "not-checked", "SU2 setup changed during inspection; check again", checks, path);
+			let shared = su2Checks.get(key);
+			if (!shared || shared.cancelled) {
+				shared = new SharedInspection(async signal => {
+					if (options.verifySu2) return options.verifySu2(solver, gmsh, signal);
+					const { planSu2Setup } = await import("../cfd/su2/setup");
+					const { verifySu2Setup } = await import("../cfd/su2/setup-verification");
+					const environment = Object.freeze({ ...process.env });
+					const planned = await planSu2Setup({ executable: solver, gmshExecutable: gmsh, signal });
+					const directory = await mkdtemp(join(tmpdir(), "aerotui-su2-check-"));
+					try {
+						const result = await verifySu2Setup(planned, signal, environment, directory);
+						const current = await planSu2Setup({ executable: solver, gmshExecutable: gmsh, signal });
+						return current.digest === planned.digest ? result : null;
+					} finally { await rm(directory, { recursive: true, force: true }); }
+				});
+				su2Checks.set(key, shared);
+			}
+			try {
+				const result = await shared.read(context.signal);
+				if (!result || key !== await pairKey()) return observation(id, "not-checked", "SU2 setup changed or verification did not finish; check again", checks, path);
+				const passed = validSu2Verification(result);
+				let qualification: DependencyObservation["qualification"];
+				if (id === "su2") {
+					const evidence = await support({ backend: "su2", distributionFamily: "su2", backendVersion: result.version, platform: process.platform, architecture: process.arch, preset: "low-speed-steady" });
+					qualification = { status: evidence.support, manifestRevision: evidence.manifestRevision, reasons: evidence.reasons };
+				}
+				if (key !== await pairKey()) return observation(id, "not-checked", "SU2 setup changed during verification; check again", checks, path);
+				return observation(id, passed ? "operational" : id === "su2" ? "broken" : "detected", passed ? "Selected SU2/Gmsh pair completed the owned solver step; accuracy requires separate qualification" : "SU2 setup did not produce complete solver and surface evidence",
+					[...checks, check("owned SU2 setup case", "operation", passed ? "passed" : "failed", "One solver iteration with finite history and surface measurements")], path, id === "su2" ? result.version : undefined, qualification);
+			} catch (error) {
+				const current = !context.signal.aborted && key === await pairKey();
+				const interrupted = error instanceof CfdError && (error.code === "timeout" || error.code === "cancellation")
+					|| error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
+				return observation(id, current && !interrupted ? id === "su2" ? "broken" : "detected" : "not-checked",
+					current && !interrupted ? "Owned SU2 setup verification failed; inspect the selected installation" : "SU2 setup changed or verification was interrupted; check again", checks, path);
+			}
+		}
 		const activationKey = activated ? await identity(activated) : undefined;
 		if (activated && !activationKey) return observation(id, "not-checked", "OpenFOAM setup changed during inspection; check again", checks, path);
 		const fileKey = await fileIdentity(path);
@@ -156,7 +220,9 @@ export function createCfdDependencyProbe(options: CfdDependencyProbeOptions = {}
 			if (activationKey) {
 				if (!await stillCurrent(activationKey, context.signal)) return false;
 			} else {
-				const selected = await resolve(command, { signal: context.signal });
+				const freshTools = su2Tools ? await resolveSu2Tools({ resolve, signal: context.signal }) : undefined;
+				if (freshTools?.revision !== su2Tools?.revision) return false;
+				const selected = id === "su2" ? freshTools!.solver : su2Mesh ? freshTools!.gmsh : await resolve(command, { signal: context.signal });
 				if (selected.state !== "found" || selected.path !== path) return false;
 				if (fileKey !== await fileIdentity(path)) return false;
 			}
@@ -192,5 +258,10 @@ export function createCfdDependencyProbe(options: CfdDependencyProbeOptions = {}
 		if (stopped(result) || !await current()) return observation(id, "not-checked", "Viewer setup changed or version check did not finish", checks, path);
 		const version = `${result.stdout}\n${result.stderr}`.match(/\b\d+\.\d+(?:\.\d+)?\b/)?.[0];
 		return observation(id, result.success && version ? "detected" : "broken", "Viewer opening and field interaction remain unverified", checks, path, version);
+	};
+	return async (id, context) => {
+		const result = await probe(id, context);
+		return id !== "gmsh" ? result : createDependencyObservation({ ...result,
+			applicableFeatures: context.features?.includes("su2") ? ["su2"] : ["openfoam", "openfoam-fields"] });
 	};
 }

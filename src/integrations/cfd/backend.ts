@@ -29,6 +29,8 @@ export interface CfdCapabilityReport {
 	readonly unsupportedReasons: readonly string[];
 	readonly activationScript?: string;
 	readonly tutorialsDir?: string;
+	/** Current app-owned tool-selection revision, not runtime qualification identity. */
+	readonly setupRevision?: string;
 }
 
 export interface CfdValidation {

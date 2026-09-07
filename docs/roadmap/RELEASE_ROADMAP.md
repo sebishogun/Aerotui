@@ -256,7 +256,7 @@ accepted merely because its implementation files exist.
 |---|---|---|---|---|
 | R0 | Reconcile work and freeze release contracts | In progress: local work checked | — | All plans and handover |
 | R1 | One dependency inventory and installation design | Shared report, host/CFD/scientific adapters and CLI/MCP adoption implemented; specialist adapters and TUI pending | R0 | Installer handover; hybrid Task 30 |
-| R2 | Verified install, activation and repair routes | Partial individual installers | R1 | Installer handover |
+| R2 | Verified install, activation and repair routes | Partial individual installers; existing SU2 pair activation and doctor verification implemented (#391) | R1 | Installer handover |
 | R3 | Working meshes and qualified low-speed CFD | In progress: capability and canonical mesh checks pass | R0; usable solver environments | Hybrid Tasks 9–20 |
 | R4 | Qualify remaining declared CFD fidelities | Not qualified | R3 | Hybrid Tasks 21–24 |
 | R5 | One CFD workflow across TUI, CLI and MCP | Partial backend core | R1, R3; R4 for full matrix | Hybrid Tasks 25–30 |
@@ -329,6 +329,12 @@ platform; planning performs no installation; opening tabs never installs tools.
 
 ### R2 — Verified install, activation and repair routes
 
+- [x] Implement the existing SU2/Gmsh CLI route with read-only exact-plan preview,
+  a private real solver check, atomic selection, failed-update preservation and
+  shared doctor/backend resolution (#391). Native acceptance is Linux x64,
+  SU2 8.5.0 and Gmsh 4.15.2; this does not close managed distribution, TUI setup,
+  other native targets or scientific qualification. See the
+  [setup guide](../guides/su2-setup.md).
 - [ ] Implement native package or official binary first, Docker next, source
   build last. Offer only routes whose exact architecture and version are tested.
 - [ ] Pin compatible downloaded artifacts/images and verify hashes; preserve

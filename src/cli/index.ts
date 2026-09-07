@@ -52,6 +52,9 @@ function fixNegativeArgs(argv: string[], valueTakingFlags: ReadonlySet<string>):
 }
 
 const CLI_OPTIONS = {
+		executable: { type: "string" },
+		gmsh: { type: "string" },
+		apply: { type: "string" },
 		// Environment doctor: opt into named features and functional probes.
 		feature: { type: "string", multiple: true },
 		verify: { type: "boolean", default: false },
@@ -1841,6 +1844,18 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 			"Usage: aerotui learn <list | read <module> | search <query> | notes> [-o file.md] [--section <id>]",
 		);
 		process.exit(1);
+	}
+} else if (command === "setup") {
+	const { runSetup } = await import("./setup");
+	const { withTerminalAbort, interruptedExitCode } = await import("./abort");
+	try {
+		const outcome = await withTerminalAbort(async term => {
+			return runSetup(positionals[1], { executable: values.executable, gmsh: values.gmsh, apply: values.apply, json: values.json, signal: term.signal });
+		});
+		process.exitCode = outcome.result?.applied ? 0 : outcome.interrupted ? interruptedExitCode(outcome.terminatedBy ?? "SIGINT") : 0;
+	} catch (error) {
+		console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
+		process.exitCode = 1;
 	}
 } else if (command === "doctor") {
 	const { runDoctor } = await import("./doctor");

@@ -21,6 +21,15 @@ export interface CliCommand {
 
 export const CLI_COMMANDS: CliCommand[] = [
 	{
+		name: "setup",
+		display: "setup su2",
+		summary: "Review and verify an existing SU2/Gmsh installation before activation",
+		usage: [
+			"aerotui setup su2 --executable /path/to/SU2_CFD [--gmsh /path/to/gmsh] [--json]",
+			"Repeat with --apply <reviewed-digest> to verify and activate that exact plan",
+		],
+	},
+	{
 		name: "doctor",
 		display: "doctor",
 		summary: "Report dependency evidence; optionally verify selected features",

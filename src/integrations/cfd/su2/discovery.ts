@@ -1,4 +1,5 @@
-import { realpathSync } from "node:fs";
+import { realpath } from "node:fs/promises";
+import { resolveSu2Tools, type Su2ToolSelection } from "./selection";
 import {
 	runCommandTreeArgv,
 	type RunCommandTreeArgvOptions,
@@ -27,20 +28,17 @@ export interface Su2DiscoveryHooks {
 	readonly resolveSupport?: Su2SupportResolver;
 	readonly platform?: NodeJS.Platform;
 	readonly architecture?: string;
+	readonly selectTools?: (signal?: AbortSignal) => Promise<Su2ToolSelection>;
 }
 
 const reportCache = new Map<string, CfdCapabilityReport>();
 
-function canonicalPath(path: string): string {
+async function canonicalPath(path: string): Promise<string> {
 	try {
-		return realpathSync(path);
+		return await realpath(path);
 	} catch {
 		return path;
 	}
-}
-
-function executableLookup(name: string): string | null {
-	return Bun.which(name);
 }
 
 function unsupportedReport(
@@ -97,11 +95,13 @@ export async function probeSu2Capabilities(
 		return unsupportedReport("SU2 discovery was cancelled", platform, architecture);
 	}
 
-	const located = (hooks.findExecutable ?? executableLookup)("SU2_CFD");
+	const select = hooks.selectTools ?? (signal => resolveSu2Tools({ signal }));
+	const selected = hooks.findExecutable ? undefined : await select(signal);
+	const located = hooks.findExecutable ? hooks.findExecutable("SU2_CFD") : selected?.solver.path;
 	if (!located) {
-		return unsupportedReport("SU2_CFD executable was not found", platform, architecture);
+		return unsupportedReport(selected?.solver.reason ?? "SU2_CFD executable was not found", platform, architecture);
 	}
-	const executable = (hooks.canonicalizePath ?? canonicalPath)(located);
+	const executable = selected ? located : await (hooks.canonicalizePath ?? canonicalPath)(located);
 	const result = await (hooks.run ?? runCommandTreeArgv)({
 		// Official SU2 8.5.0 prints its version in help; --version is rejected.
 		args: [executable, "--help"],
@@ -151,7 +151,13 @@ export async function probeSu2Capabilities(
 	}
 	// Manifest resolution is cheap; never reuse qualification from another
 	// platform, architecture, resolver or revision at the same executable.
-	const cacheKey = JSON.stringify([executable, version, platform, architecture, support]);
+	if (selected) {
+		const current = await select(signal);
+		if (current.revision !== selected.revision || current.solver.path !== selected.solver.path || current.gmsh.path !== selected.gmsh.path || signal?.aborted) {
+			return unsupportedReport("SU2 setup changed during discovery; check again", platform, architecture, executable, true);
+		}
+	}
+	const cacheKey = JSON.stringify([executable, version, platform, architecture, support, selected?.revision, selected?.gmsh.path]);
 	const cached = reportCache.get(cacheKey);
 	if (cached) return cached;
 	const report: CfdCapabilityReport = Object.freeze({
@@ -160,7 +166,8 @@ export async function probeSu2Capabilities(
 		available: true,
 		distributionFamily: "su2",
 		version,
-		executablePaths: Object.freeze({ SU2_CFD: executable }),
+		executablePaths: Object.freeze({ SU2_CFD: executable, ...(selected?.gmsh.path ? { gmsh: selected.gmsh.path } : {}) }),
+		...(selected ? { setupRevision: selected.revision } : {}),
 		solverFamilies: Object.freeze([]),
 		turbulenceModels: Object.freeze([]),
 		transitionModels: Object.freeze([]),

@@ -32,6 +32,7 @@ import {
 	type Su2LowSpeedConfig,
 } from "../su2/config";
 import { probeSu2Capabilities } from "../su2/discovery";
+import { resolveSu2Tools } from "../su2/selection";
 import {
 	parseSu2History,
 	SU2_HISTORY_RESIDUAL_IDS,
@@ -207,6 +208,15 @@ function validateRequest(request: CfdRequest, capability: CfdCapabilityReport): 
 		else reasons.push("SU2 configuration validation failed");
 	}
 	return Object.freeze({ supported: reasons.length === 0, reasons: Object.freeze(reasons) });
+}
+
+async function requireCurrentSu2Setup(capability: CfdCapabilityReport, signal: AbortSignal): Promise<void> {
+	if (capability.setupRevision === undefined) return; // Explicit injected capabilities own their selection.
+	const selected = await resolveSu2Tools({ signal });
+	if (selected.revision !== capability.setupRevision || selected.solver.path !== capability.executablePaths.SU2_CFD
+		|| selected.gmsh.state !== "found" || selected.gmsh.path !== capability.executablePaths.gmsh) {
+		throw new CfdError("missing-dependency", "The selected SU2/Gmsh setup changed or is unavailable; check the setup again", { backend: "su2", retryable: true });
+	}
 }
 
 function requirePreparedCase(prepared: CfdPreparedCase): Su2PreparedCase {
@@ -467,6 +477,8 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 			capability: CfdCapabilityReport,
 			emitEvent?: CfdEventSink,
 		): Promise<CfdPreparedCase> {
+			await requireCurrentSu2Setup(capability, request.signal);
+			const selectedGmsh = dependencies.gmshExecutable ?? capability.executablePaths.gmsh ?? gmshExecutable;
 			const validation = validateRequest(request, capability);
 			if (!validation.supported) {
 				throw new CfdError("unsupported-request", validation.reasons.join("; "), {
@@ -486,7 +498,7 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 					geometry: request.geometry,
 					preset: request.mesh,
 					chord: request.chord,
-					executable: gmshExecutable,
+					executable: selectedGmsh,
 					signal: request.signal,
 					run: gmshRun,
 				});
@@ -494,7 +506,7 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 					sourceMeshPath: generatedMesh.meshPath,
 					targetPath: join(caseDir, SU2_LOW_SPEED_STEADY_PRESET.files.mesh),
 					source: generatedMesh.metadata,
-					executable: gmshExecutable,
+					executable: selectedGmsh,
 					signal: request.signal,
 					run: gmshRun,
 				});
@@ -538,6 +550,7 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 				executable,
 			} = su2Case.metadata;
 			try {
+				await requireCurrentSu2Setup(capability, request.signal);
 				const command = [executable, configFilename];
 				const startedAt = su2Case.preparedAt;
 				const progress = progressParser(request, emitEvent);

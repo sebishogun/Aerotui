@@ -249,6 +249,16 @@ and provider adapters remain pending and can report `not-checked` even when
 their separate integration works. OpenVSP import metadata is cached with
 runtime/file/search-path invalidation; its operational checks are uncached.
 
+For SU2, select a pair with the CLI's
+[`setup su2` route](../guides/su2-setup.md). CLI and MCP doctor resolve the same
+saved pair. `features: ["su2"], verify: true` shares one private solver case
+between SU2 and Gmsh; routine detection does not run that case. An optional
+dependency `applicableFeatures` array scopes operational evidence to the named
+features. In particular, a passing selected SU2/Gmsh check does not establish
+OpenFOAM readiness. Check each CFD feature separately when their installations
+or execution environments differ. A completed setup check remains distinct from
+scientific qualification.
+
 CLI exits zero only when selected features are ready and collection completed;
 it exits one for an unready, invalid, timed-out or incomplete check. SIGINT and
 SIGTERM cancel owned probes and return 130 and 143. MCP cancellation also reaches

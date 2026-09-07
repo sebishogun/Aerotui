@@ -2560,3 +2560,68 @@ normalized runtime identity, production qualification integration, currentness,
 setup/cache invalidation and accepted managed packaging remain #390 work.
 Corrected SU2 installation/activation and the complete scientific studies remain
 separate gates; the support manifest still contains zero qualified entries.
+
+## 2026-09-07 — Verify and persist an existing SU2 pair (#391)
+
+The headless `setup su2` route now previews explicit SU2/Gmsh executables without
+running them or creating state. The plan binds file metadata and SHA-256 hashes,
+the existing selection revision, destination, opaque environment digest and the
+owned operation's versions, geometry/configuration digests and deadline. Applying
+that exact digest checks SU2 8.5.0 and Gmsh 4.15.2, generates a private NACA 0012
+mesh and requires one solver history row at iteration zero, finite coefficients
+and residuals, and usable surface measurements before atomic activation.
+
+The selected pair is authoritative in discovery, the shared doctor report and
+backend preparation/execution. A unique activation revision invalidates cached
+capabilities; changed or unavailable selected files are explicit failures without
+PATH substitution. Routine selection inspects metadata without repeating the
+case. Named doctor verification shares one owned case between SU2 and Gmsh with
+independent reader cancellation. Feature-scoped Gmsh observations cannot make
+OpenFOAM ready. The saved operational receipt remains historical evidence and
+does not assert current loaded-runtime identity or scientific qualification.
+
+Private directories/files, bounded file reads, a cross-process lock and final
+plan validation protect publication. Failure or cancellation before rename
+preserves the previous selection; cancellation or cleanup failure after rename
+cannot misreport an applied setup. Verification uses its own case store and
+retains activation diagnostics without pruning student cases.
+
+Review reproduced and corrected five activation defects: a redirected private
+directory/lock path, executable replacement during final pathname inspection,
+replacement while staging the record, cleanup masking successful publication,
+and selection changes during the last asynchronous support lookup. The later
+shared-doctor review found two more: a selection change during final file reads,
+and internal command deadlines being reported as broken tools. Regression tests
+cover these failures. Independent review accepted the final corrections, including
+actual subscription-based cancellation testing; no solver jobs ran in review.
+
+Validation on this Linux x64 host:
+
+- **213 tests passed, 0 failed, 2,736 assertions** across 12 affected setup,
+  discovery/backend, report/collector, CLI/MCP, lock and inventory files (27.59s).
+- Typecheck and lint (627 files) pass. The production build succeeds with all
+  1,811 runtime assets. One test mock needed an overloaded filesystem signature
+  correction; the original failed typecheck and regression logs are retained.
+- The initial compiled activation/failure test passed with 16 assertions. After
+  adding explicit doctor verification and settling review corrections, a rebuilt
+  executable passed the expanded native fixture with **21 assertions** (2.73s).
+  It uses copied executables under paths with spaces and an isolated AeroTUI data
+  directory. Separate CLI processes preview, activate, detect and verify the
+  corrected pair; an uncorrected SU2 replacement fails on non-finite orthogonality
+  and leaves the accepted record byte-for-byte unchanged.
+- Doctor reports the selected pair operational after the real case, with
+  scientific support still `diagnostic-only`. These one-step checks do not accept
+  convergence, wall resolution, reference accuracy or the full scientific study.
+- No UI changes or visual tests.
+
+The security inventory contains 744 paths: 720 pending, 18 fixed and six
+reviewed-clean. The new setup implementation remains pending release security
+audit. Initial/final compiled applications, native cases and command records,
+review reproducers, source patch, validation logs and hashes are retained in the
+primary checkout's `.worktrees/release-evidence/su2-activation-20260907/`.
+
+This completes the existing-installation CLI slice of R1/R2, not either full
+gate. Managed corrected artifacts/downloads (#340), TUI setup adoption, remaining
+native targets, production runtime-identity qualification (#390), the scientific
+studies, student acceptance and the other roadmap gates remain open. The bundled
+support manifest still has zero qualified entries.

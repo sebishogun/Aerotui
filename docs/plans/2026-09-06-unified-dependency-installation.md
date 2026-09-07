@@ -265,6 +265,7 @@ iteration. A zero-exit wrapper without numerical output cannot pass (#367).
 Gmsh explicit verification generates and validates a private airfoil mesh.
 `foamToVTK` help, SU2 help/version and ParaView version responses remain detection
 evidence; they do not establish field export, a SU2 solve or interactive viewing.
+Named SU2 verification now uses the owned operation described below.
 Tools discovered through OpenFOAM activation use that activation when checked.
 Per-process limits stay bounded, and the report's 20-second per-dependency and
 60-second total verification defaults still apply. No dependency is installed,
@@ -279,6 +280,32 @@ evidence in their bounded cache identity (#368). Operational and scientifically
 qualified states remain separate; the bundled manifest still has no qualified
 entries. Live Foundation 13 and Gmsh results are recorded in
 [RELEASE_EXECUTION.md](../roadmap/RELEASE_EXECUTION.md).
+
+## Implemented existing SU2 selection route (#391)
+
+`setup su2` previews the exact executable pair, file hashes, operation profile,
+environment digest and destination without executing or creating state. Applying
+the reviewed digest verifies versions and a private one-iteration NACA 0012 case
+before atomically recording the selection. Stale plans, competing activation,
+failure and cancellation before publication preserve the prior selection. Owned
+diagnostics are retained. Selection files and lock paths require private storage;
+shell profiles and system installations remain unchanged.
+
+Doctor, discovery and backend preparation/execution use one selected-pair
+resolver. Activation changes its revision, and file replacement invalidates the
+selection. Default detection remains metadata-only. Explicit named SU2 doctor
+verification shares one private case between both dependencies, preserves
+independent reader cancellation and rejects setup changes before publishing
+evidence. Interrupted checks remain inconclusive. Gmsh observations carry
+`applicableFeatures` so this check cannot make OpenFOAM ready.
+
+The compiled Linux x64 route is tested with corrected SU2 8.5.0 and Gmsh 4.15.2,
+including a failed uncorrected replacement. The
+[setup guide](../guides/su2-setup.md) documents review, activation and repair.
+Managed artifacts/downloads (#340), the TUI's adoption, remaining platforms and
+scientific qualification are still separate release work. This operational
+receipt is historical evidence, not proof of the currently loaded runtime or
+scientific accuracy.
 
 ## Implemented XFOIL and CalculiX adapter slice (#356/#369)
 

@@ -10,6 +10,15 @@ const observation = (id: DependencyObservation["id"], state: DependencyObservati
 });
 
 describe("shared dependency report readiness", () => {
+	test("setup-specific Gmsh evidence cannot certify another CFD feature", () => {
+		const report = createDependencyReport({ platform, features: ["su2"], observations: [
+			observation("su2"), observation("openfoam"), observation("gmshToFoam"), observation("checkMesh"),
+			{ ...observation("gmsh"), applicableFeatures: ["su2"] },
+		] });
+		expect(report.features.su2.ready).toBe(true);
+		expect(report.features.openfoam.ready).toBe(false);
+		expect(report.dependencies.gmsh.applicableFeatures).toEqual(["su2"]);
+	});
 	test("always includes the entire inventory, with missing evidence explicitly unchecked", () => {
 		const report = createDependencyReport({ platform, observations: [] });
 		expect(report.schemaVersion).toBe(1);

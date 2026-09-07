@@ -231,6 +231,11 @@ engines:
 Run **`aerotui doctor`** to see exactly which engines were found, and where, on
 your platform.
 
+For an existing SU2 installation, use the [SU2 setup guide](docs/guides/su2-setup.md)
+to review, verify and save the selected SU2/Gmsh pair. Explicit
+`aerotui doctor --feature su2 --verify` checks that the pair runs together;
+scientific CFD qualification remains incomplete.
+
 ## Usage
 
 ### TUI Mode (default)

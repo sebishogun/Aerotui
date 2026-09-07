@@ -39,6 +39,16 @@ function hooks(overrides: Partial<Su2DiscoveryHooks> = {}): Su2DiscoveryHooks {
 beforeEach(() => clearSu2DiscoveryCacheForTests());
 
 describe("SU2 discovery", () => {
+	test("activation changes during support resolution invalidate the available report", async () => {
+		let revision = "before";
+		const report = await probeSu2Capabilities({
+			selectTools: async () => ({ revision, solver: { state: "found", path: "/selected/SU2_CFD" }, gmsh: { state: "found", path: "/selected/gmsh" } }),
+			run: async () => commandResult("SU2 v8.5.0\n"),
+			resolveSupport: async () => { revision = "after"; return { support: "diagnostic-only", testedVersionRange: null, manifestRevision: "fixture", reasons: [] }; },
+		});
+		expect(report.available).toBe(false);
+		expect(report.unsupportedReasons.join(" ")).toMatch(/changed/);
+	});
 	test("reports a missing SU2_CFD without launching a process", async () => {
 		let runCalls = 0;
 		const report = await probeSu2Capabilities(

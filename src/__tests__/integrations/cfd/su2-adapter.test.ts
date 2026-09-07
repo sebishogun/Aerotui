@@ -29,6 +29,8 @@ import {
 } from "../../../integrations/cfd/su2/surface-parser";
 import { SU2_LOW_SPEED_STEADY_PRESET } from "../../../integrations/cfd/su2/presets";
 import { createSu2LowSpeedConfig } from "../../../integrations/cfd/su2/config";
+import { activateSu2Setup, planSu2Setup } from "../../../integrations/cfd/su2/setup";
+import { probeSu2Capabilities } from "../../../integrations/cfd/su2/discovery";
 import {
 	createCfdRequest,
 	type CfdRequest,
@@ -343,6 +345,24 @@ describe("SU2 surface parser", () => {
 });
 
 describe("SU2 neutral backend", () => {
+	test("an existing backend uses the activated pair and refuses a later setup change", async () => {
+		const meshCalls: RunCommandTreeArgvOptions[] = [], solverCalls: RunCommandTreeArgvOptions[] = [];
+		const backend = createSu2Backend({ gmshRun: fakeGmsh(meshCalls), solverRun: fakeSolver(solverCalls) });
+		const solver = join(home, "selected SU2"), gmsh = join(home, "selected Gmsh");
+		for (const path of [solver, gmsh]) writeFileSync(path, "fixture executable", { mode: 0o700 });
+		const verify = async () => ({ version: "8.5.0", iterations: 1, lastIteration: 0, CL: 0, CD: 0.1, CM: 0,
+			residuals: { p: 0.1, U: 0.1, V: 0.1, W: 0.1, nuTilda: 0.1 }, surfacePoints: 20, maximumYPlus: 30 });
+		const first = await planSu2Setup({ executable: solver, gmshExecutable: gmsh, dataDir: home });
+		await activateSu2Setup(first, { approvedDigest: first.digest, verify });
+		const capability = await probeSu2Capabilities({ run: async () => commandResult({ stdout: "SU2 v8.5.0\n" }) });
+		const prepared = await backend.prepare(request({ mesh: "coarse" }), capability);
+		expect(meshCalls.length).toBeGreaterThan(0);
+		expect(meshCalls.every(call => call.args[0] === gmsh)).toBe(true);
+		const second = await planSu2Setup({ executable: solver, gmshExecutable: gmsh, dataDir: home });
+		await activateSu2Setup(second, { approvedDigest: second.digest, verify });
+		await expect(backend.execute(prepared)).rejects.toThrow(/setup changed/);
+		expect(solverCalls).toHaveLength(0);
+	});
 	test("prepares one owned case with validated shared mesh and immutable typed config metadata", async () => {
 		const fixture = backendFixture();
 		const cfdRequest = request({ chord: 2 });

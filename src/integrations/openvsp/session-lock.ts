@@ -42,6 +42,8 @@ export interface SessionLockOptions {
 	waitMs?: number;
 	/** Bounded total wait before the busy error (injectable for tests). */
 	waitTotalMs?: number;
+	/** Operation-specific explanation when this lock is reused by another setup. */
+	busyError?: string;
 }
 
 /** A held lock. `release()` commits; `rollback()` rolls back (both close the connection). */
@@ -87,7 +89,7 @@ export function createSessionFileLock(opts: SessionLockOptions): SessionFileLock
 			} catch (e) {
 				closeIdempotent(db);
 				if (!isBusy(e)) throw e; // CANTOPEN/READONLY/… — surface immediately
-				if (Date.now() >= deadline) throw new Error(SESSION_LOCK_BUSY_ERROR);
+				if (Date.now() >= deadline) throw new Error(opts.busyError ?? SESSION_LOCK_BUSY_ERROR);
 				await Bun.sleep(waitMs);
 				continue;
 			}
