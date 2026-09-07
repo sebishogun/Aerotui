@@ -54,6 +54,7 @@ function fixNegativeArgs(argv: string[], valueTakingFlags: ReadonlySet<string>):
 
 const CLI_OPTIONS = {
 		executable: { type: "string" },
+		bashrc: { type: "string" },
 		gmsh: { type: "string" },
 		apply: { type: "string" },
 		// Environment doctor: opt into named features and functional probes.
@@ -1757,7 +1758,7 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 	const { withTerminalAbort, interruptedExitCode } = await import("./abort");
 	try {
 		const outcome = await withTerminalAbort(async term => {
-			return runSetup(positionals[1], { executable: values.executable, gmsh: values.gmsh, apply: values.apply, json: values.json, signal: term.signal });
+			return runSetup(positionals[1], { bashrc: values.bashrc, executable: values.executable, gmsh: values.gmsh, apply: values.apply, json: values.json, signal: term.signal });
 		});
 		process.exitCode = outcome.result?.applied ? 0 : outcome.interrupted ? interruptedExitCode(outcome.terminatedBy ?? "SIGINT") : 0;
 	} catch (error) {

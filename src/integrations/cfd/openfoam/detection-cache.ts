@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { getDataDir } from "../../../core/paths";
 import type { OpenFOAMEnvironmentFacts } from "./probe";
+import { openFOAMSelectionRevision } from "./selection";
 import { SharedInspection } from "../../shared-inspection";
 
 const MAX_BYTES = 64 * 1024;
@@ -32,6 +33,7 @@ function environmentKey(): string {
 	).sort(([left], [right]) => left.localeCompare(right));
 	return digest([process.platform, process.arch, process.cwd(), relevant]);
 }
+async function detectionContextKey(): Promise<string> { return digest([environmentKey(), await openFOAMSelectionRevision()]); }
 async function metadata(path: string): Promise<unknown> {
 	try {
 		const info = await stat(path, { bigint: true });
@@ -114,7 +116,7 @@ export class OpenFOAMDetectionCache {
 		await this.invalidating;
 		const directory = this.directory();
 		const epoch = await readBounded(join(directory, "epoch"));
-		return digest([directory, this.generation, environmentKey(), epoch ?? "initial"]);
+		return digest([directory, this.generation, await detectionContextKey(), epoch ?? "initial"]);
 	}
 	/** The token rejects old writes from this or another AeroTUI process. */
 	invalidate(): Promise<void> {
@@ -136,7 +138,7 @@ export class OpenFOAMDetectionCache {
 		const directory = this.directory();
 		await mkdir(directory, { recursive: true, mode: 0o700 }).catch(() => {});
 		const generation = this.generation;
-		const context = environmentKey();
+		const context = await detectionContextKey();
 		const epoch = (await readBounded(join(directory, "epoch"))) ?? "initial";
 		if (signal?.aborted) return null;
 		const activation = await this.options.find(signal);
@@ -155,7 +157,7 @@ export class OpenFOAMDetectionCache {
 	private async isCurrent(directory: string, generation: number, context: string, epoch: string, activation: string, signal: AbortSignal): Promise<boolean> {
 		if (signal.aborted) return false;
 		const [currentEpoch, currentActivation] = await Promise.all([readBounded(join(directory, "epoch")), this.options.find(signal)]);
-		return !signal.aborted && generation === this.generation && context === environmentKey() && directory === this.directory() && epoch === (currentEpoch ?? "initial") && activation === currentActivation;
+		return !signal.aborted && generation === this.generation && context === await detectionContextKey() && directory === this.directory() && epoch === (currentEpoch ?? "initial") && activation === currentActivation;
 	}
 	private async collect(directory: string, generation: number, context: string, epoch: string, activation: string, signal: AbortSignal): Promise<OpenFOAMEnvironmentFacts | null> {
 		const now = this.options.now?.() ?? Date.now();
@@ -171,7 +173,7 @@ export class OpenFOAMDetectionCache {
 		if (signal.aborted) return null;
 		const facts = await this.options.inspect(activation, signal);
 		if (signal.aborted || before !== digest(await metadata(activation)) || activation !== await this.options.find(signal)) return null;
-		if (!facts || signal.aborted || generation !== this.generation || context !== environmentKey()) return null;
+		if (!facts || signal.aborted || generation !== this.generation || context !== await detectionContextKey()) return null;
 		const fingerprint = await openFOAMDetectionFingerprint(facts);
 		// The first activation discovers effective user/site settings. Inspect
 		// again across their fingerprint so facts read before an edit cannot be

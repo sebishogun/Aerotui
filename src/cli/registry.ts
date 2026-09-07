@@ -22,10 +22,11 @@ export interface CliCommand {
 export const CLI_COMMANDS: CliCommand[] = [
 	{
 		name: "setup",
-		display: "setup su2",
-		summary: "Review and verify an existing SU2/Gmsh installation before activation",
+		display: "setup <su2|openfoam>",
+		summary: "Review and verify an existing CFD installation before activation",
 		usage: [
 			"aerotui setup su2 --executable /path/to/SU2_CFD [--gmsh /path/to/gmsh] [--json]",
+			"aerotui setup openfoam --bashrc /path/to/OpenFOAM-13/etc/bashrc [--executable /path/to/foamRun] [--gmsh /path/to/gmsh] [--json]",
 			"Repeat with --apply <reviewed-digest> to verify and activate that exact plan",
 		],
 	},

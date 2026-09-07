@@ -15,6 +15,7 @@ import { createHash } from "node:crypto";
 import { canonicalizeCfdGeometry } from "../cfd/geometry";
 import { createActivatedOpenFOAMRunner } from "../cfd/openfoam/command";
 import { resolveSu2Tools, validSu2Verification, type Su2SetupVerification } from "../cfd/su2/selection";
+import { resolveOpenFOAMSelection } from "../cfd/openfoam/selection";
 import { CfdError } from "../cfd/errors";
 
 export interface CfdDependencyProbeOptions {
@@ -142,12 +143,20 @@ export function createCfdDependencyProbe(options: CfdDependencyProbeOptions = {}
 			return observation(id, passed ? "operational" : id === "openfoam" ? "broken" : "detected", passed ? "Owned model case passed; convergence and accuracy require separate evidence" : "Owned model case verification failed; inspect CFD case diagnostics", checks, path, facts.version, qualification);
 		}
 
+		const resolveSelectedTool = async (command: string): Promise<CommandPathEvidence> => {
+			if (command === "gmsh" && (!context.features?.includes("su2") || context.features.some(feature => feature === "openfoam" || feature === "openfoam-fields"))) {
+				const selected = await resolveOpenFOAMSelection(undefined, context.signal);
+				if (selected.error) return { state: "not-checked", reason: selected.error };
+				if (selected.active) return { state: "found", path: selected.active.tools.gmsh.realPath };
+			}
+			return resolve(command, { signal: context.signal });
+		};
 		const command = id === "su2" ? "SU2_CFD" : id;
 		const su2Mesh = id === "gmsh" && context.features?.includes("su2");
 		const su2Tools = id === "su2" || su2Mesh ? await resolveSu2Tools({ resolve, signal: context.signal }) : undefined;
-		let found = id === "su2" ? su2Tools!.solver : su2Mesh ? su2Tools!.gmsh : await resolve(command, { signal: context.signal });
+		let found = id === "su2" ? su2Tools!.solver : su2Mesh ? su2Tools!.gmsh : await resolveSelectedTool(command);
 		if (su2Mesh && context.features?.some(feature => feature === "openfoam" || feature === "openfoam-fields")) {
-			const generic = await resolve(command, { signal: context.signal });
+			const generic = await resolveSelectedTool(command);
 			if (generic.path !== found.path || generic.state !== found.state) return observation(id, "not-checked", "The selected CFD features use different Gmsh installations; verify each feature separately");
 		}
 		let activated: OpenFOAMEnvironmentFacts | undefined;
@@ -227,7 +236,7 @@ export function createCfdDependencyProbe(options: CfdDependencyProbeOptions = {}
 			} else {
 				const freshTools = su2Tools ? await resolveSu2Tools({ resolve, signal: context.signal }) : undefined;
 				if (freshTools?.revision !== su2Tools?.revision) return false;
-				const selected = id === "su2" ? freshTools!.solver : su2Mesh ? freshTools!.gmsh : await resolve(command, { signal: context.signal });
+				const selected = id === "su2" ? freshTools!.solver : su2Mesh ? freshTools!.gmsh : await resolveSelectedTool(command);
 				if (selected.state !== "found" || selected.path !== path) return false;
 				if (fileKey !== await fileIdentity(path)) return false;
 			}

@@ -19,6 +19,9 @@ versions remain unknown. Listing uses the shared cached dependency detection;
 it does not run a solver capability case. A first scan can take several seconds.
 Setup changes invalidate the cached installation evidence.
 
+To select and verify an existing Foundation 13 installation, follow the
+[OpenFOAM setup guide](openfoam-setup.md).
+
 For an explicit operation check, use `aerotui doctor --feature openfoam --verify`
 or `aerotui doctor --feature su2 --verify`. To also check fresh pressure and
 velocity export, run `aerotui doctor --feature openfoam-fields --verify`. This

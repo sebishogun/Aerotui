@@ -4004,3 +4004,68 @@ hashes, audit/reproduction script, pinned reference sources, medium/coarse
 summaries and prior failure records are archived in
 `.worktrees/release-evidence/cfd-refinement-fine9000-20260907/` with checksums.
 No UI changed, no TUI window was opened and no visual test ran.
+
+
+## 2026-09-07 — Persist verified OpenFOAM selection and handle case paths (#410/#411)
+
+The CLI can now preview and apply an existing Foundation 13 installation using
+`setup openfoam --bashrc ... [--executable ...] [--gmsh ...]`. Preview reads the
+selected file identities without executing them or creating setup state. Applying
+the reviewed digest verifies the actual activation and tools, meshes a private
+airfoil, solves one step and validates the final surface/volume p/U export before
+atomically recording the selection. Changes during review or verification make
+the plan stale. Failed or cancelled verification preserves the previous selection.
+
+Doctor, the production backend and legacy asynchronous detection share the
+selection ahead of environment/autodiscovery, including its selected Gmsh. Missing
+or changed selected files require repair instead of silently substituting another
+installation. Successful selection changes invalidate installation and capability
+caches; selection revision also participates in persistent cache identity across
+independent processes. Historical setup receipts do not establish current
+operational readiness or scientific qualification. Shared private-file helpers
+retain the existing SU2 setup behavior.
+
+A real compiled run with spaces in app/temp paths exposed OpenFOAM's native
+`fileName::stripInvalid` abort in gmshToFoam (#411). Quoted argv alone does not fix
+this. Shared owned probes and backend commands now use a private compatible case
+alias, a safe physical working directory and explicit `-case`, removing the alias
+after success, failure or cancellation. The failed native run is retained beside
+the corrected acceptance evidence. Legacy tutorial execution and its separate
+VTK-conversion shell path still need this handling; #411 remains open.
+
+Validation on Bun 1.3.14, Linux x64:
+
+- Final 13-file acceptance selection: **310 pass, zero fail, 3,474 assertions**.
+  Covers setup/selection, stale and competing updates, cancellation, path aliases,
+  cache invalidation, existing SU2 behavior, backend/report/CLI/MCP adoption and
+  documentation/security inventory checks. Typecheck, repository lint and
+  standalone build pass (1,811 assets).
+- The final compiled executable ran outside the checkout with spaces in cwd,
+  AEROTUI_HOME and TMPDIR, preserving real HOME. Read-only preview took **0.164 s**
+  and created no data directory; verified activation took **13.690 s**.
+- Separate-process routine field-feature detection took **4.671 s cold** and
+  **0.164 s warm**. Both correctly returned detected, not operational. Explicit
+  field verification took **11.582 s** with normal deadlines, returning ready and
+  all five components operational. These are CLI timings, not total TUI startup.
+- An incompatible Gmsh replacement failed verification in **2.367 s** and left
+  the previous selection byte-for-byte intact. SIGTERM during a separate slow
+  candidate check returned **143** in **2.362 s**, preserved the selection and
+  left its exact child PID/start identity gone.
+- No owned case, command alias or temporary file remained. OpenMPI left 17 empty
+  directories in the isolated TMPDIR; these were recorded and removed afterward.
+  Final binary SHA-256:
+  `085ffd0bf43013d69e09b6e817b1047f9198151200cfa3d7370f3921311dd92d`.
+
+Evidence: `.worktrees/release-evidence/openfoam-selection-20260907/`, including
+initial acceptance, the native path failure, corrected positive/negative/cancel
+checks, commands, output, receipts, source changes and checksums. Four new source
+paths remain pending security review: **783 inventory entries, 759 pending,
+18 fixed, six reviewed-clean**. No TUI implementation changed, no visual test ran
+and no test window was opened. A desktop/process audit found no owned TUI app;
+the workspace-1 terminal titled Aerotui is this Codex session.
+
+#410's existing Linux x64/Foundation 13/Gmsh 4.15.2 CLI route is implemented
+locally. The TUI installation-selection form, other native families/platforms and
+download/container/source routes remain open. #356's shared report/selection
+adoption advances without completing all installer consumers. No configuration
+is scientifically qualified and no release was published.

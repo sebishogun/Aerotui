@@ -1,4 +1,8 @@
+import { lstat, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve, sep } from "node:path";
 import type { CfdArgvRunner } from "../mesh/types";
+import { CfdError } from "../errors";
 
 const OPENFOAM_COMMAND_SCRIPT = `source "$1" >/dev/null 2>&1 || exit 127
 shift
@@ -11,14 +15,52 @@ export function createActivatedOpenFOAMCommand(
 ): string[] {
 	return ["bash", "-c", OPENFOAM_COMMAND_SCRIPT, label, activationScript, ...args];
 }
-
-export function createActivatedOpenFOAMRunner(
-	run: CfdArgvRunner,
-	activationScript: string,
-): CfdArgvRunner {
-	return (options) =>
-		run({
-			...options,
-			args: createActivatedOpenFOAMCommand(activationScript, options.args),
+const compatiblePath = (path: string): boolean => /^[A-Za-z0-9_./+-]+$/.test(path);
+/** OpenFOAM rejects spaces before reading the case, even when argv is quoted.
+ * Keep its actual cwd in the private safe parent and pass the linked case explicitly;
+ * getcwd() resolves symlinks, so merely setting cwd to the link is insufficient. */
+export async function runOpenFOAMCommand(run: CfdArgvRunner, options: Parameters<CfdArgvRunner>[0]) {
+	if (!options.cwd) return run(options);
+	if (options.signal?.aborted) throw new CfdError("cancellation", "OpenFOAM command was cancelled");
+	const realCase = await realpath(options.cwd);
+	if (compatiblePath(resolve(options.cwd)) && compatiblePath(realCase)) return run(options);
+	let parent: string | undefined;
+	for (const candidate of [tmpdir(), ...(process.platform === "win32" ? [] : ["/tmp"])]) {
+		try {
+			const path = await realpath(candidate);
+			let safe = compatiblePath(path);
+			for (let ancestor = path; safe; ancestor = dirname(ancestor)) {
+				const info = await lstat(ancestor);
+				safe = info.isDirectory() && ((info.mode & 0o022) === 0 || (info.mode & 0o1000) !== 0);
+				if (dirname(ancestor) === ancestor) break;
+			}
+			if (safe) {
+				parent = path;
+				break;
+			}
+		} catch {}
+	}
+	if (!parent) throw new CfdError("launch-failure", "No OpenFOAM-compatible temporary directory is available");
+	const temporary = await mkdtemp(join(parent, "aerotui-openfoam-command-"));
+	try {
+		const alias = join(temporary, "case");
+		await symlink(realCase, alias, "dir");
+		const prefixes = [resolve(options.cwd), realCase];
+		const args = options.args.map((arg) => {
+			for (const prefix of prefixes) {
+				if (arg === prefix || arg === options.cwd) return alias;
+				if (arg.startsWith(`${prefix}${sep}`)) return join(alias, arg.slice(prefix.length + 1));
+			}
+			return arg;
 		});
+		if (!args.includes("-case")) args.push("-case", alias);
+		if (options.signal?.aborted) throw new CfdError("cancellation", "OpenFOAM command was cancelled");
+		return await run({ ...options, args, cwd: temporary });
+	} finally {
+		await rm(temporary, { recursive: true, force: true });
+	}
+}
+export function createActivatedOpenFOAMRunner(run: CfdArgvRunner, activationScript: string): CfdArgvRunner {
+	return (options) =>
+		runOpenFOAMCommand(run, { ...options, args: createActivatedOpenFOAMCommand(activationScript, options.args) });
 }

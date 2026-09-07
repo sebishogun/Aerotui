@@ -373,3 +373,30 @@ public solve uses the same asynchronous executable selection as its verifier.
 The public solve now isolates runs and validates complete final FRD evidence
 (#370). Passing the private cube or that output check does not complete the
 Structures release gate: physical load/root acceptance remains tracked in #371.
+
+
+## Implemented existing OpenFOAM selection route (#410)
+
+The CLI now previews a Foundation 13 activation script, required solver/helpers,
+Gmsh, configuration and environment identities, owned operation and destination
+without executing the selected programs or creating state. Shared private-file
+and identity helpers preserve the existing SU2 route's safeguards.
+
+Applying the exact plan verifies activation/tool identity, Gmsh 4.15.2, the owned
+one-step model and finite final surface/volume p/U export. The selected state is
+published atomically only after a fresh identity check. Failed replacement and
+cancellation before publication preserve the previous selection. Diagnostics are
+retained separately from the private case, which is removed.
+
+OpenFOAM doctor, backend and async legacy service share that selection, including
+its chosen Gmsh. Default backend discovery is asynchronous and uses the persistent
+facts cache. The selection revision participates in cache identity independently
+of the invalidation token, so another process cannot reuse old facts even if
+best-effort cache-file deletion fails. A broken selected file cannot silently
+fall back to environment/PATH discovery. Detection remains separate from fresh
+operation and scientific qualification.
+
+Native acceptance is Linux x64, Foundation 13 and Gmsh 4.15.2. The student TUI
+selection form, other native families/platforms and managed installer routes
+remain open. See [the setup guide](../guides/openfoam-setup.md) and
+[release execution evidence](../roadmap/RELEASE_EXECUTION.md).

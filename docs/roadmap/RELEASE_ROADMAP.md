@@ -343,6 +343,13 @@ platform; planning performs no installation; opening tabs never installs tools.
 
 ### R2 — Verified install, activation and repair routes
 
+- [x] Add the existing Foundation 13 CLI selection route with read-only preview,
+  owned model/field verification, atomic activation and failed-update preservation
+  (#410). Doctor/backend/legacy async detection share the selected tools and
+  invalidate cached facts across processes. Native acceptance covers Linux x64,
+  Foundation 13 and Gmsh 4.15.2; the TUI selection form and other install/platform
+  routes remain open. See the [OpenFOAM setup guide](../guides/openfoam-setup.md).
+
 - [x] Implement the existing SU2/Gmsh CLI route with read-only exact-plan preview,
   a private real solver check, atomic selection, failed-update preservation and
   shared doctor/backend resolution (#391). Native acceptance is Linux x64,

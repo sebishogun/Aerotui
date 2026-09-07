@@ -49,6 +49,7 @@ import {
 } from "../openfoam/case";
 import {
 	createActivatedOpenFOAMCommand,
+	runOpenFOAMCommand,
 	createActivatedOpenFOAMRunner,
 } from "../openfoam/command";
 import { OPENFOAM_TUTORIAL_CONTRACT } from "../openfoam/physical-contract";
@@ -764,7 +765,7 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 					emit(emitEvent, "launching", `Launching OpenFOAM ${definition.familyPreset.solverFamily}`);
 					let processResult: RunCommandTreeResult;
 					try {
-						processResult = await solverRun({
+						processResult = await runOpenFOAMCommand(solverRun, {
 							args: command,
 							cwd: caseDir,
 							timeout: solverTimeoutMs,
@@ -817,7 +818,7 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 						);
 						let fieldResult: RunCommandTreeResult;
 						try {
-							fieldResult = await solverRun({
+							fieldResult = await runOpenFOAMCommand(solverRun, {
 								args: fieldCommand,
 								cwd: caseDir,
 								timeout: OPENFOAM_FIELD_TIMEOUT_MS,

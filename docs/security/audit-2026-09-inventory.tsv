@@ -251,6 +251,7 @@ src/__tests__/integrations/cfd/openfoam-field-artifacts.test.ts	3	pending
 src/__tests__/integrations/cfd/openfoam-owned-case.test.ts	3	pending
 src/__tests__/integrations/cfd/openfoam-physical-contract.test.ts	3	pending
 src/__tests__/integrations/cfd/openfoam-probe.test.ts	3	pending
+src/__tests__/integrations/cfd/openfoam-setup.test.ts	3	pending
 src/__tests__/integrations/cfd/openfoam-y-plus.test.ts	3	pending
 src/__tests__/integrations/cfd/orchestrator.test.ts	3	pending
 src/__tests__/integrations/cfd/physical-reference.test.ts	3	pending
@@ -534,6 +535,8 @@ src/integrations/cfd/openfoam/field-artifacts.ts	3	pending
 src/integrations/cfd/openfoam/physical-contract.ts	3	pending
 src/integrations/cfd/openfoam/presets.ts	3	pending
 src/integrations/cfd/openfoam/probe.ts	3	pending
+src/integrations/cfd/openfoam/selection.ts	3	pending
+src/integrations/cfd/openfoam/setup.ts	3	pending
 src/integrations/cfd/openfoam/y-plus.ts	3	pending
 src/integrations/cfd/orchestrator.ts	3	pending
 src/integrations/cfd/process.ts	3	pending
@@ -572,6 +575,7 @@ src/integrations/deps/package-manager.ts	5	pending
 src/integrations/deps/probe-cache.ts	5	pending
 src/integrations/deps/report.ts	5	pending
 src/integrations/deps/scientific-probe.ts	5	pending
+src/integrations/deps/setup-files.ts	3	pending
 src/integrations/neuralfoil/installer.ts	3	pending
 src/integrations/openfoam/cfd-presets.ts	3	pending
 src/integrations/openfoam/convergence.ts	3	pending
