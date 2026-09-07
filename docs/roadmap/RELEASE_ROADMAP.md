@@ -415,6 +415,9 @@ editing. General setup and feature-specific setup use the same plans.
   open; all native probes remain diagnostic-only.
 - [ ] Pin reviewed qualification environments and replace `UNREVIEWED` inputs.
   Retain raw logs, mesh metrics, solver settings, hashes and summaries.
+- [x] Preserve unknown reference uncertainty and observed experimental spread
+  separately (#394). Require an approved, checksum-linked assessment of the
+  exact bounds and tolerances; legacy unreviewed records cannot qualify.
 - [x] Isolate and version the SA advection-gradient correction (#376), with a
   fresh unchanged baseline and refined-mesh residual/force/wall acceptance.
   Normal coarse meshes still fail residual and wall limits; mesh-family adoption,

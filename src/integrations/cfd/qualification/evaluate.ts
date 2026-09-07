@@ -19,6 +19,7 @@ export const QUALIFICATION_FAILURE_CODES = [
 	"backend-distribution-mismatch",
 	"reference-missing",
 	"reference-license-missing",
+	"reference-uncertainty-unreviewed",
 	"operating-conditions-missing",
 	"model-definition-missing",
 	"artifact-missing",
@@ -91,6 +92,7 @@ export function listQualificationArtifacts(
 	const artifacts: QualificationArtifact[] = [];
 	for (const observation of evidence.runtimeObservations ?? []) artifacts.push(observation.artifact);
 	if (evidence.reference) artifacts.push(evidence.reference.artifact);
+	if (evidence.review?.referenceUncertainty) artifacts.push(evidence.review.referenceUncertainty.artifact);
 	if (evidence.meshFamily) {
 		for (const level of evidence.meshFamily.levels) {
 			artifacts.push({ path: level.path, sha256: level.sha256 });
@@ -185,6 +187,19 @@ export function evaluateQualificationEvidence(
 	} else {
 		if (!evidence.reference.redistribution.licenseId) {
 			add("reference-license-missing", "reference license identifier is missing");
+		}
+		const assessment = evidence.review?.referenceUncertainty;
+		const bounds = evidence.reference.uncertainty;
+		const tolerance = evidence.coefficients?.tolerance;
+		const coefficients = ["CL", "CD", "CM"] as const;
+		if (
+			!assessment?.approved
+			|| !tolerance
+			|| coefficients.some(coefficient => assessment.bounds[coefficient] !== bounds[coefficient]
+				|| assessment.coefficientTolerance[coefficient] !== tolerance[coefficient])
+			|| (assessment.basis === "published-bounds" && coefficients.some(coefficient => bounds[coefficient] === null))
+		) {
+			add("reference-uncertainty-unreviewed", "reference uncertainty needs an approved, linked assessment of the exact bounds and coefficient tolerances");
 		}
 	}
 	if (!evidence.operatingConditions) {

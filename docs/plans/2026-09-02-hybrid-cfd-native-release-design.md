@@ -441,6 +441,24 @@ credible transition behavior does not pass.
 `compressible-steady` additionally requires pressure-coefficient and shock
 location checks across a Mach/alpha neighborhood.
 
+Reference uncertainty uses a finite nonnegative bound or `null` for each of
+CL/CD/CM. Unknown bounds remain unknown; source explanations and observed
+experimental half-ranges are separate fields. The canonical Ladson reference
+has no published formal bounds, so the qualification CLI records three nulls
+and does not invent a moment bound from the lift series. Its diagnostic
+coefficient thresholds are not experimental uncertainty.
+
+Qualification requires an explicit `review.referenceUncertainty` assessment,
+in addition to the existing overall independent approval. The assessment names
+its basis (`published-bounds` or `acceptance-rationale`), explains the decision,
+links a checksum-verified artifact, and binds the exact uncertainty values and
+coefficient tolerances. Published-bounds assessments require all three bounds;
+an acceptance rationale can explicitly justify unknown bounds. Missing,
+unapproved or mismatched assessments cannot qualify. Legacy numeric evidence
+remains readable, including revocations, but needs this assessment to qualify.
+A checksum proves which assessment was retained; scientific justification
+remains the reviewer's responsibility. No assessment is generated automatically.
+
 ### Support Gate
 
 A backend/preset entry can change from diagnostic-only to qualified only when:

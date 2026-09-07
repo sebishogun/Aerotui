@@ -99,6 +99,8 @@ const referenceSchema = z
 			.passthrough(),
 		uncertainty: z
 			.object({
+				publishedBoundsAvailable: z.literal(false),
+				rationale: z.string().trim().min(1),
 				observedForceHalfRange: z
 					.object({ CL: z.number().nonnegative(), CD: z.number().nonnegative() })
 					.strict(),
@@ -266,7 +268,7 @@ function oneYearAfter(timestamp: string): string {
 	return date.toISOString();
 }
 
-async function loadQualificationCase(
+export async function loadQualificationCase(
 	caseId: string,
 	backend: CfdBackendId,
 ): Promise<LoadedQualificationCase> {
@@ -312,7 +314,7 @@ async function loadQualificationCase(
 			});
 		}),
 	);
-	const forceUncertainty = reference.uncertainty.observedForceHalfRange;
+	const observedForceHalfRange = reference.uncertainty.observedForceHalfRange;
 	const model =
 		backend === "su2"
 			? {
@@ -357,10 +359,12 @@ async function loadQualificationCase(
 					definition: reference.geometry.definition,
 				}),
 				uncertainty: Object.freeze({
-					CL: forceUncertainty.CL,
-					CD: forceUncertainty.CD,
-					CM: forceUncertainty.CL,
+					CL: null,
+					CD: null,
+					CM: null,
 				}),
+				uncertaintyRationale: reference.uncertainty.rationale,
+				observedForceHalfRange: Object.freeze({ CL: observedForceHalfRange.CL, CD: observedForceHalfRange.CD }),
 				artifact: Object.freeze({
 					path: referenceRepositoryPath,
 					sha256: digest(referenceBytes),
@@ -369,8 +373,10 @@ async function loadQualificationCase(
 			meshFamily: Object.freeze({ refinementRatio: meshFamily.refinementRatio, levels: Object.freeze(levels) }),
 			model: Object.freeze(model),
 			coefficientTolerance: Object.freeze({
-				CL: Math.max(0.02, forceUncertainty.CL),
-				CD: Math.max(0.002, forceUncertainty.CD),
+				// Diagnostic candidate thresholds, not experimental uncertainty.
+				// Qualification still requires a separate reviewed assessment.
+				CL: 0.02,
+				CD: 0.002,
 				CM: 0.02,
 			}),
 			repeatabilityLimits: Object.freeze({ CL: 0.001, CD: 0.0001, CM: 0.001 }),
@@ -722,9 +728,11 @@ async function main(): Promise<void> {
 	if (!result.summary.qualified) process.exitCode = 1;
 }
 
-try {
-	await main();
-} catch (cause) {
-	console.error(`cfd:qualify: ${cause instanceof Error ? cause.message : String(cause)}`);
-	process.exitCode = 1;
+if (import.meta.main) {
+	try {
+		await main();
+	} catch (cause) {
+		console.error(`cfd:qualify: ${cause instanceof Error ? cause.message : String(cause)}`);
+		process.exitCode = 1;
+	}
 }

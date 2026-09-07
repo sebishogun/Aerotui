@@ -113,6 +113,85 @@ describe("CFD qualification evidence", () => {
 		expect(result).toEqual({ qualified: true, failures: [] });
 	});
 
+	test("legacy numeric uncertainty without a dedicated assessment cannot qualify", async () => {
+		const passing = mutableCopy(await loadFixture(passingUrl));
+		delete passing.review!.referenceUncertainty;
+		passing.reference!.uncertainty = { CL: 0.0051, CD: 0.00018, CM: 0.0051 };
+		expect(qualificationEvidenceSchema.safeParse(passing).success).toBe(true);
+		expect(failureCodes(passing)).toContain("reference-uncertainty-unreviewed");
+		expect(generateSupportManifest([candidate(passing, "unreviewed-reference.json")], { now }).entries).toEqual([]);
+	});
+
+	test("unknown bounds remain explicit and require reviewed acceptance evidence", async () => {
+		const passing = mutableCopy(await loadFixture(passingUrl));
+		passing.reference!.uncertainty = { CL: null, CD: null, CM: null };
+		passing.reference!.uncertaintyRationale = "The source publishes no formal bounds.";
+		passing.reference!.observedForceHalfRange = { CL: 0.0051, CD: 0.00018 };
+		delete passing.review!.referenceUncertainty;
+		expect(qualificationEvidenceSchema.safeParse(passing).success).toBe(true);
+		expect(failureCodes(passing)).toContain("reference-uncertainty-unreviewed");
+		passing.review!.referenceUncertainty = {
+			approved: true,
+			basis: "acceptance-rationale",
+			rationale: "Synthetic test review: the linked assessment justifies these exact diagnostic tolerances with no published bounds.",
+			artifact: { path: "uncertainty-review.json", sha256: "f".repeat(64) },
+			bounds: { ...passing.reference!.uncertainty },
+			coefficientTolerance: { ...passing.coefficients!.tolerance },
+		};
+		expect(failureCodes(passing)).toEqual([]);
+		const withoutAssessment = { ...declaredArtifactDigests(passing) };
+		delete withoutAssessment["uncertainty-review.json"];
+		expect(failureCodes(passing, withoutAssessment)).toContain("artifact-missing");
+		passing.review!.referenceUncertainty.basis = "published-bounds";
+		expect(failureCodes(passing)).toContain("reference-uncertainty-unreviewed");
+	});
+
+	test("uncertainty assessment cannot authorize changed bounds, tolerances or a revoked review", async () => {
+		const passing = await loadFixture(passingUrl);
+		for (const mutate of [
+			(evidence: Mutable<QualificationEvidence>) => { evidence.reference!.uncertainty.CM = null; },
+			(evidence: Mutable<QualificationEvidence>) => { evidence.reference!.uncertainty.CL = 0.0051; },
+			(evidence: Mutable<QualificationEvidence>) => { evidence.coefficients!.tolerance.CD *= 2; },
+			(evidence: Mutable<QualificationEvidence>) => { evidence.review!.referenceUncertainty!.approved = false; },
+		]) {
+			const changed = mutableCopy(passing);
+			mutate(changed);
+			expect(failureCodes(changed)).toContain("reference-uncertainty-unreviewed");
+		}
+		const partial = mutableCopy(passing);
+		partial.reference!.uncertainty.CM = null;
+		partial.review!.referenceUncertainty!.bounds.CM = null;
+		expect(failureCodes(partial)).toContain("reference-uncertainty-unreviewed");
+		const digests = { ...declaredArtifactDigests(passing), "uncertainty-review.json": "0".repeat(64) };
+		expect(failureCodes(passing, digests)).toContain("artifact-checksum-mismatch");
+		const revoked = mutableCopy(passing);
+		revoked.review!.revoked = true;
+		expect(failureCodes(revoked)).toContain("independent-review-failed");
+	});
+
+	test("only reference bounds may be null; provided bounds and tolerances stay finite and nonnegative", async () => {
+		const passing = await loadFixture(passingUrl);
+		for (const value of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+			const changed = mutableCopy(passing);
+			changed.reference!.uncertainty.CD = value;
+			expect(qualificationEvidenceSchema.safeParse(changed).success).toBe(false);
+		}
+		const changed = mutableCopy(passing);
+		expect(qualificationEvidenceSchema.safeParse({
+			...changed, coefficients: { ...changed.coefficients, tolerance: { CL: null, CD: 0.002, CM: 0.02 } },
+		}).success).toBe(false);
+	});
+
+	test("canonical CLI loading preserves unknown bounds without inventing CM or review", async () => {
+		const { loadQualificationCase } = await import("../../../../scripts/cfd/qualify");
+		const loaded = await loadQualificationCase("naca0012-re6m-m015", "openfoam");
+		expect(loaded.definition.reference.uncertainty).toEqual({ CL: null, CD: null, CM: null });
+		expect(loaded.definition.reference.observedForceHalfRange).toEqual({ CL: 0.0051, CD: 0.00018 });
+		expect(loaded.definition.reference.uncertaintyRationale).toContain("not a substitute");
+		expect(loaded.definition.review).toBeUndefined();
+		expect(loaded.definition.coefficientTolerance).toEqual({ CL: 0.02, CD: 0.002, CM: 0.02 });
+	});
+
 	test("accepts documented references that use a reproducible downloader", async () => {
 		const passing = mutableCopy(await loadFixture(passingUrl));
 		passing.reference!.redistribution.allowsRedistribution = false;
@@ -350,6 +429,8 @@ describe("generated CFD support manifest", () => {
 		const revoked = mutableCopy(passing);
 		revoked.generatedAt = "2026-10-02T00:00:00.000Z";
 		revoked.review!.revoked = true;
+		// A later legacy revocation must still suppress an older accepted record.
+		delete revoked.review!.referenceUncertainty;
 
 		const generated = generateSupportManifest(
 			[
@@ -433,9 +514,10 @@ describe("generated CFD support manifest", () => {
 		});
 		expect(mismatched.support).toBe("unsupported");
 
-		for (const status of ["failed", "revoked"] as const) {
+		for (const status of ["failed", "revoked", "unreviewed-uncertainty"] as const) {
 			const rejectedEvidence = mutableCopy(passing);
-			rejectedEvidence.status = status;
+			if (status === "unreviewed-uncertainty") delete rejectedEvidence.review!.referenceUncertainty;
+			else rejectedEvidence.status = status;
 			if (status === "revoked") rejectedEvidence.review!.revoked = true;
 			const source = candidate(rejectedEvidence, `${status}.json`);
 			const linked = reviseManifest(generated, [

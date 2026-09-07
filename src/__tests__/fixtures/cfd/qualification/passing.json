@@ -167,7 +167,26 @@
     "reviewer": "independent-reviewer",
     "reviewedAt": "2026-09-02T00:00:00.000Z",
     "revision": "review-v1",
-    "revoked": false
+    "revoked": false,
+    "referenceUncertainty": {
+      "approved": true,
+      "basis": "published-bounds",
+      "rationale": "Synthetic fixture assessment of the declared bounds and exact coefficient tolerances; not real scientific qualification.",
+      "artifact": {
+        "path": "uncertainty-review.json",
+        "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "bounds": {
+        "CL": 0.01,
+        "CD": 0.001,
+        "CM": 0.01
+      },
+      "coefficientTolerance": {
+        "CL": 0.02,
+        "CD": 0.002,
+        "CM": 0.02
+      }
+    }
   },
   "runtimeIdentity": {
     "schemaVersion": 1,

@@ -65,6 +65,13 @@ const coefficientTriplet = z
 	})
 	.strict();
 
+// Null means no defensible bound is available; it must never become zero.
+const referenceUncertainty = z.object({
+	CL: nonNegativeNumber.nullable(),
+	CD: nonNegativeNumber.nullable(),
+	CM: nonNegativeNumber.nullable(),
+}).strict();
+
 const referenceSchema = z
 	.object({
 		sourceUrl: z.string().url(),
@@ -84,7 +91,13 @@ const referenceSchema = z
 				definition: nonEmptyString,
 			})
 			.strict(),
-		uncertainty: coefficientTriplet,
+		uncertainty: referenceUncertainty,
+		uncertaintyRationale: nonEmptyString.optional(),
+		observedForceHalfRange: z.object({
+			CL: nonNegativeNumber.optional(),
+			CD: nonNegativeNumber.optional(),
+			CM: nonNegativeNumber.optional(),
+		}).strict().optional(),
 		artifact: qualificationArtifactSchema,
 	})
 	.strict();
@@ -273,6 +286,14 @@ export const qualificationEvidenceSchema = z
 				reviewedAt: timestamp,
 				revision: nonEmptyString,
 				revoked: z.boolean(),
+				referenceUncertainty: z.object({
+					approved: z.boolean(),
+					basis: z.enum(["published-bounds", "acceptance-rationale"]),
+					rationale: nonEmptyString,
+					artifact: qualificationArtifactSchema,
+					bounds: referenceUncertainty,
+					coefficientTolerance: coefficientTriplet,
+				}).strict().optional(),
 			})
 			.strict()
 			.optional(),

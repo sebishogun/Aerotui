@@ -2821,3 +2821,55 @@ convergence plots are retained with verified hashes in the primary checkout's
 unchanged: 751 paths, 727 pending, 18 fixed and six reviewed clean. The support
 manifest still contains zero qualified entries; the full-release gates remain
 open. This work is local and unmerged.
+
+## 2026-09-07 — Preserve unknown reference uncertainty (#394)
+
+Inspecting the pinned experimental reference during the accuracy study exposed
+a provenance defect: the qualification CLI called the observed Ladson grit-series
+half-range experimental uncertainty and copied the lift half-range into CM.
+The source explicitly says formal uncertainty bounds are unavailable. Independent
+review confirmed that an otherwise passing synthetic evidence record containing
+these invented bounds could qualify under the previous evaluator.
+
+Reference bounds now allow an explicit null for each coefficient; numeric error,
+tolerance and repeatability fields remain finite and nonnegative. The CLI records
+three null bounds, preserves the source rationale and observed CL/CD half-ranges
+separately, and creates no uncertainty assessment. Its existing candidate
+tolerances (0.02/0.002/0.02) retain their values and no longer depend on the
+observed spread.
+
+Qualification additionally requires `review.referenceUncertainty`: explicit
+approval, the published-bounds or acceptance-rationale basis, an explanation,
+a checksum-linked artifact, and the exact bounds and coefficient tolerances
+reviewed. A published-bounds assessment cannot contain a missing coefficient.
+Unknown bounds can qualify only with an explicit acceptance rationale and all
+other gates passing. Missing, altered or unapproved assessments fail; the
+overall independent review and revocation requirements still apply. Legacy
+numeric evidence remains parseable, so later revocations continue suppressing
+older qualifications. No actual scientific assessment has been fabricated.
+
+Validation:
+
+- The two initial regressions failed against the previous implementation.
+  The corrected focused schema/evaluator/runner selection passed 45 tests.
+- The final affected selection passed **54 tests, 0 failures, 499 assertions**
+  across qualification, runner, canonical fixtures and workflow tests. Coverage
+  includes actual canonical CLI loading and command dry-run, unknown/partial
+  bounds, strict numeric fields, review and artifact failures, changed bounds
+  and tolerances, legacy revocation and runtime support rejection. A completed
+  synthetic transaction retains successful numerical observations and raw logs
+  while emitting a failed qualification and empty support candidate.
+- The runtime-identity consumer selection also passes. Final typecheck, lint
+  (633 files), asset/support checks and the Linux x64 production build pass.
+  The asset catalog still contains 1,811 entries.
+- Independent source review accepted the scoped provenance correction. Its
+  initial run found a new test omitted the optional support-manifest input
+  needed to request candidate output; the test now supplies it, and its focused
+  rerun passes. Initial implementation/test-setup failures remain in the logs.
+  No TUI code or visual test was involved.
+
+Evidence is retained with verified hashes in the primary checkout's
+`.worktrees/release-evidence/reference-uncertainty-20260907/`. No new inventory
+paths were added (751 total, 727 pending, 18 fixed, six reviewed clean).
+This closes the local provenance defect; it does not qualify a CFD configuration
+or complete the remaining full-release gates.

@@ -21,7 +21,7 @@ import {
 	qualificationEvidenceSchema,
 	type SupportManifest,
 } from "../../../integrations/cfd/qualification/schema";
-import { computeSupportManifestRevision } from "../../../integrations/cfd/qualification/manifest";
+import { computeSupportManifestRevision, loadBundledSupportManifest } from "../../../integrations/cfd/qualification/manifest";
 
 const SHA256_PATTERN = /^[a-f0-9]{64}$/;
 const encoder = new TextEncoder();
@@ -128,9 +128,18 @@ const definition: QualificationCaseDefinition = Object.freeze({
 		reviewedAt: "2026-09-02T00:00:00.000Z",
 		revision: "review-v1",
 		revoked: false,
+		referenceUncertainty: Object.freeze({
+			approved: true,
+			basis: "published-bounds" as const,
+			rationale: "Synthetic fixture review of the stated bounds and exact coefficient tolerances.",
+			artifact: Object.freeze({ path: "reference/uncertainty-review.json", sha256: "e".repeat(64) }),
+			bounds: Object.freeze({ CL: 0.01, CD: 0.001, CM: 0.01 }),
+			coefficientTolerance: Object.freeze({ CL: 0.02, CD: 0.002, CM: 0.02 }),
+		}),
 	}),
 	artifactDigests: Object.freeze({
 		"reference/reference.json": "a".repeat(64),
+		"reference/uncertainty-review.json": "e".repeat(64),
 		"meshes/coarse.msh.gz": "b".repeat(64),
 		"meshes/medium.msh.gz": "c".repeat(64),
 		"meshes/fine.msh.gz": "d".repeat(64),
@@ -267,6 +276,31 @@ describe("CFD qualification runner", () => {
 			code: fault === "replacement" ? "identity-runtime-mismatch" : "runtime-capture-invalid",
 			runId: "repeat-medium-2",
 		}));
+	});
+
+	test("retains successful numerical observations while rejecting unreviewed reference uncertainty", async () => {
+		const root = await mkdtemp(join(tmpdir(), "aerotui-qualification-uncertainty-"));
+		temporaryRoots.push(root);
+		const outputDirectory = join(root, "evidence");
+		const result = await runQualificationTransaction({
+			caseDefinition: {
+				...definition,
+				reference: { ...definition.reference, uncertainty: { CL: null, CD: null, CM: null },
+					uncertaintyRationale: "No published bounds in this synthetic reference." },
+				review: { ...definition.review!, referenceUncertainty: undefined },
+			},
+			plan: buildPlan(), outputDirectory, artifactPathPrefix: "evidence/unknown-uncertainty",
+			supportManifest: loadBundledSupportManifest(),
+			now: () => new Date("2026-09-02T12:00:00.000Z"), executeRun: async run => observationFor(run),
+		});
+		expect(result.summary.complete).toBe(true);
+		expect(result.summary.qualified).toBe(false);
+		expect(result.evidence.coefficients?.passed).toBe(true);
+		expect(result.evidence.reference!.uncertainty).toEqual({ CL: null, CD: null, CM: null });
+		expect(result.summary.failures).toContainEqual(expect.objectContaining({ code: "reference-uncertainty-unreviewed" }));
+		expect(await readFile(join(outputDirectory, "raw/00-mesh-coarse/solver.log"), "utf8")).toBe("completed mesh-coarse\n");
+		const candidate = JSON.parse(await readFile(join(outputDirectory, "summary/candidate-support-manifest.json"), "utf8")) as SupportManifest;
+		expect(candidate.entries).toEqual([]);
 	});
 
 	test.each(["Uint8Array", "Buffer"])("snapshots each observed identity and %s capture before later runs can mutate them", async (byteType) => {
