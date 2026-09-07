@@ -384,7 +384,9 @@ editing. General setup and feature-specific setup use the same plans.
   and reject unknown identity. This does not establish live runtime collection.
 - [ ] Complete native runtime collection and bind current qualification
   eligibility to it (#390), including replacements and setup/cache invalidation.
-  Native probes remain diagnostic-only until that collector is accepted.
+  A reviewed, opt-in single-threaded Linux notification transport now preserves
+  solver output and owns process cleanup. Loaded-file identity and thread/tree
+  coverage remain open; native probes remain diagnostic-only.
 - [ ] Pin reviewed qualification environments and replace `UNREVIEWED` inputs.
   Retain raw logs, mesh metrics, solver settings, hashes and summaries.
 - [ ] Qualify each backend independently against reference data: symmetry,

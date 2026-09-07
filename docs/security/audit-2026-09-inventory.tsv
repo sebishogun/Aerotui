@@ -31,6 +31,8 @@ scripts/build.ts	8	pending
 scripts/cfd/generate-canonical-meshes.ts	3	pending
 scripts/cfd/generate-support-manifest.ts	3	pending
 scripts/cfd/qualify.ts	3	pending
+scripts/cfd/runtime-capture/audit.c	3	pending
+scripts/cfd/runtime-capture/supervise.py	3	pending
 scripts/cfd/su2-mesh-quality/mesh-quality.patch	3	pending
 scripts/cfd/su2-mesh-quality/regression.patch	3	pending
 scripts/cfd/su2-mesh-quality/sources.json	3	pending
@@ -197,6 +199,7 @@ src/__tests__/golden/chat-workspace.golden.test.tsx	7	pending
 src/__tests__/golden/results-tabs-narrow.test.tsx	8	pending
 src/__tests__/integration/calculix-owned.integration.test.ts	5	pending
 src/__tests__/integration/cfd-qualification-workflow.test.ts	3	pending
+src/__tests__/integration/cfd-runtime-audit.integration.test.ts	3	pending
 src/__tests__/integration/cli-build-safety.test.ts	5	reviewed-clean
 src/__tests__/integration/cli-fresh-catalog.test.ts	8	pending
 src/__tests__/integration/deps-openvsp-consistency.integration.test.ts	3	pending
@@ -242,6 +245,7 @@ src/__tests__/integrations/cfd/physical-reference.test.ts	3	pending
 src/__tests__/integrations/cfd/process.test.ts	3	pending
 src/__tests__/integrations/cfd/qualification-runner.test.ts	3	pending
 src/__tests__/integrations/cfd/qualification.test.ts	3	pending
+src/__tests__/integrations/cfd/runtime-audit.test.ts	3	pending
 src/__tests__/integrations/cfd/runtime-identity.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-adapter.test.ts	3	pending
 src/__tests__/integrations/cfd/su2-artifacts.test.ts	3	pending
@@ -506,6 +510,7 @@ src/integrations/cfd/process.ts	3	pending
 src/integrations/cfd/qualification/evaluate.ts	3	pending
 src/integrations/cfd/qualification/manifest.ts	3	pending
 src/integrations/cfd/qualification/runner.ts	3	pending
+src/integrations/cfd/qualification/runtime-audit.ts	3	pending
 src/integrations/cfd/qualification/runtime-identity.ts	3	pending
 src/integrations/cfd/qualification/schema.ts	3	pending
 src/integrations/cfd/reference.ts	3	pending

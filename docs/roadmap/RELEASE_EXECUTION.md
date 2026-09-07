@@ -2281,3 +2281,71 @@ route (#340) and scientific qualification gates.
 Logs, red/green regressions and the committed patch are retained in the primary
 checkout's `.worktrees/release-evidence/cfd-runtime-contract-20260907/`.
 This batch remains local; it was not pushed, merged or published.
+
+## 2026-09-07 — Remove unsafe observer file ownership (#390)
+
+Review of the first uncommitted runtime observer reproduced a file-descriptor
+collision: a solver that closed/reused the observer's trace descriptor exited
+successfully while nine audit records were appended to its application output.
+The rejected implementation was removed, including its in-process file hashing.
+Its source patch and failing reproducer are retained separately; it was never
+activated in the normal AeroTUI workflow.
+
+The replacement is an opt-in Linux x64 diagnostic transport. The no-libc observer
+holds no file descriptors and sends bounded callback-local memory through a
+harmless tagged syscall. A Python ptrace supervisor owns trace writing, sequence
+numbers, actual process termination and cleanup. It closes inherited parent
+handles before exec, requires a loader handshake and finalization, rejects short
+memory reads, and preserves real signal delivery. Review caught Python's ignored
+SIGPIPE disposition and a missing parent object-count limit; both now have native
+regressions. The parent and parser enforce the same object lifecycle/size bounds.
+
+This batch deliberately supports one process and thread. Fork/vfork/clone/clone3
+are rejected before execution, including CLONE_UNTRACED. Re-exec and job-control
+stops fail explicitly. The only suppressed SIGSTOP belongs to startup. Parent
+death protection and ptrace EXITKILL are tested by killing only the supervisor
+both before attachment and after application startup, then reaping its solver.
+The trace parser always returns `executionVerified: false`.
+
+Validation on the host Linux x64/glibc installation:
+
+- **71 pass, 0 fail, 1,872 assertions** across the native transport, parser and
+  security-inventory selections (2.10 seconds). This includes PIE/non-PIE and an
+  unusual load address, late/finalizer library loads, descriptor reuse, partial
+  reads, missing observer loading, output limits, signal dispositions,
+  cancellation, rejected child creation and supervisor death.
+- Independent review passed **49 tests, 150 assertions** and accepted this
+  restricted transport after rechecking both reported defects. This is not
+  security-audit closure, scientific review or full collector acceptance.
+- Typecheck, lint, Python syntax parsing and diff whitespace checks pass.
+- The corrected SU2 8.5.0 artifact from the previous batch ran the same 9,403-cell
+  case directly and under the final observed profile, with one iteration and one
+  thread. Both commands succeeded. The 634-byte history, 188,282-byte surface CSV
+  and 1,967,400-byte binary restart are byte-identical; 18 loader notifications
+  passed the strict parser. This checks output preservation only.
+- The native experiment's first comparison used incorrect surface/restart
+  filenames. The retained outputs were checked under their configured names;
+  no solve was repeated for that harness naming correction. After the parent
+  lifecycle/count correction, one final observed run was compared with the
+  retained direct outputs, preserving its exact supervisor source and result.
+- A first development test launch exposed Python's descriptor-range close loop
+  on this build; the child now enumerates its actual descriptors instead. The
+  failed owned test tree was stopped before the corrected selection was run.
+- No UI changes or visual tests. Normal startup/detection/solve paths do not
+  invoke this diagnostic tool.
+
+The support manifest still has zero qualified entries. #390 remains open for
+original mmap-FD and interpreter identity, callback/mapping association, thread
+and process-tree supervision, normalized runtime identity, currentness/cache
+invalidation and native packaging. On this Btrfs host, `/proc/PID/maps` and
+pathname `stat` device identities differ for system libraries; accepting inode
+alone would be unsafe across subvolumes. A newly opened pathname is not proof of
+which object was mapped. Future collection must retain the actual backing file
+objects outside the solver's descriptor table. The managed interpreter route and
+corrected SU2 installation remain separate unfinished work.
+
+The inventory contains 731 paths: 707 pending, 18 fixed, 6 reviewed-clean. These
+five new paths remain pending security review. Evidence is retained in the
+primary checkout's `.worktrees/release-evidence/runtime-transport-20260907/`;
+the rejected prototype is in the adjacent
+`runtime-observer-rejected-20260907/` directory.

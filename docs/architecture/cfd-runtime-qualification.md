@@ -44,6 +44,15 @@ The bundled manifest has no qualified entries.
 
 ## Required native work
 
+An opt-in Linux x64 [diagnostic notification transport](../../scripts/cfd/runtime-capture/README.md)
+now captures actual glibc callbacks without giving the observer any application
+file descriptors. A parent supervisor owns trace writing and process termination.
+Its bounded parser always returns `executionVerified: false`; it supplies neither
+loaded-file hashes nor a production runtime identity. It currently rejects
+process/thread creation, re-exec and job-control stops. Native mechanics tests
+and a one-iteration, single-threaded SU2 output-preservation pair pass. Neither
+test accepts CFD accuracy or the full collector.
+
 No production native collector supplies this contract yet. The capture format
 name `linux-glibc-audit` is reserved for the planned collector; passing that name
 or a content digest to an internal function is not proof of collection. Native
