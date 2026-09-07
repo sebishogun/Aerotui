@@ -63,7 +63,8 @@ describe("compiled CLI build contract", () => {
 		expect(build).toContain("bun run scripts/build.ts");
 		expect(compiler).toContain('"src/cli/index.ts"');
 		expect(compiler).toContain('from "@opentui/solid/bun-plugin"');
-		expect(compiler).toContain("plugins: [solidPlugin]");
+		expect(compiler).toContain("plugins: [native.plugin, solidPlugin]");
+		expect(compiler).toContain("recordEmbeddedLibraries(resolve(values.outfile), nativeArtifacts)");
 		expect(compiler).toContain("autoloadBunfig: false");
 		expect(compiler).toContain('define: { __AEROTUI_COMPILED__: "true" }');
 		expect(build).toMatch(/--outfile(?:=|\s+)aerotui(?:\s|$)/);

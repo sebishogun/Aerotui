@@ -1,0 +1,11 @@
+diff --git a/packages/native/build.zig b/packages/native/build.zig
+--- a/packages/native/build.zig
++++ b/packages/native/build.zig
+@@ -732,6 +732,7 @@
+         .root_source_file = b.path(ROOT_SOURCE_FILE),
+         .target = target,
+         .optimize = optimize,
++        .strip = true,
+     });
+ 
+     applyDependencies(b, module, optimize, target, build_options);

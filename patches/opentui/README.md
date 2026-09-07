@@ -1,11 +1,15 @@
-# OpenTUI native correction candidates (#412/#413)
+# OpenTUI native corrections (#412/#413)
 
 `0.5.9-terminal-negotiation.patch` corrects the native terminal mode lifecycle.
 `0.5.9-combining-input.patch` preserves graphemes across consecutive typing events.
-**These are tested candidates, not yet automatically applied dependency patches.** Ordinary
-development launches and release builds still use the package's shipped native
-library. #412 and #413 remain open until the corrections reach both paths and the
-release platform matrix. Do not count the presence of these patches as delivery.
+`0.5.9-release-strip.patch` omits native debug information from packaged libraries
+(#414), reducing download size and removing temporary build paths.
+`bun install` now builds and installs both corrections through its root
+`postinstall` hook. Ordinary development launches use that corrected dependency;
+`bun run build` independently verifies/prepares the target libraries and embeds
+them through a Bun build plugin. Local Linux x64 installation, compiled startup
+and terminal/input acceptance pass. **#412/#413 remain open for the other native
+platforms and full release delivery.**
 
 The patch applies to OpenTUI **0.5.9**, commit
 `df2fc1594bb7a1274fc490155305e3d9f61f1b01`. That commit matches the installed npm
@@ -17,7 +21,7 @@ Zig dependencies, is:
 - Toolchain: Zig **0.16.0**, Bun **1.3.14**.
 
 Verify the archive hash before extracting it into an isolated directory. Apply
-both patches from that source root with `patch -p1`, then use the upstream commands
+all three patches from that source root with `patch -p1`, then use the upstream commands
 from `packages/native`:
 
 ```sh
@@ -88,21 +92,66 @@ The input patch SHA-256 is
 `930ea651ce2ca9920e51fdf6278126d6635781dd4b91e0dd8566cc3dff9eb51e`.
 Evidence: `.worktrees/release-evidence/combining-input-20260907/`.
 
+## Automatic installation and builds
+
+- `scripts/native-opentui-manifest.ts` pins OpenTUI core/Solid **0.5.9**, the
+  source archive, the three patch hashes, each Zig **0.16.0** host archive and all
+  seven native variants reached by the five release targets. Compiler hashes
+  come from the [official Zig download index](https://ziglang.org/download/index.json).
+- `scripts/native-opentui.ts` checks matching project/installed versions and
+  patch hashes, verifies download size and SHA-256 before extraction, applies
+  the patches, and builds isolated native sources. Git and tar with xz support
+  are required. The compiler is private to preparation, not installed globally.
+- The cache defaults to `node_modules/.cache/aerotui-native`; build environments
+  can set `AEROTUI_NATIVE_CACHE`. Keys include source, patches, compiler archive,
+  optimization, target, preparation-code hash and SDK identity where applicable.
+  Cache reuse checks the manifest, native file hash and generated import adapter.
+  Missing or corrupt outputs rebuild. Archive downloads are also hash-checked on
+  reuse. No compilation, download or cache scan runs during normal app startup.
+- Installation copies to a new file and atomically renames it over the local
+  dependency. This detaches Bun's hardlinks: the main checkout and Bun package
+  cache retain their original library. Close any running development instance
+  before replacing its native library, particularly on Windows.
+- `bun run native:prepare` repairs the host installation after lifecycle scripts
+  were disabled. `bun run scripts/native-opentui.ts --target=bun-linux-arm64`
+  prepares a cross target without changing host dependencies. The old
+  `scripts/ci/fetch-native-opentui.ts` entry point delegates to this verified path;
+  it no longer fetches unverified prebuilt registry libraries.
+- `scripts/build.ts` embeds the prepared import adapters, checks that every
+  required native target was selected, then checks each complete library's bytes
+  occur in the executable. `<executable>.native.json` records the executable
+  digest and native library digests/cache keys. Linux builds include both glibc
+  and musl branches. Cross builds do not require installing foreign npm addons.
+- Preparation commands have deadlines and owned process cleanup on cancellation.
+  A concurrent build holding the same recipe lock causes an explicit retry error;
+  the script never steals a lock based on age. Abrupt process/OS termination can
+  leave a lock; inspect its `owner.json` and verify that process is gone before
+  removing that specific lock. Ordinary failure/cancellation removes owned staging
+  and locks in `finally`.
+
 ## Remaining native delivery work
 
-- Pin and verify the matching JS/native version, source archive, both patches,
-  compiler identity and target when generating or reusing native artifacts.
-- Apply the correction through development/install and ordinary build paths.
-  This workspace's original native library is hardlinked to the main checkout
-  and Bun cache: use detached atomic replacement or an asset build override.
-  Never overwrite a shared native library in place. None was modified here.
-- Prepare Zig 0.16.0 in CI and the required native platform SDKs. The existing
-  Linux-only cross-build workflow cannot silently substitute unpatched macOS
-  libraries when its SDK is absent. Linux binaries include both glibc and musl
-  branches; each needs its matching corrected artifact.
-- Verify each released artifact's embedded native hash and run the native target
-  acceptance. A temporary candidate build plugin is local integration evidence,
-  not automatic delivery in the standard build.
+- Provision an Apple SDK for macOS builds (`SDKROOT`/`MACOS_SDK_PATH`, or Xcode
+  Command Line Tools on a Mac). The Linux release container currently has no
+  provisioned SDK, so its macOS builds intentionally fail. Runner/SDK delivery
+  and execution on both Mac architectures remain open.
+- Run the corrected artifacts on each declared native OS/architecture/libc.
+  Successful cross-compilation and embedded-byte checks do not prove execution
+  on that target. Windows source preparation and cancellation also need native
+  acceptance; no Windows host test is claimed.
+- Finish bit-for-bit reproducibility across clean build locations and targets
+  (#414). The strip patch removes debug sections from native release modules.
+  All five available native variants (Linux x64/ARM64, each glibc/musl, plus
+  Windows x64) now match byte-for-byte across two independent native builds
+  with the same inputs in different temporary locations on this Linux host.
+  The final Linux x64 library is 6,022,696 bytes, down from 26,310,512 bytes;
+  the complete Linux executable is 129,005,696 bytes (the preceding input-fix
+  candidate was 169,408,640 bytes). Full executable reproducibility, macOS and
+  execution on the other platforms still require independent proof.
+  Complete signing, release provenance and the startup matrix.
+- Complete the other full-release gates. The earlier candidate screenshots
+  continue to cover the unchanged native behavior; packaging-only edits do not
+  require another desktop visual run.
 
 ## Behavior and protocol basis
 
@@ -130,12 +179,12 @@ Both original/terminal-only #413 failures remain recorded in that earlier archiv
 A separate Linux x64 AeroTUI candidate was compiled with the patched `.so`
 substituted through a build plugin, without changing `node_modules`. The existing
 compiled TUI PTY smoke passes startup, tab navigation, Help and normal quit with
-termios restored. This is local integration evidence; the normal build script
-does not yet perform that substitution. Startup to the Airfoils marker was
+termios restored. At that stage this was local integration evidence only; automatic build
+integration was added subsequently as described above. Startup to the Airfoils marker was
 **524 ms** and NACA 2412 appeared at **592 ms** in that one isolated run; the
 project's startup target has not been met or broadly measured.
 
 Evidence is retained at
-`.worktrees/release-evidence/terminal-negotiation-20260907/`. Reproducible native
-patch packaging, automatic development/release use, remaining target acceptance,
-#413 and the other full-release gates are unfinished.
+`.worktrees/release-evidence/terminal-negotiation-20260907/`. This archive records the earlier candidate stage. See the automatic build
+section for subsequent delivery work; remaining target acceptance and the other
+full-release gates are unfinished.

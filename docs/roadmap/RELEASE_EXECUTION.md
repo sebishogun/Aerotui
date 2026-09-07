@@ -4326,3 +4326,79 @@ SDKs, handle both Linux libc variants, and gate the remaining native platforms.
 #412/#413 stay open until those default paths and artifacts are accepted. The
 other release gates and scientific qualification remain unfinished; zero CFD
 configurations are qualified.
+
+
+## 2026-09-07 — Deliver the native corrections through ordinary installs/builds (#412/#413/#414)
+
+The two native behavior corrections now reach ordinary development and compiled
+build paths. OpenTUI core/Solid are pinned to 0.5.9 in the manifest and lockfile.
+The root `postinstall` builds/installs the host libraries; `native:prepare` repairs
+an installation whose lifecycle scripts were disabled. `scripts/build.ts` prepares
+each target independently, substitutes the verified library imports, checks that
+every expected variant was bundled, and records/checks the embedded bytes in an
+`<executable>.native.json` sidecar. The old registry-native fetcher delegates to
+this path. Linux builds include both glibc and musl variants.
+
+Preparation pins/verifies source, patch bytes, compiler archive and target,
+retains verified patch snapshots during downloads, and verifies cache manifests,
+adapters and library digests before reuse. Source/compiler archives have download
+size limits, SHA-256 checks and deadlines. Commands own process groups and clean
+up on cancellation. A held recipe lock causes an explicit retry error rather
+than unsafe lock stealing; abrupt OS/process termination still needs inspected
+stale-lock recovery. The cache identity includes the complete recorded inputs,
+SDK tree identity where applicable and preparation-code digest. Installation uses
+a new file plus atomic rename to detach Bun's shared hardlinks.
+
+A packaging improvement was tracked as **#414** and implemented with a third,
+small native build patch (`0.5.9-release-strip.patch`): packaged native modules omit
+debug information. Before this change, debug paths made identical native inputs
+produce different hashes and each Linux x64 library was 26,310,512 bytes. The final
+library is **6,022,696 bytes**. All **five available native variants**—Linux x64 and
+ARM64, each glibc/musl, plus Windows x64—match byte-for-byte between two independent
+native builds in different temporary locations on this Linux host. This does not
+prove full executable reproducibility or native execution on Windows/ARM64.
+
+Acceptance on the final implementation:
+
+- `bun install --frozen-lockfile` invokes the real hook successfully. A subsequent
+  verified warm install takes **322 ms** in the observed run; launch itself does
+  no native download/compilation/cache scan. The original main-worktree library
+  still hashes to `50737d6e…98b7`; this worktree has its own inode and the corrected
+  library `f23b3367…1066`. Main remains clean.
+- The normal build produces Linux x64, Linux ARM64 and Windows x64 executables;
+  their complete embedded native bytes and sidecar executable digests verify.
+  Linux x64 is **129,005,696 bytes**, versus **169,408,640 bytes** for the preceding
+  input-fix candidate. Each build verifies the unchanged **1,811** runtime assets.
+- The final installed/stripped Linux x64 library passes **all seven** real native
+  PTY capability/input profiles with separately delivered Unicode codepoints,
+  correct editing, correct protocol ownership and restored termios. All seven
+  owned process groups are gone.
+- The final ordinary compiled TUI PTY smoke passes first-screen/tab/Help/quit and
+  restores terminal mode. First Airfoils marker: **386.92 ms**; NACA 2412:
+  **454.42 ms**. Earlier runs ranged up to 503.51 ms for the first marker, so this
+  does not close the startup performance matrix. No desktop window or screenshot
+  was needed for these packaging-only changes.
+- Packaging/build/release contracts: **17 pass, 1 conditional skip** across three
+  files (87 assertions); the real compiled CLI contract separately passes all
+  **5 tests** (52 assertions). Coverage includes hardlink preservation, rejected
+  symlinks, failed-copy preservation, patch snapshot verification, corrupt cache/
+  download recovery, exact embedded bytes and owned descendant cancellation.
+- Explicit script typechecking/lint, repository typechecking/lint, workflow
+  actionlint, and documentation/security checks pass. The latter are **58 tests**,
+  2,214 assertions. Earlier test-harness and typecheck failures are retained with
+  their corrected final runs in the evidence directory; they are not claimed as
+  passing runs.
+
+CI/nightly containers now install archive prerequisites; CI/release add the
+focused native protocol check. macOS preparation is verified to fail clearly
+without an Apple SDK and cannot substitute an unpatched prebuilt library. The
+current Linux release container still needs a provisioned SDK or a Mac build job.
+No workflow was dispatched, no artifacts were published, and no issue was closed.
+
+Evidence: `.worktrees/release-evidence/native-packaging-20260907/` (native/compiled
+artifacts and manifests, pinned archives/patches, reproducibility comparison,
+installation/build/test logs and PTY cleanup records). #412/#413/#414 remain open
+for remaining platform execution/delivery, macOS and full artifact reproducibility.
+R8/R10 are not complete. Scientific CFD qualification is unchanged (zero qualified
+configurations); security review, student trials and the other release gates remain.
+The security inventory now has **793 paths: 769 pending, 18 fixed, 6 reviewed-clean**.

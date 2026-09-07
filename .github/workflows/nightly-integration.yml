@@ -43,7 +43,7 @@ jobs:
         run: |
           set -e
           apt-get update -qq
-          apt-get install -y -qq --no-install-recommends git ca-certificates libgfortran5 libx11-6
+          apt-get install -y -qq --no-install-recommends git ca-certificates tar xz-utils libgfortran5 libx11-6
           git config --global --add safe.directory '*'
           command -v xfoil
           # sanity-run without a pipe: actions bash runs with pipefail and
@@ -79,7 +79,7 @@ jobs:
         run: |
           set -e
           apt-get update -qq
-          apt-get install -y -qq --no-install-recommends git ca-certificates python3 python3-venv shellcheck
+          apt-get install -y -qq --no-install-recommends git ca-certificates tar xz-utils python3 python3-venv shellcheck
           git config --global --add safe.directory '*'
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5

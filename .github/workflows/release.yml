@@ -1,7 +1,9 @@
 name: Release
 
 # Runs on the self-hosted runner (free, no GitHub-hosted minutes). A single
-# Linux runner builds every target via bun's cross-compilation (--target=...).
+# Linux runner cross-compiles Bun and patched native libraries. macOS targets
+# additionally require a provisioned Apple SDK (SDKROOT/MACOS_SDK_PATH); until
+# that runner requirement is met, the build refuses unpatched macOS artifacts.
 on:
   push:
     tags:
@@ -51,8 +53,8 @@ jobs:
         run: |
           set -e
           apt-get update -qq
-          # tar + gzip unpack the cross-platform native addons fetched below.
-          apt-get install -y -qq --no-install-recommends git ca-certificates tar gzip python3
+          # Source and pinned Zig archives are verified before extraction.
+          apt-get install -y -qq --no-install-recommends git ca-certificates tar gzip xz-utils python3
           git config --global --add safe.directory '*'
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -106,11 +108,8 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # @opentui/core's native addons are os/cpu-gated optional deps, so the
-      # linux-x64 install only unpacks the linux-x64 variants. The cross-compile
-      # below needs every target's addon on disk; pull the missing ones.
-      - name: Fetch cross-platform native addons
-        run: bun run scripts/ci/fetch-native-opentui.ts
+      # scripts/build.ts prepares each target from the pinned patched source,
+      # including both Linux libc variants. No prebuilt unpatched fallback.
 
       - name: Run tests
         run: bun test
@@ -141,6 +140,8 @@ jobs:
         run: |
           python3 scripts/ci/test-smoke-cleanup.py
           python3 scripts/ci/smoke-compiled-tui.py ./dist/aerotui-linux-x64
+          timeout 100s python3 scripts/ci/smoke-terminal-protocol.py node_modules/@opentui/core-linux-x64/libopentui.so \
+            --bun "$(command -v bun)" --output "$(mktemp -d)/terminal-protocol" --typed-combining --split-input
 
       - name: Create / update GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2

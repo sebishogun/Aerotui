@@ -176,10 +176,10 @@ everywhere else.
 
 ## Install
 
-AeroTUI is **cross-platform** — the same keyboard-driven experience on Linux,
-macOS and Windows. All it needs to run is [Bun](https://bun.sh) (>= 1.1.0); file
-paths, the "open in your viewer" actions, temp dirs and binary lookup are all
-platform-aware, so it behaves identically everywhere.
+AeroTUI targets Linux, macOS and Windows. Source development uses
+[Bun](https://bun.sh) **1.3.14 or newer**, Git and tar (with xz support).
+The full release platform acceptance matrix is still open; see the
+[release roadmap](docs/roadmap/RELEASE_ROADMAP.md).
 
 ### 1 · Install Bun
 
@@ -194,8 +194,16 @@ platform-aware, so it behaves identically everywhere.
 git clone https://github.com/sebishogun/aerotui.git
 cd aerotui
 bun install
-bun run dev            # TUI (needs the Bun runtime); `bun run build` makes the headless CLI
+bun run dev            # TUI; `bun run build` makes the standalone TUI/CLI/MCP executable
 ```
+
+The first `bun install` prepares the corrected OpenTUI native library using a
+checksum-pinned Zig compiler and source archive. Subsequent installs/builds reuse
+verified cached libraries; normal launches do not download or compile them.
+macOS source builds also require Xcode Command Line Tools. If lifecycle scripts
+were disabled, run `bun run native:prepare` before development. Compiled releases
+include their native libraries and do not require Bun or Zig on a student's machine.
+See [native build details](patches/opentui/README.md) for cache and cross-build requirements.
 
 On Linux/macOS, `scripts/install.sh` automates the rest after confirming Bun is
 already installed. System and AUR package managers remain interactive, remote

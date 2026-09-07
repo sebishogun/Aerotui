@@ -41,7 +41,7 @@ jobs:
         run: |
           set -e
           apt-get update -qq
-          apt-get install -y -qq --no-install-recommends git ca-certificates python3
+          apt-get install -y -qq --no-install-recommends git ca-certificates python3 tar xz-utils
           git config --global --add safe.directory '*'
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -53,6 +53,11 @@ jobs:
 
       - name: Audit dependencies
         run: timeout 180s bun audit
+
+      - name: Verify corrected terminal input (PTY, no desktop)
+        run: |
+          timeout 100s python3 scripts/ci/smoke-terminal-protocol.py node_modules/@opentui/core-linux-x64/libopentui.so \
+            --bun "$(command -v bun)" --output "$(mktemp -d)/terminal-protocol" --typed-combining --split-input
 
       - name: Typecheck
         run: bun run typecheck

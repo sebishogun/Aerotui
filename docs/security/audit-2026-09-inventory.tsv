@@ -24,6 +24,7 @@ examples/rust/research_example.rs	8	pending
 examples/typescript/research_example.ts	8	pending
 package.json	2	fixed
 patches/opentui/0.5.9-combining-input.patch	2	pending
+patches/opentui/0.5.9-release-strip.patch	2	pending
 patches/opentui/0.5.9-terminal-negotiation.patch	2	pending
 scripts/benchmark_bridge.ts	3	pending
 scripts/benchmark_neuralfoil.py	3	pending
@@ -111,6 +112,8 @@ scripts/generate-runtime-assets.ts	8	pending
 scripts/import-uiuc.ts	5	pending
 scripts/install-openvsp-linux.sh	2	fixed
 scripts/install.sh	2	pending
+scripts/native-opentui-manifest.ts	8	pending
+scripts/native-opentui.ts	8	pending
 scripts/neuralfoil_server.py	3	pending
 scripts/neuralfoil_socket_utils.py	3	pending
 scripts/release-auto.ts	1	pending
@@ -220,6 +223,7 @@ src/__tests__/integration/deps-openvsp-consistency.integration.test.ts	3	pending
 src/__tests__/integration/environment-doctor.integration.test.ts	2	pending
 src/__tests__/integration/gmsh-live.integration.test.ts	3	pending
 src/__tests__/integration/install-script-safety.test.ts	5	pending
+src/__tests__/integration/native-opentui-packaging.test.ts	8	pending
 src/__tests__/integration/openfoam-alpha-zero.integration.test.ts	3	pending
 src/__tests__/integration/openfoam-owned-capability.integration.test.ts	3	pending
 src/__tests__/integration/readme-shots-script.test.ts	5	pending

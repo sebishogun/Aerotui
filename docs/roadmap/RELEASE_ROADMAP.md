@@ -629,14 +629,19 @@ data-loss or correctness defect remains.
 
 ### R8 — Native executable and owned runtime assets
 
+- [ ] Complete stripped native artifact acceptance/reproducibility (#414). The
+  build now strips native debug paths; full executable and platform proof remains.
+
 - [ ] Deliver supported terminal keyboard/Unicode negotiation (#412). A pinned
   native candidate passes 109 terminal tests, seven PTY capability profiles and
-  a separately compiled Linux TUI smoke; automatic dependency/build integration
-  and remaining target acceptance are still pending. See `patches/opentui/README.md`.
+  a Linux TUI smoke. Automatic dependency/build integration now includes both
+  corrections and passes local Linux acceptance; remaining target acceptance is
+  still pending. See `patches/opentui/README.md`.
 - [ ] Deliver the decomposed-character input correction (#413). The native
   candidate passes focused/editor/history/view tests, 14 PTY typing/profile
-  combinations and one real compiled Kitty input check. Automatic development/
-  release integration and remaining native target acceptance are pending.
+  combinations and one real compiled Kitty input check. Ordinary install/build
+  paths now include the correction with verified caching and embedded-library
+  digests. Remaining native target acceptance and macOS SDK provisioning are pending.
 - [ ] Prove native OpenTUI/Solid startup early on the host, then all five targets;
   resolve the JSX/preload/native-addon boundary before committing to packaging.
 - [ ] Inventory and embed or safely materialize owned assets: Python bridges,
