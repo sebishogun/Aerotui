@@ -80,6 +80,12 @@ export function generateCfdPolar(airfoil: Airfoil, alphas: readonly number[], Re
 	return generateCfdSweep(airfoil, alphas.map(alpha => ({ alpha, Re, Mach: config.Mach ?? 0 })), config, "alpha");
 }
 
+/** Multi-polar consumers must check every condition before executing their first polar. */
+export async function preflightCfdConditions(airfoil: Airfoil, conditions: readonly { alpha: number; Re: number; Mach: number }[], config: Config): Promise<void> {
+	if (conditions.length === 0 || conditions.length > 1000) unsupported("A CFD batch requires 1 to 1000 points", config.engine);
+	await preflight(conditions.map(condition => inputFor(airfoil, condition, config, true)));
+}
+
 export async function generateCfdSweep(
 	airfoil: Airfoil,
 	conditions: readonly { alpha: number; Re: number; Mach: number }[],

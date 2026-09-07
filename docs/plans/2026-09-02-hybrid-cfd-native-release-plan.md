@@ -1566,8 +1566,9 @@ coefficient routing, support-aware cache policy, physical-input validation,
 point/sweep cancellation and consumer verdicts are implemented and tested.
 Ordinary Auto and the TUI airfoil-preview effect never launch CFD. See the
 [execution evidence](../roadmap/RELEASE_EXECUTION.md). This does not qualify a CFD
-setup or complete Task 27's generic MCP SU2 schemas/bounded sweep responses or
-the dedicated CFD-tab migration.
+setup. At that commit, Task 27's generic MCP SU2 schemas/bounded sweep responses and
+the dedicated CFD-tab migration remained open. Task 27 now has its own local
+acceptance record below.
 
 **Files:**
 - Modify: `src/core/types.ts`
@@ -1696,6 +1697,20 @@ git commit -m "feat(cli): add qualified CFD backend controls"
 ```
 
 ### Task 27: Migrate MCP CFD Tools And Add Bounded Result Resources
+
+**Local implementation acceptance — 2026-09-07:** Shared `cfd_run`, product
+listing and bounded result resources were implemented earlier. Generic
+`analyze_airfoil`, `generate_polar` and `batch_analyze` now derive all six engine
+choices from the core registry, including explicit qualification-gated SU2.
+CFD requests accept at most 64 total points, validate all batch conditions before
+execution, and preserve every completed result ID in replies under 64 KiB.
+Long diagnostics remain in the individual result resources. Failed/partial
+sweeps cannot yield successful performance maxima. All MCP plus focused routing,
+CLI and documentation checks pass: 237 tests / 4,468 assertions / 18 files.
+Compiled eager/lazy discovery, negative paths and existing native-result
+readback pass. No UI changed or solver was rerun for this protocol-only change.
+This completes local Task 27 implementation, not scientific qualification,
+dedicated CFD-tab adoption or native release-platform acceptance.
 
 **Files:**
 - Create: `src/integrations/cfd/result-store.ts`

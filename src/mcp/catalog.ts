@@ -11,8 +11,12 @@
  * schema by {@link deriveParameters} (F3 — lazy tool-catalog schema drift).
  */
 import { z, type ZodType } from "zod";
+import { ENGINES } from "../core/engines";
 import { FEATURE_CATALOG, type FeatureId } from "../integrations/deps/catalog";
 import { CFD_BACKEND_PREFERENCES, CFD_MESH_PRESET_IDS, CFD_PRESET_IDS } from "../integrations/cfd/types";
+
+const coefficientEngineSchema = z.enum(ENGINES.map(engine => engine.value) as [string, ...string[]]);
+const coefficientEngineDescription = "Analysis engine (default auto, which never selects CFD). Explicit openfoam uses the tutorial diagnostic with Mach=0; su2 requires a qualified low-speed-steady setup and explicit 0 < Mach <= 0.3. CFD takes minutes per point and never falls back.";
 
 // =============================================================================
 // Types
@@ -239,17 +243,17 @@ export const TOOL_CATALOG = {
 		category: "analysis",
 		displayName: "Analyze Airfoil",
 		summary: "Single-point analysis at alpha/Re",
-		description: "Analyze airfoil at a single operating point. Returns CL, CD, CM, L/D. engine='openfoam' runs real CFD. panels/bunching/te_le_ratio set XFOIL paneling.",
+		description: "Analyze airfoil at a single operating point. Returns CL, CD, CM, L/D. Explicit openfoam runs a tutorial diagnostic; su2 requires qualified steady CFD. CFD returns bounded result evidence and resource IDs. panels/bunching/te_le_ratio set XFOIL paneling.",
 		returns: "CL, CD, CM, L/D ratio, transition locations",
 		schema: {
-			airfoil: z.string().describe('NACA designation (e.g., "NACA 2412") or airfoil name'),
+			airfoil: z.string().trim().min(1).max(256).describe('NACA designation (e.g., "NACA 2412") or airfoil name'),
 			alpha: z.number().describe("Angle of attack in degrees"),
 			Re: z.number().describe("Reynolds number"),
-			Mach: z.number().optional().describe("Mach number (default: 0)"),
+			Mach: z.number().optional().describe("Mach number (default 0; explicit su2 requires 0 < Mach <= 0.3)"),
 			Ncrit: z.number().optional().describe("Transition N-factor (default: 9)"),
 			xtr_top: z.number().optional().describe("Force upper transition location (0-1)"),
 			xtr_bot: z.number().optional().describe("Force lower transition location (0-1)"),
-			engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical", "openfoam"]).optional().describe('Analysis engine. "openfoam" runs a real steady-RANS CFD solve (minutes/point, needs OpenFOAM installed).'),
+			engine: coefficientEngineSchema.optional().describe(coefficientEngineDescription),
 			fallback: z.boolean().optional().describe("Enable NeuralFoil fallback on XFOIL failure"),
 			validate: z.boolean().optional().describe("Validate results for physical plausibility"),
 			panels: z.number().optional().describe("XFOIL panel count (PPAR N, default 160)"),
@@ -262,18 +266,18 @@ export const TOOL_CATALOG = {
 		category: "analysis",
 		displayName: "Generate Polar",
 		summary: "Alpha sweep polar generation",
-		description: "Generate polar (CL vs CD curve) over alpha range. engine='openfoam' runs a CFD sweep (slow). alphas[] gives a custom non-uniform distribution; panels/bunching/te_le_ratio set XFOIL paneling.",
+		description: "Generate polar (CL vs CD curve) over alpha range. Explicit openfoam/su2 use shared CFD with at most 64 points per MCP request. Split larger sweeps. All point IDs are returned; full diagnostics use result resources. alphas[] gives a custom non-uniform distribution; panels/bunching/te_le_ratio set XFOIL paneling.",
 		returns: "Polar data table with CL, CD, CM at each alpha; key characteristics (CL_max, L/D_max)",
 		schema: {
-			airfoil: z.string().describe("NACA designation or airfoil name"),
+			airfoil: z.string().trim().min(1).max(256).describe("NACA designation or airfoil name"),
 			alpha_start: z.number().default(-5).describe("Starting angle of attack"),
 			alpha_end: z.number().default(15).describe("Ending angle of attack"),
 			alpha_step: z.number().default(0.5).describe("Angle of attack step"),
 			Re: z.number().describe("Reynolds number"),
-			Mach: z.number().optional().describe("Mach number (default: 0)"),
+			Mach: z.number().optional().describe("Mach number (default 0; explicit su2 requires 0 < Mach <= 0.3)"),
 			Ncrit: z.number().optional().describe("Transition N-factor (default: 9)"),
-			engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical", "openfoam"]).optional().describe('Analysis engine (default: auto). "openfoam" runs steady-RANS CFD at each alpha (slow; needs OpenFOAM).'),
-			alphas: z.array(z.number()).optional().describe("Explicit non-uniform alpha list (overrides alpha_start/end/step — concentrate points near stall). TUI point-distribution parity."),
+			engine: coefficientEngineSchema.optional().describe(coefficientEngineDescription),
+			alphas: z.array(z.number().finite()).optional().describe("Explicit non-uniform alpha list (overrides alpha_start/end/step — concentrate points near stall). TUI point-distribution parity."),
 			panels: z.number().optional().describe("XFOIL panel count (PPAR N, default 160)"),
 			bunching: z.number().optional().describe("XFOIL panel bunching (PPAR P; 1=uniform, >1=denser at LE/TE)"),
 			te_le_ratio: z.number().optional().describe("XFOIL TE/LE panel density ratio (PPAR T)"),
@@ -447,18 +451,18 @@ export const TOOL_CATALOG = {
 		category: "batch",
 		displayName: "Batch Analysis",
 		summary: "Batch analysis at multiple Re",
-		description: "Run polar sweeps at multiple Reynolds numbers.",
+		description: "Run polar sweeps at multiple Reynolds numbers. Explicit openfoam/su2 CFD checks all conditions before execution and allows at most 64 total alpha/Re points per request. Split larger batches; point diagnostics are available through result resources.",
 		returns: "Summary table with CL_max, L/D_max for each Re; full JSON data",
 		schema: {
-			airfoil: z.string().describe("NACA designation or airfoil name"),
+			airfoil: z.string().trim().min(1).max(256).describe("NACA designation or airfoil name"),
 			alpha_range: z.object({
 				start: z.number().describe("Start angle of attack"),
 				end: z.number().describe("End angle of attack"),
 				step: z.number().describe("Step size"),
 			}).describe("Alpha range for sweep"),
 			Re_list: z.array(z.number()).describe("List of Reynolds numbers to analyze"),
-			Mach: z.number().optional().describe("Mach number (default: 0)"),
-			engine: z.enum(["auto", "neuralfoil", "xfoil", "analytical", "openfoam"]).optional().describe("Analysis engine (same set as analyze_airfoil/generate_polar)"),
+			Mach: z.number().optional().describe("Mach number (default 0; explicit su2 requires 0 < Mach <= 0.3)"),
+			engine: coefficientEngineSchema.optional().describe(coefficientEngineDescription),
 		},
 	},
 	sensitivity_analysis: {

@@ -630,6 +630,7 @@ src/learn/text.ts	8	pending
 src/learn/to-markdown.ts	8	pending
 src/learn/types.ts	8	pending
 src/mcp/catalog.ts	4	pending
+src/mcp/cfd-coefficient-response.ts	6	pending
 src/mcp/cfd-resources.ts	4	pending
 src/mcp/cfd-tools.ts	4	pending
 src/mcp/op-lock-policy.ts	4	pending

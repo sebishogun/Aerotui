@@ -3576,3 +3576,47 @@ foamRun process (PID 3471957), last observed at iteration 7,381 / native clock
 5,600 seconds, with its original deadline and inputs unchanged. Zero CFD setups
 are qualified; installer/platform, numerical, full CFD TUI, security and student
 acceptance gates remain open.
+
+## 2026-09-07 — Generic SU2 MCP and bounded coefficient responses (#401 / Task 27)
+
+The three generic coefficient schemas now derive all six choices from the core
+engine registry. SU2 remains explicit, requires `0 < Mach <= 0.3` and actual
+qualification, and never falls back. Ordinary Auto behavior is unchanged.
+CFD polar/batch requests allow at most 64 total alpha/Re points; the default
+41-point polar fits. Empty/invalid/custom or oversized requests reject before
+execution. A batch now checks support for all Reynolds/alpha conditions before
+its first solve, including a later unsupported condition.
+
+All generic CFD formats enforce the existing 64 KiB payload bound. Multi-point
+metadata retains every completed result ID, process/convergence/support states,
+reason count and summary URI. Full reasons and provenance remain readable from
+the individual bounded resources. Long failure messages are shortened with an
+explicit `errorTruncated` marker. The partial-batch regression caught and fixed
+another misleading-maxima path: even if some points converge, an incomplete CFD
+sweep reports null performance maxima while retaining its completed evidence.
+
+Validation: **237 tests / 4,468 assertions / 18 files** pass, covering all MCP
+checks plus affected analysis/CLI and current documentation/security contracts.
+This is a scoped count, not a full-suite claim. Actual SDK clients test both
+routing modes, qualified-fixture SU2 success, unsupported/invalid conditions
+before any execution, all 64 unique result IDs and readable full diagnostics,
+verbose Unicode/control-character errors, partial failures, and cancellation
+through cleanup. Initial test-fixture and expected red runs remain retained.
+A final protocol check also passes all 20 tests / 164 assertions after correcting
+the partial-batch completed-point count; the final documentation check passes
+58 tests / 2,167 assertions. These counts overlap. Typecheck, lint (650 files),
+and the Linux x64 build pass with 1,811 runtime assets.
+
+The compiled executable advertises SU2 for all three tools in eager/lazy modes
+and rejects invalid Mach, oversized sweeps and the actual unqualified SU2 setup.
+It reads back the already-retained native OpenFOAM result
+`607eb13f4dc74cdf9a73d45ab4b85cb7` without changing its coefficients, failed
+convergence verdict or history counts. No new solver run or visual test was
+needed; this change does not modify UI rendering. Evidence is archived at
+`.worktrees/release-evidence/mcp-coefficient-routing-20260907/`.
+
+Task 27's local implementation is complete. Dedicated CFD TUI migration remains
+Task 28/29; zero CFD configurations are qualified. The separate fine continuation
+retains its original inputs and deadline. The security inventory is still in
+progress: 768 paths, 744 pending, 18 fixed and 6 reviewed-clean. Full numerical,
+installer/platform, security and student acceptance gates remain open.

@@ -266,7 +266,7 @@ accepted merely because its implementation files exist.
 | R2 | Verified install, activation and repair routes | Partial individual installers; existing SU2 pair activation and verification implemented in CLI and TUI (#391/#392) | R1 | Installer handover |
 | R3 | Working meshes and qualified low-speed CFD | Experimental medium solve passes numerical/diagnostic force checks; fine solve running, qualification open | R0; usable solver environments | Hybrid Tasks 9–20 |
 | R4 | Qualify remaining declared CFD fidelities | Not qualified | R3 | Hybrid Tasks 21–24 |
-| R5 | One CFD workflow across TUI, CLI and MCP | Shared CLI and MCP CFD tools/resources implemented; generic engine routing and TUI adoption pending | R1, R3; R4 for full matrix | Hybrid Tasks 25–30 |
+| R5 | One CFD workflow across TUI, CLI and MCP | Shared CLI, generic engine and MCP routing/resources implemented locally; dedicated CFD TUI adoption pending | R1, R3; R4 for full matrix | Hybrid Tasks 25–30 |
 | R6 | Student workflow and correct rendering | Existing UI needs fixes | R1, R5 contracts | Hybrid Tasks 28–29 plus product work |
 | R7 | Whole-application reliability and persistence | Existing tests; acceptance outstanding | R0; final R2/R5/R6 integration | Hybrid Task 38 plus all-tab coverage |
 | R8 | Native executable and owned runtime assets | Host build/assets verified; native matrix open | R0 | Hybrid Tasks 31–33 |
@@ -476,8 +476,10 @@ compiled protocol checks pass, including original-URI validation and preserved
 legacy resources. Generic section-engine routing now has a local shared CFD implementation: explicit
 SU2 requires a qualified steady tuple, and OpenFOAM retains its tutorial diagnostic.
 Point and sweep consumers preserve completion/convergence/support and cancellation.
-Task 27's generic SU2 MCP enums and bounded multi-point responses, and the dedicated
-CFD-tab migration, remain pending. Zero installed CFD configurations are qualified; these
+Task 27 now also exposes generic SU2 schemas and bounds multi-point replies to
+64 KiB, with a 64-point request limit and complete result-ID retention. All batch
+conditions are checked before any solve. The dedicated CFD-tab migration remains
+pending. Zero installed CFD configurations are qualified; these
 command forms do not override the scientific gates. See the [CLI guide](../guides/cfd-cli.md).
 
 A real compiled MCP tutorial run completed and published readable result resources,
@@ -502,7 +504,7 @@ This tutorial is separate from the owned SA refinement family.
 - [x] Keep ordinary automatic section analysis from escalating into CFD (#401):
   ordinary engines only in routing, config/session restoration, settings and
   cache readback. Explicit SU2/shared-result routing is implemented locally;
-  generic MCP SU2 and dedicated CFD-tab adoption remain open.
+  generic MCP SU2 is also implemented locally; dedicated CFD-tab adoption remains open.
 - [ ] Show separate completion, convergence and qualification verdicts, including
   residual/force failure reasons and result provenance before accuracy claims.
 - [ ] Replace hardcoded model titles and “CFD done” success summaries where they

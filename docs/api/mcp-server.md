@@ -110,7 +110,7 @@ Registered tools: 59
 | `cfd_list_presets` | Shared backend/preset catalog with detected versions, support and disabled reasons; separate broad coefficient diagnostics. Cached detection does not run a solver. | _(none)_ |
 | `cfd_verify` | Broad coefficient-range diagnostic; scientific qualification is explicitly not assessed. | `preset`, `cl`, `cd`, `cm?` |
 | `cfd_run` | Shared CFD solve on exactly one airfoil or VSP section; explicit selection uses owned support gates. Omitted selection preserves the OpenFOAM tutorial diagnostic. | `airfoil?`, `componentId?`, `station?`, `alpha`, `Re`, `Mach?`, `backend?`, `preset?`, `mesh?`, `iterations?`, `chord?` |
-| `analyze_airfoil` | Single-point analysis at alpha/Re returning CL, CD, CM, L/D, and transition. Supports NeuralFoil, XFOIL, analytical, and OpenFOAM engines. | `airfoil`, `alpha`, `Re`, `Mach?`, `Ncrit?`, `xtr_top?`, `xtr_bot?`, `engine?`, `fallback?`, `validate?`, `panels?`, `bunching?`, `te_le_ratio?`, `output_format?` |
+| `analyze_airfoil` | Single-point analysis at alpha/Re returning CL, CD, CM, L/D, and transition. Supports NeuralFoil, XFOIL, analytical, OpenFOAM tutorial diagnostics, and qualified SU2 engines. | `airfoil`, `alpha`, `Re`, `Mach?`, `Ncrit?`, `xtr_top?`, `xtr_bot?`, `engine?`, `fallback?`, `validate?`, `panels?`, `bunching?`, `te_le_ratio?`, `output_format?` |
 | `generate_polar` | Alpha sweep polar generation. Computes CL_max, (L/D)_max, alpha_0, and polar data tables. | `airfoil`, `alpha_start?`, `alpha_end?`, `alpha_step?`, `Re`, `Mach?`, `Ncrit?`, `engine?`, `alphas?`, `panels?`, `bunching?`, `te_le_ratio?`, `output_format?` |
 | `generate_cl_polar` | Sweep target CL values using XFOIL CSEQ mode. | `airfoil`, `Re`, `cl_start?`, `cl_end?`, `cl_step?`, `Mach?` |
 | `compare_airfoils` | Multi-airfoil comparison at identical operating conditions, ranked by L/D. | `airfoils`, `alpha?`, `Re`, `output_format?` |
@@ -231,10 +231,10 @@ before execution; installation detection alone never qualifies a solver.
 Omitting both selection fields retains the OpenFOAM tutorial low-Mach
 compressible diagnostic. Its only accepted Mach request is the zero sentinel;
 actual Mach is recorded separately. This compatibility path requires medium
-mesh, unit chord/reference area and at least 100 iterations. The generic
-`analyze_airfoil` / `generate_polar` engine enums are unchanged; generic SU2
-routing remains release Task 25. No production CFD configuration is currently
-qualified.
+mesh, unit chord/reference area and at least 100 iterations. Generic coefficient
+tools also expose explicit SU2 through the shared engine registry, with the
+strict Mach and qualification requirements below. No production CFD
+configuration is currently qualified.
 
 Tool results use a schema-versioned envelope with `mode`, `airfoil`, `resultId`,
 `resources`, and `result`. The result separates process status, convergence and
@@ -416,13 +416,38 @@ In `~/.claude/mcp.json` or `claude_desktop_config.json`:
 - **Subprocess Isolation**: External solvers (OpenFOAM, CalculiX, XFOIL, NeuralFoil) run inside guarded subprocesses with strict timeouts and clean error reporting.
 
 
-### Generic OpenFOAM coefficient evidence
+### Generic CFD coefficient evidence
 
-`analyze_airfoil`, `generate_polar` and `batch_analyze` with `engine="openfoam"`
-now use the shared tutorial diagnostic pipeline. Their responses retain compact
+`analyze_airfoil`, `generate_polar` and `batch_analyze` derive their six engine
+choices from the shared registry. Explicit `engine="openfoam"` uses the tutorial
+diagnostic pipeline; `engine="su2"` requires a qualified low-speed-steady runtime
+and conditions tuple with explicit `0 < Mach <= 0.3`. Omitting Mach still means
+zero and is rejected for SU2. Auto never selects CFD, and explicit CFD never
+falls back to another engine. Their responses retain compact
 CFD result IDs, support and convergence metadata. Unconverged runs set `isError`
 while preserving diagnostic data; unavailable characteristics are null. Bounded
 history pages can be read through the corresponding `cfd-result://<id>/…` resources
 in eager and lazy modes. Client cancellation reaches the solver and waits for
-cleanup before late results can be published. Generic SU2 engine schemas are
-still pending Task 27; the explicit `cfd_run` backend selector is available.
+cleanup before late results can be published.
+
+Generic CFD MCP calls allow at most **64 total points**: alpha points for a
+polar, or alpha points multiplied by Reynolds-number entries for a batch.
+The default 41-point polar fits. Larger requests must be split; oversized or
+invalid requests are rejected before execution, and a batch checks support for
+all its conditions before its first solve. Ordinary engines keep their existing
+sweep limits. This bound is independent of the result-history page size.
+
+All output formats stay within the **64 KiB** payload limit. Multi-point JSON
+retains every completed point's `resultId`, process/convergence/support states,
+`reasonCount` and `summaryUri`; read that summary for full reasons, physical
+contract and provenance. No completed point or result ID is dropped to shorten
+a response. Long process-failure text is shortened with `errorTruncated: true`.
+Incomplete or unconverged batches return null maxima even when some points
+converged; their raw completed evidence remains available.
+
+```json
+{"airfoil":"NACA 0012","alpha":5,"Re":1000000,"Mach":0.15,"engine":"su2","output_format":"json"}
+```
+
+The example is an `analyze_airfoil` request shape, not evidence of an available
+qualified setup. Unsupported installations return an error before a solve.

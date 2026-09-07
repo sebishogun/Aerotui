@@ -11,6 +11,7 @@
 import { describe, expect, test } from "bun:test";
 import { z, type ZodType } from "zod";
 import { TOOL_CATALOG, deriveParameters, type ToolCatalogEntry } from "../../mcp/catalog";
+import { ENGINES } from "../../core/engines";
 import { MCP_TOOLS } from "../../mcp/tools-registry";
 import { TOOL_REGISTRY } from "../../mcp/server";
 
@@ -63,6 +64,11 @@ describe("deriveParameters (zod schema → catalogue metadata)", () => {
 });
 
 describe("catalogue ↔ registered-schema parity (no drift possible)", () => {
+	test("generic coefficient engine schemas derive all six choices from the shared registry", () => {
+		for (const name of ["analyze_airfoil", "generate_polar", "batch_analyze"] as const) {
+			expect(deriveParameters(TOOL_CATALOG[name].schema).find(parameter => parameter.name === "engine")?.enum).toEqual(ENGINES.map(engine => engine.value));
+		}
+	});
 	test("registered tools and catalogue tools are the same set", () => {
 		const registered = new Set(Object.values(TOOL_REGISTRY).flat().map((t) => t.name));
 		const catalogued = new Set(Object.keys(TOOL_CATALOG));
