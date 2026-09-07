@@ -3501,3 +3501,78 @@ unchanged deadline/inputs; the last observation in this implementation pass was
 iteration 5,326 with no terminal verdict. The original fresh fine solve remains a
 failed convergence study. Zero CFD configurations are qualified; release-wide
 numerical, installer/platform, security and student acceptance gates remain open.
+
+## 2026-09-07 — Shared CFD coefficient routing and truthful consumers (#401, #345)
+
+Explicit SU2 section analysis now enters the shared low-speed steady pipeline,
+requires 0 < Mach ≤ 0.3 and a qualified runtime/conditions tuple, and never falls
+back to another engine. Generic OpenFOAM point/polar requests now enter the
+shared tutorial diagnostic route. Core types, engine registry, config, CLI and
+the ordinary Analysis/Settings controls include SU2. Generic MCP SU2 schemas and
+bounded multi-point response design remain Task 27 work; they are not claimed
+complete by this change. The dedicated CFD tab still needs its planned migration.
+
+CFD bypasses the rounded ordinary-result cache and rechecks current support.
+All alpha/Re/Mach sweep conditions are validated before the first solve; each
+point keeps a separate common result ID. Unknown transition positions and the
+inapplicable polar Ncrit are NaN internally and null in JSON. Non-default trips,
+Ncrit and inviscid CFD requests reject before probing. Completed unconverged
+points remain diagnostic data, with separate process/convergence/support states.
+Failure and unfinished-point accounting cannot become a completed polar.
+
+CLI analyze/polar/Re/Mach/batch/comparison routes return failure status for
+unconverged or incomplete CFD, retain diagnostic evidence, and cannot rank failed
+coefficients as best L/D. Stall and CLI figure export reject incomplete CFD sweeps.
+The core characteristics and TUI performance/comparison panels also reject failed
+CFD evidence while leaving raw data available. Generic OpenFOAM MCP handlers
+preserve metadata, resource access and error status in eager and lazy modes.
+Cancellation reaches generic point, polar and TUI batch execution, waits for
+cleanup, stops later work and suppresses stale publication after input changes.
+
+The added engine row exposed #345's existing compact Analysis collision. At
+short heights, the panel shows the current engine and Ctrl+S picker shortcut so
+flow settings remain reachable. Its empty-state instructions no longer shrink
+into adjacent rows. Fully turbulent CFD displays Ncrit as inapplicable. Scoped
+before/after screenshots were inspected at 80x24 and 120x40 in workspace 1; the
+six-choice Settings picker remains usable. Other tabs under #345 remain open.
+
+Visual startup also revealed that App's airfoil-preview effect could launch a
+remembered explicit CFD engine. It now waits for an explicit Analyze/Generate
+request. A compiled PTY before/after regression with the same saved SU2/NACA 2412
+session proves the old automatic attempt, the corrected idle startup, preserved
+manual Analyze behavior, and clean exit. This behavior check required no further
+visual matrix. The user closed the owned desktop window after its focused checks;
+the final binary remains `/tmp/aerotui-shared-routing-final`.
+
+Validation: **449 tests / 3,374 assertions across 30 files** passed for routing,
+physics inputs, cache, lifecycle, CLI, MCP and settings. The additional rendered
+Analysis checks passed **39 tests / 153 assertions across 3 files**, including
+raw diagnostic data without performance claims. Documentation/security/compiled
+CLI checks passed **63 tests / 2,213 assertions across 3 files**, with the compiled
+binary supplied (no skipped binary check). Typecheck, lint (649 files) and Linux
+x64 compilation pass; 1,811 runtime assets validate. Intermediate fixture launch,
+documentation-parity and bounded-history assertion failures are retained with the
+corrected runs. These scoped counts overlap and are not a new full-suite claim.
+
+One native request through the compiled generic `analyze -e openfoam` route ran
+2,000 tutorial iterations in **86.064 seconds**, returning CLI exit **1**:
+CL **0.49789820422**, CD **0.01480280396**, CM **-0.016480683936**. These exactly match
+the earlier native tutorial. It correctly reports completed/unconverged,
+diagnostic-only, with pressure/energy/k failures over the final 100-iteration
+window. Result ID `607eb13f4dc74cdf9a73d45ab4b85cb7` is readable through compiled
+MCP in both modes: coefficient and verdict readback match exactly. The bounded
+store retains the last **1,000** samples per history and records total counts of
+**2,001 coefficient / 2,000 residual** samples; the retained native case/raw logs
+provide the full run. No numerical defaults changed, and that solver was not
+restarted for the subsequent UI-only repairs.
+
+Evidence is retained in the primary checkout at
+`.worktrees/release-evidence/shared-cfd-routing-20260907/`, including source,
+patches, compiled binaries, native case/result/logs, protocol readback, focused
+screenshots and the startup regression. The security inventory remains in progress:
+**767 paths, 743 pending, 18 fixed, 6 reviewed-clean**. The new entries are pending,
+not claimed audited. The separate fine continuation was still the same live
+foamRun process (PID 3471957), last observed at iteration 7,381 / native clock
+5,600 seconds, with its original deadline and inputs unchanged. Zero CFD setups
+are qualified; installer/platform, numerical, full CFD TUI, security and student
+acceptance gates remain open.

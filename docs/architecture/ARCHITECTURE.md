@@ -102,7 +102,8 @@ or WebGPU (experimental). See **[rendering.md](rendering.md)** for the full stac
 | **Analytical** | pure TypeScript (`neuralfoil/engine.ts`) | <1 ms/pt | Always-available fallback; thin-airfoil estimate least-squares-fit to XFOIL. Tagged `source: "analytical"`. |
 | **XFOIL** | binary subprocess (`xfoil/wrapper.ts` + `pool.ts`) | 50–500 ms/pt | Panel method + viscous BL; Cp, BL, inverse design, hinge moment. |
 | **OpenVSP / VSPAERO** | Python bridge (`integrations/openvsp`) | seconds | 3D geometry + vortex-lattice; feeds the CFD tab via its root section. |
-| **OpenFOAM (CFD)** | subprocess (`integrations/openfoam`) | min/pt | Diagnostic steady RANS; numerical qualification pending. Explicit-only. |
+| **OpenFOAM (CFD)** | shared CFD orchestrator + tutorial subprocess | min/pt | Explicit tutorial diagnostic; numerical qualification pending. |
+| **SU2 (CFD)** | shared CFD orchestrator + subprocess | min/pt | Explicit steady coefficients require a qualified runtime/conditions tuple; no installed tuple is qualified yet. |
 
 The headline "NeuralFoil" fidelity requires the Python bridge; without it, analysis
 degrades to the **analytical** estimate and says so (the status bar shows the real
@@ -118,8 +119,20 @@ sub-selector, or `config.toml`). Automatic targets are NeuralFoil, XFOIL, and
 Analytical at every batch size. Legacy CFD auto targets normalize to NeuralFoil
 on config/session restore and at dispatch; cached CFD results cannot answer an
 automatic request. Explicit engines
-(`neuralfoil`/`xfoil`/`analytical`/`openfoam`) bypass the policy. Routing lives in
+(`neuralfoil`/`xfoil`/`analytical`/`openfoam`/`su2`) bypass the policy. Routing lives in
 `analysis/`, not `core/`, so the domain layer stays pure.
+
+Explicit CFD point and alpha/Re/Mach sweep requests enter `analysis/cfd-engine.ts`.
+SU2 uses only the qualified low-speed steady contract (0 < Mach ≤ 0.3); generic
+OpenFOAM calls retain the labelled tutorial contract and its Mach=0 request sentinel.
+All sweep conditions are checked before the first solve. Runtime support is checked
+again at dispatch; CFD evidence is stored separately and bypasses the rounded
+ordinary-analysis cache. Completion, convergence and support remain separate in
+coefficient results. Unknown transitions and the inapplicable polar Ncrit are NaN
+internally and null in JSON. Unconverged evidence cannot supply derived polar
+characteristics, comparison rankings, stall verdicts or successful CLI figure exports.
+Generic MCP OpenFOAM calls use this route; adding SU2 to generic MCP schemas is
+still part of Task 27.
 
 ---
 

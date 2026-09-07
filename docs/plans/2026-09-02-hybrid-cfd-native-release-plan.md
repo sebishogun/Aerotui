@@ -1561,6 +1561,14 @@ git commit -m "feat(cfd): publish the gated preset catalog"
 
 ### Task 25: Add SU2 To Core Types Without Escalating Auto Analysis
 
+**Local implementation acceptance (2026-09-07):** explicit SU2/shared OpenFOAM
+coefficient routing, support-aware cache policy, physical-input validation,
+point/sweep cancellation and consumer verdicts are implemented and tested.
+Ordinary Auto and the TUI airfoil-preview effect never launch CFD. See the
+[execution evidence](../roadmap/RELEASE_EXECUTION.md). This does not qualify a CFD
+setup or complete Task 27's generic MCP SU2 schemas/bounded sweep responses or
+the dedicated CFD-tab migration.
+
 **Files:**
 - Modify: `src/core/types.ts`
 - Modify: `src/core/engines.ts`

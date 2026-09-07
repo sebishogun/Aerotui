@@ -123,6 +123,7 @@ src/__tests__/ai/providers.test.ts	7	pending
 src/__tests__/ai/tool-call-extractor.test.ts	7	pending
 src/__tests__/analysis/analytical-vs-xfoil.test.ts	3	pending
 src/__tests__/analysis/cache.test.ts	3	pending
+src/__tests__/analysis/cfd-engine-routing.test.ts	3	pending
 src/__tests__/analysis/engine-selection.test.ts	3	pending
 src/__tests__/analysis/hinge-moment.test.ts	3	pending
 src/__tests__/analysis/kulfan-convention.test.ts	3	pending
@@ -152,6 +153,7 @@ src/__tests__/chat/chat-push-o1.test.ts	7	pending
 src/__tests__/chat/restore.test.ts	7	pending
 src/__tests__/chat/scrollback.test.ts	7	pending
 src/__tests__/chat/search.test.ts	7	pending
+src/__tests__/cli/cfd-coefficient-routing.test.ts	8	pending
 src/__tests__/cli/cfd-command.test.ts	8	pending
 src/__tests__/cli/dispatch.test.ts	8	pending
 src/__tests__/cli/foampolar-exit.test.ts	8	pending
@@ -193,6 +195,7 @@ src/__tests__/data/sqlite-repository.test.ts	8	pending
 src/__tests__/data/uiuc-import.test.ts	5	pending
 src/__tests__/docs/current-state-docs.test.ts	8	pending
 src/__tests__/docs/security-audit.test.ts	8	fixed
+src/__tests__/fixtures/cfd/coefficient-backend.ts	3	pending
 src/__tests__/fixtures/vsp/fake-python.sh	3	pending
 src/__tests__/fixtures/xfoil/eof-xfoil.sh	3	pending
 src/__tests__/fixtures/xfoil/fake-xfoil.sh	3	pending
@@ -310,6 +313,7 @@ src/__tests__/learn/learn-style.test.ts	8	pending
 src/__tests__/learn/progress.test.ts	8	pending
 src/__tests__/mcp/catalog-derivation.test.ts	5	pending
 src/__tests__/mcp/cfd-backends.test.ts	8	pending
+src/__tests__/mcp/cfd-coefficient-routing.test.ts	8	pending
 src/__tests__/mcp/cfd-fixture.ts	8	pending
 src/__tests__/mcp/cfd-mach.test.ts	3	pending
 src/__tests__/mcp/cfd-resources.test.ts	8	pending
@@ -417,6 +421,7 @@ src/ai/providers/index.ts	7	pending
 src/ai/providers/openai-compat.ts	7	pending
 src/ai/providers/types.ts	7	pending
 src/analysis/cache.ts	3	pending
+src/analysis/cfd-engine.ts	3	pending
 src/analysis/index.ts	3	pending
 src/analysis/neuralfoil/engine.ts	3	pending
 src/analysis/neuralfoil/python-bridge.ts	3	pending
@@ -456,6 +461,7 @@ src/core/airfoil.ts	8	pending
 src/core/alpha-distribution.ts	5	pending
 src/core/alpha-presets.ts	8	pending
 src/core/atomic-write.ts	8	pending
+src/core/cfd-status.ts	8	pending
 src/core/chat-auto-namer.ts	7	pending
 src/core/comparison.ts	8	pending
 src/core/compressibility.ts	8	pending

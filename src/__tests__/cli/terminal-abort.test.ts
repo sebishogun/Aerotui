@@ -16,7 +16,7 @@
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, test } from "bun:test";
 import { EventEmitter, getEventListeners } from "node:events";
 import { homedir } from "node:os";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateNACA4 } from "../../core/airfoil";
@@ -270,10 +270,10 @@ describe("router threads the CLI signal into the OpenFOAM calls", () => {
 		paraviewAvailable: false,
 	};
 
-	// The router tests may create managed case dirs (before the pre-aborted
-	// signal rejects) — they must land in a TEMPORARY AEROTUI_HOME, never the
-	// host data dir. The host runs root is snapshotted and asserted unchanged.
+	// A pre-aborted shared CFD request must not prepare a case. Keep these
+	// checks isolated and assert that the host runs root stays unchanged too.
 	const realRunsRoot = join(homedir(), ".aerotui", "openfoam", "runs");
+	const previousHome = process.env.AEROTUI_HOME;
 	let realCaseDirsBefore = new Set<string>();
 	let isoHome: string;
 
@@ -296,7 +296,8 @@ describe("router threads the CLI signal into the OpenFOAM calls", () => {
 	afterEach(() => {
 		__setOpenFOAMStatusForTests(null);
 		__setSpawnForTests(null);
-		delete process.env.AEROTUI_HOME;
+		if (previousHome === undefined) delete process.env.AEROTUI_HOME;
+		else process.env.AEROTUI_HOME = previousHome;
 		if (isoHome) rmSync(isoHome, { recursive: true, force: true });
 	});
 
@@ -328,11 +329,7 @@ describe("router threads the CLI signal into the OpenFOAM calls", () => {
 			analyze(generateNACA4("2412"), { alpha: 5, Re: 1e6, Mach: 0 }, { engine: "openfoam", signal: ac.signal }),
 		).rejects.toThrow(/cancelled/);
 		expect(spawns).toBe(0);
-		// The case dir the run created lives under the TEMP home, not the host.
-		const tempRuns = readdirSync(join(isoHome, "openfoam", "runs")).filter((n) =>
-			n.startsWith("case-"),
-		);
-		expect(tempRuns.length).toBe(1);
+		expect(existsSync(join(isoHome, "openfoam", "runs"))).toBe(false);
 	});
 
 	test("a pre-aborted terminal signal yields a cancelled polar, not a fake completion", async () => {

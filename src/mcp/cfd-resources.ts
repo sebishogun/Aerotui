@@ -55,7 +55,7 @@ export function registerCfdResources(server: McpServer, store?: CfdResultStore, 
 	for (const part of ["summary", "history", "artifacts"] as const) {
 		const template = `cfd-result://{id}/${part}${part === "history" ? "{?offset,limit,format,series}" : ""}`;
 		server.registerResource(`cfd-${part}`, new ResourceTemplate(template, { list: undefined }), {
-			description: `Bounded CFD ${part}; IDs are returned by cfd_run. History accepts offset, limit (1–128), format (json/csv), and series (coefficient/residual).`,
+			description: `Bounded CFD ${part}; IDs are returned by CFD runs and explicit coefficient analysis. History accepts offset, limit (1–128), format (json/csv), and series (coefficient/residual).`,
 		}, async (uri, _variables, extra) => ({ contents: [await readCfdResource(uri.href, store, extra.signal)] }));
 	}
 	// SDK 1.30 normalizes dot segments BEFORE matching resources, and requires

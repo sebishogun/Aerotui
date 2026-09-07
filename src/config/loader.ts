@@ -9,7 +9,7 @@ import { join, dirname } from "node:path";
 import { homedir } from "node:os";
 import type { ThemePalette } from "./theme";
 import type { AutoEngineType, EngineType } from "../core/types";
-import { isEngineType, resolveAutoEngine } from "../core/engines";
+import { ENGINES, isEngineType, resolveAutoEngine } from "../core/engines";
 
 // =============================================================================
 // Types
@@ -163,7 +163,7 @@ alphaMin = -5
 alphaMax = 15
 alphaStep = 0.5
 
-# Default engine: "auto", "neuralfoil", "xfoil", "analytical", "openfoam"
+# Default engine: ${ENGINES.map(engine => JSON.stringify(engine.value)).join(", ")}
 engine = "auto"
 # What "auto" resolves to: neuralfoil | xfoil | analytical (CFD requires explicit selection)
 autoEngine = "neuralfoil"

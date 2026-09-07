@@ -125,7 +125,7 @@ describe("SettingsOverlay automatic engine selection", () => {
 		press("tab", "\t");
 		await setup.flush();
 		expect(setup.captureCharFrame()).toContain("Analysis Engine");
-		for (const label of ["Auto", "NeuralFoil", "XFOIL", "Analytical", "CFD (OpenFOAM)"]) {
+		for (const label of ["Auto", "NeuralFoil", "XFOIL", "Analytical", "CFD (OpenFOAM)", "CFD (SU2)"]) {
 			expect(setup.captureCharFrame()).toContain(label);
 		}
 		for (const target of ["xfoil", "analytical", "neuralfoil"]) {

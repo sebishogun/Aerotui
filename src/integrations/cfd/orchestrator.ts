@@ -251,7 +251,9 @@ async function executeSelection(
 ): Promise<CfdResult> {
 	requireActive(request.signal, selection.backend.id);
 	const prepared = await selection.backend.prepare(request, selection.capability, emit);
+	// execute owns prepared-case cleanup, including an abort after preparation.
 	const result = await selection.backend.execute(prepared, emit);
+	requireActive(request.signal, selection.backend.id);
 	if (result.backend !== selection.backend.id || result.requestId !== request.id) {
 		throw new CfdError("malformed-output", `${selection.backend.displayName} returned mismatched result identity`, {
 			backend: selection.backend.id,
@@ -287,17 +289,28 @@ export async function runOpenFoamTutorialCfd(
 		backend: "openfoam",
 		reference: { ...input.reference, area: input.reference?.area ?? 1 },
 	});
+	const selection = await selectOpenFoamTutorialBackend(request, undefined, options.emit);
+	return executeSelection(request, selection, options.emit);
+}
+
+/** Shared tutorial preflight for compatibility surfaces, including full sweeps. */
+export async function selectOpenFoamTutorialBackend(
+	request: CfdRequest,
+	capability?: CfdCapabilityReport,
+	emit?: CfdEventSink,
+): Promise<SelectedCfdBackend> {
+	registerBuiltInCfdBackends();
 	requireActive(request.signal, "openfoam");
 	const backend = getOpenFOAMTutorialBackend();
-	const capability = await probeBackend(backend, request.signal);
+	const report = capability ?? await probeBackend(backend, request.signal);
 	requireActive(request.signal, "openfoam");
-	if (!capabilityUsable(capability, "openfoam")) unsupported("openfoam", reportReason(capability));
-	emitValidation(options.emit, backend);
-	const validation = backend.validate(request, capability);
+	if (!capabilityUsable(report, "openfoam")) unsupported("openfoam", reportReason(report));
+	emitValidation(emit, backend);
+	const validation = backend.validate(request, report);
 	if (!validation.supported) {
 		unsupported("openfoam", validation.reasons[0] ?? "OpenFOAM rejected the tutorial request");
 	}
-	return executeSelection(request, { backend, capability }, options.emit);
+	return Object.freeze({ backend, capability: report });
 }
 
 function coefficientError(result: CfdResult, reference: CfdCoefficientReference): CfdCoefficientError {

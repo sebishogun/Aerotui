@@ -414,3 +414,15 @@ In `~/.claude/mcp.json` or `claude_desktop_config.json`:
 - **Argument Normalization**: Local LLM JSON output quirks (nested wrapper objects, stringified numbers, duplicated keys) are recursively unwrapped and normalized.
 - **Concurrent Operation Locks**: VSP session operations and Vault storage operations maintain separate serialization queues to prevent race conditions without starving independent analysis queries.
 - **Subprocess Isolation**: External solvers (OpenFOAM, CalculiX, XFOIL, NeuralFoil) run inside guarded subprocesses with strict timeouts and clean error reporting.
+
+
+### Generic OpenFOAM coefficient evidence
+
+`analyze_airfoil`, `generate_polar` and `batch_analyze` with `engine="openfoam"`
+now use the shared tutorial diagnostic pipeline. Their responses retain compact
+CFD result IDs, support and convergence metadata. Unconverged runs set `isError`
+while preserving diagnostic data; unavailable characteristics are null. Bounded
+history pages can be read through the corresponding `cfd-result://<id>/…` resources
+in eager and lazy modes. Client cancellation reaches the solver and waits for
+cleanup before late results can be published. Generic SU2 engine schemas are
+still pending Task 27; the explicit `cfd_run` backend selector is available.

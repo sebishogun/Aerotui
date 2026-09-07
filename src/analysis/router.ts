@@ -18,7 +18,7 @@ import { isNeuralFoilInstalled } from "../integrations/neuralfoil/installer";
 import { NeuralFoilEngine } from "./neuralfoil/engine";
 import { XfoilWrapper } from "./xfoil/wrapper";
 import { ensureKulfan } from "../core/airfoil";
-import { resolveAutoEngine } from "../core/engines";
+import { isCfdEngine, resolveAutoEngine } from "../core/engines";
 import type {
 	AeroResult,
 	Airfoil,
@@ -92,59 +92,12 @@ export async function analyze(
 		return analyzeWithNeuralFoilEngine(af, conditions, config);
 	} else if (engine === "xfoil") {
 		return analyzeWithXfoilEngine(af, conditions, config);
-	} else if (engine === "openfoam") {
-		return analyzeWithOpenFoamEngine(af, conditions, config);
+	} else if (isCfdEngine(engine)) {
+		const { analyzeCfd } = await import("./cfd-engine");
+		return analyzeCfd(af, conditions, { ...config, engine });
 	} else {
 		return analyzeWithAnalytical(af, conditions);
 	}
-}
-
-/**
- * Single-point steady-RANS via OpenFOAM (minutes/point). Only reachable when
- * the user explicitly selects the CFD engine; throws a clear error if OpenFOAM
- * isn't detected (rather than silently degrading — CFD numbers are the point).
- * Flow conditions are validated at the shared boundary BEFORE detection or any
-	 * spawn: a finite nonzero request Mach is refused by the tutorial API, so
- * no routed path can relabel a fixed-speed solve as an arbitrary-Mach result.
- */
-async function analyzeWithOpenFoamEngine(
-	airfoil: Airfoil,
-	conditions: FlowConditions,
-	config: AnalysisConfig,
-): Promise<AeroResult> {
-	const { detectOpenFOAMAsync, runAirfoilCFD, validateCfdConditions } = await import(
-		"../integrations/openfoam/service"
-	);
-	const alpha = Array.isArray(conditions.alpha) ? conditions.alpha[0] : conditions.alpha;
-	const Re = Array.isArray(conditions.Re) ? conditions.Re[0] : conditions.Re;
-	const invalid = validateCfdConditions({ alpha, reynolds: Re, Mach: conditions.Mach });
-	if (invalid) throw new Error(invalid);
-	if (!(await detectOpenFOAMAsync()).available) {
-		throw new Error(
-			"CFD engine selected but OpenFOAM was not found. Install OpenFOAM (openfoam.org) or pick another engine.",
-		);
-	}
-	const r = await runAirfoilCFD({
-		alpha,
-		reynolds: Re,
-		Mach: conditions.Mach,
-		signal: config.signal,
-		iterations: config.maxIterations ?? 2000,
-		airfoil:
-			airfoil.coordinates && airfoil.name
-				? { name: airfoil.name, coordinates: airfoil.coordinates }
-				: undefined,
-	});
-	return {
-		alpha,
-		CL: r.Cl,
-		CD: r.Cd,
-		CM: r.Cm,
-		Top_Xtr: 0,
-		Bot_Xtr: 0,
-		source: "openfoam",
-		converged: r.convergence.state === "converged",
-	};
 }
 
 // Pure-TS NeuralFoil estimation engine — the always-available fallback for when
@@ -391,32 +344,9 @@ export async function generatePolar(
 	const engine = selectEngine(config, alphas.length);
 	const points: AeroResult[] = [];
 
-	if (engine === "openfoam") {
-		// Steady-RANS sweep via OpenFOAM (minutes/point). Explicit-only.
-		const { detectOpenFOAMAsync, runAirfoilPolarCFD, validateCfdConditions } = await import(
-			"../integrations/openfoam/service"
-		);
-		// Validate Mach/Re/alpha at the shared boundary BEFORE detection or any
-		// spawn — a nonzero Mach is refused, never relabelled on the polar.
-		const invalid = validateCfdConditions({
-			alpha: alphas[0] ?? 0,
-			reynolds: Re,
-			Mach: config.Mach,
-		});
-		if (invalid) throw new Error(invalid);
-		if (!(await detectOpenFOAMAsync()).available) {
-			throw new Error(
-				"CFD engine selected but OpenFOAM was not found. Install OpenFOAM or pick another engine.",
-			);
-		}
-		return runAirfoilPolarCFD({
-			alphas,
-			reynolds: Re,
-			Mach: config.Mach,
-			signal: config.signal,
-			iterations: config.maxIterations ?? 1500,
-			airfoil,
-		});
+	if (isCfdEngine(engine)) {
+		const { generateCfdPolar } = await import("./cfd-engine");
+		return generateCfdPolar(airfoil, alphas, Re, { ...config, engine });
 	}
 
 	if (engine === "neuralfoil") {

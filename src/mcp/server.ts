@@ -44,9 +44,10 @@ import {
 	exportAirfoilDat,
 	generateNACA4,
 } from "../core/airfoil";
+import { cfdPointFailure, cfdPolarFailure } from "../core/cfd-status";
 import { tryAnalyzePolar, POLAR_CHARACTERISTICS_NOTE } from "../core/polar";
 import { analyze, generatePolar } from "../analysis/router";
-import type { Airfoil, EngineType, KulfanParameters, Polar } from "../core/types";
+import type { AeroResult, Airfoil, EngineType, KulfanParameters, Polar } from "../core/types";
 import { DEFAULT_PANEL_PARAMETERS, type PanelParameters } from "../core/types";
 import { VaultManager, initVault, getVaultManager } from "../core/vault";
 import { VSPService, VSP_TEMP_MODEL_PATH, checkVSPAvailability, isWingType } from "../integrations/openvsp/service";
@@ -426,7 +427,7 @@ function registerTool<S extends Record<string, ZodType>>(
 registerTool(
 	"analyze_airfoil",
 	TOOL_CATALOG.analyze_airfoil.schema,
-	async (args) => {
+	async (args, context) => {
 		const { airfoil, alpha, Re, Mach = 0, Ncrit = 9, xtr_top, xtr_bot, engine = "auto", fallback = false, validate = false, panels, bunching, te_le_ratio, output_format = "both" } = args as Record<string, unknown>;
 		try {
 			const airfoilObj = createAirfoil(airfoil as string);
@@ -435,6 +436,7 @@ registerTool(
 				{ alpha: alpha as number, Re: Re as number, Mach: Mach as number, Ncrit: Ncrit as number, xtrTop: xtr_top as number | undefined, xtrBot: xtr_bot as number | undefined },
 				{
 					engine: engine as EngineType,
+					signal: context?.signal,
 					fallbackToNeuralFoil: fallback as boolean,
 					panelParams: buildPanelParams({
 						panels: panels as number | undefined,
@@ -459,19 +461,21 @@ registerTool(
 					CM: result.CM,
 					LD: result.CD ? safeLD(result.CL, result.CD) : null,
 					// Truthful completion for engines that resolve partial/diverged
-					// runs (OpenFOAM): false means the solve did not complete.
+					// runs (CFD): completion alone does not prove convergence.
 					converged: result.converged,
 				},
 				transition: { top_xtr: result.Top_Xtr, bot_xtr: result.Bot_Xtr },
 				confidence: result.analysis_confidence,
+				...(result.cfd ? { cfd: result.cfd } : {}),
 				validation: validationWarnings.length > 0 ? validationWarnings : undefined,
 			};
 
-			const text = `Analysis: ${airfoil} | α=${alpha}° Re=${(Re as number).toExponential(2)} | CL=${result.CL.toFixed(4)} CD=${result.CD.toFixed(5)} L/D=${(safeLD(result.CL, result.CD)).toFixed(1)}`;
+			const cfdFailure = cfdPointFailure(result);
+			const text = `Analysis: ${airfoil} | α=${alpha}° Re=${(Re as number).toExponential(2)} | CL=${result.CL.toFixed(4)} CD=${result.CD.toFixed(5)} L/D=${(safeLD(result.CL, result.CD)).toFixed(1)}${result.cfd ? `\nCFD: ${result.cfd.status} | ${result.cfd.convergence} | ${result.cfd.support}\nResult: cfd-result://${result.cfd.resultId}/summary\n${result.cfd.reasons.join("; ")}` : ""}`;
 
-			if (output_format === "json") return { content: [{ type: "text", text: JSON.stringify(structuredResult, null, 2) }] };
-			if (output_format === "text") return { content: [{ type: "text", text }] };
-			return { content: [{ type: "text", text }, { type: "text", text: JSON.stringify(structuredResult, null, 2) }] };
+			if (output_format === "json") return { ...(cfdFailure ? { isError: true } : {}), content: [{ type: "text", text: JSON.stringify(structuredResult, null, 2) }] };
+			if (output_format === "text") return { ...(cfdFailure ? { isError: true } : {}), content: [{ type: "text", text }] };
+			return { ...(cfdFailure ? { isError: true } : {}), content: [{ type: "text", text }, { type: "text", text: JSON.stringify(structuredResult, null, 2) }] };
 		} catch (error) {
 			return { content: [{ type: "text", text: `Error: ${error}` }], isError: true };
 		}
@@ -482,7 +486,7 @@ registerTool(
 registerTool(
 	"generate_polar",
 	TOOL_CATALOG.generate_polar.schema,
-	async (args) => {
+	async (args, context) => {
 		const {
 			airfoil,
 			alpha_start = -5,
@@ -532,6 +536,7 @@ registerTool(
 				reNum,
 				{
 					engine: engine as EngineType,
+					signal: context?.signal,
 					Mach: Number(Mach),
 					Ncrit: Number(Ncrit),
 					alphas: customAlphas && customAlphas.length > 0 ? customAlphas : undefined,
@@ -577,10 +582,12 @@ registerTool(
 					CD: p.CD,
 					CM: p.CM,
 					LD: safeLD(p.CL, p.CD),
+					...(p.cfd ? { converged: p.converged, cfd: p.cfd } : {}),
 				})),
 				characteristics,
 				...(chars ? {} : { note: POLAR_CHARACTERISTICS_NOTE }),
 				source: polar.source,
+				...(polar.cfd ? { cfd: polar.cfd, cancelled: polar.cancelled, convergenceStats: polar.convergenceStats } : {}),
 			};
 
 			// Format table
@@ -592,11 +599,13 @@ registerTool(
 				table += `${point.alpha.toFixed(1).padStart(5)}  ${point.CL.toFixed(4).padStart(7)}  ${point.CD.toFixed(5).padStart(8)}  ${ld.toFixed(1).padStart(7)}  ${point.CM.toFixed(4).padStart(7)}\n`;
 			}
 
+			const cfdFailure = cfdPolarFailure(polar);
 			const text = `
 Polar for ${airfoilName} at Re = ${reNum.toExponential(2)}
 ${"═".repeat(50)}
 
 ${table}
+${polar.cfd ? `CFD: ${polar.cfd.completedPoints}/${polar.cfd.requestedPoints} completed; ${polar.convergenceStats?.convergedPoints ?? 0} converged\n${polar.points.map(point => `α=${point.alpha}: ${point.cfd?.support}; result cfd-result://${point.cfd?.resultId}/summary`).join("\n")}\n${polar.cfd.failures.map(failure => `α=${failure.alpha}: ${failure.error}`).join("\n")}` : ""}
 ${chars
 	? `
 Key Characteristics:
@@ -613,14 +622,17 @@ Key Characteristics:
 			// Return based on output format
 			if (output_format === "json") {
 				return {
+					...(cfdFailure ? { isError: true } : {}),
 					content: [{ type: "text", text: JSON.stringify(structuredResult, null, 2) }],
 				};
 			} else if (output_format === "text") {
 				return {
+					...(cfdFailure ? { isError: true } : {}),
 					content: [{ type: "text", text }],
 				};
 			} else {
 				return {
+					...(cfdFailure ? { isError: true } : {}),
 					content: [
 						{ type: "text", text },
 						{ type: "text", text: `\n---\nStructured Data:\n${JSON.stringify(structuredResult, null, 2)}` },
@@ -1230,7 +1242,7 @@ Converged: ${result.converged ? "Yes" : "No"} (${result.convergenceStats?.conver
 registerTool(
 	"batch_analyze",
 	TOOL_CATALOG.batch_analyze.schema,
-	async ({ airfoil, alpha_range, Re_list, Mach = 0, engine = "auto" }) => {
+	async ({ airfoil, alpha_range, Re_list, Mach = 0, engine = "auto" }, context) => {
 		if (!(Math.abs(alpha_range.step) > 0)) {
 			return { content: [{ type: "text", text: "Error: alpha_range.step must be non-zero." }], isError: true };
 		}
@@ -1243,6 +1255,8 @@ registerTool(
 		try {
 			const airfoilObj = createAirfoil(airfoil);
 
+			const cfdRuns: { Re: number; accounting: Polar["cfd"]; results: AeroResult["cfd"][] }[] = [];
+			let cfdFailure = false;
 			// Run polars for each Reynolds number
 			const results: Array<{
 				Re: number;
@@ -1257,24 +1271,31 @@ registerTool(
 					airfoilObj,
 					alpha_range,
 					Re,
-					{ Mach, engine: engine as EngineType },
+					{ Mach, engine: engine as EngineType, signal: context?.signal },
 				);
+
+				context?.signal?.throwIfAborted();
+				if (polar.cfd) {
+					cfdRuns.push({ Re, accounting: polar.cfd, results: polar.points.map(point => point.cfd) });
+					cfdFailure ||= !!cfdPolarFailure(polar);
+				}
+				const usable = polar.points.filter(point => !cfdPointFailure(point));
 
 				// A polar can come back empty (e.g. XFOIL failed to converge any point).
 				// Math.max(...[]) is -Infinity and reduce() with no seed throws, so bail
 				// with zeros for this Re rather than crashing the whole tool.
-				if (polar.points.length === 0) {
-					results.push({ Re, points: 0, CLmax: 0, LDmax: 0, alphaLDmax: 0 });
+				if (usable.length === 0) {
+					results.push({ Re, points: 0, CLmax: polar.cfd ? NaN : 0, LDmax: polar.cfd ? NaN : 0, alphaLDmax: polar.cfd ? NaN : 0 });
 					continue;
 				}
 				// Extract key metrics (guard CD=0 so L/D never becomes Infinity).
-				const CLmax = Math.max(...polar.points.map((p) => p.CL));
-				const LDs = polar.points.map((p) => ({ ld: p.CD > 0 ? safeLD(p.CL, p.CD) : 0, alpha: p.alpha }));
+				const CLmax = Math.max(...usable.map((p) => p.CL));
+				const LDs = usable.map((p) => ({ ld: p.CD > 0 ? safeLD(p.CL, p.CD) : 0, alpha: p.alpha }));
 				const maxLD = LDs.reduce((a, b) => (a.ld > b.ld ? a : b), LDs[0]);
 
 				results.push({
 					Re,
-					points: polar.points.length,
+					points: usable.length,
 					CLmax,
 					LDmax: maxLD.ld,
 					alphaLDmax: maxLD.alpha,
@@ -1286,7 +1307,7 @@ registerTool(
 			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
 
 			for (const r of results) {
-				table += `${r.Re.toExponential(2).padStart(10)}   ${String(r.points).padStart(6)}   ${r.CLmax.toFixed(3).padStart(7)}   ${r.LDmax.toFixed(1).padStart(7)}   ${r.alphaLDmax.toFixed(1).padStart(8)}°\n`;
+				table += `${r.Re.toExponential(2).padStart(10)}   ${String(r.points).padStart(6)}   ${(Number.isFinite(r.CLmax) ? r.CLmax.toFixed(3) : "n/a").padStart(7)}   ${(Number.isFinite(r.LDmax) ? r.LDmax.toFixed(1) : "n/a").padStart(7)}   ${(Number.isFinite(r.alphaLDmax) ? r.alphaLDmax.toFixed(1) : "n/a").padStart(8)}°\n`;
 			}
 
 			const jsonData = {
@@ -1294,6 +1315,7 @@ registerTool(
 				alpha_range,
 				Mach,
 				results,
+				...(cfdRuns.length ? { cfdRuns } : {}),
 			};
 
 			const text = `
@@ -1305,10 +1327,11 @@ Reynolds numbers: ${Re_list.length}
 
 ${table}
 
-Analysis complete: ${results.length} polars generated
+${cfdRuns.length ? `CFD: ${cfdFailure ? "incomplete or unconverged" : "converged"}; support ${[...new Set(cfdRuns.flatMap(run => run.results.map(result => result?.support)))].join(", ")}` : `Analysis complete: ${results.length} polars generated`}
 `.trim();
 
 			return {
+				...(cfdFailure ? { isError: true } : {}),
 				content: [
 					{ type: "text", text },
 					{ type: "text", text: "```json\n" + JSON.stringify(jsonData, null, 2) + "\n```" },

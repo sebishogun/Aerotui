@@ -7,6 +7,7 @@
  * - Stall severity (gentle, moderate, sharp)
  */
 
+import { cfdPolarFailure } from "../core/cfd-status";
 import type { AeroResult, Polar, StallCharacteristics } from "../core/types";
 
 // =============================================================================
@@ -45,6 +46,7 @@ const STALL_THRESHOLDS = {
  * @returns StallCharacteristics or null if no stall detected
  */
 export function detectStall(polar: Polar): StallCharacteristics | null {
+	if (cfdPolarFailure(polar)) return null;
 	const points = polar.points;
 
 	if (points.length < 3) {
@@ -221,6 +223,7 @@ export function detectPreStallWarnings(
 	polar: Polar,
 ): { alpha: number; indicator: string }[] {
 	const warnings: { alpha: number; indicator: string }[] = [];
+	if (cfdPolarFailure(polar)) return warnings;
 	const points = [...polar.points].sort((a, b) => a.alpha - b.alpha);
 
 	if (points.length < 4) {
@@ -312,6 +315,7 @@ export function estimatePostStallLift(
 	polar: Polar,
 	alpha: number,
 ): number | null {
+	if (cfdPolarFailure(polar) || polar.points.length === 0) return null;
 	const sorted = [...polar.points].sort((a, b) => a.alpha - b.alpha);
 
 	// Find bracketing points
@@ -339,6 +343,8 @@ export function estimatePostStallLift(
  * Get a human-readable stall analysis summary
  */
 export function getStallAnalysisSummary(polar: Polar): string {
+	const failure = cfdPolarFailure(polar);
+	if (failure) return `Stall analysis unavailable: ${failure}`;
 	const stall = detectStall(polar);
 
 	if (!stall) {

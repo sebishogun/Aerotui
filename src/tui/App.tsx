@@ -3,7 +3,7 @@
  */
 
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard, useRenderer } from "@opentui/solid";
+import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/solid";
 import {
 	For,
 	Show,
@@ -16,7 +16,8 @@ import {
 } from "solid-js";
 import type { TabId } from "../core/types";
 import { RE_PRESETS, closestReIdx } from "../core/types";
-import { SELECTABLE_ENGINES } from "../core/engines";
+import { cfdPolarFailure } from "../core/cfd-status";
+import { SELECTABLE_ENGINES, engineLabel, isCfdEngine } from "../core/engines";
 import { renderSparkline } from "../visualization/ascii-charts";
 import { renderPlotToBuffer } from "../visualization/kitty-airfoil-renderer";
 import { type PlotSpec, polarSpecs } from "../visualization/plot-adapters";
@@ -182,6 +183,8 @@ function formatReynolds(re: number): string {
 
 function AnalysisSettingsPanel() {
 	const settings = () => state.analysisSettings;
+	const dimensions = useTerminalDimensions();
+	const compact = () => dimensions().height < 34;
 	const [selectedField, setSelectedField] = createSignal<SettingField>("re");
 	const [selectedReIdx, setSelectedReIdx] = createSignal(closestReIdx(settings().Re));
 	// Editing mode: when true, h/l adjust values instead of switching panels
@@ -198,14 +201,17 @@ function AnalysisSettingsPanel() {
 		}
 	});
 
-	const fields: SettingField[] = [
+	const fields = (): SettingField[] => [
 		"re",
 		"alpha_min",
 		"alpha_max",
 		"alpha_step",
 		"mach",
-		"ncrit",
+		...(isCfdEngine(settings().engine) ? [] : ["ncrit" as const]),
 	];
+	createEffect(() => {
+		if (isCfdEngine(settings().engine) && selectedField() === "ncrit") setSelectedField("mach");
+	});
 
 	// Enter/exit editing mode
 	const enterEditing = () => {
@@ -325,7 +331,7 @@ function AnalysisSettingsPanel() {
 		}
 
 		const field = selectedField();
-		const fieldIdx = fields.indexOf(field);
+		const fieldIdx = fields().indexOf(field);
 
 		// TYPING MODE: intercept all keys for numeric input
 		if (isTyping()) {
@@ -414,11 +420,11 @@ function AnalysisSettingsPanel() {
 			// j/k navigates between fields (down/up in list)
 			case "j":
 			case "down":
-				setSelectedField(fields[Math.min(fieldIdx + 1, fields.length - 1)]);
+				setSelectedField(fields()[Math.min(fieldIdx + 1, fields().length - 1)]);
 				break;
 			case "k":
 			case "up":
-				setSelectedField(fields[Math.max(fieldIdx - 1, 0)]);
+				setSelectedField(fields()[Math.max(fieldIdx - 1, 0)]);
 				break;
 
 			// h/l adjusts values (left=decrease, right=increase)
@@ -435,10 +441,10 @@ function AnalysisSettingsPanel() {
 				// Tab cycles through fields
 				if (key.shift) {
 					setSelectedField(
-						fields[(fieldIdx - 1 + fields.length) % fields.length],
+						fields()[(fieldIdx - 1 + fields().length) % fields().length],
 					);
 				} else {
-					setSelectedField(fields[(fieldIdx + 1) % fields.length]);
+					setSelectedField(fields()[(fieldIdx + 1) % fields().length]);
 				}
 				break;
 		}
@@ -499,7 +505,7 @@ function AnalysisSettingsPanel() {
 	const isSelected = (f: SettingField) => selectedField() === f;
 
 	return (
-		<box padding={1} flexDirection="column" flexShrink={0}>
+		<box padding={compact() ? 0 : 1} flexDirection="column" flexShrink={0}>
 			<box flexDirection="row" justifyContent="space-between" flexShrink={0}>
 				<text fg="#00aaff" attributes={TextAttributes.BOLD}>
 					Analysis Settings
@@ -516,6 +522,12 @@ function AnalysisSettingsPanel() {
 			    list can never drift from the settings overlay / command palette.
 			    flexShrink={0} on every row: without it, a narrow panel compressed
 			    the rows onto each other ("Ne[x]lXFOIL"). */}
+			<Show when={!compact()} fallback={
+				<box flexDirection="column" flexShrink={0}>
+					<text fg="#00ff88" flexShrink={0}>Engine: {engineLabel(settings().engine)}</text>
+					<text fg="#888888" flexShrink={0}>Ctrl+S: choose engine</text>
+				</box>
+			}>
 			<text fg="#888888" flexShrink={0}>Engine:</text>
 			<For each={SELECTABLE_ENGINES}>
 				{(e) => (
@@ -527,6 +539,7 @@ function AnalysisSettingsPanel() {
 					</text>
 				)}
 			</For>
+			</Show>
 			<box height={1} />
 
 			{/* Viscous toggle */}
@@ -596,6 +609,7 @@ function AnalysisSettingsPanel() {
 				{isSelected("mach") && editing() && !isTyping() ? "h/l/i" : ""}
 			</text>
 
+			<Show when={!isCfdEngine(settings().engine)} fallback={<text fg="#666666" flexShrink={0}>Ncrit: n/a (CFD)</text>}>
 			{/* Ncrit */}
 			<text
 				fg={
@@ -607,10 +621,11 @@ function AnalysisSettingsPanel() {
 				{isSelected("ncrit") && editing() && !isTyping() ? "h/l/i" : ""}
 			</text>
 
+			</Show>
 			<box flexGrow={1} />
 			<Show
 				when={editing()}
-				fallback={<text fg="#555555">[Enter] edit | [v]isc [n]f [x]foil</text>}
+				fallback={<text fg="#555555">{compact() ? "Enter: edit flow settings" : "[Enter] edit | [v]isc [n]f [x]foil"}</text>}
 			>
 				<Show
 					when={isTyping()}
@@ -645,6 +660,8 @@ const ANALYSIS_PLOT_LABELS: Record<string, string> = {
 const AIRFOIL_VIEW_SPEC: PlotSpec = { id: "airfoil", title: "airfoil", series: [], opts: {} };
 
 export function AnalysisTab() {
+	const dimensions = useTerminalDimensions();
+	const compact = () => dimensions().height < 34;
 	const polar = () => state.currentPolar;
 	const airfoil = () => state.selectedAirfoil;
 	const loading = () => state.loading;
@@ -683,7 +700,7 @@ export function AnalysisTab() {
 	// Computed polar characteristics
 	const polarInfo = createMemo(() => {
 		const p = polar();
-		if (!p || p.points.length === 0) return null;
+		if (!p || p.points.length === 0 || cfdPolarFailure(p)) return null;
 
 		const pts = p.points;
 		const lastIdx = pts.length - 1;
@@ -734,7 +751,7 @@ export function AnalysisTab() {
 		}> = [];
 		
 		const currentP = polar();
-		if (currentP && currentP.points.length > 0) {
+		if (currentP && currentP.points.length > 0 && !cfdPolarFailure(currentP)) {
 			const pts = currentP.points;
 			const CLmax = Math.max(...pts.map((pt) => pt.CL));
 			const CLmaxPt = pts.find((pt) => pt.CL === CLmax);
@@ -755,7 +772,7 @@ export function AnalysisTab() {
 		}
 		
 		comparisonPolars().forEach((cp, i) => {
-			if (cp.points.length > 0) {
+			if (cp.points.length > 0 && !cfdPolarFailure(cp)) {
 				const pts = cp.points;
 				const CLmax = Math.max(...pts.map((pt) => pt.CL));
 				const CLmaxPt = pts.find((pt) => pt.CL === CLmax);
@@ -924,7 +941,7 @@ export function AnalysisTab() {
 				<box flexDirection="row" justifyContent="space-between">
 					<box flexDirection="row" gap={2}>
 						<text fg="#00aaff" attributes={TextAttributes.BOLD}>
-							{viewMode() === "table" ? "Polar Analysis" : "Comparison"}
+							{viewMode() === "table" ? (compact() ? "Polar" : "Polar Analysis") : "Comparison"}
 							{polar() && viewMode() === "table" ? ` - ${polar()?.airfoil.name}` : ""}
 						</text>
 						<Show when={comparisonPolars().length > 0}>
@@ -932,7 +949,7 @@ export function AnalysisTab() {
 						</Show>
 					</box>
 					<text fg="#666666">
-						{viewMode() === "table" ? "[c]ompare [+]add" : "[c]table [-]remove [X]clear"}
+						{compact() ? "c: compare" : viewMode() === "table" ? "[c]ompare [+]add" : "[c]table [-]remove [X]clear"}
 					</text>
 				</box>
 				<box height={1} />
@@ -960,15 +977,19 @@ export function AnalysisTab() {
 
 				{/* TABLE VIEW */}
 				<Show when={!loading() && plotIdx() === 0 && viewMode() === "table"}>
-					<Show when={polarInfo()}>
+					<Show when={polar() && polar()!.points.length > 0}>
 						<text fg="#888888">
 							Re={polar()?.Re.toExponential(0)} M={polar()?.Mach} Ncrit=
-							{polar()?.Ncrit} | alpha={polarInfo()?.firstAlpha}deg to{" "}
-							{polarInfo()?.lastAlpha}deg |{settings().engine}
+							{polar()?.cfd ? "n/a" : polar()?.Ncrit} | alpha={polar()?.points[0]?.alpha}deg to{" "}
+							{polar()?.points.at(-1)?.alpha}deg |{settings().engine}
 						</text>
 						<box height={1} />
 
 						{/* Polar table header (widths match formatPolarRow) */}
+						<Show when={polar()?.cfd}>
+							<text fg="#ffaa44" flexShrink={0}>CFD: {polar()?.convergenceStats?.convergedPoints ?? 0}/{polar()?.cfd?.requestedPoints} converged</text>
+							<text fg="#ffaa44" flexShrink={0}>{[...new Set(polar()?.points.map(point => point.cfd?.support))].join(", ")}</text>
+						</Show>
 						<text fg="#666666">
 							{`${"α".padStart(6)}  ${"CL".padStart(8)}  ${"CD".padStart(8)}  ${"CM".padStart(8)}  ${"L/D".padStart(7)}`}
 						</text>
@@ -996,23 +1017,31 @@ export function AnalysisTab() {
 					</Show>
 
 					<Show when={!polar()}>
-						<text fg="#888888">No polar data available</text>
-						<box height={2} />
-						<text fg="#666666">Generate a polar:</text>
-						<text fg="#555555">1. Select an airfoil in the Airfoils tab</text>
-						<text fg="#555555">2. Configure settings in the left panel</text>
-						<text fg="#555555">3. Press 'p' to generate polar</text>
-						<box height={2} />
-						<text fg="#666666">Current settings:</text>
-						<text fg="#555555">- Engine: {settings().engine}</text>
-						<text fg="#555555">- Re: {settings().Re.toExponential(0)}</text>
-						<text fg="#555555">
+						<Show when={!compact()} fallback={
+							<box flexDirection="column" flexShrink={0} paddingBottom={1}>
+								<text fg="#888888" flexShrink={0}>No polar yet.</text>
+								<text fg="#888888" flexShrink={0}>{airfoil() ? "p: generate polar" : "1: select an airfoil"}</text>
+								<text fg="#888888" flexShrink={0}>Ctrl+S: settings</text>
+							</box>
+						}>
+						<text flexShrink={0} fg="#888888">No polar data available</text>
+						<box height={1} flexShrink={0} />
+						<text flexShrink={0} fg="#666666">Generate a polar:</text>
+						<text flexShrink={0} fg="#555555">1. Select an airfoil in the Airfoils tab</text>
+						<text flexShrink={0} fg="#555555">2. Configure settings in the left panel</text>
+						<text flexShrink={0} fg="#555555">3. Press 'p' to generate polar</text>
+						<box height={1} flexShrink={0} />
+						<text flexShrink={0} fg="#666666">Current settings:</text>
+						<text flexShrink={0} fg="#555555">- Engine: {settings().engine}</text>
+						<text flexShrink={0} fg="#555555">- Re: {settings().Re.toExponential(0)}</text>
+						<text flexShrink={0} fg="#555555">
 							- Viscous: {settings().viscous ? "Yes" : "No"}
 						</text>
-						<text fg="#555555">
+						<text flexShrink={0} fg="#555555">
 							- Alpha: {settings().alphaMin}deg to {settings().alphaMax}deg (step
 							{settings().alphaStep}deg)
 						</text>
+						</Show>
 					</Show>
 
 					<box
@@ -1169,7 +1198,12 @@ export function AnalysisTab() {
 						<text fg="#555555">comparison</text>
 					</Show>
 
-					<Show when={!polarInfo() && airfoil()}>
+					<Show when={polar()?.cfd && !polarInfo()}>
+						<text fg="#ffaa44" flexShrink={0}>CFD diagnostic</text>
+						<text fg="#888888" flexShrink={0}>Performance unavailable until the sweep converges.</text>
+						<text fg="#888888" flexShrink={0}>{polar()?.points.length} raw points retained.</text>
+					</Show>
+					<Show when={!polarInfo() && !polar()?.cfd && airfoil()}>
 						<text fg="#888888">Press 'p' to generate</text>
 						<text fg="#888888">polar for {airfoil()?.name}</text>
 					</Show>
@@ -1335,6 +1369,8 @@ export function App() {
 		void sessionPersistence.flush().catch(() => {});
 	});
 
+	// On airfoil selection, preview only ordinary engines. Restoring a saved CFD
+	// selection must wait for an explicit Analyze/Generate action.
 	// Results panel never empty: on airfoil selection run one cheap point
 	// (analytical/NeuralFoil answer in ~ms; the honest source tag shows which).
 	// Keyed on "no result yet", NOT the airfoil name: selectAirfoil always
@@ -1347,7 +1383,7 @@ export function App() {
 	let lastAutoAnalyzedId: string | null = null;
 	createEffect(() => {
 		const af = state.selectedAirfoil;
-		if (!sessionLoaded() || !af) return;
+		if (!sessionLoaded() || !af || isCfdEngine(state.analysisSettings.engine)) return;
 		if (!state.currentResult && !state.loading && af.id !== lastAutoAnalyzedId) {
 			lastAutoAnalyzedId = af.id;
 			void runQuickAnalysis(5);

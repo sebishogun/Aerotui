@@ -473,9 +473,11 @@ execution rechecks support. MCP now uses the shared selection and result contrac
 forwards cancellation through VSP extraction and CFD cleanup, and exposes bounded
 summary/history/artifact resources in eager and lazy modes (#398). Source and
 compiled protocol checks pass, including original-URI validation and preserved
-legacy resources. Generic section-engine routing and equivalent TUI adoption
-remain pending. Task 27's generic SU2 enum requirement still depends on Task 25;
-it is not advertised before that routing exists. Zero installed CFD configurations are qualified; these
+legacy resources. Generic section-engine routing now has a local shared CFD implementation: explicit
+SU2 requires a qualified steady tuple, and OpenFOAM retains its tutorial diagnostic.
+Point and sweep consumers preserve completion/convergence/support and cancellation.
+Task 27's generic SU2 MCP enums and bounded multi-point responses, and the dedicated
+CFD-tab migration, remain pending. Zero installed CFD configurations are qualified; these
 command forms do not override the scientific gates. See the [CLI guide](../guides/cfd-cli.md).
 
 A real compiled MCP tutorial run completed and published readable result resources,
@@ -499,7 +501,8 @@ This tutorial is separate from the owned SA refinement family.
   fidelity or requested physical conditions.
 - [x] Keep ordinary automatic section analysis from escalating into CFD (#401):
   ordinary engines only in routing, config/session restoration, settings and
-  cache readback. Generic SU2/shared-result migration remains open.
+  cache readback. Explicit SU2/shared-result routing is implemented locally;
+  generic MCP SU2 and dedicated CFD-tab adoption remain open.
 - [ ] Show separate completion, convergence and qualification verdicts, including
   residual/force failure reasons and result provenance before accuracy claims.
 - [ ] Replace hardcoded model titles and “CFD done” success summaries where they

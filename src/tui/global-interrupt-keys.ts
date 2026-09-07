@@ -4,6 +4,7 @@ import { PROVIDER_DISPLAY_NAMES, type ProviderType } from "../ai/providers";
 import { exitTutorial, isTutorialActive } from "../tutorials/store";
 import { interruptActiveChatRequest } from "./chat-session-actions";
 import {
+	cancelCfdAnalysis,
 	closeCommandMode,
 	closeExport,
 	closeHelp,
@@ -125,6 +126,11 @@ export function handleGlobalCtrlCKey(
 	if (!key.ctrl || key.name !== "c") return false;
 	if (hasActiveChatRequest()) {
 		interruptActiveRequest(key);
+		return true;
+	}
+	if (cancelCfdAnalysis()) {
+		setStatusMessage("Cancelling CFD analysis — waiting for solver cleanup");
+		key.stopPropagation();
 		return true;
 	}
 	if (cancelCfdRun()) {

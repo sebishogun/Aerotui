@@ -104,3 +104,42 @@ mesh quality or reference uncertainty. A passing range check is labelled with
 `qualification: "not-assessed"`; a supplied moment without a reference range is
 reported as unassessed. Invalid numbers are rejected and out-of-range checks
 exit 1. This command requires no solver installation.
+
+
+## Explicit section-analysis engines
+
+The generic coefficient commands also use the shared CFD pipeline:
+
+```sh
+aerotui analyze "NACA 0012" -e openfoam -a 5 -r 1000000 --json
+aerotui analyze "NACA 0012" -e su2 -a 5 -r 1000000 -M 0.15 --json
+aerotui polar "NACA 0012" -e su2 -r 1000000 -M 0.15 --alpha-start 0 --alpha-end 2 --alpha-step 1 --json
+```
+
+The SU2 examples require a qualified runtime/conditions tuple. None is currently
+qualified; an unsupported setup returns its reason before running a solver.
+SU2 coefficients use the low-speed steady preset and medium mesh, require
+0 < Mach ≤ 0.3, and never fall back to OpenFOAM or an analytical estimate.
+The generic OpenFOAM form keeps the tutorial diagnostic and requires Mach=0 as
+its request sentinel. Use `cfd run --backend … --preset …` for other explicit
+physical contracts.
+
+Fully turbulent CFD does not apply Ncrit or forced transition. Ordinary defaults
+(Ncrit=9, transition placeholders=1) are accepted but remain unapplied; custom
+transition settings and inviscid CFD requests are rejected. Unknown transitions
+appear as `n/a` in terminal output and `null` in JSON. Auto uses only NeuralFoil,
+XFOIL or Analytical and never starts CFD. Restoring a saved CFD engine or selecting
+an airfoil also waits for an explicit Analyze/Generate action.
+
+Each point carries compact `cfd` metadata with its result ID, process status,
+convergence, support and physical contract; bounded histories remain in the CFD
+result store. A completed but unconverged solve retains diagnostic coefficients
+and returns a nonzero CLI exit status. Polars retain completed diagnostic points,
+report the actual converged count, failures and unfinished points, and do not use
+unconverged data for characteristics or comparison rankings. Stall analysis and
+figure export require a complete converged CFD sweep. Qualification is still
+reported separately from convergence.
+
+Ctrl+C waits for the active solver's cleanup. An interrupted polar retains only
+previously completed points. Reynolds and Mach sweeps also preserve the exact
+unfinished conditions and validate every requested condition before solving.

@@ -15,7 +15,7 @@ import type { EngineType } from "../../core/types";
 describe("engine registry", () => {
 	test("covers every EngineType value exactly once", () => {
 		const values = ENGINES.map((e) => e.value).sort();
-		expect(values).toEqual(["analytical", "auto", "neuralfoil", "openfoam", "xfoil"]);
+		expect(values).toEqual(["analytical", "auto", "neuralfoil", "openfoam", "su2", "xfoil"]);
 		expect(new Set(values).size).toBe(values.length);
 	});
 	test("XFOIL is present and selectable (the reported gap)", () => {
@@ -54,8 +54,15 @@ test("automatic targets are only the three ordinary analysis engines", () => {
 		expect(isEngineType(engine.value)).toBe(true);
 		expect(isAutoEngine(engine.value)).toBe(["neuralfoil", "xfoil", "analytical"].includes(engine.value));
 	}
-	for (const value of [null, undefined, 5, "unknown", {}, "su2"]) {
+	for (const value of [null, undefined, 5, "unknown", {}]) {
 		expect(isEngineType(value)).toBe(false);
 		expect(isAutoEngine(value)).toBe(false);
 	}
+});
+
+
+test("SU2 is explicit and does not enter automatic targets", () => {
+	expect(engineDef("su2").requires).toBe("su2");
+	expect(engineByCommand("su2")?.value).toBe("su2");
+	expect(isAutoEngine("su2")).toBe(false);
 });

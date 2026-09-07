@@ -46,8 +46,9 @@ import type {
 	Polar,
 	PolarCharacteristics,
 } from "../core/types";
+import { analyzePolar as analyzeCorePolar } from "../core/polar";
 import { ensureKulfan } from "../core/airfoil";
-import { isAutoEngine, resolveAutoEngine } from "../core/engines";
+import { isAutoEngine, isCfdEngine, resolveAutoEngine } from "../core/engines";
 import { getAnalysisCache, type AnalysisCacheKey } from "./cache";
 
 // =============================================================================
@@ -85,14 +86,17 @@ export class AnalysisService {
 			panelParams: config.panelParams,
 		};
 
-		const cached = this.cache.get(cacheKey);
+		// Explicit CFD must recheck current runtime/qualification on every request.
+		// Its result store retains evidence; this coarse, rounded cache cannot key it.
+		const cacheable = !isCfdEngine(engine);
+		const cached = cacheable ? this.cache.get(cacheKey) : undefined;
 		if (cached && (engine !== "auto" || isAutoEngine(cached.source))) {
 			return cached;
 		}
 
 		// Fit Kulfan params from coordinates when missing (UIUC airfoils lack them).
-		const af = ensureKulfan(airfoil);
-		if (!af.kulfan) {
+		const af = isCfdEngine(engine) ? airfoil : ensureKulfan(airfoil);
+		if (!isCfdEngine(engine) && !af.kulfan) {
 			throw new Error(
 				"Airfoil must have Kulfan parameters or coordinates for analysis",
 			);
@@ -110,7 +114,7 @@ export class AnalysisService {
 		);
 
 		// Cache the result
-		this.cache.set(cacheKey, result);
+		if (cacheable) this.cache.set(cacheKey, result);
 
 		return result;
 	}
@@ -131,8 +135,8 @@ export class AnalysisService {
 		config: AnalysisConfig = {},
 	): Promise<Polar> {
 		// Fit Kulfan params from coordinates when missing (UIUC airfoils lack them).
-		airfoil = ensureKulfan(airfoil);
-		if (!airfoil.kulfan) {
+		if (!isCfdEngine(config.engine)) airfoil = ensureKulfan(airfoil);
+		if (!isCfdEngine(config.engine) && !airfoil.kulfan) {
 			throw new Error(
 				"Airfoil must have Kulfan parameters or coordinates for polar generation",
 			);
@@ -160,6 +164,10 @@ export class AnalysisService {
 	): Promise<Polar> {
 		const { logspace } = await import("../core/sweep");
 		const values = logspace(reRange.min, reRange.max, reRange.points);
+		if (isCfdEngine(config.engine)) {
+			const { generateCfdSweep } = await import("./cfd-engine");
+			return generateCfdSweep(airfoil, values.map(Re => ({ alpha, Re, Mach })), { ...config, engine: config.engine }, "re");
+		}
 		const points: AeroResult[] = [];
 		for (const Re of values) {
 			const r = await this.analyze(airfoil, alpha, Re, { ...config, Mach });
@@ -181,6 +189,10 @@ export class AnalysisService {
 	): Promise<Polar> {
 		const { linspaceStep } = await import("../core/sweep");
 		const values = linspaceStep(machRange.min, machRange.max, machRange.step);
+		if (isCfdEngine(config.engine)) {
+			const { generateCfdSweep } = await import("./cfd-engine");
+			return generateCfdSweep(airfoil, values.map(Mach => ({ alpha, Re, Mach })), { ...config, engine: config.engine }, "mach");
+		}
 		const points: AeroResult[] = [];
 		for (const Mach of values) {
 			const r = await this.analyze(airfoil, alpha, Re, { ...config, Mach });
@@ -222,6 +234,7 @@ export class AnalysisService {
 	 * alpha, too few points) still produce finite characteristics.
 	 */
 	analyzePolar(polar: Polar): PolarCharacteristics {
+		if (isCfdEngine(polar.source)) return analyzeCorePolar(polar);
 		const points = polar.points;
 
 		if (points.length === 0) {

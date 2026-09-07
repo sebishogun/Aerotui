@@ -49,7 +49,8 @@ Arguments in `[brackets]` are optional; `<angle>` are required.
 | `:neuralfoil` | `:nf` | `:neuralfoil` | Set analysis engine to **NeuralFoil** (ML surrogate) |
 | `:xfoil` | `:xf`, `:x` | `:xfoil` | Set analysis engine to **XFOIL** (bare) or open XFOIL graphics |
 | `:analytical` | `:an` | `:analytical` | Set analysis engine to **Analytical** (thin-airfoil theory) |
-| `:openfoam` | — | `:openfoam` | Set analysis engine to **CFD / OpenFOAM** (steady RANS) |
+| `:openfoam` | — | `:openfoam` | Set analysis engine to **CFD / OpenFOAM** (tutorial diagnostic) |
+| `:su2` | — | `:su2` | Set analysis engine to **CFD / SU2** (qualified steady tuple required, 0 < Mach ≤ 0.3) |
 | `:bl` | `:boundary` | `:bl [α]` | Run boundary-layer analysis at specified angle of attack (default 5°) |
 | `:crit` | `:cpmin`, `:mcrit` | `:crit [α]` | Compute suction peak ($C_{p,\min}$) and critical Mach ($M_{\text{crit}}$) |
 | `:hmom` | `:hinge` | `:hmom [hinge] [α]` | Compute flap hinge moment coefficient $C_h$ (viscous XFOIL FMOM) |
@@ -72,8 +73,8 @@ Parameters are configured using `:set <param> <value>` (or `:s <param> <value>`)
 | `:set xtr <top> [bot]` | `:set trip` | `:set xtr <top> [bot]` | Forced transition location ($x/c \in [0, 1]$; or `free`, `off`, `none`) |
 | `:set vacc <n>` | — | `:set vacc <n>` | XFOIL VPAR Newton acceleration parameter (default 0.01; lower = robust) |
 | `:set wake <n>` | `:set wakelength` | `:set wake <n>` | XFOIL VPAR wake length in chords (default 1.0) |
-| `:set engine <e>` | `:set e` | `:set engine <e>` | Set engine (`auto`, `neuralfoil`, `xfoil`, `analytical`, `openfoam`) |
-| `:set autoengine <e>` | `:set auto` | `:set autoengine <e>` | What `auto` resolves to (`neuralfoil`, `xfoil`, `analytical`, `openfoam`) |
+| `:set engine <e>` | `:set e` | `:set engine <e>` | Set engine (`auto`, `neuralfoil`, `xfoil`, `analytical`, `openfoam`, `su2`) |
+| `:set autoengine <e>` | `:set auto` | `:set autoengine <e>` | What `auto` resolves to (`neuralfoil`, `xfoil`, `analytical`) |
 | `:set viscous <on\|off>` | `:set visc`, `:set v` | `:set viscous <on\|off>` | Toggle viscous mode (`on`/`off`, `1`/`0`, `true`/`false`) |
 | `:set timestamps <on\|off>` | `:set time` | `:set timestamps <on\|off>` | Toggle HH:MM timestamps on chat meta rows and artifacts |
 | `:set thinking <on\|off>` | — | `:set thinking <on\|off>` | Toggle agent thinking and status lines visibility |
@@ -211,9 +212,11 @@ When using `:xfoil <subcommand> [args]`, the following subcommands are supported
   selected CLI tool in the Chat tab (AI Tools section) to open the interactive
   model palette.
 - **Engine & solver selection**: Select the active analysis engine using direct
-  commands (`:auto`, `:neuralfoil`, `:xfoil`, `:analytical`, `:openfoam`) or
+  commands (`:auto`, `:neuralfoil`, `:xfoil`, `:analytical`, `:openfoam`, `:su2`) or
   settings parameters (`:set engine <e>` and `:set autoengine <e>`), supporting
-  `auto`, `neuralfoil`, `xfoil`, `analytical`, and `openfoam`.
+  `auto`, `neuralfoil`, `xfoil`, `analytical`, `openfoam`, and `su2`.
+  Automatic targets are only `neuralfoil`, `xfoil`, and `analytical`; CFD always
+  requires an explicit engine selection.
 
 For scripting the same operations headlessly, use the `aerotui` CLI — e.g.
 `aerotui polar "NACA 2412" -r 1e6 --alpha-start -5 --alpha-end 15 -e xfoil`.

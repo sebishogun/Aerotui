@@ -607,18 +607,8 @@ describe("router openfoam path (F1/F3)", () => {
 		expect(spawns).toBe(0);
 	});
 
-	test("does not relabel process completion as convergence", async () => {
-		__setSpawnForTests(spawnSeam(0));
-		const ok = await analyze(naca2412, { alpha: 5, Re: 1e6, Mach: 0 }, { engine: "openfoam" });
-		expect(ok.source).toBe("openfoam");
-		expect(ok.converged).toBe(false);
+	// Completion/convergence projection now uses the shared backend. Its routing
+	// coverage (including both backends and cancellation) lives in
+	// analysis/cfd-engine-routing.test.ts; legacy service parsing stays above.
 
-		__setSpawnForTests(spawnSeam(1));
-		const partial = await analyze(
-			naca2412,
-			{ alpha: 5, Re: 1e6, Mach: 0 },
-			{ engine: "openfoam" },
-		);
-		expect(partial.converged).toBe(false);
-	});
 });
