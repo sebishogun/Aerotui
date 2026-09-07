@@ -3661,3 +3661,32 @@ PID/start identity and `foamRun.result.json`; do not relaunch the command when a
 observation times out. This solve is still running and has no accepted outcome.
 Zero CFD configurations are qualified; fresh repeats, reference/grid assessment,
 negative cases and the other release gates remain open.
+
+## 2026-09-07 — Neutral CFD controls foundation and immutable geometry (#403/#404)
+
+The new controls store captures geometry/settings before asynchronous setup
+checks, records the actual shared-orchestrator request ID, owns cancellation
+until cleanup finishes, and rejects stale progress/results after input or
+installation changes. It retains common typed results and sequential comparison
+IDs. Importing the store performs no solver work. #403 tracks connecting this
+foundation to the dedicated tab; Tasks 28/29 are not complete.
+
+Ownership tests exposed #404: freezing a geometry object still allowed mutation
+of its typed-array buffers without changing its digest. Canonical coordinates
+are now private with defensive copies. Canonicalization and Gmsh rendering read
+each column once; generated geometry and digest bytes remain identical. Direct
+element, fill, buffer and DataView mutations cannot alter the hashed snapshot.
+This does not change mesh or solver numerics or the running native case.
+
+The affected CFD/store/analysis/MCP selection passes **530 tests, 0 failures,
+2,632 assertions across 30 files** in 11.95 seconds. Typecheck and lint pass.
+The standalone Linux x64 build passes with 1,811 runtime assets; the security
+inventory checks pass 22 tests / 1,812 assertions. This is scoped validation,
+not full-suite or release acceptance. No rendered UI
+changed in this checkpoint, so no additional visual run was performed.
+The security inventory now contains 770 paths: 746 pending, 18 fixed and six
+reviewed-clean. The two new source/test paths remain pending audit.
+
+The fresh 9,000-step fine-grid solve remains active under its unchanged inputs
+and deadline. Zero CFD configurations are qualified. Dedicated-tab integration,
+full numerical, installer/platform, security and student gates remain open.

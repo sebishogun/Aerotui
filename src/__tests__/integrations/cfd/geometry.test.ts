@@ -4,6 +4,7 @@ import {
 	CFD_GEOMETRY_SCHEMA_VERSION,
 	canonicalizeCfdGeometry,
 } from "../../../integrations/cfd/geometry";
+import { renderGmshAirfoilGeo } from "../../../integrations/cfd/mesh/gmsh-template";
 import type { CfdGeometryInput, CfdGeometrySnapshot } from "../../../integrations/cfd/types";
 
 const base: CfdGeometryInput = {
@@ -51,6 +52,23 @@ describe("canonical CFD geometry", () => {
 		expect(CFD_GEOMETRY_SCHEMA_VERSION).toBe(1);
 	});
 
+	test("coordinate and buffer mutations cannot change the hashed geometry", () => {
+		const geometry = canonicalizeCfdGeometry(base), expectedX = geometry.x, expectedY = geometry.y, digest = geometry.digest;
+		const x = geometry.x, y = geometry.y;
+		x[0] = 2; y.fill(0);
+		new Float64Array(geometry.x.buffer).fill(99);
+		new DataView(geometry.y.buffer).setFloat64(0, 42);
+		expect(geometry.x).toEqual(expectedX); expect(geometry.y).toEqual(expectedY);
+		expect(geometry.digest).toBe(digest);
+		expect(canonicalizeCfdGeometry(geometry).digest).toBe(digest);
+	});
+	test("canonicalization and Gmsh rendering read each defensive column once", () => {
+		const geometry = canonicalizeCfdGeometry(base); let reads = 0;
+		const counted: CfdGeometrySnapshot = { name: geometry.name, id: geometry.id, digest: geometry.digest,
+			get x() { reads++; return geometry.x; }, get y() { reads++; return geometry.y; } };
+		expect(canonicalizeCfdGeometry(counted).digest).toBe(geometry.digest); expect(reads).toBe(2);
+		reads = 0; expect(renderGmshAirfoilGeo(counted, "medium")).toEqual(renderGmshAirfoilGeo(geometry, "medium")); expect(reads).toBe(2);
+	});
 	test("produces byte-identical coordinates after translation and uniform scale", () => {
 		const expected = canonicalizeCfdGeometry(base);
 		const transformed = canonicalizeCfdGeometry({

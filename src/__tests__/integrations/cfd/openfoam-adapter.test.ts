@@ -126,8 +126,8 @@ describe("OpenFOAM neutral backend", () => {
 		expect(received?.reynolds).toBe(cfdRequest.reynolds);
 		expect(received?.Mach).toBe(cfdRequest.mach);
 		expect(received?.geometrySnapshot).toBe(cfdRequest.geometry);
-		expect(received?.geometrySnapshot?.x).toBe(cfdRequest.geometry.x);
-		expect(received?.geometrySnapshot?.y).toBe(cfdRequest.geometry.y);
+		expect(received?.geometrySnapshot?.x).toEqual(cfdRequest.geometry.x);
+		expect(received?.geometrySnapshot?.y).toEqual(cfdRequest.geometry.y);
 		expect(received?.reference).toBe(cfdRequest.reference);
 		expect(Object.isFrozen(received)).toBe(true);
 		expect(Object.isFrozen(received?.geometrySnapshot)).toBe(true);

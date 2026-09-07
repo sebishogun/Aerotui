@@ -358,3 +358,28 @@ describe("CFD orchestration", () => {
 		expect(events).toEqual([]);
 	});
 });
+
+
+describe("immutable request observation for TUI ownership", () => {
+	test.each(["point", "tutorial", "comparison"] as const)("%s exposes the actual request once before execution", async kind => {
+		const events: string[] = [], requests: CfdRequest[] = [], observed: CfdRequest[] = [];
+		registerCfdBackend(fakeBackend("openfoam", { events, requests }));
+		registerCfdBackend(fakeBackend("su2", { events, requests }));
+		const options = { onRequest: (request: CfdRequest) => {
+			expect(events).toEqual([]); expect(Object.isFrozen(request)).toBe(true);
+			const exposed = request.geometry.x, original = exposed[0]; exposed[0] += 1;
+			expect(request.geometry.x[0]).toBe(original); observed.push(request);
+		} };
+		const output = kind === "comparison" ? await compareCfd(input, options)
+			: kind === "tutorial" ? await runOpenFoamTutorialCfd(input, options) : await runCfd(input, options);
+		expect(observed).toHaveLength(1);
+		expect(requests.every(request => request === observed[0])).toBe(true);
+		if ("runs" in output) expect(output.runs.every(run => run.result.requestId === observed[0].id)).toBe(true);
+		else expect(output.requestId).toBe(observed[0].id);
+	});
+	test("pre-aborted requests do not publish an active request or execute a backend", async () => {
+		const controller = new AbortController(); controller.abort(); let observed = false;
+		await expect(runCfd({ ...input, signal: controller.signal }, { onRequest: () => { observed = true; } })).rejects.toThrow("cancelled");
+		expect(observed).toBe(false);
+	});
+});

@@ -158,14 +158,15 @@ function digestCanonicalCoordinates(x: Float64Array, y: Float64Array): string {
 
 export function canonicalizeCfdGeometry(input: CfdGeometryInput): CfdGeometrySnapshot {
 	const name = input.name.trim();
+	const inputX = input.x, inputY = input.y;
 	if (name.length === 0) invalidGeometry("geometry name must not be empty", { issue: "empty-name" });
-	if (input.x.length !== input.y.length) {
+	if (inputX.length !== inputY.length) {
 		invalidGeometry(
-			`coordinate arrays differ in length (${input.x.length} x vs ${input.y.length} y)`,
+			`coordinate arrays differ in length (${inputX.length} x vs ${inputY.length} y)`,
 			{ issue: "length-mismatch" },
 		);
 	}
-	const inputCount = input.x.length;
+	const inputCount = inputX.length;
 	if (inputCount < MINIMUM_UNIQUE_POINTS) {
 		invalidGeometry(`too few points (${inputCount}) to form a surface - need at least 8`, {
 			issue: "too-few-points",
@@ -181,8 +182,8 @@ export function canonicalizeCfdGeometry(input: CfdGeometryInput): CfdGeometrySna
 	let leadingY = 0;
 	let leadingCount = 0;
 	for (let i = 0; i < inputCount; i++) {
-		const x = input.x[i];
-		const y = input.y[i];
+		const x = inputX[i];
+		const y = inputY[i];
 		if (!Number.isFinite(x) || !Number.isFinite(y)) {
 			invalidGeometry(`coordinates contain a non-finite value at point ${i}`, {
 				issue: "non-finite-coordinate",
@@ -283,5 +284,10 @@ export function canonicalizeCfdGeometry(input: CfdGeometryInput): CfdGeometrySna
 	x[count] = x[0];
 	y[count] = y[0];
 	const digest = digestCanonicalCoordinates(x, y);
-	return Object.freeze({ name, id: `sha256:${digest}`, digest, x, y });
+	// Freezing an object does not freeze its typed-array buffers. Keep the hashed
+	// bytes private so later consumers cannot change solver inputs under this ID.
+	return Object.freeze({ name, id: `sha256:${digest}`, digest,
+		get x() { return x.slice(); },
+		get y() { return y.slice(); },
+	});
 }

@@ -341,6 +341,7 @@ src/__tests__/tui/analysis-settings.test.ts	4	pending
 src/__tests__/tui/app-store.test.ts	8	pending
 src/__tests__/tui/bl-helpers.test.ts	8	pending
 src/__tests__/tui/cfd-conditions-layout.test.tsx	5	pending
+src/__tests__/tui/cfd-controls-store.test.ts	3	pending
 src/__tests__/tui/cfd-viewer-store.test.ts	3	pending
 src/__tests__/tui/chat-engagement-interaction.test.tsx	5	pending
 src/__tests__/tui/chat-session-actions.test.ts	5	pending
@@ -708,6 +709,7 @@ src/tui/settings-options.ts	4	pending
 src/tui/setup-session.ts	5	pending
 src/tui/shutdown.ts	8	pending
 src/tui/stores/appStore.ts	8	pending
+src/tui/stores/cfdControlsStore.ts	3	pending
 src/tui/stores/cfdViewerStore.ts	3	pending
 src/tui/stores/vspStore.ts	8	pending
 src/tui/tabs/AirfoilsTab.tsx	8	pending

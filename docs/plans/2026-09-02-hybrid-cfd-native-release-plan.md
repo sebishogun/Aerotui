@@ -1769,6 +1769,12 @@ git commit -m "feat(mcp): expose qualified CFD backends"
 
 ### Task 28: Move CFD TUI State To Neutral Requests And Support Reports
 
+**2026-09-07 implementation checkpoint:** #403 tracks the migration. The neutral
+controls store and actual-request observer pass ownership, cancellation, refresh
+and comparison tests. #404 fixes mutable coordinate buffers behind geometry
+hashes. This is a foundation only: the rendered CFD tab and its legacy viewer
+state are not connected yet. Tasks 28 and 29 remain open.
+
 **Files:**
 - Create: `src/tui/stores/cfdControlsStore.ts`
 - Modify: `src/tui/stores/cfdViewerStore.ts`

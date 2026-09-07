@@ -1,0 +1,178 @@
+/** Persistent neutral CFD controls. No solver or synchronous filesystem work on tab entry. */
+import { batch, createSignal } from "solid-js";
+import { unwrap } from "solid-js/store";
+import { kulfanToCoordinates } from "../../core/airfoil";
+import type { Airfoil } from "../../core/types";
+import { createCfdProductCatalog } from "../../integrations/cfd/catalog";
+import { OPENFOAM_TUTORIAL_CONVERGENCE_POLICY } from "../../integrations/cfd/convergence";
+import type { CfdProgressEvent } from "../../integrations/cfd/backend";
+import type { CfdComparison, CompareCfdOptions, RunCfdOptions } from "../../integrations/cfd/orchestrator";
+import { CFD_BACKEND_PREFERENCES, CFD_PRESET_IDS, createCfdRequest, createCfdResult,
+	type CfdBackendPreference, type CfdMeshPresetId, type CfdPresetId, type CfdRequest, type CfdRequestInput, type CfdResult } from "../../integrations/cfd/types";
+import type { CollectedDependencyReport } from "../../integrations/deps/collector";
+
+export interface CfdControlsSettings {
+	readonly backend: CfdBackendPreference;
+	readonly preset: CfdPresetId;
+	readonly tutorial: boolean;
+	readonly mesh: CfdMeshPresetId;
+	readonly alpha: number;
+	readonly reynolds: number;
+	readonly mach: number;
+	readonly chord: number;
+	readonly iterations: number;
+}
+export interface CfdUiResult { readonly result: CfdResult; readonly resultId: string; readonly request: CfdRequest; }
+export interface CfdControlsDependencies {
+	detect(signal: AbortSignal): Promise<CollectedDependencyReport>;
+	run(input: CfdRequestInput, options: RunCfdOptions): Promise<CfdResult>;
+	runTutorial(input: CfdRequestInput, options: RunCfdOptions): Promise<CfdResult>;
+	compare(input: CfdRequestInput, options: CompareCfdOptions): Promise<CfdComparison>;
+	save(result: CfdResult, signal: AbortSignal): Promise<string>;
+}
+const defaults: CfdControlsDependencies = {
+	detect: async signal => (await import("../../integrations/deps/host-probe")).getEnvironmentDependencyReport({ features: ["openfoam", "su2"], signal }),
+	run: async (input, options) => (await import("../../integrations/cfd/orchestrator")).runCfd(input, options),
+	runTutorial: async (input, options) => (await import("../../integrations/cfd/orchestrator")).runOpenFoamTutorialCfd(input, options),
+	compare: async (input, options) => (await import("../../integrations/cfd/orchestrator")).compareCfd(input, options),
+	save: async (result, signal) => (await (await import("../../integrations/cfd/result-store")).createCfdResultStore().save(result, signal)).id,
+};
+function resultFailure(result: CfdResult, tutorial: boolean): string | null {
+	if (result.status !== "completed") return `CFD process ${result.status}`;
+	if (result.convergence.state !== "converged") return `CFD ${result.convergence.state}: ${result.convergence.reasons.join("; ") || "convergence not established"}`;
+	if (result.support !== "qualified" && !(tutorial && result.backend === "openfoam" && result.support === "diagnostic-only")) return `CFD ${result.support}; qualification is not established`;
+	return null;
+}
+function setupIdentity(report: CollectedDependencyReport | null): string {
+	return JSON.stringify((["openfoam", "su2", "gmsh", "gmshToFoam", "checkMesh"] as const).map(id => {
+		const item = report?.dependencies[id];
+		return item && [item.state, item.path, item.version, item.qualification];
+	}));
+}
+
+export function createCfdControlsStore(dependencies: Partial<CfdControlsDependencies> = {}) {
+	const deps = { ...defaults, ...dependencies };
+	const [settings, setSettings] = createSignal<CfdControlsSettings>(Object.freeze({ backend: "auto", preset: "low-speed-steady", tutorial: false,
+		mesh: "medium", alpha: 5, reynolds: 1e6, mach: 0.15, chord: 1, iterations: 2000 }));
+	const [airfoil, setAirfoilSignal] = createSignal<Airfoil | null>(null);
+	const [report, setReport] = createSignal<CollectedDependencyReport | null>(null);
+	const [detecting, setDetecting] = createSignal(false);
+	const [error, setError] = createSignal<string | null>(null);
+	const [progress, setProgress] = createSignal<CfdProgressEvent | null>(null);
+	const [running, setRunning] = createSignal(false);
+	const [activeRequest, setActiveRequest] = createSignal<CfdRequest | null>(null);
+	const [result, setResult] = createSignal<CfdUiResult | null>(null);
+	const [comparison, setComparison] = createSignal<{ comparison: CfdComparison; resultIds: readonly string[] } | null>(null);
+	let active: AbortController | null = null, scan: AbortController | null = null, refreshGeneration = 0, disposed = false;
+	let pendingRefresh: Promise<void> | undefined, pendingRun: Promise<boolean> | undefined;
+	const catalog = () => report() ? createCfdProductCatalog(report()!) : [];
+	const cancel = (): boolean => {
+		if (!active) return false;
+		active.abort(); scan?.abort();
+		setProgress({ phase: "validating-result", message: "Cancelling CFD; waiting for solver cleanup" });
+		return true; // Repeated interrupts still belong to cleanup, not app exit.
+	};
+	const invalidate = (): void => { cancel(); batch(() => { setResult(null); setComparison(null); }); };
+	const refresh = (): Promise<void> => {
+		if (disposed) return Promise.resolve();
+		scan?.abort(); const controller = new AbortController(), generation = ++refreshGeneration; scan = controller; setDetecting(true);
+		const work = (async () => {
+			try {
+				const next = await deps.detect(controller.signal);
+				if (disposed || controller.signal.aborted || generation !== refreshGeneration) return;
+				if (report() && setupIdentity(report()) !== setupIdentity(next)) invalidate();
+				batch(() => { setReport(next); setError(next.collection.status === "completed" ? null : `CFD setup check ${next.collection.status}; readiness is unverified`); });
+			} catch (failure) {
+				if (!disposed && generation === refreshGeneration && !controller.signal.aborted) { setReport(null); setError(String(failure)); }
+			}
+		})().finally(() => {
+			if (generation === refreshGeneration) { scan = null; pendingRefresh = undefined; setDetecting(false); }
+		});
+		pendingRefresh = work; return work;
+	};
+	const disabledReason = (compare = false, selected = settings()): string | null => {
+		if (!airfoil()) return "Select an airfoil before running CFD";
+		if (detecting()) return "Checking CFD setup…";
+		const current = report();
+		if (!current || current.collection.status !== "completed") return error() ?? "Check the CFD setup first";
+		if (selected.tutorial) {
+			if (compare) return "Backend comparison requires an owned fidelity preset; the tutorial is an OpenFOAM diagnostic";
+			const installed = current.dependencies.openfoam;
+			return ["detected", "operational"].includes(installed.state) && installed.path ? null : installed.reason ?? "OpenFOAM is not detected";
+		}
+		const entry = catalog().find(item => item.id === selected.preset);
+		const choices = entry?.backends.filter(item => compare || selected.backend === "auto" || selected.backend === item.backend) ?? [];
+		if ((compare ? choices.length === 2 && choices.every(item => item.selectable) : choices.some(item => item.selectable))) return null;
+		return choices.map(item => `${item.backend}: ${item.reasons.join("; ") || item.support}`).join(" | ") || "No CFD backend supports this fidelity";
+	};
+	const update = (patch: Partial<CfdControlsSettings>): void => {
+		const next = Object.freeze({ ...settings(), ...patch });
+		if (Object.keys(patch).every(key => Object.is(settings()[key as keyof CfdControlsSettings], next[key as keyof CfdControlsSettings]))) return;
+		invalidate(); setSettings(next); setError(null);
+	};
+	const guardCycle = (guard?: { editing?: boolean; modalOpen?: boolean }) => !disposed && !running() && !guard?.editing && !guard?.modalOpen;
+	const snapshot = (signal: AbortSignal): CfdRequest => {
+		const selected = settings(), shape = airfoil();
+		if (!shape) throw new Error("Select an airfoil before running CFD");
+		const coordinates = shape.coordinates ?? (shape.kulfan ? kulfanToCoordinates(shape.kulfan) : undefined);
+		if (!coordinates) throw new Error("The selected airfoil has no coordinates");
+		return createCfdRequest({ geometry: { name: shape.name, ...coordinates }, alpha: selected.alpha, reynolds: selected.reynolds,
+			mach: selected.tutorial ? 0 : selected.mach, chord: selected.tutorial ? 1 : selected.chord,
+			backend: selected.tutorial ? "openfoam" : selected.backend, preset: selected.tutorial ? "low-speed-steady" : selected.preset,
+			mesh: selected.tutorial ? "medium" : selected.mesh, iterations: selected.iterations, signal,
+			...(selected.tutorial ? { reference: { area: 1 }, convergence: OPENFOAM_TUTORIAL_CONVERGENCE_POLICY } : {}), fieldExport: { volume: true } });
+	};
+	const start = (kind: "point" | "comparison" = "point"): Promise<boolean> => {
+		if (disposed || active) return Promise.resolve(false);
+		const controller = new AbortController(); active = controller; const selected = settings();
+		setRunning(true); setError(null); setResult(null); setComparison(null); setProgress({ phase: "validating", message: "Checking CFD request" });
+		const current = () => !disposed && active === controller && !controller.signal.aborted;
+		const work = (async () => {
+			try {
+				let request = snapshot(controller.signal); setActiveRequest(request);
+				if (!report() || pendingRefresh) await (pendingRefresh ?? refresh());
+				if (!current()) return false;
+				const reason = disabledReason(kind === "comparison", selected); if (reason) throw new Error(reason);
+				const options: RunCfdOptions = { onRequest: value => { if (current()) { request = value; setActiveRequest(value); } },
+					emit: event => { if (current()) setProgress(Object.freeze({ ...event })); } };
+				if (kind === "comparison") {
+					const compared = await deps.compare(request, options); if (!current()) return false;
+					const ids: string[] = [];
+					for (const run of compared.runs) { ids.push(await deps.save(run.result, controller.signal)); if (!current()) return false; }
+					setComparison({ comparison: compared, resultIds: Object.freeze(ids) });
+					const failure = compared.runs.map(run => resultFailure(run.result, false)).find(Boolean) ?? null; setError(failure); return !failure;
+				}
+				const solved = await (selected.tutorial ? deps.runTutorial : deps.run)(request, options); if (!current()) return false;
+				if (solved.requestId !== request.id) throw new Error("CFD result identity does not match the active request");
+				const resultId = await deps.save(solved, controller.signal); if (!current()) return false;
+				setResult(Object.freeze({ result: createCfdResult(solved), resultId, request }));
+				const failure = resultFailure(solved, selected.tutorial); setError(failure); return !failure;
+			} catch (failure) { if (current()) setError(failure instanceof Error ? failure.message : String(failure)); return false; }
+		})().finally(() => {
+			if (active === controller) { active = null; pendingRun = undefined; setRunning(false); setActiveRequest(null);
+				setProgress(controller.signal.aborted ? { phase: "validating-result", message: "CFD cancelled" } : null); }
+		}); pendingRun = work; return work;
+	};
+	return {
+		settings, airfoil, report, catalog, detecting, error, progress, running, activeRequest, result, comparison,
+		update, disabledReason, refresh, invalidate, cancel, start,
+		setAirfoil(value: Airfoil | null): void {
+			const next = value ? structuredClone(unwrap(value)) : null;
+			const key = (shape: Airfoil | null) => JSON.stringify(shape && [shape.id, shape.name, shape.coordinates, shape.kulfan]);
+			if (key(next) === key(airfoil())) return;
+			invalidate(); setAirfoilSignal(next);
+		},
+		cycleBackend(direction: number, guard?: { editing?: boolean; modalOpen?: boolean }): boolean {
+			if (!guardCycle(guard) || settings().tutorial) return false;
+			const choices = CFD_BACKEND_PREFERENCES; update({ backend: choices[(choices.indexOf(settings().backend) + Math.sign(direction) + choices.length) % choices.length] }); return true;
+		},
+		cyclePreset(direction: number, guard?: { editing?: boolean; modalOpen?: boolean }): boolean {
+			if (!guardCycle(guard)) return false;
+			const choices = CFD_PRESET_IDS; update({ preset: choices[(choices.indexOf(settings().preset) + Math.sign(direction) + choices.length) % choices.length] }); return true;
+		},
+		async dispose(): Promise<void> { disposed = true; cancel(); scan?.abort(); await Promise.allSettled([pendingRun, pendingRefresh]); },
+	};
+}
+
+export type CfdControlsStore = ReturnType<typeof createCfdControlsStore>;
+export const cfdControls = createCfdControlsStore();

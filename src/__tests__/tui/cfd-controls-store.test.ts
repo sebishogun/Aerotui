@@ -1,0 +1,146 @@
+import { describe, expect, test } from "bun:test";
+import { generateNACA4 } from "../../core/airfoil";
+import { createCfdRequest, createCfdResult, type CfdRequestInput } from "../../integrations/cfd/types";
+import { createDependencyReport } from "../../integrations/deps/report";
+import type { CollectedDependencyReport } from "../../integrations/deps/collector";
+import { cfdFixture } from "../mcp/cfd-fixture";
+import { createCfdControlsStore, type CfdControlsDependencies } from "../../tui/stores/cfdControlsStore";
+
+function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
+function report(version = "13", qualified = true): CollectedDependencyReport {
+	return { ...createDependencyReport({ platform: { os: "linux", architecture: "x64" }, features: ["openfoam", "su2"], observations:
+		["openfoam", "su2", "gmsh", "gmshToFoam", "checkMesh"].map(id => ({ id: id as "openfoam" | "su2" | "gmsh" | "gmshToFoam" | "checkMesh", state: "detected", path: `/tools/${id}`, version, checks: [],
+			...(["openfoam", "su2"].includes(id) ? { qualification: { preset: "low-speed-steady", status: qualified ? "qualified" : "diagnostic-only", manifestRevision: version, reasons: qualified ? [] : ["No evidence for this runtime"] } as const } : {}) })) }),
+		collection: { mode: "detect", status: "completed", unsettledDependencies: [] } };
+}
+function harness(overrides: Partial<CfdControlsDependencies> = {}) {
+	const calls: CfdRequestInput[] = [], saves: string[] = [];
+	const run: CfdControlsDependencies["run"] = async (input, options) => {
+		calls.push(input); const request = createCfdRequest(input); options.onRequest?.(request);
+		options.emit?.({ phase: "iterating", message: "Iteration 200", progress: 0.1, backend: "su2" });
+		const base = cfdFixture();
+		return createCfdResult({ ...base, backend: "su2", requestId: request.id, support: "qualified", provenance: { ...base.provenance,
+			backend: "su2", conditions: { alpha: request.alpha, reynolds: request.reynolds, mach: request.mach }, geometryDigest: request.geometry.digest } });
+	};
+	const store = createCfdControlsStore({ detect: async () => report(), run, runTutorial: run,
+		compare: async () => { throw new Error("Comparison fixture required"); },
+		save: async result => { saves.push(result.requestId); return String(saves.length).padStart(32, "0"); }, ...overrides });
+	store.setAirfoil(generateNACA4("0012"));
+	return { store, calls, saves, run };
+}
+
+describe("neutral CFD controls and ownership", () => {
+	test("cycles explicit shared backends/fidelities without skipping unavailable choices", async () => {
+		const { store } = harness({ detect: async () => report("missing", false) }); await store.refresh();
+		expect(store.settings().backend).toBe("auto");
+		for (const backend of ["openfoam", "su2", "auto"] as const) { expect(store.cycleBackend(1)).toBe(true); expect(store.settings().backend).toBe(backend); }
+		expect(store.disabledReason()).toContain("No evidence for this runtime");
+		store.cyclePreset(1); expect(store.settings().preset).toBe("low-re-transition");
+		expect(store.disabledReason()).toContain("transition-model");
+		store.cyclePreset(-1); expect(store.settings().preset).toBe("low-speed-steady");
+	});
+	test("editing and overlay guards do not change the selected backend", () => {
+		const { store } = harness();
+		for (const guard of [{ editing: true }, { modalOpen: true }]) expect(store.cycleBackend(1, guard)).toBe(false);
+		expect(store.settings().backend).toBe("auto");
+	});
+	test("a stale refresh cannot replace a newer version or its disabled reasons", async () => {
+		const old = deferred<CollectedDependencyReport>(), fresh = deferred<CollectedDependencyReport>(); let count = 0; const signals: AbortSignal[] = [];
+		const { store } = harness({ detect: signal => { signals.push(signal); return ++count === 1 ? old.promise : fresh.promise; } });
+		const first = store.refresh(), second = store.refresh();
+		expect(signals[0].aborted).toBe(true); fresh.resolve(report("new", false)); await second;
+		old.resolve(report("old")); await first;
+		expect(store.report()?.dependencies.su2.version).toBe("new");
+		expect(store.disabledReason()).toContain("No evidence for this runtime"); expect(store.detecting()).toBe(false);
+	});
+	test("unsupported owned choices are rejected before a solve; the tutorial is explicit", async () => {
+		const { store, calls } = harness({ detect: async () => report("13", false) }); await store.refresh();
+		expect(await store.start()).toBe(false); expect(calls).toHaveLength(0);
+		store.update({ tutorial: true }); expect(store.cycleBackend(1)).toBe(false);
+		await store.start(); expect(calls[0]).toMatchObject({ backend: "openfoam", mach: 0, reference: { area: 1 } });
+	});
+	test("records the actual immutable request identity and persists the common result", async () => {
+		const { store, calls, saves } = harness(); store.update({ backend: "su2", alpha: 7, mach: 0.2 });
+		expect(await store.start()).toBe(true);
+		expect(calls[0]).toMatchObject({ alpha: 7, mach: 0.2, backend: "su2" });
+		expect(store.result()?.result.requestId).toBe(store.result()?.request.id);
+		expect(store.result()?.resultId).toBe("1".padStart(32, "0"));
+		expect(store.result()?.result.coefficientHistory.CL).toBeInstanceOf(Float64Array);
+		expect(saves).toHaveLength(1); expect(store.running()).toBe(false);
+	});
+	test("captures inputs before asynchronous detection; mutation cancels instead of changing the request", async () => {
+		const scan = deferred<CollectedDependencyReport>();
+		const { store, calls } = harness({ detect: () => scan.promise });
+		const running = store.start(); store.update({ alpha: 8 }); scan.resolve(report()); await running;
+		expect(calls).toHaveLength(0); expect(store.result()).toBeNull(); expect(store.running()).toBe(false);
+	});
+	test("retains ownership throughout cancellation cleanup and suppresses late results/progress", async () => {
+		const complete = deferred<ReturnType<typeof cfdFixture>>(); let input: CfdRequestInput | undefined, emit: Parameters<CfdControlsDependencies["run"]>[1]["emit"];
+		const { store, saves } = harness({ run: async (request, options) => { input = request; options.onRequest?.(createCfdRequest(request)); emit = options.emit; return complete.promise; } });
+		await store.refresh(); const running = store.start();
+		await Promise.resolve(); expect(store.running()).toBe(true); expect(store.cycleBackend(1)).toBe(false);
+		expect(store.cancel()).toBe(true); expect(store.cancel()).toBe(true); expect(input?.signal?.aborted).toBe(true);
+		expect(await store.start()).toBe(false); expect(store.running()).toBe(true);
+		emit?.({ phase: "iterating", message: "late progress" }); expect(store.progress()?.message).not.toBe("late progress");
+		complete.resolve(cfdFixture()); await running;
+		expect(store.result()).toBeNull(); expect(saves).toHaveLength(0); expect(store.running()).toBe(false); expect(store.cancel()).toBe(false);
+	});
+	test("geometry edits clear prior results and cancel an active operation", async () => {
+		const { store } = harness(); await store.start(); expect(store.result()).not.toBeNull();
+		store.setAirfoil(generateNACA4("2412")); expect(store.result()).toBeNull();
+	});
+	test("comparison prechecks both supported backends and shares run ownership", async () => {
+		let compared = false;
+		const { store } = harness({ detect: async () => report("13", false), compare: async () => { compared = true; throw new Error("must not start"); } });
+		await store.refresh(); expect(await store.start("comparison")).toBe(false); expect(compared).toBe(false);
+		store.update({ tutorial: true }); expect(await store.start("comparison")).toBe(false); expect(compared).toBe(false);
+	});
+	test("re-entering with the same geometry retains results; changed coordinates invalidate them", async () => {
+		const { store } = harness(); await store.start(); const saved = store.result();
+		store.setAirfoil(generateNACA4("0012")); expect(store.result()).toBe(saved);
+		store.update({ alpha: store.settings().alpha }); expect(store.result()).toBe(saved);
+		const changed = generateNACA4("0012"); changed.coordinates!.y[10] += 0.0001;
+		store.setAirfoil(changed); expect(store.result()).toBeNull();
+	});
+	test("a synchronous detection failure settles and a later retry can run", async () => {
+		let count = 0;
+		const { store } = harness({ detect: () => { if (++count === 1) throw new Error("Probe failed"); return Promise.resolve(report()); } });
+		expect(await store.start()).toBe(false); expect(store.detecting()).toBe(false); expect(store.running()).toBe(false);
+		expect(await store.start()).toBe(true); expect(count).toBe(2);
+	});
+	test("a changed installation invalidates results instead of relabelling old evidence", async () => {
+		let version = "13"; const { store } = harness({ detect: async () => report(version) });
+		await store.start(); expect(store.result()).not.toBeNull(); version = "14"; await store.refresh();
+		expect(store.result()).toBeNull(); expect(store.report()?.dependencies.openfoam.version).toBe("14");
+	});
+	test("comparison persists both native identities and keeps their model/mesh data", async () => {
+		const { store, saves } = harness({ compare: async (input, options) => {
+			const request = createCfdRequest(input); options.onRequest?.(request);
+			return { request, runs: (["openfoam", "su2"] as const).map(backend => {
+				const base = cfdFixture(); const result = createCfdResult({ ...base, requestId: request.id, backend, support: "qualified", provenance: { ...base.provenance, backend } });
+				return { backend, result, convergence: result.convergence.state, support: result.support, runtimeMs: 123, cellCount: 1000, model: `${backend}-model`, mesh: `${backend}-mesh` };
+			}), deltas: [] };
+		} });
+		expect(await store.start("comparison")).toBe(true); expect(saves).toHaveLength(2);
+		expect(store.comparison()?.resultIds).toHaveLength(2);
+		expect(store.comparison()?.comparison.runs.map(run => run.model)).toEqual(["openfoam-model", "su2-model"]);
+		expect(store.result()).toBeNull(); expect(store.running()).toBe(false);
+	});
+	test("dispose waits for active solver cleanup and prevents subsequent work", async () => {
+		const cleanup = deferred<ReturnType<typeof cfdFixture>>(); let signal: AbortSignal | undefined;
+		const { store } = harness({ run: async input => { signal = input.signal; return cleanup.promise; } });
+		await store.refresh(); const running = store.start(); await Promise.resolve();
+		let disposed = false; const closing = store.dispose().then(() => { disposed = true; }); await Promise.resolve();
+		expect(signal?.aborted).toBe(true); expect(disposed).toBe(false); expect(store.running()).toBe(true);
+		cleanup.resolve(cfdFixture()); await closing; await running;
+		expect(store.running()).toBe(false); expect(await store.start()).toBe(false); expect(store.result()).toBeNull();
+	});
+	test("an unconverged completion is retained as diagnostic evidence, not reported as accepted", async () => {
+		const { store } = harness({ run: async (input, options) => {
+			const request = createCfdRequest(input); options.onRequest?.(request); const base = cfdFixture();
+			return createCfdResult({ ...base, requestId: request.id, convergence: { ...base.convergence, state: "unconverged", reasons: ["Pressure not settled"] } });
+		} });
+		expect(await store.start()).toBe(false); expect(store.result()?.result.convergence.state).toBe("unconverged");
+		expect(store.error()).toContain("Pressure not settled");
+	});
+});

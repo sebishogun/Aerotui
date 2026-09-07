@@ -40,13 +40,15 @@ export function renderGmshAirfoilGeo(
 		if (!Number.isFinite(value)) throw new TypeError("Gmsh template values must be finite");
 		return String(Object.is(value, -0) ? 0 : value);
 	};
-	const pointCount = geometry.x.length - 1;
-	if (pointCount < 3 || geometry.y.length !== geometry.x.length) {
+	// Read the immutable snapshot once; coordinate getters return private copies.
+	const { x, y } = geometry;
+	const pointCount = x.length - 1;
+	if (pointCount < 3 || y.length !== x.length) {
 		throw new TypeError("Canonical CFD geometry must contain an explicitly closed profile");
 	}
 	if (
-		geometry.x[0] !== geometry.x[pointCount]
-		|| geometry.y[0] !== geometry.y[pointCount]
+		x[0] !== x[pointCount]
+		|| y[0] !== y[pointCount]
 	) {
 		throw new TypeError("Canonical CFD geometry must end with its repeated first point");
 	}
@@ -56,14 +58,14 @@ export function renderGmshAirfoilGeo(
 	const fanPoints: number[] = [];
 	for (let i = 0; i < pointCount; i++) {
 		const id = i + 1;
-		points[i] = `Point(${id}) = { ${formatLength(geometry.x[i] * chord)}, 0, ${formatLength(geometry.y[i] * chord)}, surfaceSize };`;
+		points[i] = `Point(${id}) = { ${formatLength(x[i] * chord)}, 0, ${formatLength(y[i] * chord)}, surfaceSize };`;
 		lines[i] = `Line(${id}) = { ${id}, ${i + 1 === pointCount ? 1 : id + 1} };`;
 		const previous = (i + pointCount - 1) % pointCount;
 		const next = (i + 1) % pointCount;
-		const incomingX = geometry.x[i] - geometry.x[previous];
-		const incomingY = geometry.y[i] - geometry.y[previous];
-		const outgoingX = geometry.x[next] - geometry.x[i];
-		const outgoingY = geometry.y[next] - geometry.y[i];
+		const incomingX = x[i] - x[previous];
+		const incomingY = y[i] - y[previous];
+		const outgoingX = x[next] - x[i];
+		const outgoingY = y[next] - y[i];
 		const turn = Math.atan2(
 			incomingX * outgoingY - incomingY * outgoingX,
 			incomingX * outgoingX + incomingY * outgoingY,

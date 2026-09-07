@@ -42,6 +42,7 @@ export interface CfdGeometrySnapshot {
 	readonly name: string;
 	readonly id: string;
 	readonly digest: string;
+	/** Defensive coordinate copies. Capture each column once before a hot loop. */
 	readonly x: Float64Array;
 	readonly y: Float64Array;
 }

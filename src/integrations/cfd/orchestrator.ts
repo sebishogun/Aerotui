@@ -85,6 +85,8 @@ export interface CfdComparison {
 }
 
 export interface RunCfdOptions {
+	/** Observe the actual immutable request before probing or executing. */
+	readonly onRequest?: (request: CfdRequest) => void;
 	readonly emit?: CfdEventSink;
 }
 
@@ -273,6 +275,7 @@ async function executeSelection(
 export async function runCfd(input: CfdRequestInput, options: RunCfdOptions = {}): Promise<CfdResult> {
 	const request = createCfdRequest(input);
 	requireActive(request.signal);
+	options.onRequest?.(request);
 	const selection = await selectCfdBackend(request, undefined, options.emit);
 	return executeSelection(request, selection, options.emit);
 }
@@ -289,6 +292,8 @@ export async function runOpenFoamTutorialCfd(
 		backend: "openfoam",
 		reference: { ...input.reference, area: input.reference?.area ?? 1 },
 	});
+	requireActive(request.signal);
+	options.onRequest?.(request);
 	const selection = await selectOpenFoamTutorialBackend(request, undefined, options.emit);
 	return executeSelection(request, selection, options.emit);
 }
@@ -377,6 +382,7 @@ export async function compareCfd(
 	registerBuiltInCfdBackends();
 	const request = createCfdRequest({ ...input, backend: "auto" });
 	requireActive(request.signal);
+	options.onRequest?.(request);
 	const backends = resolveRequestedBackends(options.backends);
 	if (backends.length < 2) {
 		throw new CfdError("unsupported-request", "CFD comparison requires at least two backends", {
