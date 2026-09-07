@@ -55,12 +55,23 @@ heap shrinkage and anonymous address reuse; unsupported mapping routes fail
 explicitly. Native tests cover source descriptor reuse, unchanged file offsets,
 late loads, changed files and stale-map rejection on this Btrfs host.
 
-Both bounded parsers always return `executionVerified: false`. Initial executable
-and interpreter objects remain unverified. The profile rejects process/thread
-creation, re-exec and job-control stops, alongside its documented unsupported
-mapping routes. Native mechanics tests and a one-iteration, single-threaded SU2
-output-preservation pair pass, including the mapped-file mode. These checks
-accept neither CFD accuracy nor the full collector.
+An optional held launch now prepares a copy changing only PT_INTERP to a reserved
+close-on-exec descriptor path. The kernel executes the held prepared object and
+opens the held interpreter before closing launch handles. At the initial EXEC
+stop, the parent checks the actual executable and complete expected load ranges
+using the held files, auxv and mapping offsets, then binds both initial callbacks
+through the normal ledger. Source/prepared/interpreter hashes and the exact
+transformation are retained. Native PIE/non-PIE/unusual-base fixtures, malformed
+ELF inputs, source mutation, mismatched execution and supervisor death are tested.
+The profile relocates executable-relative resource lookup and is not an installed
+or qualified managed layout.
+
+Both bounded parsers always return `executionVerified: false`. Without held
+launch, initial executable/interpreter objects remain explicitly unverified.
+The profile rejects process/thread creation, re-exec and job-control stops,
+alongside its documented unsupported mapping routes. Native mechanics tests and
+a one-iteration, single-threaded SU2 output-preservation comparison pass with the
+held launch too. These checks accept neither CFD accuracy nor the full collector.
 
 No production native collector supplies this contract yet. The capture format
 name `linux-glibc-audit` is reserved for the planned collector; passing that name

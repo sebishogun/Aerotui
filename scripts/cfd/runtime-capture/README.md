@@ -6,6 +6,8 @@ installed or invoked by normal AeroTUI startup, dependency detection or solves.
 It does not create qualification evidence or complete execution identity.
 The default mode records loader notifications. The optional `--runtime-files`
 mode also hashes the original backing files of observed userspace ELF mappings.
+Adding `--launch-dir` prepares and verifies the initial executable and interpreter
+through a held launch profile as well. Every mode remains diagnostic-only.
 
 Build the observer in a private temporary directory:
 
@@ -86,6 +88,46 @@ File bounds are 512 ELF files, 512 MiB per file, 2 GiB in total, 256 program
 headers per ELF and 4,096 current mapped regions. All descriptors remain in the
 parent. Neither mapped mode nor default mode changes the memory-only observer.
 
+## Held executable and interpreter
+
+An optional launch profile accepts an absolute ELF executable and a new absolute
+output directory. It retains a prepared copy and a `launch.json` report there:
+
+```bash
+timeout 30s python3 scripts/cfd/runtime-capture/supervise.py \
+  --observer "$capture_root/observer.so" --trace "$capture_root/held.trace" \
+  --runtime-files --launch-dir "$capture_root/managed" \
+  -- /absolute/path/to/a/single-threaded-program its-arguments
+```
+
+Preparation changes only the single validated PT_INTERP field to
+`/proc/self/fd/198`, with zero padding. It records the original bytes, replacement
+bytes, offset, and source/prepared/interpreter hashes. The original slot must be
+large enough and at most 4,096 bytes, with one terminal NUL and an absolute path.
+The profile requires ELF64 little-endian x86-64, an ET_DYN interpreter, bounded
+program headers and unambiguous file-backed program-header placement.
+
+The child executes the prepared ELF through a held read-only descriptor. Its
+interpreter descriptor is also close-on-exec: the kernel opens PT_INTERP before
+closing these descriptors. Both reserved launch handles are closed before
+application code runs. The parent compares `/proc/PID/exe` with its held prepared
+file at the initial EXEC stop, before any userspace instruction. It derives the
+executable load bias from the complete program-header table and AT_PHDR, checks
+AT_PHENT/AT_PHNUM/AT_ENTRY, and uses AT_BASE for the interpreter. Every expected
+file-backed load range must match the kernel's current offsets and ranges.
+Those exact ranges seed the normal mapping ledger for later callback checks.
+
+A one-page parent mapping of each held file supplies its kernel maps device/inode
+as an additional consistency check. That tuple is not globally unique across
+Btrfs subvolumes; it never selects files or unrelated ranges. Identity comes from
+the owned executable/interpreter descriptor route. The parent retains source,
+prepared and interpreter handles and checks them through process completion.
+
+This is a managed relocation: argv[0], `/proc/self/exe`, `$ORIGIN` and executable-
+relative resource lookup may change. The eventual installer must supply and
+qualify the complete managed layout. This development option does not install
+or activate a production CFD setup.
+
 ## Formats and remaining work
 
 The `AEROTUI-AUDIT-NOTIFICATIONS` v1 header contains the owned process ID. Each
@@ -99,15 +141,18 @@ format and **always returns `executionVerified: false`**.
 Mapped mode uses an `AEROTUI-AUDIT-MAPPED` v1 header and adds FILE, MMAP, MUNMAP,
 MREMAP, BRK, OBJECT_FILE and terminal FILE_CHECK records. Initial executable and
 interpreter callbacks remain explicit UNVERIFIED_OBJECT records; vDSO has its
-own association kind. `qualification/runtime-mapped.ts` validates the bounded
+own association kind. Held launch uses v2, a LAUNCH transformation record and
+two INITIAL_OBJECT associations instead of those unverified initial records.
+LAUNCH permits fewer than 17,408 characters to retain both bounded hex fields;
+all other mapped records remain below 12,288 characters.
+`qualification/runtime-mapped.ts` validates the bounded
 record stream, replays current ranges and projects the notification lifecycle
 through the original parser. Full ELF-segment checks are performed by the parent
 against its held file contents; the parser cannot re-read contents from a hash.
 It too **always returns `executionVerified: false`**.
 
-The kernel-loaded executable and interpreter, full runtime normalization,
-threads/process trees, per-solve currentness, cache invalidation and accepted
-native packaging remain issue
+Full runtime normalization, threads/process trees, per-solve currentness, cache
+invalidation, accepted managed layouts and native packaging remain issue
 [#390](https://github.com/sebishogun/Aerotui/issues/390). This format cannot be
 substituted for the qualification contract's required runtime identity/capture.
 
@@ -133,6 +178,8 @@ References: [glibc audit callbacks](https://man7.org/linux/man-pages/man7/rtld-a
 [original descriptors](https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html),
 [mmap](https://man7.org/linux/man-pages/man2/mmap.2.html),
 [filesystem identification](https://man7.org/linux/man-pages/man2/statfs.2.html),
+[ELF kernel loading](https://raw.githubusercontent.com/torvalds/linux/v6.12/fs/binfmt_elf.c),
+[descriptor execution](https://man7.org/linux/man-pages/man2/execveat.2.html),
 [cross-process reads](https://man7.org/linux/man-pages/man2/process_vm_readv.2.html),
 [parent-death signals](https://man7.org/linux/man-pages/man2/PR_SET_PDEATHSIG.2const.html),
 and [Python signal restoration](https://docs.python.org/3/library/subprocess.html).

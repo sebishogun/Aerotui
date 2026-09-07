@@ -3,7 +3,7 @@
 
 Run only through an owned process runner with a deadline. This first transport
 supports a single process/thread: process-creation and job-control stops fail
-explicitly. Kernel mmap/backing-file identity is deliberately not claimed.
+explicitly. Complete execution identity is deliberately not claimed.
 """
 import argparse
 import ctypes
@@ -15,6 +15,7 @@ import stat
 import struct
 import sys
 from runtime_files import MappingLedger, RuntimeFileError
+from held_launch import HeldLaunch
 
 TAG = 0x4145524F54554931
 MAX_EVENT = 8448
@@ -146,17 +147,18 @@ class Handshake:
             raise CaptureError("invalid observer notification")
 
 
-def child_main(parent, command, environment):
+def child_main(parent, command, environment, launch=None):
     try:
         # Protect the fork-to-ptrace window as well as later tracer death.
         if libc.prctl(1, signal.SIGKILL, 0, 0, 0) or os.getppid() != parent:
             os._exit(126)
+        retained = launch.child_descriptors() if launch is not None else ()
         # This post-fork child is single-threaded. Snapshot actual descriptors;
         # Python builds without close_range otherwise loop over billions of
         # numbers in closerange(3, INT_MAX). listdir closes its own handle.
         for name in os.listdir("/proc/self/fd"):
             descriptor = int(name)
-            if descriptor >= 3:
+            if descriptor >= 3 and descriptor not in retained:
                 try:
                     os.close(descriptor)
                 except OSError as error:
@@ -170,7 +172,10 @@ def child_main(parent, command, environment):
             number = getattr(signal, name, None)
             if number is not None:
                 signal.signal(number, signal.SIG_DFL)
-        os.execvpe(command[0], command, environment)
+        if launch is not None:
+            os.execve(retained[0], [launch.path, *command[1:]], environment)
+        else:
+            os.execvpe(command[0], command, environment)
     except BaseException:
         os._exit(126)
 
@@ -195,7 +200,7 @@ def terminate_and_reap(pid):
             pass
 
 
-def collect(args, trace, observer_fd):
+def collect(args, trace, observer_fd, launch=None):
     environment = dict(os.environ)
     if environment.get("LD_AUDIT"):
         raise CaptureError("an existing LD_AUDIT profile is unsupported")
@@ -205,13 +210,13 @@ def collect(args, trace, observer_fd):
     environment["LD_AUDIT"] = f"/proc/{parent}/fd/{observer_fd}"
     child = os.fork()
     if child == 0:
-        child_main(parent, args.command, environment)
+        child_main(parent, args.command, environment, launch)
     reaped = False
     ledger = None
     auxiliary = {}
     try:
         header = "AEROTUI-AUDIT-MAPPED" if args.runtime_files else "AEROTUI-AUDIT-NOTIFICATIONS"
-        trace.write(f"{header}\t1\t{child}")
+        trace.write(f"{header}\t{2 if launch is not None else 1}\t{child}")
         waited, status = os.waitpid(child, 0)
         if waited != child or not os.WIFSTOPPED(status) or os.WSTOPSIG(status) != signal.SIGSTOP:
             if os.WIFEXITED(status) or os.WIFSIGNALED(status):
@@ -231,6 +236,8 @@ def collect(args, trace, observer_fd):
                     if not (exec_seen and handshake.version and handshake.preinit and handshake.end):
                         raise CaptureError("incomplete observer handshake/finalization")
                     if ledger is not None:
+                        if launch is not None:
+                            launch.check()
                         ledger.finish()
                     trace.record(child, "COMPLETE")
                 return code
@@ -262,6 +269,8 @@ def collect(args, trace, observer_fd):
                     if not auxiliary.get(7) or not auxiliary.get(33):
                         raise CaptureError("missing interpreter or vDSO auxiliary address")
                     ledger = MappingLedger(child, lambda *fields: trace.record(child, *fields))
+                    if launch is not None:
+                        launch.bind(ledger, auxiliary)
             elif event:
                 raise CaptureError("unsupported ptrace event")
             elif stop == (signal.SIGTRAP | 0x80):
@@ -299,9 +308,17 @@ def collect(args, trace, observer_fd):
                         if ledger is not None and fields[0] == "OPEN":
                             cookie, base, dynamic = map(int, fields[1:4])
                             if fields[5] == "":
-                                trace.record(child, "UNVERIFIED_OBJECT", cookie, "executable")
+                                if launch is None:
+                                    trace.record(child, "UNVERIFIED_OBJECT", cookie, "executable")
+                                else:
+                                    backing = launch.object("executable", base, dynamic, ledger)
+                                    trace.record(child, "INITIAL_OBJECT", cookie, backing.identifier, "executable")
                             elif base == auxiliary[7]:
-                                trace.record(child, "UNVERIFIED_OBJECT", cookie, "loader")
+                                if launch is None:
+                                    trace.record(child, "UNVERIFIED_OBJECT", cookie, "loader")
+                                else:
+                                    backing = launch.object("loader", base, dynamic, ledger)
+                                    trace.record(child, "INITIAL_OBJECT", cookie, backing.identifier, "loader")
                             elif base == auxiliary[33]:
                                 trace.record(child, "VDSO_OBJECT", cookie)
                             else:
@@ -338,6 +355,7 @@ def main():
     parser.add_argument("--trace", required=True)
     parser.add_argument("--max-trace-bytes", type=int, default=MAX_TRACE)
     parser.add_argument("--runtime-files", action="store_true", help="retain original mmap backing files (diagnostic, initial ELF loads unverified)")
+    parser.add_argument("--launch-dir", help="prepare and verify held initial ELF objects in this new directory (requires --runtime-files)")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if args.command[:1] == ["--"]:
@@ -346,11 +364,13 @@ def main():
         parser.error("this transport requires Linux x86-64")
     if not args.command or not 1 <= args.max_trace_bytes <= MAX_TRACE:
         parser.error("a command and a trace limit in 1..16777216 are required")
+    if args.launch_dir and not args.runtime_files:
+        parser.error("--launch-dir requires --runtime-files")
 
     def interrupted(number, _frame):
         raise CaptureError(f"supervisor interrupted by signal {number}")
 
-    trace, observer_fd = None, None
+    trace, observer_fd, launch = None, None, None
     try:
         for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(number, interrupted)
@@ -358,8 +378,10 @@ def main():
         if not stat.S_ISREG(os.fstat(observer_fd).st_mode):
             raise CaptureError("observer must be a regular file")
         trace = Trace(args.trace, args.max_trace_bytes)
-        return collect(args, trace, observer_fd)
-    except (CaptureError, RuntimeFileError, OSError) as error:
+        if args.launch_dir:
+            launch = HeldLaunch(args.command[0], args.launch_dir)
+        return collect(args, trace, observer_fd, launch)
+    except (CaptureError, RuntimeFileError, OSError, UnicodeError) as error:
         if trace is not None:
             try:
                 # ASCII hex keeps error details inside one bounded record.
@@ -370,6 +392,8 @@ def main():
         print(f"CFD runtime capture failed: {error}", file=sys.stderr)
         return 125
     finally:
+        if launch is not None:
+            launch.close()
         if trace is not None:
             os.close(trace.fd)
         if observer_fd is not None:

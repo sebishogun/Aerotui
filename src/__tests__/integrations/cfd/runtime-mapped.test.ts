@@ -16,6 +16,60 @@ function trace(lines = records()): Uint8Array {
 	return new TextEncoder().encode(`AEROTUI-AUDIT-MAPPED\t1\t1234\n${lines.map((line, i) => `${i + 1}\t1234\t${line}`).join("\n")}\n`);
 }
 
+function heldRecords(interpreter = "/lib64/ld-linux-x86-64.so.2"): string[] {
+	const before = Buffer.from(`${interpreter}\0`), after = Buffer.alloc(before.length);
+	after.set(Buffer.from("/proc/self/fd/198\0"));
+	const file = (id: number, hash: string) => `FILE\t${id}\t31\t${100 + id}\t8192\t1000000000\t2000000000\t33261\t1\t${hash.repeat(64)}\t${encoded(`/tmp/file${id}`)}`;
+	return ["EXEC", file(1, "a"), file(2, "b"), file(3, "c"),
+		`LAUNCH\tpt-interp-fd198-cloexec-v1\t1\t2\t3\t512\t${before.toString("hex")}\t${after.toString("hex")}\t4096\t32768`,
+		"MMAP\t4096\t8192\t2\t0", "MMAP\t32768\t8192\t3\t0", file(4, "d"), "MMAP\t65536\t8192\t4\t0",
+		"NOTIFY\tVERSION\t2", "NOTIFY\tOPEN\t100\t4096\t5000\t0\t", "INITIAL_OBJECT\t100\t2\texecutable",
+		`NOTIFY\tOPEN\t200\t32768\t33000\t0\t${encoded(interpreter)}`, "INITIAL_OBJECT\t200\t3\tloader",
+		`NOTIFY\tOPEN\t300\t90000\t90100\t0\t${encoded("linux-vdso.so.1")}`, "VDSO_OBJECT\t300",
+		`NOTIFY\tOPEN\t400\t65536\t66000\t0\t${encoded("lib.so")}`, "OBJECT_FILE\t400\t4",
+		"NOTIFY\tPREINIT\t100", "NOTIFY\tCLOSE\t400", "NOTIFY\tCLOSE\t100", "NOTIFY\tEND", "EXIT\t0",
+		...Array.from({ length: 4 }, (_, index) => `FILE_CHECK\t${index + 1}\t1`), "COMPLETE"];
+}
+function heldTrace(lines = heldRecords()): Uint8Array {
+	return Buffer.from(Buffer.from(trace(lines)).toString().replace("AEROTUI-AUDIT-MAPPED\t1", "AEROTUI-AUDIT-MAPPED\t2"));
+}
+
+describe("CFD held initial ELF diagnostic trace", () => {
+	test("preserves the exact managed transformation and initial associations", () => {
+		const parsed = parseCfdMappedRuntimeTrace(heldTrace());
+		expect(parsed.executionVerified).toBe(false);
+		expect(parsed.unverifiedObjects).toEqual([]);
+		expect(parsed.initialObjects).toEqual([{ mapId: "100", fileId: 2, role: "executable" }, { mapId: "200", fileId: 3, role: "loader" }]);
+		expect(parsed.launch).toMatchObject({ sourceFileId: 1, executableFileId: 2, loaderFileId: 3, interpOffset: 512 });
+		expect(Object.isFrozen(parsed.launch)).toBe(true);
+	});
+
+	test("accepts the full bounded interpreter transformation", () => {
+		const parsed = parseCfdMappedRuntimeTrace(heldTrace(heldRecords(`/${"a".repeat(4094)}`)));
+		expect(parsed.launch?.beforeHex).toHaveLength(8192);
+		expect(parsed.launch?.afterHex).toHaveLength(8192);
+	});
+
+	test.each([
+		["missing declaration", (lines: string[]) => lines.filter((line) => !line.startsWith("LAUNCH"))],
+		["unknown method", (lines: string[]) => lines.map((line) => line.replace("pt-interp-fd198-cloexec-v1", "unknown"))],
+		["duplicate declaration", (lines: string[]) => lines.toSpliced(5, 0, lines[4])],
+		["late declaration", (lines: string[]) => lines.toSpliced(4, 1).toSpliced(9, 0, lines[4])],
+		["unknown initial file", (lines: string[]) => lines.map((line) => line.replace("INITIAL_OBJECT\t100\t2", "INITIAL_OBJECT\t100\t4"))],
+		["wrong executable bias", (lines: string[]) => lines.map((line) => line.replace("OPEN\t100\t4096", "OPEN\t100\t8192"))],
+		["removed executable mapping", (lines: string[]) => lines.toSpliced(10, 0, "MUNMAP\t4096\t8192")],
+		["removed loader mapping", (lines: string[]) => lines.toSpliced(10, 0, "MUNMAP\t32768\t8192")],
+		["initial downgrade", (lines: string[]) => lines.map((line) => line.replace("INITIAL_OBJECT\t100\t2\texecutable", "UNVERIFIED_OBJECT\t100\texecutable"))],
+		["source file changed", (lines: string[]) => lines.map((line) => line.replace("FILE_CHECK\t1\t1", "FILE_CHECK\t1\t0"))],
+		["missing loader check", (lines: string[]) => lines.filter((line) => line !== "FILE_CHECK\t3\t1")],
+		["missing source transformation", (lines: string[]) => lines.map((line) => line.replace("b".repeat(64), "a".repeat(64)))],
+		["out-of-bounds interpreter", (lines: string[]) => lines.map((line) => line.startsWith("LAUNCH") ? line.replace("\t512\t", "\t8192\t") : line)],
+		["wrong held interpreter descriptor", (lines: string[]) => lines.map((line) => line.startsWith("LAUNCH") ? line.replace(encoded("/proc/self/fd/198"), encoded("/proc/self/fd/199")) : line)],
+	] as const)("rejects %s", (_name, mutate) => {
+		expect(() => parseCfdMappedRuntimeTrace(heldTrace(mutate(heldRecords())))).toThrow();
+	});
+});
+
 describe("CFD original-mmap-file diagnostic trace", () => {
 	test("retains file observations and exposes the unverified initial objects", () => {
 		const parsed = parseCfdMappedRuntimeTrace(trace());

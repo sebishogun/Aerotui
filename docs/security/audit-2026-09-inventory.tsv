@@ -32,6 +32,7 @@ scripts/cfd/generate-canonical-meshes.ts	3	pending
 scripts/cfd/generate-support-manifest.ts	3	pending
 scripts/cfd/qualify.ts	3	pending
 scripts/cfd/runtime-capture/audit.c	3	pending
+scripts/cfd/runtime-capture/held_launch.py	3	pending
 scripts/cfd/runtime-capture/runtime_files.py	3	pending
 scripts/cfd/runtime-capture/supervise.py	3	pending
 scripts/cfd/su2-mesh-quality/mesh-quality.patch	3	pending

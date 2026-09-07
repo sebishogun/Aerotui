@@ -2415,3 +2415,77 @@ review. Raw native fixtures, failed/corrected review reproductions, SU2 input an
 output evidence, the held-interpreter experiment, validation logs and the patch
 are retained in the primary checkout's
 `.worktrees/release-evidence/runtime-mapped-files-20260907/`.
+
+## 2026-09-07 — Verify held initial executable and interpreter (#390)
+
+The native held-interpreter experiment is now integrated as an optional
+`--launch-dir` profile in the diagnostic supervisor. It prepares a private ELF
+copy with only the bounded PT_INTERP bytes changed to `/proc/self/fd/198` and
+retains the source, prepared executable and selected interpreter in the parent.
+The exact transformation and all three content hashes are retained. Writable
+preparation handles close before execution; both child launch handles are
+close-on-exec. The kernel opens the interpreter before closing those handles.
+
+At the initial owned EXEC stop, before userspace runs, the parent compares the
+actual `/proc/PID/exe` object with its prepared handle. It checks the complete
+file-backed program-header table, AT_PHENT/AT_PHNUM/AT_ENTRY, and derives load bias
+correctly for PIE, non-PIE and nonzero-base executables. Exact initial PT_LOAD
+ranges and offsets seed the existing mapping ledger. A one-page parent mapping
+supplies the held file's kernel maps tuple as an additional consistency check;
+that tuple never selects files or unrelated VMAs across Btrfs subvolumes.
+Initial executable/interpreter callbacks must then match their held file,
+expected base and current complete file-backed load ranges.
+
+Mapped trace v2 retains the launch declaration and two INITIAL_OBJECT records.
+It requires the exact interpreter transformation, consistent initial references
+and unchanged terminal checks for all retained files. The result still reports
+`executionVerified: false`; v1 remains readable with its explicit initial-object
+uncertainty. Normal application startup, detection and solves do not invoke this
+development profile.
+
+Validation:
+
+- **143 passed, 0 failed, 2,137 assertions** across native transport, both
+  parsers and security-inventory checks (4.74 seconds). All three executable
+  variants retain the expected hashes and demonstrate PT_INTERP-only changes,
+  the prepared `/proc/self/exe`, closed descriptors before main, and working
+  dlopen. Negative cases cover missing/duplicate/short/overlapping/unterminated/
+  relative PT_INTERP, changed source contents, a different actual executable,
+  preexisting output preservation and held supervisor death before attachment
+  and during execution. Existing notification/mapping regressions also pass.
+- Review reproduced a valid 3,495-byte interpreter path that launched but
+  exceeded the parser's old per-line bound. LAUNCH now has a separate bounded
+  allowance for its two hex fields. The saved native trace parses after the
+  correction; a maintained 4,096-byte boundary test failed before the fix and
+  passes after it. Other record limits and the total trace bound remain enforced.
+- Independent review accepted the implementation after the correction, with
+  **73 native/parser tests** at its earlier reviewed state and **38 parser tests**
+  on the final correction. This is scoped implementation review, not scientific
+  or release security-audit acceptance.
+- Typecheck, lint (619 files), Python syntax parsing and whitespace checks pass.
+- One final held launch of the corrected SU2 8.5.0 binary ran the retained
+  9,403-cell case with one iteration and one thread. History, surface CSV and
+  binary restart match the retained direct outputs byte for byte. Its trace
+  retains nine ELF hashes, both initial object associations, five library
+  associations and 18 notifications. The source hash is
+  `41bc360a9364d5ceae079233c30d8142027fcd3b4594d5dae478c8e7f145b83a`;
+  the prepared copy is
+  `3be4f2bf52cc1a55158b54eea2d0e6521b9f2d885e307c2c58a134795d924f17`.
+  This checks output preservation and launch identity, not CFD convergence or
+  scientific qualification.
+- No UI changes or visual tests.
+
+This profile deliberately relocates the executable. argv[0], `/proc/self/exe`,
+`$ORIGIN` and executable-relative lookup can change; the final installer must
+provide and qualify its managed layout. Thread/process-tree coverage, normalized
+runtime identity, production qualification integration, per-solve currentness,
+setup/cache invalidation and accepted native packaging remain #390 work. The
+support manifest still has zero qualified entries. Corrected SU2 activation and
+the complete scientific studies remain separate release gates.
+
+The security inventory now contains 735 paths: 711 pending, 18 fixed and 6
+reviewed-clean. The new held-launch implementation remains pending security
+review. Source, native fixtures, the long-interpreter review reproducer, final
+SU2 profile/prepared executable and outputs, logs and commit patch are retained
+in the primary checkout's
+`.worktrees/release-evidence/runtime-held-launch-20260907/`.

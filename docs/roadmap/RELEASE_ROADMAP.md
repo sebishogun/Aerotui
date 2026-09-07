@@ -385,9 +385,11 @@ editing. General setup and feature-specific setup use the same plans.
 - [ ] Complete native runtime collection and bind current qualification
   eligibility to it (#390), including replacements and setup/cache invalidation.
   A reviewed, opt-in single-threaded Linux collector preserves solver output,
-  owns process cleanup and hashes original userspace mmap backing files. Initial
-  executable/interpreter identity, thread/tree coverage and normalized execution
-  identity remain open; native probes remain diagnostic-only.
+  owns process cleanup and hashes original userspace mmap backing files. Its
+  optional held launch verifies the initial executable/interpreter and records
+  the exact managed transformation. Thread/tree coverage, normalized execution
+  identity, accepted managed layouts and normal application integration remain
+  open; native probes remain diagnostic-only.
 - [ ] Pin reviewed qualification environments and replace `UNREVIEWED` inputs.
   Retain raw logs, mesh metrics, solver settings, hashes and summaries.
 - [ ] Qualify each backend independently against reference data: symmetry,

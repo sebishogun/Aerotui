@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseCfdRuntimeAuditTrace } from "../../integrations/cfd/qualification/runtime-audit";
@@ -16,11 +16,12 @@ let executable = "";
 let plugin = "";
 let captureIndex = 0;
 
-async function capture(mode = "normal", options: { binary?: string; library?: string; audit?: string; signal?: AbortSignal; limit?: number; files?: boolean } = {}) {
+async function capture(mode = "normal", options: { binary?: string; library?: string; audit?: string; signal?: AbortSignal; limit?: number; files?: boolean; launchDir?: string } = {}) {
 	const tracePath = join(root, `runtime-${captureIndex++}.trace`);
 	const result = await runCommandTreeArgv({
 		args: ["python3", supervisor, "--observer", options.audit ?? observer, "--trace", tracePath,
 			"--max-trace-bytes", String(options.limit ?? 16 * 1024 * 1024), ...(options.files ? ["--runtime-files"] : []),
+			...(options.launchDir ? ["--launch-dir", options.launchDir] : []),
 			"--", options.binary ?? executable, options.library ?? plugin, mode, tracePath],
 		env: { ...process.env, LD_AUDIT: "", PYTHONDONTWRITEBYTECODE: "1" },
 		timeout: 5000, killGraceMs: 100, maxOutputBytes: 64 * 1024, stdin: "ignore", signal: options.signal,
@@ -54,7 +55,8 @@ describe.skipIf(!enabled)("Linux x64 CFD runtime notification transport (diagnos
 		plugin = join(root, "late-plugin.so");
 		await writeFile(join(root, "plugin.c"), "int answer(void) { return 42; }\n");
 		await writeFile(join(root, "parent-death.py"), `import ctypes, importlib.util, os, pathlib, signal, subprocess, sys, time
-supervisor, observer, solver, plugin, trace, phase = sys.argv[1:]
+supervisor, observer, solver, plugin, trace, phase, *extra = sys.argv[1:]
+profile = ['--runtime-files', '--launch-dir', trace + '.launch'] if extra == ['held'] else []
 marker = trace + '.bootstrap'
 if phase == 'child-bootstrap':
     sys.path.insert(0, str(pathlib.Path(supervisor).parent))
@@ -67,11 +69,11 @@ if phase == 'child-bootstrap':
             while True: time.sleep(1)
         return original(request, *args)
     module.ptrace = gate
-    sys.argv = [supervisor, '--observer', observer, '--trace', trace, '--', solver, plugin, 'hang']
+    sys.argv = [supervisor, '--observer', observer, '--trace', trace, *profile, '--', solver, plugin, 'hang']
     sys.exit(module.main())
 if ctypes.CDLL(None).prctl(36, 1, 0, 0, 0): raise RuntimeError('subreaper setup failed')
-command = [sys.executable, supervisor, '--observer', observer, '--trace', trace, '--', solver, plugin, 'hang']
-if phase == 'bootstrap': command = [sys.executable, __file__, supervisor, observer, solver, plugin, trace, 'child-bootstrap']
+command = [sys.executable, supervisor, '--observer', observer, '--trace', trace, *profile, '--', solver, plugin, 'hang']
+if phase == 'bootstrap': command = [sys.executable, __file__, supervisor, observer, solver, plugin, trace, 'child-bootstrap', *extra]
 process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 child = None
 try:
@@ -135,9 +137,24 @@ int main(int argc, char **argv) {
     struct rlimit core_limit = {0, 0};
     if (setrlimit(RLIMIT_CORE, &core_limit)) return 20;
     const char *mode = argv[2];
+    if (!strcmp(mode, "held-launch")) {
+        char path[4096]; ssize_t size = readlink("/proc/self/exe", path, sizeof(path) - 1);
+        if (size < 0 || size == sizeof(path) - 1) return 40;
+        path[size] = 0;
+        for (int fd = 198; fd <= 200; fd += 2) {
+            errno = 0;
+            if (fcntl(fd, F_GETFD) != -1 || errno != EBADF) return 41;
+        }
+        printf("executable=%s\\nlaunch descriptors closed\\n", path);
+    }
     if (!strcmp(mode, "finalizer")) { finalizer_path = argv[1]; return 0; }
     void *module = load(argv[1]);
     if (!module) return 3;
+    if (!strcmp(mode, "change-launch-source")) {
+        char path[4096]; snprintf(path, sizeof(path), "%s.source", argv[1]);
+        int fd = open(path, O_WRONLY | O_APPEND);
+        if (fd < 0 || write(fd, "X", 1) != 1 || close(fd)) return 42;
+    }
     if (!strcmp(mode, "brk-shrink")) {
         int fd = open(argv[1], O_RDONLY); Elf64_Ehdr header; Elf64_Phdr segments[256];
         if (fd < 0 || pread(fd, &header, sizeof(header), 0) != sizeof(header)
@@ -297,6 +314,32 @@ int main(int argc, char **argv) {
 		}
 	});
 
+	test.each(["solver", "solver-non-pie", "solver-unusual"])("verifies the held initial ELF objects for %s", async (name) => {
+		const binary = join(root, name), launchDir = join(root, `launch-${name}`);
+		const { result, trace } = await capture("held-launch", { files: true, binary, launchDir });
+		expect(result.success).toBe(true);
+		expect(result.stderr).toBe("");
+		expect(result.stdout).toBe(`executable=${join(launchDir, "solver")}\nlaunch descriptors closed\nanswer=42\n`);
+		const parsed = parseCfdMappedRuntimeTrace(trace);
+		expect(parsed.executionVerified).toBe(false);
+		expect(parsed.unverifiedObjects).toEqual([]);
+		expect(parsed.initialObjects.map(({ role }) => role)).toEqual(["executable", "loader"]);
+		const launch = parsed.launch!;
+		expect(launch.method).toBe("pt-interp-fd198-cloexec-v1");
+		const original = await readFile(binary), prepared = await readFile(join(launchDir, "solver"));
+		const before = Buffer.from(launch.beforeHex, "hex"), after = Buffer.from(launch.afterHex, "hex");
+		expect(before.length).toBe(after.length);
+		expect(original.subarray(launch.interpOffset, launch.interpOffset + before.length)).toEqual(before);
+		expect(prepared.subarray(launch.interpOffset, launch.interpOffset + after.length)).toEqual(after);
+		expect(prepared.subarray(0, launch.interpOffset)).toEqual(original.subarray(0, launch.interpOffset));
+		expect(prepared.subarray(launch.interpOffset + after.length)).toEqual(original.subarray(launch.interpOffset + before.length));
+		for (const [fileId, bytes] of [[launch.sourceFileId, original], [launch.executableFileId, prepared],
+			[launch.loaderFileId, await readFile(before.subarray(0, -1).toString())]] as const) {
+			expect(parsed.files.find(({ id }) => id === fileId)?.sha256).toBe(createHash("sha256").update(bytes).digest("hex"));
+		}
+		expect(processExists(tracePid(trace))).toBe(false);
+	});
+
 	test.each(["file-offset", "reuse-descriptors", "finalizer"])("mapped-file collection preserves %s", async (mode) => {
 		if (mode === "file-offset") await copyFile(plugin, `${plugin}.offset-copy`);
 		const { result, trace } = await capture(mode, { files: true });
@@ -304,6 +347,79 @@ int main(int argc, char **argv) {
 		expect(result.stdout).toBe(mode === "file-offset" ? "answer=42\nfile offset=73\n" : "answer=42\n");
 		expect(parseCfdMappedRuntimeTrace(trace).executionVerified).toBe(false);
 		if (mode === "reuse-descriptors") expect(await readFile(`${plugin}.student-output`, "utf8")).toBe("student output\n");
+	});
+
+	test.each(["missing", "duplicate", "short", "header-overlap", "unterminated", "relative"])("rejects %s PT_INTERP before launching student code", async (mode) => {
+		const bytes = await readFile(executable);
+		const phoff = Number(bytes.readBigUInt64LE(32)), size = bytes.readUInt16LE(54), count = bytes.readUInt16LE(56);
+		const entries = Array.from({ length: count }, (_, index) => phoff + index * size);
+		const interp = entries.find((offset) => bytes.readUInt32LE(offset) === 3)!;
+		const offset = Number(bytes.readBigUInt64LE(interp + 8)), length = Number(bytes.readBigUInt64LE(interp + 32));
+		if (mode === "missing") bytes.writeUInt32LE(0, interp);
+		if (mode === "duplicate") bytes.copy(bytes, entries.find((entry) => bytes.readUInt32LE(entry) === 4)!, interp, interp + size);
+		if (mode === "short") bytes.writeBigUInt64LE(8n, interp + 32);
+		if (mode === "header-overlap") bytes.writeBigUInt64LE(0n, interp + 8);
+		if (mode === "unterminated") bytes[offset + length - 1] = 1;
+		if (mode === "relative") bytes[offset] = 46;
+		const binary = join(root, `invalid-interp-${mode}`);
+		await writeFile(binary, bytes); await chmod(binary, 0o700);
+		const { result, trace } = await capture("normal", { files: true, binary, launchDir: `${binary}.launch` });
+		expect(result.code).toBe(125);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toContain("PT_INTERP");
+		expect(trace.toString()).not.toContain("\tEXEC\n");
+		expect(() => parseCfdMappedRuntimeTrace(trace)).toThrow();
+	});
+
+	test("held launch rejects source changes while retaining the captured hash", async () => {
+		const binary = `${plugin}.source`;
+		await copyFile(executable, binary);
+		const digest = createHash("sha256").update(await readFile(binary)).digest("hex");
+		const { result, trace } = await capture("change-launch-source", { files: true, binary, launchDir: `${binary}.launch` });
+		expect(result.code).toBe(125);
+		expect(result.stderr).toContain("held launch backing file changed");
+		expect(trace.toString()).toContain(digest);
+		expect(() => parseCfdMappedRuntimeTrace(trace)).toThrow();
+		expect(processExists(tracePid(trace))).toBe(false);
+	});
+
+	test("held launch leaves an existing output directory intact", async () => {
+		const launchDir = join(root, "existing-launch");
+		await mkdir(launchDir);
+		await writeFile(join(launchDir, "solver"), "student data\n");
+		const { result } = await capture("normal", { files: true, launchDir });
+		expect(result.code).toBe(125);
+		expect(result.stdout).toBe("");
+		expect(await readFile(join(launchDir, "solver"), "utf8")).toBe("student data\n");
+	});
+
+	test("held launch rejects a different actual kernel executable", async () => {
+		const wrapper = join(root, "mismatched-exec.py"), tracePath = join(root, "mismatched-exec.trace");
+		await writeFile(wrapper, `import os, pathlib, sys
+supervisor, observer, solver, replacement, plugin, trace, launch = sys.argv[1:]
+sys.path.insert(0, str(pathlib.Path(supervisor).parent))
+import held_launch, supervise
+original = held_launch.HeldLaunch.child_descriptors
+def mismatched(self):
+    executable, interpreter = original(self)
+    other = os.open(replacement, os.O_RDONLY | os.O_CLOEXEC)
+    os.dup2(other, executable, inheritable=False)
+    if other != executable: os.close(other)
+    return executable, interpreter
+held_launch.HeldLaunch.child_descriptors = mismatched
+sys.argv = [supervisor, '--observer', observer, '--trace', trace, '--runtime-files', '--launch-dir', launch, '--', solver, plugin, 'normal']
+sys.exit(supervise.main())
+`);
+		const result = await runCommandTreeArgv({
+			args: ["python3", wrapper, supervisor, observer, executable, join(root, "solver-non-pie"), plugin, tracePath, join(root, "mismatched-launch")],
+			env: { ...process.env, LD_AUDIT: "", PYTHONDONTWRITEBYTECODE: "1" }, timeout: 5000, maxOutputBytes: 4096, stdin: "ignore",
+		});
+		expect(result.code).toBe(125);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toContain("executing ELF differs from held prepared object");
+		const trace = await readFile(tracePath);
+		expect(() => parseCfdMappedRuntimeTrace(trace)).toThrow();
+		expect(processExists(tracePid(trace))).toBe(false);
 	});
 
 	test.each(["changed-library", "replace-library"])("retains the loaded hash and rejects %s", async (mode) => {
@@ -431,10 +547,10 @@ int main(int argc, char **argv) {
 		expect(await readFile(destination, "utf8")).toBe("student output\n");
 	});
 
-	test.each(["bootstrap", "active"])("solver dies when its supervisor dies during %s", async (phase) => {
-		const tracePath = join(root, `parent-death-${phase}.trace`);
+	test.each([["bootstrap", false], ["active", false], ["bootstrap", true], ["active", true]] as const)("solver dies when its supervisor dies during %s (held=%s)", async (phase, held) => {
+		const tracePath = join(root, `parent-death-${phase}-${held}.trace`);
 		const result = await runCommandTreeArgv({
-			args: ["python3", join(root, "parent-death.py"), supervisor, observer, executable, plugin, tracePath, phase],
+			args: ["python3", join(root, "parent-death.py"), supervisor, observer, executable, plugin, tracePath, phase, ...(held ? ["held"] : [])],
 			env: { ...process.env, LD_AUDIT: "", PYTHONDONTWRITEBYTECODE: "1" },
 			timeout: 7000, maxOutputBytes: 4096, stdin: "ignore",
 		});
@@ -442,7 +558,7 @@ int main(int argc, char **argv) {
 		expect(result.stdout).toBe("owned child killed and reaped\n");
 		expect(result.stderr).toBe("");
 		const trace = await readFile(tracePath);
-		expect(() => parseCfdRuntimeAuditTrace(trace)).toThrow();
+		expect(() => held ? parseCfdMappedRuntimeTrace(trace) : parseCfdRuntimeAuditTrace(trace)).toThrow();
 		expect(processExists(tracePid(trace))).toBe(false);
 	}, 10_000);
 

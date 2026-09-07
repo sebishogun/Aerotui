@@ -95,6 +95,25 @@ class BackingFile:
             self.fd = -1
 
 
+def capture_backing(fd, path):
+    """Snapshot a caller-owned regular ELF; ownership transfers on success."""
+    before = os.fstat(fd)
+    if not stat.S_ISREG(before.st_mode) or not 0 < before.st_size <= MAX_FILE:
+        raise RuntimeFileError("invalid regular ELF backing file or size limit")
+    filesystem = (ctypes.c_long * 15)()
+    if _libc.fstatfs(fd, ctypes.byref(filesystem)) or filesystem[0] == 0x958458f6:
+        raise RuntimeFileError("unsupported backing filesystem")
+    if not 0 < len(path) <= 4095:
+        raise RuntimeFileError("backing file path hint limit")
+    segments = read_segments(fd, before.st_size)
+    digest = hashlib.sha256()
+    for offset in range(0, before.st_size, 65536):
+        digest.update(exact_read(fd, min(65536, before.st_size - offset), offset))
+    if metadata(before) != metadata(os.fstat(fd)):
+        raise RuntimeFileError("backing file changed while hashing")
+    return BackingFile(fd, before, digest.hexdigest(), path, segments)
+
+
 @dataclass(frozen=True)
 class Region:
     start: int
@@ -168,19 +187,10 @@ class MappingLedger:
                 return previous
             if len(self.files) >= MAX_FILES or self.total_bytes + before.st_size > MAX_TOTAL:
                 raise RuntimeFileError("mapped ELF inventory limit")
-            segments = read_segments(fd, before.st_size)
-            digest = hashlib.sha256()
-            offset = 0
-            while offset < before.st_size:
-                data = exact_read(fd, min(65536, before.st_size - offset), offset)
-                digest.update(data)
-                offset += len(data)
-            if metadata(before) != metadata(os.fstat(fd)):
-                raise RuntimeFileError("backing file changed while hashing")
             path = os.readlink(os.fsencode(link))
-            if not 0 < len(path) <= 4095:
-                raise RuntimeFileError("backing file path hint limit")
-            result = BackingFile(fd, before, digest.hexdigest(), path, segments)
+            result = capture_backing(fd, path)
+            if metadata(before) != metadata(result.before):
+                raise RuntimeFileError("backing descriptor changed during capture")
             fd = -1
             return result
         finally:
@@ -198,6 +208,27 @@ class MappingLedger:
             if region.end > end:
                 result.append(Region(end, region.end, region.offset + end - region.start, region.backing))
         self.regions = result
+
+    def register(self, backing):
+        key = (backing.before.st_dev, backing.before.st_ino)
+        if key in self.files or len(self.files) >= MAX_FILES or self.total_bytes + backing.before.st_size > MAX_TOTAL:
+            raise RuntimeFileError("duplicate or excessive initial file inventory")
+        backing.identifier = len(self.files) + 1
+        self.files[key] = backing
+        self.total_bytes += backing.before.st_size
+        info = backing.before
+        self.record("FILE", backing.identifier, info.st_dev, info.st_ino, info.st_size,
+                    info.st_mtime_ns, info.st_ctime_ns, info.st_mode, info.st_nlink,
+                    backing.digest, backing.path.hex())
+
+    def seed(self, backing, start, end, offset):
+        if any(region.start < end and region.end > start for region in self.regions):
+            raise RuntimeFileError("overlapping initial ELF mappings")
+        self.regions.append(Region(start, end, offset, backing))
+        self.regions.sort(key=lambda region: region.start)
+        if len(self.regions) > MAX_REGIONS:
+            raise RuntimeFileError("mapping region limit")
+        self.record("MMAP", start, end - start, backing.identifier, offset)
 
     def enter(self, number, arguments):
         if self.pending is not None:
