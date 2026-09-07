@@ -173,9 +173,11 @@ activating and verifying, with a clear retry or repair action.
 6. **Student setup and on-demand prompts.** Replace the VSP legacy dependency
    action and adopt shared feature prompts. Show the student's exercise/tool
    choices before the detailed plan, preserving keyboard access to details.
-   Drive the real TUI with the maintained screenshot harness at 80x24, 100x30,
-   120x40 and 160x50 after each UI change. Cover approval/cancel, failure/retry,
-   activation-required, operational and unqualified states; inspect actual PNGs.
+   Drive the changed screens in the real TUI on the current desktop workspace,
+   using the maintained focused-window helper. Check affected compact/standard
+   layouts and approval/cancel, failure/retry, activation-required, operational
+   and unqualified states; inspect actual PNGs. Reserve the complete size/tab
+   matrix for release acceptance or changes that affect the whole layout.
 7. **Clean-machine route acceptance.** Verify native app launch and each claimed
    install/repair route on its actual supported OS/architecture. Evidence must
    name exact app/runtime/tool versions, commands, results and screenshots.
@@ -189,7 +191,7 @@ gates in [the full release roadmap](../roadmap/RELEASE_ROADMAP.md).
 ## Implemented host adapter slice (#356)
 
 `getHostDependencyReport()` now connects the collector to real host adapters.
-This service is now adopted by CLI doctor and MCP; TUI setup adoption remains. It
+This service is now adopted by CLI doctor, MCP and the TUI setup overlay (#392). It
 records the actual process OS/architecture without guessing unsupported targets.
 Collection defaults to `mode: "detect"`; explicit `mode: "verify"` requests
 functional work. The report preserves the selected mode with collection status.
@@ -229,10 +231,11 @@ The container response shape follows the official
 and [Podman info documentation](https://docs.podman.io/en/latest/markdown/podman-info.1.html).
 These checks do not start a runtime, pull an image or run a container.
 
-OpenVSP, fonts, libraries and provider adapters remain explicitly
-`not-checked`. Their existing specialist integrations still work independently.
-Connecting their activated environments, then migrating TUI/installer consumers and
-implementing reviewed install plans, remains necessary; R1 and R2 are not complete.
+OpenVSP Python geometry and VSPAERO now share runtime evidence and operational
+checks with their integrations. Desktop OpenVSP/vspscript, fonts, libraries and
+provider adapters remain unfinished. Migrating feature prompts and remaining
+installer consumers, and implementing reviewed install routes, remains necessary;
+R1 and R2 are not complete.
 
 ### Public doctor adoption (#356)
 
@@ -250,8 +253,9 @@ MCP modes (#384), including valid falsy request IDs. Real compiled CLI/MCP
 checks pass for NeuralFoil and the OpenFOAM/Gmsh capability case; numerical
 qualification remains separate. The cold OpenFOAM inspection budget mismatch
 is corrected under #385; first activation can populate its cache within the
-existing total deadline and subsequent processes reuse the persisted facts. This slice does not invent positive evidence for unfinished adapters, adopt
-the TUI or implement reviewed installation/activation/recovery plans.
+existing total deadline and subsequent processes reuse the persisted facts. The
+later #391/#392 slices below add existing SU2 activation and TUI adoption;
+unfinished adapters still do not receive positive evidence by omission.
 
 ## Implemented CFD adapter slice (#356/#362/#367/#368)
 
@@ -302,10 +306,32 @@ evidence. Interrupted checks remain inconclusive. Gmsh observations carry
 The compiled Linux x64 route is tested with corrected SU2 8.5.0 and Gmsh 4.15.2,
 including a failed uncorrected replacement. The
 [setup guide](../guides/su2-setup.md) documents review, activation and repair.
-Managed artifacts/downloads (#340), the TUI's adoption, remaining platforms and
+Managed artifacts/downloads (#340), remaining platforms and
 scientific qualification are still separate release work. This operational
 receipt is historical evidence, not proof of the currently loaded runtime or
 scientific accuracy.
+
+## Implemented TUI setup slice (#392)
+
+`:setup [feature]` and `:doctor [feature]` open the same shared report in the TUI.
+The feature picker covers all 27 catalog entries. Opening or refreshing performs
+routine detection; `v` explicitly requests a functional check. SU2's `u` action
+edits an existing executable pair, Enter previews its exact plan, and `a` verifies
+and saves that reviewed selection through the #391 service. Failure returns to
+editable paths; retry requires a fresh preview. Cancellation waits for owned
+cleanup, and application shutdown joins outstanding setup work.
+
+The real compiled Linux x64 TUI passed selection, explicit verification, failed
+replacement, successful retry and process-tree cancellation under private paths
+with spaces. Relevant 80x24 and 120x40 screenshots and keyboard evidence are
+recorded in [the execution log](../roadmap/RELEASE_EXECUTION.md). Setup takes
+precedence over an active tutorial and restores the same step when closed.
+
+This adds shared inspection for every feature and the existing SU2 selection
+route. Other installation choices still use their existing guide or tab;
+feature prompts, the legacy VSP installer action, managed downloads, additional
+platforms and the public CFD workflow remain release work. The CFD tab still
+runs OpenFOAM. No scientifically qualified support entry is added.
 
 ## Implemented XFOIL and CalculiX adapter slice (#356/#369)
 

@@ -618,6 +618,8 @@ export interface AppState {
 	searchQuery: string;
 	/** Help overlay open */
 	helpOpen: boolean;
+	setupOpen: boolean;
+	setupFeature: string;
 	/** Design snapshot gallery overlay. */
 	designSnapshotsOpen: boolean;
 	/** FEA run-history overlay (Structures workbench). */

@@ -80,6 +80,7 @@ scripts/e2e/cfd-render-diag.sh	3	pending
 scripts/e2e/chart-visual.sh	8	pending
 scripts/e2e/fea-verify.sh	3	pending
 scripts/e2e/figure-studio-verify.sh	5	pending
+scripts/e2e/focused-window.py	8	pending
 scripts/e2e/guide-cfd-verify.sh	3	pending
 scripts/e2e/learn-notes-verify.sh	8	pending
 scripts/e2e/learn-verify.sh	8	pending
@@ -360,6 +361,8 @@ src/__tests__/tui/save-plot.test.ts	8	pending
 src/__tests__/tui/session.test.ts	5	pending
 src/__tests__/tui/settings-options.test.ts	4	pending
 src/__tests__/tui/settings-overlay-interaction.test.tsx	4	pending
+src/__tests__/tui/setup-overlay.test.tsx	8	pending
+src/__tests__/tui/setup-session.test.ts	8	pending
 src/__tests__/tui/shutdown.test.ts	8	pending
 src/__tests__/tui/slash-menu-interaction.test.tsx	5	pending
 src/__tests__/tui/slash-menu.test.ts	8	pending
@@ -653,6 +656,7 @@ src/tui/components/OptimizationPanel.tsx	5	pending
 src/tui/components/PointEditorOverlay.tsx	8	pending
 src/tui/components/PparOverlay.tsx	8	pending
 src/tui/components/SettingsOverlay.tsx	8	pending
+src/tui/components/SetupOverlay.tsx	5	pending
 src/tui/components/SlashMenu.tsx	8	pending
 src/tui/components/StatusBar.tsx	8	pending
 src/tui/components/TabBar.tsx	8	pending
@@ -683,6 +687,7 @@ src/tui/renderer-options.ts	5	pending
 src/tui/save-plot.ts	8	pending
 src/tui/session.ts	5	pending
 src/tui/settings-options.ts	4	pending
+src/tui/setup-session.ts	5	pending
 src/tui/shutdown.ts	8	pending
 src/tui/stores/appStore.ts	8	pending
 src/tui/stores/cfdViewerStore.ts	3	pending
@@ -741,5 +746,6 @@ src/visualization/stl-wireframe.ts	5	pending
 src/visualization/terminal-graphics-detect.ts	5	pending
 src/visualization/webgpu-airfoil-renderer.ts	5	pending
 src/visualization/xfoil-graphics.ts	3	pending
+tests/fixtures/su2-setup-plan.ts	8	pending
 tests/golden/renderFrame.ts	8	pending
 tsconfig.json	2	pending

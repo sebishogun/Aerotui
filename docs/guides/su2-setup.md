@@ -2,8 +2,26 @@
 
 AeroTUI can check an existing SU2/Gmsh pair and remember it for subsequent
 processes. This route has native acceptance evidence on Linux x64 with SU2
-8.5.0 and Gmsh 4.15.2. Downloaded installers, other native targets and the TUI
-setup screen remain release work.
+8.5.0 and Gmsh 4.15.2. Downloaded installers and other native targets remain
+release work.
+
+## Set up from the TUI
+
+Open `:setup su2` from any tab. `u` opens the two executable paths; paste absolute
+paths without shell quotes, and use `Tab` to switch fields. `Enter` shows a
+read-only preview. Review its paths and operation, then press `a` to verify and
+save that selection. `e` returns to path editing. The previous selection remains
+if the check fails, and the form returns to editing for a fresh review.
+
+`Esc` or `Ctrl+c` during a check cancels its owned processes and waits for cleanup.
+When idle, `Esc` returns to the summary or closes setup. `PgUp/PgDn` scroll full
+plan details and long errors. Opening setup temporarily hides an active tutorial;
+closing setup restores its progress.
+
+From the summary, `r` refreshes presence checks, `v` explicitly checks operation,
+and `f` chooses another feature from the shared doctor inventory. Installation
+choices for other features remain in their existing tabs or guides. The CFD tab
+currently runs OpenFOAM; selecting SU2 here does not switch that tab's solver.
 
 ## Review and apply
 

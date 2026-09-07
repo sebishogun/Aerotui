@@ -6,6 +6,26 @@ or resize regression. Do not run visual checks for changes that do not affect
 the UI, or repeat unaffected tabs after a focused check passes. Keep the app's
 data isolated from the user's work and capture only its own window.
 
+`focused-window.py` provides individual actions for this workflow. It opens a
+compiled binary on the current workspace, creates private AeroTUI data/config/
+vault/output paths, and prints a `state.json` path. It never changes workspace;
+later actions stop if the user has moved elsewhere. The binary hash and actual
+terminal grid are retained with screenshots. Keep only one capture active.
+
+```sh
+python3 scripts/e2e/focused-window.py start /absolute/path/to/aerotui
+python3 scripts/e2e/focused-window.py /tmp/aerotui-focused-EXAMPLE/state.json send ':setup su2'
+python3 scripts/e2e/focused-window.py /tmp/aerotui-focused-EXAMPLE/state.json send $'\r'
+python3 scripts/e2e/focused-window.py /tmp/aerotui-focused-EXAMPLE/state.json size 80 24
+python3 scripts/e2e/focused-window.py /tmp/aerotui-focused-EXAMPLE/state.json shot setup-review
+```
+
+Use the actual state path printed by `start`. `text` reads the current terminal,
+`wait TEXT` waits up to 30 seconds for a state, and `close` closes only that owned
+window. `send` takes literal text/control characters; keep Escape separate from
+the next key. Images retain the terminal/compositor's actual rendering. Inspect
+them before recording acceptance; the helper does not judge their appearance.
+
 The maintained `readme-shots.sh` harness is available for an explicitly scoped
 full presentation check. It drives AeroTUI in Kitty on Hyprland, captures the
 owned window with Grim, and restores the original workspace afterward. Its

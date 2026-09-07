@@ -2625,3 +2625,60 @@ gate. Managed corrected artifacts/downloads (#340), TUI setup adoption, remainin
 native targets, production runtime-identity qualification (#390), the scientific
 studies, student acceptance and the other roadmap gates remain open. The bundled
 support manifest still has zero qualified entries.
+
+## 2026-09-07 — Bring shared inspection and existing SU2 setup into the TUI (#392)
+
+`:setup [feature]` and its `:doctor` alias now open the shared dependency report.
+Students can select any of the 27 features, refresh routine detection, or
+explicitly request functional verification. SU2 setup edits existing executable
+paths, previews the read-only #391 plan and requires a separate `a` action to
+verify and save it. Path editing invalidates the plan. Cancel and application
+shutdown join owned work; a closed session cannot update a reopened screen.
+Historical activation success remains distinct from fresh detection and CFD
+qualification. Other installation routes and the public CFD tab remain separate.
+
+Review reproduced and corrected two UI defects: an active tutorial could paint
+over setup, and failed activation left a review screen without a usable Apply
+action. Setup now temporarily hides the tutorial and restores its step on close;
+failed activation returns to editable paths and requires fresh review. Actual
+desktop inspection also moved path inputs immediately below their labels instead
+of leaving a large gap above them. Independent review accepted these corrections
+with the maintained tests and its original reproductions.
+
+Validation on Linux x64, Bun 1.3.14:
+
+- **146 tests passed, 0 failed, 2,287 assertions** across nine affected TUI,
+  session, shutdown, help and inventory files (4.48s). The scoped review-fix
+  selection passed 12 tests and 68 assertions. Typecheck and lint (632 files)
+  pass; the production build includes all 1,811 runtime assets.
+- The isolated compiled app ran on the user's current workspace 1. Relevant
+  120x40 and 80x24 PNGs were captured and inspected: summary, path editing,
+  exact-plan review, applied selection, explicit verification, failed replacement,
+  successful retry, cancellation and the end of the feature picker. Keyboard
+  navigation reached both ends of all 27 features and inspected core readiness.
+  The full tab/size matrix was not repeated.
+- Real corrected SU2 8.5.0/Gmsh 4.15.2 activation and explicit verification
+  passed with executable paths containing spaces. Uncorrected SU2 failed on
+  non-finite orthogonality and preserved the active record byte for byte; retry
+  with corrected SU2 succeeded. Cancelling an intentionally slow candidate took
+  0.493 seconds, left no live owned process or child, and preserved the selection.
+- The initial capture helper found the window before Kitty's remote socket was
+  available. Startup now waits for both; the original failure was retained and
+  that same window resumed without starting a duplicate. Initial typecheck/lint
+  failures and their corrections are retained with the accepted checks.
+- An additional desktop tutorial/setup composition check uncovered a pre-existing
+  tutorial picker that blocks its own Enter/navigation and overflows at 80x24.
+  It is tracked in #393; that desktop composition check remains pending its fix.
+  The setup/tutorial composition itself passes the rendered regression test.
+
+The security inventory contains 750 paths: 726 pending, 18 fixed and six
+reviewed-clean. New source, tests and the focused capture helper remain pending
+security audit. Compiled applications, private selections/cases, original and
+corrected screenshots with terminal grids/text, review reproductions and logs
+are retained in the primary checkout's
+`.worktrees/release-evidence/setup-tui-20260907/` with verified hashes.
+
+This completes the shared TUI report and existing SU2 route slice. R1/R2 still
+need remaining specialist adapters, feature prompts/installer consumers, managed
+routes and platform acceptance. No CFD configuration is scientifically qualified;
+the broader workflow, native distribution, security and student gates remain open.

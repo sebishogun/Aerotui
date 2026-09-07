@@ -255,8 +255,8 @@ accepted merely because its implementation files exist.
 | ID | Milestone | Current status | Depends on | Existing plan mapping |
 |---|---|---|---|---|
 | R0 | Reconcile work and freeze release contracts | In progress: local work checked | — | All plans and handover |
-| R1 | One dependency inventory and installation design | Shared report, host/CFD/scientific adapters and CLI/MCP adoption implemented; specialist adapters and TUI pending | R0 | Installer handover; hybrid Task 30 |
-| R2 | Verified install, activation and repair routes | Partial individual installers; existing SU2 pair activation and doctor verification implemented (#391) | R1 | Installer handover |
+| R1 | One dependency inventory and installation design | Shared report and CLI/MCP/TUI setup adoption implemented; remaining specialist adapters, feature prompts and installer consumers pending | R0 | Installer handover; hybrid Task 30 |
+| R2 | Verified install, activation and repair routes | Partial individual installers; existing SU2 pair activation and verification implemented in CLI and TUI (#391/#392) | R1 | Installer handover |
 | R3 | Working meshes and qualified low-speed CFD | In progress: capability and canonical mesh checks pass | R0; usable solver environments | Hybrid Tasks 9–20 |
 | R4 | Qualify remaining declared CFD fidelities | Not qualified | R3 | Hybrid Tasks 21–24 |
 | R5 | One CFD workflow across TUI, CLI and MCP | Partial backend core | R1, R3; R4 for full matrix | Hybrid Tasks 25–30 |
@@ -300,10 +300,11 @@ install and verification adapters behind one planner/executor. The comparison,
 complete inventory, evidence model and delivery sequence are recorded in the
 [unified installation design and plan](../plans/2026-09-06-unified-dependency-installation.md).
 The catalog, immutable report/collector, host/CFD/scientific adapters and CLI/MCP
-adoption are implemented under #356. OpenVSP Python geometry and VSPAERO now
+adoption are implemented under #356; TUI setup adopts the report under #392.
+OpenVSP Python geometry and VSPAERO now
 share runtime evidence with the actual bridge and have private operational
 checks. Desktop OpenVSP/vspscript, fonts, libraries and provider adapters,
-TUI/setup adoption and concrete install plans remain pending.
+feature prompts and remaining installer consumers/routes remain pending.
 
 - [x] Compare that design with independent installers behind a common interface
   and a package-manager-only abstraction; record the chosen design and plan.
@@ -313,7 +314,9 @@ TUI/setup adoption and concrete install plans remain pending.
   that need them.
 - [x] Adopt one asynchronous, bounded report in CLI and MCP doctor, including
   NeuralFoil in text and JSON and explicit feature/verification/deadline options.
-- [ ] Adopt that report in feature prompts, TUI setup and post-install verification;
+- [x] Adopt the shared feature report in TUI setup with explicit verification,
+  keyboard feature selection and cancellation/shutdown ownership (#392).
+- [ ] Adopt that report in feature prompts and remaining post-install verification;
   complete specialist adapters. The cold inspection budget is corrected (#385).
 - [ ] Model separate states: missing, detected, activation required, incompatible,
   broken, operational and scientifically qualified. Describe affected features
@@ -332,9 +335,12 @@ platform; planning performs no installation; opening tabs never installs tools.
 - [x] Implement the existing SU2/Gmsh CLI route with read-only exact-plan preview,
   a private real solver check, atomic selection, failed-update preservation and
   shared doctor/backend resolution (#391). Native acceptance is Linux x64,
-  SU2 8.5.0 and Gmsh 4.15.2; this does not close managed distribution, TUI setup,
+  SU2 8.5.0 and Gmsh 4.15.2; this does not close managed distribution,
   other native targets or scientific qualification. See the
   [setup guide](../guides/su2-setup.md).
+- [x] Adopt the same existing SU2 route in TUI setup with exact-plan review,
+  failed-replacement preservation, retry and cancellation. Real compiled app
+  checks and relevant compact/standard screenshots pass on Linux x64 (#392).
 - [ ] Implement native package or official binary first, Docker next, source
   build last. Offer only routes whose exact architecture and version are tested.
 - [ ] Pin compatible downloaded artifacts/images and verify hashes; preserve

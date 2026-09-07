@@ -42,6 +42,8 @@ import {
 	type AnalysisGraphicsDeps,
 } from "./analysis-graphics-keys";
 import { installAppShutdown } from "./shutdown";
+import { shutdownSetupSessions } from "./setup-session";
+import { SetupOverlay } from "./components/SetupOverlay";
 import { ExportOverlay } from "./components/ExportOverlay";
 import { PparOverlay } from "./components/PparOverlay";
 import { PointEditorOverlay } from "./components/PointEditorOverlay";
@@ -1306,7 +1308,7 @@ export function App() {
 			cancelCfdRun();
 			closeXfoilGraphics();
 			shutdownNeuralFoil();
-			await Promise.allSettled([closePersistentSession(), shutdownXfoilPool(), shutdownVSPAero()]);
+			await Promise.allSettled([closePersistentSession(), shutdownXfoilPool(), shutdownVSPAero(), shutdownSetupSessions()]);
 			clearVspSessionModel();
 		},
 		restoreTerminal: () => restoreTerminalAfterShutdown(),
@@ -1736,6 +1738,7 @@ export function App() {
 
 	// Overlay content
 	const overlay = createMemo(() => {
+		if (state.setupOpen) return <SetupOverlay />;
 		if (state.helpOpen) {
 			return <HelpOverlay />;
 		}

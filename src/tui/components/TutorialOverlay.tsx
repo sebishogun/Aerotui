@@ -75,7 +75,7 @@ export function TutorialOverlay() {
 	const footerLeft = () => currentStep()?.trigger.type === "manual" ? "[Enter] Next" : "Complete action to continue";
 
 	return (
-		<Show when={tutorialState.activeTutorial && tutorialState.overlayVisible}>
+		<Show when={tutorialState.activeTutorial && tutorialState.overlayVisible && !state.setupOpen}>
 			<box
 				position="absolute"
 				bottom={2}

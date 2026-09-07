@@ -65,6 +65,14 @@ This is a repeated requirement — new 3-panel views must implement all three.
 In Help (`?`), `j/k` selects a section and `PgUp/PgDn` scrolls its keybindings.
 Changing sections returns the content to the top; `Esc`, `q` or `?` closes Help.
 
+`:setup [feature]` opens the shared dependency report and SU2 selection flow.
+Its session owns all asynchronous checks through cancellation and App shutdown.
+Opening and refreshing use detection only; `v` explicitly verifies. SU2 paths
+require a read-only preview before `a` can apply the exact reviewed plan. Fixed
+actions and fields remain reachable while details/errors scroll. Setup is the
+top blocking overlay; an active tutorial hides temporarily without losing its
+step. See the [SU2 setup guide](../guides/su2-setup.md).
+
 VSP status separates the desktop GUI from the Python API. Its actions follow
 those capabilities: `o` launches a detected GUI, `c` offers geometry when the API
 or the supported vspscript fallback is available, and `i` opens installer choices for missing components. `PgUp/PgDn`

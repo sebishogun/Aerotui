@@ -127,6 +127,7 @@ export { layoutEpoch };
  * guard blob that had to be hand-edited in every component.
  */
 const BLOCKING_OVERLAYS: ReadonlyArray<{ scope: string; isOpen: () => boolean }> = [
+	{ scope: "setup", isOpen: () => state.setupOpen },
 	{ scope: "tutorial-list", isOpen: () => state.tutorialListOpen },
 	{ scope: "model-palette", isOpen: () => state.modelPaletteOpen },
 	{ scope: "global-search", isOpen: () => state.globalSearchOpen },
@@ -292,6 +293,8 @@ const initialState: AppState = {
 	searchQuery: "",
 
 	helpOpen: false,
+	setupOpen: false,
+	setupFeature: "core",
 	designSnapshotsOpen: false,
 	feaHistoryOpen: false,
 	feaExplainOpen: false,
@@ -1392,6 +1395,12 @@ export function openTutorialList(): void {
 export function closeTutorialList(): void {
 	setState("tutorialListOpen", false);
 }
+
+export function openSetup(feature = state.activeTab === "cfd" ? "openfoam" : "core"): void {
+	setState("setupFeature", feature);
+	setState("setupOpen", true);
+}
+export function closeSetup(): void { setState("setupOpen", false); }
 
 export function toggleCommandMode(): void {
 	if (state.commandModeOpen) {

@@ -28,6 +28,7 @@ import {
 	openExport,
 	openHelp,
 	openSettings,
+	openSetup,
 	openPpar,
 	openPointEditor,
 	refineCurrentAirfoil,
@@ -90,6 +91,7 @@ import { savePolarToVault, deletePolarFromVault } from "../stores/appStore";
 import { scaleThickness, scaleCamber, setThickness, deflectFlap } from "../../core/geometry";
 import type { Airfoil, AirfoilCoordinates, SweepVar } from "../../core/types";
 import { getChatHistoryDB } from "../../data/chat-history-db";
+import { isFeatureId } from "../../integrations/deps/catalog";
 import {
 	deleteAllChatSessions,
 	deleteChatSession,
@@ -159,6 +161,14 @@ function engineCommand(e: EngineDef): CommandDef {
 }
 
 const COMMANDS: CommandDef[] = [
+	{
+		name: "setup", aliases: ["doctor"], description: "Check feature setup or select a verified SU2 installation",
+		usage: ":setup [feature]", category: "app", hasArgs: true, argHint: "su2, openfoam, neuralfoil, ...",
+		action: (args, close) => {
+			if (args.length > 1 || args[0] && !isFeatureId(args[0])) { setStatusMessage("Unknown feature. Use :setup, then f to choose a feature."); return; }
+			close(); openSetup(args[0]);
+		},
+	},
 	// Navigation
 	{
 		name: "airfoils",
