@@ -245,6 +245,16 @@ shared orchestrator, waits for owned cleanup and suppresses late result replies.
 VSP extraction holds only the existing session lock; the CFD solve runs after
 that extraction settles.
 
+The tutorial adapter retains a bounded residual history, including captured
+pressure, velocity, turbulence and energy residuals. It records the worst initial
+residual across correctors in each outer iteration and requires the final residual
+snapshot to match the final force iteration for convergence assessment. Raw stdout
+and stderr are retained as case log artifacts, subject to the existing 16 MiB
+combined subprocess-output limit; resource responses contain their paths rather
+than log contents. The tutorial's current acceptance policy still checks only
+pressure/velocity and force stability. Assessment of every solved equation remains
+open under #400; captured fields alone do not establish convergence or qualification.
+
 Each opaque result ID is 32 lowercase hexadecimal characters. Its owned
 `result.json` lives under the configured AeroTUI data directory's `cfd/results`
 directory, with at most **512 KiB per record**, **16 KiB of summary metadata**,

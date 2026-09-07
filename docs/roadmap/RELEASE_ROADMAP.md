@@ -471,9 +471,13 @@ command forms do not override the scientific gates. See the [CLI guide](../guide
 
 A real compiled MCP tutorial run completed and published readable result resources,
 but its default 2,000 iterations left pressure above the declared convergence
-limit (#399). The response correctly reports completed/unconverged. Investigate
-the retained case and improve tutorial completion/recovery without weakening the
-criteria; it is separate from the owned SA refinement family.
+limit (#399). A fresh native repeat reproduces its coefficients exactly and now
+retains all 2,000 residual samples, including energy and turbulence equations,
+plus raw solver logs (#400). The response correctly reports completed/unconverged.
+Continuation and tighter linear-solver trials have not established stable pressure
+acceptance; defaults and numerical controls remain unchanged. Model-aware
+convergence policy and a reliable student completion/recovery path remain open.
+This tutorial is separate from the owned SA refinement family.
 
 - [ ] Migrate state, generic engine types, commands and MCP handlers to the
   neutral request/result/support contracts. Preserve documented compatibility

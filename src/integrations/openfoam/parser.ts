@@ -38,11 +38,48 @@ export function updateOpenFoamResiduals(tracker: OpenFoamResidualTracker, line: 
 	if (/^U(?:x|y|z)?$/i.test(rawField)) {
 		const previous = tracker.residuals.U;
 		tracker.residuals.U = previous === undefined ? value : Math.max(previous, value);
-	} else if (rawField === "p") {
-		tracker.residuals.p = value;
-	} else if (rawField === "nuTilda") {
-		tracker.residuals.nuTilda = value;
+	} else if (["p", "nuTilda", "k", "omega", "h", "e"].includes(rawField)) {
+		const previous = tracker.residuals[rawField];
+		tracker.residuals[rawField] = previous === undefined ? value : Math.max(previous, value);
 	}
+}
+
+export interface OpenFoamResidualSample {
+	readonly iteration: number;
+	readonly residuals: Readonly<Record<string, number>>;
+}
+
+/** Keep a dense bounded tail of actual outer iterations, including the final
+ * iteration. A postprocessing time marker without solves adds no empty sample.
+ */
+export function createOpenFoamResidualHistoryTracker(maximumSamples = 100_000) {
+	if (!Number.isSafeInteger(maximumSamples) || maximumSamples < 1) throw new Error("Residual history limit must be a positive safe integer");
+	const tracker = createOpenFoamResidualTracker();
+	const samples: OpenFoamResidualSample[] = [];
+	let first = 0, iteration: number | undefined;
+	const commit = (): void => {
+		if (iteration === undefined || Object.keys(tracker.residuals).length === 0) return;
+		const sample = Object.freeze({ iteration, residuals: Object.freeze({ ...tracker.residuals }) });
+		if (samples.length < maximumSamples) samples.push(sample);
+		else { samples[first] = sample; first = (first + 1) % maximumSamples; }
+		iteration = undefined;
+	};
+	return {
+		tracker,
+		push(line: string): void {
+			if (TIME_LINE.test(line)) {
+				commit();
+				const time = line.match(/^\s*Time\s*=\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)(?:\s*s)?\s*$/);
+				const value = time ? Number(time[1]) : Number.NaN;
+				iteration = Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+			}
+			updateOpenFoamResiduals(tracker, line);
+		},
+		finish(): readonly OpenFoamResidualSample[] {
+			commit();
+			return Object.freeze([...samples.slice(first), ...samples.slice(0, first)]);
+		},
+	};
 }
 
 /** Parse forceCoeffs.dat once; all final coefficients come from the same accepted row. */

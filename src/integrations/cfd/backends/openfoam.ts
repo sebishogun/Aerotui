@@ -291,7 +291,24 @@ function coefficientHistory(result: FoamResult, request: CfdRequest): CfdCoeffic
 	return Object.freeze({ sample, CL, CD, CM });
 }
 
-function residualHistory(result: FoamResult): CfdResidualHistory {
+function residualHistory(result: FoamResult, request: CfdRequest): CfdResidualHistory {
+	if (result.residualHistory !== undefined) {
+		const source = result.residualHistory;
+		const stride = request.output.sampleEvery;
+		const available = Math.ceil(source.length / stride), count = Math.min(available, request.output.maximumSamples);
+		const selected = Array.from({ length: count }, (_, i) => source[(available - count + i) * stride]);
+		const names = [...new Set(selected.flatMap(row => Object.keys(row.residuals)))].sort();
+		const sample = Float64Array.from(selected, row => row.iteration);
+		const fields: Record<string, Float64Array> = {};
+		for (const name of names) {
+			if (selected.some(row => !Number.isFinite(row.residuals[name]))) {
+				throw new CfdError("malformed-output", `Tutorial residual history is missing finite ${name} samples`, { backend: "openfoam", retryable: false });
+			}
+			fields[name] = Float64Array.from(selected, row => row.residuals[name]);
+		}
+		return Object.freeze({ sample, fields: Object.freeze(fields) });
+	}
+	// Compatibility for injected/older providers that supplied only the final sample.
 	const names = Object.keys(result.convergence.residuals).sort();
 	if (names.length === 0) {
 		return Object.freeze({ sample: new Float64Array(), fields: Object.freeze({}) });
@@ -1070,7 +1087,7 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 				CD: result.Cd,
 				CM: result.Cm,
 				coefficientHistory: coefficientHistory(result, request),
-				residualHistory: residualHistory(result),
+				residualHistory: residualHistory(result, request),
 				yPlus: result.yPlus
 					? {
 						minimum: result.yPlus.min,
@@ -1078,9 +1095,10 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 						average: result.yPlus.average,
 					}
 					: undefined,
-				artifacts: result.caseDir
-					? [{ kind: "case", path: result.caseDir, format: "openfoam-case" }]
-					: [],
+				artifacts: [
+					...(result.caseDir ? [{ kind: "case" as const, path: result.caseDir, format: "openfoam-case" }] : []),
+					...(result.logFiles ?? []).map(path => ({ kind: "log" as const, path, format: "text/plain" })),
+				],
 				provenance: {
 					aerotuiVersion,
 					aerotuiCommit,

@@ -3280,3 +3280,69 @@ managed installs/platform acceptance, runtime qualification identity, the comple
 scientific matrix and student acceptance remain open. The fine refinement solve
 was directly confirmed alive during this work (PID 3037009, matching process
 start identity); no replacement was launched and no final result is claimed.
+
+## 2026-09-07 — Preserve tutorial diagnostics and investigate default convergence (#399/#400)
+
+The tutorial parser now preserves the worst initial residual across correctors
+and captures p, U, h/e, k, omega and nuTilda when those equations are present.
+A bounded dense history includes the final solved iteration and excludes empty
+postprocessing time markers. Convergence cannot use a residual snapshot from a
+different iteration than the final force row. The shared adapter applies the
+request's sampling limits and exposes residual columns rather than fabricating
+a single final sample. Raw stdout/stderr are written asynchronously to exclusive
+private case files and exposed as artifact metadata. The existing combined
+16 MiB subprocess-output limit is unchanged; raw streams are not retained inline
+in the returned result. Cancellation retains precedence over log-write failures,
+and pre-existing log symlinks cannot overwrite their targets.
+
+A fresh compiled MCP run outside the repository uses the unchanged default
+NACA 0012 / alpha 5 / Re 1e6 / 2,000-iteration Foundation 13 tutorial. It exits
+zero after 53.138 seconds and reproduces the earlier CL/CD/CM values exactly:
+0.49789820422 / 0.01480280396 / -0.016480683936. The common result contains
+2,001 force samples and all 2,000 residual samples; persisted MCP tails match
+the raw files exactly. The retained stdout is 1,749,621 bytes and stderr is empty.
+Final residuals include p 4.024894967e-5, U 4.053860381e-6,
+h 1.879601827e-5, k 1.56302619e-4 and omega 1.37402826e-6.
+Completed/unconverged, diagnostic-only and MCP `isError` remain the correct
+response. The policy still assesses p/U and force stability; model-aware
+assessment of all solved equations remains an explicit open part of #400.
+
+The native run preceded the final force/residual iteration-alignment guard.
+After that guard, a separate replay feeds these retained native output bytes
+through the final public source parser/result/log path: exact coefficients,
+2,000 residual samples, 2,001 force samples and raw log bytes all match. This
+is replay evidence, not another native solve or an identical-binary claim.
+
+Seven private diagnostic continuations investigate #399 without altering
+production defaults or tolerances. The original 2,000-step checkpoint continues
+to 5,000 with a predeclared 180-second deadline. Six 500-step trials from that
+checkpoint compare unchanged controls with tighter absolute/relative pressure
+or grouped U/k/omega/h linear solves, each with a predeclared 90-second deadline.
+Every process exits zero inside its deadline. Pressure still fluctuates around
+1e-5: only 11/100 final-window samples pass all modelled residual limits in the
+5,000-step continuation; the short trials achieve 17, 17, 20, 20, 2 and 2 of 100.
+A final residual below the limit therefore does not establish stable acceptance.
+These trials do not justify increasing the advertised iteration default or
+adopting their numerical changes.
+
+The first continuation's original broad input-hash verdict remains failed:
+only `2000/Ma` changed. A subsequent audit identifies it as derived output from
+the existing MachNo function and verifies every primary field/control unchanged.
+This interpretation does not erase the original failed hash check. Later trials
+exclude that derived file in advance and pass all declared input hashes.
+
+Validation: the broader affected selection passes **212 tests / 1,024 assertions
+across nine files**. After the final alignment guard, all **53 affected tests /
+387 assertions across three files** pass. Final typecheck, lint (642 files) and
+Linux x64 build pass, including all 1,811 runtime assets. A separate numerical
+audit checks every retained native history sample, stored MCP tails, repeat
+coefficients, experimental iteration ranges and original input hashes. The
+primary checkout's `.worktrees/release-evidence/tutorial-diagnostics-20260907/`
+retains source, native case, experiment cases, plans, failure and final logs,
+audit/replay scripts and binary identities with a verified checksum manifest.
+
+No TUI source changed and no visual test ran. These changes improve diagnostic
+evidence; #399's reliable default completion and #400's complete convergence
+policy remain open. The owned fine SA refinement process is separate and was
+confirmed live by PID/start identity at iteration 3,991 during this work. Its
+final numerical verdict and all scientific qualification gates remain pending.

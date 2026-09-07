@@ -67,10 +67,10 @@ import {
 	buildStreamlines,
 } from "./field-viz";
 import {
-	createOpenFoamResidualTracker,
+	createOpenFoamResidualHistoryTracker,
+	type OpenFoamResidualSample,
 	parseForceCoeffText,
 	type ParsedOpenFoamForces,
-	updateOpenFoamResiduals,
 } from "./parser";
 
 export { parseForceCoeffText } from "./parser";
@@ -196,6 +196,10 @@ export interface FoamResult {
 	caseDir: string;
 	/** Cl/Cd/Cm vs iteration, for a convergence view */
 	history: { iter: number; Cl: number; Cd: number; Cm: number }[];
+	/** Dense bounded history of every captured thermal/turbulence/flow residual. */
+	residualHistory?: readonly OpenFoamResidualSample[];
+	/** Retained raw solver streams for diagnosis, never inline MCP content. */
+	logFiles?: readonly string[];
 	/** Exact lifecycle outcome from the shared process runner. */
 	process?: RunScriptResult;
 }
@@ -466,6 +470,8 @@ export interface RunScriptResult {
 	timedOut: boolean;
 	/** true when the caller's AbortSignal terminated the process group */
 	cancelled: boolean;
+	stdout?: string;
+	stderr?: string;
 }
 
 const DEFAULT_OPENFOAM_PROCESS_TIMEOUT_MS = 45 * 60 * 1000;
@@ -534,6 +540,8 @@ export function runBashScript(
 			signal: result.signal,
 			timedOut: result.timedOut,
 			cancelled: result.cancelled,
+			stdout: result.stdout,
+			stderr: result.stderr,
 		};
 	});
 }
@@ -792,7 +800,7 @@ export async function executePreparedOpenFOAMTutorialCase(
 ): Promise<FoamResult> {
 	const { options: opts, caseDir, managed, script, metadata, caseStore, temporaryGeometryDir } = prepared;
 	let yPlus: YPlusReport | undefined;
-	const residualTracker = createOpenFoamResidualTracker();
+	const historyTracker = createOpenFoamResidualHistoryTracker();
 	try {
 		if (opts.signal?.aborted) {
 			throw new CfdError("cancellation", "OpenFOAM run cancelled before execution", {
@@ -802,13 +810,28 @@ export async function executePreparedOpenFOAMTutorialCase(
 		const process = await runBashScript(script, {
 			signal: opts.signal,
 			onLog: (line) => {
-				updateOpenFoamResiduals(residualTracker, line);
+				historyTracker.push(line);
 				const yp = parseYPlusLine(line);
 				if (yp) yPlus = yp;
 				opts.onLog?.(line);
 			},
 		});
 		const { code } = process;
+		const residualHistory = historyTracker.finish();
+		const logFiles: string[] = [];
+		for (const [name, content] of [["aerotui-solver.stdout.log", process.stdout], ["aerotui-solver.stderr.log", process.stderr]] as const) {
+			if (content === undefined) continue;
+			const path = join(caseDir, name);
+			// New owned case, exclusive file creation: never follow or overwrite
+			// a pre-existing log symlink. Diagnostic persistence is asynchronous.
+			try {
+				await writeFile(path, content, { encoding: "utf8", flag: "wx", mode: 0o600 });
+				logFiles.push(path);
+			} catch (error) {
+				if (!opts.signal?.aborted && !process.cancelled) throw error;
+				break; // The cancellation verdict below retains precedence.
+			}
+		}
 
 		// A cancelled run is not a result — reject clearly instead of resolving
 		// partial coefficients the caller might mistake for a solve.
@@ -822,15 +845,17 @@ export async function executePreparedOpenFOAMTutorialCase(
 			// killed run keeps its partial coefficients but is flagged
 			// completed:false — never reinterpreted as converged.
 			const completed = code === 0;
+			const finalResiduals = residualHistory.at(-1);
 			const convergence = evaluateSteadyConvergence(
 				{
 					completed,
-					residuals: residualTracker.residuals,
+					residuals: finalResiduals?.iteration === result.iterations ? finalResiduals.residuals : {},
 					forceHistory: result.history,
 				},
 				OPENFOAM_TUTORIAL_CONVERGENCE_POLICY,
 			);
-			return { ...result, completed, convergence, metadata, caseDir, yPlus, process };
+			const outcome: RunScriptResult = { code: process.code, signal: process.signal, timedOut: process.timedOut, cancelled: process.cancelled };
+			return { ...result, completed, convergence, metadata, caseDir, yPlus, process: outcome, residualHistory, logFiles };
 		} catch (e) {
 			if (e instanceof CfdError) throw e;
 			if (process.timedOut) {

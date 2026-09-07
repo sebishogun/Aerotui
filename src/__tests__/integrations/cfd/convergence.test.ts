@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { evaluateSteadyConvergence } from "../../../integrations/cfd/convergence";
 import {
 	createOpenFoamResidualTracker,
+	createOpenFoamResidualHistoryTracker,
 	parseForceCoeffText,
 	updateOpenFoamResiduals,
 } from "../../../integrations/openfoam/parser";
@@ -122,6 +123,23 @@ describe("steady CFD convergence", () => {
 });
 
 describe("OpenFOAM residual tracking", () => {
+	test("retains a bounded ordered tail including the final solve, without postprocessing gaps", () => {
+		const history = createOpenFoamResidualHistoryTracker(2);
+		for (const n of [1, 2, 3]) {
+			history.push(`Time = ${n}s`);
+			history.push(`Solving for p, Initial residual = ${n}e-5, Final residual = 1e-9`);
+		}
+		history.push("Time = 3s"); history.push("y+ : min = 1, max = 2, average = 1.5");
+		expect(history.finish()).toEqual([{ iteration: 2, residuals: { p: 2e-5 } }, { iteration: 3, residuals: { p: 3e-5 } }]);
+		expect(history.finish()).toHaveLength(2);
+	});
+	test("keeps the worst corrector and the actual thermal/turbulence residuals", () => {
+		const tracker = createOpenFoamResidualTracker();
+		for (const line of ["Time = 2000s", "Solving for p, Initial residual = 4e-5, Final residual = 1e-8",
+			"Solving for p, Initial residual = 2e-7, Final residual = 1e-9", "Solving for h, Initial residual = 1e-6, Final residual = 1e-9",
+			"Solving for k, Initial residual = 1.56e-4, Final residual = 1e-8", "Solving for omega, Initial residual = 2e-6, Final residual = 1e-9"]) updateOpenFoamResiduals(tracker, line);
+		expect(tracker.residuals).toEqual({ p: 4e-5, h: 1e-6, k: 1.56e-4, omega: 2e-6 });
+	});
 	test("keeps the worst final velocity component and resets at a new iteration", () => {
 		const tracker = createOpenFoamResidualTracker();
 		updateOpenFoamResiduals(tracker, "Time = 2000");

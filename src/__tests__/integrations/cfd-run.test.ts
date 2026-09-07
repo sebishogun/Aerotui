@@ -15,7 +15,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { ChildProcess } from "node:child_process";
@@ -84,7 +84,7 @@ const FAKE_STATUS = {
 const naca2412: Airfoil = generateNACA4("2412");
 
 /** A fake child process: materialises the case + force rows, then closes. */
-function fakeChild(script: string, opts: { exitCode: number | null }, onSpawn: (script: string) => void) {
+function fakeChild(script: string, opts: { exitCode: number | null; stdout?: string }, onSpawn: (script: string) => void) {
 	onSpawn(script);
 	// Managed run scripts no longer wipe the fresh case dir (no `rm -rf` line) —
 	// locate it via the `cd` step instead, falling back to the caller-dir wipe.
@@ -102,7 +102,10 @@ function fakeChild(script: string, opts: { exitCode: number | null }, onSpawn: (
 	Object.defineProperty(proc, "stdout", { value: new EventEmitter(), configurable: true });
 	Object.defineProperty(proc, "stderr", { value: new EventEmitter(), configurable: true });
 	Object.defineProperty(proc, "kill", { value: () => true, configurable: true });
-	queueMicrotask(() => (proc as unknown as EventEmitter).emit("close", opts.exitCode, null));
+	queueMicrotask(() => {
+		if (opts.stdout) (proc.stdout as unknown as EventEmitter).emit("data", Buffer.from(opts.stdout));
+		(proc as unknown as EventEmitter).emit("close", opts.exitCode, null);
+	});
 	return proc;
 }
 
@@ -349,6 +352,36 @@ describe("runAirfoilCFD default caseDir (F2)", () => {
 // ---------------------------------------------------------------------------
 
 describe("runAirfoilCFD completion (F3)", () => {
+	test("retains raw logs and all captured residual equations through the public run", async () => {
+		const stdout = [99, 100].map(iteration => `Time = ${iteration}s\nSolving for p, Initial residual = 4e-5, Final residual = 1e-8\nSolving for Ux, Initial residual = 1e-6, Final residual = 1e-9\nSolving for k, Initial residual = 1.56e-4, Final residual = 1e-8\nSolving for omega, Initial residual = 2e-6, Final residual = 1e-9\nSolving for h, Initial residual = 1e-6, Final residual = 1e-9\n`).join("");
+		__setSpawnForTests(((_cmd: string, args: string[]) => fakeChild(args[1], { exitCode: 0, stdout }, () => {})) as typeof import("node:child_process").spawn);
+		const result = await runAirfoilCFD({ alpha: 5, reynolds: 1e6 });
+		expect(result.residualHistory?.map(row => row.iteration)).toEqual([99, 100]);
+		expect(result.residualHistory?.at(-1)?.residuals).toEqual({ p: 4e-5, U: 1e-6, k: 1.56e-4, omega: 2e-6, h: 1e-6 });
+		expect(result.logFiles).toHaveLength(2);
+		expect(readFileSync(result.logFiles![0], "utf8")).toBe(stdout);
+		expect(readFileSync(result.logFiles![1], "utf8")).toBe("");
+		expect(result.process?.stdout).toBeUndefined();
+		expect(result.process?.stderr).toBeUndefined();
+	});
+	test("raw log persistence cannot overwrite a symlink target", async () => {
+		const target = join(home, "keep.txt"); writeFileSync(target, "keep");
+		__setSpawnForTests(spawnSeam(0, script => {
+			const caseDir = script.match(/cd '([^']+)'/)![1];
+			symlinkSync(target, join(caseDir, "aerotui-solver.stdout.log"));
+		}));
+		await expect(runAirfoilCFD({ alpha: 5, reynolds: 1e6 })).rejects.toThrow("EEXIST");
+		expect(readFileSync(target, "utf8")).toBe("keep");
+	});
+	test("residuals from an earlier iteration cannot validate the final force row", async () => {
+		const stdout = "Time = 99s\nSolving for p, Initial residual = 1e-8, Final residual = 1e-10\nSolving for Ux, Initial residual = 1e-8, Final residual = 1e-10\n";
+		__setSpawnForTests(((_cmd: string, args: string[]) => fakeChild(args[1], { exitCode: 0, stdout }, () => {})) as typeof import("node:child_process").spawn);
+		const result = await runAirfoilCFD({ alpha: 5, reynolds: 1e6 });
+		expect(result.iterations).toBe(100);
+		expect(result.convergence.residuals).toEqual({});
+		expect(result.convergence.reasons).toContain("missing p residual");
+		expect(result.convergence.state).not.toBe("converged");
+	});
 	test("nonzero exit with partial force rows resolves completed:false (not reinterpreted)", async () => {
 		__setSpawnForTests(spawnSeam(1));
 		const r = await runAirfoilCFD({ alpha: 5, reynolds: 1e6 });

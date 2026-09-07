@@ -151,6 +151,16 @@ describe("OpenFOAM neutral backend", () => {
 		expect([...result.coefficientHistory.CM]).toEqual([-0.0038, -0.004]);
 		expect(result.yPlus).toEqual({ minimum: 0.2, maximum: 1.5, average: 0.8 });
 	});
+	test("maps captured residual histories and retained raw logs without fabricating samples", async () => {
+		const backend = backendWithResult({ ...foamResult,
+			residualHistory: [99, 100].map(iteration => ({ iteration, residuals: { p: iteration * 1e-8, U: 1e-7, k: 2e-5, omega: 1e-6, h: 2e-6 } })),
+			logFiles: ["/tmp/openfoam-case/aerotui-solver.stdout.log"],
+		});
+		const result = await backend.execute(await backend.prepare(request(), capability));
+		expect([...result.residualHistory.sample]).toEqual([99, 100]);
+		expect([...result.residualHistory.fields.k]).toEqual([2e-5, 2e-5]);
+		expect(result.artifacts).toContainEqual({ kind: "log", path: "/tmp/openfoam-case/aerotui-solver.stdout.log", format: "text/plain" });
+	});
 
 	test("populates complete bounded provenance without copying the environment", async () => {
 		const backend = createOpenFOAMBackend({
