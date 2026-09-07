@@ -1,5 +1,10 @@
 # Dependency Installation Handoff
 
+> Historical handoff from 2026-09-03. The constraints below still apply; its
+> findings and resume steps describe that earlier state. For current completed
+> work and release blockers, use the [full release roadmap](../roadmap/RELEASE_ROADMAP.md)
+> and [execution record](../roadmap/RELEASE_EXECUTION.md).
+
 ## Goal
 
 AeroTUI should detect, install, activate, and verify every external program used

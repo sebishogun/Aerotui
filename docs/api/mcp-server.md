@@ -107,9 +107,9 @@ Registered tools: 59
 
 | Tool | Description | Key Parameters |
 |------|-------------|----------------|
-| `cfd_list_presets` | List canonical airfoil CFD validation cases with published reference coefficient ranges. | _(none)_ |
-| `cfd_verify` | Verify a CFD result's CL/CD/CM against a validation preset's reference ranges (pass/fail). | `preset`, `cl`, `cd`, `cm?` |
-| `cfd_run` | Run steady-RANS CFD (OpenFOAM) on an airfoil or wing section. Incompressible solver (Mach=0). | `airfoil?`, `componentId?`, `station?`, `alpha`, `Re`, `Mach?` |
+| `cfd_list_presets` | Shared backend/preset catalog with detected versions, support and disabled reasons; separate broad coefficient diagnostics. Cached detection does not run a solver. | _(none)_ |
+| `cfd_verify` | Broad coefficient-range diagnostic; scientific qualification is explicitly not assessed. | `preset`, `cl`, `cd`, `cm?` |
+| `cfd_run` | Shared CFD solve on exactly one airfoil or VSP section; explicit selection uses owned support gates. Omitted selection preserves the OpenFOAM tutorial diagnostic. | `airfoil?`, `componentId?`, `station?`, `alpha`, `Re`, `Mach?`, `backend?`, `preset?`, `mesh?`, `iterations?`, `chord?` |
 | `analyze_airfoil` | Single-point analysis at alpha/Re returning CL, CD, CM, L/D, and transition. Supports NeuralFoil, XFOIL, analytical, and OpenFOAM engines. | `airfoil`, `alpha`, `Re`, `Mach?`, `Ncrit?`, `xtr_top?`, `xtr_bot?`, `engine?`, `fallback?`, `validate?`, `panels?`, `bunching?`, `te_le_ratio?`, `output_format?` |
 | `generate_polar` | Alpha sweep polar generation. Computes CL_max, (L/D)_max, alpha_0, and polar data tables. | `airfoil`, `alpha_start?`, `alpha_end?`, `alpha_step?`, `Re`, `Mach?`, `Ncrit?`, `engine?`, `alphas?`, `panels?`, `bunching?`, `te_le_ratio?`, `output_format?` |
 | `generate_cl_polar` | Sweep target CL values using XFOIL CSEQ mode. | `airfoil`, `Re`, `cl_start?`, `cl_end?`, `cl_step?`, `Mach?` |
@@ -213,6 +213,72 @@ AeroTUI provides structured MCP resources:
 | `airfoil://naca` | Newline-separated list of standard NACA airfoil designations available for instant generation. | `text/plain` |
 | `settings://defaults` | Default aerodynamic analysis settings (Reynolds number, Mach, Ncrit, alpha sweep defaults, engine). | `application/json` |
 | `docs://analysis` | In-app aerodynamic analysis guide covering non-dimensional coefficients, flow regimes, and solver engines. | `text/markdown` |
+| `cfd-result://<id>/summary` | Stored coefficients, process/convergence/support state, wall evidence, reference scales and provenance. | `application/json` |
+| `cfd-result://<id>/history` | Paged coefficient and residual histories with separate sample columns. | `application/json` or `text/csv` |
+| `cfd-result://<id>/artifacts` | Artifact descriptors and export paths; never inline volume fields. | `application/json` |
+
+CFD resources are available in both eager and lazy modes. The three legacy
+resources above are available in eager mode. The tool count remains 59.
+
+### CFD requests and result access
+
+`cfd_run` accepts exactly one `airfoil` name or VSP `componentId`; `station`
+applies only to a component. Supplying `backend` (`auto`, `openfoam`, `su2`) or
+`preset` selects the shared owned CFD workflow. Defaults are `low-speed-steady`,
+medium mesh, Mach 0.15, unit chord and 2,000 iterations. Actual support is checked
+before execution; installation detection alone never qualifies a solver.
+
+Omitting both selection fields retains the OpenFOAM tutorial low-Mach
+compressible diagnostic. Its only accepted Mach request is the zero sentinel;
+actual Mach is recorded separately. This compatibility path requires medium
+mesh, unit chord/reference area and at least 100 iterations. The generic
+`analyze_airfoil` / `generate_polar` engine enums are unchanged; generic SU2
+routing remains release Task 25. No production CFD configuration is currently
+qualified.
+
+Tool results use a schema-versioned envelope with `mode`, `airfoil`, `resultId`,
+`resources`, and `result`. The result separates process status, convergence and
+support, and includes nullable L/D and runtime. Unconverged or unsupported owned
+results carry MCP `isError`; a completed process alone is not success. Typed CFD
+errors retain their code, backend and reason. Request cancellation reaches the
+shared orchestrator, waits for owned cleanup and suppresses late result replies.
+VSP extraction holds only the existing session lock; the CFD solve runs after
+that extraction settles.
+
+Each opaque result ID is 32 lowercase hexadecimal characters. Its owned
+`result.json` lives under the configured AeroTUI data directory's `cfd/results`
+directory, with at most **512 KiB per record**, **16 KiB of summary metadata**,
+and the last **1,000 samples per history** (fewer if required by the byte limit).
+`totalSamples` describes the history supplied by the backend, which may already
+be bounded by its output policy. `retainedOffset` identifies where the stored
+tail starts within that history. Results describe support at execution time;
+they do not certify the current installation. Artifact paths may expire under
+solver-case retention; this resource does not open those files. Stored records
+currently persist until their owned result directory is removed.
+
+Tool and resource payloads are bounded to **64 KiB** (excluding the JSON-RPC
+envelope). History query parameters are `offset` (zero-based within the retained
+tail), `limit` (1–128, default 128), `format` (`json` or `csv`) and optional
+`series` (`coefficient` or `residual`). CSV requires an explicit series and
+contains only a typed header and numeric rows. JSON includes retained/original
+counts and `nextOffset`; follow that value because wide histories can shorten
+a page to fit the byte limit. To export CSV, read the JSON metadata first and
+advance by the number of returned CSV data rows. Example:
+
+```text
+cfd-result://<id>/history?offset=0&limit=64
+cfd-result://<id>/history?format=csv&series=coefficient&offset=0&limit=64
+```
+
+Unknown IDs, path traversal, symlink/hardlink redirection, copied records under
+another ID, invalid column shapes and oversized files are rejected. The result
+store is local application persistence, not an isolation boundary against
+another process running as the same OS user.
+
+`cfd_list_presets` returns shared `presets` separately from `diagnostics`.
+`cfd_verify` consumes a diagnostic ID and reports `assessment: coefficient-range`
+and `qualification: not-assessed`. Missing moment reference ranges remain
+explicitly unchecked; broad coefficient agreement is not scientific validation.
 
 ---
 

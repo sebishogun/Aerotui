@@ -1094,7 +1094,9 @@ export async function extractAirfoilFromWing(
 	componentId: string,
 	station: number,
 	modelPath: string = VSP_TEMP_MODEL_PATH,
+	signal?: AbortSignal,
 ): Promise<PythonScriptResult<{ x: number[]; y: number[]; name: string }>> {
+	signal?.throwIfAborted();
 	const safeComponentId = escapePythonString(componentId);
 	const safeStation = safeNum(station, "station");
 	// Read from the given model file (defaults to the shared session model) so the
@@ -1179,7 +1181,7 @@ else:
                     result["error"] = f"Failed to extract airfoil coordinates: {str(e1)} | {str(e2)} | {str(e3)}"
 `;
 
-	return runVSPPythonScript<{ x: number[]; y: number[]; name: string }>(script);
+	return runVSPPythonScript<{ x: number[]; y: number[]; name: string }>(script, {}, DEFAULT_TIMEOUT, signal);
 }
 
 // =============================================================================

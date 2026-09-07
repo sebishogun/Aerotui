@@ -12,6 +12,7 @@
  */
 import { z, type ZodType } from "zod";
 import { FEATURE_CATALOG, type FeatureId } from "../integrations/deps/catalog";
+import { CFD_BACKEND_PREFERENCES, CFD_MESH_PRESET_IDS, CFD_PRESET_IDS } from "../integrations/cfd/types";
 
 // =============================================================================
 // Types
@@ -196,37 +197,42 @@ export const TOOL_CATALOG = {
 	cfd_list_presets: {
 		category: "analysis",
 		displayName: "List CFD Presets",
-		summary: "List CFD validation cases",
-		description: "Canonical airfoil CFD cases with published reference coefficient ranges to run + verify against.",
-		returns: "Array of presets: id, name, airfoil, Re, alpha, expected CL/CD ranges, source",
+		summary: "List CFD backends, presets and support",
+		description: "List the shared CFD product presets and detected backend versions, qualification states and disabled reasons using cached detection. Also lists broad coefficient-range diagnostics. Does not run a solver or certify a detected installation.",
+		returns: "presets, diagnostics, platform and detection collection status",
 		schema: {},
 	},
 	cfd_verify: {
 		category: "analysis",
 		displayName: "Verify CFD Result",
-		summary: "Verify a CFD result vs reference",
-		description: "Check a CFD result's CL/CD/CM against a validation preset's reference ranges → pass/fail.",
-		returns: "Per-coefficient in-range checks + overall pass/fail",
+		summary: "Check broad CFD coefficient ranges",
+		description: "Broad coefficient-range diagnostic only. Checks supplied CL/CD and CM where a reference range exists. Scientific qualification is not assessed: no convergence, mesh, wall resolution or reference-uncertainty checks are performed.",
+		returns: "Range checks, pass/fail, assessment='coefficient-range', qualification='not-assessed', and unchecked coefficients",
 		schema: {
-			preset: z.string().describe("Preset id (see cfd_list_presets)"),
-			cl: z.number().describe("Result lift coefficient"),
-			cd: z.number().describe("Result drag coefficient"),
-			cm: z.number().optional().describe("Result pitching-moment coefficient"),
+			preset: z.string().max(256).describe("Diagnostic id (see cfd_list_presets diagnostics)"),
+			cl: z.number().finite().describe("Result lift coefficient"),
+			cd: z.number().finite().describe("Result drag coefficient"),
+			cm: z.number().finite().optional().describe("Result pitching-moment coefficient"),
 		},
 	},
 	cfd_run: {
 		category: "analysis",
-		displayName: "Run CFD (OpenFOAM)",
-		summary: "Run a real CFD (OpenFOAM) solve",
-		description: "Run the OpenFOAM tutorial low-Mach compressible diagnostic on an airfoil (by name) OR a wing section (componentId + station). Minutes/point; needs OpenFOAM installed. Returns CL, CD, CM, L/D from the solve. Mach must be 0 as the request sentinel; actual Mach follows freestream speed. This is the first-class 'run CFD' verb — same solver as analyze_airfoil engine='openfoam'.",
-		returns: "CL, CD, CM, L/D from the CFD solve (source='openfoam')",
+		displayName: "Run CFD",
+		summary: "Run CFD with explicit backend and preset controls",
+		description: "Run shared CFD on exactly one airfoil name OR VSP wing section. Explicit backend or preset uses owned support-gated selection; unsupported choices return their reason. Omit both for the OpenFOAM tutorial low-Mach compressible diagnostic, whose Mach=0 is a request sentinel. Owned Mach defaults to 0.15; tutorial actual Mach follows freestream speed. Minutes/point. Cancellation reaches the solve; results distinguish process completion, convergence and scientific support.",
+		returns: "Bounded result summary, CL/CD/CM and L/D, provenance, opaque resultId and summary/history/artifacts resource URIs",
 		schema: {
-			airfoil: z.string().optional().describe('Airfoil name/NACA designation (e.g. "NACA 0012"). Omit if using componentId.'),
-			componentId: z.string().optional().describe("Wing component ID to extract a section from (needs a loaded VSP model). Alternative to airfoil."),
-			station: z.number().min(0).max(1).optional().describe("Spanwise station 0-1 for componentId extraction (default: 0 = root)."),
-			alpha: z.number().describe("Angle of attack in degrees"),
-			Re: z.number().describe("Reynolds number"),
-			Mach: z.number().optional().describe("Mach request (default: 0). This tutorial API accepts only 0 as its request sentinel; the solver runs low-Mach compressible physics at its configured speed."),
+			airfoil: z.string().trim().min(1).max(256).optional().describe('Airfoil name/NACA designation (e.g. "NACA 0012"). Omit if using componentId.'),
+			componentId: z.string().trim().min(1).max(256).optional().describe("Wing component ID to extract a section from (needs a loaded VSP model). Alternative to airfoil."),
+			station: z.number().finite().min(0).max(1).optional().describe("Spanwise station 0-1 for componentId extraction (default: 0 = root)."),
+			alpha: z.number().finite().describe("Angle of attack in degrees"),
+			Re: z.number().finite().positive().describe("Reynolds number"),
+			Mach: z.number().finite().nonnegative().optional().describe("Mach request: owned default 0.15; tutorial default 0, its only accepted request sentinel. Actual tutorial Mach is recorded separately."),
+			backend: z.enum(CFD_BACKEND_PREFERENCES).optional().describe("Owned CFD backend preference. Explicit selection opts out of the tutorial diagnostic; auto requires qualification."),
+			preset: z.enum(CFD_PRESET_IDS).optional().describe("Owned CFD fidelity (default when backend is explicit: low-speed-steady). See cfd_list_presets for support."),
+			mesh: z.enum(CFD_MESH_PRESET_IDS).optional().describe("Mesh preset (default medium; tutorial only supports medium)."),
+			iterations: z.number().finite().int().positive().max(Number.MAX_SAFE_INTEGER).optional().describe("Maximum solver iterations (default 2000; tutorial requires at least 100)."),
+			chord: z.number().finite().positive().optional().describe("Physical chord in metres (default 1; tutorial requires 1)."),
 		},
 	},
 	analyze_airfoil: {

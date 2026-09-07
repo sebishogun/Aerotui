@@ -33,6 +33,20 @@ function firstTextContent(content: unknown): string {
 // script run so overlapping handlers actually overlap.
 const FAKE_PYTHON = `#!/bin/sh
 mode=$(cat "$FAKE_PY_MODE" 2>/dev/null)
+# The current runtime inspector executes an owned check.py and reads result.json.
+# Answer that protocol with the fake interpreter's real file identity; the slow
+# bridge branch below still owns the session-race exercise.
+case "$1" in
+  */aerotui-openvsp-check-*/check.py)
+    /usr/bin/python3 - "$1" "$0" <<'PY'
+import json, os, sys
+s = os.stat(sys.argv[2])
+identity = ':'.join(str(v) for v in [s.st_dev,s.st_ino,s.st_mode,s.st_size,s.st_mtime_ns,s.st_ctime_ns])
+with open(os.path.join(os.path.dirname(sys.argv[1]), 'result.json'), 'w') as f:
+    json.dump({'version':'3.46.0-fake','solverDirectory':'/fake','files':{sys.argv[2]:identity}}, f)
+PY
+    exit $? ;;
+esac
 case "$*" in
   *sys.prefix*) echo "/fake/prefix"; exit 0 ;;
   *sysconfig*) echo "/fake/include"; exit 0 ;;
@@ -141,11 +155,17 @@ describe("VSP lock scope (F1)", () => {
 
 	test("cfd_run holds the lock only around the session extraction, never the CFD solve", () => {
 		const source = require("node:fs").readFileSync("src/mcp/server.ts", "utf-8");
-		const cfd = source.slice(source.indexOf('"cfd_run"'), source.indexOf('"vsp_add_wing"'));
+		const cfd = source.slice(source.indexOf("const cfdHandlers ="), source.indexOf('"vsp_add_wing"'));
 		const extraction = cfd.indexOf("withVSPLock(() => extractAirfoilFromWing");
-		const solve = cfd.indexOf("await analyze(af,");
+		const solve = cfd.indexOf("cfdHandlers.run(args, context)");
 		expect(extraction).toBeGreaterThan(-1);
 		expect(solve).toBeGreaterThan(extraction);
+		expect(cfd).toContain("extractAirfoilFromWing(componentId, station, undefined, signal), signal)");
+	});
+	test("a cancelled public extraction never inspects or launches OpenVSP", async () => {
+		const { extractAirfoilFromWing } = await import("../../integrations/openvsp/service");
+		const controller = new AbortController(); controller.abort(new Error("cancelled extraction"));
+		await expect(extractAirfoilFromWing("wing", 0.4, undefined, controller.signal)).rejects.toThrow("cancelled extraction");
 	});
 });
 

@@ -17,6 +17,9 @@
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { OwnedStdioServerTransport } from "./stdio-lifecycle";
+import { createMcpCfdHandlers } from "./cfd-tools";
+import { registerCfdResources } from "./cfd-resources";
+import { ErrorCode, McpError, type ReadResourceResult } from "@modelcontextprotocol/sdk/types.js";
 import { z, type ZodType } from "zod";
 import { AEROTUI_VERSION } from "../version";
 import { TOOL_CATALOG, deriveParameters, type MCPToolParameter } from "./catalog";
@@ -1823,114 +1826,19 @@ registerTool(
 	}),
 );
 
-// CFD validation presets — list + verify (pure; no OpenFOAM needed to browse or
-// to check a result an agent already has).
-registerTool("cfd_list_presets", TOOL_CATALOG.cfd_list_presets.schema, async () => {
-	const { CFD_PRESETS } = await import("../integrations/openfoam/cfd-presets");
-	return {
-		content: [{
-			type: "text",
-			text: JSON.stringify(
-				CFD_PRESETS.map((p) => ({
-					id: p.id,
-					name: p.name,
-					airfoil: p.airfoil,
-					re: p.re,
-					alpha: p.alpha,
-					expect: p.expect,
-					source: p.source,
-				})),
-				null,
-				2,
-			),
-		}],
-	};
+// Only VSP extraction takes the session lock; the shared CFD run owns its own lifecycle.
+const cfdHandlers = createMcpCfdHandlers({
+	async extract(componentId, station, signal) {
+		const { extractAirfoilFromWing } = await import("../integrations/openvsp/service");
+		const { coordinatesToAirfoil } = await import("../core/airfoil");
+		const extracted = await withVSPLock(() => extractAirfoilFromWing(componentId, station, undefined, signal), signal);
+		if (!extracted.success || !extracted.data) throw new Error(`Could not extract section from ${componentId}: ${extracted.error || "unknown error"}. Load a VSP model with a wing first (vsp_load_model / vsp_build_wing).`);
+		return coordinatesToAirfoil(extracted.data.x, extracted.data.y, extracted.data.name || `${componentId}_${station.toFixed(2)}`);
+	},
 });
-
-registerTool(
-	"cfd_verify",
-	TOOL_CATALOG.cfd_verify.schema,
-	async ({ preset, cl, cd, cm }) => {
-		const { getCfdPreset, verifyAgainstPreset } = await import("../integrations/openfoam/cfd-presets");
-		const p = getCfdPreset(preset);
-		if (!p) {
-			return {
-				content: [{ type: "text", text: `Unknown preset "${preset}". Use cfd_list_presets.` }],
-				isError: true,
-			};
-		}
-		const v = verifyAgainstPreset(p, { cl, cd, cm });
-		return {
-			content: [{
-				type: "text",
-				text: JSON.stringify({ preset: p.id, source: p.source, ...v }, null, 2),
-			}],
-		};
-	},
-);
-
-// Run a real steady-RANS CFD (OpenFOAM) solve — the first-class "run CFD" verb.
-// Same solver path as analyze_airfoil engine="openfoam"; additionally can take a
-// wing section straight from a VSP model (componentId + station) so an agent can
-// go build-wing → cfd_run without a manual extract step.
-registerTool(
-	"cfd_run",
-	TOOL_CATALOG.cfd_run.schema,
-	async ({ airfoil, componentId, station = 0, alpha, Re, Mach = 0 }) => {
-		try {
-			const { createAirfoil, coordinatesToAirfoil } = await import("../core/airfoil");
-			let af: Airfoil;
-			if (componentId) {
-				// The extraction reads the shared session model — serialize it.
-				// The long OpenFOAM solve below must NOT hold the VSP lock, so only
-				// the extraction is chained (F1).
-				const { extractAirfoilFromWing } = await import("../integrations/openvsp/service");
-				const ex = await withVSPLock(() => extractAirfoilFromWing(componentId, station));
-				if (!ex.success || !ex.data) {
-					return {
-						content: [{ type: "text", text: `Could not extract section from ${componentId}: ${ex.error || "unknown error"}. Load a VSP model with a wing first (vsp_load_model / vsp_build_wing).` }],
-						isError: true,
-					};
-				}
-				af = coordinatesToAirfoil(ex.data.x, ex.data.y, ex.data.name || `${componentId}_${station.toFixed(2)}`);
-			} else if (airfoil) {
-				af = createAirfoil(airfoil);
-			} else {
-				return {
-					content: [{ type: "text", text: "cfd_run needs either 'airfoil' (a name) or 'componentId' (a wing to extract a section from)." }],
-					isError: true,
-				};
-			}
-
-			const result = await analyze(af, { alpha, Re, Mach }, { engine: "openfoam" as EngineType });
-			return {
-				content: [{
-					type: "text",
-					text: JSON.stringify({
-						airfoil: af.name,
-						source: result.source, // "openfoam" when the CFD solve ran
-						conditions: { alpha, Re, Mach },
-						CL: result.CL,
-						CD: result.CD,
-						CM: result.CM,
-						LD: result.CD !== 0 ? safeLD(result.CL, result.CD) : null,
-						// Truthful completion: false = diverged/interrupted solve,
-						// partial coefficients are never presented as converged.
-						completed: result.converged !== false,
-						converged: result.converged,
-					}, null, 2),
-				}],
-			};
-		} catch (error) {
-			// The router throws a clear "OpenFOAM was not found" message when the
-			// solver is absent — surface it verbatim so the agent knows what to install.
-			return {
-				content: [{ type: "text", text: `CFD run failed: ${error instanceof Error ? error.message : error}` }],
-				isError: true,
-			};
-		}
-	},
-);
+registerTool("cfd_list_presets", TOOL_CATALOG.cfd_list_presets.schema, async (_args, context) => cfdHandlers.list(context));
+registerTool("cfd_verify", TOOL_CATALOG.cfd_verify.schema, async args => cfdHandlers.verify(args));
+registerTool("cfd_run", TOOL_CATALOG.cfd_run.schema, async (args, context) => cfdHandlers.run(args, context));
 
 // Add a wing to the model
 registerTool(
@@ -3135,6 +3043,12 @@ registerTool(
 	},
 );
 
+const legacyResourceReaders = new Map<string, () => Promise<ReadResourceResult>>();
+function registerLegacyResource(name: string, uri: string, read: () => Promise<ReadResourceResult>) {
+	legacyResourceReaders.set(uri, read);
+	server.resource(name, uri, read);
+}
+
 if (!LAZY_ROUTER_MODE) {
 // =============================================================================
 // Resource Providers
@@ -3143,7 +3057,7 @@ if (!LAZY_ROUTER_MODE) {
 // List of available NACA airfoils.
 // SDK signature is resource(NAME, URI, handler) — this used to pass (uri, description),
 // so the uri landed in the name slot and every resource read 404'd.
-server.resource(
+registerLegacyResource(
 	"naca-airfoils",
 	"airfoil://naca",
 	async () => {
@@ -3166,7 +3080,7 @@ server.resource(
 );
 
 // Default analysis settings
-server.resource(
+registerLegacyResource(
 	"analysis-defaults",
 	"settings://defaults",
 	async () => {
@@ -3189,7 +3103,7 @@ server.resource(
 );
 
 // Analysis documentation
-server.resource(
+registerLegacyResource(
 	"analysis-docs",
 	"docs://analysis",
 	async () => {
@@ -3236,6 +3150,13 @@ server.resource(
 );
 
 } // End of legacy mode tool registrations
+
+// Both modes expose CFD resources. Preserve exact legacy URI lookup in eager mode.
+registerCfdResources(server, undefined, async uri => {
+	const read = legacyResourceReaders.get(uri);
+	if (!read) throw new McpError(ErrorCode.InvalidParams, "Unknown resource URI");
+	return read();
+});
 
 // =============================================================================
 // (The old lazy-mode duplicate-handler block lived here: ~580 lines of hand-

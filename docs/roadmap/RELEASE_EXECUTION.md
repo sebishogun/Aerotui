@@ -3206,3 +3206,77 @@ primary checkout's `.worktrees/release-evidence/cfd-refinement-medium-20260907/`
 with 79 verified file hashes before documentation patches. This archive is
 separate from the prepared-before-solve family evidence. No TUI code or visual
 test was involved.
+
+
+## 2026-09-07 — Shared MCP CFD tools and bounded result resources (#398)
+
+MCP now exposes backend/preset selection through the canonical tool catalog and
+shared orchestrator. Omitted selection retains the tutorial diagnostic and its
+Mach-zero sentinel; owned defaults match the CLI (Mach 0.15, medium mesh, unit
+chord, 2,000 iterations). Geometry inputs must name exactly one airfoil or VSP
+component. Unsupported tuples retain typed errors before solving. Cancellation
+reaches both VSP extraction/session waiting and the CFD request, and late results
+are not returned. Completion, convergence, wall evidence and support remain
+separate. No qualification entry was enabled.
+
+`cfd_list_presets` uses cached detection and the shared product catalog, with
+reference diagnostics listed separately. `cfd_verify` now explicitly labels its
+broad coefficient-range scope and unknown moment checks. `cfd_run` returns a
+schema-versioned summary and an opaque ID for resources in both eager and lazy
+modes. Persisted metadata is capped at 16 KiB; each owned record at 512 KiB and
+1,000 retained samples per history (adaptively reduced for wide histories).
+Responses are capped at 64 KiB excluding the JSON-RPC envelope. JSON/CSV history
+pages preserve separate sample columns; artifacts contain metadata/export paths,
+never volume file contents. Record directories currently persist until removed;
+solver artifact files retain their independent case lifetime.
+
+Adversarial tests cover invalid IDs, traversal, symlink/hardlink redirection,
+cross-case copied JSON, invalid/oversized records, ragged columns, history bounds,
+cancellation and unavailable/diagnostic-only support. Actual protocol tests
+caught two SDK behaviours hidden by direct helper tests: optional query variables
+were matched as mandatory, and dot segments were normalized before validation.
+The read dispatcher now validates the original URI and retains the SDK's standard
+resource templates/listing, with explicit delegation to legacy eager resources.
+Both regressions remain covered through production-server clients. The existing
+VSP race fixture was stale after the earlier runtime-inspector migration; it now
+answers the owned JSON probe with its fake interpreter's real file identity and
+continues to exercise delayed bridge serialization.
+
+Validation: **223 tests pass, 2,556 assertions across 17 files**, covering all MCP
+and current-state docs, shared CFD request/orchestration contracts and environment
+MCP lifecycle integration. Typecheck, lint (642 files) and the Linux x64 executable
+build pass; its 1,811 runtime assets validate. The compiled production MCP checks
+run outside the repository in both modes: **2 tests / 41 assertions pass**, with
+32 unrelated tests filtered out. CI now runs those compiled checks after building.
+Protocol resource fixtures use synthetic solver results; they establish transport
+and persistence behaviour, not scientific qualification. A final review added
+bounded schema-error replies for corrupted records: 89 affected tests / 524
+assertions pass after that correction; the final compiled protocol check passes
+2 tests / 45 assertions. Final typecheck, lint and executable build also pass.
+
+A separate actual compiled MCP tutorial run uses the public defaults (NACA 0012,
+alpha 5, Re 1e6, 2,000 iterations). Foundation 13 exits zero after 60.194 seconds;
+CL 0.49789820422, CD 0.01480280396, CM -0.016480683936. Its pressure residual
+4.024894967e-5 exceeds 1e-5, while U and all force spans pass. The response
+correctly carries completed/unconverged, diagnostic-only and `isError`, with a
+persisted result ID and readable resources. This default tutorial shortfall is
+tracked under #399; it is not the owned SA study and it is not qualified. All
+three native resources were read back in a fresh process of the final compiled
+binary, with exact coefficient/status/support agreement. The retained root is
+`/tmp/aerotui-mcp-cfd-native-AIcrq9`; its case, histories and result record are
+archived. The initial native capture script had an SDK import-path error before
+launch; the corrected script performed the single solve. A separate read-only
+capture preserves resource responses without overwriting the run summary.
+
+Evidence: primary checkout `.worktrees/release-evidence/mcp-cfd-20260907/` retains
+source snapshots, regression/final logs, binary identity and a checksummed patch.
+Six new source/test paths enter the security inventory as pending; the ledger now
+has 760 paths (736 pending, 18 fixed, 6 reviewed-clean). Pending review is not a
+confirmed vulnerability. No TUI component/layout changed; no visual matrix ran.
+
+Remaining Task 27 dependency: generic `analyze_airfoil`/`generate_polar` SU2 enums
+must follow Task 25's actual core routing, which is still pending. TUI adoption,
+managed installs/platform acceptance, runtime qualification identity, the complete
+scientific matrix and student acceptance remain open. The fine refinement solve
+was directly confirmed alive during this work (PID 3037009, matching process
+start identity); no replacement was launched and no final result is claimed.

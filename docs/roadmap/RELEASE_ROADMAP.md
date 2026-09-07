@@ -266,7 +266,7 @@ accepted merely because its implementation files exist.
 | R2 | Verified install, activation and repair routes | Partial individual installers; existing SU2 pair activation and verification implemented in CLI and TUI (#391/#392) | R1 | Installer handover |
 | R3 | Working meshes and qualified low-speed CFD | Experimental medium solve passes numerical/diagnostic force checks; fine solve running, qualification open | R0; usable solver environments | Hybrid Tasks 9–20 |
 | R4 | Qualify remaining declared CFD fidelities | Not qualified | R3 | Hybrid Tasks 21–24 |
-| R5 | One CFD workflow across TUI, CLI and MCP | Shared CLI workflow implemented; generic engine routing and TUI/MCP adoption pending | R1, R3; R4 for full matrix | Hybrid Tasks 25–30 |
+| R5 | One CFD workflow across TUI, CLI and MCP | Shared CLI and MCP CFD tools/resources implemented; generic engine routing and TUI adoption pending | R1, R3; R4 for full matrix | Hybrid Tasks 25–30 |
 | R6 | Student workflow and correct rendering | Existing UI needs fixes | R1, R5 contracts | Hybrid Tasks 28–29 plus product work |
 | R7 | Whole-application reliability and persistence | Existing tests; acceptance outstanding | R0; final R2/R5/R6 integration | Hybrid Task 38 plus all-tab coverage |
 | R8 | Native executable and owned runtime assets | Host build/assets verified; native matrix open | R0 | Hybrid Tasks 31–33 |
@@ -460,9 +460,20 @@ The CLI now adopts shared backend/preset selection, sequential comparison and
 bounded result summaries (#397 / Task 26). Its compatibility coefficient check
 retains the explicit diagnostic scope fixed under #396. Routine preset listing
 uses cached dependency detection and scoped qualification evidence, while explicit
-execution rechecks support. Generic section-engine routing and equivalent TUI/MCP
-adoption remain pending. Zero installed CFD configurations are qualified; these
+execution rechecks support. MCP now uses the shared selection and result contracts,
+forwards cancellation through VSP extraction and CFD cleanup, and exposes bounded
+summary/history/artifact resources in eager and lazy modes (#398). Source and
+compiled protocol checks pass, including original-URI validation and preserved
+legacy resources. Generic section-engine routing and equivalent TUI adoption
+remain pending. Task 27's generic SU2 enum requirement still depends on Task 25;
+it is not advertised before that routing exists. Zero installed CFD configurations are qualified; these
 command forms do not override the scientific gates. See the [CLI guide](../guides/cfd-cli.md).
+
+A real compiled MCP tutorial run completed and published readable result resources,
+but its default 2,000 iterations left pressure above the declared convergence
+limit (#399). The response correctly reports completed/unconverged. Investigate
+the retained case and improve tutorial completion/recovery without weakening the
+criteria; it is separate from the owned SA refinement family.
 
 - [ ] Migrate state, generic engine types, commands and MCP handlers to the
   neutral request/result/support contracts. Preserve documented compatibility
@@ -777,8 +788,9 @@ release gates; neither is implied by a successful Linux solve.
    binary still has invalid mesh metrics.
 4. Migrate public CFD workflows from the legacy tutorial path to the shared
    backend contracts, with supported choices and actionable failures (R5).
-   CLI adoption is implemented under #397. Continue generic engine routing and
-   MCP/TUI adoption without enabling unqualified support entries.
+   CLI adoption is implemented under #397, and MCP CFD tools/resources under #398.
+   Continue generic engine routing (Task 25, including the remaining MCP enums)
+   and TUI adoption without enabling unqualified support entries.
 5. Fix the remaining small-terminal layouts (#345) and unlabelled geometric
    exaggeration (#346), driving the actual TUI and inspecting screenshots at
    the sizes relevant to each UI change (R6/R7). The VSP setup/browser

@@ -309,7 +309,10 @@ src/__tests__/learn/learn-notes.test.ts	8	pending
 src/__tests__/learn/learn-style.test.ts	8	pending
 src/__tests__/learn/progress.test.ts	8	pending
 src/__tests__/mcp/catalog-derivation.test.ts	5	pending
+src/__tests__/mcp/cfd-backends.test.ts	8	pending
+src/__tests__/mcp/cfd-fixture.ts	8	pending
 src/__tests__/mcp/cfd-mach.test.ts	3	pending
+src/__tests__/mcp/cfd-resources.test.ts	8	pending
 src/__tests__/mcp/eager-catalog.test.ts	7	pending
 src/__tests__/mcp/env-doctor-async.test.ts	8	pending
 src/__tests__/mcp/generate-polar-few-points.test.ts	8	pending
@@ -532,6 +535,7 @@ src/integrations/cfd/qualification/runtime-threaded.ts	3	pending
 src/integrations/cfd/qualification/schema.ts	3	pending
 src/integrations/cfd/reference.ts	3	pending
 src/integrations/cfd/registry.ts	3	pending
+src/integrations/cfd/result-store.ts	5	pending
 src/integrations/cfd/su2/artifacts.ts	3	pending
 src/integrations/cfd/su2/config.ts	3	pending
 src/integrations/cfd/su2/discovery.ts	3	pending
@@ -619,6 +623,8 @@ src/learn/text.ts	8	pending
 src/learn/to-markdown.ts	8	pending
 src/learn/types.ts	8	pending
 src/mcp/catalog.ts	4	pending
+src/mcp/cfd-resources.ts	4	pending
+src/mcp/cfd-tools.ts	4	pending
 src/mcp/op-lock-policy.ts	4	pending
 src/mcp/op-lock.ts	4	pending
 src/mcp/server.ts	4	pending
