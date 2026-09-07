@@ -18,11 +18,18 @@ python3 scripts/e2e/focused-window.py /tmp/aerotui-focused-EXAMPLE/state.json se
 python3 scripts/e2e/focused-window.py /tmp/aerotui-focused-EXAMPLE/state.json send $'\r'
 python3 scripts/e2e/focused-window.py /tmp/aerotui-focused-EXAMPLE/state.json size 80 24
 python3 scripts/e2e/focused-window.py /tmp/aerotui-focused-EXAMPLE/state.json shot setup-review
+python3 scripts/e2e/focused-window.py /tmp/aerotui-focused-EXAMPLE/state.json close
 ```
 
 Use the actual state path printed by `start`. `text` reads the current terminal,
 `wait TEXT` waits up to 30 seconds for a state, and `close` closes only that owned
-window. `send` takes literal text/control characters; keep Escape separate from
+window. Close every owned test window immediately when the test ends, including
+failure paths; put this cleanup in `finally` or a shell trap when scripting.
+Verify the tested app PID has exited. Do not leave a window open for review or
+reopen one the user closed. Background solver studies have separate process
+ownership and are not terminal test windows.
+
+`send` takes literal text/control characters; keep Escape separate from
 the next key. Images retain the terminal/compositor's actual rendering. Inspect
 them before recording acceptance; the helper does not judge their appearance.
 
