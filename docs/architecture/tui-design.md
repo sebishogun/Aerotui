@@ -73,6 +73,12 @@ actions and fields remain reachable while details/errors scroll. Setup is the
 top blocking overlay; an active tutorial hides temporarily without losing its
 step. See the [SU2 setup guide](../guides/su2-setup.md).
 
+The tutorial picker (`t`) owns the `tutorial-list` keyboard scope. `j/k` browses
+every course, including locked courses and their prerequisites; Enter starts
+only an unlocked course. The scroll viewport follows selection after wrapped
+rows are laid out, while actions stay fixed inside the border. Selection and
+close keys are consumed before mounting a tutorial or restoring base panels.
+
 VSP status separates the desktop GUI from the Python API. Its actions follow
 those capabilities: `o` launches a detected GUI, `c` offers geometry when the API
 or the supported vspscript fallback is available, and `i` opens installer choices for missing components. `PgUp/PgDn`
@@ -108,9 +114,10 @@ inside a popup). A store test pins the registry.
 4. Add it to the `isAnyOverlayOpen` store test.
 5. If it claims a key a global chord also uses, gate the global chord to its tabs.
 
-A few components with genuinely custom routing (CommandMode, TutorialOverlay, VimInput,
-chat/MCP views) self-gate; the self-gating overlays not in the registry (globalSearch,
-modelPalette, tutorialList) are still covered by `isAnyOverlayOpen()`.
+A few components with custom routing (CommandMode, the active TutorialOverlay,
+VimInput and chat/MCP views) self-gate. Global search, the model palette and the
+tutorial picker are registered blocking overlays; a registered overlay must
+check its own scope instead of rejecting every open overlay, including itself.
 
 ## Components
 

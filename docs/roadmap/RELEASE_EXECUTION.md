@@ -2682,3 +2682,58 @@ This completes the shared TUI report and existing SU2 route slice. R1/R2 still
 need remaining specialist adapters, feature prompts/installer consumers, managed
 routes and platform acceptance. No CFD configuration is scientifically qualified;
 the broader workflow, native distribution, security and student gates remain open.
+
+## 2026-09-07 — Restore the tutorial picker and compact course navigation (#393)
+
+Driving `t` in the compiled app reproduced a pre-existing keyboard deadlock:
+the picker rejected every key because its overlay guard included itself. Its
+course list also painted below the border and over the status line at 80x24.
+The picker now uses the registered `tutorial-list` scope, consumes selection and
+close keys, and keeps courses in a measured scroll viewport with fixed actions.
+Students can browse locked courses and read named prerequisites; Enter starts
+only an unlocked course. Titles and prerequisite text wrap within the viewport.
+
+Review reproduced two further integration defects: global Escape closed the
+picker before its handler could prevent the active tutorial seeing that same
+Escape, and terminal resizing could leave the selected course offscreen. Global
+Escape now consumes the key before closing the picker. Reveal work listens to
+actual viewport/content resize events and defers scroll writes until layout has
+settled. An intermediate attempt replaced ScrollBox's own size callbacks and
+broke scrollbar calculation; that failed check is retained. The accepted event
+listeners preserve internal bookkeeping and are removed on component cleanup.
+
+Validation on Linux x64, Bun 1.3.14:
+
+- The four new regressions failed before implementation and then passed with
+  145 assertions. The initial affected selection passed **120 tests, 0 failed,
+  2,556 assertions** across six TUI/tutorial/inventory files (2.67s).
+- After the review corrections, **38 tests passed, 0 failed, 350 assertions**
+  across the changed picker, setup composition and global-interrupt files (2.69s).
+  Independent review reran both original reproductions successfully and accepted
+  the scoped fix; its maintained picker/setup selection passed 12 tests with
+  206 assertions. Typecheck and lint (633 files) pass; the rebuilt production
+  app includes all 1,811 runtime assets.
+- The real compiled app on current workspace 1 passed compact/standard course
+  browsing, locked-course rejection, first-step preservation and setup above an
+  active tutorial with same-step restoration. This completes the desktop
+  composition check left pending in #392. Relevant PNGs were inspected.
+- The rebuilt review correction was driven through shrink/expand/shrink while
+  the final course was selected, then reopening/closing the picker over tutorial
+  step two. The selected title, prerequisite and footer stayed reachable, and
+  Escape preserved the active step. Only these changed states were captured
+  again; no full visual matrix or solver operation was run for this picker fix.
+  The focused helper's expansion request for 120x40 stopped at an actual 120x39
+  grid and reported failure. That log/grid/capture is retained; the same owned
+  app then completed the final shrink and Escape checks. This is not recorded
+  as a passing 120x40 resize. The earlier standard-size check did reach 120x40.
+
+The security inventory contains 751 paths: 727 pending, 18 fixed and six
+reviewed-clean. The new test remains pending security audit. Initial/reviewed
+binaries, before/after desktop captures with grids/text, original failing review
+reproductions, validation logs and source patch are retained with verified hashes
+in the primary checkout's
+`.worktrees/release-evidence/tutorial-picker-20260907/`.
+
+This closes the scoped picker defects locally. The broader R6/R11 student
+workflow and classroom acceptance, other native targets and all scientific
+qualification gates remain open. No support-manifest qualification was added.

@@ -464,6 +464,10 @@ state is restored after all exit paths.
 
 ### R6 — Student workflow and correct rendering
 
+- [x] Restore tutorial picker keyboard ownership, keep every course/prerequisite
+  reachable inside compact layouts, and preserve the active course on picker
+  close (#393). Setup/tutorial composition is also verified (#392). These scoped
+  checks do not accept the remaining all-tab or classroom workflow.
 - [ ] Create a first-run exercise chooser: basic section analysis, CFD,
   aircraft/structures, or optional AI assistance. Install only what the chosen
   exercise needs. Allow learning/example inspection before optional setup.

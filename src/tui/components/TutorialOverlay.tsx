@@ -3,9 +3,9 @@
  * Shows tutorial steps and instructions
  */
 
-import { TextAttributes } from "@opentui/core";
-import { useKeyboard } from "@opentui/solid";
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { type ScrollBoxRenderable, TextAttributes } from "@opentui/core";
+import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/solid";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import {
 	exitTutorial,
 	getCurrentStep,
@@ -17,10 +17,11 @@ import {
 	tutorialState,
 } from "../../tutorials/store";
 import {
-	anyBlockingOverlayOpen,
 	isAnyOverlayOpen,
 	state,
 } from "../stores/appStore";
+
+import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 
 // =============================================================================
 // Tutorial Overlay
@@ -157,126 +158,92 @@ export function TutorialList(props: {
 	onSelect: (tutorialId: string) => void;
 	onClose: () => void;
 }) {
+	const renderer = useRenderer();
+	const dimensions = useTerminalDimensions();
 	const [selectedIndex, setSelectedIndex] = createSignal(0);
-	// Course map: ALL tutorials with lock state — locked ones render greyed with
-	// their missing prerequisite, so the path (Welcome → First Analysis → …) is
-	// visible instead of hidden.
 	const entries = createMemo(() => getTutorialsWithAvailability());
-	const selectableCount = createMemo(
-		() => entries().filter((e) => e.missingPrereqs.length === 0).length,
-	);
+	const selectableCount = createMemo(() => entries().filter(entry => entry.missingPrereqs.length === 0).length);
+	const width = () => Math.max(24, Math.min(110, dimensions().width - 2));
+	const height = () => Math.max(10, dimensions().height - 3);
+	let list: ScrollBoxRenderable | undefined;
+	let followTimer: ReturnType<typeof setTimeout> | undefined;
+	onCleanup(() => { if (followTimer) clearTimeout(followTimer); });
 
-	useKeyboard((key) => {
-		// Block when any OTHER overlay is open. Registry-derived, but NOT
-		// isAnyOverlayOpen(): that includes tutorialListOpen itself and would
-		// self-deadlock this handler while the list is showing.
-		if (anyBlockingOverlayOpen() || state.globalSearchOpen || state.modelPaletteOpen)
-			return;
+	// Resize events run after layout changes, unlike the terminal-size signal.
+	// Defer the scroll write so it cannot re-enter the layout pass.
+	const followSelection = (): void => {
+		if (followTimer) clearTimeout(followTimer);
+		followTimer = setTimeout(() => {
+			const index = selectedIndex();
+			const item = renderer.root.findDescendantById(`tutorial-course-${index}`);
+			if (!list || !item) return;
+			const offset = item.y - list.viewport.y + list.scrollTop;
+			if (item.y < list.viewport.y) list.scrollTo(offset);
+			else if (item.y + item.height > list.viewport.y + list.viewport.height)
+				list.scrollTo(Math.max(0, offset + Math.min(item.height, list.viewport.height) - list.viewport.height));
+		}, 0);
+	};
+	createEffect(() => { selectedIndex(); entries(); followSelection(); });
+	onMount(() => {
+		const mountedList = list;
+		// Preserve ScrollBox's own onSizeChange callbacks and scrollbar updates.
+		mountedList?.viewport.on("resize", followSelection);
+		mountedList?.content.on("resize", followSelection);
+		onCleanup(() => {
+			mountedList?.viewport.off("resize", followSelection);
+			mountedList?.content.off("resize", followSelection);
+		});
+	});
 
-		const list = entries();
+	useGuardedKeyboard("tutorial-list", key => {
+		if (key.ctrl || key.meta || key.option) return;
+		const consume = (): void => { key.preventDefault(); key.stopPropagation(); };
 		switch (key.name) {
 			case "j":
-			case "down": {
-				// Step over locked entries so the highlight never rests on one.
-				let next = Math.min(selectedIndex() + 1, list.length - 1);
-				while (next < list.length - 1 && list[next].missingPrereqs.length > 0) next++;
-				setSelectedIndex(next);
-				break;
-			}
+			case "down":
+				consume(); setSelectedIndex(value => Math.min(value + 1, entries().length - 1)); break;
 			case "k":
-			case "up": {
-				let prev = Math.max(selectedIndex() - 1, 0);
-				while (prev > 0 && list[prev].missingPrereqs.length > 0) prev--;
-				setSelectedIndex(prev);
-				break;
-			}
+			case "up":
+				consume(); setSelectedIndex(value => Math.max(0, value - 1)); break;
 			case "return": {
-				const entry = list[selectedIndex()];
-				if (entry && entry.missingPrereqs.length === 0) {
-					props.onSelect(entry.tutorial.id);
-				}
+				consume();
+				const entry = entries()[selectedIndex()];
+				if (entry && entry.missingPrereqs.length === 0) props.onSelect(entry.tutorial.id);
 				break;
 			}
 			case "escape":
 			case "q":
-				props.onClose();
-				break;
+				consume(); props.onClose(); break;
 		}
 	});
 
 	const BG = "#0a0a2a";
-	const BG_SELECTED = "#2a2a4e";
-
-	return (
-		<box
-			position="absolute"
-			top={4}
-			left={10}
-			right={10}
-			bottom={4}
-			border
-			borderColor="#00aaff"
-			backgroundColor={BG}
-			flexDirection="column"
-			padding={2}
-			zIndex={100}
-		>
-			<box height={1} width="100%" backgroundColor={BG}>
-				<text fg="#00aaff" bg={BG} attributes={TextAttributes.BOLD}>
-					Available Tutorials
-				</text>
-			</box>
-			<box height={1} width="100%" backgroundColor={BG}>
-				<text fg="#888888" bg={BG}>Select a tutorial to begin — follow the path, greyed ones unlock</text>
-			</box>
-			<box height={1} backgroundColor={BG} />
-
-			<For each={entries()}>
-				{(entry, index) => {
-					const isSelected = () => index() === selectedIndex();
-					const locked = entry.missingPrereqs.length > 0;
-					const bgColor = () => (isSelected() ? BG_SELECTED : BG);
-					return (
-						<box
-							backgroundColor={bgColor()}
-							padding={1}
-							flexDirection="column"
-							width="100%"
-						>
-							<box height={1} width="100%" backgroundColor={bgColor()}>
-								<text
-									fg={
-										locked
-											? "#555555"
-											: entry.completed
-												? "#00ff88"
-												: isSelected()
-													? "#00ff88"
-													: "#ffffff"
-									}
-									bg={bgColor()}
-								>
-									{`${locked ? "🔒 " : entry.completed ? "✓ " : "  "}${entry.tutorial.name} (${entry.tutorial.duration})`}
-								</text>
-							</box>
-							<box height={1} width="100%" backgroundColor={bgColor()}>
-								<text fg={locked ? "#444444" : "#666666"} bg={bgColor()}>
-									{locked
-										? `requires: ${entry.missingPrereqs.join(", ")}`
-										: entry.tutorial.description}
-								</text>
-							</box>
-						</box>
-					);
-				}}
-			</For>
-
-			<box flexGrow={1} backgroundColor={BG} />
-			<box height={1} width="100%" backgroundColor={BG}>
-				<text fg="#555555" bg={BG}>
-					{`[Enter] Start | [Esc] Close  ·  ${selectableCount()}/${entries().length} unlocked`}
-				</text>
-			</box>
-		</box>
-	);
+	return <box position="absolute" top={1}
+		left={Math.max(0, Math.floor((dimensions().width - width()) / 2))}
+		width={width()} height={height()} border borderColor="#00aaff"
+		backgroundColor={BG} flexDirection="column" paddingX={1} zIndex={100}>
+		<text fg="#00aaff" bg={BG} attributes={TextAttributes.BOLD} flexShrink={0}>Available Tutorials</text>
+		<text fg="#aaaaaa" bg={BG} flexShrink={0}>Browse the course path. Locked courses show what to finish first.</text>
+		<scrollbox id="tutorial-courses" ref={value => { list = value; }} flexGrow={1} minHeight={0}
+			contentOptions={{ flexDirection: "column" }}>
+			<For each={entries()}>{(entry, index) => {
+				const selected = () => index() === selectedIndex();
+				const locked = () => entry.missingPrereqs.length > 0;
+				const background = () => selected() ? "#2a2a4e" : BG;
+				return <box id={`tutorial-course-${index()}`} flexDirection="column" flexShrink={0}
+					backgroundColor={background()} marginBottom={1}>
+					<text fg={selected() ? "#8ac8ff" : locked() ? "#999999" : "#ffffff"}
+						bg={background()} flexShrink={0}>
+						{`${selected() ? "> " : "  "}${entry.tutorial.name} (${entry.tutorial.duration})${entry.completed ? " · completed" : ""}`}
+					</text>
+					<text fg={locked() ? "#ffcf88" : "#bbbbbb"} bg={background()} flexShrink={0}>
+						{locked() ? `Locked · finish: ${entry.missingPrereqs.join(", ")}` : entry.tutorial.description}
+					</text>
+				</box>;
+			}}</For>
+		</scrollbox>
+		<text fg="#8ac8ff" bg={BG} flexShrink={0}>
+			{`j/k: browse · Enter: start · Esc: close · ${selectableCount()}/${entries().length} unlocked`}
+		</text>
+	</box>;
 }

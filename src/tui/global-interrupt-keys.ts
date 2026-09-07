@@ -76,6 +76,8 @@ export function handleGlobalEscapeKey(key: GlobalInterruptKeyEvent): boolean {
 	// Setup owns cancellation and must await cleanup before it can close.
 	if (state.setupOpen) return false;
 	if (state.tutorialListOpen) {
+		// The active tutorial must not receive this same Escape after the list closes.
+		key.stopPropagation();
 		closeTutorialList();
 		return true;
 	}
