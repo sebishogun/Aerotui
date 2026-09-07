@@ -629,8 +629,10 @@ data-loss or correctness defect remains.
 
 ### R8 — Native executable and owned runtime assets
 
-- [ ] Complete stripped native artifact acceptance/reproducibility (#414). The
-  build now strips native debug paths; full executable and platform proof remains.
+- [ ] Complete stripped native artifact acceptance/reproducibility (#414).
+  Linux x64/ARM64 and Windows x64 raw executables now reproduce across fresh
+  frozen installs of one commit, with the upload candidates checked against both
+  rebuilds. macOS, native platform execution and signed/archive proof remain.
 
 - [ ] Deliver supported terminal keyboard/Unicode negotiation (#412). A pinned
   native candidate passes 109 terminal tests, seven PTY capability profiles and
@@ -691,7 +693,9 @@ publication controls are prepared and separately verified before public access.
 ### R10 — Reproducible release artifacts and package channels
 
 - [ ] Build versioned archives from one clean candidate commit with deterministic
-  inputs. Generate the canonical manifest, checksums, SPDX SBOM and provenance.
+  inputs. Raw Linux x64/ARM64 and Windows x64 executable identity is proven by
+  independent source exports/frozen installs of `48d85bd8`; the maintained checker
+  also rejects changed upload candidates. Archives and the other targets remain. Generate the canonical manifest, checksums, SPDX SBOM and provenance.
   Keep signing/notarization metadata separate from reproducibility comparisons
   where those operations introduce nondeterministic data.
 - [ ] Render shell/PowerShell installers and Homebrew/WinGet/Scoop/AUR/DEB/RPM

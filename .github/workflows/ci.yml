@@ -68,6 +68,9 @@ jobs:
       - name: Test
         run: bun test --isolate
 
+      - name: Test release reproducibility verifier
+        run: timeout 45s python3 scripts/ci/test-build-reproducibility.py
+
       - name: Build CLI binary (single source src/cli/index.ts)
         run: bun run build
 

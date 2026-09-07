@@ -42,10 +42,12 @@ scripts/cfd/runtime-capture/thread_capture.py	3	pending
 scripts/cfd/su2-mesh-quality/mesh-quality.patch	3	pending
 scripts/cfd/su2-mesh-quality/regression.patch	3	pending
 scripts/cfd/su2-mesh-quality/sources.json	3	pending
+scripts/ci/check-build-reproducibility.py	8	pending
 scripts/ci/fetch-native-opentui.ts	8	pending
 scripts/ci/fixtures/opentui-protocol.ts	8	pending
 scripts/ci/smoke-compiled-tui.py	8	pending
 scripts/ci/smoke-terminal-protocol.py	8	pending
+scripts/ci/test-build-reproducibility.py	8	pending
 scripts/ci/test-smoke-cleanup.py	8	pending
 scripts/dev/adapter-plot-preview.ts	8	pending
 scripts/dev/airfoil-fill-check.ts	8	pending

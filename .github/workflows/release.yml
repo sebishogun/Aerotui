@@ -143,6 +143,17 @@ jobs:
           timeout 100s python3 scripts/ci/smoke-terminal-protocol.py node_modules/@opentui/core-linux-x64/libopentui.so \
             --bun "$(command -v bun)" --output "$(mktemp -d)/terminal-protocol" --typed-combining --split-input
 
+      - name: Verify independent frozen builds
+        run: |
+          timeout 45s python3 scripts/ci/test-build-reproducibility.py
+          python3 scripts/ci/check-build-reproducibility.py \
+            --bun "$(command -v bun)" --revision "$GITHUB_SHA" \
+            --target bun-linux-x64 --target bun-linux-arm64 --target bun-windows-x64 \
+            --target bun-darwin-x64 --target bun-darwin-arm64 \
+            --candidate-dir "$GITHUB_WORKSPACE/dist" \
+            --candidate-cache "$GITHUB_WORKSPACE/node_modules/.cache/aerotui-native" \
+            --output "$(mktemp -d)/reproducibility"
+
       - name: Create / update GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:

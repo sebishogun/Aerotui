@@ -16,8 +16,9 @@ for mode in ('normal', 'startup-failure', 'termination', 'cleanup-termination'):
         fixture = root / 'fixture.py'
         ids = root / 'owned.json'
         fixture.write_text('''#!'''+sys.executable+'''
-import os, sys, signal, time, tty, json
+import os, sys, signal, time, tty, termios, json
 from pathlib import Path
+original_terminal=termios.tcgetattr(0)
 tty.setraw(0)
 ready_read,ready_write=os.pipe()
 child=os.fork()
@@ -36,9 +37,11 @@ os.write(1,b'[airfoils] NACA 2412\\n')
 while True:
  key=os.read(0,1)
  # The terminal can retain '[' and emit only the changed status-bar cells.
- if key==b'5': os.write(1,b'cfd]\\nOpenFOAM CFD\\n')
+ if key==b'5': os.write(1,b'cfd]\\nBackend: Auto\\nOpenFOAM CFD\\n')
  if key==b'?': os.write(1,b'AeroTUI Help\\n')
- if key==b'q': sys.exit(0)
+ if key==b'q':
+  termios.tcsetattr(0,termios.TCSANOW,original_terminal)
+  sys.exit(0)
         ''')
         fixture.chmod(0o700)
         try:

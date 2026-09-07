@@ -4402,3 +4402,68 @@ for remaining platform execution/delivery, macOS and full artifact reproducibili
 R8/R10 are not complete. Scientific CFD qualification is unchanged (zero qualified
 configurations); security review, student trials and the other release gates remain.
 The security inventory now has **793 paths: 769 pending, 18 fixed, 6 reviewed-clean**.
+
+
+## 2026-09-07 — Frozen rebuilds reproduce release executables; cleanup CI fixture repaired (#414/#415)
+
+The three currently buildable unsigned executables reproduce **byte-for-byte**
+from source commit `48d85bd8801c50ef82a2000cc4e6b50f00c65861` after two independent
+`git archive` exports and fresh `bun install --frozen-lockfile` runs. One source
+path contains spaces and Unicode. Each install has a separate native preparation
+cache and rebuilds the corrected/stripped native libraries. HOME and Bun's normal
+verified package cache are preserved. Both installs resolve 238 packages. All
+builds check the unchanged 1,811 runtime assets.
+
+Each target has the same hash in both fresh builds and in the existing candidate:
+
+| Target | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Linux x64 | 129,005,696 | `3cafcdf5b6d7b24d419f0bf92697edfdd811c7c7c88069160d2d2be702372c4b` |
+| Linux ARM64 | 127,379,600 | `5c8d1b43d9214067c80f69d6e4c1b581a63164a892c9f30ed8eca8384ffc3929` |
+| Windows x64 | 126,924,288 | `4cb4acf9a1b45909a382afdf48f064c10c4ccaa6b436f82ae9693db240f8d959` |
+
+`scripts/ci/check-build-reproducibility.py` maintains this check. It records the
+Git/source archive, pinned Bun executable/version, lockfile and build outcomes;
+checks actual ELF/PE/Mach-O architecture and exact embedded native bytes; compares
+both rebuilds; and can bind the actual upload candidates to those results.
+The release workflow now requires **all five** targets and that candidate binding
+before publication. CI runs the verifier's regression tests. The complete rebuild
+experiment took **527.394 seconds** of recorded command time, removed its temporary
+source/install directories and left all **11 owned command groups** gone.
+
+The normal-build experiment used a retained initial driver snapshot. Subsequent
+refinements make cleanup failure invalidate a passing report and expose the
+candidate-binding CLI options. Those refinements are checked by regression tests
+and the current verifier against the real candidate files. A deliberate candidate
+alteration with a matching updated sidecar digest is rejected as non-reproducible;
+the original candidate copy is restored afterward. The production binary and main
+checkout are untouched by that negative check. The current driver was also
+cancelled during a live native Zig compilation: exit **143**, report `cancelled`,
+working directories removed, and all **eight** recorded process identities gone.
+
+A required existing CI check exposed a separate defect, tracked as **#415**:
+`test-smoke-cleanup.py` timed out because its fake TUI emitted the old CFD screen
+marker, and normal quit failed to restore the original terminal attributes. The
+fixture now emits `Backend: Auto` after navigation and restores its saved termios
+on normal quit. Its deliberately persistent, SIGTERM-ignoring descendant remains
+part of the regression. All **four** paths pass with the intended exits:
+normal **0**, startup failure **1**, external termination **143**, and termination
+during cleanup **143**. Every owned descendant is absent afterward. Production UI
+code did not change, so no desktop visual test or screenshot was performed.
+
+Validation: **8 Python verifier regressions** pass (integrity, architecture,
+missing/duplicate native variants, exact embedded bytes, symlinks, timeout cleanup,
+cleanup-failure status and changed upload candidates); release/build contracts
+have **9 pass, 1 conditional skip**, 60 assertions. Python compilation, repository
+typecheck/lint and workflow actionlint pass. Documentation/security checks are
+recorded in the evidence archive. The security inventory has **795 paths:
+771 pending, 18 fixed, 6 reviewed-clean**; no security gate is closed.
+
+GitHub's registered runner inventory currently contains only the online Linux x64
+`aerotui-omarchy` runner. macOS SDK provisioning, native Windows/ARM64/macOS execution,
+signing/notarization, deterministic archives, SBOM/provenance and the other R8/R10
+gates remain open. #414 remains open for that remaining scope; #415 is fixed
+locally pending integration/CI delivery. No workflow was dispatched or artifact
+published. Scientific CFD qualification and student acceptance are unchanged.
+
+Evidence: `.worktrees/release-evidence/executable-reproducibility-20260907/`.

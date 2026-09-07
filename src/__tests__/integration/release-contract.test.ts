@@ -52,6 +52,17 @@ describe("release integrity contract", () => {
 		expect(releaseWorkflow).toContain("--version");
 	});
 
+	test("release upload is gated by independent builds of every candidate target", () => {
+		const verification = releaseWorkflow.indexOf("Verify independent frozen builds");
+		expect(verification).toBeGreaterThan(releaseWorkflow.indexOf("Verify native compiled TUI"));
+		expect(verification).toBeLessThan(releaseWorkflow.indexOf("softprops/action-gh-release"));
+		const step = releaseWorkflow.slice(verification, releaseWorkflow.indexOf("Create / update GitHub Release"));
+		for (const target of ["bun-linux-x64", "bun-linux-arm64", "bun-windows-x64", "bun-darwin-x64", "bun-darwin-arm64"]) expect(step).toContain(`--target ${target}`);
+		expect(step).toContain('--revision "$GITHUB_SHA"');
+		expect(step).toContain('--candidate-dir "$GITHUB_WORKSPACE/dist"');
+		expect(step).toContain('--candidate-cache "$GITHUB_WORKSPACE/node_modules/.cache/aerotui-native"');
+	});
+
 	test("auto-tag paths commit the selected package version before tagging", () => {
 		for (const source of [releaseHelper, fullReleaseWorkflow]) {
 			const versionUpdate = source.indexOf("package.json");

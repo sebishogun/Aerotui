@@ -129,6 +129,43 @@ Evidence: `.worktrees/release-evidence/combining-input-20260907/`.
   removing that specific lock. Ordinary failure/cancellation removes owned staging
   and locks in `finally`.
 
+## Reproduce the complete executable
+
+`python3 scripts/ci/check-build-reproducibility.py` exports an explicit Git
+revision into two fresh source directories, one containing spaces and Unicode.
+It runs a fresh `bun install --frozen-lockfile` and the ordinary build for every
+requested target in each directory. The two native preparation caches are
+separate. HOME and the normal Bun package cache are preserved. The command
+requires a POSIX build host, Python 3.9+, Git, tar/xz and the Bun version pinned
+by the exported revision's `packageManager`.
+
+```sh
+python3 scripts/ci/check-build-reproducibility.py \
+  --bun "$(command -v bun)" --revision HEAD \
+  --target bun-linux-x64 --target bun-linux-arm64 --target bun-windows-x64 \
+  --output /tmp/aerotui-new-reproducibility-evidence
+```
+
+Use a **new** output directory. The report records the exact commit/source archive,
+Bun executable/version, lockfile, target/architecture, executable/native hashes,
+command outcomes and cleanup. It independently inspects executable formats and
+native bytes rather than trusting filenames or sidecars. A failed or cancelled
+run cannot report success. Commands have deadlines and owned process groups;
+source/install working directories are removed on success, failure and
+cancellation. Binaries, native manifests/libraries and logs remain as evidence.
+No desktop TUI or publication is part of this command.
+
+Release automation passes all five targets and additionally supplies
+`--candidate-dir "$GITHUB_WORKSPACE/dist"` and
+`--candidate-cache "$GITHUB_WORKSPACE/node_modules/.cache/aerotui-native"`.
+This requires the **actual upload files** to match the independent rebuilds;
+matching two unrelated rebuilds does not permit uploading different bytes.
+The candidate filenames are `aerotui-linux-x64`, `aerotui-linux-arm64`,
+`aerotui-windows-x64.exe`, `aerotui-darwin-x64` and `aerotui-darwin-arm64`,
+with their `.native.json` sidecars. The gate runs before publication and still
+requires the macOS SDK. Signing/notarization, native execution acceptance,
+SBOMs and deterministic release archives are separate release gates.
+
 ## Remaining native delivery work
 
 - Provision an Apple SDK for macOS builds (`SDKROOT`/`MACOS_SDK_PATH`, or Xcode
@@ -146,8 +183,11 @@ Evidence: `.worktrees/release-evidence/combining-input-20260907/`.
   with the same inputs in different temporary locations on this Linux host.
   The final Linux x64 library is 6,022,696 bytes, down from 26,310,512 bytes;
   the complete Linux executable is 129,005,696 bytes (the preceding input-fix
-  candidate was 169,408,640 bytes). Full executable reproducibility, macOS and
-  execution on the other platforms still require independent proof.
+  candidate was 169,408,640 bytes). The complete Linux x64, Linux ARM64 and
+  Windows x64 executables also match across two fresh frozen installs/source
+  exports of commit `48d85bd8`, including a path with spaces and Unicode. macOS,
+  native execution on the other platforms, and signed/archive reproducibility
+  still require independent proof.
   Complete signing, release provenance and the startup matrix.
 - Complete the other full-release gates. The earlier candidate screenshots
   continue to cover the unchanged native behavior; packaging-only edits do not
