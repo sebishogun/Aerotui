@@ -4978,3 +4978,85 @@ The run is still active at this entry; there is no terminal result or acceptance
 claim. It opens no desktop window. Numerical convergence alone cannot replace
 surface/moment assessment, reference uncertainty, mesh/geometry error or an
 independent scientific review. **Zero CFD configurations are qualified.**
+
+## 2026-09-08 — Deterministic archive candidates and native Linux acceptance (#425)
+
+`eb6ede87bf30f0ccec72dac717e7a6bec8b3cb77` adds the local archive builder,
+strict target/asset manifest contract, bounded archive/file readers and public
+verification commands. `661d5c400b6e568295425c385e7e43f402a05a3a` additionally
+rejects `.incomplete` candidates at the public verification boundary, including
+an interrupted output that already has metadata. The marker regression failed
+before the fix and passes afterward. The initial archive/manifest tests failed
+because the modules did not exist; the final three-file selection passes
+**41 tests / 116 assertions**.
+
+Two real builds on clean `eb6ede87`, using one checkout and dependency tree but
+separate output paths, completed in **14.223 s / 14.702 s**. Archives, candidate
+manifests, assembly provenance and SHA256SUMS match byte for byte. This is archive
+reproducibility evidence, not a replacement for independent frozen source builds.
+The source remained unchanged throughout the native comparison.
+
+- Linux archive: `aerotui-0.7.2-linux-x64.tar.gz`, **52,933,746 bytes**,
+  SHA-256 `4e243848fd79cf11dd36441beb2df2d70d8cb18c3d2de6fa04d30d3a7330b869`.
+- Archived executable: **129,013,888 bytes**, SHA-256
+  `9f656946c9cdafe7aebd3e8940553dfaf1673d25152a2b7e34a36b7fb878e341`.
+- Both builders execute the extracted matching-host executable's `--version`;
+  a separate native verifier also passes (**4.528 s**). It reports `AeroTUI v0.7.2`.
+- Clean Debian bookworm x64, image digest
+  `96e378d7e6531ac9a15ad505478fcc2e69f371b10f5cdf87857c4b8188404716`,
+  UID 65534, no network/Bun/source checkout, read-only root and private executable
+  tmpfs: checksum, tar extraction, native version and NACA 2412 catalogue search
+  pass in **1.962 s**. The owned process group and container are gone.
+- The Debian harness initially expected Docker's missing-object wording and
+  falsely failed its final cleanup assertion. Exact container inspection returned
+  `No such container`, confirming removal. The original and corrected receipts
+  are retained; the native test was not repeated.
+- Independent Python tarfile/zipfile readers recover exact synthetic payloads
+  for all five archive targets, validate entry metadata and compare identical
+  output across different paths and UTC/Pacific-Kiritimati time zones. This is
+  format interoperability, not native macOS/Windows/ARM execution.
+- Required-release and required-signing checks reject the host candidate. The
+  corrected verifier subsequently rechecks the existing archive read-only and
+  rejects an incomplete candidate through the actual CLI.
+
+The implementation's focused checks plus security inventory and current-state
+docs passed; typecheck and lint (675 files) pass. No UI code changed and no desktop
+window was opened. The inventory now contains **812 paths / 788 pending / 18 fixed /
+6 reviewed-clean**. The candidate emits no final `release-manifest.json`: pinned
+SPDX generation, trusted native receipt collection, signatures/notarization,
+other native targets and package/installer integration remain open. No assets,
+tags or workflows were published/dispatched. Evidence is retained in
+`.worktrees/release-evidence/archive-candidates-425-20260908/`.
+
+## 2026-09-08 — Investigate stable TypeScript 7 migration (#427)
+
+The user requested a compiler-upgrade task and compatibility investigation.
+[Issue #427](https://github.com/sebishogun/Aerotui/issues/427) tracks the migration;
+[the investigation](../plans/2026-09-08-typescript-7-investigation.md) records the
+verified latest stable version (7.0.2), exact source snapshot, diagnostics,
+performance, dependency-resolution checks and remaining risks.
+
+On isolated source `661d5c40`, native TypeScript 7 rejects the existing `baseUrl`
+and six non-relative path substitutions. Removing `baseUrl` and prefixing those
+substitutions with `./` produces zero errors without application source changes.
+Three sequential checks per compiler yield medians **7.285 s (5.9.3) / 1.198 s
+(7.0.2)**, a **6.083×** speedup. Maximum child-process RSS medians are 929,892 /
+862,872 KiB; this does not measure aggregate process-tree memory. The initial
+harness found GNU time missing before launching a compiler, retained that failure,
+and reused the snapshot with a fresh Python timing wrapper per check.
+
+A second private export with its own dependency installation confirms that the
+old frozen lockfile rejects the version change, a regenerated lockfile installs
+7.0.2, the repeated frozen install passes, and `bun run typecheck` passes.
+Lifecycle scripts were disabled, so native OpenTUI preparation/build and CI
+acceptance are not claimed. The root and bun-ffi-structs TypeScript-5 peer ranges
+remain to resolve even though Bun permits the installation. Direct probes confirm
+the legacy compiler API is absent in 7.0.2; an ignore-disabled scan found no current
+external consumers in source/scripts/installed dependency JS/TS.
+
+The actual release compiler, package metadata and tsconfig remain unchanged at
+5.9.3. This improvement targets checking/editor tooling; Bun still builds the
+application executable. Evidence is retained in
+`.worktrees/release-evidence/typescript-427-20260908/`. The issue remains open for
+migration implementation, peer compatibility, normal lifecycle/CI/native build
+and editor/platform acceptance. No TUI visual test was needed or run.

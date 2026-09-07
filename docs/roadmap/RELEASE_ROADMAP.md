@@ -662,6 +662,11 @@ data-loss or correctness defect remains.
 
 ### R8 — Native executable and owned runtime assets
 
+- [ ] Migrate developer/CI checking to stable TypeScript 7 (#427). The isolated
+  [investigation](../plans/2026-09-08-typescript-7-investigation.md) passes 7.0.2
+  after removing `baseUrl` and making path substitutions relative, with a local
+  median improvement from 7.29 s to 1.20 s. Peer contracts, normal installation,
+  native CI/build and editor acceptance remain; the release compiler is still 5.9.3.
 - [ ] Complete stripped native artifact acceptance/reproducibility (#414).
   Linux x64/ARM64 and Windows x64 raw executables now reproduce across fresh
   frozen installs of one commit, with the upload candidates checked against both
@@ -731,8 +736,10 @@ publication controls are prepared and separately verified before public access.
   also rejects changed upload candidates. Deterministic single-executable archive
   assembly, candidate metadata/checksums and bounded verification are implemented
   under #425; see [local artifact assembly](../guides/release-artifact-assembly.md).
-  Native acceptance of the real archived candidate is still pending at this
-  implementation checkpoint. Complete the other targets, pinned SPDX generation,
+  Two builds from `eb6ede87` produce identical Linux x64 archives/metadata; native
+  archive extraction/version/catalogue acceptance passes in clean Debian. This
+  uses one checkout/dependency tree and does not replace the independent frozen
+  source build gate. Complete the other targets, pinned SPDX generation,
   trusted native receipts and canonical full release manifest/build provenance.
   Keep signing/notarization metadata separate from reproducibility comparisons
   where those operations introduce nondeterministic data.

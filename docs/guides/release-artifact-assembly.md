@@ -26,8 +26,9 @@ timeout 120s bun run release:verify -- \
 Repeat the build with a different output directory and the same source commit,
 Bun runtime and epoch to compare archive, provenance and candidate-manifest
 bytes. `SOURCE_DATE_EPOCH` may supply the epoch instead of the flag. Existing
-output directories are refused; failed builds retain `.incomplete` and never
-produce a complete candidate receipt. The owned build directory is removed.
+output directories are refused; failed builds retain `.incomplete`, and public
+verification rejects any directory with that marker even if metadata was already
+written. The owned build directory is removed.
 
 Targets are `bun-linux-x64`, `bun-linux-arm64`, `bun-windows-x64`,
 `bun-darwin-x64` and `bun-darwin-arm64`. Pass a comma-separated selection.
