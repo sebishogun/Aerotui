@@ -728,7 +728,12 @@ publication controls are prepared and separately verified before public access.
 - [ ] Build versioned archives from one clean candidate commit with deterministic
   inputs. Raw Linux x64/ARM64 and Windows x64 executable identity is proven by
   independent source exports/frozen installs of `48d85bd8`; the maintained checker
-  also rejects changed upload candidates. Archives and the other targets remain. Generate the canonical manifest, checksums, SPDX SBOM and provenance.
+  also rejects changed upload candidates. Deterministic single-executable archive
+  assembly, candidate metadata/checksums and bounded verification are implemented
+  under #425; see [local artifact assembly](../guides/release-artifact-assembly.md).
+  Native acceptance of the real archived candidate is still pending at this
+  implementation checkpoint. Complete the other targets, pinned SPDX generation,
+  trusted native receipts and canonical full release manifest/build provenance.
   Keep signing/notarization metadata separate from reproducibility comparisons
   where those operations introduce nondeterministic data.
 - [ ] Render shell/PowerShell installers and Homebrew/WinGet/Scoop/AUR/DEB/RPM

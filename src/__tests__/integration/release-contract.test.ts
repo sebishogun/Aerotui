@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { TARGETS } from "../../../scripts/release/manifest";
+import { RELEASE_TARGETS } from "../../../scripts/native-opentui-manifest";
 
 const root = process.cwd();
 const packageJson = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
@@ -26,6 +28,10 @@ function workflowDispatchInputs(source: string): string[] {
 }
 
 describe("release integrity contract", () => {
+	test("archive and native build targets cannot drift apart", () => {
+		expect(Object.keys(TARGETS).sort()).toEqual(Object.keys(RELEASE_TARGETS).sort());
+	});
+
 	test("source metadata uses a releasable semantic version", () => {
 		expect(packageJson.version).toMatch(/^\d+\.\d+\.\d+$/);
 	});
