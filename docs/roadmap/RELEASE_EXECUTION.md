@@ -3690,3 +3690,37 @@ reviewed-clean. The two new source/test paths remain pending audit.
 The fresh 9,000-step fine-grid solve remains active under its unchanged inputs
 and deadline. Zero CFD configurations are qualified. Dedicated-tab integration,
 full numerical, installer/platform, security and student gates remain open.
+
+## 2026-09-07 — Preserve polar ownership in the neutral CFD migration (#403)
+
+The shared orchestrator now supports sequential polar sweeps. It snapshots and
+validates every angle before preparing a case, chooses one backend for the whole
+sweep, and awaits each result-persistence callback before the next solve. A
+solver failure stops the sequence without an implicit retry. Subsequent points
+recheck the selected backend's capability report: changes to executable paths,
+version, setup revision or support evidence stop before another case is prepared.
+This uses the existing cached probes; it does not qualify new runtime identities
+or close #390. The explicitly selected tutorial retains its unit-area contract.
+
+The neutral controls store retains compact polar points with common result IDs,
+convergence/support metadata and unavailable transition/Ncrit values. It keeps
+only the current full result/history for viewing. Manual cancellation waits for
+cleanup and preserves completed points; geometry/settings changes invalidate
+ownership so late callbacks cannot republish old results. A fully completed but
+unconverged polar remains diagnostic and fails acceptance.
+
+Verification: **548 pass, 0 fail, 2,721 assertions across 30 affected files**
+(25.43 seconds), including 18 new sweep/ownership cases. Typecheck and lint pass.
+One new test initially used iterable spread on an ArrayLike declaration; it now
+uses Array.from, and its owning test file passes again. The standalone Linux x64
+build passes with 1,811 runtime assets. These are solver-free checks, not native
+sweep or release acceptance. No rendered UI changed and no new screenshot run
+was performed. The running fine-grid solve was not restarted or modified.
+
+Tasks 28/29 remain open: connect the tab/viewer/global cancellation to the neutral
+store, render truthful controls/results/comparison, preserve useful field views
+and settings, and perform focused interaction/screenshot acceptance in workspace
+1. Evidence is retained at
+`.worktrees/release-evidence/cfd-neutral-sweep-20260907/`. The inventory remains
+770 paths, 746 pending, 18 fixed and six reviewed-clean. Zero CFD configurations
+are qualified; the other full-release gates remain open.

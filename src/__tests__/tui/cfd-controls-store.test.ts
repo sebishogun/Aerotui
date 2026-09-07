@@ -144,3 +144,65 @@ describe("neutral CFD controls and ownership", () => {
 		expect(store.error()).toContain("Pressure not settled");
 	});
 });
+
+describe("neutral CFD polar ownership", () => {
+	test("retains compact point evidence and result IDs without duplicating full histories", async () => {
+		let h: ReturnType<typeof harness>;
+		h = harness({ sweep: async (input, alphas, options) => {
+			for (let index = 0; index < alphas.length; index++) {
+				let actual = createCfdRequest({ ...input, alpha: alphas[index] });
+				const solved = await h.run(actual, { ...options, onRequest: request => { actual = request; options.onRequest?.(request); } });
+				await options.onPoint?.(solved, actual, index);
+			}
+			return { backend: "su2", requestedPoints: alphas.length, completedPoints: alphas.length, cancelled: false, failures: [], remainingAlphas: [] };
+		} });
+		expect(await h.store.start("polar", [1, 2])).toBe(true);
+		const polar = h.store.polar()!;
+		expect(polar.points.map(point => point.alpha)).toEqual([1, 2]); expect(polar.points.map(point => point.cfd?.resultId)).toEqual(["1".padStart(32, "0"), "2".padStart(32, "0")]);
+		expect(polar.cfd).toMatchObject({ requestedPoints: 2, completedPoints: 2, remainingAlphas: [], failures: [] });
+		expect(Number.isNaN(polar.Ncrit)).toBe(true); expect(Number.isNaN(polar.points[0].Top_Xtr)).toBe(true);
+		expect("coefficientHistory" in polar.points[0]).toBe(false); expect(h.store.result()?.request.alpha).toBe(2);
+	});
+	test.each(["manual", "geometry", "settings"] as const)("%s cancellation waits for cleanup and handles completed points truthfully", async kind => {
+		const paused = deferred<void>(), cleanup = deferred<void>(); let h: ReturnType<typeof harness>;
+		h = harness({ sweep: async (input, alphas, options) => {
+			let actual = createCfdRequest({ ...input, alpha: alphas[0] });
+			const solved = await h.run(actual, { ...options, onRequest: request => { actual = request; options.onRequest?.(request); } });
+			await options.onPoint?.(solved, actual, 0); paused.resolve(); await cleanup.promise;
+			return { backend: "su2", requestedPoints: 3, completedPoints: 1, cancelled: true, failures: [], remainingAlphas: [2, 3] };
+		} });
+		const running = h.store.start("polar", [1, 2, 3]); await paused.promise;
+		expect(h.store.polar()?.points).toHaveLength(1);
+		if (kind === "manual") h.store.cancel(); else if (kind === "geometry") h.store.setAirfoil(generateNACA4("2412")); else h.store.update({ mach: 0.2 });
+		expect(h.store.running()).toBe(true); expect(await h.store.start()).toBe(false);
+		cleanup.resolve(); expect(await running).toBe(false); expect(h.store.running()).toBe(false);
+		if (kind === "manual") {
+			expect(h.store.polar()?.points).toHaveLength(1); expect(h.store.polar()?.cancelled).toBe(true); expect(h.store.polar()?.cfd?.remainingAlphas).toEqual([2, 3]);
+			expect(h.store.error()).toContain("cancelled");
+		} else { expect(h.store.polar()).toBeNull(); expect(h.store.result()).toBeNull(); }
+	});
+	test("snapshots the complete angle list before asynchronous setup detection", async () => {
+		const scan = deferred<CollectedDependencyReport>(), angles = [1, 2]; let captured: readonly number[] = [];
+		const { store } = harness({ detect: () => scan.promise, sweep: async (_input, alphas) => {
+			captured = alphas; return { backend: "su2", requestedPoints: 2, completedPoints: 0, cancelled: false, failures: [{ alpha: 1, error: "solver unavailable" }], remainingAlphas: [2] };
+		} });
+		const running = store.start("polar", angles); angles[0] = 99; scan.resolve(report());
+		expect(await running).toBe(false); expect(captured).toEqual([1, 2]); expect(store.polar()?.cfd?.failures[0].error).toBe("solver unavailable");
+	});
+});
+
+test("an entirely completed but unconverged polar keeps evidence and fails acceptance", async () => {
+	let h: ReturnType<typeof harness>;
+	h = harness({ sweep: async (input, alphas, options) => {
+		for (let index = 0; index < alphas.length; index++) {
+			let actual = createCfdRequest({ ...input, alpha: alphas[index] });
+			const base = await h.run(actual, { ...options, onRequest: request => { actual = request; options.onRequest?.(request); } });
+			const solved = createCfdResult({ ...base, convergence: { ...base.convergence, state: "unconverged", reasons: ["Pressure not settled"] } });
+			await options.onPoint?.(solved, actual, index);
+		}
+		return { backend: "su2", requestedPoints: 2, completedPoints: 2, cancelled: false, failures: [], remainingAlphas: [] };
+	} });
+	expect(await h.store.start("polar", [1, 2])).toBe(false); expect(h.store.polar()?.cfd?.completedPoints).toBe(2);
+	expect(h.store.polar()?.convergenceStats?.convergedPoints).toBe(0); expect(h.store.error()).toContain("Pressure not settled");
+	expect(h.store.polar()?.points.every(point => point.cfd?.reasons[0] === "Pressure not settled")).toBe(true);
+});

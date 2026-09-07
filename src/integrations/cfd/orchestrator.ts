@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type {
 	CfdBackend,
 	CfdCapabilityReport,
@@ -95,6 +96,21 @@ export interface CompareCfdOptions extends RunCfdOptions {
 	readonly reference?: CfdCoefficientReference;
 	/** Monotonic clock seam for deterministic runtime tests. */
 	readonly clock?: () => number;
+}
+
+export interface CfdSweepOptions extends RunCfdOptions {
+	readonly tutorial?: boolean;
+	/** Awaited before starting another point; consumers can persist and release histories. */
+	readonly onPoint?: (result: CfdResult, request: CfdRequest, index: number) => void | Promise<void>;
+}
+
+export interface CfdSweepOutcome {
+	readonly backend: CfdBackendId;
+	readonly requestedPoints: number;
+	readonly completedPoints: number;
+	readonly cancelled: boolean;
+	readonly failures: readonly { readonly alpha: number; readonly error: string }[];
+	readonly remainingAlphas: readonly number[];
 }
 
 function cancellation(backend?: CfdBackendId): never {
@@ -424,4 +440,76 @@ export async function compareCfd(
 	const deltas: CfdComparisonDelta[] = [];
 	for (let i = 1; i < runs.length; i++) deltas.push(comparisonDelta(runs[0], runs[i]));
 	return Object.freeze({ request, runs: Object.freeze(runs), deltas: Object.freeze(deltas) });
+}
+
+/** One backend for an entire validated sweep, with no implicit solver retries. */
+export async function runCfdSweep(
+	input: CfdRequestInput,
+	alphas: readonly number[],
+	options: CfdSweepOptions = {},
+): Promise<CfdSweepOutcome> {
+	if (alphas.length === 0 || alphas.length > 1000) {
+		throw new CfdError("unsupported-request", "A CFD polar requires 1 to 1000 points", { retryable: false });
+	}
+	// Canonicalize all inputs before the first await. An invalid later angle must
+	// not consume a solver run, and input edits must not change a queued point.
+	const requests = alphas.map(alpha => createCfdRequest({ ...input, alpha,
+		...(options.tutorial ? { backend: "openfoam", reference: { ...input.reference, area: input.reference?.area ?? 1 } } : {}),
+	}));
+	const signal = requests[0].signal;
+	requireActive(signal);
+	registerBuiltInCfdBackends();
+	let selection: SelectedCfdBackend | undefined;
+	if (options.tutorial) {
+		selection = await selectOpenFoamTutorialBackend(requests[0], undefined, options.emit);
+		for (const request of requests.slice(1)) await selectOpenFoamTutorialBackend(request, selection.capability, options.emit);
+	} else {
+		const ids = input.backend && input.backend !== "auto" ? [input.backend] : CFD_BACKEND_PREFERENCE_BY_PRESET[requests[0].preset];
+		const backends = ids.map(id => getCfdBackend(id));
+		const reports = await probeBackends(backends, signal);
+		requireActive(signal);
+		let rejected: unknown;
+		for (const backend of backends) {
+			const capability = reports[backend.id]!;
+			try {
+				for (const request of requests) validateExplicitSelection(request, backend, capability, options.emit);
+				selection = Object.freeze({ backend, capability }); break;
+			} catch (error) {
+				if (!(error instanceof CfdError) || error.code !== "unsupported-request") throw error;
+				rejected ??= error;
+			}
+		}
+		if (!selection) throw rejected ?? new CfdError("unsupported-request", "No qualified CFD backend supports every polar point", { retryable: false });
+	}
+	let completedPoints = 0, next = 0;
+	const failures: { alpha: number; error: string }[] = [];
+	for (; next < requests.length; next++) {
+		if (signal.aborted) break;
+		const request = requests[next];
+		try {
+			if (next > 0) {
+				const current = await probeBackend(selection.backend, signal);
+				requireActive(signal);
+				if (!isDeepStrictEqual(current, selection.capability)) {
+					throw new CfdError("unsupported-request", "CFD installation or support changed during the polar; check the setup again", {
+						backend: selection.backend.id, retryable: false,
+					});
+				}
+			}
+			options.onRequest?.(request);
+			const result = await executeSelection(request, selection, event => options.emit?.({ ...event,
+				message: `Point ${next + 1}/${requests.length}, α=${request.alpha}°: ${event.message}`,
+			}));
+			await options.onPoint?.(result, request, next);
+			if (result.status === "completed") completedPoints++;
+			else { failures.push({ alpha: request.alpha, error: `CFD process ${result.status}` }); next++; break; }
+		} catch (error) {
+			if (!signal.aborted) {
+				failures.push({ alpha: request.alpha, error: error instanceof Error ? error.message : String(error) }); next++;
+			}
+			break;
+		}
+	}
+	return Object.freeze({ backend: selection.backend.id, requestedPoints: requests.length, completedPoints,
+		cancelled: signal.aborted, failures: Object.freeze(failures), remainingAlphas: Object.freeze(requests.slice(next).map(request => request.alpha)) });
 }

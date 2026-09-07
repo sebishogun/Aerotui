@@ -10,6 +10,7 @@ import {
 	compareCfd,
 	inspectCfdSupport,
 	runCfd,
+	runCfdSweep,
 	runOpenFoamTutorialCfd,
 } from "../../../integrations/cfd/orchestrator";
 import {
@@ -381,5 +382,85 @@ describe("immutable request observation for TUI ownership", () => {
 		const controller = new AbortController(); controller.abort(); let observed = false;
 		await expect(runCfd({ ...input, signal: controller.signal }, { onRequest: () => { observed = true; } })).rejects.toThrow("cancelled");
 		expect(observed).toBe(false);
+	});
+});
+
+
+describe("neutral sequential CFD polar", () => {
+	test("validates the whole sweep before preparing, then selects one backend for every point", async () => {
+		const events: string[] = [], observed: CfdRequest[] = [], saved: string[] = [];
+		const foam = fakeBackend("openfoam", { events });
+		registerCfdBackend({ ...foam, validate: request => { events.push(`openfoam:validate:${request.alpha}`); return { supported: request.alpha < 6, reasons: ["angle outside evidence"] }; } });
+		registerCfdBackend(fakeBackend("su2", { events }));
+		const output = await runCfdSweep(input, [2, 7], { onRequest: request => observed.push(request), onPoint: async (solved, request) => {
+			expect(events.filter(event => event === "su2:validate")).toHaveLength(2);
+			expect(solved.backend).toBe("su2"); expect(solved.requestId).toBe(request.id); saved.push(solved.requestId);
+		} });
+		expect(events).not.toContain("openfoam:prepare"); expect(events.indexOf("su2:prepare")).toBeGreaterThan(events.lastIndexOf("su2:validate"));
+		expect(output).toMatchObject({ backend: "su2", requestedPoints: 2, completedPoints: 2, cancelled: false, failures: [], remainingAlphas: [] });
+		expect(observed.map(request => request.alpha)).toEqual([2, 7]); expect(new Set(saved).size).toBe(2);
+	});
+	test("an unsupported later angle prevents all execution for an explicit backend", async () => {
+		const events: string[] = []; const backend = fakeBackend("su2", { events });
+		registerCfdBackend({ ...backend, validate: request => ({ supported: request.alpha < 6, reasons: ["angle outside evidence"] }) });
+		await expect(runCfdSweep({ ...input, backend: "su2" }, [2, 7])).rejects.toThrow("angle outside evidence");
+		expect(events).toEqual([]);
+	});
+	test("cancellation between points retains completed accounting and never starts the next point", async () => {
+		const events: string[] = [], controller = new AbortController(); registerCfdBackend(fakeBackend("su2", { events }));
+		const output = await runCfdSweep({ ...input, backend: "su2", signal: controller.signal }, [1, 2, 3], { onPoint: () => { controller.abort(); } });
+		expect(output).toMatchObject({ completedPoints: 1, cancelled: true, remainingAlphas: [2, 3], failures: [] });
+		expect(events.filter(event => event === "su2:execute")).toHaveLength(1);
+	});
+	test("a solver failure stops the sequence without retry or backend fallback", async () => {
+		const events: string[] = []; const backend = fakeBackend("su2", { events });
+		registerCfdBackend({ ...backend, execute: async (prepared, emit) => {
+			if (prepared.request.alpha === 2) throw new CfdError("timeout", "declared solver deadline expired");
+			return backend.execute(prepared, emit);
+		} });
+		const output = await runCfdSweep({ ...input, backend: "su2" }, [1, 2, 3]);
+		expect(output).toMatchObject({ completedPoints: 1, cancelled: false, remainingAlphas: [3], failures: [{ alpha: 2, error: "declared solver deadline expired" }] });
+		expect(events.filter(event => event === "su2:prepare")).toHaveLength(2);
+	});
+	test("tutorial sweep is explicit and preserves the fixed unit-area contract", async () => {
+		const events: string[] = []; registerCfdBackend(fakeBackend("openfoam", { events, support: "diagnostic-only" }));
+		const requests: CfdRequest[] = [];
+		const output = await runCfdSweep(input, [1, 2], { tutorial: true, onRequest: request => requests.push(request) });
+		expect(output.completedPoints).toBe(2); expect(requests.every(request => request.backend === "openfoam" && request.reference.area === 1)).toBe(true);
+		expect(events.indexOf("openfoam:prepare")).toBeGreaterThan(events.lastIndexOf("openfoam:validate"));
+	});
+	test("rejects invalid point budgets before probing", async () => {
+		let probes = 0; const backend = fakeBackend("su2"); registerCfdBackend({ ...backend, probe: async signal => { probes++; return backend.probe(signal); } });
+		for (const alphas of [[], Array(1001).fill(1), [1, Number.NaN]]) await expect(runCfdSweep({ ...input, backend: "su2" }, alphas)).rejects.toThrow();
+		expect(probes).toBe(0);
+	});
+});
+
+describe("CFD sweep evidence continuity", () => {
+	test.each(["version", "setupRevision", "supportManifestRevision", "executablePaths"] as const)("a changed %s stops before preparing another point", async field => {
+		const events: string[] = []; let changed = false; const backend = fakeBackend("su2", { events });
+		registerCfdBackend({ ...backend, probe: async signal => {
+			const report = await backend.probe(signal);
+			return changed ? { ...report, [field]: field === "executablePaths" ? { SU2_CFD: "/other/SU2_CFD" } : "changed" } : report;
+		} });
+		const output = await runCfdSweep({ ...input, backend: "su2" }, [1, 2, 3], { onPoint: () => { changed = true; } });
+		expect(output.completedPoints).toBe(1); expect(output.failures[0]).toMatchObject({ alpha: 2 }); expect(output.failures[0].error).toContain("changed during the polar");
+		expect(output.remainingAlphas).toEqual([3]); expect(events.filter(event => event === "su2:prepare")).toHaveLength(1);
+	});
+	test("immutable queued geometry and angles survive mutations after the first point", async () => {
+		const mutable = { ...input, geometry: { ...input.geometry, x: Array.from(input.geometry.x), y: Array.from(input.geometry.y) }, backend: "su2" as const };
+		const angles = [1, 2], requests: CfdRequest[] = []; registerCfdBackend(fakeBackend("su2"));
+		const output = await runCfdSweep(mutable, angles, { onRequest: request => requests.push(request), onPoint: () => { angles[1] = 99; mutable.geometry.y.fill(9); mutable.reynolds = 99; } });
+		expect(output.completedPoints).toBe(2); expect(requests.map(request => request.alpha)).toEqual([1, 2]);
+		expect(requests[0].geometry.digest).toBe(requests[1].geometry.digest); expect(requests[1].reynolds).toBe(1e6);
+	});
+	test("awaits result persistence before starting another native point", async () => {
+		let saved = false; const backend = fakeBackend("su2");
+		registerCfdBackend({ ...backend, prepare: async (request, capability, emit) => {
+			if (request.alpha === 2) expect(saved).toBe(true);
+			return backend.prepare(request, capability, emit);
+		} });
+		const output = await runCfdSweep({ ...input, backend: "su2" }, [1, 2], { onPoint: async () => { await Promise.resolve(); saved = true; } });
+		expect(output.completedPoints).toBe(2);
 	});
 });

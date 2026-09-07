@@ -1773,7 +1773,10 @@ git commit -m "feat(mcp): expose qualified CFD backends"
 controls store and actual-request observer pass ownership, cancellation, refresh
 and comparison tests. #404 fixes mutable coordinate buffers behind geometry
 hashes. This is a foundation only: the rendered CFD tab and its legacy viewer
-state are not connected yet. Tasks 28 and 29 remain open.
+state are not connected yet. The shared polar path now validates the entire
+angle list before solving, chooses one backend, persists points sequentially,
+and stops on failure or changed setup/support. Manual cancellation preserves
+completed points; input edits invalidate them. Tasks 28 and 29 remain open.
 
 **Files:**
 - Create: `src/tui/stores/cfdControlsStore.ts`
