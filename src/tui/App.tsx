@@ -132,6 +132,7 @@ import {
 	cancelActiveChatRequest,
 } from "./stores/appStore";
 import { cancelCfdRun } from "./stores/cfdViewerStore";
+import { cfdControls } from "./stores/cfdControlsStore";
 import { AirfoilsTab } from "./tabs/AirfoilsTab";
 
 // =============================================================================
@@ -1342,7 +1343,7 @@ export function App() {
 			cancelCfdRun();
 			closeXfoilGraphics();
 			shutdownNeuralFoil();
-			await Promise.allSettled([closePersistentSession(), shutdownXfoilPool(), shutdownVSPAero(), shutdownSetupSessions()]);
+			await Promise.allSettled([closePersistentSession(), shutdownXfoilPool(), shutdownVSPAero(), shutdownSetupSessions(), cfdControls.dispose()]);
 			clearVspSessionModel();
 		},
 		restoreTerminal: () => restoreTerminalAfterShutdown(),
@@ -1547,7 +1548,8 @@ export function App() {
 			!state.selectedPanel &&
 			state.activeTab !== "git" &&
 			state.activeTab !== "vsp" &&
-			state.activeTab !== "design"
+			state.activeTab !== "design" &&
+			state.activeTab !== "cfd"
 		) {
 			toggleGuide();
 			return;

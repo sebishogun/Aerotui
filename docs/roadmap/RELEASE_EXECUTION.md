@@ -3724,3 +3724,50 @@ and settings, and perform focused interaction/screenshot acceptance in workspace
 `.worktrees/release-evidence/cfd-neutral-sweep-20260907/`. The inventory remains
 770 paths, 746 pending, 18 fixed and six reviewed-clean. Zero CFD configurations
 are qualified; the other full-release gates remain open.
+
+
+## 2026-09-07 — Dedicated CFD tab, native TUI evidence and compact actions (#403/#406)
+
+The dedicated tab now uses the neutral controls store for backend/fidelity choices,
+immutable inputs, point/polar/comparison, progress, cancellation and shutdown.
+Controls render before asynchronous setup finishes, and closing setup refreshes
+cached support. The tab no longer suspends its renderer to stream solver stdout.
+OpenFOAM field views, glyphs/streamlines, external cases, alpha distribution and
+Vault saves are retained. SU2 field artifacts can open in ParaView without an
+OpenFOAM installation. Unsupported and unconverged results show their separate
+verdicts, bounded history tails and provenance rather than a success claim.
+
+Real compiled TUI interaction in workspace 1 completed two fresh NACA 2412
+tutorial solves at alpha 5°, Re 1e6 and 2,000 iterations. Both returned exactly
+CL 0.70205599299, CD 0.015915140396 and CM -0.072544300479, with identical geometry,
+mesh and convergence evidence. Runtime was 44.109 and 49.856 seconds. Both are
+completed/unconverged, diagnostic-only: pressure, energy and k residual windows
+still fail. This does not close #399 or qualify a configuration. Separate Escape
+cancellation removed the owned bash/foamRun children while leaving the TUI usable.
+The saved Vault JSON retains the result ID, diagnostic/unconverged metadata and
+unavailable transition/Ncrit values; GUI reload was not part of this checkpoint.
+
+Focused screenshots exposed and fixed header/progress overlap, duplicated failure
+text, a history tail wider than its measured panel, numeric fallback text under
+field graphics, and compact action hints compressed into adjacent rows (#406).
+Final result/field/flow screenshots were inspected at 120×40. The 80×24 action
+regression failed before the fix and passed afterward; its corrected compiled
+screenshot was inspected. No further native solve was needed for that layout fix.
+A capture taken during field loading is labelled as intermediate evidence.
+
+Validation before the final compact fix: 685 pass / 0 fail / 5,086 assertions in
+39 affected files, plus 31 supporting UI tests. After the compact fix, 18 affected
+layout/interaction tests pass / 119 assertions. Final typecheck, lint and standalone
+Linux x64 build pass (1,811 runtime assets). The isolated compiled PTY passes
+normal quit and explicit unsupported CFD/Ctrl-C paths with terminal modes restored.
+Inventory/build-contract checks pass 26 tests, with one compiled-CLI integration
+case skipped. These are scoped checks, not full-suite or release acceptance.
+The security inventory is 777 paths: 753 pending, 18 fixed, six reviewed-clean.
+
+Evidence is retained under `.worktrees/release-evidence/cfd-dedicated-tab-20260907/`:
+source patch, binary hashes, logs, exact owned process records, native cases/results,
+Vault data and screenshots with measured grids. #405 tracks the remaining loss of
+a completed first backend when the next comparison backend fails or is cancelled.
+Tasks 28/29 and full release gates remain open. The unchanged fresh fine-grid
+9,000-step study was observed at iteration 4,029 with its exact solver identity
+live and all 16 immutable input hashes matching; it has no accepted outcome yet.

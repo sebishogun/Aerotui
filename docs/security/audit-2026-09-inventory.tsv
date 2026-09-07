@@ -76,6 +76,7 @@ scripts/docs/generate-learn-docs.ts	8	pending
 scripts/docs/render-equations.ts	5	pending
 scripts/e2e/analysis-plots.sh	8	pending
 scripts/e2e/audit-verify.sh	8	pending
+scripts/e2e/cfd-backends-verify.sh	3	pending
 scripts/e2e/cfd-render-diag.sh	3	pending
 scripts/e2e/chart-visual.sh	8	pending
 scripts/e2e/fea-verify.sh	3	pending
@@ -342,6 +343,8 @@ src/__tests__/tui/app-store.test.ts	8	pending
 src/__tests__/tui/bl-helpers.test.ts	8	pending
 src/__tests__/tui/cfd-conditions-layout.test.tsx	5	pending
 src/__tests__/tui/cfd-controls-store.test.ts	3	pending
+src/__tests__/tui/cfd-field-viewer.test.tsx	3	pending
+src/__tests__/tui/cfd-tab-backends.test.tsx	3	pending
 src/__tests__/tui/cfd-viewer-store.test.ts	3	pending
 src/__tests__/tui/chat-engagement-interaction.test.tsx	5	pending
 src/__tests__/tui/chat-session-actions.test.ts	5	pending
@@ -682,6 +685,10 @@ src/tui/components/TabBar.tsx	8	pending
 src/tui/components/TutorialOverlay.tsx	8	pending
 src/tui/components/VimInput.tsx	8	pending
 src/tui/components/WingDesigner.tsx	8	pending
+src/tui/components/cfd/CfdComparison.tsx	3	pending
+src/tui/components/cfd/CfdControls.tsx	3	pending
+src/tui/components/cfd/CfdFieldViewer.tsx	3	pending
+src/tui/components/cfd/CfdResultSummary.tsx	3	pending
 src/tui/components/design/DesignCompare.tsx	8	pending
 src/tui/components/design/SnapshotGallery.tsx	8	pending
 src/tui/components/design/SnapshotNoteEditor.tsx	8	pending

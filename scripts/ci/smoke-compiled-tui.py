@@ -32,26 +32,30 @@ def main():
     signal.signal(signal.SIGINT, terminate)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=lambda value: Path(value).resolve(strict=True))
+    parser.add_argument("--cfd-backends", action="store_true", help="Exercise explicit unsupported CFD controls and Ctrl-C shutdown")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="aerotui-binary-smoke-") as directory:
         root = Path(directory)
-        for name in ("home", "config", "data", "vault", "output", "tmp", "empty-path"):
+        for name in ("config", "cache", "data", "vault", "output", "tmp", "empty-path"):
             (root / name).mkdir()
         # Prove the executable does not load a working-directory Bun preload.
         (root / "bunfig.toml").write_text('preload = ["./must-not-load.ts"]\n')
         (root / "must-not-load.ts").write_text('throw new Error("UNEXPECTED_BUNFIG_PRELOAD");\n')
         env = {
-            "HOME": str(root / "home"), "XDG_CONFIG_HOME": str(root / "config"),
+            "XDG_CONFIG_HOME": str(root / "config"), "XDG_CACHE_HOME": str(root / "cache"),
             "AEROTUI_HOME": str(root / "data"), "AEROTUI_VAULT": str(root / "vault"),
             "AEROTUI_OUTPUT_DIR": str(root / "output"), "TMPDIR": str(root / "tmp"),
+            "OPENFOAM_BASHRC": str(root / "missing-openfoam-bashrc"),
             "PATH": str(root / "empty-path"), "TERM": "xterm-256color", "LANG": "C.UTF-8",
         }
+        if "HOME" in os.environ:
+            env["HOME"] = os.environ["HOME"]
         master, slave = pty.openpty()
+        original_terminal = termios.tcgetattr(slave)
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
         started = time.monotonic()
         process = subprocess.Popen([str(args.binary)], cwd=root, env=env,
                                    stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
-        os.close(slave)
         transcript = bytearray()
         milestones = {}
 
@@ -95,7 +99,24 @@ def main():
             # OpenTUI can retain '[' and write only 'cfd]' during a diff.
             # Require newly rendered CFD content after the key, not a status
             # token whose unchanged cells need not appear in the byte stream.
-            wait_for("OpenFOAM CFD", offset)
+            wait_for("Backend: Auto", offset)
+            if args.cfd_backends:
+                wait_for("unsupported", offset)
+                offset = len(transcript)
+                os.write(master, b"b")
+                wait_for("OpenFOAM", offset)
+                offset = len(transcript)
+                os.write(master, b"r")
+                wait_for("openfoam:", offset)
+                # Neither explicit point nor comparison may launch a native solve
+                # with the deliberately absent tools. State guards are also covered
+                # by the rendered interaction tests; this is the compiled PTY gate.
+                os.write(master, b"B")
+                deadline = time.monotonic() + 0.4
+                while time.monotonic() < deadline:
+                    read_output()
+                if "Running OpenFOAM" in text_since(0):
+                    raise RuntimeError("Unsupported CFD request started a solver")
             offset = len(transcript)
             os.write(master, b"?")
             wait_for("AeroTUI Help", offset)
@@ -104,12 +125,14 @@ def main():
             deadline = time.monotonic() + 0.2
             while time.monotonic() < deadline:
                 read_output()
-            os.write(master, b"q")
+            os.write(master, b"\x03" if args.cfd_backends else b"q")
             deadline = time.monotonic() + 10
             while process.poll() is None and time.monotonic() < deadline:
                 read_output()
             if process.poll() != 0:
                 raise RuntimeError(f"TUI did not quit successfully: {process.poll()}")
+            if termios.tcgetattr(slave) != original_terminal:
+                raise RuntimeError("TUI did not restore the original terminal mode")
         except Exception:
             # JSON escapes terminal controls before exposing failure diagnostics.
             print(json.dumps({"status": "failed", "terminal_tail": text_since(0)[-5000:]}))
@@ -136,10 +159,11 @@ def main():
                 pass
             process.wait(timeout=2)
             os.close(master)
+            os.close(slave)
             cleaning_up = False
             if requested_exit:
                 raise SystemExit(requested_exit)
-        print(json.dumps({"status": "passed", "milestones_ms": milestones, "exit_code": 0}))
+        print(json.dumps({"status": "passed", "milestones_ms": milestones, "exit_code": 0, "terminal_mode_restored": True, "cfd_backends": args.cfd_backends}))
 
 
 if __name__ == "__main__":

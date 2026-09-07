@@ -5,15 +5,16 @@ import { testRender } from "@opentui/solid";
 import { Layout } from "../../tui/components/Layout";
 import { CfdTab } from "../../tui/tabs/CfdTab";
 import { deselectPanel, focusAndEngagePanel, setActiveTab } from "../../tui/stores/appStore";
-import { cfdAlpha, setCfdAlpha } from "../../tui/stores/cfdViewerStore";
+import { createCfdControlsStore, type CfdControlsStore } from "../../tui/stores/cfdControlsStore";
 
 let setup: TestRendererSetup | undefined;
+let store: CfdControlsStore;
 
 afterEach(() => {
 	setup?.renderer.destroy();
 	setup = undefined;
 	deselectPanel();
-	setCfdAlpha(5);
+	void store?.dispose();
 });
 
 async function settle(): Promise<void> {
@@ -32,26 +33,26 @@ for (const [width, height] of [[80, 24], [100, 30], [120, 40], [160, 40]]) {
 	test(`${width}x${height}: editing and wraparound navigation keep complete CFD controls visible`, async () => {
 		setActiveTab("cfd");
 		focusAndEngagePanel("browser");
-		setCfdAlpha(5);
+		store = createCfdControlsStore({ detect: async () => { throw new Error("No tools in layout fixture"); } });
 		setup = await testRender(() => {
-			const cfd = CfdTab();
+			const cfd = CfdTab(store);
 			return <Layout leftPanel={cfd.browser} centerPanel={<text>Preview</text>} rightPanel={<text>Results</text>} tabBar={<text>Tabs</text>} statusBar={<text>Status</text>} />;
 		}, { width, height });
 		await settle();
-		expect(setup.captureCharFrame()).toContain("Re 6M");
-		press("j");
+		expect(setup.captureCharFrame()).toContain("Backend: Auto");
+		press("j"); press("j"); press("j");
 		press("l");
 		await settle();
-		expect(cfdAlpha()).toBe(5.5);
+		expect(store.settings().alpha).toBe(5.5);
 		let frame = setup.captureCharFrame();
 		expect(frame).toContain("› alpha");
 		expect(frame).toContain("5.5°");
-		press("k");
+		press("k"); press("k"); press("k");
 		press("k"); // wrap from the first condition to the final one
 		await settle();
 		frame = setup.captureCharFrame();
-		expect(frame).toContain("› stop residual");
-		expect(frame).toContain("case default");
+		expect(frame).toContain("› reference case");
+		expect(frame).toContain("published case");
 		expect(frame).toContain("Status");
 	});
 }

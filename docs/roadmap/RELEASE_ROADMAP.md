@@ -482,8 +482,12 @@ SU2 requires a qualified steady tuple, and OpenFOAM retains its tutorial diagnos
 Point and sweep consumers preserve completion/convergence/support and cancellation.
 Task 27 now also exposes generic SU2 schemas and bounds multi-point replies to
 64 KiB, with a 64-point request limit and complete result-ID retention. All batch
-conditions are checked before any solve. The dedicated CFD-tab migration remains
-pending. Zero installed CFD configurations are qualified; these
+conditions are checked before any solve. The dedicated CFD tab now uses the shared
+controls and run ownership, preserves field viewing and Vault evidence, and
+renders separate completion/convergence/support verdicts. Focused native TUI
+solve, cancellation and screenshot checks pass locally (#403/#406). Partial
+comparison retention after a later backend failure remains open (#405).
+Zero installed CFD configurations are qualified; these
 command forms do not override the scientific gates. See the [CLI guide](../guides/cfd-cli.md).
 
 A real compiled MCP tutorial run completed and published readable result resources,
@@ -508,7 +512,8 @@ This tutorial is separate from the owned SA refinement family.
 - [x] Keep ordinary automatic section analysis from escalating into CFD (#401):
   ordinary engines only in routing, config/session restoration, settings and
   cache readback. Explicit SU2/shared-result routing is implemented locally;
-  generic MCP SU2 is also implemented locally; dedicated CFD-tab adoption remains open.
+  generic MCP SU2 and dedicated CFD-tab adoption are also implemented locally;
+  partial-comparison and full release acceptance remain open.
 - [ ] Show separate completion, convergence and qualification verdicts, including
   residual/force failure reasons and result provenance before accuracy claims.
 - [ ] Replace hardcoded model titles and “CFD done” success summaries where they

@@ -371,3 +371,26 @@ for (const [name, probe] of [["owned", probeOpenFOAMCapabilities], ["tutorial", 
 		}
 	});
 }
+
+test("ParaView receives a field filename as literal argv, with no case marker", async () => {
+	const artifact = join(root, "field ' dollar$(no-command) name.vtu"), output = join(root, "paraview-argv");
+	await writeFile(artifact, "<VTKFile />");
+	await writeFile(join(root, "bin", "paraview"), `#!/bin/sh\nprintf '%s\\n' "$@" > ${quote(output)}\n`, { mode: 0o755 });
+	await resetOpenFOAMCache();
+	expect((await openInParaView(artifact, "artifact")).ok).toBe(true);
+	for (let index = 0; index < 100 && !await Bun.file(output).exists(); index++) await Bun.sleep(10);
+	expect(await readFile(output, "utf8")).toBe(`${artifact}\n`);
+	expect(await Bun.file(join(root, "case.foam")).exists()).toBe(false);
+});
+
+test("SU2 field viewing can launch ParaView without an OpenFOAM installation", async () => {
+	const artifact = join(root, "volume.vtu"), output = join(root, "standalone-argv"), previousPath = process.env.PATH;
+	await writeFile(artifact, "<VTKFile />");
+	await writeFile(join(root, "bin", "paraview"), `#!/bin/sh\nprintf '%s\\n' "$@" > ${quote(output)}\n`, { mode: 0o755 });
+	process.env.OPENFOAM_BASHRC = join(root, "missing-activation"); process.env.PATH = `${join(root, "bin")}:${previousPath}`;
+	try {
+		await resetOpenFOAMCache(); expect((await openInParaView(artifact, "artifact")).ok).toBe(true);
+		for (let index = 0; index < 100 && !await Bun.file(output).exists(); index++) await Bun.sleep(10);
+		expect(await readFile(output, "utf8")).toBe(`${artifact}\n`);
+	} finally { process.env.PATH = previousPath; }
+});

@@ -154,6 +154,31 @@ buffer from the measured box. This is non-negotiable; see
 
 ## Session persistence
 
+### CFD controls and evidence
+
+The dedicated CFD tab renders its controls immediately and refreshes setup reports
+asynchronously. `cfdControlsStore` owns settings, immutable requests, cancellation,
+point/polar results and backend comparison. Changing geometry, settings or the
+detected installation invalidates obsolete results. Tab changes preserve owned
+work; shutdown awaits its cleanup. The separate viewer store retains only an
+external `:foam` case selection and the uniform polar point budget.
+
+`b` cycles backend, `Shift+B` compares sequentially, `r` runs a point, `p` runs a
+polar, `Esc` cancels, and `i`/`u` inspect setup/recheck support. `Shift+D` opens
+the shared alpha distribution editor and `Shift+S` saves CFD evidence to the
+Vault. The explicitly selected tutorial uses its fixed OpenFOAM diagnostic
+contract; ordinary fidelity presets require qualified support.
+
+Results retain common convergence/support metadata, typed history tails and lazy
+artifact paths. Unconverged or unqualified results remain amber. OpenFOAM fields
+use `f`/`Shift+F`, with `g`/`s` overlays and engaged-main arrows for rotation.
+`[`/`]` choose a comparison result for viewing/saving; `v` opens its OpenFOAM case
+or SU2 VTU in ParaView. External case selection ends with `x`. Field extraction
+and overlays reject late completions after case changes or unmount. Controls,
+details and action hints scroll without compressing wrapped rows.
+
+### Restored session
+
 The last session is restored from `~/.aerotui/session.json` (last tab, selected airfoil
 by name, analysis settings). First run preselects NACA 2412 so `a`/`p` work immediately;
 selecting an airfoil auto-runs a cheap single point so the Results panel is never empty.

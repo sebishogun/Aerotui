@@ -545,38 +545,29 @@ export function runBashScript(
 
 /**
  * Open a finished case in ParaView — OpenFOAM's built-in viewer. Writes the
- * standard `.foam` stub and launches ParaView detached, forcing the X11 Qt
+ * standard `.foam` stub (or opens a supplied field artifact) and launches ParaView detached, forcing the X11 Qt
  * backend (like the OpenVSP GUI) to dodge Wayland issues.
  */
-export async function openInParaView(caseDir: string): Promise<{ ok: boolean; error?: string }> {
-	const status = await detectOpenFOAMAsync();
-	if (!status.available || !status.bashrc) return { ok: false, error: "OpenFOAM not found" };
-	if (!status.paraviewAvailable) {
-		return { ok: false, error: "ParaView not found — install it to view the case" };
-	}
-	if (!await stat(caseDir).then((entry) => entry.isDirectory(), () => false)) {
-		return { ok: false, error: "no case to view yet — run a solve first" };
-	}
+export async function openInParaView(path: string, kind: "artifact" | "case" = "case"): Promise<{ ok: boolean; error?: string }> {
 	try {
-		// caseDir comes from user input (`:foam <path>`) — NEVER splice it into
-		// a shell string (a quote in the path escaped the old `cd ${shq(caseDir)}`).
-		// Pass it via cwd and hand bashrc over as a positional arg instead.
-		await writeFile(join(caseDir, "case.foam"), "");
-		const proc = spawn(
-			"bash",
-			["-c", 'source "$1" >/dev/null 2>&1 || true; exec paraview case.foam', "paraview-launch", status.bashrc],
-			{
-				cwd: caseDir,
-				detached: true,
-				stdio: "ignore",
-				env: { ...process.env, QT_QPA_PLATFORM: "xcb" },
-			},
-		);
+		const status = await detectOpenFOAMAsync();
+		const target = resolve(path), info = await stat(target).catch(() => null);
+		if (kind === "artifact" ? !info?.isFile() : !info?.isDirectory()) return { ok: false, error: "No case or field artifact to view; run CFD first" };
+		if (kind === "case" && (!status.available || !status.bashrc)) return { ok: false, error: "OpenFOAM not found" };
+		if (status.bashrc && !status.paraviewAvailable) return { ok: false, error: "ParaView not found; install it to view the result" };
+		const directory = kind === "case" ? target : dirname(target);
+		const file = kind === "case" ? join(target, "case.foam") : target;
+		if (kind === "case") await writeFile(file, "");
+		// All user paths are absolute argv values, never shell source text. SU2
+		// VTU artifacts can use ParaView from PATH without requiring OpenFOAM.
+		const proc = status.bashrc
+			? spawn("bash", ["-c", 'source "$1" >/dev/null 2>&1 || exit 127; exec paraview "$2"', "paraview-launch", status.bashrc, file], { cwd: directory, detached: true, stdio: "ignore", env: { ...process.env, QT_QPA_PLATFORM: "xcb" } })
+			: spawn("paraview", [file], { cwd: directory, detached: true, stdio: "ignore", env: { ...process.env, QT_QPA_PLATFORM: "xcb" } });
 		await new Promise<void>((resolve, reject) => { proc.once("spawn", resolve); proc.once("error", reject); });
 		proc.unref();
 		return { ok: true };
-	} catch (e) {
-		return { ok: false, error: e instanceof Error ? e.message : String(e) };
+	} catch (error) {
+		return { ok: false, error: `ParaView could not launch: ${error instanceof Error ? error.message : String(error)}` };
 	}
 }
 

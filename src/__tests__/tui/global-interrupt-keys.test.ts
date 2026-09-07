@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test, mock, spyOn } from "bun:test";
 import { parseKeypress } from "@opentui/core";
 import {
 	closeCommandMode,
@@ -38,7 +38,8 @@ import {
 	isEditorVimToggleKey,
 	type GlobalInterruptKeyEvent,
 } from "../../tui/global-interrupt-keys";
-import { beginCfdRun, cancelCfdRun } from "../../tui/stores/cfdViewerStore";
+import { cfdControls } from "../../tui/stores/cfdControlsStore";
+import { cancelCfdRun } from "../../tui/stores/cfdViewerStore";
 
 function key(
 	name: string,
@@ -85,7 +86,7 @@ function resetState(): void {
 }
 
 beforeEach(resetState);
-afterEach(resetState);
+afterEach(() => { mock.restore(); resetState(); });
 
 describe("global Chat interruption keys", () => {
 	test.each([null, "browser", "main", "results"] as const)(
@@ -219,7 +220,8 @@ describe("global Chat interruption keys", () => {
 
 	test("Chat interruption and CFD cancellation still outrank a focused shared Vim editor", () => {
 		beginChatRequest();
-		const cfdRun = beginCfdRun();
+		const cfdRun = new AbortController();
+		const cancel = spyOn(cfdControls, "cancel").mockImplementation(() => { cfdRun.abort(); return true; });
 		const unregister = registerSharedVimEditorFocus();
 		setEditorVimMode(true);
 		setInputMode(true);
@@ -253,7 +255,8 @@ describe("global Chat interruption keys", () => {
 	});
 
 	test("Ctrl+C prioritizes Chat, then CFD, then exit", () => {
-		const cfdRun = beginCfdRun();
+		const cfdRun = new AbortController();
+		const cancel = spyOn(cfdControls, "cancel").mockImplementation(() => { cfdRun.abort(); return true; });
 		beginChatRequest();
 		let exits = 0;
 
@@ -270,6 +273,9 @@ describe("global Chat interruption keys", () => {
 		expect(exits).toBe(0);
 		expect(cfdKey.stops()).toBe(1);
 
+		handleGlobalCtrlCKey(key("c", true).event, () => exits++);
+		expect(exits).toBe(0); // repeated interrupt still belongs to cleanup
+		cancel.mockReturnValue(false);
 		handleGlobalCtrlCKey(key("c", true).event, () => exits++);
 		expect(exits).toBe(1);
 	});

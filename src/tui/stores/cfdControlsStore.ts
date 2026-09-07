@@ -116,7 +116,7 @@ export function createCfdControlsStore(dependencies: Partial<CfdControlsDependen
 		const entry = catalog().find(item => item.id === selected.preset);
 		const choices = entry?.backends.filter(item => compare || selected.backend === "auto" || selected.backend === item.backend) ?? [];
 		if ((compare ? choices.length === 2 && choices.every(item => item.selectable) : choices.some(item => item.selectable))) return null;
-		return choices.map(item => `${item.backend}: ${item.reasons.join("; ") || item.support}`).join(" | ") || "No CFD backend supports this fidelity";
+		return choices.map(item => `${item.backend}: ${item.reasons.map(reason => reason.startsWith(`${item.backend}: `) ? reason.slice(item.backend.length + 2) : reason).join("; ") || item.support}`).join(" | ") || "No CFD backend supports this fidelity";
 	};
 	const update = (patch: Partial<CfdControlsSettings>): void => {
 		const next = Object.freeze({ ...settings(), ...patch });

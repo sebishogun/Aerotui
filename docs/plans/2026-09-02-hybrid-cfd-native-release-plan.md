@@ -1772,11 +1772,15 @@ git commit -m "feat(mcp): expose qualified CFD backends"
 **2026-09-07 implementation checkpoint:** #403 tracks the migration. The neutral
 controls store and actual-request observer pass ownership, cancellation, refresh
 and comparison tests. #404 fixes mutable coordinate buffers behind geometry
-hashes. This is a foundation only: the rendered CFD tab and its legacy viewer
-state are not connected yet. The shared polar path now validates the entire
+hashes. The dedicated tab now uses this store for controls, point/polar/comparison,
+global cancellation and shutdown, with retained field viewing and Vault saves.
+The shared polar path validates the entire
 angle list before solving, chooses one backend, persists points sequentially,
 and stops on failure or changed setup/support. Manual cancellation preserves
-completed points; input edits invalidate them. Tasks 28 and 29 remain open.
+completed points; input edits invalidate them. Focused compiled TUI evidence covers
+two real tutorial runs, native cancellation, fields and 80×24/120×40 layouts.
+Tasks 28 and 29 remain open for partial-comparison retention (#405) and broader
+acceptance; the tutorial is still unconverged and no runtime is qualified.
 
 **Files:**
 - Create: `src/tui/stores/cfdControlsStore.ts`
@@ -1829,6 +1833,15 @@ git commit -m "refactor(tui): use neutral CFD run state"
 
 ### Task 29: Render Backend Controls, Progress, And Sequential Comparison
 
+**2026-09-07 implementation checkpoint:** Backend/fidelity controls, truthful
+result histories/verdicts, sequential comparison rows, retained OpenFOAM fields,
+SU2 ParaView artifact selection and updated help are implemented locally (#403).
+Visual inspection found and fixed overlapping compact action hints (#406).
+`cfd-backends-verify.sh` accepts a compiled executable and exercises unsupported
+requests, help, Ctrl-C shutdown and terminal restoration in an isolated PTY.
+It does not launch native solvers or substitute for focused screenshots of UI
+changes. #405 still tracks preserving a first result if the second backend fails.
+
 **Files:**
 - Create: `src/tui/components/cfd/CfdControls.tsx`
 - Create: `src/tui/components/cfd/CfdComparison.tsx`
@@ -1875,8 +1888,7 @@ timeout 240s bun test --timeout 60000 \
   src/__tests__/tui/cfd-comparison.test.tsx \
   src/__tests__/tui/cfd-controls-store.test.ts \
   src/__tests__/tui/help-overlay.test.ts
-timeout 180s env AEROTUI_HOME=/tmp/opencode/aerotui-cfd-tui \
-  bash scripts/e2e/cfd-backends-verify.sh
+timeout 180s bash scripts/e2e/cfd-backends-verify.sh /absolute/path/to/compiled-aerotui
 ```
 
 Expected: PASS; terminal state is restored after normal quit, unsupported run, failure, and interruption.

@@ -112,6 +112,9 @@ export function handleGlobalEscapeKey(key: GlobalInterruptKeyEvent): boolean {
 		interruptActiveRequest(key);
 		return true;
 	}
+	if (state.activeTab === "cfd" && !isAnyOverlayOpen() && cancelCfdRun()) {
+		setStatusMessage("Cancelling CFD — waiting for solver cleanup"); key.stopPropagation(); return true;
+	}
 	if (state.selectedPanel && !state.inputMode && !isAnyOverlayOpen()) {
 		deselectPanel();
 		return true;
@@ -134,7 +137,7 @@ export function handleGlobalCtrlCKey(
 		return true;
 	}
 	if (cancelCfdRun()) {
-		setStatusMessage("Cancelling active CFD run — press Ctrl-C again to quit");
+		setStatusMessage("Cancelling active CFD run — waiting for solver cleanup");
 		key.stopPropagation();
 		return true;
 	}

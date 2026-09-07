@@ -5,6 +5,7 @@
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard, useTerminalDimensions } from "@opentui/solid";
 import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
+import { cfdControls } from "../stores/cfdControlsStore";
 import { batchState, state } from "../stores/appStore";
 import { OperationTimer } from "./OperationTimer";
 
@@ -123,6 +124,9 @@ export function StatusBar(props: StatusBarProps) {
 		}
 		if (state.chatStreaming) {
 			return [["Esc", "stop"], ["Ctrl+C", "stop"], ["click", "Stop"]];
+		}
+		if (state.activeTab === "cfd") {
+			return cfdControls.running() ? [["Esc", "cancel CFD"]] : compact() ? [["r", "run"], ["b", "backend"], ["?", "help"]] : [["r", "run"], ["p", "polar"], ["b", "backend"], ["Shift+B", "compare"], ["i", "setup"], ["?", "help"]];
 		}
 		if (compact()) {
 			return state.selectedPanel

@@ -52,6 +52,7 @@ describe("helpSectionForTab", () => {
 		expect(keys).toContain("p");
 		expect(keys).toContain("f");
 		expect(keys).toContain("v");
+		for (const key of ["b / Shift+B", "Esc", "i / u", "Shift+D", "Shift+S", "[ / ]"]) expect(keys).toContain(key);
 	});
 
 	test("Alt+V is the GLOBAL vim toggle — the Chat row says it is app-wide", () => {
