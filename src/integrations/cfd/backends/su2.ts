@@ -20,6 +20,7 @@ import { evaluateSteadyConvergence, type CfdConvergenceEvidence } from "../conve
 import { CfdError, type CfdFailureCode } from "../errors";
 import { convertGmshToSu2 } from "../mesh/convert";
 import { generateGmshAirfoilMesh } from "../mesh/gmsh";
+import type { RetainedGmshMesh } from "../mesh/types";
 import type {
 	CfdArgvRunner,
 	GeneratedGmshMesh,
@@ -476,6 +477,7 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 			request: CfdRequest,
 			capability: CfdCapabilityReport,
 			emitEvent?: CfdEventSink,
+			retainedMesh?: RetainedGmshMesh,
 		): Promise<CfdPreparedCase> {
 			await requireCurrentSu2Setup(capability, request.signal);
 			const selectedGmsh = dependencies.gmshExecutable ?? capability.executablePaths.gmsh ?? gmshExecutable;
@@ -492,8 +494,9 @@ export function createSu2Backend(dependencies: Su2BackendDependencies = {}): Cfd
 			try {
 				const preparedAt = now().toISOString();
 				emit(emitEvent, "preparing-geometry", "Preparing normalized airfoil geometry");
-				emit(emitEvent, "meshing", "Generating and converting the shared Gmsh mesh");
+				emit(emitEvent, "meshing", retainedMesh ? "Reusing and converting the inspected mesh" : "Generating and converting the shared Gmsh mesh");
 				const generatedMesh = await generateGmshAirfoilMesh({
+					retainedMesh,
 					caseDir,
 					geometry: request.geometry,
 					preset: request.mesh,

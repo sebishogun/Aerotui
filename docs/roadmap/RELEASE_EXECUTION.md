@@ -6037,3 +6037,48 @@ runs regenerate through the common mesher. No CFD tuple became qualified; this
 checkpoint does not change the release gates or implement universal presets.
 Evidence is retained under
 `.worktrees/release-evidence/cfd-mesh-preview433-view-20260908/`.
+
+## Reuse the inspected mesh in solver preparation (#433) — 2026-09-08
+
+Point, polar and comparison actions now forward the retained preview identity
+through the shared orchestrator to OpenFOAM and SU2. Each backend copies the
+inspected bytes into its own case instead of invoking Gmsh meshing again. Reuse
+checks geometry digest, physical chord, preset, script digest, Gmsh selection /
+version and the actual file content digest. Different Gmsh selections reject an
+entire comparison before its first preparation. The tutorial rejects this
+selected-airfoil artifact and retains its bundled mesh. Normal qualification
+and backend support gates remain in force.
+
+Copying uses bounded chunked I/O, regular-file checks, before/after file and
+path identities, and a fresh destination that cannot overwrite another file.
+Cancelled or changed copies remove their partial destination. The copied file
+passes the normal structural/span/quality inspection and backend conversion;
+failed-quality previews cannot use reuse to bypass those checks. Converted
+metadata retains the original inspected mesh digest.
+
+The store holds preview files while a solver consumer is active. Input/setup
+invalidation removes the displayed preview immediately, cancels work and defers
+file removal until the consumer settles. Disposal then awaits deferred cleanup.
+Tests cover this ownership through points, polars and comparisons, as well as
+unchanged repeat runs, asynchronous source mutation, changed file contents with
+restored mtime, cancellation and refused overwrites.
+
+A native NACA 0012 medium mesh at 2.5 m chord generated **26,894 cells once**.
+Separate SU2/OpenFOAM cases received byte-identical copies with the same source
+digest. Both native conversions passed, including OpenFOAM `checkMesh` (maximum
+skewness 0.5260, non-orthogonality 41.624°). Copying and inspection took **51 ms /
+34 ms**. All seven native commands exited successfully. No solver was launched;
+preview and case directories were removed, and process ownership receipts show
+the command group is gone.
+
+**253 affected checks pass, 0 fail** across 11 files, including 22 security
+inventory checks. TypeScript, focused Biome, the full Linux x64 build and
+source/binary/native build-input verification pass. Both new files remain
+pending security review: **870 paths / 846 pending / 18 fixed / 6 reviewed-clean**.
+No TUI window was opened for this backend change; the prior focused screenshot
+retry remains pending desktop availability.
+
+#433 stays open for visual/native cross-platform acceptance, viewing saved
+result meshes with their own geometry, and integration/review. No new solver
+qualification or universal preset claim is made. Evidence is under
+`.worktrees/release-evidence/cfd-mesh-preview433-reuse-20260908/`.

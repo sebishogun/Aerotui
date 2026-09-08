@@ -326,6 +326,7 @@ src/__tests__/integrations/cfd/preview-loader.test.ts	3	pending
 src/__tests__/integrations/cfd/process.test.ts	3	pending
 src/__tests__/integrations/cfd/qualification-runner.test.ts	3	pending
 src/__tests__/integrations/cfd/qualification.test.ts	3	pending
+src/__tests__/integrations/cfd/reuse-mesh.test.ts	3	pending
 src/__tests__/integrations/cfd/runtime-audit.test.ts	3	pending
 src/__tests__/integrations/cfd/runtime-identity.test.ts	3	pending
 src/__tests__/integrations/cfd/runtime-mapped.test.ts	3	pending
@@ -607,6 +608,7 @@ src/integrations/cfd/mesh/planar.ts	3	pending
 src/integrations/cfd/mesh/prepare-preview.ts	3	pending
 src/integrations/cfd/mesh/preview-loader.ts	3	pending
 src/integrations/cfd/mesh/preview-worker.ts	3	pending
+src/integrations/cfd/mesh/reuse.ts	3	pending
 src/integrations/cfd/mesh/types.ts	3	pending
 src/integrations/cfd/openfoam/case.ts	3	pending
 src/integrations/cfd/openfoam/command.ts	3	pending

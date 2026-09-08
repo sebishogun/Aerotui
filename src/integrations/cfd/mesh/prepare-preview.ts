@@ -9,7 +9,7 @@ import { createCfdDependencyProbe } from "../../deps/cfd-probe";
 import { generateGmshAirfoilMeshFiles } from "./gmsh";
 import { MeshPreviewLoader } from "./preview-loader";
 import type { CfdPlanarMesh } from "./planar";
-import type { CfdArgvRunner, GeneratedGmshMeshFiles } from "./types";
+import type { CfdArgvRunner, GeneratedGmshMeshFiles, RetainedGmshMesh } from "./types";
 
 const probeGmsh = createCfdDependencyProbe();
 
@@ -21,6 +21,7 @@ export interface PreparedCfdMeshPreview {
 	readonly contextKey: string;
 	readonly files: GeneratedGmshMeshFiles;
 	readonly mesh: CfdPlanarMesh;
+	readonly source: RetainedGmshMesh;
 	release(): Promise<void>;
 }
 
@@ -75,8 +76,11 @@ export async function prepareCfdMeshPreview(
 		if (Math.abs(preview.mesh.inspection.span / files.parameters.span - 1) > 1e-10) {
 			throw new CfdError("invalid-mesh", "Generated mesh span disagrees with the selected physical chord", { retryable: false });
 		}
+		const source: RetainedGmshMesh = Object.freeze({ meshPath: files.meshPath, meshDigest: preview.mesh.inspection.digest,
+			geometryDigest: request.geometry.digest, preset: request.mesh, chord: request.chord,
+			scriptDigest: files.scriptDigest, gmshVersion: files.gmshVersion, executable });
 		return Object.freeze({ geometry: request.geometry, chord: request.chord, preset: request.mesh,
-			contextKey, files, mesh: preview.mesh, release });
+			contextKey, files, mesh: preview.mesh, source, release });
 	} catch (error) {
 		await release();
 		throw error;

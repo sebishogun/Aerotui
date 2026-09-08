@@ -89,6 +89,7 @@ export function createCfdControlsStore(dependencies: Partial<CfdControlsDependen
 	let inputGeneration = 0;
 	let meshGeneration = 0;
 	const meshReleases = new Set<Promise<void>>();
+	let meshInUse: PreparedCfdMeshPreview | null = null, deferredMeshRelease: PreparedCfdMeshPreview | null = null;
 	let active: AbortController | null = null, scan: AbortController | null = null, refreshGeneration = 0, disposed = false;
 	let comparisonPersistence: AbortController | null = null;
 	let pendingRefresh: Promise<void> | undefined, pendingRun: Promise<boolean> | undefined;
@@ -100,6 +101,9 @@ export function createCfdControlsStore(dependencies: Partial<CfdControlsDependen
 		return true; // Repeated interrupts still belong to cleanup, not app exit.
 	};
 	const releaseMesh = (mesh: PreparedCfdMeshPreview): void => {
+		// An invalidated preview disappears immediately, but its files remain
+		// owned until the solver/preparation consuming them acknowledges cleanup.
+		if (mesh === meshInUse) { deferredMeshRelease = mesh; return; }
 		const work = mesh.release(); meshReleases.add(work);
 		void work.catch(failure => { if (!disposed) setError(`Mesh cleanup failed: ${String(failure)}`); })
 			.finally(() => meshReleases.delete(work));
@@ -212,7 +216,9 @@ export function createCfdControlsStore(dependencies: Partial<CfdControlsDependen
 				if (!report() || pendingRefresh) await (pendingRefresh ?? refresh());
 				if (!current()) return false;
 				const reason = disabledReason(kind === "comparison", selected); if (reason) throw new Error(reason);
-				const options: RunCfdOptions = { onRequest: value => { if (current()) { request = value; setActiveRequest(value); } },
+				meshInUse = selected.tutorial ? null : meshPreview();
+				const options: RunCfdOptions = { retainedMesh: meshInUse?.source,
+					onRequest: value => { if (current()) { request = value; setActiveRequest(value); } },
 					emit: event => { if (current()) setProgress(Object.freeze({ ...event })); } };
 				if (kind === "polar") {
 					const points: AeroResult[] = [];
@@ -287,6 +293,8 @@ export function createCfdControlsStore(dependencies: Partial<CfdControlsDependen
 				const failure = resultFailure(solved, selected.tutorial); setError(failure); return !failure;
 			} catch (failure) { if (current()) setError(failure instanceof Error ? failure.message : String(failure)); return false; }
 		})().finally(() => {
+			meshInUse = null;
+			if (deferredMeshRelease) { const mesh = deferredMeshRelease; deferredMeshRelease = null; releaseMesh(mesh); }
 			if (active === controller) { active = null; pendingRun = undefined; setRunning(false); setActiveRequest(null);
 				setProgress(controller.signal.aborted ? { phase: "validating-result", message: "CFD cancelled" } : null); }
 		}); pendingRun = work; return work;
@@ -311,7 +319,8 @@ export function createCfdControlsStore(dependencies: Partial<CfdControlsDependen
 		},
 		async dispose(): Promise<void> {
 			disposed = true; comparisonPersistence?.abort(); cancel(); invalidateMesh(); scan?.abort();
-			await Promise.allSettled([pendingRun, pendingRefresh, ...meshReleases]);
+			await Promise.allSettled([pendingRun, pendingRefresh]);
+			await Promise.allSettled([...meshReleases]);
 		},
 	};
 }

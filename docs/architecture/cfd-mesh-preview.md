@@ -103,10 +103,43 @@ does not invalidate a previous mesh.
 
 This first path is a **2D section** for the low-speed fidelity preset. The fixed
 tutorial uses its own bundled mesh and explicitly refuses this selected-airfoil
-action. Other fidelities have no preview generator yet. The solver still
-regenerates through the same shared mesher; it does not yet consume the exact
-retained preview artifact. Reopening the unchanged preview itself does reuse
-the retained topology and does not launch Gmsh again.
+action. Other fidelities have no preview generator yet. Reopening the unchanged
+preview reuses its retained topology without launching Gmsh again.
+
+## Using the inspected mesh for a solve
+
+Point, polar and comparison actions now pass the preview's immutable source
+identity through the shared orchestrator to both backend preparations. Each
+case receives a separate copy of the exact inspected MSH bytes. Geometry
+digest, physical chord, mesh preset, generator script, Gmsh selection/version
+and file digest must match; mismatch rejects reuse and asks for regeneration.
+A comparison with different Gmsh selections rejects before preparing either
+backend. An absent preview keeps the existing generation path, while the fixed
+tutorial explicitly rejects a selected-airfoil preview. Qualification gates
+still apply before owned solver execution.
+
+The copy reads a bounded regular file in chunks, checks its open-file and path
+identity before/after reading, hashes actual contents, and creates only a new
+case-local file. Existing destination files are never overwritten. Cancellation
+closes handles and removes the partial destination. Reused files go through the
+same structural, physical-span and quality inspection as freshly generated
+meshes, then the backend's normal format conversion/checks. A readable failed
+quality preview cannot become an accepted solver mesh by taking this route.
+The converted mesh metadata preserves the inspected source digest.
+
+The store keeps the preview files alive while a point/sweep/comparison consumes
+them. Input changes hide the preview immediately and cancel the consumer, then
+release the files after consumer cleanup settles. Application disposal also
+awaits deferred file deletion. Repeated runs with unchanged input keep the
+preview for reuse. Direct internal callers supplying `retainedMesh` must keep
+their source file available until their call settles.
+
+A native NACA 0012 / 2.5 m check generates one 26,894-cell mesh, copies identical
+bytes into separate SU2 and OpenFOAM cases, and completes both conversions.
+OpenFOAM's `checkMesh` passes (maximum skewness 0.5260, non-orthogonality 41.624°).
+Copying plus inspection takes 51 ms for the first case and 34 ms for the second.
+All seven meshing/conversion command processes exit successfully; no solver is
+launched, and the preview/case directories are removed afterward.
 
 Native preparation of a NACA 0012 medium mesh at 2.5 m chord produced 26,894
 cells in 543 ms. Its 283 wall vertices match the selected physical model within
@@ -115,9 +148,12 @@ close-ups and about 70–75 ms for warmed whole-model frames at 580×580 pixels;
 the initial model frame takes 115 ms. These timings exclude terminal encoding
 and presentation. They do not replace desktop interaction acceptance.
 
-Affected backend/rendering/TUI checks pass (86 tests), including 80×24 and
+The initial backend/rendering/TUI checks passed (86 tests), including 80×24 and
 120×40 navigation, reopen, remesh, selection/setup invalidation and field-view
-remounting. Full TypeScript, focused Biome and Linux x64 executable build pass.
+remounting. The subsequent reuse checkpoint passes 253 affected checks, including
+adapter/orchestrator forwarding, source mutation, strict quality, cancellation,
+deferred cleanup and security inventory parity. Full TypeScript, focused Biome,
+Linux x64 executable build and source/binary/native inventory verification pass.
 
 ## Remaining acceptance
 
@@ -127,8 +163,8 @@ remounting. Full TypeScript, focused Biome and Linux x64 executable build pass.
   Its owned window/processes closed and temporary preview directory was removed.
 - Check terminal presentation/interaction on large meshes and native Windows /
   macOS, including their graphics/fallback behaviour.
-- Integrate exact retained preview artifacts with solver case preparation and
-  retained result meshes; keep shared OpenFOAM/SU2 ownership and provenance.
+- Add viewing of retained result meshes after reopening a saved case, using its
+  saved geometry and provenance rather than the current airfoil selection.
 - Add full-vehicle/VSP-section and other-fidelity routes only when their actual
   mesh generators and geometry registration are defined and tested.
 

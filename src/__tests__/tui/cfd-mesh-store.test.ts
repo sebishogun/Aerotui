@@ -7,12 +7,17 @@ import { getCfdMeshParameters } from "../../integrations/cfd/mesh/types";
 import type { PreparedCfdMeshPreview } from "../../integrations/cfd/mesh/prepare-preview";
 import { createDependencyReport } from "../../integrations/deps/report";
 import { createCfdControlsStore, type CfdControlsDependencies, type CfdControlsStore } from "../../tui/stores/cfdControlsStore";
+import type { RetainedGmshMesh } from "../../integrations/cfd/mesh/types";
+import { createCfdRequest, createCfdResult } from "../../integrations/cfd/types";
+import { cfdFixture } from "../mcp/cfd-fixture";
 
 const bytes = await readFile(new URL("../fixtures/cfd/gmsh/valid.msh", import.meta.url));
 const stores: CfdControlsStore[] = [];
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
 function artifact(request: CfdRequest, release: () => Promise<void>): PreparedCfdMeshPreview {
 	return { geometry: request.geometry, chord: request.chord, preset: request.mesh, contextKey: request.id, release,
+		source: { geometryDigest: request.geometry.digest, chord: request.chord, preset: request.mesh, scriptDigest: "f".repeat(64),
+			meshPath: "/owned/airfoil.msh", meshDigest: readGmshPlanarMesh(bytes).inspection.digest, gmshVersion: "4.15.2", executable: "/selected/gmsh" },
 		mesh: readGmshPlanarMesh(bytes), files: { geoPath: "/owned/airfoil.geo", meshPath: "/owned/airfoil.msh",
 			gmshVersion: "4.15.2", scriptDigest: "f".repeat(64), parameters: getCfdMeshParameters(request.mesh, request.chord) } };
 }
@@ -29,6 +34,59 @@ function makeStore(overrides: Partial<CfdControlsDependencies> = {}) {
 	return { store, prepared: () => prepared, released: () => released, changeSetup: () => { version = "4.16.0"; } };
 }
 afterEach(async () => { await Promise.all(stores.splice(0).map(store => store.dispose())); });
+
+const qualifiedDetection: CfdControlsDependencies["detect"] = async () => ({
+	...createDependencyReport({ platform: { os: "linux", architecture: "x64" }, features: ["openfoam", "su2"], observations:
+		(["openfoam", "su2", "gmsh", "gmshToFoam", "checkMesh"] as const).map(id => ({ id, state: "detected", path: `/tools/${id}`, version: "test", checks: [],
+			...(["openfoam", "su2"].includes(id) ? { qualification: { preset: "low-speed-steady", status: "qualified", manifestRevision: "fixture", reasons: [] } as const } : {}) })) }),
+	collection: { mode: "detect", status: "completed", unsettledDependencies: [] },
+});
+
+test.each(["point", "polar", "comparison"] as const)("%s receives the retained mesh and input edits wait for its consumer cleanup", async kind => {
+	const started = deferred<{ signal?: AbortSignal; mesh?: RetainedGmshMesh }>(), finish = deferred<void>();
+	const wait = async (signal?: AbortSignal, mesh?: RetainedGmshMesh) => { started.resolve({ signal, mesh }); await finish.promise; throw new Error("Cancelled fixture consumer"); };
+	const h = makeStore({ detect: qualifiedDetection,
+		run: async (request, options) => wait(request.signal, options.retainedMesh),
+		compare: async (request, options) => wait(request.signal, options.retainedMesh),
+		sweep: async (request, _angles, options) => wait(request.signal, options.retainedMesh),
+	});
+	await h.store.refresh(); await h.store.prepareMesh(); const preview = h.store.meshPreview()!;
+	const work = h.store.start(kind, kind === "polar" ? [1, 2] : undefined), observed = await started.promise;
+	try {
+		expect(observed.mesh).toBe(preview.source);
+		h.store.update({ chord: 2 });
+		expect(observed.signal?.aborted).toBe(true); expect(h.store.meshPreview()).toBeNull();
+		expect(h.released()).toBe(0); expect(h.store.running()).toBe(true);
+	} finally { finish.resolve(); await work; }
+	expect(h.released()).toBe(1); expect(h.store.running()).toBe(false);
+});
+
+test("successful repeated points retain the preview and application disposal awaits deferred file removal", async () => {
+	let calls = 0;
+	const h = makeStore({ detect: qualifiedDetection, save: async () => "f".repeat(32), run: async (input, options) => {
+		calls++; const request = createCfdRequest(input); options.onRequest?.(request);
+		expect(options.retainedMesh).toBe(h.store.meshPreview()!.source);
+		const base = cfdFixture(); return createCfdResult({ ...base, requestId: request.id });
+	} });
+	await h.store.refresh(); await h.store.prepareMesh();
+	await h.store.start(); await h.store.start();
+	expect(calls).toBe(2); expect(h.prepared()).toBe(1); expect(h.released()).toBe(0);
+	await h.store.dispose(); expect(h.released()).toBe(1);
+
+	const started = deferred<void>(), consumer = deferred<void>(), deletion = deferred<void>(); let deleted = false;
+	const owned = makeStore({ detect: qualifiedDetection,
+		prepareMesh: async request => artifact(request, async () => { await deletion.promise; deleted = true; }),
+		run: async () => { started.resolve(); await consumer.promise; throw new Error("Cancelled fixture"); },
+	});
+	await owned.store.refresh(); await owned.store.prepareMesh();
+	const running = owned.store.start(); await started.promise;
+	let closed = false; const closing = owned.store.dispose().then(() => { closed = true; });
+	try {
+		expect(deleted).toBe(false); consumer.resolve(); await running;
+		expect(closed).toBe(false); expect(deleted).toBe(false);
+	} finally { consumer.resolve(); deletion.resolve(); await closing; }
+	expect(deleted).toBe(true); expect(closed).toBe(true);
+});
 
 test("mesh preparation needs no qualified solver; unchanged selection reuses it and edits invalidate it", async () => {
 	const h = makeStore(); await h.store.refresh();

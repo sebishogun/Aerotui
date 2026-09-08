@@ -162,6 +162,20 @@ export interface GenerateGmshAirfoilMeshOptions {
 	readonly maximumOutputBytes?: number;
 	readonly maximumMeshBytes?: number;
 	readonly run?: CfdArgvRunner;
+	/** Copy these verified preview bytes instead of launching the mesher again. */
+	readonly retainedMesh?: RetainedGmshMesh;
+}
+
+/** Identity of a session-owned preview; consumers copy into their own case. */
+export interface RetainedGmshMesh {
+	readonly meshPath: string;
+	readonly meshDigest: string;
+	readonly geometryDigest: string;
+	readonly preset: CfdMeshPresetId;
+	readonly chord: number;
+	readonly scriptDigest: string;
+	readonly gmshVersion: string;
+	readonly executable: string;
 }
 
 /** Native output before structural/quality inspection; never solver acceptance. */

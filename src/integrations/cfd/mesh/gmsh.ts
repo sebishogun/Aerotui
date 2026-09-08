@@ -5,6 +5,7 @@ import { runCommandTreeArgv, type RunCommandTreeResult } from "../../process-run
 import { CfdError } from "../errors";
 import { renderGmshAirfoilGeo } from "./gmsh-template";
 import { inspectGmshMesh } from "./inspect";
+import { copyRetainedMesh, validateRetainedMesh } from "./reuse";
 import type {
 	CfdArgvRunner,
 	GenerateGmshAirfoilMeshOptions,
@@ -88,9 +89,11 @@ export async function generateGmshAirfoilMeshFiles(
 	const rendered = renderGmshAirfoilGeo(options.geometry, options.preset, options.chord);
 	const geoPath = join(caseDir, "airfoil.geo");
 	const meshPath = join(caseDir, "airfoil.msh");
+	const retained = options.retainedMesh ? Object.freeze({ ...options.retainedMesh }) : undefined;
+	if (retained) validateRetainedMesh(retained, options, rendered, meshPath);
 	await mkdir(caseDir, { recursive: true });
 	await atomicWrite(geoPath, rendered.text);
-	await rm(meshPath, { force: true });
+	if (!retained) await rm(meshPath, { force: true });
 
 	const common = {
 		cwd: caseDir,
@@ -112,7 +115,10 @@ export async function generateGmshAirfoilMeshFiles(
 			details: Object.freeze({ stdout: versionResult.stdout }),
 		});
 	}
-	await runChecked(
+	if (retained) {
+		if (gmshVersion !== retained.gmshVersion) throw new CfdError("invalid-mesh", "Gmsh version changed; regenerate the mesh preview", { retryable: false });
+		await copyRetainedMesh(retained, meshPath, maximumMeshBytes, options.signal);
+	} else await runChecked(
 		run,
 		{
 			...common,
@@ -151,12 +157,16 @@ export async function generateGmshAirfoilMeshFiles(
 }
 
 export async function generateGmshAirfoilMesh(options: GenerateGmshAirfoilMeshOptions): Promise<GeneratedGmshMesh> {
-	const files = await generateGmshAirfoilMeshFiles(options);
+	const retainedMesh = options.retainedMesh ? Object.freeze({ ...options.retainedMesh }) : undefined;
+	const files = await generateGmshAirfoilMeshFiles({ ...options, retainedMesh });
 	const { geoPath, meshPath, gmshVersion, scriptDigest, parameters } = files;
 	const inspection = inspectGmshMesh(await readFile(meshPath), {
 		maximumBytes: options.maximumMeshBytes ?? DEFAULT_MAXIMUM_MESH_BYTES,
 		qualityLimits: parameters.qualityLimits,
 	});
+	if (retainedMesh && inspection.digest !== retainedMesh.meshDigest) {
+		throw new CfdError("invalid-mesh", "Solver case mesh no longer matches the inspected preview", { retryable: false });
+	}
 	if (Math.abs(inspection.span / parameters.span - 1) > 1e-10) {
 		throw new CfdError("invalid-mesh", "Generated mesh span disagrees with the requested physical chord", {
 			retryable: false,

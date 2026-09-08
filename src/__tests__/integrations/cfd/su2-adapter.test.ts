@@ -15,6 +15,8 @@ import type {
 } from "../../../integrations/cfd/backend";
 import { CASE_MARKER_FILE } from "../../../integrations/cfd/case-store";
 import type { CfdArgvRunner } from "../../../integrations/cfd/mesh/types";
+import type { GeneratedGmshMesh, MeshConversionMetadata } from "../../../integrations/cfd/mesh/types";
+import { prepareCfdMeshPreview } from "../../../integrations/cfd/mesh/prepare-preview";
 import { runCfd } from "../../../integrations/cfd/orchestrator";
 import {
 	clearCfdBackendsForTests,
@@ -285,6 +287,22 @@ function managedCases(): string[] {
 		return [];
 	}
 }
+
+test("SU2 converts the exact inspected preview without invoking the mesher again", async () => {
+	const fixture = backendFixture(), cfdRequest = request();
+	const preview = await prepareCfdMeshPreview(cfdRequest, { executable: "gmsh", temporaryRoot: home, run: fakeGmsh([]) });
+	try {
+		const prepared = await fixture.backend.prepare(cfdRequest, fixture.capability, undefined, preview.source);
+		const metadata = prepared.metadata as unknown as { generatedMesh: GeneratedGmshMesh; convertedMesh: MeshConversionMetadata };
+		expect(fixture.gmshCalls.some(call => call.args.includes("-3"))).toBe(false);
+		expect(fixture.gmshCalls.some(call => call.args.includes("su2"))).toBe(true);
+		expect(metadata.generatedMesh.metadata.digest).toBe(preview.source.meshDigest);
+		expect(metadata.convertedMesh.sourceMeshDigest).toBe(preview.source.meshDigest);
+		expect(readFileSync(metadata.generatedMesh.meshPath)).toEqual(readFileSync(preview.files.meshPath));
+		expect(metadata.generatedMesh.meshPath).not.toBe(preview.files.meshPath);
+		expect(fixture.solverCalls).toEqual([]);
+	} finally { await preview.release(); }
+});
 
 describe("SU2 surface parser", () => {
 	test("parses official SU2 coordinate, Cp, and y-plus names into typed columns", () => {

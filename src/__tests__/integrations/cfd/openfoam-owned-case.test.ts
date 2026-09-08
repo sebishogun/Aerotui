@@ -18,6 +18,8 @@ import {
 import type { CfdCapabilityReport } from "../../../integrations/cfd/backend";
 import { CASE_MARKER_FILE } from "../../../integrations/cfd/case-store";
 import type { CfdArgvRunner } from "../../../integrations/cfd/mesh/types";
+import type { GeneratedGmshMesh, MeshConversionMetadata } from "../../../integrations/cfd/mesh/types";
+import { prepareCfdMeshPreview } from "../../../integrations/cfd/mesh/prepare-preview";
 import type {
 	OpenFOAMCapabilityProbeResult,
 	OpenFOAMEnvironmentFacts,
@@ -217,6 +219,22 @@ function capability(
 }
 
 describe("owned OpenFOAM low-speed case", () => {
+	test("OpenFOAM converts and checks the exact preview without another mesher invocation", async () => {
+		const calls: RunCommandTreeArgvOptions[] = [], cfdRequest = request(), tools = capability();
+		const preview = await prepareCfdMeshPreview(cfdRequest, { executable: tools.executablePaths.gmsh, temporaryRoot: home, run: fakeOpenFOAMTools([]) });
+		try {
+			const backend = createOpenFOAMBackend({ gmshRun: fakeOpenFOAMTools(calls), solverRun: async () => { throw new Error("Unexpected solve"); } });
+			const prepared = await backend.prepare(cfdRequest, tools, undefined, preview.source);
+			const metadata = prepared.metadata as unknown as { generatedMesh: GeneratedGmshMesh; convertedMesh: MeshConversionMetadata };
+			expect(calls.some(call => call.args.includes("-3"))).toBe(false);
+			expect(calls.some(call => call.args.some(arg => arg.endsWith("gmshToFoam")))).toBe(true);
+			expect(calls.some(call => call.args.some(arg => arg.endsWith("checkMesh")))).toBe(true);
+			expect(metadata.generatedMesh.metadata.digest).toBe(preview.source.meshDigest);
+			expect(metadata.convertedMesh.sourceMeshDigest).toBe(preview.source.meshDigest);
+			expect(readFileSync(metadata.generatedMesh.meshPath)).toEqual(readFileSync(preview.files.meshPath));
+			expect(metadata.generatedMesh.meshPath).not.toBe(preview.files.meshPath);
+		} finally { await preview.release(); }
+	});
 	test.each([false, true])("retains bounded plain-text failed checkMesh criteria (oversized: %s)", async (oversized) => {
 		const original = fakeOpenFOAMTools([]);
 		const reason = "High aspect ratio cells found, Max aspect ratio: 5912.257781, number of cells 22";

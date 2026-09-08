@@ -36,6 +36,7 @@ import {
 import { CfdError } from "../errors";
 import { convertGmshToOpenFoam } from "../mesh/convert";
 import { generateGmshAirfoilMesh } from "../mesh/gmsh";
+import type { RetainedGmshMesh } from "../mesh/types";
 import type {
 	CfdArgvRunner,
 	GeneratedGmshMesh,
@@ -627,7 +628,9 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 			request: CfdRequest,
 			capability: CfdCapabilityReport,
 			emitEvent?: CfdEventSink,
+			retainedMesh?: RetainedGmshMesh,
 		): Promise<CfdPreparedCase> {
+			if (tutorialDiagnostic && retainedMesh) throw new CfdError("unsupported-request", "The fixed tutorial cannot use a selected-airfoil mesh preview", { backend: "openfoam", retryable: false });
 			const validation = tutorialDiagnostic
 				? validateTutorialRequest(request, capability)
 				: validateOwnedRequest(request, capability);
@@ -652,8 +655,9 @@ export function createOpenFOAMBackend(dependencies: OpenFOAMBackendDependencies 
 					const preparedAt = now().toISOString();
 					emit(emitEvent, "preparing-geometry", "Preparing normalized airfoil geometry");
 					await writeOpenFOAMLowSpeedCase(caseDir, rendered);
-					emit(emitEvent, "meshing", "Generating and converting the shared Gmsh mesh");
+					emit(emitEvent, "meshing", retainedMesh ? "Reusing and converting the inspected mesh" : "Generating and converting the shared Gmsh mesh");
 					const generatedMesh = await generateGmshAirfoilMesh({
+						retainedMesh,
 						caseDir,
 						geometry: request.geometry,
 						preset: request.mesh,

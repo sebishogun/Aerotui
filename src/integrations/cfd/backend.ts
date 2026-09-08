@@ -6,6 +6,7 @@ import type {
 	CfdResult,
 	CfdSupportState,
 } from "./types";
+import type { RetainedGmshMesh } from "./mesh/types";
 
 export type { CfdDistributionFamily } from "./types";
 
@@ -76,6 +77,7 @@ export interface CfdBackend {
 		request: CfdRequest,
 		capability: CfdCapabilityReport,
 		emit?: CfdEventSink,
+		retainedMesh?: RetainedGmshMesh,
 	): Promise<CfdPreparedCase>;
 	execute(prepared: CfdPreparedCase, emit?: CfdEventSink): Promise<CfdResult>;
 }

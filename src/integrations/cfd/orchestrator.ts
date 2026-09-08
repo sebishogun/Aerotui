@@ -6,6 +6,7 @@ import type {
 } from "./backend";
 import type { CfdConvergenceEvidence } from "./convergence";
 import { CfdError } from "./errors";
+import type { RetainedGmshMesh } from "./mesh/types";
 import {
 	CFD_BACKEND_PREFERENCE_BY_PRESET,
 	getCfdBackend,
@@ -86,6 +87,8 @@ export interface CfdComparison {
 }
 
 export interface RunCfdOptions {
+	/** Session-owned preview bytes; backends copy and verify them in each case. */
+	readonly retainedMesh?: RetainedGmshMesh;
 	/** Observe the actual immutable request before probing or executing. */
 	readonly onRequest?: (request: CfdRequest) => void;
 	readonly emit?: CfdEventSink;
@@ -264,13 +267,23 @@ export async function selectCfdBackend(
 	);
 }
 
+function validateRetainedMeshTool(source: RetainedGmshMesh | undefined, capability: CfdCapabilityReport): void {
+	if (source && source.executable !== capability.executablePaths.gmsh) {
+		throw new CfdError("invalid-mesh", `${capability.backend} selects a different Gmsh installation from the preview; check setup and regenerate the mesh`, {
+			backend: capability.backend, retryable: false,
+		});
+	}
+}
+
 async function executeSelection(
 	request: CfdRequest,
 	selection: SelectedCfdBackend,
 	emit?: CfdEventSink,
+	retainedMesh?: RetainedGmshMesh,
 ): Promise<CfdResult> {
 	requireActive(request.signal, selection.backend.id);
-	const prepared = await selection.backend.prepare(request, selection.capability, emit);
+	validateRetainedMeshTool(retainedMesh, selection.capability);
+	const prepared = await selection.backend.prepare(request, selection.capability, emit, retainedMesh);
 	// execute owns prepared-case cleanup, including an abort after preparation.
 	const result = await selection.backend.execute(prepared, emit);
 	requireActive(request.signal, selection.backend.id);
@@ -292,16 +305,18 @@ async function executeSelection(
 
 export async function runCfd(input: CfdRequestInput, options: RunCfdOptions = {}): Promise<CfdResult> {
 	const request = createCfdRequest(input);
+	const retainedMesh = options.retainedMesh ? Object.freeze({ ...options.retainedMesh }) : undefined;
 	requireActive(request.signal);
 	options.onRequest?.(request);
 	const selection = await selectCfdBackend(request, undefined, options.emit);
-	return executeSelection(request, selection, options.emit);
+	return executeSelection(request, selection, options.emit, retainedMesh);
 }
 
 export async function runOpenFoamTutorialCfd(
 	input: CfdRequestInput,
 	options: RunCfdOptions = {},
 ): Promise<CfdResult> {
+	if (options.retainedMesh) unsupported("openfoam", "The fixed tutorial cannot use a selected-airfoil mesh preview");
 	registerBuiltInCfdBackends();
 	// The legacy tutorial has its own fixed unit-area contract. Owned meshes use
 	// their physical span times chord; do not apply that new default here.
@@ -399,6 +414,7 @@ export async function compareCfd(
 ): Promise<CfdComparison> {
 	registerBuiltInCfdBackends();
 	const request = createCfdRequest({ ...input, backend: "auto" });
+	const retainedMesh = options.retainedMesh ? Object.freeze({ ...options.retainedMesh }) : undefined;
 	requireActive(request.signal);
 	options.onRequest?.(request);
 	const backends = resolveRequestedBackends(options.backends);
@@ -430,13 +446,16 @@ export async function compareCfd(
 		selections.push(Object.freeze({ backend, capability }));
 	}
 	if (validationFailure) throw validationFailure;
+	// A known setup mismatch must reject the whole comparison before its first
+	// expensive solve, rather than failing only when the second case is prepared.
+	for (const selection of selections) validateRetainedMeshTool(retainedMesh, selection.capability);
 
 	const clock = options.clock ?? (() => performance.now());
 	const runs: CfdComparisonRun[] = [];
 	for (const selection of selections) {
 		requireActive(request.signal, selection.backend.id);
 		const started = clock();
-		const result = await executeSelection(request, selection, options.emit);
+		const result = await executeSelection(request, selection, options.emit, retainedMesh);
 		const run = comparisonRun(result, Math.max(0, clock() - started), options.reference);
 		runs.push(run);
 		await options.onRun?.(run, request, runs.length - 1);
@@ -453,6 +472,8 @@ export async function runCfdSweep(
 	alphas: readonly number[],
 	options: CfdSweepOptions = {},
 ): Promise<CfdSweepOutcome> {
+	if (options.tutorial && options.retainedMesh) unsupported("openfoam", "The fixed tutorial cannot use a selected-airfoil mesh preview");
+	const retainedMesh = options.retainedMesh ? Object.freeze({ ...options.retainedMesh }) : undefined;
 	if (alphas.length === 0 || alphas.length > 1000) {
 		throw new CfdError("unsupported-request", "A CFD polar requires 1 to 1000 points", { retryable: false });
 	}
@@ -504,7 +525,7 @@ export async function runCfdSweep(
 			options.onRequest?.(request);
 			const result = await executeSelection(request, selection, event => options.emit?.({ ...event,
 				message: `Point ${next + 1}/${requests.length}, α=${request.alpha}°: ${event.message}`,
-			}));
+			}), retainedMesh);
 			await options.onPoint?.(result, request, next);
 			if (result.status === "completed") completedPoints++;
 			else { failures.push({ alpha: request.alpha, error: `CFD process ${result.status}` }); next++; break; }

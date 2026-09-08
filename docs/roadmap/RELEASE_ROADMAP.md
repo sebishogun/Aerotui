@@ -553,8 +553,11 @@ from the release is an explicit scope decision, not an unmarked skipped gate.
   geometry/settings/setup invalidation are now implemented locally. The 86
   affected tests, TypeScript and Linux build pass. Focused screenshots remain
   pending: the first desktop attempt stopped on a workspace change and closed
-  its owned window/processes. Exact preview-to-solver artifact reuse and native
-  cross-platform viewport acceptance remain open. See the
+  its owned window/processes. Exact preview-to-solver artifact reuse is now
+  wired through points, sweeps and comparisons; both native conversions and
+  OpenFOAM `checkMesh` pass on the same 26,894-cell preview without remeshing.
+  The reuse checkpoint passes 253 affected checks. Retained-result mesh viewing
+  and native cross-platform viewport acceptance remain open. See the
   [mesh preview architecture](../architecture/cfd-mesh-preview.md).
 
 The CLI now adopts shared backend/preset selection, sequential comparison and
