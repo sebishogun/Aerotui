@@ -5864,3 +5864,21 @@ receipts, fields, independent calculations and plots are retained under
 `.worktrees/release-evidence/cfd-balance-416-20260908/`. The
 [surface assessment](../architecture/cfd-surface-assessment.md) and release roadmap
 record results and remaining acceptance. No unrelated UI/build tests were run.
+
+## Generated-mesh preview requested and tracked (#433) — 2026-09-08
+
+Code inspection confirms that the retained OpenFOAM field viewer provides
+coloured surface/flow fields, rotation, velocity glyphs and streamlines. It does
+not expose computational cell edges or a mesh-only preview before a solve.
+Existing scene rasterisation can support the new view, but its display triangles
+must not be confused with original CFD cell topology. Searches of existing
+mesh-preview/viewer issues found no dedicated implementation ticket; #403 retains
+the field viewer and does not cover this requested workflow.
+
+Created [#433](https://github.com/sebishogun/Aerotui/issues/433) and added it to R5.
+Acceptance covers the selected geometry and real generated mesh, pre-solve and
+failed-quality inspection, zoom/pan and wall-layer close-ups, available measured
+quality, common OpenFOAM/SU2 mesh data, responsive bounded loading, identity-based
+caching/invalidation, terminal fallback and focused UI acceptance. Section meshes
+from VSP must be labelled as sections. No UI was changed or opened for this
+inspection; implementation remains outstanding.

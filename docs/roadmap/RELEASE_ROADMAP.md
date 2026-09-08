@@ -535,6 +535,14 @@ from the release is an explicit scope decision, not an unmarked skipped gate.
 
 ### R5 — One CFD workflow across TUI, CLI and MCP
 
+- [ ] Add an interactive preview of the actual generated mesh over the selected
+  geometry before solving ([#433](https://github.com/sebishogun/Aerotui/issues/433)).
+  Include authentic cell edges, zoom/pan, wall-layer and trailing-edge close-ups,
+  available measured quality, mesh-identity caching/invalidation, and useful
+  terminal fallbacks. Existing OpenFOAM field rendering does not satisfy this.
+  Validate changed UI with focused workspace-1 interaction/screenshots and close
+  the owned window afterward.
+
 The CLI now adopts shared backend/preset selection, sequential comparison and
 bounded result summaries (#397 / Task 26). Its compatibility coefficient check
 retains the explicit diagnostic scope fixed under #396. Routine preset listing
