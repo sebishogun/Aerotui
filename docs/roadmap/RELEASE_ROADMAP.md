@@ -559,6 +559,10 @@ from the release is an explicit scope decision, not an unmarked skipped gate.
   The reuse checkpoint passes 253 affected checks. Retained-result mesh viewing
   and native cross-platform viewport acceptance remain open. See the
   [mesh preview architecture](../architecture/cfd-mesh-preview.md).
+  #436 checks valid native and million-cell inputs under an isolated two-CPU /
+  2 GiB loader cap, including cancellation and the compiled worker. Large-read
+  cleanup now reduces idle worker memory while retaining cache/array ownership.
+  This is parsing acceptance on Linux, not full-TUI memory or CFD qualification.
 
 The CLI now adopts shared backend/preset selection, sequential comparison and
 bounded result summaries (#397 / Task 26). Its compatibility coefficient check

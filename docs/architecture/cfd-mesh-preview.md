@@ -83,6 +83,57 @@ real loader/parser outside the checkout with no Bun on `PATH`; the full Linux
 x64 application build also includes the worker in its build-input inventory.
 Native Windows/macOS acceptance remains open.
 
+## Large-mesh resource checks (#436)
+
+Clearing a loader's cache now requests collection on the worker after a read of
+at least 16 MiB, or when releasing at least 16 MiB of cached topology. The small
+read and warm-load paths do not force collection. This uses
+[Bun.gc](https://bun.com/reference/bun/gc) inside the existing worker, preserving
+other loaders' live cache entries and independently transferred caller arrays.
+It does not collect on the UI thread or recreate the worker. Collection finishes
+before the clear acknowledgement; that acknowledgement does not promise an
+immediate drop in process RSS.
+
+The 2026-09-08 checks use Bun 1.3.14 on an AMD Ryzen AI MAX+ 395, with each
+isolated loader process under a verified two-CPU / 2 GiB / zero-swap cgroup.
+Cold means uncached topology, not an uncached filesystem. The sequence covers
+cold/warm loading, three context replacements, invalidation, cancellation,
+recovery and disposal. No native mesher, solver or TUI window is launched.
+
+| Input | Cells / edges | Cold | Cached | Peak cgroup memory |
+| --- | --- | --- | --- | --- |
+| Retained native mesh, 77,490,557 bytes | 359,493 / 623,883 | 1.393 s | 66.5 ms | 809.7 MiB |
+| Valid synthetic capacity fixture, 147,346,523 bytes | 1,000,000 / 1,501,500 | 2.931 s | 143.0 ms | 1,747.6 MiB |
+
+Neither run reaches the memory limit or records an OOM event. Maximum UI-thread
+heartbeat gaps in these headless checks are 13.5 / 20.9 ms. Cancellation requested
+250 ms into a fresh load is acknowledged about 1.0 / 1.4 ms afterward. The
+synthetic fixture is a closed extruded triangular grid for parser capacity;
+it is not an aerodynamic reference or CFD qualification case.
+
+A separate comparable load/dispose check distinguishes transient allocation
+from idle retention. The baseline million-cell process falls from about 1.5 GiB
+immediately after disposal to 302 MiB within one second without intervention;
+the initial large RSS is not a demonstrated lasting leak. The final worker
+change reduces idle RSS to 222 MiB at one and five seconds, with 4.5 ms disposal
+time. A diagnostic-only main-thread collection happens after those measurements
+and is absent from application code.
+
+The compiled headless check runs outside the checkout with no Bun on PATH and
+the actual parser worker embedded. It loads the same million-cell fixture in
+2.986 s, disposes in 4.5 ms and reaches 130.5 MiB RSS after five seconds. Its
+different startup footprint means it is not used as the source before/after
+comparison. None of these values describes full-application or solver memory.
+
+The changed path passes 244 affected checks, TypeScript and focused Biome,
+including a large read followed by disposal while another loader retains a
+valid warm cache and returned arrays. Exact scripts, fixtures' identities,
+limits, results and cleanup receipts are under
+`.worktrees/release-evidence/cfd-mesh-memory436-20260908/`. The synthetic file is
+reproducible from the retained streaming generator; it is removed after checking.
+Native Windows/macOS, adversarial parser bounds, full-TUI presentation and CFD
+qualification remain separate incomplete gates.
+
 ## Pre-solve preparation and TUI
 
 The CFD tab now exposes **m** to generate/open/close the selected airfoil's mesh

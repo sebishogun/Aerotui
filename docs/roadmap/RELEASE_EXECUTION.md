@@ -6135,3 +6135,40 @@ or meshing job was started, and no user application state was used.
 #435 remains open for integration/review; no release gate or #433 screenshot
 acceptance is closed by this checkpoint. Evidence is retained under
 `.worktrees/release-evidence/cfd-mesh-ownership435-20260908/`.
+
+## Large-mesh memory acceptance and reclamation (#436) — 2026-09-08
+
+The existing 359,493-cell native mesh and a deterministic valid million-cell
+prism fixture pass cold/warm loading, three context replacements, invalidation,
+cancellation, recovery and disposal under verified two-CPU / 2 GiB / zero-swap
+cgroups. The synthetic fixture contains 1,003,002 nodes and 3,003,000 elements
+in 147,346,523 bytes; it is a capacity test, not an aerodynamic case. Neither
+process records a memory-limit hit or OOM. Actual topology and file digests are
+preserved throughout.
+
+Idle follow-up corrected the initial memory interpretation: the baseline's
+immediate ~1.5 GiB RSS falls to ~302 MiB within one second automatically. A
+scoped worker collection on large-read/cache release reduces comparable idle
+RSS to ~222 MiB at one and five seconds, with 4.5 ms disposal. Collection runs
+on the worker, outside the warm-load path; live cache owners and transferred
+caller arrays remain intact. No main-thread collection is added to AeroTUI.
+
+Final source measurements: native **1.393 s cold / 66.5 ms warm**, peak 809.7 MiB;
+million-cell **2.931 s / 143.0 ms**, peak 1,747.6 MiB. Cancellation acknowledges
+about 1.0 / 1.4 ms after its 250 ms request; largest heartbeat gaps are 13.5 /
+20.9 ms. The compiled worker loads the same capacity fixture outside the checkout
+with no Bun on PATH, and reaches 130.5 MiB RSS after five idle seconds. Compiled
+and source startup footprints differ, so only the source runs establish the
+before/after comparison. Full-TUI and native-solver memory are not measured here.
+
+**244 affected checks pass, 0 fail**, with 3,244 assertions across 12 files.
+TypeScript and focused Biome pass. The full source audit remains open:
+**871 paths / 841 pending / 18 fixed / 12 reviewed-clean**. No TUI window,
+screenshots, native meshing or solver job was started. The synthetic mesh is
+removed after verification; owned processes and transient scopes have exited.
+Scripts, exact results and receipts are retained under
+`.worktrees/release-evidence/cfd-mesh-memory436-20260908/`.
+
+#436 remains open for integration/review and native platform acceptance. No
+claim is made that this closes adversarial parsing, full-TUI, student trial or
+CFD qualification gates.

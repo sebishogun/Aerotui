@@ -10,6 +10,8 @@ const port = parentPort;
 if (!port) throw new Error("Mesh preview parser must run in its worker");
 const cache = new Map<string, { mesh: CfdPlanarMesh; bytes: number; owner: number }>();
 let cacheBytes = 0;
+const LARGE_ALLOCATION_BYTES = 16 * 1024 ** 2;
+let collectionPending = false;
 
 function unchanged(a: BigIntStats, b: BigIntStats): boolean {
 	return a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
@@ -24,6 +26,7 @@ async function readMesh(path: string, maximumBytes: number, checkpoint: () => vo
 		if (!before.isFile() || before.size <= 0 || before.size > BigInt(maximumBytes)) {
 			throw new CfdError("invalid-mesh", `Mesh preview needs a regular file of 1–${maximumBytes} bytes`);
 		}
+		if (before.size >= BigInt(LARGE_ALLOCATION_BYTES)) collectionPending = true;
 		const bytes = new Uint8Array(Number(before.size));
 		let offset = 0;
 		while (offset < bytes.length) {
@@ -46,9 +49,19 @@ function meshBytes(mesh: CfdPlanarMesh): number {
 async function load(request: MeshPreviewWorkerRequest): Promise<void> {
 	try {
 		if (request.kind === "clear") {
+			let releasedBytes = 0;
 			for (const [key, entry] of cache) if (entry.owner === request.owner) {
 				cacheBytes -= entry.bytes;
+				releasedBytes += entry.bytes;
 				cache.delete(key);
+			}
+			if (collectionPending || releasedBytes >= LARGE_ALLOCATION_BYTES) {
+				// Collect on this worker after a large parse/read is released, not
+				// on the UI thread or the warm-load path. Live owners' caches and
+				// transferred caller buffers remain intact. Bun also asks its
+				// native allocator to reclaim fragmented memory (Bun.gc API).
+				Bun.gc(true);
+				collectionPending = false;
 			}
 			port!.postMessage({ id: request.id, cleared: true } satisfies MeshPreviewWorkerResponse);
 			return;

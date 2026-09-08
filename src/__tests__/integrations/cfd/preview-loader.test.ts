@@ -145,6 +145,23 @@ describe("asynchronous mesh preview loading", () => {
 		expect((await b.loader.load(b.request)).cacheHit).toBe(true);
 	});
 
+	test("releasing a large read preserves returned arrays and another viewer's live cache", async () => {
+		const a = await fixture(), b = await fixture();
+		// Valid padding crosses the large-allocation path without manufacturing
+		// different computational cells or relying on a process-wide RSS guess.
+		await appendFile(a.request.path, Buffer.alloc(16 * 1024 ** 2, "\n"));
+		const released = await a.loader.load(a.request);
+		const live = await b.loader.load(b.request);
+		await a.loader.dispose();
+		expect(released.mesh.inspection.digest).not.toBe(live.mesh.inspection.digest);
+		expect(Array.from(released.mesh.positions)).toEqual([0, 0, 1, 0, 0, 1]);
+		expect(Array.from(released.mesh.edgeMarkers).sort()).toEqual([1, 2, 2]);
+		const warm = await b.loader.load(b.request);
+		expect(warm.cacheHit).toBe(true);
+		expect(warm.mesh.inspection.digest).toBe(live.mesh.inspection.digest);
+		expect(warm.mesh.positions).toEqual(live.mesh.positions);
+	});
+
 	test.skipIf(process.platform !== "linux")("repeated viewer disposal keeps native descriptor allocation bounded", async () => {
 		const initial = await fixture();
 		await initial.loader.load(initial.request);
