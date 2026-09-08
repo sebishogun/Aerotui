@@ -35,7 +35,10 @@ const assetCheck = Bun.spawn([process.execPath, "run", resolve(root, "scripts/ge
 if (await assetCheck.exited !== 0) throw new Error("Runtime asset catalog is stale; run bun run assets:generate");
 const result = await Bun.build({
 	root,
-	entrypoints: [resolve(root, "src/cli/index.ts")],
+	// Bun does not discover Worker entrypoints automatically. Keep this path in
+	// sync with the compiled URL in MeshPreviewLoader.
+	entrypoints: [resolve(root, "src/cli/index.ts"), resolve(root, "src/integrations/cfd/mesh/preview-worker.ts")],
+	naming: { entry: "[name].[ext]" },
 	target: "bun",
 	plugins: [native.plugin, solidPlugin],
 	define: { __AEROTUI_COMPILED__: "true" },

@@ -18,6 +18,8 @@ export interface InspectGmshMeshOptions {
 
 /** Internal single-pass reader hooks. Buffers are borrowed and must not be mutated. */
 export interface GmshMeshVisitor {
+	/** Optional interruption checkpoint for background readers. */
+	checkpoint?(): void;
 	startNodes?(count: number): void;
 	nodes?(coordinates: Float64Array): void;
 	element?(
@@ -413,6 +415,7 @@ export function visitGmshMesh(
 	let maximumNonOrthogonality: number | undefined;
 
 	for (let line = cursor.next(); line !== undefined; line = cursor.next()) {
+		visitor.checkpoint?.();
 		if (line.length === 0) continue;
 		switch (line) {
 			case "$MeshFormat": {
@@ -429,6 +432,7 @@ export function visitGmshMesh(
 				if (sawPhysicalNames) invalidMesh("Gmsh mesh has duplicate PhysicalNames sections");
 				const count = parseCount(cursor.next(), "PhysicalNames");
 				for (let i = 0; i < count; i++) {
+					if (i % 1024 === 0) visitor.checkpoint?.();
 					const [id, physical] = parsePhysicalName(cursor.next());
 					if (physicalById.has(id)) invalidMesh(`duplicate physical identifier ${id}`);
 					physicalById.set(id, physical);
@@ -460,6 +464,7 @@ export function visitGmshMesh(
 				nodePresent = new Uint8Array(count + 1);
 				const fields: number[] = [];
 				for (let i = 0; i < count; i++) {
+					if (i % 1024 === 0) visitor.checkpoint?.();
 					if (!cursor.nextNumbers(fields)) invalidMesh("Nodes ends before its declared count");
 					if (fields.length !== 4) invalidMesh("Nodes contains a malformed entry");
 					const id = requireInteger(fields[0], "node identifier");
@@ -492,6 +497,7 @@ export function visitGmshMesh(
 				const count = parseCount(cursor.next(), "Elements");
 				const fields: number[] = [];
 				for (let i = 0; i < count; i++) {
+					if (i % 1024 === 0) visitor.checkpoint?.();
 					if (!cursor.nextNumbers(fields)) {
 						invalidMesh("Elements ends before its declared count");
 					}

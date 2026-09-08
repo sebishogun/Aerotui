@@ -5942,3 +5942,48 @@ preview or a qualified CFD release.
 Evidence and process receipts for this checkpoint are retained under
 `.worktrees/release-evidence/cfd-mesh-preview433-topology432-20260908/`.
 Final affected test run: **57 pass, 0 fail**.
+
+## Mesh preview loading, caching and cancellation (#433) — 2026-09-08
+
+`MeshPreviewLoader` now runs bounded file reading, hashing, topology parsing and
+array copies off the UI thread. The caller receives independent transferred
+arrays. At most two meshes / 128 MiB are retained, keyed by viewer ownership,
+geometry/settings/setup context and actual file digest. Same-size replacements,
+restored mtimes, stale artifact digests and replacement during parsing are
+checked. Failed-quality data remains inspectable; invalid or cancelled reads do
+not become new cache entries. Viewer invalidation and disposal acknowledge cache
+release, with separate ownership for concurrent viewers.
+
+A native lifecycle check rejected the first terminate/recreate design: Bun
+1.3.14 retains three Linux event-loop descriptors after each terminated worker,
+also reproduced without AeroTUI. The implementation instead uses one lazy
+application worker with shared atomic cancellation and parser checkpoints.
+Twelve viewer load/dispose cycles retain a constant 18 descriptors after startup,
+with no mesh file open; the idle unreferenced worker permits application exit.
+A failed/unresponsive worker is not repeatedly respawned. No external process
+or TUI window is left running by this check.
+
+The final 359,493-cell / 623,883-edge native check takes **1.589 s cold / 80 ms
+cached**, with a maximum main-thread heartbeat gap of 16.1 ms. Cancellation
+requested at 250 ms is acknowledged around 252 ms. An atomic file replacement
+during parsing is rejected; the next request recovers without a stale cache hit.
+These backend measurements do not qualify viewport interaction or startup.
+
+The production build embeds the extra worker entrypoint with explicit naming.
+A dedicated headless compiled entrypoint loads the real parser outside the
+checkout with no Bun on PATH. The full Linux x64 application build passes and
+records the worker in its build-input graph; compiled CLI acceptance is run
+separately. Native Windows/macOS worker acceptance remains open.
+
+Affected mesh/canonical/build/security checks: **76 pass, 1 optional compiled
+check skipped, 0 fail**; the separate compiled CLI run is **5 pass, 0 fail** and
+includes that check against the built application. The final build-input graph,
+source hashes and embedded native bytes verify together. Full TypeScript and
+focused Biome checks pass. Four new
+paths remain pending in the security inventory: **863 paths / 839 pending /
+18 fixed / 6 reviewed-clean**.
+
+The pre-solve preparation action, actual mesh renderer, geometry overlay,
+zoom/pan/close-ups, viewer invalidation wiring and focused UI acceptance remain
+open under #433. No UI changed or opened. Evidence for this checkpoint is under
+`.worktrees/release-evidence/cfd-mesh-preview433-loading-20260908/`.

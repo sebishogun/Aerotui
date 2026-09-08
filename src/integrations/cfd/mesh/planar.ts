@@ -3,6 +3,8 @@ import { visitGmshMesh, validateMeshQuality } from "./inspect";
 import { CFD_MESH_PARAMETERS, type CfdMeshQualityLimits, type GmshMeshInspection } from "./types";
 
 export interface PlanarMeshOptions {
+	/** May throw to interrupt a background parse; never invoked by default. */
+	readonly checkpoint?: () => void;
 	readonly maximumBytes?: number;
 	readonly maximumNodes?: number;
 	readonly maximumCells?: number;
@@ -46,6 +48,7 @@ function bound(value: number, name: string): number {
  * triangulation, coordinate simplification or graphical renderer is involved.
  */
 export function readGmshPlanarMesh(bytes: Uint8Array, options: PlanarMeshOptions = {}): CfdPlanarMesh {
+	options.checkpoint?.();
 	const maximumNodes = bound(options.maximumNodes ?? 2_000_000, "maximumNodes");
 	const maximumCells = bound(options.maximumCells ?? 1_000_000, "maximumCells");
 	let coordinates: Float64Array = new Float64Array(0);
@@ -69,6 +72,7 @@ export function readGmshPlanarMesh(bytes: Uint8Array, options: PlanarMeshOptions
 		return nodeMap[id];
 	};
 	const inspection = visitGmshMesh(bytes, {
+		checkpoint: options.checkpoint,
 		startNodes(count) {
 			if (count > maximumNodes) invalid(`node count ${count} exceeds ${maximumNodes}`);
 			nodeCount = count;
@@ -160,6 +164,7 @@ export function readGmshPlanarMesh(bytes: Uint8Array, options: PlanarMeshOptions
 	const markers = new Uint8Array(owners.length), ratios = new Float64Array(volumes.length).fill(1);
 	let maximumRatio = 1;
 	for (const [edge, index] of edgeMap) {
+		if (index % 1024 === 0) options.checkpoint?.();
 		const boundary = boundaries.get(edge), neighbour = neighbours[index];
 		if (neighbour < 0) {
 			if (!boundary) invalid("exterior cell edge has no physical boundary");
@@ -173,7 +178,11 @@ export function readGmshPlanarMesh(bytes: Uint8Array, options: PlanarMeshOptions
 			maximumRatio = Math.max(maximumRatio, ratio);
 		}
 	}
-	for (const edge of boundaries.keys()) if (!edgeMap.has(edge)) invalid("boundary does not belong to a cell");
+	for (const edge of boundaries.keys()) {
+		options.checkpoint?.();
+		if (!edgeMap.has(edge)) invalid("boundary does not belong to a cell");
+	}
+	options.checkpoint?.();
 	let qualityFailure: string | null = null;
 	try { validateMeshQuality(inspection, options.qualityLimits ?? CFD_MESH_PARAMETERS.medium.qualityLimits); }
 	catch (error) {

@@ -256,6 +256,7 @@ src/__tests__/data/uiuc-import.test.ts	5	pending
 src/__tests__/docs/current-state-docs.test.ts	8	pending
 src/__tests__/docs/security-audit.test.ts	8	fixed
 src/__tests__/fixtures/cfd/coefficient-backend.ts	3	pending
+src/__tests__/fixtures/cfd/preview-loader-cli.ts	3	pending
 src/__tests__/fixtures/vsp/fake-python.sh	3	pending
 src/__tests__/fixtures/xfoil/eof-xfoil.sh	3	pending
 src/__tests__/fixtures/xfoil/fake-xfoil.sh	3	pending
@@ -320,6 +321,7 @@ src/__tests__/integrations/cfd/openfoam-y-plus.test.ts	3	pending
 src/__tests__/integrations/cfd/orchestrator.test.ts	3	pending
 src/__tests__/integrations/cfd/physical-reference.test.ts	3	pending
 src/__tests__/integrations/cfd/planar-mesh.test.ts	3	pending
+src/__tests__/integrations/cfd/preview-loader.test.ts	3	pending
 src/__tests__/integrations/cfd/process.test.ts	3	pending
 src/__tests__/integrations/cfd/qualification-runner.test.ts	3	pending
 src/__tests__/integrations/cfd/qualification.test.ts	3	pending
@@ -600,6 +602,8 @@ src/integrations/cfd/mesh/gmsh-template.ts	3	pending
 src/integrations/cfd/mesh/gmsh.ts	3	pending
 src/integrations/cfd/mesh/inspect.ts	3	pending
 src/integrations/cfd/mesh/planar.ts	3	pending
+src/integrations/cfd/mesh/preview-loader.ts	3	pending
+src/integrations/cfd/mesh/preview-worker.ts	3	pending
 src/integrations/cfd/mesh/types.ts	3	pending
 src/integrations/cfd/openfoam/case.ts	3	pending
 src/integrations/cfd/openfoam/command.ts	3	pending
