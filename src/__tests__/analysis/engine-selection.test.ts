@@ -9,10 +9,12 @@
  * app shows, so the routing table is pinned explicitly.
  */
 
-import { describe, expect, test } from "bun:test";
-import { selectEngine } from "../../analysis/router";
+import { describe, expect, spyOn, test } from "bun:test";
+import { analyze, generatePolar, selectEngine } from "../../analysis/router";
 import { AnalysisService } from "../../analysis";
 import { generateNACA4 } from "../../core/airfoil";
+import type { AnalysisConfig } from "../../core/types";
+import { getAnalysisCache } from "../../analysis/cache";
 
 describe("selectEngine routing table", () => {
 	test("auto (the default) routes to NeuralFoil", () => {
@@ -107,13 +109,51 @@ describe("configurable auto + CFD engine (registry overhaul)", () => {
 		expect(selectEngine({ engine: "auto", autoEngine: "analytical" }, 1)).toBe("analytical");
 		expect(selectEngine({ engine: "auto" }, 1)).toBe("neuralfoil"); // default
 	});
-	test("auto=openfoam degrades to neuralfoil for big batches (CFD is minutes/pt)", async () => {
-		const { selectEngine } = await import("../../analysis/router");
-		expect(selectEngine({ engine: "auto", autoEngine: "openfoam" }, 40)).toBe("neuralfoil");
-		expect(selectEngine({ engine: "auto", autoEngine: "openfoam" }, 1)).toBe("openfoam");
+	test("legacy or malformed auto targets never select CFD, at any batch size", () => {
+		for (const autoEngine of ["openfoam", "su2", "auto", "unknown", null]) {
+			const config = { engine: "auto", autoEngine } as unknown as AnalysisConfig;
+			for (const size of [0, 1, 10, 11, 40, 1000]) {
+				expect(selectEngine(config, size)).toBe("neuralfoil");
+				expect(selectEngine(config, size, true)).toBe("xfoil");
+			}
+		}
+	});
+	test("an explicit CFD request still selects OpenFOAM", () => {
+		expect(selectEngine({ engine: "openfoam" }, 1)).toBe("openfoam");
+	});
+	test("legacy auto CFD cache entries cannot answer an automatic request", async () => {
+		const af = generateNACA4("0012");
+		const key = { airfoilId: af.id, alpha: 2, Re: 1e6, Mach: 0, engine: "auto" as const, autoEngine: "openfoam" as const };
+		const cache = getAnalysisCache();
+		cache.set(key, { alpha: 2, CL: 999, CD: 99, CM: 9, Top_Xtr: 0, Bot_Xtr: 0, source: "openfoam", converged: true });
+		try {
+			const result = await new AnalysisService().analyze(af, 2, 1e6, { engine: "auto", autoEngine: "openfoam" } as unknown as AnalysisConfig);
+			expect(result.source).toBe("analytical");
+			expect(result.CL).not.toBe(999);
+		} finally { cache.clear(); }
 	});
 	test("explicit engine still wins over autoEngine", async () => {
 		const { selectEngine } = await import("../../analysis/router");
 		expect(selectEngine({ engine: "xfoil", autoEngine: "analytical" }, 1)).toBe("xfoil");
 	});
+});
+
+
+test("legacy CFD auto targets perform point and polar analysis without subprocesses", async () => {
+	const spawn = spyOn(Bun, "spawn").mockImplementation(() => { throw new Error("Unexpected subprocess from automatic analysis"); });
+	const spawnSync = spyOn(Bun, "spawnSync").mockImplementation(() => { throw new Error("Unexpected synchronous subprocess from automatic analysis"); });
+	try {
+		const airfoil = generateNACA4("0012");
+		for (const autoEngine of ["openfoam", "su2"]) {
+			const config = { engine: "auto", autoEngine } as unknown as AnalysisConfig;
+			expect((await analyze(airfoil, { alpha: 2, Re: 1e6 }, config)).source).toBe("analytical");
+			for (const end of [0, 20]) {
+				const polar = await generatePolar(airfoil, { start: 0, end, step: 1 }, 1e6, config);
+				expect(polar.points).toHaveLength(end + 1);
+				expect(polar.source).toBe("analytical");
+			}
+		}
+		expect(spawn).not.toHaveBeenCalled();
+		expect(spawnSync).not.toHaveBeenCalled();
+	} finally { spawn.mockRestore(); spawnSync.mockRestore(); }
 });

@@ -3,16 +3,18 @@
  * Using SolidJS store for reactive state management
  */
 
-import { createSignal } from "solid-js";
+import { batch, createSignal } from "solid-js";
 import { createStore, unwrap } from "solid-js/store";
 import { getAnalysisService } from "../../analysis";
 import { logError } from "../logger";
 import { XfoilWrapper } from "../../analysis/xfoil/wrapper";
 import { exportAirfoilDat } from "../../core/airfoil";
+import { isAutoEngine, isCfdEngine } from "../../core/engines";
 import type {
 	AeroResult,
 	Airfoil,
 	AnalysisSettings,
+	AutoEngineType,
 	AppState,
 	BoundaryLayerData,
 	ChatMessage,
@@ -52,6 +54,7 @@ import type { StoredPolar } from "../../core/workspace";
 import type { RenderMode } from "../../visualization/airfoil-renderer";
 import { detectFromEnvSync } from "../../visualization/terminal-graphics-detect";
 import { handleTutorialEvent } from "../../tutorials/store";
+import { cfdPointFailure, cfdPolarFailure } from "../../core/cfd-status";
 import { cancelCfdRun, invalidateCfdResult } from "./cfdViewerStore";
 
 // =============================================================================
@@ -127,6 +130,8 @@ export { layoutEpoch };
  * guard blob that had to be hand-edited in every component.
  */
 const BLOCKING_OVERLAYS: ReadonlyArray<{ scope: string; isOpen: () => boolean }> = [
+	{ scope: "setup", isOpen: () => state.setupOpen },
+	{ scope: "exercise-chooser", isOpen: () => state.exerciseChooserOpen },
 	{ scope: "tutorial-list", isOpen: () => state.tutorialListOpen },
 	{ scope: "model-palette", isOpen: () => state.modelPaletteOpen },
 	{ scope: "global-search", isOpen: () => state.globalSearchOpen },
@@ -241,8 +246,17 @@ export interface AnalysisContext {
 }
 
 let _analysisGeneration = 0;
+let _cfdAnalysisController: AbortController | null = null;
+
+/** Ctrl-C cancels a generic CFD point/polar and suppresses late publication. */
+export function cancelCfdAnalysis(): boolean {
+	if (!_cfdAnalysisController) return false;
+	if (!_cfdAnalysisController.signal.aborted) invalidateAnalysisOutputs();
+	return true;
+}
 
 function invalidateAnalysisOutputs(): void {
+	_cfdAnalysisController?.abort();
 	_analysisGeneration++;
 	setState("currentResult", null);
 	setState("currentPolar", null);
@@ -292,6 +306,10 @@ const initialState: AppState = {
 	searchQuery: "",
 
 	helpOpen: false,
+	exerciseChooserOpen: false,
+	exerciseChooserDismissed: true,
+	setupOpen: false,
+	setupFeature: "core",
 	designSnapshotsOpen: false,
 	feaHistoryOpen: false,
 	feaExplainOpen: false,
@@ -1385,6 +1403,23 @@ export function closeGlobalSearch(): void {
 	setState("globalSearchOpen", false);
 }
 
+/** A missing session opts in; legacy sessions keep their saved workflow. */
+export function restoreExerciseChooser(dismissed?: boolean): void {
+	batch(() => {
+		setState("exerciseChooserDismissed", dismissed !== false);
+		setState("exerciseChooserOpen", dismissed === false);
+	});
+}
+export function openExerciseChooser(): void { setState("exerciseChooserOpen", true); }
+export function closeExerciseChooser(): void {
+	batch(() => {
+		// A new student can read or explore without provisioning an auto engine.
+		if (!state.exerciseChooserDismissed) setEngine("analytical");
+		setState("exerciseChooserDismissed", true);
+		setState("exerciseChooserOpen", false);
+	});
+}
+
 export function openTutorialList(): void {
 	setState("tutorialListOpen", true);
 }
@@ -1392,6 +1427,12 @@ export function openTutorialList(): void {
 export function closeTutorialList(): void {
 	setState("tutorialListOpen", false);
 }
+
+export function openSetup(feature = state.activeTab === "cfd" ? "openfoam" : "core"): void {
+	setState("setupFeature", feature);
+	setState("setupOpen", true);
+}
+export function closeSetup(): void { setState("setupOpen", false); }
 
 export function toggleCommandMode(): void {
 	if (state.commandModeOpen) {
@@ -1439,6 +1480,9 @@ export function setAnalysisSetting<K extends keyof AnalysisSettings>(
 	key: K,
 	value: AnalysisSettings[K],
 ): void {
+	if (key === "autoEngine" && !isAutoEngine(value)) {
+		throw new Error("Automatic analysis supports only NeuralFoil, XFOIL, or Analytical. Select CFD explicitly.");
+	}
 	if (key === "Re" && !Object.is(state.analysisSettings.Re, value)) {
 		cancelCfdRun();
 		invalidateCfdResult();
@@ -1502,6 +1546,10 @@ export function analysisSourceLabel(source: string | undefined): string {
 			return "NeuralFoil (ML)";
 		case "analytical":
 			return "analytical (thin-airfoil)";
+		case "openfoam":
+			return "OpenFOAM (tutorial diagnostic)";
+		case "su2":
+			return "SU2 (steady RANS)";
 		default:
 			return source ?? "";
 	}
@@ -1512,10 +1560,9 @@ export function setEngine(engine: EngineType): void {
 	setState("analysisSettings", "engine", engine);
 }
 
-/** Configure what "auto" resolves to (never "auto" itself). */
-export function setAutoEngine(engine: Exclude<EngineType, "auto">): void {
-	invalidateAnalysisOutputs();
-	setState("analysisSettings", "autoEngine", engine);
+/** Configure ordinary automatic analysis; CFD requires explicit selection. */
+export function setAutoEngine(engine: AutoEngineType): void {
+	setAnalysisSetting("autoEngine", engine);
 }
 
 export function setViscousMode(viscous: boolean): void {
@@ -1636,8 +1683,10 @@ export function reset(): void {
  */
 export function buildAnalysisConfig(
 	settings: AppState["analysisSettings"],
+	signal?: AbortSignal,
 ): AnalysisConfig {
 	return {
+		...(signal ? { signal } : {}),
 		engine: settings.engine,
 		autoEngine: settings.autoEngine,
 		Mach: settings.Mach,
@@ -1695,7 +1744,7 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 		return;
 	}
 
-	const settings = state.analysisSettings;
+	const settings = { ...state.analysisSettings };
 
 	// Check if we need Kulfan parameters (for NeuralFoil or auto mode with viscous)
 	// Auto mode typically uses NeuralFoil for viscous analysis
@@ -1783,6 +1832,8 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 	setStatusMessage(`Analyzing ${airfoil.name} (${settings.engine})...`);
 	clearError();
 
+	const controller = isCfdEngine(settings.engine) ? new AbortController() : undefined;
+	if (controller) _cfdAnalysisController = controller;
 	try {
 		let result: AeroResult;
 
@@ -1812,12 +1863,12 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 				converged: xResult.converged,
 				CDp: xResult.CDp,
 			};
-		} else if (!settings.viscous) {
+		} else if (!settings.viscous && !isCfdEngine(settings.engine)) {
 			// Inviscid mode → the thin-airfoil analytical engine, honestly tagged
 			// by the router (no manual source overwrite).
 			const service = getAnalysisService();
 			result = await service.analyze(airfoil, alpha, settings.Re, {
-				...buildAnalysisConfig(settings),
+				...buildAnalysisConfig(settings, controller?.signal),
 				engine: "analytical",
 				viscous: false,
 			});
@@ -1829,12 +1880,14 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 				airfoil,
 				alpha,
 				settings.Re,
-				buildAnalysisConfig(settings),
+				buildAnalysisConfig(settings, controller?.signal),
 			);
 		}
 
 		if (!isAnalysisContextCurrent(analysisContext)) return;
 		setCurrentResult(result);
+		const cfdFailure = cfdPointFailure(result);
+		if (cfdFailure) setError(cfdFailure);
 		const ld = result.CL / result.CD;
 		// Report the engine that ACTUALLY ran, and call out a NeuralFoil→analytical
 		// degrade so the user knows they got the thin-airfoil estimate, not the ML
@@ -1844,11 +1897,13 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 			result.source === "analytical";
 		setStatusMessage(
 			`${analysisSourceLabel(result.source)}: CL=${result.CL.toFixed(3)} CD=${result.CD.toFixed(5)} L/D=${ld.toFixed(1)}` +
+				(result.cfd ? ` · ${result.cfd.convergence} · ${result.cfd.support}` : "") +
 				(degradedToAnalytical
 					? " · NeuralFoil ML unavailable — install with `aerotui neuralfoil install` or use XFOIL for higher fidelity"
 					: ""),
 		);
 	} catch (err) {
+		if (controller?.signal.aborted) return;
 		const airfoilName = airfoil?.name ?? "unknown";
 		const engineName = settings.engine;
 		const errMsg = err instanceof Error ? err.message : String(err);
@@ -1858,15 +1913,17 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 
 		// Provide more specific error context
 		let message = `Analysis failed for ${airfoilName} (${engineName}): ${errMsg}`;
-		if (errMsg.includes("XFOIL") || errMsg.includes("xfoil")) {
-			message = `XFOIL error for ${airfoilName}: ${errMsg}. Try NeuralFoil engine instead.`;
-		} else if (
-			errMsg.includes("convergence") ||
-			errMsg.includes("Convergence")
-		) {
-			message = `Convergence failed for ${airfoilName} at α=${alpha}°. Try different conditions.`;
-		} else if (errMsg.includes("socket") || errMsg.includes("connection")) {
-			message = `NeuralFoil service unavailable — the bridge auto-starts on first use, so retry the analysis or reinstall with: aerotui neuralfoil install`;
+		if (!isCfdEngine(settings.engine)) {
+			if (errMsg.includes("XFOIL") || errMsg.includes("xfoil")) {
+				message = `XFOIL error for ${airfoilName}: ${errMsg}. Try NeuralFoil engine instead.`;
+			} else if (
+				errMsg.includes("convergence") ||
+				errMsg.includes("Convergence")
+			) {
+				message = `Convergence failed for ${airfoilName} at α=${alpha}°. Try different conditions.`;
+			} else if (errMsg.includes("socket") || errMsg.includes("connection")) {
+				message = `NeuralFoil service unavailable — the bridge auto-starts on first use, so retry the analysis or reinstall with: aerotui neuralfoil install`;
+			}
 		}
 
 		publishIfAnalysisCurrent(analysisContext, () => {
@@ -1874,6 +1931,8 @@ export async function runQuickAnalysis(alpha = 5): Promise<void> {
 			setStatusMessage(null);
 		});
 	} finally {
+		if (controller && _cfdAnalysisController === controller) _cfdAnalysisController = null;
+		if (controller?.signal.aborted && state.statusMessage?.startsWith("Cancelling CFD")) setStatusMessage("CFD analysis cancelled");
 		setLoading(false);
 		_isAnalyzing = false;
 	}
@@ -2083,7 +2142,7 @@ export async function runPolarAnalysis(): Promise<void> {
 		return;
 	}
 
-	const settings = state.analysisSettings;
+	const settings = { ...state.analysisSettings };
 
 	// Check if we need Kulfan parameters (only for NeuralFoil)
 	const needsKulfan = settings.engine === "neuralfoil";
@@ -2113,6 +2172,12 @@ export async function runPolarAnalysis(): Promise<void> {
 	// degrades to an alpha sweep, so treat it as NOT a CL sweep here — otherwise numPoints
 	// stayed CL-based over an alpha run and the completion reported bogus "α non-converged".
 	const clRequested = settings.sweepMode === "cl";
+	if (clRequested && isCfdEngine(settings.engine)) {
+		setError("CFD coefficient analysis requires an alpha, Reynolds, or Mach sweep. CL-target sweeps require XFOIL.");
+		setLoading(false);
+		_isAnalyzing = false;
+		return;
+	}
 	const isClSweep = clRequested && settings.engine === "xfoil";
 	const isReSweep = settings.sweepMode === "re";
 	const isMachSweep = settings.sweepMode === "mach";
@@ -2120,6 +2185,11 @@ export async function runPolarAnalysis(): Promise<void> {
 	// Piecewise alpha distribution (shared by all engines). When segments are
 	// defined it overrides the uniform alphaMin/Max/Step for the ALPHA sweep.
 	const { distributeAlphas } = await import("../../core/alpha-distribution");
+	if (!isAnalysisContextCurrent(analysisContext)) {
+		setLoading(false);
+		_isAnalyzing = false;
+		return;
+	}
 	const distAlphas =
 		settings.alphaSegments.length > 0 ? distributeAlphas(settings.alphaSegments) : null;
 
@@ -2168,6 +2238,8 @@ export async function runPolarAnalysis(): Promise<void> {
 	);
 	clearError();
 
+	const controller = isCfdEngine(settings.engine) ? new AbortController() : undefined;
+	if (controller) _cfdAnalysisController = controller;
 	try {
 		let polar: Polar;
 
@@ -2175,6 +2247,7 @@ export async function runPolarAnalysis(): Promise<void> {
 			// Parametric sweep (Re or Mach) — engine-agnostic loop of single points.
 			const service = getAnalysisService();
 			const cfg = {
+				signal: controller?.signal,
 				engine: settings.engine,
 				// "auto" resolves to autoEngine downstream — dropping it meant a sweep
 				// ignored the configured auto target.
@@ -2189,7 +2262,7 @@ export async function runPolarAnalysis(): Promise<void> {
 				// at XFOIL's defaults, not the settings-panel values.
 				vacc: settings.vacc,
 				wakeLength: settings.wakeLength,
-				maxIterations: settings.maxIterations,
+				maxIterations: isCfdEngine(settings.engine) ? undefined : settings.maxIterations,
 				viscous: settings.viscous,
 				panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
 				chordSegments: settings.chordSegments,
@@ -2315,7 +2388,7 @@ export async function runPolarAnalysis(): Promise<void> {
 				settings.Re,
 				settings.Mach,
 				// alphas (the point distribution) overrides the uniform range.
-				{ ...buildAnalysisConfig(settings), alphas: distAlphas ?? undefined },
+				{ ...buildAnalysisConfig(settings, controller?.signal), alphas: distAlphas ?? undefined },
 			);
 		}
 
@@ -2324,6 +2397,12 @@ export async function runPolarAnalysis(): Promise<void> {
 		// Any engine can return zero converged points (e.g. XFOIL on a coarse or
 		// strongly-cambered airfoil where the sweep never converges). Surface that
 		// clearly instead of leaving the plot tabs blank with no explanation.
+		if (polar.cfd && polar.points.length === 0) {
+			setCurrentPolar(polar);
+			setError(`${cfdPolarFailure(polar)}. ${polar.cfd.failures.map(failure => failure.error).join("; ")}`);
+			setStatusMessage(null);
+			return;
+		}
 		if (polar.points.length === 0) {
 			setError(
 				`No converged polar points for ${airfoil.name} (${settings.engine}). ` +
@@ -2334,6 +2413,8 @@ export async function runPolarAnalysis(): Promise<void> {
 		}
 
 		setCurrentPolar(polar);
+		const cfdFailure = cfdPolarFailure(polar);
+		if (cfdFailure) setError(cfdFailure);
 
 		// Calculate convergence stats for status message
 		const convergedPoints = polar.points.filter((p) => p.converged !== false).length;
@@ -2346,7 +2427,9 @@ export async function runPolarAnalysis(): Promise<void> {
 					: "";
 
 		setStatusMessage(
-			`Polar complete: ${polar.points.length} points${convergeInfo} (${settings.engine})`,
+			polar.cfd
+				? `CFD polar: ${polar.cfd.completedPoints}/${polar.cfd.requestedPoints} completed; ${convergedPoints} converged · ${[...new Set(polar.points.map(point => point.cfd?.support))].join(", ")}`
+				: `Polar complete: ${polar.points.length} points${convergeInfo} (${settings.engine})`,
 		);
 		setActiveTab("analysis");
 
@@ -2366,6 +2449,7 @@ export async function runPolarAnalysis(): Promise<void> {
 			}
 		}
 	} catch (err) {
+		if (controller?.signal.aborted) return;
 		const airfoilName = airfoil?.name ?? "unknown";
 		const engineName = settings.engine;
 		const errMsg = err instanceof Error ? err.message : "Unknown error";
@@ -2375,17 +2459,19 @@ export async function runPolarAnalysis(): Promise<void> {
 		// message containing "XFOIL" (including "XFOIL timed out after 30000ms")
 		// into "install XFOIL", which is a lie on a machine where it runs fine.
 		let message = `Polar generation failed for ${airfoilName} (${engineName}): ${errMsg}`;
-		if (/ENOENT|not found|not installed|No such file/i.test(errMsg)) {
-			message = `XFOIL not available for ${airfoilName}. Install XFOIL or use NeuralFoil.`;
-		} else if (/timed out|stalled/i.test(errMsg)) {
-			message = `${airfoilName}: ${errMsg} — try a narrower alpha range, a coarser step, or :set preset quick.`;
-		} else if (
-			errMsg.includes("convergence") ||
-			errMsg.includes("Convergence")
-		) {
-			message = `${airfoilName}: Convergence issues in polar sweep. Try narrower alpha range.`;
-		} else if (errMsg.includes("socket") || errMsg.includes("connection")) {
-			message = `NeuralFoil service unavailable — the bridge auto-starts on first use, so retry the analysis or reinstall with: aerotui neuralfoil install`;
+		if (!isCfdEngine(settings.engine)) {
+			if (/ENOENT|not found|not installed|No such file/i.test(errMsg)) {
+				message = `XFOIL not available for ${airfoilName}. Install XFOIL or use NeuralFoil.`;
+			} else if (/timed out|stalled/i.test(errMsg)) {
+				message = `${airfoilName}: ${errMsg} — try a narrower alpha range, a coarser step, or :set preset quick.`;
+			} else if (
+				errMsg.includes("convergence") ||
+				errMsg.includes("Convergence")
+			) {
+				message = `${airfoilName}: Convergence issues in polar sweep. Try narrower alpha range.`;
+			} else if (errMsg.includes("socket") || errMsg.includes("connection")) {
+				message = `NeuralFoil service unavailable — the bridge auto-starts on first use, so retry the analysis or reinstall with: aerotui neuralfoil install`;
+			}
 		}
 
 		publishIfAnalysisCurrent(analysisContext, () => {
@@ -2393,6 +2479,8 @@ export async function runPolarAnalysis(): Promise<void> {
 			setStatusMessage(null);
 		});
 	} finally {
+		if (controller && _cfdAnalysisController === controller) _cfdAnalysisController = null;
+		if (controller?.signal.aborted && state.statusMessage?.startsWith("Cancelling CFD")) setStatusMessage("CFD analysis cancelled");
 		setLoading(false);
 		_isAnalyzing = false;
 	}
@@ -2418,12 +2506,15 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 		return;
 	}
 
-	if (state.loading) {
+	if (_isAnalyzing || state.loading) {
 		setStatusMessage("Analysis already in progress");
 		return;
 	}
 
-	const settings = state.analysisSettings;
+	_isAnalyzing = true;
+	const settings = { ...state.analysisSettings };
+	const controller = isCfdEngine(settings.engine) ? new AbortController() : undefined;
+	if (controller) _cfdAnalysisController = controller;
 	const total = airfoils.length;
 	let completed = 0;
 	let failed = 0;
@@ -2433,138 +2524,158 @@ export async function runBatchPolarAnalysis(airfoils: Airfoil[]): Promise<void> 
 	setBatchState("batchStartedAt", Date.now());
 	setBatchState("batchProgress", { current: 0, total });
 	setStatusMessage(`Batch analysis: 0/${total} airfoils...`);
-	const batchVaultReady = await prepareBatchVaultAutoSave({
-		enabled: vaultState.autoSavePolars,
-		initialized: vaultState.initialized,
-		initialize: initializeVault,
-	});
+	try {
+		const batchVaultReady = await prepareBatchVaultAutoSave({
+			enabled: vaultState.autoSavePolars,
+			initialized: vaultState.initialized,
+			initialize: initializeVault,
+		});
 
-	for (const airfoil of airfoils) {
-		try {
-			setBatchState("batchProgress", { current: completed, total });
-			setStatusMessage(`Analyzing ${airfoil.name} (${completed + 1}/${total})...`);
+		for (const airfoil of airfoils) {
+			if (controller?.signal.aborted) return;
+			try {
+				setBatchState("batchProgress", { current: completed + failed, total });
+				setStatusMessage(`Analyzing ${airfoil.name} (${completed + failed + 1}/${total})...`);
 
-			let processedAirfoil = airfoil;
+				let processedAirfoil = airfoil;
 
-			// Fit Kulfan if needed for NeuralFoil
-			if (settings.engine === "neuralfoil" && !airfoil.kulfan && airfoil.coordinates) {
-				const { coordinatesToKulfan } = await import("../../core/airfoil");
-				const kulfan = coordinatesToKulfan(airfoil.coordinates);
-				processedAirfoil = { ...airfoil, kulfan };
-			}
+				// Fit Kulfan if needed for NeuralFoil
+				if (settings.engine === "neuralfoil" && !airfoil.kulfan && airfoil.coordinates) {
+					const { coordinatesToKulfan } = await import("../../core/airfoil");
+					const kulfan = coordinatesToKulfan(airfoil.coordinates);
+					processedAirfoil = { ...airfoil, kulfan };
+				}
 
-			let polar: Polar;
+				let polar: Polar;
 
-			if (settings.engine === "xfoil") {
-				const xfoil = new XfoilWrapper();
-				const xResult = await xfoil.generatePolar(
-					processedAirfoil,
-					{
-						start: settings.alphaMin,
-						end: settings.alphaMax,
-						step: settings.alphaStep,
-					},
-					settings.Re,
-					{
+				if (settings.engine === "xfoil") {
+					const xfoil = new XfoilWrapper();
+					const xResult = await xfoil.generatePolar(
+						processedAirfoil,
+						{
+							start: settings.alphaMin,
+							end: settings.alphaMax,
+							step: settings.alphaStep,
+						},
+						settings.Re,
+						{
+							Mach: settings.Mach,
+							Ncrit: settings.Ncrit,
+							panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
+						chordSegments: settings.chordSegments,
+							vacc: settings.vacc,
+							wakeLength: settings.wakeLength,
+						},
+					);
+
+					polar = {
+						airfoil: processedAirfoil,
+						Re: settings.Re,
 						Mach: settings.Mach,
 						Ncrit: settings.Ncrit,
-						panelParams: settings.panelParams ?? PANEL_PRESETS[settings.panelPreset],
-					chordSegments: settings.chordSegments,
-						vacc: settings.vacc,
-						wakeLength: settings.wakeLength,
-					},
-				);
-
-				polar = {
-					airfoil: processedAirfoil,
-					Re: settings.Re,
-					Mach: settings.Mach,
-					Ncrit: settings.Ncrit,
-					points: xResult.points.map((p) => ({
-						alpha: p.alpha,
-						CL: p.CL,
-						CD: p.CD,
-						CM: p.CM,
-						Top_Xtr: p.Top_Xtr,
-						Bot_Xtr: p.Bot_Xtr,
-						source: "xfoil" as const,
-						converged: p.converged,
-						CDp: p.CDp,
-					})),
-					source: "xfoil",
-					timestamp: new Date(),
-				};
-			} else {
-				const service = getAnalysisService();
-				polar = await service.generatePolar(
-					processedAirfoil,
-					{
-						start: settings.alphaMin,
-						end: settings.alphaMax,
-						step: settings.alphaStep,
-					},
-					settings.Re,
-					settings.Mach,
-					// Pass the full analysis config — without it the batch dropped the
-					// engine/Ncrit/panelParams and always ran NeuralFoil.
-					buildAnalysisConfig(settings),
-				);
-			}
-
-			results.push(polar);
-			completed++;
-
-			// Auto-save to vault
-			if (batchVaultReady) {
-				try {
-					const vault = getVaultManager();
-					const stored = await vault.storePolar(unwrap(polar), polar.airfoil.id, "batch");
-					upsertStoredPolar(stored);
-				} catch (err) {
-					/* batch auto-save to vault is best-effort — don't interrupt batch analysis */
-					logError("Vault batch auto-save", err);
+						points: xResult.points.map((p) => ({
+							alpha: p.alpha,
+							CL: p.CL,
+							CD: p.CD,
+							CM: p.CM,
+							Top_Xtr: p.Top_Xtr,
+							Bot_Xtr: p.Bot_Xtr,
+							source: "xfoil" as const,
+							converged: p.converged,
+							CDp: p.CDp,
+						})),
+						source: "xfoil",
+						timestamp: new Date(),
+					};
+				} else {
+					const service = getAnalysisService();
+					polar = await service.generatePolar(
+						processedAirfoil,
+						{
+							start: settings.alphaMin,
+							end: settings.alphaMax,
+							step: settings.alphaStep,
+						},
+						settings.Re,
+						settings.Mach,
+						// Pass the full analysis config — without it the batch dropped the
+						// engine/Ncrit/panelParams and always ran NeuralFoil.
+						buildAnalysisConfig(settings, controller?.signal),
+					);
 				}
+
+				if (controller?.signal.aborted || polar.cancelled) return;
+				results.push(polar);
+				const cfdFailure = cfdPolarFailure(polar);
+				if (cfdFailure) {
+					failed++;
+					setError(`${airfoil.name}: ${cfdFailure}`);
+				} else completed++;
+
+				// Auto-save to vault
+				if (batchVaultReady) {
+					try {
+						const vault = getVaultManager();
+						const stored = await vault.storePolar(unwrap(polar), polar.airfoil.id, "batch");
+						upsertStoredPolar(stored);
+					} catch (err) {
+						/* batch auto-save to vault is best-effort — don't interrupt batch analysis */
+						logError("Vault batch auto-save", err);
+					}
+				}
+			} catch (err) {
+				if (controller?.signal.aborted) return;
+				failed++;
+				const errMsg = err instanceof Error ? err.message : "Unknown error";
+				logError(`Batch analysis (${airfoil.name})`, errMsg);
+				if (controller) { setError(errMsg); break; }
 			}
-		} catch (err) {
-			failed++;
-			const errMsg = err instanceof Error ? err.message : "Unknown error";
-			logError(`Batch analysis (${airfoil.name})`, errMsg);
 		}
-	}
 
-	// Set first result as current polar
-	let addedToComparison = 0;
-	if (results.length > 0) {
-		selectAirfoil(results[0].airfoil);
-		setCurrentPolar(results[0]);
+		if (controller?.signal.aborted) return;
+		// All solver work has settled; changing selection below is publication.
+		if (controller && _cfdAnalysisController === controller) _cfdAnalysisController = null;
+		// Set first result as current polar
+		let addedToComparison = 0;
+		if (results.length > 0) {
+			selectAirfoil(results[0].airfoil);
+			setCurrentPolar(results[0]);
 
-		// Add all results to comparison (skip first since it's current)
-		// Build entire array atomically to avoid read-modify-write race
-		clearComparisonPolars();
-		const comparisonPolars = results.slice(1, MAX_COMPARISON_POLARS);
-		setState("comparisonPolars", comparisonPolars);
-		addedToComparison = comparisonPolars.length;
-	}
+			// Add all results to comparison (skip first since it's current)
+			// Build entire array atomically to avoid read-modify-write race
+			clearComparisonPolars();
+			const comparisonPolars = results.slice(1, MAX_COMPARISON_POLARS);
+			setState("comparisonPolars", comparisonPolars);
+			addedToComparison = comparisonPolars.length;
+		}
 
-	// Clear batch mode
-	setBatchState("batchMode", false);
-	setBatchState("selectedAirfoils", new Set());
-	setBatchState("batchProgress", null);
+		// Clear batch mode
+		setBatchState("batchMode", false);
+		setBatchState("selectedAirfoils", new Set());
+		setBatchState("batchProgress", null);
 
-	setLoading(false);
-	setActiveTab("analysis");
+		setLoading(false);
+		setActiveTab("analysis");
 	
-	if (failed > 0) {
-		setStatusMessage(`Batch complete: ${completed}/${total} succeeded, ${failed} failed`);
-	} else {
-		const capNote =
-			addedToComparison < completed - 1
-				? ` (comparison capped at ${MAX_COMPARISON_POLARS})`
-				: "";
-		setStatusMessage(
-			`Batch complete: ${completed} polars generated, ${addedToComparison} added to comparison${capNote}`,
-		);
+		if (failed > 0) {
+			setStatusMessage(`Batch finished: ${completed}/${total} succeeded, ${failed} failed${total > completed + failed ? `, ${total - completed - failed} not attempted` : ""}`);
+		} else {
+			const capNote =
+				addedToComparison < completed - 1
+					? ` (comparison capped at ${MAX_COMPARISON_POLARS})`
+					: "";
+			setStatusMessage(
+				`Batch complete: ${completed} polars generated, ${addedToComparison} added to comparison${capNote}${controller ? ` · CFD support: ${[...new Set(results.flatMap(polar => polar.points.map(point => point.cfd?.support)))].join(", ")}` : ""}`,
+			);
+		}
+	} finally {
+		if (controller && _cfdAnalysisController === controller) _cfdAnalysisController = null;
+		if (controller?.signal.aborted && state.statusMessage?.startsWith("Cancelling CFD")) setStatusMessage("CFD analysis cancelled");
+		setBatchState("batchProgress", null);
+		setLoading(false);
+		_isAnalyzing = false;
 	}
+
 }
 
 // =============================================================================
@@ -2756,7 +2867,10 @@ export async function initializeVault(
 	try {
 		// One-time, non-destructive seed from a legacy cwd vault (the TUI's old default)
 		// so switching to the shared default dir doesn't orphan existing polars.
-		migrateLegacyCwdVault(path);
+		// An explicitly selected vault must start with its own contents.
+		if (!workspacePath && !process.env.AEROTUI_VAULT && path === getDefaultVaultDir()) {
+			migrateLegacyCwdVault(path);
+		}
 		const vault = initVault(path);
 		const workspace = await vault.loadWorkspace();
 

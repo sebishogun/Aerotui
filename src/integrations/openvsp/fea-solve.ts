@@ -16,10 +16,13 @@
  * The parsing + deck building are pure and unit-tested; only solveCalculix spawns.
  */
 
-import { spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { constants } from "node:fs";
+import { mkdtemp, open, readdir, rm, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import type { GpuMesh } from "../../visualization/gpu-renderer";
+import { findScientificExecutable, findScientificExecutableSync } from "../scientific-executable";
+import { runCommandTreeArgv } from "../process-runner";
+import { readCalculixResults } from "./calculix-results";
 
 // =============================================================================
 // .inp model
@@ -337,7 +340,7 @@ function fixedFloat(line: string, field: number): number {
 	return Number.parseFloat(line.substr(13 + field * 12, 12));
 }
 
-/** Parse a CalculiX `.frd` for per-node displacement + von Mises stress. */
+/** Parse partial FRD fields; absent values remain NaN. Solves use strict validation. */
 export function parseFrd(frd: string): Map<number, NodeResult> {
 	const out = new Map<number, NodeResult>();
 	let block: "disp" | "stress" | null = null;
@@ -357,7 +360,7 @@ export function parseFrd(frd: string): Map<number, NodeResult> {
 		if (!block || !/^\s*-1/.test(line)) continue;
 		const id = Number.parseInt(line.substr(3, 10), 10);
 		if (!Number.isFinite(id)) continue;
-		const r = out.get(id) ?? { disp: [0, 0, 0], dispMag: 0, vonMises: 0 };
+		const r = out.get(id) ?? { disp: [NaN, NaN, NaN], dispMag: NaN, vonMises: NaN };
 		if (block === "disp") {
 			const d: [number, number, number] = [
 				fixedFloat(line, 0),
@@ -452,6 +455,7 @@ export function buildResultMesh(
 
 export interface SolveResult {
 	success: boolean;
+	cancelled?: boolean;
 	error?: string;
 	frdPath?: string;
 	nodes?: number;
@@ -472,98 +476,115 @@ export function safetyFactor(r: SolveResult): number | null {
 
 /** Path to the `ccx` binary — a known location, else bare "ccx" (resolved on PATH). */
 export function findCalculix(): string {
-	for (const p of ["/usr/bin/ccx", "/usr/local/bin/ccx"]) {
-		if (existsSync(p)) return p;
-	}
-	return "ccx"; // rely on PATH; a spawn error is handled by the caller
+	return findScientificExecutableSync("calculix") ?? "ccx";
 }
 
-/**
- * Solve an OpenVSP `.inp` with CalculiX: build the cantilever deck next to it,
- * run `ccx`, parse the `.frd`. Pure functions do the work; this orchestrates +
- * spawns. Never throws — returns {success:false,error} on any failure.
- */
+async function readSolveFile(path: string, limit: number, owned: boolean): Promise<string> {
+	const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | (owned ? constants.O_NOFOLLOW ?? 0 : 0));
+	try {
+		const before = await file.stat({ bigint: true });
+		if (!before.isFile() || before.size > BigInt(limit)) throw new Error("Expected a regular file within the solve size limit");
+		const buffer = Buffer.alloc(Number(before.size) + 1);
+		let used = 0;
+		while (used < buffer.length) {
+			const { bytesRead } = await file.read(buffer, used, buffer.length - used, used);
+			if (!bytesRead) break;
+			used += bytesRead;
+		}
+		const after = await file.stat({ bigint: true });
+		if (BigInt(used) !== before.size || before.size !== after.size || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs) throw new Error("Solve file changed while it was read");
+		return buffer.subarray(0, used).toString("utf8");
+	} finally { await file.close(); }
+}
+
+/** Expand includes before changing cwd, preserving the source deck's lookup root. */
+async function readSolveInput(path: string, signal?: AbortSignal): Promise<string> {
+	let remaining = 64 * 1024 * 1024;
+	let files = 0;
+	const root = dirname(path);
+	const read = async (selected: string, parents: string[]): Promise<string> => {
+		if (signal?.aborted) throw new Error("CalculiX solve cancelled");
+		if (++files > 128 || parents.length > 16 || parents.includes(selected)) throw new Error("Mesh includes are cyclic or exceed the solve input limit");
+		const text = await readSolveFile(selected, remaining, false);
+		remaining -= Buffer.byteLength(text);
+		const lines: string[] = [];
+		for (const line of text.split(/\r?\n/)) {
+			if (!/^\s*\*INCLUDE\b/i.test(line)) { lines.push(line); continue; }
+			const match = line.match(/^\s*\*INCLUDE\s*,\s*INPUT\s*=\s*(?:"([^"]+)"|'([^']+)'|(.+?))\s*$/i);
+			if (!match) throw new Error("Unsupported mesh INCLUDE; expected INPUT=filename");
+			lines.push(await read(resolve(root, (match[1] ?? match[2] ?? match[3]).trim()), [...parents, selected]));
+		}
+		return lines.join("\n");
+	};
+	return read(path, []);
+}
+
+/** Solve into a private run directory; preserve previous accepted artifacts. */
 export async function solveCalculix(
 	inpPath: string,
 	opts: SolveOptions = {},
 	timeout = 180000,
+	signal?: AbortSignal,
 ): Promise<SolveResult> {
-	if (!existsSync(inpPath)) {
-		return { success: false, error: `mesh .inp not found: ${inpPath}` };
-	}
-	const inp = readFileSync(inpPath, "utf8");
-	const model = parseInp(inp);
-	if (model.nodes.size === 0 || model.quads.length === 0) {
-		return { success: false, error: "mesh .inp has no nodes/elements to solve" };
-	}
-	const deckBase = inpPath.replace(/\.inp$/i, "_solve");
-	const deckPath = `${deckBase}.inp`;
-	const frdPath = `${deckBase}.frd`;
-	writeFileSync(deckPath, buildSolveDeck(inp, model, opts));
-
-	const ccx = findCalculix();
-	// Capture ccx's log so we can explain a solver crash (SPOOLES "GPart" fatal,
-	// divergence, …) instead of silently reporting success on an empty .frd.
-	let log = "";
-	const code = await new Promise<number | null>((resolve) => {
-		// Run in the deck's dir so ccx's scratch (spooles.out, *.cvg, …) lands in the
-		// temp output dir, not the user's working directory.
-		const proc = spawn(ccx, ["-i", deckBase], {
-			timeout,
-			stdio: ["ignore", "pipe", "pipe"],
-			cwd: dirname(deckBase),
-		});
-		proc.stdout?.on("data", (d) => {
-			log += d.toString();
-		});
-		proc.stderr?.on("data", (d) => {
-			log += d.toString();
-		});
-		proc.on("close", resolve);
-		proc.on("error", () => resolve(-1));
-	});
-	if (code === -1) {
-		return {
-			success: false,
-			error: "CalculiX (ccx) not found — install it to solve (e.g. `pacman -S calculix` / `apt install calculix-ccx`).",
-		};
-	}
-	const frd = existsSync(frdPath) ? readFileSync(frdPath, "utf8") : "";
-	const results = parseFrd(frd);
-	// Colour the .frd's OWN (shell-expanded) mesh — its node ids match the results,
-	// unlike the .inp's.
-	const frdMesh = parseFrdMesh(frd);
-	// A crashed/diverged solve leaves an empty .frd → no nodes/results. Detect it and
-	// explain why instead of returning a bogus zero-stress "success".
-	if (frdMesh.nodes.size === 0 || results.size === 0) {
-		const crashed = /fatal error|GPart|\*ERROR|singular/i.test(log);
-		const diverged = /divergence|did not converge/i.test(log);
-		return {
-			success: false,
-			error: crashed
-				? "CalculiX could not factor this structure (singular/ill-conditioned — usually disconnected mesh parts or too few internal members). Add more ribs/spars so the skin is fully tied to the clamped root, then re-mesh and solve."
-				: diverged
-					? "CalculiX did not converge — the structure is under-constrained. Add more internal members and re-mesh."
-					: `CalculiX produced no results (ccx exit ${code}).`,
-		};
-	}
-	let maxVonMises = 0;
-	let maxDisp = 0;
-	for (const r of results.values()) {
-		if (r.vonMises > maxVonMises) maxVonMises = r.vonMises;
-		if (r.dispMag > maxDisp) maxDisp = r.dispMag;
-	}
-	return {
-		success: true,
-		frdPath,
-		nodes: frdMesh.nodes.size,
-		elements: frdMesh.quads.length,
-		maxVonMises,
-		maxDisp,
-		results,
-		model: frdMesh,
-		material: opts.material,
+	let directory: string | undefined;
+	const checkCancelled = (): void => { if (signal?.aborted) throw new Error("CalculiX solve cancelled"); };
+	const execute = async (): Promise<SolveResult> => {
+		checkCancelled();
+		if (!Number.isSafeInteger(timeout) || timeout <= 0 || timeout > 2147483647) throw new Error("Invalid CalculiX timeout");
+		const settings = { ...opts, material: opts.material ? { ...opts.material } : undefined };
+		if (settings.load !== undefined && !Number.isFinite(settings.load)) throw new Error("Invalid structural load: expected finite Newtons");
+		if (settings.loadDistribution !== undefined && !["elliptical", "uniform", "tip"].includes(settings.loadDistribution)) throw new Error("Invalid structural load distribution");
+		for (const fraction of [settings.rootFraction, settings.tipFraction]) {
+			if (fraction !== undefined && (!Number.isFinite(fraction) || fraction < 0 || fraction > 0.5)) throw new Error("Invalid root or tip fraction: expected 0 to 0.5");
+		}
+		if (settings.bands !== undefined && (!Number.isSafeInteger(settings.bands) || settings.bands < 1 || settings.bands > 10000)) throw new Error("Invalid load bands: expected an integer from 1 to 10000");
+		if (settings.material) {
+			const m = settings.material;
+			if (![m.E, m.nu, m.rho, m.yield].every(Number.isFinite) || m.E <= 0 || m.rho <= 0 || m.yield <= 0 || m.nu <= -1 || m.nu >= 0.5) throw new Error("Invalid isotropic material properties");
+		}
+		const path = resolve(inpPath);
+		const inp = await readSolveInput(path, signal);
+		const model = parseInp(inp);
+		if (!model.nodes.size || !model.quads.length || [...model.nodes.values()].some(n => !n.every(Number.isFinite)) || model.quads.some(q => q.some(id => !model.nodes.has(id)))) throw new Error("Mesh .inp has missing or invalid nodes/elements");
+		if (/^\s*\*STEP\b/im.test(inp)) throw new Error("Expected a mesh .inp without existing analysis steps");
+		const selected = await findScientificExecutable("calculix", signal);
+		if (selected.state !== "found") throw new Error(`CalculiX: ${selected.reason}`);
+		checkCancelled();
+		directory = await mkdtemp(join(dirname(path), ".aerotui-calculix-"));
+		await writeFile(join(directory, "solve.inp"), buildSolveDeck(inp, model, settings), { flag: "wx", mode: 0o600 });
+		const run = await runCommandTreeArgv({ args: [selected.path, "-i", "solve"], cwd: directory, timeout, signal, stdin: "ignore", maxOutputBytes: 1024 * 1024, killGraceMs: 150 });
+		checkCancelled();
+		if (run.cancelled) throw new Error("CalculiX solve cancelled");
+		if (run.timedOut) throw new Error("CalculiX solve timed out");
+		if (run.outputLimitExceeded) throw new Error("CalculiX solver log exceeded its size limit");
+		if (run.spawnFailed) throw new Error("CalculiX could not start; check its installation and executable permissions");
+		const log = `${run.stdout}\n${run.stderr}`;
+		if (!run.success || /fatal error|\*ERROR|did not converge|divergence/i.test(log)) {
+			const detail = /singular|GPart/i.test(log) ? " Check mesh connections and root constraints." : /divergence|did not converge/i.test(log) ? " Check constraints, loads and mesh quality." : "";
+			throw new Error(`CalculiX solve failed (exit ${run.code ?? run.signal ?? "unknown"}).${detail}`);
+		}
+		let frd: string;
+		try { frd = await readSolveFile(join(directory, "solve.frd"), 128 * 1024 * 1024, true); }
+		catch { throw new Error("CalculiX produced no readable, regular result within the 128 MiB limit"); }
+		const { model: frdMesh, results } = readCalculixResults(frd);
+		checkCancelled();
+		const frdPath = join(directory, "result.frd");
+		await writeFile(frdPath, frd, { flag: "wx", mode: 0o600 });
+		await writeFile(join(directory, "solve.log"), log, { flag: "wx", mode: 0o600 });
+		for (const name of await readdir(directory)) {
+			if (!["result.frd", "solve.inp", "solve.log"].includes(name)) await rm(join(directory, name), { recursive: true, force: true });
+		}
+		checkCancelled();
+		let maxVonMises = 0, maxDisp = 0;
+		for (const result of results.values()) { maxVonMises = Math.max(maxVonMises, result.vonMises); maxDisp = Math.max(maxDisp, result.dispMag); }
+		return { success: true, frdPath, nodes: frdMesh.nodes.size, elements: frdMesh.quads.length, maxVonMises, maxDisp, results, model: frdMesh, material: settings.material };
 	};
+	const result = await execute().catch((error: unknown): SolveResult => ({ success: false, ...(signal?.aborted ? { cancelled: true } : {}), error: error instanceof Error ? error.message : "CalculiX solve failed" }));
+	if (!result.success && directory) {
+		try { await rm(directory, { recursive: true, force: true }); }
+		catch { result.error += "; temporary solve files could not be removed"; }
+	}
+	return result;
 }
 
 // =============================================================================

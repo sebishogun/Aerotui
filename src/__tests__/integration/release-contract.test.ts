@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { TARGETS } from "../../../scripts/release/manifest";
+import { RELEASE_TARGETS } from "../../../scripts/native-opentui-manifest";
 
 const root = process.cwd();
 const packageJson = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
@@ -26,6 +28,10 @@ function workflowDispatchInputs(source: string): string[] {
 }
 
 describe("release integrity contract", () => {
+	test("archive and native build targets cannot drift apart", () => {
+		expect(Object.keys(TARGETS).sort()).toEqual(Object.keys(RELEASE_TARGETS).sort());
+	});
+
 	test("source metadata uses a releasable semantic version", () => {
 		expect(packageJson.version).toMatch(/^\d+\.\d+\.\d+$/);
 	});
@@ -52,6 +58,17 @@ describe("release integrity contract", () => {
 		expect(releaseWorkflow).toContain("--version");
 	});
 
+	test("release upload is gated by independent builds of every candidate target", () => {
+		const verification = releaseWorkflow.indexOf("Verify independent frozen builds");
+		expect(verification).toBeGreaterThan(releaseWorkflow.indexOf("Verify native compiled TUI"));
+		expect(verification).toBeLessThan(releaseWorkflow.indexOf("softprops/action-gh-release"));
+		const step = releaseWorkflow.slice(verification, releaseWorkflow.indexOf("Create / update GitHub Release"));
+		for (const target of ["bun-linux-x64", "bun-linux-arm64", "bun-windows-x64", "bun-darwin-x64", "bun-darwin-arm64"]) expect(step).toContain(`--target ${target}`);
+		expect(step).toContain('--revision "$GITHUB_SHA"');
+		expect(step).toContain('--candidate-dir "$GITHUB_WORKSPACE/dist"');
+		expect(step).toContain('--candidate-cache "$GITHUB_WORKSPACE/node_modules/.cache/aerotui-native"');
+	});
+
 	test("auto-tag paths commit the selected package version before tagging", () => {
 		for (const source of [releaseHelper, fullReleaseWorkflow]) {
 			const versionUpdate = source.indexOf("package.json");
@@ -61,5 +78,16 @@ describe("release integrity contract", () => {
 			expect(commit).toBeGreaterThan(versionUpdate);
 			expect(tag).toBeGreaterThan(commit);
 		}
+	});
+
+	test("native installer and target checksums are verified before upload", () => {
+		const prepare = releaseWorkflow.indexOf("Verify native installer and prepare checksums");
+		expect(prepare).toBeGreaterThan(releaseWorkflow.indexOf("Verify independent frozen builds"));
+		expect(prepare).toBeLessThan(releaseWorkflow.indexOf("softprops/action-gh-release"));
+		const step = releaseWorkflow.slice(prepare, releaseWorkflow.indexOf("Create / update GitHub Release"));
+		for (const asset of ["aerotui-linux-x64", "aerotui-linux-arm64", "aerotui-windows-x64.exe", "aerotui-darwin-x64", "aerotui-darwin-arm64", "install-native-linux.sh"]) expect(step).toContain(asset);
+		expect(step).toContain("test-native-installer.py");
+		expect(step).toContain("smoke-native-installer.sh");
+		expect(step).toContain("sha256sum --check --strict SHA256SUMS");
 	});
 });

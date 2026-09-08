@@ -1,0 +1,25 @@
+FoamFile
+{
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      fvSchemes;
+}
+ddtSchemes { default steadyState; }
+gradSchemes
+{
+    default Gauss linear;
+    // Limit advection reconstruction only; SA cross-diffusion keeps grad(nuTilda).
+    limitedAdvectionGrad(nuTilda) cellLimited Gauss linear 1;
+}
+divSchemes
+{
+    default none;
+    div(phi,U) bounded Gauss linearUpwind grad(U);
+    div(phi,nuTilda) bounded Gauss linearUpwind limitedAdvectionGrad(nuTilda);
+    div((nuEff*dev2(T(grad(U))))) Gauss linear;
+}
+laplacianSchemes { default Gauss linear corrected; }
+interpolationSchemes { default linear; }
+snGradSchemes { default corrected; }
+wallDist { method meshWave; }

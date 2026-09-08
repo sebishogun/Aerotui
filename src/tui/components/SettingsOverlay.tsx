@@ -5,10 +5,10 @@
 
 import { TextAttributes } from "@opentui/core";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
-import { useKeyboard } from "@opentui/solid";
+import { useTerminalDimensions } from "@opentui/solid";
 import { For, Show, createSignal, onCleanup } from "solid-js";
-import type { EngineType, SweepVar } from "../../core/types";
-import { SELECTABLE_ENGINES } from "../../core/engines";
+import type { SweepVar } from "../../core/types";
+import { AUTO_ENGINE_VALUES, SELECTABLE_ENGINES } from "../../core/engines";
 import {
 	closeSettings,
 	setAlphaRange,
@@ -53,8 +53,7 @@ const RE_PRESETS = [
 
 // Derived from the shared engine registry so this never drifts from the
 // analysis panel / command palette.
-const ENGINE_OPTIONS: { label: string; value: EngineType }[] =
-	SELECTABLE_ENGINES.map((e) => ({ label: `${e.label} — ${e.blurb}`, value: e.value }));
+const ENGINE_OPTIONS = SELECTABLE_ENGINES;
 
 type SettingSection =
 	| "reynolds"
@@ -82,6 +81,10 @@ const SECTIONS: SettingSection[] = [
 // =============================================================================
 
 export function SettingsOverlay() {
+	const dimensions = useTerminalDimensions();
+	const overlayWidth = () => Math.max(40, Math.min(100, dimensions().width - 4));
+	const overlayHeight = () => Math.max(16, Math.min(34, dimensions().height - 4));
+	const compact = () => dimensions().width < 100 || dimensions().height < 32;
 	const settings = () => state.analysisSettings;
 	const displaySettings = () => state.polarDisplaySettings;
 
@@ -107,12 +110,9 @@ export function SettingsOverlay() {
 		})(),
 	);
 	const [engineIdx, setEngineIdx] = createSignal(
-		ENGINE_OPTIONS.findIndex((e) => e.value === settings().engine) ?? 0,
+		Math.max(0, ENGINE_OPTIONS.findIndex((e) => e.value === settings().engine)),
 	);
-	// The engines "auto" can resolve to (everything except auto itself).
-	const AUTO_TARGETS = ENGINE_OPTIONS.filter((e) => e.value !== "auto").map(
-		(e) => e.value,
-	) as Exclude<EngineType, "auto">[];
+	const AUTO_TARGETS = AUTO_ENGINE_VALUES;
 	const [autoEngineIdx, setAutoEngineIdx] = createSignal(
 		Math.max(0, AUTO_TARGETS.indexOf(settings().autoEngine)),
 	);
@@ -569,10 +569,10 @@ export function SettingsOverlay() {
 	return (
 		<box
 			position="absolute"
-			top={3}
-			left="15%"
-			width="70%"
-			height="80%"
+			top={Math.max(0, Math.floor((dimensions().height - overlayHeight()) / 2))}
+			left={Math.max(0, Math.floor((dimensions().width - overlayWidth()) / 2))}
+			width={overlayWidth()}
+			height={overlayHeight()}
 			zIndex={200}
 			border
 			borderColor="#ffff00"
@@ -581,7 +581,8 @@ export function SettingsOverlay() {
 		>
 			{/* Header */}
 			<box
-				height={3}
+				height={compact() ? 2 : 3}
+				flexShrink={0}
 				borderColor="#333333"
 				border={["bottom"]}
 				paddingLeft={2}
@@ -594,7 +595,7 @@ export function SettingsOverlay() {
 				</text>
 				<box flexGrow={1} />
 				<text fg="#666666">
-					Tab: section | i: input | Enter: apply | Esc: cancel
+					Tab: section | Enter: apply | Esc: cancel
 				</text>
 			</box>
 
@@ -602,10 +603,10 @@ export function SettingsOverlay() {
 			{isEditing() && (
 				<box
 					position="absolute"
-					top="40%"
-					left="30%"
-					width="40%"
-					height={5}
+					top="35%"
+					left="15%"
+					width="70%"
+					height={6}
 					border
 					borderColor="#00ff88"
 					backgroundColor="#0a0a2a"
@@ -613,11 +614,10 @@ export function SettingsOverlay() {
 					padding={1}
 					zIndex={300}
 				>
-					<text fg="#00ff88">Enter value (Enter to confirm, Esc to cancel):</text>
-					<box height={1} />
+					<text fg="#00ff88" height={1}>Enter: save value | Esc: cancel</text>
 					<text fg="#ffffff" attributes={TextAttributes.BOLD}>
 						{editValue()}
-						<text fg="#00ff88">_</text>
+						<span style={{ fg: "#00ff88" }}>_</span>
 					</text>
 				</box>
 			)}
@@ -626,7 +626,7 @@ export function SettingsOverlay() {
 			<box flexDirection="row" flexGrow={1} padding={1} overflow="hidden">
 				{/* Left: Section navigation */}
 				<box
-					width={22}
+					width={compact() ? 18 : 22}
 					borderColor="#333333"
 					border={["right"]}
 					flexDirection="column"
@@ -634,7 +634,7 @@ export function SettingsOverlay() {
 				>
 					<For each={SECTIONS}>
 						{(sec) => (
-							<box height={2} paddingLeft={1}>
+							<box height={compact() ? 1 : 2} paddingLeft={compact() ? 0 : 1} flexShrink={0}>
 								<text
 									fg={activeSection() === sec ? "#ffff00" : "#888888"}
 									attributes={
@@ -642,13 +642,14 @@ export function SettingsOverlay() {
 									}
 								>
 									{activeSection() === sec ? "> " : "  "}
-									{sec === "reynolds" && "Reynolds Number"}
+									{sec === "reynolds" && (compact() ? "Reynolds" : "Reynolds Number")}
 									{sec === "sweep" && "Sweep Settings"}
-									{sec === "engine" && "Analysis Engine"}
+									{sec === "engine" && (compact() ? "Engine" : "Analysis Engine")}
 									{sec === "viscous" && "Viscous Mode"}
 									{sec === "mach" && "Mach Number"}
 									{sec === "ncrit" && "N-crit"}
-									{sec === "display" && "Display Settings"}
+									{sec === "display" && (compact() ? "Display" : "Display Settings")}
+									{sec === "chat" && "Chat / Editor"}
 								</text>
 							</box>
 						)}
@@ -656,7 +657,7 @@ export function SettingsOverlay() {
 				</box>
 
 				{/* Right: Section content - scrollable for long content */}
-				<scrollbox flexGrow={1} paddingLeft={2} flexDirection="column">
+				<scrollbox flexGrow={1} minHeight={0} paddingLeft={2} contentOptions={{ flexDirection: "column" }}>
 					{/* Reynolds Number */}
 					{activeSection() === "reynolds" && (
 						<box flexDirection="column">
@@ -740,34 +741,22 @@ export function SettingsOverlay() {
 						</box>
 					)}
 
-					{/* Engine Selection */}
+					{/* Engine Selection: keep the controls above the description. */}
 					{activeSection() === "engine" && (
-						<box flexDirection="column">
-							<text fg="#aaaaaa" attributes={TextAttributes.BOLD}>
-								Analysis Engine
-							</text>
-							<text fg="#666666" height={2}>
-								Use j/k to select engine
-							</text>
+						<box flexDirection="column" flexShrink={0}>
+							<text fg="#aaaaaa" attributes={TextAttributes.BOLD} height={1}>Analysis Engine</text>
+							<text fg="#666666" height={1}>j/k: engine | h/l: Auto target</text>
+							<Show when={ENGINE_OPTIONS[engineIdx()]?.value === "auto"}>
+								<text fg="#00d0ff" height={1}>Auto (h/l): {AUTO_TARGETS[autoEngineIdx()]}</text>
+							</Show>
 							<For each={ENGINE_OPTIONS}>
 								{(engine, idx) => (
-									<box height={2}>
-										<text fg={idx() === engineIdx() ? "#00ff00" : "#cccccc"}>
-											{idx() === engineIdx() ? "[*] " : "[ ] "}
-											{engine.label}
-										</text>
-									</box>
+									<text height={1} fg={idx() === engineIdx() ? "#00ff00" : "#cccccc"}>
+										{idx() === engineIdx() ? "[*] " : "[ ] "}{engine.label}
+									</text>
 								)}
 							</For>
-							{/* When Auto is selected, let the user configure what it
-							    resolves to (h/l cycles). */}
-							<Show when={ENGINE_OPTIONS[engineIdx()]?.value === "auto"}>
-								<box marginTop={1}>
-									<text fg="#00d0ff">
-										Auto resolves to (h/l): {AUTO_TARGETS[autoEngineIdx()]}
-									</text>
-								</box>
-							</Show>
+							<text fg="#888888" height={3}>{ENGINE_OPTIONS[engineIdx()]?.blurb}</text>
 						</box>
 					)}
 
@@ -978,6 +967,7 @@ export function SettingsOverlay() {
 			{/* Footer */}
 			<box
 				height={2}
+				flexShrink={0}
 				borderColor="#333333"
 				border={["top"]}
 				paddingLeft={2}

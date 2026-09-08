@@ -4,6 +4,8 @@
  */
 
 import { CLI_COMMANDS } from "../registry";
+import { ENGINES } from "../../core/engines";
+import { CFD_BACKEND_PREFERENCES, CFD_PRESET_IDS, CFD_MESH_PRESET_IDS } from "../../integrations/cfd/types";
 
 export function generatePowerShellCompletion(): string {
 	// Derived from the command registry so it never goes stale. MUST dedupe by name —
@@ -73,9 +75,22 @@ Register-ArgumentCompleter -Native -CommandName aerotui -ScriptBlock {
     } else { $null }
 
     # Handle option value completions
+    if ($command -eq 'cfd') {
+        $values = switch ($prevWord) {
+            '--backend' { @(${CFD_BACKEND_PREFERENCES.map(value => `'${value}'`).join(", ")}) }
+            '--preset' { @(${CFD_PRESET_IDS.map(value => `'${value}'`).join(", ")}) }
+            '--mesh' { @(${CFD_MESH_PRESET_IDS.map(value => `'${value}'`).join(", ")}) }
+        }
+        if ($values) {
+            $values | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {
+                [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
+            }
+            return
+        }
+    }
     switch ($prevWord) {
         { $_ -in '-e', '--engine' } {
-            @('auto', 'neuralfoil', 'xfoil', 'analytical', 'openfoam') | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {
+            @(${ENGINES.map(engine => `'${engine.value}'`).join(", ")}) | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {
                 [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
             }
             return
@@ -114,6 +129,20 @@ Register-ArgumentCompleter -Native -CommandName aerotui -ScriptBlock {
     # Command-specific completions
     $options = @()
     switch ($command) {
+        'cfd' {
+            $options = $script:AeroTuiFlowOptions + @(
+                @{ Name = '--backend'; Description = 'CFD backend' }
+                @{ Name = '--preset'; Description = 'CFD fidelity' }
+                @{ Name = '--mesh'; Description = 'CFD mesh' }
+                @{ Name = '--chord'; Description = 'Physical chord in metres' }
+                @{ Name = '--iterations'; Description = 'Solver iteration limit' }
+            )
+            if ($prevWord -eq 'cfd') {
+                @('run', 'compare', 'presets', 'list', 'verify') | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {
+                    [System.Management.Automation.CompletionResult]::new($_, $_, 'Command', $_)
+                }
+            }
+        }
         'analyze' {
             $options = $script:AeroTuiFlowOptions + $script:AeroTuiEngineOptions
         }

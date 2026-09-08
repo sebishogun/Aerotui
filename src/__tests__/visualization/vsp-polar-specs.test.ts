@@ -73,4 +73,11 @@ describe("vspPolarSpecs", () => {
 	it("returns nothing for an empty result set", () => {
 		expect(vspPolarSpecs([])).toEqual([]);
 	});
+
+	it("omits undefined L/D points instead of plotting fabricated zero", () => {
+		const rows = [result({ alpha: 0, CL: 0, CDtot: 0 }), RESULTS[1]];
+		const plotted = vspPolarSpecs(rows).find(s => s.id === "vsp-ld")!.series[0];
+		expect(plotted.x).toEqual([4]);
+		expect(plotted.y[0]).toBeCloseTo(0.3318 / 0.01272, 1);
+	});
 });

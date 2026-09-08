@@ -1,0 +1,407 @@
+{
+  "schemaVersion": 1,
+  "id": "openfoam-foundation-13-linux-x64-low-speed-steady-v1",
+  "status": "passed",
+  "backend": "openfoam",
+  "distributionFamily": "foundation",
+  "backendVersion": "13",
+  "platform": "linux",
+  "architecture": "x64",
+  "preset": "low-speed-steady",
+  "generatedAt": "2026-09-02T00:00:00.000Z",
+  "validUntil": "2027-09-02T00:00:00.000Z",
+  "reference": {
+    "sourceUrl": "https://example.com/reference/naca0012",
+    "citation": "Example NACA 0012 validation reference",
+    "retrievedAt": "2026-09-01T00:00:00.000Z",
+    "redistribution": {
+      "licenseId": "CC0-1.0",
+      "termsUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "allowsRedistribution": true
+    },
+    "geometry": {
+      "name": "NACA 0012",
+      "digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "definition": "NASA TMR sharp trailing-edge NACA 0012"
+    },
+    "uncertainty": {
+      "CL": 0.01,
+      "CD": 0.001,
+      "CM": 0.01
+    },
+    "artifact": {
+      "path": "reference.csv",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  "operatingConditions": {
+    "alpha": 5,
+    "reynolds": 6000000,
+    "mach": 0.15
+  },
+  "meshFamily": {
+    "geometryDigest": "1111111111111111111111111111111111111111111111111111111111111111",
+    "refinementRatio": 2,
+    "levels": [
+      {
+        "level": "coarse",
+        "path": "coarse.msh.gz",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "cellCount": 10000
+      },
+      {
+        "level": "medium",
+        "path": "medium.msh.gz",
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "cellCount": 40000
+      },
+      {
+        "level": "fine",
+        "path": "fine.msh.gz",
+        "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "cellCount": 160000
+      }
+    ],
+    "asymptotic": {
+      "passed": true,
+      "observedOrder": 1.9,
+      "gci": 0.012,
+      "gridError": {
+        "method": "equal-ratio-richardson",
+        "factorOfSafety": 1.25,
+        "coefficientTolerance": { "CL": 0.02, "CD": 0.002, "CM": 0.02 },
+        "estimates": {
+          "coarse": { "CL": 0.012, "CD": 0.0012, "CM": 0.012 },
+          "medium": { "CL": 0.004, "CD": 0.0004, "CM": 0.004 },
+          "fine": { "CL": 0.001, "CD": 0.0001, "CM": 0.001 }
+        }
+      }
+    }
+  },
+  "model": {
+    "physicalModel": "constant-density incompressible RANS",
+    "numericalModel": "second-order finite volume",
+    "turbulenceModel": "Spalart-Allmaras"
+  },
+  "convergence": {
+    "residualPassed": true,
+    "forceWindowPassed": true,
+    "policyDigest": "2222222222222222222222222222222222222222222222222222222222222222"
+  },
+  "repeats": [
+    {
+      "clean": true,
+      "configDigest": "3333333333333333333333333333333333333333333333333333333333333333",
+      "meshDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "CL": 0.51,
+      "CD": 0.0098,
+      "CM": -0.02
+    },
+    {
+      "clean": true,
+      "configDigest": "3333333333333333333333333333333333333333333333333333333333333333",
+      "meshDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "CL": 0.5101,
+      "CD": 0.00981,
+      "CM": -0.0201
+    },
+    {
+      "clean": true,
+      "configDigest": "3333333333333333333333333333333333333333333333333333333333333333",
+      "meshDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "CL": 0.5099,
+      "CD": 0.00979,
+      "CM": -0.0199
+    }
+  ],
+  "repeatability": {
+    "passed": true,
+    "maximumSpan": {
+      "CL": 0.0002,
+      "CD": 0.00002,
+      "CM": 0.0002
+    },
+    "limits": {
+      "CL": 0.001,
+      "CD": 0.0001,
+      "CM": 0.001
+    }
+  },
+  "coefficients": {
+    "passed": true,
+    "error": {
+      "CL": 0.005,
+      "CD": 0.0004,
+      "CM": 0.003
+    },
+    "tolerance": {
+      "CL": 0.02,
+      "CD": 0.002,
+      "CM": 0.02
+    }
+  },
+  "surfaceEvidence": {
+    "kind": "cp",
+    "passed": true,
+    "artifact": {
+      "path": "surface-cp.csv",
+      "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    }
+  },
+  "nearWallEvidence": {
+    "passed": true,
+    "firstCellHeight": 0.0001,
+    "maximumYPlus": 1,
+    "artifact": {
+      "path": "near-wall.json",
+      "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    }
+  },
+  "perturbations": [
+    { "axis": "geometry", "lower": -0.01, "upper": 0.01, "passed": true },
+    { "axis": "alpha", "lower": 4, "upper": 6, "passed": true },
+    { "axis": "reynolds", "lower": 5000000, "upper": 7000000, "passed": true },
+    { "axis": "mach", "lower": 0.1, "upper": 0.2, "passed": true }
+  ],
+  "negativePaths": [
+    { "kind": "cancellation", "passed": true },
+    { "kind": "timeout", "passed": true },
+    { "kind": "malformed-output", "passed": true },
+    { "kind": "divergence", "passed": true },
+    { "kind": "invalid-mesh", "passed": true },
+    { "kind": "missing-dependency", "passed": true },
+    { "kind": "field-conversion-failure", "passed": true }
+  ],
+  "review": {
+    "approved": true,
+    "reviewer": "independent-reviewer",
+    "reviewedAt": "2026-09-02T00:00:00.000Z",
+    "revision": "review-v1",
+    "revoked": false,
+    "referenceUncertainty": {
+      "approved": true,
+      "basis": "published-bounds",
+      "rationale": "Synthetic fixture assessment of the declared bounds and exact coefficient tolerances; not real scientific qualification.",
+      "artifact": {
+        "path": "uncertainty-review.json",
+        "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "bounds": {
+        "CL": 0.01,
+        "CD": 0.001,
+        "CM": 0.01
+      },
+      "coefficientTolerance": {
+        "CL": 0.02,
+        "CD": 0.002,
+        "CM": 0.02
+      }
+    }
+  },
+  "runtimeIdentity": {
+    "schemaVersion": 1,
+    "executionProfileSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "artifacts": [
+      {
+        "role": "executable",
+        "id": "solver",
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      {
+        "role": "library",
+        "id": "libc.so.6",
+        "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+      },
+      {
+        "role": "loader",
+        "id": "ld-linux-x86-64.so.2",
+        "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+      }
+    ],
+    "sha256": "57db6c74d397b6da6367f4f7f73e562f9fa8a09ebe815390afa11f6ce3ff4ee6"
+  },
+  "runtimeObservations": [
+    {
+      "runId": "mesh-coarse",
+      "runtimeSha256": "57db6c74d397b6da6367f4f7f73e562f9fa8a09ebe815390afa11f6ce3ff4ee6",
+      "capture": {
+        "method": "linux-glibc-audit",
+        "schemaVersion": 1,
+        "collectorSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "artifact": {
+        "path": "fixtures/runtime/mesh-coarse.trace",
+        "sha256": "3f4dfbd9d1e09f640f38d54105de84052b71017310bde274f39b6a2bbc2965a7"
+      }
+    },
+    {
+      "runId": "mesh-medium",
+      "runtimeSha256": "57db6c74d397b6da6367f4f7f73e562f9fa8a09ebe815390afa11f6ce3ff4ee6",
+      "capture": {
+        "method": "linux-glibc-audit",
+        "schemaVersion": 1,
+        "collectorSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "artifact": {
+        "path": "fixtures/runtime/mesh-medium.trace",
+        "sha256": "3d0c6b713d086a8a14f79d37dab31b8a1f4e57b9d758f912a1941a0437fe42e0"
+      }
+    },
+    {
+      "runId": "mesh-fine",
+      "runtimeSha256": "57db6c74d397b6da6367f4f7f73e562f9fa8a09ebe815390afa11f6ce3ff4ee6",
+      "capture": {
+        "method": "linux-glibc-audit",
+        "schemaVersion": 1,
+        "collectorSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "artifact": {
+        "path": "fixtures/runtime/mesh-fine.trace",
+        "sha256": "2b5fa58fa0ec619ee949da71366a15e1bd547144476dfd2520f713efb58e8835"
+      }
+    },
+    {
+      "runId": "repeat-medium-1",
+      "runtimeSha256": "57db6c74d397b6da6367f4f7f73e562f9fa8a09ebe815390afa11f6ce3ff4ee6",
+      "capture": {
+        "method": "linux-glibc-audit",
+        "schemaVersion": 1,
+        "collectorSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "artifact": {
+        "path": "fixtures/runtime/repeat-medium-1.trace",
+        "sha256": "c42eabe5597197ec7b2331eb6a3b7aad4af6adff3d9b50733ab1a6c2687842fa"
+      }
+    },
+    {
+      "runId": "repeat-medium-2",
+      "runtimeSha256": "57db6c74d397b6da6367f4f7f73e562f9fa8a09ebe815390afa11f6ce3ff4ee6",
+      "capture": {
+        "method": "linux-glibc-audit",
+        "schemaVersion": 1,
+        "collectorSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "artifact": {
+        "path": "fixtures/runtime/repeat-medium-2.trace",
+        "sha256": "760a69235f12dce81d3b8005c410aaf30503accadf319731c1b4f2afc48389b4"
+      }
+    },
+    {
+      "runId": "repeat-medium-3",
+      "runtimeSha256": "57db6c74d397b6da6367f4f7f73e562f9fa8a09ebe815390afa11f6ce3ff4ee6",
+      "capture": {
+        "method": "linux-glibc-audit",
+        "schemaVersion": 1,
+        "collectorSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "artifact": {
+        "path": "fixtures/runtime/repeat-medium-3.trace",
+        "sha256": "899fcb4c557aa0e5f673ef3ecc97f5e48572deaf349c34afd980229a503bdb4d"
+      }
+    },
+    {
+      "runId": "perturb-geometry-lower",
+      "runtimeSha256": "57db6c74d397b6da6367f4f7f73e562f9fa8a09ebe815390afa11f6ce3ff4ee6",
+      "capture": {
+        "method": "linux-glibc-audit",
+        "schemaVersion": 1,
+        "collectorSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "artifact": {
+        "path": "fixtures/runtime/perturb-geometry-lower.trace",
+        "sha256": "5acdbbe2052624e3549573039db3dffd2036e5100f3b834fe6e72725db8f9e5a"
+      }
+    },
+    {
+      "runId": "perturb-geometry-upper",
+      "runtimeSha256": "57db6c74d397b6da6367f4f7f73e562f9fa8a09ebe815390afa11f6ce3ff4ee6",
+      "capture": {
+        "method": "linux-glibc-audit",
+        "schemaVersion": 1,
+        "collectorSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "artifact": {
+        "path": "fixtures/runtime/perturb-geometry-upper.trace",
+        "sha256": "6536e90da45ab425f877a1fd5580693810b38326522ad21e7ebfed5d657a413f"
+      }
+    },
+    {
+      "runId": "perturb-alpha-lower",
+      "runtimeSha256": "57db6c74d397b6da6367f4f7f73e562f9fa8a09ebe815390afa11f6ce3ff4ee6",
+      "capture": {
+        "method": "linux-glibc-audit",
+        "schemaVersion": 1,
+        "collectorSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "artifact": {
+        "path": "fixtures/runtime/perturb-alpha-lower.trace",
+        "sha256": "6a4bd822667174bf28fa049c5f3899da28867644bea796aae9f5e7e941bfbc2d"
+      }
+    },
+    {
+      "runId": "perturb-alpha-upper",
+      "runtimeSha256": "57db6c74d397b6da6367f4f7f73e562f9fa8a09ebe815390afa11f6ce3ff4ee6",
+      "capture": {
+        "method": "linux-glibc-audit",
+        "schemaVersion": 1,
+        "collectorSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "artifact": {
+        "path": "fixtures/runtime/perturb-alpha-upper.trace",
+        "sha256": "0a2c472dbc056ba290e3d56551cb06edef4fc7002baf7921c70c1d4890c6384d"
+      }
+    },
+    {
+      "runId": "perturb-reynolds-lower",
+      "runtimeSha256": "57db6c74d397b6da6367f4f7f73e562f9fa8a09ebe815390afa11f6ce3ff4ee6",
+      "capture": {
+        "method": "linux-glibc-audit",
+        "schemaVersion": 1,
+        "collectorSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "artifact": {
+        "path": "fixtures/runtime/perturb-reynolds-lower.trace",
+        "sha256": "c3fb0ff1eff8e5203d4880912d7e34dae2a7bdaeac31d95591073cb696080018"
+      }
+    },
+    {
+      "runId": "perturb-reynolds-upper",
+      "runtimeSha256": "57db6c74d397b6da6367f4f7f73e562f9fa8a09ebe815390afa11f6ce3ff4ee6",
+      "capture": {
+        "method": "linux-glibc-audit",
+        "schemaVersion": 1,
+        "collectorSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "artifact": {
+        "path": "fixtures/runtime/perturb-reynolds-upper.trace",
+        "sha256": "6c3228522bf2c9ae4f63471469785e75f90439c62ad5906fa7209555c5353969"
+      }
+    },
+    {
+      "runId": "perturb-mach-lower",
+      "runtimeSha256": "57db6c74d397b6da6367f4f7f73e562f9fa8a09ebe815390afa11f6ce3ff4ee6",
+      "capture": {
+        "method": "linux-glibc-audit",
+        "schemaVersion": 1,
+        "collectorSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "artifact": {
+        "path": "fixtures/runtime/perturb-mach-lower.trace",
+        "sha256": "54f2476fb2d6272c96c5578f310ee8b6f284abdb84675013a0b54318a748eca1"
+      }
+    },
+    {
+      "runId": "perturb-mach-upper",
+      "runtimeSha256": "57db6c74d397b6da6367f4f7f73e562f9fa8a09ebe815390afa11f6ce3ff4ee6",
+      "capture": {
+        "method": "linux-glibc-audit",
+        "schemaVersion": 1,
+        "collectorSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "artifact": {
+        "path": "fixtures/runtime/perturb-mach-upper.trace",
+        "sha256": "b37eea11e376263755bd5a95ec96eb7a10e8e3dc4769cdf486824d4a9c16487b"
+      }
+    }
+  ]
+}

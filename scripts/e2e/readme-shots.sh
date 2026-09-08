@@ -25,6 +25,13 @@
 #   --check    non-mutating prerequisite probe (Hyprland session + dispatch API,
 #              kitty remote control, grim, jq, XFOIL + X11 display, OpenVSP,
 #              OpenFOAM, Bun, PNG-validation helpers)
+#   --plan-layout  list routine layout captures without touching the desktop
+#   --check-layout  probe only the terminal capture dependencies
+#   --layout   drive all eight tabs, CFD editing, help and commands at four
+#              terminal sizes; retain PNGs/text/logs under scripts/e2e/out/.
+#              Does not run solvers or publish README images.
+#   --layout-compiled  same layout checks using the existing ./aerotui executable
+#              from `bun run build`; records its SHA-256 with the captures.
 #   (no args)  full capture + publish — run only when away from the desktop; the
 #              session owns workspace 5 and closes only its own windows.
 set -uo pipefail
@@ -58,6 +65,18 @@ THREE_D_SCREENSHOTS=(
 
 SCREENSHOTS=("${FULL_SCREENSHOTS[@]}")
 CAPTURE_MODE=full
+COMPILED_LAYOUT=0
+LAYOUT_SIZES=(160x50 120x40 100x30 80x24)
+LAYOUT_VIEWS=(airfoils analysis design vsp vsp-details cfd vault chat chat-main-page chat-details chat-providers git cfd-edit cfd-last help help-page guide commands learn-reader learn-image learn-equation)
+
+plan_layout() {
+	local size view
+	for size in "${LAYOUT_SIZES[@]}"; do
+		for view in "${LAYOUT_VIEWS[@]}"; do
+			printf '%s-%s.png\n' "$size" "$view"
+		done
+	done
+}
 
 # Dispatch for the plan modes lives above every side-effecting statement, so
 # a plan path can never touch the desktop, the filesystem, or the repo. --3d
@@ -66,6 +85,9 @@ CAPTURE_MODE=full
 case "${1:-}" in
 	--plan) printf '%s\n' "${FULL_SCREENSHOTS[@]}"; exit 0 ;;
 	--plan-3d) printf '%s\n' "${THREE_D_SCREENSHOTS[@]}"; exit 0 ;;
+	--plan-layout) plan_layout; exit 0 ;;
+	--layout) CAPTURE_MODE=layout ;;
+	--layout-compiled) CAPTURE_MODE=layout; COMPILED_LAYOUT=1 ;;
 	--3d) SCREENSHOTS=("${THREE_D_SCREENSHOTS[@]}"); CAPTURE_MODE=3d ;;
 	*) : ;;
 esac
@@ -81,7 +103,7 @@ MISSING=0
 TMP_FILES=()
 
 die() { echo "readme-shots: $*" >&2; exit 1; }
-usage() { echo "usage: readme-shots.sh [--plan|--plan-3d|--3d|--check]" >&2; }
+usage() { echo "usage: readme-shots.sh [--plan|--plan-3d|--3d|--check|--plan-layout|--check-layout|--layout|--layout-compiled]" >&2; }
 
 tail_app_log() { tail -20 "$LOG" 2>/dev/null || true; }
 
@@ -141,6 +163,16 @@ resolve_library_path() {
 	local lib="${HOME}/.local/lib"
 	printf '%s' "$lib"
 	[ -n "${LD_LIBRARY_PATH:-}" ] && printf ':%s' "$LD_LIBRARY_PATH"
+}
+
+check_layout_prereqs() {
+	probe "hyprctl (Hyprland session)" hyprctl activeworkspace
+	probe "Hyprland dispatch API (hl.dsp)" hyprctl dispatch 'hl.dsp.no_op()'
+	local tool
+	for tool in kitty kitten grim jq bun od stat; do
+		probe "$tool" command -v "$tool"
+	done
+	[ "$MISSING" = "0" ]
 }
 
 check_prereqs() {
@@ -368,12 +400,23 @@ cleanup() {
 	fi
 	rollback_publish
 	release_publish_lock
+	# Keep review evidence (including failures) outside the disposable app home.
+	if [ -n "${LAYOUT_OUTPUT:-}" ] && [ -f "${LOG:-/nonexistent}" ]; then
+		cp -- "$LOG" "$LAYOUT_OUTPUT/app-stderr.log"
+	fi
 	if [ -n "${CAPTURE_ROOT:-}" ] && [ "${CAPTURE_ROOT#"$ROOT_BASE"}" != "$CAPTURE_ROOT" ]; then
 		rm -rf -- "$CAPTURE_ROOT"
 	fi
 }
 
 boot_app() {
+	local font_size=12
+	local launch="bun run dev" app_cwd="$PROJ"
+	if [ "$COMPILED_LAYOUT" = "1" ]; then
+		launch="$PROJ/aerotui"
+		app_cwd="$CAPTURE_ROOT/output"
+	fi
+	[ "$CAPTURE_MODE" != "layout" ] || font_size=10
 	# The OpenVSP bridge needs libcminpack from the ORIGINAL home's
 	# ~/.local/lib: resolved here (before isolation) and carried into the child
 	# via LD_LIBRARY_PATH (inherited path preserved); all AeroTUI data paths
@@ -381,7 +424,7 @@ boot_app() {
 	# subdir (t) — stock XFOIL's LOAD truncates the filename at 64 characters
 	# (CHARACTER*64 FNAME in XFOIL.INC), silently failing a longer path. The
 	# exec rule overrides compositor alpha after ordinary user/Omarchy rules.
-	dsp_exec "[workspace $WS silent; float; size 1900 1010; move 10 60; opacity 1 override 1 override 1 override] kitty --class $CLASS -o allow_remote_control=yes -o confirm_os_window_close=0 -o font_size=12 -o background_opacity=1.0 --listen-on unix:$SOCK -e bash -lc 'cd $PROJ && exec env HOME=${CAPTURE_ROOT}/home XDG_CONFIG_HOME=${CAPTURE_ROOT}/config AEROTUI_HOME=${CAPTURE_ROOT}/data AEROTUI_VAULT=${CAPTURE_ROOT}/vault AEROTUI_OUTPUT_DIR=${CAPTURE_ROOT}/output TMPDIR=${CAPTURE_ROOT}/t LD_LIBRARY_PATH=$(resolve_library_path) bun run dev 2>${LOG}'"
+	dsp_exec "[workspace $WS silent; float; size 1900 1010; move 10 60; opacity 1 override 1 override 1 override] kitty --class $CLASS -o allow_remote_control=yes -o confirm_os_window_close=0 -o font_size=$font_size -o background_opacity=1.0 --listen-on unix:$SOCK -e bash -lc 'cd $app_cwd && exec env HOME=${CAPTURE_ROOT}/home XDG_CONFIG_HOME=${CAPTURE_ROOT}/config AEROTUI_HOME=${CAPTURE_ROOT}/data AEROTUI_VAULT=${CAPTURE_ROOT}/vault AEROTUI_OUTPUT_DIR=${CAPTURE_ROOT}/output TMPDIR=${CAPTURE_ROOT}/t LD_LIBRARY_PATH=$(resolve_library_path) $launch 2>${LOG}'"
 }
 
 wait_window() {
@@ -719,14 +762,206 @@ scenario_3d() {
 # Dispatch the mode's scenario so run_capture keeps exactly ONE failure-path
 # diagnostic call site.
 run_scenario() {
-	if [ "$CAPTURE_MODE" = "3d" ]; then
+	if [ "$CAPTURE_MODE" = "layout" ]; then
+		scenario_layout
+	elif [ "$CAPTURE_MODE" = "3d" ]; then
 		scenario_3d
 	else
 		scenario
 	fi
 }
 
+resize_layout() {
+	local size="$1" cols="${1%x*}" rows="${1#*x}" n actual c r w h dx dy addr
+	# Wayland compositors may ignore client resize requests. Resize the owned
+	# float through Hyprland, then verify Kitty's actual cell grid. Feedback
+	# accounts for the user's font, scaling and padding without guessing sizes.
+	# https://wiki.hypr.land/configuring/core/binds/submaps/
+	addr="$(window_address "$BUN_PID")"
+	[ -n "$addr" ] || return 1
+	for n in {1..10}; do
+		actual="$(timeout 5s kitten @ --to "unix:$SOCK" ls | jq -r '.[0].tabs[0].windows[0] | "\(.columns)x\(.lines)"')"
+		[ "$actual" = "$size" ] && { sleep 0.5; return 0; }
+		[[ "$actual" =~ ^[1-9][0-9]*x[1-9][0-9]*$ ]] || return 1
+		c="${actual%x*}"; r="${actual#*x}"
+		read -r w h <<< "$(timeout 5s hyprctl clients -j | jq -r --arg c "$CLASS" '.[] | select(.class == $c) | "\(.size[0]) \(.size[1])"')"
+		[ -n "$w" ] && [ -n "$h" ] || return 1
+		dx=$(( (cols - c) * (w / c) )); dy=$(( (rows - r) * (h / r) ))
+		dsp_window "hl.dsp.window.resize({ x = $dx, y = $dy, relative = true, window = w })" "$addr" || return 1
+		sleep 0.5
+	done
+	echo "resize: requested $size but terminal reports $actual" >&2
+	return 1
+}
+
+layout_shot() {
+	local name="$1"
+	shoot "$name" || return 1
+	validate_png "$STAGE/$name.png" || return 1
+	timeout 10s kitten @ --to "unix:$SOCK" get-text --ansi=no > "$STAGE/$name.txt" || return 1
+	printf '%s\t%s\n' "$name.png" "$(png_dimensions "$STAGE/$name.png")" >> "$STAGE/captures.tsv"
+}
+
+scenario_layout() {
+	local size tab key attempt
+	printf 'screenshot\tpixels\n' > "$STAGE/captures.tsv"
+	for size in "${LAYOUT_SIZES[@]}"; do
+		resize_layout "$size" || return 1
+		key=0
+		for tab in airfoils analysis design vsp cfd vault chat git; do
+			key=$((key + 1))
+			send $'\x1b'
+			sleep 0.2
+			send "$key"
+			# The status bar names the ACTIVE tab; merely seeing a tab label in
+			# the header cannot prove the shortcut opened the correct view.
+			wait_for_text "[$tab]" 15 || { echo "tab $key did not open $tab" >&2; return 1; }
+			if [ "$tab" = "cfd" ]; then
+				wait_for_any 30 "✓ OpenFOAM" "✗ not detected" >/dev/null || return 1
+			elif [ "$tab" = "vsp" ]; then
+				wait_for_text "OpenVSP setup" 15 || return 1
+				wait_for_any 30 "Python API:" "Press r to check status" >/dev/null || return 1
+			elif [ "$tab" = "vault" ]; then
+				wait_for_text "No polars stored" 15 || { echo "fresh vault is not empty" >&2; return 1; }
+			fi
+			layout_shot "$size-$tab" || return 1
+			if [ "$tab" = "chat" ]; then
+				send "l"
+				wait_for_text "› Main" 5 || return 1
+				if wait_for_text "PgUp/PgDn: Setup" 1; then
+					for attempt in {1..25}; do send $'\x1b[6~'; done
+					wait_for_text "ANTHROPIC_API_KEY" 5 || return 1
+					echo "ok: $size Chat setup paged to supported cloud credentials"
+				else
+					echo "note: $size Chat has a configured provider; setup paging not exercised"
+				fi
+				layout_shot "$size-chat-main-page" || return 1
+				for attempt in {1..25}; do send $'\x1b[5~'; done
+				send "h"
+				wait_for_text "› Browser" 5 || return 1
+				send $'\r'
+				wait_for_text "● Browser" 5 || return 1
+				wait_for_text "AI Coding Agents:" 15 || return 1
+				for attempt in {1..25}; do send $'\x1b[6~'; done
+				wait_for_text "0 messages" 5 || return 1
+				layout_shot "$size-chat-details" || return 1
+				send $'\t'
+				wait_for_text "LLM Providers:" 5 || return 1
+				layout_shot "$size-chat-providers" || return 1
+				send $'\t'
+				send $'\x1b'
+			fi
+			if [ "$tab" = "vsp" ]; then
+				# Status details must remain reachable in a short Main panel.
+				send $'\x1b[6~'
+				sleep 0.2
+				wait_for_text "PgUp/PgDn: Details" 5 || return 1
+				layout_shot "$size-vsp-details" || return 1
+				for attempt in {1..10}; do send $'\x1b[5~'; done
+				# Only exercise capability-specific actions that this host offers.
+				# Opening installer choices must not start an installation.
+				if wait_for_text "i: Open installer" 1; then
+					send "i"
+					wait_for_text "Select installation" 10 || return 1
+					send $'\x1b'
+					wait_for_text "› Browser" 5 || return 1
+					send "s"
+					wait_for_text "OpenVSP setup" 10 || return 1
+					echo "ok: $size VSP installer choices opened and returned to status"
+				fi
+				if wait_for_text "c: Create geometry" 1; then
+					send "c"
+					wait_for_text "Select a demo model" 10 || return 1
+					send $'\x1b'
+					wait_for_text "› Browser" 5 || return 1
+					send "s"
+					wait_for_text "OpenVSP setup" 10 || return 1
+					echo "ok: $size VSP geometry choices opened and returned to status"
+				fi
+			fi
+		done
+		send "5"
+		wait_for_text "[cfd]" 15 || return 1
+		for attempt in {1..3}; do
+			wait_for_text "› Browser" 1 && break
+			send "h"
+			sleep 0.2
+		done
+		wait_for_text "› Browser" 1 || return 1
+		send $'\r'
+		wait_for_text "● Browser" 10 || return 1
+		send "j"                      # alpha, after the preset control
+		sleep 0.2
+		send "l"                      # increase by half a degree
+		wait_for_text "5.5°" 10 || return 1
+		layout_shot "$size-cfd-edit" || return 1
+		send $'\x1b'
+		sleep 0.2
+		send "1"
+		wait_for_text "[airfoils]" 10 || return 1
+		send "5"
+		wait_for_text "[cfd]" 10 || return 1
+		wait_for_text "5.5°" 10 || { echo "CFD edit did not survive tab switch" >&2; return 1; }
+		send $'\r'
+		wait_for_text "● Browser" 10 || return 1
+		send "j"
+		sleep 0.2
+		send "h"                      # restore the default before the next size
+		send "k"
+		sleep 0.2
+		send "k"                      # wrap from the first condition to the last
+		wait_for_text "› stop residual" 10 || return 1
+		wait_for_text "case default" 10 || return 1
+		layout_shot "$size-cfd-last" || return 1
+		send $'\x1b'
+		sleep 0.2
+		send "?"
+		wait_for_text "AeroTUI Help" 10 || return 1
+		wait_for_text "PgUp/PgDn scroll" 10 || return 1
+		layout_shot "$size-help" || return 1
+		send $'\x1b[6~\x1b[6~\x1b[6~\x1b[6~\x1b[6~\x1b[6~'
+		wait_for_text "Powered by" 10 || return 1
+		layout_shot "$size-help-page" || return 1
+		send "k"                     # changing section returns its content to the top
+		wait_for_text "VSP Tab (OpenVSP)" 10 || return 1
+		send $'\x1b'
+		sleep 0.2
+		send "i"
+		wait_for_text "Guide" 10 || return 1
+		layout_shot "$size-guide" || return 1
+		send $'\x1b'
+		sleep 0.2
+		send $'\x10'
+		wait_for_text "Command Mode" 10 || return 1
+		layout_shot "$size-commands" || return 1
+		send $'\x1b'
+		sleep 0.2
+		send ":learn steady-flight"
+		send $'\r'
+		wait_for_text "The four forces" 10 || return 1
+		layout_shot "$size-learn-reader" || return 1
+		send "d"
+		wait_for_text "The four forces, as NASA draws them" 10 || return 1
+		layout_shot "$size-learn-image" || return 1
+		send "l"                     # procedural force diagram
+		sleep 0.2
+		send "l"                     # bundled rendered force-balance equation
+		wait_for_text "vertical balance" 10 || return 1
+		layout_shot "$size-learn-equation" || return 1
+		send $'\x1b'
+		sleep 0.2
+		send $'\x1b'
+		wait_for_text "[cfd]" 10 || return 1
+	done
+	local captures=("$STAGE"/*.png)
+	[ "${#captures[@]}" -eq "$(plan_layout | wc -l)" ] || return 1
+}
+
 run_capture() {
+	if [ "$COMPILED_LAYOUT" = "1" ]; then
+		[ -x "$PROJ/aerotui" ] || die "compiled executable missing; run bun run build first"
+		command -v sha256sum >/dev/null || die "sha256sum is required to record the compiled executable"
+	fi
 	ROOT_BASE="${AEROTUI_SHOTS_ROOT:-${TMPDIR:-/tmp}}"
 	[ -d "$ROOT_BASE" ] || die "capture root base does not exist: $ROOT_BASE"
 	case "$ROOT_BASE" in
@@ -748,6 +983,19 @@ run_capture() {
 	# load silently fails, and the polar comes back empty ("No converged polar
 	# points"). TMPDIR stays INSIDE CAPTURE_ROOT for isolation.
 	mkdir -p "$STAGE" "$BACKUP_DIR" "$CAPTURE_ROOT/home" "$CAPTURE_ROOT/config" "$CAPTURE_ROOT/data" "$CAPTURE_ROOT/vault" "$CAPTURE_ROOT/output" "$CAPTURE_ROOT/t" "$CAPTURE_ROOT/logs"
+	if [ "$CAPTURE_MODE" = "layout" ]; then
+		mkdir -p "$PROJ/scripts/e2e/out"
+		LAYOUT_OUTPUT="$(mktemp -d "$PROJ/scripts/e2e/out/layout-$(date -u +%Y%m%dT%H%M%SZ)-XXXX")" || return 1
+		STAGE="$LAYOUT_OUTPUT"
+		printf 'incomplete\n' > "$STAGE/status.txt"
+		git -C "$PROJ" rev-parse HEAD > "$STAGE/commit.txt"
+		git -C "$PROJ" diff HEAD --stat > "$STAGE/working-tree.txt"
+		git -C "$PROJ" status --short > "$STAGE/git-status.txt"
+		if [ "$COMPILED_LAYOUT" = "1" ]; then
+			sha256sum "$PROJ/aerotui" > "$STAGE/executable.sha256"
+		fi
+		echo "layout evidence: $LAYOUT_OUTPUT"
+	fi
 	DEST_DIR="$PROJ/docs/assets/screenshots"
 	[ -d "$DEST_DIR" ] || die "destination directory missing: $DEST_DIR"
 	LOCK_PATH="$DEST_DIR/.readme-shots.lock"
@@ -769,7 +1017,12 @@ run_capture() {
 	[ -n "$BUN_START" ] || die "cannot read app process start time (pid $BUN_PID)"
 	focus_window_pid "$BUN_PID"
 	wait_for_text "Airfoils" 45 || { echo "TUI did not render" >&2; tail_app_log; return 1; }
-	run_scenario || { dump_screen; return 1; }
+	run_scenario || { [ "$CAPTURE_MODE" != "layout" ] || layout_shot failure; dump_screen; return 1; }
+	if [ "$CAPTURE_MODE" = "layout" ]; then
+		printf 'captured; visual review required\n' > "$STAGE/status.txt"
+		echo "layout capture complete: $LAYOUT_OUTPUT"
+		return 0
+	fi
 	validate_stage || return 1
 	acquire_publish_lock || return 1
 	publish || { release_publish_lock; return 1; }
@@ -777,10 +1030,12 @@ run_capture() {
 	echo "capture complete"
 }
 
-send() { kitten @ --to "unix:$SOCK" send-text -- "$1" >/dev/null 2>&1; }
+send() { timeout 10s kitten @ --to "unix:$SOCK" send-text -- "$1" >/dev/null 2>&1; }
 
 case "${1:-}" in
 	--check) check_prereqs; exit $? ;;
+	--check-layout) check_layout_prereqs; exit $? ;;
+	--layout|--layout-compiled) check_layout_prereqs && run_capture ;;
 	--3d|"") run_capture ;;
 	*) usage; exit 2 ;;
 esac

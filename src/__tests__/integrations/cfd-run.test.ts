@@ -1,7 +1,7 @@
 /**
  * OpenFOAM run-hardening regressions (round-1 audit findings):
  *  - F1: Mach semantics — nonzero Mach rejects BEFORE any solver spawn; Mach 0
- *        (the incompressible sentinel) works.
+ *        (the tutorial request sentinel) works.
  *  - F2: default CFD calls get collision-safe per-run case directories;
  *        concurrent calls in the same tick/process never share a caseDir.
  *  - F3: diverged/partial solves carry a truthful `completed`; polar
@@ -15,7 +15,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { ChildProcess } from "node:child_process";
@@ -32,6 +32,36 @@ import {
 	__setSpawnForTests,
 	type FoamResult,
 } from "../../integrations/openfoam/service";
+
+const CONVERGED: FoamResult["convergence"] = {
+	state: "converged",
+	residuals: { p: 1e-7, U: 1e-7 },
+	forceWindowSamples: 100,
+	windowSpan: { CL: 0, CD: 0, CM: 0 },
+	reasons: [],
+};
+
+const UNCONVERGED: FoamResult["convergence"] = {
+	state: "unconverged",
+	residuals: { p: 1e-3, U: 1e-3 },
+	forceWindowSamples: 100,
+	windowSpan: { CL: 0.1, CD: 0.01, CM: 0.1 },
+	reasons: ["CL rolling-window span exceeded 0.001"],
+};
+
+const TUTORIAL_METADATA: FoamResult["metadata"] = {
+	requestedMach: 0,
+	speedMps: 50,
+	temperatureK: 298,
+	speedOfSoundMps: 346,
+	actualMach: 50 / 346,
+	densityConvention: "force-reference",
+	referenceDensityKgPerM3: 1.2,
+	dynamicViscosityPaS: 6e-5,
+	turbulenceModel: "kOmegaSST",
+	wallTreatment: "tutorial-wall-functions",
+	templateContractId: "openfoam-foundation-aerofoil-tutorial-v1",
+};
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -54,7 +84,7 @@ const FAKE_STATUS = {
 const naca2412: Airfoil = generateNACA4("2412");
 
 /** A fake child process: materialises the case + force rows, then closes. */
-function fakeChild(script: string, opts: { exitCode: number | null }, onSpawn: (script: string) => void) {
+function fakeChild(script: string, opts: { exitCode: number | null; stdout?: string; forceRows?: string }, onSpawn: (script: string) => void) {
 	onSpawn(script);
 	// Managed run scripts no longer wipe the fresh case dir (no `rm -rf` line) —
 	// locate it via the `cd` step instead, falling back to the caller-dir wipe.
@@ -64,7 +94,7 @@ function fakeChild(script: string, opts: { exitCode: number | null }, onSpawn: (
 		mkdirSync(join(caseDir, "postProcessing/forceCoeffsCompressible/0"), { recursive: true });
 		writeFileSync(
 			join(caseDir, "postProcessing/forceCoeffsCompressible/0/forceCoeffs.dat"),
-			FORCE_ROWS,
+			opts.forceRows ?? FORCE_ROWS,
 		);
 	}
 	const proc = new EventEmitter() as unknown as ChildProcess;
@@ -72,7 +102,10 @@ function fakeChild(script: string, opts: { exitCode: number | null }, onSpawn: (
 	Object.defineProperty(proc, "stdout", { value: new EventEmitter(), configurable: true });
 	Object.defineProperty(proc, "stderr", { value: new EventEmitter(), configurable: true });
 	Object.defineProperty(proc, "kill", { value: () => true, configurable: true });
-	queueMicrotask(() => (proc as unknown as EventEmitter).emit("close", opts.exitCode, null));
+	queueMicrotask(() => {
+		if (opts.stdout) (proc.stdout as unknown as EventEmitter).emit("data", Buffer.from(opts.stdout));
+		(proc as unknown as EventEmitter).emit("close", opts.exitCode, null);
+	});
 	return proc;
 }
 
@@ -88,6 +121,8 @@ function completedResult(over: Partial<FoamResult> = {}): FoamResult {
 		Cm: -0.004,
 		iterations: 100,
 		completed: true,
+		convergence: CONVERGED,
+		metadata: TUTORIAL_METADATA,
 		caseDir: "/case",
 		history: [],
 		...over,
@@ -113,7 +148,7 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe("validateCfdConditions (F4 shared boundary)", () => {
-	test("accepts the incompressible sentinel and valid boundary values", () => {
+	test("accepts the tutorial request sentinel and valid boundary values", () => {
 		expect(validateCfdConditions({ alpha: 0, reynolds: 1e-6, Mach: 0 })).toBeNull();
 		expect(validateCfdConditions({ alpha: -20, reynolds: 1 })).toBeNull();
 		expect(validateCfdConditions({ alpha: 90, reynolds: 1e9, Mach: undefined })).toBeNull();
@@ -132,7 +167,7 @@ describe("validateCfdConditions (F4 shared boundary)", () => {
 		expect(validateCfdConditions({ alpha: Number.POSITIVE_INFINITY, reynolds: 1e6 })).toMatch(/finite/);
 	});
 
-	test("rejects finite nonzero Mach (incompressible solver) and non-finite Mach", () => {
+	test("rejects finite nonzero requested Mach and non-finite Mach", () => {
 		expect(validateCfdConditions({ alpha: 5, reynolds: 1e6, Mach: 0.3 })).toMatch(/Mach must be 0/);
 		expect(validateCfdConditions({ alpha: 5, reynolds: 1e6, Mach: -0.1 })).toMatch(/Mach must be 0/);
 		expect(validateCfdConditions({ alpha: 5, reynolds: 1e6, Mach: Number.NaN })).toMatch(/finite/);
@@ -147,7 +182,7 @@ describe("validateCfdConditions (F4 shared boundary)", () => {
 		expect(validateCfdConditions({ alpha: 5, reynolds: 1e6, speed: Number.NEGATIVE_INFINITY })).toMatch(/finite/);
 		// Valid boundary: a small but positive speed is accepted.
 		expect(validateCfdConditions({ alpha: 5, reynolds: 1e6, speed: 1 })).toBeNull();
-		// Mach stays the incompressible sentinel alongside the speed check.
+		// Mach stays the tutorial request sentinel alongside the speed check.
 		expect(validateCfdConditions({ alpha: 5, reynolds: 1e6, speed: 50, Mach: 0 })).toBeNull();
 	});
 });
@@ -188,6 +223,19 @@ describe("runAirfoilCFD Mach gate (F1)", () => {
 		expect(rAbs.Cm).toBeCloseTo(-0.004, 3);
 		expect(r0.iterations).toBe(100);
 		expect(r0.history.length).toBe(2);
+		expect(r0.metadata).toMatchObject({
+			requestedMach: 0,
+			speedMps: 50,
+			temperatureK: 298,
+			densityConvention: "force-reference",
+			referenceDensityKgPerM3: 1.2,
+			dynamicViscosityPaS: 6e-5,
+			turbulenceModel: "kOmegaSST",
+			wallTreatment: "tutorial-wall-functions",
+			templateContractId: "openfoam-foundation-aerofoil-tutorial-v1",
+		});
+		expect(r0.metadata.actualMach).toBeGreaterThan(0.13);
+		expect(r0.metadata.actualMach).toBeLessThan(0.16);
 		expect(scripts.length).toBe(2);
 	});
 
@@ -304,10 +352,51 @@ describe("runAirfoilCFD default caseDir (F2)", () => {
 // ---------------------------------------------------------------------------
 
 describe("runAirfoilCFD completion (F3)", () => {
+	test.each(["kOmegaSST", "kOmega", "SpalartAllmaras", "laminar"] as const)("public %s run assesses every solved equation over its final window", async turbulenceModel => {
+		const fields = turbulenceModel === "laminar" ? ["p", "Ux", "h"] : turbulenceModel === "SpalartAllmaras" ? ["p", "Ux", "h", "nuTilda"] : ["p", "Ux", "h", "k", "omega"];
+		const stdout = Array.from({ length: 100 }, (_, i) => `Time = ${i + 1}s\n${fields.map(field => `Solving for ${field}, Initial residual = 1e-7, Final residual = 1e-10\n`).join("")}`).join("");
+		const forceRows = Array.from({ length: 101 }, (_, i) => `${i} -0.01 0.01 0.5 0 0\n`).join("");
+		__setSpawnForTests(((_cmd: string, args: string[]) => fakeChild(args[1], { exitCode: 0, stdout, forceRows }, () => {})) as typeof import("node:child_process").spawn);
+		const result = await runAirfoilCFD({ alpha: 5, reynolds: 1e6, turbulenceModel });
+		expect(result.convergence.state).toBe("converged");
+		expect(result.convergence.residualWindow?.samples).toBe(100);
+		expect(Object.keys(result.convergence.residualWindow!.limits).sort()).toEqual(fields.map(field => field === "Ux" ? "U" : field).sort());
+	});
+	test("retains raw logs and all captured residual equations through the public run", async () => {
+		const stdout = [99, 100].map(iteration => `Time = ${iteration}s\nSolving for p, Initial residual = 4e-5, Final residual = 1e-8\nSolving for Ux, Initial residual = 1e-6, Final residual = 1e-9\nSolving for k, Initial residual = 1.56e-4, Final residual = 1e-8\nSolving for omega, Initial residual = 2e-6, Final residual = 1e-9\nSolving for h, Initial residual = 1e-6, Final residual = 1e-9\n`).join("");
+		__setSpawnForTests(((_cmd: string, args: string[]) => fakeChild(args[1], { exitCode: 0, stdout }, () => {})) as typeof import("node:child_process").spawn);
+		const result = await runAirfoilCFD({ alpha: 5, reynolds: 1e6 });
+		expect(result.residualHistory?.map(row => row.iteration)).toEqual([99, 100]);
+		expect(result.residualHistory?.at(-1)?.residuals).toEqual({ p: 4e-5, U: 1e-6, k: 1.56e-4, omega: 2e-6, h: 1e-6 });
+		expect(result.logFiles).toHaveLength(2);
+		expect(readFileSync(result.logFiles![0], "utf8")).toBe(stdout);
+		expect(readFileSync(result.logFiles![1], "utf8")).toBe("");
+		expect(result.process?.stdout).toBeUndefined();
+		expect(result.process?.stderr).toBeUndefined();
+	});
+	test("raw log persistence cannot overwrite a symlink target", async () => {
+		const target = join(home, "keep.txt"); writeFileSync(target, "keep");
+		__setSpawnForTests(spawnSeam(0, script => {
+			const caseDir = script.match(/cd '([^']+)'/)![1];
+			symlinkSync(target, join(caseDir, "aerotui-solver.stdout.log"));
+		}));
+		await expect(runAirfoilCFD({ alpha: 5, reynolds: 1e6 })).rejects.toThrow("EEXIST");
+		expect(readFileSync(target, "utf8")).toBe("keep");
+	});
+	test("residuals from an earlier iteration cannot validate the final force row", async () => {
+		const stdout = "Time = 99s\nSolving for p, Initial residual = 1e-8, Final residual = 1e-10\nSolving for Ux, Initial residual = 1e-8, Final residual = 1e-10\n";
+		__setSpawnForTests(((_cmd: string, args: string[]) => fakeChild(args[1], { exitCode: 0, stdout }, () => {})) as typeof import("node:child_process").spawn);
+		const result = await runAirfoilCFD({ alpha: 5, reynolds: 1e6 });
+		expect(result.iterations).toBe(100);
+		expect(result.convergence.residuals).toEqual({});
+		expect(result.convergence.reasons).toContain("missing p residual");
+		expect(result.convergence.state).not.toBe("converged");
+	});
 	test("nonzero exit with partial force rows resolves completed:false (not reinterpreted)", async () => {
 		__setSpawnForTests(spawnSeam(1));
 		const r = await runAirfoilCFD({ alpha: 5, reynolds: 1e6 });
 		expect(r.completed).toBe(false);
+		expect(r.convergence.state).toBe("unconverged");
 		// Partial coefficients are still the last written row — flagged, not hidden.
 		expect(r.Cl).toBeCloseTo(0.45, 3);
 		expect(r.Cd).toBeCloseTo(0.0082, 4);
@@ -340,6 +429,22 @@ describe("runAirfoilPolarCFD mixed results (F3)", () => {
 		});
 		expect(polar.Mach).toBe(0);
 		expect(polar.source).toBe("openfoam");
+	});
+
+	test("omits completed but unconverged points", async () => {
+		const polar = await runAirfoilPolarCFD({
+			...polarOpts,
+			alphas: [0, 5],
+			runPoint: async (alpha: number) =>
+				completedResult(alpha === 0 ? { convergence: UNCONVERGED } : {}),
+		});
+
+		expect(polar.points.map((point) => point.alpha)).toEqual([5]);
+		expect(polar.convergenceStats).toEqual({
+			totalPoints: 2,
+			convergedPoints: 1,
+			failedAlphas: [0],
+		});
 	});
 
 	test("a throwing point is counted as a failure and the sweep continues", async () => {
@@ -463,8 +568,8 @@ describe("parseForceCoeffText (single-pass, final-row consistency)", () => {
 	test("parses Cm from the SAME final row as Cl/Cd in one pass, history intact", () => {
 		const r = parseForceCoeffText(FORCE_ROWS);
 		expect(r.history).toEqual([
-			{ iter: 0, Cl: 0.11, Cd: 0.0065 },
-			{ iter: 100, Cl: 0.45, Cd: 0.0082 },
+			{ iter: 0, Cl: 0.11, Cd: 0.0065, Cm: -0.0012 },
+			{ iter: 100, Cl: 0.45, Cd: 0.0082, Cm: -0.004 },
 		]);
 		expect(r.Cl).toBeCloseTo(0.45, 5);
 		expect(r.Cd).toBeCloseTo(0.0082, 5);
@@ -502,18 +607,8 @@ describe("router openfoam path (F1/F3)", () => {
 		expect(spawns).toBe(0);
 	});
 
-	test("carries the truthful converged flag on AeroResult", async () => {
-		__setSpawnForTests(spawnSeam(0));
-		const ok = await analyze(naca2412, { alpha: 5, Re: 1e6, Mach: 0 }, { engine: "openfoam" });
-		expect(ok.source).toBe("openfoam");
-		expect(ok.converged).toBe(true);
+	// Completion/convergence projection now uses the shared backend. Its routing
+	// coverage (including both backends and cancellation) lives in
+	// analysis/cfd-engine-routing.test.ts; legacy service parsing stays above.
 
-		__setSpawnForTests(spawnSeam(1));
-		const partial = await analyze(
-			naca2412,
-			{ alpha: 5, Re: 1e6, Mach: 0 },
-			{ engine: "openfoam" },
-		);
-		expect(partial.converged).toBe(false);
-	});
 });

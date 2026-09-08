@@ -13,6 +13,19 @@ if [ "$1" = "-c" ]; then
 	exit 0
 fi
 
+# The shared runtime inspection writes an owned check.py and expects structured
+# import/identity evidence. This fixture models that protocol without OpenVSP.
+if [ "$(basename "$1")" = "check.py" ]; then
+ python3 - "$0" "$1" <<'PYTHON'
+import json, pathlib, os, sys
+executable = str(pathlib.Path(sys.argv[1]).resolve())
+s = os.stat(executable)
+identity = ':'.join(str(v) for v in [s.st_dev,s.st_ino,s.st_mode,s.st_size,s.st_mtime_ns,s.st_ctime_ns])
+pathlib.Path(sys.argv[2]).with_name('result.json').write_text(json.dumps({'version':'3.46.0','files':{executable:identity}}))
+PYTHON
+ exit $?
+fi
+
 SCRIPT="$1"
 [ -n "$MARKER_FILE" ] && echo "$SCRIPT" >> "$MARKER_FILE"
 SCRIPT_DIR=$(dirname "$SCRIPT")

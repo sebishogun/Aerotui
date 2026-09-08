@@ -73,9 +73,30 @@ export interface VSPAeroConfig {
 	refSpan?: number;
 	refChord?: number;
 	cgLocation?: [number, number, number];
+	/** Maximum wake iterations (3–255); default 5. Completion is not convergence. */
 	numWakeIterations?: number;
+	/** Legacy alias; must agree with numWakeIterations if both are provided. */
 	wakeNumIter?: number;
 	numCpuThreads?: number;
+}
+
+export interface VSPAeroEffectiveConfig extends VSPAeroConfig {
+	openVspVersion: string;
+	alpha: number[];
+	beta: number;
+	reynoldsNumber: number;
+	refArea: number;
+	refSpan: number;
+	refChord: number;
+	cgLocation: [number, number, number];
+	numWakeIterations: number;
+	numCpuThreads: number;
+	geometrySets: { GeomSet: number; ThinGeomSet: number; UseModeFlag: 0; Symmetry: 0 };
+	referenceWingId: string | null;
+	referenceOverrides: ("refArea" | "refSpan" | "refChord")[];
+	referenceChordBasis: "explicit" | "average";
+	/** Full generated deck retains inherited numerical/control/disk settings. */
+	solverInput: { text: string; sha256: string };
 }
 
 export interface VSPAeroResult {
@@ -89,15 +110,26 @@ export interface VSPAeroResult {
 	CMx: number;
 	CMy: number;
 	CMz: number;
-	CFx: number;
-	CFy: number;
-	CFz: number;
-	E: number; // L/D efficiency
-	converged: boolean;
+	CFx: number | null;
+	CFy: number | null;
+	CFz: number | null;
+	/** Span efficiency; null when undefined or unavailable (not lift/drag). */
+	E: number | null;
+	/** null means that convergence has not been established. */
+	converged: boolean | null;
+	convergence?: {
+		status: "unverified";
+		reason: string;
+		wakeIterations?: number;
+		log10L2Residual?: number;
+		log10MaxResidual?: number;
+	};
 }
 
 export interface VSPAeroPolar {
 	config: VSPAeroConfig;
+	/** Read back from applied API inputs, generated solver deck and invocation. */
+	effectiveConfig: VSPAeroEffectiveConfig;
 	results: VSPAeroResult[];
 	analysisTime: number;
 	/** Populated only when extraction returned no points — explains why. */
@@ -170,4 +202,11 @@ export interface VSPServiceStatus {
 	pythonSource?: "mise" | "pyenv" | "system";
 	vspaeroAvailable: boolean;
 	error?: string;
+}
+
+/** Undefined aerodynamic ratios stay unavailable in text and plots. */
+export function vspLiftToDrag(result: VSPAeroResult): number | null {
+ const drag = result.CDtot ?? result.CDi;
+ const ratio = result.CL / drag;
+ return drag > 0 && Number.isFinite(ratio) ? ratio : null;
 }

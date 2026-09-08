@@ -11,6 +11,12 @@
 # Terminal-frame goldens preserve fixed-width row padding by design.
 tests/golden/*.golden whitespace=-blank-at-eol
 
+# Unified patches represent an empty context line with one required space.
+patches/**/*.patch whitespace=-blank-at-eol
+
+# Vendored package schemas/licenses are checksum-pinned to upstream bytes.
+scripts/release/package-schemas/* -text whitespace=cr-at-eol
+
 # Binary assets
 *.png   binary
 *.jpg   binary

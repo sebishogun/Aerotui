@@ -1,6 +1,9 @@
 # AeroTUI Development Roadmap
 
-> Detailed development phases, milestones, and timeline for the AeroTUI project.
+> Historical development phases and milestones. For the current release scope,
+> verified status, remaining work and acceptance gates, use the
+> [Full Release Roadmap](RELEASE_ROADMAP.md) (updated 2026-09-07).
+> Completed checkboxes below describe earlier milestones, not current release readiness.
 
 ## Overview
 

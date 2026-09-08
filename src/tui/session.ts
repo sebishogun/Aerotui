@@ -19,6 +19,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { atomicWrite } from "../core/atomic-write";
 import type { AnalysisSettings, TabId } from "../core/types";
 import { DEFAULT_ANALYSIS_SETTINGS } from "../core/types";
+import { isEngineType, resolveAutoEngine } from "../core/engines";
 
 export interface TuiSession {
 	/** Tab to reopen on. */
@@ -31,12 +32,14 @@ export interface TuiSession {
 	figureSettings?: Partial<import("../visualization/figure-settings").FigureSettings>;
 	/** Global editor Vim mode (chat composer + note editors), last configured. */
 	editorVimMode?: boolean;
+	/** False only for a new session whose exercise chooser has not been dismissed. */
+	exerciseChooserDismissed?: boolean;
 }
 
 const TABS: TabId[] = ["airfoils", "analysis", "design", "vault", "vsp", "git", "chat", "cfd"];
 
 /** First-run session: NACA 2412 preselected so a/p work immediately. */
-export const FIRST_RUN_SESSION: TuiSession = { airfoilName: "NACA 2412" };
+export const FIRST_RUN_SESSION: TuiSession = { airfoilName: "NACA 2412", exerciseChooserDismissed: false };
 
 export function serializeSession(s: TuiSession): string {
 	return JSON.stringify({ version: 1, ...s }, null, 2);
@@ -53,6 +56,7 @@ export function parseSession(json: string): TuiSession {
 			out.airfoilName = p.airfoilName;
 		// Booleans only — a stringified "true" must not restore into the live flag.
 		if (typeof p.editorVimMode === "boolean") out.editorVimMode = p.editorVimMode;
+		if (typeof p.exerciseChooserDismissed === "boolean") out.exerciseChooserDismissed = p.exerciseChooserDismissed;
 		if (p.figureSettings && typeof p.figureSettings === "object")
 			out.figureSettings = p.figureSettings as Partial<
 				import("../visualization/figure-settings").FigureSettings
@@ -69,6 +73,8 @@ export function parseSession(json: string): TuiSession {
 			// custom PPAR paneling silently vanished across restarts. Restore explicitly.
 			if (src.panelParams && typeof src.panelParams === "object") merged.panelParams = src.panelParams;
 			if (Array.isArray(src.chordSegments)) merged.chordSegments = src.chordSegments;
+			if ("autoEngine" in src) merged.autoEngine = resolveAutoEngine(src.autoEngine);
+			if ("engine" in src && !isEngineType(src.engine)) delete merged.engine;
 			out.analysisSettings = merged as Partial<AnalysisSettings>;
 		}
 		return out;
@@ -79,7 +85,12 @@ export function parseSession(json: string): TuiSession {
 
 /** Merge saved settings over the defaults — unknown/missing keys keep defaults. */
 export function mergeAnalysisSettings(saved?: Partial<AnalysisSettings>): AnalysisSettings {
-	return { ...DEFAULT_ANALYSIS_SETTINGS, ...(saved ?? {}) };
+	return {
+		...DEFAULT_ANALYSIS_SETTINGS,
+		...(saved ?? {}),
+		engine: isEngineType(saved?.engine) ? saved.engine : DEFAULT_ANALYSIS_SETTINGS.engine,
+		autoEngine: resolveAutoEngine(saved?.autoEngine),
+	};
 }
 
 export function sessionPath(): string {

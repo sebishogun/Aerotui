@@ -11,7 +11,7 @@
  * Pure data + lookups; unit-tested.
  */
 
-import type { EngineType } from "./types";
+import type { AutoEngineType, CfdEngineType, EngineType } from "./types";
 
 export interface EngineDef {
 	value: EngineType;
@@ -27,16 +27,18 @@ export interface EngineDef {
 	/** Command-mode aliases (must stay globally unique — see the palette test). */
 	aliases: readonly string[];
 	/** External tool this engine needs; absent = always available. */
-	requires?: "python-bridge" | "xfoil" | "openfoam";
+	requires?: "python-bridge" | "xfoil" | "openfoam" | "su2";
 	/** Whether it's selectable from the standard analysis UI (all are today). */
 	selectable: boolean;
+	/** Eligible as an automatic target. New/expensive engines must opt in. */
+	automatic?: boolean;
 }
 
 export const ENGINES: readonly EngineDef[] = [
 	{
 		value: "auto",
 		label: "Auto",
-		blurb: "picks the best available engine (configurable — :set autoengine)",
+		blurb: "uses your preferred fast engine (:set autoengine)",
 		keyHint: ":auto",
 		command: "auto",
 		aliases: [],
@@ -44,6 +46,7 @@ export const ENGINES: readonly EngineDef[] = [
 	},
 	{
 		value: "neuralfoil",
+		automatic: true,
 		label: "NeuralFoil",
 		blurb: "ML surrogate — needs the Python bridge",
 		keyHint: "n",
@@ -54,6 +57,7 @@ export const ENGINES: readonly EngineDef[] = [
 	},
 	{
 		value: "xfoil",
+		automatic: true,
 		label: "XFOIL",
 		blurb: "panel method + viscous boundary layer",
 		keyHint: "x",
@@ -64,6 +68,7 @@ export const ENGINES: readonly EngineDef[] = [
 	},
 	{
 		value: "analytical",
+		automatic: true,
 		label: "Analytical",
 		blurb: "thin-airfoil estimate, instant",
 		keyHint: ":an",
@@ -74,7 +79,7 @@ export const ENGINES: readonly EngineDef[] = [
 	{
 		value: "openfoam",
 		label: "CFD (OpenFOAM)",
-		blurb: "steady RANS — minutes/point, needs OpenFOAM",
+		blurb: "tutorial RANS diagnostic — minutes/point, qualification pending",
 		// command is ":openfoam" (":cfd" already navigates to the CFD tab).
 		keyHint: ":openfoam",
 		command: "openfoam",
@@ -82,9 +87,41 @@ export const ENGINES: readonly EngineDef[] = [
 		requires: "openfoam",
 		selectable: true,
 	},
+	{
+		value: "su2",
+		label: "CFD (SU2)",
+		blurb: "steady RANS — requires a qualified setup and 0 < Mach ≤ 0.3",
+		keyHint: ":su2",
+		command: "su2",
+		aliases: [],
+		requires: "su2",
+		selectable: true,
+	},
 ] as const;
 
 const BY_VALUE = new Map<EngineType, EngineDef>(ENGINES.map((e) => [e.value, e]));
+
+/** Validate persisted or external values against the shared registry. */
+export function isEngineType(value: unknown): value is EngineType {
+	return ENGINES.some((engine) => engine.value === value);
+}
+
+export function isAutoEngine(value: unknown): value is AutoEngineType {
+	return ENGINES.some((engine) => engine.value === value && engine.automatic === true);
+}
+
+export function isCfdEngine(value: unknown): value is CfdEngineType {
+	return value === "openfoam" || value === "su2";
+}
+
+/** Old sessions/config files may contain CFD targets; never run them implicitly. */
+export function resolveAutoEngine(value: unknown): AutoEngineType {
+	return isAutoEngine(value) ? value : "neuralfoil";
+}
+
+export const AUTO_ENGINE_VALUES: readonly AutoEngineType[] = ENGINES
+	.map((engine) => engine.value)
+	.filter(isAutoEngine);
 
 /** The engine's definition (throws for an unknown value — a programming error). */
 export function engineDef(value: EngineType): EngineDef {

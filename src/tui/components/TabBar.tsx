@@ -4,6 +4,7 @@
  */
 
 import { TextAttributes } from "@opentui/core";
+import { useTerminalDimensions } from "@opentui/solid";
 import { For, Show } from "solid-js";
 import type { TabId } from "../../core/types";
 import { getPalette } from "../../config/theme";
@@ -48,28 +49,33 @@ export const TABS: Tab[] = [
 interface TabItemProps {
 	tab: Tab;
 	active: boolean;
+	compact: boolean;
+	bareShortcut: boolean;
 }
 
 function TabItem(props: TabItemProps) {
 	const palette = getPalette();
 
 	// Arrow prefix for active tab
-	const prefix = props.active ? "> " : "  ";
+	const prefix = () => props.compact
+		? (props.active ? ">" : " ")
+		: (props.active ? "> " : "  ");
 	const labelFg = () => (props.active ? palette.primary : palette.muted);
 
 	return (
 		<box
-			paddingLeft={1}
+			paddingLeft={props.compact ? 0 : 1}
 			paddingRight={1}
 			height={1}
 			flexDirection="row"
+			flexShrink={0}
 		>
 			<text fg={labelFg()} attributes={props.active ? TextAttributes.BOLD : TextAttributes.NONE}>
-				{prefix}
+				{prefix()}
 			</text>
 			{/* The number key always ACCENTED so every shortcut stands out. */}
 			<text fg="#ffcc00" attributes={TextAttributes.BOLD}>
-				[{props.tab.shortcut}]
+				{props.bareShortcut ? props.tab.shortcut : `[${props.tab.shortcut}]`}
 			</text>
 			<text fg={labelFg()} attributes={props.active ? TextAttributes.BOLD : TextAttributes.NONE}>
 				{" "}
@@ -78,7 +84,7 @@ function TabItem(props: TabItemProps) {
 			{/* Mark in-development features so users know they aren't release-ready.
 			    Plain ASCII badge — renders identically on kitty/sixel/Windows. */}
 			<Show when={props.tab.wip}>
-				<text fg="#ffaa00"> ·dev</text>
+				<text fg="#ffaa00">{props.compact ? "*" : " ·dev"}</text>
 			</Show>
 		</box>
 	);
@@ -89,6 +95,8 @@ function TabItem(props: TabItemProps) {
 // =============================================================================
 
 export function TabBar() {
+	const dimensions = useTerminalDimensions();
+	const compact = () => dimensions().width < 154;
 	const activeTab = () => state.activeTab;
 	const palette = getPalette();
 
@@ -101,19 +109,21 @@ export function TabBar() {
 			borderColor={palette.border}
 			border={["bottom"]}
 			alignItems="center"
-			gap={1}
+			gap={compact() ? 0 : 1}
 		>
 			<For each={TABS}>
-				{(tab) => <TabItem tab={tab} active={activeTab() === tab.id} />}
+				{(tab) => <TabItem tab={tab} active={activeTab() === tab.id} compact={compact()} bareShortcut={dimensions().width < 100} />}
 			</For>
 
 			{/* Spacer */}
 			<box flexGrow={1} />
 
 			{/* App title and version */}
-			<box paddingRight={2}>
-				<text fg={palette.dim}>AeroTUI {AEROTUI_VERSION_LABEL}</text>
-			</box>
+			<Show when={!compact()}>
+				<box paddingRight={2} flexShrink={0}>
+					<text fg={palette.dim}>AeroTUI {AEROTUI_VERSION_LABEL}</text>
+				</box>
+			</Show>
 		</box>
 	);
 }

@@ -280,10 +280,10 @@ relaxationFactors
 
 _fvSolution — the SIMPLE loop and under-relaxation factors (the stability knobs)._
 
-This is exactly what AeroTUI's CFD tab orchestrates: it writes an OpenFOAM case (mesh + fvSchemes + fvSolution + turbulenceProperties), runs the steady solver (simpleFoam) with k-ω SST, streams the residual/force history, and reads back Cl, Cd, Cm plus the field data it renders in the terminal. The Re comes from your Analysis settings. Everything you tuned by hand above — schemes, relaxation, turbulence model — is the theory of this module made operational.
+AeroTUI's current CFD tab prepares a Foundation tutorial case and runs foamRun with k-ω SST. It streams residual and force histories, then reads Cl, Cd, Cm and field data for the terminal viewer. Reynolds number comes from your Analysis settings. This diagnostic workflow connects the schemes, relaxation and wall-treatment concepts above to a real solver; numerical release qualification remains open.
 
 > [!IMPORTANT]
-> Where it fits the ladder: this steady-RANS solve is minutes-per-point and resolves separation and stall that XFOIL/NeuralFoil cannot — but it is still a model (mean flow + eddy viscosity + wall treatment). Use it when compressibility, strong separation or geometry push you past the fast tools (Compressibility told you when Mcrit does that), and validate against data when the stakes are high.
+> Use the computed mean-flow fields to investigate a low-Mach airfoil case, then check mesh refinement, wall treatment, convergence and agreement with measured data. The current tutorial does not establish reliable stall prediction or support transonic analysis. A detected solver and a completed run are only part of the evidence needed for an accurate result.
 
 **Learn more:**
 

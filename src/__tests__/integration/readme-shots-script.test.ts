@@ -81,6 +81,26 @@ function captureRoots(): string[] {
 }
 
 describe("README screenshot harness contract", () => {
+	test("--plan-layout lists the real-terminal size and interaction matrix without side effects", () => {
+		const before = screenshotDirState();
+		const result = Bun.spawnSync(["bash", SCRIPT_PATH, "--plan-layout"], {
+			cwd: ROOT,
+			stdout: "pipe",
+			stderr: "pipe",
+			timeout: 5_000,
+		});
+		expect(result.exitCode).toBe(0);
+		expect(result.stderr.toString()).toBe("");
+		const shots = result.stdout.toString().trim().split("\n");
+		expect(new Set(shots).size).toBe(84);
+		for (const size of ["160x50", "120x40", "100x30", "80x24"]) {
+			for (const view of ["airfoils", "analysis", "design", "vsp", "vsp-details", "cfd", "vault", "chat", "chat-main-page", "chat-details", "chat-providers", "git", "cfd-edit", "cfd-last", "help", "help-page", "guide", "commands", "learn-reader", "learn-image", "learn-equation"]) {
+				expect(shots).toContain(`${size}-${view}.png`);
+			}
+		}
+		expect(screenshotDirState()).toBe(before);
+	});
+
 	test("--plan lists every README screenshot exactly once and nothing else", () => {
 		const expected = readmeScreenshots();
 		expect(expected.length).toBeGreaterThan(0);
@@ -624,7 +644,7 @@ describe("README screenshot harness contract", () => {
 		// dispatch name so the substring inside `run_scenario` can never satisfy
 		// it.
 		const rc = bodyOf("run_capture", script);
-		expect(rc).toMatch(/(?<![A-Za-z0-9_])run_scenario \|\| \{ dump_screen; return 1; \}/);
+		expect(rc).toMatch(/(?<![A-Za-z0-9_])run_scenario \|\| \{[^\n]*layout_shot failure; dump_screen; return 1; \}/);
 		expect(script.match(/dump_screen/g)?.length).toBe(2);
 	});
 

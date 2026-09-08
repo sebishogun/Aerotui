@@ -11,12 +11,71 @@
  * Tests use harmless `sleep` grandchildren only — no package managers.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { killProcessTree, runCommandTree, type RunCommandTreeOptions } from "../../integrations/process-runner";
+import {
+	killProcessTree,
+	runCommandTree,
+	runCommandTreeArgv,
+	type RunCommandTreeOptions,
+} from "../../integrations/process-runner";
+
+test("argv checks deliver literal bounded input and close stdin", async () => {
+	const input = "NACA 0012\nALFA 2\nQUIT\n$literal `text`\n";
+	const result = await runCommandTreeArgv({ args: [process.execPath, "-e", "process.stdout.write(await Bun.stdin.text())"], input, timeout: 2000, maxOutputBytes: 4096 });
+	expect(result.success).toBe(true);
+	expect(result.stdout).toBe(input);
+});
+
+test("argv checks use their supplied child environment without changing the parent", async () => {
+	const before = process.env.AEROTUI_SYNTHETIC_INPUT_TEST;
+	const result = await runCommandTreeArgv({ args: [process.execPath, "-e", "process.stdout.write(process.env.AEROTUI_SYNTHETIC_INPUT_TEST ?? 'unset')"], env: { ...process.env, AEROTUI_SYNTHETIC_INPUT_TEST: "owned-child" }, stdin: "ignore", timeout: 2000, maxOutputBytes: 4096 });
+	expect(result.success).toBe(true);
+	expect(result.stdout).toBe("owned-child");
+	expect(process.env.AEROTUI_SYNTHETIC_INPUT_TEST).toBe(before);
+});
+
+test("an explicitly empty input immediately delivers EOF", async () => {
+	const result = await runCommandTreeArgv({ args: [process.execPath, "-e", "process.stdout.write(String((await Bun.stdin.arrayBuffer()).byteLength))"], input: "", timeout: 2000, maxOutputBytes: 1024 });
+	expect(result.success).toBe(true);
+	expect(result.stdout).toBe("0");
+});
+
+test("binary command input preserves exact bytes", async () => {
+	const result = await runCommandTreeArgv({ args: [process.execPath, "-e", "process.stdout.write(Buffer.from(await Bun.stdin.arrayBuffer()).toString('hex'))"], input: Uint8Array.from([0, 1, 254, 255]), timeout: 2000, maxOutputBytes: 1024 });
+	expect(result.success).toBe(true);
+	expect(result.stdout).toBe("0001feff");
+});
+
+(process.platform === "win32" ? test.skip : test)("a child closing stdin early reports input failure and is terminated", async () => {
+	// Bun may retain its own stdin reader after closeSync(0). A shell really
+	// closes the only read end, making the pending large write fail with EPIPE.
+	const result = await runCommandTreeArgv({ args: ["/bin/sh", "-c", "exec 0<&-; sleep 10"], input: "x".repeat(1024 * 1024), timeout: 3000, killGraceMs: 50, maxOutputBytes: 1024 });
+	expect(result.success).toBe(false);
+	expect(result.inputFailed).toBe(true);
+	expect(result.timedOut).toBe(false);
+});
+
+test("oversized stdin is rejected before starting a process", async () => {
+	let launched = false;
+	const result = await runCommandTreeArgv({ args: ["unused"], input: "x".repeat(1024 * 1024 + 1), spawnFn: () => { launched = true; throw new Error("must not launch"); } });
+	expect(launched).toBe(false);
+	expect(result.success).toBe(false);
+	expect(result.inputFailed).toBe(true);
+});
+
+test("cancellation also owns a child that never reads supplied input", async () => {
+	const controller = new AbortController();
+	let started!: () => void;
+	const ready = new Promise<void>(resolve => { started = resolve; });
+	const pending = runCommandTreeArgv({ args: [process.execPath, "-e", "process.stdout.write('ready'); setInterval(() => {}, 1000)"], input: "x".repeat(1024 * 1024), signal: controller.signal, killGraceMs: 50, timeout: 2000, maxOutputBytes: 1024, onOutput: () => started() });
+	await ready;
+	controller.abort();
+	expect((await pending).cancelled).toBe(true);
+});
 
 function isAlive(pid: number): boolean {
 	try {
@@ -193,6 +252,12 @@ describe("runCommandTree", () => {
 		const result = await runCommandTree({ command: "echo hello" });
 		expect(result.success).toBe(true);
 		expect(result.output).toContain("hello");
+		expect(result.stdout).toContain("hello");
+		expect(result.stderr).toBe("");
+		expect(result.code).toBe(0);
+		expect(result.signal).toBeNull();
+		expect(result.timedOut).toBe(false);
+		expect(result.cancelled).toBe(false);
 	});
 
 	test("exit code and stderr surface on failure", async () => {
@@ -200,6 +265,8 @@ describe("runCommandTree", () => {
 		expect(result.success).toBe(false);
 		expect(result.error).toContain("boom");
 		expect(result.error).toContain("3");
+		expect(result.code).toBe(3);
+		expect(result.stderr).toContain("boom");
 	});
 
 	test("onOutput streams both stdout and stderr", async () => {
@@ -236,7 +303,71 @@ describe("runCommandTree", () => {
 		expect(result.success).toBe(false);
 		expect(result.error).toBe("Command output exceeded 1024 bytes");
 		expect(Buffer.byteLength(result.output)).toBeLessThanOrEqual(1024);
+		expect(result.outputLimitExceeded).toBe(true);
 	}, 10000);
+	test("one output budget covers stdout and stderr together", async () => {
+		const result = await runCommandTreeArgv({
+			args: [process.execPath, "-e", "process.stdout.write('a'.repeat(40000)); process.stderr.write('b'.repeat(40000));"],
+			maxOutputBytes: 65536, timeout: 5000, killGraceMs: 100,
+		});
+		expect(result.success).toBe(false);
+		expect(result.outputLimitExceeded).toBe(true);
+		expect(Buffer.byteLength(result.stdout) + Buffer.byteLength(result.stderr)).toBeLessThanOrEqual(65536);
+	}, 10000);
+	test.skipIf(process.platform === "win32")("cancellation escalates after the leader closes while a redirected child ignores TERM", async () => {
+		const root = mkdtempSync(join(tmpdir(), "tree-leader-first-"));
+		const pidfile = join(root, "pids");
+		const childScript = join(root, "child.sh");
+		const controller = new AbortController();
+		let pids: number[] = [];
+		try {
+			writeFileSync(childScript, `trap '' TERM\necho $$ >> '${pidfile}'\nexec /bin/sleep 30\n`);
+			const pending = runCommandTreeArgv({
+				args: ["/bin/sh", "-c", `echo $$ > '${pidfile}'; /bin/sh '${childScript}' >/dev/null 2>&1 & wait`],
+				signal: controller.signal, killGraceMs: 150, timeout: 5000,
+			});
+			const deadline = Date.now() + 1000;
+			while ((!existsSync(pidfile) || readPids(pidfile).length < 2) && Date.now() < deadline) await Bun.sleep(10);
+			pids = readPids(pidfile);
+			expect(pids.length).toBe(2);
+			const start = Date.now();
+			controller.abort();
+			const result = await pending;
+			expect(result.cancelled).toBe(true);
+			expect(Date.now() - start).toBeGreaterThanOrEqual(125);
+			await waitForDead(pids, 1000);
+		} finally {
+			controller.abort();
+			for (const pid of pids) { try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ } }
+			rmSync(root, { recursive: true, force: true });
+		}
+	}, 8000);
+
+	test("argv form preserves literal metacharacters and disables the shell", async () => {
+		const child = fakeChild(999981);
+		let received: { command: string; args: string[]; options: SpawnOptions } | undefined;
+		const pending = runCommandTreeArgv({
+			args: ["solver path", "a'b", "$(touch /tmp/must-not-exist)", "; exit 9"],
+			cwd: "/tmp/a directory;still-literal",
+			spawnFn: (command, args, options) => {
+				received = { command, args, options };
+				queueMicrotask(() => child.emit("close", 0, null));
+				return child;
+			},
+		});
+
+		expect((await pending).success).toBe(true);
+		expect(received).toEqual({
+			command: "solver path",
+			args: ["a'b", "$(touch /tmp/must-not-exist)", "; exit 9"],
+			options: {
+				shell: false,
+				detached: true,
+				stdio: ["inherit", "pipe", "pipe"],
+				cwd: "/tmp/a directory;still-literal",
+			},
+		});
+	});
 
 	function fakeChild(pid: number): ChildProcess {
 	return Object.assign(new EventEmitter(), {
@@ -295,4 +426,32 @@ test("a delayed spawn 'error' arriving after settle is swallowed, not uncaught",
 		}
 		expect(threw).toBe(false);
 	});
+	test.skipIf(process.platform === "win32").each(["error", "close", "error-and-close"])("preserves the first terminal result through late %s events during cleanup", async (lateEvent) => {
+		const controller = new AbortController();
+		const owned = spawn("/bin/sh", ["-c", "trap '' TERM; echo ready; exec /bin/sleep 30"], {
+			detached: true, stdio: ["ignore", "pipe", "ignore"],
+		});
+		try {
+			await new Promise<void>((resolve, reject) => {
+				owned.once("error", reject);
+				owned.stdout?.once("data", () => resolve());
+			});
+			const child = fakeChild(owned.pid as number);
+			const pending = runCommandTree({ command: "controlled events", signal: controller.signal, killGraceMs: 150, spawnFn: () => child });
+			controller.abort();
+			child.emit("close", null, "SIGTERM");
+			if (lateEvent !== "close") child.emit("error", new Error("late child error"));
+			if (lateEvent !== "error") child.emit("close", 0, null);
+			const result = await pending;
+			expect(result.cancelled).toBe(true);
+			expect(result.spawnFailed).toBe(false);
+			expect(result.code).toBeNull();
+			expect(result.signal).toBe("SIGTERM");
+			expect(result.error).toBe("Command cancelled");
+			await waitForDead([owned.pid as number]);
+		} finally {
+			controller.abort();
+			try { process.kill(-(owned.pid as number), "SIGKILL"); } catch { /* already gone */ }
+		}
+	}, 5000);
 });

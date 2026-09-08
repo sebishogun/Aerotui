@@ -20,14 +20,19 @@ describe("install.sh safety contract", () => {
 		expect(script).not.toContain("OpenVSP/archive/refs/tags");
 	});
 
-	test("points manual-only dependencies to their official installation pages", () => {
-		expect(script).toContain("https://bun.sh/docs/installation");
-		expect(script).toContain("https://ollama.com/download");
-		expect(script).toContain("https://web.mit.edu/drela/Public/web/xfoil/");
+	test("installs a release without a source runtime or optional solver bootstrap", () => {
+		expect(script).not.toMatch(/\b(?:bun|npm|apt|yay|paru) (?:install|add|run|-S)\b/);
+		expect(script).toContain("Optional engines: open AeroTUI and use Setup");
+		expect(script).toContain("release-manifest.json");
+		expect(script).toContain("--proto-redir '=https'");
 	});
 
-	test("handles failure of both supported AUR package names", () => {
-		expect(script).toMatch(/yay -S xfoil[^\n]*\|\| yay -S xfoil-bin[^\n]*\|\| \{/);
-		expect(script).toMatch(/paru -S xfoil[^\n]*\|\| paru -S xfoil-bin[^\n]*\|\| \{/);
+	test("verifies the archive before reading members, then the executable before execution", () => {
+		const staging = script.slice(script.indexOf('remote=true'));
+		expect(staging.indexOf('$(hash "$stage/archive.tar.gz")')).toBeLessThan(staging.indexOf('unpack_archive "$executable_size"'));
+		expect(staging.indexOf('$(hash "$stage/candidate/aerotui")')).toBeLessThan(staging.indexOf('chmod 700'));
+		expect(script).not.toMatch(/\beval\s|\btar\s+[^\n]*-x/);
+		expect(script).toContain('mv -Tf -- "$stage/next" "$runtime/current"');
+		expect(script).toContain('trap cleanup EXIT');
 	});
 });

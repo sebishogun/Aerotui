@@ -18,6 +18,7 @@ import {
 	closeChatHelp,
 	closeChatSearch,
 	closeHelp,
+	closeSetup,
 	closeGlobalSearch,
 	closeLearn,
 	closeModelPalette,
@@ -32,6 +33,7 @@ import {
 	openChatHelp,
 	openGlobalSearch,
 	openHelp,
+	openSetup,
 	openLearn,
 	openModelPalette,
 	openSettings,
@@ -109,6 +111,7 @@ function closeAllOverlays(): void {
 }
 
 beforeEach(() => {
+	closeSetup();
 	closeAllOverlays();
 	clearComparisonPolars();
 	clearBatchSelection();
@@ -118,6 +121,12 @@ beforeEach(() => {
 });
 
 describe("overlay predicates (useGuardedKeyboard's source of truth)", () => {
+	test("setup blocks base keys and graphics above other overlays", () => {
+		openHelp(); openSetup("su2");
+		expect(anyBlockingOverlayOpen()).toBe(true);
+		expect(topOverlayScope()).toBe("setup");
+		closeSetup(); expect(topOverlayScope()).toBe("help"); closeHelp();
+	});
 	test("no overlay open → base handlers run", () => {
 		expect(anyBlockingOverlayOpen()).toBe(false);
 		expect(topOverlayScope()).toBeNull();
@@ -698,6 +707,10 @@ describe("overlay-clear contract (the painter-over-carousel bug)", () => {
 	test("isAnyOverlayOpen sees the design gallery, compare and figure studio", async () => {
 		const store = await import("../../tui/stores/appStore");
 		expect(store.isAnyOverlayOpen()).toBe(false);
+		store.openExerciseChooser();
+		expect(store.isAnyOverlayOpen()).toBe(true);
+		expect(store.topOverlayScope()).toBe("exercise-chooser");
+		store.closeExerciseChooser();
 		store.openDesignSnapshots();
 		expect(store.isAnyOverlayOpen()).toBe(true);
 		store.closeDesignSnapshots();

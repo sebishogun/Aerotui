@@ -59,6 +59,22 @@ async function waitForDead(pids: number[], deadlineMs = 4000): Promise<void> {
 }
 
 describe("dependency installer process-tree termination", () => {
+	test.each(["aerotui-unrecognized-dependency", "glm"])("does not infer installation of unprobed %s from omission", async (unprobed) => {
+		const platform: PlatformInfo = {
+			os: "linux", arch: "x64", distro: "debian",
+			packageManager: {
+				name: "apt", installCmd: "true", updateCmd: "true", checkCmd: "true", requiresSudo: false,
+			},
+		};
+		const result = await installDependencies(["xfoil", unprobed], {
+			platform, skipPrompt: true, timeout: 5000,
+		});
+		expect(result.success).toBe(false);
+		expect(result.installed).not.toContain(unprobed);
+		expect(result.failed).toContain(unprobed);
+		expect(result.error).toContain("not verified");
+	}, 15000);
+
 	test("timeout kills the whole install tree and reports 'Command timed out'", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "deps-install-"));
 		const pidfile = join(dir, "pids");

@@ -179,11 +179,12 @@ OpenVSP (conceptual aircraft geometry + VSPAERO) has a Windows installer at open
 
 _One doctor command and one smoke test — confirm everything works before the course leans on it._
 
-Before moving on, confirm the tools actually respond. AeroTUI ships a doctor command that checks every dependency and prints a status table, and a single analysis makes a good end-to-end smoke test:
+Start with the dependency inventory, then explicitly verify the engine your exercise uses. Detection shows presence; verification runs a bounded functional check. A single analysis also checks the airfoil-to-result workflow:
 
 ```bash
-aerotui doctor              # dependency report: ✓ installed / ✗ missing
-aerotui doctor --json       # same, machine-readable
+aerotui doctor              # core readiness + optional tool detection
+aerotui doctor --json       # same evidence, including NeuralFoil
+aerotui doctor --feature neuralfoil --verify  # functional engine check
 
 # End-to-end smoke test — should print CL/CD/CM for a NACA 2412:
 aerotui analyze "NACA 2412" -a 5 -r 1e6
@@ -192,4 +193,4 @@ aerotui analyze "NACA 2412" -a 5 -r 1e6
 _If the analyze line prints coefficients, the whole chain (airfoil generation → engine → results) works._
 
 > [!NOTE]
-> Missing entries in the doctor report are not fatal: XFOIL missing means the analysis falls back to NeuralFoil or the analytical engine; OpenFOAM/CalculiX missing only disable the CFD and FEA tabs. Install what a chapter needs when you reach it — the Setup sections above tell you how.
+> Core browsing, design and analytical estimates work without optional solvers. A named feature must pass its functional checks before doctor reports it ready. Not checked does not mean missing; some integration checks are still being adopted. Operational CFD is separate from scientific qualification. Install and verify the engine your exercise needs, and check the reported analysis source when interpreting results.

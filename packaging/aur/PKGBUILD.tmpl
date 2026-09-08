@@ -1,0 +1,33 @@
+# Generated from the canonical release manifest. Never rebuild the executable.
+# shellcheck shell=bash
+pkgname=aerotui-bin
+pkgver={{VERSION}}
+pkgrel=1
+pkgdesc='Terminal interface for aerodynamic analysis'
+arch=('x86_64' 'aarch64')
+url='https://github.com/sebishogun/Aerotui'
+license=('MIT')
+depends=('glibc')
+provides=('aerotui')
+conflicts=('aerotui')
+options=('!strip' '!debug')
+source=('LICENSE')
+sha256sums=('{{LICENSE_SHA256}}')
+source_x86_64=('{{LINUX_X64_URL}}')
+sha256sums_x86_64=('{{LINUX_X64_SHA256}}')
+source_aarch64=('{{LINUX_ARM64_URL}}')
+sha256sums_aarch64=('{{LINUX_ARM64_SHA256}}')
+
+package() {
+  local expected actual
+  case "$CARCH" in
+    x86_64) expected='{{LINUX_X64_EXECUTABLE_SHA256}}';;
+    aarch64) expected='{{LINUX_ARM64_EXECUTABLE_SHA256}}';;
+    *) return 1;;
+  esac
+  [[ -f "$srcdir/aerotui" && ! -L "$srcdir/aerotui" ]] || return 1
+  actual=$(sha256sum < "$srcdir/aerotui")
+  [[ "${actual:0:64}" == "$expected" ]] || return 1
+  install -Dm755 "$srcdir/aerotui" "$pkgdir/usr/bin/aerotui"
+  install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

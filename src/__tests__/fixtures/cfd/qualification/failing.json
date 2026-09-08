@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "openfoam-foundation-13-linux-x64-low-speed-steady-failing",
+  "status": "failed",
+  "backend": "openfoam",
+  "distributionFamily": "foundation",
+  "preset": "low-speed-steady",
+  "generatedAt": "2026-09-02T00:00:00.000Z"
+}

@@ -2,10 +2,10 @@
  * Help overlay component showing keybindings and documentation
  */
 
-import { TextAttributes } from "@opentui/core";
+import { type ScrollBoxRenderable, TextAttributes } from "@opentui/core";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { createEffect, createSignal, For, onCleanup } from "solid-js";
-import { useRenderer } from "@opentui/solid";
+import { useRenderer, useTerminalDimensions } from "@opentui/solid";
 import type { TabId } from "../../core/types";
 import { closeHelp, state } from "../stores/appStore";
 
@@ -40,6 +40,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "G", description: "Go to bottom" },
 			{ key: "i", description: "Panel guide — what this tab is + how to use it" },
 			{ key: "?", description: "This help (keybindings)" },
+			{ key: "PgUp / PgDn", description: "Scroll keybindings while help is open (j/k changes sections)" },
 		],
 	},
 	{
@@ -62,7 +63,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "2", description: "Analysis — polars + plots" },
 			{ key: "3", description: "Design — geometry + inverse design" },
 			{ key: "4", description: "VSP — OpenVSP 3D / VSPAERO" },
-			{ key: "5", description: "CFD — OpenFOAM simulation + in-terminal viewer" },
+			{ key: "5", description: "CFD — shared backends, polars and field viewer" },
 			{ key: "6", description: "Vault — saved polars" },
 			{ key: "7", description: "Chat — local AI agent + OpenCode / Claude Code" },
 			{ key: "8", description: "Git — version your designs (in-terminal diff)" },
@@ -77,6 +78,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "/", description: "Search/filter" },
 			{ key: "?", description: "Toggle help" },
 			{ key: "t", description: "Open tutorials" },
+			{ key: ":start", description: "Choose an exercise; read first or set up its tools" },
 			{ key: "Ctrl+t", description: "Toggle theme (dark/light)" },
 			{ key: "Esc", description: "Close overlay/cancel" },
 			{ key: "q", description: "Quit application" },
@@ -93,6 +95,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "Alt+V", description: "Toggle Vim editing — app-wide (chat + every note editor)" },
 			{ key: "Ctrl+V", description: "Paste the system clipboard (insert mode)" },
 			{ key: "/", description: "Search the full chat history from free navigation" },
+			{ key: "PgUp/PgDn", description: "Page setup with Main focused, or agent/provider details with Browser engaged" },
 		],
 	},
 	{
@@ -286,24 +289,40 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: "j / k", description: "Navigate components / actions" },
 			{ key: "Enter", description: "Select / run" },
 			{ key: "w", description: "3D wireframe view (arrows rotate, in-terminal)" },
-			{ key: "o", description: "Open the OpenVSP GUI (full interactive 3D)" },
+			{ key: "o", description: "Launch the OpenVSP GUI when detected" },
+			{ key: "i", description: "Open installer choices for missing VSP components" },
+			{ key: "PgUp / PgDn", description: "Scroll the focused VSP status, analysis or results panel" },
 			{ key: "r", description: "Refresh" },
 			{ key: ":vsp …", description: "OpenVSP commands (status / load / export)" },
 		],
 	},
 	{
-		title: "CFD Tab (OpenFOAM)",
+		title: "CFD Tab",
 		tabs: ["cfd"],
 		bindings: [
-			{ key: "r", description: "Run one steady-RANS point (streams solver log → Cl/Cd/Cm + y⁺)" },
+			{ key: "r", description: "Run one CFD point; inspect support, convergence and retained evidence" },
 			{ key: "p", description: "Alpha-sweep polar (overlays on the Analysis plots)" },
+			{ key: "b / Shift+B", description: "Cycle backend / compare both sequentially (disabled while editing or running)" },
+			{ key: "Esc", description: "Cancel CFD / meshing and wait for cleanup; otherwise leave the engaged panel" },
+			{ key: "m / Shift+M", description: "Preview selected airfoil mesh / regenerate it (low-speed fidelity preset)" },
+			{ key: "Arrows / hjkl", description: "Mesh: pan while Main is engaged" },
+			{ key: "+ / -", description: "Mesh: zoom in / out" },
+			{ key: "Home / End", description: "Mesh: fit the model / whole domain" },
+			{ key: "PgUp / PgDn", description: "Mesh: inspect the leading / trailing edge" },
+			{ key: "c / g", description: "Mesh: colour by neighbouring cell volume ratio / inspect largest grading jump" },
+			{ key: "i / u", description: "Inspect setup / refresh cached setup and support" },
+			{ key: "Shift+D", description: "Edit alpha point distribution for the polar" },
+			{ key: "Shift+S", description: "Save current CFD evidence to the Vault" },
+			{ key: "x", description: "Leave an external case and return to the current CFD run" },
 			{ key: "f", description: "Cycle the field view: none → surface → volume → none" },
 			{ key: "Shift+F", description: "Cycle the coloured scalar (p, U, Ma, T, k, …)" },
 			{ key: "g", description: "Toggle vector glyphs over the flow view" },
 			{ key: "s", description: "Toggle streamlines over the flow view" },
-			{ key: "v", description: "Open the case in ParaView" },
+			{ key: "v", description: "Open the selected case or SU2 field artifact in ParaView" },
+			{ key: "[ / ]", description: "Select the comparison result for field viewing or saving" },
 			{ key: "Enter", description: "Engage a panel (browser: j/k picks a condition, h/l adjusts)" },
 			{ key: ":foam <path>", description: "Load an external OpenFOAM case into the viewer" },
+			{ key: ":setup [feature]", description: "Inspect setup; v verifies, u selects existing CFD paths" },
 		],
 	},
 	{
@@ -321,6 +340,7 @@ const KEYBINDINGS: KeybindingGroup[] = [
 			{ key: ":set thinking on|off", description: "Show the agent's thinking/status lines while it works" },
 			{ key: ":chatsearch <q>", description: "Search the full chat history (also / in the chat tab)" },
 			{ key: ":mcp-setup", description: "Register AeroTUI MCP with supported AI agents" },
+			{ key: ":setup [feature]", description: "Feature setup: f choose, v verify; CFD u paths, Enter review, a apply" },
 			{ key: ":xfoil <cmd> [alpha]", description: "XFOIL graphics (see XFOIL section)" },
 			{ key: ":compare add|clear", description: "Manage comparison" },
 			{ key: ":vsave [name]", description: "Save polar to vault" },
@@ -357,6 +377,8 @@ export const HELP_KEYBINDINGS = KEYBINDINGS;
 
 export function HelpOverlay() {
 	const renderer = useRenderer();
+	const dimensions = useTerminalDimensions();
+	let contentScroll: ScrollBoxRenderable | undefined;
 	// Land on the section for the tab that was active when `?` was pressed. The
 	// overlay is mounted fresh on each open (App.tsx renders it conditionally), so
 	// this initializer runs per-open.
@@ -364,7 +386,7 @@ export function HelpOverlay() {
 		helpSectionForTab(state.activeTab, KEYBINDINGS),
 	);
 
-	// The nav rail is a real scrollbox (23 two-row groups don't fit short
+	// The nav rail is a real scrollbox (the section titles do not fit short
 	// viewports). Keep the ACTIVE item visible whenever the section changes —
 	// including the initial landing — by nudging scrollTop directly, deferred a
 	// frame so the item's laid-out y/height exist. The timer is tracked so a
@@ -376,6 +398,8 @@ export function HelpOverlay() {
 	});
 	createEffect(() => {
 		const section = activeSection();
+		dimensions();
+		if (contentScroll) contentScroll.scrollTop = 0;
 		if (navScrollTimer) clearTimeout(navScrollTimer);
 		navScrollTimer = setTimeout(() => {
 			const sb = renderer.root.findDescendantById("help-nav-scroll") as unknown as {
@@ -407,6 +431,13 @@ export function HelpOverlay() {
 		}
 
 		switch (key.name) {
+			case "pageup":
+			case "pagedown":
+				if (contentScroll) {
+					const page = Math.max(1, contentScroll.viewport.height - 1);
+					contentScroll.scrollBy(key.name === "pagedown" ? page : -page);
+				}
+				break;
 
 			case "j":
 			case "down":
@@ -442,6 +473,7 @@ export function HelpOverlay() {
 			{/* Header */}
 			<box
 				height={3}
+				flexShrink={0}
 				borderColor="#333333"
 				border={["bottom"]}
 				paddingLeft={2}
@@ -457,12 +489,13 @@ export function HelpOverlay() {
 			</box>
 
 			{/* Content */}
-			<box flexDirection="row" flexGrow={1}>
+			<box flexDirection="row" flexGrow={1} minHeight={0}>
 			{/* Section navigation — a scrollbox rail (fixed 20-col outer box keeps
-			    the right border). Items are 2 rows and flexShrink={0} so the scroll
-			    viewport — never the items — absorbs overflow. */}
+			    the right border). Titles wrap to their measured height, with a
+			    two-row minimum; the viewport absorbs overflow. */}
 			<box
 				width={20}
+				flexShrink={0}
 				borderColor="#333333"
 				border={["right"]}
 				flexDirection="column"
@@ -472,7 +505,7 @@ export function HelpOverlay() {
 						{(group, index) => (
 							<box
 								id={`help-nav-item-${index()}`}
-								height={2}
+								minHeight={2}
 								flexShrink={0}
 								paddingLeft={1}
 								backgroundColor={
@@ -497,7 +530,7 @@ export function HelpOverlay() {
 			</box>
 
 				{/* Keybindings list */}
-				<scrollbox flexGrow={1} paddingLeft={2} paddingRight={2} paddingTop={1}>
+				<scrollbox ref={(value: ScrollBoxRenderable) => { contentScroll = value; }} flexGrow={1} paddingLeft={2} paddingRight={2} paddingTop={1}>
 					<box flexDirection="column">
 						<text fg="#00ff00" attributes={TextAttributes.BOLD}>
 							{KEYBINDINGS[activeSection()].title} Keybindings
@@ -537,8 +570,8 @@ export function HelpOverlay() {
 			</box>
 
 			{/* Footer */}
-			<box height={1} borderColor="#333333" border={["top"]} paddingLeft={2}>
-				<text fg="#555555">j/k navigate sections | q or ? or Esc to close</text>
+			<box height={2} flexShrink={0} borderColor="#333333" border={["top"]} paddingLeft={2}>
+				<text fg="#888888">j/k sections | PgUp/PgDn scroll | Esc close</text>
 			</box>
 		</box>
 	);

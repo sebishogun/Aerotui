@@ -101,13 +101,13 @@ describe("parseVspscriptMetaRecord", () => {
 		expect(parseVspscriptMetaRecord('AEROTUI_META:{"geomId":"a","name":7,"type":"WING"}')).toBeNull();
 	});
 
-	test("takes the LAST record line when more than one is present", () => {
+	test("rejects duplicate records", () => {
 		expect(
 			parseVspscriptMetaRecord(
 				'AEROTUI_META:{"geomId":"a","name":"x","type":"WING"}\n' +
 					'AEROTUI_META:{"geomId":"b","name":"y","type":"WING"}',
 			),
-		).toEqual({ geomId: "b", name: "y", type: "WING" });
+		).toBeNull();
 	});
 });
 
@@ -126,17 +126,11 @@ describe("vspscriptWingModel", () => {
 	});
 });
 
-// Optional isolated smoke: if a REAL vspscript binary exists locally, run the
+// Optional isolated smoke: with an explicit AEROTUI_TEST_VSPSCRIPT path, run the
 // generated script through it (temp dir only, explicit timeout) to validate the
 // AngelScript syntax + marker format against the actual parser. Not required —
-// skipped when no binary is found.
-const smokeCandidates = [
-	join(homedir(), ".local/bin/vspscript"),
-	"/usr/bin/vspscript",
-	"/usr/local/bin/vspscript",
-	"/opt/openvsp/vspscript",
-];
-const smokeVspscript = smokeCandidates.find((p) => existsSync(p));
+// skipped unless the native check is explicitly enabled.
+const smokeVspscript = process.env.AEROTUI_TEST_VSPSCRIPT;
 
 function runVspscript(
 	bin: string,
@@ -194,3 +188,38 @@ smokeRunner(
 	},
 	30000,
 );
+smokeRunner("real script dependency check saves and reloads actual wing dimensions",async()=>{
+ const {createVspscriptDependencyProbe}=await import("../../../integrations/deps/openvsp-probe");
+ const bridge=new VSPScriptBridge({vspscriptPath:smokeVspscript!});
+ const probe=createVspscriptDependencyProbe(bridge);
+ const result=await probe("vspscript",{mode:"verify",signal:new AbortController().signal});
+ expect(result.state,JSON.stringify(result)).toBe("operational");
+},20000);
+smokeRunner("real native errors and invalid scripts are rejected",async()=>{
+ const bridge=new VSPScriptBridge({vspscriptPath:smokeVspscript!});
+ const generated=bridge.generateWingScript({name:"Test",span:4,rootChord:1});
+ const badApi=generated.replace('string wid = AddGeom( "WING", "" );','string wid = "missing";');
+ const result=await bridge.executeScript(badApi,10000);
+ expect(result.success).toBe(false);expect(result.execution?.code).toBe(1);expect(result.output).toContain('VSP Error:');
+ const syntax=await bridge.executeScript('int main(){no_such_function();return 0;}',10000);
+ expect(syntax.success).toBe(false);expect(syntax.execution?.code).toBe(1);
+},25000);
+smokeRunner("native export uses quoted paths literally and rejects a missing source model",async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'aerotui-script-export-'));
+ try {
+  const bridge=new VSPScriptBridge({vspscriptPath:smokeVspscript!});
+  const model=join(dir,'wing "one".vsp3'),mesh=join(dir,'wing "one".stl');
+  expect((await bridge.createWing({name:"Test",span:4,rootChord:1},model)).success).toBe(true);
+  expect((await bridge.exportModel(model,mesh,'stl')).success).toBe(true);
+  expect(Bun.file(mesh).size).toBeGreaterThan(0);
+  expect((await bridge.exportModel(join(dir,'missing.vsp3'),join(dir,'missing.stl'),'stl')).success).toBe(false);
+ } finally {rmSync(dir,{recursive:true,force:true});}
+},30000);
+
+test("invalid numeric geometry and unknown export formats fail before generating a script",()=>{
+ const bridge=new VSPScriptBridge();
+ expect(()=>bridge.generateWingScript({name:"Test",span:NaN,rootChord:1})).toThrow();
+ expect(()=>bridge.generateWingScript({name:"Test",span:4,rootChord:1,sweep:Infinity})).toThrow();
+ expect(()=>bridge.generateFuselageScript({name:"Test",length:0,diameter:1})).toThrow();
+ expect(()=>bridge.generateExportScript('in','out','unknown')).toThrow();
+});

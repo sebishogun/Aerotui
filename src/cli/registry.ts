@@ -21,10 +21,26 @@ export interface CliCommand {
 
 export const CLI_COMMANDS: CliCommand[] = [
 	{
+		name: "setup",
+		display: "setup <su2|openfoam>",
+		summary: "Review and verify an existing CFD installation before activation",
+		usage: [
+			"aerotui setup su2 --executable /path/to/SU2_CFD [--gmsh /path/to/gmsh] [--json]",
+			"aerotui setup openfoam --bashrc /path/to/OpenFOAM-13/etc/bashrc [--executable /path/to/foamRun] [--gmsh /path/to/gmsh] [--json]",
+			"Repeat with --apply <reviewed-digest> to verify and activate that exact plan",
+		],
+	},
+	{
 		name: "doctor",
 		display: "doctor",
-		summary: "Check dependencies (XFOIL, NeuralFoil, OpenVSP, ...) and print a status report",
-		usage: ["aerotui doctor [--json]"],
+		summary: "Report dependency evidence; optionally verify selected features",
+		usage: [
+			"aerotui doctor [--json]",
+			"aerotui doctor --feature neuralfoil --verify [--json]",
+			"--feature <id>       Repeat to check multiple features; default: core + optional inventory",
+			"--verify             Run bounded functional checks instead of detection only",
+			"--check-timeout-ms   Total report deadline in milliseconds (1–120000)",
+		],
 	},
 	{
 		name: "learn",
@@ -339,19 +355,25 @@ export const CLI_COMMANDS: CliCommand[] = [
 	{
 		name: "cfd",
 		display: "cfd run <airfoil>",
-		summary: "Run a real steady-RANS CFD (OpenFOAM) solve at one point (needs OpenFOAM)",
-		usage: ['aerotui cfd run "NACA 0012" -a 5 -r 1e6'],
+		summary: "Run qualified CFD with --backend/--preset; omit both for the OpenFOAM tutorial diagnostic",
+		usage: ['aerotui cfd run "NACA 0012" -a 5 -r 1e6 --backend auto --preset low-speed-steady'],
+	},
+	{
+		name: "cfd",
+		display: "cfd compare <airfoil>",
+		summary: "Compare qualified OpenFOAM and SU2 runs sequentially",
+		usage: ['aerotui cfd compare "NACA 0012" --preset low-speed-steady --mesh medium'],
 	},
 	{
 		name: "cfd",
 		display: "cfd presets",
-		summary: "List CFD validation presets (canonical cases + reference data)",
+		summary: "List CFD fidelities, detected support and coefficient diagnostic presets",
 		usage: ["aerotui cfd presets"],
 	},
 	{
 		name: "cfd",
-		display: "cfd verify <id> <cl> <cd>",
-		summary: "Verify a CFD result against a preset's reference ranges",
+		display: "cfd verify <id> <cl> <cd> [cm]",
+		summary: "Check broad coefficient ranges; scientific qualification is not assessed",
 		usage: ["aerotui cfd verify naca0012-a10-re6e6 1.05 0.015"],
 	},
 	{

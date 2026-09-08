@@ -7,6 +7,8 @@
  * architecture review called out).
  */
 
+import { cfdPointFailure } from "./cfd-status";
+
 import type {
 	AeroResult,
 	Polar,
@@ -19,7 +21,7 @@ import type {
  * and must never win a scan or distort a fit.
  */
 function isValidPoint(p: AeroResult): boolean {
-	return Number.isFinite(p.alpha) && Number.isFinite(p.CL) && Number.isFinite(p.CD);
+	return !cfdPointFailure(p) && Number.isFinite(p.alpha) && Number.isFinite(p.CL) && Number.isFinite(p.CD);
 }
 
 /**
@@ -151,7 +153,7 @@ export function tryAnalyzePolar(polar: Polar): PolarCharacteristics | null {
  * contract stays in one place.
  */
 export const POLAR_CHARACTERISTICS_NOTE =
-	"Characteristics unavailable: at least 3 valid (finite alpha/CL/CD) points are required.";
+	"Characteristics unavailable: at least 3 valid (finite alpha/CL/CD) points are required; CFD points must also have completed and converged.";
 
 /**
  * Find the alpha for a target CL

@@ -16,7 +16,12 @@
  */
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { OwnedStdioServerTransport } from "./stdio-lifecycle";
+import { createMcpCfdHandlers } from "./cfd-tools";
+import { cfdCoefficientReply, cfdMcpAccounting, cfdMcpAlphas, cfdMcpError, cfdMcpMetadata } from "./cfd-coefficient-response";
+import { isCfdEngine } from "../core/engines";
+import { registerCfdResources } from "./cfd-resources";
+import { ErrorCode, McpError, type ReadResourceResult } from "@modelcontextprotocol/sdk/types.js";
 import { z, type ZodType } from "zod";
 import { AEROTUI_VERSION } from "../version";
 import { TOOL_CATALOG, deriveParameters, type MCPToolParameter } from "./catalog";
@@ -41,9 +46,10 @@ import {
 	exportAirfoilDat,
 	generateNACA4,
 } from "../core/airfoil";
+import { cfdPointFailure, cfdPolarFailure } from "../core/cfd-status";
 import { tryAnalyzePolar, POLAR_CHARACTERISTICS_NOTE } from "../core/polar";
 import { analyze, generatePolar } from "../analysis/router";
-import type { Airfoil, EngineType, KulfanParameters, Polar } from "../core/types";
+import type { AeroResult, Airfoil, EngineType, KulfanParameters, Polar } from "../core/types";
 import { DEFAULT_PANEL_PARAMETERS, type PanelParameters } from "../core/types";
 import { VaultManager, initVault, getVaultManager } from "../core/vault";
 import { VSPService, VSP_TEMP_MODEL_PATH, checkVSPAvailability, isWingType } from "../integrations/openvsp/service";
@@ -88,6 +94,7 @@ const server = new McpServer({
 	name: "aerotui",
 	version: AEROTUI_VERSION,
 });
+let activeTransport: OwnedStdioServerTransport | undefined;
 
 // =============================================================================
 // Lazy Router Mode
@@ -278,7 +285,7 @@ if (LAZY_ROUTER_MODE) {
 				arguments: z.record(z.any()).describe("Tool arguments as JSON object"),
 			},
 		},
-		async ({ tool_name, arguments: args }) => {
+		async ({ tool_name, arguments: args }, extra) => {
 			const found = findToolInRegistry(tool_name);
 			if (!found) {
 				return {
@@ -348,7 +355,7 @@ if (LAZY_ROUTER_MODE) {
 					};
 				}
 				const parsedArgs = registration.schema.parse(normalizedArgs);
-				return await registration.handler(parsedArgs);
+				return await registration.handler(parsedArgs, { signal: extra.signal });
 			} catch (error) {
 				return {
 					content: [{ type: "text", text: formatExecuteError(tool_name, error) }],
@@ -376,7 +383,8 @@ function formatExecuteError(toolName: string, error: unknown): string {
 // Tool Handlers Map (used by execute_tool dispatcher)
 // =============================================================================
 
-type ToolHandler = (args: Record<string, unknown>) => Promise<ToolResult>;
+type ToolContext = { signal?: AbortSignal };
+type ToolHandler = (args: Record<string, unknown>, context?: ToolContext) => Promise<ToolResult>;
 interface ToolRegistration {
 	schema: z.ZodType<Record<string, unknown>>;
 	handler: ToolHandler;
@@ -392,7 +400,7 @@ const TOOL_HANDLERS: Record<string, ToolRegistration> = {};
 function registerTool<S extends Record<string, ZodType>>(
 	name: string,
 	schema: S,
-	handler: (args: { [K in keyof S]: z.infer<S[K]> }) => Promise<ToolResult>,
+	handler: (args: { [K in keyof S]: z.infer<S[K]> }, context?: ToolContext) => Promise<ToolResult>,
 ) {
 	TOOL_HANDLERS[name] = {
 		schema: z.object(schema) as z.ZodType<Record<string, unknown>>,
@@ -406,7 +414,9 @@ function registerTool<S extends Record<string, ZodType>>(
 		server.tool(
 			name,
 			schema as Record<string, ZodType>,
-			async (args: unknown) => handler(args as never),
+			async (args: unknown, extra) => {
+				return await handler(args as never, { signal: extra.signal });
+			},
 		);
 	}
 }
@@ -419,7 +429,7 @@ function registerTool<S extends Record<string, ZodType>>(
 registerTool(
 	"analyze_airfoil",
 	TOOL_CATALOG.analyze_airfoil.schema,
-	async (args) => {
+	async (args, context) => {
 		const { airfoil, alpha, Re, Mach = 0, Ncrit = 9, xtr_top, xtr_bot, engine = "auto", fallback = false, validate = false, panels, bunching, te_le_ratio, output_format = "both" } = args as Record<string, unknown>;
 		try {
 			const airfoilObj = createAirfoil(airfoil as string);
@@ -428,6 +438,7 @@ registerTool(
 				{ alpha: alpha as number, Re: Re as number, Mach: Mach as number, Ncrit: Ncrit as number, xtrTop: xtr_top as number | undefined, xtrBot: xtr_bot as number | undefined },
 				{
 					engine: engine as EngineType,
+					signal: context?.signal,
 					fallbackToNeuralFoil: fallback as boolean,
 					panelParams: buildPanelParams({
 						panels: panels as number | undefined,
@@ -452,20 +463,25 @@ registerTool(
 					CM: result.CM,
 					LD: result.CD ? safeLD(result.CL, result.CD) : null,
 					// Truthful completion for engines that resolve partial/diverged
-					// runs (OpenFOAM): false means the solve did not complete.
+					// runs (CFD): completion alone does not prove convergence.
 					converged: result.converged,
 				},
 				transition: { top_xtr: result.Top_Xtr, bot_xtr: result.Bot_Xtr },
 				confidence: result.analysis_confidence,
+				...(result.cfd ? { cfd: result.cfd } : {}),
 				validation: validationWarnings.length > 0 ? validationWarnings : undefined,
 			};
 
-			const text = `Analysis: ${airfoil} | α=${alpha}° Re=${(Re as number).toExponential(2)} | CL=${result.CL.toFixed(4)} CD=${result.CD.toFixed(5)} L/D=${(safeLD(result.CL, result.CD)).toFixed(1)}`;
+			const cfdFailure = cfdPointFailure(result);
+			const text = `Analysis: ${airfoil} | α=${alpha}° Re=${(Re as number).toExponential(2)} | CL=${result.CL.toFixed(4)} CD=${result.CD.toFixed(5)} L/D=${(safeLD(result.CL, result.CD)).toFixed(1)}${result.cfd ? `\nCFD: ${result.cfd.status} | ${result.cfd.convergence} | ${result.cfd.support}\nResult: cfd-result://${result.cfd.resultId}/summary\n${result.cfd.reasons.join("; ")}` : ""}`;
 
-			if (output_format === "json") return { content: [{ type: "text", text: JSON.stringify(structuredResult, null, 2) }] };
-			if (output_format === "text") return { content: [{ type: "text", text }] };
-			return { content: [{ type: "text", text }, { type: "text", text: JSON.stringify(structuredResult, null, 2) }] };
+			if (result.cfd) return cfdCoefficientReply(structuredResult, text, output_format, !!cfdFailure);
+
+			if (output_format === "json") return { ...(cfdFailure ? { isError: true } : {}), content: [{ type: "text", text: JSON.stringify(structuredResult, null, 2) }] };
+			if (output_format === "text") return { ...(cfdFailure ? { isError: true } : {}), content: [{ type: "text", text }] };
+			return { ...(cfdFailure ? { isError: true } : {}), content: [{ type: "text", text }, { type: "text", text: JSON.stringify(structuredResult, null, 2) }] };
 		} catch (error) {
+			if (isCfdEngine(engine)) return cfdMcpError(error);
 			return { content: [{ type: "text", text: `Error: ${error}` }], isError: true };
 		}
 	},
@@ -475,7 +491,7 @@ registerTool(
 registerTool(
 	"generate_polar",
 	TOOL_CATALOG.generate_polar.schema,
-	async (args) => {
+	async (args, context) => {
 		const {
 			airfoil,
 			alpha_start = -5,
@@ -516,7 +532,9 @@ registerTool(
 			// Thread the full config — this tool used to drop engine/Mach/Ncrit,
 			// so MCP agents could never request an XFOIL (or Mach≠0) polar. Now also
 			// carries a custom alpha list + panel params (TUI point-dist/PPAR parity).
-			const customAlphas = Array.isArray(alphas)
+			const customAlphas = isCfdEngine(engine)
+				? cfdMcpAlphas({ start: alphaStartNum, end: alphaEndNum, step: alphaStepNum }, alphas as number[] | undefined)
+				: Array.isArray(alphas)
 				? (alphas as unknown[]).map(Number).filter((n) => Number.isFinite(n))
 				: undefined;
 			const polar = await generatePolar(
@@ -525,6 +543,7 @@ registerTool(
 				reNum,
 				{
 					engine: engine as EngineType,
+					signal: context?.signal,
 					Mach: Number(Mach),
 					Ncrit: Number(Ncrit),
 					alphas: customAlphas && customAlphas.length > 0 ? customAlphas : undefined,
@@ -570,10 +589,12 @@ registerTool(
 					CD: p.CD,
 					CM: p.CM,
 					LD: safeLD(p.CL, p.CD),
+					...(p.cfd ? { converged: p.converged, cfd: cfdMcpMetadata(p.cfd) } : {}),
 				})),
 				characteristics,
 				...(chars ? {} : { note: POLAR_CHARACTERISTICS_NOTE }),
 				source: polar.source,
+				...(polar.cfd ? { cfd: cfdMcpAccounting(polar.cfd), cancelled: polar.cancelled, convergenceStats: polar.convergenceStats } : {}),
 			};
 
 			// Format table
@@ -585,11 +606,13 @@ registerTool(
 				table += `${point.alpha.toFixed(1).padStart(5)}  ${point.CL.toFixed(4).padStart(7)}  ${point.CD.toFixed(5).padStart(8)}  ${ld.toFixed(1).padStart(7)}  ${point.CM.toFixed(4).padStart(7)}\n`;
 			}
 
+			const cfdFailure = cfdPolarFailure(polar);
 			const text = `
 Polar for ${airfoilName} at Re = ${reNum.toExponential(2)}
 ${"═".repeat(50)}
 
 ${table}
+${polar.cfd ? `CFD: ${polar.cfd.completedPoints}/${polar.cfd.requestedPoints} completed; ${polar.convergenceStats?.convergedPoints ?? 0} converged\n${polar.points.map(point => `α=${point.alpha}: ${point.cfd?.support}; result cfd-result://${point.cfd?.resultId}/summary`).join("\n")}\n${cfdMcpAccounting(polar.cfd).failures.map(failure => `α=${failure.alpha}: ${failure.error}`).join("\n")}` : ""}
 ${chars
 	? `
 Key Characteristics:
@@ -603,17 +626,22 @@ Key Characteristics:
   ${POLAR_CHARACTERISTICS_NOTE}`}
 `.trim();
 
+			if (polar.cfd) return cfdCoefficientReply(structuredResult, text, output_format, !!cfdFailure, "polar");
+
 			// Return based on output format
 			if (output_format === "json") {
 				return {
+					...(cfdFailure ? { isError: true } : {}),
 					content: [{ type: "text", text: JSON.stringify(structuredResult, null, 2) }],
 				};
 			} else if (output_format === "text") {
 				return {
+					...(cfdFailure ? { isError: true } : {}),
 					content: [{ type: "text", text }],
 				};
 			} else {
 				return {
+					...(cfdFailure ? { isError: true } : {}),
 					content: [
 						{ type: "text", text },
 						{ type: "text", text: `\n---\nStructured Data:\n${JSON.stringify(structuredResult, null, 2)}` },
@@ -621,6 +649,7 @@ Key Characteristics:
 				};
 			}
 		} catch (error) {
+			if (isCfdEngine(engine)) return cfdMcpError(error);
 			return {
 				content: [{ type: "text", text: `Error: ${error}` }],
 				isError: true,
@@ -645,8 +674,8 @@ const vspService = new VSPService();
 // vsp_fea_list_materials) and long unrelated solves (cfd_run's OpenFOAM phase)
 // never hold it (F1).
 const vspOpLock = createOpLock({ waitTotalMs: OP_LOCK_VSP_WAIT_MS });
-function withVSPLock<T>(fn: () => Promise<T>): Promise<T> {
-	return vspOpLock.withLock(fn);
+function withVSPLock<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+	return vspOpLock.withLock(fn, signal);
 }
 
 // =============================================================================
@@ -1223,7 +1252,7 @@ Converged: ${result.converged ? "Yes" : "No"} (${result.convergenceStats?.conver
 registerTool(
 	"batch_analyze",
 	TOOL_CATALOG.batch_analyze.schema,
-	async ({ airfoil, alpha_range, Re_list, Mach = 0, engine = "auto" }) => {
+	async ({ airfoil, alpha_range, Re_list, Mach = 0, engine = "auto" }, context) => {
 		if (!(Math.abs(alpha_range.step) > 0)) {
 			return { content: [{ type: "text", text: "Error: alpha_range.step must be non-zero." }], isError: true };
 		}
@@ -1236,6 +1265,13 @@ registerTool(
 		try {
 			const airfoilObj = createAirfoil(airfoil);
 
+			const cfdAlphas = isCfdEngine(engine) ? cfdMcpAlphas(alpha_range, undefined, Re_list.length) : undefined;
+			if (isCfdEngine(engine) && cfdAlphas) {
+				const { preflightCfdConditions } = await import("../analysis/cfd-engine");
+				await preflightCfdConditions(airfoilObj, Re_list.flatMap(Re => cfdAlphas.map(alpha => ({ alpha, Re, Mach }))), { engine, Mach, signal: context?.signal });
+			}
+			const cfdRuns: { Re: number; accounting: ReturnType<typeof cfdMcpAccounting>; results: ReturnType<typeof cfdMcpMetadata>[] }[] = [];
+			let cfdFailure = false;
 			// Run polars for each Reynolds number
 			const results: Array<{
 				Re: number;
@@ -1250,24 +1286,31 @@ registerTool(
 					airfoilObj,
 					alpha_range,
 					Re,
-					{ Mach, engine: engine as EngineType },
+					{ Mach, engine: engine as EngineType, signal: context?.signal, alphas: cfdAlphas },
 				);
+
+				context?.signal?.throwIfAborted();
+				if (polar.cfd) {
+					cfdRuns.push({ Re, accounting: cfdMcpAccounting(polar.cfd), results: polar.points.map(point => cfdMcpMetadata(point.cfd)) });
+					cfdFailure ||= !!cfdPolarFailure(polar);
+				}
+				const usable = cfdPolarFailure(polar) ? [] : polar.points.filter(point => !cfdPointFailure(point));
 
 				// A polar can come back empty (e.g. XFOIL failed to converge any point).
 				// Math.max(...[]) is -Infinity and reduce() with no seed throws, so bail
 				// with zeros for this Re rather than crashing the whole tool.
-				if (polar.points.length === 0) {
-					results.push({ Re, points: 0, CLmax: 0, LDmax: 0, alphaLDmax: 0 });
+				if (usable.length === 0) {
+					results.push({ Re, points: polar.points.length, CLmax: polar.cfd ? NaN : 0, LDmax: polar.cfd ? NaN : 0, alphaLDmax: polar.cfd ? NaN : 0 });
 					continue;
 				}
 				// Extract key metrics (guard CD=0 so L/D never becomes Infinity).
-				const CLmax = Math.max(...polar.points.map((p) => p.CL));
-				const LDs = polar.points.map((p) => ({ ld: p.CD > 0 ? safeLD(p.CL, p.CD) : 0, alpha: p.alpha }));
+				const CLmax = Math.max(...usable.map((p) => p.CL));
+				const LDs = usable.map((p) => ({ ld: p.CD > 0 ? safeLD(p.CL, p.CD) : 0, alpha: p.alpha }));
 				const maxLD = LDs.reduce((a, b) => (a.ld > b.ld ? a : b), LDs[0]);
 
 				results.push({
 					Re,
-					points: polar.points.length,
+					points: usable.length,
 					CLmax,
 					LDmax: maxLD.ld,
 					alphaLDmax: maxLD.alpha,
@@ -1279,7 +1322,7 @@ registerTool(
 			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
 
 			for (const r of results) {
-				table += `${r.Re.toExponential(2).padStart(10)}   ${String(r.points).padStart(6)}   ${r.CLmax.toFixed(3).padStart(7)}   ${r.LDmax.toFixed(1).padStart(7)}   ${r.alphaLDmax.toFixed(1).padStart(8)}°\n`;
+				table += `${r.Re.toExponential(2).padStart(10)}   ${String(r.points).padStart(6)}   ${(Number.isFinite(r.CLmax) ? r.CLmax.toFixed(3) : "n/a").padStart(7)}   ${(Number.isFinite(r.LDmax) ? r.LDmax.toFixed(1) : "n/a").padStart(7)}   ${(Number.isFinite(r.alphaLDmax) ? r.alphaLDmax.toFixed(1) : "n/a").padStart(8)}°\n`;
 			}
 
 			const jsonData = {
@@ -1287,6 +1330,7 @@ registerTool(
 				alpha_range,
 				Mach,
 				results,
+				...(cfdRuns.length ? { cfdRuns } : {}),
 			};
 
 			const text = `
@@ -1298,16 +1342,20 @@ Reynolds numbers: ${Re_list.length}
 
 ${table}
 
-Analysis complete: ${results.length} polars generated
+${cfdRuns.length ? `CFD: ${cfdFailure ? "incomplete or unconverged" : "converged"}; support ${[...new Set(cfdRuns.flatMap(run => run.results.map(result => result?.support)))].join(", ")}` : `Analysis complete: ${results.length} polars generated`}
 `.trim();
 
+			if (isCfdEngine(engine)) return cfdCoefficientReply(jsonData, text, "both", cfdFailure, "batch");
+
 			return {
+				...(cfdFailure ? { isError: true } : {}),
 				content: [
 					{ type: "text", text },
 					{ type: "text", text: "```json\n" + JSON.stringify(jsonData, null, 2) + "\n```" },
 				],
 			};
 		} catch (error) {
+			if (isCfdEngine(engine)) return cfdMcpError(error);
 			return {
 				content: [{ type: "text", text: `Error: ${error}` }],
 				isError: true,
@@ -1819,114 +1867,19 @@ registerTool(
 	}),
 );
 
-// CFD validation presets — list + verify (pure; no OpenFOAM needed to browse or
-// to check a result an agent already has).
-registerTool("cfd_list_presets", TOOL_CATALOG.cfd_list_presets.schema, async () => {
-	const { CFD_PRESETS } = await import("../integrations/openfoam/cfd-presets");
-	return {
-		content: [{
-			type: "text",
-			text: JSON.stringify(
-				CFD_PRESETS.map((p) => ({
-					id: p.id,
-					name: p.name,
-					airfoil: p.airfoil,
-					re: p.re,
-					alpha: p.alpha,
-					expect: p.expect,
-					source: p.source,
-				})),
-				null,
-				2,
-			),
-		}],
-	};
+// Only VSP extraction takes the session lock; the shared CFD run owns its own lifecycle.
+const cfdHandlers = createMcpCfdHandlers({
+	async extract(componentId, station, signal) {
+		const { extractAirfoilFromWing } = await import("../integrations/openvsp/service");
+		const { coordinatesToAirfoil } = await import("../core/airfoil");
+		const extracted = await withVSPLock(() => extractAirfoilFromWing(componentId, station, undefined, signal), signal);
+		if (!extracted.success || !extracted.data) throw new Error(`Could not extract section from ${componentId}: ${extracted.error || "unknown error"}. Load a VSP model with a wing first (vsp_load_model / vsp_build_wing).`);
+		return coordinatesToAirfoil(extracted.data.x, extracted.data.y, extracted.data.name || `${componentId}_${station.toFixed(2)}`);
+	},
 });
-
-registerTool(
-	"cfd_verify",
-	TOOL_CATALOG.cfd_verify.schema,
-	async ({ preset, cl, cd, cm }) => {
-		const { getCfdPreset, verifyAgainstPreset } = await import("../integrations/openfoam/cfd-presets");
-		const p = getCfdPreset(preset);
-		if (!p) {
-			return {
-				content: [{ type: "text", text: `Unknown preset "${preset}". Use cfd_list_presets.` }],
-				isError: true,
-			};
-		}
-		const v = verifyAgainstPreset(p, { cl, cd, cm });
-		return {
-			content: [{
-				type: "text",
-				text: JSON.stringify({ preset: p.id, source: p.source, ...v }, null, 2),
-			}],
-		};
-	},
-);
-
-// Run a real steady-RANS CFD (OpenFOAM) solve — the first-class "run CFD" verb.
-// Same solver path as analyze_airfoil engine="openfoam"; additionally can take a
-// wing section straight from a VSP model (componentId + station) so an agent can
-// go build-wing → cfd_run without a manual extract step.
-registerTool(
-	"cfd_run",
-	TOOL_CATALOG.cfd_run.schema,
-	async ({ airfoil, componentId, station = 0, alpha, Re, Mach = 0 }) => {
-		try {
-			const { createAirfoil, coordinatesToAirfoil } = await import("../core/airfoil");
-			let af: Airfoil;
-			if (componentId) {
-				// The extraction reads the shared session model — serialize it.
-				// The long OpenFOAM solve below must NOT hold the VSP lock, so only
-				// the extraction is chained (F1).
-				const { extractAirfoilFromWing } = await import("../integrations/openvsp/service");
-				const ex = await withVSPLock(() => extractAirfoilFromWing(componentId, station));
-				if (!ex.success || !ex.data) {
-					return {
-						content: [{ type: "text", text: `Could not extract section from ${componentId}: ${ex.error || "unknown error"}. Load a VSP model with a wing first (vsp_load_model / vsp_build_wing).` }],
-						isError: true,
-					};
-				}
-				af = coordinatesToAirfoil(ex.data.x, ex.data.y, ex.data.name || `${componentId}_${station.toFixed(2)}`);
-			} else if (airfoil) {
-				af = createAirfoil(airfoil);
-			} else {
-				return {
-					content: [{ type: "text", text: "cfd_run needs either 'airfoil' (a name) or 'componentId' (a wing to extract a section from)." }],
-					isError: true,
-				};
-			}
-
-			const result = await analyze(af, { alpha, Re, Mach }, { engine: "openfoam" as EngineType });
-			return {
-				content: [{
-					type: "text",
-					text: JSON.stringify({
-						airfoil: af.name,
-						source: result.source, // "openfoam" when the CFD solve ran
-						conditions: { alpha, Re, Mach },
-						CL: result.CL,
-						CD: result.CD,
-						CM: result.CM,
-						LD: result.CD !== 0 ? safeLD(result.CL, result.CD) : null,
-						// Truthful completion: false = diverged/interrupted solve,
-						// partial coefficients are never presented as converged.
-						completed: result.converged !== false,
-						converged: result.converged,
-					}, null, 2),
-				}],
-			};
-		} catch (error) {
-			// The router throws a clear "OpenFOAM was not found" message when the
-			// solver is absent — surface it verbatim so the agent knows what to install.
-			return {
-				content: [{ type: "text", text: `CFD run failed: ${error instanceof Error ? error.message : error}` }],
-				isError: true,
-			};
-		}
-	},
-);
+registerTool("cfd_list_presets", TOOL_CATALOG.cfd_list_presets.schema, async (_args, context) => cfdHandlers.list(context));
+registerTool("cfd_verify", TOOL_CATALOG.cfd_verify.schema, async args => cfdHandlers.verify(args));
+registerTool("cfd_run", TOOL_CATALOG.cfd_run.schema, async (args, context) => cfdHandlers.run(args, context));
 
 // Add a wing to the model
 registerTool(
@@ -2431,8 +2384,9 @@ registerTool(
 registerTool(
 	"vsp_run_vspaero",
 	TOOL_CATALOG.vsp_run_vspaero.schema,
-	async ({ alpha, mach = 0, beta, reynoldsNumber, refArea, refSpan, refChord, analysisType = "vortex_lattice" }) => withVSPLock(async () => {
+	async ({ alpha, mach = 0, beta, reynoldsNumber, refArea, refSpan, refChord, cgLocation, numWakeIterations, numCpuThreads, analysisType = "vortex_lattice" }, context) => withVSPLock(async () => {
 		try {
+			context?.signal?.throwIfAborted();
 			const model = vspService.getCurrentModel();
 			if (!model) {
 				return {
@@ -2449,24 +2403,32 @@ registerTool(
 				refArea,
 				refSpan,
 				refChord,
+				cgLocation: cgLocation as [number, number, number] | undefined,
+				numWakeIterations,
+				numCpuThreads,
 				analysisType,
-			});
+			}, { signal: context?.signal });
 
 			// Format results
 			let table = "Alpha[°]    CL       CDi       CMy       E\n";
 			table += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
 
 			for (const r of results.results) {
-				table += `${r.alpha.toFixed(2).padStart(7)}  ${r.CL.toFixed(4).padStart(7)}  ${r.CDi.toFixed(5).padStart(8)}  ${r.CMy.toFixed(4).padStart(8)}  ${r.E.toFixed(3).padStart(6)}\n`;
+				table += `${r.alpha.toFixed(2).padStart(7)}  ${r.CL.toFixed(4).padStart(7)}  ${r.CDi.toFixed(5).padStart(8)}  ${r.CMy.toFixed(4).padStart(8)}  ${(r.E == null ? "n/a" : r.E.toFixed(3)).padStart(6)}\n`;
 			}
 
+			const effective = results.effectiveConfig;
 			const text = `
 VSPAero Analysis Results
 ━━━━━━━━━━━━━━━━━━━━━━━━
 Model: ${model.name}
-Mach: ${mach}${beta != null ? `, beta: ${beta} deg` : ""}${reynoldsNumber != null ? `, Re: ${reynoldsNumber.toExponential(1)}` : ""}
-Method: ${analysisType}
+Mach: ${effective.mach}, beta: ${effective.beta} deg, Re: ${effective.reynoldsNumber.toExponential(1)}
+Method: ${effective.analysisType}
+Reference area/span/chord: ${effective.refArea} / ${effective.refSpan} / ${effective.refChord} (model units)
+Moment reference: [${effective.cgLocation.join(", ")}] (model coordinates)
+Wake iteration limit: ${effective.numWakeIterations}; CPU threads: ${effective.numCpuThreads}
 Analysis time: ${results.analysisTime.toFixed(1)}s
+Convergence: unverified; solver completion is not numerical qualification.
 
 ${table}
 `.trim();
@@ -2483,7 +2445,7 @@ ${table}
 				isError: true,
 			};
 		}
-	}),
+	}, context?.signal),
 );
 // =============================================================================
 // FEA / Structures Tools (OpenVSP FEA mesh + CalculiX solve)
@@ -3004,23 +2966,20 @@ registerTool(
 // Diagnostics / Config / Learn (agent-facing meta tools)
 // =============================================================================
 
-// Dependency / environment status (CLI `doctor` parity) — lets an agent check
-// what analysis backends are actually installed before choosing an engine.
-// Uses the ASYNC report (bounded parallel probes): the sync report spawns
-// synchronously and would stall every concurrent MCP request (F2).
+// CLI/MCP share bounded evidence; detection never implies operational readiness.
 registerTool(
 	"env_doctor",
 	TOOL_CATALOG.env_doctor.schema,
-	async () => {
+	async (args, context) => {
 		try {
-			const { getDependencyReportAsync } = await import("../integrations/deps/checker");
-			const report = await getDependencyReportAsync();
-			const missingNames = Object.entries(report.dependencies)
-				.filter(([, d]) => !d.installed)
-				.map(([k]) => k);
-			const text = report.allRequiredInstalled
-				? `All required dependencies installed${missingNames.length ? ` (optional missing: ${missingNames.join(", ")})` : ""}.`
-				: `Missing required dependencies — check the report.`;
+			const { getEnvironmentDependencyReport } = await import("../integrations/deps/host-probe");
+			const report = await getEnvironmentDependencyReport({
+				features: args.features as string[] | undefined,
+				verify: args.verify as boolean | undefined,
+				timeoutMs: args.timeout_ms as number | undefined,
+				signal: context?.signal,
+			});
+			const text = `Checked dependencies (${report.collection.mode}; collection ${report.collection.status}). Selected features ${report.ready ? "are ready" : "are not yet verified as ready"}; scientific qualification is separate.`;
 			return { content: [{ type: "text", text }, { type: "text", text: JSON.stringify(report, null, 2) }] };
 		} catch (error) {
 			return { content: [{ type: "text", text: `Error: ${error instanceof Error ? error.message : error}` }], isError: true };
@@ -3125,6 +3084,12 @@ registerTool(
 	},
 );
 
+const legacyResourceReaders = new Map<string, () => Promise<ReadResourceResult>>();
+function registerLegacyResource(name: string, uri: string, read: () => Promise<ReadResourceResult>) {
+	legacyResourceReaders.set(uri, read);
+	server.resource(name, uri, read);
+}
+
 if (!LAZY_ROUTER_MODE) {
 // =============================================================================
 // Resource Providers
@@ -3133,7 +3098,7 @@ if (!LAZY_ROUTER_MODE) {
 // List of available NACA airfoils.
 // SDK signature is resource(NAME, URI, handler) — this used to pass (uri, description),
 // so the uri landed in the name slot and every resource read 404'd.
-server.resource(
+registerLegacyResource(
 	"naca-airfoils",
 	"airfoil://naca",
 	async () => {
@@ -3156,7 +3121,7 @@ server.resource(
 );
 
 // Default analysis settings
-server.resource(
+registerLegacyResource(
 	"analysis-defaults",
 	"settings://defaults",
 	async () => {
@@ -3179,7 +3144,7 @@ server.resource(
 );
 
 // Analysis documentation
-server.resource(
+registerLegacyResource(
 	"analysis-docs",
 	"docs://analysis",
 	async () => {
@@ -3227,6 +3192,13 @@ server.resource(
 
 } // End of legacy mode tool registrations
 
+// Both modes expose CFD resources. Preserve exact legacy URI lookup in eager mode.
+registerCfdResources(server, undefined, async uri => {
+	const read = legacyResourceReaders.get(uri);
+	if (!read) throw new McpError(ErrorCode.InvalidParams, "Unknown resource URI");
+	return read();
+});
+
 // =============================================================================
 // (The old lazy-mode duplicate-handler block lived here: ~580 lines of hand-
 // written skinny copies of the real tools, drifted from them (hardcoded
@@ -3240,8 +3212,11 @@ server.resource(
 // =============================================================================
 
 export async function startMcpServer() {
-	const transport = new StdioServerTransport();
-	await server.connect(transport);
+	if (activeTransport) throw new Error("MCP server is already started");
+	const transport = new OwnedStdioServerTransport();
+	activeTransport = transport;
+	try { await server.connect(transport); }
+	catch (error) { activeTransport = undefined; await transport.close(); throw error; }
 
 	console.error("AeroTUI MCP Server started");
 }

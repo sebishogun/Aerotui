@@ -2,17 +2,17 @@
  * Learn / Theory reader — a full-screen, navigable, searchable reference for the
  * aerospace curriculum + tool manuals (content in src/learn/).
  *
- * Layout: nav tree (modules → sections) · content · sources. Keys: j/k move
+ * Layout: nav tree (modules → sections) · scrollable content and sources. Keys: j/k move
  * section · [ / ] previous/next module · g/G ends · Tab cycles code blocks ·
  * y copies the focused code block to the system clipboard (OSC-52) · / search ·
- * Esc closes (or leaves search). Equations render as their Unicode fallback for
- * now; a kitty/sixel image render lands in a follow-up.
+ * Esc closes (or leaves search/content focus). Figures and equations use
+ * kitty/sixel graphics with a text fallback.
  */
 
-import { TextAttributes } from "@opentui/core";
+import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
-import { useRenderer } from "@opentui/solid";
-import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
+import { useRenderer, useTerminalDimensions } from "@opentui/solid";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { COURSE } from "../../learn/content";
 import { searchCourse, type SearchHit } from "../../learn/search";
 import { copyToClipboard } from "../../learn/clipboard";
@@ -64,8 +64,10 @@ function writeTerminalRaw(renderer: ReturnType<typeof useRenderer>, data: string
 
 
 
-export function LearnOverlay() {
+export function LearnOverlay(props: { decodeImage?: typeof decodeAsset } = {}) {
 	const renderer = useRenderer();
+	const dimensions = useTerminalDimensions();
+	const navWidth = (): number => dimensions().width < 100 ? 22 : 30;
 	const [cursor, setCursor] = createSignal(0);
 	const [codeIdx, setCodeIdx] = createSignal(0);
 	// Three-state focus (like the app's panels): "nav" = j/k move between sections;
@@ -98,6 +100,10 @@ export function LearnOverlay() {
 	// re-enters OpenTUI's layout pass → an infinite onResize→updateLayout→render
 	// loop. Defer + throttle the tick so the signal write lands OUTSIDE layout.
 	let diagramSizeTimer: ReturnType<typeof setTimeout> | undefined;
+	onCleanup(() => {
+		if (diagramSizeTimer) clearTimeout(diagramSizeTimer);
+		if (navScrollTimer) clearTimeout(navScrollTimer);
+	});
 	const onDiagramBoxResize = (): void => {
 		if (diagramSizeTimer) return;
 		diagramSizeTimer = setTimeout(() => {
@@ -233,6 +239,8 @@ export function LearnOverlay() {
 	// Keep the selected section centered in the nav (the list follows the cursor).
 	createEffect(() => {
 		void cursor();
+		void dimensions();
+		void diagramOpen();
 		if (!state.learnOpen || searching()) return;
 		if (navScrollTimer) clearTimeout(navScrollTimer);
 		navScrollTimer = setTimeout(() => {
@@ -271,14 +279,25 @@ export function LearnOverlay() {
 		const ds = viewables();
 		return ds.length ? ds[Math.min(diagramSel(), ds.length - 1)] : null;
 	});
+	createEffect(() => {
+		void activeViewable();
+		const timer = setTimeout(() => {
+			const sb = renderer.root.findDescendantById("learn-figure-text-scroll") as ScrollBoxRenderable | undefined;
+			if (sb) sb.scrollTop = 0;
+		}, 0);
+		onCleanup(() => clearTimeout(timer));
+	});
 	const [decodedImg, setDecodedImg] = createSignal<DecodedImage | null>(null);
 	// Decode the active image asset (async) when the viewer shows one.
 	createEffect(() => {
 		const v = activeViewable();
-		if (diagramOpen() && v?.kind === "image") {
-			setDecodedImg(null);
-			void decodeAsset(v.asset).then((img) => {
-				if (activeViewable()?.kind === "image") setDecodedImg(img);
+		let current = true;
+		onCleanup(() => { current = false; });
+		setDecodedImg(null);
+		if (state.learnOpen && diagramOpen() && v?.kind === "image") {
+			void (props.decodeImage ?? decodeAsset)(v.asset).then((img) => {
+				// A decode can finish after cycling, closing or reopening the viewer.
+				if (current) setDecodedImg(img);
 			});
 		}
 	});
@@ -337,6 +356,17 @@ export function LearnOverlay() {
 			height: number;
 			scrollTop: number;
 		} | null;
+
+	// All section changes (keys, module/search jumps and cross-references) start
+	// at the new heading. Wait for the replacement content to finish its layout.
+	createEffect(() => {
+		void entry();
+		const timer = setTimeout(() => {
+			const sb = contentScrollBox();
+			if (sb) sb.scrollTop = 0;
+		}, 0);
+		onCleanup(() => clearTimeout(timer));
+	});
 
 	const scrollIdIntoView = (id: string): void => {
 		setTimeout(() => {
@@ -409,6 +439,11 @@ export function LearnOverlay() {
 		// Fullscreen diagram viewer captures keys while open.
 		if (diagramOpen()) {
 			if (key.name === "escape" || key.name === "d" || key.name === "q") return setDiagramOpen(false);
+			if (key.name === "pagedown" || key.name === "pageup") {
+				const sb = renderer.root.findDescendantById("learn-figure-text-scroll") as ScrollBoxRenderable | undefined;
+				if (sb) sb.scrollTop = Math.max(0, sb.scrollTop + (key.name === "pagedown" ? 1 : -1) * Math.max(1, sb.height - 2));
+				return;
+			}
 			const n = viewables().length;
 			if (key.name === "right" || key.name === "l" || key.name === "down" || key.name === "j")
 				return setDiagramSel((i) => (n ? (i + 1) % n : 0));
@@ -556,24 +591,25 @@ export function LearnOverlay() {
 			backgroundColor="#070710"
 			flexDirection="column"
 		>
-			{/* Header */}
-			<box height={1} flexDirection="row" paddingLeft={2} paddingRight={2}>
-				<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
-					📚 Learn — {COURSE.title}
+			{/* Keep navigation and actions on their own lines at every terminal size. */}
+			<box flexShrink={0} flexDirection="column" paddingLeft={1} paddingRight={1}>
+				<text fg="#00d0ff" attributes={TextAttributes.BOLD} flexShrink={0}>
+					Learn — {COURSE.title}
 				</text>
-				<Show when={viewables().length > 0}>
-					<text fg="#00ff88">  ◆ d: diagram</text>
-				</Show>
-				<box flexGrow={1} />
-				<text fg="#666666">
-					j/k section · [ ] module · Tab code · y copy · n note · 1-9 see-also · / search · Esc
+				<text fg="#aab2c0" flexShrink={0}>
+					{contentFocus()
+						? "j/k block · PgUp/PgDn scroll · Enter/Esc sections · q close"
+						: "j/k section · Enter read · [ ] module · / search · Esc close"}
+				</text>
+				<text fg="#7a8290" flexShrink={0}>
+					{viewables().length ? "d figures · " : ""}n note · Tab code · y copy · 1-9 see-also
 				</text>
 			</box>
 
 			<Show when={!diagramOpen()}>
-			<box flexGrow={1} flexDirection="row" borderColor="#222a3a" border={["top"]}>
+			<box flexGrow={1} minHeight={0} flexDirection="row" borderColor="#222a3a" border={["top"]}>
 				{/* Left: nav OR search results */}
-				<box width={32} flexDirection="column" paddingLeft={1} paddingRight={1} borderColor="#222a3a" border={["right"]}>
+				<box width={navWidth()} flexShrink={0} minHeight={0} flexDirection="column" paddingLeft={1} paddingRight={1} borderColor="#222a3a" border={["right"]}>
 					<Show
 						when={!searching()}
 						fallback={
@@ -639,22 +675,22 @@ export function LearnOverlay() {
 				</box>
 
 				{/* Center: content */}
-				<box flexGrow={1} flexDirection="column" paddingLeft={2} paddingRight={2}>
-					<box height={1}>
-						<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
-							{entry().section.title}
-						</text>
-					</box>
-					<Show when={entry().section.summary}>
-						<text fg="#7a8290">{entry().section.summary}</text>
-					</Show>
-					<Show when={currentNote() && !editingNote()}>
-						<box marginTop={1} border={["left"]} borderColor="#e0b000" paddingLeft={1}>
-							<text fg="#f0c850">📝 {currentNote()?.text}</text>
+				<box flexGrow={1} minWidth={0} minHeight={0} flexDirection="column" paddingLeft={1} paddingRight={1}>
+					<scrollbox id="learn-content-scroll" flexGrow={1} minHeight={0}>
+						<box flexDirection="column" maxWidth={88} paddingBottom={1}>
+						<box flexShrink={0}>
+							<text fg="#00d0ff" attributes={TextAttributes.BOLD}>
+								{entry().section.title}
+							</text>
 						</box>
-					</Show>
-					<scrollbox id="learn-content-scroll" flexGrow={1}>
-						<box flexDirection="column" paddingBottom={1}>
+						<Show when={entry().section.summary}>
+							<text fg="#7a8290" flexShrink={0}>{entry().section.summary}</text>
+						</Show>
+						<Show when={currentNote() && !editingNote()}>
+							<box marginTop={1} border={["left"]} borderColor="#e0b000" paddingLeft={1}>
+								<text fg="#f0c850">📝 {currentNote()?.text}</text>
+							</box>
+						</Show>
 							<For each={entry().section.blocks}>
 									{(block, i) => {
 										const idx = i();
@@ -670,7 +706,7 @@ export function LearnOverlay() {
 											<box
 												flexDirection="column"
 												id={isBlockCursor() ? "learn-block-focused" : undefined}
-												border={isBlockCursor() ? ["left"] : undefined}
+												border={isBlockCursor() ? ["left"] : false}
 												borderColor="#00d0ff"
 												paddingLeft={isBlockCursor() ? 1 : 0}
 											>
@@ -708,6 +744,30 @@ export function LearnOverlay() {
 										);
 									}}
 								</For>
+							{/* Sources remain reachable with the same page keys as the text. */}
+							<box flexDirection="column" flexShrink={0} marginTop={1} borderColor="#222a3a" border={["top"]}>
+								<text fg="#888888" attributes={TextAttributes.BOLD}>
+									SOURCES
+								</text>
+								<box height={1} />
+								<Show
+									when={cited().length > 0}
+									fallback={<text fg="#556">(no citations in this section)</text>}
+								>
+									<For each={cited()}>
+										{(s) => (
+											<box flexDirection="column" marginTop={1}>
+												<text fg="#9ab">{s.authors}{s.year ? ` (${s.year})` : ""}</text>
+												<text fg="#778">{s.title}</text>
+												<text fg="#556">{s.publisher}</text>
+												<Show when={s.url}>
+													<text fg="#46607a">{s.url}</text>
+												</Show>
+											</box>
+										)}
+									</For>
+								</Show>
+							</box>
 						</box>
 					</scrollbox>
 					{/* Note editor — the shared VimInput (note profile): full Vim
@@ -740,31 +800,6 @@ export function LearnOverlay() {
 						</box>
 					</Show>
 				</box>
-
-				{/* Right: sources for this section */}
-				<box width={34} flexDirection="column" paddingLeft={1} paddingRight={1} borderColor="#222a3a" border={["left"]}>
-					<text fg="#888888" attributes={TextAttributes.BOLD}>
-						SOURCES
-					</text>
-					<box height={1} />
-					<Show
-						when={cited().length > 0}
-						fallback={<text fg="#556">(no citations in this section)</text>}
-					>
-						<For each={cited()}>
-							{(s) => (
-								<box flexDirection="column" marginTop={1}>
-									<text fg="#9ab">{s.authors}{s.year ? ` (${s.year})` : ""}</text>
-									<text fg="#778">{s.title}</text>
-									<text fg="#556">{s.publisher}</text>
-									<Show when={s.url}>
-										<text fg="#46607a">{s.url}</text>
-									</Show>
-								</box>
-							)}
-						</For>
-					</Show>
-				</box>
 			</box>
 			</Show>
 
@@ -783,14 +818,16 @@ export function LearnOverlay() {
 					flexDirection="column"
 					padding={1}
 				>
-					<box height={1} flexDirection="row">
-						<text fg="#00ff88" attributes={TextAttributes.BOLD}>
+					<box flexShrink={0} flexDirection="column">
+						<text flexShrink={0} fg="#00ff88" attributes={TextAttributes.BOLD}>
 							◆ {activeViewable()?.caption ?? "Diagram"}
 						</text>
-						<box flexGrow={1} />
-						<text fg="#666666">
+						<text flexShrink={0} fg="#aab2c0">
 							{diagramSel() + 1}/{viewables().length} · ←/→ cycle · n: note · Esc/d close
 						</text>
+						<Show when={!graphicsOK()}>
+							<text flexShrink={0} fg="#aab2c0">PgUp/PgDn scroll figure</text>
+						</Show>
 					</box>
 					{/* Your note pinned to THIS figure (if any) — added with `n` here. */}
 					<Show when={getNote(notes(), entry().module.id, entry().section.id, activeViewable()?.blockIndex)}>
@@ -803,13 +840,13 @@ export function LearnOverlay() {
 					<Show
 						when={graphicsOK()}
 						fallback={
-							<box flexDirection="column" flexGrow={1}>
+							<scrollbox id="learn-figure-text-scroll" flexGrow={1} minHeight={0}>
 								<For each={(activeViewable()?.fallback ?? "").split("\n")}>
 									{(line) => <text fg="#9fd0ff">{line || " "}</text>}
 								</For>
 								<box height={1} />
-								<text fg="#777777">(text fallback — terminal has no kitty/sixel graphics)</text>
-							</box>
+								<text fg="#777777">(text fallback — graphics disabled or unavailable)</text>
+							</scrollbox>
 						}
 					>
 						<box
@@ -824,11 +861,14 @@ export function LearnOverlay() {
 			<KittyPlotImage
 				spec={() => null}
 				renderBuffer={(w, h) => {
+					// Read both dependencies even for the painter's 1×1 tracking probe.
+					// Actual paints may be throttled outside Solid's tracking scope.
+					const v = activeViewable();
+					const img = decodedImg();
 					const blank = { data: new Uint8ClampedArray(Math.max(1, w * h * 4)), width: w, height: h };
 					// Guard tiny sizes: KittyPlotImage probes renderBuffer(1,1) to track
 					// deps, and a procedural diagram at 1×1 can throw (degenerate arrays).
 					if (w < 8 || h < 8) return blank;
-					const v = activeViewable();
 					if (!v) return blank;
 					if (v.kind === "diagram") {
 						try {
@@ -839,7 +879,6 @@ export function LearnOverlay() {
 							return blank; // never let a bad diagram crash the reader
 						}
 					}
-					const img = decodedImg();
 					if (!img) return blank;
 					// Preserve the image's own aspect ratio, centred (never stretch it).
 					return fitCentered(w, h, Math.max(0.2, img.width / img.height), (dw, dh) => scaleImage(img, dw, dh));

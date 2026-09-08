@@ -1,0 +1,239 @@
+{
+  "schemaVersion": 1,
+  "kind": "release",
+  "version": "0.7.2",
+  "sourceCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "sourceDateEpoch": 1788307200,
+  "artifacts": [
+    {
+      "target": "bun-linux-x64",
+      "version": "0.7.2",
+      "sourceCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "platform": "linux",
+      "architecture": "x64",
+      "archive": {
+        "name": "aerotui-0.7.2-linux-x64.tar.gz",
+        "size": 256,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "url": "https://github.com/sebishogun/Aerotui/releases/download/v0.7.2/aerotui-0.7.2-linux-x64.tar.gz"
+      },
+      "executable": {
+        "name": "aerotui",
+        "size": 256,
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "nativeVerification": {
+        "platform": "linux",
+        "architecture": "x64",
+        "executableSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "versionOutput": "AeroTUI v0.7.2"
+      },
+      "sbom": {
+        "name": "aerotui-0.7.2-linux-x64.spdx.json",
+        "size": 256,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "url": "https://github.com/sebishogun/Aerotui/releases/download/v0.7.2/aerotui-0.7.2-linux-x64.spdx.json"
+      },
+      "provenance": {
+        "name": "aerotui-0.7.2-linux-x64.provenance.json",
+        "size": 256,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "url": "https://github.com/sebishogun/Aerotui/releases/download/v0.7.2/aerotui-0.7.2-linux-x64.provenance.json"
+      },
+      "signature": {
+        "status": "missing"
+      },
+      "notarization": "not-applicable",
+      "buildInputs": {
+        "name": "aerotui-0.7.2-linux-x64.build-inputs.json",
+        "size": 256,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "url": "https://github.com/sebishogun/Aerotui/releases/download/v0.7.2/aerotui-0.7.2-linux-x64.build-inputs.json"
+      }
+    },
+    {
+      "target": "bun-linux-arm64",
+      "version": "0.7.2",
+      "sourceCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "platform": "linux",
+      "architecture": "arm64",
+      "archive": {
+        "name": "aerotui-0.7.2-linux-arm64.tar.gz",
+        "size": 256,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "url": "https://github.com/sebishogun/Aerotui/releases/download/v0.7.2/aerotui-0.7.2-linux-arm64.tar.gz"
+      },
+      "executable": {
+        "name": "aerotui",
+        "size": 256,
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "nativeVerification": {
+        "platform": "linux",
+        "architecture": "arm64",
+        "executableSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "versionOutput": "AeroTUI v0.7.2"
+      },
+      "sbom": {
+        "name": "aerotui-0.7.2-linux-arm64.spdx.json",
+        "size": 256,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "url": "https://github.com/sebishogun/Aerotui/releases/download/v0.7.2/aerotui-0.7.2-linux-arm64.spdx.json"
+      },
+      "provenance": {
+        "name": "aerotui-0.7.2-linux-arm64.provenance.json",
+        "size": 256,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "url": "https://github.com/sebishogun/Aerotui/releases/download/v0.7.2/aerotui-0.7.2-linux-arm64.provenance.json"
+      },
+      "signature": {
+        "status": "missing"
+      },
+      "notarization": "not-applicable",
+      "buildInputs": {
+        "name": "aerotui-0.7.2-linux-arm64.build-inputs.json",
+        "size": 256,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "url": "https://github.com/sebishogun/Aerotui/releases/download/v0.7.2/aerotui-0.7.2-linux-arm64.build-inputs.json"
+      }
+    },
+    {
+      "target": "bun-windows-x64",
+      "version": "0.7.2",
+      "sourceCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "platform": "win32",
+      "architecture": "x64",
+      "archive": {
+        "name": "aerotui-0.7.2-windows-x64.zip",
+        "size": 256,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "url": "https://github.com/sebishogun/Aerotui/releases/download/v0.7.2/aerotui-0.7.2-windows-x64.zip"
+      },
+      "executable": {
+        "name": "aerotui.exe",
+        "size": 256,
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "nativeVerification": {
+        "platform": "win32",
+        "architecture": "x64",
+        "executableSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "versionOutput": "AeroTUI v0.7.2"
+      },
+      "sbom": {
+        "name": "aerotui-0.7.2-windows-x64.spdx.json",
+        "size": 256,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "url": "https://github.com/sebishogun/Aerotui/releases/download/v0.7.2/aerotui-0.7.2-windows-x64.spdx.json"
+      },
+      "provenance": {
+        "name": "aerotui-0.7.2-windows-x64.provenance.json",
+        "size": 256,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "url": "https://github.com/sebishogun/Aerotui/releases/download/v0.7.2/aerotui-0.7.2-windows-x64.provenance.json"
+      },
+      "signature": {
+        "status": "missing"
+      },
+      "notarization": "not-applicable",
+      "buildInputs": {
+        "name": "aerotui-0.7.2-windows-x64.build-inputs.json",
+        "size": 256,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "url": "https://github.com/sebishogun/Aerotui/releases/download/v0.7.2/aerotui-0.7.2-windows-x64.build-inputs.json"
+      }
+    },
+    {
+      "target": "bun-darwin-x64",
+      "version": "0.7.2",
+      "sourceCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "platform": "darwin",
+      "architecture": "x64",
+      "archive": {
+        "name": "aerotui-0.7.2-darwin-x64.tar.gz",
+        "size": 256,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "url": "https://github.com/sebishogun/Aerotui/releases/download/v0.7.2/aerotui-0.7.2-darwin-x64.tar.gz"
+      },
+      "executable": {
+        "name": "aerotui",
+        "size": 256,
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "nativeVerification": {
+        "platform": "darwin",
+        "architecture": "x64",
+        "executableSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "versionOutput": "AeroTUI v0.7.2"
+      },
+      "sbom": {
+        "name": "aerotui-0.7.2-darwin-x64.spdx.json",
+        "size": 256,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "url": "https://github.com/sebishogun/Aerotui/releases/download/v0.7.2/aerotui-0.7.2-darwin-x64.spdx.json"
+      },
+      "provenance": {
+        "name": "aerotui-0.7.2-darwin-x64.provenance.json",
+        "size": 256,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "url": "https://github.com/sebishogun/Aerotui/releases/download/v0.7.2/aerotui-0.7.2-darwin-x64.provenance.json"
+      },
+      "signature": {
+        "status": "missing"
+      },
+      "notarization": "missing",
+      "buildInputs": {
+        "name": "aerotui-0.7.2-darwin-x64.build-inputs.json",
+        "size": 256,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "url": "https://github.com/sebishogun/Aerotui/releases/download/v0.7.2/aerotui-0.7.2-darwin-x64.build-inputs.json"
+      }
+    },
+    {
+      "target": "bun-darwin-arm64",
+      "version": "0.7.2",
+      "sourceCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "platform": "darwin",
+      "architecture": "arm64",
+      "archive": {
+        "name": "aerotui-0.7.2-darwin-arm64.tar.gz",
+        "size": 256,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "url": "https://github.com/sebishogun/Aerotui/releases/download/v0.7.2/aerotui-0.7.2-darwin-arm64.tar.gz"
+      },
+      "executable": {
+        "name": "aerotui",
+        "size": 256,
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "nativeVerification": {
+        "platform": "darwin",
+        "architecture": "arm64",
+        "executableSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "versionOutput": "AeroTUI v0.7.2"
+      },
+      "sbom": {
+        "name": "aerotui-0.7.2-darwin-arm64.spdx.json",
+        "size": 256,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "url": "https://github.com/sebishogun/Aerotui/releases/download/v0.7.2/aerotui-0.7.2-darwin-arm64.spdx.json"
+      },
+      "provenance": {
+        "name": "aerotui-0.7.2-darwin-arm64.provenance.json",
+        "size": 256,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "url": "https://github.com/sebishogun/Aerotui/releases/download/v0.7.2/aerotui-0.7.2-darwin-arm64.provenance.json"
+      },
+      "signature": {
+        "status": "missing"
+      },
+      "notarization": "missing",
+      "buildInputs": {
+        "name": "aerotui-0.7.2-darwin-arm64.build-inputs.json",
+        "size": 256,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "url": "https://github.com/sebishogun/Aerotui/releases/download/v0.7.2/aerotui-0.7.2-darwin-arm64.build-inputs.json"
+      }
+    }
+  ]
+}

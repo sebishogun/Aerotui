@@ -1,0 +1,35 @@
+$MeshFormat
+2.2 0 8
+$EndMeshFormat
+$PhysicalNames
+5
+2 1 "farfield"
+2 2 "airfoil-wall"
+2 3 "front"
+2 4 "back"
+3 5 "fluid"
+$EndPhysicalNames
+$Nodes
+6
+1 0 0 0
+2 1 0 0
+3 0 0 1
+4 0 0.1 0
+5 1 0.1 0
+6 0 0.1 1
+$EndNodes
+$Elements
+6
+1 2 2 3 1 1 2 3
+2 2 2 4 2 4 6 5
+3 3 2 1 3 1 2 5 4
+4 3 2 2 4 2 3 6 5
+5 3 2 2 5 3 1 4 6
+6 6 2 5 1 1 2 3 4 5 6
+$EndElements
+$AeroTUIQuality
+3
+minimumQuality 0.08
+maximumSkewness 0.92
+maximumNonOrthogonality 20
+$EndAeroTUIQuality

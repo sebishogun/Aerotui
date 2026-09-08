@@ -25,6 +25,7 @@ import {
 	selectAirfoil,
 	setActiveTab,
 	setCurrentPolar,
+	setEngine,
 	setDisplayMode,
 	setFocusedPanel,
 	setInputMode,
@@ -44,6 +45,7 @@ function resetAnalysisState(): void {
 	setActiveTab("airfoils");
 	setStatusMessage(null);
 	setCurrentPolar(null);
+	setEngine("auto");
 	// Non-graphics — the kitty/sixel painters never draw (no raw writes).
 	setDisplayMode("braille");
 }
@@ -172,5 +174,43 @@ describe("Analysis data-view airfoil host box (F1)", () => {
 		await setup.flush();
 		expect(setup.renderer.root.findDescendantById("analysis-airfoil-box")).toBeDefined();
 		expect(setup.renderer.root.findDescendantById("analysis-plot-box")).toBeUndefined();
+	});
+});
+
+describe("compact Analysis and CFD diagnostics", () => {
+	test("80x24 keeps engine selection, flow fields and empty-state guidance readable", async () => {
+		resetAnalysisState(); selectAirfoil(generateNACA4("0012")); setEngine("su2"); setActiveTab("analysis");
+		setup = await testRender(() => {
+			const tab = AnalysisTab();
+			return <box flexDirection="row" height={20}>
+				<box width={31} border>{tab.browser}</box>
+				<box width={27} border>{tab.main}</box>
+				<box width={22} border>{tab.results}</box>
+			</box>;
+		}, { width: 80, height: 24 });
+		await setup.flush();
+		const frame = setup.captureCharFrame();
+		for (const text of ["Engine: CFD (SU2)", "Ctrl+S: choose engine", "Mach:", "Ncrit: n/a (CFD)", "Enter: edit flow settings", "No polar yet.", "p: generate polar", "Ctrl+S: settings"]) expect(frame).toContain(text);
+		const lines = frame.split("\n");
+		expect(lines.findIndex(line => line.includes("No polar yet."))).toBeLessThan(lines.findIndex(line => line.includes("p: generate polar")));
+		expect(lines.findIndex(line => line.includes("p: generate polar"))).toBeLessThan(lines.findIndex(line => line.includes("Ctrl+S: settings")));
+	});
+	test("unconverged CFD retains its raw table but cannot populate performance panels", async () => {
+		resetAnalysisState(); const polar = polarFixture();
+		polar.source = "openfoam";
+		polar.cfd = { requestedPoints: 3, completedPoints: 3, failures: [], remainingAlphas: [] };
+		polar.convergenceStats = { totalPoints: 3, convergedPoints: 0, failedAlphas: [-5, 0, 5] };
+		polar.points = polar.points.map(point => ({ ...point, source: "openfoam", converged: false,
+			cfd: { resultId: "a".repeat(32), status: "completed", convergence: "unconverged", support: "diagnostic-only", reasons: ["forces not settled"], physicalContract: "test" } }));
+		selectAirfoil(polar.airfoil); setCurrentPolar(polar); setActiveTab("analysis");
+		setup = await testRender(() => {
+			const tab = AnalysisTab();
+			return <box flexDirection="row"><box width={85}>{tab.main}</box><box width={35}>{tab.results}</box></box>;
+		}, { width: 120, height: 40 });
+		await setup.flush();
+		const frame = setup.captureCharFrame();
+		expect(frame).toContain("0/3 converged"); expect(frame).toContain("diagnostic-only");
+		expect(frame).toContain("0.7000"); expect(frame).toContain("3 raw points retained.");
+		expect(frame).not.toContain("CL_max:"); expect(frame).not.toContain("L/D_max:");
 	});
 });

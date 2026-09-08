@@ -17,7 +17,8 @@ import { parseArgs } from "util";
 import { buildCommandsHelp } from "./registry";
 import { DEFAULT_PANEL_PARAMETERS, type AeroResult, type EngineType, type Polar } from "../core/types";
 import type { TerminalAbort } from "./abort";
-import { ENGINES } from "../core/engines";
+import { cfdPointFailure, cfdPolarFailure } from "../core/cfd-status";
+import { ENGINES, isCfdEngine } from "../core/engines";
 import { getDefaultVaultDir } from "../core/paths";
 import { AEROTUI_VERSION_LABEL } from "../version";
 
@@ -52,6 +53,14 @@ function fixNegativeArgs(argv: string[], valueTakingFlags: ReadonlySet<string>):
 }
 
 const CLI_OPTIONS = {
+		executable: { type: "string" },
+		bashrc: { type: "string" },
+		gmsh: { type: "string" },
+		apply: { type: "string" },
+		// Environment doctor: opt into named features and functional probes.
+		feature: { type: "string", multiple: true },
+		verify: { type: "boolean", default: false },
+		"check-timeout-ms": { type: "string" },
 		// Mode flags
 		mcp: {
 			type: "boolean",
@@ -95,6 +104,9 @@ const CLI_OPTIONS = {
 		"xtr-bot": {
 			type: "string",
 		},
+		// Shared CFD backend selection (separate from ordinary section analysis).
+		backend: { type: "string" },
+		mesh: { type: "string" },
 		// Engine configuration
 		engine: {
 			type: "string",
@@ -321,7 +333,7 @@ Flow Conditions:
   --xtr-bot <x/c>      Force lower transition (0-1)
 
 Engine Configuration:
-  -e, --engine <type>  Analysis engine: auto, neuralfoil, xfoil, analytical, openfoam
+  -e, --engine <type>  Analysis engine: ${ENGINES.map(engine => engine.value).join(", ")}
                        Default: auto = NeuralFoil (real ML when the Python
                        bridge is installed, else the analytical estimate —
                        check the result's "source" field); XFOIL only when
@@ -547,7 +559,7 @@ if (values.mcp) {
 		const config = getAnalysisConfig();
 
 		let result: AeroResult;
-		if (config.engine === "openfoam") {
+		if (isCfdEngine(config.engine)) {
 			// Scoped terminal-signal abort: Ctrl-C/SIGTERM kill the detached solver
 			// group (not just this process), report the interruption, exit 130/143.
 			const { withTerminalAbort, reportInterrupted, interruptedExitCode } = await import("./abort");
@@ -560,7 +572,7 @@ if (values.mcp) {
 			}
 			result = outcome.result!;
 		} else {
-			// Non-OpenFOAM engines keep Node's default signal behavior — no
+			// Non-CFD engines keep Node's default signal behavior — no
 			// listeners are registered, nothing changes.
 			result = await analyze(airfoilObj, conditions, config);
 		}
@@ -598,9 +610,10 @@ Transition:
   Top: ${fmtXtr(result.Top_Xtr)} chord
   Bot: ${fmtXtr(result.Bot_Xtr)} chord
 
-Source: ${result.source}${result.analysis_confidence !== undefined ? `\nConfidence: ${(result.analysis_confidence * 100).toFixed(0)}%` : ""}${result.converged !== undefined ? `\nConverged: ${result.converged ? "yes" : "no"}` : ""}
+Source: ${result.source}${result.cfd ? `\nCFD: ${result.cfd.status} | ${result.cfd.convergence} | ${result.cfd.support}\nResult: ${result.cfd.resultId}\n${result.cfd.reasons.join("; ")}` : ""}${result.analysis_confidence !== undefined ? `\nConfidence: ${(result.analysis_confidence * 100).toFixed(0)}%` : ""}${result.converged !== undefined ? `\nConverged: ${result.converged ? "yes" : "no"}` : ""}
 `);
 		}
+		if (cfdPointFailure(result)) process.exitCode = 1;
 	} catch (error) {
 		console.error("Error:", error);
 		process.exit(1);
@@ -645,7 +658,7 @@ Source: ${result.source}${result.analysis_confidence !== undefined ? `\nConfiden
 		};
 
 		let polar: Polar;
-		if (config.engine === "openfoam") {
+		if (isCfdEngine(config.engine)) {
 			// Scoped terminal-signal abort — same contract as `foampolar`: the
 			// detached solver group is killed on Ctrl-C; a cancelled sweep keeps
 			// its completed points, prints them with an explicit note, and exits
@@ -671,13 +684,6 @@ Source: ${result.source}${result.analysis_confidence !== undefined ? `\nConfiden
 		// exits 0 (section-6 F4: short sweeps used to crash with an error exit).
 		const chars = tryAnalyzePolar(polar);
 
-		// OpenFOAM abort semantics: an EMPTY completed sweep is still an error
-		// (polarExitDisposition codes it 1) — the sweep produced no completed
-		// points, so there is nothing to print, export, or characterize.
-		if (config.engine === "openfoam" && polar.points.length === 0) {
-			console.error("No completed polar points — the sweep produced nothing usable.");
-			process.exit(1);
-		}
 
 		// Extension-routed dataset exports: .plr (XFOIL-native), .xlsx (Excel
 		// workbook), .py (self-contained matplotlib script reproducing the app's
@@ -723,8 +729,8 @@ Source: ${result.source}${result.analysis_confidence !== undefined ? `\nConfiden
 			console.log(`
 Polar: ${airfoilObj.name}
 ━━━━━━━━━━━━━━━━━━━━━━━━━
-Re = ${conditions.Re.toExponential(2)}, Mach = ${conditions.Mach}, Ncrit = ${conditions.Ncrit}
-Engine: ${polar.source}
+Re = ${conditions.Re.toExponential(2)}, Mach = ${conditions.Mach}, Ncrit = ${polar.cfd ? "n/a (fully turbulent)" : conditions.Ncrit}
+Engine: ${polar.source}${polar.cfd ? `\nCFD: ${polar.cfd.completedPoints}/${polar.cfd.requestedPoints} points completed; ${polar.convergenceStats?.convergedPoints ?? 0} converged\n${polar.points.map(point => `α=${point.alpha}: ${point.cfd?.support}; result ${point.cfd?.resultId}`).join("\n")}\n${polar.cfd.failures.map(failure => `α=${failure.alpha}: ${failure.error}`).join("\n")}` : ""}
 
 ${table}
 Key Characteristics:
@@ -738,6 +744,7 @@ ${chars
 	: `  ${POLAR_CHARACTERISTICS_NOTE}`}
 `);
 		}
+		if (cfdPolarFailure(polar)) process.exitCode = 1;
 	} catch (error) {
 		console.error("Error:", error);
 		process.exit(1);
@@ -847,7 +854,7 @@ Converged: ${result.converged ? "Yes" : "No"} (${result.convergenceStats?.conver
 						{ ...config, signal },
 					);
 		let polar: Polar;
-		if (config.engine === "openfoam") {
+		if (isCfdEngine(config.engine)) {
 			// Scoped terminal-signal abort: each sweep point is a detached RANS
 			// solve — Ctrl-C must kill the in-flight group, not orphan it.
 			const { withTerminalAbort, reportInterrupted, interruptedExitCode } = await import("./abort");
@@ -875,10 +882,11 @@ Converged: ${result.converged ? "Yes" : "No"} (${result.convergenceStats?.conver
 			console.log(`
 ${isRe ? "Reynolds" : "Mach"} Sweep: ${airfoilObj.name}  (α = ${alpha}° fixed)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-${isRe ? `Mach = ${conditions.Mach}` : `Re = ${conditions.Re.toExponential(2)}`}, Engine: ${polar.source}
+${isRe ? `Mach = ${conditions.Mach}` : `Re = ${conditions.Re.toExponential(2)}`}, Engine: ${polar.source}${polar.cfd ? `\nCFD: ${polar.cfd.completedPoints}/${polar.cfd.requestedPoints} points completed; ${polar.convergenceStats?.convergedPoints ?? 0} converged\n${polar.points.map(point => `α=${point.alpha}: ${point.cfd?.support}; result ${point.cfd?.resultId}`).join("\n")}\n${polar.cfd.failures.map(failure => `α=${failure.alpha}: ${failure.error}`).join("\n")}` : ""}
 
 ${table}`);
 		}
+		if (cfdPolarFailure(polar)) process.exitCode = 1;
 	} catch (error) {
 		console.error("Error:", error);
 		process.exit(1);
@@ -1126,106 +1134,10 @@ ${table}`);
 		process.exit(1);
 	}
 } else if (command === "cfd") {
-	// CFD validation presets — the catalogue students run + verify against. Pure
-	// (no OpenFOAM needed to list or to check a result), so it's fully agent-usable.
-	const sub = positionals[1];
-	const { CFD_PRESETS, getCfdPreset, verifyAgainstPreset } = await import(
-		"../integrations/openfoam/cfd-presets"
-	);
-	if (sub === "run") {
-		// Run a real steady-RANS CFD (OpenFOAM) solve — first-class "run CFD" verb.
-		// Same solver path as `analyze -e openfoam`; forces the openfoam engine so
-		// agents don't have to know the flag. Router errors clearly if OpenFOAM is absent.
-		const airfoilName = positionals[2];
-		if (!airfoilName) {
-			console.error('Error: Usage: aerotui cfd run "<airfoil>" [-a <deg>] [-r <Re>] [-M <mach>] [--json]');
-			console.error("  Runs steady-RANS CFD (OpenFOAM). Minutes/point; needs OpenFOAM installed.");
-			process.exit(1);
-		}
-		const { createAirfoil } = await import("../core/airfoil");
-		const { analyze } = await import("../analysis/router");
-		const { withTerminalAbort, reportInterrupted, interruptedExitCode } = await import("./abort");
-		try {
-			const airfoilObj = createAirfoil(airfoilName);
-			const conditions = getFlowConditions();
-			// Scoped terminal-signal abort: Ctrl-C kills the whole detached solver
-			// group (bash + blockMesh + foamRun), then reports + exits 130/143.
-			const outcome = await withTerminalAbort((term) =>
-				analyze(airfoilObj, conditions, {
-					...getAnalysisConfig(),
-					engine: "openfoam",
-					signal: term.signal,
-				}),
-			);
-			if (outcome.interrupted) {
-				console.error(reportInterrupted(outcome.terminatedBy ?? "SIGINT"));
-				process.exit(interruptedExitCode(outcome.terminatedBy ?? "SIGINT"));
-			}
-			const result = outcome.result!;
-			if (values.json) {
-				await outputResult({ airfoil: airfoilObj.name, conditions, engine: "openfoam", result }, "cfd-run");
-			} else {
-				console.log(`\nCFD (OpenFOAM) — ${airfoilObj.name}`);
-				console.log(
-					`  α = ${conditions.alpha}° · Re = ${conditions.Re.toExponential(2)} · Mach = ${conditions.Mach}`,
-				);
-				console.log(
-					`  CL = ${result.CL.toFixed(4)}  CD = ${result.CD.toFixed(5)}  CM = ${result.CM.toFixed(4)}  L/D = ${(safeLD(result.CL, result.CD)).toFixed(1)}`,
-				);
-				console.log(`  Source: ${result.source}`);
-				// Truthful completion: a diverged/killed solve is reported as-is,
-				// never silently presented as a converged result.
-				console.log(`  Completed: ${result.converged === false ? "no (diverged or interrupted)" : "yes"}`);
-			}
-		} catch (error) {
-			console.error("Error:", error instanceof Error ? error.message : error);
-			process.exit(1);
-		}
-	} else if (sub === "verify") {
-		const preset = positionals[2] ? getCfdPreset(positionals[2]) : undefined;
-		if (!preset) {
-			console.error(`Error: unknown preset "${positionals[2] ?? ""}". Run: aerotui cfd presets`);
-			process.exit(1);
-		}
-		const cl = Number(positionals[3]);
-		const cd = Number(positionals[4]);
-		const cm = positionals[5] != null ? Number(positionals[5]) : undefined;
-		if (!Number.isFinite(cl) || !Number.isFinite(cd)) {
-			console.error("Error: Usage: aerotui cfd verify <id> <cl> <cd> [cm]");
-			process.exit(1);
-		}
-		const v = verifyAgainstPreset(preset, { cl, cd, cm });
-		if (values.json) {
-			await outputResult({ preset: preset.id, ...v }, "cfd-verify");
-		} else {
-			console.log(`\nVerify ${preset.name} vs ${preset.source}`);
-			console.log(`  CL ${cl}  ${v.cl.ok ? "✓" : "✗"}  expected [${v.cl.range[0]}, ${v.cl.range[1]}]`);
-			console.log(`  CD ${cd}  ${v.cd.ok ? "✓" : "✗"}  expected [${v.cd.range[0]}, ${v.cd.range[1]}]`);
-			console.log(v.pass ? "  ✓ PASS — matches reference" : "  ✗ FAIL — outside reference range");
-		}
-		if (!v.pass) process.exit(1);
-	} else if (sub === "presets" || sub === "list" || !sub) {
-		if (values.json) {
-			await outputResult(CFD_PRESETS, "cfd-presets");
-		} else {
-			console.log("\nCFD validation presets (canonical airfoil cases + reference data):");
-			console.log("━".repeat(60));
-			for (const p of CFD_PRESETS) {
-				console.log(`  ${p.id}`);
-				console.log(`    ${p.name} — ${p.description}`);
-				console.log(
-					`    CL ∈ [${p.expect.cl[0]}, ${p.expect.cl[1]}] · CD ∈ [${p.expect.cd[0]}, ${p.expect.cd[1]}] · ${p.source}`,
-				);
-			}
-			console.log("\nRun a real CFD solve, in the TUI (CFD tab → r) or headless:");
-			console.log('  aerotui cfd run "NACA 0012" -a 5 -r 1e6      Real steady-RANS solve (needs OpenFOAM)');
-			console.log("  aerotui cfd verify <id> <cl> <cd> [cm]       Check a result against a preset");
-		}
-	} else {
-		console.log(
-			'\nCFD commands:\n  aerotui cfd run "<airfoil>" -a <deg> -r <Re>   Real steady-RANS CFD solve (needs OpenFOAM)\n  aerotui cfd presets                            List validation presets\n  aerotui cfd verify <id> <cl> <cd>              Verify a result against a preset\n',
-		);
-	}
+	const { runCfdCommand } = await import("./commands/cfd");
+	process.exitCode = await runCfdCommand(positionals.slice(1), values, {
+		writeJson: value => outputResult(value, "cfd"),
+	});
 } else if (command === "foam") {
 	// INSPECT an existing OpenFOAM case (its point fields) — the CLI twin of the
 	// TUI's `:foam <path>`, and what the help text promises. This used to run a CFD
@@ -1268,7 +1180,7 @@ ${table}`);
 	}
 } else if (command === "foampolar") {
 	// OpenFOAM RANS alpha-sweep → a polar (overlays on the XFOIL/NeuralFoil plots)
-	const { detectOpenFOAM, runAirfoilPolarCFD, validateCfdConditions } = await import(
+	const { detectOpenFOAMAsync, runAirfoilPolarCFD, validateCfdConditions } = await import(
 		"../integrations/openfoam/service"
 	);
 	const { createAirfoil } = await import("../core/airfoil");
@@ -1285,14 +1197,13 @@ ${table}`);
 	const reynolds = parseNumber(values.re, 1e6);
 	const mach = values.mach ? parseNumber(values.mach, 0) : undefined;
 	// The shared boundary message (same wording as analyze/router/MCP): the
-	// solver is incompressible — only Mach 0 is accepted, before any detection
-	// or spawn.
+	// Tutorial API accepts only its Mach 0 request sentinel, before detection/spawn.
 	const invalid = validateCfdConditions({ alpha: a0, reynolds, Mach: mach });
 	if (invalid) {
 		console.error(`Error: ${invalid}`);
 		process.exit(1);
 	}
-	const status = detectOpenFOAM();
+	const status = await detectOpenFOAMAsync();
 	if (!status.available) {
 		console.error("OpenFOAM not found (detected via its etc/bashrc; see openfoam.org).");
 		process.exit(1);
@@ -1482,13 +1393,8 @@ Note: No CD in inviscid mode (friction/pressure drag requires BL).
 	try {
 		const conditions = getFlowConditions();
 		const config = getAnalysisConfig();
-		const results: Array<{
-			name: string;
-			CL: number;
-			CD: number;
-			CM: number;
-			LD: number;
-		}> = [];
+		const results: Array<AeroResult & { name: string; LD: number; error?: string }> = [];
+		let comparisonFailed = false;
 
 		// ONE controller covers the whole comparison: each airfoil is a separate
 		// analysis invocation, but a single scoped terminal abort stops the loop
@@ -1506,26 +1412,28 @@ Note: No CD in inviscid mode (friction/pressure drag requires BL).
 						conditions,
 						term ? { ...config, signal: term.signal } : config,
 					);
+					const failure = cfdPointFailure(result);
+					comparisonFailed ||= !!failure;
 					results.push({
+						...result,
+						...(failure ? { error: failure } : {}),
 						name: airfoilObj.name,
-						CL: result.CL,
-						CD: result.CD,
-						CM: result.CM,
 						LD: result.CD !== 0 ? safeLD(result.CL, result.CD) : 0,
 					});
 				} catch (e) {
 					// A cancellation must not be swallowed as a skipped airfoil.
 					if (term?.signal.aborted) throw e;
+					comparisonFailed = true;
 					console.warn(`✗ ${name}: ${e instanceof Error ? e.message : e}`);
 				}
 			}
 		};
 
-		if (config.engine === "openfoam") {
+		if (isCfdEngine(config.engine)) {
 			const outcome = await withTerminalAbort((term) => runComparison(term));
 			if (outcome.interrupted) interruptAndExit(outcome);
 		} else {
-			// Non-openfoam: no terminal listeners installed, behavior unchanged.
+			// Non-CFD: no terminal listeners installed, behavior unchanged.
 			await runComparison();
 		}
 
@@ -1535,7 +1443,9 @@ Note: No CD in inviscid mode (friction/pressure drag requires BL).
 		}
 
 		// Sort by L/D
-		results.sort((a, b) => b.LD - a.LD);
+		results.sort((a, b) => Number(!!a.error) - Number(!!b.error) || b.LD - a.LD);
+		const best = results.find(result => !result.error);
+		if (isCfdEngine(config.engine) && comparisonFailed) process.exitCode = 1;
 
 		if (values.json) {
 			await outputResult({ conditions, results }, "comparison");
@@ -1553,7 +1463,8 @@ Airfoil Comparison
 α = ${conditions.alpha}°, Re = ${conditions.Re.toExponential(2)}
 
 ${table}
-Best L/D: ${results[0].name} with L/D = ${results[0].LD.toFixed(1)}
+${results.filter(result => result.cfd).map(result => `${result.name}: ${result.cfd!.convergence}, ${result.cfd!.support}; result ${result.cfd!.resultId}${result.error ? `; ${result.error}` : ""}`).join("\n")}
+${best ? `Best L/D: ${best.name} with L/D = ${best.LD.toFixed(1)}` : "Best L/D unavailable: no converged CFD results."}
 `);
 		}
 	} catch (error) {
@@ -1588,7 +1499,7 @@ Best L/D: ${results[0].name} with L/D = ${results[0].LD.toFixed(1)}
 		};
 
 		let polar: Polar;
-		if (config.engine === "openfoam") {
+		if (isCfdEngine(config.engine)) {
 			// Scoped terminal-signal abort — a cancelled polar must never feed a
 			// stall verdict: retained points only, then interrupted exit.
 			const outcome = await withTerminalAbort((term) =>
@@ -1605,17 +1516,20 @@ Best L/D: ${results[0].name} with L/D = ${results[0].LD.toFixed(1)}
 			polar = await generatePolar(airfoilObj, range, conditions.Re, config);
 		}
 
+		const cfdFailure = cfdPolarFailure(polar);
+		if (cfdFailure) throw new Error(`Stall analysis unavailable: ${cfdFailure}`);
 		const stall = detectStall(polar);
 		const warnings = detectPreStallWarnings(polar);
 
 		if (values.json) {
 			await outputResult(
-				{ airfoil: airfoilName, conditions, stall, warnings },
+				{ airfoil: airfoilName, conditions, stall, warnings, ...(polar.cfd ? { cfd: polar.cfd, results: polar.points.map(point => point.cfd) } : {}) },
 				airfoilName,
 			);
 		} else {
 			console.log(`
 ${getStallAnalysisSummary(polar)}
+${polar.cfd ? `CFD support: ${[...new Set(polar.points.map(point => point.cfd?.support))].join(", ")}` : ""}
 Pre-stall Warnings:
 ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}`).join("\n") : "  None detected"}
 `);
@@ -1839,10 +1753,32 @@ ${warnings.length > 0 ? warnings.map((w) => `  α = ${w.alpha}°: ${w.indicator}
 		);
 		process.exit(1);
 	}
+} else if (command === "setup") {
+	const { runSetup } = await import("./setup");
+	const { withTerminalAbort, interruptedExitCode } = await import("./abort");
+	try {
+		const outcome = await withTerminalAbort(async term => {
+			return runSetup(positionals[1], { bashrc: values.bashrc, executable: values.executable, gmsh: values.gmsh, apply: values.apply, json: values.json, signal: term.signal });
+		});
+		process.exitCode = outcome.result?.applied ? 0 : outcome.interrupted ? interruptedExitCode(outcome.terminatedBy ?? "SIGINT") : 0;
+	} catch (error) {
+		console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
+		process.exitCode = 1;
+	}
 } else if (command === "doctor") {
 	const { runDoctor } = await import("./doctor");
-	const healthy = await runDoctor(values.json ?? false);
-	if (!healthy) process.exit(1);
+	const { withTerminalAbort, interruptedExitCode } = await import("./abort");
+	try {
+		const outcome = await withTerminalAbort(term => runDoctor(values.json ?? false, {
+			features: values.feature, verify: values.verify,
+			timeoutMs: values["check-timeout-ms"] === undefined ? undefined : Number(values["check-timeout-ms"]),
+			signal: term.signal,
+		}));
+		process.exitCode = outcome.interrupted ? interruptedExitCode(outcome.terminatedBy ?? "SIGINT") : outcome.result ? 0 : 1;
+	} catch (error) {
+		console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
+		process.exitCode = 1;
+	}
 } else if (command === "neuralfoil") {
 	// One-command install / status of the real NeuralFoil ML engine.
 	const sub = positionals[1] ?? "status";
@@ -2290,8 +2226,9 @@ Environment:
 						conditions,
 						term ? { ...config, signal: term.signal } : config,
 					);
-					results.push({ name, result });
-					note(`✓ ${name}: CL=${result.CL?.toFixed(4) ?? "N/A"} CD=${result.CD?.toFixed(5) ?? "N/A"}`);
+					const failure = cfdPointFailure(result);
+					results.push({ name, result, ...(failure ? { error: failure } : {}) });
+					note(failure ? `✗ ${name}: ${failure}` : `✓ ${name}: CL=${result.CL?.toFixed(4) ?? "N/A"} CD=${result.CD?.toFixed(5) ?? "N/A"}${result.cfd ? `; ${result.cfd.support}; result ${result.cfd.resultId}` : ""}`);
 				} catch (error) {
 					// A cancellation must not be recorded as a per-airfoil failure
 					// (and the loop must stop, not continue).
@@ -2316,7 +2253,10 @@ Environment:
 					// A cancelled polar RESOLVES — it must not be published as a
 					// successful batch item, and the batch must not continue.
 					if (term?.signal.aborted) return;
-					results.push({ name, result: polar });
+					const failure = cfdPolarFailure(polar);
+					results.push({ name, result: polar, ...(failure ? { error: failure } : {}) });
+					if (failure) { note(`✗ ${name}: ${failure}`); continue; }
+					if (polar.cfd) note(`CFD support: ${[...new Set(polar.points.map(point => point.cfd?.support))].join(", ")}`);
 					const maxPoint = polar.points.reduce((max, p) => p.CL > max.CL ? p : max, polar.points[0]);
 					note(`✓ ${name}: CL_max=${maxPoint?.CL?.toFixed(3) ?? "N/A"} @ α=${maxPoint?.alpha?.toFixed(1) ?? "N/A"}°`);
 				} catch (error) {
@@ -2333,11 +2273,11 @@ Environment:
 		}
 	};
 
-	if (config.engine === "openfoam") {
+	if (isCfdEngine(config.engine)) {
 		const outcome = await withTerminalAbort((term) => runBatch(term));
 		if (outcome.interrupted) interruptAndExit(outcome);
 	} else {
-		// Non-openfoam: no terminal listeners installed, behavior unchanged.
+		// Non-CFD: no terminal listeners installed, behavior unchanged.
 		await runBatch();
 	}
 
@@ -2353,7 +2293,7 @@ Environment:
 	note(`\nCompleted: ${nOk}/${airfoilArgs.length} successful`);
 	// Exit non-zero when nothing succeeded — consistent with compare / cfd verify, so
 	// `aerotui batch … && <next>` doesn't proceed on a wholly-failed batch.
-	if (airfoilArgs.length > 0 && nOk === 0) process.exit(1);
+	if (airfoilArgs.length > 0 && (nOk === 0 || (isCfdEngine(config.engine) && nOk < airfoilArgs.length))) process.exitCode = 1;
 } else if (command === "vsp") {
 	// OpenVSP operations
 	const subCommand = positionals[1];
@@ -2438,11 +2378,14 @@ Environment:
 		const conditions = getFlowConditions();
 
 		try {
-			const result = await vsp.runVSPAero({
+			const { withTerminalAbort, interruptAndExit } = await import("./abort");
+			const outcome = await withTerminalAbort(term => vsp.runVSPAero({
 				alpha: conditions.alpha,
 				mach: conditions.Mach,
 				analysisType: "vortex_lattice",
-			});
+			}, { signal: term.signal }));
+			if (outcome.interrupted) interruptAndExit(outcome);
+			const result = outcome.result!;
 
 			if (values.json) {
 				await outputResult(result, "vspaero");
@@ -2450,11 +2393,13 @@ Environment:
 				console.log(`\nVSPAERO Analysis Results`);
 				console.log("━".repeat(50));
 				console.log(`Analysis time: ${result.analysisTime.toFixed(2)}s`);
+				console.log("Convergence: unverified; inspect solver evidence before relying on the result.");
 				console.log("\n  α[°]     CL        CDi       L/D      CMy");
 				console.log("━".repeat(50));
+				const { vspLiftToDrag } = await import("../integrations/openvsp/types");
 				for (const r of result.results) {
-					const ld = r.CL / (r.CDi || 0.001);
-					console.log(`${r.alpha.toFixed(1).padStart(6)}  ${r.CL.toFixed(4).padStart(8)}  ${r.CDi.toFixed(5).padStart(8)}  ${ld.toFixed(1).padStart(7)}  ${r.CMy.toFixed(4).padStart(7)}`);
+					const ld = vspLiftToDrag(r)?.toFixed(1) ?? "n/a";
+					console.log(`${r.alpha.toFixed(1).padStart(6)}  ${r.CL.toFixed(4).padStart(8)}  ${r.CDi.toFixed(5).padStart(8)}  ${ld.padStart(7)}  ${r.CMy.toFixed(4).padStart(7)}`);
 				}
 			}
 		} catch (error) {
@@ -2916,7 +2861,7 @@ Install from: https://openvsp.org or run ./scripts/install.sh
 			const config = getAnalysisConfig();
 			const { analyze } = await import("../analysis/router");
 			let result: Awaited<ReturnType<typeof import("../analysis/router").analyze>> | undefined;
-			if (config.engine === "openfoam") {
+			if (isCfdEngine(config.engine)) {
 				// Scoped terminal-signal abort: a cancellation must NOT be swallowed
 				// by the ordinary analysis fallback into a geometry-only snapshot —
 				// abort is detected by the scoped terminal state, reported once,
@@ -2941,7 +2886,8 @@ Install from: https://openvsp.org or run ./scripts/install.sh
 			}
 			const snap = snapOutcome.snapshot;
 			if (values.json) console.log(JSON.stringify(snap, null, 2));
-			else console.log(`Saved snapshot ${snap.id} (${snap.name})`);
+			else console.log(`Saved snapshot ${snap.id} (${snap.name})${result?.cfd ? `; CFD ${result.cfd.convergence}, ${result.cfd.support}; result ${result.cfd.resultId}` : ""}`);
+			if (result && cfdPointFailure(result)) process.exitCode = 1;
 		} else if (sub === "restore") {
 			const id = positionals[2];
 			if (!id) {
@@ -3051,7 +2997,7 @@ Compare ${idA} → ${idB}
 		};
 
 		let polar: Polar;
-		if (config.engine === "openfoam") {
+		if (isCfdEngine(config.engine)) {
 			// Scoped terminal-signal abort — figures are never written from a
 			// cancelled (partial) polar: retained points only, then interrupted.
 			const outcome = await withTerminalAbort((term) =>
@@ -3068,6 +3014,8 @@ Compare ${idA} → ${idB}
 			polar = await generatePolar(airfoilObj, alphaRange, conditions.Re, config);
 		}
 
+		const cfdFailure = cfdPolarFailure(polar);
+		if (cfdFailure) throw new Error(`Figure export unavailable: ${cfdFailure}`);
 		const dir = values.output || ".";
 		const base = defaultExportBaseName(airfoilObj.name, conditions.Re);
 		const paths = await writePolarFigures(polar, base, dir, fmt as "png" | "svg");
@@ -3083,7 +3031,7 @@ Compare ${idA} → ${idB}
 	}
 } else if (command === "search" || command === "list") {
 	// Search / list the airfoil catalogue (MCP list_airfoils parity).
-	const { searchAirfoils, getAirfoilDatabase } = await import("../data/airfoil-database");
+	const { searchAirfoilsAsync, getAirfoilDatabaseAsync } = await import("../data/airfoil-database");
 	const query = positionals.slice(1).join(" ").trim();
 	const limit = values.limit
 		? Math.max(1, Math.round(parseNumber(values.limit, 30)))
@@ -3091,7 +3039,7 @@ Compare ${idA} → ${idB}
 			? 100
 			: 30;
 	try {
-		const entries = (query ? searchAirfoils(query) : getAirfoilDatabase()).slice(0, limit);
+		const entries = (query ? await searchAirfoilsAsync(query, { limit }) : await getAirfoilDatabaseAsync()).slice(0, limit);
 		if (values.json) {
 			console.log(
 				JSON.stringify(

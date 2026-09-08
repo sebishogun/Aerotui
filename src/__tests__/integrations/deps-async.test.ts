@@ -138,11 +138,13 @@ describe("async dependency probes", () => {
 				requiresSudo: false,
 			},
 		};
-		await installDependencies(["xfoil"], { platform, skipPrompt: true, timeout: 5000 });
+		const result = await installDependencies(["xfoil", "openvspPythonApi"], { platform, skipPrompt: true, timeout: 5000 });
 
 		// The installer's post-install re-check re-probed — the cache now holds
 		// the fresh (installed) result instead of the stale "missing".
 		expect(getCachedOpenVSPProbe()?.apiInstalled).toBe(true);
+		expect(result.installed).toContain("openvspPythonApi");
+		expect(result.failed).not.toContain("openvspPythonApi");
 	}, 10000);
 
 	test("the TUI deps refresh path uses the async report and invalidates first", () => {

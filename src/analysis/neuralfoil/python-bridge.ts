@@ -9,10 +9,11 @@
  */
 
 import { tmpdir } from "node:os";
-import { join, resolve } from "path";
+import { join } from "path";
 import { type Subprocess, spawn } from "bun";
 import { pythonExecutable } from "../../core/paths";
 import { neuralFoilPython } from "../../integrations/neuralfoil/installer";
+import { materializeRuntimeAsset } from "../../core/runtime-assets";
 
 // Per-user socket path (uid-suffixed): the old shared /tmp path meant one
 // user's server could hijack another's socket, and the server chmod'd it
@@ -40,10 +41,6 @@ const SUBPROCESS_STARTUP_TIMEOUT_MS = 20000;
 // Prefer the managed venv (where `aerotui neuralfoil install` puts the real ML
 // engine); fall back to a system python that may have neuralfoil on PATH.
 const PYTHON = (): string => neuralFoilPython() ?? pythonExecutable();
-const SERVER_SCRIPT = resolve(
-	import.meta.dir,
-	"../../../scripts/neuralfoil_server.py",
-);
 
 /**
  * Translate AeroTUI's internal Kulfan convention to NeuralFoil's standard CST.
@@ -151,6 +148,9 @@ export class NeuralFoilSocketClient {
 	private readonly requestTimeoutMs: number;
 	private readonly connector: SocketConnector;
 	private readonly manageProcess: boolean;
+	private startPromise: Promise<void> | null = null;
+	private cancelStartup: ((error: Error) => void) | null = null;
+	private lifecycle = 0;
 	/**
 	 * FIFO of pending requests. The socket server answers in request order and
 	 * its frames carry no request id, so matching is strictly ordered — a queue
@@ -171,37 +171,55 @@ export class NeuralFoilSocketClient {
 	}
 
 	async start(): Promise<void> {
-		// Bound the whole startup: if the server's `import neuralfoil` (cold .pyc
-		// compile) stalls or it never says READY, an unbounded `reader.read()` would
-		// FREEZE every analysis forever. Race it with a deadline, then kill + throw
-		// so the caller degrades to the analytical engine instead of hanging.
-		await Promise.race([
-			this._doStart(),
-			new Promise<never>((_, reject) => {
-				setTimeout(() => {
-					try {
-						this.pythonProcess?.kill();
-					} catch {
-						/* already gone */
-					}
-					reject(
-						new Error(
-							`NeuralFoil server not ready within ${STARTUP_TIMEOUT_MS / 1000}s`,
-						),
-					);
-				}, STARTUP_TIMEOUT_MS);
-			}),
-		]);
+		if (this.startPromise) return this.startPromise;
+		if (this.connected) return;
+		const attempt = this.startWithDeadline(this.lifecycle);
+		this.startPromise = attempt;
+		try {
+			await attempt;
+		} finally {
+			// A cancelled attempt must not clear a newer stop/start cycle.
+			if (this.startPromise === attempt) this.startPromise = null;
+		}
 	}
 
-	private async _doStart(): Promise<void> {
+	private async startWithDeadline(generation: number): Promise<void> {
+		let deadline: ReturnType<typeof setTimeout> | undefined;
+		const cancelled = new Promise<never>((_, reject) => { this.cancelStartup = reject; });
+		try {
+			await Promise.race([
+				this._doStart(generation),
+				cancelled,
+				new Promise<never>((_, reject) => {
+					deadline = setTimeout(() => reject(new Error(
+						`NeuralFoil server not ready within ${STARTUP_TIMEOUT_MS / 1000}s`,
+					)), STARTUP_TIMEOUT_MS);
+				}),
+			]);
+		} catch (error) {
+			// Failure can happen after spawning Python or while connecting to it.
+			// Tear down only this attempt; a successor owns its own resources.
+			if (generation === this.lifecycle) this.stop();
+			throw error;
+		} finally {
+			if (deadline !== undefined) clearTimeout(deadline);
+			if (generation === this.lifecycle) this.cancelStartup = null;
+		}
+	}
+
+	private requireCurrentStartup(generation: number): void {
+		if (generation !== this.lifecycle) throw new Error("NeuralFoil socket client stopped");
+	}
+
+	private async _doStart(generation: number): Promise<void> {
+		this.requireCurrentStartup(generation);
 		if (this.manageProcess) {
 			// A live server for our socket path may already exist (another
 			// instance): reuse it instead of spawning a second server. The server
 			// REFUSES to bind over a live socket, so spawning blind would stall
 			// the full startup timeout; probing first keeps reuse instant.
 			try {
-				await this.connect();
+				await this.connect(generation);
 				return;
 			} catch {
 				/* no live server — spawn one below */
@@ -210,8 +228,16 @@ export class NeuralFoilSocketClient {
 			// Start Python server. No unlink here: the server owns socket-file
 			// lifecycle (probe-stale-then-bind, unlink-only-if-owned on exit) and
 			// unlinking from the client would steal a live server's path.
+			this.requireCurrentStartup(generation);
+			// A failed reconnect may still have an owned process from the old
+			// connection. Retire it before replacing the only ownership handle.
+			const previousChild = this.pythonProcess;
+			this.pythonProcess = null;
+			try { previousChild?.kill(); } catch { /* already exited */ }
+			const serverPath = await materializeRuntimeAsset("scripts/neuralfoil_server.py");
+			this.requireCurrentStartup(generation);
 			this.pythonProcess = spawn({
-				cmd: [PYTHON(), SERVER_SCRIPT, "--socket", this.socketPath],
+				cmd: [PYTHON(), serverPath, "--socket", this.socketPath],
 				stdout: "pipe",
 				stderr: "ignore",
 			});
@@ -229,22 +255,32 @@ export class NeuralFoilSocketClient {
 			const decoder = new TextDecoder();
 			let output = "";
 
-			while (!output.includes("READY")) {
-				const { value, done } = await reader.read();
-				if (done) throw new Error("Python server exited before ready");
-				output += decoder.decode(value);
+			try {
+				while (!output.includes("READY")) {
+					const { value, done } = await reader.read();
+					this.requireCurrentStartup(generation);
+					if (done) throw new Error("Python server exited before ready");
+					output += decoder.decode(value);
+				}
+			} finally {
+				reader.releaseLock();
 			}
-			reader.releaseLock();
 		}
 
 		// Connect to socket
-		await this.connect();
+		await this.connect(generation);
 	}
 
-	private async connect(): Promise<void> {
+	private async connect(generation: number): Promise<void> {
+		this.requireCurrentStartup(generation);
 		return new Promise((resolve, reject) => {
 			this.connector(this.socketPath, {
 				open: (socket) => {
+					if (generation !== this.lifecycle) {
+						try { socket.end?.(); } catch { /* already closed */ }
+						reject(new Error("NeuralFoil socket client stopped"));
+						return;
+					}
 					this.socket = socket;
 					this.connected = true;
 					resolve();
@@ -368,15 +404,24 @@ export class NeuralFoilSocketClient {
 	}
 
 	stop(): void {
-		(this.socket as SocketHandle | null)?.end?.();
-		this.pythonProcess?.kill();
+		const error = new Error("NeuralFoil socket client stopped");
+		this.lifecycle++;
+		const cancel = this.cancelStartup;
+		this.cancelStartup = null;
+		this.startPromise = null;
+		const socket = this.socket;
+		const child = this.pythonProcess;
 		this.socket = null;
 		this.pythonProcess = null;
 		this.connected = false;
-		// The python server unlinks its OWN socket on SIGTERM cleanup; the client
-		// must not unlink a path another instance's live server may hold.
-		this.failAllPending(new Error("NeuralFoil socket client stopped"));
+		this.responseBuffer = "";
+		cancel?.(error);
+		this.failAllPending(error);
+		try { socket?.end?.(); } catch { /* already closed */ }
+		try { child?.kill(); } catch { /* already exited */ }
+		// Python unlinks its own socket; never remove another server's path.
 	}
+
 }
 
 // ============================================================================

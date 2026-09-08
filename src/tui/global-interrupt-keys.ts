@@ -4,6 +4,7 @@ import { PROVIDER_DISPLAY_NAMES, type ProviderType } from "../ai/providers";
 import { exitTutorial, isTutorialActive } from "../tutorials/store";
 import { interruptActiveChatRequest } from "./chat-session-actions";
 import {
+	cancelCfdAnalysis,
 	closeCommandMode,
 	closeExport,
 	closeHelp,
@@ -73,7 +74,11 @@ export function handleGlobalVimModeKey(key: GlobalInterruptKeyEvent): boolean {
 
 export function handleGlobalEscapeKey(key: GlobalInterruptKeyEvent): boolean {
 	if (key.name !== "escape") return false;
+	// Setup owns cancellation and must await cleanup before it can close.
+	if (state.setupOpen || state.exerciseChooserOpen) return false;
 	if (state.tutorialListOpen) {
+		// The active tutorial must not receive this same Escape after the list closes.
+		key.stopPropagation();
 		closeTutorialList();
 		return true;
 	}
@@ -107,6 +112,9 @@ export function handleGlobalEscapeKey(key: GlobalInterruptKeyEvent): boolean {
 		interruptActiveRequest(key);
 		return true;
 	}
+	if (state.activeTab === "cfd" && !isAnyOverlayOpen() && cancelCfdRun()) {
+		setStatusMessage("Cancelling CFD — waiting for solver cleanup"); key.stopPropagation(); return true;
+	}
 	if (state.selectedPanel && !state.inputMode && !isAnyOverlayOpen()) {
 		deselectPanel();
 		return true;
@@ -123,8 +131,13 @@ export function handleGlobalCtrlCKey(
 		interruptActiveRequest(key);
 		return true;
 	}
+	if (cancelCfdAnalysis()) {
+		setStatusMessage("Cancelling CFD analysis — waiting for solver cleanup");
+		key.stopPropagation();
+		return true;
+	}
 	if (cancelCfdRun()) {
-		setStatusMessage("Cancelling active CFD run — press Ctrl-C again to quit");
+		setStatusMessage("Cancelling active CFD run — waiting for solver cleanup");
 		key.stopPropagation();
 		return true;
 	}

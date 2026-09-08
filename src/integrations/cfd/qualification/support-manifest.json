@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 2,
+  "revision": "0e824b286d1031f5f5f77a71221864ed36ed2f190eb772d39961c6ab84041028",
+  "generatedAt": "2026-09-02T00:00:00.000Z",
+  "disabledPresets": [
+    "scale-resolving-3d"
+  ],
+  "entries": []
+}

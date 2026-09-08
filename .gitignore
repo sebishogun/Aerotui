@@ -2,6 +2,7 @@
 aerotui-mcp
 aerotui
 aerotui-bin
+/aerotui.native.json
 
 # Dependencies
 node_modules/

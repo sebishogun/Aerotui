@@ -213,10 +213,11 @@ describe("vspscript bridge", () => {
 	}
 
 	test("script files live in the private workspace and are removed after success", async () => {
-		const fake = fakeVspscript("#!/bin/sh\necho \"$@\" >> \"$MARKER_FILE\"\nexit 0\n");
+		const fake = fakeVspscript(`#!/bin/sh\necho "$@" >> "$MARKER_FILE"\necho 'AEROTUI_SCRIPT_RESULT:{"apiErrors":0}'\nexit 0\n`);
 		writeFileSync(markerFile, "");
 		const { VSPScriptBridge } = await import("../../../integrations/openvsp/script-bridge");
 		const bridge = new VSPScriptBridge({ vspscriptPath: fake });
+		expect(await bridge.resolveVspscript()).toBe(fake);
 		expect(bridge.isAvailable()).toBe(true);
 		const res = await bridge.createWing({ name: "W", span: 10, rootChord: 2 });
 		expect(res.success).toBe(true);
@@ -234,6 +235,7 @@ describe("vspscript bridge", () => {
 		const fake = fakeVspscript("#!/nonexistent/interpreter\n");
 		const { VSPScriptBridge } = await import("../../../integrations/openvsp/script-bridge");
 		const bridge = new VSPScriptBridge({ vspscriptPath: fake });
+		expect(await bridge.resolveVspscript()).toBe(fake);
 		expect(bridge.isAvailable()).toBe(true);
 		const res = await bridge.createWing({ name: "W", span: 10, rootChord: 2 });
 		expect(res.success).toBe(false);

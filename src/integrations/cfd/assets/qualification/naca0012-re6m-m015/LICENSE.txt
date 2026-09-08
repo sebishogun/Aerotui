@@ -1,0 +1,22 @@
+Upstream source license: CC0-1.0
+AeroTUI-generated files: MIT
+
+The corrected NACA 0012 formula and source metadata used by this fixture are
+from the TMBWG Turbulence Modeling Resource repository at commit
+b714186e43ee213c14a9be898e7291b5aa3489df. That repository declares
+CC0-1.0 in its LICENSE file:
+
+https://raw.githubusercontent.com/TMBWG/turbmodels/b714186e43ee213c14a9be898e7291b5aa3489df/LICENSE
+
+SHA-256 of that license text:
+a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499
+
+The reference formula and source metadata are used under the upstream CC0-1.0
+dedication. AeroTUI's generated geometry metadata, documentation, and mesh
+files remain under the repository's MIT license in the root `LICENSE` file.
+
+No NASA insignia, logotype, imagery, TMR source mesh, or third-party paper is
+included. Source names and citations are factual attribution and do not imply
+NASA, TMBWG, or author endorsement. The external experimental data files named
+in reference.json are identified by immutable URLs and hashes but are not
+redistributed in this package.

@@ -1,0 +1,24 @@
+FoamFile
+{
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      fvSolution;
+}
+solvers
+{
+    p { solver GAMG; tolerance 1e-8; relTol 0.05; smoother GaussSeidel; }
+    U { solver smoothSolver; smoother GaussSeidel; nSweeps 2; tolerance 1e-10; relTol 0.05; }
+    nuTilda { solver smoothSolver; smoother GaussSeidel; nSweeps 2; tolerance 1e-10; relTol 0.05; }
+}
+SIMPLE
+{
+    nNonOrthogonalCorrectors 1;
+    // Use the explicit endTime budget; AeroTUI validates all residuals and
+    // the exact force window from every iteration after the solver exits.
+}
+relaxationFactors
+{
+    fields { p 0.3; }
+    equations { U 0.7; nuTilda 0.7; }
+}

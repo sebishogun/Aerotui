@@ -6,6 +6,8 @@
  * the original on exit.
  */
 
+import type { Writable } from "node:stream";
+
 // AeroTUI's background color
 export const AEROTUI_BG = "#0a0a1a";
 export const AEROTUI_BG_RGB = { r: 10, g: 10, b: 26 };
@@ -147,6 +149,45 @@ export function initTerminalBackgroundSync(): void {
  */
 export function cleanupTerminalBackground(): void {
 	resetTerminalBackground();
+}
+
+/** Best-effort final reset, including errors emitted after stdout.write returns. */
+export async function restoreTerminalAfterShutdown(output: Writable = process.stdout): Promise<void> {
+	if (output.destroyed || !output.writable) return;
+	await new Promise<void>((resolve) => {
+		let resolved = false;
+		let finished = false;
+		const resolveOnce = (): void => {
+			if (resolved) return;
+			resolved = true;
+			clearTimeout(deadline);
+			resolve();
+		};
+		const finish = (): void => {
+			if (finished) return;
+			finished = true;
+			resolveOnce();
+			setImmediate(() => {
+				output.removeListener("error", finish);
+				output.removeListener("close", finish);
+			});
+		};
+		// An unresponsive terminal must not hold shutdown open. If a write remains
+		// outstanding, keep its single error guard until it completes or closes.
+		const deadline = setTimeout(resolveOnce, 250);
+		output.once("error", finish);
+		output.once("close", finish);
+		try {
+			output.write("\x1b]111\x07\x1b[0m\x1b[2J\x1b[3J\x1b[H\x1b[?25h", (error) => {
+				// A failed callback can precede an asynchronous _destroy. Retain the
+				// guard until its actual error/close event, even after shutdown resumes.
+				if (error) resolveOnce();
+				else finish();
+			});
+		} catch {
+			finish();
+		}
+	});
 }
 
 /**

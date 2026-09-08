@@ -176,10 +176,10 @@ everywhere else.
 
 ## Install
 
-AeroTUI is **cross-platform** — the same keyboard-driven experience on Linux,
-macOS and Windows. All it needs to run is [Bun](https://bun.sh) (>= 1.1.0); file
-paths, the "open in your viewer" actions, temp dirs and binary lookup are all
-platform-aware, so it behaves identically everywhere.
+AeroTUI targets Linux, macOS and Windows. Source development uses
+[Bun](https://bun.sh) **1.3.14 or newer**, Git and tar (with xz support).
+The full release platform acceptance matrix is still open; see the
+[release roadmap](docs/roadmap/RELEASE_ROADMAP.md).
 
 ### 1 · Install Bun
 
@@ -194,22 +194,30 @@ platform-aware, so it behaves identically everywhere.
 git clone https://github.com/sebishogun/aerotui.git
 cd aerotui
 bun install
-bun run dev            # TUI (needs the Bun runtime); `bun run build` makes the headless CLI
+bun run dev            # TUI; `bun run build` makes the standalone TUI/CLI/MCP executable
 ```
 
-On Linux/macOS, `scripts/install.sh` automates the rest after confirming Bun is
-already installed. System and AUR package managers remain interactive, remote
-bootstrap scripts are not executed, and unavailable XFOIL or Ollama packages
-fall back to official manual-install links rather than unverified archives. The
-OpenVSP helper uses a pinned official binary with checksum verification. Windows
-users install the optional engines below.
+The first `bun install` prepares the corrected OpenTUI native library using a
+checksum-pinned Zig compiler and source archive. Subsequent installs/builds reuse
+verified cached libraries; normal launches do not download or compile them.
+macOS source builds also require Xcode Command Line Tools. If lifecycle scripts
+were disabled, run `bun run native:prepare` before development. Compiled releases
+include their native libraries and do not require Bun or Zig on a student's machine.
+See [native build details](patches/opentui/README.md) for cache and cross-build requirements.
+
+For reviewed native Linux candidates, `scripts/install.sh` installs the exact
+archive selected by its release manifest without Bun or a checkout. It supports
+upgrade, repair, rollback and uninstall while preserving student work. See the
+[native installation guide](docs/guides/native-linux-installation.md) for local
+candidate commands and the remaining platform/publication requirements.
+The source commands above remain the development route on Linux/macOS/Windows.
 
 ### 2.5 · Git viewer (hunk)
 
 The **Git tab** uses [hunk](https://www.npmjs.com/package/hunkdiff) — a
 review-first terminal diff viewer — and embeds it as the project's git viewer
 (sets the repo's `core.pager` to `hunk pager`, so `git diff`/`log`/`show` render
-through it). `scripts/install.sh` installs it; to add it manually:
+through it). To add this optional viewer manually:
 
 ```bash
 npm i -g hunkdiff        # or: bun add -g hunkdiff
@@ -230,6 +238,11 @@ engines:
 
 Run **`aerotui doctor`** to see exactly which engines were found, and where, on
 your platform.
+
+For an existing SU2 installation, use the [SU2 setup guide](docs/guides/su2-setup.md)
+to review, verify and save the selected SU2/Gmsh pair. Explicit
+`aerotui doctor --feature su2 --verify` checks that the pair runs together;
+scientific CFD qualification remains incomplete.
 
 ## Usage
 
@@ -356,7 +369,7 @@ aerotui/
 | [API](docs/api/) | [NeuralFoil](docs/api/neuralfoil-api.md), [XFOIL](docs/api/xfoil-api.md), [OpenVSP](docs/api/openvsp-api.md), [MCP](docs/api/mcp-server.md) |
 | [Reference](docs/reference/) | [Commands](docs/reference/commands.md), [Keybindings](docs/reference/keybindings.md) |
 | [Guides](docs/guides/) | [Panels](docs/guides/PANELS_GUIDE.md), [Tools](docs/guides/TOOLS.md), [Languages & performance](docs/guides/LANGUAGES_AND_PERFORMANCE.md), [Quick reference](docs/guides/QUICK_REFERENCE.md), [Git & version control](docs/guides/GIT.md), [AI agent setup](docs/guides/AI_AGENT_INTEGRATION.md), [OpenVSP install](docs/guides/openvsp-integration-guide.md) |
-| [Roadmap](docs/roadmap/) | [Development plan](docs/roadmap/ROADMAP.md), [Quality plan](docs/roadmap/QUALITY_PLAN.md) |
+| [Roadmap](docs/roadmap/) | [Full release roadmap](docs/roadmap/RELEASE_ROADMAP.md), [Historical development plan](docs/roadmap/ROADMAP.md), [Quality plan](docs/roadmap/QUALITY_PLAN.md) |
 
 ## Development
 

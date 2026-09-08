@@ -1,6 +1,6 @@
-# Manual — OpenFOAM (CFD)
+# Manual — CFD with OpenFOAM and SU2
 
-> High-fidelity RANS in the terminal — minutes per point, resolves separation
+> Choose tools, inspect convergence and retain the evidence
 
 _advanced · 5 min read_
 
@@ -8,84 +8,85 @@ _Generated from `src/learn/content` — do not edit by hand (run `bun run docs:l
 
 <a id="what"></a>
 
-## What OpenFOAM is, and when it's worth the wait
+## What to learn before running CFD
 
-_Open-source C++ finite-volume CFD; reach for it when the cheap tools run out._
+_A completed solve, converged solution and qualified method are separate claims._
 
-OpenFOAM (Open Field Operation And Manipulation) is a large open-source CFD toolbox written in C++. AeroTUI's CFD tab drives it to run steady RANS (k-ω SST) on an airfoil: minutes per operating point versus XFOIL/NeuralFoil's milliseconds — the price of solving the actual (averaged) Navier–Stokes on a volume mesh. Reach for it when you've left the cheap tools' comfort zone: deep stall, large separation, strong 3-D or transonic effects.
+AeroTUI offers OpenFOAM and SU2 as separate CFD backends. CFD adds a volume mesh and computed flow fields to inspect, but its accuracy depends on geometry, mesh, physical model and numerical settings. No CFD configuration is currently qualified for release. The OpenFOAM tutorial route is a fixed kOmegaSST diagnostic; its completion does not qualify the owned mesh workflow or SU2.
 
-- Strength: resolves separation, stall, and complex flow the boundary-layer methods only approximate.
-- Cost: minutes per point, a mesh to build, a turbulence model to trust. Not for quick sweeps.
-- Place on the ladder: one rung below DNS, well above RANS-free methods. See 'CFD & Turbulence' and the approximation ladder.
+- Start by reading this guide and the CFD theory lesson. Neither requires installing or running a solver.
+- Choose one backend and inspect its setup. A detected executable, successful operation check and scientifically qualified method are different states.
+- Allow minutes to hours per point depending on the case and machine. Inspect one point before requesting a sweep.
+- Record geometry, conditions, solver version, model and reference definitions. Compare against appropriate measured reference data and assess mesh and geometry sensitivity.
 
-OpenFOAM finite-volume CFD.
+**See also:**
+
+- [CFD & Turbulence — convergence and wall resolution](cfd-theory.md#running-a-solve)
+
+Finite-volume modeling and numerical verification.
 
 - Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007 (2nd ed.)
 
 <a id="use"></a>
 
-## Run it from AeroTUI's CFD tab
+## Set up one backend and inspect a point
 
-_Solve a point, sweep a polar, and view the field in the terminal (GPU → kitty/sixel)._
+_Choose a backend, review conditions, run, inspect and save._
 
-Press 5 for the CFD tab. With OpenFOAM installed it drives a tutorial-based airfoil case; the results render in-terminal via WebGPU → kitty/sixel — the equivalent of ParaView's colored-field view, without leaving AeroTUI.
+Use :start to choose the CFD exercise, read its instructions and select OpenFOAM with field export or SU2 in Set up tools. The chooser installs nothing. Setup inspects that feature; verification and applying an existing installation are separate actions. Review the versions, platform requirements and exact proposed operation before applying a setup.
 
 ```text
-5            # go to the CFD tab
-r            # run ONE point — streams the solver log, then Cl/Cd/Cm
-p            # alpha-sweep polar (capped ~9 pts) → overlays on Analysis plots
-f            # cycle field view: none → surface → volume
-Shift+F      # cycle the coloured field: p, U, Ma, T, k …
-g  /  s      # velocity glyphs / streamlines over the field
-v            # open the case in ParaView (full external viewer)
-:foam <dir>  # load an EXTERNAL OpenFOAM case into the viewer
+5                 # CFD workspace
+b                 # cycle backend; read any disabled reason
+i / u             # inspect setup / refresh cached tool and support checks
+Enter             # engage a panel; Esc leaves it when no run is active
+j/k then h/l      # in Browser: choose and adjust a condition
+r                 # run one point; inspect completion and convergence
+Esc               # cancel an active run; wait for solver cleanup
+p / Shift+D       # polar sweep / edit its angle distribution
+Shift+B           # compare both backends sequentially when available
+[ / ]             # select a comparison result
+Shift+S           # save current CFD evidence to the Vault
 ```
 
-_CFD-tab controls. The in-terminal field viewer is ParaView-parity for the common views._
+_Current CFD workspace controls. Unsupported requests stay disabled; a setup pass does not qualify accuracy._
+
+1. Select the airfoil and review Reynolds number, angle, Mach, backend and fidelity. A preset changes actual model and numerical settings; the tutorial uses its fixed diagnostic setup. Follow the displayed compatibility reasons.
+2. After a run, read completion, convergence and support separately. An exit code of zero proves process completion. Residual and sustained force histories determine the recorded numerical convergence checks.
+3. Check wall resolution against the selected model and wall treatment. Retain clipping, mesh quality, warnings and unconverged results; do not hide them by choosing a shorter history window.
+4. Inspect reference definitions and uncertainty, then repeat with suitable mesh and geometry controls. Agreement between two solvers alone does not establish accuracy.
 
 > [!WARNING]
-> Windows: OpenFOAM is happiest in WSL2 (sudo apt install openfoam, or the openfoam.com Ubuntu packages) or Docker. Run AeroTUI inside the same WSL2 environment so it can find the solver. Native-Windows OpenFOAM builds exist but WSL2 is the smoother path.
-
-1. Before you believe a CFD number, check: residuals fell 3+ orders of magnitude and flattened (not stalled, not oscillating).
-2. The force history (Cl, Cd) is flat over the last iterations — a drifting force means an unconverged (or genuinely unsteady) flow.
-3. y⁺ of the first cell is in-band for the wall treatment (≈1 wall-resolved, ≈30–100 wall functions) — see CFD & Turbulence → the near-wall problem, and the worked y⁺ problem there.
-4. A mesh-refinement check on the case you care most about: if Cd moves when the mesh refines, the mesh was your answer.
-
-> [!TIP]
-> Sanity workflow: get the design right and fast in XFOIL/NeuralFoil, then spend the CFD minutes only on the few cases that matter (near stall, off-design) where the cheap methods are least trustworthy. Then apply the full verify/validate/record loop (XFOIL manual → Professional habits) — CFD's authority makes unverified CFD numbers extra dangerous.
-
-**Learn more:**
-
-- [OpenFOAM — User Guide](https://www.openfoam.com/documentation/user-guide)
-- [OpenFOAM — download / install](https://www.openfoam.com/download)
-- [ParaView (the external field viewer)](https://www.paraview.org/)
-
-AeroTUI's OpenFOAM CFD integration.
-
-- Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007 (2nd ed.)
+> Use the setup route's exact compatibility requirements. OpenFOAM distributions and versions are not interchangeable. Native Windows, WSL and other platform installation acceptance remain release work; an arbitrary package named openfoam is not proof that AeroTUI's selected route will work.
 
 <a id="reading-the-fields"></a>
 
-## Reading the in-terminal field views
+## Read fields with their units and provenance
 
-_Surface vs volume, which scalar to color by, and what a healthy airfoil flow field looks like._
+_Inspect the selected result and its actual exported fields._
 
-The CFD tab renders the solved fields directly in the terminal (GPU → kitty/sixel), and reading them is a skill worth naming. Pressing f cycles three modes: NONE (text results only), SURFACE (the scalar painted on the airfoil skin itself), and VOLUME (a constant-span slice through the flow around the airfoil — the classic contour view). Shift+F cycles which scalar is colored: pressure p, velocity magnitude U, Mach Ma, and whatever other fields the case carries. A viridis colorbar shows the live value range — always read it first, because the same picture with a different range means a different flow.
+The in-terminal OpenFOAM field viewer uses CPU rendering by default and a supported terminal graphics path; WebGPU is experimental. SU2 field artifacts can be opened in ParaView when exported. These views do not replace all of ParaView's tools, and a plausible image is not an accuracy test.
 
-- Pressure (p), volume view — the signature airfoil picture: a bright stagnation blob at the leading edge, a dark suction pocket over the forward upper surface, and pressure recovering toward the trailing edge. A suction pocket that ends abruptly mid-chord is your separation warning.
-- Velocity (U), volume view — the mirror image (fast where p is low), plus the WAKE: a slow streak trailing the airfoil. A thin wake means low drag; a thick or wavering one means separation or an unconverged solve.
-- Surface view — the same scalars painted on the skin: the stagnation point's exact location (it moves down and under the nose as α rises, as the lift theory predicted) and the suction footprint.
-- g overlays velocity GLYPHS (arrows, length ∝ speed) and s seeds STREAMLINES from an inlet rake — both compose over the colored field; arrows/drag rotate the view.
-- v hands the same case to ParaView when you need the full external toolset; :foam <dir> loads any external OpenFOAM case into these same views.
+```text
+f                 # OpenFOAM field view: none, surface, volume
+Shift+F           # cycle the case's field variable
+g / s             # velocity glyphs / streamlines
+v                 # open the selected case or field artifact in ParaView
+:foam <path>      # inspect an external OpenFOAM case
+x                 # leave the external case and return to your run
+```
 
-> [!TIP]
-> A five-second sanity read before trusting any number: stagnation point where it should be, suction pocket smooth, wake thin and straight, and the colorbar range physically plausible (Cp-like pressures, not thousands of pascals of nonsense). If the picture fails this glance, the coefficients it produced are not worth reading.
+_Field controls depend on the selected result and available exported data._
+
+- Read the field name, units, legend range and selected result first. Dimensional pressure, kinematic pressure and pressure coefficient are different quantities; do not compare their raw color ranges.
+- Check geometry alignment, the domain and the near-wall region. Inspect pressure and velocity together; a smooth picture can conceal an unconverged or under-resolved solution.
+- A wake or pressure feature is something to investigate, not proof of drag, separation or stall accuracy. Use force histories, wall quantities and appropriate reference comparisons.
+- An externally loaded case has its own geometry, units and conditions. Verify its provenance before comparing it with the current airfoil's result.
 
 **See also:**
 
-- [CFD & Turbulence — running a solve (residuals, y⁺)](cfd-theory.md#running-a-solve)
-- [How a Wing Makes Lift — the stagnation point & suction the views show](how-wings-lift.md#cambridge)
+- [How a Wing Makes Lift — pressure and streamline curvature](how-wings-lift.md#cambridge)
 
-Field-view interpretation for airfoil RANS results.
+Interpretation requires the physical model and numerical evidence.
 
 - Versteeg, H. K. & Malalasekera, W., *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, Pearson, 2007 (2nd ed.)

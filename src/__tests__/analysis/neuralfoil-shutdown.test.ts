@@ -130,7 +130,7 @@ describe("coordinator integration", () => {
 				calls.push("cleanup");
 				shutdownNeuralFoil();
 			},
-			restoreTerminal: () => calls.push("restore"),
+			restoreTerminal: () => { calls.push("restore"); },
 			setExitCode: (code) => calls.push(`exit:${code}`),
 		});
 		const dispose = wireTerminalSignals(emitter, (code) => {
@@ -188,7 +188,7 @@ describe("coordinator integration", () => {
 				calls.push("cleanup:neuralfoil");
 				shutdownNeuralFoil();
 			},
-			restoreTerminal: () => calls.push("restore"),
+			restoreTerminal: () => { calls.push("restore"); },
 			setExitCode: () => {},
 		});
 

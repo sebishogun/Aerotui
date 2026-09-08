@@ -11,6 +11,7 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
+import { Show } from "solid-js";
 import type { TestRendererSetup } from "@opentui/core/testing";
 import { testRender, useKeyboard } from "@opentui/solid";
 import { SettingsOverlay } from "../../tui/components/SettingsOverlay";
@@ -18,6 +19,8 @@ import {
 	closeSettings,
 	openSettings,
 	state,
+	setEngine,
+	setAutoEngine,
 } from "../../tui/stores/appStore";
 import { handleGlobalEscapeKey } from "../../tui/global-interrupt-keys";
 
@@ -35,7 +38,7 @@ function SettingsHarness() {
 	useKeyboard((key) => {
 		if (handleGlobalEscapeKey(key)) return;
 	});
-	return <SettingsOverlay />;
+	return <Show when={state.settingsOpen}><SettingsOverlay /></Show>;
 }
 
 function press(name: string, sequence: string): void {
@@ -73,11 +76,19 @@ describe("SettingsOverlay Escape dispatch (Section-8 F7)", () => {
 		await setup.flush();
 		expect(state.settingsEditingOpen).toBe(true);
 
+		// Edit the real text node before cancelling; this used to throw while mounting.
+		const originalRe = state.analysisSettings.Re;
+		press("backspace", "\x7f");
+		press("5", "5");
+		await setup.flush();
+		expect(setup.captureCharFrame()).toContain("1000005_");
+
 		// First Esc: the overlay cancels the edit, Settings stays open.
 		pressEscape();
 		await setup.flush();
 		expect(state.settingsOpen).toBe(true);
 		expect(state.settingsEditingOpen).toBe(false);
+		expect(state.analysisSettings.Re).toBe(originalRe);
 
 		// Second Esc: no edit active — the overlay closes.
 		pressEscape();
@@ -100,5 +111,33 @@ describe("SettingsOverlay Escape dispatch (Section-8 F7)", () => {
 		await setup.flush();
 		expect(state.settingsOpen).toBe(false);
 		expect(state.settingsEditingOpen).toBe(false);
+	});
+});
+
+describe("SettingsOverlay automatic engine selection", () => {
+	test.each([[120, 40], [80, 24]])("%dx%d: engine choices stay visible and keyboard changes apply", async (width, height) => {
+		setEngine("auto");
+		setAutoEngine("neuralfoil");
+		setup = await testRender(() => <SettingsHarness />, { width, height });
+		openSettings();
+		await setup.flush();
+		press("tab", "\t");
+		press("tab", "\t");
+		await setup.flush();
+		expect(setup.captureCharFrame()).toContain("Analysis Engine");
+		for (const label of ["Auto", "NeuralFoil", "XFOIL", "Analytical", "CFD (OpenFOAM)", "CFD (SU2)"]) {
+			expect(setup.captureCharFrame()).toContain(label);
+		}
+		for (const target of ["xfoil", "analytical", "neuralfoil"]) {
+			press("l", "l");
+			await setup.flush();
+			expect(setup.captureCharFrame()).toContain(`Auto (h/l): ${target}`);
+		}
+		press("h", "h");
+		press("return", "\r");
+		await setup.flush();
+		expect(state.analysisSettings.engine).toBe("auto");
+		expect(state.analysisSettings.autoEngine).toBe("analytical");
+		setAutoEngine("neuralfoil");
 	});
 });

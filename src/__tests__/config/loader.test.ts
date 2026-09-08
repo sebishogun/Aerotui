@@ -4,6 +4,9 @@
  * exercised here to avoid touching ~/.config).
  */
 
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { describe, expect, test } from "bun:test";
 import {
 	type KeyBinding,
@@ -85,5 +88,28 @@ describe("config path accessors", () => {
 		const p = getConfigFilePath();
 		expect(p.length).toBeGreaterThan(0);
 		expect(p).toContain("aerotui");
+	});
+});
+
+
+describe("config engine validation", () => {
+	test("legacy CFD auto targets normalize; explicit engines and unrelated defaults survive", async () => {
+		const root = mkdtempSync(join(tmpdir(), "aerotui-auto-config-"));
+		try {
+			mkdirSync(join(root, "aerotui"));
+			for (const value of ["openfoam", "su2", "auto", "invalid", "xfoil"]) {
+				writeFileSync(join(root, "aerotui", "config.toml"), `[analysis]\nengine = "openfoam"\nautoEngine = "${value}"\nRe = 2000000\n`);
+				// A child owns its XDG root and module cache; other tests/user settings are untouched.
+				const child = Bun.spawn([process.execPath, "-e", 'import { loadConfig } from "./src/config/loader.ts"; console.log(JSON.stringify(loadConfig().analysis));'], {
+					cwd: join(import.meta.dir, "../../.."), env: { ...process.env, XDG_CONFIG_HOME: root }, stdout: "pipe", stderr: "pipe",
+				});
+				const output = await new Response(child.stdout).text();
+				expect(await child.exited).toBe(0);
+				const config = JSON.parse(output);
+				expect(config.engine).toBe("openfoam");
+				expect(config.autoEngine).toBe(value === "xfoil" ? "xfoil" : "neuralfoil");
+				expect(config.Re).toBe(2e6);
+			}
+		} finally { rmSync(root, { recursive: true, force: true }); }
 	});
 });

@@ -16,8 +16,8 @@
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/solid";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
-import { type EngineType, PANEL_PRESETS, type PanelPreset } from "../../core/types";
-import { ENGINES, engineByCommand, type EngineDef } from "../../core/engines";
+import { PANEL_PRESETS, type PanelPreset } from "../../core/types";
+import { ENGINES, AUTO_ENGINE_VALUES, isAutoEngine, engineByCommand, type EngineDef } from "../../core/engines";
 import {
 	openFigureStudio,
 	openAlphaDist,
@@ -28,6 +28,8 @@ import {
 	openExport,
 	openHelp,
 	openSettings,
+	openSetup,
+	openExerciseChooser,
 	openPpar,
 	openPointEditor,
 	refineCurrentAirfoil,
@@ -90,6 +92,7 @@ import { savePolarToVault, deletePolarFromVault } from "../stores/appStore";
 import { scaleThickness, scaleCamber, setThickness, deflectFlap } from "../../core/geometry";
 import type { Airfoil, AirfoilCoordinates, SweepVar } from "../../core/types";
 import { getChatHistoryDB } from "../../data/chat-history-db";
+import { isFeatureId } from "../../integrations/deps/catalog";
 import {
 	deleteAllChatSessions,
 	deleteChatSession,
@@ -159,6 +162,19 @@ function engineCommand(e: EngineDef): CommandDef {
 }
 
 const COMMANDS: CommandDef[] = [
+	{
+		name: "start", aliases: ["exercises"], description: "Choose a student exercise, read offline or set up its tools",
+		usage: ":start", category: "app",
+		action: (_args, close) => { close(); openExerciseChooser(); },
+	},
+	{
+		name: "setup", aliases: ["doctor"], description: "Check feature setup or select a verified CFD installation",
+		usage: ":setup [feature]", category: "app", hasArgs: true, argHint: "su2, openfoam, neuralfoil, ...",
+		action: (args, close) => {
+			if (args.length > 1 || args[0] && !isFeatureId(args[0])) { setStatusMessage("Unknown feature. Use :setup, then f to choose a feature."); return; }
+			close(); openSetup(args[0]);
+		},
+	},
 	// Navigation
 	{
 		name: "airfoils",
@@ -498,15 +514,15 @@ const COMMANDS: CommandDef[] = [
 				}
 				case "autoengine":
 				case "auto": {
-					// What ":auto"/auto-mode resolves to (never "auto" itself).
+					// Automatic section analysis excludes expensive CFD engines.
 					const def = engineByCommand(value);
-					if (!def || def.value === "auto") {
+					if (!def || !isAutoEngine(def.value)) {
 						setStatusMessage(
-							`Auto resolves to: ${ENGINES.filter((x) => x.value !== "auto").map((x) => x.command).join("|")}`,
+							`Auto resolves to: ${AUTO_ENGINE_VALUES.join("|")}. Select CFD explicitly.`,
 						);
 						return;
 					}
-					setAutoEngine(def.value as Exclude<EngineType, "auto">);
+					setAutoEngine(def.value);
 					setStatusMessage(`Auto → ${def.value} (${def.blurb})`);
 					close();
 					break;
@@ -2672,9 +2688,14 @@ export function CommandMode(props: CommandModeProps) {
 				paddingRight={2}
 				flexDirection="row"
 				justifyContent="space-between"
+				flexShrink={0}
 			>
-				<text fg="#ffffff" attributes={TextAttributes.BOLD}>Command Mode</text>
-				<text fg="#e0e0ff">↑/↓:navigate  Ctrl+J/K:airfoil  Tab:complete  Enter:run  Esc:close</text>
+				<text fg="#ffffff" flexShrink={0} attributes={TextAttributes.BOLD}>Command Mode</text>
+				<text fg="#e0e0ff" flexShrink={0}>
+					{terminalDimensions().width >= 140
+						? "↑/↓:navigate  Ctrl+J/K:airfoil  Tab:complete  Enter:run  Esc:close"
+						: "Tab:complete Enter:run Esc:close"}
+				</text>
 			</box>
 			
 			{/* Input line */}

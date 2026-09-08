@@ -14,13 +14,23 @@
  * fake git/cmake/swig/make/nproc. No installs, network, or host config.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { checkVSPAvailability, clearStatusCache, runVSPPythonScript } from "../../../integrations/openvsp/service";
 import { VSPInstaller, type PlatformInfo, type InstallProgress } from "../../../integrations/openvsp/installer";
 import { getCachedOpenVSPProbe, invalidateOpenVSPProbe } from "../../../integrations/deps/probe-cache";
+
+const runtimeMetadataWriter = `import {statSync,writeFileSync} from 'node:fs';
+import {dirname,join} from 'node:path';
+const [script,mode]=Bun.argv.slice(-2);const root=dirname(process.env.FAKE_PY_MODE!);
+const path=join(root,'python3');const s=statSync(path,{bigint:true});
+const value=mode.includes('installed')?{version:'3.46.0-'+(mode.match(/v[0-9]/)?.[0]??'base'),solverDirectory:root,
+ files:{[path]:[s.dev,s.ino,s.mode,s.size,s.mtimeNs,s.ctimeNs].join(':')}}:{problem:'missing-package'};
+writeFileSync(join(dirname(script),'result.json'),JSON.stringify(value));`;
+const runtimeFixtureQuote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+const runtimeFixtureCommand = `${runtimeFixtureQuote(process.execPath)} --eval ${runtimeFixtureQuote(runtimeMetadataWriter)}`;
 
 let root = "";
 let restore: (() => void) | null = null;
@@ -107,6 +117,14 @@ exec /usr/bin/which "$@"
 // installs, and the bridge script runner.
 const FAKE_PYTHON = `#!/bin/sh
 mode=$(cat "$FAKE_PY_MODE" 2>/dev/null)
+case "$1" in
+ */aerotui-openvsp-check-*/check.py)
+  printf '%s\n' "$mode" > "$FAKE_PY_MODE.snapshot"
+  case "$mode" in *slow*) sleep 0.4 ;; esac
+  ${runtimeFixtureCommand} "$1" "$mode"
+  exit $?
+  ;;
+esac
 case "$*" in
   *"import openvsp"*) printf '%s\n' "$mode" > "$FAKE_PY_MODE.snapshot" ;;
 esac
@@ -186,6 +204,7 @@ beforeEach(() => {
 	process.env.FAKE_PY_MODE = join(root, "mode");
 	process.env.AEROTUI_NO_VERSION_MANAGER_PYTHONS = "1";
 	writeFileSync(join(root, "mode"), "absent");
+ writeExec("vspaero", "#!/bin/sh\nexit 0\n");
 	invalidateOpenVSPProbe();
 	clearStatusCache();
 });
@@ -205,6 +224,24 @@ afterEach(() => {
 });
 
 describe("checkVSPAvailability (async bounded probe)", () => {
+	test("a managed vspscript executable is never advertised as the desktop GUI", async () => {
+		installFixture({ python3: FAKE_PYTHON });
+		process.env.AEROTUI_PYTHON = join(root, "python3");
+		const appHome = join(root, "home");
+		mkdirSync(join(appHome, ".local/bin"), { recursive: true });
+		const scriptPath = join(appHome, ".local/bin/vspscript");
+		writeFileSync(scriptPath, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+		const priorHome = process.env.HOME;
+		try {
+			process.env.HOME = appHome;
+			const status = await checkVSPAvailability();
+			expect(status.executablePath).not.toBe(scriptPath);
+		} finally {
+			if (priorHome === undefined) delete process.env.HOME;
+			else process.env.HOME = priorHome;
+		}
+	});
+
 	test("does not block the event loop (slow which + fake python)", async () => {
 		installFixture({ which: SLOW_WHICH, python3: FAKE_PYTHON });
 		writeFileSync(join(root, "mode"), "installed slow");
@@ -236,7 +273,7 @@ describe("checkVSPAvailability (async bounded probe)", () => {
 		const fresh = await checkVSPAvailability();
 		expect(fresh.version).toBe("3.46.0-v2");
 		const late = await stale;
-		expect(late.version).toBe("3.46.0-v1"); // the caller still gets its view
+		expect(late.pythonApiAvailable).toBe(false); // invalidated evidence cannot select the old runtime
 		const now = await checkVSPAvailability();
 		expect(now.version).toBe("3.46.0-v2"); // cache NOT clobbered by the stale probe
 	}, 10000);

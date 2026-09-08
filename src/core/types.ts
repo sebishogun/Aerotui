@@ -104,7 +104,19 @@ export interface FlowConditions {
 /**
  * Single-point aerodynamic analysis result
  */
+/** Compact CFD verdict and reference; histories remain in the CFD result store. */
+export interface CfdAnalysisInfo {
+	resultId: string;
+	status: "completed" | "cancelled" | "timed-out" | "diverged" | "failed";
+	support: "qualified" | "diagnostic-only" | "unsupported";
+	convergence: "converged" | "unconverged" | "periodic" | "indeterminate";
+	reasons: readonly string[];
+	physicalContract: string;
+}
+
 export interface AeroResult {
+	/** Present only for explicit CFD analysis. */
+	cfd?: CfdAnalysisInfo;
 	/** Angle of attack [degrees] */
 	alpha: number;
 	/** Lift coefficient */
@@ -118,8 +130,8 @@ export interface AeroResult {
 	/** Transition location on lower surface (x/c) */
 	Bot_Xtr: number;
 	/** Analysis source */
-	source: "neuralfoil" | "xfoil" | "analytical" | "openfoam";
-	/** Convergence status (for XFOIL) */
+	source: Exclude<EngineType, "auto">;
+	/** Convergence status (XFOIL and CFD) */
 	converged?: boolean;
 	/** Confidence score (for NeuralFoil, 0-1) */
 	analysis_confidence?: number;
@@ -142,6 +154,16 @@ export type SweepVar = "alpha" | "cl" | "re" | "mach";
  * Polar (multi-point alpha sweep)
  */
 export interface Polar {
+	/** CFD sweep accounting, including failures that have no coefficient result. */
+	cfd?: {
+		requestedPoints: number;
+		completedPoints: number;
+		failures: readonly { alpha: number; error: string }[];
+		/** Unfinished points, including a cancelled in-flight point. */
+		remainingAlphas: readonly number[];
+		/** Exact unfinished conditions for Reynolds/Mach sweeps. */
+		remainingConditions?: readonly { alpha: number; Re: number; Mach: number }[];
+	};
 	/** Airfoil analyzed */
 	airfoil: Airfoil;
 	/** Reynolds number */
@@ -153,12 +175,12 @@ export interface Polar {
 	/** Individual analysis points */
 	points: AeroResult[];
 	/** Analysis source */
-	source: "neuralfoil" | "xfoil" | "analytical" | "openfoam";
+	source: Exclude<EngineType, "auto">;
 	/** Timestamp */
 	timestamp: Date;
 	/**
-	 * Convergence statistics (XFOIL, and OpenFOAM polars: `totalPoints` is the
-	 * requested sweep size, `convergedPoints` the kept points, `failedAlphas`
+	 * Convergence statistics (XFOIL and CFD polars: `totalPoints` is the
+	 * requested sweep size, `convergedPoints` the converged points, `failedAlphas`
 	 * the diverged/failed angles — non-completed points are omitted from
 	 * `points`, never reinterpreted as converged).
 	 */
@@ -220,12 +242,12 @@ export interface PolarCharacteristics {
 // Analysis Engine Types
 // =============================================================================
 
-export type EngineType =
-	| "neuralfoil"
-	| "xfoil"
-	| "analytical"
-	| "openfoam"
-	| "auto";
+/** Engines eligible for ordinary automatic section analysis. CFD is explicit. */
+export type AutoEngineType = "neuralfoil" | "xfoil" | "analytical";
+
+export type CfdEngineType = "openfoam" | "su2";
+
+export type EngineType = AutoEngineType | CfdEngineType | "auto";
 
 export type NeuralFoilModelSize =
 	| "xxsmall"
@@ -291,8 +313,8 @@ export interface AnalysisSettings {
 	wakeLength: number;
 	/** Analysis engine */
 	engine: EngineType;
-	/** What "auto" resolves to (configurable; never "auto"). Default neuralfoil. */
-	autoEngine: Exclude<EngineType, "auto">;
+	/** What "auto" resolves to (CFD excluded). Default neuralfoil. */
+	autoEngine: AutoEngineType;
 	/** NeuralFoil model size */
 	modelSize: NeuralFoilModelSize;
 	/** Viscous mode (true) or inviscid (false) */
@@ -405,9 +427,9 @@ export interface AnalysisConfig {
 	panelParams?: PanelParameters;
 	/** Retry strategy for XFOIL convergence */
 	retryStrategy?: RetryStrategy;
-	/** What "auto" resolves to (configurable). Never "auto" itself. Default
+	/** What "auto" resolves to (configurable, CFD excluded). Default
 	 *  "neuralfoil". Set via `:set autoengine <x>` or config.toml [analysis]. */
-	autoEngine?: Exclude<EngineType, "auto">;
+	autoEngine?: AutoEngineType;
 	/** Reynolds number — reaches the OpenFOAM engine (which needs it explicitly). */
 	Re?: number;
 	/**
@@ -618,6 +640,10 @@ export interface AppState {
 	searchQuery: string;
 	/** Help overlay open */
 	helpOpen: boolean;
+	exerciseChooserOpen: boolean;
+	exerciseChooserDismissed: boolean;
+	setupOpen: boolean;
+	setupFeature: string;
 	/** Design snapshot gallery overlay. */
 	designSnapshotsOpen: boolean;
 	/** FEA run-history overlay (Structures workbench). */

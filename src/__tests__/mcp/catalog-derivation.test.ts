@@ -11,12 +11,21 @@
 import { describe, expect, test } from "bun:test";
 import { z, type ZodType } from "zod";
 import { TOOL_CATALOG, deriveParameters, type ToolCatalogEntry } from "../../mcp/catalog";
+import { ENGINES } from "../../core/engines";
 import { MCP_TOOLS } from "../../mcp/tools-registry";
 import { TOOL_REGISTRY } from "../../mcp/server";
 
 const catalogOf = TOOL_CATALOG as Record<string, ToolCatalogEntry>;
 
 describe("deriveParameters (zod schema → catalogue metadata)", () => {
+	test("VSPAERO exposes and validates moment reference, wake and CPU inputs", () => {
+		const schema = z.object(TOOL_CATALOG.vsp_run_vspaero.schema);
+		const args = { alpha: [0, 4], analysisType: "panel", cgLocation: [.4, .1, -.2], numWakeIterations: 9, numCpuThreads: 2 };
+		expect(schema.parse(args)).toMatchObject(args);
+		for (const invalid of [{ cgLocation: [0, 1] }, { numWakeIterations: 2 }, { numCpuThreads: 1.5 }]) {
+			expect(schema.safeParse({ ...args, ...invalid }).success).toBe(false);
+		}
+	});
 	test("derives names, required, default, enum, type and description from the schema", () => {
 		const params = deriveParameters({
 			airfoil: z.string().describe("NACA designation"),
@@ -55,6 +64,11 @@ describe("deriveParameters (zod schema → catalogue metadata)", () => {
 });
 
 describe("catalogue ↔ registered-schema parity (no drift possible)", () => {
+	test("generic coefficient engine schemas derive all six choices from the shared registry", () => {
+		for (const name of ["analyze_airfoil", "generate_polar", "batch_analyze"] as const) {
+			expect(deriveParameters(TOOL_CATALOG[name].schema).find(parameter => parameter.name === "engine")?.enum).toEqual(ENGINES.map(engine => engine.value));
+		}
+	});
 	test("registered tools and catalogue tools are the same set", () => {
 		const registered = new Set(Object.values(TOOL_REGISTRY).flat().map((t) => t.name));
 		const catalogued = new Set(Object.keys(TOOL_CATALOG));

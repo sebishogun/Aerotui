@@ -1,0 +1,13 @@
+diff --git a/package.json b/package.json
+index 2b5ba7e81db7511c207e737bfc6fc2cb11de6a92..8b02f4d2331a53671410ee33152d8ec3d68dd777 100644
+--- a/package.json
++++ b/package.json
+@@ -38,7 +38,7 @@
+     "tinybench": "6.0.2"
+   },
+   "peerDependencies": {
+-    "typescript": "^5"
++    "typescript": "^5 || ^7.0.2"
+   },
+   "prettier": {
+     "semi": false,

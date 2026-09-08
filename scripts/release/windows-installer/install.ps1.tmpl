@@ -1,0 +1,284 @@
+#requires -Version 5.1
+<#
+.SYNOPSIS
+Install a verified standalone AeroTUI Windows x64 archive for the current user.
+.DESCRIPTION
+Use -Version with an exact release, or supply -Manifest and -Archive together
+for a reviewed local candidate. -Plan previews without downloading or installing.
+-VerifyOnly verifies local Windows artifacts on any PowerShell host, without
+execution or installation. Native Windows acceptance and signing remain pending.
+.EXAMPLE
+.\install.ps1 -Version 0.7.2 -Manifest C:\candidate\candidate-manifest.json -Archive C:\candidate\aerotui-0.7.2-windows-x64.zip -Plan
+.EXAMPLE
+.\install.ps1 -Rollback
+.EXAMPLE
+.\install.ps1 -Uninstall
+#>
+[CmdletBinding()]
+param(
+    [string]$Version,
+    [string]$Manifest,
+    [string]$Archive,
+    [string]$Prefix,
+    [switch]$Plan,
+    [switch]$Yes,
+    [switch]$Rollback,
+    [switch]$Uninstall,
+    [switch]$VerifyOnly
+)
+Set-StrictMode -Version 2.0
+$ErrorActionPreference = 'Stop'
+
+if ($Rollback -and $Uninstall) { throw 'Choose one operation: install, rollback or uninstall.' }
+if (($Rollback -or $Uninstall) -and ($Version -or $Manifest -or $Archive -or $VerifyOnly)) { throw 'Rollback/uninstall do not accept candidate or version options.' }
+if (-not ($Rollback -or $Uninstall) -and $Version -cnotmatch '\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\z') { throw 'Specify an exact -Version, for example 0.7.2.' }
+if ($Archive -and -not $Manifest) { throw '-Archive requires its matching -Manifest.' }
+if ($VerifyOnly -and (-not $Manifest -or -not $Archive -or $Plan -or $Prefix -or $Yes)) { throw '-VerifyOnly requires local -Manifest, -Archive and -Version only.' }
+$windowsHost = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
+if (-not $VerifyOnly -and (-not $windowsHost -or -not [Environment]::Is64BitProcess -or $env:PROCESSOR_ARCHITECTURE -cne 'AMD64')) {
+    throw 'Install using native x64 Windows PowerShell 5.1 or PowerShell 7. Windows ARM64/emulation is not qualified.'
+}
+
+# A generated, self-contained helper: the student needs no C# SDK or sidecar.
+$helperSource = @'
+@@HELPER_SOURCE@@
+'@
+if (-not ('AeroTuiInstaller.Artifacts' -as [type])) {
+    if ($PSVersionTable.PSEdition -eq 'Desktop') {
+        Add-Type -TypeDefinition $helperSource -ReferencedAssemblies 'System.dll','System.Core.dll','System.Net.Http.dll','System.IO.Compression.dll'
+    } else {
+        Add-Type -TypeDefinition $helperSource
+    }
+}
+if (-not $VerifyOnly) {
+    try { $nativeX64 = [AeroTuiInstaller.PrivateDirectory]::IsNativeX64() }
+    catch { throw 'This installer requires Windows 10 version 1709 or newer, with native architecture detection available.' }
+    if (-not $nativeX64) { throw 'Native Windows x64 is required; ARM64 and emulated targets need separate qualification.' }
+}
+
+function Assert-RegularFile([string]$LiteralPath, [long]$Maximum) {
+    $item = Get-Item -LiteralPath $LiteralPath -Force -ErrorAction Stop
+    if ($item -isnot [IO.FileInfo] -or $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or $item.Length -gt $Maximum) {
+        throw "Expected a bounded regular file without a link: $LiteralPath"
+    }
+    $parent = $item.Directory
+    while ($null -ne $parent) {
+        if (($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "Linked input directory is refused: $($parent.FullName)" }
+        $parent = $parent.Parent
+    }
+    return $item.FullName
+}
+function Read-SelectedArtifact([string]$LiteralPath, [string]$Requested, [bool]$Remote) {
+    $path = Assert-RegularFile $LiteralPath 1048576
+    return [AeroTuiInstaller.Artifacts]::ReadManifest([AeroTuiInstaller.FileOperations]::ReadBounded($path, 1048576), $Requested, $Remote)
+}
+if ($VerifyOnly) {
+    $selected = Read-SelectedArtifact $Manifest $Version $false
+    $archivePath = Assert-RegularFile $Archive ([AeroTuiInstaller.Artifacts]::MaxArchive)
+    [AeroTuiInstaller.Artifacts]::VerifyArchive($archivePath, $selected, $null)
+    [pscustomobject]@{ verified = $true; nativeExecution = $false; target = 'bun-windows-x64'; version = $selected.Version;
+        executableSha256 = $selected.ExecutableSha256; archiveSha256 = $selected.ArchiveSha256 } | ConvertTo-Json -Compress
+    return
+}
+
+$script:userSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$script:trustedSids = @($script:userSid, 'S-1-5-18', 'S-1-5-32-544')
+function Assert-DirectoryAcl([string]$LiteralPath, [bool]$Private) {
+    $acl = Get-Acl -LiteralPath $LiteralPath
+    if ($Private -and $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $script:userSid) { throw "Directory must belong to this user: $LiteralPath" }
+    $dangerous = [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [Security.AccessControl.FileSystemRights]::ChangePermissions -bor [Security.AccessControl.FileSystemRights]::TakeOwnership
+    if ($Private) {
+        $dangerous = $dangerous -bor [Security.AccessControl.FileSystemRights]::WriteData -bor [Security.AccessControl.FileSystemRights]::AppendData -bor [Security.AccessControl.FileSystemRights]::WriteAttributes -bor [Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor [Security.AccessControl.FileSystemRights]::Delete
+    }
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if (($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) { continue }
+        if ($rule.AccessControlType -eq [Security.AccessControl.AccessControlType]::Allow -and $script:trustedSids -notcontains $rule.IdentityReference.Value -and ($rule.FileSystemRights -band $dangerous) -ne 0) {
+            throw "Another user/group can change the installation directory: $LiteralPath"
+        }
+    }
+}
+function Assert-DestinationPath([string]$LiteralPath) {
+    $current = [IO.DirectoryInfo]::new($LiteralPath)
+    while ($null -ne $current) {
+        if (Test-Path -LiteralPath $current.FullName) {
+            $item = Get-Item -LiteralPath $current.FullName -Force
+            if (-not $item -isnot [IO.FileInfo] -or $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "Linked or non-directory destination is refused: $($current.FullName)" }
+            Assert-DirectoryAcl $current.FullName $false
+        }
+        $current = $current.Parent
+    }
+}
+function New-PrivateDirectory([string]$LiteralPath) {
+    Assert-DestinationPath $LiteralPath
+    if (-not (Test-Path -LiteralPath $LiteralPath)) {
+        $parent = [IO.Path]::GetDirectoryName($LiteralPath)
+        if (-not (Test-Path -LiteralPath $parent)) { New-PrivateDirectory $parent }
+        [AeroTuiInstaller.PrivateDirectory]::Create($LiteralPath, $script:userSid)
+    }
+    Assert-DirectoryAcl $LiteralPath $true
+}
+function Assert-ManagedFile([string]$LiteralPath, [long]$Maximum) {
+    $resolved = Assert-RegularFile $LiteralPath $Maximum
+    Assert-DirectoryAcl ([IO.Path]::GetDirectoryName($resolved)) $true
+    $acl = Get-Acl -LiteralPath $resolved
+    if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $script:userSid) { throw "Managed file must belong to this user: $resolved" }
+    $dangerous = [Security.AccessControl.FileSystemRights]::Write -bor [Security.AccessControl.FileSystemRights]::Delete -bor [Security.AccessControl.FileSystemRights]::ChangePermissions -bor [Security.AccessControl.FileSystemRights]::TakeOwnership
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if ($rule.AccessControlType -eq [Security.AccessControl.AccessControlType]::Allow -and $script:trustedSids -notcontains $rule.IdentityReference.Value -and ($rule.FileSystemRights -band $dangerous) -ne 0) { throw "Another user/group can change a managed file: $resolved" }
+    }
+}
+function Assert-PrivateTree([string]$LiteralPath) {
+    if (-not (Test-Path -LiteralPath $LiteralPath)) { return }
+    # Inspect before recursively removing; never traverse a junction/reparse point.
+    $queue = [Collections.Generic.Queue[string]]::new(); $queue.Enqueue($LiteralPath)
+    while ($queue.Count -gt 0) {
+        $directory = $queue.Dequeue(); Assert-DestinationPath $directory; Assert-DirectoryAcl $directory $true
+        foreach ($child in Get-ChildItem -LiteralPath $directory -Force) {
+            if (($child.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "Linked managed entry was preserved: $($child.FullName)" }
+            if ($child.PSIsContainer) { $queue.Enqueue($child.FullName) }
+            else { Assert-ManagedFile $child.FullName ([AeroTuiInstaller.Artifacts]::MaxArchive) }
+        }
+    }
+}
+function Remove-PrivateTree([string]$LiteralPath) {
+    if (-not (Test-Path -LiteralPath $LiteralPath)) { return }
+    Assert-PrivateTree $LiteralPath
+    Remove-Item -LiteralPath $LiteralPath -Recurse -Force
+}
+
+if (-not $Prefix) { $Prefix = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\AeroTUI' }
+$Prefix = $Prefix.Replace('/', '\').TrimEnd('\')
+if ($Prefix -cnotmatch '\A[A-Za-z]:\\[^\x00-\x1f"<>|?*:]+\z' -or $Prefix.Length -gt 140) { throw 'Prefix must be a local absolute Windows drive path of at most 140 characters, without device, UNC or stream syntax.' }
+foreach ($part in $Prefix.Substring(3).Split('\')) {
+    if (-not $part -or $part -match '[. ]$' -or $part -in @('.', '..') -or $part -match '\A(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)') { throw 'Prefix contains a reserved or ambiguous Windows path component.' }
+}
+if ([IO.Path]::GetFullPath($Prefix) -cne $Prefix) { throw 'Prefix must be a canonical absolute path.' }
+$drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($Prefix))
+if ($drive.DriveType -ne [IO.DriveType]::Fixed -or $drive.DriveFormat -ne 'NTFS') { throw 'Use a local NTFS drive for atomic installation and rollback.' }
+Assert-DestinationPath $Prefix
+$bin = Join-Path $Prefix 'bin'; $runtime = Join-Path $Prefix 'runtime'; $entry = Join-Path $bin 'aerotui.exe'
+$marker = Join-Path $runtime 'managed-layout.txt'; $previous = Join-Path $runtime 'previous.exe'; $releases = Join-Path $runtime 'releases'
+$operation = if ($Rollback) { 'rollback' } elseif ($Uninstall) { 'uninstall' } else { 'install' }
+Write-Host "AeroTUI: $operation (Windows x64)"
+Write-Host "Destination: $entry"
+Write-Host 'Privileges: current user; no administrator elevation'
+if ($Version) { Write-Host "Version: $Version" }
+Write-Host 'Student data and optional solvers are preserved. Shell profiles and PATH are unchanged.'
+if ($Plan) { return }
+if (-not $Yes) { if ((Read-Host 'Continue? [y/N]') -notin @('y', 'Y')) { return } }
+
+if (Test-Path -LiteralPath $runtime) {
+    Assert-DirectoryAcl $runtime $true
+    Assert-ManagedFile $marker 128
+    if ([IO.File]::ReadAllText($marker) -cne "AeroTUI Windows installer layout 1`n") { throw 'Unrecognized installation directory was preserved.' }
+} elseif ((Test-Path -LiteralPath $entry) -or $Rollback -or $Uninstall) {
+    throw 'No recognized managed installation exists; existing files were preserved.'
+}
+New-PrivateDirectory $Prefix; New-PrivateDirectory $bin; New-PrivateDirectory $runtime
+$lockPath = Join-Path $runtime '.lock'; $lock = $null; $stage = $null; $removeRuntime = $false
+try {
+    try { $lock = [IO.FileStream]::new($lockPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) }
+    catch { throw "Another installer owns $lockPath. After a power loss, confirm no installer is active before removing only this lock." }
+    if (-not (Test-Path -LiteralPath $marker)) { [IO.File]::WriteAllText($marker, "AeroTUI Windows installer layout 1`n", [Text.UTF8Encoding]::new($false)) }
+    if (Test-Path -LiteralPath $entry) { Assert-ManagedFile $entry ([AeroTuiInstaller.Artifacts]::MaxExecutable) }
+    if (Test-Path -LiteralPath $previous) { Assert-ManagedFile $previous ([AeroTuiInstaller.Artifacts]::MaxExecutable) }
+    if ($Uninstall) {
+        if (Test-Path -LiteralPath $entry) { [IO.File]::Delete($entry) }
+        $removeRuntime = $true
+        Write-Host 'AeroTUI application removed. Student data, settings and optional tools are preserved.'
+        return
+    }
+    New-PrivateDirectory $releases
+    $stage = Join-Path $runtime ('.stage-' + [Guid]::NewGuid().ToString('N')); New-PrivateDirectory $stage
+    $storage = Join-Path $stage 'probe-data'; New-PrivateDirectory $storage
+    $candidate = Join-Path $stage 'aerotui.exe'
+    function Read-CachedIdentity([string]$Binary) {
+        Assert-ManagedFile $Binary ([AeroTuiInstaller.Artifacts]::MaxExecutable)
+        $hash = [AeroTuiInstaller.Artifacts]::HashFile($Binary)
+        $recordPath = Join-Path (Join-Path $releases $hash) 'identity.txt'
+        Assert-ManagedFile $recordPath 128
+        $recordVersion = [IO.File]::ReadAllText($recordPath).TrimEnd("`n")
+        [void][AeroTuiInstaller.Artifacts]::CheckVersion($recordVersion)
+        $metadata = Join-Path (Join-Path $releases $hash) 'manifest.json'
+        Assert-ManagedFile $metadata 1048576
+        $identity = Read-SelectedArtifact $metadata $recordVersion $false
+        if ($identity.ExecutableSha256 -cne $hash -or (Get-Item -LiteralPath $Binary).Length -ne $identity.ExecutableSize) { throw 'Retained executable identity mismatch; reinstall the reviewed archive.' }
+        return $identity
+    }
+    $currentValid = $false
+    if (Test-Path -LiteralPath $entry) {
+        try { $currentIdentity = Read-CachedIdentity $entry; $currentValid = $true }
+        catch { Write-Host 'The current executable needs repair; the retained rollback copy will be preserved.' }
+    }
+    if ($Rollback) {
+        if (-not (Test-Path -LiteralPath $previous)) { throw 'No rollback copy is available; reinstall the intended reviewed archive.' }
+        $selected = Read-CachedIdentity $previous
+        [IO.File]::Copy($previous, $candidate, $false)
+    } else {
+        $stagedManifest = Join-Path $stage 'manifest.json'
+        if ($Manifest) {
+            $manifestPath = Assert-RegularFile $Manifest 1048576
+            [AeroTuiInstaller.FileOperations]::CopyBounded($manifestPath, $stagedManifest, 1048576)
+        } else {
+            [AeroTuiInstaller.Transport]::Download([AeroTuiInstaller.Artifacts]::ReleaseUrl($Version, 'release-manifest.json'), $stagedManifest, 1048576)
+        }
+        $selected = Read-SelectedArtifact $stagedManifest $Version (-not [bool]$Manifest)
+        $stagedArchive = Join-Path $stage 'archive.zip'
+        if ($Archive) {
+            $archivePath = Assert-RegularFile $Archive $selected.ArchiveSize
+            [AeroTuiInstaller.FileOperations]::CopyBounded($archivePath, $stagedArchive, $selected.ArchiveSize)
+        } else {
+            [AeroTuiInstaller.Transport]::Download($selected.ArchiveUrl, $stagedArchive, $selected.ArchiveSize)
+        }
+        [AeroTuiInstaller.Artifacts]::VerifyArchive($stagedArchive, $selected, $candidate)
+    }
+    [AeroTuiInstaller.NativeProbe]::Verify($candidate, $selected.Version, $storage)
+    if ([AeroTuiInstaller.Artifacts]::HashFile($candidate) -cne $selected.ExecutableSha256) { throw 'Candidate changed during native verification.' }
+    if (-not $Rollback) {
+        $releaseDirectory = Join-Path $releases $selected.ExecutableSha256
+        $cacheValid = $false
+        if (Test-Path -LiteralPath $releaseDirectory) {
+            Assert-PrivateTree $releaseDirectory
+            try {
+                $cached = Read-CachedIdentity (Join-Path $releaseDirectory 'aerotui.exe')
+                $cacheValid = $cached.Version -ceq $selected.Version
+            } catch { Write-Host 'Repairing the retained release from the verified archive.' }
+        }
+        if (-not $cacheValid) {
+            $newRelease = Join-Path $stage 'release'; New-PrivateDirectory $newRelease
+            [IO.File]::Copy($candidate, (Join-Path $newRelease 'aerotui.exe'), $false)
+            [IO.File]::Copy($stagedManifest, (Join-Path $newRelease 'manifest.json'), $false)
+            [IO.File]::WriteAllText((Join-Path $newRelease 'identity.txt'), $selected.Version + "`n", [Text.UTF8Encoding]::new($false))
+            $retired = Join-Path $stage 'retired-release'
+            if (Test-Path -LiteralPath $releaseDirectory) { [IO.Directory]::Move($releaseDirectory, $retired) }
+            try { [IO.Directory]::Move($newRelease, $releaseDirectory) }
+            catch {
+                if ((Test-Path -LiteralPath $retired) -and -not (Test-Path -LiteralPath $releaseDirectory)) { [IO.Directory]::Move($retired, $releaseDirectory) }
+                throw
+            }
+        }
+    }
+    if ($currentValid -and $currentIdentity.ExecutableSha256 -ceq $selected.ExecutableSha256) {
+        Write-Host "AeroTUI $($selected.Version) is already installed and verified."
+    } elseif (Test-Path -LiteralPath $entry) {
+        # ReplaceFile preserves the former executable as part of replacement.
+        # A corrupted current executable must not overwrite a known rollback copy.
+        try { [AeroTuiInstaller.FileOperations]::Replace($candidate, $entry, $previous, $currentValid) }
+        catch { throw "Could not activate AeroTUI. Close the running app and retry. Retained releases remain in $releases. $($_.Exception.Message)" }
+    } else {
+        [IO.File]::Move($candidate, $entry)
+    }
+    Write-Host "Installed AeroTUI $($selected.Version). Start it from PowerShell with:"
+    Write-Host ("& '" + $entry.Replace("'", "''") + "'")
+    Write-Host 'Open Setup inside AeroTUI when you need optional solvers.'
+} finally {
+    try { if ($stage) { Remove-PrivateTree $stage } }
+    finally {
+        if ($null -ne $lock) { $lock.Dispose(); [IO.File]::Delete($lockPath) }
+    }
+    if ($removeRuntime) {
+        Remove-PrivateTree $runtime
+        if ((Get-ChildItem -LiteralPath $bin -Force | Measure-Object).Count -eq 0) { [IO.Directory]::Delete($bin) }
+        if ((Get-ChildItem -LiteralPath $Prefix -Force | Measure-Object).Count -eq 0) { [IO.Directory]::Delete($Prefix) }
+    }
+}

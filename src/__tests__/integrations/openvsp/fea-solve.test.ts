@@ -5,6 +5,9 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import {
 	applyMaterial,
 	buildResultMesh,
@@ -52,6 +55,40 @@ const INP = `** Calculix structure data file generated from OpenVSP
 *ELASTIC
 6.89E+10,0.33
 `;
+
+(process.platform === "win32" ? test.skip : test)("solve selects CalculiX from the current PATH when standard locations are absent", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "aerotui-ccx-selection-"));
+	try {
+		await writeFile(join(directory, "mesh.inp"), INP);
+		await writeFile(join(directory, "ccx"), "#!/bin/sh\nprintf selected > \"$0.marker\"\n", { mode: 0o700 });
+		// Isolate module mocks in a child. Emulate a host without the two optional
+		// system installations while keeping the real asynchronous PATH lookup
+		// and solver invocation. Change PATH after Bun starts to catch Bun.which's
+		// startup-environment behavior.
+		const script = `
+import { mock } from "bun:test";
+const fs = await import("node:fs");
+const asyncFs = await import("node:fs/promises");
+const originalExists = fs.existsSync;
+const originalStat = asyncFs.stat;
+const standard = path => ["/usr/bin/ccx", "/usr/local/bin/ccx"].includes(String(path));
+mock.module("node:fs", () => ({ ...fs, existsSync: path => !standard(path) && originalExists(path) }));
+mock.module("node:fs/promises", () => ({ ...asyncFs, stat: async (...args) => {
+  if (standard(args[0])) throw Object.assign(new Error("absent fixture installation"), { code: "ENOENT" });
+  return originalStat(...args);
+} }));
+process.env.PATH = ${JSON.stringify(directory)} + ":" + process.env.PATH;
+const { solveCalculix } = await import(${JSON.stringify(resolve("src/integrations/openvsp/fea-solve.ts"))});
+const result = await solveCalculix(${JSON.stringify(join(directory, "mesh.inp"))}, {}, 2000);
+if (result.success) throw new Error("fixture has no numerical results");
+`;
+		const child = Bun.spawn([process.execPath, "-e", script], { stdout: "ignore", stderr: "pipe", timeout: 3000 });
+		const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+		expect(stderr).toBe("");
+		expect(code).toBe(0);
+		expect(await readFile(join(directory, "ccx.marker"), "utf8")).toBe("selected");
+	} finally { await rm(directory, { recursive: true, force: true }); }
+});
 
 describe("parseInp", () => {
 	const m = parseInp(INP);
@@ -230,6 +267,14 @@ ${frdRec(2, [0, 0, 0, 1e6, 0, 0])}
 	});
 	test("von Mises from pure shear SXY equals sqrt(3)·SXY", () => {
 		expect(r.get(2)!.vonMises).toBeCloseTo(Math.sqrt(3) * 1e6, 0);
+	});
+	test("a stress-only node does not fabricate zero displacement", () => {
+		expect(r.get(2)!.disp.every(Number.isNaN)).toBe(true);
+		expect(Number.isNaN(r.get(2)!.dispMag)).toBe(true);
+	});
+	test("a displacement-only node does not fabricate zero stress", () => {
+		const partial = parseFrd(` -4  DISP        4    1\n${frdRec(1, [0, 0, 0])}\n -3\n`);
+		expect(Number.isNaN(partial.get(1)!.vonMises)).toBe(true);
 	});
 });
 

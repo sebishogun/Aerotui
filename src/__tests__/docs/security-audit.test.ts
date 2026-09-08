@@ -31,7 +31,10 @@ const VALID_STATUSES = new Set([
 function inAuditScope(path: string): boolean {
 	if (/^src\/.*\.(ts|tsx|py|sh)$/.test(path)) return true;
 	if (/^tests\/.*\.(ts|tsx|py|sh)$/.test(path)) return true;
-	if (/^scripts\/.*\.(ts|py|sh)$/.test(path)) return true;
+	if (/^scripts\/.*\.(ts|py|sh|ps1|patch|json|c|C|cs|h|tmpl)$/.test(path)) return true;
+	if (/^scripts\/cfd\/wall-distance\/Make\//.test(path)) return true;
+	if (/^packaging\/.*\.tmpl$/.test(path)) return true;
+	if (/^patches\/.*\.patch$/.test(path)) return true;
 	if (/^examples\/.*\.(c|cc|cpp|h|hpp|rs|go|java|r|R|py|ts)$/.test(path)) return true;
 	if (/^\.github\/workflows\/.*\.ya?ml$/.test(path)) return true;
 	if (/^docker\//.test(path)) return true;

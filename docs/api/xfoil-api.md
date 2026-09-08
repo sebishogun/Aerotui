@@ -173,12 +173,33 @@ echo -e "NACA 0012\nOPER\nALFA 5\n\nQUIT" | xfoil
 
 ## Wrapper Implementation
 
+Batch executions use an asynchronously created private working directory. The
+wrapper copies each `LOAD` input there and supplies short relative filenames for
+`LOAD`, `CPWR`, `DUMP` and `SAVE`, so XFOIL's input buffer does not truncate long
+user or temporary paths. Output files return to their existing parse targets
+before the private directory is removed. Relative input and executable paths are
+resolved before changing the child working directory; the PTY launcher quotes
+the executable path. Interactive plotting and persistent sessions have separate
+execution paths.
+
+Constructing a wrapper performs no availability probe. Default batch and pool
+jobs asynchronously select the executable when they run, honoring `XFOIL_PATH`
+and then runtime PATH and standard installation locations. An invalid explicit
+selection fails without silently choosing another installation. Use
+`findScientificExecutable("xfoil")` from `src/integrations/scientific-executable.ts`
+to inspect availability; the dependency report's explicit verification mode
+additionally runs a private viscous point and validates its numerical output.
+Persistent sessions recheck executable/environment identity before reuse and
+replace the process when setup changes. `stop()` also cancels a pending start
+and waits for owned process cleanup; a cancelled `start()` rejects.
+
 ### Core Wrapper Class
 
 ```typescript
 // src/analysis/xfoil/wrapper.ts
 import { spawn, type ChildProcess } from 'child_process';
 import { EventEmitter } from 'events';
+import { findScientificExecutable } from '../../integrations/scientific-executable';
 
 export interface XfoilConfig {
   binary?: string;          // Path to xfoil binary
@@ -217,34 +238,17 @@ export interface PolarResult {
 
 export class XfoilWrapper extends EventEmitter {
   private config: Required<XfoilConfig>;
+  private defaultExecutable: boolean;
   private process: ChildProcess | null = null;
   
   constructor(config: XfoilConfig = {}) {
     super();
+    this.defaultExecutable = !config.binary;
     this.config = {
-      binary: config.binary || this.findXfoil(),
+      binary: config.binary || 'xfoil',
       timeout: config.timeout || 30000,
       maxIterations: config.maxIterations || 100,
     };
-  }
-  
-  private findXfoil(): string {
-    // Check common locations
-    const locations = [
-      'xfoil',
-      '/usr/bin/xfoil',
-      '/usr/local/bin/xfoil',
-      '/opt/xfoil/bin/xfoil',
-    ];
-    
-    for (const loc of locations) {
-      try {
-        const result = Bun.spawnSync(['which', loc]);
-        if (result.exitCode === 0) return loc;
-      } catch {}
-    }
-    
-    throw new Error('XFOIL not found. Install with: apt install xfoil');
   }
   
   async analyze(
@@ -379,8 +383,11 @@ export class XfoilWrapper extends EventEmitter {
   }
   
   private async execute(commands: string[]): Promise<string> {
+    const selected = this.defaultExecutable ? await findScientificExecutable('xfoil') : undefined;
+    if (selected && selected.state !== 'found') throw new Error(selected.reason);
+    const binary = selected?.path ?? this.config.binary;
     return new Promise((resolve, reject) => {
-      const proc = spawn(this.config.binary, [], {
+      const proc = spawn(binary, [], {
         stdio: ['pipe', 'pipe', 'pipe'],
       });
       

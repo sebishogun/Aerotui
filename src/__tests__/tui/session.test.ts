@@ -10,7 +10,7 @@ import {
 	parseSession,
 	serializeSession,
 } from "../../tui/session";
-import { DEFAULT_ANALYSIS_SETTINGS } from "../../core/types";
+import { type AnalysisSettings, DEFAULT_ANALYSIS_SETTINGS } from "../../core/types";
 
 describe("tui session", () => {
 	test("serialize → parse round-trips the known fields", () => {
@@ -95,4 +95,26 @@ describe("tui session", () => {
 
 		expect(persisted).toEqual([{ editorVimMode: false }]);
 	});
+});
+
+
+test("legacy CFD auto targets normalize on restore without dropping other settings", () => {
+	for (const autoEngine of ["openfoam", "su2", "auto", "invalid"]) {
+		const parsed = parseSession(JSON.stringify({ analysisSettings: { engine: "openfoam", autoEngine, Re: 2e6 } }));
+		expect(parsed.analysisSettings?.autoEngine).toBe("neuralfoil");
+		const merged = mergeAnalysisSettings({ engine: "openfoam", autoEngine, Re: 2e6 } as unknown as Partial<AnalysisSettings>);
+		expect(merged.autoEngine).toBe("neuralfoil");
+		expect(merged.engine).toBe("openfoam");
+		expect(merged.Re).toBe(2e6);
+	}
+});
+
+
+test("first-run dismissal persists while legacy sessions do not acquire an onboarding flag", () => {
+	expect(FIRST_RUN_SESSION.exerciseChooserDismissed).toBe(false);
+	for (const exerciseChooserDismissed of [false, true]) {
+		expect(parseSession(serializeSession({ exerciseChooserDismissed })).exerciseChooserDismissed).toBe(exerciseChooserDismissed);
+	}
+	expect(parseSession('{"version":1,"activeTab":"cfd"}').exerciseChooserDismissed).toBeUndefined();
+	expect(parseSession('{"exerciseChooserDismissed":"false"}').exerciseChooserDismissed).toBeUndefined();
 });

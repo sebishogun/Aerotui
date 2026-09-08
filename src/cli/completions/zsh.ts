@@ -4,6 +4,8 @@
  */
 
 import { CLI_COMMANDS } from "../registry";
+import { ENGINES } from "../../core/engines";
+import { CFD_BACKEND_PREFERENCES, CFD_PRESET_IDS, CFD_MESH_PRESET_IDS } from "../../integrations/cfd/types";
 
 export function generateZshCompletion(): string {
 	// Derived from the command registry so it never goes stale (deduped by name —
@@ -44,7 +46,7 @@ ${commandLines}
 
     local -a engine_opts
     engine_opts=(
-        '(-e --engine)'{-e,--engine}'[Analysis engine]:engine:(auto neuralfoil xfoil analytical openfoam)'
+        '(-e --engine)'{-e,--engine}'[Analysis engine]:engine:(${ENGINES.map(engine => engine.value).join(" ")})'
         '--fallback[Enable NeuralFoil fallback]'
         '--validate[Enable result validation]'
         '(-p --panels)'{-p,--panels}'[XFOIL panel count]:panels'
@@ -61,6 +63,19 @@ ${commandLines}
             ;;
         args)
             case $words[1] in
+                cfd)
+                    _arguments \\
+                        $global_opts \\
+                        $flow_opts \\
+                        '--backend[CFD backend]:backend:(${CFD_BACKEND_PREFERENCES.join(" ")})' \\
+                        '--preset[CFD fidelity]:preset:(${CFD_PRESET_IDS.join(" ")})' \\
+                        '--mesh[CFD mesh]:mesh:(${CFD_MESH_PRESET_IDS.join(" ")})' \\
+                        '--chord[Physical chord in metres]:chord' \\
+                        '(-i --iterations)'{-i,--iterations}'[Solver iteration limit]:iterations' \\
+                        '1:CFD command:(run compare presets list verify)' \\
+                        '2:airfoil or diagnostic ID:' \\
+                        '*:coefficient:'
+                    ;;
                 analyze)
                     _arguments \\
                         $global_opts \\

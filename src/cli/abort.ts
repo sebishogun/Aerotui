@@ -172,7 +172,7 @@ export function renderFoamPolar(polar: Polar, airfoilName: string): string {
 	const ld = (CL: number, CD: number): number =>
 		Number.isFinite(CD) && CD > 0 && Number.isFinite(CL) ? CL / CD : 0;
 	const out: string[] = [
-		`\n${airfoilName} polar (OpenFOAM RANS):`,
+		`\n${airfoilName} polar (${polar.source === "su2" ? "SU2" : "OpenFOAM"} RANS):`,
 		"  alpha     CL        CD        CM       L/D",
 	];
 	for (const p of polar.points) {
@@ -184,7 +184,7 @@ export function renderFoamPolar(polar: Polar, airfoilName: string): string {
 	// The completed-count line is shown for cancelled sweeps too (the remaining
 	// points were interrupted, not failed) and for sweeps with failures.
 	if (stats && (stats.failedAlphas.length > 0 || polar.cancelled)) {
-		let line = `  ${stats.convergedPoints} of ${stats.totalPoints} points completed`;
+		let line = `  ${polar.points.length} of ${stats.totalPoints} points completed`;
 		if (stats.failedAlphas.length > 0) {
 			line += `; ${stats.failedAlphas.length} diverged/failed: α = ${stats.failedAlphas.join(", ")}`;
 		}

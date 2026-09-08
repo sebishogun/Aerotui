@@ -10,7 +10,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { setupSystemWideMCP } from "../../integrations/ai-cli/context";
+import { fileURLToPath } from "node:url";
+import solidPlugin from "@opentui/solid/bun-plugin";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { buildContextFromState, setupSystemWideMCP } from "../../integrations/ai-cli/context";
 import { findCommand } from "../../tui/components/CommandMode";
 
 interface SetupOptions {
@@ -77,7 +81,7 @@ describe("explicit MCP setup", () => {
 		expect(standard.theme).toBe("dark");
 		expect(standard.mcpServers).toMatchObject({
 			existing: { command: "existing-server", args: ["--safe"] },
-			aerotui: { command: "bun" },
+			aerotui: { command: process.execPath },
 		});
 
 		const openCode = readJson(openCodePath);
@@ -87,12 +91,18 @@ describe("explicit MCP setup", () => {
 			existing: { type: "remote", url: "https://example.test/mcp" },
 			aerotui: {
 				type: "local",
-				command: ["bun", "run", expect.any(String)],
+				command: [process.execPath, "run", expect.any(String)],
 				enabled: true,
 			},
 		});
 		expectNoTempFiles(standardPath);
 		expectNoTempFiles(openCodePath);
+		const launch = buildContextFromState().mcpServer;
+		expect(launch).toEqual({
+			command: process.execPath,
+			args: ["run", fileURLToPath(new URL("../../cli/mcp-server.ts", import.meta.url))],
+		});
+		expect(standard.mcpServers).toMatchObject({ aerotui: launch });
 	});
 
 	test("refuses malformed JSON without changing or backing up the originals", async () => {
@@ -170,3 +180,89 @@ describe("explicit MCP setup", () => {
 		}
 	});
 });
+
+test("compiled MCP entries launch the real server outside the checkout without Bun on PATH", async () => {
+	const studentDir = join(root, "student setup é");
+	const emptyPath = join(root, "empty-bin");
+	mkdirSync(studentDir);
+	mkdirSync(emptyPath);
+	const fixture = join(root, "fixture.ts");
+	const executable = join(studentDir, process.platform === "win32" ? "aerotui.exe" : "aerotui");
+	const contextPath = fileURLToPath(new URL("../../integrations/ai-cli/context.ts", import.meta.url));
+	const serverPath = fileURLToPath(new URL("../../mcp/server.ts", import.meta.url));
+	const standardPath = join(root, "standard.json");
+	const openCodePath = join(root, "opencode.json");
+	writeFileSync(fixture, `
+		import { setupSystemWideMCP, writeMCPConfig, buildContextFromState, validateMCPSetup } from ${JSON.stringify(contextPath)};
+		if (process.argv.includes("--mcp")) {
+			const { startMcpServer } = await import(${JSON.stringify(serverPath)});
+			await startMcpServer();
+		} else {
+			const setup = await setupSystemWideMCP({ standardPaths: [${JSON.stringify(standardPath)}], openCodePath: ${JSON.stringify(openCodePath)} });
+			const privateConfig = writeMCPConfig();
+			const validation = await validateMCPSetup({ healthWindowMs: 1000 });
+			console.log(JSON.stringify({ setup, privateConfig, validation, launch: buildContextFromState().mcpServer }));
+		}
+	`);
+	const built = await Bun.build({
+		entrypoints: [fixture], target: "bun", plugins: [solidPlugin],
+		define: { __AEROTUI_COMPILED__: "true" },
+		compile: { outfile: executable, autoloadBunfig: false },
+	});
+	expect(built.success, built.logs.map(String).join("\n")).toBe(true);
+	rmSync(fixture); // The generated executable must not load its source entry.
+	const env = {
+		...process.env, PATH: emptyPath, AEROTUI_HOME: join(root, "home"),
+		AEROTUI_DB_DIR: join(root, "db"), AEROTUI_VAULT: join(root, "vault"),
+		AEROTUI_MCP_LAZY: "false",
+	};
+	const child = Bun.spawn([executable], { cwd: studentDir, env, stdout: "pipe", stderr: "pipe" });
+	const deadline = setTimeout(() => child.kill(), 10000);
+	let stdout: string;
+	try {
+		const [code, output, error] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+		expect(code, error).toBe(0);
+		stdout = output;
+	} finally {
+		clearTimeout(deadline);
+		child.kill();
+		await child.exited;
+	}
+	const report = JSON.parse(stdout) as {
+		setup: { errors: string[] }; privateConfig: string;
+		validation: { ok: boolean; error?: string }; launch: { command: string; args: string[] };
+	};
+	const expected = { command: executable, args: ["--mcp"] };
+	expect(report.setup.errors).toEqual([]);
+	expect(report.launch).toEqual(expected);
+	expect(report.validation, report.validation.error).toEqual({ ok: true });
+	for (const path of [standardPath, report.privateConfig]) {
+		expect(readJson(path).mcpServers).toMatchObject({ aerotui: expected });
+	}
+	expect(readJson(openCodePath).mcp).toMatchObject({
+		aerotui: { type: "local", command: [executable, "--mcp"], enabled: true },
+	});
+	const config = readJson(standardPath) as { mcpServers: { aerotui: { command: string; args: string[]; env: Record<string, string> } } };
+	const entry = config.mcpServers.aerotui;
+	const sourceLaunch = buildContextFromState().mcpServer;
+	if (!sourceLaunch) throw new Error("Missing source MCP context launch");
+	// Both source development and the compiled config must survive an unrelated
+	// working directory and an empty PATH; each uses its actual runtime path.
+	for (const launch of [entry, sourceLaunch]) {
+		const transport = new StdioClientTransport({ ...launch, env: { ...env, ...entry.env }, cwd: studentDir, stderr: "pipe" });
+		let stderr = "";
+		transport.stderr?.on("data", chunk => { stderr = (stderr + String(chunk)).slice(-4096); });
+		const client = new Client({ name: "compiled-mcp-launch-test", version: "1.0.0" }, { capabilities: {} });
+		try {
+			await client.connect(transport, { timeout: 5000 });
+			const { tools } = await client.listTools({}, { timeout: 5000 });
+			expect(tools.some(tool => tool.name === "export_coordinates"), stderr).toBe(true);
+			const result = await client.callTool({ name: "export_coordinates", arguments: { airfoil: "NACA 0012" } }, undefined, { timeout: 5000 });
+			expect(result.isError, stderr).not.toBe(true);
+			expect(JSON.stringify(result.content)).toContain("NACA 0012");
+		} finally {
+			await client.close();
+			await transport.close();
+		}
+	}
+}, 30000);

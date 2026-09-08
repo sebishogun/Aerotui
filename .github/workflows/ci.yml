@@ -26,6 +26,7 @@ jobs:
       options: --init
       volumes:
         - aerotui-ci-bun-cache:/ci-bun-cache
+        - aerotui-ci-powershell-cache:/ci-powershell-cache
     # The slim bun image defaults `run:` to sh; force bash for consistency.
     defaults:
       run:
@@ -41,7 +42,7 @@ jobs:
         run: |
           set -e
           apt-get update -qq
-          apt-get install -y -qq --no-install-recommends git ca-certificates python3
+          apt-get install -y -qq --no-install-recommends git ca-certificates python3 tar xz-utils
           git config --global --add safe.directory '*'
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -54,6 +55,11 @@ jobs:
       - name: Audit dependencies
         run: timeout 180s bun audit
 
+      - name: Verify corrected terminal input (PTY, no desktop)
+        run: |
+          timeout 100s python3 scripts/ci/smoke-terminal-protocol.py node_modules/@opentui/core-linux-x64/libopentui.so \
+            --bun "$(command -v bun)" --output "$(mktemp -d)/terminal-protocol" --typed-combining --split-input
+
       - name: Typecheck
         run: bun run typecheck
 
@@ -63,8 +69,29 @@ jobs:
       - name: Test
         run: bun test --isolate
 
+      - name: Test release reproducibility verifier
+        run: timeout 45s python3 scripts/ci/test-build-reproducibility.py
+
+      - name: Test native installer and private screenshot metadata
+        run: |
+          timeout 90s python3 scripts/ci/test-native-installer.py
+          timeout 90s python3 scripts/ci/test-archive-installer.py
+          timeout 120s python3 scripts/ci/test-macos-installer.py
+          timeout 30s python3 scripts/e2e/test-focused-window.py
+
+      - name: Verify Windows installer artifacts (PowerShell on Linux)
+        run: |
+          python3 scripts/ci/check-windows-installer.py \
+            --archive-cache /ci-powershell-cache --output "$(mktemp -d)/windows-installer"
+
       - name: Build CLI binary (single source src/cli/index.ts)
-        run: bun build src/cli/index.ts --compile --minify --no-compile-autoload-bunfig --outfile aerotui
+        run: bun run build
 
       - name: Verify binary
-        run: test -f aerotui && ./aerotui --version
+        run: |
+          test -f aerotui && ./aerotui --version
+          AEROTUI_TEST_BINARY="$PWD/aerotui" bun test --isolate src/__tests__/integration/cli-build-safety.test.ts
+          AEROTUI_TEST_BINARY="$PWD/aerotui" bun test --isolate --test-name-pattern 'production MCP server' src/__tests__/mcp/cfd-resources.test.ts
+          python3 scripts/ci/test-smoke-cleanup.py
+          python3 scripts/ci/smoke-compiled-tui.py ./aerotui
+          timeout 120s bash scripts/ci/smoke-native-installer.sh scripts/install-native-linux.sh ./aerotui

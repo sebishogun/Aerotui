@@ -10,7 +10,7 @@
  * The first request wins. Later requests (a second signal mid-flight, a signal
  * after quit) return the same in-flight promise: cleanup runs once and a second
  * signal can never double-destroy the renderer. A failure in any single step is
- * contained — the terminal is always restored and the exit code always set.
+ * contained — terminal restoration is attempted and the exit code is always set.
  *
  * No raw `process.exit()` anywhere: the coordinator sets `process.exitCode`
  * and lets the process drain naturally after the renderer is destroyed.
@@ -35,8 +35,8 @@ export interface ShutdownDeps {
 	flushSession: () => Promise<void>;
 	/** All the process-level teardown (active requests, child processes). */
 	cleanup: () => Promise<void>;
-	/** Terminal reset (background, ANSI, cursor). Runs even after failures. */
-	restoreTerminal: () => void;
+	/** Best-effort terminal reset; the window may already have closed. */
+	restoreTerminal: () => void | Promise<void>;
 	/** Conventional exit status. Never a raw process.exit(). */
 	setExitCode: (code: number) => void;
 }
@@ -81,7 +81,11 @@ export function createShutdownCoordinator(deps: ShutdownDeps): ShutdownCoordinat
 				// One failing cleanup step must not skip the rest (or the restore).
 			}
 			await destroyRenderer(deps.renderer);
-			deps.restoreTerminal();
+			try {
+				await deps.restoreTerminal();
+			} catch {
+				// A closed terminal (for example EIO after SIGHUP) cannot be restored.
+			}
 			deps.setExitCode(code);
 		})();
 		return shutdown;

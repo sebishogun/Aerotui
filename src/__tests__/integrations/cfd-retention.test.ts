@@ -30,6 +30,8 @@ import {
 	CASE_MARKER_FILE,
 	RETAINED_CASE_COUNT,
 	RETAINED_CASE_MAX_AGE_MS,
+} from "../../integrations/cfd/case-store";
+import {
 	createManagedCaseDir,
 	pruneManagedCases,
 	removeCaseMarker,
