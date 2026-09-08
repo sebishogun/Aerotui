@@ -93,10 +93,12 @@ for (const duringStartup of [false, true]) {
 	const realStat = fs.stat;
 	const home = spyOn(os, "homedir").mockReturnValue(directory);
 	// A real system installation must not satisfy this private fallback fixture.
-	const inspect = spyOn(fs, "stat").mockImplementation(async (...args) => {
-		if (args[0] !== executable) throw Object.assign(new Error("Absent fixture candidate"), { code: "ENOENT" });
-		return realStat(...args);
-	});
+	const inspect = spyOn(fs, "stat").mockImplementation(new Proxy(realStat, {
+		apply(target, receiver, args) {
+			if (args[0] !== executable) return Promise.reject(Object.assign(new Error("Absent fixture candidate"), { code: "ENOENT" }));
+			return Reflect.apply(target, receiver, args);
+		},
+	}));
 	try {
 		process.env.PATH = "/nonexistent-aerotui-path";
 		delete process.env.XFOIL_PATH;
