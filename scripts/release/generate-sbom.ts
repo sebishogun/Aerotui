@@ -7,16 +7,11 @@ import Ajv from "ajv";
 import spdxSchemaDocument from "./spdx-schema.json";
 import { runCommandTreeArgv } from "../../src/integrations/process-runner";
 import { OPENTUI_VERSION, PATCHES, SOURCE } from "../native-opentui-manifest";
-import { parseBuildInputs, verifyBuildInputs, type BuildInputs } from "./build-inputs";
+import { parseBuildInputs, verifyBuildInputs, verifyInventoryBinary, type BuildInputs } from "./build-inputs";
 import { readRegularFile } from "./files";
 import { artifactStem, commitSchema, digestSchema, epochSchema, releaseUrl, sha256, TARGETS, versionSchema, type Asset, type Target } from "./manifest";
+import { SYFT_HOSTS, SYFT_VERSION, syftPin, type SyftHost } from "./syft-pins";
 
-export const SYFT = {
-	version: "1.51.0", platform: "linux", architecture: "x64", size: 86278306,
-	sha256: "5a8b71e94f4607973145f02e27e01d50b9f7c7bc41e38d40b39606ad138b43b5",
-	archiveUrl: "https://github.com/anchore/syft/releases/download/v1.51.0/syft_1.51.0_linux_amd64.tar.gz",
-	archiveSha256: "2a2e837a2c8d59ec9af5472ee22d3b04ee463c4e44476ecf993fd1e5ab6ebc7f",
-} as const;
 export const SYFT_CONFIG = "check-for-app-update: false\nparallelism: 2\nfile:\n  metadata:\n    selection: all\n    digests: [sha256]\njavascript:\n  search-remote-licenses: false\ngolang:\n  search-remote-licenses: false\njava:\n  use-network: false\n";
 
 const checksumSchema = z.object({ algorithm: z.string(), checksumValue: z.string() }).strict();
@@ -99,19 +94,60 @@ export function normalizeSpdx(raw: unknown, inventory: BuildInputs, context: Sbo
 	const ids = new Set([spdx.SPDXID, ...spdx.packages.map(pkg => pkg.SPDXID), ...spdx.files.map(file => file.SPDXID)]);
 	if (ids.size !== 1 + spdx.packages.length + spdx.files.length || spdx.relationships.some(edge => !ids.has(edge.spdxElementId) || !ids.has(edge.relatedSpdxElement))) throw new Error("Duplicate or dangling SPDX identifier");
 	validateSpdxDocument(spdx);
+	verifySpdxBindings(spdx, inventory, context);
 	return Buffer.from(canonicalJson(spdx));
+}
+
+/** Validate already-normalized evidence without a scanner, source checkout or execution. */
+export function verifySpdxBindings(value: unknown, inventory: BuildInputs, context: SbomContext): void {
+	validateSpdxDocument(value);
+	const spdx = spdxSchema.parse(value);
+	const roots = spdx.packages.filter(pkg => pkg.SPDXID.startsWith("SPDXRef-DocumentRoot-"));
+	const root = roots[0];
+	const hasDigest = (value: unknown, expected: string) => {
+		const checksums = z.array(checksumSchema).safeParse(value);
+		return checksums.success && checksums.data.filter(sum => sum.algorithm === "SHA256").length === 1 && checksums.data.some(sum => sum.algorithm === "SHA256" && sum.checksumValue === expected);
+	};
+	if (roots.length !== 1 || root.name !== "aerotui" || root.versionInfo !== context.version || root.downloadLocation !== context.archive.url || !hasDigest(root.checksums, context.archive.sha256) || root.sourceInfo !== `Compiled inputs at source commit ${context.sourceCommit}; executable SHA256 ${inventory.binarySha256}. Native runtime transitive inventory remains unreviewed.`) throw new Error("SPDX application identity mismatch");
+	if (spdx.documentNamespace !== `https://github.com/sebishogun/Aerotui/sbom/${context.sourceCommit}/${context.target}/${inventory.binarySha256}` || spdx.name !== `aerotui-${context.version}-${context.target}-compiled-inputs` || spdx.creationInfo.created !== new Date(context.sourceDateEpoch * 1000).toISOString().replace(".000Z", "Z")) throw new Error("SPDX source/target/epoch mismatch");
+	if (!spdx.creationInfo.creators.includes(`Tool: syft-${SYFT_VERSION}`) || !spdx.creationInfo.creators.includes("Tool: aerotui-release-sbom-v1") || typeof spdx.comment !== "string" || !spdx.comment.includes("not a reviewed transitive native-runtime SBOM")) throw new Error("SPDX generator/scope mismatch");
+	const expectedPackages = new Set(inventory.packages.map(pkg => `${pkg.name}@${pkg.version}`));
+	expectedPackages.add(`aerotui@${context.version}`); expectedPackages.add(`bun@${inventory.bunVersion}`);
+	for (const native of inventory.nativeLibraries) expectedPackages.add(`@opentui/${native.target}@${OPENTUI_VERSION}`);
+	const actualPackages = new Set(spdx.packages.map(pkg => `${pkg.name}@${pkg.versionInfo}`));
+	if (expectedPackages.size !== actualPackages.size || [...expectedPackages].some(key => !actualPackages.has(key))) throw new Error("SPDX package inventory mismatch");
+	const bun = spdx.packages.find(pkg => pkg.SPDXID === "SPDXRef-Runtime-Bun");
+	if (bun?.name !== "bun" || bun.versionInfo !== inventory.bunVersion) throw new Error("SPDX Bun runtime identity mismatch");
+	for (const native of inventory.nativeLibraries) {
+		const pkg = spdx.packages.find(pkg => pkg.SPDXID === `SPDXRef-Native-${native.target}`);
+		if (pkg?.name !== `@opentui/${native.target}` || pkg.versionInfo !== OPENTUI_VERSION || !hasDigest(pkg.checksums, native.sha256)) throw new Error("SPDX native library identity mismatch");
+	}
+	const files = new Map([[TARGETS[context.target].executable, inventory.binarySha256], ...inventory.packages.map(pkg => [pkg.manifestPath, pkg.manifestSha256] as [string, string])]);
+	if (spdx.files.length !== files.size || new Set(spdx.files.map(file => file.fileName)).size !== files.size || spdx.files.some(file => !files.has(file.fileName) || !hasDigest(file.checksums, files.get(file.fileName)!))) throw new Error("SPDX file evidence mismatch");
+	const ids = new Set([spdx.SPDXID, ...spdx.packages.map(pkg => pkg.SPDXID), ...spdx.files.map(file => file.SPDXID)]);
+	if (ids.size !== 1 + spdx.packages.length + spdx.files.length || spdx.relationships.some(edge => !ids.has(edge.spdxElementId) || !ids.has(edge.relatedSpdxElement))) throw new Error("Duplicate or dangling SPDX identifier");
+	const edgeExists = (from: string, to: string, type: string) => spdx.relationships.some(edge => edge.spdxElementId === from && edge.relatedSpdxElement === to && edge.relationshipType === type);
+	if (!edgeExists(spdx.SPDXID, root.SPDXID, "DESCRIBES") || spdx.packages.some(pkg => pkg !== root && !edgeExists(root.SPDXID, pkg.SPDXID, "CONTAINS"))) throw new Error("SPDX package relationships are incomplete");
+}
+
+export function sbomProvenance(inventory: BuildInputs, bytes: Buffer, host: SyftHost) {
+	const pin = SYFT_HOSTS[host];
+	return { tool: "syft", version: SYFT_VERSION, host, sha256: pin.sha256,
+		archiveUrl: pin.archiveUrl, archiveSha256: pin.archiveSha256, configSha256: sha256(Buffer.from(SYFT_CONFIG)),
+		inputInventorySha256: sha256(Buffer.from(canonicalJson(inventory))), packageInstances: inventory.packages.length,
+		scope: "compiled-inputs", nativeRuntimeClosure: "unreviewed", sbomSha256: sha256(bytes) };
 }
 
 export async function generateSbom(options: SbomContext & { sourceRoot: string; inventory: unknown; binary: Buffer; syftPath: string; diagnosticPath?: string; signal?: AbortSignal }): Promise<{ bytes: Buffer; raw: Buffer; provenance: Record<string, unknown> }> {
 	options.signal?.throwIfAborted();
-	if (process.platform !== SYFT.platform || process.arch !== SYFT.architecture) throw new Error("The pinned SBOM runner currently requires Linux x64; it can inventory any release target");
-	const inventory = parseBuildInputs(options.inventory);
+	const pin = syftPin();
+	const inventory = verifyInventoryBinary(options.inventory, options.binary, options.target, true);
 	await verifyBuildInputs(inventory, options.sourceRoot, options.binary, options.target);
-	const tool = await readRegularFile(options.syftPath, SYFT.size, SYFT.size);
-	if (sha256(tool) !== SYFT.sha256) throw new Error("Syft binary does not match the reviewed pin");
+	const tool = await readRegularFile(options.syftPath, pin.size, pin.size);
+	if (sha256(tool) !== pin.sha256) throw new Error("Syft binary does not match the reviewed pin");
 	const directory = await mkdtemp(join(tmpdir(), "aerotui-sbom-"));
 	try {
-		const input = join(directory, "input"), executable = join(directory, "syft");
+		const input = join(directory, "input"), executable = join(directory, pin.executable);
 		await mkdir(input); await writeFile(executable, tool, { mode: 0o700, flag: "wx" });
 		await writeFile(join(directory, "syft.yaml"), SYFT_CONFIG, { mode: 0o600, flag: "wx" });
 		await writeFile(join(input, TARGETS[options.target].executable), options.binary, { mode: 0o600, flag: "wx" });
@@ -122,6 +158,10 @@ export async function generateSbom(options: SbomContext & { sourceRoot: string; 
 			await writeFile(join(input, pkg.manifestPath), bytes, { mode: 0o600, flag: "wx" });
 		}
 		const env: NodeJS.ProcessEnv = { HOME: process.env.HOME, PATH: process.env.PATH };
+		if (process.platform === "win32") {
+			env.SystemRoot = process.env.SystemRoot ?? process.env.SYSTEMROOT;
+			env.USERPROFILE = process.env.USERPROFILE;
+		}
 		for (const [key, name] of [["TMPDIR", "tmp"], ["XDG_CONFIG_HOME", "config"], ["XDG_CACHE_HOME", "cache"]]) { await mkdir(join(directory, name)); env[key] = join(directory, name); }
 		const run = async (args: string[], limit: number, timeout: number) => {
 			const result = await runCommandTreeArgv({ args: [executable, "--config", join(directory, "syft.yaml"), ...args], cwd: directory, env, timeout, maxOutputBytes: limit, stdin: "ignore", killGraceMs: 150, signal: options.signal });
@@ -129,15 +169,12 @@ export async function generateSbom(options: SbomContext & { sourceRoot: string; 
 			return result.stdout;
 		};
 		const version = JSON.parse(await run(["version", "-o", "json"], 8192, 15000)) as { version?: string };
-		if (version.version !== SYFT.version) throw new Error("Syft reported a different version");
+		if (version.version !== SYFT_VERSION) throw new Error("Syft reported a different version");
 		const raw = Buffer.from(await run(["scan", "dir:./input", "--source-name", `aerotui-${options.version}-${options.target}`, "--source-version", options.version, "--override-default-catalogers", "javascript-package-cataloger", "-o", "spdx-json"], 32 * 1024 * 1024, 120000));
 		if (options.diagnosticPath) await writeFile(options.diagnosticPath, raw, { mode: 0o600, flag: "wx" });
-		if (sha256(await readRegularFile(executable, SYFT.size, SYFT.size)) !== SYFT.sha256) throw new Error("Scanner changed during execution");
+		if (sha256(await readRegularFile(executable, pin.size, pin.size)) !== pin.sha256) throw new Error("Scanner changed during execution");
 		const bytes = normalizeSpdx(JSON.parse(raw.toString("utf8")), inventory, options);
 		if (bytes.includes(Buffer.from(directory))) throw new Error("SBOM contains a private scan path");
-		return { bytes, raw, provenance: { tool: "syft", version: SYFT.version, sha256: SYFT.sha256,
-			archiveUrl: SYFT.archiveUrl, archiveSha256: SYFT.archiveSha256, configSha256: sha256(Buffer.from(SYFT_CONFIG)),
-			inputInventorySha256: sha256(Buffer.from(canonicalJson(inventory))), packageInstances: inventory.packages.length,
-			scope: "compiled-inputs", nativeRuntimeClosure: "unreviewed", sbomSha256: sha256(bytes) } };
+		return { bytes, raw, provenance: sbomProvenance(inventory, bytes, pin.host) };
 	} finally { await rm(directory, { recursive: true, force: true }); }
 }

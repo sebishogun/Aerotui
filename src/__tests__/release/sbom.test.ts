@@ -1,17 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { normalizeSpdx, SYFT, validateSpdxDocument } from "../../../scripts/release/generate-sbom";
+import { normalizeSpdx, validateSpdxDocument } from "../../../scripts/release/generate-sbom";
+import { SYFT_VERSION } from "../../../scripts/release/syft-pins";
 import type { BuildInputs } from "../../../scripts/release/build-inputs";
 import { assetFor, sha256 } from "../../../scripts/release/manifest";
 
-const inventory: BuildInputs = { schemaVersion: 1, target: "bun-linux-x64", bunVersion: "1.3.14", binarySha256: "a".repeat(64),
+const inventory: BuildInputs = { schemaVersion: 2, target: "bun-linux-x64", bunVersion: "1.3.14", binarySha256: "a".repeat(64),
 	inputs: [{ path: "node_modules/example/index.js", size: 3, sha256: "b".repeat(64), bytesInOutput: 3 }],
 	packages: [{ name: "example", version: "1.0.0", manifestPath: "node_modules/example/package.json", manifestSha256: "c".repeat(64) }], nativeLibraries: [], externalImports: [] };
 const context = { version: "0.7.2", sourceCommit: "d".repeat(40), sourceDateEpoch: 1788307200, target: "bun-linux-x64" as const,
 	archive: assetFor("0.7.2", "aerotui-0.7.2-linux-x64.tar.gz", Buffer.from("archive fixture")) };
 function scan() {
 	return { spdxVersion: "SPDX-2.3", dataLicense: "CC0-1.0", SPDXID: "SPDXRef-DOCUMENT", name: "scan", documentNamespace: `https://example.org/${crypto.randomUUID()}`,
-		creationInfo: { created: new Date().toISOString(), creators: [`Tool: syft-${SYFT.version}`] },
+		creationInfo: { created: new Date().toISOString(), creators: [`Tool: syft-${SYFT_VERSION}`] },
 		packages: [{ SPDXID: "SPDXRef-DocumentRoot-Directory-scan", name: "scan", versionInfo: "0.7.2", downloadLocation: "NOASSERTION" }, { SPDXID: "SPDXRef-example", name: "example", versionInfo: "1.0.0", downloadLocation: "NOASSERTION" }],
 		files: [{ SPDXID: "SPDXRef-directory", fileName: "", checksums: [{ algorithm: "SHA1", checksumValue: "0".repeat(40) }] },
 			{ SPDXID: "SPDXRef-executable", fileName: "aerotui", checksums: [{ algorithm: "SHA256", checksumValue: inventory.binarySha256 }] },

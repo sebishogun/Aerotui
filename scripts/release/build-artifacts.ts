@@ -5,12 +5,17 @@ import { parseArgs } from "node:util";
 import { runCommandTreeArgv } from "../../src/integrations/process-runner";
 import { createArchive, readArchive } from "./archives";
 import { readRegularFile } from "./files";
-import { artifactStem, assetFor, commitSchema, epochSchema, inspectBinary, MAX_EXECUTABLE_BYTES, parseManifest, releaseBlockers, sha256, TARGETS, targetNames, versionSchema, type Artifact, type Target } from "./manifest";
-import { verifyArtifactContents, verifyNativeVersion } from "./verify-artifacts";
+import { artifactStem, assetFor, checksumFile, commitSchema, epochSchema, inspectBinary, MAX_EXECUTABLE_BYTES, parseManifest, releaseBlockers, sha256, TARGETS, targetNames, versionSchema, type Artifact, type Target } from "./manifest";
+import { verifyArtifactContents, verifyChecksums, verifyNativeVersion } from "./verify-artifacts";
+import { canonicalJson, generateSbom } from "./generate-sbom";
+import { verifyInventoryBinary } from "./build-inputs";
+import { prepareSyft } from "./prepare-sbom-tool";
+import { syftPin } from "./syft-pins";
 
 export async function assembleArtifact(options: {
 	version: string; sourceCommit: string; sourceDateEpoch: number; target: Target;
 	executablePath: string; output: string; native?: boolean; signal?: AbortSignal;
+	sbom?: { inventory: unknown; sourceRoot: string; syftPath: string };
 }): Promise<Artifact> {
 	options.signal?.throwIfAborted();
 	const version = versionSchema.parse(options.version), sourceCommit = commitSchema.parse(options.sourceCommit);
@@ -30,17 +35,28 @@ export async function assembleArtifact(options: {
 	if (!extracted.equals(executable)) throw new Error("Archive does not preserve executable bytes");
 	const executableSha256 = sha256(executable);
 	const nativeVerification = options.native ? await verifyNativeVersion(extracted, options.target, version, options.signal) : null;
+	let sbom: Artifact["sbom"] = null, buildInputs: Artifact["buildInputs"] = null, sbomGenerator: Record<string, unknown> | null = null;
+	if (options.sbom) {
+		const inventory = verifyInventoryBinary(options.sbom.inventory, executable, options.target, true);
+		const inventoryBytes = Buffer.from(canonicalJson(inventory));
+		const generated = await generateSbom({ ...options, ...options.sbom, inventory, binary: extracted, archive, diagnosticPath: join(options.output, `${stem}.syft-diagnostic.json`) });
+		buildInputs = assetFor(version, `${stem}.build-inputs.json`, inventoryBytes);
+		sbom = assetFor(version, `${stem}.spdx.json`, generated.bytes);
+		await writeFile(join(options.output, buildInputs.name), inventoryBytes, { flag: "wx", mode: 0o644 });
+		await writeFile(join(options.output, sbom.name), generated.bytes, { flag: "wx", mode: 0o644 });
+		sbomGenerator = generated.provenance;
+	}
 	const provenanceBytes = Buffer.from(`${JSON.stringify({
 		schemaVersion: 1, scope: "archive-assembly", version, sourceCommit, sourceDateEpoch: epoch,
 		target: options.target, executableSha256, archiveSha256: archive.sha256,
 		archiveFormat: "aerotui-single-executable-v1", bunVersion: Bun.version, zlibVersion: process.versions.zlib,
-		sbomGenerator: null,
+		sbomGenerator,
 	}, null, 2)}\n`);
 	const provenance = assetFor(version, `${stem}.provenance.json`, provenanceBytes);
 	await writeFile(join(options.output, provenance.name), provenanceBytes, { flag: "wx", mode: 0o644 });
 	return { target: options.target, version, sourceCommit, platform: target.platform, architecture: target.architecture,
 		archive, executable: { name: target.executable, size: executable.length, sha256: executableSha256 },
-		nativeVerification, sbom: null, provenance, signature: { status: "missing" },
+		nativeVerification, sbom, buildInputs, provenance, signature: { status: "missing" },
 		notarization: target.platform === "darwin" ? "missing" : "not-applicable" };
 }
 
@@ -52,8 +68,11 @@ async function command(args: string[], root: string, signal: AbortSignal, timeou
 
 async function main(signal: AbortSignal): Promise<void> {
 	const args = Bun.argv.slice(2); if (args[0] === "--") args.shift();
-	const { values } = parseArgs({ args, options: { targets: { type: "string" }, output: { type: "string" }, "source-date-epoch": { type: "string" } }, strict: true });
-	if (!values.targets || !values.output) throw new Error("Usage: release:build --targets bun-linux-x64[,TARGET...] --output NEW_DIRECTORY --source-date-epoch INTEGER");
+	const { values } = parseArgs({ args, options: { targets: { type: "string" }, output: { type: "string" }, "source-date-epoch": { type: "string" }, syft: { type: "string" }, "syft-archive": { type: "string" } }, strict: true });
+	if (!values.targets || !values.output) throw new Error("Usage: release:build --targets bun-linux-x64[,TARGET...] --output NEW_DIRECTORY --source-date-epoch INTEGER [--syft PATH | --syft-archive PATH]");
+	if (values.syft !== undefined && values["syft-archive"] !== undefined) throw new Error("Choose either --syft or --syft-archive");
+	for (const name of ["syft", "syft-archive"] as const) if (values[name] !== undefined && !values[name]!.trim()) throw new Error(`--${name} requires a path`);
+	const scannerPin = syftPin();
 	const selected = values.targets.split(",");
 	if (new Set(selected).size !== selected.length || selected.some(target => !targetNames.includes(target as Target))) throw new Error("Expected unique supported release targets");
 	const epochText = values["source-date-epoch"] ?? process.env.SOURCE_DATE_EPOCH;
@@ -72,12 +91,18 @@ async function main(signal: AbortSignal): Promise<void> {
 	const work = join(output, ".build"); await mkdir(work, { mode: 0o700 });
 	const artifacts: Artifact[] = [];
 	try {
+		const syftPath = values.syft ? resolve(values.syft) : await prepareSyft(work, { archivePath: values["syft-archive"] ? resolve(values["syft-archive"]) : undefined, signal });
+		if (sha256(await readRegularFile(syftPath, scannerPin.size, scannerPin.size)) !== scannerPin.sha256) throw new Error("Syft binary does not match the reviewed pin");
 		for (const target of targetNames.filter(target => selected.includes(target))) {
 			if (signal.aborted) throw new Error("Release assembly cancelled");
 			const binary = join(work, TARGETS[target].executable);
-			const buildOutput = await command([process.execPath, "run", join(root, "scripts/build.ts"), "--target", target, "--outfile", binary], root, signal, 600000);
+			const inventoryPath = join(work, `${target}.build-inputs.json`);
+			const buildOutput = await command([process.execPath, "run", join(root, "scripts/build.ts"), "--target", target, "--outfile", binary, "--build-inputs", inventoryPath], root, signal, 600000);
 			await writeFile(join(output, `${target}.build.log`), `${buildOutput}\n`, { flag: "wx", mode: 0o600 });
+			await writeFile(join(output, `${target}.metafile.json`), await readRegularFile(`${inventoryPath}.metafile.json`, 32 * 1024 * 1024), { flag: "wx", mode: 0o600 });
+			const inventory: unknown = JSON.parse((await readRegularFile(inventoryPath, 32 * 1024 * 1024)).toString("utf8"));
 			artifacts.push(await assembleArtifact({ version, sourceCommit, sourceDateEpoch, target, executablePath: binary, output,
+				sbom: { inventory, sourceRoot: root, syftPath },
 				native: TARGETS[target].platform === process.platform && TARGETS[target].architecture === process.arch, signal }));
 			await rm(binary); await rm(`${binary}.native.json`, { force: true });
 		}
@@ -88,8 +113,9 @@ async function main(signal: AbortSignal): Promise<void> {
 		signal.throwIfAborted();
 		const manifestBytes = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`);
 		await writeFile(join(output, "candidate-manifest.json"), manifestBytes, { flag: "wx", mode: 0o644 });
-		const checksums = [ ...artifacts.flatMap(row => [row.archive, row.provenance!]), { name: "candidate-manifest.json", sha256: sha256(manifestBytes) } ];
-		await writeFile(join(output, "SHA256SUMS"), `${checksums.sort((a, b) => a.name < b.name ? -1 : 1).map(asset => `${asset.sha256}  ${asset.name}`).join("\n")}\n`, { flag: "wx", mode: 0o644 });
+		await writeFile(join(output, "SHA256SUMS"), checksumFile(manifest, manifestBytes), { flag: "wx", mode: 0o644 });
+		await verifyChecksums(manifest, manifestBytes, output);
+		signal.throwIfAborted();
 		await rm(join(output, ".incomplete"));
 		console.log(JSON.stringify({ output, candidate: "candidate-manifest.json", releaseReady: false, blockers: releaseBlockers(manifest) }, null, 2));
 	} finally { await rm(work, { recursive: true, force: true }); }

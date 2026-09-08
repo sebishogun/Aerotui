@@ -2,15 +2,18 @@
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
+import { OPENTUI_VERSION, RELEASE_TARGETS } from "../native-opentui-manifest";
 import { readRegularFile } from "./files";
 import { digestSchema, sha256, type Target } from "./manifest";
 
 const pathSchema = z.string().min(1).max(1024).refine(path => !path.includes("\\") && !path.includes(":") && !path.startsWith("/") && path.split("/").every(part => part && part !== "." && part !== ".."), "Expected a relative source path");
 const fileSchema = z.object({ path: pathSchema, sha256: digestSchema, size: z.number().int().positive().max(512 * 1024 * 1024), bytesInOutput: z.number().int().positive() }).strict();
 const packageSchema = z.object({ manifestPath: pathSchema, manifestSha256: digestSchema, name: z.string().min(1).max(200), version: z.string().min(1).max(100) }).strict();
-const nativeSchema = z.object({ target: z.string().min(1), key: digestSchema, sha256: digestSchema, libraryPath: pathSchema, entrypointPath: pathSchema }).strict();
+const nativeSchema = z.object({ target: z.string().min(1), key: digestSchema, sha256: digestSchema, libraryPath: pathSchema, entrypointPath: pathSchema,
+	size: z.number().int().positive().max(512 * 1024 * 1024), offset: z.number().int().nonnegative().max(512 * 1024 * 1024),
+}).strict();
 const inventorySchema = z.object({
-	schemaVersion: z.literal(1), target: z.string().min(1), bunVersion: z.string().min(1), binarySha256: digestSchema,
+	schemaVersion: z.literal(2), target: z.string().min(1), bunVersion: z.string().min(1), binarySha256: digestSchema,
 	inputs: z.array(fileSchema).min(1).max(20000), packages: z.array(packageSchema).max(2000),
 	nativeLibraries: z.array(nativeSchema).max(10), externalImports: z.array(z.string().min(1).max(1024)).max(1000),
 }).strict();
@@ -69,7 +72,7 @@ export async function collectBuildInputs(options: {
 		const libraryPath = within(root, resolve(native.library)), entrypointPath = within(root, resolve(native.entrypoint));
 		const bytes = await containedFile(root, libraryPath);
 		if (sha256(bytes) !== native.sha256 || options.binary.indexOf(bytes) < 0) throw new Error("Native library is not embedded with the expected digest");
-		nativeLibraries.push({ target: native.target, key: native.key, sha256: native.sha256, libraryPath, entrypointPath });
+		nativeLibraries.push({ target: native.target, key: native.key, sha256: native.sha256, libraryPath, entrypointPath, size: bytes.length, offset: options.binary.indexOf(bytes) });
 	}
 	for (const [path, contribution] of [...contributions].sort(([a], [b]) => a < b ? -1 : 1)) {
 		const bytes = await containedFile(root, path);
@@ -84,7 +87,7 @@ export async function collectBuildInputs(options: {
 		const metadata = JSON.parse(bytes.toString("utf8")) as { name?: unknown; version?: unknown };
 		packages.push(packageSchema.parse({ manifestPath, manifestSha256: sha256(bytes), name: metadata.name, version: metadata.version }));
 	}
-	return inventorySchema.parse({ schemaVersion: 1, target: options.target, bunVersion: Bun.version, binarySha256: sha256(options.binary),
+	return inventorySchema.parse({ schemaVersion: 2, target: options.target, bunVersion: Bun.version, binarySha256: sha256(options.binary),
 		inputs, packages, nativeLibraries: nativeLibraries.sort((a, b) => a.target < b.target ? -1 : 1), externalImports: [...external].sort() });
 }
 
@@ -98,11 +101,29 @@ export function parseBuildInputs(input: unknown): BuildInputs {
 	return inventory;
 }
 
-/** Check that the scanner sees the same bytes represented by the build receipt. */
-export async function verifyBuildInputs(input: unknown, rootPath: string, binary: Buffer, target: Target): Promise<void> {
-	const inventory = parseBuildInputs(input), root = await realpath(rootPath);
+/** Verify shipped bytes without trusting local source paths or executing them. */
+export function verifyInventoryBinary(input: unknown, binary: Buffer, target: Target, requireReleaseInputs = false): BuildInputs {
+	const inventory = parseBuildInputs(input);
 	if (inventory.target !== target) throw new Error("Build inventory target mismatch");
 	if (inventory.binarySha256 !== sha256(binary)) throw new Error("Build inventory binary mismatch");
+	for (const native of inventory.nativeLibraries) {
+		if (native.offset + native.size > binary.length || sha256(binary.subarray(native.offset, native.offset + native.size)) !== native.sha256) throw new Error("Embedded native inventory bytes mismatch");
+		for (const path of [native.libraryPath, native.entrypointPath]) if (!inventory.inputs.some(file => file.path === path)) throw new Error("Native library is missing from contributing inputs");
+		const file = inventory.inputs.find(file => file.path === native.libraryPath)!;
+		if (file.size !== native.size || file.sha256 !== native.sha256) throw new Error("Native library input identity mismatch");
+	}
+	if (requireReleaseInputs) {
+		const expected: readonly string[] = RELEASE_TARGETS[target];
+		if (inventory.nativeLibraries.length !== expected.length || inventory.nativeLibraries.some(native => !expected.includes(native.target))) throw new Error("Release build inventory omits a required native target");
+		if (!inventory.inputs.some(file => file.path === "src/cli/index.ts") || ["@opentui/core", "@opentui/solid", "solid-js"].some(name => !inventory.packages.some(pkg => pkg.name === name))) throw new Error("Release build inventory omits application entrypoint or required packages");
+		if (inventory.packages.some(pkg => ["@opentui/core", "@opentui/solid"].includes(pkg.name) && pkg.version !== OPENTUI_VERSION)) throw new Error("Release OpenTUI package/native version mismatch");
+	}
+	return inventory;
+}
+
+/** Check that the scanner sees the same bytes represented by the build receipt. */
+export async function verifyBuildInputs(input: unknown, rootPath: string, binary: Buffer, target: Target): Promise<void> {
+	const inventory = verifyInventoryBinary(input, binary, target), root = await realpath(rootPath);
 	for (const file of inventory.inputs) {
 		const bytes = await containedFile(root, file.path);
 		if (bytes.length !== file.size || sha256(bytes) !== file.sha256) throw new Error(`Build input changed: ${file.path}`);

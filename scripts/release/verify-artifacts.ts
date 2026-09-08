@@ -5,7 +5,10 @@ import { parseArgs } from "node:util";
 import { runCommandTreeArgv } from "../../src/integrations/process-runner";
 import { readArchive } from "./archives";
 import { readRegularFile } from "./files";
-import { inspectBinary, MAX_ARCHIVE_BYTES, parseManifest, releaseBlockers, sha256, TARGETS, type Artifact, type Asset, type Target } from "./manifest";
+import { checksumFile, inspectBinary, MAX_ARCHIVE_BYTES, parseManifest, releaseBlockers, sha256, TARGETS, type Artifact, type Asset, type Manifest, type Target } from "./manifest";
+import { verifyInventoryBinary } from "./build-inputs";
+import { canonicalJson, sbomProvenance, verifySpdxBindings } from "./generate-sbom";
+import { SYFT_HOSTS, type SyftHost } from "./syft-pins";
 
 /** Execute only on the actual matching host, in a private directory, bounded. */
 export async function verifyNativeVersion(bytes: Buffer, target: Target, version: string, signal?: AbortSignal): Promise<NonNullable<Artifact["nativeVerification"]>> {
@@ -41,6 +44,12 @@ async function verifiedAsset(directory: string, asset: Asset, maximum = MAX_ARCH
  */
 interface VerificationOptions { native?: boolean; requireRelease?: boolean; requireSigned?: boolean; signal?: AbortSignal }
 interface VerificationResult { artifacts: number; nativeExecutions: number; blockers: string[] }
+export async function verifyChecksums(manifest: Manifest, manifestBytes: Buffer, directory: string): Promise<void> {
+	const storedManifest = await readRegularFile(join(directory, `${manifest.kind}-manifest.json`), 1024 * 1024);
+	if (!storedManifest.equals(manifestBytes)) throw new Error("Stored manifest differs from checksum input");
+	const actual = await readRegularFile(join(directory, "SHA256SUMS"), 1024 * 1024);
+	if (!actual.equals(checksumFile(manifest, manifestBytes))) throw new Error("SHA256SUMS does not match the complete candidate asset set");
+}
 export async function verifyArtifacts(input: unknown, directory: string, options: VerificationOptions = {}): Promise<VerificationResult> {
 	try {
 		await lstat(join(directory, ".incomplete"));
@@ -60,14 +69,22 @@ export async function verifyArtifactContents(input: unknown, directory: string, 
 		const executable = readArchive(archive, artifact.target, manifest.sourceDateEpoch);
 		if (executable.length !== artifact.executable.size || sha256(executable) !== artifact.executable.sha256) throw new Error("Archived executable size/SHA-256 mismatch");
 		inspectBinary(executable, artifact.target);
-		if (artifact.sbom) {
-			const sbom = JSON.parse((await verifiedAsset(directory, artifact.sbom, 32 * 1024 * 1024)).toString("utf8")) as { spdxVersion?: unknown };
-			if (sbom.spdxVersion !== "SPDX-2.3") throw new Error("Expected an SPDX-2.3 JSON SBOM");
-		}
+		let provenance: Record<string, unknown> | undefined;
 		if (artifact.provenance) {
-			const provenance = JSON.parse((await verifiedAsset(directory, artifact.provenance, 1024 * 1024)).toString("utf8")) as Record<string, unknown>;
+			provenance = JSON.parse((await verifiedAsset(directory, artifact.provenance, 1024 * 1024)).toString("utf8")) as Record<string, unknown>;
 			if (provenance.schemaVersion !== 1 || provenance.version !== manifest.version || provenance.sourceCommit !== manifest.sourceCommit || provenance.sourceDateEpoch !== manifest.sourceDateEpoch || provenance.target !== artifact.target || provenance.executableSha256 !== artifact.executable.sha256 || provenance.archiveSha256 !== artifact.archive.sha256) throw new Error("Provenance does not match the artifact");
 		}
+		if (artifact.sbom && artifact.buildInputs) {
+			const inventoryBytes = await verifiedAsset(directory, artifact.buildInputs, 32 * 1024 * 1024);
+			const inventory = verifyInventoryBinary(JSON.parse(inventoryBytes.toString("utf8")), executable, artifact.target, true);
+			if (canonicalJson(inventory) !== inventoryBytes.toString("utf8")) throw new Error("Build inventory must use canonical JSON");
+			const sbomBytes = await verifiedAsset(directory, artifact.sbom, 32 * 1024 * 1024);
+			const sbom: unknown = JSON.parse(sbomBytes.toString("utf8"));
+			verifySpdxBindings(sbom, inventory, { ...manifest, target: artifact.target, archive: artifact.archive });
+			if (canonicalJson(sbom) !== sbomBytes.toString("utf8")) throw new Error("SPDX must use canonical JSON");
+			const generator = provenance?.sbomGenerator as { host?: unknown } | undefined;
+			if (!generator || typeof generator.host !== "string" || !Object.hasOwn(SYFT_HOSTS, generator.host) || canonicalJson(generator) !== canonicalJson(sbomProvenance(inventory, sbomBytes, generator.host as SyftHost)) || provenance?.bunVersion !== inventory.bunVersion) throw new Error("SBOM scanner/input provenance mismatch");
+		} else if (provenance && provenance.sbomGenerator !== null) throw new Error("Unbound SBOM generator provenance");
 		if (artifact.signature.status === "unverified") await verifiedAsset(directory, artifact.signature.asset, 1024 * 1024);
 		if (options.native) {
 			const actual = await verifyNativeVersion(executable, artifact.target, manifest.version, options.signal);
@@ -87,8 +104,11 @@ if (import.meta.main) {
 		const { values } = parseArgs({ args, options: { manifest: { type: "string" }, native: { type: "boolean" }, "require-release": { type: "boolean" }, "require-signed": { type: "boolean" } }, strict: true });
 		if (!values.manifest) throw new Error("Usage: release:verify --manifest PATH [--native] [--require-release] [--require-signed]");
 		const path = resolve(values.manifest);
-		const manifest = JSON.parse((await readRegularFile(path, 1024 * 1024)).toString("utf8"));
-		console.log(JSON.stringify(await verifyArtifacts(manifest, dirname(path), { native: values.native, requireRelease: values["require-release"], requireSigned: values["require-signed"], signal: abort.signal }), null, 2));
+		const manifestBytes = await readRegularFile(path, 1024 * 1024);
+		const manifest = JSON.parse(manifestBytes.toString("utf8"));
+		const result = await verifyArtifacts(manifest, dirname(path), { native: values.native, requireRelease: values["require-release"], requireSigned: values["require-signed"], signal: abort.signal });
+		await verifyChecksums(parseManifest(manifest), manifestBytes, dirname(path));
+		console.log(JSON.stringify(result, null, 2));
 	} catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; }
 	finally { for (const name of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.removeListener(name, stop); }
 }

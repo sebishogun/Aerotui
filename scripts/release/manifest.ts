@@ -40,6 +40,7 @@ const artifactSchema = z.object({
 		executableSha256: digestSchema, versionOutput: z.string().max(128),
 	}).strict().nullable(),
 	sbom: assetSchema.nullable(),
+	buildInputs: assetSchema.nullable().default(null),
 	provenance: assetSchema.nullable(),
 	// Attaching a signature does not verify it. No signing verifier exists yet;
 	// reject invented "verified" states instead of trusting a caller's boolean.
@@ -66,6 +67,16 @@ export function assetFor(version: string, name: string, bytes: Uint8Array): Asse
 	return { name, size: bytes.byteLength, sha256: sha256(bytes), url: releaseUrl(version, name) };
 }
 
+export function artifactAssets(artifact: Artifact): Asset[] {
+	return [artifact.archive, artifact.buildInputs, artifact.sbom, artifact.provenance,
+		artifact.signature.status === "unverified" ? artifact.signature.asset : null].filter((asset): asset is Asset => asset !== null);
+}
+
+export function checksumFile(manifest: Manifest, manifestBytes: Buffer): Buffer {
+	const assets = [...manifest.artifacts.flatMap(artifactAssets), { name: `${manifest.kind}-manifest.json`, sha256: sha256(manifestBytes) }];
+	return Buffer.from(`${assets.sort((a, b) => a.name < b.name ? -1 : 1).map(asset => `${asset.sha256}  ${asset.name}`).join("\n")}\n`);
+}
+
 export function parseManifest(input: unknown, options: { requireRelease?: boolean; requireSigned?: boolean } = {}): Manifest {
 	const manifest = manifestSchema.parse(input);
 	const seen = new Set<Target>();
@@ -78,12 +89,14 @@ export function parseManifest(input: unknown, options: { requireRelease?: boolea
 		const stem = artifactStem(manifest.version, artifact.target);
 		for (const [asset, name] of [
 			[artifact.archive, stem + target.extension], [artifact.sbom, `${stem}.spdx.json`],
+			[artifact.buildInputs, `${stem}.build-inputs.json`],
 			[artifact.provenance, `${stem}.provenance.json`],
 			[artifact.signature.status === "unverified" ? artifact.signature.asset : null, `${stem}${target.extension}.sig`],
 		] as const) {
 			if (asset && (asset.name !== name || asset.url !== releaseUrl(manifest.version, name))) throw new Error("Asset name or immutable versioned URL mismatch");
 		}
 		const verification = artifact.nativeVerification;
+		if ((!!artifact.sbom !== !!artifact.buildInputs) || (artifact.sbom && !artifact.provenance)) throw new Error("SPDX evidence requires bound build inputs and provenance together");
 		if (verification && (verification.platform !== target.platform || verification.architecture !== target.architecture || verification.executableSha256 !== artifact.executable.sha256 || verification.versionOutput !== `AeroTUI v${manifest.version}`)) throw new Error("Native verification target, executable or version mismatch");
 		if ((target.platform === "darwin") === (artifact.notarization === "not-applicable")) throw new Error("Notarization target mismatch");
 		if (manifest.kind === "release" && (!verification || !artifact.sbom || !artifact.provenance)) throw new Error("Full release requires native verification, SBOM and provenance for every target");
@@ -104,6 +117,10 @@ export function releaseBlockers(manifest: Manifest): string[] {
 		if (!row) { blockers.push(`${target}: artifact is missing`); continue; }
 		if (!row.nativeVerification) blockers.push(`${target}: native execution is missing`);
 		if (!row.sbom) blockers.push(`${target}: SPDX SBOM is missing`);
+		if (!row.buildInputs) blockers.push(`${target}: compiled input inventory is missing`);
+		// Current SPDX generation explicitly leaves transitive native coverage
+		// unreviewed. Attaching the new report must not clear that release gate.
+		if (row.sbom) blockers.push(`${target}: native runtime dependency review is missing`);
 		if (!row.provenance) blockers.push(`${target}: provenance is missing`);
 		blockers.push(`${target}: detached signature is ${row.signature.status}`);
 		if (row.notarization !== "not-applicable") blockers.push(`${target}: notarization is ${row.notarization}`);

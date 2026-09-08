@@ -719,10 +719,11 @@ smokes in a clean environment, with recorded minimum platform requirements.
   injection, provider secrets and optional AI/tool permissions.
 - [ ] Run bounded dependency and redacted history/working-tree secret scans with
   pinned tool identities; record the exact revision and triage results.
-  The #428 compiled-input inventory and pinned Syft normalizer are implemented;
+  The #428 compiled-input inventory and pinned Syft normalizer are integrated
+  into archive assembly, provenance, checksums and public verification;
   the executable-only scan misses bundled packages. Native transitive inventory,
-  compiler external-import interpretation, license review and integration into
-  release verification remain open. Schema-valid SPDX alone does not close this
+  compiler external-import interpretation and license review remain open.
+  Schema-valid SPDX alone does not close this
   gate; see [artifact inventory](../guides/release-artifact-assembly.md#compiled-dependency-inventory-428).
 - [ ] Obtain the independent cross-cutting reviews required by the existing audit
   plan and close the private readiness ledger with no unexplained pending rows.
@@ -747,8 +748,10 @@ publication controls are prepared and separately verified before public access.
   source build gate. #428 adds the actual compile input graph and a reproducible,
   schema-validated SPDX generator; the Linux prototype includes 18 contributing
   package identities, Bun, AeroTUI and two embedded OpenTUI libraries. The public
-  builder still emits null SBOM fields. Complete generator/inventory/provenance
-  integration and native transitive coverage, the other targets,
+  builder now acquires the pinned scanner and emits inventory/SPDX/provenance
+  assets with checksum and semantic binding checks. Five scanner archive formats
+  pass extraction/digest checks; matching-host execution beyond Linux x64 remains.
+  Complete native transitive coverage, the other targets,
   trusted native receipts and canonical full release manifest/build provenance.
   Keep signing/notarization metadata separate from reproducibility comparisons
   where those operations introduce nondeterministic data.
