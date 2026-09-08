@@ -785,10 +785,35 @@ none of these variants changes production meshing settings or qualification.
 The [execution record](../roadmap/RELEASE_EXECUTION.md) records the failed stages.
 Their meshes, inputs, source references and process receipts are retained under
 `.worktrees/release-evidence/cfd-mesh-preview433-topology432-20260908/`.
-The [mesh preview reader](cfd-mesh-preview.md) now reproduces the native grading
-measurements and retains real computational edges for the requested student
-viewer. Async loading, caching and the visible TUI remain outstanding; topology
-repair is still open. No UI or desktop window was opened in this checkpoint.
+The [mesh preview](cfd-mesh-preview.md) now reproduces the native grading
+measurements and draws real computational edges over the selected airfoil in the
+release worktree. Async loading, caching, pre-solve navigation and exact mesh
+reuse by both backends are implemented locally. Desktop and native platform
+acceptance remain open, as does topology repair.
+
+### Direction of the downstream cap jump
+
+A read-only inspection of the retained tail mesh resolves which cells need
+grading. At internal face 314790, quadrilateral section cell 157351 has volume
+1.223168e-10 m³ and triangular section cell 347448 has volume 1.085169e-13 m³
+(unit chord, 0.1 m span). The triangle is **1,127.17 times smaller**. The five
+largest jumps all have this direction: a long, thin tail quadrilateral joins a
+tiny triangle. The shared in-plane edge is 1.664214e-6 m long; the quadrilateral's
+equivalent perpendicular width is 7.349824e-4 m, while the triangle's altitude is
+1.304122e-6 m. Actual polygon-edge plots confirm the abrupt aspect-ratio change.
+
+This rules out treating the largest jump as an oversized exterior triangle to
+refine. Isotropic refinement alone would reduce the already smaller cell; the
+next candidate must address the tail's streamwise spacing or transition
+topology. This is a diagnosis, not a validated repair. Both inner and outer joins,
+wall accuracy, native mesh checks and the existing focused screens (<10 volume
+ratio, <0.2 affine error) still need to pass before a solver run.
+
+The seven inspected mesh/field files match the existing archive's checksums.
+Exact cell coordinates, reproduction script, inspected plot and exited-process
+receipt are retained under
+`.worktrees/release-evidence/cfd-mesh432-cap-inspection-20260908/`.
+No new mesh, CFD solve, production code change or TUI session was needed.
 
 ## Evidence and remaining work
 

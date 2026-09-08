@@ -6172,3 +6172,30 @@ Scripts, exact results and receipts are retained under
 #436 remains open for integration/review and native platform acceptance. No
 claim is made that this closes adversarial parsing, full-TUI, student trial or
 CFD qualification gates.
+
+## Mesh viewer status and tail-cap diagnosis (#433/#432) — 2026-09-08
+
+Checked both worktrees: `main` remains at `143edfef`, while the release worktree
+through `a0e57f90` includes the requested mesh viewer, asynchronous loading and
+caching, exact inspected-mesh reuse, cleanup fixes and large-mesh resource checks.
+#433 already tracks the feature; its status now distinguishes the local
+implementation from pending integration, desktop/platform and student acceptance.
+The current generator/viewer handles 2D low-speed airfoil sections. Saved-case
+mesh/geometry provenance and other preview generators remain incomplete.
+
+Read-only inspection of the rejected native tail mesh identifies the direction
+of its worst size jump: cell 157351 is a long thin quadrilateral, and neighbouring
+triangle 347448 is 1,127.17 times smaller. Their common in-plane edge is 1.664 µm;
+the quadrilateral's equivalent normal width is 735 µm and the triangle altitude
+is 1.304 µm. All five largest jumps have the same large-quad/small-triangle
+direction. Refining the exterior triangles alone is therefore not a credible
+repair. The next topology candidate must grade the tail cells themselves or
+replace the transition, preserving the existing geometry and quality screens.
+
+An actual polygon-edge plot was inspected; seven native mesh/field inputs match
+the previous archive's SHA-256 entries. The bounded diagnostic process exited
+successfully and its group is gone. No mesher, solver or TUI was started and no
+production code changed, so no UI regression run was needed. Exact coordinates,
+script, plot, conclusion and receipts are retained under
+`.worktrees/release-evidence/cfd-mesh432-cap-inspection-20260908/`. #432 and CFD
+qualification remain open; this establishes the defect's geometry, not a fix.

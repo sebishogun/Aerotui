@@ -458,6 +458,9 @@ preset or support entry is promoted.
   The vertex-only candidate passes generic mesh checks but worsens the inner
   fan join and is rejected. Repair both joins/topology and validate adjacency
   grading before further solver acceptance; see the surface assessment.
+  The native tail's downstream defect joins long thin quadrilaterals to triangles
+  up to 1,127 times smaller. Address tail spacing/transition topology; simply
+  refining those exterior triangles cannot repair this size jump.
   Passing the original mesh-quality gate did not establish affine reconstruction
   accuracy on the denser-geometry control. Preserve surface accuracy, explicitly
   version changed identities, and repeat the intended mesh family and CFD checks.
