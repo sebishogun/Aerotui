@@ -6230,3 +6230,35 @@ or UI regression test was needed. Scripts, frozen plan, candidate mesh/fields,
 logs, plot, hashes and receipts are retained in
 `.worktrees/release-evidence/cfd-mesh432-tail-grade-20260908/`. Production code,
 solver defaults and qualification remain unchanged; #432 remains open.
+
+## Replacement wake-block prototype and full roadmap status — 2026-09-08
+
+#432 now has a conforming replacement-wake prototype that preserves all 153,700
+original body wall-layer cells and 3,074 airfoil edges. It adds a 20,000-cell
+gradual wake and remeshes the exterior, producing 385,632 cells. Construction
+takes 11.471 s; native conversion/checking takes 20.789 s and passes, with maximum
+non-orthogonality 45.332657° and skewness 0.510064. Whole-mesh adjacent-volume ratio
+improves from 1,127.17 to 23.81. No production generator or solver default changes.
+
+The stricter reconstruction screens still fail: four inner wake quads exceed
+0.2 error, while the original outer-junction and new-cap maxima lie in triangles.
+The largest remaining size jump is at the body-layer/exterior interface; the
+whole-mesh affine maximum is 1.056815 near the leading edge. The unchanged
+criteria and full region/type breakdown are in the surface assessment. No CFD
+solve follows this incomplete result.
+
+The real preview parser reproduces native grading and centres on this new mesh.
+Model, trailing-edge, cap and worst-cell polygon-edge plots were inspected.
+The seven bounded stages finish under verified two-CPU / 2 GiB / zero-swap limits;
+owned groups/scopes are closed. Evidence is retained under
+`.worktrees/release-evidence/cfd-mesh432-wake-block-20260908/`. No TUI opened.
+
+The owner's full status request also prompted a roadmap reconciliation. Its
+milestone table now distinguishes local implementation from remaining acceptance,
+and R7 records the latest historical full-suite result (4,027 pass, 105 optional
+skips at `ddd9ee87`). Current source still has zero qualified CFD entries and
+871 security inventory paths / 841 pending / 18 fixed / 12 reviewed-clean.
+#426 still records zero student trials. Native Windows/macOS/ARM acceptance,
+remaining installation routes, all-tab/upgrade/soak checks, supply-chain/signing
+work and final integration remain open. This is a development candidate, not a
+completed release candidate; publication remains a separate authorized gate.

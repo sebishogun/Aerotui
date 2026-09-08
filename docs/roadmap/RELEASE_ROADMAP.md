@@ -261,18 +261,18 @@ accepted merely because its implementation files exist.
 
 | ID | Milestone | Current status | Depends on | Existing plan mapping |
 |---|---|---|---|---|
-| R0 | Reconcile work and freeze release contracts | In progress: local work checked | — | All plans and handover |
+| R0 | Reconcile work and freeze release contracts | Worktrees checked; final integration, scope/upgrade contracts and ownership remain | — | All plans and handover |
 | R1 | One dependency inventory and installation design | Shared report and CLI/MCP/TUI setup adoption implemented; remaining specialist adapters, feature prompts and installer consumers pending | R0 | Installer handover; hybrid Task 30 |
-| R2 | Verified install, activation and repair routes | Partial individual installers; existing SU2 pair activation and verification implemented in CLI and TUI (#391/#392) | R1 | Installer handover |
-| R3 | Working meshes and qualified low-speed CFD | Fresh fine 9,000-step solve passes numerical/diagnostic force checks; grid uncertainty and qualification open | R0; usable solver environments | Hybrid Tasks 9–20 |
+| R2 | Verified install, activation and repair routes | Existing SU2/Gmsh and Foundation 13 selection/verification pass on Linux x64 in CLI/TUI; managed routes and other native targets remain | R1 | Installer handover |
+| R3 | Working meshes and qualified low-speed CFD | Zero qualified tuples; replacement wake prototype passes native mesh quality but fails reconstruction screens; reference/grid/repeat acceptance remains | R0; usable solver environments | Hybrid Tasks 9–20 |
 | R4 | Qualify remaining declared CFD fidelities | Not qualified | R3 | Hybrid Tasks 21–24 |
-| R5 | One CFD workflow across TUI, CLI and MCP | Shared CLI, generic engine, MCP and dedicated CFD TUI implemented locally; full workflow acceptance pending | R1, R3; R4 for full matrix | Hybrid Tasks 25–30 |
-| R6 | Student workflow and correct rendering | Existing UI needs fixes | R1, R5 contracts | Hybrid Tasks 28–29 plus product work |
-| R7 | Whole-application reliability and persistence | Existing tests; acceptance outstanding | R0; final R2/R5/R6 integration | Hybrid Task 38 plus all-tab coverage |
-| R8 | Native executable and owned runtime assets | Host build/assets verified; native matrix open | R0 | Hybrid Tasks 31–33 |
-| R9 | Close security and supply-chain audit | In progress | Starts after R0; final review after code freeze | Security Tasks 6–17 and publication checklist |
-| R10 | Reproducible release artifacts and channels | Partial older automation | R8, R9; fresh qualification for final gate | Hybrid Tasks 34–36 |
-| R11 | Docs, classroom acceptance and release candidate | Not complete | R2–R10 | Hybrid Tasks 37–38 |
+| R5 | One CFD workflow across TUI, CLI and MCP | Shared workflow, mesh preview and exact mesh reuse implemented locally; full acceptance, saved-case mesh view and mesh-viewer desktop checks remain | R1, R3; R4 for full matrix | Hybrid Tasks 25–30 |
+| R6 | Student workflow and correct rendering | First-run exercises and scoped layout fixes have local interaction/capture evidence; full journeys and terminal/platform acceptance remain | R1, R5 contracts | Hybrid Tasks 28–29 plus product work |
+| R7 | Whole-application reliability and persistence | Last full suite: 4,027 pass / 105 optional skips at an earlier revision; current candidate, all-tab, upgrade and soak acceptance remain | R0; final R2/R5/R6 integration | Hybrid Task 38 plus all-tab coverage |
+| R8 | Native executable and owned runtime assets | Linux executable/assets and TS7 migration verified locally; matching native Windows/macOS/ARM and editor acceptance remain | R0 | Hybrid Tasks 31–33 |
+| R9 | Close security and supply-chain audit | 871 inventoried paths: 841 pending, 18 fixed, 12 reviewed-clean; scans, licenses/transitive inventory and final reviews remain | Starts after R0; final review after code freeze | Security Tasks 6–17 and publication checklist |
+| R10 | Reproducible release artifacts and channels | Linux archive/installer lifecycle and package generation implemented; other native channels, full provenance, signing and release gates remain | R8, R9; fresh qualification for final gate | Hybrid Tasks 34–36 |
+| R11 | Docs, classroom acceptance and release candidate | Guides and trial protocol prepared; zero student trials, final documentation and candidate soak remain | R2–R10 | Hybrid Tasks 37–38 |
 | R12 | Authorized publication and maintenance | Not started | R11 and owner release authorization | Publication checklist |
 
 The critical scientific sequence is **R0 → R3 → R4 → R5 → R11**.
@@ -464,6 +464,10 @@ preset or support entry is promoted.
   A uniform streamwise coordinate map fixes that selected ratio but distorts
   taller outer rows (89.50° non-orthogonality) and is rejected. The next transition
   must accommodate both streamwise and normal spacing, with the full mesh checked.
+  A replacement 385,632-cell wake-block prototype now preserves every body wall
+  cell and passes native mesh quality. The whole-mesh volume ratio drops to
+  23.81, but inner-wake and quad/triangle reconstruction screens still fail.
+  It is diagnostic evidence, not a production generator or qualified CFD tuple.
   Passing the original mesh-quality gate did not establish affine reconstruction
   accuracy on the denser-geometry control. Preserve surface accuracy, explicitly
   version changed identities, and repeat the intended mesh family and CFD checks.
@@ -717,6 +721,10 @@ without hidden controls or corrupted layout on the supported terminal matrix.
   the real mixed boundary-layer mesh and its repeat digest. Real SU2 smoke
   routes also pass. These diagnostic checks do not replace qualification or
   the remaining native jobs; the optional skips remain explicit.
+  The later complete run at `ddd9ee87` passes 4,027 tests with 105 optional skips
+  and no failures. That remains historical full-suite evidence: subsequent
+  packaging, compiler and mesh changes have focused checks and still need a
+  fresh final-candidate full run.
 - [ ] Measure startup/time-to-interaction, search, resize, representative solver
   work, parsing and large-data export on named hardware. Revalidate the targets
   in the historical roadmap; do not carry old “achieved” timings into a new claim.
@@ -991,51 +999,40 @@ and complete reference settings, including conflicting saved-model coverage.
 Numerical qualification and Windows nested-exit verification (#388) remain open
 release gates; neither is implied by a successful Linux solve.
 
-1. Finish specialist probes, feature prompts and remaining installer consumers
+1. Complete the located mesh repair (#432): fix the remaining inner wake-growth
+   and body/wake-to-triangle interfaces, keeping wall geometry and all quality
+   screens intact. The new wake prototype passes native mesh quality but remains
+   a diagnostic candidate. After mesh acceptance, complete low-speed reference,
+   pressure/moment, grid/geometry uncertainty, repeat and perturbation checks
+   (#348/#351/#395/#416), then qualify the declared remaining fidelities (R4).
+   Preserve earlier convergence/reference evidence without treating it as a
+   qualified tuple or a validated new mesh family.
+2. Finish specialist probes, feature prompts and remaining installer consumers
    of the bounded report (#356), and complete managed install/repair plans.
-   CLI/MCP/TUI adoption, existing SU2 selection and
-   host/CFD/scientific/OpenVSP bridge probes are implemented. Keep routine detection separate from explicit
-   functional checks and use the same activated environments as the features.
-2. Complete the measured near-wall mesh studies (#351). Per-run acceptance is
-   enforced locally; the experimental refined mesh now meets wall and convergence
-   limits with the versioned SA gradient correction, while normal coarse meshes
-   still fail. Separate geometry/domain trials reduced drag from 0.02379 to 0.01424.
-   The combined 257-points/side, graded 500-chord case now reaches CL 1.07513,
-   CD 0.012287 and maximum y+ 0.75845 at iteration 4,500, with residual/force/wall
-   checks and all three diagnostic lift/drag comparisons passing. The original
-   1,200-second deadline failure is retained; a separate 100-iteration
-   continuation used its completed 4,400 checkpoint. No clipping occurs after
-   iteration 2,310 in the original segment or in the continuation. A systematic
-   experimental family now passes mesh gates at 165,920 / 317,311 / 620,809 cells;
-   the fresh medium solve completes 4,500 iterations in 2,330 seconds, with
-   CL 1.07426, CD 0.012475 and maximum y+ 0.53193. Its numerical gates and all
-   three diagnostic lift/drag comparisons pass; the fresh fine 9,000-step solve
-   also passes these checks. Assess its nonmonotonic lift/moment refinement before
-   estimating grid error; retain the failed shorter fine runs.
-   Geometry, domain and solver inputs are fixed. Complete the grid-error assessment (#395),
-   pressure/reference review, repeatability and perturbations before adopting
-   production mesh defaults or qualification.
-3. Resolve the SU2 mesh-statistic NaN (#340) with precise evidence and a tested
-   versioned route, then finish full adapter acceptance and qualification.
-   The source correction, host-native adapter integration and existing-pair
-   activation now pass; package the corrected artifact, bind eligibility to its runtime identity
-   (#390), and complete scientific qualification. The official unmodified
-   binary still has invalid mesh metrics.
-4. Migrate public CFD workflows from the legacy tutorial path to the shared
-   backend contracts, with supported choices and actionable failures (R5).
-   CLI adoption is implemented under #397, and MCP CFD tools/resources under #398.
-   Continue generic engine routing (Task 25, including the remaining MCP enums)
-   and TUI adoption without enabling unqualified support entries.
-5. Fix the remaining small-terminal layouts (#345) and unlabelled geometric
-   exaggeration (#346), driving the actual TUI and inspecting screenshots at
-   the sizes relevant to each UI change (R6/R7). The VSP setup/browser
-   correction (#359) leaves Create/installer forms and populated results for
-   separate acceptance. VSP's automatic display-preference changes and blocking
-   launch/display probes are corrected locally (#361); native GUI acceptance
-   remains open. Pixel review disproved the missing-glyph report (#365).
-6. Complete native platform/architecture acceptance, remaining security audit,
-   artifact/channel checks and classroom trials under R8–R11. Keep publication
-   behind the final release gate and owner authorization.
+   CLI/MCP/TUI adoption and existing SU2/Foundation selection work locally.
+   Distribute the corrected SU2 artifact and bind support to verified runtime
+   identity (#340/#390); finish clean installation/recovery for each advertised
+   route instead of extrapolating Linux activation checks to other platforms.
+3. Complete shared-workflow and student presentation acceptance (R5/R6): the
+   CLI, generic engine, MCP and CFD tab are already implemented locally.
+   Finish saved-case mesh/geometry viewing, the focused mesh-viewer desktop check
+   (#433), the tutorial convergence/recovery path (#399), populated/compact
+   layouts (#345), truthful geometric scale (#346) and full exercise journeys.
+   Use relevant screenshots only after UI changes and close owned test windows.
+4. Complete matching native Linux x64/ARM64, macOS x64/ARM64 and Windows x64
+   binary/installer acceptance, including terminal/input patches (#412/#413),
+   TypeScript 7/editor acceptance (#427), assets and GUI launches. Cross-builds,
+   Linux PowerShell and mocked macOS command checks do not close native gates.
+5. Finish the source/security and supply-chain reviews (R9), remaining artifact
+   provenance/reproducibility and native package-channel checks (R10), and
+   required signing/notarization preparation. Keep the pending source inventory
+   distinct from confirmed findings; the current 841 pending paths are reviews
+   still to perform, not 841 established vulnerabilities.
+6. Run the final integrated full suite and live all-tab/data-upgrade checks,
+   update the exact candidate's documentation, complete the classroom protocol
+   with real students (#426), and finish the release-candidate soak (R7/R11).
+   Integrate the accepted work and prepare publication/maintenance artifacts;
+   publish only after the complete gate and final owner authorization (R12).
 
 ## 8. Stable release decision checklist
 

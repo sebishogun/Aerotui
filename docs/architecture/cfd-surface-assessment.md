@@ -857,6 +857,54 @@ The next repair must account for the different normal spacings across the wake
 and its outer transition; repeating this uniform coordinate map is not justified.
 Both joins and all existing quality/geometry screens remain required. No TUI ran.
 
+### Replacement wake block: native quality passes, reconstruction remains open
+
+A private prototype preserves all 153,700 body wall-layer quadrilaterals and
+3,074 airfoil edges from the retained native tail mesh. It replaces the 3,700
+short tail cells with a conforming 20,000-cell wake block extending to x/c=1.5,
+then remeshes only the exterior. Streamwise intervals grow geometrically from
+0.000742329 to 0.005927462 m over 200 columns. Cubic Hermite interpolation changes
+the original normal spacing into uniform downstream rows, matching the last
+streamwise interval. The first column shares the exact original vertices.
+Every exterior interface segment is fixed and matched before one-layer extrusion.
+The frozen plan fixes this construction before native execution; no production
+generator, solver setting or qualification entry changes.
+
+The complete 385,632-cell mesh has positive signed areas/volumes and passes the
+production Foundation 13 conversion and `checkMesh`: maximum non-orthogonality
+45.332657° and skewness 0.510064. Construction takes 11.471 seconds, including
+5.880 seconds of exterior Gmsh meshing; conversion/checking takes 20.789 seconds.
+The whole-mesh maximum adjacent-volume ratio falls from 1,127.167992 to
+23.806275. This is a useful topology improvement, not numerical acceptance.
+
+| Region | Maximum volume ratio | Maximum affine relative error |
+| --- | ---: | ---: |
+| Inner trailing edge | 1.204110 | 0.226779 |
+| Original outer junction | 21.337270 | 0.442610 |
+| Original short-tail end | 10.364012 | 0.263361 |
+| Extended wake, 1≤x/c≤1.55 and absolute z/c≤0.4 | 18.492558 | 0.621748 |
+| New cap, 1.45≤x/c≤1.55 and absolute z/c≤0.4 | 5.800724 | 0.621748 |
+
+The existing <10 ratio / <0.2 affine screens are unchanged and fail. Four inner
+wake quadrilaterals exceed the affine limit, worst near (1.002642,-0.000002951).
+In the original outer-junction region every quadrilateral is below 0.04 error;
+65 triangles exceed 0.2. At the new cap, 197 triangles and one quadrilateral
+exceed it. The largest remaining volume jump is at the body-layer/exterior
+interface near (0.091071,-0.070740); the whole-mesh affine maximum is 1.056815
+near the leading edge. These locations separate the inner wake-growth defect
+from the remaining quad/triangle interfaces. Neither can be hidden by reporting
+only the former cap pair or by accepting generic mesh quality alone.
+
+The actual mesh-preview reader accepts the new mesh and reproduces native
+maximum grading to 8.96e-15 relative and native centres within 3.42e-13 m.
+Actual-edge plots of the model, trailing edge, downstream cap and worst grading
+cell were inspected. The source airfoil/mesh/physics files remain unchanged;
+the 3,074 measured wall segments retain their geometric accuracy. Seven bounded
+stages run under verified two-CPU / 2 GiB / zero-swap scopes and all exit cleanly.
+No physical CFD solver or TUI ran. Evidence is retained under
+`.worktrees/release-evidence/cfd-mesh432-wake-block-20260908/`.
+Further wake-growth and interface work is required before solver qualification.
+
 ## Evidence and remaining work
 
 The local evidence archive is
