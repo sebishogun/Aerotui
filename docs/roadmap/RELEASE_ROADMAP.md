@@ -430,8 +430,13 @@ Its paired 300-step RANS test changes endpoint coefficients by less than 4e-7;
 both runs still fail lift stability. This result does not establish wall distance
 as the dominant cause of the drift. The method is maintained investigation code;
 production activation, native packaging and broader geometry/parallel acceptance
-remain open. Continue with iteration controls and fresh convergence before using
-these solutions for converged comparisons. No runtime is qualified.
+remain open. The subsequent SIMPLEC-only comparison leaves lift drift essentially
+unchanged. Joint pressure/U/SA relaxation 1/0.9/0.9 develops force oscillations
+and clipping; retaining SA 0.5 with U 0.9 diverges and exits with SIGFPE. All
+failed evidence is retained, with original inputs unchanged and native groups
+gone. No tested acceleration setting justifies a fresh run. Investigate local
+pseudo-time stepping through a bounded comparison before fresh convergence and
+converged accuracy comparisons. No runtime is qualified.
 Original Ladson moment
 tables supply a pressure-only comparison, with unknown uncertainty and source
 discrepancies retained. Reviewed grid/geometry uncertainty, pressure/moment

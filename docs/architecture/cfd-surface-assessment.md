@@ -459,6 +459,87 @@ nearest-face export was still running; its error is retained. The same native
 handle was allowed to finish, and the completed output was then assessed without
 restarting that export. No TUI was changed or opened.
 
+## SIMPLEC coupling and relaxation sensitivity (#416)
+
+The next bounded study uses the same original unconverged 9,000 snapshot and
+the independently checked nearest-wall library. The preceding nearest-wall
+control is reused after verifying its complete archived checksum inventory;
+it is not rerun. Two new candidates each take exactly 300 steps, with the same
+900-second deadline and 64 MiB output cap. Only `fvSolution` changes numerically;
+the library path changes to a private copy with identical bytes. Initial fields,
+mesh, physical/model inputs, spatial schemes and linear tolerances are unchanged.
+
+Foundation 13's `correctPressure.C` implements the `consistent` coupling branch;
+`fluidSolutionControl` defaults it to false. Its `pitzDailySteady` tutorial enables
+the branch and uses equation relaxation 0.9 without pressure under-relaxation.
+The [Foundation 13 guide](https://doc.cfd.direct/openfoam/user-guide-v13/backwardstep)
+warns that these relaxation settings are sensitive to the case. These sources
+justify a diagnostic comparison, not a universal preset. The first candidate
+sets only `consistent yes`, retaining pressure/U/SA relaxation 0.3/0.5/0.5.
+The second also changes those factors to 1/0.9/0.9.
+
+Both finish with exit zero, unchanged inputs and their owned groups absent.
+Each has 301 ordered finite force/y+ rows and finite final flow fields. Their
+numerical verdicts differ from mere successful process completion:
+
+| Measurement | Archived baseline | Consistent, 0.3/0.5/0.5 | Consistent, 1/0.9/0.9 |
+|---|---:|---:|---:|
+| Native duration (s) | 172.795 | 199.751 | 225.202 |
+| Final CL | 1.0426157962 | 1.0426054297 | 1.0610078268 |
+| Final CD | 0.013403254159 | 0.013403519908 | 0.012219929261 |
+| Final CM | 0.010427726260 | 0.010429258293 | 0.009386814432 |
+| Final-100 CL span (limit 0.001) | 0.00184721 — fail | 0.00184740 — fail | 0.04187834 — fail |
+| Final-100 CD span (limit 0.0001) | 3.23623e-6 — pass | 3.09935e-6 — pass | 0.00543312 — fail |
+| Final-100 CM span (limit 0.001) | 0.000301954 — pass | 0.000302107 — pass | 0.02432806 — fail |
+| Required final-100 residuals | Pass | Pass | Fail |
+| Maximum final-100 y+ | 0.527677 | 0.527676 | 0.532651 |
+| SA clipping events | 0 | 0 | 150 |
+
+The coupling-only candidate changes endpoint CL by -1.03665e-5 and leaves its
+final-window slope essentially unchanged: 1.86630e-5 versus 1.86650e-5 per steady
+iteration. It does not resolve the drift. The joint 0.9 candidate develops strong
+force oscillations, with SA clipping first at 9,119 and still present at 9,300.
+Its final-window p/U/SA residual maxima are 3.13398e-5 / 6.18544e-5 / 6.72770e-5,
+all above 1e-5. The raw plots were inspected after native completion. A small
+linear trend through those oscillations cannot substitute for the failing spans.
+The joint changes do not isolate pressure, momentum and turbulence relaxation.
+
+A separately declared follow-up keeps the same initial state and consistent
+coupling, with pressure/U/SA factors 1/0.9/0.5. It isolates the SA factor relative
+to the rejected joint 0.9 case. That candidate diverges catastrophically and
+exits with **SIGFPE at iteration 9,286**, after 281.525 seconds. It retains only
+286 ordered finite force/y+ rows through 9,285; its last recorded CL/CD/CM are
+-7.88124e31 / -1.89572e31 / +6.88514e31. There are 17 SA clipping events, beginning
+at 9,267. Finite numbers of this magnitude do not establish usable outputs.
+Required 9,300 fields are absent. All 23 input files remain unchanged and the
+owned group is gone. An operator-stop check found the run already terminal and
+sent no signal. The original case was not modified or extended.
+
+The system core and native log both locate the exception in `GAMGSolver::scale`
+during pressure correction. A read-only GDB examination confirms a single thread
+and the pressure-solver stack; exact source lines/arithmetic operands are not
+available in the optimized libraries. Numerical blow-up preceded the exception,
+but the specific failing arithmetic operation is not proven. No OOM event appears
+in the inspected kernel-journal interval. The temporary extracted core was deleted;
+only the diagnosis and debugger output are retained with the study. The loaded
+nearest-wall plugin does not appear in the failing stack. This is a native
+diagnostic failure, not a TUI crash.
+
+None of these controls justifies a fresh run or production promotion. The mixed
+failure also prevents attributing the joint candidate's instability solely to
+its SA relaxation. The next investigation should examine local pseudo-time
+stepping and its effect on nonlinear stability, keeping the physical/model and
+spatial-discretisation inputs fixed and retaining exact wall distances. Any new
+method needs a predeclared bounded comparison before fresh convergence; the
+failed original and candidates must not be silently continued or retuned.
+
+Evidence is retained under
+`.worktrees/release-evidence/cfd-simplec-416-20260908/`, including both declared
+plans, input patches, runtime identities, complete and failed histories, immutable
+source checks, native source, crash diagnosis and inspected raw-history plots.
+The original two-candidate assessment remains separate from the failed follow-up.
+No production code or acceptance limits changed; no TUI was opened.
+
 ## Evidence and remaining work
 
 The local evidence archive is

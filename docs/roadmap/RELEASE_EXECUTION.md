@@ -5642,3 +5642,57 @@ handle was drained and its completed output assessed, without restarting it.
 The [surface assessment](../architecture/cfd-surface-assessment.md) and
 [method README](../../scripts/cfd/wall-distance/README.md) describe reproduction,
 results and scope. #431 remains open for numerical and integration acceptance.
+
+## 2026-09-08 — SIMPLEC sensitivity rules out the tested acceleration settings (#416)
+
+The previous turn made progress through implementation commit `d5eebd5a`, the
+passing independent nearest-wall audit and completed paired RANS evidence. This
+turn checks the next convergence hypothesis against the same original 9,000
+snapshot. The archived nearest-wall control is reused after verifying all 307
+checksum-listed evidence files. No unchanged control is rerun.
+
+Installed Foundation 13 pressure-correction source and its official steady
+tutorial establish the `consistent yes` branch and case-sensitive equation-0.9
+settings. Two new cases declare 300 steps, 900-second owned deadlines and 64 MiB
+log caps before launch. Only coupling/relaxation controls change numerically;
+the private library copy has identical bytes. Both native commands exit zero,
+with 301 ordered finite force/y+ rows, finite requested final fields and all
+23 inputs unchanged. Their durations are **199.751 / 225.202 seconds**, with
+owned groups gone before assessment and raw-plot inspection.
+
+SIMPLEC alone, retaining pressure/U/SA relaxation 0.3/0.5/0.5, leaves lift drift
+essentially unchanged: final-100 CL span **0.00184740** versus the archived
+control's 0.00184721, both failing 0.001. Setting relaxation to 1/0.9/0.9 produces
+strong oscillations: CL/CD/CM spans **0.04187834 / 0.00543312 / 0.02432806**,
+all failing. Required residuals also fail, and **150 SA clipping events** occur,
+including the final iteration. Successful process exit is not convergence.
+
+After assessing both candidates, a separately declared 300-step follow-up keeps
+SA relaxation 0.5 while using pressure/U factors 1/0.9. It develops catastrophic
+divergence and exits with **SIGFPE at 9,286**, after **281.525 seconds**. Only
+286 force/y+ rows through 9,285 survive; final 9,300 fields are missing. Last
+written coefficients reach order 1e31 and 17 SA clipping events occur. Its owned
+group is gone and all 23 inputs remain unchanged. The intended operator-stop
+check found it already terminal, so no signal was sent and no run was restarted.
+
+Native stderr and the system core agree on `GAMGSolver::scale` in the pressure
+solve, after the recorded blow-up. The crash skill's read-only GDB examination
+confirms the single-thread stack; missing debug information prevents naming the
+exact arithmetic operation. No OOM record appears in the checked kernel-journal
+interval. The extracted private core copy was deleted, leaving system storage
+unchanged. No user case or TUI was lost; this was an isolated numerical candidate.
+
+The failed-follow-up assessment preserves missing-result status, partial raw
+histories, input identity and process settlement. Its full history uses a clearly
+labelled signed logarithmic scale, with a separate initial-200-step linear panel.
+Both scientific plots were inspected; no UI changed or TUI opened. Production
+code and acceptance limits are unchanged, so no unrelated UI/build tests were
+rerun. Security inventory counts are unchanged at 855 paths / 831 pending.
+
+The next investigation is local pseudo-time stepping and nonlinear stability,
+through a new bounded comparison before any fresh run. None of the tested
+acceleration settings is adopted, and zero CFD tuples are qualified. The
+[surface assessment](../architecture/cfd-surface-assessment.md) and roadmap record
+these conclusions. Source, plans, patches, cases, histories, assessments, plots
+and crash diagnosis are retained under
+`.worktrees/release-evidence/cfd-simplec-416-20260908/`; #416 remains open.
