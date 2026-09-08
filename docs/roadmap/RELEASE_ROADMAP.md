@@ -438,9 +438,13 @@ gone. Subsequent local Euler/PIMPLE cases at Courant 0.5 and 1 complete without
 clipping but fail force stability; Courant 1 has persistent force oscillation.
 Returning their snapshots to the original steady operator changes CD by more
 than 0.0001 in one sweep, and pressure residuals still fail after 20 sweeps.
-No tested acceleration setting justifies a fresh run. Investigate pressure/flux
-consistency and spatial operators on the actual mesh before more iteration
-tuning and converged accuracy comparisons. No runtime is qualified.
+No tested acceleration setting justifies a fresh run. Direct saved-state balance
+checks confirm larger local defects in the LTS states. Manufactured and independent
+face checks identify severe affine-gradient error and adjacent cell-volume jumps
+up to 321.71 at the outer trailing-edge layer/fan junction (#432). A pressure-only
+least-squares switch diverges and is stopped by its existing sentinel; it is not
+promoted. Repair the specifically located mesh transition while preserving measured
+geometry accuracy, then repeat spatial and complete CFD acceptance. No runtime is qualified.
 Original Ladson moment
 tables supply a pressure-only comparison, with unknown uncertainty and source
 discrepancies retained. Reviewed grid/geometry uncertainty, pressure/moment
@@ -450,6 +454,10 @@ preset or support entry is promoted.
 - [x] Reproduce the owned OpenFOAM probe failure with retained diagnostic output.
   Fix the generated mesh's near-wall/trailing-edge/topology quality; keep mesh
   quality requirements intact rather than weakening checks to pass.
+- [ ] Repair the newly identified sharp-edge layer/fan grading defect (#432).
+  Passing the original mesh-quality gate did not establish affine reconstruction
+  accuracy on the denser-geometry control. Preserve surface accuracy, explicitly
+  version changed identities, and repeat the intended mesh family and CFD checks.
 - [x] Preserve actionable mesh failure details through probe/report errors; the
   current generic model-probe failure hides the useful cause.
 - [ ] Cover symmetric and cambered profiles, supported trailing edges, angle and

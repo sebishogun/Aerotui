@@ -5804,3 +5804,63 @@ other incomplete release gates remain unchanged.
 Evidence: `.worktrees/release-evidence/typescript-427-migration-20260908/`.
 See the [migration investigation](../plans/2026-09-08-typescript-7-investigation.md)
 for the measured limits, individual results and rollback instructions.
+
+## 2026-09-08 — Localize saved-state defects and trailing-edge mesh grading (#416 / #432)
+
+The preceding turn made progress through TypeScript 7 migration commit `01e31932`.
+This turn returns to the CFD blocker with direct saved-state diagnostics instead
+of repeating the earlier acceleration experiments. The 246-file LTS archive is
+checksum-verified, and private copies of baseline/LTS fields at 9,300 and 9,320
+are evaluated with the installed Foundation 13 spatial/transport operators.
+
+All six evaluations finish in 2.958–3.578 seconds without solving, relaxing or
+advancing fields. Original/private input hashes remain unchanged. The diagnostic
+exports unrelaxed steady momentum residuals using stored turbulent viscosity,
+its diagonal, corrected-face and interpolated-velocity flux divergence, pressure
+gradients, and a separate viscosity-validation effect. Native integrated
+continuity closes against boundary flux; manufactured constant-vector flux
+closes locally below 3.5e-15 relative. These diagnostics do not replace the
+existing convergence, reference or force criteria.
+
+Near the body (243,726 cells), the baseline maximum normalized local continuity
+and diagonal-scaled momentum defects are 0.000634858 and 0.0000495653. The LTS
+0.5/1 snapshots reach 0.205215/0.367478 and 0.0148666/0.237445 respectively, and
+remain worse after their previously completed 20 steady sweeps. The archive
+also records percentiles, volume-weighted metrics and locations. Model validation
+can recompute saved viscosity substantially in the LTS states; its effect is
+separated from the primary stored-state balance.
+
+An affine `x + 2z` field identifies near-body Gauss-linear gradient relative
+p95/max errors of **0.134228 / 1.171866**. LeastSquares gives
+**2.53576e-12 / 0.000172589**, but its far-field maximum remains 0.223444.
+Independent polygon-face calculations reproduce native gradients on seven
+selected cells within 1.31e-10 relative; exact face values recover the expected
+gradient within 8.1e-11. The largest errors are at the outer trailing-edge
+layer/fan junction. Adjacent volume jumps reach **321.71×** in the selected
+upper-junction cell and about 33.52× in the lower-junction group. This concrete
+mesh defect is tracked in new [issue #432](https://github.com/sebishogun/Aerotui/issues/432).
+
+A predeclared single sensitivity test changes only `grad(p)` to leastSquares
+from the original archived 9,000 restart; all other numerical/physical inputs
+are preserved and the old unchanged baseline is reused. The native run diverges
+and its original force sentinel stops it after **199.200 seconds**. There are
+206 finite force rows through 9,205; final CL/CD/CM are
+-117.686960 / -40.336397 / 86.084831, with 145 SA clipping events starting at
+9,027. SIGTERM and complete group cleanup are recorded, all 23 inputs are
+unchanged, and no final 9,300 snapshot exists. This candidate is rejected.
+
+The user asked whether this was becoming an attempt to find universal defaults.
+The intended release requirement is reliable, explicit supported student
+workflows and reference examples, not settings that work on every model. Further
+solver-setting sweeps are not the next action. The focused next work is repairing
+the identified mesh transition while preserving measured geometry accuracy,
+then validating that correction and the supported workflow.
+
+No production code, mesh preset, support entry or qualification claim changes.
+No TUI opened. Three scientific figures were inspected; all native/assessment
+groups are closed. The security inventory remains 857 paths / 833 pending.
+Evidence, native diagnostic source/binary, cases, failed prototype/compile
+receipts, fields, independent calculations and plots are retained under
+`.worktrees/release-evidence/cfd-balance-416-20260908/`. The
+[surface assessment](../architecture/cfd-surface-assessment.md) and release roadmap
+record results and remaining acceptance. No unrelated UI/build tests were run.

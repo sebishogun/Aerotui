@@ -631,6 +631,111 @@ restart hashes, all native/assessment receipts, and inspected plots are retained
 under `.worktrees/release-evidence/cfd-lts-416-20260908/`. Production code and UI
 are unchanged. No TUI was opened, and every owned study process is closed.
 
+## Saved-state balance and trailing-edge reconstruction (#416 / #432)
+
+The next diagnostic reads private copies of the baseline and two LTS snapshots
+at 9,300 and after their 20 steady sweeps, 9,320. It performs no solve, relaxation
+or time advance. All six evaluations finish in **2.958–3.578 seconds**, and all
+original/private input hashes remain unchanged. The prior 246-file evidence
+archive was checksum-verified before use.
+
+The diagnostic assembles the **unrelaxed steady momentum matrix** from the
+installed Foundation 13 convection and incompressible transport operators and
+the stored `U`, `p`, `phi` and turbulent viscosity. It exports the matrix residual
+per cell volume and diagonal, face-flux divergence, divergence of interpolated
+cell-velocity flux, and both pressure gradients. Model validation is evaluated
+after the primary residual because it recomputes `nut` from `nuTilda`; its effect
+is exported separately. These are diagnostic norms, not substitutes for the
+declared convergence/force/reference gates or an exact global nonlinear solve.
+
+Near-body region: **243,726 cells**, `-0.1 <= x/c <= 1.5`, `|z/c| <= 0.2`.
+The following maxima use cell flux imbalance divided by the sum of absolute
+face fluxes, and momentum residual per volume divided by the local momentum
+diagonal and freestream speed (51.0441 m/s):
+
+| Snapshot | Local continuity maximum | Diagonal-scaled momentum maximum |
+| --- | --- | --- |
+| Baseline 9,300 | 0.000634858 | 0.0000495653 |
+| Baseline +20 steady | 0.000603893 | 0.0000492746 |
+| LTS 0.5, 9,300 | 0.205215 | 0.0148666 |
+| LTS 0.5, +20 steady | 0.0425835 | 0.00112538 |
+| LTS 1, 9,300 | 0.367478 | 0.237445 |
+| LTS 1, +20 steady | 0.211481 | 0.00222736 |
+
+The LTS states retain much larger local defects, including after the return to
+steady operation. Maxima alone do not describe their spatial extent; the archive
+also records percentiles, volume-weighted RMS values and locations for six
+regions. Interpolated velocity flux differs from corrected face flux even in
+the baseline; the [installed pressure-correction algorithm](https://cpp.openfoam.org/v13/incompressibleFluid_2correctPressure_8C_source.html)
+explicitly constructs them differently. That difference alone is not a bug.
+Native integrated divergence agrees with boundary flux, and an independently
+integrated field check closes within 1e-9 m³/s. A manufactured constant-vector
+flux closes locally below **3.5e-15** relative on every cell.
+
+A second manufactured check prescribes `x + 2z` at cell and boundary-face
+centres. The expected gradient is `(1, 0, 2)`; its relative reconstruction error
+is identical across all six snapshots because the mesh is unchanged:
+
+| Region / scheme | 95th percentile | Maximum |
+| --- | --- | --- |
+| Near body, Gauss linear | 0.134228 | 1.171866 |
+| Near body, leastSquares | 2.53576e-12 | 0.000172589 |
+| Leading edge, Gauss linear | 0.104725 | 0.388788 |
+| Leading edge, leastSquares | 2.90751e-13 | 0.0000263863 |
+| Trailing edge, Gauss linear | 0.129957 | 1.171866 |
+| Trailing edge, leastSquares | 4.33232e-12 | 0.0000152592 |
+
+Least squares is not uniformly exact: its whole-mesh maximum is **0.223444**
+in the far field near `(991.32, -479.84)`. No broad reconstruction acceptance
+is inferred from its improvement near the body.
+
+Independent polygon-face calculations inspect seven selected cells, including
+the five largest affine errors, the largest momentum-acceleration defect, and
+one control. Exact analytical face values recover the expected gradient within
+**8.1e-11** relative, while the actual centre-to-face interpolation reproduces
+the native Gauss gradient within **1.31e-10**. The high errors are therefore
+reproduced independently from geometry, rather than inferred from solver logs.
+
+The five largest affine errors lie at the **outer trailing-edge layer/fan
+junction**, near `(x/c, z/c) = (1.00375, -0.02722)`, with adjacent cell-volume
+ratios around **33.52**. The largest momentum-acceleration cell lies near
+`(1.00381844, 0.02718675)` and has a neighbour **321.71 times its volume**.
+The selected upper cell's non-orthogonality is only 31.96°: passing the existing
+70° gate does not establish smooth grading or accurate reconstruction.
+[Issue #432](https://github.com/sebishogun/Aerotui/issues/432) tracks the mesh
+transition repair, geometry accuracy and required subsequent qualification.
+
+### Pressure-gradient-only sensitivity: rejected
+
+A plan posted before launch changes only `grad(p)` to `leastSquares` on the
+original archived 9,000 restart, retaining the mesh, physics, exact wall distance,
+other schemes, linear tolerances and pressure/U/SA relaxation 0.3/0.5/0.5.
+Corrected pressure face-normal gradients also consume `grad(p)`, so their effect
+is not separately isolated. The original unchanged 300-step baseline is reused.
+
+The candidate diverges. Its predeclared force-magnitude sentinel stops the
+native group after **199.200 seconds** with SIGTERM. There are **206 finite
+ordered force rows through 9,205**, and the log reaches 9,206. The last CL/CD/CM
+are **-117.686960 / -40.336397 / 86.084831**. It records **145 SA clipping events**,
+starting at 9,027; all 23 inputs remain unchanged. There is no final 9,300 field
+or completed 300-step acceptance. The group is gone, no crash occurred, and
+the original divergence/force/convergence limits were unchanged.
+
+Neither the pressure-only switch nor another unchanged iteration extension is
+an accepted fix. The next work is the specifically located mesh transition:
+check tangential geometry spacing against layer/fan growth, correct grading
+while preserving measured geometry accuracy, then repeat spatial and complete
+CFD acceptance. No production setting or qualified tuple is promoted.
+
+Evidence is retained under `.worktrees/release-evidence/cfd-balance-416-20260908/`:
+native diagnostic source/binary, copied inputs, exported fields, failed prototype
+and compile receipts, assessments, independent face reconstruction, the failed
+pressure-only case and three inspected scientific figures. Initial compilation
+needed Foundation 13 header/API adjustments; the first diagnostic evaluated
+momentum after model validation and was retained separately before correcting
+the evaluation order. Every owned native/assessment group is closed. No UI code
+changed, and no TUI or desktop window was opened.
+
 ## Evidence and remaining work
 
 The local evidence archive is
