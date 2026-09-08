@@ -1,6 +1,6 @@
 # AeroTUI Full Release Roadmap
 
-- **Updated:** 2026-09-07
+- **Updated:** 2026-09-08
 - **Baseline:** `185af141b452d71ddc4f8ba0cf5813befe376954`, package version `0.7.2`
 - **Overall status:** Development; not ready for a stable student release
 - **Purpose:** Coordinate all remaining release work, including work previously done in worktrees. This is a roadmap, not evidence that a milestone has passed or authorization to publish.
@@ -417,8 +417,16 @@ station RMSE worsens. Actual wall and volume mesh counts also change, so it
 establishes neither converged geometry sensitivity nor an accuracy improvement.
 The paired fixed-mesh continuation with equation relaxation 0.5 suppresses the
 growing oscillation and passes the final-100 criteria; the unchanged 0.7 control
-fails. Longer-window drift remains in the 0.5 result, so a fresh run with
-predeclared longer stability checks and converged comparisons is still required.
+fails. The subsequent fresh 0.5 run completed all 9,000 iterations but failed
+all three predeclared final-1,000 force-stability limits; low residuals did not
+establish convergence. Potential-flow initializers were also rejected. Saved
+field comparisons now locate the strongest velocity/turbulence drift near the
+upper trailing edge and wake. An independent wall-distance audit found a
+125.106% localized distance overestimate (#431). Mesh-wide wall-face correction
+removes that extreme but still fails the separately declared distance criterion
+with a 1.1665% maximum error. Neither candidate changes production controls or
+qualifies a runtime. Resolve wall-distance accuracy and fresh convergence before
+using these solutions for converged comparisons.
 Original Ladson moment
 tables supply a pressure-only comparison, with unknown uncertainty and source
 discrepancies retained. Reviewed grid/geometry uncertainty, pressure/moment

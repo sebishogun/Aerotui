@@ -296,6 +296,85 @@ initializer or qualification entry was created. Further work must resolve the
 original iterative convergence and grid/geometry sensitivity, rather than
 substitute these finite but unsuitable potential-flow fields.
 
+## Saved-field drift and wall-distance audit (#416 / #431)
+
+After the restart, the retained 8,900 and 9,000 snapshots were compared without
+restarting RANS. Their source hashes were checked before and after assessment.
+Previously exported cell centres were reused only after verifying the complete
+mesh identity. The maximum velocity change is 0.00551512 U∞ at
+(x/c, z/c) = (1.050647, 0.029866); maximum nuTilda change is 49.9400 molecular
+viscosities at (1.003558, 0.025086). Beyond 20 chord lengths, the maximum velocity
+change is 0.0000567657 U∞. These are raw per-cell differences between steady
+iterations, not a physical-time mode or volume-weighted error estimate. The
+inspected scatter plots locate the main turbulence drift in the upper aft
+boundary layer and wake; they do not identify its cause.
+
+A private native post-processing copy explicitly constructed and exported
+`wallDist::New(mesh()).y()`. Simply requesting `yWall` first exited zero with a
+missing-object warning: this demand-driven field had not been constructed. That
+failed export was detected and retained, and no RANS iteration was run. The
+successful baseline and corrected exports took 3.855 and 4.153 seconds, including
+any dynamic compilation; both owned process groups were absent afterwards.
+
+The independent calculation projects each of 359,493 cell centres onto every
+one of the actual 3,296 extruded wall segments, clamping projections to endpoints.
+It checks binary counts, finite values, closed wall contours, extrusion geometry,
+dimensions and mesh identity. It measures distance to the **mesh wall**, not the
+analytic NACA formula. At the lower sharp-edge cell 165790, native distance is
+2.11689725482e-6 m while exact segment distance is 9.40400600113e-7 m: a
+**125.105902% overestimate**. The symmetric upper cell has the same error. All
+3,296 wall-owner cells agree within 8e-11 relative error; the full-field 99th
+percentile absolute relative error is 0.536378%.
+
+Installed Foundation source `cde978a97c939b1d5c8f2efce4e12f9b9ec460a9` defaults
+`meshWave` to two wall-face correction layers. Its `fvPatchDistWave::wave` treats
+a negative correction count as a wave over the complete mesh. A private candidate
+changed only `wallDist` to `method meshWave; nCorrectors -1;`, apart from identical
+post-processing output controls. Before that candidate ran, the distance study
+declared a maximum absolute relative error of 1e-4 across every cell. This is a
+distance-calculation diagnostic criterion, not a CFD coefficient tolerance.
+
+The candidate removes the original sharp-edge extreme, but its remaining maximum
+error is **0.0116650931 (1.166509%)**, at (0.478231, -0.147105). Its 99th percentile
+error remains 0.513044%. It therefore **fails** the declared distance criterion.
+The topological wall-face wave does not supply the independent nearest segment
+for every cell. No production template was changed. The
+[TMR SA definition](https://tmbwg.github.io/turbmodels/spalart.html) specifically
+requires distance to the nearest wall surface, including a sharp corner or edge;
+substituting distance to a face centre can introduce grid dependence. The
+relationship between this discrepancy and the force drift still needs a
+controlled numerical comparison.
+
+The maintained checker and controls are now in the repository:
+
+```sh
+python3 -B scripts/cfd/test-wall-distance.py -v
+python3 -B scripts/cfd/check-wall-distance.py \
+  --case /path/to/private-postprocessed-case --time 9000 \
+  --centres-case /path/to/case-with-identical-mesh --centres-time 0 \
+  --format linux-dp-int32 --maximum-relative-error 0.0001 \
+  --output /path/to/new-distance-evidence
+```
+
+NumPy is required. Inputs must be static x-z extrusions, Linux little-endian
+double-precision/Int32 native binary fields, and contain `yWall` / `C` at the
+specified times. This narrowly scoped checker does not support general 3D or
+other native formats. It records all input hashes, verifies they remain unchanged,
+preserves failed assessments, refuses to overwrite earlier evidence, and never
+executes OpenFOAM. Its output is always explicitly unqualified. The 13 test groups
+cover analytic projection/corner distances, a nearest-centre counterexample,
+malformed binary evidence, wrong units, invalid walls, mesh mismatch and mutation,
+and CLI failure retention. Both actual native fields reproduce the above failed
+distance results through the maintained checker.
+
+Evidence is retained in
+`.worktrees/release-evidence/cfd-wall-distance-431-20260908/`, including the
+failed exports/read attempts, candidate plan, snapshots, exact distances,
+scripts, hashes and inspected scientific plots. A usable correction must pass
+the independent distance check and then undergo paired RANS sensitivity and
+fresh convergence checks. Reference uncertainty and geometry/grid sensitivity
+remain additional qualification requirements.
+
 ## Evidence and remaining work
 
 The local evidence archive is

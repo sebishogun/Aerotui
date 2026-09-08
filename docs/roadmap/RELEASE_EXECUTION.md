@@ -5515,3 +5515,61 @@ C# and installer template sources are now explicitly in audit scope.
 Source snapshots, tool pins, the real Windows verification ZIP, compile and CI
 receipts are preserved under
 `.worktrees/release-evidence/windows-installer-425-20260908/`.
+
+## 2026-09-08 — Locate CFD drift and audit sharp-edge wall distance (#416 / #431)
+
+Resumed from durable evidence after the reboot. The main checkout and release
+worktree were clean; Foundation 13 executable/activation hashes matched the
+retained identities. No old process or temporary case was resumed.
+
+The saved 8,900/9,000 fields show the strongest velocity/turbulence differences
+in the upper trailing-edge boundary layer and wake. Maximum velocity change is
+0.00551512 U∞, compared with 0.0000567657 U∞ beyond 20 chords. This is spatial
+localization from two unconverged steady snapshots, not evidence of a physical
+unsteady mode or a causal explanation. Raw sample scatter plots were inspected.
+The [surface assessment](../architecture/cfd-surface-assessment.md) records the
+methods, geometry, exact values and remaining limitations.
+
+Independent point-to-segment calculation on all 359,493 cell centres and all
+3,296 actual wall segments found a **125.105902%** native wall-distance
+overestimate immediately behind the sharp trailing edge. All wall-owner cells
+agree within 8e-11 relative error. New issue **#431** tracks this discrepancy and
+its unresolved relationship to #416. The native source uses meshWave with two
+wall-face correction layers by default.
+
+A private candidate changed to a complete wall-face correction wave, keeping
+mesh, flow fields and physics unchanged. The diagnostic maximum relative-error
+limit **1e-4** was declared before the candidate ran. It removes the original
+extreme but still has a **1.166509%** maximum error elsewhere, so the candidate
+fails. Neither production template nor support manifest changed. No new RANS
+run or qualified tuple was produced.
+
+The repository now contains `scripts/cfd/check-wall-distance.py` and
+`test-wall-distance.py`. The checker verifies binary format/dimensions, cell
+counts, closed extruded wall geometry, complete mesh identity, positive finite
+distances and unchanged inputs. It computes exact projection including segment
+endpoints, saves failed results, refuses output overwrites and never launches a
+solver. Its Linux DP/Int32/x-z-extrusion scope is explicit; it is not a generic
+3D mesh validator. Thirteen control groups pass. The maintained checker reproduces
+both actual native failures in **28.803 / 35.297 seconds**, with expected exit 1,
+complete assessments and owned process groups gone.
+
+Retained failures include an initial native export that exited zero without
+constructing the demand-driven distance field, and the maintained reader's first
+rejection of a legitimate `polyMesh/sets` directory. The export now explicitly
+constructs `wallDist`; mesh identity checks now include nested files and empty
+directories, with a new regression control. The two successful native exports
+finished in **3.855 / 4.153 seconds**, including any dynamic compilation, with
+all owned groups gone. Original CFD case hashes remain unchanged.
+
+The roadmap's stale request to run a fresh 9,000-iteration study is corrected:
+that run completed and failed its force window. The next work is a distance
+calculation that passes the independent check, followed by paired solver
+sensitivity and fresh convergence; simply extending the failed run or loosening
+its limits would not establish acceptance. No UI changed, TUI opened or native
+solver left running. Security inventory now has **852 paths: 828 pending,
+18 fixed, 6 reviewed-clean**. This is numerical diagnostic progress, not a
+completed release gate.
+
+Evidence, source copies and receipts are retained under
+`.worktrees/release-evidence/cfd-wall-distance-431-20260908/`.
