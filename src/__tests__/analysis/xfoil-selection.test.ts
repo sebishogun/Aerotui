@@ -1,5 +1,7 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs/promises";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import * as os from "node:os";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { XfoilWrapper } from "../../analysis/xfoil/wrapper";
@@ -82,19 +84,27 @@ for (const duringStartup of [false, true]) {
 
 (process.platform === "win32" ? test.skip : test)("standard XFOIL locations remain usable when the PATH finder is unavailable", async () => {
 	const priorPath = process.env.PATH;
-	const priorHome = process.env.HOME;
 	const priorOverride = process.env.XFOIL_PATH;
 	const directory = await mkdtemp(join(tmpdir(), "aerotui-xfoil-no-finder-"));
 	const { mkdir } = await import("node:fs/promises");
 	await mkdir(join(directory, ".local", "bin"), { recursive: true });
-	await writeFile(join(directory, ".local", "bin", "xfoil"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+	const executable = join(directory, ".local", "bin", "xfoil");
+	await writeFile(executable, "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+	const realStat = fs.stat;
+	const home = spyOn(os, "homedir").mockReturnValue(directory);
+	// A real system installation must not satisfy this private fallback fixture.
+	const inspect = spyOn(fs, "stat").mockImplementation(async (...args) => {
+		if (args[0] !== executable) throw Object.assign(new Error("Absent fixture candidate"), { code: "ENOENT" });
+		return realStat(...args);
+	});
 	try {
 		process.env.PATH = "/nonexistent-aerotui-path";
-		process.env.HOME = directory;
 		delete process.env.XFOIL_PATH;
-		expect((await findScientificExecutable("xfoil")).state).toBe("found");
+		expect(await findScientificExecutable("xfoil")).toEqual({ state: "found", path: executable });
 	} finally {
-		for (const [name, value] of [["PATH", priorPath], ["HOME", priorHome], ["XFOIL_PATH", priorOverride]]) {
+		inspect.mockRestore();
+		home.mockRestore();
+		for (const [name, value] of [["PATH", priorPath], ["XFOIL_PATH", priorOverride]]) {
 			if (value === undefined) delete process.env[name!]; else process.env[name!] = value;
 		}
 		await rm(directory, { recursive: true, force: true });
