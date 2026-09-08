@@ -1,0 +1,46 @@
+# Generated from the canonical release manifest for {{TARGET}}.
+# Archive URL: {{ARCHIVE_URL}}
+# Archive SHA-256: {{ARCHIVE_SHA256}}
+# Executable SHA-256: {{EXECUTABLE_SHA256}}
+# Run nFPM from the generated output root, after verified payload staging.
+name: aerotui
+arch: {{NFPM_ARCH}}
+platform: linux
+version: '{{VERSION}}'
+version_schema: semver
+release: '1'
+maintainer: AeroTUI Contributors
+description: Terminal interface for aerodynamic analysis
+homepage: https://github.com/sebishogun/Aerotui
+license: MIT
+mtime: '{{MTIME}}'
+disable_globbing: true
+overrides:
+  deb:
+    depends:
+      - libc6
+  rpm:
+    depends:
+      - glibc
+contents:
+  - dst: /usr/share/doc/aerotui
+    type: dir
+    file_info:
+      mode: 0755
+      mtime: '{{MTIME}}'
+      owner: root
+      group: root
+  - src: payloads/{{TARGET}}/aerotui
+    dst: /usr/bin/aerotui
+    file_info:
+      mode: 0755
+      mtime: '{{MTIME}}'
+      owner: root
+      group: root
+  - src: LICENSE
+    dst: /usr/share/doc/aerotui/copyright
+    file_info:
+      mode: 0644
+      mtime: '{{MTIME}}'
+      owner: root
+      group: root

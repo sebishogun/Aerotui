@@ -1,0 +1,38 @@
+[
+  {
+    "file": "winget-installer.json",
+    "source": "https://raw.githubusercontent.com/microsoft/winget-cli/efcb928ba96d314bc8aee8682a1af3588bb8e3f1/schemas/JSON/manifests/v1.12.0/manifest.installer.1.12.0.json",
+    "sha256": "47de5aefdea4e7ccbc8ab4e32e8230671300054bd4f688cd7ca8bdebf459f006",
+    "size": 28515
+  },
+  {
+    "file": "winget-version.json",
+    "source": "https://raw.githubusercontent.com/microsoft/winget-cli/efcb928ba96d314bc8aee8682a1af3588bb8e3f1/schemas/JSON/manifests/v1.12.0/manifest.version.1.12.0.json",
+    "sha256": "0cdf9c17a0d19221a3612980c95a47d120c4ce532157177aa6af4368a8a78273",
+    "size": 1590
+  },
+  {
+    "file": "winget-defaultLocale.json",
+    "source": "https://raw.githubusercontent.com/microsoft/winget-cli/efcb928ba96d314bc8aee8682a1af3588bb8e3f1/schemas/JSON/manifests/v1.12.0/manifest.defaultLocale.1.12.0.json",
+    "sha256": "b87eaa2252daf0bc9b2d495a3f7f5547b8b36236bdcc0543cf9f7403bd56707e",
+    "size": 7860
+  },
+  {
+    "file": "scoop.json",
+    "source": "https://raw.githubusercontent.com/ScoopInstaller/Scoop/7e3dc73b83c92e0e99aa50b599f24c64c79574e2/schema.json",
+    "sha256": "6c15a47b09dba92bcdee8b0dadbe2776339c699e3bf4db0eff0ef0a000f2496c",
+    "size": 22184
+  },
+  {
+    "file": "WINGET-LICENSE",
+    "source": "https://raw.githubusercontent.com/microsoft/winget-cli/efcb928ba96d314bc8aee8682a1af3588bb8e3f1/LICENSE",
+    "sha256": "dea9265341829002e2c23a7372393eb2ed6e26085fb623f38a4ba0af833f30a6",
+    "size": 1183
+  },
+  {
+    "file": "SCOOP-LICENSE",
+    "source": "https://raw.githubusercontent.com/ScoopInstaller/Scoop/7e3dc73b83c92e0e99aa50b599f24c64c79574e2/LICENSE",
+    "sha256": "92c2b8f7e3b344a307889ff5f55dc3d7fa048f846845549df0e33e44e5939476",
+    "size": 3486
+  }
+]

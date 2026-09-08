@@ -23,6 +23,13 @@ examples/r/research_example.R	8	pending
 examples/rust/research_example.rs	8	pending
 examples/typescript/research_example.ts	8	pending
 package.json	2	fixed
+packaging/aur/PKGBUILD.tmpl	8	pending
+packaging/homebrew/aerotui.rb.tmpl	8	pending
+packaging/nfpm.yaml.tmpl	8	pending
+packaging/scoop/aerotui.json.tmpl	8	pending
+packaging/winget/AeroTUI.AeroTUI.installer.yaml.tmpl	8	pending
+packaging/winget/AeroTUI.AeroTUI.locale.en-US.yaml.tmpl	8	pending
+packaging/winget/AeroTUI.AeroTUI.yaml.tmpl	8	pending
 patches/opentui/0.5.9-combining-input.patch	2	pending
 patches/opentui/0.5.9-release-strip.patch	2	pending
 patches/opentui/0.5.9-terminal-negotiation.patch	2	pending
@@ -48,6 +55,7 @@ scripts/ci/fixtures/opentui-protocol.ts	8	pending
 scripts/ci/smoke-archive-installer.sh	8	pending
 scripts/ci/smoke-compiled-tui.py	8	pending
 scripts/ci/smoke-native-installer.sh	8	pending
+scripts/ci/smoke-system-package.sh	8	pending
 scripts/ci/smoke-terminal-protocol.py	8	pending
 scripts/ci/test-archive-installer.py	8	pending
 scripts/ci/test-build-reproducibility.py	8	pending
@@ -128,10 +136,17 @@ scripts/release-auto.ts	1	pending
 scripts/release/archives.ts	8	pending
 scripts/release/build-artifacts.ts	8	pending
 scripts/release/build-inputs.ts	8	pending
+scripts/release/build-packages.ts	8	pending
 scripts/release/files.ts	8	pending
 scripts/release/generate-sbom.ts	8	pending
 scripts/release/manifest.ts	8	pending
+scripts/release/package-schemas/scoop.json	8	pending
+scripts/release/package-schemas/sources.json	8	pending
+scripts/release/package-schemas/winget-defaultLocale.json	8	pending
+scripts/release/package-schemas/winget-installer.json	8	pending
+scripts/release/package-schemas/winget-version.json	8	pending
 scripts/release/prepare-sbom-tool.ts	8	pending
+scripts/release/render-packages.ts	8	pending
 scripts/release/spdx-schema.json	8	pending
 scripts/release/syft-pins.ts	8	pending
 scripts/release/verify-artifacts.ts	8	pending
@@ -247,6 +262,7 @@ src/__tests__/integration/native-command-lifecycle.test.ts	8	pending
 src/__tests__/integration/native-opentui-packaging.test.ts	8	pending
 src/__tests__/integration/openfoam-alpha-zero.integration.test.ts	3	pending
 src/__tests__/integration/openfoam-owned-capability.integration.test.ts	3	pending
+src/__tests__/integration/package-definitions.test.ts	8	pending
 src/__tests__/integration/readme-shots-script.test.ts	5	pending
 src/__tests__/integration/release-contract.test.ts	1	reviewed-clean
 src/__tests__/integration/runtime-asset-catalog.test.ts	8	pending

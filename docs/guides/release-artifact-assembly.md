@@ -158,7 +158,7 @@ both are present. Do not use the report to satisfy the final security gate.
 `release-manifest.json` is reserved for the complete five-target matrix with
 native version evidence, SPDX SBOMs and provenance. The builder deliberately
 does not emit it yet: reviewing native runtime coverage, trusted native runner receipt collection,
-final manifest assembly, signatures/notarization and channel rendering are
+final manifest assembly, signatures/notarization and full channel acceptance are
 unfinished. Signature states remain missing. Supplying a signature file records it as unverified;
 the schema refuses an invented successful signing state.
 
@@ -169,10 +169,13 @@ fixture manifest is test data, never release evidence. Full native smoke,
 independent source rebuild, scientific, security and student gates remain
 separate requirements in the [release roadmap](../roadmap/RELEASE_ROADMAP.md).
 
-The [Linux installer](native-linux-installation.md) currently consumes raw
-executables. Archive/manifest consumption and the other package channels are the
-next integration work under #425; this builder does not silently change that
-installer's existing contract.
+The main [Linux installer](native-linux-installation.md) now consumes the exact
+manifest/archive and preserves upgrade, repair, rollback and uninstall behavior.
+The older raw-executable installer remains available for earlier candidates.
+[Package channel tooling](package-channels.md) renders all six channel definitions
+and builds local DEB/RPM candidates from these verified archive bytes. Native
+Linux x64 acceptance passes in Debian and Fedora; other channel/platform tests,
+PowerShell and macOS standalone installers remain open under #425.
 
 Format references: [GNU tar format](https://www.gnu.org/software/tar/manual/html_node/Standard.html),
 [PKWARE APPNOTE](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT),

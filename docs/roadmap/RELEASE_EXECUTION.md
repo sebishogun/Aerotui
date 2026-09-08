@@ -5266,3 +5266,90 @@ qualification are separate incomplete gates. Security inventory is now **822
 paths: 798 pending, 18 fixed, 6 reviewed-clean**; new scripts are not marked audited.
 Evidence and helper/source snapshots are preserved under
 `.worktrees/release-evidence/archive-installer-425-20260908/`.
+
+
+## 2026-09-08 — Generated package channels and native DEB/RPM acceptance (#425 / #429)
+
+Task 35 now has maintained Homebrew, WinGet, Scoop, AUR and nFPM templates,
+`packages:render`, and a checksum-pinned `packages:build` command. All six channel
+inputs select the same immutable version/architecture/archive bytes from the
+canonical manifest. The renderer requires a complete five-target manifest,
+normalizes target ordering, writes only a new output tree and records manifest,
+license, artifact and tool pins. It makes no publication or native acceptance claim.
+
+The local Linux x64 nFPM builder supports selecting Linux x64/ARM64 payloads. It
+verifies the existing candidate assets/checksums, compiled inventory/SPDX and
+provenance bindings, then stages only the verified archive executable. The exact
+nFPM 2.47.0 executable is verified and copied privately before execution; it
+receives no signing credentials. DEB/RPM metadata pins timestamps, file modes
+and root ownership. Output checksums cover both packages and provenance. Staging
+is removed; failed/cancelled assembly retains an incomplete marker. There is no
+source rebuild, app self-update hook or optional solver installation in a package.
+
+Schema tests use unmodified WinGet 1.12.0 and Scoop JSON schemas from pinned
+upstream commits. Their source hashes and licenses are retained, and Git attributes
+preserve the upstream CRLF license bytes. Homebrew targets a project tap. AUR
+pins the project license, checks the extracted binary hash and disables stripping
+and debug splitting. New templates and future PowerShell scripts are explicitly
+inside the security audit inventory scope.
+
+Native package acceptance found **#429**: RPM removed the program/license but left
+`/usr/share/doc/aerotui` because the package did not own that application directory.
+The strengthened uninstall check failed before the template fix. The final nFPM
+metadata owns that directory, without claiming system parent directories; both
+Debian and Fedora now verify the app directory is gone after removal. #429 remains
+open for integration review, with the reproducer and fix evidence recorded.
+
+Validation:
+
+- **95 tests pass, 0 fail, 2,398 assertions across 5 files**, including 10 package
+  tests, canonical manifest controls, shell installer and documentation/security
+  checks. WinGet/Scoop schema validation also rejects an invalid architecture.
+- Three actual public CLI negative controls reject mutable manifest URLs, existing
+  output directories and a tampered same-sized packager before creating output.
+- Typecheck and Biome pass (**679 files**); ShellCheck passes for the main installer,
+  container acceptance helper and generated AUR recipe. Generated Homebrew Ruby
+  syntax and `makepkg --printsrcinfo` pass. These are not Homebrew/AUR native installs.
+- Final current-candidate package builds A/B take **13.504 / 13.334 s** and produce
+  identical DEB/RPM/provenance. A retained previous executable is also packaged in
+  **12.833 s**. This reuses verified archives and one tool/checkout; it is package
+  reproducibility evidence, not an independent application source rebuild.
+- **Debian bookworm x64: 5.672 s**; **Fedora 44 x64 / RPM 6.0.2: 4.915 s**. Real
+  package managers install previous/current bytes, reinstall, restore retained
+  package bytes and remove the package. Both verify exact binary bytes/version,
+  root ownership/mode, a non-root NACA 2412 bundled catalogue search, preserved
+  student data and complete app-owned documentation removal. Both inputs are
+  actual development binaries with version 0.7.2; published-version database
+  migrations are not established. All owned process groups and containers are gone.
+
+The Debian test uses the pinned bookworm image. Fedora uses the pinned Fedora 44
+base plus its official signed util-linux package for the test user-switch helper;
+the resulting local image identity and package-install trace are retained.
+Actual acceptance runs disable networking. Initial test-helper failures (cleanup
+as the wrong owner, output redirection permissions, missing setpriv and Fedora’s
+0555 /usr/bin requiring the normal root DAC override capability) are retained as
+failures and were corrected. They are not counted as accepted runs. Non-root app
+checks and cleanup execute as the owner of the temporary student data.
+
+Final current package identities:
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `aerotui-0.7.2-linux-x64.deb` | 54,320,114 | `1427df87169806da955d8769c984fb0563239daee0eb7e3da57898c2f32ce8c1` |
+| `aerotui-0.7.2-linux-x64.rpm` | 54,066,401 | `5f3a70c1769a54fea13b939279b46ef17a17a40b57a7b115ced47a0532d025b6` |
+
+Both contain executable SHA-256
+`39b42f714f652bc1a9f0033b41d85b1dc779cae75290366ecb443603cc927908`.
+The previous executable is
+`9f656946c9cdafe7aebd3e8940553dfaf1673d25152a2b7e34a36b7fb878e341`.
+The corrected RPM adds directory ownership; executable bytes stay unchanged.
+The initial RPM reproducer is retained alongside final package outputs and logs
+under `.worktrees/release-evidence/package-channels-425-20260908/`.
+
+Task 35 / #425 remains open for macOS and PowerShell standalone installers,
+Homebrew/WinGet/Scoop/AUR and ARM64 native acceptance, complete native dependency
+and third-party license review, signing/notarization, public immutable assets
+and feed/publisher approval. CFD has zero qualified tuples; actual student trials
+and the other full release gates remain open. Audit inventory is **838 paths:
+814 pending, 18 fixed, 6 reviewed-clean**. No UI source changed, no TUI opened,
+no workflow dispatched and nothing pushed or published.

@@ -50,8 +50,10 @@ Checksums establish integrity against the selected manifest. They do not establi
 signature trust or complete SPDX/native-dependency review. Those publication gates
 remain open. Linux x64 clean Debian acceptance is recorded below; Linux ARM64,
 musl distributions, macOS and Windows still need native acceptance. This iteration
-explicitly rejects non-Linux systems. PowerShell, macOS portability and generated
-package channels remain Task 35 work.
+explicitly rejects non-Linux systems. PowerShell and macOS portability remain
+Task 35 work. All six [package channels](package-channels.md) now render from the
+manifest; local DEB/RPM candidates pass Linux x64 package-manager acceptance,
+while native acceptance of the other package channels remains open.
 
 The older `scripts/install-native-linux.sh` remains available for existing raw
 executable candidates (`--artifact FILE --sha256 HASH`). Both installers use the

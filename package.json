@@ -37,6 +37,8 @@
     "typecheck": "bunx tsc --noEmit",
     "release:build": "bun run scripts/release/build-artifacts.ts",
     "release:verify": "bun run scripts/release/verify-artifacts.ts",
+    "packages:render": "bun run scripts/release/render-packages.ts",
+    "packages:build": "bun run scripts/release/build-packages.ts",
     "release:auto": "bun run scripts/release-auto.ts",
     "release:auto:minor": "bun run scripts/release-auto.ts --minor",
     "release:auto:major": "bun run scripts/release-auto.ts --major",

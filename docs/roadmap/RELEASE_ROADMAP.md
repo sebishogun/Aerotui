@@ -768,6 +768,12 @@ publication controls are prepared and separately verified before public access.
   acceptance passes with two actual archived candidates and a preserved student
   data sentinel. macOS portability, PowerShell, package rendering and the other
   native installer platforms remain open under #425 / Task 35.
+  All six package channels now render from one validated manifest; WinGet/Scoop
+  official schemas and byte/version/architecture parity checks pass. The pinned
+  nFPM builder validates candidate evidence and packages exact archived executable
+  bytes into local DEB/RPM candidates. See the
+  [package channel guide](../guides/package-channels.md) for controls and the
+  remaining native channel, dependency/license and publication requirements.
 - [ ] Verify hashes, archive paths, exact target selection, private temp cleanup,
   atomic replacement and repeated installs. Package-manager channels own their
   update lifecycle; no silent executable self-replacement. The raw-executable

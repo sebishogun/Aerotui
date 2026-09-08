@@ -1,0 +1,18 @@
+# Generated from the canonical release manifest.
+PackageIdentifier: AeroTUI.AeroTUI
+PackageVersion: '{{VERSION}}'
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: aerotui.exe
+    PortableCommandAlias: aerotui
+Scope: user
+Commands:
+  - aerotui
+UpgradeBehavior: uninstallPrevious
+Installers:
+  - Architecture: x64
+    InstallerUrl: '{{WINDOWS_X64_URL}}'
+    InstallerSha256: '{{WINDOWS_X64_SHA256}}'
+ManifestType: installer
+ManifestVersion: 1.12.0
