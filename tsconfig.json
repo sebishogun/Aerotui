@@ -19,14 +19,13 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"],
-      "@core/*": ["src/core/*"],
-      "@analysis/*": ["src/analysis/*"],
-      "@tui/*": ["src/tui/*"],
-      "@mcp/*": ["src/mcp/*"],
-      "@visualization/*": ["src/visualization/*"]
+      "@/*": ["./src/*"],
+      "@core/*": ["./src/core/*"],
+      "@analysis/*": ["./src/analysis/*"],
+      "@tui/*": ["./src/tui/*"],
+      "@mcp/*": ["./src/mcp/*"],
+      "@visualization/*": ["./src/visualization/*"]
     },
     
     // For declaration output, use: bunx tsc --declaration --emitDeclarationOnly

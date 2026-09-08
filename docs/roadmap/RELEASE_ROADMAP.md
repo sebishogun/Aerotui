@@ -687,8 +687,11 @@ data-loss or correctness defect remains.
 - [ ] Migrate developer/CI checking to stable TypeScript 7 (#427). The isolated
   [investigation](../plans/2026-09-08-typescript-7-investigation.md) passes 7.0.2
   after removing `baseUrl` and making path substitutions relative, with a local
-  median improvement from 7.29 s to 1.20 s. Peer contracts, normal installation,
-  native CI/build and editor acceptance remain; the release compiler is still 5.9.3.
+  median improvement from 7.29 s to 1.20 s. The release worktree now pins 7.0.2,
+  resolves the compiler peer declarations, and passes fresh Linux frozen/lifecycle
+  installation, full checking at two CPUs / 2 GiB, FFI, Bun/Solid build and compiled
+  CLI/MCP acceptance. Native Windows/macOS/ARM64 installation and actual editor
+  acceptance remain; contributor migration instructions are available.
 - [ ] Complete stripped native artifact acceptance/reproducibility (#414).
   Linux x64/ARM64 and Windows x64 raw executables now reproduce across fresh
   frozen installs of one commit, with the upload candidates checked against both

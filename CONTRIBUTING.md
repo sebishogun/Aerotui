@@ -75,6 +75,25 @@ bun install
 bun run dev            # launch the TUI
 ```
 
+Development uses the pinned Bun 1.3.14 and TypeScript 7.0.2. Run
+`bun install --frozen-lockfile` and `bun run typecheck` before submitting changes.
+Install optional dependencies: TypeScript 7 needs its native package for your
+host. Bun still builds the application; TypeScript checks it with `--noEmit`.
+
+For VS Code, Microsoft's [TypeScript 7 extension](https://marketplace.visualstudio.com/items?itemName=TypeScriptTeam.native-preview)
+provides the native language service. Enable it with **TypeScript: Enable
+TypeScript 7** and select the local package with
+`"js/ts.tsdk.path": "./node_modules/typescript"`. Other editors need a TypeScript
+7 LSP integration. Existing `tsserver` integrations or plugins do not switch just
+because the CLI compiler was upgraded. This repository configures no legacy
+`tsserver` plugin; keep any editor-specific migration separate from your CLI check.
+
+Tools importing the old TypeScript compiler API need an explicit compatibility
+dependency before adoption; TypeScript 7.0 does not provide that API. The
+[compiler investigation](docs/plans/2026-09-08-typescript-7-investigation.md)
+records the checked configuration, FFI compatibility patch and remaining native
+platform acceptance. Do not disable strict checking to work around migration errors.
+
 Check your environment any time:
 
 ```bash

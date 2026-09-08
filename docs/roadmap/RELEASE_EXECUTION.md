@@ -5758,3 +5758,49 @@ and dependency metadata, and did not change the compiler. The surface assessment
 and roadmap record the numerical findings. Plans, patches, native source, copied
 cases, histories, local timesteps, assessments and plots are retained under
 `.worktrees/release-evidence/cfd-lts-416-20260908/`; #416 remains open.
+
+## 2026-09-08 — Migrate local developer/CI checking to TypeScript 7 (#427)
+
+The release worktree now pins TypeScript **7.0.2**, removes `baseUrl`, and makes
+all six path substitutions explicitly relative. Strictness and project coverage
+are unchanged. AeroTUI's obsolete compiler peer was removed; a Bun package patch
+extends `bun-ffi-structs@0.3.1` to `^5 || ^7.0.2` after strict declaration and
+independent ABI checks. Its runtime code is unchanged. Lockfile review confirms
+only compiler/platform package entries changed, alongside patch/root metadata.
+
+Normal local installation, frozen installation, full typechecking and lint pass.
+The maintained FFI test checks inferred/invalid inputs, C layout bytes and actual
+OpenTUI native styled text/highlight operations without a renderer. The dependency
+also passes an isolated strict declaration check with `skipLibCheck: false`.
+Security inventory checks pass (22 tests), as do build-input/SBOM checks (14).
+The patch and test enter the security ledger as pending: **857 paths, 833 pending,
+18 fixed, 6 reviewed-clean**; the audit gate remains incomplete.
+
+A fresh staged source copy in the project's Bun 1.3.14 CI image passes normal
+frozen lifecycle installation with checksum-verified native cache reuse. Under a
+**two-CPU / 2 GiB / no-extra-swap** limit, complete TS 7 checking passes with both
+default workers (2.519 s) and one checker (2.619 s), each checking 1,517 files.
+These single runs are acceptance evidence, not a new speedup benchmark. A TS 5
+comparison run through Bun reached its 120-second deadline and was settled;
+there is no completed constrained legacy timing result.
+
+FFI/native packaging passes 11 tests. The final Bun/Solid build, build-input
+inventory, binary version, compiled CLI (5 tests) and production MCP (2 tests)
+pass. An initial extra inventory check correctly rejected the harness cache
+outside the source root; the corrected build placed the private copied cache
+inside the source copy. Failed setup/deadline receipts remain in the evidence.
+The 128,059,520-byte accepted Linux x64 binary has SHA-256
+`5b886814fe6b5944716661741215f1647adb2e81746779db32ce1555746c72d3`;
+ELF identity, sidecar hash and embedded native library bytes verify. Its actual
+2,412-input / 18-package build graph contains no compiler package.
+
+Contributor instructions explain native editor activation and the legacy API
+boundary. Native Windows/macOS/ARM64 compiler installation and actual editor
+acceptance remain open. No UI source changed, no TUI opened, and all owned
+containers/process groups are closed. Main remains untouched. Issue #427 stays
+open pending integration and remaining acceptance; CFD qualification and all
+other incomplete release gates remain unchanged.
+
+Evidence: `.worktrees/release-evidence/typescript-427-migration-20260908/`.
+See the [migration investigation](../plans/2026-09-08-typescript-7-investigation.md)
+for the measured limits, individual results and rollback instructions.
