@@ -762,12 +762,15 @@ publication controls are prepared and separately verified before public access.
 - [ ] Render shell/PowerShell installers and Homebrew/WinGet/Scoop/AUR/DEB/RPM
   definitions from that manifest. Binary packages consume released bytes and
   never rebuild from a mutable branch or bundle optional solvers.
-  The main shell installer now consumes manifest-selected Linux archives without
+  The main shell installer now consumes manifest-selected Linux/macOS archives without
   Bun/Python/jq, validates archive and executable bytes, and preserves the existing
   atomic activation/repair/rollback/uninstall lifecycle. Clean Debian Linux x64
   acceptance passes with two actual archived candidates and a preserved student
-  data sentinel. macOS portability, PowerShell, package rendering and the other
-  native installer platforms remain open under #425 / Task 35.
+  data sentinel. macOS BSD commands, Mach-O targets and a Bash 3.2-compatible
+  timeout/cleanup path are implemented; Linux command-contract controls pass on
+  modern Bash and actual Bash 3.2.57. Those mocked Mac controls do not accept a
+  native Mac. PowerShell and the other native installer platforms remain open
+  under #425 / Task 35.
   All six package channels now render from one validated manifest; WinGet/Scoop
   official schemas and byte/version/architecture parity checks pass. The pinned
   nFPM builder validates candidate evidence and packages exact archived executable
@@ -778,8 +781,9 @@ publication controls are prepared and separately verified before public access.
   atomic replacement and repeated installs. Package-manager channels own their
   update lifecycle; no silent executable self-replacement. The raw-executable
   Linux installer now has scoped clean Debian x64 install/replacement/rollback/
-  repair/uninstall evidence (#425). Archive extraction, canonical manifests,
-  live download acceptance and other native targets remain; see the
+  repair/uninstall evidence (#425). Canonical archive/header/hash controls and
+  manifest validation pass for the archive installer. Live download acceptance
+  and other native targets remain; see the
   [native installer guide](../guides/native-linux-installation.md).
 - [ ] Prepare required signing/notarization identities, attestations and protected
   publisher environments. Fail stable publication when mandatory credentials,

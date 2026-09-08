@@ -1,9 +1,11 @@
-# Native Linux application installation
+# Native Linux and macOS application installation
 
 The native installer installs the AeroTUI executable without Bun, Python or a
 source checkout. Optional solvers are set up separately from inside AeroTUI.
 This implementation is a local release candidate under #425, not an announcement
-that the full release or every Linux distribution is qualified.
+that the full release or every platform is qualified. Clean Linux x64 installation
+has been exercised; macOS implementation and compatibility checks still require
+acceptance on real Intel and Apple Silicon Macs.
 
 ## Install a reviewed local candidate
 
@@ -41,7 +43,7 @@ jq, rejects duplicate fields/targets and checks version, architecture, asset URL
 and evidence relationships. After verifying the archive size and SHA-256, it
 checks the complete canonical USTAR header and zero padding and copies only the
 expected executable payload into a private path. It never extracts a member path
-to disk. The executable size, digest, ELF target and native version must also
+to disk. The executable size, digest, native target and version must also
 match before activation. Downloads, decompression and probes have time and size
 limits. About 400 MiB of temporary space is used for the current candidate, in
 addition to retained installed versions.
@@ -49,9 +51,16 @@ addition to retained installed versions.
 Checksums establish integrity against the selected manifest. They do not establish
 signature trust or complete SPDX/native-dependency review. Those publication gates
 remain open. Linux x64 clean Debian acceptance is recorded below; Linux ARM64,
-musl distributions, macOS and Windows still need native acceptance. This iteration
-explicitly rejects non-Linux systems. PowerShell and macOS portability remain
-Task 35 work. All six [package channels](package-channels.md) now render from the
+musl distributions, macOS and Windows still need native acceptance. The shell
+installer now implements macOS x64/ARM64 target selection and Mach-O verification,
+BSD metadata/atomic renames, and bounded process cleanup without GNU timeout.
+It uses macOS `shasum` and supports Bash 3.2. For a reviewed Mac candidate, use
+the matching `aerotui-VERSION-darwin-x64.tar.gz` or
+`aerotui-VERSION-darwin-arm64.tar.gz` with its manifest and the same flags above.
+Do not bypass macOS security prompts or disable Gatekeeper; signing, notarization
+and quarantine behavior still require native acceptance before student release.
+PowerShell remains Task 35 work.
+All six [package channels](package-channels.md) now render from the
 manifest; local DEB/RPM candidates pass Linux x64 package-manager acceptance,
 while native acceptance of the other package channels remains open.
 
@@ -63,7 +72,7 @@ The main `scripts/install.sh` no longer builds source or installs optional engin
 ## Upgrade, repair, rollback and uninstall
 
 Run the installer again with the intended version or verified local candidate.
-The installer stages privately, checks the SHA-256 and ELF target, then runs a
+The installer stages privately, checks the SHA-256 and ELF/Mach-O target, then runs a
 bounded `--version` check in temporary application storage. It activates the
 complete release with one atomic symlink replacement. Each release retains its
 previous pointer, so rollback metadata changes with the executable. A repeated
@@ -109,3 +118,8 @@ version/target mismatch, filesystem ownership, tampering, downloads and
 cancellation. The download controls replace the transfer command; they do not
 claim a live release-endpoint or TLS acceptance test. See the
 [execution record](../roadmap/RELEASE_EXECUTION.md) for hashes and evidence.
+
+`scripts/ci/test-macos-installer.py` runs macOS command-contract controls on
+Linux, including an actual Bash 3.2.57 run. BSD command adapters and synthetic
+Mach-O version probes are explicitly mocked. Those checks establish shell and
+command compatibility, not native Mac execution, filesystem or signing acceptance.

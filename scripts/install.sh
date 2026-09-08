@@ -20,7 +20,8 @@ Downloads use the exact GitHub version and release-manifest.json. A local
 manifest also accepts a reviewed candidate. Archive and executable digests are
 verified before activation. Upgrades retain the previous executable for rollback.
 Uninstall removes application binaries; student settings, work and solvers remain.
-Native Linux x64 acceptance is recorded separately; other platforms are pending.
+Linux and macOS archives are supported. Native platform acceptance is recorded
+separately; macOS and Linux ARM64 acceptance are still pending.
 USAGE
 }
 
@@ -45,12 +46,17 @@ while (($#)); do
     esac
 done
 
-[[ $(uname -s) == Linux ]] || fail 'This installer supports native Linux only; macOS/Windows acceptance is pending.'
-case "$(uname -m)" in
-    x86_64) target=linux-x64; machine=3e00;;
-    aarch64|arm64) target=linux-arm64; machine=b700;;
-    *) fail 'No native release exists for this Linux architecture';;
+case "$(uname -s)" in
+    Linux) platform=linux;;
+    Darwin) platform=darwin;;
+    *) fail 'Use this installer on Linux or macOS; Windows installer support is still in development';;
 esac
+case "$(uname -m)" in
+    x86_64) architecture=x64; machine=3e00; macho_cpu=07000001;;
+    aarch64|arm64) architecture=arm64; machine=b700; macho_cpu=0c000001;;
+    *) fail 'No native release exists for this architecture';;
+esac
+target="$platform-$architecture"
 [[ "$prefix" == /* && "$prefix" != / && "$prefix" != *$'\n'* && "$prefix" != *$'\r'* ]] || fail 'Prefix must be an absolute non-root path without line breaks'
 prefix=${prefix%/}
 [[ "$prefix" != */../* && "$prefix" != */.. && "$prefix" != */./* && "$prefix" != */. && "$prefix" != //* ]] || fail 'Prefix must not contain dot path components'
@@ -78,11 +84,19 @@ if ! $yes; then
     read -r -p 'Continue? [y/N] ' answer || fail 'No answer received'
     [[ "$answer" == y || "$answer" == Y ]] || exit 0
 fi
-for command in stat sha256sum timeout od tr readlink mktemp mv cp ln mkdir rmdir rm chmod cat cmp sleep head awk gzip dd; do
-    command -v "$command" >/dev/null || fail "Required Linux utility is missing: $command"
+for command in stat od tr readlink mktemp mv cp ln mkdir rmdir rm chmod cat cmp sleep head awk gzip dd; do
+    command -v "$command" >/dev/null || fail "Required utility is missing: $command"
 done
+if [[ "$platform" == darwin ]]; then
+    command -v shasum >/dev/null || fail 'The macOS shasum utility is required'
+else
+    for command in sha256sum timeout; do command -v "$command" >/dev/null || fail "Required Linux utility is missing: $command"; done
+fi
 [[ ( -n "$manifest" && -n "$archive" ) || "$operation" != install ]] || command -v curl >/dev/null || fail 'curl is required for downloads; local manifest and archive work offline'
 
+file_uid() { if [[ "$platform" == darwin ]]; then stat -f %u -- "$1"; else stat -c %u -- "$1"; fi; }
+file_mode() { if [[ "$platform" == darwin ]]; then stat -f %Lp -- "$1"; else stat -c %a -- "$1"; fi; }
+file_size() { if [[ "$platform" == darwin ]]; then stat -f %z -- "$1"; else stat -c %s -- "$1"; fi; }
 # Never follow destination directory links. The final writable directories must
 # belong to this user and cannot be writable by another user/group.
 check_components() {
@@ -93,9 +107,9 @@ check_components() {
     done
 }
 owned_directory() {
-    [[ -d "$1" && ! -L "$1" && $(stat -c %u -- "$1") == "$UID" ]] || fail "Directory is not owned by this user: $1"
+    [[ -d "$1" && ! -L "$1" && $(file_uid "$1") == "$UID" ]] || fail "Directory is not owned by this user: $1"
     local mode
-    mode=$(stat -c %a -- "$1")
+    mode=$(file_mode "$1")
     (( (8#$mode & 0022) == 0 )) || fail "Directory is writable by another user/group: $1"
 }
 check_components "$runtime"
@@ -117,19 +131,31 @@ if [[ ! -d "$runtime" ]]; then
 fi
 mkdir -- "$runtime/.lock" 2>/dev/null || fail "Another installer owns $runtime/.lock; do not remove an active lock"
 stage='' worker='' created_entry=false activated=false
+stop_worker() {
+    local attempt group
+    [[ -n "$worker" ]] || return 0
+    group=$worker
+    kill -TERM -- "-$group" 2>/dev/null || true
+    kill -TERM "$worker" 2>/dev/null || true
+    for ((attempt = 0; attempt < 40; attempt++)); do
+        kill -0 -- "-$group" 2>/dev/null || break
+        sleep .05
+    done
+    kill -KILL -- "-$group" 2>/dev/null || true
+    wait "$worker" 2>/dev/null || true
+    worker=''
+    # Reaping an exited group leader does not prove its children have settled.
+    for ((attempt = 0; attempt < 40; attempt++)); do
+        kill -0 -- "-$group" 2>/dev/null || return 0
+        sleep .05
+    done
+    printf 'AeroTUI installer: owned process group did not settle\n' >&2
+    return 1
+}
 cleanup() {
     local status=$?
     trap '' INT TERM
-    if [[ -n "$worker" ]]; then
-        kill -TERM -- "-$worker" 2>/dev/null || true
-        kill -TERM "$worker" 2>/dev/null || true
-        for ((attempt = 0; attempt < 40; attempt++)); do
-            kill -0 "$worker" 2>/dev/null || break
-            sleep .05
-        done
-        kill -KILL -- "-$worker" 2>/dev/null || true
-        wait "$worker" 2>/dev/null || true
-    fi
+    stop_worker || status=1
     if $created_entry && ! $activated && [[ -L "$entry" && $(readlink -- "$entry") == "$runtime/current/aerotui" ]]; then rm -- "$entry"; fi
     [[ -z "$stage" ]] || rm -rf -- "$stage"
     rmdir -- "$runtime/.lock" 2>/dev/null || true
@@ -141,13 +167,31 @@ trap 'exit 143' TERM
 stage=$(mktemp -d "$runtime/.stage-XXXXXXXXXX")
 [[ ! -e "$runtime/releases" || ( -d "$runtime/releases" && ! -L "$runtime/releases" ) ]] || fail 'Managed releases directory is invalid'
 bounded() {
-    local duration=$1 status=0; shift
-    timeout --kill-after=2s "$duration" "$@" & worker=$!
-    wait "$worker" || status=$?
-    worker=''
+    local duration=$1 status=0 deadline; shift
+    if [[ "$platform" == darwin ]]; then
+        # Bash 3.2 job control gives the worker its own process group without
+        # GNU timeout, a background timer, or an additional runtime dependency.
+        deadline=$((SECONDS + ${duration%s}))
+        set -m
+        "$@" & worker=$!
+        set +m
+        while kill -0 "$worker" 2>/dev/null; do
+            if ((SECONDS >= deadline)); then status=124; break; fi
+            sleep .05
+        done
+        if ((status == 0)); then wait "$worker" 2>/dev/null || status=$?; fi
+    else
+        timeout --kill-after=2s "$duration" "$@" & worker=$!
+        wait "$worker" || status=$?
+    fi
+    stop_worker || status=1
     return "$status"
 }
-hash() { local result; result=$(sha256sum < "$1"); printf '%s' "${result:0:64}"; }
+hash() {
+    local result
+    if [[ "$platform" == darwin ]]; then result=$(shasum -a 256 < "$1"); else result=$(sha256sum < "$1"); fi
+    printf '%s' "${result:0:64}"
+}
 # A bounded JSON parser, kept inline so a downloaded installer needs no sidecar,
 # Python, jq or Bun. No manifest text is evaluated as shell code. The release
 # schema uses ASCII strings; escaped ASCII is decoded before duplicate-key checks.
@@ -290,7 +334,7 @@ unpack_archive() {
     [[ $(od -An -tx1 -N10 "$stage/archive.tar.gz" | tr -d ' \n') == 1f8b08000000000002ff ]] || fail 'Archive is not the canonical gzip format'
     bounded 60s bash -c 'ulimit -f "$1"; exec gzip -dc -- "$2" > "$3"' aerotui-unpack \
         "$(((tar_size + 1023) / 1024))" "$stage/archive.tar.gz" "$stage/archive.tar" || fail 'Archive decompression failed or exceeded its limit'
-    [[ $(stat -c %s -- "$stage/archive.tar") == "$tar_size" ]] || fail 'Archive size or member count mismatch'
+    [[ $(file_size "$stage/archive.tar") == "$tar_size" ]] || fail 'Archive size or member count mismatch'
     od -An -v -tu1 -N512 "$stage/archive.tar" | awk -v size="$size" -v epoch="$epoch" '
         function put(offset,text,    i) { for(i=1;i<=length(text);i++) expected[offset+i-1]=ascii[substr(text,i,1)] }
         function octal(offset,width,value,    text) {
@@ -336,7 +380,11 @@ elif [[ -e "$runtime/current" ]]; then
 fi
 activate() {
     ln -s -- "$1" "$stage/next"
-    mv -Tf -- "$stage/next" "$runtime/current"
+    if [[ "$platform" == darwin ]]; then
+        mv -fh -- "$stage/next" "$runtime/current"
+    else
+        mv -Tf -- "$stage/next" "$runtime/current"
+    fi
     activated=true
 }
 ensure_entry() {
@@ -368,7 +416,7 @@ mkdir -- "$stage/candidate" "$stage/home" "$stage/tmp"
 remote=true
 if [[ -n "$manifest" ]]; then
     remote=false
-    (( $(stat -c %s -- "$manifest") <= 1048576 )) || fail 'Manifest exceeds the 1 MiB size limit'
+    (( $(file_size "$manifest") <= 1048576 )) || fail 'Manifest exceeds the 1 MiB size limit'
     bounded 30s bash -c 'ulimit -f 1024; exec cp -- "$1" "$2"' aerotui-copy "$manifest" "$stage/manifest.json" || fail 'Could not stage the local manifest'
 else
     bounded 320s bash -c 'ulimit -f "$1"; shift; exec "$@"' aerotui-download 1024 \
@@ -376,11 +424,11 @@ else
         --connect-timeout 15 --max-time 300 --max-filesize 1048576 \
         --output "$stage/manifest.json" "$url/release-manifest.json" || fail 'Could not download the selected release manifest'
 fi
-(( $(stat -c %s -- "$stage/manifest.json") <= 1048576 )) || fail 'Manifest exceeds the 1 MiB size limit'
+(( $(file_size "$stage/manifest.json") <= 1048576 )) || fail 'Manifest exceeds the 1 MiB size limit'
 read_manifest "$remote" > "$stage/selected" || fail 'Release manifest validation failed; installation was not changed'
 read -r archive_url archive_size archive_sha executable_size expected_sha epoch < "$stage/selected"
 if [[ -n "$archive" ]]; then
-    [[ $(stat -c %s -- "$archive") == "$archive_size" ]] || fail 'Local archive size does not match the manifest'
+    [[ $(file_size "$archive") == "$archive_size" ]] || fail 'Local archive size does not match the manifest'
     bounded 30s bash -c 'ulimit -f "$1"; exec cp -- "$2" "$3"' aerotui-copy "$(((archive_size + 1023) / 1024))" "$archive" "$stage/archive.tar.gz" || fail 'Could not stage the local archive'
 else
     bounded 320s bash -c 'ulimit -f "$1"; shift; exec "$@"' aerotui-download "$(((archive_size + 1023) / 1024))" \
@@ -388,13 +436,19 @@ else
         --connect-timeout 15 --max-time 300 --max-filesize "$archive_size" \
         --output "$stage/archive.tar.gz" "$archive_url" || fail 'Could not download the selected archive'
 fi
-[[ $(stat -c %s -- "$stage/archive.tar.gz") == "$archive_size" && $(hash "$stage/archive.tar.gz") == "$archive_sha" ]] || fail 'Archive SHA-256 or size mismatch; installation was not changed'
+[[ $(file_size "$stage/archive.tar.gz") == "$archive_size" && $(hash "$stage/archive.tar.gz") == "$archive_sha" ]] || fail 'Archive SHA-256 or size mismatch; installation was not changed'
 unpack_archive "$executable_size" "$epoch"
-[[ $(stat -c %s -- "$stage/candidate/aerotui") == "$executable_size" && $(hash "$stage/candidate/aerotui") == "$expected_sha" ]] || fail 'Executable SHA-256 or size mismatch; installation was not changed'
-[[ "$executable_size" -ge 64 && $(od -An -tx1 -N7 "$stage/candidate/aerotui" | tr -d ' \n') == 7f454c46020101 && \
-   $(od -An -tx1 -j18 -N2 "$stage/candidate/aerotui" | tr -d ' \n') == "$machine" ]] || fail 'Executable does not match this native Linux target'
-elf_type=$(od -An -tx1 -j16 -N2 "$stage/candidate/aerotui" | tr -d ' \n')
-[[ "$elf_type" == 0200 || "$elf_type" == 0300 ]] || fail 'ELF file is not an executable'
+[[ $(file_size "$stage/candidate/aerotui") == "$executable_size" && $(hash "$stage/candidate/aerotui") == "$expected_sha" ]] || fail 'Executable SHA-256 or size mismatch; installation was not changed'
+if [[ "$platform" == darwin ]]; then
+    [[ "$executable_size" -ge 32 && $(od -An -tx1 -N4 "$stage/candidate/aerotui" | tr -d ' \n') == cffaedfe && \
+       $(od -An -tx1 -j4 -N4 "$stage/candidate/aerotui" | tr -d ' \n') == "$macho_cpu" && \
+       $(od -An -tx1 -j12 -N4 "$stage/candidate/aerotui" | tr -d ' \n') == 02000000 ]] || fail 'Executable does not match this native macOS target'
+else
+    [[ "$executable_size" -ge 64 && $(od -An -tx1 -N7 "$stage/candidate/aerotui" | tr -d ' \n') == 7f454c46020101 && \
+       $(od -An -tx1 -j18 -N2 "$stage/candidate/aerotui" | tr -d ' \n') == "$machine" ]] || fail 'Executable does not match this native Linux target'
+    elf_type=$(od -An -tx1 -j16 -N2 "$stage/candidate/aerotui" | tr -d ' \n')
+    [[ "$elf_type" == 0200 || "$elf_type" == 0300 ]] || fail 'ELF file is not an executable'
+fi
 chmod 700 -- "$stage/candidate/aerotui"
 printf 'AeroTUI v%s\n' "$version" > "$stage/expected-version"
 bounded 15s bash -c 'ulimit -f 4; exec "$@"' aerotui-version env AEROTUI_HOME="$stage/home" TMPDIR="$stage/tmp" XDG_CONFIG_HOME="$stage/home" \
@@ -417,7 +471,12 @@ owned_directory "$runtime/releases"
 release="releases/$expected_sha-${stage##*.stage-}"
 printf '%s\n' "$current" > "$stage/candidate/previous"
 printf '%s\n' "$version" > "$stage/candidate/version"
-mv -T -- "$stage/candidate" "$runtime/$release"
+if [[ "$platform" == darwin ]]; then
+    [[ ! -e "$runtime/$release" && ! -L "$runtime/$release" ]] || fail 'New managed release path already exists'
+    mv -f -- "$stage/candidate" "$runtime/$release"
+else
+    mv -T -- "$stage/candidate" "$runtime/$release"
+fi
 ensure_entry
 activate "$release"
 printf 'Installed AeroTUI %s. Start it with:\n' "$version"

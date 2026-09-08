@@ -5353,3 +5353,74 @@ and feed/publisher approval. CFD has zero qualified tuples; actual student trial
 and the other full release gates remain open. Audit inventory is **838 paths:
 814 pending, 18 fixed, 6 reviewed-clean**. No UI source changed, no TUI opened,
 no workflow dispatched and nothing pushed or published.
+
+
+## 2026-09-08 — macOS shell installer portability and descendant cleanup (#425 / #430)
+
+The standalone archive installer now implements Linux and macOS x64/ARM64
+selection. macOS uses BSD file metadata, `shasum`, thin Mach-O CPU/executable
+checks and atomic current-link replacement. It retains the canonical manifest,
+archive/header/hash validation and existing upgrade/repair/rollback/uninstall
+layout. Native Mac acceptance is still required; no Mac binary is certified here.
+Apple documents the required non-following target-link rename in
+[`mv -h`](https://raw.githubusercontent.com/apple-oss-distributions/file_cmds/main/mv/mv.1)
+and the metadata formats in
+[`stat`](https://raw.githubusercontent.com/apple-oss-distributions/file_cmds/main/stat/stat.1).
+
+The macOS path bounds work with Bash 3.2 job control and an in-process deadline,
+without GNU timeout or a background watchdog. Both platform paths settle the
+owned process group before forgetting its identity, including when its leader
+has already exited. Cleanup escalates from TERM to KILL and reports a group that
+does not settle.
+
+**#430** records a confirmed pre-existing defect: against the installer from
+`ad6c09a1`, a transfer helper that starts a child and exits 22 leaves that child
+running. The maintained control fails with `Transfer child remains after its
+parent exited`; test cleanup kills and waits for its own child. The corrected
+installer passes on Linux and through the macOS command adapters. This is a
+process-lifetime regression, not an observed failure of ordinary curl itself.
+The issue remains open for integration review.
+
+Validation:
+
+- Linux archive controls: **21 pass**; existing raw Linux installer controls:
+  **18 pass**. The final descendant cleanup control also passes separately.
+- Mac command-contract controls on the Linux host: **21 pass / 1 skip**, plus
+  the added malformed Mach-O control passes separately. Final actual **Bash
+  3.2.57** container run: **22 pass / 1 skip**, **32.997 s**. Controls include
+  synthetic version upgrades, rollback, repeated install, repair, data-preserving
+  uninstall, x64/ARM64 selection, malformed manifests/archives, invalid Mach-O,
+  interrupted transfers, surviving descendants and a TERM-resistant native probe.
+  Legacy raw Linux migration is skipped only in the Mac subclass.
+- The Bash 3.2 image uses Docker Official Images base digest
+  `3a13e5da38baa575985778cd09ce8ac736d4b4dafc91a430e71271f6e5311b89`,
+  with official Alpine Python/coreutils test dependencies. An initial adapter
+  failure caused by Alpine's `/bin` utility paths is retained; the test image
+  supplies the expected `/usr/bin` links. Final tests run non-root, with no
+  network, read-only root and private executable temporary storage. The retained
+  Dockerfile and helper reproduce this Linux shell-compatibility check.
+- **Actual Debian bookworm Linux x64: 8.510 s**, with the exact final installer
+  source. Two retained real development archives pass installation, replacement,
+  rollback, repeat installation, corrupt archive rejection, repair and uninstall.
+  The installed current binary returns its exact version, initializes/searches
+  NACA 2412 and preserves saved student data. No Bun, checkout, optional solver
+  or network is available inside the acceptance container. Both binaries report
+  0.7.2; published-version database migration remains untested.
+- Affected Bun checks: **34 pass / 1 skip / 0 fail**, **2,003 assertions** in
+  three files. The skipped compiled CFD control requires a supplied binary;
+  this installer change does not rebuild or claim new CFD qualification.
+  ShellCheck and Bash syntax checks pass. The CI workflow now includes the Mac
+  command-contract controls; no workflow was dispatched.
+
+The macOS adapters mock host identity, BSD commands and synthetic executable
+probes. Actual Bash 3.2 on Linux does not validate APFS, Mac execution, Gatekeeper,
+quarantine, signing/notarization or native process behavior. Intel/Apple Silicon
+acceptance, PowerShell, remaining package channels/platforms, trusted complete
+release assets and publication remain Task 35 requirements. Native dependency
+and security review, zero scientifically qualified CFD tuples and actual student
+trials remain open. Security inventory is **839 paths: 815 pending, 18 fixed,
+6 reviewed-clean**; the new test is pending review.
+
+All owned test groups and containers are gone. No TUI or desktop window opened.
+Evidence, source snapshots, the failing reproducer and final receipts are retained
+under `.worktrees/release-evidence/macos-installer-425-20260908/`.

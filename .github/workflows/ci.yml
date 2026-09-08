@@ -75,6 +75,7 @@ jobs:
         run: |
           timeout 90s python3 scripts/ci/test-native-installer.py
           timeout 90s python3 scripts/ci/test-archive-installer.py
+          timeout 120s python3 scripts/ci/test-macos-installer.py
           timeout 30s python3 scripts/e2e/test-focused-window.py
 
       - name: Build CLI binary (single source src/cli/index.ts)

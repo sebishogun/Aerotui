@@ -398,6 +398,37 @@ fi
             self.assertEqual((self.root / 'probes').read_bytes(), probes)
             self.assert_clean()
 
+    def test_exited_transfer_cannot_leave_a_child_running(self):
+        self.run_install()
+        self.network_fixture()
+        self.env['BACKGROUND_RECORD'] = str(self.root / 'background')
+        curl = self.root / 'commands/curl'
+        curl.write_text('''#!/bin/bash
+sleep 300 & child=$!
+printf '%s\\n' "$child" > "$BACKGROUND_RECORD"
+exit 22
+''')
+        curl.chmod(0o700)
+        try:
+            # A surviving grandchild inherits pipes; use a file so that checking
+            # its lifetime cannot itself hang while waiting for pipe EOF.
+            with (self.root / 'transfer-child.log').open('w') as log:
+                result = subprocess.run(self.network_args(), env=self.env, stdout=log, stderr=log, timeout=10)
+            self.assertNotEqual(result.returncode, 0)
+            child = int((self.root / 'background').read_text())
+            self.assertFalse(Path(f'/proc/{child}').exists(), 'Transfer child remains after its parent exited')
+        finally:
+            if (self.root / 'background').exists():
+                child = int((self.root / 'background').read_text())
+                try: os.kill(child, signal.SIGKILL)
+                except ProcessLookupError: pass
+                deadline = time.monotonic() + 2
+                while Path(f'/proc/{child}').exists() and time.monotonic() < deadline:
+                    time.sleep(.02)
+                self.assertFalse(Path(f'/proc/{child}').exists(), 'Test-owned transfer child did not settle')
+        self.assertEqual(self.current().read_bytes(), self.executable)
+        self.assert_clean()
+
     def test_interrupted_download_is_settled_and_current_is_preserved(self):
         self.run_install()
         self.network_fixture('interrupted')

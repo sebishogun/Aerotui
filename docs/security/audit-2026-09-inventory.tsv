@@ -59,6 +59,7 @@ scripts/ci/smoke-system-package.sh	8	pending
 scripts/ci/smoke-terminal-protocol.py	8	pending
 scripts/ci/test-archive-installer.py	8	pending
 scripts/ci/test-build-reproducibility.py	8	pending
+scripts/ci/test-macos-installer.py	8	pending
 scripts/ci/test-native-installer.py	8	pending
 scripts/ci/test-smoke-cleanup.py	8	pending
 scripts/dev/adapter-plot-preview.ts	8	pending
