@@ -50,6 +50,7 @@ scripts/cfd/su2-mesh-quality/mesh-quality.patch	3	pending
 scripts/cfd/su2-mesh-quality/regression.patch	3	pending
 scripts/cfd/su2-mesh-quality/sources.json	3	pending
 scripts/ci/check-build-reproducibility.py	8	pending
+scripts/ci/check-windows-installer.py	8	pending
 scripts/ci/fetch-native-opentui.ts	8	pending
 scripts/ci/fixtures/opentui-protocol.ts	8	pending
 scripts/ci/smoke-archive-installer.sh	8	pending
@@ -62,6 +63,7 @@ scripts/ci/test-build-reproducibility.py	8	pending
 scripts/ci/test-macos-installer.py	8	pending
 scripts/ci/test-native-installer.py	8	pending
 scripts/ci/test-smoke-cleanup.py	8	pending
+scripts/ci/test-windows-installer.py	8	pending
 scripts/dev/adapter-plot-preview.ts	8	pending
 scripts/dev/airfoil-fill-check.ts	8	pending
 scripts/dev/band-check.ts	8	pending
@@ -128,6 +130,7 @@ scripts/generate-runtime-assets.ts	8	pending
 scripts/import-uiuc.ts	5	pending
 scripts/install-native-linux.sh	8	pending
 scripts/install-openvsp-linux.sh	2	fixed
+scripts/install.ps1	8	pending
 scripts/install.sh	2	pending
 scripts/native-opentui-manifest.ts	8	pending
 scripts/native-opentui.ts	8	pending
@@ -148,9 +151,17 @@ scripts/release/package-schemas/winget-installer.json	8	pending
 scripts/release/package-schemas/winget-version.json	8	pending
 scripts/release/prepare-sbom-tool.ts	8	pending
 scripts/release/render-packages.ts	8	pending
+scripts/release/render-windows-installer.py	8	pending
 scripts/release/spdx-schema.json	8	pending
 scripts/release/syft-pins.ts	8	pending
 scripts/release/verify-artifacts.ts	8	pending
+scripts/release/windows-installer/Artifacts.cs	8	pending
+scripts/release/windows-installer/DeflateBoundary.cs	8	pending
+scripts/release/windows-installer/FileOperations.cs	8	pending
+scripts/release/windows-installer/NativeProbe.cs	8	pending
+scripts/release/windows-installer/PrivateDirectory.cs	8	pending
+scripts/release/windows-installer/Transport.cs	8	pending
+scripts/release/windows-installer/install.ps1.tmpl	8	pending
 scripts/test_neuralfoil_socket_utils.py	3	pending
 src/__tests__/ai/ai-cli-async-lookup.test.ts	7	pending
 src/__tests__/ai/chat-timeout.test.ts	7	pending

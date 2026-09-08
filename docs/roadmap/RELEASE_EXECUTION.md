@@ -5424,3 +5424,94 @@ trials remain open. Security inventory is **839 paths: 815 pending, 18 fixed,
 All owned test groups and containers are gone. No TUI or desktop window opened.
 Evidence, source snapshots, the failing reproducer and final receipts are retained
 under `.worktrees/release-evidence/macos-installer-425-20260908/`.
+
+
+## 2026-09-08 — Standalone PowerShell installer implementation (#425)
+
+Task 35 now has `scripts/install.ps1`, generated from a maintained PowerShell
+wrapper and six C# 5 helper files. The generated script has no sidecar/Bun/source
+build requirement. It targets native Windows x64, PowerShell 5.1/.NET Framework
+4.8 and PowerShell 7, using local NTFS storage. `IsWow64Process2` checks the native
+OS architecture so x64 emulation on ARM64 does not silently become an accepted
+target. The API requires Windows 10 version 1709 or newer; the executable's final
+Windows version matrix still requires native acceptance.
+
+The implementation provides an operation preview/confirmation, per-user private
+ACLs, exact manifest/target selection, bounded HTTPS transfers, verified ZIP
+payload staging, a bounded native version probe, regular-file atomic replacement,
+repeat install, repair, retained-release repair, one previous executable for
+rollback and data-preserving uninstall. It edits no PATH, profiles, execution
+policy, registry or Windows features and installs no optional solvers. The
+[Windows installer guide](../guides/native-windows-installation.md) records commands,
+layout and the outstanding native acceptance checklist.
+
+The JSON parser rejects decoded duplicate keys, unknown fields, invalid numbers,
+wrong evidence relationships and mutable URLs. ZIP verification binds the complete
+canonical member/header/central/trailer metadata and exact sizes, checks RFC 1951
+stream boundaries independently of .NET inflater read-ahead, and then checks
+CRC/SHA-256 and PE x64 executable identity. Paths from archive members are never
+extracted. Stored/fixed/dynamic deflate encodings pass; hidden streams, trailing
+bytes and over-expansion fail. Official archive generation retains its existing
+deterministic level-9 compression contract.
+
+The Windows probe starts suspended, assigns a kill-on-close job, then resumes.
+Only stdin/stdout/stderr handles are inherited. Output/time limits and job
+settlement cover a parent that exits before its descendants. These Win32 API
+paths are implemented but **not natively executed by this evidence**. The
+PowerShell/.NET boundary initially converted `$null` to an empty output path;
+the public positive verification control reproduced that failure. Optional
+output and backup semantics now live inside typed helpers, with bounded local
+file reads/copies. A helper-source digest in the generated namespace prevents a
+new script from silently reusing old helper types in an existing PowerShell session.
+
+Validation:
+
+- Public `-VerifyOnly` controls: **11 passing groups**, covering valid candidate
+  and full manifests, escaped keys, epoch limits, wrong targets/claims, duplicate
+  keys, unsafe ZIPs, CRC/hashes, deflate encodings/bounds, PE architecture/DLL
+  rejection, linked inputs, conflicting options and non-Windows install refusal.
+  The initial null-path failure is retained; passing results supersede it.
+- The same controls pass in the maintained pinned-tool helper, which validates
+  PowerShell 7.4.19's release archive before extraction/execution, accepts only
+  an exact-pin cached archive, and removes private tool/application data afterwards.
+  A clean container based on the CI Bun image plus official Debian Python/CA
+  packages passes actual download/cache population, version check, generated
+  source check and all controls: **31.561 s overall / 26.921 s controls**. The
+  helper uses private XDG/AeroTUI/temp paths and preserves real HOME. Its owned
+  groups and container are confirmed gone. This is **Linux PowerShell CI evidence**.
+- All six helpers compile as **C# 5 against official .NET Framework 4.8 reference
+  assemblies** with warnings treated as errors. NuGet package
+  `Microsoft.NETFramework.ReferenceAssemblies.net48` 1.0.3 was verified against
+  the catalog's SHA-512 before use. This proves API/language compatibility,
+  not execution under Windows PowerShell 5.1 or correctness of Win32 ABI behavior.
+- The public verifier accepts a ZIP made from the retained actual Windows x64
+  executable compiled from `48d85bd8`, after checking its existing durable digest.
+  Executable: **126,924,288 bytes**, SHA-256
+  `4cb4acf9a1b45909a382afdf48f064c10c4ccaa6b436f82ae9693db240f8d959`.
+  ZIP: **53,615,193 bytes**, SHA-256
+  `d69efb31f659c7aa47601d7f0e3ecb835ba75566f0d5a6ab346a66f9df0bc520`.
+  The first real-byte verification took **4.202 s**. A final-script receipt is
+  retained as well. The command explicitly reports `nativeExecution: false`;
+  the new local candidate has no native/signing/SPDX/provenance claim.
+- Affected Bun checks: **34 pass / 1 skip / 0 fail**, **2,003 assertions** across
+  three files. The compiled CFD check is skipped without a supplied binary.
+  Biome checks **679 files** without changes, and the generated script matches
+  maintained sources. No UI source changed or TUI/desktop window opened.
+
+CI now invokes the maintained Windows-artifact helper in a labelled Linux step.
+Its dedicated Docker archive cache avoids repeated tool downloads; every reused
+archive must still match the current pin. No workflow was dispatched. A current
+runner inventory reports only one online Linux runner, with no Windows/Mac runner.
+
+**Still open under #425 / Task 35:** actual Windows PowerShell 5.1 and 7 lifecycle,
+NTFS replacement/ACL/link/lock behavior, cancellation/job descendants, installed
+catalogue search, published-version migrations, native Mac/ARM64 and remaining
+package-channel acceptance. Signing, native dependency/license review, trusted
+full release assets and publication are separate incomplete gates. CFD still has
+zero scientifically qualified tuples and actual student trials remain incomplete.
+Security inventory is **850 paths: 826 pending, 18 fixed, 6 reviewed-clean**;
+C# and installer template sources are now explicitly in audit scope.
+
+Source snapshots, tool pins, the real Windows verification ZIP, compile and CI
+receipts are preserved under
+`.worktrees/release-evidence/windows-installer-425-20260908/`.

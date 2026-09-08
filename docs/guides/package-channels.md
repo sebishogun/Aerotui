@@ -93,7 +93,7 @@ image identities and failure/correction history are in the
 [execution record](../roadmap/RELEASE_EXECUTION.md).
 
 Before publication, complete native Homebrew/WinGet/Scoop/AUR and ARM64 acceptance,
-macOS/Windows standalone installers, the full native runtime dependency and
+native acceptance of the macOS/Windows standalone installers, the full native runtime dependency and
 third-party license review, signing/notarization, immutable public assets and
 feed/publisher authorization. The current Linux dependency declaration covers
 the observed executable glibc imports; it does not close transitive native review.

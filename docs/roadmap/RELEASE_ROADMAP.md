@@ -769,8 +769,12 @@ publication controls are prepared and separately verified before public access.
   data sentinel. macOS BSD commands, Mach-O targets and a Bash 3.2-compatible
   timeout/cleanup path are implemented; Linux command-contract controls pass on
   modern Bash and actual Bash 3.2.57. Those mocked Mac controls do not accept a
-  native Mac. PowerShell and the other native installer platforms remain open
-  under #425 / Task 35.
+  native Mac. The standalone PowerShell installer is now generated from maintained
+  C# 5/.NET 4.8-compatible helpers and a PowerShell 5.1 wrapper. Artifact controls
+  pass in Linux PowerShell, including the retained actual Windows executable;
+  Windows ACL, native execution, replacement/recovery and PowerShell 5.1 runtime
+  acceptance remain open under #425 / Task 35. See the
+  [Windows installer guide](../guides/native-windows-installation.md).
   All six package channels now render from one validated manifest; WinGet/Scoop
   official schemas and byte/version/architecture parity checks pass. The pinned
   nFPM builder validates candidate evidence and packages exact archived executable

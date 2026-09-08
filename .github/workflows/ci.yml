@@ -26,6 +26,7 @@ jobs:
       options: --init
       volumes:
         - aerotui-ci-bun-cache:/ci-bun-cache
+        - aerotui-ci-powershell-cache:/ci-powershell-cache
     # The slim bun image defaults `run:` to sh; force bash for consistency.
     defaults:
       run:
@@ -77,6 +78,11 @@ jobs:
           timeout 90s python3 scripts/ci/test-archive-installer.py
           timeout 120s python3 scripts/ci/test-macos-installer.py
           timeout 30s python3 scripts/e2e/test-focused-window.py
+
+      - name: Verify Windows installer artifacts (PowerShell on Linux)
+        run: |
+          python3 scripts/ci/check-windows-installer.py \
+            --archive-cache /ci-powershell-cache --output "$(mktemp -d)/windows-installer"
 
       - name: Build CLI binary (single source src/cli/index.ts)
         run: bun run build

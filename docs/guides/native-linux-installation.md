@@ -59,7 +59,8 @@ the matching `aerotui-VERSION-darwin-x64.tar.gz` or
 `aerotui-VERSION-darwin-arm64.tar.gz` with its manifest and the same flags above.
 Do not bypass macOS security prompts or disable Gatekeeper; signing, notarization
 and quarantine behavior still require native acceptance before student release.
-PowerShell remains Task 35 work.
+The [PowerShell installer](native-windows-installation.md) is implemented;
+its native Windows acceptance remains Task 35 work.
 All six [package channels](package-channels.md) now render from the
 manifest; local DEB/RPM candidates pass Linux x64 package-manager acceptance,
 while native acceptance of the other package channels remains open.
