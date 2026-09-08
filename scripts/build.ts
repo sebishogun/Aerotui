@@ -2,12 +2,14 @@
 import solidPlugin from "@opentui/solid/bun-plugin";
 import { parseArgs } from "node:util";
 import { resolve } from "node:path";
+import { readFile, writeFile } from "node:fs/promises";
 import { nativeBuildPlugin, prepareNative, recordEmbeddedLibraries, releaseTarget } from "./native-opentui";
+import { collectBuildInputs } from "./release/build-inputs";
 
 const targets = ["bun-linux-x64", "bun-linux-arm64", "bun-windows-x64", "bun-darwin-x64", "bun-darwin-arm64"] as const;
 const { values } = parseArgs({
 	args: Bun.argv.slice(2),
-	options: { target: { type: "string" }, outfile: { type: "string", default: "aerotui" } },
+	options: { target: { type: "string" }, outfile: { type: "string", default: "aerotui" }, "build-inputs": { type: "string" } },
 	strict: true,
 	allowPositionals: false,
 });
@@ -15,6 +17,7 @@ if (values.target !== undefined && !targets.some(target => target === values.tar
 	throw new Error(`Unsupported release target: ${values.target}. Expected ${targets.join(", ")}`);
 }
 if (!values.outfile?.trim()) throw new Error("--outfile must name an executable");
+if (values["build-inputs"] !== undefined && (!values["build-inputs"].trim() || resolve(values["build-inputs"]) === resolve(values.outfile))) throw new Error("--build-inputs must name a separate inventory file");
 const root = resolve(import.meta.dir, "..");
 const preparation = new AbortController();
 const stopPreparation = () => preparation.abort(new Error("Build cancelled"));
@@ -37,6 +40,7 @@ const result = await Bun.build({
 	plugins: [native.plugin, solidPlugin],
 	define: { __AEROTUI_COMPILED__: "true" },
 	minify: true,
+	metafile: !!values["build-inputs"],
 	compile: {
 		...(values.target ? { target: values.target as typeof targets[number] } : {}),
 		outfile: resolve(values.outfile),
@@ -51,5 +55,14 @@ if (!result.success) {
 } else {
 	native.verify();
 	await recordEmbeddedLibraries(resolve(values.outfile), nativeArtifacts);
+	if (values["build-inputs"]) {
+		if (!result.metafile) throw new Error("Bun omitted the requested compiled input graph");
+		// Diagnostic graph may contain local paths; only the normalized inventory
+		// is suitable for release metadata. Preserve diagnostics on collection failure.
+		await writeFile(`${resolve(values["build-inputs"])}.metafile.json`, JSON.stringify(result.metafile, null, 2), { flag: "wx", mode: 0o600 });
+		const inventory = await collectBuildInputs({ root, metadataBase: process.cwd(), metafile: result.metafile,
+			binary: await readFile(resolve(values.outfile)), target: releaseTarget(values.target), nativeLibraries: nativeArtifacts });
+		await writeFile(resolve(values["build-inputs"]), `${JSON.stringify(inventory, null, 2)}\n`, { flag: "wx", mode: 0o600 });
+	}
 	console.log(`Built ${resolve(values.outfile)} (${values.target ?? `${process.platform}/${process.arch}`})`);
 }

@@ -67,13 +67,67 @@ to disk. Native execution uses a private directory, a matching OS/architecture,
 bounded output/time, process-tree cleanup and isolated application/XDG paths;
 the real `HOME` is preserved. Default verification never executes an artifact.
 
+## Compiled dependency inventory (#428)
+
+The executable alone is not enough input for the dependency scanner: pinned
+Syft 1.51.0 found no software dependency packages in the actual Linux executable.
+The build script can now retain the contributing Bun input graph:
+
+```sh
+bun run scripts/build.ts --target bun-linux-x64 \
+  --outfile /path/to/new-output/aerotui \
+  --build-inputs /path/to/new-output/build-inputs.json
+```
+
+Create the output parent directory first. Inventory and diagnostic files must
+not already exist. The normalized inventory binds source-input hashes, selected
+package manifests and verified embedded OpenTUI libraries to the executable
+digest. It excludes dependencies that contribute no output bytes. Paths must
+stay within the source root and contain no symlink components, so dependency
+symlinks from experimental snapshots are unsuitable for this release evidence.
+The adjacent `.metafile.json` is a diagnostic and may contain local paths.
+
+`scripts/release/generate-sbom.ts` provides the `generateSbom` module API. It
+requires the inventory, unchanged source tree, executable bytes, archive/source
+context and an explicitly supplied Syft executable. The current scanner pin is
+Linux x64; support for inventorying another artifact target is not native
+execution acceptance of that target. Tool acquisition and the public build
+command's SBOM integration are still pending. The generator checks the Syft
+binary's exact size, SHA-256 and reported version before using it in a private
+directory with bounded execution. Its explicit configuration disables update
+checks and remote license searches.
+
+The scanner receives the executable and only the selected package manifests.
+The normalizer rejects missing package identities, unexpected files, changed
+digests and invalid SPDX identifiers. It adds the Bun compiler/runtime version
+and verified embedded OpenTUI identities, binds archive and source context,
+fixes the timestamp to `SOURCE_DATE_EPOCH`, and validates against the unmodified
+official SPDX 2.3 JSON schema. Provenance records the pinned scanner, config,
+canonical input inventory and final document digests. Raw scans retain volatile
+metadata and belong with local diagnostics rather than reproducible assets.
+
+The Linux prototype records **2,412 contributing files, 18 package instances and
+two embedded OpenTUI libraries**; its executable hash matches the earlier native
+candidate. Two scans produce identical normalized SPDX documents: **22 packages**
+(the 18 package identities, AeroTUI, Bun and two libraries) and **19 file records**
+(the executable and 18 manifests). Manifest records describe build inputs, not
+additional files shipped in the single-executable archive.
+
+This is a **compiled-input inventory**, with native transitive dependencies and
+compiler external-import records explicitly unreviewed. SPDX schema validity
+does not establish complete runtime coverage, license clearance or provenance
+authenticity. `release:build` still emits `sbom: null`; connecting generation,
+inventory assets, provenance and public verification is the next integration
+step. Do not use this prototype to satisfy the final release security gate.
+
 ## Remaining release requirements
 
 `release-manifest.json` is reserved for the complete five-target matrix with
 native version evidence, SPDX SBOMs and provenance. The builder deliberately
-does not emit it yet: pinned Syft generation and its provenance, trusted native
-runner receipt collection, final manifest assembly, signatures/notarization,
-and channel rendering are unfinished. SBOM fields remain null and signature
+does not emit it yet: integrating pinned Syft generation and its provenance,
+reviewing native runtime coverage, trusted native runner receipt collection,
+final manifest assembly, signatures/notarization and channel rendering are
+unfinished. SBOM fields remain null and signature
 states remain missing. Supplying a signature file records it as unverified;
 the schema refuses an invented successful signing state.
 

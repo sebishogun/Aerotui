@@ -5060,3 +5060,66 @@ application executable. Evidence is retained in
 `.worktrees/release-evidence/typescript-427-20260908/`. The issue remains open for
 migration implementation, peer compatibility, normal lifecycle/CI/native build
 and editor/platform acceptance. No TUI visual test was needed or run.
+
+## 2026-09-08 — Capture compiled dependency evidence and generate SPDX (#428)
+
+A pinned Syft 1.51.0 scan of the accepted Linux candidate executable finds zero
+software dependency packages. The generic SPDX version check therefore cannot
+establish bundled component coverage. [#428](https://github.com/sebishogun/Aerotui/issues/428)
+tracks the defect under #425 / R9 / R10 / hybrid Task 34.
+
+`scripts/build.ts --build-inputs PATH` now records contributing Bun metafile
+inputs, selected package metadata and verified embedded OpenTUI libraries. The
+collector rejects foreign/symlink paths and changed source/package/binary bytes.
+The native probe records **2,412 contributing inputs, 18 package instances and
+two native libraries**. The executable SHA-256 remains
+`9f656946c9cdafe7aebd3e8940553dfaf1673d25152a2b7e34a36b7fb878e341`.
+This probe used instrumented `c56cac2e`, before the subsequent direct Ajv
+development-dependency declaration; it is not a clean final-source rebuild.
+
+`scripts/release/generate-sbom.ts` verifies a pinned Linux x64 Syft executable,
+catalogs only selected manifests plus the binary, adds Bun and embedded OpenTUI
+identities, and normalizes timestamps/order against the archive/source context.
+It records tool/config/input/SBOM digests and explicitly leaves native transitive
+coverage unreviewed. The official SPDX 2.3 schema is vendored unchanged with
+attribution; its SHA-256 is
+`239208b7ac287b3cf5d9a9af23f9d69863971102a5e1587a27a398b43490b89b`.
+Ajv 8.20.0 is now a direct development dependency, with no resolved package-version
+changes; a frozen lockfile-only check passes with lifecycle scripts disabled.
+
+The first scan exposed an overly strict parser that rejected legitimate
+relationship comments. That failure is retained and a regression check covers
+the correction. Two subsequent native scans complete and produce identical
+normalized documents/provenance despite differing raw timestamps and namespaces.
+Independent validation then rejects a nonstandard top-level `documentComment`
+field. The corrected `comment` field and mandatory official-schema validation
+pass using those retained raw scans, without repeating native execution. The
+intermediate invalid documents remain in the evidence archive as failures.
+
+Final documents contain **22 packages and 19 file records**, **58,603 bytes**,
+SHA-256 `5da435011754760a10be9735efa902428b8c980059c9bcb094fed7268ba6dc85`.
+The packages are the 18 compiled package identities, AeroTUI, Bun and two
+libraries; the files are the executable and 18 build-input manifests. A final
+check against the current normalizer reproduces both retained valid documents
+byte for byte. It does not repeat Syft or assert that subsequently edited source
+files still match the earlier inventory. The prototype archive/source context
+uses the earlier `eb6ede87` candidate whose executable digest matches exactly.
+
+The focused release, build-contract, security-inventory and documentation
+selection passes **117 tests / 1 skip / 0 failures / 2,399 assertions** across
+eight files. The skip is the opt-in compiled CFD smoke; no new CFD acceptance is
+claimed. Type checking and lint (677 files) pass. The security inventory contains
+**817 paths / 793 pending / 18 fixed / 6 reviewed-clean**. All owned native
+groups have exited; no TUI was opened. Evidence, including scanner pins, input
+graph, failures, raw/final scans and checks, is retained under
+`.worktrees/release-evidence/compiled-sbom-428-20260908/`.
+
+The module is not yet connected to `release:build`, which still emits null SBOM
+fields. Next: acquire the pinned tool through maintained release tooling, wire
+inventory/SPDX/provenance assets into assembly and checksums, validate their
+bindings at the public verifier, and review native transitive dependencies and
+compiler external-import records. The retained output graph has no output
+imports, while input records include builtins and imports from `design-helpers`;
+their flags alone are not proof of missing runtime dependencies. SPDX format
+validation does not close license, supply-chain or native coverage review.
+No release manifest, signature, tag, upload or workflow dispatch was produced.

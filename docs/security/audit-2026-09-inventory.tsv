@@ -125,8 +125,11 @@ scripts/neuralfoil_socket_utils.py	3	pending
 scripts/release-auto.ts	1	pending
 scripts/release/archives.ts	8	pending
 scripts/release/build-artifacts.ts	8	pending
+scripts/release/build-inputs.ts	8	pending
 scripts/release/files.ts	8	pending
+scripts/release/generate-sbom.ts	8	pending
 scripts/release/manifest.ts	8	pending
+scripts/release/spdx-schema.json	8	pending
 scripts/release/verify-artifacts.ts	8	pending
 scripts/test_neuralfoil_socket_utils.py	3	pending
 src/__tests__/ai/ai-cli-async-lookup.test.ts	7	pending
@@ -356,8 +359,10 @@ src/__tests__/optimization/ga-determinism.test.ts	5	pending
 src/__tests__/optimization/headless.test.ts	5	pending
 src/__tests__/optimization/mach-threading.test.ts	5	pending
 src/__tests__/optimization/optimizer.test.ts	5	pending
+src/__tests__/release/build-inputs.test.ts	8	pending
 src/__tests__/release/manifest.test.ts	8	pending
 src/__tests__/release/reproducibility.test.ts	8	pending
+src/__tests__/release/sbom.test.ts	8	pending
 src/__tests__/tui/airfoil-browser-batch-keys.test.tsx	8	pending
 src/__tests__/tui/airfoil-browser-category.test.tsx	8	pending
 src/__tests__/tui/airfoil-browser-resize-listeners.test.tsx	8	pending

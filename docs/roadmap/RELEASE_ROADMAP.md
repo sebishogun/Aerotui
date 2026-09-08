@@ -719,6 +719,11 @@ smokes in a clean environment, with recorded minimum platform requirements.
   injection, provider secrets and optional AI/tool permissions.
 - [ ] Run bounded dependency and redacted history/working-tree secret scans with
   pinned tool identities; record the exact revision and triage results.
+  The #428 compiled-input inventory and pinned Syft normalizer are implemented;
+  the executable-only scan misses bundled packages. Native transitive inventory,
+  compiler external-import interpretation, license review and integration into
+  release verification remain open. Schema-valid SPDX alone does not close this
+  gate; see [artifact inventory](../guides/release-artifact-assembly.md#compiled-dependency-inventory-428).
 - [ ] Obtain the independent cross-cutting reviews required by the existing audit
   plan and close the private readiness ledger with no unexplained pending rows.
 - [ ] Prepare the public CI transition before visibility changes: untrusted PRs
@@ -739,7 +744,11 @@ publication controls are prepared and separately verified before public access.
   Two builds from `eb6ede87` produce identical Linux x64 archives/metadata; native
   archive extraction/version/catalogue acceptance passes in clean Debian. This
   uses one checkout/dependency tree and does not replace the independent frozen
-  source build gate. Complete the other targets, pinned SPDX generation,
+  source build gate. #428 adds the actual compile input graph and a reproducible,
+  schema-validated SPDX generator; the Linux prototype includes 18 contributing
+  package identities, Bun, AeroTUI and two embedded OpenTUI libraries. The public
+  builder still emits null SBOM fields. Complete generator/inventory/provenance
+  integration and native transitive coverage, the other targets,
   trusted native receipts and canonical full release manifest/build provenance.
   Keep signing/notarization metadata separate from reproducibility comparisons
   where those operations introduce nondeterministic data.
