@@ -5573,3 +5573,72 @@ completed release gate.
 
 Evidence, source copies and receipts are retained under
 `.worktrees/release-evidence/cfd-wall-distance-431-20260908/`.
+
+## 2026-09-08 — Direct wall-distance correction and paired RANS sensitivity (#431)
+
+The previous goal turn committed the independent checker and changed the next
+investigation through measured evidence. This turn implements and tests a native
+serial distance correction, then measures its effect on the unresolved #416
+force drift. No production solver template or support entry is promoted.
+
+Tightening Foundation's full wall-distance wave propagation threshold from
+1e-2 to 1e-10 reduces the maximum relative distance error to **0.00143030119**,
+but still fails the unchanged **1e-4** criterion. The source and native logging
+confirm the selected thresholds; that rejected case is retained.
+
+New `scripts/cfd/wall-distance/nearestWall.C` registers `aerotuiNearestWall`, a
+serial diagnostic `patchDistMethod` using the actual nearest point on selected
+wall faces. It fails on missing walls/searches or invalid distances, and refuses
+parallel execution because distributed wall search is not yet implemented. The
+same Foundation 13 headers/libraries are used for its bounded private build;
+`AEROTUI_CFD_PLUGIN_DIR` supplies an explicit output directory without writing
+user OpenFOAM library locations. The maintained sources exactly match the
+compiled and tested library. Production activation and installer integration
+remain separate unfinished work.
+
+The native field on all **359,493 cells / 3,296 wall faces** passes the maintained
+independent checker: maximum relative error **7.93736862e-11** against the same
+1e-4 criterion. Build/export/check durations were **7.013 / 45.429 / 37.259 s**.
+The compiler emitted existing overloaded-virtual warnings from Foundation
+headers; no warnings-as-errors or other-platform claim is made. A more permissive
+tree duplication setting took 105.782 s, and a conservative radius-seeding
+candidate took 47.118 s. Both preserved the field bit for bit but supplied no
+observed improvement, so neither is adopted. These are individual observed
+native durations, not controlled speed benchmarks. Startup cost remains open.
+
+A fixed paired study copied the original unconverged 9,000 snapshot into two
+new cases and ran each for **300** steps. Both loaded the same library, and only
+`system/fvSchemes` differed between the copies: native meshWave or direct nearest
+face. Initial state, mesh, model, physical inputs, relaxation and numerical
+schemes/tolerances were equal. Each native command had a 900 s deadline and
+64 MiB log cap. Both finished with exit zero, no interruption/timeout/output-limit
+event, **301 ordered finite force/y+ rows**, finite final flow fields and
+**23 unchanged input files**. No SA clipping occurred. Original case hashes
+remain unchanged; every owned solver group was gone before assessment/plot review.
+
+Control/nearest durations were **156.060 / 172.795 s**. Nearest minus control
+endpoint CL/CD/CM are **-3.772e-7 / -5.7549e-8 / +1.78511e-7**. Both still fail
+the existing final-100 CL-span limit: **0.0018473572 / 0.0018472126** versus
+0.001. Residuals, CD/CM spans and y+ pass their same short-window diagnostics.
+The unchanged long-window fresh-convergence requirement remains unmet. Raw plots
+were inspected and show the same continued lift rise/moment fall. This test does
+not support the wall-distance discrepancy as the dominant cause of that drift;
+it does not prove negligible influence on every mesh or fresh initialization.
+
+The next numerical work is iteration-control sensitivity followed by fresh
+convergence, retaining accurate wall-distance checks. Broader geometry/normals,
+parallel search, native ABI/distribution and production activation for this method
+remain open. No new aerodynamic tuple is qualified. No UI changed or TUI opened.
+Thirteen independent-checker control groups and **22 security inventory tests /
+1,862 assertions** pass; the affected TypeScript file passes Biome. Security
+inventory now covers **855 paths: 831 pending, 18 fixed, 6 reviewed-clean**,
+including the native source and Make inputs.
+
+The source, native library identities, rejected candidates, paired plan/cases,
+raw histories, assessments and scientific plots are retained under
+`.worktrees/release-evidence/cfd-nearest-wall-431-20260908/`. An early checker call
+rejected a still-missing field while the first export ran; the original native
+handle was drained and its completed output assessed, without restarting it.
+The [surface assessment](../architecture/cfd-surface-assessment.md) and
+[method README](../../scripts/cfd/wall-distance/README.md) describe reproduction,
+results and scope. #431 remains open for numerical and integration acceptance.

@@ -424,9 +424,14 @@ field comparisons now locate the strongest velocity/turbulence drift near the
 upper trailing edge and wake. An independent wall-distance audit found a
 125.106% localized distance overestimate (#431). Mesh-wide wall-face correction
 removes that extreme but still fails the separately declared distance criterion
-with a 1.1665% maximum error. Neither candidate changes production controls or
-qualifies a runtime. Resolve wall-distance accuracy and fresh convergence before
-using these solutions for converged comparisons.
+with a 1.1665% maximum error. A serial nearest-face diagnostic now passes the
+independent distance check, with maximum relative error below 8e-11 on this mesh.
+Its paired 300-step RANS test changes endpoint coefficients by less than 4e-7;
+both runs still fail lift stability. This result does not establish wall distance
+as the dominant cause of the drift. The method is maintained investigation code;
+production activation, native packaging and broader geometry/parallel acceptance
+remain open. Continue with iteration controls and fresh convergence before using
+these solutions for converged comparisons. No runtime is qualified.
 Original Ladson moment
 tables supply a pressure-only comparison, with unknown uncertainty and source
 discrepancies retained. Reviewed grid/geometry uncertainty, pressure/moment

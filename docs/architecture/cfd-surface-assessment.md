@@ -375,6 +375,90 @@ the independent distance check and then undergo paired RANS sensitivity and
 fresh convergence checks. Reference uncertainty and geometry/grid sensitivity
 remain additional qualification requirements.
 
+## Direct nearest-face distance passes; force drift remains (#431)
+
+The next source inspection found a separate propagation threshold in
+[Foundation 13's FvFaceCellWave](https://cpp.openfoam.org/v13/FvFaceCellWave_8C_source.html):
+the default is 1e-2. A private export tightened both point/face wave thresholds
+to 1e-10 while retaining the complete wall-face correction. Native logging
+confirmed the changed thresholds. Maximum relative distance error decreased to
+**0.00143030119 (0.143030%)**, but still exceeded the unchanged 1e-4 criterion.
+The original and tightened-wave failures remain retained.
+
+[`aerotuiNearestWall`](../../scripts/cfd/wall-distance/README.md) now supplies a
+separate serial diagnostic `patchDistMethod`. It builds an indexed tree of the
+actual selected wall faces and queries the nearest point on those faces for each
+cell. It uses the ordinary `wallDist` field consumed by the turbulence model;
+there is no replacement turbulence equation or altered acceptance limit. Empty
+wall selections, failed searches and non-positive/non-finite cell distances fail.
+Distributed execution is explicitly refused because a global parallel wall
+search is not implemented. Production templates do not select this method.
+
+The native export completes with **359,493 cells / 3,296 wall faces**, and the
+maintained independent checker passes with maximum relative distance error
+**7.93736862e-11** against the same 1e-4 limit. Input/mesh identities are checked
+and all original source files remain unchanged. The build took 7.013 seconds,
+the native export 45.429 seconds, and the independent check 37.259 seconds.
+Native compilation emits existing overloaded-virtual warnings from Foundation
+headers; this is not a warnings-as-errors or cross-platform compatibility claim.
+
+Two search optimizations were measured and not adopted. Increasing tree
+duplication from 3 to 100 preserved the distance field bit for bit but took
+105.782 seconds. Seeding the face search radius from a projection onto a real
+face also preserved the field bit for bit, with no fallback searches, but took
+47.118 seconds. The latter uses the face centre only to select an initial face,
+never as the physical distance. Neither observation justifies replacing the
+simpler checked implementation. These individual native durations include any
+export-function compilation and do not constitute a controlled speed benchmark.
+Startup cost remains open; this diagnostic is not on the app discovery/cache path.
+
+A predeclared paired sensitivity study then copied the original unconverged
+9,000 snapshot into two new cases and ran each for exactly 300 additional
+iterations. The original was not extended or restarted. Both copies loaded the
+same hashed plugin library; only `system/fvSchemes` differed, selecting native
+meshWave or direct nearest-face distance. Mesh, initial fields, physical/model
+inputs, equation relaxation, spatial schemes and linear tolerances were equal.
+Each command had a 900-second deadline and a 64 MiB log limit.
+
+Both completed with exit zero, no timeout/interruption/output-limit event,
+301 ordered finite force/y+ rows, finite requested final flow fields and all
+23 input files unchanged. All owned solver groups were absent before assessing
+and inspecting the plots. No SA clipping occurred. The final-100 diagnostics
+use the existing limits; they do not replace the failed fresh study's required
+1,000-sample window:
+
+| Measurement | meshWave control | Direct nearest face |
+|---|---:|---:|
+| Native duration (s) | 156.060 | 172.795 |
+| Final CL | 1.0426161734 | 1.0426157962 |
+| Final CD | 0.013403311708 | 0.013403254159 |
+| Final CM | 0.010427547749 | 0.010427726260 |
+| Final-100 CL span (limit 0.001) | 0.0018473572 — fail | 0.0018472126 — fail |
+| Final-100 CD span (limit 0.0001) | 3.217387e-6 — pass | 3.236226e-6 — pass |
+| Final-100 CM span (limit 0.001) | 0.000302009 — pass | 0.000301954 — pass |
+| Maximum y+ in that window | 0.527677185 | 0.527677183 |
+
+All required residuals in that window pass. Nearest minus control endpoint
+differences are **-3.772e-7 / -5.7549e-8 / +1.78511e-7** for CL/CD/CM.
+The inspected raw histories show the same continued lift rise and moment fall.
+This bounded test provides no evidence that the wall-distance discrepancy is the
+dominant cause of the observed drift; it does not prove negligible influence for
+every initialization, mesh or longer trajectory. Fresh convergence and reviewed
+geometry/grid/reference acceptance remain unresolved. Iteration controls are the
+next convergence investigation, retaining accurate-distance checks.
+
+The method's native ABI/distribution, parallel search, normals, wider geometries
+and fresh RANS qualification remain unaccepted. The source is kept as diagnostic
+tooling so the successful distance correction and its limits can be reproduced.
+Evidence is under
+`.worktrees/release-evidence/cfd-nearest-wall-431-20260908/`, including native
+libraries/source, failed candidates, the declared paired plan, complete logs,
+snapshots, source invariants, assessments and inspected scientific plots. An
+early checker invocation correctly rejected a missing field while the first
+nearest-face export was still running; its error is retained. The same native
+handle was allowed to finish, and the completed output was then assessed without
+restarting that export. No TUI was changed or opened.
+
 ## Evidence and remaining work
 
 The local evidence archive is

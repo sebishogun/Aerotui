@@ -51,6 +51,9 @@ scripts/cfd/su2-mesh-quality/mesh-quality.patch	3	pending
 scripts/cfd/su2-mesh-quality/regression.patch	3	pending
 scripts/cfd/su2-mesh-quality/sources.json	3	pending
 scripts/cfd/test-wall-distance.py	3	pending
+scripts/cfd/wall-distance/Make/files	3	pending
+scripts/cfd/wall-distance/Make/options	3	pending
+scripts/cfd/wall-distance/nearestWall.C	3	pending
 scripts/ci/check-build-reproducibility.py	8	pending
 scripts/ci/check-windows-installer.py	8	pending
 scripts/ci/fetch-native-opentui.ts	8	pending
