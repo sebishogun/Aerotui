@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { inspectGmshMesh } from "../../../integrations/cfd/mesh/inspect";
 import { readGmshPlanarMesh } from "../../../integrations/cfd/mesh/planar";
+import type { CfdGeometrySnapshot } from "../../../integrations/cfd/types";
+import { createCfdMeshScene, drawCfdMeshSegments, fitCfdMeshCamera, renderCfdMeshBraille, renderCfdMeshPixels, zoomCfdMeshCamera } from "../../../visualization/cfd-mesh";
 
 // A unit square and a triangle of area 1.5 share one edge. This contains one
 // actual diagonal (the triangle boundary), and no diagonal within the square.
@@ -42,6 +44,70 @@ $EndElements
 }
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+// A separate closed model outline verifies physical registration independently
+// of the computational cell topology in the mixed prism/hex fixture.
+const model: CfdGeometrySnapshot = { name: "square", id: "square", digest: "a".repeat(64),
+	x: new Float64Array([0, 1, 1, 0, 0]), y: new Float64Array([0, 0, 1, 1, 0]) };
+const meshScene = (scale = 1) => createCfdMeshScene(readGmshPlanarMesh(bytes(mixedMesh(scale))), model, scale);
+
+describe("computational mesh drawing", () => {
+	test("keeps real quad edges and overlays the selected model at its physical chord", () => {
+		const scene = meshScene(2), edges: number[][] = [], outline: number[][] = [];
+		const stats = drawCfdMeshSegments(scene, { x: 4, z: 1, width: 10 }, 200, 100, {}, (line, style) => {
+			(style.rank === 100 ? outline : edges).push([...line]);
+		});
+		expect(stats.drawnEdges).toBe(6); expect(edges).toHaveLength(6); expect(outline).toHaveLength(4);
+		expect(edges.filter(([x0, y0, x1, y1]) => x0 !== x1 && y0 !== y1)).toHaveLength(1);
+		// Two metres is forty pixels in both directions, and the model shares
+		// the actual wall coordinates (no normalization to fit the viewport).
+		expect(outline[0]).toEqual([20, 70, 60, 70]);
+		expect(outline[1]).toEqual([60, 70, 60, 30]);
+		expect(edges).toContainEqual(outline[2]);
+	});
+	test("fits tall and wide viewports and jumps to real grading and edge regions", () => {
+		const scene = meshScene(2);
+		const wide = fitCfdMeshCamera(scene, "model", 0.25), tall = fitCfdMeshCamera(scene, "model", 2);
+		expect(wide.width).toBeCloseTo(9.2); expect(tall.width).toBeCloseTo(2.3);
+		expect(fitCfdMeshCamera(scene, "leading").x).toBe(0);
+		expect(fitCfdMeshCamera(scene, "trailing").x).toBe(2);
+		expect(scene.greatestGradingCell).toBe(0);
+		expect(fitCfdMeshCamera(scene, "grading").x).toBe(1);
+		expect(zoomCfdMeshCamera(scene, wide, 1e-100).width).toBe(2e-9);
+		expect(zoomCfdMeshCamera(scene, wide, 1e100).width).toBe(32);
+	});
+	test("clips extreme zoom and pan to finite viewport coordinates", () => {
+		const scene = meshScene(); let count = 0;
+		drawCfdMeshSegments(scene, { x: 0, z: 0, width: 1e-9 }, 100, 80, {}, line => {
+			count++; for (let i = 0; i < 4; i++) { expect(Number.isFinite(line[i])).toBe(true); expect(line[i]).toBeGreaterThanOrEqual(0); expect(line[i]).toBeLessThanOrEqual(i % 2 ? 79 : 99); }
+		});
+		expect(count).toBeGreaterThan(0);
+		expect(drawCfdMeshSegments(scene, { x: 1000, z: 1000, width: 1 }, 100, 80, {}, () => { throw new Error("Offscreen edge"); }).drawnEdges).toBe(0);
+	});
+	test("subpixel culling preserves boundary and selected-cell edges", () => {
+		const scene = meshScene(), camera = { x: 0.5, z: 0.5, width: 1000 };
+		const ordinary = drawCfdMeshSegments(scene, camera, 100, 80, {}, () => {});
+		expect(ordinary).toEqual({ drawnEdges: 5, hiddenSubpixelEdges: 1 });
+		expect(drawCfdMeshSegments(scene, camera, 100, 80, { selectedCell: 0 }, () => {}).drawnEdges).toBe(6);
+	});
+	test("pixels and braille use the same projection and expose relative grading", () => {
+		// Hide the separately-tested white outline so it cannot cover the only
+		// interior edge in this tiny fixture's colour assertion.
+		const scene = { ...meshScene(), model: new Float64Array() }, camera = fitCfdMeshCamera(scene, "domain", 1);
+		const pixels = renderCfdMeshPixels(scene, camera, 80, 80, { grading: true });
+		const text = renderCfdMeshBraille(scene, camera, 40, 20, { grading: true });
+		expect(pixels.stats).toEqual(text.stats); expect(pixels.stats.drawnEdges).toBe(6);
+		expect(text.lines).toHaveLength(20); expect(text.lines.every(line => line.map(run => run.text).join("").length === 40)).toBe(true);
+		expect(text.lines.flat().some(run => run.color === "#ed4648")).toBe(true);
+		expect(pixels.buffer.data.some((value, i) => i % 4 === 0 && value > 100)).toBe(true);
+	});
+	test("rejects invalid dimensions and non-finite model coordinates before drawing", () => {
+		const scene = meshScene(), camera = fitCfdMeshCamera(scene, "model");
+		for (const [width, height] of [[0, 10], [100.5, 2], [Infinity, 1], [5000, 5000]]) expect(() => renderCfdMeshPixels(scene, camera, width, height)).toThrow();
+		expect(() => renderCfdMeshBraille(scene, camera, 1025, 24)).toThrow();
+		expect(() => createCfdMeshScene(scene.mesh, { ...model, y: new Float64Array([0, NaN, 1, 1, 0]) }, 1)).toThrow("finite");
+	});
+});
 
 describe("computational mesh preview data", () => {
 	test("preserves actual mixed-cell edges, coordinates, centres and neighbouring volumes", () => {

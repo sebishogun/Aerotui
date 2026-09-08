@@ -321,6 +321,7 @@ src/__tests__/integrations/cfd/openfoam-y-plus.test.ts	3	pending
 src/__tests__/integrations/cfd/orchestrator.test.ts	3	pending
 src/__tests__/integrations/cfd/physical-reference.test.ts	3	pending
 src/__tests__/integrations/cfd/planar-mesh.test.ts	3	pending
+src/__tests__/integrations/cfd/prepare-preview.test.ts	3	pending
 src/__tests__/integrations/cfd/preview-loader.test.ts	3	pending
 src/__tests__/integrations/cfd/process.test.ts	3	pending
 src/__tests__/integrations/cfd/qualification-runner.test.ts	3	pending
@@ -419,6 +420,7 @@ src/__tests__/tui/bl-helpers.test.ts	8	pending
 src/__tests__/tui/cfd-conditions-layout.test.tsx	5	pending
 src/__tests__/tui/cfd-controls-store.test.ts	3	pending
 src/__tests__/tui/cfd-field-viewer.test.tsx	3	pending
+src/__tests__/tui/cfd-mesh-store.test.ts	3	pending
 src/__tests__/tui/cfd-tab-backends.test.tsx	3	pending
 src/__tests__/tui/cfd-viewer-store.test.ts	3	pending
 src/__tests__/tui/chat-engagement-interaction.test.tsx	5	pending
@@ -602,6 +604,7 @@ src/integrations/cfd/mesh/gmsh-template.ts	3	pending
 src/integrations/cfd/mesh/gmsh.ts	3	pending
 src/integrations/cfd/mesh/inspect.ts	3	pending
 src/integrations/cfd/mesh/planar.ts	3	pending
+src/integrations/cfd/mesh/prepare-preview.ts	3	pending
 src/integrations/cfd/mesh/preview-loader.ts	3	pending
 src/integrations/cfd/mesh/preview-worker.ts	3	pending
 src/integrations/cfd/mesh/types.ts	3	pending
@@ -772,6 +775,7 @@ src/tui/components/WingDesigner.tsx	8	pending
 src/tui/components/cfd/CfdComparison.tsx	3	pending
 src/tui/components/cfd/CfdControls.tsx	3	pending
 src/tui/components/cfd/CfdFieldViewer.tsx	3	pending
+src/tui/components/cfd/CfdMeshViewer.tsx	3	pending
 src/tui/components/cfd/CfdResultSummary.tsx	3	pending
 src/tui/components/design/DesignCompare.tsx	8	pending
 src/tui/components/design/SnapshotGallery.tsx	8	pending
@@ -829,6 +833,7 @@ src/visualization/airfoil-interpolation.ts	5	pending
 src/visualization/airfoil-renderer.ts	5	pending
 src/visualization/ascii-charts.ts	5	pending
 src/visualization/ascii.ts	5	pending
+src/visualization/cfd-mesh.ts	3	pending
 src/visualization/dataset-export.ts	5	pending
 src/visualization/fea-mesh.ts	3	pending
 src/visualization/fea-preview.ts	3	pending

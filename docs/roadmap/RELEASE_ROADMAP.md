@@ -548,8 +548,13 @@ from the release is an explicit scope decision, not an unmarked skipped gate.
   The shared real-cell/edge reader is implemented and checked against three
   native meshes. Cancellable worker loading and content-identity caching are now
   implemented (359,493 cells: 1.589 s cold / 80 ms warm on this host), with a
-  compiled parser check and bounded worker resources. Viewer invalidation wiring,
-  pre-solve access and the actual TUI view remain open. See the
+  compiled parser check and bounded worker resources. Pre-solve preparation,
+  model overlay, zoom/pan/edge close-ups, relative grading colours, braille and
+  geometry/settings/setup invalidation are now implemented locally. The 86
+  affected tests, TypeScript and Linux build pass. Focused screenshots remain
+  pending: the first desktop attempt stopped on a workspace change and closed
+  its owned window/processes. Exact preview-to-solver artifact reuse and native
+  cross-platform viewport acceptance remain open. See the
   [mesh preview architecture](../architecture/cfd-mesh-preview.md).
 
 The CLI now adopts shared backend/preset selection, sequential comparison and

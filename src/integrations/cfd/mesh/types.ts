@@ -164,11 +164,16 @@ export interface GenerateGmshAirfoilMeshOptions {
 	readonly run?: CfdArgvRunner;
 }
 
-export interface GeneratedGmshMesh {
+/** Native output before structural/quality inspection; never solver acceptance. */
+export interface GeneratedGmshMeshFiles {
 	readonly geoPath: string;
 	readonly meshPath: string;
 	readonly gmshVersion: string;
 	readonly scriptDigest: string;
+	readonly parameters: CfdMeshParameters;
+}
+
+export interface GeneratedGmshMesh extends Omit<GeneratedGmshMeshFiles, "parameters"> {
 	readonly metadata: GeneratedGmshMeshMetadata;
 }
 

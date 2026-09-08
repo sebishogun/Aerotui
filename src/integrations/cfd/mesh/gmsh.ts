@@ -9,6 +9,7 @@ import type {
 	CfdArgvRunner,
 	GenerateGmshAirfoilMeshOptions,
 	GeneratedGmshMesh,
+	GeneratedGmshMeshFiles,
 } from "./types";
 
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -65,9 +66,10 @@ async function runChecked(
 	return result;
 }
 
-export async function generateGmshAirfoilMesh(
+/** Produce native files; callers must inspect them before using them. */
+export async function generateGmshAirfoilMeshFiles(
 	options: GenerateGmshAirfoilMeshOptions,
-): Promise<GeneratedGmshMesh> {
+): Promise<GeneratedGmshMeshFiles> {
 	const timeout = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 	const maximumOutputBytes = options.maximumOutputBytes ?? DEFAULT_MAXIMUM_OUTPUT_BYTES;
 	const maximumMeshBytes = options.maximumMeshBytes ?? DEFAULT_MAXIMUM_MESH_BYTES;
@@ -145,29 +147,35 @@ export async function generateGmshAirfoilMesh(
 			{ retryable: false },
 		);
 	}
+	return Object.freeze({ geoPath, meshPath, gmshVersion, scriptDigest: rendered.digest, parameters: rendered.parameters });
+}
+
+export async function generateGmshAirfoilMesh(options: GenerateGmshAirfoilMeshOptions): Promise<GeneratedGmshMesh> {
+	const files = await generateGmshAirfoilMeshFiles(options);
+	const { geoPath, meshPath, gmshVersion, scriptDigest, parameters } = files;
 	const inspection = inspectGmshMesh(await readFile(meshPath), {
-		maximumBytes: maximumMeshBytes,
-		qualityLimits: rendered.parameters.qualityLimits,
+		maximumBytes: options.maximumMeshBytes ?? DEFAULT_MAXIMUM_MESH_BYTES,
+		qualityLimits: parameters.qualityLimits,
 	});
-	if (Math.abs(inspection.span / rendered.parameters.span - 1) > 1e-10) {
+	if (Math.abs(inspection.span / parameters.span - 1) > 1e-10) {
 		throw new CfdError("invalid-mesh", "Generated mesh span disagrees with the requested physical chord", {
 			retryable: false,
-			details: Object.freeze({ measuredSpan: inspection.span, expectedSpan: rendered.parameters.span }),
+			details: Object.freeze({ measuredSpan: inspection.span, expectedSpan: parameters.span }),
 		});
 	}
 	const metadata = Object.freeze({
 		...inspection,
 		generatorVersion: gmshVersion,
 		physicalChord: options.chord ?? 1,
-		firstCellHeight: rendered.parameters.firstCellHeight,
-		parameters: rendered.parameters,
-		scriptDigest: rendered.digest,
+		firstCellHeight: parameters.firstCellHeight,
+		parameters,
+		scriptDigest,
 	});
 	return Object.freeze({
 		geoPath,
 		meshPath,
 		gmshVersion,
-		scriptDigest: rendered.digest,
+		scriptDigest,
 		metadata,
 	});
 }

@@ -94,7 +94,7 @@ export function createCfdFieldViewer(props: FieldViewerProps) {
 		return false;
 	};
 	const inlineGraphics = () => displayState.mode === "graphics" && ["kitty", "sixel"].includes(getProtocol());
-	const view = (
+	const view = () => (
 		<box flexDirection="column" flexGrow={1} minHeight={0}>
 			<text fg="#aaaaaa">{mode() === "surface" ? "Surface" : "Flow plane"}: {field()} {units[field()] ?? ""}</text>
 			<Show when={data()}>{(value: () => SurfaceField) => <box flexDirection="row" flexShrink={0}>

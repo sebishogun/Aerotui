@@ -48,8 +48,11 @@ Shared atomic flags are checked during reading and mesh traversal; cancellation
 settles after the worker acknowledges it. Queued requests can be cancelled
 without disturbing another viewer. `invalidate()` cancels work and acknowledges
 release of that viewer's cached topology; `dispose()` also prevents future loads.
-**The upcoming UI must call these methods when inputs/setup change and on
-cleanup. That wiring is still pending.**
+The preparation helper disposes its loader after transferring the parsed mesh;
+the CFD store retains one preview for the session and owns its private files.
+Changes to geometry/settings/setup cancel preparation and release that preview.
+Rechecking setup, closing setup, remeshing and application disposal also release
+it. Late preparation cannot publish under a new selection.
 
 Recreating threads on every cancellation was rejected: native Bun 1.3.14 Linux
 checks retained three event-loop descriptors per terminated worker, including
@@ -73,20 +76,60 @@ real loader/parser outside the checkout with no Bun on `PATH`; the full Linux
 x64 application build also includes the worker in its build-input inventory.
 Native Windows/macOS acceptance remains open.
 
-## Remaining implementation and acceptance
+## Pre-solve preparation and TUI
 
-- Connect the asynchronous loader to the viewer's geometry/settings/setup
-  invalidation and cleanup. Do not call the synchronous parser in UI handlers.
-- Expose mesh generation/retention before solver execution, including readable
-  meshes that fail quality checks. Preserve the selected geometry and physical
-  scale together with the mesh identity.
-- Add the in-terminal view, model overlay, fit/zoom/pan, wall-layer close-ups,
-  available measured quality colouring and useful text/braille fallback. Label
-  VSP section meshes as sections rather than full-vehicle CFD meshes.
-- Verify camera/geometry registration, authentic topology, stale-case prevention,
-  caching, cancellation, compact layouts and large-mesh interaction. After UI
-  changes, drive the actual TUI in the owned workspace-1 window, inspect relevant
-  screenshots, and close the window afterward.
+The CFD tab now exposes **m** to generate/open/close the selected airfoil's mesh
+and **Shift+M** to regenerate it. Preparation checks only the selected Gmsh
+installation, runs the common mesher into a private temporary directory, and
+loads actual topology in the background. It does not start either solver or
+require a qualified solver tuple. Readable failed-quality meshes show the
+failure; missing measurements say unavailable. The generated artifact carries
+the selected geometry, physical chord, preset, Gmsh version and mesh digest.
 
-The data reader does not complete the preview feature or CFD qualification. No
-UI changed during this implementation; no TUI visual test was run.
+The view draws actual edges and a white model outline at the same physical
+scale. Main is engaged on opening: arrows/hjkl pan, +/- zoom, Home fits the
+model, End fits the domain, PgUp/PgDn jump to leading/trailing edges. **c** colours
+edges by the dimensionless neighbouring-cell volume ratio on a relative
+logarithmic scale. **g** fits and highlights the cell with the largest grading
+jump. These colours do not establish a pass/fail threshold. Very short interior
+edges can be hidden at subpixel sizes, with a visible notice; wall/farfield and
+selected-cell edges remain drawn. Pixel and coloured braille renderers share
+the same projection and clipping. Help documents the controls.
+
+Switching views recreates renderables so reopening cannot reuse destroyed
+widgets. Selection tracking observes the actual coordinate/Kulfan values,
+including edits to the same named profile; Solid's merged object identity alone
+does not invalidate a previous mesh.
+
+This first path is a **2D section** for the low-speed fidelity preset. The fixed
+tutorial uses its own bundled mesh and explicitly refuses this selected-airfoil
+action. Other fidelities have no preview generator yet. The solver still
+regenerates through the same shared mesher; it does not yet consume the exact
+retained preview artifact. Reopening the unchanged preview itself does reuse
+the retained topology and does not launch Gmsh again.
+
+Native preparation of a NACA 0012 medium mesh at 2.5 m chord produced 26,894
+cells in 543 ms. Its 283 wall vertices match the selected physical model within
+8.1e-17 m. A separate 359,493-cell drawing check takes 23–27 ms for leading-edge
+close-ups and about 70–75 ms for warmed whole-model frames at 580×580 pixels;
+the initial model frame takes 115 ms. These timings exclude terminal encoding
+and presentation. They do not replace desktop interaction acceptance.
+
+Affected backend/rendering/TUI checks pass (86 tests), including 80×24 and
+120×40 navigation, reopen, remesh, selection/setup invalidation and field-view
+remounting. Full TypeScript, focused Biome and Linux x64 executable build pass.
+
+## Remaining acceptance
+
+- Complete the focused workspace-1 screenshot check: actual model overlay,
+  zoomed wall layers, grading, help-overlay clearance and compact fallback.
+  The first attempt stopped when the active workspace changed, before captures.
+  Its owned window/processes closed and temporary preview directory was removed.
+- Check terminal presentation/interaction on large meshes and native Windows /
+  macOS, including their graphics/fallback behaviour.
+- Integrate exact retained preview artifacts with solver case preparation and
+  retained result meshes; keep shared OpenFOAM/SU2 ownership and provenance.
+- Add full-vehicle/VSP-section and other-fidelity routes only when their actual
+  mesh generators and geometry registration are defined and tested.
+
+#433 remains open. This implementation does not complete CFD qualification.

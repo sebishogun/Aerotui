@@ -1,6 +1,6 @@
 /** Dedicated CFD controls, shared solver ownership, and retained field viewing. */
 import { type ScrollBoxRenderable, TextAttributes } from "@opentui/core";
-import { For, Show, createEffect, createMemo, createSignal, onMount, untrack } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { createAirfoil } from "../../core/airfoil";
 import { distributeAlphas } from "../../core/alpha-distribution";
 import type { Polar } from "../../core/types";
@@ -11,10 +11,11 @@ import { CfdControls, type CfdControl } from "../components/cfd/CfdControls";
 import { CfdComparison } from "../components/cfd/CfdComparison";
 import { CfdResultSummary } from "../components/cfd/CfdResultSummary";
 import { createCfdFieldViewer } from "../components/cfd/CfdFieldViewer";
+import { createCfdMeshViewer } from "../components/cfd/CfdMeshViewer";
 import { useGuardedKeyboard } from "../hooks/useGuardedKeyboard";
 import { cfdControls, cfdPolarPoint, type CfdControlsStore, type CfdUiResult } from "../stores/cfdControlsStore";
 import { type LoadedFoamCase, cfdPolarPoints, setCfdPolarPoints, loadedFoamCase, setLoadedFoamCase } from "../stores/cfdViewerStore";
-import { addPolarToComparison, isAnyOverlayOpen, isPanelEngaged, openAlphaDist, openSetup, saveOpenfoamPolarToVault,
+import { addPolarToComparison, focusAndEngagePanel, isAnyOverlayOpen, isPanelEngaged, openAlphaDist, openSetup, saveOpenfoamPolarToVault,
 	selectAirfoil, setReynolds, setStatusMessage, state } from "../stores/appStore";
 
 const defaultAirfoil = createAirfoil("NACA 0012");
@@ -24,18 +25,25 @@ const round = (value: number, digits = 2): number => Number(value.toFixed(digits
 
 export function CfdTab(store: CfdControlsStore = cfdControls) {
 	const settings = store.settings;
+	const [meshOpen, setMeshOpen] = createSignal(false);
+	let mounted = true;
+	onCleanup(() => { mounted = false; });
+	createEffect(() => { if (!store.meshPreview()) setMeshOpen(false); });
 	const [selected, setSelected] = createSignal(0), [reference, setReference] = createSignal<CfdPreset | null>(null);
 	let details: ScrollBoxRenderable | undefined;
 	const [detailsColumns, setDetailsColumns] = createSignal(40);
 	createEffect(() => {
 		const airfoil = state.selectedAirfoil ?? defaultAirfoil, reynolds = state.analysisSettings.Re;
+		// Solid merges a new selection into the existing proxy. Track the actual
+		// geometry here before the store snapshots it in the untracked update.
+		JSON.stringify([airfoil.id, airfoil.name, airfoil.coordinates, airfoil.kulfan]);
 		untrack(() => { store.setAirfoil(airfoil); store.update({ reynolds }); });
 	});
 	onMount(() => { void store.refresh(); });
 	let setupWasOpen = false;
 	createEffect(() => {
 		const open = state.setupOpen;
-		if (setupWasOpen && !open) untrack(() => { void store.refresh(); });
+		if (setupWasOpen && !open) untrack(() => { store.invalidateMesh(); void store.refresh(); });
 		setupWasOpen = open;
 	});
 	const backendLabel = () => settings().tutorial ? "OpenFOAM" : settings().backend === "auto" ? "Auto" : settings().backend === "su2" ? "SU2" : "OpenFOAM";
@@ -69,7 +77,17 @@ export function CfdTab(store: CfdControlsStore = cfdControls) {
 	const viewCase = () => loadedFoamCase()?.dir ?? (viewedResult()?.result.backend === "openfoam" ? viewedResult()?.result.artifacts.find(item => item.kind === "case")?.path : undefined) ?? null;
 	const viewFields = createMemo(() => loadedFoamCase()?.fields ?? ["p", "U", "Ma"]);
 	const viewer = createCfdFieldViewer({ caseDir: viewCase, fields: viewFields, external: () => !!loadedFoamCase(),
-		active: () => state.activeTab === "cfd" && !isAnyOverlayOpen(), message: setStatusMessage });
+		active: () => state.activeTab === "cfd" && !isAnyOverlayOpen() && !meshOpen(), message: setStatusMessage });
+	const meshViewer = createCfdMeshViewer({ preview: store.meshPreview,
+		active: () => state.activeTab === "cfd" && !isAnyOverlayOpen() && meshOpen() });
+	const previewMesh = async (regenerate: boolean): Promise<void> => {
+		if (store.running()) return;
+		if (meshOpen() && !regenerate) { setMeshOpen(false); return; }
+		const accepted = await store.prepareMesh(regenerate);
+		if (!mounted || state.activeTab !== "cfd" || isAnyOverlayOpen()) return;
+		if (accepted) { setMeshOpen(true); focusAndEngagePanel("main"); setStatusMessage("Mesh ready · arrows pan · +/- zoom · Home fits model"); }
+		else setStatusMessage(store.error() ?? store.progress()?.message ?? "Mesh preview did not start");
+	};
 	const sweepAngles = (): number[] => {
 		const cfg = state.analysisSettings;
 		if (cfg.alphaSegments.length) return distributeAlphas(cfg.alphaSegments);
@@ -82,6 +100,7 @@ export function CfdTab(store: CfdControlsStore = cfdControls) {
 	};
 	const run = async (kind: "point" | "polar" | "comparison"): Promise<void> => {
 		if (store.running()) return;
+		setMeshOpen(false);
 		try {
 			const angles = kind === "polar" ? sweepAngles() : undefined;
 			setLoadedFoamCase(null);
@@ -108,11 +127,12 @@ export function CfdTab(store: CfdControlsStore = cfdControls) {
 		const name = key.name.toLowerCase(), shifted = key.shift || key.name !== name;
 		const consume = (): void => { key.stopPropagation(); };
 		if (name === "escape" && store.cancel()) { consume(); return; }
-		if (store.running() && ["b", "r", "p", "d", "u", "i"].includes(name)) { consume(); return; }
+		if (store.running() && ["b", "r", "p", "d", "u", "i", "m"].includes(name)) { consume(); return; }
+		if (name === "m") { consume(); void previewMesh(shifted); return; }
 		if (name === "b") { consume(); if (shifted) void run("comparison"); else store.cycleBackend(1, { editing: state.inputMode, modalOpen: isAnyOverlayOpen() }); return; }
 		if (name === "r" || name === "p") { consume(); void run(name === "p" ? "polar" : "point"); return; }
 		if (name === "d" && shifted) { consume(); openAlphaDist(); return; }
-		if (name === "u") { consume(); void store.refresh(); return; }
+		if (name === "u") { consume(); store.invalidateMesh(); void store.refresh(); return; }
 		if (name === "i") { consume(); openSetup(settings().backend === "su2" ? "su2" : "openfoam"); return; }
 		if (name === "s" && shifted) { consume(); save(); return; }
 		if (name === "x") { consume(); setLoadedFoamCase(null); return; }
@@ -123,8 +143,8 @@ export function CfdTab(store: CfdControlsStore = cfdControls) {
 			if (!path) { setStatusMessage("Run CFD or load a case before opening ParaView"); return; }
 			void openInParaView(path, viewCase() ? undefined : "artifact").then(result => setStatusMessage(result.ok ? "Opening ParaView…" : result.error ?? "ParaView could not open the result")); return;
 		}
-		if (viewer.handleKey(key, isPanelEngaged("main"))) { consume(); return; }
-		if (isPanelEngaged("main") && ["j", "k", "up", "down", "pageup", "pagedown"].includes(name)) {
+		if (meshOpen() ? meshViewer.handleKey(key, isPanelEngaged("main")) : viewer.handleKey(key, isPanelEngaged("main"))) { consume(); return; }
+		if (!meshOpen() && isPanelEngaged("main") && ["j", "k", "up", "down", "pageup", "pagedown"].includes(name)) {
 			consume(); const distance = name.startsWith("page") ? Math.max(1, (details?.viewport.height ?? 10) - 1) : 1;
 			details?.scrollBy(["k", "up", "pageup"].includes(name) ? -distance : distance); return;
 		}
@@ -138,11 +158,11 @@ export function CfdTab(store: CfdControlsStore = cfdControls) {
 		main: <box flexDirection="column" height="100%" paddingX={1}>
 			<box flexDirection="column" flexShrink={0}>
 			<text fg="#00aaff" attributes={TextAttributes.BOLD}>{store.airfoil()?.name ?? "Select an airfoil"} · CFD</text>
-			<Show when={store.comparison()}><text fg="#aaaaaa">Field source: {viewedResult()?.result.backend} · [ / ] choose · v ParaView</text></Show>
-			<Show when={loadedFoamCase()}>{(value: () => LoadedFoamCase) => <text fg="#ffaa44">Viewing {value().label} · x returns to your run</text>}</Show>
+			<Show when={!meshOpen() && store.comparison()}><text fg="#aaaaaa">Field source: {viewedResult()?.result.backend} · [ / ] choose · v ParaView</text></Show>
+			<Show when={!meshOpen() && loadedFoamCase()}>{(value: () => LoadedFoamCase) => <text fg="#ffaa44">Viewing {value().label} · x returns to your run</text>}</Show>
 			<Show when={store.running()}><text fg="#ffaa44">{store.progress()?.message ?? "Starting CFD…"} · Esc cancels</text></Show>
 			</box>
-			<Show when={viewer.mode() !== "none"} fallback={
+			<Show when={meshOpen()} fallback={<Show when={viewer.mode() !== "none"} fallback={
 				<scrollbox ref={node => { details = node; }} onSizeChange={() => setDetailsColumns(details?.viewport.width ?? 40)} flexGrow={1} minHeight={0} scrollX={false} contentOptions={{ paddingRight: 1 }}>
 					<box flexDirection="column" flexShrink={0}>
 						<text fg="#aaaaaa">{settings().tutorial ? "Tutorial diagnostic · fixed kOmegaSST setup" : CFD_PRODUCT_PRESETS[settings().preset].name}</text>
@@ -151,6 +171,7 @@ export function CfdTab(store: CfdControlsStore = cfdControls) {
 						<Show when={store.result() || store.comparison() ? null : store.error() ?? (store.detecting() ? null : store.disabledReason())}>{(reason: () => string) => <text fg="#ffaa44">{reason()}</text>}</Show>
 						<Show when={!store.result() && !store.comparison()}>
 							<text fg="#aaaaaa">i setup · u recheck · b backend · Shift+B compare</text>
+							<text fg="#55d5df">m: preview the selected airfoil mesh before solving</text>
 							<text fg="#aaaaaa">Convergence: sustained force and model residual windows.</text>
 							<text fg="#aaaaaa">Cost: minutes to hours per point; larger meshes take longer.</text>
 							<text fg="#777777">Preset controls the model, mesh rules and solver numerics. Tutorial mode uses a fixed diagnostic setup.</text>
@@ -164,15 +185,16 @@ export function CfdTab(store: CfdControlsStore = cfdControls) {
 						<Show when={store.comparison()}>{(comparison: () => NonNullable<ReturnType<CfdControlsStore["comparison"]>>) => <CfdComparison entry={comparison()} />}</Show>
 					</box>
 				</scrollbox>
-			}>{viewer.view}</Show>
+			}>{viewer.view()}</Show>}>{meshViewer.view()}</Show>
 		</box>,
 		results: <scrollbox height="100%" scrollX={false} contentOptions={{ paddingLeft: 1, paddingRight: 1 }}>
-			<box flexDirection="column" flexShrink={0}>
+			<Show when={meshOpen()} fallback={<box flexDirection="column" flexShrink={0}>
 			<text fg="#00aaff">CFD actions</text><text>r: run point</text><text>p: polar sweep</text><text>b: backend</text><text>Shift+B: compare both</text>
+			<text>m: mesh preview / return</text><text>Shift+M: regenerate mesh</text>
 			<text>Esc: cancel active run</text><text>i: setup · u: recheck</text><text>Shift+D: polar angles</text><text>Shift+S: save to Vault</text>
 			<text>f: OpenFOAM field view</text><text>Shift+F: field variable</text><text>g: glyphs · s: streams</text><text>v: open in ParaView</text>
 			<text fg="#777777">:foam &lt;path&gt; loads a case</text><text fg="#777777">Engage main: j/k scroll</text>
-			</box>
+			</box>}>{meshViewer.details()}</Show>
 		</scrollbox>,
 	};
 }

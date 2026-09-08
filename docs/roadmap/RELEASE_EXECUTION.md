@@ -5987,3 +5987,53 @@ The pre-solve preparation action, actual mesh renderer, geometry overlay,
 zoom/pan/close-ups, viewer invalidation wiring and focused UI acceptance remain
 open under #433. No UI changed or opened. Evidence for this checkpoint is under
 `.worktrees/release-evidence/cfd-mesh-preview433-loading-20260908/`.
+
+## Pre-solve mesh preparation and interactive view (#433) — 2026-09-08
+
+The CFD tab now generates the selected airfoil mesh with **m**, reopens the
+retained mesh without another Gmsh run, and regenerates with **Shift+M**. This
+low-speed section preview uses the common mesher without launching a solver or
+requiring a qualified solver tuple. It retains readable failed-quality meshes
+with their failure, reports missing measurements as unavailable, and preserves
+the geometry/chord/preset/Gmsh/mesh identity. Tutorial mode explicitly retains
+its separate bundled-mesh contract.
+
+The new view overlays the selected model on real computational edges at physical
+scale, with zoom/pan, model/domain fitting, leading/trailing-edge views, relative
+neighbour-volume colouring and a highlighted grading-jump cell. Pixel and
+coloured braille drawing share projection and clipping. Labelled subpixel
+culling preserves physical boundary and selected-cell edges. The help overlay
+documents these controls.
+
+Input/setup changes invalidate the retained preview and cancel stale work;
+disposal waits for owned cleanup. Interaction checks found and fixed destroyed
+renderables on reopening, including switching back to field viewing. They also
+found that Solid merges selected-airfoil objects: tracking only object identity
+missed profile changes. The CFD tab now tracks coordinate/Kulfan content, so
+switching airfoils and editing a same-named profile invalidate the preview.
+
+Native preparation generated **26,894 cells in 543 ms** at 2.5 m chord; all 283
+wall vertices match the selected model within 8.1e-17 m. The separate retained
+359,493-cell performance fixture draws warmed overview frames in 70–75 ms and
+leading-edge close-ups in 23–27 ms at 580×580 pixels. The initial overview takes
+115 ms. Terminal encoding/presentation is not included in these measurements.
+
+Validation: **86 affected tests pass**, including 80×24/120×40 navigation,
+reopening, remeshing, geometry/setup invalidation, cancellation and field-view
+remounting. **22 security inventory checks pass**; the new files are still
+pending review (**868 paths / 844 pending / 18 fixed / 6 reviewed-clean**).
+TypeScript, focused Biome, the full Linux x64 build and source/binary/native
+build-input verification pass.
+
+**Visual acceptance remains pending.** The actual workspace-1 desktop attempt
+stopped when the active workspace changed, before screenshots were captured.
+The harness closed its owned window and processes and removed the temporary
+preview directory. It did not reopen the window. The user was offered a short
+retry or leaving capture pending while using the desktop.
+
+#433 remains open for focused screenshots, native cross-platform presentation
+and exact retained-preview reuse in solver case preparation. Current solver
+runs regenerate through the common mesher. No CFD tuple became qualified; this
+checkpoint does not change the release gates or implement universal presets.
+Evidence is retained under
+`.worktrees/release-evidence/cfd-mesh-preview433-view-20260908/`.

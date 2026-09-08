@@ -1,4 +1,5 @@
 import { afterEach, expect, test, mock, spyOn } from "bun:test";
+import { readFile } from "node:fs/promises";
 import { parseKeypress } from "@opentui/core";
 import type { TestRendererSetup } from "@opentui/core/testing";
 import { testRender } from "@opentui/solid";
@@ -11,8 +12,12 @@ import * as foamService from "../../integrations/openfoam/service";
 import { Layout } from "../../tui/components/Layout";
 import { CfdTab } from "../../tui/tabs/CfdTab";
 import { createCfdControlsStore, type CfdControlsStore, type CfdControlsDependencies } from "../../tui/stores/cfdControlsStore";
-import { closeHelp, closeSetup, deselectPanel, focusAndEngagePanel, openHelp, selectAirfoil, setActiveTab, setInputMode, setReynolds, state } from "../../tui/stores/appStore";
+import { closeHelp, closeSetup, deselectPanel, focusAndEngagePanel, openHelp, selectAirfoil, setActiveTab, setDisplayMode, setInputMode, setReynolds, state } from "../../tui/stores/appStore";
 import { handleAnalysisGraphicsChord } from "../../tui/analysis-graphics-keys";
+import { readGmshPlanarMesh } from "../../integrations/cfd/mesh/planar";
+import { getCfdMeshParameters } from "../../integrations/cfd/mesh/types";
+
+const meshBytes = await readFile(new URL("../fixtures/cfd/gmsh/valid.msh", import.meta.url));
 
 let setup: TestRendererSetup | undefined, store: CfdControlsStore | undefined;
 function report(qualified = false): CollectedDependencyReport {
@@ -32,6 +37,7 @@ function makeStore(overrides: Partial<CfdControlsDependencies> = {}) {
 	return { store, calls, run };
 }
 async function mount(width = 120, height = 40) {
+	setDisplayMode("braille");
 	setActiveTab("cfd"); selectAirfoil(generateNACA4("0012")); setReynolds(1e6); deselectPanel();
 	setup = await testRender(() => { const tab = CfdTab(store!); return <Layout leftPanel={tab.browser} centerPanel={tab.main} rightPanel={tab.results} tabBar={<text>Tabs</text>} statusBar={<text>Status</text>} />; }, { width, height });
 	await settle();
@@ -51,6 +57,37 @@ for (const [width, height] of [[80, 24], [120, 40]]) test(`${width}x${height}: u
 	expect(rows.findIndex(row => row.includes("p: polar"))).toBeGreaterThan(rows.findIndex(row => row.includes("r: run point")));
 	press("r"); await settle(); expect(h.calls).toEqual([]); expect(store!.error()).toContain("No qualified evidence");
 	press("b"); await settle(); expect(store!.settings().backend).toBe("openfoam");
+});
+
+for (const [width, height] of [[80, 24], [120, 40]]) test(`${width}x${height}: mesh controls draw, navigate, reuse and invalidate the selected preview`, async () => {
+	let prepared = 0, released = 0;
+	const h = makeStore({ prepareMesh: async request => {
+		prepared++;
+		return { geometry: request.geometry, chord: request.chord, preset: request.mesh, contextKey: request.id,
+			mesh: readGmshPlanarMesh(meshBytes), release: async () => { released++; },
+			files: { gmshVersion: "4.15.2", geoPath: "/owned/airfoil.geo", meshPath: "/owned/airfoil.msh", scriptDigest: "f".repeat(64), parameters: getCfdMeshParameters(request.mesh, request.chord) } };
+	} });
+	await mount(width, height); press("m"); await settle();
+	let frame = setup!.captureCharFrame();
+	expect(frame).toContain("Mesh · medium"); expect(frame).toContain("2D section"); expect(frame).toContain("Mesh controls");
+	expect(frame).toMatch(/[\u2801-\u28ff]/); expect(state.selectedPanel).toBe("main");
+	expect(h.calls).toEqual([]); expect(prepared).toBe(1);
+	const initial = frame;
+	press("+"); press("l"); await settle(); expect(setup!.captureCharFrame()).not.toBe(initial);
+	press("\u001b[5~"); await settle(); expect(setup!.captureCharFrame()).toContain("0.08 m");
+	press("\u001b[6~"); press("c"); await settle(); expect(setup!.captureCharFrame()).toContain("Ratio 1");
+	press("g"); await settle(); expect(setup!.captureCharFrame()).toContain("Ratio 1");
+	openHelp(); press("m"); expect(prepared).toBe(1); closeHelp();
+	press("m"); await settle(); expect(setup!.captureCharFrame()).toContain("CFD actions");
+	press("m"); await settle(); expect(prepared).toBe(1); expect(setup!.captureCharFrame()).toContain("Mesh controls");
+	press("M"); await settle(); expect(prepared).toBe(2); expect(released).toBe(1);
+	selectAirfoil(generateNACA4("2412")); await settle();
+	frame = setup!.captureCharFrame(); expect(frame).toContain("NACA 2412"); expect(frame).not.toContain("Mesh · medium"); expect(released).toBe(2);
+	press("m"); await settle(); press("u"); await settle(); expect(store!.meshPreview()).toBeNull(); expect(released).toBe(3);
+	press("m"); await settle(); press("i"); closeSetup(); await settle(); expect(store!.meshPreview()).toBeNull(); expect(released).toBe(4);
+	press("m"); await settle();
+	const edited = generateNACA4("2412"); edited.coordinates!.y[10] += 0.001;
+	selectAirfoil(edited); await settle(); expect(store!.meshPreview()).toBeNull(); expect(released).toBe(5);
 });
 
 test("the tab renders immediately while setup is pending and never replaces controls with a loading screen", async () => {
