@@ -6199,3 +6199,34 @@ production code changed, so no UI regression run was needed. Exact coordinates,
 script, plot, conclusion and receipts are retained under
 `.worktrees/release-evidence/cfd-mesh432-cap-inspection-20260908/`. #432 and CFD
 qualification remain open; this establishes the defect's geometry, not a fix.
+
+## Uniform tail-coordinate grading rejected (#432) — 2026-09-08
+
+Tested one fixed cubic map of the retained tail mesh's final 0.018 chord. It
+shortens streamwise intervals to the scale of the existing cap triangles while
+preserving all airfoil/farfield nodes, y/z coordinates and connectivity. The
+351,409-cell candidate changes 5,628 nodes; all 11 original geometry/mesh/solver
+inputs match their retained hashes before and after the check.
+
+The original worst pair's volume ratio improves from **1,127.17 to 1.91706**.
+However, applying the same shortening to taller outer rows creates 42 faces above
+70° non-orthogonality (maximum **89.499583°**) and 18 excessive-aspect-ratio cells.
+The production conversion gate rejects it. The maximum affine reconstruction
+error worsens from **1.313410 to 62.972966** near (1.031339,-0.027338); the original
+cap triangle itself still exceeds the 0.2 screen. Inner-region screens pass, but
+the outer junction and tail-end screens fail. Wall geometry measurements are
+unchanged. No candidate is promoted and no CFD solver runs.
+
+A direct face-normal/cell-centre calculation matches the native worst angle
+within 5.9e-10°. Actual computational-edge plots were inspected and show where
+the uniform shortening compresses outer rows and neighbouring triangles. This
+rules out repeating the same coordinate map; the next transition must account
+for varying normal cell heights as well as streamwise spacing.
+
+Five bounded stages use verified two-CPU / 2 GiB / zero-swap scopes. The native
+conversion failure is retained alongside the successful static affine and
+geometry diagnostics. All owned process groups and scopes have exited. No TUI
+or UI regression test was needed. Scripts, frozen plan, candidate mesh/fields,
+logs, plot, hashes and receipts are retained in
+`.worktrees/release-evidence/cfd-mesh432-tail-grade-20260908/`. Production code,
+solver defaults and qualification remain unchanged; #432 remains open.

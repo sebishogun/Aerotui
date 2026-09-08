@@ -815,6 +815,48 @@ receipt are retained under
 `.worktrees/release-evidence/cfd-mesh432-cap-inspection-20260908/`.
 No new mesh, CFD solve, production code change or TUI session was needed.
 
+### Uniform streamwise tail grading rejected
+
+One predeclared coordinate candidate shortens the final tail intervals without
+changing connectivity, airfoil/farfield nodes or any y/z coordinates. In the last
+0.018 chord before the existing cap, a cubic map makes streamwise intervals
+progressively shorter; its final interval is 1.262539e-6 m instead of
+7.423293e-4 m. The displacement is fully applied through |z/c|=0.03 and smoothly
+removed by 0.08. The exact formula, fixed parameters and source hashes are in
+the retained `plan.json`; there was no parameter sweep or production change.
+
+The original worst cell pair improves from ratio 1,127.17 to 1.91706. That local
+improvement is insufficient: shortening every tail row in the same way produces
+thin, highly non-orthogonal cells where the outer rows are taller. The candidate
+has 42 internal faces above 70°, and the existing conversion gate rejects it.
+The source and candidate both have 351,409 cells and positive volumes.
+
+| Metric | Retained native tail | Coordinate candidate |
+| --- | ---: | ---: |
+| Maximum non-orthogonality | 45.783243° | 89.499583° |
+| Maximum aspect ratio | 530.294742 | 1,494.214976 |
+| Maximum skewness | 0.599552 | 0.541762 |
+| Whole-mesh maximum adjacent-volume ratio | 1,127.167992 | 998.656822 |
+| Near-body maximum affine relative error | 1.313410 | 62.972966 |
+| Inner-region maximum affine relative error | 0.046086 | 0.046086 |
+
+The new worst face is near (x/c,z/c)=(1.031354,-0.027445). Its normal and the
+neighbouring cell-centre displacement independently reproduce native
+non-orthogonality within 5.9e-10°. The actual-edge comparison plot shows the
+compressed outer rows and adjacent triangles. Even the original cap triangle's
+affine error remains 0.311435, above the 0.2 screen, after its size ratio improves.
+The full junction/tail-end screens fail; the inner-region screens pass.
+
+All 11 pinned source geometry/mesh/solver files remain unchanged, as do the
+candidate's wall geometry measurements. Five bounded stages ran under verified
+two-CPU / 2 GiB / zero-swap limits; the failed conversion and successful static
+affine diagnostics are recorded separately. All owned groups and transient scopes
+have exited. The static diagnostic performs no CFD solve or time advance.
+Evidence is in `.worktrees/release-evidence/cfd-mesh432-tail-grade-20260908/`.
+The next repair must account for the different normal spacings across the wake
+and its outer transition; repeating this uniform coordinate map is not justified.
+Both joins and all existing quality/geometry screens remain required. No TUI ran.
+
 ## Evidence and remaining work
 
 The local evidence archive is

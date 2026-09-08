@@ -461,6 +461,9 @@ preset or support entry is promoted.
   The native tail's downstream defect joins long thin quadrilaterals to triangles
   up to 1,127 times smaller. Address tail spacing/transition topology; simply
   refining those exterior triangles cannot repair this size jump.
+  A uniform streamwise coordinate map fixes that selected ratio but distorts
+  taller outer rows (89.50° non-orthogonality) and is rejected. The next transition
+  must accommodate both streamwise and normal spacing, with the full mesh checked.
   Passing the original mesh-quality gate did not establish affine reconstruction
   accuracy on the denser-geometry control. Preserve surface accuracy, explicitly
   version changed identities, and repeat the intended mesh family and CFD checks.
