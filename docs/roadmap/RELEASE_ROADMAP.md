@@ -434,9 +434,13 @@ remain open. The subsequent SIMPLEC-only comparison leaves lift drift essentiall
 unchanged. Joint pressure/U/SA relaxation 1/0.9/0.9 develops force oscillations
 and clipping; retaining SA 0.5 with U 0.9 diverges and exits with SIGFPE. All
 failed evidence is retained, with original inputs unchanged and native groups
-gone. No tested acceleration setting justifies a fresh run. Investigate local
-pseudo-time stepping through a bounded comparison before fresh convergence and
-converged accuracy comparisons. No runtime is qualified.
+gone. Subsequent local Euler/PIMPLE cases at Courant 0.5 and 1 complete without
+clipping but fail force stability; Courant 1 has persistent force oscillation.
+Returning their snapshots to the original steady operator changes CD by more
+than 0.0001 in one sweep, and pressure residuals still fail after 20 sweeps.
+No tested acceleration setting justifies a fresh run. Investigate pressure/flux
+consistency and spatial operators on the actual mesh before more iteration
+tuning and converged accuracy comparisons. No runtime is qualified.
 Original Ladson moment
 tables supply a pressure-only comparison, with unknown uncertainty and source
 discrepancies retained. Reviewed grid/geometry uncertainty, pressure/moment

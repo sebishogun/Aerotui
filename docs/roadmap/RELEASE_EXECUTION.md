@@ -5696,3 +5696,65 @@ acceleration settings is adopted, and zero CFD tuples are qualified. The
 these conclusions. Source, plans, patches, cases, histories, assessments, plots
 and crash diagnosis are retained under
 `.worktrees/release-evidence/cfd-simplec-416-20260908/`; #416 remains open.
+
+## 2026-09-08 — Local pseudo-time stepping and return-to-steady checks (#416)
+
+The preceding turn made progress through commit `58f8cd21`, rejecting the tested
+SIMPLEC acceleration settings and retaining a diagnosed native divergence. This
+turn checks local Euler/PIMPLE on the same original 9,000 snapshot and verified
+nearest-wall library. The 307-file archived baseline is verified and reused;
+its original 300-step run is not repeated.
+
+The new pair changes the time/coupling method while preserving physical/model
+inputs, mesh, spatial schemes and linear tolerances. Both use one outer/two
+pressure correctors, one non-orthogonal correction, no consistent branch or
+explicit relaxation, local-step smoothing 0.1 and maximum timestep 1 second.
+Only Courant limit differs, **0.5 / 1**. Each declares 300 steps, 900 seconds and
+64 MiB logs before launch. The runner additionally stops on printed non-finite
+or magnitude-over-100 force coefficients and sets its inherited core limit to
+zero. These resource controls do not replace or loosen acceptance criteria.
+An offline check of the actual sentinel pattern catches the preceding diverged
+run at 9,267, before its 9,286 exception, and rejects neither new native history;
+this is not a live termination-control acceptance test.
+
+Both native cases complete with exit zero in **287.440 / 531.231 seconds**.
+Each has 301 ordered finite force/y+ rows, finite requested final flow fields,
+positive local timesteps on all 359,493 cells, 300 logged timestep ranges,
+23 unchanged inputs and no clipping, deadline, interruption or output-cap event.
+Their final-100 CL/CD/CM spans are **0.000290057 / 0.000108849 / 0.000114390**
+and **0.002463915 / 0.000607283 / 0.001718737**. Courant 0.5 fails CD stability;
+Courant 1 fails all three spans and has persistent rapid force oscillation.
+Residual/y+ diagnostics pass, but the pseudo-time terms change residual meaning.
+Final minimum/median/maximum local timesteps are **1.21534e-8 / 1.65055e-5 /
+0.161255 s** and **2.43050e-8 / 3.29752e-5 / 0.322515 s**. A small update from
+such timesteps cannot independently prove a steady fixed point.
+
+A conditional follow-up plan was saved before the pair completed, then prepared
+only after both outputs were assessed. Three new copies start from the baseline
+and LTS 9,300 snapshots and apply exactly **20 original steady SIMPLE sweeps**,
+with 180-second deadlines. They finish in **58.193 / 55.789 / 54.939 seconds**,
+with 21 finite ordered force/y+ rows each, finite final fields, no clipping and
+all 23 / 24 / 24 inputs unchanged. Their original restart snapshots are intact.
+The extra input in each LTS copy is its saved reciprocal-timestep field.
+
+The first steady sweep changes CD by **-2.556e-8 / +0.000163490 /
++0.000229960**. Both LTS changes exceed the existing 0.0001 span criterion in
+one sweep. First pressure residuals are **4.22634e-7 / 0.001502208 / 0.001569947**;
+after 20 sweeps the LTS values remain **3.14497e-5 / 2.99149e-5**, above 1e-5.
+The raw plots show substantially larger rebound/oscillation than the baseline.
+This is a steady-operator consistency diagnostic, not an exact independent
+nonlinear residual calculation or a completed long-window convergence study.
+
+All five native groups and both assessment groups are gone before completion.
+Both scientific figures were inspected. No UI or production code changed, so
+no unrelated visual/build tests were run. Security inventory remains 855 paths /
+831 pending. Neither local-time method is promoted, and no fresh run is justified
+by these results alone. Zero CFD tuples are qualified.
+
+The next CFD investigation is pressure/flux consistency and spatial operators on
+the actual mesh. The queued TypeScript migration still needs its peer contracts,
+native FFI/build/lifecycle and CI checks; this turn only reread that investigation
+and dependency metadata, and did not change the compiler. The surface assessment
+and roadmap record the numerical findings. Plans, patches, native source, copied
+cases, histories, local timesteps, assessments and plots are retained under
+`.worktrees/release-evidence/cfd-lts-416-20260908/`; #416 remains open.

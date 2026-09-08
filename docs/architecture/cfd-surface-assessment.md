@@ -540,6 +540,97 @@ source checks, native source, crash diagnosis and inspected raw-history plots.
 The original two-candidate assessment remains separate from the failed follow-up.
 No production code or acceptance limits changed; no TUI was opened.
 
+## Local pseudo-time stepping: timestep-sensitive, not converged (#416)
+
+The next study retains the same original 9,000 snapshot, exact nearest-wall
+library, physical/model inputs, mesh, spatial schemes and linear tolerances.
+The archived nearest-wall control is reused after verifying its 307-file evidence
+inventory. Two new cases select `localEuler`, PIMPLE with one outer and two
+pressure correctors, one non-orthogonal correction, no consistent branch and no
+explicit field/equation relaxation. Local-step smoothing is 0.1, damping is 1,
+and the maximum local timestep is 1 second. Only `maxCo` differs: 0.5 or 1.
+
+The [Foundation 13 source guide](https://cpp.openfoam.org/v13/classFoam_1_1fv_1_1localEulerDdtScheme.html)
+and installed `pitzDailyLTS` tutorial establish the local Euler/PIMPLE route.
+The native implementation adds an implicit per-cell pseudo-time term to the
+momentum and SA equations. This is a method comparison against SIMPLE, not an
+isolated one-key change. The goal is a steady fixed point; these histories do not
+represent a shared physical timestep or qualified unsteady flow.
+
+Both commands complete all 300 steps with exit zero inside their 900-second
+deadlines and 64 MiB log caps. Each retains 301 ordered finite force/y+ rows,
+finite final flow fields, positive `rDeltaT` for all 359,493 cells, and 300 raw
+and smoothed timestep-range records. All 23 original inputs remain unchanged,
+with no SA clipping, timeout, interruption or remaining native group. A declared
+resource stop for non-finite or magnitude-over-100 printed coefficients does not
+trigger. This stop is not an acceptance limit; the original, much tighter force
+criteria remain unchanged. The private runner sets `RLIMIT_CORE` to zero, also
+verified in the first native process's limits, without changing system settings.
+
+| Measurement | Courant 0.5 | Courant 1 |
+|---|---:|---:|
+| Native duration (s) | 287.440 | 531.231 |
+| Final CL | 1.0371951447 | 1.0368557887 |
+| Final CD | 0.012862712713 | 0.012348913044 |
+| Final CM | 0.012193858850 | 0.013197624437 |
+| Final-100 CL span (limit 0.001) | 0.000290057 — pass | 0.002463915 — fail |
+| Final-100 CD span (limit 0.0001) | 0.000108849 — fail | 0.000607283 — fail |
+| Final-100 CM span (limit 0.001) | 0.000114390 — pass | 0.001718737 — fail |
+| Maximum final-100 y+ | 0.527403 | 0.528696 |
+| Final minimum local timestep (s) | 1.21534e-8 | 2.43050e-8 |
+| Final median local timestep (s) | 1.65055e-5 | 3.29752e-5 |
+| Final maximum local timestep (s) | 0.161255 | 0.322515 |
+
+All required final-window initial residuals are below 1e-5, but pseudo-time terms
+and changed normalization prevent treating them as an independent steady-defect
+measurement. The raw plots show smooth remaining drift at Courant 0.5 and
+persistent rapid force oscillation at Courant 1. Neither passes force stability.
+The longer Courant-1 duration includes substantially more pressure iterations;
+these are observed durations, not a controlled performance benchmark. No new
+production preset, fresh convergence result or qualified tuple follows.
+
+Before the pair finished, a conditional follow-up plan declared 20 sweeps with
+the original steady SIMPLE controls from each saved 9,300 snapshot, including
+the archived baseline. It measures the first-sweep residuals and force rebound
+without claiming an exact independent nonlinear residual or long-window
+convergence. It operates on new copies after the completed pair is assessed.
+
+All three return checks complete their 20 sweeps, with 21 ordered finite
+force/y+ rows, finite final fields, no clipping and owned groups gone. Durations
+are 58.193 / 55.789 / 54.939 seconds for baseline / Courant 0.5 / Courant 1,
+inside separate 180-second deadlines. The 23 / 24 / 24 inputs remain unchanged;
+the extra LTS file is the saved local reciprocal timestep. All source snapshots
+are unchanged. First force rows reproduce the respective saved endpoints.
+
+| Return-to-steady measurement | Baseline snapshot | Courant-0.5 snapshot | Courant-1 snapshot |
+|---|---:|---:|---:|
+| First-sweep CD change | -2.556e-8 | +0.000163490 | +0.000229960 |
+| First-sweep p initial residual | 4.22634e-7 | 0.001502208 | 0.001569947 |
+| Sweep-20 p initial residual | 4.19457e-7 | 3.14497e-5 | 2.99149e-5 |
+| CL change after 20 sweeps | +0.000369895 | +0.001276533 | +0.002823870 |
+| CD change after 20 sweeps | -0.000001217 | +0.000284941 | +0.000631369 |
+| CM change after 20 sweeps | -0.000060010 | -0.000742829 | -0.001748962 |
+
+Both LTS snapshots change CD by more than the existing 0.0001 span criterion in
+the very first steady sweep. Their pressure residuals remain above 1e-5 after
+20 sweeps. The inspected raw return histories show force rebound and oscillation;
+the baseline has a much smaller, smooth change. These measurements establish
+that the examined LTS endpoints are not close enough to the original steady
+operator's fixed point. They do not establish that the LTS method cannot
+eventually converge, nor identify a specific implementation bug. Neither a
+smaller pseudo-time force span nor low pseudo-time residuals can qualify them.
+
+The next numerical investigation should examine pressure/flux consistency and
+spatial operators on the actual mesh before more iteration tuning. The pronounced
+pressure-residual change supplies a concrete focus; it is not proof of the root
+cause. Do not repeat these unchanged candidates or loosen criteria. Fresh runs,
+geometry/grid/reference review and runtime capture acceptance remain open.
+
+Plans, copied native source, complete cases, local timesteps, original-input and
+restart hashes, all native/assessment receipts, and inspected plots are retained
+under `.worktrees/release-evidence/cfd-lts-416-20260908/`. Production code and UI
+are unchanged. No TUI was opened, and every owned study process is closed.
+
 ## Evidence and remaining work
 
 The local evidence archive is
