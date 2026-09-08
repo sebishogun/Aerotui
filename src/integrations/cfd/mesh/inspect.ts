@@ -16,6 +16,19 @@ export interface InspectGmshMeshOptions {
 	readonly qualityLimits?: CfdMeshQualityLimits;
 }
 
+/** Internal single-pass reader hooks. Buffers are borrowed and must not be mutated. */
+export interface GmshMeshVisitor {
+	startNodes?(count: number): void;
+	nodes?(coordinates: Float64Array): void;
+	element?(
+		physical: string,
+		type: number,
+		fields: readonly number[],
+		nodeOffset: number,
+		volume?: number,
+	): void;
+}
+
 interface PhysicalName {
 	readonly dimension: number;
 	readonly name: string;
@@ -346,6 +359,17 @@ export function inspectGmshMesh(
 	bytes: Uint8Array,
 	options: InspectGmshMeshOptions = {},
 ): GmshMeshInspection {
+	const inspection = visitGmshMesh(bytes, {}, options);
+	validateMeshQuality(inspection, options.qualityLimits ?? CFD_MESH_PARAMETERS.medium.qualityLimits);
+	return inspection;
+}
+
+/** Read structural evidence without treating a failed quality limit as unreadable data. */
+export function visitGmshMesh(
+	bytes: Uint8Array,
+	visitor: GmshMeshVisitor,
+	options: Pick<InspectGmshMeshOptions, "maximumBytes"> = {},
+): GmshMeshInspection {
 	const maximumBytes = options.maximumBytes ?? DEFAULT_MAXIMUM_MESH_BYTES;
 	if (!Number.isSafeInteger(maximumBytes) || maximumBytes <= 0) {
 		throw new TypeError("maximumBytes must be a positive safe integer");
@@ -431,6 +455,7 @@ export function inspectGmshMesh(
 				if (sawNodes) invalidMesh("Gmsh mesh has duplicate Nodes sections");
 				const count = parseCount(cursor.next(), "Nodes");
 				if (count <= 0) invalidMesh("Gmsh mesh must contain nodes");
+				visitor.startNodes?.(count);
 				nodeCoordinates = new Float64Array((count + 1) * 3);
 				nodePresent = new Uint8Array(count + 1);
 				const fields: number[] = [];
@@ -456,6 +481,7 @@ export function inspectGmshMesh(
 				}
 				requireEnd(cursor, "Nodes");
 				sawNodes = true;
+				visitor.nodes?.(nodeCoordinates);
 				break;
 			}
 			case "$Elements": {
@@ -483,6 +509,7 @@ export function inspectGmshMesh(
 					if (!physical) continue;
 					if ((CFD_MESH_PHYSICAL_MARKERS as readonly string[]).includes(physical.name)) {
 						markerCounts[physical.name as CfdMeshPhysicalMarker]++;
+						visitor.element?.(physical.name, type, fields, nodeOffset);
 					} else if (physical.name === "fluid") {
 						if (expectedNodes === 0) invalidMesh(`unsupported fluid element type ${type}`);
 						for (let nodeIndex = 0; nodeIndex < expectedNodes; nodeIndex++) {
@@ -498,6 +525,7 @@ export function inspectGmshMesh(
 						if (volume < minimumVolume) minimumVolume = volume;
 						cellCount++;
 						fluidTopologies.add(topologyForElement(type));
+						visitor.element?.(physical.name, type, fields, nodeOffset, volume);
 					}
 				}
 				requireEnd(cursor, "Elements");
@@ -543,11 +571,6 @@ export function inspectGmshMesh(
 	let topology: CfdMeshTopology = "unknown";
 	if (fluidTopologies.size === 1) topology = fluidTopologies.values().next().value ?? "unknown";
 	else if (fluidTopologies.size > 1) topology = "mixed";
-	const limits = options.qualityLimits ?? CFD_MESH_PARAMETERS.medium.qualityLimits;
-	validateMeshQuality(
-		{ minimumQuality, maximumSkewness, maximumNonOrthogonality },
-		limits,
-	);
 	return Object.freeze({
 		cellCount,
 		dimensionality: fluidDimension === 3 ? "3d" : "2d",

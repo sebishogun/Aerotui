@@ -545,6 +545,9 @@ from the release is an explicit scope decision, not an unmarked skipped gate.
   terminal fallbacks. Existing OpenFOAM field rendering does not satisfy this.
   Validate changed UI with focused workspace-1 interaction/screenshots and close
   the owned window afterward.
+  The shared real-cell/edge reader is implemented and checked against three
+  native meshes; asynchronous caching, pre-solve access and the actual TUI view
+  remain open. See the [mesh preview architecture](../architecture/cfd-mesh-preview.md).
 
 The CLI now adopts shared backend/preset selection, sequential comparison and
 bounded result summaries (#397 / Task 26). Its compatibility coefficient check

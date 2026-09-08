@@ -5899,3 +5899,46 @@ repeating vertex-only coarsening is not the next action. Detailed results are in
 the [surface assessment](../architecture/cfd-surface-assessment.md), with durable
 evidence under `.worktrees/release-evidence/cfd-mesh432-vertex-20260908/`. All owned
 native and assessment processes are closed.
+
+## Mesh topology checks and preview data reader (#432/#433) — 2026-09-08
+
+Gmsh 4.15.2 source exposes a tail construction (`FanPointsSizesList=-3`). On the
+previously measured simplified geometry it passes native mesh checks (351,409
+cells, non-orthogonality 45.7832°, skewness 0.599552). The inner join improves to
+1.17694 maximum adjacent-volume ratio and 0.046086 affine error, but the short
+tail ends abruptly near x/c=1.027: maximum ratio 1,127.17 and affine error 1.31341.
+This moves the defect and is rejected without a solver run.
+
+An embedded wake with increasing normal spacing fails Gmsh's closed-loop check;
+the original 3D path stops at its output cap. The same failure in a separate 2D
+mesh shows it is not solely an extrusion defect. A finite one-layer endpoint cap
+instead fails edge recovery (264 native errors). Those candidates
+and their unexecuted private extrusion prototype remain evidence, not production
+fixes. The generator, canonical meshes, solver settings and qualification stay
+unchanged. All owned native processes are closed. Further topology repair is
+still required under #432.
+
+Work then moved to the requested mesh preview. `readGmshPlanarMesh` now shares
+the existing MSH parser and retains real polygon cells/edges, physical boundary
+markers, centroids, volumes and per-cell neighbouring-volume ratios. Readable
+failed-quality meshes remain inspectable with their failure, while the normal
+solver path still rejects those metrics. Structural errors and unsupported
+cells fail explicitly; node/cell budgets and finite-centroid guards are tested.
+No renderer triangulation is presented as computational topology.
+
+Three native cases reproduce OpenFOAM maximum volume ratios within 2.6e-11
+relative, with exact physical marker counts. Initial parses take 1.55–2.44 s;
+a later native verification takes 1.30–1.52 s per mesh. These synchronous backend
+measurements require asynchronous loading and mesh-identity caching before TUI
+adoption. The mesh preview architecture records the remaining pre-solve action,
+cache/cancellation, viewport, fallback and focused visual acceptance work.
+
+Affected mesh/canonical/security tests, full TypeScript checking and focused
+Biome checks pass. No UI changed or opened. The two new source/test paths are
+pending in the security inventory: **859 paths / 835 pending / 18 fixed /
+6 reviewed-clean**. This is a data-layer implementation, not a completed visible
+preview or a qualified CFD release.
+
+Evidence and process receipts for this checkpoint are retained under
+`.worktrees/release-evidence/cfd-mesh-preview433-topology432-20260908/`.
+Final affected test run: **57 pass, 0 fail**.

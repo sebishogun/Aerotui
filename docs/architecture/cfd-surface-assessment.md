@@ -772,6 +772,24 @@ All owned processes are closed; nine solver inputs and source/candidate geometry
 hashes are unchanged. Evidence and the inspected `mesh-transition.png` are in
 `.worktrees/release-evidence/cfd-mesh432-vertex-20260908/`. No TUI opened.
 
+## Subsequent topology checks (#432)
+
+The native Gmsh tail construction passes generic mesh checks but moves the
+largest defect to its short downstream end: adjacent-volume ratio 1,127.17 and
+affine reconstruction error 1.31341 near x/c=1.027. Its inner join is much smoother
+(ratio 1.17694, error 0.046086), which is insufficient to accept the whole mesh.
+A longer embedded wake with varying normal spacing fails closed-loop meshing;
+a finite endpoint cap instead fails edge recovery. No CFD solve followed, and
+none of these variants changes production meshing settings or qualification.
+
+The [execution record](../roadmap/RELEASE_EXECUTION.md) records the failed stages.
+Their meshes, inputs, source references and process receipts are retained under
+`.worktrees/release-evidence/cfd-mesh-preview433-topology432-20260908/`.
+The [mesh preview reader](cfd-mesh-preview.md) now reproduces the native grading
+measurements and retains real computational edges for the requested student
+viewer. Async loading, caching and the visible TUI remain outstanding; topology
+repair is still open. No UI or desktop window was opened in this checkpoint.
+
 ## Evidence and remaining work
 
 The local evidence archive is
