@@ -6082,3 +6082,29 @@ retry remains pending desktop availability.
 result meshes with their own geometry, and integration/review. No new solver
 qualification or universal preset claim is made. Evidence is under
 `.worktrees/release-evidence/cfd-mesh-preview433-reuse-20260908/`.
+
+## Bound malformed mesh declarations and records (#434) — 2026-09-08
+
+The mesh-loading review found two unchecked allocation paths in the shared
+MSH reader: solver inspection allocated from a declared node count without the
+preview's ceiling, and record parsing expanded numeric/metadata arrays before
+validating line shape. Small test-first fixtures reproduce the gaps (**1 pass /
+6 fail**) without exhausting host memory. The fix rejects impossible node counts
+before allocation/hooks, applies the existing two-million preview ceiling to
+shared inspection, and limits records to 16,384 characters before expansion.
+Scientific notation, ordinary spacing and LF/CRLF input remain supported.
+
+**186 affected checks pass, 0 fail** across nine files, including the real
+background worker's rejection/recovery/cache path, both backend preparations,
+retained-mesh reuse and 22 security inventory checks. TypeScript and focused
+Biome pass. Before/after parsing of the retained **359,493-cell / 77,490,557-byte**
+native mesh returns identical inspection fields and digest; its longest record
+is 70 characters. This was a read-only compatibility check, with no meshing,
+solver jobs, TUI window or screenshots. The final owned command groups are gone.
+
+The finding is recorded as SEC-2026-007. All mesh paths remain pending full
+review; the inventory now has **871 paths / 847 pending / 18 fixed / 6 reviewed-clean**.
+#434 stays open for integration/review. #433 still needs the focused screenshot
+acceptance and other previously recorded follow-ups; no release gate is closed
+by this parser fix. Evidence is under
+`.worktrees/release-evidence/cfd-mesh-parser434-bounds-20260908/`.

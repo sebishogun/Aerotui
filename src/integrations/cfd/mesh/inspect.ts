@@ -10,6 +10,12 @@ import {
 } from "./types";
 
 const DEFAULT_MAXIMUM_MESH_BYTES = 256 * 1024 * 1024;
+// Shared by solver inspection and previews: declarations must not turn a tiny
+// malformed file into a large allocation. This matches the preview ceiling.
+const MAXIMUM_MESH_NODES = 2_000_000;
+// Generated MSH 2.2 records are short. Bound each record before splitting
+// metadata or growing a numeric array, even when the whole file fits its cap.
+const MAXIMUM_LINE_CHARACTERS = 16 * 1024;
 
 export interface InspectGmshMeshOptions {
 	readonly maximumBytes?: number;
@@ -48,10 +54,23 @@ class LineCursor {
 
 	constructor(private readonly text: string) {}
 
-	next(): string | undefined {
-		if (this.offset >= this.text.length) return undefined;
+	get remainingCharacters(): number {
+		return Math.max(0, this.text.length - this.offset);
+	}
+
+	private lineEnd(): number {
 		let end = this.text.indexOf("\n", this.offset);
 		if (end < 0) end = this.text.length;
+		const contentEnd = end > this.offset && this.text.charCodeAt(end - 1) === 13 ? end - 1 : end;
+		if (contentEnd - this.offset > MAXIMUM_LINE_CHARACTERS) {
+			invalidMesh(`mesh line exceeds ${MAXIMUM_LINE_CHARACTERS} characters`);
+		}
+		return end;
+	}
+
+	next(): string | undefined {
+		if (this.offset >= this.text.length) return undefined;
+		const end = this.lineEnd();
 		let contentEnd = end;
 		if (contentEnd > this.offset && this.text.charCodeAt(contentEnd - 1) === 13) contentEnd--;
 		const line = this.text.slice(this.offset, contentEnd);
@@ -61,8 +80,7 @@ class LineCursor {
 
 	nextNumbers(output: number[]): boolean {
 		if (this.offset >= this.text.length) return false;
-		let end = this.text.indexOf("\n", this.offset);
-		if (end < 0) end = this.text.length;
+		const end = this.lineEnd();
 		let contentEnd = end;
 		if (contentEnd > this.offset && this.text.charCodeAt(contentEnd - 1) === 13) contentEnd--;
 		parseNumbers(this.text, this.offset, contentEnd, output);
@@ -459,6 +477,15 @@ export function visitGmshMesh(
 				if (sawNodes) invalidMesh("Gmsh mesh has duplicate Nodes sections");
 				const count = parseCount(cursor.next(), "Nodes");
 				if (count <= 0) invalidMesh("Gmsh mesh must contain nodes");
+				// Even the shortest node record ("1 0 0 0\n") needs eight
+				// characters. Check actual remaining input before any allocation
+				// or caller hook; a byte-size cap alone cannot constrain a count.
+				if (count > MAXIMUM_MESH_NODES) {
+					invalidMesh(`declared node count ${count} exceeds ${MAXIMUM_MESH_NODES}`);
+				}
+				if (count > Math.floor(cursor.remainingCharacters / 8)) {
+					invalidMesh(`declared node count ${count} exceeds the available mesh data`);
+				}
 				visitor.startNodes?.(count);
 				nodeCoordinates = new Float64Array((count + 1) * 3);
 				nodePresent = new Uint8Array(count + 1);

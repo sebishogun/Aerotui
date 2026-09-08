@@ -769,6 +769,9 @@ smokes in a clean environment, with recorded minimum platform requirements.
 
 - [ ] Reconcile the inventory with the final source tree; audit new
   installer, mesh, solver, native-runtime and release code as it lands.
+  The scoped [#434](https://github.com/sebishogun/Aerotui/issues/434) fix bounds
+  mesh records before expansion and validates node declarations before allocation.
+  Parser-wide review and the remaining audit inventory are still pending.
 - [ ] Finish each pending review with evidence and disposition. Revalidate
   historical fixes; triage scanner candidates without equating every match to
   a vulnerability. Resolve reachable confirmed defects before gate closure.

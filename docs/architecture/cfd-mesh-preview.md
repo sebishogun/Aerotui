@@ -15,7 +15,11 @@ markers, cell centroids/volumes and neighbouring-volume ratios. It does not
 introduce display diagonals or simplify the computational mesh. Arrays belong
 to the caller; the source bytes and inspection identity remain unchanged.
 
-The reader limits input bytes, nodes and cells. Invalid boundary references,
+The reader limits input bytes, nodes and cells. The shared solver/preview parser
+also rejects node declarations above two million or impossible for the remaining
+input before allocation. Every record is limited to 16,384 characters before
+numeric expansion or metadata splitting (LF/CRLF terminators excluded). These
+are AeroTUI resource limits, not general limits of the MSH format. Invalid boundary references,
 inconsistent extrusion, non-manifold edges, missing physical boundaries,
 non-finite centroids and unsupported cells fail explicitly. A readable mesh with
 an attached failed quality metric remains available with `qualityFailure`; normal
