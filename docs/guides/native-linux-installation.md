@@ -7,41 +7,56 @@ that the full release or every Linux distribution is qualified.
 
 ## Install a reviewed local candidate
 
-Use the executable and SHA-256 supplied with that exact candidate. For example,
-replace `CANDIDATE_SHA256` below with its recorded 64-character lowercase digest:
+Use the manifest and archive supplied together with the reviewed candidate:
 
 ```bash
-bash scripts/install-native-linux.sh --version 0.7.2 \
-  --artifact /absolute/path/to/aerotui-linux-x64 --sha256 CANDIDATE_SHA256 --plan
-bash scripts/install-native-linux.sh --version 0.7.2 \
-  --artifact /absolute/path/to/aerotui-linux-x64 --sha256 CANDIDATE_SHA256
+bash scripts/install.sh --version 0.7.2 \
+  --manifest /absolute/path/to/candidate-manifest.json \
+  --archive /absolute/path/to/aerotui-0.7.2-linux-x64.tar.gz --plan
+bash scripts/install.sh --version 0.7.2 \
+  --manifest /absolute/path/to/candidate-manifest.json \
+  --archive /absolute/path/to/aerotui-0.7.2-linux-x64.tar.gz
 ```
 
-The second command shows the operation and asks for confirmation. `--yes`
-explicitly accepts it for automation. `--prefix /absolute/path` selects another
-destination. The default command is `~/.local/bin/aerotui`; the installer prints
-a quoted command that also works when the destination contains spaces.
+The second command displays the operation and asks for confirmation. `--yes`
+accepts it for automation. `--prefix /absolute/path` selects another destination;
+otherwise the command is `~/.local/bin/aerotui`. A quoted launch command handles
+spaces in the destination. No shell profile is edited.
 
-Once an exact release contains the native binaries, this installer and its
-`SHA256SUMS`, the download route is:
+Once an exact release contains all verified assets and `release-manifest.json`,
+the download route is:
 
 ```bash
-bash install-native-linux.sh --version 0.7.2
+bash install.sh --version 0.7.2
 ```
 
-It selects Linux x64 or ARM64 from the running machine and uses the immutable
-versioned GitHub release path. Missing or duplicate target checksums, failed
-downloads and changed bytes fail before activation. The workflow now prepares
-the checksum list after its existing candidate checks; it has not been run or
-published for this work. A release without these assets cannot use this route.
+This route requires a full release manifest at the immutable GitHub version URL;
+a remotely supplied candidate is rejected. No matching release has been published
+by this work. A local manifest can instead select a reviewed candidate and, if
+`--archive` is omitted, download its exact versioned archive URL.
 
-Checksums verify byte integrity against the selected release. Signing,
-attestations, the canonical release manifest, deterministic archives and package
-channels remain separate release requirements. This installer consumes raw
-executables, so it does not extract archives or establish archive-extraction
-acceptance. Native Linux ARM64, musl distributions, macOS and Windows have not
-passed this installer acceptance run. The script explicitly rejects non-Linux
-systems. The older `scripts/install.sh` remains a developer/source bootstrap.
+The installer uses standard Linux utilities, including Bash, awk, gzip, GNU
+coreutils and curl for downloads. It parses bounded JSON without Bun, Python or
+jq, rejects duplicate fields/targets and checks version, architecture, asset URLs
+and evidence relationships. After verifying the archive size and SHA-256, it
+checks the complete canonical USTAR header and zero padding and copies only the
+expected executable payload into a private path. It never extracts a member path
+to disk. The executable size, digest, ELF target and native version must also
+match before activation. Downloads, decompression and probes have time and size
+limits. About 400 MiB of temporary space is used for the current candidate, in
+addition to retained installed versions.
+
+Checksums establish integrity against the selected manifest. They do not establish
+signature trust or complete SPDX/native-dependency review. Those publication gates
+remain open. Linux x64 clean Debian acceptance is recorded below; Linux ARM64,
+musl distributions, macOS and Windows still need native acceptance. This iteration
+explicitly rejects non-Linux systems. PowerShell, macOS portability and generated
+package channels remain Task 35 work.
+
+The older `scripts/install-native-linux.sh` remains available for existing raw
+executable candidates (`--artifact FILE --sha256 HASH`). Both installers use the
+same managed runtime layout; existing installations retain their rollback chain.
+The main `scripts/install.sh` no longer builds source or installs optional engines.
 
 ## Upgrade, repair, rollback and uninstall
 
@@ -55,8 +70,8 @@ also repairs altered executable bytes, missing execute permission or a missing
 command link.
 
 ```bash
-bash install-native-linux.sh --rollback
-bash install-native-linux.sh --uninstall
+bash install.sh --rollback
+bash install.sh --uninstall
 ```
 
 Use the same `--prefix` when one was chosen for installation. Rollback verifies
@@ -82,6 +97,10 @@ replacement, rollback, repeat installation, checksum rejection, repair and
 uninstall with a saved student-data sentinel preserved. The installed current
 executable also initialized and searched the bundled airfoil catalogue. This
 is not a published-version database migration test or a desktop visual test.
+
+The archive installer passed the same clean Debian lifecycle using two real
+0.7.2 archive candidates, including bundled catalogue search and saved student
+data. Neither run is a published-version migration or scientific CFD qualification.
 
 The maintained controls separately cover synthetic 0.7.2-to-0.7.3 upgrades,
 version/target mismatch, filesystem ownership, tampering, downloads and

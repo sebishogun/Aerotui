@@ -45,9 +45,11 @@ scripts/cfd/su2-mesh-quality/sources.json	3	pending
 scripts/ci/check-build-reproducibility.py	8	pending
 scripts/ci/fetch-native-opentui.ts	8	pending
 scripts/ci/fixtures/opentui-protocol.ts	8	pending
+scripts/ci/smoke-archive-installer.sh	8	pending
 scripts/ci/smoke-compiled-tui.py	8	pending
 scripts/ci/smoke-native-installer.sh	8	pending
 scripts/ci/smoke-terminal-protocol.py	8	pending
+scripts/ci/test-archive-installer.py	8	pending
 scripts/ci/test-build-reproducibility.py	8	pending
 scripts/ci/test-native-installer.py	8	pending
 scripts/ci/test-smoke-cleanup.py	8	pending

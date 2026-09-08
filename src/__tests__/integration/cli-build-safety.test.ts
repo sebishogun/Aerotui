@@ -94,8 +94,9 @@ describe("compiled CLI build contract", () => {
 	test("installer publishes the compiled executable instead of a source launcher", () => {
 		expect(installer).not.toContain("src/cli/standalone.ts");
 		expect(installer).not.toContain("create_launcher");
-		expect(installer).toMatch(/bun run build\s*$/m);
-		expect(installer).toContain('ln -sf "$PROJECT_DIR/aerotui"');
+		expect(installer).not.toContain("bun run build");
+		expect(installer).toContain("release-manifest.json");
+		expect(installer).toContain('mv -Tf -- "$stage/next" "$runtime/current"');
 	});
 });
 

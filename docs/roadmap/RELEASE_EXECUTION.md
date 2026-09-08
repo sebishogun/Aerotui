@@ -5198,3 +5198,71 @@ trusted native receipts for all five targets and canonical final aggregation
 are still required. Signing/notarization and Task 35's manifest/archive installers
 and package channels also remain. The original scientific, security and student
 gates are unchanged; this shared-checkout comparison does not replace them.
+
+
+## 2026-09-08 — Main Linux installer consumes verified release archives (#425)
+
+`scripts/install.sh` now installs the selected canonical release archive instead
+of building a source checkout or provisioning optional solvers. The standalone
+script needs standard Linux utilities; it adds no Bun, Python or jq prerequisite.
+It accepts an explicit version and optional local candidate manifest/archive.
+Remote installation requires a five-target full release manifest at the exact
+versioned GitHub URL; no release endpoint was published or exercised live.
+
+An inline bounded JSON parser rejects duplicate fields/targets, unknown schema
+fields, malformed JSON, mismatched identities and mutable/non-HTTPS asset URLs.
+It preserves the canonical manifest evidence relationships but does not treat
+signature metadata as verified trust or clear the native dependency review gate.
+Archive and executable size/digest checks precede activation. Only a canonical
+single-file USTAR payload is copied to an installer-owned path; header, filename,
+mode, timestamp, padding, extra members, corruption and expansion limits are
+checked before the executable can run. No archive member path is extracted.
+
+The raw installer runtime layout is retained, including atomic current-pointer
+activation, upgrade, repeat installation, repair, rollback and data-preserving
+uninstall. Synthetic controls verify a raw-to-archive upgrade and rollback. Native
+version checks use bounded output/time and private application/XDG storage while
+preserving the actual HOME. README and the native Linux guide describe this route;
+CI now includes the archive controls alongside the existing raw controls.
+
+Validation on the final installer bytes:
+
+- **20 archive black-box controls pass**: lifecycle, raw migration, hostile JSON,
+  escaped keys, path traversal/link headers, corrupt gzip, extra members/padding,
+  expansion bounds, executable size/digest/target/version, epoch and block
+  boundaries, literal destination paths, input symlinks, locks, exact mocked
+  downloads and interruption cleanup. Version execution and ARM64 host identity
+  are explicitly synthetic in these controls.
+- **18 existing raw installer controls pass**.
+- Focused installation/build/workflow controls: **24 pass, 1 opt-in compiled
+  smoke skip, 0 fail, 198 assertions**. Documentation/security controls:
+  **58 pass, 0 fail, 2,226 assertions**.
+- Typecheck passes; Biome checks **678 files** without fixes; ShellCheck error
+  checks pass for the installer and native archive smoke driver. The private
+  ShellCheck 0.11.0 tool was verified against its official GitHub release asset
+  digest before execution; no system package or configuration was changed.
+- Actual clean Debian bookworm Linux x64 acceptance: **9.268 s**, non-root
+  UID 65534, no network/Bun/source checkout/optional solvers, read-only container
+  root, private executable temporary storage. Two real development archive
+  candidates (both version 0.7.2, different bytes) pass install, replacement,
+  rollback, repeat installation, corrupted archive rejection, repair and
+  uninstall. The installed current binary returns its exact version and
+  initializes/searches the bundled NACA 2412 catalogue. Student data sentinel
+  remains. The owned process group and container are confirmed gone.
+
+Current executable SHA-256:
+`39b42f714f652bc1a9f0033b41d85b1dc779cae75290366ecb443603cc927908`;
+previous executable:
+`9f656946c9cdafe7aebd3e8940553dfaf1673d25152a2b7e34a36b7fb878e341`.
+The archives/manifests are the already preserved #428 integration and #425 archive
+candidates; this installer-only work did not rebuild the application or change UI.
+No TUI or desktop window was opened.
+
+Task 35 and #425 remain open: macOS portability, PowerShell, generated
+Homebrew/WinGet/Scoop/AUR/DEB/RPM definitions, all other native installer platform
+acceptance, live immutable public assets and signature trust are still required.
+Published-version database migration, actual student trials and scientific CFD
+qualification are separate incomplete gates. Security inventory is now **822
+paths: 798 pending, 18 fixed, 6 reviewed-clean**; new scripts are not marked audited.
+Evidence and helper/source snapshots are preserved under
+`.worktrees/release-evidence/archive-installer-425-20260908/`.

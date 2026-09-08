@@ -205,19 +205,19 @@ were disabled, run `bun run native:prepare` before development. Compiled release
 include their native libraries and do not require Bun or Zig on a student's machine.
 See [native build details](patches/opentui/README.md) for cache and cross-build requirements.
 
-On Linux/macOS, `scripts/install.sh` automates the rest after confirming Bun is
-already installed. System and AUR package managers remain interactive, remote
-bootstrap scripts are not executed, and unavailable XFOIL or Ollama packages
-fall back to official manual-install links rather than unverified archives. The
-OpenVSP helper uses a pinned official binary with checksum verification. Windows
-users install the optional engines below.
+For reviewed native Linux candidates, `scripts/install.sh` installs the exact
+archive selected by its release manifest without Bun or a checkout. It supports
+upgrade, repair, rollback and uninstall while preserving student work. See the
+[native installation guide](docs/guides/native-linux-installation.md) for local
+candidate commands and the remaining platform/publication requirements.
+The source commands above remain the development route on Linux/macOS/Windows.
 
 ### 2.5 · Git viewer (hunk)
 
 The **Git tab** uses [hunk](https://www.npmjs.com/package/hunkdiff) — a
 review-first terminal diff viewer — and embeds it as the project's git viewer
 (sets the repo's `core.pager` to `hunk pager`, so `git diff`/`log`/`show` render
-through it). `scripts/install.sh` installs it; to add it manually:
+through it). To add this optional viewer manually:
 
 ```bash
 npm i -g hunkdiff        # or: bun add -g hunkdiff

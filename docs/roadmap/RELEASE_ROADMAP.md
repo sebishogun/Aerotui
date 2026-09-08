@@ -762,6 +762,12 @@ publication controls are prepared and separately verified before public access.
 - [ ] Render shell/PowerShell installers and Homebrew/WinGet/Scoop/AUR/DEB/RPM
   definitions from that manifest. Binary packages consume released bytes and
   never rebuild from a mutable branch or bundle optional solvers.
+  The main shell installer now consumes manifest-selected Linux archives without
+  Bun/Python/jq, validates archive and executable bytes, and preserves the existing
+  atomic activation/repair/rollback/uninstall lifecycle. Clean Debian Linux x64
+  acceptance passes with two actual archived candidates and a preserved student
+  data sentinel. macOS portability, PowerShell, package rendering and the other
+  native installer platforms remain open under #425 / Task 35.
 - [ ] Verify hashes, archive paths, exact target selection, private temp cleanup,
   atomic replacement and repeated installs. Package-manager channels own their
   update lifecycle; no silent executable self-replacement. The raw-executable
