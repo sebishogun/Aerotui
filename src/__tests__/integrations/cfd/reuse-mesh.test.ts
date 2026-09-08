@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { access, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { access, lstat, mkdir, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { generateNACA4 } from "../../../core/airfoil";
@@ -104,4 +104,24 @@ test("cancelling a live copy closes handles and removes only its partial destina
 	expect(await work).toMatchObject({ code: "cancellation" });
 	expect(await access(target).then(() => true, () => false)).toBe(false);
 	expect((await stat(source.meshPath)).size).toBe(large.length);
+});
+
+test.skipIf(process.platform === "win32")("owned directories and copies are private and symlinks cannot redirect reuse", async () => {
+	const h = await preview(), target = join(h.root, "copy.msh"), linkedSource = join(h.root, "linked-source.msh");
+	const directory = join(h.mesh.files.meshPath, "..");
+	expect((await stat(directory)).mode & 0o077).toBe(0);
+	await copyRetainedMesh(h.mesh.source, target, bytes.length);
+	expect((await stat(target)).mode & 0o777).toBe(0o600);
+	expect(await readFile(target)).toEqual(bytes);
+	await rm(target);
+	await symlink(h.mesh.files.meshPath, linkedSource);
+	await expect(copyRetainedMesh({ ...h.mesh.source, meshPath: linkedSource }, target, bytes.length)).rejects.toMatchObject({ code: "invalid-mesh" });
+	expect(await access(target).then(() => true, () => false)).toBe(false);
+	await symlink(h.mesh.files.meshPath, target);
+	await expect(copyRetainedMesh(h.mesh.source, target, bytes.length)).rejects.toThrow();
+	expect((await lstat(target)).isSymbolicLink()).toBe(true);
+	expect(await readFile(h.mesh.files.meshPath)).toEqual(bytes);
+	await h.mesh.release();
+	// Unrelated links are not traversed or removed by release.
+	expect((await lstat(target)).isSymbolicLink()).toBe(true);
 });

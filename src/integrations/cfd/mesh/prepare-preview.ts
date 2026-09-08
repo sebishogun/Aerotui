@@ -63,26 +63,33 @@ export async function prepareCfdMeshPreview(
 	let releaseWork: Promise<void> | undefined;
 	const release = (): Promise<void> => releaseWork ??= rm(directory, { recursive: true, force: true });
 	try {
+		let prepared: PreparedCfdMeshPreview;
+		try {
+			checkCancelled();
+			options.emit?.({ phase: "meshing", message: `Generating the ${request.mesh} mesh for ${request.geometry.name}` });
+			const files = await generateGmshAirfoilMeshFiles({ caseDir: directory, geometry: request.geometry,
+				preset: request.mesh, chord: request.chord, executable, signal, run: options.run, timeoutMs: options.timeoutMs });
+			checkCancelled();
+			const contextKey = JSON.stringify([request.geometry.digest, request.mesh, request.chord,
+				request.backend, executable, files.gmshVersion, files.scriptDigest]);
+			options.emit?.({ phase: "meshing", message: "Reading the real cell edges and wall layers" });
+			const preview = await loader.load({ path: files.meshPath, contextKey, signal });
+			checkCancelled();
+			if (Math.abs(preview.mesh.inspection.span / files.parameters.span - 1) > 1e-10) {
+				throw new CfdError("invalid-mesh", "Generated mesh span disagrees with the selected physical chord", { retryable: false });
+			}
+			const source: RetainedGmshMesh = Object.freeze({ meshPath: files.meshPath, meshDigest: preview.mesh.inspection.digest,
+				geometryDigest: request.geometry.digest, preset: request.mesh, chord: request.chord,
+				scriptDigest: files.scriptDigest, gmshVersion: files.gmshVersion, executable });
+			prepared = Object.freeze({ geometry: request.geometry, chord: request.chord, preset: request.mesh,
+				contextKey, files, mesh: preview.mesh, source, release });
+		} finally { await loader.dispose(); }
+		// Transfer ownership only after cleanup settles and cancellation is
+		// checked again. Otherwise the caller never receives the release handle.
 		checkCancelled();
-		options.emit?.({ phase: "meshing", message: `Generating the ${request.mesh} mesh for ${request.geometry.name}` });
-		const files = await generateGmshAirfoilMeshFiles({ caseDir: directory, geometry: request.geometry,
-			preset: request.mesh, chord: request.chord, executable, signal, run: options.run, timeoutMs: options.timeoutMs });
-		checkCancelled();
-		const contextKey = JSON.stringify([request.geometry.digest, request.mesh, request.chord,
-			request.backend, executable, files.gmshVersion, files.scriptDigest]);
-		options.emit?.({ phase: "meshing", message: "Reading the real cell edges and wall layers" });
-		const preview = await loader.load({ path: files.meshPath, contextKey, signal });
-		checkCancelled();
-		if (Math.abs(preview.mesh.inspection.span / files.parameters.span - 1) > 1e-10) {
-			throw new CfdError("invalid-mesh", "Generated mesh span disagrees with the selected physical chord", { retryable: false });
-		}
-		const source: RetainedGmshMesh = Object.freeze({ meshPath: files.meshPath, meshDigest: preview.mesh.inspection.digest,
-			geometryDigest: request.geometry.digest, preset: request.mesh, chord: request.chord,
-			scriptDigest: files.scriptDigest, gmshVersion: files.gmshVersion, executable });
-		return Object.freeze({ geometry: request.geometry, chord: request.chord, preset: request.mesh,
-			contextKey, files, mesh: preview.mesh, source, release });
+		return prepared;
 	} catch (error) {
 		await release();
 		throw error;
-	} finally { await loader.dispose(); }
+	}
 }

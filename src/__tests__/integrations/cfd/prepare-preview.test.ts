@@ -1,10 +1,11 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { generateNACA4 } from "../../../core/airfoil";
 import { createCfdRequest } from "../../../integrations/cfd/types";
 import { prepareCfdMeshPreview } from "../../../integrations/cfd/mesh/prepare-preview";
+import { MeshPreviewLoader } from "../../../integrations/cfd/mesh/preview-loader";
 import type { CfdArgvRunner } from "../../../integrations/cfd/mesh/types";
 import type { RunCommandTreeResult } from "../../../integrations/process-runner";
 
@@ -90,4 +91,41 @@ test("cancellation waits for mesher cleanup before deleting its files", async ()
 	release();
 	expect(await pending).toMatchObject({ code: "cancellation" });
 	expect(await readdir(temporaryRoot)).toEqual([]);
+});
+
+test("worker cleanup failure removes an unpublished preview and preserves unrelated files", async () => {
+	const temporaryRoot = await root();
+	await writeFile(join(temporaryRoot, "unrelated"), "keep");
+	const original = MeshPreviewLoader.prototype.dispose;
+	const failure = new Error("Worker channel closed during cleanup");
+	const disposal = spyOn(MeshPreviewLoader.prototype, "dispose").mockImplementation(async function (this: MeshPreviewLoader) {
+		await original.call(this);
+		throw failure;
+	});
+	try {
+		await expect(prepareCfdMeshPreview(request(), { executable: "gmsh", temporaryRoot, run: run() })).rejects.toBe(failure);
+		expect(await readdir(temporaryRoot)).toEqual(["unrelated"]);
+		expect(await readFile(join(temporaryRoot, "unrelated"), "utf8")).toBe("keep");
+	} finally { disposal.mockRestore(); }
+});
+
+test("cancellation during worker cleanup cannot publish or retain a prepared mesh", async () => {
+	const temporaryRoot = await root(), controller = new AbortController();
+	const original = MeshPreviewLoader.prototype.dispose;
+	let release!: () => void, started!: () => void;
+	const held = new Promise<void>(resolve => { release = resolve; });
+	const disposing = new Promise<void>(resolve => { started = resolve; });
+	const disposal = spyOn(MeshPreviewLoader.prototype, "dispose").mockImplementation(async function (this: MeshPreviewLoader) {
+		await original.call(this);
+		started(); await held;
+	});
+	const pending = prepareCfdMeshPreview(request(controller.signal), { executable: "gmsh", temporaryRoot, run: run() })
+		.then(value => ({ value }), error => ({ error }));
+	try {
+		await disposing;
+		expect(await readdir(temporaryRoot)).toHaveLength(1);
+		controller.abort(); release();
+		expect(await pending).toMatchObject({ error: { code: "cancellation" } });
+		expect(await readdir(temporaryRoot)).toEqual([]);
+	} finally { release(); await pending; disposal.mockRestore(); }
 });

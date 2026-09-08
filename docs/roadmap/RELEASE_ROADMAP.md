@@ -772,6 +772,9 @@ smokes in a clean environment, with recorded minimum platform requirements.
   The scoped [#434](https://github.com/sebishogun/Aerotui/issues/434) fix bounds
   mesh records before expansion and validates node declarations before allocation.
   Parser-wide review and the remaining audit inventory are still pending.
+  The [mesh file ownership review](../security/mesh-file-ownership-2026-09.md)
+  closes six scoped source reviews and records the #435 unpublished-preview
+  cleanup fix; worker/parser resource and native platform checks remain open.
 - [ ] Finish each pending review with evidence and disposition. Revalidate
   historical fixes; triage scanner candidates without equating every match to
   a vulnerability. Resolve reachable confirmed defects before gate closure.

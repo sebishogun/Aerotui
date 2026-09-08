@@ -6108,3 +6108,30 @@ review; the inventory now has **871 paths / 847 pending / 18 fixed / 6 reviewed-
 acceptance and other previously recorded follow-ups; no release gate is closed
 by this parser fix. Evidence is under
 `.worktrees/release-evidence/cfd-mesh-parser434-bounds-20260908/`.
+
+## Mesh ownership review and final cleanup (#435) — 2026-09-08
+
+Two test-first regressions found that preview preparation could leave its owned
+directory behind if final worker cleanup failed, or return an artifact when
+cancellation arrived during that cleanup. The helper now finishes disposal
+inside its file-cleanup guard and rechecks cancellation before transferring the
+artifact/release handle. Both failure paths remove unpublished files; successful
+previews remain reusable. The tests use controlled disposal failure/delay after
+real private parsing, not an actual worker crash. Baseline: **4 pass / 2 fail**.
+
+The filesystem review also verifies private preview directories and mode-0600
+copies on Linux, refusal of source/destination symlinks, and preservation of
+source bytes and unrelated links. Full source inspection and caller tracing are
+recorded for six paths in the [ownership review](../security/mesh-file-ownership-2026-09.md).
+Inventory is **871 paths / 841 pending / 18 fixed / 12 reviewed-clean**. Parser,
+worker, loader, preparation and store files still need their wider reviews.
+
+Final verification: **230 pass, 0 fail**, 3,118 assertions across 11 affected
+files, including worker loading, solver preparations, case ownership, store
+lifetimes and 22 security inventory checks. TypeScript and focused Biome pass.
+All owned command groups have exited. No TUI window, screenshots, native solver
+or meshing job was started, and no user application state was used.
+
+#435 remains open for integration/review; no release gate or #433 screenshot
+acceptance is closed by this checkpoint. Evidence is retained under
+`.worktrees/release-evidence/cfd-mesh-ownership435-20260908/`.

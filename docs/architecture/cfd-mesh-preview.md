@@ -54,6 +54,9 @@ without disturbing another viewer. `invalidate()` cancels work and acknowledges
 release of that viewer's cached topology; `dispose()` also prevents future loads.
 The preparation helper disposes its loader after transferring the parsed mesh;
 the CFD store retains one preview for the session and owns its private files.
+Worker disposal must settle before the helper returns that artifact. Disposal
+failure or cancellation during final cleanup removes its unpublished directory
+instead of leaving files whose release handle never reached the caller (#435).
 Changes to geometry/settings/setup cancel preparation and release that preview.
 Rechecking setup, closing setup, remeshing and application disposal also release
 it. Late preparation cannot publish under a new selection.
