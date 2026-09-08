@@ -129,12 +129,22 @@ relationships and scanner/configuration/inventory provenance. Build-input schema
 version 2 adds native byte positions; the earlier version-1 prototype is not
 accepted as the new release inventory.
 
-The Linux prototype records **2,412 contributing files, 18 package instances and
+The initial Linux prototype records **2,412 contributing files, 18 package instances and
 two embedded OpenTUI libraries**; its executable hash matches the earlier native
 candidate. Two scans produce identical normalized SPDX documents: **22 packages**
 (the 18 package identities, AeroTUI, Bun and two libraries) and **19 file records**
 (the executable and 18 manifests). Manifest records describe build inputs, not
 additional files shipped in the single-executable archive.
+
+The integrated builder is accepted locally on clean commit `fce81de8`: two Linux
+x64 builds (automatic scanner acquisition and reuse of its pinned archive)
+produce identical archives, inventories, SPDX reports, provenance, manifests and
+checksums. Both native version checks and a separate public verifier pass. The
+new archived executable also passes version/catalogue acceptance in clean Debian
+without Bun or network. Five malformed candidate directories are rejected through
+the public CLI. These builds share a checkout/dependency tree; they do not replace
+the independent frozen source rebuild or other native-host gates. Exact receipts
+and hashes are in the [execution log](../roadmap/RELEASE_EXECUTION.md).
 
 This is a **compiled-input inventory**, with native transitive dependencies and
 compiler external-import records explicitly unreviewed. SPDX schema validity

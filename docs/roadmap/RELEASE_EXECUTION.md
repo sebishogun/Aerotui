@@ -5123,3 +5123,78 @@ imports, while input records include builtins and imports from `design-helpers`;
 their flags alone are not proof of missing runtime dependencies. SPDX format
 validation does not close license, supply-chain or native coverage review.
 No release manifest, signature, tag, upload or workflow dispatch was produced.
+
+## 2026-09-08 — Integrate SPDX into real archive candidates (#425 / #428)
+
+`fce81de86697d2700e9db1b88e62a21af510d9b0` connects the compiled-input inventory,
+SPDX generator and scanner provenance to `release:build`. The builder acquires a
+pinned Syft 1.51.0 tool automatically or consumes a supplied pinned executable/
+archive. Acquisition verifies immutable archive and executable sizes/hashes,
+allows bounded HTTPS GitHub redirects, and reads only the expected executable
+member into memory. It writes no archive-supplied paths to disk.
+
+Scanner pins now cover Linux x64/ARM64, macOS x64/ARM64 and Windows x64. All five
+archives match the retained official release digests and checksum list; the new
+TAR/ZIP member reader produces executable bytes matching independent Python
+extraction. This is archive acceptance; only Linux x64 scanner execution has
+been exercised. Other native-host acceptance remains open.
+
+Inventory schema 2 records each embedded native library's size/offset/digest.
+The public verifier checks those byte slices, required native targets and OpenTUI
+package versions, official SPDX schema, application/source/target/epoch identity,
+package/file coverage, relationships and exact scanner/config/input provenance.
+`SHA256SUMS` must cover precisely the manifest and its assets. The new SPDX report
+still declares compiled-input scope, and native dependency review remains a
+release blocker; invented reviewed/verified states do not remove it.
+
+Two actual builds from the clean commit, with unchanged source throughout:
+
+- Candidate A: automatic pinned scanner download, **18.474 s**.
+- Candidate B: retained pinned scanner archive, **17.150 s**.
+- Both builders execute the extracted native executable's `--version`.
+- All six distributable files match byte for byte across output directories.
+- Separate public verification with native `--version` passes in **4.465 s**.
+- Required-release/signing gates reject the incomplete host candidate.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Linux x64 archive | 52,933,776 | `4436f08dfb8698d4164bcadd35399cffaf2312300853f134b4d463ad2049808c` |
+| Build-input inventory | 484,867 | `af9d89d2508bfeb01c94c42c6be9f10f85063d99e4fe9ef6f7da442597dfac20` |
+| SPDX report | 58,603 | `edea75cb2a92924448e083bf592b317aeadf91df4be124dc1d27c26e5b054c68` |
+| Provenance | 1,265 | `80f71fa69faa3831ee5e88127cb11be6e97d680d85aab78b88cc819413231bae` |
+| Candidate manifest | 2,129 | `379c8a04a286c0888d059a8534f8b66a920ac55779d16e6e86a5dc780178fd19` |
+| SHA256SUMS | 501 | `482f9738520dff098efa38d7b0061532fc3cef40caeb1e009cb232f5c9066d22` |
+
+The archived executable is **129,013,888 bytes**, SHA-256
+`39b42f714f652bc1a9f0033b41d85b1dc779cae75290366ecb443603cc927908`.
+The inventory records 2,412 contributing files, 18 package instances and two
+embedded libraries. SPDX contains 22 packages and 19 file records. The executable
+hash differs from the earlier prototype, which predates the direct Ajv metadata
+declaration; the new receipt applies to the new clean commit's bytes.
+
+Clean Debian bookworm x64 (the previously pinned image digest), UID 65534, no
+network/Bun/source checkout, read-only root and private executable tmpfs passes
+archive checksum/extraction, native version and NACA 2412 catalogue search in
+**3.713 s**. Its owned container and process group are gone. This is CLI/package
+acceptance, not a student trial or new scientific CFD qualification.
+
+Five separate malformed candidate directories fail through the actual public
+CLI: absent inventory, an SPDX-version-only document with its asset hash updated,
+forged reviewed native coverage with its provenance hash updated, an omitted
+checksum entry, and an `.incomplete` marker despite complete metadata. No native
+execution was requested for these rejection checks; every owned group is gone.
+
+Focused validation passes **135 tests / 1 opt-in compiled-CFD skip / 0 failures /
+2,430 assertions** in nine files. Typecheck and lint (678 files) pass. The security
+inventory now contains **820 paths / 796 pending / 18 fixed / 6 reviewed-clean**.
+Evidence is retained in
+`.worktrees/release-evidence/sbom-integration-428-20260908/`. No TUI was opened,
+and no tag, push, upload or workflow dispatch occurred.
+
+This closes the local builder/generator/verifier integration gap. Task 34 and the
+full release remain open: reviewed native transitive dependencies/licenses,
+compiler external-import interpretation, independent final-source rebuilds,
+trusted native receipts for all five targets and canonical final aggregation
+are still required. Signing/notarization and Task 35's manifest/archive installers
+and package channels also remain. The original scientific, security and student
+gates are unchanged; this shared-checkout comparison does not replace them.

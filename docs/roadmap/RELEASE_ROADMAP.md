@@ -751,6 +751,10 @@ publication controls are prepared and separately verified before public access.
   builder now acquires the pinned scanner and emits inventory/SPDX/provenance
   assets with checksum and semantic binding checks. Five scanner archive formats
   pass extraction/digest checks; matching-host execution beyond Linux x64 remains.
+  Two clean `fce81de8` Linux x64 candidate builds produce identical six-file asset
+  sets; public/native verification and clean Debian version/catalogue acceptance
+  pass. Five malformed candidate sets fail through the public CLI. These builds
+  share dependencies and do not replace independent frozen source rebuilds.
   Complete native transitive coverage, the other targets,
   trusted native receipts and canonical full release manifest/build provenance.
   Keep signing/notarization metadata separate from reproducibility comparisons
