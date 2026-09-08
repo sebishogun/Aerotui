@@ -455,6 +455,9 @@ preset or support entry is promoted.
   Fix the generated mesh's near-wall/trailing-edge/topology quality; keep mesh
   quality requirements intact rather than weakening checks to pass.
 - [ ] Repair the newly identified sharp-edge layer/fan grading defect (#432).
+  The vertex-only candidate passes generic mesh checks but worsens the inner
+  fan join and is rejected. Repair both joins/topology and validate adjacency
+  grading before further solver acceptance; see the surface assessment.
   Passing the original mesh-quality gate did not establish affine reconstruction
   accuracy on the denser-geometry control. Preserve surface accuracy, explicitly
   version changed identities, and repeat the intended mesh family and CFD checks.

@@ -5882,3 +5882,20 @@ quality, common OpenFOAM/SU2 mesh data, responsive bounded loading, identity-bas
 caching/invalidation, terminal fallback and focused UI acceptance. Section meshes
 from VSP must be labelled as sections. No UI was changed or opened for this
 inspection; implementation remains outstanding.
+
+## Trailing-edge vertex-only repair rejected (#432) — 2026-09-08
+
+One private mesh candidate removes 350 redundant geometry vertices within a
+1e-7 chord bound. It passes the existing native mesh checks, but a direct
+adjacency/reconstruction audit rejects it: the outer junction volume ratio
+improves from 1,513.52 to 14.3190, while the whole-mesh maximum worsens to
+7,366.48 at the inner wall/fan join. Both predeclared focused improvement screens
+fail. Actual polygon-edge plots were inspected; no solver run or UI test followed.
+The exact input reproduction and unchanged solver/geometry hashes are verified.
+
+The production generator, mesh identities and qualification remain unchanged.
+The topology repair must address both fan joins, accompanied by grading checks;
+repeating vertex-only coarsening is not the next action. Detailed results are in
+the [surface assessment](../architecture/cfd-surface-assessment.md), with durable
+evidence under `.worktrees/release-evidence/cfd-mesh432-vertex-20260908/`. All owned
+native and assessment processes are closed.

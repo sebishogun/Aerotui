@@ -736,6 +736,42 @@ momentum after model validation and was retained separately before correcting
 the evaluation order. Every owned native/assessment group is closed. No UI code
 changed, and no TUI or desktop window was opened.
 
+## Vertex-only trailing-edge repair: rejected (#432)
+
+A single private candidate removes redundant polygon vertices within **1e-7
+chord**, retaining sharp corners and coordinate extrema. The 2,048 original
+vertices become 1,698; maximum measured deviation is 9.9719131e-8 chord.
+Mesh and solver settings remain unchanged, and the reproduction script yields
+byte-identical input. Gmsh 4.15.2/Foundation 13 preparation passes in 56.362 s:
+348,075 cells, maximum non-orthogonality 42.3811°, skewness 0.615145. A 2.818 s
+mesh-only diagnostic evaluates geometry and affine reconstruction; no solve runs.
+
+| Metric | Original | Vertex-only candidate |
+| --- | --- | --- |
+| Outer junction maximum adjacent volume ratio | 1,513.52 | 14.3190 |
+| Outer junction maximum affine relative error | 1.171866 | 0.631988 |
+| Whole-mesh maximum adjacent volume ratio | 1,513.52 | 7,366.48 |
+| Whole-mesh maximum affine relative error | 1.171866 | 0.900073 |
+| Maximum sampled wall normal error / chord | 6.897917e-7 | 6.897917e-7 |
+
+The junction region uses `0.99 <= x/c <= 1.06` and
+`0.005 <= abs(z/c) <= 0.04`, including internal faces with either centre inside.
+The new ratio scans every relevant internal face; the earlier 321.71 ratio was
+for one selected cell. Both predeclared focused screens (<10 volume ratio and
+<0.2 affine error) fail. The candidate's largest volume ratio moves to the inner
+wall/fan junction near `x/c=0.999633`. The sampled wall normal error is unchanged
+at its maximum; arc-length RMS rises from 1.208568e-7 to 1.223531e-7. Neither
+measure is a continuous analytic geometry bound.
+
+Actual polygon-edge plots confirm the trade-off: coarsening tangential input
+spacing improves the outer fan join while worsening the join near the wall.
+The candidate is rejected without a solver run or production change. The next
+mesh repair must handle both ends of the fan or replace that topology, with a
+maintained grading check. Do not repeat the same vertex-only candidate.
+All owned processes are closed; nine solver inputs and source/candidate geometry
+hashes are unchanged. Evidence and the inspected `mesh-transition.png` are in
+`.worktrees/release-evidence/cfd-mesh432-vertex-20260908/`. No TUI opened.
+
 ## Evidence and remaining work
 
 The local evidence archive is
