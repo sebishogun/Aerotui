@@ -6384,3 +6384,22 @@ files retain the frozen plan, source hashes, failed conversion, metrics, plot an
 cleanup in `.worktrees/release-evidence/cfd-mesh432-log-heights-20260911/`.
 Issue #432 and the [surface assessment](../architecture/cfd-surface-assessment.md)
 record the remaining body/wake-to-exterior join as the next repair.
+
+### Real native jobs: engine checks pass; Python prerequisite repaired (#443)
+
+Nightly run 34592141088 at `fe54f136` gets both jobs through native installation
+with init enabled. Its managed NeuralFoil installation, default-engine bridge
+analysis, script lint and completion job passes. All ten real XFOIL checks also
+pass, including viscous/inviscid points, polar, Cp, boundary layer, hinge moment,
+long paths and TUI engine selection. The XFOIL job as a whole reports **134 pass,
+150 optional skips and 5 fail** in 24.74 s: its system package list lacks Python,
+which the native process cleanup fixtures require. Four fail with executable
+not found; the fifth cannot produce its Python child PID marker.
+
+Issue #443 tracks the missing prerequisite and selective native reruns. The
+XFOIL container now installs Python explicitly. Manual dispatch can choose all,
+XFOIL or installers; scheduled and default manual runs still select both. The
+affected native job can therefore be rechecked without repeating the passing
+NeuralFoil installation. Acceptance of this follow-up is pending. Sharded CI
+34593697669 at `971bd7c0` was cancelled during preparation to supersede it with
+the complete prerequisite fix; it is not a test result or accepted gate.

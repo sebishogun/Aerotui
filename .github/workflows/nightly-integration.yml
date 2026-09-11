@@ -15,12 +15,19 @@ on:
   schedule:
     - cron: "0 3 * * *" # 03:00 UTC nightly
   workflow_dispatch:
+    inputs:
+      target:
+        description: Native acceptance jobs to run
+        type: choice
+        default: all
+        options: [all, xfoil, installers]
 
 permissions:
   contents: read
 
 jobs:
   xfoil:
+    if: github.event_name != 'workflow_dispatch' || inputs.target != 'installers'
     name: xfoil live suite (docker · self-hosted)
     runs-on: [self-hosted, linux]
     container:
@@ -40,11 +47,11 @@ jobs:
       BUN_INSTALL_CACHE_DIR: /ci-bun-cache
       REQUIRE_XFOIL: "1"
     steps:
-      - name: System deps (git + xfoil runtime libs)
+      - name: System deps (git + Python fixtures + xfoil runtime libs)
         run: |
           set -e
           apt-get update -qq
-          apt-get install -y -qq --no-install-recommends git ca-certificates tar xz-utils libgfortran5 libx11-6
+          apt-get install -y -qq --no-install-recommends git ca-certificates tar xz-utils python3 libgfortran5 libx11-6
           git config --global --add safe.directory '*'
           command -v xfoil
           # sanity-run without a pipe: actions bash runs with pipefail and
@@ -62,6 +69,7 @@ jobs:
         run: bun test src/__tests__/integration/ --timeout 120000
 
   installers:
+    if: github.event_name != 'workflow_dispatch' || inputs.target != 'xfoil'
     name: install scripts + NeuralFoil venv (docker · self-hosted)
     runs-on: [self-hosted, linux]
     container:
