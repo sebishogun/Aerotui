@@ -47,8 +47,13 @@ runner reproduces the cleanup error without Docker init and succeeds with it.
 The next full run exposed additional long-journey and late timing failures.
 The local follow-up bounds complete UI journeys separately from their individual
 frame waits and partitions all tests into eight sequential Bun shards to release
-process memory between groups. Full integrated and nightly acceptance remains
-pending. No UI changed in these fixes. Scientific qualification still has zero
+process memory between groups. The latest full run completes all eight shards
+with 4,164 passes, 116 optional skips and one recurring stdin fixture failure.
+That fixture now starts consumption before closing the pipe; its complete
+25-test file passes. The corrected full installer/build gate remains pending.
+Real native acceptance now passes: the XFOIL job reports 188 passes, 101 optional
+skips and no failures, and the separate managed NeuralFoil installation and
+analysis job passed earlier. No UI changed in these fixes. Scientific qualification still has zero
 accepted tuples; see the
 [execution record](RELEASE_EXECUTION.md) for the evidence and remaining gates.
 

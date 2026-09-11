@@ -6421,3 +6421,37 @@ and whitespace checks pass. Installer/build stages were not reached in the faile
 CI run. The queued targeted XFOIL run 34594283128 was cancelled before execution
 because it includes this same contract, and will be superseded with the fix.
 Full current-head CI and targeted native acceptance remain required.
+
+### Native acceptance and the remaining stdin fixture (#440/#441/#443)
+
+CI [34595283853](https://github.com/sebishogun/Aerotui/actions/runs/34595283853)
+at `d0c49444` completes all eight shards with **4,164 pass, 116 optional skips
+and one fail**. The build-contract correction passes. The sole recurring
+failure is the early-stdin-close fixture: the command is terminated at its
+three-second timeout instead of receiving an input-write error. Installer and
+compiled-binary stages remain unaccepted because the test stage fails.
+
+A separate clean Bun 1.3.14 container reproduces this without the suite:
+6/20 immediate-close attempts report stdin `finish`/`close` without an error and
+therefore time out; the other 14 emit EPIPE and terminate immediately. Splitting
+write and end does not fix it (16/20 timeouts), so that proposed production
+change was rejected. A child that consumes one byte before closing instead
+reports EPIPE in all 12 checks; explicitly waiting for a closed-reader marker
+also does so in 12/12. This implicates ordering around early closure, not a
+proven heap or GC cause. The fixture now consumes one byte before closing,
+retaining the input-failure and no-timeout assertions without a timed sleep
+handshake. Production runner behaviour and its timeout stay unchanged. Its
+complete owning file passes **25 tests, zero failures** in 7.10 s; typecheck,
+lint and whitespace checks pass. Probe scripts, event logs and candidate results
+are retained in the integrated-ci440 evidence directories.
+
+Targeted nightly [34595331298](https://github.com/sebishogun/Aerotui/actions/runs/34595331298)
+at `d0c49444` **passes**: **188 pass, 101 optional skips, zero failures**, 289
+tests across 28 files in 31.13 s. Native installation, all real XFOIL cases and
+the Python process-lifecycle fixtures complete successfully with Docker init.
+This job used four CPUs / 16 GiB / zero swap. Its installer sibling is deliberately
+skipped by `target=xfoil`; the managed NeuralFoil installation and analysis job
+already passed at `fe54f136` in run 34592141088. The remaining stdin fixture is
+outside this job's selection and does not change its production source or
+workflow. Full CI with the fixture correction remains required before PR #442
+can leave draft. No desktop TUI or screenshots were opened for these changes.
