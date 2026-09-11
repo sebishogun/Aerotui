@@ -6262,3 +6262,66 @@ skips at `ddd9ee87`). Current source still has zero qualified CFD entries and
 remaining installation routes, all-tab/upgrade/soak checks, supply-chain/signing
 work and final integration remain open. This is a development candidate, not a
 completed release candidate; publication remains a separate authorized gate.
+
+## Integrated development merge and CI repairs (#438/#440/#441) — 2026-09-11
+
+PR #437 merged into main at `c02c6c1fc7195e07e9d1b36c968d6fdde6ee0a22`
+on September 8 at the owner's wrap-up deadline. Its latest CI run
+[34288565655](https://github.com/sebishogun/Aerotui/actions/runs/34288565655)
+passed frozen installation, audit, terminal protocol, typecheck and lint, then
+reported 13 failures before cancellation. The complete suite and subsequent
+installer/build stages did not pass. #440 retains that integration blocker;
+the historical 4,027-test success used an older revision and a 60-second test
+timeout. It is not evidence of current default-timeout CI acceptance.
+
+After reboot, work resumed from the integrated commit on
+`fix/integrated-ci-440` in `.worktrees/full-release`. Three controlled comparisons
+use the actual affected components and production implementations:
+
+- Browser fixtures repeatedly seeded the full UIUC catalogue inside each
+  five-second interaction test. A timeout allowed the next reset to close the
+  database while the prior asynchronous seed still used it (`Statement has
+  finalized` in CI). Each browser file now seeds its own real catalogue once in
+  a bounded 60-second setup hook, preserves per-action store/renderer resets,
+  waits for setup to settle before closing, restores the previous directory
+  setting and removes only its owned database directory. A controlled six-second
+  asset read makes the old resize test time out; the new test passes and leaves
+  no owned database directory. Interaction deadlines are unchanged.
+- The progressing-body fixture used 41 delayed chunks. Extending each 20 ms
+  callback to 200 ms still respects the 500 ms idle window but makes the old
+  fixture exceed its five-second hard deadline. The replacement produces chunks
+  for one elapsed second and then sends the real JSON response. The same control
+  fails before (5.01 s test) and passes after (1.01 s), while still asserting total
+  duration exceeds the idle window. Production hard/idle timeouts are unchanged.
+- The abort-tree fixture waited 60 ms before cancellation, which could precede
+  installation of its descendant's TERM trap. It now waits for a ready marker
+  written after the trap, aborts the real provider, waits for the kill marker,
+  and drains/removes its owned resources in `finally`. Injecting 200 ms startup
+  delay reproduces the old failure and passes the corrected opencode test.
+  These controls establish fixture sensitivity; they do not claim a production
+  cancellation or streaming implementation defect.
+
+The latest native nightly
+[34575292908](https://github.com/sebishogun/Aerotui/actions/runs/34575292908)
+also failed postinstall cleanup in both jobs after native compilation succeeded.
+Unlike normal CI, both nightly containers omitted Docker init. Using the actual
+native command runner with a shell/sleep descendant reproduces its cleanup error
+without init (exit 1, 2.67 s) and succeeds with init (exit 0, 1.05 s). #441 adds
+`options: --init` to both jobs and asserts it in the existing workflow contract;
+native group-cleanup enforcement stays intact. Both controlled containers were
+removed. Full native nightly acceptance remains required.
+
+Focused validation: **55 pass, 0 fail** across the six browser/AI/workflow files
+in an isolated Bun 1.3.14 container (two CPUs, 4 GiB, no swap, 16.28 s).
+The security contract additionally caught stale expected overrides after #438's
+already-merged XML/ZIP dependency fixes. Updating the explicit version and lock
+markers produces **22 pass, 0 fail**. Typecheck, lint and whitespace checks pass.
+The new fixture is tracked as pending in the security inventory:
+**872 paths / 842 pending / 18 fixed / 12 reviewed-clean**.
+
+Scripts, before/after logs, receipts and source diff are retained under
+`.worktrees/release-evidence/integrated-ci440-20260911/`. All focused containers
+exited and were removed. No production UI or solver code changed and no TUI
+window or screenshot run was started. The next gate is one complete CI run on
+this candidate, including installer/build stages; #440, #441 and the remaining
+release milestones stay open until their respective acceptance completes.

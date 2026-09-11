@@ -411,6 +411,7 @@ src/__tests__/release/reproducibility.test.ts	8	pending
 src/__tests__/release/sbom.test.ts	8	pending
 src/__tests__/tui/airfoil-browser-batch-keys.test.tsx	8	pending
 src/__tests__/tui/airfoil-browser-category.test.tsx	8	pending
+src/__tests__/tui/airfoil-browser-fixture.ts	8	pending
 src/__tests__/tui/airfoil-browser-resize-listeners.test.tsx	8	pending
 src/__tests__/tui/airfoil-category-cycle.test.ts	8	pending
 src/__tests__/tui/alpha-dist-editor.test.ts	8	pending

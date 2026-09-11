@@ -25,6 +25,7 @@ jobs:
     runs-on: [self-hosted, linux]
     container:
       image: oven/bun:1.3.14
+      options: --init
       volumes:
         - aerotui-ci-bun-cache:/ci-bun-cache
         # The HOST's xfoil (the runner machine must have xfoil installed).
@@ -65,6 +66,7 @@ jobs:
     runs-on: [self-hosted, linux]
     container:
       image: oven/bun:1.3.14
+      options: --init
       volumes:
         - aerotui-ci-bun-cache:/ci-bun-cache
         # pip cache in a named volume so only the first night downloads

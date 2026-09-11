@@ -27,7 +27,9 @@ import { handleAnalysisGraphicsChord } from "../../tui/analysis-graphics-keys";
 import { AirfoilBrowser } from "../../tui/components/AirfoilBrowser";
 import { TUI_RENDER_OPTIONS } from "../../tui/renderer-options";
 import * as store from "../../tui/stores/appStore";
-import { resetAirfoilDatabase } from "../../../tests/golden/renderFrame";
+import { useAirfoilBrowserDatabase } from "./airfoil-browser-fixture";
+
+useAirfoilBrowserDatabase();
 
 const {
 	batchState,
@@ -121,7 +123,6 @@ async function renderInBatchMode(
 	batchMode: boolean,
 	runnerMode: BatchRunnerMode = "injected",
 ): Promise<void> {
-	await resetAirfoilDatabase();
 	// Batch runs from the Airfoils tab; a completed batch (or any prior test)
 	// may have left activeTab elsewhere, so pin it for tab isolation.
 	store.setActiveTab("airfoils");

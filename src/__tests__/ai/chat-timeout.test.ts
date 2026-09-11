@@ -81,14 +81,27 @@ describe("OpenAICompatibleProvider.chat timeouts (local server)", () => {
 	}, 5000);
 
 	test("a slow but progressing body succeeds — idle re-arms on every chunk", async () => {
-		// Total body time (~41 × 20ms) exceeds the 500ms idle window, while the
-		// large per-chunk margin keeps scheduler stalls from changing semantics.
+		// Bound the fixture by elapsed time: delayed timer callbacks must not
+		// multiply a fixed chunk count until the independent hard deadline fires.
+		const idleTimeoutMs = 500;
 		const json = `{"choices":[{"message":{"content":"slow but steady"}}]}`;
-		const pieces = [...Array<string>(40).fill(" "), json];
-		const base = startServer(() => slowBody(pieces, 20));
+		const encoder = new TextEncoder();
+		const base = startServer(() => new Response(new ReadableStream({
+			async start(controller) {
+				const started = performance.now();
+				do {
+					controller.enqueue(encoder.encode(" "));
+					await Bun.sleep(20);
+				} while (performance.now() - started < idleTimeoutMs * 2);
+				controller.enqueue(encoder.encode(json));
+				controller.close();
+			},
+		})));
 		const p = new OpenAICompatibleProvider({ type: "ollama", model: "m", baseUrl: base });
-		const out = await p.chat([msg("q")], {}, { hardTimeoutMs: 5000, idleTimeoutMs: 500 });
+		const started = performance.now();
+		const out = await p.chat([msg("q")], {}, { hardTimeoutMs: 5000, idleTimeoutMs });
 		expect(out).toBe("slow but steady");
+		expect(performance.now() - started).toBeGreaterThan(idleTimeoutMs);
 	}, 10_000);
 
 	test("caller abort during the body read rejects with AbortError, not timeout", async () => {

@@ -12,11 +12,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { parseKeypress } from "@opentui/core";
 import type { TestRendererSetup } from "@opentui/core/testing";
 import { testRender } from "@opentui/solid";
-import { resetAirfoilDatabase } from "../../../tests/golden/renderFrame";
+import { useAirfoilBrowserDatabase } from "./airfoil-browser-fixture";
 import { AirfoilBrowser } from "../../tui/components/AirfoilBrowser";
 import { TUI_RENDER_OPTIONS } from "../../tui/renderer-options";
 import { batchState, closeChatHelp, closeChatSearch, closeGlobalSearch, closeHelp, closeLearn, closeModelPalette, closeSettings, closeTutorialList, setActiveTab, setFocusedPanel, setInputMode, setStatusMessage, state, toggleBatchMode } from "../../tui/stores/appStore";
 import { BROWSER_CATEGORIES, categoryName } from "../../tui/utils/airfoil-category-cycle";
+
+useAirfoilBrowserDatabase();
 
 let setup: TestRendererSetup | undefined;
 
@@ -43,7 +45,6 @@ function resetBrowserStoreState(): void {
 }
 
 async function renderBrowser(): Promise<void> {
-	await resetAirfoilDatabase();
 	resetBrowserStoreState();
 	setup = await testRender(() => <AirfoilBrowser />, { ...TUI_RENDER_OPTIONS, width: 120, height: 40 });
 	await setup.flush();

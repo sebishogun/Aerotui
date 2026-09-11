@@ -11,6 +11,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createAICliProvider } from "../../integrations/ai-cli";
@@ -52,13 +53,22 @@ afterEach(() => {
 
 /** A stalled tree: a grandchild (same process group) holds the pipes and its
  *  TERM trap writes the kill marker — only a GROUP kill reaches it. */
-function stalledTreeBody(killedFile: string): string {
+function stalledTreeBody(killedFile: string, readyFile?: string): string {
 	return `(
   trap 'touch "${killedFile}"' TERM
+  ${readyFile ? `touch "${readyFile}"` : ""}
   sleep 30
 ) &
 wait
 `;
+}
+
+async function waitForMarker(path: string): Promise<void> {
+	const deadline = performance.now() + 3000;
+	while (!await Bun.file(path).exists()) {
+		if (performance.now() >= deadline) throw new Error(`Agent fixture did not publish ${path}`);
+		await Bun.sleep(10);
+	}
 }
 
 const TOOLS: Array<[AICliTool, string]> = [
@@ -118,22 +128,29 @@ exit 0`,
 
 		test(`${tool} abort terminates the stalled process TREE and reports 'Command aborted'`, async () => {
 			const killed = join(tmpdir(), `killed-${command}-${Date.now()}`);
+			const ready = `${killed}.ready`;
 			process.env.AEROTUI_TEST_KILLED = killed;
-			installFakeAgent(command, stalledTreeBody(killed));
+			installFakeAgent(command, stalledTreeBody(killed, ready));
 			const controller = new AbortController();
 			const pending = createAICliProvider(tool).execute({
 				prompt: "stall",
 				timeout: 15000,
 				signal: controller.signal,
 			});
-			await Bun.sleep(60);
-			controller.abort();
-			const result = await pending;
-			expect(result.success).toBe(false);
-			expect(result.error).toBe("Command aborted");
-			expect(result.content).toBeUndefined();
-			await Bun.sleep(200);
-			expect(existsSync(killed)).toBe(true);
+			try {
+				// Exercise an established tree, even when process startup is slow.
+				await waitForMarker(ready);
+				controller.abort();
+				const result = await pending;
+				expect(result.success).toBe(false);
+				expect(result.error).toBe("Command aborted");
+				expect(result.content).toBeUndefined();
+				await waitForMarker(killed);
+			} finally {
+				controller.abort();
+				await pending.catch(() => {});
+				await Promise.all([rm(ready, { force: true }), rm(killed, { force: true })]);
+			}
 		}, 15000);
 
 		test(`${tool} output past the stdout limit terminates the tree and reports a limit error`, async () => {
