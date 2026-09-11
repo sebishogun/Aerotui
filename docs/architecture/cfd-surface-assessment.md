@@ -944,6 +944,51 @@ hashes and cleanup receipts are retained in 85 checksummed files under
 generator, solver default, support tuple or UI changes. The next repair must
 address the body/wake-to-exterior join, preserving all existing screens.
 
+### Quad-oriented exterior: grading improves; reconstruction still fails
+
+The next fixed diagnostic measures the retained block's outer normal/tangential
+cell ratio at a maximum **9.089524** (median 5.618523). A simple radial exterior
+about half chord would reverse angular order on 218 boundary segments, so that
+shortcut is rejected before constructing a mesh. The candidate instead uses
+Gmsh's [quad-oriented Frontal-Delaunay and Blossom recombination](https://gmsh.info/doc/texinfo/gmsh.html#t11)
+for the exterior only, retaining the prior sizing law and all 173,700 body/wake
+cells, 3,074 airfoil edges and interface vertices exactly. No subdivision that
+changes interface segmentation is requested.
+
+The mesh has **257,527 cells**, including 83,611 exterior quads and 216 remaining
+exterior triangles. Production Foundation 13 conversion passes: maximum
+non-orthogonality **58.802886 degrees**, skewness **1.185466**, positive volumes
+and conforming boundaries. The prior logarithmic-height mesh had 380,434 cells
+and failed native non-orthogonality. All five focused adjacent-volume screens
+now pass, but four affine reconstruction screens still fail; the complete
+candidate remains **rejected for a CFD solve**.
+
+| Region | Maximum volume ratio | Maximum affine relative error |
+| --- | ---: | ---: |
+| Inner trailing edge | 1.177527 | 0.046174 |
+| Original outer junction | 7.279693 | 0.278656 |
+| Original short-tail end | 3.949397 | 0.275365 |
+| Extended wake | 7.396168 | 0.656128 |
+| New downstream cap | 7.396168 | 0.581097 |
+| Whole mesh | 27.388236 | 0.865254 |
+
+The unchanged limits are ratio <10 and affine error <0.2 in every focused region.
+The whole-mesh affine maximum is an exterior triangle near (-0.020482, 0.023966);
+the wake maximum is a preserved quad at the interface near (1.425200, 0.215707).
+Actual polygon plots of both, the largest grading jump and the downstream cap
+were inspected. Independent reader/native centres agree within 1e-8 chord, and
+independent face angles reproduce native quality within 1e-5 degrees. The fixed
+wall midpoint normal error remains 6.897918e-7 chord.
+
+The construction, frozen plan, exact mesh, native fields, plots, hashes and
+closed process-group receipts are retained at
+`.worktrees/release-evidence/cfd-mesh432-quad-exterior-20260911/`; the preceding
+boundary measurement is at `cfd-mesh432-interface-20260911/`. This is a diagnostic
+checkpoint, with no production mesher/default changes, flow solve, qualified
+tuple or TUI change. #432 remains open: grading improvement alone does not repair
+the interpolation geometry across the shared interface. Work stops at this
+checkpoint at the owner's request; another candidate requires resumed work.
+
 ## Evidence and remaining work
 
 The local evidence archive is

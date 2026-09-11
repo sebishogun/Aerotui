@@ -6455,3 +6455,57 @@ already passed at `fe54f136` in run 34592141088. The remaining stdin fixture is
 outside this job's selection and does not change its production source or
 workflow. Full CI with the fixture correction remains required before PR #442
 can leave draft. No desktop TUI or screenshots were opened for these changes.
+
+### Full integration gate accepted and merged (#442)
+
+CI [34596599362](https://github.com/sebishogun/Aerotui/actions/runs/34596599362)
+at `ab4b51cb` **passes every stage**. The eight test processes report **4,165
+pass, 116 optional skips and zero failures**, 4,281 tests across 316 files,
+with reported test times totaling 494.49 s. Frozen install, dependency audit,
+typecheck, lint, terminal-input protocol, reproducibility-verifier tests,
+installer tests, PowerShell artifact checks on Linux, compilation and the final
+binary stage all pass. Compiled checks include five CLI contracts, two actual
+MCP server cases, PTY startup/cleanup and native installer smoke. The smoke's
+candidate and previous executable are both version 0.7.2; actual prior-version
+upgrade acceptance remains open.
+
+PR #442 merges at **2026-09-11 12:13:42 UTC** as `cdc46bc4`. Its tree
+`10b06acb3029e1699909154e7711bcb81b293eeb` matches the accepted candidate exactly;
+the primary checkout is fast-forwarded. Issues #438, #439, #440, #441 and #443
+close with this full gate and the separate real native evidence. The automatic
+main-branch rerun [34597841560](https://github.com/sebishogun/Aerotui/actions/runs/34597841560)
+also passes every stage, including 4,165 tests, 116 optional skips and zero
+failures; its logs are retained in `integrated-ci440-main-20260911/`.
+
+The source revisions, full logs, native acceptance, issue closure records,
+resource limits and merge receipt are retained under
+`.worktrees/release-evidence/integrated-ci440-accepted-20260911/` (23 checksummed
+files). The CFD cache follow-up confirms setup/file identity and cross-process
+invalidation, including failed installations; it is read-only and does not
+promote a broader security-audit status. No desktop TUI opened. CFD mesh and
+scientific qualification, native non-Linux acceptance, actual upgrades, the wider
+source/supply-chain audit and student trials remain required.
+
+### Outer mesh checkpoint and requested stop (#432)
+
+The fixed quad-oriented exterior candidate preserves the previous logarithmic
+body/wake block exactly and reduces total cells from 380,434 to 257,527. Native
+conversion passes at 58.802886 degrees maximum non-orthogonality and 1.185466
+skewness. All five focused grading ratios pass, but reconstruction still fails
+in four regions: junction 0.278656, former tail end 0.275365, extended wake
+0.656128 and new cap 0.581097 (unchanged limit 0.2). Inner reconstruction remains
+0.046174. Whole-mesh ratio/error maxima are 27.388236 / 0.865254.
+
+The [surface assessment](../architecture/cfd-surface-assessment.md) records the
+boundary measurements, method, full results and actual inspected polygons. The
+frozen candidate, native fields, scripts, hashes and cleanup receipts are retained
+at `.worktrees/release-evidence/cfd-mesh432-quad-exterior-20260911/`. An initial
+diagnostic selected a Python shim without NumPy; it exited cleanly, and explicit
+`/usr/bin/python3` with the existing NumPy/Gmsh installation completed the work.
+The subsequent numerical stages are bounded to two CPUs / 2 GiB / zero swap.
+
+The owner asked to stop at a mergeable checkpoint. This completes the current
+diagnostic and preserves its rejected verdict; no further candidate, physical
+flow solve, production default change or desktop TUI is started. #432 and the
+full release goal remain incomplete. Resume from the measured interface
+reconstruction defect, not another solver-default or wake-law sweep.
