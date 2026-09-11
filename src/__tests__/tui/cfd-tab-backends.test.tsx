@@ -59,6 +59,8 @@ for (const [width, height] of [[80, 24], [120, 40]]) test(`${width}x${height}: u
 	press("b"); await settle(); expect(store!.settings().backend).toBe("openfoam");
 });
 
+// This complete mesh journey spans many frame-settle cycles. Give the journey
+// a bounded integration deadline; each OpenTUI flush keeps its own frame budget.
 for (const [width, height] of [[80, 24], [120, 40]]) test(`${width}x${height}: mesh controls draw, navigate, reuse and invalidate the selected preview`, async () => {
 	let prepared = 0, released = 0;
 	const h = makeStore({ prepareMesh: async request => {
@@ -90,7 +92,7 @@ for (const [width, height] of [[80, 24], [120, 40]]) test(`${width}x${height}: m
 	press("m"); await settle();
 	const edited = generateNACA4("2412"); edited.coordinates!.y[10] += 0.001;
 	selectAirfoil(edited); await settle(); expect(store!.meshPreview()).toBeNull(); expect(released).toBe(5);
-});
+}, 30_000);
 
 test("the tab renders immediately while setup is pending and never replaces controls with a loading screen", async () => {
 	let release!: (value: CollectedDependencyReport) => void; const pending = new Promise<CollectedDependencyReport>(done => { release = done; });

@@ -44,8 +44,12 @@ reproduce and correct the three fixture failures without changing production
 timeouts. [#441](https://github.com/sebishogun/Aerotui/issues/441) adds missing
 process reaping to both nightly native installer containers; the real command
 runner reproduces the cleanup error without Docker init and succeeds with it.
-Full integrated and nightly acceptance remains pending. No UI changed in these
-fixes. Scientific qualification still has zero accepted tuples; see the
+The next full run exposed additional long-journey and late timing failures.
+The local follow-up bounds complete UI journeys separately from their individual
+frame waits and partitions all tests into eight sequential Bun shards to release
+process memory between groups. Full integrated and nightly acceptance remains
+pending. No UI changed in these fixes. Scientific qualification still has zero
+accepted tuples; see the
 [execution record](RELEASE_EXECUTION.md) for the evidence and remaining gates.
 
 The following paragraphs preserve earlier implementation milestones; historical
@@ -282,7 +286,7 @@ accepted merely because its implementation files exist.
 | R0 | Reconcile work and freeze release contracts | Development integrated through #437; scope/upgrade contracts and ownership remain | — | All plans and handover |
 | R1 | One dependency inventory and installation design | Shared report and CLI/MCP/TUI setup adoption implemented; remaining specialist adapters, feature prompts and installer consumers pending | R0 | Installer handover; hybrid Task 30 |
 | R2 | Verified install, activation and repair routes | Existing SU2/Gmsh and Foundation 13 selection/verification pass on Linux x64 in CLI/TUI; managed routes and other native targets remain | R1 | Installer handover |
-| R3 | Working meshes and qualified low-speed CFD | Zero qualified tuples; replacement wake prototype passes native mesh quality but fails reconstruction screens; reference/grid/repeat acceptance remains | R0; usable solver environments | Hybrid Tasks 9–20 |
+| R3 | Working meshes and qualified low-speed CFD | Zero qualified tuples; revised wake spacing passes its inner screen, but body/wake-to-exterior joins still fail quality/reconstruction; reference/grid/repeat acceptance remains | R0; usable solver environments | Hybrid Tasks 9–20 |
 | R4 | Qualify remaining declared CFD fidelities | Not qualified | R3 | Hybrid Tasks 21–24 |
 | R5 | One CFD workflow across TUI, CLI and MCP | Shared workflow, mesh preview and exact mesh reuse merged; full acceptance, saved-case mesh view and mesh-viewer desktop checks remain | R1, R3; R4 for full matrix | Hybrid Tasks 25–30 |
 | R6 | Student workflow and correct rendering | First-run exercises and scoped layout fixes have local interaction/capture evidence; full journeys and terminal/platform acceptance remain | R1, R5 contracts | Hybrid Tasks 28–29 plus product work |

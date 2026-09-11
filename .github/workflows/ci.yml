@@ -67,7 +67,17 @@ jobs:
         run: bun run lint
 
       - name: Test
-        run: bun test --isolate
+        timeout-minutes: 30
+        # --isolate resets globals, but keeps the process and its growing
+        # instrumented heap. Sequential shards release that memory between
+        # groups instead of retaining earlier groups' heap in late timer tests.
+        # Run every shard even if an earlier one fails, preserving the full report.
+        run: |
+          test_status=0
+          for test_shard in {1..8}; do
+            bun test --isolate --shard "$test_shard/8" --coverage-dir "coverage/shard-$test_shard" || test_status=1
+          done
+          exit "$test_status"
 
       - name: Test release reproducibility verifier
         run: timeout 45s python3 scripts/ci/test-build-reproducibility.py

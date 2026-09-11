@@ -6325,3 +6325,62 @@ exited and were removed. No production UI or solver code changed and no TUI
 window or screenshot run was started. The next gate is one complete CI run on
 this candidate, including installer/build stages; #440, #441 and the remaining
 release milestones stay open until their respective acceptance completes.
+
+### Full-process timing follow-up on the integrated candidate (#440)
+
+PR [#442](https://github.com/sebishogun/Aerotui/pull/442) tests commit `fe54f136`
+in [CI 34591610363](https://github.com/sebishogun/Aerotui/actions/runs/34591610363).
+Fresh installation, audit, terminal input, typecheck and lint pass. The original
+browser, progressing chat and established process-tree checks pass in the full
+run. The complete suite finishes with **4,152 pass, 116 optional skips and
+13 fail** across 316 files in 1,273.92 s. Later checks expose long UI journeys
+exceeding the default five-second test deadline and further timing-sensitive
+subprocess/AI failures. Installer/build stages are skipped after this failure.
+
+The mesh-preview journey timeout also lets its unfinished continuation interfere
+with the next terminal-size case. Three complete journeys (mesh interactions,
+all four exercise paths, and Help navigation in both directions) now have explicit
+30-second integration deadlines. Their individual OpenTUI flushes retain their
+bounded frame waits and every action/assertion remains. A controlled 300 ms delay
+per settle reproduces all three old timeouts and passes each revised journey;
+the complete three files pass **32 tests, 0 failures**, in 11.63 s.
+
+At the same four-CPU / 16 GiB / zero-swap limits, the later five failing
+subprocess/AI files pass **54 tests, 0 failures**, in 16.74 s together in a fresh
+process, without further changes to those files. The long-lived full-run Bun
+process reaches 11,431,920 KiB resident memory; cgroup memory-limit and OOM event
+counters remain zero and no extra test child is present at that observation.
+This is consistent with accumulated test-process state affecting timer scheduling;
+it does not prove a production application timing defect or a specific GC bug.
+
+The follow-up CI command runs all eight built-in Bun shards sequentially, starting
+a fresh process for each group and collecting failure status across every group.
+Global five-second test deadlines and coverage remain enabled; coverage directories
+are separate per shard. The complete test step has a 30-minute ceiling. No tests
+are filtered, skipped, retried or removed by this change. Workflow contracts,
+typecheck, lint and whitespace checks pass; full sharded CI acceptance is pending.
+The original run's container is removed by Actions. Logs, controlled comparisons,
+resource observations and source diff are retained under
+`.worktrees/release-evidence/integrated-ci440-followup-20260911/`.
+The real XFOIL/NeuralFoil nightly run
+[34592141088](https://github.com/sebishogun/Aerotui/actions/runs/34592141088)
+is separately testing the native init fix at `fe54f136`; its acceptance is pending.
+
+### Wake-spacing diagnostic after reboot (#432)
+
+One fixed logarithmic normal-height law improves the inner trailing-edge affine
+screen from 0.226779 to 0.046174, with adjacent-volume ratio 1.177527. The whole
+380,434-cell candidate is rejected: its remeshed exterior has four faces above
+70 degrees (maximum 78.440401), and outer reconstruction/gradation screens still
+fail. The unchanged body cells and physical boundary retain their geometry.
+Actual polygon inspection locates all four failed faces between exterior
+triangles near the leading edge; the production preview parser independently
+reproduces the native maximum.
+
+Construction and native checking are followed only by static mesh diagnostics,
+not a physical CFD solve. No production mesher, solver default, support tuple or
+UI changes. All six bounded stages and owned groups/scopes exit; 85 checksummed
+files retain the frozen plan, source hashes, failed conversion, metrics, plot and
+cleanup in `.worktrees/release-evidence/cfd-mesh432-log-heights-20260911/`.
+Issue #432 and the [surface assessment](../architecture/cfd-surface-assessment.md)
+record the remaining body/wake-to-exterior join as the next repair.
