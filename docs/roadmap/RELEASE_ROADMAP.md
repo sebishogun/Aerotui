@@ -32,29 +32,23 @@ acceptance requirements:
 PR [#437](https://github.com/sebishogun/Aerotui/pull/437) merged the development
 work into `main` at `c02c6c1f`. The owner requested wrap-up before the full CI run
 completed; that run had failures and was cancelled. This was a development merge,
-not release acceptance. Work now continues on `fix/integrated-ci-440` in
-`.worktrees/full-release`, based on that integrated commit. The reconciliation
-below records the earlier baseline.
+not release acceptance. PR [#442](https://github.com/sebishogun/Aerotui/pull/442)
+then repaired the integration fixtures and nightly prerequisites, merging as
+`cdc46bc4` after the full gate passed. Its tree exactly matches tested candidate
+`ab4b51cb`. Work now continues on `fix/cfd-outer-join-432` in
+`.worktrees/full-release`. The reconciliation below records the earlier baseline.
 
-The immediate integration blockers are tracked in
-[#440](https://github.com/sebishogun/Aerotui/issues/440): browser database fixture
-timeouts, a streaming fixture deadline, process-tree cancellation readiness, and
-the complete remaining installer/build gate. Local controlled before/after checks
-reproduce and correct the three fixture failures without changing production
-timeouts. [#441](https://github.com/sebishogun/Aerotui/issues/441) adds missing
-process reaping to both nightly native installer containers; the real command
-runner reproduces the cleanup error without Docker init and succeeds with it.
-The next full run exposed additional long-journey and late timing failures.
-The local follow-up bounds complete UI journeys separately from their individual
-frame waits and partitions all tests into eight sequential Bun shards to release
-process memory between groups. The latest full run completes all eight shards
-with 4,164 passes, 116 optional skips and one recurring stdin fixture failure.
-That fixture now starts consumption before closing the pipe; its complete
-25-test file passes. The corrected full installer/build gate remains pending.
-Real native acceptance now passes: the XFOIL job reports 188 passes, 101 optional
-skips and no failures, and the separate managed NeuralFoil installation and
-analysis job passed earlier. No UI changed in these fixes. Scientific qualification still has zero
-accepted tuples; see the
+Full CI [34596599362](https://github.com/sebishogun/Aerotui/actions/runs/34596599362)
+passes **4,165 tests, 116 optional skips and zero failures**, followed by the
+installer, compilation and compiled CLI/MCP/PTY/native-installer smoke stages.
+The tests retain all 316 files in eight sequential processes; production timeouts
+and UI behaviour are unchanged. The real XFOIL/native-lifecycle job passes
+188 tests, 101 optional skips and zero failures, and the separate managed
+NeuralFoil installation and default-engine analysis job passes. Issues #438,
+#439, #440, #441 and #443 are closed with their scoped evidence. Windows installer
+artifact checks ran under PowerShell on Linux; they do not establish native
+Windows acceptance, real prior-version upgrades or classroom readiness.
+Scientific qualification still has zero accepted tuples; see the
 [execution record](RELEASE_EXECUTION.md) for the evidence and remaining gates.
 
 The following paragraphs preserve earlier implementation milestones; historical
@@ -290,12 +284,12 @@ accepted merely because its implementation files exist.
 |---|---|---|---|---|
 | R0 | Reconcile work and freeze release contracts | Development integrated through #437; scope/upgrade contracts and ownership remain | — | All plans and handover |
 | R1 | One dependency inventory and installation design | Shared report and CLI/MCP/TUI setup adoption implemented; remaining specialist adapters, feature prompts and installer consumers pending | R0 | Installer handover; hybrid Task 30 |
-| R2 | Verified install, activation and repair routes | Existing SU2/Gmsh and Foundation 13 selection/verification pass on Linux x64 in CLI/TUI; managed routes and other native targets remain | R1 | Installer handover |
+| R2 | Verified install, activation and repair routes | SU2/Gmsh and Foundation 13 selection/verification pass on Linux x64; real managed NeuralFoil installation/analysis and XFOIL checks pass; remaining managed routes and native targets remain | R1 | Installer handover |
 | R3 | Working meshes and qualified low-speed CFD | Zero qualified tuples; revised wake spacing passes its inner screen, but body/wake-to-exterior joins still fail quality/reconstruction; reference/grid/repeat acceptance remains | R0; usable solver environments | Hybrid Tasks 9–20 |
 | R4 | Qualify remaining declared CFD fidelities | Not qualified | R3 | Hybrid Tasks 21–24 |
 | R5 | One CFD workflow across TUI, CLI and MCP | Shared workflow, mesh preview and exact mesh reuse merged; full acceptance, saved-case mesh view and mesh-viewer desktop checks remain | R1, R3; R4 for full matrix | Hybrid Tasks 25–30 |
 | R6 | Student workflow and correct rendering | First-run exercises and scoped layout fixes have local interaction/capture evidence; full journeys and terminal/platform acceptance remain | R1, R5 contracts | Hybrid Tasks 28–29 plus product work |
-| R7 | Whole-application reliability and persistence | Integrated CI failed and was cancelled; #440 corrections and full gate pending, alongside all-tab, upgrade and soak acceptance | R0; final R2/R5/R6 integration | Hybrid Task 38 plus all-tab coverage |
+| R7 | Whole-application reliability and persistence | Full integrated CI and compiled smoke pass at #442; all-tab live, actual prior-version upgrade and soak acceptance remain | R0; final R2/R5/R6 integration | Hybrid Task 38 plus all-tab coverage |
 | R8 | Native executable and owned runtime assets | Linux executable/assets and TS7 migration verified locally; matching native Windows/macOS/ARM and editor acceptance remain | R0 | Hybrid Tasks 31–33 |
 | R9 | Close security and supply-chain audit | 872 inventoried paths: 842 pending, 18 fixed, 12 reviewed-clean; scans, licenses/transitive inventory and final reviews remain | Starts after R0; final review after code freeze | Security Tasks 6–17 and publication checklist |
 | R10 | Reproducible release artifacts and channels | Linux archive/installer lifecycle and package generation implemented; other native channels, full provenance, signing and release gates remain | R8, R9; fresh qualification for final gate | Hybrid Tasks 34–36 |
