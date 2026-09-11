@@ -105,7 +105,10 @@ describe("self-hosted CI runtime contract", () => {
 		expect(ciWorkflow).toContain("image: oven/bun:1.3.14");
 		expect(ciWorkflow).toContain("options: --init");
 		expect(ciWorkflow).toMatch(/apt-get install [^\n]*python3/);
-		expect(ciWorkflow).toMatch(/run:\s*bun test --isolate/);
+		// Accept both a one-line run and the command inside a multiline shard loop.
+		const testStep = ciWorkflow.match(/ {6}- name: Test\n([\s\S]*?)(?=\n {6}- name:|$)/)?.[1];
+		expect(testStep).toBeDefined();
+		expect(testStep).toMatch(/^\s*(?:run:\s*)?bun test --isolate\b/m);
 
 		const aptInstall = ciWorkflow
 			.split("\n")

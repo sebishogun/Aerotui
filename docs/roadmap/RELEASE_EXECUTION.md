@@ -6403,3 +6403,21 @@ affected native job can therefore be rechecked without repeating the passing
 NeuralFoil installation. Acceptance of this follow-up is pending. Sharded CI
 34593697669 at `971bd7c0` was cancelled during preparation to supersede it with
 the complete prerequisite fix; it is not a test result or accepted gate.
+
+### Complete sharded baseline and final contract correction (#440)
+
+CI [34594243308](https://github.com/sebishogun/Aerotui/actions/runs/34594243308)
+at `0b46cdc5` completes all eight shards: **4,164 pass, 116 optional skips and
+one fail**, totaling 4,281 tests across the same 316 files. Reported shard times
+sum to **482.50 s**, versus 1,273.92 s for the single-process baseline. Both test
+stages use four CPUs / 16 GiB / zero swap. This compares test execution, not
+application startup or total build time. The earlier timing failures do not recur.
+
+The sole failure is a stale CLI build-contract regex requiring the test command
+immediately after a one-line YAML `run:`. It now inspects the named Test step and
+accepts the isolated command in its multiline shard loop. The complete owning
+file passes four tests with one optional compiled-binary skip; typecheck, lint
+and whitespace checks pass. Installer/build stages were not reached in the failed
+CI run. The queued targeted XFOIL run 34594283128 was cancelled before execution
+because it includes this same contract, and will be superseded with the fix.
+Full current-head CI and targeted native acceptance remain required.
