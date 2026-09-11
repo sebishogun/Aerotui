@@ -50,6 +50,8 @@ test("selecting an exercise opens only its offline preview and consumes Enter", 
 });
 
 for (const [width, height] of [[80,24],[120,40]]) {
+	// Four complete journeys share this deadline, including every setup page.
+	// Keep each OpenTUI flush bounded while allowing the full navigation trace.
 	test(`all four paths, details and setup choices remain reachable at ${width}x${height}`, async () => {
 		await mount(width,height);
 		for (const exercise of STUDENT_EXERCISES) inside(setup!.captureCharFrame(),exercise.title);
@@ -68,7 +70,7 @@ for (const [width, height] of [[80,24],[120,40]]) {
 			}
 			press("\x1b"); await settle();
 		}
-	});
+	}, 30_000);
 }
 
 test("CFD backend selection opens only the requested setup feature", async () => {

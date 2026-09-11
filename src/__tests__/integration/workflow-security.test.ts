@@ -319,6 +319,7 @@ describe("workflow security and trust boundaries", () => {
 		).toContain("aerotui-ci-bun-cache:/ci-bun-cache");
 
 		for (const [jobId, job] of nightly.jobs) {
+			expect(job.containerOptions, `nightly job '${jobId}' must reap native compiler descendants`).toBe("--init");
 			expect(
 				job.runsOn,
 				`nightly-integration.yml job '${jobId}' must run on [self-hosted, linux]`,

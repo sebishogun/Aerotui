@@ -905,6 +905,45 @@ No physical CFD solver or TUI ran. Evidence is retained under
 `.worktrees/release-evidence/cfd-mesh432-wake-block-20260908/`.
 Further wake-growth and interface work is required before solver qualification.
 
+### Logarithmic wake heights: inner screen improves, outer mesh still rejected
+
+The September 11 diagnostic changes one fixed interpolation law from the prior
+wake prototype. It interpolates positive normal cell heights in logarithmic
+space, reconstructing positions from the centreline. Initial/final heights and
+slopes, streamwise spacing, all retained body cells and airfoil edges, exterior
+mesher settings and acceptance limits are unchanged. It produces 380,434 cells.
+
+The targeted inner trailing-edge region now passes: maximum affine relative
+error **0.046174** versus 0.226779 previously, and adjacent-volume ratio
+**1.177527**. This supports the height law as a component of further work;
+the complete candidate is rejected. The remeshed exterior contains four faces
+above 70 degrees, all joining exterior triangles near the leading edge. Maximum
+non-orthogonality is **78.440401 degrees** and the production conversion gate
+correctly rejects it even though native `checkMesh` exits zero.
+
+| Region | Maximum volume ratio | Maximum affine relative error |
+| --- | ---: | ---: |
+| Inner trailing edge | 1.177527 | 0.046174 |
+| Original outer junction | 19.179073 | 0.378727 |
+| Original short-tail end | 11.667033 | 0.378169 |
+| Extended wake | 15.937954 | 0.568174 |
+| New downstream cap | 6.451996 | 0.562094 |
+| Whole mesh | 49.604512 | 2.772814 |
+
+Static affine diagnostics after the conversion rejection distinguish the
+targeted wake change from the remaining outer topology problem; no physical
+solver or time advance runs. The actual preview reader and an independent
+face-normal/centre calculation reproduce native non-orthogonality within
+1e-8 degrees. The inspected polygon plots identify the worst faces near
+(-0.0145,-0.0318) and (-0.025,-0.015). All six bounded diagnostic stages exit,
+including the expected conversion rejection; all owned groups/scopes are closed.
+
+The frozen plan, construction, native logs, actual mesh/fields, plot, source
+hashes and cleanup receipts are retained in 85 checksummed files under
+`.worktrees/release-evidence/cfd-mesh432-log-heights-20260911/`. No production
+generator, solver default, support tuple or UI changes. The next repair must
+address the body/wake-to-exterior join, preserving all existing screens.
+
 ## Evidence and remaining work
 
 The local evidence archive is

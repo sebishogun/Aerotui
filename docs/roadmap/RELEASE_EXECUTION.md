@@ -6262,3 +6262,196 @@ skips at `ddd9ee87`). Current source still has zero qualified CFD entries and
 remaining installation routes, all-tab/upgrade/soak checks, supply-chain/signing
 work and final integration remain open. This is a development candidate, not a
 completed release candidate; publication remains a separate authorized gate.
+
+## Integrated development merge and CI repairs (#438/#440/#441) — 2026-09-11
+
+PR #437 merged into main at `c02c6c1fc7195e07e9d1b36c968d6fdde6ee0a22`
+on September 8 at the owner's wrap-up deadline. Its latest CI run
+[34288565655](https://github.com/sebishogun/Aerotui/actions/runs/34288565655)
+passed frozen installation, audit, terminal protocol, typecheck and lint, then
+reported 13 failures before cancellation. The complete suite and subsequent
+installer/build stages did not pass. #440 retains that integration blocker;
+the historical 4,027-test success used an older revision and a 60-second test
+timeout. It is not evidence of current default-timeout CI acceptance.
+
+After reboot, work resumed from the integrated commit on
+`fix/integrated-ci-440` in `.worktrees/full-release`. Three controlled comparisons
+use the actual affected components and production implementations:
+
+- Browser fixtures repeatedly seeded the full UIUC catalogue inside each
+  five-second interaction test. A timeout allowed the next reset to close the
+  database while the prior asynchronous seed still used it (`Statement has
+  finalized` in CI). Each browser file now seeds its own real catalogue once in
+  a bounded 60-second setup hook, preserves per-action store/renderer resets,
+  waits for setup to settle before closing, restores the previous directory
+  setting and removes only its owned database directory. A controlled six-second
+  asset read makes the old resize test time out; the new test passes and leaves
+  no owned database directory. Interaction deadlines are unchanged.
+- The progressing-body fixture used 41 delayed chunks. Extending each 20 ms
+  callback to 200 ms still respects the 500 ms idle window but makes the old
+  fixture exceed its five-second hard deadline. The replacement produces chunks
+  for one elapsed second and then sends the real JSON response. The same control
+  fails before (5.01 s test) and passes after (1.01 s), while still asserting total
+  duration exceeds the idle window. Production hard/idle timeouts are unchanged.
+- The abort-tree fixture waited 60 ms before cancellation, which could precede
+  installation of its descendant's TERM trap. It now waits for a ready marker
+  written after the trap, aborts the real provider, waits for the kill marker,
+  and drains/removes its owned resources in `finally`. Injecting 200 ms startup
+  delay reproduces the old failure and passes the corrected opencode test.
+  These controls establish fixture sensitivity; they do not claim a production
+  cancellation or streaming implementation defect.
+
+The latest native nightly
+[34575292908](https://github.com/sebishogun/Aerotui/actions/runs/34575292908)
+also failed postinstall cleanup in both jobs after native compilation succeeded.
+Unlike normal CI, both nightly containers omitted Docker init. Using the actual
+native command runner with a shell/sleep descendant reproduces its cleanup error
+without init (exit 1, 2.67 s) and succeeds with init (exit 0, 1.05 s). #441 adds
+`options: --init` to both jobs and asserts it in the existing workflow contract;
+native group-cleanup enforcement stays intact. Both controlled containers were
+removed. Full native nightly acceptance remains required.
+
+Focused validation: **55 pass, 0 fail** across the six browser/AI/workflow files
+in an isolated Bun 1.3.14 container (two CPUs, 4 GiB, no swap, 16.28 s).
+The security contract additionally caught stale expected overrides after #438's
+already-merged XML/ZIP dependency fixes. Updating the explicit version and lock
+markers produces **22 pass, 0 fail**. Typecheck, lint and whitespace checks pass.
+The new fixture is tracked as pending in the security inventory:
+**872 paths / 842 pending / 18 fixed / 12 reviewed-clean**.
+
+Scripts, before/after logs, receipts and source diff are retained under
+`.worktrees/release-evidence/integrated-ci440-20260911/`. All focused containers
+exited and were removed. No production UI or solver code changed and no TUI
+window or screenshot run was started. The next gate is one complete CI run on
+this candidate, including installer/build stages; #440, #441 and the remaining
+release milestones stay open until their respective acceptance completes.
+
+### Full-process timing follow-up on the integrated candidate (#440)
+
+PR [#442](https://github.com/sebishogun/Aerotui/pull/442) tests commit `fe54f136`
+in [CI 34591610363](https://github.com/sebishogun/Aerotui/actions/runs/34591610363).
+Fresh installation, audit, terminal input, typecheck and lint pass. The original
+browser, progressing chat and established process-tree checks pass in the full
+run. The complete suite finishes with **4,152 pass, 116 optional skips and
+13 fail** across 316 files in 1,273.92 s. Later checks expose long UI journeys
+exceeding the default five-second test deadline and further timing-sensitive
+subprocess/AI failures. Installer/build stages are skipped after this failure.
+
+The mesh-preview journey timeout also lets its unfinished continuation interfere
+with the next terminal-size case. Three complete journeys (mesh interactions,
+all four exercise paths, and Help navigation in both directions) now have explicit
+30-second integration deadlines. Their individual OpenTUI flushes retain their
+bounded frame waits and every action/assertion remains. A controlled 300 ms delay
+per settle reproduces all three old timeouts and passes each revised journey;
+the complete three files pass **32 tests, 0 failures**, in 11.63 s.
+
+At the same four-CPU / 16 GiB / zero-swap limits, the later five failing
+subprocess/AI files pass **54 tests, 0 failures**, in 16.74 s together in a fresh
+process, without further changes to those files. The long-lived full-run Bun
+process reaches 11,431,920 KiB resident memory; cgroup memory-limit and OOM event
+counters remain zero and no extra test child is present at that observation.
+This is consistent with accumulated test-process state affecting timer scheduling;
+it does not prove a production application timing defect or a specific GC bug.
+
+The follow-up CI command runs all eight built-in Bun shards sequentially, starting
+a fresh process for each group and collecting failure status across every group.
+Global five-second test deadlines and coverage remain enabled; coverage directories
+are separate per shard. The complete test step has a 30-minute ceiling. No tests
+are filtered, skipped, retried or removed by this change. Workflow contracts,
+typecheck, lint and whitespace checks pass; full sharded CI acceptance is pending.
+The original run's container is removed by Actions. Logs, controlled comparisons,
+resource observations and source diff are retained under
+`.worktrees/release-evidence/integrated-ci440-followup-20260911/`.
+The real XFOIL/NeuralFoil nightly run
+[34592141088](https://github.com/sebishogun/Aerotui/actions/runs/34592141088)
+is separately testing the native init fix at `fe54f136`; its acceptance is pending.
+
+### Wake-spacing diagnostic after reboot (#432)
+
+One fixed logarithmic normal-height law improves the inner trailing-edge affine
+screen from 0.226779 to 0.046174, with adjacent-volume ratio 1.177527. The whole
+380,434-cell candidate is rejected: its remeshed exterior has four faces above
+70 degrees (maximum 78.440401), and outer reconstruction/gradation screens still
+fail. The unchanged body cells and physical boundary retain their geometry.
+Actual polygon inspection locates all four failed faces between exterior
+triangles near the leading edge; the production preview parser independently
+reproduces the native maximum.
+
+Construction and native checking are followed only by static mesh diagnostics,
+not a physical CFD solve. No production mesher, solver default, support tuple or
+UI changes. All six bounded stages and owned groups/scopes exit; 85 checksummed
+files retain the frozen plan, source hashes, failed conversion, metrics, plot and
+cleanup in `.worktrees/release-evidence/cfd-mesh432-log-heights-20260911/`.
+Issue #432 and the [surface assessment](../architecture/cfd-surface-assessment.md)
+record the remaining body/wake-to-exterior join as the next repair.
+
+### Real native jobs: engine checks pass; Python prerequisite repaired (#443)
+
+Nightly run 34592141088 at `fe54f136` gets both jobs through native installation
+with init enabled. Its managed NeuralFoil installation, default-engine bridge
+analysis, script lint and completion job passes. All ten real XFOIL checks also
+pass, including viscous/inviscid points, polar, Cp, boundary layer, hinge moment,
+long paths and TUI engine selection. The XFOIL job as a whole reports **134 pass,
+150 optional skips and 5 fail** in 24.74 s: its system package list lacks Python,
+which the native process cleanup fixtures require. Four fail with executable
+not found; the fifth cannot produce its Python child PID marker.
+
+Issue #443 tracks the missing prerequisite and selective native reruns. The
+XFOIL container now installs Python explicitly. Manual dispatch can choose all,
+XFOIL or installers; scheduled and default manual runs still select both. The
+affected native job can therefore be rechecked without repeating the passing
+NeuralFoil installation. Acceptance of this follow-up is pending. Sharded CI
+34593697669 at `971bd7c0` was cancelled during preparation to supersede it with
+the complete prerequisite fix; it is not a test result or accepted gate.
+
+### Complete sharded baseline and final contract correction (#440)
+
+CI [34594243308](https://github.com/sebishogun/Aerotui/actions/runs/34594243308)
+at `0b46cdc5` completes all eight shards: **4,164 pass, 116 optional skips and
+one fail**, totaling 4,281 tests across the same 316 files. Reported shard times
+sum to **482.50 s**, versus 1,273.92 s for the single-process baseline. Both test
+stages use four CPUs / 16 GiB / zero swap. This compares test execution, not
+application startup or total build time. The earlier timing failures do not recur.
+
+The sole failure is a stale CLI build-contract regex requiring the test command
+immediately after a one-line YAML `run:`. It now inspects the named Test step and
+accepts the isolated command in its multiline shard loop. The complete owning
+file passes four tests with one optional compiled-binary skip; typecheck, lint
+and whitespace checks pass. Installer/build stages were not reached in the failed
+CI run. The queued targeted XFOIL run 34594283128 was cancelled before execution
+because it includes this same contract, and will be superseded with the fix.
+Full current-head CI and targeted native acceptance remain required.
+
+### Native acceptance and the remaining stdin fixture (#440/#441/#443)
+
+CI [34595283853](https://github.com/sebishogun/Aerotui/actions/runs/34595283853)
+at `d0c49444` completes all eight shards with **4,164 pass, 116 optional skips
+and one fail**. The build-contract correction passes. The sole recurring
+failure is the early-stdin-close fixture: the command is terminated at its
+three-second timeout instead of receiving an input-write error. Installer and
+compiled-binary stages remain unaccepted because the test stage fails.
+
+A separate clean Bun 1.3.14 container reproduces this without the suite:
+6/20 immediate-close attempts report stdin `finish`/`close` without an error and
+therefore time out; the other 14 emit EPIPE and terminate immediately. Splitting
+write and end does not fix it (16/20 timeouts), so that proposed production
+change was rejected. A child that consumes one byte before closing instead
+reports EPIPE in all 12 checks; explicitly waiting for a closed-reader marker
+also does so in 12/12. This implicates ordering around early closure, not a
+proven heap or GC cause. The fixture now consumes one byte before closing,
+retaining the input-failure and no-timeout assertions without a timed sleep
+handshake. Production runner behaviour and its timeout stay unchanged. Its
+complete owning file passes **25 tests, zero failures** in 7.10 s; typecheck,
+lint and whitespace checks pass. Probe scripts, event logs and candidate results
+are retained in the integrated-ci440 evidence directories.
+
+Targeted nightly [34595331298](https://github.com/sebishogun/Aerotui/actions/runs/34595331298)
+at `d0c49444` **passes**: **188 pass, 101 optional skips, zero failures**, 289
+tests across 28 files in 31.13 s. Native installation, all real XFOIL cases and
+the Python process-lifecycle fixtures complete successfully with Docker init.
+This job used four CPUs / 16 GiB / zero swap. Its installer sibling is deliberately
+skipped by `target=xfoil`; the managed NeuralFoil installation and analysis job
+already passed at `fe54f136` in run 34592141088. The remaining stdin fixture is
+outside this job's selection and does not change its production source or
+workflow. Full CI with the fixture correction remains required before PR #442
+can leave draft. No desktop TUI or screenshots were opened for these changes.

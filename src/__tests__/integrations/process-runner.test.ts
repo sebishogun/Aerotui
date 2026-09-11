@@ -51,9 +51,10 @@ test("binary command input preserves exact bytes", async () => {
 });
 
 (process.platform === "win32" ? test.skip : test)("a child closing stdin early reports input failure and is terminated", async () => {
-	// Bun may retain its own stdin reader after closeSync(0). A shell really
-	// closes the only read end, making the pending large write fail with EPIPE.
-	const result = await runCommandTreeArgv({ args: ["/bin/sh", "-c", "exec 0<&-; sleep 10"], input: "x".repeat(1024 * 1024), timeout: 3000, killGraceMs: 50, maxOutputBytes: 1024 });
+	// Read one byte before closing so input is flowing when the reader goes
+	// away. Closing during spawn races Bun's stdin setup: it can report the
+	// write as finished instead of emitting EPIPE. No sleep-based handshake.
+	const result = await runCommandTreeArgv({ args: ["/bin/sh", "-c", "head -c 1 >/dev/null; exec 0<&-; sleep 10"], input: "x".repeat(1024 * 1024), timeout: 3000, killGraceMs: 50, maxOutputBytes: 1024 });
 	expect(result.success).toBe(false);
 	expect(result.inputFailed).toBe(true);
 	expect(result.timedOut).toBe(false);

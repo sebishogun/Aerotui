@@ -135,6 +135,8 @@ describe("HelpOverlay layout", () => {
 		}
 	});
 
+	// This walks every section in both directions, settling and checking every
+	// frame. Its total deadline is separate from each flush's bounded frame wait.
 	test("120x40: j/k navigation keeps the active nav item visible and leaks nothing below the overlay", async () => {
 		await mountHelp("design", 120, 40);
 		expectActiveNavVisible("Design Tab (geometry + inverse)", "landing");
@@ -155,7 +157,7 @@ describe("HelpOverlay layout", () => {
 			expectActiveNavVisible(HELP_KEYBINDINGS[i]!.title, `after k → ${HELP_KEYBINDINGS[i]!.title}`);
 		}
 		expectNothingBelowOverlay();
-	});
+	}, 30_000);
 
 	test("80x30: the Chat section wraps long descriptions completely with no key bleed", async () => {
 		await mountHelp("chat", 80, 30);
