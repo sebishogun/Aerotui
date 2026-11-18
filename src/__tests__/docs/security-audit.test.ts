@@ -29,8 +29,9 @@ const VALID_STATUSES = new Set([
 ]);
 
 function inAuditScope(path: string): boolean {
-	if (/^src\/.*\.(ts|tsx|py|sh)$/.test(path)) return true;
+	if (/^src\/.*\.(ts|tsx|py|sh|c|h)$/.test(path)) return true;
 	if (/^tests\/.*\.(ts|tsx|py|sh)$/.test(path)) return true;
+	if (/^native\/.*\.(c|h)$/.test(path)) return true;
 	if (/^scripts\/.*\.(ts|py|sh|ps1|patch|json|c|C|cs|h|tmpl)$/.test(path)) return true;
 	if (/^scripts\/cfd\/wall-distance\/Make\//.test(path)) return true;
 	if (/^packaging\/.*\.tmpl$/.test(path)) return true;
@@ -121,8 +122,9 @@ describe("private readiness security audit", () => {
 		for (const path of requiredDocs) expect(existsSync(resolve(root, path)), path).toBe(true);
 	});
 
-	test("inventory covers every current shipped source and workflow", () => {
-		const git = Bun.spawnSync(["git", "ls-files"], { cwd: root, stdout: "pipe" });
+	test("inventory covers every current source and workflow, including new worktree files", () => {
+		const git = Bun.spawnSync(["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+			{ cwd: root, stdout: "pipe", timeout: 5000 });
 		expect(git.exitCode).toBe(0);
 		const tracked = new TextDecoder()
 			.decode(git.stdout)
@@ -132,6 +134,13 @@ describe("private readiness security audit", () => {
 			.sort();
 		const rows = parseInventory(read("docs/security/audit-2026-09-inventory.tsv"));
 		expect(rows.map((r) => r.path)).toEqual(tracked);
+	});
+
+	test("security scope includes native executable and fixture C sources", () => {
+		expect(inAuditScope("native/xfoil-supervisor/main.c")).toBe(true);
+		expect(inAuditScope("native/xfoil-supervisor/fixture.c")).toBe(true);
+		expect(inAuditScope("src/__tests__/fixtures/native-supervisor-preexec-faults.h")).toBe(true);
+		expect(inAuditScope("src/__tests__/fixtures/native-supervisor-preexec-report.c")).toBe(true);
 	});
 
 	test("a complete gate contains no pending inventory rows", () => {

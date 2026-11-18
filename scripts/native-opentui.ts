@@ -31,8 +31,25 @@ export async function atomicCopy(source: string, destination: string): Promise<v
 	} finally { await rm(temporary, { force: true }); }
 }
 
-/** Every command owns its process group; timeout/cancellation terminates descendants too. */
-export async function run(command: string[], cwd: string, signal?: AbortSignal, timeout = 600_000): Promise<void> {
+/** Failure to prove retirement is distinct from an ordinary failed command. */
+export class NativeCommandCleanupError extends Error {
+	constructor(readonly pid: number | undefined, readonly command: readonly string[],
+		cause: unknown, readonly originalFailure?: unknown) {
+		super(`Native command cleanup unproved for process group ${pid ?? "(not spawned)"}`, { cause });
+		this.name = "NativeCommandCleanupError";
+	}
+}
+/** Preserve the first cancellation object without serializing it into a message. */
+export class NativeCommandCancelledError extends Error {
+	constructor(command: string, readonly reason: unknown) {
+		super(`${command} cancelled`, { cause: reason });
+		this.name = "NativeCommandCancelledError";
+	}
+}
+
+/** Owns the trusted build command's process group, not arbitrary escaped descendants. */
+export async function run(command: string[], cwd: string, signal?: AbortSignal, timeout = 600_000,
+	onSpawn?: (pid: number) => void): Promise<void> {
 	signal?.throwIfAborted();
 	const env = { ...process.env, GIT_CEILING_DIRECTORIES: dirname(cwd) };
 	delete (env as NodeJS.ProcessEnv).GIT_DIR;
@@ -40,6 +57,8 @@ export async function run(command: string[], cwd: string, signal?: AbortSignal, 
 	await new Promise<void>((accept, reject) => {
 		const child = spawn(command[0], command.slice(1), { cwd, env, stdio: "inherit", detached: process.platform !== "win32" });
 		let stopped: string | undefined;
+		let observerFailed = false;
+		let observerFailure: unknown;
 		let escalation: ReturnType<typeof setTimeout> | undefined;
 		const kill = (kind: NodeJS.Signals) => {
 			if (!child.pid) return;
@@ -81,14 +100,24 @@ export async function run(command: string[], cwd: string, signal?: AbortSignal, 
 					}
 				} else if (stopped) kill("SIGKILL");
 			} catch (error) {
-				reject(new Error(`${failure ? `${failure.message}; ` : ""}native command cleanup failed: ${error instanceof Error ? error.message : String(error)}`));
+				reject(new NativeCommandCleanupError(child.pid, [...command], error,
+					observerFailed ? observerFailure : failure));
 				return;
 			}
-			if (failure) reject(failure); else accept();
+			if (observerFailed) reject(observerFailure);
+			else if (failure) reject(failure); else accept();
 		};
+		child.once("spawn", () => {
+			if (!onSpawn || !child.pid || stopped) return;
+			try { onSpawn(child.pid); }
+			catch (error) {
+				if (!stopped) { observerFailed = true; observerFailure = error; stop("observer failed"); }
+			}
+		});
 		child.on("error", error => { void finish(error); });
 		child.on("exit", (code, exitSignal) => {
-			void finish(stopped || code !== 0 ? new Error(`${command[0]} ${stopped ?? `exited ${code ?? exitSignal}`}`) : undefined);
+			void finish(stopped === "cancelled" ? new NativeCommandCancelledError(command[0], signal?.reason)
+				: stopped || code !== 0 ? new Error(`${command[0]} ${stopped ?? `exited ${code ?? exitSignal}`}`) : undefined);
 		});
 		if (signal?.aborted) abort();
 	});
@@ -116,6 +145,20 @@ export async function verifiedDownload(spec: Download, directory: string, signal
 		await rename(temporary, path);
 		return path;
 	} finally { await writer.end(); await rm(temporary, { force: true }); }
+}
+
+/** Shared pinned compiler resolver; build-time only, never PATH cc or startup work. */
+export async function prepareZig(cache: string, staging: string, signal?: AbortSignal): Promise<string> {
+	const host = ZIG_HOSTS[`${process.platform}-${process.arch}` as keyof typeof ZIG_HOSTS];
+	if (!host) throw new Error(`Unsupported native build host: ${process.platform}/${process.arch}`);
+	const extension = process.platform === "win32" ? "zip" : "tar.xz";
+	const archive = await verifiedDownload({
+		...host, url: `https://ziglang.org/download/${ZIG_VERSION}/zig-${host.name}-${ZIG_VERSION}.${extension}`,
+	}, join(cache, "downloads"), signal);
+	const directory = join(staging, "compiler");
+	await mkdir(directory);
+	await run(["tar", "-xf", archive, "-C", directory, "--strip-components=1"], staging, signal, 60_000);
+	return join(directory, process.platform === "win32" ? "zig.exe" : "zig");
 }
 
 // Include SDK headers/frameworks/linker stubs in cache identity, including symlink targets.
@@ -208,13 +251,10 @@ export async function prepareNative(target: ReleaseTarget, signal?: AbortSignal)
 			await writeFile(join(lock, "owner.json"), JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
 			console.log(`[native] building ${nativeTarget} with verified Zig ${ZIG_VERSION}`);
 			const sourceArchive = await verifiedDownload(SOURCE, join(cache, "downloads"), signal);
-			const extension = process.platform === "win32" ? "zip" : "tar.xz";
-			const zigArchive = await verifiedDownload({ ...host, url: `https://ziglang.org/download/${ZIG_VERSION}/zig-${host.name}-${ZIG_VERSION}.${extension}` }, join(cache, "downloads"), signal);
 			const source = join(staging, "source");
-			const compiler = join(staging, "compiler");
-			await mkdir(source); await mkdir(compiler);
+			await mkdir(source);
 			await run(["tar", "-xf", sourceArchive, "-C", source, "--strip-components=1"], staging, signal, 60_000);
-			await run(["tar", "-xf", zigArchive, "-C", compiler, "--strip-components=1"], staging, signal, 60_000);
+			const zig = await prepareZig(cache, staging, signal);
 			for (const patch of patches) {
 				const path = join(staging, patch.file);
 				await writeFile(path, patch.bytes);
@@ -224,7 +264,6 @@ export async function prepareNative(target: ReleaseTarget, signal?: AbortSignal)
 			const native = join(source, "packages/native");
 			await mkdir(join(native, "zig-deps"));
 			await run(["tar", "-xzf", join(native, "src/vendor/zig-deps.tar.gz"), "-C", join(native, "zig-deps")], staging, signal, 60_000);
-			const zig = join(compiler, process.platform === "win32" ? "zig.exe" : "zig");
 			await run([zig, "build", "-Doptimize=ReleaseFast", `-Dlibrary-target=${NATIVE_TARGETS[nativeTarget].zig}`, "-j4", "--summary", "all", ...(sdk ? [`-Dmacos-sdk=${sdk.path}`] : [])], native, signal);
 			const result = join(staging, "result");
 			await mkdir(result);
